@@ -6,7 +6,8 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 // NOTE: exhaustive-by-design mock — LiveForYouStrip pulls wallAnalytics →
 // wallApi, whose real module loads the supabase/apiToken chain at import and
@@ -54,5 +55,15 @@ describe('LiveForYouStrip', () => {
   it('renders nothing when there is nothing fresh (ignorable)', async () => {
     await render(<LiveForYouStrip items={[]} />);
     expect(screen.queryByTestId('wall-live-strip')).toBeNull();
+  });
+
+  it('the menu stands beside the card, not inside its button; an item without a category has none', async () => {
+    await render(<LiveForYouStrip items={[{ ...liveItem(1), feedback: { category: 'nightlife', hashtags: [] } }, liveItem(2)]} />);
+    const menu = screen.getByLabelText('Hide or mute from Getting busier 1');
+    for (let up = menu.parent; up; up = up.parent) expect(up.props?.testID).not.toBe('wall-live-item-live-1');
+    expect(StyleSheet.flatten(menu.props.style)).toMatchObject({ width: 44, height: 44 });
+    await fireEvent.press(menu);
+    expect(screen.getByText('Hide this category (nightlife)')).toBeTruthy();
+    expect(screen.queryByLabelText('Hide or mute from Getting busier 2')).toBeNull();
   });
 });

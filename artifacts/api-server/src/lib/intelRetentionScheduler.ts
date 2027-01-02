@@ -22,7 +22,7 @@ import { INTEL_IDENTIFIABLE_RETENTION_SECONDS } from "./locationPurposes.js";
 import { runInputOutcomeRetentionSweep } from "./inputAssistance/outcomeLearning.js";
 import { runWallTelemetryRetentionSweep } from "./wallTelemetryRetention.js";
 import { runMediaEventRetentionSweep } from "./mediaEventRetention.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const STARTUP_DELAY_MS = 7 * 60 * 1000;
 
 /** A positive finite env float, else the default (house pattern: eventWaitlistSweeper). */
@@ -610,8 +610,8 @@ export function startIntelRetentionScheduler(): void {
   const generation = ++_generation; _timer = setTimeout(function tick() {
     // Every registered pass runs each tick, each behind its own flag. allSettled
     // so one failing never blocks another or the reschedule.
-    void Promise.allSettled(RETENTION_PASSES.map((pass) => pass.run()))
-      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } });
+    apiShutdown.job(() => Promise.allSettled(RETENTION_PASSES.map((pass) => pass.run()))
+      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

@@ -33,6 +33,8 @@ export async function notifyBookingParty(
   eventType: string,
   bookingId: string,
   params: Record<string, string> = {},
+  /** What the notice is about, where one booking can have several of a kind within half an hour. */
+  about: { sourceType?: string; sourceId?: string; dedupNotBefore?: string } = {},
 ): Promise<void> {
   if (!client || !userId) return;
   try {
@@ -45,7 +47,8 @@ export async function notifyBookingParty(
       eventType,
       sourceType: "booking",
       sourceId: bookingId,
-      params,
+      ...about,
+      params: { bookingId, ...params }, // every booking template builds its link from bookingId; without it the link was /rent-a-buddy/bookings/undefined
     });
     if (row) await nr.route(row);
   } catch (err) {

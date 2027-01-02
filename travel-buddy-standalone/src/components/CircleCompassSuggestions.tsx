@@ -7,35 +7,35 @@
  * Guarded by the find_your_circle_enabled feature flag (via useCircleFlag).
  *
  * Each card row maps to one CompassCircleCard returned by the endpoint.
- * Tapping "Invite" navigates to the /circle-presence screen for that context.
+ * Tapping a row or its button opens the /circle-presence screen for that
+ * context. The button names what that screen offers for the card's type (it
+ * used to say "Invite" for every type, and the screen has no invite at all).
  */
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   Pressable,
   StyleSheet,
-  Image,
 } from 'react-native';
 import { router } from 'expo-router';
 import { Users, Radio, MapPin } from 'lucide-react-native';
 import { getCompassSuggestions, type CompassCircleCard } from '../services/circle.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { TicketShape } from './ui/Ticket.tsx'; import { spokenValue } from '../lib/spokenValue.ts';
 
 const MAX_CARDS = 3;
 
-function AvatarIcon({ cardType }: { cardType: CompassCircleCard['cardType'] }) {
-  const bg =
-    cardType === 'circle_active' ? color.signal + '18'
-    : cardType === 'turn_on_circle' ? '#8B5CF618'
-    : '#F59E0B18';
+const CARD_ICONS = { circle_active: Radio, turn_on_circle: Users, set_meeting_point: MapPin } as const;
 
+/** The ticket of the logo behind what the card is about. */
+function CardIcon({ cardType }: { cardType: CompassCircleCard['cardType'] }) {
+  const Icon = CARD_ICONS[cardType] ?? Users;
   return (
-    <View style={[styles.avatarWrap, { backgroundColor: bg }]}>
-      {cardType === 'circle_active' && <Radio size={18} color={color.signal} />}
-      {cardType === 'turn_on_circle' && <Users size={18} color="#8B5CF6" />}
-      {cardType === 'set_meeting_point' && <MapPin size={18} color="#F59E0B" />}
+    <View style={styles.icon}>
+      <View style={StyleSheet.absoluteFill}><TicketShape width={50} height={36} tilted /></View>
+      <View><Icon size={20} strokeWidth={2.2} color={brand.ink} /></View>
     </View>
   );
 }
@@ -63,51 +63,65 @@ interface CardRowProps {
   card: CompassCircleCard;
 }
 
+/**
+ * What the Circle screen offers for each card type, named on the button.
+ * set_meeting_point is sent only to the context's host (server: GET
+ * /api/circle/compass-suggestions), so it opens the screen with the host's
+ * "Update meeting point" action shown; the server still checks the host.
+ */
+function cardAction(card: CompassCircleCard): { label: string; isHost: boolean } {
+  switch (card.cardType) {
+    case 'circle_active': return { label: "See who's here", isHost: false };
+    case 'set_meeting_point': return { label: 'Set meeting point', isHost: true };
+    default: return { label: 'Open Circle', isHost: false };
+  }
+}
+
 function CardRow({ card }: CardRowProps) {
-  function handleInvite() {
+  const action = cardAction(card);
+  function handleOpen() {
     router.push({
       pathname: '/circle-presence',
       params: {
         contextType: card.contextType,
         contextId: card.contextId,
+        contextLabel: card.contextTitle,
+        ...(action.isHost ? { isHost: 'true' } : {}),
       },
     } as any);
   }
 
   return (
-    <Pressable style={styles.row} onPress={handleInvite}>
-      <AvatarIcon cardType={card.cardType} />
+    <Pressable style={({ pressed }) => [styles.row, pressed && styles.pressed]} onPress={handleOpen} accessibilityRole="button"
+      accessibilityLabel={`${action.label}: ${card.contextTitle}`} accessibilityValue={spokenValue(subLabel(card))}>
+      <CardIcon cardType={card.cardType} />
       <View style={styles.rowBody}>
-        <Text style={styles.rowTitle} numberOfLines={1}>{card.contextTitle}</Text>
-        <Text style={styles.rowSub} numberOfLines={1}>{subLabel(card)}</Text>
+        <Text style={styles.rowTitle} numberOfLines={2}>{card.contextTitle}</Text>
+        <Text style={styles.rowSub} numberOfLines={2}>{subLabel(card)}</Text>
+        <View style={styles.inviteBtn}>
+          <Text style={styles.inviteBtnText}>{action.label}</Text>
+        </View>
       </View>
-      <Pressable
-        style={styles.inviteBtn}
-        onPress={handleInvite}
-        hitSlop={8}
-      >
-        <Text style={styles.inviteBtnText}>Invite</Text>
-      </Pressable>
     </Pressable>
   );
 }
 
-export function CircleCompassSuggestions() {
-  const { isAuthed } = useSession();
+export function CircleCompassSuggestions({ refreshKey = 0 }: { refreshKey?: number } = {}) {
+  const { isAuthed, userId } = useSession();
   const [cards, setCards] = useState<CompassCircleCard[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    if (!isAuthed) { setLoading(false); return; }
-    setLoading(true);
-    const res = await getCompassSuggestions();
-    if (res.ok) {
-      setCards((res.data.cards ?? []).slice(0, MAX_CARDS));
+  useEffect(() => {
+    let current = true;
+    setCards([]);
+    if (isAuthed && userId) {
+      setLoading(true);
+      void getCompassSuggestions().then(result => {
+        if (current && result.ok) setCards((result.data.cards ?? []).slice(0, MAX_CARDS));
+      }).catch(() => {}).finally(() => { if (current) setLoading(false); });
     }
-    setLoading(false);
-  }, [isAuthed]);
-
-  useEffect(() => { load(); }, [load]);
+    return () => { current = false; };
+  }, [isAuthed, userId, refreshKey]);
 
   if (!isAuthed) return null;
   if (loading) return null;
@@ -116,96 +130,34 @@ export function CircleCompassSuggestions() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Users size={16} color={color.ink} />
-        <Text style={styles.title}>Suggested for your Circle</Text>
-        <Pressable onPress={() => router.push('/circle' as any)} hitSlop={8}>
+        <Text accessibilityRole="header" style={styles.title}>Suggested for your Circle</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Manage Circle" style={styles.manage} onPress={() => router.push('/circle' as any)} hitSlop={8}>
           <Text style={styles.seeAll}>Manage →</Text>
         </Pressable>
       </View>
-      <View style={styles.card}>
-        {cards.map((c, i) => (
-          <View key={`${c.contextType}-${c.contextId}-${c.cardType}`}>
-            {i > 0 && <View style={styles.divider} />}
-            <CardRow card={c} />
-          </View>
-        ))}
-      </View>
+      {cards.map((c, i) => (
+        <View key={`${c.contextType}-${c.contextId}-${c.cardType}`}>
+          {i > 0 && <View style={styles.divider} />}
+          <CardRow card={c} />
+        </View>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    marginTop: space.xl,
-    marginHorizontal: space.lg,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginBottom: space.md,
-  },
-  title: {
-    ...t.title,
-    color: color.ink,
-    fontSize: 17,
-    flex: 1,
-  },
-  seeAll: {
-    ...t.small,
-    color: color.signal,
-    fontWeight: '700',
-  },
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-    gap: space.md,
-  },
-  avatarWrap: {
-    width: avatar.s40, height: avatar.s40,
-    borderRadius: avatar.s40 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  rowBody: {
-    flex: 1,
-    gap: 2,
-  },
-  rowTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  rowSub: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-  },
-  inviteBtn: {
-    backgroundColor: color.signal,
-    borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    flexShrink: 0,
-  },
-  inviteBtnText: {
-    ...t.bodyStrong,
-    color: '#fff',
-    fontSize: 13,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: color.haze,
-    marginHorizontal: space.md,
-  },
+  container: { marginTop: 36, marginHorizontal: 16, paddingTop: 24, paddingBottom: 10, borderRadius: corner.card, backgroundColor: brand.ink },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 12, paddingHorizontal: 22, paddingBottom: 6 },
+  title: { ...voice.section, color: brand.paper, flexGrow: 1, flexShrink: 1, flexBasis: 190 },
+  manage: { minHeight: 44, justifyContent: 'center' },
+  seeAll: { ...voice.button, fontSize: 15, color: brand.accent },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 18, paddingHorizontal: 22, paddingVertical: 18 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  icon: { width: 50, height: 36, alignItems: 'center', justifyContent: 'center' },
+  rowBody: { flex: 1, alignItems: 'flex-start', gap: 2 },
+  rowTitle: { ...voice.card, fontSize: 18, lineHeight: 23, color: brand.paper },
+  rowSub: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.onInk },
+  inviteBtn: { minHeight: 44, marginTop: 12, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: brand.paper },
+  inviteBtnText: { ...voice.button, fontSize: 15, color: brand.ink },
+  divider: { height: 1, backgroundColor: brand.inkLine, marginHorizontal: 22 },
 });

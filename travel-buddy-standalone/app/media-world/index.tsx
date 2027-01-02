@@ -16,7 +16,8 @@
  * an Event or Trip surface, or a search result, sends the viewer here.
  */
 import React from 'react';
-import { StatusBar } from 'expo-status-bar';
+import { WorldBack } from '../../src/features/media/components/WorldBack.tsx';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { useLocalSearchParams } from 'expo-router';
 import { MediaWorldShell } from '../../src/features/media/screens/MediaWorldShell.tsx';
 import { useActiveLocation } from '../../src/hooks/useActiveLocation.ts';
@@ -31,8 +32,9 @@ export default function MediaWorldRoute() {
 
   return (
     <>
-      <StatusBar style="light" />
+      <FrontStatusBar style="light" />
       <MediaWorldShell
+        headerAccessory={<WorldBack onPhoto />} accessoryInRow
         cityId={cityId}
         cityName={cityName}
         lat={coords?.lat ?? null}

@@ -4,7 +4,7 @@
  * Two rendering paths:
  *
  * 1. Canonical places (external_places_enabled flag ON, canonical UUID):
- *    Fetches the canonical place envelope from the API and renders PlaceCard
+ *    Fetches the canonical place envelope from the API and renders its photograph and name, PlaceCard
  *    plus the standard MapEntityActionRow and a report button.
  *
  * 2. Discovery places (OSM / db-style IDs from the map layer):
@@ -13,30 +13,36 @@
  *    render a full detail view without a second network round-trip.
  *    Falls back to "Place not available" only when neither source has data.
  */
-import React, { useEffect, useState } from 'react';
-import {
-  View, Text, ScrollView, StyleSheet, ActivityIndicator, Pressable, Linking,
-} from 'react-native';
-import { useLocalSearchParams, Stack } from 'expo-router';
-import { firstParam } from '../../src/lib/routeParams.ts';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Flag, MapPin, Globe, Phone, Tag, Bookmark, Navigation, Clock, Star, ListPlus, Bell } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, dot } from '../../src/theme/tokens';
+import React, { useCallback, useEffect, useState } from 'react';
+import { View, Text, StyleSheet, Linking } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { getMentionPlace } from '../../src/services/tagging.ts';
+import { loadSavedPlaces } from '../../src/services/savedPlaces.ts';
+import { needsSavedPreview, savedPlacePreview } from '../../src/lib/savedPlaceDestination.ts';
+import { NavigationRouteContext } from '@react-navigation/native';
+import { firstParam, singleQueryText } from '../../src/lib/routeParams.ts';
+import { Flag, MapPin, MapPinOff, Globe, Phone, Bookmark, Navigation, Clock } from 'lucide-react-native';
+import { brand, voice } from '../../src/theme/brand.ts';
 import { getCanonicalPlace, getPlaceLiving } from '../../src/services/places';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { PlaceCard } from '../../src/components/place/PlaceCard';
 import { PlaceInfoSection } from '../../src/components/place/PlaceInfoSection';
 import { PlaceReportSheet } from '../../src/components/PlaceReportSheet';
 import { MapEntityActionRow } from '../../src/components/map/MapEntityActionRow';
-import { PlainBottomFiller } from '../../src/hooks/useBottomInset';
+import { DetailRow, Facts, FootButton, PhotoButton, PhotoPage, PhotoPageLoading, PillButton, Section, TicketCard, Words, type Fact } from '../../src/components/place/PhotoPage';
+import { PhotoWords } from '../../src/components/place/PhotoWords';
+import { placePicture } from '../../src/components/place/placePicture'; import { CachedImage } from '../../src/components/CachedImage'; import { kindInWords, placeLine } from '../../src/components/place/placeWords';
+import { AiRepresentationLabel } from '../../src/components/visuals/AiRepresentationLabel';
+import { AppHeader } from '../../src/components/ui/AppHeader'; import { EmptyState } from '../../src/components/ui/EmptyState'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton';
+import { openDirectionsTo } from '../../src/lib/maps';
 import { TripWishlistPicker } from '../../src/components/discovery/TripWishlistPicker';
-import { checkSaved, toggleSave } from '../../src/services/collections';
+import { checkSaved, toggleSave } from '../../src/services/collections'; import { bookmarkPlaceId } from '../../src/lib/tripPlaceId.ts'; import { useMapPlaceBookmark } from '../../src/hooks/useMapPlaceBookmark.ts';
 import { freshToken as freshApiToken } from '../../src/services/apiToken';
 import { getPlaceLiveStatus } from '../../src/services/discovery'; import { listedHoursText, LISTED_HOURS_UNVERIFIED_NOTE } from '../../src/features/discovery/listedHours';
-import { categoryColor } from '../../src/components/discovery/PlaceCard';
 import { ReviewsSection } from '../../src/components/ReviewsSection';
 import { WorthItVoteRow } from '../../src/components/WorthItVoteRow';
-import { useSession } from '../../src/context/SessionContext';
+import { useSession } from '../../src/context/SessionContext'; import { openablePlaceWebsite } from '../../src/lib/placeWebsite.ts';
 import { LivingDestinationPage } from '../../src/components/place/living/LivingDestinationPage';
 import { RequestAViewPrompt } from '../../src/features/media/components/RequestAViewPrompt'; import { PlaceLivePanel } from '../../src/features/live/PlaceLivePanel';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
@@ -71,48 +77,67 @@ function buildMapEntity(place: CanonicalPlace): MapEntity {
   };
 }
 
-/** Parse placeJson query param into a DiscoveryPlace, or return null. */
-function parsePlaceJson(raw: string | string[] | undefined): DiscoveryPlace | null {
-  const str = Array.isArray(raw) ? raw[0] : raw;
-  if (!str) return null;
+// Map sends either its public canonical ID or the discovery row ID. A link
+// cannot supply a different row for live lookups, saves or trip additions.
+function parsePlaceJson(id: string | null, raw: string | null | undefined): DiscoveryPlace | null {
+  if (!id || !raw) return null;
   try {
-    return JSON.parse(decodeURIComponent(str)) as DiscoveryPlace;
+    // Older links can still carry the entire encoded JSON object. Never
+    // decode the contents of already parsed query text.
+    const json = raw.trimStart().startsWith('{') ? raw : decodeURIComponent(raw);
+    const p: Partial<DiscoveryPlace> | null = JSON.parse(json);
+    if (!p || typeof p.id !== 'string' || !p.id.trim() || (p.canonicalPlaceId ?? p.id) !== id
+      || typeof p.name !== 'string' || !p.name.trim() || typeof p.category !== 'string'
+      || !Array.isArray(p.tags) || !p.tags.every(tag => typeof tag === 'string')) return null;
+    if ([p.type, p.address, p.description, p.openingHours, p.website, p.phone]
+      .some(v => v != null && typeof v !== 'string')) return null;
+    if ((p.lat != null && (!Number.isFinite(p.lat) || Math.abs(p.lat) > 90))
+      || (p.lng != null && (!Number.isFinite(p.lng) || Math.abs(p.lng) > 180))
+      || (p.rating != null && !Number.isFinite(p.rating))) return null;
+    return p as DiscoveryPlace;
   } catch {
     return null;
   }
 }
 
+const goBack = () => returnToPreviousScreen('/(tabs)/discovery');
+
+/** Kilometres as they are said: "350 m", "2.4 km", "18 km". */
+const howFar = (km: number) => km < 1 ? `${Math.max(10, Math.round(km * 100) * 10)} m` : km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km).toLocaleString()} km`;
+
 // ── Discovery-place fallback view ─────────────────────────────────────────────
 
-function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
-  const [saved, setSaved] = useState(false);
+function DiscoveryFallback({ place, savedPreview = false, city = null }: { place: DiscoveryPlace; savedPreview?: boolean; city?: string | null }) {
+  const saveId = savedPreview ? null : bookmarkPlaceId(place.id), listed = useMapPlaceBookmark(saveId), itemId = listed ? null : saveId; /* collections refuse an id of the map data */ const [itemSaved, setSaved] = useState(false); const saved = listed?.saved ?? itemSaved;
   const [pickerVisible, setPickerVisible] = useState(false);
   const [liveStatus, setLiveStatus] = useState<PlaceLiveStatus | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setSaved(false);
-    checkSaved('place', place.id)
+    if (itemId === null) return;
+    checkSaved('place', itemId)
       .then(({ saved: s, ok }) => { if (!cancelled && ok !== false) setSaved(s); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place.id]);
+  }, [itemId]);
 
   useEffect(() => {
     setLiveStatus(null);
+    // A private device save is not a public map result. Do not automatically
+    // send its label or coordinates to the live-status endpoint.
+    if (savedPreview) return;
     let cancelled = false;
     getPlaceLiveStatus(place.name, { lat: place.lat, lng: place.lng }) // lead ruling D-67: the place's own coordinates
       .then((ls) => { if (!cancelled) setLiveStatus(ls); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place.id, place.lat, place.lng]);
+  }, [place.id, place.name, place.lat, place.lng, savedPreview]);
 
   const liveOpenNow: boolean | null =
     liveStatus?.available && typeof liveStatus.openNow === 'boolean'
       ? liveStatus.openNow
       : null;
-
-  const accent = categoryColor(place.category);
 
   const openMap = () => {
     if (place.lat != null && place.lng != null) {
@@ -137,155 +162,73 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
     }
   };
 
+  const website = openablePlaceWebsite(place.website);
+  const facts: Fact[] = [];
+  if (liveOpenNow != null) facts.push({ value: liveOpenNow ? 'Open' : 'Closed', label: 'right now' });
+  // As measured where the place was found, never from where the reader of a link stands.
+  if (!savedPreview && typeof place.distanceKm === 'number' && Number.isFinite(place.distanceKm) && place.distanceKm >= 0) facts.push({ value: howFar(place.distanceKm), label: 'from your search' });
+  if (place.rating != null) facts.push({ value: place.rating.toFixed(1), label: 'OSM community rating' });
+
   return (
-    <SafeAreaView style={fb.safeArea} edges={['bottom']}>
-      <ScrollView style={fb.scroll} contentContainerStyle={fb.content}>
-        {/* Header */}
-        <View style={fb.headerRow}>
-          <View style={[fb.accentDot, { backgroundColor: accent }]} />
-          <View style={{ flex: 1 }}>
-            {place.type ? (
-              <Text style={[fb.type, { color: accent }]}>{capitalize(place.type)}</Text>
-            ) : null}
-            {liveOpenNow != null ? (
-              <Text
-                style={[
-                  fb.openPill,
-                  liveOpenNow
-                    ? { color: '#047857', backgroundColor: '#04785716' }
-                    : { color: '#B91C1C', backgroundColor: '#B91C1C16' },
-                ]}
-              >
-                {liveOpenNow ? 'Open now' : 'Closed now'}
-              </Text>
-            ) : null}
-          </View>
-          <Pressable
-            style={[fb.saveBtn, saved && fb.saveBtnActive]}
+    <>
+      <PhotoPage
+        name={place.name}
+        city={city}
+        mark={MapPin}
+        below={<PhotoWords line={placeLine({ category: place.type || place.category, neighborhood: place.neighborhood })} city={city} />}
+        onBack={goBack}
+        buttons={savedPreview ? null : (
+          <PhotoButton icon={Bookmark} on={saved} label={saved ? 'Remove place from saved' : 'Save place'}
             onPress={() => {
-              const next = !saved;
-              setSaved(next);
-              toggleSave('place', place.id, !next)
+              if (listed) { void listed.toggle(place); return; } if (itemId === null) return;
+              const next = !saved; setSaved(next);
+              toggleSave('place', itemId, !next)
                 .then(setSaved)
                 .catch(() => setSaved((s) => !s));
-            }}
-            hitSlop={8}
-          >
-            <Bookmark size={18} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
-          </Pressable>
-        </View>
+            }} />
+        )}
+        foot={(
+          <>
+            <FootButton tone="soft" label="Save to Trip" onPress={() => setPickerVisible(true)} />
+            <FootButton role="link" icon={Navigation} label="Directions" onPress={openDirections} />
+          </>
+        )}
+      >
+        <Facts facts={facts} />
+        {listed?.waiting ? <View style={ps.note}><Text style={ps.small}>Waiting to sync</Text></View> : null}
 
-        {/* Address */}
-        {place.address ? (
-          <View style={fb.infoRow}>
-            <MapPin size={15} color={color.mute} />
-            <Text style={fb.infoText}>{place.address}</Text>
-          </View>
+        {place.description ? <Section title="About"><Words>{place.description}</Words></Section> : null}
+
+        {place.address || place.openingHours || website || place.phone ? (
+          <Section title="Before you go">
+            {place.openingHours ? (
+              <DetailRow icon={Clock}>
+                <Text style={ps.strong} testID="place-fallback-listed-hours">
+                  {listedHoursText(place.openingHours)}
+                  {liveStatus != null && liveOpenNow == null ? (
+                    <Text style={ps.small}>  · {LISTED_HOURS_UNVERIFIED_NOTE}</Text>
+                  ) : null}
+                </Text>
+              </DetailRow>
+            ) : null}
+            {place.address ? <DetailRow icon={MapPin} title={place.address} /> : null}
+            {website ? <DetailRow role="link" icon={Globe} title="Website" onPress={() => Linking.openURL(website).catch(() => {})} /> : null}
+            {place.phone ? <DetailRow role="link" icon={Phone} title={place.phone} onPress={() => Linking.openURL(`tel:${place.phone}`).catch(() => {})} /> : null}
+          </Section>
         ) : null}
 
-        {/* Rating */}
-        {place.rating != null ? (
-          <View style={fb.infoRow}>
-            <Star size={15} color="#F59E0B" fill="#F59E0B" />
-            <Text style={[fb.infoText, { color: color.ink, fontWeight: '600' }]}>
-              {place.rating.toFixed(1)}
-              <Text style={[fb.infoText, { fontWeight: '400' }]}> · OSM community rating</Text>
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Opening hours */}
-        {place.openingHours ? (
-          <View style={fb.infoRow}>
-            <Clock size={15} color={color.mute} />
-            <Text style={fb.infoText} testID="place-fallback-listed-hours">
-              {listedHoursText(place.openingHours)}
-              {liveStatus != null && liveOpenNow == null ? (
-                <Text style={fb.lastKnownNote}>  · {LISTED_HOURS_UNVERIFIED_NOTE}</Text>
-              ) : null}
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Map thumbnail */}
         {place.lat != null && place.lng != null ? (
-          <Pressable style={fb.mapThumb} onPress={openMap}>
-            <Navigation size={18} color={color.deep} />
-            <View>
-              <Text style={fb.mapThumbTitle}>View on map</Text>
-              <Text style={fb.mapThumbSub}>
-                {place.lat.toFixed(4)}, {place.lng.toFixed(4)}
-              </Text>
-            </View>
-          </Pressable>
+          <Section>
+            <TicketCard dark role="link" icon={MapPin} title="View on map" note={`${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`} onPress={openMap} />
+          </Section>
         ) : null}
 
-        {/* Description */}
-        {place.description ? (
-          <View style={fb.section}>
-            <Text style={fb.sectionLabel}>About</Text>
-            <Text style={fb.desc}>{place.description}</Text>
-          </View>
-        ) : null}
-
-        {/* Tags */}
         {place.tags.length > 0 ? (
-          <View style={fb.section}>
-            <View style={fb.infoRow}>
-              <Tag size={14} color={color.mute} />
-              <Text style={fb.sectionLabel}>Tags</Text>
-            </View>
-            <View style={fb.tagRow}>
-              {place.tags.map((tag) => (
-                <View key={tag} style={[fb.tag, { backgroundColor: accent + '18' }]}>
-                  <Text style={[fb.tagText, { color: accent }]}>{capitalize(tag)}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
+          <Section title="Tags"><Words quiet>{place.tags.map((tag) => kindInWords(tag) ?? tag).join(', ')}</Words></Section>
         ) : null}
 
-        {/* Links */}
-        {(place.website || place.phone) ? (
-          <View style={fb.section}>
-            <Text style={fb.sectionLabel}>Contact</Text>
-            {place.website ? (
-              <Pressable
-                style={fb.linkBtn}
-                onPress={() => place.website && Linking.openURL(place.website).catch(() => {})}
-              >
-                <Globe size={15} color={color.deep} />
-                <Text style={fb.linkText} numberOfLines={1}>Website</Text>
-              </Pressable>
-            ) : null}
-            {place.phone ? (
-              <Pressable
-                style={fb.linkBtn}
-                onPress={() => Linking.openURL(`tel:${place.phone}`).catch(() => {})}
-              >
-                <Phone size={15} color={color.deep} />
-                <Text style={fb.linkText}>{place.phone}</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-
-        <Text style={fb.attribution}>Place data © OpenStreetMap contributors (ODbL)</Text>
-
-        <PlainBottomFiller />
-      </ScrollView>
-
-      {/* Footer */}
-      <View style={fb.footer}>
-        <Pressable style={fb.dirBtn} onPress={openDirections}>
-          <Navigation size={18} color={color.deep} />
-          <Text style={fb.dirText}>Directions</Text>
-        </Pressable>
-        <Pressable style={fb.wishlistBtn} onPress={() => setPickerVisible(true)}>
-          <ListPlus size={18} color={color.deep} />
-          <Text style={fb.wishlistText}>Save to Trip</Text>
-        </Pressable>
-      </View>
+        <Section><Text style={ps.small}>Place data © OpenStreetMap contributors (ODbL)</Text></Section>
+      </PhotoPage>
 
       <TripWishlistPicker
         place={place}
@@ -293,18 +236,61 @@ function DiscoveryFallback({ place }: { place: DiscoveryPlace }) {
         onClose={() => setPickerVisible(false)}
         onSaved={() => setPickerVisible(false)}
       />
-    </SafeAreaView>
+    </>
   );
-}
-
-function capitalize(s: string) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function PlaceDetailScreen() {
-  const params = useLocalSearchParams<{ id: string; placeJson?: string; city?: string }>();
+  const params = useLocalSearchParams<{ id: string; placeJson?: string; city?: string; savedPlaceId?: string; mention?: string }>();
+  if (params.mention !== undefined) {
+    if (params.mention !== '1' || typeof params.id !== 'string' || !params.id ||
+        params.savedPlaceId !== undefined || params.placeJson !== undefined) return <PlaceUnavailable />;
+    return <ScopedPlaceDetail id={params.id} source="mention" />;
+  }
+  if (params.savedPlaceId !== undefined) {
+    // A library link conveys identifiers only. Never fall back to map JSON
+    // after a failed or refused read, even if the link supplies both.
+    const { id, savedPlaceId } = params;
+    if (typeof id !== 'string' || typeof savedPlaceId !== 'string' || !id || !savedPlaceId) return <PlaceUnavailable />;
+    return <ScopedPlaceDetail id={id} source="library" raw={savedPlaceId} />;
+  }
+  return <PlacePage params={params} />;
+}
+
+type ScopedPlace = { id: string; source: 'mention'; raw?: never } | { id: string; source: 'library'; raw: string | null };
+
+function ScopedPlaceDetail(props: ScopedPlace) {
+  const [attempt, setAttempt] = useState(0);
+  const scope = usePrivateSurfaceKey();
+  const { isAuthed, userId } = useSession();
+  if (!isAuthed || !userId) return <PlaceUnavailable />;
+  return <ScopedPlaceRead key={JSON.stringify([scope, userId, props.source, props.id, props.raw, attempt])} retry={() => setAttempt(n => n + 1)} {...props} />;
+}
+
+function ScopedPlaceRead({ id, raw, source, retry }: ScopedPlace & { retry: () => void }) {
+  const [place, setPlace] = useState<DiscoveryPlace | null>();
+  usePrivateFocusEffect(useCallback(() => {
+    const controller = new AbortController();
+    setPlace(undefined);
+    const read = source === 'mention' ? getMentionPlace(id, controller.signal) :
+      loadSavedPlaces().then(result => savedPlacePreview(id, raw, result.places));
+    void read.catch(() => null).then(result => {
+      if (!controller.signal.aborted) setPlace(result);
+    });
+    return () => { controller.abort(); setPlace(undefined); };
+  }, [id, raw, source]));
+  if (place === null) return <PlaceUnavailable retry={source === 'mention' ? retry : undefined} />;
+  return (
+    <>
+      <Stack.Screen options={{ title: source === 'mention' ? 'Place' : 'Saved place', headerShown: false }} />
+      {place ? <DiscoveryFallback place={place} savedPreview /> : <PhotoPageLoading onBack={goBack} />}
+    </>
+  );
+}
+
+function PlacePage({ params }: { params: { id: string; placeJson?: string; city?: string } }) {
   const id = firstParam(params.id);
   const city = firstParam(params.city);
 
@@ -315,12 +301,15 @@ export default function PlaceDetailScreen() {
   const [canonicalPlace, setCanonicalPlace] = useState<CanonicalPlace | null | undefined>(undefined);
   // undefined = loading, null = not available (living endpoint not accessible)
   const [living, setLiving] = useState<PlaceLivingResponse | null | undefined>(undefined);
-  const [reportOpen, setReportOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false); const [lostPicture, setLostPicture] = useState<string | null>(null);
 
   // Parse discovery-place fallback from URL param (set by map/index.tsx placeEntities).
-  const discoveryPlace = parsePlaceJson(params.placeJson);
+  const route = React.useContext(NavigationRouteContext)?.params;
+  const discoveryPlace = React.useMemo(() => parsePlaceJson(
+    typeof params.id === 'string' ? id : null, singleQueryText(route, 'placeJson', params.placeJson),
+  ), [route, id, params.id, params.placeJson]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     // When external_places_enabled flag is off, skip the canonical fetch entirely
     // and fall through to the discovery fallback — fail-soft, no crash.
     if (!id || !isFlagEnabled('external_places_enabled')) {
@@ -330,14 +319,17 @@ export default function PlaceDetailScreen() {
     }
     // Canonical discovery remains independent; the experiential living page
     // requires the reversible Live Places master switch.
+    let current = true;
     void Promise.all([
-      getCanonicalPlace(id),
+      getCanonicalPlace(id, undefined, true),
       isLivePlacesEnabled('live_places_enabled') ? getPlaceLiving(id) : Promise.resolve(null),
     ]).then(([place, livingData]) => {
+      if (!current) return;
       setCanonicalPlace(place);
       setLiving(livingData);
     });
-  }, [id, isFlagEnabled, isLivePlacesEnabled]);
+    return () => { current = false; };
+  }, [id, isFlagEnabled, isLivePlacesEnabled]));
 
   // ── Place engagement signal — write a place_view rank event on mount ─────────
   // Fire-and-forget: failures are non-fatal. A missed signal never blocks the UI.
@@ -365,16 +357,12 @@ export default function PlaceDetailScreen() {
     void write();
   }, [isAuthed, id]);
 
-  const placeName = canonicalPlace?.name ?? discoveryPlace?.name ?? 'Place';
-
   // ── Loading ─────────────────────────────────────────────────────────────────
   if (canonicalPlace === undefined || living === undefined) {
     return (
       <>
-        <Stack.Screen options={{ title: 'Place' }} />
-        <View style={ps.centered}>
-          <ActivityIndicator size="large" color={color.signal} />
-        </View>
+        <Stack.Screen options={{ title: 'Place', headerShown: false }} />
+        <PhotoPageLoading onBack={goBack} />
       </>
     );
   }
@@ -386,14 +374,13 @@ export default function PlaceDetailScreen() {
   if (canonicalPlace !== null && living !== null) {
     return (
       <>
-        <Stack.Screen options={{ title: canonicalPlace.name, headerTransparent: true }} />
-        <SafeAreaView style={ps.safeArea} edges={['bottom']}>
-          <LivingDestinationPage
-            place={canonicalPlace}
-            living={living}
-            placeDaysEnabled={isLivePlacesEnabled('place_days_enabled')}
-          />
-        </SafeAreaView>
+        <Stack.Screen options={{ title: canonicalPlace.name, headerShown: false }} />
+        <LivingDestinationPage
+          place={canonicalPlace}
+          living={living}
+          placeDaysEnabled={isLivePlacesEnabled('place_days_enabled')}
+          onReport={() => setReportOpen(true)}
+        />
         <PlaceReportSheet
           visible={reportOpen}
           onClose={() => setReportOpen(false)}
@@ -407,49 +394,46 @@ export default function PlaceDetailScreen() {
   // ── Canonical place — classic fallback layout ────────────────────────────────
   // Living endpoint unavailable (null): render existing PlaceCard view.
   if (canonicalPlace !== null) {
-    const entity = buildMapEntity(canonicalPlace);
+    const entity = buildMapEntity(canonicalPlace), picture = placePicture(canonicalPlace), generated = picture?.isRepresentation === true, gone = generated && lostPicture === picture.url;
+    const { lat, lng } = canonicalPlace.coordinates;
     return (
       <>
-        <Stack.Screen options={{ title: canonicalPlace.name }} />
-        <SafeAreaView style={ps.safeArea} edges={['bottom']}>
-          <ScrollView style={ps.scroll} contentContainerStyle={ps.scrollContent}>
-            <PlaceCard place={canonicalPlace} />
-            {/* Supplemental section: full opening hours + provisional disclaimer.
-                PlaceCard already shows phone, website, and address. */}
-            <PlaceInfoSection place={canonicalPlace} supplemental /><PlaceLivePanel placeId={canonicalPlace.id} neighborhood={canonicalPlace.neighborhood} />{/* TM-live WP-11: decision, live state, typical, pulse, session */}
-            <View style={ps.actionRowWrap}>
-              <MapEntityActionRow entity={entity} />
-            </View>
-            {/* Media v2 Phase 10 (§19): Request-a-View when visual coverage is
-                stale. ADDITIVE + flag-gated (media_request_a_view_enabled) —
-                renders nothing until the capability is enabled. */}
-            <RequestAViewPrompt placeId={canonicalPlace.id} city={city} />
-            <PlaceRecapsSection placeId={canonicalPlace.id} enabled={isLivePlacesEnabled('place_recaps_enabled')} />{/* HM-F19; then Worth-It / Skip-It voting */}
-            <View style={ps.socialCard}>
-              <WorthItVoteRow entityId={canonicalPlace.id} entityType="place" />
-            </View>
+        <Stack.Screen options={{ title: canonicalPlace.name, headerShown: false }} />
+        <PhotoPage
+          name={canonicalPlace.name}
+          photo={generated ? undefined : picture?.url} // a generated picture is drawn here, so that its label goes when it does not load
+          pictures={generated ? width => (gone ? null : <CachedImage source={{ uri: picture.url }} thumbnailWidth={Math.min(1400, width * 2)} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setLostPicture(picture.url)} />) : undefined}
+          city={canonicalPlace.city}
+          mark={MapPin}
+          above={generated && !gone ? <AiRepresentationLabel testID="canonical-place-ai-label" style={ps.generated} /> : undefined}
+          below={<PhotoWords line={placeLine(canonicalPlace)} city={picture ? null : canonicalPlace.city} />}
+          onBack={goBack}
+          foot={lat != null && lng != null ? <FootButton icon={Navigation} label="Get Directions" onPress={() => openDirectionsTo(lat, lng)} /> : undefined}
+        >
+          <PlaceCard place={canonicalPlace} />
+          {/* Supplemental section: full opening hours + provisional disclaimer.
+              PlaceCard already shows phone, website, and address. */}
+          <PlaceInfoSection place={canonicalPlace} supplemental /><PlaceLivePanel placeId={canonicalPlace.id} neighborhood={canonicalPlace.neighborhood} />{/* TM-live WP-11: decision, live state, typical, pulse, session */}
+          <Section title="Keep it or pass it on"><MapEntityActionRow entity={entity} /></Section>
+          {/* Media v2 Phase 10 (§19): Request-a-View when visual coverage is
+              stale. ADDITIVE + flag-gated (media_request_a_view_enabled) —
+              renders nothing until the capability is enabled. */}
+          <View style={ps.column}><RequestAViewPrompt placeId={canonicalPlace.id} city={city} /></View>
+          <PlaceRecapsSection placeId={canonicalPlace.id} enabled={isLivePlacesEnabled('place_recaps_enabled')} />{/* HM-F19; then Worth-It / Skip-It voting */}
+          <Section><WorthItVoteRow entityId={canonicalPlace.id} entityType="place" /></Section>
 
-            {/* Reviews */}
-            <View style={ps.socialCard}>
-              <ReviewsSection
-                entityType="place"
-                entityId={canonicalPlace.id}
-                entityName={canonicalPlace.name}
-                canReview={isAuthed}
-              />
-            </View>
+          {/* Reviews */}
+          <Section>
+            <ReviewsSection
+              entityType="place"
+              entityId={canonicalPlace.id}
+              entityName={canonicalPlace.name}
+              canReview={isAuthed}
+            />
+          </Section>
 
-            <Pressable
-              testID="place-detail-report-btn"
-              style={ps.reportBtn}
-              onPress={() => setReportOpen(true)}
-            >
-              <Flag size={14} color={color.faint} />
-              <Text style={ps.reportBtnLabel}>Report a problem with this place</Text>
-            </Pressable>
-            <PlainBottomFiller />
-          </ScrollView>
-        </SafeAreaView>
+          <Section><PillButton icon={Flag} label="Report a problem with this place" testID="place-detail-report-btn" onPress={() => setReportOpen(true)} /></Section>
+        </PhotoPage>
         <PlaceReportSheet
           visible={reportOpen}
           onClose={() => setReportOpen(false)}
@@ -466,264 +450,38 @@ export default function PlaceDetailScreen() {
   if (discoveryPlace) {
     return (
       <>
-        <Stack.Screen options={{ title: discoveryPlace.name }} />
-        <DiscoveryFallback place={discoveryPlace} />
+        <Stack.Screen options={{ title: discoveryPlace.name, headerShown: false }} />
+        <DiscoveryFallback place={discoveryPlace} city={city} />
       </>
     );
   }
 
-  // ── Nothing available ───────────────────────────────────────────────────────
+  return needsSavedPreview(id) ? <ScopedPlaceDetail id={id} source="library" raw={null} /> : <PlaceUnavailable />;
+}
+
+function PlaceUnavailable({ retry }: { retry?: () => void }) {
   return (
-    <>
-      <Stack.Screen options={{ title: 'Place' }} />
-      <View style={ps.centered}>
-        <Text style={ps.notAvailableTitle}>Place not available</Text>
-        <Text style={ps.notAvailableSub}>
-          This place can't be shown right now.
-        </Text>
+    <View style={ps.page}>
+      <Stack.Screen options={{ title: 'Place', headerShown: false }} />
+      <AppHeader variant="detail" quiet title="Place" onBack={goBack} />
+      <View style={ps.middle}>
+        <EmptyState icon={MapPinOff} title="Place not available" description="This place can't be shown right now."
+          primaryAction={retry ? { label: 'Try again', onPress: retry } : undefined} />
       </View>
-    </>
+    </View>
   );
 }
 
-// ── Styles — canonical screen ─────────────────────────────────────────────────
+// ── Styles ────────────────────────────────────────────────────────────────────
 
 const ps = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    padding: space.md,
-    paddingBottom: space.xl,
-  },
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: space.xl,
-  },
-  notAvailableTitle: {
-    ...t.bodyStrong,
-    fontSize: 18,
-    color: color.ink,
-    marginBottom: space.sm,
-    textAlign: 'center',
-  },
-  notAvailableSub: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  actionRowWrap: {
-    backgroundColor: color.paperRaised,
-    borderRadius: 12,
-    padding: space.md,
-    marginBottom: space.md,
-  },
-  socialCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: 12,
-    padding: space.md,
-    marginBottom: space.md,
-  },
-  reportBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: space.sm,
-    alignSelf: 'center',
-  },
-  reportBtnLabel: {
-    ...t.small,
-    color: color.faint,
-    fontSize: 12,
-  },
-});
-
-// ── Styles — discovery fallback ───────────────────────────────────────────────
-
-const fb = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: color.paperRaised,
-  },
-  scroll: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    gap: space.md,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-  },
-  accentDot: {
-    width: dot.s12,
-    height: dot.s12,
-    borderRadius: dot.s12 / 2,
-    marginTop: 4,
-    flexShrink: 0,
-  },
-  type: {
-    ...t.stamp,
-    fontSize: 11,
-    textTransform: 'capitalize',
-  },
-  openPill: {
-    ...t.stamp,
-    fontSize: 9,
-    fontWeight: '700',
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    overflow: 'hidden',
-    alignSelf: 'flex-start',
-    marginTop: 4,
-  },
-  saveBtn: {
-    width: avatar.s34, height: avatar.s34,
-    borderRadius: avatar.s34 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  saveBtnActive: {
-    backgroundColor: color.signal + '18',
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  infoText: {
-    ...t.small,
-    color: color.mute,
-    flex: 1,
-  },
-  lastKnownNote: {
-    ...t.small,
-    color: color.faint,
-    fontSize: 10,
-  },
-  mapThumb: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: '#E2EDF0',
-    borderRadius: radius.md,
-    padding: space.md,
-  },
-  mapThumbTitle: {
-    ...t.bodyStrong,
-    color: color.deep,
-    fontSize: 13,
-  },
-  mapThumbSub: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 10,
-    marginTop: 2,
-  },
-  section: {
-    gap: space.sm,
-  },
-  sectionLabel: {
-    ...t.stamp,
-    color: color.faint,
-    fontSize: 10,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  desc: {
-    ...t.body,
-    color: color.ink,
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  tagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-  },
-  tag: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radius.pill,
-  },
-  tagText: {
-    ...t.stamp,
-    fontSize: 11,
-    textTransform: 'capitalize',
-  },
-  linkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-  },
-  linkText: {
-    ...t.body,
-    color: color.deep,
-    fontSize: 14,
-    flex: 1,
-  },
-  attribution: {
-    ...t.small,
-    color: color.faint,
-    fontSize: 10,
-    textAlign: 'center',
-    marginTop: space.md,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.md,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-  },
-  dirBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    flex: 1,
-    borderRadius: radius.md,
-    paddingVertical: space.md + 2,
-    borderWidth: 1.5,
-    borderColor: color.deep,
-  },
-  dirText: {
-    ...t.bodyStrong,
-    color: color.deep,
-    fontWeight: '700',
-  },
-  wishlistBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    flex: 1,
-    borderRadius: radius.md,
-    paddingVertical: space.md + 2,
-    borderWidth: 1.5,
-    borderColor: color.deep,
-  },
-  wishlistText: {
-    ...t.bodyStrong,
-    color: color.deep,
-    fontWeight: '700',
-    fontSize: 13,
-  },
+  page: { flex: 1, backgroundColor: brand.paper },
+  generated: { backgroundColor: brand.paper, minHeight: 28, paddingHorizontal: 12 },
+  middle: { flex: 1, justifyContent: 'center', paddingBottom: 64 },
+  column: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20 },
+  note: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12 },
+  strong: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  small: { ...voice.print, fontSize: 14, lineHeight: 19, color: brand.secondary },
 });
 
 // Testing mode WP-07 (HM-F19): your recaps of this place. Imported at the TAIL; ESM hoists it.

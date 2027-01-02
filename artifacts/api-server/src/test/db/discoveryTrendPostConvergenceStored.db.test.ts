@@ -35,7 +35,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, exec, rows, scalar, psql, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, rows, scalar, psql, seedUser, deleteUser } from "./localDb.js";
 import {
   computeTrendStates, explainTrendReading, TREND_STATE_MODEL_VERSION_V2, TREND_FEATURE_VERSION_V2,
   TREND_FEATURE_VERSION_V2_POST, TREND_PRIOR_MS,
@@ -111,6 +111,7 @@ const close = (a: unknown, b: number | null) =>
 
 describe("census-discovery §95.9 — the stored rebuild carries the post-after-visit leg exactly as the TS does", { skip: !HAVE_DB }, () => {
   before(() => {
+    keepFlags("discovery_trend_normalised_enabled", "discovery_trend_post_convergence_enabled");
     assert.equal(scalar("SELECT to_regprocedure('public.discovery_trend_post_groups_v2(timestamptz)') IS NOT NULL;"), "t", "3497 must be applied");
     for (const l of ["i", "a1", "a2", "a3", "b1", "b2", "b3", "b4", "c1", "c2", "d1", "d2"]) {
       if (l === "i") { for (let k = 0; k < 20; k++) users[`i${k}`] = seedUser(`${TAG}i${k}`); continue; }
@@ -163,8 +164,8 @@ describe("census-discovery §95.9 — the stored rebuild carries the post-after-
   });
 
   after(() => {
-    flags(false, false);
     exec(`DELETE FROM public.place_momentum WHERE computed_at >= '${P_NOW}'::timestamptz AND place_id IN (${inList(MINE())});
+          DELETE FROM public.area_momentum WHERE computed_at = '${P_NOW}'::timestamptz;
           DELETE FROM public.discovery_places WHERE city = '${CITY}';`);
     for (const u of Object.values(users)) deleteUser(u);   // cascades rank_events and memories
   });

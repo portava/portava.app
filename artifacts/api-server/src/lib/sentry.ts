@@ -1,4 +1,3 @@
-import { redactCrashBreadcrumb, redactCrashEvent } from "./crashInputPrivacy.js";
 /**
  * Sentry initialization for the API server.
  *
@@ -11,6 +10,8 @@ import { redactCrashBreadcrumb, redactCrashEvent } from "./crashInputPrivacy.js"
  */
 
 import * as _Sentry from "@sentry/node";
+
+import { diagnosticOptions } from "./sentryPrivacy.js";
 
 const dsn = process.env["SENTRY_DSN"];
 
@@ -26,22 +27,17 @@ if (dsn) {
     // "express is not instrumented" warning — request context IS available via
     // setupExpressErrorHandler() registered in app.ts, just without OTel wrapping.
     _Sentry.init({
+      ...diagnosticOptions,
       dsn,
       // Include the environment so events are bucketed correctly in the Sentry UI.
       environment: process.env["NODE_ENV"] ?? "development",
       // Attach server-name to every event for multi-instance disambiguation.
       serverName: process.env["HOSTNAME"] ?? "api-server",
-      // Capture 100 % of traces in development; tighten in production via env var.
-      tracesSampleRate: process.env["NODE_ENV"] === "production" ? 0.1 : 1.0,
       // OTel cannot wrap Express in an esbuild ESM bundle (the ESM loader resolves
       // external CJS imports synchronously before any preload code runs).  Suppress
       // the resulting "express is not instrumented" console warning — errors are
       // still captured with full request context via setupExpressErrorHandler().
       disableInstrumentationWarnings: true,
-      sendDefaultPii: false,
-      beforeBreadcrumb: redactCrashBreadcrumb,
-      beforeSend: redactCrashEvent,
-      beforeSendTransaction: redactCrashEvent,
     });
   }
   // Deliberately avoid logging the DSN value.

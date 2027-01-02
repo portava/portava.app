@@ -2,14 +2,18 @@
  * calls/IncomingCallScreen — full-screen incoming call UI (spec §12).
  * Voice calls: Decline / Accept. Video calls: Decline / Accept Voice /
  * Accept Video — the camera never turns on without explicit action.
+ * It rings until a button is touched: what comes after that (no network, no
+ * microphone) is on the screen.
  */
-import React from 'react';
-import { View, Text, Pressable, StyleSheet, Modal } from 'react-native';
-import { CallAvatar } from './CallAvatar.tsx';
+import React, { useEffect, useState } from 'react';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { AboveSheets } from '../AboveSheets.tsx';
+import { CallAvatar } from './CallAvatar.tsx'; import { FrontStatusBar } from '../ui/FrontStatusBar.tsx';
 import { Phone, PhoneOff, Video } from 'lucide-react-native';
 import type { IncomingCallInfo } from '../../context/CallContext.tsx';
-import { avatar } from '../../theme/tokens.ts';
-import { PassportVerificationStamp } from '../PassportVerificationStamp.tsx';
+import { startRinging } from '../../lib/ring.ts';
+import { brand } from '../../theme/brand.ts'; import { CALL, call } from './callLook.ts';
+import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 
 export function IncomingCallScreen({
   info, visible, onAcceptVoice, onAcceptVideo, onDecline,
@@ -20,43 +24,49 @@ export function IncomingCallScreen({
   onAcceptVideo: () => void;
   onDecline: () => void;
 }) {
+  const [touched, setTouched] = useState<string | null>(null);
+  const ringingFor = visible && info && info.callId !== touched ? info.callId : null;
+  useEffect(() => (ringingFor ? startRinging() : undefined), [ringingFor]);
+
   if (!info) return null;
+  const { callId } = info;
+  const answer = (act: () => void) => () => { setTouched(callId); act(); };
   const isVideo = info.callType === 'video';
   const displayName = info.caller.name
     ?? (info.caller.handle ? `@${info.caller.handle}` : 'Traveler');
 
   return (
-    <Modal visible={visible} animationType="fade" onRequestClose={onDecline}>
-      <View style={s.root}>
-        <View style={s.top}>
-          <CallAvatar uri={info.caller.avatarUrl} name={displayName} size={118} initialsSize={36} />
+    <AboveSheets visible={visible} animationType="fade" onRequestClose={onDecline}>
+      <View style={call.root}><FrontStatusBar style="light" />
+        <View style={[call.top, s.top]}>
+          <CallAvatar uri={info.caller.avatarUrl} name={displayName} size={148} initialsSize={50} />
           <View style={s.nameRow}>
-            <Text style={s.name} numberOfLines={1}>{displayName}</Text>
-            {info.caller.verified ? <PassportVerificationStamp status="verified" /> : null}
+            <Text style={[call.name, s.name]} numberOfLines={2}>{displayName}</Text>
+            {info.caller.verified ? <VerifiedStamp size="sm" dark /> : null}
           </View>
-          <Text style={s.kind}>
+          <Text style={call.status}>
             {isVideo ? 'Incoming video call' : 'Incoming voice call'}
           </Text>
-          <Text style={s.context}>
-            {info.contextType === 'rent_a_buddy' ? 'Rent a Buddy · Portava' : 'Telegraph · Portava'}
+          <Text style={call.quiet}>
+            {info.contextType === 'rent_a_buddy' ? 'Rent a Buddy · Rumazi' : 'Telegraph · Rumazi'}
           </Text>
         </View>
 
         <View style={s.actions}>
-          <ActionBtn color="#DC2626" label="Decline" onPress={onDecline}>
-            <PhoneOff size={26} color="#fff" />
+          <ActionBtn color={CALL.end} label="Decline" onPress={answer(onDecline)}>
+            <PhoneOff size={29} strokeWidth={2.2} color={CALL.words} />
           </ActionBtn>
-          <ActionBtn color="#159447" label={isVideo ? 'Accept as voice' : 'Accept'} onPress={onAcceptVoice}>
-            <Phone size={26} color="#fff" />
+          <ActionBtn color={CALL.take} label={isVideo ? 'Accept as voice' : 'Accept'} onPress={answer(onAcceptVoice)}>
+            <Phone size={29} strokeWidth={2.2} color={CALL.words} />
           </ActionBtn>
           {isVideo ? (
-            <ActionBtn color="#2563EB" label="Accept with video" onPress={onAcceptVideo}>
-              <Video size={26} color="#fff" />
+            <ActionBtn color={CALL.words} label="Accept with video" onPress={answer(onAcceptVideo)}>
+              <Video size={29} strokeWidth={2.2} color={brand.ink} />
             </ActionBtn>
           ) : null}
         </View>
       </View>
-    </Modal>
+    </AboveSheets>
   );
 }
 
@@ -66,7 +76,7 @@ function ActionBtn({ color: bg, label, onPress, children }: {
   return (
     <View style={s.actionWrap}>
       <Pressable
-        style={[s.actionBtn, { backgroundColor: bg }]}
+        style={({ pressed }) => [call.round, { backgroundColor: bg }, pressed && call.pressed]}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -79,23 +89,10 @@ function ActionBtn({ color: bg, label, onPress, children }: {
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1, backgroundColor: '#101828',
-    justifyContent: 'space-between', paddingVertical: 90, paddingHorizontal: 24,
-  },
-  top: { alignItems: 'center', gap: 10 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
-  name: { fontSize: 26, fontWeight: '800', color: '#fff', maxWidth: 260 },
-  kind: { fontSize: 15, color: '#D1D5DB' },
-  context: { fontSize: 12.5, color: '#6B7280', letterSpacing: 0.4 },
-  actions: {
-    flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-start', gap: 34,
-  },
-  actionWrap: { alignItems: 'center', gap: 8, width: 92 },
-  actionBtn: {
-    width: avatar.s64, height: avatar.s64, borderRadius: avatar.s64 / 2,
-    alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 10, elevation: 6,
-  },
-  actionLabel: { fontSize: 12.5, color: '#E5E7EB', textAlign: 'center' },
+  top: { flex: 1, justifyContent: 'center' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 18 },
+  name: { maxWidth: 300 },
+  actions: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingBottom: 26 },
+  actionWrap: { flex: 1, minWidth: 0, maxWidth: 112, alignItems: 'center', gap: 10 },
+  actionLabel: { fontSize: 15, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: CALL.words, textAlign: 'center' },
 });

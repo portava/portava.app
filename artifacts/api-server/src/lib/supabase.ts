@@ -16,11 +16,11 @@ export function _setTestServiceClient(client: SupabaseClient | null): void {
 
 export function getServiceClient(fetchOverride?: typeof fetch): SupabaseClient | null {
   if (_testServiceClient) return auditedLayoverClient(_testServiceClient);
-  if (!isServiceClientReady) return null; if (builtServiceClient) return auditedLayoverClient(builtServiceClient); // built ONCE per process (see "The one service client" below)
+  if (!isServiceClientReady) return null; if (builtServiceClient && !fetchOverride) return auditedLayoverClient(builtServiceClient); // built ONCE per process (see "The one service client" below); a transport of the caller's own gets a client of its own
   return auditedLayoverClient(createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
-    ...(fetchOverride ? { global: { fetch: fetchOverride } } : {}),
-  }));
+    global: { fetch: withV2SchemaCapability(supabaseUrl, limitPostgrestReads(supabaseUrl, fetchOverride ?? globalThis.fetch)) },
+  }, !fetchOverride));
 }
 
 // ---------------------------------------------------------------------------
@@ -47,10 +47,10 @@ const postgrestBackedClients = new WeakSet<object>();
 function createClient(
   url: string,
   key: string,
-  options: { auth: { autoRefreshToken: boolean; persistSession: boolean }; global?: { fetch: typeof fetch } },
+  options: { auth: { autoRefreshToken: boolean; persistSession: boolean }; global?: { fetch: typeof fetch } }, shared = true,
 ): SupabaseClient {
-  const client: SupabaseClient = createSupabaseClient(url, key, options);
-  postgrestBackedClients.add(client); markHotPathCacheableClient(client); builtServiceClient = client; // recorded, cacheable (lib/hotPathCache.ts), and the memo getServiceClient answers from
+  const client: SupabaseClient = guardStorageAddresses(createSupabaseClient(url, key, options)); // a storage path that does not name exactly one file is never sent
+  postgrestBackedClients.add(client); if (shared) { markHotPathCacheableClient(client); builtServiceClient = client; } // recorded; the shared one is cacheable (lib/hotPathCache.ts), and the memo getServiceClient answers from
   return client;
 }
 
@@ -100,9 +100,54 @@ import { auditedLayoverClient, originalLayoverAuditClient } from './layoverServi
 //   - The memo is recorded in `postgrestBackedClients` (one entry, not one per
 //     request) and is the only client whose answers lib/hotPathCache.ts keeps.
 //
+// A caller that brings its own transport (lib/boundedServiceFetch.ts: a time limit for one
+// job) gets a client of its own, and nobody else is given that one. Until 24 December 2026 it
+// got the shared client, so its time limit counted for nothing. Had such a caller come first,
+// its client would have become the shared one, and every request of that server would have
+// failed once the limit was over.
+//
 // `_setTestServiceClient` drops the memo (and empties lib/hotPathCache.ts), so a
 // test that clears its double and asks again gets a newly built client, as
 // every such test always has.
 let builtServiceClient: SupabaseClient | null = null;
 
 import { markHotPathCacheableClient, _resetHotPathCachesForTest } from "./hotPathCache.js";
+
+import { limitPostgrestReads } from "./postgrestReadLimit.js";
+import { withV2SchemaCapability } from "./capability/v2SchemaCapability.js";
+
+import { guardStorageAddresses } from "./media/storageAddressGuard.js";
+
+/**
+ * Gives back `wrapper`, an object that sends its reads through `client`, recorded as
+ * PostgREST-backed if `client` is. Whoever wraps a client calls this: without it "no profile"
+ * and "no restrictions in the answer" would count as an open account behind the wrapper, and
+ * as unreadable in front of it. Nothing else is taken over: lib/hotPathCache.ts keeps no answer
+ * that came through a wrapper.
+ */
+export function wrapperOf<W extends object>(wrapper: W, client: object): W {
+  if (isPostgrestBackedClient(client)) postgrestBackedClients.add(wrapper);
+  return wrapper;
+}
+
+import { createHmac } from "node:crypto";
+
+/**
+ * The signed request to this project's own place lookup (supabase/functions/discovery-photon), for a server whose
+ * network the public Photon service refuses. `body` holds a rounded destination, a radius and kinds of places, nothing
+ * about a person. The key signs the request and is not sent. Here, and not with the caller, because this file is the
+ * one that holds the key. `target` is for tests.
+ */
+export function photonEdgeRequest(body: string, target = { origin: supabaseUrl, key: serviceRoleKey }): { url: string; init: RequestInit } {
+  const origin = target.origin.replace(/\/$/, "");
+  if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(origin) || !target.key) throw new Error("Missing Photon lookup configuration");
+  const timestamp = String(Date.now());
+  const signature = createHmac("sha256", target.key).update("rumazi/discovery-photon/v1\n" + timestamp + "\n" + body).digest("hex");
+  return {
+    url: origin + "/functions/v1/discovery-photon",
+    init: {
+      method: "POST", body, redirect: "error",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "x-rumazi-time": timestamp, "x-rumazi-signature": signature },
+    },
+  };
+}

@@ -151,6 +151,7 @@ describe('T29 / P-T1 — the Pause sharing switch says it hides your availabilit
     mockGetPrivacy.mockResolvedValue(prefs());
     await openScreen();
     expect(screen.getByText(PAUSE_SHARING_SUBTITLE)).toBeTruthy();
+    expect(screen.getByText(PAUSE_SHARING_SUBTITLE).props.numberOfLines).toBeUndefined(); // cut after two lines, it never said that Safe Return goes on
     expect(PAUSE_SHARING_SUBTITLE).toMatch(/availability is hidden from everyone, crew included/);
     expect(screen.queryByText('Temporarily stop all location sharing')).toBeNull();
   });
@@ -209,4 +210,15 @@ describe('T29 / P-T1 — the device rule is the server rule', () => {
     expect(engagesInvisibleMode({ locationMode: 'nearby', sharingPaused: false, discoveryVisibility: 'no_location' })).toBe(true);
     expect(engagesInvisibleMode({ locationMode: 'nearby', sharingPaused: false, discoveryVisibility: 'city_only' })).toBe(false);
   });
+});
+
+it('allows independent cancellation of the discovery visibility options', async () => {
+  mockGetPrivacy.mockResolvedValue(prefs());
+  await openScreen();
+  expect(screen.getByRole('switch',{name:'Pause sharing'}).props.value).toBe(false);
+  await fireEvent.press(screen.getByRole('button',{name:'Discovery'}));
+  expect(screen.getAllByRole('radio').length).toBeGreaterThan(1);
+  await fireEvent.press(screen.getByRole('button',{name:'Close'}));
+  expect(screen.queryByRole('button',{name:'Close'})).toBeNull();
+  expect(updateMyLocationPrivacy).not.toHaveBeenCalled();
 });

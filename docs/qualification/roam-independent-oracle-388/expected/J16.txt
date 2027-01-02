@@ -1,0 +1,38 @@
+J16  A reconfirmation hold counts until its deadline and not one tick longer
+scoring: scored   tags: expiry-boundary, meeting-move, changed-consent, seat-count, sold-out   requirements: R-02, R-30, R-31
+
+   1. t=10  A request @O1 party=3 checkpoint=1 [intent a1]
+      -> ok | pending for 3 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:3:pending
+   2. t=11  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 3
+      O1 upcoming/open rev 1 seats 3/4 free 1 | pending [] waitlist [] | A:3:approved(3 seats)
+      calendar A@O1:confirmed
+   3. t=30  host move_meeting @O1 meet_until=118 [intent m1]
+      -> ok
+      O1 upcoming/open rev 2 seats 3/4 free 1 | pending [] waitlist [] | A:3:reconfirm(3 seats)<40
+   4. t=39  D request @O1 party=2 checkpoint=2 [intent d1]
+      -> rejected:no_whole_party_fit | capacity_denied for 2 | next none
+      O1 upcoming/open rev 2 seats 3/4 free 1 | pending [] waitlist [] | A:3:reconfirm(3 seats)<40 D:2:capacity_denied
+      note: One tick before the deadline the three seats are still held.
+   5. t=40  A detail @O1
+      -> ok | expired for 3 | next none
+      O1 upcoming/open rev 2 seats 0/4 free 4 | pending [] waitlist [] | A:3:expired D:2:capacity_denied
+   6. t=40  A accept_move @O1 checkpoint=2 confirmed=true [intent a2]
+      -> rejected:expired | expired for 3 | next none
+      O1 upcoming/open rev 2 seats 0/4 free 4 | pending [] waitlist [] | A:3:expired D:2:capacity_denied
+   7. t=40  E request @O1 party=2 checkpoint=2 [intent e1]
+      -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 2 seats 0/4 free 4 | pending [E] waitlist [] | A:3:expired D:2:capacity_denied E:2:pending
+   8. t=41  host approve @O1 target="E" [intent h2]
+      -> ok | approved for 2
+      O1 upcoming/open rev 2 seats 2/4 free 2 | pending [] waitlist [] | A:3:expired D:2:capacity_denied E:2:approved(2 seats)
+      calendar E@O1:confirmed
+   9. t=42  D request @O1 party=2 checkpoint=2 [intent d2]
+      -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 2 seats 2/4 free 2 | pending [D] waitlist [] | A:3:expired D:2:pending E:2:approved(2 seats)
+      calendar E@O1:confirmed
+  10. t=43  host approve @O1 target="D" [intent h3]
+      -> ok | approved for 2
+      O1 upcoming/open rev 2 seats 4/4 free 0 | pending [] waitlist [] | A:3:expired D:2:approved(2 seats) E:2:approved(2 seats)
+      calendar D@O1:confirmed E@O1:confirmed

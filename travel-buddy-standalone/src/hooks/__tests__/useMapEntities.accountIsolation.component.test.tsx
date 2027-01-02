@@ -26,6 +26,7 @@ import { renderHook, waitFor, act } from '@testing-library/react-native';
 import { useMapEntities } from '../useMapEntities.ts';
 import type { MapObject } from '../../types/mapObjects.ts';
 import { placeObject } from '../../__fixtures__/mapEntities.ts';
+import { forgetStoredMap } from '../../services/forgetStoredMap.ts';
 
 // NOTE: exhaustive by design — useMapEntities imports exactly
 // `fetchMapProjection` and `bboxFromCenter` from this module; requireActual
@@ -61,9 +62,11 @@ jest.mock('../../services/hiddenGems.ts', () => ({ listGems: jest.fn() }));
 // AsyncStorage on import.
 jest.mock('../../features/map/cache/mapCache.ts', () => ({
   mapCache: {
+    forgetWithdrawnItems: jest.fn(async () => {}),
     read: jest.fn().mockResolvedValue(null),
     write: jest.fn(),
     purgeSupersededVersions: jest.fn().mockResolvedValue(0),
+    remove: jest.fn(async () => {}), forgetPlaceIntel: jest.fn(async () => {}),
   },
 }));
 
@@ -262,6 +265,25 @@ describe('entries from a superseded cache version are erased, not just orphaned'
   });
 });
 
+// ── Release measurement ──────────────────────────────────────────────────────
+
+describe('the saved map', () => {
+  it('is timed when the pins of the copy are shown, and not when there is no copy', async () => {
+    const record = jest.spyOn(require('../../lib/perf/deviceTiming.ts'), 'recordScreen').mockImplementation(() => {});
+    fetchMapProjection.mockReturnValue(new Promise(() => {}));
+    const empty = await renderHook(() => useMapEntities({ enabledLayers: GEMS, ...CENTER }));
+    await waitFor(() => expect(mapCache.read).toHaveBeenCalled());
+    await empty.unmount();
+    expect(record).not.toHaveBeenCalled();
+
+    mapCache.read.mockResolvedValue({ objects: [GEM_OBJ], staleness: null });
+    const hook = await renderHook(() => useMapEntities({ enabledLayers: GEMS, ...CENTER }));
+    await waitFor(() => expect(hook.result.current.objects.length).toBe(1));
+    expect(record.mock.calls).toEqual([['Map', 'cold', 'saved', expect.any(Number)]]);
+    record.mockRestore();
+  });
+});
+
 // ── The viewer's own objects never enter the store ───────────────────────────
 
 describe('only place intelligence is written through', () => {
@@ -278,5 +300,31 @@ describe('only place intelligence is written through', () => {
     // … but only the gem is stored.
     const stored = mapCache.write.mock.calls[0][2] as MapObject[];
     expect(stored.map((o) => o.id)).toEqual(['gem:1']);
+  });
+
+  it('stores no answer that was asked for before something was sent away, and the next one again', async () => {
+    let arrive!: (value: unknown) => void;
+    fetchMapProjection.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
+    const hook = await renderHook(() => useMapEntities({ enabledLayers: GEMS, ...CENTER }));
+    await waitFor(() => expect(fetchMapProjection).toHaveBeenCalled());
+    await act(async () => { forgetStoredMap('u:account-a'); arrive(envelope([GEM_OBJ], ['gems'])); });
+    await waitFor(() => expect(hook.result.current.objects.length).toBe(1));
+    expect(mapCache.write).not.toHaveBeenCalled();
+    fetchMapProjection.mockResolvedValue(envelope([GEM_OBJ], ['gems']));
+    await act(async () => { await hook.result.current.refresh(); });
+    await waitFor(() => expect(mapCache.write).toHaveBeenCalled());
+  });
+
+  it('drops places that the server did not name as read: they can hold one that the viewer sent away', async () => {
+    const PLACE_OBJ: MapObject = placeObject({ id: 'place:1', kind: 'place', title: 'Blue' });
+    for (const [sources, expected] of [[['gems', 'places'], ['gem:1', 'place:1']], [['gems'], ['gem:1']]] as const) {
+      mapCache.write.mockClear();
+      fetchMapProjection.mockResolvedValue(envelope([GEM_OBJ, PLACE_OBJ], [...sources]));
+      const hook = await renderHook(() => useMapEntities({ enabledLayers: GEMS, places: true, ...CENTER }));
+      await waitFor(() => expect(mapCache.write).toHaveBeenCalled());
+      expect(hook.result.current.objects.map((o) => o.id).sort()).toEqual(['gem:1', 'place:1']);
+      expect((mapCache.write.mock.calls[0][2] as MapObject[]).map((o) => o.id).sort()).toEqual([...expected]);
+      await hook.unmount();
+    }
   });
 });

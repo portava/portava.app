@@ -58,7 +58,7 @@ function makeClient(db: Db, userId: string) {
     const matching = () =>
       (db[table] ?? []).filter(
         (r) =>
-          filters.every(([k, v]) => r[k] === v) &&
+          filters.every(([k, v]) => (r[k] ?? null) === v) &&
           (!inFilter || inFilter.vals.includes(r[inFilter.key])),
       );
 
@@ -66,6 +66,8 @@ function makeClient(db: Db, userId: string) {
       select: () => api,
       eq: (k: string, v: any) => { filters.push([k, v]); return api; },
       in: (k: string, vals: any[]) => { inFilter = { key: k, vals }; return api; },
+      is: (k: string, v: any) => { filters.push([k, v]); return api; }, // a column the row does not name is null
+      or: () => api, // asked only of the tables of the two people's relation (blocks, friends), which are empty here
       order: () => api,
       limit: (n: number) => { limitN = n; return api; },
       maybeSingle: async () => ({ data: matching()[0] ?? null, error: null }),
@@ -229,6 +231,82 @@ describe("Stamp showcase routes", () => {
     assert.equal(body.items[0].userStampId, S_PUB);
   });
 
+  it("withdraws and restores an existing showcase for the same viewer when stamp sharing changes", async () => {
+    useClient(ALICE);
+    const saved = await req(server, "PUT", "/api/stamps/showcase", { userStampIds: [S_PRIV, S_PUB] });
+    assert.equal(saved.status, 200);
+    useClient(BOB);
+    const read = async () => {
+      const { status, body } = await req(server, "GET", "/api/users/alice/stamp-showcase");
+      assert.equal(status, 200);
+      return body.items;
+    };
+    const visible = await read();
+    assert.equal(visible.length, 1);
+    assert.equal(visible[0].userStampId, S_PUB);
+    db.profile_privacy_settings = [{ user_id: ALICE, show_stamps: false }];
+    assert.deepEqual(await read(), []);
+    db.profile_privacy_settings = [{ user_id: ALICE, show_stamps: true }];
+    const restored = await read();
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].userStampId, S_PUB);
+  });
+
+  it("neither view shows somebody else's stamp in a row written by hand, nor a revoked one", async () => {
+    // The route refuses both on writing; before migration 4399 a person could write the row directly.
+    for (const [rank, stamp] of [S_BOB, S_REV, S_PUB].entries()) db.user_stamp_showcase.push({ id: randomUUID(), user_id: ALICE, user_stamp_id: stamp, rank });
+    const shown = async (as: string, path: string) => {
+      useClient(as);
+      const { status, body } = await req(server, "GET", path);
+      assert.equal(status, 200);
+      return body.items.map((i: any) => i.userStampId);
+    };
+    assert.deepEqual(await shown(ALICE, "/api/stamps/showcase"), [S_PUB]);
+    assert.deepEqual(await shown(BOB, "/api/users/alice/stamp-showcase"), [S_PUB]);
+  });
+
+  it("PUT beaten by another save says what is stored, and says so when that cannot be read", async () => {
+    const beaten = async (stored: { data: any; error: any }) => {
+      const client = makeClient(db, ALICE), from = client.from;
+      client.from = (table: string) => {
+        const api = from(table);
+        if (table !== "user_stamp_showcase") return api;
+        api.insert = async () => ({ data: null, error: { code: "23505", message: "duplicate key" } });
+        const select = api.select;
+        api.select = (columns: string) => { select(); if (columns.includes("rank")) api.then = (resolve: any) => resolve(stored); return api; };
+        return api;
+      };
+      _setTestClient(client, true);
+      _setTestServiceClient(client);
+      return req(server, "PUT", "/api/stamps/showcase", { userStampIds: [S_PRIV, S_PUB] });
+    };
+    const rows = (...ids: string[]) => ({ data: ids.map((user_stamp_id, rank) => ({ user_stamp_id, rank })), error: null });
+
+    const same = await beaten(rows(S_PRIV, S_PUB));
+    assert.deepEqual([same.status, same.body.saved, same.body.count], [200, true, 2]);
+    const other = await beaten(rows(S_PUB));
+    assert.deepEqual([other.status, other.body.error], [409, "conflict"]);
+    const unread = await beaten({ data: null, error: { code: "57014", message: "statement timeout" } });
+    assert.deepEqual([unread.status, unread.body.error], [500, "db_error"], "nobody knows that another device changed it");
+  });
+
+  it("PUT changes nothing while nobody can read what is there now", async () => {
+    const client = makeClient(db, ALICE), from = client.from, wrote: string[] = [];
+    client.from = (table: string) => {
+      const api = from(table);
+      if (table !== "user_stamp_showcase") return api;
+      const select = api.select, erase = api.delete, insert = api.insert;
+      api.select = (columns: string) => { select(); if (columns === "created_at") api.maybeSingle = async () => ({ data: null, error: { code: "57014", message: "statement timeout" } }); return api; };
+      api.delete = (...a: any[]) => { wrote.push("delete"); return erase(...a); };
+      api.insert = (...a: any[]) => { wrote.push("insert"); return insert(...a); };
+      return api;
+    };
+    _setTestClient(client, true);
+    _setTestServiceClient(client);
+    const { status, body } = await req(server, "PUT", "/api/stamps/showcase", { userStampIds: [S_PRIV, S_PUB] });
+    assert.deepEqual([status, body.error, wrote], [500, "db_error", []]);
+  });
+
   it("public view 404s for unknown usernames", async () => {
     useClient(BOB);
     const { body } = await req(server, "GET", "/api/users/nobody/stamp-showcase");
@@ -246,6 +324,16 @@ describe("Stamp admire routes", () => {
     useClient(BOB);
     const { body } = await req(server, "POST", `/api/stamps/${S_PUB}/admire`);
     assert.equal(body.error, "feature_disabled");
+  });
+
+  it("withdrawal stops new admiration and withholds the list while removal remains possible", async () => {
+    useClient(BOB);
+    assert.equal((await req(server, "POST", `/api/stamps/${S_PUB}/admire`)).status, 201);
+    db.profile_privacy_settings = [{ user_id: ALICE, show_stamps: false }];
+    assert.equal((await req(server, "GET", `/api/stamps/${S_PUB}/admirers`)).body.error, "not_found");
+    assert.equal((await req(server, "POST", `/api/stamps/${S_PUB}/admire`)).body.error, "not_found");
+    await req(server, "DELETE", `/api/stamps/${S_PUB}/admire`);
+    assert.equal(db.stamp_admires.length, 0);
   });
 
   it("admires a public stamp once; duplicates collapse to 200", async () => {

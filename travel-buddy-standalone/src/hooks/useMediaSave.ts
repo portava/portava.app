@@ -7,6 +7,7 @@
  * - `toggleSave(id)` fires the API and handles rollback.
  */
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
+import { notDone } from '../lib/notDone.ts';
 import { saveMedia, unsaveMedia } from '../services/mediaInteractions.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
@@ -74,10 +75,11 @@ export function useMediaSave(): MediaSaveState {
         // Rollback
         lifetime.saved[id] = wasSaved;
         publish();
+        notDone(wasSaved ? 'remove this from your saves' : 'save this');
       }
     } catch {
       // Rollback on unexpected error
-      if (current() && revision === (lifetime.revisions.get(id) ?? 0)) { lifetime.saved[id] = wasSaved; publish(); }
+      if (current() && revision === (lifetime.revisions.get(id) ?? 0)) { lifetime.saved[id] = wasSaved; publish(); notDone(wasSaved ? 'remove this from your saves' : 'save this'); }
     } finally {
       lifetime.pending.delete(id);
     }

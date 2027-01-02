@@ -19,7 +19,8 @@ import {
 } from '../profileSaveFlow.ts';
 
 const FAKE_TOKEN = 'fake-test-token-onboarding-alert';
-const WARNING = "Some fields couldn't be saved: travelPace, budgetStyle";
+const SENT = "Some fields could not be saved because the database is missing their columns (schema drift): travelPace, budgetStyle.";
+const WARNING = 'Some fields could not be saved: travel pace, budget style.';
 
 function mockFetch(status: number, body: unknown): typeof fetch {
   return async () =>
@@ -48,7 +49,7 @@ describe('buildOnboardingSaveAlert — partial save copy', () => {
       id: 'u1',
       displayName: 'Ada',
       unsavedFields: ['travelPace', 'budgetStyle'],
-      warning: WARNING,
+      warning: SENT,
     });
 
     const res = await updateMyProfile({ displayName: 'Ada', travelPace: 'slow' });
@@ -58,8 +59,8 @@ describe('buildOnboardingSaveAlert — partial save copy', () => {
     assert.equal(alert.title, ONBOARDING_SAVE_ALERT_TITLE);
     // The alert must name the dropped fields — never only the generic text.
     assert.ok(alert.message.includes(WARNING), `alert message must include the warning; got: ${alert.message}`);
-    assert.ok(alert.message.includes('travelPace'));
-    assert.ok(alert.message.includes('budgetStyle'));
+    assert.ok(alert.message.includes('travel pace'));
+    assert.ok(alert.message.includes('budget style'));
     assert.notEqual(alert.message, ONBOARDING_SAVE_FALLBACK_MESSAGE);
   });
 

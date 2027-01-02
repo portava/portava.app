@@ -98,6 +98,7 @@ describe('TripBudgetSection — sandbox sheet', () => {
     await waitFor(() => {
       expect(view.getByText('Run scenario')).toBeTruthy();
     });
+    expect(view.getByRole('button', { name: 'Close' })).toBeTruthy();
   });
 
   // Render 2 — run with params → result bands, then reset → null result → error path.

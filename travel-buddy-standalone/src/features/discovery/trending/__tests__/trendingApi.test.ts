@@ -76,3 +76,18 @@ describe('A. the four lists', () => {
     assert.equal(calls.length, 2, 'no request for a blank destination');
   });
 });
+
+it('refuses an unrecognized availability reason or a missing trend state',async()=>{
+  for(const body of [{destination:'lisbon',items:[],unavailable:'ambiguous'},
+    {destination:'lisbon',items:[{placeId:'p1',reason}],unavailable:null}]){
+    respond=()=>json(body);
+    assert.equal((await api.fetchTrending('places','Lisbon')).state,'unavailable');
+  }
+});
+
+it('keeps the category for the menu, and does without it from an older server', async () => {
+  const item = { placeId: 'p1', state: 'trending', reason };
+  respond = () => json({ destination: 'lisbon', items: [{ ...item, feedback: { category: 'cafe', hashtags: ['x', 7] } }, item, { ...item, feedback: 'cafe' }], unavailable: null });
+  const r = await api.fetchTrending('places', 'Lisbon');
+  assert.deepEqual(r.state === 'ok' && r.data.places.map((p) => p.feedback), [{ category: 'cafe', hashtags: ['x'] }, undefined, undefined]);
+});

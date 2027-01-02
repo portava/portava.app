@@ -42,7 +42,9 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('expo-router', () => ({
   router:               { back: jest.fn() },
   useLocalSearchParams: jest.fn(),
+  Redirect: (props: any) => mockRedirect(props),
 }));
+const mockRedirect = jest.fn();
 
 // ── Session context mock ──────────────────────────────────────────────────────
 
@@ -98,13 +100,24 @@ beforeEach(() => {
   mockGetMyReview.mockResolvedValue({ exists: false });
 });
 
+describe('ReviewComposerScreen — a Buddy booking', () => {
+  it('is reviewed on its own page: this screen opens it, reads nothing and offers no form', async () => {
+    mockRedirect.mockReturnValue(null);
+    setupParams('rent_buddy_booking', 'bk-1', 'Day in Lisbon');
+    const { queryByText } = await mountComposer();
+    expect(mockRedirect.mock.calls.map(([props]) => props)).toContainEqual({ href: { pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'bk-1' } } });
+    expect(queryByText('Submit Review')).toBeNull();
+    expect(mockGetMyReview).not.toHaveBeenCalled();
+  });
+});
+
 describe('ReviewComposerScreen — new review mode', () => {
   it('shows "Leave a Review" title when user has no prior review', async () => {
     setupParams('place', 'gem-123');
 
-    const { findByText } = await mountComposer();
+    const { findByRole } = await mountComposer();
 
-    await findByText('Leave a Review');
+    await findByRole('header', { name: 'Leave a Review' });
   });
 
   it('shows "Submit Review" button in new-review mode', async () => {
@@ -146,9 +159,9 @@ describe('ReviewComposerScreen — edit mode (pre-fill from prior submission)', 
   });
 
   it('shows "Edit Your Review" title after prior review is loaded', async () => {
-    const { findByText } = await mountComposer();
+    const { findByRole } = await mountComposer();
 
-    await findByText('Edit Your Review');
+    await findByRole('header', { name: 'Edit Your Review' });
   });
 
   it('shows the edit-note banner so the user knows fields are pre-filled', async () => {
@@ -204,9 +217,9 @@ describe('ReviewComposerScreen — event entity type', () => {
   it('does not call getMyReview for event entity (legacy path skips the check)', async () => {
     setupParams('event', 'evt-789', 'City Tour');
 
-    const { findByText } = await mountComposer();
+    const { findByRole } = await mountComposer();
 
-    await findByText('Leave a Review');
+    await findByRole('header', { name: 'Leave a Review' });
     expect(mockGetMyReview).not.toHaveBeenCalled();
   });
 });

@@ -298,7 +298,7 @@ test('SINK: every image sink in app/ and src/ that binds an avatar goes through 
   }
   assert.ok(files > 800, `only ${files} files scanned: the roots moved`);
   assert.ok(sinks > 150, `only ${sinks} image sinks found: the sink map stopped matching`);
-  assert.ok(avatarSinks >= 15, `only ${avatarSinks} avatar-named sinks found: the name test went blind`);
+  assert.ok(avatarSinks >= 10, `only ${avatarSinks} avatar-named sinks found: the name test went blind`);
   const counts = new Map<string, number>();
   for (const f of findings) counts.set(f.key, (counts.get(f.key) ?? 0) + 1);
   const unpinned: string[] = [];

@@ -1,43 +1,33 @@
-import React from 'react';
-import { View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
-import { CachedImage } from './CachedImage.tsx';
-import Svg, { Path, Defs, Pattern, Rect, Circle } from 'react-native-svg';
-import { Plane, MapPin, MoreHorizontal, Camera, ShieldCheck, Calendar } from 'lucide-react-native';
+/**
+ * PassportHero: the passport of a person as it is handed over. The cover carries their name, the last word hanging; the
+ * identity page lies over its lower edge, with their photograph, where they live, how they put it themselves, and what
+ * the viewer can do. Beside /passport/[username], this is the first page of the social profile (/u/[username]).
+ */
+import React, { useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Camera, Check, Clock, MoreHorizontal, ShieldCheck, UserCheck, UserPlus } from 'lucide-react-native';
 import type { OwnProfile, PublicProfile } from '../types/models.ts';
-import { PassportMonogramWatermark, PassportInkStamp, PassportHeroBackdrop } from './PassportMarks.tsx';
-import { isTravelBuddyVerified, getVerificationOwnerPrompt } from '../lib/verification.ts';
-import { resolveAvatarUrl, fallbackInitials } from '../utils/identity.ts';
+import type { TravelerStateView } from '../services/passportProjection.ts';
+import { isTravelBuddyVerified, getVerificationOwnerPrompt, checkedIdentity } from '../lib/verification.ts';
+import { truncateDisplayName } from '../utils/identity.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
-import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
-import { HighlightRing } from './HighlightRing.tsx';
-import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
+import { spokenValue } from '../lib/spokenValue.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { avatar } from '../theme/tokens.ts';
 import { OfficialBadge } from './OfficialBadge.tsx';
 import { TranslatedContent } from './TranslatedContent.tsx';
+import { COVER_LAP, PassportCover } from './passport/PassportCover.tsx';
+import { PassportPortrait } from './passport/PassportPortrait.tsx';
+import { PassportSecurityPattern } from './passport/PassportSecurityPattern.tsx';
+import { TravelerStateChip } from './passport/TravelerStateChip.tsx';
+import { machineReadable } from './passport/machineReadable.ts';
+import { hangLast } from './profile/hangLast.ts';
+import { interestWord } from './profile/interestLabels.ts';
+import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 
-const INTEREST_LABEL: Record<string, string> = {
-  nightlife: 'Nightlife', food: 'Food', beach: 'Beach', luxury: 'Luxury',
-  culture: 'Culture', adventure: 'Adventure', wellness: 'Wellness',
-  photography: 'Photography', backpacking: 'Backpacking', shopping: 'Shopping',
-  business: 'Business', dating: 'Social', events: 'Events',
-};
-
-const STAMP_NAVY = '#1A3A5C';
-
-function PhotoBackdrop() {
-  return (
-    <Svg style={StyleSheet.absoluteFill} viewBox="0 0 120 120" pointerEvents="none">
-      <Defs>
-        <Pattern id="wave2" width="20" height="20" patternUnits="userSpaceOnUse">
-          <Path d="M0,10 Q5,2 10,10 T20,10" stroke={color.deep} strokeWidth="0.4" fill="none" opacity="0.18" />
-        </Pattern>
-      </Defs>
-      <Rect x="0" y="0" width="120" height="120" fill="url(#wave2)" />
-      {[28, 22, 16].map((r) => (
-        <Circle key={r} cx="60" cy="60" r={r} stroke={color.deep} strokeWidth="0.5" fill="none" opacity="0.16" />
-      ))}
-    </Svg>
-  );
-}
+/** Every advance of a monospaced face is about this share of its size. */
+const MONO_ADVANCE = 0.602;
+const MONO = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'ui-monospace, Menlo, Consolas, monospace' });
 
 function fmtMemberSince(iso: string | null | undefined): string {
   if (!iso) return '';
@@ -48,7 +38,16 @@ function fmtMemberSince(iso: string | null | undefined): string {
   }
 }
 
-/** Clean passport hero card — avatar, display name, username, bio (2 lines), home, up to 3 interests. */
+/** One line of the identity page: what it is, and under it what it says. */
+function Field({ label, small, children }: { label: string; /** On a narrow phone, where "Photography," is wider than the column. */ small?: boolean; children: React.ReactNode }) {
+  return (
+    <View>
+      <Text style={s.fieldLabel}>{label}</Text>
+      {typeof children === 'string' ? <Text style={[s.fieldValue, small && s.fieldValueSmall]}>{children}</Text> : children}
+    </View>
+  );
+}
+
 export function PassportHero({
   profile,
   isOwner,
@@ -67,6 +66,8 @@ export function PassportHero({
   trustLabel,
   onTrustInfo,
   privatePendingRequest,
+  travelerState,
+  children,
 }: {
   profile: OwnProfile | PublicProfile;
   isOwner: boolean;
@@ -78,7 +79,7 @@ export function PassportHero({
   isPrivateView?: boolean;
   /**
    * When true (private profile view), shows "Pending" instead of "Follow"
-   * in the non-interactive top-right status badge.
+   * in the non-interactive status badge.
    */
   privatePendingRequest?: boolean;
   onMenuPress?: () => void;
@@ -94,326 +95,231 @@ export function PassportHero({
   trustScore?: number | null;
   trustLabel?: string | null;
   onTrustInfo?: () => void;
+  /** Where they are now, as the server projects it for this viewer. */
+  travelerState?: TravelerStateView | null;
+  /** The other actions, beside and under "Follow". */
+  children?: React.ReactNode;
 }) {
-  const largeText = useWindowDimensions().fontScale > 1.3;
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const [pageWidth, setPageWidth] = useState(Math.min(windowWidth, 720) - 32);
   const username = 'username' in profile ? profile.username : null;
   const identity = {
     displayName: 'displayName' in profile ? profile.displayName : null,
     name: 'name' in profile ? profile.name : null,
     username,
   };
-  const resolvedName = primaryIdentityText(identity);
+  const resolvedName = truncateDisplayName(primaryIdentityText(identity));
   const handleSubline = secondaryIdentityText(identity);
   const bio = profile.bio;
-  const homeCity = profile.homeCity;
-  const homeCountry = profile.homeCountry;
+  const home = [profile.homeCity, profile.homeCountry].filter(Boolean).join(', ');
   const interests = profile.interests ?? [];
-  const shown = interests.slice(0, 3);
+  const shown = interests.slice(0, 3).map(interestWord);
   const extra = interests.length - 3;
-  const avatarUrl = resolveAvatarUrl(profile.avatarUrl);
-  const initials = fallbackInitials(profile);
   const isVerified = isTravelBuddyVerified(profile);
   const isOfficial = (profile as { isOfficial?: boolean }).isOfficial === true;
   const verificationStatus = 'verificationStatus' in profile ? profile.verificationStatus : undefined;
-  const ownerPrompt = isOwner ? getVerificationOwnerPrompt(verificationStatus) : null;
+  const ownerPrompt = isOwner && !checkedIdentity(profile) ? getVerificationOwnerPrompt(verificationStatus) : null;
 
   // When rendering the locked minimal view, suppress all private fields.
   const hidePrivateFields = isPrivateView && !isOwner;
 
-  return (
-    <View style={styles.card}>
-      <PassportHeroBackdrop />
-      {!hidePrivateFields && isVerified && <View style={styles.inkStamp}><PassportInkStamp rotate={-8} /></View>}
+  const inner = pageWidth - PAGE_PAD * 2;
+  // With large letters the fields go under the photograph instead of beside it.
+  const stacked = fontScale > 1.3 || inner / fontScale < 230;
+  const small = !stacked && inner / fontScale < 280;
+  const portrait = Math.round(Math.max(112, Math.min(196, inner * 0.45)));
+  // What is printed at the foot. Only what the page above already says.
+  const printSize = Math.max(10.5, Math.min(16, inner / (36 * MONO_ADVANCE)));
+  const machineLines = hidePrivateFields ? [] : machineReadable({ name: resolvedName, username, place: profile.homeCountry ?? profile.homeCity }, Math.floor(inner / (printSize * MONO_ADVANCE)));
+  const heldBack = Boolean(followLoading);
 
-      {/* Top label */}
-      <View style={styles.topRow}>
-        <View style={styles.brandRow}>
-          <Plane size={16} color={color.ink} />
-          <Text style={styles.brand}>PORTAVA PASSPORT</Text>
-        </View>
-        {isOwner && onMenuPress ? (
-          <Pressable
-            onPress={onMenuPress}
-            hitSlop={8}
-            style={styles.menuBtn}
-            accessibilityLabel="Profile menu"
-            accessibilityRole="button"
-          >
-            <MoreHorizontal size={20} color={color.ink} />
-          </Pressable>
-        ) : isPrivateView && !isOwner ? (
-          // Tappable "+" badge when a handler is wired and no request is pending yet.
-          // Flips to a static "Pending" label once the request has been sent.
-          onFollowPress && !privatePendingRequest ? (
-            <Pressable
-              onPress={onFollowPress}
-              hitSlop={8}
-              disabled={followLoading}
-              style={styles.followStatusBadge}
-              accessibilityRole="button"
-              accessibilityLabel="Send follow request"
-            >
-              <Text style={styles.followStatusText}>
-                {followLoading ? '…' : '+ Follow'}
-              </Text>
-            </Pressable>
-          ) : (
-            <View style={styles.followStatusBadge}>
-              <Text style={styles.followStatusText}>
-                {privatePendingRequest ? 'Pending' : '+ Follow'}
-              </Text>
-            </View>
-          )
-        ) : !isOwner && onFollowPress !== undefined ? (
-          <View style={styles.followGroup}>
-            <Pressable
-              onPress={onFollowPress}
-              hitSlop={8}
-              disabled={followLoading}
-              style={[styles.followBtn, isFollowing && styles.followBtnActive]}
-              accessibilityRole="button"
-              accessibilityLabel={isFollowing ? 'Following. Unfollow traveler' : 'Follow traveler'}
-            >
-              <Text style={[styles.followText, isFollowing && styles.followTextActive]}>
-                {followLoading ? '…' : isFollowing ? 'Following' : '+ Follow'}
-              </Text>
-            </Pressable>
-            {followContext ? (
-              <Text style={styles.followContextLabel}>{followContext}</Text>
+  return (
+    <View>
+      <PassportCover {...hangLast(resolvedName)} overlap={COVER_LAP + 14}>
+        {handleSubline || isOfficial || isVerified || onMenuPress ? (
+          <View style={s.underName}>
+            {handleSubline ? <Text style={s.handle}>{handleSubline}</Text> : null}
+            {isOfficial ? <OfficialBadge size="md" /> : !hidePrivateFields && isVerified ? (
+              <View style={s.seal}><VerifiedStamp size="md" dark /><Text style={s.sealWords}>Verified</Text></View>
+            ) : null}
+            {isOwner && onMenuPress ? (
+              <Pressable onPress={onMenuPress} hitSlop={6} style={({ pressed }) => [s.menu, pressed && s.pressed]} accessibilityLabel="Profile menu" accessibilityRole="button">
+                <MoreHorizontal size={24} strokeWidth={2.3} color={brand.paper} />
+              </Pressable>
             ) : null}
           </View>
         ) : null}
-      </View>
-      <View style={styles.topDivider} />
+      </PassportCover>
 
-      {/* Identity row */}
-      <View style={[styles.identityRow, largeText && styles.identityStacked]}>
-        {/* Avatar wrapped with HighlightRing */}
-        <View style={styles.photoBox}>
-          <PassportMonogramWatermark size={130} />
-          <PhotoBackdrop />
-          <HighlightRing
-            hasActive={hasHighlights ?? false}
-            allViewed={allHighlightsViewed ?? false}
-            size={72}
-            ringWidth={3}
-            gap={3}
-            onPress={onHighlightRingPress ?? (isOwner && onAvatarPress ? onAvatarPress : undefined)}
-          >
-            <View style={styles.photoFrame}>
-              {avatarUrl ? (
-                <CachedImage source={{ uri: avatarUrl }} style={styles.photo} />
-              ) : (
-                <View style={[styles.photo, styles.photoEmpty]}>
-                  <Text style={styles.initials}>{initials}</Text>
-                </View>
-              )}
-            </View>
-          </HighlightRing>
-          {isOwner && onNewHighlightPress && (
-            <Pressable
-              style={styles.cameraOverlay}
-              onPress={onNewHighlightPress}
-              accessibilityLabel="Edit profile photo or highlight"
-              accessibilityHint="Opens a menu to change your display photo or add a new highlight"
-            >
-              <Camera size={14} color={color.onInk} />
-            </Pressable>
-          )}
-        </View>
-
-        {/* Details */}
-        <View style={styles.details}>
-          <View style={styles.nameRow}>
-            <Text style={styles.name} numberOfLines={2}>{resolvedName}</Text>
-            {isOfficial ? <OfficialBadge size="md" /> : isVerified ? <VerifiedStamp size="md" /> : null}
+      <View style={s.page} onLayout={event => setPageWidth(event.nativeEvent.layout.width)}>
+        <PassportSecurityPattern opacity={0.2} size={pageWidth * 1.05} style={s.weave} />
+        <View style={[s.identity, stacked && s.identityStacked]}>
+          <View style={s.portrait}>
+            <PassportPortrait
+              profile={profile}
+              width={portrait}
+              height={Math.round(portrait * 1.26)}
+              hasActive={hasHighlights ?? false}
+              allViewed={allHighlightsViewed ?? false}
+              onRingPress={onHighlightRingPress ?? (isOwner ? onAvatarPress : undefined)}
+              ringLabel={isOwner ? (hasHighlights ? 'Open your highlights' : 'Profile photo') : `Open highlights for ${resolvedName}`}
+            />
+            {isOwner && onNewHighlightPress ? (
+              <Pressable accessibilityRole="button"
+                style={({ pressed }) => [s.camera, pressed && s.pressed]}
+                onPress={onNewHighlightPress}
+                accessibilityLabel="Edit profile photo or highlight"
+                accessibilityHint="Opens a menu to change your display photo or add a new highlight"
+              >
+                <Camera size={20} strokeWidth={2.2} color={brand.ink} />
+              </Pressable>
+            ) : null}
           </View>
-          {handleSubline ? <Text style={styles.handle}>{handleSubline}</Text> : null}
-          {!hidePrivateFields && bio ? <TranslatedContent entityType="bio" entityId={profile.id} field="bio" original={bio} style={styles.bio} numberOfLines={2}><Text style={styles.bio} numberOfLines={2}>{bio}</Text></TranslatedContent> : null}
-          {!hidePrivateFields && (homeCity || homeCountry) ? (
-            <View style={styles.locRow}>
-              <MapPin size={12} color={color.deep} />
-              <Text style={styles.loc} numberOfLines={largeText ? 2 : 1}>
-                {[homeCity, homeCountry].filter(Boolean).join(', ')}
-              </Text>
-            </View>
-          ) : null}
-          {!hidePrivateFields && shown.length > 0 && (
-            <View style={styles.interests}>
-              {shown.map((i) => (
-                <View key={i} style={styles.chip}>
-                  <Text style={styles.chipText}>{INTEREST_LABEL[i] ?? i}</Text>
-                </View>
-              ))}
-              {extra > 0 && (
-                <View style={styles.chip}>
-                  <Text style={styles.chipText}>+{extra}</Text>
-                </View>
-              )}
-            </View>
-          )}
 
-          {/* Compact badges row: Member since + Trust Score — hidden for private view */}
-          {!hidePrivateFields && (
-            <View style={styles.badgesRow}>
-              {profile.createdAt ? (
-                <View style={styles.memberBadge}>
-                  <Calendar size={11} color={color.mute} />
-                  <Text style={styles.memberText}>
-                    Member since {fmtMemberSince(profile.createdAt)}
-                  </Text>
+          <View style={[s.fields, stacked && s.fieldsStacked]}>
+            {!hidePrivateFields && home ? <Field small={small} label="Home">{home}</Field> : null}
+            {!hidePrivateFields && shown.length > 0 ? (
+              <Field small={small} label="Travels for">{`${shown.join(', ')}${extra > 0 ? ` +${extra}` : ''}`}</Field>
+            ) : null}
+            {!hidePrivateFields && trustScore != null ? (
+              <Pressable
+                style={({ pressed }) => pressed && s.pressed}
+                onPress={onTrustInfo}
+                accessibilityRole="button"
+                accessibilityLabel={`Trust Score ${Math.round(trustScore)} out of 100, ${trustLabel ?? 'Trusted Traveler'}`}
+                hitSlop={10}
+              >
+                <View style={s.trust}>
+                  <ShieldCheck size={18} color={brand.ink} strokeWidth={2.3} />
+                  <Text style={s.fieldValue}>{`Trust ${Math.round(trustScore)} / 100`}</Text>
                 </View>
-              ) : null}
-              {trustScore != null ? (
+                <Text style={s.fieldLabel}>{trustLabel ?? 'Trusted Traveler'}</Text>
+              </Pressable>
+            ) : null}
+            {!hidePrivateFields && profile.createdAt ? <Field small={small} label="Member since">{fmtMemberSince(profile.createdAt)}</Field> : null}
+            {hidePrivateFields ? (
+              // Tappable when a handler is wired and no request is pending yet.
+              // Flips to a static "Pending" label once the request has been sent.
+              onFollowPress && !privatePendingRequest ? (
                 <Pressable
-                  style={styles.trustBadge}
-                  onPress={onTrustInfo}
+                  onPress={onFollowPress}
+                  hitSlop={8}
+                  disabled={followLoading}
+                  style={({ pressed }) => [s.pill, s.pillPaper, pressed && s.pressed]}
                   accessibilityRole="button"
-                  accessibilityLabel={`Trust Score ${Math.round(trustScore)} out of 100, ${trustLabel ?? 'Trusted Traveler'}`}
-                  hitSlop={6}
+                  accessibilityLabel="Send follow request" accessibilityState={{ disabled: heldBack, busy: heldBack }}
                 >
-                  <ShieldCheck size={12} color="#0D9B6F" strokeWidth={2.5} />
-                  <Text style={styles.trustText}>
-                    {`Trust ${Math.round(trustScore)} / 100 · ${trustLabel ?? 'Trusted Traveler'}`}
-                  </Text>
+                  {followLoading ? <ActivityIndicator size="small" color={brand.ink} /> : (
+                    <><UserPlus size={19} strokeWidth={2.2} color={brand.ink} /><Text style={s.pillWords}>Follow</Text></>
+                  )}
                 </Pressable>
-              ) : null}
-            </View>
-          )}
+              ) : (
+                <View style={[s.pill, s.pillStill]}>
+                  {privatePendingRequest ? <Clock size={19} strokeWidth={2.2} color={brand.ink} /> : <UserPlus size={19} strokeWidth={2.2} color={brand.ink} />}
+                  <Text style={s.pillWords}>{privatePendingRequest ? 'Pending' : 'Follow'}</Text>
+                </View>
+              )
+            ) : null}
+          </View>
         </View>
+
+        {travelerState && !hidePrivateFields ? <View style={s.now}><TravelerStateChip state={travelerState} /></View> : null}
+
+        {!hidePrivateFields && bio ? (
+          <View style={s.bioBox}>
+            <TranslatedContent entityType="bio" entityId={profile.id} field="bio" original={bio} style={s.bio} numberOfLines={3}><Text style={s.bio} numberOfLines={3}>{bio}</Text></TranslatedContent>
+          </View>
+        ) : null}
+
+        {/* Owner-only verification prompt (unverified / pending / rejected / expired) */}
+        {!isVerified && ownerPrompt && !hidePrivateFields ? (
+          <View style={s.prompt}>
+            <ShieldCheck size={20} strokeWidth={2.2} color={brand.ink} />
+            <Text style={s.promptWords}>{ownerPrompt}</Text>
+          </View>
+        ) : null}
+
+        {!isOwner && !hidePrivateFields && (onFollowPress !== undefined || children) ? (
+          <View style={s.actions}>
+            {followContext ? (
+              <View style={s.context}>
+                <Check size={18} strokeWidth={2.4} color={brand.ink} />
+                <Text style={s.contextWords}>{followContext}</Text>
+              </View>
+            ) : null}
+            {onFollowPress !== undefined ? (
+              <Pressable
+                onPress={onFollowPress}
+                disabled={followLoading}
+                style={({ pressed }) => [s.pill, s.beside, isFollowing ? s.pillInk : s.pillOrange, pressed && s.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel={isFollowing ? 'Following. Unfollow traveler' : 'Follow traveler'} accessibilityState={{ disabled: heldBack, busy: heldBack }}
+                accessibilityValue={spokenValue(followContext)}
+              >
+                {followLoading ? <ActivityIndicator size="small" color={isFollowing ? brand.paper : brand.ink} />
+                  : isFollowing ? <><UserCheck size={20} strokeWidth={2.2} color={brand.paper} /><Text style={[s.pillWords, s.onInk]}>Following</Text></>
+                  : <><UserPlus size={20} strokeWidth={2.2} color={brand.ink} /><Text style={s.pillWords}>Follow</Text></>}
+              </Pressable>
+            ) : null}
+            {children}
+          </View>
+        ) : null}
+
+        {machineLines.length > 0 ? (
+          <View style={s.machine} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none">
+            {machineLines.map((line, at) => (
+              <Text key={at} style={[s.machineLine, { fontSize: printSize, lineHeight: printSize * 1.5 }]} allowFontScaling={false} numberOfLines={1} ellipsizeMode="clip">{line}</Text>
+            ))}
+          </View>
+        ) : <View style={s.foot} />}
       </View>
-
-      {/* Owner-only verification prompt (unverified / pending / rejected / expired) */}
-      {!isVerified && ownerPrompt && !hidePrivateFields && (
-        <View style={styles.verifyPrompt}>
-          <Text style={styles.verifyPromptText}>{ownerPrompt}</Text>
-        </View>
-      )}
-
-      {/* MRZ strip — hidden for private view */}
-      {!hidePrivateFields && (
-        <View style={styles.mrzRow}>
-          <Text style={styles.mrzChevron}>‹‹‹‹‹</Text>
-          <Text style={styles.mrz} numberOfLines={1}>
-            {isVerified
-              ? 'PORTAVA · VERIFIED TRAVEL ID · SOCIAL PASSPORT'
-              : 'PORTAVA · SOCIAL PASSPORT'}
-          </Text>
-          <Text style={styles.mrzChevron}>›››››</Text>
-        </View>
-      )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    margin: space.lg,
-    borderRadius: radius.lg,
-    backgroundColor: '#FBFAF6',
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    padding: space.lg,
-    overflow: 'hidden',
-    ...shadow.card,
-  },
-  inkStamp: { position: 'absolute', top: 50, right: 12, zIndex: 1 },
-  topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1, minWidth: 0 },
-  brand: { ...t.bodyStrong, color: color.ink, letterSpacing: 0.5, fontSize: 13, flexShrink: 1 },
-  topDivider: { height: 1, backgroundColor: color.haze, marginVertical: space.md },
+const PAGE_PAD = 20;
 
-  menuBtn: {
-    width: avatar.s34, height: avatar.s34,
-    borderRadius: avatar.s34 / 2,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadow.card,
-  },
-  followBtn: {
-    borderWidth: 1, borderColor: color.ink, borderRadius: radius.pill,
-    paddingHorizontal: space.md, paddingVertical: 5,
-  },
-  followBtnActive: { backgroundColor: color.ink },
-  followGroup: { alignItems: 'flex-end', gap: 4, marginLeft: 'auto', maxWidth: '100%' },
-  followText: { ...t.small, color: color.ink, fontWeight: '700' },
-  followTextActive: { color: color.onInk },
-  followContextLabel: { fontSize: 11, color: color.signal, fontWeight: '600' },
-  followStatusBadge: {
-    borderWidth: 1, borderColor: color.haze,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md, paddingVertical: 5,
-    backgroundColor: color.paperRaised,
-  },
-  followStatusText: { ...t.small, color: color.mute, fontWeight: '700' as const, fontSize: 11 },
+const s = StyleSheet.create({
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
 
-  identityRow: { flexDirection: 'row', gap: space.md },
-  identityStacked: { flexDirection: 'column' },
+  underName: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 6, paddingHorizontal: 24, marginTop: 14 },
+  handle: { fontSize: 18, lineHeight: 24, letterSpacing: -0.35, fontWeight: '600', color: brand.onInk },
+  seal: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  sealWords: { ...voice.button, color: brand.paper },
+  menu: { width: avatar.s44, height: avatar.s44, marginLeft: 'auto', marginRight: -10, alignItems: 'center', justifyContent: 'center' },
 
-  photoBox: { width: 110, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 4 },
-  photoFrame: {
-    width: 96, height: 110,
-    borderRadius: 8, borderWidth: 2, borderColor: color.paper,
-    backgroundColor: color.haze, overflow: 'hidden', ...shadow.card,
-  },
-  photo: { width: '100%', height: '100%' },
-  photoEmpty: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0EDE8' },
-  initials: { fontSize: 26, fontWeight: '700', color: color.mute, letterSpacing: 1 },
-  cameraOverlay: {
-    position: 'absolute', bottom: 4, right: 4,
-    backgroundColor: color.ink, borderRadius: 12, padding: 5,
-    borderWidth: 1.5, borderColor: color.paper,
-  },
+  page: { marginHorizontal: 16, marginTop: -COVER_LAP, borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.tint, paddingHorizontal: PAGE_PAD, paddingTop: PAGE_PAD },
+  weave: { right: '-34%', bottom: undefined, top: '-6%' },
+  identity: { flexDirection: 'row', alignItems: 'stretch', gap: 20 },
+  identityStacked: { flexDirection: 'column', alignItems: 'flex-start' },
+  portrait: { alignSelf: 'flex-start' },
+  camera: { position: 'absolute', right: -10, bottom: -10, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  fields: { flex: 1, minWidth: 0, gap: 14, justifyContent: 'flex-end', paddingBottom: 2 },
+  fieldsStacked: { flex: 0, width: '100%' },
+  fieldLabel: { fontSize: 14, lineHeight: 18, letterSpacing: -0.2, fontWeight: '500', color: brand.secondary },
+  fieldValue: { fontSize: 19, lineHeight: 23, letterSpacing: -0.5, fontWeight: '800', color: brand.ink },
+  fieldValueSmall: { fontSize: 16, lineHeight: 20 },
+  trust: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 
-  details: { flex: 1, minWidth: 0, gap: 6 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name: { ...t.heading, color: color.ink, fontSize: 22, lineHeight: 28, flexShrink: 1 },
-  handle: { ...t.small, color: color.mute, fontFamily: 'Courier', fontSize: 12 },
-  bio: { ...t.body, color: color.ink, fontSize: 13, lineHeight: 18 },
-  locRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  loc: { ...t.small, color: color.deep, fontWeight: '600', flex: 1, fontSize: 12 },
-  interests: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 2 },
-  chip: {
-    backgroundColor: color.paperRaised, borderRadius: radius.pill,
-    paddingHorizontal: 8, paddingVertical: 3,
-    borderWidth: 1, borderColor: color.haze,
-  },
-  chipText: { fontSize: 11, color: color.ink, fontWeight: '600' },
+  now: { marginTop: 20 },
+  bioBox: { marginTop: 20 },
+  bio: { fontSize: 20, lineHeight: 26, letterSpacing: -0.45, fontWeight: '600', color: brand.ink },
+  prompt: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 20 },
+  promptWords: { ...voice.button, color: brand.ink, flexShrink: 1 },
 
-  mrzRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: space.sm, marginTop: space.md, paddingTop: space.md,
-    borderTopWidth: 1, borderTopColor: color.haze,
-  },
-  mrz: { fontFamily: 'Courier', fontSize: 9, color: color.deep, letterSpacing: 1, fontWeight: '700', flex: 1, textAlign: 'center' },
-  mrzChevron: { fontFamily: 'Courier', fontSize: 9, color: color.faint },
-  verifyPrompt: {
-    marginTop: space.sm, alignSelf: 'flex-start',
-    backgroundColor: color.paperRaised, borderRadius: radius.pill,
-    paddingHorizontal: space.md, paddingVertical: 4,
-    borderWidth: 1, borderColor: color.haze,
-  },
-  verifyPromptText: { ...t.small, color: color.mute, fontWeight: '600', fontSize: 11 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 24 },
+  context: { flexBasis: '100%', flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 4 },
+  contextWords: { ...voice.button, color: brand.ink, flexShrink: 1 },
+  pill: { minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 27, paddingHorizontal: 18, paddingVertical: 13 },
+  beside: { flexGrow: 1, flexBasis: 132 },
+  pillOrange: { backgroundColor: brand.orange },
+  pillInk: { backgroundColor: brand.ink },
+  pillPaper: { backgroundColor: brand.paper },
+  pillStill: { paddingHorizontal: 0, justifyContent: 'flex-start' },
+  pillWords: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.ink, flexShrink: 1 },
+  onInk: { color: brand.paper },
 
-  badgesRow: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: 6,
-  },
-  memberBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: color.haze, borderRadius: radius.pill,
-    paddingHorizontal: 8, paddingVertical: 4,
-    maxWidth: '100%', flexShrink: 1,
-  },
-  memberText: { fontSize: 10, color: color.mute, fontWeight: '600', flexShrink: 1 },
-  trustBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: 'rgba(13,155,111,0.10)', borderRadius: radius.pill,
-    paddingHorizontal: 8, paddingVertical: 4,
-    borderWidth: 1, borderColor: 'rgba(13,155,111,0.30)',
-    maxWidth: '100%', flexShrink: 1,
-  },
-  trustText: { fontSize: 10, color: '#0D9B6F', fontWeight: '700', flexShrink: 1 },
+  machine: { marginTop: 24, marginHorizontal: -PAGE_PAD, paddingHorizontal: PAGE_PAD, paddingTop: 12, paddingBottom: 16, backgroundColor: 'rgba(255,255,255,0.62)' },
+  machineLine: { fontFamily: MONO, fontWeight: '500', color: brand.ink },
+  foot: { height: PAGE_PAD },
 });

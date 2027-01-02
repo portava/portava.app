@@ -40,7 +40,7 @@ import LayoverDashboardScreen from '../[id].tsx';
 // ── expo-router ───────────────────────────────────────────────────────────────
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  Stack: { Screen: () => null },
+  Stack: { Screen: () => null }, router: { ...jest.requireActual('expo-router').router, canGoBack: () => true },
   useLocalSearchParams: () => ({ id: 'sess-1' }),
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
 }));
@@ -307,7 +307,7 @@ test('L275 — a ticked Memory is asked for once, AFTER the server records the l
   expect(layoverService.createMemoryFromLayover).toHaveBeenCalledWith('sess-1');
   // The close itself is unchanged: the Memory election never rides on the DELETE.
   expect(layoverService.endLayoverSession).toHaveBeenCalledWith('sess-1', { outcome: 'completed', passportStamp: false });
-  await waitFor(() => expect(screen.getByText(/kept as a private Memory/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Kept as a private Memory/)).toBeTruthy());
 });
 
 test('L275 — untouched, no Memory is requested', async () => {
@@ -337,7 +337,7 @@ test('L275 — a Memory the server refused is reported with its sentence, not sw
   await openEndSheet();
   await act(async () => { fireEvent.press(screen.getByTestId('layover-end-memory-election')); });
   await act(async () => { fireEvent.press(screen.getByTestId('layover-end-completed')); });
-  await waitFor(() => expect(screen.getByText(/the Memory could not be saved\. Could not read the layover/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/The Memory could not be saved\. Could not read the layover/)).toBeTruthy());
 });
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -362,4 +362,43 @@ test('L129 — an overview without intentsEnabled (an older server) passes false
   await render(<LayoverDashboardScreen />);
   await waitFor(() => expect((global as any).__peopleProps).toBeTruthy());
   expect((global as any).__peopleProps.intentsEnabled).toBe(false);
+});
+
+// ── The same tap again ───────────────────────────────────────────────────────
+
+test('an end whose reply was lost says so, and the same end can be sent again', async () => {
+  await openEndSheet();
+  layoverService.endLayoverSession.mockRejectedValueOnce(new Error('network'));
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-end-completed')); });
+  await waitFor(() => expect(screen.getByText('Could not end the layover')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-end-open')); });
+  await act(async () => { fireEvent.press(await screen.findByTestId('layover-end-completed')); });
+  await waitFor(() => expect(layoverService.endLayoverSession).toHaveBeenCalledTimes(2));
+  expect(layoverService.endLayoverSession.mock.calls[1]).toEqual(layoverService.endLayoverSession.mock.calls[0]);
+});
+
+test('a double tap asks the chat once, and a question without an answer is sent again as the same one', async () => {
+  const send = layoverService.sendLayoverTelegraph;
+  await render(<LayoverDashboardScreen />);
+  const ask = async () => { await act(async () => { fireEvent.press(await screen.findByTestId('layover-footer-ask-locals')); }); };
+  await screen.findByTestId('layover-footer-ask-locals');
+  send.mockClear();
+  let answer!: (value: unknown) => void;
+  send.mockReturnValueOnce(new Promise((ok) => { answer = ok; }));
+  await ask(); await ask();
+  expect(send).toHaveBeenCalledTimes(1);
+  await act(async () => { answer(null); }); // the server did not answer
+  send.mockResolvedValueOnce({ intent: 'x', city: null, threadId: 't-1', posted: true, postFailure: null });
+  await ask();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+  expect(send.mock.calls[0][2]).toMatch(/^[A-Za-z0-9._:-]{8,64}$/);
+  await ask(); // it was answered, so this is another question
+  expect(send.mock.calls[2][2]).not.toBe(send.mock.calls[0][2]);
+});
+
+test('on the way back the people section may turn sharing off', async () => {
+  (global as any).__overview.session.status = 'returning';
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect((global as any).__peopleProps).toMatchObject({ canEdit: false, canStop: true }));
 });

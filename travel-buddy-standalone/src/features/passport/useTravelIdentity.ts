@@ -17,7 +17,7 @@
  * the owner previously hid — so they can toggle them back).
  */
 import { useCallback, useEffect, useState } from 'react';
-import { useSession } from '../../context/SessionContext.tsx';
+import { useSession } from '../../context/SessionContext.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   getTravelIdentity,
   type TravelIdentityProjection,
@@ -59,7 +59,7 @@ export function useTravelIdentity(targetUserId?: string | null): UseTravelIdenti
     if (res.ok) {
       setIdentity(res.data);
     } else {
-      setError(res.message ?? 'Could not load your travel identity');
+      setError(errorCopy(res.message, 'Could not load your travel identity'));
       setIdentity(null);
     }
     setLoading(false);

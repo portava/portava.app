@@ -38,7 +38,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { resolveInvisibleMode, suppressesSurface } from "../../lib/invisibleMode.js";
-import { getServiceClient } from "../../lib/supabase.js";
+import { getServiceClient } from "../../lib/supabase.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js";
 
 /** The surface name `lib/invisibleMode.ts` suppresses for an invisible person. */
 export const AVAILABILITY_SURFACE = "public_availability";
@@ -64,10 +64,10 @@ export async function availabilityWithheldOwners(
   if (!sc) return null;
   let rows: unknown;
   try {
-    const { data, error } = await sc
+    const { data, error } = await withPrivateCopy(sc, ids, sc
       .from("location_preferences")
       .select("user_id, location_mode, sharing_paused, discovery_visibility")
-      .in("user_id", ids);
+      .in("user_id", ids));
     if (error) return null;
     rows = data;
   } catch {

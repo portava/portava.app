@@ -14,7 +14,7 @@
 import { withInputApiResponse } from '../services/inputApiRequest.ts';
 import type { InputContext } from '../types/inputContext.ts';
 import type { InputSessionContext } from '../types/inputSuggestion.ts';
-import { parsePasteExtraction, type PasteExtraction } from './pasteReview.ts';
+import { parsePasteExtraction, type PasteExtraction } from './pasteReview.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 export interface PasteExtractRequest {
   context: InputContext;
@@ -52,8 +52,8 @@ export async function extractPastedEntities(
         const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
         const message = typeof body?.message === 'string' ? body.message : null;
         if (res.status === 429) return { ok: false, error: 'Too many pastes at once. Wait a minute and try again.', retryable: true };
-        if (res.status >= 500) return { ok: false, error: message ?? 'We couldn’t read that paste. Try again.', retryable: true };
-        return { ok: false, error: message ?? `That paste couldn’t be read (HTTP ${res.status}).`, retryable: false };
+        if (res.status >= 500) return { ok: false, error: errorCopy(message, 'We couldn’t read that paste. Try again.'), retryable: true };
+        return { ok: false, error: errorCopy(message, 'That paste couldn’t be read.'), retryable: false };
       }
 
       const parsed = parsePasteExtraction(await res.json().catch(() => null));

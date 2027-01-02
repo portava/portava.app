@@ -152,7 +152,7 @@ function makeClient(db: DB) {
               if (
                 tableName === "stamp_generation_queue" &&
                 isActiveQueueStatus(insertRow.status) &&
-                rows.some((r) => r.catalog_id === insertRow.catalog_id && isActiveQueueStatus(r.status))
+                rows.some((r) => r.catalog_id === insertRow?.catalog_id && isActiveQueueStatus(r.status))
               ) {
                 return { data: null, error: { ...DUPLICATE_QUEUED_ERROR } };
               }

@@ -101,10 +101,11 @@ import {
   isPlaceIntelCacheSafe,
 } from '../features/map/projection/clientProjection.ts';
 import { coarsenForFriend, isMapVisibleEvent, isMapVisibleTrip } from './mapEntityFilters.ts';
-import { mapCache } from '../features/map/cache/mapCache.ts';
-import type { Staleness } from '../features/map/cache/mapCache.ts';
+import { mapCache } from '../features/map/cache/mapCache.ts'; import { storedMapForgotten } from '../services/forgetStoredMap.ts';
+import type { Staleness } from '../features/map/cache/mapCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts';
 import { advanceStage, type LoadingStage } from '../features/map/cache/loadingStrategy.ts';
-import { useSession } from '../context/SessionContext.tsx';
+import { choicesSent, fromMapObject, hiddenNow, hiddenSince, isHiddenCard, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../services/hiddenChoices.ts';
+import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /**
  * Which contract kind the gateway is asked for, per legacy layer toggle.
@@ -215,6 +216,10 @@ export const GATEWAY_SOURCE_FOR_LAYER: Record<ToggleableEntityType, string> = {
   trips: 'trips',
   friends: 'circle',
 };
+
+const NONE: readonly string[] = [];
+/** "event:abc" and "abc" are one thing. */
+const rawId = (id: string) => id.slice(id.indexOf(':') + 1);
 
 /** The radius the gateway viewport covers when the caller only knows a centre. */
 const DEFAULT_VIEWPORT_RADIUS_KM = 50;
@@ -395,10 +400,10 @@ export interface UseMapEntitiesResult {
    * unreadable circle is indistinguishable from a circle where nobody is
    * sharing unless something says so.
    *
-   * Always empty on the legacy path, where each fetcher already swallows its
-   * own failure into `[]` and the distinction is unrecoverable.
+   * On the legacy path it names each layer whose reader threw. Without a login
+   * there are no own trips and no circle, so those two are not named there.
    */
-  unreadLayers: ToggleableEntityType[];
+  unreadLayers: ToggleableEntityType[]; /** Places were asked for with the layers, and the answer does not name them as read. */ placesUnread: boolean;
 }
 
 export function useMapEntities(opts: {
@@ -509,6 +514,10 @@ export function useMapEntities(opts: {
    * consulted when `camera` is provided.
    */
   settleDebounceMs?: number;
+  /** Categories the person switched on for this map. They show although they are hidden from suggestions. */
+  askedCategories?: readonly string[];
+  /** Ids of what the person opened by link or picked in the search. They show too. */
+  askedIds?: readonly string[];
 }): UseMapEntitiesResult {
   const {
     enabledLayers, city, lat, lng, zoom = 12,
@@ -523,7 +532,18 @@ export function useMapEntities(opts: {
     myCities = false,
     camera = null,
     settleDebounceMs = DEFAULT_SETTLE_DEBOUNCE_MS,
+    askedCategories = NONE, askedIds = NONE,
   } = opts;
+
+  // What was hidden from a card. The server leaves it out of the next answer; what is on the map goes at once.
+  // `answered` is what the server knew when it gave these objects: what it still sends then is theirs.
+  const hidden = useHiddenChoices();
+  const [answered, setAnswered] = useState<HiddenSets>(NOTHING_HIDDEN);
+  // A hide is newer than a link or a chip that was used before it.
+  const [hiddenAtOpen] = useState(hiddenNow);
+  const [takenBack, setTakenBack] = useState<readonly string[]>(NONE);
+  const category = askedCategories.filter((one) => !hiddenSince(hidden, hiddenAtOpen).category.has(one)).join(',');
+  const show = askedIds.filter((id) => !takenBack.includes(rawId(id))).join(',');
 
   // The account this projection belongs to. It is a CACHE KEY INPUT, not a
   // filter: see the `cacheScope` note below.
@@ -544,7 +564,7 @@ export function useMapEntities(opts: {
     useState<UseMapEntitiesResult['liveEnrichment']>(null);
   const [stage, setStage] = useState<LoadingStage>('cached_geography');
   const [staleness, setStaleness] = useState<Staleness | null>(null);
-  const [unreadLayers, setUnreadLayers] = useState<ToggleableEntityType[]>([]);
+  const [unreadLayers, setUnreadLayers] = useState<ToggleableEntityType[]>([]), [placesUnread, setPlacesUnread] = useState(false);
 
   const hasLoaded = useRef(false);
 
@@ -571,14 +591,14 @@ export function useMapEntities(opts: {
   // still runs off the COMMANDED lat/lng/zoom and the map is never blank waiting
   // for a gesture that may never come.
   const [settledCamera, setSettledCamera] =
-    useState<{ lat: number; lng: number; zoom: number } | null>(null);
+    useState<{ lat: number; lng: number; zoom: number; /** The city that was on the screen there. */ city: string | null } | null>(null);
   // The last quantised key committed, so an equal one neither restarts the
   // debounce nor re-commits (which would churn the fetch key for a no-op move).
   const settledKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!camera) return;
-    const q = quantizeCameraForFetch(camera, radiusKm);
-    const key = `${q.lat.toFixed(4)},${q.lng.toFixed(4)},${q.zoom}`;
+    const q = { ...quantizeCameraForFetch(camera, radiusKm), city };
+    const key = `${q.lat.toFixed(4)},${q.lng.toFixed(4)},${q.zoom},${city ?? ''}`; // a city is asked for together with its place, never ahead of it
     // Already settled here: a pan within the same grid cell / zoom band is not
     // a re-query, so there is nothing to debounce.
     if (key === settledKeyRef.current) return;
@@ -590,14 +610,14 @@ export function useMapEntities(opts: {
     // camera's RESTING position ever commits — never the frames it passed
     // through (§34: "never re-query on every pixel movement").
     return () => clearTimeout(timer);
-  }, [camera, camera?.lat, camera?.lng, camera?.zoom, radiusKm, settleDebounceMs]);
+  }, [camera, camera?.lat, camera?.lng, camera?.zoom, city, radiusKm, settleDebounceMs]);
 
   // The geometry the fetch actually keys on: the settled live camera once it
   // exists, else the commanded viewport. Primitives, so an unchanged settle is
   // an unchanged fetch key even though `settledCamera` is a fresh object.
   const effectiveLat = settledCamera?.lat ?? lat;
   const effectiveLng = settledCamera?.lng ?? lng;
-  const effectiveZoom = settledCamera?.zoom ?? zoom;
+  const effectiveZoom = settledCamera?.zoom ?? zoom; const effectiveCity = settledCamera ? settledCamera.city : city;
 
   // ── The place_intel cache identity ──────────────────────────────────────
   //
@@ -626,7 +646,7 @@ export function useMapEntities(opts: {
   // keyed, a cross-session store holds only objects that describe a place.
   const cacheScope = mapProjectionCacheScope({
     accountId: userId,
-    city,
+    city: effectiveCity,
     lat: effectiveLat,
     lng: effectiveLng,
     zoom: effectiveZoom,
@@ -644,6 +664,8 @@ export function useMapEntities(opts: {
       meetingPoints ? 'meeting_points' : null,
       worldIntelligence ? 'world_intelligence' : null,
       myCities ? 'my_cities' : null,
+      category ? `asked:${category}` : null,
+      show ? 'opened' : null,
     ].filter((v): v is string => v !== null),
   });
 
@@ -657,7 +679,7 @@ export function useMapEntities(opts: {
   // so once any viewport had loaded, a seed for a DIFFERENT scope the user had
   // since panned or signed in to was suppressed forever — the map blanked on
   // every subsequent camera change instead of showing cached geography (§33).
-  const loadedScopeRef = useRef<string | null>(null);
+  const openedAt = useRef(Date.now()); const loadedScopeRef = useRef<string | null>(null); /** What the objects on screen belong to: the viewport (account included) and the access they were served under. */ const paintedRef = useRef<{ scope: string; access: ReturnType<typeof currentDiscoveryScope> } | null>(null);
   // One-shot, fire-and-forget: erase entries written under a SUPERSEDED cache
   // version. Bumping MAP_CACHE_VERSION already makes them unreachable, but
   // every device that has used the map is still holding v1 `place_intel`
@@ -673,16 +695,16 @@ export function useMapEntities(opts: {
     // No account resolved yet (or none at all): there is no key to read, and
     // inventing a shared one is the defect. Paint from the network instead.
     if (cacheScope === null) return;
-    let cancelled = false;
+    let cancelled = false; const seedScope = currentDiscoveryScope(); const since = openedAt.current || Date.now(); openedAt.current = 0; // the first area counts from the opening of the map
     void (async () => {
       const cached = await mapCache.read('place_intel', cacheScope).catch(() => null);
-      if (cancelled || !cached || cached.objects.length === 0) return;
+      if (cancelled || !isCurrentDiscoveryScope(seedScope) || !cached || cached.objects.length === 0) return;
       // A later network result always wins; a cache seed must never clobber it.
       if (loadedScopeRef.current === cacheScope) return;
-      setObjects(cached.objects as MapObject[]);
+      setAnswered(NOTHING_HIDDEN); setObjects(cached.objects as MapObject[]); paintedRef.current = { scope: cacheScope, access: seedScope };
       setEntities(mapObjectsToEntities(cached.objects as MapObject[]));
       setStaleness(cached.staleness);
-      setStage((prev) => advanceStage(prev, 'cached_geography'));
+      setStage((prev) => advanceStage(prev, 'cached_geography')); recordScreen('Map', 'cold', 'saved', since);
     })();
     return () => { cancelled = true; };
   }, [cacheScope]);
@@ -709,7 +731,7 @@ export function useMapEntities(opts: {
       setEntities([]);
       // No layer is enabled, so no layer went unread. Leaving a stale list here
       // would keep warning about a layer the user has since switched off.
-      setUnreadLayers([]);
+      setUnreadLayers([]); setPlacesUnread(false); setError(null); paintedRef.current = null; loadedScopeRef.current = null;
       return;
     }
 
@@ -728,12 +750,13 @@ export function useMapEntities(opts: {
     // privacy boundary should not depend on a dependency array staying
     // correct — so it is checked directly.
     const requestAccountId = userId;
-    /** This fetch is still the newest one the hook cares about, for the same account. */
-    const current = () => seq === seqRef.current && requestAccountId === accountIdRef.current;
+    /** This fetch is still the newest one, for the same account AND access: the screen remounts on an access change, but a late reply would still be written to the device. */ const requestScope = currentDiscoveryScope(), forgotten = storedMapForgotten();
+    const current = () => seq === seqRef.current && requestAccountId === accountIdRef.current && isCurrentDiscoveryScope(requestScope);
 
     if (!hasLoaded.current) setLoading(true);
+    const known = savedChoices();
 
-    const now = Date.now();
+    const now = Date.now(); /** No transport answered. That is not an empty map: this viewport's own objects stay, anything else goes. */ const showNoAnswer = () => { const painted = paintedRef.current; if (cacheScope === null || painted?.scope !== cacheScope || !isCurrentDiscoveryScope(painted.access)) { setObjects([]); setEntities([]); setStaleness(null); setLiveEnrichment(null); setSource('legacy'); paintedRef.current = null; loadedScopeRef.current = null; } setUnreadLayers(enabledLayers); setError('The map could not be updated.'); };
 
     // Which kinds the gateway is asked for. Every enabled layer contributes
     // exactly one — the map is total — and a layer the viewer has switched OFF
@@ -767,7 +790,8 @@ export function useMapEntities(opts: {
       // ── 1. Try the gateway ────────────────────────────────────────────────
       let gatewayObjects: MapObject[] | null = null;
       let gatewaySources: string[] = [];
-      let enrichment: UseMapEntitiesResult['liveEnrichment'] = null;
+      let coveredArea: ReturnType<typeof bboxFromCenter> | undefined;
+      let enrichment: UseMapEntitiesResult['liveEnrichment'] = null; let gatewayFailed = false; let cutShort = false;
 
       if (wantedKinds.length > 0 && effectiveLat != null && effectiveLng != null) {
         const res = await fetchMapProjection({
@@ -776,19 +800,21 @@ export function useMapEntities(opts: {
           bbox: bboxFromCenter(effectiveLat, effectiveLng, radiusKm),
           zoom: effectiveZoom,
           kinds: wantedKinds,
+          category: category ? category.split(',') : undefined, show: show ? show.split(',') : undefined,
           limit: 200,
           signal: controller.signal,
         });
         // A newer fetch superseded this one while the gateway was answering (or
         // it was aborted, which returns `ok:false`): discard silently. Falling
         // through would run the legacy path for a viewport the user has left.
-        if (!current()) return;
+        if (!current()) return; gatewayFailed = !res.ok;
         // `enabled: false` means the flag is off — fall back, do NOT treat it
         // as an empty world.
         if (res.ok && res.data.enabled) {
           gatewayObjects = res.data.objects;
           gatewaySources = res.data.sources;
-          enrichment = res.data.liveEnrichment;
+          coveredArea = res.data.viewport?.bbox;
+          enrichment = res.data.liveEnrichment; cutShort = res.data.nextCursor != null;
         }
       }
 
@@ -816,11 +842,11 @@ export function useMapEntities(opts: {
         if (enabledLayers.includes('events') && effectiveLat != null && effectiveLng != null) {
           attempt('events', fetchEvents(effectiveLat, effectiveLng, now));
         }
-        if (enabledLayers.includes('gems') && city) {
-          attempt('gems', fetchGems(city));
+        if (enabledLayers.includes('gems') && effectiveCity) {
+          attempt('gems', fetchGems(effectiveCity));
         }
-        if (enabledLayers.includes('buddies') && city) {
-          attempt('buddies', fetchBuddies(city, effectiveLat, effectiveLng));
+        if (enabledLayers.includes('buddies') && effectiveCity) {
+          attempt('buddies', fetchBuddies(effectiveCity, effectiveLat, effectiveLng));
         }
         if (enabledLayers.includes('trips')) {
           attempt('trips', fetchTrips());
@@ -842,26 +868,27 @@ export function useMapEntities(opts: {
       // The legacy path's half of the same signal.
       const unread: ToggleableEntityType[] = usedGateway
         ? gatewayUnread
-        : settled.filter((r) => r.objects === null).map((r) => r.layer);
+        : settled.filter((r) => r.objects === null && (userId !== null || (r.layer !== 'trips' && r.layer !== 'friends'))).map((r) => r.layer);
       // A settle superseded this fetch while the legacy transports were in
       // flight — discard so the newer viewport's answer is the one that paints.
       if (!current()) return;
-      const merged = (gatewayObjects ?? []).concat(...perLayer);
+      const merged = (gatewayObjects ?? []).concat(...perLayer); if (!usedGateway && settled.every((r) => r.objects === null) && (gatewayFailed || settled.length > 0)) { showNoAnswer(); return; }
 
       // §31: one ranking over the whole stream, so a gateway object and a
       // per-layer object compete on the same ladder rather than by arrival order.
       merged.sort(compareByRenderingPriority);
 
+      setAnswered(known);
       setObjects(merged);
       setEntities(mapObjectsToEntities(merged));
       // 'mixed' is unreachable now that the gateway serves every layer this
       // hook can show: when it answers, no per-layer fetcher runs at all.
       setSource(usedGateway ? 'gateway' : 'legacy');
-      setUnreadLayers(unread);
+      const placesDoubted = places && usedGateway && !gatewaySources.includes(GATEWAY_SOURCE_FOR_OPTIONAL_LAYER.relevant_places); setUnreadLayers(unread); setPlacesUnread(placesDoubted);
       setLiveEnrichment(enrichment);
       setError(null);
       hasLoaded.current = true;
-      loadedScopeRef.current = cacheScope;
+      loadedScopeRef.current = cacheScope; paintedRef.current = cacheScope === null ? null : { scope: cacheScope, access: requestScope };
 
       // Network data is current, so the cache banner must go away.
       setStaleness(null);
@@ -891,14 +918,31 @@ export function useMapEntities(opts: {
       // A null scope means no account is resolved. Writing anyway — under any
       // shared fallback key — is what this change exists to prevent, so the
       // write is simply skipped.
-      const cacheable = merged.filter(isPlaceIntelCacheSafe);
-      if (cacheScope !== null && cacheable.length > 0) {
+      const cacheable = merged.filter((o) => isPlaceIntelCacheSafe(o) && !(placesDoubted && o.kind === 'place')); // such places can hold one that was sent away
+      if (cacheScope !== null && userId) {
+        const answered = enabledLayers.filter(layer => isAccessLayer(layer) && (usedGateway
+          ? !unread.includes(layer)
+          : settled.some(r => r.layer === layer && r.objects !== null)));
+        void mapCache.forgetWithdrawnItems({
+          accountId: userId, scope: cacheScope, answer: merged, coveredArea, incomplete: cutShort,
+          kinds: new Set(answered.map(layer => GATEWAY_KIND_FOR_LAYER[layer])),
+        }).catch(() => {});
+      }
+      const accessLayersAnswered = usedGateway
+        ? enabledLayers.some((l) => isAccessLayer(l) && !unread.includes(l))
+        : settled.some((r) => isAccessLayer(r.layer) && r.objects !== null);
+      if (cacheScope !== null && cacheable.length > 0 && forgotten === storedMapForgotten()) {
         void mapCache.write('place_intel', cacheScope, cacheable).catch(() => {});
+      } else if (cacheScope !== null && accessLayersAnswered && !cutShort) {
+        // "Nothing here any more" is an answer too: without this, the last item
+        // to be withdrawn from a viewport is the one that comes back offline.
+        // A layer that could not be read is not an answer and removes nothing.
+        void mapCache.remove('place_intel', cacheScope).catch(() => {});
       }
     } catch (err: any) {
       // Only the newest fetch may surface an error; a superseded one's failure
       // (an abort included) is not the user's current view.
-      if (current() && !hasLoaded.current) setError(err?.message ?? 'Failed to load map entities');
+      if (current()) { showNoAnswer(); if (!hasLoaded.current) setError(errorCopy(err, 'Failed to load map entities')); }
     } finally {
       // Only the newest fetch owns the loading flag — a superseded fetch's
       // finally must not clear the spinner an in-flight newer fetch still needs.
@@ -923,9 +967,9 @@ export function useMapEntities(opts: {
     // effective{Lat,Lng,Zoom} carry the §34 settled camera; when a settle moves
     // them the fetch re-keys and re-queries the new viewport.
   }, [
-    enabledLayers, city, effectiveLat, effectiveLng, effectiveZoom, radiusKm,
+    enabledLayers, effectiveCity, effectiveLat, effectiveLng, effectiveZoom, radiusKm,
     crowdFlow, places, saved, memories, safety, meetingPoints,
-    worldIntelligence, myCities,
+    worldIntelligence, myCities, category, show,
     // Derived from every value above, but READ inside the callback (the cache
     // write-through), so the mechanical rule stated above applies to it too.
     cacheScope,
@@ -941,12 +985,30 @@ export function useMapEntities(opts: {
     void doFetch();
   }, [doFetch]);
 
+  const since = useMemo(() => hiddenSince(hidden, answered), [hidden.category, hidden.topic, answered]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gone = useMemo(() => new Set(since.category.size + since.topic.size === 0 ? NONE : objects.filter((obj) => isHiddenCard(since, fromMapObject(obj))).map((obj) => obj.id)), [objects, since]);
+  // Once it is saved, or taken back, the map is read again: groups are counted anew and the stored copy is replaced.
+  const seen = useRef(hidden), mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const refetch = useRef(doFetch);
+  refetch.current = doFetch;
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = hidden;
+    if (before.category === hidden.category && before.topic === hidden.topic) return;
+    if (before.category.size + before.topic.size + hidden.category.size + hidden.topic.size === 0) return;
+    if (gone.size > 0) setTakenBack((ids) => [...ids, ...[...gone].map(rawId)]);
+    void choicesSent().then(() => { if (mounted.current && seen.current.category === hidden.category && seen.current.topic === hidden.topic) void refetch.current(); });
+  }, [hidden, gone]);
+
   const windows = useMemo(() => objects.flatMap(obj => obj.kind === 'trip_stop' && obj.payload ? [{ ...(obj.payload as TripWindow), expiresAt: obj.expiresAt }] : []), [objects]);
   const now = useTripWindowClock(windows);
   const expired = new Set(objects.filter(obj => obj.kind === 'trip_stop' && obj.payload && tripWindowEnded({ ...(obj.payload as TripWindow), expiresAt: obj.expiresAt }, now)).map(obj => obj.id));
+  const shownEntities = useMemo(() => (gone.size ? entities.filter((entity) => !gone.has(entity.id)) : entities), [entities, gone]);
+  const shownObjects = useMemo(() => (gone.size ? objects.filter((obj) => !gone.has(obj.id)) : objects), [objects, gone]);
   return {
-    entities: expired.size ? entities.filter(entity => !expired.has(entity.id)) : entities,
-    objects: expired.size ? objects.filter(obj => !expired.has(obj.id)) : objects,
+    entities: expired.size ? shownEntities.filter(entity => !expired.has(entity.id)) : shownEntities,
+    objects: expired.size ? shownObjects.filter(obj => !expired.has(obj.id)) : shownObjects,
     loading: loading && !hasLoaded.current,
     error,
     refresh,
@@ -954,6 +1016,9 @@ export function useMapEntities(opts: {
     liveEnrichment,
     stage,
     staleness,
-    unreadLayers,
+    unreadLayers, placesUnread,
   };
 }
+
+/** Stored layers whose objects depend on who the viewer may see, not only on the place. */
+function isAccessLayer(layer: ToggleableEntityType): boolean { return layer === 'events' || layer === 'gems'; }

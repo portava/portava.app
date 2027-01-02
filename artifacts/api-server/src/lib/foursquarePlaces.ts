@@ -121,7 +121,7 @@ export async function searchFoursquare(q: string, opts: FoursquareOptions = {}):
         };
       });
   } catch (err) {
-    logger.warn({ err, q }, "Foursquare search failed — continuing without venues");
+    logger.warn({ err, qLength: q.length }, "Foursquare search failed — continuing without venues");
     return [];
   }
 }

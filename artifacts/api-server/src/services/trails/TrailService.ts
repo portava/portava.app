@@ -65,11 +65,11 @@ import {
 import { trailAffinityMap, trailMomentumFromRankEvents, type TrailMembershipRow } from "../../lib/discoveryTrailAffinity.js";
 import { commitTrailProposal } from "./trailProposal.js"; // census-discovery §61: DC-03's serialised creation decision
 import { verifyAttachSources, type AttachSourceRefusal } from "./trailAttachIntegrity.js"; // §61: DC-20's check that attached content exists
-import { requireTripMember, TripAccessUnavailableError } from "../../lib/http.js"; // §64: a trip route's crew, as 2334's RLS and GET /route-plans/:id decide it
+
 import { logger as rootLogger } from "../../lib/logger.js"; import { isAbsentTableError } from "../../lib/absentTableError.js";
-import { fetchBlockedSet, submitterIsVisible } from "../../lib/blocks.js";
+import { fetchBlockedSet, submitterIsVisible } from "../../lib/blocks.js"; import { withMutedAuthors } from "../../lib/discoveryCacheEligibility.js";
 import { decidePostReadable, isPostPublished } from "../../lib/postVisibility.js";
-import { NON_ACTIVE_ACCOUNT_STATUSES } from "../../lib/mediaEligibility.js";
+import { refusedOwners } from "../../lib/contentOwnerAccounts.js";
 import { readBoundedTrailRows, TRAIL_READ_PAGE_SIZE } from "./trailRead.js";
 
 const logger = rootLogger.child({ mod: "trailService" });
@@ -193,7 +193,7 @@ export interface TrailListResult { refusal: TrailRefusal; trails: TrailRow[] }
 /** `11` §3 action 1 — list/search Trails. */
 export async function listTrails(
   sc: any,
-  params: { destination?: string | null; query?: string | null; limit?: number },
+  params: { destination?: string | null; query?: string | null; limit?: number; /** Just these ids. */ only?: string[] },
 ): Promise<TrailListResult> {
   if (!sc) return { refusal: "no_service_client", trails: [] };
   const limit = Math.min(50, Math.max(1, params?.limit ?? 20));
@@ -201,7 +201,7 @@ export async function listTrails(
     .neq("lifecycle_status", "archived")
     .eq("review_state", "approved") // D-66: a pending or rejected Trail is listed to nobody (its creator reads it at GET /v1/discovery/me/trails)
     .order("created_at", { ascending: false })
-    .limit(limit);
+    .limit(limit); if (params?.only) q = q.in("id", params.only);
   const destination = typeof params?.destination === "string" ? params.destination.trim().toLowerCase() : "", destKey = destination ? trailDestinationKey(destination) : "";
   if (destination) q = destKey ? q.eq("destination_key", destKey) : q.eq("destination", destination); // §77 (DV-20): 3441's stored trail_normalised_destination(destination), the key creation compares; no key (東京) → the spelling
   const term = typeof params?.query === "string" ? params.query.trim() : "", termSlug = term ? canonicalTrailSlug(term) : null;
@@ -323,16 +323,16 @@ export interface ServableMember extends MemberRow {
  *  EVENTS AND   (§64) An event is served to everyone only when 2033's
  *  ROUTES       `events_public_read` admits it, the viewer is not banned and no
  *               age/trust/verified gate applies; else to its host only. A route
- *               plan: its owner, and its trip's accepted crew once active or
- *               completed (`requireTripMember`); no one else. `memberAccessFor`.
+ *               plan is visible only to its owner inside a Trail. Trip access
+ *               does not confer permission to share through Discovery.
  *  BLOCKS       lib/blocks.ts's symmetric rule (`submitterIsVisible`): a member
- *               contributed OR created by someone the viewer blocked, or who
- *               blocked the viewer, is not served to them; an unreadable block
- *               list withholds every member that carries a person.
- *  STANDING     A creator whose account is not `active` is not distributed —
- *               the rule GET /discovery/community and the media feeds apply
- *               (NON_ACTIVE_ACCOUNT_STATUSES); unreadable standing withholds
- *               every member that has a creator.
+ *  AND MUTES    contributed OR created by someone the viewer blocked or muted, or
+ *               who blocked the viewer, is not served to them; an unreadable
+ *               block or mute list withholds every member that carries a person.
+ *  STANDING     A creator whose account is not `active`, or who is suspended or
+ *               banned now, is not distributed — the rule the media feeds
+ *               apply (lib/contentOwnerAccounts.ts); unreadable standing
+ *               withholds every member that has a creator.
  *
  * FAIL CLOSED on every read: a source table that cannot be read withholds the
  * members it would have vouched for, because serving an unverified member is
@@ -357,7 +357,7 @@ export async function servableMembers(
   };
 
   const [posts, events, routes, places] = await Promise.all([
-    readRows("posts", (ids) => sc.from("posts").select("id, author_id, visibility, status, post_status, deleted_at, tombstoned_at, publish_at, trip_id, canonical_place_id, location_place_id, primary_media_type, media_type, content").in("id", ids), idsOf("post")),
+    readRows("posts", async (ids) => { const read = await sc.from("posts").select("id, author_id, visibility, status, post_status, deleted_at, tombstoned_at, publish_at, trip_id, canonical_place_id, location_place_id, location_privacy_mode, published_at, primary_media_type, media_type, content").in("id", ids); return read.error || !Array.isArray(read.data) ? read : { data: await withPlaceWords<any>(sc, read.data, viewerId), error: null }; }, idsOf("post")),
     readRows("events", (ids) => sc.from("events").select("id, host_id, visibility, state, verified_only, trust_score_min, age_min, age_max").in("id", ids), idsOf("event")),
     readRows("route_plans", (ids) => sc.from("route_plans").select("id, owner_user_id, trip_id, status").in("id", ids), idsOf("route")),
     readDiscoveryPlaceFacts(sc, idsOf('place')).then(rows => {
@@ -365,7 +365,7 @@ export async function servableMembers(
       return new Map(rows.map(row => [String(row.id), row]));
     }),
   ]);
-  const access = await memberAccessFor(sc, events, routes, viewerId, unread); // §64: the ban and trip-crew reads, once per call, fail closed
+  const access = await memberAccessFor(sc, events, viewerId, unread);
   const resolved: ServableMember[] = [];
   for (const m of members) {
     let creatorId: string | null = null;
@@ -378,14 +378,14 @@ export async function servableMembers(
       if (p.publish_at && Date.parse(p.publish_at) > nowMs) continue;
       if (!decidePostReadable({ author_id: p.author_id, visibility: p.visibility, trip_id: p.trip_id }, viewerId ?? "", false, false).readable) continue;
       creatorId = typeof p.author_id === "string" ? p.author_id : null;
-      clusterPlaceId = (p.canonical_place_id ?? p.location_place_id ?? null) as string | null; mediaType = String(p.primary_media_type ?? p.media_type ?? "text"); text = typeof p.content === "string" ? p.content : null;
+      clusterPlaceId = (postPlaceWithheldFrom(p, viewerId) ? null : p.canonical_place_id ?? p.location_place_id ?? null) as string | null; mediaType = String(p.primary_media_type ?? p.media_type ?? "text"); text = typeof p.content === "string" ? p.content : null;
     } else if (m.source_type === "event") {
       const e = events?.get(m.source_id);
       if (!e || !access.event(e)) continue;              // §64: 2033's public-read rule, else its host only
       creatorId = typeof e.host_id === "string" ? e.host_id : null; mediaType = "event";
     } else if (m.source_type === "route") {
       const r = routes?.get(m.source_id);
-      if (!r || !access.route(r)) continue;              // §64: its owner, or its trip's accepted crew once active
+      if (!r || !access.route(r)) continue;
       creatorId = typeof r.owner_user_id === "string" ? r.owner_user_id : null; mediaType = "route";
     } else if (m.source_type === "place") {
       if (!places) continue;
@@ -402,21 +402,21 @@ export async function servableMembers(
   const visibleClusters = new Set(governedClusters.rows);
   for (const row of resolved) if (row.clusterPlaceId && !visibleClusters.has(row.clusterPlaceId)) row.clusterPlaceId = null;
   const creatorIds = [...new Set(resolved.map((m) => m.creatorId).filter((c): c is string => typeof c === "string"))];
-  let inactive: Set<string> | null = new Set();
+  let inactive = new Set<string>();
   if (creatorIds.length > 0) {
-    const { data, error } = await sc.from("profiles").select("id, account_status")
-      .in("id", creatorIds).in("account_status", [...NON_ACTIVE_ACCOUNT_STATUSES]);
-    if (error) {
-      logger.warn({ code: error?.code, message: error?.message }, "trail creator standing unread — creator-attributed members withheld");
-      inactive = null; unread?.add("profiles");
-    } else {
-      inactive = new Set(((data ?? []) as any[]).map((r) => String(r.id)));
-    }
+    // A suspension and a ban stand in user_account_states and never in
+    // account_status, which this read asked alone. The batch reader asks both
+    // in one read of the page, and logs what it could not read: those creators
+    // are refused, so their members are withheld. `null`: a viewer's own
+    // account is asked about too, as before.
+    const refused = await refusedOwners(sc, null, creatorIds, logger, "trail members");
+    inactive = new Set(refused.keys());
+    if ([...refused.values()].includes("owner_unreadable")) unread?.add("profiles");
   }
-  const blocked = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(); if (blocked === null) unread?.add("blocks");
+  const blocks = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(), blocked = viewerId ? await withMutedAuthors(sc, viewerId, blocks) : blocks; if (blocked === null) unread?.add(blocks === null ? "blocks" : "user_mutes");
 
   return resolved.filter((m) => {
-    if (m.creatorId && (inactive === null || inactive.has(m.creatorId))) return false;
+    if (m.creatorId && inactive.has(m.creatorId)) return false;
     return submitterIsVisible(m.contributor_id, blocked) && submitterIsVisible(m.creatorId, blocked);
   });
 }
@@ -1285,8 +1285,8 @@ export async function proposeTrail(
 ): Promise<ProposeTrailResult> {
   const none: ProposeTrailResult = { refusal: null, trail: null, canonicalisation: [], suggestedParentTrailId: null };
   if (!sc) return { ...none, refusal: "no_service_client" };
-  // §84: the daily allowance, BEFORE anything else is read. An unreadable count is not "none started".
-  if (proposerId) {
+  // §84: the daily allowance, BEFORE anything but the same proposal is read. An unreadable count is not "none started".
+  const sent = await sameProposal(sc, input, proposerId); if (sent) return { ...none, trail: sent }; if (proposerId) {
     const recent = await sc.from("trails").select("id").eq("created_by", proposerId)
       .gt("created_at", new Date(Date.now() - 86_400_000).toISOString()).limit(TRAIL_PROPOSALS_PER_DAY); // the rolling 24 h, exclusive: a Trail started exactly a day ago no longer counts
     if (recent.error) return { ...none, refusal: isAbsentTableError(recent.error) ? "trails_unavailable" : "allowance_unreadable" };
@@ -1374,7 +1374,7 @@ export async function proposeTrail(
     parentTrailId: parentId,
     proposerId,
   });
-  if (committed.kind === "unavailable") return { ...none, refusal: "trails_unavailable" };
+  if (committed.kind === "unavailable") return { ...none, refusal: "trails_unavailable" }; if (committed.kind !== "created") { const stored = await sameProposal(sc, input, proposerId); if (stored) return { ...none, trail: stored }; } // sent twice at the same moment: the other one was first
   if (committed.kind === "invalid_parent") return { ...none, refusal: "invalid_request" };
   if (committed.kind === "rate_limited") return { ...none, refusal: "rate_limited" };
   if (committed.kind === "refused") {
@@ -1447,7 +1447,7 @@ export async function attachContentToTrail(
   sc: any,
   trailId: string,
   labels: ReadonlyArray<{ sourceType: string; sourceId: string; relationship: string; signal?: string | null }>,
-  actor: { userId: string | null; mode: "attach" | "suggest" },
+  actor: { userId: string | null; mode: "attach" | "suggest" }, lookedAgain = false,
 ): Promise<AttachResult> {
   if (!sc) return { refusal: "no_service_client", attached: 0, capRefusals: [] };
   if (!Array.isArray(labels) || labels.length === 0) {
@@ -1494,18 +1494,18 @@ export async function attachContentToTrail(
     if (list) list.push(proposed[i]!); else groups.set(key, [proposed[i]!]);
   });
   const accepted: TrailLabel[] = [];
-  const refused: LabelRefusal[] = [];
+  const refused: LabelRefusal[] = []; let alreadyIn = 0; // labels that this Trail holds for this content from before: asked for again, and there
   for (const [key, group] of groups) {
     const existingLabels: TrailLabel[] = ((held.data ?? []) as any[])
       .filter((r) => contentKey(r.source_type, r.source_id) === key)
       .map((r) => ({ relationship: r.relationship, trailId: r.trail_id, signal: r.signal ?? null }));
     const judged = capTrailLabels(existingLabels, group);
     accepted.push(...judged.accepted);
-    refused.push(...judged.refusals);
+    for (const r of judged.refusals) if (r.reason === "duplicate" && isHeld(existingLabels, r.label)) alreadyIn += 1; else refused.push(r);
   }
   const capped = { accepted, refusals: refused };
   if (capped.accepted.length === 0) {
-    return { refusal: null, attached: 0, capRefusals: capped.refusals, sourceRefusals, ...suggested };
+    return { refusal: null, attached: alreadyIn, capRefusals: capped.refusals, sourceRefusals, ...suggested };
   }
 
   const confidence = actor.mode === "attach" ? 0.8 : 0.4;
@@ -1539,7 +1539,7 @@ export async function attachContentToTrail(
     // 23505 (the label unique index) and 23514 (the §4 trigger) are both "the
     // database refused this label", and both are reported as cap refusals
     // rather than as server errors: the caller did something the rules forbid.
-    if (String(error.code) === "23505" || String(error.code) === "23514") {
+    if (String(error.code) === "23505" || String(error.code) === "23514") { if (!lookedAgain) return attachContentToTrail(sc, trailId, labels, actor, true); // another request was first: judged once more over what is stored now
       return {
         refusal: null, attached: 0, sourceRefusals,
         capRefusals: [...capped.refusals, ...capped.accepted.map((label) => ({ label, reason: "duplicate" as const }))],
@@ -1568,7 +1568,7 @@ export async function attachContentToTrail(
     }
   }
 
-  return { refusal: null, attached: rows.length, capRefusals: capped.refusals, sourceRefusals, ...suggested };
+  return { refusal: null, attached: rows.length + alreadyIn, capRefusals: capped.refusals, sourceRefusals, ...suggested };
 }
 
 /** `11` §3 action 6 (detach half). Only the contributor of the row may detach it. */
@@ -1734,23 +1734,14 @@ export { TRAIL_EDGE_TYPES };
 // POST /events/:id/link-circle keeps an event public unless the host asks), so
 // they scope nothing here either.
 //
-// ROUTES. A route plan has no public concept. It is readable by its owner, and
-// — when it belongs to a trip — by that trip's ACCEPTED crew: migration 2334's
-// `route_plans_member_select` (authz.is_trip_crew), GET /route-plans/:id and
-// lib/trailLiveIntel.ts all delegate to lib/http.ts `requireTripMember`, which
-// this reuses as it is. A draft or cancelled plan is its owner's alone
-// (stricter than those three, which admit the crew to a draft). No product
-// rule shares a route plan with a circle, so `circle_id` admits no one.
-//
-// FAIL CLOSED. The ban read and each trip's membership read are resolved once
-// per call; one that cannot be read withholds every member it would have
-// vouched for and is named in `unread` (attach answers 503). The host, the
-// owner and an anonymous viewer need neither read.
+// D4. Direct trip access is separate from Trail publication. A trip member
+// may be allowed to read a route on the trip screen, but only the route
+// owner may see or suggest it through a Trail. No crew lookup is needed.
+// Event ban lookup failures still withhold affected events at attach.
 
 /** `events_public_read`'s state allowlist (2033_rls_hardening.sql:266): the states in which anyone may read a public event. */
 export const EVENT_PUBLIC_READ_STATES: ReadonlySet<string> = new Set(["open", "full", "waitlist", "started", "completed"]);
-/** The route-plan statuses a trip's accepted crew is served; a draft or a cancelled plan is its owner's alone. */
-export const ROUTE_CREW_STATUSES: ReadonlySet<string> = new Set(["active", "completed"]);
+
 
 /** checkEventEligibility's viewer gates (verified, trust, age), which a Trail does not resolve per viewer. */
 function eventGatesItsViewers(e: any): boolean {
@@ -1759,7 +1750,7 @@ function eventGatesItsViewers(e: any): boolean {
 
 /** Public, in a public-read state, gating no viewer: servable to every viewer the host has not banned. */
 function eventIsPubliclyReadable(e: any): boolean {
-  return e?.visibility === "public" && EVENT_PUBLIC_READ_STATES.has(String(e?.state)) && !eventGatesItsViewers(e);
+  return e?.visibility === "public" && EVENT_PUBLIC_READ_STATES.has(String(e?.state)) && !eventGatesItsViewers(e) && e?.host_id !== null; // without a host an event is offered to nobody new
 }
 
 interface MemberAccess {
@@ -1768,7 +1759,7 @@ interface MemberAccess {
 }
 
 async function memberAccessFor(
-  sc: any, events: Map<string, any> | null, routes: Map<string, any> | null,
+  sc: any, events: Map<string, any> | null,
   viewerId: string | null, unread?: Set<string>,
 ): Promise<MemberAccess> {
   // Bans: only for the events this viewer could otherwise be served, and never for their own.
@@ -1788,27 +1779,12 @@ async function memberAccessFor(
     }
   }
 
-  // Trip crew: one requireTripMember per trip that could admit this viewer.
-  const crewTrips = viewerId
-    ? [...new Set([...(routes?.values() ?? [])]
-      .filter((r) => r.owner_user_id !== viewerId && typeof r.trip_id === "string" && ROUTE_CREW_STATUSES.has(String(r.status)))
-      .map((r) => r.trip_id as string))]
-    : [];
-  const crewOf = new Map<string, boolean>(); // absent ⇒ unread ⇒ not crew
-  await Promise.all(crewTrips.map(async (tripId) => {
-    try {
-      crewOf.set(tripId, (await requireTripMember(sc, tripId, viewerId!)) !== null);
-    } catch (err) {
-      unread?.add(err instanceof TripAccessUnavailableError ? err.input : "trip_members");
-      logger.warn({ tripId, err: (err as Error)?.message }, "trail route crew unread — the trip's routes withheld from this viewer");
-    }
-  }));
+
 
   return {
     event: (e) => (viewerId !== null && e.host_id === viewerId)
       || (eventIsPubliclyReadable(e) && (viewerId === null || (banned !== null && !banned.has(String(e.id))))),
-    route: (r) => (viewerId !== null && r.owner_user_id === viewerId)
-      || (viewerId !== null && typeof r.trip_id === "string" && ROUTE_CREW_STATUSES.has(String(r.status)) && crewOf.get(r.trip_id) === true),
+    route: (r) => viewerId !== null && r.owner_user_id === viewerId,
   };
 }
 
@@ -1910,7 +1886,7 @@ import {
 } from "../../lib/discoveryTrailHealth.js";
 import { isTrailContentState, TRAIL_SIGNALS } from "../../lib/discoveryTrailObject.js";
 import { normalizeLocationName, haversineKm } from "../../lib/canonicalLocations.js";
-import type { AttachSourceVerdict } from "./trailAttachIntegrity.js"; import { trailPersonalizedPicks } from "../../lib/discoverySurfaceObjectiveRank.js";  // §93 (W11-X1, DV-09)
+import type { AttachSourceVerdict } from "./trailAttachIntegrity.js"; import { postPlaceWithheldFrom } from "../../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js"; import { trailPersonalizedPicks } from "../../lib/discoverySurfaceObjectiveRank.js";  // §93 (W11-X1, DV-09)
 
 /** What serving one flag-on modules page owes the database, settled after the response (`settleTrailModulesServe`). */
 export interface TrailServeEffects {
@@ -1968,8 +1944,8 @@ export async function readMemberGeography(sc: any, members: readonly MemberRow[]
     } catch { return null; }
   };
   const postIds = ids("post"), placeIds = ids("place"), eventIds = ids("event");
-  const posts = await read(() => sc.from("posts").select("id, canonical_place_id").in("id", postIds), postIds.length);
-  const canonicalOfPost = new Map<string, string>((posts ?? []).filter((p) => typeof p?.canonical_place_id === "string").map((p) => [String(p.id), String(p.canonical_place_id)]));
+  const posts = await read(() => sc.from("posts").select("id, author_id, canonical_place_id, location_privacy_mode, post_status, published_at").in("id", postIds), postIds.length);
+  const canonicalOfPost = new Map<string, string>((await withPlaceWords<any>(sc, posts ?? [], null)).filter((p) => typeof p?.canonical_place_id === "string" && !postPlaceWithheldFrom(p, null)).map((p) => [String(p.id), String(p.canonical_place_id)]));
   const canonicalIds = [...new Set([...placeIds, ...canonicalOfPost.values()])];
   const [rawCommunity, rawCanonical, events] = await Promise.all([
     read(() => sc.from("discovery_places").select("id, name, lat, lng").in("id", placeIds), placeIds.length),
@@ -2341,16 +2317,16 @@ export async function moreFromThisTrail(
 
 /** The newest review's effect for one subject: `suppressed`, `none`, or `unread` (fail closed: never a claim). */
 export async function readTrendReviewVerdict(sc: any, subjectKind: "trail" | "place", subjectId: string): Promise<"suppressed" | "none" | "unread"> {
-  try {
-    const { data, error } = await sc.from("trend_integrity_reviews").select("verdict, created_at")
-      .eq("subject_kind", subjectKind).eq("subject_id", subjectId)
-      .order("created_at", { ascending: false }).limit(1);
-    if (error) return isMissingRelation(error) ? "none" : "unread"; // 3486 absent ⇒ no review can have been recorded
-    const latest = Array.isArray(data) ? data[0] : null;
-    return latest?.verdict === "suppressed" ? "suppressed" : "none";
-  } catch {
-    return "unread";
-  }
+  // One subject is the batch of one (readTrendReviewVerdicts, at the foot of this
+  // file), so a Trail and a place answer by ONE rule: the newest instant is in
+  // force, and a `suppressed` review tied at that instant wins. Rows are
+  // append-only with `created_at default now()`, so two reviews written in one
+  // transaction tie, and the physical order PostgREST returns tied rows in is
+  // not a decision anyone made. A failed read is `unread`; 3486 absent is
+  // `none` (no review can have been recorded); a throw is `unread` — as before.
+  // The batch reader never throws; it answers every id it is asked about.
+  const verdict = (await readTrendReviewVerdicts(sc, subjectKind, [subjectId])).get(subjectId);
+  return verdict ?? "unread";
 }
 
 // ── DV-24: declared relationships ─────────────────────────────────────────────
@@ -2578,4 +2554,92 @@ import { unfilteredTrendBlockReason, type TrendProducerPrivacyBlock } from "../.
 /** `null` when momentum may be computed; otherwise the zone rule's reason, and nothing is computed. */
 async function trailMomentumWithheld(sc: any): Promise<TrendProducerPrivacyBlock | null> {
   return unfilteredTrendBlockReason(sc);
+}
+
+// The same review rule serves both places and Trails. Keep the encoded IN
+// filter bounded too. The 1,000 row ceiling alone does not bound URL length.
+const TREND_REVIEW_READ_LIMIT = 1_000;
+type TrendVerdict = "suppressed" | "none" | "unread";
+type TrendReviewRow = { subject_id: string; verdict: string; created_at: string };
+
+export async function readTrendReviewVerdicts(
+  sc: any, subjectKind: "trail" | "place", subjectIds: readonly string[],
+): Promise<Map<string, TrendVerdict>> {
+  const out = new Map<string, TrendVerdict>();
+  let batch: string[] = [];
+  let bytes = 0;
+  for (const id of new Set(subjectIds)) {
+    out.set(id, "unread");
+    // Never split, trim or change a review key to make it fit.
+    if (!id || id.length > 512) continue;
+    const width = new URLSearchParams({ v: id }).toString().length + 8;
+    if (width > 4096) continue;
+    if (batch.length >= 64 || bytes + width > 4096) {
+      await readBatch(batch);
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(id);
+    bytes += width;
+  }
+  if (batch.length) await readBatch(batch);
+  return out;
+
+  async function readBatch(ids: string[]) {
+    try {
+      const { data, error, count } = await sc.from("trend_integrity_reviews")
+        .select("subject_id, verdict, created_at", { count: "exact" })
+        .eq("subject_kind", subjectKind).in("subject_id", ids)
+        .order("created_at", { ascending: false }).limit(TREND_REVIEW_READ_LIMIT);
+      if (error) {
+        if (isMissingRelation(error)) for (const id of ids) out.set(id, "none");
+        return;
+      }
+      if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < data.length) return;
+      // The server can cap a response below our requested limit. A subject
+      // is decidable only if the complete newest tie is inside the response.
+      if (!data.length && count !== 0) return;
+      const rows = data as TrendReviewRow[];
+      const bySubject = new Map<string, TrendReviewRow[]>();
+      for (const r of rows) {
+        if (!r?.created_at || !ids.includes(r.subject_id) ||
+            !["confirmed", "suspect", "suppressed", "cleared"].includes(r.verdict)) return;
+        const mine = bySubject.get(r.subject_id);
+        if (mine) mine.push(r);
+        else bySubject.set(r.subject_id, [r]);
+      }
+      const cut = rows.length < count ? rows[rows.length - 1]!.created_at : undefined;
+      for (const id of ids) {
+        const mine = bySubject.get(id) ?? [];
+        const newest = mine[0]?.created_at;
+        if (cut && (!newest || newest === cut)) continue;
+        const suppressed = mine.some(r => r.created_at === newest && r.verdict === "suppressed");
+        out.set(id, suppressed ? "suppressed" : "none");
+      }
+    } catch { /* Only this batch stays unread. */ }
+  }
+}
+
+// ── The same request again ───────────────────────────────────────────────────
+
+const isHeld = (held: readonly TrailLabel[], l: TrailLabel) =>
+  held.some((h) => h.trailId === l.trailId && h.relationship === l.relationship && (h.signal ?? null) === (l.signal ?? null));
+
+const oneLine = (s: unknown) => (typeof s === "string" ? s.trim().toLowerCase().replace(/\s+/g, " ") : "");
+
+/**
+ * The Trail that this very proposal has already made: started by the same person, not decided yet, with the same title,
+ * destination, description and parent. A proposal that is sent again because its answer was lost gets that Trail as its
+ * answer, and not "it already exists". Other words are another proposal, and are judged as before. What cannot be read is
+ * not claimed.
+ */
+async function sameProposal(sc: any, input: Parameters<typeof proposeTrail>[1], proposerId: string | null): Promise<TrailRow | null> {
+  if (!proposerId || !oneLine(input?.title)) return null;
+  const { data, error } = await sc.from("trails").select(TRAIL_COLUMNS).eq("created_by", proposerId)
+    .eq("review_state", "pending").neq("lifecycle_status", "archived").limit(200);
+  if (error || !Array.isArray(data)) return null;
+  return (data as TrailRow[]).find((t) => t.created_by === proposerId && t.review_state === "pending"
+    && oneLine(t.title) === oneLine(input.title) && oneLine(t.destination) === oneLine(input.destination)
+    && (t.description ?? "").trim() === (input.description ?? "").trim()
+    && (t.parent_trail_id ?? null) === (input.parentTrailId || null)) ?? null;
 }

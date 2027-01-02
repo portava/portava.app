@@ -7,22 +7,24 @@
  * Accessible from: ForYouTab → Compass Picks header gear icon.
  *                  Settings → Compass Preferences → Compass Settings
  *
- * Each toggle optimistically updates and rolls back on error.
+ * Show a pending change until the current session confirms it.
  */
 import React, { useCallback } from 'react';
+import { View, Text, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, Switch,
-  ActivityIndicator, Alert, SafeAreaView,
-} from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  ArrowLeft, MapPin, Compass, BriefcaseBusiness, Bookmark, Clock,
-  Users, Bell, RotateCcw, Building2,
+  MapPin, Compass, Bookmark, Clock,
+  Users, Bell, RotateCcw, Building2, type LucideIcon,
 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { space } from '../src/theme/tokens';
+import { brand } from '../src/theme/brand';
+import { CompassPage, RowsWaiting } from '../src/components/compass/CompassPage';
+import { SettingsButton, SettingsDivider, SettingsRow, SettingsSection, SettingsSwitch } from '../src/components/settings/SettingsUI';
 import { useCompassSettings } from '../src/hooks/compass/useCompassSettings';
-import { postCompassAnalyticsEvent, type CompassSettings } from '../src/services/compass';
+import { SurfaceConsent } from '../src/features/eventMenu/SurfaceConsent';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
+import { useMediaSurfaceActivity } from '../src/hooks/useMediaSurfaceActivity';
+import type { CompassSettings } from '../src/services/compass';
 
 // ── Setting row definition ────────────────────────────────────────────────────
 
@@ -30,7 +32,7 @@ interface SettingDef {
   key:         keyof CompassSettings;
   label:       string;
   description: string;
-  Icon:        React.ComponentType<{ size: number; color: string }>;
+  Icon:        LucideIcon;
 }
 
 const SETTINGS: SettingDef[] = [
@@ -73,7 +75,7 @@ const SETTINGS: SettingDef[] = [
   {
     key:         'show_people_recommendations',
     label:       'Show people recommendations',
-    description: 'Compass may suggest travellers to follow.',
+    description: 'Compass may suggest travelers to follow.',
     Icon:        Users,
   },
   {
@@ -87,17 +89,20 @@ const SETTINGS: SettingDef[] = [
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function CompassSettingsScreen() {
-  const insets = useSafeAreaInsets();
-  const { settings, loading, saving, updateSetting, resetPersonalisation } =
-    useCompassSettings();
+  const session = usePrivateSurfaceKey();
+  const activity = useMediaSurfaceActivity(() => {});
+  return activity.active
+    ? <CompassSettingsContent key={session + '/' + activity.epoch} isVisible={activity.isCurrent} />
+    : null;
+}
+function CompassSettingsContent({ isVisible }: { isVisible: () => boolean }) {
+  const { settings, stored, loading, saving, retry, updateSetting, resetPersonalisation, runDecision } =
+    useCompassSettings(isVisible);
 
   const handleToggle = useCallback(
     async (key: keyof CompassSettings, value: boolean) => {
-      await updateSetting(key, value);
-      postCompassAnalyticsEvent({
-        event_name: 'compass_settings_changed',
-        metadata:   { setting: key, value },
-      });
+      if (await updateSetting(key, value) === false)
+        Alert.alert('Check your settings', 'We could not confirm the change. Review the refreshed settings before trying again.');
     },
     [updateSetting],
   );
@@ -105,7 +110,7 @@ export default function CompassSettingsScreen() {
   async function handleReset() {
     Alert.alert(
       'Reset personalisation',
-      'This clears your Compass feedback history and resets category weights. Preferences like location and trip data settings are kept. Continue?',
+      'Clear recent context, learned category weights and ignored items? Your interests, data settings and feedback history will stay as they are.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -113,10 +118,11 @@ export default function CompassSettingsScreen() {
           style: 'destructive',
           onPress: async () => {
             const r = await resetPersonalisation();
-            if (r.ok) {
+            if (r === undefined) return;
+            if (r) {
               Alert.alert('Done', 'Compass personalisation has been reset.');
             } else {
-              Alert.alert('Error', 'Could not reset. Try again later.');
+              Alert.alert('Reset incomplete', 'Some data may already be cleared. Try resetting again.');
             }
           },
         },
@@ -125,187 +131,74 @@ export default function CompassSettingsScreen() {
   }
 
   return (
-    <SafeAreaView style={[s.safe, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable
-          style={s.backBtn}
-          onPress={() => router.back()}
-          hitSlop={8}
-          accessibilityLabel="Back"
-        >
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.headerTitle}>Compass Settings</Text>
-        {saving && <ActivityIndicator size="small" color={color.signal} style={s.spinner} />}
-      </View>
-
-      <ScrollView
-        contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 32 }]}
-        showsVerticalScrollIndicator={false}
+    <CompassPage
+      title="Compass Settings"
+      onBack={() => returnToPreviousScreen('/compass-preferences')}
+      right={saving ? <ActivityIndicator accessible accessibilityLabel="Saving changes" size="small" color={brand.ink} /> : null}
+    >
+      <SettingsSection
+        title="Data use"
+        subtitle="Choose which signals Compass can use to personalise your recommendations. All signals are processed on our servers. Nothing is sold to third parties."
       >
-        <Text style={s.sectionLabel}>Data use</Text>
-        <Text style={s.sectionDesc}>
-          Choose which signals Compass can use to personalise your recommendations.
-          All signals are processed on our servers — nothing is sold to third parties.
-        </Text>
+        {loading ? (
+          <RowsWaiting label="Loading settings" />
+        ) : !settings ? (
+          <View style={s.unread}>
+            <Text accessibilityLiveRegion="polite" style={s.unreadText}>Settings unavailable.</Text>
+            <SettingsButton small tone="ink" label="Retry settings" onPress={retry} disabled={saving} />
+          </View>
+        ) : (
+          SETTINGS.map(({ key, label, description, Icon }, i) => (
+            <React.Fragment key={key}>
+              {i ? <SettingsDivider /> : null}
+              <SettingsRow
+                icon={<Icon size={19} strokeWidth={2.2} color={brand.ink} />}
+                title={label}
+                subtitle={description}
+                right={
+                  <SettingsSwitch
+                    accessibilityLabel={label}
+                    accessibilityRole="switch" accessibilityState={{ checked: settings[key] === true, disabled: saving }}
+                    value={settings[key] === true}
+                    onValueChange={(v) => handleToggle(key, v)}
+                    disabled={saving}
+                  />
+                }
+              />
+            </React.Fragment>
+          ))
+        )}
+      </SettingsSection>
 
-        <View style={s.card}>
-          {loading ? (
-            <View style={s.loadingRow}>
-              <ActivityIndicator size="small" color={color.signal} />
-              <Text style={s.loadingText}>Loading settings…</Text>
-            </View>
-          ) : (
-            SETTINGS.map(({ key, label, description, Icon }, i) => (
-              <View
-                key={key}
-                style={[s.row, i < SETTINGS.length - 1 && s.rowBorder]}
-              >
-                <View style={s.rowIcon}>
-                  <Icon size={16} color={color.signal} />
-                </View>
-                <View style={s.rowText}>
-                  <Text style={s.rowLabel}>{label}</Text>
-                  <Text style={s.rowDesc}>{description}</Text>
-                </View>
-                <Switch
-                  value={(settings?.[key] as boolean | undefined) ?? true}
-                  onValueChange={(v) => handleToggle(key, v)}
-                  trackColor={{ false: color.haze, true: color.signal + 'AA' }}
-                  thumbColor={color.paper}
-                  disabled={saving}
-                />
-              </View>
-            ))
-          )}
-        </View>
+      {stored === false && settings?.use_history && (
+        <SettingsSection>
+          <SettingsRow
+            title="Confirm history setting"
+            subtitle="Save this default before choosing whether to share history with Pulse or Trips."
+            disabled={saving}
+            onPress={() => handleToggle('use_history', true)}
+          />
+        </SettingsSection>
+      )}
+      {!loading && <SurfaceConsent historyEnabled={settings?.use_history === true && stored !== false}
+        disabled={saving} runDecision={runDecision} />}
 
-        <Text style={s.sectionLabel}>Personalisation data</Text>
-
-        <View style={s.card}>
-          <Pressable style={s.resetRow} onPress={handleReset}>
-            <View style={s.rowIcon}>
-              <RotateCcw size={16} color={color.warn} />
-            </View>
-            <View style={s.rowText}>
-              <Text style={[s.rowLabel, { color: color.warn }]}>Reset personalisation</Text>
-              <Text style={s.rowDesc}>
-                Clears your Compass feedback history and category weights.
-                Does not affect location or data-use settings above.
-              </Text>
-            </View>
-          </Pressable>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
+      <SettingsSection title="Personalisation data">
+        <SettingsRow
+          danger
+          icon={<RotateCcw size={19} strokeWidth={2.2} color="#B3261E" />}
+          title="Reset personalisation"
+          subtitle="Clears recent context, learned category weights and ignored items. Keeps your interests, data settings and feedback history."
+          disabled={saving || loading || !settings}
+          onPress={handleReset}
+          chevron={false}
+        />
+      </SettingsSection>
+    </CompassPage>
   );
 }
 
 const s = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  backBtn: {
-    padding: 4,
-  },
-  headerTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    flex: 1,
-    fontSize: 16,
-  },
-  spinner: {
-    marginLeft: space.sm,
-  },
-  content: {
-    paddingTop: space.xl,
-    paddingHorizontal: space.lg,
-    gap: space.sm,
-  },
-  sectionLabel: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 11,
-    fontWeight: '700' as const,
-    textTransform: 'uppercase' as const,
-    letterSpacing: 0.5,
-    marginBottom: space.xs,
-    marginTop: space.lg,
-  },
-  sectionDesc: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-    lineHeight: 16,
-    marginBottom: space.sm,
-  },
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    overflow: 'hidden',
-  },
-  loadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    padding: space.lg,
-  },
-  loadingText: {
-    ...t.body,
-    color: color.mute,
-    fontSize: 13,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: 14,
-    paddingHorizontal: space.md,
-  },
-  rowBorder: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  rowIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.sm,
-    backgroundColor: color.signal + '10',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowText: {
-    flex: 1,
-    gap: 2,
-  },
-  rowLabel: {
-    ...t.body,
-    color: color.ink,
-    fontSize: 14,
-  },
-  rowDesc: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-    lineHeight: 14,
-  },
-  resetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    padding: space.md,
-  },
+  unread: { padding: space.xl, gap: space.lg, alignItems: 'flex-start' },
+  unreadText: { fontSize: 17, lineHeight: 24, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
 });

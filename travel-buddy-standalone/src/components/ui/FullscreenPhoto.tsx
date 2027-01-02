@@ -1,17 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Modal, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native'; import { Modal } from './Modal.tsx';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Maximize2, Minus, Plus, X } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts';
 import { avatar } from '../../theme/tokens.ts';
 import { DisplayMediaImage } from './DisplayMediaImage.tsx';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
+import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 
 export interface FullscreenPhotoProps {
   uri: string;
   /** Original image references, never thumbnail URLs. */
   photos?: string[];
-  children?: React.ReactNode;
+  children?: React.ReactNode; /** What a screen reader says of the button, where one photo is not enough to tell. */ openLabel?: string; /** The mark in the corner. A small picture leaves it out: it would hide most of it. */ mark?: boolean;
   fullscreenOnly?: boolean;
   onClose?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -27,10 +29,16 @@ export function FullscreenPhoto(props: FullscreenPhotoProps) {
   return <PhotoForViewer key={`${scope}:${props.uri}`} {...props} />;
 }
 
-function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensity, fullscreenOnly = false, onClose }: FullscreenPhotoProps) {
+function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensity, fullscreenOnly = false, onClose, openLabel = 'View photo full screen', mark = true }: FullscreenPhotoProps) {
   const [open, setOpen] = useState(fullscreenOnly);
   const close = () => { setOpen(false); if (fullscreenOnly) onClose?.(); };
   const activity = useMediaSurfaceActivity(close);
+  // iOS reports dismissal only to a mounted Modal. Mount it on first opening
+  // and keep the shell afterwards; the photo itself still leaves at once.
+  const [presented, setPresented] = useState(fullscreenOnly);
+  const showing = open && activity.active;
+  const focus = useMenuFocusReturn(showing);
+  const dismiss = () => { focus.request(); close(); };
   const images = [...new Set(photos?.length ? photos : [uri])].filter(Boolean);
   const [index, setIndex] = useState(Math.max(0, images.indexOf(uri)));
   const dimensions = useWindowDimensions();
@@ -76,13 +84,13 @@ function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensit
     },
   });
   return <View style={style}>
-    {!fullscreenOnly && <Pressable accessibilityRole="button" accessibilityLabel="View photo full screen" onPress={(event) => { event.stopPropagation?.(); if (activity.isCurrent()) setOpen(true); }} style={StyleSheet.absoluteFill}>
+    {!fullscreenOnly && <Pressable ref={focus.opener} accessibilityRole="button" accessibilityLabel={openLabel} onPress={(event) => { event.stopPropagation?.(); if (activity.isCurrent()) { setPresented(true); setOpen(true); } }} style={StyleSheet.absoluteFill}>
       {children}
-      <View style={s.expand} pointerEvents="none"><Maximize2 size={22} color="#fff" /></View>
+      {mark ? <View testID="fullscreen-photo-mark" style={s.expand} pointerEvents="none"><Maximize2 size={22} color="#fff" /></View> : null}
     </Pressable>}
-    {open && activity.active ? <Modal visible animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape']} onRequestClose={close}>
-      <SafeAreaView style={s.root} accessibilityViewIsModal>
-        <View style={s.toolbar}><Text style={s.text}>{images.length > 1 ? `${index + 1} of ${images.length}` : 'Photo'}</Text><Pressable style={s.button} accessibilityRole="button" accessibilityLabel="Close full-screen photo" onPress={close}><X color="#fff" size={26} /></Pressable></View>
+    {presented ? <Modal visible={showing} animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape']} onRequestClose={dismiss} onDismiss={focus.onDismiss}>
+      {showing ? <SafeAreaView testID="fullscreen-photo-root" style={s.root} accessibilityViewIsModal onAccessibilityEscape={dismiss}>
+        <View style={s.toolbar}><Text style={s.text}>{images.length > 1 ? `${index + 1} of ${images.length}` : 'Photo'}</Text><Pressable style={s.button} accessibilityRole="button" accessibilityLabel="Close full-screen photo" onPress={dismiss}><X color="#fff" size={26} /></Pressable></View>
         <View testID="fullscreen-photo-canvas" style={s.canvas} onLayout={event => setSize(event.nativeEvent.layout)} {...responder.panHandlers}>
           <Animated.View testID="fullscreen-photo-transform" style={[StyleSheet.absoluteFill, { transform: [{ translateX: animated.x }, { translateY: animated.y }, { scale: animated.scale }] }]}>
             <DisplayMediaImage uri={activeUri} width={size.width} height={size.height} resizeMode="contain" style={StyleSheet.absoluteFill} filterId={filterId} filterIntensity={filterIntensity} />
@@ -91,21 +99,44 @@ function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensit
         <View style={s.tools}>
           {images.length > 1 ? <Pressable style={s.button} disabled={index === 0} accessibilityState={{ disabled: index === 0 }} accessibilityRole="button" accessibilityLabel="Previous photo" onPress={() => setIndex(value => Math.max(0, value - 1))}><ChevronLeft color={index === 0 ? '#666' : '#fff'} /></Pressable> : null}
           <Pressable style={s.button} accessibilityRole="button" accessibilityLabel="Zoom out" onPress={() => update(latest.current.scale - 0.5, 0, 0)}><Minus color="#fff" /></Pressable>
-          <Pressable style={s.reset} accessibilityRole="button" accessibilityLabel="Reset photo zoom" onPress={reset}><Text style={s.text}>{Math.round(transform.scale * 100)}%</Text></Pressable>
+          <Pressable
+            style={s.reset}
+            accessibilityRole="button"
+            accessibilityLabel="Reset photo zoom"
+            accessibilityValue={{ text: transform.scale === 1 ? '100%' :
+              `${Math.round(transform.scale * 100)}%, photo offset ${Math.round(transform.x)} horizontal, ${Math.round(transform.y)} vertical` }}
+            accessibilityActions={transform.scale > 1 ? [
+              { name: 'left', label: 'Move photo left' },
+              { name: 'right', label: 'Move photo right' },
+              { name: 'up', label: 'Move photo up' },
+              { name: 'down', label: 'Move photo down' },
+            ] : []}
+            onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+              const { scale, x, y } = latest.current;
+              if (actionName === 'activate') reset();
+              if (actionName === 'left') update(scale, x - size.width / 4, y);
+              if (actionName === 'right') update(scale, x + size.width / 4, y);
+              if (actionName === 'up') update(scale, x, y - size.height / 4);
+              if (actionName === 'down') update(scale, x, y + size.height / 4);
+            }}
+            onPress={reset}
+          >
+            <Text style={s.text}>{Math.round(transform.scale * 100)}%</Text>
+          </Pressable>
           <Pressable style={s.button} accessibilityRole="button" accessibilityLabel="Zoom in" onPress={() => update(latest.current.scale + 0.5, 0, 0)}><Plus color="#fff" /></Pressable>
           {images.length > 1 ? <Pressable style={s.button} disabled={index >= images.length - 1} accessibilityState={{ disabled: index >= images.length - 1 }} accessibilityRole="button" accessibilityLabel="Next photo" onPress={() => setIndex(value => Math.min(images.length - 1, value + 1))}><ChevronRight color={index >= images.length - 1 ? '#666' : '#fff'} /></Pressable> : null}
         </View>
-      </SafeAreaView>
+      </SafeAreaView> : null}
     </Modal> : null}
   </View>;
 }
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000' },
-  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
-  text: { color: '#fff', fontSize: 16 },
-  button: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  root: { flex: 1, backgroundColor: brand.ink },
+  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 8 },
+  text: { color: '#fff', fontSize: 17, fontWeight: '700', letterSpacing: -0.3, fontVariant: ['tabular-nums'] },
+  button: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
   reset: { minWidth: 64, height: 48, alignItems: 'center', justifyContent: 'center' },
-  tools: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
+  tools: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 8 },
   canvas: { flex: 1, overflow: 'hidden' },
-  expand: { position: 'absolute', top: 10, right: 10, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
+  expand: { position: 'absolute', top: 10, right: 10, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(20,20,22,0.66)', alignItems: 'center', justifyContent: 'center' },
 });

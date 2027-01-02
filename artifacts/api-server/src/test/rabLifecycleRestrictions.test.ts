@@ -175,7 +175,11 @@ function responder(f: Fixture): Responder {
     if (c.path === "/rest/v1/rent_buddy_launch_controls") {
       const lc = f.launchControls;
       if (lc instanceof Response) return lc;
-      return lc ?? [];
+      // The rows that were asked for, with their number, as PostgREST answers.
+      const query = new URLSearchParams(c.query);
+      const rows = (lc ?? []).filter((row: any) => ["country_code", "city", "category"].every((key) =>
+        !query.has(key) || query.get(key) === (row[key] == null ? "is.null" : `eq.${row[key]}`)));
+      return new Response(JSON.stringify(rows), { headers: { "content-type": "application/json", "content-range": `0-0/${rows.length}` } });
     }
     if (c.path === "/rest/v1/rent_buddy_city_restrictions") {
       const r = f.restrictions;

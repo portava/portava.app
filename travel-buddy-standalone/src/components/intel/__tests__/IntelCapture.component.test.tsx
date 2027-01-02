@@ -219,7 +219,7 @@ describe('DecisionExposureChips', () => {
       <SafeArea><DecisionExposureChips living={richLiving} enabled /></SafeArea>,
     );
     expect(getByTestId('intel-chip-queue.wait')).toBeTruthy();
-    expect(getByText('10–20 min')).toBeTruthy();
+    expect(getByText('10 to 20 min')).toBeTruthy();
     fireEvent.press(getByTestId('intel-chip-queue.wait'));
     // Not synthesized → the confidence band row is shown ("Live" appears both as
     // the live-state pill and the band label), and the source class is real.

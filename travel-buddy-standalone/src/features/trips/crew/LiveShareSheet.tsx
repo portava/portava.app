@@ -1,30 +1,31 @@
 /**
  * LiveShareSheet — bottom sheet for starting a temporary live location share
- * with selected trip crew members. Duration options: 15m / 30m / 1h / plan_end.
+ * with selected trip crew members. Duration options: 15m / 30m / 1h.
  * Visibility is capped at "neighborhood" by default (never exact).
  */
 import React, { useState } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Modal, ActivityIndicator, Switch,
-} from 'react-native';
-import { X, Navigation, Clock } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import type { CrewMemberCard, ShareDuration } from './tripCrewLocation.ts';
-import { startLiveShare } from './tripCrewLocation.ts';
+  ScrollView, View, Text, Pressable, StyleSheet, ActivityIndicator, Switch,
+} from 'react-native'; import { WebSwitchStyle, webSwitch } from '../../../components/ui/webSwitch.tsx'; import { Modal } from '../../../components/ui/Modal.tsx';
+import { Check, X, Navigation } from 'lucide-react-native';
+import { avatar } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { sheet as sheetKit } from '../../../components/ui/formKit.tsx';
+import { switchLook, tripCard } from '../shared/tripLook.tsx';
+import type { CrewMemberCard, ShareDuration, startLiveShare } from './tripCrewLocation.ts';
 
 interface Props {
   visible: boolean;
-  tripId: string;
   members: CrewMemberCard[];
   onDismiss: () => void;
-  onStarted: (expiresAt: string) => void;
+  /** Sends the request and answers with null once the share runs, or with the reason why that is not known. */
+  onStart: (options: Parameters<typeof startLiveShare>[1], durationMs: number) => Promise<string | null>;
 }
 
-const DURATIONS: { value: ShareDuration; label: string }[] = [
-  { value: '15m', label: '15 minutes' },
-  { value: '30m', label: '30 minutes' },
-  { value: '1h', label: '1 hour' },
-  { value: 'plan_end', label: 'Until plan ends' },
+const DURATIONS: { value: ShareDuration; label: string; ms: number }[] = [
+  { value: '15m', label: '15 minutes', ms: 15 * 60_000 },
+  { value: '30m', label: '30 minutes', ms: 30 * 60_000 },
+  { value: '1h', label: '1 hour', ms: 60 * 60_000 },
 ];
 
 const VISIBILITY_OPTIONS = [
@@ -33,7 +34,7 @@ const VISIBILITY_OPTIONS = [
   { value: 'nearby' as const, label: 'Nearby (approx.)' },
 ];
 
-export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted }: Props) {
+export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) {
   const [duration, setDuration] = useState<ShareDuration>('30m');
   const [visibility, setVisibility] = useState<'city_only' | 'neighborhood' | 'nearby'>('neighborhood');
   const [shareWithAll, setShareWithAll] = useState(true);
@@ -41,7 +42,8 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const eligibleMembers = members.filter((m) => !m.ghostMode && m.statusLabel !== 'location_hidden');
+  const eligibleMembers = members.filter((m) => m.canReceiveLiveShare === true && !m.ghostMode && m.statusLabel !== 'location_hidden');
+  const audienceLabel = `Share with all ${eligibleMembers.length} crew member${eligibleMembers.length === 1 ? '' : 's'}`;
 
   function toggleMember(userId: string) {
     setSelectedIds((prev) => {
@@ -67,50 +69,38 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
 
     setLoading(true);
     setError(null);
-    const result = await startLiveShare(tripId, {
-      duration,
-      visibilityLevel: visibility,
-      allowedMemberIds: allowedIds,
-    });
+    const problem = await onStart({ duration, visibilityLevel: visibility, allowedMemberIds: allowedIds },
+      DURATIONS.find((d) => d.value === duration)!.ms);
     setLoading(false);
-
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    onStarted(result.data.expiresAt);
-    onDismiss();
+    if (problem) setError(problem); else onDismiss();
   }
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onDismiss}>
-      <Pressable style={s.overlay} onPress={onDismiss} />
+      <Pressable accessible={false} style={s.overlay} onPress={onDismiss} />
       <View style={s.sheet}>
-        <View style={s.handle} />
-
         {/* Header */}
         <View style={s.head}>
-          <Navigation size={18} color={color.signal} />
-          <Text style={s.title}>Share location temporarily</Text>
-          <View style={{ flex: 1 }} />
-          <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+          <Text accessibilityRole="header" style={s.title}>Share location temporarily</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close live sharing settings" onPress={onDismiss} style={s.close}><X size={21} strokeWidth={2.3} color={brand.ink} /></Pressable>
         </View>
+        <ScrollView style={s.body} contentContainerStyle={s.bodyIn} showsVerticalScrollIndicator={false}>
 
         <Text style={s.note}>
-          Your approximate location will be shared with crew members for the chosen duration.
-          Exact coordinates are never shared.
+          Choose the area label selected crew members can see and when sharing ends.
         </Text>
 
         {/* Duration picker */}
-        <Text style={s.sectionLabel}>DURATION</Text>
+        <Text style={s.sectionLabel}>How long</Text>
         <View style={s.options}>
           {DURATIONS.map((d) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(duration === d.value) }}
               key={d.value}
               style={[s.option, duration === d.value && s.optionActive]}
               onPress={() => setDuration(d.value)}
             >
-              <Clock size={13} color={duration === d.value ? color.onInk : color.ink} />
               <Text style={[s.optionText, duration === d.value && s.optionTextActive]}>
                 {d.label}
               </Text>
@@ -119,10 +109,12 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         </View>
 
         {/* Visibility picker */}
-        <Text style={s.sectionLabel}>PRECISION</Text>
+        <Text style={s.sectionLabel}>How exact</Text>
         <View style={s.options}>
           {VISIBILITY_OPTIONS.map((v) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(visibility === v.value) }}
               key={v.value}
               style={[s.option, visibility === v.value && s.optionActive]}
               onPress={() => setVisibility(v.value)}
@@ -137,13 +129,14 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
         {/* Share with all toggle */}
         <View style={s.toggleRow}>
           <View style={{ flex: 1 }}>
-            <Text style={s.toggleLabel}>Share with all {eligibleMembers.length} crew members</Text>
+            <Text style={s.toggleLabel}>{audienceLabel}</Text>
             <Text style={s.toggleSub}>Turn off to choose specific crew members</Text>
           </View>
-          <Switch
+          <WebSwitchStyle /><Switch {...webSwitch}
+            accessibilityLabel={audienceLabel}
             value={shareWithAll}
             onValueChange={(v) => { setShareWithAll(v); setError(null); }}
-            trackColor={{ true: color.signal }}
+            {...switchLook}
           />
         </View>
 
@@ -163,23 +156,29 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
                   accessibilityLabel={`Share with ${label}`}
                 >
                   <View style={[s.memberCheck, on && s.memberCheckOn]}>
-                    {on ? <Text style={s.memberCheckMark}>✓</Text> : null}
+                    {on ? <Check size={19} strokeWidth={3} color={brand.paper} /> : null}
                   </View>
-                  <Text style={s.memberName} numberOfLines={1}>{label}</Text>
+                  <Text style={s.memberName} numberOfLines={2}>{label}</Text>
                 </Pressable>
               );
             })}
           </View>
         ) : null}
 
-        {error ? <Text style={s.error}>{error}</Text> : null}
+        </ScrollView>
+        {/* Beside the button, not at the end of a list of people that can be longer than the sheet. */}
+        {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
 
-        <Pressable style={[s.cta, loading && s.ctaDisabled]} onPress={handleStart} disabled={loading}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Start sharing"
+          accessibilityState={{ busy: Boolean(loading) }}
+          style={[s.cta, loading && s.ctaDisabled]} onPress={() => { void handleStart(); }} disabled={loading}>
           {loading ? (
-            <ActivityIndicator color={color.onInk} />
+            <ActivityIndicator color={brand.ink} />
           ) : (
             <>
-              <Navigation size={16} color={color.onInk} />
+              <Navigation size={20} strokeWidth={2.4} color={brand.ink} />
               <Text style={s.ctaText}>Start sharing</Text>
             </>
           )}
@@ -190,63 +189,30 @@ export function LiveShareSheet({ visible, tripId, members, onDismiss, onStarted 
 }
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingBottom: 34,
-    paddingTop: space.sm,
-  },
-  handle: {
-    width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze,
-    alignSelf: 'center', marginBottom: space.md,
-  },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
-  note: { ...t.small, color: color.mute, lineHeight: 18, marginBottom: space.md },
-  sectionLabel: {
-    ...t.stamp, fontFamily: 'Courier', color: color.mute, fontSize: 10,
-    letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: space.sm, marginTop: space.sm,
-  },
-  options: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.sm },
-  option: {
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    paddingHorizontal: space.md, paddingVertical: 8,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  optionActive: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },
-  optionText: { ...t.small, fontWeight: '700', color: color.ink, fontSize: 12 },
-  optionTextActive: { color: color.onInk },
-  toggleRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingVertical: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze,
-    marginTop: space.sm,
-  },
-  toggleLabel: { ...t.small, fontWeight: '600', color: color.ink },
-  toggleSub: { ...t.small, color: color.mute, fontSize: 11, marginTop: 2 },
-  error: { ...t.small, color: '#DC2626', marginBottom: space.sm },
-
-  memberList: { marginBottom: space.sm, gap: 2 },
-  memberRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    minHeight: 40, paddingHorizontal: 4,
-  },
-  memberCheck: {
-    width: 20, height: 20, borderRadius: 6,
-    borderWidth: 1.5, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  memberCheckOn: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },
-  memberCheckMark: { color: color.onInk, fontSize: 12, fontWeight: '700' },
-  memberName: { ...t.body, color: color.ink, flex: 1 },
-  cta: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: color.signalStrong, borderRadius: radius.md, paddingVertical: 14, marginTop: space.md,
-  },
+  overlay: sheetKit.shade,
+  sheet: { ...sheetKit.body, marginTop: 'auto', maxHeight: '90%', paddingBottom: 34 },
+  head: { ...sheetKit.head, alignItems: 'flex-start' },
+  title: sheetKit.title,
+  close: sheetKit.close,
+  body: { flexGrow: 0, flexShrink: 1 },
+  bodyIn: { paddingHorizontal: 20 },
+  note: tripCard.body,
+  sectionLabel: { ...tripCard.title, marginTop: 22, marginBottom: 10 },
+  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  option: { ...tripCard.button, backgroundColor: brand.soft },
+  optionActive: { backgroundColor: brand.ink },
+  optionText: tripCard.buttonText,
+  optionTextActive: { color: brand.paper },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 24, paddingVertical: 8 },
+  toggleLabel: tripCard.title,
+  toggleSub: tripCard.detail,
+  error: { ...tripCard.body, color: brand.strong, marginTop: 12, marginHorizontal: 20 },
+  memberList: { marginTop: 4 },
+  memberRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 54, borderTopWidth: 1, borderTopColor: brand.line },
+  memberCheck: { width: avatar.s30, height: avatar.s30, borderRadius: avatar.s30 / 2, borderWidth: 2, borderColor: brand.secondary, alignItems: 'center', justifyContent: 'center' },
+  memberCheckOn: { backgroundColor: brand.ink, borderColor: brand.ink },
+  memberName: { ...tripCard.title, flex: 1 },
+  cta: { ...sheetKit.main, marginHorizontal: 20, marginTop: 18 },
   ctaDisabled: { opacity: 0.6 },
-  ctaText: { ...t.bodyStrong, color: color.onInk },
+  ctaText: sheetKit.mainText,
 });

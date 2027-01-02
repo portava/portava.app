@@ -180,9 +180,11 @@ function assertPermissionDenied(error: any, what: string): void {
 // ── 0. Negative control ───────────────────────────────────────────────────────
 
 describe("0. control: the fixture is real and the owner CAN write their own row", { skip: !CREDS_AVAILABLE }, () => {
-  it("the owner updates bio — proves the suite is not passing vacuously", async () => {
-    const { error } = await userClient(guideToken).from(TABLE).update({ bio: "control write" }).eq("user_id", guideId);
-    assert.ifError(error);
+  it("the service role updates bio and the owner does not — proves the row is there to change (4399)", async () => {
+    const { error } = await userClient(guideToken).from(TABLE).update({ bio: "direct write" }).eq("user_id", guideId);
+    assert.equal(error?.code, "42501", error?.message);
+    const { error: svcErr } = await adminClient().from(TABLE).update({ bio: "control write" }).eq("user_id", guideId);
+    assert.ifError(svcErr);
     assert.equal((await readGuide(guideId))?.bio, "control write");
   });
 });
@@ -282,30 +284,20 @@ describe("3. a guide cannot touch another guide's row", { skip: !CREDS_AVAILABLE
 // ── 4. Legitimate operations are preserved ────────────────────────────────────
 
 describe("4. legitimate guide operations still work", { skip: !CREDS_AVAILABLE }, () => {
-  it("the owner can still edit bio and city_expertise", async () => {
-    const { error } = await userClient(guideToken)
-      .from(TABLE)
-      .update({ bio: "I run food walks in Cebu", city_expertise: ["Cebu", "Manila"] })
-      .eq("user_id", guideId);
-
-    assert.ifError(error);
-    const after = await readGuide(guideId);
-    assert.equal(after?.bio, "I run food walks in Cebu");
-    assert.deepEqual(after?.city_expertise, ["Cebu", "Manila"]);
+  it("the owner cannot edit bio or city_expertise directly: the API does (4399)", async () => {
+    const before = await readGuide(guideId);
+    for (const change of [{ bio: "I run food walks in Cebu" }, { city_expertise: ["Cebu", "Manila"] }]) {
+      const { error } = await userClient(guideToken).from(TABLE).update(change).eq("user_id", guideId);
+      assert.equal(error?.code, "42501", error?.message);
+    }
+    assert.deepEqual(await readGuide(guideId), before);
   });
 
-  it("the public guide directory is still readable by a signed-in non-owner", async () => {
-    const { data, error } = await userClient(outsiderToken)
-      .from(TABLE).select("user_id, guide_level, bio").eq("user_id", otherId);
-    assert.ifError(error);
-    assert.equal((data ?? []).length, 1, "an active guide must remain publicly visible");
-  });
-
-  it("the public guide directory is still readable ANONYMOUSLY", async () => {
-    const { data, error } = await anonClient()
-      .from(TABLE).select("user_id, guide_level").eq("user_id", otherId);
-    assert.ifError(error);
-    assert.equal((data ?? []).length, 1, "revoking anon writes must not revoke anon reads");
+  it("the public guide directory is read through the API only, signed in or not (4399)", async () => {
+    for (const client of [userClient(outsiderToken), anonClient()]) {
+      const { error } = await client.from(TABLE).select("user_id, guide_level").eq("user_id", otherId);
+      assert.equal(error?.code, "42501", error?.message);
+    }
   });
 
   it("the service role can still write every derived column", async () => {

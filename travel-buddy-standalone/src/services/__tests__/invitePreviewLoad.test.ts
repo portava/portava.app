@@ -166,3 +166,10 @@ describe('mapInvitePreviewToScreenState() — routing', () => {
     }
   });
 });
+
+it('distinguishes a missing invite from an expired link and a retryable outage', () => {
+  assert.deepEqual(mapInvitePreviewToScreenState({ data: null, gone: true, goneReason: 'missing' }), {
+    kind: 'gone', message: 'This invitation is invalid or no longer available.',
+  });
+  assert.deepEqual(mapInvitePreviewToScreenState({ data: null }), { kind: 'error' });
+});

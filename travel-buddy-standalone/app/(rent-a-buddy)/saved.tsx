@@ -1,18 +1,27 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet, Alert,
   RefreshControl,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, Calendar, Trash2, Star, MessageSquarePlus } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
-import {
-  TravelEmptyState, TravelErrorState, TravelLoadingState,
-} from '../../src/components/primitives';
-import { Stamp } from '../../src/components/ui';
+import { useReadAfterLeaving } from '../../src/hooks/useRefreshOnReturn.ts';
+import { Bookmark, Star } from 'lucide-react-native';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
+import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
+import { ShimmerBox } from '../../src/components/ui/ShimmerBox.tsx';
+import { PhotoShade } from '../../src/components/events/PhotoShade.tsx';
+import { WordShade } from '../../src/components/rentBuddy/BuddyCover.tsx';
+import { BuddyPortrait, groundOf, nameOf, priceOf, ratingOf, spokenFacts } from '../../src/components/rentBuddy/BuddyPortrait.tsx';
+import { Big, PAD, column } from '../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 import {
   getMySavedBuddies, unsaveBuddy, type BuddyProfile,
 } from '../../src/services/rentABuddy';
+import { isTemporaryFailure } from '../../src/lib/refreshFailure';
+import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy, changeNotice, noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
@@ -22,65 +31,48 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
   onViewHistory: () => void;
   onRemove: () => void;
 }) {
+  const name = nameOf(buddy), rating = ratingOf(buddy), place = [buddy.city, buddy.country].filter(Boolean).join(', ');
+  const services = buddy.categories.slice(0, 2).map(buddyServiceName).join(', ');
+  const words = buddy.coverPhotoUrl ? brand.paper : groundOf(buddy.id).words;
+  const [foot, setFoot] = useState(122); // how tall the words are: the letter without a photograph stands above them
   return (
     <View style={styles.card}>
-      <Pressable
-        style={styles.cardMain}
+      <Pressable accessibilityRole="button" accessibilityLabel={spokenFacts(buddy, false, place, services)}
+        style={({ pressed }) => [styles.photo, pressed && styles.pressed]}
         onPress={() => router.push(`/(rent-a-buddy)/buddy/${buddy.id}` as any)}
       >
-        <View style={styles.avatarWrap}>
-          <Text style={styles.avatarInitial}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.name}>{buddy.displayName ?? 'Local Buddy'}</Text>
-          <Text style={styles.city}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
-          <View style={styles.tagsRow}>
-            {buddy.categories.slice(0, 2).map(cat => (
-              <Stamp key={cat} label={cat} tone="deep" rotate={0} />
-            ))}
-          </View>
-          <View style={styles.ratingRow}>
-            <Star size={11} color={color.warn} fill={color.warn} />
-            <Text style={styles.rating}>
-              {buddy.averageRating != null ? buddy.averageRating.toFixed(1) : '—'}
-            </Text>
-            {buddy.reviewCount > 0 && (
-              <Text style={styles.ratingCount}>({buddy.reviewCount} reviews)</Text>
-            )}
-            {buddy.hourlyRateUsd != null && (
-              <Text style={styles.price}>· From ${buddy.hourlyRateUsd}/hr</Text>
-            )}
+        <BuddyPortrait buddy={buddy} letter={Math.max(56, Math.min(150, Math.round((292 - foot) / 1.08)))} below={foot} />
+        {buddy.coverPhotoUrl ? <PhotoShade shade="foot" /> : null}
+        <View style={styles.words} onLayout={(e) => { if (e.nativeEvent.layout.height > 0) setFoot(Math.round(e.nativeEvent.layout.height)); }}>
+          {/* The shade of the photograph follows its height, this one follows the words, however tall they grow. */}
+          {buddy.coverPhotoUrl ? <WordShade /> : null}
+          <Big most={34} inset={2 * PAD + 36} style={{ color: words }}>{name}</Big>
+          <Text style={[styles.place, { color: words }]}>{[place, services].filter(Boolean).join(' · ')}</Text>
+          <View style={styles.facts}>
+            {rating ? (
+              <View style={styles.rating}>
+                <Star size={17} color={words} fill={words} />
+                <Text style={[styles.fact, { color: words }]}>{rating.stars}</Text>
+                {rating.count > 0 && <Text style={[styles.fact, { color: words }]}>({rating.count} {rating.count === 1 ? 'review' : 'reviews'})</Text>}
+              </View>
+            ) : <Text style={[styles.fact, { color: words }]}>No reviews yet</Text>}
+            <Text style={[styles.fact, { color: words }]}>{priceOf(buddy)}</Text>
           </View>
         </View>
       </Pressable>
 
-      <View style={styles.cardActions}>
-        <Pressable
-          style={({ pressed }) => [styles.actionBtn, styles.actionBtnPrimary, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={onBook}
-        >
-          <Text style={styles.actionBtnTextPrimary}>Book again</Text>
+      <View style={styles.actions}>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.action, styles.book, pressed && styles.pressed]} onPress={onBook}>
+          <Text style={[styles.actionText, styles.bookText]}>Book again</Text>
         </Pressable>
-        <Pressable
-          style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={onCustom}
-        >
-          <MessageSquarePlus size={13} color={color.deep} />
-          <Text style={[styles.actionBtnText, { color: color.deep }]}>Custom</Text>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.action, pressed && styles.pressed]} onPress={onCustom}>
+          <Text style={styles.actionText}>Custom</Text>
         </Pressable>
-        <Pressable
-          style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={onViewHistory}
-        >
-          <Calendar size={13} color={color.ink} />
-          <Text style={styles.actionBtnText}>History</Text>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.action, pressed && styles.pressed]} onPress={onViewHistory}>
+          <Text style={styles.actionText}>History</Text>
         </Pressable>
-        <Pressable
-          style={({ pressed }) => [styles.actionBtn, { borderRightWidth: 0 }, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={onRemove}
-        >
-          <Trash2 size={13} color={color.signal} />
-          <Text style={[styles.actionBtnText, { color: color.signal }]}>Remove</Text>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.action, pressed && styles.pressed]} onPress={onRemove}>
+          <Text style={[styles.actionText, { color: brand.strong }]}>Remove</Text>
         </Pressable>
       </View>
     </View>
@@ -92,6 +84,8 @@ export default function RentABuddySaved() {
   const [saved, setSaved] = useState<BuddyProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const loaded = useRef(false);
+  const [stale, setStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (isRefresh = false) => {
@@ -100,11 +94,16 @@ export default function RentABuddySaved() {
     const res = await getMySavedBuddies();
     setLoading(false);
     setRefreshing(false);
-    if (!res.ok) { setError(res.error); return; }
+    const kept = loaded.current && isTemporaryFailure(res);
+    setStale(kept);
+    if (kept) return;
+    if (!res.ok) { setError(bookingErrorCopy(res.error, 'Please try again.')); return; }
+    loaded.current = true;
     setSaved(res.data.saved);
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   const handleRemove = (buddy: BuddyProfile) => {
     Alert.alert(
@@ -117,6 +116,7 @@ export default function RentABuddySaved() {
           onPress: async () => {
             const res = await unsaveBuddy(buddy.id);
             if (res.ok) setSaved(prev => prev.filter(b => b.id !== buddy.id));
+            else { Alert.alert(...changeNotice(res, 'Could not remove', 'Please try again.')); if (noReply(res)) void load(true); }
           },
         },
       ]
@@ -125,37 +125,36 @@ export default function RentABuddySaved() {
 
   return (
     <View style={styles.page}>
-      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Saved Buddies</Text>
-        {saved.length > 0 && <Text style={styles.headerCount}>{saved.length}</Text>}
-      </View>
+      <BuddyPageHeader inColumn title="Saved Buddies" onBack={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)} />
+      <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {loading ? (
-        <TravelLoadingState label="Loading saved Buddies…" />
+        <View accessible accessibilityLabel="Loading saved Buddies" accessibilityState={{ busy: true }} style={[column, styles.loading]}>
+          <ShimmerBox width="100%" height={300} borderRadius={corner.card} />
+          <ShimmerBox width="100%" height={300} borderRadius={corner.card} />
+        </View>
       ) : error ? (
-        <TravelErrorState title="Couldn't load saved Buddies" sub={error} onRetry={() => load()} />
+        <ErrorState message={`Couldn't load saved Buddies. ${error}`} onRetry={() => load()} />
       ) : (
         <FlatList
           data={saved}
           keyExtractor={b => b.id}
-          contentContainerStyle={{ padding: space.lg, paddingBottom: 40 + insets.bottom, gap: space.md }}
+          contentContainerStyle={[column, styles.list, { paddingBottom: 40 + insets.bottom }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => { setRefreshing(true); load(true); }}
-              tintColor={color.signal}
+              tintColor={brand.orange}
             />
           }
+          ListHeaderComponent={saved.length > 0 ? <Text style={styles.count}>{saved.length === 1 ? '1 Buddy' : `${saved.length} Buddies`} to book again</Text> : null}
           ListEmptyComponent={
-            <TravelEmptyState
+            <View style={styles.empty}><EmptyState
+              icon={Bookmark}
               title="No saved Buddies yet"
-              sub="After a great meetup, save a Buddy to book again quickly. Your saved Buddies appear here."
-              action="Find a Buddy"
-              onAction={() => router.push('/(rent-a-buddy)/search' as any)}
-            />
+              description="After a great meetup, save a Buddy to book again quickly. Your saved Buddies appear here."
+              primaryAction={{ label: 'Find a Buddy', onPress: () => router.push('/(rent-a-buddy)/search' as any) }}
+            /></View>
           }
           renderItem={({ item }) => (
             <SavedBuddyRow
@@ -173,41 +172,22 @@ export default function RentABuddySaved() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...t.heading, color: color.ink, flex: 1 },
-  headerCount: { ...t.stamp, color: color.mute, fontFamily: 'Courier' },
-  card: {
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden',
-  },
-  cardMain: { flexDirection: 'row', gap: space.md, padding: space.lg },
-  avatarWrap: {
-    width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2,
-    backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center',
-  },
-  avatarInitial: { fontSize: 22, fontWeight: '700', color: color.onInk },
-  name: { ...t.bodyStrong, color: color.ink },
-  city: { ...t.small, color: color.mute, marginTop: 2 },
-  tagsRow: { flexDirection: 'row', gap: space.xs, marginTop: space.xs },
-  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: space.xs },
-  rating: { ...t.small, fontWeight: '700', color: color.ink },
-  ratingCount: { ...t.small, color: color.mute },
-  price: { ...t.small, color: color.mute },
-  cardActions: {
-    flexDirection: 'row', borderTopWidth: 1, borderTopColor: color.haze,
-  },
-  actionBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 5, paddingVertical: space.md,
-    borderRightWidth: 1, borderRightColor: color.haze,
-  },
-  actionBtnPrimary: { backgroundColor: color.signal },
-  actionBtnText: { ...t.small, fontWeight: '700', color: color.ink },
-  actionBtnTextPrimary: { ...t.small, fontWeight: '800', color: color.onInk },
+  page: { flex: 1, backgroundColor: brand.paper },
+  pressed: { transform: [{ scale: 0.98 }], opacity: 0.88 },
+  loading: { padding: PAD, gap: 28 },
+  list: { paddingHorizontal: PAD, paddingTop: 8, gap: 30 },
+  count: { ...voice.card, color: brand.ink, marginBottom: -14 },
+  card: { gap: 10 },
+  empty: { marginHorizontal: -24 },
+  photo: { minHeight: 300, borderRadius: corner.card, overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: brand.soft },
+  words: { padding: 18, gap: 3 },
+  place: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3 },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 2, marginTop: 3 },
+  rating: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  fact: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3, fontVariant: ['tabular-nums'] },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  action: { flexGrow: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: brand.soft },
+  book: { flexBasis: '100%', minHeight: 54, borderRadius: 27, backgroundColor: brand.ink },
+  actionText: { ...voice.button, color: brand.ink },
+  bookText: { color: brand.paper },
 });

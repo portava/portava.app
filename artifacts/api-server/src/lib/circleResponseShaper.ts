@@ -35,6 +35,7 @@
  * expression in this module that decides how much of a person's location to
  * publish without the one store seeing it.
  */
+import { circlePresenceExpiresAt } from "./circlePresenceExpiry.js";
 import {
   PRESENCE_WRITE_CAPABILITIES,
   presenceFusion,
@@ -87,7 +88,7 @@ export interface ShapedPresence {
   avatarUrl: string | null;
   displayName: string;
   username: string;
-  status: string;
+  status: string | null; // null: a call for help, which is the host's alone (statusForOthers)
   statusLabel: string | null;
   visibilityMode: string;
   freshnessLabel: string;
@@ -109,6 +110,7 @@ export interface ShapedPresence {
   safetyActionsAllowed: boolean;
   /** true when the member hasn't published any presence for this context yet */
   presenceAbsent: boolean;
+  expiresAt?: string | null;
 }
 
 function freshnessLabel(lastUpdatedAt: string | null, isStale: boolean): string {
@@ -239,7 +241,19 @@ export function circlePresenceEstimate(
 }
 
 /**
+ * A stored status as OTHER people may read it. A call for help goes to the
+ * context's host and to nobody else, yet the need-help route also writes it into
+ * the caller's row, where the members list and Compass find it. They get no
+ * status in its place: "active" would read "Available" for somebody in trouble.
+ */
+export function statusForOthers(stored: unknown): string | null {
+  const status = typeof stored === "string" && stored ? stored : "active";
+  return status === "needs_help" ? null : status;
+}
+
+/**
  * Shape a presence row (or null for absent presence) into a safe API response.
+ * It is what OTHERS read; the caller's own row gets its own status back in the route.
  *
  * @param profile        Public profile fields of the target user.
  * @param presenceRow    Raw DB row from circle_presence, or null if not published.
@@ -276,8 +290,8 @@ export function shapePresence(
     };
   }
 
-  const status = (presenceRow["status"] as string | null) ?? "active";
-  const statusLabel = (presenceRow["status_label"] as string | null) ?? null;
+  const status = statusForOthers(presenceRow["status"]);
+  const statusLabel = status === "paused" ? null : (presenceRow["status_label"] as string | null) ?? null; // free words, which can name a place
   const lastUpdatedAt = (presenceRow["updated_at"] as string | null) ?? null;
 
   // Location fields — gated on the RUNG the fusion store admitted for this
@@ -285,7 +299,8 @@ export function shapePresence(
   // that rung (see VISIBILITY_MODE_CEILING); a refusal — no subject, an
   // unknown mode, a fold that landed on `none` — leaves `estimate` null and
   // publishes no location at all.
-  const estimate = circlePresenceEstimate(profile, presenceRow, visibilityMode, isStale, context);
+  // Somebody who is paused has stopped sharing: the place in their row is the one from before.
+  const estimate = status === "paused" ? null : circlePresenceEstimate(profile, presenceRow, visibilityMode, isStale, context);
   const mayPublishLabel =
     estimate !== null && precisionRank(estimate.precision) >= precisionRank(CIRCLE_LABEL_RUNG);
 
@@ -327,5 +342,6 @@ export function shapePresence(
     canViewProfile: true,
     safetyActionsAllowed: true,
     presenceAbsent: false,
+    expiresAt: circlePresenceExpiresAt(presenceRow),
   };
 }

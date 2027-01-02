@@ -14,6 +14,7 @@
  *
  * Run: node --import tsx/esm --test src/test/openToPlans.test.ts
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -172,7 +173,7 @@ async function req(port: number, method: string, path: string, token?: string, b
   const res = await fetch(`http://127.0.0.1:${port}${path}`, {
     method, headers, body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // A window that starts now and ends in 4h (active), TTL in 5h.
@@ -218,8 +219,8 @@ describe("owner read failures", () => {
         assert.ok(recovered.body && typeof recovered.body === "object" && "enabled" in recovered.body && "windows" in recovered.body);
         assert.ok(Array.isArray(recovered.body.windows));
         assert.equal(recovered.body.enabled, true);
-        assert.deepEqual(recovered.body.windows.map((window: any) => window.id), ["existing-private"]);
-        assert.equal(recovered.body.windows[0].visibility, "private");
+        assert.deepEqual(jsonRows(recovered.body.windows).map((window: any) => window.id), ["existing-private"]);
+        assert.equal(jsonRows(recovered.body.windows)[0].visibility, "private");
         assert.equal(state.windowReads, 2);
       } finally { await server.close(); }
     });
@@ -297,16 +298,16 @@ describe("owner read handler contracts", () => {
         assert.equal(response.status, 200);
         assert.ok(response.body && typeof response.body === "object" && "windows" in response.body);
         assert.ok(Array.isArray(response.body.windows));
-        assert.deepEqual(response.body.windows.map((window: any) => window.id), ["ttl-first", "later", "future-inferred"]);
-        assert.ok(response.body.windows.every((window: any) => window.userId === ALICE_ID && window.visibility === "private"));
-        assert.equal(response.body.windows[2].source, "plan_derived");
+        assert.deepEqual(jsonRows(response.body.windows).map((window: any) => window.id), ["ttl-first", "later", "future-inferred"]);
+        assert.ok(jsonRows(response.body.windows).every((window: any) => window.userId === ALICE_ID && window.visibility === "private"));
+        assert.equal(jsonRows(response.body.windows)[2].source, "plan_derived");
       }
       for (const parameter of ["1", "true"]) {
         const response = await req(server.port, "GET", `/api/me/availability-windows?includeExpired=${parameter}`, "alice-tok");
         assert.equal(response.status, 200);
         assert.ok(response.body && typeof response.body === "object" && "windows" in response.body);
         assert.ok(Array.isArray(response.body.windows));
-        assert.deepEqual(response.body.windows.map((window: any) => window.id), ["expired", "ttl-first", "later", "future-inferred"]);
+        assert.deepEqual(jsonRows(response.body.windows).map((window: any) => window.id), ["expired", "ttl-first", "later", "future-inferred"]);
       }
     } finally { await server.close(); }
   });
@@ -449,10 +450,10 @@ describe("§8 availability-windows — CRUD", () => {
       const r = await req(s.port, "POST", "/api/me/availability-windows", "alice-tok", tonightBody());
       assert.equal(r.status, 201);
       assert.equal(r.body.enabled, true);
-      assert.equal(r.body.window.userId, ALICE_ID);
-      assert.equal(r.body.window.source, "explicit"); // §7: API answer is explicit
-      assert.deepEqual(r.body.window.intents, ["Food", "Nightlife"]);
-      assert.equal(r.body.window.openToPlans, true);
+      assert.equal(jsonObject(r.body.window).userId, ALICE_ID);
+      assert.equal(jsonObject(r.body.window).source, "explicit"); // §7: API answer is explicit
+      assert.deepEqual(jsonObject(r.body.window).intents, ["Food", "Nightlife"]);
+      assert.equal(jsonObject(r.body.window).openToPlans, true);
     } finally { await s.close(); }
   });
 
@@ -462,7 +463,7 @@ describe("§8 availability-windows — CRUD", () => {
       // Attempt to smuggle Bob's id in the body — schema ignores it, owner stays Alice.
       const r = await req(s.port, "POST", "/api/me/availability-windows", "alice-tok", tonightBody({ userId: BOB_ID }));
       assert.equal(r.status, 201);
-      assert.equal(r.body.window.userId, ALICE_ID);
+      assert.equal(jsonObject(r.body.window).userId, ALICE_ID);
     } finally { await s.close(); }
   });
 
@@ -494,8 +495,8 @@ describe("§8 availability-windows — CRUD", () => {
       const r = await req(s.port, "GET", "/api/me/availability-windows", "alice-tok");
       assert.equal(r.status, 200);
       assert.equal(r.body.enabled, true);
-      assert.equal(r.body.windows.length, 1);
-      assert.deepEqual(r.body.windows[0].intents, ["Food", "Nightlife"]);
+      assert.equal(jsonRows(r.body.windows).length, 1);
+      assert.deepEqual(jsonRows(r.body.windows)[0].intents, ["Food", "Nightlife"]);
     } finally { await s.close(); }
   });
 
@@ -503,14 +504,14 @@ describe("§8 availability-windows — CRUD", () => {
     const s = await startServer(baseState(true));
     try {
       const c = await req(s.port, "POST", "/api/me/availability-windows", "alice-tok", tonightBody());
-      const id = c.body.window.id;
+      const id = jsonObject(c.body.window).id;
       const r = await req(s.port, "PATCH", `/api/me/availability-windows/${id}`, "alice-tok", {
         intents: ["Explore"], visibility: "followers", openToPlans: false,
       });
       assert.equal(r.status, 200);
-      assert.deepEqual(r.body.window.intents, ["Explore"]);
-      assert.equal(r.body.window.visibility, "followers");
-      assert.equal(r.body.window.openToPlans, false);
+      assert.deepEqual(jsonObject(r.body.window).intents, ["Explore"]);
+      assert.equal(jsonObject(r.body.window).visibility, "followers");
+      assert.equal(jsonObject(r.body.window).openToPlans, false);
     } finally { await s.close(); }
   });
 
@@ -518,7 +519,7 @@ describe("§8 availability-windows — CRUD", () => {
     const s = await startServer(baseState(true));
     try {
       const c = await req(s.port, "POST", "/api/me/availability-windows", "alice-tok", tonightBody());
-      const id = c.body.window.id;
+      const id = jsonObject(c.body.window).id;
       const d1 = await req(s.port, "DELETE", `/api/me/availability-windows/${id}`, "alice-tok");
       assert.equal(d1.status, 200);
       assert.equal(d1.body.cleared, true);
@@ -546,7 +547,7 @@ describe("§8 availability-windows — owner-scoping", () => {
     const s = await startServer(baseState(true));
     try {
       const c = await req(s.port, "POST", "/api/me/availability-windows", "alice-tok", tonightBody());
-      const id = c.body.window.id;
+      const id = jsonObject(c.body.window).id;
       const r = await req(s.port, "PATCH", `/api/me/availability-windows/${id}`, "bob-tok", { openToPlans: false });
       assert.equal(r.status, 404);
       // Alice's window is untouched.
@@ -558,7 +559,7 @@ describe("§8 availability-windows — owner-scoping", () => {
     const s = await startServer(baseState(true));
     try {
       const c = await req(s.port, "POST", "/api/me/availability-windows", "alice-tok", tonightBody());
-      const id = c.body.window.id;
+      const id = jsonObject(c.body.window).id;
       const r = await req(s.port, "DELETE", `/api/me/availability-windows/${id}`, "bob-tok");
       assert.equal(r.status, 404);
       assert.equal(s.state.availability_windows.length, 1); // still there

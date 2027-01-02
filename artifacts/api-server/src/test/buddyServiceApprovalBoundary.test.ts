@@ -101,21 +101,16 @@ describe("buddy_services approval boundary", { skip: !CREDS_AVAILABLE }, () => {
     assert.equal(s?.approved, false);
     assert.equal(s?.title, "City walk", "content change must not apply either");
   });
-  it("owner CAN edit service content (title, hourly_rate_usd, is_active)", async () => {
-    const { error } = await userClient(ownerToken).from(TABLE).update({ title: "Sunset walk", hourly_rate_usd: 30, is_active: false }).eq("id", svcId);
-    assert.ifError(error);
-    const s = await readSvc(svcId);
-    assert.equal(s?.title, "Sunset walk");
-    assert.equal(Number(s?.hourly_rate_usd), 30);
+  it("owner cannot edit service content directly either: the API does (4399)", async () => {
+    const { error } = await userClient(ownerToken).from(TABLE).update({ title: "Sunset walk", hourly_rate_usd: 30 }).eq("id", svcId);
+    assertDenied(error, "update-content");
+    assert.notEqual((await readSvc(svcId))?.title, "Sunset walk");
   });
-  it("owner CAN create own service, but it is unapproved and cannot forge approval", async () => {
-    const uc = userClient(ownerToken);
-    const { data, error } = await uc.from(TABLE).insert({ buddy_id: ownerBuddyId, category: "guide", title: "New svc" }).select("id, approved").single();
-    assert.ifError(error);
-    assert.notEqual((data as any)?.approved, true, "a self-inserted service must not be approved");
-    await adminClient().from(TABLE).delete().eq("id", (data as any).id);
-    const { error: fErr } = await uc.from(TABLE).insert({ buddy_id: ownerBuddyId, category: "guide", title: "forge", approved: true });
-    assertDenied(fErr, "insert-forge approved");
+  it("owner cannot create a service directly, with a forged approval or without (4399)", async () => {
+    for (const forged of [{}, { approved: true }]) {
+      const { error } = await userClient(ownerToken).from(TABLE).insert({ buddy_id: ownerBuddyId, category: "guide", title: "New svc", ...forged });
+      assertDenied(error, "insert");
+    }
   });
   it("owner cannot approve another buddy's service", async () => {
     const { data: other } = await adminClient().from(TABLE).insert({ buddy_id: strangerBuddyId, category: "guide", title: "theirs" }).select("id").single();
@@ -128,10 +123,10 @@ describe("buddy_services approval boundary", { skip: !CREDS_AVAILABLE }, () => {
     const { error } = await adminClient().from(TABLE).update({ approved: true, approved_at: new Date().toISOString() }).eq("id", svcId);
     assert.ifError(error);
     assert.equal((await readSvc(svcId))?.approved, true);
-    // and the approved service becomes publicly readable
+    // and even the approved service is read through the API only (4399)
     await adminClient().from(TABLE).update({ is_active: true }).eq("id", svcId);
-    const { data } = await anonClient().from(TABLE).select("id").eq("id", svcId).eq("approved", true).eq("is_active", true);
-    assert.equal((data ?? []).length, 1, "anon must read an approved+active service");
+    const { error: rErr } = await anonClient().from(TABLE).select("id").eq("id", svcId).eq("approved", true).eq("is_active", true);
+    assertDenied(rErr, "anon-select");
   });
   it("anon cannot write", async () => {
     const { error } = await anonClient().from(TABLE).update({ approved: true }).eq("id", svcId);

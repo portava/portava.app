@@ -3,10 +3,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase.ts';
 import { realCryptoPort } from '../../lib/e2ee/realPort.ts';
-import { openDirectThread, sendMessage, getMyMessageSettings, updateMyMessageSettings } from '../messaging.ts';
+import { openDirectThread, postOutboxEntry, sendMessage, getMyMessageSettings, updateMyMessageSettings } from '../messaging.ts';
 import { shareObjectIntoThread, resolveShareProjections } from '../../features/telegraph/sharing/shareApi.ts';
-import { captureMessagingOwnerRequest, initializeMessagingOwnerObserver, disposeMessagingOwnerObserver } from '../messagingOwnerRequest.ts';
-import { currentDiscoveryScope, setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest, initializeMessagingOwnerObserver, disposeMessagingOwnerObserver } from '../messagingOwnerRequest.ts';
+import { currentDiscoveryScope, invalidateDiscoveryCaches, openDiscoveryLease, setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
 
 jest.mock('@supabase/supabase-js', () => {
   const listeners = new Set<AuthCallback>();
@@ -138,6 +138,20 @@ afterEach(() => {
 });
 
 describe('messaging owner observer', () => {
+  it('keeps the login available while a failed token refresh has made Discovery anonymous', () => {
+    openDiscoveryLease(null);
+    const login = captureMessagingLogin();
+    expect(login?.ownerId).toBe('owner-A');
+    expect(login?.isCurrent()).toBe(true);
+    expect(captureMessagingOwnerRequest()).toBeNull();
+    emit('SIGNED_OUT', null);
+    expect(login?.isCurrent()).toBe(false);
+    expect(captureMessagingLogin()).toBeNull();
+  });
+  it('never takes the observed login for another account', () => {
+    setDiscoveryViewerFromSession('owner-B');
+    expect(captureMessagingLogin()).toBeNull();
+  });
   it('does not bind an uninitialized intent to a later initial session', async () => {
     disposeMessagingOwnerObserver();
     initializeMessagingOwnerObserver();
@@ -432,6 +446,14 @@ describe('message preparation and existing contracts', () => {
     });
   });
 
+  it.each([
+    [403, { error: 'trip_record_read_only', message: 'Read only.' }, true], [404, { error: 'feature_disabled', message: 'Switched off.' }, true],
+    [403, { error: 'trip_record_read_only' }, undefined], [500, { error: 'db_error', message: 'Later.' }, undefined],
+  ])('tells a final refusal with a reason from any other failure: %s %j', async (status, body, refused) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(body, status));
+    expect((await sendMessage('thread-one', 'Hi')).refused).toBe(refused);
+  });
+
   it('preserves rate-limit retry information', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'rate_limited', message: 'Wait' }, 429));
     expect(await invoke('send')).toEqual({ ok: false, data: null, errorKind: 'rate_limited', message: 'Wait', retryAfterSeconds: 9, retryable: true });
@@ -518,6 +540,16 @@ describe('created-thread negotiation retains one original context', () => {
     expect(auth.onAuthStateChange).toHaveBeenCalledTimes(1);
   });
 
+  it.each([['open-json', 0], ['consume-json', 1]] as const)('a mute that completes at %s does not leave the new chat unencrypted', async (_stage, at) => {
+    newlyCreated = true;
+    fetchMock.mockImplementation(async input => {
+      if (pathFor(input) === paths[at]) return { ...jsonResponse({}), json: async () => { invalidateDiscoveryCaches(); return routeData(pathFor(input)); } } as Response;
+      return jsonResponse(routeData(pathFor(input)));
+    });
+    expect(await openDirectThread('recipient')).toEqual({ ok: true, data: { threadId: 'thread-one', created: true } });
+    expect(wirePaths()).toEqual(paths);
+  });
+
   it('keeps a current failed negotiation usable without issuing welcome or mark', async () => {
     newlyCreated = true;
     crypto.initGroupAsInitiator.mockResolvedValueOnce(null);
@@ -533,5 +565,24 @@ describe('created-thread negotiation retains one original context', () => {
     expect(await openDirectThread('recipient')).toEqual({ ok: false, data: null, errorKind: 'unauthenticated' });
     expect(wirePaths()).toEqual(paths.slice(0, stage - 1));
     for (const [, init] of fetchMock.mock.calls) expect((init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${token()}`);
+  });
+});
+
+describe('the text a reply quotes', () => {
+  const quoted = { replyToId: 'reply-one', replyToBody: 'The secret of the other one', replyToSenderName: 'Ana' };
+  const wire = () => fetchMock.mock.calls.map(([, init]) => String(init?.body)).join();
+  // useThreadMessages hands its own options on, and those carry what the phone draws above the reply.
+  const options = (isE2ee: boolean) => ({ ...quoted, isE2ee, clientId: 'client-quote' });
+
+  it.each([true, false])('stays on the phone (encrypted chat: %s)', async (isE2ee) => {
+    expect((await sendMessage('thread-one', 'My answer', options(isE2ee))).ok).toBe(true);
+    expect(wire()).toContain('"replyToId":"reply-one"');
+    expect(wire()).not.toMatch(/secret|Ana/);
+  });
+
+  it('also in a message that an older app stored for a later try', async () => {
+    const owner = captureMessagingOwnerRequest()!;
+    await postOutboxEntry({ clientId: 'c', threadId: 'thread-one', payload: { ciphertext: 'sealed', clientId: 'c', ...quoted } } as never, owner);
+    expect(JSON.parse(wire())).toEqual({ ciphertext: 'sealed', clientId: 'c', replyToId: 'reply-one' });
   });
 });

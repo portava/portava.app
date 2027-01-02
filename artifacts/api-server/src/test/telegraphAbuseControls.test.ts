@@ -162,6 +162,16 @@ describe("Telegraph §22 — links: structural findings and reserved official id
     }
   });
 
+  it("does not warn about our own links sent under an earlier address, nor lets that address vouch for others", () => {
+    for (const host of ["portava.replit.app", "rumazi-production-api.onrender.com"]) {
+      assert.equal(messageSafetySignals(`look at this https://${host}/posts/123`), null, host);
+    }
+    for (const url of ["https://portava.replit.app.evil.example/login", "https://portava.evil.example/", "https://rumazi.replit.app/", "https://portava.replit.app@bit.ly/x"]) {
+      assert.equal(scanLinks(url)[0]!.suspicious, true, url);
+    }
+    assert.deepEqual(scanLinks("https://somebody.replit.app/")[0]!.findings, ["UNKNOWN_HOST"], "other people's sites beside it are strangers, not imitations");
+  });
+
   it("an ordinary unknown https host is UNKNOWN_HOST and NOT suspicious", () => {
     const [link] = scanLinks("the hostel site is https://someplacehostel.vn/rooms");
     assert.deepEqual(link!.findings, ["UNKNOWN_HOST"]);
@@ -352,6 +362,18 @@ function readPathClient() {
       { id: "m-gone", thread_id: THREAD, sender_id: BOB, body: "", created_at: "2026-05-05T00:00:00.000Z",
         deleted_at: "2026-05-05T01:00:00.000Z", edited_at: null, original_language: null, msg_type: "text", subtype: null,
         media_url: null, media_type: null, media_thumbnail_url: null, media_duration_seconds: null, reply_to_id: null },
+      // The same in Vietnamese and Arabic: from Bob, from Alice herself, and two ordinary ones from Bob.
+      ...([
+        ["m-vi", BOB, "Mình bị mất ví ở sân bay, bạn cho mình mượn 2 triệu nhé."],
+        ["m-ar", BOB, "موقع الحجز معطل، احجز معي مباشرة."],
+        ["m-vi-mine", ALICE, "Bạn trả tiền trực tiếp cho mình nhé."],
+        ["m-vi-clean", BOB, "Gặp mình ở quầy vé, mình đi taxi từ khách sạn."],
+        ["m-ar-clean", BOB, "وصلت التأشيرة، نلتقي في بهو الفندق."],
+      ] as const).map(([id, sender_id, body], i) => ({
+        id, thread_id: THREAD, sender_id, body, created_at: `2026-05-0${i + 6}T00:00:00.000Z`,
+        deleted_at: null, edited_at: null, original_language: null, msg_type: "text", subtype: null,
+        media_url: null, media_type: null, media_thumbnail_url: null, media_duration_seconds: null, reply_to_id: null,
+      })),
     ],
     message_translations: [],
   };
@@ -456,5 +478,22 @@ describe("GET /threads/:threadId/messages — §22 signals reach the RECIPIENT o
     const body = (await res.json()) as any;
     assert.equal(body.messages.find((m: any) => m.id === "m-clean").safetySignals, undefined);
     assert.equal(body.messages.find((m: any) => m.id === "m-gone").safetySignals, undefined);
+  });
+
+  // The sentences themselves, harmless ones too: policyWordsLanguages.test.ts.
+  it("Vietnamese and Arabic: the recipient is warned, the sender is not, and an ordinary message stays bare", async () => {
+    const read = async (who: string) => {
+      const res = await fetch(`${base}/threads/${THREAD}/messages`, { headers: { authorization: `Bearer ${who}` } });
+      assert.equal(res.status, 200);
+      const { messages } = (await res.json()) as any;
+      return Object.fromEntries(messages.filter((m: any) => /^m-(vi|ar)/.test(m.id))
+        .map((m: any) => [m.id, m.safetySignals ? [m.safetySignals.severity, m.safetySignals.scam.map((s: any) => s.family)] : null]));
+    };
+    assert.deepEqual(await read(ALICE), {
+      "m-vi": ["warning", ["URGENT_MONEY_REQUEST"]], "m-ar": ["caution", ["FAKE_HOTEL"]], "m-vi-mine": null, "m-vi-clean": null, "m-ar-clean": null,
+    });
+    assert.deepEqual(await read(BOB), {
+      "m-vi": null, "m-ar": null, "m-vi-mine": ["warning", ["OFF_PLATFORM_PAYMENT"]], "m-vi-clean": null, "m-ar-clean": null,
+    });
   });
 });

@@ -26,12 +26,12 @@ import { blockedAmong, canReadMemory } from "../services/memory/memoryReadPolicy
 import { decideHighlightViewAccessMany } from "./highlights.js";
 import { canViewEvent, checkEventEligibility } from "./events.js";
 import { canReadPost, isPostPublished, needsFollowerCheck, needsTripMembershipCheck } from "../lib/postVisibility.js";
-import { isAcceptedTripMember } from "../lib/http.js";
-import { canViewTrip } from "../domain/trips/policies/tripPolicy.js"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
+import { isLiveTripMember } from "../lib/http.js";
+import { openTrips } from "../domain/trips/policies/tripView.js"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
 import { collectionPlacePreviews } from "../lib/savedPlaceLibrary.js";
 
 import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
-import { savedGemPreviews } from '../lib/savedGemPreviews.js';
+import { savedGemPreviews } from '../lib/savedGemPreviews.js'; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from '../lib/mediaPathOwnership.js';
 
 const router = Router();
 
@@ -184,7 +184,7 @@ router.post("/users/me/collections", async (req, res) => {
   if (typeof name !== "string" || name.trim().length === 0 || name.trim().length > 120) {
     sendError(res, "invalid_payload", "name is required (max 120 chars)");
     return;
-  }
+  } if (typeof coverUrl === "string" && namesAnotherPersonsFile(coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
@@ -260,7 +260,7 @@ router.patch("/users/me/collections/:id", async (req, res) => {
   // Verify ownership
   const { data: col } = await sc
     .from("collections")
-    .select("id, is_default")
+    .select("id, is_default, cover_url")
     .eq("id", colId)
     .eq("owner_id", user.id)
     .maybeSingle();
@@ -282,7 +282,7 @@ router.patch("/users/me/collections/:id", async (req, res) => {
   }
 
   if (coverUrl !== undefined) {
-    patch.cover_url = typeof coverUrl === "string" && coverUrl ? coverUrl : null;
+    if (typeof coverUrl === "string" && namesAnotherPersonsFile(coverUrl, user.id, (col as any).cover_url)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } patch.cover_url = typeof coverUrl === "string" && coverUrl ? coverUrl : null;
   }
 
   if (position !== undefined) {
@@ -473,7 +473,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
     byType[row.entity_type].push(row.entity_id as string);
   }
 
-  const previewMap: Record<string, { title: string; coverUrl: string | null; placeId?: string }> = {};
+  const previewMap: Record<string, { title: string; coverUrl: string | null; placeId?: string; placeKey?: string; hashtagSlug?: string }> = {};
 
   // Resolve each type
   await Promise.all(
@@ -487,7 +487,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
             .select("id, handle, name, avatar_url")
             .in("id", ids);
           const allowedNames = await nameVisibilitySet(sc, ids);
-          for (const r of (data ?? []) as any[]) {
+          const checked = await blockedAmong(sc, user.id, ids.filter((id) => id !== user.id)); for (const r of (data ?? []) as any[]) { if (r.id !== user.id && (!checked.ok || checked.blocked.has(r.id))) continue; // a saved person across a block keeps its place and tells nothing
             const shownName = presentedName(r, r.id === user.id || allowedNames.has(r.id));
             previewMap[`${type}:${r.id}`] = { title: shownName ?? (r.handle ? `@${r.handle}` : r.id), coverUrl: r.avatar_url ?? null };
           }
@@ -536,7 +536,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
               let member = false;
               if (needsTripMembershipCheck(r, user.id)) {
                 const key = r.trip_id as string;
-                if (!tripMember.has(key)) tripMember.set(key, await isAcceptedTripMember(sc, key, user.id));
+                if (!tripMember.has(key)) tripMember.set(key, await isLiveTripMember(sc, key, user.id));
                 member = tripMember.get(key) === true;
               }
               let follower = false;
@@ -550,24 +550,24 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
           }
         } else if (type === "trip") {
           // Same defect: a trip's destination and cover for any saved id. The
-          // arm now takes `canViewTrip`, GET /trips/:tripId's own ladder
-          // (blocks either way first, then owner, crew, public, mutual-follow
-          // buddies). A ladder input that could not be read refuses that row
-          // and is logged — never a preview.
+          // arm asks `openTrips`, GET /trips/:tripId's own ladder for a page of
+          // trips (blocks either way first, then owner, crew, public, mutual-
+          // follow buddies, and the organizer's account). What could not be
+          // read opens nothing.
           const { data, error } = await sc
             .from("trips")
-            .select("id, destination_city, cover_url")
+            .select("id, destination_city, cover_url, owner_id, visibility, status, end_date, timezone, show_destination_city, show_header_publicly")
             .in("id", ids);
-          if (error) throw error;
+          if (error) throw error; const opened = await openTrips(sc, user.id, (data ?? []) as any[]);
           for (const r of (data ?? []) as any[]) {
-            let allowed = false;
-            try {
-              allowed = (await canViewTrip(sc, { userId: user.id }, r.id as string)).allowed;
-            } catch (err) {
-              req.log.error({ err, type, tripId: r.id }, "collections: trip visibility could not be decided — preview withheld");
-            }
-            if (!allowed) continue;
-            previewMap[`${type}:${r.id}`] = { title: r.destination_city ?? "Trip", coverUrl: r.cover_url ?? null };
+            const opening = opened.get(r.id as string);
+            if (!opening) continue;
+            // A visitor gets the town and the picture only while the organizer
+            // shows them, as on the trip's page.
+            const visitor = opening === "visitor";
+            const title = visitor && r.show_destination_city === false ? null : r.destination_city;
+            const coverUrl = visitor && r.show_header_publicly === false ? null : r.cover_url;
+            previewMap[`${type}:${r.id}`] = { title: title ?? "Trip", coverUrl: coverUrl ?? null };
           }
         } else if (type === "event") {
           // Same defect: an event's title and cover for any saved id — invite-
@@ -619,25 +619,29 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
           if (!blocks.ok) {
             req.log.error({ err: blocks.error, type }, "collections: blocks read failed — withholding every Memory preview the viewer does not own");
           }
-          for (const r of memoryRows) {
+          const owners = await askOwners(sc, user.id, memoryRows.map((r) => r.owner_id as string), req.log, "collections, memory previews"); for (const r of memoryRows) {
             if (r.owner_id !== user.id) {
               if (!blocks.ok || blocks.blocked.has(r.owner_id)) continue;
-              if (!(await canReadMemory(sc, r, user.id, "single"))) continue;
+              if (!(await canReadMemory(sc, r, user.id, "single", undefined, undefined, owners))) continue;
             }
             previewMap[`${type}:${r.id}`] = { title: r.title ?? "Memory", coverUrl: null };
           }
         } else if (type === "hashtag") {
-          const { data } = await sc
+          const { data, error } = await sc
             .from("hashtags")
-            .select("id, name, slug")
-            .in("id", ids);
-          for (const r of (data ?? []) as any[]) {
-            previewMap[`${type}:${r.id}`] = { title: `#${r.slug ?? r.name}`, coverUrl: null };
+            .select("id, slug")
+            .in("id", ids)
+            .eq("is_blocked", false);
+          if (error) throw error;
+          for (const r of data ?? []) {
+            // Same canonical grammar as TaggingService. Never derive a destination from a display name.
+            if (typeof r.slug !== "string" || !/^[a-z0-9]{2,64}$/.test(r.slug)) continue;
+            previewMap[`${type}:${r.id}`] = { title: `#${r.slug}`, hashtagSlug: r.slug, coverUrl: null };
           }
         } else if (type === "place") {
           const places = await collectionPlacePreviews(sc, user.id, ids);
           for (const [id, place] of places) {
-            previewMap[`place:${id}`] = { title: place.title, coverUrl: place.coverUrl, placeId: place.placeId };
+            previewMap[`place:${id}`] = { title: place.title, coverUrl: place.coverUrl, placeId: place.placeId, placeKey: place.key };
           }
         } else if (type === "highlight") {
           // Same defect, louder payload: a caption AND a media URL, for any
@@ -678,7 +682,11 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
       entityId:   row.entity_id as string,
       savedAt:    row.saved_at as string,
       title:      previewMap[`${row.entity_type}:${row.entity_id}`]?.title ?? null,
-      ...(row.entity_type === "place" ? { placeId: previewMap[`place:${row.entity_id}`]?.placeId ?? null } : {}),
+      ...(row.entity_type === "hashtag" ? { hashtagSlug: previewMap[`hashtag:${row.entity_id}`]?.hashtagSlug ?? null } : {}),
+      ...(row.entity_type === "place" ? {
+        placeId: previewMap[`place:${row.entity_id}`]?.placeId ?? null,
+        placeKey: previewMap[`place:${row.entity_id}`]?.placeKey ?? null,
+      } : {}),
       coverUrl:   previewMap[`${row.entity_type}:${row.entity_id}`]?.coverUrl ?? null,
     })),
     hasMore,
@@ -812,7 +820,7 @@ router.delete("/saves", async (req, res) => {
 });
 
 // =============================================================================
-// GET /users/me/saves  — check saved state for a specific item
+// GET /users/me/saves  — one item or a bounded list of places
 // =============================================================================
 router.get("/users/me/saves", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -821,6 +829,36 @@ router.get("/users/me/saves", async (req, res) => {
 
   const entity_type = req.query.entity_type as unknown;
   const entity_id   = req.query.entity_id   as unknown;
+
+  const entityIds = req.query.entity_ids;
+  if (entityIds !== undefined) {
+    // A Compass page displays at most eight cards. Only return the bits for
+    // those places, never the viewer's collection IDs or full save inventory.
+    const ids = typeof entityIds === "string" ? entityIds.split(",") : [];
+    if (entity_type !== "place" || entity_id !== undefined || ids.length < 1 || ids.length > 8 ||
+        !ids.every(isValidUuid) || new Set(ids.map(id => id.toLowerCase())).size !== ids.length) {
+      sendError(res, "invalid_payload", "Expected one to eight distinct place IDs");
+      return;
+    }
+    res.set("Cache-Control", "private, no-store");
+    const sc = getServiceClient();
+    if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
+    const { data, count, error } = await sc.from("collection_items")
+      .select("entity_id,collections!inner(owner_id)", { count: "exact" })
+      .eq("collections.owner_id", user.id)
+      .eq("entity_type", "place")
+      .in("entity_id", ids)
+      .limit(256);
+    // A place may occur in many collections. A capped or refused query
+    // cannot establish that an absent ID is unsaved.
+    if (error || !data || count !== data.length) {
+      sendError(res, "db_error", "Saved places could not be checked");
+      return;
+    }
+    const saved = new Set(data.map(row => row.entity_id));
+    res.json({ places: ids.map(id => ({ id, saved: saved.has(id.toLowerCase()) })) });
+    return;
+  }
 
   if (!isValidEntityType(entity_type)) {
     sendError(res, "invalid_payload", `entity_type must be one of: ${VALID_ENTITY_TYPES.join(", ")}`);
@@ -953,3 +991,5 @@ router.get("/users/me/saved-hashtags", async (req, res) => {
 });
 
 export default router;
+
+import { askOwners } from "../lib/contentOwnerAccounts.js";

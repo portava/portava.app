@@ -22,12 +22,13 @@
  *  - Location privacy: show_exact_location gate
  */
 
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import app from "../app.js";
-import { _setTestClient } from "../lib/http.js";
+import { _setTestClient } from "../lib/http.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 // ── Fake Supabase builder (same pattern as events.test.ts) ────────────────────
 
@@ -61,7 +62,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     event_posts:           tables.event_posts            ?? { rows: [] },
     event_media:           tables.event_media            ?? { rows: [] },
     event_reports:         tables.event_reports          ?? { rows: [] },
-    event_activity_log:    tables.event_activity_log     ?? { rows: [] },
+    event_activity_log:    tables.event_activity_log     ?? { rows: (tables.event_invites?.rows ?? []).map(invitationRecord) }, // honest invitations, as the route leaves them
     event_reminders:       tables.event_reminders        ?? { rows: [] },
     event_drafts:          tables.event_drafts           ?? { rows: [] },
     event_attendees:       tables.event_attendees        ?? { rows: [] },
@@ -85,11 +86,12 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
   function chain(tableName: string, filtered: Row[]) {
     let limitCount: number | null = null;
     let singleMode = false;
+    let returningDelete = false;
     let pendingOp: null | { type: "delete" } | { type: "update"; data: Row } = null;
     let isNullCols: string[] = [];
 
     const obj: any = {
-      select()  { return obj; },
+      select()  { returningDelete = pendingOp?.type === "delete"; return obj; },
       insert(data: Row | Row[]) {
         const table = db[tableName] ?? (db[tableName] = { rows: [] });
         if (table.nextInsertError) {
@@ -182,7 +184,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
           if (pendingOp.type === "delete") {
             const toDelete = new Set(filtered.map((r) => r.id ?? JSON.stringify(r)));
             table.rows = table.rows.filter((r) => !toDelete.has(r.id ?? JSON.stringify(r)));
-            filtered = [];
+            if (!returningDelete) filtered = [];
           } else if (pendingOp.type === "update") {
             const updateData = (pendingOp as { type: "update"; data: Row }).data;
             filtered = filtered.map((row) => {
@@ -209,7 +211,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
           if (pendingOp.type === "delete") {
             const toDelete = new Set(filtered.map((r) => r.id ?? JSON.stringify(r)));
             table.rows = table.rows.filter((r) => !toDelete.has(r.id ?? JSON.stringify(r)));
-            filtered = [];
+            if (!returningDelete) filtered = [];
           } else if (pendingOp.type === "update") {
             const updateData = (pendingOp as { type: "update"; data: Row }).data;
             filtered = filtered.reduce<Row[]>((acc, row) => {
@@ -235,11 +237,13 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     return obj;
   }
 
-  return {
+  const client = {
     from(tableName: string) {
       const table = db[tableName] ?? (db[tableName] = { rows: [] });
       return chain(tableName, [...table.rows]);
     },
+    // No database function: a use of a share link is counted by comparing with the number that was read (before 4470).
+    rpc: async (name: string) => ({ data: null, error: { code: "PGRST202", message: `this double has no ${name}` } }),
     auth: {
       getUser: async (token: string) => {
         const userId = token.startsWith("fake-token-") ? token.slice("fake-token-".length) : null;
@@ -249,6 +253,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     },
     _db: db,
   };
+  installEventManagerRpc(client, ID.host1);
+  return client;
 }
 
 // ── UUID constants ─────────────────────────────────────────────────────────────
@@ -702,9 +708,15 @@ describe("POST /api/events/:id/publish", () => {
     assert.equal(status, 403);
   });
 
-  it("publishing non-draft event returns 400", async () => {
-    const client2 = makeFakeClient({
+  it("publishing an event that is published already answers with it; a cancelled one returns 400", async () => {
+    _setTestClient(makeFakeClient({
       events: { rows: [ makeEvent({ id: ID.ev1, state: "open", host_id: ID.host1 }) ] },
+      event_roles: { rows: [ { event_id: ID.ev1, user_id: ID.host1, role: "host" } ] },
+    }), true);
+    const again = await req(port, "POST", `/api/events/${ID.ev1}/publish`, {}, ID.host1);
+    assert.deepEqual([again.status, again.body.id, again.body.state], [200, ID.ev1, "open"]);
+    const client2 = makeFakeClient({
+      events: { rows: [ makeEvent({ id: ID.ev1, state: "cancelled", host_id: ID.host1 }) ] },
       event_roles: { rows: [ { event_id: ID.ev1, user_id: ID.host1, role: "host" } ] },
     });
     _setTestClient(client2, true);
@@ -781,6 +793,37 @@ describe("POST /api/events/:id/postpone, /complete, /archive", () => {
   });
 });
 
+// The host's screen shows a change as done only when the reply names the event,
+// or the person, and the result. Only fields were added: what was there stays.
+describe("a host's change answers with the event it was made to and what came of it", () => {
+  const from = (state: string) => makeEvent({ id: ID.ev1, state, host_id: ID.host1 });
+  const at = `/api/events/${ID.ev1}`;
+  for (const [method, path, body, state, status, expected] of [
+    ["POST", "/cancel", {}, "open", 200, { ok: true, eventId: ID.ev1, state: "cancelled" }],
+    ["POST", "/cancel", {}, "cancelled", 200, { ok: true, eventId: ID.ev1, state: "cancelled" }],
+    ["POST", "/postpone", {}, "started", 200, { ok: true, eventId: ID.ev1, state: "draft" }],
+    ["POST", "/complete", {}, "started", 200, { ok: true, eventId: ID.ev1, state: "completed" }],
+    ["POST", "/archive", {}, "started", 200, { ok: true, eventId: ID.ev1, state: "archived" }],
+    ["POST", "/archive", {}, "archived", 200, { ok: true, eventId: ID.ev1, state: "archived" }],
+    ["POST", "/close-rsvps", {}, "open", 200, { ok: true, eventId: ID.ev1, rsvpClosed: true }],
+    ["POST", "/reopen-rsvps", {}, "open", 200, { ok: true, eventId: ID.ev1, rsvpClosed: false }],
+    ["POST", "/invite", { userId: ID.user1 }, "open", 201, { ok: true, eventId: ID.ev1, userId: ID.user1, status: "pending" }],
+    ["POST", "/updates", { body: "Gate moved", pinned: true }, "open", 201, { ok: true, eventId: ID.ev1, body: "Gate moved", pinned: true }],
+    ["POST", "/cohosts", { userId: ID.user1 }, "open", 201, { ok: true, eventId: ID.ev1, userId: ID.user1 }],
+    ["DELETE", `/cohosts/${ID.user1}`, null, "open", 200, { ok: true, eventId: ID.ev1, userId: ID.user1 }],
+  ] as const) {
+    it(`${method} ${path.replace(ID.user1, ":userId")} on an event that is ${state}`, async () => {
+      _setTestClient(makeFakeClient({ events: { rows: [from(state)] } }), true);
+      const { port, close } = await startServer();
+      try {
+        const reply = await req(port, method, `${at}${path}`, body, ID.host1);
+        assert.equal(reply.status, status, JSON.stringify(reply.body));
+        assert.deepEqual(Object.fromEntries(Object.keys(expected).map((k) => [k, reply.body[k]])), expected);
+      } finally { await close(); }
+    });
+  }
+});
+
 // ── RSVP closed enforcement ───────────────────────────────────────────────────
 
 describe("RSVP closed enforcement", () => {
@@ -833,6 +876,42 @@ describe("POST /api/events/:id/close-rsvps and /reopen-rsvps", () => {
     assert.equal(status, 200);
     assert.ok(body.ok);
   });
+
+  for (const [action, before] of [["close-rsvps", false], ["reopen-rsvps", true]] as const) {
+    for (const [what, answer, status] of [
+      ["a refused write", { data: null, error: { code: "55P03", message: "lock timeout" } }, 503],
+      ["an event removed during the write", { data: [], error: null }, 409],
+    ] as const) {
+      it(`${action} reports ${what} and records no activity`, async () => {
+        const event = makeEvent({ id: ID.ev1, state: "open", host_id: ID.host1, rsvp_closed: before });
+        const activity: any[] = [];
+        const client = makeFakeClient({
+          events: { rows: [event] },
+          event_roles: { rows: [{ event_id: ID.ev1, user_id: ID.host1, role: "host" }] },
+          event_activity_log: { rows: activity },
+        });
+        const from = client.from.bind(client);
+        client.from = (table: string) => {
+          const query = from(table);
+          if (table === "events") query.update = () => {
+            const refused: any = { eq: () => refused, select: () => refused, then: (ok: any, no: any) => Promise.resolve(answer).then(ok, no) };
+            return refused;
+          };
+          if (table === "event_activity_log") {
+            const insert = query.insert.bind(query);
+            query.insert = (row: any) => { activity.push(row); return insert(row); };
+          }
+          return query;
+        };
+        _setTestClient(client, true);
+        const reply = await req(port, "POST", `/api/events/${ID.ev1}/${action}`, {}, ID.host1);
+        assert.equal(reply.status, status, JSON.stringify(reply.body));
+        assert.notEqual(reply.body.ok, true);
+        assert.equal(event.rsvp_closed, before);
+        assert.deepEqual(activity, []);
+      });
+    }
+  }
 
   it("non-host gets 403 for close-rsvps", async () => {
     const { status } = await req(port, "POST", `/api/events/${ID.ev1}/close-rsvps`, {}, ID.user1);
@@ -1422,6 +1501,8 @@ describe("Event reports", () => {
   it("cannot report yourself", async () => {
     const { status } = await req(port, "POST", `/api/events/${ID.ev1}/report-user/${ID.user1}`, { reason: "Not me!" }, ID.user1);
     assert.equal(status, 400);
+    const me = "abcdef00-0000-0000-0002-000000000001"; // an id in capitals is the same person
+    assert.equal((await req(port, "POST", `/api/events/${ID.ev1}/report-user/${me.toUpperCase()}`, { reason: "Not me!" }, me)).status, 400);
   });
 
   it("duplicate report returns 409", async () => {
@@ -1589,8 +1670,8 @@ describe("POST /api/events/:id/add-to-trip — membership gates", () => {
       trip_members:     { rows: opts.tripMember
         ? [{ trip_id: TRIP_ID, user_id: ID.user1, role: "member" }]
         : [] },
-      // The door's Trust gate reads the trip (census-trips §85); user1 alone on it is a solo trip, not gated.
-      trips:            { rows: [{ id: TRIP_ID, owner_id: ID.user1 }] },
+      // A non-member must also be a non-owner. Older trip owners can lack a crew row.
+      trips:            { rows: [{ id: TRIP_ID, owner_id: opts.tripMember ? ID.user1 : ID.host1 }] },
       trip_plan_items:  { rows: opts.alreadyAdded
         ? [{ id: "existing-plan-item", trip_id: TRIP_ID, source_type: "event", source_id: ID.ev1, removed_at: null, creator_id: ID.user1, location_is_private: true }] // census-trips §87.3 (D-65): the caller's own
         : [] },
@@ -1735,6 +1816,13 @@ describe("Location privacy — show_exact_location gate", () => {
       `Expected null locationLat for non-attendee, got: ${JSON.stringify(body.locationLat)}`);
     assert.ok(body.locationLng === null || body.locationLng === undefined,
       `Expected null locationLng for non-attendee, got: ${JSON.stringify(body.locationLng)}`);
+  });
+
+  it("the zone of the place is said to everybody, also where the point is withheld", async () => {
+    for (const viewer of [ID.user1, ID.host1]) {
+      const { body } = await req(port, "GET", `/api/events/${ID.ev1}`, null, viewer);
+      assert.equal(body.timezone, "Europe/Paris");
+    }
   });
 
   it("host always sees exact coordinates", async () => {
@@ -2192,6 +2280,65 @@ describe("goingAttendees privacy — public event outsider gets empty attendee l
     const { status, body } = await req(port, "GET", `/api/events/${ID.ev1}`, null, ID.user1);
     assert.equal(status, 200);
     assert.ok(body.goingAttendees.length > 0, "Going attendee should see goingAttendees");
+  });
+
+  it("the host, and only the host, is told which of them has a role; taking it back names whose it was", async () => {
+    const client = makeFakeClient({
+      events: { rows: [makeEvent({ id: ID.ev1, host_id: ID.host1, state: "open", visibility: "public" })] },
+      event_roles: { rows: [{ event_id: ID.ev1, user_id: ID.user1, role: "moderator" }] },
+      event_rsvps: { rows: [ID.user1, ID.user2].map((user_id) => ({ event_id: ID.ev1, user_id, status: "going" })) },
+      profiles: { rows: [{ id: ID.user1, handle: "alice" }, { id: ID.user2, handle: "bob" }] },
+    });
+    _setTestClient(client, true);
+    const roles = async (reader: string) => {
+      const { body } = await req(port, "GET", `/api/events/${ID.ev1}`, null, reader);
+      return Object.fromEntries(body.goingAttendees.map((a: any) => [a.id, "role" in a ? a.role : "not said"]));
+    };
+    assert.deepEqual(await roles(ID.host1), { [ID.user1]: "moderator", [ID.user2]: null });
+    assert.deepEqual(await roles(ID.user2), { [ID.user1]: "not said", [ID.user2]: "not said" });
+    const removed = await req(port, "DELETE", `/api/events/${ID.ev1}/roles/${ID.user1}`, null, ID.host1);
+    assert.deepEqual([removed.status, removed.body], [200, { ok: true, eventId: ID.ev1, userId: ID.user1 }]);
+    assert.deepEqual(await roles(ID.host1), { [ID.user1]: null, [ID.user2]: null });
+  });
+
+  it("the host, and only the host, gets everybody with a role, whatever they answered and however many are going", async () => {
+    const person = (n: number) => `00000000-0000-0000-0002-00000000000${n}`;
+    const [mod, maybe, gone, banned] = [5, 6, 7, 8].map(person);
+    const client = makeFakeClient({
+      events: { rows: [makeEvent({ id: ID.ev1, host_id: ID.host1, state: "open", visibility: "public" })] },
+      event_roles: { rows: [
+        ...[[mod, "moderator"], [maybe, "co_host"], [gone, "moderator"], [banned, "banned"]].map(([user_id, role]) => ({ event_id: ID.ev1, user_id, role })),
+        { event_id: ID.ev2, user_id: ID.user1, role: "moderator" },
+      ] },
+      event_rsvps: { rows: [...[1, 2, 3, 4, 5].map((n) => ({ event_id: ID.ev1, user_id: person(n), status: "going" })), { event_id: ID.ev1, user_id: maybe, status: "maybe" }] },
+      profiles: { rows: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: person(n), handle: `p${n}` })) },
+    });
+    _setTestClient(client, true);
+    const page = async (reader: string) => (await req(port, "GET", `/api/events/${ID.ev1}`, null, reader)).body;
+    const seen = await page(ID.host1);
+    assert.equal(seen.goingAttendees.some((a: any) => a.id === mod), false, "the strip of four does not reach the moderator");
+    assert.deepEqual(seen.roleHolders?.map((p: any) => [p.id, p.handle, p.role]), [
+      [mod, "p5", "moderator"], [maybe, "p6", "co_host"], [gone, "p7", "moderator"],
+    ]);
+    for (const reader of [maybe, mod, ID.user1]) {
+      const body = await page(reader);
+      assert.deepEqual([body.id, "roleHolders" in body], [ID.ev1, false], reader);
+    }
+  });
+
+  it("a co-host made a moderator keeps no co-host rights once that role is taken back", async () => {
+    const client = makeFakeClient({
+      events: { rows: [makeEvent({ id: ID.ev1, host_id: ID.host1, state: "open", visibility: "public" })] },
+      profiles: { rows: [{ id: ID.user1, handle: "alice" }, { id: ID.user2, handle: "bob" }] },
+    });
+    _setTestClient(client, true);
+    const path = `/api/events/${ID.ev1}`;
+    for (const userId of [ID.user1, ID.user2]) assert.equal((await req(port, "POST", `${path}/cohosts`, { userId, permissions: { manage_chat: false } }, ID.host1)).status, 201);
+    assert.equal((await req(port, "POST", `${path}/roles`, { userId: ID.user1, role: "moderator" }, ID.host1)).status, 200);
+    const removed = await req(port, "DELETE", `${path}/roles/${ID.user1}`, null, ID.host1);
+    assert.deepEqual([removed.status, removed.body], [200, { ok: true, eventId: ID.ev1, userId: ID.user1 }]);
+    const { body } = await req(port, "GET", `${path}/cohosts`, null, ID.host1);
+    assert.deepEqual(body.cohosts.map((c: any) => c.user_id), [ID.user2], "only the other co-host is left, with their rights");
   });
 });
 

@@ -7,7 +7,7 @@
  * Covered by:
  *   src/screens/admin/__tests__/featureFlags.machine.test.ts
  */
-
+import { staffErrorCopy } from '../../lib/errorCopy.ts';
 // ── Kill switches ─────────────────────────────────────────────────────────────
 
 /**
@@ -121,7 +121,7 @@ export function applyToggleResult(
       flags: flags.map((f) =>
         f.flag === targetFlag ? { ...f, enabled: !requested } : f,
       ),
-      error: result.error ?? 'Toggle failed',
+      error: staffErrorCopy(result.error, 'Toggle failed'),
     };
   }
   if (result.data?.flag) {
@@ -154,7 +154,7 @@ export function applyLoadResult(result: LoadApiResult): {
   if (result.ok && result.data) {
     return { flags: result.data.flags, error: null };
   }
-  return { flags: null, error: result.error ?? 'Failed to load flags' };
+  return { flags: null, error: staffErrorCopy(result.error, 'Failed to load flags') };
 }
 
 // ── Flag history ───────────────────────────────────────────────────────────────
@@ -192,5 +192,5 @@ export function applyHistoryLoadResult(result: HistoryLoadApiResult): {
   if (result.ok && result.data) {
     return { entries: result.data.history, error: null };
   }
-  return { entries: [], error: result.error ?? 'Failed to load history' };
+  return { entries: [], error: staffErrorCopy(result.error, 'Failed to load history') };
 }

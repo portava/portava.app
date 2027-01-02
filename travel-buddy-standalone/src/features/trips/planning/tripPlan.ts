@@ -1,7 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
-import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus, TripPlanSourceType, TripPlanLockType } from '../../../types/models.ts'; import type { TripPlanPrivacyScope } from './tripPlanPrivacy.ts';
+import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus, TripPlanSourceType, TripPlanLockType } from '../../../types/models.ts'; import type { TripPlanPrivacyScope } from './tripPlanPrivacy.ts'; import { inPlanOrder } from '../../../lib/planTime.ts'; import type { TripZones } from '../../../lib/bookingTime.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
-import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { PlanChangeError } from './planChangeError.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -49,7 +49,7 @@ export interface UpdatePlanItemPayload {
   status?: TripPlanItemStatus;
   dayDate?: string | null;
   startsAt?: string | null;
-  endsAt?: string | null;
+  endsAt?: string | null; /** The zone the form named for startsAt (PlanWhenPatch). */ readIn?: string | null;
   locationName?: string | null;
   lat?: number | null;
   lng?: number | null;
@@ -63,15 +63,15 @@ export type PlanEditPermission = 'owner_only' | 'all_members' | 'specific_member
 
 export interface TripPlanResult {
   items: TripPlanItem[];
-  canEdit: boolean;
+  canEdit: boolean; /** The server could not check everything that was shared with this person: something may be missing, or be shown only as "Private plan". */ incomplete?: boolean; /** By which the edit form says in which zone an hour is read; null when the server could not read them, absent from an older one. */ tripZones?: TripZones | null;
 }
 
 export async function fetchTripPlan(tripId: string): Promise<TripPlanResult> {
   if (!isSupabaseConfigured) return { items: [], canEdit: false };
   const res = await authedFetch(planUrl(tripId));
-  if (!res.ok) throw new Error(`fetchTripPlan ${res.status}`);
+  if (!res.ok) throw new TripPlanReadError(res.status, await res.json().catch(() => null));
   const json = await res.json();
-  return { items: json.items as TripPlanItem[], canEdit: json.canEdit === true };
+  return { items: inPlanOrder(json.items as TripPlanItem[]), canEdit: json.canEdit === true, tripZones: json.tripZones, ...(json.incomplete === true ? { incomplete: true } : {}) };
 }
 
 export interface TripPlanPermissionResult {
@@ -128,15 +128,15 @@ export async function createPlanItem(
 export async function updatePlanItem(
   tripId: string,
   itemId: string,
-  patch: UpdatePlanItemPayload,
+  patch: UpdatePlanItemPayload, idempotencyKey?: string, // one for each save: sent again after a lost reply, it is the same save
 ): Promise<TripPlanItem> {
   const res = await authedFetch(planUrl(tripId, 'items', itemId), {
-    method: 'PATCH',
+    method: 'PATCH', ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
     body: JSON.stringify(patch),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `updatePlanItem ${res.status}`);
+    const body = await res.json().catch(() => null);
+    throw new PlanChangeError('updatePlanItem', res.status, body);
   }
   return res.json();
 }
@@ -146,8 +146,8 @@ export async function removePlanItem(tripId: string, itemId: string): Promise<vo
     method: 'PATCH',
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `removePlanItem ${res.status}`);
+    const body = await res.json().catch(() => null);
+    throw new PlanChangeError('removePlanItem', res.status, body);
   }
 }
 
@@ -156,8 +156,8 @@ export async function deletePlanItem(tripId: string, itemId: string): Promise<vo
     method: 'DELETE',
   });
   if (!res.ok && res.status !== 204) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `deletePlanItem ${res.status}`);
+    const body = await res.json().catch(() => null);
+    throw new PlanChangeError('deletePlanItem', res.status, body);
   }
 }
 
@@ -250,4 +250,19 @@ export async function addPlaceToPlan(
     throw new Error(err.message ?? `addPlaceToPlan ${res.status}`);
   }
   return res.json();
+}
+
+/** A timeline move needs confirmed positions, including for stops with equal initial slots. */
+export async function reorderTimelineStops(tripId: string, orderedItemIds: string[]): Promise<number[]> {
+  const res = await authedFetch(planUrl(tripId, 'reorder'), {
+    method: 'POST',
+    body: JSON.stringify({ orderedItemIds, timeline: true }),
+  });
+  if (!res.ok) throw new Error('Timeline order was not confirmed');
+  const { status, order, slots } = await res.json();
+  if (status !== 'reordered' || !Array.isArray(order) || !Array.isArray(slots) ||
+      order.length !== orderedItemIds.length || slots.length !== order.length ||
+      orderedItemIds.some((id, i) => order[i] !== id || !Number.isSafeInteger(slots[i]) ||
+        (i > 0 && slots[i] <= slots[i - 1]))) throw new Error('Unexpected timeline order');
+  return slots;
 }

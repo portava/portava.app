@@ -162,7 +162,7 @@ Package under test: **`com.passporttravelbuddy.app`**.
    settled fling measures mostly idle frames.
 6. Stop the trace.
 
-Item 60 is reached across **three server pages** (`artifacts/api-server/src/routes/wall.ts:126#const DEFAULT_LIMIT = 20;`),
+Item 60 is reached across **three server pages** (`artifacts/api-server/src/routes/wall.ts:131#const DEFAULT_LIMIT = 20;`),
 so the scroll includes **two mid-scroll `onEndReached` fetches and two list-data
 replacements while the thumb is still moving**. Those are the moments a feed
 drops frames and they are deliberately inside the measured window.
@@ -246,7 +246,7 @@ number is a judgement and neither can be argued into a pass.
 
 **What a FAIL would mean, stated now so it cannot be renegotiated later.** A
 fail does not automatically mean the Wall is wrong: the four windowing constants
-at `travel-buddy-standalone/src/features/wall/components/WallFeed.tsx:175#      initialNumToRender={10}`
+at `travel-buddy-standalone/src/features/wall/components/WallFeed.tsx:176#      initialNumToRender={10}`
 (and the three below it) are the first thing to tune, and only one of the four is
 observable from any existing test. A fail moves W149 to **`W` (BUILT-BUT-WRONG)**,
 not to `X`.
@@ -403,7 +403,7 @@ built to reach the maximum the code can currently emit:
 That composition is asserted, per renderer, at
 `WallCertRenderSet.webrender.test.tsx:303#  it('the ceiling cards carry the exact composition W167 asks a human to rule on', () => {`.
 The cap it is measured against is
-`travel-buddy-standalone/src/features/wall/components/objects/wallItemShared.tsx:502#      {actions.slice(0, 3).map((action, idx) => (`.
+`travel-buddy-standalone/src/features/wall/components/objects/wallItemShared.tsx:531#      {actions.slice(0, 3).map((action, idx) => (`.
 
 ### 3.2 The question
 

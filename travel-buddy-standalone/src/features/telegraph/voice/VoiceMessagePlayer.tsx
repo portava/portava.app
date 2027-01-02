@@ -36,12 +36,12 @@
  * audio on scroll would be a privacy event in a public place.
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native'; import { avatar } from '../../../theme/tokens.ts';
 import { Play, Pause, AlertCircle } from 'lucide-react-native';
 import { useHydratedMedia } from '../../../services/mediaUrl.ts';
 import { useMediaScopeKey } from '../../../hooks/useMediaScopeKey.ts';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
-import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { pressedLook, say } from '../ui/look.ts'; import { corner } from '../../../theme/brand.ts';
+import { useTicketInk } from '../ui/MessageTicket.tsx'; import { useSharedCardWidth } from '../sharing/useSharedCardWidth.ts';
 import {
   ACCESSIBILITY_SEEK_STEP_SECONDS,
   WAVEFORM_BARS,
@@ -94,7 +94,7 @@ export function VoiceMessagePlayer({
   createSound,
 }: VoiceMessagePlayerProps) {
   const palette = useTelegraphPalette();
-  const styles = React.useMemo(() => makeStyles(palette), [palette]);
+  const ink = useTicketInk(mine), width = useSharedCardWidth();
 
   const urlList = React.useMemo(() => [url], [url]);
   const { resolved, loading: signing } = useHydratedMedia(urlList);
@@ -269,26 +269,24 @@ export function VoiceMessagePlayer({
     : `Length ${formatDuration(durationSeconds)}`;
 
   return (
-    <View style={[styles.wrap, mine ? styles.wrapMine : null]} testID="telegraph-kind-voice">
-      <Text style={styles.kindWord}>VOICE</Text>
-
+    <View style={[styles.wrap, { width, backgroundColor: ink.ground }]} testID="telegraph-kind-voice">
       <View style={styles.row}>
         <Pressable
           onPress={onToggle}
           disabled={signing}
           accessibilityRole="button"
           accessibilityLabel={playing ? 'Pause voice message' : 'Play voice message'}
-          accessibilityState={{ disabled: signing, selected: playing }}
+          accessibilityState={{ disabled: signing, busy: signing, selected: playing }}
           hitSlop={8}
-          style={styles.playButton}
+          style={({ pressed }) => [styles.playButton, { backgroundColor: ink.button }, pressed && pressedLook]}
           testID="telegraph-voice-toggle"
         >
           {signing ? (
-            <ActivityIndicator size="small" color={palette.operational} testID="telegraph-voice-loading" />
+            <ActivityIndicator size="small" color={ink.buttonText} testID="telegraph-voice-loading" />
           ) : playing ? (
-            <Pause size={18} color={palette.operational} />
+            <Pause size={20} strokeWidth={2.4} color={ink.buttonText} fill={ink.buttonText} />
           ) : (
-            <Play size={18} color={palette.operational} />
+            <Play size={20} strokeWidth={2.4} color={ink.buttonText} fill={ink.buttonText} style={styles.playMark} />
           )}
         </Pressable>
 
@@ -332,8 +330,8 @@ export function VoiceMessagePlayer({
                 style={[
                   styles.bar,
                   {
-                    height: 4 + amp * 22,
-                    backgroundColor: i < playedBars ? palette.operational : palette.hairline,
+                    height: 4 + amp * 26,
+                    backgroundColor: ink.words, opacity: i < playedBars ? 1 : 0.32,
                   },
                 ]}
               />
@@ -341,25 +339,28 @@ export function VoiceMessagePlayer({
           </View>
         </Pressable>
 
-        <Text
-          style={styles.duration}
-          accessibilityLabel={durationLabel}
-          testID="telegraph-voice-duration"
-        >
-          {formatDuration(showingRemaining ? remaining : durationSeconds)}
-        </Text>
-
         <Pressable
           onPress={() => void onCycleSpeed()}
           accessibilityRole="button"
           accessibilityLabel={`Playback speed ${speed}x. Tap to change.`}
           hitSlop={8}
-          style={styles.speed}
+          style={[styles.speed, { backgroundColor: ink.fill }]}
           testID="telegraph-voice-speed"
         >
           {/* §11.3 — the speed is a WORD, not a colour or a bar height. */}
-          <Text style={styles.speedText}>{speed}x</Text>
+          <Text style={[styles.speedText, { color: ink.words }]}>{speed}x</Text>
         </Pressable>
+      </View>
+
+      <View style={styles.foot}>
+        <Text style={[styles.kindWord, { color: ink.quiet }]}>Voice</Text>
+        <Text
+          style={[styles.duration, { color: ink.quiet }]}
+          accessibilityLabel={durationLabel}
+          testID="telegraph-voice-duration"
+        >
+          {formatDuration(showingRemaining ? remaining : durationSeconds)}
+        </Text>
       </View>
 
       {failed ? (
@@ -371,50 +372,29 @@ export function VoiceMessagePlayer({
           accessibilityLiveRegion="assertive"
           testID="telegraph-voice-error"
         >
-          <AlertCircle size={13} color={palette.attention} />
-          <Text style={styles.errorText}>This voice message could not be played.</Text>
+          <AlertCircle size={16} strokeWidth={2.3} color={mine ? ink.words : palette.attention} />
+          <Text style={[styles.errorText, { color: mine ? ink.words : palette.attentionText }]}>This voice message could not be played.</Text>
         </View>
       ) : null}
     </View>
   );
 }
 
-function makeStyles(p: TelegraphPalette) {
-  return StyleSheet.create({
-    wrap: {
-      backgroundColor: p.surfaceRaised,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: p.recvBorder,
-      paddingVertical: space.sm,
-      paddingHorizontal: space.md,
-      maxWidth: 300,
-      gap: 4,
-    },
-    wrapMine: { alignSelf: 'flex-end' },
-    kindWord: { ...t.small, color: p.mute, letterSpacing: 0.5 },
-    row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-    playButton: { width: 30, alignItems: 'center', justifyContent: 'center' },
-    waveWrap: { flex: 1, height: 28, justifyContent: 'center' },
-    waveBars: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      height: 28,
-    },
-    bar: { width: 2, borderRadius: 1 },
-    duration: { ...t.small, color: p.mute, minWidth: 34, textAlign: 'right' },
-    speed: {
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: radius.sm,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: p.recvBorder,
-    },
-    speedText: { ...t.small, fontWeight: '700', color: p.mute },
-    errorRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    errorText: { ...t.small, color: p.attention },
-  });
-}
+const styles = StyleSheet.create({
+  wrap: { maxWidth: '100%', borderRadius: corner.ticket, paddingVertical: 12, paddingHorizontal: 12, gap: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  playButton: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center' },
+  playMark: { marginLeft: 2 },
+  waveWrap: { flex: 1, minWidth: 60, height: 44, justifyContent: 'center' },
+  waveBars: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 32 },
+  bar: { width: 2, borderRadius: 1 },
+  foot: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 54 },
+  kindWord: { ...say.tiny },
+  duration: { ...say.tiny, fontVariant: ['tabular-nums'] },
+  speed: { minWidth: 44, minHeight: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  speedText: { ...say.small, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4 },
+  errorText: { ...say.small, flex: 1 },
+});
 
 export default VoiceMessagePlayer;

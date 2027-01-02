@@ -14,6 +14,20 @@
  * NOTE: named `.component.test.ts` so the jest `test:component` pattern runs it.
  */
 
+// NOTE: intentionally exhaustive — initialize an actual observed SDK session for these private hooks.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me-1');
+  seedObservedOwnerSession('me-1', 'test-session');
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
 import { renderHook, act, cleanup } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 import { useUnreadCounts } from '../useMessaging.ts';

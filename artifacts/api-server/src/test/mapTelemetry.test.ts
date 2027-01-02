@@ -531,6 +531,23 @@ describe("with map_telemetry_enabled TRUE, each §35 event lands exactly once", 
 // Every containsDisallowedKey case above tests the helper. Removing the route's CALL left all of them green,
 // so this drives POST /map/telemetry itself: a batch with one clean and two dirty events stores only the clean one.
 describe("the route drops an event whose payload carries a coordinate- or identity-named key", () => {
+  test("refuses private text even from older clients and retains supported Compass intent values", async () => {
+    flagEnabled = true;
+    const intents = ["bored","eat","party","explore","meet_people","date_night","chill","local","surprise_me","food_now","nightlife"];
+    const res = await post({ events: [
+      ...intents.map((intent,i) => event("compass_requested", i+1, {intent})),
+      event("compass_requested", 21, {intent:"PRIVATE_SEARCH"}),
+      event("compass_requested", 22, {ref:{query:"PRIVATE_SEARCH"}}),
+      event("place_opened", 23, {options:[{notes:"PRIVATE_NOTE"}]}),
+      event("compass_requested", 24, {intent:["eat","PRIVATE_SEARCH"]}),
+    ]});
+    assert.equal(res.status,200);
+    const written = rowsInto("map_telemetry_events");
+    assert.deepEqual(written.map(row => row.payload.intent),intents);
+    assert.equal(res.body.rejected,4);
+    assert.doesNotMatch(JSON.stringify(written),/PRIVATE_/);
+  });
+
   test("top-level and nested coordinate keys are rejected at the route; the clean event is stored", async () => {
     flagEnabled = true;
     const res = await post({

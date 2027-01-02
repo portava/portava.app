@@ -106,6 +106,12 @@ CREATE TABLE IF NOT EXISTS auth.users (
   banned_until timestamptz, reauthentication_token varchar(255) DEFAULT '', reauthentication_sent_at timestamptz,
   is_sso_user boolean NOT NULL DEFAULT false, deleted_at timestamptz, is_anonymous boolean NOT NULL DEFAULT false
 );
+-- Same minimal Auth surface as scripts/local-db/shim.sql for 4414.
+CREATE TABLE IF NOT EXISTS auth.sessions (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  not_after timestamptz
+);
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.sub', true), ''),
     (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid $$;
@@ -221,8 +227,12 @@ const ABSENT_DEPENDENCIES:Readonly<Record<string,readonly string[]>>={
   '3907':['3899'], // objective fact kind CHECK
   '3908':['2860','2992','3623','3828','3871','3873','3895'], // declared durable fanout schema/watch prerequisites
   '4043':['4040','4041'], // terminal account receipt requires retained-media inventory
+  '4096':['4042','4067'], '4475':['4096'], // The repin validates both the field-conflict and participant branches; 4475 repins what 4096 left.
   '4042':['4036','4041','3913'], // guarded edits extend the existing complete Memory kernel; 4036's base-less origin reconciliation must precede them
   '3951':['2700','2992'], '3996':['2984'], // 3951: the certified table + snapshot identity (census-layover §83 L25); 3996: crew membership composite FK
+  '4420':['3827'], '4421':['4418','4420'], // 4420 refuses where a column of an approved step is missing: the flights of a layover; 4421 is written for 4418 and 4420
+  '4471':['3826'], '4473':['3826'], '4474':['3826'], // extend the kernel text that has the flight commands
+  '4477':['2992','3893'], '4478':['2984'], '4479':['4469'], // the timers' links; the crews; the lock that a block takes for its pair
 };
 export function pressedMigrationOmissions(order:readonly string[],without:readonly string[]):Map<string,readonly string[]> {
   const byNumber=new Map(order.map(file=>[file.split('_')[0]!,file]));
@@ -401,6 +411,21 @@ export interface PressedDb {
   close(): Promise<void>;
 }
 
+const realTimeout = setTimeout; // a test may replace the timers
+
+/**
+ * A route answers before everything is written: a stamp or a credit follows in the background. This counts the requests
+ * that are under way. The answer waits until there has been none for `ms`, but never longer than `most`.
+ */
+export function watchRequests(engine: Pick<BridgeEngine, "request">): (ms?: number, most?: number) => Promise<void> {
+  const send = engine.request.bind(engine); let underWay = 0, last = performance.now();
+  engine.request = async (...args) => { underWay++; try { return await send(...args); } finally { underWay--; last = performance.now(); } };
+  return async (ms = 250, most = 10_000) => {
+    const until = performance.now() + most;
+    while ((underWay > 0 || performance.now() - last < ms) && performance.now() < until) await new Promise<void>((done) => { realTimeout(done, 10); });
+  };
+}
+
 let instanceSeq = 0;
 
 export async function openPressedLayoverDb(opts: { without?: readonly string[] } = {}): Promise<PressedDb> {
@@ -452,6 +477,7 @@ export async function openPressedLayoverDb(opts: { without?: readonly string[] }
     });
     engine = isolated.engine; report = isolated.report; databaseUrl = isolated.url;
   }
+  const quiet = watchRequests(engine);
 
   const url = `http://pressed-layover-${process.pid}-${++instanceSeq}.invalid`;
   const bridge = makeBridge(engine, { url, tokens: () => tokens });
@@ -527,6 +553,7 @@ export async function openPressedLayoverDb(opts: { without?: readonly string[] }
       return Boolean(r[0]?.["ok"]);
     },
     async close() {
+      await quiet(); // otherwise a write that a route left behind fails, and takes the whole test file with it
       await engine.close();
     },
   };

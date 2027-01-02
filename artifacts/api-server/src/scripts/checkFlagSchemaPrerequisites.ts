@@ -61,6 +61,7 @@
  *   pnpm run check:flag-schema-prerequisites -- --report # full listing, no verdict
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { stripComments } from "./lib/stripComments.js";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,11 +70,13 @@ import { compareVersions, profileVersionColumn } from "./lib/migrationInventoryC
 import {
   evaluateFlags,
   evaluateRegistry,
+  requiredObjects,
   loadProductionSnapshot,
   scanFlagReads,
   type SchemaRef,
 } from "../lib/capability/prerequisitesCore.js";
 import { CAPABILITIES } from "../lib/capability/registry.js";
+import { withCatalogEvidence } from "./lib/catalogEvidence.js";
 import { PRODUCTION_SNAPSHOT_FILENAME } from "../lib/capability/snapshots/current.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -240,10 +243,20 @@ const BASELINE = join(API_ROOT, "baseline", "20260819_baseline_structure.sql");
 const MIGRATION_DIRS = [join(API_ROOT, "migrations"), join(SRC, "migrations")];
 const REPORT = process.argv.includes("--report");
 
+/**
+ * Has the server another way when the database does not know this function? Only when the code after the call, before the next
+ * one, looks for that answer: not what it does then is read here. A request that names a requirement is refused before it is sent.
+ */
+export function worksWithout(source: string, fn: string): boolean {
+  const code = stripComments(source), calls = [...code.matchAll(new RegExp(`\\brpc\\(\\s*"${fn.replace("()", "")}"`, "g"))];
+  return fn.endsWith("()") && calls.length > 0 && calls.every((call) => /"PGRST202"|\bisMissingFunction\(/.test(code.slice(call.index + 4, call.index + 1200).split(/\brpc\(/)[0]!));
+}
 type Known = {
   classification: "unguarded" | "guarded";
   /** Every absent, migration-declared object charged to this flag. */
   objects: string[];
+  /** Those of `objects` that the server asks for and can do without. Each is proved below: see `worksWithout`. */
+  worksWithout?: string[];
   /** Who owns the consumer that must be wired, and why it is in this state. */
   note: string;
 };
@@ -294,6 +307,121 @@ type Known = {
  * trap, so the fixture now reads whichever entry happens to exist.
  */
 export const KNOWN: Record<string, Known> = {
+  telegraph_idempotent_send_enabled: {
+    classification: "guarded",
+    objects: [
+      "notification_dispatch_pending",
+      "notification_dispatch_pending.claim_id",
+      "notification_dispatch_pending.notification_id",
+      "notification_dispatch_start()", "rent_buddy_bookings.rab_starts_at", "rent_buddy_bookings.rab_zone",
+    ],
+    note: "rab_starts_at and rab_zone (4202): a message of a Buddy that breaks the off-app rule tells the administrators, and who is on the booking is read first (readBookingPeople in lib/rentBuddySafetyAlerts.ts). When the two columns are refused it reads again without them; the message itself does not depend on it. Dispatch reads and starts require the 4362 receipt in the service client. The November capture predates the pending dispatch queue.",
+  },
+  trust_engine_enabled: {
+    classification: "guarded",
+    objects: [
+      "forget_settled_identity_requests()",
+      "identity_copies_unconfirmed",
+      "identity_redaction_requests",
+      "identity_redaction_requests.created_at",
+      "identity_redaction_requests.nonce",
+      "identity_redaction_requests.phase",
+      "identity_redaction_requests.provider",
+      "identity_redaction_requests.provider_mode",
+      "identity_redaction_requests.reason",
+      "identity_redaction_requests.reference",
+      "identity_redaction_requests.sequence",
+      "identity_redaction_requests.user_id",
+    ],
+    note: "Identity copy checks require 4402 and the redaction journal and retention operation require 4403. The service client refuses these calls without their migration receipts.",
+  },
+  airport_mode_enabled: {
+    classification: "guarded",
+    objects: [
+      "layover_disruption_record()", "layover_disruption_move()", "layover_session_start()",
+      "notification_devices.layover_return_reminders_capable",
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    worksWithout: ["layover_disruption_record()", "layover_disruption_move()", "layover_session_start()"],
+    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4477 a layover is looked for before it is started, and a disruption is stored over the last one read (LayoverSessionService.ts, layoverSafeReturnDisruption.ts). Without 4490 a later departure is stored first and its report after it, as before (LayoverSessionService.ts).",
+  },
+  external_places_enabled: {
+    classification: "guarded",
+    objects: [
+      "claim_native_trips_detail()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  hidden_gems_enabled: {
+    classification: "guarded",
+    objects: [ "rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at",
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  layover_flight_connections_enabled: {
+    classification: "guarded",
+    objects: [
+      "layover_session_start()",
+      "notification_devices.layover_return_reminders_capable",
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    worksWithout: ["layover_session_start()"],
+    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4477 a layover is looked for before it is started (LayoverSessionService.ts).",
+  },
+  layover_plans_enabled: {
+    classification: "guarded",
+    objects: [
+      "layover_plan_stop_write()",
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    worksWithout: ["layover_plan_stop_write()"],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4477 the stops are read before one is written (routes/airport.ts).",
+  },
+  telegraph_history_bound_enabled: {
+    classification: "guarded",
+    objects: ["message_thread_members.trip_return_from_at", "post_media.deleted_at"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access. 4039 is unapplied in the committed production snapshot. Shared post-media access probes the withdrawal column before ownership, derivative or message/history authorization. The actual per-source read also fails closed after cached readiness. A mounted PostgreSQL test removes the column and proves owner signing refuses with both warm and cold readiness, issues no URL and retains the row; restoring the column restores normal access. This declaration records a guarded rollout gap, not deployed functionality; remove after verified application and snapshot refresh.",
+  },
+  telegraph_link_previews_enabled: {
+    classification: "guarded",
+    objects: ["message_thread_members.trip_return_from_at"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access.",
+  },
+  telegraph_structured_schemas_enabled: {
+    classification: "guarded",
+    objects: ["telegraph_add_coordination_step()", "message_thread_members.trip_return_from_at"],
+    worksWithout: ["telegraph_add_coordination_step()"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access. Without 4476 a step is written as any other message (threadEnvelopeWrites.ts).",
+  },
+  trip_flight_segments_enabled: {
+    classification: "guarded",
+    objects: [
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+  },
+  trip_kernel_enabled: {
+    classification: "guarded",
+    objects: [
+      "trip_legacy_role_change()", "trip_plan_item_audience_decided()",
+      "trip_apply_departure()",
+      "event_menu_kernel_add()",
+      "trip_invitation_response_once()",
+      "event_menu_legacy_add()",
+      "trip_confirm_reviewed_reservation()",
+      "trip_continuity_view()",
+      "trip_legacy_invitation_response()",
+      "trip_open_return_invite()", "trail_fare_pending_payers()", "discovery_menu_visits", "discovery_menu_visits.place_id", "event_menu_contexts", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms", "event_menu_source_terms.place_id", "admit_group_call()", "call_participants.join_id", "call_participants.join_id_required", "end_empty_group_call()",
+    ],
+    worksWithout: ["trip_legacy_role_change()", "trip_plan_item_audience_decided()"],
+    note: "Without 4440 the trip leave route withholds the leave action and refuses an unavailable departure. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up. lib/places/postPlace.ts asks the three menu tables (4260, 4265) before it deletes a post's place; an absent table holds nothing, so the answer is exact without them. An approved appeal that brings a rejected post back ends in lib/postReleaseEffects.ts, which asks for the post's place links (4375): without the table no post can have one, and the appeal is carried out (moderatorDecidesPost.db.test.ts). An event that is called off or left ends the seats in its voice room (lib/calls/eventCallDeparture.ts), which reads the seats of 4339: without them that read fails, nobody is taken out, the change of the event stands, and the sweep tries again (eventCallDeparture.test.ts). Rooms cannot be joined without 4339 either. Without 4473 a role is stored by a plain update that names the row it was decided on, and without 4474 the people of a plan are written after a look at the newest request (routes/trips.ts, server/trips/planItemAudience.ts).",
+  },
   ...Object.fromEntries(["intel_capture_quick_signal", "intel_claim_projection_crowd", "intel_limited_live", "intel_live_label_crowd", "live_places_enabled"].map(flag => [flag, {
     classification: "guarded" as const,
     objects: ["account_recovery_status()"],
@@ -304,11 +432,6 @@ export const KNOWN: Record<string, Known> = {
     objects: ["account_recovery_status()"],
     note: "The scanner currently reaches account_recovery_status through shared media access; strict per-viewer receipt checks deny when this function is absent. Extracting the enqueue-only entry point removed the indirect purge reference from this flag closure. The registry retains the independently required erasure dependency: 4041 is unapplied in the committed production snapshot. Shared derivative erasure requires the service-only postcard lifecycle readiness proof before the existing purge manifest; false, missing or unreadable protections refuse erasure. The manifest still checks permanent-deletion authority and exact source identity/version. Real PostgreSQL tests disable the retention trigger and prove refusal before the manifest with unchanged source/audit, then restore it and prove the authorized path. The registry also declares the readiness function. No flag change or rollout is implied; remove after verified application and snapshot refresh.",
   },
-  telegraph_history_bound_enabled: {
-    classification: "guarded",
-    objects: ["post_media.deleted_at"],
-    note: "4039 is unapplied in the committed production snapshot. Shared post-media access probes the withdrawal column before ownership, derivative or message/history authorization. The actual per-source read also fails closed after cached readiness. A mounted PostgreSQL test removes the column and proves owner signing refuses with both warm and cold readiness, issues no URL and retains the row; restoring the column restores normal access. This declaration records a guarded rollout gap, not deployed functionality; remove after verified application and snapshot refresh.",
-  },
   memory_kernel_enabled: {
     classification: "guarded",
     objects: ["insert_memory_media_item()"],
@@ -316,13 +439,14 @@ export const KNOWN: Record<string, Known> = {
   },
   telegraph_forwarding_enabled: {
     classification: "guarded",
-    objects: ["account_recovery_status()"],
-    note: "Forwarded attachment upload uses the common media upload guard and exact active-account snapshot. Missing or unreadable4040authority refuses before provider writes. This is a pending rollout dependency, not a deployed guarantee.",
+    objects: ["telegraph_forward_once()", "account_recovery_status()"],
+    worksWithout: ["telegraph_forward_once()"],
+    note: "Forwarded attachment upload uses the common media upload guard and exact active-account snapshot. Missing or unreadable4040authority refuses before provider writes. This is a pending rollout dependency, not a deployed guarantee. Without 4476 a message is forwarded as before, by telegraph_record_forward.",
   },
   media_canonical_enabled: {
     classification: "guarded",
-    objects: ["post_media.deleted_at", "postcard_canonical_lifecycle_ready()", "account_recovery_status()"],
-    note: "4038/4039 remain unapplied in the committed production snapshot. The4039source read on post_media.deleted_at fails closed before ownership or completion writes if the column is unavailable. Postcard capture completion invokes this service-only read-only lifecycle proof before canonical or Storage writes and refuses missing/false/malformed/unreadable results. The real PostgreSQL capture suite removes/disables/replaces the installed protections and proves refusal with zero effects. Other canonical writers retain their existing column guard. Remove only after verified migration application and snapshot refresh; this declaration is not rollout evidence.",
+    objects: ["renew_postcard_upload()", "post_media.deleted_at", "postcard_canonical_lifecycle_ready()", "account_recovery_status()"],
+    note: "4038/4039 remain unapplied in the committed production snapshot. The4039source read on post_media.deleted_at fails closed before ownership or completion writes if the column is unavailable. Postcard capture completion invokes this service-only read-only lifecycle proof before canonical or Storage writes and refuses missing/false/malformed/unreadable results. The real PostgreSQL capture suite removes/disables/replaces the installed protections and proves refusal with zero effects. Other canonical writers retain their existing column guard. Remove only after verified migration application and snapshot refresh; this declaration is not rollout evidence. Without renew_postcard_upload a resumable upload refuses to give out new addresses for its parts, so the sweep never removes a photo that is still on its way (PendingUploadSweep.ts).",
   },
   passport_memories_enabled: {
     classification: "guarded",
@@ -331,8 +455,100 @@ export const KNOWN: Record<string, Known> = {
   },
   rent_buddy_enabled: {
     classification: "guarded",
-    objects: ["rent_buddy_earnings_ledger.platform_fee_basis_points"],
-    note: "The November 9 snapshot records the marketplace enabled before 3601. The per-booking estimate resolves the fee schedule and probes both basis-point columns before any earnings entries or summary are written. Remove this entry when production provides 3601.",
+    objects: [
+      "rb_accumulate_booking_tip_once()",
+      "rab_approach()", "rab_assignment_unavailable()", "rab_attest_payer_reservation()", "rab_device_meetup()", "rab_elect_replacement()", "rab_late_rescues", "rab_late_rescues.arrival_by", "rab_late_rescues.offer_id", "rab_late_rescues.outcome", "rab_owner_action()", "rab_owner_reserve()", "rab_owner_review()", "rab_prestart_wait()", "rab_publish_from_source()", "rab_publish_rescue_route()", "rab_reconcile_owner_operation()", "rab_report_delay()", "rab_rescue_inbox()", "rab_shorten_rescue()", "rab_withdraw_unsubmitted()", "rab_attach_booking_addons()", "notification_dispatch_pending", "notification_dispatch_pending.claim_id", "notification_dispatch_pending.notification_id", "notification_dispatch_start()", "rab_accept_team_role()", "rab_answer_open_request()",
+      "rab_appointment_notices",
+      "rab_appointment_notices.id",
+      "rab_appointment_notices.lease",
+      "rab_appointment_notices.processed_at",
+      "rab_cash_search_queue()",
+      "rab_claim_appointment_notices()",
+      "rab_claim_rescue_finance()",
+      "rab_criteria_catalog",
+      "rab_criteria_catalog.active",
+      "rab_criteria_catalog.key",
+      "rab_criteria_catalog.label",
+      "rab_decide_booking_change()",
+      "rab_raise_booking_change()",
+      "rab_review_receipts()",
+      "rab_review_right()",
+      "rab_decide_segment()",
+      "rab_due_slot_watches()",
+      "rab_experience_editions",
+      "rab_experience_editions.buddy_id",
+      "rab_experience_editions.content",
+      "rab_experience_editions.edition",
+      "rab_experience_editions.series",
+      "rab_expire_late_rescues()",
+      "rab_expire_service_plans()",
+      "rab_inventory_batches",
+      "rab_inventory_batches.expires_at",
+      "rab_inventory_batches.issued_at",
+      "rab_inventory_batches.source_version",
+      "rab_inventory_batches.terms",
+      "rab_inventory_batches.terms_digest",
+      "rab_inventory_batches.viewer_id",
+      "rab_inventory_requests",
+      "rab_inventory_requests.meeting_label",
+      "rab_inventory_requests.terms",
+      "rab_inventory_requests.terms_digest",
+      "rab_inventory_requests.viewer_id",
+      "rab_inventory_requests.zone",
+      "rab_late_rescue_view()",
+      "rab_market_offer_terms()",
+      "rab_notify_slot()",
+      "rab_open_booking_chat()", "rab_open_gap()",
+      "rab_pilot_enrollments",
+      "rab_pilot_enrollments.arm",
+      "rab_pilot_enrollments.id",
+      "rab_pilot_enrollments.traveler",
+      "rab_plan_accept()",
+      "rab_plan_discard()",
+      "rab_plan_outgoing_agree()",
+      "rab_plan_view()",
+      "rab_publish_rescue_signals()",
+      "rab_purge_approach()",
+      "rab_radar_claim()",
+      "rab_radar_visible()",
+      "rab_read_inventory()",
+      "rab_read_party_fence()",
+      "rab_recovery_snapshot()",
+      "rab_release_due_reviews()",
+      "rab_reopen_gap()",
+      "rab_repair_trip_projection()",
+      "rab_request_flexible_times()",
+      "rab_review_effects_backlog()",
+      "rab_review_segment_correction()",
+      "rab_session_agenda()",
+      "rab_slot_watches",
+      "rab_slot_watches.buddy_id",
+      "rab_slot_watches.digest",
+      "rab_slot_watches.id",
+      "rab_slot_watches.notified_at",
+      "rab_slot_watches.starts_at",
+      "rab_slot_watches.viewer_id",
+      "rab_studio_edit()", "rab_suggest_booking_changes()",
+      "rab_watch_slot()",
+      "rent_buddy_bookings.rab_agenda_revision",
+      "rent_buddy_bookings.rab_assignment_ended_at",
+      "rent_buddy_bookings.rab_generation", "rent_buddy_bookings.rab_meeting_label",
+      "rent_buddy_bookings.rab_open_key",
+      "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_request_id",
+      "rent_buddy_bookings.rab_starts_at", "rent_buddy_bookings.rab_supersedes", "rent_buddy_bookings.rab_zone",
+      "rent_buddy_earnings_ledger.platform_fee_basis_points",
+      "rent_buddy_offers.rab_gap_plan",
+    ],
+    worksWithout: ["rb_accumulate_booking_tip_once()"],
+    note: "Rescue, approach, payer reservation, coordination and source publications (4207, 4212, 4217, 4218, 4232, 4287, 4306, 4316): these routes ask the switch since they begin something new. The service client refuses each function until its own migration receipt matches, as before; a reader or an ending beside them does not ask the switch and is refused the same way. rab_starts_at and rab_zone (4202): the search for the booking of an emergency alert (lib/rentBuddySessionNow.ts) asks for them, and when they are refused it reads again without them, by the date and the start time; an alert is stored either way, and the people of its booking are read the same way (readBookingPeople in lib/rentBuddySafetyAlerts.ts). rab_meeting_label (4202): a suggestion of another meeting place. Sending one already needs the 4202 columns of the answer window and the function of 4372; the list of suggestions reads the present place apart, and without it says only the suggested one; accepting one is refused by the database and the suggestion stays open. rab_request_id: read only after the database refused a replacement with prior_payment_reconciliation_required, which only 4204 and 4392 raise; both come after the column. notification_dispatch_*: 4362 is in the tree, not in the production capture. The service client checks its migration receipt first; without it the notice that tells administrators of a Buddy safety alert is not stored, which is logged as an error and repeated while the alert is open (services/notifications/buddySafetyAlertNotifier.ts), and the alert itself and the person's request are unaffected. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. The original 3601 earnings probe still guards estimates. Without 4483 a tip is added as before, by the function of 2330 (tipOnce in routes/rentABuddy.ts).",
+  },
+  trip_operational_projections_enabled: {
+    classification: "guarded",
+    objects: [
+      "discovery_menu_visits", "discovery_menu_visits.kind", "discovery_menu_visits.place_id", "event_menu_kernel_add()", "trip_cancel_reviewed_reservation()",
+      "trip_invitation_response_once()",
+    ],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. discovery_menu_visits (4265) is read only after the 4335 view answered; a refused read counts as nothing ever reviewed (ReviewedVenueHours.ts).",
   },
   // ── STRUCK OFF 2026-09-20: COMPASS_ENABLED ─────────────────────────────────
   //
@@ -536,18 +752,25 @@ export const KNOWN: Record<string, Known> = {
 
 
 
-
-
-
-
-
-
-
   /* layover_plans_enabled: struck off 2026-10-24: no longer in this state against the 20261024 production capture */
   /* safe_return_enabled: struck off 2026-10-24: no longer in this state against the 20261024 production capture */
-
-
-
+  // ── Added 2026-12-18: 4202, 4297, 4361, 4367, 4375 and 4377 are in the tree, not in production ──
+  COMPASS_ENABLED: { classification: "guarded", objects: ["compass_commit_memory()", "post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4367 and 4375 are in the tree, not in the production capture. The service client checks each migration receipt first: a Compass memory commit throws instead of reporting a save, and a post with links is refused before it is written." },
+  DISCOVERY_DIVERSITY_ENABLED: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  PORTAVA_PUBLISHER_BOOST_ENABLED: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links." },
+  media_neighborhood_only_mode_enabled: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char", "discovery_menu_visits", "discovery_menu_visits.place_id", "event_menu_contexts", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms", "event_menu_source_terms.place_id"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links. lib/places/postPlace.ts asks the three menu tables (4260, 4265) before it deletes a post's place; an absent table holds nothing, so the answer is exact without them." },
+  media_perspective_vantage_enabled: { classification: "guarded", objects: ["post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.event_id", "post_entity_mentions.place_id", "post_entity_mentions.post_id", "post_entity_mentions.start_char", "discovery_menu_visits", "discovery_menu_visits.place_id", "event_menu_contexts", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms", "event_menu_source_terms.place_id"], note: "4375 is in the tree, not in the production capture. The service client checks its migration receipt before the mention probe, insert or read: a post with links is refused before it is written, and a feed read keeps its ordinary text without links. lib/places/postPlace.ts asks the three menu tables (4260, 4265) before it deletes a post's place; an absent table holds nothing, so the answer is exact without them." },
+  discovery_trend_rediscovery_retest_enabled: { classification: "guarded", objects: ["rank_events.first_visible_at"], note: "4297 is in the tree, not in the production capture. The service client checks its migration receipt before the learning read; a refusal reports read_failed and moves no ranking." },
+  find_your_circle_enabled: { classification: "guarded", objects: ["rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at"], note: "4202 is in the tree, not in the production capture. The service client checks its migration receipt before Pulse reads the quote columns; a refusal drops only the booking cards." },
+  memory_public_feed_projection_enabled: { classification: "guarded", objects: ["memory_public_feed_scoped()"], note: "4377 is in the tree, not in the production capture. The service client checks its migration receipt before the place-scoped feed call; a refusal answers unavailable and never falls back to the unscoped feed." },
+  push_notifications_enabled: { classification: "guarded", objects: ["push_retry_queue.claim_nonce", "auth_sessions_ended()", "notification_devices.auth_session_at", "notification_devices.auth_session_id"], note: "4387 provides the retry claim and 4414 provides ended-session filtering. Verify both receipts before enabling push on this server." },
+  stories_enabled: { classification: "guarded", objects: ["publish_story()"], note: "The service client requires the 4410 checksum before publication. An unverified receipt returns 503 even for an older client. Cancellation is independently guarded and remains available when sharing is disabled." },
+  safe_return_live_share_enabled: {
+    classification: "guarded",
+    objects: ["safe_return_start_live_share()"],
+    note: "4452 adds keyed starts. Without its receipt the contacts route omits support. When the command is missing a first keyed request is refused and a recovery is unconfirmed. Neither falls back to an unkeyed start (safeReturnShareGrant.test.ts).",
+  },
+  safe_return_enabled: { classification: "guarded", objects: ["layover_safe_return_link_next()", "safe_return_start_live_share()", "rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at", "start_reviewed_safe_return()", "safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], worksWithout: ["layover_safe_return_link_next()"], note: "Without the matching 4452 receipt the contacts route omits receipt support. If the operation is missing a keyed start cannot report success. 4202, 4361 and 4413 are in the tree, not in the production capture. The service client checks each migration receipt first: Pulse drops only the booking cards, and a reviewed Safe Return start answers unavailable, never a retry as a legacy start. Without 4477 a layover has room for one link to a timer, and a link that was never used makes room for the next (LayoverSafeReturnService.ts)." }, safe_return_trusted_circle_alerts_enabled: { classification: "guarded", objects: ["safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], note: "4413 is in the tree, not in the production capture. Without its receipt the service client refuses the pending alert reads and writes, and each refusal is logged. The first alerts of a missed check-in are still sent; only the repeat after an interrupted delivery is missing until 4413 is applied." },
 };
 
 // ── Declared-by-a-migration ──────────────────────────────────────────────────
@@ -607,7 +830,10 @@ function main(): void {
     process.exitCode = 1;
     return;
   }
-  const snap = loadProductionSnapshot(SNAPSHOT);
+  const captured = loadProductionSnapshot(SNAPSHOT);
+  // These checksum-bound observations belong only to the committed capture.
+  // An explicit snapshot can describe a different database or a negative control.
+  const snap = process.env.FLAG_SCHEMA_SNAPSHOT ? captured : withCatalogEvidence(captured);
   const canon = buildCanonicalSchema(BASELINE, MIGRATION_DIRS);
   const fns = declaredFunctions();
   const declares = {
@@ -618,9 +844,11 @@ function main(): void {
   const declared = (ref: SchemaRef): boolean =>
     ref.kind === "function" ? declares.fn(ref.name)
       : ref.kind === "table" ? declares.table(ref.name)
-        : (isModelled(canon, ref.table!) ? hasColumn(canon, ref.table!, ref.name) : declares.table(ref.table!));
+        : (isModelled(canon, ref.table!)
+          ? hasColumn(canon, ref.table!, ref.name) || (!ref.writesColumn && canon.computedFields.get(ref.table!)?.has(ref.name) === true)
+          : declares.table(ref.table!));
 
-  const scan = scanFlagReads(SRC);
+  const scan = scanFlagReads(SRC, undefined, snap.flags);
   const findings = evaluateFlags(scan, snap, CAPABILITIES);
   const registry = evaluateRegistry(CAPABILITIES, snap, scan, declares, (rel) => {
     const p = join(SRC, rel);
@@ -673,18 +901,32 @@ function main(): void {
 
   const isClass = (r: (typeof rows)[number]) => r.unapplied.length > 0 && r.f.production === "on";
   const unguarded = rows.filter((r) => isClass(r) && !r.f.registered);
-  const guarded = rows.filter((r) => isClass(r) && r.f.registered);
+  const registered = rows.filter((r) => isClass(r) && r.f.registered);
+  const covered = (r: (typeof rows)[number]) => {
+    const req = CAPABILITIES[r.f.flag]!.requires;
+    const probes = new Set([...Object.keys(req.tables), ...requiredObjects(req)]);
+    return r.unapplied.every(ref => probes.has(ref.key) || KNOWN[r.f.flag]?.worksWithout?.includes(ref.key) && callersWorkWithout(ref, (file) => readFileSync(join(SRC, file.replace(/^src\//, "")), "utf8")));
+  };
+  const guarded = registered.filter(covered);
+  const partial = registered.filter(r => !covered(r));
   const latent = rows.filter((r) => r.unapplied.length > 0 && r.f.production !== "on");
   const undeclaredOnly = rows.filter((r) => r.unapplied.length === 0 && r.undeclared.length > 0);
 
   print(`UNGUARDED — flag ON in production, code names schema production lacks, no capability declared (${unguarded.length})`, unguarded, true);
   print(`GUARDED — same state, refused by lib/capability before the failing call (${guarded.length})`, guarded, true);
+  print(`PARTIAL COVERAGE — the registered capability does not cover every absent dependency (${partial.length})`, partial, true);
   print(`LATENT — schema absent, flag OFF or no row in production; one UPDATE away from UNGUARDED (${latent.length})`, latent, REPORT);
   if (REPORT) print(`UNDECLARED ONLY — objects no migration creates; check:schema-references territory (${undeclaredOnly.length})`, undeclaredOnly, true);
 
+  const guardedQueries = new Map(findings.flatMap(f => f.queryGuarded.map(ref => [ref.key, ref] as const)));
+  if (guardedQueries.size) {
+    console.log(`\nQUERY-GUARDED — absent objects refused at their own data access (${guardedQueries.size})`);
+    for (const ref of guardedQueries.values()) console.log(`  ${ref.key}  ${ref.queryGuard}  ${ref.file}:${ref.line}`);
+  }
+
   // ── Ratchet ───────────────────────────────────────────────────────────────
   const seenFlags = new Set<string>();
-  for (const r of [...unguarded, ...guarded]) {
+  for (const r of [...unguarded, ...registered]) {
     seenFlags.add(r.f.flag);
     const known = KNOWN[r.f.flag];
     const objs = r.unapplied.map((m) => m.key).sort();
@@ -702,6 +944,8 @@ function main(): void {
     const extra = objs.filter((o) => !known.objects.includes(o));
     const gone = known.objects.filter((o) => !objs.includes(o));
     if (extra.length) fail(`NEW OBJECT under ${r.f.flag}: ${extra.join(", ")} — the closure now names schema production lacks that KNOWN does not list.`);
+    if (!extra.length && partial.includes(r) && known.classification === "guarded")
+      fail(`INCOMPLETE GUARD: ${r.f.flag} has absent prerequisites outside its registered requirement.`);
     if (gone.length) fail(`STALE: KNOWN.${r.f.flag} lists ${gone.join(", ")} but that is no longer absent-and-referenced. Strike it.`);
   }
   for (const flag of Object.keys(KNOWN)) {
@@ -858,6 +1102,11 @@ function entriesAfterWatermark(
   }
 
   return late;
+}
+
+/** `worksWithout` for every file that calls the function for a flag: one that has another way says nothing about the others. */
+export function callersWorkWithout(ref: SchemaRef, read: (file: string) => string): boolean {
+  return ref.files.every((file) => worksWithout(read(file), ref.key));
 }
 
 // Consumers import KNOWN and the freshness guard without running the full CLI

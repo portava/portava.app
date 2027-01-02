@@ -88,4 +88,35 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
   })) as unknown as typeof window.matchMedia;
 }
 
-export {};
+// Component suites can load the real client with local fixture settings.
+// Stop its refresh timer before React Native's storage module is torn down.
+// Looking only at loaded modules avoids initializing auth in unrelated suites.
+import { afterAll, jest } from '@jest/globals';
+
+afterAll(async () => {
+  const loaded = require.cache[require.resolve('./lib/supabase.ts')];
+  // A lightweight test double may provide query methods only.
+  await loaded?.exports?.supabase?.auth?.stopAutoRefresh?.();
+});
+
+// Most suites render one page without a navigator. The library's
+// usePreventRemove() throws there; nothing can be left either, so it does
+// nothing. Inside a navigator it is the real one.
+jest.mock('@react-navigation/native', () => {
+  const library = jest.requireActual<typeof import('@react-navigation/native')>('@react-navigation/native');
+  const { useContext } = jest.requireActual<typeof import('react')>('react');
+  const usePreventRemove: typeof library.usePreventRemove = (...args) => {
+    if (useContext(library.NavigationRouteContext)) library.usePreventRemove(...args);
+  };
+  return { ...library, usePreventRemove };
+});
+
+// React Native's test setup makes performance.now() a mock, and a mock keeps a
+// record of every call. React asks for the time for each part of a screen it
+// draws, so a long file filled the 4 GB that Node allows and was stopped on
+// GitHub (messageTarget.component.test.tsx, 175,000 calls a test). This is the
+// same clock without the records; jest.spyOn(performance, 'now') works as before.
+if (jest.isMockFunction(globalThis.performance?.now)) {
+  const now = Date.now;
+  globalThis.performance.now = () => now();
+}

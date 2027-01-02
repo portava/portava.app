@@ -17,7 +17,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import type { IntentResult } from "./telegraphIntent.js";
 import { buildTripTelegraphProjection } from "../domain/trips/projections/TripTelegraphProjection.js";
 import {
@@ -109,24 +109,24 @@ export async function resolvePrivacyVerdict(
   threadId: string,
 ): Promise<TelegraphChatPrivacyVerdict> {
   // Load thread metadata
-  const { data: thread } = await client
+  const { data: thread, error: threadError } = await client
     .from("message_threads")
-    .select("id, thread_type, trip_id, circle_owner_id")
+    .select("id, thread_type, trip_id, circle_owner_id, is_e2ee")
     .eq("id", threadId)
     .maybeSingle();
 
-  if (!thread) {
+  if (threadError || !thread || thread.is_e2ee !== false) {
     return {
       canUseTripContext: false,
       canUseCircleContext: false,
       canUseAvailability: false,
       canShowRecommendation: false,
-      reason: "thread_not_found",
+      reason: !threadError && thread?.is_e2ee === true ? "encrypted" : "thread_not_found",
       tripId: null,
       circleOwnerId: null,
       tripDestination: null,
       threadType: "direct",
-      tripAttention: attentionNotConsulted(null, "the thread could not be read"),
+      tripAttention: attentionNotConsulted(null, "no confirmed plaintext thread"),
     };
   }
 
@@ -208,12 +208,12 @@ export async function resolvePrivacyVerdict(
     if (userId === circleOwnerId) {
       canUseCircleContext = true;
     } else {
-      const { data: cm } = await client
+      const { data: cm, error: cmErr } = await withoutBlockedMembers(client, { ownerId: circleOwnerId, memberId: userId }, client
         .from("circle_memberships")
         .select("other_id")
         .eq("user_id", circleOwnerId)
         .eq("other_id", userId)
-        .maybeSingle();
+        .maybeSingle()); if (cmErr) logger.warn({ err: cmErr, userId, threadId }, "telegraphChatSuggestions: circle membership unreadable — withholding, not refusing");
       canUseCircleContext = Boolean(cm);
     }
   }

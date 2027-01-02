@@ -1,7 +1,8 @@
 /**
  * Side-effect integration tests for DELETE /api/trips/:tripId/members/:userId
  *
- * The route is fire-and-forget for two post-removal operations:
+ * The removed member's own live share is stopped before the answer (tests 7 and 8).
+ * The route is fire-and-forget for two other post-removal operations:
  *   1. syncTripChatMembers  — sets left_at on the removed member's thread row
  *   2. revokeAccessForMember — strips the user from live-share allowed_member_ids
  *                              and logs an access_revoked event
@@ -21,7 +22,9 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
+import { gate } from "./helpers/crewStore.js";
 import tripsRouter from "../routes/trips.js";
+import { subscribe } from "../lib/telegraphEvents.js";
 
 // ── ID constants ──────────────────────────────────────────────────────────────
 
@@ -34,7 +37,7 @@ const SESSION_ID = "55555555-0000-0000-0000-000000000001";
 
 // ── State shape ───────────────────────────────────────────────────────────────
 
-interface TM       { trip_id: string; user_id: string; role: string }
+interface TM       { trip_id: string; user_id: string; role: string; status?: string }
 interface TripRow  { id: string; owner_id: string; title?: string; destination_city?: string }
 interface MThread  { id: string; thread_type: string; trip_id?: string; title?: string }
 interface MTMember { thread_id: string; user_id: string; role: string; left_at: string | null }
@@ -109,7 +112,7 @@ function makeFakeClient(state: State) {
       insert(row: any)            { _op = "insert"; _insertRow = Array.isArray(row) ? row[0] : row; return b; },
       update(patch: any)          { _op = "update"; _updatePayload = patch; return b; },
       delete()                    { _op = "delete"; return b; },
-      eq(col: string, val: any)   { filters.push((r: any) => r[col] === val); return b; },
+      eq(col: string, val: any)   { filters.push((r: any) => (Array.isArray(r[col]) ? `{${r[col].join(",")}}` : r[col]) === val); return b; }, // a list is compared as PostgREST writes it
       in(col: string, vals: any[]) { filters.push((r: any) => vals.includes(r[col])); return b; },
       gt(col: string, val: any)   { filters.push((r: any) => r[col] > val); return b; },
       lt(col: string, val: any)   { filters.push((r: any) => r[col] < val); return b; },
@@ -119,6 +122,12 @@ function makeFakeClient(state: State) {
         } else {
           filters.push((r: any) => r[col] === val);
         }
+        return b;
+      },
+      /** The two forms the end of a share uses: `col.eq.value` and `col.is.null`. */
+      or(text: string) {
+        const parts = text.split(",").map((part) => part.split("."));
+        filters.push((r: any) => parts.some(([col, op, val]) => (op === "is" ? r[col!] == null : r[col!] === val)));
         return b;
       },
       maybeSingle() { _singleMode = true; return resolveOne(); },
@@ -188,12 +197,12 @@ function makeFakeClient(state: State) {
 
 // ── Server / HTTP helpers ─────────────────────────────────────────────────────
 
-function makeApp(state: State) {
+function makeApp(state: State, onError: (message: string) => void = () => {}) {
   _setTestClient(makeFakeClient(state), true);
   const app = express();
   app.use(express.json());
   app.use((req: any, _res: any, next: any) => {
-    req.log = { error: () => {}, info: () => {}, warn: () => {} };
+    req.log = { error: (_context: unknown, message: string) => onError(message), info: () => {}, warn: () => {} };
     next();
   });
   app.use("/api", tripsRouter);
@@ -202,8 +211,9 @@ function makeApp(state: State) {
 
 interface TestServer { port: number; state: State; close: () => Promise<void> }
 
-async function startServer(state: State): Promise<TestServer> {
-  const app = makeApp(state);
+const startServer = (state: State) => listen(makeApp(state), state);
+
+async function listen(app: ReturnType<typeof express>, state: State): Promise<TestServer> {
   return new Promise((resolve, reject) => {
     const srv = createServer(app);
     srv.listen(0, "127.0.0.1", () => {
@@ -349,5 +359,120 @@ describe("DELETE /api/trips/:tripId/members/:userId — side effects", () => {
     assert.equal(s.trip_crew_location_events.length, 0, "no location events should be logged on 404");
 
     await close();
+  });
+
+  const share = (id: string, trip: string, user: string): LiveSession => ({ id, trip_id: trip, user_id: user, status: "active", allowed_member_ids: [ALICE_ID] });
+
+  it("7. the removed member's own live share is stopped before the answer; nobody else's, and none on another trip", async () => {
+    const s = baseState();
+    s.trip_crew_location_sessions[0]!.allowed_member_ids.push(CAROL_ID); s.trip_crew_location_sessions.push(share("bobs", TRIP_ID, BOB_ID), share("bobs-elsewhere", "another-trip", BOB_ID)); // with Bob alone on it, Alice's would end too
+    // The write that ends the share is held back: the answer has to wait for it.
+    const real = makeFakeClient(s), held = gate(), reached = gate();
+    const app = makeApp(s);
+    _setTestClient({ ...real, from: (table: string) => {
+      const b = real.from(table), update = b.update;
+      if (table === "trip_crew_location_sessions") b.update = (patch: any) => {
+        update(patch);
+        const run = b.then;
+        if (patch.status === "stopped") b.then = (yes: any, no: any) => { reached.open(); return held.opened.then(() => new Promise((ok, bad) => run(ok, bad))).then(yes, no); };
+        return b;
+      };
+      return b;
+    } }, true);
+    const { port, close } = await listen(app, s);
+
+    let answered = false;
+    const asked = del(port, `/api/trips/${TRIP_ID}/members/${BOB_ID}`, "alice-tok").then((answer) => { answered = true; return answer; });
+    await reached.opened;
+    await new Promise((later) => setTimeout(later, 150));
+    assert.equal(answered, false, "the removal is not answered while the share still runs");
+    held.open();
+    const r = await asked;
+    assert.equal(r.status, 200);
+    assert.deepEqual(s.trip_crew_location_sessions.map((one) => [one.id, one.status]),
+      [[SESSION_ID, "active"], ["bobs", "stopped"], ["bobs-elsewhere", "active"]]);
+
+    await close();
+  });
+
+  it("8. a share that could not be stopped does not fail the removal, and is logged", async () => {
+    for (const how of ["resolves with an error", "throws"]) {
+      const s = baseState(), logged: string[] = [];
+      s.trip_crew_location_sessions.push(share("bobs", TRIP_ID, BOB_ID));
+      const app = makeApp(s, (message) => logged.push(message));
+      const real = makeFakeClient(s);
+      _setTestClient({ ...real, from: (table: string) => {
+        const b = real.from(table);
+        if (table === "trip_crew_location_sessions") b.update = () => {
+          if (how === "throws") throw new Error("no connection");
+          const failed: any = { eq: () => failed, or: () => failed, select: () => failed, then: (ok: any) => Promise.resolve({ data: null, error: { message: "no connection" } }).then(ok) };
+          return failed;
+        };
+        return b;
+      } }, true);
+      const { port, close } = await listen(app, s);
+
+      const r = await del(port, `/api/trips/${TRIP_ID}/members/${BOB_ID}`, "alice-tok");
+      assert.equal(r.status, 200, how);
+      assert.equal(r.body.status, "removed");
+      assert.equal(s.trip_members.some((m) => m.user_id === BOB_ID), false);
+      assert.ok(logged.includes("removed from the trip, but their own live share was not stopped"), `${how}: ${logged.join(" | ")}`);
+
+      await flushMicrotasks();
+      await close();
+    }
+  });
+
+  /**
+   * Who hears that Bob is out of the trip's chat when `token` removes him, `times` times. `atRemoval`: what else happens
+   * with the row of the membership (the database closes his place in the chat in the same transaction). `unread`: this
+   * table gives no answer, from the start or from the removal on.
+   */
+  async function told(o: { change?: (s: State) => void; atRemoval?: (s: State) => void; unread?: { table: string; from: "start" | "removal" }; token?: string; times?: number } = {}) {
+    const s = baseState(), heard: string[] = [], statuses: number[] = [];
+    s.trip_members.push({ trip_id: TRIP_ID, user_id: CAROL_ID, role: "member", status: "accepted" });
+    s.message_thread_members.push({ thread_id: THREAD_ID, user_id: CAROL_ID, role: "member", left_at: null });
+    s.message_thread_members[0]!.role = "admin";
+    o.change?.(s);
+    const app = makeApp(s), real = makeFakeClient(s);
+    let removed = false;
+    _setTestClient({ ...real, from: (table: string) => {
+      const b = real.from(table), erase = b.delete;
+      if (table === "trip_members") b.delete = () => { erase(); const run = b.then; b.then = (yes: any, no: any) => { removed = true; o.atRemoval?.(s); return run(yes, no); }; return b; };
+      if (table === o.unread?.table && (o.unread.from === "start" || removed)) {
+        const none = { data: null, error: { code: "57014", message: "no answer" } };
+        b.maybeSingle = async () => none; b.then = (yes: any, no: any) => Promise.resolve(none).then(yes, no);
+      }
+      return b;
+    } }, true);
+    const { port, close } = await listen(app, s);
+    const stops = Object.entries({ alice: ALICE_ID, bob: BOB_ID, carol: CAROL_ID }).map(([name, id]) => subscribe(id, (e) => {
+      if (e.type === "member.left") heard.push(`${name} ${e.threadId === THREAD_ID && e.payload?.userId === BOB_ID && !s.trip_members.some((m) => m.user_id === BOB_ID)}`);
+    }));
+    for (let n = 0; n < (o.times ?? 1); n++) statuses.push((await del(port, `/api/trips/${TRIP_ID}/members/${BOB_ID}`, o.token ?? "alice-tok")).status);
+    await new Promise((later) => setTimeout(later, 30));
+    for (const stop of stops) stop();
+    await close();
+    return { statuses, heard: heard.sort() };
+  }
+  const EVERYBODY = ["alice true", "bob true", "carol true"];
+  const closed = (s: State) => { s.message_thread_members.find((m) => m.user_id === BOB_ID)!.left_at = "2026-12-01T00:00:00Z"; };
+
+  it("9. the open phones of the removed person and of those still in the chat are told once, whoever closed the place", async () => {
+    assert.deepEqual(await told(), { statuses: [200], heard: EVERYBODY }, "closed by the sync");
+    assert.deepEqual(await told({ atRemoval: closed }), { statuses: [200], heard: EVERYBODY }, "closed by the database");
+    assert.deepEqual(await told({ atRemoval: closed, unread: { table: "trips", from: "removal" } }), { statuses: [200], heard: ["bob true"] }, "notify the removed person, but no other phone while the roster cannot be confirmed");
+    assert.deepEqual(await told({ times: 2 }), { statuses: [200, 404], heard: EVERYBODY }, "a second removal");
+  });
+
+  it("10. nobody is told of a place that was not open, or that is still open", async () => {
+    assert.deepEqual(await told({ change: closed }), { statuses: [200], heard: [] }, "they had left the chat before");
+    assert.deepEqual(await told({ change: (s) => { s.message_threads = []; s.message_thread_members = []; } }), { statuses: [200], heard: [] }, "the trip had no chat");
+    assert.deepEqual(await told({ token: "carol-tok" }), { statuses: [403], heard: [] }, "refused");
+    assert.deepEqual(await told({ unread: { table: "trips", from: "removal" } }), { statuses: [200], heard: [] }, "the sync fails, so the place is still open");
+  });
+
+  it("11. a chat that cannot be read does not stop the removal", async () => {
+    for (const table of ["message_threads", "message_thread_members"]) assert.deepEqual(await told({ unread: { table, from: "start" } }), { statuses: [200], heard: [] }, table);
   });
 });

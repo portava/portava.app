@@ -13,12 +13,11 @@
  * shown on the row and the row stays.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, Text, TextInput, View } from 'react-native';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RefreshControl, Text } from 'react-native';
 import { router } from 'expo-router';
+import { Check, Flag, X } from 'lucide-react-native';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   listPendingGems,
   listReportedGems,
@@ -27,14 +26,10 @@ import {
   type PendingGem,
   type ReportedGem,
 } from '../../src/services/adminConsole';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts';
 import {
-  AdminButton,
-  AdminEmpty,
-  AdminError,
-  AdminHeader,
-  AdminLoading,
-  adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+  AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminField, AdminFilters, AdminLoading, AdminRecord, AdminScroll, StatusWord, adminLook, inWords,
+} from '../../src/components/admin/AdminKit'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
 
 type Tab = 'pending' | 'reported';
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: T[] };
@@ -44,7 +39,6 @@ function place(g: { city: string | null; country: string | null }): string {
 }
 
 export default function AdminHiddenGemsScreen() {
-  const insets = useSafeAreaInsets();
   const { isAuthed, loading: sessionLoading } = useSession();
   useRequireAdmin();
 
@@ -64,11 +58,11 @@ export default function AdminHiddenGemsScreen() {
     if (which === 'pending') {
       setPending({ state: 'loading' });
       const r = await listPendingGems();
-      setPending(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+      setPending(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The Hidden Gems could not be loaded.') });
     } else {
       setReported({ state: 'loading' });
       const r = await listReportedGems();
-      setReported(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+      setReported(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The reported Hidden Gems could not be loaded.') });
     }
   }, []);
 
@@ -88,7 +82,7 @@ export default function AdminHiddenGemsScreen() {
     const r = await run();
     setBusyId(null);
     if (!r.ok) {
-      setRowError((e) => ({ ...e, [id]: (r as { error?: string }).error ?? 'The decision was not recorded.' }));
+      setRowError((e) => ({ ...e, [id]: staffErrorCopy((r as { error?: string }).error, 'The decision was not recorded.') }));
       return;
     }
     // Recorded on the server: only now does the row leave its queue.
@@ -99,16 +93,14 @@ export default function AdminHiddenGemsScreen() {
   const current = tab === 'pending' ? pending : reported;
 
   return (
-    <View style={[a.screen, { paddingTop: insets.top }]}>
-      <AdminHeader title="Hidden gem review" subtitle="Approve submitted gems and resolve reports" />
-      <View style={a.tabs}>
-        <AdminButton label="Pending" tone={tab === 'pending' ? 'primary' : 'neutral'} onPress={() => setTab('pending')} testID="gems-tab-pending" />
-        <AdminButton label="Reported" tone={tab === 'reported' ? 'primary' : 'neutral'} onPress={() => setTab('reported')} testID="gems-tab-reported" />
-      </View>
-      <KeyboardSafeView
-        contentContainerStyle={a.body}
-        scrollViewProps={{ refreshControl: <RefreshControl refreshing={refreshing} onRefresh={onRefresh} /> }}
-      >
+    <ConsolePage
+      title="Hidden gem review" subtitle="Approve submitted gems and resolve reports"
+      top={<AdminFilters value={tab} onChange={setTab} choices={[
+        { key: 'pending', label: 'Pending', testID: 'gems-tab-pending' },
+        { key: 'reported', label: 'Reported', testID: 'gems-tab-reported' },
+      ]} />}
+    >
+      <AdminScroll refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         {current.state === 'loading' && <AdminLoading testID="gems-loading" />}
         {current.state === 'error' && (
           <AdminError message={`Couldn't load the ${tab} queue: ${current.message}`} onRetry={() => void load(tab)} testID="gems-error" />
@@ -118,42 +110,51 @@ export default function AdminHiddenGemsScreen() {
         )}
 
         {tab === 'pending' && pending.state === 'ready' && pending.rows.map((g) => (
-          <View key={g.id} style={a.card} testID={`gem-pending-${g.id}`}>
-            <Text style={a.cardTitle}>{g.name}</Text>
-            <Text style={a.meta}>{[g.category, place(g)].filter(Boolean).join(' · ')}</Text>
-            <Text style={a.meta}>Submitted {new Date(g.created_at).toLocaleDateString()}{g.sensitivity_level ? ` · sensitivity ${g.sensitivity_level}` : ''}</Text>
-            <TextInput
-              style={a.input}
+          <AdminRecord
+            key={g.id} testID={`gem-pending-${g.id}`} title={g.name} status={<StatusWord state="pending" label="Waits for review" />}
+            side={<AdminFacts facts={[
+              ['Place', place(g)],
+              g.category && ['Category', inWords(g.category)],
+              g.sensitivity_level && ['Sensitivity', inWords(String(g.sensitivity_level))],
+              ['Submitted', dayOnly(g.created_at)],
+            ]} />}
+            decision={<>
+            <AdminField
+              label="Note"
               placeholder="Note (optional, kept with the decision)"
               value={notes[g.id] ?? ''}
               onChangeText={(v) => setNotes((n) => ({ ...n, [g.id]: v }))}
               maxLength={500}
               accessibilityLabel={`Note for ${g.name}`}
             />
-            <View style={a.row}>
-              <AdminButton label="Approve" tone="primary" disabled={busyId === g.id} testID={`gem-approve-${g.id}`}
+            <AdminActions>
+              <AdminButton label="Approve" accessibilityLabel={`Approve ${g.name}`} tone="primary" icon={Check} disabled={busyId === g.id} testID={`gem-approve-${g.id}`}
                 onPress={() => void act(g.id, () => verifyGem(g.id, 'approved', notes[g.id]), 'pending')} />
-              <AdminButton label="Reject" tone="danger" disabled={busyId === g.id} testID={`gem-reject-${g.id}`}
+              <AdminButton label="Reject" accessibilityLabel={`Reject ${g.name}`} tone="danger" icon={X} disabled={busyId === g.id} testID={`gem-reject-${g.id}`}
                 onPress={() => void act(g.id, () => verifyGem(g.id, 'rejected', notes[g.id]), 'pending')} />
-            </View>
-            {!!rowError[g.id] && <Text style={a.formError} accessibilityRole="alert">Not recorded: {rowError[g.id]}</Text>}
-          </View>
+            </AdminActions>
+            {!!rowError[g.id] && <Text style={adminLook.error} accessibilityRole="alert">Not recorded: {rowError[g.id]}</Text>}
+            </>}
+          />
         ))}
 
         {tab === 'reported' && reported.state === 'ready' && reported.rows.map((g) => (
-          <View key={g.id} style={a.card} testID={`gem-reported-${g.id}`}>
-            <Text style={a.cardTitle}>{g.name}</Text>
-            <Text style={a.meta}>{place(g)} · {g.report_count} report{g.report_count === 1 ? '' : 's'} · {g.status}</Text>
-            <View style={a.row}>
-              <AdminButton label="Uphold (hide gem)" tone="danger" disabled={busyId === g.id} testID={`gem-uphold-${g.id}`}
+          <AdminRecord
+            key={g.id} testID={`gem-reported-${g.id}`} title={g.name}
+            status={<StatusWord tone="bad" icon={Flag} label={`${g.report_count} report${g.report_count === 1 ? '' : 's'}`} />}
+            side={<AdminFacts facts={[['Place', place(g)], ['Status', inWords(g.status)]]} />}
+            decision={<>
+            <AdminActions>
+              <AdminButton label="Uphold (hide gem)" accessibilityLabel={`Uphold (hide gem) ${g.name}`} tone="danger" disabled={busyId === g.id} testID={`gem-uphold-${g.id}`}
                 onPress={() => void act(g.id, () => resolveGemReports(g.id, 'upheld'), 'reported')} />
-              <AdminButton label="Dismiss reports" disabled={busyId === g.id} testID={`gem-dismiss-${g.id}`}
+              <AdminButton label="Dismiss reports" accessibilityLabel={`Dismiss reports of ${g.name}`} disabled={busyId === g.id} testID={`gem-dismiss-${g.id}`}
                 onPress={() => void act(g.id, () => resolveGemReports(g.id, 'dismissed'), 'reported')} />
-            </View>
-            {!!rowError[g.id] && <Text style={a.formError} accessibilityRole="alert">Not recorded: {rowError[g.id]}</Text>}
-          </View>
+            </AdminActions>
+            {!!rowError[g.id] && <Text style={adminLook.error} accessibilityRole="alert">Not recorded: {rowError[g.id]}</Text>}
+            </>}
+          />
         ))}
-      </KeyboardSafeView>
-    </View>
+      </AdminScroll>
+    </ConsolePage>
   );
 }

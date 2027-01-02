@@ -173,7 +173,9 @@ describe("TR119 — GET /trips/:tripId for a non-member of a public trip that ha
     assert.equal(r.body.isPrivate, true);
     assert.equal(r.body.startDate, null); assert.equal(r.body.endDate, null);
     assert.equal(r.body.datesWithheld, "future_absence");
-    assert.equal("ownerId" in r.body, false);
+    // A signed-in visitor to an open trip is told who organises it (toVisitorTripView), and no more than that.
+    assert.equal(r.body.visitorView, true); assert.equal(r.body.ownerId, ROW.owner_id);
+    assert.deepEqual(Object.keys(r.body).filter((k) => /owner|member|note/i.test(k)).sort(), ["ownerDisplayName", "ownerHandle", "ownerId"]);
   });
   it("flag off: the dates are on the preview exactly as before, and no datesWithheld key", async () => {
     _setTestClient(makeClient(false) as any, true);

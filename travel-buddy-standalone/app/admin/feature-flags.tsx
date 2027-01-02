@@ -6,169 +6,97 @@
  * from GET /api/admin/feature-flags/:flag/history.
  * Requires admin role (enforced server-side by requireAdmin middleware).
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Modal,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, RefreshControl, Text, View } from 'react-native';
+import { SavingSwitch } from '../../src/components/ui/SavingSwitch.tsx';
 import { router } from 'expo-router';
-import { ArrowLeft, ChevronRight, Clock, Search, X } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowRight, History, OctagonAlert } from 'lucide-react-native';
 import { adminGet, adminPatch } from '../../src/services/adminApi';
 import { useSession } from '../../src/context/SessionContext';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
-import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import {
-  applyOptimisticToggle,
+  AdminChecking, AdminEmpty, AdminError, AdminLoading, AdminNotice, AdminPage, AdminRow, AdminSearch, AdminSheet, StatusWord, adminLook, switchLook,
+} from '../../src/components/admin/AdminKit';
+import { brand } from '../../src/theme/brand';
+import {
+  resolveAdminGate,
   applyToggleResult,
   applyLoadResult,
   applyHistoryLoadResult,
   getActiveKillSwitches,
 } from '../../src/screens/admin/featureFlags.machine';
 import { KILL_SWITCH_LABELS } from '../../src/constants/killSwitches';
-import type { FeatureFlag, FlagHistoryEntry } from '../../src/screens/admin/featureFlags.machine';
+import type { FeatureFlag, FlagHistoryEntry } from '../../src/screens/admin/featureFlags.machine'; import { spokenValue } from '../../src/lib/spokenValue.ts'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatDateTime(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) +
-    ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
 // ── Flag history bottom sheet ─────────────────────────────────────────────────
 
-function EnabledPill({ value }: { value: boolean }) {
-  return (
-    <View style={[sh.pill, value ? sh.pillOn : sh.pillOff]}>
-      <Text style={[sh.pillText, value ? sh.pillTextOn : sh.pillTextOff]}>
-        {value ? 'ON' : 'OFF'}
-      </Text>
-    </View>
-  );
-}
+const OnOff = ({ value }: { value: boolean }) => <StatusWord tone={value ? 'good' : 'off'} label={value ? 'On' : 'Off'} />;
 
 function HistoryEntry({ entry }: { entry: FlagHistoryEntry }) {
   return (
-    <View style={sh.entry}>
-      <View style={sh.entryHeader}>
-        <Clock size={13} color={color.faint} />
-        <Text style={sh.entryTime}>{formatDateTime(entry.changed_at)}</Text>
-        {!!entry.changed_by_name && (
-          <Text style={sh.entryActor} numberOfLines={1}>· {entry.changed_by_name}</Text>
-        )}
-      </View>
-      <View style={sh.pillRow}>
-        <EnabledPill value={entry.old_enabled} />
-        <Text style={sh.arrow}>→</Text>
-        <EnabledPill value={entry.new_enabled} />
-      </View>
-    </View>
+    <AdminRow
+      title={<View style={look.change}>
+        <OnOff value={entry.old_enabled} />
+        <ArrowRight size={17} color={brand.secondary} strokeWidth={2.4} />
+        <OnOff value={entry.new_enabled} />
+      </View>}
+      sub={`${formatDateTime(entry.changed_at)}${entry.changed_by_name ? ` · ${entry.changed_by_name}` : ''}`}
+    />
   );
 }
 
 function FlagHistorySheet({
-  flagName,
-  visible,
-  onClose,
+  flagName, operator, onDenied, onClose,
 }: {
-  flagName: string | null;
-  visible: boolean;
+  flagName: string;
+  operator: MessagingOwnerRequest;
+  onDenied: () => void;
   onClose: () => void;
 }) {
-  const insets = useSafeAreaInsets();
+  const revision = useRef(0);
+  React.useLayoutEffect(() => () => { revision.current++; }, []);
   const [loading, setLoading] = useState(false);
   const [entries, setEntries] = useState<FlagHistoryEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (flag: string) => {
+  const load = useCallback(async () => {
+    const ticket = ++revision.current;
+    const isCurrent = () => revision.current === ticket && operator.isCurrent();
     setLoading(true);
     setError(null);
     const res = await adminGet<{ flag: string; history: FlagHistoryEntry[] }>(
-      `/api/admin/feature-flags/${encodeURIComponent(flag)}/history`,
+      `/api/admin/feature-flags/${encodeURIComponent(flagName)}/history`,
+      { session: { owner: operator, isCurrent }, treat403AsForbidden: true },
     );
-    const { entries: loaded, error: loadError } = applyHistoryLoadResult(res);
-    setEntries(loaded);
-    setError(loadError);
+    if (!isCurrent()) return;
+    if (!res.ok && (res.denied || res.error === 'forbidden')) { onDenied(); return; }
+    const verified = res.ok && res.data?.flag === flagName && Array.isArray(res.data.history)
+      && res.data.history.every(row => row?.flag === flagName);
+    const result = applyHistoryLoadResult(verified ? res : { ok:false, error:'Could not verify flag history.' });
+    setEntries(result.entries);
+    setError(result.error);
     setLoading(false);
-  }, []);
+  }, [operator, flagName, onDenied]);
 
-  useEffect(() => {
-    if (visible && flagName) {
-      load(flagName);
-    } else if (!visible) {
-      setEntries([]);
-      setError(null);
-    }
-  }, [visible, flagName, load]);
+  useEffect(() => { void load(); }, [load]);
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
-      <Pressable style={sh.backdrop} onPress={onClose} />
-      <View style={[sh.sheet, { paddingBottom: insets.bottom + space.md }]}>
-        {/* Header */}
-        <View style={sh.header}>
-          <View style={sh.headerLeft}>
-            <Text style={sh.title}>Change History</Text>
-            {!!flagName && (
-              <Text style={sh.subtitle} numberOfLines={1}>{flagName}</Text>
-            )}
-          </View>
-          <Pressable onPress={onClose} hitSlop={10} style={sh.closeBtn}>
-            <X size={20} color={color.ink} />
-          </Pressable>
-        </View>
-
-        {/* Body */}
-        {loading ? (
-          <View style={sh.center}>
-            <ActivityIndicator color={color.signal} />
-          </View>
-        ) : error ? (
-          <View
-            style={sh.center}
-            testID="flag-history-error"
-            accessibilityRole="alert"
-            accessibilityLiveRegion="assertive"
-          >
-            <Text style={sh.errorText}>{error}</Text>
-            {!!flagName && (
-              <Pressable style={sh.retryBtn} onPress={() => load(flagName)}>
-                <Text style={sh.retryText}>Retry</Text>
-              </Pressable>
-            )}
-          </View>
-        ) : entries.length === 0 ? (
-          <View style={sh.center}>
-            <Text style={sh.empty}>No changes recorded yet.</Text>
-            <Text style={sh.emptyHint}>History is written the first time a flag is toggled.</Text>
-          </View>
-        ) : (
-          <FlatList
-            data={entries}
-            keyExtractor={(e) => e.id}
-            renderItem={({ item }) => <HistoryEntry entry={item} />}
-            contentContainerStyle={sh.list}
-            showsVerticalScrollIndicator={false}
-          />
-        )}
-      </View>
-    </Modal>
+    <AdminSheet visible title="Change history" subtitle={flagName || undefined} closeLabel="Close flag history" onClose={onClose}>
+      {loading ? <AdminLoading label="Loading the history" rows={3} />
+        : error ? <AdminError title="The history could not be loaded" message={error} testID="flag-history-error" retryLabel="Retry" onRetry={flagName ? () => void load() : undefined} />
+        : entries.length === 0 ? <AdminEmpty icon={History} message="No changes recorded yet." detail="History is written the first time a flag is toggled." />
+        : <View>{entries.map((entry) => <HistoryEntry key={entry.id} entry={entry} />)}</View>}
+    </AdminSheet>
   );
 }
 
@@ -178,48 +106,47 @@ function FlagRow({
   item,
   onToggle,
   toggling,
+  disabled,
   onViewHistory,
 }: {
   item: FeatureFlag;
   onToggle: (flag: string, enabled: boolean) => void;
   toggling: boolean;
+  disabled: boolean;
   onViewHistory: (flag: string) => void;
 }) {
   const lc = item.last_change;
   return (
-    <Pressable
-      style={({ pressed }) => [s.row, pressed && { opacity: 0.85 }]}
-      onPress={() => onViewHistory(item.flag)}
-      accessibilityLabel={`View history for ${item.flag}`}
-      accessibilityRole="button"
-    >
-      <View style={s.rowText}>
-        <Text style={s.flagName} numberOfLines={1}>{item.flag}</Text>
+    <AdminRow
+      title={item.flag} onPress={() => onViewHistory(item.flag)}
+      accessibilityLabel={`View history for ${item.flag}`} accessibilityValue={spokenValue([item.description, lc ? `Changed ${lc.changed_by_name ? `by ${lc.changed_by_name}, ` : ''}${formatDateTime(lc.changed_at)}` : item.updated_at && `Updated ${dayOnly(item.updated_at)}`].filter(Boolean).join(', '))}
+      sub={<>
         {!!item.description && (
-          <Text style={s.flagDesc} numberOfLines={2}>{item.description}</Text>
+          <Text style={look.what} numberOfLines={2}>{item.description}</Text>
         )}
         {lc ? (
-          <Text style={s.flagDate}>
+          <Text style={adminLook.meta}>
             {lc.changed_by_name ? `${lc.changed_by_name} · ` : ''}
             {formatDateTime(lc.changed_at)}
           </Text>
         ) : !!item.updated_at && (
-          <Text style={s.flagDate}>
-            Updated {new Date(item.updated_at).toLocaleDateString()}
+          <Text style={adminLook.meta}>
+            Updated {dayOnly(item.updated_at)}
           </Text>
         )}
-      </View>
-      <View style={s.rowRight}>
-        <Switch
+      </>}
+      right={<View style={look.state}>
+        <SavingSwitch
+          accessibilityLabel={item.flag}
+          accessibilityState={{ checked: item.enabled, disabled }} busy={toggling}
           value={item.enabled}
           onValueChange={(v) => onToggle(item.flag, v)}
-          disabled={toggling}
-          trackColor={{ false: color.haze, true: color.signal }}
-          thumbColor="#fff"
+          disabled={disabled}
+          {...switchLook}
         />
-        <ChevronRight size={16} color={color.faint} />
-      </View>
-    </Pressable>
+        <Text style={[look.word, item.enabled && look.on]}>{item.enabled ? 'On' : 'Off'}</Text>
+      </View>}
+    />
   );
 }
 
@@ -228,28 +155,36 @@ function FlagRow({
 function KillSwitchBanner({ activeFlags }: { activeFlags: string[] }) {
   if (activeFlags.length === 0) return null;
   return (
-    <View style={s.killBanner}>
-      <Text style={s.killBannerTitle}>
-        {activeFlags.length === 1 ? '⚠ Kill switch active' : `⚠ ${activeFlags.length} kill switches active`}
-      </Text>
+    <AdminNotice tone="stop" icon={OctagonAlert} title={activeFlags.length === 1 ? 'Kill switch active' : `${activeFlags.length} kill switches active`}>
       {activeFlags.map((flag) => (
-        <Text key={flag} style={s.killBannerItem}>· {KILL_SWITCH_LABELS[flag] ?? flag}</Text>
+        <Text key={flag} style={look.kill}>{KILL_SWITCH_LABELS[flag] ?? flag}</Text>
       ))}
-    </View>
+    </AdminNotice>
   );
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function FeatureFlagsScreen() {
-  const insets = useSafeAreaInsets();
-  const { isAuthed, loading: sessionLoading } = useSession();
-  useRequireAdmin();
+  'use no memo'; const { isAuthed, role, userId } = useSession();
+  const adminLoading = useRequireAdmin();
+  const scope = usePrivateSurfaceKey();
+  const gate = resolveAdminGate({ adminLoading, isAuthed, role });
+  if (gate === 'pending') return <AdminChecking />;
+  if (gate !== 'allow') return null;
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || owner.ownerId !== userId) return <AdminPage title="Feature flags" onBack={() => router.replace('/admin/console' as never)}>
+    <AdminError title="Not verified" message="Reopen feature flags to verify your sign-in." />
+  </AdminPage>;
+  return <FlagList key={scope} initialOwner={owner} />;
+}
 
-  useEffect(() => {
-    if (!sessionLoading && !isAuthed) { router.replace('/(auth)/sign-in' as any); }
-  }, [isAuthed, sessionLoading]);
-
+function FlagList({ initialOwner }: { initialOwner: MessagingOwnerRequest }) {
+  const [operator] = useState(initialOwner);
+  const revision = useRef(0);
+  const active = useRef(false);
+  const writing = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [flags, setFlags]           = useState<FeatureFlag[]>([]);
   const [loading, setLoading]       = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -262,48 +197,86 @@ export default function FeatureFlagsScreen() {
   // Search / filter state
   const [query, setQuery] = useState('');
 
+  const clearList = useCallback((message: string | null) => {
+    revision.current++;
+    writing.current = false;
+    setTogglingFlag(null);
+    setHistoryFlag(null);
+    setFlags([]);
+    setQuery('');
+    setError(message);
+    setLoading(!message);
+    setRefreshing(false);
+    setNotice(null);
+  }, []);
+
+  const onDenied = useCallback(() => clearList('Admin access could not be verified.'), [clearList]);
+
   const load = useCallback(async (silent = false) => {
+    if (!active.current || !operator.isCurrent()) return;
+    const ticket = ++revision.current;
+    const isCurrent = () => active.current && operator.isCurrent() && revision.current === ticket;
     if (!silent) setLoading(true);
     setError(null);
-    const res = await adminGet<{ flags: FeatureFlag[] }>('/api/admin/feature-flags');
+    const res = await adminGet<{ flags: FeatureFlag[] }>('/api/admin/feature-flags', {
+      session: {owner:operator, isCurrent}, treat403AsForbidden:true,
+    });
+    if (!isCurrent()) return;
+    if (!res.ok && (res.denied || res.error === 'forbidden')) { onDenied(); return; }
     const { flags: loaded, error: loadError } = applyLoadResult(res);
-    if (loaded !== null) {
-      setFlags(loaded);
-    } else {
-      setError(loadError);
+    const names = new Set<string>();
+    if (!Array.isArray(loaded) || !loaded.every(row => {
+      if (typeof row?.flag !== 'string' || !row.flag.trim() || row.flag === '.' || row.flag === '..'
+        || typeof row.enabled !== 'boolean' || names.has(row.flag)) return false;
+      names.add(row.flag);
+      return true;
+    })) {
+      clearList(loadError || 'Could not verify feature flags.');
+      return;
     }
+    setFlags(loaded);
     setLoading(false);
     setRefreshing(false);
-  }, []);
+  }, [operator, clearList, onDenied]);
 
-  useEffect(() => {
-    if (!sessionLoading && isAuthed) load();
-  }, [load, isAuthed, sessionLoading]);
+  usePrivateFocusEffect(useCallback(() => {
+    active.current = true;
+    void load();
+    return () => { active.current = false; clearList(null); };
+  }, [load, clearList]));
 
   const handleToggle = useCallback(async (flag: string, enabled: boolean) => {
+    if (writing.current || !active.current || !operator.isCurrent() || refreshing ||
+        !flags.some(row => row.flag === flag && row.enabled !== enabled)) return;
+    writing.current = true;
+    const ticket = ++revision.current;
+    const isCurrent = () => active.current && operator.isCurrent() && revision.current === ticket;
     setTogglingFlag(flag);
-    setFlags((prev) => applyOptimisticToggle(prev, flag, enabled));
-
+    setNotice(null);
     const res = await adminPatch<{ flag: FeatureFlag }>(
       `/api/admin/feature-flags/${encodeURIComponent(flag)}`,
-      { enabled },
+      { enabled }, {session:{owner:operator, isCurrent}, treat403AsForbidden:true},
     );
-
-    setFlags((prev) => {
-      const { flags: next, error: toggleError } = applyToggleResult(prev, flag, enabled, res);
-      if (toggleError) {
-        Alert.alert('Toggle failed', toggleError);
-      }
-      return next;
-    });
-
+    if (!isCurrent()) return;
+    if (!res.ok && (res.denied || res.error === 'forbidden')) { onDenied(); return; }
+    writing.current = false;
     setTogglingFlag(null);
-  }, []);
+    if (res.ok && res.data?.flag?.flag === flag && res.data.flag.enabled === enabled) {
+      setFlags(prev => applyToggleResult(prev, flag, enabled, res).flags);
+      return;
+    }
+    // A lost response may still have committed. Never send a second write
+    // automatically or invert an old row as a substitute for reading it.
+    setNotice('Change not confirmed. Check the refreshed settings before trying again.');
+    await load();
+  }, [flags, operator, refreshing, onDenied, load]);
 
   const onRefresh = useCallback(() => {
+    if (writing.current || refreshing) return;
     setRefreshing(true);
-    load(true);
-  }, [load]);
+    setNotice(null);
+    void load(true);
+  }, [load, refreshing]);
 
   const handleViewHistory = useCallback((flag: string) => {
     setHistoryFlag(flag);
@@ -329,376 +302,63 @@ export default function FeatureFlagsScreen() {
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
+  const on = flags.filter((flag) => flag.enabled).length;
   return (
-    <View style={[s.screen, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable
-          onPress={() => router.back()}
-          style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]}
-          hitSlop={8}
-        >
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.title}>Feature Flags</Text>
-        <View style={{ width: 36 }} />
-      </View>
-
-      {/* Kill-switch banner */}
-      <KillSwitchBanner activeFlags={activeKillSwitches} />
-
-      {/* Search bar */}
-      <View style={s.searchRow}>
-        <Search size={16} color={color.faint} style={s.searchIcon} />
-        <TextInput
-          style={s.searchInput}
-          placeholder="Search flags…"
-          placeholderTextColor={color.faint}
-          value={query}
-          onChangeText={setQuery}
-          autoCapitalize="none"
-          autoCorrect={false}
-          clearButtonMode="while-editing"
-          returnKeyType="search"
-          accessibilityLabel="Search feature flags"
-        />
-        {query.length > 0 && (
-          <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Clear search">
-            <X size={16} color={color.faint} />
-          </Pressable>
-        )}
-      </View>
-
-      {/* Body */}
-      {loading ? (
-        <View style={s.center}>
-          <ActivityIndicator size="large" color={color.signal} />
-        </View>
-      ) : error ? (
-        <View
-          style={s.center}
-          testID="feature-flags-error"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-        >
-          <Text style={s.errorText}>{error}</Text>
-          <Pressable style={s.retryBtn} onPress={() => load()}>
-            <Text style={s.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <FlatList
+    <AdminPage
+      title="Feature flags" subtitle={flags.length ? `${flags.length} flags · ${on} on` : undefined}
+      onBack={() => router.canGoBack() ? router.back() : router.replace('/' as any)}
+      top={<>
+        <KillSwitchBanner activeFlags={activeKillSwitches} />
+        <AdminSearch value={query} onChangeText={setQuery} label="Search feature flags" placeholder="Search flags…" />
+        {notice && !loading ? <AdminNotice tone="bad"><Text accessibilityRole="alert" style={adminLook.error}>{notice}</Text></AdminNotice> : null}
+      </>}
+    >
+      {loading ? <AdminLoading label="Loading the flags" />
+        : error ? <AdminError title="The flags could not be loaded" message={error} testID="feature-flags-error" retryLabel="Retry" onRetry={() => load()} />
+        : (
+        <FlatList keyboardShouldPersistTaps="handled"
           data={filteredFlags}
           keyExtractor={(f) => f.flag}
-          contentContainerStyle={{ padding: space.md, paddingBottom: insets.bottom + space.xl }}
-          ItemSeparatorComponent={() => <View style={s.separator} />}
+          contentContainerStyle={adminLook.table}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              tintColor={color.signal}
+              tintColor={brand.orange}
             />
           }
-          ListEmptyComponent={
-            <View style={s.center}>
-              <Text style={s.emptyText}>
-                {query.trim().length > 0
-                  ? `No flags match "${query.trim()}".`
-                  : 'No feature flags found.'}
-              </Text>
-            </View>
-          }
+          ListEmptyComponent={<AdminEmpty inList message={query.trim().length > 0 ? `No flags match "${query.trim()}".` : 'No feature flags found.'} />}
           renderItem={({ item }) => (
             <FlagRow
               item={item}
               onToggle={handleToggle}
               toggling={togglingFlag === item.flag}
+              disabled={refreshing || togglingFlag !== null}
               onViewHistory={handleViewHistory}
             />
           )}
         />
       )}
 
-      {/* Flag history bottom sheet */}
-      <FlagHistorySheet
-        flagName={historyFlag}
-        visible={historyFlag !== null}
-        onClose={handleCloseHistory}
-      />
-    </View>
+      {/* Flag history sheet */}
+      {historyFlag && (
+        <FlagHistorySheet
+          key={historyFlag}
+          flagName={historyFlag}
+          operator={operator}
+          onDenied={onDenied}
+          onClose={handleCloseHistory}
+        />
+      )}
+    </AdminPage>
   );
 }
 
-// ── Screen styles ─────────────────────────────────────────────────────────────
-
-const s = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  backBtn: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  title: {
-    ...t.heading,
-    color: color.ink,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    padding: space.md,
-    gap: space.sm,
-  },
-  rowText: {
-    flex: 1,
-    gap: 2,
-  },
-  rowRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  flagName: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  flagDesc: {
-    ...t.small,
-    color: color.mute,
-  },
-  flagDate: {
-    ...t.small,
-    color: color.faint,
-    marginTop: 2,
-  },
-  separator: {
-    height: space.sm,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: space.xl,
-    gap: space.md,
-  },
-  errorText: {
-    ...t.body,
-    color: '#C0392B',
-    textAlign: 'center',
-  },
-  retryBtn: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-  },
-  emptyText: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: space.md,
-    marginTop: space.sm,
-    marginBottom: space.xs,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs,
-    gap: space.xs,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-  },
-  searchIcon: {
-    flexShrink: 0,
-  },
-  searchInput: {
-    flex: 1,
-    ...t.body,
-    color: color.ink,
-    paddingVertical: 4,
-  },
-  killBanner: {
-    backgroundColor: '#FFF0EE',
-    borderLeftWidth: 4,
-    borderLeftColor: '#E03131',
-    marginHorizontal: space.md,
-    marginTop: space.sm,
-    marginBottom: space.xs,
-    borderRadius: radius.sm,
-    padding: space.md,
-    gap: 4,
-  },
-  killBannerTitle: {
-    ...t.bodyStrong,
-    color: '#C0392B',
-  },
-  killBannerItem: {
-    ...t.small,
-    color: '#C0392B',
-    paddingLeft: 4,
-  },
-});
-
-// ── Sheet styles ──────────────────────────────────────────────────────────────
-
-const sh = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17,17,15,0.45)',
-  },
-  sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: space.md,
-    maxHeight: '80%',
-    ...shadow.card,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    marginBottom: space.xs,
-  },
-  headerLeft: {
-    flex: 1,
-    gap: 2,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: color.ink,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: color.faint,
-    fontFamily: 'monospace',
-  },
-  closeBtn: {
-    marginLeft: space.md,
-    paddingTop: 2,
-  },
-  center: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 48,
-    paddingHorizontal: space.lg,
-    gap: space.sm,
-  },
-  empty: {
-    fontSize: 14,
-    color: color.faint,
-    textAlign: 'center',
-  },
-  emptyHint: {
-    fontSize: 12,
-    color: color.faint,
-    textAlign: 'center',
-    opacity: 0.7,
-  },
-  errorText: {
-    fontSize: 14,
-    color: '#C0392B',
-    textAlign: 'center',
-  },
-  retryBtn: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-  },
-  retryText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: color.onInk,
-  },
-  list: {
-    paddingHorizontal: space.lg,
-    paddingBottom: space.lg,
-    gap: space.md,
-  },
-  entry: {
-    gap: space.sm,
-    paddingBottom: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  entryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    flexWrap: 'wrap',
-  },
-  entryTime: {
-    fontSize: 12,
-    color: color.faint,
-    fontWeight: '500',
-  },
-  entryActor: {
-    fontSize: 12,
-    color: color.mute,
-    fontWeight: '500',
-    flex: 1,
-  },
-  pillRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  arrow: {
-    fontSize: 14,
-    color: color.faint,
-  },
-  pill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  pillOn: {
-    backgroundColor: '#E8F5EE',
-  },
-  pillOff: {
-    backgroundColor: '#F5F5F5',
-  },
-  pillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  pillTextOn: {
-    color: color.success,
-  },
-  pillTextOff: {
-    color: color.faint,
-  },
-});
+const look = {
+  change: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  what: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.ink },
+  state: { alignItems: 'center', gap: 3, minWidth: 52 },
+  word: { fontSize: 13, lineHeight: 17, fontWeight: '700', color: brand.secondary },
+  on: { color: brand.ink },
+  kill: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: brand.paper },
+} as const;

@@ -1,3 +1,5 @@
+import { readPartyLedger } from "../services/payments/PaymentLedger.js";
+
 /**
  * rentBuddyCollectedMoney — the ONE place that answers "how much has been
  * collected in app?", for every rent-a-buddy money aggregate.
@@ -49,10 +51,12 @@
  * would have published a negative balance for every `full_in_app` booking — a
  * second wrong number in place of the first, which is not a repair.
  *
- * ── WHEN A PROCESSOR EXISTS ─────────────────────────────────────────────────
- * This is the file that changes. `collectedInAppUsd()` becomes a read of the
- * settlement entries, and the test that makes a NON-zero answer reachable must
- * land in the same change as the writer that settles anything.
+ * ── WHEN A PROCESSOR HAS TAKEN MONEY ────────────────────────────────────────
+ * The zero above is the answer for a booking nobody has been charged for. A
+ * booking whose payment IS in the journal (3822) is read from the journal, by
+ * `readCreditedBookings`: what the Buddy was credited, after commission,
+ * refunds and lost disputes. Estimates then cover only the other bookings.
+ * The routes that take the payment are services/payments/bookingPayments.
  */
 
 /**
@@ -85,12 +89,48 @@ export function collectedInAppUsd(scheduledUsd: number): number {
 export const NOTHING_COLLECTED_WARNING =
   "No payment has been collected: in-app charging is not connected, so every collected total is 0.";
 
+/** The same sentence once the journal holds a payment for this Buddy. */
+export const SOME_COLLECTED_WARNING =
+  "Bookings paid in app show what was credited to you, after commission, refunds and disputes. Other bookings, and the fee shown, are estimates.";
+
+export interface CreditedMoney {
+  /** Credited to the Buddy per booking, in minor USD. Negative when a lost dispute took back more than they were credited. */
+  readonly bookings: ReadonlyMap<string, number>;
+  /** Credited and not yet paid out, in minor USD. Negative when the Buddy owes it. */
+  readonly unpaidMinor: number;
+}
+
+/**
+ * What the payment journal says this Buddy was credited. A database without the
+ * journal cannot have confirmed a payment (the webhook refuses to acknowledge
+ * money it cannot book), so that is an empty answer. Any other failed read is
+ * null, and the caller refuses: an outage must not read as "nothing collected".
+ */
+export async function readCreditedBookings(sc: any, profileId: string): Promise<CreditedMoney | null> {
+  const bookings = new Map<string, number>();
+  if (typeof sc?.rpc !== "function") return { bookings, unpaidMinor: 0 }; // no functions at all: as rbRpc in routes/rentABuddy.ts
+  let cursor: { beforeOccurredAt: string; beforeEntryId: string } | null = null;
+  for (;;) {
+    const page = await readPartyLedger(sc, profileId, { limit: 200, ...(cursor ? { cursor } : {}) });
+    if (!page.ok) return page.reason === "ledger_unavailable" ? { bookings: new Map(), unpaidMinor: 0 } : null;
+    for (const e of page.entries) {
+      if (e.accountType !== "user_payable" || e.currency !== "USD" || e.causeKind !== "booking") continue;
+      bookings.set(e.causeId, (bookings.get(e.causeId) ?? 0) + Number(e.amountMinor));
+    }
+    if (!page.nextCursor) {
+      const account = page.accounts.find((a) => a.accountType === "user_payable" && a.currency === "USD");
+      return { bookings, unpaidMinor: Number(account?.balanceMinor ?? 0) };
+    }
+    cursor = page.nextCursor;
+  }
+}
+
 /** One month of the dashboard breakdown, as the SQL aggregate and the fold both emit it. */
 export interface EarningsMonthAgg {
   month: string;
   totalUsd: number;
   bookingCount: number;
-  /** Collected in app. Always 0. */
+  /** Credited to the Buddy for bookings paid in app. 0 until a payment is in the journal. */
   inApp: number;
   /** What the bookings say WOULD be charged in app. */
   inAppScheduled: number;

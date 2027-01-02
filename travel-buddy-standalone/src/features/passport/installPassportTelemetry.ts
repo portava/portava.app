@@ -1,11 +1,11 @@
 /**
  * installPassportTelemetry — binds the §32 Passport telemetry seam to the real
- * transport at app boot.
+ * transport when a session becomes available.
  *
  * `passportTelemetry.ts` defaults to a dev-log sink, so every `track*` call
  * made before this runs is harmless but goes nowhere. The root layout mounts a
- * `PassportTelemetrySetup` component (app/_layout.tsx) that calls `install`
- * once; from then on the seam's events are queued, batched and POSTed by
+ * `PassportTelemetrySetup` component that installs one queue per observed
+ * session and privacy scope. Events are queued, batched and POSTed by
  * `passportTelemetryTransport.ts` with the app's authenticated fetch.
  *
  * Kept separate from the transport so the boot wiring — sink installed,

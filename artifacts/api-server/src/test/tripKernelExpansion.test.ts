@@ -5,12 +5,9 @@
  *
  * WHAT IS PROVEN HERE
  * ===================
- *  1. Flag OFF (its seeded value): every one of the ten endpoints performs the
- *     SAME direct write it performed before this pass — pinned as the exact
- *     sequence of (table, verb, payload, filters) the fake client observed —
- *     the kernel function is never called, trips.version stays 0, no event is
- *     written, and the HTTP answer is the legacy answer. That is the
- *     "gated-off byte-identity" claim, measured rather than asserted.
+ *  1. Flag OFF preserves the HTTP answers, version and event count. Pin
+ *     either the direct write or, for invitation responses since 4326,
+ *     the reviewed legacy RPC and its resulting membership and cooldown.
  *  2. Flag ON: each endpoint issues the command it maps to, with the actor the
  *     route authorized, and the legacy write does NOT run.
  *  3. The join-request approve reads the row first and issues ADD_PARTICIPANT
@@ -34,6 +31,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test src/test/tripKernelExpansion.test.ts
  */
+import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -210,8 +208,9 @@ function makeFakeClient(state: State) {
         if (ex) Object.assign(ex, row); else src(table).push({ ...row });
         return { data: null, error: null };
       }
+      const deleted = match();
       T[table] = src(table).filter((r) => !preds.every((p) => p(r)));
-      return { data: null, error: null };
+      return { data: selected ? deleted : null, error: null };
     }
     return b;
   }
@@ -219,6 +218,7 @@ function makeFakeClient(state: State) {
   // In-memory model of trip_kernel_execute (2450 + 2500) for the commands these routes issue.
   async function rpc(name: string, args: any) {
     state.rpcCalls.push({ name, args });
+    if (name==="trip_legacy_invitation_response") return legacyInvitationFixture({trips:T.trips,trip_members:T.trip_members,user_interaction_cooldowns:src("user_interaction_cooldowns")})(name,args);
     if (name === "claim_invite_link_slot_for_user") {
       if (state.claimAnswer === "claimed") T.trip_invite_link_attempts.push({ link_id: args.p_link_id, user_id: args.p_user_id });
       return { data: state.claimAnswer, error: null };
@@ -289,8 +289,10 @@ function makeFakeClient(state: State) {
         T.trip_members = T.trip_members.filter((m) => m !== row);
         eventType = "trip.participant_removed"; result = { role_at_removal: row.role }; break;
       }
-      case "ACCEPT_INVITE": { const row = rowOf(c.actor_user_id); row.role = "member"; eventType = "trip.participant_joined"; result = { ...row }; break; }
-      case "DECLINE_INVITE": { T.trip_members = T.trip_members.filter((m) => !(m.trip_id === c.trip_id && m.user_id === c.actor_user_id)); eventType = "trip.participant_declined"; result = {}; break; }
+      case "ACCEPT_INVITE": { const row = rowOf(c.actor_user_id); row.role = "member"; row.status = "accepted"; eventType = "trip.participant_joined"; result = { ...row }; break; }
+      case "DECLINE_INVITE": {
+        src("user_interaction_cooldowns").push({user_id:trip.owner_id,target_user_id:c.actor_user_id,cooldown_type:"trip_invite",expires_at:new Date(Date.now()+48*3600000).toISOString()});
+        T.trip_members = T.trip_members.filter((m) => !(m.trip_id === c.trip_id && m.user_id === c.actor_user_id)); eventType = "trip.participant_declined"; result = {}; break; }
       case "JOIN_VIA_LINK": {
         if (rowOf(c.actor_user_id)) return reject("TRIP_PARTICIPANT_ALREADY_EXISTS", { current_role: rowOf(c.actor_user_id).role });
         if (trip.max_members != null && T.trip_members.filter((m) => m.trip_id === c.trip_id && m.status === "accepted").length >= trip.max_members) return reject("TRIP_PARTICIPANT_CAPACITY_REACHED");
@@ -344,6 +346,17 @@ async function call(port: number, method: string, path: string, token: string, b
   return { status: res.status, body: parsed, version: res.headers.get("x-trip-version") };
 }
 
+function checkLegacyResponse(s:State, action:string) {
+  assert.deepEqual(canonicalWrites(s),[]);
+  assert.deepEqual(s.rpcCalls,[{name:"trip_legacy_invitation_response",args:{
+    p_trip:TRIP,p_target:DAVE,p_actor:action==="cancel"?ALICE:DAVE,p_action:action,
+    p_review:{host:ALICE,status:"accepted",created_at:null},
+  }}]);
+  const row=s.tables.trip_members.find(m=>m.user_id===DAVE);
+  if (action==="accept") assert.deepEqual([row.role,row.status],["member","accepted"]);
+  else assert.equal(row,undefined);
+  assert.equal(s.tables.user_interaction_cooldowns.length,action==="decline"?1:0);
+}
 const canonicalWrites = (s: State) => s.writes.filter((w) => CANONICAL.has(w.table)).map((w) => ({ table: w.table, verb: w.verb, payload: w.payload, filters: w.filters }));
 const kernelCalls = (s: State) => s.rpcCalls.filter((c) => c.name === "trip_kernel_execute");
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -371,27 +384,27 @@ describe("trip_kernel_enabled = false: the ten writes are the legacy direct writ
         const w = canonicalWrites(s); assert.equal(w.length, 1);
         assert.equal(w[0].table, "trips"); assert.equal(w[0].verb, "update"); assert.deepEqual(w[0].filters, [["id", TRIP]]);
         const { updated_at, ...rest } = w[0].payload; assert.match(updated_at, ISO);
-        assert.deepEqual(rest, { title: "Lisboa", show_in_discovery: true, status: "upcoming" });
+        assert.deepEqual(rest, { title: "Lisboa", show_in_discovery: true }, "a state that the edit does not change is not written");
       } },
     { name: "POST /trips/:id/cancel", run: (p) => call(p, "POST", `/api/trips/${TRIP}/cancel`, "alice-tok"),
       expect: (s, r) => { assert.deepEqual(r.body, { status: "cancelled", tripId: TRIP }); const w = canonicalWrites(s); assert.equal(w.length, 1);
-        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP]], "cancelled"]); assert.match(w[0].payload.updated_at, ISO); } },
+        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP], ["status", "upcoming"]], "cancelled"]); assert.match(w[0].payload.updated_at, ISO); } },
     { name: "POST /trips/:id/complete", run: (p) => call(p, "POST", `/api/trips/${TRIP}/complete`, "alice-tok"),
       // §20.2 (census-trips §40.6): the body carries the closeout report beside
       // the legacy two keys. The WRITE is still the one legacy update — the
       // closeout on this fixture has nothing to stop, so it writes nothing.
       expect: (s, r) => { const { closeout, ...legacy } = r.body; assert.deepEqual(legacy, { status: "completed", tripId: TRIP }); assertCloseoutShape(closeout);
         const w = canonicalWrites(s); assert.equal(w.length, 1);
-        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP]], "completed"]); } },
+        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP], ["status", "upcoming"]], "completed"]); } },
     { name: "POST /trips/:id/archive", run: (p) => call(p, "POST", `/api/trips/${TRIP}/archive`, "alice-tok"),
       expect: (s, r) => { assert.deepEqual(r.body, { status: "archived", tripId: TRIP }); const w = canonicalWrites(s); assert.equal(w.length, 1);
-        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP]], "archived"]); } },
+        assert.deepEqual([w[0].table, w[0].verb, w[0].filters, w[0].payload.status], ["trips", "update", [["id", TRIP], ["status", "upcoming"]], "archived"]); } },
     { name: "DELETE /trips/:id (even when already archived: legacy re-writes)", run: async (p, s) => { s.tables.trips[0].status = "archived"; return call(p, "DELETE", `/api/trips/${TRIP}`, "alice-tok"); },
       expect: (s, r) => { assert.equal(r.status, 204); const w = canonicalWrites(s); assert.equal(w.length, 1, "legacy writes archived again, unconditionally");
         assert.deepEqual([w[0].table, w[0].verb, w[0].payload.status], ["trips", "update", "archived"]); } },
     { name: "POST /trips/:id/join-requests/:rid/approve (upsert, no read-first)", run: (p) => call(p, "POST", `/api/trips/${TRIP}/join-requests/${REQ}/approve`, "alice-tok"),
       expect: (s, r) => { assert.equal(r.status, 200); const w = canonicalWrites(s); assert.equal(w.length, 1);
-        assert.equal(w[0].verb, "upsert"); assert.deepEqual(w[0].payload.opts, { onConflict: "trip_id,user_id" });
+        assert.equal(w[0].verb, "upsert"); assert.deepEqual(w[0].payload.opts, { onConflict: "trip_id,user_id", ignoreDuplicates: true }, "a place that is there by then is not written over");
         const { joined_at, ...rest } = w[0].payload.row; assert.match(joined_at, ISO);
         assert.deepEqual(rest, { trip_id: TRIP, user_id: CAROL, role: "member", status: "accepted" }); } },
     { name: "POST /trips/invite-link/:token/accept (insert)", run: (p) => call(p, "POST", `/api/trips/invite-link/${TOKEN}/accept`, "carol-tok"),
@@ -401,14 +414,11 @@ describe("trip_kernel_enabled = false: the ten writes are the legacy direct writ
         assert.deepEqual(rest, { trip_id: TRIP, user_id: CAROL, role: "member", status: "accepted", invite_link_id: LINK });
         assert.equal(s.tables.trip_invite_link_attempts.length, 0, "attempt row cleared on success"); } },
     { name: "POST /me/requests/trip_invite/:id/accept", run: (p) => call(p, "POST", `/api/me/requests/trip_invite/${TRIP}/accept`, "dave-tok"),
-      expect: (s, r) => { assert.deepEqual(r.body, { status: "member", tripId: TRIP }); const w = canonicalWrites(s);
-        assert.deepEqual(w, [{ table: "trip_members", verb: "update", payload: { role: "member" }, filters: [["trip_id", TRIP], ["user_id", DAVE]] }]); } },
+      expect: (s, r) => { assert.deepEqual(r.body, { status: "member", tripId: TRIP }); checkLegacyResponse(s,"accept"); } },
     { name: "POST /me/requests/trip_invite/:id/decline", run: (p) => call(p, "POST", `/api/me/requests/trip_invite/${TRIP}/decline`, "dave-tok"),
-      expect: (s, r) => { assert.deepEqual(r.body, { status: "declined", tripId: TRIP }); const w = canonicalWrites(s);
-        assert.deepEqual(w, [{ table: "trip_members", verb: "delete", payload: null, filters: [["trip_id", TRIP], ["user_id", DAVE]] }]); } },
+      expect: (s, r) => { assert.deepEqual(r.body, { status: "declined", tripId: TRIP }); checkLegacyResponse(s,"decline"); } },
     { name: "POST /me/requests/trip_invite/:id/cancel", run: (p) => call(p, "POST", `/api/me/requests/trip_invite/${TRIP}/cancel`, "alice-tok", { inviteeId: DAVE }),
-      expect: (s, r) => { assert.deepEqual(r.body, { status: "cancelled", tripId: TRIP, inviteeId: DAVE }); const w = canonicalWrites(s);
-        assert.deepEqual(w, [{ table: "trip_members", verb: "delete", payload: null, filters: [["trip_id", TRIP], ["user_id", DAVE]] }]); } },
+      expect: (s, r) => { assert.deepEqual(r.body, { status: "cancelled", tripId: TRIP, inviteeId: DAVE }); checkLegacyResponse(s,"cancel"); } },
   ];
 
   for (const c of cases) {
@@ -448,7 +458,7 @@ describe("trip_kernel_enabled = true: each write is a command, the legacy twin d
     assert.equal(cmd.type, "UPDATE_TRIP");
     assert.equal(cmd.actor_user_id, ALICE);
     assert.equal(cmd.idempotency_key, "k-1");
-    assert.deepEqual(cmd.payload.patch, { title: "Lisboa", show_in_discovery: true, status: "upcoming" });
+    assert.deepEqual(cmd.payload.patch, { title: "Lisboa", show_in_discovery: true }, "a state that the edit does not change is not sent");
     assert.match(cmd.payload.updated_at, ISO);
     assert.equal(srv.state.tables.trip_events.at(-1)!.type, "trip.updated");
     const bob = await call(srv.port, "PATCH", `/api/trips/${TRIP}/settings`, "bob-tok", { title: "x" });
@@ -524,6 +534,18 @@ describe("trip_kernel_enabled = true: each write is a command, the legacy twin d
     assert.equal(state.tables.trip_members.find((m) => m.user_id === ALICE)!.role, "owner", "the owner's row is untouched");
     assert.equal(state.tables.trip_join_requests.at(-1)!.status, "pending", "a refused command approves nothing");
     assert.deepEqual(canonicalWrites(state), []);
+    await srv.close();
+  });
+
+  it("D18-3: approving an old request for someone who left issues no command and approves nothing", async () => {
+    const srv = await startServer(baseState(true));
+    const { port, state } = srv;
+    state.tables.trip_members.push({ trip_id: TRIP, user_id: CAROL, role: "member", status: "left" });
+    const r = await call(port, "POST", `/api/trips/${TRIP}/join-requests/${REQ}/approve`, "alice-tok");
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.error, "membership_inactive");
+    assert.equal(kernelCalls(state).length, 0);
+    assert.equal(state.tables.trip_members.find((m) => m.user_id === CAROL)!.status, "left");
+    assert.equal(state.tables.trip_join_requests[0].status, "pending");
     await srv.close();
   });
 
@@ -636,13 +658,19 @@ describe("trip_kernel_enabled = true: each write is a command, the legacy twin d
     assert.deepEqual(dec.body, { status: "declined", tripId: TRIP }); assert.equal(dec.version, "2");
     assert.equal(kernelCalls(state)[1].args.p_command.type, "DECLINE_INVITE");
     assert.equal(state.tables.trip_members.some((m) => m.user_id === CAROL), false);
-    assert.ok(state.writes.some((w) => w.table === "user_interaction_cooldowns"), "the anti-retaliation cooldown side-effect still runs");
+    assert.equal(state.tables.user_interaction_cooldowns.length,1);
+    assert.equal(state.tables.user_interaction_cooldowns[0].user_id,ALICE);
+    assert.equal(state.tables.user_interaction_cooldowns[0].target_user_id,CAROL);
+    assert.ok(!state.writes.some((w) => w.table === "user_interaction_cooldowns"), "no second cooldown outside the kernel");
+    for (const call of kernelCalls(state)) {
+      assert.deepEqual(call.args.p_command.payload.invitation, {host:ALICE,created_at:null,status:"accepted"});
+    }
 
     state.tables.trip_members.push({ trip_id: TRIP, user_id: CAROL, role: "invited", status: "accepted" });
     const can = await call(port, "POST", `/api/me/requests/trip_invite/${TRIP}/cancel`, "alice-tok", { inviteeId: CAROL });
     assert.deepEqual(can.body, { status: "cancelled", tripId: TRIP, inviteeId: CAROL }); assert.equal(can.version, "3");
     assert.equal(kernelCalls(state)[2].args.p_command.type, "REMOVE_PARTICIPANT");
-    assert.deepEqual(kernelCalls(state)[2].args.p_command.payload, { user_id: CAROL });
+    assert.deepEqual(kernelCalls(state)[2].args.p_command.payload, { user_id: CAROL, invitation:{host:ALICE,created_at:null,status:"accepted"} });
     assert.equal(kernelCalls(state)[2].args.p_command.actor_user_id, ALICE);
     assert.equal(state.tables.trip_events.at(-1)!.type, "trip.participant_removed");
 

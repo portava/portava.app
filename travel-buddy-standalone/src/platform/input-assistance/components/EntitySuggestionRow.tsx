@@ -22,8 +22,11 @@ import { rowLineLimit } from './overlayFit.ts';
 import { EntityIcon } from './entityIcon.tsx';
 import { freshnessDisplay } from './freshnessDisplay.ts';
 import { suggestionBadges } from './suggestionBadges.ts';
-import { rowSubtitle } from './suggestionBadges.ts';
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts';
+import { rowLines } from './suggestionBadges.ts';
+import { rowLook } from './rowLook.ts';
+import { webName } from '../../../lib/spokenOnWeb.ts';
+import { space } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
 
 export interface EntitySuggestionRowProps {
   suggestion: InputSuggestion;
@@ -32,7 +35,7 @@ export interface EntitySuggestionRowProps {
   active?: boolean;
   /** Optional custom leading element (e.g. a sanctioned avatar wrapper). */
   leading?: React.ReactNode;
-  testID?: string; /** Optional colour for the reason line (census-media §31.13), e.g. `mute` where `faint` is below 4.5:1 on the row's ground. Absent: renders exactly as before. */ reasonColor?: string;
+  testID?: string; /** Optional colour for the reason line (census-media §31.13), for a ground where `mute` is below 4.5:1. Absent: `mute`. */ reasonColor?: string;
 }
 
 function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID, reasonColor }: EntitySuggestionRowProps) {
@@ -47,11 +50,11 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
   // make the row fit, it makes the ANSWER shorter: "Đà Nẵng, Vietnam" becomes
   // "Đà Na…" for exactly the readers who need the whole of it. The budget grows
   // with the scale and the overlay's internal ScrollView absorbs the height.
-  const lines = rowLineLimit(PixelRatio.getFontScale());
+  const lines = rowLineLimit(PixelRatio.getFontScale()), { title, subtitle } = rowLines(suggestion);
   const a11yLabel = [
-    suggestion.label,
+    title,
     suggestion.entityType,
-    rowSubtitle(suggestion),
+    subtitle,
     ...badges.map((b) => b.label),
     fresh,
   ]
@@ -61,10 +64,10 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
   return (
     <Pressable
       onPress={() => onPress(suggestion)}
-      style={[styles.row, active && styles.rowActive]}
+      style={({ pressed }) => [rowLook.row, styles.row, (active || pressed) && rowLook.rowActive]}
       accessibilityRole="button"
       accessibilityLabel={a11yLabel}
-      accessibilityHint={suggestion.reason ?? undefined}
+      accessibilityHint={suggestion.reason ?? undefined} {...webName(a11yLabel, suggestion.reason)}
       accessibilityState={{ selected: !!active }}
       testID={testID ?? `ia-entity-row-${suggestion.id}`}
     >
@@ -97,33 +100,33 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
         ) : null}
       </View>
 
-      <View style={styles.leading}>
-        {leading ?? <EntityIcon entityType={suggestion.entityType} tint={color.deep} />}
+      <View style={rowLook.leading}>
+        {leading ?? <EntityIcon entityType={suggestion.entityType} />}
       </View>
 
-      <View style={styles.body}>
+      <View style={rowLook.body}>
         <View style={styles.titleLine}>
-          <Text style={styles.title} numberOfLines={lines} testID="ia-row-title">
-            {suggestion.label}
+          <Text style={rowLook.title} numberOfLines={lines} testID="ia-row-title">
+            {title}
           </Text>
           {fresh ? (
-            <View style={styles.freshBadge}>
-              <Text style={styles.freshText} numberOfLines={1}>
+            <View style={rowLook.tag}>
+              <Text style={rowLook.tagText} numberOfLines={1}>
                 {fresh}
               </Text>
             </View>
           ) : null}
         </View>
-        {rowSubtitle(suggestion) ? (
-          <Text style={styles.subtitle} numberOfLines={lines} testID="ia-row-subtitle">
-            {rowSubtitle(suggestion)}
+        {subtitle ? (
+          <Text style={rowLook.subtitle} numberOfLines={lines} testID="ia-row-subtitle">
+            {subtitle}
           </Text>
         ) : null}
         {badges.length > 0 ? (
           <View style={styles.badgeLine}>
             {badges.map((b) => (
-              <View key={b.id} style={styles.badge} testID={`ia-badge-${b.id}`}>
-                <Text style={styles.badgeText} numberOfLines={1}>
+              <View key={b.id} style={rowLook.tag} testID={`ia-badge-${b.id}`}>
+                <Text style={rowLook.tagText} numberOfLines={1}>
                   {b.label}
                 </Text>
               </View>
@@ -131,7 +134,7 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
           </View>
         ) : null}
         {suggestion.reason ? (
-          <Text style={reasonColor === undefined ? styles.reason : [styles.reason, { color: reasonColor }]} numberOfLines={1}>
+          <Text style={reasonColor === undefined ? rowLook.subtitle : [rowLook.subtitle, { color: reasonColor }]} numberOfLines={1}>
             {suggestion.reason}
           </Text>
         ) : null}
@@ -143,88 +146,10 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
 export const EntitySuggestionRow = React.memo(EntitySuggestionRowBase);
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    gap: space.md,
-    borderRadius: radius.md,
-  },
-  rowActive: {
-    backgroundColor: color.haze,
-  },
-  /** Fixed width so the caret's presence never reflows the row (§46). */
-  activeSlot: {
-    width: space.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  activeMarker: {
-    ...t.bodyStrong,
-    color: color.deep,
-  },
-  leading: {
-    width: avatar.s32,
-    height: avatar.s32,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paper,
-  },
-  body: {
-    flex: 1,
-    minWidth: 0,
-  },
-  titleLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  title: {
-    ...t.bodyStrong,
-    color: color.ink,
-    flexShrink: 1,
-  },
-  subtitle: {
-    ...t.small,
-    color: color.mute,
-    marginTop: 1,
-  },
-  reason: {
-    ...t.small,
-    color: color.faint,
-    marginTop: 1,
-  },
-  badgeLine: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: space.sm,
-    marginTop: 2,
-  },
-  badge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 1,
-    borderRadius: radius.pill,
-    backgroundColor: color.paper,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-  },
-  badgeText: {
-    ...t.stamp,
-    color: color.deep,
-  },
-  freshBadge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 1,
-    borderRadius: radius.pill,
-    backgroundColor: color.paper,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-  },
-  freshText: {
-    ...t.stamp,
-    color: color.deep,
-  },
+  row: { paddingLeft: space.xs, gap: space.sm },
+  /** Beside the picture, in room that is always kept, so the caret's presence never reflows the row (§46). */
+  activeSlot: { position: 'absolute', left: 2, top: 0, bottom: 0, width: space.md, alignItems: 'center', justifyContent: 'center' },
+  activeMarker: { fontSize: 15, lineHeight: 20, fontWeight: '800', color: brand.ink },
+  titleLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  badgeLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 5 },
 });

@@ -62,7 +62,7 @@ fi
 
 # Strip the run_check/bash -c wrapper lines; keep only the inner body lines.
 GUARD_BODY="$(printf '%s\n' "$GUARD_RAW" \
-  | sed -n "/bash -c '/,/^  '$/{ /bash -c '/d; /^  '$/d; p }")"
+  | sed "1,/bash -c '/d; /^  '\$/d")"
 
 if [[ -z "$GUARD_BODY" ]]; then
   printf '\n❌  Extracted guard block is empty after stripping the bash -c wrapper.\n'

@@ -27,6 +27,8 @@ export interface SearchDestination {
   route?: string | null;
   entityType?: EntityType;
   entityId?: string;
+  /** ISO-3166-1 alpha-2 of a country row, from the server's registry. Never derived from a label. */
+  countryCode?: string;
 }
 
 /**

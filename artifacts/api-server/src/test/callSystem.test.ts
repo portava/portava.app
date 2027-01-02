@@ -45,6 +45,7 @@ const DEFAULT_PREFS: CallPreferences = {
 /** Fake gateway with per-test overrides. */
 function gw(over: Partial<CallContextGateway> = {}): CallContextGateway {
   return {
+    eventStaffRole: async () => null,
     getThreadParticipants: async () => ['caller', 'callee'],
     canMessage: async () => true,
     isBlockedEither: async () => false,
@@ -91,7 +92,7 @@ describe('permission engine — direct calls', () => {
     const r = await canUserStartCall(gw({ isBlockedEither: async () => true }), {
       callerId: 'caller', calleeId: 'callee', threadId: 't1', contextType: 'telegraph_dm', callType: 'voice', nowMs: NOW,
     });
-    assert.deepEqual(r, { allowed: false, reason: 'blocked' });
+    assert.deepEqual(r, { allowed: false, reason: 'messaging_not_permitted' });
   });
 
   it('messaging not permitted → denied', async () => {
@@ -144,7 +145,7 @@ describe('permission engine — direct calls', () => {
     const r = await canUserStartCall(gw({ isBlockedEither: async () => true }), {
       callerId: 'caller', calleeId: 'callee', threadId: 't1', contextType: 'rent_a_buddy', callType: 'voice', nowMs: NOW,
     });
-    assert.deepEqual(r, { allowed: false, reason: 'blocked' });
+    assert.deepEqual(r, { allowed: false, reason: 'messaging_not_permitted' });
   });
 
   it("callee 'rab_contacts' preference admits eligible RAB calls", async () => {
@@ -293,7 +294,7 @@ describe('permission engine — groups & join', () => {
     const blocked = await canUserJoinCall(gw({ isBlockedEither: async () => true }), {
       userId: 'caller', callId: 'c1', contextType: 'telegraph_dm', contextId: 't1', threadId: 't1', otherPartyId: 'callee', nowMs: NOW,
     });
-    assert.deepEqual(blocked, { allowed: false, reason: 'blocked' });
+    assert.deepEqual(blocked, { allowed: false, reason: 'messaging_not_permitted' });
   });
 });
 
@@ -371,6 +372,127 @@ describe('reconciler', () => {
     assert.equal(session.status, 'ended');
     await reconcileWebhookEvent(store, admin, { event: 'room_finished', room: { name: 'pcall_x' } }, ISO);
     assert.equal(session.status, 'ended'); // second delivery: no-op, no corruption
+  });
+
+  it('D18-2: a token used after leaving the trip does not keep anybody in the crew call, and an unread place removes nobody', async () => {
+    const { store, session } = makeStore({
+      id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice', contextType: 'trip_crew',
+      contextId: 't', threadId: null, startedBy: 'ana', startedAt: ISO, connectedAt: ISO, endedAt: null,
+    });
+    // Ben left the trip. Cam's connection dropped, so the seat says "left" too, and Cam is still on the trip.
+    const seats = [['ana', 'joined'], ['ben', 'left'], ['cam', 'left']] as const;
+    const seat = (userId: string, status: any) => ({ callId: 'c1', userId, role: 'speaker' as const, status, invitedAt: null, joinedAt: ISO, leftAt: null });
+    store.getParticipants = async () => seats.map(([id, status]) => seat(id, status));
+    store.getParticipant = async (_, id) => { const s = seats.find(([who]) => who === id); return s ? seat(s[0], s[1]) : null; };
+    let readable = true, places = new Set(['ana', 'cam']), asked = 0;
+    store.readTripPlaces = async (trip, ids) => { assert.equal(trip, 't'); if (!readable) throw new Error('unread'); return new Set(ids.filter(id => places.has(id))); };
+    const out: string[] = [];
+    const rooms = { ...admin, listParticipantIds: async () => { asked++; return ['ana', 'ben', 'cam']; }, removeParticipant: async (_: string, id: string) => { out.push(id); } };
+    const joins = (identity: string) => reconcileWebhookEvent(store, rooms, { event: 'participant_joined', room: { name: 'room' }, participant: { identity } }, ISO);
+    await joins('ana'); await joins('cam');
+    assert.deepEqual(out, []);
+    await joins('ben');
+    assert.deepEqual(out, ['ben']);
+    readable = false;
+    await assert.rejects(joins('ana'), /unread/);
+    await sweepOpenSessions(store, rooms, NOW);
+    assert.deepEqual([out, asked], [['ben'], 0]);
+    readable = true;
+    await sweepOpenSessions(store, rooms, NOW);
+    assert.deepEqual([out, asked], [['ben', 'ben'], 1]);
+    places = new Set(['ana', 'ben', 'cam']);
+    await sweepOpenSessions(store, rooms, NOW);
+    assert.deepEqual([out.length, asked, session.status], [2, 1, 'active'], 'the provider is asked only when somebody is off the trip');
+  });
+
+  for (const reason of ['removed', 'off trip'] as const) {
+    it(`a failed disconnect cannot delay the next person in the same room (${reason})`, async () => {
+      const { store } = makeStore({
+        id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice',
+        contextType: reason === 'removed' ? 'event' : 'trip_crew', contextId: 't', threadId: null,
+        startedBy: 'host', startedAt: ISO, connectedAt: ISO, endedAt: null,
+      });
+      const gone = ['first', 'second', 'offline'];
+      const connected = new Set(['first', 'second', 'host']);
+      const attempts: string[] = [];
+      if (reason === 'removed') {
+        store.listRemovedParticipants = async () => gone.map(userId => ({ callId: 'c1', userId }));
+      } else {
+        store.getParticipants = async () => [...gone,'host'].map(userId => ({
+          callId: 'c1', userId, role: 'speaker' as const, status: 'joined' as const,
+          invitedAt: null, joinedAt: ISO, leftAt: null,
+        }));
+        store.readTripPlaces = async () => new Set(['host']);
+      }
+      const provider = {
+        ...admin,
+        listParticipantIds: async () => [...connected],
+        removeParticipant: async (_room: string, id: string) => {
+          attempts.push(id);
+          if (attempts.length === 1) throw new Error('temporary removal failure');
+          connected.delete(id);
+        },
+      };
+      await sweepOpenSessions(store, provider, NOW);
+      assert.deepEqual(attempts, ['first', 'second']);
+      await sweepOpenSessions(store, provider, NOW);
+      await sweepOpenSessions(store, provider, NOW);
+      assert.deepEqual(attempts, ['first', 'second', 'first']);
+      assert.deepEqual([...connected], ['host']);
+    });
+  }
+
+  it('a traveler who returns during the provider read stays connected', async () => {
+    const { store } = makeStore({
+      id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice', contextType: 'trip_crew',
+      contextId: 't', threadId: null, startedBy: 'host', startedAt: ISO, connectedAt: ISO, endedAt: null,
+    });
+    let returned = false;
+    store.getParticipants = async () => ['back', 'unread', 'gone'].map(userId => ({
+      callId: 'c1', userId, role: 'speaker' as const, status: 'joined' as const,
+      invitedAt: null, joinedAt: ISO, leftAt: null,
+    }));
+    store.readTripPlaces = async (_, ids) => {
+      if (returned && ids.includes('unread')) throw new Error('place unavailable');
+      return new Set(returned ? ['back'] : []);
+    };
+    const disconnected: string[] = [];
+    await sweepOpenSessions(store, {
+      ...admin,
+      listParticipantIds: async () => { returned = true; return ['back', 'unread', 'gone']; },
+      removeParticipant: async (_, id) => { disconnected.push(id); },
+    }, NOW);
+    assert.deepEqual(disconnected, ['gone']);
+  });
+
+  it('retries missed demotions without revoking a promoted speaker or a quiet listener', async () => {
+    const { store } = makeStore({
+      id: 'c1', roomName: 'room', status: 'active', callType: 'group_voice', contextType: 'event',
+      contextId: 'e', threadId: null, startedBy: 'u', startedAt: ISO, connectedAt: ISO, endedAt: null,
+    });
+    const listener = (userId: string) => ({
+      callId: 'c1', userId, role: 'listener' as const, status: 'joined' as const,
+      invitedAt: null, joinedAt: ISO, leftAt: null,
+    });
+    store.getParticipants = async () => ['a', 'b', 'promoted', 'quiet'].map(listener);
+    store.getParticipant = async (_, id) => id === 'promoted' ? { ...listener(id), role: 'speaker' } : listener(id);
+    const publishing = new Set(['a', 'b', 'promoted', 'host']);
+    const attempts: string[] = [];
+    const provider = {
+      ...admin,
+      listPublisherIds: async () => [...publishing],
+      revokeParticipantPublish: async (_: string, id: string) => {
+        attempts.push(id);
+        if (attempts.length === 1) throw new Error('temporary outage');
+        publishing.delete(id);
+      },
+    };
+    await sweepOpenSessions(store, provider, NOW);
+    assert.deepEqual(attempts, ['a', 'b']);
+    await sweepOpenSessions(store, provider, NOW);
+    await sweepOpenSessions(store, provider, NOW);
+    assert.deepEqual(attempts, ['a', 'b', 'a']);
+    assert.deepEqual([...publishing], ['promoted', 'host']);
   });
 
   it('sweep expires overdue rings to missed', async () => {

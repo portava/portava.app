@@ -14,17 +14,22 @@
  */
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Info, Zap, Car, Phone } from 'lucide-react-native';
+import { Car, Plug } from 'lucide-react-native';
 import { getTripEssentials, type TripEssentialsItem, type CountryEssentials } from '../../services/countryEssentials.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { SIDE, tripCard } from '../../features/trips/shared/tripLook.tsx';
+import { COUNTRY_DICTIONARY } from '../../platform/input-assistance/data/countries.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** The server names a country by its code. */
+const countryName = (code: string) => COUNTRY_DICTIONARY.find((c) => c.code === code)?.label ?? code;
 
 function plugHint(plugTypes: string[]): string {
   if (!plugTypes.length) return '';
   const list = plugTypes.join(', ');
   // Simple adapter hint: if any non-universal type is present, recommend an adapter.
-  return `Type ${list} — bring a universal adapter`;
+  return `Type ${list}. Bring a universal adapter`;
 }
 
 function driveLabel(side: string | null): string {
@@ -35,22 +40,20 @@ function driveLabel(side: string | null): string {
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function EssentialsCard({ item }: { item: TripEssentialsItem }) {
-  const { country, essentials } = item;
+  const { essentials } = item, country = countryName(item.country);
   if (!essentials) return null;
   const e: CountryEssentials = essentials;
 
   return (
-    <View style={styles.card} accessibilityLabel={`Good to know — ${country}`}>
-      <View style={styles.cardHeader}>
-        <Info size={14} color={color.deep} />
-        <Text style={styles.cardTitle}>{country}</Text>
-      </View>
+    <View style={styles.card} accessibilityLabel={`Good to know, ${country}`}>
+      <Text accessibilityRole="header" style={styles.cardTitle}>{country}</Text>
+      <View style={styles.facts}>
 
       {/* Plug / power */}
       {(e.plugTypes.length > 0 || e.voltage != null || e.frequency != null) && (
-        <View style={styles.row}>
-          <Zap size={13} color={color.mute} />
-          <View style={styles.rowText}>
+        <View style={[styles.fact, styles.wide]}>
+          <Plug size={26} strokeWidth={2.1} color={brand.ink} />
+          <View>
             {e.plugTypes.length > 0 && (
               <Text style={styles.rowPrimary}>{plugHint(e.plugTypes)}</Text>
             )}
@@ -68,23 +71,21 @@ function EssentialsCard({ item }: { item: TripEssentialsItem }) {
 
       {/* Drive side */}
       {e.driveSide && (
-        <View style={styles.row}>
-          <Car size={13} color={color.mute} />
-          <Text style={[styles.rowPrimary, { marginLeft: space.xs }]}>
+        <View style={styles.fact}>
+          <Car size={26} strokeWidth={2.1} color={brand.ink} />
+          <Text style={styles.rowPrimary}>
             {driveLabel(e.driveSide)}
           </Text>
         </View>
       )}
+      </View>
 
       {/* Emergency numbers */}
       {(e.emergency.all || e.emergency.police || e.emergency.ambulance || e.emergency.fire) && (
         <View style={styles.emergencyBlock}>
-          <View style={styles.row}>
-            <Phone size={13} color="#EF4444" />
-            <Text style={[styles.rowPrimary, { marginLeft: space.xs, color: color.ink }]}>
-              Emergency numbers
-            </Text>
-          </View>
+          <Text style={styles.emergencyTitle}>
+            Emergency numbers
+          </Text>
           <View style={styles.emergencyNumbers}>
             {e.emergency.all && (
               <Text style={styles.emergencyNum}>All: <Text style={styles.emergencyNumBold}>{e.emergency.all}</Text></Text>
@@ -141,7 +142,7 @@ export function TripCountryEssentialsSection({ tripId, onLoad }: Props) {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Good to know</Text>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Good to know</Text>
       {covered.map((item) => (
         <EssentialsCard key={item.country} item={item} />
       ))}
@@ -152,74 +153,20 @@ export function TripCountryEssentialsSection({ tripId, onLoad }: Props) {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  section: {
-    marginHorizontal: space.lg,
-    marginTop: space.xl,
-    marginBottom: space.md,
-  },
-  sectionTitle: {
-    ...t.heading,
-    color: color.ink,
-    marginBottom: space.md,
-  },
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    marginBottom: space.sm,
-    gap: space.sm,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginBottom: space.xs,
-  },
-  cardTitle: {
-    ...t.bodyStrong,
-    color: color.deep,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.xs,
-  },
-  rowText: {
-    flex: 1,
-    gap: 2,
-  },
-  rowPrimary: {
-    ...t.body,
-    color: color.ink,
-    fontSize: 13,
-  },
-  rowSecondary: {
-    ...t.small,
-    color: color.mute,
-  },
-  emergencyBlock: {
-    gap: space.xs,
-    marginTop: space.xs,
-  },
-  emergencyNumbers: {
-    paddingLeft: 21,
-    gap: 2,
-  },
-  emergencyNum: {
-    ...t.small,
-    color: color.mute,
-  },
-  emergencyNumBold: {
-    fontWeight: '700',
-    color: color.ink,
-  },
-  disclaimer: {
-    ...t.small,
-    color: color.faint,
-    fontStyle: 'italic',
-    marginTop: space.xs,
-    paddingLeft: 21,
-  },
+  section: { paddingHorizontal: SIDE, marginTop: 32 },
+  sectionTitle: { ...voice.section, color: brand.ink },
+  card: { marginTop: 12, gap: 10 },
+  cardTitle: { ...displayText(34), color: brand.ink },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  fact: { flexGrow: 1, flexShrink: 1, flexBasis: 130, minHeight: 124, justifyContent: 'space-between', gap: 18, padding: 18, borderRadius: corner.tile, backgroundColor: brand.soft },
+  wide: { flexGrow: 2, flexBasis: 170 },
+  rowPrimary: tripCard.title,
+  rowSecondary: tripCard.detail,
+  // Calm, large and complete: this is what somebody reads when something has gone wrong.
+  emergencyBlock: { padding: 20, borderRadius: corner.tile, backgroundColor: brand.tint, gap: 8 },
+  emergencyTitle: { ...voice.card, color: brand.ink },
+  emergencyNumbers: { gap: 2 },
+  emergencyNum: { ...tripCard.body, fontSize: 17, lineHeight: 32 },
+  emergencyNumBold: { fontSize: 24, lineHeight: 32, fontWeight: '800', letterSpacing: -0.6, fontVariant: ['tabular-nums'], color: brand.ink },
+  disclaimer: { ...tripCard.body, fontSize: 15, lineHeight: 21 },
 });

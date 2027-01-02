@@ -1,3 +1,4 @@
+import { apiShutdown } from "./apiShutdown.js";
 import { getServiceClient } from './supabase.js';
 let timer:ReturnType<typeof setTimeout>|null=null;
 let generation=0;
@@ -19,7 +20,7 @@ export async function runTripNearbyRetention(client:any=getServiceClient()):Prom
 }
 export function startTripNearbyRetentionScheduler(){
  if(timer!==null)return;const own=++generation;
- const tick=()=>{void runTripNearbyRetention().finally(()=>{if(timer!==null&&own===generation){timer=setTimeout(tick,60000);timer.unref?.();}});};
+ const tick=()=>{apiShutdown.job(() => runTripNearbyRetention().finally(()=>{if(timer!==null&&own===generation){timer=setTimeout(tick,60000);timer.unref?.();}}));};
  timer=setTimeout(tick,60000);timer.unref?.();
 }
 export function stopTripNearbyRetentionScheduler(){generation++;if(timer!==null)clearTimeout(timer);timer=null;}

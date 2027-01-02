@@ -124,3 +124,17 @@ it('an unrecognized conflict keeps the draft rather than claiming it was publish
  await act(async()=>{fireEvent.press(view.getByLabelText('Discard post draft'));});
  expect(view.getByText(/Could not confirm whether this upload/)).toBeTruthy();expect(close).not.toHaveBeenCalled();expect(success).not.toHaveBeenCalled();expect(await AsyncStorage.getItem(key)).not.toBeNull();
 });
+
+it('says that the draft cannot be kept, and offers to discard it, below the title and not under the clock', async () => {
+  const set = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValue(new Error('disk full'));
+  try {
+    const view = await typeDraft();
+    const notice = await view.findByRole('alert');
+    const words: string[] = [];
+    (function read(n: any) { for (const c of n.children) if (typeof c === 'string') words.push(c); else { if (c.props.accessibilityLabel === 'Discard post draft') words.push('DISCARD'); read(c); } })(view.container);
+    const title = words.indexOf('What are you sharing?');
+    expect(title).toBe(0);
+    expect(words.indexOf(String(notice.children[0]))).toBeGreaterThan(title);
+    expect(words.indexOf('DISCARD')).toBeGreaterThan(words.indexOf('Visibility')); // the last thing of the form
+  } finally { set.mockRestore(); }
+});

@@ -112,6 +112,20 @@ function hook(data: PassportProjectionView | null): UsePassportProjectionResult 
   return { data, loading: false, error: null, reload: jest.fn() };
 }
 
+// NOTE: intentionally exhaustive — simulated SDK events drive the real session observer.
+jest.mock('../../../lib/supabase.ts', () => require('../../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'initial');
+});
+afterEach(async () => {
+  await require('@testing-library/react-native').cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
 beforeEach(() => jest.clearAllMocks());
 
 // ── Previews render from the projection ───────────────────────────────────────
@@ -183,7 +197,7 @@ describe('PassportHomePreviews — Make a Plan capability gate', () => {
 // ── Shared Context entry — reachability (F1) ──────────────────────────────────
 
 describe('PassportHomePreviews — Shared-Context entry (F1)', () => {
-  it('routes to /passport/shared-context with the viewed user id and name', async () => {
+  it('routes to /passport/shared-context with the user id and no private name', async () => {
     await render(
       <PassportHomePreviews
         userId="them-1"
@@ -198,7 +212,7 @@ describe('PassportHomePreviews — Shared-Context entry (F1)', () => {
     const arg = mockPush.mock.calls[0][0] as string;
     expect(typeof arg).toBe('string');
     expect(arg).toContain('/passport/shared-context?userId=them-1');
-    expect(arg).toContain('name=Mai%20Tran');
+    expect(arg).toBe('/passport/shared-context?userId=them-1');
   });
 
   it('shows the qualitative summary label (never a numeric score)', async () => {
@@ -208,6 +222,19 @@ describe('PassportHomePreviews — Shared-Context entry (F1)', () => {
     expect(screen.getByText('Strong travel overlap')).toBeTruthy();
     expect(screen.queryByText(/\d+%/)).toBeNull();
   });
+
+  it('is spoken with the words that stand on it, whatever they are', async () => {
+    const view = await render(
+      <PassportHomePreviews userId="them-1" isOwner={false} hookOverride={hook(makeProjection())} />,
+    );
+    expect(screen.getByTestId('passport-shared-context-entry').props.accessibilityLabel).toBe('You two, Strong travel overlap');
+    await view.rerender(
+      <PassportHomePreviews userId="them-1" isOwner={false} hookOverride={hook(makeProjection({ sharedContext: null }))} />,
+    );
+    const entry = screen.getByTestId('passport-shared-context-entry').props;
+    expect([entry.accessibilityLabel, entry.accessibilityValue.text]).toEqual(['You two, See what you could do', 'What you share, and things to do together']);
+    expect(screen.getByText('What you share, and things to do together')).toBeTruthy();
+  });
 });
 
 // ── Viewer Memories/Plans lists (F3) ──────────────────────────────────────────
@@ -216,6 +243,19 @@ describe('PassportViewerMemoriesList (F3)', () => {
   const memories: PassportMemoryView[] = [
     { id: 'm1', title: 'Rooftop sunset', city: 'Da Nang', country: 'Vietnam', category: 'city', photoUrl: null, earnedAt: null, tripId: null },
   ];
+
+  it('shows the projected Passport memory, closes it and drops it when permission changes', async () => {
+    mockPush.mockClear();
+    const view = await render(<PassportViewerMemoriesList memories={memories} />);
+    await fireEvent.press(screen.getByText('Rooftop sunset'));
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.getByTestId('passport-memory-detail')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Close memory'));
+    expect(screen.queryByTestId('passport-memory-detail')).toBeNull();
+    await fireEvent.press(screen.getByText('Rooftop sunset'));
+    await view.rerender(<PassportViewerMemoriesList memories={[]} />);
+    expect(screen.queryByTestId('passport-memory-detail')).toBeNull();
+  });
 
   it('renders permitted memories', async () => {
     await render(<PassportViewerMemoriesList memories={memories} />);
@@ -228,6 +268,18 @@ describe('PassportViewerMemoriesList (F3)', () => {
     expect(screen.getByTestId('viewer-memories-empty')).toBeTruthy();
     expect(screen.queryByTestId('viewer-memories-list')).toBeNull();
   });
+});
+
+it('a list that could not be read is not called empty, and can be read again', async () => {
+  const again = jest.fn();
+  const view = await render(<PassportViewerMemoriesList memories={[]} onRetry={again} />);
+  expect(screen.getByText("Memories didn't load")).toBeTruthy();
+  expect(screen.queryByTestId('viewer-memories-empty')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  await view.rerender(<PassportViewerPlansList plans={[]} onRetry={again} />);
+  expect(screen.getByText("Plans didn't load")).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(again).toHaveBeenCalledTimes(2);
 });
 
 describe('PassportViewerPlansList (F3)', () => {

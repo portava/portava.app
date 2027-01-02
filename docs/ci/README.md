@@ -482,8 +482,8 @@ What it does **not** establish, stated so it is not read as more than it is:
 `artifacts/api-server/scripts/check-guard-coverage.mjs` runs first in
 `run-all-checks.sh`, reads only files on disk, and fails the build on any of:
 
-- a file under `src/` that can reach Supabase and imports neither door nor
-  appears on `EXEMPT` with a written reason;
+- a file under `src/` that can reach Supabase, imports no guard and does not
+  appear on `EXEMPT` with a written reason;
 - a guard import that is **not the first import** in its file (the mechanism is
   evaluation order, so second place is a weaker property than the header claims);
 - **any file other than the two doors importing `supabaseTargetPolicy.mjs`
@@ -1201,39 +1201,19 @@ The runner rules, read from source and asserted as premises on every run:
 `.test.ts`, excluding `.component.test.`; `test:component` -> `jest.config.js`
 `testMatch` `src/**` and `app/**`, filtered to
 `--testPathPattern='\.component\.test\.'`; `jest.web.config.js` matches only
-`*.webrender.test.*` under those same two roots. Findings on the current tree
-(unchanged by the correction — the tree happens to contain no `app/**/*.test.ts`
-today, which is exactly why the hole was never noticed):
+`*.webrender.test.*` under those same two roots.
 
-```
-src/components/map/__tests__/MapCarousel.cardHeight.test.tsx
-src/components/map/__tests__/MapEntityActionRow.test.tsx
-src/services/__tests__/livekitBridge.activeSpeakers.test.tsx
-```
+**Class B covers files under `src/test/`.** Both configured runners exclude that
+directory. A test there needs a dedicated runner that CI invokes.
 
-**Class B — anything under `src/test/`.** Both configured runners exclude that
-directory outright: `run-node-tests.mjs` has
-`if (full === 'src/test') continue;`, and `jest.config.js` lists
-`<rootDir>/src/test/` in `testPathIgnorePatterns`. A file there runs only if some
-`package.json` script names it explicitly.
+The baseline is empty. The Map carousel and action row tests, LiveKit active
+speaker tests, Compass service cases and stamp error handling cases now run
+with the mobile component suite. Run `pnpm run test:stamps` inside
+`travel-buddy-standalone` to exercise the stamp cases separately.
 
-```
-src/test/compassComponents.test.ts          B1 — named by no script at all; runs nowhere
-src/test/stampGracefulDegradation.test.ts   B2 — named only by `test:stamps`, which
-                                                 scripts/run-all-checks.sh never invokes,
-                                                 so it runs only when a human types it
-```
-
-B2 is the pre-CI status quo in miniature: a test that exists, works, and only
-runs when somebody remembers. It is reported, not exempted.
-
-Fixing any of these means renaming files (touching `src/`) or editing
-`package.json` — both outside the scope of the CI work. So they are **baselined**,
-the same way the repo already baselines `UNREGISTERED_TESTS_ALLOWLIST.json`: the
-five known files are listed with their class, a **sixth fails the build
-immediately**, a file that changes class fails, and a baselined file that gets
-fixed or deleted must be removed from the list — which stops the baseline from
-quietly becoming permanent.
+Any newly unclaimed file fails the build. Check both
+`node .github/scripts/check-unrunnable-tests.mjs` at the repository root
+and `pnpm run lint:orphan-tests` inside the mobile package.
 
 The guard also **asserts its own premises** — that `run-node-tests.mjs` still
 skips `src/test`, still discovers by `.test.ts`, that jest still ignores
@@ -1445,40 +1425,17 @@ This membership is not left to a comment. `.github/scripts/assert-ci-scripts.mjs
 current coverage to the job summary. If a member drops its `typecheck` script,
 the preflight goes red instead of the recursive run quietly covering less.
 
-### `typecheck:libs` was removed, not wired
+### Local library check
 
-The root `typecheck:libs` script (`tsc --build`) is **not** in
-`unwired-checks.yml`, and should not be added back as-is. It could only ever
-fail, and never for a reason a PR author could act on:
+Run `pnpm run typecheck:libs --force --verbose` at the workspace root to rebuild
+the existing declaration projects in `lib/api-client-react`, `lib/api-zod` and
+`lib/db`. The root solution lists those three projects explicitly. Each retains
+its own compiler settings. Check the API and the standalone mobile app separately.
 
-- `tsc --build` with no argument resolves `./tsconfig.json`, whose first line is
-  `"extends": "expo/tsconfig.base"`, and **`expo` is not a dependency of the root
-  workspace** (root `devDependencies`: `@types/node`, `eslint`,
-  `eslint-plugin-react-hooks`, `typescript`, `typescript-eslint`,
-  `zod-validation-error`). The extends cannot resolve and tsc aborts before
-  typechecking anything.
-
-A permanently red step that reports a tooling defect is one discarded exit code
-away from being no check at all — the exact decay these workflows exist to
-prevent — so it was removed with this note rather than shipped.
-
-Two more facts, so nobody restores it by adding `expo` and assumes it then does
-what its name says:
-
-- root `tsconfig.json` declares **no `references`**, so `tsc --build` there builds
-  no `lib/*` project. The name `typecheck:libs` is wrong.
-  `lib/api-client-react`, `lib/api-zod` and `lib/db` each have their own
-  composite `tsconfig.json`, and none is referenced from the root.
-- root `tsconfig.json`'s `include` is `["**/*.ts", "**/*.tsx", …]` with no
-  `exclude`, so it would pull in every tree in the repo at once, including
-  `travel-buddy-standalone`.
-
-**This is a repo defect, recorded here rather than hidden in a red job.** Fixing
-it means editing root `package.json` or `tsconfig.json` (add `expo`, or repoint
-the script at a `tsconfig` with real `references` to the three composite `lib/*`
-projects), which the CI work was not permitted to do. Until then, `lib/*` is
-type-checked only through `api-server`'s project references, and
-`lib/api-client-react` is not type-checked at all.
+The old root config tried to load Expo from a workspace that does not install
+it. It had no project references and also produced an unresolved-config warning
+during API bundling. The local solution fixes that configuration. The recursive
+CI job above still omits a separate library build.
 
 **A red run there is a finding, not a CI bug.** It is the same finding as
 `check:migration-prefixes`: a correct check, failing on something real, while
@@ -1729,8 +1686,8 @@ marker variable is present, so it changes nothing about what CI can reach; see
 
 **Per FILE that can reach Supabase — `check:guard-coverage`.** Every file under
 `artifacts/api-server/src/` that names a Supabase credential variable or calls
-`createClient()` imports a front door or is on an exempt list with a written
-reason; the guard import is the FIRST import; only the two doors import the
+`createClient()` imports a front door or the local-only guard, or is on an exempt
+list with a reason; the guard import is the FIRST import; only the two doors import the
 policy module; and the read-only capability belongs to exactly the four files
 named in `READ_ONLY_AUDIT_ENTRY_POINTS`, checked in both directions.
 
@@ -1934,3 +1891,34 @@ required status check and must not become one. Its cache `path:` and `key:`
 lines are copied from ci.yml and must stay byte-identical to it, or it would
 warm entries nobody reads; change both files in the same commit when a pin
 moves.
+
+## Scripts that write test data: the local-only guard (2026-12-24)
+
+The two front doors above are for processes that work with a hosted project. The
+scripts that make test accounts, demo content or a one-off check of a running
+server are different: none of them has any business in a hosted project, neither
+CI's nor production. They import `artifacts/api-server/src/lib/localTargetGuard.mjs`
+first instead, which lets a run pass only when everything it could write to is on
+the same machine:
+
+- `SUPABASE_URL` and the address of the API, given as an argument or in
+  `API_BASE` or `SMOKE_API_BASE`, must have the host `localhost`, `127.0.0.1` (or
+  another 127 address) or `[::1]`;
+- so must every other address of a database in the environment, such as
+  `EXPO_PUBLIC_SUPABASE_URL`, `DATABASE_URL` and `REDIS_URL`;
+- a key that names a hosted project is refused as well, because `localhost` can
+  be a tunnel;
+- Node must not have been told to use a proxy (`NODE_USE_ENV_PROXY`,
+  `--use-env-proxy`), because `localhost` is then the machine of the proxy.
+
+The guard cannot see where a server on this machine passes a request on to, such
+as `dev-same-origin-proxy.mjs`, which leads to the deployed API.
+
+A refusal exits **2** before `@supabase/supabase-js` runs, names the variable
+or argument, and never shows its value. It needs no variable to know production,
+and there is no variable that switches it off. A script that is meant for a hosted
+project, such as a backfill or a repair, does not belong behind it.
+
+`src/test/localTargetScripts.test.ts` starts every guarded script and shows that a
+refused one contacts nothing; `check:guard-coverage` reports a script under `src/`
+that drops the import.

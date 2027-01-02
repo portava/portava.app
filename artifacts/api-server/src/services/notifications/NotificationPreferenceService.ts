@@ -37,6 +37,9 @@ export interface CategoryPreferences {
   digestEnabled: boolean;
 }
 
+/** The categories that a daily digest is made for. */
+export const DIGEST_CATEGORIES = ['trips', 'pulse', 'passport', 'hidden_gems', 'compass'] as const;
+
 const DEFAULTS: Omit<NotificationPreferences, 'userId'> = {
   pushEnabled: true,
   emailEnabled: false,
@@ -182,14 +185,17 @@ export class NotificationPreferenceService {
    * Batch variant of getPreferences for fan-out sends (e.g. notifying many
    * buddies about one request). Users without a stored row get the defaults.
    */
-  async getPreferencesForUsers(userIds: string[]): Promise<Map<string, NotificationPreferences>> {
+  async getPreferencesForUsers(userIds: string[], requireComplete = false): Promise<Map<string, NotificationPreferences>> {
     const map = new Map<string, NotificationPreferences>();
     for (const id of userIds) map.set(id, rowToPrefs(id, null));
     if (userIds.length === 0) return map;
-    const { data, error } = await this.db
+    const { data, error, count } = await this.db
       .from('notification_preferences')
-      .select('*')
+      .select('*', requireComplete ? { count: 'exact' } : {})
       .in('user_id', userIds);
+    if (requireComplete && (error || !Array.isArray(data) || count !== data.length)) {
+      throw new Error('Incomplete notification preferences');
+    }
     if (error) {
       // Same assume-consent hazard as the single-user read, multiplied by the
       // size of the fan-out: every candidate falls back to DEFAULTS, which
@@ -212,14 +218,18 @@ export class NotificationPreferenceService {
   async getCategoryPreferenceForUsers(
     userIds: string[],
     category: NotificationCategory,
+    requireComplete = false,
   ): Promise<Map<string, CategoryPreferences>> {
     const map = new Map<string, CategoryPreferences>();
     if (userIds.length === 0) return map;
-    const { data, error } = await this.db
+    const { data, error, count } = await this.db
       .from('notification_category_preferences')
-      .select('*')
+      .select('*', requireComplete ? { count: 'exact' } : {})
       .in('user_id', userIds)
       .eq('category', category);
+    if (requireComplete && (error || !Array.isArray(data) || count !== data.length)) {
+      throw new Error('Incomplete notification preferences');
+    }
     if (error) {
       logger.error({ err: error, userCount: userIds.length, category }, 'NotificationPreferenceService: batch category preferences read failed — every mute in this batch read as absent');
     }
@@ -272,6 +282,19 @@ export class NotificationPreferenceService {
     return categoryPrefs;
   }
 
+  /**
+   * Saves the switches of one category, and changes no other.
+   *
+   * Without a row a category is on in every way, the daily digest included if
+   * there is one (NotificationDigestService). The column defaults of a new row say that the
+   * digest is off. So the first switch that somebody moved ended their digest.
+   * A new row therefore starts with what applied without it.
+   *
+   * Older apps show the digest as off while there is no row, and send all four
+   * switches with every change. Next to a switch that is turned off, their
+   * "digest off" is what the page showed and not a choice, so a new row does not
+   * take it. Alone it is a choice. A row that is there takes everything.
+   */
   async upsertCategoryPreferences(
     userId: string,
     category: NotificationCategory,
@@ -288,7 +311,15 @@ export class NotificationPreferenceService {
     // category while the row was never written, and the notifications they
     // just opted out of kept arriving. Failing loudly is the only way the
     // caller can tell the difference.
-    const { error } = await this.db
+    const onlyShown = patch.digestEnabled === false && (patch.inAppEnabled === false || patch.pushEnabled === false);
+    const first = { ...row, email_enabled: true, digest_enabled: (DIGEST_CATEGORIES as readonly string[]).includes(category) };
+    if (!onlyShown) Object.assign(first, row);
+    const made = await this.db
+      .from('notification_category_preferences')
+      .upsert(first, { onConflict: 'user_id,category', ignoreDuplicates: true })
+      .select('category');
+    if (made.data?.length) return; // there was no row: this is it
+    const { error } = made.error ? made : await this.db
       .from('notification_category_preferences')
       .upsert(row, { onConflict: 'user_id,category' });
     if (error) {

@@ -70,7 +70,7 @@ describe('ballots', () => {
   it('describes a proposal from its payload without inventing one', () => {
     assert.equal(mod.proposalTitle(proposal() as any), 'Move dinner to 8pm');
     assert.equal(mod.proposalTitle(proposal({ payload: {} }) as any), 'Change plan');
-    assert.equal(mod.tallyLine(proposal() as any), '1 yes · 0 no · 0 abstain — 1 of 3 voted');
+    assert.equal(mod.tallyLine(proposal() as any), '1 yes · 0 no · 0 abstain. 1 of 3 voted');
     assert.equal(mod.tallyLine(proposal({ tally: null }) as any), "We couldn't count the votes");
   });
 
@@ -80,5 +80,15 @@ describe('ballots', () => {
   it('a proposal with no title or summary is described by the rationale the server serves beside the payload', () => {
     assert.equal(mod.proposalTitle(proposal({ payload: {}, rationale: 'The museum runs late' }) as any), 'The museum runs late');
     assert.equal(mod.proposalTitle(proposal({ rationale: 'The museum runs late' }) as any), 'Move dinner to 8pm', 'a title still wins');
+  });
+
+  it('a proposal about a plan that is over says that, not a code', async () => {
+    answer = () => ({ ok: false, kind: 'refused', status: 409, reason: 'TRIP_PLAN_INVALID_TRANSITION', detail: null, currentVersion: null, expectedVersion: null });
+    assert.deepEqual(await mod.decideProposal('t1', 'p1', 'accept', 'k'), { state: 'refused', reason: 'TRIP_PLAN_INVALID_TRANSITION', detail: 'this plan is already done, skipped or cancelled' });
+  });
+
+  it('a vote or a decision after the time was over says so: nobody has decided it', async () => {
+    answer = () => ({ ok: false, kind: 'refused', status: 409, reason: 'TRIP_PROPOSAL_NOT_PENDING', detail: 'expired', currentVersion: null, expectedVersion: null });
+    for (const late of [mod.castBallot('t1', 'p1', 'no', 'k'), mod.decideProposal('t1', 'p1', 'accept', 'k')]) assert.deepEqual(await late, { state: 'refused', reason: 'TRIP_PROPOSAL_NOT_PENDING', detail: 'the time for this vote is over' });
   });
 });

@@ -1,6 +1,6 @@
 # Android upload execution
 
-Local Expo module `PortavaBackgroundUpload` supplies the Android transport used by the durable postcard upload queue. It needs a native rebuild; Expo Go does not contain this service. The resumable upload flag remains **OFF** pending integrated app/device acceptance.
+Local Expo module `PortavaBackgroundUpload` supplies the Android transport used by the durable postcard upload queue. It needs a native rebuild; Expo Go does not contain this service. The postcard queue enables resumable uploads by default. A client without the native service can still upload in the foreground. See the [local device checks](../../../docs/qualification/dec30-six-local.md).
 
 The non-exported Android `dataSync` foreground service streams private application files through three native workers and displays progress plus Cancel. Signed PUT destinations must use HTTPS, match the configured Storage origin exactly, and use the signed-upload path. Redirects are refused. Files, task count, staging memory/disk, concurrent workers and HTTP lifetimes are bounded. No bearer token enters this module. Transfer URLs and bytes are not written to a native journal.
 
@@ -22,7 +22,11 @@ python3 modules/portava-background-upload/tests/run-android-fixtures.py \
   --serial emulator-5580 --adb-server-port 5040
 ```
 
-Coverage: four JVM destination/file policy tests and five Android 36 instrumentation tests. A throttled 16 MiB synthetic TLS upload verifies bytes continue after Home, a foreground notification is posted and the server receives exact bytes. Other checks cover session replacement, notification cancellation receipts, redirect refusal, and bounded queued work. The test-only TLS certificate is injected into the core fixture; the production module always uses the system trust store. The Expo bridge is separately compiled against Expo 54 / Modules Core 3.0.30 / Android 36.
+The earlier fixture covered four JVM destination/file policy tests and five Android 36 instrumentation tests. A throttled 16 MiB synthetic TLS upload verifies bytes continue after Home, a foreground notification is posted and the server receives exact bytes. Other checks cover session replacement, notification cancellation receipts, redirect refusal, and bounded queued work. The test-only TLS certificate is injected into the core fixture; the production module always uses the system trust store. The previous bridge was compiled against Expo 54 / Modules Core 3.0.30 / Android 36.
+
+The sixth instrumentation test sends both a previous job’s notification action and a legacy untagged action after binding a new job. The original action must record cancellation only for its original job. The new transfer must finish. All six pass on Android 36 emulators; against the service from before the per-job Cancel change, this sixth test fails. The local process-restart replay models notification delivery and cannot certify Android behavior.
+
+`.github/workflows/android-upload-device.yml` builds the complete Expo app (prebuild, Expo Gradle plugin, C++ and Rust), launches it, and then runs `tests/device/DeviceHarness.tsx` as a test entry in the same native app. That drives the production JavaScript transport through this bridge to a Supabase Storage server started inside the job: multi-part upload with exact stored bytes, refusal of another origin, Cancel from JavaScript, session replacement, a real tap on the notification's Cancel, and completion after Home. `prepare-harness-build.sh` edits only the CI checkout (entry file and a one-run `localhost` certificate). It uses no hosted project or repository secret.
 
 The JS suites cover staging, exact missing-part recovery, queue persistence/cancellation, session replacement during binding/token refresh, cancellation before restart, work enqueued during an active transfer, endpoint trust and request deadlines. None of these checks certify an installed production build, physical Android OEM scheduling, iOS background behavior, or a production upload.
 

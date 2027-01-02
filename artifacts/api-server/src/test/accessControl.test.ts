@@ -60,6 +60,7 @@ interface FakeState {
 function makeClient(state: FakeState = {}) {
   const db: Record<string, any[]> = {
     profiles:                  state.profiles ?? [],
+    trust_settings:            [{ id: 1, decay_half_life_days: 90 }],
     blocks:                    state.blocks ?? [],
     trip_members:              state.tripMembers ?? [],
     message_thread_members:    state.threadMembers ?? (state.messageThreadMembers ?? []),
@@ -157,7 +158,7 @@ async function startServer(app: Express): Promise<{ url: string; close: () => Pr
     const srv = createServer(app);
     srv.listen(0, "127.0.0.1", () => {
       const port = (srv.address() as any).port;
-      resolve({ url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => srv.close(r)) });
+      resolve({ url: `http://127.0.0.1:${port}`, close: () => new Promise<void>((resolve, reject) => srv.close(err => err ? reject(err) : resolve())) });
     });
   });
 }

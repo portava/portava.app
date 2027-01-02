@@ -37,7 +37,7 @@ import {
 } from "../lib/locationSharePurpose.js";
 import { LOCATION_PURPOSES } from "../lib/locationPurposes.js";
 import { startLiveShare, getActiveLiveShares } from "../domain/trips/services/TripCrewLiveShareService.js";
-import { getCrewMap, getViewerOwnPresence, CrewMapUnavailableError } from "../domain/trips/services/TripCrewLocationService.js";
+import { upsertCrewPreferences, getCrewPreferences, getCrewMap, getViewerOwnPresence, CrewMapUnavailableError } from "../domain/trips/services/TripCrewLocationService.js";
 import { invalidateTripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js";
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
@@ -78,7 +78,7 @@ function fake(tables: Record<string, Row[]>, opts: FakeOpts = {}) {
           (tables[table] ??= []).push(row);
           return { data: row, error: null };
         }
-        return { data: rows(), error: null };
+        return { data: rows(), error: null, count: rows().length };
       };
       const chain: any = {
         select: (s?: string) => { sel = s ?? ""; selects.push({ table, sel }); return chain; },
@@ -244,7 +244,7 @@ describe("admitSharesForPurpose", () => {
 // ── 4. The writer records the purpose ────────────────────────────────────────
 describe("startLiveShare records the purpose it grants for", () => {
   it("the inserted row carries purpose = live_session_sharing", async () => {
-    const db = fake({ trip_crew_location_sessions: [], trip_crew_location_events: [] });
+    const db = fake({ ...onTrip(), trip_crew_location_sessions: [], trip_crew_location_events: [] });
     const r = await startLiveShare(db, { tripId: TRIP_ID, userId: SHARER, duration: "15m", allowedMemberIds: [VIEWER] });
     assert.equal(r.ok, true);
     const ins = db._inserts.filter((i: any) => i.table === "trip_crew_location_sessions");
@@ -252,7 +252,7 @@ describe("startLiveShare records the purpose it grants for", () => {
     assert.equal(ins[0].row.purpose, CREW_LIVE_SHARE_PURPOSE);
   });
   it("on a database without the column it writes the pre-3753 row (a legacy row) instead of refusing", async () => {
-    const db = fake({ trip_crew_location_sessions: [], trip_crew_location_events: [] }, { purposeColumn: "absent" });
+    const db = fake({ ...onTrip(), trip_crew_location_sessions: [], trip_crew_location_events: [] }, { purposeColumn: "absent" });
     const r = await startLiveShare(db, { tripId: TRIP_ID, userId: SHARER, duration: "15m", allowedMemberIds: [VIEWER] });
     assert.equal(r.ok, true);
     const ins = db._inserts.filter((i: any) => i.table === "trip_crew_location_sessions");
@@ -260,7 +260,7 @@ describe("startLiveShare records the purpose it grants for", () => {
     assert.equal("purpose" in ins[0].row, false);
   });
   it("any other insert failure is NOT retried without the purpose", async () => {
-    const db = fake({ trip_crew_location_sessions: [], trip_crew_location_events: [] }, { purposeColumn: "error" });
+    const db = fake({ ...onTrip(), trip_crew_location_sessions: [], trip_crew_location_events: [] }, { purposeColumn: "error" });
     const r = await startLiveShare(db, { tripId: TRIP_ID, userId: SHARER, duration: "15m", allowedMemberIds: [VIEWER] });
     assert.equal(r.ok, false);
     assert.equal(db._inserts.filter((i: any) => i.table === "trip_crew_location_sessions").length, 0);
@@ -273,7 +273,7 @@ describe("getCrewMap: only a crew live-share grant discloses the sharer", () => 
     const map = await getCrewMap(fake(crew(CREW_LIVE_SHARE_PURPOSE)), TRIP_ID, VIEWER, NOW);
     const s = map.members.find((m) => m.userId === SHARER)!;
     assert.equal(s.liveShareActive, true);
-    assert.ok(s.exactCoords);
+    assert.equal(s.exactCoords, null);
   });
   it("a grant made for ANOTHER purpose is not a crew-map grant: no live share, no coordinates", async () => {
     const map = await getCrewMap(fake(crew(OTHER)), TRIP_ID, VIEWER, NOW);
@@ -297,11 +297,33 @@ describe("getCrewMap: only a crew live-share grant discloses the sharer", () => 
 });
 
 describe("getActiveLiveShares lists crew live shares only", () => {
-  const store = () => ({ trip_crew_location_sessions: [
+  const store = () => ({ ...onTrip(), trip_crew_location_sessions: [
     { id: "a", trip_id: TRIP_ID, user_id: SHARER, status: "active", expires_at: "2999-01-01T00:00:00.000Z", started_at: "2026-01-01T00:00:00.000Z", allowed_member_ids: [VIEWER], visibility_level: "nearby", purpose: CREW_LIVE_SHARE_PURPOSE },
     { id: "b", trip_id: TRIP_ID, user_id: OWNER_ID, status: "active", expires_at: "2999-01-01T00:00:00.000Z", started_at: "2026-01-01T00:00:00.000Z", allowed_member_ids: [VIEWER], visibility_level: "nearby", purpose: OTHER },
     { id: "c", trip_id: TRIP_ID, user_id: OWNER_ID, status: "active", expires_at: "2999-01-01T00:00:00.000Z", started_at: "2026-01-01T00:00:00.000Z", allowed_member_ids: [VIEWER], visibility_level: "city_only", purpose: null },
   ] });
+  it("shows the owner their own audience and never discloses that list to recipients", async () => {
+    const own = await getActiveLiveShares(fake(store()), TRIP_ID, SHARER);
+    assert.deepEqual(own.map(s => [s.sessionId, s.allowedMemberIds]), [["a", [VIEWER]]]);
+    const visible = await getActiveLiveShares(fake(store()), TRIP_ID, VIEWER);
+    assert.ok(visible.every(s => !("allowedMemberIds" in s)));
+    assert.deepEqual((await getActiveLiveShares(fake(store()), TRIP_ID, OWNER_ID)).map(s => s.sessionId), ["c"]);
+  });
+  it("a first Ghost Mode change creates hidden preferences without replacing an existing choice", async () => {
+    for (const initial of [undefined, "nearby"]) {
+      let stored = initial;
+      const client = { from: () => ({ upsert: async (row: any, options: any) => {
+        if (!stored || !options.ignoreDuplicates) stored = row.default_visibility ?? stored ?? "city_only";
+        return { error: null };
+      }, update: (row: any) => { stored = row.default_visibility ?? stored; const done: any = { eq: () => done, lt: () => done, select: async () => ({ data: [{}], error: null }) }; return done; } }) };
+      assert.equal((await upsertCrewPreferences(client as any, TRIP_ID, VIEWER, { ghostModeEnabled: true })).ok, true);
+      assert.equal(stored, initial ?? "hidden");
+    }
+  });
+  it("reports absent crew preferences as hidden", async () => {
+    const result = await getCrewPreferences(fake({ trip_crew_location_preferences: [] }), TRIP_ID, VIEWER);
+    assert.equal(result.defaultVisibility, "hidden");
+  });
   it("crew + legacy, never the other purpose", async () => {
     const got = await getActiveLiveShares(fake(store()), TRIP_ID, VIEWER);
     assert.deepEqual(got.map((s) => s.sessionId).sort(), ["a", "c"]);
@@ -369,3 +391,11 @@ describe("every source file that reads or writes the share store declares its pu
     }
   });
 });
+
+/** The sharer is on a trip that is not over, with an account in good standing. */
+function onTrip(): Record<string, Row[]> {
+  return {
+    trips: [{ id: TRIP_ID, owner_id: OWNER_ID }], profiles: [{ id: SHARER }, { id: OWNER_ID }, { id: VIEWER }],
+    trip_members: [SHARER, VIEWER].map((user_id) => ({ trip_id: TRIP_ID, user_id, role: "member", status: "accepted" })),
+  };
+}

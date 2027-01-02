@@ -23,6 +23,16 @@
  *   hook has processed the result.
  */
 import React from 'react';
+// NOTE: control the initiating session and delay the owned transport across navigation.
+jest.mock('../../services/messagingOwnerRequest.ts', () => ({
+  captureMessagingOwnerRequest: () => ({ ownerId: 'viewer', sessionId: 'login', isCurrent: () => mockCurrent }),
+}));
+// NOTE: use local replies only. The real evidence service checks these replies.
+jest.mock('../../services/ownedApiRequest.ts', () => ({ fetchOwnedApi: jest.fn() }));
+import { recordCardEvidence } from '../../services/eventMenuEvidence.ts';
+import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
+let mockCurrent = true;
+
 import { renderHook, act, waitFor } from '@testing-library/react-native';
 
 // ── module mocks ──────────────────────────────────────────────────────────────
@@ -78,7 +88,7 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test.example.com';
 
   (freshToken      as jest.Mock).mockResolvedValue('test-token');
-  (fetchCityEvents as jest.Mock).mockResolvedValue({ events: [], sessionId: undefined });
+  (fetchCityEvents as jest.Mock).mockReset().mockResolvedValue({ events: [], sessionId: undefined });
 });
 
 afterEach(async () => {
@@ -217,4 +227,44 @@ it('sessionId is set to the new value once the replacement fetch resolves', asyn
   await waitFor(() => {
     expect(result.current.sessionId).toBe('sess-city-b');
   }, { timeout: 500 });
+});
+
+it('retires the menu read during an interrupted hide and ignores its late page', async () => {
+  let reply!: (value: object) => void;
+  let page!: (value: object) => void;
+  (fetchOwnedApi as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { reply = resolve; }));
+  const hiding = recordCardEvidence('e', 'menu', 'hide');
+  (fetchCityEvents as jest.Mock)
+    .mockImplementationOnce(() => new Promise(resolve => { page = resolve; }))
+    .mockResolvedValueOnce({ events: [], sessionId: 'after' });
+  const { result } = await renderHook(() => useCityPulse({ currentCitySlug: 'osaka', ttlMs: TTL_LARGE }));
+  await waitFor(() => expect(fetchCityEvents).toHaveBeenCalledTimes(1));
+  await act(async () => {
+    reply({ ok: true, status: 200, json: async () => ({ status: 'private_hidden' }) });
+    expect(await hiding).toBe(true);
+  });
+  await act(async () => { page({ events: [{ id: 'e' }], sessionId: 'before' }); });
+  expect(result.current.events).toEqual([]);
+  await waitFor(() => expect(result.current.sessionId).toBe('after'));
+  expect(fetchCityEvents).toHaveBeenCalledTimes(2);
+});
+
+it('keeps another viewer’s menu intact and reconciles an uncertain reply without reporting success', async () => {
+  (fetchCityEvents as jest.Mock).mockResolvedValueOnce({ events: [{ id: 'e' }], sessionId: 'current' })
+    .mockResolvedValueOnce({ events: [], sessionId: 'reconciled' });
+  const { result } = await renderHook(() => useCityPulse({ currentCitySlug: 'osaka', ttlMs: TTL_LARGE }));
+  await waitFor(() => expect(result.current.sessionId).toBe('current'));
+  const transport = fetchOwnedApi as jest.Mock;
+  transport.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ status: 'accepted' }) });
+  const pending = recordCardEvidence('e', 'other-menu', 'hide');
+  mockCurrent = false;
+  try { await act(async () => { expect(await pending).toBe(false); }); }
+  finally { mockCurrent = true; }
+  expect(result.current.sessionId).toBe('current');
+  transport.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ status: 'refused' }) });
+  await act(async () => { expect(await recordCardEvidence('e', 'menu', 'hide')).toBe(false); });
+  expect(result.current.events).toEqual([]);
+  await waitFor(() => expect(result.current.sessionId).toBe('reconciled'));
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(fetchCityEvents).toHaveBeenCalledTimes(2);
 });

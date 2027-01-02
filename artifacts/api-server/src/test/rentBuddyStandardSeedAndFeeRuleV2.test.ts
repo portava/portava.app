@@ -247,7 +247,7 @@ describe("the seed prices 'standard' at the approved flat rate", () => {
     assert.equal(row.platform_fee_amount, 20, "10 % of a $200 booking");
     assert.equal(row.buddy_net_estimated_amount, 180);
     assert.equal(row.is_estimated, true, "still an estimate: no money moved");
-    assert.equal(row.in_app_amount_collected, 0, "Portava collected nothing");
+    assert.equal(row.in_app_amount_collected, 0, "Rumazi collected nothing");
   });
 });
 

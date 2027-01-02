@@ -4,6 +4,10 @@
  * Loading, an error with Retry (never an empty inbox for a failed read), a true
  * empty state, pending invites answered through POST /api/meetups/:id/rsvp, and
  * confirmed-time notices listed apart.
+ *
+ * It runs away from UTC, for the hour of a meetup (src/lib/meetupTime.ts).
+ *
+ * @jest-environment ./src/jest.timeZoneEnv.js
  */
 import React from 'react';
 import { render, fireEvent, act, waitFor } from '@testing-library/react-native';
@@ -79,4 +83,24 @@ test("a refused answer keeps the invite and shows the server's message", async (
   await waitFor(() => expect(view.getByText('You must meet the age requirement')).toBeTruthy());
   expect(view.getByText('Tapas 1')).toBeTruthy();
   expect(mockPush).not.toHaveBeenCalled();
+});
+
+test('a confirmed time is the hour the people chose, wherever the phone is', async () => {
+  const confirmed = invite('1', 'confirmation', 'going');
+  const row = { ...confirmed, meetup: { ...confirmed.meetup, startsAt: '2031-05-10T19:30:00+00:00' } };
+  mockApi.getMyMeetupInvites.mockResolvedValue({ ok: true, data: { invites: [row] } });
+  const view = await render(<MeetupInvitesScreen />);
+  const start = new Date(2031, 4, 10, 19, 30);
+  const when = `${start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  await waitFor(() => expect(view.getByText(when)).toBeTruthy());
+});
+
+// 14 March 2027, 02:30 does not exist in Los Angeles, where this phone is.
+test("an hour this phone's clocks skip is shown as it was chosen, and a day without an hour as that day", async () => {
+  const skipped = invite('1', 'confirmation', 'going');
+  const rows = [{ ...skipped, meetup: { ...skipped.meetup, startsAt: '2027-03-14T02:30:00+00:00' } }, invite('2', 'invite')];
+  mockApi.getMyMeetupInvites.mockResolvedValue({ ok: true, data: { invites: rows } });
+  const view = await render(<MeetupInvitesScreen />);
+  await waitFor(() => expect(view.getByText(/14 · 0?2:30/)).toBeTruthy());
+  expect(view.getByText(/3 · Evening$/)).toBeTruthy();
 });

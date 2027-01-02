@@ -7,11 +7,10 @@
  * Sections: Social · Discover · Travel · Create · Passport · Services · Account
  */
 import React, { useState, useCallback, useMemo } from 'react';
+import { View, Text, SectionList, Pressable, StyleSheet, Alert, type SectionListData } from 'react-native';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import {
-  View, Text, SectionList, Pressable, StyleSheet, Alert,
-} from 'react-native';
-import { router } from 'expo-router';
-import {
+  type LucideIcon,
   // Social
   Zap, Image as ImageIcon, Film, BookOpen, MessageSquare, Phone, UserPlus, Users, UserCheck,
   // Discover
@@ -29,14 +28,18 @@ import {
   // Account
   Settings, Lock, Bell, Languages, Accessibility, Database,
   UserX, VolumeX, KeyRound, Smartphone, HelpCircle, Flag, LogOut,
-  // Shared
-  ChevronRight,
 } from 'lucide-react-native';
-import { AppHeader } from '../src/components/ui/AppHeader';
 import { CreateHubSheet } from '../src/components/create/CreateHubSheet';
-import { useSession } from '../src/context/SessionContext';
-import { color, space, radius, type as t } from '../src/theme/tokens';
-import { useBottomInset } from '../src/hooks/useBottomInset'; import { useRentABuddyFlag } from '../src/hooks/useRentABuddyFlag'; import { useFeatureFlags } from '../src/context/FeatureFlagsContext';
+import { useSession } from '../src/context/SessionContext'; import { mayLogOut } from '../src/features/trips/crew/ownShares.ts';
+import { layout } from '../src/theme/tokens';
+import { brand, voice } from '../src/theme/brand.ts';
+import type { SceneName } from '../src/lib/visuals/cityPhotos.ts';
+import { PageHero, useHeroClock } from '../src/components/trips/PageHero.tsx';
+import { FLOATING_BAR, FloatingBar, floatingTop } from '../src/components/photoPage.tsx';
+import { FrontStatusBar } from '../src/components/ui/FrontStatusBar.tsx';
+import { wall, WayTile } from '../src/components/WayTile.tsx';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomInset } from '../src/hooks/useBottomInset'; import { useRentABuddyFlag } from '../src/hooks/useRentABuddyFlag'; import { useFeatureFlags } from '../src/context/FeatureFlagsContext'; import { spokenValue } from '../src/lib/spokenValue.ts';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -46,7 +49,6 @@ interface DirectoryItem {
   key: string;
   label: string;
   Icon: IconComponent;
-  iconColor: string;
   /** Navigation route to push — omit for action items or disabled rows. */
   route?: string;
   /** For items that trigger an action instead of navigation. */
@@ -68,221 +70,161 @@ export const SECTIONS: DirectorySection[] = [
   {
     title: 'Social',
     data: [
-      { key: 'pulse',      label: 'Pulse',      Icon: Zap,           iconColor: '#FF4D2E', route: '/(tabs)/' },
-      { key: 'media',      label: 'Media',       Icon: ImageIcon,     iconColor: '#7B5CE5', route: '/(tabs)/media' },
-      { key: 'stories',    label: 'Stories',     Icon: Film,          iconColor: '#DB2777', route: '/stories' },
-      { key: 'memories',   label: 'Memories',    Icon: BookOpen,      iconColor: '#27AE71', route: '/(tabs)/passport' },
-      { key: 'telegraph',  label: 'Telegraph',   Icon: MessageSquare, iconColor: '#2563EB', route: '/(tabs)/messages' },
-      { key: 'calls',      label: 'Calls',       Icon: Phone,         iconColor: '#059669', route: '/profile/edit/calling' },
-      { key: 'following',  label: 'Following',   Icon: UserPlus,      iconColor: '#D97706', route: '/following' },
-      { key: 'followers',  label: 'Followers',   Icon: Users,         iconColor: '#4F46E5', route: '/followers' },
-      { key: 'requests',   label: 'Requests',    Icon: UserCheck,     iconColor: '#0891B2', route: '/follow-requests' },
+      { key: 'pulse',      label: 'Pulse',      Icon: Zap, route: '/(tabs)/' },
+      { key: 'media',      label: 'Media',       Icon: ImageIcon, route: '/(tabs)/media' },
+      { key: 'stories',    label: 'Stories',     Icon: Film, route: '/stories' },
+      { key: 'memories',   label: 'Memories',    Icon: BookOpen, route: '/(tabs)/passport?tab=memories' },
+      { key: 'telegraph',  label: 'Telegraph',   Icon: MessageSquare, route: '/(tabs)/messages' },
+      { key: 'calls',      label: 'Calls',       Icon: Phone, route: '/profile/edit/calling' },
+      { key: 'following',  label: 'Following',   Icon: UserPlus, route: '/following' },
+      { key: 'followers',  label: 'Followers',   Icon: Users, route: '/followers' },
+      { key: 'requests',   label: 'Requests',    Icon: UserCheck, route: '/follow-requests' },
     ],
   },
   {
     title: 'Discover',
     data: [
-      { key: 'discovery',      label: 'Discovery',      Icon: Compass,  iconColor: '#FF4D2E', route: '/(tabs)/discovery' },
-      { key: 'search',         label: 'Search',          Icon: Search,   iconColor: '#11110F', route: '/search' },
-      { key: 'compass',        label: 'Compass',         Icon: Compass,  iconColor: '#3B7DED', route: '/compass-preferences' },
-      { key: 'map',            label: 'Map',             Icon: Map,      iconColor: '#2563EB', route: '/map?entry=unknown' },
-      { key: 'places',         label: 'Places',          Icon: MapPin,   iconColor: '#059669', disabled: true },
-      { key: 'hidden-gems',    label: 'Hidden Gems',     Icon: Gem,      iconColor: '#D97706', route: '/gems' },
-      { key: 'local-guide',    label: 'Become a Local Guide', Icon: Award, iconColor: '#4C8BF5', route: '/gems/become-guide', requiresLocalGuides: true },
-      { key: 'events',         label: 'Events',          Icon: Calendar, iconColor: '#7C3AED', route: '/(tabs)/events' },
-      { key: 'travelers',      label: 'Travelers',       Icon: Globe,    iconColor: '#0891B2', route: '/discover' },
-      { key: 'neighborhoods',  label: 'Neighborhoods',   Icon: Home,     iconColor: '#27AE71', route: '/map?entry=unknown' },
-      { key: 'nearby',         label: 'Nearby',          Icon: Navigation, iconColor: '#DB2777', disabled: true },
+      { key: 'discovery',      label: 'Discovery',      Icon: Compass, route: '/(tabs)/discovery' },
+      { key: 'search',         label: 'Search',          Icon: Search, route: '/search' },
+      { key: 'compass',        label: 'Compass',         Icon: Compass, route: '/compass-preferences' },
+      { key: 'map',            label: 'Map',             Icon: Map, route: '/map?entry=unknown' },
+      { key: 'places',         label: 'Places',          Icon: MapPin, disabled: true },
+      { key: 'hidden-gems',    label: 'Hidden Gems',     Icon: Gem, route: '/gems' },
+      { key: 'local-guide',    label: 'Become a Local Guide', Icon: Award, route: '/gems/become-guide', requiresLocalGuides: true },
+      { key: 'events',         label: 'Events',          Icon: Calendar, route: '/(tabs)/events' },
+      { key: 'travelers',      label: 'Travelers',       Icon: Globe, route: '/discover' },
+      { key: 'neighborhoods',  label: 'Neighborhoods',   Icon: Home, route: '/map?entry=unknown' },
+      { key: 'nearby',         label: 'Nearby',          Icon: Navigation, disabled: true },
     ],
   },
   {
     title: 'Travel',
     data: [
-      { key: 'trips',            label: 'Trips',                     Icon: Briefcase,    iconColor: '#7C3AED', route: '/(tabs)/trips' },
-      { key: 'active-trip',      label: 'Active Trip',               Icon: Navigation,   iconColor: '#FF4D2E', route: '/(tabs)/trips' },
-      { key: 'trip-calendar',    label: 'Trip Calendar',             Icon: CalendarDays, iconColor: '#2563EB', disabled: true },
-      { key: 'trip-map',         label: 'Trip Map',                  Icon: Map,          iconColor: '#059669', disabled: true },
-      { key: 'saved-places',     label: 'Saved Places',              Icon: Bookmark,     iconColor: '#D4A017', route: '/saved-places' },
-      { key: 'boarding-passes',  label: 'Boarding Passes',           Icon: CreditCard,   iconColor: '#4F46E5', disabled: true },
-      { key: 'trip-invitations', label: 'Trip Invitations',          Icon: MailOpen,     iconColor: '#0891B2', route: '/(tabs)/trips' },
-      { key: 'trip-requests',    label: 'Trip Requests',             Icon: TicketCheck,  iconColor: '#DB2777', disabled: true },
-      { key: 'visa-passport',    label: 'Visa and Passport Tools',   Icon: FileText,     iconColor: '#059669', route: '/profile/edit/passports' },
+      { key: 'trips',            label: 'Trips',                     Icon: Briefcase, route: '/(tabs)/trips' },
+      { key: 'active-trip',      label: 'Active Trip',               Icon: Navigation, route: '/(tabs)/trips' },
+      { key: 'trip-calendar',    label: 'Trip Calendar',             Icon: CalendarDays, disabled: true },
+      { key: 'trip-map',         label: 'Trip Map',                  Icon: Map, disabled: true },
+      { key: 'saved-places',     label: 'Saved Places',              Icon: Bookmark, route: '/saved-places' },
+      { key: 'boarding-passes',  label: 'Boarding Passes',           Icon: CreditCard, disabled: true },
+      { key: 'trip-invitations', label: 'Trip Invitations',          Icon: MailOpen, route: '/(tabs)/trips' },
+      { key: 'trip-requests',    label: 'Trip Requests',             Icon: TicketCheck, disabled: true },
+      { key: 'visa-passport',    label: 'Visa and Passport Tools',   Icon: FileText, route: '/profile/edit/passports' },
     ],
   },
   {
     title: 'Create',
     data: [
-      { key: 'create-post',    label: 'Post',        Icon: PenLine,   iconColor: '#3B7DED', action: 'create-hub' },
-      { key: 'create-story',   label: 'Story',       Icon: Film,      iconColor: '#DB2777', action: 'create-hub' },
-      { key: 'create-memory',  label: 'Memory',      Icon: BookOpen,  iconColor: '#27AE71', action: 'create-hub' },
-      { key: 'create-event',   label: 'Event',       Icon: Calendar,  iconColor: '#7C3AED', action: 'create-hub' },
-      { key: 'create-trip',    label: 'Trip',        Icon: Briefcase, iconColor: '#4F46E5', action: 'create-hub' },
-      { key: 'add-gem',        label: 'Add a Gem',   Icon: Gem,       iconColor: '#D97706', action: 'create-hub' },
-      { key: 'review',         label: 'Review a Place', Icon: Star,   iconColor: '#F59E0B', route: '/search?type=places' },
+      { key: 'create-post',    label: 'Post',        Icon: PenLine, action: 'create-hub' },
+      { key: 'create-story',   label: 'Story',       Icon: Film, action: 'create-hub' },
+      { key: 'create-memory',  label: 'Memory',      Icon: BookOpen, action: 'create-hub' },
+      { key: 'create-event',   label: 'Event',       Icon: Calendar, action: 'create-hub' },
+      { key: 'create-trip',    label: 'Trip',        Icon: Briefcase, action: 'create-hub' },
+      { key: 'add-gem',        label: 'Add a Gem',   Icon: Gem, action: 'create-hub' },
+      { key: 'review',         label: 'Review a Place', Icon: Star, route: '/search?type=places' },
     ],
   },
   {
     title: 'Passport',
     data: [
-      { key: 'pp-view',        label: 'View Passport',     Icon: Eye,          iconColor: '#3B7DED', route: '/(tabs)/passport' },
-      { key: 'pp-edit',        label: 'Edit Profile',      Icon: PenLine,      iconColor: '#059669', route: '/profile/edit' },
-      { key: 'pp-photo',       label: 'Profile Photo',     Icon: Camera,       iconColor: '#1A9CB0', route: '/profile/edit/photos' },
-      { key: 'pp-cover',       label: 'Cover',             Icon: FileImage,    iconColor: '#7B5CE5', route: '/profile/edit/photos' },
-      { key: 'pp-bio',         label: 'Bio',               Icon: AlignLeft,    iconColor: '#27AE71', route: '/profile/edit/about' },
-      { key: 'pp-stamps',      label: 'Stamps',            Icon: Stamp,        iconColor: '#D97706', route: '/(tabs)/passport' },
-      { key: 'pp-highlights',  label: 'Highlights',        Icon: Star,         iconColor: '#F59E0B', route: '/(tabs)/passport' },
-      { key: 'pp-posts',       label: 'Posts',             Icon: LayoutGrid,   iconColor: '#4F46E5', route: '/(tabs)/passport' },
-      { key: 'pp-memories-tab',label: 'Memories',          Icon: BookOpen,     iconColor: '#27AE71', route: '/(tabs)/passport' },
-      { key: 'pp-plans',       label: 'Plans',             Icon: CalendarDays, iconColor: '#0891B2', route: '/(tabs)/passport' },
-      { key: 'pp-trips-tab',   label: 'Trips',             Icon: Briefcase,    iconColor: '#7C3AED', route: '/(tabs)/passport' },
-      { key: 'pp-followers',   label: 'Followers',         Icon: Users,        iconColor: '#DB2777', route: '/followers' },
-      { key: 'pp-following',   label: 'Following',         Icon: UserPlus,     iconColor: '#059669', route: '/following' },
-      { key: 'pp-verification',label: 'Verification',      Icon: ShieldCheck,  iconColor: '#2563EB', route: '/profile/verification' },
-      { key: 'pp-trust',       label: 'Trust and Safety',  Icon: Shield,       iconColor: '#D94040', route: '/profile/edit/safety' },
+      { key: 'pp-view',        label: 'View Passport',     Icon: Eye, route: '/(tabs)/passport' },
+      { key: 'pp-edit',        label: 'Edit Profile',      Icon: PenLine, route: '/profile/edit' },
+      { key: 'pp-photo',       label: 'Profile Photo',     Icon: Camera, route: '/profile/edit/photos' },
+      { key: 'pp-cover',       label: 'Cover',             Icon: FileImage, route: '/profile/edit/photos' },
+      { key: 'pp-bio',         label: 'Bio',               Icon: AlignLeft, route: '/profile/edit/about' },
+      { key: 'pp-stamps',      label: 'Stamps',            Icon: Stamp, route: '/(tabs)/passport?tab=stamps' },
+      { key: 'pp-highlights',  label: 'Highlights',        Icon: Star, route: '/(tabs)/passport' },
+      { key: 'pp-posts',       label: 'Posts',             Icon: LayoutGrid, route: '/(tabs)/passport?tab=postcards' },
+      { key: 'pp-memories-tab',label: 'Memories',          Icon: BookOpen, route: '/(tabs)/passport?tab=memories' },
+      { key: 'pp-plans',       label: 'Plans',             Icon: CalendarDays, route: '/(tabs)/passport?tab=plans' },
+      { key: 'pp-trips-tab',   label: 'Trips',             Icon: Briefcase, route: '/(tabs)/passport?tab=plans' },
+      { key: 'pp-followers',   label: 'Followers',         Icon: Users, route: '/followers' },
+      { key: 'pp-following',   label: 'Following',         Icon: UserPlus, route: '/following' },
+      { key: 'pp-verification',label: 'Verification',      Icon: ShieldCheck, route: '/profile/verification' },
+      { key: 'pp-trust',       label: 'Trust and Safety',  Icon: Shield, route: '/profile/edit/safety' },
     ],
   },
   {
     title: 'Services',
     data: [
-      { key: 'rent-buddy',      label: 'Rent a Buddy',      Icon: Handshake,     iconColor: '#7C3AED', route: '/(rent-a-buddy)' },
-      { key: 'buddy-requests',  label: 'Buddy Requests',    Icon: ClipboardList, iconColor: '#2563EB', disabled: true },
-      { key: 'buddy-bookings',  label: 'Buddy Bookings',    Icon: CalendarDays,  iconColor: '#059669', disabled: true },
-      { key: 'payments',        label: 'Payments',          Icon: DollarSign,    iconColor: '#D4A017', disabled: true },
-      { key: 'reviews',         label: 'Reviews',           Icon: Star,          iconColor: '#F59E0B', disabled: true },
-      { key: 'safety',          label: 'Safety',            Icon: Shield,        iconColor: '#D94040', route: '/profile/edit/safety' },
-      { key: 'safe-return',     label: 'Safe Return',       Icon: LifeBuoy,      iconColor: '#0891B2', route: '/safety-history' },
-      { key: 'emergency-tools', label: 'Emergency Tools',   Icon: Siren,         iconColor: '#FF4D2E', route: '/profile/edit/emergency-contacts' },
+      { key: 'rent-buddy',      label: 'Rent a Buddy',      Icon: Handshake, route: '/(rent-a-buddy)' },
+      { key: 'buddy-requests',  label: 'Buddy Requests',    Icon: ClipboardList, disabled: true },
+      { key: 'buddy-bookings',  label: 'Buddy Bookings',    Icon: CalendarDays, disabled: true },
+      { key: 'payments',        label: 'Payments',          Icon: DollarSign, disabled: true },
+      { key: 'reviews',         label: 'Reviews',           Icon: Star, disabled: true },
+      { key: 'safety',          label: 'Safety',            Icon: Shield, route: '/profile/edit/safety' },
+      { key: 'safe-return',     label: 'Safe Return',       Icon: LifeBuoy, route: '/safety-history' },
+      { key: 'emergency-tools', label: 'Emergency Tools',   Icon: Siren, route: '/profile/edit/emergency-contacts' },
     ],
   },
   {
     title: 'Account',
     data: [
-      { key: 'acc-settings',    label: 'Settings',           Icon: Settings,     iconColor: '#4A4A48', route: '/profile/edit' },
-      { key: 'acc-privacy',     label: 'Privacy',            Icon: Lock,         iconColor: '#3B7DED', route: '/profile/edit/privacy' },
-      { key: 'acc-notifs',      label: 'Notifications',      Icon: Bell,         iconColor: '#D97706', route: '/profile/edit/notifications' },
-      { key: 'acc-language',    label: 'Language',           Icon: Languages,    iconColor: '#27AE71', route: '/profile/edit/languages' },
-      { key: 'acc-translation', label: 'Translation',        Icon: Globe,        iconColor: '#059669', route: '/profile/edit/content-language' },
-      { key: 'acc-a11y',        label: 'Accessibility',      Icon: Accessibility, iconColor: '#7C3AED', disabled: true },
-      { key: 'acc-data',        label: 'Data and Storage',   Icon: Database,     iconColor: '#4F46E5', disabled: true },
-      { key: 'acc-blocked',     label: 'Blocked Accounts',   Icon: UserX,        iconColor: '#D94040', route: '/blocked-users' },
-      { key: 'acc-muted',       label: 'Muted Accounts',     Icon: VolumeX,      iconColor: '#6B6862', route: '/muted-users' },
-      { key: 'acc-security',    label: 'Security',           Icon: KeyRound,     iconColor: '#2563EB', route: '/profile/change-password' },
-      { key: 'acc-devices',     label: 'Devices',            Icon: Smartphone,   iconColor: '#0891B2', disabled: true },
-      { key: 'acc-help',        label: 'Help',               Icon: HelpCircle,   iconColor: '#27AE71', disabled: true },
-      { key: 'acc-report',      label: 'Your Reports',       Icon: Flag,         iconColor: '#D97706', route: '/profile/edit/reports' },
-      { key: 'acc-sign-out',    label: 'Sign Out',           Icon: LogOut,       iconColor: '#D94040', action: 'sign-out' },
+      { key: 'acc-settings',    label: 'Settings',           Icon: Settings, route: '/profile/edit' },
+      { key: 'acc-privacy',     label: 'Privacy',            Icon: Lock, route: '/profile/edit/privacy' },
+      { key: 'acc-notifs',      label: 'Notifications',      Icon: Bell, route: '/profile/edit/notifications' },
+      { key: 'acc-language',    label: 'Language',           Icon: Languages, route: '/profile/edit/languages' },
+      { key: 'acc-translation', label: 'Translation',        Icon: Globe, route: '/profile/edit/content-language' },
+      { key: 'acc-a11y',        label: 'Accessibility',      Icon: Accessibility, disabled: true },
+      { key: 'acc-data',        label: 'Data and Storage',   Icon: Database, disabled: true },
+      { key: 'acc-blocked',     label: 'Blocked Accounts',   Icon: UserX, route: '/blocked-users' },
+      { key: 'acc-muted',       label: 'Muted Accounts',     Icon: VolumeX, route: '/muted-users' },
+      { key: 'acc-security',    label: 'Security',           Icon: KeyRound, route: '/profile/change-password' },
+      { key: 'acc-devices',     label: 'Devices',            Icon: Smartphone, disabled: true },
+      { key: 'acc-help',        label: 'Help',               Icon: HelpCircle, disabled: true },
+      { key: 'acc-report',      label: 'Your Reports',       Icon: Flag, route: '/profile/edit/reports' },
+      { key: 'acc-sign-out',    label: 'Sign Out',           Icon: LogOut, action: 'sign-out' },
     ],
   },
 ];
 
-// ─── DirectoryRow ──────────────────────────────────────────────────────────────
+// ─── How a section looks ───────────────────────────────────────────────────────
 
-function DirectoryRow({
-  item,
-  onPress,
-}: {
-  item: DirectoryItem;
-  onPress: () => void;
-}) {
-  const { Icon, label, iconColor, disabled } = item;
+/** What a section is known for stands on tiles, the first of them largest. Everything else in it is a pill below them. */
+type Look = { scene?: SceneName; ground?: 'ink' | 'orange' | 'soft'; main?: boolean };
+const TILES: Record<string, Record<string, Look>> = {
+  Social: { pulse: { scene: 'friends', main: true }, stories: { ground: 'ink' }, media: { scene: 'crowd' } },
+  Discover: { discovery: { scene: 'coast', main: true }, 'hidden-gems': { scene: 'boat' }, events: { ground: 'orange' } },
+  Travel: { trips: { scene: 'wing', main: true }, 'saved-places': { ground: 'soft' }, 'trip-invitations': { ground: 'ink' } },
+  Create: { 'create-post': { ground: 'orange' }, 'create-trip': { scene: 'road' } },
+  Passport: { 'pp-view': { ground: 'ink' }, 'pp-stamps': { ground: 'soft' } },
+  Services: { 'rent-buddy': { scene: 'coffee', main: true } },
+  Account: {},
+};
+
+function DirectoryPill({ item, onPress }: { item: DirectoryItem; onPress: () => void }) {
+  const { Icon, label, disabled } = item;
   return (
     <Pressable
-      style={({ pressed }) => [
-        dr.row,
-        disabled && dr.rowDisabled,
-        pressed && !disabled && dr.rowPressed,
-      ]}
+      style={({ pressed }) => [s.pill, item.action === 'sign-out' && s.pillLeave, disabled && s.pillOff, pressed && s.pressed]}
       onPress={disabled ? undefined : onPress}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={label} accessibilityValue={spokenValue(disabled && 'Soon')}
       accessibilityState={{ disabled: !!disabled }}
     >
-      <View style={[dr.iconWrap, { opacity: disabled ? 0.35 : 1 }]}>
-        <Icon size={19} color={iconColor} strokeWidth={1.8} />
-      </View>
-      <Text style={[dr.label, disabled && dr.labelMuted]} numberOfLines={1}>
-        {label}
-      </Text>
-      {disabled ? (
-        <View style={dr.soonBadge}>
-          <Text style={dr.soonText}>SOON</Text>
-        </View>
-      ) : (
-        <ChevronRight size={16} color={color.faint} strokeWidth={1.5} />
-      )}
+      <Icon size={20} color={item.action === 'sign-out' ? brand.paper : brand.ink} strokeWidth={2.2} />
+      <Text style={[s.pillText, item.action === 'sign-out' && s.pillTextLeave]}>{label}</Text>
+      {disabled ? <Text style={s.soon}>Soon</Text> : null}
     </Pressable>
   );
 }
 
-const dr = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: 12,
-    backgroundColor: color.paperRaised,
-  },
-  rowDisabled: {
-    opacity: 0.55,
-  },
-  rowPressed: {
-    backgroundColor: color.haze,
-  },
-  iconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: color.paper,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  label: {
-    flex: 1,
-    ...t.body,
-    color: color.ink,
-    fontWeight: '500',
-  },
-  labelMuted: {
-    color: color.mute,
-  },
-  soonBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    backgroundColor: color.haze,
-    borderRadius: radius.pill,
-  },
-  soonText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: color.faint,
-    letterSpacing: 0.6,
-  },
-});
-
-// ─── Section header ─────────────────────────────────────────────────────────────
-
-function SectionHeader({ title }: { title: string }) {
+function SectionBody({ title, items, onItem }: { title: string; items: DirectoryItem[]; onItem: (item: DirectoryItem) => void }) {
+  const looks = TILES[title] ?? {};
+  const tiles = items.filter((item) => looks[item.key]);
+  const pills = items.filter((item) => !looks[item.key]);
+  const main = tiles.filter((item) => looks[item.key]!.main), pair = tiles.filter((item) => !looks[item.key]!.main);
+  const tile = (item: DirectoryItem, style?: object) => (
+    <WayTile key={item.key} label={item.label} icon={item.Icon as LucideIcon}
+      main={looks[item.key]!.main} scene={looks[item.key]!.scene} ground={looks[item.key]!.ground} style={style} onPress={() => onItem(item)} />
+  );
   return (
-    <View style={sh.wrap}>
-      <Text style={sh.label}>{title.toUpperCase()}</Text>
+    <View style={s.section}>
+      {main.map((item) => tile(item, s.main))}
+      {pair.length > 0 ? <View style={wall.row}>{pair.map((item, n) => tile(item, [n === 0 ? wall.wide : wall.narrow, s.tile]))}</View> : null}
+      {pills.length > 0 ? <View style={s.pills}>{pills.map((item) => <DirectoryPill key={item.key} item={item} onPress={() => onItem(item)} />)}</View> : null}
     </View>
   );
 }
-
-const sh = StyleSheet.create({
-  wrap: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.xl,
-    paddingBottom: space.xs,
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    color: color.faint,
-  },
-});
 
 // ─── Screen ────────────────────────────────────────────────────────────────────
 
@@ -290,8 +232,8 @@ export default function ExplorePortavaScreen() {
   const { signOut } = useSession();
   const bottomInset = useBottomInset();
   const [createHubOpen, setCreateHubOpen] = useState(false);
-  // Rent a Buddy is served only while rent_buddy_enabled is on (off in
-  // production, 2026-10-22): the row opened nothing but the (rent-a-buddy)
+  // Rent a Buddy is served only while rent_buddy_enabled is on
+  // (corrected 2026-12-30): with it off, the row opened nothing but the (rent-a-buddy)
   // layout's "COMING SOON" gate, so it is not listed until the flag is on.
   const rentABuddyOn = useRentABuddyFlag().enabled;
   const localGuidesOn = useFeatureFlags().isEnabled('local_guides_enabled');
@@ -302,9 +244,9 @@ export default function ExplorePortavaScreen() {
     () => SECTIONS
       .map((sec) => ({
         ...sec,
-        data: sec.data.filter((item) => !item.disabled && (rentABuddyOn || item.key !== 'rent-buddy') && (localGuidesOn || !item.requiresLocalGuides)),
+        data: [sec.data.filter((item) => !item.disabled && (rentABuddyOn || item.key !== 'rent-buddy') && (localGuidesOn || !item.requiresLocalGuides))],
       }))
-      .filter((sec) => sec.data.length > 0),
+      .filter((sec) => sec.data[0]!.length > 0),
     [rentABuddyOn, localGuidesOn],
   );
 
@@ -323,7 +265,7 @@ export default function ExplorePortavaScreen() {
           text: 'Sign Out',
           style: 'destructive',
           onPress: async () => {
-            await signOut();
+            if (await mayLogOut()) await signOut();
           },
         },
       ]);
@@ -335,35 +277,25 @@ export default function ExplorePortavaScreen() {
     }
   }, [signOut]);
 
+  const insets = useSafeAreaInsets();
+  const { onScroll, onHeroLayout, past } = useHeroClock(undefined, floatingTop(insets.top) + FLOATING_BAR);
+
   return (
     <View style={s.root}>
-      <AppHeader
-        variant="detail"
-        title="Explore Portava"
-        onBack={() => router.back()}
-      />
-
+      <FrontStatusBar style={past ? 'dark' : 'light'} />
+      <FloatingBar onLeave={() => returnToPreviousScreen('/')} past={past} title="Explore Rumazi" />
       <SectionList
-        sections={sections}
-        keyExtractor={(item) => item.key}
-        renderSectionHeader={({ section }) => (
-          <SectionHeader title={section.title} />
-        )}
-        renderItem={({ item, index, section }) => {
-          const isLast = index === section.data.length - 1;
-          return (
-            <View>
-              <DirectoryRow
-                item={item}
-                onPress={() => handleItemPress(item)}
-              />
-              {!isLast && <View style={s.divider} />}
-            </View>
-          );
-        }}
-        SectionSeparatorComponent={() => null}
+        // One row for each section: its tiles and its pills are laid out together.
+        sections={sections as unknown as SectionListData<DirectoryItem[], { title: string }>[]}
+        keyExtractor={(_, index) => String(index)}
+        initialNumToRender={sections.length * 2}
+        ListHeaderComponent={<View onLayout={onHeroLayout}><PageHero scene="road" lead="Explore" accent="Rumazi" label="Explore Rumazi" share={0.46} top={<View style={{ height: floatingTop(insets.top) + FLOATING_BAR }} />} /></View>}
+        renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={s.title}>{section.title}</Text>}
+        renderItem={({ item, section }) => <SectionBody title={section.title} items={item} onItem={handleItemPress} />}
         stickySectionHeadersEnabled={false}
-        contentContainerStyle={{ paddingBottom: bottomInset + space.xl }}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={[s.list, { paddingBottom: bottomInset + 32 }]}
         showsVerticalScrollIndicator={false}
       />
 
@@ -376,13 +308,18 @@ export default function ExplorePortavaScreen() {
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: color.haze,
-    marginLeft: space.lg + 34 + space.md, // align with label start
-  },
+  root: { flex: 1, backgroundColor: brand.paper },
+  list: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center' },
+  title: { ...voice.section, fontSize: 32, lineHeight: 36, letterSpacing: -1.2, color: brand.ink, paddingHorizontal: 20, paddingTop: 38, paddingBottom: 14 },
+  section: { paddingHorizontal: 20, gap: 10 },
+  main: { minHeight: 210 },
+  tile: { minHeight: 140 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+  pill: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 50, borderRadius: 25, backgroundColor: brand.soft, paddingLeft: 16, paddingRight: 19, paddingVertical: 12 },
+  pillLeave: { backgroundColor: brand.ink },
+  pillOff: { opacity: 0.55 },
+  pillText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink, flexShrink: 1 },
+  pillTextLeave: { color: brand.paper },
+  soon: { fontSize: 14, lineHeight: 18, fontWeight: '600', color: brand.secondary },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
 });

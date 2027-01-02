@@ -103,7 +103,7 @@
  */
 import { logger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 /**
  * The crew tables, as string literals.
  *
@@ -422,9 +422,9 @@ export function startLayoverCrewExpiryScheduler(): void {
     "LayoverCrewExpiryScheduler scheduled (no-op wherever migration 2984 is not applied)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runLayoverCrewExpiryTick().finally(() => {
+    apiShutdown.job(() => runLayoverCrewExpiryTick().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, LAYOVER_CREW_EXPIRY_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
   // The sweep is housekeeping; it must never be the reason a process refuses to
   // exit. Every other scheduler in this band relies on the process being

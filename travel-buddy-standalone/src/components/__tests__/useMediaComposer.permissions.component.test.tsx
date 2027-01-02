@@ -37,7 +37,7 @@ jest.mock('react-native', () => {
           children,
           visible,
         }: {
-          children: R.ReactNode;
+          children: import('react').ReactNode;
           visible?: boolean;
         }) => (visible ? R.createElement(target.View as React.ComponentType, null, children) : null);
       }
@@ -112,7 +112,7 @@ describe('MediaSourceSheet — library permission denied', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText('Library access denied — tap to open Settings'),
+        screen.getByText('Library access denied. Tap to open Settings'),
       ).toBeTruthy();
     });
   });
@@ -127,7 +127,7 @@ describe('MediaSourceSheet — library permission denied', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText('Library access denied — tap to open Settings'),
+        screen.getByText('Library access denied. Tap to open Settings'),
       ).toBeTruthy();
     });
 
@@ -142,7 +142,7 @@ describe('MediaSourceSheet — library permission denied', () => {
     });
 
     await waitFor(() =>
-      screen.getByText('Library access denied — tap to open Settings'),
+      screen.getByText('Library access denied. Tap to open Settings'),
     );
 
     expect(mockLaunchLibrary).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ describe('MediaSourceSheet — camera permission denied', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText('Camera access denied — tap to open Settings'),
+        screen.getByText('Camera access denied. Tap to open Settings'),
       ).toBeTruthy();
     });
   });
@@ -183,7 +183,7 @@ describe('MediaSourceSheet — camera permission denied', () => {
     });
 
     await waitFor(() =>
-      screen.getByText('Camera access denied — tap to open Settings'),
+      screen.getByText('Camera access denied. Tap to open Settings'),
     );
 
     expect(onResult).not.toHaveBeenCalled();

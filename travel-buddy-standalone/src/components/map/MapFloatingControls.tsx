@@ -29,16 +29,14 @@
  *
  * ## Dark chrome (§4)
  *
- * Same translucent dark surface + hairline as MapTopControls, from the shared
- * `mapChrome` palette, and the same 44 px (`avatar.s44`) touch-target floor §4
- * calls for.
+ * The round dark button of the map (mapLook), 44 px (`avatar.s44`) like every
+ * other one in the column at the right, with the same gap between them.
  */
 import React from 'react';
 import { View, Pressable, StyleSheet } from 'react-native';
 import { Plus, Minus, Compass } from 'lucide-react-native';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
-import { radius, space, avatar, icon } from '../../theme/tokens.ts';
-import { mapChrome } from '../../theme/mapChrome.ts';
+import { MAP_EDGE, MAP_GAP, mapInk, mapLook } from './mapLook.ts';
 
 /** One zoom level per tap. */
 export const ZOOM_STEP = 1;
@@ -56,19 +54,27 @@ export interface MapFloatingControlsProps {
   zoom: number;
   /** Bottom offset so the stack clears the carousel / action rail. */
   bottomInset?: number;
+  /** One row at the right, in the flow of what it stands in, instead of a stack laid over the page. */
+  inRow?: boolean;
   /** Telemetry / test hooks — fired only when the control actually acted. */
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onOrientationReset?: () => void;
+  /**
+   * Opens the menu of a long press for the middle of the map. A free spot has nothing a screen reader could stand on, so
+   * whoever cannot press long on the map moves it and asks here.
+   */
+  onMiddleMenu?: () => void;
 }
 
 export function MapFloatingControls({
   cameraRef,
   zoom,
   bottomInset = 0,
+  inRow = false,
   onZoomIn,
   onZoomOut,
-  onOrientationReset,
+  onOrientationReset, onMiddleMenu,
 }: MapFloatingControlsProps) {
   const stepZoom = (delta: number, onDone?: () => void) => {
     const base = Number.isFinite(zoom) ? zoom : 12;
@@ -96,37 +102,35 @@ export function MapFloatingControls({
   };
 
   return (
-    <View style={[s.container, { bottom: bottomInset }]} pointerEvents="box-none">
-      <View style={s.card}>
-        <Pressable
-          style={s.btn}
-          onPress={() => stepZoom(ZOOM_STEP, onZoomIn)}
-          hitSlop={8}
-          accessibilityLabel="Zoom in"
-          accessibilityRole="button"
-        >
-          <Plus size={icon.s18} color={mapChrome.textOnDark} />
-        </Pressable>
-        <View style={s.divider} />
-        <Pressable
-          style={s.btn}
-          onPress={() => stepZoom(-ZOOM_STEP, onZoomOut)}
-          hitSlop={8}
-          accessibilityLabel="Zoom out"
-          accessibilityRole="button"
-        >
-          <Minus size={icon.s18} color={mapChrome.textOnDark} />
-        </Pressable>
-      </View>
-
+    <View style={[s.container, inRow ? s.inRow : { bottom: bottomInset }]} pointerEvents="box-none">
       <Pressable
-        style={[s.card, s.compassBtn]}
-        onPress={resetNorth}
-        hitSlop={8}
-        accessibilityLabel="Reset orientation to north"
+        style={({ pressed }) => [mapLook.round, pressed && mapLook.pressed]}
+        onPress={() => stepZoom(ZOOM_STEP, onZoomIn)}
+        hitSlop={MAP_GAP / 2}
+        accessibilityLabel="Zoom in"
         accessibilityRole="button"
       >
-        <Compass size={icon.s18} color={mapChrome.signal} />
+        <Plus size={22} color={mapInk.words} strokeWidth={2.4} />
+      </Pressable>
+      <Pressable
+        style={({ pressed }) => [mapLook.round, pressed && mapLook.pressed]}
+        onPress={() => stepZoom(-ZOOM_STEP, onZoomOut)}
+        hitSlop={MAP_GAP / 2}
+        accessibilityLabel="Zoom out"
+        accessibilityRole="button"
+      >
+        <Minus size={22} color={mapInk.words} strokeWidth={2.4} />
+      </Pressable>
+
+      <Pressable
+        style={({ pressed }) => [mapLook.round, pressed && mapLook.pressed]}
+        onPress={resetNorth}
+        hitSlop={MAP_GAP / 2}
+        accessibilityLabel="Reset orientation to north"
+        accessibilityRole="button" accessibilityActions={onMiddleMenu ? [{ name: 'longpress', label: 'Actions for the middle of the map' }] : undefined}
+        onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onMiddleMenu?.(); }}
+      >
+        <Compass size={21} color={mapInk.words} strokeWidth={2.2} />
       </Pressable>
     </View>
   );
@@ -135,35 +139,10 @@ export function MapFloatingControls({
 const s = StyleSheet.create({
   container: {
     position: 'absolute',
-    right: space.md,
+    right: MAP_EDGE,
     alignItems: 'center',
-    gap: space.sm,
+    gap: MAP_GAP,
     zIndex: 20,
   },
-  card: {
-    backgroundColor: mapChrome.surfaceTranslucent,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: mapChrome.hairline,
-    ...mapChrome.float,
-    overflow: 'hidden',
-  },
-  btn: {
-    // §4 "large mobile touch targets" — the HIG 44 px floor as a token.
-    minHeight: avatar.s44,
-    minWidth: avatar.s44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    alignSelf: 'stretch',
-    backgroundColor: mapChrome.hairline,
-  },
-  compassBtn: {
-    minHeight: avatar.s44,
-    minWidth: avatar.s44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  inRow: { position: 'relative', flexDirection: 'row', alignSelf: 'flex-end', flexShrink: 0 },
 });

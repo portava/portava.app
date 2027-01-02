@@ -17,18 +17,18 @@
  *
  * ## Why rumazi.com
  *
- * It is the origin the production deployment serves (rumazi.com fronts the
- * Replit autoscale deployment; portava.replit.app was its default domain until
- * 2026-11), per this tree's own configuration:
+ * It is the public domain, and the only one whose links the installed app
+ * claims, per this tree's own configuration:
  *
  *   - app.json  ios.associatedDomains = ["applinks:rumazi.com"]
  *   - app.json  android.intentFilters autoVerify=true for
  *               https://rumazi.com/passport and /u
  *   - app.json  expo-router plugin origin https://rumazi.com/
- *   - eas.json  EXPO_PUBLIC_WEB_ORIGIN + EXPO_PUBLIC_API_BASE_URL, preview and
- *               production profiles
- *   - .env.example  EXPO_PUBLIC_WEB_ORIGIN, annotated "must match app.json"
- *   - .replit [userenv.production]  EXPO_PUBLIC_API_BASE_URL
+ *   - eas.json  EXPO_PUBLIC_WEB_ORIGIN of the production and preview profiles
+ *
+ * It is not the API: eas.json and .replit name the Render service for that. The
+ * website has to pass the share pages on to it. The beta profiles share links
+ * under their own server, which alone knows what they point at.
  *
  * ## Resolution order
  *
@@ -50,6 +50,8 @@
 
 /** Pinned canonical origin. The only web-domain literal in the tree. */
 export const CANONICAL_APP_URL = 'https://rumazi.com';
+/** What builds shared under until October 2026. Read in links that were sent then, never written into a new one. */
+const EARLIER_APP_URL = 'https://portava.replit.app';
 
 function stripTrailingSlash(origin: string): string {
   return origin.replace(/\/+$/, '');
@@ -75,6 +77,15 @@ export function canonicalOrigin(): string {
   }
 
   return CANONICAL_APP_URL;
+}
+
+/**
+ * Whether a link's origin is the app's own. Links that were sent before keep the origin of their time: the public
+ * domain, or the API's host while that served the share pages.
+ */
+export function isAppOrigin(origin: string): boolean {
+  const own = [canonicalOrigin(), CANONICAL_APP_URL, CANONICAL_APP_URL.replace('://', '://www.'), EARLIER_APP_URL, (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').trim()];
+  return own.some((address) => { try { return new URL(address).origin === origin; } catch { return false; } });
 }
 
 /**

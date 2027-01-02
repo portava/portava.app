@@ -168,7 +168,7 @@ const StoreCapture = forwardRef<StoreHandle>(function StoreCapture(_props, ref) 
 // from the render result — these remain stable across act() re-renders unlike
 // the global `screen` object's capital-D variants under the React 19 renderer.
 
-async function renderCard(entity: MapEntity, storeRef: React.RefObject<StoreHandle>) {
+async function renderCard(entity: MapEntity, storeRef: React.RefObject<StoreHandle | null>) {
   return render(
     <MapStoreProvider>
       <StoreCapture ref={storeRef} />

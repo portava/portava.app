@@ -61,6 +61,7 @@
  *        `(select auth.uid())`, `TO authenticated` — neither stop the apply nor
  *        trip its postcondition, and the rollback recreates the dropped policy
  *        as it was FOUND.
+ *   WH   the historical halves of W1, W2, W5 and W7, on the chain before v2.
  *   W13  the rollback's record survives a comment that has been added to; a
  *        comment that was REPLACED makes the postcondition raise and the
  *        rollback refuse, loudly, in both of its blocks.
@@ -70,7 +71,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, psql, rows, type PsqlResult } from "./localDb.js";
+import { chainOrder, openPressedLayoverDb, type PressedDb } from "./pressedLayoverDb.js";
+import { HAVE_DB, useDatabase, psql, rows, type PsqlResult } from "./localDb.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIGRATION = resolve(__dir, "../../migrations/3820_rent_buddy_bookings_write_boundary.sql");
@@ -173,7 +175,18 @@ function assertRefused(r: PsqlResult, relation: string, what: string): void {
 }
 
 describe("3820: only service_role writes a Rent-a-Buddy booking or offer (PAY-002)", { skip: !HAVE_DB && "no LOCAL_DB_URL" }, () => {
+  // The positive controls reconstruct pre-3820 privileges. Later schedule and
+  // gap triggers (4202, 4224) independently reject those same writes, so the old
+  // exploit runs on a pre-v2 replay. That replay takes the place of the database
+  // under test until it is closed. So each property keeps its historical half
+  // for WH, the last test here, and everything before WH runs on the current chain.
+  type Tx = (script: string) => PsqlResult;
+  const historical: Array<[property: string, check: (tx: Tx) => void]> = [];
+  const onHistory = (property: string, check: (tx: Tx) => void) => { historical.push([property, check]); };
+
   it("W0: 3820 is in force on the replayed chain", () => {
+    assert.equal(rows<{ current: boolean }>("SELECT to_regprocedure('public.rab_lock_active_schedule()') IS NOT NULL AS current")[0]!.current, true,
+      "this is not the current chain: the properties below would be proved on an older schema");
     const present = rows<{ relname: string; relkind: string }>(
       `SELECT c.relname, c.relkind::text AS relkind FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN (${inList(BOUNDED)}) ORDER BY 1`);
     assert.deepEqual(present.map((p) => `${p.relname}:${p.relkind}`),
@@ -209,11 +222,13 @@ describe("3820: only service_role writes a Rent-a-Buddy booking or offer (PAY-00
 
   it("W1: PAY-002 — before 3820 a traveller INSERTs a booking at their own price; after it INSERT, UPDATE and DELETE are refused", () => {
     // The hole, open: 3820's rollback restores the baseline's grants and policy.
-    const open = inRolledBackTx(`${FIXTURES}${reopen()}${as("authenticated", T)}${CLIENT_INSERT(T, "rent_buddy_bookings")}
+    onHistory("W1", (tx) => {
+    const open = tx(`${FIXTURES}${reopen()}${as("authenticated", T)}${CLIENT_INSERT(T, "rent_buddy_bookings")}
 RESET ROLE;
 SELECT 'ROWS=' || count(*) || ' PRICE=' || min(total_usd) || ' STATUS=' || min(status::text) FROM public.rent_buddy_bookings WHERE traveler_id = '${T}';`);
     assert.equal(open.status, 0, `before 3820 the insert must succeed, or this property proves nothing: ${open.stderr}`);
     assert.match(open.stdout, /ROWS=1 PRICE=0\.01 STATUS=confirmed/, "the client did not write the price and status it chose");
+    });
 
     // The hole, closed: the same state, then 3820, then the same statement.
     const shut = inRolledBackTx(`${FIXTURES}${reopen()}${apply()}${as("authenticated", T)}${CLIENT_INSERT(T, "rent_buddy_bookings")}`);
@@ -248,7 +263,8 @@ SELECT 'ROWS=' || count(*) || ' PRICE=' || min(total_usd) || ' STATUS=' || min(s
   });
 
   it("W2: the view door — before 3820 anon reads every booking and writes through the views; after it anon reads nothing and every write is refused", () => {
-    const open = inRolledBackTx(`${FIXTURES}${API_ROWS}${reopen()}${as("anon")}
+    onHistory("W2", (tx) => {
+    const open = tx(`${FIXTURES}${API_ROWS}${reopen()}${as("anon")}
 SELECT 'VIEW_ROWS=' || count(*) FROM public.buddy_bookings;
 SELECT 'TABLE_ROWS=' || count(*) FROM public.rent_buddy_bookings;
 ${CLIENT_INSERT(S, "buddy_bookings")}
@@ -264,6 +280,7 @@ SELECT 'LEFT=' || count(*) FROM public.rent_buddy_bookings;`);
     assert.match(open.stdout, /TABLE_ROWS=0/, "the table's own RLS should have hidden it from anon — the view is what leaked");
     assert.match(open.stdout, /AFTER_ROWS=2 API_PRICE=9999\.00/, "anon did not insert a booking for another user and rewrite the API's price");
     assert.match(open.stdout, /LEFT=0/, "anon did not delete the bookings");
+    });
 
     const read = inRolledBackTx(`${FIXTURES}${API_ROWS}${as("anon")}
 SELECT 'VIEW_ROWS=' || count(*) FROM public.buddy_bookings;
@@ -324,11 +341,13 @@ SELECT 'VIEW2=' || count(*) FROM public.buddy_booking_requests;`);
 
   it("W5: rent_buddy_offers — before 3820 the buddy rewrites an offer's price and status directly; after it refused, and both parties still read it", () => {
     const rewrite = `UPDATE public.rent_buddy_offers SET proposed_price_usd = 4000, status = 'accepted' WHERE id = '${OF}';`;
-    const open = inRolledBackTx(`${FIXTURES}${API_ROWS}${reopen()}${as("authenticated", B)}${rewrite}
+    onHistory("W5", (tx) => {
+    const open = tx(`${FIXTURES}${API_ROWS}${reopen()}${as("authenticated", B)}${rewrite}
 RESET ROLE;
 SELECT 'OFFER=' || status || '/' || proposed_price_usd FROM public.rent_buddy_offers WHERE id = '${OF}';`);
     assert.equal(open.status, 0, open.stderr);
     assert.match(open.stdout, /OFFER=accepted\/4000\.00/, "before 3820 the buddy must be able to rewrite the offer, or the property proves nothing");
+    });
 
     assertRefused(inRolledBackTx(`${FIXTURES}${API_ROWS}${as("authenticated", B)}${rewrite}`), "rent_buddy_offers", "buddy UPDATE offer after 3820");
     assertRefused(inRolledBackTx(`${FIXTURES}${API_ROWS}${as("authenticated", B)}
@@ -437,9 +456,11 @@ SELECT 'TAGLINE=' || COALESCE(tagline, '(none)') FROM public.rent_buddy_profiles
       const out = inRolledBackTx(`${breakIt}\n${postcondition()}`);
       assert.notEqual(out.status, 0, `the postcondition passed although ${what}`);
       assert.match(out.stderr, expected, `${what}: ${out.stderr}`);
-      const real = inRolledBackTx(`${FIXTURES}${API_ROWS}SET CONSTRAINTS ALL IMMEDIATE;\n${breakIt}\n${attempt}`); // the API's rows are committed before a client acts: their deferred checks (3894's layover_buddy_booking_guard) have run, so an ALTER TABLE in breakIt meets no pending trigger event
+      onHistory(`W7 can write: ${what}`, (tx) => {
+      const real = tx(`${FIXTURES}${API_ROWS}SET CONSTRAINTS ALL IMMEDIATE;\n${breakIt}\n${attempt}`); // the API's rows are committed before a client acts: their deferred checks (3894's layover_buddy_booking_guard) have run, so an ALTER TABLE in breakIt meets no pending trigger event
       assert.equal(real.status, 0, `${what}: the postcondition says the role can write, and the write was refused: ${real.stderr}`);
       assert.match(real.stdout, wrote, `${what}: the write did not land: ${real.stdout}`);
+      });
     }
 
     // The other half: a privilege with no policy that admits it, or a policy
@@ -467,9 +488,16 @@ SELECT 'TAGLINE=' || COALESCE(tagline, '(none)') FROM public.rent_buddy_profiles
       const out = inRolledBackTx(`${state}\n${postcondition()}`);
       assert.equal(out.status, 0, `the postcondition raised although ${what} — no client role can write: ${out.stderr}`);
       if (notice) assert.match(out.stderr, notice, `${what}: the closing NOTICE does not name the policy: ${out.stderr}`);
-      const real = inRolledBackTx(`${FIXTURES}${API_ROWS}${state}\n${attempt}`);
+      const script = `${FIXTURES}${API_ROWS}${state}\n${attempt}`;
+      const current = inRolledBackTx(script);
+      assert.notEqual(current.status, 0, `${what}: write was PERMITTED on current chain: ${current.stdout}`);
+      assert.match(current.stderr, attempt === TRY_INSERT && /violates row-level/.test(refusal.source)
+        ? /rab_lock_active_schedule\(\)/ : refusal, `${what}: unexpected current rejection: ${current.stderr}`);
+      onHistory(`W7 cannot write: ${what}`, (tx) => {
+      const real = tx(script);
       assert.notEqual(real.status, 0, `${what}: the postcondition says no client role can write, and the write was PERMITTED\n${real.stdout}`);
       assert.match(real.stderr, refusal, `${what}: refused for another reason: ${real.stderr}`);
+      });
     }
   });
 
@@ -683,4 +711,24 @@ SELECT 'INSERT_BACK=' || has_table_privilege('authenticated', 'public.rent_buddy
       assert.match(tail.stderr, /ROLLBACK DID NOT HAPPEN \(3820\)/, `${what}: ${tail.stderr}`);
     }
   });
+
+  it("WH: on the chain before v2, every hole above was open and every refused write was refused", async (t) => {
+    // Nothing may run on the current chain after this point, and no property may have lost its historical half.
+    const halves = (of: RegExp) => historical.filter(([property]) => of.test(property)).length;
+    assert.deepEqual([halves(/^W1$/), halves(/^W2$/), halves(/^W5$/), halves(/^W7 can write/), halves(/^W7 cannot write/)], [1, 1, 1, 8, 6]);
+    // Every v2 file the chain runs, whatever its number: a fixed range misses later files, and the folder also holds skipped ones.
+    const history: PressedDb = await openPressedLayoverDb({ without: (await chainOrder())
+      .filter((file) => /^\d{4}_.*\.sql$/.test(file) && Number(file.slice(0, 4)) >= 4200)
+      .map((file) => file.slice(0, 4)) });
+    try {
+      assert.ok(history.databaseUrl);
+      useDatabase(history.databaseUrl);
+      assert.equal(rows<{ v2: boolean }>("SELECT to_regprocedure('public.rab_lock_active_schedule()') IS NOT NULL AS v2")[0]!.v2, false, "v2 is in the historical replay");
+      for (const [property, check] of historical) await t.test(property, () => check(inRolledBackTx));
+    } finally { useDatabase(null); await history.close(); }
+  });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("buddy_bookings", "buddy_profiles", "rent_buddy_bookings", "rent_buddy_offers", "rent_buddy_profiles", "rent_buddy_requests", "buddy_booking_requests");

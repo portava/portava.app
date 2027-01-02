@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, ScrollView, Text, TextInput, Pressable, StyleSheet } from 'react-native';
+import { Text, Pressable} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import type { CaptionSource } from '../../services/media/captions.ts';
-import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts';
+import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { AgreeMark, look } from './consentSheetLook.tsx';
 
 export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoked }: {
   source: CaptionSource;
@@ -73,42 +74,33 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
     } catch (error) {
       if (current()) {
         setConsent(false); setStatus(null); clearDraft();
-        setMessage(action === 'publish' ? 'Publication could not be confirmed. Close and reopen to refresh the authoritative captions before retrying.' : error instanceof Error ? error.message : 'Translation action could not be confirmed. Reopen to refresh.');
+        setMessage(action === 'publish' ? 'Publication could not be confirmed. Close and reopen to refresh the authoritative captions before retrying.' : errorCopy(error, 'Translation action could not be confirmed. Reopen to refresh.'));
       }
     } finally { if (current()) { pending.current = false; setBusy(false); } }
   }
 
   if (!source.canEdit) return null;
   return <Modal visible animationType="slide" onRequestClose={onClose}>
-    <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
-      <Text accessibilityRole="header" style={styles.title}>Translate caption drafts</Text>
-      <Text style={styles.copy}>Portava's self-hosted worker translates existing captions. No managed provider receives them. Original video and captions stay unchanged until an explicit publish action.</Text>
-      <Text style={styles.copy}>Translation needs separate permission. Transcription or dubbing permission does not authorize translation. No draft publishes automatically.</Text>
-      <Text accessibilityRole="alert" style={styles.copy}>{stale ? 'The video or captions changed. Close and reopen before requesting or publishing translation.' : message}</Text>
-      {status?.cleanupPending ? <Text style={styles.copy}>Draft storage cleanup needs retry; withdrawal still prevents access.</Text> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={`Translation language pair: ${pair ? `${pair.source} to ${pair.target}` : 'Unavailable'}`} disabled={busy || !ready || !status?.allowedPairs.length} onPress={() => { setPairIndex((value) => (value + 1) % status!.allowedPairs.length); setConsent(false); clearDraft(); }} style={styles.button}><Text style={styles.buttonText}>{pair ? `${pair.source} → ${pair.target}` : 'No validated language pairs'}</Text></Pressable>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel="I have permission to translate these captions locally" accessibilityState={{ checked: consent, disabled: busy || !ready }} disabled={busy || !ready} onPress={() => setConsent(!consent)} style={styles.button}><Text style={styles.buttonText}>{consent ? '☑' : '☐'} I have permission to translate these captions locally.</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Request subtitle translation draft" accessibilityState={{ disabled: busy || !ready || !pair || !consent, busy }} disabled={busy || !ready || !pair || !consent} onPress={() => void run('request')} style={styles.button}><Text style={styles.buttonText}>Request translation draft</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Refresh translation status" disabled={busy} onPress={() => void run('refresh')} style={styles.button}><Text style={styles.buttonText}>Refresh status</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Review translation draft" disabled={busy || !ready || status?.state !== 'completed'} onPress={() => void run('review')} style={styles.button}><Text style={styles.buttonText}>Review translation draft</Text></Pressable>
+    <ClockRoom /><FormScrollView contentContainerStyle={[look.sheet, { paddingTop: 20 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <Text accessibilityRole="header" style={look.title}>Translate caption drafts</Text>
+      <Text style={look.copy}>Rumazi's self-hosted worker translates existing captions. No managed provider receives them. Original video and captions stay unchanged until an explicit publish action.</Text>
+      <Text style={look.copy}>Translation needs separate permission. Transcription or dubbing permission does not authorize translation. No draft publishes automatically.</Text>
+      <Text accessibilityRole="alert" style={look.state}>{stale ? 'The video or captions changed. Close and reopen before requesting or publishing translation.' : message}</Text>
+      {status?.cleanupPending ? <Text style={look.copy}>Draft storage cleanup needs retry; withdrawal still prevents access.</Text> : null}
+      <DraftDismiss accessibilityRole="button" accessibilityLabel={`Translation language pair: ${pair ? `${pair.source} to ${pair.target}` : 'Unavailable'}`} disabled={busy || !ready || !status?.allowedPairs.length} onPress={() => { setPairIndex((value) => (value + 1) % status!.allowedPairs.length); setConsent(false); clearDraft(); }} style={[look.quiet, (busy || !ready || !status?.allowedPairs.length) && look.off]}><Text style={look.quietText}>{pair ? `${pair.source} → ${pair.target}` : 'No validated language pairs'}</Text></DraftDismiss>
+      <Pressable accessibilityRole="checkbox" accessibilityLabel="I have permission to translate these captions locally" accessibilityState={{ checked: consent, disabled: busy || !ready }} disabled={busy || !ready} onPress={() => setConsent(!consent)} style={[look.agree, (busy || !ready) && look.off]}><AgreeMark on={consent} /><Text style={look.agreeText}>I have permission to translate these captions locally.</Text></Pressable>
+      <DraftDismiss accessibilityRole="button" accessibilityLabel="Request subtitle translation draft" accessibilityState={{ disabled: busy || !ready || !pair || !consent, busy }} disabled={busy || !ready || !pair || !consent} onPress={() => void run('request')} style={[look.main, (busy || !ready || !pair || !consent) && look.off]}><Text style={look.mainText}>Request translation draft</Text></DraftDismiss>
+      <DraftDismiss accessibilityRole="button" accessibilityLabel="Refresh translation status" disabled={busy} onPress={() => void run('refresh')} style={[look.quiet, (busy) && look.off]}><Text style={look.quietText}>Refresh status</Text></DraftDismiss>
+      <DraftDismiss accessibilityRole="button" accessibilityLabel="Review translation draft" disabled={busy || !ready || status?.state !== 'completed'} onPress={() => void run('review')} style={[look.quiet, (busy || !ready || status?.state !== 'completed') && look.off]}><Text style={look.quietText}>Review translation draft</Text></DraftDismiss>
       {draft ? <>
-        <Text style={styles.copy}>{draft.aiLabel}</Text>
-        <Text style={styles.copy}>Publishing replaces any existing {draft.language} caption track. The original {draft.sourceLanguage} and other language tracks are preserved.</Text>
-        <TextInput accessibilityLabel="Translated WebVTT captions" value={vtt} onChangeText={(value) => { setVtt(value); setReviewed(false); }} multiline editable={!busy} maxLength={262144} autoCorrect={false} autoCapitalize="none" style={styles.input} />
-        <Pressable accessibilityRole="checkbox" accessibilityLabel="I reviewed these captions and have permission to publish them" accessibilityState={{ checked: reviewed, disabled: busy }} disabled={busy} onPress={() => setReviewed(!reviewed)} style={styles.button}><Text style={styles.buttonText}>{reviewed ? '☑' : '☐'} I reviewed these captions and have permission to publish them.</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Publish reviewed translation" accessibilityState={{ disabled: busy || !reviewed || !ready, busy }} disabled={busy || !reviewed || !ready} onPress={() => void run('publish')} style={styles.button}><Text style={styles.buttonText}>Publish reviewed translation</Text></Pressable>
+        <Text style={look.copy}>{draft.aiLabel}</Text>
+        <Text style={look.copy}>Publishing replaces any existing {draft.language} caption track. The original {draft.sourceLanguage} and other language tracks are preserved.</Text>
+        <DraftInput accessibilityLabel="Translated WebVTT captions" value={vtt} onChangeText={(value) => { setVtt(value); setReviewed(false); }} multiline editable={!busy} maxLength={262144} autoCorrect={false} autoCapitalize="none" style={look.long} />
+        <Pressable accessibilityRole="checkbox" accessibilityLabel="I reviewed these captions and have permission to publish them" accessibilityState={{ checked: reviewed, disabled: busy }} disabled={busy} onPress={() => setReviewed(!reviewed)} style={[look.agree, (busy) && look.off]}><AgreeMark on={reviewed} /><Text style={look.agreeText}>I reviewed these captions and have permission to publish them.</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Publish reviewed translation" accessibilityState={{ disabled: busy || !reviewed || !ready, busy }} disabled={busy || !reviewed || !ready} onPress={() => void run('publish')} style={[look.main, (busy || !reviewed || !ready) && look.off]}><Text style={look.mainText}>Publish reviewed translation</Text></Pressable>
       </> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? 'Confirm revoke translation and erase drafts' : 'Revoke translation and erase drafts'} disabled={busy} onPress={() => confirmRevoke ? void run('revoke') : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? 'Confirm withdrawal and draft erasure' : 'Withdraw translation permission and erase drafts'}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close subtitle translation" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></Pressable>
-    </ScrollView>
+      <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? 'Confirm revoke translation and erase drafts' : 'Revoke translation and erase drafts'} disabled={busy} onPress={() => confirmRevoke ? void run('revoke') : setConfirmRevoke(true)} style={[look.quiet, (busy) && look.off]}><Text style={look.dangerText}>{confirmRevoke ? 'Confirm withdrawal and draft erasure' : 'Withdraw translation permission and erase drafts'}</Text></Pressable>
+      <DraftDismiss accessibilityRole="button" accessibilityLabel="Close subtitle translation" onPress={onClose} style={look.quiet}><Text style={look.quietText}>Close</Text></DraftDismiss>
+    </FormScrollView>
   </Modal>;
 }
-
-const styles = StyleSheet.create({
-  sheet: { padding: 24, paddingTop: 60, gap: 16, backgroundColor: '#fff', flexGrow: 1 },
-  title: { fontSize: 24, color: '#111', fontWeight: '600' },
-  copy: { fontSize: 16, color: '#111' },
-  button: { minHeight: 44, justifyContent: 'center', borderRadius: 8, padding: 12, backgroundColor: '#111' },
-  buttonText: { color: '#fff', fontSize: 16 },
-  input: { minHeight: 220, borderWidth: 1, borderColor: '#555', borderRadius: 8, padding: 12, fontSize: 16, color: '#111' },
-});

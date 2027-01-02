@@ -25,7 +25,7 @@ import {
   activeGroupKeyAt,
   groupLabelFor,
   firstIndexOfGroup,
-  relatedPerspectives,
+  relatedPerspectives, canonicalPlaceIdFor,
   type BuildPerspectiveCollectionInput,
 } from '../state/perspectiveViewer.ts';
 
@@ -232,4 +232,24 @@ test('garbage / partial input never throws and yields an empty collection', () =
 test('isEmptyCollection is true for null/undefined', () => {
   assert.equal(isEmptyCollection(null), true);
   assert.equal(isEmptyCollection(undefined), true);
+});
+
+// ── 4. The canonical place of the media on screen ─────────────────────────────
+
+test('canonicalPlaceIdFor: the id text never decides, the entry kind does', () => {
+  const media = mkMedia({ id: 'm' });
+  const at = (kind: BuildPerspectiveCollectionInput['kind'], entityId: string | null = PLACE_ID) =>
+    canonicalPlaceIdFor(buildPerspectiveCollection({ kind, entityId, media: [media] }), media);
+  assert.equal(at('place'), PLACE_ID);
+  assert.equal(at('map'), PLACE_ID);
+  for (const kind of ['event', 'trip', 'people', 'experience'] as const) assert.equal(at(kind), null, kind);
+  assert.equal(at('place', null), null);
+  assert.equal(at('place', ''), null);
+});
+
+test('canonicalPlaceIdFor: the item\'s own place wins, and a label without an id stays unresolved', () => {
+  const c = buildPerspectiveCollection(placeInput());
+  assert.equal(canonicalPlaceIdFor(c, mkMedia({ id: 'm', place: { id: 'place-other', name: null } })), 'place-other');
+  assert.equal(canonicalPlaceIdFor(c, mkMedia({ id: 'm', place: { id: null, name: 'Da Nang' } })), null);
+  assert.equal(canonicalPlaceIdFor(c, mkMedia({ id: 'm', place: { id: '', name: 'Da Nang' } })), null);
 });

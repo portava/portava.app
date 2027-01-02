@@ -239,8 +239,9 @@ describe("route-plan crew visibility (migration 2334)", () => {
     // is brought back into step.
     const http = readFileSync(join(HERE, "../lib/http.ts"), "utf8");
 
-    const rolesMatch = http.match(/const\s+acceptedRoles\s*=\s*\[([^\]]+)\]/);
-    assert.ok(rolesMatch, "could not find `acceptedRoles` in lib/http.ts -- requireTripMember was restructured");
+    assert.match(http, /if \(status === "accepted" && !isAcceptedMembership\(row\)\) return null/);
+    const rolesMatch = http.match(/function isAcceptedMembership\([^\n]+\n\s*return \[([^\]]+)\]\.includes\(row\.role\)/);
+    assert.ok(rolesMatch, "could not find the accepted membership roles in lib/http.ts -- requireTripMember was restructured");
     const tsRoles = [...rolesMatch[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort();
     assert.ok(tsRoles.length > 0, "acceptedRoles parsed empty");
 
@@ -261,7 +262,7 @@ describe("route-plan crew visibility (migration 2334)", () => {
     // http.ts:474 -- `row.status != null && row.status !== "accepted"` -> deny.
     assert.match(
       http,
-      /row\.status\s*!=\s*null\s*&&\s*row\.status\s*!==\s*"accepted"/,
+      /&&\s*\(row\.status\s*==\s*null\s*\|\|\s*row\.status\s*===\s*"accepted"\)/,
       "requireTripMember no longer gates on an accepted status; re-derive the SQL predicate before editing this",
     );
     assert.match(

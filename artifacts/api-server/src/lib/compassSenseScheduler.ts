@@ -35,7 +35,7 @@ import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { isCompassEnabled } from "../compass/flags.js";
 import { runSense, senseCoverage } from "../compass/CompassSenseEngine.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ job: "CompassSenseScheduler" });
 
 const STARTUP_DELAY_MS = 60_000;        // 1 minute — let Supabase client init
@@ -179,15 +179,15 @@ export async function runSenseSweep(
  */
 export function startCompassSenseScheduler(): ReturnType<typeof setInterval> {
   const startupTimer = setTimeout(() => {
-    runSenseSweep().catch((err) =>
+    apiShutdown.job(() => runSenseSweep().catch((err) =>
       logger.warn({ err }, "CompassSenseScheduler: initial sweep error"),
-    );
+    ));
   }, STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    runSenseSweep().catch((err) =>
+    apiShutdown.job(() => runSenseSweep().catch((err) =>
       logger.warn({ err }, "CompassSenseScheduler: sweep error"),
-    );
+    ));
   }, SWEEP_INTERVAL_MS);
 
   interval.unref();

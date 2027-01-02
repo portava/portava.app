@@ -1,8 +1,8 @@
 import { Router } from "express";
 import type { Response } from "express";
 import { auditServedResurfacing } from "../services/highlights/resurfacingSuppressionAudit.js";
-import { requireUser, sendError, resolveAccountRestriction } from "../lib/http";
-import { getServiceClient } from "../lib/supabase"; import { isExcluded, readBlockExclusions, readPairExclusion, readBlockDirections } from "../lib/exclusionSet.js";
+import { requireUser, sendError } from "../lib/http"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
+import { getServiceClient } from "../lib/supabase"; import { isExcluded, readBlockExclusions, readPairDirections, readPairExclusion, readBlockDirections } from "../lib/exclusionSet.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import {
   canViewHighlight,
@@ -63,6 +63,7 @@ import {
   MAX_HIGHLIGHT_SOURCES,
   type SourceLinkFailure,
 } from "../services/highlights/highlightSources.js";
+import { findDirectThreadBetween, ensureDirectPair, chatDespiteMessageSetting } from "../services/telegraph/directConversation.js"; import { resolveInteractionPermissions } from "../services/interactionPermissions.js"; import { findEarlierHighlightReply } from "../services/highlights/highlightReplyIdentity.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js";
 import { canMessage } from "../lib/messagingPermissions"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; // the shared send gates (lane T2, OD-TRUST-5 wave) — on this line so no line below moves
 import { isFlagEnabled } from "../lib/featureFlags";
 import {
@@ -74,8 +75,8 @@ import {
   type CommandOutcome,
 } from "../services/memory/MemoryDomainService.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
-import { z } from "zod";
-import { postMediaStorageRef } from '../lib/media/postMediaModerationHold.js';
+import { z } from "zod"; import { withoutPlaceWhileThere } from "../lib/delayedPosting.js";
+import { postMediaStorageRef } from '../lib/media/postMediaModerationHold.js'; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { presentPosters, storagePresence } from '../lib/media/storageBackedPostMedia.js';
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -428,8 +429,8 @@ function gateEngagement(
  * ============================================================================ */
 const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
 
-function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null }): boolean {
-  if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role)) return false;
+function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null; permissions?: unknown }): boolean {
+  if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role) || retainedAccessOf(r) === "retained_record_only") return false; // the record of an ended trip is no crew (isLiveTripMember)
   return r.status == null || r.status === "accepted";
 }
 
@@ -454,7 +455,7 @@ async function sharesAcceptedTrip(
   if (others.length === 0) return { ok: true, shared };
 
   const [viewerRows, viewerOwned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, role, status").eq("user_id", viewerId),
+    sc.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", viewerId),
     sc.from("trips").select("id").eq("owner_id", viewerId),
   ]);
   if (viewerRows.error) return { ok: false, error: viewerRows.error };
@@ -476,8 +477,8 @@ async function sharesAcceptedTrip(
   const tripIds = [...viewerTrips];
 
   const [ownerRows, ownerOwned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, user_id, role, status").in("trip_id", tripIds).in("user_id", others),
-    sc.from("trips").select("id, owner_id").in("id", tripIds).in("owner_id", others),
+    readByPairs(tripIds, others, (trips, people) => sc.from("trip_members").select("trip_id, user_id, role, status, permissions").in("trip_id", trips).in("user_id", people)),
+    readByPairs(tripIds, others, (trips, people) => sc.from("trips").select("id, owner_id").in("id", trips).in("owner_id", people)),
   ]);
   if (ownerRows.error) return { ok: false, error: ownerRows.error };
   if (ownerOwned.error) return { ok: false, error: ownerOwned.error };
@@ -495,16 +496,16 @@ async function sharesAcceptedTrip(
 
 /**
  * The accepted crew of one trip, by the same rule: accepted rows plus the
- * trips.owner_id fallback when the owner holds no row. Used only to scope the
- * `?tripId=` filter on /highlights/active; the per-highlight permission check
- * still runs on top of it.
+ * trips.owner_id fallback when the owner holds no row. Used for the `?tripId=`
+ * filter on /highlights/active: who may ask, and whose highlights are on the
+ * page. The per-highlight permission check still runs on top of it.
  */
 async function acceptedMemberIdsOfTrip(
   sc: SupabaseClient,
   tripId: string,
 ): Promise<{ ok: true; ids: Set<string> } | { ok: false; error: unknown }> {
   const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
@@ -569,7 +570,7 @@ export type HighlightViewRefusal =
   | "blocks_unreadable"   // the two-way blocks read failed — withheld
   | "blocked"             // a block in either direction
   | "invisible"           // canViewHighlight: inactive, or visibility not met
-  | "membership_unreadable" | "projection_unreadable"
+  | "membership_unreadable" | "projection_unreadable" | OwnerRefusal // the last: the owner's account
   | "withheld";           // a §10/§11 owner decision refuses public_projection
 
 export type HighlightViewVerdict =
@@ -628,10 +629,10 @@ async function decideHighlightRecordAccess(
   // resurfacing"; §28.11: never swallow a failure into a plausible-looking
   // permissive answer.
   if (viewerId !== ownerId) {
-    // census-telegraph T220: the shared pair read — both directions in one
-    // `.limit(1)` read; a returned error, a thrown read and a non-list answer
+    // census-telegraph T220: the shared pair read, one for each direction, which a
+    // page of cards folds; a returned error, a thrown read and a non-list answer
     // are all `ok: false`, kept apart from a real block as before.
-    const pair = await readPairExclusion(sc, viewerId, ownerId);
+    const pair = await readPairDirections(sc, viewerId, ownerId);
     if (!pair.ok) return notFound("blocks_unreadable");
     if (isExcluded(pair, ownerId)) return notFound("blocked");
   }
@@ -670,17 +671,17 @@ async function decideHighlightRecordAccess(
 
   if (!canViewHighlight(viewerId, record, { viewerFollowsOwner, sharesTrip })) return notFound("invisible");
 
-  // §10/§11 — the owner's stored decisions about OTHER people. Every route
-  // behind this gate (view, like, unlike, reply, report) is `public_projection`:
-  // the viewer came to a specific Highlight. Until 2026-09-18 none of it was
-  // consulted here, so KEEP_PRIVATE_FOREVER — which CONTROL_EFFECTS declares to
-  // suppress `public_projection` and highlightRevocation.ts promises the owner
-  // reaches it — held on the two feeds and on nothing a viewer could navigate
-  // to. Same answer as every other refusal above: not_found, so a control is
-  // indistinguishable from an absence. The owner is never refused their own
-  // record (see highlightPublicProjection.ts).
+  // The owner's account, and then §10/§11, the owner's stored decisions about
+  // OTHER people: every route behind this gate is `public_projection`, the viewer
+  // came to a specific Highlight. The account answers FIRST, so `withheld`, which
+  // the share card asks again for itself, never stands for a closed account.
+  // Same answer as every refusal above: not_found, indistinguishable from an
+  // absence. The owner is never refused their own record.
   if (viewerId !== ownerId) {
-    const inputs = await readProjectionInputs(sc, [ownerId], [highlightId]);
+    const [owners, inputs] = await Promise.all([
+      refusedOwners(sc, viewerId, [ownerId], log, "resolveViewAccess"), readProjectionInputs(sc, [ownerId], [highlightId])]);
+    const closed = owners.get(ownerId);
+    if (closed) return notFound(closed);
     if (strictReads && (inputs.controls.state === "unreadable" || inputs.policies.state === "unreadable")) return notFound("projection_unreadable");
     const projectable = filterProjectable([record], viewerId, "public_projection", inputs, log, "resolveViewAccess");
     if (projectable.length === 0) return notFound("withheld");
@@ -698,9 +699,9 @@ async function decideHighlightRecordAccess(
  * read and two §10/§11 reads, each awaited in turn, for up to a hundred rows
  * (census-highlights-memories §AE, verifier F5). This is the same ladder, rung
  * for rung, over the whole page: one highlights read, one two-direction blocks
- * read over the owner set, one circle read and one trip read for the owners
- * that need them, one §10/§11 read. `collectionsPreviewPrivacy.test.ts` holds it
- * to the single verdict row by row (§11/§10, trip_only, unreadable circle included).
+ * read over the owner set, one circle and one trip read for the owners that need
+ * them, one of the owners' accounts, one §10/§11. `collectionsPreviewPrivacy.test.ts`
+ * holds it to the single verdict row by row (accounts and unreadable reads included).
  *
  * A failed read refuses only the rows it decides: an unreadable highlights read
  * answers `unreadable` for every id, an unreadable blocks read `blocks_unreadable`
@@ -785,15 +786,15 @@ export async function decideHighlightViewAccessMany(
   }
 
   if (visibleToViewer.length > 0) {
-    const inputs = await readProjectionInputs(
-      sc,
-      [...new Set(visibleToViewer.map((r) => r.owner_id))],
-      visibleToViewer.map((r) => r.id),
-    );
+    const ownerIds = [...new Set(visibleToViewer.map((r) => r.owner_id))];
+    const [owners, inputs] = await Promise.all([
+      refusedOwners(sc, viewerId, ownerIds, log, "decideHighlightViewAccessMany"),
+      readProjectionInputs(sc, ownerIds, visibleToViewer.map((r) => r.id)),
+    ]);
     const projectable = new Set(
       filterProjectable(visibleToViewer, viewerId, "public_projection", inputs, log, "decideHighlightViewAccessMany").map((r) => r.id),
     );
-    for (const r of visibleToViewer) out.set(r.id, projectable.has(r.id) ? { ok: true, h: r } : notFound("withheld"));
+    for (const r of visibleToViewer) out.set(r.id, owners.has(r.owner_id) ? notFound(owners.get(r.owner_id)!) : projectable.has(r.id) ? { ok: true, h: r } : notFound("withheld"));
   }
   return out;
 }
@@ -863,7 +864,7 @@ const createHighlightSchema = z.object({
   caption: z.string().max(500).nullable().optional(),
   locationName: z.string().max(200).nullable().optional(),
   locationCity: z.string().max(100).nullable().optional(),
-  locationCountry: z.string().max(100).nullable().optional(),
+  locationCountry: z.string().max(100).nullable().optional(), showPlaceNow: z.boolean().optional(), // lib/delayedPosting
   visibility: z
     .enum(["public", "travelers_nearby", "circle_only", "trip_only", "private"])
     .default("public"),
@@ -914,7 +915,7 @@ router.post("/highlights", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-  const d = parsed.data;
+  const d = await withoutPlaceWhileThere(getServiceClient() ?? client, user.id, parsed.data); if (namesAnotherPersonsFile(d.mediaUrl, user.id) || namesAnotherPersonsFile(d.mediaThumbnailUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // before any write
 
   // Reject video highlights longer than 10 seconds, or with missing duration
   if (d.mediaType.startsWith("video/")) {
@@ -1275,10 +1276,10 @@ router.get("/users/:userId/highlights", async (req, res) => {
     sharesTrip = true;
   }
 
-  // Filter by permission
-  const permitted = highlights.filter((h) =>
+  // Filter by permission, then by the owner's account
+  const permitted = await withoutRefusedOwners(getServiceClient(), user.id, highlights.filter((h) =>
     canViewHighlight(user.id, h as any, { viewerFollowsOwner, sharesTrip }),
-  );
+  ), req.log, "GET /users/:userId/highlights");
 
   // §10/§11 — the owner's stored decisions about OTHER people. A profile
   // visit is `public_projection`: nothing was resurfaced, the viewer came
@@ -1376,9 +1377,9 @@ router.get("/highlights/active", async (req, res) => {
   // Resolve the trip's ACCEPTED crew when a tripId filter is provided. This
   // scopes the query to that crew's highlights; the per-highlight permission
   // check below still decides each one. FAIL CLOSED: an unreadable membership
-  // is an error, and a trip with no accepted crew (or no such trip) is an empty
-  // page — it used to be an UNFILTERED page, because `data ?? []` on an errored
-  // or empty read produced a zero-size set and the filter was skipped.
+  // is an error. The page is for that crew only: whose public highlights are on
+  // it says who is on the trip. Anybody else is refused, and a trip that does
+  // not exist gets the same answer, so the refusal does not say which ids are real.
   let tripMemberIds: Set<string> | null = null;
 
   if (filterTripId) {
@@ -1388,8 +1389,8 @@ router.get("/highlights/active", async (req, res) => {
       sendError(res, "db_error", "Could not resolve trip membership");
       return;
     }
-    if (members.ids.size === 0) {
-      res.status(200).json({ highlights: [] });
+    if (!members.ids.has(user.id)) {
+      sendError(res, "not_member", "Not a trip member");
       return;
     }
     tripMemberIds = members.ids;
@@ -1502,12 +1503,12 @@ router.get("/highlights/active", async (req, res) => {
   // survivable and exactly why it was dangerous: change the query and the two
   // silently disagree. canViewHighlight re-checks expiry, deletion and (new)
   // archive itself, so the guarantee no longer depends on the SELECT.
-  const permitted = unblocked.filter((h: any) =>
+  const permitted = await withoutRefusedOwners(sc, user.id, (unblocked as any[]).filter((h) =>
     canViewHighlight(user.id, h as HighlightRecord, {
       viewerFollowsOwner: followingSet.has(h.owner_id as string),
       sharesTrip: sharesTripSet.has(h.owner_id as string),
     }),
-  );
+  ), req.log, "GET /highlights/active");
 
   /* ------------------------------------------------------------------------
    * §12 RANKING — and this is the caller census H99 and H101 say the model
@@ -1583,7 +1584,7 @@ router.get("/highlights/active", async (req, res) => {
   // §24 `resurfacing_suppression_violations` — the serving step re-asks the
   // §11 question of every row it is about to hand over, counts any that should
   // not be here (must be zero) and drops them (census H221).
-  const served = auditServedResurfacing(disclosed, user.id, projectionInputs, req.log, "GET /highlights/active");
+  const served = auditServedResurfacing(disclosed, user.id, projectionInputs, req.log, "GET /highlights/active").filter((h: any) => !filterCity || String(h.location_city ?? "").toLowerCase().includes(filterCity.toLowerCase())); // asking for a town does not find one whose town its owner hides
 
   // Batch metrics + author profiles
   const [viewRows, likeRows, viewedRows, likedRows, profileRows] = await Promise.all([
@@ -2193,9 +2194,9 @@ router.delete("/highlights/:id", async (req, res) => {
 
   const { data: existing, error: existingErr } = await client
     .from("highlights")
-    .select("id, owner_id")
+    .select("id, owner_id, deleted_at")
     .eq("id", id)
-    .is("deleted_at", null)
+    // A deleted one is read too: its owner is told that it is deleted.
     .maybeSingle();
 
   if (existingErr) {
@@ -2203,7 +2204,7 @@ router.delete("/highlights/:id", async (req, res) => {
     sendError(res, "db_error", existingErr.message);
     return;
   }
-  if (!existing) { sendError(res, "not_found", "Highlight not found"); return; }
+  if (!existing || (existing as any).deleted_at) { if ((existing as any)?.owner_id === user.id) await answerDeleted(req, res, existing as any); else sendError(res, "not_found", "Highlight not found"); return; } // the same tap again
   if ((existing as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can delete this highlight"); return; }
 
   // `.select("id")` is what turns this into an answer.
@@ -2225,7 +2226,7 @@ router.delete("/highlights/:id", async (req, res) => {
     .from("highlights")
     .update({ deleted_at: new Date(deletedAtMs).toISOString() })
     .eq("id", id)
-    .eq("owner_id", user.id)
+    .eq("owner_id", user.id).is("deleted_at", null)
     .select("id");
 
   if (error) {
@@ -2233,12 +2234,12 @@ router.delete("/highlights/:id", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  if (!deleted || (deleted as any[]).length === 0) {
+  if (!deleted || (deleted as any[]).length === 0) { const now = await deletedMeanwhile(client, id, user.id); if (now) { await answerDeleted(req, res, now); return; }
     req.log.error({ highlightId: id, ownerId: user.id }, "highlights: delete matched zero rows — highlight NOT deleted");
     sendError(res, "db_error", "The highlight could not be deleted. Please try again.", { exposeDetail: true });
     return;
   }
-  const deleteCommittedAt = Date.now();
+  const deleteCommittedAt = Date.now(); await freeItsStory(client, req.log, id, user.id);
 
   /* §21 — revocation propagation.
    *
@@ -2691,9 +2692,9 @@ router.post("/highlights/:id/reply", async (req, res) => {
   if (!gateEngagement(user.id, access.h, "reply", res)) return;
 
   // Enforce messaging permissions — honour the recipient's privacy settings and block rules.
-  // This mirrors the canMessage gate used by POST /api/users/:userId/open-thread.
+  // As in POST /api/users/:userId/open-thread, the setting is about new chats: an old one can still be answered in.
   const msgVerdict = await canMessage(sc, user.id, ownerId);
-  if (!msgVerdict.allowed) {
+  if (!msgVerdict.allowed && !(await repliesInExistingChat(sc, user.id, ownerId, req.log))) {
     if (msgVerdict.verdict === "requires_request") {
       sendError(res, "forbidden", "You must send a message request before replying to this highlight");
     } else {
@@ -2703,52 +2704,16 @@ router.post("/highlights/:id/reply", async (req, res) => {
   }
 
   // Find or create a DM thread between replier and highlight owner.
-  // Mirrors the pattern used by POST /api/users/:userId/open-thread in messaging.ts:
-  //   - look up all threads the replier is in
-  //   - find one where BOTH users are members (2-person DM)
-  //   - create a new one if none exists
-  // These two reads decide whether a DM thread ALREADY EXISTS. `?? []` on an
-  // errored read is an empty membership list, which is indistinguishable from
-  // "these two have never spoken" — so a transient failure here did not lose a
-  // message, it CREATED A SECOND THREAD between the same two people, splitting
-  // their conversation permanently. A duplicate thread cannot be undone by
-  // retrying, so this refuses rather than guesses.
-  const { data: myMemberships, error: myMemErr } = await sc
-    .from("message_thread_members")
-    .select("thread_id")
-    .eq("user_id", user.id);
-  if (myMemErr) {
-    req.log.error({ err: myMemErr, ownerId }, "highlight reply: thread lookup failed — refusing rather than creating a duplicate DM thread");
-    sendError(res, "degraded_unavailable", "We could not open the conversation right now. Please try again.");
+  // Use the same bounded lookup as open-thread and accept. A chat for an
+  // event can look like a direct thread until a third attendee joins it.
+  const decidedAt = new Date().toISOString();
+  const lookup = await findDirectThreadBetween(sc, user.id, ownerId, req.log);
+  if ("undecided" in lookup) {
+    sendError(res, "degraded_unavailable", "We could not verify this conversation. Please try again.");
     return;
   }
-
-  const myThreadIds = (myMemberships ?? []).map((m: any) => m.thread_id as string);
-  let threadId: string | null = null; let createdHere = false; // a thread THIS request creates is removed again if the send gates then refuse
-
-  if (myThreadIds.length > 0) {
-    const { data: allMembers, error: allMemErr } = await sc
-      .from("message_thread_members")
-      .select("thread_id, user_id")
-      .in("thread_id", myThreadIds);
-    if (allMemErr) {
-      req.log.error({ err: allMemErr, ownerId }, "highlight reply: thread member lookup failed — refusing rather than creating a duplicate DM thread");
-      sendError(res, "degraded_unavailable", "We could not open the conversation right now. Please try again.");
-      return;
-    }
-
-    const membersByThread: Record<string, Set<string>> = {};
-    for (const m of (allMembers ?? []) as any[]) {
-      if (!membersByThread[m.thread_id]) membersByThread[m.thread_id] = new Set();
-      membersByThread[m.thread_id].add(m.user_id as string);
-    }
-    for (const [tid, members] of Object.entries(membersByThread)) {
-      if (members.size === 2 && members.has(user.id) && members.has(ownerId)) {
-        threadId = tid;
-        break;
-      }
-    }
-  }
+  let threadId = lookup.threadId;
+  let createdHere = false;
 
   // Create a new DM thread if none exists (same schema as messaging route)
   if (!threadId) {
@@ -2763,34 +2728,39 @@ router.post("/highlights/:id/reply", async (req, res) => {
       sendError(res, "db_error", "Could not create message thread", { exposeDetail: true });
       return;
     }
-    threadId = (newThread as any).id as string; createdHere = true;
-    const now2 = new Date().toISOString();
-    // supabase-js resolves rather than throws on a write error — membership is
-    // the only gate on the thread, so an unchecked failure here creates a
-    // permanently-unreadable orphan thread (same defect as audit M1 in
-    // messaging.ts). Check it and roll the just-created thread back.
-    const { error: memErr } = await sc.from("message_thread_members").insert([
-      { thread_id: threadId, user_id: user.id, joined_at: now2 },
-      { thread_id: threadId, user_id: ownerId, joined_at: now2 },
-    ]);
-    if (memErr) {
-      req.log.error({ err: memErr, threadId }, "highlight reply: thread members insert failed — rolling back orphan thread");
-      await sc.from("message_threads").delete().eq("id", threadId);
+    const ownId = (newThread as any).id as string;
+    const pair = await ensureDirectPair(sc, req.log, ownId, user.id, ownerId, decidedAt);
+    if (pair === "ready") {
+      threadId = ownId;
+      createdHere = true;
+    } else if (pair === "taken") {
+      // A reply never reopens a departed member. The ordinary write guard
+      // checks both people in the conversation the concurrent writer formed.
+      const winner = await findDirectThreadBetween(sc, user.id, ownerId, req.log);
+      if (!("undecided" in winner)) threadId = winner.threadId;
+    } else if (pair === "blocked" || pair === "departed") {
+      sendError(res, "forbidden", "Cannot reply to this highlight");
+      return;
+    } else if (pair === "rejected") {
       sendError(res, "db_error", "Could not create message thread", { exposeDetail: true });
+      return;
+    }
+    if (!threadId) {
+      sendError(res, "degraded_unavailable", "We could not verify this conversation. Please try again.");
       return;
     }
   }
 
-  const guard = await guardTelegraphThreadWrite(sc, threadId, user.id, { groupSend: { text: message } }); if (!guard.ok) { if (createdHere) { const { error: rollbackErr } = await sc.from("message_threads").delete().eq("id", threadId); if (rollbackErr) req.log.error({ err: rollbackErr, threadId }, "highlight reply: refused send — the empty thread it created could not be removed"); } sendThreadWriteRefusal(res, guard); return; } // the six send gates: stop, membership, block, E2EE, Trust restriction, burst limit. Then a system context message linking to the highlight (cosmetic — a
+  const undoThread = async () => { if (createdHere) { const { error: rollbackErr } = await sc.from("message_threads").delete().eq("id", threadId!); if (rollbackErr) req.log.error({ err: rollbackErr, threadId }, "highlight reply: refused send — the empty thread it created could not be removed"); } }; const guard = await guardTelegraphThreadWrite(sc, threadId, user.id, { directRecipient: ownerId, groupSend: { text: message } }); if (!guard.ok) { await undoThread(); sendThreadWriteRefusal(res, guard); return; } const lookUpReply = () => findEarlierHighlightReply(sc, { threadId: threadId!, senderId: user.id, clientId: req.body?.clientId, text: message }); const earlier = await lookUpReply(); if (earlier.kind === "refused") { req.log.warn({ err: earlier.err, threadId, code: earlier.code }, "highlight reply: repetition not answered"); await undoThread(); sendError(res, earlier.code, earlier.message); return; } if (earlier.kind === "found") { res.status(200).json(repeatedReply(threadId, earlier.removed)); return; } // the six send gates: stop, membership, block, E2EE, Trust restriction, burst limit. Then a system context message linking to the highlight (cosmetic — a
   // failure is logged but does not block the actual reply below).
   const { error: ctxErr } = await sc.from("messages").insert({
     thread_id: threadId,
     sender_id: user.id,
     body: JSON.stringify({ type: "highlight_reply", highlightId: id }), // census-telegraph T409 (wave 5): the reference rides in the body, as every joined card's does; every reader serves the fixed sentence (services/telegraph/sharedCardTruth.ts highlightReplyCard)
     msg_type: "highlight_reply",
-    subtype: null, // T409 (wave 5): the Highlight's id no longer sits in the discriminator column (the §29 finding); rows written before are still read from it
+    subtype: null, ...(earlier.contextKey.idempotency_key !== undefined ? { idempotency_key: earlier.contextKey.idempotency_key } : {}), // T409 (wave 5): the Highlight's id no longer sits in the discriminator column (the §29 finding); rows written before are still read from it
   });
-  if (ctxErr) {
+  if (ctxErr && !(earlier.contextKey.idempotency_key && isIdempotencyConflict(ctxErr))) { // a conflict: the first request wrote this line already
     req.log.warn({ err: ctxErr, threadId }, "highlight reply: context message insert failed");
   }
 
@@ -2800,9 +2770,9 @@ router.post("/highlights/:id/reply", async (req, res) => {
     thread_id: threadId,
     sender_id: user.id,
     body: message,
-    msg_type: "text",
+    msg_type: "text", ...(earlier.textKey.idempotency_key !== undefined ? { idempotency_key: earlier.textKey.idempotency_key } : {}),
   });
-  if (msgErr) {
+  if (msgErr) { if (earlier.textKey.idempotency_key && isIdempotencyConflict(msgErr)) { const won = await lookUpReply(); if (won.kind === "found") { res.status(200).json(repeatedReply(threadId, won.removed)); return; } } // two at once: the index lets one win, and the other is answered with it
     req.log.error({ err: msgErr, threadId }, "highlight reply: message insert failed");
     sendError(res, "db_error", "Could not send the reply", { exposeDetail: true });
     return;
@@ -2820,7 +2790,7 @@ router.post("/highlights/:id/reply", async (req, res) => {
 });
 
 /* ============================================================================
- * POST /highlights/:id/report
+ * POST /highlights/:id/report, for the apps that ask only "Inappropriate or spam?"
  * ============================================================================ */
 router.post("/highlights/:id/report", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -2841,23 +2811,23 @@ router.post("/highlights/:id/report", async (req, res) => {
 
   if (!gateEngagement(user.id, access.h, "report", res)) return;
 
-  // The report write was discarded. A 204 told the reporter their report was
-  // filed; on a failure nothing was filed, and a report nobody receives is the
-  // one kind of silence a safety surface must never produce. The compass
-  // signals below are deliberately best-effort and stay that way — they follow
-  // the report, they are not the report.
-  const { error: reportErr } = await sc
-    .from("highlight_reports")
-    .upsert({ highlight_id: id, reporter_id: user.id, reason }, { onConflict: "highlight_id,reporter_id" });
-  if (reportErr) {
-    req.log.error({ err: reportErr, highlightId: id, reporterId: user.id }, "highlights: report write failed — the report was NOT filed");
-    sendError(res, "db_error", "Could not submit the report. Please try again.", { exposeDetail: true });
-    return;
+  // The same report as POST /moderation/report: in the queue the moderators read
+  // and under the same daily limit. A 204 says that it is there. Whatever was not
+  // filed is answered as an error, never with thanks.
+  const limit = moderationReportRateLimit(user.id);
+  if (!limit.allowed) {
+    res.setHeader("Retry-After", String(Math.ceil(limit.retryAfterMs / 1000)));
+    sendError(res, "rate_limited", "Too many reports. Please try again later."); return;
   }
+  const filed = await fileModerationReport(sc, req.log, user.id, { subjectType: "highlight", subjectId: id, ...oldReasonAsReport(reason) });
+  if (!filed.ok) { sendError(res, filed.code, filed.code === "db_error" ? "Could not submit the report. Please try again." : filed.message, { exposeDetail: true }); return; }
+  res.status(204).send();
+});
 
+/** What follows a report of a highlight, by either route: best effort, after the report was filed. */
+export async function followHighlightReport(sc: SupabaseClient, reporterId: string, authorId: string): Promise<void> {
   // Compass: record negative signal + immediately end fair exposure for the reported author.
   // Import lazily to keep highlights.ts independent of the compass subsystem.
-  const authorId: string = access.h.owner_id;
   import("../compass/CompassActiveUserRewardEngine.js").then(({ recordActivityEvent }) => {
     recordActivityEvent(sc, authorId, "report_received");
   }, () => {});
@@ -2867,13 +2837,13 @@ router.post("/highlights/:id/report", async (req, res) => {
 
   // Invalidate compass cache for the reporter (their feed should not continue to
   // surface content they reported) and the reported author (exposure adjusted).
+  // allSettled: a cache that could not be cleared runs out by itself, and the
+  // report stands either way.
   await Promise.allSettled([
-    invalidateCompassCache(sc, user.id,   "highlight_report_submitted"),
+    invalidateCompassCache(sc, reporterId, "highlight_report_submitted"),
     invalidateCompassCache(sc, authorId,  "highlight_report_received"),
   ]);
-
-  res.status(204).send();
-});
+}
 
 /* ============================================================================
  * GET /highlights/following-feed
@@ -3013,10 +2983,10 @@ router.get("/highlights/following-feed", async (req, res) => {
   const feedCursor = bounded && typeof req.query.cursor === "string" ? req.query.cursor : null;
 
   const feedProjection = await highlightColumns(sc);
-  let feedQuery = sc
+  const feedQuery = (owners: string[]): any => sc // eligibleIds, or a part of them: they all stand in the address
     .from("highlights")
     .select(feedProjection.columns)
-    .in("owner_id", eligibleIds)
+    .in("owner_id", owners)
     .is("deleted_at", null)
     .is("archived_at", null) // §21 Archive — see GET /users/:id/highlights
     .or(NOT_EXPIRED())
@@ -3030,16 +3000,16 @@ router.get("/highlights/following-feed", async (req, res) => {
   // carries that whole key (`followingFeedCursor` below). Unbounded, the query
   // returns everything and the regroup alone is exact, so it is unchanged.
   const pinsLead = feedLimit != null && feedProjection.classProjected;
-  if (pinsLead) feedQuery = feedQuery.order("pinned_at", { ascending: true, nullsFirst: false });
-  feedQuery = feedQuery.order("created_at", { ascending: true });
-  if (pinsLead) feedQuery = feedQuery.order("id", { ascending: true });
+  const feedOrder: OrderBy[] = pinsLead ? [{ column: "pinned_at", ascending: true, nullsFirst: false }] : [];
+  feedOrder.push({ column: "created_at", ascending: true });
+  if (pinsLead) feedOrder.push({ column: "id", ascending: true });
 
   // Over-fetch: the raw WINDOW this request examines. The visibility filter in
   // step 5 runs after this query and would otherwise shrink the page — the same
   // defect the memories discovery feed had. `slice(0, feedLimit)` below trims the
   // FILTERED set, and the window decides whether a short page ends the feed.
   const feedWindow = feedLimit != null ? feedLimit * 5 : null;
-  if (feedWindow != null) (feedQuery as any) = (feedQuery as any).limit(feedWindow);
+  let afterCursor = (query: any) => query;
   if (feedCursor) {
     const after = readFollowingFeedCursor(feedCursor, pinsLead);
     if (after.kind === "invalid") {
@@ -3052,16 +3022,16 @@ router.get("/highlights/following-feed", async (req, res) => {
       // three values were validated as timestamps and a UUID, so nothing in
       // them can reach the filter grammar.
       const { pinnedAt: P, createdAt: C, id: I } = after;
-      feedQuery = feedQuery.or(
+      afterCursor = (query) => query.or(
         `pinned_at.is.null,pinned_at.gt.${P},and(pinned_at.eq.${P},created_at.gt.${C}),and(pinned_at.eq.${P},created_at.eq.${C},id.gt.${I})`,
       );
     } else {
-      if (pinsLead) feedQuery = feedQuery.is("pinned_at", null);
-      feedQuery = feedQuery.gt("created_at", after.createdAt);
+      const { createdAt: C } = after;
+      afterCursor = (query) => (pinsLead ? query.is("pinned_at", null) : query).gt("created_at", C);
     }
   }
 
-  const { data: rows, error } = await feedQuery;
+  const { data: rows, error } = await readFirstByIds(eligibleIds, (part) => afterCursor(feedQuery(part)), { order: feedOrder, limit: feedWindow ?? undefined });
 
   if (error) {
     req.log.error({ err: error }, "Failed to load following highlights feed");
@@ -3088,7 +3058,7 @@ router.get("/highlights/following-feed", async (req, res) => {
 
   const [circleRows, shares] = await Promise.all([
     circleOwnerIds.length > 0
-      ? sc.from("circle_memberships").select("user_id").eq("other_id", user.id).in("user_id", circleOwnerIds)
+      ? readByIds(circleOwnerIds, (part) => sc.from("circle_memberships").select("user_id").eq("other_id", user.id).in("user_id", part))
       : Promise.resolve(null),
     tripOnlyOwnerIds.length > 0
       ? sharesAcceptedTrip(sc, user.id, tripOnlyOwnerIds)
@@ -3116,12 +3086,12 @@ router.get("/highlights/following-feed", async (req, res) => {
   // gate both showed it. Reconciled onto canViewHighlight — the majority
   // behaviour, and one that can leak nothing, since the subject is the viewer's
   // own row. Private highlights stay out via the `.neq` on the query above.
-  const permitted = allHighlights.filter((h) =>
+  const permitted = await withoutRefusedOwners(sc, user.id, allHighlights.filter((h) =>
     canViewHighlight(user.id, h as HighlightRecord, {
       viewerFollowsOwner: circleApprovedSet.has(h.owner_id as string),
       sharesTrip: sharesTripSet.has(h.owner_id as string),
     }),
-  );
+  ), req.log, "GET /highlights/following-feed");
   // 5b. §11 resurfacing controls, BEFORE the page is cut.
   //
   // Order matters: suppressing after slicing would leave the page short by
@@ -3186,12 +3156,12 @@ router.get("/highlights/following-feed", async (req, res) => {
   const served = auditServedResurfacing(disclosed, user.id, projectionInputs, req.log, "GET /highlights/following-feed");
 
   const [viewRows2, likeRows2, viewedRows2, likedRows2, profileRows] = await Promise.all([
-    sc.from("highlight_views").select("highlight_id").in("highlight_id", highlightIds),
-    sc.from("highlight_likes").select("highlight_id").in("highlight_id", highlightIds),
-    sc.from("highlight_views").select("highlight_id").eq("viewer_id", user.id).in("highlight_id", highlightIds),
-    sc.from("highlight_likes").select("highlight_id").eq("user_id", user.id).in("highlight_id", highlightIds),
-    sc.from("profiles").select("id, handle, name, avatar_url").in("id", ownerIds),
-  ]);
+    readByIds(highlightIds, (part) => sc.from("highlight_views").select("highlight_id").in("highlight_id", part)),
+    readByIds(highlightIds, (part) => sc.from("highlight_likes").select("highlight_id").in("highlight_id", part)),
+    readByIds(highlightIds, (part) => sc.from("highlight_views").select("highlight_id").eq("viewer_id", user.id).in("highlight_id", part)),
+    readByIds(highlightIds, (part) => sc.from("highlight_likes").select("highlight_id").eq("user_id", user.id).in("highlight_id", part)),
+    readByIds(ownerIds, (part) => sc.from("profiles").select("id, handle, name, avatar_url").in("id", part)),
+  ]); if (profileRows.error) { req.log.error({ err: profileRows.error }, "highlights: following-feed authors unreadable — refusing rather than leaving everybody out"); sendError(res, "degraded_unavailable", "We could not load your highlights feed. Please try again."); return; } const failed = new FailedSources(req.log, "highlights/following-feed"); for (const [table, read] of [["highlight_views", viewRows2], ["highlight_likes", likeRows2], ["highlight_views", viewedRows2], ["highlight_likes", likedRows2]] as const) if (read.error) failed.note(table, read.error); // a number that is not known is null, and the answer names what is missing
 
   const viewCountMap: Record<string, number> = {};
   const likeCountMap: Record<string, number> = {};
@@ -3224,10 +3194,10 @@ router.get("/highlights/following-feed", async (req, res) => {
     grouped.get(ownerId)!.highlights.push({
       ...h,
       author,
-      viewCount: viewCountMap[h.id] ?? 0,
-      likeCount: likeCountMap[h.id] ?? 0,
-      viewedByMe: viewedSet.has(h.id),
-      likedByMe: likedSet.has(h.id), ...describeLifetimeFields(h, feedProjection.classProjected),
+      viewCount: viewRows2.error ? null : viewCountMap[h.id] ?? 0,
+      likeCount: likeRows2.error ? null : likeCountMap[h.id] ?? 0,
+      viewedByMe: viewedRows2.error ? null : viewedSet.has(h.id),
+      likedByMe: likedRows2.error ? null : likedSet.has(h.id), ...describeLifetimeFields(h, feedProjection.classProjected),
     });
   }
 
@@ -3243,7 +3213,7 @@ router.get("/highlights/following-feed", async (req, res) => {
 
   // nextCursor is present only while the cap is engaged; unbounded responses
   // keep the exact shape they had before 2339.
-  res.status(200).json(feedLimit != null ? { users, nextCursor } : { users });
+  res.status(200).json({ users, ...(feedLimit != null ? { nextCursor } : {}), ...failed.body() });
 });
 
 // ── GET /highlights/:id/actions — §12 DO THIS / SAVE / ADD TO TRIP / VIEW PLACE / ASK / MEET (census H102)
@@ -3270,6 +3240,7 @@ router.get("/highlights/:id/actions", asyncHandler(async (req: Request, res: Res
 import { asyncHandler } from "../lib/asyncHandler.js";
 import type { Request } from "express";
 import { buildHighlightActionMenu } from "../services/highlights/highlightActions.js";
+import { refusedOwners, withoutRefusedOwners, type OwnerRefusal } from "../lib/contentOwnerAccounts.js";
 
 // Keep after all /highlights/<static> routes: a saved ID grants no read access.
 router.get("/highlights/:id", asyncHandler(async (req: Request, res: Response) => {
@@ -3288,16 +3259,14 @@ router.get("/highlights/:id", asyncHandler(async (req: Request, res: Response) =
   if (read.error) { unavailable(); return; }
   if (!read.data) { sendError(res, "not_found", "Highlight unavailable"); return; }
   const row = read.data as any;
-  const access = await decideHighlightRecordAccess(sc, auth.user.id, row, req.log, true);
+  // The file behind this highlight asks the same question (lib/mediaAccess.ts, 3e): the
+  // record's own gate, then the account of its owner. A question that could not be
+  // answered is not "there is no such highlight", so the two answers stay apart.
+  const access = await decideHighlightOpens(sc, auth.user.id, row, req.log, true);
   if (!access.ok) {
-    if (["unreadable", "blocks_unreadable", "membership_unreadable", "projection_unreadable"].includes(access.reason)) unavailable();
+    if (["unreadable", "blocks_unreadable", "membership_unreadable", "projection_unreadable", "owner_unreadable"].includes(access.reason)) unavailable();
     else sendError(res, "not_found", "Highlight unavailable");
     return;
-  }
-  const restriction = await resolveAccountRestriction(sc, row.owner_id);
-  if (restriction.state !== "ok") { unavailable(); return; }
-  if (restriction.accountStatus !== "active" || restriction.restriction.kind !== "none") {
-    sendError(res, "not_found", "Highlight unavailable"); return;
   }
   const [profile, views, likes, viewed, liked, policies] = await Promise.all([
     sc.from("profiles").select("id,handle,name,avatar_url").eq("id", row.owner_id).maybeSingle(),
@@ -3321,3 +3290,75 @@ router.get("/highlights/:id", asyncHandler(async (req: Request, res: Response) =
 }));
 
 export default router;
+
+/** The answer to a reply that was sent before under the same id. `deleted` is new: an older app does not know it. */
+function repeatedReply(threadId: string, removed: boolean): { threadId: string; idempotentReplay: true; deleted?: true } {
+  return { threadId, idempotentReplay: true, ...(removed ? { deleted: true as const } : {}) };
+}
+
+/** True when only the owner's message setting refuses and the two already have a chat: the rule of open-thread. */
+async function repliesInExistingChat(sc: SupabaseClient, viewerId: string, ownerId: string, log: Parameters<typeof chatDespiteMessageSetting>[1]): Promise<boolean> {
+  try {
+    const perms = await resolveInteractionPermissions(sc, viewerId, ownerId);
+    return (await chatDespiteMessageSetting(sc, log, perms, viewerId, ownerId)) !== null;
+  } catch (err) {
+    log.error({ err }, "highlight reply: the permissions could not be read; the refusal stands");
+    return false;
+  }
+}
+
+/**
+ * May this person open the highlight itself: its page, and the photo or video
+ * behind it (lib/mediaAccess.ts, 3e)?
+ *
+ * One rule for both, the record's own gate. It also asks for the account of the
+ * owner: what somebody published who is now banned, suspended, deactivated or on
+ * the way out is not opened, and neither is it when that cannot be read.
+ */
+export async function decideHighlightOpens(
+  sc: SupabaseClient, viewerId: string, record: HighlightRecord,
+  log?: { error: (obj: unknown, msg: string) => void }, strictReads = false,
+): Promise<HighlightViewVerdict> {
+  return decideHighlightRecordAccess(sc, viewerId, record, log, strictReads);
+}
+
+/** The older request carries one word. "inappropriate" and "spam" are what the app offered; whatever else was sent stays readable. */
+function oldReasonAsReport(reason: string): { category: "inappropriate_content" | "spam" | "other"; details: string | null } {
+  if (reason === "" || reason === "inappropriate") return { category: "inappropriate_content", details: null };
+  if (reason === "spam") return { category: "spam", details: null };
+  return { category: "other", details: reason.slice(0, 500) };
+}
+
+import { fileModerationReport } from "./moderation.js"; import { moderationReportRateLimit } from "../lib/rateLimit.js";
+
+import { FailedSources } from "../lib/feedReads.js";
+import { readByIds, readByPairs, readFirstByIds, type OrderBy } from "../lib/idParts.js";
+
+type Deleted = { id: string; owner_id: string; deleted_at: string };
+/** It was not deleted by this request but a moment before. */
+async function deletedMeanwhile(client: any, id: string, ownerId: string): Promise<Deleted | null> {
+  const { data } = await client.from("highlights").select("id, owner_id, deleted_at").eq("id", id).eq("owner_id", ownerId).maybeSingle();
+  return data?.deleted_at ? data : null;
+}
+
+/**
+ * Its owner deleted it before and is told so. One that was taken down is only not found: an appeal can give it back, so nobody
+ * may call it deleted. As in takenDownContent.ts, the record of a removal has the time of the deletion it made.
+ */
+async function answerDeleted(req: any, res: any, highlight: Deleted): Promise<void> {
+  const sc = getServiceClient();
+  const { data, error } = sc
+    ? await sc.from("moderation_actions").select("metadata, created_at").eq("target_user_id", highlight.owner_id).eq("action_type", "content_removed").order("created_at", { ascending: false }).limit(1000)
+    : { data: null, error: "no service client" };
+  if (error || !Array.isArray(data)) {
+    req.log.error({ err: error, highlightId: highlight.id }, "highlights: who deleted this highlight is unreadable — its owner is not told that it is deleted");
+    sendError(res, "degraded_unavailable", "The highlight could not be deleted. Please try again.");
+  } else if (data.some((a: any) => a.metadata?.target_type === "highlight" && a.metadata.target_id === highlight.id && Date.parse(a.created_at) === Date.parse(highlight.deleted_at))) sendError(res, "not_found", "Highlight not found");
+  else res.status(204).send();
+}
+
+/** The story that a deleted highlight was made of can be saved again: it leads nowhere now, and stays in the archive. */
+async function freeItsStory(client: any, log: { warn: (...a: any[]) => void }, id: string, ownerId: string): Promise<void> {
+  const { error } = await client.from("stories").update({ saved_to_highlight_id: null }).eq("owner_id", ownerId).eq("saved_to_highlight_id", id);
+  if (error) log.warn({ err: error, highlightId: id }, "highlights: the story still leads to the deleted highlight — saving it again looks past that");
+}

@@ -37,9 +37,9 @@ export const KEYSET_PAGE = 1000;
  */
 export async function readAllByIdKeyset(
   build: () => any,
-  maxRows = Number.POSITIVE_INFINITY,
+  maxRows = Number.POSITIVE_INFINITY, compact?: (rows: any[]) => any[], // run after each page, for a caller that needs only some of the rows: all are read, `maxRows` bounds what is KEPT
 ): Promise<{ ok: true; rows: any[]; truncated: boolean } | { ok: false; error: unknown }> {
-  const rows: any[] = [];
+  let rows: any[] = [];
   let last: string | null = null;
   for (;;) {
     let q = build().order("id", { ascending: true });
@@ -56,6 +56,7 @@ export async function readAllByIdKeyset(
       if (rows.length >= maxRows) return { ok: true, rows, truncated: true };
       rows.push(r);
     }
+    if (compact) rows = compact(rows);
     const tail = page[page.length - 1]?.id;
     // A row without an id cannot advance the cursor; looping on it would re-read
     // the same page forever, and stopping would pass a prefix off as the set.

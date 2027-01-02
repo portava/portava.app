@@ -86,11 +86,11 @@ function store(over: Partial<Record<string, Array<Record<string, unknown>>>> = {
       neighborhood: "Shibuya", description: "view", latitude: 35.6762, longitude: 139.6503,
       approx_latitude: 35.68, approx_longitude: 139.65, vibe_tags: ["view"], price_range: "free",
       safety_notes: null, best_time_to_go: null, local_etiquette: null, layover_safe: false,
-      minimum_layover_minutes: null, sensitivity_level: "public", verification_level: "community",
+      minimum_layover_minutes: null, visibility: "public", sensitivity_level: "public", verification_level: "community",
       status: "active", submitted_by: B, guide_verified_by: null, save_count: 0, visit_count: 0,
       report_count: 0, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
     }],
-    telegraph_chat_suggestions: [{ id: SUGG, user_id: A, thread_id: DM, title: "Dinner", status: "shown" }],
+    telegraph_chat_suggestions: [{ id: SUGG, user_id: A, thread_id: DM, title: "Dinner", status: "shown", expires_at: "2099-01-01T00:00:00Z" }],
     ...over,
   };
 }
@@ -214,7 +214,7 @@ describe("POST .../start-poll holds every gate", () => {
   });
 
   it("P3. the E2EE refusal still holds (its own check, before the guard)", async () => {
-    const c = use(store({ telegraph_chat_suggestions: [{ id: SUGG, user_id: A, thread_id: DM_E2EE, title: "Dinner", status: "shown" }] }));
+    const c = use(store({ telegraph_chat_suggestions: [{ id: SUGG, user_id: A, thread_id: DM_E2EE, title: "Dinner", status: "shown", expires_at: "2099-01-01T00:00:00Z" }] }));
     const r = await startPoll(DM_E2EE);
     assert.equal(r.body.error, "e2ee_thread", JSON.stringify(r.body));
     assert.equal(rows(c, DM_E2EE).length, 0);

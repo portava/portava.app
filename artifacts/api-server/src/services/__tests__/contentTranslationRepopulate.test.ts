@@ -183,7 +183,7 @@ describe("translateContentFields — re-populates after cache invalidation", () 
     await translateContentFields(sc, {
       entityType:     "post" as ContentEntityType,
       entityId:       ENTITY_ID,
-      fields:         { content: "Hola mundo desde Portava" },
+      fields:         { content: "Hola mundo desde Rumazi" },
       sourceLanguage: "es",
       targetLanguage: "en",
     });
@@ -201,7 +201,7 @@ describe("translateContentFields — re-populates after cache invalidation", () 
     const result = await translateContentFields(sc, {
       entityType:     "post" as ContentEntityType,
       entityId:       ENTITY_ID,
-      fields:         { content: "Hola mundo desde Portava" },
+      fields:         { content: "Hola mundo desde Rumazi" },
       sourceLanguage: "es",
       targetLanguage: "en",
     });
@@ -230,7 +230,7 @@ describe("translateContentFields — re-populates after cache invalidation", () 
 
   it("translated fields contain the new content — not empty or failed", async () => {
     const sc = makeFakeClient(db) as any;
-    const newContent = "Hola mundo desde Portava";
+    const newContent = "Hola mundo desde Rumazi";
 
     const result = await translateContentFields(sc, {
       entityType:     "post" as ContentEntityType,

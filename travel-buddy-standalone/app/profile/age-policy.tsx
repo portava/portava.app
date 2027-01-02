@@ -18,14 +18,14 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { SettingsScreen, SettingsSection } from '../../src/components/settings/SettingsUI';
-import { PP } from '../../src/theme/passportTokens';
-import { space, type as t } from '../../src/theme/tokens';
+import { brand } from '../../src/theme/brand.ts';
+import { space } from '../../src/theme/tokens';
 
 const PARAGRAPHS: ReadonlyArray<{ title: string; lines: readonly string[] }> = [
   {
     title: 'Who can use what',
     lines: [
-      'Portava is for people aged 18 and over.',
+      'Rumazi is for people aged 18 and over.',
       'Some features check your age before you can take part: Rent a Buddy, and events or meetups whose host has set an age limit.',
     ],
   },
@@ -48,7 +48,7 @@ export default function AgePolicyScreen() {
   return (
     <SettingsScreen title="Age requirements">
       {PARAGRAPHS.map((p) => (
-        <SettingsSection key={p.title} title={p.title.toUpperCase()}>
+        <SettingsSection key={p.title} title={p.title}>
           <View style={styles.body}>
             {p.lines.map((line) => (
               <Text key={line} style={styles.line}>{line}</Text>
@@ -61,6 +61,6 @@ export default function AgePolicyScreen() {
 }
 
 const styles = StyleSheet.create({
-  body: { padding: space.md, gap: space.sm },
-  line: { ...t.body, color: PP.ink, lineHeight: 21 },
+  body: { padding: space.lg, gap: space.md },
+  line: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
 });

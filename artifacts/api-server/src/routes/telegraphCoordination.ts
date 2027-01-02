@@ -28,15 +28,15 @@
 import { Router } from "express"; import { withholdLocationAcrossBlocks } from "../services/telegraph/locationAcrossBlocks.js"; // PR-TREL-5
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js";
+import { requireUser, sendError } from "../lib/http.js"; import { openMeetupsInPages } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { logger as rootLogger } from "../lib/logger.js";
 import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { boundAnnouncementsForViewer, textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { getServiceClient } from "../lib/supabase.js";
 import { emitCoordinationCompleted, publishToThread } from "../lib/telegraphEvents.js"; import { publishMessageCreated } from "../lib/telegraphOutboxDrainScheduler.js"; // census-telegraph T154 (V-TR F1)
 import { coordinationActOf, notifyCoordinationAct } from "../services/telegraph/coordinationNotifications.js"; import { createCoordinationSession } from "../services/telegraph/coordinationSessions.js"; import { readSessionRowsThroughCheckpoint } from "../services/telegraph/conversationSnapshots.js"; import { isNeedHelpQuickState, notifySafetySignal } from "../services/telegraph/safetyNotifications.js"; // census-telegraph T155 · wave 5 safety lane: NEED_HELP is §19 P0
-import { writeThreadEnvelope } from "../services/telegraph/threadEnvelopeWrites.js"; import { isFlagEnabled } from "../lib/featureFlags.js"; import { schemaToStamp, type SchemaStampResult } from "../services/telegraph/structuredSchemas.js"; // census-telegraph T429 (wave 5): the coordination write stamps its schema
+import { addCoordinationStep, countCoordinationSteps, STEP_SESSION_GONE, writeThreadEnvelope, type ThreadEnvelopeWriteResult } from "../services/telegraph/threadEnvelopeWrites.js"; import { isFlagEnabled } from "../lib/featureFlags.js"; import { schemaToStamp, type SchemaStampResult } from "../services/telegraph/structuredSchemas.js"; // census-telegraph T429 (wave 5): the coordination write stamps its schema
 import { projectCloseout, projectNextStep, projectSharedRides } from "../services/telegraph/coordinationStages.js";
-import { SHARED_RIDE_ACTION, findReplayedProposal, proposalAction, rideJoinRefusal } from "../services/telegraph/sharedRideWrites.js"; // census-telegraph T107
+import { SHARED_RIDE_ACTION, findReplayedProposal, proposalAction, rideJoinRefusal } from "../services/telegraph/sharedRideWrites.js"; /* census-telegraph T107 */ import { findEarlierMessage, type EarlierMessage } from "../services/telegraph/messageIdentity.js"; import { isIdempotencyConflict, parseIdempotencyKey } from "../services/telegraphReliability.js"; // a repeated quick state
 import {
   COORDINATION_ACTIONS,
   COORDINATION_KINDS,
@@ -63,7 +63,7 @@ import {
 import type { CoordinationState } from "../services/telegraph/vocabulary.js";
 import { parseKindEnvelope } from "../services/telegraph/messageKinds.js";
 import { projectSafetyMode, type SafetyInputRow } from "../services/telegraph/safetyMode.js";
-import { projectCatchUp, type CatchUpInputRow } from "../services/telegraph/catchUp.js";
+import { projectCatchUp, type CatchUpInputRow } from "../services/telegraph/catchUp.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   SEMANTIC_LAYERS,
   partitionViolations,
@@ -88,7 +88,7 @@ export const COORDINATION_SCAN_LIMIT = 400;
 
 const PostSchema = z.object({
   kind: z.string().min(1).max(40),
-  payload: z.unknown(), schema: z.unknown().optional(), // T429 (wave 5): the schema id a client asks for; with the flag ON it must be the one this server writes for the kind
+  payload: z.unknown(), schema: z.unknown().optional(), /* T429 (wave 5): the schema id a client asks for; with the flag ON it must be the one this server writes for the kind */ clientId: z.unknown().optional(), // read for a quick state only: one id for one press and its repetitions
 });
 
 type MemberGate =
@@ -98,7 +98,7 @@ type MemberGate =
   // echoed back from the gate that just proved their ACTIVE membership — never
   // anything from the request body or query string.
   | { ok: true; visibleFrom: string | null; lastReadAt: string | null; viewerId: string }
-  | { ok: false; code: "forbidden" | "db_error"; message: string };
+  | { ok: false; code: "forbidden" | "db_error" | "degraded_unavailable"; message: string };
 
 async function memberWindow(
   client: SupabaseClient,
@@ -106,13 +106,13 @@ async function memberWindow(
   userId: string,
 ): Promise<MemberGate> {
   const boundOn = await historyBoundEnabled(client);
-  const { data, error } = await client
+  const { data, error } = await withoutBlockedSeats(client, { threadId, userId }, client
     .from("message_thread_members")
     .select(membershipSelect("user_id, left_at, last_read_at", boundOn))
     .eq("thread_id", threadId)
     .eq("user_id", userId)
-    .maybeSingle();
-  if (error) return { ok: false, code: "db_error", message: error.message ?? "membership read failed" };
+    .maybeSingle());
+  if (error) return { ok: false, code: seatErrorCode(error), message: error.message ?? "membership read failed" };
   if (!data || (data as any).left_at !== null) {
     return { ok: false, code: "forbidden", message: "Not an active member of this thread" };
   }
@@ -335,7 +335,7 @@ router.post(
       return;
     } const schemaStamp = await coordinationSchemaStamp(client, validated.kind, parsed.data.schema); if (!schemaStamp.ok) { sendError(res, "invalid_payload", schemaStamp.error); return; } if (schemaStamp.schemaId) (validated.envelope as { schema?: string }).schema = schemaStamp.schemaId; // T429 (wave 5): before the guard, so a refused schema spends no burst allowance; OFF = the body is byte-for-byte the old envelope
 
-    const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { safety: validated.kind === "COORDINATION" && (validated.envelope as { payload?: { state?: unknown } }).payload?.state === "NEED_HELP", groupSend: { contribution: ["ACKNOWLEDGEMENT", "VOTE", "COMMITMENT_RESPONSE", "ACTION_RESPONSE"].includes(validated.kind) ? "response" : "post", text: textOfPayload((validated.envelope as { payload?: unknown }).payload) } }); // OD-TRUST-5: "I need help" is never refused by a Trust restriction
+    const isState = validated.kind === "COORDINATION", needsHelp = isNeedHelpQuickState(validated.kind, (validated.envelope as { payload?: unknown }).payload), again = () => findEarlierQuickState(client, { threadId, senderId: user.id, clientId: parsed.data.clientId }, validated); let looked: Promise<EarlierMessage> | undefined; const look = () => (looked ??= again()); const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { safety: needsHelp, sendBucket: needsHelp ? "safety" : "ordinary", /* only a message that was found: a call for help goes on after a failed look-up, and then it counts */ isRepeat: async () => isState && (await look()).kind === "found", groupSend: { contribution: ["ACKNOWLEDGEMENT", "VOTE", "COMMITMENT_RESPONSE", "ACTION_RESPONSE"].includes(validated.kind) ? "response" : "post", text: textOfPayload((validated.envelope as { payload?: unknown }).payload) } }); // OD-TRUST-5: "I need help" is never refused by a Trust restriction
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
@@ -347,7 +347,7 @@ router.post(
      * insert does not read the thread a second time — and so `coordination.
      * completed` cannot be emitted for a transition the gate refused.
      */
-    let transitionSession: CoordinationSession | null = null;
+    let transitionSession: CoordinationSession | null = null, stepWritten: ThreadEnvelopeWriteResult | null = null;
 
     // §13.1 CREATE_COORDINATION_SESSION. One writer, two doors — see
     // `services/telegraph/coordinationSessions.ts`. It returns early because
@@ -467,7 +467,7 @@ router.post(
     // that merely marked the row `applied: false` after the fact would let a
     // client show CANCELLED -> ACTIVE optimistically and be contradicted on the
     // next read.
-    if (validated.kind === "COORDINATION_TRANSITION") {
+    for (let round = 0; validated.kind === "COORDINATION_TRANSITION"; round += 1) { // again when another step came between the reading and the writing
       const payload = (validated.envelope as any).payload as {
         sessionId: string;
         to: string;
@@ -478,8 +478,8 @@ router.post(
       if (!gate.ok) {
         sendError(res, gate.code, gate.message);
         return;
-      }
-      const session = await readSessionForTransition(client, threadId, payload.sessionId, gate.visibleFrom, gate.viewerId);
+      } const seen = await countCoordinationSteps(client, threadId); // before the reading below, so that no step is missed
+      const session = !seen.ok ? { kind: "db_error" as const, message: seen.message } : await readSessionForTransition(client, threadId, payload.sessionId, gate.visibleFrom, gate.viewerId);
       if (session.kind === "db_error") {
         log.error({ threadId, message: session.message }, "session read failed");
         sendError(res, "db_error", "Could not read that coordination session");
@@ -516,8 +516,7 @@ router.post(
           error: "conflict",
           reason: "TELEGRAPH_COORDINATION_VERSION_CONFLICT",
           message:
-            `This session has had ${session.session.version} applied transitions; you expected ` +
-            `${payload.expectedVersion}. Somebody else moved it. Re-read the session and decide again.`,
+            "Somebody else changed this meeting since you looked at it. Look at it again, then decide.",
           currentVersion: session.session.version,
           expectedVersion: payload.expectedVersion,
           state: session.session.state,
@@ -527,16 +526,19 @@ router.post(
 
       const from = session.state;
       if (!legalNextStates(from).includes(payload.to as any)) {
-        sendError(
-          res,
-          "invalid_payload",
-          `This session is ${from}. §9 allows ${from} -> ` +
-            `${legalNextStates(from).join(", ") || "nothing (it is terminal)"}, not ${payload.to}.`,
-        );
+        const allowed = legalNextStates(from); // §9
+        res.status(400).json({
+          error: "invalid_payload",
+          message: allowed.length > 0
+            ? "This step is not possible yet. Look at the meeting again to see where it stands."
+            : "This meeting is already closed.",
+          state: from,
+          allowed,
+        });
         return;
       }
-      transitionSession = session.session;
-    }
+      transitionSession = session.session; const step = await addCoordinationStep(getServiceClient() ?? client, { threadId, senderId: user.id, sessionId: payload.sessionId, envelope: validated.envelope, subtype: validated.subtype, seen: seen.ok ? seen.steps : null }, log); if (step !== "changed") { stepWritten = step; break; }
+      if (round >= 9) { sendError(res, "degraded_unavailable", "This meeting is changing right now. Please try again shortly."); return; } } if (stepWritten?.ok === false && stepWritten.code === STEP_SESSION_GONE) { sendError(res, "not_found", "No such coordination session in this conversation"); return; }
 
     // §8.2: an ACTION_RESPONSE must name an action proposal this member can
     // actually see, IN THIS THREAD. Without this the kind would be a free-text
@@ -605,7 +607,7 @@ router.post(
       if (replay.foreign) {
         // The identity is held by something that is not a live proposal of
         // this caller's: refuse without describing it.
-        sendError(res, "conflict", "This request identity has already been used. Send a new one.");
+        sendError(res, "conflict", "This proposal could not be sent. Please make it again.");
         return "refused";
       }
       if (!replay.existing) return "none";
@@ -656,19 +658,19 @@ router.post(
       }
     }
 
-    // §13.1 — the ONE writer this route and the command bus share
-    // (services/telegraph/threadEnvelopeWrites.ts): insert, thread bump and
+    const earlier: EarlierMessage = isState ? await look() : { kind: "none", key: null }; if (earlier.kind === "found") { answerEarlierQuickState(res, earlier.row); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated quick state not answered"); if (!needsHelp || earlier.code !== "degraded_unavailable") { sendError(res, earlier.code, earlier.message); return; } } const stateKey = earlier.kind === "none" ? earlier.key : isState ? parseIdempotencyKey(parsed.data.clientId) : null; // the app repeats a state whose answer was lost under the same clientId and gets the first one, without a second message or alert; a call for help goes on when only the look-up failed, and the unique index still stops a second copy
+    // §13.1 — the ONE writer this route and the command bus share (services/telegraph/threadEnvelopeWrites.ts): insert, thread bump and
     // `message.created`, identically from either door.
-    const written = await writeThreadEnvelope(client, {
+    const written = stepWritten ?? await writeThreadEnvelope(client, {
       threadId,
       senderId: user.id,
       envelope: envelopeToWrite,
       msgType: validated.msgType,
       subtype: validated.subtype,
       nowMs: Date.now(),
-      idempotencyKey: proposalKey,
+      idempotencyKey: proposalKey ?? stateKey,
     }, log);
-    if (!written.ok) {
+    if (!written.ok) { if (stateKey !== null && isIdempotencyConflict(written)) { const won = await again(); if (won.kind === "found") { answerEarlierQuickState(res, won.row); return; } if (won.kind === "refused" && won.code === "conflict") { sendError(res, won.code, won.message); return; } } // two at once: the index lets one win, and the other is answered with it; if that one cannot be read, the 500 below says "not known", since it is in the chat
       // T107: lost the race to a simultaneous request with the same identity.
       // Hand back the ride that won — only to a caller who is still a member
       // (re-checked now, after the conflict) and only when it is their own
@@ -681,7 +683,7 @@ router.post(
         }
         const answered = await answerReplay(proposalKey);
         if (answered === "answered" || answered === "refused") return;
-        sendError(res, "conflict", "This request identity has already been used. Send a new one.");
+        sendError(res, "conflict", "This proposal could not be sent. Please make it again.");
         return;
       }
       log.error({ threadId, kind: parsed.data.kind, message: written.message }, "coordination insert failed");
@@ -851,31 +853,31 @@ router.get(
     // The plan the thread is coordinating around: the soonest meetup whose
     // chat thread this is. A thread with no plan has no coordination state,
     // which is different from having one that is PREPARING.
-    let plan: CoordinatedPlan | null = null;
-    const { data: meetups, error: mErr } = await client
+    // Only plans this person may open: a hidden one is not named and does not take the place of theirs. Not yet over
+    // first, soonest first; only when there is none of those, the last one that is over.
+    let plan: CoordinatedPlan | null = null; const nowIso = nowDate.toISOString();
+    const firstOpen = (when: "gte" | "lt") => openMeetupsInPages<any>(
+      coalescingClient(client), user.id, 1, (from, to) => client
       .from("meetups")
-      .select("id, title, starts_at, ends_at, status")
-      .eq("chat_thread_id", threadId)
-      .limit(20);
-    if (mErr) {
-      log.warn({ threadId, message: mErr.message }, "meetup read failed; coordination state omitted");
-    } else {
-      const candidates = ((meetups as any[]) ?? [])
-        .filter((m) => m.starts_at)
-        .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
-      const chosen =
-        candidates.find((m) => Date.parse(m.ends_at ?? m.starts_at) >= nowMs) ??
-        candidates[candidates.length - 1] ??
-        null;
-      if (chosen) {
-        plan = {
-          objectId: chosen.id as string,
-          title: (chosen.title as string) ?? "Plan",
-          startsAt: (chosen.starts_at as string) ?? null,
-          endsAt: (chosen.ends_at as string) ?? null,
-          status: (chosen.status as string) ?? null,
-        };
-      }
+      .select("id, title, starts_at, ends_at, status, trip_id, creator_id, visibility, circle_owner_id")
+      .eq("chat_thread_id", threadId).not("starts_at", "is", null)
+      .or(`ends_at.${when}.${nowIso},and(ends_at.is.null,starts_at.${when}.${nowIso})`)
+      .order("starts_at", { ascending: when === "gte" }).order("id", { ascending: true }).range(from, to));
+    let found = await firstOpen("gte");
+    if ("open" in found && found.ended && found.open.length === 0) found = await firstOpen("lt");
+
+    const chosen = "open" in found ? found.open[0] ?? null : null;
+    const planKnown = "open" in found && (chosen !== null || found.ended); // the bound reached without an open one is not "no plan"
+    if (!planKnown) {
+      log.warn({ threadId, message: "unread" in found ? found.unread : "page bound reached" }, "no open meetup found before the reads ended; coordination state omitted");
+    } else if (chosen) {
+      plan = {
+        objectId: chosen.id as string,
+        title: (chosen.title as string) ?? "Plan",
+        startsAt: (chosen.starts_at as string) ?? null,
+        endsAt: (chosen.ends_at as string) ?? null,
+        status: (chosen.status as string) ?? null,
+      };
     }
 
     const state = plan ? derivedCoordinationState(plan, nowMs) : null;
@@ -925,7 +927,7 @@ router.get(
       arrivedCount: quickStates.filter((q2) => q2.state === "ARRIVED").length,
       onMyWayCount: quickStates.filter((q2) => q2.state === "ON_MY_WAY").length,
       session,
-      rosterKnown: activeMemberIds !== null,
+      rosterKnown: activeMemberIds !== null, planKnown,
       decisions,
       commitments,
       rendezvous: rendezvousRows.map((r) => ({
@@ -1324,18 +1326,18 @@ router.get(
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
 
     const boundOn = await historyBoundEnabled(client);
-    const { data: memberships, error: memberErr } = await client
+    const { data: memberships, error: memberErr, leftOut } = await withoutBlockedSeats(client, { userId: user.id, partly: true }, client
       .from("message_thread_members")
       .select(membershipSelect("thread_id, user_id, left_at", boundOn))
       .eq("user_id", user.id)
       .is("left_at", null)
-      .limit(COMMITMENTS_MAX_THREADS);
+      .limit(COMMITMENTS_MAX_THREADS));
     if (memberErr) {
       // An unreadable membership list is not "you have agreed to nothing".
       // That answer is indistinguishable from a real empty one and is wrong in
       // the direction that makes somebody miss a promise they made.
       log.error({ userId: user.id, message: memberErr.message }, "commitment membership read failed");
-      sendError(res, "db_error", "Could not read your conversations");
+      sendError(res, seatErrorCode(memberErr), "Could not read your conversations");
       return;
     }
 
@@ -1446,7 +1448,7 @@ router.get(
        * Every bound this answer was computed under, stated: a truncated list
        * must not be readable as "that is everything you owe".
        */
-      truncated: rows.length >= COMMITMENTS_SCAN_LIMIT || threadIds.length >= COMMITMENTS_MAX_THREADS,
+      truncated: rows.length >= COMMITMENTS_SCAN_LIMIT || threadIds.length >= COMMITMENTS_MAX_THREADS || !!leftOut, ...missingCircleChats(leftOut, user.id, "commitments"),
     });
   }),
 );
@@ -1508,17 +1510,17 @@ router.get(
       ? client
           .from("message_thread_members")
           .select("thread_id, user_id, left_at, visible_from_at")
-      : client.from("message_thread_members").select("thread_id, user_id, left_at");
-    const { data: memberships, error: memberErr } = await membershipQuery
+      : client.from("message_thread_members").select("thread_id, user_id, left_at, trip_return_from_at");
+    const { data: memberships, error: memberErr, leftOut } = await withoutBlockedSeats<{ data: any; error: any }>(client, { userId: user.id, partly: true }, membershipQuery
       .eq("user_id", user.id)
       .is("left_at", null)
-      .limit(SESSIONS_MAX_THREADS);
+      .limit(SESSIONS_MAX_THREADS));
     if (memberErr) {
       // "You are coordinating nothing" is indistinguishable from a real empty
       // answer and is wrong in the direction that makes somebody miss the
       // evening they are in the middle of.
       log.error({ userId: user.id, message: memberErr.message }, "session membership read failed");
-      sendError(res, "db_error", "Could not read your conversations");
+      sendError(res, seatErrorCode(memberErr), "Could not read your conversations");
       return;
     }
 
@@ -1609,7 +1611,7 @@ router.get(
        * in from the clock.
        */
       derivedStateComputed: false,
-      truncated: rows.length >= SESSIONS_SCAN_LIMIT || threadIds.length >= SESSIONS_MAX_THREADS,
+      truncated: rows.length >= SESSIONS_SCAN_LIMIT || threadIds.length >= SESSIONS_MAX_THREADS || !!leftOut, ...missingCircleChats(leftOut, user.id, "sessions"),
     });
   }),
 );
@@ -1741,4 +1743,33 @@ async function coordinationSchemaStamp(
 ): Promise<{ ok: true; schemaId: string | null } | Extract<SchemaStampResult, { ok: false }>> {
   if (!(await isFlagEnabled(getServiceClient() ?? client, "telegraph_structured_schemas_enabled"))) return { ok: true, schemaId: null };
   return schemaToStamp({ kind }, requested);
+}
+
+/** For an answer over all chats: chats of other people's circles are missing in it, because blocks could not be read. */
+function missingCircleChats(leftOut: string[] | undefined, userId: string, what: string): { degraded?: string[] } {
+  if (!leftOut) return {};
+  log.warn({ userId, leftOut }, `${what}: blocks unreadable — circle chats of others are left out and named in degraded`);
+  return { degraded: ["circle_chats"] };
+}
+
+/** The caller's own quick state that this `clientId` already stored: a repetition says the same words. */
+function findEarlierQuickState(client: SupabaseClient, id: { threadId: string; senderId: string; clientId: unknown }, sent: { msgType: string; subtype: string | null; envelope: unknown }): Promise<EarlierMessage> {
+  return findEarlierMessage(client, id, "status", (row) =>
+    row.msg_type === sent.msgType && (row.subtype ?? null) === sent.subtype
+    && (Boolean(row.deleted_at) || JSON.stringify(parseCoordinationEnvelope(row.msg_type, row.body)?.payload) === JSON.stringify((sent.envelope as { payload?: unknown }).payload)));
+}
+
+/** That message in the shape of the 201 answer. Of one that was deleted since, `deleted` says so. */
+function answerEarlierQuickState(res: any, m: Extract<EarlierMessage, { kind: "found" }>["row"]): void {
+  res.status(200).json({
+    id: m.id,
+    threadId: m.thread_id,
+    senderId: m.sender_id,
+    createdAt: m.created_at,
+    msgType: m.msg_type,
+    subtype: m.subtype,
+    kind: "COORDINATION",
+    idempotentReplay: true,
+    ...(m.deleted_at ? { deleted: true } : {}),
+  });
 }

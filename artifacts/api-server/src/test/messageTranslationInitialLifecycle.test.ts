@@ -82,6 +82,11 @@ const revocations: Array<[string, (client: Database) => void]> = [
     client._store.feature_flags = [{ flag: 'telegraph_history_bound_enabled', enabled: true }];
     client._store.message_thread_members[0].visible_from_at = later;
   }],
+  ['sequence narrowing', client => {
+    client._store.feature_flags = [{ flag: 'telegraph_sequence_state_enabled', enabled: true }];
+    client._store.messages[0].sequence = 6;
+    client._store.message_thread_members[0].visible_from_sequence = 7;
+  }],
   ['kernel unsend', client => {
     client._store.feature_flags = [{ flag: 'telegraph_message_kernel_enabled', enabled: true }];
     client._store.messages[0].unsent_at = later;
@@ -450,8 +455,33 @@ test('unchanged preference sweep refuses a current target mismatch without an in
   assert.deepEqual(writes(client), []);
 });
 
+test('returned traveler receives no translation for the earlier interval with the general switch off', async () => {
+  const client = database();
+  client._store.message_thread_members[0].trip_return_from_at = later;
+  client._store.message_thread_members[0].visible_from_at = later;
+  const observed = provider();
+  await run(client);
+  assert.deepEqual(observed.fragments, []);
+  assert.deepEqual(writes(client), []);
+});
+
+test('historical schema without the required trip return column withholds translation', async () => {
+  const client = makeSchemaStrictClient(seed());
+  const originalFrom = client.from.bind(client);
+  const blocks = makeFailClosedClient({ rows: { blocks: [] } });
+  client.from = table => table === 'blocks' ? blocks.from(table) : originalFrom(table);
+  const observed = provider();
+  await run(client as unknown as SupabaseClient);
+  assert.ok(client.deadColumnErrors.some(e => e.table === 'message_thread_members' && e.column === 'trip_return_from_at'));
+  assert.deepEqual(observed.fragments, []);
+  assert.equal(client.writes.filter(entry => entry.table === 'message_translations').length, 0);
+});
+
 test('real schema column fixture accepts source checks and legacy confidence fallback', async () => {
   const tables = seed();
+  // Use the general floor captured by the historical schema. Its absent
+  // 4329 floor is tested independently above, without modifying the capture.
+  tables.feature_flags.push({ flag: 'telegraph_history_bound_enabled', enabled: true });
   const client = makeSchemaStrictClient(tables);
   const originalFrom = client.from.bind(client);
   const blocks = makeFailClosedClient({ rows: { blocks: [] } });

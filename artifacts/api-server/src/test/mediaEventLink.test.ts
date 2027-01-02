@@ -256,3 +256,40 @@ describe("POST/DELETE /api/media/:id/event-link", () => {
     assert.deepEqual(deletes, [{ post_id: POST, event_id: EV_GOING }]);
   });
 });
+
+describe("an event that is not open to the author any more", () => {
+  const both = (extra: Record<string, any[]>, change: Record<string, unknown> = {}) => {
+    const all = rows(extra);
+    Object.assign(all.events.find((e) => e.id === EV_GOING)!, change);
+    return all;
+  };
+  const offered = async (all: Record<string, any[]>) => (await listLinkableEvents(makeFailClosedClient({ rows: all }), AUTHOR, iso(0)))?.map((e) => e.eventId).sort();
+
+  it("across a block with its host, in either direction, it is neither offered nor linked; their own event stays", async () => {
+    for (const [blocker_id, blocked_id] of [[OTHER_HOST, AUTHOR], [AUTHOR, OTHER_HOST]]) {
+      const all = both({ blocks: [{ blocker_id, blocked_id }] }), inserted: Record<string, any[]> = {};
+      assert.deepEqual(await offered(all), [EV_HOSTED], "a co-host is no exception");
+      for (const id of [EV_GOING, EV_COHOST]) assert.deepEqual(await linkPostToEvent(makeFailClosedClient({ rows: all, inserted }), AUTHOR, POST, id), { ok: false, error: "not_linkable" });
+      assert.equal(inserted.post_event_links, undefined);
+      assert.equal((await linkPostToEvent(makeFailClosedClient({ rows: all }), AUTHOR, POST, EV_HOSTED)).ok, true);
+    }
+    assert.deepEqual(await offered(both({ blocks: [{ blocker_id: OTHER_HOST, blocked_id: STRANGER }] })), [EV_HOSTED, EV_GOING, EV_COHOST].sort(), "somebody else's block changes nothing");
+  });
+  it("a ban and a postponement close it", async () => {
+    assert.deepEqual(await offered(both({ event_roles: [{ event_id: EV_GOING, user_id: AUTHOR, role: "banned" }] })), [EV_HOSTED]);
+    assert.deepEqual(await offered(both({}, { state: "draft" })), [EV_HOSTED, EV_COHOST].sort());
+  });
+  it("events that are closed do not use up the five places", async () => {
+    const many = Array.from({ length: 6 }, (_, i) => ev(`40000000-0000-4000-a000-0000000001${i}0`, { starts_at: iso(-1), host_id: STRANGER }));
+    const all = both({ blocks: [{ blocker_id: STRANGER, blocked_id: AUTHOR }] });
+    all.events.push(...many);
+    all.event_rsvps.push(...many.map((e) => ({ event_id: e.id, user_id: AUTHOR, status: "going" })));
+    assert.deepEqual(await offered(all), [EV_HOSTED, EV_GOING, EV_COHOST].sort());
+  });
+  it("blocks that cannot be read are undecided: null, and no link is written", async () => {
+    const inserted: Record<string, any[]> = {}, db = () => makeFailClosedClient({ rows: rows(), inserted, failOn: (c) => (c.table === "blocks" ? { message: "down" } : null) });
+    assert.equal(await listLinkableEvents(db(), AUTHOR, iso(0)), null);
+    assert.deepEqual(await linkPostToEvent(db(), AUTHOR, POST, EV_GOING), { ok: false, error: "db_error" });
+    assert.equal(inserted.post_event_links, undefined);
+  });
+});

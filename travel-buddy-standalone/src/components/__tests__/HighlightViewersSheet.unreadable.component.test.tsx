@@ -12,6 +12,7 @@
  */
 import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 
 // NOTE: intentionally exhaustive — react-native-safe-area-context needs a
 // native SafeAreaProvider jest-expo does not supply.
@@ -70,4 +71,42 @@ it('a late answer for the previous Highlight does not replace the current one', 
   await act(async () => { first.resolve({ ok: true, data: [viewer('Stale')] }); });
   expect(screen.queryByText('Stale')).toBeNull();
   expect(screen.getByText('Bo')).toBeTruthy();
+});
+
+// The X was an unnamed icon, and the tap-away area behind the sheet was a second unnamed stop that did the same thing.
+describe('closing the viewers list', () => {
+  const states = [
+    ['loading', () => new Promise(() => {}), null],
+    ['loaded', async () => ({ ok: true, data: [viewer('Ana')] }), 'Ana'],
+    ['empty', async () => ({ ok: true, data: [] }), 'No views yet.'],
+    ['unreadable', async () => ({ ok: false, data: null, errorKind: 'db_error' }), 'Couldn’t load who viewed this.'],
+  ] as const;
+
+  it.each(states)('one named Close dismisses once while %s', async (_state, answer, shows) => {
+    mockFetchViewers.mockImplementation(answer);
+    const onClose = jest.fn();
+    await render(<HighlightViewersSheet visible highlightId={H1} onClose={onClose} />);
+    if (shows) expect(await screen.findByText(shows)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /close/i })).toHaveLength(1);
+    const close = screen.getByRole('button', { name: 'Close viewers' });
+    expectSeparateAction(close);
+    await fireEvent.press(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockFetchViewers).toHaveBeenCalledTimes(1);
+  });
+
+  it('the tap-away area still closes but is not a second, unnamed stop', async () => {
+    mockFetchViewers.mockResolvedValue({ ok: true, data: [] });
+    const onClose = jest.fn();
+    await render(<HighlightViewersSheet visible highlightId={H1} onClose={onClose} />);
+    const targets: any[] = [];
+    const visit = (n: any) => { if (!n || typeof n !== 'object') return; if (n.props?.onResponderGrant && n.props.onClick) targets.push(n); for (const c of n.children ?? []) visit(c); };
+    visit(screen.root);
+    const away = targets.filter((n) => !n.props.accessibilityLabel);
+    expect(away).toHaveLength(1);
+    expect(away[0].props.accessible).toBe(false);
+    expect(away[0].props.importantForAccessibility).toBe('no');
+    await fireEvent.press(away[0]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

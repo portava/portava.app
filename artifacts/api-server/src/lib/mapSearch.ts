@@ -13,6 +13,8 @@
  * This module never sharpens them.
  */
 
+import { eventDayThere } from "./eventStartText.js";
+
 export type MapResultType = "traveler" | "gem" | "event";
 
 export interface MapSearchResult {
@@ -90,7 +92,7 @@ export function normalizeGem(g: any, distanceKm: number | null = null): MapSearc
         .filter(Boolean) as string[],
     },
     permissions: { canViewExact: g.coordsPrecision === "exact" },
-    actions: ["view", "save", "share", "directions", "add-to-trip", "report"],
+    actions: ["view", "save", ...(g.canShare === false ? [] : ["share" as const]), "directions", "add-to-trip", "report"],
     freshness: null,
     rankingReason: distanceKm != null ? `${distanceKm.toFixed(1)} km away` : null,
   };
@@ -107,14 +109,14 @@ export function normalizeEvent(ev: any): MapSearchResult {
         : null,
     preview: {
       title: ev.title ?? "Event",
-      subtitle: joinParts([ev.location_name, ev.starts_at ? String(ev.starts_at).slice(0, 10) : null], " · "),
+      subtitle: joinParts([ev.location_name, eventDayThere(ev)], " · "),
       thumbnailUrl: ev.cover_url ?? null,
       badges: ["event", ev.visibility === "friends_only" ? "friends only" : null].filter(Boolean) as string[],
     },
     permissions: {},
     actions: ["view", "join", "share", "directions", "add-to-trip", "report"],
     freshness: null,
-    rankingReason: ev.starts_at ? `starts ${String(ev.starts_at).slice(0, 10)}` : null,
+    rankingReason: ev.starts_at ? `starts ${eventDayThere(ev)}` : null,
   };
 }
 
@@ -173,4 +175,16 @@ export function paginate(
   const page = results.slice(off, off + lim);
   const nextOff = off + lim;
   return { page, nextCursor: nextOff < results.length ? String(nextOff) : null };
+}
+
+/** A projected gem may be missing or show only a neighbourhood centroid.
+ * Never reuse a raw ranking distance or join by position after filtering. */
+export function visibleGemDistanceKm(
+  gem: { lat: number | null; lng: number | null; coordsPrecision: string },
+  lat: number, lng: number,
+): number | null {
+  if (gem.coordsPrecision !== "exact" && gem.coordsPrecision !== "approximate") return null;
+  if (gem.lat == null || gem.lng == null) return null;
+  const km = haversineKm(lat, lng, gem.lat, gem.lng);
+  return Number.isFinite(km) ? km : null;
 }

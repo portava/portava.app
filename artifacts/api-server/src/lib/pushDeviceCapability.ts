@@ -48,7 +48,7 @@ export async function recordPushDeviceCapabilities(
 ): Promise<"recorded" | "no_row" | "column_absent" | "failed"> {
   if (!notificationDeviceRowId) return "no_row";
   try {
-    const { error } = await sc
+    await recordReturnReminderCapability(sc, userId, notificationDeviceRowId, capabilities); const { error } = await sc
       .from("notification_devices")
       .update({ ios_time_sensitive_capable: reportedIosTimeSensitive(capabilities) })
       .eq("id", notificationDeviceRowId)
@@ -87,5 +87,47 @@ export async function timeSensitiveCapableTokens(sc: SupabaseClient, userId: str
   } catch (err) {
     logger.warn({ err, notificationId, userId }, "push: device capability read threw — return warning sent at the ordinary iOS level");
     return [];
+  }
+}
+
+// ── The server's timed layover reminders (4462) ──────────────────────────────
+// `notification_devices.layover_return_reminders_capable`: the app that last
+// registered this address knows the server's timed return reminders. It sets
+// its own backup alert under the same identifier and takes it back when the
+// server's reminder arrives. NULL (an older app) and false: it warns by itself
+// and gets no timed push, or the person would be told everything twice.
+
+/** Written on its own: before 4462 this fails alone, and the capability above is still recorded. Never throws. */
+async function recordReturnReminderCapability(sc: SupabaseClient, userId: string, rowId: string, capabilities: unknown): Promise<void> {
+  const said = (capabilities as { layoverReturnReminders?: unknown } | null | undefined)?.layoverReturnReminders;
+  const lost = (err: unknown) => logger.warn({ err, userId }, "push: whether this app knows the timed layover reminders was not recorded");
+  try {
+    const { error } = await sc.from("notification_devices")
+      .update({ layover_return_reminders_capable: said === true ? true : said === false ? false : null })
+      .eq("id", rowId).eq("user_id", userId);
+    if (error && !isMissingColumnError(error)) lost(error);
+  } catch (err) { lost(err); }
+}
+
+/**
+ * The addresses of `tokens` that a return notice goes to (LayoverReturnEscalation
+ * `returnReminderAudience`). A legacy address that belongs to no phone row counts
+ * as an older app. Unreadable: a timed reminder goes to nobody, because the
+ * phones have their own alert; a warning after a change goes to everybody.
+ */
+export async function returnReminderAddresses(sc: SupabaseClient, userId: string, to: "timed" | "others", tokens: readonly string[]): Promise<string[]> {
+  const unread = to === "timed" ? [] : [...tokens];
+  try {
+    const { data, error } = await sc.from("notification_devices").select("push_token, layover_return_reminders_capable").eq("user_id", userId);
+    if (error || !Array.isArray(data)) {
+      logger.warn({ err: error, userId, to }, "push: which phones know the timed layover reminders could not be read");
+      return unread;
+    }
+    const knows = new Set((data as Array<{ push_token?: unknown; layover_return_reminders_capable?: unknown }>)
+      .filter((d) => d.layover_return_reminders_capable === true).map((d) => d.push_token));
+    return tokens.filter((t) => knows.has(t) === (to === "timed"));
+  } catch (err) {
+    logger.warn({ err, userId, to }, "push: reading which phones know the timed layover reminders threw");
+    return unread;
   }
 }

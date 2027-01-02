@@ -14,7 +14,7 @@
  */
 import { intentKey } from '../shared/tripApi.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
-import { proposalCommand, PROPOSAL_TITLE_MAX, PROPOSAL_TEXT_MAX, type ProposalInput } from './tripProposalPayloads.ts';
+import { proposalCommand, PROPOSAL_TITLE_MAX, PROPOSAL_TEXT_MAX, type ProposalInput } from './tripProposalPayloads.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type Issuer = (tripId: string, cmd: TripCommandRequest) => Promise<TripCommandResult>;
 let _testIssuer: Issuer | null = null;
@@ -47,7 +47,7 @@ function toResult(r: TripCommandResult): ProposalResult {
     return { state: 'recorded', duplicate: r.duplicate, id };
   }
   if (r.kind === 'unavailable') return { state: 'unavailable', detail: r.detail };
-  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? r.detail ?? r.reason };
+  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? errorCopy(r.detail, "the trip didn't accept that proposal") };
 }
 
 /** A fresh key for one tap. Keep it to retry that tap; mint a new one for the next. */
@@ -57,6 +57,6 @@ export function proposalKey(): string {
 
 export async function createProposal(tripId: string, input: ProposalInput, idempotencyKey: string): Promise<ProposalResult> {
   const cmd = proposalCommand(input);
-  if (!cmd.ok) return { state: 'refused', reason: cmd.reason, detail: REFUSAL_TEXT[cmd.reason] ?? cmd.reason };
+  if (!cmd.ok) return { state: 'refused', reason: cmd.reason, detail: REFUSAL_TEXT[cmd.reason]! };
   return toResult(await issue(tripId, { type: cmd.type, payload: cmd.payload, idempotencyKey }));
 }

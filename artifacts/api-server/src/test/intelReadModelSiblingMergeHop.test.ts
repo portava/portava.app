@@ -40,6 +40,13 @@ const USER_ID = "31111111-1111-4111-8111-111111111111";
 const MERGED_ID = "32222222-2222-4222-8222-222222222222";
 /** The surviving canonical id the projection actually writes for. */
 const SURVIVOR_ID = "33333333-3333-4333-8333-333333333333";
+/**
+ * What intel_observations holds in actor_id since migration 3002: not the
+ * account, but an id that changes every week. The client below answers 3310's
+ * lookup for it, as the database does.
+ */
+const weeklyId = (account: string, week: "this" | "last") => `${week === "this" ? "a" : "b"}${account.slice(1)}`;
+const OTHER_USER = "39999999-9999-4999-8999-999999999999";
 /** A place that was never merged. */
 const PLAIN_ID = "34444444-4444-4444-8444-444444444444";
 
@@ -89,6 +96,8 @@ interface FixtureOpts {
   kill?: boolean;
   pilot?: boolean;
   promoted?: string[];
+  /** Make the lookup of the caller's own weekly ids fail. */
+  idsUnreadable?: boolean;
   /** Force the places read to error, to exercise the fail-safe fallback. */
   placesError?: boolean;
 }
@@ -108,6 +117,12 @@ function makeClient(opts: FixtureOpts) {
         if (token === "valid-token") return { data: { user: { id: USER_ID } }, error: null };
         return { data: { user: null }, error: { message: "bad token" } };
       },
+    },
+    async rpc(fn: string, args: Record<string, any>) {
+      if (fn === "intel_consented_contributor_tokens") return { data: [], error: null }; // "is the lookup there?"
+      assert.equal(fn, "intel_contributor_tokens_for_actor");
+      if (opts.idsUnreadable) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+      return { data: [weeklyId(args.p_actor_id, "last"), weeklyId(args.p_actor_id, "this")], error: null };
     },
     from(table: string) {
       if (table === "profiles") {
@@ -160,13 +175,16 @@ function makeClient(opts: FixtureOpts) {
       if (table === "intel_observations") {
         const eqs: [string, unknown][] = [];
         const gtes: [string, string][] = [];
+        const ins: [string, unknown[]][] = [];
         const q: any = {
           select: () => q,
           eq: (k: string, v: unknown) => { eqs.push([k, v]); return q; },
+          in: (k: string, v: unknown[]) => { ins.push([k, v]); return q; },
           gte: (k: string, v: string) => { gtes.push([k, v]); return q; },
         };
         const rows = () => (opts.observations ?? []).filter((r) =>
           eqs.every(([k, v]) => (r as any)[k] === v)
+          && ins.every(([k, v]) => v.includes((r as any)[k]))
           && gtes.every(([k, v]) => typeof (r as any)[k] === "string" && (r as any)[k] >= v));
         return Object.assign(q, { then: (res: any) => res({ data: rows(), error: null }) });
       }
@@ -275,7 +293,7 @@ describe("§19 GET /v1/intel/prompt-eligibility — merged ids resolve to the su
     // must still be throttled; without the hop the subject_id filter matches
     // nothing, shouldPrompt sees no recent observation and answers prompt:true.
     _setTestClient(makeClient({
-      observations: [{ subject_id: SURVIVOR_ID, actor_id: USER_ID, observed_at: PAST }],
+      observations: [{ subject_id: SURVIVOR_ID, actor_id: weeklyId(USER_ID, "this"), observed_at: PAST }],
     }), true);
     const { status, body } = await req(app, eligibilityPath(MERGED_ID));
     assert.equal(status, 200);
@@ -323,7 +341,7 @@ describe("§19 GET /v1/intel/prompt-eligibility — merged ids resolve to the su
 
   it("changes nothing for an unmerged place", async () => {
     _setTestClient(makeClient({
-      observations: [{ subject_id: PLAIN_ID, actor_id: USER_ID, observed_at: PAST }],
+      observations: [{ subject_id: PLAIN_ID, actor_id: weeklyId(USER_ID, "this"), observed_at: PAST }],
     }), true);
     const { status, body } = await req(app, eligibilityPath(PLAIN_ID));
     assert.equal(status, 200);
@@ -336,11 +354,29 @@ describe("§19 GET /v1/intel/prompt-eligibility — merged ids resolve to the su
     // Guards the actor_id filter while the subject filter is being changed —
     // resolving the subject must not quietly widen who the throttle counts.
     _setTestClient(makeClient({
-      observations: [{ subject_id: SURVIVOR_ID, actor_id: "39999999-9999-4999-8999-999999999999", observed_at: PAST }],
+      observations: [{ subject_id: SURVIVOR_ID, actor_id: weeklyId(OTHER_USER, "this"), observed_at: PAST }],
     }), true);
     const { status, body } = await req(app, eligibilityPath(MERGED_ID));
     assert.equal(status, 200);
     assert.equal(body.prompt, true, "another actor's observation is not this actor's throttle");
     assert.equal(body.reason, "ok");
+  });
+
+  it("finds a report made minutes ago under LAST week's id — a week can end between the report and the question", async () => {
+    _setTestClient(makeClient({
+      observations: [{ subject_id: PLAIN_ID, actor_id: weeklyId(USER_ID, "last"), observed_at: PAST }],
+    }), true);
+    const { body } = await req(app, eligibilityPath(PLAIN_ID));
+    assert.deepEqual([body.prompt, body.reason], [false, "throttled"]);
+  });
+
+  it("does not answer when the caller's own ids cannot be read — unknown is not 'no report'", async () => {
+    _setTestClient(makeClient({
+      idsUnreadable: true,
+      observations: [{ subject_id: PLAIN_ID, actor_id: weeklyId(USER_ID, "this"), observed_at: PAST }],
+    }), true);
+    const { status, body } = await req(app, eligibilityPath(PLAIN_ID));
+    assert.equal(status, 500);
+    assert.equal(body.prompt, undefined, "a prompt here would be the throttle failing open");
   });
 });

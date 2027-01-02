@@ -26,7 +26,7 @@ import {
   type InteractionPermissions,
 } from "../interactionPermissions.js";
 import {
-  loadOwnerFieldVisibility,
+  loadOwnerFieldVisibility, isInCircle, isOnTripTogether,
   type CallerContext,
   type OwnerFieldVisibility,
 } from "./PassportPrivacyGuard.js";
@@ -63,9 +63,9 @@ import {
 } from "./OpenToPlansService.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { LOCATE_FRIENDS_CREW_PRESENCE } from "../../lib/capability/registry.js";
-import { resolveCapability } from "../../lib/capability/schemaCapability.js";
-import { logger as rootLogger } from "../../lib/logger.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
-import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js";
+import { resolveCapability } from "../../lib/capability/schemaCapability.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { openTrips } from "../../domain/trips/policies/tripView.js";
+import { logger as rootLogger } from "../../lib/logger.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
+import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js"; import { buddyPages } from "../../lib/buddyPages.js";
 
 // The TABLE 24 owner field opt-outs now live in PassportPrivacyGuard so the
 // projection and Shared Context share ONE reader. Re-exported for callers that
@@ -513,7 +513,7 @@ function toViewerPermissions(p: InteractionPermissions): ViewerPermissions {
   };
 }
 
-/** Determine whether owner + viewer share a trip and whether the OWNER hosts it. */
+/** Determine whether owner + viewer are both on a trip now (a restored record of an ended trip is no current place) and whether the OWNER hosts it. */
 async function resolveSharedTripRole(
   sc: SupabaseClient,
   ownerId: string,
@@ -521,11 +521,11 @@ async function resolveSharedTripRole(
 ): Promise<{ sharedTrip: boolean; ownerIsTripHost: boolean }> {
   try {
     const [ownerTrips, viewerTrips] = await Promise.all([
-      sc.from("trip_members").select("trip_id, role").eq("user_id", ownerId).neq("role", "invited"),
-      sc.from("trip_members").select("trip_id").eq("user_id", viewerId).neq("role", "invited"),
+      sc.from("trip_members").select("trip_id, role, permissions").eq("user_id", ownerId).neq("role", "invited").eq("status", "accepted"),
+      sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerId).neq("role", "invited").eq("status", "accepted"),
     ]);
-    const viewerSet = new Set(((viewerTrips as any).data ?? []).map((r: any) => r.trip_id).filter(Boolean));
-    const shared = (((ownerTrips as any).data ?? []) as any[]).filter((r) => viewerSet.has(r.trip_id));
+    const viewerSet = new Set(((viewerTrips as any).data ?? []).filter((r: any) => retainedAccessOf(r) !== "retained_record_only").map((r: any) => r.trip_id).filter(Boolean));
+    const shared = (((ownerTrips as any).data ?? []) as any[]).filter((r) => viewerSet.has(r.trip_id) && retainedAccessOf(r) !== "retained_record_only");
     if (shared.length === 0) return { sharedTrip: false, ownerIsTripHost: false };
     const sharedIds = shared.map((r) => r.trip_id);
     // Owner hosts when they own any shared trip.
@@ -592,23 +592,24 @@ export async function resolveBuddyRole(
   ownerId: string,
   viewerId: string,
 ): Promise<"provider" | "customer" | null> {
-  const { data, error } = await sc
+  const { pages, error: pageError } = await buddyPages(sc, "user_id", [ownerId, viewerId]);
+  const theirs = [...pages.keys()];
+  if (!pageError && !theirs.length) return null; // neither of them is a Buddy
+  const { data, error } = pageError ? { data: null, error: pageError } : await sc
     .from("rent_buddy_bookings")
     .select("buddy_id, traveler_id, status")
-    .or(
-      `and(buddy_id.eq.${ownerId},traveler_id.eq.${viewerId}),and(buddy_id.eq.${viewerId},traveler_id.eq.${ownerId})`,
-    );
+    .in("buddy_id", theirs).in("traveler_id", [ownerId, viewerId]); // nobody books their own page
   if (error) {
     rootLogger.warn(
-      { table: "rent_buddy_bookings", op: "select", code: (error as any).code ?? null, message: error.message },
+      { table: pageError ? "rent_buddy_profiles" : "rent_buddy_bookings", op: "select", code: (error as any).code ?? null, message: error.message },
       "resolveBuddyRole read failed — viewer context degrades to non-buddy (fail-closed)",
     );
     return null;
   }
   for (const r of ((data as any[]) ?? [])) {
     if (!isOneOf(BUDDY_RELATIONSHIP_STATUSES, r.status)) continue;
-    if (r.buddy_id === ownerId && r.traveler_id === viewerId) return "provider"; // owner provides
-    if (r.traveler_id === ownerId && r.buddy_id === viewerId) return "customer"; // owner is customer
+    if (pages.get(r.buddy_id) === ownerId && r.traveler_id === viewerId) return "provider"; // owner provides
+    if (r.traveler_id === ownerId && pages.get(r.buddy_id) === viewerId) return "customer"; // owner is customer
   }
   return null;
 }
@@ -827,7 +828,7 @@ function norm(s: unknown): string {
  */
 export function toCallerContext(context: PassportViewerContext, permissions: ViewerPermissions): CallerContext {
   if (context === "self") return "owner";
-  if (context === "trip_crew" || context === "trip_host") return "trip_crew";
+  if (context === "trip_crew" || context === "trip_host") return permissions.canSeeFriendOnlyPosts ? "circle_and_trip_crew" : "trip_crew"; // a trip together takes no friendship away
   if (permissions.canSeeFriendOnlyPosts) return "circle";
   return "public";
 }
@@ -915,7 +916,7 @@ async function loadQuickStatus(
 function buildTravelerState(
   profile: Record<string, any>,
   quick: { status: string; expiresAt: string | null } | null,
-  activeTripCity: string | null,
+  activeTrip: { city: string | null } | null,
   activity: TravelerActivity,
   permissions: ViewerPermissions,
   visibility: OwnerFieldVisibility,
@@ -958,9 +959,9 @@ function buildTravelerState(
     // Trip-stop coordinates are purpose-bound Presence (§23/§25) — never a city here.
     validFrom = activity.exploring.arrivedAt;
     expiresAt = activity.exploring.departsAt;
-  } else if (activeTripCity) {
+  } else if (activeTrip) {
     state = "traveling";
-    city = activeTripCity;
+    city = activeTrip.city;
   } else if (currentCity && currentCity !== homeCity) {
     state = "traveling";
     city = profile.current_city ?? null;
@@ -1653,13 +1654,15 @@ export interface PassportCollectionVisibility {
 function visibilityFromPrefs(
   read: VisibilityPrefsRead,
   caller: CallerContext,
+  showStamps: boolean | null,
 ): PassportCollectionVisibility {
   if (read.readFailed) {
     const own = caller === "owner";
     return { stamps: own, memories: own, readFailed: true };
   }
   return {
-    stamps: tierPermits(read.prefs?.stamps_visible, caller),
+    stamps: (caller === "owner" || showStamps === true) && tierPermits(read.prefs?.stamps_visible, caller),
+    ...(showStamps === null && caller !== "owner" ? { readFailed: true } : {}),
     memories: tierPermits(read.prefs?.memories_visible, caller),
   };
 }
@@ -1669,7 +1672,11 @@ export async function loadCollectionVisibility(
   userId: string,
   caller: CallerContext,
 ): Promise<PassportCollectionVisibility> {
-  return visibilityFromPrefs(await loadVisibilityPrefs(sc, userId), caller);
+  const [prefs, showStamps] = await Promise.all([
+    loadVisibilityPrefs(sc, userId),
+    caller === "owner" ? true : loadOwnerFieldVisibility(sc, userId).then(fields => fields.showStamps),
+  ]);
+  return visibilityFromPrefs(prefs, caller, showStamps);
 }
 
 /** Does a collection-level "public|friends_only|private" tier permit this caller? */
@@ -1679,28 +1686,28 @@ function tierPermits(tier: string | null | undefined, caller: CallerContext): bo
   if (!t || t === "public") return true;
   if (t === "private") return false;
   // friends_only / circle_only / followers → circle or trip_crew only.
-  return caller === "circle" || caller === "trip_crew";
+  return isInCircle(caller) || isOnTripTogether(caller);
 }
 
 async function buildUpcomingPlans(
   sc: SupabaseClient,
   userId: string,
-  permissions: ViewerPermissions,
   context: PassportViewerContext,
+  viewerId: string | null,
 ): Promise<PlanProjection[]> {
   // Plans use PER-PLAN visibility (§16), not the blanket trips gate that
-  // governs travel history: a trip explicitly set public + show_on_profile is
-  // shown to any viewer; buddies/invite trips require a full-profile
-  // relationship; private plans are never exposed (§34 non-goal).
+  // governs travel history: a trip that is shown on the profile is told to
+  // those who may open its page (openTrips), and to nobody else (§34 non-goal:
+  // a Passport is no second door to a trip).
   const isSelf = context === "self";
   const tripIds = new Set<string>();
   try {
     const [members, owned] = await Promise.all([
-      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited"),
+      sc.from("trip_members").select("trip_id, permissions").eq("user_id", userId).neq("role", "invited").eq("status", "accepted"),
       sc.from("trips").select("id").eq("owner_id", userId),
     ]);
-    for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) tripIds.add(r.trip_id);
     for (const r of ((owned as any).data ?? []) as any[]) if (r.id) tripIds.add(r.id);
+    for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) { if (retainedAccessOf(r) === "retained_record_only") tripIds.delete(r.trip_id); else tripIds.add(r.trip_id); } // plans are the trips somebody is on now: not a restored record, also when its trip was opened again
   } catch {
     return [];
   }
@@ -1710,29 +1717,29 @@ async function buildUpcomingPlans(
   try {
     const { data } = await sc
       .from("trips")
-      .select("id, title, destination_city, destination_country, start_date, end_date, status, visibility, show_on_profile, show_exact_dates")
+      .select("id, owner_id, title, destination_city, destination_country, start_date, end_date, timezone, status, visibility, show_on_profile, show_exact_dates, show_destination_city")
       .in("id", Array.from(tripIds))
       .in("status", ["planning", "upcoming", "active"]);
-    rows = (data as any[]) ?? [];
+    rows = ((data as any[]) ?? []).filter((t) => !tripHasEnded(t)); // past its last day it is no plan any more
   } catch {
     return [];
   }
 
-  const canSeeRestricted = permissions.canViewFullProfile || context === "trip_crew" || context === "trip_host";
+  const open = isSelf ? null : await openTrips(sc, viewerId, rows); const undated = isSelf ? new Set<string>() : await tripsWithoutDates(sc, viewerId, rows);
   return rows
     .filter((t) => {
       if (isSelf) return true;
       if (t.show_on_profile === false) return false; // Plans default private/followers (TABLE 24)
-      const v = String(t.visibility ?? "private");
-      if (v === "public") return true;
-      return (v === "buddies" || v === "invite") && canSeeRestricted;
+      // Kept off the Passport also for those who may open it: whoever is on the
+      // trip finds it among their own. Of the rest, those this viewer may open.
+      return open !== null && open.has(t.id);
     })
     .map((t) => {
-      const showDates = isSelf || t.show_exact_dates !== false;
+      const showDates = isSelf || (t.show_exact_dates !== false && !undated.has(t.id)); // §6.3: not when somebody will be away
       return {
         tripId: t.id,
         title: t.title ?? "Trip",
-        destinationCity: t.destination_city ?? null,
+        destinationCity: open?.get(t.id) === "visitor" && t.show_destination_city === false ? null : t.destination_city ?? null, // as its page tells it
         destinationCountry: t.destination_country ?? null,
         startDate: showDates ? (t.start_date ?? null) : null,
         endDate: showDates ? (t.end_date ?? null) : null,
@@ -1741,16 +1748,16 @@ async function buildUpcomingPlans(
     });
 }
 
-/** City of an active trip the user is currently on, if any. */
-async function loadActiveTripCity(sc: SupabaseClient, userId: string): Promise<string | null> {
+/** The trip of their own the user is on now, with its city, as far as this viewer may know: for anybody else one that is kept on the profile and whose page they may open (openTrips), and no city when that page hides it. */
+async function loadActiveTrip(sc: SupabaseClient, userId: string, viewerId: string | null): Promise<{ city: string | null } | null> {
   try {
     const { data: owned } = await sc
       .from("trips")
-      .select("destination_city, status")
+      .select("id, owner_id, destination_city, status, end_date, timezone, visibility, show_on_profile, show_destination_city")
       .eq("owner_id", userId)
       .eq("status", "active")
-      .limit(1);
-    if (Array.isArray(owned) && owned.length > 0) return (owned[0] as any).destination_city ?? null;
+      .order("start_date", { ascending: false }).limit(50);
+    const now = ((owned ?? []) as any[]).filter((t) => t.destination_city && !tripHasEnded(t)), open = await openTrips(sc, viewerId, now), trip = now.find((t) => open.get(t.id) === "organizer" || (t.show_on_profile !== false && open.has(t.id))); if (trip) return { city: open.get(trip.id) === "visitor" && trip.show_destination_city === false ? null : trip.destination_city }; // past its last day it is over, also while "active" is stored
   } catch {
     /* tolerate */
   }
@@ -1797,7 +1804,7 @@ const LIVE_EVENT_STATES = new Set(["open", "full", "waitlist", "started"]);
 async function loadActiveRsvpEvent(
   sc: SupabaseClient,
   userId: string,
-  nowIso: string,
+  nowIso: string, reader: ActivityReader,
 ): Promise<TravelerActivity["atEvent"]> {
   const { data: rsvps } = await sc
     .from("event_rsvps")
@@ -1808,7 +1815,7 @@ async function loadActiveRsvpEvent(
   if (ids.length === 0) return null;
   const { data: events } = await sc
     .from("events")
-    .select("id, city, starts_at, ends_at, state")
+    .select("id, circle_id, trip_id, host_id, city, starts_at, ends_at, state, visibility, verified_only, trust_score_min, age_min, age_max")
     .in("id", ids);
   // Happening now: live state, started, and an explicit end still in the future.
   // An event with no ends_at cannot be time-bounded, so it never becomes an
@@ -1820,9 +1827,9 @@ async function loadActiveRsvpEvent(
       typeof e.ends_at === "string" && e.ends_at >= nowIso,
   );
   if (live.length === 0) return null;
-  // Prefer the event ending soonest — the most concretely "now".
+  // Prefer the event ending soonest — the most concretely "now" — of those whose own page opens to the reader.
   live.sort((a, b) => String(a.ends_at).localeCompare(String(b.ends_at)));
-  const e = live[0];
+  const e = (reader.isSelf ? live : await withOpenPage(sc, live, reader.viewerId))[0]; if (!e) return null;
   return { city: e.city ?? null, startsAt: e.starts_at ?? null, endsAt: String(e.ends_at) };
 }
 
@@ -2000,24 +2007,24 @@ export function crewSignalMayBeLoaded(gate: CrewSignalGate): boolean {
 /**
  * Load the activity signals in parallel; any failure degrades to "no signal".
  *
- * The crew signal is loaded ONLY when gates 1 and 2 pass and the Locate My
- * Friends capability resolves enabled. Everything else here reads Passport's
- * own storage (`event_rsvps`/`events`, `route_plans`/`route_stops`) and is
- * unaffected.
+ * What somebody does right now is for friends and people on a trip with them (gate 2, for all three signals:
+ * owner decision of 2026-12-26). The crew signal is loaded ONLY when gate 1 passes too and the Locate My Friends
+ * capability resolves enabled. The other two read Passport's own storage (`event_rsvps`/`events`,
+ * `route_plans`/`route_stops`), and an event is told of only to whom its own page opens.
  */
 async function loadTravelerActivity(
   sc: SupabaseClient,
   userId: string,
-  gate: CrewSignalGate,
+  gate: CrewSignalGate, reader: ActivityReader,
 ): Promise<TravelerActivity> {
-  const nowIso = new Date().toISOString();
+  if (!gate.viewerMaySeePresence) return NO_ACTIVITY; const nowIso = new Date().toISOString();
   const crew = crewSignalMayBeLoaded(gate)
     ? locateFriendsCrewCapabilityEnabled(sc).then((ok) =>
         ok ? loadActiveCrewSession(sc, userId, nowIso) : null,
       )
     : Promise.resolve(null);
   const [atEvent, withCrew, exploring] = await Promise.all([
-    loadActiveRsvpEvent(sc, userId, nowIso).catch(() => null),
+    loadActiveRsvpEvent(sc, userId, nowIso, reader).catch(() => null),
     crew.catch(() => null),
     loadActiveTripStop(sc, userId, nowIso).catch(() => null),
   ]);
@@ -2068,7 +2075,7 @@ export interface BuildProjectionOptions {
     viewerId: string | null,
   ) => Promise<ViewerResolution>;
   /** Pre-loaded profile row (avoids a round trip when the caller has it). */
-  profileRow?: Record<string, any> | null;
+  profileRow?: Record<string, any> | null; /** Whether the passport is open to this viewer (PassportAudience.ts): anything but "open" gets the short card. For the passport itself; a surface that shows less of a person has a gate of its own and leaves this out. */ audience?: PassportAudience;
   /**
    * Whether this projection may take its §5 `with_crew` signal from Locate My
    * Friends storage at all. Defaults to `"capability"` (read it, behind the
@@ -2081,16 +2088,13 @@ export interface BuildProjectionOptions {
   crewSignal?: CrewSignalSource;
 }
 
-/**
- * Assemble the §29 aggregate for `userId` as seen by `viewerId` (null = public).
- * All privacy filtering is applied here, server-side, before returning.
- */
-export async function buildPassportProjection(
+// Keep the same disclosure decision for full Passports and traveler rows.
+async function readPassportIdentity(
   sc: SupabaseClient,
   userId: string,
   viewerId: string | null,
-  opts: BuildProjectionOptions = {},
-): Promise<PassportProjection | null> {
+  opts: BuildProjectionOptions,
+) {
   // 1. Owner profile.
   let profile = opts.profileRow ?? null;
   if (!profile) {
@@ -2111,17 +2115,47 @@ export async function buildPassportProjection(
     loadOwnerFieldVisibility(sc, userId),
   ]);
   const { context, permissions } = resolution;
-  const isSelf = context === "self";
-  const callerCtx = toCallerContext(context, permissions);
 
   // Name visibility is resolved through the canonical choke point for EVERY
   // consumer of this aggregate, before the identity block is assembled — the
   // restricted/blocked card below is built from the same `identity`.
   const nameAllowed = await nameVisibilitySet(sc, [userId]);
   const identity = buildIdentity(profile, permissions, ownerVisibility, nameAllowed, viewerId);
+  const closed = closedReason(permissions, opts.audience);
+  return { profile, context, permissions, identity, ownerVisibility, closed };
+}
 
-  // 3. Blocked / unavailable → minimal restricted card (§4/§22/§30).
-  if (permissions.isBlocked || permissions.isUnavailable) {
+/** Traveler lists omit closed subjects entirely and expose just these four fields. */
+export async function buildPassportListIdentity(
+  sc: SupabaseClient,
+  userId: string,
+  viewerId: string | null,
+  opts: BuildProjectionOptions,
+) {
+  const subject = await readPassportIdentity(sc, userId, viewerId, opts);
+  if (!subject || subject.closed) return null;
+  const { name, handle, avatarUrl, verified } = subject.identity;
+  return { identity: { name, handle, avatarUrl, verified } };
+}
+
+/**
+ * Assemble the §29 aggregate for `userId` as seen by `viewerId` (null = public).
+ * All privacy filtering is applied here, server-side, before returning.
+ */
+export async function buildPassportProjection(
+  sc: SupabaseClient,
+  userId: string,
+  viewerId: string | null,
+  opts: BuildProjectionOptions = {},
+): Promise<PassportProjection | null> {
+  const subject = await readPassportIdentity(sc, userId, viewerId, opts);
+  if (!subject) return null;
+  const { profile, context, permissions, identity, ownerVisibility, closed } = subject;
+  const isSelf = context === "self";
+  const callerCtx = toCallerContext(context, permissions);
+
+  // 3. Blocked / unavailable / not open to this viewer → minimal restricted card (§4/§22/§30).
+  if (closed) { const pair = permissions.isUnavailable ? await readPairDirections(sc, viewerId ?? "", userId) : null; const nameless = pair ? !pair.ok || pair.aBlockedB || pair.bBlockedA : ["blocks_you", "mutual_block"].includes(permissions.relationshipLabel); // the engine answers "unavailable" before it asks about blocks, so they are read here; unread is not "no block"
     const ownerCaps = buildOwnerCapabilities({
       publicLevel: "new_traveler",
       verified: identity.verified,
@@ -2130,15 +2164,15 @@ export async function buildPassportProjection(
     });
     return {
       userId,
-      identity: { ...identity, homeBase: null, homeCountry: null },
+      identity: { ...identity, homeBase: null, homeCountry: null, ...(closed === "private" ? { avatarUrl: null, coverUrl: null } : {}), ...(nameless ? { name: null, handle: null, avatarUrl: null, coverUrl: null } : {}) }, // a private person is shown as in the preview of their profile (toPrivateProfilePreview): no picture; whoever was blocked is not told by whom; the one who blocked still sees the name (GET /me/blocks, which unblocking uses, names them in every case)
       credentials: [],
       stats: { countries: 0, cities: 0, stamps: 0, trips: 0 },
       stamps: [],
       upcomingPlans: [],
       memories: [],
-      capabilities: { owner: ownerCaps, actions: buildViewerActions(permissions, ownerCaps) },
+      capabilities: { owner: ownerCaps, actions: buildViewerActions({ ...permissions, isUnavailable: true }, ownerCaps) }, // a closed card offers nothing
       viewerContext: context,
-      restricted: { reason: permissions.isUnavailable ? "account_unavailable" : "blocked" },
+      restricted: { reason: closed },
     };
   }
 
@@ -2156,7 +2190,7 @@ export async function buildPassportProjection(
     // confident zero: a thrown client and a failed query are the same
     // not-knowing, and neither is "this traveller has taken no trips".
     countUserTrips(sc, userId).catch(() => ({ count: null, unavailable: true as const })),
-    buildUnifiedStamps(sc, userId).catch(
+    buildUnifiedStamps(sc, userId, isSelf ? undefined : { shownTo: viewerId }).catch(
       () => ({ stamps: [] as UnifiedStamp[], count: 0, readFailed: true } as any),
     ),
     loadQuickStatus(sc, userId),
@@ -2200,26 +2234,27 @@ export async function buildPassportProjection(
   // the Yearbook uses. An unreadable preference row withholds both collections
   // from a non-owner (see visibilityFromPrefs) — and that withholding is named
   // here rather than left to look like "this traveller has no stamps".
-  const collectionVisibility = visibilityFromPrefs(prefsRead, callerCtx);
+  const collectionVisibility = visibilityFromPrefs(prefsRead, callerCtx, ownerVisibility.showStamps);
+  if (!collectionVisibility.stamps) stats.stamps = 0;
   if (collectionVisibility.readFailed === true) {
     if (!collectionVisibility.stamps) markUnreadable("stamps");
     if (!collectionVisibility.memories) markUnreadable("memories");
   }
 
   // 5. Traveler state + availability + intent (availability/intent gated).
-  // Gate 2 for the crew signal: the SAME location test `buildTravelerState`
+  // Gate 2 for the activity signals: the SAME location test `buildTravelerState`
   // applies to a city (§23 / TABLE 24), resolved here because the read has to
   // be decided before it is issued, not filtered after.
   const viewerMaySeePresence =
     isSelf || (permissions.canSeeLocationContext && ownerVisibility.showCurrentCity);
-  const [activeTripCity, activity] = await Promise.all([
-    loadActiveTripCity(sc, userId),
+  const [activeTrip, activity] = await Promise.all([
+    loadActiveTrip(sc, userId, viewerId ?? null),
     loadTravelerActivity(sc, userId, {
       source: opts.crewSignal ?? "capability",
       viewerMaySeePresence,
-    }),
+    }, { isSelf, viewerId: viewerId ?? null }),
   ]);
-  const ownerWithheld = !isSelf && (await ownerAvailabilityWithheld(userId, sc)); const travelerState = buildTravelerState(ownerWithheld ? { ...profile, open_to_meet: false } : profile, ownerWithheld ? null : quick, activeTripCity, activity, permissions, ownerVisibility); // lead ruling P-T1: an invisible owner's quick status and open-to-meet do not set another viewer's traveller state
+  const ownerWithheld = !isSelf && (await ownerAvailabilityWithheld(userId, sc)); const travelerState = buildTravelerState(ownerWithheld ? { ...profile, open_to_meet: false } : profile, ownerWithheld ? null : quick, activeTrip, activity, permissions, ownerVisibility); // lead ruling P-T1: an invisible owner's quick status and open-to-meet do not set another viewer's traveller state
 
   let availability: AvailabilityProjection | undefined;
   let intent: IntentProjection | undefined;
@@ -2262,7 +2297,7 @@ export async function buildPassportProjection(
   const journeyPerms: JourneyPermissions = {
     isSelf,
     canSeeTrips: permissions.canSeeTrips,
-    canSeeRestricted: permissions.canViewFullProfile || context === "trip_crew" || context === "trip_host",
+    canSeeRestricted: isInCircle(callerCtx) || isOnTripTogether(callerCtx),
     // Per-memory gate for the featured journey's memories (same context the
     // standalone `memories` array uses in step 9).
     callerCtx,
@@ -2271,7 +2306,7 @@ export async function buildPassportProjection(
   };
   const [featuredJourney, upcomingPlans] = await Promise.all([
     buildFeaturedJourney(sc, userId, journeyPerms).catch(() => null),
-    buildUpcomingPlans(sc, userId, permissions, context),
+    isSelf || ownerVisibility.showUpcomingTrips ? buildUpcomingPlans(sc, userId, context, viewerId ?? null) : [], // the person's switch for their coming trips
   ]);
 
   // 9. Memories (privacy-guarded per item + collection tier).
@@ -2298,7 +2333,8 @@ export async function buildPassportProjection(
   }
 
   // 10. Travel identity (Travel DNA).
-  const signals = deriveTravelSignals(unified.stamps as UnifiedStamp[], stats.countries, statsRaw.hiddenGemStamps ?? 0);
+  const signals = deriveTravelSignals(collectionVisibility.stamps ? unified.stamps as UnifiedStamp[] : [],
+    stats.countries, collectionVisibility.stamps ? statsRaw.hiddenGemStamps ?? 0 : 0);
   let travelIdentity: TravelIdentityProjection | undefined;
   try {
     const ti = await buildTravelIdentity(sc, userId, ownerWithheld ? { ...profile, open_to_meet: false } : profile, signals, { isSelf }); // lead ruling P-T1a: Travel DNA never says "Open to meeting travelers" for an invisible owner
@@ -2548,4 +2584,43 @@ export function windowAudienceBeyondPublic(context: PassportViewerContext, follo
 /** What that second door shows: the explicit window alone — no quick status, no weekly grid (both stay behind canSeeAvailability). */
 function explicitWindowOnlyAvailability(w: ActiveAvailabilityWindow): AvailabilityProjection {
   return { openToPlans: true, socialAvailability: w.socialAvailability ?? "open", currentWindow: null, explicitWindow: w, weekly: {}, expiresAt: w.expiresAt };
+}
+
+/**
+ * Whether the file of one of these memories in the passport of `ownerId` opens for `viewerId`: by the viewer's context, the
+ * owner's choice for all memories and the audience of each one, and only while the passport itself is open to them
+ * (PassportAudience.ts). A failed read opens nothing: it is an error or a no.
+ */
+export async function passportShowsMemory(
+  sc: SupabaseClient,
+  ownerId: string,
+  viewerId: string,
+  memories: Array<Pick<MemoryRow, "status" | "visibility">>,
+): Promise<boolean> {
+  if ((await passportAudience(sc, ownerId, viewerId)) !== "open") return false;
+  const { context, permissions } = await resolvePassportViewerContext(sc, ownerId, viewerId);
+  if (permissions.isBlocked || permissions.isUnavailable) return false;
+  const caller = toCallerContext(context, permissions);
+  if (filterMemories(memories as MemoryRow[], caller).length === 0) return false;
+  return (await loadCollectionVisibility(sc, ownerId, caller)).memories;
+}
+
+/** Why this viewer gets the short card instead of the passport, or null: an account that is not in use comes before a block, and a block before a passport that is kept to friends or followers. */
+function closedReason(permissions: ViewerPermissions, audience: PassportAudience = "open"): "account_unavailable" | "blocked" | "private" | null {
+  if (permissions.isUnavailable || audience === "unavailable") return "account_unavailable";
+  if (permissions.isBlocked || audience === "blocked") return "blocked";
+  return audience === "private" ? "private" : null;
+}
+
+import { passportAudience, type PassportAudience } from "./PassportAudience.js"; // at the tail, so that no line above moves
+import type { MemoryRow } from "./PassportPrivacyGuard.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
+
+/** Who reads what somebody is doing now: the person themselves, or somebody else, who may be unknown. */
+interface ActivityReader { readonly isSelf: boolean; readonly viewerId: string | null }
+
+/** Of these events, in their order, those whose own page opens to this reader. None while that cannot be read, and none for a reader who is not known: that page needs a sign-in. */
+async function withOpenPage(sc: SupabaseClient, events: any[], viewerId: string | null): Promise<any[]> {
+  if (!viewerId) return [];
+  const { eventsStillOpenTo } = await import("../../compass/CompassEventAccess.js"); // here, because it loads the event routes
+  return (await eventsStillOpenTo(sc, events, viewerId)) ?? [];
 }

@@ -90,8 +90,8 @@ describe('TelegraphSearchScreen — §21 counts first, then results', () => {
     await waitFor(() => expect(v.getByTestId('telegraph-search-hit-m1')).toBeTruthy());
     expect(v.getByText('Sky36 meetup')).toBeTruthy();
     // The bucket label appears on the count chip too, so this asserts the one
-    // inside the hit row rather than any 'PLANS' on the screen.
-    expect(v.getAllByText('PLANS').length).toBeGreaterThanOrEqual(2);
+    // inside the hit row rather than any 'Plans' on the screen.
+    expect(v.getAllByText('Plans').length).toBeGreaterThanOrEqual(2);
   });
 
   it('hands a tapped hit back with its conversation, so the caller can navigate', async () => {
@@ -110,6 +110,18 @@ describe('TelegraphSearchScreen — §21 counts first, then results', () => {
     mockSearch.mockClear();
     await act(async () => { fireEvent.press(v.getByTestId('telegraph-search-count-PLACES')); });
     expect(mockSearch).toHaveBeenCalledWith('sky36', expect.objectContaining({ buckets: ['PLACES'] }));
+  });
+});
+
+describe('TelegraphSearchScreen — a result says which conversation it is from', () => {
+  it('names the conversation as the inbox does, and leaves the line out when the inbox does not know it', async () => {
+    const [hit] = result().hits;
+    mockSearch.mockResolvedValue({ ok: true, result: result({ hits: [hit!, { ...hit!, messageId: 'm2', conversationId: 'c2' }] }) });
+    const v = await render(<TelegraphSearchScreen initialQuery="sky36" senderName={item => item.conversationId === 'c1' ? '@nina' : null} conversationName={(id) => (id === 'c1' ? 'Lisbon together' : null)} />);
+    await waitFor(() => expect(v.getByTestId('telegraph-search-hit-from-m1')).toHaveTextContent('Lisbon together'));
+    expect(v.getByText('@nina')).toBeTruthy();
+    expect(v.getByTestId('telegraph-search-hit-m2')).toBeTruthy();
+    expect(v.queryByTestId('telegraph-search-hit-from-m2')).toBeNull();
   });
 });
 
@@ -133,6 +145,16 @@ describe('TelegraphSearchScreen — the three empty states stay distinct', () =>
     const v = await render(<TelegraphSearchScreen initialQuery="sky36" />);
     await waitFor(() => expect(v.getByTestId('telegraph-search-error')).toBeTruthy());
     expect(v.getByText(/offline/i)).toBeTruthy();
+  });
+
+  it('names a sign-in that could not be checked, and keeps the general sentence for a refusal', async () => {
+    mockSearch.mockResolvedValue({ ok: false, result: null, error: 'sign_in_unchecked' });
+    const v = await render(<TelegraphSearchScreen initialQuery="sky36" />);
+    await waitFor(() => expect(v.getByText('We could not check your sign-in, so nothing was searched. Try again.')).toBeTruthy());
+    await v.unmount();
+    mockSearch.mockResolvedValue({ ok: false, result: null, error: 'unauthenticated' });
+    const refused = await render(<TelegraphSearchScreen initialQuery="sky36" />);
+    await waitFor(() => expect(refused.getByText("Search isn't available right now.")).toBeTruthy());
   });
 
   it('explains a §14.3 window rather than letting it look like a broken search', async () => {

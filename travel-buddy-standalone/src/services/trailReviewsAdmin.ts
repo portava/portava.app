@@ -17,7 +17,7 @@ export class TrailReviewError extends Error {
     super(status === 401 || status === 403 ? 'A current admin session is required.'
       : status === 409 ? 'This Trail has already been reviewed. Refresh the queue.'
       : status === 404 ? 'This Trail is no longer available. Refresh the queue.'
-      : status === 400 ? 'Enter a rejection reason of 1–500 characters.'
+      : status === 400 ? 'Enter a rejection reason of 1 to 500 characters.'
       : 'The request could not be confirmed. Refresh the queue before trying the decision again.');
   }
 }

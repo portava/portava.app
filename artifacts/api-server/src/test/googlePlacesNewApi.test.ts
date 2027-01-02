@@ -266,7 +266,7 @@ describe("google-details — Place Details by id, not a text search", () => {
       body: { location: { latitude: 41.38, longitude: 2.17 }, formattedAddress: "Barcelona, Spain" },
     });
     const { body } = await invoke("/places/google-details", { place_id: "ChIJ_BARCELONA" });
-    assert.deepEqual(body.details, { lat: 41.38, lng: 2.17, formattedAddress: "Barcelona, Spain" });
+    assert.deepEqual(body.details, { lat: 41.38, lng: 2.17, timezone: "Europe/Madrid", formattedAddress: "Barcelona, Spain" });
   });
 
   it("percent-encodes the place id rather than interpolating it raw into a path", async () => {
@@ -367,6 +367,7 @@ describe("googlePlaceIdRoundTrip — autocomplete's id must work in details, ver
     assert.deepEqual(det.body.details, {
       lat: 41.3874374,
       lng: 2.1686496,
+      timezone: "Europe/Madrid",
       formattedAddress: "Barcelona, Spain",
     });
     assert.equal(det.body.reason, undefined);
@@ -384,7 +385,7 @@ describe("googlePlaceIdRoundTrip — autocomplete's id must work in details, ver
     // that only accepted the namespaced form would break the working path.
     queue.push({ ok: true, status: 200, body: { location: { latitude: 1, longitude: 2 } } });
     const { body } = await invoke("/places/google-details", { place_id: "ChIJ_ABC" });
-    assert.deepEqual(body.details, { lat: 1, lng: 2, formattedAddress: "" });
+    assert.deepEqual(body.details, { lat: 1, lng: 2, timezone: "Etc/GMT", formattedAddress: "" });
   });
 
   it("only ONE prefix is stripped — an opaque id starting with the literal text survives", async () => {

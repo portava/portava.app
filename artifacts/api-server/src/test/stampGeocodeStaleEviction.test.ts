@@ -922,7 +922,7 @@ describe("negative cache TTL expiry", () => {
           eq()      { return chain; },
           async maybeSingle() { return { data: null, error: null }; },
           upsert(_row: unknown): Promise<{ error: null }> {
-            throw new Error(THROW_ERROR_MSG);
+            throw Object.assign(new Error(THROW_ERROR_MSG), { code: "57P01" });
           },
         };
         return chain;
@@ -971,8 +971,8 @@ describe("negative cache TTL expiry", () => {
     );
     assert.equal(
       persistFailedEvents[0].error,
-      THROW_ERROR_MSG,
-      "persist_failed must carry the thrown error message",
+      "57P01",
+      "persist_failed must carry the thrown error's code, not its text",
     );
   });
 

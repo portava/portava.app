@@ -275,3 +275,7 @@ describe("V-716 fix 2 — 3813: public.memories refuses every client role", { sk
     accept(unwrapped(ROLLBACK).replace(/DO \$post\$[\s\S]*END \$post\$;/, ""));
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("memory_domain_events");

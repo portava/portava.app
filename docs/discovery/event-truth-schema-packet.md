@@ -80,7 +80,7 @@ its denominator.
 > The report no longer reads the corpus through `outcome` at all. It selects by
 > **`event_type IS NULL`** — the documented ranked/impression corpus
 > (`lib/rankLog.ts`, migration `0197`) — in `fetchDiscoveryServeRows`
-> (`lib/discoveryServePointReport.ts:574#fetchDiscoveryServeRows`, predicate at `:589#event_type`), which keeps
+> (`lib/discoveryServePointReport.ts:576#fetchDiscoveryServeRows`, predicate at `:591#event_type`), which keeps
 > every serve whatever rung its outcome later reached and excludes the
 > analytics-sentinel rows the outcome route inserts (`event_type` set,
 > `outcome='analytics'`). A regression test proves a converted serve survives
@@ -102,8 +102,8 @@ its denominator.
 >
 > The paragraph below says a repeat exposure "silently fails to attach outcomes"
 > because the finder filtered on `outcome = 'impression'`. It no longer does: an
-> outcome now upgrades any row on a strictly **lower funnel rung**
-> (`routes/rankEvents.ts:111` `upgradableOutcomesFor`, applied at `:171`), so a
+> outcome now upgrades an eligible row on a **lower funnel rung** (`upgradableOutcomesFor` at `artifacts/api-server/src/routes/rankEvents.ts:204#export function upgradableOutcomesFor`,
+> applied at `artifacts/api-server/src/routes/rankEvents.ts:273#.in("outcome", upgradableOutcomesFor(outcome))`), so a
 > tap→save chain lands as `save` instead of 404ing after the tap consumed the
 > row. **The overwrite is still in place** — the tap is still destroyed by the
 > save — so this narrows the loss and does not remove it.
@@ -131,7 +131,7 @@ the same reason.
 |---|---|---|
 | an item was served, to an authenticated user | `rank_events` via `logImpression` / `logDiscoveryServe` | **until an outcome overwrites it** |
 | which of the **10** serve points served it | `features.servePoint` (Stage 0). *Corrected 2026-09-05: it was 9 when this was written; `COMMUNITY` (10) was added to `DiscoveryServePoint` afterwards* | live |
-| ranking features for the item | `features` jsonb — **only where `logImpression` is handed scored candidates**: serve point 6 today, and cache-A serve points 1–3 under mode `pde`, which is off (`routes/discovery.ts:1735`, `:2012`). `{}` on every other serve point | partial |
+| ranking features for the item | `features` jsonb — **only where `logImpression` is handed scored candidates**: serve point 6 today, and cache-A serve points 1–3 under mode `pde`, which is off (`routes/discovery.ts:1714`, `:1991`). `{}` on every other serve point | partial |
 | destination / category / cache level / engine mode | `features` context | live |
 | the served **page** under shadow mode | `discovery_shadow_serves.legacy_ids` / `pde_ids` | append-only ✓ |
 | **anything about a candidate that was not served** | — | **nothing** |

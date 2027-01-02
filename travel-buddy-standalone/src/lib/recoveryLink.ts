@@ -52,13 +52,27 @@ export function recoveryLinkAction(url: string): RecoveryLinkAction | null {
   if (routeOf(url) !== RECOVERY_ROUTE) return null;
   const parsed = new URL(url);
 
-  const code = parsed.searchParams.get('code');
-  if (code) return { kind: 'pkce', code };
+  const native = parsed.protocol === 'travelbuddy:' && parsed.hostname === RECOVERY_ROUTE && !parsed.port;
+  const web = parsed.origin === 'https://rumazi.com' && parsed.pathname === '/' + RECOVERY_ROUTE;
+  const expo = (parsed.protocol === 'exp:' || parsed.protocol === 'exps:') && parsed.pathname === '/--/' + RECOVERY_ROUTE;
+  if (parsed.username || parsed.password || !(native || web || expo)) return null;
 
   const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+  const query = parsed.searchParams;
+  for (const params of [query, fragment]) {
+    if (params.has('error') || params.has('error_code') || params.has('error_description')) return null;
+    if (params.getAll('type').length > 1 || (params.has('type') && params.get('type') !== 'recovery')) return null;
+  }
+  if (query.has('access_token') || query.has('refresh_token') || fragment.has('code')) return null;
+  if (query.has('code')) {
+    const code = query.get('code');
+    if (!code?.trim() || query.getAll('code').length !== 1 || fragment.has('access_token') || fragment.has('refresh_token')) return null;
+    return { kind: 'pkce', code };
+  }
+  if (fragment.getAll('access_token').length !== 1 || fragment.getAll('refresh_token').length !== 1) return null;
   const accessToken = fragment.get('access_token');
   const refreshToken = fragment.get('refresh_token');
-  if (fragment.get('type') === 'recovery' && accessToken && refreshToken) {
+  if (fragment.get('type') === 'recovery' && accessToken?.trim() && refreshToken?.trim()) {
     return { kind: 'implicit', accessToken, refreshToken };
   }
   return null;

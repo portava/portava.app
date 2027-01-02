@@ -195,6 +195,97 @@ describe('MD325 — the cache store: scoped, bounded, account-isolated, revocabl
     assert.equal(env.fileMap.size, 0);
   });
 
+  for (const action of ['deny image', 'remove entry', 'clear account', 'switch account', 'replace entry'] as const) {
+    it(`does not publish a delayed download after ${action}`, async () => {
+      let account = 'acct-A';
+      const env = fakeEnv({ account: () => account });
+      const c = new MediaCache(env);
+      const ref = 'post-media/old.jpg';
+      const started = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const download = env.files!.download;
+      env.files!.download = async (url, to) => {
+        if (url.includes('old.jpg')) {
+          started.resolve();
+          await resume.promise;
+        }
+        return download(url, to);
+      };
+      const pending = c.put('saved_places', 'p', { title: 'old' }, [ref, 'post-media/other.jpg']);
+      await started.promise;
+      if (action === 'deny image') await c.forgetRef(ref);
+      if (action === 'remove entry') await c.forget('saved_places', 'p');
+      if (action === 'clear account') await c.clearAccount();
+      if (action === 'switch account') account = 'acct-B';
+      if (action === 'replace entry') await c.put('saved_places', 'p', { title: 'new' }, ['post-media/new.jpg']);
+      resume.resolve();
+      await pending;
+      if (action === 'switch account') {
+        assert.equal(await c.get('saved_places', 'p'), null);
+        account = 'acct-A';
+      }
+      assert.equal(await c.localFileFor(ref), null);
+      const entry = await c.get<{ title: string }>('saved_places', 'p');
+      if (action === 'deny image') {
+        assert.equal(entry?.payload.title, 'old');
+        assert.ok(await c.localFileFor('post-media/other.jpg'));
+        assert.equal(env.fileMap.size, 1);
+      } else if (action === 'replace entry') {
+        assert.equal(entry?.payload.title, 'new');
+        assert.ok(await c.localFileFor('post-media/new.jpg'));
+        assert.equal(env.fileMap.size, 1);
+      } else {
+        assert.equal(entry, null);
+        assert.equal(env.fileMap.size, 0);
+      }
+    });
+  }
+
+  for (const kind of ['payload', 'file'] as const) {
+    it(`drops an offline ${kind} if the viewer changes while storage is reading`, async () => {
+      let viewer = 'A';
+      const env = fakeEnv({ account: () => viewer });
+      const c = new MediaCache(env);
+      await c.put('trip_media', 't', { title: 'private' }, ['post-media/a.jpg']);
+      const read = env.storage.getItem;
+      env.storage.getItem = async key => {
+        const answer = await read(key);
+        viewer = 'B';
+        return answer;
+      };
+      const result = kind === 'file' ? await c.localFileFor('post-media/a.jpg') : await c.get('trip_media', 't');
+      assert.equal(result, null);
+      viewer = 'A';
+      env.storage.getItem = read;
+      assert.ok(await c.localFileFor('post-media/a.jpg'));
+    });
+  }
+
+  it('preserves a freshly authorized copy when an earlier denied transfer finishes last', async () => {
+    const env = fakeEnv();
+    const c = new MediaCache(env);
+    const ref = 'post-media/shared.jpg';
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const download = env.files!.download;
+    env.files!.download = async (url, to) => {
+      env.files!.download = download;
+      started.resolve();
+      await resume.promise;
+      return download(url, to);
+    };
+    const earlier = c.put('trip_media', 't', {}, [ref]);
+    await started.promise;
+    await c.forgetRef(ref);
+    await c.put('saved_places', 'p', {}, [ref]);
+    const authorized = await c.localFileFor(ref);
+    assert.ok(authorized);
+    resume.resolve();
+    await earlier;
+    assert.equal(await c.localFileFor(ref), authorized);
+    assert.deepEqual([...env.fileMap.keys()], [authorized]);
+  });
+
   it('coordinates in a payload never reach storage', async () => {
     const env = fakeEnv();
     const c = new MediaCache(env);
@@ -269,6 +360,56 @@ describe('MD295–MD301 — each §39 scope is filled online and served, aged an
     } finally {
       _failMediaCacheLoad(null);
     }
+  });
+
+  it('withdraws both place copies on a denied warm-up before the next outage', async () => {
+    handler = () => ({ status: 200, body: placeBody(PLACE) });
+    await prepareOfflineMedia({ savedPlaceIds: [PLACE] });
+    await placeViewOffline(PLACE);
+    await settle();
+    handler = () => ({ status: 403 });
+    await prepareOfflineMedia({ savedPlaceIds: [PLACE] });
+    handler = () => 'throw';
+    assert.equal((await placeViewOffline(PLACE)).ok, false);
+    assert.equal(env.fileMap.size, 0);
+  });
+
+  it('never lets a response from before refusal refill the offline menu', async () => {
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    handler = () => {
+      started.resolve();
+      return { status: 200, body: resume.promise.then(() => placeBody(PLACE)) };
+    };
+    const old = placeViewOffline(PLACE);
+    await started.promise;
+    handler = () => ({ status: 403 });
+    assert.equal((await placeViewOffline(PLACE)).ok, false);
+    resume.resolve();
+    assert.equal((await old).ok, false);
+    await settle();
+    handler = () => 'throw';
+    assert.equal((await placeViewOffline(PLACE)).ok, false);
+    assert.equal(env.store.size > 0 && [...env.store.values()].some(raw => raw.includes(PLACE)), false);
+  });
+
+  it('discards an online page after the viewer changes during decoding', async () => {
+    const { setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } = await import('../../discoveryViewerScope.ts');
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    handler = () => {
+      started.resolve();
+      return { status: 200, body: resume.promise.then(() => placeBody(PLACE)) };
+    };
+    try {
+      const old = placeViewOffline(PLACE);
+      await started.promise;
+      setDiscoveryViewerFromSession('viewer-b');
+      resume.resolve();
+      assert.equal((await old).ok, false);
+      await settle();
+      assert.equal(env.store.size, 0);
+    } finally { _resetDiscoveryViewerScopeForTests(); }
   });
 
   it('MD299 place perspectives: online → stored with its images; offline → served with a Cached label, never live', async () => {
@@ -416,6 +557,27 @@ describe('MD325 — hydration serves the cached file only when signing is UNREAC
     (globalThis as { fetch: unknown }).fetch = async () => { throw new Error('offline'); };
     const r = await hydrateMediaUrls(['post-media/u/1.jpg']);
     assert.match(String(r['post-media/u/1.jpg']), /^file:\/\/\/docs\/media-offline\/acct-A\//);
+  });
+
+  it('a denied resize purges the offline copy and evicts the original and smaller rendition', async () => {
+    const ref = 'post-media/u/1.jpg';
+    const cache = await (await import('../mediaCache.ts')).getMediaCache();
+    assert.ok(await cache.localFileFor(ref));
+    const requests: (number | undefined)[] = [];
+    (globalThis as { fetch: unknown }).fetch = async (_url: string, init: RequestInit) => {
+      const { transform } = JSON.parse(String(init.body));
+      requests.push(transform?.width);
+      const value = requests.length <= 2 ? 'https://signed.test/' + requests.length : null;
+      return { ok: true, status: 200, json: async () => ({ signed: { [ref]: value }, ttlSeconds: 3600 }) };
+    };
+    const small = { width: 480, quality: 80 };
+    assert.ok((await hydrateMediaUrls([ref]))[ref]);
+    assert.ok((await hydrateMediaUrls([ref], small))[ref]);
+    assert.equal((await hydrateMediaUrls([ref], { width: 1170, quality: 80 }))[ref], null);
+    assert.equal(await cache.localFileFor(ref), null);
+    assert.equal((await hydrateMediaUrls([ref]))[ref], null);
+    assert.equal((await hydrateMediaUrls([ref], small))[ref], null);
+    assert.deepEqual(requests, [undefined, 480, 1170, undefined, 480]);
   });
 
   it('the server DENIES it → null, and the cached copy is deleted', async () => {

@@ -8,11 +8,14 @@
  * and invokes `onAction` with the suggestion. Accessible as a button.
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import { AssistanceTypeIcon } from './entityIcon.tsx';
-import { color, space, radius, type as t, avatar, icon as iconToken } from '../../../theme/tokens.ts';
+import { rowLook } from './rowLook.ts';
+import { webName } from '../../../lib/spokenOnWeb.ts';
+import { icon as iconToken } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
 
 export interface ActionSuggestionRowProps {
   suggestion: InputSuggestion;
@@ -25,61 +28,29 @@ function ActionSuggestionRowBase({ suggestion, onAction, active, testID }: Actio
   return (
     <Pressable
       onPress={() => onAction(suggestion)}
-      style={[styles.row, active && styles.rowActive]}
+      style={({ pressed }) => [rowLook.row, (active || pressed) && rowLook.rowActive]}
       accessibilityRole="button"
       accessibilityLabel={suggestion.label}
-      accessibilityHint={suggestion.subtitle ?? suggestion.reason ?? undefined}
+      accessibilityHint={suggestion.subtitle ?? suggestion.reason ?? undefined} {...webName(suggestion.label ?? undefined, suggestion.subtitle ?? suggestion.reason)}
       accessibilityState={{ selected: !!active }}
       testID={testID ?? `ia-action-row-${suggestion.id}`}
     >
-      <View style={styles.leading}>
-        <AssistanceTypeIcon assistanceType="action" tint={color.signal} />
+      <View style={rowLook.leading}>
+        <AssistanceTypeIcon assistanceType="action" tint={brand.orange} />
       </View>
-      <View style={styles.body}>
-        <Text style={styles.title} numberOfLines={1}>
+      <View style={rowLook.body}>
+        <Text style={rowLook.title} numberOfLines={1}>
           {suggestion.label}
         </Text>
         {suggestion.subtitle ? (
-          <Text style={styles.subtitle} numberOfLines={1}>
+          <Text style={rowLook.subtitle} numberOfLines={1}>
             {suggestion.subtitle}
           </Text>
         ) : null}
       </View>
-      <ChevronRight size={iconToken.s16} color={color.faint} />
+      <ChevronRight size={iconToken.s22} strokeWidth={2.3} color={brand.ink} />
     </Pressable>
   );
 }
 
 export const ActionSuggestionRow = React.memo(ActionSuggestionRowBase);
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    gap: space.md,
-    borderRadius: radius.md,
-  },
-  rowActive: {
-    backgroundColor: color.haze,
-  },
-  leading: {
-    width: avatar.s32,
-    height: avatar.s32,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paper,
-  },
-  body: { flex: 1, minWidth: 0 },
-  title: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  subtitle: {
-    ...t.small,
-    color: color.mute,
-    marginTop: 1,
-  },
-});

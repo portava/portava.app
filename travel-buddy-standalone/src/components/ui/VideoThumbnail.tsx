@@ -4,12 +4,12 @@
  * Used in grids/feeds so the full video is never auto-loaded during scroll.
  * Fire onPress to open the actual player.
  *
- * The poster URL is resolved through useHydratedMedia() so that when
+ * The poster URL is resolved through useSizedMedia() so that when
  * `post-media` / `profile-media` buckets go private the thumbnail still loads.
  */
 import React, { useEffect, useState } from 'react';
 import {
-  View,
+  View, Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -18,16 +18,25 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Play } from 'lucide-react-native';
-import { color, radius, avatar } from '../../theme/tokens.ts';
-import { useHydratedMedia } from '../../services/mediaUrl.ts';
+import { color, radius, avatar, icon } from '../../theme/tokens.ts';
+import { spokenValue } from '../../lib/spokenValue.ts';
+import { useSizedMedia } from '../../hooks/useSizedMedia.ts';
+import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 
 export interface VideoThumbnailProps {
+  /** The poster. A video file is not drawn; the poster stored beside a private one is. */
   posterUri?: string | null;
   /** Video duration in seconds — renders a badge in the bottom-right corner. */
   duration?: number | null;
   style?: StyleProp<ViewStyle>;
   onPress?: () => void;
+  /** Spoken name. Default: 'Play video'; a card that opens something else says what it shows. */
+  accessibilityLabel?: string;
+  /** A smaller play mark, for a tile of about 64 points or less. */
+  small?: boolean;
+  /** Pixel width to request for a private poster. Absent: the original. A public poster is unchanged. */
+  thumbnailWidth?: number;
 }
 
 function formatDuration(seconds: number): string {
@@ -36,13 +45,15 @@ function formatDuration(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-export function VideoThumbnail({ posterUri, duration, style, onPress }: VideoThumbnailProps) {
+export function VideoThumbnail({ posterUri, duration, style, onPress, accessibilityLabel = 'Play video', small = false, thumbnailWidth }: VideoThumbnailProps) {
   // Hydrate the poster URL through the signed-URL layer.
-  // undefined = still loading (show image with plain URI); null = server rejected
-  const { resolved: hydratedMap, sources } = useHydratedMedia(posterUri ? [posterUri] : []);
-  const effectivePosterUri = posterUri
-    ? (hydratedMap[posterUri] === null ? null : (hydratedMap[posterUri] ?? posterUri))
-    : null;
+  // undefined = still loading: a public poster shows its plain URI, a private
+  // one the placeholder, because its reference is no address. null = refused.
+  const { uri: poster, resolved: hydratedMap, sources, recover, keep } = useSizedMedia(posterUri, thumbnailWidth);
+  const hydratedPoster = poster ? hydratedMap[poster] : null;
+  const effectivePosterUri = hydratedPoster !== undefined ? hydratedPoster
+    : poster && !isPrivateMediaRefOf(poster) ? poster : null;
+  useEffect(() => { if (hydratedPoster === null) recover(); }, [hydratedPoster, recover]);
 
   // QA round 2, bug 11: a poster that fails to decode — most often because the
   // caller passed the .mp4 URL itself as the poster — left expo-image rendering
@@ -62,9 +73,10 @@ export function VideoThumbnail({ posterUri, duration, style, onPress }: VideoThu
   // marker other components/tests use to identify a video thumbnail, whether
   // or not this particular usage is independently tappable.
   const Container = onPress ? Pressable : View;
+  const accessibilityValue = spokenValue(duration != null && duration > 0 && formatDuration(duration)); // drawn inside one element, where nobody reads it
   const containerProps = onPress
-    ? { onPress, accessibilityRole: 'button' as const, accessibilityLabel: 'Play video' }
-    : { accessibilityLabel: 'Play video' };
+    ? { onPress, accessibilityRole: 'button' as const, accessibilityLabel, accessibilityValue }
+    : { accessible: Platform.OS === 'ios', accessibilityLabel, accessibilityValue }; // iOS passes over a view that is not; on Android it would be a second stop in a card
 
   return (
     <Container
@@ -86,7 +98,8 @@ export function VideoThumbnail({ posterUri, duration, style, onPress }: VideoThu
           contentFit="cover"
           transition={150}
           pointerEvents="none"
-          onError={() => setPosterFailed(true)}
+          onLoad={keep}
+          onError={() => { if (!recover()) setPosterFailed(true); }}
         />
       ) : (
         <View style={[StyleSheet.absoluteFill, s.placeholder]} />
@@ -94,8 +107,8 @@ export function VideoThumbnail({ posterUri, duration, style, onPress }: VideoThu
 
       {/* Play triangle overlay */}
       <View style={s.playOverlay} pointerEvents="none">
-        <View style={s.playBtn}>
-          <Play size={22} color="#fff" fill="#fff" />
+        <View style={[s.playBtn, small && s.playBtnSmall]}>
+          <Play size={small ? icon.s14 : icon.s22} color="#fff" fill="#fff" />
         </View>
       </View>
 
@@ -131,6 +144,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  playBtnSmall: { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2 },
   durationBadge: {
     position: 'absolute',
     bottom: 6,
@@ -144,6 +158,6 @@ const s = StyleSheet.create({
     color: '#fff',
     fontSize: 11,
     fontWeight: '700',
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
   },
 });

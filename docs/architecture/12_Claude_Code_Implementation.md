@@ -5,7 +5,7 @@ does not restate their designs. Citation convention as in `11`: unless a path st
 `.github/`, `supabase/` or `artifacts/`, it is relative to `artifacts/api-server/src/`. Every
 current-state claim below was re-verified against the tree at this commit rather than inherited
 from the document that first made it. Defers absolutely to `docs/discovery/ROADMAP.md` for what may
-be started.*
+be started. Bare line numbers without quoted text are those of the day they were written (note of 2026-12-30).*
 
 **This is the SEQUENCING document.** `07`–`11` say what exists and what a correct design would
 look like. None of them says what to do first, and three of them contain work that **may not be
@@ -26,7 +26,7 @@ wrong thing — it is building a real thing on top of a record that was already 
 | `07` | Creator economy | **1 of 4 standings** — contribution level L1–L5, derived on read (`services/passport/PassportReputationService.ts:134-160`) | CreatorActivityScore (`ACTIVITY_DISCOVERY_BOOST_ENABLED` seeded false, `migrations/2084_codify_live_read_flags.sql:55`); non-cash credits (`intel_rewards` seeded false, `migrations/2170_intel_reward_ledger.sql:61-63`) | Traveler Impact as a measured construct; every rule D1–D8; all Sybil resistance |
 | `08` | Revenue model | **nothing** | the marketplace itself — `rent_buddy_enabled` seeded false (`migrations/2210_rent_buddy_default_off.sql:29-31`) | 6 of 7 revenue lines; subscriptions; entitlements; multi-currency |
 | `09` | Payments | **nothing** | — | **sections 3–10 in full**: wallet, double-entry ledger, attribution, idempotency, FX settlement, payout lifecycle, refunds, audit posture |
-| `10` | Database | **almost all of it** — 416-file canonical chain, applier, ledger, RLS posture, CI | — | Event Truth; a live-side inventory; a workflow for `audit:live-unexplained` |
+| `10` | Database | **almost all of it** — 416-file canonical chain, applier, ledger, RLS posture, CI | — | Event Truth; a live-side inventory; a workflow for `audit:live-unexplained` (2026-12-30: there is one, `clean-build-proof.yml`) |
 | `11` | API | **almost all of it** — 1382 registrations, one envelope writer, fail-closed admin guard | — | an API spec artifact; a request-schema registry; idempotency keys; a list envelope; the read-side silence guard (10 PRs open, none merged) |
 
 **Stated as one sentence: `10` and `11` describe machinery that is built and running; `07` and `08`
@@ -35,15 +35,16 @@ describe machinery that is built and switched off; `09` describes machinery that
 Three numbers carry the weight:
 
 - **Portava moves no money.** No `package.json` in the tree depends on a payment processor; the two
-  charge routes return 503 with no side effects (`routes/rentABuddy.ts:1700-1706`) and refund
-  eligibility returns 501 (`routes/rentABuddy.ts:3219-3224`). `09` §11.
+  charge routes return 503 with no side effects (`routes/rentABuddy.ts:1724-1730`) and refund
+  eligibility returns 501 (`routes/rentABuddy.ts:3243-3248`). `09` §11.
 - **Of the seven revenue lines in `08` §1, exactly one — marketplace commission — has an end-to-end
   code path, and that path stops before money.** The other six are unbuilt, refused, or handed off
   platform.
 - **Everything in `09` sections 3–10 is design: no migration, no table, no route, no flag** (`09`
   §11). There is no `wallet` table anywhere in the tree, and `rent_buddy_payouts` has no INSERT
-  anywhere in the repository (verified: `routes/rentABuddySpec.ts:2170`, `:2208` are the only two
-  references outside dispositions and hashes, and both are UPDATEs).
+  in the admin hold and release handlers. Both update existing rows
+  (`routes/rentABuddySpec.ts:2310#status: "on_hold"` and
+  `routes/rentABuddySpec.ts:2360#status: "released"`).
 
 **The distinguishing fact is never the row count.** An empty `creator_activity_scores`, an empty
 `rent_buddy_payouts` and an empty `feature_flags` row all look identical from outside to a working
@@ -102,7 +103,7 @@ Worked examples, because the boundary is narrower than it looks:
 | Item | Which | Why |
 |---|---|---|
 | Make the three take-rate constants agree | **repair** | `lib/rentBuddyEarningsLedger.ts:61-67` already treats `rent_buddy_fee_rules` as the schedule; the two literals are drift from it |
-| Charge a traveller a service fee | **capability** | Revenue line 2 has never existed; `08` §2.4 shows the `_pct` column has no reader anywhere |
+| Charge a traveller a service fee | **capability** | The ledger can calculate a scheduled fee. Charging a traveller is a separate decision (`08` §2.4). |
 | Make the payout hold/release routes compare-and-swap | **repair** | Both routes exist and are reachable; asserting a target state unconditionally is a bug in a shipped route |
 | Insert a `rent_buddy_payouts` row | **capability** | Nothing has ever created one, and `09` §9.1 says the lifecycle has no entry point until a funding source exists |
 | Stop `in_app_amount_collected` recording money that was never collected | **repair** | The module header already says *"THIS IS NOT PAYMENT … The row is an ESTIMATE"* (`lib/rentBuddyEarningsLedger.ts:24-28`), and the field contradicts it |
@@ -142,22 +143,22 @@ Every row was re-verified at this commit. **Severity is about what is wrong now,
 
 | # | Defect | Sev | R/C | Citation |
 |---|---|---|---|---|
-| **M1** | **Three disagreeing take rates.** `rent_buddy_fee_rules` seeds 25/22/15/12/12 per level (`artifacts/api-server/migrations/0048_rent_buddy_marketplace.sql:418-424`); the ledger falls back to `DEFAULT_PLATFORM_FEE_PERCENT = 22` (`lib/rentBuddyEarningsLedger.ts:37`); the buddy dashboard falls back to `defaultFeePercent = 22` (`routes/rentABuddyMarketplace.ts:2179`); the earnings summary hard-coded `platformFeePct = 0.15` **for every buddy at every level**. A `new` buddy is quoted 15 %, ledgered at 25 %, dashboarded at 22 %. Nothing reconciles them and nothing fails when they diverge. | **S1** | R | verified above; `08` §2.3, `09` §1.3.3. **The three literals were removed after this row was
+| **M1** | **Three disagreeing take rates.** `rent_buddy_fee_rules` seeds 25/22/15/12/12 per level (`artifacts/api-server/migrations/0048_rent_buddy_marketplace.sql:418-424`); the ledger falls back to `DEFAULT_PLATFORM_FEE_PERCENT = 22` (`lib/rentBuddyEarningsLedger.ts:37`); the buddy dashboard falls back to `defaultFeePercent = 22` (`routes/rentABuddyMarketplace.ts:2431`); the earnings summary hard-coded `platformFeePct = 0.15` **for every buddy at every level**. A `new` buddy is quoted 15 %, ledgered at 25 %, dashboarded at 22 %. Nothing reconciles them and nothing fails when they diverge. | **S1** | R | verified above; `08` §2.3, `09` §1.3.3. **The three literals were removed after this row was
 written; verified 2026-09-22 — `08` §2.3's correction carries the measurement and the one resolver
 (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async function resolveFeeSchedule(`). The severity and the
 R/C column are NOT re-scored here: that is a re-measurement of this register, not a citation repair.** |
-| **M2** | **`rent_buddy_payouts` has no INSERT anywhere in the repository.** The only two references in `src/` are UPDATEs — hold (`routes/rentABuddySpec.ts:2170`) and release (`:2208`). The table can only ever be empty; two admin routes operate on rows no code creates. | **S2** | C | `09` §1.4 |
-| **M3** | **Payout transitions are unguarded.** Both are a bare `.update({ status: … }).eq("id", payoutId)` with no predicate on the current status, so releasing an already-released or held-under-investigation payout succeeds silently. | **S2** | R | `routes/rentABuddySpec.ts:2169-2178`, `:2207-2215` |
-| **M4** | **The traveller service fee is structurally always zero.** The ledger reads `traveler_service_fee_usd` (`lib/rentBuddyEarningsLedger.ts:68`); both seeds populate only `traveler_service_fee_pct`; **no code anywhere reads `_pct`** — the only non-type references are the admin write (`routes/rentABuddyMarketplace.ts:2645`) and the admin screen (`travel-buddy-standalone/app/(rent-a-buddy)/admin/fee-rules.tsx:73`). The 5 % in the seed is a number nothing can act on. | **S2** | R (mismatch) / C (charging) | `08` §2.4 |
-| **M5** | **The ledger records money as collected that was never collected.** `in_app_amount_collected: Number(booking.deposit_usd ?? 0)` (`lib/rentBuddyEarningsLedger.ts:96`), and for `payment_mode = 'full_in_app'` `deposit_usd` **is** the whole total (`routes/rentABuddy.ts:1593`). So a full-in-app booking books its entire value as in-app collected at the moment of booking, while `pay-full` returns 503. | **S1** | R | `09` §1.3.1 |
-| **M6** | **The ledger never settles.** `is_estimated: true` and `cash_balance_confirmed: false` are written at creation (`lib/rentBuddyEarningsLedger.ts:98-99`) and `createEarningsLedgerEntry` is the only writer in the tree; the flag the read path branches on (`routes/rentABuddyMarketplace.ts:2281`) can therefore never be false. | **S2** | R | `09` §1.3.2 |
-| **M7** | **Earnings aggregates are summed in JavaScript over an unpaginated select.** `routes/rentABuddy.ts:6250-6289` and `routes/rentABuddyMarketplace.ts:2136-2183` pull booking rows and sum them with no pagination; PostgREST's default row cap silently truncates the sum for any buddy past it. | **S1** | R | `09` §1.3.4 |
-| **M8** | **A second tip overwrites the first.** The tip path performs three unrelated writes with no transaction — an upsert into `rent_buddy_tips` keyed on `booking_id` that **replaces** rather than accumulates, plus two explicitly best-effort UPDATEs. | **S1** | R | `routes/rentABuddyMarketplace.ts:1878-1899`; `09` §1.3 |
+| **M2** | The admin routes hold (`routes/rentABuddySpec.ts:2310#status: "on_hold"`) or release (`routes/rentABuddySpec.ts:2360#status: "released"`) an existing payout. A separate read checks failed updates (`routes/rentABuddySpec.ts:2261#async function sendPayoutCasFailure`). These handlers cannot originate payouts. | **S2** | C | `09` §1.4 |
+| **M3** | **Payout transitions are unguarded.** Both are a bare `.update({ status: … }).eq("id", payoutId)` with no predicate on the current status, so releasing an already-released or held-under-investigation payout succeeds silently. | **S2** | R | `routes/rentABuddySpec.ts:2127-2136`, `:2165-2173` |
+| **M4** | Historical fee mismatch. The admin route writes the percentage (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:3037#traveler_service_fee_pct: upd.travelerServiceFeePct`). The schedule now reads it (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:362#asPercent(data.traveler_service_fee_pct)`) and supplies the ledger calculation (`artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:135#const scheduledTravelerFee = travelerServiceFeeUsdFor(total, rule)`). | **S2** | R (mismatch) / C (charging) | `08` §2.4 |
+| **M5** | Historical collection error. A prepaid booking assigns the whole total to the in-app share (`services/rentBuddy/PricingService.ts:214#depositUsd: total`). The ledger previously treated this amount as collected. See the repair history in §1.3.1 of the payment architecture. | **S1** | R | `09` §1.3.1 |
+| **M6** | **The ledger never settles.** `is_estimated: true` and `cash_balance_confirmed: false` are written at creation (`lib/rentBuddyEarningsLedger.ts:98-99`) and `createEarningsLedgerEntry` is the only writer in the tree; the flag the read path branches on (`routes/rentABuddyMarketplace.ts:2268`) can therefore never be false. | **S2** | R | `09` §1.3.2 |
+| **M7** | **Earnings aggregates are summed in JavaScript over an unpaginated select.** `routes/rentABuddy.ts:6311-6350` and `routes/rentABuddyMarketplace.ts:2123-2170` pull booking rows and sum them with no pagination; PostgREST's default row cap silently truncates the sum for any buddy past it. | **S1** | R | `09` §1.3.4 |
+| **M8** | **A second tip overwrites the first.** The tip path performs three unrelated writes with no transaction — an upsert into `rent_buddy_tips` keyed on `booking_id` that **replaces** rather than accumulates, plus two explicitly best-effort UPDATEs. | **S1** | R | `routes/rentABuddyMarketplace.ts:1865-1886`; `09` §1.3 |
 | **M9** | **`payment_status` is a seven-value enum with no reader and no writer.** Verified by grep over `src/`: zero non-generated references. Every booking carries the column default `not_required` forever — a modelled payment state machine with no transitions. | **S3** | C | `09` §1.2 |
 | **M10** | **The fee schedule's seed is unproven in production.** `rent_buddy_fee_rules` appears in **no file in the canonical chain** — its DDL and seed exist only in the frozen legacy root (`src/scripts/frozenMigrationRoots.ts:81-82`). The table is in the 2026-08-19 baseline, but that dump is schema-only. If the five rows are absent, every booking settles at the 22 % fallback and nothing reports it: the `.agents/memory/unseeded-feature-flag-gates.md` failure shape applied to pricing. | **S1** | R (verify first) | `08` §2.6 |
-| **M11** | **The level ladder is partly unreachable.** The admin route validates against `['standard','pro','elite']` (`routes/rentABuddy.ts:4626`); `'standard'` has **no row in the fee table**, so setting it moves the buddy silently to the 22 % fallback, and `'rising'` has a fee row and **no writer at all**. No automatic progression exists anywhere. | **S2** | R (the `'standard'` hole) / C (progression) | `08` §2.5 |
-| **M12** | **Two booking paths, two deposit policies.** The canonical route hard-codes `totalUsd * 0.3` (`routes/rentABuddy.ts:1593-1594`); the marketplace paths call `calculateDeposit` with risk rules (`routes/rentABuddyMarketplace.ts:1610`, `:1828`). `rent_buddy_launch_controls.min_deposit_pct` is **write-only** — an admin can set it (`routes/rentABuddy.ts:5449`) and nothing reads it. | **S2** | R | `08` §3.2 |
-| **M13** | **Cash confirmation races and is inflatable.** The confirm-cash route reads the booking and writes it in a separate statement (`routes/rentABuddy.ts:2605-2626`), so two simultaneous confirmations race; `docs/rent-buddy-audit.md:397` names the other half — *"A buddy could confirm an inflated cash amount."* | **S2** | R | `09` §9.2 |
+| **M11** | **The level ladder is partly unreachable.** The admin route validates against `['standard','pro','elite']` (`artifacts/api-server/src/routes/rentABuddy.ts:6583#if (!['standard', 'pro', 'elite'].includes(level))`); `'standard'` has **no row in the fee table**, so setting it moves the buddy silently to the 22 % fallback, and `'rising'` has a fee row and **no writer at all**. No automatic progression exists anywhere. | **S2** | R (the `'standard'` hole) / C (progression) | `08` §2.5 |
+| **M12** | **Two booking paths, two deposit policies.** The canonical route hard-codes `totalUsd * 0.3` (`routes/rentABuddy.ts:1617-1618`); the marketplace paths call `calculateDeposit` with risk rules (`routes/rentABuddyMarketplace.ts:1861`, `:1814`). `rent_buddy_launch_controls.min_deposit_pct` is **write-only** — an admin can set it (`artifacts/api-server/src/routes/rentABuddy.ts:7636#min_deposit_pct: minDepositPct`) and nothing reads it. | **S2** | R | `08` §3.2 |
+| **M13** | **Cash confirmation races and is inflatable.** The confirm-cash route reads the booking and writes it in a separate statement (`routes/rentABuddy.ts:2629-2650`), so two simultaneous confirmations race; `docs/rent-buddy-audit.md:397` names the other half — *"A buddy could confirm an inflated cash amount."* | **S2** | R | `09` §9.2 |
 | **M14** | **The live money tables carry table-level `GRANT ALL … TO anon, authenticated`.** `baseline:37347-37349` (`rent_buddy_earnings_ledger`) and `:37464-37466` (`rent_buddy_payouts`), verified in the dump. They are protected **only** by RLS policies — which is exactly the posture `10` §8 exists to prevent, and the reason the canonical pattern revokes before it grants. | **S1** | R | `09` §10; `10` §8 |
 
 ### 3.2 API contract — `11`
@@ -165,10 +166,10 @@ R/C column are NOT re-scored here: that is a re-measurement of this register, no
 | # | Defect | Sev | R/C | Citation |
 |---|---|---|---|---|
 | **A1** | **`requireUser` fails open on the ban gate.** The `account_status` read discards `error` and defaults to `"active"`, by documented choice; banning writes `profiles.account_status` and nothing else — **there is no session revocation anywhere**, so this is the only ban enforcement point there is. | **S1** | R | `lib/http.ts:213-222` (verified: comment reads *"Fail-open: if the profile query errors we still allow the request through"*) |
-| **A2** | **Two error-envelope shapes — CLOSED.** Every route returns flat `{ error: <code>, message }` (`lib/http.ts:140-152`); the global handler used to return nested `{ error: { code, message } }`, so a client reading `body.error` as a code got an **object** for any unhandled throw. **CLOSED.** The global handler no longer emits a different shape. It moved out of `app.ts` into `lib/errorEnvelope.ts:42#globalErrorHandler` — so the one response writer in the system that is not `sendError` can be tested against the real function instead of the hand-copied replica that could not fail when the original changed — and it now emits the same FLAT `{ error: "<code>", message }` every route emits (`app.ts:243#globalErrorHandler` registers it last). Decided in the direction of the 4159 `sendError` call sites, not the one handler. | **S2** | **CLOSED** | verified at the handler's new home |
+| **A2** | **Two error-envelope shapes — CLOSED.** Every route returns flat `{ error: <code>, message }` (`lib/http.ts:140-152`); the global handler used to return nested `{ error: { code, message } }`, so a client reading `body.error` as a code got an **object** for any unhandled throw. **CLOSED.** The global handler no longer emits a different shape. It moved out of `app.ts` into `lib/errorEnvelope.ts:42#globalErrorHandler` — so the one response writer in the system that is not `sendError` can be tested against the real function instead of the hand-copied replica that could not fail when the original changed — and it now emits the same FLAT `{ error: "<code>", message }` every route emits (`app.ts:252#globalErrorHandler` registers it last). Decided in the direction of the 4159 `sendError` call sites, not the one handler. | **S2** | **CLOSED** | verified at the handler's new home |
 | **A3** | **146 single-line `const { data } = await` reads in `src/routes/` discard the error** (against 374 that bind it). supabase-js **resolves** on a rejected PostgREST query, so the read never enters the `try/catch` written for it, logs nothing, and hands the caller an empty list indistinguishable from a genuinely empty one. | **S1** | R | `11` §"The defect class" (census taken there) |
 | **A4** | **Three shared helpers turn a failed read into a confident answer.** `requireTripMember` returns `null` on error (`lib/http.ts:263`); `tripExists` returns `false` on error (`:315`) → a 404 for a trip that exists; `canEditPlan` does not bind `error` at all (`:342-348`) → an unreadable `trips` row reads as "trip not found". Every route inherits them. | **S2** | R | `11` §"Authorization guards fail closed" |
-| **A5** | **Cross-router mount order is enforced by comments only.** `routes/index.ts:223-233` and `:270-278` record the required orderings (stamp routers before `stampsRouter`; media world/actions before `mediaFeedRouter`); nothing tests it, and PR #468's checker is per-file by design. | **S2** | R | `11` Rule 2 |
+| **A5** | **Cross-router mount order is enforced by comments only.** `routes/index.ts:225-235` and `:272-280` record the required orderings (stamp routers before `stampsRouter`; media world/actions before `mediaFeedRouter`); nothing tests it, and PR #468's checker is per-file by design. | **S2** | R | `11` Rule 2 |
 | **A6** | **Rule 1's guard runs in a job that can be skipped.** `check:api-prefix` runs only at `.github/workflows/unwired-checks.yml:247-250` — the probation workflow — and its verdict job is **not yet a required status check**. Verified: the script is not in `run-all-checks.sh` and not in `check:all`. | **S2** | R | `11` Rule 1 |
 | **A7** | **Rate limiting fails open to per-process buckets.** Redis-backed when `REDIS_URL` is set, in-memory otherwise, and the module says so — *"fail-open: stay on the in-memory backend"* (`lib/rateLimit.ts:90`, `:124`). With N instances a client gets N× the budget. | **S2** | R | `11` §"Auth and authorization posture" |
 
@@ -176,7 +177,7 @@ R/C column are NOT re-scored here: that is a re-measurement of this register, no
 
 | # | Defect | Sev | R/C | Citation |
 |---|---|---|---|---|
-| **C1** | **`featured_count` is maintained by a read-modify-write increment** — select, then `update({ featured_count: current + 1 })` (`routes/adminFeatured.ts:333-342`, and the same shape at `:444-449`, `:561-565`). `.agents/memory/counter-update-atomicity.md` records this pattern as **rejected in completion review**; the required form is a SECURITY DEFINER RPC with `GREATEST(0, col + delta)`. | **S2** | R | `07` D6 |
+| **C1** | **`featured_count` was maintained by a read-modify-write increment (corrected 2026-12-30: now by an atomic RPC)** — select, then `update({ featured_count: current + 1 })` (2026-12-30: no longer; `adjustProfileCounter`, `routes/adminFeatured.ts:82`, calls the RPC of 2331 and does it the old way only where that is absent). `.agents/memory/counter-update-atomicity.md` records this pattern as **rejected in completion review**; the required form is a SECURITY DEFINER RPC with `GREATEST(0, col + delta)`. | **S2** | R | `07` D6 |
 | **C2** | **Row-absent and score-zero are different, and two writers disagree.** `DiscoveryRankingService` defaults a missing creator row to `{ score: 0 }` (`services/ranking/DiscoveryRankingService.ts:899-901`) while the scheduler deliberately writes a floor-10 row for every profile **because the two produce different downstream boosts** — stated in the scheduler's own comment (`lib/creatorActivityScoreScheduler.ts:176-186`). Any future consumer must branch on row present/absent, never on `score === 0`. | **S2** | R | `07` D3 |
 | **C3** | **The safety multiplier turns an unreadable trust input into a confident value.** `catch { return 1.0; // fail-open: don't penalise on DB error }` (`services/ranking/CreatorActivityScoreService.ts:1140-1141`) — the last place in the trust-consuming code that still does this, and directly against the contract PR #458 is establishing. | **S2** | R | `07` §5, #458 reconciliation |
 | **C4** | **The new-user floor is a free per-account grant.** `NEW_USER_BASE_SCORE = 10` applies per account and the scheduler seeds **every profile**, not only contributors (`lib/creatorActivityScoreScheduler.ts:36-39`). N sockpuppets earn N floors. Costs nothing while the boost is OFF; **becomes a Sybil surface on the day the flag is flipped** — which is B3, and not this document's to propose. | **S2** | R (a prerequisite to B3, not B3) | `07` §4, D8 |
@@ -188,10 +189,10 @@ R/C column are NOT re-scored here: that is a re-measurement of this register, no
 |---|---|---|---|---|
 | **B‑1** | **`2160_portava_featured_write_boundary.sql` is marked "STAGED. Apply to portava-ci ONLY. DO NOT APPLY TO PRODUCTION without owner approval"** (`src/migrations/2160_portava_featured_write_boundary.sql:3`). It is the migration that revokes anon/authenticated INSERT/UPDATE on `portava_featured`. **The boundary's production status is therefore an open item, not a settled fact** — and `08` §6.1 names it the single most important thing to verify before any "featured" surface is called safe. | **S1** | verify | `08` §6.1; `10` §12 |
 | **B‑2** | **The environments disagree about where the authorization helpers live.** `2182` moved `is_blocked`, `in_accepted_circle` and `can_see_location` into schema `authz`; its own status block records **APPLIED TO CI 2026-08-28 … PROD PRESS PENDING OWNER** (`src/migrations/2182_close_authz_rpc_oracle.sql:8-14`). A migration that writes `public.is_blocked(...)` in a `USING` clause **fails at apply time** against a database where 2182 landed; a hard-coded `authz.` fails against one where it did not. | **S2** | R | `10` §7 |
-| **B‑3** | **The inverse schema audit runs in no workflow.** `audit:live-unexplained` is built (`package.json:15`) and its only caller is `.github/scripts/clean-build-proof.sh:172-174`, whose header names `clean-build-proof.yml` — **and that file does not exist**; `.github/workflows/` holds `ci.yml`, `live-db.yml` and `unwired-checks.yml` and nothing else (verified). So live objects no migration declares are found only by accident. | **S2** | R | `10` §12 |
+| **B‑3** | **The inverse schema audit ran in no workflow when this was written (corrected 2026-12-30: it now runs daily).** `audit:live-unexplained` is built (`package.json:21`) and its only caller is `.github/scripts/clean-build-proof.sh:202-204`, whose header names `clean-build-proof.yml` — **and that file does not exist**; `.github/workflows/` holds `ci.yml`, `live-db.yml` and `unwired-checks.yml` and nothing else (verified; 2026-12-30: no longer, `.github/workflows/clean-build-proof.yml:247` runs it every day). So live objects no migration declares are found only by accident. | **S2** | R | `10` §12 |
 | **B‑4** | **`src/lib/database.types.ts` is stale and is regenerated by nothing.** It drifts in **both** directions — naming columns live does not have (code compiles, every insert fails PGRST204) and omitting columns live does have. | **S2** | R | `10` §12; `.agents/memory/db-column-drift.md` |
 | **B‑5** | **The baseline has not been recaptured since 2026-08-19.** Everything the post-cutover band built since is invisible to it — which is why `deletionDispositions.ts` cannot yet list tables the deletion service already clears. **A recapture is a prerequisite for several open items, not a chore.** | **S3** | R | `10` §12 |
-| **B‑6** | **Every money table and `creator_activity_scores` sit in `UNCLASSIFIED_BACKLOG`** — `creator_activity_scores` at `lib/deletionDispositions.ts:542`, and `rent_buddy_bookings` `:510`, `rent_buddy_earnings_ledger` `:512`, `rent_buddy_payouts` `:519`, `rent_buddy_tips` `:527`. That file is explicit that the backlog is **not a decision**: the data survives account deletion and nobody has said whether it should. | **S3** | C (an owner ruling) | `07` §6; `09` §10 |
+| **B‑6** | **Every money table and `creator_activity_scores` sit in `UNCLASSIFIED_BACKLOG`** — `creator_activity_scores` at `lib/deletionDispositions.ts:543`, and `rent_buddy_bookings` `:511`, `rent_buddy_earnings_ledger` `:513`, `rent_buddy_payouts` `:520`, `rent_buddy_tips` `:528`. That file is explicit that the backlog is **not a decision**: the data survives account deletion and nobody has said whether it should. | **S3** | C (an owner ruling) | `07` §6; `09` §10 |
 
 ### 3.5 Count by severity
 
@@ -257,7 +258,7 @@ what stops 1A and 1B from silently regressing.
    `TrustInputUnavailableError` and the three throwing loaders, which is the MECHANISM the guard
    repair below reuses; #467 contributes the union SHAPE.)
 3. **A2 — one envelope. DONE.** The requirement was that the global handler emit the flat shape
-   `lib/http.ts:140-152` writes, or that the nested shape be documented as a tier. **CLOSED.** The global handler no longer emits a different shape. It moved out of `app.ts` into `lib/errorEnvelope.ts:42#globalErrorHandler` — so the one response writer in the system that is not `sendError` can be tested against the real function instead of the hand-copied replica that could not fail when the original changed — and it now emits the same FLAT `{ error: "<code>", message }` every route emits (`app.ts:243#globalErrorHandler` registers it last). Decided in the direction of the 4159 `sendError` call sites, not the one handler.
+   `lib/http.ts:140-152` writes, or that the nested shape be documented as a tier. **CLOSED.** The global handler no longer emits a different shape. It moved out of `app.ts` into `lib/errorEnvelope.ts:42#globalErrorHandler` — so the one response writer in the system that is not `sendError` can be tested against the real function instead of the hand-copied replica that could not fail when the original changed — and it now emits the same FLAT `{ error: "<code>", message }` every route emits (`app.ts:252#globalErrorHandler` registers it last). Decided in the direction of the 4159 `sendError` call sites, not the one handler.
 4. **A4 — `requireTripMember`, `tripExists`, `canEditPlan`.** Same three-state treatment.
 5. **A3 — the 146-site class.** Only after #473's scanner and its 301-site shrink-only baseline
    land, so the work is measured rather than estimated.
@@ -299,7 +300,7 @@ record say what its own code already claims.
 
 **1C — Repair the standings, and wire the guards that keep 1A/1B from regressing.**
 
-17. **C1 — `featured_count` via a SECURITY DEFINER RPC** with `GREATEST(0, col + delta)`, a column
+17. **C1 — `featured_count` via a SECURITY DEFINER RPC** (corrected 2026-12-30: built, migration 2331 and `adjustProfileCounter`) with `GREATEST(0, col + delta)`, a column
     allowlist, `REVOKE ALL … FROM PUBLIC` then `GRANT EXECUTE … TO service_role` — the
     `rb_adjust_buddy_counter` shape (`src/migrations/2305_rent_buddy_signal_writers.sql:57-75`).
     Plus a concurrency test; completion review rejects the pattern without one.
@@ -313,7 +314,7 @@ record say what its own code already claims.
     schedule.
 21. **A5 / #468 — land the route-shadowing checker**, which ships with **no baseline** because
     there is currently nothing to grandfather. That property expires; land it while it holds.
-22. **B‑3 — give `audit:live-unexplained` a workflow that exists.**
+22. **B‑3 — give `audit:live-unexplained` a workflow that exists.** (Done, noted 2026-12-30: `clean-build-proof.yml` runs it.)
 23. **B‑2, B‑4, B‑5, V6 — resolve the schema-truth gaps**: pin the `authz`/`public` resolution at
     runtime rather than in a literal (the `verify-search-path-hazard.mjs` pattern), regenerate
     `database.types.ts` from live, recapture the baseline.
@@ -449,7 +450,7 @@ This is `10` §6.1, and it is the single most surprising piece of the rollout fo
 > A PR adding `2310_whatever.sql` is **red on `schema-drift` from the moment it is pushed** until
 > somebody applies that migration to the CI project.
 
-The mechanism: `audit:schema` runs on **every ref** (`.github/workflows/live-db.yml:853#audit:schema — migrations vs live schema`) and fails
+The mechanism: `audit:schema` runs on **every ref** (`.github/workflows/live-db.yml:859#audit:schema — migrations vs live schema`) and fails
 when a migration file claims an object the live catalog does not have; `db:apply-migrations` runs on
 **main only** (`:705`). Applying an unmerged branch's migrations to the shared CI database would
 leave it ahead of main with no commit accounting for it, so the order is deliberate.
@@ -494,8 +495,8 @@ production press is a separate, deliberate human act (`10` §12). `2182` has bee
 | `run-all-checks.sh:177` | `check:rank-events-surfaces` | a gate, not a check |
 | `live-db.yml:690` | `db:apply-migrations:dry-run` | **every ref including PRs** — turns "cannot be applied atomically" into a red on the PR that introduces it |
 | `live-db.yml:705` | `db:apply-migrations` | main only |
-| `live-db.yml:839#migrations — certify the apply landed` | `certify:migrations` | main only; re-runs each migration's **own postcondition `DO` blocks after the commit** |
-| `live-db.yml:853#audit:schema — migrations vs live schema` | `audit:schema` | every ref — §5.2 |
+| `live-db.yml:845#migrations — certify the apply landed` | `certify:migrations` | main only; re-runs each migration's **own postcondition `DO` blocks after the commit** |
+| `live-db.yml:859#audit:schema — migrations vs live schema` | `audit:schema` | every ref — §5.2 |
 | `live-db.yml:755` | `audit:shadow-append-only` | asserts the **exact** grant set, not a claimed subset |
 | `unwired-checks.yml:247` | `check:api-prefix` | **probation workflow; its verdict is not yet a required status check** — A6 |
 

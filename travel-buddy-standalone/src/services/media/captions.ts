@@ -1,4 +1,5 @@
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
+import { errorAbortController } from '../../lib/errorAbortController.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts'; import { isDeviceFile } from '../../lib/deviceFile.ts';
 
 export interface TimedCaptionCue { startMs: number; endMs: number; text: string }
 export interface CaptionProcessingReceipt { provider: 'local' | 'deepgram'; modelVersion: string; configVersion: string; disclosureVersion: string }
@@ -35,19 +36,18 @@ function captionEndpoint(path: string): string {
 async function call(path: string, method = 'GET', body?: unknown, signal?: AbortSignal) {
   const endpoint = captionEndpoint(path);
   const owner = captureMessagingOwnerRequest();
-  const controller = new AbortController();
+  const controller = errorAbortController();
   const abort = () => controller.abort(new Error('Caption request cancelled.'));
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(() => controller.abort(new Error('Caption request timed out.')), 10000);
-  const abortError = () => controller.signal.reason instanceof Error ? controller.signal.reason : new Error('Caption request cancelled.');
   const requireActive = () => {
-    if (controller.signal.aborted) throw abortError();
+    if (controller.signal.aborted) throw controller.error();
     if (!owner?.isCurrent()) throw new Error('Your signed-in session changed. Reopen captions.');
   };
   let refuse: () => void = () => {};
   const cancelled = new Promise<never>((_resolve, reject) => {
-    refuse = () => reject(abortError());
+    refuse = () => reject(controller.error());
     if (controller.signal.aborted) refuse();
     else controller.signal.addEventListener('abort', refuse, { once: true });
   });
@@ -63,7 +63,7 @@ async function call(path: string, method = 'GET', body?: unknown, signal?: Abort
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       requireActive();
-      if (response.redirected || response.url && new URL(response.url).href !== endpoint) throw new Error('Caption request redirected.');
+      if (answeredElsewhere(response, endpoint)) throw new Error('Caption request redirected.');
       let result: any;
       try { result = await response.json(); }
       catch (error) {
@@ -86,6 +86,7 @@ async function call(path: string, method = 'GET', body?: unknown, signal?: Abort
 }
 
 export async function resolveCaptionSource(source: string, signal?: AbortSignal, options?: { forDubbingManagement: true }): Promise<CaptionSource> {
+  if (isDeviceFile(source)) throw new CaptionRequestError('Captions are not available for this video.');
   const result = await call(`/source?source=${encodeURIComponent(source)}${options?.forDubbingManagement ? '&manageDubbing=1' : ''}`, 'GET', undefined, signal);
   if (typeof result.assetId !== 'string' || !/^[a-f0-9]{64}$/.test(result.revisionKey) || !Number.isSafeInteger(result.version) || result.version <= 0 || !Number.isSafeInteger(result.durationMs) || result.durationMs <= 0 || typeof result.canEdit !== 'boolean') throw new Error('Invalid caption source.');
   return result;

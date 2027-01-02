@@ -45,30 +45,31 @@ import { tripProposalDate } from "./CompassTripActionGate.js";
 import type { CompassItem, CompassProfile } from "./types.js";
 import { stripCoordinateFields, wrapUgc, buildStructuredCompassContext } from "./CompassStructuredContext.js";
 import { proposalContractPayload } from "../domain/trips/contracts/TripProposalContract.js";
-import { checkCompassActionRestriction, compassRestrictionToolInfo } from "./CompassRestrictionGate.js";
+import { checkCompassActionRestriction, compassRestrictionToolInfo } from "./CompassRestrictionGate.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { isAcceptedTripMember, canEditPlan, TripAccessUnavailableError } from "../lib/http.js";
 import { buildTripCompassProjection } from "../domain/trips/projections/TripCompassProjection.js";
 import { buildTripCompassRosterProjection } from "../domain/trips/projections/TripCompassRosterProjection.js";
 import { buildTripCompassRangeProjection, type TripCompassRangeItem } from "../domain/trips/projections/TripCompassRangeProjection.js";
 import { buildTripCompassSavedIdeasProjection } from "../domain/trips/projections/TripCompassSavedIdeasProjection.js"; import { buildTripCompassTripSummaryProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassCommitmentsProjection } from "../domain/trips/projections/TripCompassCommitmentsProjection.js"; // CT-02: on this line so no cited line moves
 import { resolveCurrentTrip, resolveUserTrips, TOOL_TRIP_STATUSES, isWellFormedTripId, MALFORMED_TRIP_ID_INFO } from "./CompassCurrentTrip.js";
+import { hasCompleteRoutineCoverage } from "../domain/trips/services/TripRoutineContext.js";
 import { buildTripFreedomProjection } from "../domain/trips/projections/TripFreedomProjection.js";
 import { buildTripRouteChainProjection } from "../domain/trips/projections/TripRouteChainProjection.js";
-import { buildTripPulseProjection } from "../domain/trips/projections/TripPulseProjection.js";
+import { buildTripPulseProjection } from "../domain/trips/projections/TripPulseProjection.js"; import type { TaxiDemandValue } from "../domain/trips/services/TripSignals.js";
 import {
   applySafetyAttention,
   readSafetyAttention,
   safetyAttentionOnTheWire,
 } from "./CompassSafetyAttention.js";
 import { buildTripOpportunityProjection } from "../domain/trips/projections/TripOpportunityProjection.js";
-import { loadImpactState } from "../domain/trips/services/TripImpactState.js";
+import { loadImpactState, crewView } from "../domain/trips/services/TripImpactState.js"; import { sideEffectsForCrew } from "../server/trips/bookingAnswer.js";
 import { simulateChange } from "../domain/trips/services/TripReplan.js";
 import { computeReplan, computeMeetingPoint } from "../domain/trips/services/TripReplanService.js";
 import { CHANGE_KINDS as SIM_CHANGE_KINDS } from "../domain/trips/services/TripImpactPreview.js";
 import { planRescue, RESCUE_PROBLEMS } from "../domain/trips/services/TripRescue.js";
 import { valueOfInformation, unknownsFromExperiences } from "../domain/trips/services/TripValueOfInformation.js";
 import { executeTripCommand } from "../domain/trips/commands/tripKernel.js";
-import { isFlagEnabled as isKernelFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled as isKernelFlagEnabled } from "../lib/featureFlags.js"; import { forgetReleasedScopes } from "../lib/liveClaimRead.js";
 import { COMPASS_DECISION_FLAG, assembleCompassDecision } from "../lib/compassDecisionAssembly.js";
 import { certifiedLayoverSnapshot, isDegradedRefusal } from "../services/airport/LayoverSnapshot.js";
 import { compileExperiencePlan } from "../services/media/MediaActionResolver.js";
@@ -126,7 +127,7 @@ import {
   type PassportViewerContext,
 } from "../services/passport/PassportProjectionService.js";
 import { getActiveWindows } from "../services/passport/OpenToPlansService.js";
-import { readGroupBlockExclusions, exclusionsUnavailable, type ExclusionSet, readBlockDirection, readMuteExclusions } from "../lib/exclusionSet.js";
+import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readGroupBlockExclusions, exclusionsUnavailable, type ExclusionSet, readBlockDirection, readMuteExclusions } from "../lib/exclusionSet.js";
 
 import { getTrustProfileResult } from "../services/trust/TrustScoreService.js";
 // Telegraph §18.3 — the eight conversation accessors the Telegraph spec names.
@@ -149,7 +150,7 @@ import {
   MEMORY_COMPASS_PROMPT_RULES,
   executeMemoryCompassTool,
 } from "./MemoryCompassTools.js";
-import { PLAN_ITEM_PRIVACY_COLUMNS, WITHHELD_PLAN_TITLE, planItemAccessFor, readPlanItemPrivacy, withholdPrivatePlanItems } from "./planItemAccess.js"; import { livePlaces, liveEvents, confirmedLiveConfidence } from "./CompassLiveSearch.js"; // CPH-08-ADAPT (census-compass §52); on this line so no cited line moves
+import { PLAN_ITEM_PRIVACY_COLUMNS, WITHHELD_PLAN_TITLE, planItemAccessFor, readPlanItemPrivacy, gemsUndecided, withholdDecidedPlanItems } from "./planItemAccess.js"; import { livePlaces, liveEvents, confirmedLiveConfidence } from "./CompassLiveSearch.js"; // CPH-08-ADAPT (census-compass §52); on this line so no cited line moves
 
 /**
  * The number of tools the file header states, as a number this process can
@@ -195,7 +196,7 @@ export const COMPASS_TOOL_DEFINITIONS = [
           category: { type: "string", description: "Category filter, e.g. food, nightlife, beach, cafe, activity" },
           city:     { type: "string", description: "City filter" },
           tripId:   { type: "string", description: "Trip whose §17.2 priority switch governs the results (optional; defaults to the user's current trip). While the trip needs attention, commercial and entertainment candidates are withheld and `attention` says so." },
-          limit:    { type: "integer", minimum: 1, maximum: 10 },
+          limit:    { type: "integer", minimum: 1, maximum: 10 }, askedByName: { type: "boolean", description: "True only when the traveler's latest message itself names the kind or topic in this search (\"show me bars\"), never for a general request. Shows it even when they hid that kind from suggestions." },
         },
         additionalProperties: false,
       },
@@ -213,7 +214,7 @@ export const COMPASS_TOOL_DEFINITIONS = [
           query: { type: "string", description: "Free-text search over event title and description" },
           city:  { type: "string", description: "City filter" },
           tripId:   { type: "string", description: "Trip whose §17.2 priority switch governs the results (optional; defaults to the user's current trip). While the trip needs attention, commercial and entertainment candidates are withheld and `attention` says so." },
-          limit: { type: "integer", minimum: 1, maximum: 10 },
+          limit: { type: "integer", minimum: 1, maximum: 10 }, askedByName: { type: "boolean", description: "True only when the traveler's latest message itself names the kind or topic in this search (\"show me bars\"), never for a general request. Shows it even when they hid that kind from suggestions." },
         },
         additionalProperties: false,
       },
@@ -372,7 +373,7 @@ export const COMPASS_TOOL_DEFINITIONS = [
     function: {
       name: "simulate_plan",
       description:
-        "§12.1 simulatePlan: judge ONE proposed change to the user's trip — move, cancel or remove a plan, add a plan at a slot — against the schedule it implies, without writing anything: feasibility (conflicts with the day's plans and the commitments' approach windows), the §9.4 impact (affected reservations, transport, participants, safety) and the §15.3 booking side effects (bookings at risk, cancellation deadline, potential cost, confirmation required). Use before proposing a change.",
+        "§12.1 simulatePlan: judge ONE proposed change to the user's trip — move, cancel or remove a plan, add a plan at a slot — against the schedule it implies, without writing anything: feasibility (conflicts with the day's plans and the commitments' approach windows), the §9.4 impact (affected reservations, transport, participants, safety) and the §15.3 booking side effects (bookings at risk, cancellation deadline, potential cost, confirmation required). Safety implications name only what the whole crew may know: if the user may have a Safe Return timer running, remind them to check it against the new time. Use before proposing a change.",
       parameters: {
         type: "object",
         properties: {
@@ -393,7 +394,7 @@ export const COMPASS_TOOL_DEFINITIONS = [
     function: {
       name: "create_proposal",
       description:
-        "§12.1 createProposal / §9.3: PROPOSE a change to the crew through the Trip Kernel — a trip_proposals row with a decision rule (host | majority | unanimous | anyone), an expiry and the change as its payload — never a direct mutation of anyone's commitments. Refused when the kernel is not enabled for this deployment. Use simulate_plan first and pass its verdict as the rationale.",
+        "§12.1 createProposal / §9.3: PROPOSE a change to the crew through the Trip Kernel — a trip_proposals row with a decision rule (host | majority | unanimous | anyone), an expiry and the change as its payload — never a direct mutation of anyone's commitments. Refused when the kernel is not enabled for this deployment. Use simulate_plan first and pass its verdict as the rationale. The whole crew reads every field: never write anything about anyone's Safe Return in it.",
       parameters: {
         type: "object",
         properties: {
@@ -764,13 +765,13 @@ async function rankToolCandidates(
   sc: SupabaseClient,
   profile: CompassProfile | null,
   items: CompassItem[],
-  circleMemoryTags?: Set<string>,
+  circleMemoryTags?: Set<string>, choices?: CompassChoices,
 ): Promise<Map<string, ToolRankEntry> | null> {
   if (!profile || items.length === 0) return null;
   try {
     const p = normalizeProfileForRanking(profile);
     const context = buildCompassContext(p, defaultSignals(p));
-    const { results } = await runPipeline(items, p, context, sc, undefined, circleMemoryTags);
+    const { results } = await runPipeline(items, p, context, sc, undefined, circleMemoryTags, choices);
     // A successful pipeline run with zero survivors means every candidate was
     // intentionally gated out (safety/eligibility/kill-switch) — honour that
     // with an EMPTY ranking map so the tool returns no candidates. Raw
@@ -830,7 +831,7 @@ async function toolGetUserProfile(sc: SupabaseClient, userId: string): Promise<u
     .eq("id", userId)
     .maybeSingle();
   if (error || !data) return { profile: null, info: "Profile not available." };
-  return { profile: data };
+  return { profile: { ...data, travel_styles: travelStylesInUse((data as any).travel_styles, await choicesForRecommendations(sc, userId)) } };
 }
 
 /**
@@ -882,7 +883,7 @@ export async function toolGetCurrentTrip(sc: SupabaseClient, userId: string, tri
   // projection can be built it is the projection's summary that is served, so
   // the named path and this one describe the trip from the same object.
   return projectCurrentTrip(sc, t.id, {
-    id: t.id, title: t.title, destination_city: t.destinationCity,
+    id: t.id, title: t.title === null ? null : wrapUgc(t.title), destination_city: t.destinationCity,
     destination_country: t.destinationCountry, start_date: t.startDate,
     end_date: t.endDate, status: t.status,
   }, userId);
@@ -891,7 +892,7 @@ export async function toolGetCurrentTrip(sc: SupabaseClient, userId: string, tri
 /** The projection's trip summary on the wire shape this tool has always used. */
 function tripSummaryRow(t: { id: string; title: string | null; destinationCity: string | null; destinationCountry: string | null; startDate: string | null; endDate: string | null; status: string | null }) {
   return {
-    id: t.id, title: t.title,
+    id: t.id, title: t.title === null ? null : wrapUgc(t.title), // a member typed it, and the others ask about the same trip
     destination_city: t.destinationCity, destination_country: t.destinationCountry,
     start_date: typeof t.startDate === "string" ? t.startDate.slice(0, 10) : null,
     end_date:   typeof t.endDate   === "string" ? t.endDate.slice(0, 10)   : null,
@@ -943,16 +944,16 @@ async function projectCurrentTrip(sc: SupabaseClient, tripId: string, fallback: 
   // slot. An unreadable privacy read withholds every such item.
   const privacy = p.planItems.status === "ok" && p.planItems.items.length > 0 ? await readPlanItemPrivacy(sc, tripId) : new Map();
   const access = await planItemAccessFor(sc, tripId, viewerId);
-  const planItems = p.planItems.status === "ok"
+  const undecided = p.planItems.status === "ok" && gemsUndecided(access, p.planItems.items.map((i) => ({ id: i.id, ...(privacy?.get(i.id) ?? {}) }))); const planItems = p.planItems.status === "ok" && !undecided
     ? p.planItems.items.flatMap((i) => { // §96 (OD-1012-PRIV-5): a plan its scope keeps from the viewer is not listed, its slot included
-        const [shown] = withholdPrivatePlanItems([{ id: i.id, title: i.title, ...(privacy?.get(i.id) ?? {}) }], access);
+        const [shown] = withholdDecidedPlanItems([{ id: i.id, title: i.title, ...(privacy?.get(i.id) ?? {}) }], access) ?? [];
         return shown ? [{ title: wrapUgc(String(shown.title ?? "")), category: i.category, day_date: i.dayDate, status: i.status }] : [];
       })
     : [];
   return {
     trip,
     planItems,
-    ...(p.planItems.status !== "ok" ? { info: `Plan items could not be read: ${p.planItems.reason}` } : privacy === null ? { info: PLAN_PRIVACY_UNREAD_INFO } : {}),
+    ...(p.planItems.status !== "ok" ? { info: `Plan items could not be read: ${p.planItems.reason}` } : privacy === null || undecided ? { info: PLAN_PRIVACY_UNREAD_INFO } : {}),
     ...(p.planItemsTruncated ? { planItemsTruncated: true } : {}),
     projection: { generatedAt: p.generatedAt, sourceTripVersion: p.sourceTripVersion, freshness: p.freshness },
   };
@@ -986,7 +987,7 @@ async function toolSearchPlaces(
   args: Record<string, unknown>,
 ): Promise<unknown> {
   const limit = Math.min(Math.max(Number(args["limit"]) || 8, 1), 10);
-  let q: any = sc.from("discovery_places").select(PLACE_SAFE_COLUMNS);
+  let q: any = sc.from("discovery_places").select(PLACE_SAFE_COLUMNS + ", submitted_by").eq("status", "active");
   if (typeof args["query"] === "string" && args["query"].trim()) {
     const pat = sqlPattern(args["query"] as string);
     q = q.or(`name.ilike.${pat},blurb.ilike.${pat}`);
@@ -1001,11 +1002,11 @@ async function toolSearchPlaces(
   // Bound the read, rank and apply all gates, then cut the final shortlist.
   const poolLimit = Math.min(50, Math.max(20, limit * 5));
   const { data, error } = await q.order("rating", { ascending: false, nullsFirst: false }).order("id", { ascending: true }).limit(poolLimit);
-  if (error) return { candidates: [], info: "Place search unavailable right now." };
-  const rows = (data ?? []) as any[];
+  if (error) return { candidates: [], info: "Place search unavailable right now." }; const open = await placesOfOpenAuthors(sc, userId, (data ?? []) as any[], "Compass place search", { suggested: true }); if (!open.readable) return { candidates: [], info: "Place search unavailable right now." }; const choices = await choicesForSearch(sc, userId, args);
+  const rows = await keepRecommendations(sc, userId, open.rows, placeAsChosen, { choices, authorsOf: (some) => placeSubmitters(sc, some) });
 
   // Phase 7 — rank through the single candidate-ranking authority
-  const rankItems: CompassItem[] = rows.map((p) => ({
+  const { safety, ranksFor } = await safeReturnForSearch(sc, userId, profile), safeHeld = applySafetyAttention(rows, safety, placeTerms); const rankItems: CompassItem[] = safeHeld.kept.map((p) => ({
     id:           String(p.id),
     type:         "suggestion",
     interestTags: [p.category, p.primary_category].filter(Boolean).map(String),
@@ -1013,7 +1014,7 @@ async function toolSearchPlaces(
     qualityScore: typeof p.rating === "number" ? p.rating * 2 : undefined,
     savedCount:   Number(p.saved_count ?? 0),
   } as CompassItem));
-  const ranking = await rankToolCandidates(sc, profile, rankItems);
+  const ranking = await rankToolCandidates(sc, ranksFor, rankItems, undefined, choices);
 
   // CPH-08-ADAPT (census-compass §52): the live half, behind its flag, keys and
   // the person's daily quota; refused or failed → catalog only, no error. A
@@ -1031,7 +1032,7 @@ async function toolSearchPlaces(
     },
   });
   const candidates = applyToolRanking(
-    rows.map((p) => ({
+    safeHeld.kept.map((p) => ({
       ...p,
       name:  wrapUgc(String(p.name ?? "")),
       blurb: p.blurb ? wrapUgc(String(p.blurb)) : null,
@@ -1048,21 +1049,21 @@ async function toolSearchPlaces(
   const held = applyAttentionSuppression(candidates, attention, (p: any) => [p.category, p.primary_category]);
   // §17 SAFETY leg (census-compass CT-11): the trip switch above is behind
   // trip_operational_projections_enabled and is keyed on a trip. A Safe Return
-  // session belongs to the PERSON and is read ungated, so this second pass is
+  // session belongs to the PERSON and is read ungated, so that pass is
   // the one that actually withholds anything on today's deployments. Same
-  // classifier, same fail-closed-under-suppression rule.
-  const safety = await readSafetyAttention(sc, userId);
-  const safeHeld = applySafetyAttention(held.kept, safety, (p: any) => [p.category, p.primary_category]);
+  // classifier, same fail-closed-under-suppression rule. It is made above, before
+  // the ranking: that leaves the same rows out and does not say so.
+  // The rows of `safeHeld` are therefore those that were ranked.
   const wire = attentionOnTheWire(attention, held.withheld);
   const safetyWire = safetyAttentionOnTheWire(safety, safeHeld.withheld);
   const withheldTotal = held.withheld + safeHeld.withheld;
   const withheldDetail = safeHeld.withheld > 0 ? safeHeld.detail : held.detail;
   // The live listings take the same two attention passes, on their own category.
-  const liveKept = applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept;
+  const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "place", labels: [l.category], title: (l as { name?: unknown }).name }), { choices });
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
-  return safeHeld.kept.length > 0 || liveKept.length > 0
-    ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], catalogEmpty: rows.length === 0 && !attention.suppressed && !safety.suppressed && !withheldTotal, attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : "No matching places found in the catalog." };
+  return held.kept.length > 0 || liveKept.length > 0
+    ? { candidates: held.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
+    : { candidates: [], catalogEmpty: rows.length === 0 && !open.rows.length && !attention.suppressed && !safety.suppressed && !withheldTotal, attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : open.rows.length > rows.length ? leftOutInfo(choices, args) : "No matching places found in the catalog." };
 }
 
 async function toolSearchEvents(
@@ -1073,10 +1074,10 @@ async function toolSearchEvents(
 ): Promise<unknown> {
   const limit = Math.min(Math.max(Number(args["limit"]) || 8, 1), 10);
   const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
-  let q: any = sc
+  const browse = () => { let q: any = sc
     .from("events")
-    .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type")
-    .eq("visibility", "public")
+    .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, tags, location_lat, location_lng")
+    .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
     // `event_state` is an ENUM: draft | open | full | waitlist | started |
     // completed | cancelled | archived. `deleted` and `banned` are NOT labels,
     // and Postgres rejects an unknown enum literal outright (22P02) rather than
@@ -1089,20 +1090,20 @@ async function toolSearchEvents(
     // chat, discovery and the map agree about which events exist (§26).
     .not("state", "in", '("draft","cancelled","archived")')
     .gte("starts_at", cutoff)
-    .order("starts_at", { ascending: true });
+    .order("starts_at", { ascending: true }).order("id", { ascending: true });
   if (typeof args["query"] === "string" && args["query"].trim()) {
     const pat = sqlPattern(args["query"] as string);
     q = q.or(`title.ilike.${pat},description.ilike.${pat}`);
   }
-  if (typeof args["city"] === "string" && args["city"].trim()) {
-    q = q.ilike("city", sqlPattern(args["city"] as string));
-  }
-  const { data, error } = await q.limit(Math.min(50, Math.max(20, limit * 5)));
-  if (error) return { candidates: [], info: "Event search unavailable right now." };
-
-  const hidden = hiddenUserIds(profile);
-  const visible = ((data ?? []) as any[])
-    .filter((e) => !hidden.has(e.host_id as string));
+  if (typeof args["city"] === "string" && args["city"].trim()) q = q.ilike("city", sqlPattern(args["city"] as string));
+  return q; };
+  let whole = true, openRows = 0, chosenRows = 0; const notRead = () => { whole = false; }, hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args); const { safety, ranksFor } = await safeReturnForSearch(sc, userId, profile), judged: any[] = [], bySafety = (rows: any[]) => applySafetyAttention(rows, safety, (e) => [e.category]), forSafety = (rows: any[]) => { judged.push(...rows); return bySafety(rows).kept; };
+  // The first window is enough as a rule. It is read on when, say, one closed account has all of the first events, but not when the choices are not known: nothing may be suggested then. Once a Safe Return session is known to withhold something, the others are not asked about what it withholds.
+  const { data: visible, cut } = await readUntilEnough<any>((from, to) => browse().range(from, to), async (all) => { const shown = all.filter((e) => !hidden.has(e.host_id as string)), rows = bySafety(judged).withheld > 0 ? forSafety(shown) : shown;
+    const open = await inGoodStanding(sc, userId, rows, (e) => ({ type: "event", ownerId: e.host_id }));
+    const chosen = await keepRecommendations(sc, userId, open.rows, recommendedEvent, { choices, notRead }), left = await onlySuggestable(sc, userId, chosen, (e) => ({ type: "event", personId: e.host_id }), notRead);
+    openRows += open.rows.length; chosenRows += chosen.length; return whole && open.unread.length === 0 ? forSafety(left) : null;
+  }, { enough: limit, window: Math.min(50, Math.max(20, limit * 5)), most: choices === CLOSED_CHOICES ? 1 : MOST_ROWS_FOR_OFFERS }); if (!visible) return { candidates: [], info: "Event search unavailable right now." };
 
   // Phase 7 — rank through the single candidate-ranking authority
   const rankItems: CompassItem[] = visible.map((e) => ({
@@ -1113,7 +1114,7 @@ async function toolSearchEvents(
     eventStartsAt: e.starts_at ?? null,
     authorId:      e.host_id ? String(e.host_id) : undefined,
   } as CompassItem));
-  const ranking = await rankToolCandidates(sc, profile, rankItems);
+  const ranking = await rankToolCandidates(sc, ranksFor, rankItems, undefined, choices);
 
   const candidates = applyToolRanking(
     visible.map((e) => ({
@@ -1123,6 +1124,7 @@ async function toolSearchEvents(
       city:        e.city ?? null,
       country:     e.country ?? null,
       startsAt:    e.starts_at ?? null,
+      timezone:    timezoneForCoords(e.location_lat, e.location_lng), // the hour of an event is said on the clock of its place
       priceType:   e.price_type === "free" ? "free" : null,
       category:    e.category ?? null,
       // Phase 8 — events are host-entered (community) data read live from the DB.
@@ -1135,8 +1137,8 @@ async function toolSearchEvents(
   const attention = await resolveTripAttention(sc, userId, args["tripId"]);
   const held = applyAttentionSuppression(candidates, attention, (e: any) => [e.category]);
   // §17 SAFETY leg — see toolSearchPlaces. Ungated, person-scoped.
-  const safety = await readSafetyAttention(sc, userId);
-  const safeHeld = applySafetyAttention(held.kept, safety, (e: any) => [e.category]);
+  // Made above, while the events are read: here is only what it withheld.
+  const safeHeld = bySafety(judged);
   const wire = attentionOnTheWire(attention, held.withheld);
   const safetyWire = safetyAttentionOnTheWire(safety, safeHeld.withheld);
   const withheldTotal = held.withheld + safeHeld.withheld;
@@ -1145,21 +1147,21 @@ async function toolSearchEvents(
   // quota; never labelled live (no Portava identity to confirm); the same two
   // attention passes on their category.
   const live = await liveEvents(sc, userId, { city: typeof args["city"] === "string" ? (args["city"] as string) : null, limit });
-  const liveKept = applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept;
+  const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "event", labels: [l.category], title: (l as { name?: unknown }).name }), { choices });
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
-  return safeHeld.kept.length > 0 || liveKept.length > 0
-    ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : "No matching upcoming public events found." };
+  return held.kept.length > 0 || liveKept.length > 0
+    ? { candidates: held.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
+    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}${cut ? `. ${NOT_ALL_READ}` : ""}` : chosenRows === 0 && openRows > 0 ? leftOutInfo(choices, args) : cut ? choices === CLOSED_CHOICES ? CHOICES_UNREAD : NOT_ALL_READ : "No matching upcoming public events found." };
 }
 
-async function toolGetPlaceDetails(sc: SupabaseClient, args: Record<string, unknown>): Promise<unknown> {
+async function toolGetPlaceDetails(sc: SupabaseClient, userId: string, args: Record<string, unknown>): Promise<unknown> {
   const placeId = String(args["placeId"] ?? "");
   if (!placeId) return { place: null, info: "placeId is required." };
-  const { data, error } = await sc
-    .from("discovery_places")
-    .select(PLACE_SAFE_COLUMNS + ", secondary_categories, place_type, lat, lng")
-    .eq("id", placeId)
-    .maybeSingle();
+  // A place that is taken down, or whose author this person may not see, is "not found" as in the search.
+  const { data, error } = await placeOfOpenAuthor(
+    sc, userId, placeId,
+    PLACE_SAFE_COLUMNS + ", secondary_categories, place_type, lat, lng",
+  );
   if (error || !data) return error ? { place: null, unreadable: true, info: "The place catalog is unreadable right now — this is temporary, NOT a statement that the place does not exist; say its details are unavailable and offer to try again." } : { place: null, info: "Place not found." }; // a failed read is never "not found"; only no error AND no row is a miss
   const { lat: anchorLat, lng: anchorLng, ...p } = data as any; // lead ruling D-67: lat/lng are read ONLY as the live lookup's identity anchor — PLACE_SAFE_COLUMNS keeps coordinates out of every tool result, so they are split off here and never reach the returned place
 
@@ -1309,6 +1311,7 @@ export async function toolGetFreedomWindows(sc: SupabaseClient, userId: string, 
   return {
     tripId: p.tripId,
     windows: p.windows.map(brief),
+    ...(!hasCompleteRoutineCoverage(p.routine) ? { info: "Routine coverage is incomplete for this period." } : {}),
     current: current ? brief(current) : null,
     conflicts: p.conflicts.map((c) => ({ kind: c.kind, commitmentIds: c.commitmentIds, shortfallMinutes: c.shortfallMinutes, detail: c.detail })),
     disclosure: p.disclosure,
@@ -1344,10 +1347,10 @@ export async function toolGetRouteChain(sc: SupabaseClient, userId: string, args
   // by id; an unreadable read withholds every stop it cannot prove public. The
   // caller's own private stops stay theirs.
   const privacy = p.stops.length > 0 ? await readPlanItemPrivacy(sc, id) : new Map();
-  const access = await planItemAccessFor(sc, id, userId);
+  const access = await planItemAccessFor(sc, id, userId); if (gemsUndecided(access, p.stops.map((s) => ({ id: s.planItemId, ...(privacy?.get(String(s.planItemId)) ?? {}) })))) return { chain: null, info: PLAN_PRIVACY_UNREAD_INFO };
   const withheld = new Set<string>();
   for (const s of p.stops) {
-    const [shown] = withholdPrivatePlanItems([{ id: s.planItemId, title: s.title, ...(privacy?.get(String(s.planItemId)) ?? {}) }], access);
+    const [shown] = withholdDecidedPlanItems([{ id: s.planItemId, title: s.title, ...(privacy?.get(String(s.planItemId)) ?? {}) }], access) ?? [];
     if (!shown || (shown as { location_withheld?: unknown }).location_withheld === true) withheld.add(String(s.planItemId)); // §96: hidden is withheld too
   }
   const hidden = (planItemId: unknown) => withheld.has(String(planItemId));
@@ -1397,7 +1400,7 @@ export async function toolGetLiveConditions(sc: SupabaseClient, userId: string, 
       attention: { mode: p.attention.mode, suppression: p.attention.suppression },
       signals: p.signals.map((sg) => ({
         kind: sg.kind, subjectId: sg.subjectId, interpretation: sg.interpretation,
-        estimate: { value: sg.estimate.value, confidence: sg.estimate.confidence, sourceClass: sg.estimate.sourceClass, observedAt: sg.estimate.observedAt, expiresAt: sg.estimate.expiresAt, fallbackUsed: sg.estimate.fallbackUsed, contradictorySources: sg.estimate.contradictorySources.length },
+        estimate: { value: sg.kind === "taxi_demand_high" ? { ...(sg.estimate.value as TaxiDemandValue), zone: wrapUgc((sg.estimate.value as TaxiDemandValue).zone) } : sg.estimate.value /* the zone is the name that a member gave the place */, confidence: sg.estimate.confidence, sourceClass: sg.estimate.sourceClass, observedAt: sg.estimate.observedAt, expiresAt: sg.estimate.expiresAt, fallbackUsed: sg.estimate.fallbackUsed, contradictorySources: sg.estimate.contradictorySources.length },
         effects: sg.effects.map((e) => ({ kind: e.kind, subjectIds: e.subjectIds, detail: wrapUgc(e.detail) })),
         relevance: sg.relevance,
       })),
@@ -1501,7 +1504,7 @@ export async function toolSimulatePlan(sc: SupabaseClient, userId: string, args:
   const targetId = typeof args.targetId === "string" ? args.targetId : null;
   if (kind !== "add_plan" && !targetId) return { simulation: null, info: "targetId is required for this kind" };
   const loaded = await loadImpactState(sc, t.id, { viewerId: userId });
-  if (!loaded.ok) return { simulation: null, info: `Simulation unavailable (${loaded.reason}): ${loaded.message}` };
+  if (!loaded.ok) return { simulation: null, info: `Simulation unavailable (${loaded.reason}): ${loaded.message}` }; if (loaded.unread.includes("trip_plan_items")) return { simulation: null, info: PLAN_PRIVACY_UNREAD_INFO }; // over a plan that could not be read nothing conflicts
   // OD-TRIP-3: the impact state names every plan on the trip; another member's
   // private plan is "Private plan" before any conflict or explanation is
   // written from it (the shared loader does not carry the privacy columns on
@@ -1510,21 +1513,21 @@ export async function toolSimulatePlan(sc: SupabaseClient, userId: string, args:
   {
     const privacy = loaded.state.plans.length > 0 ? await readPlanItemPrivacy(sc, t.id) : new Map();
     privacyUnread = privacy === null; if (privacyUnread) return { simulation: null, info: PLAN_PRIVACY_UNREAD_INFO }; // census-trips §96: an unread scope keeps every plan out (its slot too), and a simulation over no plans would be a wrong answer — refuse, named
-    const access = await planItemAccessFor(sc, t.id, userId);
+    const access = await planItemAccessFor(sc, t.id, userId); if (gemsUndecided(access, loaded.state.plans.map((pl) => ({ id: pl.id, ...(privacy?.get(pl.id) ?? {}) })))) return { simulation: null, info: PLAN_PRIVACY_UNREAD_INFO };
     loaded.state.plans = loaded.state.plans.flatMap((pl) => { // §96: a plan its scope keeps from the viewer is not simulated against
-      const [shown] = withholdPrivatePlanItems([{ id: pl.id, title: pl.title, ...(privacy?.get(pl.id) ?? {}) }], access);
+      const [shown] = withholdDecidedPlanItems([{ id: pl.id, title: pl.title, ...(privacy?.get(pl.id) ?? {}) }], access) ?? [];
       return !shown ? [] : [shown.title === pl.title ? pl : { ...pl, title: shown.title as string | null }];
     });
   }
   const freedom = await buildTripFreedomProjection(sc, t.id, { viewerId: userId }); // §82: the caller's read
   if (!freedom.ok) return { simulation: null, info: `Simulation unavailable (${freedom.reason}): ${freedom.message}` };
-  const v = simulateChange({ kind: kind as any, targetId, startsAt: typeof args.startsAt === "string" ? args.startsAt : null, endsAt: typeof args.endsAt === "string" ? args.endsAt : null, title: typeof args.title === "string" ? args.title : null, proposedBy: userId }, loaded.state, freedom.projection.windows, Date.now());
-  return {
+  const v = simulateChange({ kind: kind as any, targetId, startsAt: typeof args.startsAt === "string" ? args.startsAt : null, endsAt: typeof args.endsAt === "string" ? args.endsAt : null, title: typeof args.title === "string" ? args.title : null, proposedBy: userId }, crewView(loaded.state), freedom.projection.windows, Date.now()); // crewView: the model passes this verdict on as a proposal's rationale, which the crew reads
+  const effects = sideEffectsForCrew(v.impact.bookingSideEffects); return { // names no booking, as a stored proposal
     simulation: {
       feasibility: v.feasibility, conflicts: v.conflicts.map((c) => ({ kind: c.kind, detail: c.detail, commitmentIds: c.commitmentIds, planIds: c.planIds })),
       impact: { summary: wrapUgc(v.impact.summary), affectedReservations: v.impact.affectedReservations.length, affectedTransport: v.impact.affectedTransport.length, affectedParticipants: v.impact.affectedParticipants.length, safetyImplications: v.impact.safetyImplications, governance: v.impact.governance },
-      bookingSideEffects: { ...v.impact.bookingSideEffects, bookingsAtRisk: v.impact.bookingSideEffects.bookingsAtRisk.map((b) => ({ ...b, title: b.title ? wrapUgc(b.title) : null })) },
-      windowAfter: v.windowAfter, explanation: v.explanation.map((x) => wrapUgc(x)),
+      bookingSideEffects: effects,
+      windowAfter: v.windowAfter, explanation: [...v.explanation.filter((x) => !v.impact.bookingSideEffects.explanation.includes(x)), ...effects.explanation].map((x) => wrapUgc(x)),
     },
     ...(privacyUnread ? { info: PLAN_PRIVACY_UNREAD_INFO } : {}),
   };
@@ -1537,17 +1540,17 @@ export async function toolCreateProposal(sc: SupabaseClient, userId: string, arg
   const proposalType = typeof args.proposalType === "string" ? args.proposalType.slice(0, 60) : "";
   if (!proposalType) return { proposal: null, info: "proposalType is required" };
   const change = args.change && typeof args.change === "object" && !Array.isArray(args.change) ? (args.change as Record<string, unknown>) : null;
-  if (!change) return { proposal: null, info: "change must be an object" };
-  const rule = ["host", "majority", "unanimous", "anyone"].includes(String(args.decisionRule)) ? String(args.decisionRule) : "host";
+  if (!change) return { proposal: null, info: "change must be an object" }; if (namesSafeReturn([proposalType, change, args.affectedObjects, args.rationale, args.impactSummary])) return { proposal: null, info: SAFE_RETURN_IN_PROPOSAL_INFO };
+  const rule = ["host", "majority", "unanimous", "anyone"].includes(String(args.decisionRule)) ? String(args.decisionRule) : "host"; if (typeof args.expiresAt === "string" && Date.parse(args.expiresAt) <= Date.now()) return { proposal: null, info: "expiresAt is over already, so nobody could answer the proposal and nothing was proposed. Use a later time, or leave it out." };
   if (!(await isKernelFlagEnabled(sc, "trip_kernel_enabled"))) return { proposal: null, info: "Proposals go through the Trip Kernel, which is not enabled for this deployment (trip_kernel_enabled is false). Describe the change to the user instead." };
   // census-trust TRV2-08 / OD-TRUST-5: a hosting restriction ("You cannot host
   // group trips") refuses a proposal to a group trip this person hosts, and an
   // unreadable state refuses retryably (compass/CompassRestrictionGate.ts).
   const restriction = await checkCompassActionRestriction(sc, userId, t.id, "create_proposal");
   if (!restriction.allowed) return { proposal: null, info: compassRestrictionToolInfo(restriction) };
-  const r = await executeTripCommand(sc, {
-    commandId: newCommandId(), tripId: t.id, actorUserId: userId, actorRole: "user",
-    idempotencyKey: `compass:proposal:${userId}:${proposalType}:${JSON.stringify(change).slice(0, 120)}`, type: "CREATE_PROPOSAL",
+  const { r, standing } = await proposeOnce(sc, (after) => executeTripCommand(sc, {
+    commandId: newCommandId(), tripId: t.id, actorUserId: userId, actorRole: "user", type: "CREATE_PROPOSAL", // the key names all that makes it another proposal
+    idempotencyKey: `compass:proposal:${userId}:${proposalType}:${createHash("sha256").update(JSON.stringify([change, rule, args.expiresAt ?? null, after])).digest("hex")}`,
     // §9.3's contract fields go under the keys TripProposalContract defines
     // (census-trips TR153). The tool's own description already tells the model
     // to "use simulate_plan first and pass its verdict as the rationale" — and
@@ -1568,9 +1571,9 @@ export async function toolCreateProposal(sc: SupabaseClient, userId: string, arg
       }),
     },
     clientObservedAt: new Date().toISOString(),
-  });
+  }));
   if (!r.ok) return { proposal: null, info: `The kernel refused the proposal: ${r.reason}${(r as any).detail ? ` — ${(r as any).detail}` : ""}` };
-  return { proposal: { id: String((r.result as any)?.id ?? r.eventId), tripId: t.id, proposalType, decisionRule: rule, status: "pending", duplicate: r.duplicate, version: r.version }, info: "Proposed to the crew; nothing has changed until the rule is met." };
+  return { proposal: { id: String((r.result as any)?.id ?? r.eventId), tripId: t.id, proposalType, decisionRule: rule, status: standing, duplicate: r.duplicate, version: r.version }, info: !r.duplicate ? "Proposed to the crew; nothing has changed until the rule is met." : standing === "pending" ? "The same proposal is already with the crew and still open; nothing was added. Nothing changes until the rule is met." : "The same proposal was already made, and nothing was added. What the crew made of it could not be read." };
 }
 
 /** §17.3 — the rescue plan for a typed problem, read-only. */
@@ -1592,8 +1595,8 @@ export async function toolReplanDay(sc: SupabaseClient, userId: string, args: Re
   const t = await resolveMemberTrip(sc, userId, args);
   if ("info" in t) return { replan: null, info: t.info };
   const strs = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  const r = await computeReplan(sc, t.id, userId, { day: typeof args.day === "string" ? args.day : null, constraints: { lockedPlanIds: strs(args.lockedPlanIds), dropPlanIds: strs(args.dropPlanIds), maxMoves: Number.isInteger(args.maxMoves) ? (args.maxMoves as number) : undefined, preferIndoor: args.preferIndoor === true } });
-  if (!r.ok) return { replan: null, info: `Replan unavailable (${r.reason}): ${r.message}` };
+  const r = await computeReplan(sc, t.id, userId, { forCrew: true, day: typeof args.day === "string" ? args.day : null, constraints: { lockedPlanIds: strs(args.lockedPlanIds), dropPlanIds: strs(args.dropPlanIds), maxMoves: Number.isInteger(args.maxMoves) ? (args.maxMoves as number) : undefined, preferIndoor: args.preferIndoor === true } });
+  if (!r.ok) return { replan: null, info: `Replan unavailable (${r.reason}): ${r.message}` }; if (r.unread.includes("trip_plan_items")) return { replan: null, info: PLAN_PRIVACY_UNREAD_INFO }; // an empty diff would say that nothing has to change
   // A replan writes nothing, so no restriction refuses it. But its reply must
   // not point the model at create_proposal when the same shared decision would
   // refuse that (TRV2-08; lead ruling D-24 — one rule for every door).
@@ -1607,7 +1610,7 @@ export async function toolReplanDay(sc: SupabaseClient, userId: string, args: Re
   return {
     replan: {
       day: r.day, summary: wrapUgc(r.diff.summary), counts: r.diff.counts, requiresUserConfirmation: r.diff.requiresUserConfirmation,
-      entries: r.diff.entries.map((e) => ({ op: e.op, planId: e.planId, title: e.title ? wrapUgc(e.title) : null, from: e.from, to: e.to, reason: e.reason, detail: wrapUgc(e.detail), sharedMutation: e.sharedMutation, experienceId: e.experienceId, bookingSideEffects: e.impact?.bookingSideEffects ?? null, governance: e.impact?.governance ?? null })),
+      entries: r.diff.entries.map((e) => ({ op: e.op, planId: e.planId, title: e.title ? wrapUgc(e.title) : null, from: e.from, to: e.to, reason: e.reason, detail: wrapUgc(e.detail), sharedMutation: e.sharedMutation, experienceId: e.experienceId, bookingSideEffects: e.impact ? sideEffectsForCrew(e.impact.bookingSideEffects) : null, governance: e.impact?.governance ?? null })),
       proposals: r.diff.proposals.length,
     },
     info: proposalsInfo,
@@ -1624,7 +1627,7 @@ export async function toolFindMeetingPoint(sc: SupabaseClient, userId: string, a
   const opt = (o: any) => ({ candidateId: o.candidateId, name: wrapUgc(o.name), primitive: o.primitive, groupBurdenMinutes: o.groupBurdenMinutes, longestJourneyMinutes: o.longestJourneyMinutes, journeys: o.journeys, refusals: o.refusals, explanation: o.explanation.map((x: string) => wrapUgc(x)) });
   return {
     meetingPoint: { recommended: r.result.recommended ? opt(r.result.recommended) : null, alternatives: r.result.alternatives.map(opt), refused: r.result.refused.map(opt), unplaced: r.result.unplaced, constraintsApplied: r.result.constraintsApplied, explanation: r.result.explanation },
-    candidatesConsidered: r.candidatesConsidered,
+    candidatesConsidered: r.candidatesConsidered, ...(r.unread.length > 0 ? { info: `${[...(r.unread.includes("intel_state_snapshots") ? ["Whether a dangerous crowd was reported at the saved places could not be read, so those places are left out."] : []), ...(r.unread.some((x) => x !== "intel_state_snapshots") ? ["Some places of the trip could not be read, so this answer is not complete."] : [])].join(" ")} Say that to the user.` } : {}),
   };
 }
 
@@ -1690,7 +1693,7 @@ export async function toolGetCrewState(sc: SupabaseClient, userId: string, args:
   } catch (e) {
     if (e instanceof CrewMapUnavailableError) return { crew: null, info: `Crew state unavailable: ${e.message}` };
     throw e;
-  }
+  } if (map.onlyTheRecord) return { crew: null, info: "The user has only the record of that trip: where its crew is, is for who is on it now." }; // on this line so no cited line moves
   return {
     crew: {
       tripId: id,
@@ -1779,11 +1782,11 @@ async function toolAddToTrip(
   let placeId: string | null = null;
 
   if (typeof args["placeId"] === "string" && args["placeId"]) {
-    const { data: place, error: placeErr } = await sc
-      .from("discovery_places")
-      .select("id, name, category")
-      .eq("id", args["placeId"] as string)
-      .maybeSingle();
+    // The same door as the place's details: who added it, and is it still up?
+    const { data: place, error: placeErr } = await placeOfOpenAuthor(
+      sc, userId, args["placeId"] as string,
+      "id, name, category",
+    );
     // AN OUTAGE IS NOT A FINDING. Without this branch an unreadable catalog
     // produced `data: null`, took the `!place` arm, and answered "Place not
     // found — only real catalog places can be proposed." — a SETTLED claim
@@ -1869,7 +1872,7 @@ async function toolMeetupOpportunities(
   profile: CompassProfile | null,
   userId: string,
 ): Promise<unknown> {
-  const { opportunities, contextsChecked, withheldForPrivacy, unreadSources } =
+  if (await onlyPublicMeetups(sc, userId)) return { opportunities: [], withheldForPrivacy: 0, info: "The user chose to be offered public meetups only, so no meetup with a single person is proposed. They can change this in Compass preferences." }; const { opportunities, contextsChecked, withheldForPrivacy, unreadSources } =
     await getMeetupOpportunities(sc, userId, hiddenUserIds(profile));
   // Same CT-02 distinction as toolWhosAround: an unreadable context is not an
   // absent one, and "no meetups" over an unread roster is a wrong answer
@@ -2023,7 +2026,7 @@ async function toolTravelCompatibility(
     .maybeSingle();
   if (!me) return { compatibility: null, info: "The user's own profile is not available." };
 
-  const a = memberFieldsFromRow(me);   // no age on this path — compatibility is not an age gate
+  const a = memberFieldsFromRow({ ...me, travel_styles: travelStylesInUse((me as any).travel_styles, await choicesForRecommendations(sc, userId)) });   // no age on this path — compatibility is not an age gate
   const b = memberFieldsFromRow(target);
   const result = computeTravelCompatibility(
     { interests: a.interests, travelStyles: a.travelStyles, budgetStyle: a.budgetStyle, travelPace: a.travelPace, languages: Array.isArray((me as any).spoken_languages) ? (me as any).spoken_languages.map(String) : [] },
@@ -2084,7 +2087,7 @@ async function toolTravelCompatibility(
   };
 }
 
-/** Resolve the member user-ids of a group: a named Circle or the current trip. */
+const circlesUnread = (err: { code?: string }) => ({ error: err.code === "degraded_unavailable" ? "Group block state could not be read, so no group recommendation was made." : "The user's circles could not be read right now. Try again shortly." }); /** Resolve the member user-ids of a group: a named Circle or the current trip. */
 async function resolveGroupMemberIds(
   sc: SupabaseClient,
   userId: string,
@@ -2092,16 +2095,16 @@ async function resolveGroupMemberIds(
 ): Promise<{ memberIds: string[]; groupLabel: string; circleOwnerId: string | null } | { error: string }> {
   if (circleName) {
     // Circles the user owns, or belongs to (circle_memberships: user_id = owner).
-    const [{ data: owned }, { data: memberships }] = await Promise.all([
+    const [{ data: owned, error: ownedErr }, { data: memberships, error: membershipsErr }] = await Promise.all([
       sc.from("circles").select("id, name, owner_id").eq("owner_id", userId).limit(25),
-      sc.from("circle_memberships").select("user_id, status").eq("other_id", userId).limit(25),
-    ]);
+      withoutBlockedMembers(sc, { memberId: userId }, sc.from("circle_memberships").select("user_id, status").eq("other_id", userId).limit(25)),
+    ]); if (ownedErr || membershipsErr) return circlesUnread((ownedErr ?? membershipsErr)!);
     const joinedOwnerIds = ((memberships ?? []) as any[])
       .filter((m) => (m.status ?? "accepted") === "accepted")
       .map((m) => m.user_id as string);
     let joined: any[] = [];
     if (joinedOwnerIds.length > 0) {
-      const { data } = await sc.from("circles").select("id, name, owner_id").in("owner_id", joinedOwnerIds).limit(25);
+      const { data, error } = await sc.from("circles").select("id, name, owner_id").in("owner_id", joinedOwnerIds).limit(25); if (error) return circlesUnread(error);
       joined = (data ?? []) as any[];
     }
     const wanted = circleName.trim().toLowerCase();
@@ -2113,11 +2116,11 @@ async function resolveGroupMemberIds(
     if (!circle) return { error: "The user is not a member of a circle by that name." };
 
     const ownerId = String(circle.owner_id);
-    const { data: members } = await sc
+    const { data: members, error: membersErr } = await withoutBlockedMembers(sc, { ownerId }, sc
       .from("circle_memberships")
       .select("other_id, status")
       .eq("user_id", ownerId)
-      .limit(100);
+      .limit(100)); if (membersErr) return circlesUnread(membersErr);
     const ids = new Set<string>([ownerId, userId]);
     for (const m of (members ?? []) as any[]) {
       if ((m.status ?? "accepted") === "accepted") ids.add(String(m.other_id));
@@ -2244,7 +2247,7 @@ async function toolGroupRecommendation(
   const agg = aggregateGroupPreferences(members);
   const viewerProfile: CompassProfile =
     profile ?? ({ userId, blockedUserIds: [], blockerUserIds: [], mutedUserIds: [] } as unknown as CompassProfile);
-  const groupProfile = buildGroupRankingProfile(viewerProfile, agg, blockUnionIds);
+  const { safety, ranksFor } = await safeReturnForSearch(sc, userId, viewerProfile), groupProfile = buildGroupRankingProfile(ranksFor, agg, blockUnionIds); // the Safe Return of the person who asks, as in the other searches
   const excluded = new Set<string>([...hidden, ...blockUnionIds]);
 
   // Phase 6 circle memories → group ranking. Membership-gated inside the
@@ -2257,15 +2260,15 @@ async function toolGroupRecommendation(
     ? (args["city"] as string)
     : (viewerProfile.currentCity ?? null);
 
-  let candidates: any[] = [];
+  let candidates: any[] = [], safeHeld: SafetyFilterResult<any>;
   let groupConstraintsApplied: string[] = [];
 
   if (kind === "events") {
     const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
     let q: any = sc
       .from("events")
-      .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, max_attendees, going_count, age_min, verified_only")
-      .eq("visibility", "public")
+      .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, max_attendees, going_count, age_min, verified_only, tags, location_lat, location_lng")
+      .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
       // Same dead-literal repair as toolSearchEvents above: `deleted` / `banned`
       // are not `event_state` labels, so this read failed 22P02 and the group
       // recommendation lane could never return an event.
@@ -2279,15 +2282,15 @@ async function toolGroupRecommendation(
     if (city) q = q.ilike("city", sqlPattern(city));
     const { data, error } = await q.limit(limit * 3);
     if (error) return { candidates: [], info: "Event search unavailable right now." };
-
-    const constrained: any[] = [];
-    for (const e of (data ?? []) as any[]) {
+    const constrained: any[] = [], offered = await offersThatHold(sc, userId, "event", (data ?? []) as any[], (one) => one.host_id, recommendedEvent);
+    if (!offered) return { candidates: [], info: "Event search unavailable right now." };
+    for (const e of offered) {
       if (excluded.has(String(e.host_id))) continue; // blocked by anyone in the group
       const fit = eventSatisfiesGroup({ ...e, requires_verification: e.verified_only === true }, agg);
       if (!fit.ok) { if (fit.reason) groupConstraintsApplied.push(fit.reason); continue; }
       constrained.push(e);
     }
-    const visible = constrained.slice(0, limit);
+    safeHeld = applySafetyAttention(constrained, safety, (e) => [e.category]); const visible = safeHeld.kept.slice(0, limit);
     const rankItems: CompassItem[] = visible.map((e) => ({
       id:            String(e.id),
       type:          "event",
@@ -2304,6 +2307,7 @@ async function toolGroupRecommendation(
         description: e.description ? wrapUgc(String(e.description).slice(0, 300)) : null,
         city:        e.city ?? null,
         startsAt:    e.starts_at ?? null,
+        timezone:    timezoneForCoords(e.location_lat, e.location_lng),
       priceType:   e.price_type === "free" ? "free" : null,
         category:    e.category ?? null,
         confidence:  makeConfidence("community_reported"),
@@ -2311,15 +2315,15 @@ async function toolGroupRecommendation(
       ranking,
     );
   } else {
-    let q: any = sc.from("discovery_places").select(PLACE_SAFE_COLUMNS);
+    let q: any = sc.from("discovery_places").select(PLACE_SAFE_COLUMNS + ", submitted_by").eq("status", "active");
     if (typeof args["query"] === "string" && args["query"].trim()) {
       const pat = sqlPattern(args["query"] as string);
       q = q.or(`name.ilike.${pat},blurb.ilike.${pat}`);
     }
     if (city) q = q.ilike("city", sqlPattern(city));
     const { data, error } = await q.limit(limit);
-    if (error) return { candidates: [], info: "Place search unavailable right now." };
-    const rows = (data ?? []) as any[];
+    if (error) return { candidates: [], info: "Place search unavailable right now." }; const open = await placesOfOpenAuthors(sc, userId, ((data ?? []) as any[]).filter((p) => !excluded.has(String(p.submitted_by))), "Compass group places", { suggested: true }); if (!open.readable) return { candidates: [], info: "Place search unavailable right now." };
+    safeHeld = applySafetyAttention(await keepRecommendations(sc, userId, open.rows, placeAsChosen, { authorsOf: (some) => placeSubmitters(sc, some) }), safety, placeTerms); const rows = safeHeld.kept;
     const rankItems: CompassItem[] = rows.map((p) => ({
       id:           String(p.id),
       type:         "suggestion",
@@ -2355,14 +2359,14 @@ async function toolGroupRecommendation(
           sharedInterests: agg.sharedInterests.slice(0, 8),
         },
         candidates,
-        groupConstraintsApplied: [...new Set(groupConstraintsApplied)],
+        groupConstraintsApplied: [...new Set(groupConstraintsApplied)], safetyAttention: safetyAttentionOnTheWire(safety, safeHeld.withheld),
         info: "Candidates already satisfy every member's constraints (budget, blocks, capacity, age, verification).",
       }
     : {
         candidates: [],
         group: { label: group.groupLabel, size: agg.size, memberHandles },
-        groupConstraintsApplied: [...new Set(groupConstraintsApplied)],
-        info: "No candidates satisfy the whole group's constraints right now.",
+        groupConstraintsApplied: [...new Set(groupConstraintsApplied)], safetyAttention: safetyAttentionOnTheWire(safety, safeHeld.withheld),
+        info: safeHeld.withheld > 0 ? `No candidates offered: ${safeHeld.detail}` : "No candidates satisfy the whole group's constraints right now.",
       };
 }
 
@@ -2448,7 +2452,7 @@ async function toolGetDecision(sc: SupabaseClient, args: Record<string, unknown>
   const { result, place, liveIntelligenceReadable } = assembled;
   return {
     subjectId,
-    placeName: place.name ?? null,
+    placeName: place.name ? wrapUgc(place.name) : null,
     decision: result.decision,
     reasons: result.reasons,
     summary: result.summary,
@@ -2457,7 +2461,7 @@ async function toolGetDecision(sc: SupabaseClient, args: Record<string, unknown>
     interception: result.interception,
     switchingCost: result.switchingCost,
     liveIntelligenceReadable,
-    compatibleAction: compatibleActionFor(result.decision, { id: place.id, name: place.name ?? null }, result.reasons, result.confirmation.required),
+    compatibleAction: compatibleActionFor(result.decision, { id: place.id, name: place.name?.trim() ? wrapUgc(place.name.trim()) : null }, result.reasons, result.confirmation.required),
   };
 }
 
@@ -2469,7 +2473,7 @@ export async function executeCompassTool(
   args: Record<string, unknown>,
 ): Promise<unknown> {
   try {
-    let raw: unknown;
+    let raw: unknown; forgetReleasedScopes(); // the result is stored in the conversation
     switch (name) {
       case "get_user_profile":     raw = await toolGetUserProfile(sc, userId); break;
       case "get_current_trip":     raw = await toolGetCurrentTrip(sc, userId, typeof args.tripId === "string" ? args.tripId : undefined); break;
@@ -2478,7 +2482,7 @@ export async function executeCompassTool(
       // also re-resolve blocked/muted users per call (same reason as the
       // Phase 9 social tools below) — a just-blocked host must not surface.
       case "search_events":        raw = await toolSearchEvents(sc, userId, await refreshHiddenUsers(sc, userId, profile), args); break;
-      case "get_place_details":    raw = await toolGetPlaceDetails(sc, args); break;
+      case "get_place_details":    raw = await toolGetPlaceDetails(sc, userId, args); break;
       case "get_circle_activity":  raw = await toolGetCircleActivity(sc, profile ?? await refreshHiddenUsers(sc, userId, null), userId); break;  // census-compass §35: with NO profile (the ask route's profile read failed) it named muted and blocked members from an EMPTY hidden set; it now reads the set, and an unreadable one throws (closed)
       case "check_trip_conflicts": raw = await toolCheckTripConflicts(sc, userId, args); break;
       case "get_freedom_windows":  raw = await toolGetFreedomWindows(sc, userId, args); break;
@@ -2551,3 +2555,71 @@ export async function executeCompassTool(
     return { error: "Tool execution failed.", detail: err instanceof Error ? err.message.slice(0, 200) : "unknown" };
   }
 }
+
+/**
+ * A proposal is read by the whole crew, and the model can know of the caller's
+ * own Safe Return from elsewhere: another tool, or what the caller told it. The
+ * refusal is the same whether a session exists or is shared, so it says nothing.
+ */
+function namesSafeReturn(fields: unknown): boolean {
+  return /safe[\s_-]*return/i.test(JSON.stringify(fields));
+}
+const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads a proposal, so it must not mention Safe Return, whoever it is about. Propose it again without that; the user can tell the crew themselves if they want to.";
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { CLOSED_CHOICES, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js"; import { safetyAttentionFrom, withSafeReturn, type SafetyFilterResult } from "./CompassSafetyAttention.js";
+import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, readUntilEnough, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js"; import { placeOfOpenAuthor } from "./placeOfOpenAuthor.js"; import { inGoodStanding, MOST_ROWS_FOR_OFFERS, offersThatHold } from "./CompassItemStanding.js";
+function placeAsChosen(p: any): Recommended {
+  return { kind: "place", labels: [p.category, p.primary_category], title: p.name };
+}
+
+const placeTerms = (p: any): string[] => [p.category, p.primary_category];
+
+/**
+ * The Safe Return state for a search, and the profile for its ranking with the same state in it, because the ranking
+ * asks the profile. When it cannot be read, what the profile knows counts, and otherwise nothing is withheld.
+ */
+async function safeReturnForSearch<P extends CompassProfile | null>(sc: SupabaseClient, userId: string, profile: P) {
+  const read = await readSafetyAttention(sc, userId), safety = !read.consulted && profile?.safeReturnActive ? { ...safetyAttentionFrom(true), info: read.info } : read;
+  return { safety, ranksFor: profile && withSafeReturn(profile, safety) };
+}
+
+/** What somebody hid from suggestions still comes when they ask for it by name, as in a typed search. */
+async function choicesForSearch(sc: SupabaseClient, userId: string, args: Record<string, unknown>) {
+  const choices = await choicesForRecommendations(sc, userId);
+  return args["askedByName"] === true && choices !== CLOSED_CHOICES ? choicesWhenNamed(choices, [args["query"], args["category"]]) : choices;
+}
+
+const NOT_ALL_READ = "Event search could not look through all upcoming events right now. This is NOT \"no events\"; a narrower search may find some.";
+/** Nothing may be suggested then, and it is not known whether there is anything. */
+const CHOICES_UNREAD = "The traveler's own Compass settings could not be read just now, so no event may be suggested. This is NOT \"no events\". Say so, and that they can ask again in a moment.";
+
+/** There was something, and the choices of this person leave all of it out: the answer must not say that nothing exists. */
+function leftOutInfo(choices: CompassChoices, args: Record<string, unknown>): string {
+  if (choices === CLOSED_CHOICES) return "There are matches, but the traveler's own Compass settings could not be read just now, so none of them may be suggested. Say so, and that they can ask again in a moment.";
+  return "There are matches, but the traveler's own choices in Compass Preferences leave them out of suggestions. Say so; do not say that nothing exists."
+    + (args["askedByName"] === true ? "" : " If their latest message itself names this kind or topic, search again with askedByName true.");
+}
+
+async function onlyPublicMeetups(sc: SupabaseClient, userId: string): Promise<boolean> {
+  const choices = await choicesForRecommendations(sc, userId);
+  return choices.publicMeetupsOnly || choices.safety === "very_safe";
+}
+
+/**
+ * Sends a proposal, and says what stands. The receipt of an earlier one is the answer to the same call sent again while
+ * that one is open. One that the crew has decided, or that has expired, is not open: it is proposed anew (`after` it).
+ */
+async function proposeOnce(sc: SupabaseClient, send: (after: string | null) => ReturnType<typeof executeTripCommand>): Promise<{ r: Awaited<ReturnType<typeof executeTripCommand>>; standing: "pending" | "unknown" }> {
+  let after: string | null = null, r = await send(after);
+  for (let earlier = 0; r.ok && r.duplicate; earlier++) {
+    const id: string = String((r.result as any)?.id ?? "");
+    const { data, error } = await proposalAsItStands(sc, id);
+    if (error || !data || earlier === 20) return { r, standing: "unknown" };
+    if (data.status === "pending" && !(data.expires_at && Date.parse(data.expires_at) <= Date.now())) break;
+    r = await send((after = id));
+  }
+  return { r, standing: "pending" };
+}
+import { createHash } from "node:crypto"; import { proposalAsItStands } from "../server/trips/decisionReads.js";

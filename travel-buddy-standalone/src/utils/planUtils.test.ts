@@ -150,3 +150,22 @@ describe('filterByDay', () => {
     assert.equal(filterByDay(items, '2025-01-01').length, 0);
   });
 });
+
+// ── Items without a stored day ───────────────────────────────────────────────
+
+describe('an item that stands on a day without storing one', () => {
+  const copied = makeItem({ id: 'copied', sourceType: 'meetup', sourceId: 'm1', startsAt: '2025-08-02T19:00:00Z', timeKind: 'written', effectiveDay: '2025-08-02' });
+  const lost = makeItem({ id: 'lost', sourceId: 'gone', startsAt: '2025-08-02T09:00:00Z', timeKind: 'unsettled', effectiveDay: '2025-08-02' });
+  const olderServer = makeItem({ id: 'older', sourceType: 'meetup', sourceId: 'm1', startsAt: '2025-08-02T19:00:00Z' });
+  const none = makeItem({ id: 'none' });
+
+  it('is in the group of that day', () => {
+    assert.deepEqual(buildBuckets([copied, lost, olderServer, none], null, null).map((b) => [b.key, b.items.map((i) => i.id)]),
+      [['2025-08-02', ['copied', 'lost', 'older']], ['__unscheduled__', ['none']]]);
+  });
+
+  it('is found under that day, not under Unscheduled', () => {
+    assert.deepEqual(filterByDay([copied, lost, olderServer, none], '2025-08-02').map((i) => i.id), ['copied', 'lost', 'older']);
+    assert.deepEqual(filterByDay([copied, lost, olderServer, none], '__unscheduled__').map((i) => i.id), ['none']);
+  });
+});

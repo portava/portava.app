@@ -35,7 +35,7 @@ const A = "cccccccc-cccc-cccc-cccc-ccccccccccc1";
 const B = "cccccccc-cccc-cccc-cccc-ccccccccccc2";
 
 const item = (id: string, o: Record<string, any>) => ({
-  id, trip_id: TRIP_ID, title: id, category: "activity", status: "planned",
+  id, trip_id: TRIP_ID, title: id, category: "activity", source_type: "opportunity", status: "planned",
   starts_at: null, ends_at: null, day_date: "2026-09-13", lat: null, lng: null, location_name: null, removed_at: null, location_is_private: false, privacy_scope: "crew", ...o,
 });
 
@@ -65,6 +65,15 @@ describe("TR5 — the trip context a conversation may consume", () => {
     assert.equal(p.currentPlan?.locationName, "Musée du Louvre");
     assert.equal(p.nextPlan?.id, B);
     assert.equal(p.reading, TELEGRAPH_CONTEXT_READING);
+  });
+
+  it("somebody who left the trip is counted as off it, and an invited person is listed as invited", async () => {
+    for (const [status, listed] of [["left", false], ["invited", true]] as const) {
+      const all = tables() as any; all.trip_members = all.trip_members.map((m: any) => m.user_id === MEMBER_ID ? { ...m, status } : m);
+      const r = await buildTripTelegraphProjection(makeClient(all) as any, TRIP_ID, OWNER_ID, [OWNER_ID, MEMBER_ID], { now: NOW });
+      assert.ok(r.ok, JSON.stringify(r));
+      assert.deepEqual([r.projection.participants.find((p) => p.userId === MEMBER_ID)?.membershipStatus, r.projection.nonParticipantCount], listed ? [status, 0] : [undefined, 1]);
+    }
   });
 
   it("names nobody when the caller named nobody — a thread whose membership was not stated has no participants", async () => {
@@ -143,18 +152,14 @@ describe("TR5 — GET /trips/:tripId/telegraph-context", () => {
   }
 
   it("serves the context to a member, with the conversation's people named through ?with=", async () => {
-    const c = withAuth(makeClient(tables())); _setTestClient(c as any, true); _setTestServiceClient(c as any);
+    const t = tables(); // the route uses the real clock: a plan that began in September is not "now" for ever
+    t.trip_plan_items[1]!.starts_at = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    const c = withAuth(makeClient(t)); _setTestClient(c as any, true); _setTestServiceClient(c as any);
     const r = await get(`/trips/${TRIP_ID}/telegraph-context?with=${OWNER_ID},${MEMBER_ID}`, "owner-token");
     assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 200));
     assert.equal(r.body.tripId, TRIP_ID);
     assert.equal(r.body.participants.length, 2);
-    // The route uses the real clock, so which of the two plans is "current"
-    // depends on when this runs; what must hold is that the plan was READ —
-    // one of the two is placed, and neither is invented.
-    assert.ok(r.body.currentPlan || r.body.nextPlan, "the plan was read");
-    for (const p of [r.body.currentPlan, r.body.nextPlan]) {
-      if (p) assert.ok([A, B].includes(p.id), p.id);
-    }
+    assert.deepEqual([r.body.currentPlan, r.body.nextPlan?.id], [null, B], "the plan was read, and what is over is not current");
     assert.equal(r.body.attention.status, "ok", "the gate is open in this fixture");
   });
 

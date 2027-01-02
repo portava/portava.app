@@ -54,9 +54,9 @@
  * carries the count out.
  */
 import { getServiceClient } from "../../../lib/supabase.js";
-import { sweepExpiredLiveShares } from "../../../domain/trips/services/TripCrewLiveShareService.js";
+import { sweepExpiredLiveShares } from "../../../domain/trips/services/TripCrewLiveShareService.js"; import { endStrandedShares } from "../../../domain/trips/services/TripCrewSharingStanding.js";
 import { logger as rootLogger } from "../../../lib/logger.js";
-
+import { apiShutdown } from "../../../lib/apiShutdown.js";
 const JOB_KEY = "crew_live_share_cleanup";
 
 const logger = rootLogger.child({ job: "tripCrewLiveShareScheduler" });
@@ -192,6 +192,7 @@ export async function runLiveShareSweep(
     }
   }
 
+  if (probe.readable) await endStrandedShares(db, now.getTime()); // the second try for a share that a removal, an ended trip or an account could not end
   // Record the ATTEMPT either way so a stalled job is still detectable, exactly
   // as before. What is new is that the tick's own outcome is no longer thrown
   // away when it fails without throwing.
@@ -270,9 +271,9 @@ export function startTripCrewLiveShareScheduler(): void {
   // Self-rescheduling: the next tick is armed only once this one has ended, so
   // a slow sweep is never overlapped by the next.
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void tickOnce().finally(() => {
+    apiShutdown.job(() => tickOnce().finally(() => {
       if (generation === _generation) _timer = setTimeout(tick, SWEEP_INTERVAL_MS);
-    });
+    }));
   }, STARTUP_DELAY_MS);
 }
 

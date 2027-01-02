@@ -17,7 +17,7 @@ const okReport = {
 test('applyDriftLoadResult: failed fetch surfaces error', () => {
   const r = applyDriftLoadResult({ ok: false, error: 'HTTP 500' });
   assert.equal(r.report, null);
-  assert.equal(r.error, 'HTTP 500');
+  assert.equal(r.error, 'Failed to load schema status');
 });
 
 test('applyDriftLoadResult: failed fetch without message gets fallback', () => {

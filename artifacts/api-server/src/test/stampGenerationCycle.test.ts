@@ -67,7 +67,7 @@ const CATALOG_ROW = {
   country: "Japan",
   country_code: "JP",
   region: null,
-  city: "Tokyo",
+  city: "Tokyo" as string | null,
   neighborhood: null,
 };
 
@@ -129,7 +129,7 @@ function makeFakeClient(config: FakeClientConfig = {}) {
           updates.push(call);
           const result = { data: [{ id: JOB.id }], error: null };
           const b: any = {
-            eq(col: string, val: any) { call.eqFilters.push([col, val]); return b; },
+            eq(col: string, val: any) { call.eqFilters.push([col, val]); return b; }, neq() { return b; },
             select(_c: string) { return Promise.resolve(result); },
             then(resolve: any, reject: any) {
               return Promise.resolve(result).then(resolve, reject);
@@ -196,7 +196,7 @@ interface StorageConfig {
    * returned error object and log orphan_cleanup_error rather than
    * orphan_cleanup (success).
    */
-  removeError?: { message: string };
+  removeError?: { message: string; status?: number };
 }
 
 interface StorageCall {
@@ -2357,7 +2357,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
         uploadCall++;
         if (uploadCall === 2) throw new Error(originalUploadError);
       },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
     _setTestServiceClient(sc);
     _setTestStampImageProvider(makeFakeHttpProvider(CANDIDATE_COUNT));
@@ -2400,7 +2400,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // 4. orphan_cleanup_error must be logged — not the success event.
     const hasCleanupError = loggedErrors.some(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     const hasCleanupSuccess = loggedInfos.some((l) => l.includes('"orphan_cleanup"'));
     assert.equal(
@@ -2416,7 +2416,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // 4b. orphan_cleanup_error log entry must include the affected paths array.
     const cleanupErrorLine = loggedErrors.find(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     let parsedCleanupError: any;
     try {
@@ -2471,7 +2471,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
         uploadCall++;
         if (uploadCall === 3) throw new Error(originalUploadError);
       },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
     _setTestServiceClient(sc);
     _setTestStampImageProvider(makeFakeHttpProvider(CANDIDATE_COUNT));
@@ -2496,7 +2496,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // orphan_cleanup_error must be logged with BOTH paths.
     const cleanupErrorLine = loggedErrors.find(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     assert.ok(cleanupErrorLine, "must log orphan_cleanup_error when remove() resolves with an error object");
     let parsed: any;
@@ -2535,7 +2535,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
         uploadCall++;
         if (uploadCall === 2) throw new Error(originalUploadError);
       },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
     _setTestServiceClient(sc);
     _setTestStampImageProvider(makeFakeHttpProvider(CANDIDATE_COUNT));
@@ -2587,7 +2587,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     const { sc, updates, inserts, storageCalls, deleteCalls } = makeFakeClientWithStorage({
       insertError: { message: originalInsertError },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
     _setTestServiceClient(sc);
     _setTestStampImageProvider(makeFakeHttpProvider(CANDIDATE_COUNT));
@@ -2644,7 +2644,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // 6. orphan_cleanup_error must be logged — not the success event.
     const hasCleanupError = loggedErrors.some(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     const hasCleanupSuccess = loggedInfos.some((l) => l.includes('"' + 'orphan_cleanup"'));
     assert.equal(
@@ -2660,7 +2660,7 @@ describe("runGenerationCycle — orphan cleanup: remove() returns error object (
 
     // 6b. orphan_cleanup_error log entry must include the affected paths array.
     const cleanupErrorLine = loggedErrors.find(
-      (l) => l.includes("orphan_cleanup_error") && l.includes(removeErrorMessage),
+      (l) => l.includes("orphan_cleanup_error") && l.includes("status 404") && !l.includes(removeErrorMessage), // the status and not the text
     );
     let parsedCleanupError: any;
     try {
@@ -2915,7 +2915,7 @@ describe("runGenerationCycle — cleanup_error_paths accumulates on the queue ro
     //
     // After two cycles the DB column must hold paths from BOTH cycles combined,
     // not just the most recent one.
-    let storedCleanupPaths: string[] | null = null;
+    const persisted: { paths: string[] | null } = { paths: null };
     let uploadCallTotal = 0;
 
     const { sc, storageCalls } = makeFakeClientWithStorage({
@@ -2944,7 +2944,7 @@ describe("runGenerationCycle — cleanup_error_paths accumulates on the queue ro
               eq() { return b; },
               maybeSingle() {
                 return Promise.resolve({
-                  data:  { cleanup_error_paths: storedCleanupPaths },
+                  data:  { cleanup_error_paths: persisted.paths },
                   error: null,
                 });
               },
@@ -2957,7 +2957,7 @@ describe("runGenerationCycle — cleanup_error_paths accumulates on the queue ro
         const originalUpdate = proxy.update.bind(proxy);
         proxy.update = function (payload: any) {
           if ("cleanup_error_paths" in payload) {
-            storedCleanupPaths = payload.cleanup_error_paths;
+            persisted.paths = payload.cleanup_error_paths;
           }
           return originalUpdate(payload);
         };
@@ -2981,19 +2981,19 @@ describe("runGenerationCycle — cleanup_error_paths accumulates on the queue ro
     assert.equal(storageCalls.length, 2, "exactly one upload must have succeeded per cycle");
 
     // The DB column must hold both paths, not just the last cycle's.
-    assert.ok(storedCleanupPaths !== null, "cleanup_error_paths must be persisted on the queue row");
+    assert.ok(persisted.paths !== null, "cleanup_error_paths must be persisted on the queue row");
     assert.equal(
-      storedCleanupPaths!.length,
+      persisted.paths.length,
       2,
       "cleanup_error_paths must accumulate paths from both cycles (not overwrite)",
     );
     assert.ok(
-      storedCleanupPaths!.includes(storageCalls[0].path),
-      `must include cycle 1 path (${storageCalls[0].path}), got: ${JSON.stringify(storedCleanupPaths)}`,
+      persisted.paths.includes(storageCalls[0].path),
+      `must include cycle 1 path (${storageCalls[0].path}), got: ${JSON.stringify(persisted.paths)}`,
     );
     assert.ok(
-      storedCleanupPaths!.includes(storageCalls[1].path),
-      `must include cycle 2 path (${storageCalls[1].path}), got: ${JSON.stringify(storedCleanupPaths)}`,
+      persisted.paths.includes(storageCalls[1].path),
+      `must include cycle 2 path (${storageCalls[1].path}), got: ${JSON.stringify(persisted.paths)}`,
     );
   });
 });
@@ -3002,7 +3002,7 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
   it("writes cleanup_error_paths when remove() resolves with an error object (not just when it throws)", async () => {
     // remove() resolves with { error: { message: "..." } } — the silent-error path.
     // The worker must persist cleanup_error_paths to the queue row, not just log.
-    let storedCleanupPaths: string[] | null = null;
+    const persisted: { paths: string[] | null } = { paths: null };
     let uploadCall = 0;
     const removeErrorMessage = "bucket not found";
 
@@ -3011,7 +3011,7 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
         uploadCall++;
         if (uploadCall === 2) throw new Error("Storage upload failed: server error");
       },
-      removeError: { message: removeErrorMessage },
+      removeError: { message: removeErrorMessage, status: 404 },
     });
 
     // Patch sc.from to track cleanup_error_paths writes.
@@ -3026,7 +3026,7 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
               eq() { return b; },
               maybeSingle() {
                 return Promise.resolve({
-                  data:  { cleanup_error_paths: storedCleanupPaths },
+                  data:  { cleanup_error_paths: persisted.paths },
                   error: null,
                 });
               },
@@ -3039,7 +3039,7 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
         const originalUpdate = proxy.update.bind(proxy);
         proxy.update = function (payload: any) {
           if ("cleanup_error_paths" in payload) {
-            storedCleanupPaths = payload.cleanup_error_paths;
+            persisted.paths = payload.cleanup_error_paths;
           }
           return originalUpdate(payload);
         };
@@ -3058,10 +3058,10 @@ describe("runGenerationCycle — removeErr path persists cleanup_error_paths to 
 
     // cleanup_error_paths must have been written to the DB even though remove()
     // resolved (did not throw).
-    assert.ok(storedCleanupPaths !== null, "cleanup_error_paths must be persisted even when remove() resolves with an error");
-    assert.equal(storedCleanupPaths!.length, 1, "must record exactly one orphaned path");
+    assert.ok(persisted.paths !== null, "cleanup_error_paths must be persisted even when remove() resolves with an error");
+    assert.equal(persisted.paths.length, 1, "must record exactly one orphaned path");
     assert.equal(
-      storedCleanupPaths![0],
+      persisted.paths[0],
       storageCalls[0].path,
       "persisted path must match the orphaned upload",
     );
@@ -3736,7 +3736,7 @@ describe("buildStampPrompt — landmarkHint is suppressed for every non-country 
     country: "Japan",
     country_code: "JP",
     region: "Kanto",
-    city: "Tokyo",
+    city: "Tokyo" as string | null,
     neighborhood: null,
     canonical_location_key: "jp/tokyo",
   };

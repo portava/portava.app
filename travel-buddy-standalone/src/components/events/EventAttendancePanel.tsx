@@ -13,17 +13,17 @@
  * the server's message, never as a mark.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { UserCheck, UserX, MapPinCheck } from 'lucide-react-native';
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { UserCheck, UserX } from 'lucide-react-native';
 import {
   getEventAttendees, confirmAttendance, markNoShow,
   type EventAttendanceRow, type EventDetail,
 } from '../../services/events.ts';
 import { attendanceMark, attendanceMarkingOpen, type AttendanceMark } from '../../lib/eventCheckIn.ts';
-import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { InkFace } from './InkFace.tsx';
+import { brand } from '../../theme/brand.ts'; import { HostAction, HostActions, HostMessage, HostRow, HostWaiting, hostText } from './HostKit.tsx'; import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { VerifiedBadge } from '../trust/VerifiedBadge.tsx'; // census-trust TV-2c
-import { UserIdentityLink } from '../interaction/UserIdentityLink.tsx';
+import { UserIdentityLink } from '../interaction/UserIdentityLink.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'state'>;
@@ -38,10 +38,15 @@ const MARK_LABEL: Record<AttendanceMark, string> = {
 
 function clock(iso: string | null): string {
   if (!iso) return '';
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 export function EventAttendancePanel({ event }: Props) {
+  // A late response for the previous event must never update the new roster.
+  return <AttendanceRoster key={event.id} event={event} />;
+}
+
+function AttendanceRoster({ event }: Props) {
   const [rows, setRows] = useState<EventAttendanceRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +58,7 @@ export function EventAttendancePanel({ event }: Props) {
     setError(null);
     const res = await getEventAttendees(event.id);
     if (res.ok && Array.isArray(res.data?.attendees)) setRows(res.data!.attendees);
-    else { setRows(null); setError(res.message ?? "We couldn't load the attendance list."); }
+    else { setRows(null); setError(errorCopy(res.message, "We couldn't load the attendance list.")); }
     setLoading(false);
   }, [event.id]);
 
@@ -70,106 +75,93 @@ export function EventAttendancePanel({ event }: Props) {
       : await markNoShow(event.id, row.userId);
     setBusyId(null);
     if (!res.ok) {
-      setRowError({ userId: row.userId, message: res.message ?? 'That did not save. Please try again.' });
+      const message = errorCopy(res.message, 'That did not save. Please try again.', UNCONFIRMED_CHANGE); setRowError({ userId: row.userId, message });
+      if (message === UNCONFIRMED_CHANGE) await load(); return; // no answer: the mark may stand, and the list says so
+    }
+    const stamp = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;
+    // An older server may omit the identifiers. Read the saved state without repeating the write.
+    if (res.data?.ok !== true || res.data.eventId !== event.id || res.data.userId !== row.userId ||
+        typeof stamp !== 'string' || !Number.isFinite(Date.parse(stamp))) {
+      setRowError({ userId: row.userId, message: UNCONFIRMED_CHANGE });
+      await load();
       return;
     }
-    const at = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;
-    const stamp = at ?? new Date().toISOString();
     setRows((prev) => (prev ?? []).map((r) => (r.userId !== row.userId ? r
       : kind === 'confirm' ? { ...r, confirmedAt: stamp } : { ...r, noShowAt: stamp })));
   }
 
-  if (loading) {
-    return <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} testID="attendance-loading" />;
-  }
-  if (error || !rows) {
-    return (
-      <View style={s.empty} testID="attendance-error">
-        <Text style={s.emptyText}>{error ?? "We couldn't load the attendance list."}</Text>
-        <Pressable style={s.retryBtn} onPress={load} accessibilityRole="button" accessibilityLabel="Retry">
-          <Text style={s.retryText}>Retry</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  if (loading) return <HostWaiting testID="attendance-loading" />;
+  if (error || !rows) return <HostMessage testID="attendance-error" onRetry={load}>{error ?? "We couldn't load the attendance list."}</HostMessage>;
 
   const checkedIn = rows.filter((r) => r.checkedInAt).length;
 
   return (
-    <View style={{ gap: space.sm }} testID="attendance-list">
-      <Text style={s.summary}>{`${rows.length} going · ${checkedIn} checked in`}</Text>
+    <View style={s.list} testID="attendance-list">
+      <Text style={[hostText.head, s.count]}>{`${rows.length} going · ${checkedIn} checked in`}</Text>
       {!open && (
-        <Text style={s.note} testID="attendance-not-open">
+        <Text style={hostText.note} testID="attendance-not-open">
           You can confirm attendance and mark no-shows once the event has started.
         </Text>
       )}
       {rows.length === 0 ? (
-        <View style={s.empty}><Text style={s.emptyText}>Nobody is going yet</Text></View>
+        <HostMessage>Nobody is going yet</HostMessage>
       ) : rows.map((r) => {
         const m = attendanceMark(r);
         const busy = busyId === r.userId;
         return (
-          <View key={r.userId} style={s.row} testID={`attendance-row-${r.userId}`}>
-            <Avatar uri={r.avatarUrl ?? ''} size={36} />
-            <View style={{ flex: 1 }}>
-              <UserIdentityLink userId={r.userId} handle={r.handle} style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={s.name} numberOfLines={1}>{r.displayName ?? (r.handle ? `@${r.handle}` : 'Traveler')}</Text>
-                <VerifiedBadge badge={r.identityBadge} size={12} />
+          <HostRow
+            key={r.userId}
+            testID={`attendance-row-${r.userId}`}
+            picture={<InkFace uri={r.avatarUrl ?? ''} user={r} />}
+            name={
+              <UserIdentityLink groupIdentityText userId={r.userId} handle={r.handle} style={s.person}>
+                <Text style={hostText.name} numberOfLines={1}>{primaryIdentityText(r)}</Text>
+                <VerifiedBadge badge={r.identityBadge} size={14} />
               </UserIdentityLink>
-              <View style={s.markRow}>
-                {m === 'checked_in' && <MapPinCheck size={12} color={color.success} />}
-                <Text style={[s.mark, m === 'no_show' && { color: '#DC2626' }, m === 'confirmed' && { color: color.success }]}>
+            }
+            line={
+              <>
+                <Text style={[hostText.line, m !== 'unmarked' && s.marked]}>
                   {MARK_LABEL[m]}{r.checkedInAt ? ` · checked in ${clock(r.checkedInAt)}` : ''}
                 </Text>
-              </View>
-              {rowError?.userId === r.userId && <Text style={s.error}>{rowError.message}</Text>}
-            </View>
-            {open && (busy ? <ActivityIndicator size="small" color={color.signal} /> : (
-              <View style={s.actions}>
-                <Pressable
-                  style={[s.actBtn, m === 'confirmed' && s.actBtnOn]}
+                {rowError?.userId === r.userId && <Text style={hostText.fault}>{rowError.message}</Text>}
+              </>
+            }
+            tail={open && busy ? <ActivityIndicator accessible accessibilityLabel={`Saving attendance of ${primaryIdentityText(r)}`} size="small" color={brand.paper} /> : null}
+          >
+            {open && !busy ? (
+              <HostActions>
+                <HostAction
+                  icon={UserCheck}
+                  label="Confirm"
+                  tone={m === 'confirmed' ? 'on' : 'quiet'}
+                  accessibilityState={{ selected: Boolean(m === 'confirmed') }}
                   onPress={() => mark(r, 'confirm')}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Confirm ${r.handle ?? 'attendee'} attended`}
-                  hitSlop={6}
-                >
-                  <UserCheck size={15} color={m === 'confirmed' ? color.onInk : color.success} />
-                </Pressable>
-                <Pressable
-                  style={[s.actBtn, m === 'no_show' && s.actBtnNoShow]}
+                  accessibilityLabel={`Confirm ${primaryIdentityText(r)} attended`}
+                />
+                <HostAction
+                  icon={UserX}
+                  label="Mark no-show"
+                  tone={m === 'no_show' ? 'on' : 'danger'}
+                  accessibilityState={{ selected: Boolean(m === 'no_show') }}
                   onPress={() => mark(r, 'no_show')}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Mark ${r.handle ?? 'attendee'} as a no-show`}
-                  hitSlop={6}
-                >
-                  <UserX size={15} color={m === 'no_show' ? color.onInk : '#DC2626'} />
-                </Pressable>
-              </View>
-            ))}
-          </View>
+                  accessibilityLabel={`Mark ${primaryIdentityText(r)} as a no-show`}
+                />
+              </HostActions>
+            ) : null}
+          </HostRow>
         );
       })}
       {open && rows.length > 0 && (
-        <Text style={s.note}>Confirming attendance credits the attendee's reliability; a no-show counts against it.</Text>
+        <Text style={hostText.note}>Confirming attendance credits the attendee's reliability; a no-show counts against it.</Text>
       )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  summary:   { ...t.small, color: color.mute, fontWeight: '700' },
-  note:      { ...t.small, color: color.mute },
-  empty:     { alignItems: 'center', paddingVertical: space.xl, gap: space.md },
-  emptyText: { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn:  { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
-  retryText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  row:       { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  name:      { ...t.body, color: color.ink, fontWeight: '600' },
-  markRow:   { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  mark:      { ...t.small, color: color.mute },
-  error:     { ...t.small, color: '#DC2626', marginTop: 2 },
-  actions:   { flexDirection: 'row', gap: space.xs },
-  actBtn:    { paddingHorizontal: space.sm, paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: color.haze },
-  actBtnOn:  { backgroundColor: color.success },
-  actBtnNoShow: { backgroundColor: '#DC2626' },
+  list:   { gap: 16 },
+  count:  { fontVariant: ['tabular-nums'] },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  marked: { color: brand.paper, fontWeight: '600' },
 });

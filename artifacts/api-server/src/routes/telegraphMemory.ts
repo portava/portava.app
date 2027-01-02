@@ -24,13 +24,13 @@
 import { Router } from "express"; import { withholdLocationAcrossBlocks } from "../services/telegraph/locationAcrossBlocks.js"; import { isSharedCardRow, sharedCardTitleFor } from "../services/telegraph/sharedCardTruth.js"; // PR-TREL-5; census-telegraph T448 (lane w-tg-cardtruth)
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
-import { getServiceClient } from '../lib/supabase.js';
+import { getServiceClient } from '../lib/supabase.js'; import { openMeetupsInPages, readMeetupTripPeople } from '../lib/meetupTripAccess.js'; import { coalescingClient } from '../services/telegraph/coalescedReads.js';
 import { readLiveMessageSource, readMemoryMessageSource } from '../services/telegraph/memorySource.js';
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { recapPeopleChoices, recapSourceChoices } from '../services/telegraph/recapCuration.js';
 import { negotiateStoredMessageRows } from '../services/telegraph/platformReadDecorations.js';
 import { isFlagEnabled } from '../lib/featureFlags.js';
-import { logger as rootLogger } from "../lib/logger.js";
+import { logger as rootLogger } from "../lib/logger.js"; import { circleSeatRefusal, seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   buildRecap,
   draftTitleFor,
@@ -118,14 +118,14 @@ router.post(
 
     // Re-authorize: active membership plus the §14.3 window.
     const boundOn = await historyBoundEnabled(client);
-    const { data: membership, error: memErr } = await client
+    const { data: membership, error: memErr } = await withoutBlockedSeats(client, { threadId: m.thread_id, userId: user.id }, client
       .from("message_thread_members")
       .select(membershipSelect("user_id, left_at", boundOn))
       .eq("thread_id", m.thread_id)
       .eq("user_id", user.id)
-      .maybeSingle();
+      .maybeSingle());
     if (memErr) {
-      sendError(res, "db_error", "Could not verify your access to that message");
+      sendError(res, seatErrorCode(memErr), "Could not verify your access to that message");
       return;
     }
     if (!membership || (membership as any).left_at !== null) {
@@ -217,7 +217,7 @@ router.route('/threads/:threadId/plans/:planId/outcome')
     const {threadId,planId}=req.params;
     if(!UUID.test(threadId)||!UUID.test(planId)){sendError(res,'invalid_payload','Invalid plan');return;}
     const sc=getServiceClient();if(!sc){sendError(res,'degraded_unavailable','Feedback is unavailable.');return;}
-    const result=await sc.rpc('telegraph_outcome_context',{p_thread:threadId,p_plan:planId,p_actor:auth.user.id});
+    const refusal=await circleSeatRefusal(sc,threadId,auth.user.id);if(refusal){sendError(res,refusal==='blocked'?'not_found':'degraded_unavailable','Feedback is unavailable for this plan.');return;}const result=await sc.rpc('telegraph_outcome_context',{p_thread:threadId,p_plan:planId,p_actor:auth.user.id});
     if(result.error){sendError(res,result.error.code==='P0001'?'not_found':'degraded_unavailable','Feedback is unavailable for this plan.');return;}
     res.setHeader('Cache-Control','private, no-store');res.json(result.data);
   }))
@@ -227,7 +227,7 @@ router.route('/threads/:threadId/plans/:planId/outcome')
     const parsed=z.object({response:z.enum(['met','did_not_meet'])}).strict().safeParse(req.body);
     if(!UUID.test(threadId)||!UUID.test(planId)||!parsed.success){sendError(res,'invalid_payload','Choose a plan outcome.');return;}
     const sc=getServiceClient();if(!sc){sendError(res,'degraded_unavailable','Feedback is unavailable.');return;}
-    const result=await sc.rpc('telegraph_record_outcome',{p_thread:threadId,p_plan:planId,p_actor:auth.user.id,p_response:parsed.data.response});
+    const refusal=await circleSeatRefusal(sc,threadId,auth.user.id);if(refusal){sendError(res,refusal==='blocked'?'not_found':'degraded_unavailable','Your response could not be saved. Please try again.');return;}const result=await sc.rpc('telegraph_record_outcome',{p_thread:threadId,p_plan:planId,p_actor:auth.user.id,p_response:parsed.data.response});
     if(result.error){sendError(res,result.error.code==='P0001'?'not_found':'degraded_unavailable','Your response could not be saved. Please try again.');return;}
     res.setHeader('Cache-Control','private, no-store');res.json(result.data);
   }))
@@ -268,14 +268,14 @@ router.get(
     }
 
     const boundOn = await historyBoundEnabled(client);
-    const { data: membership, error: memErr } = await client
+    const { data: membership, error: memErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
       .from("message_thread_members")
       .select(membershipSelect("user_id, left_at", boundOn))
       .eq("thread_id", threadId)
       .eq("user_id", user.id)
-      .maybeSingle();
+      .maybeSingle());
     if (memErr) {
-      sendError(res, "db_error", "Could not verify thread membership");
+      sendError(res, seatErrorCode(memErr), "Could not verify thread membership");
       return;
     }
     if (!membership || (membership as any).left_at !== null) {
@@ -289,27 +289,27 @@ router.get(
     // a made-up one from "the last few hours".
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
-    let planQuery = client
-      .from("meetups")
-      .select("id, title, starts_at, ends_at, status, chat_thread_id, creator_id")
-      .eq("chat_thread_id", threadId)
-      .eq("status", "confirmed")
-      .lte("starts_at", nowIso)
-      .or(`ends_at.is.null,ends_at.lte.${nowIso}`)
-      .order("starts_at", { ascending: false })
-      .limit(20);
-    if (planIdRaw) planQuery = planQuery.eq("id", planIdRaw);
-    const { data: plans, error: planErr } = await planQuery;
-    if (planErr) {
-      sendError(res, "db_error", "Could not read this conversation's plans");
+    type RecapPlan = { id: string; starts_at: string; ends_at: string | null; creator_id: string | null; trip_id: string | null; status: string };
+    const plans = await openMeetupsInPages<RecapPlan>(coalescingClient(client), user.id, 1, (from, to) => {
+      let query = client.from("meetups").select("id, title, starts_at, ends_at, status, chat_thread_id, creator_id, trip_id, visibility, circle_owner_id")
+        .eq("chat_thread_id", threadId)
+        .eq("status", "confirmed")
+        .lte("starts_at", nowIso)
+        .or(`ends_at.is.null,ends_at.lte.${nowIso}`)
+        .order("starts_at", { ascending: false })
+        .order("id", { ascending: true });
+      if (planIdRaw) query = query.eq("id", planIdRaw);
+      return query.range(from, to);
+    });
+    // Reaching the scan bound does not establish that there was no session.
+    if ("unread" in plans || (!plans.ended && !plans.open.length)) {
+      sendError(res, "degraded_unavailable", "Could not read this conversation's plans");
       return;
     }
-
-    const candidates = ((plans as any[]) ?? [])
-      .filter((p) => p.starts_at && p.status === "confirmed")
-      .filter((p) => Date.parse(p.ends_at ?? p.starts_at) <= nowMs)
-      .sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at));
-    const plan = candidates[0] ?? null;
+    const plan = plans.open.find(p => p.status === "confirmed" && p.starts_at &&
+      Date.parse(p.starts_at) <= nowMs && Date.parse(p.ends_at ?? p.starts_at) <= nowMs) ?? null;
+    const people = await readMeetupTripPeople(client, plan ? [plan.trip_id] : []);
+    if (!people.readable) { sendError(res, "degraded_unavailable", "Could not read who was there"); return; }
 
     if (req.query.availability === '1') {
       res.setHeader('Cache-Control','private, no-store');
@@ -338,7 +338,7 @@ router.get(
     // The HOST has no invite row unless they RSVP'd to their own plan (routes/meetups.ts drops the creator from every invite list),
     // so the host counts from `creator_id`, SELECTED above, unless their own row says otherwise (`declined`). No block filter: LR-B58-6.
     const hostRow = inviteRows.find((i) => i.user_id === plan.creator_id); const hostCounts = Boolean(plan.creator_id) && (!hostRow || isGoing(hostRow));
-    const participantIds = [...new Set([...inviteRows.filter((i) => isGoing(i)).map((i) => i.user_id as string), ...(hostCounts ? [plan.creator_id as string] : [])])].filter(Boolean);
+    const participantIds = [...new Set([...inviteRows.filter((i) => isGoing(i)).map((i) => i.user_id as string), ...(hostCounts ? [plan.creator_id as string] : [])])].filter((id) => Boolean(id) && people.admits(plan.trip_id, id));
 
     let q = client
       .from("messages")

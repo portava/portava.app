@@ -195,7 +195,9 @@ export async function issueTripCommand(
     kind: 'refused',
     status: res.status,
     reason: body.reason,
-    detail: body.detail ?? null,
+    // A refusal made before the kernel can name a reason too, and says it in `message` (an account that is
+    // banned or being deleted). Without the sentence a screen would show the machine word.
+    detail: body.detail ?? (typeof body.message === 'string' ? body.message : null),
     currentVersion: body.currentVersion ?? null,
     expectedVersion: body.expectedVersion ?? null,
   };

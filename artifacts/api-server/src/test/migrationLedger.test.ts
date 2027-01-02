@@ -295,6 +295,8 @@ describe("identical sets pass", () => {
     assert.match(text, /PASSED/);
     assert.match(text, /1 row\(s\) carry no comparable checksum and were NOT checked/);
     assert.match(text, /never that it was applied/);
+    // A file the applier skips gets the same kind of row, so 2254 is not the only source.
+    assert.match(text, /the applier writes one for every file that ORDER_OVERRIDES\.json skips/);
   });
 
   it("an empty ledger against an empty disk is a pass, and says nothing misleading", () => {

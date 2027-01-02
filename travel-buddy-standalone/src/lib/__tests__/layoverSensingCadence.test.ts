@@ -48,6 +48,15 @@ test('a session that is not active polls NOTHING', () => {
   assert.equal(cancelled.intervalMs, null);
 });
 
+test('on the way back the page goes on reading, as often as before; only an ended layover stops', () => {
+  const rungs = ['NORMAL', 'RETURN_SOON', 'RETURN_NOW', 'CONNECTION_AT_RISK', null] as const;
+  for (const returnState of rungs) {
+    assert.deepEqual(layoverSensingCadence({ sessionStatus: 'returning', returnState }), layoverSensingCadence({ sessionStatus: 'active', returnState }), String(returnState));
+    assert.notEqual(layoverSensingCadence({ sessionStatus: 'returning', returnState }).intervalMs, null);
+    for (const sessionStatus of ['completed', 'cancelled', 'expired', 'something_new', null, undefined]) assert.equal(layoverSensingCadence({ sessionStatus, returnState }).cadence, 'idle', String(sessionStatus));
+  }
+});
+
 test('NORMAL keeps the 60 s this screen has always used', () => {
   const c = layoverSensingCadence({ sessionStatus: 'active', returnState: 'NORMAL' });
   assert.equal(c.cadence, 'low');
@@ -244,6 +253,7 @@ const LOCATION_REQUEST_RULES: ReadonlyArray<[RegExp, string]> = [
   [/\bfollowDeviceFix\b/, "turns on the map SDK's location puck"],
 ];
 
+const PERMISSION_READER = 'src/services/locationPermission.ts';
 const OS_ADAPTER = 'src/services/location.ts';
 const DOOR = 'src/lib/location/locationRequestDoor.ts';
 const DOOR_FN = 'requestLocationForUserAction';
@@ -252,6 +262,7 @@ const MARKER = 'src/components/map/UserPositionMarker.tsx'; const LIVE_RETURN_SA
 
 /** Every location-capable file the graph may reach: the rules it matches, exactly, and why that is safe. */
 const LOCATION_DOORS: ReadonlyArray<{ file: string; rules: readonly string[]; why: string }> = [
+  { file: PERMISSION_READER, rules: ['imports expo-location'], why: 'can read only the current foreground permission, without requesting a fix or a prompt' },
   { file: OS_ADAPTER, rules: ['imports expo-location', 'calls a location permission/watch API', 'names an app location-request function'], why: 'the OS adapter whose GPS function prompts; on this graph only the door imports it' },
   { file: DOOR, rules: ['names an app location-request function'], why: 'the door: refuses an unattributed request, then calls the GPS function once' },
   { file: PICKER, rules: ['imports expo-location'], why: 'reads the EXISTING permission and the last known fix for "Near You" (members that ask nothing); asks only through the door' },
@@ -372,6 +383,14 @@ function locationDoorFindings(root = APP_ROOT): string[] {
     const refs = positionsOf(src, new RegExp(`\\b${c.handler}\\b`)).length;
     const bindings = src.split(c.binding).length - 1;
     if (bindings < 1 || refs !== 1 + bindings) out.push(`${c.file}: ${c.handler} is bound ${bindings} time(s) as \`${c.binding}\` and referenced ${refs - 1 - bindings} time(s) besides — it may be reached only by that press`);
+  }
+
+  // The permission reader must never acquire any other location capability.
+  if (reached.has(PERMISSION_READER)) {
+    const declarations = [...read(PERMISSION_READER).matchAll(FROM_DECL)].filter((m) => m[1] === 'expo-location');
+    if (declarations.length !== 1 || declarations[0]![0] !== "import { getForegroundPermissionsAsync } from 'expo-location'") {
+      out.push(`${PERMISSION_READER}: only the foreground permission getter may be imported`);
+    }
   }
 
   // 5. The picker's own expo-location use asks nothing.
@@ -572,13 +591,14 @@ const DOOR_TREE: Readonly<Record<string, string>> = {
     '}',
     '',
   ].join('\n'),
+  [PERMISSION_READER]: "import { getForegroundPermissionsAsync } from 'expo-location';\nexport const checkLocationPermission = getForegroundPermissionsAsync;\n",
   'src/services/location.ts': [
+    "export { checkLocationPermission } from './locationPermission.ts';",
     "import * as Location from 'expo-location';",
     'export async function getCurrentGps(): Promise<unknown> {',
     '  const { status } = await Location.requestForegroundPermissionsAsync();',
     "  return status === 'granted' ? Location.getCurrentPositionAsync({}) : null;",
     '}',
-    'export async function checkLocationPermission() { return Location.getForegroundPermissionsAsync(); }',
     '',
   ].join('\n'),
   'src/components/discovery/DiscoveryMapView.tsx': "import { UserPositionMarker } from '../map/UserPositionMarker.tsx';\nexport const DiscoveryMapView = () => <UserPositionMarker lat={1} lng={2} />;\n",
@@ -667,6 +687,8 @@ const DOOR_CASES: ReadonlyArray<{ name: string; mutate: (p: DoorPlant) => void; 
     mutate: ({ edit }) => { edit(PICKER, 'import { requestLocationForUserAction,', 'import { requestLocationForUserAction as ask,'); edit(PICKER, 'await requestLocationForUserAction(', 'await ask('); } },
   { name: 'the caller re-exports the door', expect: [`${PICKER}: takes the door by namespace, alias or re-export: export *`],
     mutate: ({ edit }) => edit(PICKER, 'export function GlobalPlacePicker', "export * from '../../lib/location/locationRequestDoor.ts';\nexport function GlobalPlacePicker") },
+  { name: 'the permission reader takes an extra location capability', expect: [`${PERMISSION_READER}: only the foreground permission getter may be imported`],
+    mutate: ({ edit }) => edit(PERMISSION_READER, '{ getForegroundPermissionsAsync }', '{ getForegroundPermissionsAsync, getLastKnownPositionAsync }') },
   { name: 'the picker reads a member that takes a fix', expect: [`${PICKER}: matches [imports expo-location; calls a location permission/watch API], listed for [imports expo-location]`, `${PICKER}: expo-location used as ExpoLocation.getCurrentPositionAsync`],
     mutate: ({ edit }) => edit(PICKER, 'ExpoLocation.getLastKnownPositionAsync()', 'ExpoLocation.getCurrentPositionAsync({})') },
   { name: 'the picker reaches expo-location by a computed name', expect: [`${PICKER}: expo-location used as ExpoLocation —`],
@@ -680,9 +702,9 @@ const DOOR_CASES: ReadonlyArray<{ name: string; mutate: (p: DoorPlant) => void; 
   { name: 'the door hands the GPS function out as a value', expect: [`${DOOR}: the GPS function is used 2 time(s) outside its import`],
     mutate: ({ edit }) => edit(DOOR, 'export async function', 'export const raw = getCurrentGps;\nexport async function') },
   { name: 'the OS adapter asks at load', expect: [`${OS_ADAPTER}: the GPS function is named outside its own definition`],
-    mutate: ({ edit }) => edit(OS_ADAPTER, 'export async function checkLocationPermission', 'void getCurrentGps();\nexport async function checkLocationPermission') },
+    mutate: ({ edit }) => edit(OS_ADAPTER, 'export { checkLocationPermission }', 'void getCurrentGps();\nexport { checkLocationPermission }') },
   { name: 'the OS adapter prompts outside its GPS function', expect: [`${OS_ADAPTER}: a prompting call outside the GPS function`],
-    mutate: ({ edit }) => edit(OS_ADAPTER, 'return Location.getForegroundPermissionsAsync(); }', 'return Location.requestForegroundPermissionsAsync(); }') },
+    mutate: ({ edit }) => edit(OS_ADAPTER, 'export { checkLocationPermission }', 'void Location.requestForegroundPermissionsAsync();\nexport { checkLocationPermission }') },
   { name: 'a second importer of the OS adapter', expect: [`${OS_ADAPTER}: imported on the layover graph by src/components/RouteBuilderSheet.tsx, ${DOOR}, not only by the door`],
     mutate: ({ edit }) => edit('src/components/RouteBuilderSheet.tsx', 'export type', "import { checkLocationPermission } from '../services/location.ts';\nexport type") },
   { name: 'a listed door that is no longer reached', expect: [

@@ -109,7 +109,6 @@ jest.mock('../../services/highlights.ts', () => ({
   markHighlightViewed: async () => {},
   toggleHighlightLike: async () => ({ ok: false, data: null }),
   replyToHighlight: async () => ({ ok: false, data: null }),
-  reportHighlight: async () => ({ ok: false, data: null }),
   deleteHighlight: (...a: unknown[]) => mockDelete(...a),
   archiveHighlight: (...a: unknown[]) => mockArchive(...a),
   unarchiveHighlight: (...a: unknown[]) => mockUnarchive(...a),
@@ -207,7 +206,7 @@ describe('HighlightViewer — §21 archive', () => {
       />,
     );
 
-    fireEvent.press(await screen.findByTestId('highlight-archive'));
+    await fireEvent.press(await screen.findByTestId('highlight-archive'));
 
     await waitFor(() => expect(mockArchive).toHaveBeenCalledWith(HID));
     // The whole point of §21's separation: archiving must not delete.
@@ -225,7 +224,7 @@ describe('HighlightViewer — §21 archive', () => {
       <HighlightViewer visible highlights={[highlight()]} currentUserId={OWNER} onClose={onClose} />,
     );
 
-    fireEvent.press(await screen.findByTestId('highlight-archive'));
+    await fireEvent.press(await screen.findByTestId('highlight-archive'));
 
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     // Closing on a failed write would tell the owner it was archived.

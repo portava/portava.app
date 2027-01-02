@@ -595,6 +595,13 @@
       "evidence": []
     },
     {
+      "flag": "ban_return_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4422_returning_after_ban.sql:134, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
       "flag": "budget_fx_conversion_enabled",
       "kind": "CAPABILITY",
       "enabled": true,
@@ -683,6 +690,13 @@
       "evidence": []
     },
     {
+      "flag": "creator_booking_rate_publication",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: two-person publication is under local review. Hosted finance authority and creator pilot rates require separate approval.",
+      "evidence": []
+    },
+    {
       "flag": "disable_discovery_pde",
       "kind": "STOP",
       "enabled": false,
@@ -763,11 +777,9 @@
     {
       "flag": "disable_signups",
       "kind": "STOP",
-      "enabled": true,
-      "reason": "ENGAGED: no self-service sign-up in the private beta; testers are created by an operator, and POST /auth/signup answers 403 feature_disabled.",
-      "evidence": [
-        "OD-PAY-11"
-      ]
+      "enabled": false,
+      "reason": "OFF: the owner approved self-service beta registration on December 12, 2026.",
+      "evidence": []
     },
     {
       "flag": "disable_tagging",
@@ -781,6 +793,13 @@
       "kind": "STOP",
       "enabled": false,
       "reason": "not engaged: the surface it stops stays available to testers (production's own state); an operator can engage it from the admin flag list.",
+      "evidence": []
+    },
+    {
+      "flag": "discovery_booking_referral_pilot",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: only synthetic local referral provenance is approved. Hosted credit requires pilot and retention review.",
       "evidence": []
     },
     {
@@ -833,6 +852,20 @@
       "kind": "CAPABILITY",
       "enabled": false,
       "reason": "OFF: not grounded for beta — seeded false and no census C evidence is recorded for turning it on (ungrounded flags stay off).",
+      "evidence": []
+    },
+    {
+      "flag": "discovery_confirmed_tour_use",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4089_confirmed_tour_use.sql:3, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "discovery_daily_trend_history_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4048_discovery_history_retention.sql:5, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
       "evidence": []
     },
     {
@@ -923,6 +956,13 @@
       "evidence": []
     },
     {
+      "flag": "discovery_place_dwell_privacy_approved",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: owner decision 6 keeps place-view duration collection closed pending separate approved wording, consent and retention. Migration 4055 enforces the hold.",
+      "evidence": []
+    },
+    {
       "flag": "discovery_platform_graph_provenance_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
@@ -957,6 +997,13 @@
       "kind": "CAPABILITY",
       "enabled": false,
       "reason": "OFF although 3501_discovery_recommendations_retention.sql seeds it TRUE (newer than the 2026-09-22 snapshot): its 30-day period (Discovery Q11(a)) awaits legal review; discovery_serve_log_enabled is ON (production), so beta's serve log is unbounded.",
+      "evidence": []
+    },
+    {
+      "flag": "discovery_shadow_retention_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: the 30-day shadow retention scope has only been rehearsed locally and awaits privacy and legal approval.",
       "evidence": []
     },
     {
@@ -995,10 +1042,24 @@
       "evidence": []
     },
     {
+      "flag": "discovery_trail_open_privacy_approved",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: owner decision 7 requires privacy approval before collecting intentional Trail opens, in addition to the rollout switch and each signed-in traveler’s separate opt-in.",
+      "evidence": []
+    },
+    {
       "flag": "discovery_trail_open_telemetry_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
       "reason": "OFF: seeded FALSE by 3923_discovery_trail_open_telemetry_flag.sql:32, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "discovery_trail_record_retention_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4048_discovery_history_retention.sql:6, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
       "evidence": []
     },
     {
@@ -1522,11 +1583,9 @@
     {
       "flag": "invite_only_beta",
       "kind": "CAPABILITY",
-      "enabled": true,
-      "reason": "ON: the beta is invite-only — POST /auth/signup answers 403 invite_required and the sign-up screen says so before anyone types.",
-      "evidence": [
-        "OD-PAY-11"
-      ]
+      "enabled": false,
+      "reason": "OFF: the owner approved self-service beta registration on December 12, 2026.",
+      "evidence": []
     },
     {
       "flag": "layover_activity_commitment_enabled",
@@ -1838,6 +1897,13 @@
         "migration:0127_layover_system.sql",
         "snapshot:20260922-production-schema.json"
       ]
+    },
+    {
+      "flag": "layover_server_return_reminders_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4462_layover_server_return_reminders.sql:32, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
     },
     {
       "flag": "layover_service_write_audit_enabled",
@@ -2487,11 +2553,27 @@
       "evidence": []
     },
     {
-      "flag": "ranking_debug_samples_purge_enabled",
+      "flag": "rab_cumulative_booking_allocation",
       "kind": "CAPABILITY",
       "enabled": false,
-      "reason": "OFF: seeded FALSE by 3922_ranking_debug_samples_purge_flag.sql:36, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "reason": "OFF: the versioned split is under local review. Existing bookings keep their original accounting version.",
       "evidence": []
+    },
+    {
+      "flag": "rab_verified_booking_commission",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: verified commission posting has been rehearsed only with synthetic local bookings. Hosted financial release and settlement require separate approval.",
+      "evidence": []
+    },
+    {
+      "flag": "ranking_debug_incident_capture_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: owner decision 4 permits account-linked samples only during a separately approved, scoped incident. The operator opens a time-limited grant when needed.",
+      "evidence": [
+        "test:artifacts/api-server/src/test/db/discoveryVerifyExplain.db.test.ts"
+      ]
     },
     {
       "flag": "rent_buddy_enabled",
@@ -2504,6 +2586,13 @@
       ]
     },
     {
+      "flag": "rent_buddy_exact_appointments_required",
+      "kind": "STOP",
+      "enabled": false,
+      "reason": "OFF: migration 4202 leaves the legacy fixed-appointment cutoff disengaged. Enabling it refuses bookings without a reviewed quote.",
+      "evidence": []
+    },
+    {
       "flag": "reservation_import_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
@@ -2511,6 +2600,48 @@
       "evidence": [
         "census-input-intelligence:G159"
       ]
+    },
+    {
+      "flag": "roam_activity_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4253_roam_activity.sql:3, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_assisted_offers_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4236_roam_assisted_offers.sql:2, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_public_live_plans_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4234_roam_public_live_plans.sql:2, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_v2_for_you_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4238_roam_city_ranking.sql:101, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_watch_exploration_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4243_roam_watch_context.sql:2, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
+    },
+    {
+      "flag": "roam_watch_planning_enabled",
+      "kind": "CAPABILITY",
+      "enabled": false,
+      "reason": "OFF: seeded FALSE by 4243_roam_watch_context.sql:2, newer than this policy and not launch-approved for beta — turning it on is a reviewed policy edit with evidence.",
+      "evidence": []
     },
     {
       "flag": "safe_return_admin_logs_enabled",
@@ -2695,13 +2826,6 @@
     },
     {
       "flag": "tag_permission_approval_required_enabled",
-      "kind": "CAPABILITY",
-      "enabled": false,
-      "reason": "OFF: not grounded for beta — seeded false and no census C evidence is recorded for turning it on (ungrounded flags stay off).",
-      "evidence": []
-    },
-    {
-      "flag": "tag_permission_consent_copy_enabled",
       "kind": "CAPABILITY",
       "enabled": false,
       "reason": "OFF: not grounded for beta — seeded false and no census C evidence is recorded for turning it on (ungrounded flags stay off).",

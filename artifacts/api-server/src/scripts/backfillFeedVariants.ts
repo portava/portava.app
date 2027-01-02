@@ -213,7 +213,7 @@ if (RUN_DIRECTLY && (!SUPABASE_URL || !SERVICE_KEY)) {
       "because a backfill that could not run must not read as one that had nothing to do.",
   );
 }
-const sc = createClient(SUPABASE_URL ?? "http://127.0.0.1:9", SERVICE_KEY ?? "unused", { auth: { persistSession: false } });
+const sc = guardStorageAddresses(createClient(SUPABASE_URL ?? "http://127.0.0.1:9", SERVICE_KEY ?? "unused", { auth: { persistSession: false } }));
 
 // ── Checkpoint ───────────────────────────────────────────────────────────────
 
@@ -445,3 +445,5 @@ async function main(): Promise<void> {
 if (RUN_DIRECTLY) {
   await main();
 }
+
+import { guardStorageAddresses } from "../lib/media/storageAddressGuard.js";

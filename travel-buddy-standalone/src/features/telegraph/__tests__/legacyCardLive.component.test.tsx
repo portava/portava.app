@@ -19,6 +19,12 @@
  * NOTE: named `.component.test.tsx` so the jest `test:component` pattern runs it.
  */
 import React from 'react';
+import { router } from 'expo-router';
+// This suite drives the projection reader with an established synthetic owner.
+jest.mock('../../../services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../services/messagingOwnerRequest.ts'),
+  captureMessagingOwnerRequest: () => ({ isCurrent: () => true }),
+}));
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 // NOTE: intentional stubs — the real modules reach lib/supabase, which builds a
@@ -210,4 +216,24 @@ describe('legacyCardView — the five modes, decided once', () => {
     expect(offeredCardActions('loading')).toEqual({ view: false, addToTrip: false, meetHere: false, save: false });
     expect(offeredCardActions('revoked')).toEqual({ view: false, addToTrip: false, meetHere: false, save: false });
   });
+});
+
+it.each([['hidden_gem','gems'],['place','place']])('opens an unthreaded %s by its normalized ID without forwarding the snapshot', async (sourceType, path) => {
+  const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+  const body = JSON.stringify({...JSON.parse(discoveryBody),sourceType,sourceId:'db/'+GEM});
+  await render(<DiscoveryCardMessage body={body} mine={false} />);
+  await fireEvent.press(screen.getByTestId('discovery-card-view'));
+  expect(push).toHaveBeenCalledWith('/'+path+'/'+GEM);
+  push.mockRestore();
+});
+
+it('rechecks a reference on press and uses the recovered destination only for this thread', async () => {
+  const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+  mockedResolve.mockResolvedValueOnce({ok:false, error:'offline'} as any)
+    .mockResolvedValueOnce(resolved('HIDDEN_GEM', GEM, {}, []));
+  await render(<DiscoveryCardMessage body={discoveryBody} mine={false} threadId={THREAD} />);
+  await fireEvent.press(await screen.findByTestId('discovery-card-view'));
+  expect(mockedResolve).toHaveBeenCalledTimes(2);
+  expect(push).toHaveBeenCalledWith('/gems/'+GEM);
+  push.mockRestore();
 });

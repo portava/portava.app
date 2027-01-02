@@ -37,12 +37,13 @@
  *
  * A failed layers read draws nothing and hides nothing.
  */
+import { useDeadlineClock } from '../../../hooks/useDeadlineClock.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
+import { StyleSheet, Text, View } from 'react-native';
+import { makeStripLook, say } from '../ui/look.ts'; import { StripChip } from '../ui/StripChip.tsx';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import { TypedMessageRenderer, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
-import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts';
+import { TypedMessageRenderer, endedLocationText, locationEnded, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
+import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { senderLine } from '../../../lib/identityLine.ts';
 import {
   PANEL_DRAWN_KINDS,
   fetchLayers,
@@ -63,8 +64,8 @@ export interface LayerMessage {
 
 /**
  * Who sent it, as the conversation stream shows that sender: "You" for the
- * viewer, otherwise the name (and @handle) a loaded message from them carries.
- * Null when no loaded message names them — the caller says "Someone" rather
+ * viewer, otherwise the name and @handle a loaded message from them carries, or
+ * the @handle alone. Null when no loaded message says either — the caller says "Someone" rather
  * than inventing a name or showing an id.
  */
 export function senderLabelFor(
@@ -76,7 +77,7 @@ export function senderLabelFor(
   if (viewerId !== null && senderId === viewerId) return 'You';
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
-    if (m.senderId === senderId && m.senderName) return m.senderHandle ? `${m.senderName} @${m.senderHandle}` : m.senderName;
+    const label = m.senderId === senderId ? senderLine(m) : null; if (label) return label;
   }
   return null;
 }
@@ -90,7 +91,7 @@ export interface SemanticLayersStripProps {
   refreshKey?: string | null;
   dataSaver?: boolean;
   /** Told the ids drawn here, which the screen removes from the stream. */
-  onLayeredIdsChange?: (ids: ReadonlySet<string>) => void;
+  onLayeredIdsChange?: (ids: ReadonlySet<string>) => void; /** A message was deleted from here: read the chat again. */ onChanged?: () => void;
   /**
    * The DECISION / COMMITMENT message ids the coordination panel is drawing
    * right now. Those are not drawn twice; any other PLAN item this strip takes
@@ -121,10 +122,10 @@ export function SemanticLayersStrip({
   refreshKey = null,
   dataSaver = false,
   onLayeredIdsChange,
-  panelDrawnIds = null,
+  panelDrawnIds = null, onChanged,
   initialResponse = null,
 }: SemanticLayersStripProps) {
-  const palette = useTelegraphPalette();
+  'use no memo'; const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const [layers, setLayers] = useState<LayersResponse | null>(initialResponse);
   const [error, setError] = useState<string | null>(null);
@@ -144,6 +145,18 @@ export function SemanticLayersStrip({
   }, [initialResponse, load, refreshKey]);
 
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  // A place in NOW can outlive the page of messages that held it, and a new read can move only one of the two ends: both count.
+  const locationEnds = useMemo(() => {
+    const ends = new Map<string, (string | null | undefined)[]>();
+    for (const item of layers ? [...layers.now, ...layers.plan] : []) {
+      if (item.kind !== 'LOCATION' && item.nowReason !== 'location_scope') continue;
+      const m = byId.get(item.messageId);
+      const said = m && parseKindEnvelope(m.msgType ?? null, m.body ?? null)?.payload?.expiresAt;
+      ends.set(item.messageId, [item.expiresAt, said == null || typeof said === 'string' ? said : 'invalid']);
+    }
+    return ends;
+  }, [layers, byId]);
+  const clock = useDeadlineClock([...locationEnds.values()].flat());
   const layered = useMemo(() => layeredStreamIds(layers, new Set(byId.keys())), [layers, byId]);
   const layeredKey = [...layered].sort().join(',');
   const notifyRef = useRef(onLayeredIdsChange);
@@ -158,7 +171,7 @@ export function SemanticLayersStrip({
   const answer = useCallback(
     async (messageId: string, response: 'CONFIRMED' | 'DECLINED') => {
       const r = await respondToAction(threadId, messageId, response);
-      if (!r.ok) { setError(r.message ?? 'Your answer was not saved.'); return; }
+      if (!r.ok) { setError(errorCopy(r.message, 'Your answer was not saved.', UNCONFIRMED_CHANGE)); return; }
       setError(null);
       if (initialResponse === null) void load();
     },
@@ -167,7 +180,7 @@ export function SemanticLayersStrip({
   const acknowledge = useCallback(
     async (messageId: string) => {
       const r = await acknowledgeAnnouncement(threadId, messageId);
-      if (!r.ok) { setError(r.message ?? 'Your acknowledgement was not saved.'); return; }
+      if (!r.ok) { setError(errorCopy(r.message, 'Your acknowledgement was not saved.', UNCONFIRMED_CHANGE)); return; }
       setError(null);
       if (initialResponse === null) void load();
     },
@@ -182,7 +195,14 @@ export function SemanticLayersStrip({
 
   const draw = (item: LayerItemView) => {
     const m = byId.get(item.messageId);
-    const mine = viewerId !== null && item.senderId === viewerId;
+    if (locationEnds.get(item.messageId)?.some((end) => locationEnded(end, clock)) || (item.nowReason === 'location_scope' && !m && !item.expiresAt)) {
+      return (
+        <View key={item.messageId} style={styles.row} testID={`telegraph-layer-item-${item.messageId}`}>
+          <Text style={styles.title}>{endedLocationText(m && parseKindEnvelope(m.msgType ?? null, m.body ?? null)?.payload)}</Text>
+        </View>
+      );
+    }
+    const mine = viewerId !== null && item.senderId === viewerId; const share = ownShare(item, m, mine), endIt = share && <EndIt share={share} styles={styles} ended={() => { onChanged?.(); if (initialResponse === null) void load(); }} />;
     // R2: a safety item says WHO — the stream it left is where that was said.
     const sender = item.nowReason === 'safety' ? (
       <Text style={styles.sender} testID={`telegraph-layer-sender-${item.messageId}`}>
@@ -202,16 +222,12 @@ export function SemanticLayersStrip({
             onAcknowledge={item.openReason === 'acknowledgement_pending' ? () => void acknowledge(item.messageId) : undefined}
           />
           {item.openReason === 'action_unanswered' && !mine ? (
-            <Pressable
-              testID={`telegraph-layer-decline-${item.messageId}`}
-              accessibilityRole="button"
-              accessibilityLabel="Decline"
-              onPress={() => void answer(item.messageId, 'DECLINED')}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>Decline</Text>
-            </Pressable>
+            <View style={styles.chips}>
+              <StripChip raised testID={`telegraph-layer-decline-${item.messageId}`} accessibilityLabel="Decline" label="Decline"
+                onPress={() => void answer(item.messageId, 'DECLINED')} />
+            </View>
           ) : null}
+          {endIt}
         </View>
       );
     }
@@ -220,17 +236,14 @@ export function SemanticLayersStrip({
       <View key={item.messageId} style={styles.row} testID={`telegraph-layer-item-${item.messageId}`}>
         {sender}
         <Text style={styles.word}>{word ?? item.kind}</Text>
-        <Text style={styles.title} numberOfLines={1}>{item.title ?? ''}</Text>
+        <Text style={styles.title} numberOfLines={2}>{item.title ?? ''}</Text>
         {item.kind === 'ACTION_PROPOSAL' && item.openReason === 'action_unanswered' && !mine ? (
           <View style={styles.chips}>
-            <Pressable testID={`telegraph-layer-confirm-${item.messageId}`} accessibilityRole="button" accessibilityLabel="Confirm" onPress={() => void answer(item.messageId, 'CONFIRMED')} style={styles.chip}>
-              <Text style={styles.chipText}>Confirm</Text>
-            </Pressable>
-            <Pressable testID={`telegraph-layer-decline-${item.messageId}`} accessibilityRole="button" accessibilityLabel="Decline" onPress={() => void answer(item.messageId, 'DECLINED')} style={styles.chip}>
-              <Text style={styles.chipText}>Decline</Text>
-            </Pressable>
+            <StripChip on testID={`telegraph-layer-confirm-${item.messageId}`} accessibilityLabel="Confirm" label="Confirm" onPress={() => void answer(item.messageId, 'CONFIRMED')} />
+            <StripChip raised testID={`telegraph-layer-decline-${item.messageId}`} accessibilityLabel="Decline" label="Decline" onPress={() => void answer(item.messageId, 'DECLINED')} />
           </View>
         ) : null}
+        {endIt}
       </View>
     );
   };
@@ -238,14 +251,14 @@ export function SemanticLayersStrip({
   return (
     <View style={styles.wrap} testID="telegraph-semantic-layers">
       {now.length > 0 ? (
-        <View testID="telegraph-layer-now">
-          <Text style={styles.label}>NOW</Text>
+        <View testID="telegraph-layer-now" style={styles.layer}>
+          <Text style={styles.label}>Now</Text>
           {now.map(draw)}
         </View>
       ) : null}
       {plan.length > 0 ? (
-        <View testID="telegraph-layer-plan">
-          <Text style={styles.label}>OPEN</Text>
+        <View testID="telegraph-layer-plan" style={styles.layer}>
+          <Text style={styles.label}>Open</Text>
           {plan.map(draw)}
         </View>
       ) : null}
@@ -254,26 +267,37 @@ export function SemanticLayersStrip({
   );
 }
 
+/**
+ * The person's own timed location, which still runs. Its message is out of the stream, and so out of reach of its menu,
+ * or is not loaded here at all, after many newer ones. Then the strip's own item says what it is and when it ends.
+ */
+function ownShare(item: LayerItemView, m: LayerMessage | undefined, mine: boolean): RunningShare | null {
+  if (!mine || item.nowReason !== 'location_scope') return null;
+  const said = (m ? parseKindEnvelope(m.msgType ?? null, m.body ?? null)?.payload : { label: item.title, expiresAt: item.expiresAt }) as { label?: unknown; expiresAt?: unknown } | null | undefined;
+  if (typeof said?.expiresAt !== 'string' || !(Date.parse(said.expiresAt) > Date.now())) return null;
+  return { id: item.messageId, label: typeof said.label === 'string' ? said.label : 'Location', expiresAt: said.expiresAt };
+}
+
 function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({
-    wrap: {
-      backgroundColor: p.surfaceRaised,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: p.hairline,
-      paddingHorizontal: space.lg,
-      paddingVertical: space.sm,
-      gap: 6,
-    },
-    label: { ...t.small, color: p.mute, letterSpacing: 0.6, fontWeight: '700' },
-    row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-    word: { ...t.small, color: p.operational, fontWeight: '700' },
-    sender: { ...t.small, color: p.recvText, fontWeight: '700' },
-    title: { ...t.small, color: p.recvText, flexShrink: 1 },
-    chips: { flexDirection: 'row', gap: 6 },
-    chip: { paddingHorizontal: space.md, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: p.chipFill, alignSelf: 'flex-start' },
-    chipText: { ...t.small, color: p.recvText },
-    error: { ...t.small, color: p.mute },
+    wrap: { ...makeStripLook(p).panel, paddingVertical: 13, gap: 12 },
+    layer: { gap: 10 },
+    label: { ...say.label, fontWeight: '800', color: p.recvText },
+    row: { gap: 2 },
+    word: { ...say.small, fontWeight: '700', color: p.operational },
+    sender: { ...say.small, color: p.mute },
+    title: { ...say.label, fontWeight: '700', color: p.recvText },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+    error: { ...say.small, color: p.danger },
   });
 }
 
 export default SemanticLayersStrip;
+
+function EndIt({ share, styles, ended }: { share: RunningShare; styles: ReturnType<typeof makeStyles>; ended: () => void }) {
+  return (
+    <View style={styles.chips}>
+      <StripChip raised testID={`telegraph-layer-end-${share.id}`} accessibilityLabel="End it" label="End it" onPress={() => askToEndShare(share, ended)} />
+    </View>
+  );
+}

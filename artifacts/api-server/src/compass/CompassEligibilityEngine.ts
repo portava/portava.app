@@ -25,7 +25,7 @@
  * All flag lookups use pre-loaded flags (passed by pipeline to avoid N DB calls).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CompassItem, CompassProfile, CompassContext } from "./types.js";
+import type { CompassItem, CompassProfile, CompassContext } from "./types.js"; import { cityNotLaunched, countryNotLaunched } from "./CompassLaunchRegions.js";
 
 export interface EligibilityResult {
   eligible: boolean;
@@ -72,20 +72,20 @@ function checkEligibility(
   // explicit COMPASS_COUNTRY_<COUNTRY>_ENABLED flag set to true.
   // Unlike the Safety Filter's launch control, this check is ELIGIBILITY-level
   // (fail-open) and driven by a separate flag key.
-  if (preloadedFlags["COMPASS_COUNTRY_LAUNCH_REQUIRED"] && item.country) {
-    const countryKey = `COMPASS_COUNTRY_${item.country.toUpperCase().replace(/\s+/g, "_")}_ENABLED`;
-    if (countryKey in preloadedFlags && !preloadedFlags[countryKey]) {
-      return ineligible("country_not_in_launch");
-    }
+  // Both region rules are in CompassLaunchRegions.ts, which a feed that was
+  // kept and the cards on a screen ask as well, so that what this gate would
+  // refuse now does not stay in view. An item without a switch for its region
+  // passes here: only a switch that is off holds it back.
+  if (countryNotLaunched(preloadedFlags, item)) {
+    return ineligible("country_not_in_launch");
   }
 
   // 5. City-level launch gate.
-  // When COMPASS_CITY_LAUNCH_REQUIRED is true, item city must have its own flag enabled.
-  if (preloadedFlags["COMPASS_CITY_LAUNCH_REQUIRED"] && item.city) {
-    const cityKey = `COMPASS_CITY_${item.city.toUpperCase().replace(/\s+/g, "_")}_ENABLED`;
-    if (cityKey in preloadedFlags && !preloadedFlags[cityKey]) {
-      return ineligible("city_not_in_launch");
-    }
+  // When COMPASS_CITY_LAUNCH_REQUIRED is true, an item whose city has its own flag
+  // needs that flag to be on. A city without a flag passes, as a country does, and
+  // so does an item that names no city, such as a Buddy.
+  if (cityNotLaunched(preloadedFlags, item)) {
+    return ineligible("city_not_in_launch");
   }
 
   // 6. Verification required (item-level, e.g. verified-only buddy events)

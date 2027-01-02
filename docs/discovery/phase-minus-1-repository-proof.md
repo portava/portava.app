@@ -43,7 +43,7 @@ plainly rather than leaving implied.** Discovery serves OSM/Overpass places and
 (`_compassCandidateCache`) stores media bytes or signed URLs — the only media
 field on a `DiscoveryPlace` is `headerImageUrl`, and the ranking path reads it
 only as a **boolean** (`hasMedia: !!(p.headerImageUrl)`,
-`routes/discovery.ts:1351`, and a completeness weight at `:1361`). Revoking
+`routes/discovery.ts:1330`, and a completeness weight at `:1340`). Revoking
 anonymous read on `post-media` therefore cannot change discovery ordering,
 discovery cache contents, or discovery cache keys. The two subsystems touch only
 where a place carries a header image for **display**, and that is a rendering
@@ -61,8 +61,8 @@ corrected, but not as part of P1.
 
 ### 1a. The six serve points of `GET /discovery` — CONFIRMED
 
-`GET /discovery` is defined at `routes/discovery.ts:890`. It has exactly **six**
-paths that return candidate places to a user:
+The `GET /discovery` handler is at `artifacts/api-server/src/routes/discovery.ts:1538#router.get("/discovery"`.
+At `93523f4fb` we found **six** paths that returned candidate places to a user.
 
 | # | Serve point | Line | What serves it | Writes `rank_events`? | Runs a ranker **in this request**? | Where the order came from |
 |---|---|---|---|---|---|---|
@@ -110,8 +110,8 @@ content at HEAD and **none of them ranks or logs**:
 
 | Route | Line | Ranks? | Logs `rank_events`? | Uses Cache A? |
 |---|---|---|---|---|
-| `GET /discovery/feed` | `routes/discovery.ts:1560` | **No** | **No** | **No** — calls `queryOverpass` directly (`:1640`) |
-| `GET /discovery/counts` | `routes/discovery.ts:1503` | No | No | **Writes it** — see §1e |
+| `GET /discovery/feed` | `routes/discovery.ts:1539` | **No** | **No** | **No** — calls `queryOverpass` directly (`:1619`) |
+| `GET /discovery/counts` | `routes/discovery.ts:1482` | No | No | **Writes it** — see §1e |
 | `GET /discovery/search` | `lib/inputAssistance/searchCandidates.ts:1311` | **No** | **No** | No |
 | `GET /discovery/suggest` | `lib/inputAssistance/searchCandidates.ts:1597` | **No** | **No** | No |
 
@@ -125,7 +125,7 @@ logs.**
 
 ### 1e. `/discovery/counts` writes the cache that `/discovery` serves from
 
-`routes/discovery.ts:1533` — `if (enriched.length > 0) cache.set(k, { places:
+`routes/discovery.ts:1512` — `if (enriched.length > 0) cache.set(k, { places:
 enriched, cachedAt: Date.now() })` — uses the **same `cacheKey(destination, cat,
 radiusKm)`** as the main route. A category-count request therefore **primes
 Cache A**, and the next `GET /discovery?category=for_you` for that city serves
@@ -136,15 +136,15 @@ invisible to any database query.
 
 ### 1f. Dead code found: `scoreWithContext` is unreachable
 
-`routes/discovery.ts:1423` reads `ranked = discoveryCtx ? scoreWithContext(places,
-discoveryCtx) : places`. It sits in the `else` branch of `if (callerUserId)`
-(`:1288`). But `discoveryCtx` is assigned only at `:942`, inside `if
-(authData?.user)`, which also sets `callerUserId` at `:925`. So `discoveryCtx !==
-null` **implies** `callerUserId !== null`, and in the `else` branch `discoveryCtx`
-is always `null`.
+In the cold-fetch path, `artifacts/api-server/src/routes/discovery.ts:2266#if (callerUserId)` selects the
+signed-in branch. The other branch calls `scoreWithContext` only if `discoveryCtx` is set
+(`artifacts/api-server/src/routes/discovery.ts:2275#ranked = discoveryCtx ? scoreWithContext(places, discoveryCtx) : places`).
+The route sets the caller ID (`artifacts/api-server/src/routes/discovery.ts:1573#callerUserId = authData.user.id`)
+before it builds the context (`artifacts/api-server/src/routes/discovery.ts:1590#discoveryCtx = await buildDiscoveryContext`).
+An anonymous request therefore keeps the existing order.
 
-**`scoreWithContext` (defined at `:817`) never runs from this route.** The
-unauthenticated cold-fetch serve is completely unranked. This is not a P1
+**The anonymous branch never calls `scoreWithContext`**
+(`artifacts/api-server/src/routes/discovery.ts:1450#function scoreWithContext`). This is not a P1
 deliverable, but it means "the legacy path" has no anonymous ranking behaviour to
 preserve or compare against.
 
@@ -163,9 +163,9 @@ findings the claim does not contain.**
 
 | Property | Evidence |
 |---|---|
-| L1 = in-memory `Map` | `const cache = new Map<string, CacheEntry>()` — `routes/discovery.ts:144` |
+| L1 = in-memory `Map` | `const cache = new Map<string, CacheEntry>()` — `routes/discovery.ts:145` |
 | L2 = `discovery_cache` table | `lib/discoveryPersistentCache.ts:55` (read), `:100` (upsert, `onConflict: "cache_key"`) |
-| Key is **user-independent** | `cacheKey(dest, cat, radius)` = `` `${dest.toLowerCase().trim()}:${cat}:${radius}` `` — `routes/discovery.ts:159-161`; call site `const key = cacheKey(destination, category, radiusKm)` at `:1016`. **No `callerUserId` term.** |
+| Key is **user-independent** | `cacheKey(dest, cat, radius)` = `` `${dest.toLowerCase().trim()}:${cat}:${radius}` `` — `routes/discovery.ts:160-162`; call site `const key = cacheKey(destination, category, radiusKm)` at `:995`. **No `callerUserId` term.** |
 | Stores **raw pre-ranking** candidates | `cache.set(key, { places: enrichedOsm, ... })` at `:1204`; `enrichedOsm` is Overpass output plus saved-counts (`:1185`), assembled **before** any ranker |
 | **Never ranks** | `serveCachedPlaces` (`:1089-1110`) does `mergeAndDedup` → `applyFilters` → `slice`. `applyFilters` (`:1028`) applies openNow/minRating/age filters and the plain `sortBy` comparators (`:1053-1071`). No ranker. |
 | TTL | 2 h (`PLACE_TTL_MS`, `lib/discoveryPersistentCache.ts:19`) |
@@ -174,11 +174,11 @@ findings the claim does not contain.**
 
 | Property | Evidence |
 |---|---|
-| `_compassCandidateCache` | `routes/discovery.ts:153` |
-| **Per-user** key | `` `${userId}:${destination}:r${radiusKm}:s${sortBy}` `` — `:155-157` |
-| Stores **post-ranking** order | written at `:1263` from `compassRanked`, built at `:1248` from `scored` = `rankItemsForDiscovery(...)` output (`:1242`) |
-| **Features discarded** | `:1248-1258` maps each scored result back through `placeById` to the plain `DiscoveryPlace`. The score and every feature on `r` are dropped; **only the array order survives.** |
-| TTL | 10 min (`COMPASS_CANDIDATE_CACHE_TTL_MS`, `:152`) |
+| `_compassCandidateCache` | `artifacts/api-server/src/routes/discovery.ts:286#const _compassCandidateCache = new Map` |
+| **Per-user** key | Includes user, destination, radius, sort and search centre (`artifacts/api-server/src/routes/discovery.ts:299#function compassCandidateCacheKey`). |
+| Stores **post-ranking** order | `artifacts/api-server/src/routes/discovery.ts:2161#const scored = await rankItemsForDiscovery` supplies the results mapped to places at `artifacts/api-server/src/routes/discovery.ts:2184#const compassRanked: DiscoveryPlace[] = scored.map`. |
+| **Features discarded at `93523f4fb`** | The original mapping retained only order. The cache now also stores the rank version and provenance by ID alongside the ranked places (`artifacts/api-server/src/routes/discovery.ts:2200#places: compassRanked`, `artifacts/api-server/src/routes/discovery.ts:2201#rankVersion: CURRENT_RANK_VERSION`, `artifacts/api-server/src/routes/discovery.ts:2202#provenanceById: cProvenanceById`). |
+| TTL | `artifacts/api-server/src/routes/discovery.ts:273#const COMPASS_CANDIDATE_CACHE_TTL_MS = CACHE_B_TTL_MS` |
 | In-process only | no table behind it |
 
 ### 2c. Finding the claim does not contain: **the fork is not a fork — A gates B**
@@ -301,7 +301,7 @@ containing **only** `COMPASS_`-prefixed rows; `isEnabled` (`:51-54`) then reads
 A flag named `DISCOVERY_ENGINE_MODE` read through `isEnabled` returns **`false`
 with no error, no warning and no log line**, however the row is set — and the
 30-second TTL cache (`:9`, `:42-47`) means it stays false without a further
-query. `routes/discovery.ts:35` imports `isEnabled` from exactly this module and
+query. `routes/discovery.ts:36` imports `isEnabled` from exactly this module and
 uses it at `:1215` for `COMPASS_V1_RULE_BASED_ENABLED`, which works only because
 that name carries the prefix.
 

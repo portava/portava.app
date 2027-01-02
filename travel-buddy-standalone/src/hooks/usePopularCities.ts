@@ -33,8 +33,8 @@ async function fetchPopular(lat?: number | null, lng?: number | null, limit = 12
 
   const params = new URLSearchParams({ limit: String(limit) });
   if (lat != null && lng != null) {
-    params.set('lat', String(lat));
-    params.set('lng', String(lng));
+    params.set('lat', String(Math.round(lat * 100) / 100)); // where the phone is: about 1 km is enough
+    params.set('lng', String(Math.round(lng * 100) / 100));
   }
 
   const promise = fetch(`${apiBase()}/api/locations/popular?${params}`)

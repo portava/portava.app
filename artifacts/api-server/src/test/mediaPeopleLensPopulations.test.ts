@@ -162,7 +162,7 @@ function baseData(extra: Dataset = {}): Dataset {
     user_follows: [],
     trip_members: [],
     trips: [],
-    shared_moment_memberships: [],
+    shared_moment_memberships: [], shared_moments: [{ id: MOMENT_1, owner_id: MOMENT_PAL, status: "active" }], // no membership exists without its moment
     feature_flags: [],
     ...extra,
   };
@@ -188,6 +188,19 @@ describe("MD216 — loadPeopleAffinities resolves the two missing §27 populatio
     const aff = await loadPeopleAffinities(sc, VIEWER);
     assert.deepEqual([...aff.tripCrewIds], [CREW]);
     assert.equal(aff.tripCrewIds.has(VIEWER), false, "the viewer is not their own crew");
+  });
+
+  it("withholds trip affinity on either record-only membership and keeps independent moments", async () => {
+    for (const restricted of [VIEWER, CREW]) {
+      const sc = makeSc(baseData({
+        trip_members: CREW_MEMBERSHIPS.map(m => m.user_id === restricted
+          ? { ...m, permissions: {access:"retained_record_only"} } : m),
+        shared_moment_memberships: MOMENT_MEMBERSHIPS,
+      }));
+      const aff = await loadPeopleAffinities(sc, VIEWER);
+      assert.deepEqual([...aff.tripCrewIds], []);
+      assert.deepEqual([...aff.sharedMomentIds], [MOMENT_PAL]);
+    }
   });
 
   it("names the viewer's Shared Moment participants, excluding the viewer", async () => {

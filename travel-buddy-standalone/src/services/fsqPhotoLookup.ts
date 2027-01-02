@@ -8,21 +8,24 @@
  * Access-Control-Allow-Origin headers, so the preflight OPTIONS check is
  * blocked on the web build).
  *
- * Results are cached in memory (24 h TTL) so the same place is only fetched
- * once per app session. Failures are silent — callers fall back to
+ * A photo, and the answer that a place has none, are kept in memory for 24 h.
+ * A lookup that failed is asked again sooner (photoMissKeptMs). Failures are silent — callers fall back to
  * category artwork.
  *
  * ATTRIBUTION: any surface showing FSQ photos must display "Powered by
  * Foursquare" (FSQ API license requirement).
  */
 
-import { reportPhotoLookupResult } from './photoProviderOutage.ts';
+import { reportPhotoLookupResult, photoMissKeptMs, PHOTO_KEEP_MS } from './photoProviderOutage.ts';
+import { placePhotoUrl } from '../lib/placePhotoUrl.ts';
+import { requestDeadline } from '../lib/requestDeadline.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
-const TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+/** The server gives its providers up to 7.5 s; ending sooner would drop an answer that was already paid for. */
+const LOOKUP_DEADLINE_MS = 9_000;
 
-interface CacheEntry { url: string | null; ts: number }
+interface CacheEntry { url: string | null; ts: number; keepMs: number }
 const photoCache = new Map<string, CacheEntry>();
 
 /**
@@ -67,14 +70,21 @@ export async function lookupFsqPhoto(
   const cKey = cacheKey(name, resolvedLat, resolvedLng, placeKey);
 
   const cached = photoCache.get(cKey);
-  if (cached && Date.now() - cached.ts < TTL_MS) return cached.url;
+  if (cached && Date.now() - cached.ts < cached.keepMs) return cached.url;
 
   // Return the existing in-flight promise so concurrent callers for the same
   // venue share one proxy request instead of double-billing the API quota.
   const existing = inFlightPhotos.get(cKey);
   if (existing) return existing;
 
+  const missed = (reason: string | null | undefined): null => {
+    reportPhotoLookupResult('foursquare', reason);
+    photoCache.set(cKey, { url: null, ts: Date.now(), keepMs: photoMissKeptMs(reason) });
+    return null;
+  };
+
   const request = (async (): Promise<string | null> => {
+    const deadline = requestDeadline(LOOKUP_DEADLINE_MS);
     try {
       const params = new URLSearchParams({ name: name.trim() });
       if (resolvedLat != null && resolvedLng != null) {
@@ -86,32 +96,27 @@ export async function lookupFsqPhoto(
       // Optional on purpose: without it the route behaves exactly as before.
       if (placeKey) params.set('placeKey', placeKey);
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`${apiBase()}/api/places/fsq-photo?${params}`, { signal: controller.signal });
-      clearTimeout(timer);
+      const base = apiBase();
+      const res = await deadline.wait(() => fetch(`${base}/api/places/fsq-photo?${params}`, { signal: deadline.signal }));
 
       if (!res.ok) {
         // The proxy itself is unreachable or erroring. That is an outage, not
         // evidence this place has no photo.
-        reportPhotoLookupResult('foursquare', 'proxy_http_error');
-        photoCache.set(cKey, { url: null, ts: Date.now() });
-        return null;
+        return missed('proxy_http_error');
       }
 
-      const body = (await res.json()) as { photoUrl?: string | null; reason?: string | null };
-      const photoUrl = typeof body.photoUrl === 'string' ? body.photoUrl : null;
+      const body = (await deadline.wait(() => res.json())) as { photoUrl?: string | null; reason?: string | null };
+      const photoUrl = placePhotoUrl(body.photoUrl, base);
       // The server computes `reason` on every failure path precisely so this
       // distinction survives. Reading only `photoUrl` is what made a dead
       // provider indistinguishable from a photoless place.
-      if (!photoUrl) reportPhotoLookupResult('foursquare', body.reason);
-      photoCache.set(cKey, { url: photoUrl, ts: Date.now() });
+      if (!photoUrl) return missed(body.reason);
+      photoCache.set(cKey, { url: photoUrl, ts: Date.now(), keepMs: PHOTO_KEEP_MS });
       return photoUrl;
     } catch {
-      reportPhotoLookupResult('foursquare', 'proxy_unreachable');
-      photoCache.set(cKey, { url: null, ts: Date.now() });
-      return null;
+      return missed('proxy_unreachable');
     } finally {
+      deadline.dispose();
       inFlightPhotos.delete(cKey);
     }
   })();

@@ -19,8 +19,7 @@
  * neutral state and says "showing last update, not live" (§39 / §46.2).
  */
 import React, { useCallback, useMemo } from 'react';
-import { ScrollView, Text, StyleSheet } from 'react-native';
-import { color, space } from '../../../theme/tokens.ts';
+import { ScrollView, View } from 'react-native';
 import type { MediaProjection } from '../types/media.ts';
 import type { MediaTimelineProjection } from '../types/mediaTimeline.ts';
 import { fetchTimeline, isTimelineEmpty, mapTimeline } from '../services/mediaProjection.ts';
@@ -29,6 +28,7 @@ import { MediaTimeRail } from '../components/MediaTimeRail.tsx';
 import { earlierPerspectives } from '../state/timeBands.ts';
 import { PerspectiveMosaic } from '../components/PerspectiveMosaic.tsx';
 import { LensStateView } from '../components/LensStateView.tsx';
+import { PageHead, PartHead, kit } from '../components/worldKit.tsx';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,52 +61,30 @@ export function MediaTimelineScreen({ placeId = null, label = null, onOpenMedia 
 
   if (timeline && (state.status === 'ready' || state.status === 'empty' || state.status === 'revalidating')) {
     return (
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} testID="media-timeline-screen">
-        <Text style={styles.title}>{label ? `${label} · over time` : 'Right now, and what’s likely next'}</Text>
+      <ScrollView contentContainerStyle={kit.page} showsVerticalScrollIndicator={false} testID="media-timeline-screen">
+        <PageHead title={label ? `${label} over time` : 'Right now and next'} label={label ? `${label} · over time` : 'Right now, and what’s likely next'} max={64}
+          line="Earlier and Now show what people saw. Typical is how it usually is. Likely next is a forecast, so it is not certain." />
         <MediaTimeRail bands={timeline.bands} stale={stale} />
-        <Text style={styles.note}>
-          Earlier and Now are observed. Typical is a historical pattern; Likely next is a forecast —
-          shown as “Likely” with its confidence, never presented as fact (§17).
-        </Text>
         {earlier.length > 0 ? (
-          <>
-            <Text style={styles.heading}>Earlier perspectives</Text>
+          <View>
+            <PartHead title="Earlier perspectives" />
             <PerspectiveMosaic media={earlier} onOpen={onOpenMedia} />
-          </>
+          </View>
         ) : null}
       </ScrollView>
     );
   }
   return (
     <LensStateView
+      shape="rows"
       status={state.status === 'idle' ? 'loading' : state.status}
-      title="No timeline yet"
+      title={state.status === 'error' ? undefined : 'No timeline yet'}
       message={
-        scopedPlace
-          ? 'Earlier, Now, Typical and Likely-Next fill in as this place gathers perspectives and intelligence.'
+        state.status === 'error' ? undefined : scopedPlace
+          ? 'Earlier, Now, Typical and Likely-Next fill in as people share perspectives from this place.'
           : 'As perspectives are shared around you, the Earlier / Now rail fills in here.'
       }
       onRetry={reload}
     />
   );
 }
-
-const styles = StyleSheet.create({
-  content: { paddingVertical: space.xl, gap: space.lg, paddingBottom: space.xxxl },
-  title: {
-    color: color.onInk,
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    paddingHorizontal: space.lg,
-  },
-  note: { color: color.onInkMute, fontSize: 12, lineHeight: 18, paddingHorizontal: space.lg },
-  heading: {
-    color: color.onInkMute,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    paddingHorizontal: space.lg,
-  },
-});

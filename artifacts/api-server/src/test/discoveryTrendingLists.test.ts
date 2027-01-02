@@ -193,7 +193,7 @@ describe("L-A — both flags, fail-closed; signed-in; bounded input", () => {
 describe("L-B — closed shapes", () => {
   it("L-B1. no number anywhere, only known keys, and none of the words a score would need", async () => {
     const allowed = new Set(["destination", "items", "unavailable", "readingProvenance", "computedAt", "window", "start", "end", "modelVersion",
-      "featureVersion", "placeId", "state", "reason", "code", "text", "driver", "lifecycle", "basis", "areas", "area", "trails", "trailId", "trailsUnavailable"]);
+      "featureVersion", "placeId", "state", "reason", "code", "text", "driver", "lifecycle", "basis", "areas", "area", "trails", "trailId", "trailsUnavailable", "feedback", "category", "hashtags"]);
     for (const a of ACTIONS) {
       withDb();
       const r = await get(a, "lisbon");
@@ -239,10 +239,20 @@ describe("L-D — only gains, only above the floor, in the decided order", () =>
     assert.equal(t.reason.text, "Frequently added to trips in the last couple of days.");
     assert.equal(t.reason.driver, "trend_driver_trip_adds");
     assert.equal(t.lifecycle, "growing");
+    for (const a of ["places", "for-you", "emerging"] as const) for (const i of (await get(a, "lisbon")).body.items)
+      assert.deepEqual(i.feedback, { category: i.placeId === `db/${pid(14)}` ? "nightlife" : "cafe", hashtags: [] }, "what its card can hide");
   });
 });
 
 describe("L-E — what a list may name, for this viewer", () => {
+  it("L-E0. one's own place offers nothing to hide, because it is never left out", async () => {
+    const own = SEED(); own["discovery_places"]!.find((row: any) => row.id === pid(3))!.submitted_by = USER;
+    assert.deepEqual([...(await eligibleListPlaces(makeDb(own), USER, [`db/${pid(1)}`, `db/${pid(3)}`]))!.values()].map((place) => place.own), [false, true]);
+    withDb(own);
+    const cards = (await get("places", "lisbon")).body.items.filter((i: any) => [pid(1), pid(3)].includes(i.placeId.slice(3)));
+    assert.deepEqual(Object.fromEntries(cards.map((i: any) => [i.placeId.slice(3), "feedback" in i])), { [pid(1)]: true, [pid(3)]: false }, "one's own place offers nothing to hide");
+  });
+
   it("L-E1. a pending place, a blocked author, an author not in good standing and a place in a protected zone are not named", async () => {
     const s = SEED();
     s["protected_zones"] = [{ id: "z1", category: "shelter", action: "suppress", shape: "circle", center_lat: 38.80, center_lng: -9.20, radius_meters: 200, active: true }];
@@ -684,5 +694,152 @@ describe("L-I — the explanation of a v2 run", () => {
   it("L-I3. an unknown driver or lifecycle value in a row is not served", () => {
     const t = explain(row({ driver: "bribes", lifecycle_state: "viral" }), [])!;
     assert.deepEqual(t, { state: "trending", reason: { code: "trend_accelerating", text: "Picking up across independent groups in the last couple of days." } });
+  });
+});
+
+// The lists apply the author policy of GET /discovery (census-discovery §47),
+// and mutes are part of it. Appended at the foot: the census cites lines above.
+describe("L-M — a list leaves out places added by somebody the viewer muted", () => {
+  const MUTED = "11111111-1111-4111-8111-1111111111c1";
+  const TRAIL = "44444444-4444-4444-8444-444444444451";
+  /** Places 1 (emerging), 3 (trending) and 20 (the Trail's only member) are by MUTED; only USER muted them. */
+  function mutedSeed(): Record<string, Row[]> {
+    const s = SEED();
+    s["profiles"]!.push({ id: MUTED, account_status: "active" });
+    s["user_mutes"] = [{ muter_id: USER, muted_id: MUTED }];
+    s["discovery_places"] = [...s["discovery_places"]!, dp(20)].map((p) => ([pid(1), pid(3), pid(20)].includes(p["id"]) ? { ...p, submitted_by: MUTED } : p));
+    s["trails"] = [{ id: TRAIL, destination: "lisbon", review_state: "approved", lifecycle_status: "active" }];
+    s["content_trails"] = [{ trail_id: TRAIL, source_type: "place", source_id: pid(20) }];
+    s["rank_events"] = [
+      ...Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, user_id: `v${i % K}`, item_id: `db/${pid(20)}`, surface: "discovery", outcome: "impression", served_at: iso(3_600_000 + i * 60_000), outcome_at: null })),
+      ...Array.from({ length: 4 }, (_, i) => ({ id: `s${i}`, user_id: `v${i}`, item_id: pid(20), surface: "discovery", outcome: "save", served_at: iso(7_300_000 + i * 900_000), outcome_at: iso(7_200_000 + i * 900_000) })),
+    ];
+    return s;
+  }
+
+  it("L-M1. each list leaves them out for the viewer who muted, and only for that viewer", async () => {
+    withDb(mutedSeed());
+    for (const [action, n] of [["places", 3], ["for-you", 3], ["emerging", 1]] as const) {
+      const mine = await get(action, "lisbon"), theirs = await get(action, "lisbon", OK_AUTHOR), again = await get(action, "lisbon");
+      assert.equal(mine.status, 200, mine.text);
+      assert.ok(!ids(mine.body).includes(`db/${pid(n)}`), `${action}: a muted person's place was named`);
+      assert.ok(ids(theirs.body).includes(`db/${pid(n)}`), `${action}: one viewer's mute reached another viewer`);
+      assert.deepEqual(ids(again.body), ids(mine.body), action);
+    }
+    assert.ok(ids((await get("places", "lisbon")).body).includes(`db/${pid(2)}`), "a place of somebody not muted stays");
+  });
+
+  it("L-M2. a muted person's place is not counted into an emerging Trail", async () => {
+    withDb(mutedSeed());
+    assert.deepEqual((await get("emerging", "lisbon")).body.trails, []);
+    assert.deepEqual((await get("emerging", "lisbon", OK_AUTHOR)).body.trails.map((t: any) => t.trailId), [TRAIL], "control");
+  });
+
+  it("L-M3. an unreadable mute list is a 503, never a list without the rule", async () => {
+    for (const action of ["places", "for-you", "emerging"]) {
+      withDb(mutedSeed(), { erroring: ["user_mutes"] });
+      const r = await get(action, "lisbon");
+      assert.equal(r.status, 503, `${action}: ${r.text}`);
+      assert.equal(r.body.reason, "eligibility_read_failed", action);
+    }
+  });
+});
+
+// The owner's answer of 2027-01-01: what somebody sent away for good, on a card of
+// Discovery or in the menu of Compass, is not in their trending lists either.
+// Which rows are one place is lib/discoverySentAway.ts; here: that every list asks.
+describe("L-S — a list leaves out the places that the viewer sent away", () => {
+  const TRAIL = "44444444-4444-4444-8444-444444444461", REGISTRY = pid(40);
+  const inDiscovery = (id: string): Row => ({ id: `gone:${id}`, user_id: USER, item_id: id, surface: "discovery", outcome: "dismiss", served_at: iso(1_000), outcome_at: iso(1_000) });
+  const inCompass = (...ignored: string[]): Row => ({ user_id: USER, ignored_item_ids: ignored });
+  const registryRow = (over: Row = {}): Row => ({ id: REGISTRY, name: "Registry row", status: "active", latitude: 38.71, longitude: -9.13, primary_category: "cafe", merged_into_place_id: null, moderation_status: "visible", city: "Lisbon", ...over });
+  const pick = (s: Record<string, Row[]>, n: number, over: Row) => { s["discovery_places"] = s["discovery_places"]!.map((p) => (p["id"] === pid(n) ? { ...p, city: "Lisbon", ...over } : p)); };
+  /** Place 20 is the only member of the Trail, and it emerged. */
+  function withTrail(s: Record<string, Row[]>) {
+    s["discovery_places"]!.push(dp(20));
+    s["trails"] = [{ id: TRAIL, destination: "lisbon", review_state: "approved", lifecycle_status: "active" }];
+    s["content_trails"] = [{ trail_id: TRAIL, source_type: "place", source_id: pid(20) }];
+    s["rank_events"]!.push(
+      ...Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, user_id: `v${i % K}`, item_id: `db/${pid(20)}`, surface: "discovery", outcome: "impression", served_at: iso(3_600_000 + i * 60_000), outcome_at: null })),
+      ...Array.from({ length: 4 }, (_, i) => ({ id: `s${i}`, user_id: `v${i}`, item_id: pid(20), surface: "discovery", outcome: "save", served_at: iso(7_300_000 + i * 900_000), outcome_at: iso(7_200_000 + i * 900_000) })),
+    );
+  }
+  const WAYS: Array<[string, (s: Record<string, Row[]>, n: number) => void]> = [
+    ["on a card of Discovery", (s, n) => { s["rank_events"]!.push(inDiscovery(`db/${pid(n)}`)); }],
+    ["in the menu of Compass", (s, n) => { s["compass_user_preferences"] = [inCompass(`place:${pid(n)}`)]; }],
+    ["as the row of the map data that it is linked to", (s, n) => { pick(s, n, { osm_id: "node/77" }); s["rank_events"]!.push(inDiscovery("node/77")); }],
+    ["as the row of the registry that it is linked to", (s, n) => { pick(s, n, { canonical_location_id: REGISTRY }); s["places"] = [registryRow()]; s["compass_user_preferences"] = [inCompass(`place:${REGISTRY}`)]; }],
+    ["as the row of the registry with its name, at its spot", (s, n) => { s["places"] = [registryRow({ name: `Place ${n}` })]; s["compass_user_preferences"] = [inCompass(`place:${REGISTRY}`)]; }],
+  ];
+
+  for (const [way, sendAway] of WAYS) {
+    it(`L-S1. sent away ${way}: gone from each list, for that viewer only`, async () => {
+      for (const [action, n] of [["places", 3], ["for-you", 3], ["emerging", 1]] as const) {
+        const before = SEED(), seed = SEED();
+        withDb(before);
+        const all = ids((await get(action, "lisbon")).body), others = ids((await get(action, "lisbon", OK_AUTHOR)).body);
+        assert.ok(all.includes(`db/${pid(n)}`), `${action}: control`);
+        sendAway(seed, n);
+        withDb(seed);
+        const mine = await get(action, "lisbon"), theirs = await get(action, "lisbon", OK_AUTHOR);
+        assert.equal(mine.status, 200, mine.text);
+        assert.deepEqual(ids(mine.body), all.filter((id: string) => id !== `db/${pid(n)}`), `${action}: only that one, and the order stays`);
+        assert.ok(others.includes(`db/${pid(n)}`), `${action}: control`);
+        assert.deepEqual(ids(theirs.body), others, `${action}: one viewer's dismissal reached another viewer`);
+      }
+    });
+  }
+
+  it("L-S2. a row of the registry is gone as well, and another place with the same name farther away stays", async () => {
+    const seed = SEED();
+    seed["places"] = [registryRow({ name: "Place 3", latitude: 38.72 }), registryRow({ id: pid(41) })];
+    seed["place_momentum"]!.push(pm(41, "trending", 6.0));
+    seed["compass_user_preferences"] = [inCompass(`place:${REGISTRY}`, `place:${pid(41)}`)];
+    withDb(seed);
+    const mine = ids((await get("places", "lisbon")).body), theirs = ids((await get("places", "lisbon", OK_AUTHOR)).body);
+    assert.ok(theirs.includes(`db/${pid(41)}`), "control");
+    assert.ok(!mine.includes(`db/${pid(41)}`), "a row of the registry");
+    assert.ok(mine.includes(`db/${pid(3)}`), "a kilometer away it is another place");
+  });
+
+  it("L-S2b. by its name: a pick stands for the row of the registry too, and a park reaches farther than a café", async () => {
+    const seed = SEED();
+    seed["places"] = [registryRow({ id: pid(41) }), registryRow({ name: "Place 3", latitude: 38.7118, primary_category: null }), registryRow({ id: pid(42), name: "Place 2", latitude: 38.7118, primary_category: null })];
+    seed["place_momentum"]!.push(pm(41, "trending", 6.0));
+    seed["discovery_places"]!.push(dp(50, { name: "Registry row", city: "Lisbon" }));
+    pick(seed, 3, { place_type: "park", category: "anything" });
+    seed["rank_events"]!.push(inDiscovery(`db/${pid(50)}`));
+    seed["compass_user_preferences"] = [inCompass(`place:${REGISTRY}`, `place:${pid(42)}`)];
+    withDb(seed);
+    const mine = ids((await get("places", "lisbon")).body), theirs = ids((await get("places", "lisbon", OK_AUTHOR)).body);
+    for (const n of [41, 3, 2]) assert.ok(theirs.includes(`db/${pid(n)}`), `control ${n}`);
+    assert.ok(!mine.includes(`db/${pid(41)}`), "the pick was sent away, the row of the registry trends");
+    assert.ok(!mine.includes(`db/${pid(3)}`), "200 meters, and the type of the pick says that it is a park");
+    assert.ok(mine.includes(`db/${pid(2)}`), "200 meters, and a café: another one");
+  });
+
+  it("L-S3. it is not counted into an emerging Trail", async () => {
+    const seed = SEED();
+    withTrail(seed);
+    seed["rank_events"]!.push(inDiscovery(`db/${pid(20)}`));
+    withDb(seed);
+    assert.deepEqual((await get("emerging", "lisbon")).body.trails, []);
+    assert.deepEqual((await get("emerging", "lisbon", OK_AUTHOR)).body.trails.map((t: any) => t.trailId), [TRAIL], "control");
+  });
+
+  it("L-S4. what was sent away cannot be read: a 503, never a list without the rule", async () => {
+    for (const action of ["places", "for-you", "emerging"]) for (const table of ["rank_events", "compass_user_preferences", "external_place_references"]) {
+      const seed = SEED();
+      seed["rank_events"]!.push(inDiscovery(`db/${pid(5)}`));
+      withDb(seed, { erroring: [table] });
+      const r = await get(action, "lisbon");
+      assert.equal(r.status, 503, `${action}, ${table}: ${r.text}`);
+      assert.equal(r.body.reason, "eligibility_read_failed", `${action}, ${table}`);
+    }
+  });
+
+  it("L-S5. who sent nothing away does not depend on the links", async () => {
+    withDb(SEED(), { erroring: ["external_place_references"] });
+    assert.equal((await get("places", "lisbon")).status, 200);
   });
 });

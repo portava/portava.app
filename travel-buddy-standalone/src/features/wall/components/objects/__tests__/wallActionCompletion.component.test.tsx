@@ -8,7 +8,7 @@ jest.mock('../../../../../hooks/useSocialVersion.ts', () => ({ bumpSocialVersion
 // NOTE: native navigation is replaced at its external boundary.
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 // NOTE: account changes are controlled independently of live auth.
-jest.mock('../../../../../services/discoveryViewerScope.ts', () => ({ ...jest.requireActual('../../../../../services/discoveryViewerScope.ts'), currentDiscoveryScope: () => 'viewer', isCurrentDiscoveryScope: () => true }));
+jest.mock('../../../../../services/discoveryViewerScope.ts', () => ({ ...jest.requireActual('../../../../../services/discoveryViewerScope.ts'), currentDiscoveryScope: () => 'viewer', isCurrentDiscoveryScope: () => true, onDiscoveryScopeChange: () => () => {} }));
 jest.mock('../../../../../platform/input-assistance/hooks/useInputAccountEpoch.ts', () => ({ useInputAccountEpoch: () => 0 }));
 import { router } from 'expo-router';
 import { followUser } from '../../../../../services/follows.ts';
@@ -82,4 +82,9 @@ it('preserves the place focus on the map and the specific Buddy on booking hando
   const params = new URLSearchParams(route.split('?')[1]);
   expect(params.get('focusId')).toBe('place'); expect(params.get('lat')).toBe('16'); expect(params.get('lng')).toBe('108');
   expect(resolveActionRoute({ type: 'book_buddy', label: 'Book', targetId: 'buddy-7' }, projection)).toBe('/(rent-a-buddy)/buddy/buddy-7');
+});
+it('a chat that could not be opened is explained in the words of the app, not of the server', async () => {
+  (openDirectThread as jest.Mock).mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+  expect(await runWallAction({ type: 'message', label: 'Message' }, projection)).toBe(false);
+  expect(Alert.alert).toHaveBeenCalledWith('Could not open chat', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.');
 });

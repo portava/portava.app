@@ -28,9 +28,10 @@
  *     trip-plan endpoint; it writes nothing (Compass stays propose-only).
  */
 
+import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import { Router } from "express";
 import { z } from "zod";
-import { asyncHandler } from "../lib/asyncHandler.js";
+import { asyncHandler } from "../lib/asyncHandler.js"; import { logger } from "../lib/logger.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
@@ -171,12 +172,13 @@ export async function ownsAttachmentEntity(
 
     const member = await sc
       .from("trip_members")
-      .select("user_id")
+      .select("user_id, role, permissions")
       .eq("trip_id", entityId)
       .eq("user_id", userId)
       .eq("status", "accepted")
       .maybeSingle();
-    return !member.error && Boolean(member.data);
+    return !member.error && Boolean(member.data) && member.data?.role !== "invited"
+      && retainedAccessOf(member.data) !== "retained_record_only";
   } catch {
     return false;
   }
@@ -192,6 +194,7 @@ export async function ownsAttachmentEntity(
 router.post(
   "/media/:id/retry",
   asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     const auth = await requireUser(req, res);
     if (!auth) return;
     const sc = getServiceClient();
@@ -611,7 +614,7 @@ function sendRetryRefusal(res: any, result: RetryProcessingResult): boolean {
     sendError(res, "feature_disabled", "Media processing is not available");
     return true;
   }
-  if (result.dbError) { (res.req?.log?.error ?? console.error).call(res.req?.log ?? console, { reason: result.dbError }, "media retry: the asset read or re-queue write failed"); sendError(res, "db_error", "Could not retry this upload right now"); return true; }  return false;  // tm-followups WP-17: an outage is never "not found"
+  if (result.dbError) { (res.req?.log?.error ?? logger.error).call(res.req?.log?.error ? res.req.log : logger, { reason: result.dbError }, "media retry: the asset read or re-queue write failed"); sendError(res, "db_error", "Could not retry this upload right now"); return true; }  return false;  // tm-followups WP-17: an outage is never "not found"
 }
 
 // ── GET /media/me/failed-uploads  (tm-followups WP-17, flow MED-F25) ──────────
@@ -627,6 +630,7 @@ function sendRetryRefusal(res: any, result: RetryProcessingResult): boolean {
 router.get(
   "/media/me/failed-uploads",
   asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
     const auth = await requireUser(req, res);
     if (!auth) return;
     const sc = getServiceClient();
@@ -639,15 +643,15 @@ router.get(
       .select("id, media_type, thumbnail_url, created_at, processing_terminal, purge_status")
       .eq("owner_user_id", auth.user.id)
       .eq("processing_status", "failed")
+      .eq("purge_status", "not_requested").is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(50);
-    if (error) {
-      req.log.error({ err: error, userId: auth.user.id }, "failed-uploads: media_assets read failed");
+    if (error || !Array.isArray(data)) {
+      req.log.error("failed-uploads: media_assets read failed");
       sendError(res, "db_error", "Could not load your failed uploads");
       return;
     }
-    const items = ((data ?? []) as Array<Record<string, unknown>>)
-      .filter((r) => r.purge_status !== "completed")
+    const items = (data as Array<Record<string, unknown>>)
       .map((r) => ({
         id: String(r.id),
         mediaType: r.media_type === "video" ? "video" : "image",

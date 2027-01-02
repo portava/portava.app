@@ -4,13 +4,16 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Modal, Pressable,
+  ActivityIndicator, Alert, FlatList, Pressable,
   StyleSheet, Text, TextInput, View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Heart, Search } from 'lucide-react-native';
-import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
+import { forThisAccount } from '../services/forThisAccount.ts';
+import { X, Heart } from 'lucide-react-native';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { Avatar } from './ui/Avatar.tsx';
+import { SHEET_PAD, SheetEnd, SheetHandle, SheetHeader, SheetMessage, SheetSkeleton, sheetLook } from './ui/SheetParts.tsx';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { primaryIdentityText, handleUnderName } from '../lib/displayIdentity.ts';
 import {
   getCloseFriends, addCloseFriend, removeCloseFriend,
   type CloseFriend,
@@ -22,7 +25,6 @@ interface Props {
 }
 
 export function CloseFriendsSheet({ visible, onClose }: Props) {
-  const insets = useSafeAreaInsets();
   const [friends, setFriends] = useState<CloseFriend[]>([]);
   const [loading, setLoading] = useState(true);
   const [addInput, setAddInput] = useState('');
@@ -49,7 +51,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
       setAddInput('');
       await load();
     } else {
-      Alert.alert('Could not add', res.message ?? 'User not found or you must follow them first.');
+      Alert.alert('Could not add', errorCopy(res.message, 'Check that you follow this person, then try again.'));
     }
   }
 
@@ -60,10 +62,14 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove', style: 'destructive', onPress: async () => {
-            await removeCloseFriend(userId);
+          text: 'Remove', style: 'destructive', onPress: forThisAccount(async () => {
+            const res = await removeCloseFriend(userId);
+            if (!res.ok) { // the row leaves only when the server removed them, as in app/close-friends.tsx
+              Alert.alert('Not removed', `${name} is still on your list and can still see your Close Friends stories. Try again.`);
+              return;
+            }
             setFriends((f) => f.filter((x) => x.userId !== userId));
-          },
+          }),
         },
       ],
     );
@@ -72,27 +78,17 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <View style={s.handle} />
-
-        <View style={s.headerRow}>
-          <Heart size={18} color={color.signal} fill={color.signal} />
-          <Text style={s.title}>Close Friends</Text>
-          <Pressable onPress={onClose} hitSlop={8}>
-            <X size={20} color={color.mute} />
-          </Pressable>
-        </View>
-
-        <Text style={s.sub}>Only people on this list can see your Close Friends stories. They are not notified.</Text>
+      <DraftDismiss accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
+      <View style={[sheetLook.page, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title="Close Friends" onClose={onClose} subtitle="Only people on this list can see your Close Friends stories. They are not notified." />
 
         {/* Add by user ID */}
         <View style={s.addRow}>
-          <Search size={16} color={color.mute} style={{ flexShrink: 0 }} />
-          <TextInput
+          <DraftInput
             style={s.addInput}
-            placeholder="Enter user ID to add..."
-            placeholderTextColor={color.faint}
+            placeholder="Enter user ID to add..." accessibilityLabel="User ID to add"
+            placeholderTextColor={brand.secondary}
             value={addInput}
             onChangeText={setAddInput}
             autoCapitalize="none"
@@ -100,42 +96,40 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
             returnKeyType="done"
             onSubmitEditing={handleAdd}
           />
-          <Pressable onPress={handleAdd} disabled={!addInput.trim() || adding} style={[s.addBtn, (!addInput.trim() || adding) && { opacity: 0.4 }]}>
+          <Pressable onPress={handleAdd} accessibilityLabel="Add" accessibilityState={{ busy: adding }} disabled={!addInput.trim() || adding} style={[s.addBtn, (!addInput.trim() || adding) && { opacity: 0.4 }]}>
             {adding ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.addBtnText}>Add</Text>}
           </Pressable>
         </View>
 
         {loading ? (
-          <ActivityIndicator color={color.deep} style={{ marginVertical: 32 }} />
+          <SheetSkeleton rows={3} face={48} round label="Loading Close Friends" />
         ) : friends.length === 0 ? (
-          <View style={s.empty}>
-            <Heart size={32} color={color.haze} />
-            <Text style={s.emptyText}>No Close Friends yet</Text>
-            <Text style={s.emptySub}>Add people above to share your Close Friends stories with them.</Text>
-          </View>
+          <SheetMessage icon={Heart} title="No Close Friends yet" text="Add people above to share your Close Friends stories with them." />
         ) : (
-          <FlatList
+          <FlatList keyboardShouldPersistTaps="handled"
             data={friends}
             keyExtractor={(item) => item.userId}
             style={{ maxHeight: 360 }}
             renderItem={({ item }) => (
               <View style={s.friendRow}>
-                <View style={s.avatar} />
+                <Avatar uri={item.avatarUrl} name={primaryIdentityText(item)} kind="person" size={48} />
                 <View style={{ flex: 1 }}>
-                  <Text style={s.friendName}>{item.name ?? item.handle ?? 'Traveler'}</Text>
-                  {item.handle ? <Text style={s.friendHandle}>@{item.handle}</Text> : null}
+                  <Text style={s.friendName}>{primaryIdentityText(item)}</Text>
+                  {handleUnderName(item) ? <Text style={s.friendHandle}>{handleUnderName(item)}</Text> : null}
                 </View>
                 <Pressable
-                  onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? 'Traveler')}
-                  hitSlop={8}
+                  accessibilityRole="button" accessibilityLabel={`Remove ${primaryIdentityText(item)}`}
+                  onPress={() => handleRemove(item.userId, primaryIdentityText(item))}
+                  hitSlop={{ top: 10, bottom: 10, left: 20 }}
                   style={s.removeBtn}
                 >
-                  <X size={16} color={color.mute} />
+                  <X size={20} color={brand.ink} strokeWidth={2.3} />
                 </Pressable>
               </View>
             )}
           />
         )}
+        <SheetEnd />
       </View>
       </KeyboardSafeScrollView>
     </Modal>
@@ -143,26 +137,13 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
 }
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    padding: space.lg, paddingTop: space.md,
-  },
-  handle: { width: 36, height: 4, backgroundColor: color.haze, borderRadius: 2, alignSelf: 'center', marginBottom: space.md },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  title: { flex: 1, ...t.heading, color: color.ink },
-  sub: { ...t.small, color: color.mute, marginBottom: space.md, lineHeight: 18 },
-  addRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, marginBottom: space.md },
-  addInput: { flex: 1, ...t.body, color: color.ink, paddingVertical: 0 },
-  addBtn: { backgroundColor: color.signal, paddingHorizontal: space.md, paddingVertical: space.xs ?? 4, borderRadius: radius.pill },
-  addBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  empty: { alignItems: 'center', gap: space.sm, paddingVertical: space.xl },
-  emptyText: { ...t.bodyStrong, color: color.ink },
-  emptySub: { ...t.small, color: color.mute, textAlign: 'center', maxWidth: 260 },
-  friendRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  avatar: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: color.haze },
-  friendName: { ...t.bodyStrong, color: color.ink },
-  friendHandle: { ...t.small, color: color.mute },
-  removeBtn: { padding: 4 },
+  sheet: { maxHeight: '88%' },
+  addRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 56, marginHorizontal: SHEET_PAD, paddingLeft: space.lg, paddingRight: 6, marginBottom: space.md, borderRadius: 999, backgroundColor: brand.soft },
+  addInput: { flex: 1, minHeight: 44, fontSize: 17, color: brand.ink, paddingVertical: 0 },
+  addBtn: { minHeight: 44, minWidth: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink, paddingHorizontal: 18, borderRadius: 999 },
+  addBtnText: { color: brand.paper, fontWeight: '700', fontSize: 16, lineHeight: 20, letterSpacing: -0.25 },
+  friendRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg, minHeight: 68, paddingHorizontal: SHEET_PAD, paddingVertical: space.sm },
+  friendName: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  friendHandle: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary },
+  removeBtn: { padding: 6 },
 });

@@ -239,13 +239,111 @@ describe("map/flatMap payload resolution", () => {
   });
 });
 
+describe("shared column lists and row builders", () => {
+  it("follows a direct import without executing it, including both branches of a nested spread", () => {
+    writeFileSync(join(scanDir, "columns.ts"), `
+      throw Error("must never execute");
+      export const fields = "id," + "owner_id";
+      function timing() { return live ? { live_at: now } : { delayed_until: later }; }
+      export function row() { return { ...timing(), radius: meters }; }
+    `);
+    const { sites, skipped } = extractFixture("consumer", `
+      import { fields as list, row } from "./columns.js";
+      db.from("posts" as never).select(list);
+      db.from("posts").insert({ id, ...(enabled ? { ...row() } : null) });
+    `);
+    assert.deepEqual(skipped, []);
+    assert.ok(sites.every(s => !s.unresolved));
+    assert.deepEqual(sites.map(s => s.columns), [["id", "owner_id"], ["id", "live_at", "delayed_until", "radius"]]);
+  });
+
+  it("does not certify dynamic imports, shadowed names, mutable builders or unknown alternatives", () => {
+    writeFileSync(join(scanDir, "unsafe.ts"), `
+      export const list = "id", computed = getColumns();
+      export function unknown() { const patch = {}; patch.x = 1; return patch; }
+      function nested() { return { x: 1 }; }
+      export function shadow(nested) { return { ...nested() }; }
+      export function mixed() { return ok ? { y: 1 } : unknown(); }
+    `);
+    const { sites, skipped } = extractFixture("unknownInputs", `
+      import { list, computed, unknown, shadow, mixed } from "./unsafe.js";
+      import { missing } from "./not-present.js";
+      function read(list) { db.from("posts").select(list); }
+      db.from("posts").select(computed);
+      db.from("posts").select(missing);
+      db.from(table as never).select("id");
+      db.from("posts").update({ id, ...unknown() });
+      db.from("posts").update({ id, ...shadow() });
+      db.from("posts").update({ id, ...mixed() });
+      db.from("posts").insert(ok ? { id } : null);
+      db.from("posts").update({ id, ...(ok ? {lat, lng} : dynamic()) });
+    `);
+    assert.equal(skipped.length, 4);
+    assert.equal(sites.length, 5);
+    assert.ok(sites.every(s => s.unresolved));
+    assert.deepEqual(sites.at(-1)?.columns, ["id", "lat", "lng"]);
+  });
+});
+
 describe("the real tree, so the ledger's claims stay true", () => {
   const SCAN_DIRS = ["routes", "services", "domain", "server"].map((d) =>
     resolve(API_ROOT, "src", d),
   );
 
+  SCAN_DIRS.push(resolve(API_ROOT, "src/lib/inputAssistance/searchCandidates.ts"));
+  const { sites, skipped } = extractSchemaReferences(API_ROOT, SCAN_DIRS);
+
+  it("extracts the optional columns from the release queries, including the fallback writes", () => {
+    function check(file: string, table: string, method: string, columns: string, minimum = 1) {
+      const matches = sites.filter(s => s.file === "src/" + file + ".ts" && s.table === table &&
+        s.method === method && !s.unresolved && columns.split(" ").every(c => s.columns.includes(c)));
+      assert.ok(matches.length >= minimum, file + " " + method + " " + table + " should check " + columns);
+    }
+    for (const file of ["TripCloseoutService", "TripCrewSharingStanding"]) {
+      check("domain/trips/services/" + file, "trip_crew_location_sessions", "select", "id trip_id user_id expires_at");
+    }
+    check("lib/inputAssistance/searchCandidates", "profiles", "select", "id account_status");
+    check("routes/airport", "trip_plan_items", "insert", "privacy_scope visibility notes lock_type sort_order");
+    check("routes/contentStamps", "hidden_gems", "select", "id submitted_by status visibility moderation_status");
+    for (const op of ["update", "insert"]) check("routes/geofence", "plan_geofences", op, "lat lng check_in_radius_m");
+    const delay = "post_status publish_after_exit publish_eligible_at location_privacy_mode location_sensitivity_level geofence_radius_meters";
+    check("routes/hiddenGems", "posts", "insert", delay + " location_lat location_lng");
+    check("routes/postcardDrafts", "posts", "update", delay + " published_at");
+    check("routes/highlights", "messages", "insert", "thread_id idempotency_key", 2);
+    check("routes/notifications", "notification_devices", "upsert", "auth_session_id auth_session_at");
+    check("routes/postcards", "posts", "select", "canonical_location_id postcard_draft_state location_place_id add_to_passport");
+    check("routes/postcards", "canonical_locations", "select", "kind");
+    check("routes/rentABuddy", "rent_buddy_saved", "select", "buddy_id");
+    check("routes/rentABuddy", "rent_buddy_bookings", "insert", "rab_meeting_label", 2);
+    check("routes/rentABuddy", "rent_buddy_bookings", "insert",
+      "rab_quote_version rab_terms_digest rab_provider_version rab_rescue_of rab_rescue_revision rab_supersedes rab_expected_quote rab_expected_generation rab_settlement_terms rab_market_offer_terms");
+    check("routes/rentABuddySpec", "rent_buddy_bookings", "insert", "rab_meeting_label");
+    check("routes/tripReservations", "trip_reservations", "update", "starts_at ends_at updated_at", 2);
+    check("routes/tripReservations", "trip_reservations", "update", "starts_at ends_at extraction");
+    check("services/hiddenGems/gemApproximatePoint", "hidden_gems", "update", "approx_latitude approx_longitude");
+    check("services/moderation/returningAccounts", "ban_return_matches", "update", "state start_score trust_event_id", 2);
+    check("services/moderation/returningAccounts", "ban_return_matches", "upsert", "user_id offence matched_on");
+  });
+
   it("the rank_events batch insert is checked, not ledgered as unreadable", () => {
-    const { sites, skipped } = extractSchemaReferences(API_ROOT, SCAN_DIRS);
+    const media = sites.filter(s=>s.file === "src/routes/mediaFeed.ts" && s.table === "posts" &&
+      s.method === "select" && s.columns.includes("published_at"));
+    assert.ok(media.length >= 4, "check initial and continuation reads on both media surfaces");
+    for (const site of media) {
+      assert.ok(!site.unresolved);
+      for (const column of ["author_id","age_min","geo_restriction","location_privacy_mode","visibility"]) {
+        assert.ok(site.columns.includes(column), "missing visibility column " + column);
+      }
+    }
+    const analytics = sites.filter(s => s.table === "rank_events" &&
+      s.file === "src/services/ranking/DiscoveryRankingService.ts" && s.method === "insert");
+    assert.ok(analytics.length > 0);
+    for (const site of analytics) {
+      assert.ok(!site.unresolved, "every ranking analytics branch must resolve completely");
+      assert.deepEqual([...site.columns].sort(), [
+        "content_type", "event_type", "item_id", "outcome", "served_at", "session_id", "surface", "user_id",
+      ]);
+    }
     const batch = sites.filter(
       (s) =>
         s.file === "src/routes/rankEvents.ts" &&
@@ -285,7 +383,6 @@ describe("the real tree, so the ledger's claims stay true", () => {
   it("the gem-observation reads name their tables literally", () => {
     // MediaGemStateService passed the table by parameter; three tables and
     // nine columns were invisible to both schema checks because of it.
-    const { sites, skipped } = extractSchemaReferences(API_ROOT, SCAN_DIRS);
     assert.equal(
       skipped.filter((s) => s.file === "src/services/media/MediaGemStateService.ts")
         .length,
@@ -306,5 +403,27 @@ describe("the real tree, so the ledger's claims stay true", () => {
       assert.ok(read, `${table} must be read through a literal .from()`);
       assert.ok(read!.columns.includes("gem_id"), `${table}.gem_id is checked`);
     }
+  });
+});
+
+describe("conditional select projections", () => {
+  it("checks columns in both alternatives, including an explicit column beside a wildcard", () => {
+    const { sites, skipped } = extractFixture("projection", `
+      const base = "id, name";
+      sc.from("items").select(full ? base + ", details" : "id, summary");
+      sc.from("items").select(head ? "id" : "*");
+    `);
+    assert.deepEqual(skipped, []);
+    assert.deepEqual(sites.map(s => s.columns), [["id", "name", "details", "summary"], ["id"]]);
+    assert.ok(sites.every(s => !s.unresolved));
+  });
+
+  it("retains the blind spot when either whole projection is unknown", () => {
+    const { sites, skipped } = extractFixture("unknownProjection", `
+      sc.from("items").select(full ? dynamic() : "*");
+      sc.from("items").select(full ? "id" : dynamic());
+    `);
+    assert.equal(sites.length, 0);
+    assert.equal(skipped.length, 2);
   });
 });

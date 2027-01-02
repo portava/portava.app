@@ -73,7 +73,7 @@ export type ContentEntityType =
   | "message" | "thread"
   | "trip" | "event"
   | "review" | "media" | "buddy_listing"
-  | "hidden_gem" | "place"
+  | "hidden_gem" | "place" | "story" | "highlight" | "memory" | "shared_moment"
   | (string & {});
 
 /**
@@ -101,7 +101,7 @@ export interface ContentOwnerResolution {
 }
 
 /** (table, column) pairs where the owner is a plain column lookup by id. */
-const SIMPLE_OWNER_COLUMNS: Readonly<Record<string, [table: string, column: string]>> = {
+export const SIMPLE_OWNER_COLUMNS: Readonly<Record<string, [table: string, column: string]>> = {
   post:        ["posts",           "author_id"],
   post_media:  ["post_media",      "user_id"],
   comment:     ["posts_comments",  "user_id"],
@@ -111,7 +111,7 @@ const SIMPLE_OWNER_COLUMNS: Readonly<Record<string, [table: string, column: stri
   event:       ["events",          "host_id"],
   review:      ["reviews",         "reviewer_id"],
   media:       ["media_assets",    "owner_user_id"],
-  hidden_gem:  ["hidden_gems",     "submitted_by"],
+  hidden_gem:  ["hidden_gems",     "submitted_by"], story: ["stories", "owner_id"], highlight: ["highlights", "owner_id"], memory: ["memories", "owner_id"], shared_moment: ["shared_moments", "owner_id"],
 };
 
 /**
@@ -152,7 +152,7 @@ export async function resolveContentOwnerDetailed(
   };
 
   try {
-    // The id IS the user.
+    // The id IS the user. Whether that account is still there is asked when a note about it is refused (reportedAccountIsGone).
     if (entityType === "user" || entityType === "profile") {
       return { ownerUserId: entityId, outcome: "resolved" };
     }
@@ -232,4 +232,21 @@ export interface ModerationMetadata {
    */
   owner_lookup_failed?: boolean;
   [k: string]: unknown;
+}
+
+/**
+ * True only when a report is about an account and the database says that the account is gone. Such a report keeps a
+ * number that is nobody's, and `moderation_actions` refuses it. Asked after that refusal, so a report about somebody
+ * who is there costs no read. A failed read is no answer, and never throws: false.
+ */
+export async function reportedAccountIsGone(sc: any, entityType: ContentEntityType, entityId: string): Promise<boolean> {
+  if (entityType !== "user" && entityType !== "profile") return false;
+  try {
+    const { data, error } = await sc.from("profiles").select("id").eq("id", entityId).maybeSingle();
+    if (error) logger.warn({ err: error, entityType, entityId }, "contentOwner: whether the reported account still exists could not be read");
+    return !error && !data;
+  } catch (err) {
+    logger.warn({ err, entityType, entityId }, "contentOwner: whether the reported account still exists could not be read");
+    return false;
+  }
 }

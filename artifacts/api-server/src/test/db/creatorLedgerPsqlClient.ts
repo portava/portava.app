@@ -110,7 +110,7 @@ export function creatorPsqlClient(opts: CreatorPsqlClientOptions = {}): any {
       let limit: number | null = null;
       let offset: number | null = null;
       let single: "none" | "single" | "maybe" = "none";
-      let write: null | { kind: "insert" | "upsert" | "update"; rows: any[]; onConflict?: string; ignore?: boolean; many: boolean } = null;
+      let write: null | { kind: "insert" | "upsert" | "update" | "delete"; rows: any[]; onConflict?: string; ignore?: boolean; many: boolean } = null;
       /** An embed PostgREST would refuse (no such relationship): the statement resolves with its error. */
       let selectError: PgError | null = null;
 
@@ -130,7 +130,12 @@ export function creatorPsqlClient(opts: CreatorPsqlClientOptions = {}): any {
           return { data: single === "none" ? (data ? [data] : []) : data, error: null };
         }
         let result: { data: any; error: PgError | null };
-        if (write?.kind === "update") {
+        if (write?.kind === "delete") {
+          if (!where.length) throw new Error("psqlClient: delete requires filters");
+          const sql = `DELETE FROM public.${table} WHERE ${where.join(" AND ")}`;
+          log.push({ table, sql });
+          result = runWrite(sql);
+        } else if (write?.kind === "update") {
           const payload = write.rows[0];
           const assignments = Object.entries(payload).map(([column, value]) => `${ident(column)} = ${lit(value)}`);
           if (!where.length || !assignments.length) throw new Error("psqlClient: update requires filters and assignments");
@@ -200,6 +205,7 @@ export function creatorPsqlClient(opts: CreatorPsqlClientOptions = {}): any {
         single() { single = "single"; return run(); },
         maybeSingle() { single = "maybe"; return run(); },
         insert(p: any) { write = { kind: "insert", rows: Array.isArray(p) ? p : [p], many: Array.isArray(p) }; return b; },
+        delete() { write = { kind: "delete", rows: [], many: false }; return b; },
         update(payload: Record<string, unknown>) { write = { kind: "update", rows: [payload], many: false }; return b; },
         upsert(p: any, o: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
           write = { kind: "upsert", rows: Array.isArray(p) ? p : [p], onConflict: o.onConflict, ignore: o.ignoreDuplicates, many: Array.isArray(p) };
@@ -207,7 +213,7 @@ export function creatorPsqlClient(opts: CreatorPsqlClientOptions = {}): any {
         },
         then(onF: any, onR: any) { return run().then(onF, onR); },
       };
-      for (const op of ["or", "not", "is", "gte", "lt", "ilike", "delete"]) {
+      for (const op of ["or", "not", "is", "gte", "lt", "ilike"]) {
         b[op] = () => { throw new Error(`psqlClient: '${op}' is not modelled — add it rather than assume it works`); };
       }
       return b;
@@ -215,7 +221,8 @@ export function creatorPsqlClient(opts: CreatorPsqlClientOptions = {}): any {
     async rpc(fn: string, args: Record<string, unknown>) {
       ident(fn);
       const named = Object.entries(args ?? {})
-        .map(([k, v]) => `${ident(k)} => ${lit(v)}::jsonb`)
+        // An object is the function's JSON. Anything else is left untyped, so it takes the declared type, as in PostgREST.
+        .map(([k, v]) => `${ident(k)} => ${typeof v === "object" ? `${lit(v)}::jsonb` : lit(typeof v === "number" ? String(v) : v)}`)
         .join(", ");
       const sql = `SELECT public.${fn}(${named}) AS r`;
       log.push({ table: `rpc:${fn}`, sql });

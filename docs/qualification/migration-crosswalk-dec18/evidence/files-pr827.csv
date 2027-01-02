@@ -1,0 +1,54 @@
+file,status,facts added,facts changed,facts removed,changes to existing objects,rows written (inserted ~updated -deleted)
+4044_rent_buddy_package_itineraries.sql,applied,13,0,0,,
+4045_rent_buddy_landmark_photos.sql,applied,21,0,0,,
+4046_rent_buddy_host_trip_sharing.sql,applied,45,1,0,,
+4047_post_media_owner_descriptions.sql,applied,6,15,0,change grant-column public.post_media.duration_seconds TO authenticated; change grant-column public.post_media.file_size_bytes TO authenticated; change grant-column public.post_media.height TO authenticated; change grant-column public.post_media.media_type TO authenticated; change grant-column public.post_media.mime_type TO authenticated; change grant-column public.post_media.post_id TO authenticated; change grant-column public.post_media.public_url TO authenticated; change grant-column public.post_media.sort_order TO authenticated; change grant-column public.post_media.storage_bucket TO authenticated; change grant-column public.post_media.storage_path TO authenticated; change grant-column public.post_media.thumbnail_storage_path TO authenticated; change grant-column public.post_media.thumbnail_url TO authenticated; change grant-column public.post_media.user_id TO authenticated; change grant-column public.post_media.width TO authenticated,
+4048_discovery_history_retention.sql,applied,47,1,0,change trigger public.discovery_admin_audit_events.daae_append_only,public.feature_flags +2 ~0 -0
+4049_discovery_people_name_matches.sql,applied,31,0,0,,
+4050_discovery_tag_consent.sql,applied,9,0,0,,
+4051_rent_buddy_recipient_capability_proof.sql,applied,8,1,0,,
+4052_trail_source_audience.sql,applied,5,0,0,,
+4053_trail_audit_minimization.sql,applied,47,4,0,"change column public.discovery_admin_audit_events.idempotency_key; change function public.discovery_admin_replay(p_key text, p_action text, p_subject text, p_request jsonb); change grant-relation public.discovery_admin_audit_events TO service_role; change trigger public.discovery_admin_audit_events.daae_append_only",public.discovery_admin_audit_events +0 ~1 -0; public.discovery_admin_replay_receipts +2 ~0 -0
+4054_discovery_ranking_debug_incidents.sql,applied,79,1,3,remove grant-relation public.ranking_debug_samples TO anon; remove grant-relation public.ranking_debug_samples TO authenticated; remove grant-relation public.ranking_debug_samples TO service_role,public.feature_flags +1 ~0 -1
+4055_trail_open_consent.sql,applied,44,0,0,,public.feature_flags +2 ~0 -0; public.rank_events +0 ~0 -2
+4056_tag_display_revision.sql,applied,21,0,0,,public.tag_display_revision +1 ~0 -0
+4057_retire_tag_consent_copy_switch.sql,applied,0,0,0,,public.feature_flags +0 ~0 -1
+4058_tag_mention_token_binding.sql,applied,9,1,0,,
+4059_discovery_request_event_retention.sql,applied,29,3,0,change function public.purge_expired_discovery_recommendations(p_batch_size integer); change function public.record_discovery_serve_request(p_row jsonb); change grant-relation public.recommendations TO service_role,
+4060_discovery_scoped_history_access.sql,applied,3,3,0,"change function public.discovery_trail_open_privacy(p_viewer uuid, p_operation text); change function public.purge_old_ranking_debug_samples(); change function public.read_discovery_trail_open_history(p_viewer uuid)",
+4061_trail_private_post_authors.sql,applied,0,1,0,change function authz.trail_member_source_visible(p_member_id uuid),
+4062_trail_suggestion_decision.sql,applied,3,0,0,,
+4063_discovery_people_display_names.sql,applied,1,1,0,"change function public.discovery_people_name_matches(p_query text, p_viewer uuid)",
+4064_trail_public_place_membership.sql,applied,0,1,0,change function authz.trail_member_source_visible(p_member_id uuid),
+4065_trail_report_retry.sql,applied,6,1,0,change function authz.trail_member_source_visible(p_member_id uuid),
+4066_trail_retention_boundaries.sql,applied,15,2,0,"change function public.read_trail_admin_audit(p_staff uuid, p_trail uuid); change function public.trail_decide_suggestion(p_suggestion_id uuid, p_owner_id uuid, p_decision text)",
+4067_memory_participant_tag_consent.sql,applied,39,1,0,change function public.memory_kernel_execute(p_command jsonb),public.notifications +0 ~2 -0
+4068_memory_shared_invitation_tag_visibility.sql,applied,6,2,0,"change function public.memory_shared_experience_invite(p_host_id uuid, p_memory_id uuid, p_invitee_id uuid); change function public.memory_shared_experience_respond(p_invitation_id uuid, p_invitee_id uuid, p_accept boolean, p_participant_memory_id uuid)",
+4069_local_expert_recognition.sql,applied,8,0,0,,
+4070_memory_relation_tag_visibility.sql,applied,16,1,0,,public.memory_relations +0 ~1 -0
+4071_mention_notification_consent.sql,applied,27,0,0,,public.notifications +0 ~2 -0
+4072_booking_referral_provenance.sql,applied,120,3,0,change grant-relation public.buddy_booking_events TO anon; change grant-relation public.buddy_booking_events TO authenticated; change grant-relation public.buddy_booking_events TO service_role,public.feature_flags +1 ~0 -0
+4073_creator_pilot_checklist.sql,applied,4,1,0,change enum public.appeal_target_type,
+4074_booking_allocation_contract.sql,applied,24,1,0,,public.feature_flags +1 ~0 -0
+4075_discovery_shadow_event_retention.sql,applied,36,3,0,change column public.discovery_shadow_serves.observed_at; change grant-relation public.discovery_shadow_serves TO service_role,public.feature_flags +1 ~0 -0
+4076_creator_booking_rate_publication.sql,applied,57,2,0,change grant-relation public.creator_rule_versions TO service_role,public.feature_flags +1 ~0 -0
+4077_booking_referral_activity_expiry.sql,applied,11,8,1,"change function public.bind_booking_referral_on_creation(); change function public.issue_discovery_booking_links(p_actor uuid, p_recommendation text, p_buddy uuid, p_trail uuid); change function public.record_booking_referral_tap(p_viewer uuid, p_link uuid, p_buddy uuid, p_package uuid, p_click text); change function public.verify_booking_referral_outcome(); change view public.discovery_qualified_referral_sources; change view public.verified_booking_referral_trace; remove grant-relation public.discovery_booking_referral_attributions TO service_role",
+4078_memory_tag_policy_helper.sql,applied,3,1,4,change policy public.memory_relations.memory_relation_tag_visibility; remove function public.memory_owner_can_read_tag_relation(p_relation_id bigint); remove grant-function public.memory_owner_can_read_tag_relation(p_relation_id bigint) TO authenticated; remove grant-function public.memory_owner_can_read_tag_relation(p_relation_id bigint) TO postgres; remove grant-function public.memory_owner_can_read_tag_relation(p_relation_id bigint) TO service_role,
+4079_verified_booking_commission.sql,applied,95,1,0,,public.feature_flags +1 ~0 -0
+4080_creator_checklist_suggestion_expiry.sql,applied,0,1,0,change function public.creator_pilot_checklist_facts(p_creator uuid),
+4081_verified_referral_booking_read_boundary.sql,applied,14,1,0,change view public.verified_booking_referral_trace,
+4082_rent_buddy_payout_dispatch.sql,applied,8,1,0,,public.rent_buddy_monthly_payouts +0 ~2 -0
+4083_keep_selected_discovery_request_clock.sql,applied,4,0,0,,
+4084_creator_type_coverage_snapshot.sql,applied,3,1,0,,
+4085_creator_pilot_invitations.sql,applied,27,1,0,change function public.creator_pilot_checklist_facts(p_creator uuid),
+4086_sync_discovery_osm_bookmark.sql,applied,7,0,0,,
+4087_rent_buddy_itinerary_revision_authorship.sql,applied,14,1,0,,
+4088_traveler_booking_confirmation.sql,applied,3,0,0,,
+4089_confirmed_tour_use.sql,applied,38,1,0,,public.feature_flags +1 ~0 -0
+4090_audited_booking_payout.sql,applied,3,0,0,,
+4091_creator_pilot_review_decisions.sql,applied,26,1,0,change function public.creator_pilot_checklist_facts(p_creator uuid),
+4092_postcard_upload_cleanup_claim.sql,applied,1,1,0,,
+4093_creator_coverage_confirmed_itinerary_uses.sql,applied,0,1,0,change function public.creator_type_coverage_snapshot(),
+4094_trail_rank_event_window.sql,applied,3,0,0,,
+4095_trail_edge_review_snapshot.sql,applied,3,0,0,,
+4096_memory_kernel_probe_repin.sql,applied,0,2,0,change function public.memory_item_source_ready(); change function public.postcard_canonical_lifecycle_ready(),

@@ -62,7 +62,7 @@ const SCHEDULERS: Pair[] = [
   { file: "lib/rankingFatigueSweeper.ts", load: () => m(import("../lib/rankingFatigueSweeper.js"), "startRankingFatigueSweeper", "stopRankingFatigueSweeper") },
   { file: "lib/sensingRetentionScheduler.ts", load: () => m(import("../lib/sensingRetentionScheduler.js"), "startSensingRetentionScheduler", "stopSensingRetentionScheduler") },
   { file: "lib/locationSnapshotPurgeScheduler.ts", load: () => m(import("../lib/locationSnapshotPurgeScheduler.js"), "startLocationSnapshotPurgeScheduler", "stopLocationSnapshotPurgeScheduler") },
-  { file: "lib/rentBuddyRequestSweeper.ts", load: () => m(import("../lib/rentBuddyRequestSweeper.js"), "startBuddyRequestSweeper", "stopBuddyRequestSweeper") },
+  { file: "lib/rentBuddyEndingNotices.ts", load: () => m(import("../lib/rentBuddyEndingNotices.js"), "startEndingNoticeScheduler", "stopEndingNoticeScheduler") },   { file: "lib/rentBuddyRequestSweeper.ts", load: () => m(import("../lib/rentBuddyRequestSweeper.js"), "startBuddyRequestSweeper", "stopBuddyRequestSweeper") },
   // Its pass refuses on the contribution policy before any client exists (an owner consent act; ungranted).
   { file: "lib/sensingPublicationScheduler.ts", load: () => m(import("../lib/sensingPublicationScheduler.js"), "startSensingPublicationScheduler", "stopSensingPublicationScheduler"), heldByClient: false },
   { file: "lib/layoverCrewExpiryScheduler.ts", load: () => m(import("../lib/layoverCrewExpiryScheduler.js"), "startLayoverCrewExpiryScheduler", "stopLayoverCrewExpiryScheduler") },
@@ -80,6 +80,7 @@ const SCHEDULERS: Pair[] = [
   // Already generation-guarded before this file; held to the same rule.
   { file: "lib/media/mediaProcessingWorker.ts", load: () => m(import("../lib/media/mediaProcessingWorker.js"), "startMediaProcessingWorker", "stopMediaProcessingWorker") },
   { file: "lib/media/pendingUploadSweepScheduler.ts", load: () => m(import("../lib/media/pendingUploadSweepScheduler.js"), "startPendingUploadSweepScheduler", "stopPendingUploadSweepScheduler") },
+  { file: "lib/voiceUploadSweep.ts", load: () => m(import("../lib/voiceUploadSweep.js"), "startVoiceUploadSweep", "stopVoiceUploadSweep") },
   { file: "services/memoryProjections/outboxDrainRunner.ts", load: () => m(import("../services/memoryProjections/outboxDrainRunner.js"), "startMemoryOutboxScheduler", "stopMemoryOutboxScheduler") },
 ];
 

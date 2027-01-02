@@ -111,6 +111,20 @@ describe("§9.4 previewImpact and §15.3 booking side effects", () => {
     assert.deepEqual(p.safetyImplications.length, 1); assert.match(p.safetyImplications[0], /bo has an active Safe Return/);
     assert.deepEqual(p.governance, { sharedMutation: true, affectsOthers: true, suggestedDecisionRule: "unanimous" });
   });
+  it("keeps each booking and transport currency separate when reviewing a change", () => {
+    const trip = state();
+    trip.transport[0].currency = "JPY";
+    const change = { kind: "cancel_plan" as const, targetId: "dinner", proposedBy: "me" };
+    const first = previewImpact(change, trip, NOW);
+    assert.equal(first.bookingSideEffects.potentialCostMinor, 12000);
+    assert.deepEqual(first.cancellationCosts, { knownMinor: null, currency: null, unknownCount: 0,
+      costsByCurrency: [{currency:"EUR",minor:"12000"},{currency:"JPY",minor:"1500"}] });
+    trip.reservations.push({...trip.reservations[0],id:"second",currency:"JPY",costMinor:900});
+    const second = previewImpact(change, trip, NOW);
+    assert.equal(second.bookingSideEffects.potentialCostMinor,null);
+    assert.equal(second.bookingSideEffects.currency,null);
+    assert.deepEqual(second.bookingSideEffects.costsByCurrency,[{currency:"EUR",minor:"12000"},{currency:"JPY",minor:"900"}]);
+  });
   it("moving the dinner into the last train's approach window is a commitment conflict; a cost the reservation does not carry is null, not zero; a passed deadline is said", () => {
     const s = state(); s.reservations[0].costMinor = null; s.reservations[0].currency = null; s.reservations[0].cancellationDeadlineAt = T("11:00");
     const p = previewImpact({ kind: "move_plan", targetId: "dinner", startsAt: T("22:30"), endsAt: T("23:15"), proposedBy: "me" }, s, NOW);
@@ -124,5 +138,15 @@ describe("§9.4 previewImpact and §15.3 booking side effects", () => {
     assert.deepEqual(p.governance, { sharedMutation: false, affectsOthers: false, suggestedDecisionRule: "anyone" });
     const m = previewImpact({ kind: "move_plan", targetId: "walk", startsAt: T("20:00"), endsAt: T("21:00"), proposedBy: "me" }, state(), NOW);
     assert.ok(m.commitmentConflicts.some((c) => c.kind === "PLAN_OVERLAP" && c.planIds.includes("dinner")));
+  });
+  it("late at night is judged on the trip's clock, not in UTC; without a usable zone nothing is said", () => {
+    const late = (startsAt: string, timezone?: string | null) => previewImpact({ kind: "move_plan", targetId: "walk", startsAt, proposedBy: "me" }, { ...state(), timezone }, NOW)
+      .safetyImplications.some((line) => /late at night/.test(line));
+    assert.equal(late(T("01:00"), "Asia/Tokyo"), false, "10:00 in Tokyo");
+    assert.equal(late(T("14:00"), "Asia/Tokyo"), true, "23:00 in Tokyo");
+    assert.equal(late(T("23:00"), "America/New_York"), false, "19:00 in New York");
+    assert.equal(late(T("04:00"), "America/New_York"), true, "midnight in New York");
+    assert.deepEqual(["12:59", "13:00", "19:59", "20:00"].map((at) => late(T(at), "Asia/Tokyo")), [false, true, true, false], "22:00 to 04:59");
+    for (const unknown of [undefined, null, "", "Mars/Base"]) for (const at of ["01:00", "14:00", "23:00"]) assert.equal(late(T(at), unknown), false, `${unknown} ${at}`);
   });
 });

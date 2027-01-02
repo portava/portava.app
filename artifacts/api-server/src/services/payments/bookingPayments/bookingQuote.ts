@@ -119,7 +119,7 @@ export async function quoteBookingCharge(
   display.push({ key: "total", label: "Total charged now", amount: money(total), payable: true });
   display.push({
     key: "commission_from_service",
-    label: `Portava commission (${formatBps(rule.bps)} of the service price, paid from it — not added to your total)`,
+    label: `Rumazi commission (${formatBps(rule.bps)} of the service price, paid from it — not added to your total)`,
     amount: money(commission),
     payable: false,
   });

@@ -2,13 +2,13 @@
  * MapCarousel — card-height regression guard
  *
  * CARD_AREA_HEIGHT was raised from 164 → 200 px to accommodate the worst-case
- * card: a buddy card whose chip row wraps to two lines (rating + city + $/hr +
- * Available) combined with Book + Message action buttons.
+ * card: a buddy card whose chip row wraps to two lines (rating + city + $/hr)
+ * combined with Book + Message action buttons.
  *
  * RNTL does not run a native layout pass, so pixel-perfect measurement is not
  * possible here.  Instead this file:
  *   1. Guards the CARD_AREA_HEIGHT constant at 200 by reading it from source.
- *   2. Renders the worst-case buddy card (4 chips + Book + Message) and asserts
+ *   2. Renders the worst-case buddy card (3 chips + Book + Message) and asserts
  *      every chip and both action buttons are present — confirming no content is
  *      conditionally hidden due to clipping or height mismatch.
  *   3. Renders the worst-case event card (Join + Share + Report) with the same
@@ -20,13 +20,14 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import fs from 'fs';
 import path from 'path';
 import { MapStoreProvider } from '../../../stores/mapStore.tsx';
 import { MapCarousel } from '../MapCarousel.tsx';
-import type { MapEntity } from '../../../types/mapTypes.ts';
-import { buddyEntity, eventEntity } from '../../../__fixtures__/mapEntities.ts';
+import { mapObjectsToEntities, type MapEntity } from '../../../types/mapTypes.ts';
+import { buddyEntity, eventEntity, gemObject } from '../../../__fixtures__/mapEntities.ts';
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
 
@@ -143,11 +144,10 @@ const CARD_AREA_HEIGHT = cardAreaHeightMatch
 // noticed. A fixture that builds its own DTO proves nothing about the app.
 
 /**
- * Worst-case buddy entity: all four chips present in BuddyCardBody —
+ * Worst-case buddy entity: all three chips present in BuddyCardBody —
  *   chip 1: averageRating → "4.8"
  *   chip 2: city          → "Lisbon"
  *   chip 3: hourlyRateUsd → "$45/hr"
- *   chip 4: Available status chip (always rendered)
  * Plus Book + Message action capabilities.
  */
 const buddyFixture: MapEntity = {
@@ -189,10 +189,10 @@ describe('MapCarousel card height guard', () => {
     expect(PEEK_HEIGHT + CARD_AREA_HEIGHT).toBe(252);
   });
 
-  // ── 2. Buddy card — all four chips visible at medium detent ──────────────────
+  // ── 2. Buddy card — all three chips visible at medium detent ──────────────────
   //
   // At medium detent previewDetent === 'medium', so isExpanded is true and the
-  // action row is rendered alongside the card body. All four chips must be
+  // action row is rendered alongside the card body. All three chips must be
   // reachable in the rendered tree — if the card were clipped by CARD_AREA_HEIGHT
   // some chips would be pushed off-screen by native layout and the fallback text
   // would not appear in the tree at all.
@@ -224,13 +224,15 @@ describe('MapCarousel card height guard', () => {
     expect(screen.getByText('$45/hr')).toBeTruthy();
   });
 
-  it('buddy card: Available status chip is rendered', async () => {
+  // The server does not tell the map whether a Buddy is free (lib/buddyMapRead.ts), and every card said "Available".
+  it('buddy card: does not say that the Buddy is available, which nobody knows here', async () => {
     await render(
       <MapStoreProvider>
         <MapCarousel entities={[buddyFixture]} activeIndex={0} onIndexChange={jest.fn()} />
       </MapStoreProvider>,
     );
-    expect(screen.getByText('Available')).toBeTruthy();
+    expect(screen.getByText('$45/hr')).toBeTruthy();
+    expect(screen.queryByText(/available/i)).toBeNull();
   });
 
   // ── 3. Buddy card — action row buttons visible ───────────────────────────────
@@ -280,5 +282,93 @@ describe('MapCarousel card height guard', () => {
       </MapStoreProvider>,
     );
     expect(screen.getByTestId('map-action-report')).toBeTruthy();
+  });
+});
+
+describe('the card without results', () => {
+  it('blames the filters only when something was looked for; without a place it asks for a city', async () => {
+    const onFilters = jest.fn(), onCity = jest.fn();
+    const card = (onChooseCity?: () => void) => (
+      <MapStoreProvider>
+        <MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onFiltersPress={onFilters} onChooseCity={onChooseCity} />
+      </MapStoreProvider>
+    );
+    const view = await render(card(onCity));
+    expect(screen.queryByText('No results nearby')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose a city' }));
+    expect(onCity).toHaveBeenCalledTimes(1);
+    await view.rerender(card());
+    expect(screen.getByText('No results nearby')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Adjust filters' }));
+    expect(onFilters).toHaveBeenCalledTimes(1);
+  });
+  it('does not call it empty while the map could not be read', async () => {
+    const onRetry = jest.fn();
+    await render(
+      <MapStoreProvider>
+        <MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onFiltersPress={jest.fn()} onMapRetry={onRetry} />
+      </MapStoreProvider>,
+    );
+    expect(screen.queryByText('No results nearby')).toBeNull();
+    expect(screen.getByText("Couldn't load the map")).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry loading the map' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+  it('says that a part is missing when the rest was read, and keeps the filters', async () => {
+    const onRetry = jest.fn(), onFilters = jest.fn();
+    await render(
+      <MapStoreProvider>
+        <MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onFiltersPress={onFilters} onMapRetry={onRetry} mapPartlyRead />
+      </MapStoreProvider>,
+    );
+    expect(screen.queryByText("Couldn't load the map")).toBeNull();
+    expect(screen.queryByText('No results nearby')).toBeNull();
+    expect(screen.getByText('Not everything was loaded')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry loading the map' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Adjust filters' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onFilters).toHaveBeenCalledTimes(1);
+  });
+
+  // ── What does not fit ──────────────────────────────────────────────────────
+  // On a phone a gem's second row of buttons was cut off: the menu in it was 44 high and the others 30.
+
+  it('the menu of a card is as tall in its row as the other buttons, and still 44 to touch', async () => {
+    const [gem] = mapObjectsToEntities([gemObject({ category: 'viewpoint', vibeTags: ['quiet'] })]);
+    await render(<MapStoreProvider><MapCarousel entities={[gem!]} activeIndex={0} onIndexChange={jest.fn()} /></MapStoreProvider>);
+    const menu = screen.getByRole('button', { name: /^Hide or mute from/ }), style = StyleSheet.flatten(menu.props.style);
+    expect([style.width, style.height]).toEqual([44, 44]);
+    const label = StyleSheet.flatten(screen.getByText('Report').props.style), button = StyleSheet.flatten(screen.getByTestId('map-action-report').props.style);
+    expect(style.height + 2 * style.marginVertical).toBeLessThanOrEqual(label.lineHeight + 2 * button.paddingVertical + 2 * button.borderWidth);
+    expect(style.borderWidth).toBeUndefined(); // the ring is drawn on what is inside, at the size of the others
+  });
+
+  it('a card that larger text makes taller than its area can be scrolled to its last button', async () => {
+    await render(<MapStoreProvider><MapCarousel entities={[buddyFixture]} activeIndex={0} onIndexChange={jest.fn()} /></MapStoreProvider>);
+    const scroll = screen.getByTestId('map-card-scroll');
+    expect(StyleSheet.flatten(scroll.props.style).height).toBe(CARD_AREA_HEIGHT);
+    expect(StyleSheet.flatten(scroll.props.style).overflow).toBeUndefined(); // 'visible' stops iOS from laying out more than the area
+    expect(scroll.props.horizontal).toBeFalsy();
+    expect(within(scroll).getByTestId('map-action-message')).toBeTruthy();
+  });
+
+  it('a card with only a message has the same room below its button as above its picture', async () => {
+    await render(<MapStoreProvider><MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onMapRetry={jest.fn()} /></MapStoreProvider>);
+    const card = StyleSheet.flatten(screen.getByText("Couldn't load the map").parent!.props.style);
+    const room = (side: 'paddingTop' | 'paddingBottom') => card[side] ?? card.paddingVertical ?? card.padding;
+    expect(room('paddingTop')).toBeGreaterThan(0);
+    expect(room('paddingBottom')).toBe(room('paddingTop'));
+  });
+
+  it('a message that larger text makes taller than its place scrolls, and the strip above it keeps its words whole', async () => {
+    await render(<MapStoreProvider><MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onChooseCity={jest.fn()} /></MapStoreProvider>);
+    const place = screen.getByTestId('map-card-message');
+    expect(within(place).getByText('No place chosen yet')).toBeTruthy();
+    expect(within(place).getByRole('button', { name: 'Choose a city' })).toBeTruthy();
+    expect(StyleSheet.flatten(place.props.style).height).toBe(CARD_AREA_HEIGHT);
+    expect(StyleSheet.flatten(place.props.style).overflow).toBeUndefined();
+    const title = screen.getByText('Nearby').props;
+    // 52 high: 8 of padding, the handle with its room 6, a gap of 4 and the line below.
+    expect(StyleSheet.flatten(title.style).lineHeight * title.maxFontSizeMultiplier).toBeLessThanOrEqual(52 - 8 - 6 - 4 - 1);
   });
 });

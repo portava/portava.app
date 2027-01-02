@@ -361,7 +361,7 @@ RESPONSE=$(curl -s -w "\n%{http_code}" \
   -H "Content-Type: application/json" \
   --data-raw "{\"query\":\"${SQL}\"}")
 
-HTTP_BODY=$(printf "%s" "$RESPONSE" | head -n -1)
+HTTP_BODY=$(printf "%s" "$RESPONSE" | sed '$d')
 HTTP_CODE=$(printf "%s" "$RESPONSE" | tail -n 1)
 
 # The Supabase Management API returns 200 or 201 for successful queries.
@@ -384,7 +384,7 @@ SCHEMA_CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
   -H "Content-Type: application/json" \
   --data-raw "{\"query\":\"${SCHEMA_SQL}\"}")
 
-SCHEMA_HTTP_BODY=$(printf "%s" "$SCHEMA_CURL_RESPONSE" | head -n -1)
+SCHEMA_HTTP_BODY=$(printf "%s" "$SCHEMA_CURL_RESPONSE" | sed '$d')
 SCHEMA_HTTP_CODE=$(printf "%s" "$SCHEMA_CURL_RESPONSE" | tail -n 1)
 
 if [[ "$SCHEMA_HTTP_CODE" != "200" && "$SCHEMA_HTTP_CODE" != "201" ]]; then
@@ -404,7 +404,7 @@ SR_CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
   -H "Content-Type: application/json" \
   --data-raw "{\"query\":\"${SAFE_RETURN_SQL}\"}")
 
-SR_HTTP_BODY=$(printf "%s" "$SR_CURL_RESPONSE" | head -n -1)
+SR_HTTP_BODY=$(printf "%s" "$SR_CURL_RESPONSE" | sed '$d')
 SR_HTTP_CODE=$(printf "%s" "$SR_CURL_RESPONSE" | tail -n 1)
 
 if [[ "$SR_HTTP_CODE" != "200" && "$SR_HTTP_CODE" != "201" ]]; then
@@ -424,7 +424,7 @@ PT_CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
   -H "Content-Type: application/json" \
   --data-raw "{\"query\":\"${PUSH_TOKENS_SQL}\"}")
 
-PT_HTTP_BODY=$(printf "%s" "$PT_CURL_RESPONSE" | head -n -1)
+PT_HTTP_BODY=$(printf "%s" "$PT_CURL_RESPONSE" | sed '$d')
 PT_HTTP_CODE=$(printf "%s" "$PT_CURL_RESPONSE" | tail -n 1)
 
 if [[ "$PT_HTTP_CODE" != "200" && "$PT_HTTP_CODE" != "201" ]]; then
@@ -448,7 +448,7 @@ RBR_CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
   -H "Content-Type: application/json" \
   --data-raw "{\"query\":\"${RENT_BUDDY_ROLLOUT_SQL}\"}")
 
-RBR_HTTP_BODY=$(printf "%s" "$RBR_CURL_RESPONSE" | head -n -1)
+RBR_HTTP_BODY=$(printf "%s" "$RBR_CURL_RESPONSE" | sed '$d')
 RBR_HTTP_CODE=$(printf "%s" "$RBR_CURL_RESPONSE" | tail -n 1)
 
 if [[ "$RBR_HTTP_CODE" != "200" && "$RBR_HTTP_CODE" != "201" ]]; then
@@ -468,7 +468,7 @@ ILF_CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
   -H "Content-Type: application/json" \
   --data-raw "{\"query\":\"${INVITE_LINK_FUNCS_SQL}\"}")
 
-ILF_HTTP_BODY=$(printf "%s" "$ILF_CURL_RESPONSE" | head -n -1)
+ILF_HTTP_BODY=$(printf "%s" "$ILF_CURL_RESPONSE" | sed '$d')
 ILF_HTTP_CODE=$(printf "%s" "$ILF_CURL_RESPONSE" | tail -n 1)
 
 if [[ "$ILF_HTTP_CODE" != "200" && "$ILF_HTTP_CODE" != "201" ]]; then
@@ -488,7 +488,7 @@ BF_CURL_RESPONSE=$(curl -s -w "\n%{http_code}" \
   -H "Content-Type: application/json" \
   --data-raw "{\"query\":\"${BETA_FLAGS_SQL}\"}")
 
-BF_HTTP_BODY=$(printf "%s" "$BF_CURL_RESPONSE" | head -n -1)
+BF_HTTP_BODY=$(printf "%s" "$BF_CURL_RESPONSE" | sed '$d')
 BF_HTTP_CODE=$(printf "%s" "$BF_CURL_RESPONSE" | tail -n 1)
 
 if [[ "$BF_HTTP_CODE" != "200" && "$BF_HTTP_CODE" != "201" ]]; then

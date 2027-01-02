@@ -25,8 +25,8 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "./logger"; import { readBlockExclusions } from "./exclusionSet.js"; // census-telegraph §51 (P-T6): presence never crosses a block
-import { strategyForAudience } from "../domain/telegraph/policies/transportClass.js";
+import { errorText, logger } from "./logger"; import { readBlockExclusions } from "./exclusionSet.js"; // census-telegraph §51 (P-T6): presence never crosses a block
+import { strategyForAudience } from "../domain/telegraph/policies/transportClass.js"; import { withoutBlockedSeats } from "./circleSeat.js";
 
 export type TelegraphEventType =
   | "thread.updated"
@@ -85,7 +85,7 @@ export type TelegraphEventType =
   | "message.seen"
   | "request.created"
   | "request.accepted"
-  | "request.declined"
+  | "request.declined" | "request.cancelled"
   | "user.blocked"
   /**
    * Telegraph §13.2 `safety.reported`. census-telegraph T194: "Not in the
@@ -163,7 +163,7 @@ export interface TelegraphEvent {
  * `resumed: false` is an instruction, not a status line: the gap was NOT closed
  * and a full poll is required. See `routes/telegraphStream.ts`.
  */
-type Subscriber = (event: TelegraphEvent) => void;
+type Subscriber = (event: TelegraphEvent) => unknown; // a PendingStreamWrite where the frame still waits for its session check
 
 /** userId -> set of subscriber callbacks (one per open SSE connection). */
 const subscribers = new Map<string, Set<Subscriber>>();
@@ -474,8 +474,8 @@ function publishToUsersLocalNoReceipt(userIds: Iterable<string>, event: Telegrap
     if (!set) continue;
     for (const cb of set) {
       try {
-        cb(event);
-        stats.delivered++;
+        // A frame that still waits for its session check counts once it is written.
+        void observeWrite(cb(event), () => { stats.delivered++; });
       } catch (err) {
         stats.subscriberErrors++;
         logger.warn(
@@ -498,6 +498,7 @@ export function publishToUsersLocal(
 ): void {
   const audience = new Set<string>();
   const deliveredTo = new Set<string>();
+  const pending: Promise<void>[] = [];
   for (const uid of userIds) {
     if (!uid) continue;
     audience.add(uid);
@@ -505,9 +506,8 @@ export function publishToUsersLocal(
     if (!set) continue;
     for (const cb of set) {
       try {
-        cb(event);
-        stats.delivered++;
-        deliveredTo.add(uid);
+        const write = observeWrite(cb(event), () => { stats.delivered++; deliveredTo.add(uid); });
+        if (write && event.type === "message.created") pending.push(write);
       } catch (err) {
         stats.subscriberErrors++;
         logger.warn(
@@ -518,7 +518,7 @@ export function publishToUsersLocal(
     }
   }
   // A broadcast replay reports only a POSITIVE delivery; see emitDeliveryReceipt.
-  emitDeliveryReceipt(event, audience, deliveredTo, "remote");
+  afterWrites(pending, () => emitDeliveryReceipt(event, audience, deliveredTo, "remote"));
 }
 
 /**
@@ -533,6 +533,7 @@ export function publishToUsers(
   const full: TelegraphEvent = { ...event, ts: event.ts ?? new Date().toISOString() };
   const seen = new Set<string>();
   const deliveredTo = new Set<string>();
+  const pending: Promise<void>[] = [];
 
   for (const uid of userIds) {
     if (!uid || seen.has(uid)) continue;
@@ -541,12 +542,11 @@ export function publishToUsers(
     if (!set) continue;
     for (const cb of set) {
       try {
-        cb(full);
-        stats.delivered++;
-        // A callback that THREW missed this event, so it is not a delivery.
-        // Counting the attempt instead would make DELIVERED mean "we tried",
-        // which is the claim §7.2 exists to distinguish from.
-        deliveredTo.add(uid);
+        // A callback that THREW missed this event, and so did a connection whose
+        // session check refused it: neither is a delivery. Counting the attempt would
+        // make DELIVERED mean "we tried", which §7.2 exists to distinguish from.
+        const write = observeWrite(cb(full), () => { stats.delivered++; deliveredTo.add(uid); });
+        if (write && full.type === "message.created") pending.push(write);
       } catch (err) {
         stats.subscriberErrors++;
         logger.warn(
@@ -558,7 +558,7 @@ export function publishToUsers(
   }
   if (seen.size > 0) stats.published++;
 
-  emitDeliveryReceipt(full, seen, deliveredTo, "local");
+  afterWrites(pending, () => emitDeliveryReceipt(full, seen, deliveredTo, "local"));
 
   // Fan out to other instances — fire-and-forget, never block callers.
   if (_broadcastHook && seen.size > 0) {
@@ -612,7 +612,7 @@ export const FANOUT_HARD_MAX = 500; /** What publishToThread did (census-telegra
  * misses; a message nobody receives is a lost conversation, which is why
  * `message.created` is deliberately NOT in this set.
  */
-const PRESENCE_CLASS_EVENTS: ReadonlySet<TelegraphEventType> = new Set([
+export const PRESENCE_CLASS_EVENTS: ReadonlySet<TelegraphEventType> = new Set([
   "typing.started",
   "typing.stopped",
   "read.updated",
@@ -634,11 +634,11 @@ export async function publishToThread(
   options: { excludeUserId?: string } = {},
 ): Promise<PublishOutcome> { // census-telegraph T154: the outbox drainer must know an unreadable audience from a delivered event; every `void` caller is unaffected
   try {
-    const { data, error } = await sc
+    const { data, error } = await withoutBlockedSeats(sc, { threadId }, sc
       .from("message_thread_members")
       .select("user_id")
       .eq("thread_id", threadId)
-      .is("left_at", null);
+      .is("left_at", null));
 
     // supabase-js RESOLVES on a database error. Unchecked, `data` is null, the
     // audience is empty, and the function returns through the "nobody to tell"
@@ -960,7 +960,7 @@ async function presenceAudience(
   try {
     blocks = await readBlockExclusions(sc, actorId, { among: userIds });
   } catch (err) {
-    blocks = { ok: false, reason: String((err as Error)?.message ?? err) };
+    blocks = { ok: false, reason: errorText(err) };
   }
   if (!blocks.ok) {
     logger.warn({ type, reason: blocks.reason }, "telegraph: presence-class event DROPPED — the actor's block state could not be read");
@@ -1057,4 +1057,26 @@ export function terminateScopedConnections(userId: string, scope: ConnectionScop
     }
   }
   return closed;
+}
+
+/**
+ * What a subscriber returns when its frame is not on the socket yet: `written` says whether it got there. Subscribers that
+ * write at once return nothing, and count at once.
+ */
+export class PendingStreamWrite {
+  constructor(readonly written: Promise<boolean>) {}
+}
+
+function observeWrite(result: unknown, delivered: () => void): Promise<void> | undefined {
+  if (result instanceof PendingStreamWrite) {
+    return result.written.then((ok) => { if (ok) delivered(); }, () => { stats.subscriberErrors++; });
+  }
+  delivered();
+  return undefined;
+}
+
+/** The sender hears "delivered" once it is known which connections took the message. */
+function afterWrites(pending: Promise<void>[], receipt: () => void): void {
+  if (pending.length === 0) receipt();
+  else void Promise.all(pending).then(receipt).catch(() => { stats.subscriberErrors++; });
 }

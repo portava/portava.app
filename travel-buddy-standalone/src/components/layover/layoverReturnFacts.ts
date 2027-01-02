@@ -120,7 +120,7 @@ export function describeDeadline(
       freshness,
       hardReturnTime,
       hardReturnLocal,
-      stalenessNotice: 'Last certified return time — age unknown. Re-check before you rely on it.',
+      stalenessNotice: 'This is the last confirmed return time, but we do not know from when. Check again before you rely on it.',
     };
   }
   if (freshness.stale) {
@@ -129,10 +129,129 @@ export function describeDeadline(
       freshness,
       hardReturnTime,
       hardReturnLocal,
-      stalenessNotice: `Last certified ${freshness.ageMinutes} min ago — this return time may be out of date.`,
+      stalenessNotice: `Last confirmed ${freshness.ageMinutes} min ago. This return time may be out of date.`,
     };
   }
   return { standing: 'live', freshness, hardReturnTime, hardReturnLocal, stalenessNotice: null };
+}
+
+// ── which hour counts now ────────────────────────────────────────────────────
+
+/**
+ * True while the hour to be BACK BY counts for the traveller, false when it is the flight's.
+ *
+ * On the way back, and while the server's return posture is on (`due`), it is the hour to be back by, also once it has
+ * passed: the clock must not turn to the hours until the flight then. A traveller who reports being back at the airport
+ * keeps that hour while there is time to go out again (the report never relaxes the deadline). Once the posture is on, or
+ * the hour has passed, there is nothing left to head back to, and the flight counts. When the flight itself has gone, no hour to be back by is left at all. With a
+ * delay recorded (`late`) the departure time that has passed does not say that it has gone.
+ */
+export function countsToReturn(at: {
+  due: boolean; returning: boolean; back: boolean; wantsToLeave: boolean; usableMinutes: number;
+  hardReturnTime: string; departureTime: string; nowMs: number; late: boolean | null; /** Recorded as cancelled: somebody who is back is told that, not when to be back for it. */ off?: boolean;
+}): boolean {
+  if (Date.parse(at.departureTime) <= at.nowMs && at.late !== true) return false;
+  const inHand = at.wantsToLeave && at.usableMinutes > 0;
+  if (at.back) return !at.off && !at.due && (inHand || at.returning) && Date.parse(at.hardReturnTime) > at.nowMs;
+  return at.due || at.returning || inHand;
+}
+
+/**
+ * Where somebody stands on the way back. Every part of the page that speaks of it asks here, so that no two of them
+ * tell a different story.
+ *
+ *   out   the hour to be back by counts. Also after ending a layover early while its flight can still be caught.
+ *   back  they reported being back at the airport, and the report is stored. The flight is what counts.
+ *   left  the departure time has passed on a layover that is still open. Nobody told Rumazi that the plane has gone: it
+ *         has no flight feed, and a delay may be unreported.
+ *   over  they said that they made the flight, or the layover has ended and its departure time has passed. The server
+ *         closes a layover by itself soon after that hour, so with a delay recorded its closing ends nothing.
+ *
+ * A departure time that cannot be read is no reason to call anything over.
+ */
+export type ReturnMoment = 'out' | 'back' | 'left' | 'over';
+
+/** `late`: a delay is recorded (`flightRunsLate`). A departure time that has passed then says nothing about the plane, and no alarm is taken back. `null`: nobody can tell, so nothing is called over. */
+export function returnMoment(at: { status: string; back: boolean; departureTime: string; nowMs: number; late: boolean | null }): ReturnMoment {
+  if (at.status === 'completed') return 'over';
+  if (Date.parse(at.departureTime) <= at.nowMs && at.late !== true) return isOpen(at.status) || at.late === null ? 'left' : 'over';
+  return at.back ? 'back' : 'out';
+}
+
+/** Open to the traveller and to the server: reports are taken, and the way back can still be started. */
+const isOpen = (status: string) => status !== 'completed' && status !== 'cancelled' && status !== 'expired';
+
+/**
+ * "I'm back at the airport", as the server keeps it: when it was reported, or null. A report that was not stored, and
+ * check-ins that could not be read, are no such report.
+ */
+export function reportedBack(reentry: { state: string; reportedAt?: string } | null | undefined): { at: string } | null {
+  return reentry?.state === 'reentered' ? { at: reentry.reportedAt ?? '' } : null;
+}
+
+/** The hour to be back by, named for what it is now: ahead, passed, or no longer sure. Whoever is `back` is not told to be. */
+export function returnHourName(standing: DeadlineStanding, hardReturnTime: string, nowMs: number, back = false, /** Its day, when that is not today (`dayAhead`). */ day: string | null = null): string {
+  if (standing !== 'live') return `Last confirmed return time${day ? `, ${day}` : ''}`; const by = day ? `${day} by` : 'by';
+  return Date.parse(hardReturnTime) <= nowMs ? 'You had to be back by' : back ? `If you go out again, be back ${by}` : `Be back ${by}`;
+}
+
+/** The same hour as a quiet line, where the flight counts. While it lies ahead it still holds for whoever goes out again. `due`: the return posture is on, and nobody should. */
+export function returnHourAside(at: { moment: ReturnMoment; standing: DeadlineStanding; hardReturnTime: string; nowMs: number; hour: string; due?: boolean }): string {
+  if (Date.parse(at.hardReturnTime) <= at.nowMs) return `The time to be back was ${at.hour}.`;
+  if (at.moment !== 'back') return `The time to be back is ${at.hour}.`; if (at.due) return `${at.standing === 'live' ? 'The time to be back' : 'The last confirmed return time'} is ${at.hour}. Do not go out again.`;
+  return at.standing === 'live' ? `If you go out again, be back by ${at.hour}.` : `If you go out again: the last confirmed return time is ${at.hour}.`;
+}
+
+/** The hour of the flight, named the same way. `off`: it is recorded as cancelled, and no plane leaves at that hour. `sure`: false while a delay or a new flight is recorded that the hour may not know. */
+export function departureName(at: { departureTime: string; nowMs: number; off: boolean; sure: boolean; /** Its day, when that is not today (`dayAhead`). */ day?: string | null }): string {
+  const day = at.day ? ` ${at.day} at` : ''; if (at.off) return `Your cancelled flight was planned for${day.replace(/^ on /, ' ')}`; const passed = Date.parse(at.departureTime) <= at.nowMs;
+  return !at.sure ? `The departure time we have ${passed ? 'was' : 'is'}${day}` : passed ? 'Your flight was due to leave at' : `Your flight leaves${day || ' at'}`;
+}
+
+/** Whether the dock sends somebody to the airport. While the server's return posture is on, unless they are there already. */
+export function dockOffersReturn(at: { returnFirst: boolean; back: boolean }): boolean {
+  return at.returnFirst && !at.back;
+}
+
+/**
+ * The buttons of the dock. Nobody who is back at the airport is sent there, and no reminder to go back is offered to them:
+ * its press could only say that there is nothing to remind them of. On the way back the plan is closed and the way is
+ * what is left, so its directions stand there alone. While the flight is recorded as cancelled (`off`), an hour to be
+ * back by for it is nothing to be reminded of: the way to the airport, where the airline is, takes that place. The same
+ * holds with a new flight while the hours are still those of the old one. Once its time is entered, the reminder is there.
+ */
+export function dockButtons(at: { canEdit: boolean; returnFirst: boolean; back: boolean; /** The airport's place is known. */ directions: boolean; /** The flight is recorded as cancelled, and no new one since, or the new one's time is not known. */ off?: boolean }): { main: 'return' | 'remind' | 'directions' | null; side: 'directions' | 'locals' | null } {
+  if (!at.canEdit) return { main: null, side: !at.back && at.directions ? 'directions' : null };
+  if (at.back) return { main: null, side: at.returnFirst ? null : 'locals' }; if (at.off && !at.returnFirst) return { main: at.directions ? 'directions' : null, side: 'locals' };
+  return { main: dockOffersReturn(at) ? 'return' : 'remind', side: at.returnFirst && at.directions ? 'directions' : 'locals' };
+}
+
+/**
+ * Whether the plan can still be closed from here. The server takes it while the layover is open. On the way back it is
+ * offered only while a stop outside the airport is left: closing can fail half way, mark the way back and leave them.
+ * `done`: somebody who is back has just closed it. The server may keep the layover open, and the button would ask again.
+ */
+export function canClosePlan(at: { status: string; stopsOutside: number; done?: boolean }): boolean {
+  return (at.status === 'active' && !(at.done && at.stopsOutside === 0)) || (at.status === 'returning' && at.stopsOutside > 0);
+}
+
+/**
+ * Whether "Can I leave the airport?" is still a question. If not, why not: its answer comes from the clock alone, and
+ * the clock says "yes" also to somebody on the way back, or back, whose plan is closed.
+ */
+export function leaveQuestion(at: { status: string; moment: ReturnMoment }): 'open' | 'returning' | 'back' | 'left' | 'over' {
+  if (at.moment !== 'out') return at.moment;
+  return at.status === 'returning' ? 'returning' : isOpen(at.status) ? 'open' : 'over';
+}
+
+/** Said in place of the answer. A "no" is said even then: it still holds for whoever thinks of going out again. */
+export function leaveClosedWords(closed: Exclude<ReturnType<typeof leaveQuestion>, 'open'>, refused: boolean): string {
+  switch (closed) {
+    case 'returning': return `You are on your way back. ${refused ? 'Do not go out again: the answer is no.' : 'The answer below comes from the clock alone and does not know that.'}`;
+    case 'back': return `You are back at the airport. ${refused ? 'Do not go out again: the answer is no.' : 'The answer below comes from the clock alone and does not know that.'}`;
+    case 'left': return 'Your departure time has passed. Going out is no longer the question.';
+    case 'over': return 'This layover has ended, so this is no longer the question.';
+  }
 }
 
 // ── §2.1 certification, said plainly ─────────────────────────────────────────
@@ -152,7 +271,7 @@ export interface CertificationSummary {
   versionLine: string;
   /** e.g. "confidence LOW · buffer p90" — the server's own words, lowered. */
   qualityLine: string;
-  /** First 8 chars of the input digest — what a support screenshot needs. */
+  /** First 8 characters of the input digest itself, without the name of its method: what a support screenshot needs. */
   inputHashShort: string;
 }
 
@@ -162,7 +281,7 @@ export function summarizeCertification(cert: LayoverCertification | null | undef
     computedAt: cert.computedAt,
     versionLine: `engine ${cert.engineVersion} · feasibility ${cert.feasibilityVersion}`,
     qualityLine: `confidence ${cert.confidence.toLowerCase()} · buffer ${cert.bufferPercentile}`,
-    inputHashShort: cert.inputHash.slice(0, 8),
+    inputHashShort: cert.inputHash.replace(/^sha256:/, '').slice(0, 8),
   };
 }
 
@@ -182,39 +301,106 @@ export interface PostureHeadline {
  * The posture is the server's statement of what to do now. This maps it to
  * words and a tone; it never re-derives the state from the clock, because a
  * second derivation is a second answer.
+ *
+ * THE SERVER KNOWS ONE HOUR, the one to BE BACK AT THE AIRPORT (`LayoverSafetyEngine`: the cutoff less every buffer),
+ * and never one to set off: that hangs on where somebody is. So no sentence here names an hour to start back.
+ *   RETURN_SOON         that hour is less than 30 minutes away
+ *   RETURN_NOW          it has come
+ *   CONNECTION_AT_RISK  it has passed, and so has the extra time that was kept for traffic and a late hour
  */
-export function postureHeadline(posture: SafeReturnPosture | null | undefined): PostureHeadline {
-  const state = posture?.returnState ?? 'NORMAL';
+export function postureHeadline(posture: SafeReturnPosture | null | undefined, returning = false, /** The button that closes the plan stands below. */ canClose = true): PostureHeadline {
+  const state = posture?.returnState ?? 'NORMAL', actionLabel = 'Return to airport';
   switch (state) {
     case 'CONNECTION_AT_RISK':
       return {
         title: 'Your connection is at risk',
-        body: 'You are past the time you needed to start back. Go to the airport now and talk to your airline.',
+        body: 'The time to be back at the airport has passed, and there is no spare time left. Go to the airport now and talk to your airline.',
         tone: 'critical',
-        actionLabel: 'Return to airport',
+        actionLabel,
       };
     case 'RETURN_NOW':
       return {
         title: 'Head back to the airport now',
-        body: 'You are at your hard return time. Anything still on the plan will not fit.',
+        body: `${(posture?.minutesToHardReturn ?? 0) > 0 ? 'Go straight to the airport.' : 'You should be at the airport by now.'}${returning ? '' : ' Anything still on your plan will not fit.'}`,
         tone: 'urgent',
-        actionLabel: 'Return to airport',
+        actionLabel,
       };
     case 'RETURN_SOON':
       return {
-        title: 'Start heading back soon',
-        body: 'You are close to your hard return time. Wrap up what you are doing.',
+        title: returning ? 'Go straight to the airport' : 'Start heading back soon',
+        body: `The time below is when you must be back at the airport, not when to set off. ${returning ? 'Allow' : 'Finish what you are doing, and allow'} for the way.`,
         tone: 'warn',
-        actionLabel: 'Return to airport',
+        actionLabel,
       };
     default:
       return {
-        title: 'You have time',
-        body: 'Tap below any time to cancel the landside plan and head straight back.',
+        title: returning ? 'You are on your way back' : 'You have time',
+        body: returning || !canClose ? 'The time below is when you must be back at the airport.' : 'Tap below any time to cancel your plan outside the airport and head straight back.',
         tone: 'calm',
-        actionLabel: 'Return to airport',
+        actionLabel,
       };
   }
+}
+
+/** What the return card says once the hour to be back by is no longer the one that counts. Null while it is. */
+export interface MomentWords { state: string; title: string; body: string | null }
+
+export function momentWords(at: { moment: ReturnMoment; status: string; /** The hour of the report, in the airport's time. */ reported: string | null; /** Recorded as cancelled. */ off: boolean; /** A new flight is recorded, and the hour here is still the old one. */ renewed?: boolean; /** Recorded as departed. */ gone?: boolean; /** Past the departure time, with a delay recorded (`planeMayWait`). */ waits?: boolean; /** The airport is one that Rumazi knows the clocks of. Without them no departure time can be entered. */ clocks?: boolean }): MomentWords | null {
+  const reported = at.reported ? `You reported being back at ${at.reported}` : 'You reported being back at the airport', next = `A new flight is recorded, but not when it leaves. ${at.clocks !== false && (at.status === 'active' || at.status === 'returning') ? 'Under Your flight you can enter its departure time.' : 'Ask your airline.'}`;
+  switch (at.moment) {
+    case 'out':
+      return null;
+    case 'back':
+      return { state: 'Back at the airport', title: reported, body: at.off ? 'Your flight is recorded as cancelled. Talk to your airline.' : at.renewed ? next : at.gone ? 'Your flight is recorded as departed. If you missed it, talk to your airline.' : at.waits ? 'The departure time has passed, but a delay is recorded. Check the departure board.' : 'Your flight is next.' };
+    case 'left':
+      return at.off
+        ? { state: 'Departure time passed', title: 'Your flight is recorded as cancelled', body: `${at.reported ? `${reported}. ` : ''}Talk to your airline.` }
+        : at.renewed ? { state: 'Departure time passed', title: 'The time of your old flight has passed', body: `${at.reported ? `${reported}. ` : ''}${next}` } : { state: 'Departure time passed', title: 'Your flight may have left', body: `${at.reported ? `${reported}. If the plane is still there, go to your gate now.` : 'If the plane is still there, go to the airport now.'} If you missed it, talk to your airline.` };
+    case 'over':
+      return { state: 'This layover is over', title: endedWords(at.status), body: null };
+  }
+}
+
+/** How a layover came to its end, for the traveller and never as the server's own word for it. */
+export function endedWords(status: string): string {
+  switch (status) {
+    case 'completed': return 'You told us you made your flight';
+    case 'cancelled': return 'You ended this layover early';
+    case 'expired': return 'This layover closed when its departure time had passed';
+    default: return 'This layover is closed';
+  }
+}
+
+/** Why the card has no button that closes the plan: one sentence for each state it can be missing in. */
+export function nothingToCancel(at: { status: string; moment: ReturnMoment }): string {
+  if (at.moment === 'over') return 'There is nothing left to cancel.';
+  if (at.status === 'returning') return `${at.moment === 'out' ? 'You are on your way back, and your' : 'Your'} plan is closed. There is nothing left to cancel.`;
+  return `${endedWords(at.status)}. There is nothing left to cancel${at.moment === 'out' ? ', but the time above still counts for your flight' : ''}.`;
+}
+
+/**
+ * The button that closes the plan, in the words of where somebody is: nobody who is back is told to return. Its press is
+ * the same everywhere. `note` stands above it where the button alone would not say what it does.
+ */
+export function closePlanWords(at: { status: string; back: boolean; stopsOutside: number }): { label: string; spoken: string; note: string | null } {
+  const n = at.stopsOutside, one = n === 1;
+  if (at.status === 'active' && !at.back) return { label: 'Return to airport', spoken: 'Return to airport now', note: null };
+  return {
+    label: 'Close my plan', spoken: 'Close my plan',
+    note: n > 0
+      ? `Your plan still has ${one ? 'a stop' : `${n} stops`} outside the airport. Closing it removes ${one ? 'it' : 'them'}.`
+      : 'You can close your plan now. You do not need to for your flight.',
+  };
+}
+
+/** A report that this phone could not hand in. The page goes on as if it had not been made, and says so. `unsure`: no answer came, and it may have been stored all the same. */
+export function reportNotSaved(type: 'AIRPORT_REENTRY' | 'LANDSIDE_EXIT', unsure = false): string {
+  if (unsure) return type === 'AIRPORT_REENTRY'
+    ? 'We could not confirm your report that you are back. Rumazi may still count you as away from the airport. Please try again below.'
+    : 'We could not confirm your report that you left. Rumazi may still count you as back at the airport. The time to be back has not changed. Please try again below.';
+  return type === 'AIRPORT_REENTRY'
+    ? 'Your report that you are back was not saved. Rumazi still counts you as away from the airport. Please try again below.'
+    : 'Your report that you left was not saved. Rumazi still counts you as back at the airport. The time to be back has not changed. Please try again below.';
 }
 
 // ── §15.1 abort effects, said plainly ────────────────────────────────────────
@@ -231,13 +417,13 @@ export function describeAbortEffects(effects: readonly AbortEffect[]): string[] 
   for (const e of effects) {
     switch (e) {
       case 'itinerary_cancel_failed':
-        lines.push('Your landside stops could NOT be cleared — check your plan.');
+        lines.push('Your stops outside the airport could NOT be removed. Check your plan.');
         break;
       case 'status_write_failed':
-        lines.push('This layover could not be marked as returning.');
+        lines.push('Rumazi could not note that you are on your way back.');
         break;
       case 'ledger_write_failed':
-        lines.push('The abort was not recorded in your layover history.');
+        lines.push('Your way back could not be written into the history of this layover.');
         break;
       default:
         break;
@@ -282,16 +468,16 @@ export function statusCapabilityNote(
  * `crew_unreadable` is said as a failed read, never as "you are not in a crew".
  */
 const OFFLINE_REASON_TEXT: Record<OfflineUnavailableReason, string> = {
-  no_routing_provider: 'no route was cached with it',
-  no_envelope_geometry: 'no map area was cached with it',
-  no_flight_feed: 'no confirmed flight status was cached with it', not_linked_to_a_trip_flight: 'this layover is not linked to a flight on your trip', no_flight_observation: 'no update had been recorded for your flight', flight_unreadable: 'your flight could not be read when this was saved', // §16 L153
-  no_crew_storage: 'none was cached with this layover',
-  crew_not_read: 'none was cached with this layover',
+  no_routing_provider: 'no route was saved with it',
+  no_envelope_geometry: 'no map area was saved with it',
+  no_flight_feed: 'no confirmed flight status was saved with it', not_linked_to_a_trip_flight: 'this layover is not linked to a flight on your trip', no_flight_observation: 'no update had been recorded for your flight', flight_unreadable: 'your flight could not be read when this was saved', // §16 L153
+  no_crew_storage: 'none was saved with this layover',
+  crew_not_read: 'none was saved with this layover',
   not_in_crew: 'you were not in a crew when this was saved',
   no_meeting_point_set: 'your crew has not set one',
   crew_unreadable: 'your crew could not be read when this was saved',
-  no_phrase_catalogue: 'no phrases were cached with it',
-  language_not_in_catalogue: 'Portava has no phrases in the language spoken here yet',
+  no_phrase_catalogue: 'no phrases were saved with it',
+  language_not_in_catalogue: 'Rumazi has no phrases in the language spoken here yet',
   plan_stays_airside: 'your plan stays inside the airport, so none were needed',
 };
 
@@ -349,7 +535,7 @@ export function describeCrewMeetingPointCapability(
     label: null,
     reason: cap.reason ?? null,
     sentence: why
-      ? `No crew meeting point saved — ${why}.`
+      ? `No crew meeting point saved: ${why}.`
       : 'No crew meeting point is saved on this device.',
   };
 }
@@ -367,7 +553,7 @@ export function describeCachedPhrases(
   if (cap?.available && cap.value && cap.value.phrases.length > 0) return { set: cap.value, sentence: null };
   if (!cap) return { set: null, sentence: 'No phrases are saved on this device for this layover.' };
   const why = cap.reason ? OFFLINE_REASON_TEXT[cap.reason] : null;
-  return { set: null, sentence: why ? `No phrases saved — ${why}.` : 'No phrases are saved on this device for this layover.' };
+  return { set: null, sentence: why ? `No phrases saved: ${why}.` : 'No phrases are saved on this device for this layover.' };
 }
 
 // ── §15.1 L144 — whether the crew was told ───────────────────────────────────
@@ -382,7 +568,7 @@ export function describeCachedPhrases(
  * inventing one that sounds plausible.
  */
 const CREW_NOTIFY_REASON_TEXT: Record<string, string> = {
-  no_crew_storage: 'there is nothing set up to reach them', crew_notify_not_enabled: 'Portava does not message your crew for you, so let them know yourself', not_requested: 'you did not ask us to', not_in_a_crew: 'you are not in a crew on this layover', no_crewmate_to_tell: 'there is no one in your crew we can reach for you',
+  no_crew_storage: 'there is nothing set up to reach them', crew_notify_not_enabled: 'Rumazi does not message your crew for you, so let them know yourself', not_requested: 'you did not ask us to', not_in_a_crew: 'you are not in a crew on this layover', no_crewmate_to_tell: 'there is no one in your crew we can reach for you',
   sharing_not_allowed: 'your location sharing is paused or off', crew_unreadable: 'your crew could not be checked just now', blocks_unreadable: 'your crew could not be checked just now', sharing_preferences_unreadable: 'your crew could not be checked just now', notify_failed: 'the message could not be sent',
 };
 
@@ -414,8 +600,8 @@ const CREW_NOTIFY_REASON_TEXT: Record<string, string> = {
  */
 export function describeCrewNotification(input: {
   crewNotified?: readonly string[]; /** census-layover L144: the server's COUNT (preferred); `crewNotified` is a pre-L144 server's always-empty list */ crewNotifiedCount?: number;
-  crewNotifyUnavailableReason: CrewNotifyUnavailableReason | null;
-}): string | null {
+  crewNotifyUnavailableReason: CrewNotifyUnavailableReason | null; /** They reported being back at the airport since (`reportedBack`): that they are on their way is over then. */ back?: boolean; /** The page has just been told that they are in no crew. The server gives the reason that crews are not messaged at all also to somebody without one. */ noCrew?: boolean;
+}): string | null { if (input.noCrew && !(input.crewNotifiedCount ?? input.crewNotified?.length)) return null; if (input.back) return crewNoticeOnceBack(input);
   const notified = typeof input.crewNotifiedCount === 'number' ? input.crewNotifiedCount : (input.crewNotified?.length ?? 0);
   if (notified > 0) {
     const told = notified === 1
@@ -426,7 +612,7 @@ export function describeCrewNotification(input: {
   if (!reason) return null; if (reason === 'notify_timed_out') return 'We could not confirm in time whether your crew was told you are heading back.'; // census-layover L144 fix round 1 (F3): past the abort's bound the server cannot say, so neither does this
   const why = CREW_NOTIFY_REASON_TEXT[reason];
   return why
-    ? `Your crew was not told you are heading back — ${why}.`
+    ? `Your crew was not told you are heading back: ${why}.`
     : 'Your crew was not told you are heading back.';
 }
 
@@ -469,12 +655,12 @@ export function summarizeAirportIntelligence(
   if (!intel) return null;
   const code = iataCode ? iataCode.toUpperCase() : 'this airport';
   const liveLine = intel.liveObserved
-    ? 'A current airport observation is folded into these minutes.'
-    : 'No live airport conditions — queues and traffic today are not measured.';
+    ? 'They count with the current conditions at this airport.'
+    : 'No live airport conditions. Queues and traffic today are not measured.';
 
   switch (intel.tier) {
     case 'LIVE':
-      return { tone: 'live', title: 'Live airport conditions', detail: `A current observation for ${code} is in these minutes.`, liveLine };
+      return { tone: 'live', title: 'Live airport conditions', detail: `A current report from ${code} went into these minutes.`, liveLine };
     case 'VERIFIED_RECORD':
       return {
         tone: 'curated',
@@ -486,7 +672,7 @@ export function summarizeAirportIntelligence(
       return {
         tone: 'partial',
         title: 'Unverified airport record',
-        detail: `${code} has a record of its own, but nobody has verified it — these minutes may simply be the defaults.`,
+        detail: `${code} has a record of its own, but nobody has verified it. These minutes may simply be the defaults.`,
         liveLine,
       };
     default:
@@ -497,4 +683,95 @@ export function summarizeAirportIntelligence(
         liveLine,
       };
   }
+}
+
+// ── an answer that has grown old ─────────────────────────────────────────────
+
+const RUNGS = ['NORMAL', 'RETURN_SOON', 'RETURN_NOW', 'CONNECTION_AT_RISK'] as const;
+
+/**
+ * The posture that the return card speaks from.
+ *
+ * A press answers with a posture of its own. It counts until the page has read a later one, and not for the rest of the
+ * visit: a calm answer from an hour ago must not stand over an hour that has come.
+ *
+ * Both are as old as their reading. Offline, and after a layover has ended, no new one comes, and the hour runs on. So the
+ * clock may make the answer more urgent, at the same two marks as the server's (30 minutes before the hour, and the hour
+ * itself). It never makes it calmer.
+ */
+export function postureNow(at: {
+  read: SafeReturnPosture | null | undefined; readAt: string | null | undefined;
+  pressed: SafeReturnPosture | null | undefined; pressedAt: string | null | undefined;
+  hardReturnTime: string; nowMs: number;
+}): SafeReturnPosture | null {
+  const outdated = Date.parse(at.pressedAt ?? '') < Date.parse(at.readAt ?? '');
+  const said = at.pressed && !outdated ? at.pressed : at.read ?? null;
+  const left = minutesUntil(at.hardReturnTime, at.nowMs);
+  if (!said || left === null) return said;
+  const due = left <= 0 ? 'RETURN_NOW' : left <= 30 ? 'RETURN_SOON' : 'NORMAL';
+  return { ...said, minutesToHardReturn: left, returnState: RUNGS.indexOf(due) > RUNGS.indexOf(said.returnState) ? due : said.returnState };
+}
+
+/** Whole minutes until an hour, counted now as the clock at the top counts them, and below zero once it has passed. Null: it cannot be read. */
+export function minutesUntil(iso: string | null | undefined, nowMs: number): number | null {
+  const left = Math.round((Date.parse(iso ?? '') - nowMs) / 60_000);
+  return Number.isFinite(left) ? left : null;
+}
+
+/** The departure time has passed, and a delay is recorded: why the alarm goes on is said beside it. */
+export function planeMayWait(at: { departureTime: string; nowMs: number; late: boolean | null }): boolean {
+  return at.late === true && Date.parse(at.departureTime) <= at.nowMs;
+}
+
+/** A press that got no answer, or a refusal, in the words of where somebody is. Nobody who is back is told to head back. */
+export function closeFailedWords(kind: 'offline' | 'error', back: boolean, /** What the server said of it. */ said = 'Your plan could not be closed.'): string {
+  if (back) return `${kind === 'offline' ? 'We could not reach Rumazi, so your plan may still be open.' : 'Your plan could not be closed.'} You do not need to close it for your flight. You can try again.`;
+  return kind === 'offline'
+    ? 'We could not reach Rumazi, so your plan may still be open. Head back all the same. The return time above is the last one confirmed.'
+    : `${said.trim().replace(/[^.!?]$/, '$&.')} Head back all the same.`;
+}
+
+/** What the clock at the top says while the flight counts. `word` stands in the largest print in place of the time that is left. */
+export function flightFigure(at: { departureTime: string; nowMs: number; off: boolean; late: boolean | null }): { label: string; word: string | null } {
+  if (at.off) return { label: 'Your flight is recorded as', word: 'Cancelled' };
+  if ((minutesUntil(at.departureTime, at.nowMs) ?? 0) > 0) return { label: 'Time until departure', word: null };
+  return at.late ? { label: 'Your flight is recorded as', word: 'Delayed' } : { label: 'By the departure time we have', word: 'Departed' };
+}
+
+/** The return posture is on: no time is left to go out, or to stay out. */
+export const postureDue = (posture: Pick<SafeReturnPosture, 'returnState'> | null | undefined) => posture?.returnState === 'RETURN_NOW' || posture?.returnState === 'CONNECTION_AT_RISK';
+
+/** A report that is stored, while the page could not be read again: what stands around it is from before the report. */
+export function reportAhead(type: 'AIRPORT_REENTRY' | 'LANDSIDE_EXIT'): string {
+  return `Your report that you ${type === 'AIRPORT_REENTRY' ? 'are back' : 'left'} is saved. This page does not show it yet.`;
+}
+
+/**
+ * What a press on the way back came to, said where the press was made: the dock and the map stand far from the return
+ * card, which has the whole answer. Null where the page changes by itself.
+ */
+export function pressAnswer(kind: 'ok' | 'partial' | 'already_ended' | 'offline' | 'error', back: boolean): string | null {
+  if (kind === 'already_ended' || (kind === 'ok' && back)) return null; // the banner at the top, and the card under the button
+  const plan = kind === 'ok' ? 'Your plan is closed.' : kind === 'offline' ? 'We could not reach Rumazi. Your plan may still be open.' : 'Your plan could not be closed.';
+  return `${plan} ${back ? 'You can try again.' : kind === 'ok' ? 'Head back to the airport.' : 'Head back all the same.'}`;
+}
+
+/** Reasons that nobody was told with which there is no crew waiting for a word, or the traveller chose to send none. */
+const NOBODY_WAITS: ReadonlySet<string> = new Set(['not_requested', 'not_in_a_crew', 'no_crewmate_to_tell', 'no_crew_storage']);
+
+/** The same notice for somebody who is back: who was told is still said, and an untold crew is a reason to write to it. */
+function crewNoticeOnceBack(input: { crewNotified?: readonly string[]; crewNotifiedCount?: number; crewNotifyUnavailableReason: CrewNotifyUnavailableReason | null }): string | null {
+  const told = input.crewNotifiedCount ?? input.crewNotified?.length ?? 0, reason = input.crewNotifyUnavailableReason;
+  if (told > 0) return `${told === 1 ? 'One crewmate was' : `${told} crewmates were`} told that you were heading back.${reason === 'notify_partially_failed' ? ' Not everyone in your crew could be reached.' : ''}`;
+  if (!reason || NOBODY_WAITS.has(reason)) return null;
+  return `${reason === 'notify_timed_out' ? 'We could not confirm whether your crew was told that you were heading back.' : 'Your crew was not told that you were heading back.'} Let them know yourself that you are at the airport.`;
+}
+
+/**
+ * Whether the return card itself has the directions to the airport. The dock has them while the layover is open. It is
+ * gone once the layover has ended, and the server ends one by itself soon after the departure time: with a delay recorded,
+ * or reports that nobody could read, the card goes on sending people back. The phone's map opens, the server is not asked.
+ */
+export function cardHasDirections(at: { open: boolean; moment: ReturnMoment; back: boolean; /** The airport's place is known. */ directions: boolean }): boolean {
+  return !at.open && !at.back && at.directions && (at.moment === 'out' || at.moment === 'left');
 }

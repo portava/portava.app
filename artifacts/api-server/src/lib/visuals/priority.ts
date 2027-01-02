@@ -179,3 +179,16 @@ export function mayApplyGenerated(current: {
   if (current.updatedAt && current.updatedAt > generationStartedAt) return false;
   return true;
 }
+
+/**
+ * What an event records beside a cover that a person sets: theirs wins over
+ * anything generated (mayApplyGenerated). An empty `url`: they took it away.
+ */
+export function chosenCoverFields(url: string | null | undefined) {
+  return {
+    header_image_source: url ? ("user_upload" as const) : null,
+    header_image_generated_id: null,
+    header_image_attribution: null,
+    header_image_updated_at: new Date().toISOString(),
+  };
+}

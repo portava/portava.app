@@ -59,9 +59,11 @@ jest.mock('../../services/hiddenGems.ts', () => ({ listGems: jest.fn() }));
 // real cache reaches for AsyncStorage on import.
 jest.mock('../../features/map/cache/mapCache.ts', () => ({
   mapCache: {
+    forgetWithdrawnItems: jest.fn(async () => {}),
     read: jest.fn().mockResolvedValue(null),
     write: jest.fn(),
     purgeSupersededVersions: jest.fn().mockResolvedValue(0),
+    remove: jest.fn(async () => {}),
   },
 }));
 
@@ -137,7 +139,7 @@ beforeEach(() => {
   fetchMapProjection.mockResolvedValue(envelope([eventObject('e1', BANGKOK.lat, BANGKOK.lng)]));
 });
 
-afterEach(async () => {
+async function settleCamera() {
   // A settle fires a fetch whose resolution updates state a beat after this
   // test's own waitFor is satisfied. Drain that (and any pending debounce)
   // inside act so a late update lands in THIS test's act scope rather than
@@ -146,7 +148,9 @@ afterEach(async () => {
   await act(async () => {
     await new Promise((r) => setTimeout(r, 60));
   });
-});
+}
+
+afterEach(settleCamera);
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -162,7 +166,8 @@ describe('useMapEntities — §34 camera settle', () => {
 
     // The camera settles on Tokyo. After the settle debounce the gateway is
     // asked again — for Tokyo's viewport, not Bangkok's.
-    rerender({ camera: TOKYO });
+    await rerender({ camera: TOKYO });
+    await settleCamera();
     await waitFor(() => {
       const last = centers()[centers().length - 1];
       expect(near(last, TOKYO)).toBe(true);
@@ -187,6 +192,7 @@ describe('useMapEntities — §34 camera settle', () => {
     await rerender({ camera: TOKYO });
     await rerender({ camera: MANILA });
     await rerender({ camera: CHIANG_MAI });
+    await settleCamera();
 
     await waitFor(() => {
       const last = centers()[centers().length - 1];
@@ -218,11 +224,13 @@ describe('useMapEntities — §34 camera settle', () => {
     await waitFor(() => expect(deferred.length).toBe(1));
 
     // Settle on Tokyo → fetch index 1 (the one that will be superseded).
-    rerender({ camera: TOKYO });
+    await rerender({ camera: TOKYO });
+    await settleCamera();
     await waitFor(() => expect(deferred.length).toBe(2));
 
     // Settle on Chiang Mai before Tokyo's answer arrives → fetch index 2.
-    rerender({ camera: CHIANG_MAI });
+    await rerender({ camera: CHIANG_MAI });
+    await settleCamera();
     await waitFor(() => expect(deferred.length).toBe(3));
 
     // The superseding fetch (Chiang Mai) resolves FIRST with its object.
@@ -254,5 +262,23 @@ describe('useMapEntities — §34 camera settle', () => {
 
     expect(fetchMapProjection.mock.calls.length).toBe(1);
     expect(near(centers()[0], BANGKOK)).toBe(true);
+  });
+
+  it('asks for the new city together with its place, not with the place the map just left', async () => {
+    // Without the gateway, buddies are asked for by city AND position. The name follows the camera at once, the
+    // position only after the settle: in between it was "Tokyo" around Bangkok.
+    const { searchBuddies } = jest.requireMock('../../services/rentABuddy.ts') as { searchBuddies: jest.Mock };
+    searchBuddies.mockResolvedValue({ ok: true, data: { buddies: [] } });
+    fetchMapProjection.mockResolvedValue({ ok: true, data: { enabled: false } });
+    const buddies: ToggleableEntityType[] = ['buddies'];
+    const { rerender } = await renderHook((props: { camera: Camera | null; city: string | null }) =>
+      useMapEntities({ ...BASE, enabledLayers: buddies, ...props }), { initialProps: { camera: { ...BANGKOK, zoom: 12 }, city: 'Bangkok' } as { camera: Camera | null; city: string | null } });
+    await settleCamera(); // the map says where it opened
+    searchBuddies.mockClear();
+    await rerender({ camera: TOKYO, city: 'Tokyo' });
+    await settleCamera();
+    expect(searchBuddies).toHaveBeenCalledTimes(1);
+    expect(searchBuddies.mock.calls[0][0].city).toBe('Tokyo');
+    expect(near(searchBuddies.mock.calls[0][0], TOKYO)).toBe(true);
   });
 });

@@ -2,7 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken } from './apiToken.ts';
 import { viewerKeyForToken } from './discoveryViewerScope.ts';
-import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
+import { captureObservedOwnerSnapshot, noteObservedLoginChange, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 export type { MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 
 interface OwnerIdentity {
@@ -71,7 +71,7 @@ export function initializeMessagingOwnerObserver(): void {
       const identity = event === 'SIGNED_OUT' ? null : sessionIdentity(session);
       if (event === 'SIGNED_OUT' || observer.identity?.ownerId !== identity?.ownerId
         || observer.identity?.sessionId !== identity?.sessionId) observer.revision += 1;
-      observer.identity = identity;
+      const before = observer.identity?.ownerId; observer.identity = identity; if (before !== identity?.ownerId) noteObservedLoginChange();
     });
     observer.unsubscribe = () => data.subscription.unsubscribe();
   } catch {
@@ -89,15 +89,26 @@ export function assertMessagingOwnerRequest(request: MessagingOwnerRequest): voi
   if (!request.isCurrent()) throw new Error('The signed-in messaging session changed.');
 }
 
-export async function messagingOwnerToken(request: MessagingOwnerRequest): Promise<string | null> {
+/**
+ * With `keepWithoutToken`, only a token of another login ends the request. A token that could not be obtained, such as
+ * on a weak connection, leaves it current, so that the screen that asked can say so and try again.
+ */
+export async function messagingOwnerToken(request: MessagingOwnerRequest, options?: { keepWithoutToken?: boolean }): Promise<string | null> {
   if (!request.isCurrent()) return null;
+  let token: string | null | undefined;
   try {
-    const token = await freshToken();
+    token = await freshToken();
     if (request.isCurrent() && token && viewerKeyForToken(token) === `u:${request.ownerId}`
       && tokenSessionId(token) === request.sessionId) return token;
   } catch {}
-  request.invalidate();
+  if (token || !options?.keepWithoutToken) request.invalidate();
   return null;
+}
+
+/** For a request that must outlive a feed refresh, such as a report. It ends with the login. */
+export function captureMessagingLogin(): MessagingOwnerRequest | null {
+  initializeMessagingOwnerObserver();
+  return captureObservedOwnerSnapshot({ loginOnly: true });
 }
 
 initializeMessagingOwnerObserver();

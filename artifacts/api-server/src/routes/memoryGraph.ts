@@ -87,7 +87,7 @@ interface OwnedRow {
  * Read every named Memory. `null` = already answered (404 / 503). A failed read
  * is a 503 and nothing is attempted after it.
  */
-async function ownedMemories(sc: SupabaseClient, res: Response, ids: readonly string[], ownerId: string): Promise<OwnedRow[] | null> {
+async function ownedMemories(sc: SupabaseClient, res: Response, ids: readonly string[], ownerId: string, key: string): Promise<OwnedRow[] | null> {
   const { data, error } = await sc
     .from("memories")
     .select("id, owner_id, state, visibility, allowed_user_ids, hidden_user_ids, trip_id")
@@ -99,7 +99,7 @@ async function ownedMemories(sc: SupabaseClient, res: Response, ids: readonly st
   const rows = data as OwnedRow[];
   const byId = new Map(rows.map((r) => [r.id, r]));
   for (const id of ids) {
-    const r = byId.get(id);
+    const r = byId.get(id); if (r?.owner_id === ownerId && r.state === "deleted" && await doneBefore(sc, ownerId, key, ids[0]!)) continue; // the kernel gives the first answer again
     if (!r || r.owner_id !== ownerId || r.state === "deleted") {
       sendError(res, "not_found", "Memory not found");
       return null;
@@ -147,7 +147,7 @@ router.post("/memories/merge", asyncHandler(async (req: Request, res: Response) 
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload"); return; }
   const { survivorId, absorbedIds } = parsed.data;
 
-  const rows = await ownedMemories(g.sc, res, [survivorId, ...absorbedIds], g.userId);
+  const rows = await ownedMemories(g.sc, res, [survivorId, ...absorbedIds], g.userId, g.key);
   if (!rows) return;
   const fromCandidate = await keptFromCandidate(g.sc, g.userId, [survivorId, ...absorbedIds]);
 
@@ -196,7 +196,7 @@ router.post("/memories/:id/split", asyncHandler(async (req: Request, res: Respon
   const parsed = splitSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload"); return; }
 
-  const rows = await ownedMemories(g.sc, res, [id], g.userId);
+  const rows = await ownedMemories(g.sc, res, [id], g.userId, g.key);
   if (!rows) return;
   const fromCandidate = await keptFromCandidate(g.sc, g.userId, [id]);
 
@@ -229,3 +229,9 @@ router.post("/memories/:id/split", asyncHandler(async (req: Request, res: Respon
 }));
 
 export default router;
+
+/** Whether this very command was carried out before, on this Memory: a merge that is asked again finds the others gone, because of itself. */
+async function doneBefore(sc: SupabaseClient, ownerId: string, key: string, memoryId: string): Promise<boolean> {
+  const { data, error } = await sc.from("memory_command_receipts").select("command_type").eq("actor_user_id", ownerId).eq("idempotency_key", key).eq("memory_id", memoryId).maybeSingle();
+  return !error && !!data;
+}

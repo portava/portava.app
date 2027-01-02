@@ -295,6 +295,10 @@ test('composeCrewPositions draws ONLY a live-shared, current, coordinate-bearing
     sharing({ userId: 'no-class', freshnessClass: undefined }),
     // No grant to this viewer: an area label, never a pin — even with coordinates on the wire.
     crewCard({ userId: 'area-only', statusLabel: 'neighborhood', exactCoords: { lat: 16.06, lng: 108.21 }, freshnessClass: 'LIVE' }),
+    sharing({ userId: 'expired', liveShareExpiresAt: agoIso(1) }),
+    sharing({ userId: 'boundary', liveShareExpiresAt: agoIso(0) }),
+    sharing({ userId: 'unknown-end', liveShareExpiresAt: null }),
+    sharing({ userId: 'invalid-end', liveShareExpiresAt: 'invalid' }),
     sharing({ userId: 'ghost', ghostMode: true }),
     sharing({ userId: 'nan', exactCoords: { lat: Number.NaN, lng: 108.2 } }),
   ];
@@ -311,6 +315,11 @@ test('composeCrewPositions draws ONLY a live-shared, current, coordinate-bearing
   assert.equal(live.presenceLabel, 'Live · 2m ago');
   assert.equal(pins[1].freshness, 'recent');
   assert.equal(pins[1].presenceLabel, 'Recent · 20m ago');
+});
+
+test('a pin of somebody without a shown name says @handle, and "Crew member" only without a handle (291)', () => {
+  const pins = composeCrewPositions([sharing({ userId: 'u1', name: null, handle: 'lab_ana' }), sharing({ userId: 'u2', name: null, handle: null })], NOW_MS);
+  assert.deepEqual(pins.map((p) => p.displayName), ['@lab_ana', 'Crew member']);
 });
 
 test('composeTripMap puts the permitted positions in source.crew and keeps every shown member in crewAreas', () => {

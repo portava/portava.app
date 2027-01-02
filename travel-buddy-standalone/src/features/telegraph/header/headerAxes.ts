@@ -82,7 +82,7 @@ export function headerAxes(
   }
 
   const p = participant.safePresence;
-  if (p && !p.stale) {
+  if (p && !p.stale && (p.expiresAt == null || Date.parse(p.expiresAt) > Date.now())) {
     // The venue is the more specific of the two, and is only ever the coarse
     // `venue_label` the presence row carries — never a coordinate.
     const label = p.venue ?? p.label;

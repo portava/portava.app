@@ -69,6 +69,14 @@ describe('getMyLocationPrivacy', () => {
     expect(await getMyLocationPrivacy()).toBeNull();
   });
 
+  it("turns the table's own words into words the settings page has, never wider", async () => {
+    // What an older server answers for somebody who signed up and changed nothing: 'city' has no label, and the page broke on it.
+    stubFetch({ status: 200, body: { locationMode: 'city', pulseVisibility: 'everyone', discoveryVisibility: 'everyone' } });
+    expect(await getMyLocationPrivacy()).toMatchObject({ locationMode: 'city_only', pulseVisibility: null, discoveryVisibility: null });
+    stubFetch({ status: 200, body: { locationMode: 'precise', pulseVisibility: 'circle', discoveryVisibility: 'nobody' } });
+    expect(await getMyLocationPrivacy()).toMatchObject({ locationMode: 'city_only', pulseVisibility: 'no_location', discoveryVisibility: 'no_location' });
+  });
+
   it('still returns the real settings when the read succeeds', async () => {
     stubFetch({
       status: 200,

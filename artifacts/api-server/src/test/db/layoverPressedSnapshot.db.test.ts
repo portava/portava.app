@@ -128,10 +128,12 @@ describe("B1-P snapshot family (P1)", { skip: PRESSED_SKIP_REASON }, () => {
         db.asUser(ana.id, `UPDATE public.layover_certified_computations SET verdict = 'yes' WHERE snapshot_id = '${firstSnap}' RETURNING id`),
         (e: any) => e?.code === "42501", "the owner's client must not be able to rewrite a certified computation",
       );
+      await db.exec("GRANT SELECT ON public.layover_certified_computations TO authenticated"); // 4399 closed the read; the policy behind it
       const own = await db.asUser(ana.id, `SELECT snapshot_id FROM public.layover_certified_computations WHERE session_id = '${sid}'`);
       assert.ok(own.length >= 2, "RLS: the owner reads their own snapshots");
       const theirs = await db.asUser(bob.id, `SELECT snapshot_id FROM public.layover_certified_computations WHERE session_id = '${sid}'`);
       assert.equal(theirs.length, 0, "RLS: another traveller reads none of them");
+      await db.exec("REVOKE SELECT ON public.layover_certified_computations FROM authenticated");
     });
 
     it("S4 L189 L5 — explain(snapshotId) explains the STORED snapshot, verified by replaying its stored inputs", async () => {

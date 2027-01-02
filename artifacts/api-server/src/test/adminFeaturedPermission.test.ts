@@ -190,7 +190,7 @@ after(async () => {
 });
 
 beforeEach(() => {
-  _setTestClient(null);
+  _setTestClient(null, false);
   _setTestServiceClient(null as any);
 });
 

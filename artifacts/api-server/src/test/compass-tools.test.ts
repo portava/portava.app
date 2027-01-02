@@ -103,7 +103,7 @@ function makeClient(db: Db) {
       or:  (_expr: string) => b, // free-text OR is a no-op in the fake — rows pass through
       not: () => b,
       order: () => b,
-      limit: (n: number) => { filtered = filtered.slice(0, n); return b; },
+      limit: (n: number) => { filtered = filtered.slice(0, n); return b; }, range: (from: number, to: number) => { filtered = filtered.slice(from, to + 1); return b; },
       maybeSingle: () => Promise.resolve({ data: filtered[0] ?? null, error: null }),
       single: () => Promise.resolve(
         inserted !== null
@@ -162,8 +162,8 @@ describe("A. Privacy guard — sanitizeToolResult", () => {
 describe("B. search_places", () => {
   it("ranks a wider candidate pool before applying the requested result limit", async () => {
     const db = makeDb({ discovery_places: [
-      ...Array.from({ length: 10 }, (_, i) => ({ id: `p-misfit-${i}`, name: `Golf ${i}`, category: "golf", city: "Oslo", rating: 3.0 })),
-      { id: PLACE_ID, name: "Reef Dive Shop", category: "diving", city: "Cebu", rating: 4.5, saved_count: 40 },
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `p-misfit-${i}`, status: "active", name: `Golf ${i}`, category: "golf", city: "Oslo", rating: 3.0 })),
+      { id: PLACE_ID, status: "active", name: "Reef Dive Shop", category: "diving", city: "Cebu", rating: 4.5, saved_count: 40 },
     ] });
     const profile = profileFor({ travelStyles: ["diving"], currentCity: "Cebu" });
     const result = await executeCompassTool(makeClient(db), ALICE_ID, profile, "search_places", { limit: 1 }) as { candidates: Array<{ id: string }> };
@@ -173,7 +173,7 @@ describe("B. search_places", () => {
   it("returns DB-backed candidates with no coordinates", async () => {
     const db = makeDb({
       discovery_places: [
-        { id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", neighborhood: "Busay", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 },
+        { id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu", neighborhood: "Busay", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 },
       ],
     });
     const result: any = await executeCompassTool(makeClient(db), ALICE_ID, profileFor(), "search_places", { city: "Cebu" });
@@ -195,9 +195,9 @@ describe("B. search_places", () => {
     const db = makeDb({
       discovery_places: [
         // Misfit: wrong city, no interest overlap
-        { id: "p-misfit", name: "Golf Club", category: "golf", city: "Oslo", rating: 3.0, saved_count: 0 },
+        { id: "p-misfit", status: "active", name: "Golf Club", category: "golf", city: "Oslo", rating: 3.0, saved_count: 0 },
         // Fit: matches interests + current city
-        { id: "p-fit", name: "Reef Dive Shop", category: "diving", city: "Cebu", rating: 4.5, saved_count: 40 },
+        { id: "p-fit", status: "active", name: "Reef Dive Shop", category: "diving", city: "Cebu", rating: 4.5, saved_count: 40 },
       ],
     });
     const profile = profileFor({ travelStyles: ["diving"], currentCity: "Cebu" } as any);
@@ -216,8 +216,8 @@ describe("B. search_places", () => {
     const db = makeDb({
       feature_flags: [{ flag: "COMPASS_SUGGESTION_SAFETY_BLOCK", enabled: true }],
       discovery_places: [
-        { id: "p-1", name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6 },
-        { id: "p-2", name: "Reef Dive Shop", category: "diving", city: "Cebu", rating: 4.5 },
+        { id: "p-1", status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6 },
+        { id: "p-2", status: "active", name: "Reef Dive Shop", category: "diving", city: "Cebu", rating: 4.5 },
       ],
     });
     const result: any = await executeCompassTool(makeClient(db), ALICE_ID, profileFor(), "search_places", { city: "Cebu" });
@@ -388,7 +388,7 @@ describe("F. add_to_trip — proposal only", () => {
     return makeDb({
       trips: [{ id: TRIP_ID, owner_id: ALICE_ID, title: "Cebu trip", plan_edit_permission: "all_members", status: "upcoming" }],
       trip_members: [{ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" }],
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", lat: 10.35, lng: 123.87 }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu", lat: 10.35, lng: 123.87 }],
     });
   }
 
@@ -581,10 +581,10 @@ describe("G. /compass/ask tool loop", () => {
 
   it("executes tools, answers from DB-backed candidates, and persists toolCalls in the message payload", async () => {
     const db = makeDb({
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
     _setTestOpenAI(makeToolLoopOpenAI());
 
     const { status, body } = await post("/api/compass/ask", { prompt: "coffee in Cebu?" });
@@ -605,10 +605,10 @@ describe("G. /compass/ask tool loop", () => {
 
   it("Phase 5: hydrates model-declared uiBlocks from real tool candidates and drops invented ids", async () => {
     const db = makeDb({
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
     _setTestOpenAI(makeToolLoopOpenAI((opts, mainCalls) => {
       if (mainCalls === 2) {
         // Final answer declares one real and one invented place id.
@@ -652,10 +652,10 @@ describe("G. /compass/ask tool loop", () => {
 
   it("re-prompts with a summarise instruction when the forced-final round returns empty content", async () => {
     const db = makeDb({
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     let mainCalls = 0;
     _setTestOpenAI({
@@ -689,7 +689,7 @@ describe("G. /compass/ask tool loop", () => {
 
     const { status, body } = await post("/api/compass/ask", { prompt: "coffee in Cebu?" });
     assert.equal(status, 200);
-    assert.ok(body.message && body.message.length > 0, "reply must be non-empty after summarise re-prompt");
+    assert.ok(typeof body.message === "string" && body.message.length > 0, "reply must be non-empty after summarise re-prompt");
     assert.ok(String(body.message).includes("Lantaw"), "summarise reply must reference tool results");
     assert.equal(mainCalls, 3, "three model calls: tool round, silent forced-final, summarise re-prompt");
   });
@@ -698,7 +698,7 @@ describe("G. /compass/ask tool loop", () => {
     const db = makeDb({
       trips: [{ id: TRIP_ID, owner_id: ALICE_ID, title: "Cebu trip", plan_edit_permission: "all_members", status: "upcoming", start_date: "2028-02-28", end_date: "2028-03-02" }],
       trip_members: [{ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" }],
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
     });
     const client = makeClient(db);
     _setTestClient(client, true);
@@ -724,10 +724,10 @@ describe("G. /compass/ask tool loop", () => {
     const db = makeDb({
       trips: [{ id: TRIP_ID, owner_id: ALICE_ID, title: "Cebu trip", plan_edit_permission: "all_members", status: "upcoming" }],
       trip_members: [{ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" }],
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     let mainCalls = 0;
     _setTestOpenAI({
@@ -768,10 +768,10 @@ describe("G2. /compass/ask SSE streaming with tool rounds", () => {
 
   it("streams the final answer token-by-token after a silent tool round; done carries pendingProposals contract fields", async () => {
     const db = makeDb({
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true, blurb: "views", lat: 10.35, lng: 123.87 }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const finalJson = JSON.stringify({ message: "Try Lantaw Cafe in Busay.", payload: null, quickActions: [] });
     // Split the final content into several token-sized deltas.
@@ -841,10 +841,10 @@ describe("G2. /compass/ask SSE streaming with tool rounds", () => {
     const db = makeDb({
       trips: [{ id: TRIP_ID, owner_id: ALICE_ID, title: "Cebu trip", plan_edit_permission: "all_members", status: "upcoming" }],
       trip_members: [{ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" }],
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     let mainCalls = 0;
     _setTestOpenAI({
@@ -888,10 +888,10 @@ describe("G2. /compass/ask SSE streaming with tool rounds", () => {
     // ClientDisconnectedError — the error must propagate out of runToolCallingLoop
     // so the SSE handler fires its disconnect branch and persists nothing.
     const db = makeDb({
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu", rating: 4.6, verified: true }],
     });
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     let mainCalls = 0;
     _setTestOpenAI({
@@ -943,7 +943,7 @@ describe("H. Proposal confirmation flow", () => {
       }],
       trips: [{ id: TRIP_ID, owner_id: ALICE_ID, title: "Cebu trip", plan_edit_permission: "all_members", status: "upcoming" }],
       trip_members: [{ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" }],
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
     });
   }
 
@@ -951,7 +951,7 @@ describe("H. Proposal confirmation flow", () => {
     const pid = "12345678-1234-1234-1234-123456789abc";
     const db = seededDb(pid);
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const first = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(first.status, 201);
@@ -962,7 +962,7 @@ describe("H. Proposal confirmation flow", () => {
     assert.equal(items[0].source_type, "place");
 
     const second = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
-    assert.equal(second.status, 409, "double-confirm must be rejected");
+    assert.equal(second.body.status, "confirmed", "the same tap again gets the same answer");
     assert.equal(client._getInserts()["trip_plan_items"].length, 1, "no second write");
   });
 
@@ -970,7 +970,7 @@ describe("H. Proposal confirmation flow", () => {
     const pid = "22345678-1234-1234-1234-123456789abc";
     const db = seededDb(pid);
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/decline`, { conversationId: CONV_ID });
     assert.equal(r.status, 200);
@@ -986,7 +986,7 @@ describe("H. Proposal confirmation flow", () => {
     const db = seededDb(pid);
     db.compass_conversations[0].user_id = BOB_ID; // conversation not owned by caller
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(r.status, 404);
@@ -999,7 +999,7 @@ describe("H. Proposal confirmation flow", () => {
     db.compass_conversation_messages[0].created_at =
       new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(); // 25h old
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(r.status, 410, "expired confirm must return 410 Gone");
@@ -1013,7 +1013,7 @@ describe("H. Proposal confirmation flow", () => {
     db.compass_conversation_messages[0].created_at =
       new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(); // a week old
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/decline`, { conversationId: CONV_ID });
     assert.equal(r.status, 410);
@@ -1026,7 +1026,7 @@ describe("H. Proposal confirmation flow", () => {
     db.compass_conversation_messages[0].created_at =
       new Date(Date.now() - 23 * 60 * 60 * 1000).toISOString(); // 23h old — within TTL
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(r.status, 201);
@@ -1039,7 +1039,7 @@ describe("H. Proposal confirmation flow", () => {
     db.trip_members = []; // membership revoked since proposal was made
     db.trips[0].owner_id = "someone-else";
     const client = makeClient(db);
-    _setTestClient(client, "test-token");
+    _setTestClient(client, true);
 
     const r = await post(`/api/compass/proposals/${pid}/confirm`, { conversationId: CONV_ID });
     assert.equal(r.status, 403);
@@ -1065,12 +1065,12 @@ describe("H2. Trust restrictions reach the plan-proposal confirm (TRV2-08)", () 
         payload: { pendingProposals: [{ proposalId, tripId: TRIP_ID, tripTitle: "Cebu trip", placeId: PLACE_ID, title: "Lantaw Cafe", category: "cafe", dayDate: null, status: "pending_confirmation" }] },
         created_at: new Date().toISOString(),
       }],
-      trips: [{ id: TRIP_ID, owner_id: aliceOwns ? ALICE_ID : BOB_ID, title: "Cebu trip", plan_edit_permission: "all_members", status: "upcoming" }],
+      trips: [{ id: TRIP_ID, owner_id: aliceOwns ? ALICE_ID : BOB_ID, title: "Cebu trip", plan_edit_permission: "all_members", status: opts.readOnly ? "completed" : "upcoming" }],
       trip_members: [
         { trip_id: TRIP_ID, user_id: ALICE_ID, role: aliceOwns ? "owner" : "member", status: "accepted", ...(opts.readOnly ? { permissions: { access: "retained_record_only" } } : {}) },
         ...(group ? [aliceOwns ? BOB_MEMBER : { ...BOB_MEMBER, role: "owner" }] : []),
       ],
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
       trust_restrictions: restrictions,
     });
   }
@@ -1171,7 +1171,7 @@ describe("D-65 — the confirm route's duplicate guard is not an oracle for anot
         { trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" },
         { trip_id: TRIP_ID, user_id: BOB_ID, role: "member", status: "accepted" },
       ],
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", category: "cafe", city: "Cebu" }],
       trust_restrictions: [],
       trip_plan_items: items,
     });
@@ -1397,7 +1397,7 @@ describe("Compass trip authorization and request latency", () => {
     const db = makeDb({
       trips: [{ id: TRIP_ID, owner_id: ALICE_ID, name: "Test trip" }],
       trip_members: [{ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" }],
-      discovery_places: [{ id: PLACE_ID, name: "Lantaw Cafe", city: "Cebu", category: "cafe" }],
+      discovery_places: [{ id: PLACE_ID, status: "active", name: "Lantaw Cafe", city: "Cebu", category: "cafe" }],
     });
     _setTestClient(makeClient(db), true);
     let main = 0;

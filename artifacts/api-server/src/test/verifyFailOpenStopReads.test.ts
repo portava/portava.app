@@ -271,7 +271,7 @@ describe("a flag whose ON is the restrictive state is never read through a false
 
   it("no production source reads a restrictive-when-ON flag through a false-on-error reader", async () => {
     const { RESTRICTIVE_WHEN_ON_FLAGS } = await import("../lib/featureFlags.js");
-    const sources = await readProductionSources();
+    const sources = readProductionSources();
     assert.ok(sources.length > 500, `VACUOUS: only ${sources.length} production sources were scanned`);
     const offenders: string[] = [];
     for (const { file, text } of sources) {
@@ -290,7 +290,7 @@ describe("a flag whose ON is the restrictive state is never read through a false
 
   it("NON-VACUITY: each registered flag IS read somewhere, three-valued — a flag nobody reads cannot fail open or closed", async () => {
     const { RESTRICTIVE_WHEN_ON_FLAGS } = await import("../lib/featureFlags.js");
-    const files = (await readProductionSources()).map((s) => s.text);
+    const files = readProductionSources().map((s) => s.text);
     for (const flag of RESTRICTIVE_WHEN_ON_FLAGS) {
       const threeValued = new RegExp(`\\breadFlagState\\s*\\(\\s*[^,()]+,\\s*["'\`]${flag}["'\`]`);
       assert.ok(files.some((text) => threeValued.test(text)), `${flag} is registered as restrictive and no production source reads it through readFlagState`);
@@ -298,24 +298,6 @@ describe("a flag whose ON is the restrictive state is never read through a false
   });
 });
 
-/**
- * List AND read every production source under the tree lock.
- *
- * `guardCoverageReachability.test.ts` writes a probe into src/lib/ and deletes
- * it again, and node:test runs files concurrently: a scan that lists the tree,
- * then reads it, can list the probe and find it gone (ENOENT — a red that is
- * about another suite's timing, not about a flag). The two full-tree
- * flag-polarity scans take this lock for the same reason (#623).
- */
-async function readProductionSources(): Promise<Array<{ file: string; text: string }>> {
-  const release = await acquireTreeLock("verifyFailOpenStopReads restrictive-flag scan");
-  try {
-    return productionSources(SRC).map((file) => ({ file, text: readFileSync(file, "utf8") }));
-  } finally {
-    release();
-  }
+function readProductionSources(): Array<{ file: string; text: string }> {
+  return productionSources(SRC).map((file) => ({ file, text: readFileSync(file, "utf8") }));
 }
-
-// At the tail, where flagPolaritySeedScan.test.ts and flagPhantomReads.test.ts
-// import it too (an ESM import is hoisted wherever it is written).
-import { acquireTreeLock } from "./helpers/treeMutationLock.js";

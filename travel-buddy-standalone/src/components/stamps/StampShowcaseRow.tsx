@@ -10,6 +10,7 @@ import {
   View, ScrollView, Text, Pressable, StyleSheet, Animated,
   AccessibilityInfo,
 } from 'react-native';
+import { frontFields } from '../../services/passportStampMappers.ts';
 import type { ShowcaseStamp } from '../../services/stampShowcase.ts';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { RARITY_COLORS, normalizeRarity, hasGlowRing } from '../../lib/stampRarity.ts';
@@ -40,11 +41,13 @@ function toLegacyShowcase(item: ShowcaseStamp): PassportStamp {
   ) as PassportStamp['kind'];
   return {
     id: item.userStampId,
+    ...(item.city ? frontFields(item) : {}),
     kind,
     label: item.titleOverride ?? item.definition?.name ?? 'Stamp',
     earnedAt: item.earnedAt,
     universalArtworkUrl: item.definition?.artworkUrl ?? undefined,
-    city: item.city,
+    city: item.city ?? null,
+    country: item.country ?? null,
     rarity: normalizeRarity(item.definition?.rarity),
   };
 }
@@ -66,10 +69,11 @@ function ShowcaseCard({ item, onPress, anim }: {
         style={styles.card}
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={label} accessibilityValue={{ text: `${rarity} rarity` }}
       >
         <View style={[styles.artFrame, showGlow && { borderWidth: 1.5, borderColor: rarityColor }]}>
           <UniversalStampArtwork
+            isOwner
             activeArtworkUrl={item.definition?.artworkUrl ?? null}
             stamp={legacy}
             size={CARD_SIZE}
@@ -81,6 +85,7 @@ function ShowcaseCard({ item, onPress, anim }: {
             accessibilityLabel={`${rarity} rarity`}
           />
         </View>
+        <Text style={styles.cardLabel} numberOfLines={2}>{label}</Text>
       </Pressable>
     </Animated.View>
   );
@@ -101,7 +106,7 @@ export function StampShowcaseEmptyCard({ onEdit }: EmptyCardProps) {
         style={styles.emptyCard}
         onPress={onEdit}
         accessibilityRole="button"
-        accessibilityLabel="Feature your favorite stamps"
+        accessibilityLabel="Feature your favorite stamps" accessibilityHint="Choose up to 8 stamps to showcase"
       >
         <Text style={styles.emptyIcon}>✦</Text>
         <Text style={styles.emptyText}>Feature your favorite stamps</Text>
@@ -184,7 +189,7 @@ const styles = StyleSheet.create({
   },
   sectionKicker: {
     fontSize: 9, fontWeight: '700', letterSpacing: 1.1,
-    color: color.mute, fontFamily: 'Courier',
+    color: color.mute, fontVariant: ['tabular-nums'],
   },
   editLink: {
     fontSize: 12, fontWeight: '600', color: color.signal,
@@ -226,7 +231,7 @@ const styles = StyleSheet.create({
   },
   rarityDot: {
     position: 'absolute',
-    bottom: 4,
+    top: 4,
     right: 4,
     width: dot.s8,
     height: dot.s8,
@@ -259,7 +264,7 @@ const styles = StyleSheet.create({
   },
   emptyIcon: {
     fontSize: 18,
-    color: color.faint,
+    color: color.mute,
   },
   emptyText: {
     ...t.bodyStrong,
@@ -268,7 +273,7 @@ const styles = StyleSheet.create({
   },
   emptyHint: {
     ...t.small,
-    color: color.faint,
+    color: color.mute,
     fontSize: 12,
   },
 });

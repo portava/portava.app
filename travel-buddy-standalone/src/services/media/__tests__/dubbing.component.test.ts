@@ -160,3 +160,23 @@ it('rejects a decoded dubbing response after logout', async () => {
   } });
   await expect(getDubbingConsent(identity, 'en')).rejects.toThrow('authentication_required');
 });
+
+/** React Native installs the `abort-controller` package, whose signal never carries a reason. */
+async function onReactNative(run: () => Promise<void>) {
+  const Native = globalThis.AbortController;
+  globalThis.AbortController = class extends Native {
+    constructor() { super(); Object.defineProperty(this.signal, 'reason', { value: undefined }); }
+  };
+  try { await run(); } finally { globalThis.AbortController = Native; }
+}
+it('tells a cancellation from a timeout on React Native', () => onReactNative(async () => {
+  jest.useFakeTimers();
+  mockFetch.mockImplementation(() => new Promise(() => {}));
+  const late = expect(getDubbingOptions(identity)).rejects.toMatchObject({ code: 'unavailable' });
+  await jest.advanceTimersByTimeAsync(15001); await late;
+  const before = new AbortController(); before.abort();
+  await expect(getDubbingOptions(identity, before.signal)).rejects.toMatchObject({ code: 'cancelled' });
+  const running = new AbortController();
+  const stopped = expect(getDubbingOptions(identity, running.signal)).rejects.toMatchObject({ code: 'cancelled' });
+  running.abort(); await stopped;
+}));

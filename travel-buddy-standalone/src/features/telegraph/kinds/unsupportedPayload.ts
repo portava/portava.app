@@ -37,7 +37,7 @@
  * know. Exported so tests and every call site name the same string rather than
  * three drifting copies.
  */
-export const UNSUPPORTED_MESSAGE_TEXT = 'This message can’t be shown in this version of Portava.';
+export const UNSUPPORTED_MESSAGE_TEXT = 'This message can’t be shown in this version of Rumazi.';
 
 /**
  * True when `body` is a machine payload rather than something a person typed.

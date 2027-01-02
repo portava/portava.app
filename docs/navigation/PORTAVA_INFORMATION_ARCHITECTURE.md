@@ -166,8 +166,8 @@ Settings are reachable from the Passport tab (own profile) via the Edit icon. Th
 |---------|----------------|
 | **Profile** | about, photos, identity, travel-profile |
 | **Account** | account, connected, calling |
-| **Privacy & Safety** | privacy, who-can-see-me, safety, emergency-contacts, blocked-users, muted-users, restricted-users, reports |
-| **Notifications & Passport** | notifications, passports, passport-layout |
+| **Privacy & Safety** | privacy, who-can-see-me, safety, emergency-contacts, blocked-users, muted-users, restricted-users, reports, settings/privacy-policy |
+| **Notifications & Passport** | notifications, reminders, passports, passport-layout |
 
 Settings that affect only the current session (language, theme) are surfaced in an overflow menu on the Passport tab header, not in the full edit flow.
 

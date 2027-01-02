@@ -5,6 +5,7 @@ import { Pressable, Text } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu.tsx';
 import { PortavaTripShareSheet, usePortavaTripComposer } from '../composer/PortavaTripShareSheet.tsx';
+import { newShareAttempts } from '../sharing/shareAttempts.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../../../services/messagingOwnerRequest.ts';
 import type { ConversationProjectionState } from '../conversation/conversationProjection.ts';
 
@@ -42,12 +43,13 @@ function response(data: unknown, status = 200): Response {
 
 function ConnectedComposer({ projection = healthy }: { projection?: ConversationProjectionState }) {
   const [visible, setVisible] = useState(false);
+  const [attempts] = useState(newShareAttempts);
   const picker = usePortavaTripComposer(THREAD, OWNER, projection, reloaded);
   return <>
     <Pressable onPress={() => setVisible(true)}><Text>Add to message</Text></Pressable>
     <ComposerPlusMenu visible={visible} onClose={() => setVisible(false)} onSelect={() => {}}
       portavaTrips={{ available: picker.available, onSelect: () => { setVisible(false); picker.open(); } }} />
-    {picker.intent ? <PortavaTripShareSheet key={picker.intent.generation} intent={picker.intent} onClose={picker.close} onSent={picker.sent} /> : null}
+    {picker.intent ? <PortavaTripShareSheet key={picker.intent.generation} intent={picker.intent} onClose={picker.close} onSent={picker.sent} attempts={attempts} /> : null}
   </>;
 }
 
@@ -72,14 +74,14 @@ afterEach(() => {
   else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
 });
 
-it('connects the actual thread host to the scoped Portava trip picker', () => {
+it('connects the actual thread host to the scoped Rumazi trip picker', () => {
   const source = readFileSync(join(__dirname, '../../../../app/messages/[id].tsx'), 'utf8');
   expect(source).toContain('usePortavaTripComposer(');
   expect(source).toContain('portavaTrips={{');
   expect(source).toContain('<PortavaTripShareSheet');
   expect(source).toContain('available: tripComposer.available');
   expect(source).toContain('tripComposer.open()');
-  expect(source).toContain('onClose={tripComposer.close} onSent={tripComposer.sent}');
+  expect(source).toContain('onClose={tripComposer.close} onSent={tripComposer.sent} attempts={eventShares}');
   expect(source).toContain('useFocusEffect(useCallback(() => tripComposer.close, [tripComposer.close]))');
   expect(source).toContain('conversationProjection, () => { void reload(); }');
 });
@@ -97,7 +99,7 @@ it('connects the actual menu, lifecycle hook, picker and HTTP adapter to explici
   await waitFor(() => expect(reloaded).toHaveBeenCalledTimes(1));
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock.mock.calls[1][0]).toBe(`https://api.example.invalid/api/threads/${THREAD}/share`);
-  expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ objectType: 'TRIP', objectId: TRIP, caption: null });
+  expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ objectType: 'TRIP', objectId: TRIP, caption: null, clientId: expect.stringMatching(/^[A-Za-z0-9._:-]{8,64}$/) });
   expect(view.queryByTestId('portava-trip-picker')).toBeNull();
 });
 

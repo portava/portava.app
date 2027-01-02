@@ -18,8 +18,11 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { Droplets, Flower2, Landmark, Leaf, Martini, ShoppingBag, Sunrise, TreePalm, Utensils, type LucideIcon } from 'lucide-react-native';
+import { brand, voice } from '../../theme/brand.ts';
+import { color, space, radius } from '../../theme/tokens.ts';
 import type { GeoAreaMode, GemCategory } from '../../stores/mediaStore.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 // ── Area mode ─────────────────────────────────────────────────────────────────
 
@@ -40,18 +43,19 @@ const AREA_CHIPS: AreaChip[] = [
 interface CategoryChip {
   key: GemCategory;
   label: string;
+  icon: LucideIcon;
 }
 
 const CATEGORY_CHIPS: CategoryChip[] = [
-  { key: 'food',       label: '🍜 Food'       },
-  { key: 'nightlife',  label: '🍸 Nightlife'  },
-  { key: 'nature',     label: '🌿 Nature'     },
-  { key: 'beaches',    label: '🏖 Beaches'    },
-  { key: 'waterfalls', label: '💧 Waterfalls' },
-  { key: 'views',      label: '🌅 Views'      },
-  { key: 'culture',    label: '🏛 Culture'    },
-  { key: 'shopping',   label: '🛍 Shopping'   },
-  { key: 'wellness',   label: '🧘 Wellness'   },
+  { key: 'food',       label: 'Food',       icon: Utensils    },
+  { key: 'nightlife',  label: 'Nightlife',  icon: Martini     },
+  { key: 'nature',     label: 'Nature',     icon: Leaf        },
+  { key: 'beaches',    label: 'Beaches',    icon: TreePalm    },
+  { key: 'waterfalls', label: 'Waterfalls', icon: Droplets    },
+  { key: 'views',      label: 'Views',      icon: Sunrise     },
+  { key: 'culture',    label: 'Culture',    icon: Landmark    },
+  { key: 'shopping',   label: 'Shopping',   icon: ShoppingBag },
+  { key: 'wellness',   label: 'Wellness',   icon: Flower2     },
 ];
 
 // ── Props ─────────────────────────────────────────────────────────────────────
@@ -120,7 +124,8 @@ export function GemsFilterBar({
               onPress={() => handleAreaPress(key)}
               accessibilityRole="button"
               accessibilityLabel={label}
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ selected: active, busy: showSpinner }} {...webState({ selected: active, busy: showSpinner })}
+              hitSlop={4}
             >
               {showSpinner ? (
                 <ActivityIndicator size="small" color={color.onInk} style={styles.chipSpinner} />
@@ -140,7 +145,7 @@ export function GemsFilterBar({
         contentContainerStyle={styles.categoryRow}
         keyboardShouldPersistTaps="handled"
       >
-        {CATEGORY_CHIPS.map(({ key, label }) => {
+        {CATEGORY_CHIPS.map(({ key, label, icon: Icon }) => {
           const active = key === category;
           return (
             <Pressable
@@ -153,8 +158,10 @@ export function GemsFilterBar({
               onPress={() => handleCategoryPress(key)}
               accessibilityRole="button"
               accessibilityLabel={label}
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ selected: active }} {...webState({ selected: active })}
+              hitSlop={4}
             >
+              <Icon size={16} strokeWidth={2.2} color={active ? brand.ink : brand.accent} />
               <Text style={[styles.catChipLabel, active && styles.catChipLabelActive]}>
                 {label}
               </Text>
@@ -168,12 +175,13 @@ export function GemsFilterBar({
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const CHIP_HEIGHT = 34;
+const CHIP_HEIGHT = 36;
 
 const styles = StyleSheet.create({
   root: {
-    gap: space.sm,
-    paddingTop: space.sm, paddingBottom: space.sm, backgroundColor: 'rgba(17,17,15,0.81)', // census-media §31.12: an ink backing under the chips, the least alpha at which each chip label and selected fill clears over a white image
+    // No ground of its own: the picture runs on between the chips, and each chip stands on its own ink.
+    gap: 6,
+    paddingVertical: space.xs,
   },
   areaRow: {
     flexDirection: 'row',
@@ -184,24 +192,21 @@ const styles = StyleSheet.create({
   areaChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: CHIP_HEIGHT,
-    paddingHorizontal: space.md,
+    minHeight: CHIP_HEIGHT,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(20,20,22,0.82)', // census-media §31.12: over a white image its label clears 4.5:1 on it, and the chosen chip 3:1 beside it
   },
   areaChipActive: {
-    backgroundColor: color.onInk,
-    borderColor: color.onInk,
+    backgroundColor: brand.paper,
   },
   areaChipLabel: {
-    ...t.stamp,
-    color: color.onInkMute,
+    ...voice.button, fontSize: 14,
+    color: brand.paper,
   },
   areaChipLabelActive: {
-    color: color.ink,
-    fontWeight: '700',
+    color: brand.ink,
   },
   categoryRow: {
     paddingHorizontal: space.lg,
@@ -210,25 +215,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   catChip: {
-    height: CHIP_HEIGHT,
-    paddingHorizontal: space.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: CHIP_HEIGHT,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
     borderRadius: radius.pill,
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.10)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: 'rgba(20,20,22,0.82)',
   },
   catChipActive: {
-    backgroundColor: color.signal,
-    borderColor: color.signal,
+    backgroundColor: brand.orange,
   },
   catChipLabel: {
-    ...t.small,
-    color: color.onInkMute,
+    ...voice.button, fontSize: 14,
+    color: brand.paper,
   },
   catChipLabelActive: {
-    color: color.ink, // census-media §31.12: ink on `signal` is 5.72:1; `onInk` was 3.14
-    fontWeight: '700',
+    color: brand.ink, // census-media §31.12: ink on the orange is 5.72:1; white was 3.14
   },
   chipPressed: {
     opacity: 0.72,

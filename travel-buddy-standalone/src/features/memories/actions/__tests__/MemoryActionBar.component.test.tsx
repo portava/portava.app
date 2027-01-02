@@ -171,8 +171,8 @@ it('FINDING 4: a privacy check that could not be read is said with Try again —
 it('FINDING 4: each withheld reason is SAID (owner\'s precision, protected, ambiguous) — refusals, so no Try again', async () => {
   for (const [reason, msg] of [
     ['PLACE_WITHHELD_BY_OWNER', 'The owner shares this Memory\'s location at a coarser level than the place itself.'],
-    ['PLACE_PROTECTED', 'This place is protected, so Portava does not name it here.'],
-    ['PLACE_AMBIGUOUS', 'More than one place in Portava\'s catalog matches this Memory\'s location, so Portava cannot say which one it was.'],
+    ['PLACE_PROTECTED', 'This place is protected, so Rumazi does not name it here.'],
+    ['PLACE_AMBIGUOUS', 'More than one place in Rumazi\'s catalog matches this Memory\'s location, so Rumazi cannot say which one it was.'],
   ] as const) {
     mockGetMenu.mockResolvedValueOnce(menu({
       place: null,
@@ -188,11 +188,11 @@ it('FINDING 4: each withheld reason is SAID (owner\'s precision, protected, ambi
 it('FINDING 4: when one verb is a could-not-check and another a refusal, the could-not-check (with Try again) is what is said', async () => {
   mockGetMenu.mockResolvedValueOnce(menu({
     place: null,
-    actions: [d('DO_AGAIN', false, 'PLACE_CLOSED', 'This place has closed.'), d('TAKE_ME_BACK', false, 'PRIVACY_UNREADABLE', 'could not check'),
+    actions: [d('DO_AGAIN', false, 'PLACE_CLOSED', 'This place has closed.'), d('TAKE_ME_BACK', false, 'PRIVACY_UNREADABLE', 'This could not be checked right now.'),
       d('ADD_TO_TRIP', false, 'PLACE_CLOSED', 'This place has closed.'), d('VIEW_PLACE', false, 'PLACE_CLOSED', 'This place has closed.')],
   }));
   await render(<MemoryActionBar memoryId={MEM} />);
-  expect(await screen.findByText('could not check')).toBeTruthy();
+  expect(await screen.findByText('This could not be checked right now.')).toBeTruthy();
   expect(screen.getByTestId('memory-actions-retry')).toBeTruthy();
 });
 
@@ -202,7 +202,7 @@ it('Add to trip opens the trip picker with the COMPILED current place', async ()
   await render(<MemoryActionBar memoryId={MEM} />);
   await screen.findByTestId('memory-action-ADD_TO_TRIP');
   await press('memory-action-ADD_TO_TRIP');
-  expect(mockAddToTrip).toHaveBeenCalledWith(MEM);
+  expect(mockAddToTrip).toHaveBeenCalledWith(MEM, undefined);
   expect(await screen.findByText('picker:place-now')).toBeTruthy();
   const last = mockPicker.mock.calls[mockPicker.mock.calls.length - 1]![0];
   expect(last.place).toEqual(payload);
@@ -225,10 +225,10 @@ it('Do this again shows the past and the present as separate claims, the engine\
   await render(<MemoryActionBar memoryId={MEM} />);
   await screen.findByTestId('memory-action-DO_AGAIN');
   await press('memory-action-DO_AGAIN');
-  expect(mockDoAgain).toHaveBeenCalledWith(MEM, null);
+  expect(mockDoAgain).toHaveBeenCalledWith(MEM, null, undefined);
   expect(await screen.findByTestId('do-again-sheet')).toBeTruthy();
   expect(screen.getByTestId('do-again-historical').props.children).toBe('This Memory records being at New Name Cafe on 2026-03-03.');
-  expect(screen.getByTestId('do-again-current').props.children).toBe('Portava can\'t say whether it is open right now.');
+  expect(screen.getByTestId('do-again-current').props.children).toBe('Rumazi can\'t say whether it is open right now.');
   expect(screen.getByText('On Back to Tokyo')).toBeTruthy();
   expect(screen.getAllByTestId('do-again-window')).toHaveLength(1);
   await press('do-again-add-to-trip');
@@ -261,7 +261,7 @@ it('when no trip goes there it asks which trip, and recompiles on the one picked
   await press('memory-action-DO_AGAIN');
   expect(await screen.findByTestId('do-again-pick-trip')).toBeTruthy();
   await press('do-again-trip-trip-paris');
-  expect(mockDoAgain).toHaveBeenLastCalledWith(MEM, 'trip-paris');
+  expect(mockDoAgain).toHaveBeenLastCalledWith(MEM, 'trip-paris', undefined);
   expect(await screen.findByText('On Paris')).toBeTruthy();
 });
 
@@ -308,9 +308,19 @@ it('Saved from that trip lists what is still waiting, says why the rest stayed b
   await press('memory-action-BRING_FORWARD_SAVED');
   expect(await screen.findByText('Tsukiji Outer Market')).toBeTruthy();
   expect(screen.getByTestId('bring-forward-left-behind')).toBeTruthy();
-  expect(screen.getByText('Closed Izakaya — has closed.')).toBeTruthy();
+  expect(screen.getByText('Closed Izakaya has closed.')).toBeTruthy();
   await press('bring-forward-add-tsukiji');
   expect(await screen.findByText('picker:tsukiji')).toBeTruthy();
+});
+
+it('does not say of a save it cannot bring forward that Rumazi does not know the place', async () => {
+  mockGetMenu.mockResolvedValueOnce(menu());
+  mockBringForward.mockResolvedValueOnce({ ok: true, items: [], leftBehind: [{ placeName: 'Community Stall', reason: 'PLACE_NOT_IN_CATALOG' }] });
+  await render(<MemoryActionBar memoryId={MEM} />);
+  await screen.findByTestId('memory-action-BRING_FORWARD_SAVED');
+  await press('memory-action-BRING_FORWARD_SAVED');
+  expect(await screen.findByText('Community Stall cannot be brought forward.')).toBeTruthy();
+  expect(screen.getByText('Nothing you saved on that trip can be brought forward.')).toBeTruthy(); // not that nothing is left to do there
 });
 
 it('an autoAction the server offers starts once, without a press (a Highlight\'s "Do this")', async () => {
@@ -329,4 +339,20 @@ it('an autoAction the server refuses does not start — the menu\'s own refusal 
   await render(<MemoryActionBar memoryId={MEM} autoAction="ADD_TO_TRIP" />);
   expect(await screen.findByText('This place has closed.')).toBeTruthy();
   expect(mockAddToTrip).not.toHaveBeenCalled();
+});
+
+it('does not send late coordinates to Maps after the Memory is closed', async () => {
+  mockGetMenu.mockResolvedValueOnce(menu());
+  let finish!: () => void;
+  const wait = new Promise<void>(resolve => { finish = resolve; });
+  mockTakeMeBack.mockImplementationOnce(async () => {
+    await wait;
+    return { ok: true, navigation: { label: 'Old city', lat: 35, lng: 139 } };
+  });
+  const view = await render(<MemoryActionBar memoryId={MEM} />);
+  await screen.findByTestId('memory-action-TAKE_ME_BACK');
+  await press('memory-action-TAKE_ME_BACK');
+  await view.unmount();
+  await act(async () => { finish(); });
+  expect(linkSpy).not.toHaveBeenCalled();
 });

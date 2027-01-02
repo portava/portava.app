@@ -1,3 +1,4 @@
+import { historyRowChanged } from '../features/telegraph/sharing/historyVisibility.ts'; import { showAlert } from '../lib/showAlert.ts';
 import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
  * useGroupChat — fetch and send messages in trip or circle group threads.
@@ -9,28 +10,28 @@ import { useConversationTyping } from '../features/telegraph/lifecycle/useConver
  * otherwise shows original_body. No-op until Task #7 populates translation rows.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import { useThreadOutbox } from '../features/telegraph/outbox/useThreadOutbox.ts';
-import { mergePendingMessages } from '../features/telegraph/outbox/pendingMessages.ts';
+import { mergePendingMessages, recoverPendingMessages, withoutPendingMessages } from '../features/telegraph/outbox/pendingMessages.ts'; import { takeBackIfRefused } from '../features/telegraph/outbox/refusedCard.ts';
 import {
   getTripChat,
   getCircleChat,
   sendMessage, cancelPendingMessage,
   editThreadMessage,
   deleteMessage,
-  getThreadMessages,
+  getThreadMessages, checkThreadAccess,
   type MsgResult,
   type GroupChatResult,
   type GroupThread,
   type Message,
 } from '../services/messaging.ts';
-import { useSession } from '../context/SessionContext.tsx';
+import { useSession } from '../context/SessionContext.tsx'; import { SIGN_IN_UNCHECKED } from '../services/signInMissing.ts';
 import {
   telegraphRealtime,
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
-import { useReconnectCatchUp } from '../features/telegraph/hooks/useReconnectCatchUp.ts'; import { useCompactPlaybackSource } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62
-import { editErrorCopy } from '../features/telegraph/messageActions/messageActionRules.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts';
+import { useReconnectCatchUp } from '../features/telegraph/hooks/useReconnectCatchUp.ts'; import { isAccessLoss, useCompactPlaybackSource } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62
+import { editErrorCopy } from '../features/telegraph/messageActions/messageActionRules.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 function makeClientId(): string {
   return `client-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -53,7 +54,7 @@ export interface GroupChatData {
   errorMessage: string | null;
   typingUserIds: string[];
   reload: () => void;
-  send: (body: string, replyToId?: string) => Promise<{ ok: boolean }>;
+  /** `clientId`: the message in `messages` that this send made. */ send: (body: string, replyToId?: string) => Promise<{ ok: boolean; clientId?: string }>;
   retrySend: (clientId: string) => Promise<void>;
   cancelSend: (clientId: string) => Promise<void>;
   notifyTyping: (isTyping: boolean) => void;
@@ -67,7 +68,7 @@ export function useGroupChat(
   type: 'trip' | 'circle',
   id: string | null | undefined,
 ): GroupChatData {
-  const { userId } = useSession();
+  const { userId, sessionRevision } = useSession();
   const [state, setState] = useState<GroupChatState>('loading');
   const [thread, setThread] = useState<GroupThread | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -77,13 +78,32 @@ export function useGroupChat(
   const threadIdRef = useRef<string | null>(null);
   threadIdRef.current = thread?.id ?? null;
   const sendingRef = useRef(false);
-  const identity = `${type}:${id ?? ''}:${userId ?? ''}`;
+  const loadingOlderRef = useRef(false);
+  const identity = JSON.stringify([type, id, userId, sessionRevision]);
   const identityRef = useRef(identity); identityRef.current = identity;
-  useEffect(() => { setMessages([]); setThread(null); setState('loading'); setSending(false); sendingRef.current = false; }, [identity]);
+  useEffect(() => { setMessages([]); setThread(null); setState('loading'); setSending(false); sendingRef.current = false; loadingOlderRef.current = false; }, [identity]);
 
-  const readScope = useRef({ key: identity, epoch: 0, issued: 0, applied: 0 });
-  if (readScope.current.key !== identity) readScope.current = { key: identity, epoch: readScope.current.epoch + 1, issued: 0, applied: 0 };
+  const readScope = useRef({ key: identity, epoch: 0, issued: 0, applied: 0, open: false, historyRevision: undefined as string | undefined });
+  if (readScope.current.key !== identity) readScope.current = { key: identity, epoch: readScope.current.epoch + 1, issued: 0, applied: 0, open: false, historyRevision: undefined as string | undefined };
   useEffect(() => () => { readScope.current.epoch += 1; }, []);
+
+  // A denied read ends the current interval even if the viewer, trip and
+  // thread IDs all stay the same. Invalidate callbacks before clearing state.
+  const closeAccess = useCallback((reason: 'pending_invite'|'no_access') => {
+    readScope.current.epoch += 1; readScope.current.open = false;
+    threadIdRef.current = null;
+    loadingOlderRef.current = false;
+    sendingRef.current = false;
+    setSending(false);
+    setThread(null);
+    setMessages([]);
+    setErrorMessage(null);
+    setState(reason);
+  }, []);
+  const interval = readScope.current.epoch;
+  const canAct = useCallback(() => state === 'active' && !!thread && threadIdRef.current === thread.id
+    && identityRef.current === identity && readScope.current.epoch === interval,
+    [identity, interval, state, thread]);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -98,17 +118,18 @@ export function useGroupChat(
     if (identityRef.current !== identity || readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
     scope.applied = request;
     if (!res.ok) {
-      if (res.errorKind === 'forbidden') {
+      if (res.errorKind === SIGN_IN_UNCHECKED && scope.open) { setState('active'); return; } // nothing was asked: an open chat stays, and its poll asks again
+      if (isAccessLoss(res) || res.errorKind === 'unauthenticated') {
         const errMsg = (res as any).message ?? '';
         if (errMsg.includes('pending') || errMsg.includes('invite')) {
-          setState('pending_invite');
+          closeAccess('pending_invite');
         } else {
-          setState('no_access');
+          closeAccess('no_access');
         }
         return;
       }
       setState('error');
-      setErrorMessage(res.message ?? 'Failed to load chat');
+      setErrorMessage(errorCopy(res.message, 'Failed to load chat'));
       return;
     }
 
@@ -119,9 +140,11 @@ export function useGroupChat(
 
     if (d?.thread) {
       // Nested shape: { thread, messages } — thread + first page in one call.
-      setThread(d.thread);
+      if (d.thread.memberAccess === 'removed') { closeAccess('no_access'); return; }
+      scope.historyRevision = d.historyRevision;
+      setThread(d.thread); scope.open = true;
       setMessages((previous) => mergePendingMessages(d.messages ?? [], previous));
-      setState(d.thread.memberAccess === 'removed' ? 'no_access' : 'active');
+      setState('active');
       return;
     }
 
@@ -149,13 +172,14 @@ export function useGroupChat(
       // DV-83: a first page that could not be read is NOT an empty chat. It
       // used to open as 'active' with no messages, which told a member their
       // trip chat was silent when the read had simply failed.
-      if (!msgRes.ok || !msgRes.data) {
-        if (msgRes.errorKind === 'forbidden') { setState('no_access'); return; }
+      if (!msgRes.ok || !msgRes.data) { if (msgRes.errorKind === SIGN_IN_UNCHECKED && scope.open) { setState('active'); return; }
+        if (isAccessLoss(msgRes) || msgRes.errorKind === 'unauthenticated') { closeAccess('no_access'); return; }
         setState('error');
-        setErrorMessage(msgRes.message ?? 'Failed to load messages');
+        setErrorMessage(errorCopy(msgRes.message, 'Failed to load messages'));
         return;
       }
-      setThread(synthesized);
+      scope.historyRevision = msgRes.data.historyRevision;
+      setThread(synthesized); scope.open = true;
       // Endpoint returns newest-first; reverse into chronological order
       // (same convention as useThreadMessages / loadMore).
       const confirmed = [...(msgRes.data.messages ?? [])].reverse();
@@ -166,7 +190,7 @@ export function useGroupChat(
 
     setState('error');
     setErrorMessage('Failed to load chat');
-  }, [type, id, identity]);
+  }, [type, id, identity, closeAccess]);
 
   useEffect(() => {
     if (id) load();
@@ -185,10 +209,22 @@ export function useGroupChat(
     // The server re-authorizes every read. A member removed while this screen
     // was open (or while the device was away) is told so, rather than left
     // looking at a conversation they are no longer in.
-    if (!res.ok && res.errorKind === 'forbidden') { setState('no_access'); return; }
+    if (isAccessLoss(res) || res.errorKind === 'unauthenticated') { closeAccess('no_access'); return; }
     if (!res.ok || !res.data) return;
     const incoming = res.data.messages ?? [];
+    if (scope.historyRevision !== res.data.historyRevision) {
+      // A smaller membership window is not another page. Retire older reads as well.
+      scope.historyRevision = res.data.historyRevision;
+      scope.epoch++;
+      loadingOlderRef.current = false;
+      sendingRef.current = false;
+      setSending(false);
+      setMessages(prev => mergePendingMessages([...incoming].reverse(), prev));
+      return;
+    }
     setMessages((prev) => {
+      if (!incoming.length) return prev.some(row => row.deliveryStatus !== 'sending' && row.deliveryStatus !== 'failed')
+        ? mergePendingMessages([], prev) : prev;
       // Replace any confirmed incoming messages; keep still-pending optimistic ones
       const confirmedIds = new Set(incoming.map((m) => m.id));
       const confirmedClients = new Set(incoming.map((m) => m.clientId).filter(Boolean));
@@ -199,7 +235,8 @@ export function useGroupChat(
       }
       let changed = false;
       for (const m of incoming) {
-        const had = byId.get(m.id); if (!had || had.deleted !== m.deleted || had.editedAt !== m.editedAt || had.mediaUrl !== m.mediaUrl || had.displayBody !== m.displayBody || had.translationStatus !== m.translationStatus) changed = true; // §6.3 T62: a row that CHANGED (deleted, edited, media) is news too — it used to be dropped when nothing new arrived
+        const had = byId.get(m.id);
+        if (!had || historyRowChanged(had, m)) changed = true;
         byId.set(m.id, m);
       }
       if (!changed && byId.size === prev.length) return prev;
@@ -207,9 +244,11 @@ export function useGroupChat(
         a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0,
       );
     });
-  }, []);
+  }, [closeAccess]);
 
-  useThreadOutbox(thread?.id ?? null, userId, (pending) => setMessages((previous) => mergePendingMessages(previous, pending)), () => { void silentRefresh(); }, setErrorMessage);
+  useThreadOutbox(canAct() ? thread?.id ?? null : null, userId, (pending) => {
+    if (canAct()) setMessages(previous => recoverPendingMessages(previous, pending));
+  }, () => { if (canAct()) void silentRefresh(); }, message => { if (canAct()) setErrorMessage(message); }, ids => { if (canAct()) setMessages(previous => withoutPendingMessages(previous, ids)); });
 
   // TEL-F10 — a member who was offline or backgrounded catches up on return.
   // See useReconnectCatchUp for why this is a re-read and not the owner-only
@@ -223,6 +262,7 @@ export function useGroupChat(
       if (!tid || evt.threadId !== tid) return;
 
       if (
+        evt.type === 'member.left' ||
         evt.type === 'message.created' ||
         evt.type === 'message.updated' ||
         evt.type === 'message.translated'
@@ -235,17 +275,30 @@ export function useGroupChat(
     return unsub;
   }, [silentRefresh]);
 
-  // Reconnect notifications cannot arrive while the stream remains down.
+  const verifySeat = useCallback(async () => {
+    const tid = threadIdRef.current;
+    if (!tid || AppState.currentState !== 'active') return;
+    const scope = readScope.current;
+    const epoch = scope.epoch;
+    const request = ++scope.issued;
+    const res = await checkThreadAccess(tid);
+    if (readScope.current !== scope || scope.epoch !== epoch || threadIdRef.current !== tid || request < scope.applied) return;
+    // A positive probe must never supplant a message read or resurrect a closed interval.
+    if (isAccessLoss(res) || res.errorKind === 'unauthenticated') closeAccess('no_access');
+  }, [closeAccess]);
+
+  // A dropped removal event can leave a healthy stream open. Reserve time for the round trip.
   useEffect(() => {
     if (state !== 'active') return;
     const timer = setInterval(() => {
-      if (AppState.currentState === 'active' && telegraphRealtime.getStatus() !== 'open') void silentRefresh();
-    }, 5_000);
+      if (AppState.currentState !== 'active' || !threadIdRef.current) return;
+      if (telegraphRealtime.getStatus() === 'open') void verifySeat(); else void silentRefresh();
+    }, 3_000);
     return () => clearInterval(timer);
-  }, [state, silentRefresh]);
+  }, [state, silentRefresh, verifySeat]);
 
-  const send = useCallback(async (body: string, replyToId?: string): Promise<{ ok: boolean }> => {
-    if (!thread || !body.trim() || sendingRef.current) return { ok: false };
+  const send = useCallback(async (body: string, replyToId?: string): Promise<{ ok: boolean; clientId?: string }> => {
+    if (!canAct() || !thread || !body.trim() || sendingRef.current) return { ok: false };
     const requestIdentity = identityRef.current;
     sendingRef.current = true;
     const clientId = makeClientId();
@@ -276,8 +329,8 @@ export function useGroupChat(
     setMessages((prev) => [...prev, optimistic]);
     let res: MsgResult<Message>;
     try { res = await sendMessage(thread.id, body.trim(), { clientId, ...(replyToId ? { replyToId } : {}) }); }
-    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'Message could not be sent.' }; }
-    if (identityRef.current !== requestIdentity) return { ok: false };
+    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: errorCopy(error, 'Message could not be sent.') }; }
+    if (!canAct() || identityRef.current !== requestIdentity) return { ok: false, clientId };
     sendingRef.current = false;
     if (res.ok && res.data) {
       setMessages((prev) => {
@@ -292,21 +345,22 @@ export function useGroupChat(
       );
     }
     setSending(false);
-    return { ok: res.ok };
+    return { ok: res.ok, clientId };
     // userId must be a dep: a stale null senderId makes the optimistic
     // message render as incoming instead of outgoing.
-  }, [thread, userId]);
+  }, [thread, userId, canAct]);
 
   const cancelSend = useCallback(async (clientId: string) => {
+    if (!canAct()) return;
     const identity = identityRef.current;
     await cancelPendingMessage(clientId);
-    if (identityRef.current !== identity) return;
+    if (!canAct() || identityRef.current !== identity) return;
     setMessages((previous) => previous.filter((message) => message.clientId !== clientId || message.deliveryStatus === 'sent'));
-  }, []);
+  }, [canAct]);
 
   const retrySend = useCallback(async (clientId: string) => {
     const failed = messages.find((m) => m.clientId === clientId);
-    if (!failed || !thread || sendingRef.current || failed.deliveryStatus !== 'failed') return;
+    if (!canAct() || !failed || !thread || sendingRef.current || failed.deliveryStatus !== 'failed') return;
     const requestIdentity = identityRef.current;
     sendingRef.current = true; setSending(true);
     setMessages((prev) =>
@@ -316,26 +370,26 @@ export function useGroupChat(
     );
     let res: MsgResult<Message>;
     try { res = await sendMessage(thread.id, failed.body ?? '', { clientId, replyToId: failed.replyToId ?? undefined, msgType: failed.msgType, subtype: failed.subtype ?? undefined }); }
-    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'Message could not be sent.' }; }
-    if (identityRef.current !== requestIdentity) return;
+    catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: errorCopy(error, 'Message could not be sent.') }; }
+    if (!canAct() || identityRef.current !== requestIdentity) return;
     sendingRef.current = false; setSending(false);
     if (res.ok && res.data) {
       setMessages((prev) => {
         const withoutOptimistic = prev.filter((m) => m.clientId !== clientId);
         return withoutOptimistic.some((message) => message.id === res.data?.id) ? withoutOptimistic : [...withoutOptimistic, { ...(res.data as Message), deliveryStatus: 'sent' as const }];
       });
-    } else {
+    } else if (!takeBackIfRefused(clientId, res, (ids) => setMessages((prev) => withoutPendingMessages(prev, ids)))) {
       setMessages((prev) =>
         prev.map((m) =>
           m.clientId === clientId ? { ...m, deliveryStatus: 'failed' as const, sendFailure: sendFailureFrom(res) } : m,
         ),
       );
     }
-  }, [messages, thread]);
+  }, [messages, thread, canAct]);
 
   const edit = useCallback(async (messageId: string, body: string) => {
     const tid = threadIdRef.current;
-    if (!tid) return { ok: false, message: editErrorCopy(undefined, 'This conversation is not open yet.') };
+    if (!tid || !canAct()) return { ok: false, message: editErrorCopy(undefined, 'This conversation is not open yet.') };
     // The canonical edit route: it keeps the previous body as a version and
     // refuses on an end-to-end encrypted thread (WP-08, TM-TEL-D2).
     const key = identityRef.current; const scope = readScope.current; const epoch = scope.epoch;
@@ -356,35 +410,41 @@ export function useGroupChat(
     // The edit sheet shows this in place and keeps the typed text; an Alert
     // on top of it would stack a second surface over the one that failed.
     return { ok: false, message: editErrorCopy(res.code, res.message) };
-  }, []);
+  }, [canAct]);
 
   const remove = useCallback(async (messageId: string) => {
+    if (!canAct()) return;
     const scope = readScope.current; const epoch = scope.epoch;
     const res = await deleteMessage(messageId);
     if (readScope.current !== scope || scope.epoch !== epoch) return;
     if (res.ok) {
       setMessages((prev) =>
-        prev.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null } : m)),
+        prev.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null, displayBody: null, originalBody: null, mediaUrl: null, mediaThumbnailUrl: null } : m)),
       );
     } else {
-      Alert.alert('Could not delete message', res.message ?? 'Please try again.');
+      showAlert('Could not delete message', errorCopy(res.message, 'Please try again.'));
     }
-  }, []);
+  }, [canAct]);
 
   // In-flight guard for loadMore — rapid scroll-to-top events would otherwise
   // fire overlapping fetches for the same page and prepend duplicates.
-  const loadingOlderRef = useRef(false);
 
   const loadMore = useCallback(async () => {
-    if (!thread || messages.length === 0) return;
+    if (!canAct() || !thread || messages.length === 0) return;
     if (loadingOlderRef.current) return;
     loadingOlderRef.current = true;
+    const scope = readScope.current; const epoch = scope.epoch; const applied = scope.applied;
     try {
-      const scope = readScope.current; const epoch = scope.epoch;
       const oldest = messages[0];
       const res = await getThreadMessages(thread.id, oldest.createdAt, 'group_chat', oldest.sequence);
-      if (readScope.current !== scope || scope.epoch !== epoch) return;
+      if (readScope.current !== scope || scope.epoch !== epoch || scope.applied !== applied) return;
+      if (isAccessLoss(res) || res.errorKind === 'unauthenticated') { closeAccess('no_access'); return; }
       if (res.ok && res.data) {
+        if (scope.historyRevision !== res.data.historyRevision) {
+          closeAccess('no_access');
+          void load();
+          return;
+        }
         const older = [...(res.data.messages ?? [])].reverse();
         setMessages((prev) => {
           // De-dupe against what's already rendered (silentRefresh or a
@@ -395,9 +455,9 @@ export function useGroupChat(
         });
       }
     } finally {
-      loadingOlderRef.current = false;
+      if (readScope.current === scope && scope.epoch === epoch) loadingOlderRef.current = false;
     }
-  }, [thread, messages]);
+  }, [thread, messages, canAct, closeAccess, load]);
 
   return { state, thread, messages, sending, errorMessage, typingUserIds, reload: load, send, retrySend, cancelSend, notifyTyping, edit, remove, loadMore };
 }

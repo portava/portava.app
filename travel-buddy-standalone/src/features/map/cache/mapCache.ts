@@ -629,6 +629,9 @@ export interface MapCacheStats {
   evictions: number;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /**
  * A versioned, namespaced, size-bounded cache over an injected storage API.
  *
@@ -642,6 +645,10 @@ export class MapCache {
   private evictions = 0;
   /** One purge probe per instance per session; see purgeSupersededVersions. */
   private purgedSuperseded = false;
+  /** Writes and removals run in call order, so a purge also catches a write already under way. */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** A new purge also invalidates place snapshots already being read. */
+  private purging: Promise<unknown> = Promise.resolve();
 
   constructor(options: MapCacheOptions) {
     this.storage = options.storage;
@@ -708,6 +715,9 @@ export class MapCache {
    * `expired: true` — §28's safety exemption.
    */
   async read(cacheClass: MapCacheClass, scope: string): Promise<RehydrateResult | null> {
+    const barrier = this.purging;
+    await barrier;
+    const superseded = () => cacheClass === 'place_intel' && barrier !== this.purging;
     const key = cacheKey(cacheClass, scope);
     const now = this.clock();
     let raw: string | null = null;
@@ -716,7 +726,7 @@ export class MapCache {
     } catch {
       return null;
     }
-    if (!raw) return null;
+    if (!raw || superseded()) return null;
 
     let entry: MapCacheEntry | null = null;
     try {
@@ -744,15 +754,17 @@ export class MapCache {
       return null;
     }
 
-    // LRU touch.
-    const index = await this.loadIndex();
-    const row = index.rows.find((r) => r.key === key);
-    if (row) {
-      row.lastAccessedAt = now;
-      await this.saveIndex(index);
-    }
-
-    return rehydrate(entry, now);
+    // A late touch must not write an old index over a withdrawal or new viewport.
+    await this.inOrder(async () => {
+      if (superseded()) return;
+      const index = await this.loadIndex();
+      const row = index.rows.find((r) => r.key === key);
+      if (row && row.cachedAt === entry.cachedAt) {
+        row.lastAccessedAt = now;
+        await this.saveIndex(index);
+      }
+    });
+    return superseded() ? null : rehydrate(entry, now);
   }
 
   // — write —
@@ -763,7 +775,21 @@ export class MapCache {
    * silent — a map that quietly forgets the user's trip is a bug we need to be
    * able to see in telemetry.
    */
-  async write(
+  write(
+    cacheClass: MapCacheClass,
+    scope: string,
+    objects: MapObject[],
+  ): Promise<WriteResult> {
+    return this.inOrder(() => this.store(cacheClass, scope, objects));
+  }
+
+  private inOrder<R>(run: () => Promise<R>): Promise<R> {
+    const next = this.queue.then(run);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
+  private async store(
     cacheClass: MapCacheClass,
     scope: string,
     objects: MapObject[],
@@ -860,15 +886,41 @@ export class MapCache {
 
   // — remove / sweep / stats —
 
-  async remove(cacheClass: MapCacheClass, scope: string): Promise<void> {
+  remove(cacheClass: MapCacheClass, scope: string): Promise<void> {
     const key = cacheKey(cacheClass, scope);
-    try {
-      await this.storage.removeItem(key);
-    } catch {
-      // silent
-    }
+    return this.inOrder(() => this.dropKeys((k) => k === key, [key]));
+  }
+
+  /**
+   * Drop every `place_intel` viewport one account holds (every account's, when
+   * who is signed in is not known). Called when the viewer blocks, mutes,
+   * unfollows or unfriends someone: an event or gem object does not say whose
+   * it is, so the entries that may show that person cannot be picked out.
+   * Other accounts and every other cache class are left alone.
+   */
+  forgetPlaceIntel(accountId: string | null): Promise<void> {
+    // The same prefix mapProjectionCacheScope writes, through the same normaliser.
+    const prefix = cacheKey('place_intel', accountId ? `account:${accountId}|` : 'account:');
+    const run = this.inOrder(async () => {
+      // The index alone is not enough: a row can be lost while its entry stays.
+      const all = (await this.storage.getAllKeys?.().catch(() => [])) ?? [];
+      await this.dropKeys((k) => k.startsWith(prefix), all.filter((k) => k.startsWith(prefix)));
+    });
+    this.purging = run.catch(() => {});
+    return run;
+  }
+
+  private async dropKeys(matches: (key: string) => boolean, known: readonly string[]): Promise<void> {
     const index = await this.loadIndex();
-    const next = index.rows.filter((r) => r.key !== key);
+    const next = index.rows.filter((r) => !matches(r.key));
+    const doomed = new Set([...known, ...index.rows.filter((r) => matches(r.key)).map((r) => r.key)]);
+    for (const key of doomed) {
+      try {
+        await this.storage.removeItem(key);
+      } catch {
+        // silent
+      }
+    }
     if (next.length !== index.rows.length) {
       await this.saveIndex({ version: MAP_CACHE_VERSION, rows: next });
     }
@@ -1000,6 +1052,100 @@ export class MapCache {
       }
     }
     return removed;
+  }
+
+  /** Remove a withdrawal across this account's saved areas before replacing this scope. */
+  forgetWithdrawnItems(input: {
+    accountId: string;
+    scope: string;
+    kinds: ReadonlySet<MapObjectKind>;
+    answer: readonly MapObject[];
+    /** An incomplete page can replace visible details but cannot establish absence. */
+    incomplete?: boolean;
+    coveredArea?: { west: number; east: number; south: number; north: number };
+  }): Promise<void> {
+    const prefix = cacheKey('place_intel', `account:${input.accountId}|`);
+    const here = cacheKey('place_intel', input.scope);
+    if (!input.accountId || !here.startsWith(prefix) || !input.kinds.size) return Promise.resolve();
+    const run = this.inOrder(async () => {
+      const load = async (key: string): Promise<MapCacheEntry | null> => {
+        const raw = await this.storage.getItem(key);
+        if (!raw) return null;
+        const entry = JSON.parse(raw) as MapCacheEntry;
+        return entry?.version === MAP_CACHE_VERSION && entry.cacheClass === 'place_intel'
+          && Array.isArray(entry.objects) ? entry : null;
+      };
+      const index = await this.loadIndex();
+      const rows = new Map(index.rows.map(row => [row.key, row]));
+      const keys = new Set([here, ...rows.keys(), ...((await this.storage.getAllKeys?.().catch(() => [])) ?? [])]);
+      // The same ID may now carry less precise geometry or a redacted payload.
+      // Do not retain that earlier version elsewhere or copy a new viewport's
+      // distance or recommendation token into an older one.
+      const visibleDetail = (o: MapObject) => {
+        const detail: Partial<MapObject> & { truthClass?: unknown } = { ...o };
+        // An event that starts and a live report that ages change the drawing
+        // order, the freshness and the truth label that follows from it.
+        // None of these withdraws a location, a schedule or the report itself.
+        // Only a dispute is not ageing: another area must not keep the calmer label.
+        delete detail.freshness;
+        delete detail.renderingPriority;
+        if (detail.truthClass !== 'conflicting') delete detail.truthClass;
+        if (isRecord(o.payload)) {
+          const payload: Record<string, unknown> = { ...o.payload };
+          if (o.kind === 'event') delete payload.hasStarted;
+          const state = payload.experienceState;
+          if (isRecord(state) && isRecord(state.truth)) {
+            const truth = { ...state.truth };
+            delete truth.freshness;
+            if (truth.truthClass !== 'conflicting') delete truth.truthClass;
+            payload.experienceState = { ...state, truth };
+          }
+          detail.payload = payload as MapObject['payload'];
+        }
+        delete detail.distanceKm;
+        delete detail.recommendation;
+        return JSON.stringify(detail);
+      };
+      const present = new Map(input.answer.filter(o => input.kinds.has(o.kind))
+        .map(o => [o.id, visibleDetail(o)]));
+      const gone = new Set(input.incomplete ? [] : (await load(here))?.objects
+        .filter(o => input.kinds.has(o.kind) && !present.has(o.id)).map(o => o.id));
+      // Once this scope has expired, it no longer supplies IDs for comparison.
+      // Use the gateway's returned bounds only for fully answered layers. A
+      // missing point is unsafe to show offline, even if it was just re-ranked.
+      const box = input.incomplete ? undefined : input.coveredArea;
+      const covered = box && [box.west, box.east, box.south, box.north].every(Number.isFinite)
+        && box.west >= -180 && box.east <= 180 && box.west < box.east
+        && box.south >= -90 && box.north <= 90 && box.south < box.north ? box : null;
+      if (!gone.size && !covered && !present.size) return;
+      const keep = (object: MapObject) => {
+        if (!input.kinds.has(object.kind)) return true;
+        if (present.has(object.id)) return present.get(object.id) === visibleDetail(object);
+        if (gone.has(object.id)) return false;
+        if (!covered || object.geometry?.type !== 'Point') return true;
+        const [lng, lat] = object.geometry.coordinates;
+        return !(lng >= covered.west && lng <= covered.east && lat >= covered.south && lat <= covered.north);
+      };
+      for (const key of keys) {
+        if (!key.startsWith(prefix)) continue;
+        try {
+          const entry = await load(key);
+          if (!entry) continue;
+          const objects = entry.objects.filter(keep);
+          if (objects.length === entry.objects.length) continue;
+          const serialized = JSON.stringify({ ...entry, objects });
+          await this.storage.setItem(key, serialized);
+          const row = rows.get(key);
+          if (row) row.bytes = serialized.length;
+        } catch {
+          // A stale area that cannot be rewritten must not restore the withdrawn item.
+          await this.storage.removeItem(key).then(() => rows.delete(key)).catch(() => {});
+        }
+      }
+      await this.saveIndex({ version: MAP_CACHE_VERSION, rows: [...rows.values()] });
+    });
+    this.purging = run.catch(() => {});
+    return run;
   }
 
 }

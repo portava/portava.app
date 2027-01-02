@@ -101,7 +101,7 @@ export const STRUCTURED_SCHEMAS: readonly StructuredSchema[] = [
   s("location.scope", 1, "envelope", "LOCATION", "Shared a location"),
   s("coordination.status", 1, "coordination", "COORDINATION", "Posted a status update"),
   // Every other PORTAVA_OBJECT family (posts, profiles, bookings, media, …).
-  s("object.share", 1, "portava_object", "PORTAVA_OBJECT", "Shared something from Portava"),
+  s("object.share", 1, "portava_object", "PORTAVA_OBJECT", "Shared something from Rumazi"),
   // The rest of §6.2's envelope kinds.
   s("media_album", 1, "envelope", "MEDIA_ALBUM", "Shared photos"),
   s("gif", 1, "envelope", "GIF", "Sent a GIF"),

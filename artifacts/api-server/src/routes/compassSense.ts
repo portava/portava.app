@@ -18,7 +18,7 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isCompassEnabled } from "../compass/flags.js";
+import { isCompassEnabled } from "../compass/flags.js"; import { withoutClosedReminders } from "../compass/CompassEventAccess.js";
 import {
   SENSE_CATEGORIES,
   getSenseSettings,
@@ -136,7 +136,7 @@ router.get("/compass/sense/nudges", asyncHandler(async (req, res) => {
       .limit(20); if (error) throw error; // DV-83: an unread log is not "no nudges"
     res.json({
       compassEnabled: true,
-      nudges: ((data ?? []) as any[]).map((n) => ({
+      nudges: await withoutClosedReminders(sc, auth.user.id, ((data ?? []) as any[]).map((n) => ({
         id: String(n.id),
         type: String(n.nudge_type),
         category: String(n.category),
@@ -145,7 +145,7 @@ router.get("/compass/sense/nudges", asyncHandler(async (req, res) => {
         actionUrl: (n.action_url as string | null) ?? null,
         confidence: n.confidence ?? null,
         createdAt: String(n.created_at),
-      })),
+      })), (n) => n.type),
     });
   } catch (err) {
     req.log.warn({ err, userId: auth.user.id }, "compass/sense/nudges unread"); sendError(res, "degraded_unavailable", "Your recent nudges could not be read right now. Please try again shortly.");

@@ -108,11 +108,11 @@ function sqlAdapter(database: SqlDatabase, beforeInsert?: () => Promise<void>) {
   return { client, attempts, errors, increments };
 }
 
-describe("Discovery retry identity on executed PGlite SQL (single connection)", { skip: !modulePath }, () => {
+describe("Discovery retry identity on executed PGlite SQL (single connection)", () => {
   let database: SqlDatabase;
 
   before(async () => {
-    const { PGlite } = await import(pathToFileURL(modulePath!).href);
+    const { PGlite } = await import(modulePath ? pathToFileURL(modulePath).href : "@electric-sql/pglite");
     database = new PGlite();
     await database.exec(`
       CREATE TABLE rank_events (

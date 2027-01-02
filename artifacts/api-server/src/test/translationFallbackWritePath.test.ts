@@ -84,7 +84,10 @@ const BASE_COLUMNS = [
 function seed(): Record<string, Array<Record<string, unknown>>> {
   return {
     message_threads: [{ id: THREAD, is_e2ee: false }],
-    message_thread_members: [{ thread_id: THREAD, user_id: USER, left_at: null }],
+    // Use the history boundary available in the captured schema. The missing
+    // 4329 column and returning members are covered by messageTranslationInitialLifecycle.
+    feature_flags: [{ flag: 'telegraph_history_bound_enabled', enabled: true }],
+    message_thread_members: [{ thread_id: THREAD, user_id: USER, left_at: null, visible_from_at: null }],
     profiles: [{ id: USER, preferred_language: 'es', auto_translate_messages: true }],
     message_translations: [
       {

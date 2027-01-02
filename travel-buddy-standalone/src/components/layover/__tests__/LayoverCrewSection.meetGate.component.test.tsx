@@ -20,7 +20,7 @@
  * Only `fetch` and the two auth modules beneath the real service are replaced.
  */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { LayoverCrewSection } from '../LayoverCrewSection.tsx';
 
@@ -66,7 +66,7 @@ describe('LayoverCrewSection — a closed meet gate is a refusal, not an empty c
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(200, GATE_CLOSED));
     await render(<LayoverCrewSection sessionId="sess-1" timezone="Asia/Taipei" />);
     await waitFor(() =>
-      expect(screen.getByText(/does not leave room to go and meet a crew/)).toBeTruthy(),
+      expect(screen.getByText(/^Going into the city is not on for your layover right now/)).toBeTruthy(),
     );
     expect(screen.queryByText(/No crews here yet/)).toBeNull();
   });
@@ -75,7 +75,7 @@ describe('LayoverCrewSection — a closed meet gate is a refusal, not an empty c
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(200, EMPTY_CITY));
     await render(<LayoverCrewSection sessionId="sess-1" timezone="Asia/Taipei" />);
     await waitFor(() => expect(screen.getByText('No crews here yet. Start one.')).toBeTruthy());
-    expect(screen.queryByText(/does not leave room to go and meet a crew/)).toBeNull();
+    expect(screen.queryByText(/^Going into the city is not on for your layover right now/)).toBeNull();
   });
 
   it('3. CONTROL: an offered crew is still listed with its meeting point', async () => {
@@ -83,6 +83,38 @@ describe('LayoverCrewSection — a closed meet gate is a refusal, not an empty c
     await render(<LayoverCrewSection sessionId="sess-1" timezone="Asia/Taipei" />);
     await waitFor(() => expect(screen.getByText('Ramen in the old town')).toBeTruthy());
     expect(screen.getByText('Terminal 2 food court')).toBeTruthy();
-    expect(screen.queryByText(/does not leave room to go and meet a crew/)).toBeNull();
+    expect(screen.queryByText(/^Going into the city is not on for your layover right now/)).toBeNull();
+  });
+
+  it('4. a crew from another layover, and a layover that is over, are said as what they are, never as an unknown city', async () => {
+    for (const [reason, said] of [
+      ['crew_joined_from_another_layover', 'You are in a crew from another layover. Open that layover to see the crew or to leave it.'],
+      ['layover_ended', 'This layover is over, so there is no crew here any more.'],
+      ['city_unknown', 'We do not know which city this layover is in yet, so there is no crew to join.'],
+    ]) {
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(200, { ok: true, inCrew: false, city: null, crews: [], reason }));
+      const view = await render(<LayoverCrewSection sessionId="sess-1" timezone="Asia/Taipei" />);
+      await waitFor(() => expect(screen.getByText(said)).toBeTruthy());
+      await view.unmount();
+    }
+  });
+
+  it('5. Leave names the crew on the screen, so a tap that arrives late cannot take the traveller out of a newer one', async () => {
+    const inCrew = {
+      ok: true, inCrew: true,
+      crew: { id: 'crew-1', title: 'Ramen in the old town', city: 'Taoyuan', meetingPointLabel: null, status: 'open', maxMembers: 6, expiresAt: ONE_CREW.crews[0].expiresAt, youAreOwner: false, memberCount: 1 },
+      solution: { sharedReturnBy: null, feasible: true, reasons: [] }, members: [], yourLandside: 'unknown', degraded: false,
+    };
+    const sent: Array<{ url: string; body: unknown }> = [];
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (init?.method !== 'POST') return jsonResponse(200, sent.length === 0 ? inCrew : EMPTY_CITY);
+      sent.push({ url: String(url).split('/sessions/')[1], body: JSON.parse(String(init.body ?? 'null')) });
+      return jsonResponse(200, { ok: true, inCrew: false, disbanded: false });
+    });
+    await render(<LayoverCrewSection sessionId="sess-1" timezone="Asia/Taipei" />);
+    await waitFor(() => expect(screen.getByLabelText('Leave this crew')).toBeTruthy());
+    await fireEvent.press(screen.getByLabelText('Leave this crew'));
+    await waitFor(() => expect(screen.getByText('No crews here yet. Start one.')).toBeTruthy());
+    expect(sent).toEqual([{ url: 'sess-1/crew/leave', body: { crewId: 'crew-1' } }]);
   });
 });

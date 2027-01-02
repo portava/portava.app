@@ -1,4 +1,4 @@
-import { isPublicPlaceRailPost } from './placeCollections.js';
+import { isPublicPlaceRailPost } from './placeCollections.js'; import { withPlaceWords } from '../postPlaceWordRead.js';
 import { filterCurrentPostAuthors } from '../postAuthorAudience.js';
 import { readBlockExclusions } from '../exclusionSet.js';
 import { authorizeMediaAccess } from '../mediaAccess.js';
@@ -62,8 +62,8 @@ export async function projectLivingDedup(sc: any, payload: any, viewerId?: strin
       && !NON_DISTRIBUTABLE_MEDIA_MODERATION_STATES.has(m.moderation_status)
       && m.canonical_place_id === payload.placeId && UUID.test(m.post_id));
     if (!ready.length) return base;
-    const posts = await rows(sc.from('posts').select('id,author_id,visibility,status,post_status,canonical_place_id,location_privacy_mode,published_at,deleted_at')
-      .in('id', [...new Set(ready.map(m => m.post_id))]));
+    const posts = await withPlaceWords<any>(sc, await rows(sc.from('posts').select('id,author_id,visibility,status,post_status,canonical_place_id,location_privacy_mode,published_at,deleted_at')
+      .in('id', [...new Set(ready.map(m => m.post_id))])), null);
     const publicPosts = posts.filter(p => p.canonical_place_id === payload.placeId && p.status === 'active' && typeof p.author_id === 'string' && p.deleted_at == null && isPublicPlaceRailPost(p));
     const authors = await filterCurrentPostAuthors(sc, viewer, publicPosts, { throwOnUnavailable: true });
     const blocks = viewerId ? await readBlockExclusions(sc, viewerId) : { ok: true as const, ids: new Set<string>() };

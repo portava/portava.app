@@ -1,4 +1,4 @@
-import { mediaObjectPurgeFixture } from './helpers/mediaObjectPurgeFixture.js';
+import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js'; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
 /**
  * Account deletion — the storage collectors must PAGE
  *
@@ -49,7 +49,8 @@ import { mediaObjectPurgeFixture } from './helpers/mediaObjectPurgeFixture.js';
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { removeClaimedAssetFixture } from "./helpers/accountMediaDeletionFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { OBJECT_MISSING, storedKey } from "./helpers/storageAddress.js";
 import {
   executeAccountDeletion,
   COLLECTION_PAGE_SIZE,
@@ -125,6 +126,7 @@ function makeClient(opts: {
       if (f[0] === "is" && row[f[1]] !== f[2]) return false;
       if (f[0] === "gt" && !(row[f[1]] > f[2])) return false;
       if (f[0] === "lte" && !(row[f[1]] <= f[2])) return false;
+      if (f[0] === "ilike" && !String(row[f[1]] ?? "").toLowerCase().includes(String(f[2]).replaceAll("%", "").toLowerCase())) return false;
       if (f[0] === "or" && !String(f[1]).split(",").some(part => {
         const [column, operator, value] = part.split(".");
         return operator === "eq" && row[column!] === value;
@@ -156,6 +158,7 @@ function makeClient(opts: {
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
       in(c: string, v: any[]) { q._filters.push(["in", c, v]); return q; },
       or(expr: string) { q._filters.push(["or", expr]); return q; },
+      ilike(c: string, v: string) { q._filters.push(["ilike", c, v]); return q; },
       order(_c?: string) { q._ordered = true; return q; },
       limit(n: number) { q._limit = n; return q; },
       range(from: number, to: number) { q._range = [from, to]; return q; },
@@ -213,17 +216,19 @@ function makeClient(opts: {
     from: (t: string) => builder(t),
     rpc: async (fn: string, args: Record<string, unknown>) => {
       if (fn === 'postcard_canonical_lifecycle_ready') return {data:true,error:null};
+      if (fn === 'remove_account_media_asset') return removeClaimedAssetFixture(builder, args);
       if (fn === 'advance_media_object_purge') return purge(args);
+      if (fn === 'media_permanent_purge_paths') return purgePathsFixture(rows.media_assets, args);
       const receipt = authorize(fn, args);
       if (receipt) return receipt;
       ops.push({ table: `rpc:${fn}`, op: "rpc" });
       void args;
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: {
+    storage: withFolders({
       getBucket: async (id: string) => ({ data: { id, public: false }, error: null }),
       from: (bucket: string) => ({
-        info: async (path: string) => objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:{status:404,statusCode:'NoSuchKey'}},
+        info: async (given: string) => { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:OBJECT_MISSING}; },
         remove: async (paths: string[]) => {
           ops.push({ table: `storage:${bucket}`, op: "remove", paths });
           storageRemoved.push({ bucket, paths });
@@ -231,7 +236,7 @@ function makeClient(opts: {
           return { data: paths.map((p) => ({ name: p })), error: null };
         },
       }),
-    },
+    }, () => objects),
     auth: {
       admin: {
         deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; },
@@ -310,7 +315,8 @@ describe("account deletion — collection pages through every row", () => {
     assert.equal(out.ok, true, JSON.stringify(out.steps));
     assert.equal(stepOf(out, "collect_message_media_paths").count, TOTAL);
     assert.equal(new Set(removedPaths(c)).size, TOTAL);
-    assert.equal(c._reads["messages.select"], 3);
+    // Three pages, and one read for the albums, which name their files in the text.
+    assert.equal(c._reads["messages.select"], 3 + 1);
   });
 
   it("pages EVERY set-returning collection step, not just the one under test", async () => {
@@ -527,9 +533,10 @@ describe("account deletion — the page cap is bounded AND loud", () => {
       out.warnings.some((w: string) => w.includes(String(COLLECTION_MAX_PAGES))),
       "the warning should name the cap it hit",
     );
-    // The rest of the deletion still runs — a stalled deletion is worse than a
-    // partial one, which is why this warns rather than aborting.
-    assert.equal(c._authDeleted.length, 1);
+    // What was not read cannot be named once the rows are gone (owner, 2026-12-22):
+    // the deletion stops before it deletes them.
+    assert.equal(stepOf(out, "confirm_file_names").error, "file_names_unread:story media");
+    assert.deepEqual([out.ok, c._authDeleted], [false, []]);
   });
 });
 

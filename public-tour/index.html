@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Rumazi · Coming soon</title>
+  <meta name="description" content="Rumazi is a social travel app for finding things to do and people to do them with. Opening first in Tokyo, Bangkok, Da Nang, Ho Chi Minh City and Miami. Join the waitlist.">
+  <link rel="canonical" href="https://comingsoon.rumazi.com/">
+  <meta name="theme-color" content="#0a0b09">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Rumazi">
+  <meta property="og:url" content="https://comingsoon.rumazi.com/">
+  <meta property="og:title" content="Rumazi · Look up.">
+  <meta property="og:description" content="A social travel app for finding things to do and people to do them with. Coming soon.">
+  <meta property="og:image" content="https://comingsoon.rumazi.com/assets/brand/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Rumazi. Look up. Friends at a counter bar in Omoide Yokocho, Tokyo.">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Rumazi · Look up.">
+  <meta name="twitter:description" content="A social travel app for finding things to do and people to do them with. Coming soon.">
+  <meta name="twitter:image" content="https://comingsoon.rumazi.com/assets/brand/share.jpg">
+  <meta name="twitter:image:alt" content="Rumazi. Look up. Friends at a counter bar in Omoide Yokocho, Tokyo.">
+  <link rel="icon" type="image/svg+xml" href="/assets/brand/CUT0.svg">
+  <link rel="icon" type="image/png" sizes="1024x1024" href="/assets/brand/RS8.png">
+  <link rel="apple-touch-icon" href="/assets/brand/RS8.png">
+  <link rel="manifest" href="/site.webmanifest">
+
+  <!-- Waitlist: rows go to the site_waitlist table. The publishable key is public by design; visitors can only add a row. Empty either value and the forms say signup is unavailable. -->
+  <meta name="waitlist-endpoint" content="https://ajrurzioarfkagpuxfnb.supabase.co/rest/v1/site_waitlist">
+  <meta name="waitlist-key" content="sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS">
+
+  <!-- Decide the motion mode before first paint, so nothing jumps. -->
+  <script src="/motion-init.js"></script>
+
+  <!-- Everything is served from this site. -->
+  <link rel="stylesheet" href="/assets/fonts.css">
+  <link rel="preload" as="image" imagesrcset="/assets/fl/omoide-l-1280.webp 1280w, /assets/fl/omoide-l-1920.webp 1920w" imagesizes="100vw" media="(orientation: landscape)" fetchpriority="high">
+  <link rel="preload" as="image" imagesrcset="/assets/fl/omoide-p-720.webp 720w, /assets/fl/omoide-p-1066.webp 1066w" imagesizes="100vw" media="(orientation: portrait)" fetchpriority="high">
+  <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/edc7ad59a4.woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <!-- translations.js is added by motion-init.js, only when it is needed -->
+  <script defer src="/open-rumazi.js"></script>
+  <script defer src="/language.js"></script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://comingsoon.rumazi.com/#org","name":"Rumazi","url":"https://comingsoon.rumazi.com/","logo":"https://comingsoon.rumazi.com/assets/brand/RS8.png"},{"@type":"WebSite","name":"Rumazi","url":"https://comingsoon.rumazi.com/","publisher":{"@id":"https://comingsoon.rumazi.com/#org"},"inLanguage":"en"}]}</script>
+  <script defer src="/main.js"></script>
+  <script type="module" src="/globe.js"></script>
+</head>
+<body>
+  <!-- Icons: Phosphor (MIT), only the ones this page uses -->
+  <svg width="0" height="0" class="defs" aria-hidden="true" focusable="false"><defs><symbol id="ph-pause" viewBox="0 0 256 256"><path d="M72 40h28a12 12 0 0 1 12 12v152a12 12 0 0 1-12 12H72a12 12 0 0 1-12-12V52a12 12 0 0 1 12-12Zm84 0h28a12 12 0 0 1 12 12v152a12 12 0 0 1-12 12h-28a12 12 0 0 1-12-12V52a12 12 0 0 1 12-12Z"/></symbol><symbol id="ph-play" viewBox="0 0 256 256"><path d="M80 44.6v166.8a12 12 0 0 0 18.300 10.200l136-83.400a12 12 0 0 0 0-20.400l-136-83.400A12 12 0 0 0 80 44.600Z"/></symbol><symbol id="ph-boat" viewBox="0 0 256 256"><path d="M221.06,110.59,208,106.23V56a16,16,0,0,0-16-16H136V24a8,8,0,0,0-16,0V40H64A16,16,0,0,0,48,56v50.23l-13.06,4.36A16,16,0,0,0,24,125.77V152c0,61.54,97.89,86.72,102.06,87.76a8,8,0,0,0,3.88,0C134.11,238.72,232,213.54,232,152V125.77A16,16,0,0,0,221.06,110.59ZM64,56H192v44.9L130.53,80.41a8,8,0,0,0-5.06,0L64,100.9Zm152,96c0,24.91-23.68,43-43.55,53.83A228.13,228.13,0,0,1,128,223.72,226.85,226.85,0,0,1,83.81,206C47.6,186.35,40,165.79,40,152V125.77L120,99.1V168a8,8,0,0,0,16,0V99.1l80,26.67Z"/></symbol><symbol id="ph-bowl-food" viewBox="0 0 256 256"><path d="M224,104h-8.37a88,88,0,0,0-175.26,0H32a8,8,0,0,0-8,8,104.35,104.35,0,0,0,56,92.28V208a16,16,0,0,0,16,16h64a16,16,0,0,0,16-16v-3.72A104.35,104.35,0,0,0,232,112,8,8,0,0,0,224,104Zm-24.46,0H148.12a71.84,71.84,0,0,1,41.27-29.57A71.45,71.45,0,0,1,199.54,104ZM173.48,56.23q2.75,2.25,5.27,4.75a87.92,87.92,0,0,0-49.15,43H100.1A72.26,72.26,0,0,1,168,56C169.83,56,171.66,56.09,173.48,56.23ZM128,40a71.87,71.87,0,0,1,19,2.57A88.36,88.36,0,0,0,83.33,104H56.46A72.08,72.08,0,0,1,128,40Zm36.66,152A8,8,0,0,0,160,199.3V208H96v-8.7A8,8,0,0,0,91.34,192a88.29,88.29,0,0,1-51-72H215.63A88.29,88.29,0,0,1,164.66,192Z"/></symbol><symbol id="ph-calendar-blank" viewBox="0 0 256 256"><path d="M208,32H184V24a8,8,0,0,0-16,0v8H88V24a8,8,0,0,0-16,0v8H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM72,48v8a8,8,0,0,0,16,0V48h80v8a8,8,0,0,0,16,0V48h24V80H48V48ZM208,208H48V96H208V208Z"/></symbol><symbol id="ph-chat-circle" viewBox="0 0 256 256"><path d="M128,24A104,104,0,0,0,36.18,176.88L24.83,210.93a16,16,0,0,0,20.24,20.24l34.05-11.35A104,104,0,1,0,128,24Zm0,192a87.87,87.87,0,0,1-44.06-11.81,8,8,0,0,0-6.54-.67L40,216,52.47,178.6a8,8,0,0,0-.66-6.54A88,88,0,1,1,128,216Z"/></symbol><symbol id="ph-dots-three" viewBox="0 0 256 256"><path d="M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z"/></symbol><symbol id="ph-heart" viewBox="0 0 256 256"><path d="M178,40c-20.65,0-38.73,8.88-50,23.89C116.73,48.88,98.65,40,78,40a62.07,62.07,0,0,0-62,62c0,70,103.79,126.66,108.21,129a8,8,0,0,0,7.58,0C136.21,228.66,240,172,240,102A62.07,62.07,0,0,0,178,40ZM128,214.8C109.74,204.16,32,155.69,32,102A46.06,46.06,0,0,1,78,56c19.45,0,35.78,10.36,42.6,27a8,8,0,0,0,14.8,0c6.82-16.67,23.15-27,42.6-27a46.06,46.06,0,0,1,46,46C224,155.61,146.24,204.15,128,214.8Z"/></symbol><symbol id="ph-music-notes" viewBox="0 0 256 256"><path d="M212.92,17.69a8,8,0,0,0-6.86-1.45l-128,32A8,8,0,0,0,72,56V166.08A36,36,0,1,0,88,196V110.25l112-28v51.83A36,36,0,1,0,216,164V24A8,8,0,0,0,212.92,17.69ZM52,216a20,20,0,1,1,20-20A20,20,0,0,1,52,216ZM88,93.75V62.25l112-28v31.5ZM180,184a20,20,0,1,1,20-20A20,20,0,0,1,180,184Z"/></symbol><symbol id="ph-paper-plane-tilt" viewBox="0 0 256 256"><path d="M227.32,28.68a16,16,0,0,0-15.66-4.08l-.15,0L19.57,82.84a16,16,0,0,0-2.49,29.8L102,154l41.3,84.87A15.86,15.86,0,0,0,157.74,248q.69,0,1.38-.06a15.88,15.88,0,0,0,14-11.51l58.2-191.94c0-.05,0-.1,0-.15A16,16,0,0,0,227.32,28.68ZM157.83,231.85l-.05.14,0-.07-40.06-82.3,48-48a8,8,0,0,0-11.31-11.31l-48,48L24.08,98.25l-.07,0,.14,0L216,40Z"/></symbol><symbol id="ph-seal" viewBox="0 0 256 256"><path d="M225.86,102.82c-3.77-3.94-7.67-8-9.14-11.57-1.36-3.27-1.44-8.69-1.52-13.94-.15-9.76-.31-20.82-8-28.51s-18.75-7.85-28.51-8c-5.25-.08-10.67-.16-13.94-1.52-3.57-1.47-7.63-5.37-11.57-9.14C146.27,23.51,138.44,16,128,16s-18.27,7.51-25.18,14.14c-3.94,3.77-8,7.67-11.57,9.14C88,40.64,82.56,40.72,77.31,40.8c-9.76.15-20.82.31-28.51,8S41,67.55,40.8,77.31c-.08,5.25-.16,10.67-1.52,13.94-1.47,3.57-5.37,7.63-9.14,11.57C23.51,109.72,16,117.56,16,128s7.51,18.27,14.14,25.18c3.77,3.94,7.67,8,9.14,11.57,1.36,3.27,1.44,8.69,1.52,13.94.15,9.76.31,20.82,8,28.51s18.75,7.85,28.51,8c5.25.08,10.67.16,13.94,1.52,3.56,1.47,7.63,5.37,11.57,9.14C109.73,232.49,117.56,240,128,240s18.27-7.51,25.18-14.14c3.94-3.77,8-7.67,11.57-9.14,3.27-1.36,8.69-1.44,13.94-1.52,9.76-.15,20.82-.31,28.51-8s7.85-18.75,8-28.51c.08-5.25.16-10.67,1.52-13.94,1.47-3.56,5.37-7.63,9.14-11.57C232.49,146.28,240,138.44,240,128S232.49,109.73,225.86,102.82Zm-11.55,39.29c-4.79,5-9.75,10.17-12.38,16.52-2.52,6.1-2.63,13.07-2.73,19.82-.1,7-.21,14.33-3.32,17.43s-10.39,3.22-17.43,3.32c-6.75.1-13.72.21-19.82,2.73-6.35,2.63-11.52,7.59-16.52,12.38S132,224,128,224s-9.14-4.92-14.11-9.69-10.17-9.75-16.52-12.38c-6.1-2.52-13.07-2.63-19.82-2.73-7-.1-14.33-.21-17.43-3.32s-3.22-10.39-3.32-17.43c-.1-6.75-.21-13.72-2.73-19.82-2.63-6.35-7.59-11.52-12.38-16.52S32,132,32,128s4.92-9.14,9.69-14.11,9.75-10.17,12.38-16.52c2.52-6.1,2.63-13.07,2.73-19.82.1-7,.21-14.33,3.32-17.43S70.51,56.9,77.55,56.8c6.75-.1,13.72-.21,19.82-2.73,6.35-2.63,11.52-7.59,16.52-12.38S124,32,128,32s9.14,4.92,14.11,9.69,10.17,9.75,16.52,12.38c6.1,2.52,13.07,2.63,19.82,2.73,7,.1,14.33.21,17.43,3.32s3.22,10.39,3.32,17.43c.1,6.75.21,13.72,2.73,19.82,2.63,6.35,7.59,11.52,12.38,16.52S224,124,224,128,219.08,137.14,214.31,142.11Z"/></symbol><symbol id="ph-users-three" viewBox="0 0 256 256"><path d="M244.8,150.4a8,8,0,0,1-11.2-1.6A51.6,51.6,0,0,0,192,128a8,8,0,0,1-7.37-4.89,8,8,0,0,1,0-6.22A8,8,0,0,1,192,112a24,24,0,1,0-23.24-30,8,8,0,1,1-15.5-4A40,40,0,1,1,219,117.51a67.94,67.94,0,0,1,27.43,21.68A8,8,0,0,1,244.8,150.4ZM190.92,212a8,8,0,1,1-13.84,8,57,57,0,0,0-98.16,0,8,8,0,1,1-13.84-8,72.06,72.06,0,0,1,33.74-29.92,48,48,0,1,1,58.36,0A72.06,72.06,0,0,1,190.92,212ZM128,176a32,32,0,1,0-32-32A32,32,0,0,0,128,176ZM72,120a8,8,0,0,0-8-8A24,24,0,1,1,87.24,82a8,8,0,1,0,15.5-4A40,40,0,1,0,37,117.51,67.94,67.94,0,0,0,9.6,139.19a8,8,0,1,0,12.8,9.61A51.6,51.6,0,0,1,64,128,8,8,0,0,0,72,120Z"/></symbol><symbol id="ph-x" viewBox="0 0 256 256"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></symbol><symbol id="phf-battery-high" viewBox="0 0 256 256"><path d="M152,96v64a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V96a8,8,0,0,1,8-8h96A8,8,0,0,1,152,96Zm72-16v96a24,24,0,0,1-24,24H32A24,24,0,0,1,8,176V80A24,24,0,0,1,32,56H200A24,24,0,0,1,224,80Zm-16,0a8,8,0,0,0-8-8H32a8,8,0,0,0-8,8v96a8,8,0,0,0,8,8H200a8,8,0,0,0,8-8Zm40,8a8,8,0,0,0-8,8v64a8,8,0,0,0,16,0V96A8,8,0,0,0,248,88Z"/></symbol><symbol id="phf-cell-signal-high" viewBox="0 0 256 256"><path d="M198.12,25.23a16,16,0,0,0-17.44,3.46l-160,160A16,16,0,0,0,32,216H192a16,16,0,0,0,16-16V40A15.94,15.94,0,0,0,198.12,25.23ZM192,200H168V64l24-24Z"/></symbol><symbol id="phf-compass" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm51.58,57.79-32,64a4.08,4.08,0,0,1-1.79,1.79l-64,32a4,4,0,0,1-5.37-5.37l32-64a4.08,4.08,0,0,1,1.79-1.79l64-32A4,4,0,0,1,179.58,81.79Z"/></symbol><symbol id="phf-heart" viewBox="0 0 256 256"><path d="M240,102c0,70-103.79,126.66-108.21,129a8,8,0,0,1-7.58,0C119.79,228.66,16,172,16,102A62.07,62.07,0,0,1,78,40c20.65,0,38.73,8.88,50,23.89C139.27,48.88,157.35,40,178,40A62.07,62.07,0,0,1,240,102Z"/></symbol><symbol id="phf-seal-check" viewBox="0 0 256 256"><path d="M225.86,102.82c-3.77-3.94-7.67-8-9.14-11.57-1.36-3.27-1.44-8.69-1.52-13.94-.15-9.76-.31-20.82-8-28.51s-18.75-7.85-28.51-8c-5.25-.08-10.67-.16-13.94-1.52-3.56-1.47-7.63-5.37-11.57-9.14C146.28,23.51,138.44,16,128,16s-18.27,7.51-25.18,14.14c-3.94,3.77-8,7.67-11.57,9.14C88,40.64,82.56,40.72,77.31,40.8c-9.76.15-20.82.31-28.51,8S41,67.55,40.8,77.31c-.08,5.25-.16,10.67-1.52,13.94-1.47,3.56-5.37,7.63-9.14,11.57C23.51,109.72,16,117.56,16,128s7.51,18.27,14.14,25.18c3.77,3.94,7.67,8,9.14,11.57,1.36,3.27,1.44,8.69,1.52,13.94.15,9.76.31,20.82,8,28.51s18.75,7.85,28.51,8c5.25.08,10.67.16,13.94,1.52,3.56,1.47,7.63,5.37,11.57,9.14C109.72,232.49,117.56,240,128,240s18.27-7.51,25.18-14.14c3.94-3.77,8-7.67,11.57-9.14,3.27-1.36,8.69-1.44,13.94-1.52,9.76-.15,20.82-.31,28.51-8s7.85-18.75,8-28.51c.08-5.25.16-10.67,1.52-13.94,1.47-3.56,5.37-7.63,9.14-11.57C232.49,146.28,240,138.44,240,128S232.49,109.73,225.86,102.82Zm-52.2,6.84-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z"/></symbol><symbol id="phf-wifi-high" viewBox="0 0 256 256"><path d="M244.35,92.8l-104,125.43A15.93,15.93,0,0,1,128,224h0a15.93,15.93,0,0,1-12.31-5.77L11.65,92.8A15.65,15.65,0,0,1,8.11,80.91,15.93,15.93,0,0,1,14.28,70.1,186.67,186.67,0,0,1,128,32,186.67,186.67,0,0,1,241.72,70.1a15.93,15.93,0,0,1,6.17,10.81A15.65,15.65,0,0,1,244.35,92.8Z"/></symbol></defs></svg>
+  <a class="skip" href="#join">Skip to the waitlist</a>
+
+  <!-- Brand mark, defined once. Geometry: "Square + portrait R" stamp pair, ~/rumazi-logo/stamp-play/final/RS8.svg -->
+  <svg width="0" height="0" class="defs" aria-hidden="true" focusable="false">
+    <defs>
+      <path id="mk-cream" d="M-100 -100L-83.2 -100A15 15 0 0 0 -53.2 -100L-15 -100A15 15 0 0 0 15 -100L53.2 -100A15 15 0 0 0 83.2 -100L100 -100L100 -83.2A15 15 0 0 0 100 -53.2L100 -15A15 15 0 0 0 100 15L100 53.2A15 15 0 0 0 100 83.2L100 100L83.2 100A15 15 0 0 0 53.2 100L15 100A15 15 0 0 0 -15 100L-53.2 100A15 15 0 0 0 -83.2 100L-100 100L-100 83.2A15 15 0 0 0 -100 53.2L-100 15A15 15 0 0 0 -100 -15L-100 -53.2A15 15 0 0 0 -100 -83.2Z"/>
+      <path id="mk-gold" d="M-75 -93.8L-58.2 -93.8A15 15 0 0 0 -28.2 -93.8L28.2 -93.8A15 15 0 0 0 58.2 -93.8L75 -93.8L75 -76.9A15 15 0 0 0 75 -46.9L75 -15A15 15 0 0 0 75 15L75 46.9A15 15 0 0 0 75 76.9L75 93.8L58.2 93.8A15 15 0 0 0 28.2 93.8L-28.2 93.8A15 15 0 0 0 -58.2 93.8L-75 93.8L-75 76.9A15 15 0 0 0 -75 46.9L-75 15A15 15 0 0 0 -75 -15L-75 -46.9A15 15 0 0 0 -75 -76.9Z"/>
+      <path id="mk-r" d="M-22 -36V36M-22 -36H8A21 21 0 0 1 8 6H-22M2 8L28 36"/>
+      <path id="mk-cream-cut" d="M-100 -100H100V100H-100Z"/>
+      <path id="mk-gold-cut" d="M-75 -93.8H75V93.8H-75Z"/>
+      <symbol id="icon-cut" viewBox="0 0 512 512"><rect width="512" height="512" class="mk-bg"/><g transform="translate(167.29 293.34) scale(1.2633)"><use href="#mk-cream-cut" class="mk-cream"/><g transform="translate(145 -50) rotate(14)"><use href="#mk-gold-cut" class="mk-gap"/><use href="#mk-gold-cut" class="mk-goldfill"/><use href="#mk-r" class="mk-r" transform="scale(.95)"/></g></g></symbol>
+    </defs>
+  </svg>
+
+  <!-- First visit only: the mark stamps itself, then the page opens from it. -->
+  <div class="intro" data-intro aria-hidden="true">
+    <span class="intro__mark"><svg viewBox="0 0 512 512"><rect width="512" height="512" class="mk-bg"/><g transform="translate(167.29 293.34) scale(1.2633)"><g class="mk-drop"><use href="#mk-cream" class="mk-cream"/></g><g class="mk-roll"><g transform="translate(145 -50) rotate(14)"><use href="#mk-gold" class="mk-gap"/><use href="#mk-gold" class="mk-goldfill"/><use href="#mk-r" class="mk-r" transform="scale(.95)"/></g></g></g></svg></span>
+  </div>
+
+  <header class="nav" data-nav>
+    <div class="nav__bar" data-nav-bar>
+      <a class="brand" href="#top" aria-label="Rumazi, back to top">
+        <span class="appicon appicon--sm" aria-hidden="true"><svg><use href="#icon-cut"/></svg></span>
+        <span class="wordmark">rumazi</span>
+      </a>
+      <span class="nav__acts">
+        <button class="motionbtn" type="button" data-motion-toggle aria-label="Pause motion"><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-pause"/></svg></button>
+        <a class="btn btn--primary btn--sm" href="travelbuddy:///" data-open-rumazi hidden>
+          <span class="btn__label">Open in Rumazi</span>
+        </a>
+        <button class="btn btn--primary btn--sm magnetic" type="button" data-join-jump>
+          <span class="btn__label" data-join-label>Join the waitlist</span>
+        </button>
+      </span>
+    </div>
+    <div class="island" data-island inert>
+      <a class="island__icon" href="#top" aria-label="Rumazi, back to top"><span class="appicon appicon--sm" aria-hidden="true"><svg><use href="#icon-cut"/></svg></span></a>
+      <span class="island__label" aria-hidden="true"><span data-island-label>Look up</span></span>
+      <button class="btn btn--primary btn--xs" type="button" data-join-jump>
+        <span class="btn__label" data-join-label>Join the waitlist</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. HERO: the headline is a set of windows onto the street. Scrolling falls through the full stop. -->
+    <section class="hero" id="top" aria-labelledby="hero-title" data-hero data-label="Look up">
+      <div class="hero__pin">
+        <div class="hero__world graded" data-hero-world>
+          <picture>
+            <source media="(orientation: portrait)" srcset="/assets/fl/omoide-p-720.webp 720w, /assets/fl/omoide-p-1066.webp 1066w" sizes="100vw">
+            <img src="/assets/fl/omoide-l-1920.webp" srcset="/assets/fl/omoide-l-1280.webp 1280w, /assets/fl/omoide-l-1920.webp 1920w" sizes="100vw" width="1920" height="1280" alt="Friends shoulder to shoulder at a tiny counter bar in Omoide Yokocho, Tokyo, at night." fetchpriority="high" decoding="async">
+          </picture>
+          <video class="hero-motion" muted playsinline loop preload="none" aria-hidden="true"></video>
+        </div>
+        <svg class="hero__veil" data-veil aria-hidden="true" focusable="false">
+          <defs>
+            <mask id="veil-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+              <rect class="veil__white" width="100%" height="100%" fill="#fff"/>
+              <g data-veil-zoom><g class="veil__rise"><g class="veil__holes" data-veil-holes></g></g></g>
+            </mask>
+          </defs>
+          <rect class="veil__fill" width="100%" height="100%" mask="url(#veil-mask)"/>
+          <!-- Masked by the letters themselves, so only the outer edge of each stroke shows -->
+          <g mask="url(#veil-mask)"><g data-veil-zoom><g class="veil__rise"><g class="veil__edges" data-veil-edges></g></g></g></g>
+        </svg>
+        <div class="hero__lift" data-hero-lift></div>
+        <div class="hero__shade" data-hero-shade></div>
+        <div class="hero__inner container">
+          <h1 id="hero-title" class="hero__title" data-hero-title>Look up.</h1>
+          <div class="hero__foot" data-hero-foot>
+            <p class="hero__sub">Discover what’s happening around you, meet people worth knowing, and turn spontaneous moments into real-life experiences. Wherever you are.</p>
+            <div class="hero__form" data-waitlist-root>
+              <form class="waitlist" method="post" data-waitlist novalidate>
+                <p class="waitlist__legacy" data-legacy hidden>You tried to join from this browser before, but we can’t confirm it reached us. Please join again.</p>
+                <div class="waitlist__row">
+                  <div class="field">
+                    <input class="field__input" id="email-hero" type="email" name="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required placeholder=" " aria-describedby="email-hero-msg email-hero-note">
+                    <label class="field__label" for="email-hero">Email address</label>
+                  </div>
+                  <button class="btn btn--primary btn--lg magnetic" type="submit" disabled>
+                    <span class="btn__label">Join the waitlist</span>
+                    <span class="btn__busy" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <p class="waitlist__msg" id="email-hero-msg" role="alert"></p>
+                <p class="sr-only" role="status" data-wait-status></p>
+                <div class="waitlist__more">
+                  <div class="pick">
+                    <label for="city-hero">First city (optional)</label>
+                    <span class="pick__box"><select id="city-hero" name="city"><option value="">No preference</option><option value="Tokyo">Tokyo</option><option value="Bangkok">Bangkok</option><option value="Da Nang">Da Nang</option><option value="Ho Chi Minh City">Ho Chi Minh City</option><option value="Miami">Miami</option></select></span>
+                  </div>
+                  <p class="waitlist__note" id="email-hero-note"><span>We’ll use your email to tell you when Rumazi opens.</span></p>
+                </div>
+                <p class="nojs">Joining needs JavaScript. Turn it on and reload this page to sign up.</p>
+              </form>
+              <div class="done" data-done hidden>
+                <p class="done__title" tabindex="-1"><span class="done__ink" aria-hidden="true">In</span> <span>You’re on the list.</span></p>
+                <p class="done__body"><span>We’ll email you when Rumazi opens.</span> <span data-done-city hidden></span></p>
+                <button type="button" class="linklike done__again" data-again>Use a different email</button>
+              </div>
+            </div>
+            <a class="explore" href="#product" data-explore>
+              <span class="scroll-cue" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">
+                <defs>
+                  <path id="scroll-arc" d="M25.36 80a40 40 0 1 1 69.28 0"/>
+                </defs>
+                <circle cx="60" cy="60" r="56" opacity=".7"/>
+                <g class="scroll-cue__rim">
+                  <circle cx="60" cy="60" r="59" stroke-width="2" stroke-dasharray="1 4.15" opacity=".65"/>
+                  <circle cx="1" cy="60" r="2.5" fill="currentColor"/>
+                  <circle cx="119" cy="60" r="2.5" fill="currentColor"/>
+                </g>
+                <circle class="scroll-cue__center" cx="60" cy="60" r="32"/>
+                <text fill="currentColor" stroke="none" text-anchor="middle"><textPath href="#scroll-arc" startOffset="50%">Explore the app</textPath></text>
+                <path fill="currentColor" stroke="none" d="M21 73l1.5 4.5L27 79l-4.5 1.5L21 85l-1.5-4.5L15 79l4.5-1.5ZM99 73l1.5 4.5L105 79l-4.5 1.5L99 85l-1.5-4.5L93 79l4.5-1.5Z"/>
+                <path d="M28 90a44 44 0 0 0 64 0" stroke-dasharray="1.4 4.1" stroke-width="6"/>
+                <g class="scroll-cue__arrow" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M60 43v28m-12-12 12 12 12-12"/>
+                  <path class="scroll-cue__echo" d="m48 68 12 12 12-12"/>
+                </g>
+              </svg></span>
+              <span class="explore__text">Explore the app</span> <span class="explore__arrow" aria-hidden="true">↓</span>
+            </a>
+          </div>
+        </div>
+        <p class="hero__place" data-hero-place>Omoide Yokocho, Tokyo</p>
+      </div>
+    </section>
+
+    <!-- 2. PRODUCT: one evening, four ways in. The visitor picks the view; scrolling never changes it. -->
+    <section class="product" id="product" tabindex="-1" aria-labelledby="product-title" data-product data-label="The app">
+      <div class="container product__grid">
+        <div class="product__head">
+          <p class="tag tag--gold">App preview</p>
+          <h2 id="product-title">See what tonight could look like.</h2>
+          <p class="product__lead">Rumazi is a social travel app for finding things to do and people to do them with.</p>
+        </div>
+        <div class="product__tell">
+          <div class="views" role="tablist" aria-label="App preview">
+            <button type="button" class="view" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="true" data-view="0">Make a plan</button>
+            <button type="button" class="view" role="tab" id="tab-place" aria-controls="view-place" aria-selected="false" tabindex="-1" data-view="1">Find a place</button>
+            <button type="button" class="view" role="tab" id="tab-local" aria-controls="view-local" aria-selected="false" tabindex="-1" data-view="2">Meet a local</button>
+            <button type="button" class="view" role="tab" id="tab-stamps" aria-controls="view-stamps" aria-selected="false" tabindex="-1" data-view="3">Collect stamps</button>
+          </div>
+          <div class="product__chapters">
+            <div class="chap is-on" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" tabindex="0" data-chapter="0">
+              <p class="tag">Example plan</p>
+              <h3>Saturday night in Bangkok</h3>
+              <ol class="stops" role="list"><li><time>17:40</time><b>Ferry at sunset</b></li><li><time>19:15</time><b>Dinner on Yaowarat</b></li><li><time>21:30</time><b>Live jazz</b></li></ol>
+              <p>Three going: you, Mali and Jun. All free on Saturday, and all into food and live music.</p>
+            </div>
+            <div class="chap" id="view-place" role="tabpanel" aria-labelledby="tab-place" tabindex="0" data-chapter="1">
+              <p class="tag">Sample updates</p>
+              <h3>Something good before dinner</h3>
+              <p>City Pulse shows what people are sharing around the city. A Hidden Gem is a place someone thinks is worth the detour.</p>
+              <p>Here, Compass, the app’s AI guide, spots time between the ferry and dinner and suggests a noodle cart on the way.</p>
+            </div>
+            <div class="chap" id="view-local" role="tabpanel" aria-labelledby="tab-local" tabindex="0" data-chapter="2">
+              <p class="tag">Example profile</p>
+              <h3>A local who knows the way.</h3>
+              <p>Aiko lives in Shinjuku, likes food and night walks, and speaks English and Japanese. The suggested spot is public: the lantern gate at Omoide Yokocho.</p>
+              <p>Before you agree, check their profile, interests, languages and any reviews.</p>
+            </div>
+            <div class="chap" id="view-stamps" role="tabpanel" aria-labelledby="tab-stamps" tabindex="0" data-chapter="3">
+              <p class="tag">Example stamps</p>
+              <h3>A stamp for where you’ve been</h3>
+              <p>Check in at a place, and the visit can become a stamp in your Passport.</p>
+              <p>A stamp is a keepsake of a visit. It doesn’t vouch for anyone.</p>
+            </div>
+          </div>
+        </div>
+        <div class="product__stage">
+            <div class="phone" data-phone aria-hidden="true">
+              <div class="phone__frame">
+                <div class="phone__screen">
+                  <div class="phone__island"></div>
+
+                  <!-- Screen 1: a plan -->
+                  <div class="scr is-on" data-screen="0">
+                    <div class="sb"><span>16:52</span><span class="sb__r"><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-cell-signal-high"/></svg><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-wifi-high"/></svg><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-battery-high"/></svg></span></div>
+                    <div class="s-head"><span class="s-kicker">Saturday plan</span><span class="s-title">Bangkok</span></div>
+                    <div class="s2-people"><span class="avatar avatar--sm">You</span><span class="avatar avatar--sm avatar--b">MS</span><span class="avatar avatar--sm avatar--c">JL</span><span class="s2-going">3 going</span></div>
+                    <div class="s1-tags s2-tags"><span>Free on Saturday</span><span>Food</span><span>Live music</span></div>
+                    <ol class="s2-stops">
+                      <li><span class="s2-time">17:40</span><span class="s2-dot"><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-boat"/></svg></span><span class="s2-what"><b>Ferry at sunset</b><small>Chao Phraya, Tha Tien pier</small></span></li>
+                      <li class="s2-feature"><span class="s2-time">19:15</span><span class="s2-dot"><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-bowl-food"/></svg></span><span class="s2-what"><b>Dinner on Yaowarat</b><small>Mali’s pick</small><span class="s2-img graded"><img src="/assets/fl/yaowarat-500.webp" alt="" loading="lazy" decoding="async"></span></span></li>
+                      <li><span class="s2-time">21:30</span><span class="s2-dot"><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-music-notes"/></svg></span><span class="s2-what"><b>Live jazz</b><small>Ten minutes on foot</small></span></li>
+                    </ol>
+                  </div>
+
+                  <!-- Screen 2: a place -->
+                  <div class="scr" data-screen="1">
+                    <div class="sb"><span>17:05</span><span class="sb__r"><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-cell-signal-high"/></svg><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-wifi-high"/></svg><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-battery-high"/></svg></span></div>
+                    <div class="s-head"><span class="s-kicker">City Pulse</span><span class="s-title">Bangkok</span></div>
+                    <div class="s4-pulse"><span class="s4-label">Sample update</span><div class="s4-row"><span class="avatar avatar--sm avatar--b">MS</span><p>Yaowarat is getting busy. Come hungry.</p></div></div>
+                    <div class="s4-gem"><span class="s2-img graded"><img src="/assets/fl/yaowarat-500.webp" alt="" width="500" height="333" loading="lazy" decoding="async"></span><div class="s4-gemtext"><span class="s4-label">Hidden Gem</span><b>Noodle cart by the gold shops</b><small>Five minutes from dinner</small></div></div>
+                    <div class="s4-ai"><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-compass"/></svg><div><span class="s4-label">AI Compass</span><p>You have time between the ferry and dinner. This cart is on your walk.</p></div></div>
+                  </div>
+
+                  <!-- Screen 3: a local -->
+                  <div class="scr" data-screen="2">
+                    <div class="sb"><span>21:04</span><span class="sb__r"><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-cell-signal-high"/></svg><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-wifi-high"/></svg><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-battery-high"/></svg></span></div>
+                    <div class="s-head"><span class="s-kicker">Tonight in</span><span class="s-title">Shinjuku</span></div>
+                    <div class="s1-photo graded"><img src="/assets/fl/omoide-app-960.webp" alt="" loading="lazy" decoding="async"></div>
+                    <div class="s1-card">
+                      <div class="s1-who">
+                        <span class="avatar">AK</span>
+                        <span class="s1-id"><span class="s1-name">Aiko <svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-seal-check"/></svg></span><span class="s1-sub">Local buddy, Shinjuku</span></span>
+                      </div>
+                      <p class="s1-quote">I’ll take you to the counter bars I actually eat at.</p>
+                      <div class="s1-tags"><span>Food</span><span>Night walks</span><span>English, 日本語</span></div>
+                      <span class="s1-spot"><b>Suggested spot</b><small>The lantern gate, Omoide Yokocho</small></span>
+                      <span class="s-btn">Ask Aiko to meet</span>
+                    </div>
+                  </div>
+
+                  <!-- Screen 4: the passport -->
+                  <div class="scr" data-screen="3">
+                    <div class="sb"><span>23:18</span><span class="sb__r"><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-cell-signal-high"/></svg><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-wifi-high"/></svg><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-battery-high"/></svg></span></div>
+                    <div class="s-head"><span class="s-kicker">Your passport</span><span class="s-title">Stamps</span></div>
+                    <div class="s3-new">
+                      <div class="pstamp pstamp--lg graded"><img src="/assets/fl/shibuya-500.webp" alt="" loading="lazy" decoding="async"></div>
+                      <div class="s3-newtext"><b>Shibuya Crossing</b><small>Stamped just now</small></div>
+                    </div>
+                    <div class="s3-grid">
+                      <div class="s3-cell"><div class="pstamp graded"><img src="/assets/fl/kabukicho-500.webp" alt="" loading="lazy" decoding="async"></div><small>Kabukichō</small></div>
+                      <div class="s3-cell"><div class="pstamp graded"><img src="/assets/fl/yaowarat-500.webp" alt="" loading="lazy" decoding="async"></div><small>Yaowarat</small></div>
+                      <div class="s3-cell"><div class="pstamp graded"><img src="/assets/fl/danang-beach-500.webp" alt="" loading="lazy" decoding="async"></div><small>Tho Quang</small></div>
+                    </div>
+                  </div>
+
+                  <div class="s-tabbar"><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-compass"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-users-three"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-calendar-blank"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-seal"/></svg></div>
+                </div>
+              </div>
+
+              <!-- These float in front of the glass: the app keeps stepping out of the phone. -->
+              <div class="pop pop--toast is-on" data-pop="0"><span class="avatar avatar--xs avatar--c">JL</span><span><b>Jun joined the plan</b><small>3 going now</small></span></div>
+              <div class="pop pop--near" data-pop="1"><span class="avatar avatar--xs"><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-compass"/></svg></span><span><b>Fits your plan</b><small>Before dinner at 19:15</small></span></div>
+              <div class="pop pop--near" data-pop="2"><span class="avatar avatar--xs">AK</span><span><b>A public place to meet</b><small>Agree on it together</small></span></div>
+              <div class="pop pop--ink" data-pop="3"><span>Rumazi</span><b>Visited</b><span>Tokyo</span></div>
+            </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. TRUST: only what the app does today. -->
+    <section class="trust" id="before-you-meet" aria-labelledby="trust-title" data-label="Before you meet">
+      <div class="container trust__grid">
+        <div class="trust__head">
+          <h2 id="trust-title">Before you meet</h2>
+          <p class="trust__tip">Choose a public meeting spot and confirm the plan together.</p>
+        </div>
+        <dl class="trust__list">
+          <div><dt>Choosing who to meet</dt><dd>Read a person’s profile, interests, languages and any reviews first. You can always say no.</dd></div>
+          <div><dt>What a verified badge means</dt><dd>That person passed an ID check. It isn’t an endorsement or a promise of safety, and it can’t be bought.</dd></div>
+          <div><dt>What people see of your location</dt><dd>Your exact location is never shown publicly. You choose when to share an approximate one, and you can stop.</dd></div>
+          <div><dt>If something feels wrong</dt><dd>Report a profile, message or event from its menu. Block someone and they can’t message you or see your profile.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- 4. SCREEN TO STREET. The phone and the cities share one scroll timeline. With motion on, the
+         phone screen becomes a plane window, the plane takes off, and the camera leaves through the
+         window into the first city stamp. Without it, both sections read as still layouts. -->
+    <div class="journey" data-journey>
+      <!-- Sticks to the bottom of the screen until the cities arrive. -->
+      <div class="skips" data-skips>
+        <a href="#cities" data-skip-cities>Skip to cities</a>
+        <a href="#join" data-skip-join>Skip to waitlist</a>
+        <button class="motionbtn" type="button" data-motion-toggle aria-label="Pause motion"><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-pause"/></svg></button>
+      </div>
+    <section class="feed" id="reveal" tabindex="-1" aria-labelledby="feed-title" data-feed data-label="Screen to street">
+      <div class="feed__pin">
+        <h2 class="feed__before" id="feed-title" data-feed-before><span>You’ve seen it on your phone</span> <span>a thousand times.</span></h2>
+
+        <div class="feed__stage" data-feed-stage aria-hidden="true">
+          <div class="fphone" data-feed-phone>
+            <div class="fphone__screen">
+              <div class="fphone__island"></div>
+              <div class="fphone__col" data-feed-col>
+                <article class="post"><header><span class="post__av post__av--a"></span><b>kenji.after.dark</b><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-dots-three"/></svg></header><div class="post__media post__media--sq"><img src="/assets/fl/kabukicho-500.webp" alt="" loading="lazy" decoding="async"></div><footer><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-heart"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-chat-circle"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-paper-plane-tilt"/></svg><span>12,408</span></footer></article>
+                <article class="post"><header><span class="post__av post__av--b"></span><b>mira.wanders</b><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-dots-three"/></svg></header><div class="post__media post__media--sq"><img src="/assets/fl/miami-500.webp" alt="" loading="lazy" decoding="async"></div><footer><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-heart"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-chat-circle"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-paper-plane-tilt"/></svg><span>3,961</span></footer></article>
+                <article class="post"><header><span class="post__av post__av--c"></span><b>intramuros.daily</b><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-dots-three"/></svg></header><div class="post__media post__media--sq"><img src="/assets/fl/intramuros-500.webp" alt="" loading="lazy" decoding="async"></div><footer><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-heart"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-chat-circle"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-paper-plane-tilt"/></svg><span>877</span></footer></article>
+                <article class="post post--target"><header><span class="post__av post__av--d"></span><b>sofia.in.transit</b><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-dots-three"/></svg></header><div class="post__media post__media--target" data-feed-target><img src="/assets/fl/shibuya-500.webp" alt="" decoding="async"></div><footer><svg class="ic ph-fill" aria-hidden="true" focusable="false"><use href="#phf-heart"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-chat-circle"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-paper-plane-tilt"/></svg><span>48,213</span></footer></article>
+                <article class="post"><header><span class="post__av post__av--a"></span><b>danang.mornings</b><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-dots-three"/></svg></header><div class="post__media post__media--sq"><img src="/assets/fl/danang-beach-500.webp" alt="" loading="lazy" decoding="async"></div><footer><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-heart"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-chat-circle"/></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-paper-plane-tilt"/></svg><span>2,140</span></footer></article>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="feed__full graded" data-feed-full>
+          <picture>
+            <img src="/assets/fl/shibuya-1920.webp" srcset="/assets/fl/shibuya-1280.webp 1280w, /assets/fl/shibuya-1920.webp 1920w" sizes="100vw" alt="Crowds crossing the Shibuya Scramble at dusk, Tokyo." loading="lazy" decoding="async">
+          </picture>
+        </div>
+        <p class="feed__after" data-feed-after>Now go experience it in person.</p>
+        <p class="feed__place" data-feed-place>Shibuya Crossing, Tokyo</p>
+      </div>
+    </section>
+
+    <!-- The cities: each city is a stamp printed inside the last. Scrolling zooms through them. -->
+    <section class="cities" id="cities" tabindex="-1" aria-labelledby="cities-title" data-cities data-label="Five cities">
+      <div class="cities__pin">
+        <!-- With motion, the flight lands here first: the street the camera comes down to through the cloud. -->
+        <div class="arrival" data-arrival>
+          <picture><source media="(orientation: portrait)" srcset="/assets/fl/shibuya-p-860.webp"><img src="/assets/fl/shibuya-1920.webp" srcset="/assets/fl/shibuya-1280.webp 1280w, /assets/fl/shibuya-1920.webp 1920w" sizes="114vw" alt="Crowds crossing the Shibuya Scramble at dusk, Tokyo." loading="lazy" decoding="async"></picture>
+        </div>
+        <p class="arrival__place" data-arrival-place aria-hidden="true">Shibuya Crossing, Tokyo</p>
+        <div class="stamps" data-stamps aria-hidden="true">
+          <figure class="stamp" data-stamp="0">
+            <div class="stamp__paper">
+              <picture><source media="(orientation: portrait)" srcset="/assets/fl/tokyo-p.webp"><img src="/assets/fl/tokyo-l.webp" alt="" loading="lazy" decoding="async"></picture>
+              <figcaption><b>Tokyo</b><span>Japan</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
+          <figure class="stamp" data-stamp="1">
+            <div class="stamp__paper">
+              <picture><source media="(orientation: portrait)" srcset="/assets/fl/bangkok-p.webp"><img src="/assets/fl/bangkok-l.webp" alt="" loading="lazy" decoding="async"></picture>
+              <figcaption><b>Bangkok</b><span>Thailand</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
+          <figure class="stamp" data-stamp="2">
+            <div class="stamp__paper">
+              <picture><img src="/assets/fl/danang-l.webp" alt="" loading="lazy" decoding="async"></picture>
+              <figcaption><b>Da Nang</b><span>Vietnam</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
+          <figure class="stamp" data-stamp="3">
+            <div class="stamp__paper">
+              <picture><img src="/assets/fl/nguyen-hue-night-1920.webp" srcset="/assets/fl/nguyen-hue-night-1200.webp 1200w, /assets/fl/nguyen-hue-night-1920.webp 1920w" sizes="114vw" width="1920" height="1080" alt="" loading="lazy" decoding="async"></picture>
+              <figcaption><b>Ho Chi Minh City</b><span>Vietnam</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
+          <figure class="stamp" data-stamp="4">
+            <div class="stamp__paper">
+              <picture><source media="(orientation: portrait)" srcset="/assets/fl/miami-p-860.webp"><img src="/assets/fl/miami-1920.webp" srcset="/assets/fl/miami-1280.webp 1280w, /assets/fl/miami-1920.webp 1920w" sizes="114vw" width="1920" height="1280" alt="" loading="lazy" decoding="async"></picture>
+              <figcaption><b>Miami</b><span>United States</span></figcaption>
+              <svg class="stamp__mark"><use href="#icon-cut"/></svg>
+            </div>
+          </figure>
+        </div>
+
+        <h2 class="cities__title" id="cities-title" data-cities-title>Opening first in five cities.</h2>
+
+        <div class="cities__bar">
+          <a class="cities__skip" href="#join" data-skip-join>Skip to waitlist</a>
+          <ol class="cities__list" role="list">
+            <li><button type="button" class="city" data-city-index="0" data-lat="35.68" data-lng="139.69" aria-pressed="true"><span class="city__name">Tokyo</span><span class="city__meta"><span>Japan</span><span class="city__time" data-tz="Asia/Tokyo"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="1" data-lat="13.75" data-lng="100.5" aria-pressed="false"><span class="city__name">Bangkok</span><span class="city__meta"><span>Thailand</span><span class="city__time" data-tz="Asia/Bangkok"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="2" data-lat="16.05" data-lng="108.2" aria-pressed="false"><span class="city__name">Da Nang</span><span class="city__meta"><span>Vietnam</span><span class="city__time" data-tz="Asia/Ho_Chi_Minh"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="3" data-lat="10.78" data-lng="106.70" aria-pressed="false"><span class="city__name">Ho Chi Minh City</span><span class="city__meta"><span>Vietnam</span><span class="city__time" data-tz="Asia/Ho_Chi_Minh"></span></span></button></li>
+            <li><button type="button" class="city" data-city-index="4" data-lat="25.76" data-lng="-80.19" aria-pressed="false"><span class="city__name">Miami</span><span class="city__meta"><span>United States</span><span class="city__time" data-tz="America/New_York"></span></span></button></li>
+          </ol>
+          <div class="globe" data-globe>
+            <canvas class="globe__canvas" role="img" aria-label="A globe marking Rumazi’s five launch cities"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+      <!-- The flight: one fixed layer drawn over both sections above. -->
+      <div class="flight" data-flight aria-hidden="true">
+        <canvas class="flight__sky" data-sky></canvas>
+        <svg class="flight__cabin" data-cabin focusable="false">
+          <defs>
+            <radialGradient id="cab-wall" data-cab-light gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1">
+              <stop offset="0" stop-color="#383931"/><stop offset=".34" stop-color="#22231e"/><stop offset=".72" stop-color="#131411"/><stop offset="1" stop-color="#0a0b09"/>
+            </radialGradient>
+            <linearGradient id="cab-ring" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#0e0f0c"/><stop offset=".45" stop-color="#1f201b"/><stop offset="1" stop-color="#46473e"/>
+            </linearGradient>
+            <linearGradient id="cab-shade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#2a2b25"/><stop offset=".86" stop-color="#3d3e36"/><stop offset="1" stop-color="#4b4c43"/>
+            </linearGradient>
+            <linearGradient id="cab-glass" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#fff3dc" stop-opacity=".09"/><stop offset=".36" stop-color="#fff3dc" stop-opacity=".02"/><stop offset=".37" stop-color="#fff3dc" stop-opacity="0"/>
+            </linearGradient>
+            <clipPath id="cab-hole"><path data-cab-clip/></clipPath>
+          </defs>
+          <g data-cab-room>
+            <path data-cab-wall fill="url(#cab-wall)" fill-rule="evenodd"/>
+            <path data-cab-ring fill="url(#cab-ring)" fill-rule="evenodd"/>
+            <path data-cab-rim fill="none" stroke="rgba(255,244,220,.07)" stroke-width="1.2"/>
+            <g clip-path="url(#cab-hole)">
+              <rect data-cab-shade fill="url(#cab-shade)"/>
+              <rect data-cab-lip fill="#55564c"/>
+              <rect data-cab-glass fill="url(#cab-glass)"/>
+              <path data-cab-pane fill="none" stroke="rgba(255,244,220,.1)" stroke-width="1.2"/>
+              <circle data-cab-vent r="2.2" fill="rgba(255,244,220,.22)"/>
+            </g>
+          </g>
+        </svg>
+        <p class="flight__line"><span>Now go experience</span> <span>it in person.</span></p>
+      </div>
+      <span class="journey__label" data-label="Takeoff" aria-hidden="true"></span>
+    </div>
+
+    <!-- 5. MANIFESTO -->
+    <section class="manifesto" aria-label="Why Rumazi exists" data-manifesto-section data-label="Why Rumazi">
+      <div class="container">
+        <p class="manifesto__text" data-manifesto>We built an app that wants you to put it <span data-kinetic="drop">down.</span> It finds the people and places worth leaving the hotel for, then gets <span data-kinetic="away">out of the way.</span></p>
+      </div>
+    </section>
+
+    <!-- 6. CLOSE -->
+    <section class="close" id="join" tabindex="-1" aria-labelledby="close-title" data-close data-label="Join">
+      <div class="container close__inner">
+        <div class="holo" data-holo aria-hidden="true">
+          <div class="holo__card" data-holo-card>
+            <svg viewBox="0 0 512 512"><rect width="512" height="512" class="mk-bg"/><g transform="translate(167.29 293.34) scale(1.2633)"><use href="#mk-cream" class="mk-cream"/><g class="mk-roll"><g transform="translate(145 -50) rotate(14)"><use href="#mk-gold" class="mk-gap"/><use href="#mk-gold" class="mk-goldfill"/><use href="#mk-r" class="mk-r" transform="scale(.95)"/></g></g></g></svg>
+            <span class="holo__foil"></span>
+            <span class="holo__glare"></span>
+          </div>
+          <span class="holo__shadow"></span>
+        </div>
+        <h2 id="close-title" class="close__title reveal">Some things only happen in person.</h2>
+        <p class="close__sub reveal d-1">Be first in when Rumazi opens in your city.</p>
+        <div class="close__form reveal d-2" data-waitlist-root>
+              <form class="waitlist" method="post" data-waitlist novalidate>
+                <p class="waitlist__legacy" data-legacy hidden>You tried to join from this browser before, but we can’t confirm it reached us. Please join again.</p>
+                <div class="waitlist__row">
+                  <div class="field">
+                    <input class="field__input" id="email-close" type="email" name="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required placeholder=" " aria-describedby="email-close-msg email-close-note">
+                    <label class="field__label" for="email-close">Email address</label>
+                  </div>
+                  <button class="btn btn--primary btn--lg magnetic" type="submit" disabled>
+                    <span class="btn__label">Join the waitlist</span>
+                    <span class="btn__busy" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <p class="waitlist__msg" id="email-close-msg" role="alert"></p>
+                <p class="sr-only" role="status" data-wait-status></p>
+                <div class="waitlist__more">
+                  <div class="pick">
+                    <label for="city-close">First city (optional)</label>
+                    <span class="pick__box"><select id="city-close" name="city"><option value="">No preference</option><option value="Tokyo">Tokyo</option><option value="Bangkok">Bangkok</option><option value="Da Nang">Da Nang</option><option value="Ho Chi Minh City">Ho Chi Minh City</option><option value="Miami">Miami</option></select></span>
+                  </div>
+                  <p class="waitlist__note" id="email-close-note"><span>We’ll use your email to tell you when Rumazi opens.</span></p>
+                </div>
+                <p class="nojs">Joining needs JavaScript. Turn it on and reload this page to sign up.</p>
+              </form>
+              <div class="done" data-done hidden>
+                <p class="done__title" tabindex="-1"><span class="done__ink" aria-hidden="true">In</span> <span>You’re on the list.</span></p>
+                <p class="done__body"><span>We’ll email you when Rumazi opens.</span> <span data-done-city hidden></span></p>
+                <button type="button" class="linklike done__again" data-again>Use a different email</button>
+              </div>
+            </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="container foot__inner">
+      <a class="brand" href="#top" aria-label="Rumazi, back to top">
+        <span class="appicon appicon--sm" aria-hidden="true"><svg><use href="#icon-cut"/></svg></span>
+        <span class="wordmark">rumazi</span>
+      </a>
+      <nav class="foot__links" aria-label="Footer">
+        <button type="button" class="linklike" data-credits-open>Photo credits</button>
+        <noscript><a href="photo-credits.html">Photo credits</a></noscript>
+      </nav>
+      <p class="foot__legal">© 2026 Rumazi</p>
+      <button type="button" class="linklike foot__motion" data-motion-toggle data-motion-text>Pause motion</button>
+    </div>
+  </footer>
+
+  <dialog class="credits" data-credits aria-labelledby="credits-title">
+    <div class="credits__head">
+      <h2 id="credits-title">Photo credits</h2>
+      <button type="button" class="iconbtn" data-credits-close aria-label="Close photo credits"><svg class="ic" aria-hidden="true" focusable="false"><use href="#ph-x"/></svg></button>
+    </div>
+    <p class="credits__note">Photographs from Wikimedia Commons, used under the licences shown, cropped and colour graded. App and social screens on this page are illustrative.</p>
+    <ul class="credits__list" role="list">
+      <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53149989529).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53136555278).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo (mobile)</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Tokyo_Shibuya_Scramble_Crossing_2018-10-09.jpg" target="_blank" rel="noopener">Shibuya Crossing, Tokyo</a><span>Benh LIEU SONG (Flickr), <a href="https://creativecommons.org/licenses/by-sa/2.0/" rel="license noopener" target="_blank">CC BY-SA 2.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Omoide_Yokocho_(53136554958).jpg" target="_blank" rel="noopener">Omoide Yokocho, Tokyo (app screen)</a><span>Dick Thomas Johnson from Tokyo, Japan, <a href="https://creativecommons.org/licenses/by/2.0/" rel="license noopener" target="_blank">CC BY 2.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Colorful_neon_street_signs_in_Kabukichō,_Shinjuku,_Tokyo.jpg" target="_blank" rel="noopener">Kabukichō, Tokyo</a><span>Basile Morin, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:ตรุษจีนที่ถนนเยาวราช_-_Chinese_New_Year_festival_at_Thanon_Yaowarat.jpg" target="_blank" rel="noopener">Yaowarat Road, Bangkok</a><span>Ra, <a href="https://creativecommons.org/publicdomain/zero/1.0/" rel="license noopener" target="_blank">CC0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:2024-11-30_Da_Nang,_Tho_Quang_Beach.jpg" target="_blank" rel="noopener">Tho Quang Beach, Da Nang</a><span>Alexkom000, <a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener" target="_blank">CC BY 4.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Lifeguard_stand,_Miami_Beach.jpg" target="_blank" rel="noopener">Miami Beach</a><span>Radomianin, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Intramuros_Manila_CNE_02.jpg" target="_blank" rel="noopener">Intramuros, Manila</a><span>CNEcija12345, <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener" target="_blank">CC BY-SA 4.0</a></span></li>
+      <li><a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="license noopener">Nguyễn Huệ Walking Street, Ho Chi Minh City</a><span>Choi Kwangmo, CC0</span></li>
+      <li><a href="photo-credits.html">City stamps: Omoide Yokocho, Yaowarat and Dragon Bridge</a><span>Full list of photographers and licences</span></li>
+    </ul>
+  </dialog>
+
+  <div class="grain" aria-hidden="true"></div>
+</body>
+</html>

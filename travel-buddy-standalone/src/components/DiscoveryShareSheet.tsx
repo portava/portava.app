@@ -5,34 +5,29 @@
  * The user picks a recent thread and optionally adds a caption.
  * Sends the card as msgType='system', subtype='discovery_card'.
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
-  TextInput,
-  Pressable,
-  Modal,
-  FlatList,
   ScrollView,
   StyleSheet,
-  ActivityIndicator,
-  Alert,
 } from 'react-native';
-import { Avatar } from './ui/Avatar.tsx';
-import {
-  X,
-  Send,
-  Compass,
-  MapPin,
-  MessageCircle,
-  PlusCircle,
-  Search,
-} from 'lucide-react-native';
+import { Modal, DraftDismiss } from './ui/Modal.tsx';
+import { showAlert } from '../lib/showAlert.ts';
+import { MessageCircle, SearchX, Send, WifiOff } from 'lucide-react-native';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
-import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { brand, corner } from '../theme/brand.ts';
+import { CachedImage } from './CachedImage.tsx';
+import { ChatFaces, FacesLoading, FoundChats, FoundPerson, NewTelegraphRow, SearchPeople, ShareNote } from './share/ShareFaces.tsx';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, SheetLabel, SheetMessage, SheetSkeleton, sheetLook } from './ui/SheetParts.tsx';
+import { TicketTear } from './ui/Ticket.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
-import { getMyThreads, sendMessage, openDirectThread } from '../services/messaging.ts';
+import { getMyThreads, openDirectThread } from '../services/messaging.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
 import type { ThreadSummary } from '../services/messaging.ts';
+import { sendSharedCard } from '../features/telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { encryptedShareText } from '../features/telegraph/sharing/encryptedShareText.ts'; import { chatShareRef } from '../features/telegraph/sharing/shareApi.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
+import { chatNotOpened, hasListedChat } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
 import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -41,7 +36,7 @@ import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/disc
 
 export interface DiscoverySharePayload {
   sourceId: string;
-  sourceType: 'hidden_gem' | 'traveler_pick' | 'for_you' | 'place';
+  sourceType: 'hidden_gem' | 'traveler_pick' | 'for_you' | 'place' | 'event' | 'trip' | 'post';
   title: string;
   category: string;
   city: string;
@@ -56,73 +51,27 @@ interface Props {
   onClose: () => void;
 }
 
-function ThreadRow({
-  thread,
-  selected,
-  onPress,
-}: {
-  thread: ThreadSummary;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const isDirect = thread.threadType === 'direct';
-  const other = thread.otherMembers[0];
-  const displayName = thread.title ?? (isDirect && other ? other.name : 'Chat');
-  const avatarUrl = isDirect && other ? other.avatarUrl : null;
-
+/** What is sent, as the ticket the chat will show. */
+function SharedTicket({ item }: { item: DiscoverySharePayload }) {
   return (
-    <Pressable style={[s.threadRow, selected && s.threadRowSelected]} onPress={onPress}>
-      <Avatar
-        uri={avatarUrl}
-        name={displayName}
-        kind={thread.threadType === 'trip' ? 'trip' : thread.threadType === 'circle' ? 'circle' : 'person'}
-        size={36}
-        selected={selected}
-      />
-      <View style={{ flex: 1 }}>
-        <Text style={[s.threadName, selected && s.threadNameSelected]} numberOfLines={1}>
-          {displayName}
-        </Text>
-        <Text style={s.threadSub} numberOfLines={1}>
-          {thread.threadType === 'trip' ? 'Trip chat' : thread.threadType === 'circle' ? 'Circle' : 'Direct message'}
-        </Text>
+    <View style={s.ticket}>
+      {item.imageUrl ? (
+        <>
+          <CachedImage source={{ uri: item.imageUrl }} style={s.photo} thumbnailWidth={300} />
+          <TicketTear vertical ground={brand.paper} line="rgba(20,20,22,0.32)" size={18} />
+        </>
+      ) : null}
+      <View style={[s.ticketWords, !item.imageUrl && s.ticketAlone]}>
+        <Text style={s.ticketTitle} numberOfLines={2}>{item.title}</Text>
+        <Text style={s.ticketPrint} numberOfLines={1}>{[codeWords(item.category), item.city].filter(Boolean).join(', ')}</Text>
       </View>
-      {selected && (
-        <View style={s.checkBadge}>
-          <Text style={s.checkText}>✓</Text>
-        </View>
-      )}
-    </Pressable>
-  );
-}
-
-function UserResultRow({
-  user,
-  onPress,
-}: {
-  user: TravelerSearchResult;
-  onPress: () => void;
-}) {
-  const handle = user.username ? `@${user.username}` : null;
-  const displayName = user.displayName ?? handle ?? 'Unknown';
-
-  return (
-    <Pressable style={s.threadRow} onPress={onPress}>
-      <Avatar uri={user.avatarUrl} name={displayName} size={36} />
-      <View style={{ flex: 1 }}>
-        <Text style={s.threadName} numberOfLines={1}>{displayName}</Text>
-        {handle ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
-      </View>
-      <View style={s.startChatBadge}>
-        <Text style={s.startChatText}>Send</Text>
-      </View>
-    </Pressable>
+    </View>
   );
 }
 
 export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
-  const [loadingThreads, setLoadingThreads] = useState(false);
+  const [loadingThreads, setLoadingThreads] = useState(false); const [missing, setMissing] = useState<'some' | 'all' | null>(null); const threadLoads = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [caption, setCaption] = useState('');
   const [sending, setSending] = useState(false);
@@ -134,6 +83,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   const [userSearchFailed, setUserSearchFailed] = useState(false);
   const accountEpoch = useInputAccountEpoch();
   const context = useMemo(() => ({ active: false, scope: currentDiscoveryScope() }), [visible, accountEpoch, item?.sourceId, item?.sourceType]);
+  const opening = useShareOpening(visible, item && `${item.sourceType}:${item.sourceId}`);
   const currentContext = useRef(context);
   const scheduler = useMemo(createInputRequestScheduler, []);
   const actionVersionRef = useRef(0);
@@ -155,43 +105,68 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   }
 
   function handleClose() {
-    if (!isCurrent()) return;
-    context.active = false;
+    if (isCurrent()) closeOpening();
+  }
+
+  /** Also from a send that began before Discovery changed, as long as it is still this opening. */
+  function closeOpening() {
+    const shown = opening.stillHere();
+    opening.close();
+    currentContext.current.active = false;
     resetSearch();
     setThreads([]);
-    onClose();
+    if (shown) onClose();
   }
 
   useLayoutEffect(() => {
-    let active = true;
-    const isCurrentHydration = () => active && isCurrent();
     currentContext.current = context;
     context.active = visible;
-    resetSearch();
-    setCaption('');
-    setThreads([]);
-    setLoadingThreads(visible);
-    if (visible) {
-      getMyThreads()
-        .then((res) => {
-          if (isCurrentHydration() && res.ok && res.data) setThreads(res.data.threads.slice(0, 15));
-        })
-        .catch(() => {})
-        .finally(() => { if (isCurrentHydration()) setLoadingThreads(false); });
+    // Only Discovery changed while a share is on its way: the sheet waits for the answer with its choice intact.
+    if (opening.isSending()) {
+      setUserResults([]);
+      setSearchingUsers(false);
+      findPeople(threadSearch); // who may be found can have changed
+    } else {
+      resetSearch();
+      setCaption('');
+      setThreads([]); setMissing(null);
+      setLoadingThreads(visible);
     }
+    if (visible) void loadThreads();
     return () => {
-      active = false;
+      threadLoads.current++;
       context.active = false;
       scheduler.cancel();
     };
   }, [context]);
 
+  async function loadThreads() {
+    const request = ++threadLoads.current;
+    const isCurrentLoad = () => isCurrent() && request === threadLoads.current;
+    const res = await getMyThreads().catch(() => null);
+    if (!isCurrentLoad()) return;
+    if (res?.ok && Array.isArray(res.data?.threads)) {
+      const listed = res.data.threads; // all of them: the search below looks only here
+      setThreads(listed);
+      setMissing(res.data.degraded?.length ? 'some' : null);
+      // The chosen one can be gone since.
+      setSelectedId((id) => (listed.some((thread) => thread.id === id) ? id : null));
+    } else setMissing((was) => was ?? 'all');
+    setLoadingThreads(false);
+  }
+
   function handleSearchChange(text: string) {
-    if (!isCurrent()) return;
+    // A new search would unlock Send while the first message is still on its way.
+    if (!isCurrent() || sendingRef.current) return;
     resetSearch();
     setThreadSearch(text);
+    findPeople(text);
+  }
+
+  function findPeople(text: string) {
     if (!text.trim()) return;
     setSearchingUsers(true);
+    setUserSearchFailed(false);
     scheduler.schedule(async (request) => {
       const isCurrentRequest = () => isCurrent() && request.isCurrent();
       if (!isCurrentRequest()) return;
@@ -221,15 +196,25 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     setSelectedId(thread.id);
   }
 
+  /** An encrypted chat gets the place as an encrypted link: the server refuses a card there, and would have read it by then. */
+  const forChat = (encrypted: boolean | undefined, payload: DiscoverySharePayload & { caption?: string }) => ({
+    encrypted,
+    encryptedText: () => encryptedShareText(chatShareRef(payload), payload.title, payload.caption),
+  });
+
   async function handleUserResultPress(user: TravelerSearchResult) {
     if (!item || !isCurrentAction() || sendingRef.current || !userResults.includes(user)) return;
     sendingRef.current = true;
     setSending(true);
+    const endSend = opening.beginSend();
     try {
       const threadRes = await openDirectThread(user.id);
-      if (!isCurrentAction()) return;
+      if (!isCurrentAction()) {
+        if (opening.notClosed()) showAlert('Could not send', 'Nothing was sent. Please try again.');
+        return;
+      }
       if (!threadRes.ok || !threadRes.data) {
-        Alert.alert('Could not send', 'Could not open a chat with this user. Please try again.');
+        showAlert('Could not send', chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
         return;
       }
       const threadId = threadRes.data.threadId;
@@ -244,21 +229,15 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         priceLevel: item.priceLevel,
         caption: caption.trim() || undefined,
       };
-      const msgRes = await sendMessage(threadId, JSON.stringify(payload), {
-        msgType: 'system',
-        subtype: 'discovery_card',
-      });
-      if (!isCurrentAction()) return;
-      if (msgRes.ok) {
-        handleClose();
-        Alert.alert('Sent!', 'Discovery place shared to your chat.');
-      } else {
-        Alert.alert('Could not send', 'Something went wrong. Please try again.');
-      }
+      const sent = await sendSharedCard(threadId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(undefined, payload)); // the list may be from before this chat was encrypted
+      const here = opening.notClosed();
+      if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
+      if (sent.state !== 'sent') tellNotSent(sent, threadId); // also after the sheet was closed
+      else if (here) showAlert('Sent!', 'Discovery place shared to your chat.');
     } catch {
-      if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.notClosed()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
-      if (isCurrentAction()) {
+      if (endSend()) {
         sendingRef.current = false;
         setSending(false);
       }
@@ -279,11 +258,15 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     : threads;
 
   const isSearchActive = threadSearch.trim().length > 0;
+  // BUG CC/CD fix: defer navigation until after the sheet close animation.
+  const startNew = () => closeThenNavigate(handleClose, '/(tabs)/messages');
 
   async function handleSend() {
-    if (!selectedId || !item || !isCurrentAction() || sendingRef.current || !threads.some(thread => thread.id === selectedId)) return;
+    const thread = threads.find(({ id }) => id === selectedId);
+    if (!selectedId || !item || !isCurrentAction() || sendingRef.current || !thread) return;
     sendingRef.current = true;
     setSending(true);
+    const endSend = opening.beginSend();
     try {
       const payload = {
         sourceId: item.sourceId,
@@ -296,22 +279,15 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         priceLevel: item.priceLevel,
         caption: caption.trim() || undefined,
       };
-      const res = await sendMessage(
-        selectedId,
-        JSON.stringify(payload),
-        { msgType: 'system', subtype: 'discovery_card' },
-      );
-      if (!isCurrentAction()) return;
-      if (res.ok) {
-        handleClose();
-        Alert.alert('Sent!', 'Discovery place shared to your chat.');
-      } else {
-        Alert.alert('Could not send', 'Something went wrong. Please try again.');
-      }
+      const sent = await sendSharedCard(selectedId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(listedEncryption(thread), payload));
+      const here = opening.notClosed();
+      if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
+      if (sent.state !== 'sent') tellNotSent(sent, selectedId); // also after the sheet was closed
+      else if (here) showAlert('Sent!', 'Discovery place shared to your chat.');
     } catch {
-      if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.notClosed()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
-      if (isCurrentAction()) {
+      if (endSend()) {
         sendingRef.current = false;
         setSending(false);
       }
@@ -321,178 +297,59 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
-      <View style={s.sheet}>
-        <View style={s.handle} />
+      <DraftDismiss accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={handleClose} />
+      <View style={[sheetLook.page, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title="Share to Telegraph" onClose={handleClose} closeLabel="Close share sheet" />
 
-        {/* Header */}
-        <View style={s.header}>
-          <View style={s.headerLeft}>
-            <View style={s.compassBadge}>
-              <Compass size={14} color={color.onInk} />
-            </View>
-            <Text style={s.title}>Share to Telegraph</Text>
-          </View>
-          <Pressable onPress={handleClose} hitSlop={8}>
-            <X size={18} color={color.mute} />
-          </Pressable>
-        </View>
+        {item && <SharedTicket item={item} />}
 
-        {/* Item preview */}
-        {item && (
-          <View style={s.preview}>
-            <View style={s.previewChip}>
-              <Text style={s.previewChipText}>{item.category}</Text>
-            </View>
-            <Text style={s.previewTitle} numberOfLines={1}>{item.title}</Text>
-            <View style={s.previewLocRow}>
-              <MapPin size={11} color={color.mute} />
-              <Text style={s.previewLoc} numberOfLines={1}>{item.city}</Text>
-            </View>
-          </View>
-        )}
+        <SearchPeople value={threadSearch} onChangeText={handleSearchChange} editable={!sending} />
 
-        {/* Caption */}
-        <TextInput
-          style={s.captionInput}
-          placeholder="Add a note (optional)…"
-          placeholderTextColor={color.faint}
-          value={caption}
-          onChangeText={setCaption}
-          maxLength={200}
-          multiline
-        />
-
-        {/* Thread list */}
-        <Text style={s.sectionLabel}>CHOOSE A CHAT</Text>
-
-        {/* Search input */}
-        <View style={s.searchRow}>
-          <Search size={14} color={color.mute} style={{ flexShrink: 0 }} />
-          <TextInput
-            style={s.searchInput}
-            placeholder="Search chats or find someone…"
-            placeholderTextColor={color.faint}
-            value={threadSearch}
-            onChangeText={handleSearchChange}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-          />
-          {threadSearch.length > 0 && (
-            <Pressable onPress={() => handleSearchChange('')} hitSlop={8}>
-              <X size={13} color={color.mute} />
-            </Pressable>
-          )}
-        </View>
-
-        {/* New Telegraph option — shown when not actively searching */}
-        {!isSearchActive && (
-          <Pressable
-            style={s.newThreadRow}
-            onPress={() => {
-              // BUG CC/CD fix: defer navigation until after the sheet close animation.
-              closeThenNavigate(handleClose, '/(tabs)/messages');
-            }}
-          >
-            <View style={s.newThreadIcon}>
-              <PlusCircle size={16} color={color.signal} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.newThreadLabel}>New Telegraph</Text>
-              <Text style={s.newThreadSub}>Start a new conversation</Text>
-            </View>
-          </Pressable>
-        )}
-
+        {missing && !loadingThreads && <ChatsNotLoaded text={missing === 'all' && !threads.length ? 'Your chats could not be loaded.' : undefined} onRetry={() => { setLoadingThreads(true); void loadThreads(); }} />}
         {loadingThreads ? (
-          <View style={s.loadingRow}>
-            <ActivityIndicator size="small" color={color.signal} />
-          </View>
+          <>
+            {!isSearchActive && <NewTelegraphRow onPress={startNew} />}
+            <FacesLoading />
+          </>
         ) : !isSearchActive ? (
           filteredThreads.length === 0 ? (
-            <View style={s.loadingRow}>
-              <MessageCircle size={24} color={color.faint} />
-              <Text style={s.emptyLabel}>No existing chats yet.</Text>
-            </View>
-          ) : (
-            <FlatList
-              data={filteredThreads}
-              keyExtractor={(th) => th.id}
-              style={s.list}
-              renderItem={({ item: thread }) => (
-                <ThreadRow
-                  thread={thread}
-                  selected={selectedId === thread.id}
-                  onPress={() => selectThread(thread)}
-                />
-              )}
-              ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: color.haze }} />}
-            />
-          )
+            <>
+              <NewTelegraphRow onPress={startNew} />
+              {missing ? null : <SheetMessage icon={MessageCircle} title="No existing chats yet." />}
+            </>
+          ) : <ChatFaces threads={filteredThreads} selectedId={selectedId} onSelect={selectThread} onNew={startNew} />
         ) : filteredThreads.length === 0 && !searchingUsers && !userSearchFailed && userResults.length === 0 ? (
-          <View style={s.loadingRow}>
-            <MessageCircle size={24} color={color.faint} />
-            <Text style={s.emptyLabel}>No results for "{threadSearch}".</Text>
-          </View>
+          <SheetMessage icon={SearchX} title={missing ? `No people found for "${threadSearch}". Not all of your chats could be searched.` : `No results for "${threadSearch}".`} />
         ) : (
           // Search active — threads first, then People section below
-          <ScrollView style={s.list} keyboardShouldPersistTaps="handled">
-            {filteredThreads.map((thread, i) => (
-              <View key={thread.id}>
-                <ThreadRow
-                  thread={thread}
-                  selected={selectedId === thread.id}
-                  onPress={() => selectThread(thread)}
-                />
-                {i < filteredThreads.length - 1 && (
-                  <View style={{ height: 1, backgroundColor: color.haze }} />
-                )}
-              </View>
-            ))}
-            {filteredThreads.length > 0 && (
-              <View style={{ height: 1, backgroundColor: color.haze }} />
-            )}
-            <View style={s.peopleDividerRow}>
-              <Text style={s.peopleDividerText}>PEOPLE</Text>
-            </View>
+          <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            {filteredThreads.length > 0 && <FoundChats threads={filteredThreads} selectedId={selectedId} onSelect={selectThread} />}
+            <SheetLabel>People</SheetLabel>
             {searchingUsers ? (
-              <View style={s.loadingRow}>
-                <ActivityIndicator size="small" color={color.signal} />
-              </View>
-            ) : userSearchFailed ? (<View style={s.loadingRow}><Text style={s.emptyLabel}>We couldn't search people just now.</Text><Pressable onPress={() => handleSearchChange(threadSearch)} accessibilityRole="button" accessibilityLabel="Retry" hitSlop={8}><Text style={s.startChatText}>Try again</Text></Pressable></View>) : userResults.length > 0 ? (
-              userResults.map((user, i) => (
-                <View key={user.id}>
-                  <UserResultRow user={user} onPress={() => handleUserResultPress(user)} />
-                  {i < userResults.length - 1 && (
-                    <View style={{ height: 1, backgroundColor: color.haze }} />
-                  )}
-                </View>
-              ))
+              <SheetSkeleton rows={3} face={56} label="Searching people" />
+            ) : userSearchFailed ? (
+              <SheetMessage icon={WifiOff} failed title="We couldn't search people just now." action={{ label: 'Try again', accessibilityLabel: 'Retry', onPress: () => handleSearchChange(threadSearch) }} />
+            ) : userResults.length > 0 ? (
+              userResults.map((user) => <FoundPerson key={user.id} user={user} onPress={() => handleUserResultPress(user)} />)
             ) : (
-              <View style={s.loadingRow}>
-                <MessageCircle size={20} color={color.faint} />
-                <Text style={s.emptyLabel}>No people found.</Text>
-              </View>
+              <Text style={s.nobody}>No people found.</Text>
             )}
           </ScrollView>
         )}
 
-        {/* Send button */}
-        <Pressable
-          style={[s.sendBtn, (!selectedId || sending) && s.sendBtnDisabled]}
-          onPress={handleSend}
-          disabled={!selectedId || sending}
-        >
-          {sending ? (
-            <ActivityIndicator size="small" color={color.onInk} />
-          ) : (
-            <>
-              <Send size={15} color={color.onInk} />
-              <Text style={s.sendLabel}>Send</Text>
-            </>
-          )}
-        </Pressable>
+        <ShareNote value={caption} onChangeText={setCaption} />
+
+        <SheetFoot>
+          <SheetButton
+            icon={Send}
+            label="Send"
+            onPress={handleSend}
+            busy={sending}
+            disabled={!selectedId || sending}
+          />
+        </SheetFoot>
+        <SheetEnd />
       </View>
       </KeyboardSafeScrollView>
     </Modal>
@@ -500,141 +357,13 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
 }
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingBottom: 40,
-    paddingTop: space.sm,
-    maxHeight: '85%',
-  },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.md },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  compassBadge: { width: 28, height: 28, borderRadius: 8, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 16 },
-
-  preview: {
-    backgroundColor: color.signal + '0A',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.signal + '30',
-    padding: space.md,
-    gap: 4,
-    marginBottom: space.md,
-  },
-  previewChip: { alignSelf: 'flex-start', backgroundColor: color.signal + '22', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  previewChipText: { ...t.stamp, fontFamily: 'Courier', fontSize: 10, color: color.signal, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  previewTitle: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
-  previewLocRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  previewLoc: { ...t.small, color: color.mute, fontSize: 11 },
-
-  captionInput: {
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
-    ...t.body,
-    color: color.ink,
-    minHeight: 42,
-    maxHeight: 80,
-    marginBottom: space.md,
-  },
-
-  sectionLabel: { ...t.stamp, fontFamily: 'Courier', fontSize: 10, color: color.mute, letterSpacing: 0.5, marginBottom: space.sm },
-
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    marginBottom: space.sm,
-  },
-  searchInput: {
-    flex: 1,
-    ...t.body,
-    color: color.ink,
-    fontSize: 14,
-    padding: 0,
-  },
-
-  loadingRow: { alignItems: 'center', justifyContent: 'center', paddingVertical: space.xl, gap: space.sm },
-  emptyLabel: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 18 },
-
-  list: { maxHeight: 220, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, marginBottom: space.md },
-  threadRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: 12 },
-  threadRowSelected: { backgroundColor: color.signal + '0A' },
-  threadName: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  threadNameSelected: { color: color.signal },
-  threadSub: { ...t.small, color: color.mute, fontSize: 11, marginTop: 1 },
-  checkBadge: { width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
-  checkText: { fontSize: 12, color: color.onInk, fontWeight: '700' },
-
-  startChatBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal + '15',
-    borderWidth: 1,
-    borderColor: color.signal + '40',
-  },
-  startChatText: { fontSize: 12, fontWeight: '700', color: color.signal },
-
-  newThreadRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.signal + '40',
-    backgroundColor: color.signal + '07',
-    marginBottom: space.sm,
-  },
-  newThreadIcon: {
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: color.signal + '15',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  newThreadLabel: { ...t.bodyStrong, color: color.signal, fontWeight: '700', fontSize: 14 },
-  newThreadSub: { ...t.small, color: color.mute, fontSize: 11, marginTop: 1 },
-
-  peopleDividerRow: {
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    backgroundColor: color.paper,
-  },
-  peopleDividerText: {
-    fontSize: 10,
-    fontFamily: 'Courier',
-    fontWeight: '700',
-    color: color.mute,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase' as const,
-  },
-
-  sendBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: 14,
-    marginTop: space.sm,
-  },
-  sendBtnDisabled: { opacity: 0.45 },
-  sendLabel: { ...t.bodyStrong, color: color.onInk, fontWeight: '700', fontSize: 15 },
+  sheet: { maxHeight: '90%' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  ticket: { flexDirection: 'row', overflow: 'hidden', marginHorizontal: SHEET_PAD, marginBottom: space.md, borderRadius: corner.ticket, backgroundColor: brand.tint },
+  photo: { width: 84, height: 84, margin: 10, marginRight: 0, borderRadius: 14 },
+  ticketWords: { flex: 1, justifyContent: 'center', gap: 3, paddingVertical: 14, paddingRight: 18 },
+  ticketAlone: { paddingLeft: 18 },
+  ticketTitle: { fontSize: 19, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  ticketPrint: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.1, color: brand.ink },
+  nobody: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary, paddingHorizontal: SHEET_PAD, paddingBottom: space.lg },
 });

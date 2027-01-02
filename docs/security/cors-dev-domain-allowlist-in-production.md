@@ -27,7 +27,7 @@ frontend. Not a Phase B issue and filed separately.
 
 ## The centrepiece: a comment that is empirically false
 
-`artifacts/api-server/src/app.ts:46-49`:
+`artifacts/api-server/src/app.ts:47-50`:
 
 ```
 // Auto-allow the Replit workspace dev domain and any port-mapped subdomains
@@ -82,7 +82,7 @@ check is properly anchored on the leading dot. **The wildcard is wide, but it is
 not broken** — and separating those two questions is the point of running both.
 
 Consequently `REPLIT_DEV_DOMAIN` **is** set in the production deployment, since
-the pattern branch (`app.ts:72-79`) is the only code path that could produce
+the pattern branch (`app.ts:73-80`) is the only code path that could produce
 these results.
 
 ---
@@ -130,12 +130,12 @@ change. In priority order:
 1. **Fix the comment first, whatever else is decided.** It is actively
    misleading, it costs nothing, and it is what the next reader will trust.
 2. **Set `ALLOWED_ORIGINS` explicitly in the production deployment.** The code
-   already prefers it over the fallback (`app.ts:35`), and setting it makes the
+   already prefers it over the fallback (`app.ts:36`), and setting it makes the
    production allowlist an enumerated list.
 
    > ### CHECK THIS FIRST, AND IT IS THE SHARPEST THING IN THIS DOCUMENT
    >
-   > **The fallback path at `app.ts:38` already logs a warning when it is in
+   > **The fallback path at `app.ts:39` already logs a warning when it is in
    > use** — *"ALLOWED_ORIGINS env var is not set — CORS allowlist is using
    > hardcoded fallback domains."*
    >

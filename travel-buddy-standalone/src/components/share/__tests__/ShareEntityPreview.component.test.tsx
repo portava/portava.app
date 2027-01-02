@@ -81,7 +81,7 @@ describe('the spec\'s four worked examples', () => {
     expect(getByText('Canada • Bangkok now')).toBeTruthy();
     // A profile is the layout variant: round, via the Avatar primitive.
     const media = flatStyle(getByTestId('p-media').props.style);
-    expect(media.borderRadius).toBe(28);   // size 56 / 2
+    expect(media.borderRadius).toBe(32);   // size 64 / 2
   });
 
   it('Postcard — caption / location, with a RECTANGULAR image', async () => {
@@ -122,8 +122,8 @@ describe('degradation', () => {
     expect(media).toBeTruthy();
     // Still occupies the same box, so the row does not reflow.
     const st = flatStyle(media.props.style);
-    expect(st.width).toBe(56);
-    expect(st.height).toBe(56);
+    expect(st.width).toBe(64);
+    expect(st.height).toBe(64);
     expect(media.props.children).toBeTruthy();   // the glyph
   });
 

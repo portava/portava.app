@@ -105,11 +105,11 @@ function world(restrictions: Row[] = [], opts: { solo?: boolean; ownerIsOther?: 
   }];
   if (!opts.solo) members.push({ trip_id: TRIP, user_id: OTHER, role: opts.ownerIsOther ? "owner" : "member", status: "accepted" });
   return {
-    trips: [{ id: TRIP, owner_id: opts.ownerIsOther ? OTHER : USER, status: "active", title: "Cebu trip", plan_edit_permission: "all_members" }],
+    trips: [{ id: TRIP, owner_id: opts.ownerIsOther ? OTHER : USER, status: opts.readOnly ? "completed" : "active", title: "Cebu trip", plan_edit_permission: "all_members" }],
     trip_members: members,
     feature_flags: [{ flag: "trip_kernel_enabled", enabled: true }],
     trust_restrictions: restrictions,
-    discovery_places: [{ id: PLACE, name: "Lantaw Cafe", category: "cafe" }],
+    discovery_places: [{ id: PLACE, status: "active", name: "Lantaw Cafe", category: "cafe" }],
   };
 }
 const PLACE = "d4d4d4d4-dddd-4ddd-8ddd-000000000004";
@@ -301,7 +301,7 @@ describe("TRV2-08 §3 — create_proposal and add_to_trip, through the real tool
 
   it("CT-09: a proposal that IS made carries affectedObjects, rationale and impactSummary — read back through the contract's own reader", async () => {
     const c = makeClient(world());
-    await toolCreateProposal(c, USER, { ...PROPOSE, decisionRule: "majority", expiresAt: "2026-10-06T12:00:00Z", impactSummary: "no bookings affected" });
+    await toolCreateProposal(c, USER, { ...PROPOSE, decisionRule: "majority", expiresAt: "2099-10-06T12:00:00Z", impactSummary: "no bookings affected" });
     const cmd = c.rpcs.find((r: any) => r.fn === "trip_kernel_execute")?.args?.p_command;
     assert.ok(cmd, "the kernel command was recorded");
     assert.equal(cmd.type, "CREATE_PROPOSAL");
@@ -316,7 +316,7 @@ describe("TRV2-08 §3 — create_proposal and add_to_trip, through the real tool
     assert.match(String(read.rationale), /rain/);
     assert.match(String(read.impactSummary), /no bookings affected/);
     assert.equal(cmd.payload.decision_rule, "majority");
-    assert.equal(cmd.payload.expires_at, "2026-10-06T12:00:00Z");
+    assert.equal(cmd.payload.expires_at, "2099-10-06T12:00:00Z");
     assert.equal(cmd.payload.payload_json.source, "compass");
   });
 });

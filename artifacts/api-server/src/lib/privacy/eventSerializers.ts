@@ -12,6 +12,7 @@
  */
 
 import type { PrivateEventPreview, AuthorizedEventView } from "./dtos.js";
+import { timezoneForCoords } from "../inputAssistance/geoResolver.js";
 import {
   PRIVATE_EVENT_COVER_PLACEHOLDER,
 } from "./coverPlaceholders.js";
@@ -89,6 +90,7 @@ export function toAuthorizedEventView(
     locationLat: showCoords ? ((ev.location_lat as number | null) ?? null) : null,
     locationLng: showCoords ? ((ev.location_lng as number | null) ?? null) : null,
     startsAt: (ev.starts_at as string | null) ?? null,
+    timezone: timezoneForCoords(ev.location_lat as number | null, ev.location_lng as number | null),
     endsAt: (ev.ends_at as string | null) ?? null,
     coverUrl: (ev.cover_url as string | null) ?? null,
     coverMediaType: (ev.cover_media_type as string | null) ?? null,

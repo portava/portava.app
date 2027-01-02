@@ -10,8 +10,9 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { PassportIdentityCard } from '../PassportIdentityCard.tsx';
+import { Dimensions, StyleSheet, type View } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { PassportIdentityCard, PassportStatsRow } from '../PassportIdentityCard.tsx';
 
 // ── react-native-svg stub ─────────────────────────────────────────────────────
 // SVG elements are not available in the jest-expo JSDOM env; stub them out so
@@ -50,14 +51,6 @@ jest.mock('../../../lib/displayIdentity', () => ({
 jest.mock('../../../lib/verification', () => ({
   ...jest.requireActual('../../../lib/verification'),
   isTravelBuddyVerified: (_profile: unknown) => false,
-}));
-
-// ── Sub-components ────────────────────────────────────────────────────────────
-
-// NOTE: intentionally an exhaustive stub — requiring the actual component module
-// would execute its heavy/native dependency imports under jest.
-jest.mock('../../HighlightRing', () => ({
-  HighlightRing: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 // ── Services ─────────────────────────────────────────────────────────────────
@@ -134,4 +127,51 @@ describe('PassportIdentityCard — Saved shortcut', () => {
     await waitFor(() => expect(screen.queryByTestId('saved-btn')).toBeNull());
     expect(onSavedPress).not.toHaveBeenCalled();
   });
+});
+
+it('the frame of the photo is named after what a press on it does: your highlights, a first highlight, those of the person', async () => {
+  const press = jest.fn();
+  const view = await render(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights onHighlightRingPress={press} />);
+  const frame = screen.getByRole('button', { name: 'Open your highlights', value: { text: 'New highlights' } });
+  // A screen reader presses it with its own action: the photo inside has a press of its own.
+  await fireEvent(frame, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+  expect(press).toHaveBeenCalledTimes(1);
+  await view.rerender(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights allHighlightsViewed onHighlightRingPress={press} />);
+  expect(screen.getByRole('button', { name: 'Open your highlights', value: { text: 'All viewed' } })).toBeTruthy();
+  await view.rerender(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights={false} onHighlightRingPress={press} />);
+  expect(screen.getByRole('button', { name: 'Add a highlight' })).toBeTruthy();
+  await view.rerender(<PassportIdentityCard profile={publicProfile} isOwner={false} hasHighlights onHighlightRingPress={press} />);
+  expect(screen.getByRole('button', { name: 'Open highlights for Test User' })).toBeTruthy();
+});
+
+it('names the menu button as a button and exposes it for focus return', async () => {
+  const menu = React.createRef<View>();
+  const open = jest.fn();
+  await render(<PassportIdentityCard profile={ownProfile} isOwner onMenuPress={open} menuButtonRef={menu} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Passport menu' }));
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(menu.current).toBeTruthy();
+});
+
+/** The largest text cut the name on the card after two letters. */
+it.each([[1, 1], [2, 2], [3.1, 2]])('at text size %s the name has %s line(s), and grows no further than a title does', async (fontScale, lines) => {
+  const screenSize = Dimensions.get('screen'), usual = Dimensions.get('window');
+  Dimensions.set({ window: { ...usual, fontScale }, screen: screenSize });
+  try {
+    await render(<PassportIdentityCard profile={publicProfile} isOwner={false} />);
+    const name = screen.getByText('Test User').props;
+    expect(name.numberOfLines).toBe(lines);
+    expect(name.maxFontSizeMultiplier).toBeLessThanOrEqual(1.8);
+  } finally { await act(async () => { Dimensions.set({ window: usual, screen: screenSize }); }); }
+});
+
+it.each([[1, undefined], [3.1, 'wrap']])('at text size %s the counters stand in one row or take a second', async (fontScale, wrap) => {
+  const screenSize = Dimensions.get('screen'), usual = Dimensions.get('window');
+  Dimensions.set({ window: { ...usual, fontScale }, screen: screenSize });
+  try {
+    await render(<PassportStatsRow profile={publicProfile} isOwner={false} overrideStats={[{ n: 3, label: 'Trips' }, { n: 12, label: 'Followers' }]} />);
+    let row: any = screen.getByText('Trips');
+    while (row && StyleSheet.flatten(row.props?.style)?.flexDirection !== 'row') row = row.parent;
+    expect(StyleSheet.flatten(row.props.style).flexWrap).toBe(wrap);
+  } finally { await act(async () => { Dimensions.set({ window: usual, screen: screenSize }); }); }
 });

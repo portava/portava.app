@@ -199,7 +199,7 @@ describe("I — DC-20: attach and suggest name real content the actor may see", 
       ["discovery_places", { failTables: { discovery_places: timeout } }, [one("place", place)]],
       ["blocks", { failTables: { blocks: timeout } }, [one("post", p)]],
       ["profiles (creator standing)", {
-        failWhen: (method, path) => (method === "GET" && path.startsWith("/rest/v1/profiles?") && path.includes("account_status=in.") ? timeout : null),
+        failWhen: (method, path) => (method === "GET" && path.startsWith("/rest/v1/profiles?") && path.includes("user_account_states") && path.includes("id=in.") ? timeout : null),
       }, [one("post", p)]],
     ];
     for (const [read, opts, labels] of cases) {
@@ -253,8 +253,8 @@ describe("I — DC-20: attach and suggest name real content the actor may see", 
     const real = [one("post", post(u), "primary")];
     assert.equal((await attach(t, u, real)).status, 201);
     const again = await attach(t, u, real);
-    assert.equal(again.status, 409, "a retried attach is not a second label");
-    assert.equal(again.body.refusals[0].reason, "duplicate");
+    assert.equal(again.status, 201, "a retried attach says that it is in it");
+    assert.equal(again.body.attached, 1, "and is not a second label");
     assert.equal(members(t), 1);
   });
 

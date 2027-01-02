@@ -27,7 +27,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * so the hook is a controlled source and its call arguments are read back.
  */
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
 import { placeObject, PLACE_ID } from '../../../src/__fixtures__/mapEntities.ts';
@@ -113,7 +113,15 @@ jest.mock('../../../src/services/passportStamps', () => ({
 }));
 // NOTE: intentional stubs — UI chrome that imports Reanimated.
 jest.mock('../../../src/components/map/MapTopControls', () => ({ MapTopControls: () => null }));
-jest.mock('../../../src/components/map/AskCompassBar', () => ({ AskCompassBar: () => null }));
+jest.mock('../../../src/components/map/AskCompassBar', () => {
+  const bar: { onResults?: (entities: unknown[], query: string) => void } = {};
+  return { __bar: bar, AskCompassBar: ({ onResults }: typeof bar) => { bar.onResults = onResults; return null; } };
+});
+// The search is there only while its switch is on. Every other switch is off, as without this.
+jest.mock('../../../src/context/FeatureFlagsContext', () => ({
+  ...jest.requireActual('../../../src/context/FeatureFlagsContext'),
+  useFeatureFlags: () => ({ isEnabled: (flag: string) => flag === 'map_search_enabled', flags: { map_search_enabled: true }, loading: false, refreshFlags: jest.fn() }),
+}));
 // NOTE: intentional stub — passport mode is off.
 jest.mock('../../../src/lib/countryCentroids', () => ({ COUNTRY_CENTROIDS: {} }));
 
@@ -180,12 +188,14 @@ jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
     DiscoveryMapView: (props: {
       places?: { id: string }[];
       entities?: { id: string }[];
+      projectedPlaces?: number;
       onSelectEntity?: (e: unknown) => void;
     }) => {
       holder.onSelectEntity = props.onSelectEntity;
       return (
         <View testID="map-view">
           <Text testID="map-legacy-place-ids">{(props.places ?? []).map((p) => p.id).join(',')}</Text>
+          <Text testID="map-projected-places">{props.projectedPlaces}</Text>
           <Text testID="map-entity-ids">{(props.entities ?? []).map((e) => e.id).join(',')}</Text>
         </View>
       );
@@ -222,10 +232,12 @@ type HookAnswer = {
   source: 'gateway' | 'legacy';
   stage: 'cached_geography' | 'canonical' | 'live_state';
   objects?: ReturnType<typeof placeObject>[];
+  /** The gateway served places without claiming that they are all there is to say. */
+  placesUnread?: boolean;
 };
 
 /** Make the hook answer with a fixed envelope, recording what it was asked. */
-function hookAnswers({ source, stage, objects = [] }: HookAnswer) {
+function hookAnswers({ source, stage, objects = [], placesUnread = false }: HookAnswer) {
   mockUseMapEntities.mockImplementation(() => ({
     entities: mapObjectsToEntities(objects),
     objects,
@@ -236,7 +248,7 @@ function hookAnswers({ source, stage, objects = [] }: HookAnswer) {
     source,
     stage,
     staleness: null,
-    unreadLayers: [],
+    unreadLayers: [], placesUnread,
   }));
 }
 
@@ -290,6 +302,35 @@ describe('projected places (source === gateway)', () => {
       expect(screen.getByTestId('map-entity-ids').props.children).toContain(`place:${PLACE_ID}`);
     });
     expect(screen.getByTestId('map-legacy-place-ids').props.children).toBe('');
+    // Without it the line at the bottom said "0 places" beside the pin of one.
+    expect(screen.getByTestId('map-projected-places').props.children).toBe(1);
+  });
+
+  it('places that the gateway did not read whole: they are drawn and the map says so, like on the older path', async () => {
+    hookAnswers({ source: 'gateway', stage: 'live_state', objects: [placeObject()], placesUnread: true });
+    await mount();
+    expect(await screen.findByTestId('map-places-partial')).toBeTruthy();
+    expect(screen.getByTestId('map-projected-places').props.children).toBe(1);
+  });
+
+  it('CONTROL: nor while a search is on the map: it says what it found itself', async () => {
+    hookAnswers({ source: 'gateway', stage: 'live_state', objects: [placeObject()], placesUnread: true });
+    await mount();
+    await act(async () => { jest.requireMock('../../../src/components/map/AskCompassBar').__bar.onResults(mapObjectsToEntities([placeObject({ id: 'place:found' })]), 'coffee'); });
+    expect(screen.getByTestId('map-projected-places').props.children).toBe(1);
+    expect(screen.queryByTestId('map-places-partial')).toBeNull();
+  });
+
+  it('CONTROL: no such line for places that were read whole', async () => {
+    hookAnswers({ source: 'gateway', stage: 'live_state', objects: [placeObject()] });
+    await mount();
+    expect(screen.queryByTestId('map-places-partial')).toBeNull();
+  });
+
+  it('CONTROL: nor where no place is drawn: the line at the bottom says that they did not load', async () => {
+    hookAnswers({ source: 'gateway', stage: 'live_state', placesUnread: true });
+    await mount();
+    expect(screen.queryByTestId('map-places-partial')).toBeNull();
   });
 
   it('a tap on the projected place opens the §8 Live Place sheet and arms the §25 rail', async () => {
@@ -338,6 +379,7 @@ describe('legacy places (source === legacy)', () => {
       expect(screen.getByTestId('map-legacy-place-ids').props.children).toBe('db/legacy-1');
     });
     expect(screen.getByTestId('map-entity-ids').props.children).toContain('place:db/legacy-1');
+    expect(screen.getByTestId('map-projected-places').props.children).toBe(0); // the map counts its own list itself
   });
 
   it('holds the legacy fetch while the gateway has not yet answered', async () => {
@@ -447,7 +489,7 @@ describe('legacy places — a refusal is not a zero-results map', () => {
       expect(screen.getByTestId('map-legacy-place-ids').props.children).toBe('db/legacy-1');
     });
     expect(await screen.findByTestId('map-places-partial')).toBeTruthy();
-    expect(screen.getByText('Some places couldn’t be loaded just now, so this list may be incomplete.')).toBeTruthy();
+    expect(screen.getByText('Some places couldn’t be loaded just now, so this map may be incomplete.')).toBeTruthy();
   });
 
   it('§80 CONTROL: a complete answer states no incomplete line', async () => {
@@ -471,5 +513,45 @@ describe('legacy places — a refusal is not a zero-results map', () => {
       expect(screen.getByTestId('map-legacy-place-ids').props.children).toBe('db/legacy-1');
     });
     expect(screen.getByTestId('places-error').props.children).toBe('');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// A map that did not load is not an empty map
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe('layers that were not read', () => {
+  const refresh = jest.fn();
+  const answers = (over: object) => {
+    hookAnswers({ source: 'legacy', stage: 'canonical' });
+    const base = mockUseMapEntities.getMockImplementation()!();
+    mockUseMapEntities.mockImplementation(() => ({ ...base, refresh, ...over }));
+  };
+
+  it('says that nothing answered, and tries again on request', async () => {
+    answers({ error: 'TypeError: internal', unreadLayers: ['events', 'gems'] });
+    await mount();
+    expect(await screen.findByText('The map could not be updated.')).toBeTruthy();
+    expect(screen.queryByText(/internal/)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try loading the map again' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the layers that are missing from an answer', async () => {
+    answers({ source: 'gateway', unreadLayers: ['events', 'gems'] });
+    await mount();
+    expect(await screen.findByText('Not loaded: Events, Hidden Gems.')).toBeTruthy();
+  });
+
+  it('releases the legacy places when the first load got no verdict', async () => {
+    answers({ stage: 'cached_geography', error: 'x', unreadLayers: ['events'] });
+    await mount();
+    await waitFor(() => expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(1));
+  });
+
+  it('says nothing when every layer was read (control)', async () => {
+    answers({});
+    await mount();
+    expect(screen.queryByTestId('map-unread-notice')).toBeNull();
   });
 });

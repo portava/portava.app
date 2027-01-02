@@ -6,21 +6,21 @@
  */
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { firstParam } from '../src/lib/routeParams.ts';
 import { TrendingView } from '../src/features/discovery/trending/TrendingView.tsx';
-import { color } from '../src/theme/tokens';
+import { brand } from '../src/theme/brand.ts';
 
 export default function TrendingScreen() {
   const params = useLocalSearchParams<{ destination?: string | string[] }>();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Trending" onBack={router.back} />
+      <AppHeader variant="detail" title="Trending" onBack={() => returnToPreviousScreen('/(tabs)/discovery')} />
       <TrendingView initialDestination={firstParam(params.destination) ?? null} onNavigate={(href) => router.push(href as never)} />
     </View>
   );
 }
 
-const s = StyleSheet.create({ root: { flex: 1, backgroundColor: color.paper } });
+const s = StyleSheet.create({ root: { flex: 1, backgroundColor: brand.paper } });

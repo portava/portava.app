@@ -6,7 +6,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
-import { color, radius, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts'; import { circle } from './circleLook.ts';
 
 export interface MapMember {
   userId: string;
@@ -30,8 +30,8 @@ interface Props {
 export function CircleMapSection({ meetingPoint, meetingPointLabel }: Props) {
   const label = meetingPoint?.label ?? meetingPointLabel;
   return (
-    <View style={s.banner}>
-      <MapPin size={14} color={color.mute} />
+    <View style={[circle.strip, s.banner]}>
+      <MapPin size={20} strokeWidth={2.2} color={brand.ink} />
       <Text style={s.bannerText}>
         {label
           ? `Meeting point: ${label}`
@@ -42,14 +42,6 @@ export function CircleMapSection({ meetingPoint, meetingPointLabel }: Props) {
 }
 
 const s = StyleSheet.create({
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: color.haze,
-    borderRadius: radius.md,
-    padding: 12,
-    marginHorizontal: 16,
-  },
-  bannerText: { ...t.small, color: color.mute, flex: 1 },
+  banner: { paddingRight: 16 },
+  bannerText: { ...circle.small, color: brand.ink, flex: 1 },
 });

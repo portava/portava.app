@@ -146,7 +146,7 @@ describe('T431 — coordination posts name the schema the client composed, only 
     await postVote(T, 'd1', 'o1');
     await postCoordinationKind(T, 'DECISION', { title: 'Where?' });
     await acknowledgeAnnouncement(T, 'a1');
-    expect(bodyOf(0)).toEqual({ kind: 'COORDINATION', payload: { state: 'ON_MY_WAY' }, schema: 'coordination.status.v1' });
+    expect(bodyOf(0)).toEqual({ kind: 'COORDINATION', payload: { state: 'ON_MY_WAY' }, schema: 'coordination.status.v1', clientId: expect.any(String) });
     expect(bodyOf(1).schema).toBe('coordination.vote.v1');
     expect(bodyOf(2).schema).toBe('coordination.decision.v1');
     expect(bodyOf(3)).toEqual({ kind: 'ACKNOWLEDGEMENT', payload: { announcementMessageId: 'a1' }, schema: 'coordination.acknowledgement.v1' });

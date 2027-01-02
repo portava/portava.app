@@ -38,7 +38,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { logger as rootLogger } from "../lib/logger.js";
 import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { sendBucketForKind } from "../domain/telegraph/policies/messageDoorPolicy.js";
-import { checkLocationShareWindow, writeThreadEnvelope } from "../services/telegraph/threadEnvelopeWrites.js";
+import { checkLocationShareWindow, writeThreadEnvelope } from "../services/telegraph/threadEnvelopeWrites.js"; import { findEarlierTyped, storedTypedAnswer } from "../services/telegraph/messageIdentity.js"; import { otherRunningShares } from "../services/telegraph/runningShares.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js";
 import {
   DRAWER_TABS,
   drawerTabFor,
@@ -52,9 +52,9 @@ import {
   type DrawerTab,
 } from "../services/telegraph/messageKinds.js";
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { applySharedCardTruth, sharedCardIndexText } from "../services/telegraph/sharedCardTruth.js"; // census-telegraph T448/T359 (lane w-tg-cardtruth)
-import { getServiceClient } from "../lib/supabase.js"; import { notifyNewMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256
+import { getServiceClient } from "../lib/supabase.js"; import { notifyNewMessage, notifyRepeatedMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256
 import { schemaToStamp } from "../services/telegraph/structuredSchemas.js";
-import { negotiateStoredMessageRows } from "../services/telegraph/platformReadDecorations.js";
+import { negotiateStoredMessageRows } from "../services/telegraph/platformReadDecorations.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   applyHistoryWindow,
   historyBoundEnabled,
@@ -83,7 +83,7 @@ const TypedMessageSchema = z.object({
 type MemberGate =
   // `viewerId` rides with `visibleFrom` — Q6's exception is (bound, viewer).
   | { ok: true; visibleFrom: string | null; viewerId: string }
-  | { ok: false; code: "forbidden" | "db_error"; message: string };
+  | { ok: false; code: "forbidden" | "db_error" | "degraded_unavailable"; message: string };
 
 /**
  * Active membership plus this member's §14.3 window, in one read whose error is
@@ -96,13 +96,13 @@ async function memberWindow(
   userId: string,
 ): Promise<MemberGate> {
   const boundOn = await historyBoundEnabled(client);
-  const { data, error } = await client
+  const { data, error } = await withoutBlockedSeats(client, { threadId, userId }, client
     .from("message_thread_members")
     .select(membershipSelect("user_id, left_at", boundOn))
     .eq("thread_id", threadId)
     .eq("user_id", userId)
-    .maybeSingle();
-  if (error) return { ok: false, code: "db_error", message: error.message ?? "membership read failed" };
+    .maybeSingle());
+  if (error) return { ok: false, code: seatErrorCode(error), message: error.message ?? "membership read failed" };
   if (!data || (data as any).left_at !== null) {
     return { ok: false, code: "forbidden", message: "Not an active member of this thread" };
   }
@@ -270,12 +270,12 @@ router.post(
       return;
     }
 
-    const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { sendBucket: sendBucketForKind(validated.envelope.kind), groupSend: { media: validated.envelope.kind === "MEDIA_ALBUM" || validated.envelope.kind === "GIF", text: textOfPayload(validated.envelope.payload) } });
+    const clientId = parsed.data.clientId ?? null, sent = { ...validated, nowMs }, again = () => findEarlierTyped(client, { threadId, senderId: user.id, clientId }, sent); let looked: ReturnType<typeof again> | undefined; const look = () => (looked ??= again()); const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { isRepeat: async () => (await look()).kind !== "none", sendBucket: sendBucketForKind(validated.envelope.kind), groupSend: { media: validated.envelope.kind === "MEDIA_ALBUM" || validated.envelope.kind === "GIF", text: textOfPayload(validated.envelope.payload) } });
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
-    }
-
+    } if (mediaRefsOf(validated.envelope).some((ref) => namesAnotherPersonsFile(ref, user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (recordingsIn(validated.envelope).length > 0) { sendError(res, "invalid_payload", ONLY_AS_VOICE_MESSAGE); return; } // the rule of POST /threads/:threadId/media; after the guard, so a non-member learns nothing about a file
+    const earlier = await look(); const /* a timed location: which others of the sender still run here */ beside = async (id: string) => { const others = window.share ? await otherRunningShares(client, { threadId, senderId: user.id, exceptId: id, nowMs }, (err) => log.warn({ err, threadId }, "other running shares not read")) : []; return others?.length === 0 ? {} : { otherShares: others }; }; if (earlier.kind === "found") { /* the server can have stopped between the message and its notices. A notice is a notification of its own, never joined with another one, so whoever has one for this message is not told again, nor is somebody who joined after it */ if (validated.envelope.kind === "ANNOUNCEMENT" && !earlier.row.deleted_at && nowMs - Date.parse(earlier.row.created_at) < 30 * 60_000) void notifyRepeatedMessage(getServiceClient() ?? client, { threadId, senderId: user.id, messageId: earlier.row.id, msgType: earlier.row.msg_type, subtype: earlier.row.subtype ?? null, nowMs, postedAt: earlier.row.created_at }, { log }); res.status(200).json({ ...storedTypedAnswer(earlier.row, sent, clientId), ...(earlier.row.deleted_at ? {} : await beside(earlier.row.id)) }); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated typed message not answered"); sendError(res, earlier.code, earlier.message, { reason: earlier.reason }); return; } // the app repeats a message whose answer was lost under the same clientId; it gets the first one, without a second push, event or notice
     // §13.1 — the ONE writer this route and the command bus share.
     const written = await writeThreadEnvelope(client, {
       threadId,
@@ -284,9 +284,9 @@ router.post(
       msgType: validated.msgType,
       subtype: validated.subtype,
       nowMs,
-      locationShare: window.share,
+      locationShare: window.share, idempotencyKey: earlier.key,
     }, log);
-    if (!written.ok) {
+    if (!written.ok) { if (earlier.key && isIdempotencyConflict(written)) { const won = await again(); if (won.kind === "found") { res.status(200).json({ ...storedTypedAnswer(won.row, sent, clientId), ...(won.row.deleted_at ? {} : await beside(won.row.id)) }); return; } if (won.kind === "refused" && won.code === "conflict") { sendError(res, won.code, won.message, { reason: won.reason }); return; } } // two at once: the index lets one win, and the other is answered with it. If that one cannot be read, the 500 below says "not known", since it is in the chat
       log.error({ threadId, kind: parsed.data.kind, message: written.message }, "typed message insert failed");
       sendError(res, "db_error", written.message);
       return;
@@ -303,7 +303,7 @@ router.post(
       kind: validated.envelope.kind,
       payload: (validated.envelope as any).payload,
       ...((validated.envelope as { schema?: string }).schema ? { schema: (validated.envelope as { schema?: string }).schema } : {}),
-      clientId: parsed.data.clientId ?? null,
+      clientId, ...await beside(String(m.id)),
     });
   }),
 );
@@ -448,3 +448,14 @@ router.get(
 );
 
 export default router;
+
+/** Every file address an album or a GIF message carries. */
+function mediaRefsOf(envelope: { kind: string; payload?: unknown }): Array<string | null | undefined> {
+  type Part = { url?: string; thumbnailUrl?: string | null; stillUrl?: string | null };
+  const payload = (envelope.payload ?? {}) as Part & { assets?: Part[] };
+  const parts = envelope.kind === "MEDIA_ALBUM" ? payload.assets ?? [] : envelope.kind === "GIF" ? [payload] : [];
+  return parts.flatMap((part) => [part.url, part.thumbnailUrl, part.stillUrl]);
+}
+
+import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
+import { ONLY_AS_VOICE_MESSAGE, recordingsIn } from "../services/telegraph/voiceRecordings.js";

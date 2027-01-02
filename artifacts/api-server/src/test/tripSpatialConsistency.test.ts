@@ -296,3 +296,18 @@ describe("§7.4 — the fold", () => {
     assert.deepEqual(missing, [], `declared but unreachable: ${missing.join(", ")}`);
   });
 });
+
+describe("§7.4 stage locality — the moment behind the hour", () => {
+  it("goes by the moment a plan begins, on a clock behind UTC and on one ahead of it", () => {
+    // The hour is stored as it was typed: 09:00 in New York is 13:00 UTC, 21:00 in Auckland on the 2nd is 08:00 UTC.
+    const outside = (typed: string, at: string, from: string, to: string) => {
+      const begins = { earliest: Date.parse(at), latest: Date.parse(at) };
+      return only(checkStageLocality([plan({ startsAt: typed, begins })], [stage({ startsAt: from, endsAt: to })]), "STAGE_LOCALITY_TIME").map((f) => f.reason);
+    };
+    const [from, to] = ["2026-10-02T12:00:00Z", "2026-10-03T02:00:00Z"]; // 08:00 to 22:00 in New York
+    assert.deepEqual(outside("2026-10-02T09:00:00Z", "2026-10-02T13:00:00Z", from, to), [], "09:00 there, though 9 is before 12");
+    assert.deepEqual(outside("2026-10-02T07:00:00Z", "2026-10-02T11:00:00Z", from, to), ["PLAN_OUTSIDE_STAGE_INTERVAL"], "07:00 there");
+    assert.deepEqual(outside("2026-10-02T23:00:00Z", "2026-10-03T03:00:00Z", from, to), ["PLAN_OUTSIDE_STAGE_INTERVAL"], "23:00 there");
+    assert.deepEqual(outside("2026-10-02T21:00:00Z", "2026-10-02T08:00:00Z", "2026-10-01T19:00:00Z", "2026-10-02T09:00:00Z"), [], "21:00 in Auckland");
+  });
+});

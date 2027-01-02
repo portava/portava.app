@@ -92,6 +92,8 @@ interface State {
   blocksError?: boolean;
   tagsError?: boolean;
   crewError?: boolean;
+  /** Whose place on every trip is only a restored record. */
+  recordOnly?: string;
   itemsError?: boolean;
   /** The catalog place's own coordinates (lead ruling D-67's identity anchor); absent = the fixture's none. */
   placeCoords?: { lat: number | null; lng: number | null };
@@ -103,7 +105,7 @@ interface State {
   /** §10: the dedicated `id, location_precision` read fails. */
   rungReadError?: boolean;
   /** Per-Memory column overrides on the fixture rows, by id. */
-  patch?: Record<string, Record<string, unknown>>;
+  patch?: Record<string, Record<string, unknown>>; /** Extra fixture tables, and tables whose reads fail. */ extra?: Record<string, any[]>; failTables?: string[];
 }
 
 function memory(over: Record<string, unknown>): Record<string, unknown> {
@@ -170,7 +172,7 @@ function fixture() {
     ],
     user_follows: [],
     circle_memberships: [],
-    discovery_places: [{ id: PLACE_ID, name: "Dragon Bridge", city: "Da Nang" }],
+    discovery_places: [{ id: PLACE_ID, name: "Dragon Bridge", city: "Da Nang", status: "active" }],
   } as Record<string, any[]>;
 }
 
@@ -180,7 +182,8 @@ function makeClient(state: State = {}): Client {
   const db = fixture();
   if (state.placeCoords) db.discovery_places = db.discovery_places!.map((p) => ({ ...p, ...state.placeCoords }));
   const writes: Array<{ table: string; op: string }> = [];
-  if (state.patch) db.memories = db.memories!.map((m) => (state.patch![m.id] ? { ...m, ...state.patch![m.id] } : m));
+  if (state.recordOnly) db.trip_members = db.trip_members!.map((m) => (m.user_id === state.recordOnly ? { ...m, permissions: { access: "retained_record_only" } } : m));
+  if (state.patch) db.memories = db.memories!.map((m) => (state.patch![m.id] ? { ...m, ...state.patch![m.id] } : m)); if (state.extra) Object.assign(db, state.extra);
   if (state.precisionGate === "on" || state.precisionGate === "off") {
     db.feature_flags = [{ flag: "memory_location_precision_enabled", enabled: state.precisionGate === "on" }];
   }
@@ -201,7 +204,7 @@ function makeClient(state: State = {}): Client {
       return _limit !== null ? rows.slice(0, _limit) : rows;
     };
     const injected = () => {
-      if (table === "feature_flags" && state.precisionGate === "unreadable") return { message: "feature_flags read blew up" };
+      if (state.failTables?.includes(table)) return { message: `${table} read blew up` }; if (table === "feature_flags" && state.precisionGate === "unreadable") return { message: "feature_flags read blew up" };
       if (table === "memories" && state.rungReadError && _cols.includes("location_precision")) return { message: "rung read blew up" };
       if (table === "blocks" && state.blocksError) return { message: "blocks read blew up" };
       if (table === "memory_tags" && state.tagsError) return { message: "tags read blew up" };
@@ -404,6 +407,9 @@ describe("§16 — Compass may not bypass privacy/visibility policy", () => {
 
     const member: any = await executeMemoryCompassTool(client, ALICE, "memory_get_trip_memories", { tripId: TRIP_ID });
     assert.deepEqual(member.memories.map((m: any) => m.memory_id), [M_TRIP_CREW]);
+
+    const record: any = await executeMemoryCompassTool(makeClient({ recordOnly: ALICE }).client, ALICE, "memory_get_trip_memories", { tripId: TRIP_ID });
+    assert.equal(record.authorized, false, "a place that is only a restored record");
 
     const broken = makeClient({ crewError: true });
     const degraded: any = await executeMemoryCompassTool(broken.client, ALICE, "memory_get_trip_memories", { tripId: TRIP_ID });
@@ -973,5 +979,42 @@ describe("§10 — the owner's location-precision rung reaches the Compass Memor
       assert.deepEqual([bare.city, bare.country, bare.place_id, bare.trip_id], [null, null, null, null], "fixture: no words, no place, trip withheld");
       assert.equal(bare.place_withheld, true, "a withheld trip is a withheld place fact");
     });
+  });
+});
+
+// ── The owner's ceiling per audience (H33) ──
+// These tools used to follow the Memory's own precision only.
+describe("§3.6 / §28.7 (H33) — the owner's ceiling for a Memory's audience bounds what the Compass Memory tools give another person", () => {
+  const POLICY_ON = { flag: "memory_visibility_policies_enabled", enabled: true };
+  const PRECISION_ON = { flag: "memory_location_precision_enabled", enabled: true };
+  const PLACE = { [M_BOB_TAGGED]: { location_city: "Da Nang", location_country: "Vietnam", place_id: PLACE_ID } };
+  const read = async (viewer: string, state: State) => (await executeMemoryCompassTool(makeClient({ patch: PLACE, rungs: { [M_BOB_TAGGED]: "exact" }, ...state }).client, viewer, "memory_get", { memoryId: M_BOB_TAGGED }) as any).memory;
+  const words = (m: any) => [m.city, m.country, m.place_id];
+  const policy = (audience: string, rung: string) => [{ owner_id: BOB, audience, location_precision: rung }];
+
+  it("Bob's `public` ceiling `country`: Alice is given the country only — no city, no place id — though his own rung is `exact`", async () => {
+    const m = await read(ALICE, { extra: { feature_flags: [PRECISION_ON, POLICY_ON], memory_visibility_policies: policy("public", "country") } });
+    assert.deepEqual(words(m), [null, "Vietnam", null]);
+    assert.equal(m.place_withheld, true);
+  });
+
+  it("`hidden`: no place words at all", async () => {
+    assert.deepEqual(words(await read(ALICE, { extra: { feature_flags: [PRECISION_ON, POLICY_ON], memory_visibility_policies: policy("public", "hidden") } })), [null, null, null]);
+  });
+
+  it("the ceiling holds with §10's gate OFF: it is the owner's own policy, not the per-Memory rung", async () => {
+    assert.deepEqual(words(await read(ALICE, { extra: { feature_flags: [POLICY_ON], memory_visibility_policies: policy("public", "country") } })), [null, "Vietnam", null]);
+  });
+
+  it("a policy table that cannot be read is `hidden` — never `exact`", async () => {
+    assert.deepEqual(words(await read(ALICE, { extra: { feature_flags: [PRECISION_ON, POLICY_ON] }, failTables: ["memory_visibility_policies"] })), [null, null, null]);
+  });
+
+  it("controls: no ceiling row, a ceiling for ANOTHER audience, the policy switch off, and the owner's own read are unchanged", async () => {
+    const full = ["Da Nang", "Vietnam", PLACE_ID];
+    assert.deepEqual(words(await read(ALICE, { extra: { feature_flags: [PRECISION_ON, POLICY_ON], memory_visibility_policies: [] } })), full, "no ceiling");
+    assert.deepEqual(words(await read(ALICE, { extra: { feature_flags: [PRECISION_ON, POLICY_ON], memory_visibility_policies: policy("followers", "hidden") } })), full, "a followers ceiling does not bound a public Memory");
+    assert.deepEqual(words(await read(ALICE, { extra: { feature_flags: [PRECISION_ON], memory_visibility_policies: policy("public", "hidden") } })), full, "switch off");
+    assert.deepEqual(words(await read(BOB, { extra: { feature_flags: [PRECISION_ON, POLICY_ON], memory_visibility_policies: policy("public", "hidden") } })), full, "the owner's own Memory");
   });
 });

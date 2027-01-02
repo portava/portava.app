@@ -9,13 +9,14 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { MapPin } from 'lucide-react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 
-import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts';
+import { brand, corner } from '../../theme/brand.ts'; import { avatar } from '../../theme/tokens.ts';
+import { MAP_STYLE_URL as MAP_STYLE, MAP_CREDIT } from '../../constants/mapStyle.ts';
 
 export interface GemLocationPreviewProps {
   lat: number;
@@ -50,39 +51,17 @@ export function GemLocationPreview({ lat, lng }: GemLocationPreviewProps) {
           </Map>
         </View>
         <View style={styles.pinWrap} pointerEvents="none">
-          <Ionicons name="location" size={32} color="#4C8BF5" style={styles.pinIcon} />
+          <View style={styles.pin}><MapPin size={20} strokeWidth={2.4} color={brand.ink} /></View>
         </View>
       </View>
-      <Text style={styles.attribution}>© OpenFreeMap contributors</Text>
+      <Text style={styles.attribution}>{MAP_CREDIT}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    height: 160,
-    borderRadius: 14,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#1E2D45',
-    position: 'relative',
-  },
-  pinWrap: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pinIcon: {
-    marginBottom: 16,
-  },
-  attribution: {
-    color: '#8A9BB5',
-    fontSize: 10,
-    lineHeight: 14,
-    marginTop: 4,
-  },
+  container: { height: 200, borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.soft },
+  pinWrap: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  pin: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange, borderWidth: 3, borderColor: brand.paper },
+  attribution: { fontSize: 12, lineHeight: 16, color: brand.secondary, marginTop: 6 },
 });

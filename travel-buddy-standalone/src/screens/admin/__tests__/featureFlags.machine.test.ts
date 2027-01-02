@@ -314,8 +314,8 @@ describe('applyLoadResult — failure', () => {
   });
 
   it('returns the server error message', () => {
-    const { error } = applyLoadResult({ ok: false, error: 'Unauthorized' });
-    assert.equal(error, 'Unauthorized');
+    const { error } = applyLoadResult({ ok: false, error: 'This page is for staff.' });
+    assert.equal(error, 'This page is for staff.');
   });
 
   it('returns a non-empty fallback error when no message is provided', () => {

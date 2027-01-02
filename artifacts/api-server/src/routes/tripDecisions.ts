@@ -70,12 +70,12 @@
  * response with 503, and the message names which input was missing.
  */
 import { decisionUrgency, byUrgency } from "../domain/trips/services/TripDecisionUrgency.js";
-import { readTripProposal } from "../domain/trips/contracts/TripProposalContract.js"; import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
+import { readTripProposal } from "../domain/trips/contracts/TripProposalContract.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { isLayoverRow } from "../domain/trips/policies/layoverInPlan.js";
 import { Router } from "express";
 
 import { requireUser, requireTripMember, sendError } from "../lib/http.js"; import { goalsVisibleTo, TRIP_GOAL_VISIBILITY_COLUMNS } from "../domain/trips/policies/tripGoalVisibility.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { canBegin } from "../domain/trips/services/PlanItemTime.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { readAllByIdKeyset } from "../lib/keysetRead.js";
 import {
@@ -187,10 +187,16 @@ router.get("/trips/:tripId/decisions", asyncHandler(async (req, res) => {
   };
   const commitmentRows = await softRead("trip_commitments", sc.from("trip_commitments")
     .select("id, starts_at, required_arrival_at").eq("trip_id", tripId));
-  const planRows = withholdPrivatePlanItems((await softRead("trip_plan_items", sc.from("trip_plan_items")
-    .select("id, starts_at, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId))).filter((p) => p.removed_at == null), await planItemAccessFor(sc, tripId, user.id)); // census-trips §96: the viewer's urgency counts only plans they may see — a count reveals a plan exists
+  const shownPlans = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (await softRead("trip_plan_items", sc.from("trip_plan_items")
+    .select("id, starts_at, ends_at, day_date, source_type, source_id, category, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId))).filter((p) => p.removed_at == null && !isLayoverRow(p))), await planItemAccessFor(sc, tripId, user.id)); if (!shownPlans) urgencyInputsUnread.push("trip_plan_items"); const planRows = shownPlans ?? []; // census-trips §96: the viewer's urgency counts only plans they may see — a count reveals a plan exists. TR425: a layover depends on nothing that the crew decides, so it counts for nobody
   const propRows = await readAll("trip_proposals", sc.from("trip_proposals")
     .select("id, proposal_type, payload_json, status, expires_at, decision_rule, proposed_by").eq("trip_id", tripId));
+  const now = new Date();
+  // Whether a ballot is over is the database's to say, whose clock 4471 refuses a late vote by: 'now' is read there as the time of this question.
+  if (propRows.some((p) => p.status === "pending" && p.expires_at)) {
+    const over = new Set((await readAll("trip_proposals", sc.from("trip_proposals").select("id").eq("trip_id", tripId).lte("expires_at", "now"))).map((p) => p.id));
+    for (const p of propRows) if (p.status === "pending" && over.has(p.id)) p.status = "expired";
+  }
 
   // The caller's OWN ballots, and nobody else's. See the header on why this is
   // the narrow default rather than a settled answer.
@@ -281,7 +287,6 @@ router.get("/trips/:tripId/decisions", asyncHandler(async (req, res) => {
     tallies[p.id] = data;
   }
 
-  const now = new Date();
   const recommendations = recommendAll(tasks, proposals, goals, risks, now);
   const elementRisks = propagateRisks(risks);
 
@@ -302,7 +307,7 @@ router.get("/trips/:tripId/decisions", asyncHandler(async (req, res) => {
       const within = (iso: string | null | undefined) => { const x = iso ? Date.parse(iso) : NaN; return Number.isFinite(dl) && Number.isFinite(x) && x >= dl && x <= dl + 24 * 3_600_000; };
       const urgency = decisionUrgency({
         deadlineAt: t.deadline_at ?? null, availabilityDecay: null,
-        downstream: { dependentCommitments: commitmentRows.filter((c) => within(c.required_arrival_at ?? c.starts_at)).length, dependentPlans: planRows.filter((pl) => within(pl.starts_at)).length, totalCommitments: commitmentRows.length, totalPlans: planRows.length },
+        downstream: { dependentCommitments: commitmentRows.filter((c) => within(c.required_arrival_at ?? c.starts_at)).length, dependentPlans: planRows.filter((pl) => { const at = canBegin(pl); return Number.isFinite(dl) && at !== null && at.latest >= dl && at.earliest <= dl + 24 * 3_600_000; }).length, totalCommitments: commitmentRows.length, totalPlans: planRows.length },
         consequence: t.consequence ?? null,
       }, now.getTime());
       return {

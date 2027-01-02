@@ -68,7 +68,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildTripCompassMembershipProjection, type TripCompassMemberTrip, type TripCompassMemberTripsResult } from "../domain/trips/projections/TripCompassMembershipProjection.js";
 import { buildTripCompassOwnedTripsProjection, buildTripCompassTripsByIdProjection, type TripCompassTripListResult, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js";
-import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js";
+import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
 
 
 /**
@@ -199,10 +199,10 @@ export type MemberTripIdsOutcome =
  * The trip ids this user is on, by role — Compass's ONE consumer of Trips'
  * membership projection, answering "which trips is this user on" for Compass.
  *
- * `acceptedOnly` is explicit and defaults to the *wider* answer because that is
- * what `resolveUserTrips` has always done (it filters nothing on `status`, and
+ * A place that ended (`left` / `declined` / `removed`) keeps its row and is in
+ * neither answer. `acceptedOnly` is explicit and defaults to the *wider* one.
  * `trip_members.status` is NOT NULL DEFAULT 'accepted', so the two differ only
- * where a row is `invited` / `declined` / `removed` / `left`). A caller that
+ * where a row is `invited`. A caller that
  * wants the narrower set says so; nothing is narrowed on a caller's behalf,
  * because silently narrowing an authorization set is the mirror image of the
  * defect this module exists to stop.
@@ -226,7 +226,7 @@ export async function resolveMemberTripIds(
   // stated once in the projection; which callers want only those stays theirs.
   return {
     status: "ok",
-    tripIds: opts.acceptedOnly === true ? built.projection.acceptedTripIds : built.projection.tripIds,
+    tripIds: opts.acceptedOnly === true ? built.projection.acceptedTripIds : built.projection.memberships.filter((m) => !isEndedMembership(m)).map((m) => m.tripId),
   };
   // (Read order is the projection's: membership rows as the table served them.)
 }

@@ -14,7 +14,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin, Navigation, EyeOff, Lock } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
 
 export type LocationChipVariant =
   | 'current_city'
@@ -48,14 +48,14 @@ export function LocationChip({
   if (variant === 'no_location') return null;
 
   const isSm = size === 'sm';
-  const iconSize = isSm ? 11 : 13;
-  const fontSize = isSm ? 11 : 12;
+  const iconSize = isSm ? 14 : 16;
+  const fontSize = isSm ? 13 : 14;
 
   const { Icon, text, iconColor, textColor } = resolveAppearance(variant, label, sublabel, muted);
 
   return (
     <View style={[styles.chip, isSm ? styles.chipSm : styles.chipMd]}>
-      <Icon size={iconSize} color={iconColor} />
+      <Icon size={iconSize} strokeWidth={2.3} color={iconColor} />
       <Text style={[styles.label, { fontSize, color: textColor }]} numberOfLines={1}>
         {text}
       </Text>
@@ -71,39 +71,39 @@ function resolveAppearance(
   sublabel?: string,
   muted?: boolean,
 ) {
-  const muteColor = muted ? color.faint : color.mute;
+  const muteColor = brand.secondary;
 
   switch (variant) {
     case 'current_city':
       return {
         Icon: MapPin,
         text: label ?? 'Unknown city',
-        iconColor: muted ? color.faint : color.signal,
-        textColor: muted ? color.faint : color.mute,
+        iconColor: muted ? brand.secondary : brand.orange,
+        textColor: brand.secondary,
       };
 
     case 'neighborhood':
       return {
         Icon: MapPin,
         text: sublabel && label ? `${sublabel}, ${label}` : (label ?? sublabel ?? 'Neighborhood'),
-        iconColor: muted ? color.faint : color.deep,
-        textColor: muted ? color.faint : color.mute,
+        iconColor: muted ? brand.secondary : brand.ink,
+        textColor: brand.secondary,
       };
 
     case 'near_me':
       return {
         Icon: Navigation,
         text: 'Near me',
-        iconColor: muted ? color.faint : color.signal,
-        textColor: muted ? color.faint : color.mute,
+        iconColor: muted ? brand.secondary : brand.orange,
+        textColor: brand.secondary,
       };
 
     case 'trip_city':
       return {
         Icon: MapPin,
         text: label ? `Going to ${label}` : 'Trip destination',
-        iconColor: muted ? color.faint : color.deep,
-        textColor: muted ? color.faint : color.mute,
+        iconColor: muted ? brand.secondary : brand.ink,
+        textColor: brand.secondary,
       };
 
     case 'approx_distance':
@@ -118,16 +118,16 @@ function resolveAppearance(
       return {
         Icon: EyeOff,
         text: 'Location hidden',
-        iconColor: color.faint,
-        textColor: color.faint,
+        iconColor: brand.secondary,
+        textColor: brand.secondary,
       };
 
     case 'exact_private':
       return {
         Icon: Lock,
         text: 'Exact location private',
-        iconColor: color.faint,
-        textColor: color.faint,
+        iconColor: brand.secondary,
+        textColor: brand.secondary,
       };
 
     default:
@@ -143,20 +143,8 @@ function resolveAppearance(
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  chipSm: {
-    paddingVertical: 0,
-  },
-  chipMd: {
-    paddingVertical: 2,
-  },
-  label: {
-    fontFamily: 'Courier',
-    letterSpacing: 0.2,
-    flexShrink: 1,
-  },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  chipSm: { paddingVertical: 0 },
+  chipMd: { paddingVertical: 2 },
+  label: { fontWeight: '600', letterSpacing: -0.1, fontVariant: ['tabular-nums'], flexShrink: 1 },
 });

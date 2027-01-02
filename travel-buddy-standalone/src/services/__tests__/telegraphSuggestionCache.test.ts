@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import {
   resolveTelegraphCacheKey, telegraphCacheKey, _resetMigratedThreadAccountPairs,
-  type TelegraphCacheStorageLike,
+  scopedTelegraphCacheKey, sweepTelegraphCache, type TelegraphCacheStorageLike,
 } from '../telegraphSuggestionCache.ts';
 import { _setTestAccountScopedStorageFlag } from '../../config/accountScopedStorageFlag.ts';
 import { _setTestAccountId } from '../accountId.ts';
@@ -37,6 +37,24 @@ describe('telegraphSuggestionCache — account-scoped storage (flag on)', () => 
   afterEach(() => {
     _setTestAccountScopedStorageFlag(null);
     _setTestAccountId(undefined);
+  });
+
+  it('sweeps text disguised as a current ID cache even if its thread never opens', async () => {
+    const account = 'user-a';
+    const fresh = { version: 2, savedAt: Date.now(), ids: ['44444444-0000-4000-8000-000000000004'] };
+    const entries = [
+      fresh,
+      { ...fresh, suggestions: [{ title: 'private text' }] },
+      { ...fresh, ids: [{ title: 'private text' }] },
+      { ...fresh, ids: ['private text'] },
+      { ...fresh, savedAt: String(fresh.savedAt) },
+      { version: 2, savedAt: fresh.savedAt },
+    ];
+    const key = (i: number) => scopedTelegraphCacheKey('unopened-' + i, account);
+    entries.forEach((entry, i) => storage.store.set(key(i), JSON.stringify(entry)));
+    await sweepTelegraphCache({ ...storage, getAllKeys: async () => [...storage.store.keys()] },
+      THREAD, account, () => true);
+    assert.deepEqual([...storage.store.keys()], [key(0)]);
   });
 
   it('read isolation: resolves to distinct keys per account for the same thread', async () => {

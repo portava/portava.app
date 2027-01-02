@@ -69,3 +69,20 @@ test('real Google adapter sends a third TRANSIT query at the future return time 
   assert.equal(bodies[2]!.computeAlternativeRoutes, true);
   assert.equal('routingPreference' in bodies[2]!, false, 'Google transit query has no DRIVE-only traffic preference');
 });
+test('the card contract carries both figures of a drive back: the route in traffic, and its leg without (the app labels the leg so)', async () => {
+  const steps = JSON.parse(readFileSync(new URL('./fixtures/googleRoutes/drive-alternatives-return.json', import.meta.url), 'utf8')).routes[0];
+  const google = createGoogleRoutesCorridorProvider({ now: () => new Date(NOW),
+    readEnv: n => n === CREDENTIAL_ENV ? 'test-key' : n === ENABLEMENT_ENV ? 'true' : undefined,
+    layoverSpendGate: { async decide() { return 'granted'; } },
+    fetchImpl: (async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      const name = body.travelMode === 'TRANSIT' ? 'no-route.json' : body.destination.location.latLng.latitude === airport.lat ? 'drive-alternatives-return.json' : 'drive-alternatives-outbound.json';
+      return { ok: true, status: 200, json: async () => JSON.parse(readFileSync(new URL(`./fixtures/googleRoutes/${name}`, import.meta.url), 'utf8')) } as Response;
+    }) as typeof fetch });
+  const result = await withLayoverRoutesBudget({ id: 's', userId: 'u', tripId: null }, () => routeLayoverCandidates({ record, airport, landsideAllowed: true, outerBound: null, corridorProvider: google, candidates: [{ key: 'place', point, minExperienceMin: 45 }] }));
+  const route = routedCardContract(result.candidates[0]!)?.returnContract?.route;
+  assert.equal(route?.mode, 'drive');
+  assert.equal(route?.minutes, Math.ceil(parseInt(steps.duration) / 60)); assert.equal(route?.minutes, 33);
+  const withoutTraffic = steps.legs.flatMap((l: any) => l.steps).reduce((sum: number, s: any) => sum + parseInt(s.staticDuration), 0);
+  assert.deepEqual(route?.conveyances.map(c => [c.mode, c.minutes]), [['drive', Math.ceil(withoutTraffic / 60)]]); assert.equal(Math.ceil(withoutTraffic / 60), 19);
+});

@@ -30,48 +30,39 @@
  * card beside it.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { History } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts';
+import { Pressable, Text, View } from 'react-native';
+import { lay, press } from './layoverKit.tsx';
+import { fmtClock, fmtDur, returnStateWords } from './layoverFormat.ts';
 import { describeVerdict } from './layoverVerdictFacts.ts';
 import { describeReasonCode } from '../../lib/layoverReasonCodes.ts';
 import { readAnswerSeen, rememberAnswerSeen } from '../../lib/layoverAnswerMemory.ts';
-import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerChangesRead } from '../../services/layover.ts';
+import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerChangesRead } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
 const STORED_STATES = new Set(['recorded', 'already_recorded']);
 
-const RETURN_STATE_WORDS: Record<string, string> = {
-  NORMAL: 'on track',
-  RETURN_SOON: 'head back soon',
-  RETURN_NOW: 'head back now',
-  CONNECTION_AT_RISK: 'connection at risk',
-};
-
-function own<T>(table: Record<string, T>, key: unknown): T | undefined {
-  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
-}
+/** The verdict's own words; a comma where its table has a dash. */
+const verdict = (value: unknown): string => describeVerdict(value).label.replace(' — ', ', ');
 
 /** One change, in a traveller's words. Every value printed is the server's. */
 export function changeSentence(c: LayoverAnswerChange, timezone: string | null): string {
   switch (c.field) {
     case 'verdict':
-      return `Portava's answer changed: ${describeVerdict(c.next).label} (was ${describeVerdict(c.previous).label}).`;
+      return `Rumazi's answer changed: ${verdict(c.next)} (was ${verdict(c.previous)}).`;
     case 'returnState':
-      return `Return status: ${own(RETURN_STATE_WORDS, c.next) ?? String(c.next)} (was ${own(RETURN_STATE_WORDS, c.previous) ?? String(c.previous)}).`;
+      return `Return status: ${returnStateWords(String(c.next)).toLowerCase()} (was ${returnStateWords(String(c.previous)).toLowerCase()}).`;
     case 'hardReturnTime': {
       const moved = typeof c.minutesMoved === 'number' && c.minutesMoved !== 0
-        ? ` — ${Math.abs(c.minutesMoved)} min ${c.minutesMoved < 0 ? 'earlier' : 'later'}`
+        ? `, ${Math.abs(c.minutesMoved)} min ${c.minutesMoved < 0 ? 'earlier' : 'later'}`
         : '';
       return `Be back at the airport by ${fmtClock(String(c.next), timezone)} (was ${fmtClock(String(c.previous), timezone)})${moved}.`;
     }
     case 'usableMinutes':
       return typeof c.next === 'number' && typeof c.previous === 'number'
-        ? `Usable time: ${fmtDur(c.next)} (was ${fmtDur(c.previous)}), more than the time that has passed explains.`
-        : `Usable time changed (${String(c.previous)} → ${String(c.next)}).`;
+        ? `Time outside the airport: ${fmtDur(c.next)} (was ${fmtDur(c.previous)}). This is not only because time has passed.`
+        : `Your time outside the airport changed: ${String(c.next)} (was ${String(c.previous)}).`;
     case 'confidence':
-      return `How sure Portava is: ${String(c.next).toLowerCase()} (was ${String(c.previous).toLowerCase()}).`;
+      return `How sure Rumazi is: ${String(c.next).toLowerCase()} (was ${String(c.previous).toLowerCase()}).`;
     default:
       return `${c.field}: ${String(c.next)} (was ${String(c.previous)}).`;
   }
@@ -138,7 +129,7 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
       if (read.kind === 'gone') { setShown({ kind: 'earlier_gone', to: snapshotId }); return; }
       if (read.kind === 'unavailable') { setShown({ kind: 'not_stored' }); return; }
       if (read.kind === 'disabled') { setShown(null); return; }
-      setShown({ kind: 'cannot_check', message: read.message });
+      setShown({ kind: 'cannot_check', message: errorCopy(read.message, 'What changed could not be checked right now.') });
     })();
     return () => { live = false; };
   }, [stored, sessionId, snapshotId, timezone, attempt]);
@@ -153,53 +144,42 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
   if (shown.kind === 'changes' || shown.kind === 'earlier_gone') {
     const to = shown.to;
     return (
-      <View style={styles.card} testID="layover-answer-changes-card">
-        <View style={styles.head}>
-          <History size={16} color={color.ink} />
-          <Text style={styles.title}>What changed since your last answer</Text>
+      <View style={lay.tint} testID="layover-answer-changes-card">
+        <View style={lay.head}>
+          <Text style={lay.title}>What changed since your last answer</Text>
         </View>
         {shown.kind === 'changes'
-          ? shown.lines.map((line, i) => <Text key={i} style={styles.line} testID={`layover-answer-change-${i}`}>• {line}</Text>)
+          ? shown.lines.map((line, i) => <Text key={i} style={lay.body} testID={`layover-answer-change-${i}`}>{line}</Text>)
           : (
-            <Text style={styles.mute} testID="layover-answer-changes-earlier-gone">
-              Portava no longer keeps the earlier answer, so it cannot say what changed. The answer above is the current one.
+            <Text style={lay.quiet} testID="layover-answer-changes-earlier-gone">
+              Rumazi no longer keeps the earlier answer, so it cannot say what changed. The answer above is the current one.
             </Text>
           )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Got it"
           testID="layover-answer-changes-ack"
-          style={styles.btn}
+          style={press(lay.button, lay.start)}
           onPress={() => void acknowledge(to)}
         >
-          <Text style={styles.btnText}>Got it</Text>
+          <Text style={lay.buttonText}>Got it</Text>
         </Pressable>
       </View>
     );
   }
 
   return (
-    <View style={styles.card} testID={`layover-answer-changes-${shown.kind}`}>
-      <Text style={styles.mute}>
+    <View style={lay.panel} testID={`layover-answer-changes-${shown.kind}`}>
+      <Text style={lay.quiet}>
         {shown.kind === 'not_stored'
-          ? "Portava is not keeping its answers right now, so it cannot say what changed since your last one."
-          : `Portava could not check what changed since your last answer. ${shown.message}`}
+          ? "Rumazi is not keeping its answers right now, so it cannot say what changed since your last one."
+          : `Rumazi could not check what changed since your last answer. ${shown.message}`}
       </Text>
       {shown.kind === 'cannot_check' ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Check again" testID="layover-answer-changes-retry" style={styles.btn} onPress={() => setAttempt((n) => n + 1)}>
-          <Text style={styles.btnText}>Check again</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Check again" testID="layover-answer-changes-retry" style={press(lay.button, lay.start)} onPress={() => setAttempt((n) => n + 1)}>
+          <Text style={lay.buttonText}>Check again</Text>
         </Pressable>
       ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  card:    { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm },
-  head:    { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title:   { ...t.bodyStrong, color: color.ink, flex: 1 },
-  line:    { ...t.small, color: color.ink },
-  mute:    { ...t.small, color: color.mute },
-  btn:     { alignSelf: 'flex-start', borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm, minWidth: 64, alignItems: 'center' },
-  btnText: { ...t.small, color: color.ink, fontWeight: '600' },
-});

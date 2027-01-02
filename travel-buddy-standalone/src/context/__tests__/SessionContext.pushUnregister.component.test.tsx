@@ -11,6 +11,9 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { scopedTelegraphCacheKey, telegraphCacheKey } from '../../services/telegraphSuggestionCache.ts';
+import * as SecureStore from 'expo-secure-store';
 import { render, waitFor, act } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
@@ -37,7 +40,7 @@ jest.mock('../../lib/supabase.ts', () => ({
   isSupabaseConfigured: true,
   supabase: {
     auth: { getSession: jest.fn().mockResolvedValue({ data: { session: null } }) },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ abortSignal: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }) }) }) }),
   },
 }));
 // NOTE: intentionally exhaustive — sign-out side-effect modules that reach the
@@ -89,5 +92,74 @@ describe('SessionProvider.signOut → push device unregistration', () => {
     await act(async () => { await signOutFromUi!(); });
     expect(mockOrder).toEqual(['unregister', 'auth.signOut']);
     await waitFor(() => expect(utils.getByText('signed-out')).toBeTruthy());
+  });
+});
+
+describe('Telegraph cleanup without a mounted suggestion tray', () => {
+  const old = telegraphCacheKey('never-opened');
+  const another = scopedTelegraphCacheKey('never-opened', 'other-viewer');
+  beforeEach(async () => {
+    mockOrder.length = 0;
+    await AsyncStorage.clear();
+    await AsyncStorage.multiSet([[old, 'private title'], [another, 'scoped'], ['unrelated', 'kept']]);
+  });
+  afterEach(async () => { jest.restoreAllMocks(); await AsyncStorage.clear(); });
+
+  it('erases legacy text at startup and again at logout without touching other accounts', async () => {
+    await mountProvider();
+    await waitFor(async () => expect(await AsyncStorage.getItem(old)).toBeNull());
+    await AsyncStorage.setItem(old, 'late legacy text');
+    await act(async () => { await signOutFromUi!(); });
+    expect(await AsyncStorage.getItem(old)).toBeNull();
+    expect(await AsyncStorage.getItem(another)).toBe('scoped');
+    expect(await AsyncStorage.getItem('unrelated')).toBe('kept');
+  });
+
+  it('keeps sign-in and sign-out usable when listing storage keys fails', async () => {
+    const keys = jest.spyOn(AsyncStorage, 'getAllKeys').mockRejectedValue(new Error('storage unavailable'));
+    await mountProvider();
+    expect(keys).toHaveBeenCalled();
+    keys.mockClear();
+    await act(async () => { await signOutFromUi!(); });
+    expect(keys).toHaveBeenCalled();
+    expect(mockOrder).toEqual(['unregister', 'auth.signOut']);
+  });
+});
+
+describe('pending Safe Return share starts', () => {
+  const mine = 'safeReturn.start.user-x';
+  const anothers = 'safeReturn.start.other-user';
+  beforeEach(async () => {
+    mockOrder.length = 0;
+    await SecureStore.setItemAsync(mine, '{"sessionId":"s","starts":{}}');
+  });
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    for (const key of [mine, anothers]) await SecureStore.deleteItemAsync(key);
+  });
+
+  it('none of this account outlives its sign-out', async () => {
+    await SecureStore.setItemAsync(anothers, 'kept');
+    await mountProvider();
+    expect(await SecureStore.getItemAsync(mine)).not.toBeNull();
+    await act(async () => { await signOutFromUi!(); });
+    await waitFor(async () => expect(await SecureStore.getItemAsync(mine)).toBeNull());
+    expect(await SecureStore.getItemAsync(anothers)).toBe('kept');
+  });
+
+  it.each(['fails', 'never answers'])('sign-out goes on when the store %s', async how => {
+    const utils = await mountProvider();
+    const remove = SecureStore.deleteItemAsync;
+    let asked = false;
+    jest.spyOn(SecureStore, 'deleteItemAsync').mockImplementation(async (key, ...rest) => {
+      if (key !== mine) return remove(key, ...rest);
+      asked = true;
+      if (how === 'fails') throw new Error('locked');
+      return new Promise<void>(() => {});
+    });
+    await act(async () => { await signOutFromUi!(); });
+    await waitFor(() => expect(utils.getByText('signed-out')).toBeTruthy());
+    expect(mockOrder).toEqual(['unregister', 'auth.signOut']);
+    expect(asked).toBe(true);
   });
 });

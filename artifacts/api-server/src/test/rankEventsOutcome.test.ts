@@ -15,6 +15,7 @@
  * Run: node --import tsx/esm --test src/test/rankEventsOutcome.test.ts
  */
 
+import { claimedExposureFilter, visibleDiscovery } from "./helpers/visibleDiscoveryExposure.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -57,6 +58,8 @@ function makeClient(opts: {
     let filtered = [...rows];
 
     const b: any = {
+      or: (expr: string) => { filtered = filtered.filter(claimedExposureFilter(expr)); return b; },
+      neq: (c: string, v: unknown) => { filtered = filtered.filter((r) => r[c] !== v); return b; },
       select: (_cols?: string) => builder(table, rows),
       eq: (col: string, val: any) => {
         filtered = filtered.filter((r) => r[col] === val);
@@ -363,14 +366,14 @@ function impressionRow(id: string, outcome: string, servedAt: string) {
   };
 }
 
-async function postDiscoveryOutcome(url: string, outcome: string) {
+async function postDiscoveryOutcome(url: string, outcome: string, recommendation_id?: string) {
   return fetch(`${url}/api/rank-events/outcome`, {
     method:  "POST",
     headers: {
       Authorization:  "Bearer alice-token",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ item_id: ITEM_ID, surface: "discovery", outcome }),
+    body: JSON.stringify({ item_id: ITEM_ID, surface: "discovery", outcome, recommendation_id }),
   });
 }
 
@@ -393,7 +396,7 @@ describe("POST /api/rank-events/outcome — D: a stronger outcome upgrades a wea
     updateCaptures = [];
     _setTestClient(
       makeClient({
-        rankEventsRows: [impressionRow(ROW_ID, "impression", new Date().toISOString())],
+        rankEventsRows: [{ ...impressionRow(ROW_ID, "impression", visibleDiscovery.served_at), ...visibleDiscovery }],
         updateCaptures,
       }),
       true,
@@ -403,7 +406,9 @@ describe("POST /api/rank-events/outcome — D: a stronger outcome upgrades a wea
     assert.equal(tap.status, 200, "the tap must land on the impression row");
     assert.equal(updateCaptures[0]?.patch.outcome, "tap");
 
-    const save = await postDiscoveryOutcome(url, "save");
+    assert.equal((await postDiscoveryOutcome(url, "save")).status, 409);
+    assert.equal(updateCaptures.length, 1, "keyless save cannot claim the tapped row");
+    const save = await postDiscoveryOutcome(url, "save", visibleDiscovery.recommendation_id);
     assert.equal(save.status, 200, "the save must upgrade the tapped row, not 404");
     assert.equal(updateCaptures.length, 2, "exactly one update per outcome");
     assert.equal(updateCaptures[1]!.filterVal, ROW_ID, "the SAME row is upgraded");
@@ -464,7 +469,7 @@ describe("POST /api/rank-events/outcome — D: a stronger outcome upgrades a wea
         rankEventsRows: [
           // Older row FIRST in fixture order: the fake sorts on .order(), so
           // only the served_at DESC ordering can pick the newer row.
-          impressionRow("row00000-0000-0000-0000-00000000000a", "tap", older),
+          { ...impressionRow("row00000-0000-0000-0000-00000000000a", "tap", older), recommendation_id: visibleDiscovery.recommendation_id, first_visible_at: older },
           impressionRow("row00000-0000-0000-0000-00000000000b", "impression", newer),
         ],
         updateCaptures,
@@ -472,9 +477,14 @@ describe("POST /api/rank-events/outcome — D: a stronger outcome upgrades a wea
       true,
     );
 
-    const r = await postDiscoveryOutcome(url, "save");
+    assert.equal((await postDiscoveryOutcome(url, "save")).status, 409);
+    assert.equal(updateCaptures.length, 0, "never infer a save from recency");
+    const r = await postDiscoveryOutcome(url, "join");
     assert.equal(r.status, 200);
     assert.equal(updateCaptures[0]!.filterVal, "row00000-0000-0000-0000-00000000000b");
+    const saved = await postDiscoveryOutcome(url, "save", visibleDiscovery.recommendation_id);
+    assert.equal(saved.status, 200);
+    assert.equal(updateCaptures[1]!.filterVal, "row00000-0000-0000-0000-00000000000a");
   });
 });
 

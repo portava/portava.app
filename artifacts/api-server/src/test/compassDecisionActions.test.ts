@@ -157,7 +157,8 @@ describe("C. get_decision — the decision reaches /compass/ask as a tool", () =
     assert.equal(r.grounding?.truthClass, "corroborated");
     assert.deepEqual(r.confirmation, { required: false, reason: "no_committed_plan_changes" });
     assert.equal(r.compatibleAction?.actionType, "viewPlace");
-    assert.equal(r.compatibleAction?.label, "Go now Han Market");
+    assert.equal(r.compatibleAction?.label, "Go now <portava:ugc>Han Market</portava:ugc>", "the model reads the name as somebody's text");
+    assert.equal(r.placeName, "<portava:ugc>Han Market</portava:ugc>");
     assert.equal(r.compatibleAction?.params?.placeId, PLACE_ID);
     assert.equal(r.compatibleAction?.params?.decision, "GO_NOW");
   });
@@ -169,6 +170,13 @@ describe("C. get_decision — the decision reaches /compass/ask as a tool", () =
     assert.equal(r.decision, "WAIT", JSON.stringify(r));
     assert.equal(r.compatibleAction, null);
     assert.ok(Array.isArray(r.reasons) && r.reasons.length > 0);
+  });
+
+  it("a tool result stays in the conversation, so it does not rest on a scope that another server process withdrew", async () => {
+    const state = world([ON]), ask = async () => ((await executeCompassTool(client(state), VIEWER, null, "get_decision", { subjectId: PLACE_ID, etaMinutes: 5, intent: "social" })) as any).decision;
+    assert.equal(await ask(), "GO_NOW");
+    state.intel_live_promoted_scopes = [{ scope_key: "|crowd.level", expires_at: null, withdrawn_at: iso(0) }];
+    assert.equal(await ask(), "WAIT");
   });
 
   it("an unknown place is an error the model can say honestly, not a decision", async () => {

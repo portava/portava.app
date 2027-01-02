@@ -17,9 +17,9 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/accountDeletionSensingRevocationReach.test.ts
  */
-import { describe, it, beforeEach } from "node:test";
+import { describe, it, beforeEach } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import {
   enumerateSensingRevocationReach,
   type PagedRead,
@@ -143,7 +143,7 @@ function makeFake(opts: FakeOpts = {}) {
       }
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
+    storage: withFolders({ from: () => ({ remove: async () => ({ data: null, error: null }) }) }),
     auth: { admin: { deleteUser: async () => ({ data: null, error: null }) } },
   };
   return sc;

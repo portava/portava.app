@@ -77,7 +77,7 @@ export type MeetRefusalReason =
 
 export const MEET_REFUSAL_TEXT: Record<MeetRefusalReason, string> = {
   aggregate_subject:
-    'This is an aggregate area, not a place — pick a specific spot to meet at.',
+    'This is an area, not a place. Pick a specific spot to meet at.',
   no_geometry: 'This has no location to meet at.',
   not_visible: 'You can’t share this location.',
 };
@@ -140,7 +140,7 @@ export function mayNameSubject(sharedAs: PrivacyClass): boolean {
   return mayRenderIdentity(sharedAs) && precisionRank(sharedAs) >= precisionRank('place_level');
 }
 
-/** The default audience for a target, when the caller has no better context. */
+/** The audience a target suggests. It may not be reachable: preselect with preselectedAudience. */
 export function defaultAudienceFor(target: MeetTarget): MeetAudience {
   if (target.kind === 'coordinate') return 'friends';
   switch (target.object.kind) {
@@ -155,4 +155,40 @@ export function defaultAudienceFor(target: MeetTarget): MeetAudience {
     default:
       return 'friends';
   }
+}
+
+/**
+ * The audiences a meeting point can really reach. A 'trip' meetup is open to the
+ * crew of the trip it names, so without a trip there is no crew to offer.
+ * 'group' and 'buddy' would need named invitees, and the sheet has no way to
+ * choose any: a meeting point made for them was open to its creator alone.
+ */
+export type ReachableMeetAudience = Extract<MeetAudience, 'crew' | 'friends'>;
+
+export function reachableAudiences(tripId: string | null | undefined): readonly ReachableMeetAudience[] {
+  return tripId ? ['crew', 'friends'] : ['friends'];
+}
+
+/**
+ * The trip whose crew a meeting point on this subject can go to. A meeting point
+ * and a trip pin belong to a trip of their own, which need not be the one on the
+ * map: their title and place are that crew's, so they never go to another. Null
+ * when the subject does not say which trip it is.
+ */
+export function meetTripId(target: MeetTarget, mapTripId: string | null | undefined): string | null {
+  if (target.kind !== 'object' || !['meeting_point', 'trip_stop'].includes(target.object.kind)) return mapTripId || null;
+  const tripId = (target.object.payload as { tripId?: unknown } | null | undefined)?.tripId;
+  if (typeof tripId === 'string' && tripId) return tripId;
+  // projectTrip names a trip pin `trip:<id>` and leaves the trip out of its payload.
+  return /^trip:(.+)$/.exec(target.object.id)?.[1] ?? null;
+}
+
+/**
+ * The audience selected when the sheet opens: the subject's own default where it
+ * can be reached, else friends. Null, so that the person chooses, when it is a
+ * crew that cannot be reached: friends are not a smaller version of a crew.
+ */
+export function preselectedAudience(target: MeetTarget, offered: readonly ReachableMeetAudience[]): ReachableMeetAudience | null {
+  const wanted = defaultAudienceFor(target);
+  return offered.find((a) => a === wanted) ?? (wanted === 'crew' ? null : 'friends');
 }

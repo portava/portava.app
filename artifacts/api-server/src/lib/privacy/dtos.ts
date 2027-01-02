@@ -140,6 +140,8 @@ export interface AuthorizedEventView {
   locationLng: number | null;
   startsAt: string | null;
   endsAt: string | null;
+  /** The zone of the event's place, said also where the point is withheld (it tells no more than the city). */
+  timezone: string | null;
   coverUrl: string | null;
   coverMediaType: string | null;
   /** Who last set the cover image — used by the priority guard to prevent AI images from overwriting user uploads. */
@@ -246,6 +248,17 @@ export interface PrivateTripPreview {
   myJoinRequestStatus: string | null;
   /** Whether the host has opted in to showing the cover to non-members. */
   showHeaderPublicly: boolean;
+}
+
+/** A trip open to this visitor; see toVisitorTripView. */
+export interface VisitorTripView extends PrivateTripPreview {
+  visitorView: true;
+  coverMediaType: "image" | "video" | null;
+  allowJoinRequests: boolean;
+  /** Null for a visitor who is not signed in. The name only with the host's show_real_name. */
+  ownerId: string | null;
+  ownerHandle: string | null;
+  ownerDisplayName: string | null;
 }
 
 /**

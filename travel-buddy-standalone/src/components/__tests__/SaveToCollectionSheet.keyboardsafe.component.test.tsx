@@ -13,11 +13,11 @@ import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerSco
  * stays above the keyboard.
  */
 import React from 'react';
-import { Platform, KeyboardAvoidingView } from 'react-native';
+import { Alert, Platform } from 'react-native'; import { KeyboardRoom } from '../ui/KeyboardSafeView.tsx';
 import TestRenderer, { act } from 'react-test-renderer';
 import { SaveToCollectionSheet } from '../SaveToCollectionSheet.tsx';
 import { render, screen, fireEvent } from '@testing-library/react-native';
-import { readCollections, checkSaved, saveItem, type Collection } from '../../services/collections.ts';
+import { readCollections, checkSaved, createCollection, saveItem, type Collection } from '../../services/collections.ts';
 
 jest.mock('../../services/collections.ts', () => ({
   ...jest.requireActual('../../services/collections.ts'),
@@ -42,7 +42,7 @@ it('wraps the sheet body in a KeyboardAvoidingView', async () => {
       />,
     );
   });
-  const kavs = tr.root.findAllByType(KeyboardAvoidingView);
+  const kavs = tr.root.findAllByType(KeyboardRoom);
   expect(kavs.length).toBe(1);
   expect(kavs[0].props.behavior).toBe(expectedBehavior);
   await act(async () => { tr.unmount(); });
@@ -70,4 +70,43 @@ it('separates collection-list success from unknown saved status and recovers wit
  expect((await screen.findByLabelText('Saved to Food')).props.accessibilityState.selected).toBe(true);
  expect(statusRead).toHaveBeenCalledWith(true);
  expect(screen.queryByLabelText('Try checking saved status again')).toBeNull();
+});
+
+it('while a new collection is being made the sheet stays, so Back asks nothing', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}), close = jest.fn();
+  try {
+    jest.mocked(createCollection).mockReturnValueOnce(new Promise(() => {}));
+    await render(<SaveToCollectionSheet visible entityType="place" entityId="e1" onClose={close} onSaved={jest.fn()} />);
+    await fireEvent.press(await screen.findByText('New collection'));
+    await fireEvent.changeText(screen.getByLabelText('Collection name'), 'Lisbon');
+    const back = () => fireEvent(screen.getByText('Save to collections'), 'requestClose', {});
+    await back();
+    expect(alert).toHaveBeenCalledTimes(1);
+    await act(async () => { alert.mock.calls[0]![2]!.find((b) => b.text === 'Keep writing')!.onPress!(); });
+    await fireEvent.press(screen.getByLabelText('Create and save'));
+    expect(createCollection).toHaveBeenCalledTimes(1);
+    await back();
+    expect([alert.mock.calls.length, close.mock.calls.length]).toEqual([1, 0]);
+  } finally { alert.mockRestore(); }
+});
+
+it('no way out drops a typed name without asking, and the buttons for it stay in sight below the list', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}), close = jest.fn();
+  const scrolled = (label: string) => { for (let at: any = screen.getByLabelText(label); at; at = at.parent) if (/ScrollView/.test(String(at.type))) return true; return false; };
+  try {
+    await render(<SaveToCollectionSheet visible entityType="place" entityId="e1" onClose={close} onSaved={jest.fn()} />);
+    await fireEvent.press(await screen.findByText('New collection'));
+    await fireEvent.changeText(screen.getByLabelText('Collection name'), 'Lisbon');
+    // "Done" beside a typed name dropped it. Here only the two buttons of the name stand below the list.
+    expect(screen.queryByLabelText('Done')).toBeNull();
+    expect(scrolled('Collection name')).toBe(true);
+    expect([scrolled('Create and save'), scrolled('Cancel')]).toEqual([false, false]);
+    await fireEvent.press(screen.getByLabelText('Close collections'));
+    expect([alert.mock.calls.length, close.mock.calls.length]).toEqual([1, 0]);
+    await act(async () => { alert.mock.calls[0]![2]!.find((b) => b.text === 'Keep writing')!.onPress!(); });
+    expect(screen.getByLabelText('Collection name').props.value).toBe('Lisbon');
+    await fireEvent.press(screen.getByLabelText('Cancel'));
+    await fireEvent.press(screen.getByLabelText('Done'));
+    expect([alert.mock.calls.length, close.mock.calls.length]).toEqual([1, 1]);
+  } finally { alert.mockRestore(); }
 });

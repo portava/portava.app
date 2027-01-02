@@ -55,6 +55,13 @@ it.each([404, 503, 200])('keeps local saves after an unreadable HTTP %s without 
   expect(reconcileSavedPlaceRead).not.toHaveBeenCalled();
   expect(await AsyncStorage.getItem(key)).toBe(JSON.stringify([place]));
 });
+it('keeps the kind of a pending Hidden Gem instead of opening a generic place', async () => {
+  jest.mocked(fetch).mockRejectedValueOnce(new TypeError('Offline'));
+  jest.mocked(pendingPlaceChanges).mockResolvedValue([{ ...pending, place: { ...pending.place, id: 'gem-2', type: 'hidden_gem' } }]);
+  const result = await loadSavedPlaces();
+  expect(result.places.find(p => p.placeId === 'gem-2')?.savedPlaceKind).toBe('hidden_gem');
+});
+
 it('labels a transport connection failure and preserves the initiating owner cache', async () => {
   jest.mocked(fetch).mockRejectedValueOnce(new TypeError('Network request failed'));
   expect(await loadSavedPlaces()).toMatchObject({ state: 'offline', places: [place] });

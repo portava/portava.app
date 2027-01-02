@@ -19,6 +19,8 @@ export interface PlanItemContext {
   id: string;
   category: PlanCategory | string;
   startsAt: string | null;  // ISO timestamp or null
+  /** The hour (0-23) on the clock where the plan is; null when that is not known. Absent: read from startsAt. */
+  localHour?: number | null;
   dayDate: string | null;   // YYYY-MM-DD or null
   locationName: string | null;
   /**
@@ -66,14 +68,17 @@ export interface SuggestionResult {
 
 /** Hour (0–23) at which we consider a start "late night". */
 const LATE_NIGHT_HOUR = 21;
+/** And until when: a plan at 01:00 is as late as one at 23:00. */
+const LATE_NIGHT_ENDS = 5;
 
-/** Parse HH:MM or ISO timestamp into the hour (24-h). Returns null if unparseable. */
+/** The hour (24-h) written in HH:MM or in an ISO timestamp, never through the zone of the server. Null if unparseable. */
 function extractHour(ts: string | null): number | null {
   if (!ts) return null;
   try {
     // ISO timestamp
     if (ts.includes("T") || ts.includes(" ")) {
-      return new Date(ts).getHours();
+      const written = /[T ](\d{2}):\d{2}/.exec(ts);
+      return written ? Number(written[1]) : null;
     }
     // HH:MM format
     const parts = ts.split(":");
@@ -90,7 +95,7 @@ function extractHour(ts: string | null): number | null {
  *
  * Trigger conditions (OR-combined):
  *   1. category is 'nightlife'
- *   2. plan starts after 21:00
+ *   2. plan starts between 21:00 and 05:00, on the clock where it is
  *   3. solo attendee (attendeeCount === 1)
  *   4. location has a caution flag (geo_zone safety_rating = caution/avoid)
  *   5. user is in a different city than their home city
@@ -108,8 +113,8 @@ export function shouldSuggest(
   }
 
   // 2. Late-night start
-  const hour = extractHour(planItem.startsAt);
-  if (hour !== null && hour >= LATE_NIGHT_HOUR) {
+  const hour = planItem.localHour === undefined ? extractHour(planItem.startsAt) : planItem.localHour;
+  if (hour !== null && (hour >= LATE_NIGHT_HOUR || hour < LATE_NIGHT_ENDS)) {
     reasons.push("late_night_activity");
   }
 

@@ -5,11 +5,12 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { ArrowUpDown, X } from 'lucide-react-native';
+import { ChevronRight, X } from 'lucide-react-native';
 import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
 import { listMyTrips, type TripRow } from '../../../services/trips.ts';
 import { selectInvitableTrips } from '../../../features/passport/TripInvitePickerSheet.tsx';
-import { color, icon, radius, space, type as t } from '../../../theme/tokens.ts';
+import { brand, displayText, voice } from '../../../theme/brand.ts';
+import { avatar } from '../../../theme/tokens.ts';
 
 export interface TripReorderPickerSheetProps {
   visible: boolean;
@@ -39,16 +40,13 @@ export function TripReorderPickerSheet({ visible, onClose, viewerUserId, onPick,
   return (
     <PortavaSheet visible={visible} onClose={onClose} accessibilityLabel="Reorder a trip" testID="trip-reorder-picker">
       <View style={s.header}>
-        <View style={s.titleRow}>
-          <ArrowUpDown size={icon.s18} color={color.ink} />
-          <Text style={s.title}>Reorder a trip</Text>
-        </View>
-        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
-          <X size={icon.s20} color={color.ink} />
+        <Text style={s.title}>Reorder a trip</Text>
+        <Pressable onPress={onClose} style={s.close} accessibilityRole="button" accessibilityLabel="Close">
+          <X size={22} color={brand.ink} strokeWidth={2.3} />
         </Pressable>
       </View>
       {trips === null ? (
-        <View style={s.center}><ActivityIndicator color={color.signal} /></View>
+        <View style={s.center}><ActivityIndicator color={brand.ink} /></View>
       ) : failed ? (
         <Pressable style={s.center} onPress={() => void load()} accessibilityRole="button" testID="trip-reorder-retry">
           <Text style={s.text}>Couldn't load your trips. Tap to retry.</Text>
@@ -58,8 +56,9 @@ export function TripReorderPickerSheet({ visible, onClose, viewerUserId, onPick,
       ) : (
         <ScrollView style={s.list}>
           {trips.map((tr) => (
-            <Pressable key={tr.id} style={s.row} onPress={() => onPick(tr.id)} accessibilityRole="button" accessibilityLabel={`Reorder ${tr.title}`} testID={`trip-reorder-row-${tr.id}`}>
-              <Text style={s.rowTitle} numberOfLines={1}>{tr.title}</Text>
+            <Pressable key={tr.id} style={({ pressed }) => [s.row, pressed && s.pressed]} onPress={() => onPick(tr.id)} accessibilityRole="button" accessibilityLabel={`Reorder ${tr.title}`} testID={`trip-reorder-row-${tr.id}`}>
+              <Text style={s.rowTitle} numberOfLines={2}>{tr.title}</Text>
+              <ChevronRight size={22} color={brand.ink} strokeWidth={2.3} />
             </Pressable>
           ))}
         </ScrollView>
@@ -69,12 +68,13 @@ export function TripReorderPickerSheet({ visible, onClose, viewerUserId, onPick,
 }
 
 const s = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.sm },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.body, color: color.ink, fontWeight: '700' },
-  center: { padding: space.lg, alignItems: 'center' },
-  text: { ...t.small, color: color.mute, textAlign: 'center' },
-  list: { maxHeight: 360 },
-  row: { paddingVertical: space.md, paddingHorizontal: space.sm, borderRadius: radius.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
-  rowTitle: { ...t.body, color: color.ink },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingBottom: 10 },
+  title: { ...displayText(30), flex: 1, color: brand.ink },
+  close: { width: avatar.s46, height: avatar.s46, borderRadius: avatar.s46 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  center: { paddingVertical: 28, alignItems: 'flex-start' },
+  text: { fontSize: 17, lineHeight: 23, letterSpacing: -0.3, color: brand.secondary },
+  list: { maxHeight: 380 },
+  row: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  rowTitle: { ...voice.card, flex: 1, color: brand.ink },
+  pressed: { opacity: 0.6 },
 });

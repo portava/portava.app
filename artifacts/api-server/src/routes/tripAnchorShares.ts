@@ -10,7 +10,7 @@
  *
  * All three answer to the anchor's OWNER (the plan item's creator) and to
  * nobody else — not the trip owner, not a co-host. The member must be an
- * accepted member of the same trip, and never the owner.
+ * accepted member of the same trip, never the owner, and for a grant nobody across a block.
  *
  * GATING. Granting needs `trip_private_anchor_sharing_enabled` (seeded FALSE by
  * migration 3970): OFF, absent or unreadable answers 404 feature_disabled and
@@ -27,7 +27,7 @@ import { Router, type Request, type Response } from "express";
 import { requireUser, requireTripMember, sendError, TripAccessUnavailableError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { isAbsentTableError } from "../lib/absentTableError.js";
+import { isAbsentTableError } from "../lib/absentTableError.js"; import { isExcluded, readBlockExclusions } from "../lib/exclusionSet.js";
 import { ownsShareableAnchor, PRIVATE_ANCHOR_SHARE_MAX } from "../domain/trips/policies/privateAnchorAccess.js";
 import { anchorSharingOn, readAnchorGrantees, readAnchorSharingFlag } from "../server/trips/privateAnchorShares.js";
 
@@ -102,8 +102,8 @@ router.post("/trips/:tripId/anchors/:itemId/shares", asyncHandler(async (req, re
   } catch (e) {
     if (e instanceof TripAccessUnavailableError) { sendError(res, "degraded_unavailable", UNREADABLE); return; }
     throw e;
-  }
-
+  } // No NEW grant across a block, either way, or while the blocks cannot be read. Taking a grant back (DELETE) asks nothing about blocks.
+  const blocks = await readBlockExclusions(g.sc, g.userId, { among: [memberId] }); if (!blocks.ok) { sendError(res, "degraded_unavailable", UNREADABLE); return; } if (isExcluded(blocks, memberId)) { sendError(res, "forbidden", "You can't share this place with this person"); return; }
   const current = await readAnchorGrantees(g.sc, g.itemId);
   if (!current.ok) { sendError(res, "degraded_unavailable", UNREADABLE); return; }
   if (current.tableAbsent) { sendError(res, "degraded_unavailable", "Sharing private places is not available on this server yet"); return; }

@@ -125,10 +125,10 @@ function seed(): Record<string, any[]> {
       },
     ],
     message_translations: [],
-    trips: [{ id: TRIP, title: "Cebu", destination_city: "Cebu" }],
+    trips: [{ id: TRIP, owner_id: ALICE, title: "Cebu", destination_city: "Cebu" }],
     trip_members: [
       { trip_id: TRIP, user_id: ALICE, role: "owner" },
-      { trip_id: TRIP, user_id: BOB, role: "member" },
+      { trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" },
     ],
     message_requests: [],
   };
@@ -168,7 +168,8 @@ describe("T344/T438 — an unreadable inbox is a REFUSAL, never an empty inbox",
 
   for (const table of ["message_threads", "messages"] as const) {
     it(`refuses when \`${table}\` is unreadable — no 200 with an empty list`, async () => {
-      use(seed(), { [table]: DOWN });
+      // The first read of message_threads asks whose circle a chat is (lib/circleSeat.ts, circleChatDoors.test.ts); the inbox's own comes after it.
+      use(seed(), { [table]: { ...DOWN, ...(table === "message_threads" ? { afterOps: 1 } : {}) } });
       const r = await call(harness.base, "GET", "/me/threads", BOB);
       assert.notEqual(
         r.status, 200,
@@ -219,7 +220,8 @@ describe("T344/T438 — an unreadable inbox is a REFUSAL, never an empty inbox",
 
 describe("T344 — context that cannot be read is OMITTED, not reported as absent", () => {
   it("omits tripCity when `trips` is unreadable — undefined, not null", async () => {
-    use(seed(), { trips: DOWN });
+    // Let the trip authorization read finish, then fail the city lookup.
+    use(seed(), { trips: { ...DOWN, afterOps: 1 } });
     const r = await call(harness.base, "GET", "/me/threads", BOB);
     assert.equal(r.status, 200, "a trip-context failure must not take the inbox down with it");
     const t = r.body.threads[0];

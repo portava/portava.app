@@ -16,14 +16,13 @@
  * in a vacuum.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { Compass, Activity, Clock, MapPin, Footprints } from 'lucide-react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { failureLine } from './liveApi.ts';
+import { brand, corner, displayText, TILT_DEG, voice } from '../../theme/brand.ts';
+import { failureLine } from './liveApi.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   fetchCompassDecision, fetchLiveState, fetchTypicalPatterns, fetchNeighborhoodPulse, fetchPlaceOpportunity,
-  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, scalarOf,
+  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, claimLine, truthWords,
   DECISION_WORDS, DECISION_REASON_WORDS, OPPORTUNITY_WORDS, OPPORTUNITY_REFUSAL_WORDS, SESSION_OUTCOMES, SESSION_REFUSAL_WORDS,
   type Read, type CompassDecisionView, type LiveStateView, type TypicalPattern, type PulseView, type OpportunityAnswer, type SessionView,
 } from './placeLive.ts';
@@ -42,19 +41,41 @@ function hhmm(iso: string | null | undefined): string | null {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-function Failed({ read, what, onRetry, testID }: { read: Extract<Read<unknown>, { state: 'failed' }>; what: string; onRetry: () => void; testID: string }) {
+function Failed({ read, what, onRetry, testID, onInk }: { read: Extract<Read<unknown>, { state: 'failed' }>; what: string; onRetry: () => void; testID: string; onInk?: boolean }) {
   return (
-    <View testID={testID}>
-      <Text style={s.error}>{failureLine(read.call, what)}</Text>
-      <Pressable onPress={onRetry} testID={`${testID}-retry`}><Text style={s.action}>Try again</Text></Pressable>
+    <View testID={testID} style={s.gap}>
+      <Text style={[s.sub, onInk && s.onInk]}>{failureLine(read.call, what)}</Text>
+      <Quiet label="Try again" onPress={onRetry} testID={`${testID}-retry`} onInk={onInk} />
     </View>
   );
+}
+
+function Quiet({ label, onPress, testID, onInk }: { label: string; onPress: () => void; testID: string; onInk?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} testID={testID} style={({ pressed }) => [s.quiet, onInk && s.quietOnInk, pressed && s.pressed]}>
+      <Text style={[s.quietText, onInk && s.onInk]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** The room the answer will take, while it is being asked for. */
+function Waiting({ onInk, testID }: { onInk?: boolean; testID?: string }) {
+  const tone = { backgroundColor: onInk ? brand.inkLine : brand.line };
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading" testID={testID} style={s.gap}>
+      <View style={[s.bone, tone, { width: '52%', height: onInk ? 44 : 22 }]} /><View style={[s.bone, tone, { width: '84%' }]} />
+    </View>
+  );
+}
+
+function Block({ title, testID, children }: { title: string; testID: string; children: React.ReactNode }) {
+  return <View style={s.block} testID={testID}><Text accessibilityRole="header" style={s.label}>{title}</Text>{children}</View>;
 }
 
 const LIVE_STATE_WORDS: Record<string, string> = { live: 'Live now', emerging: 'Emerging', typical: 'Typical for now (not live)', unknown: 'No current reading' };
 
 export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
-  const [session, setSession] = useState<Read<SessionView | null> | undefined>(undefined);
+  'use no memo'; const [session, setSession] = useState<Read<SessionView | null> | undefined>(undefined);
   const [decision, setDecision] = useState<Read<CompassDecisionView> | undefined>(undefined);
   const [live, setLive] = useState<Read<LiveStateView> | undefined>(undefined);
   const [typical, setTypical] = useState<Read<TypicalPattern[]> | undefined>(undefined);
@@ -89,8 +110,8 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
     setBusy(true);
     const r = await startSessionFromOpportunity(placeId);
     setBusy(false);
-    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `No session was opened (${r.refusal}${r.detail ? `: ${r.detail}` : ''}).`); return; }
-    setNote('Enjoy it — tell Compass how it was when you leave.');
+    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `No session was opened. ${errorCopy(r.detail, '')}`.trim()); return; }
+    setNote('Enjoy it. Tell Compass how it was when you leave.');
     setSession({ state: 'ok', value: r.value });
   }, [busy, placeId]);
 
@@ -99,8 +120,8 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
     setBusy(true);
     const r = await closeSession(sessionId, outcome);
     setBusy(false);
-    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `That wasn't recorded (${r.refusal}${r.detail ? `: ${r.detail}` : ''}).`); return; }
-    setNote('Thanks — recorded.');
+    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `That wasn't recorded. ${errorCopy(r.detail, '')}`.trim()); return; }
+    setNote('Thanks, recorded.');
     setSession({ state: 'ok', value: null });
     void loadOpp();
   }, [busy, loadOpp]);
@@ -112,23 +133,19 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
     <View style={s.wrap} testID="place-live-panel">
       {/* ── COMP-F15: should I go now? ── */}
       {decision?.state === 'off' ? null : (
-        <View style={s.block} testID="place-decision">
-          <View style={s.headRow}><Compass size={14} color={color.deep} /><Text style={s.label}>SHOULD I GO NOW?</Text></View>
-          {decision === undefined ? <ActivityIndicator size="small" color={color.signal} testID="place-decision-loading" />
-            : decision.state === 'failed' ? <Failed read={decision} what="Compass's decision" onRetry={() => void loadDecision()} testID="place-decision-failed" />
+        <View style={s.panel} testID="place-decision">
+          <Text accessibilityRole="header" style={s.ask}>Should I go now?</Text>
+          {decision === undefined ? <Waiting onInk testID="place-decision-loading" />
+            : decision.state === 'failed' ? <Failed read={decision} what="Compass's decision" onRetry={() => void loadDecision()} testID="place-decision-failed" onInk />
             : (
               <>
-                <Text style={s.decision} testID="place-decision-word">{DECISION_WORDS[decision.value.decision] ?? decision.value.decision}</Text>
-                {decisionCaveat(decision.value) ? <Text style={s.error} testID="place-decision-caveat">{decisionCaveat(decision.value)}</Text> : null}
-                <Text style={s.sub} testID="place-decision-summary">{decision.value.summary}</Text>
-                {decision.value.reasons.map((r) => <Text key={r} style={s.meta}>• {DECISION_REASON_WORDS[r] ?? r}</Text>)}
-                {decision.value.grounding ? (
-                  <Text style={s.meta} testID="place-decision-grounding">
-                    Based on: {decision.value.grounding.truthClass} · {decision.value.grounding.freshness} · {decision.value.grounding.coverage} coverage
-                  </Text>
-                ) : null}
-                {decision.value.confirmation?.required ? <Text style={s.meta}>Switching leaves where you are now — only you can decide that.</Text> : null}
-                <Pressable onPress={() => void loadDecision()} testID="place-decision-again"><Text style={s.action}>Ask again</Text></Pressable>
+                <View style={s.answer}><Text style={s.decision} testID="place-decision-word">{DECISION_WORDS[decision.value.decision] ?? decision.value.decision}</Text></View>
+                {decisionCaveat(decision.value) ? <Text style={[s.sub, s.onInk]} testID="place-decision-caveat">{decisionCaveat(decision.value)}</Text> : null}
+                <Text style={[s.sub, s.onInk]} testID="place-decision-summary">{decision.value.summary}</Text>
+                {decision.value.reasons.filter((r) => DECISION_REASON_WORDS[r]).map((r) => <Text key={r} style={[s.meta, s.metaOnInk]}>• {DECISION_REASON_WORDS[r]}</Text>)}
+                {truthWords(decision.value.grounding) ? <Text style={[s.meta, s.metaOnInk]} testID="place-decision-grounding">{`Based on: ${truthWords(decision.value.grounding)}`}</Text> : null}
+                {decision.value.confirmation?.required ? <Text style={[s.meta, s.metaOnInk]}>Switching leaves where you are now. Only you can decide that.</Text> : null}
+                <Quiet label="Ask again" onPress={() => void loadDecision()} testID="place-decision-again" onInk />
               </>
             )}
         </View>
@@ -136,114 +153,133 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
 
       {/* ── SEN-F08: right now ── */}
       {live?.state === 'off' ? null : (
-        <View style={s.block} testID="place-live-state">
-          <View style={s.headRow}><Activity size={14} color={color.deep} /><Text style={s.label}>RIGHT NOW</Text></View>
-          {live === undefined ? <ActivityIndicator size="small" color={color.signal} />
+        <Block title="Right now" testID="place-live-state">
+          {live === undefined ? <Waiting />
             : live.state === 'failed' ? <Failed read={live} what="what's happening here" onRetry={() => void loadLive()} testID="place-live-failed" />
             : (
               <>
                 {live.value.liveReadFailed ? (
                   <Text style={s.error} testID="place-live-read-failed">
-                    The live reading couldn't be read{live.value.state === 'typical' ? ' — showing what is typical instead' : ''}. This is not a reading of quiet.
+                    The live reading couldn't be read{live.value.state === 'typical' ? ', so this shows what is typical instead' : ''}. This is not a reading of quiet.
                   </Text>
                 ) : null}
-                <Text style={s.title} testID="place-live-word">{LIVE_STATE_WORDS[live.value.state] ?? live.value.state}</Text>
-                {live.value.state === 'unknown' && !live.value.liveReadFailed ? <Text style={s.sub}>No current reports here — that isn't the same as quiet.</Text> : null}
+                <Text style={s.word} testID="place-live-word">{LIVE_STATE_WORDS[live.value.state] ?? live.value.state}</Text>
+                {live.value.state === 'unknown' && !live.value.liveReadFailed ? <Text style={s.sub}>No current reports here. That isn't the same as quiet.</Text> : null}
                 {live.value.claims.map((c, i) => (
                   <Text key={`${c.claimType}-${i}`} style={s.sub}>
-                    {c.claimType.replace(/\./g, ' ')}: {scalarOf(c.value) ?? '—'}{c.truth ? ` (${c.truth.truthClass}, ${c.truth.freshness})` : ''}
+                    {claimLine(c.claimType, c.value)}{truthWords(c.truth) ? <Text style={s.meta}>{` (${truthWords(c.truth)})`}</Text> : ''}
                   </Text>
                 ))}
                 {live.value.validUntil ? <Text style={s.meta}>Good until {hhmm(live.value.validUntil)}</Text> : null}
               </>
             )}
-        </View>
+        </Block>
       )}
 
       {/* ── SEN-F08: typically ── */}
       {typical?.state === 'off' ? null : (
-        <View style={s.block} testID="place-typical">
-          <View style={s.headRow}><Clock size={14} color={color.deep} /><Text style={s.label}>TYPICALLY</Text></View>
-          {typical === undefined ? <ActivityIndicator size="small" color={color.signal} />
+        <Block title="Usually" testID="place-typical">
+          {typical === undefined ? <Waiting />
             : typical.state === 'failed' ? <Failed read={typical} what="this place's usual pattern" onRetry={() => void loadTypical()} testID="place-typical-failed" />
             : typicalLines(typical.value).length === 0 ? <Text style={s.sub} testID="place-typical-none">No usual pattern has been learned for this place yet.</Text>
-            : typicalLines(typical.value).map((l) => <Text key={l} style={s.sub}>{l}</Text>)}
-          <Text style={s.meta}>A pattern from past weeks — not what is happening now.</Text>
-        </View>
+            // "Tue 18:00", and then what is usual then.
+            : typicalLines(typical.value).map((l) => { const [when, ...usual] = l.split(' — '); return <Text key={l} style={s.sub}><Text style={s.when}>{when}</Text>{` ${usual.join(' ')}`}</Text>; })}
+          <Text style={s.meta}>A pattern from past weeks, not what is happening now.</Text>
+        </Block>
       )}
 
       {/* ── SEN-F08: neighbourhood pulse ── */}
       {pulse === null || pulse?.state === 'off' ? null : (
-        <View style={s.block} testID="place-pulse">
-          <View style={s.headRow}><MapPin size={14} color={color.deep} /><Text style={s.label}>{`${neighborhood ?? ''} PULSE`.trim().toUpperCase()}</Text></View>
-          {pulse === undefined ? <ActivityIndicator size="small" color={color.signal} />
-            : pulse.state === 'failed' ? <Failed read={pulse} what="the neighbourhood pulse" onRetry={() => void loadPulse()} testID="place-pulse-failed" />
+        <Block title={`${neighborhood ?? ''} pulse`.trim()} testID="place-pulse">
+          {pulse === undefined ? <Waiting />
+            : pulse.state === 'failed' ? <Failed read={pulse} what="the neighborhood pulse" onRetry={() => void loadPulse()} testID="place-pulse-failed" />
             : pulse.value.exposable ? (
-              <Text style={s.sub} testID="place-pulse-levels">
-                {Object.entries(pulse.value.levels).map(([k, v]) => `${k} ${Math.round(Number(v) * 100)}%`).join(' · ')} across {pulse.value.subjectCount} places
-              </Text>
+              <View testID="place-pulse-levels" style={s.levels}>
+                {Object.entries(pulse.value.levels).map(([k, v]) => { const share = Math.round(Number(v) * 100); return (
+                  <View key={k} accessible accessibilityLabel={`${k} ${share}%`} style={s.level}>
+                    <View style={s.levelWords}><Text style={s.levelName}>{k.charAt(0).toUpperCase() + k.slice(1)}</Text><Text style={s.levelName}>{share}%</Text></View>
+                    <View style={s.levelRoom}><View style={[s.levelBar, { width: `${Math.max(0, Math.min(100, share))}%` }]} /></View>
+                  </View>
+                ); })}
+                <Text style={s.meta}>Across {pulse.value.subjectCount} places</Text>
+              </View>
             ) : (
               <Text style={s.sub} testID="place-pulse-withheld">
-                {pulse.value.reason === 'below_threshold' ? 'Too few live places here to show a pulse without singling one out.' : 'No live pulse to show for this neighbourhood right now — not a reading of quiet.'}
+                {pulse.value.reason === 'below_threshold' ? 'Too few live places here to show a pulse without singling one out.' : 'No live pulse to show for this neighborhood right now. That is not a reading of quiet.'}
               </Text>
             )}
-        </View>
+        </Block>
       )}
 
       {/* ── SEN-F07: opportunity → session → outcome ── */}
       {session?.state === 'off' || (opp?.state === 'off' && !(session?.state === 'ok' && session.value)) ? null : (
-        <View style={s.block} testID="place-session">
-          <View style={s.headRow}><Footprints size={14} color={color.deep} /><Text style={s.label}>GOING?</Text></View>
-          {session === undefined ? <ActivityIndicator size="small" color={color.signal} />
+        <Block title="Going?" testID="place-session">
+          {session === undefined ? <Waiting />
             : session.state === 'failed' ? <Failed read={session} what="your open Compass session" onRetry={() => void loadSession()} testID="place-session-failed" />
             : session.value ? (
-              <View testID="place-session-open">
+              <View testID="place-session-open" style={s.gap}>
                 <Text style={s.sub}>
                   {session.value.subjectId === placeId ? "You're here on a Compass session." : 'You have an open Compass session at another place.'} How was it?
                 </Text>
                 <View style={s.chips}>
                   {SESSION_OUTCOMES.map((o) => (
-                    <Pressable key={o.key} style={s.chip} disabled={busy} onPress={() => void report(session.value!.sessionId, o.key)} testID={`place-session-outcome-${o.key}`}>
-                      <Text style={s.chipText}>{o.label}</Text>
+                    <Pressable accessibilityRole="button" key={o.key} style={({ pressed }) => [s.chip, pressed && s.pressed]} disabled={busy} onPress={() => void report(session.value!.sessionId, o.key)} testID={`place-session-outcome-${o.key}`}>
+                      <Text style={s.quietText}>{o.label}</Text>
                     </Pressable>
                   ))}
                 </View>
                 {hhmm(session.value.expiresAt) ? <Text style={s.meta}>Open until {hhmm(session.value.expiresAt)}</Text> : null}
               </View>
-            ) : opp === undefined ? <ActivityIndicator size="small" color={color.signal} />
+            ) : opp === undefined ? <Waiting />
             : opp.state === 'failed' ? <Failed read={opp} what="live opportunities here" onRetry={() => void loadOpp()} testID="place-opportunity-failed" />
             : opp.state === 'ok' && opp.value.found ? (
-              <View testID="place-opportunity">
-                <Text style={s.title}>{OPPORTUNITY_WORDS[opp.value.opportunity.kind] ?? opp.value.opportunity.kind}</Text>
-                {hhmm(opp.value.opportunity.validUntil) ? <Text style={s.meta}>While the reading holds — until {hhmm(opp.value.opportunity.validUntil)}</Text> : null}
-                <Pressable style={s.goBtn} disabled={busy} onPress={() => void going()} testID="place-going">
+              <View testID="place-opportunity" style={s.gap}>
+                <Text style={s.word}>{OPPORTUNITY_WORDS[opp.value.opportunity.kind] ?? opp.value.opportunity.kind}</Text>
+                {hhmm(opp.value.opportunity.validUntil) ? <Text style={s.meta}>While the reading holds, until {hhmm(opp.value.opportunity.validUntil)}</Text> : null}
+                <Pressable accessibilityRole="button" style={({ pressed }) => [s.goBtn, pressed && s.pressed]} disabled={busy} onPress={() => void going()} testID="place-going">
                   <Text style={s.goText}>I'm going</Text>
                 </Pressable>
               </View>
             ) : opp.state === 'ok' && !opp.value.found ? (
-              <Text style={s.sub} testID="place-opportunity-none">{OPPORTUNITY_REFUSAL_WORDS[opp.value.reason] ?? `No opportunity here (${opp.value.reason}).`}</Text>
+              <Text style={s.sub} testID="place-opportunity-none">{OPPORTUNITY_REFUSAL_WORDS[opp.value.reason] ?? 'No live opportunity here right now.'}</Text>
             ) : null}
           {note ? <Text style={s.meta} testID="place-session-note">{note}</Text> : null}
-        </View>
+        </Block>
       )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginVertical: space.md, gap: space.sm },
-  block: { padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, gap: space.xs },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  label: { ...t.stamp, color: color.mute, letterSpacing: 0.5 },
-  decision: { ...t.heading, color: color.ink },
-  title: { ...t.bodyStrong, color: color.ink },
-  sub: { ...t.small, color: color.ink },
-  meta: { ...t.stamp, color: color.mute },
-  error: { ...t.small, color: color.warn },
-  action: { ...t.stamp, color: color.deep, fontWeight: '600' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip: { paddingVertical: space.xs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  chipText: { ...t.stamp, color: color.ink },
-  goBtn: { alignSelf: 'flex-start', marginTop: space.xs, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: color.deep },
-  goText: { ...t.stamp, color: color.onInk, fontWeight: '700' },
+  wrap: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, marginTop: 34, gap: 34 },
+  gap: { gap: 10 },
+  bone: { height: 16, borderRadius: 8 },
+  panel: { padding: 22, paddingBottom: 20, borderRadius: corner.card, backgroundColor: brand.ink, gap: 10, overflow: 'hidden' },
+  ask: { ...voice.card, color: brand.paper },
+  // The word hangs like the last word of a headline, so its end needs room below.
+  answer: { paddingBottom: 26, paddingTop: 2 },
+  decision: { ...displayText(56), color: brand.accent, alignSelf: 'flex-start', transformOrigin: 'left center', transform: [{ rotate: TILT_DEG }] },
+  block: { gap: 9 },
+  label: { ...voice.section, color: brand.ink },
+  word: { ...voice.card, fontSize: 23, lineHeight: 28, color: brand.ink },
+  sub: { fontSize: 17, lineHeight: 24, letterSpacing: -0.3, color: brand.ink },
+  when: { fontWeight: '800', fontVariant: ['tabular-nums'] },
+  levels: { gap: 14, paddingTop: 4 },
+  level: { gap: 7 },
+  levelWords: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  levelName: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink, fontVariant: ['tabular-nums'] },
+  levelRoom: { height: 12, borderRadius: 6, backgroundColor: brand.soft, overflow: 'hidden' },
+  levelBar: { height: 12, borderRadius: 6, backgroundColor: brand.orange },
+  meta: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary },
+  onInk: { color: brand.paper },
+  metaOnInk: { color: brand.onInk },
+  error: { fontSize: 16, lineHeight: 23, fontWeight: '600', letterSpacing: -0.2, color: brand.strong },
+  quiet: { alignSelf: 'flex-start', minHeight: 46, justifyContent: 'center', borderRadius: 23, paddingHorizontal: 20, backgroundColor: brand.soft, marginTop: 4 },
+  quietOnInk: { backgroundColor: brand.inkLine },
+  quietText: { ...voice.button, color: brand.ink },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 46, justifyContent: 'center', borderRadius: 23, paddingHorizontal: 18, backgroundColor: brand.soft },
+  goBtn: { alignSelf: 'flex-start', minHeight: 52, justifyContent: 'center', paddingHorizontal: 26, borderRadius: 26, backgroundColor: brand.ink },
+  goText: { ...voice.button, color: brand.paper },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
 });

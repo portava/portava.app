@@ -37,6 +37,7 @@
  * inside this function; they never reach a return value that is not exposable.
  * The count is only ever published once it has cleared the floor it describes.
  */
+import { createHash } from "node:crypto";
 import { PRIVACY_THRESHOLD_V1 } from "./intelContracts.js";
 import { normalizeConflictState } from "./intelConflict.js";
 
@@ -85,7 +86,7 @@ export interface NeighborhoodPulse {
  * The withheld tokens. Constant per refusal reason: they carry nothing about the
  * rows that were refused, but they still differ from each other (the two withheld
  * BODIES differ in `reason`, so sharing one ETag would let a 304 serve the wrong
- * one) and from every exposable `${count}:${iso}` token.
+ * one) and from every exposable `${count}:${iso}:${digest}` token.
  *
  * `no_data` deliberately keeps the historic `"0:-"` spelling, which is also the
  * literal routes/intelReadModels.ts emits when Live is globally off — "nothing to
@@ -96,6 +97,15 @@ const WITHHELD_STATE_VERSION = {
   no_data: "0:-",
   below_threshold: "w:below_threshold",
 } as const;
+
+/**
+ * A digest of the distribution, the same whatever order the subjects were read in.
+ * It is made from the served counts alone, so it cannot tell which subject moved.
+ */
+function distributionDigest(levels: Record<string, number>): string {
+  const ordered = Object.entries(levels).sort(([a], [b]) => (a < b ? -1 : 1));
+  return createHash("sha256").update(JSON.stringify(ordered)).digest("base64url").slice(0, 22);
+}
 
 function crowdLevelOf(value: unknown): string | null {
   if (typeof value === "string") return value;
@@ -160,7 +170,9 @@ export function computeNeighborhoodPulse(
   return {
     exposable: true, reason: "ok",
     subjectCount, levels, freshestObservedAt: freshest,
-    stateVersion: `${subjectCount}:${freshest ?? "-"}`,
+    // The distribution belongs in it: subjects can move to another level while their
+    // number and the freshest observation stay the same.
+    stateVersion: `${subjectCount}:${freshest ?? "-"}:${distributionDigest(levels)}`,
   };
 }
 

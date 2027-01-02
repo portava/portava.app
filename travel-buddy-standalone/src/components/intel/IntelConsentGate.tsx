@@ -11,7 +11,8 @@
 import React, { useState, useCallback } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { color, space, radius, typography } from '../../theme/tokens.ts';
+import { space, radius } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
 import { setIntelConsent, type IntelConsentState } from '../../services/intelConsent.ts';
 import { disclosureFor } from '../../lib/sensing/consentDisclosure.ts';
 
@@ -42,7 +43,7 @@ export function IntelConsentGate({ onAllow, onNotNow, disclosureVersion }: Intel
     if (state && state.enabled && !state.withdrawnAt) {
       onAllow(state);
     } else {
-      setError('Could not save that just now — please try again.');
+      setError('Could not save that just now. Please try again.');
     }
   }, [onAllow, disclosure]);
 
@@ -50,7 +51,7 @@ export function IntelConsentGate({ onAllow, onNotNow, disclosureVersion }: Intel
     <View style={styles.card} testID="intel-consent-gate">
       {disclosure ? (
         <>
-          <Text style={styles.title}>{disclosure.title}</Text>
+          <Text accessibilityRole="header" style={styles.title}>{disclosure.title}</Text>
           {disclosure.paragraphs.map((p) => (
             <Text key={p} style={styles.body}>{p}</Text>
           ))}
@@ -62,19 +63,19 @@ export function IntelConsentGate({ onAllow, onNotNow, disclosureVersion }: Intel
         </Text>
       )}
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
       <Pressable
         testID="intel-consent-allow"
         accessibilityRole="button"
         accessibilityLabel="Allow and share"
-        accessibilityState={{ disabled: busy || !disclosure }}
+        accessibilityState={{ disabled: busy || !disclosure, busy }}
         disabled={busy || !disclosure}
         onPress={allow}
-        style={({ pressed }) => [styles.primary, pressed && !busy && styles.primaryPressed, (busy || !disclosure) && styles.primaryBusy]}
+        style={({ pressed }) => [styles.primary, pressed && !busy && styles.pressed, !disclosure && styles.primaryOff]}
       >
-        {busy ? <ActivityIndicator size="small" color={color.onInk} /> : null}
-        <Text style={styles.primaryText}>Allow &amp; Share</Text>
+        {busy ? <ActivityIndicator size="small" color={brand.ink} /> : null}
+        <Text style={[styles.primaryText, !disclosure && styles.primaryOffText]}>Allow &amp; Share</Text>
       </Pressable>
 
       <Pressable
@@ -83,7 +84,7 @@ export function IntelConsentGate({ onAllow, onNotNow, disclosureVersion }: Intel
         accessibilityLabel="Not now"
         disabled={busy}
         onPress={() => { if (!busy) onNotNow(); }}
-        style={({ pressed }) => [styles.ghost, pressed && !busy && styles.ghostPressed]}
+        style={({ pressed }) => [styles.ghost, pressed && !busy && styles.pressed]}
       >
         <Text style={styles.ghostText}>Not Now</Text>
       </Pressable>
@@ -92,33 +93,17 @@ export function IntelConsentGate({ onAllow, onNotNow, disclosureVersion }: Intel
 }
 
 const styles = StyleSheet.create({
-  card: {
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    gap: space.sm,
-  },
-  title: { ...typography.cardTitle, color: color.ink },
-  body: { ...typography.caption, color: color.mute, lineHeight: 20 },
-  muted: { ...typography.caption, color: color.faint, lineHeight: 18 },
-  error: { ...typography.caption, color: color.signal },
-  primary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: space.sm,
-    paddingVertical: 13,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal,
-    minHeight: 48,
-  },
-  primaryPressed: { backgroundColor: color.signalDim },
-  primaryBusy: { opacity: 0.7 },
-  primaryText: { ...typography.button, color: color.onInk },
-  ghost: { alignItems: 'center', justifyContent: 'center', paddingVertical: 11, minHeight: 44 },
-  ghostPressed: { opacity: 0.6 },
-  ghostText: { ...typography.button, color: color.mute },
+  // Terms: calm, whole, and as easy to read as a letter. Both answers are buttons of one size.
+  card: { gap: space.lg },
+  title: { fontSize: 32, lineHeight: 37, fontWeight: '800', letterSpacing: -1.1, color: brand.ink },
+  body: { fontSize: 18, lineHeight: 27, letterSpacing: -0.2, color: brand.ink },
+  muted: { fontSize: 16, lineHeight: 23, letterSpacing: -0.15, color: brand.secondary },
+  error: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2, color: brand.ink, backgroundColor: brand.tint, borderRadius: 18, overflow: 'hidden', padding: space.lg },
+  primary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, marginTop: space.sm, minHeight: 56, paddingHorizontal: space.xl, paddingVertical: space.md, borderRadius: radius.pill, backgroundColor: brand.orange },
+  primaryOff: { backgroundColor: brand.line },
+  primaryOffText: { color: brand.secondary },
+  primaryText: { ...voice.button, fontSize: 17, color: brand.ink },
+  ghost: { alignItems: 'center', justifyContent: 'center', minHeight: 56, paddingHorizontal: space.xl, paddingVertical: space.md, borderRadius: radius.pill, backgroundColor: brand.soft },
+  ghostText: { ...voice.button, fontSize: 17, color: brand.ink },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
 });

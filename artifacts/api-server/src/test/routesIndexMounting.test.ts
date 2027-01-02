@@ -131,7 +131,10 @@ describe("B. routes/index.ts registers nothing inside a comment, and mounts ever
 
   it("B4. the file keeps its pinned length (censuses cite it by line)", () => {
     const lines = SRC.split("\n");
-    assert.equal(lines.length, 455);
-    assert.equal(lines[453], "router.use(recordingCaptureStampsRouter);");
+    // 455 → 457 (2026-12-17): the origin/main merge brought the media generation import and mount; the citations were moved with it.
+    // 457 → 460 (2026-12-18): the deletion reconciliation report, appended so no cited line moves.
+    assert.equal(lines.length, 460);
+    assert.equal(lines[455], "router.use(recordingCaptureStampsRouter);");
+    assert.equal(lines[458], "router.use(adminDeletionReconciliationRouter);");
   });
 });

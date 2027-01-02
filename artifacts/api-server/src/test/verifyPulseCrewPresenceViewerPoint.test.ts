@@ -12,10 +12,10 @@
  * signal is indistinguishable from "no crewmate is near you".
  *
  * ── WHAT IS ASSERTED, AND WHY IT BITES ──────────────────────────────────────
- * Case 1 is the whole point: a crewmate 300 m away with exact coordinates
- * produces AN OBSERVATION. Against the old code it cannot, whatever the fixture
- * says, because the viewer has no point to measure from. SHOWN RED before the
- * fix: `observations 0 !== 1`.
+ * Case 1 was the whole point: a crewmate 300 m away with exact coordinates
+ * produced AN OBSERVATION. Since D42-6 no share carries exact coordinates, so
+ * it now asserts that the viewer's point is resolved and that the empty source
+ * names its reason.
  *
  * The rest pin the properties that make the fix honest rather than merely
  * non-zero: the viewer's own row is read (not the crew map), a viewer who has
@@ -57,7 +57,7 @@ function makeClient(o: Opts = {}) {
         case "feature_flags":
           return [{ flag: "trip_crew_map_enabled", enabled: true }];
         case "trips":
-          return [{ id: TRIP, owner_id: VIEWER }];
+          return [{ id: TRIP, owner_id: VIEWER }]; case "profiles": return [{ id: VIEWER, account_status: "active" }, { id: MATE, account_status: "active" }];
         case "trip_members":
           return [
             { trip_id: TRIP, user_id: VIEWER, role: "owner", status: "accepted" },
@@ -115,7 +115,7 @@ function makeClient(o: Opts = {}) {
         },
         then(res: any, rej?: any) {
           const e = err();
-          return Promise.resolve(e ? { data: null, error: e } : { data: apply(rowsFor()), error: null }).then(res, rej);
+          return Promise.resolve(e ? { data: null, error: e } : { data: apply(rowsFor()), error: null, count: apply(rowsFor()).length }).then(res, rej);
         },
       },
       { get: (t: any, p: string) => (p in t ? t[p] : () => proxy) },
@@ -125,19 +125,16 @@ function makeClient(o: Opts = {}) {
   return { from, _reads: reads };
 }
 
-describe("the Pulse's friend-nearby signal can fire at all", () => {
-  it("a crewmate 300 m away PRODUCES an observation (red before the fix: 0)", async () => {
+describe("the Pulse's friend-nearby signal is judged from the viewer's own position", () => {
+  // D42-6: no crew sharing level permits an exact point, so the crew map gives the Pulse nothing to measure to. Owner
+  // decision of 2026-12-22: the "crewmate nearby" hint stays off. The source has to say why it is empty.
+  it("a crewmate 300 m away who shares an area gives no distance, and the source says so instead of a bare zero", async () => {
     const sc = makeClient();
     const r = await readCrewPresenceForPulse(sc as any, TRIP, VIEWER, NOW);
-    assert.equal(
-      r.source.observations, 1,
-      `the whole §16 signal was permanently inert; got ${JSON.stringify(r.source)}`,
-    );
     assert.ok(r.viewerPoint, "the viewer's own position must be resolved");
-    const obs = r.observations.get(MATE);
-    assert.ok(obs && obs.length === 1, "the crewmate must be the observed party");
-    assert.equal(obs![0].value.userId, MATE);
-    assert.ok(obs![0].value.distanceBand, "a band must be assigned");
+    assert.equal(r.observations.size, 0);
+    assert.deepEqual(r.source, { name: "crew_presence", status: "ok", observations: 0,
+      detail: "crew shares carry an area only; distance to crew cannot be judged" });
   });
 
   it("reads the viewer's OWN rows rather than expecting them in the crew map", async () => {

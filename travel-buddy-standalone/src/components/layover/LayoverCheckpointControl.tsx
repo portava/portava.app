@@ -18,18 +18,19 @@
  * Inside, the server's own `available: false` is honoured the same way.
  *
  * A failed read is a failure with a retry, never "you have reported nothing".
- * A failed report keeps its operation id, so the retry is the same report.
+ * A failed report keeps its operation id for two minutes, so the retry is the same report (`reportFor`).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { lay, press } from './layoverKit.tsx';
 import {
   getLayoverCheckpoints,
   reportLayoverCheckpoint,
   type LayoverCheckpointsRead,
   type TravellerCheckpointType,
 } from '../../services/layover.ts';
-import { fmtClock } from './layoverFormat.ts';
+import { fmtClock, inOnePiece, inSentences } from './layoverFormat.ts';
 
 /** 'on' only when the overview says 2992's gate is not off. Absent = unknown = hidden. */
 export function checkpointCapability(overview: { persisted?: { state?: string; reason?: string } | null }): 'on' | 'off' | 'unknown' {
@@ -43,6 +44,18 @@ function newOperationId(): string {
   return `cp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export type KeptReport = { type: TravellerCheckpointType; id: string; at: number } | null;
+const SAME_REPORT_MS = 2 * 60_000;
+/**
+ * The report that this press makes. One without an answer keeps its id for a short time: tried again it is the same
+ * report, and the server keeps one row. Later it is a new one. The person may have been out again since and have shared
+ * a place with the crew, and only a report made after that ends the share.
+ */
+export function reportFor(kept: KeptReport, type: TravellerCheckpointType): NonNullable<KeptReport> {
+  const now = Date.now();
+  return kept?.type === type && Math.abs(now - kept.at) < SAME_REPORT_MS ? kept : { type, id: newOperationId(), at: now };
+}
+
 const LABEL: Record<TravellerCheckpointType, string> = {
   LANDSIDE_EXIT: "I've left the airport",
   AIRPORT_REENTRY: "I'm back at the airport",
@@ -52,59 +65,61 @@ interface Props {
   sessionId: string;
   /** A layover that has ended takes no reports (the server refuses them too). */
   canReport: boolean;
-  timezone: string | null;
+  timezone: string | null; /** When the server says that they came back, or null. It can change without a report from here: by the return timer, or on another phone. */ backSince?: string | null;
+  /** A report was stored. What the page says of the layover, and the alerts it keeps on the phone, follow it. */
+  onReported?: (type: TravellerCheckpointType) => void; /** A report was not stored: whatever stands above must not read as if it had been. `unsure`: no answer came. */ onNotSaved?: (type: TravellerCheckpointType, unsure: boolean) => void;
 }
 
-export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Props) {
+export function LayoverCheckpointControl({ sessionId, canReport, timezone, backSince = null, onReported, onNotSaved }: Props) {
   const [read, setRead] = useState<LayoverCheckpointsRead | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const pendingOp = useRef<{ type: TravellerCheckpointType; id: string } | null>(null);
-  const ticket = useRef(0);
+  const pendingOp = useRef<KeptReport>(null);
+  const ticket = useRef(0), told = useRef(backSince), here = useRef<boolean | null>(null); // what the server last said of them: with the page, and with the check-ins
 
   const load = useCallback(async () => {
     const mine = ++ticket.current;
     const r = await getLayoverCheckpoints(sessionId);
-    if (mine === ticket.current) setRead(r);
+    if (mine === ticket.current) { here.current = r.ok && r.available ? r.airportPresence === 'airside' : null; setRead(r); }
   }, [sessionId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load]); useEffect(() => { if (told.current !== backSince) { told.current = backSince; if (here.current !== (backSince !== null)) void load(); } }, [backSince, load]);
 
   const report = useCallback(async (type: TravellerCheckpointType) => {
-    // Same tap retried → same operation id → same row on the server.
-    if (!pendingOp.current || pendingOp.current.type !== type) pendingOp.current = { type, id: newOperationId() };
+    pendingOp.current = reportFor(pendingOp.current, type);
     setBusy(true);
     setNotice(null);
     try {
       const r = await reportLayoverCheckpoint(sessionId, type, pendingOp.current.id);
       if (r.ok) {
         pendingOp.current = null;
+        onReported?.(type);
         await load();
       } else {
-        setNotice(r.message);
+        setNotice(r.reason === 'unreachable' ? 'We could not reach Rumazi, so we do not know whether this was saved. Please try again.' : inSentences(r.message)); onNotSaved?.(type, r.reason === 'unreachable');
       }
     } finally {
       setBusy(false);
     }
-  }, [sessionId, load]);
+  }, [sessionId, load, onReported, onNotSaved]);
 
   if (!read) {
-    return <ActivityIndicator size="small" color={color.mute} testID="layover-checkpoints-loading" />;
+    return <ActivityIndicator size="small" color={brand.ink} testID="layover-checkpoints-loading" />;
   }
   if (read.ok && !read.available) return null;
   if (!read.ok) {
     return (
       <View style={styles.box} testID="layover-checkpoints-unavailable">
         <Text style={styles.body}>{read.message}</Text>
-        <Pressable onPress={() => void load()} accessibilityRole="button" testID="layover-checkpoints-retry">
-          <Text style={styles.link}>Try again</Text>
+        <Pressable onPress={() => void load()} accessibilityRole="button" testID="layover-checkpoints-retry" style={press(lay.button, lay.start)}>
+          <Text style={lay.buttonText}>Try again</Text>
         </Pressable>
       </View>
     );
   }
 
   const latest = read.checkpoints[0] ?? null;
-  const at = latest ? fmtClock(latest.observedAt, timezone ?? undefined) : null;
+  const at = latest ? inOnePiece(fmtClock(latest.observedAt, timezone ?? undefined)) : null;
   const status = read.airportPresence === 'landside'
     ? `You told us you left the airport at ${at}.`
     : read.airportPresence === 'airside'
@@ -117,28 +132,24 @@ export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Pro
       <Text style={styles.body} testID="layover-checkpoints-status">{status}</Text>
       {canReport ? (
         <Pressable
-          style={[styles.btn, busy && styles.btnBusy]}
+          style={press(lay.button, busy && lay.off)}
           onPress={() => void report(next)}
           disabled={busy}
           accessibilityRole="button"
           testID={`layover-checkpoint-${next === 'LANDSIDE_EXIT' ? 'left' : 'back'}`}
         >
-          <Text style={styles.btnText}>{busy ? 'Saving…' : LABEL[next]}</Text>
+          <Text style={lay.buttonText}>{busy ? 'Saving…' : LABEL[next]}</Text>
         </Pressable>
       ) : null}
-      <Text style={styles.hint}>This does not change your return time.</Text>
+      {canReport ? <Text style={styles.hint}>This does not change your return time.</Text> : null}
       {notice ? <Text style={styles.notice} testID="layover-checkpoint-notice">{notice}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  box:     { marginTop: space.sm, gap: space.xs, backgroundColor: color.paper, borderRadius: radius.md, padding: space.md },
-  body:    { ...t.small, color: color.ink },
-  hint:    { ...t.stamp, color: color.faint },
-  link:    { ...t.small, color: color.signal },
-  notice:  { ...t.small, color: color.warn },
-  btn:     { alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: color.deep },
-  btnBusy: { opacity: 0.5 },
-  btnText: { ...t.bodyStrong, color: color.paper },
+  box:     { ...lay.inset, gap: 12 },
+  body:    lay.body,
+  hint:    lay.quiet,
+  notice:  lay.warn,
 });

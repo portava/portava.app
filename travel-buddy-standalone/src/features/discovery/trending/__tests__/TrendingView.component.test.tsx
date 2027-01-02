@@ -4,9 +4,18 @@
  * in words; none is drawn as "nothing is trending"; rows carry no number.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
 import { TrendingView } from '../TrendingView.tsx';
 import { DiscoveryExploreLinks, exploreHref } from '../../DiscoveryExploreLinks.tsx';
+
+import { noteDiscoveryViewer } from '../../../../services/discoveryViewerScope.ts';
+import { _resetHiddenChoices, hideChoice, showAgain } from '../../../../services/hiddenChoices.ts';
+import { patchCompassPreferences } from '../../../../services/compass.ts';
+
+jest.mock('../../../../services/compass.ts', () => ({ ...jest.requireActual('../../../../services/compass.ts'), patchCompassPreferences: jest.fn() }));
+jest.mock('../../../../services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../../services/messagingOwnerRequest.ts'), captureMessagingOwnerRequest: () => ({ ownerId: 'me', sessionId: 's', isCurrent: () => true }),
+}));
 
 const reason = { code: 'gaining_independent_groups', text: 'More separate groups are visiting than before.' };
 const list = (over: Record<string, unknown> = {}) => ({
@@ -76,3 +85,49 @@ it('the Discovery tab links carry the city into both screens', async () => {
 jest.mock('../../../../context/FeatureFlagsContext', () => ({
   useFeatureFlags: () => ({ isEnabled: (k: string) => k === 'discovery_trending_api_enabled' || k === 'discovery_trend_lists_enabled', loading: false }),
 }));
+
+it('drops an in-flight personalized result when the viewer changes', async()=>{
+  noteDiscoveryViewer('u:first');
+  let finish!: (v: unknown)=>void;
+  const load=jest.fn().mockResolvedValueOnce(list()).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}))
+    .mockResolvedValueOnce({state:'off'});
+  await render(<TrendingView initialDestination="Lisbon" onNavigate={()=>{}} load={load} loadPlaceName={placeName}/>);
+  await screen.findByText('Time Out Market');
+  await fireEvent.press(screen.getByText('For you'));
+  await act(()=>noteDiscoveryViewer('u:second'));
+  await act(()=>finish(list({action:'for-you',basis:'affinity'})));
+  expect(await screen.findByText("Trending isn't available yet.")).toBeTruthy();
+  expect(screen.queryByText('Time Out Market')).toBeNull();
+});
+
+describe('the ⋯ menu of a place', () => {
+  const feedback = { category: 'nightlife', hashtags: [] };
+  const show = async (places: unknown[]) => render(<TrendingView initialDestination="Lisbon" onNavigate={jest.fn()} load={jest.fn().mockResolvedValue(list({ places }))} loadPlaceName={placeName} />);
+  beforeEach(() => { noteDiscoveryViewer('u:me'); _resetHiddenChoices(); (patchCompassPreferences as jest.Mock).mockReset().mockResolvedValue({ ok: true }); });
+
+  it('hides its category at once, saves it, leaves the others, and brings it back', async () => {
+    await show([{ placeId: 'p1', state: 'trending', reason, feedback }, { placeId: 'p2', state: 'trending', reason, feedback: { category: 'food', hashtags: [] } }]);
+    await waitFor(() => screen.getByTestId('trending-place-p1'));
+    await fireEvent.press(screen.getAllByLabelText('Hide this category')[0]);
+    await fireEvent.press(await screen.findByText(/^Hide this category \(/));
+    await waitFor(() => expect(screen.queryByTestId('trending-place-p1')).toBeNull());
+    expect(screen.getByTestId('trending-place-p2')).toBeTruthy();
+    expect(patchCompassPreferences).toHaveBeenCalledWith({ list_changes: { hidden_categories: { add: ['nightlife'] } } }, expect.anything());
+    await act(async () => { showAgain('category', 'nightlife'); });
+    expect(screen.getByTestId('trending-place-p1')).toBeTruthy();
+  });
+
+  it('says it when all of them are hidden, and never "nothing is gaining"', async () => {
+    await show([{ placeId: 'p1', state: 'trending', reason, feedback }]);
+    await waitFor(() => screen.getByTestId('trending-place-p1'));
+    await act(async () => { await hideChoice('category', 'nightlife'); });
+    expect(screen.getByTestId('trending-all-hidden')).toBeTruthy();
+    expect(screen.queryByTestId('trending-empty')).toBeNull();
+  });
+
+  it('is not there for a server that sends no category', async () => {
+    await show([{ placeId: 'p1', state: 'trending', reason }]);
+    await waitFor(() => screen.getByTestId('trending-place-p1'));
+    expect(screen.queryByLabelText('Hide this category')).toBeNull();
+  });
+});

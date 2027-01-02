@@ -33,7 +33,7 @@ import {
   whyShownLines,
   type LivePlaceContext,
   type LivePlaceDetail,
-} from '../livePlaceModel.ts';
+} from '../livePlaceModel.ts'; import { compassQuestionAbout } from '../../../../types/mapTypes.ts';
 
 const NOW = Date.parse('2026-08-31T12:00:00.000Z');
 const ago = (mins: number) => new Date(NOW - mins * 60_000).toISOString();
@@ -236,6 +236,21 @@ describe('no fabricated defaults', () => {
       'navigate',
       'save',
     ]);
+  });
+
+  it('asks Compass about a public place or gem by its name, and about nothing else', () => {
+    const about = (kind: MapObject['kind'], title = 'Lab Coffee', payload?: object) => compassQuestionAbout(bareObject({ kind, title, payload } as Partial<MapObject>));
+    assert.equal(about('place'), 'What can you tell me about Lab Coffee, and is it a good fit for me?');
+    assert.match(about('hidden_gem', 'Lab Spring', { city: 'Hue' })!, /about Lab Spring in Hue,/);
+    for (const kind of ['event', 'saved_place', 'personal_city', 'crew_member', 'memory'] as const) assert.equal(about(kind), null, kind);
+    assert.equal(about('place', '  '), null);
+  });
+
+  it('offers no way to a point that is known only as an area, and still offers the rest', () => {
+    const interaction = { actions: ['save' as const, 'navigate' as const, 'meet_here' as const, 'ask_compass' as const] };
+    const offered = (privacyClass: 'approximate' | 'place_level') => new Set(orderedActions(bareObject({ privacyClass, interaction })));
+    assert.deepEqual(offered('place_level'), new Set(interaction.actions));
+    assert.deepEqual(offered('approximate'), new Set(['save', 'ask_compass']));
   });
 
   it('drops an empty provenance envelope rather than showing an empty Why?', () => {

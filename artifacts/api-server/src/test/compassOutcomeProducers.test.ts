@@ -5,9 +5,9 @@
  * The row's evidence said "seven of the eight recordable stages have no
  * producer anywhere in the tree". That was true when written and is false at
  * this head: every stage is emitted by a route through `linkOutcomeSignal`
- * (or, for `viewed`, also by the client-facing POST). This suite PINS the
- * producers by scanning the route sources, so a stage cannot silently lose
- * its producer again — and it names the two anchor caveats rather than hiding
+ * (or, for `viewed`, also by the client-facing POST). This suite checks
+ * route calls only. Place saves require the mounted CompassPicksSection button
+ * and API lineage suites too. Two other anchors deserve explicit coverage in
  * them: `invited` anchors on the recipient's profile id and `stayed` on a
  * trip/postcard id, which only link when Compass served THOSE ids.
  *
@@ -41,7 +41,7 @@ function producers(): Array<{ file: string; stage: string }> {
   return out;
 }
 
-describe("CPH-14 — every recordable stage has a producer", () => {
+describe("CPH-14 — route calls cover every recordable stage", () => {
   const found = producers();
 
   it("finds the route producers at all (vacuity guard)", () => {
@@ -57,7 +57,7 @@ describe("CPH-14 — every recordable stage has a producer", () => {
   });
 
   for (const stage of OUTCOME_STAGES as readonly OutcomeStage[]) {
-    it(`${stage} has a literal producer in routes/ (or the rank funnel derives it)`, () => {
+    it(`${stage} has a literal call in routes/ (or the rank funnel derives it)`, () => {
       const derivable = stage === "viewed" || stage === "saved" || stage === "went";
       const has = found.some((p) => p.stage === stage) || (derivable && found.some((p) => p.stage === "<derived>"));
       assert.ok(has, `no producer emits "${stage}"; producers seen: ${JSON.stringify(found)}`);

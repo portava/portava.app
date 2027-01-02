@@ -1313,7 +1313,7 @@ it("sweep does NOT evict a hard-deleted city — the on-request probe handles ro
     // Reset the sweep counter and run a second sweep against the now-empty store.
     // The second pass must return zero rows, confirming the first sweep cleaned up.
     sweepQueryCount = 0;
-    let secondSweepTombstoneRows: unknown[] | null = null;
+    const secondSweep: { tombstones?: unknown[] } = {};
     const verificationClient: SupabaseClient = {
       from(_table: string) {
         const chain: any = {
@@ -1327,8 +1327,8 @@ it("sweep does NOT evict a hard-deleted city — the on-request probe handles ro
               resolve({ data: [], error: null }); // pass 1
             } else {
               // Pass 2: return whatever the tombstoneStore now holds.
-              secondSweepTombstoneRows = Array.from(tombstoneStore.values());
-              resolve({ data: secondSweepTombstoneRows, error: null });
+              secondSweep.tombstones = Array.from(tombstoneStore.values());
+              resolve({ data: secondSweep.tombstones, error: null });
             }
           },
         };
@@ -1340,7 +1340,7 @@ it("sweep does NOT evict a hard-deleted city — the on-request probe handles ro
     await _runCorrectionSweepForTests();
 
     assert.equal(
-      secondSweepTombstoneRows?.length ?? -1,
+      secondSweep.tombstones?.length ?? -1,
       0,
       "a follow-up sweep query finds zero tombstoned rows — rows are gone from the DB after the first sweep",
     );
@@ -3209,7 +3209,7 @@ it("sweep does NOT evict a hard-deleted city — the on-request probe handles ro
               resolve({ data: [], error: null });
             } else {
               // Pass 2 — throw to simulate the DB being unreachable.
-              throw new Error("pass2_connection_refused");
+              throw Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:5432"), { code: "ECONNREFUSED" });
             }
           },
         };
@@ -3234,8 +3234,8 @@ it("sweep does NOT evict a hard-deleted city — the on-request probe handles ro
 
     const pass2ErrorEvents = parsed.filter((o) => o?.event === "stamp.country_geocode.sweep_pass2_error");
     assert.equal(pass2ErrorEvents.length, 1, "sweep_pass2_error event logged exactly once");
-    assert.equal(pass2ErrorEvents[0].error, "pass2_connection_refused",
-      "sweep_pass2_error carries the thrown error message");
+    assert.equal(pass2ErrorEvents[0].error, "ECONNREFUSED",
+      "sweep_pass2_error carries the thrown error's code, not its text");
 
     // Pass 1 succeeded — no pass1 error event.
     const pass1ErrorEvents = parsed.filter((o) => o?.event === "stamp.country_geocode.sweep_pass1_error");
@@ -4817,7 +4817,7 @@ describe("optimistic correctionCheckedAt bump vs. mid-probe eviction", () => {
     //     while the probe is in flight.
     let probeCalls = 0;
     let readCalls = 0;
-    let releaseProbe: (() => void) | null = null;
+    const probe: { release?: () => void } = {};
     const liveRow = { country: "Germany", country_code: "DE", corrected_at: null, deleted_at: null };
     _setGeocodeDbClientForTests({
       from(table: string) {
@@ -4835,7 +4835,7 @@ describe("optimistic correctionCheckedAt bump vs. mid-probe eviction", () => {
             }
             probeCalls++;
             return new Promise((res) => {
-              releaseProbe = () => res({ data: { corrected_at: null, deleted_at: null }, error: null });
+              probe.release = () => res({ data: { corrected_at: null, deleted_at: null }, error: null });
             });
           },
           upsert() { return Promise.resolve({ error: null }); },
@@ -4856,7 +4856,7 @@ describe("optimistic correctionCheckedAt bump vs. mid-probe eviction", () => {
     const raced = geocodeCityCountry("Berlin");
 
     // Wait until the probe's maybeSingle has actually been entered.
-    while (releaseProbe === null) {
+    while (!probe.release) {
       await new Promise((r) => setImmediate(r));
     }
     assert.equal(probeCalls, 1, "probe is in flight");
@@ -4873,7 +4873,7 @@ describe("optimistic correctionCheckedAt bump vs. mid-probe eviction", () => {
 
     // Let the probe finish — row is live and uncorrected, so the raced call
     // returns its (pre-eviction) cached result.
-    releaseProbe!();
+    probe.release();
     const racedResult = await raced;
     assert.equal(racedResult?.countryCode, "DE", "raced call still returns DE");
     // The probe must NOT have resurrected the evicted entry.

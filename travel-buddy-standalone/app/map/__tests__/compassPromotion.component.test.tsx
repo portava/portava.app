@@ -193,9 +193,9 @@ jest.mock('../../../src/hooks/useMapEntities', () => ({
 // ── Shared test data ──────────────────────────────────────────────────────────
 
 /**
- * One Compass answer. `kind` is left off the payload so toMapObjects defaults to
- * `place` — the kind whose default rung (relevant_place, 40) is BELOW the
- * Compass rung (70), which is what makes the demotion observable.
+ * One Compass answer, a `place` as AskCompassBar projects it. The default rung
+ * of that kind (relevant_place, 40) is BELOW the Compass rung (70), which is
+ * what makes the demotion observable.
  */
 const COMPASS_ENTITIES: MapEntity[] = [
   {
@@ -203,7 +203,10 @@ const COMPASS_ENTITIES: MapEntity[] = [
     type: 'places',
     lat: 14.5995,
     lng: 120.9842,
-    payload: { title: 'Rooftop cafe' },
+    payload: {
+      id: 'place:cafe-1', kind: 'place', title: 'Rooftop cafe', geometry: { type: 'Point', coordinates: [120.9842, 14.5995] },
+      privacyClass: 'place_level', renderingPriority: 40,
+    },
   } as unknown as MapEntity,
 ];
 

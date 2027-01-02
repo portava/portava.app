@@ -35,7 +35,7 @@ describe("resolveCanonicalPlaceImage", () => {
     assert.equal(resolveCanonicalPlaceImage(place, refs), null);
   });
 
-  it("tier 1: returns verified Portava image_url first", () => {
+  it("tier 1: returns verified Rumazi image_url first", () => {
     const refs: PlaceImageRef[] = [
       { provider: "fsq", photo_url: "https://fsq.example.com/photo.jpg" },
       { provider: "portava", image_url: "https://portava.example.com/verified.jpg", verified: true },
@@ -47,7 +47,7 @@ describe("resolveCanonicalPlaceImage", () => {
     );
   });
 
-  it("tier 1: skips unverified Portava image", () => {
+  it("tier 1: skips unverified Rumazi image", () => {
     const refs: PlaceImageRef[] = [
       { provider: "portava", image_url: "https://portava.example.com/unverified.jpg", verified: false },
       { provider: "fsq", photo_url: "https://fsq.example.com/photo.jpg" },
@@ -58,7 +58,7 @@ describe("resolveCanonicalPlaceImage", () => {
     );
   });
 
-  it("tier 2: falls back to provider photo_url when no verified Portava image", () => {
+  it("tier 2: falls back to provider photo_url when no verified Rumazi image", () => {
     const refs: PlaceImageRef[] = [
       { provider: "portava", image_url: null, verified: false },
       { provider: "fsq", photo_url: "https://fsq.example.com/photo.jpg" },
@@ -112,6 +112,11 @@ describe("resolveCanonicalPlaceImage", () => {
 // ── toCanonicalPlace ──────────────────────────────────────────────────────────
 
 describe("toCanonicalPlace", () => {
+  it("never calls a place active that nobody has confirmed, also not for an older app", () => {
+    // An app from before this word answers "Place not available". "active" would say more than anybody knows.
+    assert.equal(toCanonicalPlace({ id: "p", name: "P", status: "unverified" }, []).status, "unverified");
+  });
+
   const PLACE_ID = "place-abc-123";
 
   const richFsqPlace = {
@@ -161,7 +166,7 @@ describe("toCanonicalPlace", () => {
     },
     {
       provider: "portava",
-      attribution: "Portava",
+      attribution: "Rumazi",
       image_url: "https://portava.example.com/main.jpg",
       verified: true,
     },
@@ -224,7 +229,7 @@ describe("toCanonicalPlace", () => {
     assert.deepEqual(cp.amenities, ["wifi", "outdoor_seating"]);
   });
 
-  it("sets headerImageUrl via resolveCanonicalPlaceImage (Portava wins)", () => {
+  it("sets headerImageUrl via resolveCanonicalPlaceImage (Rumazi wins)", () => {
     const cp = toCanonicalPlace(richFsqPlace, refs);
     assert.equal(cp.headerImageUrl, "https://portava.example.com/main.jpg");
   });
@@ -241,7 +246,7 @@ describe("toCanonicalPlace", () => {
   it("deduplicates and collects attribution from refs", () => {
     const cp = toCanonicalPlace(richFsqPlace, refs);
     assert.ok(cp.attribution.includes("Powered by Foursquare"));
-    assert.ok(cp.attribution.includes("Portava"));
+    assert.ok(cp.attribution.includes("Rumazi"));
   });
 
   it("collects sources from refs", () => {
@@ -332,7 +337,7 @@ import {
   isLandmark,
   normalizeLandmarkName,
   LANDMARK_CATEGORY_FAMILIES,
-  type PlaceLike,
+
 } from "../lib/places/placeResolve.js";
 import { resolveHeaderImage } from "../lib/visuals/priority.js";
 

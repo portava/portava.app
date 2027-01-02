@@ -187,6 +187,13 @@ describe("yearbook explainability", () => {
     assert.equal(journeyKeys[0], `journey:${T_VN}`);
   });
 
+  it("names a companion as they show themselves: by name, or by @handle", async () => {
+    for (const [shows, line] of [[true, "Travelled with Ana"], [false, "Travelled with @ana"]] as const) {
+      const yb = await buildYearbook(seed({ profile_privacy_settings: [{ user_id: FRIEND, show_real_name: shows }] }), OWNER, ownerPerms());
+      assert.ok(lineByKey(yb, 2025, `journey:${T_VN}`)!.evidence.includes(line), line);
+    }
+  });
+
   it("attributes each stamp milestone to the exact stamp that crossed it", async () => {
     const yb = await buildYearbook(seed(), OWNER, ownerPerms());
     const first = lineByKey(yb, 2024, "stamps-total:1");

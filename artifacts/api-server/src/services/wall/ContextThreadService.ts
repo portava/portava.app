@@ -17,8 +17,8 @@
  *                       a disclosure-safe signal (they publicly posted about being
  *                       there). Exact person location is NEVER inferred (spec §23).
  *   hidden_gem       → hidden_gems + lib/hiddenGemState derivation, behind the
- *                       gem's disclosure policy (protected / reveal-after-acceptance
- *                       gems are suppressed unless the viewer is authorized, §20).
+ *                       gem's disclosure policy (only a gem that is public in
+ *                       sensitivity and visibility is named under a post, §20).
  *   buddy            → rent_buddy_profiles availability at CITY granularity only —
  *                       never a precise Buddy coordinate (spec §19). Behind BOTH
  *                       wall_rab_integration_enabled AND the RAB master
@@ -50,10 +50,10 @@ import {
   promotionLabelFor,
 } from "../../lib/wallProjection.js";
 import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
-import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js";
+import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { isRentBuddyMasterEnabled } from "./wallRabGate.js";
-import { logger } from "../../lib/logger.js";
+import { logger } from "../../lib/logger.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js"; import { keepFor, recommendedBuddy, recommendedGem, type AskedFor } from "../../lib/recommendationChoices.js";
 
 // ── Policy (spec §9 thresholds) ──────────────────────────────────────────────
 
@@ -231,7 +231,7 @@ export function selectContextThread(
 // ── Viewer context ────────────────────────────────────────────────────────────
 
 export interface ContextThreadViewerContext {
-  viewerId: string;
+  viewerId: string; /** The viewer's Compass choices: a thread about a gem or a Buddy is a suggestion. */ asked?: AskedFor;
   followedCreatorIds?: Set<string>;
   viewerTripIds?: Set<string>;
   currentCity?: string | null;
@@ -493,9 +493,9 @@ async function readSocialPresenceCandidate(
   const now = viewer.now ?? new Date();
   try {
     const cutoff = new Date(now.getTime() - SOCIAL_PRESENCE_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    const { data, error } = await sc
+    const { data, error } = await readByIds([...followed].slice(0, 500), (authors) => sc
       .from("posts")
-      .select("author_id, created_at, location_privacy_mode, post_status, published_at") // census-media MD79: published_at, the released place window; census-media §43: the owner's mode (and the release state it reads), so a post whose place mapPublicPost withholds is not counted AT this place
+      .select("id, author_id, created_at, location_privacy_mode, post_status, published_at, pulse_geo_tags(location_visibility, hotel_blur_applied)") // census-media MD79: published_at, the released place window; census-media §43: the owner's mode (and the release state it reads), so a post whose place mapPublicPost withholds is not counted AT this place
       .eq("canonical_place_id", place.placeId)
       .eq("visibility", "public")
       .eq("status", "active")
@@ -504,13 +504,13 @@ async function readSocialPresenceCandidate(
       // the author's presence at the place stays hidden until they have left.
       // Counting it here would surface that presence through the thread.
       .eq("post_status", "published")
-      .in("author_id", [...followed].slice(0, 500))
+      .in("author_id", authors)
       .gte("created_at", cutoff)
-      .limit(200);
+      .limit(200));
     if (error || !Array.isArray(data)) return null;
     const distinct = new Set<string>();
     let newestMs = 0;
-    for (const row of data as any[]) {
+    for (const row of await withPlaceWords<any>(sc, data as any[], viewer.viewerId, { settings: data.length ? settingsOfFollowed(sc, followed) : undefined })) {
       const a = String(row.author_id ?? "");
       // Exclude the viewer's own posts from "people you follow".
       if (!a || a === viewer.viewerId || postPlaceWithheld(row)) continue; // census-media §43: a post whose owner withheld its place does not place its author here (the viewer's own posts were never counted)
@@ -559,13 +559,13 @@ async function readSocialPresenceCandidate(
   }
 }
 
-/** Gem sensitivity levels whose CONTEXT must not be disclosed to an
- *  unauthorized viewer (spec §20/§23). Public/approximate gems may show a coarse
- *  thread; protected / reveal-after-acceptance gems may not. */
-const PROTECTED_GEM_SENSITIVITY: ReadonlySet<string> = new Set([
-  "protected",
-  "reveal_after_acceptance",
-]);
+// Which gems may have a thread (spec §20/§23): only those public in sensitivity
+// AND visibility. The thread stands under a post and its action opens the post's
+// exact place, so "a Hidden Gem" there says that THIS place is the gem. For an
+// approximate or reveal-after-* gem that is more than its own page tells, and the
+// gem list of the town supplies the name. The rule is mayDiscloseGemIdentity for
+// a stranger, the one the media screens use; it is asked in the query and again
+// on the row, where a missing value counts as not public.
 
 const GEM_STATE_PHRASE: Record<string, string> = {
   recently_confirmed: "Hidden Gem · recently confirmed",
@@ -579,9 +579,9 @@ const GEM_STATE_PHRASE: Record<string, string> = {
 /**
  * hidden_gem — the object's place is a Hidden Gem. Derives the semantic state +
  * confidence from the canonical hiddenGemState layer, and applies the gem's
- * DISCLOSURE POLICY: a protected / reveal-after-acceptance gem produces a
- * candidate whose gate flag `sensitiveDisclosure` is set, so the §9 gate
- * suppresses it for an unauthorized viewer. Gem exposure is never optimized for
+ * DISCLOSURE POLICY: the query takes public gems only, and a row that is not
+ * public all the same produces a candidate whose gate flag `sensitiveDisclosure`
+ * is set, so the §9 gate suppresses it. Gem exposure is never optimized for
  * virality (spec §20): utility is capped and popularity is not a confidence
  * input (enforced inside hiddenGemState).
  */
@@ -602,15 +602,15 @@ async function readHiddenGemCandidate(
       // this branch has never produced a candidate in production. The columns
       // below are each verified present in the live schema.
       .select(
-        "id, sensitivity_level, verification_level, status, crowd_level, " +
+        "id, name, category, vibe_tags, price_range, submitted_by, moderation_status, sensitivity_level, visibility, verification_level, status, crowd_level, " +
           "save_count, visit_count, updated_at, canonical_place_id, " +
           "latitude, longitude, approx_latitude, approx_longitude, image_url",
       )
       .eq("canonical_place_id", place.placeId)
-      .eq("status", "active")
+      .eq("status", "active").eq("visibility", "public").eq("sensitivity_level", "public")
       .limit(1)
       .maybeSingle();
-    if (error || !data) return null;
+    if (error || !data || (await keepFor(viewer.asked, [data as any], recommendedGem)).length === 0) return null;
     const row = data as any;
 
     // Confirmations are an AGGREGATE, not a column: deriveGemProjection folds
@@ -633,8 +633,8 @@ async function readHiddenGemCandidate(
     const state = projection.gemState;
     const confidence = projection.gemConfidence.score;
 
-    const sensitivity = String(row.sensitivity_level ?? "public");
-    const sensitiveDisclosure = PROTECTED_GEM_SENSITIVITY.has(sensitivity);
+    // Named to a stranger, whoever is reading: the thread is about the place.
+    const sensitiveDisclosure = !mayDiscloseGemIdentity(row, null);
 
     const label = GEM_STATE_PHRASE[state] ?? "Hidden Gem";
     const action: WallAction = {
@@ -700,17 +700,17 @@ async function readBuddyCandidate(
   if (!place?.city || !sc) return null;
   if (!(await isRentBuddyMasterEnabled(sc))) return null;
   try {
-    const { data, error } = await sc
+    const { data, error } = await whereAvailableNow(sc
       .from("rent_buddy_profiles")
-      .select("id, categories")
+      .select("id, user_id, categories")
       .eq("status", "active")
-      .eq("admin_status", "active")
-      .eq("available_now", true)
+      .eq("admin_status", "active"))
+      // while the time that the Buddy chose runs
       .eq("city", place.city)
-      .limit(10);
-    if (error || !Array.isArray(data) || data.length === 0) return null;
+      .limit(10 * 5); // ten are used, once those who do not want to be recommended are out
+    const buddies = error || !Array.isArray(data) ? [] : (await onlySuggestable(sc, "", await keepFor(viewer.asked, data as any[], recommendedBuddy), (one) => ({ type: "buddy", personId: one.user_id }))).slice(0, 10); if (buddies.length === 0) return null;
     let nightlife = false;
-    for (const row of data as any[]) {
+    for (const row of buddies) {
       const cats: string[] = Array.isArray(row.categories) ? row.categories : [];
       if (cats.includes("nightlife")) nightlife = true;
     }
@@ -1140,8 +1140,18 @@ export const _internal = {
   readMemoryCandidate,
   readCompassCandidate,
   buildCompassClusterCandidate,
-  PROTECTED_GEM_SENSITIVITY,
 };
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceWithheld } from "../../lib/postSchemas.js";
+import { postPlaceWithheld } from "../../lib/postSchemas.js"; import { readPlaceSettings, withPlaceWords } from "../../lib/postPlaceWordRead.js";
+/** One read for a page: every item on it asks about the same people (the follow set is loaded anew for each request). */
+const followedSettings = new WeakMap<ReadonlySet<string>, ReturnType<typeof readPlaceSettings>>();
+function settingsOfFollowed(sc: any, followed: ReadonlySet<string>): ReturnType<typeof readPlaceSettings> {
+  const known = followedSettings.get(followed) ?? readPlaceSettings(sc, [...followed].slice(0, 500));
+  followedSettings.set(followed, known);
+  return known;
+}
+
+import { readByIds } from "../../lib/idParts.js";
+
+import { whereAvailableNow } from "../../lib/buddyAvailableNow.js";

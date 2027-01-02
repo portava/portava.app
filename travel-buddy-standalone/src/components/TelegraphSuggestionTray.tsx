@@ -2,8 +2,8 @@
  * TelegraphSuggestionTray — collapsible tray above the chat composer.
  *
  * - Fetches suggestions on mount and whenever a new message is sent.
- * - Loads cached suggestions from AsyncStorage on mount so they survive restarts.
- * - Shows a subtle "From earlier" label while serving cached suggestions.
+ * - Restores active suggestions from the server after focus and app restarts.
+ * - Never displays a cached card without current permission.
  * - Renders 1–2 TelegraphChatCard components.
  * - When 3+ suggestions span 2+ categories, shows dynamic filter chips so the
  *   user can narrow the tray in-place (category facet; OR within the facet).
@@ -14,7 +14,8 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { View, Text, StyleSheet, Animated, ScrollView, Pressable } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Clock } from 'lucide-react-native';
-import { space, radius, type as t, icon } from '../theme/tokens.ts';
+import { icon } from '../theme/tokens.ts';
+import { pressedLook, say } from '../features/telegraph/ui/look.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { TelegraphChatCard } from './TelegraphChatCard.tsx';
 import {
@@ -25,10 +26,13 @@ import {
   startTimePoll,
   type TelegraphSuggestion,
 } from '../services/telegraphChat.ts';
-import { resolveTelegraphCacheKey } from '../services/telegraphSuggestionCache.ts';
+import { scopedTelegraphCacheKey, sweepTelegraphCache, telegraphCacheKey, TELEGRAPH_CACHE_TTL_MS } from '../services/telegraphSuggestionCache.ts';
+import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import type { PortavaTripIntent } from '../features/telegraph/composer/portavaTripPickerApi.ts';
 
 const MAX_CACHED = 10;
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Show the filter chip row only once there are enough cards to be worth narrowing. */
 const MIN_SUGGESTIONS_FOR_FILTERS = 3;
@@ -54,86 +58,57 @@ function labelFor(category: string): string {
   );
 }
 
-interface CacheEntry {
-  suggestions: TelegraphSuggestion[];
-  savedAt: number;
-}
+// Leaving or deleting a thread must outlast a cache write already in flight.
+let cacheClears = 0;
 
-async function readCache(
-  threadId: string,
-  tripEndDate?: string | null,
-): Promise<TelegraphSuggestion[] | null> {
+// A cache hit can label a reauthorized card, never supply the contents.
+// Purge unowned plaintext even when account-scoped storage is switched off.
+async function rememberCards(visit: PortavaTripIntent, cards: TelegraphSuggestion[], tripEndDate?: string | null) {
+  const clears = cacheClears;
+  const legacy = telegraphCacheKey(visit.threadId);
+  const key = scopedTelegraphCacheKey(visit.threadId, visit.owner.ownerId);
   try {
-    const key = await resolveTelegraphCacheKey(AsyncStorage, threadId);
-    if (key === null) return null;
+    await AsyncStorage.removeItem(legacy);
+    if (!visit.isCurrent()) return false;
+    if (!isAccountScopedStorageEnabled() || !cards.length || (tripEndDate && Date.parse(tripEndDate) < Date.now())) {
+      await AsyncStorage.removeItem(key);
+      return false;
+    }
     const raw = await AsyncStorage.getItem(key);
-    if (!raw) return null;
-    const entry: CacheEntry = JSON.parse(raw);
-    const age = Date.now() - entry.savedAt;
-    if (age > CACHE_TTL_MS) {
-      AsyncStorage.removeItem(key).catch(() => {});
-      return null;
-    }
-    if (tripEndDate) {
-      const endMs = new Date(tripEndDate).getTime();
-      if (!Number.isNaN(endMs) && Date.now() > endMs) {
-        AsyncStorage.removeItem(key).catch(() => {});
-        return null;
-      }
-    }
-    return entry.suggestions.length > 0 ? entry.suggestions : null;
-  } catch {
-    return null;
-  }
-}
-
-async function writeCache(
-  threadId: string,
-  suggestions: TelegraphSuggestion[],
-): Promise<void> {
-  try {
-    const key = await resolveTelegraphCacheKey(AsyncStorage, threadId);
-    if (key === null) return; // flag on, no signed-in account — silently skip (matches this file's existing fail-silently contract)
-    const entry: CacheEntry = {
-      suggestions: suggestions.slice(0, MAX_CACHED),
-      savedAt: Date.now(),
-    };
-    await AsyncStorage.setItem(key, JSON.stringify(entry));
-  } catch {
-    // silent
-  }
-}
-
-async function clearCache(threadId: string): Promise<void> {
-  try {
-    const key = await resolveTelegraphCacheKey(AsyncStorage, threadId);
-    if (key === null) return;
-    await AsyncStorage.removeItem(key);
-  } catch {
-    // silent
-  }
+    if (!visit.isCurrent() || clears !== cacheClears) return false;
+    const ids = cards.slice(0, MAX_CACHED).map(card => card.id);
+    await AsyncStorage.setItem(key, JSON.stringify({version:2, ids, savedAt:Date.now()}));
+    const prior = raw && JSON.parse(raw);
+    return prior?.version === 2 && Date.now() - prior.savedAt < TELEGRAPH_CACHE_TTL_MS
+      && ids.every(id => prior.ids?.includes(id));
+  } catch { return false; }
 }
 
 export interface TelegraphSuggestionTrayProps {
   threadId: string;
-  /** Pass the last sent message body so intent detection runs server-side. */
-  lastSentMessage?: string;
+  /** Acknowledged plain-text send only. */
+  messageId?: string;
   /**
    * Optional trip end date (ISO string). If today is past this date the cached
    * suggestions are discarded on load.
    */
   tripEndDate?: string | null;
   /** Called when user taps "Add to Plan" — receives suggestion + needs tripId from caller. */
-  onAddToPlan?: (suggestion: TelegraphSuggestion) => Promise<string | null>;
+  onAddToPlan?: (suggestion: TelegraphSuggestion, intent: PortavaTripIntent) => Promise<string | null>;
   /** Called when user taps "Create Meetup" — receives prefill data. */
   onCreateMeetup?: (prefill: import('../services/telegraphChat').MeetupPrefill) => void;
   /** Called when user taps "View Ideas" / "View Place" */
   onViewPlace?: (suggestion: TelegraphSuggestion) => void;
 }
 
-export function TelegraphSuggestionTray({
+export function TelegraphSuggestionTray(props: TelegraphSuggestionTrayProps) {
+  const scope = usePrivateSurfaceKey();
+  return <CurrentTray key={JSON.stringify([scope, props.threadId])} {...props} />;
+}
+
+function CurrentTray({
   threadId,
-  lastSentMessage,
+  messageId,
   tripEndDate,
   onAddToPlan,
   onCreateMeetup,
@@ -145,7 +120,14 @@ export function TelegraphSuggestionTray({
   const [activeFilters, setActiveFilters] = useState<string[]>([]);
   const prevMessage = useRef<string | undefined>(undefined);
   const opacity = useRef(new Animated.Value(0)).current;
-  const hasFreshLoad = useRef(false);
+  const [visit, setVisit] = useState<(PortavaTripIntent & { withdraw: () => void }) | null>(null);
+  const [issue, setIssue] = useState('');
+  const generation = useRef(0);
+  const retired = useRef(new Map<string, number>());
+  const pending = useRef(new Set<string>());
+  // Cards whose write has left this device, with the advice to show if its
+  // result is never learned. A card with only its picker open is not here.
+  const sent = useRef(new Map<string, string>());
 
   const showTray = useCallback(
     (cards: TelegraphSuggestion[]) => {
@@ -163,48 +145,90 @@ export function TelegraphSuggestionTray({
     [opacity],
   );
 
-  const load = useCallback(
-    async (msgText?: string) => {
-      try {
-        const cards = await getTelegraphSuggestions(threadId, msgText);
-        hasFreshLoad.current = true;
-        setStale(false);
-        showTray(cards);
-        if (cards.length > 0) {
-          await writeCache(threadId, cards);
-        } else {
-          await clearCache(threadId);
-        }
-      } catch {
-        // silent fail — keep showing cached data if present
-      }
-    },
-    [threadId, showTray],
-  );
-
-  // On mount: load cache immediately, then fetch fresh in background
+  // Opening any conversation cleans up after the ones never opened again.
+  // This tray remounts on account, session and thread replacement.
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const cached = await readCache(threadId, tripEndDate);
-      if (!cancelled && cached && !hasFreshLoad.current) {
-        setStale(true);
-        showTray(cached);
-      }
-    })();
-    load();
+    const owner = captureMessagingOwnerRequest();
+    let mounted = true;
+    void sweepTelegraphCache(AsyncStorage, threadId, owner?.ownerId ?? null,
+      () => mounted && owner?.isCurrent() === true).catch(() => {});
+    return () => { mounted = false; };
+  }, [threadId]);
+
+  usePrivateFocusEffect(useCallback(() => {
+    const owner = captureMessagingOwnerRequest();
+    const controller = new AbortController();
+    const {signal} = controller;
+    const current = ++generation.current;
+    if (!owner) return () => {};
+    const isCurrent = () => !signal.aborted && generation.current === current && owner.isCurrent();
+    const active = {owner, threadId, generation:current, signal, isCurrent, withdraw: () => {
+      if (!isCurrent()) return;
+      controller.abort();
+      setVisit(null);
+      setSuggestions([]);
+      // Aborting a sent write leaves its result unknown. That advice, or advice
+      // already on screen, outlives the cards until the next visit.
+      const advice = [...sent.current.values()].pop();
+      if (advice) setIssue(advice);
+      setStale(false);
+      void AsyncStorage.removeItem(scopedTelegraphCacheKey(threadId, owner.ownerId)).catch(() => {});
+    }};
+    setVisit(active);
+    const generate = messageId && messageId !== prevMessage.current ? messageId : undefined;
+    prevMessage.current = messageId;
+    void getTelegraphSuggestions(threadId, generate, active).then(cards => {
+      if (!isCurrent()) return;
+      for (const [id,expiry] of retired.current) if (expiry <= Date.now()) retired.current.delete(id);
+      const fresh = cards.filter(card => !retired.current.has(card.id) && !pending.current.has(card.id));
+      showTray(fresh);
+      void rememberCards(active, fresh, tripEndDate).then(previous => {
+        if (isCurrent()) setStale(previous);
+      });
+    });
     return () => {
-      cancelled = true;
+      controller.abort();
+      setVisit(null);
+      setSuggestions([]);
+      setStale(false);
+      setIssue('');
     };
-  }, [load, threadId, tripEndDate, showTray]);
+  }, [threadId, messageId, showTray, tripEndDate]));
 
-  // Reload when a new message is sent
   useEffect(() => {
-    if (lastSentMessage && lastSentMessage !== prevMessage.current) {
-      prevMessage.current = lastSentMessage;
-      load(lastSentMessage);
-    }
-  }, [lastSentMessage, load]);
+    if (!suggestions.length) return;
+    const until = Math.min(...suggestions.map(card => Date.parse(card.expires_at))) - Date.now();
+    const timer = setTimeout(() => {
+      setSuggestions(rows => rows.filter(card => Date.parse(card.expires_at) > Date.now()));
+    }, Math.min(2_147_483_647, Math.max(0, until)));
+    return () => clearTimeout(timer);
+  }, [suggestions]);
+
+  // A second device can withdraw permission without a focus change. The
+  // picker shares this visit, so retire the visit if its cards are no longer
+  // authorized. Never regenerate, restore a dismissed card or replay a write.
+  // The server omits a card once its own write lands, so a sent card is not
+  // evidence either way; it leaves the tray when that request settles. A just
+  // settled one is in `retired` before the tray repaints without it.
+  useEffect(() => {
+    if (!visit || !suggestions.length) return;
+    let stopped = false;
+    const check = async () => {
+      if (stopped || !visit.isCurrent()) return;
+      const allowed = await getTelegraphSuggestions(threadId, undefined, visit);
+      if (stopped || !visit.isCurrent()) return;
+      const unchanged = suggestions.every(card => sent.current.has(card.id) || retired.current.has(card.id) || allowed.some(next =>
+        next.id === card.id && next.trip_id === card.trip_id &&
+        next.action_type === card.action_type && next.expires_at === card.expires_at &&
+        next.title === card.title && next.reason === card.reason && next.category === card.category &&
+        next.intent_type === card.intent_type && next.location_context === card.location_context &&
+        next.time_context === card.time_context));
+      if (!unchanged) { visit.withdraw(); return; }
+      timer = setTimeout(check, 60_000);
+    };
+    let timer = setTimeout(check, 60_000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [suggestions, threadId, visit]);
 
   // Distinct categories present in the current suggestions, in first-seen order.
   const categories = useMemo(() => {
@@ -251,92 +275,75 @@ export function TelegraphSuggestionTray({
     setActiveFilters([]);
   }
 
-  async function handleDismiss(id: string) {
-    const next = suggestions.filter((s) => s.id !== id);
-    setSuggestions(next);
-    if (next.length > 0) {
-      await writeCache(threadId, next).catch(() => {});
-    } else {
-      await clearCache(threadId).catch(() => {});
-    }
-    await dismissSuggestion(threadId, id).catch(() => {});
-  }
-
-  async function handleAction(suggestion: TelegraphSuggestion) {
-    switch (suggestion.action_type) {
-      case 'add_to_plan': {
-        if (onAddToPlan) {
-          const tripId = await onAddToPlan(suggestion);
-          if (tripId) {
-            await addSuggestionToPlan(threadId, suggestion.id, tripId, {
-              title: suggestion.title,
-            }).catch(() => {});
-            const next = suggestions.filter((s) => s.id !== suggestion.id);
-            setSuggestions(next);
-            if (next.length > 0) {
-              await writeCache(threadId, next).catch(() => {});
-            } else {
-              await clearCache(threadId).catch(() => {});
-            }
-          }
-        }
-        break;
-      }
-      case 'create_meetup': {
-        const prefill = await getSuggestionMeetupPrefill(threadId, suggestion.id).catch(() => null);
-        if (prefill && onCreateMeetup) {
+  async function actOn(card: TelegraphSuggestion, dismiss = false) {
+    if (!visit?.isCurrent() || pending.current.has(card.id) || retired.current.has(card.id)
+      || Date.parse(card.expires_at) <= Date.now()) return;
+    const current = () => visit.isCurrent() && Date.parse(card.expires_at) > Date.now();
+    const context = {...visit, isCurrent:current};
+    pending.current.add(card.id);
+    let confirmed = false;
+    let warning = 'Couldn’t confirm this change. Reopen the conversation to check.';
+    try {
+      if (dismiss) {
+        sent.current.set(card.id, warning);
+        confirmed = await dismissSuggestion(threadId, card.id, context);
+      } else if (card.action_type === 'add_to_plan') {
+        const tripId = card.trip_id ?? await onAddToPlan?.(card, context);
+        if (!tripId || !current()) return;
+        warning = 'Couldn’t confirm the addition. Check the trip plan before trying again.';
+        sent.current.set(card.id, warning);
+        confirmed = (await addSuggestionToPlan(threadId, card.id, tripId, {title:card.title}, context)).ok;
+      } else if (card.action_type === 'create_meetup') {
+        if (!onCreateMeetup) return;
+        sent.current.set(card.id, warning);
+        const prefill = await getSuggestionMeetupPrefill(threadId, card.id, context);
+        if (prefill && current() && (card.trip_id ?? null) === prefill.tripId) {
           onCreateMeetup(prefill);
-          const next = suggestions.filter((s) => s.id !== suggestion.id);
-          setSuggestions(next);
-          if (next.length > 0) {
-            await writeCache(threadId, next).catch(() => {});
-          } else {
-            await clearCache(threadId).catch(() => {});
-          }
+          confirmed = true;
         }
-        break;
+      } else if (card.action_type === 'start_time_poll') {
+        warning = 'Couldn’t confirm the poll. Check the conversation before trying again.';
+        sent.current.set(card.id, warning);
+        confirmed = (await startTimePoll(threadId, card.id, undefined, context)).ok;
+      } else if (onViewPlace) {
+        onViewPlace(card);
+        confirmed = true;
       }
-      case 'start_time_poll': {
-        await startTimePoll(threadId, suggestion.id).catch(() => {});
-        const next = suggestions.filter((s) => s.id !== suggestion.id);
-        setSuggestions(next);
-        if (next.length > 0) {
-          await writeCache(threadId, next).catch(() => {});
-        } else {
-          await clearCache(threadId).catch(() => {});
+    } finally {
+      pending.current.delete(card.id);
+      const issued = sent.current.delete(card.id);
+      // The primary action may have landed even when its reply was lost or
+      // the secondary retire write failed. Never automatically repeat it.
+      if (confirmed || issued) {
+        retired.current.set(card.id, Date.parse(card.expires_at));
+        if (visit.isCurrent()) {
+          setSuggestions(rows => rows.filter(row => row.id !== card.id));
+          if (!confirmed) setIssue(warning);
         }
-        break;
-      }
-      case 'view_place':
-      default: {
-        if (onViewPlace) {
-          onViewPlace(suggestion);
-        }
-        const next = suggestions.filter((s) => s.id !== suggestion.id);
-        setSuggestions(next);
-        if (next.length > 0) {
-          await writeCache(threadId, next).catch(() => {});
-        } else {
-          await clearCache(threadId).catch(() => {});
-        }
-        break;
       }
     }
   }
 
-  if (suggestions.length === 0) return null;
+  function handleDismiss(id: string) {
+    const card = suggestions.find(row => row.id === id);
+    if (card) void actOn(card, true);
+  }
+
+  // Without a visit only the advice left by a withdrawal can remain.
+  if ((visit && !visit.isCurrent()) || (!suggestions.length && !issue)) return null;
 
   return (
     <Animated.View style={[styles.tray, { opacity }]}>
-      {stale && (
+      {issue ? <Text accessibilityRole="alert" style={styles.issue}>{issue}</Text> : null}
+      {stale && suggestions.length > 0 && (
         <View style={styles.staleRow}>
-          <Clock size={icon.s14} color={palette.faint} />
+          <Clock size={icon.s14} color={palette.mute} />
           <Text style={styles.staleLabel}>From earlier</Text>
         </View>
       )}
       {showFilters && (
         <View style={styles.filterSection}>
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             style={styles.filterScroll}
@@ -346,10 +353,12 @@ export function TelegraphSuggestionTray({
               const active = activeFilters.includes(c);
               return (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(active) }}
                   key={c}
                   onPress={() => toggleFilter(c)}
                   hitSlop={6}
-                  style={[styles.chip, active ? styles.chipActive : styles.chipIdle]}
+                  style={({ pressed }) => [styles.chip, active ? styles.chipActive : styles.chipIdle, pressed && pressedLook]}
                 >
                   <Text
                     style={[
@@ -363,10 +372,10 @@ export function TelegraphSuggestionTray({
               );
             })}
             {filtersActive && (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 onPress={clearFilters}
                 hitSlop={6}
-                style={[styles.chip, styles.chipClear]}
+                style={({ pressed }) => [styles.chip, styles.chipClear, pressed && pressedLook]}
               >
                 <Text style={[styles.chipText, styles.chipClearText]}>Clear</Text>
               </Pressable>
@@ -384,7 +393,7 @@ export function TelegraphSuggestionTray({
           key={s.id}
           suggestion={s}
           onDismiss={handleDismiss}
-          onAction={handleAction}
+          onAction={card => actOn(card)}
         />
       ))}
     </Animated.View>
@@ -392,80 +401,30 @@ export function TelegraphSuggestionTray({
 }
 
 /** Removes any cached suggestions for the given thread (call on thread delete). */
-export function clearTelegraphSuggestionsCache(threadId: string): Promise<void> {
-  return clearCache(threadId);
+export async function clearTelegraphSuggestionsCache(threadId: string): Promise<void> {
+  cacheClears += 1;
+  const owner = captureMessagingOwnerRequest();
+  const keys = [telegraphCacheKey(threadId)];
+  if (owner) keys.push(scopedTelegraphCacheKey(threadId, owner.ownerId));
+  await Promise.all(keys.map(key => AsyncStorage.removeItem(key).catch(() => {})));
 }
 
-// census T123/T124: the scheme's palette; a selected filter is ordinary emphasis (teal).
+// census T123/T124: the scheme's palette; a selected filter is ordinary emphasis (ink).
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  tray: {
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-    paddingBottom: 4,
-    gap: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: p.operational + '22',
-    backgroundColor: p.surface,
-  },
-  staleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginBottom: -space.xs,
-  },
-  staleLabel: {
-    ...t.stamp,
-    color: p.faint,
-    textTransform: 'uppercase',
-  },
-  filterSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  filterScroll: {
-    flex: 1,
-  },
-  filterRow: {
-    gap: space.xs,
-    alignItems: 'center',
-    paddingRight: space.xs,
-  },
-  chip: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 5,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-  },
-  chipIdle: {
-    backgroundColor: 'transparent',
-    borderColor: p.haze,
-  },
-  chipActive: {
-    backgroundColor: p.operational,
-    borderColor: p.operational,
-  },
-  chipClear: {
-    backgroundColor: 'transparent',
-    borderColor: 'transparent',
-    paddingHorizontal: space.xs,
-  },
-  chipText: {
-    ...t.small,
-    fontWeight: '600',
-  },
-  chipTextIdle: {
-    color: p.mute,
-  },
-  chipTextActive: {
-    color: p.operationalOn,
-  },
-  chipClearText: {
-    color: p.operational,
-    fontWeight: '700',
-  },
-  countBadge: {
-    ...t.stamp,
-    color: p.faint,
-  },
+  tray: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 6, gap: 8, backgroundColor: p.surface },
+  issue: { ...say.body, color: p.recvText, paddingHorizontal: 4 },
+  staleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
+  staleLabel: { ...say.small, color: p.mute },
+  filterSection: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  filterScroll: { flex: 1 },
+  filterRow: { gap: 8, alignItems: 'center', paddingRight: 8 },
+  chip: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 15, borderRadius: 19 },
+  chipIdle: { backgroundColor: p.soft },
+  chipActive: { backgroundColor: p.main },
+  chipClear: { paddingHorizontal: 10 },
+  chipText: { ...say.button, fontSize: 14 },
+  chipTextIdle: { color: p.recvText },
+  chipTextActive: { color: p.mainOn },
+  chipClearText: { color: p.recvText, textDecorationLine: 'underline' },
+  countBadge: { ...say.small, color: p.mute, fontVariant: ['tabular-nums'] },
 });

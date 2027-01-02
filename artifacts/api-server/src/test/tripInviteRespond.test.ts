@@ -23,12 +23,15 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripInviteRespond.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
+import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
-import tripsRouter from "../routes/trips.js";
+import requestsRouter from "../routes/requests.js";
+import tripsRouter from "../routes/trips.js"; import { _setTestFetch } from "../lib/push.js"; import { _resetTripPushBudget } from "../domain/trips/policies/tripPush.js";
 
 // ── ID constants (valid UUIDs) ────────────────────────────────────────────────
 
@@ -50,6 +53,10 @@ interface State {
   trust_restrictions?: Array<{ user_id: string; restriction_type: string }>;
   /** Tables whose reads RESOLVE `{ data: null, error }` — the real supabase-js failure shape. */
   readErrors?: Record<string, { code: string; message: string }>;
+  /** Answers every acceptance RPC, kernel or not, with this error (a trigger's refusal resolves like this). */
+  duplicateAccept?: boolean;
+  acceptError?: { code: string; message: string };
+  accepted?: string[];
 }
 
 function baseState(): State {
@@ -77,8 +84,9 @@ function makeFakeClient(state: State) {
     let _op: "select" | "update" | "delete" | "insert" = "select";
     let _updatePayload: any = null;
 
+    let returning = false;
     const b: any = {
-      select(_cols?: string) { return b; },
+      select(_cols?: string) { returning = _op !== "select"; return b; },
       update(patch: any) { _op = "update"; _updatePayload = patch; return b; },
       delete() { _op = "delete"; return b; },
       insert(row: any) { _op = "insert"; return b; },
@@ -90,7 +98,15 @@ function makeFakeClient(state: State) {
       // fail_closed — and case 5 below passed only because fail_closed used to
       // leave private_plan_access OPEN. Unlifted, unexpired rows are all this
       // suite seeds, so both are honest no-ops here.
-      is() { return b; },
+      is(column:string, value:unknown) {
+        filters.push(r => value === null ? r[column] == null : r[column] === value);
+        return b;
+      },
+      upsert(row:unknown) {
+        const target = ((state as any)[table] ??= []);
+        target.push(row);
+        return Promise.resolve({data:null,error:null});
+      },
       or() { return b; },
       maybeSingle() { return resolveOne(); },
       single() { return resolveOne(); },
@@ -118,15 +134,17 @@ function makeFakeClient(state: State) {
     }
 
     async function resolveUpdate() {
+      const changed = matchedRows();
       for (const row of getSource()) {
         if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
       }
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
 
     async function resolveDelete() {
+      const changed = matchedRows();
       (state as any)[table] = getSource().filter((r: any) => !filters.every((f) => f(r)));
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
 
     return b;
@@ -134,6 +152,15 @@ function makeFakeClient(state: State) {
 
   return {
     from,
+    rpc: async (name: string, args: any) => {
+      if (state.duplicateAccept) {
+        (state.accepted ??= []).push(name);
+        return { data: { ok: true, duplicate: true, version: 2, trip_id: TRIP_ID, user_id: BOB_ID, action: "accept" }, error: null };
+      }
+      if (!state.acceptError) return legacyInvitationFixture(state)(name, args);
+      (state.accepted ??= []).push(name);
+      return { data: null, error: state.acceptError };
+    },
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -154,7 +181,7 @@ function makeApp(state: State) {
     req.log = { error: () => {}, info: () => {}, warn: () => {} };
     next();
   });
-  app.use("/api", tripsRouter);
+  app.use("/api", tripsRouter, requestsRouter);
   return app;
 }
 
@@ -183,7 +210,7 @@ async function post(port: number, path: string, token?: string) {
   const headers: Record<string, string> = { "Content-Type": "application/json", connection: "close" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── POST /api/trips/:tripId/accept-invite ─────────────────────────────────────
@@ -239,6 +266,59 @@ describe("POST /api/trips/:tripId/accept-invite", () => {
     assert.equal(row!.role, "member");
     await close();
   });
+
+  it("5b. accepting closes the traveler's own pending join request, and nobody else's (D18-3)", async () => {
+    const s: any = baseState();
+    s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+    s.trip_join_requests = [
+      { id: "bob", trip_id: TRIP_ID, user_id: BOB_ID, status: "pending" },
+      { id: "bob-elsewhere", trip_id: ALICE_ID, user_id: BOB_ID, status: "pending" },
+      { id: "carl", trip_id: TRIP_ID, user_id: ALICE_ID, status: "pending" },
+    ];
+    const { port, close } = await startServer(s);
+    const r = await post(port, `/api/trips/${TRIP_ID}/accept-invite`, "bob-tok");
+    assert.equal(r.status, 200);
+    assert.deepEqual(s.trip_join_requests.map((x: any) => x.status), ["cancelled", "pending", "pending"]);
+    await close();
+  });
+
+  for (const kernel of [false, true]) {
+    const door = kernel ? "trip_kernel_execute" : "trip_legacy_invitation_response";
+    for (const path of [`/api/trips/${TRIP_ID}/accept-invite`, `/api/me/requests/trip_invite/${TRIP_ID}/accept`]) {
+      it(`a duplicate acceptance leaves a later join request alone (${door}, ${path})`, async () => {
+        const s: any = baseState();
+        s.feature_flags = [{ flag: "trip_kernel_enabled", enabled: kernel }];
+        s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+        s.trip_join_requests = [{ id: "later", trip_id: TRIP_ID, user_id: BOB_ID, status: "pending" }];
+        s.duplicateAccept = true;
+        const { port, close } = await startServer(s);
+        try {
+          const replay = await post(port, path, "bob-tok");
+          assert.equal(replay.status, 200);
+          assert.deepEqual(s.accepted, [door]);
+          assert.equal(s.trip_join_requests[0].status, "pending");
+        } finally { await close(); }
+      });
+    }
+
+    it(`5c. a trip at its member limit is a clear 409, not a server error (${door}, D19-2)`, async () => {
+      const s: any = baseState();
+      s.feature_flags = [{ flag: "trip_kernel_enabled", enabled: kernel }];
+      s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+      s.trip_join_requests = [{ id: "bob", trip_id: TRIP_ID, user_id: BOB_ID, status: "pending" }];
+      s.acceptError = { code: "P0001", message: "trip_full" };
+      const { port, close } = await startServer(s);
+      try {
+        const full = await post(port, `/api/trips/${TRIP_ID}/accept-invite`, "bob-tok");
+        assert.deepEqual(s.accepted, [door]);
+        assert.deepEqual([full.status, full.body], [409, { error: "conflict", message: "This trip is full", reason: "TRIP_PARTICIPANT_CAPACITY_REACHED" }]);
+        assert.equal(s.trip_members[0].role, "invited");
+        assert.equal(s.trip_join_requests[0].status, "pending");
+        s.acceptError = { code: "P0001", message: "something else" };
+        assert.equal((await post(port, `/api/trips/${TRIP_ID}/accept-invite`, "bob-tok")).status, 500);
+      } finally { await close(); }
+    });
+  }
 
   it("6. already-member user tries to accept — returns 400 invalid_payload", async () => {
     const s = baseState();
@@ -390,5 +470,33 @@ describe("POST /api/trips/:tripId/accept-invite — an unread trust restriction 
     assert.equal(errorOf(r), "degraded_unavailable");
     assert.equal(s.trip_members.find((m) => m.user_id === BOB_ID)?.role, "invited");
     await close();
+  });
+});
+
+describe("the push that an invitation was declined", () => {
+  const declined = async (blocks: Array<{ blocker_id: string; blocked_id: string }>, readErrors?: State["readErrors"]) => {
+    const s = { ...baseState(), blocks, feature_flags: [{ flag: "push_notifications_enabled", enabled: true }], readErrors } as State;
+    s.profiles = [{ id: ALICE_ID, display_name: "Alice", expo_push_token: "ExponentPushToken[alice]" }, { id: BOB_ID, handle: "bob" } as State["profiles"][number]];
+    s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+    const pushed: Array<{ to: string; body: string }> = [];
+    _resetTripPushBudget();
+    _setTestFetch((async (_url: string, init: { body: string }) => { pushed.push(...[JSON.parse(init.body)].flat()); return { ok: true, status: 200, json: async () => ({ data: [{ status: "ok", id: "t" }] }) }; }) as never);
+    const { port, close } = await startServer(s);
+    try {
+      const r = await post(port, `/api/trips/${TRIP_ID}/decline-invite`, "bob-tok");
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(s.trip_members.length, 0, "the invitation is declined whatever the push may say");
+      for (let i = 0; i < 100 && pushed.length === 0; i++) await new Promise((done) => setTimeout(done, 5));
+      return pushed.map((p) => [p.to, p.body]);
+    } finally { await close(); _setTestFetch(null); }
+  };
+  const told = (who: string) => [["ExponentPushToken[alice]", `${who} declined your invitation to Beach Trip`]];
+
+  it("CONTROL: without a block the owner hears who declined", async () => { assert.deepEqual(await declined([]), told("@bob")); });
+  for (const [way, row] of [["the owner blocked them", { blocker_id: ALICE_ID, blocked_id: BOB_ID }], ["they blocked the owner", { blocker_id: BOB_ID, blocked_id: ALICE_ID }]] as const) {
+    it(`${way}: the owner hears that someone declined, not who`, async () => { assert.deepEqual(await declined([row]), told("Someone")); });
+  }
+  it("while blocks cannot be read the owner is told without a name", async () => {
+    assert.deepEqual(await declined([], { blocks: { code: "08006", message: "connection reset" } }), told("Someone"));
   });
 });

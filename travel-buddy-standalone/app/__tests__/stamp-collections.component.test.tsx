@@ -44,6 +44,20 @@ describe('Stamp collections screen', () => {
     expect(getByText('Complete')).toBeTruthy();
   });
 
+  it('shows the next missing stamp and reveals its unlock instructions and rarity', async () => {
+    stamps.getMyStampCollections.mockResolvedValue({ ok: true, data: [{ ...C('trips', 'Journeys', 1, 2), items: [
+      { id: 'first', name: 'First Step', earned: true, rarity: 'common' },
+      { id: 'r', name: 'Road Warrior', earned: false, rarity: 'rare', description: 'Check in on five trips.' },
+    ] }] });
+    const view = await render(<StampCollectionsScreen />);
+    await fireEvent.press(await view.findByText('Next up · Road Warrior'));
+    expect(view.getByText('First Step')).toBeTruthy();
+    expect(view.getByText('Check in on five trips.')).toBeTruthy();
+    expect(view.getByText(/Rare/)).toBeTruthy();
+    await fireEvent.press(view.getByText('Hide stamps'));
+    expect(view.queryByText('Check in on five trips.')).toBeNull();
+  });
+
   it('the v2 flag being off is "not switched on", not an error and not empty', async () => {
     stamps.getMyStampCollections.mockResolvedValue({ ok: false, disabled: true, message: 'Stamp System v2 is not yet enabled.' });
     const { findByText, queryByText } = await render(<StampCollectionsScreen />);
@@ -59,7 +73,7 @@ describe('Stamp collections screen', () => {
     const { findByText, queryByText, getByLabelText } = await render(<StampCollectionsScreen />);
     await findByText("We couldn't load your collections.");
     expect(queryByText('No collections yet')).toBeNull();
-    await fireEvent.press(getByLabelText('Retry'));
+    await fireEvent.press(getByLabelText('Try again'));
     await findByText('0 of 2');
   });
 

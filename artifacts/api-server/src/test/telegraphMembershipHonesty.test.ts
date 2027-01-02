@@ -54,18 +54,18 @@
  *
  * Run: node --import tsx/esm --test src/test/telegraphMembershipHonesty.test.ts
  */
-import { describe, it, before, after, beforeEach } from "node:test";
-import assert from "node:assert/strict";
+import { describe, it, before, after, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict"; import { subscribe } from "../lib/telegraphEvents.js";
 
 import { _setTestClient } from "../lib/http.js";
-import { _resetRateLimit } from "../lib/rateLimit.js";
+import { _resetRateLimit } from "../lib/rateLimit.js"; import { _setTestServiceClient } from "../lib/supabase.js";
 import { _clearSendTierCache } from "../domain/telegraph/policies/sendRateLimit.js";
 import messagingRouter from "../routes/messaging.js";
 import groupChatRouter from "../routes/groupChat.js";
 import express from "express";
 import { createServer } from "node:http";
 
-import { globalErrorHandler } from "../lib/errorEnvelope.js";
+import { globalErrorHandler } from "../lib/errorEnvelope.js"; import { withV2SchemaCapability } from "../lib/capability/v2SchemaCapability.js"; import { migrationContracts } from "../lib/capability/v2MigrationContracts.js"; import { makeOracle } from "./helpers/postgrestOracle.js";
 import {
   makeFakeClient,
   resetFakeIds,
@@ -254,7 +254,7 @@ const SITES: Site[] = [
   { what: "GET /threads/:id/messages — an unreadable `message_thread_members` is not 'Not a member of this thread'",
     harness: () => messagingHarness, method: "GET", path: `/threads/${DM}/messages`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "message_thread_members", sel: "user_id, left_at", healthyStatus: 200 },
+    table: "message_thread_members", sel: "user_id, left_at, trip_return_from_at", healthyStatus: 200 },
 
   { what: "POST /threads/:id/messages — the same, on send",
     harness: () => messagingHarness, method: "POST", path: `/threads/${DM}/messages`,
@@ -271,7 +271,7 @@ const SITES: Site[] = [
   { what: "POST /messages/:id/translate/retry — the same, on the translation retry",
     harness: () => messagingHarness, method: "POST", path: `/messages/${MSG}/translate/retry`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "message_thread_members", sel: "user_id" },
+    table: "message_thread_members", sel: "user_id, trip_return_from_at" },
 
   { what: "PATCH /threads/:t/messages/:m — the same, on edit",
     harness: () => messagingHarness, method: "PATCH", path: `/threads/${DM}/messages/${MSG}`,
@@ -282,7 +282,7 @@ const SITES: Site[] = [
   { what: "GET /trips/:id/chat — an unreadable `trip_members` is not 'You must be an accepted trip member'",
     harness: () => messagingHarness, method: "GET", path: `/trips/${TRIP}/chat`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "trip_members", sel: "role" },
+    table: "trip_members", sel: "role, status, permissions" },
 
   { what: "GET /circles/:id/chat — an unreadable `circle_memberships` is not 'You must be a member of this circle'",
     harness: () => messagingHarness, method: "GET", path: `/circles/${A}/chat`,
@@ -310,17 +310,17 @@ const SITES: Site[] = [
     harness: () => groupChatHarness, method: "PATCH", path: `/messages/${MSG}`,
     body: { body: "hello there friend, edited" },
     actor: A, refusalCode: "forbidden",
-    table: "message_thread_members", sel: "user_id, left_at" },
+    table: "message_thread_members", sel: "user_id, left_at, trip_return_from_at" },
 
   { what: "groupChat DELETE /messages/:id — the same, on delete",
     harness: () => groupChatHarness, method: "DELETE", path: `/messages/${MSG}`,
     actor: A, refusalCode: "forbidden",
-    table: "message_thread_members", sel: "user_id, left_at" },
+    table: "message_thread_members", sel: "user_id, left_at, trip_return_from_at" },
 
   { what: "groupChat POST /trips/:id/chat/sync — an unreadable `trip_members` is not 'Only the trip owner'",
     harness: () => groupChatHarness, method: "POST", path: `/trips/${TRIP}/chat/sync`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "trip_members", sel: "role" },
+    table: "trip_members", sel: "role, status, permissions" },
 ];
 
 describe("§20.7 — an unreadable authorization table is not a settled refusal (fourteen sites)", () => {
@@ -610,4 +610,143 @@ describe("§14.2 — a departed member may not change a thread they have left", 
       });
     });
   }
+});
+
+// ── A departure is news for the person's other devices too: they keep a copy of the conversation for offline reading ──
+describe("POST /threads/:id/leave tells whoever is connected", () => {
+  let heard: string[] = [], stop: Array<() => void> = [];
+  beforeEach(() => {
+    heard = [];
+    stop = Object.entries({ "leaver's phone": A, "leaver's tablet": A, other: B, stranger: C }).map(([who, id]) =>
+      subscribe(id, (event) => { heard.push(`${who}: ${event.type} ${event.threadId === DM} ${JSON.stringify(event.payload)}`); }));
+  });
+  afterEach(() => { stop.forEach((end) => end()); _setTestServiceClient(null); });
+  const leave = async (broken: boolean) => {
+    const c: any = use(store()), from = c.from.bind(c), failed = { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+    const refused: any = { eq: () => refused, or: () => refused, then: (f: any, r: any) => Promise.resolve(failed).then(f, r) };
+    if (broken) c.from = (table: string) => { const b = from(table); if (table === "message_thread_members") b.update = () => refused; return b; };
+    _setTestServiceClient(c);
+    const { status } = await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A);
+    await new Promise((resolve) => setTimeout(resolve, 20)); // it is told after the answer
+    return status;
+  };
+
+  it("each of the person's own devices and the others, once each, and nobody else", async () => {
+    assert.equal(await leave(false), 200);
+    const told = `member.left true ${JSON.stringify({ userId: A })}`;
+    assert.deepEqual(heard.sort(), [`leaver's phone: ${told}`, `leaver's tablet: ${told}`, `other: ${told}`]);
+  });
+  it("nobody when the departure was not stored", async () => {
+    assert.equal(await leave(true), 500);
+    assert.deepEqual(heard, []);
+  });
+});
+
+// ── D17-1: leaving a chat after 4329 was rolled back ──────────────────────────
+describe("POST /threads/:id/leave on a database without trip_access_ended_at", () => {
+  /** The rollback drops the column: any statement naming it fails, every other one runs. */
+  function withoutMarker(state: Record<string, any[]>, error: { code: string; message: string }): Record<string, any[]> {
+    const c: any = use(state);
+    _setTestServiceClient(c);
+    const from = c.from.bind(c);
+    c.from = (table: string) => {
+      const b = from(table);
+      if (table !== "message_thread_members") return b;
+      const update = b.update.bind(b);
+      b.update = (patch: any, ...rest: any[]) => {
+        if (!("trip_access_ended_at" in patch)) return update(patch, ...rest);
+        const refused: any = { eq: () => refused, or: () => refused, then: (f: any, r: any) => Promise.resolve({ data: null, error }).then(f, r) };
+        return refused;
+      };
+      return b;
+    };
+    return c._store;
+  }
+  const seat = (s: Record<string, any[]>, thread: string) => s.message_thread_members!.find((m) => m.thread_id === thread && m.user_id === A)!;
+  const missing = [
+    { code: "PGRST204", message: "Could not find the 'trip_access_ended_at' column of 'message_thread_members' in the schema cache" },
+    { code: "42703", message: 'column "trip_access_ended_at" of relation "message_thread_members" does not exist' },
+  ];
+  after(() => _setTestServiceClient(null));
+  for (const error of missing) for (const [kind, thread] of [["trip", TRIP_DM], ["direct", DM], ["circle", CIRCLE_DM]] as const) {
+    it(`${error.code}: the person leaves the ${kind} thread, and nobody else's seat moves`, async () => {
+      const s = withoutMarker(store(), error);
+      const r = await req(messagingHarness.base, "POST", `/threads/${thread}/leave`, A);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.ok(seat(s, thread).left_at);
+      assert.equal(s.message_thread_members!.filter((m) => m.left_at !== null).length, 1);
+    });
+  }
+  it("an exit already recorded keeps its time", async () => {
+    const seed = store(); seat(seed, DM).left_at = T0;
+    const s = withoutMarker(seed, missing[0]!);
+    assert.equal((await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A)).status, 200);
+    assert.equal(seat(s, DM).left_at, T0);
+  });
+  it("any other database failure is still a failure", async () => {
+    const s = withoutMarker(store(), { code: "57014", message: "canceling statement due to statement timeout" });
+    const r = await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A);
+    assert.equal(r.status, 500, JSON.stringify(r.body));
+    assert.equal(seat(s, DM).left_at, null);
+  });
+
+  // Without 4329 in the ledger the server never asks the database: the client's own check
+  // refuses the statement, with its own code and without the column's name.
+  /** The real client and check over `state`. `ledger` null: it cannot be read. */
+  function checked(state: Record<string, any[]>, ledger: ReadonlyArray<{ filename: string; checksum: string }> | null) {
+    use(state);
+    const real = makeOracle({ tables: state, around: (database) => withV2SchemaCapability("http://oracle.invalid", async (input, init) =>
+      !String(input).includes("/schema_migration_ledger?") ? database(input, init) : ledger ? Response.json(ledger) : Response.json({ message: "no" }, { status: 500 })) });
+    _setTestServiceClient(real.client);
+    /** The changes of a seat that reached the database. */
+    return () => real.log.filter((r) => r.method === "PATCH" && r.url.includes("/message_thread_members?")).map((r) => Object.keys(JSON.parse(r.body ?? "{}")));
+  }
+  const receipts = migrationContracts.map(([filename, checksum]) => ({ filename, checksum }));
+  const without4329 = receipts.filter((row) => !row.filename.startsWith("4329_"));
+  for (const [kind, thread] of [["trip", TRIP_DM], ["direct", DM], ["circle", CIRCLE_DM]] as const) {
+    it(`4329 is not in the ledger: the person leaves the ${kind} thread, and nobody else's seat moves`, async () => {
+      assert.equal(without4329.length, receipts.length - 1);
+      const s = store(), changes = checked(s, without4329);
+      const r = await req(messagingHarness.base, "POST", `/threads/${thread}/leave`, A);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.ok(seat(s, thread).left_at);
+      assert.equal(s.message_thread_members!.filter((m) => m.left_at !== null).length, 1);
+      assert.deepEqual(changes(), [["left_at"]]);
+    });
+  }
+  it("4329 is not in the ledger: an exit already recorded keeps its time", async () => {
+    const s = store(); seat(s, DM).left_at = T0;
+    checked(s, without4329);
+    assert.equal((await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A)).status, 200);
+    assert.equal(seat(s, DM).left_at, T0);
+  });
+  it("a ledger that cannot be read says nothing about 4329, and is still a failure", async () => {
+    const s = store(), changes = checked(s, null);
+    const r = await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A);
+    assert.equal(r.status, 500, JSON.stringify(r.body));
+    assert.equal(seat(s, DM).left_at, null);
+    assert.deepEqual(changes(), []);
+  });
+});
+
+describe("Foreground membership checks without a message page", () => {
+  const access = (who: string) => req(messagingHarness.base, "GET", "/threads/" + TRIP_DM + "/messages?accessOnly=1", who);
+  it("only acknowledges an active seat and never reads the messages", async () => {
+    const client = use(store());
+    const reply = await access(A);
+    assert.equal(reply.status, 200);
+    assert.deepEqual(reply.body, { active: true });
+    assert.equal(client._observed.selects.some(s => s.table === "messages"), false);
+    assert.equal((await access(C)).status, 403);
+  });
+  it("distinguishes a closed seat from a membership lookup failure", async () => {
+    const s = store();
+    const found = s.message_thread_members!.find(row => row.thread_id === TRIP_DM && row.user_id === A)!;
+    found.left_at = T0;
+    use(s);
+    assert.equal((await access(A)).status, 403);
+    use(store(), { errors: { message_thread_members: down("message_thread_members") } });
+    const failed = await access(A);
+    assert.ok(failed.status >= 500, JSON.stringify(failed.body));
+  });
 });

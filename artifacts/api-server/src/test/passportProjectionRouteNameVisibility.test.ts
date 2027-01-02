@@ -21,6 +21,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import passportRouter from "../routes/passport.js";
+import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 
 const HIDDEN = "aa000000-0000-4000-a000-0000000000a1"; // show_real_name = false
 const SHOWN = "bb000000-0000-4000-a000-0000000000b1"; // show_real_name = true
@@ -220,6 +221,91 @@ describe("GET /api/passport/:userId/projection — anonymous caller", () => {
   });
 });
 
+describe("GET /api/passport/:userId/projection across a block", () => {
+  const read = async (blocks: Array<{ blocker_id: string; blocked_id: string }>) => {
+    const state = makeState();
+    state.profiles.forEach((p) => { p.cover_photo_url = "https://cdn.example.com/cover.jpg"; });
+    state.blocks = blocks;
+    _setTestClient(makeClient(state) as any, true); _setTestServiceClient(makeClient(state) as any);
+    try { return await req(server, `/api/passport/${SHOWN}/projection`, HIDDEN_TOK); }
+    finally { const plain = makeClient(makeState()); _setTestClient(plain as any, true); _setTestServiceClient(plain as any); }
+  };
+  const theyBlocked = { blocker_id: SHOWN, blocked_id: HIDDEN }, iBlocked = { blocker_id: HIDDEN, blocked_id: SHOWN };
+  const said = (r: { body: any }) => { const i = r.body.projection.identity; return [i.userId, i.name, i.handle, Boolean(i.avatarUrl), Boolean(i.coverUrl)]; };
+
+  it("CONTROL: without a block the reader sees name, handle, photo and cover", async () => {
+    const r = await read([]);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.projection.restricted, undefined);
+    assert.deepEqual(said(r), [SHOWN, SHOWN_NAME, "alicev", true, true]);
+  });
+
+  for (const [who, blocks] of [["whoever was blocked", [theyBlocked]], ["both, after each blocked the other", [theyBlocked, iBlocked]]] as const) {
+    it(`${who}: the card says that it is not available, without name, handle, photo or cover`, async () => {
+      const r = await read([...blocks]);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.ok(r.body.projection.restricted);
+      assert.deepEqual(said(r), [SHOWN, null, null, false, false]);
+      assert.doesNotMatch(JSON.stringify(r.body), /alice|cdn\.example/i);
+    });
+  }
+
+  it("the one who made the block still sees whom they blocked", async () => {
+    const r = await read([iBlocked]);
+    assert.equal(r.body.projection.restricted?.reason, "blocked");
+    assert.deepEqual(said(r), [SHOWN, SHOWN_NAME, "alicev", true, true]);
+  });
+});
+
+describe("a deactivated, deleted or banned account: GET /api/passport/:userId/projection and the header of a chat", () => {
+  type Block = { blocker_id: string; blocked_id: string };
+  const theyBlocked: Block = { blocker_id: SHOWN, blocked_id: HIDDEN }, iBlocked: Block = { blocker_id: HIDDEN, blocked_id: SHOWN };
+  function client(state: string | null, blocks: Block[] | "unreadable", expires: string | null = null) {
+    const rows = makeState();
+    rows.profiles.forEach((p) => { p.cover_photo_url = "https://cdn.example.com/cover.jpg"; });
+    rows.user_account_states = state ? [{ user_id: SHOWN, state, expires_at: expires }] : [];
+    rows.blocks = blocks === "unreadable" ? [] : blocks;
+    const real = makeClient(rows), failed = { data: null, error: { message: "timeout", code: "57014" } };
+    const broken: any = { select: () => broken, eq: () => broken, or: () => broken, limit: () => broken, then: (ok: any, no: any) => Promise.resolve(failed).then(ok, no) };
+    return blocks === "unreadable" ? { ...real, from: (table: string) => (table === "blocks" ? broken : real.from(table)) } : real;
+  }
+  async function card(sc: any, token: string | null = HIDDEN_TOK) {
+    _setTestClient(sc, true); _setTestServiceClient(sc);
+    try { return await req(server, `/api/passport/${SHOWN}/projection`, token); }
+    finally { const plain = makeClient(makeState()); _setTestClient(plain as any, true); _setTestServiceClient(plain as any); }
+  }
+  const header = async (sc: any) => { const h = (await buildConsumerProjection(sc, "telegraph", SHOWN, HIDDEN))!; return [h.restricted?.reason, h.identity.name, h.identity.handle, Boolean(h.identity.avatarUrl)]; };
+  const PERSON = /alice|cdn\.example/i;
+
+  for (const state of ["deactivated", "deleted", "banned"]) {
+    for (const [what, blocks] of [["they blocked the reader", [theyBlocked]], ["the reader blocked them", [iBlocked]], ["the blocks cannot be read", "unreadable"], ["there is no block", []]] as const) {
+      it(`${state}, ${what}: the passport says only that the account is not available`, async () => {
+        const r = await card(client(state, blocks as any));
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal(r.body.projection.restricted.reason, "account_unavailable");
+        assert.doesNotMatch(JSON.stringify(r.body), PERSON);
+      });
+      it(`${state}, ${what}: the header of the chat ${blocks.length === 0 ? "keeps the name" : "names nobody"}`, async () => {
+        assert.deepEqual(await header(client(state, blocks as any)), blocks.length === 0
+          ? ["account_unavailable", SHOWN_NAME, "alicev", true] : ["account_unavailable", null, null, false]);
+      });
+    }
+    it(`${state}, not signed in: not available either, so signing out shows nothing more`, async () => {
+      const r = await card(client(state, [theyBlocked]), null);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(r.body.projection.restricted?.reason, "account_unavailable");
+      assert.doesNotMatch(JSON.stringify(r.body), PERSON);
+    });
+  }
+
+  it("CONTROL: a ban that is over, and an account without a state, are shown to everybody without a block", async () => {
+    for (const sc of [() => client("banned", [], "2020-01-01T00:00:00Z"), () => client(null, [])]) {
+      for (const token of [HIDDEN_TOK, null]) assert.equal((await card(sc(), token)).body.projection.identity.name, SHOWN_NAME);
+      assert.deepEqual(await header(sc()), [undefined, SHOWN_NAME, "alicev", true]);
+    }
+  });
+});
+
 describe("GET /api/passport/:userId/projection — the owner reading their own passport", () => {
   it("still returns the owner's own name despite show_real_name = false", async () => {
     const r = await req(server, `/api/passport/${HIDDEN}/projection`, HIDDEN_TOK);
@@ -229,5 +315,26 @@ describe("GET /api/passport/:userId/projection — the owner reading their own p
       HIDDEN_NAME,
       "opting out hides the name from OTHERS, never from the owner",
     );
+  });
+});
+
+describe("GET /api/passport/:userId/projection — a cache on the way", () => {
+  const get = (path: string, headers: Record<string, string> = {}) =>
+    fetch(`http://127.0.0.1:${(server.address() as import("net").AddressInfo).port}${path}`, { headers });
+  const varies = (r: Response) => (r.headers.get("vary") ?? "").split(",").map((name) => name.trim().toLowerCase());
+
+  it("the answer to everybody is not the answer to whoever is signed in: both, and their 304, vary by Authorization", async () => {
+    const path = `/api/passport/${HIDDEN}/projection`, signedIn = { authorization: `Bearer ${HIDDEN_TOK}` };
+    const everybody = await get(path), owner = await get(path, signedIn);
+    assert.match(everybody.headers.get("cache-control")!, /^public, max-age=\d+$/);
+    assert.match(owner.headers.get("cache-control")!, /^private, max-age=\d+$/);
+    assert.notDeepEqual(await everybody.json(), await owner.json(), "CONTROL: one address, two answers");
+    assert.ok(varies(everybody).includes("authorization"), "a shared cache may keep this one, and would hand it to the owner as well");
+    assert.ok(varies(owner).includes("authorization"), "the cache of a device would hand it to the next person who signs in there");
+    for (const [first, headers] of [[everybody, {}], [owner, signedIn]] as const) {
+      const again = await get(path, { ...headers, "if-none-match": first.headers.get("etag")! });
+      assert.equal(again.status, 304);
+      assert.ok(varies(again).includes("authorization"));
+    }
   });
 });

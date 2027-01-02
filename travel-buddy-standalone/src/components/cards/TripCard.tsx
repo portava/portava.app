@@ -10,8 +10,9 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, CalendarDays, Users } from 'lucide-react-native';
 import { CachedImage } from '../CachedImage.tsx';
 import { useEntityHeaderImage } from '../../hooks/useEntityHeaderImage.ts';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
-import { tripStatusColor, tripStatusLabel, deriveTripDisplayStatus } from '../../lib/tripStatus.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { layout } from '../../theme/tokens.ts';
+import { tripStatusLabel, deriveTripDisplayStatus } from '../../lib/tripStatus.ts';
 import { formatTripDateRange } from '../../lib/tripDateFormat.ts';
 
 export interface TripCardProps {
@@ -32,9 +33,8 @@ export function TripCard({
   title, destinationCity, destinationCountry, startDate, endDate,
   status, timezone, coverUrl, memberCount, onPress,
 }: TripCardProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+  'use no memo'; const [imgFailed, setImgFailed] = useState(false);
   const displayStatus = deriveTripDisplayStatus(status, endDate, timezone);
-  const statusColor = tripStatusColor(displayStatus);
   const statusLabel = tripStatusLabel(displayStatus);
   const destination = destinationCountry
     ? `${destinationCity}, ${destinationCountry}`
@@ -55,7 +55,7 @@ export function TripCard({
       style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${destination}`}
+      accessibilityLabel={`${title}, ${destination}`} accessibilityValue={{ text: [statusLabel, dateRange, !!memberCount && memberCount > 0 && `${memberCount} member${memberCount !== 1 ? 's' : ''}`].filter(Boolean).join(', ') }}
     >
       {/* Cover image — always shown; falls through to bundled fallback asset */}
       {resolvedImageUrl && !imgFailed ? (
@@ -67,32 +67,32 @@ export function TripCard({
         />
       ) : (
         <View style={[styles.cover, styles.coverFallback]}>
-          <MapPin size={22} color={color.onInk} strokeWidth={1.5} />
+          <MapPin size={30} color={brand.accent} strokeWidth={2.1} />
           <Text style={styles.coverFallbackText} numberOfLines={1}>{destinationCity}</Text>
         </View>
       )}
 
       {/* Status badge overlay */}
-      <View style={[styles.statusBadge, { backgroundColor: statusColor }]}>
-        <Text style={styles.statusText}>{statusLabel.toUpperCase()}</Text>
+      <View style={styles.statusBadge}>
+        <Text style={styles.statusText}>{statusLabel}</Text>
       </View>
 
       <View style={styles.body}>
-        <Text style={styles.title} numberOfLines={1}>{title}</Text>
+        <Text style={styles.title} numberOfLines={2}>{title}</Text>
 
         <View style={styles.metaRow}>
-          <MapPin size={12} color={color.mute} />
+          <MapPin size={18} strokeWidth={2.1} color={brand.ink} />
           <Text style={styles.meta} numberOfLines={1}>{destination}</Text>
         </View>
 
         <View style={styles.metaRow}>
-          <CalendarDays size={12} color={color.mute} />
+          <CalendarDays size={18} strokeWidth={2.1} color={brand.ink} />
           <Text style={styles.meta}>{dateRange}</Text>
         </View>
 
         {memberCount != null && memberCount > 0 ? (
           <View style={styles.metaRow}>
-            <Users size={12} color={color.mute} />
+            <Users size={18} strokeWidth={2.1} color={brand.ink} />
             <Text style={styles.meta}>{memberCount} member{memberCount !== 1 ? 's' : ''}</Text>
           </View>
         ) : null}
@@ -102,59 +102,14 @@ export function TripCard({
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    ...shadow.card,
-    marginBottom: space.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  cover: {
-    width: '100%',
-    height: 140,
-  },
-  coverFallback: {
-    backgroundColor: color.deep,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-  },
-  coverFallbackText: {
-    ...typography.label,
-    color: color.onInk,
-    opacity: 0.8,
-  },
-  statusBadge: {
-    position: 'absolute',
-    top: space.sm,
-    right: space.sm,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-  },
-  statusText: {
-    ...typography.metadata,
-    color: '#fff',
-  },
-  body: {
-    padding: space.md,
-    gap: 5,
-  },
-  title: {
-    ...typography.cardTitle,
-    color: color.ink,
-    marginBottom: 2,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  meta: {
-    ...typography.caption,
-    color: color.mute,
-    flex: 1,
-  },
+  card: { borderRadius: corner.card, overflow: 'hidden', marginBottom: 16, backgroundColor: brand.soft },
+  cover: { width: '100%', height: 210 },
+  coverFallback: { backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  coverFallbackText: { ...voice.card, color: brand.paper },
+  statusBadge: { position: 'absolute', top: 14, left: 14, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: brand.paper },
+  statusText: { fontSize: 15, lineHeight: 19, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  body: { padding: 20, gap: 6 },
+  title: { fontSize: 25, lineHeight: 28, fontWeight: '900', letterSpacing: -1, color: brand.ink, marginBottom: 4 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  meta: { flex: 1, fontSize: 16, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
 });

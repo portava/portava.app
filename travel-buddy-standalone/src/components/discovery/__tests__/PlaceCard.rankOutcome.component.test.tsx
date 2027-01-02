@@ -25,7 +25,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 import { PlaceCard } from '../PlaceCard.tsx';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
@@ -52,6 +52,12 @@ jest.mock('../../../hooks/useRankOutcome', () => ({
 // needed and it resolves to "no pill".
 jest.mock('../../../services/discovery', () => ({
   getPlaceLiveStatusCached: jest.fn().mockResolvedValue(null),
+}));
+
+// Photo enrichment is independent of the bookmark and ranking receipts under test.
+jest.mock('../../../hooks/useFsqPhoto', () => ({
+  ...jest.requireActual('../../../hooks/useFsqPhoto'),
+  useFsqPhoto: () => null,
 }));
 
 const mockSaveItem   = jest.fn(async () => true);
@@ -82,7 +88,8 @@ jest.mock('../../PlanPickerController', () => ({
 // way the real picker does AFTER the API accepted the add, so the wishlist
 // outcome path can be exercised without the picker's own UI.
 jest.mock('../TripWishlistPicker', () => ({
-  TripWishlistPicker: ({ onSaved }: { onSaved?: (trip: { id: string }) => void }) => {
+  TripWishlistPicker: ({ visible, onSaved }: { visible: boolean; onSaved?: (trip: { id: string }) => void }) => {
+    if (!visible) return null;
     const RN = require('react-native');
     return (
       <RN.Pressable testID="wishlist-stub-save" onPress={() => onSaved?.({ id: 'trip-1' })}>
@@ -114,8 +121,10 @@ jest.mock('../../ui/DisplayMediaImage.tsx', () => ({
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
+/** Bookmarks of a community place use the uuid alone; the outcomes keep the id it was served under. */
+const BOOKMARK_ID = '9c1d2e3f-0000-0000-0000-000000000001';
 const PLACE: DiscoveryPlace = {
-  id:           'node/12345',
+  id:           `db/${BOOKMARK_ID}`,
   name:         'Café du Marché',
   category:     'food',
   type:         'café',
@@ -209,7 +218,7 @@ describe('PlaceCard — rank outcome wiring', () => {
 
     expect(mockReportSave).not.toHaveBeenCalled(); // not on the tap…
     await waitFor(() => expect(mockReportSave).toHaveBeenCalledWith(PLACE.id, PLACE.recommendationId)); // …on the confirmation
-    expect(mockSaveItem).toHaveBeenCalledWith('place', PLACE.id);
+    expect(mockSaveItem).toHaveBeenCalledWith('place', BOOKMARK_ID);
     expect(mockReportSave).toHaveBeenCalledTimes(1);
   });
 
@@ -238,21 +247,33 @@ describe('PlaceCard — rank outcome wiring', () => {
 
     fireEvent.press(getByTestId(`place-card-save-${PLACE.id}`));
 
-    await waitFor(() => expect(mockUnsaveItem).toHaveBeenCalledWith('place', PLACE.id));
+    await waitFor(() => expect(mockUnsaveItem).toHaveBeenCalledWith('place', BOOKMARK_ID));
     await new Promise((r) => setTimeout(r, 0));
     expect(mockReportSave).not.toHaveBeenCalled();
     expect(mockSaveItem).not.toHaveBeenCalled();
   });
 
   it("a trip-wishlist add reports 'save' via TripWishlistPicker.onSaved", async () => {
-    const { getByTestId } = await mountCard();
-
-    fireEvent.press(getByTestId('wishlist-stub-save'));
-
+    const { getByTestId, queryByTestId } = await mountCard();
+    expect(queryByTestId('wishlist-stub-save')).toBeNull();
+    await fireEvent.press(getByTestId(`place-card-wishlist-${PLACE.id}`));
+    await fireEvent.press(getByTestId('wishlist-stub-save'));
+    expect(queryByTestId('wishlist-stub-save')).toBeNull();
     expect(mockReportSave).toHaveBeenCalledWith(PLACE.id, PLACE.recommendationId);
   });
 
   // ── intent is not an outcome ───────────────────────────────────────────────
+
+  it('Route sends the selected place to the route builder without reporting a save', async () => {
+    const onAddToRoute = jest.fn();
+    const { getByTestId } = await mountCard({ onAddToRoute });
+    await fireEvent.press(getByTestId(`place-card-route-${PLACE.id}`));
+    expect(onAddToRoute).toHaveBeenCalledWith({
+      id: `place-${PLACE.id}`, title: PLACE.name, lat: PLACE.lat, lng: PLACE.lng,
+      sourceType: 'discovery', sourceId: PLACE.id, category: PLACE.category,
+    });
+    expect(mockReportSave).not.toHaveBeenCalled();
+  });
 
   it('Plan reports nothing — it opens a picker in the parent, the add happens later', async () => {
     const { getByText, onAddToPlan } = await mountCard();
@@ -263,4 +284,22 @@ describe('PlaceCard — rank outcome wiring', () => {
     expect(mockReportTap).not.toHaveBeenCalled();
     expect(mockReportSave).not.toHaveBeenCalled();
   });
+});
+
+it('shows the pending bookmark immediately, ignores a second tap, and reconciles a lost acknowledgement', async () => {
+  let complete!: (ok: boolean) => void;
+  mockSaveItem.mockReturnValueOnce(new Promise<boolean>(r => { complete = r; }));
+  const card = await mountCard();
+  const button = () => card.getByTestId(`place-card-save-${PLACE.id}`);
+  void fireEvent.press(button());
+  await waitFor(() => expect(button().props.accessibilityState.busy).toBe(true));
+  void fireEvent.press(card.getByTestId(`place-card-stamp-${PLACE.id}`));
+  expect(mockSaveItem).toHaveBeenCalledTimes(1);
+  expect(button().props.accessibilityState.selected).toBe(true);
+  expect(mockReportSave).not.toHaveBeenCalled();
+  mockCheckSaved.mockResolvedValue({ saved: true });
+  await act(() => complete(false));
+  await waitFor(() => expect(button().props.accessibilityState.busy).toBe(false));
+  expect(button().props.accessibilityState.selected).toBe(true);
+  expect(mockReportSave).not.toHaveBeenCalled();
 });

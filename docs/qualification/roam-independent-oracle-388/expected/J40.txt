@@ -1,0 +1,161 @@
+J40  Arrival feasibility: an entry minimum of eight is offered, nine is suppressed
+scoring: scored   tags: last-call, expiry-boundary, eligibility   requirements: R-64, R-65
+
+   1. t=10  P1 request @S1 party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S1 upcoming/open rev 1 seats 0/2 free 2 | pending [P1] waitlist [] | P1:2:pending
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+   2. t=10  host approve @S1 target="P1" [intent h1]
+      -> ok | approved for 2
+      S1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats)
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P1@S1:confirmed
+   3. t=11  P2 request @S2 party=2 checkpoint=1 [intent p2]
+      -> ok | pending for 2 | next wait_host
+      S1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats)
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [P2] waitlist [] | P2:2:pending
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P1@S1:confirmed
+   4. t=11  host approve @S2 target="P2" [intent h2]
+      -> ok | approved for 2
+      S1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats)
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats)
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P1@S1:confirmed P2@S2:confirmed
+   5. t=12  P3 request @S3 party=2 checkpoint=1 [intent p3]
+      -> ok | pending for 2 | next wait_host
+      S1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats)
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats)
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 upcoming/open rev 1 seats 0/2 free 2 | pending [P3] waitlist [] | P3:2:pending
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P1@S1:confirmed P2@S2:confirmed
+   6. t=12  host approve @S3 target="P3" [intent h3]
+      -> ok | approved for 2
+      S1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats)
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats)
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats)
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P1@S1:confirmed P2@S2:confirmed P3@S3:confirmed
+   7. t=13  A request @S1 party=1 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats)
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats)
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P1@S1:confirmed P2@S2:confirmed P3@S3:confirmed
+   8. t=14  B request @S2 party=1 checkpoint=1 [intent b1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats)
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P1@S1:confirmed P2@S2:confirmed P3@S3:confirmed
+   9. t=15  C request @S3 party=1 checkpoint=1 [intent c1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      calendar P1@S1:confirmed P2@S2:confirmed P3@S3:confirmed
+  10. t=160  system set_entry_minimum @L8 minimum=8 all_entry_routes=true
+      -> ok
+      S1 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+  11. t=160  system set_entry_minimum @L9 minimum=9 all_entry_routes=true
+      -> ok
+      S1 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+  12. t=160  system set_entry_minimum @L9p minimum=9 all_entry_routes=false
+      -> ok
+      S1 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      note: A minimum that does not cover every entry route is not binding.
+  13. t=170  host lastcall_release @L8
+      -> ok
+      S1 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+  14. t=170  host lastcall_release @L9
+      -> ok
+      S1 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+  15. t=170  host lastcall_release @L9p
+      -> ok
+      S1 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+  16. t=171  system lastcall_issue @L8
+      -> ok | issued [A] suppressed {}
+      S1 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L8:1:valid<177 job queued provider 0
+      note: Earliest assisted approval 181 + 8 = 189, before the close at 190.
+  17. t=171  system lastcall_issue @L9
+      -> ok | issued [] suppressed {"B":"unreachable"}
+      S1 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L8:1:valid<177 job queued provider 0
+      note: 181 + 9 reaches the exclusive close at 190.
+  18. t=171  system lastcall_issue @L9p
+      -> ok | issued [C] suppressed {}
+      S1 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P1:2:approved(2 seats) A:1:capacity_denied
+      L8 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats) B:1:capacity_denied
+      L9 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      S3 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | P3:2:approved(2 seats) C:1:capacity_denied
+      L9p upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      offers A->L8:1:valid<177 job queued provider 0 C->L9p:1:valid<177 job queued provider 0

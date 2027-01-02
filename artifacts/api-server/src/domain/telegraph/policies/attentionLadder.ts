@@ -171,7 +171,7 @@ export const EVENT_BAND: Readonly<Record<string, AttentionBand>> = dispatchTable
   "safe_return.missed": "P0_SAFETY",                // :255
   "safe_return.trusted_circle_alert": "P0_SAFETY",  // :264
   "safe_return.check_in_prompt": "P0_SAFETY",       // :682
-  "circle.need_help_host_alert": "P0_SAFETY", "telegraph.sos": "P0_SAFETY", // :986 · "telegraph.sos" is a conversation's help request or safety heads-up (services/telegraph/safetyNotifications.ts, wave 5)
+  "circle.need_help_host_alert": "P0_SAFETY", "telegraph.sos": "P0_SAFETY", "rent_buddy.safety_alert_open": "P0_SAFETY", // rent_buddy.safety_alert_open tells an administrator that a person on a booking raised an alert (services/notifications/buddySafetyAlertNotifier.ts) · :986 · "telegraph.sos" is a conversation's help request or safety heads-up (services/telegraph/safetyNotifications.ts, wave 5)
 
   // P1 — §19's own three examples, each matched to the event that IS it:
   //   "meetup moved"  -> circle.meeting_point_updated  (the host moved it)

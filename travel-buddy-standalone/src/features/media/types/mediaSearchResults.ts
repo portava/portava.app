@@ -56,6 +56,7 @@ export interface SearchCanonicalResult {
 }
 
 export interface MediaSearchResultsView {
+  nextCursor?: string | null;
   generatedAt: string | null;
   /** The criteria the server actually applied. Empty ⇒ every list is empty. */
   criteriaUsed: string[];

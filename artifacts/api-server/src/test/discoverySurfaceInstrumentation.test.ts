@@ -84,7 +84,7 @@ function gemRow(n: number, overrides: Record<string, any> = {}): Record<string, 
     local_etiquette:   null,
     layover_safe:      false,
     minimum_layover_minutes: null,
-    sensitivity_level: "public",
+    visibility: "public", sensitivity_level: "public",
     verification_level: "unverified",
     status:            "active",
     crowd_level:       null,
@@ -106,7 +106,9 @@ function gemRow(n: number, overrides: Record<string, any> = {}): Record<string, 
 // ── Fake Supabase client ──────────────────────────────────────────────────────
 
 function makeClient(opts: {
+  unavailableTable?: string;
   gems?:  any[];
+  tables?: Record<string, any[]>;
   flags?: Record<string, boolean>;
 } = {}) {
   const inserts: Array<{ table: string; rows: any[] }> = [];
@@ -117,6 +119,7 @@ function makeClient(opts: {
     blocks:      [],
     rank_events: [],
     events:      [],
+    ...opts.tables,
   };
 
   function flagBuilder() {
@@ -157,7 +160,9 @@ function makeClient(opts: {
       },
       update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
       then: (res: any, rej?: any) =>
-        Promise.resolve({ data: [...filtered], error: null }).then(res, rej),
+        Promise.resolve(table === opts.unavailableTable
+          ? { data: null, error: { message: "fixture read failed" } }
+          : { data: [...filtered], count: filtered.length, error: null }).then(res, rej),
     };
     return b;
   }
@@ -394,5 +399,158 @@ describe("searchTypeToItemKind — map result types", () => {
   it("E2. serve points 11 and 12 exist and are distinct", () => {
     assert.equal(DiscoveryServePoint.HIDDEN_GEMS, 11);
     assert.equal(DiscoveryServePoint.MAP_SEARCH,  12);
+  });
+});
+
+// Invoke the mounted route without a socket so a second response after res.json
+// is observable even if a real client would already have received the first.
+for (const visible of [true, false]) {
+  it(`nearby Discovery logs only the returned rows after linked places disappear (visible sibling: ${visible})`, async () => {
+    const {default: router} = await import("../routes/hiddenGems.js");
+    const handler = router.stack.find(l => l.route?.path === "/hidden-gems/nearby")?.route?.stack[0]?.handle;
+    assert.ok(handler);
+    const missing = gemRow(1, {canonical_place_id:"90000000-0000-4000-8000-000000000003"});
+    const kept = gemRow(2);
+    const f = makeClient({gems: visible ? [missing, kept] : [missing], flags: ALL_ON});
+    invalidateServeLogFlagCache();
+    _setTestClient(f.client, true);
+    const replies: any[] = [];
+    const req = {method:"GET", headers:{authorization:"Bearer alice-token"}, query:{lat:LAT,lng:LNG,radiusKm:25},
+      log:{info(){},warn(){},error(){},debug(){}}};
+    const res = {status(){return this;}, json(body: unknown){replies.push(body);return this;}};
+    try {
+      await handler(req as unknown as express.Request, res as unknown as express.Response, () => assert.fail("unexpected fallthrough"));
+      assert.equal(replies.length,1);
+      assert.equal(replies[0].ok,true);
+      const returned = replies[0].gems;
+      assert.deepEqual(returned.map((g:any) => g.id),visible ? [kept.id] : []);
+      if (visible) await waitForRows(f,1);
+      else await quiesce();
+      assert.deepEqual(f.serveRows().map(row => [row.item_id,row.recommendation_id,row.features.servePoint]),
+        returned.map((g:any) => [g.id,g.recommendationId,DiscoveryServePoint.HIDDEN_GEMS]));
+    } finally {
+      _setTestClient(null as any, false);
+      invalidateServeLogFlagCache();
+    }
+  });
+}
+
+for (const path of ["/hidden-gems/nearby", "/map/search", "/map/projection"]) {
+  it(`visible gem distance on ${path} uses only the surviving, viewer-visible point`, {timeout:10000}, async () => {
+    const {default: router} = path === "/map/search" ? await import("../routes/mapSearch.js")
+      : path === "/map/projection" ? await import("../routes/mapProjection.js") : await import("../routes/hiddenGems.js");
+    const handler = router.stack.find(l => l.route?.path === path)?.route?.stack[0]?.handle;
+    assert.ok(handler);
+    const missing = gemRow(1, {canonical_place_id:"90000000-0000-4000-8000-000000000003"});
+    const kept = gemRow(2, {sensitivity_level:"approximate",approx_latitude:LAT+0.03,approx_longitude:LNG});
+    const f = makeClient({gems:[missing,kept],flags:{...ALL_ON,map_projection_enabled:true}});
+    _setTestClient(f.client,true);
+    const req = {method:"GET",headers:{authorization:"Bearer alice-token"},
+      query:{lat:LAT,lng:LNG,radiusKm:25,types:"gem",kinds:"hidden_gem",zoom:17,
+        bbox:[LNG-0.05,LAT-0.05,LNG+0.05,LAT+0.05].join(",")},
+      log:{info(){},warn(){},error(){},debug(){}}};
+    try {
+      const body = await new Promise<any>((resolve,reject) => {
+        const res = {status(){return this;}, setHeader(){}, json:resolve};
+        Promise.resolve(handler(req as unknown as express.Request,res as unknown as express.Response,reject)).catch(reject);
+      });
+      const rows = body.gems ?? body.results ?? body.objects;
+      assert.equal(rows?.length,1,JSON.stringify(body));
+      assert.equal(rows[0].id,path === "/map/projection" ? "gem:"+kept.id : kept.id);
+      assert.ok(Math.abs(rows[0].distanceKm-3.336)<0.01,`received ${rows[0].distanceKm} km`);
+      if (path === "/map/search") assert.equal(rows[0].rankingReason,"3.3 km away");
+      await quiesce();
+    } finally {
+      _setTestClient(null as any,false);
+      invalidateServeLogFlagCache();
+    }
+  });
+}
+
+describe("Discovery count audience", () => {
+  async function count(authorization?: string, tables: Record<string, any[]> = {}, unavailableTable?: string) {
+    const {default: router, _injectTestCacheEntry, _clearTestCacheEntry} = await import("../routes/discovery.js");
+    const handler = router.stack.find(l => l.route?.path === "/discovery/counts")?.route?.stack[0]?.handle;
+    assert.ok(handler);
+    const f = makeClient({unavailableTable, tables:{discovery_places:[{
+      id:"90000000-0000-4000-a000-000000000123",name:"Diner",city:"Audience",status:"active",
+      submitted_by:BOB_ID,primary_category:"food",place_type:"restaurant",source:"traveler",
+    }],...tables}});
+    const keys = ["places","food","nightlife","activities","events","beaches","transport"].map(cat => `audience:${cat}:10:at(14.6,120.98)`);
+    for (const key of keys) _injectTestCacheEntry(key,[]);
+    _setTestClient(f.client,true);
+    const req = {method:"GET",headers:authorization ? {authorization} : {},
+      query:{destination:"Audience",lat:String(LAT),lng:String(LNG)},log:{warn(){},info(){},error(){}}};
+    const headers: Record<string,string> = {};
+    let status=200, body:any;
+    const res = {
+      set(k:string,v:string){headers[k.toLowerCase()]=v;return this;},
+      vary(k:string){headers.vary=k;return this;},
+      status(n:number){status=n;return this;},json(b:unknown){body=b;return this;},
+    };
+    try {
+      await handler(req as unknown as express.Request,res as unknown as express.Response,() => assert.fail("unexpected fallthrough"));
+      assert.equal(f.serveRows().length,0);
+      return {headers,status,body};
+    } finally {
+      for (const key of keys) _clearTestCacheEntry(key);
+      _setTestClient(null as any,false);
+    }
+  }
+
+  it("counts canonical places and deduplicates their names against curated rows", async () => {
+    const row = { city: "Audience", status: "active", moderation_status: "visible", primary_category: "food", merged_into_place_id: null };
+    const places = [
+      { ...row, id: "90000000-0000-4000-a000-000000000124", name: " Diner " },
+      { ...row, id: "90000000-0000-4000-a000-000000000125", name: "Cafe" },
+    ];
+    const result = await count(undefined, { places });
+    assert.equal(result.body.counts.food, 2);
+  });
+  it("counts only visible canonical food and omits food when moderation cannot be read", async () => {
+    const food = { city: "Audience", status: "active", primary_category: "food", merged_into_place_id: null };
+    const visible = { ...food, id: "90000000-0000-4000-a000-000000000126", name: "Cafe", moderation_status: "visible" };
+    const withheld = { ...food, id: "90000000-0000-4000-a000-000000000127", name: "Tea", moderation_status: "withheld" };
+    const read = (places: unknown[]) => count(undefined, { discovery_places: [], places });
+    assert.equal((await read([visible, withheld])).body.counts.food, 1);
+    assert.equal((await read([withheld])).body.counts.food, 0);
+    const failure = await read([visible, { ...withheld, moderation_status: null }]);
+    assert.ok(failure.body.refusal.failedSources.includes("food"));
+    assert.equal("food" in failure.body.counts, false);
+    assert.equal(failure.body.counts.beaches, 0);
+  });
+
+  it("omits failed canonical totals while keeping independent counts uncached", async () => {
+    const result = await count(undefined, {}, "places");
+    assert.equal(result.body.refusal.coverage, "partial");
+    assert.ok(result.body.refusal.failedSources.includes("food"));
+    assert.equal("food" in result.body.counts, false);
+    assert.equal(result.body.counts.beaches, 0);
+    assert.doesNotMatch(result.headers["cache-control"] ?? "", /public|max-age=300/);
+  });
+
+  it("applies either block direction and mutes on warm provider reads", async () => {
+    const bearer = "Bearer alice-token";
+    assert.equal((await count(bearer)).body.counts.food,1);
+    const exclusions: Record<string,any[]>[] = [
+      {blocks:[{blocker_id:ALICE_ID,blocked_id:BOB_ID}]},
+      {blocks:[{blocker_id:BOB_ID,blocked_id:ALICE_ID}]},
+      {user_mutes:[{muter_id:ALICE_ID,muted_id:BOB_ID}]},
+    ];
+    for (const tables of exclusions) assert.equal((await count(bearer,tables)).body.counts.food,0);
+  });
+  it("does not share viewer counts or fall back to guest numbers on invalid credentials", async () => {
+    assert.equal((await count("Bearer invalid")).status,401);
+    const viewer = await count("Bearer alice-token");
+    assert.equal(viewer.headers["cache-control"],"private, no-store");
+    const guest = await count();
+    assert.equal(guest.body.counts.food,1);
+    assert.equal(guest.headers.vary,"Authorization");
+    assert.equal(guest.headers["cache-control"],"public, max-age=300");
+  });
+  it("refuses unknown exclusion lists without inventing zero counts", async () => {
+    const failure = await count("Bearer alice-token",{blocks:[{}]});
+    assert.equal(failure.body.refusal.coverage,"nothing");
+    assert.deepEqual(failure.body.counts,{});
   });
 });

@@ -6,13 +6,13 @@ import React from 'react';
 import { router } from 'expo-router';
 import {
   User, Camera, LayoutGrid, Heart, Compass, Eye, Shield,
-  Bell, MapPin, Link2, KeyRound, Phone, BookMarked, Map, Globe, Radio,
+  Bell, MapPin, Link2, KeyRound, Phone, BookMarked, Map, Globe, Radio, AlarmClock, FileText,
 } from 'lucide-react-native';
 import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
 } from '../../../src/components/settings/SettingsUI';
 import { PP } from '../../../src/theme/passportTokens';
-
+import { privacyEntryDetails } from '../../../src/lib/privacyInformation';
 const ICON = 18;
 
 export default function EditSettingsHub() {
@@ -92,15 +92,22 @@ export default function EditSettingsHub() {
         <SettingsRow
           icon={<Radio size={ICON} color={PP.ink} />}
           title="Live Intel & Contributions"
-          subtitle="Intelligence Contributions consent, capture prompts"
+          subtitle="Your consent to Intelligence Contributions, and when we may ask you"
           onPress={go('/settings/intel-prompts')}
+        />
+        <SettingsDivider />
+        <SettingsRow
+          icon={<FileText size={ICON} color={PP.ink} />}
+          title="Privacy information"
+          {...privacyEntryDetails()}
+          onPress={go('/settings/privacy-policy')}
         />
       </SettingsSection>
 
       <SettingsSection title="Help &amp; Navigation">
         <SettingsRow
           icon={<Map size={ICON} color={PP.ink} />}
-          title="Explore Portava"
+          title="Explore Rumazi"
           subtitle="Browse all features and screens in one place"
           onPress={go('/explore-portava')}
         />
@@ -119,6 +126,13 @@ export default function EditSettingsHub() {
           title="Notifications"
           subtitle="What you get notified about"
           onPress={go('/profile/edit/notifications')}
+        />
+        <SettingsDivider />
+        <SettingsRow
+          icon={<AlarmClock size={ICON} color={PP.ink} />}
+          title="Reminders"
+          subtitle="See, change, or delete your reminders"
+          onPress={go('/reminders')}
         />
         <SettingsDivider />
         <SettingsRow

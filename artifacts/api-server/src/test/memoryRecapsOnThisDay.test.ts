@@ -103,6 +103,7 @@ function makeClient(seed: Seed = {}) {
         select: () => chain,
         eq: () => chain,
         in: () => chain,
+        or: () => chain, // the block list, which is empty here
         order: () => chain,
         limit: () => chain,
         maybeSingle: async () => ({ data: singleFor(table), error: null }),
@@ -156,6 +157,10 @@ async function api(
     method,
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
+  if (path.startsWith("/compass/me/")) {
+    assert.match(r.headers.get("cache-control") ?? "", /private, no-store/, path);
+    assert.match(r.headers.get("vary") ?? "", /Authorization/i, path);
+  }
   let parsed: any = null;
   try { parsed = await r.json(); } catch { parsed = null; }
   return { status: r.status, body: parsed };

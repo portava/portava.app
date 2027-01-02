@@ -12,11 +12,14 @@
  * reader has to open is a disclosure most readers never see.
  */
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { ChevronDown, ChevronUp, DoorOpen, HelpCircle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts';
-import { summarizeAirportIntelligence } from './layoverReturnFacts.ts';
+import { View, Text, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
+import { Check, ChevronDown, ChevronUp, Clock, HelpCircle, Plane, TriangleAlert, X, type LucideIcon } from 'lucide-react-native';
+import { brand, corner, displayText } from '../../theme/brand.ts'; import { webState } from '../../lib/spokenOnWeb.ts';
+import { avatar, color } from '../../theme/tokens.ts';
+import { figureSize, Said } from '../../features/trips/layover/layoverLook.tsx';
+import { COLUMN, GUTTER, lay, press, WARN } from './layoverKit.tsx';
+import { fmtClock, fmtDur, inSentences } from './layoverFormat.ts'; import { dayAhead } from './layoverNewFlight.ts';
+import { leaveClosedWords, summarizeAirportIntelligence, type leaveQuestion } from './layoverReturnFacts.ts';
 import { describeReasonCodes, type LayoverReasonTone } from '../../lib/layoverReasonCodes.ts'; import { describeVerdict, type VerdictTone } from './layoverVerdictFacts.ts';
 import type {
   LeaveAdvice,
@@ -36,7 +39,7 @@ interface Props {
    * `airport.verified`, which is the field that conflated all three rungs in
    * the first place.
    */
-  airportIntelligence?: LayoverAirportIntelligence | null;
+  airportIntelligence?: LayoverAirportIntelligence | null; /** Where the traveller is, once leaving is no question any more (`leaveQuestion`). The answer is then folded and said to be the clock's alone. */ closed?: Exclude<ReturnType<typeof leaveQuestion>, 'open'> | null; /** The clock of the page, so that "tomorrow" ends when tomorrow begins. */ nowMs?: number;
 }
 
 // The LABEL and the TONE of a verdict come from `layoverVerdictFacts.ts` — the
@@ -45,10 +48,14 @@ interface Props {
 // amber "entry unconfirmed" here over a green "You can go out" there). Only
 // the colours live in this file. A verdict this build has never been taught
 // is drawn cautionary by `describeVerdict`, never green.
-const VERDICT_TONE: Record<VerdictTone, { bg: string; fg: string }> = {
-  affirm:  { bg: 'rgba(46,125,91,0.12)',  fg: color.success },
-  caution: { bg: 'rgba(200,133,26,0.14)', fg: color.warn }, // an unknown or a squeeze, not a no — the reason beneath says which
-  refuse:  { bg: 'rgba(255,77,46,0.12)',  fg: color.signalDim }, staying: { bg: 'rgba(10,61,74,0.10)', fg: color.deep },
+//
+// The answer stands on ink. A refusal takes the whole orange band, an unknown or a squeeze an orange mark, and only a
+// plain yes the green one.
+const VERDICT_TONE: Record<VerdictTone, { words: string; mark: string; sign: string; icon: LucideIcon }> = {
+  affirm:  { words: brand.paper, mark: color.success, sign: brand.paper, icon: Check },
+  caution: { words: brand.paper, mark: brand.orange, sign: brand.ink, icon: TriangleAlert }, // an unknown or a squeeze, not a no: the reason beneath says which
+  refuse:  { words: brand.ink, mark: brand.ink, sign: brand.paper, icon: X },
+  staying: { words: brand.paper, mark: brand.paper, sign: brand.ink, icon: Plane },
 };
 
 /**
@@ -56,194 +63,214 @@ const VERDICT_TONE: Record<VerdictTone, { bg: string; fg: string }> = {
  * codes with the same tone still render in the order the server sent them.
  */
 const REASON_TONE_FG: Record<LayoverReasonTone, string> = {
-  blocking:    color.signalDim,
-  caution:     color.warn,
-  unknown:     color.mute,
+  blocking:    WARN,
+  caution:     WARN,
+  unknown:     brand.ink,
   opportunity: color.success,
 };
 
 const PROVENANCE_FG: Record<string, string> = {
-  generic: color.warn,
-  partial: color.warn,
+  generic: WARN,
+  partial: WARN,
   curated: color.success,
   live:    color.success,
 };
 
-export function CanILeaveCard({ advice, window: win, airport, airportIntelligence }: Props) {
-  const [expanded, setExpanded] = useState(false);
-  const verdict = describeVerdict(advice.verdict); const v = { label: verdict.label, ...VERDICT_TONE[verdict.tone] };
+export function CanILeaveCard({ advice, window: win, airport, airportIntelligence, closed = null, nowMs }: Props) {
+  'use no memo'; const [expanded, setExpanded] = useState(false), [shown, setShown] = useState(false);
+  const { width, fontScale } = useWindowDimensions();
+  const verdict = describeVerdict(advice.verdict); const v = closed ? CLOCK_ONLY : VERDICT_TONE[verdict.tone], Mark = v.icon;
   const provenance = summarizeAirportIntelligence(airportIntelligence, airport.iataCode);
   // The server's list, de-duplicated and kept in its order. An unrecognised
   // code survives as itself — see `lib/layoverReasonCodes.ts`.
   const reasonCodes = describeReasonCodes(advice.reasonCodes);
+  const backDay = dayAhead(win.hardReturnTime, airport.timezone, nowMs ?? Date.now()), numbers: [string, string][] = [
+    [fmtDur(win.usableMinutes), 'outside,\nby the clock'],
+    [fmtClock(win.earliestOutTime, airport.timezone), "earliest you're\nout the door"],
+    [fmtClock(win.hardReturnTime, airport.timezone), `the latest\nto be back${backDay ? `,\n${backDay}` : ''}`],
+  ];
+  // Three beside each other while every number can be read at that size, and below each other otherwise.
+  const share = (Math.min(width, COLUMN) - 2 * GUTTER - 2 * 24) / 3, size = Math.min(...numbers.map(([value]) => figureSize(value, share, fontScale, 30)));
+  const stacked = size < 20;
 
   return (
-    <View style={styles.card}>
-      <View style={styles.headRow}>
-        <DoorOpen size={18} color={color.ink} />
-        <Text style={styles.heading}>Can I leave the airport?</Text>
-      </View>
-
-      <View style={[styles.verdictPill, { backgroundColor: v.bg }]} testID={`layover-verdict-${verdict.tone}`}>
-        <Text style={[styles.verdictText, { color: v.fg }]}>{v.label}</Text>
-      </View>
-
-      {advice.reasons.map((r) => (
-        <Text key={r} style={styles.reason}>·  {r}</Text>
-      ))}
-
-      {/*
-        Appendix A (census L278–L292) — THE MACHINE-READABLE HALF, RENDERED.
-
-        `advice.reasonCodes` has been on every `/overview` and `/safety`
-        response since the server declared `LAYOVER_REASON_CODES`, and this card
-        drew only `advice.reasons` — the prose. The two are not the same
-        disclosure: the codes are what the engine commits to, and two of the
-        four a live session actually carries (`AIRPORT_MATURITY_LIMITED`,
-        `RETURN_THRESHOLD_REACHED`) have no sentence in `reasons` at all.
-
-        Rendered in THE SERVER'S ORDER, with the server's own tokens as testIDs
-        so a surface test names the code rather than a paraphrase. The block is
-        absent entirely when the list is empty: an empty heading reads as a
-        disclosure that failed to load.
-      */}
-      {reasonCodes.length > 0 && (
-        <View style={styles.reasonCodes} testID="layover-reason-codes">
-          <Text style={styles.reasonCodesTitle}>Why this answer</Text>
-          {reasonCodes.map((rc) => (
-            <View
-              key={rc.code}
-              style={styles.reasonCodeRow}
-              testID={`layover-reason-code-${rc.code}`}
-            >
-              <Text style={[styles.reasonCodeTitle, { color: REASON_TONE_FG[rc.tone] }]}>
-                {rc.title}
-              </Text>
-              {/* `null` for a code this build has never been taught — the token
-                  above is then the whole of what is shown, which is the only
-                  honest rendering of a sentence nobody wrote. */}
-              {rc.detail ? <Text style={styles.reasonCodeDetail}>{rc.detail}</Text> : null}
-            </View>
-          ))}
-        </View>
-      )}
-
-      {/*
-        §7.2 — "a conflict is not silently rendered as a normal itinerary".
-        There is no window at all: the required buffer leaves nothing between
-        landing and heading back. `usableMinutes: 0` said that; it did not say
-        BY HOW MUCH, and the number the traveller is short by is the one fact
-        that tells them whether a later flight would fix it. Rendered only when
-        the server states it, never derived here.
-      */}
-      {typeof win.shortfallMinutes === 'number' && win.shortfallMinutes > 0 && (
-        <Text style={styles.shortfall} testID="layover-window-shortfall">
-          This layover is about {fmtDur(win.shortfallMinutes)} too short to leave and return —
-          your required buffer runs past the moment you'd be out of the terminal.
-        </Text>
-      )}
-
-      {/* Numbers */}
-      <View style={styles.numbersRow}>
-        <View style={styles.numBox}>
-          <Text style={styles.numValue}>{fmtDur(win.usableMinutes)}</Text>
-          <Text style={styles.numLabel}>usable out{'\n'}of the airport</Text>
-        </View>
-        <View style={styles.numBox}>
-          <Text style={styles.numValue}>{fmtClock(win.earliestOutTime, airport.timezone)}</Text>
-          <Text style={styles.numLabel}>earliest you're{'\n'}out the door</Text>
-        </View>
-        <View style={styles.numBox}>
-          <Text style={[styles.numValue, { color: color.signalDim }]}>{fmtClock(win.hardReturnTime, airport.timezone)}</Text>
-          <Text style={styles.numLabel}>hard return{'\n'}deadline</Text>
-        </View>
-      </View>
-
-      {/* Breakdown accordion */}
-      <Pressable style={styles.expandRow} onPress={() => setExpanded((e) => !e)}>
-        <Text style={styles.expandText}>How we got these numbers</Text>
-        {expanded ? <ChevronUp size={15} color={color.mute} /> : <ChevronDown size={15} color={color.mute} />}
-      </Pressable>
-      {expanded && (
-        <View style={styles.breakdown}>
-          {[
-            ['Total layover', fmtDur(win.totalMinutes)],
-            ['Getting out (deplane, exit)', fmtDur(win.exitDelayMin)],
-            ['Security & boarding buffer', fmtDur(win.breakdown.totalBuffer)],
-            win.breakdown.immigrationExtra > 0 ? ['· of which immigration', fmtDur(win.breakdown.immigrationExtra)] : null,
-            win.breakdown.timeOfDayExtra > 0 ? ['· late-night extra', fmtDur(win.breakdown.timeOfDayExtra)] : null,
-            ['Left for the city', fmtDur(win.usableMinutes)],
-          ].filter((x): x is [string, string] => x !== null).map(([k, val]) => (
-            <View key={k} style={styles.bkRow}>
-              <Text style={styles.bkKey}>{k}</Text>
-              <Text style={styles.bkVal}>{val}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-
-      {/* Unknowns — always visible, never buried */}
-      <View style={styles.unknownBox}>
-        <View style={styles.unknownHead}>
-          <HelpCircle size={14} color={color.warn} />
-          <Text style={styles.unknownTitle}>What we can't know</Text>
-        </View>
-        {advice.unknowns.map((u) => (
-          <Text key={u} style={styles.unknownText}>— {u}</Text>
-        ))}
-
-        {/* Where these minutes came from — §2.1 "degrade visibly" (L9, L250). */}
-        {provenance && (
-          <View style={styles.provenanceBox} testID="layover-airport-intelligence">
-            <Text
-              style={[styles.provenanceTitle, { color: PROVENANCE_FG[provenance.tone] ?? color.warn }]}
-              testID={`layover-airport-intelligence-${provenance.tone}`}
-            >
-              {provenance.title}
-            </Text>
-            <Text style={styles.unknownText}>{provenance.detail}</Text>
-            <Text style={styles.unknownText}>{provenance.liveLine}</Text>
+    <View>
+      <View style={styles.top}>
+        <View style={[lay.column, styles.answer]}>
+          <Text style={styles.question}>Can I leave the airport?</Text>
+          {closed ? <ClockOnly closed={closed} refused={verdict.tone === 'refuse'} shown={shown} onPress={() => setShown((s) => !s)} /> : null}
+          {closed && !shown ? null : <><View style={[styles.verdict, !closed && verdict.tone === 'refuse' && styles.refused]} testID={`layover-verdict-${verdict.tone}`}>
+            <View style={[styles.mark, { backgroundColor: v.mark }]}><Mark size={26} strokeWidth={3} color={v.sign} /></View>
+            <Said words={verdict.label} style={[styles.verdictText, { color: v.words }]} more={null} />
           </View>
-        )}
+
+          {advice.reasons.map((r) => (
+            <Text key={r} style={styles.reason}>{inSentences(r)}</Text>
+          ))}
+
+          {/*
+            §7.2 — "a conflict is not silently rendered as a normal itinerary".
+            There is no window at all: the required buffer leaves nothing between
+            landing and heading back. `usableMinutes: 0` said that; it did not say
+            BY HOW MUCH, and the number the traveller is short by is the one fact
+            that tells them whether a later flight would fix it. Rendered only when
+            the server states it, never derived here.
+          */}
+          {typeof win.shortfallMinutes === 'number' && win.shortfallMinutes > 0 && (
+            <View style={[lay.notice, lay.alarm]}>
+              <TriangleAlert size={22} strokeWidth={2.4} color={brand.ink} style={lay.noticeIcon} />
+              <Text style={lay.noticeText} testID="layover-window-shortfall">
+                This layover is about {fmtDur(win.shortfallMinutes)} too short to leave and return.
+                You would have to be back before you are out of the terminal.
+              </Text>
+            </View>
+          )}
+
+          {/* Numbers */}
+          <View style={stacked ? styles.numbersList : styles.numbersRow}>
+            {numbers.map(([value, name], i) => (
+              <View key={name} style={stacked ? styles.numLine : styles.numBox}>
+                <Text style={[styles.numValue, stacked ? null : displayText(size), i === 2 && styles.numReturn]}>{value}</Text>
+                <Text style={[styles.numLabel, stacked && styles.numLabelBeside]}>{stacked ? name.replace('\n', ' ') : name}</Text>
+              </View>
+            ))}
+          </View></>}
+        </View>
       </View>
 
-      <Text style={styles.disclaimer}>{advice.disclaimer}</Text>
+      <View style={[lay.column, styles.below]}>
+        {/* Unknowns — always visible, never buried: also while the answer itself is folded, on the way back */}
+        <View style={lay.tint}>
+          <View style={lay.head}>
+            <HelpCircle size={26} strokeWidth={2.2} color={brand.ink} />
+            <Text style={lay.title}>What we can't know</Text>
+          </View>
+          {advice.unknowns.map((u) => (
+            <Text key={u} style={lay.body}>{inSentences(u)}</Text>
+          ))}
+
+          {/* Where these minutes came from — §2.1 "degrade visibly" (L9, L250). */}
+          {provenance && (
+            <View style={lay.inset} testID="layover-airport-intelligence">
+              <Text
+                style={[lay.lead, { color: PROVENANCE_FG[provenance.tone] ?? WARN }]}
+                testID={`layover-airport-intelligence-${provenance.tone}`}
+              >
+                {provenance.title}
+              </Text>
+              <Text style={lay.quiet}>{provenance.detail}</Text>
+              <Text style={lay.quiet}>{provenance.liveLine}</Text>
+            </View>
+          )}
+        </View>
+
+        {closed && !shown ? <Text style={lay.quiet}>{advice.disclaimer}</Text> : <View style={lay.panel}>
+          {/*
+            Appendix A (census L278–L292) — THE MACHINE-READABLE HALF, RENDERED.
+
+            `advice.reasonCodes` has been on every `/overview` and `/safety`
+            response since the server declared `LAYOVER_REASON_CODES`, and this card
+            drew only `advice.reasons` — the prose. The two are not the same
+            disclosure: the codes are what the engine commits to, and two of the
+            four a live session actually carries (`AIRPORT_MATURITY_LIMITED`,
+            `RETURN_THRESHOLD_REACHED`) have no sentence in `reasons` at all.
+
+            Rendered in THE SERVER'S ORDER, with the server's own tokens as testIDs
+            so a surface test names the code rather than a paraphrase. The block is
+            absent entirely when the list is empty: an empty heading reads as a
+            disclosure that failed to load.
+          */}
+          {reasonCodes.length > 0 && (
+            <View style={styles.reasonCodes} testID="layover-reason-codes">
+              <Text style={lay.title}>Why this answer</Text>
+              {reasonCodes.map((rc) => (
+                <View
+                  key={rc.code}
+                  testID={`layover-reason-code-${rc.code}`}
+                >
+                  <Text style={[lay.lead, { color: REASON_TONE_FG[rc.tone] }]}>
+                    {rc.title}
+                  </Text>
+                  {/* `null` for a code this build has never been taught — the token
+                      above is then the whole of what is shown, which is the only
+                      honest rendering of a sentence nobody wrote. */}
+                  {rc.detail ? <Text style={lay.quiet}>{rc.detail}</Text> : null}
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Breakdown accordion */}
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded }} {...webState({ expanded })} style={press(lay.second, styles.expandRow)} onPress={() => setExpanded((e) => !e)}>
+            <Text style={[lay.secondText, styles.expandText]}>How we got these numbers</Text>
+            {expanded ? <ChevronUp size={22} strokeWidth={2.3} color={brand.ink} /> : <ChevronDown size={22} strokeWidth={2.3} color={brand.ink} />}
+          </Pressable>
+          {expanded && (
+            <View style={styles.breakdown}>
+              {[
+                ['Total layover', fmtDur(win.totalMinutes)],
+                ['Getting out (deplane, exit)', fmtDur(win.exitDelayMin)],
+                ['Kept for security and boarding', fmtDur(win.breakdown.totalBuffer)],
+                win.breakdown.immigrationExtra > 0 ? ['of which immigration', fmtDur(win.breakdown.immigrationExtra)] : null,
+                win.breakdown.timeOfDayExtra > 0 ? ['extra late at night', fmtDur(win.breakdown.timeOfDayExtra)] : null,
+                ['Left for the city', fmtDur(win.usableMinutes)],
+              ].filter((x): x is [string, string] => x !== null).map(([k, val]) => (
+                <View key={k} style={styles.bkRow}>
+                  <Text style={[lay.quiet, styles.bkKey]}>{k}</Text>
+                  <Text style={styles.bkVal}>{val}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+          <Text style={lay.quiet}>{advice.disclaimer}</Text>
+        </View>}
+      </View>
     </View>
   );
 }
 
+/** The answer for somebody who does not ask any more: no tick, no alarm, a clock. */
+const CLOCK_ONLY = { words: brand.paper, mark: brand.inkLine, sign: brand.paper, icon: Clock } as const;
+
+/** In place of the answer: why it is none, and the button that shows what the clock says all the same. */
+function ClockOnly({ closed, refused, shown, onPress }: { closed: NonNullable<Props['closed']>; refused: boolean; shown: boolean; onPress: () => void }) {
+  return (
+    <>
+      <Text style={styles.reason} testID="layover-verdict-closed">{leaveClosedWords(closed, refused)}</Text>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: shown }} {...webState({ expanded: shown })} style={press(lay.second, styles.clockOnly)} onPress={onPress} testID="layover-verdict-clock-only">
+        <Text style={[lay.secondText, styles.expandText, styles.clockOnlyText]}>What the clock alone says</Text>
+        {shown ? <ChevronUp size={22} strokeWidth={2.3} color={brand.paper} /> : <ChevronDown size={22} strokeWidth={2.3} color={brand.paper} />}
+      </Pressable>
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
-  card:       { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  headRow:    { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading:    { ...t.heading, color: color.ink },
-  verdictPill:{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 },
-  verdictText:{ ...t.bodyStrong },
-  reason:     { ...t.small, color: color.mute },
-  reasonCodes:     { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.xs, marginTop: space.xs },
-  reasonCodesTitle:{ ...t.stamp, color: color.faint, textTransform: 'uppercase' },
-  reasonCodeRow:   { gap: 2 },
-  reasonCodeTitle: { ...t.small, fontWeight: '700' },
-  reasonCodeDetail:{ ...t.small, color: color.mute },
-  shortfall:  { ...t.small, color: color.signalDim, fontWeight: '600' },
+  // On the same ink as the clock above it, and the end of that block.
+  top:        { backgroundColor: brand.ink, borderBottomLeftRadius: corner.card + 8, borderBottomRightRadius: corner.card + 8 },
+  answer:     { paddingHorizontal: GUTTER, paddingBottom: 30, gap: 14 },
+  question:   { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.onInk },
+  verdict:    { flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingVertical: 4 },
+  refused:    { backgroundColor: brand.orange, borderRadius: corner.card, paddingHorizontal: 18, paddingVertical: 16 },
+  mark:       { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, alignItems: 'center', justifyContent: 'center' },
+  verdictText:{ ...displayText(32), lineHeight: 35, flex: 1, paddingTop: 6 },
+  reason:     { fontSize: 17, lineHeight: 24, letterSpacing: -0.25, color: brand.paper },
 
-  numbersRow: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  numBox:     { flex: 1, backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, alignItems: 'center', gap: 4 },
-  numValue:   { ...t.heading, color: color.ink, fontVariant: ['tabular-nums'] },
-  numLabel:   { ...t.stamp, color: color.faint, textAlign: 'center' },
+  numbersRow: { flexDirection: 'row', gap: 24, marginTop: 10 },
+  numBox:     { flex: 1, gap: 5 },
+  numbersList:{ gap: 12, marginTop: 6 },
+  numLine:    { flexDirection: 'row-reverse', alignItems: 'baseline', justifyContent: 'space-between', gap: 14 },
+  numValue:   { ...displayText(28), color: brand.paper, fontVariant: ['tabular-nums'] },
+  numReturn:  { color: brand.accent },
+  numLabel:   { fontSize: 14, lineHeight: 18, fontWeight: '600', letterSpacing: -0.15, color: brand.onInk },
+  numLabelBeside: { flex: 1, fontSize: 16, lineHeight: 21 },
 
-  expandRow:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.xs },
-  expandText: { ...t.small, color: color.mute, fontWeight: '600' },
-  breakdown:  { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: 6 },
-  bkRow:      { flexDirection: 'row', justifyContent: 'space-between' },
-  bkKey:      { ...t.small, color: color.mute },
-  bkVal:      { ...t.small, color: color.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
-
-  unknownBox: { backgroundColor: 'rgba(200,133,26,0.08)', borderRadius: radius.md, padding: space.md, gap: 4, marginTop: space.xs },
-  unknownHead:{ flexDirection: 'row', alignItems: 'center', gap: 6 },
-  unknownTitle:{ ...t.bodyStrong, color: color.warn },
-  unknownText:{ ...t.small, color: color.mute },
-  provenanceBox:{ borderTopWidth: 1, borderTopColor: 'rgba(200,133,26,0.25)', marginTop: space.xs, paddingTop: space.xs, gap: 2 },
-  provenanceTitle:{ ...t.bodyStrong },
-
-  disclaimer: { ...t.small, color: color.faint, fontStyle: 'italic' },
+  below:      { paddingHorizontal: GUTTER, paddingTop: 20, gap: 12 },
+  reasonCodes:{ gap: 14, paddingBottom: 6 },
+  expandRow:  { justifyContent: 'space-between' },
+  expandText: { flex: 1, textAlign: 'left' }, clockOnly: { backgroundColor: brand.inkLine, justifyContent: 'space-between' }, clockOnlyText: { color: brand.paper },
+  breakdown:  { gap: 8, paddingVertical: 4 },
+  bkRow:      { flexDirection: 'row', justifyContent: 'space-between', gap: 14 },
+  bkKey:      { flex: 1 },
+  bkVal:      { fontSize: 16, lineHeight: 21, color: brand.ink, fontWeight: '800', letterSpacing: -0.3, fontVariant: ['tabular-nums'] },
 });

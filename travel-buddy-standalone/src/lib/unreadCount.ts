@@ -36,6 +36,11 @@ export function countSublabel(count: number | null | undefined): string {
   return countText(count) ?? '';
 }
 
+/** What a screen reader says of a count drawn inside a button that has a name of its own: nothing where nothing is drawn. */
+export function spokenCount(count: number | null | undefined): string | undefined {
+  return count === null ? 'Count unavailable' : countText(count) ?? undefined;
+}
+
 /** Accessibility label for an action whose count could not be read. */
 export function unreadCountLabel(action: string): string {
   return `${action}, count unavailable`;

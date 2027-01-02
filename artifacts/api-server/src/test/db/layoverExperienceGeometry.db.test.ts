@@ -83,4 +83,20 @@ describe('L270 exact selected-plan transient geometry through migrated API', { s
     hook=async()=>{await db.exec(`UPDATE public.layover_sessions SET departure_time=departure_time-interval '30 minutes',updated_at=clock_timestamp() WHERE id='${sid}'`);};
     const r=await readExperienceGeometry(db.client,owner.id,sid,{planId:selected.id,version:selected.version},{corridorProvider:provider});assert.equal(r.ok,false);if(!r.ok)assert.equal(r.reason,'snapshot_changed');
   });
+  it('a checked plan in the city is started from a newer snapshot with fresh journeys, not when the journey is longer or the way back ends earlier',async()=>{
+    const clock=Date.now,write=(operation:'select'|'start',selectedPlanId?:string,corridorProvider=provider)=>mutateExperiencePlan(db.client,owner.id,sid,{requestId:randomUUID(),operation,expectedStopIds,...(selectedPlanId?{selectedPlanId}:{})},{corridorProvider});
+    const slower:RouteCorridorProvider={...provider,async corridor(q){const r=await provider.corridor(q);return r.ok?{...r,value:{...r.value,routes:r.value.routes.map(route=>({...route,totalMinutes:15,legs:route.legs.map(leg=>({...leg,minutes:15}))}))}}:r;},bidirectional(q){return bothDirections(slower,q);}};
+    let now=clock();Date.now=()=>now;
+    try{
+      const chosen=await write('select');assert.ok(chosen.ok,JSON.stringify(chosen));if(!chosen.ok)return;
+      now+=61_000;
+      const worse=await write('start',chosen.plan.id,slower);assert.deepEqual([worse.ok,!worse.ok&&worse.reason],[false,'plan_terms_changed']);
+      await db.exec(`UPDATE public.layover_sessions SET immigration_required=false,wants_to_leave=true,updated_at=clock_timestamp() WHERE id='${sid}'`);
+      const changed=await write('start',chosen.plan.id);assert.deepEqual([changed.ok,!changed.ok&&changed.reason],[false,'snapshot_changed'],'another time to be back');
+      await db.exec(`UPDATE public.layover_sessions SET immigration_required=true,updated_at=clock_timestamp() WHERE id='${sid}'`);
+      now+=61_000;
+      const n=calls,started=await write('start',chosen.plan.id);assert.ok(started.ok,JSON.stringify(started));if(!started.ok)return;
+      assert.ok(calls>n,'its journeys were asked for again');assert.notEqual(started.plan.contract.snapshotId,chosen.plan.contract.snapshotId);assert.equal(started.plan.contract.hardReturnBy,chosen.plan.contract.hardReturnBy);
+    }finally{Date.now=clock;}
+  });
 });

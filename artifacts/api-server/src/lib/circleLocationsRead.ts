@@ -29,10 +29,10 @@
  *      A MISSING prefs row is NOT consent (the settings UI defaults it false).
  *   5. Master switch — user_privacy_settings.allow_location_sharing === false
  *      removes the member entirely, matching lib/mapTravelers.
- *   6. Sharing state — effectiveDiscoveryVisibility() === null (paused, mode
+ *   6. Sharing state — effectiveDiscoveryVisibility(byTrustedCircle) === null (paused, mode
  *      'off', or 'no_location') emits NOTHING for that member: not even a
  *      coarsened row, because city/country/updatedAt is itself a location.
- *   7. Account standing — profiles.account_status must be 'active'. A member
+ *   7. Account standing — active, and neither banned nor suspended. A member
  *      with no profiles row at all is DROPPED (status unknown → fail closed),
  *      and an unreadable profiles read is now an ERROR rather than a silent
  *      degradation, because "no name" and "no standing check" are not the same
@@ -40,11 +40,13 @@
  *   8. Freshness — a position older than the map-wide 60-minute bound (or of
  *      unknown age) is DROPPED. See the gate itself for why a pin has a
  *      shelf life.
- *   9. Coarsening — every surviving coordinate goes through coarsenPosition,
+ *   9. Protected places — a member inside one of their own protected areas (home,
+ *      work, school) emits NOTHING, as in gate 6. Unreadable areas are an ERROR.
+ *  10. Coarsening — every surviving coordinate goes through coarsenPosition,
  *      including the viewer's own row. RAW COORDINATES NEVER LEAVE THE SERVER.
  *
- * Gates 4 and 5 are skipped for the viewer's OWN entry: their own position is
- * not a share to anyone else. Gates 7 and 8 are NOT skipped for self — see
+ * Gates 4, 5 and 9 are skipped for the viewer's OWN entry: their own position
+ * is not a share to anyone else. Gates 7 and 8 are NOT skipped for self — see
  * their comments.
  *
  * WHAT IT DELIBERATELY DOES NOT DO
@@ -60,13 +62,13 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isKillSwitchEngaged } from "./featureFlags.js";
-import { fetchBlockedSet } from "./blocks.js";
+import { fetchBlockedSet } from "./blocks.js"; import { withPrivateCopy } from "./locationPrivateCopy.js"; import { activityOf } from "./locationActivity.js";
 import {
   coarsenPosition,
   effectiveDiscoveryVisibility,
   freshnessBucket,
 } from "./mapTravelers.js";
-import { nameVisibilitySet } from "./publicIdentity.js";
+import { nameVisibilitySet } from "./publicIdentity.js"; import { insideOwnProtectedPlaces } from "./mapPersonalProtection.js";
 
 /**
  * Exactly the row shape GET /api/me/circle-locations already serves — no field
@@ -89,7 +91,7 @@ export type CircleLocationsStage =
   | "circle"
   | "prefs"
   | "privacy_settings"
-  | "location_state"
+  | "location_state" | "protected_places"
   /**
    * The profiles read. It used to be unchecked (degrading to "no name, no
    * avatar"), which was a safe direction while the read only supplied display
@@ -136,7 +138,7 @@ export async function readCircleLocations(
     return { ok: false, stage: "circle", message: memberErr.message };
   }
 
-  const memberIdsRaw: string[] = (memberRows ?? []).map((r: any) => r.other_id as string);
+  const consent = await confirmedCircleMembers(sc, viewerId, (memberRows ?? []).map((r: any) => r.other_id as string)); if (!consent.ok) return { ok: false, stage: "circle", message: consent.message }; const memberIdsRaw: string[] = [...consent.ids];
 
   // 3. Bidirectional block filter, fail-closed.
   const blockedSet =
@@ -148,10 +150,10 @@ export async function readCircleLocations(
 
   // 4 + 5. Consent and the master switch, read in parallel, fail-closed on either.
   const [prefsRes, upsRes] = await Promise.all([
-    sc
+    withPrivateCopy(sc, memberIds, sc
       .from("location_preferences")
       .select("user_id, trusted_circle_share, location_mode, sharing_paused, discovery_visibility")
-      .in("user_id", memberIds),
+      .in("user_id", memberIds)),
     sc
       .from("user_privacy_settings")
       .select("user_id, allow_location_sharing")
@@ -174,7 +176,7 @@ export async function readCircleLocations(
   const consentedToCircleShare = new Set<string>();
   const prefsByMemberId = new Map<
     string,
-    { location_mode?: string | null; sharing_paused?: boolean | null; discovery_visibility?: string | null }
+    { user_id?: string; location_mode?: string | null; sharing_paused?: boolean | null; discovery_visibility?: string | null }
   >();
   for (const r of prefsRes.data ?? []) {
     const row = r as any;
@@ -215,9 +217,13 @@ export async function readCircleLocations(
   // closed instead: report the stage and let the caller answer db_error.
   if (profileRes.error) {
     return { ok: false, stage: "profiles", message: profileRes.error.message };
-  }
+  } const accounts = await askOwners(sc, null, visibleIds, undefined, "circle locations"); if (accounts.unreadable) return { ok: false, stage: "profiles", message: "the members' accounts could not be read" };
 
   const profileMap = new Map((profileRes.data ?? []).map((p: any) => [p.id as string, p]));
+
+  // Gate 9. A failed read is an error: "in no protected place" would be a guess.
+  const atOwnPlace = await insideOwnProtectedPlaces(sc, ((locationRes.data ?? []) as any[]).filter((row) => row.user_id !== viewerId));
+  if (atOwnPlace === null) return { ok: false, stage: "protected_places", message: "the members' protected places could not be read" };
 
   const allowedLocNames = await nameVisibilitySet(sc, visibleIds);
 
@@ -226,14 +232,14 @@ export async function readCircleLocations(
   // opposite sides of "the same" cutoff.
   const nowMs = Date.now();
 
-  const locations: CircleLocationEntry[] = [];
+  const locations: CircleLocationEntry[] = [], inActivity = await activityOf(sc, visibleIds.map((id) => prefsByMemberId.get(id)));
   for (const raw of locationRes.data ?? []) {
     const row = raw as any;
     const uid = row.user_id as string;
 
     const prefs = prefsByMemberId.get(uid) ?? null;
-    const vis = effectiveDiscoveryVisibility(prefs);
-    if (vis === null) continue;
+    const vis = effectiveDiscoveryVisibility(prefs, { byTrustedCircle: true, activityNow: inActivity.has(uid) });
+    if (vis === null || atOwnPlace.has(uid)) continue; // the city and the time are a location too
 
     const profile = profileMap.get(uid);
 
@@ -278,7 +284,7 @@ export async function readCircleLocations(
     // closes the remaining statuses ('deactivated', 'pending_deletion') on the
     // one surface that would otherwise still plot them.
     if (!profile) continue;
-    if (((profile.account_status as string | null) ?? "active") !== "active") continue;
+    if (((profile.account_status as string | null) ?? "active") !== "active" || !accounts.isOpen(uid)) continue; // a ban or a suspension is no account_status
 
     // ── Gate 8: freshness ─────────────────────────────────────────────────
     //
@@ -342,3 +348,5 @@ export async function readCircleLocations(
 
   return { ok: true, locations };
 }
+
+import { confirmedCircleMembers } from "./circleConsent.js"; import { askOwners } from "./contentOwnerAccounts.js";

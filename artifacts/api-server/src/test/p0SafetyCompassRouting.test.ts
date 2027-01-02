@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { _setTestFetch } from "../lib/push.js";
 import { TEMPLATES } from "../services/notifications/NotificationTemplateService.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
-import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
+import { NotificationRouter, _setTestRouterNow } from "../services/notifications/NotificationRouter.js"; _setTestRouterNow(() => Date.parse("2026-10-17T00:00:00.000Z")); // the notices here carry a fixed date; the router's lifetime check (decision E) reads this clock
 import { runRouterMatrix, quietWindowAroundNow, type Decision } from "../services/notifications/__tests__/routerDecisionMatrix.js";
 import { bandFor } from "../domain/telegraph/policies/attentionLadder.js";
 
@@ -46,7 +46,7 @@ const P0_TYPES = TEMPLATES.filter((t) => bandFor(t.eventType) === "P0_SAFETY");
 // Ordinary circle activity: an every-day check-in, the P1 neighbour (a meetup
 // moved), and an invite. None is a safety event; none may change.
 const ORDINARY_CIRCLE = ["circle.checkin", "circle.meeting_point_updated", "trip_crew.circle_invite"];
-const SWITCHES = ["off", "on"] as const;
+const SWITCHES = ["off", "on"] as const; const OFF_APP_CASE = "rent_buddy.off_app_case_open"; // the last suite below
 
 describe("T254: every P0 safety event, through the real NotificationRouter + Compass gate", () => {
   let decisions: Decision[] = [];
@@ -62,14 +62,14 @@ describe("T254: every P0 safety event, through the real NotificationRouter + Com
     return { pushed: d[0]!.sent.length > 0, push };
   };
 
-  it("the ladder's P0 set is exactly the six safety events, each urgent and filed safe_return", () => {
+  it("the ladder's P0 set is exactly the six safety events filed safe_return and the administrators' Buddy alert, each urgent", () => {
     assert.deepEqual(P0_TYPES.map((t) => t.eventType).sort(), [
-      CIRCLE_ALERT, "safe_return.check_in_prompt", "safe_return.missed", "safe_return.reminder",
+      CIRCLE_ALERT, "rent_buddy.safety_alert_open", "safe_return.check_in_prompt", "safe_return.missed", "safe_return.reminder",
       "safe_return.trusted_circle_alert", "telegraph.sos",
     ]);
     for (const t of P0_TYPES) {
       assert.equal(t.defaultPriority, "urgent", t.eventType);
-      assert.equal(t.category, "safe_return", t.eventType);
+      assert.equal(t.category, t.eventType === "rent_buddy.safety_alert_open" ? "admin" : "safe_return", t.eventType); // 2026-12-18: told to administrators, not to the person's circle
       assert.ok(t.defaultChannels.includes("push"), t.eventType);
     }
   });
@@ -108,11 +108,18 @@ describe("T254: every P0 safety event, through the real NotificationRouter + Com
   it("the circle alert now routes EXACTLY as safe_return.missed in every setting and switch position", () => {
     const norm = (eventType: string) => decisions
       .filter((d) => d.key.split("|")[3] === eventType)
-      .map((d) => JSON.stringify({ key: d.key.replace(/\|[^|]+\|(urgent)#\d+$/, "|$1"), sent: d.sent, attempts: d.attempts })
+      // `ttl` is left out of the comparison: it is the rest of each type's own lifetime (15 minutes for Need Help, 30 for a missed check-in; review repair 2) and is checked below.
+      .map((d) => JSON.stringify({ key: d.key.replace(/\|[^|]+\|(urgent)#\d+$/, "|$1"), sent: (d.sent as Array<Record<string, unknown>>).map(({ ttl: _ttl, ...message }) => message), attempts: d.attempts })
         .replaceAll(eventType, "EVT").replace(/"notificationId":"n-\d+"/g, '"notificationId":"N"'));
     const circle = norm(CIRCLE_ALERT);
     assert.equal(circle.length, 8, "4 settings x 2 switch positions");
     assert.deepEqual(circle, norm("safe_return.missed"));
+    // Each carries an expiry for the provider, inside its own lifetime and never zero at a first dispatch.
+    const ttls = (eventType: string) => decisions.filter((d) => d.key.split("|")[3] === eventType).flatMap((d) => (d.sent as Array<{ ttl?: unknown }>).map((m) => m.ttl));
+    for (const [eventType, limit] of [[CIRCLE_ALERT, 15 * 60], ["safe_return.missed", 30 * 60]] as const) {
+      assert.ok(ttls(eventType).length > 0, eventType);
+      for (const ttl of ttls(eventType)) assert.ok(typeof ttl === "number" && Number.isInteger(ttl) && ttl > 0 && ttl <= limit, `${eventType} ttl ${String(ttl)}`);
+    }
   });
 
   it("ordinary circle activity is unchanged: still held in quiet hours (at urgent, by the Compass gate's quiet_hours_active)", () => {
@@ -151,7 +158,7 @@ function gateRecordingDb() {
         select() { return b; }, eq(c: string, v: any) { filters.push((r) => r[c] === undefined || r[c] === v); return b; },
         in() { return b; }, gt() { return b; }, gte() { return b; }, lt() { return b; }, lte() { return b; }, neq() { return b; },
         order() { return b; }, limit() { return b; }, is() { return b; }, not() { return b; }, or() { return b; }, contains() { return b; },
-        update() { return b; }, delete() { return b; }, upsert() { return b; },
+        update() { if (table === "push_retry_queue") inserting = {}; return b; }, delete() { return b; }, upsert() { return b; }, // the queue row a dispatch claimed exists: its update answers with it
         insert(row: any) { inserting = row; if (table === "compass_notification_decisions") gate.push({ ...row }); return b; },
         maybeSingle() { return Promise.resolve({ data: inserting ? { id: "x", ...inserting } : list()[0] ?? null, error: null }); },
         single() { return b.maybeSingle(); },
@@ -190,7 +197,7 @@ describe("T254: the Compass gate's level for every push template (its own decisi
   });
 
   it("every P0_SAFETY event reaches the gate as emergency_safety (level 1) and is sent in quiet hours", () => {
-    assert.equal(P0_TYPES.length, 6);
+    assert.equal(P0_TYPES.length, 7);
     for (const t of P0_TYPES) {
       assert.deepEqual(level.get(t.eventType), { type: "emergency_safety", level: 1, outcome: "sent", reason: null }, t.eventType);
     }
@@ -211,5 +218,20 @@ describe("T254: the Compass gate's level for every push template (its own decisi
     // (it is `normal`, so filterChannels still holds it in quiet hours).
     assert.deepEqual(viaName, ["safe_return.cleared"]);
     assert.ok(level.size > 50, `${level.size} push templates reached the gate`);
+  });
+});
+
+// Owner, 2026-12-19: a Buddy who keeps writing words like "my whatsapp" is an administrator's decision. A task, not an emergency.
+describe("the administrators' off-app case, through the real NotificationRouter", () => {
+  it("is pushed by default, and held in quiet hours and with push off, safety_override or not", async () => {
+    const t = TEMPLATES.find((x) => x.eventType === OFF_APP_CASE)!;
+    assert.deepEqual([t.category, t.defaultPriority, bandFor(OFF_APP_CASE) === "P0_SAFETY"], ["rent_buddy", "important", false]);
+    const decisions = await runRouterMatrix(NotificationRouter as any, _setTestFetch, [t]);
+    const pushed = (sw: string, scenario: string) => {
+      const d = decisions.filter((x) => x.key.startsWith(`${sw}|${scenario}|${t.category}|${OFF_APP_CASE}|important#`));
+      assert.equal(d.length, 1, `${sw} ${scenario}`);
+      return d[0]!.sent.length > 0;
+    };
+    for (const sw of SWITCHES) assert.deepEqual(["defaults", "quiet+override", "quiet-override", "push_off"].map((s) => pushed(sw, s)), [true, false, false, false], sw);
   });
 });

@@ -7,15 +7,22 @@
  */
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet,
+  View, Text, Pressable, StyleSheet,
   ActivityIndicator, Alert,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { Avatar } from '../../../src/components/ui/Avatar';
-import { ArrowLeft, Users, Settings, PauseCircle, X } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
-import { supabase, isSupabaseConfigured } from '../../../src/lib/supabase';
+import { ChevronRight, Users, Settings, PauseCircle, X } from 'lucide-react-native';
+import { avatar, space } from '../../../src/theme/tokens';
+import { brand, corner, voice } from '../../../src/theme/brand.ts';
+import {
+  PanelMessage, SettingsButton, SettingsDivider, SettingsNote, SettingsScreen, SettingsState,
+} from '../../../src/components/settings/SettingsUI.tsx';
+import { EmptyState } from '../../../src/components/ui/EmptyState.tsx';
+import { ErrorState } from '../../../src/components/ui/ErrorState.tsx';
+import { listMyTrips } from '../../../src/services/trips'; import { forThisAccount } from '../../../src/services/forThisAccount.ts';
+import { listAllJoinedEvents } from '../../../src/services/events';
 import {
   getCircleSettings,
   getWhoCanSeeMe,
@@ -23,47 +30,57 @@ import {
   patchCircleContextSettings,
   type CircleWatcher,
 } from '../../../src/services/circle';
-import { useSession } from '../../../src/context/SessionContext';
+import { useSession } from '../../../src/context/SessionContext'; import { handleUnderName, primaryIdentityText } from '../../../src/lib/displayIdentity';
 import { useNavBarScrollHandler } from '../../../src/hooks/useNavBarCollapse';
-import { PlainBottomFiller } from '../../../src/hooks/useBottomInset';
 
 interface ContextGroup {
   contextType: 'trip' | 'event';
   contextId: string;
   label: string;
+  /** An event whose page is closed to this person, while others still see them there. */
+  closed?: boolean;
   watchers: CircleWatcher[];
+  /** Who sees this person there could not be read. It is not an answer, and never drawn or counted as "nobody". */
   error?: string;
   turningOff?: boolean;
 }
 
-
 function WatcherRow({ watcher }: { watcher: CircleWatcher }) {
-  return (
-    <View style={s.watcherRow}>
-      <Avatar uri={watcher.avatarUrl} name={watcher.displayName || watcher.username} size={36} />
+  const words = (
+    <>
+      <Avatar uri={watcher.avatarUrl} name={primaryIdentityText(watcher)} size={avatar.s44} />
       <View style={{ flex: 1 }}>
-        <Text style={s.watcherName}>{watcher.displayName || watcher.username}</Text>
-        {watcher.username ? <Text style={s.watcherHandle}>@{watcher.username}</Text> : null}
+        <Text style={s.watcherName}>{primaryIdentityText(watcher)}</Text>
+        {handleUnderName(watcher) ? <Text style={s.watcherHandle}>{handleUnderName(watcher)}</Text> : null}
       </View>
-    </View>
+      {watcher.username ? <ChevronRight size={20} color={brand.secondary} strokeWidth={2.2} /> : null}
+    </>
+  );
+  // Without a username there is no profile to open, so the row is no button.
+  if (!watcher.username) return <View style={s.watcherRow}>{words}</View>;
+  return (
+    <Pressable style={({ pressed }) => [s.watcherRow, pressed && s.pressed]} accessibilityRole="button" accessibilityHint="Opens the profile"
+      onPress={() => router.push(`/u/${encodeURIComponent(watcher.username!)}` as any)}>
+      {words}
+    </Pressable>
   );
 }
 
 export default function WhoCanSeeMeScreen() {
-  const insets = useSafeAreaInsets();
   const { isAuthed, configured, userId } = useSession();
   const live = configured && isAuthed && Boolean(userId);
 
   const [loading, setLoading] = useState(true);
   const [globalOff, setGlobalOff] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [groups, setGroups] = useState<ContextGroup[]>([]);
   const [loadError, setLoadError] = useState(false);
   const [pausingAll, setPausingAll] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!live || !userId) { setLoading(false); return; }
-    setLoading(true);
+    if (!silent) setLoading(true);
     setLoadError(false);
 
     try {
@@ -74,45 +91,29 @@ export default function WhoCanSeeMeScreen() {
         return;
       }
       setGlobalOff(false);
+      setPaused(settingsRes.ok && settingsRes.data.isPaused === true);
 
-      const [tripsRes, eventsRes] = await Promise.all([
-        isSupabaseConfigured
-          ? supabase
-              .from('trip_members')
-              .select('trip_id, trips:trip_id(id, title, destination, end_date)')
-              .eq('user_id', userId)
-              .in('role', ['owner', 'co_host', 'member', 'viewer'])
-          : Promise.resolve({ data: [], error: null }),
-        isSupabaseConfigured
-          ? supabase
-              .from('event_rsvps')
-              .select('event_id, events:event_id(id, name, ends_at)')
-              .eq('user_id', userId)
-              .eq('status', 'going')
-          : Promise.resolve({ data: [], error: null }),
-      ]);
+      // Through the API: the app has no right to read events or RSVPs in the database. Both throw or say
+      // that they failed, so a list that could not be read never looks like "no one can see you".
+      const [trips, joined] = await Promise.all([listMyTrips(), listAllJoinedEvents()]);
+      if (!joined.ok) { setLoadError(true); setLoading(false); return; }
 
       const now = new Date();
-      const tripContexts = ((tripsRes.data ?? []) as any[])
-        .filter((r) => {
-          const endDate = (r.trips as any)?.end_date;
-          return !endDate || new Date(endDate + 'T23:59:59Z') >= now;
-        })
-        .map((r) => ({
+      const tripContexts = trips
+        .filter((trip) => !trip.endDate || new Date(trip.endDate + 'T23:59:59') >= now)
+        .map((trip) => ({
           contextType: 'trip' as const,
-          contextId: r.trip_id as string,
-          label: ((r.trips as any)?.title as string) || ((r.trips as any)?.destination as string) || 'Trip',
+          contextId: trip.id,
+          label: trip.title || trip.destinationCity || 'Trip',
         }));
 
-      const eventContexts = ((eventsRes.data ?? []) as any[])
-        .filter((r) => {
-          const endsAt = (r.events as any)?.ends_at;
-          return !endsAt || new Date(endsAt) >= now;
-        })
-        .map((r) => ({
+      const eventContexts = joined.data!.events
+        .filter((event) => !event.endsAt || new Date(event.endsAt) >= now)
+        .map((event) => ({
           contextType: 'event' as const,
-          contextId: r.event_id as string,
-          label: ((r.events as any)?.name as string) || 'Event',
+          contextId: event.id,
+          label: event.title || 'Event',
+          closed: event.state === undefined, // the server names nothing but the id and a neutral title
         }));
 
       const allContexts = [...tripContexts, ...eventContexts];
@@ -139,6 +140,7 @@ export default function WhoCanSeeMeScreen() {
   }, [live, userId]);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   async function handlePauseAll() {
     Alert.alert(
@@ -149,16 +151,19 @@ export default function WhoCanSeeMeScreen() {
         {
           text: 'Pause sharing',
           style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             setPausingAll(true);
             const res = await pauseAllCircleSharing();
             setPausingAll(false);
             if (res.ok) {
+              // The page still names the people who could see the person a moment ago: read it again.
+              setPaused(true);
+              void load(true);
               Alert.alert('Paused', 'Sharing is paused. Go to Circle settings to resume.');
             } else {
-              Alert.alert('Error', 'Could not pause sharing. Try again.');
+              Alert.alert('There was a problem', 'Could not pause sharing. Try again.');
             }
-          },
+          }),
         },
       ],
     );
@@ -167,13 +172,15 @@ export default function WhoCanSeeMeScreen() {
   async function handleTurnOff(group: ContextGroup) {
     Alert.alert(
       `Turn off for this ${group.contextType}?`,
-      `You will stop appearing in the ${group.label} circle. You can turn it back on from the ${group.contextType} detail screen.`,
+      group.closed
+        ? 'You will stop appearing to the others in this event. You cannot turn it back on while the event is not open to you.'
+        : `You will stop appearing in the ${group.label} circle. You can turn it back on from the ${group.contextType} detail screen.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Turn off',
           style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             setGroups((prev) =>
               prev.map((g) =>
                 g.contextId === group.contextId ? { ...g, turningOff: true } : g,
@@ -188,110 +195,108 @@ export default function WhoCanSeeMeScreen() {
                   g.contextId === group.contextId ? { ...g, turningOff: false } : g,
                 ),
               );
-              Alert.alert('Error', 'Could not update settings. Try again.');
+              Alert.alert('There was a problem', 'Could not update settings. Try again.');
             }
-          },
+          }),
         },
       ],
     );
   }
 
-  const totalWatchers = groups.reduce((sum, g) => sum + g.watchers.length, 0);
+  // One person in three trips is one person.
+  const totalWatchers = paused ? 0 : new Set(groups.flatMap((g) => g.watchers.map((w) => w.userId))).size;
+  const unread = !paused && groups.some((g) => g.error);
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <Pressable
-          onPress={() => router.back()}
-          style={s.backBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.headerTitle}>Who can see me?</Text>
-      </View>
-
+    <SettingsScreen
+      title="Who can see me?"
+      onBack={() => returnToPreviousScreen('/profile/edit/location')}
+      onScroll={navBarScrollHandler}
+    >
       {loading ? (
-        <View style={s.center}><ActivityIndicator color={color.deep} /></View>
+        <View style={s.loading}><ActivityIndicator accessible color={brand.ink} size="large" accessibilityLabel="Loading" /></View>
       ) : loadError ? (
-        <View style={s.center}>
-          <Text style={s.errorText}>Failed to load. Check your connection.</Text>
-          <Pressable style={s.retryBtn} onPress={load}>
-            <Text style={s.retryText}>Try again</Text>
-          </Pressable>
-        </View>
+        <SettingsState>
+          <ErrorState message="Failed to load. Check your connection." onRetry={() => { void load(); }} />
+        </SettingsState>
       ) : globalOff ? (
-        <View style={s.center}>
-          <View style={s.emptyIcon}><Users size={32} color={color.faint} /></View>
-          <Text style={s.emptyTitle}>Find Your Circle is off</Text>
-          <Text style={s.emptyBody}>
-            No one can see you right now. Turn on Find Your Circle in settings to start sharing.
-          </Text>
-          <Pressable
-            style={s.deepBtn}
-            onPress={() => router.push('/profile/edit/location' as any)}
-          >
-            <Settings size={16} color={color.onInk} />
-            <Text style={s.deepBtnText}>Open Circle settings</Text>
-          </Pressable>
-        </View>
+        <SettingsState>
+          <EmptyState
+            icon={Users}
+            title="Find Your Circle is off"
+            description="No one can see you right now. Turn on Find Your Circle in settings to start sharing."
+            primaryAction={{ label: 'Open Circle settings', onPress: () => router.push('/profile/edit/location' as any) }}
+          />
+        </SettingsState>
       ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
-          {groups.length === 0 ? (
-            <View style={[s.center, { marginTop: space.xxxl }]}>
-              <View style={s.emptyIcon}><Users size={32} color={color.faint} /></View>
-              <Text style={s.emptyTitle}>No one can see you right now</Text>
-              <Text style={s.emptyBody}>
-                You're not actively sharing in any trip or event circle, or no co-travelers have Circle enabled.
-              </Text>
-            </View>
+        <>
+          {paused ? (
+            <SettingsNote tone="on" icon={PauseCircle}>
+              All sharing paused. No co-traveler can see you right now.
+            </SettingsNote>
+          ) : null}
+          {groups.length === 0 ? paused ? null : (
+            <SettingsState>
+              <EmptyState
+                icon={Users}
+                title="No one can see you right now"
+                description="You're not actively sharing in any trip or event circle, or no co-travelers have Circle enabled."
+              />
+            </SettingsState>
           ) : (
             <>
-              <View style={s.summaryBanner}>
-                <Text style={s.summaryText}>
-                  {totalWatchers === 0
+              {/* The answer to the question in the title, so it is the largest line after it. */}
+              {paused ? null : (
+                <Text style={s.summary}>
+                  {unread
+                    ? 'We could not check everyone who can see your status.'
+                    : totalWatchers === 0
                     ? 'No co-travelers can see your status right now.'
                     : totalWatchers === 1
                     ? '1 co-traveler can currently see your status.'
                     : `${totalWatchers} co-travelers can currently see your status.`}
                 </Text>
-              </View>
+              )}
 
               {groups.map((group) => (
                 <View key={`${group.contextType}:${group.contextId}`} style={s.group}>
                   <View style={s.groupHeader}>
-                    <Text style={s.groupType}>
-                      {group.contextType === 'trip' ? 'TRIP' : 'EVENT'}
-                    </Text>
-                    <View style={s.groupTitleRow}>
-                      <Text style={s.groupLabel}>{group.label}</Text>
-                      <Pressable
-                        style={({ pressed }) => [s.turnOffBtn, pressed && { opacity: 0.7 }, group.turningOff && { opacity: 0.4 }]}
-                        onPress={() => handleTurnOff(group)}
-                        disabled={group.turningOff}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Turn off sharing for ${group.label}`}
-                      >
-                        <X size={13} color={color.signal} />
-                        <Text style={s.turnOffText}>Turn off</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-
-                  {group.watchers.length === 0 ? (
-                    <View style={s.groupEmpty}>
-                      <Text style={s.groupEmptyText}>
-                        No co-travelers can see you in this {group.contextType} yet.
+                    <View style={s.groupWords}>
+                      <Text accessibilityRole="header" style={s.groupLabel}>{group.label}</Text>
+                      <Text style={s.groupType}>
+                        {group.contextType === 'trip' ? 'Trip' : 'Event'}
                       </Text>
                     </View>
-                  ) : (
-                    <View style={s.watcherList}>
-                      {group.watchers.map((w) => (
-                        <WatcherRow key={w.userId} watcher={w} />
-                      ))}
-                    </View>
-                  )}
+                    <SettingsButton
+                      small
+                      icon={X}
+                      label="Turn off"
+                      onPress={() => handleTurnOff(group)}
+                      disabled={group.turningOff}
+                      accessibilityLabel={`Turn off sharing for ${group.label}`}
+                    />
+                  </View>
+
+                  <View style={s.panel}>
+                    {paused ? (
+                      <Text style={s.groupEmpty}>
+                        No co-traveler can see you in this {group.contextType} while sharing is paused.
+                      </Text>
+                    ) : group.error ? (
+                      <PanelMessage onRetry={() => { void load(true); }}>
+                        Could not check who can see you in this {group.contextType}.
+                      </PanelMessage>
+                    ) : group.watchers.length === 0 ? (
+                      <Text style={s.groupEmpty}>
+                        No co-travelers can see you in this {group.contextType} yet.
+                      </Text>
+                    ) : group.watchers.map((w, i) => (
+                      <React.Fragment key={w.userId}>
+                        {i > 0 ? <SettingsDivider /> : null}
+                        <WatcherRow watcher={w} />
+                      </React.Fragment>
+                    ))}
+                  </View>
                 </View>
               ))}
             </>
@@ -299,101 +304,51 @@ export default function WhoCanSeeMeScreen() {
 
           {/* Bottom actions */}
           <View style={s.bottomActions}>
-            <Pressable
-              style={({ pressed }) => [s.pauseAllBtn, pressed && { opacity: 0.8 }, pausingAll && { opacity: 0.5 }]}
-              onPress={handlePauseAll}
-              disabled={pausingAll}
-              accessibilityRole="button"
-              accessibilityLabel={pausingAll ? 'Pausing sharing…' : 'Pause all sharing'}
-            >
-              <PauseCircle size={16} color={color.onInk} />
-              <Text style={s.pauseAllBtnText}>
-                {pausingAll ? 'Pausing…' : 'Pause all sharing'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              style={s.circleSettingsBtn}
+            {/* Already paused: it is resumed in the Circle settings, below. */}
+            {paused ? null : (
+              <SettingsButton
+                tone="main"
+                icon={PauseCircle}
+                label={pausingAll ? 'Pausing…' : 'Pause all sharing'}
+                onPress={handlePauseAll}
+                disabled={pausingAll}
+                busy={pausingAll}
+                accessibilityLabel={pausingAll ? 'Pausing sharing…' : 'Pause all sharing'}
+              />
+            )}
+            <SettingsButton
+              icon={Settings}
+              label="Circle settings"
               onPress={() => router.push('/profile/edit/location' as any)}
-              accessibilityRole="button"
               accessibilityLabel="Open Circle settings"
-            >
-              <Settings size={16} color={color.deep} />
-              <Text style={s.circleSettingsBtnText}>Circle settings</Text>
-            </Pressable>
+            />
           </View>
-
-          <PlainBottomFiller />
-        </ScrollView>
+        </>
       )}
-    </View>
+    </SettingsScreen>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze, gap: space.md,
-  },
-  backBtn: { padding: space.xs, marginLeft: -space.xs },
-  headerTitle: { ...t.heading, color: color.ink, fontSize: 18 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md },
-  errorText: { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn: { paddingHorizontal: space.xl, paddingVertical: space.sm, backgroundColor: color.deep, borderRadius: radius.md },
-  retryText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
-  emptyIcon: {
-    width: 64, height: 64, borderRadius: radius.lg,
-    backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  emptyBody: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 18 },
-  deepBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.deep, borderRadius: radius.md,
-    paddingHorizontal: space.lg, paddingVertical: space.sm + 2, marginTop: space.sm,
-  },
-  deepBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
-  summaryBanner: {
-    backgroundColor: '#EAF2F4', marginHorizontal: space.lg, marginTop: space.lg,
-    borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
-  },
-  summaryText: { ...t.small, color: color.deep, textAlign: 'center', fontWeight: '600' },
-  group: { marginTop: space.xl, marginHorizontal: space.lg },
-  groupHeader: { marginBottom: space.sm },
-  groupType: { fontSize: 10, fontWeight: '700', letterSpacing: 1.2, color: color.faint, marginBottom: 2 },
-  groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  groupLabel: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  turnOffBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingVertical: 2, paddingHorizontal: space.sm },
-  turnOffText: { ...t.small, color: color.signal, fontWeight: '600' },
-  groupEmpty: {
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.lg, paddingVertical: space.md,
-  },
-  groupEmptyText: { ...t.small, color: color.mute },
-  watcherList: {
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, overflow: 'hidden',
-  },
+  loading: { paddingVertical: 80, alignItems: 'center' },
+  pressed: { opacity: 0.6 },
+
+  summary: { ...voice.card, color: brand.ink },
+
+  group: { gap: space.md },
+  groupHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
+  groupWords: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
+  groupLabel: { ...voice.card, fontSize: 19, lineHeight: 23, color: brand.ink },
+  groupType: { fontSize: 14, lineHeight: 19, color: brand.secondary },
+  panel: { backgroundColor: brand.soft, borderRadius: corner.tile, overflow: 'hidden' },
+  groupEmpty: { fontSize: 15, lineHeight: 21, color: brand.secondary, padding: space.lg },
+
   watcherRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
+    flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64,
     paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
   },
-  watcherName: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  watcherHandle: { ...t.small, color: color.mute, marginTop: 1 },
-  bottomActions: { marginHorizontal: space.lg, marginTop: space.xl, gap: space.sm },
-  pauseAllBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: space.sm, backgroundColor: color.warn, borderRadius: radius.md, paddingVertical: space.md,
-  },
-  pauseAllBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
-  circleSettingsBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: space.sm, borderWidth: 1, borderColor: color.deep,
-    borderRadius: radius.md, paddingVertical: space.md,
-  },
-  circleSettingsBtnText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
+  watcherName: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  watcherHandle: { fontSize: 14, lineHeight: 19, color: brand.secondary },
+
+  bottomActions: { gap: space.md },
 });

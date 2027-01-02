@@ -13,7 +13,7 @@
  * stays unbound and queries throw "render not called".
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import JourneysScreen from '../JourneysScreen.tsx';
 import { getPassportJourneys } from '../../../services/passportProjection.ts';
 import { router } from 'expo-router';
@@ -36,6 +36,7 @@ jest.mock('../../../context/SessionContext', () => ({
 // NOTE: expo-router requires Expo native navigation modules unavailable in the
 // jest-expo env — exhaustive stub of the two members this screen touches.
 jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn() },
 }));
 
@@ -108,6 +109,16 @@ beforeEach(() => {
   (router.push as jest.Mock).mockReset();
   (router.back as jest.Mock).mockReset();
 });
+
+/** Every word on the page and every word it speaks. The drawings of the cover are full of decimals of their own, so a number is looked for in these. */
+function words(node: unknown): string {
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(words).join('\n');
+  if (!node || typeof node !== 'object') return '';
+  const { props = {}, children } = node as { props?: Record<string, unknown>; children?: unknown };
+  const value = props.accessibilityValue as { text?: string } | undefined;
+  return [props.accessibilityLabel, props.accessibilityHint, value?.text, props.placeholder, words(children)].filter(Boolean).join('\n');
+}
 
 describe('JourneysScreen', () => {
   it('renders the year → country → city → Trip hierarchy', async () => {
@@ -194,7 +205,7 @@ describe('JourneysScreen', () => {
 
     // No decimal-coordinate-looking string anywhere in the rendered tree.
     const treeText = JSON.stringify(screen.toJSON());
-    expect(treeText).not.toMatch(/\d+\.\d{4,}/);
+    expect(words(screen.toJSON())).not.toMatch(/\d+\.\d{4,}/);
     expect(treeText).not.toContain('16.004567');
     expect(treeText).not.toContain('108.219123');
   });
@@ -222,5 +233,50 @@ describe('JourneysScreen', () => {
     const btn = await waitFor(() => screen.getByText('Explore the Map'));
     fireEvent.press(btn);
     expect(router.push).toHaveBeenCalledWith('/map?entityTypes=stamps&mode=passport&entry=passport');
+  });
+});
+
+it('opens a stamp-linked journey only from the current visible projection', async () => {
+  const projection = makeProjection();
+  const selected = {...makeFeatured(), tripId: 'trip-2', featured: false, title: 'A second trip'};
+  projection.years[0]!.countries[0]!.cities[0]!.journeys.push(selected);
+  projection.totalJourneys++;
+  mockGetJourneys.mockResolvedValue({ok: true, data: { journeys: projection, restricted: false }});
+  const view = await render(<JourneysScreen targetUserId="mai" focusTripId="trip-2" />);
+  expect(await view.findByLabelText('Selected journey: A second trip')).toBeTruthy();
+  expect(view.getByText('Travel history, year by year')).toBeTruthy();
+  expect(view.queryByText(/your travel history|your exact locations/i)).toBeNull();
+  await view.rerender(<JourneysScreen targetUserId="mai" focusTripId="private-trip" />);
+  expect(view.queryByLabelText(/Selected journey:/)).toBeNull();
+  expect(view.getByText('This journey is unavailable.')).toBeTruthy();
+  expect(view.queryByText('private-trip')).toBeNull();
+  await view.rerender(<JourneysScreen targetUserId="mai" focusTripId="trip-2" restrictedOverride />);
+  expect(view.queryByText('A second trip')).toBeNull();
+});
+
+it('does not restore an earlier traveler when their delayed journey reply arrives', async () => {
+  let answer!: (value: unknown) => void;
+  mockGetJourneys.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  const view = await render(<JourneysScreen targetUserId="alice" focusTripId="trip-vn" />);
+  mockGetJourneys.mockResolvedValue({ok:true, data:{journeys:null,restricted:true}});
+  await view.rerender(<JourneysScreen targetUserId="bob" focusTripId="trip-vn" />);
+  await view.findByText('Journeys are not available');
+  await act(async () => { answer({ok:true,data:{journeys:makeProjection(),restricted:false}}); });
+  expect(view.getByText('Journeys are not available')).toBeTruthy();
+});
+
+describe('JourneysScreen — opening a trip', () => {
+  it('opens the trip from one\'s own journeys', async () => {
+    mockGetJourneys.mockResolvedValue({ ok: true, data: { journeys: makeProjection(), restricted: false } });
+    await render(<JourneysScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: /^Trip: / }));
+    expect(router.push).toHaveBeenCalledWith(`/trip/${makeProjection().featured.tripId}`);
+  });
+
+  it('does not offer it in the journeys of somebody else', async () => {
+    mockGetJourneys.mockResolvedValue({ ok: true, data: { journeys: { ...makeProjection(), userId: 'somebody-else' }, restricted: false } });
+    await render(<JourneysScreen targetUserId="somebody-else" />);
+    await fireEvent.press(await screen.findByLabelText(/^Trip: /));
+    expect(router.push).not.toHaveBeenCalled();
   });
 });

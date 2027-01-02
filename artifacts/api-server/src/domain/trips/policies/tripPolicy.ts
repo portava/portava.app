@@ -51,7 +51,7 @@ import {
   type CanEditPlanItemResult,
 } from "../../../lib/http.js";
 import { isBlockedBetween } from "../../../lib/blockGuard.js";
-import type { TripReasonCode } from "../contracts/tripReasonCodes.js";
+import type { TripReasonCode } from "../contracts/tripReasonCodes.js"; import { closedToVisitors } from "../invariants/tripStatus.js";
 
 // ── Actors and decisions ─────────────────────────────────────────────────────
 
@@ -72,7 +72,7 @@ export const CREW_ROLES = ["owner", "co_host", "member", "viewer"] as const;
 /** §6.1 "host": the owner or an accepted co-host (kernel capability `host`, 2500). */
 export const HOST_ROLES = ["owner", "co_host"] as const;
 
-export interface TripRow { id: string; owner_id: string; visibility?: string | null }
+export interface TripRow { id: string; owner_id: string; visibility?: string | null; status?: string | null }
 
 /**
  * Inputs a route has ALREADY read. Passing them skips the read here — the
@@ -93,7 +93,7 @@ async function readTrip(client: SupabaseClient, tripId: string, given?: PolicyIn
   if (given && given.trip !== undefined) return given.trip;
   const { data, error } = await client
     .from("trips")
-    .select("id, owner_id, visibility")
+    .select("id, owner_id, visibility, status")
     .eq("id", tripId)
     .maybeSingle();
   if (error) throw new TripAccessUnavailableError("trips", describe(error));
@@ -130,7 +130,7 @@ export type ViewDecision =
  *   public                       → preview, the stripped shape — anonymous too
  *   buddies + mutual follow      → preview
  *   buddies, no mutual follow    → refused, TRIP_PRIVACY_BUDDIES_ONLY
- *   invite / private / anything  → refused, TRIP_PRIVACY_NOT_VISIBLE
+ *   invite / private / anything, or closedToVisitors → refused, TRIP_PRIVACY_NOT_VISIBLE
  *
  * Block is checked FIRST because blocking overrides every other relationship,
  * membership included — a blocked member does not get the member view.
@@ -153,11 +153,11 @@ export async function canViewTrip(
     if (role) return { allowed: true, view: "authorized", via: `crew:${role}`, trip };
   }
 
-  const vis = trip.visibility ?? "private";
+  const vis = closedToVisitors(trip) ? "private" : trip.visibility ?? "private";
   if (vis === "public") return { allowed: true, view: "preview", via: "public", trip };
 
   if (vis === "buddies") {
-    if (!actor.userId) {
+    if (!actor.userId || trip.owner_id === null) { // null: the organizer deleted the account, and nobody follows them any more
       return { allowed: false, reason: "TRIP_PRIVACY_BUDDIES_ONLY", message: "This trip is visible to buddies only", trip };
     }
     const [a, b] = await Promise.all([
@@ -375,7 +375,7 @@ export async function canModifyPlan(
 ): Promise<PolicyDecision & { detail?: CanEditPlanItemResult }> {
   if (!actor.userId) return deny("TRIP_AUTH_UNAUTHENTICATED", "Sign in to edit plans");
   const r = await canEditPlanItem(client, tripId, planItemId, actor.userId, opts.ownerOnly ?? false);
-  if (r.permitted) return { ...allow(`plan:${r.role}`), detail: r };
+  const whose = r.permitted && !opts.ownerOnly ? (await privateItemEditRefusal(client, tripId, planItemId, actor.userId, ["status"])).refusal : null; if (whose?.code === "degraded_unavailable") throw new TripAccessUnavailableError("trip_plan_items", whose.message); if (whose) return deny("TRIP_AUTH_NOT_CREATOR", whose.message); if (r.permitted) return { ...allow(`plan:${r.role}`), detail: r };
   const reason: TripReasonCode =
     r.code === "not_found" ? "TRIP_PRIVACY_NOT_VISIBLE"
     : r.code === "not_member" ? "TRIP_AUTH_NOT_CREW"
@@ -451,3 +451,11 @@ export async function canManageSafety(
 // not duplicated here; the name is exported so the §6.1 set is complete in one
 // place, and it delegates.
 export { resolveExactCoords as canSeePreciseLocation } from "../services/tripCrewLocation.js";
+
+// ── mayChangeFlight ──────────────────────────────────────────────────────────
+
+/** Who may change a flight's times, cancel it or take it out of the trip: the person who entered it, and a host. Pure: the caller has read both. */
+export function mayChangeFlight(flight: { createdBy: string | null }, userId: string, tripRole: string): boolean {
+  return flight.createdBy === userId || (HOST_ROLES as readonly string[]).includes(tripRole);
+}
+import { privateItemEditRefusal } from "../../../server/trips/privateAnchorShares.js"; // a private plan is its creator's alone

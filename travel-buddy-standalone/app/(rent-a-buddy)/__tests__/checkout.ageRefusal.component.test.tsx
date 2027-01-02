@@ -19,7 +19,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { render, fireEvent, waitFor, screen, cleanup, act } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -65,9 +65,12 @@ jest.mock('../../../src/components/selectors/GlobalCalendarPicker', () => ({
 // NOTE: intentional stub — the screen's three network calls. The refusal
 // classifier is the shipped one, so the class under test is the real class.
 jest.mock('../../../src/services/rentABuddy', () => ({
+  appointmentCriteria:jest.fn(), findExactBuddies:jest.fn(), getPublishedAppointments:jest.fn(),
   getBuddyProfile: jest.fn(),
+  getBooking: jest.fn(),
   getBuddyBlockedDates: jest.fn(),
   createBooking: jest.fn(),
+  checkoutAppointmentOptions: jest.fn(),
   classifyBookingRefusal: jest.requireActual('../../../src/services/rentABuddyBookingErrors').classifyBookingRefusal,
 }));
 
@@ -76,12 +79,13 @@ jest.mock('../../../src/services/adminApi.ts', () => ({
   freshToken: jest.fn().mockResolvedValue(null),
 }));
 
-import { getBuddyProfile, getBuddyBlockedDates, createBooking, type BuddyPackage } from '../../../src/services/rentABuddy';
+import { appointmentCriteria, getBooking, getBuddyProfile, getBuddyBlockedDates, createBooking, checkoutAppointmentOptions, type BuddyPackage } from '../../../src/services/rentABuddy';
+import { color } from '../../../src/theme/tokens.ts';
 import RentABuddyCheckout from '../checkout';
 
 const BUDDY = {
   id: 'buddy-77', userId: 'user-77', displayName: 'Carlos', city: 'Mexico City', country: 'Mexico',
-  categories: ['city'], languages: ['English'], verified: true, averageRating: 4.8, reviewCount: 18,
+  categories: ['city', 'nightlife'], languages: ['English'], verified: true, averageRating: 4.8, reviewCount: 18,
   hourlyRateUsd: 22, status: 'active', tagline: null, bio: null, coverPhotoUrl: null, responseTimeH: 1,
   distanceKm: null, buddyLevel: null, meetupBaseLat: null, meetupBaseLng: null,
 };
@@ -94,13 +98,15 @@ const PACKAGES: BuddyPackage[] = [
 async function fillForm(experience?: string | RegExp) {
   await render(<RentABuddyCheckout />);
   await waitFor(() => expect(screen.getByText('Select date')).toBeTruthy());
-  if (experience) await fireEvent.press(screen.getByText(experience));
+  if (experience) await fireEvent.press(choice(experience));
   await fireEvent.press(screen.getByText('Select date'));
   await fireEvent.press(screen.getByTestId('pick-date'));
   await fireEvent.changeText(screen.getByPlaceholderText('e.g. Louvre main entrance, near the pyramid'), 'Zócalo, by the flagpole');
   await fireEvent.press(screen.getByText(/I confirm this booking is for cultural, social, or practical travel support only/));
 }
 
+/** A package is a button named by its title, price and length; a kind of experience is found by its words. */
+const choice = (name: string | RegExp) => screen.queryByRole('button', { name }) ?? screen.getByText(name);
 async function fillAndBook(experience?: string | RegExp) {
   await fillForm(experience);
   await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
@@ -121,6 +127,34 @@ afterEach(() => {
   cleanup();
   jest.clearAllMocks();
   jest.restoreAllMocks();
+});
+
+it('the button keeps readable words while the booking cannot be sent, and its own look when it can', async () => {
+  await render(<RentABuddyCheckout />);
+  await waitFor(() => expect(screen.getByText('Request Booking')).toBeTruthy());
+  const ink = () => StyleSheet.flatten(screen.getByText('Request Booking').props.style).color;
+  expect(ink()).toBe(color.mute); // on a haze fill, where color.onInk cannot be read
+  await fireEvent.press(screen.getByText(/I confirm this booking is for cultural, social, or practical travel support only/));
+  expect(ink()).toBe(color.ink); // the words of an orange button are ink
+});
+
+describe('checkout package price review', () => {
+  it('refreshes changed terms and waits for another explicit booking request', async () => {
+    const packageRow = { ...PACKAGES[1], priceUsd: 80 };
+    const profile = (priceUsd: number) => ({ ok: true, data: {
+      buddy: BUDDY, packages: [{ ...packageRow, priceUsd }], addons: [], availability: [], reviews: [], savedByMe: false,
+    } });
+    (getBuddyProfile as jest.Mock).mockResolvedValueOnce(profile(80)).mockResolvedValue(profile(85));
+    (createBooking as jest.Mock).mockResolvedValue({ ok: false, error: 'booking_terms_changed' });
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await fillAndBook(/City walk ·/);
+    expect(createBooking).toHaveBeenCalledWith(expect.objectContaining({ packageId: packageRow.id, reviewedTotalMinor: 8000 }));
+    await waitFor(() => expect(screen.getByText('USD 85.00 for your group')).toBeTruthy());
+    expect(createBooking).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(() => expect(createBooking).toHaveBeenCalledTimes(2));
+    expect(createBooking).toHaveBeenLastCalledWith(expect.objectContaining({ reviewedTotalMinor: 8500 }));
+  });
 });
 
 describe('checkout — census-trust §31 (TV-5b): age refusals are named on the screen', () => {
@@ -244,7 +278,7 @@ describe('checkout — age refusals apply only to the age-relevant request conte
     await fillAndBook(nightlife);
     await waitFor(() => expect(screen.getByTestId('booking-ineligible-banner')).toBeTruthy());
     expect(JSON.parse(request.mock.calls[0]![1]!.body as string).category).toBe('nightlife');
-    await fireEvent.press(screen.getByText(nightlife));
+    await fireEvent.press(choice(nightlife));
     await fireEvent.changeText(screen.getByPlaceholderText("Tell your Buddy what you're hoping to experience…"), 'Architecture and public squares');
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. Louvre main entrance, near the pyramid'), 'Museum entrance');
     expect(screen.getByTestId('checkout-confirm-btn')).toBeDisabled();
@@ -252,7 +286,7 @@ describe('checkout — age refusals apply only to the age-relevant request conte
     expect(request).toHaveBeenCalledTimes(1);
     expect(router.replace).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByText(city));
+    await fireEvent.press(choice(city));
     expect(screen.queryByTestId('booking-ineligible-banner')).toBeNull();
     expect(screen.getByTestId('checkout-confirm-btn')).not.toBeDisabled();
     expect(request).toHaveBeenCalledTimes(1);
@@ -335,7 +369,287 @@ it('layover checkout shows airport time, keeps its specialism, and sends the ses
  (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:'buddy-77',layoverSessionId:'session-123',bookingStartsAt:'2099-06-01T01:00:00Z',bookingEndsBy:'2099-06-01T06:00:00Z',timezone:'Asia/Singapore'});
  (createBooking as jest.Mock).mockImplementation(jest.requireActual('../../../src/services/rentABuddy').createBooking);
  const request=jest.spyOn(global,'fetch').mockResolvedValue({ok:false,status:409,json:async()=>({error:'layover_booking_crosses_deadline'})} as Response),alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
- await fillForm();expect(screen.getByTestId('layover-booking-window')).toHaveTextContent(/Asia\/Singapore/);expect(screen.queryByText('Type of experience')).toBeNull();
- await fireEvent.press(screen.getByText('Select (optional)'));await fireEvent.press(screen.getByTestId('pick-time'));await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
- await waitFor(()=>expect(request).toHaveBeenCalledTimes(1));const body=JSON.parse(String(request.mock.calls[0][1]?.body));expect(body).toMatchObject({category:'layover',layoverSessionId:'session-123',startTime:'09:00'});expect(body).not.toHaveProperty('bookingEndsBy');expect(body).not.toHaveProperty('packageId');await waitFor(()=>expect(alert).toHaveBeenCalledWith('Booking failed',expect.stringMatching(/outside your certified layover window/i)));expect(router.replace).not.toHaveBeenCalled();
+ await fillForm();expect(screen.getByTestId('layover-booking-window')).toHaveTextContent(/Singapore time/);expect(screen.queryByText('Type of experience')).toBeNull();
+ await fireEvent.press(screen.getByText('Select time'));await fireEvent.press(screen.getByTestId('pick-time'));await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+ await waitFor(()=>expect(request).toHaveBeenCalledTimes(1));const body=JSON.parse(String(request.mock.calls[0][1]?.body));expect(body).toMatchObject({category:'layover',layoverSessionId:'session-123',startTime:'09:00'});expect(body).not.toHaveProperty('bookingEndsBy');expect(body).not.toHaveProperty('packageId');await waitFor(()=>expect(alert).toHaveBeenCalledWith('Booking failed',expect.stringMatching(/outside the confirmed time of your layover/i)));expect(router.replace).not.toHaveBeenCalled();
+});
+
+describe('the kinds of service at the checkout',()=>{
+  const open=async(categories:string[])=>{
+    (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id});
+    (getBuddyProfile as jest.Mock).mockResolvedValue({ok:true,data:{buddy:{...BUDDY,categories},packages:[],addons:[],availability:[],reviews:[],savedByMe:false}});
+    await render(<RentABuddyCheckout />);await screen.findByText('Type of experience');
+  };
+  it('are the ones this Buddy offers, and a wish of one\'s own',async()=>{
+    await open(['shopping','language']);
+    ['Language Bridge','Shopping Helper','Custom'].forEach(kind=>expect(screen.getByText(kind)).toBeTruthy());
+    ['City Explorer','Nightlife Guide','Airport Arrival'].forEach(kind=>expect(screen.queryByText(kind)).toBeNull());
+  });
+  it('stay open when the Buddy has named none',async()=>{
+    await open([]);
+    ['City Explorer','Nightlife Guide','Custom'].forEach(kind=>expect(screen.getByText(kind)).toBeTruthy());
+  });
+});
+
+describe('fixed appointment consent',()=>{
+  it('requires the milestone prices to match the fixed service total before showing an offer', async()=>{
+    (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,packageId:PACKAGES[1].id,exactTime:'10:00',timezone:'UTC'});
+    (getBuddyProfile as jest.Mock).mockResolvedValue({ok:true,data:{buddy:BUDDY,packages:PACKAGES,addons:[],availability:[],reviews:[],savedByMe:false}});
+    const option={termsDigest:'a'.repeat(64),sourceVersion:7,placeId:'station',meetingPlace:'Station',required:{},preferred:{},budgetMinor:null,radiusM:5000};
+    (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[option]}});
+    (createBooking as jest.Mock).mockResolvedValue({ok:false,error:'network_error'});
+    const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+    await fillForm();
+    await fireEvent.press(screen.getByText('Add a priced milestone'));
+    await fireEvent.changeText(screen.getByLabelText('Milestone 1 name'),'Arrival');
+    await fireEvent.changeText(screen.getByLabelText('Milestone 1 price in USD'),'11.07');
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    expect(alert.mock.calls[0]?.[0]).toBe('Check the amounts');
+    expect(checkoutAppointmentOptions).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Add a priced milestone'));
+    await fireEvent.changeText(screen.getByLabelText('Milestone 2 name'),'Walk');
+    await fireEvent.changeText(screen.getByLabelText('Milestone 2 price in USD'),'54.93');
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await fireEvent.press(await screen.findByText('Request this offer'));
+    expect((createBooking as jest.Mock).mock.calls[0][0].settlementTerms).toEqual({buddyId:BUDDY.id,currency:'USD',serviceMinor:6600,tipMinor:0,
+      milestones:[{id:'m1',label:'Arrival',amountMinor:1107},{id:'m2',label:'Walk',amountMinor:5493}]});
+  });
+  it.each([['2.25'],['2,25']])('shows the scoped offer before creating it and reuses the open key after a lost response, with a tip typed as %s',async(typedTip)=>{
+    (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,exactTime:'10:00',timezone:'UTC'});
+    const option={termsDigest:'a'.repeat(64),sourceVersion:7,placeId:'station',meetingPlace:'Zócalo, by the flagpole',
+      required:{'transport:car':5},preferred:{},budgetMinor:null,radiusM:5000,requireEta:false};
+    (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[option]}});
+    (createBooking as jest.Mock).mockResolvedValue({ok:false,error:'network_error'});
+    jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+    jest.mocked(appointmentCriteria).mockResolvedValue({ok:true,data:{criteria:[{key:'transport:car',label:'Has a car'}]}});
+    await fillForm();
+    await fireEvent.changeText(screen.getByLabelText('Designated tip in USD'), typedTip);
+    for(let attempt=0;attempt<2;attempt++){
+      await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+      await waitFor(()=>expect(screen.getByText('Request this offer')).toBeTruthy());
+      // Said in words: no code, no meters, no "5/5" for something one has or has not.
+      expect(screen.getByText('Required: Has a car')).toBeTruthy();
+      expect(screen.getByText('Service radius 5 km')).toBeTruthy();
+      expect(createBooking).toHaveBeenCalledTimes(attempt);
+      await fireEvent.press(screen.getByText('Request this offer'));
+      await waitFor(()=>expect(createBooking).toHaveBeenCalledTimes(attempt+1));
+    }
+    const [first,second]=(createBooking as jest.Mock).mock.calls;
+    expect(first[0]).toMatchObject({appointmentProtocol:1,termsDigest:option.termsDigest,sourceVersion:7,placeId:'station',reviewedTotalMinor:4400});
+    expect(first[0].settlementTerms).toEqual({buddyId:BUDDY.id,serviceMinor:4400,currency:"USD",tipMinor:225,milestones:[]});
+    expect(first[0].openKey).toBeTruthy();
+    expect(second[0].openKey).toBe(first[0].openKey);
+  });
+  it.each([
+    ['4200', 7, 'Appointment changed'],
+    ['4400', 8, 'Appointment unavailable'],
+  ] as const)('requires a fresh selection after a later offer changes (%s, %s)', async (price, currentVersion, title) => {
+    const digest = 'a'.repeat(64);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ buddyId: BUDDY.id, exactTime: '10:00', timezone: 'UTC',
+      exactDigest: digest, exactPriceMinor: price, exactSourceVersion: '7' });
+    (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[{termsDigest:digest,sourceVersion:currentVersion}]}});
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await fillForm();
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(title, expect.any(String)));
+    expect(createBooking).not.toHaveBeenCalled();
+  });
+
+  it('refuses a timed booking when there is no verified offer',async()=>{
+    (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,exactTime:'10:00',timezone:'UTC'});
+    (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[]}});
+    const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+    await fillForm();
+    await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+    await waitFor(()=>expect(alert).toHaveBeenCalledWith('Appointment unavailable',expect.any(String)));
+    expect(createBooking).not.toHaveBeenCalled();
+  });
+});
+
+it('requires another review when the original assignment changes before replacement checkout', async () => {
+  (useLocalSearchParams as jest.Mock).mockReturnValue({
+    buddyId: BUDDY.id, replacesId: 'original', expectedQuote: '2', expectedGeneration: '1',
+  });
+  (getBooking as jest.Mock).mockResolvedValue({ ok: true, data: { booking: {
+    viewerIsTraveler: true, quoteVersion: 3, generation: 2, status: 'cancelled_by_buddy',
+  } } });
+  await render(<RentABuddyCheckout />);
+  await screen.findByText('The appointment changed. Return to the booking to review current offers.');
+  expect(createBooking).not.toHaveBeenCalled();
+});
+
+jest.mock('../../../src/services/compass', () => ({
+  ...jest.requireActual('../../../src/services/compass'),
+  fetchCompassSettings: jest.fn(),
+  fetchCompassBuddyMatches: jest.fn(),
+}));
+it('carries a Compass choice through profile, exact offer review and booking receipt', async () => {
+  const { CompassBuddyRow } = require('../../../src/components/compass/CompassBuddyRow');
+  const compass = require('../../../src/services/compass');
+  const rab = require('../../../src/services/rentABuddy');
+  const Profile = require('../buddy/[id]').default;
+  const Appointments = require('../appointments').default;
+  const fixture = process.env.RAB_COMPASS_FIXTURE ? JSON.parse(process.env.RAB_COMPASS_FIXTURE) : null;
+  const buddy = {
+    ...BUDDY,
+    id: fixture?.buddyId ?? BUDDY.id,
+    city: 'Tokyo',
+    country: 'JP',
+    hourlyRateUsd: 25,
+  };
+  (getBuddyProfile as jest.Mock).mockResolvedValue({
+    ok: true,
+    data: { buddy, packages: [], addons: [], availability: [], reviews: [], savedByMe: false },
+  });
+  // The connected offer's digest covers its exact start. Use that instant throughout the screen flow.
+  const start = fixture ? fixture.start : Date.UTC(new Date().getUTCFullYear() + 2, 11, 10, 13) / 1000;
+  const bookingDate = new Date(start * 1000).toISOString().slice(0, 10);
+  const appointment = {
+    market: buddy.city,
+    service: 'city',
+    start,
+    end: start + 7200,
+    party: 1,
+    preferred: {},
+    required: {},
+    currency: 'USD',
+  };
+  const termsDigest = fixture?.digest ?? 'b'.repeat(64);
+  compass.fetchCompassSettings.mockResolvedValue({ ok: true, data: { show_buddy_recommendations: true } });
+  compass.fetchCompassBuddyMatches.mockResolvedValue({
+    ok: true,
+    data: [
+      {
+        id: buddy.id,
+        title: buddy.displayName,
+        city: buddy.city,
+        category: 'city',
+        reason: 'Private recommendation reason',
+        data: buddy,
+      },
+    ],
+  });
+  rab.appointmentCriteria.mockResolvedValue({ ok: true, data: { criteria: [] } });
+  rab.getPublishedAppointments.mockResolvedValue({
+    ok: true,
+    data: { appointments: [{ termsDigest, sourceVersion: 4, appointment }], next: null },
+  });
+  rab.findExactBuddies.mockResolvedValue({
+    ok: true,
+    data: {
+      total: 1,
+      snapshot: 'review',
+      results: [
+        {
+          buddyId: buddy.id,
+          displayName: buddy.displayName,
+          scoreBp: 8000,
+          timeZone: 'UTC',
+          meetingPlace: 'Station',
+          quoteMinor: 5000,
+          currency: 'USD',
+          features: {},
+        },
+      ],
+    },
+  });
+  (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({
+    ok: true,
+    data: {
+      options: [
+        {
+          termsDigest,
+          sourceVersion: 4,
+          placeId: 'station',
+          meetingPlace: 'Station',
+          required: {},
+          preferred: {},
+          budgetMinor: null,
+          radiusM: 100,
+          requireEta: false,
+        },
+      ],
+    },
+  });
+  (createBooking as jest.Mock).mockResolvedValue({ ok: true, data: { booking: { id: 'local-receipt' } } });
+  let receiptId = 'local-receipt';
+  if (fixture) {
+    const endpoint = new URL(fixture.base);
+    expect(endpoint.hostname).toBe('127.0.0.1');
+    const http = require('node:http') as typeof import('node:http');
+    (createBooking as jest.Mock).mockImplementation(
+      jest.requireActual('../../../src/services/rentABuddy').createBooking,
+    );
+    jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+      expect(String(url)).toMatch(/\/api\/rent-a-buddy\/bookings$/);
+      const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = http.request(
+          new URL('/api/rent-a-buddy/bookings', endpoint).href,
+          {
+            method: init?.method,
+            headers: { 'content-type': 'application/json', authorization: 'Bearer ' + fixture.token },
+          },
+          (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (data) => {
+              body += data;
+            });
+            res.on('end', () => resolve({ status: res.statusCode!, body }));
+          },
+        );
+        req.on('error', reject);
+        req.end(String(init?.body));
+      });
+      expect(response.status).toBe(201);
+      const body = JSON.parse(response.body);
+      receiptId = body.booking.id;
+      return { ok: true, json: async () => body } as Response;
+    });
+  }
+  let view = await render(<CompassBuddyRow city={buddy.city} />);
+  await fireEvent.press(await screen.findByText(buddy.displayName));
+  const path = routerPush.mock.lastCall![0];
+  expect(path).toBe('/(rent-a-buddy)/buddy/' + buddy.id);
+  await view.unmount();
+  (useLocalSearchParams as jest.Mock).mockReturnValue({ id: path.split('/').pop() });
+  view = await render(<Profile />);
+  await fireEvent.press(await screen.findByText('Compare appointment times for this Buddy'));
+  expect(routerPush.mock.lastCall![0].params).toEqual({ buddyId: buddy.id, market: buddy.city });
+  await view.unmount();
+  (useLocalSearchParams as jest.Mock).mockReturnValue(routerPush.mock.lastCall![0].params);
+  view = await render(<Appointments />);
+  await fireEvent.press(await screen.findByRole('button', { name: new RegExp(bookingDate) }));
+  await fireEvent.press(await screen.findByText('Review offer'));
+  const selected = routerPush.mock.lastCall![0].params;
+  expect(selected).toMatchObject({
+    buddyId: buddy.id,
+    exactDigest: termsDigest,
+    exactPriceMinor: '5000',
+    exactSourceVersion: '4',
+  });
+  await view.unmount();
+  (useLocalSearchParams as jest.Mock).mockReturnValue(selected);
+  await render(<RentABuddyCheckout />);
+  await fireEvent.press(await screen.findByText(/I confirm this booking is for cultural/));
+  await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+  expect(createBooking).not.toHaveBeenCalled();
+  await fireEvent.press(await screen.findByText('Request this offer'));
+  await waitFor(() =>
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: '/(rent-a-buddy)/booking/[id]',
+      params: { id: receiptId, fromCheckout: '1' },
+    }),
+  );
+  const payload = (createBooking as jest.Mock).mock.lastCall![0];
+  expect(payload).toMatchObject({
+    buddyId: buddy.id,
+    bookingDate,
+    startTime: '13:00',
+    termsDigest,
+    sourceVersion: 4,
+    reviewedTotalMinor: 5000,
+    appointmentProtocol: 1,
+  });
+  expect(JSON.stringify(payload)).not.toContain('Private recommendation reason');
 });

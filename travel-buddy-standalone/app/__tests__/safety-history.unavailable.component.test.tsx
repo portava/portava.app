@@ -21,9 +21,9 @@ jest.mock('../../src/services/safeReturn', () => ({
   getHistory: (...a: unknown[]) => mockGetHistory(...a),
 }));
 
-// NOTE: intentionally exhaustive — the screen reads only these two flags.
+// NOTE: intentionally exhaustive — the screen reads the current user and two flags.
 jest.mock('../../src/context/SessionContext', () => ({
-  useSession: () => ({ isAuthed: true, configured: true }),
+  useSession: () => ({ isAuthed: true, configured: true, userId: 'test-viewer' }),
 }));
 
 // NOTE: intentionally exhaustive — the real hook accesses native scroll state.

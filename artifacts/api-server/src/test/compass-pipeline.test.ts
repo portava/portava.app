@@ -51,6 +51,7 @@ function baseProfile(overrides: Partial<CompassProfile> = {}): CompassProfile {
     trustScore:           60,
     trustLevel:           "trusted_traveler",
     activeUserScore:      null,
+    tripStateUnread: false,
     hasActiveTrip:        false,
     hasActiveBooking:     false,
     upcomingTripWithin48h:    false,
@@ -58,6 +59,9 @@ function baseProfile(overrides: Partial<CompassProfile> = {}): CompassProfile {
     currentCity:          "Tokyo",
     currentCountry:       "Japan",
     safeReturnActive:     false,
+    categoryWeights: null,
+    ignoredItemIds: [],
+    mutedHashtags: [],
     computedAt:           new Date().toISOString(),
     ...overrides,
   };

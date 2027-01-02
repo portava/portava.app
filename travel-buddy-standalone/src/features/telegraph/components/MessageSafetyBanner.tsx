@@ -30,13 +30,13 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { ShieldAlert, X } from 'lucide-react-native';
 
-import { color, radius, space, typography } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { color } from '../../../theme/tokens.ts'; import { say } from '../ui/look.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import type { MessageSafetySignals, ScamFamily, SignalSeverity } from '../types/index.ts';
 
 /** What each family is, in one line a traveller can act on. */
 const FAMILY_COPY: Record<ScamFamily, { title: string; advice: string }> = {
   OFF_PLATFORM_PAYMENT: {
-    title: 'Asks to pay outside Portava',
+    title: 'Asks to pay outside Rumazi',
     advice: 'Payments made outside the app have no booking record and no protection.',
   },
   FAKE_TAXI: {
@@ -57,7 +57,7 @@ const FAMILY_COPY: Record<ScamFamily, { title: string; advice: string }> = {
   },
   URGENT_MONEY_REQUEST: {
     title: 'Urgent request for money',
-    advice: 'Contact this person another way — a call or a different app — before sending anything.',
+    advice: 'Contact this person another way, with a call or a different app, before sending anything.',
   },
 };
 
@@ -67,7 +67,7 @@ const LINK_COPY: Record<string, string> = {
   MIXED_SCRIPT_HOST: 'a web address mixing alphabets',
   IP_LITERAL_HOST: 'a link to a bare IP address',
   CREDENTIALS_IN_URL: 'a link with a username and password in it',
-  LOOKALIKE_OFFICIAL_HOST: 'a link that looks like Portava but is not',
+  LOOKALIKE_OFFICIAL_HOST: 'a link that looks like Rumazi but is not',
   NON_HTTPS: 'an unencrypted link',
 };
 
@@ -104,23 +104,23 @@ export function MessageSafetyBanner({ messageId, signals, onReport }: MessageSaf
     <View
       testID={`safety-banner-${messageId}`}
       accessibilityRole="alert"
-      style={[s.wrap, { backgroundColor: tone.bg, borderColor: tone.border }]}
+      style={[s.wrap, { backgroundColor: tone.bg }]}
     >
       <View style={s.headerRow}>
-        <ShieldAlert size={15} color={tone.fg} />
-        <Text style={[s.heading, { color: tone.fg }]} numberOfLines={2}>
+        <ShieldAlert size={19} strokeWidth={2.3} color={tone.fg} />
+        <Text style={[s.heading, { color: tone.fg }]} numberOfLines={3}>
           {signals.scam.length > 0
             ? FAMILY_COPY[signals.scam[0]!.family].title
             : 'Check this link before you tap it'}
         </Text>
-        <Pressable
+        <Pressable accessibilityRole="button"
           testID={`safety-banner-dismiss-${messageId}`}
           accessibilityLabel="Dismiss safety note"
-          hitSlop={10}
+          hitSlop={14}
           onPress={() => setDismissed(true)}
           style={s.dismiss}
         >
-          <X size={13} color={palette.mute} />
+          <X size={17} strokeWidth={2.3} color={palette.mute} />
         </Pressable>
       </View>
 
@@ -152,21 +152,13 @@ export function MessageSafetyBanner({ messageId, signals, onReport }: MessageSaf
 }
 
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  wrap: {
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    marginTop: space.xs,
-    gap: space.xs,
-    maxWidth: 300,
-  },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading: { ...(typography.label as object), flex: 1 },
+  wrap: { borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, marginTop: 4, gap: 5, maxWidth: 320 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heading: { ...say.button, flex: 1 },
   dismiss: { padding: 2 },
-  advice: { ...(typography.caption as object), color: p.mute },
-  reportBtn: { alignSelf: 'flex-start', paddingTop: 2 },
-  reportText: { ...(typography.caption as object), textDecorationLine: 'underline' },
+  advice: { ...say.body, fontSize: 14, lineHeight: 19, color: p.recvText },
+  reportBtn: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
+  reportText: { ...say.button, fontSize: 14, textDecorationLine: 'underline' },
 });
 
 export default MessageSafetyBanner;

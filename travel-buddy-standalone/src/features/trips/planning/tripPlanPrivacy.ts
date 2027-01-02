@@ -39,10 +39,17 @@
  * PATCH /trips/:tripId/plan/items/:itemId with `{ privacyScope }`. The server
  * derives `visibility` from the scope and applies the owner's narrow-only rule
  * (OD-1012-PRIV-5) for anyone who is not the author; a refusal comes back by
- * name and is shown, never swallowed. A 503 (for example a database without
- * 2770) is `unavailable`: nothing was changed, and the same write may be retried.
+ * name and is shown, never swallowed. A 5xx, or no reply within the time limit,
+ * is `unavailable`: the scope may have been stored, and only a later read tells.
+ *
+ * TWO CHOICES CAN ARRIVE IN THE WRONG ORDER
+ * =========================================
+ * A choice names the `updatedAt` its plan had when it was made. The server
+ * refuses it when the plan was changed since then (isOvertaken), so an older
+ * choice that is still on its way cannot replace a later one. A server that
+ * looked at this says so (`ordered`); an older one ignores the field.
  */
-import { readTripJson, sendTripWrite, type ApiRead } from '../shared/tripApi.ts';
+import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts'; import { answerWithin } from '../../../lib/answerWithin.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 /** §6.3's six, in 2770's order — the server's TRIP_PLAN_PRIVACY_SCOPES, character for character. */
 export const TRIP_PLAN_PRIVACY_SCOPES = ['private', 'selected_participants', 'crew', 'friends_nearby', 'trip', 'public'] as const;
@@ -75,6 +82,13 @@ export interface OwnPlanItem {
   id: string;
   title: string;
   scope: TripPlanPrivacyScope | null;
+  /** When the plan was last changed, as the server wrote it; it goes back unread with a new choice. */
+  updatedAt?: string;
+}
+
+function readUpdatedAt(item: unknown): { updatedAt?: string } {
+  const at = field(item, 'updatedAt');
+  return typeof at === 'string' && at ? { updatedAt: at } : {};
 }
 
 function field(item: unknown, key: string): unknown {
@@ -86,8 +100,8 @@ function field(item: unknown, key: string): unknown {
  * own: anyone else may only narrow a plan's audience, and this surface does not
  * offer that.
  */
-export async function readOwnPlanScopes(tripId: string, viewerId: string): Promise<ApiRead<OwnPlanItem[]>> {
-  const r = await readTripJson<{ items: unknown[] }>(
+export async function readOwnPlanScopes(tripId: string, viewerId: string, loadPlans?: SharedPlanRead): Promise<ApiRead<OwnPlanItem[]>> {
+  const r = loadPlans ? await readSharedPlan(loadPlans, tripId) : await readTripJson<{ items: unknown[] }>(
     `/api/trips/${tripId}/plan`,
     (b) => Boolean(b) && typeof b === 'object' && Array.isArray((b as { items?: unknown }).items),
   );
@@ -97,22 +111,58 @@ export async function readOwnPlanScopes(tripId: string, viewerId: string): Promi
     const id = field(item, 'id');
     if (typeof id !== 'string' || field(item, 'creatorId') !== viewerId) continue;
     const title = field(item, 'title');
-    out.push({ id, title: typeof title === 'string' ? title : '', scope: readPrivacyScope(item) });
+    out.push({ id, title: typeof title === 'string' ? title : '', scope: readPrivacyScope(item), ...readUpdatedAt(item) });
   }
   return { state: 'ok', data: out };
 }
 
 export type ScopeWrite =
-  | { state: 'saved'; scope: TripPlanPrivacyScope | null }
+  | { state: 'saved'; scope: TripPlanPrivacyScope | null; updatedAt?: string; /** The server refuses any earlier choice that comes after this one. */ ordered?: true }
   | { state: 'refused'; status: number; reason: string; detail: string }
-  | { state: 'unavailable'; detail: string };
+  | { state: 'unavailable'; detail: string; /** We stopped waiting: the server may still be working on it. */ timedOut?: true };
 
-/** Set one plan's scope. `saved.scope` is what the SERVER answered, read the same way as the list. */
-export async function setPlanItemPrivacyScope(tripId: string, itemId: string, scope: string): Promise<ScopeWrite> {
+/** The server did not save this choice, because the plan was changed after the person last saw it. */
+export function isOvertaken(w: ScopeWrite): boolean {
+  return w.state === 'refused' && w.reason === 'TRIP_PLAN_VERSION_CONFLICT';
+}
+
+/** Set one plan's scope. `saved.scope` is what the SERVER answered, read the same way as the list. `seenAt`: the plan's `updatedAt` that the choice was made on. */
+export async function setPlanItemPrivacyScope(tripId: string, itemId: string, scope: string, seenAt?: string): Promise<ScopeWrite> {
   if (!isTripPlanPrivacyScope(scope)) {
     return { state: 'refused', status: 0, reason: 'LOCAL_INVALID', detail: 'pick one of the offered options' };
   }
-  const w = await sendTripWrite<unknown>('PATCH', `/api/trips/${tripId}/plan/items/${itemId}`, { privacyScope: scope });
-  if (w.state === 'done') return { state: 'saved', scope: readPrivacyScope(w.data) };
-  return w;
+  const w = await answerWithin(
+    SCOPE_WRITE_LIMIT_MS,
+    (signal) => sendTripWrite<unknown>('PATCH', `/api/trips/${tripId}/plan/items/${itemId}`, { privacyScope: scope, ...(seenAt ? { expectedUpdatedAt: seenAt } : {}) }, { signal }),
+    { state: 'unavailable' as const, detail: 'No reply received.', timedOut: true as const },
+  );
+  if (w.state === 'done') {
+    return { state: 'saved', scope: readPrivacyScope(w.data), ...readUpdatedAt(w.data), ...(field(w.data, 'expectedUpdatedAtChecked') === true ? { ordered: true as const } : {}) };
+  }
+  // Without a request nothing can have changed, so there is nothing to look for either.
+  if (w.state === 'unavailable' && 'sent' in w) return { state: 'refused', status: 0, reason: 'NOT_SENT', detail: w.detail === 'not signed in' ? 'nothing was sent (not signed in).' : 'nothing was sent.' };
+  return { ...w, detail: errorCopy(w.detail, w.state === 'refused' ? 'The trip did not accept it.' : 'The server gave no usable answer.', 'No reply received.') };
+}
+
+/** How long the scope write may take. A request can stay open without an answer, and nothing else ends it. */
+export const SCOPE_WRITE_LIMIT_MS = 15_000;
+
+/** The plan read a screen's cards share, so `/plan` is asked for once. */
+export type SharedPlanRead = (tripId: string) => Promise<TripPlanResult>;
+
+async function readSharedPlan(loadPlans: SharedPlanRead, tripId: string): Promise<ApiRead<{ items: unknown[] }>> {
+  try {
+    const { items } = await loadPlans(tripId);
+    // A body without the list is a failed read, not a trip with no plans.
+    if (!Array.isArray(items)) return { state: 'unavailable', detail: 'unreadable response' };
+    return { state: 'ok', data: { items } };
+  } catch (e: unknown) {
+    if (e instanceof TripPlanReadError) return { state: 'unavailable', detail: e.detail, status: e.status };
+    return { state: 'unavailable', detail: e instanceof Error ? e.message : 'network error' };
+  }
+}
+
+/** Does search give this trip, and the names of its plans, to strangers? The server's rule: public, shown in Discover, and not a draft, over or called off. */
+export function foundInSearch(trip: { visibility?: string | null; showInDiscovery?: boolean | null } | null | undefined, status: string | null | undefined): boolean {
+  return trip?.visibility === 'public' && trip.showInDiscovery === true && ['planning', 'upcoming', 'active'].includes(status ?? '');
 }

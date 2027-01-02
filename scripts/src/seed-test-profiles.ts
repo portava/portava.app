@@ -5,48 +5,24 @@
  * their profiles so every feature (follow, message, trips, blocking, etc.)
  * can be exercised right away.
  *
+ * Only for a Supabase stack on this machine: all five share one password, and it
+ * is readable below. The first import refuses everything else with exit code 2.
+ *
  * Usage:
  *   pnpm --filter @workspace/scripts run seed:profiles
  *
- * Reads credentials from artifacts/api-server/.env
+ * Node reads artifacts/api-server/.env for it before anything runs, so the guard
+ * judges the values that are used. A variable that is already set wins.
  */
 
+import '../../artifacts/api-server/src/lib/localTargetGuard.mjs';
 import { createClient } from '@supabase/supabase-js';
-import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-// ---------------------------------------------------------------------------
-// Load .env from the api-server artifact
-// ---------------------------------------------------------------------------
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const envPath = resolve(__dirname, '../../artifacts/api-server/.env');
-
-function loadEnv(path: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  try {
-    for (const line of readFileSync(path, 'utf8').split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eq = trimmed.indexOf('=');
-      if (eq < 0) continue;
-      const key = trimmed.slice(0, eq).trim();
-      const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
-      out[key] = val;
-    }
-  } catch {
-    console.error(`Could not read ${path} — make sure api-server/.env exists.`);
-    process.exit(1);
-  }
-  return out;
-}
-
-const env = loadEnv(envPath);
-const SUPABASE_URL = env['SUPABASE_URL'] ?? '';
-const SERVICE_ROLE_KEY = env['SUPABASE_SERVICE_ROLE_KEY'] ?? '';
+const SUPABASE_URL = process.env['SUPABASE_URL'] ?? '';
+const SERVICE_ROLE_KEY = process.env['SUPABASE_SERVICE_ROLE_KEY'] ?? '';
 
 if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
-  console.error('SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing in api-server/.env');
+  console.error('SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing, also in artifacts/api-server/.env');
   process.exit(1);
 }
 

@@ -30,11 +30,14 @@ const T = (hhmm: string, day = "13") => `2026-09-${day}T${hhmm}:00.000Z`;
 const NOW = new Date(T("12:00"));
 type Row = Record<string, any>;
 
+/** Live reports are switched on and these scopes are released: tripLiveClaimGates.test.ts has the other cases. */
+const LIVE_ON: Row[] = ["intel_live_label_crowd", "intel_claim_projection_crowd", "intel_capture_quick_signal", "intel_limited_live"].map((flag) => ({ flag, enabled: true }));
+const RELEASED: Row[] = ["|crowd.level", "z2|crowd.level", "|crowd.trajectory"].map((scope_key) => ({ scope_key, expires_at: null, withdrawn_at: null }));
 function withStages(tables: Record<string, Row[]>): Record<string, Row[]> {
-  return { ...tables, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15") }] };
+  return { ...tables, feature_flags: [...(tables.feature_flags ?? []), ...LIVE_ON], intel_live_promoted_scopes: RELEASED, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15") }] };
 }
 const snapshot = (claimType: string, value: any, o: Row = {}): Row => ({
-  subject_id: VENUE_ID, zone_id: "", claim_type: claimType, value, confidence: 0.8, observed_at: T("11:50"), expires_at: T("13:00"), conflict_state: null, source_count: 2, ...o,
+  subject_id: VENUE_ID, zone_id: "", claim_type: claimType, value, confidence: 0.8, observed_at: T("11:50"), expires_at: T("13:00"), conflict_state: null, source_count: 20, privacy_eligible: true, ...o,
 });
 const walk = (o: Row = {}): Row => ({ id: "walk", trip_id: TRIP_ID, title: "Walking tour of Montmartre", category: "activity", status: "planned", starts_at: T("15:00"), ends_at: T("17:00"), lat: null, lng: null, location_name: null, removed_at: null, location_is_private: false, privacy_scope: "crew", ...o });
 const forecast = (o: Row = {}): Row => ({ destination: "Paris", date_key: "2026-09-13:2026-09-15", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 63, summary: "Rain" }, { date: "2026-09-14", precipMm: 0, weatherCode: 1, summary: "Clear" }], ...o });
@@ -259,5 +262,22 @@ describe("2783 — the pulse reads the viewer's goals: shared, and their own per
     const member = await buildTripPulseProjection(makeClient(withStages(tables)) as any, TRIP_ID, "22222222-2222-2222-2222-222222222222", { now: NOW });
     assert.ok(member.ok, JSON.stringify(member));
     assert.equal(member.projection.context.goals, 2);
+  });
+});
+
+describe("§16 the pulse reads ids from Discovery and Compass", () => {
+  it("a crowd at a venue saved from Discovery or Compass reaches the saved idea; an unread id is UNREAD, not 'no canonical place'", async () => {
+    const COMMUNITY = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbd1";
+    const tables = base();
+    const idea = (id: string, place_id: string) => ({ id, trip_id: TRIP_ID, place_id, place_name: "Le Bar", place_type: "bar", lat: null, lng: null });
+    tables.trip_saved_places = [idea("s1", `db/${VENUE_ID}`), idea("s2", `place:${COMMUNITY}`)];
+    tables.discovery_places = [{ id: COMMUNITY, canonical_location_id: VENUE_ID }];
+    tables.intel_state_snapshots = [snapshot("crowd.level", { level: "busy" }), snapshot("crowd.trajectory", { trajectory: "building" })];
+    const r = await buildTripPulseProjection(makeClient(withStages(tables)) as any, TRIP_ID, OWNER_ID, { now: NOW });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual(r.projection.signals.map((s) => [s.kind, s.effects[0].subjectIds]), [["crowd_rising", ["s1", "s2"]]]);
+    const u = await buildTripPulseProjection(makeClient(withStages(tables), ["discovery_places"]) as any, TRIP_ID, OWNER_ID, { now: NOW });
+    assert.ok(u.ok);
+    assert.equal(u.projection.sources.find((x) => x.name === "intel_state_snapshots")!.status, "unread");
   });
 });

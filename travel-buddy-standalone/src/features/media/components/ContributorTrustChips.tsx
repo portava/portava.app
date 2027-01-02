@@ -15,8 +15,11 @@
  * a hollow "0% trust" row, never a throw.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { Pressable, View, Text, StyleSheet } from 'react-native';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import { color } from '../../../theme/tokens.ts';
+import { displayText } from '../../../theme/brand.ts';
+import { kit } from './worldKit.tsx';
 import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
 import { REQUEST_A_VIEW_FLAG } from './RequestAViewPrompt.tsx';
 import {
@@ -25,6 +28,7 @@ import {
   REPUTATION_TRUST_CAPTION,
 } from '../services/viewRequest.ts';
 import type { ContributorReputation, ReputationDimension } from '../types/viewRequest.ts';
+import { webState } from '../../../lib/spokenOnWeb.ts';
 
 export interface ContributorTrustChipsProps {
   /** The contributor's user id (a UUID). Required. */
@@ -38,6 +42,7 @@ export function ContributorTrustChips({ contributorId, subjectId = null }: Contr
   const enabled = isEnabled(REQUEST_A_VIEW_FLAG);
 
   const [reputation, setReputation] = useState<ContributorReputation | null>(null);
+  const [explained, setExplained] = useState(false);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -64,52 +69,38 @@ export function ContributorTrustChips({ contributorId, subjectId = null }: Contr
   // Nothing extra renders when off / empty / error (§46 calm, no hollow rows).
   if (dimensions.length === 0) return null;
 
+  const Chevron = explained ? ChevronUp : ChevronDown;
   return (
     <View style={s.wrap} accessibilityRole="summary" accessibilityLabel="Intelligence trust context">
-      <View style={s.rows}>
+      <View style={s.figures}>
         {dimensions.map((d) => (
-          <View key={d.key} style={s.row}>
-            <View style={s.labelCol}>
-              <Text style={s.label} numberOfLines={1}>{d.label}</Text>
-              <Text style={s.desc} numberOfLines={1}>{d.description}</Text>
-            </View>
-            <View style={s.meterCol}>
-              <View style={s.track}>
-                <View style={[s.fill, { width: `${Math.round(d.value * 100)}%` }]} />
-              </View>
-              <Text style={s.pct}>{d.percentLabel}</Text>
-            </View>
+          <View key={d.key} style={s.column}>
+            <Text style={s.figure}>{d.percentLabel}</Text>
+            <Text style={s.label}>{d.label}</Text>
           </View>
         ))}
       </View>
-      {/* The boundary, stated plainly. This is trust context, not popularity. */}
-      <Text style={s.caption}>{REPUTATION_TRUST_CAPTION}</Text>
+      {/* The boundary, stated plainly. This is trust context, not popularity. A tap says what each figure means. */}
+      <Pressable style={({ pressed }) => [s.boundary, pressed && kit.pressed]} onPress={() => setExplained((on) => !on)} accessibilityRole="button" accessibilityState={{ expanded: explained }} {...webState({ expanded: explained })}>
+        <Text style={s.caption}>{REPUTATION_TRUST_CAPTION}</Text>
+        <Chevron size={18} color={color.onInkMute} strokeWidth={2.4} />
+      </Pressable>
+      {explained ? dimensions.map((d) => (
+        <Text key={d.key} style={s.desc}><Text style={s.descName}>{d.label}. </Text>{d.description}</Text>
+      )) : null}
     </View>
   );
 }
 
+// It stands on the ink of the perspective viewer, without a box of its own.
 const s = StyleSheet.create({
-  wrap: {
-    marginTop: space.sm,
-    padding: space.sm,
-    backgroundColor: color.paper,
-    borderRadius: radius.sm,
-    gap: space.xs,
-  },
-  rows: { gap: space.xs },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  labelCol: { flex: 1, minWidth: 0 },
-  label: { ...t.small, color: color.ink, fontWeight: '700' },
-  desc: { fontSize: 11, lineHeight: 14, color: color.mute }, // census-media §31: `faint` is 2.73:1 on paper, `mute` 5.27:1; was desc: { fontSize: 11, lineHeight: 14, color: color.faint },
-  meterCol: { width: 108, flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  track: {
-    flex: 1,
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-    overflow: 'hidden',
-  },
-  fill: { height: 6, borderRadius: radius.pill, backgroundColor: color.deep },
-  pct: { ...t.stamp, color: color.mute, width: 34, textAlign: 'right' },
-  caption: { fontSize: 11, lineHeight: 14, color: color.mute, fontStyle: 'italic' }, // census-media §31: was `faint`, 2.73:1 on paper
+  wrap: { gap: 6 },
+  figures: { flexDirection: 'row', gap: 12 },
+  column: { flex: 1, minWidth: 0 },
+  figure: { ...displayText(27), color: color.onInk, fontVariant: ['tabular-nums'] },
+  label: { color: color.onInkMute, fontSize: 13, lineHeight: 17, fontWeight: '600' },
+  boundary: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
+  caption: { color: color.onInkMute, fontSize: 14, lineHeight: 19, fontWeight: '600' },
+  desc: { color: color.onInkMute, fontSize: 15, lineHeight: 21 },
+  descName: { color: color.onInk, fontWeight: '700' },
 });

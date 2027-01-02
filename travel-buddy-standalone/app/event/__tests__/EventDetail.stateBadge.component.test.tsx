@@ -16,7 +16,8 @@
  */
 
 import React from 'react';
-import { render, act, waitFor } from '@testing-library/react-native';
+import { expectSeparateAction } from '../../../src/__fixtures__/accessibilityGroup.ts';
+import { render, act, waitFor, fireEvent } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 jest.mock('react-native-safe-area-context', () => ({
@@ -66,11 +67,13 @@ jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({
 
 // ── RSVP hook ─────────────────────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
+const mockRsvp = jest.fn();
+const mockLeave = jest.fn();
 jest.mock('../../../src/hooks/useEventRsvp', () => ({
   useEventRsvp: () => ({
     busy: false,
-    handleRsvp:          jest.fn(),
-    handleLeave:         jest.fn(),
+    handleRsvp:          mockRsvp,
+    handleLeave:         mockLeave,
     handleJoinWaitlist:  jest.fn(),
     handleLeaveWaitlist: jest.fn(),
     handleAcceptOffer:   jest.fn(),
@@ -108,6 +111,7 @@ jest.mock('../../../src/services/events', () => {
   mockGetEvent = fn;
   return {
     getEvent:               fn,
+    getEventPosts:          jest.fn().mockResolvedValue({ ok: true, data: { posts: [] } }),
     saveEvent:              jest.fn(),
     unsaveEvent:            jest.fn(),
     shareEvent:             jest.fn(),
@@ -173,7 +177,7 @@ jest.mock('../../../src/lib/eventRoleActions', () => {
 // ── Visual helpers ────────────────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/lib/visuals/resolveHeaderImage', () => ({
-  resolveHeaderImage: jest.fn().mockReturnValue(null),
+  resolveHeaderImage: jest.fn().mockReturnValue(null), fallbackSlug: () => 'generic-event',
 }));
 jest.mock('../../../src/lib/visuals/fallbackAssets', () => ({
   fallbackUriFor: jest.fn().mockReturnValue(null),
@@ -205,6 +209,8 @@ jest.mock('../../../src/components/privacy/PrivateEventCard',     () => ({ Priva
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/place/PlaceInfoSection',       () => ({ PlaceInfoSection:  () => null }));
 
+import { Alert, Platform } from 'react-native';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import EventDetailScreen from '../[id].tsx';
 
 // ── Minimal event fixture ─────────────────────────────────────────────────────
@@ -274,5 +280,191 @@ describe('Event Detail screen — state badge', () => {
     await waitFor(() => {
       expect(getByText('Completed')).toBeTruthy();
     }, { timeout: 3000 });
+  });
+});
+
+it.each([['external', 'Ticketed event', 'Free event'], ['free', 'Free event', 'Ticketed event'], [null, 'Free event', 'Ticketed event']])('a guest without the ticket link reads what the event is: %s', async (priceType, said, never) => {
+  // The server sends `priceUrl: null` to everybody who is not coming yet.
+  const payload = makeEventPayload('2098-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+  mockGetEvent.mockResolvedValueOnce({ ...payload, data: { ...payload.data, priceType, priceUrl: null } });
+  const view = await render(<EventDetailScreen />);
+  expect(await view.findByText(said)).toBeTruthy();
+  expect(view.queryByText(never)).toBeNull();
+  expect(!!view.queryByText('External ticketing required')).toBe(priceType === 'external');
+});
+
+it('separates current RSVP, available replies, dismissal and removal', async () => {
+  const payload = makeEventPayload('2098-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+  mockGetEvent.mockResolvedValueOnce({ ...payload, data: { ...payload.data, myRsvp: 'going', rsvpOptions: ['going','maybe'] } });
+  const view = await render(<EventDetailScreen />);
+  const button = (name: string) => view.getByRole('button', { name });
+  const opener = 'Change RSVP, Going';
+  await fireEvent.press(await view.findByRole('button', { name: opener }));
+  for (const name of ['Going', 'Maybe', 'Remove RSVP', 'Close RSVP menu']) expectSeparateAction(button(name));
+  expect(button('Going').props.accessibilityState.selected).toBe(true);
+  expect(button('Maybe').props.accessibilityState.selected).toBe(false);
+  expect(view.queryByRole('button', { name: 'Interested' })).toBeNull();
+  await fireEvent.press(button('Close RSVP menu'));
+  expect(mockRsvp).not.toHaveBeenCalled();
+  expect(mockLeave).not.toHaveBeenCalled();
+  expect(button(opener).props.accessibilityState.expanded).toBe(false);
+  await fireEvent.press(button(opener));
+  await fireEvent.press(button('Maybe'));
+  expect(mockRsvp).toHaveBeenCalledWith('maybe');
+  expect(mockRsvp).toHaveBeenCalledTimes(1);
+  await fireEvent.press(button(opener));
+  await fireEvent.press(button('Remove RSVP'));
+  expect(mockLeave).toHaveBeenCalledTimes(1);
+});
+
+describe('a question still on the screen after somebody else has signed in', () => {
+  const events = jest.requireMock('../../../src/services/events');
+  let alert: jest.SpyInstance;
+  const { OS } = Platform;
+  beforeEach(() => {
+    Platform.OS = 'android'; setDiscoveryViewerFromSession('u1');
+    for (const send of [events.createEventReminder, events.deleteEventReminder, events.unsaveEvent]) send.mockReset().mockResolvedValue({ ok: true, data: { id: 'r1', remindAt: '2098-01-01T00:00:00Z' } });
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  });
+  afterEach(() => { Platform.OS = OS; alert.mockRestore(); setDiscoveryViewerFromSession(null); });
+
+  it.each([
+    ['the times of a reminder', 'Reminders', '1 day before', 'createEventReminder', []],
+    ['removing a reminder', /^Reminder/, 'Remove reminder', 'deleteEventReminder', [{ id: 'r1', sent: false, remindAt: '2098-01-01T00:00:00Z' }]],
+    ['the menu', 'Event options', 'Remove from saved', 'unsaveEvent', []],
+  ] as const)('%s: only the account that was asked can answer', async (_what, opener, choice, send, reminders) => {
+    for (const answers of ['somebody else', 'u1']) {
+      const payload = makeEventPayload('2098-01-02T00:00:00Z', '2099-01-01T00:00:00Z');
+      mockGetEvent.mockResolvedValue({ ...payload, data: { ...payload.data, isSaved: true } });
+      events.getEventReminders.mockResolvedValue({ ok: true, data: { reminders } });
+      alert.mockClear(); setDiscoveryViewerFromSession('u1');
+      const view = await render(<EventDetailScreen />);
+      await act(async () => {});
+      await fireEvent.press(opener === 'Event options' ? await view.findByRole('button', { name: opener }) : await view.findByText(opener));
+      const buttons = alert.mock.calls[0]![2] as Array<{ text: string; onPress?: () => unknown }>;
+      setDiscoveryViewerFromSession(answers);
+      await act(async () => { await buttons.find((button) => button.text === choice)!.onPress!(); });
+      expect(events[send]).toHaveBeenCalledTimes(answers === 'u1' ? 1 : 0);
+      await view.unmount();
+    }
+  });
+});
+
+describe('the alert of a reminder', () => {
+  const events = jest.requireMock('../../../src/services/events');
+  const phone = jest.requireMock('../../../src/lib/safeNotifications');
+  let alert: jest.SpyInstance;
+  const { OS } = Platform;
+  const reminder = { id: 'r1', sent: false, remindAt: '2098-01-01T00:00:00Z' };
+  beforeEach(() => {
+    Platform.OS = 'android'; setDiscoveryViewerFromSession('u1');
+    mockGetEvent.mockResolvedValue(makeEventPayload('2098-01-02T00:00:00Z', '2099-01-01T00:00:00Z'));
+    events.createEventReminder.mockReset().mockResolvedValue({ ok: true, data: reminder });
+    events.deleteEventReminder.mockReset().mockResolvedValue({ ok: true, data: reminder });
+    phone.scheduleLocalNotificationAt.mockReset().mockResolvedValue('alert-7');
+    phone.cancelScheduledNotification.mockReset().mockResolvedValue(undefined);
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  });
+  afterEach(() => { Platform.OS = OS; alert.mockRestore(); setDiscoveryViewerFromSession(null); });
+  const show = async (reminders: unknown[]) => {
+    events.getEventReminders.mockResolvedValue({ ok: true, data: { reminders } });
+    const view = await render(<EventDetailScreen />);
+    await act(async () => {});
+    return view;
+  };
+  const choose = async (text: string) => {
+    const buttons = alert.mock.calls.at(-1)![2] as Array<{ text: string; onPress?: () => unknown }>;
+    await act(async () => { await buttons.find((button) => button.text === text)!.onPress!(); });
+  };
+
+  it('no longer rings after the reminder is removed, also when the page was left in between', async () => {
+    const first = await show([]);
+    await fireEvent.press(await first.findByText('Reminders'));
+    await choose('1 day before');
+    expect(phone.scheduleLocalNotificationAt).toHaveBeenCalledTimes(1);
+    await first.unmount();
+
+    const again = await show([reminder]);
+    await fireEvent.press(await again.findByText('Reminder set'));
+    expect(alert.mock.calls.at(-1)![1]).toMatch(/^We'll remind you at /);
+    await choose('Remove reminder');
+    expect(phone.cancelScheduledNotification).toHaveBeenCalledWith('alert-7');
+    await again.unmount();
+  });
+
+  it('is not promised by a phone that does not allow it', async () => {
+    phone.scheduleLocalNotificationAt.mockResolvedValue(null);
+    const view = await show([]);
+    await fireEvent.press(await view.findByText('Reminders'));
+    await choose('1 day before');
+    expect(alert.mock.calls.at(-1)!.slice(0, 2)).toEqual(['Saved, but it will not ring', expect.stringMatching(/Allow notifications/)]);
+    await fireEvent.press(await view.findByText('Reminder set'));
+    expect(alert.mock.calls.at(-1)![1]).not.toMatch(/We'll remind you/);
+    await view.unmount();
+  });
+});
+
+describe('an event that is a draft again because it was postponed', () => {
+  const open = async (more: Record<string, unknown>) => {
+    const payload = makeEventPayload('2098-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+    mockLeave.mockClear();
+    mockGetEvent.mockReset().mockResolvedValue({ ...payload, data: { ...payload.data, state: 'draft', rsvpOptions: ['going', 'maybe'], ...more } });
+    const view = await render(<EventDetailScreen />);
+    await view.findAllByRole('header', { name: 'Badge Test Event' });
+    return view;
+  };
+  const NOTE = 'The host postponed this event. The date below may change.';
+
+  it.each([['going', 'Going'], ['maybe', 'Maybe']])('somebody who answered %s reads that it was postponed, and can only take the answer back', async (myRsvp, said) => {
+    const view = await open({ myRsvp });
+    expect(view.getByText('Postponed')).toBeTruthy();
+    expect(view.getByText(NOTE)).toBeTruthy();
+    expect(view.queryByText('Draft')).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: `Change RSVP, ${said}` }));
+    for (const name of ['Going', 'Maybe']) expect(view.queryByRole('button', { name })).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: 'Remove RSVP' }));
+    expect(mockLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['the host', { isHost: true, myRole: 'host', myRsvp: 'going' }], ['a co-host', { myRole: 'co_host', myRsvp: 'going' }], ['a moderator who is not going', { myRole: 'moderator' }]])('%s still reads that it is a draft', async (_who, more) => {
+    const view = await open(more);
+    expect(view.getByText('Draft')).toBeTruthy();
+    expect(view.queryByText('Postponed')).toBeNull();
+    expect(view.queryByText(NOTE)).toBeNull();
+  });
+});
+
+describe('an event that is under way', () => {
+  const roleActions = jest.requireMock('../../../src/lib/eventRoleActions');
+  const real = jest.requireActual('../../../src/lib/eventRoleActions');
+  let stub: unknown;
+  beforeEach(() => { stub = roleActions.getAttendeeActionSet; roleActions.getAttendeeActionSet = real.getAttendeeActionSet; });
+  afterEach(() => { roleActions.getAttendeeActionSet = stub; });
+  const open = async (more: Record<string, unknown>) => {
+    const payload = makeEventPayload('2020-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+    mockGetEvent.mockReset().mockResolvedValue({ ...payload, data: { ...payload.data, rsvpOptions: ['going', 'maybe', 'cant_go'], ...more } });
+    const view = await render(<EventDetailScreen />);
+    await view.findAllByRole('header', { name: 'Badge Test Event' });
+    return view;
+  };
+  const NOTE = 'This event has already started';
+
+  it('offers no RSVP once it has started, and says why', async () => {
+    const view = await open({ state: 'started' });
+    expect(view.queryByRole('button', { name: 'RSVP' })).toBeNull();
+    expect(view.getByText(NOTE)).toBeTruthy();
+  });
+
+  it('still offers it while the server has not started the event', async () => {
+    const view = await open({ state: 'open' });
+    expect(view.getByRole('button', { name: 'RSVP' })).toBeTruthy();
+    expect(view.queryByText(NOTE)).toBeNull();
+  });
+
+  it('whoever answered can still say that they can\'t come, and nothing else', async () => {
+    const view = await open({ state: 'started', myRsvp: 'going' });
+    await fireEvent.press(view.getByRole('button', { name: 'Change RSVP, Going' }));
+    for (const name of ['Going', "Can't go", 'Remove RSVP']) expect(view.getByRole('button', { name })).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Maybe' })).toBeNull();
   });
 });

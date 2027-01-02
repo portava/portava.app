@@ -1,0 +1,6334 @@
+{
+ "about": "Synthetic Discovery trend-correction fixture. No real users, places or devices.",
+ "now": "2026-09-27T12:03:17.000Z",
+ "tokens": {
+  "tok-a": "aaaa0000-0000-4000-8000-00000000000a",
+  "tok-b": "bbbb0000-0000-4000-8000-00000000000b"
+ },
+ "ids": {
+  "VIEWER_A": "aaaa0000-0000-4000-8000-00000000000a",
+  "VIEWER_B": "bbbb0000-0000-4000-8000-00000000000b",
+  "SUB_S": "55550000-0000-4000-8000-000000000005",
+  "SUB_T": "77770000-0000-4000-8000-000000000007"
+ },
+ "path": "/discovery?destination=Miami&lat=25.77&lng=-80.19&radiusKm=10&category=for_you",
+ "cacheA": {
+  "miami:for_you:10": [
+   {
+    "id": "node/1",
+    "name": "Cafe Uno",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 0.1,
+    "lat": 25.771,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4.5,
+    "isOpenNow": null,
+    "savedCount": 2
+   },
+   {
+    "id": "node/2",
+    "name": "Harbour Walk",
+    "category": "for_you",
+    "type": "attraction",
+    "description": null,
+    "distanceKm": 0.2,
+    "lat": 25.772,
+    "lng": -80.19,
+    "tags": [
+     "attraction"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": null,
+    "isOpenNow": null,
+    "savedCount": 9
+   },
+   {
+    "id": "node/3",
+    "name": "Night Owl",
+    "category": "for_you",
+    "type": "bar",
+    "description": null,
+    "distanceKm": 0.3,
+    "lat": 25.773,
+    "lng": -80.19,
+    "tags": [
+     "bar"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 3.9,
+    "isOpenNow": null,
+    "savedCount": 0
+   },
+   {
+    "id": "node/4",
+    "name": "Museo",
+    "category": "for_you",
+    "type": "museum",
+    "description": null,
+    "distanceKm": 0.4,
+    "lat": 25.774,
+    "lng": -80.19,
+    "tags": [
+     "museum"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4.8,
+    "isOpenNow": null,
+    "savedCount": 5
+   }
+  ]
+ },
+ "cacheAWide": {
+  "miami:for_you:10": [
+   {
+    "id": "node/100",
+    "name": "Tied 100",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10,
+    "lat": 25.87,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/101",
+    "name": "Tied 101",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10.1,
+    "lat": 25.871,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/102",
+    "name": "Tied 102",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10.2,
+    "lat": 25.872,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/103",
+    "name": "Tied 103",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10.3,
+    "lat": 25.873,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/104",
+    "name": "Tied 104",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10.4,
+    "lat": 25.874,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/105",
+    "name": "Tied 105",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10.5,
+    "lat": 25.875,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/106",
+    "name": "Tied 106",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10.6,
+    "lat": 25.876,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/107",
+    "name": "Tied 107",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10.7,
+    "lat": 25.877,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/108",
+    "name": "Tied 108",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10.8,
+    "lat": 25.878,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/109",
+    "name": "Tied 109",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 10.9,
+    "lat": 25.879,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/110",
+    "name": "Tied 110",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11,
+    "lat": 25.88,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/111",
+    "name": "Tied 111",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11.1,
+    "lat": 25.881,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/112",
+    "name": "Tied 112",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11.2,
+    "lat": 25.881999999999998,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/113",
+    "name": "Tied 113",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11.3,
+    "lat": 25.883,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/114",
+    "name": "Tied 114",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11.4,
+    "lat": 25.884,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/115",
+    "name": "Tied 115",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11.5,
+    "lat": 25.884999999999998,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/116",
+    "name": "Tied 116",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11.6,
+    "lat": 25.886,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/117",
+    "name": "Tied 117",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11.7,
+    "lat": 25.887,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/118",
+    "name": "Tied 118",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11.8,
+    "lat": 25.887999999999998,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/119",
+    "name": "Tied 119",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 11.9,
+    "lat": 25.889,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/120",
+    "name": "Tied 120",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12,
+    "lat": 25.89,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/121",
+    "name": "Tied 121",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12.1,
+    "lat": 25.891,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/122",
+    "name": "Tied 122",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12.2,
+    "lat": 25.892,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/123",
+    "name": "Tied 123",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12.3,
+    "lat": 25.893,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/124",
+    "name": "Tied 124",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12.4,
+    "lat": 25.894,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/125",
+    "name": "Tied 125",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12.5,
+    "lat": 25.895,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/126",
+    "name": "Tied 126",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12.6,
+    "lat": 25.896,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/127",
+    "name": "Tied 127",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12.7,
+    "lat": 25.897,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/128",
+    "name": "Tied 128",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12.8,
+    "lat": 25.898,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/129",
+    "name": "Tied 129",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 12.9,
+    "lat": 25.899,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/130",
+    "name": "Tied 130",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13,
+    "lat": 25.9,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/131",
+    "name": "Tied 131",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13.1,
+    "lat": 25.901,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/132",
+    "name": "Tied 132",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13.2,
+    "lat": 25.902,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/133",
+    "name": "Tied 133",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13.3,
+    "lat": 25.903,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/134",
+    "name": "Tied 134",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13.4,
+    "lat": 25.904,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/135",
+    "name": "Tied 135",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13.5,
+    "lat": 25.905,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/136",
+    "name": "Tied 136",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13.6,
+    "lat": 25.906,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/137",
+    "name": "Tied 137",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13.7,
+    "lat": 25.907,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/138",
+    "name": "Tied 138",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13.8,
+    "lat": 25.908,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/139",
+    "name": "Tied 139",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 13.9,
+    "lat": 25.909,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/140",
+    "name": "Tied 140",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 14,
+    "lat": 25.91,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/141",
+    "name": "Tied 141",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 14.1,
+    "lat": 25.910999999999998,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/142",
+    "name": "Tied 142",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 14.2,
+    "lat": 25.912,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   },
+   {
+    "id": "node/143",
+    "name": "Tied 143",
+    "category": "for_you",
+    "type": "cafe",
+    "description": null,
+    "distanceKm": 14.3,
+    "lat": 25.913,
+    "lng": -80.19,
+    "tags": [
+     "cafe"
+    ],
+    "address": null,
+    "neighborhood": null,
+    "website": null,
+    "phone": null,
+    "openingHours": null,
+    "rating": 4,
+    "isOpenNow": null,
+    "savedCount": 1
+   }
+  ]
+ },
+ "cooled": [
+  "node/1",
+  "node/3",
+  "node/4"
+ ],
+ "cooledWide": [
+  "node/140",
+  "node/141",
+  "node/142"
+ ],
+ "tables": {
+  "feature_flags": [
+   {
+    "flag": "discovery_serve_log_enabled",
+    "enabled": true,
+    "metadata": null
+   },
+   {
+    "flag": "DISCOVERY_ENGINE_MODE",
+    "enabled": true,
+    "metadata": {
+     "mode": "pde",
+     "cohort": {
+      "kind": "all"
+     }
+    }
+   },
+   {
+    "flag": "disable_discovery_pde",
+    "enabled": false,
+    "metadata": null
+   },
+   {
+    "flag": "discovery_ranking_modifiers_enabled",
+    "enabled": true,
+    "metadata": null
+   },
+   {
+    "flag": "discovery_trend_normalised_enabled",
+    "enabled": true,
+    "metadata": null
+   },
+   {
+    "flag": "discovery_trend_rediscovery_retest_enabled",
+    "enabled": true,
+    "metadata": null
+   }
+  ],
+  "discovery_places": [
+   {
+    "id": "p1",
+    "city": "Miami",
+    "name": "pick p1",
+    "place_type": "traveler_pick",
+    "category": "food",
+    "primary_category": "food",
+    "secondary_categories": null,
+    "neighborhood": null,
+    "blurb": "blurb p1",
+    "image_url": null,
+    "header_image_source": null,
+    "image_source_type": null,
+    "image_accuracy_status": null,
+    "rating": 4.2,
+    "saved_count": 7,
+    "lat": 25.77,
+    "lng": -80.19,
+    "tag": null,
+    "verified": false,
+    "created_at": "2026-01-01T00:00:00.000Z",
+    "source": "traveler",
+    "status": "active",
+    "submitted_by": null,
+    "note": null
+   },
+   {
+    "id": "p2",
+    "city": "Miami",
+    "name": "pick p2",
+    "place_type": "traveler_pick",
+    "category": "food",
+    "primary_category": "food",
+    "secondary_categories": null,
+    "neighborhood": null,
+    "blurb": "blurb p2",
+    "image_url": null,
+    "header_image_source": null,
+    "image_source_type": null,
+    "image_accuracy_status": null,
+    "rating": 4.2,
+    "saved_count": 1,
+    "lat": 25.77,
+    "lng": -80.19,
+    "tag": null,
+    "verified": false,
+    "created_at": "2026-01-01T00:00:00.000Z",
+    "source": "traveler",
+    "status": "active",
+    "submitted_by": "55550000-0000-4000-8000-000000000005",
+    "note": null
+   },
+   {
+    "id": "p3",
+    "city": "Miami",
+    "name": "pick p3",
+    "place_type": "traveler_pick",
+    "category": "food",
+    "primary_category": "food",
+    "secondary_categories": null,
+    "neighborhood": null,
+    "blurb": "blurb p3",
+    "image_url": null,
+    "header_image_source": null,
+    "image_source_type": null,
+    "image_accuracy_status": null,
+    "rating": 4.9,
+    "saved_count": 12,
+    "lat": 25.77,
+    "lng": -80.19,
+    "tag": null,
+    "verified": false,
+    "created_at": "2026-01-01T00:00:00.000Z",
+    "source": "traveler",
+    "status": "active",
+    "submitted_by": "77770000-0000-4000-8000-000000000007",
+    "note": null
+   }
+  ],
+  "profiles": [
+   {
+    "id": "aaaa0000-0000-4000-8000-00000000000a",
+    "name": "name aaaa",
+    "username": "haaaa",
+    "avatar_url": null,
+    "account_status": "active",
+    "date_of_birth": "1990-01-01"
+   },
+   {
+    "id": "bbbb0000-0000-4000-8000-00000000000b",
+    "name": "name bbbb",
+    "username": "hbbbb",
+    "avatar_url": null,
+    "account_status": "active",
+    "date_of_birth": "1990-01-01"
+   },
+   {
+    "id": "55550000-0000-4000-8000-000000000005",
+    "name": "name 5555",
+    "username": "h5555",
+    "avatar_url": null,
+    "account_status": "active",
+    "date_of_birth": "1990-01-01"
+   },
+   {
+    "id": "77770000-0000-4000-8000-000000000007",
+    "name": "name 7777",
+    "username": "h7777",
+    "avatar_url": null,
+    "account_status": "active",
+    "date_of_birth": "1990-01-01"
+   }
+  ],
+  "blocks": [],
+  "user_mutes": [],
+  "identity_verifications": [],
+  "intel_coverage_snapshots": [],
+  "trend_integrity_reviews": [],
+  "protected_zones": [],
+  "rank_events": [
+   {
+    "id": "node/1#0001",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T11:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v0"
+   },
+   {
+    "id": "node/1#0002",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T10:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v1"
+   },
+   {
+    "id": "node/1#0003",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v2"
+   },
+   {
+    "id": "node/1#0004",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T09:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v3"
+   },
+   {
+    "id": "node/1#0005",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T09:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v4"
+   },
+   {
+    "id": "node/1#0006",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T08:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v5"
+   },
+   {
+    "id": "node/1#0007",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v6"
+   },
+   {
+    "id": "node/1#0008",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T07:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v7"
+   },
+   {
+    "id": "node/1#0009",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T07:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v8"
+   },
+   {
+    "id": "node/1#0010",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T06:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v9"
+   },
+   {
+    "id": "node/1#0011",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v10"
+   },
+   {
+    "id": "node/1#0012",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T05:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v11"
+   },
+   {
+    "id": "node/1#0013",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T05:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v12"
+   },
+   {
+    "id": "node/1#0014",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T04:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v13"
+   },
+   {
+    "id": "node/1#0015",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v14"
+   },
+   {
+    "id": "node/1#0016",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T03:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v15"
+   },
+   {
+    "id": "node/1#0017",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T03:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v16"
+   },
+   {
+    "id": "node/1#0018",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T02:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v17"
+   },
+   {
+    "id": "node/1#0019",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v18"
+   },
+   {
+    "id": "node/1#0020",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T01:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v19"
+   },
+   {
+    "id": "node/1#0021",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T01:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v20"
+   },
+   {
+    "id": "node/1#0022",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T00:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v21"
+   },
+   {
+    "id": "node/1#0023",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-27T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v22"
+   },
+   {
+    "id": "node/1#0024",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T23:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v23"
+   },
+   {
+    "id": "node/1#0025",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T23:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v24"
+   },
+   {
+    "id": "node/1#0026",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T22:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v25"
+   },
+   {
+    "id": "node/1#0027",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v26"
+   },
+   {
+    "id": "node/1#0028",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T21:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v27"
+   },
+   {
+    "id": "node/1#0029",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T21:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v28"
+   },
+   {
+    "id": "node/1#0030",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T20:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v29"
+   },
+   {
+    "id": "node/1#0031",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v30"
+   },
+   {
+    "id": "node/1#0032",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T19:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v31"
+   },
+   {
+    "id": "node/1#0033",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T19:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v32"
+   },
+   {
+    "id": "node/1#0034",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T18:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v33"
+   },
+   {
+    "id": "node/1#0035",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v34"
+   },
+   {
+    "id": "node/1#0036",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T17:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v35"
+   },
+   {
+    "id": "node/1#0037",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T17:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v36"
+   },
+   {
+    "id": "node/1#0038",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T16:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v37"
+   },
+   {
+    "id": "node/1#0039",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v38"
+   },
+   {
+    "id": "node/1#0040",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-26T15:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v39"
+   },
+   {
+    "id": "node/1#0041",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "tap",
+    "served_at": "2026-09-27T10:03:17.000Z",
+    "outcome_at": "2026-09-27T10:09:17.000Z",
+    "user_id": "r0"
+   },
+   {
+    "id": "node/1#0042",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "tap",
+    "served_at": "2026-09-27T09:03:17.000Z",
+    "outcome_at": "2026-09-27T09:09:17.000Z",
+    "user_id": "r1"
+   },
+   {
+    "id": "node/1#0043",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "tap",
+    "served_at": "2026-09-27T08:03:17.000Z",
+    "outcome_at": "2026-09-27T08:09:17.000Z",
+    "user_id": "r2"
+   },
+   {
+    "id": "node/1#0044",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-25T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w0"
+   },
+   {
+    "id": "node/1#0045",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-25T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w1"
+   },
+   {
+    "id": "node/1#0046",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-25T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w2"
+   },
+   {
+    "id": "node/1#0047",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-25T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w3"
+   },
+   {
+    "id": "node/1#0048",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-25T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w4"
+   },
+   {
+    "id": "node/1#0049",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-25T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w5"
+   },
+   {
+    "id": "node/1#0050",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w6"
+   },
+   {
+    "id": "node/1#0051",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w7"
+   },
+   {
+    "id": "node/1#0052",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w8"
+   },
+   {
+    "id": "node/1#0053",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w9"
+   },
+   {
+    "id": "node/1#0054",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T14:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w10"
+   },
+   {
+    "id": "node/1#0055",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T12:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w11"
+   },
+   {
+    "id": "node/1#0056",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w12"
+   },
+   {
+    "id": "node/1#0057",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w13"
+   },
+   {
+    "id": "node/1#0058",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w14"
+   },
+   {
+    "id": "node/1#0059",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w15"
+   },
+   {
+    "id": "node/1#0060",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w16"
+   },
+   {
+    "id": "node/1#0061",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-24T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w17"
+   },
+   {
+    "id": "node/1#0062",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w18"
+   },
+   {
+    "id": "node/1#0063",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w19"
+   },
+   {
+    "id": "node/1#0064",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w20"
+   },
+   {
+    "id": "node/1#0065",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w21"
+   },
+   {
+    "id": "node/1#0066",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T14:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w22"
+   },
+   {
+    "id": "node/1#0067",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T12:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w23"
+   },
+   {
+    "id": "node/1#0068",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w24"
+   },
+   {
+    "id": "node/1#0069",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w25"
+   },
+   {
+    "id": "node/1#0070",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w26"
+   },
+   {
+    "id": "node/1#0071",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w27"
+   },
+   {
+    "id": "node/1#0072",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w28"
+   },
+   {
+    "id": "node/1#0073",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-23T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w29"
+   },
+   {
+    "id": "node/1#0074",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w30"
+   },
+   {
+    "id": "node/1#0075",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w31"
+   },
+   {
+    "id": "node/1#0076",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w32"
+   },
+   {
+    "id": "node/1#0077",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w33"
+   },
+   {
+    "id": "node/1#0078",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T14:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w34"
+   },
+   {
+    "id": "node/1#0079",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T12:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w35"
+   },
+   {
+    "id": "node/1#0080",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w36"
+   },
+   {
+    "id": "node/1#0081",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w37"
+   },
+   {
+    "id": "node/1#0082",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w38"
+   },
+   {
+    "id": "node/1#0083",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "impression",
+    "served_at": "2026-09-22T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w39"
+   },
+   {
+    "id": "node/1#0084",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-25T00:03:17.000Z",
+    "outcome_at": "2026-09-25T00:09:17.000Z",
+    "user_id": "m0"
+   },
+   {
+    "id": "node/1#0085",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-24T20:03:17.000Z",
+    "outcome_at": "2026-09-24T20:09:17.000Z",
+    "user_id": "m1"
+   },
+   {
+    "id": "node/1#0086",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-24T16:03:17.000Z",
+    "outcome_at": "2026-09-24T16:09:17.000Z",
+    "user_id": "m2"
+   },
+   {
+    "id": "node/1#0087",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-24T12:03:17.000Z",
+    "outcome_at": "2026-09-24T12:09:17.000Z",
+    "user_id": "m3"
+   },
+   {
+    "id": "node/1#0088",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-24T08:03:17.000Z",
+    "outcome_at": "2026-09-24T08:09:17.000Z",
+    "user_id": "m4"
+   },
+   {
+    "id": "node/1#0089",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-24T04:03:17.000Z",
+    "outcome_at": "2026-09-24T04:09:17.000Z",
+    "user_id": "m5"
+   },
+   {
+    "id": "node/1#0090",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-24T00:03:17.000Z",
+    "outcome_at": "2026-09-24T00:09:17.000Z",
+    "user_id": "m6"
+   },
+   {
+    "id": "node/1#0091",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-23T20:03:17.000Z",
+    "outcome_at": "2026-09-23T20:09:17.000Z",
+    "user_id": "m7"
+   },
+   {
+    "id": "node/1#0092",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-23T16:03:17.000Z",
+    "outcome_at": "2026-09-23T16:09:17.000Z",
+    "user_id": "m8"
+   },
+   {
+    "id": "node/1#0093",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-23T12:03:17.000Z",
+    "outcome_at": "2026-09-23T12:09:17.000Z",
+    "user_id": "m9"
+   },
+   {
+    "id": "node/1#0094",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-23T08:03:17.000Z",
+    "outcome_at": "2026-09-23T08:09:17.000Z",
+    "user_id": "m10"
+   },
+   {
+    "id": "node/1#0095",
+    "surface": "discovery",
+    "item_id": "node/1",
+    "outcome": "save",
+    "served_at": "2026-09-23T04:03:17.000Z",
+    "outcome_at": "2026-09-23T04:09:17.000Z",
+    "user_id": "m11"
+   },
+   {
+    "id": "node/3#0001",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T11:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v0"
+   },
+   {
+    "id": "node/3#0002",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T10:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v1"
+   },
+   {
+    "id": "node/3#0003",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v2"
+   },
+   {
+    "id": "node/3#0004",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T09:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v3"
+   },
+   {
+    "id": "node/3#0005",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T09:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v4"
+   },
+   {
+    "id": "node/3#0006",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T08:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v5"
+   },
+   {
+    "id": "node/3#0007",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v6"
+   },
+   {
+    "id": "node/3#0008",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T07:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v7"
+   },
+   {
+    "id": "node/3#0009",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T07:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v8"
+   },
+   {
+    "id": "node/3#0010",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T06:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v9"
+   },
+   {
+    "id": "node/3#0011",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v10"
+   },
+   {
+    "id": "node/3#0012",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T05:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v11"
+   },
+   {
+    "id": "node/3#0013",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T05:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v12"
+   },
+   {
+    "id": "node/3#0014",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T04:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v13"
+   },
+   {
+    "id": "node/3#0015",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v14"
+   },
+   {
+    "id": "node/3#0016",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T03:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v15"
+   },
+   {
+    "id": "node/3#0017",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T03:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v16"
+   },
+   {
+    "id": "node/3#0018",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T02:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v17"
+   },
+   {
+    "id": "node/3#0019",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v18"
+   },
+   {
+    "id": "node/3#0020",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T01:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v19"
+   },
+   {
+    "id": "node/3#0021",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T01:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v20"
+   },
+   {
+    "id": "node/3#0022",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T00:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v21"
+   },
+   {
+    "id": "node/3#0023",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-27T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v22"
+   },
+   {
+    "id": "node/3#0024",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T23:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v23"
+   },
+   {
+    "id": "node/3#0025",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T23:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v24"
+   },
+   {
+    "id": "node/3#0026",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T22:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v25"
+   },
+   {
+    "id": "node/3#0027",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v26"
+   },
+   {
+    "id": "node/3#0028",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T21:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v27"
+   },
+   {
+    "id": "node/3#0029",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T21:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v28"
+   },
+   {
+    "id": "node/3#0030",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T20:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v29"
+   },
+   {
+    "id": "node/3#0031",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v30"
+   },
+   {
+    "id": "node/3#0032",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T19:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v31"
+   },
+   {
+    "id": "node/3#0033",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T19:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v32"
+   },
+   {
+    "id": "node/3#0034",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T18:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v33"
+   },
+   {
+    "id": "node/3#0035",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v34"
+   },
+   {
+    "id": "node/3#0036",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T17:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v35"
+   },
+   {
+    "id": "node/3#0037",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T17:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v36"
+   },
+   {
+    "id": "node/3#0038",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T16:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v37"
+   },
+   {
+    "id": "node/3#0039",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v38"
+   },
+   {
+    "id": "node/3#0040",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-26T15:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v39"
+   },
+   {
+    "id": "node/3#0041",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "tap",
+    "served_at": "2026-09-27T10:03:17.000Z",
+    "outcome_at": "2026-09-27T10:09:17.000Z",
+    "user_id": "r0"
+   },
+   {
+    "id": "node/3#0042",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "tap",
+    "served_at": "2026-09-27T09:03:17.000Z",
+    "outcome_at": "2026-09-27T09:09:17.000Z",
+    "user_id": "r1"
+   },
+   {
+    "id": "node/3#0043",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "tap",
+    "served_at": "2026-09-27T08:03:17.000Z",
+    "outcome_at": "2026-09-27T08:09:17.000Z",
+    "user_id": "r2"
+   },
+   {
+    "id": "node/3#0044",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-25T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w0"
+   },
+   {
+    "id": "node/3#0045",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-25T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w1"
+   },
+   {
+    "id": "node/3#0046",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-25T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w2"
+   },
+   {
+    "id": "node/3#0047",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-25T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w3"
+   },
+   {
+    "id": "node/3#0048",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-25T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w4"
+   },
+   {
+    "id": "node/3#0049",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-25T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w5"
+   },
+   {
+    "id": "node/3#0050",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w6"
+   },
+   {
+    "id": "node/3#0051",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w7"
+   },
+   {
+    "id": "node/3#0052",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w8"
+   },
+   {
+    "id": "node/3#0053",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w9"
+   },
+   {
+    "id": "node/3#0054",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T14:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w10"
+   },
+   {
+    "id": "node/3#0055",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T12:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w11"
+   },
+   {
+    "id": "node/3#0056",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w12"
+   },
+   {
+    "id": "node/3#0057",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w13"
+   },
+   {
+    "id": "node/3#0058",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w14"
+   },
+   {
+    "id": "node/3#0059",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w15"
+   },
+   {
+    "id": "node/3#0060",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w16"
+   },
+   {
+    "id": "node/3#0061",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-24T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w17"
+   },
+   {
+    "id": "node/3#0062",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w18"
+   },
+   {
+    "id": "node/3#0063",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w19"
+   },
+   {
+    "id": "node/3#0064",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w20"
+   },
+   {
+    "id": "node/3#0065",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w21"
+   },
+   {
+    "id": "node/3#0066",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T14:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w22"
+   },
+   {
+    "id": "node/3#0067",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T12:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w23"
+   },
+   {
+    "id": "node/3#0068",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w24"
+   },
+   {
+    "id": "node/3#0069",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w25"
+   },
+   {
+    "id": "node/3#0070",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w26"
+   },
+   {
+    "id": "node/3#0071",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w27"
+   },
+   {
+    "id": "node/3#0072",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w28"
+   },
+   {
+    "id": "node/3#0073",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-23T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w29"
+   },
+   {
+    "id": "node/3#0074",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w30"
+   },
+   {
+    "id": "node/3#0075",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w31"
+   },
+   {
+    "id": "node/3#0076",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w32"
+   },
+   {
+    "id": "node/3#0077",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w33"
+   },
+   {
+    "id": "node/3#0078",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T14:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w34"
+   },
+   {
+    "id": "node/3#0079",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T12:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w35"
+   },
+   {
+    "id": "node/3#0080",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w36"
+   },
+   {
+    "id": "node/3#0081",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w37"
+   },
+   {
+    "id": "node/3#0082",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w38"
+   },
+   {
+    "id": "node/3#0083",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "impression",
+    "served_at": "2026-09-22T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w39"
+   },
+   {
+    "id": "node/3#0084",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-25T00:03:17.000Z",
+    "outcome_at": "2026-09-25T00:09:17.000Z",
+    "user_id": "m0"
+   },
+   {
+    "id": "node/3#0085",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-24T20:03:17.000Z",
+    "outcome_at": "2026-09-24T20:09:17.000Z",
+    "user_id": "m1"
+   },
+   {
+    "id": "node/3#0086",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-24T16:03:17.000Z",
+    "outcome_at": "2026-09-24T16:09:17.000Z",
+    "user_id": "m2"
+   },
+   {
+    "id": "node/3#0087",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-24T12:03:17.000Z",
+    "outcome_at": "2026-09-24T12:09:17.000Z",
+    "user_id": "m3"
+   },
+   {
+    "id": "node/3#0088",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-24T08:03:17.000Z",
+    "outcome_at": "2026-09-24T08:09:17.000Z",
+    "user_id": "m4"
+   },
+   {
+    "id": "node/3#0089",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-24T04:03:17.000Z",
+    "outcome_at": "2026-09-24T04:09:17.000Z",
+    "user_id": "m5"
+   },
+   {
+    "id": "node/3#0090",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-24T00:03:17.000Z",
+    "outcome_at": "2026-09-24T00:09:17.000Z",
+    "user_id": "m6"
+   },
+   {
+    "id": "node/3#0091",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-23T20:03:17.000Z",
+    "outcome_at": "2026-09-23T20:09:17.000Z",
+    "user_id": "m7"
+   },
+   {
+    "id": "node/3#0092",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-23T16:03:17.000Z",
+    "outcome_at": "2026-09-23T16:09:17.000Z",
+    "user_id": "m8"
+   },
+   {
+    "id": "node/3#0093",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-23T12:03:17.000Z",
+    "outcome_at": "2026-09-23T12:09:17.000Z",
+    "user_id": "m9"
+   },
+   {
+    "id": "node/3#0094",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-23T08:03:17.000Z",
+    "outcome_at": "2026-09-23T08:09:17.000Z",
+    "user_id": "m10"
+   },
+   {
+    "id": "node/3#0095",
+    "surface": "discovery",
+    "item_id": "node/3",
+    "outcome": "save",
+    "served_at": "2026-09-23T04:03:17.000Z",
+    "outcome_at": "2026-09-23T04:09:17.000Z",
+    "user_id": "m11"
+   },
+   {
+    "id": "node/4#0001",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T11:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v0"
+   },
+   {
+    "id": "node/4#0002",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T10:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v1"
+   },
+   {
+    "id": "node/4#0003",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v2"
+   },
+   {
+    "id": "node/4#0004",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T09:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v3"
+   },
+   {
+    "id": "node/4#0005",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T09:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v4"
+   },
+   {
+    "id": "node/4#0006",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T08:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v5"
+   },
+   {
+    "id": "node/4#0007",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v6"
+   },
+   {
+    "id": "node/4#0008",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T07:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v7"
+   },
+   {
+    "id": "node/4#0009",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T07:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v8"
+   },
+   {
+    "id": "node/4#0010",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T06:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v9"
+   },
+   {
+    "id": "node/4#0011",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v10"
+   },
+   {
+    "id": "node/4#0012",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T05:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v11"
+   },
+   {
+    "id": "node/4#0013",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T05:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v12"
+   },
+   {
+    "id": "node/4#0014",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T04:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v13"
+   },
+   {
+    "id": "node/4#0015",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v14"
+   },
+   {
+    "id": "node/4#0016",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T03:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v15"
+   },
+   {
+    "id": "node/4#0017",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T03:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v16"
+   },
+   {
+    "id": "node/4#0018",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T02:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v17"
+   },
+   {
+    "id": "node/4#0019",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v18"
+   },
+   {
+    "id": "node/4#0020",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T01:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v19"
+   },
+   {
+    "id": "node/4#0021",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T01:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v20"
+   },
+   {
+    "id": "node/4#0022",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T00:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v21"
+   },
+   {
+    "id": "node/4#0023",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-27T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v22"
+   },
+   {
+    "id": "node/4#0024",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T23:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v23"
+   },
+   {
+    "id": "node/4#0025",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T23:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v24"
+   },
+   {
+    "id": "node/4#0026",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T22:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v25"
+   },
+   {
+    "id": "node/4#0027",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v26"
+   },
+   {
+    "id": "node/4#0028",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T21:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v27"
+   },
+   {
+    "id": "node/4#0029",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T21:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v28"
+   },
+   {
+    "id": "node/4#0030",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T20:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v29"
+   },
+   {
+    "id": "node/4#0031",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v30"
+   },
+   {
+    "id": "node/4#0032",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T19:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v31"
+   },
+   {
+    "id": "node/4#0033",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T19:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v32"
+   },
+   {
+    "id": "node/4#0034",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T18:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v33"
+   },
+   {
+    "id": "node/4#0035",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v34"
+   },
+   {
+    "id": "node/4#0036",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T17:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v35"
+   },
+   {
+    "id": "node/4#0037",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T17:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v36"
+   },
+   {
+    "id": "node/4#0038",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T16:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v37"
+   },
+   {
+    "id": "node/4#0039",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "v38"
+   },
+   {
+    "id": "node/4#0040",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-26T15:33:17.000Z",
+    "outcome_at": null,
+    "user_id": "v39"
+   },
+   {
+    "id": "node/4#0041",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "tap",
+    "served_at": "2026-09-27T10:03:17.000Z",
+    "outcome_at": "2026-09-27T10:09:17.000Z",
+    "user_id": "r0"
+   },
+   {
+    "id": "node/4#0042",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "tap",
+    "served_at": "2026-09-27T09:03:17.000Z",
+    "outcome_at": "2026-09-27T09:09:17.000Z",
+    "user_id": "r1"
+   },
+   {
+    "id": "node/4#0043",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "tap",
+    "served_at": "2026-09-27T08:03:17.000Z",
+    "outcome_at": "2026-09-27T08:09:17.000Z",
+    "user_id": "r2"
+   },
+   {
+    "id": "node/4#0044",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-25T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w0"
+   },
+   {
+    "id": "node/4#0045",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-25T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w1"
+   },
+   {
+    "id": "node/4#0046",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-25T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w2"
+   },
+   {
+    "id": "node/4#0047",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-25T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w3"
+   },
+   {
+    "id": "node/4#0048",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-25T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w4"
+   },
+   {
+    "id": "node/4#0049",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-25T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w5"
+   },
+   {
+    "id": "node/4#0050",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w6"
+   },
+   {
+    "id": "node/4#0051",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w7"
+   },
+   {
+    "id": "node/4#0052",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w8"
+   },
+   {
+    "id": "node/4#0053",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w9"
+   },
+   {
+    "id": "node/4#0054",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T14:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w10"
+   },
+   {
+    "id": "node/4#0055",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T12:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w11"
+   },
+   {
+    "id": "node/4#0056",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w12"
+   },
+   {
+    "id": "node/4#0057",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w13"
+   },
+   {
+    "id": "node/4#0058",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w14"
+   },
+   {
+    "id": "node/4#0059",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w15"
+   },
+   {
+    "id": "node/4#0060",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w16"
+   },
+   {
+    "id": "node/4#0061",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-24T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w17"
+   },
+   {
+    "id": "node/4#0062",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w18"
+   },
+   {
+    "id": "node/4#0063",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w19"
+   },
+   {
+    "id": "node/4#0064",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w20"
+   },
+   {
+    "id": "node/4#0065",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w21"
+   },
+   {
+    "id": "node/4#0066",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T14:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w22"
+   },
+   {
+    "id": "node/4#0067",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T12:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w23"
+   },
+   {
+    "id": "node/4#0068",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w24"
+   },
+   {
+    "id": "node/4#0069",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w25"
+   },
+   {
+    "id": "node/4#0070",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w26"
+   },
+   {
+    "id": "node/4#0071",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w27"
+   },
+   {
+    "id": "node/4#0072",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T02:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w28"
+   },
+   {
+    "id": "node/4#0073",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-23T00:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w29"
+   },
+   {
+    "id": "node/4#0074",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T22:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w30"
+   },
+   {
+    "id": "node/4#0075",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T20:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w31"
+   },
+   {
+    "id": "node/4#0076",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T18:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w32"
+   },
+   {
+    "id": "node/4#0077",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T16:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w33"
+   },
+   {
+    "id": "node/4#0078",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T14:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w34"
+   },
+   {
+    "id": "node/4#0079",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T12:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w35"
+   },
+   {
+    "id": "node/4#0080",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T10:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w36"
+   },
+   {
+    "id": "node/4#0081",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T08:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w37"
+   },
+   {
+    "id": "node/4#0082",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T06:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w38"
+   },
+   {
+    "id": "node/4#0083",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "impression",
+    "served_at": "2026-09-22T04:03:17.000Z",
+    "outcome_at": null,
+    "user_id": "w39"
+   },
+   {
+    "id": "node/4#0084",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-25T00:03:17.000Z",
+    "outcome_at": "2026-09-25T00:09:17.000Z",
+    "user_id": "m0"
+   },
+   {
+    "id": "node/4#0085",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-24T20:03:17.000Z",
+    "outcome_at": "2026-09-24T20:09:17.000Z",
+    "user_id": "m1"
+   },
+   {
+    "id": "node/4#0086",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-24T16:03:17.000Z",
+    "outcome_at": "2026-09-24T16:09:17.000Z",
+    "user_id": "m2"
+   },
+   {
+    "id": "node/4#0087",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-24T12:03:17.000Z",
+    "outcome_at": "2026-09-24T12:09:17.000Z",
+    "user_id": "m3"
+   },
+   {
+    "id": "node/4#0088",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-24T08:03:17.000Z",
+    "outcome_at": "2026-09-24T08:09:17.000Z",
+    "user_id": "m4"
+   },
+   {
+    "id": "node/4#0089",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-24T04:03:17.000Z",
+    "outcome_at": "2026-09-24T04:09:17.000Z",
+    "user_id": "m5"
+   },
+   {
+    "id": "node/4#0090",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-24T00:03:17.000Z",
+    "outcome_at": "2026-09-24T00:09:17.000Z",
+    "user_id": "m6"
+   },
+   {
+    "id": "node/4#0091",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-23T20:03:17.000Z",
+    "outcome_at": "2026-09-23T20:09:17.000Z",
+    "user_id": "m7"
+   },
+   {
+    "id": "node/4#0092",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-23T16:03:17.000Z",
+    "outcome_at": "2026-09-23T16:09:17.000Z",
+    "user_id": "m8"
+   },
+   {
+    "id": "node/4#0093",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-23T12:03:17.000Z",
+    "outcome_at": "2026-09-23T12:09:17.000Z",
+    "user_id": "m9"
+   },
+   {
+    "id": "node/4#0094",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-23T08:03:17.000Z",
+    "outcome_at": "2026-09-23T08:09:17.000Z",
+    "user_id": "m10"
+   },
+   {
+    "id": "node/4#0095",
+    "surface": "discovery",
+    "item_id": "node/4",
+    "outcome": "save",
+    "served_at": "2026-09-23T04:03:17.000Z",
+    "outcome_at": "2026-09-23T04:09:17.000Z",
+    "user_id": "m11"
+   }
+  ]
+ },
+ "tablesWideRankEvents": [
+  {
+   "id": "node/140#0001",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T11:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v0"
+  },
+  {
+   "id": "node/140#0002",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T10:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v1"
+  },
+  {
+   "id": "node/140#0003",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v2"
+  },
+  {
+   "id": "node/140#0004",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T09:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v3"
+  },
+  {
+   "id": "node/140#0005",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T09:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v4"
+  },
+  {
+   "id": "node/140#0006",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T08:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v5"
+  },
+  {
+   "id": "node/140#0007",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v6"
+  },
+  {
+   "id": "node/140#0008",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T07:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v7"
+  },
+  {
+   "id": "node/140#0009",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T07:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v8"
+  },
+  {
+   "id": "node/140#0010",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T06:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v9"
+  },
+  {
+   "id": "node/140#0011",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v10"
+  },
+  {
+   "id": "node/140#0012",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T05:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v11"
+  },
+  {
+   "id": "node/140#0013",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T05:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v12"
+  },
+  {
+   "id": "node/140#0014",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T04:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v13"
+  },
+  {
+   "id": "node/140#0015",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v14"
+  },
+  {
+   "id": "node/140#0016",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T03:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v15"
+  },
+  {
+   "id": "node/140#0017",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T03:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v16"
+  },
+  {
+   "id": "node/140#0018",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T02:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v17"
+  },
+  {
+   "id": "node/140#0019",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v18"
+  },
+  {
+   "id": "node/140#0020",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T01:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v19"
+  },
+  {
+   "id": "node/140#0021",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T01:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v20"
+  },
+  {
+   "id": "node/140#0022",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T00:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v21"
+  },
+  {
+   "id": "node/140#0023",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-27T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v22"
+  },
+  {
+   "id": "node/140#0024",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T23:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v23"
+  },
+  {
+   "id": "node/140#0025",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T23:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v24"
+  },
+  {
+   "id": "node/140#0026",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T22:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v25"
+  },
+  {
+   "id": "node/140#0027",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v26"
+  },
+  {
+   "id": "node/140#0028",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T21:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v27"
+  },
+  {
+   "id": "node/140#0029",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T21:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v28"
+  },
+  {
+   "id": "node/140#0030",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T20:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v29"
+  },
+  {
+   "id": "node/140#0031",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v30"
+  },
+  {
+   "id": "node/140#0032",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T19:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v31"
+  },
+  {
+   "id": "node/140#0033",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T19:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v32"
+  },
+  {
+   "id": "node/140#0034",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T18:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v33"
+  },
+  {
+   "id": "node/140#0035",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v34"
+  },
+  {
+   "id": "node/140#0036",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T17:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v35"
+  },
+  {
+   "id": "node/140#0037",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T17:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v36"
+  },
+  {
+   "id": "node/140#0038",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T16:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v37"
+  },
+  {
+   "id": "node/140#0039",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v38"
+  },
+  {
+   "id": "node/140#0040",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-26T15:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v39"
+  },
+  {
+   "id": "node/140#0041",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "tap",
+   "served_at": "2026-09-27T10:03:17.000Z",
+   "outcome_at": "2026-09-27T10:09:17.000Z",
+   "user_id": "r0"
+  },
+  {
+   "id": "node/140#0042",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "tap",
+   "served_at": "2026-09-27T09:03:17.000Z",
+   "outcome_at": "2026-09-27T09:09:17.000Z",
+   "user_id": "r1"
+  },
+  {
+   "id": "node/140#0043",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "tap",
+   "served_at": "2026-09-27T08:03:17.000Z",
+   "outcome_at": "2026-09-27T08:09:17.000Z",
+   "user_id": "r2"
+  },
+  {
+   "id": "node/140#0044",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-25T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w0"
+  },
+  {
+   "id": "node/140#0045",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-25T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w1"
+  },
+  {
+   "id": "node/140#0046",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-25T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w2"
+  },
+  {
+   "id": "node/140#0047",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-25T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w3"
+  },
+  {
+   "id": "node/140#0048",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-25T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w4"
+  },
+  {
+   "id": "node/140#0049",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-25T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w5"
+  },
+  {
+   "id": "node/140#0050",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w6"
+  },
+  {
+   "id": "node/140#0051",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w7"
+  },
+  {
+   "id": "node/140#0052",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w8"
+  },
+  {
+   "id": "node/140#0053",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w9"
+  },
+  {
+   "id": "node/140#0054",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T14:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w10"
+  },
+  {
+   "id": "node/140#0055",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T12:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w11"
+  },
+  {
+   "id": "node/140#0056",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w12"
+  },
+  {
+   "id": "node/140#0057",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w13"
+  },
+  {
+   "id": "node/140#0058",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w14"
+  },
+  {
+   "id": "node/140#0059",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w15"
+  },
+  {
+   "id": "node/140#0060",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w16"
+  },
+  {
+   "id": "node/140#0061",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-24T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w17"
+  },
+  {
+   "id": "node/140#0062",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w18"
+  },
+  {
+   "id": "node/140#0063",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w19"
+  },
+  {
+   "id": "node/140#0064",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w20"
+  },
+  {
+   "id": "node/140#0065",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w21"
+  },
+  {
+   "id": "node/140#0066",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T14:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w22"
+  },
+  {
+   "id": "node/140#0067",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T12:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w23"
+  },
+  {
+   "id": "node/140#0068",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w24"
+  },
+  {
+   "id": "node/140#0069",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w25"
+  },
+  {
+   "id": "node/140#0070",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w26"
+  },
+  {
+   "id": "node/140#0071",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w27"
+  },
+  {
+   "id": "node/140#0072",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w28"
+  },
+  {
+   "id": "node/140#0073",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-23T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w29"
+  },
+  {
+   "id": "node/140#0074",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w30"
+  },
+  {
+   "id": "node/140#0075",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w31"
+  },
+  {
+   "id": "node/140#0076",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w32"
+  },
+  {
+   "id": "node/140#0077",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w33"
+  },
+  {
+   "id": "node/140#0078",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T14:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w34"
+  },
+  {
+   "id": "node/140#0079",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T12:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w35"
+  },
+  {
+   "id": "node/140#0080",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w36"
+  },
+  {
+   "id": "node/140#0081",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w37"
+  },
+  {
+   "id": "node/140#0082",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w38"
+  },
+  {
+   "id": "node/140#0083",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "impression",
+   "served_at": "2026-09-22T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w39"
+  },
+  {
+   "id": "node/140#0084",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-25T00:03:17.000Z",
+   "outcome_at": "2026-09-25T00:09:17.000Z",
+   "user_id": "m0"
+  },
+  {
+   "id": "node/140#0085",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-24T20:03:17.000Z",
+   "outcome_at": "2026-09-24T20:09:17.000Z",
+   "user_id": "m1"
+  },
+  {
+   "id": "node/140#0086",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-24T16:03:17.000Z",
+   "outcome_at": "2026-09-24T16:09:17.000Z",
+   "user_id": "m2"
+  },
+  {
+   "id": "node/140#0087",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-24T12:03:17.000Z",
+   "outcome_at": "2026-09-24T12:09:17.000Z",
+   "user_id": "m3"
+  },
+  {
+   "id": "node/140#0088",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-24T08:03:17.000Z",
+   "outcome_at": "2026-09-24T08:09:17.000Z",
+   "user_id": "m4"
+  },
+  {
+   "id": "node/140#0089",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-24T04:03:17.000Z",
+   "outcome_at": "2026-09-24T04:09:17.000Z",
+   "user_id": "m5"
+  },
+  {
+   "id": "node/140#0090",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-24T00:03:17.000Z",
+   "outcome_at": "2026-09-24T00:09:17.000Z",
+   "user_id": "m6"
+  },
+  {
+   "id": "node/140#0091",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-23T20:03:17.000Z",
+   "outcome_at": "2026-09-23T20:09:17.000Z",
+   "user_id": "m7"
+  },
+  {
+   "id": "node/140#0092",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-23T16:03:17.000Z",
+   "outcome_at": "2026-09-23T16:09:17.000Z",
+   "user_id": "m8"
+  },
+  {
+   "id": "node/140#0093",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-23T12:03:17.000Z",
+   "outcome_at": "2026-09-23T12:09:17.000Z",
+   "user_id": "m9"
+  },
+  {
+   "id": "node/140#0094",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-23T08:03:17.000Z",
+   "outcome_at": "2026-09-23T08:09:17.000Z",
+   "user_id": "m10"
+  },
+  {
+   "id": "node/140#0095",
+   "surface": "discovery",
+   "item_id": "node/140",
+   "outcome": "save",
+   "served_at": "2026-09-23T04:03:17.000Z",
+   "outcome_at": "2026-09-23T04:09:17.000Z",
+   "user_id": "m11"
+  },
+  {
+   "id": "node/141#0001",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T11:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v0"
+  },
+  {
+   "id": "node/141#0002",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T10:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v1"
+  },
+  {
+   "id": "node/141#0003",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v2"
+  },
+  {
+   "id": "node/141#0004",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T09:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v3"
+  },
+  {
+   "id": "node/141#0005",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T09:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v4"
+  },
+  {
+   "id": "node/141#0006",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T08:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v5"
+  },
+  {
+   "id": "node/141#0007",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v6"
+  },
+  {
+   "id": "node/141#0008",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T07:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v7"
+  },
+  {
+   "id": "node/141#0009",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T07:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v8"
+  },
+  {
+   "id": "node/141#0010",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T06:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v9"
+  },
+  {
+   "id": "node/141#0011",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v10"
+  },
+  {
+   "id": "node/141#0012",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T05:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v11"
+  },
+  {
+   "id": "node/141#0013",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T05:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v12"
+  },
+  {
+   "id": "node/141#0014",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T04:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v13"
+  },
+  {
+   "id": "node/141#0015",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v14"
+  },
+  {
+   "id": "node/141#0016",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T03:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v15"
+  },
+  {
+   "id": "node/141#0017",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T03:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v16"
+  },
+  {
+   "id": "node/141#0018",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T02:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v17"
+  },
+  {
+   "id": "node/141#0019",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v18"
+  },
+  {
+   "id": "node/141#0020",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T01:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v19"
+  },
+  {
+   "id": "node/141#0021",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T01:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v20"
+  },
+  {
+   "id": "node/141#0022",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T00:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v21"
+  },
+  {
+   "id": "node/141#0023",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-27T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v22"
+  },
+  {
+   "id": "node/141#0024",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T23:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v23"
+  },
+  {
+   "id": "node/141#0025",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T23:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v24"
+  },
+  {
+   "id": "node/141#0026",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T22:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v25"
+  },
+  {
+   "id": "node/141#0027",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v26"
+  },
+  {
+   "id": "node/141#0028",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T21:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v27"
+  },
+  {
+   "id": "node/141#0029",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T21:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v28"
+  },
+  {
+   "id": "node/141#0030",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T20:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v29"
+  },
+  {
+   "id": "node/141#0031",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v30"
+  },
+  {
+   "id": "node/141#0032",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T19:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v31"
+  },
+  {
+   "id": "node/141#0033",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T19:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v32"
+  },
+  {
+   "id": "node/141#0034",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T18:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v33"
+  },
+  {
+   "id": "node/141#0035",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v34"
+  },
+  {
+   "id": "node/141#0036",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T17:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v35"
+  },
+  {
+   "id": "node/141#0037",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T17:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v36"
+  },
+  {
+   "id": "node/141#0038",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T16:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v37"
+  },
+  {
+   "id": "node/141#0039",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v38"
+  },
+  {
+   "id": "node/141#0040",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-26T15:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v39"
+  },
+  {
+   "id": "node/141#0041",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "tap",
+   "served_at": "2026-09-27T10:03:17.000Z",
+   "outcome_at": "2026-09-27T10:09:17.000Z",
+   "user_id": "r0"
+  },
+  {
+   "id": "node/141#0042",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "tap",
+   "served_at": "2026-09-27T09:03:17.000Z",
+   "outcome_at": "2026-09-27T09:09:17.000Z",
+   "user_id": "r1"
+  },
+  {
+   "id": "node/141#0043",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "tap",
+   "served_at": "2026-09-27T08:03:17.000Z",
+   "outcome_at": "2026-09-27T08:09:17.000Z",
+   "user_id": "r2"
+  },
+  {
+   "id": "node/141#0044",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-25T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w0"
+  },
+  {
+   "id": "node/141#0045",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-25T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w1"
+  },
+  {
+   "id": "node/141#0046",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-25T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w2"
+  },
+  {
+   "id": "node/141#0047",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-25T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w3"
+  },
+  {
+   "id": "node/141#0048",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-25T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w4"
+  },
+  {
+   "id": "node/141#0049",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-25T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w5"
+  },
+  {
+   "id": "node/141#0050",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w6"
+  },
+  {
+   "id": "node/141#0051",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w7"
+  },
+  {
+   "id": "node/141#0052",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w8"
+  },
+  {
+   "id": "node/141#0053",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w9"
+  },
+  {
+   "id": "node/141#0054",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T14:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w10"
+  },
+  {
+   "id": "node/141#0055",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T12:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w11"
+  },
+  {
+   "id": "node/141#0056",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w12"
+  },
+  {
+   "id": "node/141#0057",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w13"
+  },
+  {
+   "id": "node/141#0058",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w14"
+  },
+  {
+   "id": "node/141#0059",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w15"
+  },
+  {
+   "id": "node/141#0060",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w16"
+  },
+  {
+   "id": "node/141#0061",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-24T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w17"
+  },
+  {
+   "id": "node/141#0062",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w18"
+  },
+  {
+   "id": "node/141#0063",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w19"
+  },
+  {
+   "id": "node/141#0064",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w20"
+  },
+  {
+   "id": "node/141#0065",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w21"
+  },
+  {
+   "id": "node/141#0066",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T14:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w22"
+  },
+  {
+   "id": "node/141#0067",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T12:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w23"
+  },
+  {
+   "id": "node/141#0068",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w24"
+  },
+  {
+   "id": "node/141#0069",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w25"
+  },
+  {
+   "id": "node/141#0070",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w26"
+  },
+  {
+   "id": "node/141#0071",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w27"
+  },
+  {
+   "id": "node/141#0072",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w28"
+  },
+  {
+   "id": "node/141#0073",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-23T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w29"
+  },
+  {
+   "id": "node/141#0074",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w30"
+  },
+  {
+   "id": "node/141#0075",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w31"
+  },
+  {
+   "id": "node/141#0076",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w32"
+  },
+  {
+   "id": "node/141#0077",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w33"
+  },
+  {
+   "id": "node/141#0078",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T14:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w34"
+  },
+  {
+   "id": "node/141#0079",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T12:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w35"
+  },
+  {
+   "id": "node/141#0080",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w36"
+  },
+  {
+   "id": "node/141#0081",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w37"
+  },
+  {
+   "id": "node/141#0082",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w38"
+  },
+  {
+   "id": "node/141#0083",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "impression",
+   "served_at": "2026-09-22T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w39"
+  },
+  {
+   "id": "node/141#0084",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-25T00:03:17.000Z",
+   "outcome_at": "2026-09-25T00:09:17.000Z",
+   "user_id": "m0"
+  },
+  {
+   "id": "node/141#0085",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-24T20:03:17.000Z",
+   "outcome_at": "2026-09-24T20:09:17.000Z",
+   "user_id": "m1"
+  },
+  {
+   "id": "node/141#0086",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-24T16:03:17.000Z",
+   "outcome_at": "2026-09-24T16:09:17.000Z",
+   "user_id": "m2"
+  },
+  {
+   "id": "node/141#0087",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-24T12:03:17.000Z",
+   "outcome_at": "2026-09-24T12:09:17.000Z",
+   "user_id": "m3"
+  },
+  {
+   "id": "node/141#0088",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-24T08:03:17.000Z",
+   "outcome_at": "2026-09-24T08:09:17.000Z",
+   "user_id": "m4"
+  },
+  {
+   "id": "node/141#0089",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-24T04:03:17.000Z",
+   "outcome_at": "2026-09-24T04:09:17.000Z",
+   "user_id": "m5"
+  },
+  {
+   "id": "node/141#0090",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-24T00:03:17.000Z",
+   "outcome_at": "2026-09-24T00:09:17.000Z",
+   "user_id": "m6"
+  },
+  {
+   "id": "node/141#0091",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-23T20:03:17.000Z",
+   "outcome_at": "2026-09-23T20:09:17.000Z",
+   "user_id": "m7"
+  },
+  {
+   "id": "node/141#0092",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-23T16:03:17.000Z",
+   "outcome_at": "2026-09-23T16:09:17.000Z",
+   "user_id": "m8"
+  },
+  {
+   "id": "node/141#0093",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-23T12:03:17.000Z",
+   "outcome_at": "2026-09-23T12:09:17.000Z",
+   "user_id": "m9"
+  },
+  {
+   "id": "node/141#0094",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-23T08:03:17.000Z",
+   "outcome_at": "2026-09-23T08:09:17.000Z",
+   "user_id": "m10"
+  },
+  {
+   "id": "node/141#0095",
+   "surface": "discovery",
+   "item_id": "node/141",
+   "outcome": "save",
+   "served_at": "2026-09-23T04:03:17.000Z",
+   "outcome_at": "2026-09-23T04:09:17.000Z",
+   "user_id": "m11"
+  },
+  {
+   "id": "node/142#0001",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T11:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v0"
+  },
+  {
+   "id": "node/142#0002",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T10:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v1"
+  },
+  {
+   "id": "node/142#0003",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v2"
+  },
+  {
+   "id": "node/142#0004",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T09:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v3"
+  },
+  {
+   "id": "node/142#0005",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T09:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v4"
+  },
+  {
+   "id": "node/142#0006",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T08:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v5"
+  },
+  {
+   "id": "node/142#0007",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v6"
+  },
+  {
+   "id": "node/142#0008",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T07:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v7"
+  },
+  {
+   "id": "node/142#0009",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T07:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v8"
+  },
+  {
+   "id": "node/142#0010",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T06:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v9"
+  },
+  {
+   "id": "node/142#0011",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v10"
+  },
+  {
+   "id": "node/142#0012",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T05:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v11"
+  },
+  {
+   "id": "node/142#0013",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T05:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v12"
+  },
+  {
+   "id": "node/142#0014",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T04:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v13"
+  },
+  {
+   "id": "node/142#0015",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v14"
+  },
+  {
+   "id": "node/142#0016",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T03:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v15"
+  },
+  {
+   "id": "node/142#0017",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T03:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v16"
+  },
+  {
+   "id": "node/142#0018",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T02:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v17"
+  },
+  {
+   "id": "node/142#0019",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v18"
+  },
+  {
+   "id": "node/142#0020",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T01:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v19"
+  },
+  {
+   "id": "node/142#0021",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T01:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v20"
+  },
+  {
+   "id": "node/142#0022",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T00:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v21"
+  },
+  {
+   "id": "node/142#0023",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-27T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v22"
+  },
+  {
+   "id": "node/142#0024",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T23:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v23"
+  },
+  {
+   "id": "node/142#0025",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T23:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v24"
+  },
+  {
+   "id": "node/142#0026",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T22:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v25"
+  },
+  {
+   "id": "node/142#0027",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v26"
+  },
+  {
+   "id": "node/142#0028",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T21:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v27"
+  },
+  {
+   "id": "node/142#0029",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T21:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v28"
+  },
+  {
+   "id": "node/142#0030",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T20:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v29"
+  },
+  {
+   "id": "node/142#0031",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v30"
+  },
+  {
+   "id": "node/142#0032",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T19:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v31"
+  },
+  {
+   "id": "node/142#0033",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T19:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v32"
+  },
+  {
+   "id": "node/142#0034",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T18:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v33"
+  },
+  {
+   "id": "node/142#0035",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v34"
+  },
+  {
+   "id": "node/142#0036",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T17:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v35"
+  },
+  {
+   "id": "node/142#0037",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T17:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v36"
+  },
+  {
+   "id": "node/142#0038",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T16:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v37"
+  },
+  {
+   "id": "node/142#0039",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "v38"
+  },
+  {
+   "id": "node/142#0040",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-26T15:33:17.000Z",
+   "outcome_at": null,
+   "user_id": "v39"
+  },
+  {
+   "id": "node/142#0041",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "tap",
+   "served_at": "2026-09-27T10:03:17.000Z",
+   "outcome_at": "2026-09-27T10:09:17.000Z",
+   "user_id": "r0"
+  },
+  {
+   "id": "node/142#0042",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "tap",
+   "served_at": "2026-09-27T09:03:17.000Z",
+   "outcome_at": "2026-09-27T09:09:17.000Z",
+   "user_id": "r1"
+  },
+  {
+   "id": "node/142#0043",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "tap",
+   "served_at": "2026-09-27T08:03:17.000Z",
+   "outcome_at": "2026-09-27T08:09:17.000Z",
+   "user_id": "r2"
+  },
+  {
+   "id": "node/142#0044",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-25T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w0"
+  },
+  {
+   "id": "node/142#0045",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-25T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w1"
+  },
+  {
+   "id": "node/142#0046",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-25T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w2"
+  },
+  {
+   "id": "node/142#0047",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-25T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w3"
+  },
+  {
+   "id": "node/142#0048",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-25T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w4"
+  },
+  {
+   "id": "node/142#0049",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-25T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w5"
+  },
+  {
+   "id": "node/142#0050",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w6"
+  },
+  {
+   "id": "node/142#0051",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w7"
+  },
+  {
+   "id": "node/142#0052",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w8"
+  },
+  {
+   "id": "node/142#0053",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w9"
+  },
+  {
+   "id": "node/142#0054",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T14:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w10"
+  },
+  {
+   "id": "node/142#0055",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T12:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w11"
+  },
+  {
+   "id": "node/142#0056",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w12"
+  },
+  {
+   "id": "node/142#0057",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w13"
+  },
+  {
+   "id": "node/142#0058",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w14"
+  },
+  {
+   "id": "node/142#0059",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w15"
+  },
+  {
+   "id": "node/142#0060",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w16"
+  },
+  {
+   "id": "node/142#0061",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-24T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w17"
+  },
+  {
+   "id": "node/142#0062",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w18"
+  },
+  {
+   "id": "node/142#0063",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w19"
+  },
+  {
+   "id": "node/142#0064",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w20"
+  },
+  {
+   "id": "node/142#0065",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w21"
+  },
+  {
+   "id": "node/142#0066",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T14:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w22"
+  },
+  {
+   "id": "node/142#0067",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T12:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w23"
+  },
+  {
+   "id": "node/142#0068",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w24"
+  },
+  {
+   "id": "node/142#0069",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w25"
+  },
+  {
+   "id": "node/142#0070",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w26"
+  },
+  {
+   "id": "node/142#0071",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w27"
+  },
+  {
+   "id": "node/142#0072",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T02:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w28"
+  },
+  {
+   "id": "node/142#0073",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-23T00:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w29"
+  },
+  {
+   "id": "node/142#0074",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T22:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w30"
+  },
+  {
+   "id": "node/142#0075",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T20:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w31"
+  },
+  {
+   "id": "node/142#0076",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T18:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w32"
+  },
+  {
+   "id": "node/142#0077",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T16:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w33"
+  },
+  {
+   "id": "node/142#0078",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T14:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w34"
+  },
+  {
+   "id": "node/142#0079",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T12:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w35"
+  },
+  {
+   "id": "node/142#0080",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T10:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w36"
+  },
+  {
+   "id": "node/142#0081",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T08:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w37"
+  },
+  {
+   "id": "node/142#0082",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T06:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w38"
+  },
+  {
+   "id": "node/142#0083",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "impression",
+   "served_at": "2026-09-22T04:03:17.000Z",
+   "outcome_at": null,
+   "user_id": "w39"
+  },
+  {
+   "id": "node/142#0084",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-25T00:03:17.000Z",
+   "outcome_at": "2026-09-25T00:09:17.000Z",
+   "user_id": "m0"
+  },
+  {
+   "id": "node/142#0085",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-24T20:03:17.000Z",
+   "outcome_at": "2026-09-24T20:09:17.000Z",
+   "user_id": "m1"
+  },
+  {
+   "id": "node/142#0086",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-24T16:03:17.000Z",
+   "outcome_at": "2026-09-24T16:09:17.000Z",
+   "user_id": "m2"
+  },
+  {
+   "id": "node/142#0087",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-24T12:03:17.000Z",
+   "outcome_at": "2026-09-24T12:09:17.000Z",
+   "user_id": "m3"
+  },
+  {
+   "id": "node/142#0088",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-24T08:03:17.000Z",
+   "outcome_at": "2026-09-24T08:09:17.000Z",
+   "user_id": "m4"
+  },
+  {
+   "id": "node/142#0089",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-24T04:03:17.000Z",
+   "outcome_at": "2026-09-24T04:09:17.000Z",
+   "user_id": "m5"
+  },
+  {
+   "id": "node/142#0090",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-24T00:03:17.000Z",
+   "outcome_at": "2026-09-24T00:09:17.000Z",
+   "user_id": "m6"
+  },
+  {
+   "id": "node/142#0091",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-23T20:03:17.000Z",
+   "outcome_at": "2026-09-23T20:09:17.000Z",
+   "user_id": "m7"
+  },
+  {
+   "id": "node/142#0092",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-23T16:03:17.000Z",
+   "outcome_at": "2026-09-23T16:09:17.000Z",
+   "user_id": "m8"
+  },
+  {
+   "id": "node/142#0093",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-23T12:03:17.000Z",
+   "outcome_at": "2026-09-23T12:09:17.000Z",
+   "user_id": "m9"
+  },
+  {
+   "id": "node/142#0094",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-23T08:03:17.000Z",
+   "outcome_at": "2026-09-23T08:09:17.000Z",
+   "user_id": "m10"
+  },
+  {
+   "id": "node/142#0095",
+   "surface": "discovery",
+   "item_id": "node/142",
+   "outcome": "save",
+   "served_at": "2026-09-23T04:03:17.000Z",
+   "outcome_at": "2026-09-23T04:09:17.000Z",
+   "user_id": "m11"
+  }
+ ]
+}

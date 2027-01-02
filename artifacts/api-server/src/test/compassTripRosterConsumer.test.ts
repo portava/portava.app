@@ -33,7 +33,7 @@ function fixture(): Store {
     trip_members: [{ trip_id: TRIP, user_id: VIEWER, role: "owner", status: "accepted" },
       { trip_id: TRIP, user_id: MEMBER, role: "member", status: "accepted" }],
     profiles: [profile(VIEWER), profile(MEMBER)],
-    discovery_places: [{ id: "place", name: "Cafe", category: "food", city: "Cebu", rating: 4,
+    discovery_places: [{ id: "place", status: "active", name: "Cafe", category: "food", city: "Cebu", rating: 4,
       saved_count: 12, verified: true, lat: 10, lng: 123 }],
     events: [{ id: "open", title: "Market", host_id: HOST, state: "published", visibility: "public",
       starts_at: "2099-01-01T00:00:00Z", max_attendees: 200, going_count: 0, age_min: null, verified_only: false }],
@@ -78,7 +78,7 @@ function clientFor(store: Store, override?: Override) {
 }
 
 function isRoster(url: URL): boolean {
-  return url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,role,status";
+  return url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,role,status,permissions";
 }
 
 async function dispatch(store = fixture(), override?: Override, args: Row = {}) {

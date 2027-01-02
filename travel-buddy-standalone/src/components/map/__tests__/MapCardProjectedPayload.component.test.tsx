@@ -28,12 +28,13 @@
  */
 
 import React from 'react';
+import { Alert } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { MapStoreProvider } from '../../../stores/mapStore.tsx';
 import { MapEntityCard } from '../MapCarousel.tsx';
 import { MapEntityPreviewCard } from '../MapEntityPreviewCard.tsx';
 import { useSharedValue } from 'react-native-reanimated';
-import type { MapEntity } from '../../../types/mapTypes.ts';
+import type { MapEntity } from '../../../types/mapTypes.ts'; import type { TripVisibility } from '../../../types/models.ts';
 import { mapObjectToEntity } from '../../../types/mapTypes.ts';
 import { projectCompassResult } from '../../../features/map/projection/clientProjection.ts';
 import {
@@ -167,12 +168,36 @@ describe('the reads that threw on a projected payload', () => {
   // `trip.visibility.replace('_', ' ')`
   it('carousel: a trip card renders its visibility without throwing', async () => {
     await renderCard(tripEntity({ visibility: 'buddies' }));
-    expect(screen.getByText('buddies')).toBeTruthy();
+    expect(screen.getByText('Buddies only')).toBeTruthy();
+  });
+
+  it('carousel: a trip open by invitation says so in words, not with the stored value', async () => {
+    await renderCard(tripEntity({ visibility: 'invite' }));
+    expect(screen.getByText('Invite only')).toBeTruthy();
+    expect(screen.queryByText('Invite')).toBeNull();
+  });
+
+  it.each<[TripVisibility, string]>([['buddies', 'Buddies only'], ['invite', 'Invite only']])('preview: a trip that is "%s" says who sees it in the same words', async (visibility, words) => {
+    await renderPreview(tripEntity({ visibility }));
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it('carousel: the button of every card says the name of the thing, also of a place and a country', async () => {
+    const place = { id: 'db/p1', name: 'Night market', category: 'food', lat: 16, lng: 108, tags: [] };
+    for (const [entity, name] of [
+      [{ type: 'places', id: 'db/p1', lat: 16, lng: 108, payload: place }, /^Night market, .*card\. Double-tap to view details\.$/],
+      [{ type: 'stamps', id: 'stamp:Japan', lat: 36, lng: 138, payload: { country: 'Japan', stampCount: 1, cities: ['Kyoto'] } }, /^Japan, .*card\. Double-tap to view details\.$/],
+      [tripEntity({}), /^.+, .*card\. Double-tap to view details\.$/],
+    ] as const) {
+      const view = await renderCard(entity as unknown as MapEntity);
+      expect(view.getByRole('button', { name })).toBeTruthy();
+      await view.unmount();
+    }
   });
 
   it('preview: a trip card renders its visibility without throwing', async () => {
     await renderPreview(tripEntity({ visibility: 'private' }));
-    expect(screen.getByText('private')).toBeTruthy();
+    expect(screen.getByText('Private')).toBeTruthy();
   });
 
   it('a trip with no projected visibility renders the card anyway', async () => {
@@ -187,12 +212,12 @@ describe('the reads that threw on a projected payload', () => {
   // `buddy.categories.slice(0, 2)`
   it('carousel: a buddy card renders its categories without throwing', async () => {
     await renderCard(buddyEntity());
-    expect(screen.getByText('food · culture')).toBeTruthy();
+    expect(screen.getByText('Food · Culture')).toBeTruthy();
   });
 
   it('preview: a buddy card renders its categories without throwing', async () => {
     await renderPreview(buddyEntity());
-    expect(screen.getByText('food · culture')).toBeTruthy();
+    expect(screen.getByText('Food · Culture')).toBeTruthy();
   });
 
   it('a buddy with no projected categories renders the card anyway', async () => {
@@ -237,6 +262,30 @@ describe('titles are the projector-supplied title, not a raw DTO field', () => {
     });
   }
 
+  it('a circle member card says how old the position is, as its pin does', async () => {
+    const friend = friendEntity();
+    const seen = (freshness: string, minutes: number) => ({ ...friend, payload: { ...(friend.payload as object), freshness, observedAt: new Date(Date.now() - minutes * 60_000).toISOString() } }) as MapEntity;
+    const view = await renderCard(seen('stale', 40));
+    expect(screen.getByText('Last confirmed 40m ago')).toBeTruthy();
+    await view.unmount();
+    await renderCard(seen('recent', 9));
+    expect(screen.getByText('9m ago')).toBeTruthy();
+  });
+
+  it('a circle member card does not say that they are open to meet, which the map is never told', async () => {
+    await renderCard(friendEntity());
+    expect(screen.getByText(/^Near /)).toBeTruthy();
+    expect(screen.queryByText('Open to meet')).toBeNull();
+  });
+
+  it('a gem given as an area says so on its card, and one at its place does not', async () => {
+    const view = await renderCard(gemEntity({ coordsPrecision: 'approximate' } as never));
+    expect(screen.getByText('Approximate area')).toBeTruthy();
+    await view.unmount();
+    await renderCard(gemEntity());
+    expect(screen.queryByText('Approximate area')).toBeNull();
+  });
+
   it('a circle member is named, not labelled "Friend"', async () => {
     // projectFriend used to read `loc.displayName ?? loc.handle`, neither of
     // which CircleMemberLocation has, so EVERY circle pin read "Friend".
@@ -249,6 +298,14 @@ describe('titles are the projector-supplied title, not a raw DTO field', () => {
 // ── 3. Detail routes come from the projection ─────────────────────────────────
 
 describe('detail routes', () => {
+  it('opens the country on the selected Passport card', async () => {
+    const {router} = require('expo-router');
+    router.push.mockClear();
+    const view = await renderCard({type:'stamps',id:'stamp:New Zealand',lat:-41,lng:174,
+      payload:{country:'New Zealand', stampCount:2, cities:['Wellington']}});
+    await fireEvent.press(view.getByLabelText(/card. Double-tap to view details/));
+    expect(router.push).toHaveBeenCalledWith('/passport/country/New%20Zealand');
+  });
   it('a buddy CTA uses the LISTING id, never the namespaced object id', async () => {
     const { router } = require('expo-router');
     router.push.mockClear();
@@ -312,17 +369,38 @@ describe('event LIVE state', () => {
   it('is on when the projector marked the event started and it has not expired', async () => {
     // eventDto starts before FIXTURE_NOW, so projectEventLocal sets hasStarted.
     await renderCard(eventEntity({ endsAt: '2099-01-01T00:00:00.000Z' }));
-    expect(screen.getByText('LIVE')).toBeTruthy();
+    expect(screen.getByText('Happening now')).toBeTruthy();
   });
 
   it('is off when the projector marked it not yet started', async () => {
     await renderCard(eventEntity({ startsAt: '2026-09-30T20:00:00.000Z' }));
-    expect(screen.queryByText('LIVE')).toBeNull();
+    expect(screen.queryByText('Happening now')).toBeNull();
   });
 
   it('is off once the object has expired, even though it did start', async () => {
     // §37: "Do not let stale claims remain visually live."
     await renderCard(eventEntity({ endsAt: '2026-08-31T23:00:00.000Z' }));
-    expect(screen.queryByText('LIVE')).toBeNull();
+    expect(screen.queryByText('Happening now')).toBeNull();
+  });
+});
+
+// ── 5. A chat that could not be opened ────────────────────────────────────────
+
+describe('a circle member whose chat could not be opened', () => {
+  const refusal = { ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' };
+  it.each(['carousel', 'preview'])('%s: says why, in the words of the app and not of the server', async (where) => {
+    const { openDirectThread } = require('../../../services/messaging.ts');
+    const { router } = require('expo-router');
+    router.push.mockClear(); openDirectThread.mockResolvedValue(refusal);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await (where === 'carousel' ? renderCard(friendEntity()) : renderPreview(friendEntity()));
+    // The preview has the action row's button and its own; both open the chat.
+    const ways = where === 'carousel' ? [view.getByLabelText(/card. Double-tap to view details/)] : view.getAllByText('Message');
+    for (const way of ways) await fireEvent.press(way);
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not open conversation', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.'));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(where === 'carousel' ? 1 : 2));
+    expect(new Set(alert.mock.calls.map((call) => call[1])).size).toBe(1);
+    expect(router.push).not.toHaveBeenCalled();
+    alert.mockRestore(); openDirectThread.mockResolvedValue({ ok: false });
   });
 });

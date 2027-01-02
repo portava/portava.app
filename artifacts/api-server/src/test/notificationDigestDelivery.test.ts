@@ -174,6 +174,20 @@ describe("NotificationDigestService — digest window", () => {
 // 3. PARTIAL FAILURE
 // ─────────────────────────────────────────────────────────────────────────────
 
+describe("NotificationDigestService — a reminder of a saved event", () => {
+  it("is in no digest: the event is over by then, and it may be closed to the person", async () => {
+    const reminder = (id: string, from: string) => ({ ...source(id, "compass", isoAt(1, 9)), event_type: `compass.${from}.saved_event_starting`, title: "Rooftop dinner starts soon" });
+    const alone = harness([reminder("r1", "sense"), reminder("r2", "live")]);
+    await new NotificationDigestService(alone.db).sendDailyDigest(USER_ID);
+    assert.equal(alone.digests().length, 0);
+    const mixed = harness([reminder("r1", "sense"), source("n1", "compass", isoAt(1, 10)), source("n2", "compass", isoAt(1, 11))]);
+    await new NotificationDigestService(mixed.db).sendDailyDigest(USER_ID);
+    assert.equal(mixed.digests().length, 1, "the others are still summed up");
+    assert.doesNotMatch(JSON.stringify(mixed.digests()), /Rooftop/);
+    assert.match(JSON.stringify(mixed.digests()), /Update n1/);
+  });
+});
+
 describe("NotificationDigestService — partial failure", () => {
   it("one category's unreadable source does not stop the other categories", async () => {
     // Fail only the `pulse` source read; `trips` must still be digested.

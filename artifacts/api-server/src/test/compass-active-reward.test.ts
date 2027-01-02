@@ -8,6 +8,7 @@
  * Runtime: node:test (no vitest, no real DB)
  * Run: node --import tsx/esm --test src/test/compass-active-reward.test.ts
  */
+import { jsonArray, jsonObject, jsonString } from "./helpers/jsonResponse.js";
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -73,13 +74,14 @@ function makeState(overrides: Partial<FakeState> = {}): FakeState {
  * supports the engine's read chains and the badge upsert/update(not-in) writes.
  * Tables other than events/badges resolve empty (profiles, trust_caps, scores…).
  */
-function makeEngineFakeClient(state: { events: any[]; badges: any[] }) {
+function makeEngineFakeClient(state: { events: any[]; badges: any[]; scores?: any[]; switchUnread?: boolean; saved?: any[] }) {
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
     let updatePatch: any = null;
     const src = (): any[] =>
       table === "compass_active_user_events" ? state.events :
-      table === "compass_active_user_badges" ? state.badges : [];
+      table === "compass_active_user_badges" ? state.badges :
+      table === "compass_active_user_scores" ? state.scores ?? [] : [];
     const rows = () => src().filter((r) => filters.every((f) => f(r)));
     const b: any = {
       select() { return b; },
@@ -97,7 +99,8 @@ function makeEngineFakeClient(state: { events: any[]; badges: any[] }) {
         filters.push((r) => !set.has(r[col]));
         return b;
       },
-      maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
+      maybeSingle: async () => (table === "compass_active_user_scores" && state.switchUnread
+        ? { data: null, error: { message: "unavailable" } } : { data: rows()[0] ?? null, error: null }),
       insert: () => ({ then: (f: any, r: any) => Promise.resolve({ error: null }).then(f, r) }),
       upsert(row: any) {
         if (table === "compass_active_user_badges") {
@@ -107,6 +110,7 @@ function makeEngineFakeClient(state: { events: any[]; badges: any[] }) {
           if (existing) Object.assign(existing, row);
           else state.badges.push({ expires_at: null, ...row });
         }
+        if (table === "compass_active_user_scores") state.saved?.push(row);
         return { then: (f: any, r: any) => Promise.resolve({ error: null }).then(f, r) };
       },
       update(patch: any) { updatePatch = patch; return b; },
@@ -148,7 +152,7 @@ async function getReward(port: number) {
   const res = await fetch(`http://127.0.0.1:${port}/api/compass/me/active-reward`, {
     headers: { Authorization: "Bearer alice-tok" },
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 describe("GET /api/compass/me/active-reward — badge derivation", () => {
@@ -165,11 +169,11 @@ describe("GET /api/compass/me/active-reward — badge derivation", () => {
     }));
     const { status, body } = await getReward(port);
     assert.equal(status, 200);
-    assert.deepEqual([...body.badges].sort(), ["safety_champion", "trusted_guide"]);
+    assert.deepEqual([...jsonArray(body.badges)].sort(), ["safety_champion", "trusted_guide"]);
     assert.equal(body.tier, "local_guide");
     assert.equal(body.tierLabel, "Local Guide");
     // visibilityMessage should reflect the highest-priority badge
-    assert.match(body.visibilityMessage, /safety-first/);
+    assert.match(jsonString(body.visibilityMessage), /safety-first/);
   });
 
   it("excludes ineligible, expired, and other users' badge rows", async () => {
@@ -188,7 +192,7 @@ describe("GET /api/compass/me/active-reward — badge derivation", () => {
     assert.equal(status, 200);
     assert.deepEqual(body.badges, []);
     // Falls back to tier-based message
-    assert.match(body.visibilityMessage, /reaching more travelers/);
+    assert.match(jsonString(body.visibilityMessage), /reaching more travelers/);
   });
 
   it("dedupes duplicate badge_type rows", async () => {
@@ -253,7 +257,7 @@ describe("GET /api/compass/me/active-reward — badge derivation", () => {
     }));
     const { status, body } = await getReward(port);
     assert.equal(status, 200);
-    assert.ok(!body.badges.includes("trusted_guide"));
+    assert.ok(!jsonArray(body.badges).includes("trusted_guide"));
   });
 
   it("keeps still-qualifying badges eligible while revoking only the lapsed ones", async () => {
@@ -294,5 +298,39 @@ describe("GET /api/compass/me/active-reward — badge derivation", () => {
     const { status, body } = await getReward(port);
     assert.equal(status, 500);
     assert.equal(body.error, "db_error");
+  });
+});
+
+describe("Boost my visibility: the job that ranks does not touch the person's own switch", () => {
+  const now = new Date().toISOString();
+  // Enough activity for a lift, so that the switch alone decides.
+  const events = () => Array.from({ length: 60 }, () => ({ user_id: ALICE_ID, event_type: "review_posted", weight: 5, city: null, category: null, created_at: now }));
+  const run = async (state: { scores?: any[]; switchUnread?: boolean }) => {
+    const saved: any[] = [];
+    const result = await computeActiveUserScore(makeEngineFakeClient({ events: events(), badges: [], saved, ...state }) as any, ALICE_ID);
+    await new Promise((r) => setImmediate(r));
+    assert.ok(result, "the score was not computed");
+    assert.equal(saved.length, 1);
+    return { result, row: saved[0] };
+  };
+
+  it("somebody who switched it off gets no lift, and the row is saved without the switch", async () => {
+    const { result, row } = await run({ scores: [{ user_id: ALICE_ID, boost_visibility_enabled: false }] });
+    assert.deepEqual([result.boostVisibilityEnabled, result.boostEligible, row.boost_eligible], [false, false, false]);
+    assert.equal("boost_visibility_enabled" in row, false);
+  });
+
+  it("a switch that could not be read counts as off for this run, and what is stored stays", async () => {
+    const { result, row } = await run({ switchUnread: true });
+    assert.deepEqual([result.boostVisibilityEnabled, result.boostEligible, row.boost_eligible], [false, false, false]);
+    assert.equal("boost_visibility_enabled" in row, false);
+  });
+
+  it("CONTROL: on, and nothing chosen yet, get the lift", async () => {
+    for (const scores of [[], [{ user_id: ALICE_ID, boost_visibility_enabled: true }]]) {
+      const { result, row } = await run({ scores });
+      assert.deepEqual([result.boostVisibilityEnabled, result.boostEligible, row.boost_eligible], [true, true, true]);
+      assert.equal("boost_visibility_enabled" in row, false);
+    }
   });
 });

@@ -83,14 +83,14 @@ const events = (tripId: string) => db.query<{ event_type: string; aggregate_vers
   `SELECT type AS event_type, aggregate_version::int, sequence::int, schema_version::int, correlation_id::text FROM public.trip_events WHERE trip_id = '${tripId}' ORDER BY sequence`);
 const version = async (tripId: string) => Number((await db.query<{ v: number }>(`SELECT version::int AS v FROM public.trips WHERE id = '${tripId}'`))[0]?.v);
 
-/** An Etc/GMT zone whose local hour is `hour` right now (offsets −12…+14 cover every target). */
-function zoneAtLocalHour(hour: number): { zone: string; localDate: (offsetDays: number) => string } {
+/** An Etc/GMT zone whose local hour is `hour` right now (offsets −12…+14 cover every target). `written` is what a clock there shows, as a plan keeps it. */
+function zoneAtLocalHour(hour: number): { zone: string; localDate: (offsetDays: number) => string; written: (offsetMinutes: number) => string } {
   const now = new Date();
   let k = ((hour - now.getUTCHours()) % 24 + 24) % 24;
   if (k > 14) k -= 24;
   const zone = k === 0 ? "UTC" : k > 0 ? `Etc/GMT-${k}` : `Etc/GMT+${-k}`;
   const localDate = (offsetDays: number) => new Date(now.getTime() + k * 3_600_000 + offsetDays * DAY).toISOString().slice(0, 10);
-  return { zone, localDate };
+  return { zone, localDate, written: (offsetMinutes) => at(k * 60 + offsetMinutes) };
 }
 async function tripInZone(u: PressedUser, zone: string, start: string, end: string, title: string): Promise<string> {
   const id = await createTrip(u, -1, 1, title);
@@ -160,7 +160,7 @@ describe(`Trips in production's flag state — the 2026-10-24 hotfix [${ARM}]`, 
     const departure = await tripInZone(owner, z.zone, z.localDate(-2), z.localDate(0), "G1b");
     assert.equal((await get(owner, `/api/trips/${departure}/today`)).body.nowState?.phase, "DEPARTURE_DAY");
     const mid = await tripInZone(owner, z.zone, z.localDate(-1), z.localDate(1), "G1c");
-    const p = await addPlan(owner, mid, { status: "confirmed", startsAt: at(-30), endsAt: at(60), dayDate: z.localDate(0) });
+    const p = await addPlan(owner, mid, { status: "confirmed", startsAt: z.written(-30), endsAt: z.written(60), dayDate: z.localDate(0) });
     assert.equal(p.status, 201, p.raw);
     const t = await get(owner, `/api/trips/${mid}/today`);
     assert.equal(t.body.nowState?.phase, "ACTIVE_PLAN", t.raw.slice(0, 400));

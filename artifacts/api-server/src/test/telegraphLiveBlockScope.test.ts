@@ -31,11 +31,11 @@ const CARL = "cccccccc-0000-4000-8000-0000000000c3";  // nobody's blocked
 const GROUP = "00000000-0000-4000-8000-0000000000e1";
 type Block = { blocker_id: string; blocked_id: string };
 
-function world(blocks: Block[]): Record<string, unknown[]> {
+function world(blocks: Block[], owner = ALICE): Record<string, unknown[]> {
   const m = (user_id: string) => ({ thread_id: GROUP, user_id, role: "member", left_at: null, last_read_at: null, visible_from_at: null });
   return {
     feature_flags: [], blocks,
-    message_threads: [{ id: GROUP, thread_type: "circle", status: "active", trip_id: null, circle_owner_id: ALICE, is_e2ee: false }],
+    message_threads: [{ id: GROUP, thread_type: "circle", status: "active", trip_id: null, circle_owner_id: owner, is_e2ee: false }],
     message_thread_members: [m(ALICE), m(BOB), m(CARL)],
     messages: [], profiles: [], user_friendships: [],
   };
@@ -85,14 +85,20 @@ describe("§75 the rest of the live bus across a block (pinned)", () => {
         assert.deepEqual(got, [CARL], `${why}, ${t}`);
       }
     });
-    it(`${why}: message.created IS delivered to BOB — content parity with the page (P-T5), ids only`, async () => {
+    it(`${why}: message.created IS delivered to BOB in a circle of CARL — content parity with the page (P-T5), ids only`, async () => {
       const seen: TelegraphEvent[] = [];
       const unsub = subscribe(BOB, (e) => { if (e.type === "message.created") seen.push(e); });
       try {
-        await publishToThread(makeFakeClient(world(blocks)) as any, GROUP, { type: "message.created", payload: { messageId: "m-1", senderId: ALICE, msgType: "text" } }, { excludeUserId: ALICE });
+        await publishToThread(makeFakeClient(world(blocks, CARL)) as any, GROUP, { type: "message.created", payload: { messageId: "m-1", senderId: ALICE, msgType: "text" } }, { excludeUserId: ALICE });
       } finally { unsub(); }
       assert.equal(seen.length, 1);
       assert.deepEqual(Object.keys(seen[0]!.payload ?? {}).sort(), ["messageId", "msgType", "senderId"]);
+    });
+    it(`${why}: nothing reaches BOB in ALICE's own circle, whoever wrote it — the page refuses him too (CB111)`, async () => {
+      for (const senderId of [ALICE, CARL]) {
+        const got = await receivers("message.created", async () => { await publishToThread(makeFakeClient(world(blocks)) as any, GROUP, { type: "message.created", payload: { messageId: "m-1", senderId, msgType: "text" } }, { excludeUserId: senderId }); });
+        assert.deepEqual(got, [senderId === ALICE ? CARL : ALICE], senderId);
+      }
     });
   }
 });

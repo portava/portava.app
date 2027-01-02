@@ -83,7 +83,7 @@ const FLAGS = {
   discovery_serve_log_enabled: { enabled: true },
   creator_attribution_enabled: { enabled: true },
 };
-const KEY = "lisbon:for_you:10";
+const KEY = "lisbon:for_you:10:at(38.72,-9.14)";
 const Q = "destination=Lisbon&lat=38.72&lng=-9.14";
 
 let alice = "", bob = "", creator = "", carol = "";   // carol: §62's keyed-outcome viewer
@@ -130,8 +130,8 @@ async function serve(token: string | null): Promise<{ status: number; ids: strin
   return { status: res.status, ids: list.map((p) => p.recommendationId), items: list.map((p) => p.id), body };
 }
 
-async function outcome(token: string, body: Record<string, unknown>): Promise<{ status: number; body: any }> {
-  const res = await _originalFetch(`${base}/api/rank-events/outcome`, {
+async function outcome(token: string, body: Record<string, unknown>, action: "outcome" | "visible" = "outcome"): Promise<{ status: number; body: any }> {
+  const res = await _originalFetch(`${base}/api/rank-events/${action}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
@@ -219,7 +219,11 @@ describe("DC-26 — recommendation → behaviour → attribution, across lanes, 
       assert.equal(row.outcome, "impression");
     }
 
-    const saved = await outcome("alice-token", { item_id: r.items[0], surface: "discovery", outcome: "save", recommendation_id: r.ids[0] });
+    const request = { item_id: r.items[0], surface: "discovery", outcome: "save", recommendation_id: r.ids[0] };
+    assert.equal((await outcome("alice-token", request)).status, 409, "serving alone does not earn credit");
+    assert.equal(exposures(alice)[0]?.outcome, "impression");
+    await noteVisible("alice-token", alice, r.items[0]!, r.ids[0]!);
+    const saved = await outcome("alice-token", request);
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.deepEqual(saved.body, { ok: true });
     const moved = exposures(alice).find((x) => x.position === 0)!;
@@ -374,8 +378,12 @@ describe("DC-26 — recommendation → behaviour → attribution, across lanes, 
   test("V7b. (§62) the receipt, not the row's column, is the memory: a retried tap after the same row was saved moves no older exposure", async () => {
     const item = carolItems[1]!;
     const kTap = randomUUID(), kSave = randomUUID();
+    const recommendation_id = carolIds[1]!;
+    await noteVisible("carol-token", carol, item, recommendation_id);
     assert.deepEqual((await outcome("carol-token", { item_id: item, surface: "discovery", outcome: "tap", client_event_id: kTap })).body, { ok: true });
-    assert.deepEqual((await outcome("carol-token", { item_id: item, surface: "discovery", outcome: "save", client_event_id: kSave })).body, { ok: true });
+    const save = { item_id: item, surface: "discovery", outcome: "save", client_event_id: kSave };
+    assert.equal((await outcome("carol-token", save)).status, 409, "a client key cannot replace the served id");
+    assert.deepEqual((await outcome("carol-token", { ...save, recommendation_id })).body, { ok: true });
     const moved = ofItem(carol, item);
     assert.deepEqual(moved.map((x) => [x.outcome, x.outcome_client_event_id]), [["impression", null], ["save", kSave]], "the save overwrote the row's key");
     const late = await outcome("carol-token", { item_id: item, surface: "discovery", outcome: "tap", client_event_id: kTap });
@@ -427,6 +435,33 @@ describe("DC-26 — recommendation → behaviour → attribution, across lanes, 
     assert.equal(receiptsOf(alice).length, 0, "and it wrote no receipt: unkeyed, and marked so by the NULL key");
   });
 
+  test("V8. a trip add credits the visible saved recommendation once, even when the same place has been served again", async () => {
+    // V1 saved the first visible result. V7d served that place again.
+    const item = servedA.items[0]!, rid = servedA.ids[0]!;
+    const list = () => exposures(alice).filter(row => row.item_id === item).sort((a,b) => a.id.localeCompare(b.id));
+    const prior = list();
+    assert.equal(prior.length, 2);
+    const saved = prior.find(row => row.recommendation_id === rid)!;
+    const later = prior.find(row => row.recommendation_id !== rid)!;
+    assert.equal(saved.outcome, "save");
+    assert.equal(later.outcome, "impression");
+    const request = { item_id: item, surface: "discovery", outcome: "trip_add", recommendation_id: rid, client_event_id: randomUUID() };
+    assert.equal((await outcome("alice-token", { ...request, recommendation_id: later.recommendation_id })).status, 409, "the second serving was never visible");
+    assert.equal((await outcome("alice-token", { ...request, item_id: servedA.items[2] })).status, 409, "the visible id cannot credit a different place");
+    assert.deepEqual(list(), prior);
+    assert.deepEqual(receiptsOf(alice), []);
+    const added = await outcome("alice-token", request);
+    assert.equal(added.status, 200, JSON.stringify(added.body));
+    assert.deepEqual(added.body, { ok: true });
+    const expected = prior.map(row => row.id === saved.id ? { ...row, outcome: "trip_add" } : row);
+    assert.deepEqual(list(), expected);
+    const retry = await outcome("alice-token", request);
+    assert.equal(retry.status, 200, JSON.stringify(retry.body));
+    assert.deepEqual(retry.body, { ok: true, duplicate: true });
+    assert.deepEqual(list(), expected);
+    assert.deepEqual(receiptsOf(alice), [{ client_event_id: request.client_event_id, rank_event_id: saved.id, outcome: "trip_add" }]);
+  });
+
   test("V0. the flag rows were never written, every request was modelled, and the only refusals were the provoked ones", () => {
     const after = scalar(`SELECT COALESCE(json_agg(t ORDER BY flag), '[]'::json)::text FROM (SELECT flag, enabled, metadata FROM public.feature_flags WHERE flag IN ('discovery_serve_log_enabled','creator_attribution_enabled','DISCOVERY_ENGINE_MODE')) t`) ?? "";
     assert.equal(after, flagRowsBefore);
@@ -447,13 +482,21 @@ describe("DC-26 — recommendation → behaviour → attribution, across lanes, 
 
 /** carol's served items, in serve order, set by twoServes(). */
 let carolItems: string[] = [];
+let carolIds: string[] = [];
+
+async function noteVisible(token: string, viewer: string, item_id: string, recommendation_id: string) {
+  const session_id = scalar(`SELECT session_id FROM public.rank_events WHERE user_id=${lit(viewer)}
+    AND recommendation_id=${lit(recommendation_id)} AND outcome = 'impression' AND item_id=${lit(item_id)}`);
+  const result = await outcome(token, { item_id, surface: "discovery", recommendation_id, session_id }, "visible");
+  assert.equal(result.status, 204, JSON.stringify(result.body));
+}
 
 /** Serve the viewer twice, so every served item has two exposures (served_at apart). */
 async function twoServes(viewer: string): Promise<void> {
   for (let i = 1; i <= 2; i++) {
     const r = await serve("carol-token");
     assert.equal(r.status, 200);
-    carolItems = r.items;
+    carolItems = r.items; carolIds = r.ids;
     await until(() => rows(`SELECT id FROM public.rank_events WHERE user_id = '${viewer}' AND surface = 'discovery' AND outcome <> 'analytics'`).length, (n) => n >= 3 * i);
     await new Promise((res) => setTimeout(res, 20));   // distinct served_at
   }

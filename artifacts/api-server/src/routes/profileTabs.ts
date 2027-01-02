@@ -3,23 +3,23 @@
  *
  * GET /users/:username/posts    — paginated published posts (respects show_posts)
  * GET /users/:username/stamps   — paginated stamps (respects show_stamps)
- * GET /users/:username/trips    — paginated trips (respects show_past_trips / show_upcoming_trips)
+ * GET /users/:username/trips    — paginated public trips, as their own page tells them (respects show_past_trips / show_upcoming_trips)
  * GET /users/:username/events   — paginated public event memberships
  * GET /users/:username/circles  — paginated public circle memberships
  *
  * All endpoints:
  *   - Apply resolveProfileVisibility guard (blocked → {blocked:true}, unavailable → {unavailable:true})
- *   - Support cursor-based pagination via ?cursor=<iso-timestamp>&limit=<n>
+ *   - Support cursor-based pagination via ?cursor=<nextCursor of the page before>&limit=<n>
  *   - Return { items: [...], nextCursor: string | null }
  *   - Private profiles or blocked viewers get { items: [], nextCursor: null } (no 403 leak)
  *   - No private fields (DOB, phone, emergency contact) appear in any response
  */
 
 import { Router } from "express";
-import { sendError, optionalUserFromToken } from "../lib/http";
-import { getServiceClient } from "../lib/supabase";
-import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
-import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
+import { sendError, optionalUserFromToken } from "../lib/http"; import { tripsWithoutDates } from "../lib/privacy/absenceDisclosure.js";
+import { getServiceClient } from "../lib/supabase"; import { isVisible } from "../services/passport/PassportPrivacyGuard.js"; import { openShelves } from "../services/passport/passportShelves.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js";
+import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { byPlace, cursorAfter, isAfterCursor, nextTabCursor, tabPage } from "../lib/profileTabPage.js";
+import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
 import {
   resolveProfileVisibility,
   extractBearerToken,
@@ -173,15 +173,10 @@ router.get("/users/:username/posts", async (req, res) => {
 
   let query = sc
     .from("posts")
-    .select("id, content, post_reference_id, media_urls, location_city, location_country, trip_id, created_at, post_status")
+    .select("id, content, post_reference_id, media_urls, location_city, location_country, location_privacy_mode, trip_id, created_at, post_status")
     .eq("author_id", target.id)
-    .eq("post_status", "published").eq("status", "active").is("deleted_at", null).in("visibility", tiers)
-    .order("created_at", { ascending: false })
-    .limit(limit + 1);
-
-  if (cursor) {
-    query = query.lt("created_at", cursor);
-  }
+    .eq("post_status", "published").eq("status", "active").is("deleted_at", null).in("visibility", tiers);
+  query = tabPage(query, cursor, { by: "created_at" }).limit(limit + 1);
 
   const { data, error } = await query;
   if (error) {
@@ -199,7 +194,7 @@ router.get("/users/:username/posts", async (req, res) => {
   // external references only (ruled 2026-08-12). One query per page, then a
   // pure merge — see lib/postMediaResolve.ts.
   const mediaByPost = await resolveMediaForPosts(sc, rows.slice(0, limit) as any[]);
-  const items = rows.slice(0, limit).map((r: any) => ({
+  const items = (guard.isOwner ? rows.slice(0, limit) : (await withPlaceWords(sc, (rows.slice(0, limit) as any[]).map((r) => ({ ...r, author_id: target.id })), null)).map((r) => postRowForViewer(r, null))).map((r: any) => ({
     id: r.id,
     content: r.content ?? null,
     postReferenceId: r.post_reference_id ?? null,
@@ -210,7 +205,7 @@ router.get("/users/:username/posts", async (req, res) => {
     postStatus: r.post_status ?? "published",
     createdAt: r.created_at,
   }));
-  const nextCursor = rows.length > limit ? rows[limit - 1]?.created_at ?? null : null;
+  const nextCursor = nextTabCursor(rows, limit, { by: "created_at" });
 
   res.status(200).json({ items, nextCursor });
 });
@@ -237,20 +232,15 @@ router.get("/users/:username/stamps", async (req, res) => {
   }
 
   const limit = parseLimit(req.query.limit);
-  const cursor = req.query.cursor as string | undefined;
-
+  const cursor = req.query.cursor as string | undefined; const shelves = await openShelves(sc, target.id, viewerId); // as the passport itself, and each stamp by the choice made for it
+  if (!shelves.stamps) { res.status(200).json({ items: [], nextCursor: null }); return; }
   // Live passport_stamps columns: stamp_type / city / country / awarded_at
   // (no kind/label/sublabel/first_earned_at/check_in_count/locked).
   let query = sc
     .from("passport_stamps")
     .select("id, stamp_type, country, city, awarded_at")
-    .eq("user_id", target.id)
-    .order("awarded_at", { ascending: false })
-    .limit(limit + 1);
-
-  if (cursor) {
-    query = query.lt("awarded_at", cursor);
-  }
+    .eq("user_id", target.id).in("visibility", (["public", "circle_only", "trip_crew", "private"] as const).filter((tier) => isVisible(tier, shelves.caller)));
+  query = tabPage(query, cursor, { by: "awarded_at" }).limit(limit + 1);
 
   const { data, error } = await query;
   if (error) {
@@ -274,7 +264,7 @@ router.get("/users/:username/stamps", async (req, res) => {
     earnedAt: r.awarded_at,
     checkInCount: 1,
   }));
-  const nextCursor = rows.length > limit ? rows[limit - 1]?.awarded_at ?? null : null;
+  const nextCursor = nextTabCursor(rows, limit, { by: "awarded_at" });
 
   res.status(200).json({ items, nextCursor });
 });
@@ -310,11 +300,9 @@ router.get("/users/:username/trips", async (req, res) => {
 
   let query = sc
     .from("trips")
-    .select("id, title, destination_city, destination_country, start_date, end_date, status, cover_url, visibility, created_at")
+    .select("id, title, destination_city, destination_country, start_date, end_date, status, cover_url, visibility, created_at, show_exact_dates, show_destination_city, show_header_publicly")
     .eq("owner_id", target.id)
-    .or("visibility.eq.public,visibility.is.null")
-    .order("start_date", { ascending: false })
-    .limit(limit + 1);
+    .eq("visibility", "public"); if (!guard.isOwner) query = query.eq("show_on_profile", true).not("status", "in", "(draft,cancelled,archived)"); // as the Passport lists them
 
   if (!showPast && showUpcoming) {
     query = query.gte("end_date", today);
@@ -322,9 +310,7 @@ router.get("/users/:username/trips", async (req, res) => {
     query = query.lt("end_date", today);
   }
 
-  if (cursor) {
-    query = query.lt("start_date", cursor);
-  }
+  const by = guard.isOwner ? "start_date" : "created_at"; query = tabPage(query, cursor, { by }).limit(limit + 1); // the order, and the cursor, would tell a date that is withheld
 
   const { data, error } = await query;
   if (error) {
@@ -333,18 +319,18 @@ router.get("/users/:username/trips", async (req, res) => {
     return;
   }
 
-  const rows = data ?? [];
+  const rows = data ?? []; const undated = guard.isOwner ? new Set<string>() : await tripsWithoutDates(sc, viewerId, rows as any[]), dated = (r: any) => guard.isOwner || (r.show_exact_dates !== false && !undated.has(r.id));
   const items = rows.slice(0, limit).map((r: any) => ({
     id: r.id,
     title: r.title ?? null,
-    destinationCity: r.destination_city ?? null,
+    destinationCity: guard.isOwner || r.show_destination_city !== false ? r.destination_city ?? null : null, // this and the picture as toVisitorTripView tells them
     destinationCountry: r.destination_country ?? null,
-    startDate: r.start_date ?? null,
-    endDate: r.end_date ?? null,
+    startDate: dated(r) ? r.start_date ?? null : null,
+    endDate: dated(r) ? r.end_date ?? null : null,
     status: r.status ?? null,
-    coverUrl: r.cover_url ?? null,
+    coverUrl: guard.isOwner || r.show_header_publicly === true ? r.cover_url ?? null : null,
   }));
-  const nextCursor = rows.length > limit ? rows[limit - 1]?.start_date ?? null : null;
+  const nextCursor = nextTabCursor(rows, limit, { by });
 
   res.status(200).json({ items, nextCursor });
 });
@@ -369,47 +355,45 @@ router.get("/users/:username/events", async (req, res) => {
   const cursor = req.query.cursor as string | undefined;
   const isOwner = viewerId === target.id;
 
-  // Events hosted by this user — cursor applied server-side on starts_at.
-  let hostedQuery = sc
-    .from("events")
-    .select("id, title, starts_at, ends_at, city, country, cover_url, visibility, created_at")
-    .eq("host_id", target.id)
-    .eq("visibility", "public")
-    .order("starts_at", { ascending: false });
-  if (cursor) hostedQuery = hostedQuery.lt("starts_at", cursor);
-  const { data: hostedRowsRaw, error: hostedErr } = await hostedQuery.limit(limit + 1);
-  const hostedRows = (hostedRowsRaw ?? []) as any[];
+  // Events hosted by this user, by start, the undated ones last. More are read until the page is full of those the reader may open, so neither a short page nor its cursor says that there are others.
+  const hostedRows: any[] = [], round = Math.max(HOSTED_PER_READ, limit + 1); let hostedErr: unknown = null, unread = false;
+  for (let last: any = null, more = true; more && hostedRows.length <= limit;) {
+    let theirs = sc.from("events").select("id, title, starts_at, ends_at, city, country, cover_url, visibility, host_id, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, created_at")
+      .eq("host_id", target.id).eq("visibility", "public");
+    if (!isOwner) theirs = theirs.not("state", "in", "(draft,cancelled,archived)"); // closed to everybody else, so they use up no round
+    theirs = tabPage(theirs, last ? cursorAfter(last.starts_at, last.id) : cursor, { by: "starts_at", undated: "last" });
+    const { data, error } = await theirs.limit(round), rows = (data ?? []) as any[];
+    const open = error ? [] : await eventsOpenToReader(sc, rows, viewerId); if (error || !open) { hostedErr = error; unread = !open; break; }
+    hostedRows.push(...open); last = rows[rows.length - 1]; more = rows.length >= round;
+  }
 
   // Events this user is RSVP'd as going to.
   // Visibility is filtered in JS so the fake client in tests still works.
-  // Fetch extra rows so client-side cursor filtering doesn't under-fill the page.
+  // The order here is by the answer and not by the start, so every page reads all of them.
+  const startOf = (r: any) => { const ev = r.event ?? r; return { at: ev.starts_at ?? ev.start_time ?? null, id: ev.id ?? r.event_id }; };
   const { data: rsvpRowsRaw, error: rsvpErr } = await sc
     .from("event_rsvps")
-    .select("event_id, created_at, event:events!inner(id, title, starts_at, ends_at, city, country, cover_url, visibility)")
+    .select("event_id, created_at, event:events!inner(id, title, starts_at, ends_at, city, country, cover_url, visibility, host_id, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max)")
     .eq("user_id", target.id)
     .eq("status", "going")
     .eq("event.visibility", "public")
     .order("created_at", { ascending: false })
-    .limit(limit * 2 + 1);
+    .limit(ATTENDED_AT_MOST);
   const rsvpRows = ((rsvpRowsRaw ?? []) as any[]).filter((r: any) => {
     if ((r.event?.visibility ?? r.visibility) !== "public") return false;
-    if (!cursor) return true;
-    const startsAt = (r.event ?? r).starts_at;
-    return startsAt ? startsAt < cursor : true;
+    return isAfterCursor(startOf(r), cursor);
   });
 
   // Events this user has been added to as an attendee (legacy/test data uses this shape).
   const { data: attendeeRowsRaw, error: attendeeErr } = await sc
     .from("event_attendees")
-    .select("event_id, added_at, event:events!inner(id, title, starts_at, ends_at, city, country, cover_url, visibility)")
+    .select("event_id, added_at, event:events!inner(id, title, starts_at, ends_at, city, country, cover_url, visibility, host_id, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max)")
     .eq("user_id", target.id)
     .order("added_at", { ascending: false })
-    .limit(limit * 2 + 1);
+    .limit(ATTENDED_AT_MOST);
   const attendeeRows = ((attendeeRowsRaw ?? []) as any[]).filter((r: any) => {
     if ((r.event?.visibility ?? r.visibility) !== "public") return false;
-    if (!cursor) return true;
-    const startsAt = (r.event ?? r).starts_at;
-    return startsAt ? startsAt < cursor : true;
+    return isAfterCursor(startOf(r), cursor);
   });
 
   const queryError = hostedErr || rsvpErr || attendeeErr;
@@ -468,14 +452,17 @@ router.get("/users/:username/events", async (req, res) => {
     items.push(mapRow(r, false));
   }
 
-  // Sort merged set by start time descending, then apply limit + cursor.
-  items.sort((a, b) => {
-    const ta = a.startTime ? new Date(a.startTime).getTime() : 0;
-    const tb = b.startTime ? new Date(b.startTime).getTime() : 0;
-    return tb - ta;
-  });
-  const nextCursor = items.length > limit ? items[limit - 1]?.startTime ?? null : null;
-  const result = items.slice(0, limit);
+  // "Going" and a seat stay stored after a block with the host, a cancellation or a new age limit: the event page decides.
+  items.sort((a, b) => byPlace({ at: a.startTime, id: a.eventId }, { at: b.startTime, id: b.eventId }));
+  const attended = new Map([...rsvpRows, ...attendeeRows].map((r: any) => [startOf(r).id, { ...(r.event ?? r), id: startOf(r).id }])), page: any[] = [];
+  for (let from = 0; !unread && page.length <= limit && from < items.length; from += round) {
+    const some = items.slice(from, from + round), open = await eventsOpenToReader(sc, some.filter((item) => !item.isHosted).map((item) => attended.get(item.eventId)), viewerId);
+    const shown = new Set(open?.map((ev: any) => ev.id)); unread = !open;
+    page.push(...some.filter((item) => item.isHosted || shown.has(item.eventId)));
+  }
+  if (unread) { sendError(res, "degraded_unavailable", "We could not check which events you can see. Please try again."); return; }
+  const nextCursor = page.length > limit ? cursorAfter(page[limit - 1].startTime, page[limit - 1].eventId) : null;
+  const result = page.slice(0, limit);
   res.status(200).json({ items: result, nextCursor });
 });
 
@@ -500,14 +487,9 @@ router.get("/users/:username/circles", async (req, res) => {
 
   let query = sc
     .from("circle_memberships")
-    .select("user_id, created_at, owner:profiles!circle_memberships_user_id_fkey(id, handle, username, display_name, name, avatar_url)")
-    .eq("other_id", target.id)
-    .order("created_at", { ascending: false })
-    .limit(limit + 1);
-
-  if (cursor) {
-    query = query.lt("created_at", cursor);
-  }
+    .select("user_id, created_at, owner:profiles!circle_memberships_user_id_fkey(id, handle, username, display_name, name, avatar_url, is_private)")
+    .eq("other_id", target.id);
+  query = tabPage(query, cursor, { by: "created_at", id: "user_id", sealed: true }).limit(limit + 1);
 
   const { data, error } = await query;
   if (error) {
@@ -520,10 +502,10 @@ router.get("/users/:username/circles", async (req, res) => {
     return;
   }
 
-  const rows = data ?? []; const blockedOwners = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(); if (!blockedOwners) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; }
+  const rows = data ?? []; const blockedOwners = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(); if (!blockedOwners) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; } const standing = await withoutBlockedMembers<any>(sc, { memberId: target.id }, Promise.resolve({ data: rows.slice(0, limit), error: null })); if (standing.error) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; }
   // Universal display-name rule: circle owners show @handle unless opted in.
-  const allowedOwnerNames = await nameVisibilitySet(sc, rows.map((r: any) => r.user_id));
-  const items = rows.slice(0, limit).filter((r: any) => !blockedOwners.has(r.user_id as string)).map((r: any) => {
+  const allowedOwnerNames = await nameVisibilitySet(sc, rows.map((r: any) => r.user_id)); const quiet = guard.isOwner ? new Set<string>() : await keepCirclesToThemselves(sc, viewerId, standing.data as any[]); if (!quiet) { sendError(res, "degraded_unavailable", "Privacy settings could not be read"); return; }
+  const items = (standing.data as any[]).filter((r: any) => !blockedOwners.has(r.user_id as string) && !quiet.has(r.user_id as string)).map((r: any) => {
     const owner = r.owner ?? {};
     const nameOk = r.user_id === viewerId || allowedOwnerNames.has(r.user_id as string);
     return {
@@ -534,9 +516,42 @@ router.get("/users/:username/circles", async (req, res) => {
       joinedAt: r.created_at,
     };
   });
-  const nextCursor = rows.length > limit ? rows[limit - 1]?.created_at ?? null : null;
+  const nextCursor = nextTabCursor(rows, limit, { by: "created_at", id: "user_id", sealed: true }); // the last one read may be left out above
 
   res.status(200).json({ items, nextCursor });
 });
+
+/** How many of the host's events are read at once, at least: a small page is not a reason for many reads. */
+const HOSTED_PER_READ = 50;
+/** How many of the events somebody goes to are read, the latest answers first. The database gives no more at once. */
+const ATTENDED_AT_MOST = 1000;
+
+/**
+ * Of these public events, those whose page opens to the reader; null when that could not be read. Somebody who is not
+ * signed in sees what is on and has no limit, because nobody can say that they meet one.
+ */
+async function eventsOpenToReader(sc: any, events: any[], viewerId: string | null): Promise<any[] | null> {
+  if (viewerId) return eventsStillOpenTo(sc, events, viewerId);
+  return events.filter((ev) => ev.host_id !== null && !["draft", "cancelled", "archived"].includes(ev.state) && !ev.verified_only // without a host it is open to nobody new
+    && [ev.trust_score_min, ev.age_min, ev.age_max].every((limit) => limit == null));
+}
+
+/**
+ * The owners of these circles whom somebody else's tab does not name: their account is private or not in use, or they
+ * keep their friends to themselves, as their own page does. Null when that could not be read.
+ */
+async function keepCirclesToThemselves(sc: any, viewerId: string | null, rows: any[]): Promise<Set<string> | null> {
+  const owners = [...new Set(rows.map((r) => r.user_id as string))].filter((id) => id !== viewerId);
+  if (!owners.length) return new Set();
+  const [refused, settings] = await Promise.all([
+    refusedOwners(sc, viewerId, owners, undefined, "profile/circles"),
+    sc.from("profile_privacy_settings").select("user_id, show_friends, profile_visibility").in("user_id", owners),
+  ]);
+  if (settings.error || !Array.isArray(settings.data)) return null;
+  const quiet = new Set<string>([...refused.keys(), ...rows.filter((r) => r.owner?.is_private === true).map((r) => r.user_id as string)]);
+  for (const s of settings.data as any[]) if (s.show_friends === false || s.profile_visibility === "private") quiet.add(s.user_id);
+  if (viewerId) quiet.delete(viewerId);
+  return quiet;
+}
 
 export default router;

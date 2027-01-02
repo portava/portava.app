@@ -158,3 +158,13 @@ export function recommendationIdFor(c: ExposureCoordinates): string {
   ]);
   return createHash("sha256").update(canonical).digest("base64url").slice(0, 22);
 }
+
+/** A public Buddy profile and its account have distinct ids. Bind both without
+ * returning the internal account id to the rail. Other cards use one id. */
+export function livePulseExposureId(userId: string, sessionId: string, servedAt: string, position: number,
+    canonicalId: string, displayId: string): string {
+  return recommendationIdFor({
+    userId, sessionId, servedAt, position, surface: 'live_pulse',
+    itemId: JSON.stringify([canonicalId, displayId]),
+  });
+}

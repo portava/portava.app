@@ -93,6 +93,13 @@ const ACTOR_KEYS = new Set(["viewer_id", "viewerId", "user_id", "userId", "actor
 
 const MAX_DEPTH = 8;
 
+// Older clients can bypass the app's scrubber. Mirror the nine kinds in
+// intentModel.ts and retain the two historical Compass dimensions.
+const MAP_INTENTS = new Set(["bored", "eat", "party", "explore", "meet_people", "date_night", "chill",
+  "local", "surprise_me", "food_now", "nightlife"]);
+const TEXT_KEYS = new Set(["intenttext", "text", "rawtext", "freetext", "query", "search", "searchquery", "searchtext",
+  "querytext", "input", "message", "note", "notes", "caption", "comment", "description", "body"]);
+
 /**
  * True when any key at any depth contains a disallowed fragment. Also inspects
  * array elements, so a coordinate hidden inside a list is still caught.
@@ -105,6 +112,8 @@ export function containsDisallowedKey(value: unknown, depth = 0): boolean {
   if (value === null || typeof value !== "object") return false;
   for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
     const lower = key.toLowerCase();
+    if (TEXT_KEYS.has(lower.replace(/[_-]/g, ""))) return true;
+    if (lower === "intent" && (typeof v !== "string" || !MAP_INTENTS.has(v))) return true;
     if (DISALLOWED_KEY_FRAGMENTS.some((frag) => lower.includes(frag))) return true;
     if (containsDisallowedKey(v, depth + 1)) return true;
   }

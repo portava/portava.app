@@ -59,11 +59,12 @@ import {
 } from "./shareables.js";
 import type { TelegraphAction, TelegraphObjectType } from "./vocabulary.js";
 import { coalescingClient, type CoalescingStats } from "./coalescedReads.js";
-import { decodeObjectReference } from './objectReference.js';
+import { decodeObjectReference } from './objectReference.js'; import { CANCELLATION_TERMS } from "../../lib/rentBuddyBookingStatus.js";
 
 // ── the registry ─────────────────────────────────────────────────────────────
 
 export const SHARED_CARD_KINDS = [
+  "live_reference",
   "discovery_card",
   "post_card",
   "compass_card",
@@ -91,7 +92,7 @@ export interface SharedCardSpec {
   /** The live form, in this card's legacy shape, drawn ONLY from the server's projection. */
   readonly liveFields: (p: TelegraphShareProjection, status: string) => Body;
   /** Why this card exists and who writes it — the registry is read by people too. */
-  readonly note: string; /** Fix round 1: when set, the NON-live form is this plain sentence, not JSON — for kinds an installed client prints as a plain pill or bubble (never as an actionable card), so an older build shows words instead of the withheld JSON. Names nothing from the source. */ readonly withheldLabel?: string; /** T409 (wave 5): when set, EVERY form a reader serves (live, unavailable, withheld) is this fixed sentence — for a kind an installed client prints as a plain bubble in every state, so it never prints JSON; the truth rides beside it as `card`. Names nothing from the source. */ readonly textForm?: string;
+  readonly note: string; /** Fix round 1: when set, the NON-live form is this plain sentence, not JSON — for kinds an installed client prints as a plain pill or bubble (never as an actionable card), so an older build shows words instead of the withheld JSON. Names nothing from the source. */ readonly withheldLabel?: string; /** T409 (wave 5): when set, EVERY form a reader serves (live, unavailable, withheld) is this fixed sentence — for a kind an installed client prints as a plain bubble in every state, so it never prints JSON; the truth rides beside it as `card`. Names nothing from the source. */ readonly textForm?: string; /** The body of a card whose source was called off, or null while it was not. A sentence, not JSON: installed apps draw a meetup's JSON as "Confirmed" with a check mark whatever its status. The app draws its own card from `card`. */ readonly calledOffText?: (p: TelegraphShareProjection, status: string) => string | null;
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim().length > 0 && v.length <= 200 ? v.trim() : null);
@@ -154,6 +155,16 @@ export function compassCardRef(body: Body): ShareRef | null {
 const caption = ["caption"] as const;
 
 export const SHARED_CARD_REGISTRY: Readonly<Record<SharedCardKind, SharedCardSpec>> = {
+  live_reference: {
+    msgTypes: ["card"],
+    subtypes: ["live_reference"],
+    refOf: () => null,
+    referenceFields: [],
+    senderFields: [],
+    liveFields: () => ({}),
+    textForm: "Shared a live update.",
+    note: "The message ID opens the authorized live-reference reader. Stored claims, notes and names stay out of ordinary messages and search.",
+  },
   discovery_card: {
     msgTypes: ["system", "text"],
     subtypes: ["discovery_card"],
@@ -233,9 +244,9 @@ export const SHARED_CARD_REGISTRY: Readonly<Record<SharedCardKind, SharedCardSpe
     // `status` is the TRANSITION this card records (it is also the row's
     // `booking_status_<x>` subtype), and the two sentences are fixed server
     // copy — none of the three is read from the booking. `currentStatus` is.
-    referenceFields: ["booking_id", "status", "cancellation_policy", "safety_reminder"],
+    referenceFields: ["booking_id", "status", "safety_reminder"], // the terms are the current ones: cards written before OD-PAY-5 hold the text of a fee
     senderFields: [],
-    liveFields: (p, status) => ({ title: p.title, date: p.subtitle, currentStatus: status }),
+    liveFields: (p, status) => ({ cancellation_policy: CANCELLATION_TERMS, title: p.title, date: p.subtitle, currentStatus: status }),
     note: "Server-authored by emitBookingCard on each status transition; carried date, time, duration, city, category and total.", withheldLabel: "A booking update that can’t be shown right now.",
   },
   meetup_card: {
@@ -245,12 +256,12 @@ export const SHARED_CARD_REGISTRY: Readonly<Record<SharedCardKind, SharedCardSpe
     referenceFields: ["type", "meetupId"],
     senderFields: [],
     liveFields: (p) => ({ title: p.title, ...(p.subtitle ? { where: p.subtitle } : {}) }),
-    note: "Client-authored meetup card (and its confirmed/cancelled notices); carried title, place, time block, date and names.", withheldLabel: "A shared meetup that can’t be shown right now.",
+    note: "Client-authored meetup card (and its confirmed/cancelled notices); carried title, place, time block, date and names.", withheldLabel: "A shared meetup that can’t be shown right now.", calledOffText: (p, status) => (status === "cancelled" ? `The meetup “${p.title}” was cancelled.` : null),
   },
   circle_status_card: {
     msgTypes: ["circle_status_card"],
     subtypes: null,
-    // No reference: routes/circle.ts writes `{subtype, venueLabel?, approxArea?}`
+    // No reference: routes/circle.ts writes `{subtype}` (older rows: also `venueLabel`, `approxArea`)
     // and nothing that names the meeting point. Until a card carries one, its
     // labels cannot be re-checked — and every thread member, Circle member or
     // not, was served them.
@@ -365,7 +376,7 @@ function pick(body: Body | null, fields: readonly string[]): Body {
 export function servedCardBody(kind: SharedCardKind, body: Body | null, truth: SharedCardTruth): string {
   const spec = SHARED_CARD_REGISTRY[kind];
   const kept = { ...pick(body, spec.referenceFields), ...pick(body, spec.senderFields), cardSchemaVersion: 1 };
-  if (spec.textForm !== undefined) return spec.textForm; /* T409 (wave 5) */ if (truth.state === "live") return JSON.stringify({ ...kept, ...spec.liveFields(truth.projection, truth.status) });
+  if (spec.textForm !== undefined) return spec.textForm; /* T409 (wave 5) */ if (truth.state === "live") return spec.calledOffText?.(truth.projection, truth.status) ?? JSON.stringify({ ...kept, ...spec.liveFields(truth.projection, truth.status) });
   return spec.withheldLabel ?? JSON.stringify({ ...kept, withheld: true }); // fix round 1: a plain neutral sentence where an installed client would otherwise print the withheld JSON
 }
 

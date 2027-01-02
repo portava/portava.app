@@ -59,7 +59,7 @@ import {
 import type { TripPlanItem } from '../../../types/models.ts';
 import type { BookmarkedPlace } from '../../../services/discoveryBookmarks.ts';
 import type { CrewMemberCard, CrewStatusLabel } from '../crew/tripCrewLocation.ts';
-import { presenceFreshnessState, presenceIsCurrent, presenceLine } from '../crew/presence.ts';
+import { presenceFreshnessState, presenceIsCurrent, presenceLine } from '../crew/presence.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 import type { FullRoutePlan } from '../../../services/routePlan.ts';
 import type { SafeReturnSession } from '../../../services/safeReturn.ts';
 import type { CompassRecommendation } from '../../../services/compass.ts';
@@ -138,14 +138,14 @@ export function composeCrewPositions(
   for (const c of crew ?? []) {
     if (c.ghostMode) continue;
     if (HIDDEN_CREW_STATUSES.has(c.statusLabel)) continue;
-    if (!c.liveShareActive) continue;
+    if (!c.liveShareActive || !(Date.parse(c.liveShareExpiresAt ?? '') > now)) continue;
     const lat = c.exactCoords?.lat;
     const lng = c.exactCoords?.lng;
     if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
     if (!presenceIsCurrent(c)) continue;
     const member: TripCrewMember = {
       id: c.userId,
-      displayName: c.name ?? c.handle ?? 'Crew member',
+      displayName: primaryIdentityText(c, 'Crew member'),
       lat,
       lng,
       privacyClass: 'precise_temporary',

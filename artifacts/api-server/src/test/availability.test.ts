@@ -16,6 +16,7 @@
  *
  * Run: node --import tsx/esm --test src/test/availability.test.ts
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -34,7 +35,7 @@ const CIRCLE_ID = "00000000-0000-0000-0000-000000000002";
 
 interface AvailRow { user_id: string; weekly_days: Record<string, string[]>; open_to_meet: boolean; strict_mode?: boolean; updated_at?: string }
 interface QuickRow { user_id: string; status: string; expires_at: string | null; updated_at?: string }
-interface TripMember { trip_id: string; user_id: string; role: string }
+interface TripMember { trip_id: string; user_id: string; role: string; status?: string }
 interface CircleMember { user_id: string; other_id: string }
 interface Profile { id: string; handle: string; name: string; avatar_url: string | null }
 
@@ -188,7 +189,7 @@ async function get(port: number, path: string, token?: string) {
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function patch(port: number, path: string, token: string, body: unknown) {
@@ -197,7 +198,7 @@ async function patch(port: number, path: string, token: string, body: unknown) {
     headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -249,7 +250,7 @@ describe("GET /api/me/availability", () => {
     try {
       const r = await get(s.port, "/api/me/availability", "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.quickStatus?.status, "free_now");
+      assert.equal(jsonObject(r.body.quickStatus).status, "free_now");
     } finally { await s.close(); }
   });
 });
@@ -394,7 +395,7 @@ describe("PATCH /api/trips/:tripId/availability", () => {
 
   it("rejects missing openDays", async () => {
     const state = baseState();
-    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" });
     const s = await startServer(state);
     try {
       const r = await patch(s.port, `/api/trips/${TRIP_ID}/availability`, "alice-tok", {});
@@ -404,7 +405,7 @@ describe("PATCH /api/trips/:tripId/availability", () => {
 
   it("rejects invalid date key", async () => {
     const state = baseState();
-    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" });
     const s = await startServer(state);
     try {
       const r = await patch(s.port, `/api/trips/${TRIP_ID}/availability`, "alice-tok", { openDays: { "not-a-date": ["morning"] } });
@@ -414,7 +415,7 @@ describe("PATCH /api/trips/:tripId/availability", () => {
 
   it("stores trip-scoped open days and returns them", async () => {
     const state = baseState();
-    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" });
     const s = await startServer(state);
     try {
       const r = await patch(s.port, `/api/trips/${TRIP_ID}/availability`, "alice-tok", {
@@ -482,8 +483,8 @@ describe("GET /api/trips/:tripId/availability", () => {
   it("returns member availability for accepted trip member", async () => {
     const state = baseState();
     state.trip_members.push(
-      { trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" },
-      { trip_id: TRIP_ID, user_id: BOB_ID,   role: "member" },
+      { trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" },
+      { trip_id: TRIP_ID, user_id: BOB_ID,   role: "member", status: "accepted" },
     );
     state.user_availability.push({
       user_id: ALICE_ID, weekly_days: { mon: ["evening"] }, open_to_meet: true,
@@ -494,8 +495,8 @@ describe("GET /api/trips/:tripId/availability", () => {
       assert.equal(r.status, 200);
       assert.ok(Array.isArray(r.body.members));
       assert.equal(r.body.tripId, TRIP_ID);
-      assert.ok(r.body.members.length >= 1);
-      const alice = r.body.members.find((m: any) => m.userId === ALICE_ID);
+      assert.ok(jsonRows(r.body.members).length >= 1);
+      const alice = jsonRows(r.body.members).find((m: any) => m.userId === ALICE_ID);
       assert.ok(alice, "alice should be in members");
       assert.deepEqual(alice.weeklyDays, { mon: ["evening"] });
     } finally { await s.close(); }
@@ -504,13 +505,13 @@ describe("GET /api/trips/:tripId/availability", () => {
   it("excludes invited (not yet accepted) members", async () => {
     const state = baseState();
     // alice is owner; bob is only invited (not a full member)
-    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner" });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "owner", status: "accepted" });
     const s = await startServer(state);
     try {
       const r = await get(s.port, `/api/trips/${TRIP_ID}/availability`, "alice-tok");
       assert.equal(r.status, 200);
-      assert.equal(r.body.members.length, 1);
-      assert.equal(r.body.members[0].userId, ALICE_ID);
+      assert.equal(jsonRows(r.body.members).length, 1);
+      assert.equal(jsonRows(r.body.members)[0].userId, ALICE_ID);
     } finally { await s.close(); }
   });
 });

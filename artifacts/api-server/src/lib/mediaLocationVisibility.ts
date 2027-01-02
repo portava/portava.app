@@ -28,12 +28,13 @@
  *     the STRICTER of (its own tier, the gem's ceiling). If the gem status
  *     could not be DETERMINED (e.g. the lookup threw), we coarsen anyway.
  *
- * PURE. loadRestrictiveGems is the only function that touches the DB; every
+ * PURE. loadRestrictiveGems and loadGemPlaceContext alone touch the DB; every
  * decision function is pure and unit-testable against literal inputs — the same
  * shape lib/protectedLocations.ts uses for the map. The coarse-coordinate
  * grid-snap mirrors lib/mapTravelers.coarsenPosition (deterministic per seed,
  * raw coordinate unrecoverable).
  */
+import { afterKey, readWhole } from "./feedReads.js"; import { inRadiusBox, type RadiusBox } from "../services/hiddenGems/radiusBox.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 // ── LocationVisibility tiers (§33, mirrors migration 2250 CHECK) ───────────────
@@ -400,8 +401,8 @@ export type PostLocationPrivacyMode = (typeof POST_LOCATION_PRIVACY_MODES)[numbe
  * has always applied — rather than inventing a second owner-privacy policy:
  *
  *   • mapPublicPost nulls `location_name` (the venue) and keeps city/country for
- *     hidden / city_only / trusted_circle_only, and for a delayed mode until the
- *     post is published. In tier terms that disclosure boundary IS 'city'.
+ *     city_only / trusted_circle_only, and for a delayed mode until the post is
+ *     published: that boundary IS 'city'. Of `hidden` it keeps nothing: 'hidden'.
  *   • 'none' (and an absent mode) redacts nothing → no constraint.
  *
  * `mediaPrivacyModeParity` in the test suite asserts the two stay in lockstep,
@@ -415,7 +416,7 @@ export function locationPrivacyModeToCeiling(
 ): LocationVisibilityTier | null {
   if (mode == null || mode === "" || mode === "none") return null; if (mode === "neighborhood_only") return "neighborhood"; // §34 "Show neighborhood only" (3350, census-media §36): the owner's explicit tier between city and place. Not delayed, so it binds from creation; like every restrictive mode it withholds the venue and, through resolveMediaPlaceDisclosure, the canonical place id.
   switch (mode) {
-    case "hidden":
+    case "hidden": return "hidden"; // nothing of the place (owner decision 2026-12-26)
     case "city_only":
     case "trusted_circle_only":
       return "city";
@@ -509,31 +510,31 @@ export const RESTRICTIVE_GEM_SENSITIVITIES: readonly string[] = [
 /** Gem statuses that still count as live enough to protect a location. */
 const LIVE_GEM_STATUSES: readonly string[] = ["active", "pending", "hidden"];
 
-/** ~300 m — a protected/reveal gem within this of the disclosed point matches. */
-const EXACT_MATCH_RADIUS_M = 300;
-/** ~1500 m — an approximate gem's centroid within this of the point matches. */
-const APPROX_MATCH_RADIUS_M = 1500;
+/*
+ * "Near a gem" is decided by a FIXED GRID, never by a distance (chat 08, CX3).
+ *
+ * A traveler writes the coordinates of their own memory or post, and a second
+ * account sees whether they come back coarsened. So every item is a question
+ * the author may ask as often as they like. With a circle round the stored
+ * point, about 200 yes/no answers gave a protected gem's point to the metre.
+ *
+ * Now an item is near when it lies in the gem's cell or one of the eight round
+ * it. The answer depends on the gem's CELL (about 2.2 km) and on nothing finer,
+ * so positions give the cell, however many are asked. A cell is wider
+ * than the old circles (300 m, and 1500 m round an approximate gem's centre),
+ * so whatever they protected is still protected: across a cell edge, at the
+ * 180th meridian and at the poles. The price is that more items near such a
+ * gem are coarsened. The grid itself is `inGemCells`, at the foot of this file.
+ *
+ * A PLACE is asked about by its registered position, not by its link to a gem: the
+ * linked place would be the only one of its cell to lose its name (`gemCeilingAtPlace`).
+ */
 
-function haversineMeters(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-): number {
-  const R = 6371000;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
-}
 
 /**
  * PURE. Compute the strictest gem ceiling that applies to a media item, cross-
- * referencing BOTH the gem↔place linkage (canonical_place_id) AND coordinate
- * proximity (so a post that sits on a protected gem's coordinates is caught even
+ * referencing BOTH the gem↔place linkage (canonical_place_id) AND the gem's grid
+ * cells (so a post that sits on a protected gem's coordinates is caught even
  * when it never resolved to the gem's canonical place).
  *
  * Returns the coarsest (strictest) ceiling among all matching gems, or null when
@@ -543,7 +544,7 @@ export function gemCeilingForItem(
   gems: readonly RestrictiveGem[],
   item: { placeId?: string | null; lat?: number | null; lng?: number | null },
 ): LocationVisibilityTier | null {
-  const placeId = item.placeId ?? null;
+  const placeId = canonicalGemPlaceId(item.placeId ?? null);
   const lat = typeof item.lat === "number" && Number.isFinite(item.lat) ? item.lat : null;
   const lng = typeof item.lng === "number" && Number.isFinite(item.lng) ? item.lng : null;
 
@@ -558,21 +559,21 @@ export function gemCeilingForItem(
     if (ceiling == null) continue; // public gem — no constraint
 
     // 1) Same canonical place → always applies.
-    if (placeId != null && g.canonical_place_id != null && g.canonical_place_id === placeId) {
+    if (placeId != null && g.canonical_place_id != null && canonicalGemPlaceId(g.canonical_place_id) === placeId) {
       tighten(ceiling);
       continue;
     }
 
-    // 2) Coordinate proximity → applies when the point we would disclose sits
-    //    on top of the gem. Uses the gem's exact coords for protected/reveal
-    //    and its approx centroid for approximate.
+    // 2) Same grid cell, or one of the eight round it → applies. Uses the gem's
+    //    exact point for protected/reveal and its approx centroid for
+    //    approximate; a gem that has only the other one is compared by that
+    //    (the app stores no centroid for an approximate gem).
     if (lat == null || lng == null) continue;
-    const isApprox = g.sensitivity_level === "approximate";
-    const gLat = isApprox ? g.approx_latitude : g.latitude;
-    const gLng = isApprox ? g.approx_longitude : g.longitude;
-    if (gLat == null || gLng == null) continue;
-    const radius = isApprox ? APPROX_MATCH_RADIUS_M : EXACT_MATCH_RADIUS_M;
-    if (haversineMeters(lat, lng, gLat, gLng) <= radius) {
+    const exact = { lat: g.latitude, lng: g.longitude };
+    const centroid = { lat: g.approx_latitude, lng: g.approx_longitude };
+    const at = (g.sensitivity_level === "approximate" ? [centroid, exact] : [exact, centroid])
+      .find((p) => p.lat != null && p.lng != null);
+    if (at && inGemCells(at.lat!, at.lng!, lat, lng)) {
       tighten(ceiling);
     }
   }
@@ -581,7 +582,16 @@ export function gemCeilingForItem(
 }
 
 const RESTRICTIVE_GEM_COLUMNS =
-  "canonical_place_id, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude";
+  "id, canonical_place_id, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude";
+
+// Historical Gem links are text. Match both UUID spellings accepted by migration 4258.
+function canonicalGemPlaceId(value: string | null): string | null {
+  if (!value) return null;
+  if (/^[0-9a-f]{32}$/i.test(value)) {
+    return [value.slice(0, 8), value.slice(8, 12), value.slice(12, 16), value.slice(16, 20), value.slice(20)].join("-").toLowerCase();
+  }
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : value;
+}
 
 /**
  * Load restrictive (non-public) live gems that could constrain any of the given
@@ -600,7 +610,7 @@ const RESTRICTIVE_GEM_COLUMNS =
  */
 export async function loadRestrictiveGems(
   db: SupabaseClient,
-  args: { placeIds?: (string | null | undefined)[]; cities?: (string | null | undefined)[] },
+  args: { placeIds?: (string | null | undefined)[]; cities?: (string | null | undefined)[]; points?: readonly GemPoint[] },
 ): Promise<RestrictiveGem[]> {
   const placeIds = Array.from(
     new Set((args.placeIds ?? []).filter((v): v is string => typeof v === "string" && v.length > 0)),
@@ -608,26 +618,44 @@ export async function loadRestrictiveGems(
   const cities = Array.from(
     new Set((args.cities ?? []).filter((v): v is string => typeof v === "string" && v.length > 0)),
   );
-  if (placeIds.length === 0 && cities.length === 0) return [];
-
-  const base = () =>
-    db
-      .from("hidden_gems")
-      .select(RESTRICTIVE_GEM_COLUMNS)
+  const areas = gemAreas(args.points ?? []); // whole areas, at most GEM_AREAS_PER_READ of them in one read
+  if (placeIds.length === 0 && cities.length === 0 && areas.length === 0) return [];
+  const read = (column: "city" | "roam_gem_place_key" | "point" | null, keys: string[], near: RadiusBox[] = []) => {
+    const base = () => {
+      const query = db.from("hidden_gems").select(RESTRICTIVE_GEM_COLUMNS, { count: "exact" })
       .in("status", LIVE_GEM_STATUSES as string[])
       .in("sensitivity_level", RESTRICTIVE_GEM_SENSITIVITIES as string[]);
-
-  const queries: Promise<{ data: any; error: any }>[] = [];
-  if (placeIds.length > 0) queries.push(Promise.resolve(base().in("canonical_place_id", placeIds)));
-  if (cities.length > 0) queries.push(Promise.resolve(base().in("city", cities)));
+      if (column === "city") return query.in("city", keys); if (column === "point") return query.or(inGemAreas(near));
+      return column ? query.in("roam_gem_place_key", keys) : query.not("canonical_place_id", "is", null);
+    };
+    return readWhole<RestrictiveGem & { id: string }>(
+      (after, size) => afterKey(base().order("id").limit(size), "id", after),
+      row => row.id, { first: base },
+    );
+  };
+  const queries = [];
+  async function readPlaceMatches() {
+    const indexed = await read("roam_gem_place_key", placeIds);
+    if (indexed.ok || !["42703", "PGRST204", "SCHEMA_MISSING"].includes(indexed.error.code ?? "") ||
+        (indexed.error.code !== "SCHEMA_MISSING" && !/\broam_gem_place_key\b/.test(indexed.error.message))) return indexed;
+    // A raw text IN would miss mixed-case and compact UUIDs. Read the restrictive,
+    // linked rows by key. A failed or truncated page keeps the whole batch closed.
+    const rows = await read(null, []);
+    if (!rows.ok) return rows;
+    const wanted = new Set(placeIds.map(canonicalGemPlaceId));
+    return { ok: true as const, value: rows.value.filter(row => wanted.has(canonicalGemPlaceId(row.canonical_place_id))) };
+  }
+  if (placeIds.length) queries.push(readPlaceMatches());
+  if (cities.length) queries.push(read("city", cities)); for (let i = 0; i < areas.length; i += GEM_AREAS_PER_READ) queries.push(read("point", [], areas.slice(i, i + GEM_AREAS_PER_READ)));
 
   const results = await Promise.all(queries);
   const merged = new Map<string, RestrictiveGem>();
-  for (const { data, error } of results) {
-    if (error) throw new Error(`loadRestrictiveGems failed: ${error.message ?? "unknown"}`);
-    for (const g of (data as RestrictiveGem[] | null) ?? []) {
-      const key = `${g.canonical_place_id ?? ""}|${g.sensitivity_level}|${g.latitude ?? ""}|${g.longitude ?? ""}|${g.approx_latitude ?? ""}|${g.approx_longitude ?? ""}`;
-      if (!merged.has(key)) merged.set(key, g);
+  for (const result of results) {
+    if (!result.ok) throw new Error(`loadRestrictiveGems failed: ${result.error.message}`);
+    for (const g of result.value) {
+      const placeId = canonicalGemPlaceId(g.canonical_place_id);
+      const key = `${placeId ?? ""}|${g.sensitivity_level}|${g.latitude ?? ""}|${g.longitude ?? ""}|${g.approx_latitude ?? ""}|${g.approx_longitude ?? ""}`;
+      if (!merged.has(key)) merged.set(key, { ...g, canonical_place_id: placeId });
     }
   }
   return Array.from(merged.values());
@@ -659,4 +687,149 @@ export function locationDisclosureExpired(expiresAt: string | null | undefined, 
   const t = Date.parse(expiresAt);
   if (!Number.isFinite(t)) return true;
   return t <= nowMs;
+}
+
+// ── The grid that decides "near a gem" (chat 08, CX3) ───────────────────────
+// Appended at the tail for the same reason; `gemCeilingForItem` calls it.
+
+/** Cell height, and cell width as a distance: ~2.2 km, the module's neighbourhood precision. */
+const GEM_CELL_DEG = AREA_GRID_DEG;
+const GEM_CELL_ROWS = Math.round(180 / GEM_CELL_DEG);
+
+function gemCellRow(lat: number): number {
+  return Math.min(GEM_CELL_ROWS - 1, Math.max(0, Math.floor((lat + 90) / GEM_CELL_DEG)));
+}
+
+/**
+ * How many cells go round the globe for a gem in this row. Meridians meet at
+ * the poles, so a fixed 0.02 degrees would be narrower than 300 m beyond 82
+ * degrees north or south. The count therefore shrinks with latitude, taken at
+ * the most polar edge of the three rows that are compared; at a pole it is one.
+ */
+function gemCellColumns(row: number): number {
+  const mostPolar = Math.min(90, Math.max(Math.abs((row - 1) * GEM_CELL_DEG - 90), Math.abs((row + 2) * GEM_CELL_DEG - 90)));
+  return Math.max(1, Math.floor((360 / GEM_CELL_DEG) * Math.cos((mostPolar * Math.PI) / 180)));
+}
+
+/** -180 and 180 are one meridian, and any turn past them is the same place. */
+function gemCellColumn(lng: number, columns: number): number {
+  const turn = (lng + 180) / 360;
+  return Math.min(columns - 1, Math.floor((turn - Math.floor(turn)) * columns));
+}
+
+/** Is the item in the gem's cell or one of its eight neighbours? Everything about the gem comes from its cell. */
+function inGemCells(gemLat: number, gemLng: number, lat: number, lng: number): boolean {
+  const row = gemCellRow(gemLat);
+  if (Math.abs(gemCellRow(lat) - row) > 1) return false;
+  const columns = gemCellColumns(row); // of the GEM's row, for both, so that the columns line up
+  const apart = Math.abs(gemCellColumn(lng, columns) - gemCellColumn(gemLng, columns));
+  return Math.min(apart, columns - apart) <= 1; // the first and the last column are neighbours
+}
+
+// ── The place of an item, by its registered position ──────
+
+/** A position as it is stored: a missing or unusable half makes it no position. */
+export interface GemPoint { lat: number | null | undefined; lng: number | null | undefined }
+
+/** What an item says about where it is. Its city's name is not asked: the author writes that. */
+export interface GemPlaceItem { placeId?: string | null; lat?: number | null; lng?: number | null }
+
+/** The gems that can constrain a batch of items, and where its canonical places are. For this server only: neither may be served. */
+export interface GemPlaceContext {
+  gems: RestrictiveGem[];
+  /** By canonical id. A place without coordinates, or one that is not registered, is absent. */
+  places?: ReadonlyMap<string, { lat: number; lng: number }>;
+}
+
+const GEM_AREAS_PER_READ = 10;
+const PLACES_PER_READ = 100;
+/** Positions this close together are asked about as one area. */
+const GEM_AREA_TILE_DEG = 0.5;
+const PLACE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function usablePoint(p: GemPoint): { lat: number; lng: number } | null {
+  const lat = p.lat == null ? NaN : Number(p.lat);
+  const lng = p.lng == null ? NaN : Number(p.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
+/**
+ * The areas a gem has to lie in to be near one of these points (`inGemAreas`
+ * asks for them). Never smaller than the nine cells `inGemCells` compares; which gem
+ * is near is decided there. Neighbouring points share an area, so a page about
+ * one town is one condition and not one for each row.
+ */
+function gemAreas(points: readonly GemPoint[]): RadiusBox[] {
+  const areas = new Map<string, RadiusBox>();
+  for (const raw of points) {
+    const p = usablePoint(raw);
+    if (!p) continue;
+    const row = gemCellRow(p.lat);
+    const width = 360 / Math.min(...[row - 1, row, row + 1].map((r) => gemCellColumns(Math.min(GEM_CELL_ROWS - 1, Math.max(0, r)))));
+    const turned = ((((p.lng + 180) % 360) + 360) % 360) - 180;
+    const [up, aside] = [2 * GEM_CELL_DEG + 1e-5, 2 * width + 1e-5]; // the cell and its neighbour, and what rounding could take off
+    const [west, east] = [turned - aside, turned + aside].map((lng) => Number(lng.toFixed(5))) as [number, number];
+    const box: RadiusBox = {
+      minLat: Number((p.lat - up).toFixed(5)), maxLat: Number((p.lat + up).toFixed(5)),
+      lng: east - west >= 360 ? null : { west: west < -180 ? west + 360 : west, east: east > 180 ? east - 360 : east },
+    };
+    const tile = `${Math.floor(p.lat / GEM_AREA_TILE_DEG)}|${box.lng && box.lng.west <= box.lng.east ? Math.floor(turned / GEM_AREA_TILE_DEG) : box.lng ? "line" : "round"}`;
+    const known = areas.get(tile);
+    if (known) {
+      box.minLat = Math.min(box.minLat, known.minLat);
+      box.maxLat = Math.max(box.maxLat, known.maxLat);
+      // Within one tile both cross the date line or neither does, so either way the wider edge is the further one.
+      if (box.lng && known.lng) box.lng = { west: Math.min(box.lng.west, known.lng.west), east: Math.max(box.lng.east, known.lng.east) };
+    }
+    areas.set(tile, box);
+  }
+  return [...areas.values()];
+}
+
+const inGemAreas = (areas: readonly RadiusBox[]): string => // as one PostgREST filter: a gem with either point in one of them
+  areas.map((box) => `and(${inRadiusBox(box, "latitude", "longitude")}),and(${inRadiusBox(box, "approx_latitude", "approx_longitude")})`).join(",");
+
+/**
+ * Everything `gemCeilingAtPlace` needs for a batch of items: one read of their
+ * places, then one of the gems linked to them and one of the gems around them,
+ * however many items there are (a hundred places, or ten areas, to a read).
+ *
+ * THROWS when either cannot be read: the caller MUST treat the whole batch as
+ * undetermined, as with `loadRestrictiveGems`.
+ */
+export async function loadGemPlaceContext(db: SupabaseClient, items: readonly GemPlaceItem[]): Promise<Required<GemPlaceContext>> {
+  const ids = [...new Set(items.map((i) => canonicalGemPlaceId(i.placeId ?? null)).filter((v): v is string => !!v))];
+  const known = ids.filter((id) => PLACE_ID.test(id)); // the column is a uuid: any other text would refuse the whole read
+  const chunks: string[][] = [];
+  for (let i = 0; i < known.length; i += PLACES_PER_READ) chunks.push(known.slice(i, i + PLACES_PER_READ));
+  const places = new Map<string, { lat: number; lng: number }>();
+  for (const { data, error } of await Promise.all(chunks.map((chunk) => db.from("places").select("id, latitude, longitude").in("id", chunk)))) {
+    if (error) throw new Error(`loadGemPlaceContext: places unreadable: ${error.message}`);
+    if (!Array.isArray(data)) throw new Error("loadGemPlaceContext: places answered without rows");
+    for (const row of data as Array<{ id: string; latitude: number | null; longitude: number | null }>) {
+      const at = usablePoint({ lat: row.latitude, lng: row.longitude });
+      if (at) places.set(canonicalGemPlaceId(row.id)!, at);
+    }
+  }
+  const own = items.map((i): GemPoint => ({ lat: i.lat, lng: i.lng }));
+  return { gems: await loadRestrictiveGems(db, { placeIds: ids, points: [...places.values(), ...own] }), places };
+}
+
+/**
+ * PURE. The strictest gem ceiling for an item, where its place counts as the
+ * registered position of that place. So every place of the nine cells gets the
+ * same answer as the one that IS the gem, and the answer does not say which one
+ * that is. The link to a gem decides only where there is no position to compare:
+ * for a place without coordinates, and for a gem without any point.
+ */
+export function gemCeilingAtPlace(ctx: GemPlaceContext, item: GemPlaceItem): LocationVisibilityTier | null {
+  const placeId = canonicalGemPlaceId(item.placeId ?? null);
+  const at = placeId ? ctx.places?.get(placeId) : undefined;
+  if (!at) return gemCeilingForItem(ctx.gems, item);
+  const pointless = ctx.gems.filter((g) => (g.latitude == null || g.longitude == null) && (g.approx_latitude == null || g.approx_longitude == null));
+  return [
+    gemCeilingForItem(ctx.gems, at),
+    gemCeilingForItem(ctx.gems, { lat: item.lat, lng: item.lng }),
+    gemCeilingForItem(pointless, { placeId }),
+  ].reduce((a, b) => (a && b ? stricterTier(a, b) : a ?? b), null);
 }

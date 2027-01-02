@@ -8,7 +8,8 @@
  */
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, space, typography } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
 import type { ContentTranslationState } from '../hooks/useContentTranslation.ts';
 
 interface Props {
@@ -23,7 +24,7 @@ export function TranslationToggle({ tx }: Props) {
   if (loading) {
     return (
       <View style={styles.row}>
-        <ActivityIndicator size="small" color={color.faint} />
+        <ActivityIndicator size="small" color={brand.secondary} />
         <Text style={styles.labelText}> Translating…</Text>
       </View>
     );
@@ -59,17 +60,7 @@ const styles = StyleSheet.create({
     marginTop: space.xs,
     flexWrap: 'wrap',
   },
-  labelText: {
-    ...typography.caption,
-    color: color.mute,
-  },
-  separator: {
-    ...typography.caption,
-    color: color.mute,
-  },
-  toggleText: {
-    ...typography.caption,
-    color: color.deep,
-    textDecorationLine: 'underline',
-  },
+  labelText: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary },
+  separator: { fontSize: 14, lineHeight: 19, color: brand.secondary },
+  toggleText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
 });

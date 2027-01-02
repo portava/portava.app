@@ -23,8 +23,8 @@
  *
  * This module compensates per family so a single token produces a single
  * rendered size. Lucide is the reference — lucide icons in an action row keep
- * using `icon.s20` directly and are unchanged — and the two custom icons are
- * scaled up to match, then pinned inside an `icon.s20` layout box so the row
+ * using the size token directly and are unchanged — and the two custom icons are
+ * scaled up to match, then pinned inside a layout box of that size so the row
  * geometry and baseline are unaffected by the larger viewport.
  *
  * Scope note: the deeper fix is to retighten StampIcon's and PortavaShareIcon's
@@ -42,7 +42,7 @@ import { StampIcon } from '../stamps/StampIcon.tsx';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
 
 /** The canonical visible size for every icon in an action row (spec §2). */
-export const ACTION_ICON_VISIBLE = icon.s20;
+export const ACTION_ICON_VISIBLE = icon.s24;
 
 /**
  * Measured ink extent as a fraction of the nominal `size` prop, per family.
@@ -74,10 +74,10 @@ export const ACTION_SHARE_NOMINAL = ACTION_ICON_INK / ACTION_ICON_INK_RATIO.shar
 /**
  * Pins the layout box to the visible size regardless of the oversized viewport
  * inside it. The overflow is transparent SVG canvas, never glyph: at the
- * nominal sizes above the ink measures ACTION_ICON_INK (18.33px at a 20px
+ * nominal sizes above the ink measures ACTION_ICON_INK (22px at a 24px
  * token), which fits inside the box on both axes.
  */
-function ActionIconBox({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+function ActionIconBox({ children, nominal, style }: { children: React.ReactNode; nominal: number; style?: StyleProp<ViewStyle> }) {
   return (
     <View
       style={[
@@ -91,7 +91,8 @@ function ActionIconBox({ children, style }: { children: React.ReactNode; style?:
       ]}
       pointerEvents="none"
     >
-      {children}
+      {/* Its own size, unshrunk: in a browser a drawing gives way to the box around it, and would be small again. */}
+      <View style={{ width: nominal, height: nominal, flexShrink: 0 }}>{children}</View>
     </View>
   );
 }
@@ -106,7 +107,7 @@ export interface ActionStampIconProps {
 /** Stamp glyph at the canonical action-row visible size. */
 export function ActionStampIcon({ active, color, style, testID }: ActionStampIconProps) {
   return (
-    <ActionIconBox style={style}>
+    <ActionIconBox style={style} nominal={ACTION_STAMP_NOMINAL}>
       <StampIcon size={ACTION_STAMP_NOMINAL} active={active} color={color} testID={testID} />
     </ActionIconBox>
   );
@@ -121,7 +122,7 @@ export interface ActionShareIconProps {
 /** Portava share mark at the canonical action-row visible size. */
 export function ActionShareIcon({ color, style, testID }: ActionShareIconProps) {
   return (
-    <ActionIconBox style={style}>
+    <ActionIconBox style={style} nominal={ACTION_SHARE_NOMINAL}>
       <PortavaShareIcon size={ACTION_SHARE_NOMINAL} color={color} testID={testID} />
     </ActionIconBox>
   );

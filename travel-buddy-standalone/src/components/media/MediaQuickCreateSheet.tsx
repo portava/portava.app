@@ -15,10 +15,10 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
   StyleSheet,
   ScrollView,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
@@ -30,7 +30,7 @@ import {
   Gem,
   X,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
+import { color, space, shadow, avatar } from '../../theme/tokens.ts'; import { brand, corner, voice } from '../../theme/brand.ts'; import { TicketShape } from '../ui/Ticket.tsx';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx'; import { createHubRouteFor } from '../create/CreateHubSheet.tsx'; // the hub's route table — on this line so line 128 (cited) does not move
 
 // ── Entry definitions ──────────────────────────────────────────────────────────
@@ -40,7 +40,6 @@ interface QuickEntry {
   label: string;
   sublabel: string;
   icon: React.ComponentType<{ size: number; color: string; strokeWidth?: number }>;
-  iconColor: string;
   /** Own route. When unset, the Create hub's route for this id; none → "Soon". */
   route?: string;
 }
@@ -51,44 +50,38 @@ const STANDARD_ENTRIES: QuickEntry[] = [
     label: 'Post',
     sublabel: 'Share a text update, photo or moment',
     icon: PenLine,
-    iconColor: color.signal,
   },
   {
     id: 'story',
     label: 'Story',
     sublabel: 'Disappearing photo or short video',
     icon: Camera,
-    iconColor: color.warn,
   },
   {
     id: 'memory',
     label: 'Memory',
     sublabel: 'A photo gallery from your trip',
     icon: BookImage,
-    iconColor: '#8B5CF6',
   },
   {
     id: 'event',
     label: 'Event',
     sublabel: 'Invite travelers to meet up',
     icon: CalendarDays,
-    iconColor: '#0891B2',
   },
   {
     id: 'trip',
     label: 'Trip',
     sublabel: 'Plan or share a journey',
     icon: MapPin,
-    iconColor: '#059669',
   },
 ];
 
 const GEM_ENTRY: QuickEntry = {
   id: 'add_gem',
   label: 'Add a Gem',
-  sublabel: 'Share a hidden gem — photo + verified place',
+  sublabel: 'Share a photo and a verified place',
   icon: Gem,
-  iconColor: '#10B981',
   route: '/media/add-gem',
 };
 
@@ -135,7 +128,7 @@ export function MediaQuickCreateSheet({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={styles.backdrop} onPress={onClose} />
 
       <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         {/* Grab bar */}
@@ -144,8 +137,8 @@ export function MediaQuickCreateSheet({
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Create</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={styles.closeBtn}>
-            <X size={18} color={color.ink} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={onClose} hitSlop={8} style={styles.closeBtn}>
+            <X size={20} strokeWidth={2.3} color={brand.ink} />
           </Pressable>
         </View>
 
@@ -213,11 +206,15 @@ function EntryRow({ entry, onPress, highlight, comingSoon = false }: EntryRowPro
       ]}
       onPress={comingSoon ? undefined : onPress}
       accessibilityRole="button"
-      accessibilityLabel={entry.label}
+      accessibilityLabel={entry.label} accessibilityValue={{ text: comingSoon ? `Soon, ${entry.sublabel}` : entry.sublabel }}
       accessibilityState={{ disabled: comingSoon }}
     >
-      <View style={[styles.iconWrap, { backgroundColor: `${entry.iconColor}18` }]}>
-        <IconComponent size={20} color={entry.iconColor} strokeWidth={1.8} />
+      <View style={styles.iconWrap}>
+        {highlight ? <View style={styles.ticket}><TicketShape width={50} height={36} tilted /></View> : null}
+        {/* In a view of its own: on the web only that lies above the ticket. */}
+        <View>
+          <IconComponent size={highlight ? 20 : 25} color={brand.ink} strokeWidth={2.1} />
+        </View>
       </View>
       <View style={styles.rowText}>
         <View style={styles.rowLabelRow}>
@@ -236,7 +233,7 @@ function EntryRow({ entry, onPress, highlight, comingSoon = false }: EntryRowPro
             </View>
           )}
         </View>
-        <Text style={styles.rowSub} numberOfLines={1}>
+        <Text style={[styles.rowSub, highlight && styles.rowSubHighlight]} numberOfLines={2}>
           {entry.sublabel}
         </Text>
       </View>
@@ -249,12 +246,12 @@ function EntryRow({ entry, onPress, highlight, comingSoon = false }: EntryRowPro
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(17,17,15,0.45)',
+    backgroundColor: 'rgba(20,20,22,0.55)',
   },
   sheet: {
     backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: corner.card + 8,
+    borderTopRightRadius: corner.card + 8,
     maxHeight: '75%',
     ...shadow.float,
   },
@@ -265,59 +262,58 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: color.haze,
     marginTop: 10,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: space.lg,
+    paddingLeft: 24, paddingRight: 16,
     paddingVertical: 10,
   },
   headerTitle: {
-    ...t.heading,
-    color: color.ink,
+    ...voice.section,
+    color: brand.ink,
     flex: 1,
   },
   closeBtn: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
+    width: avatar.s44, height: avatar.s44,
+    borderRadius: avatar.s44 / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
+    backgroundColor: brand.soft,
   },
   list: {
     paddingHorizontal: space.lg,
     paddingBottom: space.lg,
-    gap: space.xs,
+    gap: 2,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.sm + 2,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.md,
+    gap: 14,
+    minHeight: 64,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: corner.ticket,
   },
   rowHighlight: {
-    backgroundColor: '#10B98108',
-    borderWidth: 1,
-    borderColor: '#10B98130',
+    backgroundColor: brand.ink,
+    paddingVertical: 20,
+    marginBottom: 8,
   },
   rowDisabled: {
     opacity: 0.55,
   },
   rowPressed: {
-    backgroundColor: color.haze,
+    opacity: 0.92, transform: [{ scale: 0.975 }],
   },
   iconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
+    width: 50,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  ticket: { position: 'absolute', left: 0, top: 2 },
   rowText: {
     flex: 1,
     gap: 2,
@@ -328,32 +324,33 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   rowLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
+    ...voice.button, fontSize: 18, lineHeight: 23,
+    color: brand.ink,
   },
   rowLabelHighlight: {
-    color: '#065F46',
+    color: brand.paper,
   },
   rowLabelMuted: {
-    color: color.mute,
+    color: brand.secondary,
   },
   rowSub: {
-    ...t.small,
-    color: color.mute,
+    fontSize: 14, lineHeight: 19, letterSpacing: -0.15,
+    color: brand.secondary,
   },
-  // "Soon" badge — same look as CreateHubSheet's, so a not-yet-live entry reads the same in both menus.
+  rowSubHighlight: {
+    color: brand.onInk,
+  },
+  // "Soon" badge: a not-yet-live entry reads the same here and in CreateHubSheet.
   soonBadge: {
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: 4,
-    paddingHorizontal: 5,
+    backgroundColor: brand.soft,
+    borderRadius: 9,
+    paddingHorizontal: 8,
     paddingVertical: 1,
   },
   soonText: {
-    fontSize: 9,
+    fontSize: 12,
+    lineHeight: 17,
     fontWeight: '700',
-    color: color.mute,
-    letterSpacing: 0.3,
+    color: brand.secondary,
   },
 });

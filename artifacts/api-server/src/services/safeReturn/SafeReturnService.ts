@@ -6,8 +6,8 @@
  * Backward-compat: existing location_sessions rows for session_type='safe_return'
  * are untouched; new sessions write to safe_return_sessions only.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../../lib/logger";
+import { createHash } from "node:crypto"; import type { SupabaseClient } from "@supabase/supabase-js";
+import { errorText, logger as rootLogger } from "../../lib/logger";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
 import { affectedRows } from "../../lib/affectedRows";
 
@@ -82,7 +82,7 @@ export interface SafeReturnContact {
 
 // ── Mapper ────────────────────────────────────────────────────────────────────
 
-function mapSession(r: any): SafeReturnSession {
+export function mapSession(r: any): SafeReturnSession {
   return {
     id:                       r.id,
     userId:                   r.user_id,
@@ -162,7 +162,7 @@ export type SafeReturnMutation =
   | { outcome: "unavailable"; reason: string };
 
 function describeError(error: unknown): string {
-  return String((error as any)?.message ?? (error as any)?.code ?? "db_error");
+  return errorText(error); // the routes log it: the code and the rule, not the row that was refused
 }
 
 /** PostgREST's "no (or multiple) rows returned" — a matched-nothing UPDATE. */
@@ -208,6 +208,22 @@ async function writeEvent(
     return { ok: false, reason: describeError(error) };
   }
   return { ok: true };
+}
+
+/**
+ * Writes that a check-in was missed, once per miss. The id comes from the session and the time of the miss, so the
+ * recovery of the alerts can write it again after a process that ended right after it stored the miss.
+ */
+export async function recordMiss(db: SupabaseClient, session: Pick<SafeReturnSession, "id" | "userId" | "lastPromptAt">): Promise<boolean> {
+  const at = new Date(session.lastPromptAt ?? NaN);
+  if (Number.isNaN(at.getTime())) return false;
+  const h = createHash("sha256").update(`safe-return-miss:${session.id}:${at.getTime()}`).digest("hex");
+  const { error } = await db.from("safe_return_events").upsert({
+    id: `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`,
+    session_id: session.id, user_id: session.userId, event_type: "check_in_missed", metadata: {}, created_at: at.toISOString(),
+  }, { onConflict: "id", ignoreDuplicates: true });
+  if (error) logger.error({ err: error, sessionId: session.id }, "recordMiss: the missed check-in is not in the history yet");
+  return !error;
 }
 
 // ── Service functions ─────────────────────────────────────────────────────────
@@ -331,7 +347,7 @@ export async function createSession(
       escalationLevel: session.escalationLevel,
       timerMinutes: input.timerMinutes ?? null,
       contactsRequested,
-      contactsSaved,
+      contactsSaved, tripId: input.tripId ?? null, // the route checked the trip: it counts there also after the traveller leaves it (trips-expansion.ts, sessionsOfTrip)
     });
 
     return {
@@ -347,38 +363,94 @@ export async function createSession(
   }
 }
 
-/** Start the timer (status pending → active, sets timer_start_at). */
+/**
+ * What a start achieved. `replayed` is the ORIGINAL receipt of a timer that was
+ * already started (a lost reply, a retry, or a duplicate press on another
+ * worker): nothing was written and the deadline is unchanged.
+ */
+export type SafeReturnStart =
+  | { outcome: "ok"; session: SafeReturnSession; replayed?: true }
+  | { outcome: "no_match" }
+  | { outcome: "unavailable"; reason: string };
+
+type SetupReview = Pick<SafeReturnSession,
+  "updatedAt" | "timerEndAt" | "tripId" | "planItemId" | "escalationLevel" |
+  "trustedCircleEnabled" | "liveShareEnabled" | "notifyHostEnabled" | "notifyTripCrewEnabled"> & {
+  contacts: Pick<SafeReturnContact, "id" | "canReceiveLiveLocation">[];
+};
+
+// The setup receipt is written after the contact insert. Without it an empty
+// contact list can mean the worker stopped halfway through creating the timer.
+async function checkSetupReceipt(db: SupabaseClient, sessionId: string, userId: string, review: SetupReview) {
+  const { data, error } = await db.from("safe_return_events").select("metadata")
+    .eq("session_id", sessionId).eq("user_id", userId).eq("event_type", "session_created").maybeSingle();
+  if (error) throw error;
+  if (data?.metadata?.contactsSaved !== review.contacts.length ||
+      data.metadata.contactsRequested !== review.contacts.length) return false;
+  const contacts = await db.from("safe_return_contacts").select("id, contact_user_id, contact_method, can_receive_live_location").eq("session_id", sessionId);
+  if (contacts.error) throw contacts.error;
+  const expected = new Map(review.contacts.map(c => [c.id, c.canReceiveLiveLocation]));
+  return expected.size === review.contacts.length && contacts.data?.length === expected.size &&
+    contacts.data.every(c => c.contact_method === "in_app" && !!c.contact_user_id && expected.has(c.id) && expected.get(c.id) === c.can_receive_live_location);
+}
+
+/** Start the timer (status pending → active, sets timer_start_at). The deadline never moves. */
 export async function startSession(
   db: SupabaseClient,
   sessionId: string,
   userId: string,
-): Promise<SafeReturnMutation> {
+  review?: SetupReview,
+  scope?: { tripId: string | null; subgroupId: string | null; creatorId?: string | null; privacy?: string },
+): Promise<SafeReturnStart> {
   try {
-    const now = new Date().toISOString();
-    const { data, error } = await db
-      .from("safe_return_sessions")
-      .update({ status: "active", timer_start_at: now, updated_at: now })
-      .eq("id", sessionId)
-      .eq("user_id", userId)
-      .eq("status", "pending")
-      .select("*")
-      .single();
-
+    if (review && !await checkSetupReceipt(db, sessionId, userId, review)) return { outcome: "no_match" };
+    if (!review) {
+      // The setup sheet, and older clients, start a pending timer without a review receipt.
+      // A stored phone number or email has no delivery path for missed check-ins.
+      const recipients = await db.from("safe_return_contacts").select("contact_user_id, contact_method").eq("session_id", sessionId);
+      if (recipients.error) throw recipients.error;
+      if (!Array.isArray(recipients.data)) return { outcome: "unavailable", reason: "Recipient list unavailable" };
+      if (recipients.data.some(c => c.contact_method !== "in_app" || !c.contact_user_id)) return { outcome: "no_match" };
+    }
+    const now = new Date(Date.now()).toISOString();
+    // The API checks Trips and plan permissions. The reviewed writer must
+    // still see those exact sources and contacts when the timer changes.
+    // Missing RPC support is unavailable, never a retry as a legacy start.
+    const { data, error } = review
+      ? await db.rpc("start_reviewed_safe_return", {
+          p_session: sessionId, p_user: userId, p_review: review, p_scope: scope ?? null, p_now: now,
+        })
+      : await db.from("safe_return_sessions")
+          .update({ status: "active", timer_start_at: now, updated_at: now })
+          .eq("id", sessionId).eq("user_id", userId).eq("status", "pending").or(`timer_end_at.is.null,timer_end_at.gt.${now}`) // never overdue
+          .select("*").single();
     const result = settleMutation(data, error, "startSession");
-    if (result.outcome === "ok") await writeEvent(db, sessionId, userId, "session_started");
-    return result;
+    if (result.outcome === "ok") { await writeEvent(db, sessionId, userId, "session_started"); return result; }
+    if (result.outcome === "unavailable") return result;
+    // Zero rows. A start whose reply was lost is retried; if this timer is
+    // already running, the retry gets its ORIGINAL receipt (same start time,
+    // same deadline, no second event) instead of a 404 that reads as "your
+    // timer does not exist". Reading costs one statement and changes nothing.
+    const current = await getSessionById(db, sessionId, userId);
+    if (!current.ok) return { outcome: "unavailable", reason: current.reason };
+    const row = current.value;
+    if (row?.status === "active" && row.timerStartAt) return { outcome: "ok", session: row, replayed: true };
+    return { outcome: "no_match" };
   } catch (err) {
     logger.error({ err, sessionId }, "startSession: threw — session state UNKNOWN");
     return { outcome: "unavailable", reason: describeError(err) };
   }
 }
 
-/** Extend timer_end_at by `minutes`. */
+type ReviewedTimer = { status: "active" | "pending"; endsAt: string };
+
+/** Extend timer_end_at by `minutes`. The person's own word: without a review it also stands after the deadline, before and after the miss is recorded. */
 export async function extendTimer(
   db: SupabaseClient,
   sessionId: string,
   userId: string,
   minutes: number,
+  review?: ReviewedTimer,
 ): Promise<SafeReturnMutation> {
   try {
     // Fetch current timer_end_at first.
@@ -404,19 +476,26 @@ export async function extendTimer(
     if (cur.status !== "active" && cur.status !== "missed") return { outcome: "no_match" };
 
     const nowMs = Date.now();
+    if (review && (review.status !== "active" || cur.status !== review.status ||
+        Date.parse(review.endsAt) !== Date.parse(cur.timer_end_at ?? "") || Date.parse(review.endsAt) <= nowMs)) {
+      return { outcome: "no_match" };
+    }
     const base = cur.timer_end_at ? new Date(cur.timer_end_at) : new Date(nowMs);
     const newEnd = new Date(Math.max(base.getTime(), nowMs) + minutes * 60_000).toISOString();
     const now = new Date(nowMs).toISOString();
 
-    const { data, error } = await db
-      .from("safe_return_sessions")
+    // Never reopen a session that closed between the read and the update,
+    // or overwrite another device's extension. Manual timers have a null end.
+    let write = db.from("safe_return_sessions")
       .update({ timer_end_at: newEnd, status: "active", updated_at: now })
       .eq("id", sessionId)
       .eq("user_id", userId)
-      .select("*")
-      .single();
+      .eq("status", cur.status);
+    write = cur.timer_end_at == null ? write.is("timer_end_at", null) : write.eq("timer_end_at", cur.timer_end_at);
+    const { data, error } = await write.select("*").single();
 
     const result = settleMutation(data, error, "extendTimer");
+    if (result.outcome === "ok" && result.session.lastPromptAt) await recordMiss(db, result.session); // see confirmSafe
     if (result.outcome === "ok") await writeEvent(db, sessionId, userId, "timer_extended", { minutes, newEnd });
     return result;
   } catch (err) {
@@ -425,16 +504,18 @@ export async function extendTimer(
   }
 }
 
-/** User confirms they are safe (status → safe). */
+/** User confirms they are safe (status → safe). Without a review it also stands after the deadline, before and after the miss is recorded. */
 export async function confirmSafe(
   db: SupabaseClient,
   sessionId: string,
   userId: string,
+  review?: ReviewedTimer,
 ): Promise<SafeReturnMutation> {
   try {
-    const now = new Date().toISOString();
-    const { data, error } = await db
-      .from("safe_return_sessions")
+    const confirmedAt = Date.now();
+    if (review && !(Date.parse(review.endsAt) > confirmedAt)) return { outcome: "no_match" };
+    const now = new Date(confirmedAt).toISOString();
+    let write = db.from("safe_return_sessions")
       .update({
         status: "safe",
         last_safe_confirmation_at: now,
@@ -443,15 +524,18 @@ export async function confirmSafe(
       })
       .eq("id", sessionId)
       .eq("user_id", userId)
-      .in("status", ["active", "missed", "pending"])
-      .select("*")
-      .single();
+      .in("status", ["active", "missed", "pending"]);
+    if (review) write = write.eq("status", review.status).eq("timer_end_at", review.endsAt);
+    const { data, error } = await write.select("*").single();
 
     const result = settleMutation(data, error, "confirmSafe");
     if (result.outcome !== "ok") return result;
+    // A process may have ended between storing the miss and writing it into the history. Its alert, which would write
+    // it later, is taken back by this answer, so it is written here; the same miss is never written twice.
+    if (result.session.lastPromptAt) await recordMiss(db, result.session);
     await writeEvent(db, sessionId, userId, "safe_confirmed");
-    // Feed into Trust Engine (fire-and-forget; flag-gated internally)
-    void recordTrustEvent(db, {
+    // Feed into Trust Engine (fire-and-forget; flag-gated internally). Closing a timer that was only saved is no completed return.
+    if (result.session.timerStartAt) void recordTrustEvent(db, {
       userId,
       eventType: "safe_return_completed",
       category: "respect_safety",
@@ -468,11 +552,12 @@ export async function confirmSafe(
   }
 }
 
-/** User explicitly cancels before expiry (status → cancelled). */
+/** User explicitly cancels before expiry (status → cancelled). From its deadline on a running timer is missed; one that never started can always be cancelled. */
 export async function cancelSession(
   db: SupabaseClient,
   sessionId: string,
   userId: string,
+  pendingOnly = false,
 ): Promise<SafeReturnMutation> {
   try {
     const now = new Date().toISOString();
@@ -481,7 +566,7 @@ export async function cancelSession(
       .update({ status: "cancelled", closed_at: now, updated_at: now })
       .eq("id", sessionId)
       .eq("user_id", userId)
-      .in("status", ["pending", "active"])
+      .in("status", pendingOnly ? ["pending"] : ["pending", "active"]).or(`status.eq.pending,timer_end_at.is.null,timer_end_at.gt.${now}`)
       .select("*")
       .single();
 
@@ -514,7 +599,7 @@ export async function markMissed(
       .single();
 
     const result = settleMutation(data, error, "markMissed");
-    if (result.outcome === "ok") await writeEvent(db, sessionId, userId, "check_in_missed");
+    if (result.outcome === "ok") await recordMiss(db, result.session);
     return result;
   } catch (err) {
     logger.error({ err, sessionId }, "markMissed: threw — escalation NOT started");
@@ -655,7 +740,7 @@ export async function findExpiredActiveSessions(
       .select("*")
       .eq("status", "active")
       .not("timer_end_at", "is", null)
-      .lt("timer_end_at", now).limit(50);
+      .lte("timer_end_at", now).limit(50);
 
     if (error) {
       // The scheduler's `expired.length === 0 → return` was the entire

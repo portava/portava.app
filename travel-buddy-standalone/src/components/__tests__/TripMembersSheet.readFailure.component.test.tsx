@@ -12,7 +12,20 @@
  * Run with: pnpm --dir travel-buddy-standalone run test:component
  */
 import React from 'react';
+// NOTE: intentionally exhaustive — use the real observer with a synthetic signed-in owner.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('owner-1');
+  seedObservedOwnerSession('owner-1', 'picker');
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
 import { render, act, screen, fireEvent } from '@testing-library/react-native';
+import { router } from 'expo-router';
 
 // NOTE: intentional stub — the signed-in owner is fixed; not under test here.
 jest.mock('../../context/SessionContext.tsx', () => ({
@@ -60,6 +73,29 @@ describe('TripMembersSheet — failed reads', () => {
     await open();
     expect(screen.getByText('Carl Crew')).toBeTruthy();
     expect(screen.getByText('2 members')).toBeTruthy();
+  });
+
+  it('a member without a handle does not promise a profile link', async () => {
+    mockGetTripMembers.mockResolvedValue({ ok: true, data: { members: [{ ...CARL, handle: null }], invited: [] } });
+    await open();
+    const row = screen.getByRole('button', { name: /Carl Crew/, disabled: true });
+    expect(row.props.accessibilityHint).toBeUndefined();
+  });
+
+  it('a member opens their profile, once the sheet is gone', async () => {
+    jest.useFakeTimers();
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    const gone = jest.fn();
+    try {
+      mockGetTripMembers.mockResolvedValue({ ok: true, data: { members: [CARL], invited: [DORA] } });
+      await render(<TripMembersSheet type="trip" id="trip-1" onDismiss={gone} />);
+      await act(async () => {});
+      await fireEvent.press(screen.getByRole('button', { name: /Carl Crew/ }));
+      expect(gone).toHaveBeenCalledTimes(1);
+      expect(push).not.toHaveBeenCalled();
+      await act(async () => { jest.advanceTimersByTime(400); });
+      expect(push).toHaveBeenCalledWith('/u/carl');
+    } finally { push.mockRestore(); jest.useRealTimers(); }
   });
 
   it('a failed members read is "couldn\'t load", never "No members yet." or a count', async () => {
@@ -113,6 +149,16 @@ describe('TripMembersSheet — failed reads', () => {
     await act(async () => { fireEvent.press(screen.getByText('Invite a friend')); });
     await act(async () => {});
     expect(screen.getByText('No friends left to invite.')).toBeTruthy();
+  });
+
+  it('the invite row of a friend who shows no name is spoken as it is written', async () => {
+    mockGetTripMembers.mockResolvedValue({ ok: true, data: { members: [CARL], invited: [] } });
+    mockGetInvitable.mockResolvedValue({ ok: true, data: { groupMembers: [], otherFollowers: [{ ...DORA, name: null, handle: 'lab_ana' }] } });
+    await open();
+    await act(async () => { fireEvent.press(screen.getByText('Invite a friend')); });
+    await act(async () => {});
+    expect(screen.getByText('@lab_ana')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Invite @lab_ana' })).toBeTruthy();
   });
 
   it('after a failed candidates read, Try again re-reads and lists the friend', async () => {

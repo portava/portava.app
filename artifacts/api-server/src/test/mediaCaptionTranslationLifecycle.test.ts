@@ -159,7 +159,7 @@ test("revocation refusal, RPC/cache loss, storage failures and missing owner sta
 
 test("translation debt query cancellation reaches transport and cannot continue to caption purge", async () => fixture(async ({ state, source, sc }) => {
   state.hangTable = "media_caption_translation_consents";
-  await assert.rejects(withMediaCleanup(sc, client => purgeDerivedMedia(client, source, {}), { operationTimeoutMs: 15, timeoutMs: 100 }));
-  assert.ok(state.signals.some((signal: AbortSignal) => signal.aborted));
+  await assert.rejects(withMediaCleanup(sc, client => purgeDerivedMedia(client, source, {}), { operationTimeoutMs: 250 })); // room for a stalled machine: every call before the hanging one has this limit too
+  assert.ok(state.calls.includes(state.hangTable)); assert.ok(state.signals.some((signal: AbortSignal) => signal.aborted));
   assert.ok(!state.calls.includes("cas_media_caption_manifest"));
 }));

@@ -556,7 +556,7 @@ export type MemoryKernelReason =
   | "MEMORY_NOT_FOUND"
   | "MEMORY_ITEM_NOT_FOUND"
   | "MEMORY_ITEM_ALREADY_LINKED"
-  | "MEMORY_TAG_NOT_FOUND"
+  | "MEMORY_TAG_NOT_FOUND" | "MEMORY_TAG_APPROVAL_DISABLED" | "MEMORY_AUTH_BLOCKED" // the last is never said outside: sendMemoryCommandRejection
   | "MEMORY_AUTH_NOT_OWNER"
   | "MEMORY_AUTH_NOT_PARTICIPANT"
   // §24 reason codes for the Highlight aggregate. SEPARATE from the Memory
@@ -565,7 +565,7 @@ export type MemoryKernelReason =
   // would be counting the wrong thing. The HTTP answer they map to is a
   // different question — see sendMemoryCommandRejection.
   | "HIGHLIGHT_NOT_FOUND"
-  | "HIGHLIGHT_AUTH_NOT_OWNER"
+  | "HIGHLIGHT_AUTH_NOT_OWNER" | "HIGHLIGHT_STORY_CHANGED" | "MEMORY_TRIP_MEMORY_EXISTS" // 4475
   // 3677: a PERMANENT Highlight on a database whose expires_at is still NOT
   // NULL (2975 unapplied). Refused by name, never stored with an expiry.
   | "HIGHLIGHT_LIFETIME_UNAVAILABLE"
@@ -723,7 +723,7 @@ export async function executeMemoryCommand(sc: any, cmd: MemoryCommand): Promise
   let data: any;
   let error: any;
   try {
-    ({ data, error } = await sc.rpc(fn, { p_command }));
+    ({ data, error } = await sc.rpc(fn, { p_command })); if (sameTapWon(error)) ({ data, error } = await sc.rpc(fn, { p_command }));
   } catch (e) {
     // supabase-js RESOLVES on a database error, so this catch is for a thrown
     // transport/config failure only. It is not dead code the way a try/catch
@@ -871,8 +871,8 @@ export function sendMemoryCommandRejection(
     case "MEMORY_ITEM_NOT_FOUND":
       res.status(404).json({ error: "not_found", message: "Item not found", reason: r.reason });
       return;
-    case "MEMORY_TAG_NOT_FOUND":
-      res.status(404).json({ error: "not_found", message: "Tag not found", reason: r.reason });
+    case "MEMORY_AUTH_BLOCKED": case "MEMORY_TAG_NOT_FOUND": // across a block it is a tag that is not there: nobody is told of the block
+      res.status(404).json({ error: "not_found", message: "Tag not found", reason: "MEMORY_TAG_NOT_FOUND" });
       return;
     case "MEMORY_COMMAND_MALFORMED":
     case "MEMORY_MERGE_INVALID":
@@ -900,7 +900,7 @@ export function sendMemoryCommandRejection(
       res.status(400).json({ error: "invalid_payload", message: r.detail ?? "Invalid command", reason: r.reason });
       return;
     case "MEMORY_KERNEL_UNAVAILABLE":
-    default:
+    default: if (answeredAsConflict(res, r.reason)) return;
       // 503, not 500, and NOT a fallback to a direct write. The flag says the
       // kernel is the write path; if the kernel is not there, the command was
       // not recorded and saying otherwise would be the lie this lane exists to
@@ -930,4 +930,24 @@ function describeState(stored: string | undefined): string {
 export function kernelTaggedUserIds(v: unknown): string[] | null {
   if (!Array.isArray(v)) return null;
   return v.filter((x): x is string => typeof x === "string" && x.length > 0);
+}
+
+/** Somebody approves a tag while tagging is switched off in their settings. */
+export const TAGGING_IS_OFF = "Tagging is turned off in your settings. Turn it on there, and then you can approve this tag.";
+
+/**
+ * The same tap twice at once: both found no receipt, the other one stored it first, and this one was undone as a whole. Asked
+ * once more, it gets the answer of the first. The functions wait for each other since 4042 and 4475; an earlier database does not.
+ */
+const sameTapWon = (error: any): boolean => error?.code === "23505" && String(error.message ?? "").includes('"memory_command_receipts_pkey"');
+
+/**
+ * Refusals that a person can do something about. The routes of the last two look again and answer themselves; this is for a
+ * state that keeps changing.
+ */
+function answeredAsConflict(res: Response, reason: MemoryKernelReason): boolean {
+  const message = reason === "MEMORY_TAG_APPROVAL_DISABLED" ? TAGGING_IS_OFF
+    : reason === "MEMORY_TRIP_MEMORY_EXISTS" || reason === "HIGHLIGHT_STORY_CHANGED" ? "This was changed somewhere else in the meantime. Please try again." : null;
+  if (message) res.status(409).json({ error: "conflict", message, reason });
+  return message !== null;
 }

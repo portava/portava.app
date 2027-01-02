@@ -10,22 +10,13 @@
  * Requires admin role.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { router } from 'expo-router';
-import { AlertTriangle, ArrowLeft, Pencil, Search, Trash2, Wrench } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { PencilLine, Trash2, Wrench } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminEmpty, AdminError, AdminField, AdminLoading, AdminNotice, AdminPage, AdminRow, AdminSearch, AdminSheet, adminLook, useAdminWide } from '../../src/components/admin/AdminKit';
+import { brand } from '../../src/theme/brand';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   getGeocodeCacheRows,
   deleteGeocodeCacheRow,
@@ -37,10 +28,11 @@ import {
   type PendingWarning,
 } from '../../src/lib/geocodeCacheWarnings';
 
+const COLUMNS = [{ label: 'Country', share: 1 }, { label: 'Changed', share: 1.1 }] as const;
+
 // ── Component ──────────────────────────────────────────────────────────────────
 
 export default function AdminGeocodeCacheScreen() {
-  const insets = useSafeAreaInsets();
   useRequireAdmin();
 
   const [loading, setLoading] = useState(true);
@@ -77,7 +69,7 @@ export default function AdminGeocodeCacheScreen() {
     setLoading(false);
     setRefreshing(false);
     if (!res.ok) {
-      setError(res.error ?? 'Failed to load geocode cache');
+      setError(staffErrorCopy(res.error, 'Failed to load geocode cache'));
       return;
     }
     setRows(res.data.rows ?? []);
@@ -121,7 +113,7 @@ export default function AdminGeocodeCacheScreen() {
     });
 
     if (!res.ok) {
-      Alert.alert('Delete failed', res.error ?? 'Please try again.');
+      Alert.alert('Delete failed', staffErrorCopy(res.error, 'Please try again.'));
       return;
     }
 
@@ -138,7 +130,7 @@ export default function AdminGeocodeCacheScreen() {
     setCorrectingBusy(false);
 
     if (!res.ok) {
-      Alert.alert('Correction failed', res.error ?? 'Please try again.');
+      Alert.alert('Correction failed', staffErrorCopy(res.error, 'Please try again.'));
       return;
     }
 
@@ -166,198 +158,87 @@ export default function AdminGeocodeCacheScreen() {
     syncWarnings();
 
     if (!res.ok) {
-      Alert.alert('Repair failed', res.error ?? 'Please try again.');
+      Alert.alert('Repair failed', staffErrorCopy(res.error, 'Please try again.'));
     }
   }
 
   // ── Rendering ─────────────────────────────────────────────────────────────────
 
   function renderRow({ item }: { item: GeocodeCacheRow }) {
-    const deleting = deletingKeys.has(item.city_key);
     return (
-      <View style={s.row} testID={`geocode-row-${item.city_key}`}>
-        <View style={s.rowLeft}>
-          <Text style={s.rowKey} numberOfLines={1}>{item.city_key}</Text>
-          <Text style={s.rowMeta}>
-            {item.country_code} · {item.country}
-            {item.updated_at ? `  ·  ${formatDate(item.updated_at)}` : ''}
-          </Text>
-        </View>
-        <Pressable
-          style={s.editBtn}
-          onPress={() => setCorrecting({
-            cityKey: item.city_key,
-            countryCode: item.country_code,
-            country: item.country,
-          })}
-          hitSlop={8}
-          testID={`correct-btn-${item.city_key}`}
-        >
-          <Pencil size={16} color={color.mute} strokeWidth={2} />
-        </Pressable>
-        <Pressable
-          style={[s.deleteBtn, deleting && s.deleteBtnBusy]}
-          onPress={() => confirmDelete(item)}
-          disabled={deleting}
-          hitSlop={8}
-          testID={`delete-btn-${item.city_key}`}
-        >
-          {deleting
-            ? <ActivityIndicator size="small" color="#EF4444" />
-            : <Trash2 size={18} color="#EF4444" strokeWidth={2} />}
-        </Pressable>
-      </View>
+      <CacheRow item={item} deleting={deletingKeys.has(item.city_key)} onDelete={() => confirmDelete(item)}
+        onCorrect={() => setCorrecting({
+          cityKey: item.city_key,
+          countryCode: item.country_code,
+          country: item.country,
+        })}
+      />
     );
   }
 
+  const shut = () => setCorrecting(null);
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Country correction overlay */}
-      {correcting !== null && (
-        <Pressable
-          style={[StyleSheet.absoluteFill, s.modalOverlay]}
-          onPress={() => setCorrecting(null)}
-          testID="correct-modal"
-        >
-          <Pressable style={s.modalCard} onPress={() => {/* prevent overlay dismiss */}}>
-            <Text style={s.modalTitle}>
-              Correct "{correcting.cityKey}"
-            </Text>
-            <TextInput
-              style={s.modalInput}
-              value={correcting.countryCode}
-              onChangeText={(v) =>
-                setCorrecting((p) => p ? { ...p, countryCode: v.toUpperCase() } : p)
-              }
-              placeholder="Country code (e.g. FR)"
-              autoCapitalize="characters"
-              maxLength={2}
-              testID="correct-country-code-input"
-            />
-            <TextInput
-              style={s.modalInput}
-              value={correcting.country}
-              onChangeText={(v) =>
-                setCorrecting((p) => p ? { ...p, country: v } : p)
-              }
-              placeholder="Country name (e.g. France)"
-              testID="correct-country-input"
-            />
-            <View style={s.modalBtns}>
-              <Pressable
-                style={s.modalCancel}
-                onPress={() => setCorrecting(null)}
-                testID="correct-cancel-btn"
+    <AdminPage title="Geocode cache" onBack={() => returnToPreviousScreen('/admin/stamps')}
+      top={<>
+        <AdminSearch label="Search city key" placeholder="Search city key…" value={search} onChangeText={setSearch} testID="geocode-search" />
+        {/* XX-entries-pending warning banners */}
+        {warnings.length > 0 && (
+          <View style={look.warnings} testID="xx-warnings">
+            {warnings.map((w) => (
+              <AdminNotice key={w.cityKey} tone="warn" testID={`xx-warning-${w.cityKey}`}
+                action={<AdminButton tone="primary" icon={Wrench} label="Repair now" busy={w.repairing} onPress={() => handleRepairNow(w.cityKey)} disabled={w.repairing} testID={`repair-btn-${w.cityKey}`} />}
               >
-                <Text style={s.modalCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={[s.modalSave, correctingBusy && s.modalSaveBusy]}
-                onPress={handleCorrect}
-                disabled={correctingBusy}
-                testID="correct-save-btn"
-              >
-                {correctingBusy
-                  ? <ActivityIndicator size="small" color="#fff" />
-                  : <Text style={s.modalSaveText}>Save</Text>}
-              </Pressable>
-            </View>
-          </Pressable>
-        </Pressable>
-      )}
-
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.title}>Geocode Cache</Text>
-      </View>
-
-      {/* Search */}
-      <View style={s.searchRow}>
-        <Search size={16} color={color.mute} />
-        <TextInput
-          style={s.searchInput}
-          placeholder="Search city key…"
-          placeholderTextColor={color.mute}
-          value={search}
-          onChangeText={setSearch}
-          autoCorrect={false}
-          autoCapitalize="none"
-          testID="geocode-search"
-        />
-      </View>
-
-      {/* XX-entries-pending warning banners */}
-      {warnings.length > 0 && (
-        <View style={s.warningsContainer} testID="xx-warnings">
-          {warnings.map((w) => (
-            <View key={w.cityKey} style={s.warnBanner} testID={`xx-warning-${w.cityKey}`}>
-              <AlertTriangle size={18} color="#B45309" strokeWidth={2} style={s.warnIcon} />
-              <View style={s.warnBody}>
-                <Text style={s.warnTitle} testID={`xx-warning-text-${w.cityKey}`}>
+                <Text style={look.warning} testID={`xx-warning-text-${w.cityKey}`}>
                   {w.count} catalog {w.count === 1 ? 'entry is' : 'entries are'} still showing XX for "{w.cityKey}". Re-delete with 'Repair catalog' to fix {w.count === 1 ? 'it' : 'them'} now.
                 </Text>
-                <Pressable
-                  style={[s.repairBtn, w.repairing && s.repairBtnBusy]}
-                  onPress={() => handleRepairNow(w.cityKey)}
-                  disabled={w.repairing}
-                  testID={`repair-btn-${w.cityKey}`}
-                >
-                  {w.repairing ? (
-                    <ActivityIndicator size="small" color="#92400E" />
-                  ) : (
-                    <>
-                      <Wrench size={14} color="#92400E" strokeWidth={2} />
-                      <Text style={s.repairBtnText}>Repair now</Text>
-                    </>
-                  )}
-                </Pressable>
-              </View>
-            </View>
-          ))}
-        </View>
-      )}
-
-      {/* Body */}
-      {loading ? (
-        <View style={s.center}>
-          <ActivityIndicator color={color.ink} />
-        </View>
-      ) : error ? (
-        <View
-          style={s.center}
-          testID="geocode-cache-error"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-        >
-          <Text style={s.errorText}>{error}</Text>
-          <Pressable onPress={() => load()} style={s.retryBtn}>
-            <Text style={s.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <FlatList
+              </AdminNotice>
+            ))}
+          </View>
+        )}
+      </>}
+    >
+      {loading ? <AdminLoading label="Loading the cache" />
+        : error ? <AdminError message={error} onRetry={() => load()} retryLabel="Retry" testID="geocode-cache-error" /> : (
+        <FlatList keyboardShouldPersistTaps="handled"
           data={rows}
           keyExtractor={(r) => r.city_key}
           renderItem={renderRow}
-          contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
-          ItemSeparatorComponent={() => <View style={s.separator} />}
+          contentContainerStyle={adminLook.table}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />
           }
-          ListEmptyComponent={
-            <View style={s.center}>
-              <Text style={s.emptyText}>
-                {search.trim() ? 'No rows match that search.' : 'Geocode cache is empty.'}
-              </Text>
-            </View>
-          }
+          ListEmptyComponent={<AdminEmpty inList message={search.trim() ? 'No rows match that search.' : 'Geocode cache is empty.'} />}
           testID="geocode-cache-list"
         />
       )}
-    </View>
+
+      {/* Country correction */}
+      <AdminSheet visible={correcting !== null} title="Correct the country" subtitle={correcting?.cityKey} closeLabel="Close the form" onClose={shut} testID="correct-modal"
+        foot={<AdminActions>
+          <AdminButton dismiss large label="Cancel" onPress={shut} testID="correct-cancel-btn" style={look.wide} />
+          <AdminButton large tone="main" label="Save" busy={correctingBusy} onPress={handleCorrect} disabled={correctingBusy} testID="correct-save-btn" style={look.wide} />
+        </AdminActions>}
+      >
+        <AdminField draft label="Country code" hint="Two letters, such as FR."
+          value={correcting?.countryCode ?? ''}
+          onChangeText={(v) =>
+            setCorrecting((p) => p ? { ...p, countryCode: v.toUpperCase() } : p)
+          }
+          placeholder="Country code (e.g. FR)"
+          autoCapitalize="characters"
+          maxLength={2}
+          testID="correct-country-code-input"
+        />
+        <AdminField draft label="Country name"
+          value={correcting?.country ?? ''}
+          onChangeText={(v) =>
+            setCorrecting((p) => p ? { ...p, country: v } : p)
+          }
+          placeholder="Country name (e.g. France)"
+          testID="correct-country-input"
+        />
+      </AdminSheet>
+    </AdminPage>
   );
 }
 
@@ -372,143 +253,29 @@ function formatDate(iso: string): string {
   }
 }
 
-// ── Styles ─────────────────────────────────────────────────────────────────────
+/** One city of the cache. Its two buttons stand at the end of the line on a desk, and under the words on a phone. */
+function CacheRow({ item, deleting, onCorrect, onDelete }: { item: GeocodeCacheRow; deleting: boolean; onCorrect: () => void; onDelete: () => void }) {
+  const wide = useAdminWide(), changed = item.updated_at ? formatDate(item.updated_at) : wide ? 'on a day not known' : 'Not known';
+  const buttons = (
+    <View style={look.buttons}>
+      <AdminButton icon={PencilLine} label="Correct" accessibilityLabel={`Correct ${item.city_key}`} testID={`correct-btn-${item.city_key}`} onPress={onCorrect} />
+      <AdminButton tone="danger" icon={Trash2} label="Delete" accessibilityLabel={`Delete ${item.city_key}`} busy={deleting} onPress={onDelete} disabled={deleting} testID={`delete-btn-${item.city_key}`} />
+    </View>
+  );
+  return (
+    <AdminRow testID={`geocode-row-${item.city_key}`} title={item.city_key}
+      cells={[
+        { ...COLUMNS[0], value: `${item.country_code} · ${item.country}` },
+        { ...COLUMNS[1], value: `${wide ? 'Changed ' : ''}${changed}` }, // a desk writes no name before a value
+      ]}
+      right={wide ? buttons : undefined}
+    >{wide ? null : buttons}</AdminRow>
+  );
+}
 
-const s = StyleSheet.create({
-  root:   { flex: 1, backgroundColor: color.paper },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: { padding: 4 },
-  title:   { ...t.bodyStrong, color: color.ink, fontWeight: '700', flex: 1 },
-
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    gap: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  searchInput: { flex: 1, ...t.body, color: color.ink, paddingVertical: 4 },
-
-  warningsContainer: { gap: 0 },
-  warnBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    backgroundColor: '#FEF3C7',
-    borderBottomWidth: 1,
-    borderBottomColor: '#FCD34D',
-    padding: space.md,
-  },
-  warnIcon: { marginTop: 2 },
-  warnBody: { flex: 1, gap: space.xs },
-  warnTitle: { ...t.small, color: '#92400E', lineHeight: 18 },
-  repairBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    backgroundColor: '#FDE68A',
-    borderWidth: 1,
-    borderColor: '#F59E0B',
-    borderRadius: radius.sm,
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    minWidth: 48,
-    minHeight: 28,
-    justifyContent: 'center',
-  },
-  repairBtnBusy: { opacity: 0.6 },
-  repairBtnText: { ...t.small, color: '#92400E', fontWeight: '700' },
-
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    backgroundColor: color.paper,
-  },
-  rowLeft:  { flex: 1, gap: 2 },
-  rowKey:   { ...t.bodyStrong, color: color.ink },
-  rowMeta:  { fontSize: 11, color: color.mute },
-  editBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: space.xs,
-  },
-  deleteBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    backgroundColor: '#FEE2E2',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deleteBtnBusy: { opacity: 0.5 },
-
-  separator: { height: 1, backgroundColor: color.haze },
-
-  center:    { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 60 },
-  emptyText: { ...t.body, color: color.mute, textAlign: 'center' },
-  errorText: { ...t.body, color: '#EF4444', textAlign: 'center', marginBottom: space.md },
-  retryBtn:  { paddingHorizontal: space.lg, paddingVertical: space.sm },
-  retryText: { ...t.bodyStrong, color: color.signal },
-
-  // Correction modal
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: space.lg,
-  },
-  modalCard: {
-    width: '100%',
-    backgroundColor: color.paper,
-    borderRadius: radius.lg,
-    padding: space.lg,
-    gap: space.sm,
-  },
-  modalTitle:      { ...t.bodyStrong, color: color.ink, marginBottom: space.xs },
-  modalInput: {
-    ...t.body,
-    color: color.ink,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.sm,
-    paddingVertical: 8,
-  },
-  modalBtns:       { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
-  modalCancel: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderRadius: radius.sm,
-    backgroundColor: color.haze,
-  },
-  modalCancelText: { ...t.bodyStrong, color: color.ink },
-  modalSave: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderRadius: radius.sm,
-    backgroundColor: color.signal,
-  },
-  modalSaveBusy:   { opacity: 0.6 },
-  modalSaveText:   { ...t.bodyStrong, color: '#fff' },
+const look = StyleSheet.create({
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, flexShrink: 1 },
+  warnings: { gap: 10 },
+  warning: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: brand.ink },
+  wide: { flexGrow: 1 },
 });

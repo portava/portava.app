@@ -1,24 +1,3 @@
-/**
- * tabsLayout.wallEntry.component.test.tsx
- *
- * THE DEFECT THIS PINS
- * --------------------
- * PR #441 made the Wall's tab entry follow `wall_enabled` by setting `href` on
- * `<Tabs.Screen name="wall">`. That was NOT enough, and the gap is invisible to
- * any source-level check: `Tabs.Screen` configures expo-router's DEFAULT tab
- * bar, and this app does not render it. The visible navigation is drawn by
- * FloatingTabBar (mobile) and DesktopSidebar (web), both of which iterate
- * NAV_ITEMS — a hardcoded five-entry array that did not include the Wall.
- *
- * So the Wall was mounted, its routes served once the flag was on, its
- * Tabs.Screen href resolved... and no user could see a way in. "Live and
- * invisible" is indistinguishable from "the feature does not work".
- *
- * A source-level assertion would have passed on #441. Only rendering the bar
- * and looking for the entry catches it, which is why this is a component test.
- *
- * Run: pnpm run test:component -- tabsLayout.wallEntry
- */
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet, View } from 'react-native';
@@ -28,11 +7,13 @@ import { router } from 'expo-router';
 
 // jest only permits a `mock`-prefixed out-of-scope variable inside a mock factory.
 let mockWallFlagOn = false;
+const mockWallRoute = jest.fn();
 let mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 };
 let mockPathname = '/';
 let mockDesktop = false;
 let mockCity: string | null = null;
-let mockUserId = 'viewer-a';
+let mockUserId = 'viewer-a'; let mockAuthed = true; const mockDispatch = jest.fn();
+const mockNavigation = { dispatch: mockDispatch };
 const mockGetMyProfile = jest.fn().mockResolvedValue({ ok: false, data: null });
 let mockProfileChanged: (() => void) | undefined;
 let mockSwipe: ((event: { translationX: number; translationY: number; velocityX: number }) => void) | undefined;
@@ -69,11 +50,14 @@ jest.mock('expo-router', () => {
   const React2 = require('react');
   const { View } = require('react-native');
   const Tabs: any = ({ children }: any) => React2.createElement(View, null, children);
-  Tabs.Screen = () => null;
+  Tabs.Screen = (props: any) => {
+    if (props.name === 'wall') mockWallRoute(props.options);
+    return null;
+  };
   return {
     Tabs,
     router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
-    usePathname: () => mockPathname,
+    usePathname: () => mockPathname, useNavigation: () => mockNavigation,
     useRouter: () => ({ push: jest.fn() }),
     useFocusEffect: () => {},
     Link: ({ children }: any) => children,
@@ -86,7 +70,7 @@ jest.mock('../../src/hooks/useBreakpoint', () => ({ useIsDesktop: () => mockDesk
 // NOTE: exhaustive by design — TabLayout renders nothing until authed; a real session
 // would require Supabase auth in a test about tab-bar contents.
 jest.mock('../../src/context/SessionContext', () => ({
-  useSession: () => ({ userId: mockUserId, isAuthed: true, loading: false, configured: true }),
+  useSession: () => ({ userId: mockUserId, isAuthed: mockAuthed, loading: false, configured: true }),
 }));
 // NOTE: exhaustive by design — badge counts are irrelevant here and the real hook polls.
 jest.mock('../../src/hooks/useMessaging', () => ({ useUnreadCounts: () => ({ total: 0, refresh: jest.fn() }) }));
@@ -108,6 +92,8 @@ jest.mock('../../src/components/create/CreateHubSheet', () => ({ CreateHubSheet:
 jest.mock('expo-blur', () => ({ BlurView: ({ children }: any) => children ?? null }));
 // NOTE: exhaustive by design — prompt UI unrelated to nav contents.
 jest.mock('../../src/components/LocationPermissionPrompt', () => ({ LocationPermissionPrompt: () => null }));
+// NOTE: exhaustive by design — the real choice draws the whole place picker; here only its presence counts.
+jest.mock('../../src/components/ManualCityPicker', () => ({ ManualCityPicker: () => { const { Text } = require('react-native'); return <Text>city choice</Text>; } }));
 // NOTE: exhaustive by design — TabLayout reads resolvedLocation.place.city only to
 // prefetch Discovery; a real provider would need device geolocation.
 jest.mock('../../src/context/LocationContext', () => ({
@@ -124,10 +110,20 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 import TabLayout from '../(tabs)/_layout.tsx';
+import { onlySignIn } from '../../src/navigation/onlySignIn.ts';
 function Clearance() { const inset = useBottomInset(); return <View testID="tab-scroll-clearance" style={{ paddingBottom: inset }}><NavBarFiller /></View>; }
 
-describe('(tabs)/_layout — the Wall entry appears in the navigation that is actually rendered', () => {
-  afterEach(() => { mockWallFlagOn = false; mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 }; mockPathname = '/'; mockDesktop = false; mockCity = null; mockSwipe = undefined; mockUserId = 'viewer-a'; mockGetMyProfile.mockReset().mockResolvedValue({ ok: false, data: null }); jest.clearAllMocks(); jest.useRealTimers(); });
+describe('(tabs)/_layout — primary navigation', () => {
+  afterEach(() => { mockWallFlagOn = false; mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 }; mockPathname = '/'; mockDesktop = false; mockCity = null; mockSwipe = undefined; mockUserId = 'viewer-a'; mockAuthed = true; mockGetMyProfile.mockReset().mockResolvedValue({ ok: false, data: null }); jest.clearAllMocks(); jest.useRealTimers(); });
+
+  it.each([true, false])('routes all five destinations on desktop=%s', async desktop => {
+    mockDesktop = desktop;
+    await render(<TabLayout />);
+    for (const [label, path] of [['Pulse', ''], ['Discovery', 'discovery'], ['Roam', 'media'], ['Buddies', 'rab'], ['Passport', 'passport']]) {
+      await fireEvent.press(screen.getByLabelText(label));
+      expect(router.push).toHaveBeenLastCalledWith('/(tabs)/' + path);
+    }
+  });
 
   for (const desktop of [false, true]) it(`uses the viewer's profile photo for Passport and retains its destination (desktop=${desktop})`, async () => {
     mockDesktop = desktop;
@@ -136,6 +132,50 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
     expect(screen.getByTestId('passport-menu-avatar').props.source).toMatchObject({ uri: 'avatars/maya.jpg' });
     await fireEvent.press(screen.getByLabelText('Passport'));
     expect(router.push).toHaveBeenCalledWith('/(tabs)/passport');
+  });
+
+  it('the location question can be answered with a city on every tab: the tab bar brings the choice where the page has none', async () => {
+    const view = await render(<TabLayout />);
+    const choices: Record<string, number> = {};
+    for (const path of ['/', '/discovery', '/media', '/rab', '/passport', '/trips', '/messages']) {
+      mockPathname = path;
+      await view.rerender(<TabLayout />);
+      choices[path] = screen.queryAllByText('city choice').length;
+    }
+    expect(choices).toEqual({ '/': 0, '/discovery': 0, '/media': 1, '/rab': 1, '/passport': 1, '/trips': 1, '/messages': 1 });
+  });
+
+  it('goes to the sign-in page after a sign-out, in one step', async () => {
+    const view = await render(<TabLayout />);
+    expect(mockDispatch).not.toHaveBeenCalled();
+    mockAuthed = false;
+    await view.rerender(<TabLayout />);
+    expect(mockDispatch.mock.calls).toEqual([[onlySignIn]]);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('does not reload the profile on unrelated navigation, but refreshes on Passport entry', async () => {
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null } });
+    const view = await render(<TabLayout />);
+    for (const path of ['/discovery', '/trip/demo', '/discovery', '/']) {
+      mockPathname = path;
+      await view.rerender(<TabLayout />);
+    }
+    expect(mockGetMyProfile).toHaveBeenCalledTimes(1);
+    mockPathname = '/passport';
+    await view.rerender(<TabLayout />);
+    expect(mockGetMyProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an in-flight profile response across unrelated screens', async () => {
+    let finish: (value: unknown) => void = () => {};
+    mockGetMyProfile.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const view = await render(<TabLayout />);
+    mockPathname = '/discovery';
+    await view.rerender(<TabLayout />);
+    await act(async () => finish({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null } }));
+    expect(mockGetMyProfile).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('MC')).toBeTruthy();
   });
 
   it('refreshes after profile editing and uses initials when the photo is removed', async () => {
@@ -147,6 +187,42 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
     expect(screen.getByText('MC')).toBeTruthy();
     expect(screen.getByTestId('passport-menu-avatar').props.source).toBeUndefined();
     expect(screen.getByLabelText('Passport').props.accessibilityState.selected).toBe(true);
+  });
+
+  it('tries a failed first read again on the next screen change and still finishes onboarding', async () => {
+    const view = await render(<TabLayout />);
+    expect(mockGetMyProfile).toHaveBeenCalledTimes(1);
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: null, avatarUrl: null } });
+    mockPathname = '/discovery'; await view.rerender(<TabLayout />);
+    expect(mockGetMyProfile).toHaveBeenCalledTimes(2);
+    expect(router.replace).toHaveBeenCalledWith('/(auth)/onboarding');
+  });
+
+  it('brings the picture by itself once the server answers again, without a change of page, and then stops asking', async () => {
+    jest.useFakeTimers();
+    try {
+      const view = await render(<TabLayout />);
+      expect(mockGetMyProfile).toHaveBeenCalledTimes(1);
+      mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null } });
+      await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+      expect(screen.getByText('MC')).toBeTruthy();
+      await act(async () => { await jest.advanceTimersByTimeAsync(120_000); });
+      expect(mockGetMyProfile).toHaveBeenCalledTimes(2);
+      await view.unmount();
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('keeps an edit whose read is still running when the screen changes', async () => {
+    const profile = { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: null };
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: profile });
+    const view = await render(<TabLayout />);
+    let finish: (value: unknown) => void = () => {};
+    mockGetMyProfile.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await act(async () => mockProfileChanged?.());
+    mockPathname = '/discovery'; await view.rerender(<TabLayout />);
+    expect(mockGetMyProfile).toHaveBeenCalledTimes(2);
+    await act(async () => finish({ ok: true, data: { ...profile, avatarUrl: 'avatars/new-photo.jpg' } }));
+    expect(screen.getByTestId('passport-menu-avatar').props.source).toMatchObject({ uri: 'avatars/new-photo.jpg' });
   });
 
   it('refreshes an inline display-photo change without requiring tab navigation', async () => {
@@ -171,37 +247,42 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
     expect(screen.getByTestId('passport-menu-avatar').props.source).toBeUndefined();
   });
 
-  it('shows no Wall entry while wall_enabled is off', async () => {
-    mockWallFlagOn = false;
-    await render(<TabLayout />);
-    expect(screen.queryByText('Wall')).toBeNull();
-  });
-
-  it('shows the Wall entry once wall_enabled is on', async () => {
-    mockWallFlagOn = true;
-    await render(<TabLayout />);
-    expect(
-      screen.queryByText('Wall'),
-      // Setting href on <Tabs.Screen name="wall"> does NOT satisfy this: the
-      // rendered bar iterates NAV_ITEMS, not the Tabs.Screen list.
-    ).not.toBeNull();
-  });
+  it.each([[false, false], [false, true], [true, false], [true, true]])(
+    'keeps Wall out of the primary navigation on desktop=%s with wall_enabled=%s',
+    async (desktop, enabled) => {
+      mockDesktop = desktop;
+      mockWallFlagOn = enabled;
+      await render(<TabLayout />);
+      expect(screen.queryByLabelText('Wall')).toBeNull();
+      expect(screen.queryByText('Wall')).toBeNull();
+      expect(mockWallRoute).toHaveBeenCalledWith({ href: null, title: 'Wall' });
+    },
+  );
 
   it('keeps the five always-on tabs in both states', async () => {
     mockWallFlagOn = true;
     await render(<TabLayout />);
-    for (const label of ['Pulse', 'Discovery', 'Roam', 'Trips', 'Passport']) {
+    for (const label of ['Pulse', 'Discovery', 'Roam', 'Buddies', 'Passport']) {
       expect(screen.queryByText(label)).not.toBeNull();
     }
   });
 
-  it('keeps six narrow-screen labels in bounded slots with full accessibility names and intentional overflow', async () => {
+  it.each([true, false])('opens RAB from the main navigation on desktop=%s', async desktop => {
+    mockDesktop = desktop;
+    await render(<TabLayout />);
+    expect(screen.queryByLabelText('Trips')).toBeNull();
+    expect(screen.queryByLabelText('Events')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Buddies'));
+    expect(router.push).toHaveBeenCalledWith('/(tabs)/rab');
+  });
+
+  it('keeps five narrow-screen labels in bounded slots with full accessibility names, grown only as far as they fit', async () => {
     mockWallFlagOn = true; mockDimensions = { ...mockDimensions, width: 320 };
     await render(<TabLayout />);
-    for (const label of ['Pulse', 'Discovery', 'Roam', 'Trips', 'Passport', 'Wall']) {
+    for (const label of ['Pulse', 'Discovery', 'Roam', 'Buddies', 'Passport']) {
       const button = screen.getByLabelText(label);
       expect(StyleSheet.flatten(button.props.style)).toMatchObject({ minHeight: 44, minWidth: 0 });
-      expect(screen.getByText(label).props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail', maxFontSizeMultiplier: 2 });
+      expect(screen.getByText(label).props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail', maxFontSizeMultiplier: 1.23 }); // 55.2 for a name of 44.7
     }
     expect(StyleSheet.flatten(screen.getByText('Discovery').props.style)).toMatchObject({ fontSize: 9, width: '100%', textAlign: 'center' });
     expect(StyleSheet.flatten(screen.getByTestId('floating-tab-pill').props.style).height).toBe(64);
@@ -211,7 +292,7 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
     mockWallFlagOn = true; mockDimensions = { ...mockDimensions, width: 320, fontScale: 2 };
     await render(<><TabLayout /><Clearance /></>);
     const height = StyleSheet.flatten(screen.getByTestId('floating-tab-pill').props.style).height;
-    expect(height).toBe(77);
+    expect(height).toBe(64 + 5); // a line of 13, grown to 1.35 at most
     const clearance = screen.getByTestId('tab-scroll-clearance');
     expect(StyleSheet.flatten(clearance.props.style).paddingBottom).toBe(height + 32);
     expect(StyleSheet.flatten(screen.getByTestId('nav-bar-filler').props.style).height).toBe(height + 32);
@@ -221,10 +302,11 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
   it.each([
     ['/', 'Pulse'], ['/(tabs)/', 'Pulse'], ['/passport', 'Passport'],
     ['/(tabs)/passport/', 'Passport'], ['/passport/edit', 'Passport'], ['/discovery/', 'Discovery'],
+    ['/rab', 'Buddies'], ['/trips', 'Pulse'], ['/events', 'Pulse'],
   ])('selects only the correct tab for pathname %s', async (pathname, selected) => {
     mockWallFlagOn = true; mockPathname = pathname;
     await render(<TabLayout />);
-    for (const label of ['Pulse', 'Discovery', 'Roam', 'Trips', 'Passport', 'Wall']) {
+    for (const label of ['Pulse', 'Discovery', 'Roam', 'Buddies', 'Passport']) {
       expect(screen.getByLabelText(label).props.accessibilityState.selected).toBe(label === selected);
     }
   });
@@ -245,10 +327,10 @@ describe('(tabs)/_layout — the Wall entry appears in the navigation that is ac
   });
 
   it.each<[string, number, string | null]>([
-    ['/passport', -100, null], ['/passport', 100, '/(tabs)/trips'],
+    ['/passport', -100, null], ['/passport', 100, '/(tabs)/rab'],
     ['/discovery', -100, '/(tabs)/media'], ['/discovery', 100, '/(tabs)/'],
     ['/', -100, '/(tabs)/discovery'], ['/', 100, null],
-    ['/(tabs)/passport/edit/', 100, '/(tabs)/trips'], ['/passportx', -100, null], ['/media', 100, null],
+    ['/(tabs)/passport/edit/', 100, '/(tabs)/rab'], ['/passportx', -100, null], ['/media', 100, null],
   ])('swipes from %s by %s using the real current tab and retains end bounds', async (pathname, translationX, destination) => {
     mockPathname = pathname;
     await render(<TabLayout />);

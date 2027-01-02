@@ -152,6 +152,7 @@ function makeFakeClient(state: FakeState, userId: string) {
           const a = Number(rv), b = Number(raw);
           switch (op) {
             case "eq":  return String(rv) === raw;
+            case "in":  return raw.slice(1, -1).split(",").includes(String(rv));
             case "gte": return a >= b;
             case "lte": return a <= b;
             case "gt":  return a > b;
@@ -229,7 +230,7 @@ function makeFakeClient(state: FakeState, userId: string) {
       },
     },
     from,
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (fn?: string) => (fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: null }),
     _inserted: inserted,
     _updated:  updated,
   };
@@ -243,8 +244,8 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", hiddenGemsRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as any;
   base = `http://127.0.0.1:${addr.port}`;
@@ -277,7 +278,7 @@ function makeActiveGem(overrides: Partial<any> = {}): any {
     best_time_to_go: "Sunset",
     layover_safe: false,
     minimum_layover_minutes: null,
-    sensitivity_level: "public",
+    visibility: "public", sensitivity_level: "public",
     verification_level: "community",
     status: "active",
     submitted_by: OTHER_ID,
@@ -875,12 +876,12 @@ describe("Hidden Gems — nearby endpoint", () => {
         featureFlags: { hidden_gems_enabled: true },
         gems: [
           makeActiveGem({
-            id: "approx", sensitivity_level: "approximate",
+            id: "approx", visibility: "public", sensitivity_level: "approximate",
             latitude: null, longitude: null,
             approx_latitude: 35.68, approx_longitude: 139.65,
           }),
           makeActiveGem({
-            id: "protected", sensitivity_level: "protected",
+            id: "protected", visibility: "public", sensitivity_level: "protected",
             latitude: null, longitude: null, approx_latitude: null, approx_longitude: null,
           }),
         ],
@@ -1437,7 +1438,7 @@ describe("Hidden Gems — plan-from-gem reveal logic", () => {
     const gem = makeActiveGem({ sensitivity_level: "reveal_after_acceptance", submitted_by: OTHER_ID });
     const coords = await resolveGemCoords(gem, {
       from: () => ({
-        select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) }) }),
+        select: () => ({ eq: () => ({ in: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }), eq: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) }) }),
       }) as any,
     } as any, USER_ID, OTHER_ID, TRIP_ID);
 
@@ -1672,7 +1673,7 @@ describe("Intel → Trust: an upheld report is a finding", () => {
     assert.equal(r.penalised, true);
     assert.equal(r.authorId, AUTHOR);
     assert.equal(t.hidden_gems[0].status, "hidden");
-    assert.equal(t.hidden_gem_reports[0].status, "upheld");
+    assert.equal(t.hidden_gem_reports[0].status, "resolved");
 
     const ev = gemEvents(t, "gem_disputed");
     assert.equal(ev.length, 1);

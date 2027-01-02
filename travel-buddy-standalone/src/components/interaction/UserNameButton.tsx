@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text, StyleSheet } from 'react-native';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
-import { color, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { UserIdentityLink } from './UserIdentityLink.tsx';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
@@ -36,7 +36,7 @@ export function UserNameButton({ userId, handle, displayName, style, numberOfLin
   }
 
   return (
-    <UserIdentityLink userId={userId} handle={handle} currentUserId={currentUserId} disabled={disabled} style={styles.row} identityBadge={identityBadge}>
+    <UserIdentityLink groupIdentityText userId={userId} handle={handle} currentUserId={currentUserId} disabled={disabled} style={styles.row} identityBadge={identityBadge}>
       <Text style={[styles.name, style]} numberOfLines={numberOfLines}>
         {primaryIdentityText({ displayName, handle })}
       </Text>
@@ -51,13 +51,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   name: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: brand.ink,
     flexShrink: 1,
   },
   blockedName: {
-    color: color.mute,
-    fontStyle: 'italic',
+    color: brand.secondary,
   },
 });

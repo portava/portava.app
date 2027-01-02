@@ -1,18 +1,23 @@
 /**
- * Live smoke test — §10 of the production migration runbook
+ * Smoke test with a real database and API — §10 of the production migration runbook
  *
  * Verifies that migrations 0077–0080, 0088 have been applied and that the
  * previously-blocked routes respond with 200/201 instead of
  * "relation does not exist" (500).
  *
+ * Runs only against this machine: a local Supabase stack and an API server
+ * connected to it on port 8080. The first import refuses everything else with
+ * exit code 2.
+ *
  * Requires:
- *   SUPABASE_URL              (Supabase project URL)
+ *   SUPABASE_URL              (address of the local stack)
  *   SUPABASE_SERVICE_ROLE_KEY (service-role key — never logged or surfaced)
  *
  * Run:
  *   node --import tsx/esm artifacts/api-server/src/test/smoke-live.ts
  */
 
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 
 // ── Config ──────────────────────────────────────────────────────────────────

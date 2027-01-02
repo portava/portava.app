@@ -60,8 +60,8 @@ beforeEach(() => {
 async function proposeThenApprove() {
   mockPropose.mockResolvedValue({ ok: true, claim: { id: 'claim-1' }, canApprove: true });
   const r = await render(<MomentScreen />);
-  fireEvent.press(r.getByText('Propose Moment'));
-  fireEvent.press(await r.findByText('Approve & publish'));
+  fireEvent.press(r.getByText('Send to Rumazi'));
+  fireEvent.press(await r.findByText('Approve and publish'));
   return r;
 }
 
@@ -69,44 +69,44 @@ describe('Moment — approval is a reviewer step', () => {
   it('a traveller proposes and is told it waits for a reviewer: no approve button, no approve call', async () => {
     mockPropose.mockResolvedValue({ ok: true, claim: { id: 'claim-1' }, canApprove: false });
     const r = await render(<MomentScreen />);
-    expect(r.getByText('Portava makes it live')).toBeTruthy();
-    fireEvent.press(r.getByText('Propose Moment'));
+    expect(r.getByText('Rumazi checks it')).toBeTruthy();
+    fireEvent.press(r.getByText('Send to Rumazi'));
     await r.findByTestId('intel-moment-in-review');
-    expect(r.getByText('Waiting for a reviewer')).toBeTruthy();
-    expect(r.queryByText('Approve & publish')).toBeNull();
+    expect(r.getByText('Waiting to be checked')).toBeTruthy();
+    expect(r.queryByText('Approve and publish')).toBeNull();
     expect(mockApprove).not.toHaveBeenCalled();
   });
 
   it('an older server that sends no canApprove is read as a traveller', async () => {
     mockPropose.mockResolvedValue({ ok: true, claim: { id: 'claim-1' } });
     const r = await render(<MomentScreen />);
-    fireEvent.press(r.getByText('Propose Moment'));
+    fireEvent.press(r.getByText('Send to Rumazi'));
     await r.findByTestId('intel-moment-in-review');
-    expect(r.queryByText('Approve & publish')).toBeNull();
+    expect(r.queryByText('Approve and publish')).toBeNull();
   });
 
   it('a 403 on approve says the Moment is WAITING FOR REVIEW — no error, no retry button', async () => {
     mockApprove.mockResolvedValue({ ok: false, code: 'forbidden', error: 'Admin role required' });
     const r = await proposeThenApprove();
     await r.findByTestId('intel-moment-in-review');
-    expect(r.getByText('Waiting for a reviewer')).toBeTruthy();
-    expect(r.queryByText('Approve & publish')).toBeNull();
+    expect(r.getByText('Waiting to be checked')).toBeTruthy();
+    expect(r.queryByText('Approve and publish')).toBeNull();
     expect(r.queryByText(/try again/i)).toBeNull();
-    expect(r.queryByText(/Moment is live/)).toBeNull();
+    expect(r.queryByText(/Published/)).toBeNull();
   });
 
   it('an approval that succeeds (a reviewer) still says the Moment is live', async () => {
     mockApprove.mockResolvedValue({ ok: true });
     const r = await proposeThenApprove();
-    await r.findByText(/Moment is live/);
+    await r.findByText(/Published/);
     expect(r.queryByTestId('intel-moment-in-review')).toBeNull();
   });
 
   it('a TRANSIENT approve failure still offers a retry', async () => {
     mockApprove.mockResolvedValue({ ok: false, code: 'db_error', error: 'x' });
     const r = await proposeThenApprove();
-    await r.findByText(/tap to try again/);
-    expect(r.getByText('Approve & publish')).toBeTruthy();
+    await r.findByText(/Tap to try again/);
+    expect(r.getByText('Approve and publish')).toBeTruthy();
   });
 });
 
@@ -114,8 +114,8 @@ describe('Moment — refusals a retry cannot fix do not ask for one', () => {
   it('propose refused as shaped (aggregate-only movement) is not "try again"', async () => {
     mockPropose.mockResolvedValue({ ok: false, code: 'invalid_payload', error: 'movement claims are aggregate-only' });
     const r = await render(<MomentScreen />);
-    fireEvent.press(r.getByText('Propose Moment'));
-    await r.findByText(/can’t be proposed as it is/);
+    fireEvent.press(r.getByText('Send to Rumazi'));
+    await r.findByText(/can’t be sent as it is/);
     expect(r.queryByText(/try again/i)).toBeNull();
   });
 
@@ -126,5 +126,28 @@ describe('Moment — refusals a retry cannot fix do not ask for one', () => {
     fireEvent.press(r.getByTestId('intel-confirm-agree'));
     await r.findByText(/Turn on Intelligence Contributions/);
     expect(r.queryByText(/try again/i)).toBeNull();
+  });
+
+  it('a second, different answer is not thanked for: the first answer stays marked and is said to stand', async () => {
+    mockParams = { claimId: 'claim-9', subjectId: 'place-1', claimType: 'crowd.level' };
+    mockConfirm.mockResolvedValueOnce({ ok: true, deduped: false })
+      .mockResolvedValueOnce({ ok: false, code: 'conflict', reason: 'other_answer_stands', stance: 'agree', error: 'You already answered this, and your first answer stands.' });
+    const r = await render(<MomentScreen />);
+    fireEvent.press(r.getByTestId('intel-confirm-agree'));
+    await r.findByText(/Your answer is in/);
+    fireEvent.press(r.getByTestId('intel-confirm-unsure'));
+    await r.findByText('You already answered this, and your first answer stands.');
+    expect(r.queryByText(/Your answer is in/)).toBeNull();
+    expect(r.getByTestId('intel-confirm-agree').props.accessibilityState.selected).toBe(true);
+    expect(r.getByTestId('intel-confirm-unsure').props.accessibilityState.selected).toBe(false);
+  });
+
+  it('an answer about a report that is over says so and asks for no retry', async () => {
+    mockParams = { claimId: 'claim-9', subjectId: 'place-1', claimType: 'crowd.level' };
+    mockConfirm.mockResolvedValue({ ok: false, code: 'conflict', reason: 'claim_over', error: 'This report is no longer current, so it takes no more answers.' });
+    const r = await render(<MomentScreen />);
+    fireEvent.press(r.getByTestId('intel-confirm-agree'));
+    await r.findByText('This report is no longer current, so it takes no more answers.');
+    expect(r.queryByText(/Your answer is in|try again/i)).toBeNull();
   });
 });

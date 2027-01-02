@@ -74,7 +74,7 @@ function makeClient(store: Store) {
         _flush();
         return { data: _data, error: null };
       },
-      then: (resolve: Function) => {
+      then: (resolve: (result: { data: unknown; error: unknown }) => unknown) => {
         _flush();
         let result: any[];
         switch (table) {

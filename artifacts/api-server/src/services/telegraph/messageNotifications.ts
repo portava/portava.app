@@ -62,8 +62,8 @@
  * table that unsend and deletion do not reach, onto a lock screen anyone can
  * read, and — in an end-to-end encrypted conversation — it does not exist to
  * copy. No census row or spec clause allows a preview, and the stored
- * `notification_preferences.message_previews` is consulted nowhere, so it is
- * not read as one.
+ * `notification_preferences.message_previews` does not ask for one: switched
+ * off, it takes the sender's name out of the alert (NotificationRouter).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -71,8 +71,8 @@ import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import { decideThreadNotification, type NotificationCause } from "../../domain/telegraph/policies/threadNotificationPolicy.js";
 import { NO_THREAD_CHOICE, readThreadNotificationStates } from "./threadNotificationState.js";
 import { projectSafetyMode, type SafetyInputRow, type SafetyModeProjection } from "./safetyMode.js";
-import { actorLabel, coordinationActOf, notifyCoordinationAct } from "./coordinationNotifications.js";
-import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js";
+import { ABSENT_PARTNER, absentBookingPartner } from "./absentBookingPartner.js"; import { actorLabel, coordinationActOf, notifyCoordinationAct } from "./coordinationNotifications.js";
+import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { isNeedHelpQuickState, notifySafetySignal, safetySignalOfRow, type SafetyNotifyOutcome } from "./safetyNotifications.js"; // wave 5 safety lane
 
 export const MESSAGE_NOTIFICATION_EVENT = "telegraph.message" as const;
@@ -123,7 +123,7 @@ export type MessageNotifyOutcome =
       readonly notified: string[];
       readonly withheld: Array<{ userId: string; reason: string }>;
     }
-  | { readonly status: "skipped"; readonly reason: "not_a_person_message" }
+  | { readonly status: "skipped"; readonly reason: "not_a_person_message" | "told_a_moment_ago" }
   | { readonly status: "refused"; readonly stage: "roster" | "blocks" | "thread_policy" | "threw" } | { readonly status: "delegated"; readonly to: "safety"; readonly outcome: SafetyNotifyOutcome };
 
 export interface MessageNotifyInput {
@@ -132,7 +132,7 @@ export interface MessageNotifyInput {
   messageId: string;
   msgType: string | null | undefined;
   subtype?: string | null;
-  nowMs: number;
+  nowMs: number; /** Only when an older message is told again: when it was posted. Whoever came into the chat after that is not told of it. */ postedAt?: string;
 }
 
 async function defaultDeps(sc: SupabaseClient): Promise<MessageNotifyDeps> {
@@ -189,18 +189,18 @@ async function tellMembers(
   const policy = forced ?? kindPolicyOf(input); if (policy === null) return { status: "skipped", reason: "not_a_person_message" };
 
   // 1. The other active members. Never the sender.
-  const { data: roster, error: rosterErr } = await sc
+  const { data: roster, error: rosterErr } = await withoutBlockedSeats(sc, { threadId }, sc
     .from("message_thread_members")
-    .select("user_id")
+    .select(input.postedAt === undefined ? "user_id" : "user_id, joined_at, visible_from_at")
     .eq("thread_id", threadId)
-    .is("left_at", null);
+    .is("left_at", null));
   if (rosterErr || !Array.isArray(roster)) return { status: "refused", stage: "roster" };
-  const others = [...new Set((roster as Array<{ user_id: unknown }>).map((r) => String(r.user_id ?? "")).filter((id) => id.length > 0 && id !== senderId))];
+  const active = [...new Set((roster as unknown as MemberSince[]).map((r) => String(r.user_id ?? "")).filter((id) => id.length > 0 && id !== senderId))]; if (active.length === 0) return tellAbsentBookingPartner(sc, input, policy, opts); const later = input.postedAt === undefined ? new Set<string>() : cameAfter(roster as unknown as MemberSince[], input.postedAt), others = active.filter((id) => !later.has(id));
 
   // 2. Nobody in a block with the sender, either way. Unknown block state tells nobody.
   const blocks = await readBlockExclusions(sc, senderId, { among: others });
   if (!blocks.ok) return { status: "refused", stage: "blocks" };
-  const withheld: Array<{ userId: string; reason: string }> = [];
+  const withheld: Array<{ userId: string; reason: string }> = active.filter((id) => later.has(id)).map((userId) => ({ userId, reason: "joined_after" }));
   const unblocked = others.filter((id) => {
     if (!isExcluded(blocks, id)) return true;
     withheld.push({ userId: id, reason: "blocked" });
@@ -237,7 +237,7 @@ async function tellMembers(
         userId,
         eventType: filed.eventType,
         actorId: senderId,
-        // The privacy guard's Ghost Mode key: a LOCATION (category `location`) from a person in Ghost Mode is not told.
+        // The privacy guard's sender key. A LOCATION the sender chose to send in a chat is told even when the sender is otherwise hidden (owner, 2026-12-22, N50/N51); only location.nearby_traveler is held.
         senderId,
         sourceType: filed.sourceType,
         sourceId: filed.sourceIdIs === "message" ? messageId : threadId,
@@ -276,7 +276,7 @@ const MESSAGE_POLICY: KindPolicy = { cause: "MESSAGE", eventType: MESSAGE_NOTIFI
 const SAFETY_MODE_POLICY: KindPolicy = { cause: "SAFETY", eventType: MESSAGE_NOTIFICATION_EVENT, sourceType: SAFETY_MESSAGE_NOTIFICATION_SOURCE, sourceIdIs: "thread" };
 /**
  * §30A.6's LOCATION cause, §19's standard policy (P2): IMPORTANT admits it, MENTIONS and a mute do not. Category
- * `location`, so the privacy guard's Ghost Mode rule applies and the row is `sensitive`; the words never carry the place.
+ * `location`, so the row is `sensitive` and the words never carry the place; the privacy guard does not hold it for a hidden sender (owner, 2026-12-22, N50/N51).
  */
 const LOCATION_POLICY: KindPolicy = { cause: "LOCATION", eventType: LOCATION_NOTIFICATION_EVENT, sourceType: "thread_location", sourceIdIs: "thread" };
 /**
@@ -347,4 +347,68 @@ export function notifyEnvelopeCommandWrite(
   } catch (err) {
     opts.log?.warn({ err, threadId: input.threadId }, "envelope command notification threw (the message itself was written)");
   }
+}
+
+/** Nobody else is in the conversation. In a booking chat the other person may have used 'Delete for me' (absentBookingPartner.ts). */
+async function tellAbsentBookingPartner(
+  sc: SupabaseClient, input: MessageNotifyInput, policy: KindPolicy, opts: { deps?: MessageNotifyDeps; log?: MessageNotifyLog },
+): Promise<MessageNotifyOutcome> {
+  const { threadId, senderId, messageId, nowMs } = input;
+  const absent = await absentBookingPartner(sc, threadId, senderId);
+  if (absent === "unreadable") return { status: "refused", stage: "roster" };
+  if (!absent) return { status: "notified", cause: policy.cause, safety: "read", notified: [], withheld: [] };
+  // From here as for a member who is there (steps 3 and 4 of tellMembers).
+  const raised = await senderRaisedSafetyEvent(sc, threadId, senderId, nowMs);
+  const filed: KindPolicy = raised === true ? SAFETY_MODE_POLICY : policy;
+  const told = { status: "notified", cause: filed.cause, safety: raised === null ? "unreadable" : "read" } as const;
+  const choice = await readThreadNotificationStates(sc, threadId, [absent.userId], "departed");
+  if (!choice.ok && filed.cause !== "SAFETY") return { status: "refused", stage: "thread_policy" };
+  const decision = decideThreadNotification({ cause: filed.cause, state: choice.ok ? (choice.states.get(absent.userId) ?? NO_THREAD_CHOICE) : null, nowMs });
+  if (!decision.deliver) return { ...told, notified: [], withheld: [{ userId: absent.userId, reason: decision.reason }] };
+  const deps = opts.deps ?? (await defaultDeps(sc));
+  const causalEventId = messageCausalEventId(messageId);
+  const row = await deps.create({
+    userId: absent.userId, eventType: filed.eventType, actorId: senderId, senderId,
+    sourceType: filed.sourceType, sourceId: filed.sourceIdIs === "message" ? messageId : threadId,
+    params: { actor: await actorLabel(sc, senderId), threadId },
+    actionUrl: `/rent-a-buddy/bookings/${absent.bookingId}`, // the chat itself refuses them until they come back
+    metadata: { cause: filed.cause, [ABSENT_PARTNER]: true }, ...(causalEventId ? { causalEventId } : {}),
+  });
+  if (row) await deps.route(row);
+  return { ...told, notified: row ? [absent.userId] : [], withheld: row ? [] : [{ userId: absent.userId, reason: "not_created" }] };
+}
+
+// ── a stored message told again, because its sender repeated it ────────
+
+type MemberSince = { user_id: unknown; joined_at?: unknown; visible_from_at?: unknown };
+
+/** Members whose place in the chat began after the message: its first telling could not reach them, and they may not see it (the rule of the safety re-drive). */
+function cameAfter(roster: readonly MemberSince[], postedAt: string): Set<string> {
+  const posted = Date.parse(postedAt);
+  return new Set(roster.filter((r) => [r.joined_at, r.visible_from_at].some((at) => typeof at === "string" && Date.parse(at) > posted)).map((r) => String(r.user_id ?? "")));
+}
+
+/** One telling reads the members, the blocks, the safety rows and the choices. A repetition is not counted by the burst limit, so this is its limit. */
+export const TELL_AGAIN_AFTER_MS = 60_000;
+/** Message id -> when a repetition last told it, the oldest first. In this process only. */
+const toldAgain = new Map<string, number>();
+
+/**
+ * For the repetition of a message that is stored already: the server can have
+ * stopped before anybody was told of the first one. Whoever has a notification
+ * for it gets no second one. At most one telling a minute for each message, except
+ * that one which could not find out whom to tell does not count once it has ended.
+ */
+export async function notifyRepeatedMessage(
+  sc: SupabaseClient, input: MessageNotifyInput & { postedAt: string }, opts: { deps?: MessageNotifyDeps; log?: MessageNotifyLog } = {},
+): Promise<MessageNotifyOutcome> {
+  const { messageId, nowMs } = input;
+  const last = toldAgain.get(messageId);
+  if (last !== undefined && nowMs - last < TELL_AGAIN_AFTER_MS) return { status: "skipped", reason: "told_a_moment_ago" };
+  for (const [id, at] of toldAgain) { if (nowMs - at < TELL_AGAIN_AFTER_MS) break; toldAgain.delete(id); }
+  toldAgain.delete(messageId);
+  toldAgain.set(messageId, nowMs);
+  const outcome = await notifyNewMessage(sc, input, opts);
+  if (outcome.status === "refused") toldAgain.delete(messageId);
+  return outcome;
 }

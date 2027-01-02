@@ -44,7 +44,7 @@ const OTHER_ROOTS = [
   'app/u/[username].tsx',
 ];
 
-const ALERT_TITLE = /Alert\.alert\(\s*(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`)\s*,\s*/
+const ALERT_TITLE = /(?:Alert\.alert|showAlert)\(\s*(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`)\s*,\s*/
   .source;
 
 /**
@@ -88,13 +88,13 @@ describe('Rent-a-Buddy screens never show a raw error code', () => {
     assert.ok(files.length > 20, `expected to scan the screen tree, found ${files.length} file(s)`);
     // The pattern must be capable of matching — proven against a known-bad line
     // rather than assumed, so a broken regex cannot read as "no violations".
-    assert.match("Alert.alert('Error', res.error);", RAW_IN_ALERT);
-    assert.match("Alert.alert('Error', res.error ?? 'Failed');", RAW_IN_ALERT);
-    assert.match("Alert.alert('Error', err?.message);", RAW_IN_ALERT);
+    assert.match("Alert.alert('There was a problem', res.error);", RAW_IN_ALERT);
+    assert.match("Alert.alert('There was a problem', res.error ?? 'Failed');", RAW_IN_ALERT);
+    assert.match("Alert.alert('There was a problem', err?.message);", RAW_IN_ALERT);
     // ...and must NOT match the fixed form.
-    assert.doesNotMatch("Alert.alert('Error', bookingErrorCopy(res.error));", RAW_IN_ALERT);
+    assert.doesNotMatch("Alert.alert('There was a problem', bookingErrorCopy(res.error));", RAW_IN_ALERT);
     assert.doesNotMatch(
-      "Alert.alert('Error', bookingErrorCopy(res.error, 'Failed'));",
+      "Alert.alert('There was a problem', bookingErrorCopy(res.error, 'Failed'));",
       RAW_IN_ALERT,
     );
   });
@@ -117,16 +117,17 @@ describe('Rent-a-Buddy screens never show a raw error code', () => {
   });
 
   it('the narrower rule for other screens can still detect a regression', () => {
-    assert.match("Alert.alert('Error', res.error);", OTHER_RAW_IN_ALERT);
-    assert.match("Alert.alert('Error', res.error ?? 'Could not block user');", OTHER_RAW_IN_ALERT);
-    assert.doesNotMatch("Alert.alert('Error', errorCopy(res.error));", OTHER_RAW_IN_ALERT);
+    assert.match("Alert.alert('There was a problem', res.error);", OTHER_RAW_IN_ALERT);
+    assert.match("showAlert('There was a problem', res.error);", OTHER_RAW_IN_ALERT);
+    assert.match("Alert.alert('There was a problem', res.error ?? 'Could not block user');", OTHER_RAW_IN_ALERT);
+    assert.doesNotMatch("Alert.alert('There was a problem', errorCopy(res.error));", OTHER_RAW_IN_ALERT);
     // A ternary already maps the code — not a violation.
     assert.doesNotMatch(
       "Alert.alert('Could not check in', res.error === 'forbidden' ? 'You are not a member.' : 'Please try again.');",
       OTHER_RAW_IN_ALERT,
     );
     // `res.message` outside Rent-a-Buddy is the server's human sentence.
-    assert.doesNotMatch("Alert.alert('Error', res.message ?? 'Failed');", OTHER_RAW_IN_ALERT);
+    assert.doesNotMatch("Alert.alert('There was a problem', res.message ?? 'Failed');", OTHER_RAW_IN_ALERT);
   });
 
   it('no screen outside Rent-a-Buddy passes a raw service error into an Alert', () => {

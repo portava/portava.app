@@ -4,7 +4,7 @@
  * the write is the plan route's PATCH and its refusals arrive by name.
  * Run: node --import tsx/esm --test src/features/trips/planning/__tests__/tripPlanPrivacy.test.ts
  */
-import { describe, it, before, beforeEach, after } from 'node:test';
+import { describe, it, before, beforeEach, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,7 @@ let mod: Mod;
 
 type Call = { url: string; method: string; body: unknown; auth: string | null };
 let calls: Call[] = [];
-let respond: (url: string, method: string) => Response = () => new Response('{}', { status: 200 });
+let respond: (url: string, method: string, signal?: AbortSignal | null) => Response | Promise<Response> = () => new Response('{}', { status: 200 });
 
 const realFetch = globalThis.fetch;
 const env = { ...process.env };
@@ -34,7 +34,7 @@ describe('plan privacy scope on the client (TR116)', () => {
       const method = init?.method ?? 'GET';
       const headers = new Headers(init?.headers);
       calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, auth: headers.get('Authorization') });
-      return respond(url, method);
+      return respond(url, method, init?.signal);
     }) as typeof fetch;
     mod = await import('../tripPlanPrivacy.ts');
     const { _setTestToken } = await import('../../shared/auth.ts');
@@ -95,6 +95,36 @@ describe('plan privacy scope on the client (TR116)', () => {
     assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'public'), { state: 'saved', scope: 'crew' }, 'the tap is not what is drawn; the answer is');
   });
 
+  it('a choice names the time of the state it was made on, and hears whether the server looked at it', async () => {
+    respond = () => json(200, { canEdit: true, items: [{ id: 'p1', creatorId: 'me', title: 'Dinner', privacyScope: 'crew', updatedAt: '2026-01-01T00:00:00.123456+00:00' }] });
+    const r = await mod.readOwnPlanScopes('trip-1', 'me');
+    assert.ok(r.state === 'ok');
+    assert.equal(r.data[0]!.updatedAt, '2026-01-01T00:00:00.123456+00:00');
+    calls = [];
+    respond = () => json(200, { id: 'p1', privacyScope: 'private', updatedAt: '2026-01-02T00:00:00+00:00', expectedUpdatedAtChecked: true });
+    assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private', r.data[0]!.updatedAt), { state: 'saved', scope: 'private', updatedAt: '2026-01-02T00:00:00+00:00', ordered: true });
+    assert.deepEqual(calls[0]!.body, { privacyScope: 'private', expectedUpdatedAt: '2026-01-01T00:00:00.123456+00:00' });
+    respond = () => json(200, { id: 'p1', privacyScope: 'private' });
+    assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private', 'x'), { state: 'saved', scope: 'private' }, 'an older server does not look at it');
+    respond = () => json(409, { error: 'conflict', reason: 'TRIP_PLAN_VERSION_CONFLICT', message: 'Changed.' });
+    assert.equal(mod.isOvertaken(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'public', 'x')), true);
+  });
+
+  it('a write without a sign-in makes no request, and its sentence says that nothing was saved', async () => {
+    const { sendTripWrite, writeFailureText, mayBeStored } = await import('../../shared/tripApi.ts');
+    const { _setTestToken } = await import('../../shared/auth.ts');
+    calls = [];
+    _setTestToken(async () => null);
+    try {
+      const w = await sendTripWrite('POST', '/api/trips/trip-1/notes', { content: 'x' });
+      assert.ok(w.state === 'unavailable');
+      assert.equal(mayBeStored(w), false);
+      assert.equal(writeFailureText(w), 'Nothing was saved, because the change was not sent (not signed in).');
+      assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private'), { state: 'refused', status: 0, reason: 'NOT_SENT', detail: 'nothing was sent (not signed in).' });
+      assert.deepEqual(calls, []);
+    } finally { _setTestToken(async () => 'tok'); }
+  });
+
   it('a refusal arrives by name with the server\'s message; a 503 is unavailable; an unknown scope is never sent', async () => {
     respond = () => json(422, { error: 'privacy_scope_not_supported', reason: 'TRIP_PRIVACY_SCOPE_NOT_ENFORCED', message: 'Sharing a plan with selected people is not available yet.' });
     assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'selected_participants'), {
@@ -106,9 +136,61 @@ describe('plan privacy scope on the client (TR116)', () => {
       state: 'refused', status: 403, reason: 'TRIP_PLAN_SCOPE_WIDENING_REFUSED', detail: 'Only the person who added this plan can make it visible to more people. You can make it more private.',
     });
     respond = () => json(503, { error: 'degraded_unavailable', message: '2770_trip_plans_spec_columns.sql is not applied' });
-    assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private'), { state: 'unavailable', detail: '2770_trip_plans_spec_columns.sql is not applied' });
+    assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private'), { state: 'unavailable', detail: 'The server gave no usable answer.' });
     calls = [];
     assert.equal((await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'everyone')).state, 'refused');
     assert.deepEqual(calls, [], 'an unknown scope reached the server');
+  });
+
+  it('no 5xx is a refusal: the change may have been stored before the server lost its own answer', async () => {
+    for (const [status, body, detail] of [
+      [500, { error: 'db_error', message: 'fetch failed' }, 'No reply received.'],
+      [500, { error: 'db_error', message: 'Trip kernel unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE' }, 'Trip kernel unavailable'],
+      [502, { error: 'upstream_error', message: 'Bad gateway' }, 'The server gave no usable answer.'],
+    ] as const) {
+      respond = () => json(status, body);
+      assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'public'), { state: 'unavailable', detail });
+    }
+  });
+
+  it('every trip write reads a 5xx the same way, and its sentence does not claim that nothing was saved', async () => {
+    const { sendTripWrite, writeFailureText } = await import('../../shared/tripApi.ts');
+    respond = () => json(500, { error: 'db_error', message: 'Trip kernel unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE' });
+    const lost = await sendTripWrite('POST', '/api/trips/trip-1/cancel');
+    assert.ok(lost.state === 'unavailable');
+    assert.match(writeFailureText(lost), /could not confirm/);
+    assert.match(writeFailureText(lost), /Trip kernel unavailable/);
+    assert.doesNotMatch(writeFailureText(lost), /not saved/i);
+    respond = () => json(409, { error: 'conflict', message: 'This trip has ended.' });
+    const refused = await sendTripWrite('POST', '/api/trips/trip-1/cancel');
+    assert.ok(refused.state === 'refused');
+    assert.equal(writeFailureText(refused), 'This trip has ended.');
+  });
+
+  it('a write that nobody answers ends as unavailable at the time limit, and its request is aborted', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let signal: AbortSignal | null | undefined;
+      respond = (_url, _method, given) => { signal = given; return new Promise<Response>(() => {}); };
+      const results: Array<Awaited<ReturnType<Mod['setPlanItemPrivacyScope']>>> = [];
+      const write = mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private').then((r) => { results.push(r); });
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      mock.timers.tick(mod.SCOPE_WRITE_LIMIT_MS - 1);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      assert.equal(results.length, 0);
+      assert.equal(signal?.aborted, false);
+      mock.timers.tick(1);
+      await write;
+      assert.deepEqual(results.map((r) => r.state), ['unavailable']);
+      assert.equal(signal?.aborted, true);
+    } finally { mock.timers.reset(); }
+  });
+
+  it('strangers find the names of a trip\'s plans only while the trip is public, shown in Discover and still to come or under way', () => {
+    const shown = { visibility: 'public', showInDiscovery: true };
+    assert.deepEqual(['draft', 'planning', 'upcoming', 'active', 'completed', 'cancelled', 'archived', null].map((status) => mod.foundInSearch(shown, status)), [false, true, true, true, false, false, false, false]);
+    for (const visibility of ['private', 'buddies', 'invite', null]) assert.equal(mod.foundInSearch({ ...shown, visibility }, 'upcoming'), false, String(visibility));
+    assert.equal(mod.foundInSearch({ ...shown, showInDiscovery: false }, 'upcoming'), false);
+    assert.equal(mod.foundInSearch(null, 'upcoming'), false);
   });
 });

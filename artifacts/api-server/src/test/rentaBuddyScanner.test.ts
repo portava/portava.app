@@ -10,12 +10,15 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
+  consequenceOf,
   scanText,
   worstSeverity,
   isPrivateLocation,
   getCategoryRiskLevel,
 } from "../lib/rentaBuddyScanner.js";
+import { isPrivatePlace } from "../lib/rentBuddyPublicPlace.js";
 
 // ── scanText — critical violations ────────────────────────────────────────────
 
@@ -195,5 +198,68 @@ describe("getCategoryRiskLevel", () => {
 
   it("unknown category defaults to low", () => {
     assert.equal(getCategoryRiskLevel("unknown_category"), "low");
+  });
+});
+
+// ── What a text does to the account before anybody has looked ─────────────────
+
+describe("consequenceOf", () => {
+  const does = (text: string) => consequenceOf(scanText(text));
+
+  it("a critical English word closes the profile, and so it does beside a Vietnamese one, in either order", () => {
+    for (const text of ["I offer escort services", "gái gọi, escort", "escort, gái gọi"]) assert.equal(does(text), "disable", text);
+  });
+
+  it("a critical word that only an unread list has limits the account, and the match keeps its full severity", () => {
+    for (const text of ["gái gọi", "nhận đi khách đoàn"]) {
+      assert.equal(does(text), "limit", text);
+      assert.deepEqual(scanText(text).map((m) => [m.severity, m.unread]), [["critical", true]], text);
+    }
+  });
+
+  it("an English word stands in for the unread one of the same kind", () => {
+    const unread = scanText("gái gọi")[0]!.category;
+    assert.deepEqual(scanText("gái gọi, escort").filter((m) => m.category === unread).map((m) => m.unread), [undefined]);
+  });
+
+  it("nothing found does nothing", () => { assert.equal(does("A walk through the old town"), null); });
+});
+
+// ── The meeting place of a booking (lib/rentBuddyPublicPlace.ts) ──────────────
+
+describe("isPrivatePlace", () => {
+  it("knows a home or a room, whoever's it is", () => {
+    const missed = [
+      "my flat", "My house", "at our place", "your place", "Your home, 3rd floor", "her apartment", "their villa", "my studio",
+      "my friend's house", "my parents’ place", "the Buddy's place", "a friend's home", "Anna's apartment", "James' flat",
+      "our little rented flat", "my new two-bedroom condo", "my\nflat", "my\0 house",
+      "private apartment", "a private room", "Private residence near the park", "private accommodation", "private address",
+      "the Airbnb in Alfama", "hostel room", "Hotel Lisboa, room 412", "Room no. 12 at the Grand Hotel",
+      "my apartment", "my room", "hotel room", { type: "private" }, { type: "public", name: "my flat" },
+    ].filter((place) => !isPrivatePlace(place));
+    assert.deepEqual(missed, []);
+  });
+
+  it("takes a public place, also one with such a word in its name, and every place the checkout offers", () => {
+    const checkout = readFileSync(new URL("../../../../travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx", import.meta.url), "utf8");
+    const offered = [...checkout.match(/const PUBLIC_ZONES = \[([\s\S]*?)\];/)![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
+    assert.ok(offered.length >= 5, "the places of the checkout were not found");
+    const wrong = [
+      ...offered, "Lobby of my hotel", "my hotel, main entrance", "Sydney Opera House", "The White House, north side", "Rembrandt House Museum",
+      "The Cafe Apartment, 42 Nguyen Hue", "British Museum, Room 4", "Flatiron Building", "Joe's Place", "a coffee house near your hotel",
+      "Your favourite coffee place", "main square of your home town", "Villa Borghese, main gate", "Private beach club entrance", "Home Depot parking",
+      "", null, undefined, { type: "public", name: "Museum entrance" },
+    ].filter((place) => isPrivatePlace(place));
+    assert.deepEqual(wrong, []);
+  });
+
+  it("leaves the list of the writing assistant as it was", () => {
+    for (const caption of ["Find your place in the sun", "Our home for the week: Lisbon"]) assert.equal(isPrivateLocation(caption), false, caption);
+  });
+
+  it("answers a very long text at once", () => {
+    const started = Date.now();
+    for (const word of ["hotel ", "my a ", "room 1 ", "a's "]) isPrivatePlace(word.repeat(50_000));
+    assert.ok(Date.now() - started < 1_000, `${Date.now() - started} ms`);
   });
 });

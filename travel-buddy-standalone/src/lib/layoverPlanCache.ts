@@ -299,7 +299,7 @@ export async function cacheCertifiedPlan(
 export async function readCachedPlan(sessionId: string): Promise<CachedLayoverPlan | null> {
   let raw: string | null;
   try {
-    raw = await AsyncStorage.getItem(cachedPlanKey(sessionId));
+    raw = await readLayoverCopy(cachedPlanKey(sessionId));
   } catch {
     return null;
   }
@@ -395,6 +395,16 @@ export interface CachedCrewShare {
   proximity: CrewProximity | null;
   /** The server's end of this share. Past it, the share does not exist — online or off. */
   endsAt: string;
+  /** The same end on this phone's clock, when the server said how much time was left: that clock may be wrong. */
+  endsHere?: string;
+}
+
+/**
+ * When a remembered share is over, on this phone's clock: at the earlier of its two ends. That clock may be corrected
+ * after the write, so a share may leave too early but never stay past its end.
+ */
+export function cachedShareEndMs(share: { endsAt: string; endsHere?: string }): number {
+  return Math.min(Date.parse(share.endsAt), Date.parse(share.endsHere ?? share.endsAt));
 }
 
 export interface CachedCrewProximity {
@@ -403,6 +413,19 @@ export interface CachedCrewProximity {
   /** DEVICE instant of the write: "as of", never a freshness extension. */
   cachedAt: string;
   crewmates: CachedCrewShare[];
+  /** Some share may still run but is not in `crewmates`, so an empty list does not mean that nobody shares. */
+  someLeftOut?: true;
+}
+
+/**
+ * The remembered shares without those that are over by either of their ends. One that is over by only one of them may
+ * still run: this phone's clock is, or was, wrong.
+ */
+export function withoutOverShares(cached: CachedCrewProximity, nowMs: number): CachedCrewProximity {
+  const over = cached.crewmates.filter((c) => !(cachedShareEndMs(c) > nowMs));
+  const ended = (at: string) => Date.parse(at) <= nowMs;
+  const unsure = over.some((c) => !ended(c.endsAt) || !ended(c.endsHere ?? c.endsAt));
+  return { ...cached, crewmates: cached.crewmates.filter((c) => !over.includes(c)), ...(unsure ? { someLeftOut: true as const } : {}) };
 }
 
 const PROXIMITIES: readonly CrewProximity[] = ['together', 'close', 'same_area', 'far'];
@@ -416,10 +439,12 @@ export async function cacheCrewProximity(sessionId: string, read: CrewLocationRe
       return true;
     }
     const crewmates: CachedCrewShare[] = read.crewmates
-      .filter((c) => Number.isFinite(Date.parse(c.endsAt)) && Date.parse(c.endsAt) > nowMs)
-      .map((c) => ({ userId: c.userId, name: c.name, handle: c.handle, label: c.label, proximity: c.proximity, endsAt: c.endsAt }));
+      .map((c) => ({ userId: c.userId, name: c.name, handle: c.handle, label: c.label, proximity: c.proximity, endsAt: c.endsAt,
+        ...(c.secondsRemaining === undefined ? {} : { endsHere: new Date(nowMs + c.secondsRemaining * 1000).toISOString() }) }))
+      .filter((c) => cachedShareEndMs(c) > nowMs);
     const record: CachedCrewProximity & { v: number } = {
       v: CACHED_CREW_PROXIMITY_VERSION, sessionId, crewId: read.crewId, cachedAt: new Date(nowMs).toISOString(), crewmates,
+      ...(read.crewmatesWithheld || crewmates.length < read.crewmates.filter((c) => c.secondsRemaining !== 0).length ? { someLeftOut: true as const } : {}), // the server says that each of them runs
     };
     await AsyncStorage.setItem(cachedCrewProximityKey(sessionId), JSON.stringify(record));
     return true;
@@ -434,7 +459,7 @@ export async function cacheCrewProximity(sessionId: string, read: CrewLocationRe
  */
 export async function readCachedCrewProximity(sessionId: string, nowMs: number = Date.now()): Promise<CachedCrewProximity | null> {
   let raw: string | null;
-  try { raw = await AsyncStorage.getItem(cachedCrewProximityKey(sessionId)); } catch { return null; }
+  try { raw = await readLayoverCopy(cachedCrewProximityKey(sessionId)); } catch { return null; }
   if (!raw) return null;
   let rec: Record<string, unknown>;
   try { const p = JSON.parse(raw); if (!p || typeof p !== 'object') return null; rec = p as Record<string, unknown>; } catch { return null; }
@@ -443,16 +468,16 @@ export async function readCachedCrewProximity(sessionId: string, nowMs: number =
   for (const c of rec.crewmates as unknown[]) {
     const s = c as Record<string, unknown> | null;
     if (!s || !isNonEmptyString(s.userId) || !isNonEmptyString(s.label) || !isNonEmptyString(s.endsAt)) continue;
-    const end = Date.parse(s.endsAt);
-    if (!Number.isFinite(end) || end <= nowMs) continue; // EXPIRED: gone offline as online
+    const end = { endsAt: s.endsAt, ...(isNonEmptyString(s.endsHere) ? { endsHere: s.endsHere } : {}) };
     crewmates.push({
-      userId: s.userId, label: s.label, endsAt: s.endsAt,
+      userId: s.userId, label: s.label, ...end,
       name: isNonEmptyString(s.name) ? s.name : null,
       handle: isNonEmptyString(s.handle) ? s.handle : null,
       proximity: PROXIMITIES.includes(s.proximity as CrewProximity) ? (s.proximity as CrewProximity) : null,
     });
   }
-  return { sessionId, crewId: rec.crewId, cachedAt: isNonEmptyString(rec.cachedAt) ? rec.cachedAt : '', crewmates };
+  // EXPIRED: gone offline as online
+  return withoutOverShares({ sessionId, crewId: rec.crewId, cachedAt: isNonEmptyString(rec.cachedAt) ? rec.cachedAt : '', crewmates, ...(rec.someLeftOut === true ? { someLeftOut: true as const } : {}) }, nowMs);
 }
 
 import type { AbortReturnRoute } from '../services/layover.ts';
@@ -488,11 +513,11 @@ export async function cacheAbortReturnRoute(sessionId: string, route: AbortRetur
   } catch { return false; }
 }
 
-import { routedMapForStorage, type RoutedMapData } from './layoverRoutedMap.ts'; import { airportTopologyOf } from './layoverAirportGeometry.ts';
+import { routedMapForStorage, type RoutedMapData } from './layoverRoutedMap.ts'; import { airportTopologyOf } from './layoverAirportGeometry.ts'; import { readLayoverCopy } from './layoverOfflineStorage.ts';
 /** Also survives an abort without a selected plan; no airport/stop metadata is invented to make a plan record. */
 export async function readCachedAbortReturnRoute(sessionId: string): Promise<AbortReturnRoute | null> {
   try {
-    const bytes = await AsyncStorage.getItem(`layover.return-route.v1.${sessionId}`);
+    const bytes = await readLayoverCopy(`layover.return-route.v1.${sessionId}`);
     if (!bytes) return null;
     const value: unknown = JSON.parse(bytes);
     if (!value || typeof value !== 'object' || (value as Record<string, unknown>).sessionId !== sessionId) return null;
@@ -561,4 +586,39 @@ export function normaliseFlightStatus(raw: unknown): OfflineCapability<LayoverOf
       staleAfter: v.staleAfter,
     },
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The traveller's OWN share with the crew: that one may run, and until when
+// (appended so no cited line above moves)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// For one thing: an app that was closed while a share ran must be able to offer its Stop although no read is answered.
+// No place, label or precision is stored, and nothing about a crewmate. `layoverOfflineStorage` erases it at sign-out and
+// when another account signs in, but not when one layover is refused: the share goes on then, and its Stop is still needed.
+export const MAY_SHARE_PREFIX = 'layover.mayShare.v1:';
+/** No share runs longer than four hours, and none arrives later than some minutes after it was sent. */
+export const LONGEST_MAY_SHARE_MS = 5 * 3_600_000;
+let mayShareWrites: Promise<unknown> = Promise.resolve();
+
+/** `untilMs`: by this phone's clock; 0 erases. One after the other, and only while `isCurrent` says it is still this account. */
+export function cacheMayShare(account: string, sessionId: string, untilMs: number, isCurrent: () => boolean): Promise<void> {
+  const key = MAY_SHARE_PREFIX + sessionId;
+  const written = mayShareWrites.then(async () => {
+    if (!isCurrent()) return;
+    if (untilMs === 0) await AsyncStorage.removeItem(key);
+    else await AsyncStorage.setItem(key, JSON.stringify({ account, until: new Date(untilMs).toISOString() }));
+    if (!isCurrent()) await AsyncStorage.removeItem(key); // signed out while it was written
+  }).catch(() => {});
+  mayShareWrites = written;
+  return written;
+}
+
+/** For how long a share of this account may still run by what is stored; 0 when none may, or when it cannot be read. */
+export async function readMayShareMs(account: string, sessionId: string, nowMs: number = Date.now()): Promise<number> {
+  try {
+    const record = JSON.parse(await AsyncStorage.getItem(MAY_SHARE_PREFIX + sessionId) ?? 'null') as { account?: unknown; until?: unknown } | null;
+    if (record?.account !== account || typeof record.until !== 'string') return 0;
+    return Math.min(LONGEST_MAY_SHARE_MS, Math.max(0, Date.parse(record.until) - nowMs)) || 0;
+  } catch { return 0; }
 }

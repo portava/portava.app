@@ -192,7 +192,7 @@ key apart from an ABSENT one"*, #64):
 
 | Supply path | File | Result |
 |---|---|---|
-| **Overpass tag mapping** | `artifacts/api-server/src/routes/discovery.ts` | **Not in the changed-file set at all.** The `:452-478` OSM→`DiscoveryPlace` mapping Tier 1 will edit is untouched across all sixteen PRs. |
+| **Overpass tag mapping** | `artifacts/api-server/src/routes/discovery.ts` | **Not in the changed-file set at all.** The `:453-479` OSM→`DiscoveryPlace` mapping Tier 1 will edit is untouched across all sixteen PRs. |
 | **Photo chain, client** | `src/hooks/useFsqPhoto.ts`, `src/services/fsqPhotoLookup.ts`, `src/components/discovery/PlaceCard.tsx` | Untouched. |
 | **Photo chain, server** | `routes/places.ts` — `/places/photo`, `/places/fsq-photo` | **Byte-identical** from the `/api/places/photo` banner to EOF, except four log-throttle constants (`GOOGLE_AUTOCOMPLETE_KEY_LOGGED`, `GOOGLE_AUTOCOMPLETE_ERROR_LOGGED`, `GOOGLE_DETAILS_ERROR_LOGGED`, `GOOGLE_DETAILS_KEY_LOGGED`) declared in that trailing block and read only by the autocomplete/details routes. |
 

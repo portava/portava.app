@@ -12,7 +12,7 @@
  * takes no target id. Without a session it fails soft with a sign-in message.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { useSession } from '../../context/SessionContext.tsx';
+import { useSession } from '../../context/SessionContext.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   getPassportYearbook,
   type YearbookProjection,
@@ -54,7 +54,7 @@ export function useYearbook(year?: number | null): UseYearbookResult {
       setYearbook(res.data.yearbook);
       setRestricted(res.data.restricted);
     } else {
-      setError(res.message ?? 'Could not load your yearbook');
+      setError(errorCopy(res.message, 'Could not load your yearbook'));
       setYearbook(null);
       setRestricted(false);
     }

@@ -26,8 +26,8 @@
  * sync." So after a transient `trip_members` blip, every subsequent HEALTHY
  * sync reads an evicted crew and leaves it evicted, and each member is answered
  * 403 "Not a member of this thread" on a conversation they never left. The
- * circle branch restores (`ex.left_at !== null || ex.role !== role`) and so
- * recovers on the next sync; the trip branch does not.
+ * circle branch keeps a closed row closed as well (settleCircleSeats, CB87),
+ * so neither of the two recovers from an eviction by mistake.
  *
  * `lib/chatSync.ts` is a LIVE path, not a legacy twin: `routes/groupChat.ts:183`
  * and `:245` (opening a trip or circle chat), `routes/trips.ts:410,1372,2206,
@@ -224,7 +224,7 @@ describe("lib/chatSync circle sync — an unreadable circle_memberships is not a
     const sc = makeFailClosedClient({
       rows: circleRows({
         message_thread_members: [
-          { thread_id: THREAD, user_id: OWNER, role: "owner", left_at: null },
+          { thread_id: THREAD, user_id: OWNER, role: "member", left_at: null },
           { thread_id: THREAD, user_id: CREW_A, role: "member", left_at: null },
           { thread_id: THREAD, user_id: CREW_B, role: "member", left_at: null },
           { thread_id: THREAD, user_id: DEPARTED, role: "member", left_at: null },

@@ -21,7 +21,7 @@
  * vote. So `ballotKey` mints a fresh key per tap, and the card keeps it to
  * retry THAT tap when the kernel could not be reached.
  */
-import { intentKey } from '../shared/tripApi.ts';
+import { intentKey } from '../shared/tripApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { DecisionBoard } from './tripDecisions.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
 
@@ -47,8 +47,8 @@ export type BallotResult =
   | { state: 'unavailable'; detail: string };
 
 const REFUSAL_TEXT: Record<string, string> = {
-  TRIP_PROPOSAL_NOT_PENDING: 'this vote has already been decided',
-  TRIP_PROPOSAL_NOT_FOUND: 'this proposal is no longer on the trip',
+  TRIP_PROPOSAL_NOT_PENDING: 'this vote has already been decided', 'TRIP_PROPOSAL_NOT_PENDING expired': 'the time for this vote is over',
+  TRIP_PLAN_INVALID_TRANSITION: 'this plan is already done, skipped or cancelled', TRIP_PROPOSAL_NOT_FOUND: 'this proposal is no longer on the trip',
   TRIP_AUTH_NOT_CREW: 'only the trip crew can vote',
   TRIP_AUTH_NOT_HOST: 'only the host can decide this one',
   TRIP_PROPOSAL_VOTE_NOT_MET: 'the vote has not carried yet',
@@ -57,7 +57,7 @@ const REFUSAL_TEXT: Record<string, string> = {
 function toResult(r: TripCommandResult): BallotResult {
   if (r.ok) return { state: 'recorded', duplicate: r.duplicate };
   if (r.kind === 'unavailable') return { state: 'unavailable', detail: r.detail };
-  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? r.detail ?? r.reason };
+  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.detail === 'expired' ? `${r.reason} expired` : r.reason] ?? errorCopy(r.detail, "the trip didn't accept that") };
 }
 
 /** A fresh key for one tap. Keep it to retry that tap; mint a new one for the next. */
@@ -111,6 +111,6 @@ export function tallyLine(p: BoardProposal): string {
   if (!t || t.found !== true) return "We couldn't count the votes";
   const n = (v: number | undefined) => (typeof v === 'number' ? v : 0);
   const cast = typeof t.cast === 'number' ? t.cast : n(t.yes) + n(t.no) + n(t.abstain);
-  const of = typeof t.electorate === 'number' ? ` — ${cast} of ${t.electorate} voted` : '';
+  const of = typeof t.electorate === 'number' ? `. ${cast} of ${t.electorate} voted` : '';
   return `${n(t.yes)} yes · ${n(t.no)} no · ${n(t.abstain)} abstain${of}`;
 }

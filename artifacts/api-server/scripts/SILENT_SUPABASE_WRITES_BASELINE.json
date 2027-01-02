@@ -1,17 +1,14 @@
 {
-  "compass/CompassFeedbackEngine.ts": 2,
+  "compass/CompassFeedbackEngine.ts": 1,
   "compass/CompassGraphEngine.ts": 1,
   "compass/CompassLiveEngine.ts": 1,
-  "compass/CompassMemoryService.ts": 1,
   "compass/CompassSenseEngine.ts": 1,
   "routes/adminCompass.ts": 1,
   "routes/circle.ts": 1,
   "routes/dailyBrief.ts": 1,
-  "routes/events.ts": 1,
   "routes/messaging.ts": 1,
   "routes/postcards.ts": 1,
   "routes/rentABuddyMarketplace.ts": 2,
   "services/passport/PassportStampService.ts": 1,
-  "services/phoneVerification/PhoneVerificationService.ts": 1,
   "services/rentBuddy/ReliabilityCounters.ts": 2
 }

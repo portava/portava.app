@@ -11,27 +11,14 @@ import { readBlockExclusions, isExcluded, exclusions, type ExclusionSet } from '
  * that the client's RichText component uses for precise inline rendering.
  */
 
-/**
- * Supported @mention entity types emitted by `enrichSpans`.
- *
- * **Current DB scope: `'user'` only.**
- * The `tags` table (migration 0043) stores `tagged_user_id` (UUID) but no
- * equivalent column for event, circle, trip, or place targets.  Until the
- * schema is extended with those FK columns, only `'user'` can be resolved
- * and enriched here.
- *
- * The client-side `RichTextEntityType` deliberately includes the full set
- * (`user | event | circle | trip | place`) so the rendering component and
- * navigation layer are ready.  When future migrations add entity-specific
- * tag rows, change this union and the fetch logic below accordingly.
- */
-export type SpanEntityType = 'user';
+// User and hashtag tokens come from the parser. The post reader merges
+// confirmed, position-bound event and place choices after audience checks.
+export type SpanEntityType = 'user' | 'event' | 'place';
 
 export interface SpanTag {
   type: SpanEntityType;
-  /** User UUID — used for profile API calls. */
   id: string;
-  /** The handle that appears after @ in the text — used for navigation + TagPreviewSheet. */
+  /** Text following @, including spaces in a selected title. */
   matchToken: string;
   /** Zero-based start character index of the @token in the source text. */
   startChar: number;

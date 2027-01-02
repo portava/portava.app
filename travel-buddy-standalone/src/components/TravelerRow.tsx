@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, Image, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { UserCheck, UserPlus, Lock, User, Users, PlaneTakeoff, Sparkles } from 'lucide-react-native';
 import { followUser, unfollowUser, type TravelerSearchResult } from '../services/follows.ts';
 import { SaveButton } from './SaveButton.tsx';
@@ -81,6 +82,7 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
     if (!res.ok) {
       setIsFollowing(wasFollowing);
       setFollowerCount((c) => wasFollowing ? c + 1 : Math.max(0, c - 1));
+      notDone(wasFollowing ? 'unfollow' : 'follow', res.message);
     } else if (!wasFollowing) {
       onFollowed?.(user.id);
     }
@@ -97,7 +99,7 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
     if (res.ok) {
       setRequestSent(true);
       onFollowed?.(user.id);
-    }
+    } else notDone('send this request', res.message);
   }
 
   function handleBlockSuccess(userId: string) {
@@ -117,13 +119,14 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
         size={48}
         ringWidth={2}
         gap={2}
+        accessibilityLabel={`Open highlights for ${displayName}`}
         onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
       >
         <UserAvatarButton
           userId={user.id}
           handle={user.username}
           avatarUrl={user.avatarUrl}
-          size={48}
+          size={48} inRing={ringState?.hasActive}
         />
       </HighlightRing>
 
@@ -164,8 +167,8 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
         ) : (
           <Pressable
             style={styles.followBtn}
-            onPress={handleRequest}
-            disabled={requesting}
+            onPress={handleRequest} accessibilityLabel="Follow"
+            disabled={requesting} accessibilityState={{ busy: requesting }}
           >
             {requesting ? (
               <ActivityIndicator size="small" color={color.onInk} />
@@ -180,8 +183,8 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
       ) : !isOwnProfile ? (
         <Pressable
           style={[styles.followBtn, isFollowing && styles.followingBtn]}
-          onPress={handleToggle}
-          disabled={toggling}
+          onPress={handleToggle} accessibilityLabel={isFollowing ? 'Following' : 'Follow'}
+          disabled={toggling} accessibilityState={{ busy: toggling }}
         >
           {toggling ? (
             <ActivityIndicator size="small" color={isFollowing ? color.mute : color.onInk} />
@@ -240,13 +243,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   handle: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 12,
     color: color.mute,
   },
   followers: {
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
     marginTop: 1,
   },
   reasonMulti: {

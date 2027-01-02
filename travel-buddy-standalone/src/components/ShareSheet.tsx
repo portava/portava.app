@@ -16,54 +16,51 @@
  * onShareSuccess so the correct target is always persisted.
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { showAlert } from '../lib/showAlert.ts';
 import {
   View,
   Text,
-  Modal,
-  Pressable,
   Share,
   StyleSheet,
   Platform,
   Alert,
   ScrollView,
   ToastAndroid,
-  TextInput,
-  Image,
-  ActivityIndicator,
-  FlatList,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import {
+  BookHeart,
   Link,
   MessageCircle,
+  Repeat2,
+  SearchX,
   Send,
-  Globe,
-  Users,
-  PlusCircle,
-  X,
-  Search,
-  Bookmark,
-  Star,
+  Sparkles,
+  WifiOff,
 } from 'lucide-react-native';
-import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
-import { closeThenNavigate } from '../lib/deferredNavigate.ts';
-import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts';
-import { color, space, radius, shadow, avatar, icon } from '../theme/tokens.ts';
+import { closeThenNavigate, closeThenRun } from '../lib/deferredNavigate.ts'; import { primaryIdentityText, handleUnderName } from '../lib/displayIdentity.ts';
+import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
 import { PortavaSheet } from './ui/PortavaSheet.tsx';
-import { Avatar } from './ui/Avatar.tsx';
-import { SectionHeader } from './ui/SectionHeader.tsx';
-import { getMyThreads, sendMessage, openDirectThread } from '../services/messaging.ts';
+import { ActionShareIcon } from './ui/ActionRowIcon.tsx';
+import { SHEET_PAD, SheetButton, SheetFoot, SheetHeader, SheetLabel, SheetMessage, SheetRow, SheetSkeleton } from './ui/SheetParts.tsx';
+import { ChatFaces, FacesLoading, FoundChats, FoundPerson, NewTelegraphRow, SearchPeople, ShareNote } from './share/ShareFaces.tsx';
+import { getMyThreads, openDirectThread } from '../services/messaging.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
 import type { ThreadSummary } from '../services/messaging.ts';
-import { fetchConversationProjection } from '../features/telegraph/conversation/conversationProjection.ts';
+import { chatIsEncrypted, sendSharedCard, sendSharedReference, CHAT_NOT_CHECKED, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts';
+import { capturePostShare } from '../services/posts.ts';
 import { canonicalMediaLink } from '../features/telegraph/sharing/canonicalMediaLink.ts';
 import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { createInputRequestScheduler } from '../platform/input-assistance/services/inputRequestScheduler.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
-import { shareObjectIntoThread } from '../features/telegraph/sharing/shareApi.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { captureSameLogin, currentAccountKey } from '../services/observedOwnerSnapshot.ts';
+import { tellAlreadyThere, tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
+import { chatNotOpened, hasListedChat } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
 import { PostSaveDestinationPanel } from './PostSaveDestinationPanel.tsx';
+import { PostSharePreview } from './PostReferenceCard.tsx';
 
 export type ShareTarget = 'external' | 'copy_link' | 'dm' | 'group_chat' | 'trip_crew' | 'circle';
 
@@ -84,6 +81,9 @@ type Props = CommonProps & (
   | { postId: string; canonicalLink?: never }
   | { postId?: never; canonicalLink: { url: string; title: string } }
 );
+
+/** By the link of an item: when its share sheet came up last, wherever that was. What was pressed in it before ends with that. */
+const lastShown = new Map<string | null, object>();
 
 function postPermalink(postId: string): string {
   return canonicalUrl(`/posts/${postId}`);
@@ -109,7 +109,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   const [mode, setMode] = useState<'menu' | 'picker' | 'memory' | 'highlight'>('menu');
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [loadingThreads, setLoadingThreads] = useState(false);
-  const [threadsFailed, setThreadsFailed] = useState(false);
+  const [threadsFailed, setThreadsFailed] = useState(false); const [someMissing, setSomeMissing] = useState(false); // the server left chats out
   const threadLoadVersion = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [caption, setCaption] = useState('');
@@ -121,8 +121,10 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [userSearchFailed, setUserSearchFailed] = useState(false);
   const accountEpoch = useInputAccountEpoch();
-  const context = useMemo(() => ({ active: false, scope: currentDiscoveryScope() }), [visible, accountEpoch, postId, canonicalLink?.url, telegraphObject?.objectType, telegraphObject?.objectId]);
-  const currentContext = useRef(context);
+  const item = useMemo(() => ({ postId, url: canonicalLink?.url, type: telegraphObject?.objectType, id: telegraphObject?.objectId }),
+    [postId, canonicalLink?.url, telegraphObject?.objectType, telegraphObject?.objectId]);
+  const context = useMemo(() => ({ active: false, item, scope: currentDiscoveryScope() }), [visible, accountEpoch, item]);
+  const account = currentAccountKey(); const opening = useShareOpening(visible, item), lastOpening = useRef(opening.id); const currentContext = useRef(context);
   const scheduler = useMemo(createInputRequestScheduler, []);
   const pickerVersionRef = useRef(0);
   const pickerVersion = pickerVersionRef.current;
@@ -131,11 +133,51 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   const actionVersion = actionVersionRef.current;
   const sendingRef = useRef(false);
   const nativeSharePending = useRef<(() => void) | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; nativeSharePending.current = null; }; }, []);
+  // An unfollow builds the page anew and takes the sheet out while it goes down. The phone then never reports that it is gone.
+  useEffect(() => () => {
+    const pending = nativeSharePending.current;
+    nativeSharePending.current = null;
+    if (pending) closeThenRun(() => {}, pending);
+  }, []);
   const isCurrent = () => context.active && currentContext.current === context && isCurrentDiscoveryScope(context.scope);
   const isCurrentPicker = () => isCurrent() && pickerActive.current && pickerVersion === pickerVersionRef.current;
   const isCurrentAction = () => isCurrentPicker() && actionVersion === actionVersionRef.current;
+
+  useLayoutEffect(() => {
+    if (visible) lastShown.set(shareUrl, {});
+  }, [context]);
+
+  function prepareShare() {
+    const shown = lastShown.get(shareUrl);
+    const link = linkOnly ? canonicalMediaLink(shareUrl) : null;
+    const source = linkOnly ? (link?.objectType === 'POST' ? link.objectId : null) : postId;
+    const reference = telegraphObject?.objectType === 'POST' ? telegraphObject.objectId : null;
+    const conflict = !!reference && source !== reference;
+    const capture = () => (source && !conflict ? capturePostShare(source) : null);
+    let scope = context.scope, permission = capture();
+    const sameLogin = captureSameLogin();
+    /** Neither this item's sheet came up again nor another login, also when the page with the sheet was built anew meanwhile.
+     * A sheet that was given another item ends it too. */
+    const here = () => lastShown.get(shareUrl) === shown && currentContext.current.item === item && sameLogin();
+    const current = () => here() && isCurrentDiscoveryScope(scope) && (!permission || permission.isCurrent());
+    const allowed = async (repost: boolean) => {
+      if (!current() || conflict) return false;
+      if (!source) return linkOnly;
+      return !!permission && await permission.check(repost) && current();
+    };
+    /** For a row of the menu. An unfollow, block or mute answered meanwhile makes the answer stale: the server is asked once more. */
+    const allowedNow = async (repost: boolean) => {
+      if (await allowed(repost)) return true;
+      if (current() || !here()) return false;
+      scope = currentDiscoveryScope(); permission = capture();
+      return allowed(repost);
+    };
+    return {current, allowed, here, allowedNow};
+  }
+
+  function shareUnavailable() {
+    showAlert(UNAVAILABLE.title, UNAVAILABLE.message);
+  }
 
   function resetSearch() {
     actionVersionRef.current++;
@@ -150,17 +192,23 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   }
 
   function handleClose() {
-    if (!isCurrent()) return;
-    context.active = false;
+    if (isCurrent()) closeOpening();
+  }
+
+  /** Also from a send that began before Discovery changed, as long as it is still this opening. */
+  function closeOpening() {
+    const shown = opening.stillHere();
+    opening.close();
+    currentContext.current.active = false;
     pickerActive.current = false;
     pickerVersionRef.current++;
     resetSearch();
     setThreads([]);
-    onClose();
+    if (shown) onClose();
   }
 
   function closePicker() {
-    if (!isCurrentPicker()) return;
+    if (!isCurrentPicker() || sendingRef.current) return;
     pickerActive.current = false;
     pickerVersionRef.current++;
     resetSearch();
@@ -173,15 +221,26 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   useLayoutEffect(() => {
     currentContext.current = context;
     context.active = visible;
-    pickerActive.current = false;
-    pickerVersionRef.current++;
-    resetSearch();
-    setMode('menu');
-    setCaption('');
-    setThreads([]);
-    setLoadingThreads(false);
-    setThreadsFailed(false);
-    if (visible) nativeSharePending.current = null;
+    const sameOpening = lastOpening.current === opening.id;
+    lastOpening.current = opening.id;
+    // Only Discovery changed. While a share is on its way the sheet waits for the answer with its choice intact, and the
+    // form of a save keeps its words.
+    if (opening.isSending() || (sameOpening && (mode === 'memory' || mode === 'highlight'))) {
+      setUserResults([]);
+      setSearchingUsers(false);
+      findPeople(threadSearch); // who may be found can have changed
+      if (loadingThreads) void loadThreads();
+    } else {
+      pickerActive.current = false;
+      pickerVersionRef.current++;
+      resetSearch();
+      setMode('menu');
+      setCaption('');
+      setThreads([]);
+      setLoadingThreads(false);
+      setThreadsFailed(false);
+      if (visible) nativeSharePending.current = null;
+    }
     return () => {
       context.active = false;
       scheduler.cancel();
@@ -194,7 +253,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     const version = ++pickerVersionRef.current;
     resetSearch();
     setMode('picker');
-    setThreads([]);
+    setThreads([]); setSomeMissing(false);
     void loadThreads(version);
   }
 
@@ -207,8 +266,8 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     try {
       const res = await getMyThreads();
       if (!isCurrentHydration()) return;
-      if (res.ok && res.data && Array.isArray(res.data.threads)) setThreads(res.data.threads);
-      else setThreadsFailed(true);
+      const listed = res.ok && Array.isArray(res.data?.threads) ? res.data.threads : null; if (!listed) { setThreadsFailed(true); return; }
+      setThreads(listed); setSomeMissing(!!res.data?.degraded?.length); setSelectedId((id) => (listed.some((thread) => thread.id === id) ? id : null));
     } catch {
       if (isCurrentHydration()) setThreadsFailed(true);
     } finally {
@@ -217,12 +276,18 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   }
 
   function handleSearchChange(text: string) {
-    if (!isCurrentPicker()) return;
+    // A new search would unlock Send while the first message is still on its way.
+    if (!isCurrentPicker() || sendingRef.current) return;
     resetSearch();
     setThreadSearch(text);
+    findPeople(text);
+  }
+
+  function findPeople(text: string) {
     const query = text.trim().replace(/^@/, '').trim();
     if (!query) return;
     setSearchingUsers(true);
+    setUserSearchFailed(false);
     scheduler.schedule(async (request) => {
       const isCurrentRequest = () => isCurrentPicker() && request.isCurrent();
       if (!isCurrentRequest()) return;
@@ -252,44 +317,60 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     setSelectedId(thread.id);
   }
 
-  async function sendToChat(threadId: string, knownEncryption?: boolean) {
-    const encrypted = typeof knownEncryption === 'boolean' ? knownEncryption
-      : (await fetchConversationProjection(threadId))?.conversation?.isE2ee;
-    if (!isCurrentAction() || typeof encrypted !== 'boolean' || !shareUrl) return { ok: false };
-    const note = caption.trim();
-    if (encrypted) return sendMessage(threadId, [note, shareUrl].filter(Boolean).join('\n'), {isE2ee: true});
+  /** Search and Back are locked during a send, so while the sheet is open nothing the person did explains the stop: a mute elsewhere, or a sign-in that could not be renewed. */
+  function stoppedBeforeSending() {
+    if (opening.notClosed()) showAlert('Could not send', 'Nothing was sent. Please try again.');
+  }
+
+  async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>): Promise<SharedCardSend> {
+    // Closing the sheet before anything went out takes the share back; nothing more is said then.
+    let why: SharedCardSend = CHAT_NOT_CHECKED; const encrypted = await chatIsEncrypted(threadId, knownEncryption, (words) => { why = words; });
+    if (!isCurrentAction() || !shareUrl) { stoppedBeforeSending(); return { state: 'ended' }; }
+    if (encrypted === null) return why;
+    const allowed = await source.allowed(false); if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return { state: 'ended' }; }
+    if (!allowed) return { state: 'failed', ...UNAVAILABLE };
+    const note = caption.trim(); const link = [note, shareUrl].filter(Boolean).join('\n');
+    if (encrypted) return sendSharedCard(threadId, link, {}, { encrypted });
     const reference = telegraphObject ?? (linkOnly ? canonicalMediaLink(shareUrl) : null);
-    if (reference) return shareObjectIntoThread(threadId, reference.objectType, reference.objectId, note || null);
-    if (linkOnly) return sendMessage(threadId, [note, shareUrl].filter(Boolean).join('\n'));
+    if (reference) return sendSharedReference(threadId, reference, note || null, opening.attempts);
+    if (linkOnly) return sendSharedCard(threadId, link, {}, { encrypted });
     // Legacy readers understand post_card. Only the reference and sender's note belong in history.
-    return sendMessage(threadId, JSON.stringify({postId, caption: note || undefined}), {msgType: 'system', subtype: 'post_card'});
+    return sendSharedCard(threadId, JSON.stringify({postId, caption: note || undefined}), {msgType: 'system', subtype: 'post_card'}, { encrypted });
   }
 
   async function handleUserResultPress(user: TravelerSearchResult) {
     if (!isCurrentAction() || sendingRef.current || !userResults.includes(user) || !shareUrl) return;
     sendingRef.current = true;
     setSending(true);
+    const endSend = opening.beginSend();
     try {
+      const source = prepareShare();
+      // Opening a direct chat can create it. Check before creation and again
+      // at send time in case the audience changes while the room opens.
+      if (!await source.allowed(false)) {
+        if (isCurrentAction() && source.current()) shareUnavailable(); else stoppedBeforeSending();
+        return;
+      }
+      if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return; }
       const threadRes = await openDirectThread(user.id);
-      if (!isCurrentAction()) return;
+      if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return; }
       if (!threadRes.ok || !threadRes.data) {
-        Alert.alert('Could not send', 'Could not open a chat with this user. Please try again.');
+        showAlert('Could not send', chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
         return;
       }
       const threadId = threadRes.data.threadId;
-      const msgRes = await sendToChat(threadId, threads.find(t => t.id === threadId)?.isE2ee);
-      if (!isCurrentAction()) return;
-      if (msgRes.ok) {
+      const msgRes = await sendToChat(threadId, undefined, source); // the list may be from before this chat was encrypted
+      const here = opening.notClosed();
+      if (here && msgRes.state === 'sent') {
         onShareSuccess?.('dm');
-        handleClose();
-        Alert.alert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
-      } else {
-        Alert.alert('Could not send', 'Something went wrong. Please try again.');
-      }
+        closeOpening();
+        if (!msgRes.earlier) showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
+      } else if (here && msgRes.state === 'waiting') closeOpening();
+      if (msgRes.state !== 'sent') tellNotSent(msgRes, threadId); else if (msgRes.earlier) tellAlreadyThere(msgRes.earlier); // also after the sheet was closed
     } catch {
-      if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.notClosed()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
-      if (isCurrentAction()) {
+      if (endSend()) {
         sendingRef.current = false;
         setSending(false);
       }
@@ -298,17 +379,18 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   async function handleNativeShare() {
     if (!isCurrent() || !shareUrl) return;
-    const scope = context.scope;
+    const source = prepareShare();
     const present = async () => {
-      if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
+      if (!await source.allowedNow(false)) {
+        if (source.here()) shareUnavailable();
+        return;
+      }
+      // The pages behind are not held for so long: an iPhone says nothing when an app was chosen in its sheet and left again.
       try {
-        const result = await Share.share({
-          message: linkOnly ? shareUrl : `Check out this post on Portava!\n${shareUrl}`,
-          ...(Platform.OS === 'ios' ? { url: shareUrl } : {}),
-        });
-        if (mounted.current && isCurrentDiscoveryScope(scope) && result.action === Share.sharedAction) onShareSuccess?.('external');
+        const result = await Share.share(withLink(linkOnly ? '' : 'Check out this post on Rumazi!', shareUrl));
+        if (source.here() && result.action === Share.sharedAction) onShareSuccess?.('external');
       } catch {
-        if (mounted.current && isCurrentDiscoveryScope(scope)) Alert.alert('Could not open sharing', 'Please try again, or use Copy Link.');
+        if (source.here()) showAlert('Could not open sharing', 'Please try again, or use Copy Link.');
       }
     };
     // UIKit cannot present a second controller while this sheet is dismissing.
@@ -326,11 +408,13 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   function openProfileComposer() {
     if (!isCurrent() || linkOnly) return;
-    const scope = context.scope;
-    const navigate = () => {
-      if (mounted.current && isCurrentDiscoveryScope(scope)) {
-        router.push({ pathname: '/create', params: { sharePostId: postId } });
+    const source = prepareShare();
+    const navigate = async () => {
+      if (!await source.allowedNow(true)) {
+        if (source.here()) shareUnavailable();
+        return;
       }
+      router.push({ pathname: '/create', params: { sharePostId: postId } });
     };
     if (Platform.OS === 'ios') nativeSharePending.current = navigate;
     handleClose();
@@ -339,19 +423,23 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   async function handleCopyLink() {
     if (!isCurrent() || !shareUrl) return;
-    const scope = context.scope;
+    const source = prepareShare();
     handleClose();
+    if (!await source.allowedNow(false)) {
+      if (source.here()) shareUnavailable();
+      return;
+    }
     try {
       await Clipboard.setStringAsync(shareUrl);
-      if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
+      if (!source.here()) return;
       onShareSuccess?.('copy_link');
       if (Platform.OS === 'android') {
         ToastAndroid.show('Link copied', ToastAndroid.SHORT);
       } else {
-        Alert.alert('Copied', linkOnly ? 'Link copied to clipboard.' : 'Post link copied to clipboard.');
+        showAlert('Copied', linkOnly ? 'Link copied to clipboard.' : 'Post link copied to clipboard.');
       }
     } catch (_) {
-      if (mounted.current && isCurrentDiscoveryScope(scope)) Alert.alert('Error', 'Could not copy link. Please try again.');
+      if (source.here()) showAlert('There was a problem', 'Could not copy link. Please try again.');
     }
   }
 
@@ -361,20 +449,21 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     if (!thread) return;
     sendingRef.current = true;
     setSending(true);
+    const endSend = opening.beginSend();
     try {
-      const res = await sendToChat(selectedId, thread.isE2ee);
-      if (!isCurrentAction()) return;
-      if (res.ok) {
+      const source = prepareShare();
+      const res = await sendToChat(selectedId, listedEncryption(thread), source);
+      const here = opening.notClosed();
+      if (here && res.state === 'sent') {
         onShareSuccess?.(targetForThread(thread.threadType));
-        handleClose();
-        Alert.alert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
-      } else {
-        Alert.alert('Could not send', 'Something went wrong. Please try again.');
-      }
+        closeOpening();
+        if (!res.earlier) showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
+      } else if (here && res.state === 'waiting') closeOpening();
+      if (res.state !== 'sent') tellNotSent(res, selectedId); else if (res.earlier) tellAlreadyThere(res.earlier); // also after the sheet was closed
     } catch {
-      if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.notClosed()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
-      if (isCurrentAction()) {
+      if (endSend()) {
         sendingRef.current = false;
         setSending(false);
       }
@@ -383,7 +472,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   return (
     <PortavaSheet
-      visible={visible}
+      visible={visible} dirty={caption.trim() ? true : undefined}
       onClose={handleClose}
       onDismiss={handleDismiss}
       avoidKeyboard={mode !== 'menu'}
@@ -392,168 +481,99 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       testID="share-sheet"
     >
         {(mode === 'memory' || mode === 'highlight') && !linkOnly ? <PostSaveDestinationPanel
-          key={`${context.scope.viewer}:${postId}:${mode}`}
+          key={`${account}:${postId}:${mode}`}
           postId={postId}
           destination={mode}
-          active={visible && isCurrent()}
+          active={visible && opening.stillHere()}
           onCancel={() => { if (isCurrent()) setMode('menu'); }}
           onSaved={(result) => {
-            if (!isCurrent()) return;
+            if (currentAccountKey() !== account) return;
             const destination = mode === 'memory' ? 'Memory' : 'Highlight';
-            const scope = context.scope;
+            const sameLogin = captureSameLogin();
             const confirm = () => {
-              if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
+              if (!sameLogin()) return;
               if (result.memoryId) {
                 Alert.alert('Saved', 'Added to your Memory.', [
                   { text: 'Done', style: 'cancel' },
                   { text: 'Open Memory', onPress: () => {
-                    if (mounted.current && isCurrentDiscoveryScope(scope)) router.push(`/memory/${result.memoryId}` as never);
+                    if (sameLogin()) router.push(`/memory/${result.memoryId}` as never);
                   } },
                 ]);
-              } else Alert.alert('Saved', `Added to your ${destination}.`);
+              } else showAlert('Saved', `Added to your ${destination}.`);
             };
-            if (Platform.OS === 'ios') nativeSharePending.current = confirm;
-            handleClose();
-            if (Platform.OS !== 'ios') confirm();
+            // Told also when the sheet was closed or taken out meanwhile.
+            const waits = Platform.OS === 'ios' && opening.stillHere();
+            if (waits) nativeSharePending.current = confirm;
+            if (opening.stillHere()) closeOpening();
+            if (!waits) confirm();
           }}
         /> : mode === 'menu' ? (
           <>
-            <View style={s.header}>
-              <Text style={s.title}>{shareTitle}</Text>
-              <Pressable onPress={handleClose} hitSlop={10}>
-                <X size={20} color={color.ink} />
-              </Pressable>
-            </View>
+            <SheetHeader title={shareTitle} onClose={handleClose} />
 
             <ScrollView
+              style={s.scroll}
               showsVerticalScrollIndicator={false}
               bounces={false}
-              contentContainerStyle={s.scrollContent}
             >
-              {shareUrl === null ? <Text style={s.emptyLabel}>This link is unavailable.</Text> : <ShareOption
-                iconBg="#EEF1FF"
-                icon={<PortavaShareIcon size={20} color="#4A6CF7" />}
+              {/* What the people it goes to will see: the server's own answer, not a copy of this page. */}
+              {!linkOnly && <View style={s.postcard}><PostSharePreview postcard target={{ legacyPostId: postId }} active={visible} /></View>}
+
+              {shareUrl === null ? <Text style={s.unavailable}>This link is unavailable.</Text> : <SheetRow
+                mark={<View style={s.mark}><ActionShareIcon color={brand.ink} /></View>}
                 label={linkOnly ? 'Share Link' : 'Share Post'}
                 sub="Open share menu"
                 onPress={handleNativeShare}
               />}
 
-              <ShareOption
-                iconBg="#EDF7EE"
-                icon={<Link size={20} color={color.success} />}
+              <SheetRow
+                icon={Link}
                 label="Copy Link"
                 sub={linkOnly ? 'Copy the link' : 'Share the post URL'}
                 onPress={handleCopyLink}
               />
 
-              <SectionHeader>Share in app</SectionHeader>
+              {!linkOnly && <SheetLabel>Share in app</SheetLabel>}
 
-              {!linkOnly && <ShareOption
-                iconBg="#EEF1FF"
-                icon={<Globe size={20} color="#4A6CF7" />}
+              {!linkOnly && <SheetRow
+                icon={Repeat2}
                 label="Share to my profile"
                 sub="Repost with your own note and audience"
                 onPress={openProfileComposer}
               />}
 
-              {!linkOnly && <ShareOption
-                iconBg="#EDF7EE"
-                icon={<Bookmark size={20} color={color.success} />}
+              {!linkOnly && <SheetRow
+                icon={BookHeart}
                 label="Add to Memories"
                 sub="Choose a Memory or create one"
                 onPress={() => { if (isCurrent()) setMode('memory'); }}
               />}
-              {!linkOnly && <ShareOption
-                iconBg="#FFF3EE"
-                icon={<Star size={20} color="#F97316" />}
+              {!linkOnly && <SheetRow
+                icon={Sparkles}
                 label="Add to Highlights"
                 sub="Choose who can see it"
                 onPress={() => { if (isCurrent()) setMode('highlight'); }}
               />}
-
-              <ShareOption
-                iconBg="#FFF3EE"
-                icon={<MessageCircle size={20} color="#F97316" />}
-                label="Send in a chat"
-                sub={linkOnly ? 'Send the link to a Telegraph chat, trip crew, or circle' : 'Send this post to a Telegraph chat, trip crew, or circle'}
-                onPress={openPicker}
-              />
             </ScrollView>
 
-            <Pressable style={s.cancel} onPress={handleClose}>
-              <Text style={s.cancelText}>Cancel</Text>
-            </Pressable>
+            <SheetFoot>
+              <SheetButton
+                icon={MessageCircle}
+                label="Send in a chat"
+                accessibilityHint={linkOnly ? 'Send the link to a Telegraph chat, trip crew, or circle' : 'Send this post to a Telegraph chat, trip crew, or circle'}
+                onPress={openPicker}
+              />
+            </SheetFoot>
           </>
         ) : (
           <>
-            <View style={s.header}>
-              <Pressable onPress={closePicker} hitSlop={10}>
-                <Text style={s.backText}>‹ Back</Text>
-              </Pressable>
-              <Text style={s.title}>Send to</Text>
-              <Pressable onPress={handleClose} hitSlop={10}>
-                <X size={20} color={color.ink} />
-              </Pressable>
-            </View>
+            <SheetHeader title="Send to" onBack={closePicker} onClose={handleClose} />
 
-            <TextInput
-              style={s.captionInput}
-              placeholder="Add a note (optional)…"
-              placeholderTextColor={color.mute}
-              value={caption}
-              onChangeText={setCaption}
-              maxLength={200}
-              multiline
-            />
+            <SearchPeople value={threadSearch} onChangeText={handleSearchChange} editable={!sending} />
 
-            <Text style={s.chooseLabel}>CHOOSE A CHAT OR PERSON</Text>
-
-            {threadsFailed && (
-              <View style={s.loadingRow}>
-                <Text style={s.emptyLabel}>Couldn't load your chats.</Text>
-                <Pressable onPress={() => { void loadThreads(); }} accessibilityRole="button" accessibilityLabel="Retry loading chats" hitSlop={8}>
-                  <Text style={s.startChatText}>Try again</Text>
-                </Pressable>
-              </View>
-            )}
-
-            {/* Search input */}
-            <View style={s.searchRow}>
-              <Search size={14} color={color.mute} style={{ flexShrink: 0 }} />
-              <TextInput
-                style={s.searchInput}
-                placeholder="Search chats or find someone…"
-                placeholderTextColor={color.mute}
-                value={threadSearch}
-                onChangeText={handleSearchChange}
-                autoCorrect={false}
-                autoCapitalize="none"
-                returnKeyType="search"
-              />
-              {threadSearch.length > 0 && (
-                <Pressable onPress={() => handleSearchChange('')} hitSlop={8}>
-                  <X size={13} color={color.mute} />
-                </Pressable>
-              )}
-            </View>
-
-            {/* New Telegraph — only when not in search mode */}
-            {!threadSearch.trim() && (
-              <Pressable
-                style={s.newThreadRow}
-                onPress={() => {
-                  // BUG CC/CD fix: defer navigation until after the sheet close animation.
-                  closeThenNavigate(handleClose, '/(tabs)/messages');
-                }}
-              >
-                <View style={s.newThreadIcon}>
-                  <PlusCircle size={16} color={color.signal} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.newThreadLabel}>New Telegraph</Text>
-                  <Text style={s.newThreadSub}>Start a new conversation</Text>
-                </View>
-              </Pressable>
+            {someMissing && !loadingThreads && <ChatsNotLoaded onRetry={() => { void loadThreads(); }} />}
+            {threadsFailed && !someMissing && (
+              <SheetMessage icon={WifiOff} failed title="Couldn't load your chats." action={{ label: 'Try again', accessibilityLabel: 'Retry loading chats', onPress: () => { void loadThreads(); } }} />
             )}
 
             {(() => {
@@ -570,396 +590,74 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                     );
                   })
                 : threads;
-              if (loadingThreads) {
-                return (
-                  <View style={s.loadingRow}>
-                    <ActivityIndicator size="small" color={color.signal} />
-                  </View>
-                );
-              }
+              // BUG CC/CD fix: defer navigation until after the sheet close animation.
+              const startNew = () => closeThenNavigate(handleClose, '/(tabs)/messages');
+              if (loadingThreads) return <>{!threadSearch.trim() && <NewTelegraphRow onPress={startNew} />}<FacesLoading /></>;
 
               if (!isSearchActive) {
                 if (filteredThreads.length === 0) {
-                  if (threadsFailed) return null;
                   return (
-                    <View style={s.loadingRow}>
-                      <MessageCircle size={24} color={color.faint} />
-                      <Text style={s.emptyLabel}>No existing chats yet.</Text>
-                    </View>
+                    <>
+                      {!threadSearch.trim() && <NewTelegraphRow onPress={startNew} />}
+                      {threadsFailed || someMissing ? null : <SheetMessage icon={MessageCircle} title="No existing chats yet." />}
+                    </>
                   );
                 }
-                return (
-                  <FlatList
-                    data={filteredThreads}
-                    keyExtractor={(th) => th.id}
-                    style={s.list}
-                    renderItem={({ item: thread }) => (
-                      <ThreadRow
-                        thread={thread}
-                        selected={selectedId === thread.id}
-                        onPress={() => selectThread(thread)}
-                      />
-                    )}
-                    ItemSeparatorComponent={() => (
-                      <View style={{ height: 1, backgroundColor: color.haze }} />
-                    )}
-                  />
-                );
+                return <ChatFaces threads={filteredThreads} selectedId={selectedId} onSelect={selectThread} onNew={startNew} named />;
               }
 
               // Search active — show threads and user results together
               const noneFound = filteredThreads.length === 0 && !searchingUsers && !userSearchFailed && userResults.length === 0;
               if (noneFound) {
                 return (
-                  <View style={s.loadingRow}>
-                    <MessageCircle size={24} color={color.faint} />
-                    <Text style={s.emptyLabel}>No people or chats found for "{threadSearch.trim()}".</Text>
-                    <Text style={s.emptyLabel}>Try another name or @username. Your own account is not included.</Text>
-                  </View>
+                  <SheetMessage
+                    icon={SearchX}
+                    title={someMissing || threadsFailed ? `No people found for "${threadSearch.trim()}". Not all of your chats could be searched.` : `No people or chats found for "${threadSearch.trim()}".`}
+                    text="Try another name or @username. Your own account is not included."
+                  />
                 );
               }
 
               return (
-                <ScrollView style={s.list} keyboardShouldPersistTaps="handled">
-                  {filteredThreads.map((thread, i) => (
-                    <View key={thread.id}>
-                      <ThreadRow
-                        thread={thread}
-                        selected={selectedId === thread.id}
-                        onPress={() => selectThread(thread)}
-                      />
-                      {i < filteredThreads.length - 1 && (
-                        <View style={{ height: 1, backgroundColor: color.haze }} />
-                      )}
-                    </View>
-                  ))}
-                  {filteredThreads.length > 0 && <View style={{ height: 1, backgroundColor: color.haze }} />}
-                  <View style={s.peopleDividerRow}>
-                    <Text style={s.peopleDividerText}>PEOPLE</Text>
-                  </View>
+                <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                  {filteredThreads.length > 0 && <FoundChats threads={filteredThreads} selectedId={selectedId} onSelect={selectThread} named />}
+                  <SheetLabel>People</SheetLabel>
                   {searchingUsers ? (
-                    <View style={s.loadingRow}>
-                      <ActivityIndicator size="small" color={color.signal} />
-                    </View>
-                  ) : userSearchFailed ? (<View style={s.loadingRow}><Text style={s.emptyLabel}>We couldn't search people just now.</Text><Pressable onPress={() => handleSearchChange(threadSearch)} accessibilityRole="button" accessibilityLabel="Retry" hitSlop={8}><Text style={s.startChatText}>Try again</Text></Pressable></View>) : userResults.length > 0 ? (
-                    userResults.map((user, i) => (
-                      <View key={user.id}>
-                        <UserResultRow user={user} onPress={() => handleUserResultPress(user)} />
-                        {i < userResults.length - 1 && (
-                          <View style={{ height: 1, backgroundColor: color.haze }} />
-                        )}
-                      </View>
-                    ))
+                    <SheetSkeleton rows={3} face={56} label="Searching people" />
+                  ) : userSearchFailed ? (
+                    <SheetMessage icon={WifiOff} failed title="We couldn't search people just now." action={{ label: 'Try again', accessibilityLabel: 'Retry', onPress: () => handleSearchChange(threadSearch) }} />
+                  ) : userResults.length > 0 ? (
+                    userResults.map((user) => <FoundPerson key={user.id} user={user} onPress={() => handleUserResultPress(user)} />)
                   ) : (
-                    <View style={s.loadingRow}>
-                      <MessageCircle size={20} color={color.faint} />
-                      <Text style={s.emptyLabel}>No people found.</Text>
-                    </View>
+                    <Text style={s.nobody}>No people found.</Text>
                   )}
                 </ScrollView>
               );
             })()}
 
-            <Pressable
-              style={[s.sendBtn, (!selectedId || sending) && s.sendBtnDisabled]}
-              onPress={handleSend}
-              disabled={!selectedId || sending || !shareUrl}
-            >
-              {sending ? (
-                <ActivityIndicator size="small" color={color.onInk} />
-              ) : (
-                <>
-                  <Send size={15} color={color.onInk} />
-                  <Text style={s.sendLabel}>Send</Text>
-                </>
-              )}
-            </Pressable>
+            <ShareNote saved="" value={caption} onChangeText={setCaption} />
+
+            <SheetFoot>
+              <SheetButton
+                icon={Send}
+                label="Send"
+                onPress={handleSend}
+                busy={sending}
+                disabled={!selectedId || sending || !shareUrl}
+              />
+            </SheetFoot>
           </>
         )}
     </PortavaSheet>
   );
 }
 
-function ThreadRow({
-  thread,
-  selected,
-  onPress,
-}: {
-  thread: ThreadSummary;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const isDirect = thread.threadType === 'direct';
-  const other = thread.otherMembers[0];
-  const displayName = thread.title ?? (isDirect && other ? other.name : 'Chat');
-  const avatarUrl = isDirect && other ? other.avatarUrl : null;
-
-  return (
-    <Pressable style={[s.threadRow, selected && s.threadRowSelected]} onPress={onPress} accessibilityRole="button" accessibilityLabel={`Select ${displayName}`} accessibilityState={{ selected }}>
-      <Avatar
-        uri={avatarUrl}
-        name={displayName}
-        kind={thread.threadType === 'trip' ? 'trip' : thread.threadType === 'circle' ? 'circle' : 'person'}
-        size={36}
-        selected={selected}
-      />
-      <View style={{ flex: 1 }}>
-        <Text style={[s.threadName, selected && s.threadNameSelected]} numberOfLines={1}>
-          {displayName}
-        </Text>
-        <Text style={s.threadSub} numberOfLines={1}>
-          {thread.threadType === 'trip'
-            ? 'Trip chat'
-            : thread.threadType === 'circle'
-            ? 'Circle'
-            : thread.threadType === 'group'
-            ? 'Group chat'
-            : thread.threadType === 'rent_buddy_booking'
-            ? 'Travel partner chat'
-            : 'Direct message'}
-        </Text>
-      </View>
-      {selected && (
-        <View style={s.checkBadge}>
-          <Text style={s.checkText}>✓</Text>
-        </View>
-      )}
-    </Pressable>
-  );
-}
-
-function UserResultRow({
-  user,
-  onPress,
-}: {
-  user: TravelerSearchResult;
-  onPress: () => void;
-}) {
-  const handle = user.username ? `@${user.username}` : null;
-  const displayName = user.displayName ?? handle ?? 'Unknown';
-
-  return (
-    <Pressable style={s.threadRow} onPress={onPress}>
-      <Avatar uri={user.avatarUrl} name={displayName} kind="person" size={36} />
-      <View style={{ flex: 1 }}>
-        <Text style={s.threadName} numberOfLines={1}>{displayName}</Text>
-        {handle ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
-      </View>
-      <View style={s.startChatBadge}>
-        <Text style={s.startChatText}>Send</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-function ShareOption({
-  iconBg,
-  icon,
-  label,
-  sub,
-  onPress,
-}: {
-  iconBg: string;
-  icon: React.ReactNode;
-  label: string;
-  sub: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable style={s.option} onPress={onPress}>
-      <View style={[s.iconWrap, { backgroundColor: iconBg }]}>{icon}</View>
-      <View style={s.optionText}>
-        <Text style={s.optionLabel}>{label}</Text>
-        <Text style={s.optionSub}>{sub}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
 const s = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: color.ink,
-  },
-  backText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: color.signalStrong,
-  },
-  scrollContent: {
-    gap: 0,
-  },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  iconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  optionText: {
-    flex: 1,
-    gap: 2,
-  },
-  optionLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: color.ink,
-  },
-  optionSub: {
-    fontSize: 12,
-    color: color.mute,
-  },
-  cancel: {
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-  },
-  cancelText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: color.ink,
-  },
-
-  // Picker
-  captionInput: {
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: color.ink,
-    minHeight: 42,
-    maxHeight: 80,
-  },
-  chooseLabel: {
-    fontSize: 10,
-    fontFamily: 'Courier',
-    color: color.mute,
-    letterSpacing: 0.5,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.sm,
-  },
-  newThreadRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    marginHorizontal: space.lg,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.signal + '40',
-    backgroundColor: color.signal + '07',
-    marginBottom: space.sm,
-  },
-  newThreadIcon: {
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: color.signal + '15',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  newThreadLabel: { fontSize: 14, fontWeight: '700', color: color.signalStrong },
-  newThreadSub: { fontSize: 11, color: color.mute, marginTop: 1 },
-
-  loadingRow: { alignItems: 'center', justifyContent: 'center', paddingVertical: space.xl, gap: space.sm },
-  emptyLabel: { fontSize: 13, color: color.mute, textAlign: 'center' },
-
-  list: {
-    maxHeight: 240,
-    marginHorizontal: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    marginBottom: space.md,
-  },
-  threadRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: 12 },
-  threadRowSelected: { backgroundColor: color.signal + '0A' },
-  threadName: { fontSize: 14, fontWeight: '700', color: color.ink },
-  threadNameSelected: { color: color.signalStrong },
-  threadSub: { fontSize: 11, color: color.mute, marginTop: 1 },
-  checkBadge: { width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2, backgroundColor: color.signalStrong, alignItems: 'center', justifyContent: 'center' },
-  checkText: { fontSize: 12, color: color.onInk, fontWeight: '700' },
-
-  sendBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    backgroundColor: color.signalStrong,
-    borderRadius: radius.md,
-    paddingVertical: 14,
-  },
-  sendBtnDisabled: { opacity: 0.45 },
-  sendLabel: { fontSize: 15, fontWeight: '700', color: color.onInk },
-
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: color.ink,
-    padding: 0,
-  },
-  peopleDividerRow: {
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    backgroundColor: color.paper,
-  },
-  peopleDividerText: {
-    fontSize: 10,
-    fontFamily: 'Courier',
-    fontWeight: '700',
-    color: color.mute,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase' as const,
-  },
-
-  startChatBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal + '15',
-    borderWidth: 1,
-    borderColor: color.signal + '40',
-  },
-  startChatText: { fontSize: 12, fontWeight: '700', color: color.signalStrong },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  postcard: { paddingHorizontal: SHEET_PAD, paddingBottom: space.sm },
+  mark: { width: 28, alignItems: 'center' },
+  unavailable: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2, color: brand.ink, paddingHorizontal: SHEET_PAD, paddingVertical: space.md },
+  nobody: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary, paddingHorizontal: SHEET_PAD, paddingBottom: space.lg },
 });
+
+const UNAVAILABLE = { title: 'Sharing unavailable', message: 'This post could not be shared. Check your connection or reopen the post.' };

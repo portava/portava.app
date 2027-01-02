@@ -485,7 +485,7 @@ describe("E. get_group_recommendation", () => {
   it("falls back to the current trip group and never leaks DOB or coordinates", async () => {
     const db = groupFixture();
     db.discovery_places = [
-      { id: "p-1", name: "Lantaw Cafe", category: "food", city: "Cebu", rating: 4.6, saved_count: 12, verified: true, lat: 10.3, lng: 123.9 },
+      { id: "p-1", status: "active", name: "Lantaw Cafe", category: "food", city: "Cebu", rating: 4.6, saved_count: 12, verified: true, lat: 10.3, lng: 123.9 },
     ];
     const result: any = await executeCompassTool(makeClient(db), ALICE_ID, profileFor({ currentCity: "Cebu" } as any), "get_group_recommendation", {});
     assert.equal(result.candidates.length, 1);
@@ -666,11 +666,12 @@ describe("F. mid-conversation block freshness", () => {
 // context, not crew; the edges come from staged `user_follows` rows through the real resolver.
 describe("D3. get_travel_compatibility — a followers window weights the score for a MUTUAL follow only (lead ruling D-103)", () => {
   type Rel = { friend?: boolean; aliceFollows?: boolean; bobFollows?: boolean };
-  function circleFixture(rel: Rel, visibility = "followers"): Db {
+  function circleFixture(rel: Rel, visibility = "followers", invitation: string | null = "accepted"): Db {
     const trip = tripFixture();
     return makeDb({
       profiles: trip.profiles,
       circle_memberships: [{ user_id: ALICE_ID, other_id: BOB_ID, status: "accepted" }],
+      circle_invites: invitation ? [{ owner_id: ALICE_ID, recipient_id: BOB_ID, status: invitation }] : [],
       // user_friendships stores the pair ordered (user_a < user_b): ALICE_ID < BOB_ID.
       user_friendships: rel.friend ? [{ user_a: ALICE_ID, user_b: BOB_ID }] : [],
       user_follows: [
@@ -689,6 +690,12 @@ describe("D3. get_travel_compatibility — a followers window weights the score 
     assert.deepEqual(c.sharedIntents, ["Nightlife"]);
     assert.equal(c.intentBoosted, true);
   });
+  it("a membership without an accepted invitation is no shared circle: nothing is compared", async () => {
+    for (const invitation of [null, "pending", "declined"]) {
+      const result: any = await executeCompassTool(makeClient(circleFixture({ friend: true, aliceFollows: true, bobFollows: true }, "followers", invitation)), ALICE_ID, profileFor(), "get_travel_compatibility", { handle: "bob" });
+      assert.equal(result.compatibility, null, String(invitation));
+    }
+  });
   it("a non-friend mutual follow — the same", async () => {
     assert.deepEqual((await compat({ aliceFollows: true, bobFollows: true })).sharedIntents, ["Nightlife"]);
   });
@@ -703,5 +710,18 @@ describe("D3. get_travel_compatibility — a followers window weights the score 
   it("L3: Bob's `following` window weights the score for the friend Bob follows, not the friend who merely follows Bob", async () => {
     assert.deepEqual((await compat({ friend: true, bobFollows: true }, "following")).sharedIntents, ["Nightlife"]);
     assert.deepEqual((await compat({ friend: true, aliceFollows: true }, "following")).sharedIntents, []);
+  });
+});
+
+// ── C again: a call for help is not a status to pass on ──────────────────────
+
+describe("C. get_whos_around, somebody who called for help", () => {
+  it("a call for help is the host's alone: the person is around, without a status", async () => {
+    const db = tripFixture();
+    db.circle_visibility_settings = [sharingOn(BOB_ID)];
+    db.circle_presence = [presenceRow(BOB_ID, { status: "needs_help", needs_help: true })];
+    const result: any = await executeCompassTool(makeClient(db), ALICE_ID, profileFor(), "get_whos_around", {});
+    assert.deepEqual(result.people.map((p: any) => [p.handle, p.status]), [["@bob", null]]);
+    assert.doesNotMatch(JSON.stringify(result), /needs_?help/i);
   });
 });

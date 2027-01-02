@@ -41,13 +41,14 @@ import {
   whyNowPresentation,
   TRUTH_CLASS_PRESENTATION,
 } from '../../features/discovery/candidateProjection.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { color } from '../../theme/tokens.ts';
 
 /** setTimeout's ceiling (~24.8 days); a longer wait is re-armed rather than overflowing to 0. */
 const MAX_TIMER_MS = 2_147_483_647;
 
 export function DiscoveryCandidateChips({ candidate }: { candidate?: unknown }) {
-  const parsed = parseDiscoveryCandidate(candidate);
+  'use no memo'; const parsed = parseDiscoveryCandidate(candidate);
   // The why-now line is judged at the device clock AT RENDER, never at mount: a
   // card that re-renders with a page painted from the device cache must not
   // judge that page's claims at the moment the card first appeared. `nowMs` is
@@ -92,7 +93,7 @@ export function DiscoveryCandidateChips({ candidate }: { candidate?: unknown }) 
         <View testID="candidate-why-now" style={s.row}>
           {whyNow.stale ? (
             <Text testID="candidate-why-now-stale" style={s.staleMark}>
-              No longer current —
+              No longer current.
             </Text>
           ) : null}
           <Text style={whyNow.stale ? s.whyNowStale : s.whyNow}>
@@ -113,20 +114,15 @@ export function DiscoveryCandidateChips({ candidate }: { candidate?: unknown }) 
 }
 
 const s = StyleSheet.create({
-  wrap:    { gap: space.xs, marginTop: space.xs },
-  row:     { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs },
-  chip: {
-    ...t.stamp,
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-  },
-  chipObservation: { backgroundColor: color.haze,  color: color.mute },
-  chipPrediction:  { backgroundColor: '#FDF3E0',   color: color.warn },
-  whyNow:      { ...t.small, color: color.mute },
-  whyNowStale: { ...t.small, color: color.faint },
-  staleMark:   { ...t.stamp, color: color.warn },
-  reasons:     { gap: 2 },
-  reasonText:  { ...t.small, color: color.faint },
+  wrap: { gap: 6, marginTop: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  chip: { fontSize: 13, lineHeight: 18, fontWeight: '700', letterSpacing: -0.15, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 15, overflow: 'hidden' },
+  // Seen or expected: two grounds and two words, so that one is never taken for the other.
+  chipObservation: { backgroundColor: brand.soft, color: brand.ink },
+  chipPrediction: { backgroundColor: '#FDF3E0', color: color.warn },
+  whyNow: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
+  whyNowStale: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
+  staleMark: { fontSize: 14, lineHeight: 21, fontWeight: '700', letterSpacing: -0.2, color: color.warn },
+  reasons: { gap: 3 },
+  reasonText: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
 });

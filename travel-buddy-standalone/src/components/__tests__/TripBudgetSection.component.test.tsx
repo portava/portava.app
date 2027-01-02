@@ -40,7 +40,7 @@ jest.mock('react-native', () => {
 jest.mock('../../services/tripIntel', () => ({
   ...jest.requireActual('../../services/tripIntel'),
   fetchCostEstimate:  jest.fn(),
-  fetchManualBudget:  jest.fn(),
+  readManualBudget:  jest.fn(),
   updateManualBudget: jest.fn(),
   runBudgetSandbox:   jest.fn(),
 }));
@@ -93,18 +93,18 @@ async function mount(props?: Partial<React.ComponentProps<typeof TripBudgetSecti
 
 describe('TripBudgetSection', () => {
   let fetchCostEstimate: jest.Mock;
-  let fetchManualBudget: jest.Mock;
+  let readManualBudget: jest.Mock;
   let updateManualBudget: jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
     const m = require('../../services/tripIntel.ts');
     fetchCostEstimate  = m.fetchCostEstimate;
-    fetchManualBudget  = m.fetchManualBudget;
+    readManualBudget  = m.readManualBudget;
     updateManualBudget = m.updateManualBudget;
 
     fetchCostEstimate.mockResolvedValue(AVAILABLE_ESTIMATE);
-    fetchManualBudget.mockResolvedValue(MANUAL_BUDGET);
+    readManualBudget.mockResolvedValue({ state: 'ok', budget: MANUAL_BUDGET });
     updateManualBudget.mockResolvedValue(MANUAL_BUDGET);
   });
 
@@ -138,7 +138,7 @@ describe('TripBudgetSection', () => {
 
   it('shows confidence chip', async () => {
     const view = await mount();
-    await view.findByText('high confidence');
+    await view.findByText('High confidence');
   });
 
   it('shows assumptions list after toggling', async () => {
@@ -165,12 +165,13 @@ describe('TripBudgetSection', () => {
 
   // ── 3. Unavailable state ────────────────────────────────────────────────────
 
-  it('shows reason text when estimate is unavailable', async () => {
-    fetchCostEstimate.mockResolvedValue(UNAVAILABLE_ESTIMATE);
+  it('says what is missing when the estimate is unavailable, never the reason\'s code', async () => {
+    fetchCostEstimate.mockResolvedValue({ ...UNAVAILABLE_ESTIMATE, reason: 'dates_not_set' });
 
     const view = await mount();
 
-    await view.findByText('No baseline data for this destination yet.');
+    await view.findByText('Add dates to this trip to see an estimate of what it costs.');
+    expect(view.queryByText(/dates_not_set/)).toBeNull();
     expect(view.queryByText('Per day')).toBeNull();
   });
 
@@ -188,14 +189,14 @@ describe('TripBudgetSection', () => {
   // We use rerender() to switch between owner and non-owner views.
 
   it('shows formatted budget for owner, saves on blur, and hides for non-owner', async () => {
-    fetchManualBudget.mockResolvedValue(MANUAL_BUDGET);
+    readManualBudget.mockResolvedValue({ state: 'ok', budget: MANUAL_BUDGET });
     updateManualBudget.mockResolvedValue({ ...MANUAL_BUDGET, totalBudget: 2000 });
 
     const view = await mount({ isOwnerOrCohost: true, isOwner: true });
 
     // Owner sees formatted amount
     await view.findByText(/\$1,500/);
-    expect(fetchManualBudget).toHaveBeenCalledWith(TRIP_ID);
+    expect(readManualBudget).toHaveBeenCalledWith(TRIP_ID);
 
     // Tap to enter edit mode
     fireEvent.press(await view.findByText(/\$1,500/));

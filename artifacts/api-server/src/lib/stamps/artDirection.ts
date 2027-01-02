@@ -8,6 +8,8 @@
  * generation worker can detect stale artwork.
  */
 
+import { cityArtDirection } from "./cityArtDirection.js";
+
 export const STYLE_VERSION = "v1.0";
 
 /**
@@ -200,7 +202,7 @@ export function buildStampPrompt(entry: CatalogEntryForPrompt): string {
 // becomes the default, bump STYLE_VERSION deliberately — that is the
 // intentional mass-regeneration lever (dev/prod share the queue; coordinate).
 
-export const HERO_PROMPT_VERSION = "hero-v2.0";
+export const HERO_PROMPT_VERSION = "hero-v2.1";
 
 export interface IdentityForPrompt {
   palette: {
@@ -256,9 +258,12 @@ export function buildHeroArtPrompt(
     `background ${p.background}, highlight ${p.highlight}.`
   );
 
+  const cityScene = cityArtDirection(entry);
+  if (cityScene) parts.push(cityScene);
+
   if (identity.motif && identity.motif !== "generic") {
     parts.push(`Scene motif: the destination's "${identity.motif}" identity — its most iconic landmark, landscape, and cultural symbols.`);
-  } else {
+  } else if (!cityScene) {
     parts.push(`Scene motif: the destination's most iconic landmark or natural feature, rendered as the dominant element.`);
   }
 

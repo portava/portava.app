@@ -66,9 +66,12 @@ describe("scripts/src/beta-flag-policy.json — complete against the migration c
     );
   });
 
-  it("the beta stays closed and Rent-a-Buddy bookings stay shut, whatever else the policy says", () => {
+  it("the approved self-service beta permits registration while Rent-a-Buddy bookings stay shut", () => {
     const by = new Map(core.loadFlagPolicy().flags.map((e) => [e.flag, e]));
-    for (const f of ["invite_only_beta", "disable_signups", "disable_rent_buddy_booking", "disable_rab_bookings", "RENT_BUDDY_ADMIN_ONLY_MODE"]) {
+    for (const f of ["invite_only_beta", "disable_signups"]) {
+      assert.equal(by.get(f)?.enabled, false, `${f} must be OFF for self-service registration`);
+    }
+    for (const f of ["disable_rent_buddy_booking", "disable_rab_bookings", "RENT_BUDDY_ADMIN_ONLY_MODE"]) {
       assert.equal(by.get(f)?.enabled, true, `${f} must be ON in the beta policy`);
     }
     for (const e of by.values()) {

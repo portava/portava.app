@@ -45,7 +45,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/healthExpiredStoriesSweep.test.ts
  */
-import { describe, it, before, after, beforeEach } from "node:test";
+import "./helpers/deadDatabase.js"; import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express, { type Express } from "express";

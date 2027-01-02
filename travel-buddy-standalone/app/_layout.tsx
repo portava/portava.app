@@ -1,10 +1,10 @@
-import { useCallback, useEffect, type PropsWithChildren } from 'react';
-import { Stack, router } from 'expo-router';
+import { useCallback, useEffect, useState, type PropsWithChildren } from 'react';
+import { Stack, router, usePathname, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
-import { redactCrashBreadcrumb, redactCrashEvent } from '../src/lib/crashInputPrivacy.ts';
-// Register the geofence background task at module root — must be imported
-// before any call to Location.startGeofencingAsync.
+import { redactCrashEvent } from '../src/lib/crashInputPrivacy.ts';
+import { jsOnlySentry } from '../src/lib/jsOnlySentry.ts';
+// Register the geofence task at module root, before any startGeofencingAsync call.
 import '../src/tasks/geofenceExitTask';
 import '../src/tasks/checkpointArrivalTask';
 import '../src/platform/input-assistance/voice/installOnDeviceSpeech';
@@ -13,7 +13,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Platform, Linking, AppState } from 'react-native';
 
 // Initialize Sentry as early as possible — before any component tree mounts —
-// so that native crashes and JS errors during startup are captured.
+// so that JS errors during startup are captured (not native crashes: jsOnlySentry.ts).
 // EXPO_PUBLIC_SENTRY_DSN must be set in the EAS / Replit environment secrets.
 // When the DSN is absent (e.g. local dev without the secret) Sentry is a no-op.
 const startupSentryDsn = sentryDsnFor(process.env.EXPO_PUBLIC_DEPLOYMENT_ENV, process.env.EXPO_PUBLIC_SENTRY_DSN);
@@ -21,12 +21,12 @@ if (startupSentryDsn) Sentry.init({
   dsn: sentryDsnFor(process.env.EXPO_PUBLIC_DEPLOYMENT_ENV, process.env.EXPO_PUBLIC_SENTRY_DSN), // a beta build: only an allowlisted beta DSN (deploymentConsistency.ts)
   // Disable Sentry in dev mode to keep the local console clean.
   enabled: !__DEV__,
-  // Performance tracing — 10 % sample rate; adjust once baseline is known.
-  tracesSampleRate: 0.1,
+  // Crash reports only (owner, 27 December 2026): no performance samples, and so no
+  // tracing headers on requests. Leave tracesSampleRate and tracesSampler out.
   sendDefaultPii: false,
   attachScreenshot: false,
   attachViewHierarchy: false,
-  beforeBreadcrumb: redactCrashBreadcrumb,
+  ...jsOnlySentry, // native SDK off, breadcrumbs redacted
   beforeSend: redactCrashEvent,
   beforeSendTransaction: redactCrashEvent,
 });
@@ -55,23 +55,23 @@ import { color } from '../src/theme/tokens';
 import { NotificationToastProvider } from '../src/components/NotificationToast';
 import { StampEarnedToastProvider } from '../src/components/stamps/StampEarnedToast';
 import { StampAnimationProvider } from '../src/context/StampAnimationContext';
-import { setNotificationHandler } from '../src/lib/safeNotifications'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
+import { setNotificationHandler } from '../src/lib/safeNotifications'; import { serverReminderArrived } from '../src/components/layover/layoverReturnAlerts'; import { phoneAlertBehavior, setOpenPage } from '../src/lib/foregroundAlerts.ts'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
 import { BlockedIdsProvider } from '../src/context/BlockedIdsContext';
 import { CallProvider } from '../src/context/CallContext';
+import { TrailHistoryProvider } from '../src/context/TrailHistoryContext';
 import { FeatureFlagsProvider } from '../src/context/FeatureFlagsContext';
 import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding';
 import { CallSurface } from '../src/components/calls/CallSurface';
+import { BrowserHost } from '../src/components/browser/BrowserHost.tsx';
 import { createLiveKitBridge } from '../src/services/livekitBridge';
-import { AccountStatusGate } from '../src/components/AccountStatusGate';
-import { AgeGate } from '../src/components/AgeGate';
+import { HiddenChoiceToast } from '../src/components/compass/HiddenChoiceToast'; import { AccountStatusGate } from '../src/components/AccountStatusGate'; import { headerBack } from '../src/components/RoundHeaderBack.tsx';
+import { AgeGate } from '../src/components/AgeGate'; import { EndedLogin } from '../src/navigation/EndedLogin.tsx';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
 import { useCryptoInit } from '../src/hooks/useCryptoInit';
-import { supabase } from '../src/lib/supabase';
-import { recoveryLinkAction } from '../src/lib/recoveryLink';
-import { freshToken } from '../src/services/apiToken';
+import { observeRecovery, presentRecovery } from '../src/services/passwordRecovery.ts'; import { startLink } from '../src/lib/startLink.ts';
 import { installWallAnalytics } from '../src/features/wall/services/installWallAnalytics';
-import { installPassportTelemetry } from '../src/features/passport/installPassportTelemetry';
+import { PassportTelemetrySetup } from '../src/features/passport/PassportTelemetrySetup';
 import { installInputTelemetry } from '../src/platform/input-assistance/services/installInputTelemetry';
 import { installInputPolicySync } from '../src/platform/input-assistance/services/installInputPolicySync';
 import { installLocalRecents } from '../src/platform/input-assistance/services/installLocalRecents';
@@ -79,7 +79,6 @@ import { installInputTelemetryTransport } from '../src/platform/input-assistance
 import { installOutcomeConsentSync } from '../src/platform/input-assistance/services/outcomeLearningTransport';
 import { registerGeographicFields } from '../src/platform/input-assistance/geographic/geoFields';
 import { installSensingCapture } from '../src/services/sensing/installSensingCapture';
-
 /**
  * Session-aware root crash boundary. Sits inside SessionProvider so it can
  * attach the current userId to crash reports without exposing any PII.
@@ -119,24 +118,6 @@ function WallAnalyticsSetup() {
   useEffect(() => {
     const analytics = installWallAnalytics();
     return () => analytics.dispose();
-  }, []);
-  return null;
-}
-
-/**
- * §32 Passport telemetry — bind the passportTelemetry seam to the real
- * batched/authenticated transport once at boot. Until this mounts the seam
- * only dev-logs, so nothing is lost or sent early; dispose flushes and
- * restores the default sink if the root ever unmounts.
- */
-function PassportTelemetrySetup() {
-  useEffect(() => {
-    const handle = installPassportTelemetry({
-      baseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
-      getToken: freshToken,
-      appState: AppState,
-    });
-    return () => handle.dispose();
   }, []);
   return null;
 }
@@ -280,19 +261,16 @@ function PushSetup() {
   usePushToken();
   useNotificationStream();
   useNotificationHandler();
+  const openPage = usePathname();
+  useEffect(() => { setOpenPage(openPage); }, [openPage]);
 
   // Register the foreground notification handler after mount via the safe
-  // wrapper. This avoids crashing at module load if ExpoTopicSubscriptionModule
-  // or other expo-notifications native modules are absent in the current build.
+  // wrapper. This avoids crashing at module load if the native half of
+  // expo-notifications is absent in the current build.
   useEffect(() => {
     if (Platform.OS === 'web') return;
     setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowBanner: true,
-        shouldPlaySound: true,
-        shouldSetBadge: false,
-        shouldShowList: true,
-      }),
+      handleNotification: async (notification) => { void serverReminderArrived(notification.request.content.data); return phoneAlertBehavior(notification.request.content.data); },
     });
 
     // Register the Android notification channel for incoming calls.
@@ -318,62 +296,29 @@ function PushSetup() {
 // fails gracefully ("Calling is not available in this build yet.").
 const livekitBridge = createLiveKitBridge();
 
+import { wakeStagingApi } from '../src/lib/stagingWake.ts';
+
 function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only when the build is consistent
-  // Navigate to update-password screen when Supabase fires a PASSWORD_RECOVERY
-  // event (user opened the app via the reset-password email link).
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        router.replace('/(auth)/update-password' as any);
-      }
+    if (process.env.EXPO_PUBLIC_API_BASE_URL !== 'https://rumazi-staging.onrender.com') return;
+    void wakeStagingApi();
+    const activation = AppState.addEventListener('change', state => {
+      if (state === 'active') void wakeStagingApi();
     });
-    return () => subscription.unsubscribe();
+    return () => activation.remove();
   }, []);
-
-  // Handle deep links that carry Supabase password-recovery tokens.
-  //
-  // When a user taps the reset-email link the Supabase auth server redirects to
-  //   travelbuddy://update-password#access_token=…&refresh_token=…&type=recovery
-  // (implicit flow) or
-  //   travelbuddy://update-password?code=…
-  // (PKCE flow).
-  //
-  // Because detectSessionInUrl is false on the Supabase client (required for RN),
-  // supabase-js never sees the URL on its own — we must feed it the tokens so it
-  // can fire the PASSWORD_RECOVERY onAuthStateChange event above.
-  //
-  // ONLY the update-password route is handled here (src/lib/recoveryLink.ts
-  // decides). This used to exchange every deep link carrying `?code=`, which
-  // included the Google sign-in callback (travelbuddy://auth/callback?code=…):
-  // on Android that URL arrives here AND as the browser result signInWithGoogle
-  // awaits, the PKCE verifier is consumed by whichever exchange runs first, and
-  // the second reported "Google sign-in failed" over a session that existed.
-  // Any other link with a `code` parameter was handed to the auth server too.
+  const [recoveryRequest, requestForm] = useState(0);
   useEffect(() => {
-    async function handleDeepLink(url: string) {
-      try {
-        const action = recoveryLinkAction(url);
-        if (!action) return;
-        if (action.kind === 'pkce') {
-          await supabase.auth.exchangeCodeForSession(action.code);
-          // onAuthStateChange PASSWORD_RECOVERY fires after exchange — routing
-          // is handled there.
-          return;
-        }
-        await supabase.auth.setSession({ access_token: action.accessToken, refresh_token: action.refreshToken });
-        // onAuthStateChange PASSWORD_RECOVERY fires after setSession.
-      } catch {
-        // Non-fatal — if the exchange fails the user stays on the current screen
-        // and can request another reset link.
-      }
-    }
-
-    // Cold-start: app was not running when the link was tapped.
-    Linking.getInitialURL().then((url) => { if (url) void handleDeepLink(url); });
-
-    // Warm-start: app was already running when the link arrived.
-    const sub = Linking.addEventListener('url', ({ url }) => void handleDeepLink(url));
-    return () => sub.remove();
+    const recovery = observeRecovery(() => requestForm(n => n + 1));
+    let warmLink = false;
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      warmLink = true;
+      void recovery.handleLink(url);
+    });
+    void startLink().then(url => {
+      if (url && !warmLink) void recovery.handleLink(url);
+    }).catch(() => {});
+    return () => { sub.remove(); recovery.dispose(); };
   }, []);
 
   return (
@@ -381,6 +326,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
       <SafeAreaProvider>
         <FeatureFlagsProvider>
         <SessionProvider>
+        <TrailHistoryProvider>
           <BlockedIdsProvider>
           <CompassProvider>
           <LanguagePreferenceProvider>
@@ -410,27 +356,39 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                       <StatusBar style="dark" />
                       <Stack
                         screenOptions={{
-                          headerShown: false,
-                          freezeOnBlur: Platform.OS !== 'web',
+                          headerShown: false, headerShadowVisible: false, headerTintColor: color.ink, headerTitleStyle: { fontSize: 18, fontWeight: '800' }, headerBackTitle: 'Back', // else iOS writes the name of the page below, "(tabs)", on the back button
+                          freezeOnBlur: false, // on a phone either: see hiddenPages.test.ts, frozen pages made the whole app hang
                           contentStyle: { backgroundColor: color.paper },
                           animation: 'slide_from_right',
                         }}
                       >
                         <Stack.Screen name="(tabs)" />
                         <Stack.Screen name="(auth)" />
-                        <Stack.Screen name="create" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />{/* owner's iPhone 2026-10-22: as a card, an edge-swipe dismissed the composer and silently lost a captured photo/video; a full-screen modal with no gesture leaves its own X (which asks before discarding) as the only way out */}
-                        <Stack.Screen name="notifications" options={{ presentation: 'modal' }} />
-                        <Stack.Screen name="compass-preferences" options={{ presentation: 'card' }} />
-                        <Stack.Screen name="compass-memories" options={{ presentation: 'card' }} />
+                        <Stack.Screen name="create" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />{/* No swipe may close the composer: only its own X keeps the draft and waits while a post or a photo is being saved. Not a sheet either: iOS shows every page opened above a sheet as another sheet, with a strip left free on top and no swipe back. */}
+                        <Stack.Screen name="notifications" />{/* Not a sheet: the page a notice opens would be one too (see create). */}
+                        <Stack.Screen name="compass-preferences" />{/* Never `presentation: 'card'`: it is the default, and named here it puts the page out of sight below an open sheet. */}
+                        <Stack.Screen name="compass-memories" />
                         <Stack.Screen name="safety-number" options={{ presentation: 'modal', headerShown: false }} />
                         {/* Intelligence Gathering capture surfaces (flag-gated, off by default) */}
                         <Stack.Screen name="intel/quick-signal" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="intel/trail" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="intel/moment" options={{ presentation: 'modal' }} />
-                        <Stack.Screen name="settings/intel-prompts" options={{ presentation: 'card' }} /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
+                        <Stack.Screen name="settings/intel-prompts" /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
+                        {/* The pages with the phone's own title bar have it from the first moment. A page above a sheet is a sheet too, and there a bar that
+                            is switched on from inside builds the page anew, which switches it off and on again, without an end: the whole app fell to its error page. */}
+                        <Stack.Screen name="recaps/[id]" options={{ title: 'Travel recap', headerShown: true, headerLeft: headerBack('/(tabs)/trips') }} />
+                        <Stack.Screen name="route/[id]" options={{ title: 'Route', headerShown: true, headerLeft: headerBack('/(tabs)/trips') }} />
+                        <Stack.Screen name="shared-moments/[id]" options={{ title: 'Shared Moment', headerShown: true }} />
+                        <Stack.Screen name="roam/activity" options={{ title: 'Roam activity', headerShown: true }} />
+                        <Stack.Screen name="roam/calendar" options={{ title: 'Roam calendar', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
+                        <Stack.Screen name="roam/communities" options={{ title: 'Community follows', headerShown: true }} />
+                        <Stack.Screen name="roam/live-plans" options={{ title: 'Live Plans', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
+                        <Stack.Screen name="roam/offer/[token]" options={{ title: 'Your outing offer', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
+                        <Stack.Screen name="roam/outing/[id]" options={{ title: 'Outing details', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
+                        <Stack.Screen name="roam/recap/[id]" options={{ title: 'Outing recap', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
                       </Stack>
-                      {/* Root-level call UI — overlays any screen, survives navigation */}
-                      <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
+                      <RecoveryNavigation request={recoveryRequest} /><EndedLogin /><HiddenChoiceToast />
+                      <BrowserHost /><CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
                       </CallProvider>
                       </AgeGate>
                     </AccountStatusGate>
@@ -444,6 +402,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
           </LanguagePreferenceProvider>
           </CompassProvider>
           </BlockedIdsProvider>
+        </TrailHistoryProvider>
         </SessionProvider>
         </FeatureFlagsProvider>
       </SafeAreaProvider>
@@ -455,9 +414,9 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
  * Media §37 — resume the app-level postcard upload queue at launch and on every
  * return to the foreground, so an upload interrupted by a closed screen, a
  * backgrounded app or a killed process continues from what the server already
- * holds. A no-op while src/services/media/uploadTransportFlag.ts is off (it
- * ships off): production keeps the composer's own single upload until a device
- * run has proven the queue. Defined and imported at the TAIL so no line above
+ * holds. Runs on either transport: while uploadTransportFlag.ts is off (it
+ * ships off) each file is one foreground upload, without resumable parts or OS
+ * background transfer. Defined and imported at the TAIL so no line above
  * moves — census documents cite this file by line.
  */
 function MediaUploadResumeSetup() {
@@ -489,10 +448,10 @@ import { installMediaOfflineWarmup } from '../src/services/media/mediaOfflineDev
  * Defined at the tail with its import, for the same reason as the setups above.
  */
 function PlaybackAudioModeSetup() {
-  useEffect(() => { void applyPlaybackAudioMode(); }, []);
+  useEffect(() => { void applyPlaybackAudioMode(); void sweepRecordings(Date.now()); void sweepHighlightShares(); }, []); // and what was left behind goes: voice messages of a stopped app, files of old shares
   return null;
 }
-import { applyPlaybackAudioMode } from '../src/services/audio/playbackAudioMode';
+import { applyPlaybackAudioMode } from '../src/services/audio/playbackAudioMode'; import { sweepRecordings } from '../src/features/telegraph/voice/recordingFiles'; import { sweepHighlightShares } from '../src/services/highlightShareDevice';
 
 // ── Deployment consistency gate ─────────────────────────────────────────────
 // Appended at the foot so every line the censuses cite keeps its number; ES
@@ -514,12 +473,43 @@ if (DEPLOYMENT_PROBLEM) console.error(`[deployment] refusing to start: ${DEPLOYM
 
 export default function RootLayout() {
   return (
-    <DeploymentGate problem={DEPLOYMENT_PROBLEM}>
+    <><WebAlertHost /><DeploymentGate problem={DEPLOYMENT_PROBLEM}>
       <RootLayoutApp />
-    </DeploymentGate>
+    </DeploymentGate><SpaceKeyOnWeb /></>
   );
 }
 
 // Telegraph §6.3 (census-telegraph T62): the root-level thread-video presenter,
 // mounted beside CallSurface above. Imported at the foot so no cited line moves.
 import { CompactPlaybackHost } from '../src/features/telegraph/media/CompactPlaybackHost';
+
+// Inside both gates, alongside the stack. A gate remount retries only a
+// pending request. Leaving a presented form still retires its grant.
+function RecoveryNavigation({ request }: { request: number }) {
+  const { userId, loading, accountStatusLoaded } = useSession();
+  const navigation = useRootNavigationState();
+  const path = usePathname();
+  useEffect(() => {
+    if (!request || loading || !accountStatusLoaded || !navigation?.key) return;
+    if (presentRecovery(userId) && path !== '/update-password') {
+      router.replace('/(auth)/update-password');
+    }
+  }, [request, loading, accountStatusLoaded, navigation?.key, userId, path]);
+  return null;
+}
+
+// In a browser Alert.alert does nothing by itself (src/lib/webAlert.ts), so every question in the
+// app, "I need help" and block among them, was silent there. This puts a dialog in its place;
+// RootLayout above draws it outside every gate. On a phone both do nothing. At the foot, as above.
+import { installWebAlert } from '../src/lib/webAlert';
+import { WebAlertHost } from '../src/components/WebAlertHost';
+installWebAlert();
+// Android's own dialog shows only three buttons of a question (src/lib/androidAlert.ts). Elsewhere this does nothing.
+import { installAndroidAlert } from '../src/lib/androidAlert';
+installAndroidAlert();
+import { answerSpaceOnWeb } from '../src/lib/spaceKeyOnWeb.ts';
+/** In a browser a switch, a radio, a checkbox, a tab and a menu item answer the space bar too, on every page. */
+function SpaceKeyOnWeb() {
+  useEffect(() => (Platform.OS === 'web' ? answerSpaceOnWeb() : undefined), []);
+  return null;
+}

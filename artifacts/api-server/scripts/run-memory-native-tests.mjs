@@ -112,11 +112,29 @@ const manifests = {
     binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
     expectedTests: 16,
   },
+  "rab-booking": {
+    file: "src/test/rabBookingTerms.native.test.ts",
+    suite: "RAB booking terms and occupancy in PostgreSQL",
+    binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
+    expectedTests: 6,
+  },
+  "place-contributor-seed": {
+    file: "src/test/placeContributorSeed.native.test.ts",
+    suite: "Place contributor stamp tiers: real PostgreSQL 17",
+    binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
+    expectedTests: 4,
+  },
   "trip-nearby": {
     file: "src/test/tripNearby.native.test.ts",
     suite: "Trip nearby checkpoints: real PostgreSQL 17",
     binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
     expectedTests: 13,
+  },
+  "distribution-stats": {
+    file: "src/test/distributionStatsClassifier.native.test.ts",
+    suite: "Discovery underexposure classifier: real PostgreSQL 17",
+    binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
+    expectedTests: 7,
   },
   "official-media": {
     file: "src/test/officialPostMedia.native.test.ts",
@@ -136,6 +154,12 @@ const manifests = {
     binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
     reusable: true,
     expectedTests: 15,
+  },
+  "story-publication": {
+    file: "src/test/storyPublication.native.test.ts",
+    suite: "Story publication receipts on PostgreSQL",
+    binaryVariable: "PORTAVA_TEST_POSTGRES_BIN",
+    expectedTests: 19,
   },
 };
 const memoryProfiles = ["snapshot", "video", "import", "policy"];
@@ -174,6 +198,9 @@ function syntheticEnvironment(selected) {
   }
   return {
     ...environment,
+    // Use a deterministic server locale. On macOS an unset locale can make
+    // the postmaster initialize threads before it forks the first backend.
+    LC_ALL: "C",
     NODE_ENV: "test",
     TSX_DISABLE_CACHE: "1",
     NODE_V8_COVERAGE: undefined,

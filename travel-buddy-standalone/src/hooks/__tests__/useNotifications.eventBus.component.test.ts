@@ -13,6 +13,20 @@
  *  3. Unmounted hooks no longer react to bus events (unsubscribed on cleanup).
  */
 
+// NOTE: intentionally exhaustive — initialize an actual observed SDK session for these private hooks.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me-1');
+  seedObservedOwnerSession('me-1', 'test-session');
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
 import { renderHook, act, waitFor } from '@testing-library/react-native';
 import {
   useNotifications,

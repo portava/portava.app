@@ -66,7 +66,7 @@ export function FeaturedBadge({ category, size = 'sm', dark = false }: FeaturedB
           paddingVertical: paddingV,
         },
       ]}
-      accessibilityLabel={`Featured by Portava: ${label}`}
+      accessibilityLabel={`Featured by Rumazi: ${label}`}
     >
       <Trophy size={iconSize} color={iconColor} strokeWidth={2.5} />
       <Text
@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     letterSpacing: 0.3,
   },

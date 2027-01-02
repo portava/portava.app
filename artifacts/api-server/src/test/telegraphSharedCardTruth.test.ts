@@ -48,7 +48,7 @@ import {
   type SharedCardKind,
   type SharedCardTruth,
 } from "../services/telegraph/sharedCardTruth.js";
-import { coalescableShape, coalescingClient, type CoalescingStats } from "../services/telegraph/coalescedReads.js";
+import { coalescableShape, coalescingClient, type CoalescingStats } from "../services/telegraph/coalescedReads.js"; import { resolveShareProjections } from "../services/telegraph/shareables.js"; import { _markPostgrestBackedForTest, isPostgrestBackedClient } from "../lib/supabase.js"; import { auditedLayoverClient, withLayoverSystemAudit } from "../lib/layoverServiceAudit.js"; import { ACCOUNT_STATE_GATE_SELECT } from "../lib/accountStateGate.js";
 
 const VIEWER = "aaaaaaaa-0000-4000-8000-000000000001";
 const SENDER = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -63,7 +63,7 @@ const POST_OK = "33333333-0000-4000-8000-000000000001";
 const POST_DELETED = "33333333-0000-4000-8000-000000000002";
 const POST_BLOCKER = "33333333-0000-4000-8000-000000000003";
 const BOOKING_MINE = "44444444-0000-4000-8000-000000000001";
-const BOOKING_OTHER = "44444444-0000-4000-8000-000000000002";
+const BOOKING_OTHER = "44444444-0000-4000-8000-000000000002"; const OFFER = "44444444-0000-4000-8000-0000000000f1"; // SENDER's offer: rent_buddy_bookings.buddy_id names this row of rent_buddy_profiles, not SENDER
 const MEETUP_INVITED = "55555555-0000-4000-8000-000000000001";
 const MEETUP_NOT_INVITED = "55555555-0000-4000-8000-000000000002";
 
@@ -96,8 +96,8 @@ function baseDb(): Record<string, any[]> {
   return {
     places,
     hidden_gems: [
-      { id: GEM_OK, name: "Quiet Alley Tea (now)", city: "Hue", neighborhood: "Citadel", category: "tea", status: "active", sensitivity_level: "public", merged_into: null, updated_at: null },
-      { id: GEM_PROTECTED, name: "Secret Spring", city: "Hue", neighborhood: "Hills", category: "nature", status: "active", sensitivity_level: "protected", merged_into: null, updated_at: null },
+      { id: GEM_OK, name: "Quiet Alley Tea (now)", city: "Hue", neighborhood: "Citadel", category: "tea", status: "active", visibility: "public", sensitivity_level: "public", merged_into: null, updated_at: null },
+      { id: GEM_PROTECTED, name: "Secret Spring", city: "Hue", neighborhood: "Hills", category: "nature", status: "active", visibility: "public", sensitivity_level: "protected", merged_into: null, updated_at: null },
     ],
     posts,
     profiles: [
@@ -106,16 +106,16 @@ function baseDb(): Record<string, any[]> {
       ...Array.from({ length: 10 }, (_, i) => ({ id: `dddddddd-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`, handle: `author${i}`, account_status: "active" })),
     ],
     blocks: [{ blocker_id: BLOCKER, blocked_id: VIEWER }],
-    rent_buddy_bookings: [
-      { id: BOOKING_MINE, buddy_id: SENDER, traveler_id: VIEWER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-01", status: "cancelled", updated_at: null },
-      { id: BOOKING_OTHER, buddy_id: SENDER, traveler_id: BLOCKER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-02", status: "confirmed", updated_at: null },
+    rent_buddy_profiles: [{ id: OFFER, user_id: SENDER }], rent_buddy_bookings: [
+      { id: BOOKING_MINE, buddy_id: OFFER, traveler_id: VIEWER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-01", status: "cancelled", updated_at: null },
+      { id: BOOKING_OTHER, buddy_id: OFFER, traveler_id: BLOCKER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-02", status: "confirmed", updated_at: null },
     ],
     meetups: [
       { id: MEETUP_INVITED, creator_id: SENDER, title: "Pho at 7 (moved)", location_name: "Pho 10", starts_at: "2026-11-01T19:00:00Z", status: "confirmed", visibility: "private", updated_at: null },
       { id: MEETUP_NOT_INVITED, creator_id: SENDER, title: "Private dinner", location_name: "Home", starts_at: null, status: "pending", visibility: "private", updated_at: null },
     ],
     meetup_invites: [{ meetup_id: MEETUP_INVITED, user_id: VIEWER, status: "going" }],
-    feature_flags: [],
+    feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
   };
 }
 
@@ -143,7 +143,7 @@ function makeClient(opts: FakeOpts = {}) {
       neq(c: string, v: unknown) { preds.push((r) => String(r[c]) !== String(v)); return b; },
       in(c: string, vs: unknown[]) { const set = new Set(vs.map(String)); preds.push((r) => set.has(String(r[c]))); return b; },
       is(c: string, v: unknown) { preds.push((r) => (v === null ? r[c] == null : r[c] === v)); return b; },
-      order() { return b; },
+      order() { return b; }, or(any: string) { const ways = any.match(/and\([^)]*\)|[^,]+/g)!.map((way) => way.replace(/^and\(|\)$/g, "").split(",").map((t) => t.split(".eq."))); preds.push((r) => ways.some((all) => all.every(([c, v]) => String(r[c!]) === v))); return b; }, // `a.eq.x,and(b.eq.y,c.eq.z)`
       limit(n: number) { lim = n; return b; },
       maybeSingle() { single = true; return b; },
       then(res: (v: any) => unknown, rej?: (e: unknown) => unknown) { return Promise.resolve(run()).then(res, rej); },
@@ -171,6 +171,7 @@ function row(msg_type: string, subtype: string | null, body: unknown, extra: Rec
 /** A stored body for each kind, with the snapshot fields all carrying SNAP. */
 function snapshotBody(kind: SharedCardKind, ref: Record<string, unknown>): Record<string, unknown> {
   switch (kind) {
+    case "live_reference": return { type: "live_reference", subject: { name: SNAP }, note: SNAP, ...ref };
     case "discovery_card":
       return { sourceId: PLACE_LIVE, sourceType: "place", title: `${SNAP} title`, category: `${SNAP} cat`, city: `${SNAP} city`, blurb: `${SNAP} blurb`, imageUrl: `https://x/${SNAP}.jpg`, priceLevel: `${SNAP}$`, caption: "you'd love this", ...ref };
     case "post_card":
@@ -191,6 +192,7 @@ function snapshotBody(kind: SharedCardKind, ref: Record<string, unknown>): Recor
 }
 
 const ROW_SHAPE: Record<SharedCardKind, [string, string | null]> = {
+  live_reference: ["card", "live_reference"],
   discovery_card: ["system", "discovery_card"],
   post_card: ["system", "post_card"],
   compass_card: ["system", "compass_card"],
@@ -216,7 +218,20 @@ describe("T448 — which rows are legacy shared cards", () => {
     assert.equal(sharedCardKindOf({ msg_type: "portava_object", subtype: "meetup", body: "{}" }), null);
     assert.equal(sharedCardKindOf({ msg_type: "action", subtype: "meetup", body: "{}" }), null);
     assert.equal(sharedCardKindOf({ msg_type: "text", subtype: null, body: "hello" }), null);
-    assert.equal(sharedCardKindOf({ msg_type: "card", subtype: "live_reference", body: "{}" }), null);
+    assert.equal(sharedCardKindOf({ msg_type: "card", subtype: "unrelated", body: "{}" }), null);
+  });
+
+  it("serves live references only through the dedicated authorized read, never from a stored snapshot", async () => {
+    const message = row("card","live_reference",{
+      type:"live_reference", subject:{id:PLACE_LIVE,name:SNAP},claims:[{value:SNAP}],note:SNAP,
+    });
+    const {client}=makeClient();
+    const page=await applySharedCardTruth(client,VIEWER,[message]);
+    assert.ok(!JSON.stringify(page.rows).includes(SNAP));
+    assert.equal(page.truth.get(message.id)?.state,"withheld");
+    assert.equal(withheldCardBody(message),page.rows[0]?.body);
+    assert.equal(sharedCardIndexText(page.truth.get(message.id),message),null);
+    assert.ok(message.body.includes(SNAP),"the original message is preserved");
   });
 
   it("reads a text row whose JSON is a meetup_card as one — the thread screen draws it as one", () => {
@@ -315,9 +330,9 @@ describe("T448 / T359 — every card is the source as it is NOW, for THIS viewer
     assert.deepEqual(t && t.state === "unavailable" ? t.reason : t, "deleted");
   });
 
-  it("a protected gem shared through a Discovery card is unavailable (unauthorized)", async () => {
+  it("a protected gem shared through a Discovery card is unavailable, like one that does not exist (not_found)", async () => {
     const t = await truthFor(row("system", "discovery_card", snapshotBody("discovery_card", { sourceId: GEM_PROTECTED, sourceType: "hidden_gem" })));
-    assert.deepEqual(t && t.state === "unavailable" ? t.reason : t, "unauthorized");
+    assert.deepEqual(t && t.state === "unavailable" ? t.reason : t, "not_found");
   });
 
   it("a `for_you` pick names no source this server can resolve: withheld", async () => {
@@ -348,7 +363,7 @@ describe("T448 / T359 — every card is the source as it is NOW, for THIS viewer
     const ok = await truthFor(row("card", "hidden_gem", snapshotBody("hidden_gem_card", {})));
     assert.equal(ok?.state, "live");
     const prot = await truthFor(row("card", "hidden_gem", snapshotBody("hidden_gem_card", { gemId: GEM_PROTECTED })));
-    assert.equal(prot?.state === "unavailable" && prot.reason, "unauthorized");
+    assert.equal(prot?.state === "unavailable" && prot.reason, "not_found");
   });
 
   it("a booking card is live for a party, with the booking's CURRENT status beside the transition it records", async () => {
@@ -357,7 +372,7 @@ describe("T448 / T359 — every card is the source as it is NOW, for THIS viewer
     const out = await applySharedCardTruth(client, VIEWER, [r]);
     const served = JSON.parse(out.rows[0].body);
     assert.equal(served.status, "confirmed", "the transition this card records stays");
-    assert.equal(served.currentStatus, "cancelled", "and the canonical state outranks it (T448)");
+    assert.equal(served.currentStatus, "cancelled", "and the canonical state outranks it (T448)"); assert.match(served.cancellation_policy, /full refund/); assert.ok(!out.rows[0].body.includes("50%"), "the fee an old card was stored with is not served (OD-PAY-5)");
     assert.ok(!out.rows[0].body.includes(SNAP));
     const other = await truthFor(row("booking_card", "booking_status_confirmed", snapshotBody("booking_card", { booking_id: BOOKING_OTHER })));
     assert.equal(other?.state === "unavailable" && other.reason, "unauthorized");
@@ -415,6 +430,25 @@ describe("T448 / T359 — every card is the source as it is NOW, for THIS viewer
 // ── 4. batching ──────────────────────────────────────────────────────────────
 
 describe("T448 — the re-resolution is ONE batch, not one read per card", () => {
+  it("batches linked Gem checks and removes stored previews when the place is withheld", async () => {
+    const { client, reads, db } = makeClient();
+    const rows = db.places.slice(2).map((place, i) => {
+      const id = `7${String(i).padStart(7, "0")}-0000-4000-8000-000000000000`;
+      db.hidden_gems.push({ ...db.hidden_gems[0], id, canonical_place_id: place.id });
+      return row("card", "hidden_gem", snapshotBody("hidden_gem_card", { gemId: id }));
+    });
+    const live = await applySharedCardTruth(client, VIEWER, rows);
+    assert.equal(live.truth.size, rows.length);
+    for (const value of live.truth.values()) assert.equal(value.state, "live");
+    assert.equal(reads.hidden_gems, 1);
+    assert.equal(reads.places, 3);
+    db.places[2].moderation_status = "withheld";
+    const after = await applySharedCardTruth(client, VIEWER, rows);
+    assert.equal(after.truth.get(rows[0]!.id)?.state, "unavailable");
+    assert.equal(after.truth.get(rows[1]!.id)?.state, "live");
+    assert.ok(!String(after.rows[0]!.body).includes(SNAP));
+    assert.ok(!String(after.rows[0]!.body).includes("Quiet Alley"));
+  });
   it("fifty cards use four place batches including current moderation, not one query per card", async () => {
     const { client, reads, db } = makeClient();
     const rows: any[] = [];
@@ -577,7 +611,7 @@ describe("two viewers, one process — the truth is the VIEWER's, never a shared
 describe("T320 / T411 — a booking card offers booking-only actions only while the booking is operational", () => {
   const BK = "44444444-0000-4000-8000-0000000000aa";
   function bookingClient(status: string) {
-    const row = { id: BK, buddy_id: SENDER, traveler_id: VIEWER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-01", status, updated_at: null };
+    const row = { id: BK, buddy_id: OFFER, traveler_id: VIEWER, city: "Hanoi", category: "Food tour", booking_date: "2026-11-01", status, updated_at: null };
     return {
       from(table: string) {
         const q: any = {
@@ -707,5 +741,130 @@ describe("T409 (wave 5) — a highlight_reply row is a joined card: preview, aut
     assert.match(insert, /body: JSON\.stringify\(\{ type: "highlight_reply", highlightId: id \}\)/);
     assert.match(insert, /subtype: null/);
     assert.doesNotMatch(insert, /subtype: id\b/, "the Highlight's id is back in the discriminator column (§29)");
+  });
+});
+
+// ── the Buddy's side of a booking ────────────────────────────────────────────
+
+describe("the Buddy of a booking sees its card in a chat", () => {
+  it("with its status and what a party may do, and fifty of them cost one read of the offers", async () => {
+    const { client, reads, db } = makeClient();
+    const cards = Array.from({ length: 50 }, (_, i) => {
+      const id = `6${String(i).padStart(7, "0")}-0000-4000-8000-000000000000`;
+      db.rent_buddy_bookings.push({ ...db.rent_buddy_bookings[1], id });
+      return row("booking_card", "booking_status_confirmed", snapshotBody("booking_card", { booking_id: id }));
+    });
+    const { truth } = await applySharedCardTruth(client, SENDER, cards);
+    for (const c of cards) {
+      const t = truth.get(c.id);
+      assert.deepEqual([t?.state, t?.state === "live" && t.status, t?.state === "live" && t.actions], ["live", "confirmed", ["MEET_HERE", "SHARE_LOCATION", "CHECK_IN_SAFE"]]);
+    }
+    assert.equal(reads.rent_buddy_profiles, 1);
+  });
+});
+
+// ── the account rule, through the page's client ──────────────────────────────
+
+const PHOTO = "a7000000-0000-4000-8000-000000000001";
+const photo = (more: object = {}) => ({ id: PHOTO, owner_user_id: SENDER, caption: "The alley", alt_text: null, media_type: "image", storage_bucket: null, storage_path: null, thumbnail_url: null, public_url: "post-media/x/m1.jpg", visibility: "public", moderation_status: "approved", processing_status: "ready", deleted_at: null, updated_at: null, ...more });
+
+describe("the page's client is as much the real database as the client it wraps", () => {
+  it("a real one stays recorded through every wrapper, and a test double stays a double", () => {
+    const real = makeClient().client, double = makeClient().client;
+    _markPostgrestBackedForTest(real);
+    const audited = withLayoverSystemAudit("shared_card_test", () => auditedLayoverClient(real));
+    assert.notEqual(audited, real);
+    assert.deepEqual([real, audited, coalescingClient(real), coalescingClient(audited), coalescingClient(coalescingClient(real))].map(isPostgrestBackedClient), [true, true, true, true, true]);
+    assert.deepEqual([double, coalescingClient(double)].map(isPostgrestBackedClient), [false, false]);
+  });
+
+  it("the photo of somebody without a profile is as unreadable on a page of cards as on its own", async () => {
+    const { client, db } = makeClient();
+    _markPostgrestBackedForTest(client);
+    for (const p of db.profiles) p.user_account_states = [];
+    db.media_assets = [photo()];
+    const seen = async (c: any) => {
+      const [r] = await resolveShareProjections(c, VIEWER, THREAD, [{ objectType: "MEDIA", objectId: PHOTO }]);
+      return [r!.available, r!.available ? null : r!.reason, r!.projection?.title ?? null];
+    };
+    for (const c of [client, coalescingClient(client)]) assert.deepEqual(await seen(c), [true, null, "The alley"]);
+    db.profiles = db.profiles.filter((p) => p.id !== SENDER);
+    for (const c of [client, coalescingClient(client)]) assert.deepEqual(await seen(c), [false, "unknown", null]);
+  });
+});
+
+describe("a page of cards asks for the accounts of their owners together", () => {
+  const nth = (kind: string, i: number) => `${kind}${String(i).padStart(6, "0")}-0000-4000-8000-000000000000`;
+  const person = (i: number) => nth("e0", i), open = { is_revoked: false, visibility: "public", updated_at: null };
+  /** Per kind: the tables of `n` cards of `n` people. */
+  const FAMILIES: Record<string, (i: number) => Record<string, object>> = {
+    MEDIA: (i) => ({ media_assets: photo({ id: nth("c0", i), owner_user_id: person(i) }) }),
+    TRIP: (i) => ({ trips: { ...open, id: nth("c0", i), owner_id: person(i), title: "Hue", destination_city: "Hue", status: "active" } }),
+    HIDDEN_GEM: (i) => ({ hidden_gems: { ...open, id: nth("c0", i), submitted_by: person(i), name: "Tea", city: "Hue", neighborhood: null, category: "tea", status: "active", sensitivity_level: "public", merged_into: null } }),
+    STAMP: (i) => ({ user_stamps: { ...open, id: nth("c0", i), user_id: person(i), stamp_definition_id: "d", title_override: "First steps", display_on_passport: true, stamp_definitions: { slug: "first_steps" } } }),
+    PROFILE: (i) => ({ profiles: { id: nth("c0", i), handle: `p${i}`, account_status: "active", user_account_states: [] } }),
+    HIGHLIGHT: (i) => ({ highlights: { ...open, id: nth("c0", i), owner_id: person(i), caption: "Roof", expires_at: null, deleted_at: null, archived_at: null } }),
+    BUDDY_SERVICE: (i) => ({ buddy_services: { id: nth("c0", i), buddy_id: nth("c1", i), title: "Crawl", category: "food", is_active: true, approved: true }, rent_buddy_profiles: { id: nth("c1", i), user_id: person(i), status: "active", admin_status: "active", risk_hold: false } }),
+  };
+  /** Resolves `n` cards of one kind as a page does, and gives the answers and the reads of `profiles`. */
+  const page = async (type: string, n: number, more: { failTables?: string[]; edit?: (db: Record<string, any[]>) => void } = {}) => {
+    const { client, db, reads } = makeClient({ failTables: more.failTables });
+    _markPostgrestBackedForTest(client);
+    for (let i = 0; i < n; i++) {
+      db.profiles.push({ id: person(i), handle: `h${i}`, account_status: "active", user_account_states: [] });
+      for (const [table, r] of Object.entries(FAMILIES[type]!(i))) (db[table] ??= []).push(r);
+    }
+    more.edit?.(db);
+    const one = coalescingClient(client);
+    const cards = await Promise.all(Array.from({ length: n }, (_, i) => resolveShareProjections(one, VIEWER, THREAD, [{ objectType: type as any, objectId: nth("c0", i) }])));
+    return { cards: cards.map(([r]) => r!.available ? "shown" : r!.reason), accounts: reads.profiles ?? 0, blocks: reads.blocks ?? 0 };
+  };
+
+  for (const type of Object.keys(FAMILIES)) it(`${type}: fifty cards of fifty people read the accounts as often as one card does`, async () => {
+    const one = await page(type, 1), fifty = await page(type, 50);
+    assert.deepEqual([one.cards, new Set(fifty.cards)], [["shown"], new Set(["shown"])]);
+    assert.ok(one.accounts > 0);
+    assert.equal(fifty.accounts, one.accounts);
+    assert.ok(one.blocks > 0 && fifty.blocks <= 2 * one.blocks, `blocks were read ${fifty.blocks} times for fifty cards and ${one.blocks} for one`); // one query for each direction
+  });
+
+  it("among fifty people on one page, a block closes the card of that person alone, whoever of the two made it", async () => {
+    const { cards, blocks } = await page("MEDIA", 50, { edit: (db) => { db.blocks = [{ blocker_id: VIEWER, blocked_id: person(7) }, { blocker_id: person(31), blocked_id: VIEWER }, { blocker_id: person(3), blocked_id: person(4) }]; } });
+    assert.deepEqual(cards.flatMap((c, i) => c === "shown" ? [] : [i]), [7, 31]);
+    assert.ok(blocks <= 2 * (await page("MEDIA", 1)).blocks);
+    assert.deepEqual(new Set((await page("MEDIA", 50, { failTables: ["blocks"] })).cards), new Set(["unknown"]));
+  });
+
+  it("a closed account closes its own card alone, a missing one is 'unknown', and an unread one closes them all", async () => {
+    const edit = (db: Record<string, any[]>) => {
+      db.profiles.find((p) => p.id === person(1)).user_account_states = [{ state: "banned", expires_at: null }];
+      db.profiles.find((p) => p.id === person(2)).account_status = "deactivated";
+      db.profiles = db.profiles.filter((p) => p.id !== person(3));
+      delete db.profiles.find((p) => p.id === person(4)).user_account_states;
+    };
+    assert.deepEqual((await page("MEDIA", 6, { edit })).cards, ["shown", "not_found", "not_found", "unknown", "unknown", "shown"]);
+    assert.deepEqual((await page("MEDIA", 3, { failTables: ["profiles"] })).cards, ["unknown", "unknown", "unknown"]);
+  });
+
+  it("only a read of accounts by a list of ids is folded, each asker gets its own people, and an answer that is no list is an error", async () => {
+    const OWNERS = `id, ${ACCOUNT_STATE_GATE_SELECT}`;
+    assert.deepEqual(coalescableShape([["select", [OWNERS]], ["in", ["id", ["x", "y", "x"]]]]), { kind: "account_ids", cols: OWNERS, ids: ["x", "y"] });
+    assert.deepEqual(coalescableShape([["select", ["id, date_of_birth"]], ["in", ["id", ["x"]]]]), { kind: "account_ids", cols: "id, date_of_birth", ids: ["x"] }, "whether a Buddy is under 18");
+    for (const calls of [
+      [["select", [OWNERS]], ["in", ["id", []]]], [["select", [OWNERS]], ["in", ["handle", ["x"]]]], [["select", [OWNERS]], ["in", ["id", ["x"]]], ["limit", [1]]],
+      [["select", ["id, name"]], ["in", ["id", ["x"]]]], [["select", [OWNERS, { count: "exact" }]], ["in", ["id", ["x"]]]],
+    ] as any[]) assert.equal(coalescableShape(calls), null, JSON.stringify(calls));
+
+    const { client, db, reads } = makeClient();
+    for (const p of db.profiles) p.user_account_states = [];
+    const c = coalescingClient(client), of = (ids: string[]) => c.from("profiles").select(OWNERS).in("id", ids);
+    const [both, one, none] = await Promise.all([of([SENDER, BLOCKER]), of([BLOCKER, "nobody"]), of(["nobody"])]);
+    assert.deepEqual([both, one, none].map((r) => r.data.map((p: any) => p.id)), [[SENDER, BLOCKER], [BLOCKER], []]);
+    assert.deepEqual(one.data[0], { id: BLOCKER, account_status: "active", user_account_states: [] });
+    assert.equal(reads.profiles, 1);
+
+    const broken = coalescingClient({ from: () => ({ select: () => ({ in: async () => ({ data: null, error: null }) }) }) } as any) as any;
+    const [list, single] = await Promise.all([broken.from("profiles").select(OWNERS).in("id", [SENDER]), broken.from("profiles").select(ACCOUNT_STATE_GATE_SELECT).eq("id", SENDER).maybeSingle()]);
+    assert.ok(list.error && single.error);
   });
 });

@@ -1,4 +1,4 @@
-import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js';
+import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js'; import { friendRequestFixture } from "./friendRequestFixture.js";
 /**
  * Shared harness for the Telegraph §26/§27 certification suites.
  *
@@ -457,7 +457,11 @@ export function makeFakeClient(
 
   return {
     from,
-    rpc: async (name:string,args:any) => activeMediaAccountRead(name,args),
+    // The notification guarded insert, the confirmation of a meetup time (4470) and the decision about a Buddy (4485) are modelled as
+    // absent (the store before those proposals); account media reads get the explicit active premise.
+    rpc: async (name: string, args: any) => (name === "notification_insert_unless_duplicate" || name === "confirm_meetup_time" || name === "rab_decide_application"
+      ? { data: null, error: { code: "PGRST202", message: `this double models the store before ${name}` } }
+      : name === "friend_request_decide" ? friendRequestFixture(store)(name, args) : activeMediaAccountRead(name, args)),
     auth: {
       // The bearer token IS the user id, so one app serves every caller.
       getUser: async (token: string) =>

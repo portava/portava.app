@@ -5,7 +5,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { areRecapsEnabled, recapSourceHash, proposeRecapChapters, type RecapSource } from "../lib/places/recaps.js";
-import { fetchBlockedSet } from "../lib/blocks.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { isRemovedMoment } from "../lib/places/sharedMoments.js";
 import { excludePrivateAuthorPosts } from "../lib/privacyFilter.js";
 import { isEligiblePlaceDayPost, utcRangeForLocalDate } from "../lib/places/placeDays.js";
 
@@ -62,7 +62,7 @@ async function collectSources(sc: any, parent: any, kind: "place" | "moment", vi
     .eq("canonical_place_id", parent.place_id).gte("created_at", start).lt("created_at", end)
     .order("created_at", { ascending: true }).order("id", { ascending: true });
   if (error) return { sources: [], error: true };
-  const candidates = ((data ?? []) as any[]).filter((post) => !blocked.has(post.author_id) && isEligiblePlaceDayPost(post));
+  const candidates = await withPlaceWords<any>(sc, ((data ?? []) as any[]).filter((post) => !blocked.has(post.author_id) && isEligiblePlaceDayPost(post)), viewerId);
   const visible = await excludePrivateAuthorPosts(candidates.filter((post) => !postPlaceWithheldFrom(post, viewerId)), viewerId, sc, { profilesKey: "profiles" }); // census-media §43: a Place Day recap collects posts BECAUSE of their place; another author's post whose place they withheld is not copied into it (the recap owner's own posts are)
   return { sources: visible.map((post) => ({
     id: post.id, type: "place_day_post", postId: post.id, contributorId: post.author_id, caption: post.content ?? null,
@@ -129,7 +129,7 @@ router.post("/place-recaps/:id/regenerate", asyncHandler(async (req, res) => {
   const table = ctx.recap.place_day_id ? "place_days" : "shared_moments";
   const parentId = ctx.recap.place_day_id ?? ctx.recap.moment_id;
   const { data: parent } = await ctx.sc.from(table).select("*").eq("id", parentId).maybeSingle();
-  if (!prior || !parent) { sendError(res, "not_found", "Recap parent or version no longer exists"); return; }
+  if (!prior || !parent || (ctx.recap.moment_id && isRemovedMoment(parent))) { sendError(res, "not_found", "Recap parent or version no longer exists"); return; }
   const collected = await collectSources(ctx.sc, parent, ctx.recap.moment_id ? "moment" : "place", ctx.userId);
   if (collected.error) { sendError(res, "db_error", "Eligible recap sources could not be verified", { exposeDetail: true }); return; }
   const chapters = proposeRecapChapters(collected.sources);
@@ -173,4 +173,4 @@ router.get("/place-recaps/:id", asyncHandler(async (req, res) => {
 export default router;
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";

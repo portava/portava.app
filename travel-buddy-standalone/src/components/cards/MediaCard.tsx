@@ -6,16 +6,18 @@ import React, { useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { PlayCircle, Image as ImageIcon } from 'lucide-react-native';
 import { CachedImage } from '../CachedImage.tsx';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface MediaCardProps {
   id: string;
   thumbnailUrl?: string | null;
+  /** Pixel width to request for the thumbnail (see CachedImage). Absent: the original. */
+  thumbnailWidth?: number;
   mediaType?: 'image' | 'video' | null;
   durationSeconds?: number | null;
   creatorName?: string | null;
   creatorHandle?: string | null;
-  title?: string | null;
+  title?: string | null; /** What a screen reader calls the tile when no title is drawn. */ spokenTitle?: string | null; /** What is said after it, such as 'Pinned'. */ spokenMore?: string | null;
   onPress: () => void;
   onLongPress?: () => void;
   /** Hide the built-in type/duration badge — use when the caller renders its own overlay badge. */
@@ -29,7 +31,7 @@ function formatDuration(seconds: number): string {
 }
 
 export function MediaCard({
-  thumbnailUrl, mediaType, durationSeconds, creatorName, creatorHandle, title, onPress, onLongPress, hideBadge,
+  thumbnailUrl, thumbnailWidth, mediaType, durationSeconds, creatorName, creatorHandle, title, spokenTitle, spokenMore, onPress, onLongPress, hideBadge,
 }: MediaCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -65,13 +67,14 @@ export function MediaCard({
       onPress={onPress}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={title ?? (isVideo ? 'Video' : 'Image')}
+      accessibilityLabel={title || spokenTitle || (isVideo ? 'Video' : 'Image')} accessibilityValue={spokenValue([!!(title || spokenTitle) && (isVideo ? 'Video' : 'Photo'), isVideo && durationSeconds != null && formatDuration(durationSeconds), creator, spokenMore].filter(Boolean).join(', '))}
     >
       {/* Thumbnail */}
       <View style={styles.thumbWrap}>
         {thumbnailUrl && !imgFailed ? (
           <CachedImage
             source={{ uri: thumbnailUrl }}
+            thumbnailWidth={thumbnailWidth}
             style={styles.thumb}
             resizeMode="cover"
             onError={() => setImgFailed(true)}

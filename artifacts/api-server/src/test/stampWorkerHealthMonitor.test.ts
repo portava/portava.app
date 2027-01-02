@@ -44,6 +44,7 @@ import {
 
 function makeHealth(overrides: Partial<StampWorkerHealth> = {}): StampWorkerHealth {
   return {
+    provider_degraded: false,
     worker_enabled: true,
     worker_running: true,
     worker_id: "worker-test",

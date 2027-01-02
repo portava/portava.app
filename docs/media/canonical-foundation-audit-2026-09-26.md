@@ -129,11 +129,11 @@ position, cover and a per-attachment visibility override.
   - `artifacts/api-server/src/lib/mediaPipeline.ts:191#export function verifyUploadedBytes(`;
   - `artifacts/api-server/src/lib/mediaPipeline.ts:62#export const MEDIA_SIZE_LIMITS`.
 - **Resumable postcard upload** (lane D, census-media §22):
-  - `artifacts/api-server/src/routes/postcardMediaTransport.ts:212#/postcards/:id/media/:mediaId/upload-session`;
+  - `artifacts/api-server/src/routes/postcardMediaTransport.ts:218#/postcards/:id/media/:mediaId/upload-session`;
   - `artifacts/api-server/src/routes/postcardMediaTransport.ts:259#/postcards/:id/media/:mediaId/upload-session/assemble`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:231#export async function assembleParts(`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:114#export function summarizeParts(`.
-  - The client ships it off: `travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#const DEFAULT_ENABLED = false;`.
+  - The 31 December local build enabled postcard transfers at launch; they ship off since 1 January 2027 (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#const DEFAULT_ENABLED = false;`).
 - **Poster uploads** cap their body while it is still being read:
   - `artifacts/api-server/src/routes/postcardMediaTransport.ts:142#export function collectBody(limitBytes: number) {`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:63#export const POSTER_MAX_BYTES = 5 * 1024 * 1024;`.
@@ -143,8 +143,40 @@ upload. §40 covers the client upload service.
 
 **Gaps, by census row**
 - **MD281.** C (§22.3).
-- **MD284.** W (§22.5): only the in-flight part continues while the app is
-  suspended.
+- **MD284.** W (§22.5). The client queues all missing parts. The
+  [iPhone run](../qualification/dec30-six-local.md#iphone-background-upload-and-recovery-31-december)
+  verified background transfer and restart recovery for a JPEG. The
+  [video runs](../qualification/dec30-six-local.md#large-iphone-videos-1-january)
+  verified a 70.8 MB upload and expired-link recovery. The
+  [locked iPhone run](../qualification/dec30-six-local.md#locked-screen-and-low-power-mode-1-january)
+  verified 17 part receipts and publication with Low Power Mode on. The
+  [force-quit and screen-lock checks](../qualification/dec30-six-local.md#app-switcher-recovery-and-lock-with-low-power-mode-off-1-january)
+  verified the same outcome with Low Power Mode off and recovery of a
+  separate video after an app-switcher quit. The
+  [timing and passcode runs](../qualification/dec30-six-local.md#two-second-backgrounding-and-passcode-requirement-1-january)
+  measured background entry at 1.462 seconds and separately verified
+  publication during a passcode-required lock. A
+  [single upload](../qualification/dec30-six-local.md#combined-iphone-upload-1-january)
+  then met both conditions, with background entry in 1.398 seconds and
+  all 17 parts and publication verified under lock. The
+  [follow-up upload](../qualification/dec30-six-local.md#iphone-assembly-with-protected-data-unavailable-1-january)
+  verified assembly and publication while protected data was unavailable.
+  A [device trace](../qualification/dec30-six-local.md#iphone-protected-data-before-the-assembly-request-1-january)
+  confirmed the same state before the app sent the assembly request.
+  The [Low Power Mode run](../qualification/dec30-six-local.md#iphone-assembly-request-in-low-power-mode-1-january)
+  verified that state at all 17 part callbacks and before assembly and
+  publication, with Low Power Mode on throughout the upload.
+  The [first-part test](../qualification/dec30-six-local.md#iphone-protected-data-before-the-first-video-part-1-january)
+  delayed staging in the test build and confirmed the same state before
+  the first part left the phone. All 17 parts reached Storage while locked.
+  The [expired-link run](../qualification/dec30-six-local.md#iphone-expired-upload-link-recovery-1-january)
+  verified a fresh session and 20 new tasks while locked. Each of three
+  private posts published after the app returned to the foreground.
+  The [subsequent retry](../qualification/dec30-six-local.md#locked-iphone-retry-through-publication-2-january)
+  verified all 20 replacements, assembly and one private publication
+  under continuous lock on the iPhone 13 Pro. Low Power Mode was on
+  and protected data was unavailable at each transfer boundary.
+  The other device and OS combinations in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 
 **Risks**
@@ -240,10 +272,10 @@ storage fields and the privacy rules §33 applies to what is served.
   - `shared_moment` means accepted members of an approved Moment: `artifacts/api-server/src/lib/mediaVisibility.ts:175#async function isSharedMomentAudience(`.
   - Any read error denies.
 - **The projection's override filter.**
-  - Its entry is `artifacts/api-server/src/services/media/MediaProjectionService.ts:1683#export async function prepareCanonicalRows(`.
+  - Its entry is `artifacts/api-server/src/services/media/MediaProjectionService.ts:1686#export async function prepareCanonicalRows(`.
   - It is called first on the projection path: `artifacts/api-server/src/services/media/MediaProjectionService.ts:679#rows = await prepareCanonicalRows(sc, viewer, rows);`.
-  - Only attachments that carry an override are narrowed: `artifacts/api-server/src/services/media/MediaProjectionService.ts:1693#const narrowed = canonical.filter(`.
-  - If one is withheld, the row's legacy branches are cleared, so the item cannot fall back to serving the same file from `post_media`: `artifacts/api-server/src/services/media/MediaProjectionService.ts:1724#out.push({ ...row, canonical_media: kept, post_media: [], media_urls: [] });`.
+  - Only attachments that carry an override are narrowed: `artifacts/api-server/src/services/media/MediaProjectionService.ts:1696#const narrowed = canonical.filter(`.
+  - If one is withheld, the row's legacy branches are cleared, so the item cannot fall back to serving the same file from `post_media`: `artifacts/api-server/src/services/media/MediaProjectionService.ts:1727#out.push({ ...row, canonical_media: kept, post_media: [], media_urls: [] });`.
   - An item with nothing left is dropped.
 - **The location axis** is `artifacts/api-server/src/lib/mediaLocationVisibility.ts:354#export function resolveMediaLocationWithGemProtection(`.
 

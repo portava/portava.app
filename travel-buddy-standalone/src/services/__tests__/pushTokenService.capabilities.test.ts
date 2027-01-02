@@ -53,6 +53,15 @@ describe('LAY-4a: push-token registration reports THIS build\'s time-sensitive c
 
   it('usePushToken passes the build\'s own entitlement gate, not a constant', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../hooks/usePushToken.ts'), 'utf8');
-    assert.match(src, /savePushToken\(pushToken, \{ iosTimeSensitive: iosTimeSensitiveAvailable\(\) \}\)/);
+    // Roadmap line 342 adds the second report: it must go with every registration, because one without it clears it.
+    assert.match(src, /savePushToken\(pushToken, \{ iosTimeSensitive: iosTimeSensitiveAvailable\(\), layoverReturnReminders: true \}\)/);
+    assert.equal(src.match(/savePushToken\(/g)?.length, 1);
+  });
+
+  it('reports that this app knows the server\'s layover reminders, beside the other report or alone', async () => {
+    const c = capturing(), at = { baseUrl: 'http://api', fetchImpl: c.fetchImpl, deviceId: null };
+    await savePushToken('ExponentPushToken[x]', { ...at, iosTimeSensitive: false, layoverReturnReminders: true });
+    await savePushToken('ExponentPushToken[x]', { ...at, layoverReturnReminders: true });
+    assert.deepEqual(c.bodies.map((b) => b.capabilities), [{ iosTimeSensitive: false, layoverReturnReminders: true }, { layoverReturnReminders: true }]);
   });
 });

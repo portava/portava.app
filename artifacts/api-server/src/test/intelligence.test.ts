@@ -28,6 +28,7 @@ const TRIP_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const CMD_ID_STORE = new Map<string, any>();
 
 interface FakeState {
+  membershipFailure?: "db_error" | "unexpected_error";
   users: Record<string, { id: string } | null>;
   members: Array<{ trip_id: string; user_id: string; role: string }>;
   preferenceProfiles: Record<string, any>;
@@ -94,6 +95,10 @@ function makeClient(state: FakeState) {
     }
 
     async function resolveSingle(maybe: boolean) {
+      if (table === "trip_members" && state.membershipFailure) {
+        if (state.membershipFailure === "unexpected_error") throw new Error("fixture read unavailable");
+        return { data: null, error: { message: "fixture read error" } };
+      }
       if (pendingInsert) {
         if (table === "user_preference_profiles") {
           const row = { id: "pref-1", updated_at: new Date().toISOString(), ...pendingInsert };
@@ -414,6 +419,24 @@ describe("E — Telegraph Trip Intelligence Pack", () => {
     assert.ok(!isNaN(new Date(r.body.brief?.generatedAt).getTime()));
   });
 
+  for (const [token, reason] of [
+    [STRANGER_TOKEN, "not_a_member"],
+    [INVITED_TOKEN, "pending_invite"],
+    [MEMBER_TOKEN, "db_error"],
+    [MEMBER_TOKEN, "unexpected_error"],
+  ] as const) {
+    test(`Daily Brief refresh preserves the GET verdict for ${reason}`, async () => {
+      if (reason === "db_error" || reason === "unexpected_error") state.membershipFailure = reason;
+      const path = `/api/trips/${TRIP_ID}/daily-brief`;
+      const load = await req(app, "GET", path, { token });
+      const refresh = await req(app, "POST", path + "/refresh", { token, body: {} });
+      assert.equal(load.status, 200);
+      assert.deepEqual(load.body, { access: "access_denied", denialReason: reason, brief: null });
+      assert.equal(refresh.status, load.status);
+      assert.deepEqual(refresh.body, load.body);
+    });
+  }
+
   test("E25: refresh route for non-member returns access_denied brief:null", async () => {
     const r = await req(app, "POST", `/api/trips/${TRIP_ID}/daily-brief/refresh`, { token: STRANGER_TOKEN, body: {} });
     assert.equal(r.status, 200);
@@ -455,6 +478,38 @@ describe("E — Telegraph Trip Intelligence Pack", () => {
   test("E32: unrecognised text falls back to unknown intent", async () => {
     const { parseIntent } = await import("../routes/telegraphCommands.js");
     assert.equal((parseIntent as any)("xyzzy unrecognised phrase"), "unknown");
+  });
+
+  test("E32a: the sentence of the trip page for an unplanned day is understood", async () => {
+    const { parseIntent } = await import("../routes/telegraphCommands.js");
+    for (const day of ["Thu, Aug 6", "Fri, May 1", "Sun, Mar 22"]) assert.equal(parseIntent(`Fill free time on ${day}`), "fill_free_time");
+  });
+
+  test("E32b: 'bar' and 'club' are words, not letters inside other words", async () => {
+    const { parseIntent } = await import("../routes/telegraphCommands.js");
+    assert.equal(parseIntent("Find food in Barcelona"), "find_food");
+    assert.equal(parseIntent("A quiet bar"), "find_nightlife");
+    assert.equal(parseIntent("clubs tonight"), "find_nightlife");
+  });
+
+  test("E32c: food asked for before a meetup is food, not another meetup", async () => {
+    const ask = (body: object) => req(app, "POST", "/api/telegraph/commands", { token: OWNER_TOKEN, body: { text: "Find dinner options before my Sunset meetup", tripId: TRIP_ID, ...body } });
+    assert.equal((await ask({ meetupId: "m1", meetupTime: "2026-08-06T18:00:00Z" })).body.intent, "find_food");
+    assert.equal((await ask({})).body.intent, "create_meetup_draft");
+  });
+
+  test("E32d: no answer claims to have looked at the plan", async () => {
+    for (const text of ["Fix conflicts", "What's missing?"]) {
+      const r = await req(app, "POST", "/api/telegraph/commands", { token: OWNER_TOKEN, body: { text, tripId: TRIP_ID } });
+      assert.equal(r.status, 201);
+      assert.doesNotMatch(JSON.stringify(r.body), /I found|Based on your plan|item found|entry found/);
+    }
+  });
+
+  test("E32e: the title of a new plan entry is what was asked to be added", async () => {
+    const { planTitleFrom } = await import("../routes/telegraphCommands.js");
+    assert.equal(planTitleFrom("Add sushi with Aya to my plan"), "Sushi with Aya");
+    assert.equal(planTitleFrom("Add to plan"), "");
   });
 
   test("E33: POST /telegraph/commands returns commandId and intent", async () => {
@@ -689,17 +744,21 @@ describe("F — Feedback events + ranking + privacy", () => {
     assert.ok(score < 0);
   });
 
+  const tripContext = {
+    briefType: "trip_context" as const, destination: null, tripStartDate: null, tripEndDate: null,
+  };
+
   // ── F11–F15: Daily brief engine unit tests ────────────────────────────────
 
   test("F11: buildDailyBrief with empty plan has free window", async () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({ tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [], recommendations: [], preferenceProfile: null });
+    const brief = buildDailyBrief({ ...tripContext, tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [], recommendations: [], preferenceProfile: null });
     assert.ok(brief.openWindows.length > 0);
   });
 
   test("F12: buildDailyBrief with plan items populates planPreview", async () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({
+    const brief = buildDailyBrief({ ...tripContext,
       tripId: "t1", userId: "u1", date: "2026-07-01",
       planItems: [{ id: "i1", title: "Breakfast", starts_at: "2026-07-01T08:00:00Z", ends_at: "2026-07-01T09:00:00Z", category: "dining", status: "confirmed", location_name: "Hotel", day_date: "2026-07-01" }],
       meetups: [], recommendations: [], preferenceProfile: null,
@@ -712,7 +771,7 @@ describe("F — Feedback events + ranking + privacy", () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
     const { defaultExplicit, defaultInferred } = await import("../lib/preferenceLearning.js");
     const profile = { userId: "u1", explicit: { ...defaultExplicit(), interests: ["food"] }, inferred: defaultInferred(), lastUpdatedAt: "" };
-    const brief = buildDailyBrief({
+    const brief = buildDailyBrief({ ...tripContext,
       tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [],
       recommendations: [
         { id: "r1", title: "Great restaurant", category: "food", reason: "match", estimatedTime: "1h", priceLevel: "$" },
@@ -725,7 +784,7 @@ describe("F — Feedback events + ranking + privacy", () => {
 
   test("F14: buildDailyBrief warns about cancelled meetup", async () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({
+    const brief = buildDailyBrief({ ...tripContext,
       tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [],
       meetups: [{ id: "m1", title: "Cancelled meetup", proposed_time: null, attendee_count: 0, status: "cancelled" }],
       recommendations: [], preferenceProfile: null,
@@ -736,15 +795,15 @@ describe("F — Feedback events + ranking + privacy", () => {
   test("F14b: fetchBriefData derives attendee counts from meetup_invites (status going)", async () => {
     const { fetchBriefData } = await import("../routes/dailyBrief.js");
     const meetupRows = [
-      { id: "m1", title: "Tapas night", starts_at: "2026-07-01T19:00:00Z", status: "active", trip_id: TRIP_ID },
-      { id: "m2", title: "Museum walk", starts_at: "2026-07-02T10:00:00Z", status: "active", trip_id: TRIP_ID },
+      { id: "m1", title: "Tapas night", starts_at: "2026-07-01T19:00:00Z", status: "active", trip_id: TRIP_ID, visibility: "trip" },
+      { id: "m2", title: "Museum walk", starts_at: "2026-07-02T10:00:00Z", status: "active", trip_id: TRIP_ID, visibility: "trip" },
     ];
     const inviteRows = [
-      { meetup_id: "m1", status: "going" },
-      { meetup_id: "m1", status: "going" },
-      { meetup_id: "m1", status: "invited" },
-      { meetup_id: "m2", status: "declined" },
-      { meetup_id: "other", status: "going" },
+      { meetup_id: "m1", user_id: OWNER_ID, status: "going" },
+      { meetup_id: "m1", user_id: MEMBER_ID, status: "going" }, { meetup_id: "m1", user_id: "left-1", status: "going" }, { meetup_id: "m1", user_id: "removed-1", status: "going" },
+      { meetup_id: "m1", user_id: "asked-1", status: "invited" },
+      { meetup_id: "m2", user_id: MEMBER_ID, status: "declined" },
+      { meetup_id: "other", user_id: MEMBER_ID, status: "going" },
     ];
     const fakeClient = {
       from(table: string) {
@@ -758,7 +817,7 @@ describe("F — Feedback events + ranking + privacy", () => {
             let source: any[] = [];
             if (table === "meetups") source = meetupRows;
             else if (table === "meetup_invites") source = inviteRows;
-            else if (table === "trip_plan_items") source = [];
+            else if (table === "trips") source = [{ id: TRIP_ID, owner_id: OWNER_ID }]; else if (table === "trip_members") source = [MEMBER_ID, "left-1", "removed-1"].map((user_id) => ({ trip_id: TRIP_ID, user_id, role: "member", status: user_id === MEMBER_ID ? "accepted" : user_id.split("-")[0] }));
             return Promise.resolve({ data: source.filter((r) => filters.every((f) => f(r))), error: null }).then(onF, onR);
           },
         };
@@ -767,11 +826,11 @@ describe("F — Feedback events + ranking + privacy", () => {
     };
     const { meetups } = await fetchBriefData(fakeClient, TRIP_ID);
     const byId = new Map(meetups.map((m: any) => [m.id, m.attendee_count]));
-    assert.equal(byId.get("m1"), 2, "only 'going' invites for m1 count");
+    assert.equal(byId.get("m1"), 2, "only 'going' invites for m1 count, and only of people still on the trip");
     assert.equal(byId.get("m2"), 0, "declined invites don't count");
 
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({
+    const brief = buildDailyBrief({ ...tripContext,
       tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [],
       meetups, recommendations: [], preferenceProfile: null,
     });
@@ -781,7 +840,7 @@ describe("F — Feedback events + ranking + privacy", () => {
 
   test("F15: buildDailyBrief isStale is false on fresh build", async () => {
     const { buildDailyBrief } = await import("../lib/dailyBriefEngine.js");
-    const brief = buildDailyBrief({ tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [], recommendations: [], preferenceProfile: null });
+    const brief = buildDailyBrief({ ...tripContext, tripId: "t1", userId: "u1", date: "2026-07-01", planItems: [], meetups: [], recommendations: [], preferenceProfile: null });
     assert.equal(brief.isStale, false);
   });
 

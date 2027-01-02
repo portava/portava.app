@@ -221,6 +221,15 @@ describe("rlsDispositions — the post-baseline list reaches the inverse auditor
     );
   });
 
+  it("each post-baseline class has a compatible policy count and no silent exemption", () => {
+    for (const [table, entry] of Object.entries(POST_BASELINE_RLS_DISPOSITIONS)) {
+      assert.ok(Number.isSafeInteger(entry.policyCount) && entry.policyCount >= 0, table);
+      if (entry.class === "RLS_REQUIRED") assert.ok(entry.policyCount > 0, table);
+      else if (entry.class === "DENY_ALL_BY_DESIGN") assert.equal(entry.policyCount, 0, table);
+      else assert.fail(table + " needs explicit review before a new RLS disposition class is accepted");
+    }
+  });
+
   it("no post-baseline entry names a baseline table, and each names the existing migration that creates it", () => {
     const baseline = loadBaselineTables();
     const files = new Set(pbReaddir(MIG));

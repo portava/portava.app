@@ -262,9 +262,10 @@ describe("CT02 today plan through mounted /compass/ask", () => {
       const store = fixture();
       store.trips[0]!.timezone = timezone;
       const day = timezone === "Asia/Manila" ? TOMORROW : TODAY;
-      store.trip_plan_items = [todayPlan(0, { day_date: day, starts_at: "2026-08-05T23:30:00+00:00" })];
+      // An hour somebody typed is shown as typed; the moment of an event on the clock of the place (Cebu, also without a usable trip zone).
+      store.trip_plan_items = [todayPlan(0, { day_date: day, starts_at: "2026-08-05T23:30:00+00:00", source_type: "manual" }), todayPlan(1, { day_date: day, starts_at: "2026-08-05T23:30:00+00:00", source_type: "event" })];
       const { prompt, requests } = await ask(store);
-      assert.match(prompt, new RegExp(`Today item 0</portava:ugc> \\(${timezone === "Asia/Manila" ? "07:30" : "23:30"}\\)`));
+      assert.match(prompt, /Today item 0<\/portava:ugc> \(23:30\).*Today item 1<\/portava:ugc> \(07:30\)/);
       assert.equal(requests.filter(({ url }) => isTodayRead(url, day)).length, 1);
     });
   }

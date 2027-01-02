@@ -378,18 +378,20 @@ describe("T220 migration — compass surface=passport, the viewer's own blocks (
     assert.equal(r.status, 200);
     assert.ok(!served(r), JSON.stringify(r.body).slice(0, 400));
   });
-  it("GREEN before and after: a returned error → an empty list", async () => {
+  // An answer that could not be read serves nobody. It used to do that as an empty list, "there is nothing for you";
+  // since the list says what it could not read, it is an error to try again (roadmap 194).
+  it("a returned error → nobody is served, and it is not an empty list", async () => {
     const r = await passport(compassWorld(() => ({ data: null, error: ERR })));
-    assert.deepEqual([r.status, r.body.recommendations], [200, []]);
+    assert.deepEqual([r.status, r.body.recommendations, served(r)], [503, undefined, false]);
   });
-  it("GREEN before and after: a thrown read → an empty list", async () => {
+  it("a thrown read → nobody is served, and it is not an empty list", async () => {
     const r = await passport(compassWorld(() => "throw"));
-    assert.deepEqual([r.status, r.body.recommendations], [200, []]);
+    assert.deepEqual([r.status, r.body.recommendations, served(r)], [503, undefined, false]);
   });
   for (const [name, ans] of [["data: null", { data: null, error: null }], ["a row naming nobody", { data: [{}], error: null }]] as const) {
-    it(`RED before: an answer that is ${name} with no error read as "blocked nobody" and served everyone — now an empty list`, async () => {
+    it(`RED before: an answer that is ${name} with no error read as "blocked nobody" and served everyone — now nobody is served, and it is not an empty list`, async () => {
       const r = await passport(compassWorld(() => ans));
-      assert.deepEqual([r.status, r.body.recommendations], [200, []], JSON.stringify(r.body).slice(0, 400));
+      assert.deepEqual([r.status, r.body.recommendations, served(r)], [503, undefined, false], JSON.stringify(r.body).slice(0, 400));
     });
   }
 });

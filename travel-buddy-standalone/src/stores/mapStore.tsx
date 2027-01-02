@@ -16,7 +16,7 @@
  * No provider is needed at the app root — MapStoreProvider is rendered by
  * FullScreenMapScreen so the store is scoped to the map session.
  */
-import React, { createContext, useContext, useReducer, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useReducer, useCallback, useMemo, useState } from 'react';
 import { TOGGLEABLE_LAYERS } from '../types/mapTypes.ts';
 import type { ToggleableEntityType, MapActionCapability } from '../types/mapTypes.ts';
 import type { MapObjectKind } from '../types/mapObjects.ts';
@@ -32,7 +32,7 @@ import {
 } from '../features/map/state/mapMachine.ts';
 import { activeIntent, type TemporaryIntent } from '../features/map/intent/intentModel.ts';
 import { NOW_OFFSET, type TimeOffset } from '../features/map/time/timeMachine.ts';
-import { DEFAULT_HOME_FILTER, type HomeFilterId } from '../features/map/home/homeFilters.ts';
+import { DEFAULT_HOME_FILTER, type HomeFilterId } from '../features/map/home/homeFilters.ts'; import { createMapLive, type MapLive } from '../features/map/live/mapLivePosition.ts';
 
 // ── §30 capabilities: what the shell can honestly open ────────────────────────
 
@@ -332,6 +332,9 @@ export interface MapStoreContextValue extends MapStoreState {
 
   // ── §3 filter chips ────────────────────────────────────────────────────────
   setHomeFilter: (filter: HomeFilterId) => void;
+
+  /** Where the person is now. One object for the whole session: read it with `useMapLive`. */
+  live: MapLive;
 }
 
 const MapStoreContext = createContext<MapStoreContextValue | null>(null);
@@ -432,9 +435,12 @@ export function MapStoreProvider({
     [],
   );
 
+  const [live] = useState(createMapLive);
+
   const value = useMemo(
     (): MapStoreContextValue => ({
       ...state,
+      live,
       // Derived, not stored: the machine owns selection.
       selectedEntityId: state.machine.selection?.objectId ?? null,
       // Gated on read, so an expired intent is indistinguishable from none.
@@ -456,6 +462,7 @@ export function MapStoreProvider({
     }),
     [
       state,
+      live,
       setSelectedEntityId,
       setPreviewDetent,
       setCameraCenter,

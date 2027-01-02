@@ -89,7 +89,7 @@ function makeClient(tables: FakeTables) {
   let _pendingDelete = false;
 
   const chain: any = {
-    from(table: string) {
+    rpc: (fn: string) => withoutLayoverDecisions(fn), from(table: string) {
       _table = table;
       _filters = [];
       _limit = null;
@@ -1052,3 +1052,4 @@ describe("census L295 — the fixtures in this file name only production columns
     assert.deepEqual(dead, [], `fixtures name columns production does not have: ${dead.join(", ")}`);
   });
 });
+import { withoutLayoverDecisions } from "./helpers/layoverDecisionsMissing.js";

@@ -76,7 +76,7 @@ not just add the column to the select.
    author's avatar is joined and returned unconditionally to any authenticated viewer.
    The flag has never been wired into this join.
 
-5. **`routes/featured.ts:40,115,195,258,321`** (curated "Featured"/Portava's-picks feed).
+5. **`routes/featured.ts:40,115,199,262,330`** (curated "Featured"/Portava's-picks feed).
    Same shape as pulse.ts — no existing gate, unconditional `avatarUrl:
    profile.avatar_url`, viewer is any authenticated user browsing Featured (not
    necessarily a follower of the featured creator).
@@ -89,17 +89,17 @@ not just add the column to the select.
    who can *see the tagger's avatar while typing an @-mention*. The searcher need not be
    connected to the suggested user at all.
 
-8. **`routes/discovery.ts:2041,2105`** (community "hidden gems" discovery-by-city feed).
+8. **`routes/discovery.ts:2020,2084`** (community "hidden gems" discovery-by-city feed).
    Existing gate: none on the `submitted_by` profile join — any authenticated viewer of
    that city's feed sees the submitter's avatar.
 
-9. **`routes/stampAdmire.ts:174,189`** (list of users who admired a stamp). Existing
+9. **`routes/stampAdmire.ts:175,190`** (list of users who admired a stamp). Existing
    gate: `canSee(stamp, ...)` — governs whether the viewer can see the *stamp*, not
    whether they're connected to each *admirer* listed underneath it. A public stamp's
    admirer list leaks every admirer's avatar to any viewer who can see the stamp.
 
 **Likely but unconfirmed** (ran out of investigation budget, not folded into the
-confirmed nine above): `routes/mediaFeed.ts:150,402` — appears to share the same
+confirmed nine above): `routes/mediaFeed.ts:131,383` — appears to share the same
 `PROFILE_COLUMNS`/`GEM_PROFILE_COLUMNS` shape as `pulse.ts`/`featured.ts`, but the
 response-construction line where `avatarUrl` actually gets assigned wasn't traced to
 confirm it's unconditional. Check this first if resuming — it may turn out to be a

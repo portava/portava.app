@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+// Replaced. It recorded an administrator's word for how a payout ended. reconcile-payout reads that from the provider.
+console.error("resolve-payout was replaced and changes nothing. Use: reconcile-payout <payout-uuid> --reason <why>\nSee reconcile-payout.md.");
+process.exit(2);

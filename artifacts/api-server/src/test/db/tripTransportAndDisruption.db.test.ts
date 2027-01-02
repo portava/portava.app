@@ -153,3 +153,7 @@ describe("2782 transport segments and 2785 disruptions / derived events", { skip
     assert.ok(Number(asUser(owner, `SELECT count(*) FROM public.trip_disruptions WHERE trip_id = '${tripId}';`)[0]) >= 1);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trip_transport_segments", "trip_disruptions");

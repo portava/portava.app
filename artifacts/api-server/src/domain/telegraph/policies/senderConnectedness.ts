@@ -37,13 +37,13 @@
  * Any ONE of: an accepted friendship in either direction; a follow in either
  * direction; or co-membership of a NON-direct thread (a trip or circle
  * conversation is itself an accepted context — the source domain decided who
- * belongs). It deliberately does NOT include "we are both in this DM", because
- * that is the condition the control exists to qualify.
+ * belongs). It deliberately does NOT include "we are both in this DM", nor "we
+ * have a booking": two strangers is the condition the control exists to qualify.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { logger as rootLogger } from "../../../lib/logger.js";
+import { logger as rootLogger } from "../../../lib/logger.js"; import { PRIVATE_THREAD_TYPES } from "./transportClass.js";
 
 const log = rootLogger.child({ mod: "telegraphSenderConnectedness" });
 
@@ -61,7 +61,7 @@ export const EMPTY_CONNECTEDNESS: ConnectednessResult = { connected: new Set(), 
  *
  * `threadType` decides the shortcut: in a trip or circle thread every
  * participant is there because the source domain put them there, so the whole
- * page is connected without a query. Only `direct` threads need the graph.
+ * page is connected without a query. The chats of two people need the graph.
  */
 export async function resolveSenderConnectedness(
   sc: SupabaseClient,
@@ -72,7 +72,7 @@ export async function resolveSenderConnectedness(
   const others = [...new Set(senderIds.filter((id) => id && id !== viewerId))];
   if (others.length === 0) return EMPTY_CONNECTEDNESS;
 
-  if (threadType !== "direct") {
+  if (!PRIVATE_THREAD_TYPES.includes(threadType)) {
     // A trip/circle roster IS the acceptance. Shielding a crew-mate's photo
     // would be a warning with no information in it, and a warning with no
     // information in it is how people learn to dismiss warnings.

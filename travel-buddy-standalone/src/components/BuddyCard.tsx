@@ -1,17 +1,21 @@
-import React, { useState } from 'react';
+import React, { useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { router } from 'expo-router';
-import { Star, CheckCircle, Globe, Zap, Clock, Bookmark, BookmarkCheck, MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, layout } from '../theme/tokens.ts';
+import { Star, BadgeCheck, Globe, Zap, Clock, Bookmark, BookmarkCheck, MapPin, Sparkles } from 'lucide-react-native';
+import { avatar, color, type as t } from '../theme/tokens.ts';
+import { brand, corner, fitDisplay, voice } from '../theme/brand.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; // census-trust TV-2c
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { Stamp } from './ui.tsx';
+import { buddyServiceName } from '../lib/buddyServices.ts';
 import type { BuddyProfile } from '../services/rentABuddy.ts';
-import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts';
+import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts'; import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
 import { CompassWhySheet } from './compass/CompassWhySheet.tsx';
 import { CachedImage } from './CachedImage.tsx';
+import { widthOf } from './rentBuddy/widthOf.ts';
+import { dollarsText } from '../lib/currencyDigits.ts';
 
 /** "650 m away" / "2.3 km away" / "12 km away" */
 export function formatDistanceAway(km: number): string {
@@ -20,11 +24,11 @@ export function formatDistanceAway(km: number): string {
   return `${Math.round(km)} km away`;
 }
 
-function deriveLevel(reviewCount: number, verified: boolean): { label: string; color: string } {
-  if (!verified || reviewCount < 5) return { label: 'New Buddy', color: color.mute };
-  if (reviewCount < 25) return { label: 'Rising', color: color.deep };
-  if (reviewCount < 60) return { label: 'Pro', color: '#9B59B6' };
-  return { label: 'Elite', color: color.warn };
+function deriveLevel(reviewCount: number, verified: boolean): string {
+  if (!verified || reviewCount < 5) return 'New Buddy';
+  if (reviewCount < 25) return 'Rising';
+  if (reviewCount < 60) return 'Pro';
+  return 'Elite';
 }
 
 interface BuddyCardProps {
@@ -32,7 +36,7 @@ interface BuddyCardProps {
   compatibilityScore?: number;
   whyMatched?: string;
   compact?: boolean;
-  availableNow?: boolean;
+  availableNow?: boolean; width?: number;
   /** If passed, used as the primary booking CTA handler; if omitted, navigates directly to checkout with buddyId. */
   onBook?: () => void;
   onPress?: () => void;
@@ -44,22 +48,25 @@ interface BuddyCardProps {
 }
 
 export function BuddyCard({
-  buddy, compatibilityScore, whyMatched, compact, availableNow, onBook, onPress, onDismiss,
+  buddy, compatibilityScore, whyMatched, compact, availableNow, width, onBook, onPress, onDismiss,
   savedInitial = false, recommendationId,
 }: BuddyCardProps) {
-  const [dismissed, setDismissed] = useState(false);
-  const [whyOpen, setWhyOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false); const viewer = useSyncExternalStore(onDiscoveryScopeChange, currentAccountKey); const [failure, setFailure] = useState<{ message: string; viewer: unknown } | null>(null);
+  const [whyOpen, setWhyOpen] = useState(false); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const [saved, setSaved] = useState(savedInitial);
   const [savingInProgress, setSavingInProgress] = useState(false);
   const [coverImgFailed, setCoverImgFailed] = useState(false);
+  const [cardWidth, setCardWidth] = useState(0);
 
   if (dismissed) return null;
 
   const rating = buddy.averageRating ?? 0;
-  const stars = rating > 0 ? rating.toFixed(1) : '—';
-  const level = buddy.buddyLevel
-    ? { label: buddy.buddyLevel, color: buddy.buddyLevel === 'Elite' ? color.warn : buddy.buddyLevel === 'Pro' ? '#9B59B6' : buddy.buddyLevel === 'Rising' ? color.deep : color.mute }
-    : deriveLevel(buddy.reviewCount, buddy.verified);
+  const level = buddy.buddyLevel ? buddy.buddyLevel : deriveLevel(buddy.reviewCount, buddy.verified);
+
+  const name = buddy.displayName ?? 'Local Buddy';
+  // As large as one line of the tag allows. A long name gets two lines instead of small letters.
+  const nameRoom = cardWidth > 0 ? cardWidth * 0.9 - 71 : compact ? 150 : 236;
+  const nameSize = compact ? fitDisplay([name], nameRoom, 27, 21) : fitDisplay([name], nameRoom, 36, nameRoom < 215 ? 22 : 25);
 
   const handleSave = async () => {
     if (savingInProgress) return;
@@ -67,7 +74,7 @@ export function BuddyCard({
     const next = !saved;
     setSaved(next);
     const res = next ? await saveBuddy(buddy.id) : await unsaveBuddy(buddy.id);
-    if (!res.ok) setSaved(!next);
+    if (!res.ok) { setSaved(!next); notDone(next ? 'save this buddy' : 'remove this buddy', res.error); }
     setSavingInProgress(false);
   };
 
@@ -84,78 +91,109 @@ export function BuddyCard({
   };
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
+    <Pressable accessible={false /* its controls are separate stops */}
+      style={({ pressed }) => [styles.card, width != null && { width }, pressed && styles.pressed]}
       onPress={onPress ?? handleViewProfile}
     >
-      {/* Image */}
-      <View style={styles.imageWrap}>
-        {buddy.coverPhotoUrl && !coverImgFailed ? (
-          <CachedImage source={{ uri: buddy.coverPhotoUrl }} style={styles.image} resizeMode="cover" onError={() => setCoverImgFailed(true)} />
-        ) : (
-          <View style={[styles.image, styles.imageFallback]}>
-            <Text style={styles.imageFallbackText}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
+      {/* The person first: their photograph, or their initial as large as one. */}
+      <View onLayout={widthOf(setCardWidth)}>
+        <View style={[styles.imageWrap, compact && styles.imageCompact]}>
+          {buddy.coverPhotoUrl && !coverImgFailed ? (
+            <CachedImage source={{ uri: buddy.coverPhotoUrl }} style={styles.image} resizeMode="cover" onError={() => setCoverImgFailed(true)} />
+          ) : (
+            <View style={styles.imageFallback} aria-hidden importantForAccessibility="no-hide-descendants">
+              <Text style={[styles.imageFallbackText, compact && styles.imageFallbackCompact]} allowFontScaling={false}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
+            </View>
+          )}
+          <View style={styles.chips}>
+            <View style={[styles.chip, availableNow && styles.chipLive]}>
+              {availableNow
+                ? <Zap size={13} color={brand.ink} fill={brand.ink} />
+                : <Clock size={13} strokeWidth={2.4} color={brand.ink} />
+              }
+              <Text style={styles.chipText}>
+                {availableNow ? 'Available Now' : 'Bookable'}
+              </Text>
+            </View>
+            {compatibilityScore != null && (
+              <View style={[styles.chip, styles.chipInk]}>
+                <Text style={[styles.chipText, styles.chipInkText]}>{compatibilityScore}% match</Text>
+              </View>
+            )}
           </View>
-        )}
-        {buddy.verified && (
-          <View style={styles.verifiedBadge}>
-            <CheckCircle size={11} color="#fff" />
-          </View>
-        )}
-        {compatibilityScore != null && (
-          <View style={styles.scorePill}>
-            <Text style={styles.scoreText}>{compatibilityScore}% match</Text>
-          </View>
-        )}
-        <View style={[styles.availChip, availableNow ? styles.availChipLive : styles.availChipSoon]}>
-          {availableNow
-            ? <Zap size={9} color="#fff" fill="#fff" />
-            : <Clock size={9} color={color.mute} />
-          }
-          <Text style={[styles.availText, !availableNow && { color: color.mute }]}>
-            {availableNow ? 'Available Now' : 'Bookable'}
-          </Text>
         </View>
-      </View>
-
-      {/* Body */}
-      <View style={styles.body}>
-        <View style={styles.nameRow}>
-          <UserIdentityLink
+        {/* A name tag cut out of the photograph, so that the name and its badges always lie on paper. */}
+        <View style={styles.nameTag}>
+          <UserIdentityLink groupIdentityText
             userId={buddy.userId}
             handle={null}
             onProfilePress={onPress ?? handleViewProfile}
             style={styles.identityRow}
           >
-            <Text style={styles.name} numberOfLines={1}>{buddy.displayName ?? 'Local Buddy'}</Text>
-            {buddy.verified ? <VerifiedStamp size="sm" /> : null}
+            <Text style={[styles.name, { fontSize: nameSize, lineHeight: Math.ceil(nameSize * 1.14), letterSpacing: -0.037 * nameSize }]} numberOfLines={2}>{name}</Text>
+            {buddy.verified ? <VerifiedStamp size="md" /> : null}
             <VerifiedBadge badge={buddy.identityBadge} size={13} />
           </UserIdentityLink>
+        </View>
+      </View>
+
+      {/* Body */}
+      <View style={styles.body}>
+        <View style={styles.placeRow}>
+          <Text style={styles.city} numberOfLines={2}>
+            {buddy.city}{buddy.country ? `, ${buddy.country}` : ''}
+          </Text>
+          {/* Compass feedback menu */}
+          <CompassFeedbackMenu
+            recommendationId={buddy.id} itemId={buddy.userId}
+            itemType="buddy"
+            category="rent_a_buddy" sectionName="rent_a_buddy"
+            onWhyPress={recommendationId ? (opener) => { whyOpener.current = opener; setWhyOpen(true); } : undefined}
+            onDismiss={() => { setFailure(null); setDismissed(true); onDismiss?.(); }} onAccepted={() => setFailure(null)} onRestore={message => { setFailure({ message, viewer }); setDismissed(false); }}
+          />
+        </View>
+        {failure?.viewer === viewer && failure ? <Text style={styles.failure}>{failure.message}</Text> : null}
+
+        <View style={styles.priceRow}>
+          <Text style={[styles.price, compact && styles.priceCompact]}>
+            {buddy.hourlyRateUsd != null ? `From ${dollarsText(buddy.hourlyRateUsd)}/hr` : 'Price on request'}
+          </Text>
           <View style={styles.ratingRow}>
-            <Star size={11} color={color.warn} fill={color.warn} />
-            <Text style={styles.rating}>{stars}</Text>
-            {buddy.reviewCount > 0 && <Text style={styles.ratingCount}>({buddy.reviewCount})</Text>}
+            {rating > 0 ? (
+              <>
+                <Star size={15} color={brand.orange} fill={brand.orange} />
+                <Text style={styles.rating}>{rating.toFixed(1)}</Text>
+                {buddy.reviewCount > 0 && <Text style={styles.ratingCount}>({buddy.reviewCount})</Text>}
+              </>
+            ) : <Text style={styles.ratingCount}>No reviews yet</Text>}
           </View>
         </View>
 
-        <Text style={styles.city} numberOfLines={1}>
-          {buddy.city}{buddy.country ? `, ${buddy.country}` : ''}
-        </Text>
+        {buddy.languages.length > 0 && (
+          <View style={styles.factRow}>
+            <Globe size={16} strokeWidth={2.1} color={brand.ink} />
+            <Text style={styles.lang} numberOfLines={2}>{buddy.languages.slice(0, 3).join(', ')}</Text>
+          </View>
+        )}
 
         <View style={styles.metaRow}>
-          <View style={[styles.levelBadge, { borderColor: level.color }]}>
-            <Text style={[styles.levelText, { color: level.color }]}>{level.label}</Text>
-          </View>
+          {buddy.verified && (
+            <View style={styles.factRow}>
+              <BadgeCheck size={17} strokeWidth={2.2} color={color.success} />
+              <Text style={[styles.fact, styles.factStrong]}>Verified</Text>
+            </View>
+          )}
+          <Text style={styles.fact}>{level}</Text>
           {buddy.distanceKm != null && (
-            <View style={styles.distancePill}>
-              <MapPin size={9} color={color.deep} />
-              <Text style={styles.distanceText}>{formatDistanceAway(buddy.distanceKm)}</Text>
+            <View style={styles.factRow}>
+              <MapPin size={16} strokeWidth={2.1} color={brand.ink} />
+              <Text style={styles.fact}>{formatDistanceAway(buddy.distanceKm)}</Text>
             </View>
           )}
           {buddy.responseTimeH != null && (
-            <View style={styles.responsePill}>
-              <Clock size={9} color={color.deep} />
-              <Text style={styles.responseText}>~{buddy.responseTimeH}h reply</Text>
+            <View style={styles.factRow}>
+              <Clock size={16} strokeWidth={2.1} color={brand.ink} />
+              <Text style={styles.fact}>~{buddy.responseTimeH}h reply</Text>
             </View>
           )}
         </View>
@@ -163,172 +201,139 @@ export function BuddyCard({
         {!compact && buddy.categories.length > 0 && (
           <View style={styles.tags}>
             {buddy.categories.slice(0, 3).map(cat => (
-              <Stamp key={cat} label={cat} tone="deep" rotate={0} />
+              <View key={cat} style={styles.tag}><Text style={styles.tagText}>{buddyServiceName(cat)}</Text></View>
             ))}
           </View>
         )}
 
-        {!compact && buddy.languages.length > 0 && (
-          <View style={styles.langRow}>
-            <Globe size={11} color={color.mute} />
-            <Text style={styles.lang} numberOfLines={1}>{buddy.languages.slice(0, 3).join(' · ')}</Text>
+        {whyMatched && (
+          <View style={styles.why}>
+            <Sparkles size={16} strokeWidth={2.1} color={brand.ink} />
+            <Text style={styles.whyMatched} numberOfLines={2}>{whyMatched}</Text>
           </View>
         )}
 
-        <View style={styles.footer}>
-          <Text style={styles.price}>
-            {buddy.hourlyRateUsd != null ? `From $${buddy.hourlyRateUsd}/hr` : 'Price on request'}
-          </Text>
-        </View>
-
-        {whyMatched && <Text style={styles.whyMatched} numberOfLines={2}>✦ {whyMatched}</Text>}
-
-        {/* ── Consistent CTA row: Save · View Profile · Request Booking ── */}
+        {/* ── Consistent CTA row: View Profile · Request Booking ── */}
         <View style={styles.ctaRow}>
-          {/* Save / Favorite */}
-          <Pressable
-            style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.7 }]}
-            onPress={handleSave}
-            hitSlop={8}
-            accessibilityLabel={saved ? 'Unsave buddy' : 'Save buddy'}
-          >
-            {saved
-              ? <BookmarkCheck size={16} color={color.signal} fill={`${color.signal}30`} />
-              : <Bookmark size={16} color={color.mute} />
-            }
-          </Pressable>
-
           {/* View Profile */}
           <Pressable
-            style={({ pressed }) => [styles.profileBtn, pressed && { opacity: 0.7 }]}
-            onPress={handleViewProfile}
+            style={({ pressed }) => [styles.profileBtn, pressed && styles.pressed]}
+            onPress={handleViewProfile} accessibilityRole="button"
           >
-            <Text style={styles.profileBtnText}>View Profile</Text>
+            <Text style={styles.btnText}>View Profile</Text>
           </Pressable>
 
-          {/* Request Booking */}
-          <Pressable
-            style={({ pressed }) => [styles.bookBtn, pressed && { opacity: 0.7 }]}
-            onPress={handleBook}
+          {/* Request Booking. Nobody can book themselves. */}
+          {viewer === `u:${buddy.userId}` ? null : <Pressable
+            style={({ pressed }) => [styles.bookBtn, pressed && styles.pressed]}
+            onPress={handleBook} accessibilityRole="button"
           >
-            <Text style={styles.bookBtnText}>Book</Text>
-          </Pressable>
-        </View>
-
-        {/* Compass feedback menu */}
-        <View style={styles.feedbackRow}>
-          <CompassFeedbackMenu
-            recommendationId={buddy.id}
-            itemType="buddy"
-            category="rent_a_buddy"
-            onWhyPress={recommendationId ? () => setWhyOpen(true) : undefined}
-            onDismiss={() => { setDismissed(true); onDismiss?.(); }}
-          />
+            <Text style={styles.btnText}>Book</Text>
+          </Pressable>}
         </View>
       </View>
+
+      {/* Save / Favorite: over the corner of the photograph, and spoken after the name it belongs to. */}
+      <Pressable
+        style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
+        onPress={handleSave}
+        hitSlop={8}
+        accessibilityRole="button" accessibilityLabel={saved ? 'Unsave buddy' : 'Save buddy'}
+      >
+        {saved
+          ? <BookmarkCheck size={21} strokeWidth={2.2} color={brand.ink} fill={brand.orange} />
+          : <Bookmark size={21} strokeWidth={2.2} color={brand.ink} />
+        }
+      </Pressable>
 
       <CompassWhySheet
         visible={whyOpen}
         recommendationId={recommendationId ?? null}
-        onClose={() => setWhyOpen(false)}
+        onClose={() => setWhyOpen(false)} returnFocusRef={whyOpener.current}
       />
     </Pressable>
   );
 }
 
-export function BuddyCardSkeleton() {
+/** The shape of the card while its person is on the way. */
+export function BuddyCardSkeleton({ width, compact }: { width?: number; compact?: boolean } = {}) {
   return (
-    <View style={[styles.card, { overflow: 'hidden' }]}>
-      <View style={[styles.image, { backgroundColor: color.haze }]} />
-      <View style={[styles.body, { gap: space.sm }]}>
-        <View style={{ height: 14, width: '60%', backgroundColor: color.haze, borderRadius: 4 }} />
-        <View style={{ height: 12, width: '40%', backgroundColor: color.haze, borderRadius: 4 }} />
-        <View style={{ height: 12, width: '80%', backgroundColor: color.haze, borderRadius: 4 }} />
+    <View style={[styles.card, width != null && { width }]}>
+      <View style={[styles.imageWrap, compact && styles.imageCompact, styles.waiting]}>
+        <View style={[styles.nameTag, styles.nameWaiting]}><View style={[styles.line, { height: 24, width: '100%' }]} /></View>
+      </View>
+      <View style={styles.body}>
+        <View style={[styles.line, { width: '42%' }]} />
+        <View style={[styles.line, { width: '68%', height: 20 }]} />
+        <View style={[styles.line, { width: '54%' }]} />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    ...shadow.card,
-    overflow: 'hidden',
-    marginBottom: space.md,
-  },
-  imageWrap: { position: 'relative', height: 140 },
+  card: { marginBottom: 30 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.92 },
+  // The name tag fills the lower left corner. It lies beside the photograph and a hair over its edges, not inside it:
+  // a clipped tag lets a thin line of the photograph through.
+  imageWrap: { height: 330, borderRadius: corner.card, borderBottomLeftRadius: 0, overflow: 'hidden', backgroundColor: brand.ink },
+  imageCompact: { height: 252 },
   image: { width: '100%', height: '100%' },
-  imageFallback: { backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
-  imageFallbackText: { fontSize: 40, fontWeight: '700', color: color.onInk, opacity: 0.7 },
-  verifiedBadge: {
-    position: 'absolute', top: space.sm, right: space.sm,
-    backgroundColor: color.success,
-    borderRadius: 999, width: 20, height: 20,
-    alignItems: 'center', justifyContent: 'center',
+  imageFallback: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  imageFallbackText: { fontSize: 236, lineHeight: 250, fontWeight: '900', letterSpacing: -12, color: brand.accent, marginTop: -6 },
+  imageFallbackCompact: { fontSize: 164, lineHeight: 176, letterSpacing: -8 },
+  // The top right corner is the bookmark's.
+  chips: { position: 'absolute', top: 14, left: 14, right: 68, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 16, paddingHorizontal: 11, paddingVertical: 7, backgroundColor: brand.paper },
+  chipLive: { backgroundColor: brand.orange },
+  chipInk: { backgroundColor: brand.ink },
+  chipText: { fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.2, color: brand.ink, flexShrink: 1 },
+  chipInkText: { color: brand.paper },
+  nameTag: {
+    position: 'absolute', left: -1, bottom: -1, maxWidth: '90%', backgroundColor: brand.paper,
+    borderTopRightRadius: corner.ticket, paddingTop: 11, paddingRight: 18, paddingLeft: 5,
   },
-  scorePill: {
-    position: 'absolute', top: space.sm, left: space.sm,
-    backgroundColor: color.signal, borderRadius: 999,
-    paddingHorizontal: space.sm, paddingVertical: 3,
-  },
-  scoreText: { fontSize: 10, fontWeight: '800', color: '#fff', fontFamily: 'Courier', letterSpacing: 0.3 },
-  availChip: {
-    position: 'absolute', bottom: space.sm, left: space.sm,
-    flexDirection: 'row', alignItems: 'center', gap: 3,
-    borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 3,
-  },
-  availChipLive: { backgroundColor: color.success },
-  availChipSoon: { backgroundColor: 'rgba(250,249,246,0.9)', borderWidth: 1, borderColor: color.haze },
-  availText: { fontSize: 9, fontWeight: '800', color: '#fff', fontFamily: 'Courier', letterSpacing: 0.5 },
-  body: { padding: space.md, gap: space.xs },
-  nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  identityRow: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  name: { ...t.bodyStrong, color: color.ink, flex: 1, marginRight: space.sm },
-  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  rating: { ...t.small, fontWeight: '700', color: color.ink },
-  ratingCount: { ...t.small, color: color.mute },
-  city: { ...t.small, color: color.mute },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap', marginTop: 2 },
-  levelBadge: { borderRadius: 4, borderWidth: 1, paddingHorizontal: 5, paddingVertical: 2 },
-  levelText: { fontSize: 9, fontWeight: '800', fontFamily: 'Courier', letterSpacing: 0.5 },
-  responsePill: {
-    flexDirection: 'row', alignItems: 'center', gap: 3,
-    backgroundColor: '#EAF2F5', borderRadius: 999,
-    paddingHorizontal: space.sm, paddingVertical: 3,
-  },
-  responseText: { fontSize: 9, fontWeight: '700', color: color.deep, fontFamily: 'Courier', letterSpacing: 0.3 },
-  distancePill: {
-    flexDirection: 'row', alignItems: 'center', gap: 3,
-    backgroundColor: '#EAF2F5', borderRadius: 999,
-    paddingHorizontal: space.sm, paddingVertical: 3,
-  },
-  distanceText: { fontSize: 9, fontWeight: '700', color: color.deep, fontFamily: 'Courier', letterSpacing: 0.3 },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  langRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  lang: { ...t.small, color: color.mute, flex: 1 },
-  footer: { flexDirection: 'row', alignItems: 'center', marginTop: space.sm },
-  price: { ...t.small, fontWeight: '700', color: color.ink },
-  whyMatched: { ...t.small, color: color.deep, fontStyle: 'italic', marginTop: space.xs },
+  identityRow: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  name: { fontWeight: '900', color: brand.ink, flexShrink: 1 },
 
-  ctaRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
+  body: { paddingHorizontal: 4, gap: 9 },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  city: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, flex: 1 },
+  priceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, rowGap: 4 },
+  price: { ...voice.card, fontSize: 22, lineHeight: 27, color: brand.ink },
+  priceCompact: { fontSize: 18, lineHeight: 23 },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  rating: { fontSize: 16, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  ratingCount: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.secondary },
+  metaRow: { flexDirection: 'row', alignItems: 'center', columnGap: 16, rowGap: 6, flexWrap: 'wrap' },
+  factRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  lang: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.25, color: brand.ink, flexShrink: 1 },
+  fact: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.secondary, flexShrink: 1 },
+  factStrong: { fontWeight: '700', color: brand.ink },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tag: { borderRadius: 17, paddingHorizontal: 13, paddingVertical: 8, backgroundColor: brand.soft },
+  tagText: { fontSize: 13, lineHeight: 17, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
+  why: { flexDirection: 'row', gap: 8, padding: 14, borderRadius: 18, backgroundColor: brand.tint },
+  whyMatched: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.ink, flex: 1 },
+
+  ctaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 5 },
   saveBtn: {
-    width: 36, height: 36, borderRadius: radius.sm,
-    borderWidth: 1.5, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
+    position: 'absolute', top: 12, right: 12, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper,
   },
   profileBtn: {
-    flex: 1, borderRadius: radius.sm, borderWidth: 1.5, borderColor: color.haze,
-    paddingVertical: 8, alignItems: 'center',
+    flexGrow: 1, flexBasis: 112, minHeight: 50, borderRadius: 25, paddingHorizontal: 14, paddingVertical: 12,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft,
   },
-  profileBtnText: { ...t.small, color: color.ink, fontWeight: '600' },
   bookBtn: {
-    flex: 1, borderRadius: radius.sm, backgroundColor: color.signal,
-    paddingVertical: 8, alignItems: 'center',
+    flexGrow: 1, flexBasis: 100, minHeight: 50, borderRadius: 25, paddingHorizontal: 14, paddingVertical: 12,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange,
   },
-  bookBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
+  btnText: { ...voice.button, color: brand.ink, textAlign: 'center' },
 
-  feedbackRow: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: space.xs },
+  failure: { ...t.small, color: color.ink },
+
+  waiting: { backgroundColor: brand.soft },
+  nameWaiting: { width: '58%', paddingBottom: 9 },
+  line: { height: 14, borderRadius: 7, backgroundColor: brand.line },
 });

@@ -11,7 +11,9 @@
  * The fixture is the shape the server sends for a new trip: actionRef null everywhere.
  *   F1  each incomplete / action-needed row is a button that reports its category;
  *   F2  a row the traveller cannot add here shows why and is not a button (reservations off; budget for non-hosts);
- *   F3  ready rows stay plain; without `onFix` nothing is a button (the card's previous behaviour).
+ *   F3  ready rows stay plain; without `onFix` nothing is a button (the card's previous behaviour);
+ *   F4  a critical row says "Fix" only when it leads somewhere: with the references the server does send ({officialSourceUrl},
+ *       {reservationId}) it opens the same place as its category row, and it is plain where that place is not offered.
  */
 import React from 'react';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -98,5 +100,38 @@ describe('TripReadinessCard — the missing rows lead somewhere', () => {
     expect(screen.queryByTestId('readiness-row-plan')).toBeNull();
     await mount();
     expect(screen.queryAllByTestId(/^readiness-row-/)).toHaveLength(0);
+  });
+
+  const critical = (category: string, title: string, actionRef: Record<string, unknown> | null, status = 'action_needed') => ({ ...item('plan', 'action_needed', title), category, status, severity: 'critical' as const, actionRef });
+  const VISA = critical('entry', 'Visa required', { officialSourceUrl: 'https://example.gov/visa' });
+  const DEADLINE = critical('reservations', 'Cancellation deadline soon: Hotel Azul', { reservationId: 'r-1' });
+  const serve = (...criticalItems: object[]) => require('../../services/tripIntel.ts').fetchTripReadiness.mockResolvedValue({ state: 'ok', summary: { ...NEW_TRIP, criticalItems } });
+
+  it('F4: a critical row opens the place of its category', async () => {
+    serve(VISA, DEADLINE);
+    const onFix = jest.fn();
+    await mount({ onFix });
+    await fireEvent.press(screen.getByRole('button', { name: /^Visa required/ }));
+    expect(onFix).toHaveBeenLastCalledWith('entry');
+    await fireEvent.press(screen.getByRole('button', { name: /^Cancellation deadline soon/ }));
+    expect(onFix).toHaveBeenLastCalledWith('reservations');
+    expect(screen.getAllByText('Fix')).toHaveLength(2);
+  });
+
+  it('F4: a critical row without any reference leads to its category too, and one that could not be checked does not', async () => {
+    serve(critical('entry', 'Visa required', null), critical('entry', 'Entry rules could not be checked', { officialSourceUrl: 'https://example.gov' }, 'unknown'));
+    const onFix = jest.fn();
+    await mount({ onFix });
+    await fireEvent.press(screen.getByRole('button', { name: /^Visa required/ }));
+    expect(onFix).toHaveBeenCalledWith('entry');
+    expect(screen.getAllByText('Fix')).toHaveLength(1);
+  });
+
+  it('F4: a critical row that leads nowhere does not say Fix and is not a button', async () => {
+    serve(DEADLINE, critical('entry', 'Travel passports could not be checked', null, 'unknown'));
+    await mount({ onFix: jest.fn(), unavailable: { reservations: 'Optional — reservations cannot be added in the app yet.' } });
+    expect(screen.getByText('Cancellation deadline soon: Hotel Azul')).toBeTruthy();
+    expect(screen.queryByText('Fix')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Cancellation|Travel passports)/ })).toBeNull();
   });
 });

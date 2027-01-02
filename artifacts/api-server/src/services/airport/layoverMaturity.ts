@@ -126,10 +126,10 @@ export function airportMaturity(signals: MaturitySignals): MaturityAssessment {
     return {
       level: "L2_EXTERNAL_LIVE",
       evidence,
-      cappedBy: `only ${signals.portavaObservationCount} Portava observations (need ${MIN_PORTAVA_OBSERVATIONS})`,
+      cappedBy: `only ${signals.portavaObservationCount} Rumazi observations (need ${MIN_PORTAVA_OBSERVATIONS})`,
     };
   }
-  evidence.push(`${signals.portavaObservationCount} Portava observations`);
+  evidence.push(`${signals.portavaObservationCount} Rumazi observations`);
 
   if (!signals.hasCalibration) {
     return { level: "L3_PORTAVA_OBSERVED", evidence, cappedBy: "prediction error has never been measured" };
@@ -328,7 +328,7 @@ export function maturityDisclosure(level: AirportMaturityLevel): MaturityDisclos
       return {
         headline: "Recently observed by travellers",
         detail:
-          "Recent operational observations from Portava travellers at this airport are folded into these " +
+          "Recent operational observations from Rumazi travellers at this airport are folded into these " +
           "timings.",
         confidence: "good",
         reasonCode: null,

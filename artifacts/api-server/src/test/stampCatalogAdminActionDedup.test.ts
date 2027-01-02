@@ -108,6 +108,7 @@ function makeClient(db: DB) {
       eq(col: string, val: any)     { filters.push((r) => r[col] === val);            return b; },
       neq(col: string, val: any)    { filters.push((r) => r[col] !== val);            return b; },
       in(col: string, vals: any[])  { filters.push((r) => (vals as any[]).includes(r[col])); return b; },
+      is(col: string, val: any)     { filters.push((r) => (r[col] ?? null) === val);  return b; },
       not()   { return b; },
       order() { return b; },
       range() { return b; },

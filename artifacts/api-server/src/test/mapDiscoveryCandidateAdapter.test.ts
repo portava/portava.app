@@ -80,7 +80,9 @@ const PLACE_B = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb";
  * route does not (G2, G3). `protected_zones` and `feature_flags` are read by
  * the Map itself and are deliberately not on the list.
  */
-const DISCOVERY_READER_TABLES = ["user_follows", "compass_user_preferences", "rank_events", "ranking_config"] as const;
+// Not in this list: compass_user_preferences. The Map itself asks it for what the viewer chose to hide (lib/mapSuggestions.ts),
+// with the gate shut as well. Nor rank_events: of it the Map asks for what the viewer sent away (lib/lastingDismissals.ts), and G2 holds that it is only that.
+const DISCOVERY_READER_TABLES = ["user_follows", "ranking_config"] as const; const OWN_DISMISSALS = (viewer: string) => [["user_id", viewer], ["surface", "discovery"], ["outcome", "dismiss"]];
 
 /**
  * Per-user columns the reader filters on. Every value it sends in one of these
@@ -315,6 +317,7 @@ describe("§57 A25 — the Map consumes Discovery's candidate projection, graded
       const r = await serve(world([OFF(DISCOVERY_CANDIDATE_PROJECTION_FLAG)], broken));
       const touched = r.reads.map((x) => x.table).filter((t) => (DISCOVERY_READER_TABLES as readonly string[]).includes(t));
       assert.deepEqual(touched, [], `the gate-shut Map read Discovery's tables: ${touched.join(", ")}`);
+      assert.deepEqual(r.reads.filter((x) => x.table === "rank_events").map((x) => x.filters), [OWN_DISMISSALS(VIEWER_A)], "of rank_events only what this viewer sent away");
       assert.equal(JSON.stringify(unclocked(r.body)), GOLDEN_FLAGS_OFF);
     });
 
@@ -324,6 +327,7 @@ describe("§57 A25 — the Map consumes Discovery's candidate projection, graded
       for (const t of ["user_follows", "compass_user_preferences", "rank_events"]) {
         assert.ok(tables.has(t), `${t} was not read with the gate open — G2's absence would prove nothing`);
       }
+      assert.ok(r.reads.filter((x) => x.table === "rank_events").length > 1, "the reader asks rank_events for more than the Map does");
     });
 
     it("G4 the gate-open answer IS the gate-shut answer plus annotations: nothing else moves, nothing else is added", async () => {
@@ -437,9 +441,10 @@ describe("§57 A25 — the Map consumes Discovery's candidate projection, graded
       for (const c of candidatesOf(degraded.body)) {
         assert.equal(c.whyForUser.includes("categoryAffinity"), false, "a taste that could not be read cannot be a reason");
       }
-      assert.equal(
-        JSON.stringify(withoutDiscoveryLayer(degraded.body)),
-        JSON.stringify(withoutDiscoveryLayer(healthy.body)),
+      // What the viewer hid cannot be read either: the suggested layer is not claimed as whole, and every pin stays.
+      assert.deepEqual(
+        withoutDiscoveryLayer(degraded.body),
+        { ...(withoutDiscoveryLayer(healthy.body) as object), sources: [], suggestionChoices: { readable: false } },
         "a failed Discovery read changed the Map outside the Discovery layer",
       );
 

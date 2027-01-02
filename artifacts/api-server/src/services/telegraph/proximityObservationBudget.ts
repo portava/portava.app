@@ -104,7 +104,7 @@ export async function applyObservationBudget(
   people: readonly ReachablePersonProjection[],
   nowMs: number,
   unpublished?: ReadonlyMap<string, UnpublishedReason>, // T26 (§62): why each candidate's proximity is not published (file foot)
-  heldBack?: ReadonlyMap<string, ReachablePersonProjection>, // T26 (§63): skeletons for people refused only for a zone or staleness
+  heldBack?: ReadonlyMap<string, ReachablePersonProjection>, precisionNow?: ReadonlyMap<string, ObservedPrecision>, // T26 (§63): skeletons for people refused only for a zone or staleness; and how exactly each person shares now (file foot)
 ): Promise<BudgetOutcome> {
   const nowIso = new Date(nowMs).toISOString();
   // EVERY record of this viewer, not only the listed people's: a person who has
@@ -118,7 +118,7 @@ export async function applyObservationBudget(
   if (error) return { ok: false, stage: "observation_budget_read", message: String(error.message ?? "unreadable") };
   const rows = (data ?? []) as ObservationRow[];
   const byId = new Map<string, ObservationRow>();
-  for (const r of rows) if (typeof r.subject_id === "string") byId.set(r.subject_id, r);
+  for (const r of rows) if (typeof r.subject_id === "string") byId.set(r.subject_id, noFinerThan(r, precisionNow?.get(r.subject_id)));
   const listed = new Set(people.map((p) => p.personId));
 
   const served: ReachablePersonProjection[] = [];
@@ -150,7 +150,7 @@ export async function applyObservationBudget(
       continue;
     }
     served.push(p);
-    record.push({ viewer_id: viewerId, subject_id: p.personId, bucket: fresh.bucket, travel: fresh.travel, freshness: fresh.freshness, observed_at: nowIso });
+    record.push({ viewer_id: viewerId, subject_id: p.personId, bucket: fresh.bucket, travel: fresh.travel, freshness: fresh.freshness, observed_at: observedAt(nowIso, precisionNow?.get(p.personId)) });
   }
   // A person no longer listed: their record goes ONLY when they withdrew it themselves; a person-side change
   // that is not consent keeps (or renews as a marker) the record; anything the loader did not explain —
@@ -275,4 +275,25 @@ export function heldBackServed(
     privacy: { ...skeleton.privacy, proximityPublished: true },
     rank: rerankForServedProximity(skeleton.rank, fresh, earlier),
   };
+}
+
+// ── HOW EXACTLY a record was observed ────────────────────────────────────────
+//
+// A person may narrow what they share inside the interval: they choose "City only", or the activity ends in "Live during
+// activity". A bucket measured from their neighborhood then says more than they share, so that record is not served
+// again: they are observed afresh, by city, and a new interval starts. The other way round the coarser record stands to
+// the end of its interval, so changing the setting back and forth buys the viewer nothing.
+//
+// The table has no column for it. An observation by city is marked in the time it was made: one microsecond past the
+// millisecond, which no clock here writes. A record without the mark counts as one of the neighborhood.
+
+/** The two grids of lib/mapTravelers.ts `coarsenPosition`. */
+export type ObservedPrecision = "city" | "area";
+
+const observedAt = (iso: string, precision: ObservedPrecision | undefined): string => (precision === "city" ? iso.replace(/Z$/, "001Z") : iso);
+const observedByCity = (row: ObservationRow): boolean => /\.\d{3}001(?!\d)/.test(String(row.observed_at ?? ""));
+
+/** The record, or, when it is finer than what the person shares now, one whose interval is over. */
+function noFinerThan(row: ObservationRow, now: ObservedPrecision | undefined): ObservationRow {
+  return now !== "city" || row.bucket === "unknown" || observedByCity(row) ? row : { ...row, observed_at: "" };
 }

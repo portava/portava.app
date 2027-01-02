@@ -1,5 +1,6 @@
-// NOTE: this screen fixture is mounted without a navigator; focus is stable here.
-jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-navigation/native'), useIsFocused: () => true }));
+// NOTE: this screen fixture is mounted without a navigator; control focus explicitly.
+let mockMapFocused = true;
+jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-navigation/native'), useIsFocused: () => mockMapFocused }));
 /**
  * FullScreenMapScreen — §11 trip context and the §30 capability gates.
  *
@@ -143,6 +144,7 @@ jest.mock('../../../src/components/map/LocateFriendsPanel', () => {
 // because the deep link is invoked directly below.
 // NOTE: intentionally exhaustive — network service, not under test here.
 jest.mock('../../../src/services/livePulse', () => ({
+  ...jest.requireActual('../../../src/services/livePulse'),
   getLivePulseItems: jest.fn().mockResolvedValue({ ok: true, items: [{ id: 'pulse-1' }] }),
 }));
 
@@ -186,7 +188,13 @@ jest.mock('../../../src/context/SessionContext', () => ({
   useSession: () => ({ userId: knobs.userId, isAuthed: knobs.userId != null, loading: false }),
 }));
 
-// NOTE: intentional stub — not under test here.
+jest.mock('../../../src/features/trips/crew/tripCrewLocation.ts', () => ({
+  ...jest.requireActual('../../../src/features/trips/crew/tripCrewLocation.ts'),
+  // This trip is readable without any grant to see other members' locations.
+  getCrewMap: async () => ({ ok: false, error: 'unavailable' }),
+}));
+
+// NOTE: intentional stub — location acquisition is exercised separately.
 jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => ({
     locationState: { coords: { lat: 14.6, lng: 120.98 }, place: null, permissionStatus: 'granted' },
@@ -296,6 +304,7 @@ function locateSession() {
 beforeEach(() => {
   jest.requireActual('../../../src/features/map/telemetry/mapTelemetry')._resetMapTelemetryForTests();
   mockAuthListeners.clear();
+  mockMapFocused = true;
   knobs.params = {};
   knobs.flags = {};
   knobs.userId = null;
@@ -614,4 +623,23 @@ describe('FullScreenMapScreen — §30 CROWD_FLOW comes from the served objects'
     await waitFor(() => expect(screen.getByTestId('map-carousel')).toBeTruthy());
     expect(layerContextHolder.mode).not.toBe('CROWD_FLOW');
   });
+});
+
+
+it.each(['passport', 'blur'])('retires the previous Pulse batch on %s and requires a fresh serve', async transition => {
+  const read = jest.requireMock('../../../src/services/livePulse').getLivePulseItems as jest.Mock;
+  await mount();
+  await waitFor(() => expect(screen.getByTestId('live-pulse-card')).toBeTruthy());
+  const initial = read.mock.calls.length;
+  if (transition === 'passport') knobs.params = { mode: 'passport' };
+  else mockMapFocused = false;
+  await screen.rerender(<FullScreenMapScreen />);
+  expect(screen.queryByTestId('live-pulse-card')).toBeNull();
+  expect(read).toHaveBeenCalledTimes(initial);
+  read.mockResolvedValueOnce({ ok: false, error: 'offline' });
+  knobs.params = {};
+  mockMapFocused = true;
+  await screen.rerender(<FullScreenMapScreen />);
+  expect(read).toHaveBeenCalledTimes(initial + 1);
+  expect(screen.queryByTestId('live-pulse-card')).toBeNull();
 });

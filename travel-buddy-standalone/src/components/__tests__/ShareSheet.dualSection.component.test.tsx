@@ -3,13 +3,13 @@
  *
  * Confirms that when a search query matches both existing threads and user
  * accounts, both sections are rendered together inside the picker — thread
- * rows appear first, then a "PEOPLE" divider, then user result rows.
+ * rows appear first, then a "People" divider, then user result rows.
  * Neither section is hidden when the other has results.  The "no results"
  * empty state only fires when both sections are simultaneously empty.
  *
  * Flow under test:
  *   open (menu) → "Send in a chat" (picker) → type shared query
- *   → assert threads + PEOPLE divider + user rows all visible
+ *   → assert threads + People divider + user rows all visible
  *
  * Run with: pnpm test:component
  *
@@ -136,7 +136,7 @@ async function renderSheet(onClose = jest.fn()) {
 /** Opens picker mode and returns the search input element. */
 async function openPicker() {
   const btn = await screen.findByText(SEND_IN_CHAT_LABEL);
-  fireEvent.press(btn);
+  await fireEvent.press(btn);
   return screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
 }
 
@@ -152,7 +152,7 @@ describe('ShareSheet — dual-section search results (picker mode)', () => {
 
     // Type a query that matches both the thread member name ("Bob Explorer")
     // and the user result ("Bob Traveler").
-    fireEvent.changeText(searchInput, 'bob');
+    await fireEvent.changeText(searchInput, 'bob');
 
     // Thread row — otherMembers[0].name contains "bob" (local filter hit).
     await waitFor(
@@ -167,14 +167,14 @@ describe('ShareSheet — dual-section search results (picker mode)', () => {
     );
   });
 
-  it('renders the PEOPLE divider when the query matches both sections', async () => {
+  it('renders the People divider when the query matches both sections', async () => {
     await renderSheet();
 
     const searchInput = await openPicker();
-    fireEvent.changeText(searchInput, 'bob');
+    await fireEvent.changeText(searchInput, 'bob');
 
     await waitFor(
-      () => expect(screen.queryByText('PEOPLE')).not.toBeNull(),
+      () => expect(screen.queryByText('People')).not.toBeNull(),
       { timeout: 3000 },
     );
   });
@@ -183,7 +183,7 @@ describe('ShareSheet — dual-section search results (picker mode)', () => {
     await renderSheet();
 
     const searchInput = await openPicker();
-    fireEvent.changeText(searchInput, 'bob');
+    await fireEvent.changeText(searchInput, 'bob');
 
     // Wait for results to settle so the search is not still in-flight.
     await waitFor(
@@ -231,7 +231,7 @@ describe('ShareSheet — dual-section search results (picker mode)', () => {
     await renderSheet();
 
     const searchInput = await openPicker();
-    fireEvent.changeText(searchInput, 'zzznomatch');
+    await fireEvent.changeText(searchInput, 'zzznomatch');
 
     await waitFor(
       () => expect(screen.queryByText(/No people or chats found for/)).not.toBeNull(),

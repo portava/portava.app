@@ -11,11 +11,11 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 const postsLogger = rootLogger.child({ route: "posts" });
 import { nameVisibilitySet, sanitizeIdentity, presentedName } from "../lib/publicIdentity";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { carriesPlace, decisionNeeded, leftAfterMeters, newPostMode, waitingColumns, wordsWithoutGem } from "../lib/delayedPosting.js"; import { hidesItsTown, afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { hiddenByModerator } from "../lib/postRejection.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
 import {
   requireUser,
   sendError,
-  isAcceptedTripMember,
+  isAcceptedTripMember, isLiveTripMember,
   tripExists,
 } from "../lib/http";
 import {
@@ -24,19 +24,19 @@ import {
   listPostsQuerySchema,
   locationPrivacyPatchSchema,
   sensitivityLevel,
-  defaultPrivacyMode,
+  // defaultPrivacyMode is asked by lib/delayedPosting
   geofenceRadius,
   safeLocationLabel,
   mapPublicPost,
   type LocationPrivacyMode,
-} from "../lib/postSchemas";
+} from "../lib/postSchemas"; import { postMediaForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { exactPlaceHiddenOf, placeOfNewPost, PLACE_SETTINGS_UNREAD } from "../lib/newPostPlace.js";
 import { verifyLocation, shouldCreatePostcard } from "../lib/locationVerify";
 import {
-  loadRestrictiveGems,
-  gemCeilingForItem,
+  loadGemPlaceContext,
+  gemCeilingAtPlace,
   coarsenMediaLocation,
   UNDETERMINED_GEM_CEILING,
-  type RestrictiveGem,
+  type GemPlaceContext,
 } from "../lib/mediaLocationVisibility";
 import { upsertCityStamp } from "../lib/stampHelper";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -64,7 +64,7 @@ import {
   ALLOWED_MEDIA_MIME,
 } from "../lib/mediaPipeline.js";
 import { recordMediaAssetDetailed, capturedAtFromImageBytes, capturedAtFromPhotoMetadata, recordPostMediaAttachments, MEDIA_SOURCE_UNDECLARED } from "../lib/mediaAssets.js";
-import { resolvePostPlace } from "../lib/places/placeResolve.js";
+import { resolvePostPlace, syncPostPlace, withdrawPostPlace } from "../lib/places/postPlace.js"; import { roundedPointSlackMeters } from "../lib/phonePosition.js";
 import { classifyBuckets, incrementBucketCounts } from "../lib/places/bucketClassifier.js";
 import { ensurePlaceDay, isEligiblePlaceDayPost } from "../lib/places/placeDays.js";
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
@@ -127,7 +127,7 @@ router.post(
  * (routes/messageMediaTransport.ts) stores assembled bytes through exactly the
  * same path — no second, weaker pipeline.
  */
-export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user: { id: string }, rawBody: Buffer, declaredMime: string): Promise<void> {
+export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user: { id: string }, rawBody: Buffer, declaredMime: string, uploadId?: string): Promise<void> {
     const declaredInfo = ALLOWED_MEDIA_MIME[declaredMime];
     if (!declaredInfo) {
       sendError(res, "invalid_payload", `Unsupported media type: ${declaredMime}`);
@@ -228,7 +228,7 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
     const operation = req.headers?.['x-composer-operation'];
     if (operation !== undefined && (typeof operation !== 'string' || !COMPOSER_OPERATION_RE.test(operation))) { sendError(res, 'invalid_payload', 'Invalid upload operation.'); return; }
     const captureToken = req.headers?.['x-portava-capture-token'];
-    let basePath = operation ? `${user.id}/composer-drafts/${operation}` : `${user.id}/${Date.now()}`;
+    let basePath = operation ? `${user.id}/composer-drafts/${operation}` : `${user.id}/${Date.now()}`; const named = operation === undefined && captureToken === undefined && uploadId !== undefined; if (named) basePath = `${user.id}/${uploadId}`; // finishing one upload twice stores one file
     let path = `${basePath}.${uploadExt}`;
     if (captureToken !== undefined) {
       if (sniffed.kind !== 'video' || !videoProbe?.durationMs || !videoProbe.width || !videoProbe.height) {
@@ -245,14 +245,14 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
       const prior = await sc.from('composer_upload_intents').select('storage_paths').eq('id', operation).eq('owner_id', user.id).maybeSingle();
       if (prior.error) { sendError(res, 'db_error', 'Draft upload could not be verified.'); return; }
       const previousPath = prior.data?.storage_paths?.[0];
-      if (typeof previousPath === 'string' && previousPath.startsWith(`${user.id}/`) && previousPath.endsWith(`.${uploadExt}`) && !previousPath.includes('..')) {
+      if (typeof previousPath === 'string' && previousPath.startsWith(`${user.id}/`) && previousPath.endsWith(`.${uploadExt}`) && isExactObjectPath(STORAGE_BUCKET, previousPath)) {
         path=previousPath; basePath=path.slice(0,-uploadExt.length-1);
       }
     }
     if (operation && !await reserveComposerUpload(sc, user.id, operation, path, uploadBuf)) { sendError(res, 'conflict', 'Draft upload is unavailable.'); return; }
-    const { error } = await sc.storage
+    const store = () => sc.storage
       .from(STORAGE_BUCKET)
-      .upload(path, uploadBuf, { contentType: uploadMime, upsert: false });
+      .upload(path, uploadBuf, { contentType: uploadMime, upsert: false }); let { error } = await store(); const again = named && nameTaken(error) && await holdsSameBytes(sc, path, uploadBuf); if (again) error = null; else if (named && nameTaken(error)) { basePath = `${user.id}/${Date.now()}`; path = `${basePath}.${uploadExt}`; ({ error } = await store()); }
     // A retried token can only name this immutable path and its exact stored digest.
     const duplicateCapture = (captureToken !== undefined || operation !== undefined) && (error?.statusCode === '409' || error?.statusCode === 409 || error?.error === 'Duplicate');
     if (error && !duplicateCapture) {
@@ -268,7 +268,7 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
       const { error: tErr } = await sc.storage
         .from(STORAGE_BUCKET)
         .upload(thumbnailPath, thumb.buffer, { contentType: thumb.mime, upsert: false });
-      if (tErr && !(operation && (String(tErr.statusCode) === '409' || tErr.error === 'Duplicate'))) {
+      if (tErr && !((operation || again) && (String(tErr.statusCode) === '409' || tErr.error === 'Duplicate'))) {
         req.log.warn({ err: tErr }, "Thumbnail upload failed — continuing without");
         thumbnailPath = null;
       } else {
@@ -285,7 +285,7 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
       const { error: fErr } = await sc.storage
         .from(STORAGE_BUCKET)
         .upload(feedPath, feed.buffer, { contentType: feed.mime, upsert: false });
-      if (fErr && !(operation && (String(fErr.statusCode) === '409' || fErr.error === 'Duplicate'))) {
+      if (fErr && !((operation || again) && (String(fErr.statusCode) === '409' || fErr.error === 'Duplicate'))) {
         req.log.warn({ err: fErr }, "Feed-variant upload failed — continuing without");
         feedPath = null;
       } else {
@@ -298,7 +298,7 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
 
     // Register the canonical asset through the existing flag-gated writer.
     const canonicalWrite = canonicalModerationAtBirth(sc).then(async atBirth => {
-      return recordMediaAssetDetailed(sc, { ...atBirth, preserveExisting: Boolean(operation),
+      return recordMediaAssetDetailed(sc, { ...atBirth, preserveExisting: Boolean(operation) || again,
       ownerUserId: user.id, sourceType: MEDIA_SOURCE_UNDECLARED, // §6 source: this route receives bytes and a Content-Type, never camera vs library (census-media §35, MD37)
       storageBucket: STORAGE_BUCKET,
       storagePath: path,
@@ -467,7 +467,7 @@ const PENDING_POST_COLUMNS =
 // untouched. Fail-closed: if the gem lookup fails, coarsen.
 
 interface PostGemContext {
-  gems: RestrictiveGem[];
+  /** The gems near the page's posts, and where its places are registered: neither is ever served. */ atPlaces: GemPlaceContext;
   /** post id → canonical_place_id (fetched separately so the id is never served). */
   placeById: Map<string, string | null>;
   determined: boolean;
@@ -488,14 +488,14 @@ async function loadPostGemContext(
       if (error) throw error;
       for (const r of (data as any[]) ?? []) placeById.set(r.id, r.canonical_place_id ?? null);
     }
-    const gems = await loadRestrictiveGems(db, {
-      placeIds: Array.from(placeById.values()),
-      cities: rows.map((r) => r?.location_city ?? null),
-    });
-    return { gems, placeById, determined: true };
+    const atPlaces = await loadGemPlaceContext(db, rows.map((r) => (
+      // the city's name is not used: its author writes that
+      { placeId: placeById.get(r?.id) ?? null, lat: r?.public_lat ?? null, lng: r?.public_lng ?? null }
+    )));
+    return { atPlaces, placeById, determined: true };
   } catch {
     // Fail-closed: undetermined ⇒ every non-owner read coarsens.
-    return { gems: [], placeById, determined: false };
+    return { atPlaces: { gems: [] }, placeById, determined: false };
   }
 }
 
@@ -511,7 +511,7 @@ function gemProtectPost(row: any, ctx: PostGemContext, viewerId: string): any {
   const lng = row?.public_lng ?? null;
   const placeId = ctx.placeById.get(row?.id) ?? null;
   const ceiling = ctx.determined
-    ? gemCeilingForItem(ctx.gems, { placeId, lat, lng })
+    ? gemCeilingAtPlace(ctx.atPlaces, { placeId, lat, lng })
     : UNDETERMINED_GEM_CEILING; // fail-closed
   if (ceiling == null) return row; // no gem constraint → unchanged
   const d = coarsenMediaLocation(
@@ -573,9 +573,9 @@ export async function awardSocialPostStamps(
 ): Promise<string[]> {
   const [totalRes, photoRes] = await Promise.all([
     sc.from("posts").select("id", { count: "exact", head: true })
-      .eq("author_id", userId).eq("status", "active"),
+      .eq("author_id", userId).eq("status", "active").eq("post_status", "published"),
     sc.from("posts").select("id", { count: "exact", head: true })
-      .eq("author_id", userId).eq("status", "active")
+      .eq("author_id", userId).eq("status", "active").eq("post_status", "published")
       .gt("media_count", 0), // 2026-10-24: uploads live in post_media, so media_urls no longer says "has a photo"; media_count does (create path, /complete, 3924)
   ]);
 
@@ -629,15 +629,23 @@ router.post("/posts", async (req, res) => {
     return;
   }
   const { content, mediaUrls, tripId, visibility, composerUploadOperationId, composerPublicationOperationId } = parsed.data;
+  const answerReplay = async (row: any): Promise<void> => {
+    const original = await withPostMediaOne(flagSc, row);
+    const refs = parsed.data.entityMentions ?? [];
+    // A retry that omits a saved entity span must not notify the matching @handle.
+    const links = row.content !== content ? 'other' : !refs.length && !content.includes('@') ? 'same' : await savedMentionReceipt(client, row, refs).catch(() => 'unreadable' as const), sameLinks = links === 'same';
+    if (!sameLinks && refs.length && row.content === content && !(await noteUnsavedNames(client, row, refs)) && !isOut(row)) { sendError(res, 'degraded_unavailable', LINKS_UNFINISHED_MESSAGE); return; } // the first request stopped before its links were saved
+    if (sameLinks || links === 'none') await tellMentioned(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
+    res.status(201).json({ ...original, ...(refs.length ? { entityMentionsSaved: sameLinks } : {}), exactPlaceHidden: await exactPlaceHiddenOf(flagSc!, row.id) }); };
   if (composerPublicationOperationId) {
     const previous = await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_publication_operation_id', composerPublicationOperationId).maybeSingle();
     if (previous.error) { sendError(res, 'db_error', 'Could not verify this publication.'); return; }
-    if (previous.data) { res.status(201).json(await withPostMediaOne(flagSc, previous.data)); return; }
+    if (previous.data) { await answerReplay(previous.data); return; }
   }
   if (composerUploadOperationId) {
     const previous = await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_upload_operation_id', composerUploadOperationId).maybeSingle();
     if (previous.error) { sendError(res, 'db_error', 'Could not verify this publication.'); return; }
-    if (previous.data) { res.status(201).json(await withPostMediaOne(flagSc, previous.data)); return; }
+    if (previous.data) { await answerReplay(previous.data); return; }
     const intent = await flagSc!.from('composer_upload_intents').select('storage_paths,state').eq('id', composerUploadOperationId).eq('owner_id', user.id).maybeSingle();
     const row = intent.data as unknown as { storage_paths?: string[]; state?: string } | null;
     if (intent.error || !['ready','published'].includes(row?.state ?? '') || !mediaUrls?.length || mediaUrls.some(url => !row?.storage_paths?.some(path => url === `post-media/${path}`))) { sendError(res, 'conflict', 'Draft upload is not ready.'); return; }
@@ -655,22 +663,22 @@ router.post("/posts", async (req, res) => {
 
   const uploadPlan = planPostMediaUploads(mediaUrls ?? [], user.id, mediaType ?? null); if (!uploadPlan.ok) { sendError(res, uploadPlan.code, uploadPlan.message); return; } const moderatedKeys = await moderatedUploadKeys(flagSc, uploadPlan.uploads); if (moderatedKeys === null) { sendError(res, "degraded_unavailable", POST_MEDIA_UNREADABLE_MESSAGE); return; } if (uploadPlan.uploads.some((u) => moderatedKeys.has(u.path))) { sendError(res, "conflict", POST_MEDIA_HELD_MESSAGE); return; } // ── Delayed geotag: compute sensitivity / privacy mode / geofence radius ── (and, before it, 2026-10-24 video playback part B: uploads become post_media rows per 2083/2098; a key that is not the author's or carries a moderation verdict is refused before anything is written)
   const sens = sensitivityLevel(venueName ?? null); const vantageDecision = await decidePerspectiveVantageWrite(flagSc, perspectiveVantage ?? null, category ?? null); if (!vantageDecision.ok) { sendError(res, vantageDecision.code, vantageDecision.message); return; } // §12 vantage: refused while media_perspective_vantage_enabled is off, and outside the category's §12 groups (census-media §36)
-  const privacyMode: LocationPrivacyMode = reqPrivacyMode ?? defaultPrivacyMode(locationSource, sens);
-  const radius = geofenceRadius(sens, geofenceRadiusMeters ?? undefined);
+  const { mode: askedMode, waits, at: watchedAt } = await newPostMode(flagSc!, user.id, parsed.data), place = await placeOfNewPost(flagSc!, user.id, { mode: askedMode, placed: carriesPlace(parsed.data), waits, asked: locationVisibility, points: [{ lat: locationLat, lng: locationLng }, { lat: userGpsLat, lng: userGpsLng }, watchedAt] }); if (!place) { sendError(res, "degraded_unavailable", PLACE_SETTINGS_UNREAD); return; } const privacyMode = place.mode; // also "Use delayed posting by default", lib/delayedPosting, and "Pulse posts" on the location settings page, lib/newPostPlace
+  const radius = leftAfterMeters(parsed.data.locationKind, sens, geofenceRadiusMeters) + roundedPointSlackMeters(locationLat ?? watchedAt?.lat, locationLng ?? watchedAt?.lng); // a point GET /places/reverse rounded: without the slack the fence can already leave its author outside, and "after I leave" would publish while they are there
   const publicLabel = safeLocationLabel(locationName ?? null, locationCity ?? null, locationCountry ?? null, privacyMode, sens);
 
   // Determine delayed-publish status from chosen privacy mode
   let delayedStatus: string = 'published';
   let publishAfterExitFlag = false;
   let publishEligibleAt: string | null = null;
-  if (privacyMode === 'delayed_until_exit') {
-    delayedStatus = 'pending_location_exit';
-    publishAfterExitFlag = true;
-  } else if (privacyMode === 'delayed_until_time' && publishAfterTime) {
+  if (waits) {
+    const wait = waitingColumns(watchedAt, radius); delayedStatus = wait.post_status;
+    publishAfterExitFlag = wait.publish_after_exit; publishEligibleAt = wait.publish_eligible_at;
+  } else if (askedMode === 'delayed_until_time' && publishAfterTime) {
     delayedStatus = 'pending_delay';
     publishEligibleAt = publishAfterTime;
   }
-
+  const tellsOthers = delayedStatus === 'published' && visibility !== 'private'; // others see the stamps that a post earns, and when. One that waits or is private earns them when it is out for somebody (lib/postReleaseEffects)
   // Trip-attached: verify existence + accepted membership BEFORE writing.
   if (tripId) {
     if (!(await tripExists(client, tripId))) {
@@ -681,11 +689,18 @@ router.post("/posts", async (req, res) => {
       // invited-but-not-accepted, declined, removed, or non-member all land here
       sendError(res, "not_member", "You must be an accepted member of this trip to post to it");
       return;
-    }
+    } if (await refuseRetainedTripWrite(res, flagSc, tripId, user.id)) return; // given back the record of an ended trip only: read, not write
   }
 
   // SERVER-OWNED location verification. Client verification flags are never
   // trusted (they aren't accepted by the schema). We compute the result here.
+  const linked = await checkPostMentions(client, req, user.id, parsed.data);
+  if (linked !== 'ok') {
+    if (linked === 'invalid') sendError(res, 'conflict', 'A selected event or place changed. Select it again or remove the mention.');
+    else if (linked === 'disabled') sendError(res, 'feature_disabled', 'Tagging is currently disabled.');
+    else sendError(res, 'degraded_unavailable', 'Could not check these mentions. Try again.');
+    return;
+  }
   const verdict = verifyLocation({
     locationLat: locationLat ?? null,
     locationLng: locationLng ?? null,
@@ -709,8 +724,8 @@ router.post("/posts", async (req, res) => {
       location_place_id: locationPlaceId ?? null,
       location_city: locationCity ?? null,
       location_country: locationCountry ?? null,
-      location_lat: locationLat ?? null,
-      location_lng: locationLng ?? null,
+      location_lat: locationLat ?? watchedAt?.lat ?? null, // of a place that is only mentioned: for the author's phone, which watches it
+      location_lng: locationLng ?? watchedAt?.lng ?? null,
       // private GPS (internal only; never in public projections)
       user_gps_lat: userGpsLat ?? null,
       user_gps_lng: userGpsLng ?? null,
@@ -722,7 +737,7 @@ router.post("/posts", async (req, res) => {
       add_to_passport: addToPassport ?? true,
       created_by: user.id,
       updated_by: user.id,
-      source: "api_server",
+      source: parsed.data.entityMentions?.length ? LINKED_POST_SOURCE : "api_server", // the links are stored after the post: if the server stops in between, the row still says that there were some
       // editorial category
       category: category ?? null, perspective_vantage: vantageDecision.write, // undefined unless a vantage was chosen with the flag on — supabase-js drops an undefined key, so every other insert is byte-identical (census-media §36)
       // media filters
@@ -760,11 +775,11 @@ router.post("/posts", async (req, res) => {
   const { data, error } = result;
 
   if (error) {
-    req.log.error({ err: error }, "Failed to insert post");
-    sendError(res, "db_error", error.message);
+    const first = composerPublicationOperationId && (error as { code?: string }).code === '23505' ? await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_publication_operation_id', composerPublicationOperationId).maybeSingle() : null;
+    if (first?.data) await answerReplay(first.data); else { req.log.error({ err: error }, "Failed to insert post"); sendError(res, "db_error", error.message); } // sent twice at the same moment: the other one is the post
     return;
   }
-  if (replayed) { res.status(201).json(await withPostMediaOne(flagSc, data)); return; }
+  if (replayed) { await answerReplay(data); return; }
   if (!composerUploadOperationId) { const rowsWrite = await insertUploadRows(flagSc, String((data as any).id), user.id, uploadPlan.uploads, { durationSeconds: mediaDurationSeconds ?? null }); if (!rowsWrite.ok) { req.log.error({ err: rowsWrite.error, postId: (data as any).id }, "post create: post_media write failed; removing the post"); const { error: undoErr } = await flagSc!.from("posts").delete().eq("id", (data as any).id); if (undoErr) req.log.error({ err: undoErr, postId: (data as any).id, flag: "post_without_uploaded_media" }, "post create: compensation failed; a post exists without its uploaded media"); sendError(res, "db_error", "We couldn't attach your photos and videos. Please try again."); return; } } { const msc = getServiceClient(); if (msc) void recordPostMediaAttachments(msc, { postId: String((data as any).id), authorId: user.id, mediaUrls: mediaUrls ?? [] }); } // §6.1 post→asset link, gated inside (census-media §20)
   if (composerUploadOperationId) void import('./composerUploads.js').then(({ activatePublishedComposerMedia }) => activatePublishedComposerMedia(flagSc!, user.id, composerUploadOperationId));
   // Compass activity ingestion — fire-and-forget
@@ -815,98 +830,15 @@ router.post("/posts", async (req, res) => {
     } else {
       postcard = pc.data;
 
-      // GPS-verified city stamp: earned only when stamp_eligible=true AND a
-      // city name is present. Best-effort — stamp failure must not affect post.
-      if (verdict.stampEligible && locationCity) {
+      // GPS-verified city stamp: earned only when stamp_eligible=true AND a city name is present. Others see it on the passport,
+      // and it names the town to everybody, so only a post that everybody may see earns it, and one that hides its town never does.
+      if (verdict.stampEligible && locationCity && tellsOthers) {
         const sc = getServiceClient();
-        if (sc) {
-          await upsertCityStamp(sc, {
-            userId: user.id,
-            locationCity,
-            locationCountry: locationCountry ?? null,
-            postcardId: postcard.id,
-          }, req.log);
-
-          // Fire-and-forget: location milestone stamps based on GPS-verified cities/countries.
-          // city_explorer → first verified city; globe_trotter → 5 countries; world_citizen → 20 countries.
-          // globe_trotter_5 / globe_trotter_10 → criteria-engine path (countries_visited >= 5/10).
-          void (async () => {
-            try {
-              const stampSc = getServiceClient();
-              if (!stampSc) return;
-
-              const { data: postcardRows } = await stampSc
-                .from("passport_postcards")
-                .select("location_city, location_country")
-                .eq("user_id", user.id)
-                .eq("stamp_eligible", true);
-
-              const rows = (postcardRows ?? []) as any[];
-              const distinctCities = new Set(rows.map((r: any) => (r.location_city ?? "").toLowerCase().trim()).filter(Boolean)).size;
-              const distinctCountries = new Set(rows.map((r: any) => (r.location_country ?? "").toLowerCase().trim()).filter(Boolean)).size;
-
-              const locationAwards: Array<{ slug: string }> = [];
-              if (distinctCities >= 1)  locationAwards.push({ slug: "city_explorer" });
-              // globe_trotter (unversioned) removed — globe_trotter_5/10 via criteria-engine below
-              if (distinctCountries >= 20) locationAwards.push({ slug: "world_citizen" });
-
-              const [settled, criteriaOutcomes] = await Promise.all([
-                Promise.allSettled(
-                  locationAwards.map(({ slug }) =>
-                    awardStamp(stampSc, {
-                      userId:         user.id,
-                      definitionSlug: slug,
-                      sourceType:     "posts",
-                      sourceId:       (data as any).id,
-                      city:           locationCity ?? undefined,
-                      country:        locationCountry ?? undefined,
-                    }).then((r) => ({ slug, ...r })),
-                  ),
-                ),
-                // Criteria-engine path: evaluate globe_trotter_5 and globe_trotter_10
-                // (distinct countries from user_stamps via the countries_visited metric).
-                // globe_trotter (unversioned) is retired — is_active=false in stamp_definitions.
-                evaluateAndAwardCriteria(stampSc, user.id, {
-                  sourceType: "posts",
-                  sourceId:   (data as any).id,
-                  onlySlugs:  ["globe_trotter_5", "globe_trotter_10"],
-                }),
-              ]);
-
-              const awardedSlugs = [
-                ...settled
-                  .filter((r) => r.status === "fulfilled" && (r as any).value.awarded)
-                  .map((r) => (r as any).value.slug as string),
-                ...criteriaOutcomes
-                  .filter((o) => o.awarded)
-                  .map((o) => o.slug),
-              ];
-
-              if (awardedSlugs.length > 0) {
-                const { NotificationService: NS } = await import("../services/notifications/NotificationService.js");
-                const { NotificationRouter: NR }  = await import("../services/notifications/NotificationRouter.js");
-                const notifSvc    = new NS(stampSc);
-                const notifRouter = new NR(stampSc);
-                const row = await notifSvc.create({
-                  userId:     user.id,
-                  eventType:  "passport.stamp_earned",
-                  sourceType: "posts",
-                  sourceId:   (data as any).id,
-                  params: {
-                    location: locationCity ?? locationCountry ?? "your travels",
-                    stamps:   awardedSlugs.join(","),
-                    count:    String(awardedSlugs.length),
-                  },
-                });
-                if (row) await notifRouter.route(row);
-              }
-            } catch {}
-          })();
-        }
+        if (sc && !(await hidesItsTown(sc, data)) && visibility === 'public') await awardVerifiedCity(sc, { userId: user.id, postId: (data as any).id, postcardId: postcard.id, city: locationCity, country: locationCountry ?? null }, req.log);
       }
 
       // Fire-and-forget: award first_postcard stamp on a user's first passport postcard.
-      void (async () => {
+      if (tellsOthers) void (async () => {
         try {
           const sc = getServiceClient();
           if (!sc) return;
@@ -939,7 +871,7 @@ router.post("/posts", async (req, res) => {
   }
 
   // Pulse GPS tag — write fire-and-forget after the post is committed.
-  // Enforces privacy rules: off mode → no_location; hotel blur → neighborhood cap.
+  // Enforces privacy rules: the word that was chosen; hotel blur → neighborhood cap.
   // Never blocks the response; a failure must not corrupt the post.
   {
     const sc = getServiceClient();
@@ -952,54 +884,25 @@ router.post("/posts", async (req, res) => {
         locationCity:              locationCity ?? null,
         locationCountry:           locationCountry ?? null,
         venueName:                 locationName ?? null,
-        locationVisibilityOverride: (locationVisibility ?? null) as any,
+        locationVisibilityOverride: (locationVisibility ?? null) as any, settings: place.settings, nearStay: place.nearStay,
       }).catch((err) => {
         req.log.warn({ err }, "pulse_geo_tag write failed (non-fatal)");
       });
     }
   }
 
-  // Write-time tagging: extract @mentions, enforce all permission/rate-limit rules,
-  // write tag + hashtag_usage rows, then dispatch user_tagged notifications via
-  // NotificationService (privacy guard + dedup) + NotificationRouter (push channels).
-  // Non-fatal: a tagging failure must never block the post write path.
-  {
+  const refs = parsed.data.entityMentions;
+  let entityMentionsSaved: boolean | undefined;
+  if (refs?.length) {
+    entityMentionsSaved = await savePostMentions(client, (data as any).id, refs).catch(() => false);
+    if (!entityMentionsSaved) { req.log.warn('Post saved without selected links'); if (!(await noteUnsavedNames(client, data as any, refs)) && !isOut(data as any)) { await undoUnlinkedPost(client, data as any, !!composerUploadOperationId, req, res); return; } }
+  }
+
+  // Mentions, hashtags and the notices of them. A post that waits cannot be opened yet, so nobody is told before it
+  // is published (lib/postReleaseEffects). Non-fatal: a tagging failure must never block the post write path.
+  if (delayedStatus === 'published') {
     const sc = getServiceClient();
-    if (sc && (content ?? '').trim().length > 0) {
-      try {
-        const taggedIds = await processTagging({
-          db: sc,
-          authorId: user.id,
-          sourceType: 'post',
-          sourceId: (data as any).id,
-          content: content ?? '',
-          city: locationCity ?? null,
-          country: locationCountry ?? null,
-          logger: req.log,
-        });
-        if (taggedIds.length > 0) {
-          const { data: taggerProfile } = await sc.from('profiles').select('handle').eq('id', user.id).single();
-          const taggerHandle = (taggerProfile as any)?.handle ?? 'someone';
-          const notifSvc   = new NotificationService(sc);
-          const notifRouter = new NotificationRouter(sc);
-          await Promise.allSettled(
-            taggedIds.map(async (taggedId) => {
-              const row = await notifSvc.create({
-                userId: taggedId,
-                eventType: 'pulse.user_tagged',
-                actorId: user.id,
-                sourceType: 'post',
-                sourceId: (data as any).id,
-                params: { taggerHandle, postId: (data as any).id, context: `@${taggerHandle} mentioned you in a post.` },
-              });
-              if (row) await notifRouter.route(row);
-            }),
-          );
-        }
-      } catch (err) {
-        req.log.warn({ err }, 'post tagging side-effect failed (non-fatal)');
-      }
-    }
+    if (sc) await tellMentioned(sc, data as any, { authorId: user.id, content, refs, city: locationCity, country: locationCountry }, req.log);
   }
 
   // ── Geotag credit + anti-abuse (fire-and-forget, non-fatal) ────────────────
@@ -1013,7 +916,7 @@ router.post("/posts", async (req, res) => {
       const postId = (data as any).id as string;
       if (capVerdict === "over_cap") {
         // Flag for safety review instead of awarding credit
-        await sc.from("posts").update({ post_status: "pending_safety_review" }).eq("id", postId);
+        { const { error: refused } = await sc.from("posts").update({ post_status: "pending_safety_review" }).eq("id", postId); if (refused) req.log?.error({ err: refused }, "post could not be held for the safety review"); }
         await logDelayedEvent(sc, postId, user.id, "credit_rate_limited", {
           metadata: { venue_name: venueName, reason: "rate_limit_exceeded" },
         });
@@ -1026,7 +929,7 @@ router.post("/posts", async (req, res) => {
         // "unknown": the cap could not be counted. Award nothing, accuse nobody,
         // leave the post exactly as it is. See isGeotagCreditRateLimited.
         req.log.warn(
-          { postId, venueName },
+          { postId },
           "geotag credit cap unreadable — credit withheld, post left unflagged",
         );
       }
@@ -1045,21 +948,21 @@ router.post("/posts", async (req, res) => {
     }
   }
 
-  res.status(201).json({ ...(await withPostMediaOne(getServiceClient() ?? client, data)), postcard }); // 2026-10-24: the created post carries its media (#3585's shape-B rule, now that uploads are rows)
+  res.status(201).json({ ...(await withPostMediaOne(getServiceClient() ?? client, data)), postcard, entityMentionsSaved, exactPlaceHidden: place.exactPlaceHidden }); // 2026-10-24: the created post carries its media (#3585's shape-B rule, now that uploads are rows)
 
   // Fire-and-forget: resolve the post's tagged location to a canonical venue-level
   // place record. Fail-soft — a resolution failure must never affect the post.
   if (locationName && locationLat != null && locationLng != null) {
     const placeSc = getServiceClient();
     if (placeSc) {
-      void resolvePostPlace(placeSc, {
-        postId: (data as any).id,
-        locationName,
-        latitude: locationLat,
-        longitude: locationLng,
-        city: locationCity ?? null,
-        countryCode: locationCountry ?? null,
-      }).then(async (result) => {
+      // `places` is served to everybody. Whether this post may ADD its place there is
+      // decided in lib/places/postPlace.ts, from the post as it is stored when the
+      // row is written: only a published post that everybody may see, and that shows
+      // its place for good, adds one. A private, trip-only, held-back, hidden or
+      // moderated post can only be matched to a place that exists already. A post
+      // that is published, or made public, later adds its place then: that is
+      // syncPostPlace, called wherever a post's audience or status changes.
+      void resolvePostPlace(placeSc, (data as any).id).then(async (result) => {
         const callbackNow = new Date();
         if (result?.placeId) {
           await placeSc
@@ -1070,7 +973,7 @@ router.post("/posts", async (req, res) => {
           // A day only materializes from activity that is already eligible for
           // the public place surface. Private, delayed, hidden, or moderated
           // source content must not reveal an activity anchor.
-          if (isEligiblePlaceDayPost(data)) {
+          if (result.listed && isEligiblePlaceDayPost(result.post)) {
             void ensurePlaceDay(placeSc, result.placeId, new Date((data as any).created_at ?? callbackNow));
           }
 
@@ -1128,8 +1031,8 @@ router.post("/posts", async (req, res) => {
 
   // Fire-and-forget: social post-count stamps.
   // first_post → 1st published post; storyteller → 10 posts; photographer → 25 posts with photos.
-  // Trigger logic lives in awardSocialPostStamps() so it can be unit-tested independently.
-  void (async () => {
+  // Trigger logic lives in awardSocialPostStamps() so it can be unit-tested independently. The same three for a post that comes out later: lib/postReleaseEffects.
+  if (tellsOthers) void (async () => {
     try {
       const stampSc = getServiceClient();
       if (!stampSc) return;
@@ -1277,11 +1180,11 @@ router.get("/posts", async (req, res) => {
     // Cross-check: private followees must also have a user_friendships row.
     let followingIds = rawFollowingIds;
     try {
-      const { data: privateFollowees, error: privateErr } = await sc
+      const { data: privateFollowees, error: privateErr } = await readByIds(rawFollowingIds, (part) => sc
         .from("profiles")
         .select("id")
-        .in("id", rawFollowingIds)
-        .or("is_private.eq.true,passport_visibility.eq.private");
+        .in("id", part)
+        .or("is_private.eq.true,passport_visibility.eq.private"));
       // "None of these followees are private" and "the privacy query was
       // rejected" both arrive as an empty/null list, and only the first one
       // means the defensive layer had nothing to do. A schema/query error here
@@ -1326,8 +1229,8 @@ router.get("/posts", async (req, res) => {
       );
     }
 
-    // Step 1b: fetch caller's hidden post IDs before the main LIMIT query so
-    // the DB returns exactly `limit` visible posts (no premature end-of-feed).
+    // Step 1b: fetch caller's hidden post IDs before the main LIMIT query so the DB returns exactly `limit` visible posts (no premature end-of-feed).
+    const apart = await readBlockExclusions(sc, user.id); if (!apart.ok) { sendError(res, "degraded_unavailable", FEED_UNFILTERED); return; } followingIds = followingIds.filter((id) => !apart.ids.has(id)); if (followingIds.length === 0) { res.status(200).json({ posts: [], feed: "following" }); return; } // whatever a stale follow says, a block closes both ways
     const followingHiddenIds: string[] = []; const followingFailed = new FailedSources(req.log, "following feed"); // census-media §47: every read this feed could not make is named in failedSources
     const followingHiddenRead = await readWhole<any>((after, size) => afterKey(
       sc
@@ -1338,26 +1241,26 @@ router.get("/posts", async (req, res) => {
     // ^ census-media §47: the WHOLE hide list, by key; an unread one is NAMED (the page is still served) — never "nothing hidden".
 
     // Step 2: public standalone active published posts from followed users only.
-    let q = sc
+    const hidden = leaveOut(followingHiddenIds, followingIds.length), matching = (authors: string[]) => { let q = sc
       .from("posts")
       .select(POST_COLUMNS)
-      .in("author_id", followingIds)
+      .in("author_id", authors)
       .is("trip_id", null)
       .eq("visibility", "public")
       .eq("status", "active")
-      .eq("post_status", "published")
-      .order("created_at", { ascending: false })
-      .limit(limit);
+      .eq("post_status", "published");
+      // Not everybody followed fits into one address: each part of them brings its own
+      // newest posts, and the page is the newest of all of these (lib/idParts.ts).
     if (before) q = q.lt("created_at", before);
-    if (followingHiddenIds.length > 0) q = q.not("id", "in", `(${followingHiddenIds.join(",")})`);
-
-    const { data: postRows, error: postErr } = await q;
+    if (hidden.first) q = q.not("id", "in", hidden.first); return q; };
+    const browse = (from?: number, to?: number) => readFirstByIds<any>(followingIds, matching, newestFirst(limit, from, to)); // authors who may not be read now, and hidden posts the address has no room for, are dropped here, and older windows are read until the page is full
+    const { data: postRows, error: postErr, cut }: ReadOn = await readUntilEnough<any>(browse, (rows) => readableNow(sc, user.id, rows.filter((post) => !hidden.rest.has(post.id))), { enough: limit, window: limit * 3, most: ROWS_PER_READ - limit * 3 }); if (!postRows && !postErr) { sendError(res, "degraded_unavailable", FEED_UNFILTERED); return; }
     if (postErr) {
       req.log.error({ err: postErr }, "Failed to load following feed posts");
       sendError(res, "db_error", postErr.message);
       return;
     }
-    const posts: any[] = postRows ?? [];
+    const posts: any[] = await withPlaceWords<any>(sc, (postRows ?? []).slice(0, limit), user.id); if (cut) followingFailed.note("posts", NOT_TO_THE_END);
 
     // Step 3: batch-fetch author profiles (one query for all unique authors).
     const authorIds = [...new Set(posts.map((p) => p.author_id))];
@@ -1392,7 +1295,7 @@ router.get("/posts", async (req, res) => {
 
     // Step 5: enrich with positioned @mention + #hashtag spans.
     const followingSpansMap = posts.length > 0
-      ? await enrichSpans(sc, 'post', posts.map((p) => ({ id: p.id as string, content: (p.content ?? '') as string })), user.id)
+      ? await enrichPostSpans(sc, req, posts, user.id)
       : {};
 
     // Step 5.5: batch-fetch structured media for posts that carry video/images.
@@ -1456,7 +1359,7 @@ router.get("/posts", async (req, res) => {
         canShare: true,
         tags: spans.tags,
         hashtagUsages: spans.hashtagUsages,
-        media: projectedMedia(p.id, followingFallback, followingMediaUnread ? null : filterPostMedia(followingMediaByPost[p.id] ?? [])),
+        media: projectedMedia(p.id, followingFallback, followingMediaUnread ? null : postMediaForViewer(filterPostMedia(followingMediaByPost[p.id] ?? []), p, user.id)),
       };
     });
 
@@ -1527,29 +1430,28 @@ router.get("/posts", async (req, res) => {
       return;
     }
   }
-  const privateAuthorIds = [...privateAuthorIdSet];
-
+  const apart = await readBlockExclusions(svc, user.id); if (!apart.ok) { sendError(res, "degraded_unavailable", FEED_UNFILTERED); return; } const [hidden, closed] = leaveOutBoth(new Set(globalHiddenIds), new Set([...privateAuthorIdSet, ...apart.ids])); // a block closes both ways
+  const choices = await choicesForRecommendations(svc, user.id), browse = (from?: number, to?: number) => {
   let q = svc
     .from("posts")
     .select(POST_COLUMNS)
     .is("trip_id", null)
     .eq("visibility", "public")
     .eq("status", "active")
-    .eq("post_status", "published")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+    .eq("post_status", "published");
   if (before) q = q.lt("created_at", before);
-  if (globalHiddenIds.length > 0) q = q.not("id", "in", `(${globalHiddenIds.join(",")})`);
-  if (privateAuthorIds.length > 0) q = q.not("author_id", "in", `(${privateAuthorIds.join(",")})`);
-
-  const { data, error } = await q;
+  if (hidden.first) q = q.not("id", "in", hidden.first);
+  if (closed.first) q = q.not("author_id", "in", closed.first); return pageOf(q, newestFirst(limit, from, to)); };
+  // An app takes a short page as the end. Authors who are banned or suspended now, the choices of the reader, and what the address
+  // of a read has no room for (lib/idParts.ts) are left out afterwards, so older windows are read until the page is full.
+  const { data, error, cut }: ReadOn = await readUntilEnough<any>(browse, async (rows) => { const open = await readableNow(svc, user.id, rows.filter((post) => !hidden.rest.has(post.id) && !closed.rest.has(post.author_id))); return open && keepRecommendations(svc, user.id, open, recommendedPost, { choices }); }, { enough: limit, window: limit * 3, most: ROWS_PER_READ + hidden.rest.size }); if (!data && !error) { sendError(res, "degraded_unavailable", FEED_UNFILTERED); return; }
   if (error) {
     req.log.error({ err: error }, "Failed to list posts");
     sendError(res, "db_error", error.message);
     return;
   }
 
-  const globalPosts: any[] = data ?? [];
+  const globalPosts: any[] = await withPlaceWords<any>(svc, ((data ?? []) as any[]).slice(0, limit), user.id); if (cut) globalFailed.note("posts", NOT_TO_THE_END);
   const globalPostIds = globalPosts.map((p) => p.id);
   const globalAuthorIds = [...new Set(globalPosts.map((p) => p.author_id))];
 
@@ -1575,7 +1477,7 @@ router.get("/posts", async (req, res) => {
 
   // Enrich with positioned @mention + #hashtag spans
   const globalSpansMap = globalPosts.length > 0
-    ? await enrichSpans(svc, 'post', globalPosts.map((p) => ({ id: p.id as string, content: (p.content ?? '') as string })), user.id)
+    ? await enrichPostSpans(svc, req, globalPosts, user.id)
     : {};
 
   // Batch-fetch structured media for global feed posts (fail-open)
@@ -1628,7 +1530,7 @@ router.get("/posts", async (req, res) => {
       canShare: true,
       tags: spans.tags,
       hashtagUsages: spans.hashtagUsages,
-      media: projectedMedia(p.id, globalFallback, globalMediaUnread ? null : filterPostMedia(globalMediaByPost[p.id] ?? [])),
+      media: projectedMedia(p.id, globalFallback, globalMediaUnread ? null : postMediaForViewer(filterPostMedia(globalMediaByPost[p.id] ?? []), p, user.id)),
     };
   });
 
@@ -1646,12 +1548,12 @@ router.get("/posts", async (req, res) => {
       if (followedErr) globalFailed.note("user_hashtag_follows", followedErr); // census-media §47: the page is served unboosted, and that is said
       const followedHashtagIds = (followedRows ?? []).map((r: any) => r.hashtag_id as string);
       if (followedHashtagIds.length > 0) {
-        const { data: matchRows, error: matchErr } = await svc
+        const { data: matchRows, error: matchErr } = await readByPairs(globalPostIds, followedHashtagIds, (postIds, hashtagIds) => svc
           .from("hashtag_usage")
           .select("source_id")
           .eq("source_type", "post")
-          .in("source_id", globalPostIds)
-          .in("hashtag_id", followedHashtagIds);
+          .in("source_id", postIds)
+          .in("hashtag_id", hashtagIds));
         if (matchErr) globalFailed.note("hashtag_usage", matchErr); // §47: as above — no boost, said
         for (const r of matchRows ?? []) boostedPostIds.add((r as any).source_id as string);
       }
@@ -1665,15 +1567,15 @@ router.get("/posts", async (req, res) => {
         ...mergedGlobal.filter((p) => !boostedPostIds.has(p.id)),
       ];
 
-  res.status(200).json({ posts: finalPosts, feed: "global", ...globalFailed.body() });
+  const languages = new Map(globalPosts.map((p) => [p.id, p.original_language])); res.status(200).json({ posts: liftLanguages(finalPosts, (p) => languages.get(p.id), choices), feed: "global", ...globalFailed.body() });
 });
 
 /* ===========================================================================
  * GET /trips/:tripId/posts  — a trip's feed
  * ===========================================================================
- * - requires accepted membership to view trip_only content
+ * - requires a current place on the trip to view trip_only content (isLiveTripMember)
  * - returns active posts attached to that trip that the user may see:
- *     public (anyone who can load the trip) + trip_only (accepted members)
+ *     public (anyone who can load the trip) + trip_only (the trip's current people) + all their own
  *   excludes other users' private posts.
  */
 router.get("/trips/:tripId/posts", async (req, res) => {
@@ -1691,7 +1593,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
     return;
   }
 
-  const accepted = await isAcceptedTripMember(client, tripId, user.id);
+  const accepted = await isLiveTripMember(client, tripId, user.id);
 
   // Non-members may only ever see public trip-attached posts; accepted members
   // additionally see trip_only. Nobody sees another user's private post.
@@ -1724,8 +1626,8 @@ router.get("/trips/:tripId/posts", async (req, res) => {
       `visibility.eq.public,visibility.eq.trip_only,and(visibility.eq.private,author_id.eq.${user.id})`,
     );
   } else {
-    // public only, plus own private
-    q = q.or(`visibility.eq.public,and(visibility.eq.private,author_id.eq.${user.id})`);
+    // public only, plus their own: an author reads their own post at any visibility, as on GET /posts/:postId
+    q = q.or(`visibility.eq.public,and(visibility.eq.private,author_id.eq.${user.id}),and(visibility.eq.trip_only,author_id.eq.${user.id})`);
   }
 
   const { data, error } = await q;
@@ -1736,9 +1638,9 @@ router.get("/trips/:tripId/posts", async (req, res) => {
   }
   // In-memory re-check of the same predicate: a row fed past the query filter
   // (a widened `or`, a client that drops the param) must still never be served.
-  const tripPosts: any[] = (data ?? []).filter(
+  const tripPosts: any[] = await withPlaceWords<any>(getServiceClient(), (data ?? []).filter(
     (p: any) => isPostPublished(p) || p.author_id === user.id,
-  );
+  ), user.id);
   const tripPostIds = tripPosts.map((p) => p.id);
   const tripAuthorIds = [...new Set(tripPosts.map((p) => p.author_id))];
 
@@ -1768,7 +1670,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
 
   // Enrich with positioned @mention + #hashtag spans
   const tripSpansMap = (tripSvc && tripPosts.length > 0)
-    ? await enrichSpans(tripSvc, 'post', tripPosts.map((p) => ({ id: p.id as string, content: (p.content ?? '') as string })), user.id)
+    ? await enrichPostSpans(tripSvc, req, tripPosts, user.id)
     : {};
 
   // Batch-fetch structured media for trip posts (fail-open)
@@ -1820,7 +1722,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
       canShare: canEngage,
       tags: spans.tags,
       hashtagUsages: spans.hashtagUsages,
-      media: projectedMedia(p.id, tripFallback, tripMediaUnread ? null : filterPostMedia(tripMediaByPost[p.id] ?? [])),
+      media: projectedMedia(p.id, tripFallback, tripMediaUnread ? null : postMediaForViewer(filterPostMedia(tripMediaByPost[p.id] ?? []), p, user.id)),
     };
   });
 
@@ -1832,8 +1734,8 @@ router.get("/trips/:tripId/posts", async (req, res) => {
  * ===========================================================================
  * Must be registered BEFORE any /posts/:postId route so Express does not
  * treat the literal "pending" as a :postId parameter.
- * Returns the caller's posts with status in (pending_location_exit,
- * pending_delay, pending_safety_review).
+ * `posts`: the caller's posts in (pending_location_exit, pending_delay, pending_safety_review).
+ * `canceled`: those they cancelled and may post again; null when they could not be read.
  */
 router.get("/posts/pending", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -1854,7 +1756,7 @@ router.get("/posts/pending", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  res.status(200).json({ posts: await withPostMedia(getServiceClient() ?? client, data ?? []) });
+  const canceled = await client.from("posts").select(PENDING_POST_COLUMNS).eq("author_id", user.id).eq("status", "active").eq("post_status", "canceled").order("created_at", { ascending: false }).limit(100); if (canceled.error) req.log.error({ err: canceled.error }, "Failed to load canceled posts"); res.status(200).json({ canceled: canceled.error ? null : canceled.data ?? [], posts: await withPostMedia(getServiceClient() ?? client, (data ?? []).map((post: any) => ({ ...post, decision_needed: decisionNeeded(post) }))) });
 });
 
 /* ===========================================================================
@@ -1947,7 +1849,17 @@ router.get("/posts/saved-by-me", async (req, res) => {
  * only see published posts)
  * ===========================================================================
  */
+// The check uses the detail audience without fetching the post's contents,
+// media, saves or counts. No read reserves permission for a later write.
+const POST_SHARE_FIELDS = "id, author_id, visibility, trip_id, post_status, deleted_at, sharing_disabled, reposting_disabled";
+function postSharePolicy(post: {sharing_disabled?: boolean; reposting_disabled?: boolean; visibility: string}, isAuthor: boolean, eligible: boolean) {
+  const canShare = eligible && post.visibility !== "private" && (isAuthor || post.sharing_disabled === false);
+  return {canShare, canRepost: canShare && (isAuthor || post.reposting_disabled === false)};
+}
+
 router.get("/posts/:postId", async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  const shareCheck = req.query.check === "share";
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user, client } = auth;
@@ -1959,7 +1871,7 @@ router.get("/posts/:postId", async (req, res) => {
 
   const { data, error } = await sc
     .from("posts")
-    .select(POST_COLUMNS + ", deleted_at")
+    .select(shareCheck ? POST_SHARE_FIELDS : POST_COLUMNS + ", deleted_at, sharing_disabled, reposting_disabled")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -1967,7 +1879,7 @@ router.get("/posts/:postId", async (req, res) => {
   if (error) { sendError(res, "db_error", error.message); return; }
   if (!data) { sendError(res, "not_found", "Post not found"); return; }
 
-  const post = data as any;
+  const { sharing_disabled, reposting_disabled, ...found } = data as any, [post] = shareCheck ? [found] : await withPlaceWords<any>(sc, [found], user.id);
   if (post.deleted_at != null || !(await filterCurrentPostAuthors(sc, user.id, [post])).length) {
     sendError(res, "not_found", "Post not found"); return;
   }
@@ -1994,7 +1906,7 @@ router.get("/posts/:postId", async (req, res) => {
   // that a private post with this id exists, which is itself a disclosure to
   // someone who may only be guessing ids.
   const viewerIsTripMember = needsTripMembershipCheck(post, user.id)
-    ? await isAcceptedTripMember(client, post.trip_id, user.id)
+    ? await isLiveTripMember(client, post.trip_id, user.id)
     : false;
 
   // followers_only posts are readable by the author's followers. Resolve the
@@ -2021,6 +1933,16 @@ router.get("/posts/:postId", async (req, res) => {
       "post read refused by visibility gate",
     );
     sendError(res, "not_found", "Post not found");
+    return;
+  }
+
+  // Unlike reading their own post, sharing a trip-only post also requires
+  // current trip membership for the author, as on the receipt route.
+  const canEngage = post.visibility !== "private" && (post.visibility !== "trip_only"
+    || viewerIsTripMember || (isAuthor && !!post.trip_id && await isLiveTripMember(client, post.trip_id, user.id)));
+  const sharing = postSharePolicy({ visibility: post.visibility, sharing_disabled, reposting_disabled }, isAuthor, canEngage && isPublished);
+  if (shareCheck) {
+    res.json({id:post.id, ...sharing});
     return;
   }
 
@@ -2084,6 +2006,7 @@ router.get("/posts/:postId", async (req, res) => {
 
   res.status(200).json({
     ...base,
+    ...(await enrichPostSpans(sc, req, [post], user.id))[post.id],
     author,
     // likeCount derives from content_stamps so it stays consistent with compat
     // like writes — posts.like_count is no longer updated in this write path.
@@ -2096,10 +2019,10 @@ router.get("/posts/:postId", async (req, res) => {
     savedByMe: unread(savedRes, "post_saves") ? null : !!savedRes.data,
     stampCount: stampCountRes.error ? null : (stampCountRes.count ?? null),
     isStampedByViewer: myStampRes.error ? null : !!myStampRes.data,
-    media: projectedMedia(postId, detailFallback, media),
-    canLike: true,
-    canComment: true,
-    canShare: true,
+    media: projectedMedia(postId, detailFallback, postMediaForViewer(media, post, user.id)),
+    canLike: canEngage,
+    canComment: canEngage,
+    canShare: sharing.canShare,
     featuredByPortava, ...singleFailed.body(), // census-media §47: last, so every unread() above has run
   });
 });
@@ -2107,8 +2030,8 @@ router.get("/posts/:postId", async (req, res) => {
 /* ===========================================================================
  * PATCH /posts/:postId/location-privacy  — change privacy mode
  * ===========================================================================
- * Author-only. Validates ownership, changes mode, recomputes post_status and
- * publish_eligible_at, logs a privacy_changed event.
+ * Author-only: new mode, post_status and publish_eligible_at, and a privacy_changed event. Also posts a cancelled post again, never one under review (lib/authorRelease).
+ * Mode `hidden` is the app's "Make private" for a waiting post: the post is saved for its author alone, not published to its old audience.
  */
 router.patch("/posts/:postId/location-privacy", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -2127,7 +2050,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
 
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, canonical_place_id, created_at, visibility, status, post_status, location_sensitivity_level")
+    .select("id, author_id, trip_id, canonical_place_id, created_at, visibility, status, post_status, location_privacy_mode, location_sensitivity_level, location_lat, location_lng, geofence_radius_meters")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2138,18 +2061,18 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     return;
   }
 
-  // Cannot change privacy on posts that are already published or canceled
+  // Cannot change privacy on posts that are already published
   const currentStatus = (existing as any).post_status as string;
-  if (currentStatus === "published" || currentStatus === "canceled" || currentStatus === "expired") {
+  if (currentStatus === "published" || currentStatus === "expired") {
     sendError(res, "invalid_payload", `Cannot change privacy on a ${currentStatus} post`);
     return;
-  }
+  } if (newMode === "delayed_until_time" && !publishAfterTime && currentStatus === "canceled") { sendError(res, "invalid_payload", "Choose a time for this post."); return; } const refused = await whyNotOut(client, existing as any, req.log); if (refused) { sendError(res, refused.code, refused.message); return; }
 
-  const patch: Record<string, unknown> = { location_privacy_mode: newMode };
+  const patch: Record<string, unknown> = { location_privacy_mode: newMode, ...datePostedAgain(currentStatus, nowMs) };
   if (newMode === "delayed_until_exit") {
-    patch.post_status = "pending_location_exit";
-    patch.publish_after_exit = true;
-    patch.publish_eligible_at = null;
+    const at = existing as unknown as { location_lat: number | null; location_lng: number | null; geofence_radius_meters: number | null };
+    Object.assign(patch, waitingColumns({ lat: at.location_lat, lng: at.location_lng }, at.geofence_radius_meters ?? 0), { location_privacy_mode: modeOfWaitingAgain((existing as any).location_privacy_mode, currentStatus) });
+
   } else if (newMode === "delayed_until_time" && publishAfterTime) {
     patch.post_status = "pending_delay";
     patch.publish_eligible_at = publishAfterTime;
@@ -2159,30 +2082,30 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     patch.published_at = new Date(nowMs).toISOString();
     patch.publish_eligible_at = null;
   }
-
+  if (newMode === "hidden") { patch.visibility = "private"; if (!(await withdrawPassportCopy(client, existing as any, req.log))) { sendError(res, "db_error", "passport copy"); return; } } // audience and release are ONE write below; the passport's copy, which has an audience of its own, goes first, so that a failure leaves the post waiting and nothing shown
   const { data: updated, error: updateErr } = await client
     .from("posts")
     .update(patch)
     .eq("id", postId)
-    .eq("author_id", user.id)
+    .eq("author_id", user.id).eq("post_status", currentStatus as never) // the publisher may have been quicker
     .select(POST_COLUMNS)
     .single();
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+  if (updateErr) { if (newMode === "hidden") await returnPassportCopy(client, existing as any, req.log); const why = refusedWrite(updateErr); sendError(res, why.code, why.message); return; }
 
   const sc = getServiceClient();
   if (sc) {
     await logDelayedEvent(sc, postId, user.id, "privacy_changed", {
       metadata: { new_mode: newMode, new_status: patch.post_status },
-    });
+    }); if (patch.post_status === "published") await afterRelease(sc, postId, req.log);
     await invalidateCompassCache(sc, user.id, "post_privacy_change");
-    if (
-      patch.post_status === "published" &&
-      (updated as any)?.canonical_place_id &&
-      isEligiblePlaceDayPost(updated)
-    ) {
+    // The new setting decides whether this post's place belongs on the shared
+    // list: it is added now, or what the post had added is taken away. Only a
+    // place the post is listed under opens a public day.
+    const place = await syncPostPlace(sc, postId);
+    if (place.listed && place.placeId) {
       await ensurePlaceDay(
         sc,
-        (updated as any).canonical_place_id,
+        place.placeId,
         new Date((updated as any).created_at ?? nowMs),
       );
     }
@@ -2192,7 +2115,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
 });
 
 /* ===========================================================================
- * POST /posts/:postId/publish-now-without-location  — strip location, publish
+ * POST /posts/:postId/publish-now-without-location  — publish without the place, its town and its country
  * ===========================================================================
  */
 router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
@@ -2205,7 +2128,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
 
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, canonical_place_id, created_at, visibility, status, post_status")
+    .select("id, author_id, trip_id, canonical_place_id, created_at, visibility, status, post_status, category, content")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2214,41 +2137,41 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
   if ((existing as any).author_id !== user.id) {
     sendError(res, "forbidden", "Only the author can publish this post");
     return;
-  }
-
+  } const refused = await whyNotOut(client, existing as any, req.log); if (refused) { sendError(res, refused.code, refused.message); return; }
+  const tag = await client.from("pulse_geo_tags").update({ location_visibility: "no_location", city: null, district: null, country: null, country_code: null, venue_name: null, display_label: null }).eq("post_id", postId); if (tag.error) { sendError(res, "db_error", tag.error.message); return; } // Pulse's copy of the place goes first, so that a failure leaves the post waiting and nothing shown
   const now = new Date(nowMs).toISOString();
   const { data: updated, error: updateErr } = await client
     .from("posts")
     .update({
-      post_status: "published",
-      published_at: now,
+      post_status: "published", ...datePostedAgain((existing as any).post_status, nowMs),
+      published_at: now, ...wordsWithoutGem(existing as any),
       location_privacy_mode: "hidden",
-      // Strip public coordinates — this post publishes without location
-      public_lat: null,
+      // Strip public coordinates and the place — this post publishes without location
+      canonical_place_id: null, public_lat: null,
       public_lng: null,
       public_location_label: null,
-      venue_name: null,
+      venue_name: null, location_name: null, location_city: null, location_country: null, // the town too: the app promises "without showing your location". The author keeps the place on their own passport card
     })
     .eq("id", postId)
-    .eq("author_id", user.id)
+    .eq("author_id", user.id).eq("post_status", (existing as any).post_status) // the publisher may have been quicker
     .select(POST_COLUMNS)
     .single();
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+  if (updateErr) { const why = refusedWrite(updateErr); sendError(res, why.code, why.message); return; }
 
   const sc = getServiceClient();
   if (sc) {
     await logDelayedEvent(sc, postId, user.id, "publish_without_location", {
       metadata: { published_at: now },
-    });
-    if (
-      (updated as any)?.canonical_place_id &&
-      isEligiblePlaceDayPost(updated)
-    ) {
-      await ensurePlaceDay(
-        sc,
-        (updated as any).canonical_place_id,
-        new Date((updated as any).created_at ?? nowMs),
-      );
+    }); if ((existing as any).post_status !== "published") await afterRelease(sc, postId, req.log);
+    // The place goes with the location: whatever only this post had put on the
+    // shared list, which everybody sees, is taken off it before this says it is
+    // done. If that fails the exact point is still there, so the answer is not a
+    // success. The post is already published without its location by then, and
+    // asking again repeats only what is left to do.
+    if (!(await withdrawPostPlace(sc, postId))) {
+      sendError(res, "degraded_unavailable",
+        "Your post is published without its location, but the place it had added could not be removed yet. Please try again.");
+      return;
     }
   }
 
@@ -2256,7 +2179,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
 });
 
 /* ===========================================================================
- * POST /posts/:postId/cancel-delayed-publish  — cancel a pending post
+ * POST /posts/:postId/cancel-delayed-publish  — cancel a post that waits; its author may edit it and post it again
  * ===========================================================================
  */
 router.post("/posts/:postId/cancel-delayed-publish", async (req, res) => {
@@ -2268,7 +2191,7 @@ router.post("/posts/:postId/cancel-delayed-publish", async (req, res) => {
 
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, post_status")
+    .select("id, author_id, visibility, post_status")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2277,20 +2200,20 @@ router.post("/posts/:postId/cancel-delayed-publish", async (req, res) => {
   if ((existing as any).author_id !== user.id) {
     sendError(res, "forbidden", "Only the author can cancel this post");
     return;
-  }
-
+  } const refused = whyNotCancelled((existing as any).post_status); if (refused) { sendError(res, refused.code, refused.message); return; }
+  if (!(await withdrawPassportCopy(client, existing as any, req.log))) { sendError(res, "degraded_unavailable", "This post could not be cancelled. It is still waiting. Please try again."); return; } // the copy first: whoever is told "cancelled" has nothing left to see
   const { data: updated, error: updateErr } = await client
     .from("posts")
     .update({ post_status: "canceled" })
     .eq("id", postId)
-    .eq("author_id", user.id)
+    .eq("author_id", user.id).eq("post_status", (existing as any).post_status) // the publisher may have been quicker
     .select(POST_COLUMNS)
     .single();
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+  if (updateErr) { await returnPassportCopy(client, existing as any, req.log); const why = refusedWrite(updateErr); sendError(res, why.code, why.message); return; }
 
   const sc = getServiceClient();
   if (sc) {
-    await logDelayedEvent(sc, postId, user.id, "canceled");
+    await logDelayedEvent(sc, postId, user.id, "canceled"); await syncPostPlace(sc, postId);
     await invalidateCompassCache(sc, user.id, "delayed_post_cancel");
   }
 
@@ -2359,7 +2282,7 @@ router.patch("/posts/:postId", async (req, res) => {
   // Load the existing row (service role) to check ownership + cross-field rules.
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, trip_id, visibility, content")
+    .select("id, author_id, trip_id, visibility, content, status, post_status")
     .eq("id", postId)
     .maybeSingle();
   if (loadErr) {
@@ -2367,7 +2290,7 @@ router.patch("/posts/:postId", async (req, res) => {
     sendError(res, "db_error", loadErr.message);
     return;
   }
-  if (!existing) {
+  if (!existing || (existing as any).status === "deleted") { // deleted is final here, whoever deleted it
     sendError(res, "not_found", "Post not found");
     return;
   }
@@ -2384,17 +2307,17 @@ router.patch("/posts/:postId", async (req, res) => {
   }
 
   const patch: Record<string, unknown> = { updated_by: user.id };
-  if (parsed.data.content !== undefined) patch.content = parsed.data.content;
+  if (parsed.data.content !== undefined) { if (parsed.data.content !== existing.content && !(await noteRetiringNames(client, existing as any))) { sendError(res, 'degraded_unavailable', CAPTION_NOT_CHANGED_MESSAGE); return; } patch.content = parsed.data.content; }
   if (parsed.data.mediaUrls !== undefined) { const mediaHold = await postMediaModerationHold(getServiceClient(), parsed.data.mediaUrls); if (mediaHold.state !== "clear") { sendError(res, mediaHold.state === "held" ? "conflict" : "degraded_unavailable", mediaHold.state === "held" ? POST_MEDIA_HELD_MESSAGE : POST_MEDIA_UNREADABLE_MESSAGE); return; } const editPlan = planPostMediaUploads(parsed.data.mediaUrls, user.id); if (!editPlan.ok) { sendError(res, editPlan.code, editPlan.message); return; } if (editPlan.uploads.length > 0) { sendError(res, "invalid_payload", EDIT_CANNOT_ADD_UPLOADS_MESSAGE); return; } patch.media_urls = parsed.data.mediaUrls; } // 2026-10-24: after the hold, an edit may carry external references only — uploads are rows, attached at create (2083); census-media MD269 (a), lead ruling D-82: an edit cannot put held media into a post either
   if (parsed.data.visibility !== undefined) patch.visibility = parsed.data.visibility;
-  if (parsed.data.status !== undefined) patch.status = parsed.data.status;
+  if (parsed.data.status !== undefined) { if (parsed.data.status === "active") { const held = await hiddenByModerator(client, existing as any); if (held) { sendError(res, held === "unreadable" ? "degraded_unavailable" : "forbidden", held === "unreadable" ? "Could not check this post. Please try again." : "A moderator hid this post."); return; } } patch.status = parsed.data.status; }
   if (parsed.data.category !== undefined) patch.category = parsed.data.category ?? null;
 
   const { data, error } = await client
     .from("posts")
     .update(patch)
     .eq("id", postId)
-    .eq("author_id", user.id) // belt-and-suspenders ownership guard
+    .eq("author_id", user.id).neq("status", "deleted") // belt-and-suspenders ownership guard; removed meanwhile: not brought back
     .select(POST_COLUMNS)
     .single();
 
@@ -2403,8 +2326,8 @@ router.patch("/posts/:postId", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-
-  // Record edit history when caption/body content changes (non-fatal fire-and-forget)
+  if (nextVisibility !== existing.visibility) { const copy = await client.from("passport_postcards").update({ visibility: nextVisibility }).eq("post_id", postId).eq("user_id", user.id).eq("visibility", existing.visibility); if (copy.error) req.log.warn({ err: copy.error, postId }, "the passport's copy keeps its old audience"); const opened = existing.visibility !== "public" ? getServiceClient() : null; if (opened) await afterRelease(opened, postId, req.log); } // so that a post opened to more people is met in the passport too, and earns what it did not while fewer could see it. Nobody meets more of the copy than of the post, also if this fails (lib/postcardRelease); a copy with an audience of its own keeps it
+  if (parsed.data.visibility !== undefined || parsed.data.status !== undefined) { const placeSc = getServiceClient(); if (placeSc) await syncPostPlace(placeSc, postId); } // who may see the post changed, so its place joins the shared list or leaves it. Next: record edit history when caption/body content changes (non-fatal fire-and-forget)
   if (parsed.data.content !== undefined && (existing as any).content !== parsed.data.content) {
     const sc = getServiceClient();
     if (sc) {
@@ -2501,7 +2424,7 @@ router.delete("/posts/:postId", async (req, res) => {
   }
 
   // Invalidate compass feed cache — await so stale content is never served after 204
-  await invalidateCompassCache(getServiceClient(), user.id, "post_delete");
+  await invalidateCompassCache(getServiceClient(), user.id, "post_delete"); { const placeSc = getServiceClient(); if (placeSc) await syncPostPlace(placeSc, postId); } // the place only this post had added goes with it
 
   res.status(204).send();
 });
@@ -2515,24 +2438,24 @@ function isValidUuid(s: string) {
   return /^[0-9a-f-]{36}$/i.test(s);
 }
 
-/** Returns true if the caller may engage with a post; sends 403 and returns false otherwise. */
+/** Returns true if the caller may engage with a post; sends 403 and returns false otherwise. A restored record of an ended trip counts only where `place` says so: somebody reads what is under their own post, or takes back what they did. */
 async function checkEngagePermission(
   res: any,
-  post: { visibility: string; trip_id: string | null },
+  post: { visibility: string; trip_id: string | null; author_id?: string; post_status?: string | null },
   userId: string,
-  userClient: any,
-): Promise<boolean> {
+  userClient: any, place: "current" | "or_record" = "current",
+): Promise<boolean> { if (post.author_id !== userId && !isPostPublished(post)) { sendError(res, "not_found", "Post not found"); return false; } // GET's rule: only its author has a post that is not out. A route that takes something of one's own back does not read post_status, so that stays possible
+  if (post.author_id === userId && place === "or_record") return true; // what is under one's own post stays readable, whoever else may open it
   if (post.visibility === "private") {
-    sendError(res, "forbidden", "Cannot engage with a private post");
-    return false;
+    sendError(res, "forbidden", "Cannot engage with a private post"); return false;
   }
   if (post.visibility === "trip_only") {
-    if (!post.trip_id || !(await isAcceptedTripMember(userClient, post.trip_id, userId))) {
-      sendError(res, "forbidden", "Only accepted trip members can engage with this post");
-      return false;
+    if (!post.trip_id || !(await (place === "current" ? isLiveTripMember : isAcceptedTripMember)(userClient, post.trip_id, userId))) {
+      sendError(res, "forbidden", "Only accepted trip members can engage with this post"); return false;
     }
   }
-  return true;
+  // Without an author the route takes something of one's own back. Everything else asks what the post's own page asks.
+  return !post.author_id || opensAsThePost(res, post as AskedPost, userId);
 }
 
 // Compat wrapper — proxies to content_stamps until mobile clients are migrated.
@@ -2548,7 +2471,7 @@ router.post("/posts/:postId/like", async (req, res) => {
 
   const { data: post, error: postErr } = await sc
     .from("posts")
-    .select("id, author_id, visibility, trip_id")
+    .select("id, author_id, visibility, trip_id, post_status")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2604,7 +2527,7 @@ router.post("/posts/:postId/save", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: post, error: postErr } = await sc
-    .from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+    .from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (postErr) { sendError(res, "db_error", postErr.message); return; }
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
 
@@ -2634,7 +2557,7 @@ router.delete("/posts/:postId/save", async (req, res) => {
   // Allow unsave even if post is no longer accessible (idempotent removal)
   const { data: post } = await sc
     .from("posts").select("id, visibility, trip_id").eq("id", postId).maybeSingle();
-  if (post && !(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (post && !(await checkEngagePermission(res, post as any, user.id, client, "or_record"))) return;
 
   const unfiled = await removeFromOwnCollections(sc, user.id, "post", postId); if (!unfiled.ok) { sendError(res, "db_error", unfiled.error); return; } const { error: delErr } = await sc // first out of any collection it was filed in (lib/collectionUnfile.ts); a failure there changes nothing
     .from("post_saves").delete().eq("post_id", postId).eq("user_id", user.id);
@@ -2863,9 +2786,8 @@ router.post("/posts/:postId/comments", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, comments_setting, sharing_disabled").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status, comments_setting, sharing_disabled").eq("id", postId).eq("status", "active").maybeSingle();
   if (postReadErr) { req.log.error({ err: postReadErr }, "comment create: post read failed"); sendError(res, "db_error", postReadErr.message); return; } if (!post) { sendError(res, "not_found", "Post not found"); return; } // census-media §47
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
   // Enforce comments_setting (fail-open if column not yet migrated)
   const commentsSetting = (post as any).comments_setting ?? "everyone";
@@ -2879,6 +2801,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
     // non-list (a null head count with no error used to read as "no block").
     if (blocked) { sendError(res, "blocked_user", "Cannot comment on this post"); return; }
   }
+  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
   // Post owner can always comment on their own post
   if (callerId !== authorId && commentsSetting !== "everyone") {
@@ -2900,7 +2823,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
     }
     if (commentsSetting === "trip_crew") {
       const tripId = (post as any).trip_id as string | null;
-      if (!tripId || !(await isAcceptedTripMember(client, tripId, callerId))) {
+      if (!tripId || !(await isLiveTripMember(client, tripId, callerId))) {
         sendError(res, "comments_limited", "Only trip crew can comment on this post");
         return;
       }
@@ -2911,12 +2834,12 @@ router.post("/posts/:postId/comments", async (req, res) => {
     }
   }
 
-  const { data: comment, error: insertErr } = await sc
-    .from("posts_comments")
-    .insert({ post_id: postId, user_id: user.id, body })
-    .select("id, post_id, user_id, body, created_at, updated_at")
-    .single();
-  if (insertErr) { sendError(res, "db_error", insertErr.message); return; }
+  const { data: comment, error: insertErr, repeated } = await storeComment(sc,
+    { post_id: postId, user_id: user.id, body },
+    req.get("Idempotency-Key"),
+  );
+
+  if (insertErr) { sendError(res, "db_error", insertErr.message); return; } if (!comment) { sendError(res, "not_found", "Comment not found"); return; } // it was stored before, and deleted since
 
   // Accurate count + sync — census-media §47: exact, and an unread count is answered null and named,
   // never stamped over the cached comment_count.
@@ -2929,7 +2852,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
   // Write-time tagging for comments: enforce permissions, write rows, dispatch notifications.
   {
     const sc = getServiceClient();
-    if (sc && body.trim().length > 0) {
+    if (sc && !repeated && body.trim().length > 0) {
       try {
         const taggedIds = await processTagging({
           db: sc,
@@ -2981,7 +2904,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
 
   // The post's author hears about the comment (after any @mention of them above,
   // which the dedup makes the one notification for that comment).
-  void notifyPostCommented(sc, { actorId: user.id, postId, authorId, commentId: (comment as any).id, body });
+  if (!repeated) void notifyPostCommented(sc, { actorId: user.id, postId, authorId, commentId: (comment as any).id, body });
 
   // Language detection for comment — fire-and-forget.
   if (body.trim()) {
@@ -3020,10 +2943,10 @@ router.patch("/posts/:postId/comments/:commentId", async (req, res) => {
   const { data: updated, error: updateErr } = await sc
     .from("posts_comments")
     .update({ body, updated_at: new Date().toISOString() })
-    .eq("id", commentId)
+    .eq("id", commentId).is("deleted_at", null) // it may have been deleted since it was read
     .select("id, post_id, user_id, body, created_at, updated_at")
-    .single();
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+    .maybeSingle();
+  if (updateErr) { sendError(res, "db_error", updateErr.message); return; } if (!updated) { sendError(res, "not_found", "Comment not found"); return; }
 
   res.status(200).json({ ok: true, comment: updated });
 
@@ -3047,19 +2970,19 @@ router.delete("/posts/:postId/comments/:commentId", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: existing, error: existingErr } = await sc
-    .from("posts_comments").select("id, user_id")
-    .eq("id", commentId).eq("post_id", postId).is("deleted_at", null).maybeSingle();
+    .from("posts_comments").select("id, user_id, deleted_at") // a deleted one too: whoever may delete it asks again, and it is gone
+    .eq("id", commentId).eq("post_id", postId).maybeSingle();
   if (existingErr) { req.log.error({ err: existingErr }, "comment delete: comment read failed"); sendError(res, "db_error", existingErr.message); return; } if (!existing) { sendError(res, "not_found", "Comment not found"); return; } // census-media §47: an unread comment is not "not found"
 
   // Allow: comment author OR post owner
   if ((existing as any).user_id !== user.id) {
     const { data: postRow, error: postRowErr } = await sc.from("posts").select("author_id").eq("id", postId).maybeSingle(); if (postRowErr) { req.log.error({ err: postRowErr }, "comment delete: post read failed"); sendError(res, "db_error", postRowErr.message); return; } // §47: an unread post is not "forbidden"
     if (!postRow || (postRow as any).author_id !== user.id) {
-      sendError(res, "forbidden", "Cannot delete someone else's comment"); return;
+      if ((existing as any).deleted_at) sendError(res, "not_found", "Comment not found"); else sendError(res, "forbidden", "Cannot delete someone else's comment"); return;
     }
   }
 
-  const { error: softDeleteErr } = await sc.from("posts_comments").update({ deleted_at: new Date().toISOString() }).eq("id", commentId); if (softDeleteErr) { req.log.error({ err: softDeleteErr }, "comment delete: soft-delete refused"); sendError(res, "db_error", softDeleteErr.message); return; } // census-media §47: a refused delete is never ok:true
+  const { error: softDeleteErr } = await sc.from("posts_comments").update({ deleted_at: new Date().toISOString() }).eq("id", commentId).is("deleted_at", null); if (softDeleteErr) { req.log.error({ err: softDeleteErr }, "comment delete: soft-delete refused"); sendError(res, "db_error", softDeleteErr.message); return; } // census-media §47: a refused delete is never ok:true
 
   // census-media §47: an exact recount; an unread count is answered null and named, and is never stamped over
   // the cached comment_count.
@@ -3086,9 +3009,9 @@ router.get("/posts/:postId/reactions", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (!(await checkEngagePermission(res, post as any, user.id, client, post.author_id === user.id ? "or_record" : "current"))) return;
 
   const { data: rows, error } = await sc
     .from("post_reactions").select("emoji, user_id").eq("post_id", postId);
@@ -3136,7 +3059,7 @@ router.post("/posts/:postId/reactions", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: post } = await sc
-    .from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+    .from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3173,9 +3096,9 @@ router.delete("/posts/:postId/reactions", async (req, res) => {
 
   const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (!(await checkEngagePermission(res, post as any, user.id, client, "or_record"))) return;
 
-  await sc.from("post_reactions").delete().eq("post_id", postId).eq("user_id", user.id);
+  { const { error: refused } = await sc.from("post_reactions").delete().eq("post_id", postId).eq("user_id", user.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
   const { data: rows } = await sc.from("post_reactions").select("emoji, user_id").eq("post_id", postId);
   const counts: Record<string, number> = {};
@@ -3257,20 +3180,20 @@ router.post("/posts/:postId/archive", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: existing } = await sc
-    .from("posts").select("id, author_id").eq("id", postId).maybeSingle();
-  if (!existing) { sendError(res, "not_found", "Post not found"); return; }
+    .from("posts").select("id, author_id, status").eq("id", postId).maybeSingle();
+  if (!existing || (existing as any).status === "deleted") { sendError(res, "not_found", "Post not found"); return; }
   if ((existing as any).author_id !== user.id) {
     sendError(res, "forbidden", "Only the post owner can archive this post"); return;
   }
 
   const { error } = await sc.from("posts")
-    .update({ status: "hidden", updated_by: user.id }).eq("id", postId);
+    .update({ status: "hidden", updated_by: user.id }).eq("id", postId).neq("status", "deleted");
   if (error) {
     req.log.error({ err: error }, "post archive failed");
     sendError(res, "db_error", error.message);
     return;
   }
-
+  await syncPostPlace(sc, postId); // the place only this post had added goes with it
   res.status(200).json({ ok: true, archived: true });
 });
 
@@ -3295,15 +3218,19 @@ router.post("/posts/:postId/share", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc
-    .from("posts").select("id, author_id, visibility, trip_id, sharing_disabled").eq("id", postId).eq("status", "active").maybeSingle();
-  if (!post) { sendError(res, "not_found", "Post not found"); return; }
-
-  if ((post as any).sharing_disabled === true && user.id !== (post as any).author_id) {
+  const { data: post, error: readError } = await sc
+    .from("posts").select(POST_SHARE_FIELDS).eq("id", postId).eq("status", "active").maybeSingle();
+  if (readError) { sendError(res, "degraded_unavailable", "Could not check sharing. Please try again."); return; }
+  if (!post || !post.author_id || !isPostPublished(post) ||
+    (post.author_id !== user.id && isExcluded(await readPairExclusion(sc, user.id, post.author_id), post.author_id))) {
+    sendError(res, "not_found", "Post not found"); return;
+  }
+  // The same live author, membership and follower checks as the comments
+  // reader. A prior share sheet may have opened before access was withdrawn.
+  if (!(await checkPostCommentsReadPermission(res, post, user.id, client, "current"))) return;
+  if (!postSharePolicy(post, post.author_id === user.id, true).canShare) {
     sendError(res, "sharing_disabled", "Sharing is disabled for this post"); return;
   }
-
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
   const rl = checkRateLimit("share", user.id, 10, 60_000);
   if (!rl.allowed) {
@@ -3345,7 +3272,7 @@ router.post("/posts/:postId/comments/:commentId/like", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3383,14 +3310,14 @@ router.delete("/posts/:postId/comments/:commentId/like", async (req, res) => {
 
   const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (!(await checkEngagePermission(res, post as any, user.id, client, "or_record"))) return;
 
   const { data: comment } = await sc
     .from("posts_comments").select("id, post_id").eq("id", commentId).is("deleted_at", null).maybeSingle();
   if (!comment) { sendError(res, "not_found", "Comment not found"); return; }
   if ((comment as any).post_id !== postId) { sendError(res, "not_found", "Comment not found"); return; }
 
-  await sc.from("comment_likes").delete().eq("comment_id", commentId).eq("user_id", user.id);
+  { const { error: refused } = await sc.from("comment_likes").delete().eq("comment_id", commentId).eq("user_id", user.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
   const { count } = await sc
     .from("comment_likes").select("id", { count: "exact", head: true }).eq("comment_id", commentId);
@@ -3454,9 +3381,9 @@ router.get("/posts/:postId/comments/:commentId/replies", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (!(await checkEngagePermission(res, post as any, user.id, client, post.author_id === user.id ? "or_record" : "current"))) return;
 
   const { data: parent } = await sc.from("posts_comments").select("id, post_id").eq("id", commentId).is("deleted_at", null).maybeSingle();
   if (!parent || (parent as any).post_id !== postId) { sendError(res, "not_found", "Comment not found"); return; }
@@ -3542,8 +3469,18 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, comments_setting").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status, comments_setting").eq("id", postId).eq("status", "active").maybeSingle();
   if (postReadErr) { req.log.error({ err: postReadErr }, "reply create: post read failed"); sendError(res, "db_error", postReadErr.message); return; } if (!post) { sendError(res, "not_found", "Post not found"); return; } // census-media §47
+  const callerId = user.id;
+  const authorId = (post as any).author_id as string;
+
+  // Block check: fail-closed count query (avoids maybeSingle multi-row error)
+  if (callerId !== authorId) {
+    const blocked = isExcluded(await readPairExclusion(sc, callerId, authorId), authorId); // census-telegraph T220: the shared pair read
+    // TRUE for a block either way and for every failure — returned, thrown,
+    // non-list (a null head count with no error used to read as "no block").
+    if (blocked) { sendError(res, "blocked_user", "Cannot comment on this post"); return; }
+  }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
   // Verify parent comment belongs to the post and is a root comment (one-level depth guard).
@@ -3559,16 +3496,6 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
 
   // Enforce comments_setting (same rules as top-level comments)
   const commentsSetting = (post as any).comments_setting ?? "everyone";
-  const callerId = user.id;
-  const authorId = (post as any).author_id as string;
-
-  // Block check: fail-closed count query (avoids maybeSingle multi-row error)
-  if (callerId !== authorId) {
-    const blocked = isExcluded(await readPairExclusion(sc, callerId, authorId), authorId); // census-telegraph T220: the shared pair read
-    // TRUE for a block either way and for every failure — returned, thrown,
-    // non-list (a null head count with no error used to read as "no block").
-    if (blocked) { sendError(res, "blocked_user", "Cannot comment on this post"); return; }
-  }
 
   if (callerId !== authorId && commentsSetting !== "everyone") {
     if (commentsSetting === "disabled") { sendError(res, "comments_disabled", "Comments are disabled on this post"); return; }
@@ -3584,7 +3511,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     }
     if (commentsSetting === "trip_crew") {
       const tripId = (post as any).trip_id as string | null;
-      if (!tripId || !(await isAcceptedTripMember(client, tripId, callerId))) { sendError(res, "comments_limited", "Only trip crew can comment on this post"); return; }
+      if (!tripId || !(await isLiveTripMember(client, tripId, callerId))) { sendError(res, "comments_limited", "Only trip crew can comment on this post"); return; }
     }
     if (commentsSetting === "verified") {
       const { data: profile, error: verifiedErr } = await sc.from("profiles").select("verified").eq("id", callerId).maybeSingle();
@@ -3592,12 +3519,12 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     }
   }
 
-  const { data: reply, error: insertErr } = await sc
-    .from("posts_comments")
-    .insert({ post_id: postId, user_id: user.id, body, parent_comment_id: commentId })
-    .select("id, post_id, user_id, body, created_at, updated_at, parent_comment_id")
-    .single();
-  if (insertErr) { sendError(res, "db_error", insertErr.message); return; }
+  const { data: reply, error: insertErr, repeated } = await storeComment(sc,
+    { post_id: postId, user_id: user.id, body, parent_comment_id: commentId },
+    req.get("Idempotency-Key"),
+  );
+
+  if (insertErr) { sendError(res, "db_error", insertErr.message); return; } if (!reply) { sendError(res, "not_found", "Comment not found"); return; } // it was stored before, and deleted since
 
   const { data: profile } = await sc.from("profiles").select("id, handle, name, avatar_url").eq("id", user.id).single();
 
@@ -3605,7 +3532,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
   {
     const scTagging = getServiceClient();
     const replyBody = (reply as any).body as string;
-    if (scTagging && replyBody.trim().length > 0) {
+    if (scTagging && !repeated && replyBody.trim().length > 0) {
       try {
         const taggedIds = await processTagging({
           db: scTagging,
@@ -3675,7 +3602,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
 
   // The parent comment's author, and the post's author when that is someone
   // else, hear about the reply (socialActivityNotifier.ts).
-  void notifyCommentReplied(sc, { actorId: user.id, postId, postAuthorId: authorId, parentCommentId: commentId, replyId: (reply as any).id, body });
+  if (!repeated) void notifyCommentReplied(sc, { actorId: user.id, postId, postAuthorId: authorId, parentCommentId: commentId, replyId: (reply as any).id, body });
 });
 
 /* ===========================================================================
@@ -3798,7 +3725,7 @@ async function checkPostCommentsReadPermission(
   res: import("express").Response,
   post: { author_id: string; visibility: string; trip_id: string | null; post_status?: string | null; deleted_at?: string | null },
   userId: string,
-  userClient: SupabaseClient,
+  userClient: SupabaseClient, authorsPlace: "current" | "or_record" = "or_record", // what the author needs: the comments under their own post stay readable, sharing or writing there asks for "current"
 ): Promise<boolean> {
   const sc = getServiceClient();
   if (!sc || post.deleted_at != null || !(await filterCurrentPostAuthors(sc, userId, [post])).length) {
@@ -3806,7 +3733,7 @@ async function checkPostCommentsReadPermission(
     return false;
   }
   if (post.author_id === userId) {
-    return checkEngagePermission(res, post, userId, userClient);
+    return checkEngagePermission(res, post, userId, userClient, authorsPlace);
   }
   if (!isPostPublished(post)) {
     sendError(res, "not_found", "Post not found");
@@ -3814,7 +3741,7 @@ async function checkPostCommentsReadPermission(
   }
 
   const viewerIsTripMember = needsTripMembershipCheck(post, userId)
-    ? await isAcceptedTripMember(userClient, post.trip_id!, userId)
+    ? await isLiveTripMember(userClient, post.trip_id!, userId)
     : false;
   let viewerIsFollower = false;
   if (needsFollowerCheck(post, userId)) {
@@ -3841,7 +3768,7 @@ import { planPostMediaUploads, moderatedUploadKeys, uploadSummary, insertUploadR
 
 
 import { commentTypingStore, publishCommentTyping } from '../lib/commentTyping.js';
-import { readBlockExclusions } from '../lib/exclusionSet.js';
+import { readBlockExclusions } from '../lib/exclusionSet.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js';
 /** Typing hints share the post's current audience and expire without a stored activity history. */
 const handleCommentTyping = async (req: Request, res: Response) => {
   // Order by arrival, not by completion of asynchronous authorization reads.
@@ -3856,7 +3783,7 @@ const handleCommentTyping = async (req: Request, res: Response) => {
   if (error) return sendError(res, 'degraded_unavailable', 'Comment activity is unavailable');
   if (!post) return sendError(res, 'not_found', 'Post not found');
   if (post.author_id !== auth.user.id && isExcluded(await readPairExclusion(sc, auth.user.id, post.author_id), post.author_id)) return sendError(res, 'not_found', 'Post not found');
-  if (!(await checkPostCommentsReadPermission(res, post, auth.user.id, auth.client))) return;
+  if (!(await checkPostCommentsReadPermission(res, post, auth.user.id, auth.client, req.method === 'POST' ? "current" : "or_record"))) return;
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'POST') {
     if (typeof req.body?.typing !== 'boolean') return sendError(res, 'invalid_payload', 'typing must be a boolean');
@@ -3906,12 +3833,12 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
     return error || !Array.isArray(data) ? null : data.length > 0;
   }
   if (setting === 'circle') {
-    const { data, error } = await sc.from('circle_memberships').select('other_id').eq('user_id', post.author_id).eq('other_id', userId).maybeSingle();
+    const { data, error } = await withoutBlockedMembers(sc, { ownerId: post.author_id, memberId: userId }, sc.from('circle_memberships').select('other_id').eq('user_id', post.author_id).eq('other_id', userId).maybeSingle());
     return error ? null : Boolean(data);
   }
   if (setting === 'trip_crew') {
     if (!post.trip_id) return false;
-    try { return await isAcceptedTripMember(sc, post.trip_id, userId); } catch { return null; }
+    try { return await isLiveTripMember(sc, post.trip_id, userId); } catch { return null; }
   }
   if (setting === 'verified') {
     const { data, error } = await sc.from('profiles').select('verified').eq('id', userId).maybeSingle();
@@ -3919,3 +3846,81 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
   }
   return false;
 }
+
+import { LINKED_POST_SOURCE, checkPostMentions, enrichPostSpans, noteRetiringNames, noteUnsavedNames, savePostMentions, savedMentionReceipt } from './postEntityMentions.js';
+
+const LINKS_UNFINISHED_MESSAGE = 'Your post is saved, but its event and place links are not finished. Send it again.';
+const CAPTION_NOT_CHANGED_MESSAGE = 'We could not check the event and place links of this post. Nothing was changed. Please try again.';
+/** Others may see it, so whoever it mentions has been told, with the links as they were sent. */
+const isOut = (post: { post_status?: string | null; visibility?: string | null }) => (post.post_status ?? 'published') === 'published' && post.visibility !== 'private';
+
+/**
+ * A post that is not out yet, and of which neither the links nor their names could be
+ * stored, must not stay: when it goes out, "@harbor night" would be read as the person
+ * @harbor. One that has claimed an upload cannot be made twice, so it is finished when
+ * it is sent again (answerReplay).
+ */
+async function undoUnlinkedPost(sc: SupabaseClient, post: { id: string }, claimedUpload: boolean, req: Request, res: Response): Promise<void> {
+  const gone = claimedUpload ? false : !(await sc.from('posts').delete().eq('id', post.id)).error;
+  if (!gone) req.log.error({ postId: post.id, flag: 'post_without_its_links' }, 'post create: a post that is not out is stored without its links');
+  sendError(res, 'degraded_unavailable', gone ? 'We could not save the event and place links, so nothing was posted. Please try again.' : LINKS_UNFINISHED_MESSAGE);
+}
+
+import { isExactObjectPath } from "../lib/mediaUrl.js";
+
+import { readPostAccess, type AskedPost } from "../lib/postReadAccess.js";
+/** What hangs on a post opens for whom the post itself opens (lib/postReadAccess.ts). Answers and returns false otherwise. */
+async function opensAsThePost(res: any, post: AskedPost, userId: string): Promise<boolean> {
+  const read = await readPostAccess(getServiceClient(), userId, post);
+  if (read === "unreadable") sendError(res, "degraded_unavailable", "Could not check whether you can open this post. Please try again.");
+  if (read === "closed") sendError(res, "not_found", "Post not found");
+  return read === "open";
+}
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { choicesForRecommendations, keepRecommendations, liftLanguages, readUntilEnough, recommendedPost } from "../lib/recommendationChoices.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
+
+// What an author may do with a post that is not out: one that waits, or that they
+// canceled, goes out by their word; one under review does not.
+import { datePostedAgain, modeOfWaitingAgain, refusedWrite, returnPassportCopy, whyNotCancelled, whyNotOut, withdrawPassportCopy } from "../lib/authorRelease.js";
+
+import { leaveOut, leaveOutBoth, newestFirst, pageOf, readByIds, readByPairs, readFirstByIds, ROWS_PER_READ } from "../lib/idParts.js";
+
+/** A page of a feed. `cut`: it is short although the list goes on, because so much of what was looked at had to be left out. */
+interface ReadOn { data: any[] | null; error: any; cut?: boolean }
+const NOT_TO_THE_END = new Error("the page is short, but there are older posts that were not looked at");
+
+// ── A comment or reply that is sent again ────────────────────────────────────
+import { derivedUuid } from "../services/memory/memoryIdentity.js";
+
+/**
+ * Stores a comment or a reply once. The app sends an Idempotency-Key with what somebody wrote and keeps it until it hears
+ * that it was stored; the row's id follows from it, so the same words sent again meet the row they made before. That row is
+ * the answer (`repeated`: nobody is told a second time), or none is, when it was deleted since. Without a key, as from
+ * an older app, every request is a new comment.
+ */
+async function storeComment(sc: SupabaseClient, row: { post_id: string; user_id: string; body: string; parent_comment_id?: string }, key: string | undefined): Promise<{ data: any; error: { message: string } | null; repeated: boolean }> {
+  const columns = "id, post_id, user_id, body, created_at, updated_at, parent_comment_id";
+  const id = key && key.length <= 200 ? derivedUuid("post-comment-v1", JSON.stringify([row.user_id, row.post_id.toLowerCase(), row.parent_comment_id?.toLowerCase() ?? null, key, row.body])) : null;
+  const comment: Record<string, unknown> = { post_id: row.post_id, user_id: row.user_id, body: row.body };
+  if (row.parent_comment_id !== undefined) comment["parent_comment_id"] = row.parent_comment_id;
+  if (id) comment["id"] = id;
+  const made = await sc.from("posts_comments").insert(comment).select(columns).single();
+  if (!id || (made.error as { code?: string } | null)?.code !== "23505") return { data: made.data, error: made.error, repeated: false };
+  const stored = await sc.from("posts_comments").select(columns).eq("id", id).is("deleted_at", null).maybeSingle();
+  return { data: stored.data, error: stored.error, repeated: true };
+}
+
+/** Storage already holds a file with this name. */
+const nameTaken = (error: any): boolean => String(error?.statusCode) === "409" || error?.error === "Duplicate";
+
+/** Whether the file with this name is the one that was to be stored. An unreadable file is not. */
+async function holdsSameBytes(sc: any, path: string, bytes: Buffer): Promise<boolean> {
+  const { data, error } = await sc.storage.from(STORAGE_BUCKET).download(path);
+  return !error && Boolean(data) && bytes.equals(Buffer.from(await data.arrayBuffer()));
+}
+
+const FEED_UNFILTERED = "Feed privacy filter unavailable";
+
+/** The rows whose author's posts this person may read now, as when one post is opened: nobody banned or suspended. Null: that could not be read. */
+const readableNow = (sc: any, viewerId: string, rows: any[]): Promise<any[] | null> => filterCurrentPostAuthors(sc, viewerId, rows, { throwOnUnavailable: true }).catch(() => null);

@@ -110,6 +110,7 @@ async function main() {
   await run(configure, [`--prefix=${runtime}`, "--without-readline", "--without-icu", "--without-zlib"], "configure", timeouts.configure, source, environment, build);
   await run("make", [`-j${Math.max(1, Math.min(4, availableParallelism()))}`], "build", timeouts.build, source, environment, build);
   await run("make", ["install"], "install", timeouts.install, source, environment, build);
+  await run("make", ["-C", "contrib/btree_gist", "install"], "btree-gist", timeouts.install, source, environment, build);
   const binaryDirectory = join(runtime, "bin");
   inside(build, await realpath(binaryDirectory));
   for (const name of ["initdb", "pg_ctl", "psql", "postgres"]) {

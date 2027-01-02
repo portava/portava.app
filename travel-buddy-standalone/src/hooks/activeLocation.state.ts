@@ -150,6 +150,7 @@ export function buildGpsRevokedState(
   const isGpsSource =
     prev.source === 'gps_fresh' ||
     prev.source === 'gps_cached' ||
+    prev.source === 'last_known' ||
     prev.source === 'gps';
 
   if (!isGpsSource) {
@@ -159,7 +160,7 @@ export function buildGpsRevokedState(
       permissionStatus: permStatus,
       userMessage:
         permStatus === 'denied'
-          ? 'Location is off. You can still use Travel Buddy by choosing a city manually.'
+          ? 'Location is off. You can still use Rumazi by choosing a city manually.'
           : 'GPS timed out. Try again or choose city manually.',
     };
   }
@@ -172,9 +173,11 @@ export function buildGpsRevokedState(
     source: 'none',
     freshness: 'unavailable',
     coords: null,
+    coordsPrecision: null,
+    place: { ...prev.place, lat: null, lng: null },
     userMessage:
       permStatus === 'denied'
-        ? 'Location is off. You can still use Travel Buddy by choosing a city manually.'
+        ? 'Location is off. You can still use Rumazi by choosing a city manually.'
         : 'GPS timed out. Try again or choose city manually.',
   };
 }
@@ -304,15 +307,21 @@ export function savedPlaceFromApi(
  * wrote null into manual_city on EVERY save because its sanitiser never returned undefined. With the server now writing
  * only the fields a request sends (2026-10-22), a GPS fix that left the manual city in place would restore the old city
  * over the GPS one on the next launch.
+ *
+ * `askedAgoMs` is how long ago this phone asked for the position. A city that was picked on another phone since then stands.
  */
 export function buildGpsSavePayload(
   next: { source: string; place: unknown },
   gps: { lat: number | null; lng: number | null; accuracyMeters: number | null },
-): { source: string; permissionStatus: 'granted'; coords: { lat: number | null; lng: number | null; accuracyMeters: number | null }; place: unknown; manualCity: null; manualCountry: null } {
+  observedAt?: string, askedAgoMs?: number,
+): { source: string; permissionStatus: 'granted'; coords: { lat: number | null; lng: number | null; accuracyMeters: number | null; observedAt?: string; askedAgoMs?: number }; place: unknown; manualCity: null; manualCountry: null } {
   return {
     source: next.source,
     permissionStatus: 'granted',
-    coords: { lat: gps.lat, lng: gps.lng, accuracyMeters: gps.accuracyMeters },
+    coords: {
+      lat: gps.lat, lng: gps.lng, accuracyMeters: gps.accuracyMeters,
+      ...(observedAt ? { observedAt } : {}), ...(askedAgoMs != null && askedAgoMs >= 0 ? { askedAgoMs } : {}),
+    },
     place: next.place,
     manualCity: null,
     manualCountry: null,

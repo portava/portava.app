@@ -593,8 +593,8 @@ export interface OutcomeJudgement {
   servePoints: Array<{ servePoint: ServePointKey; metrics: Record<string, MetricJudgement> }>;
   notCovered: Array<{ id: string; spec: string; missingInput: string }>;
   rule: string;
+  comparisonCoverage: { comparable: number; requirements: number };
 }
-
 const INTENT_METRICS = ["useful_saves", "itinerary_additions"];
 const LOWER_IS_BETTER_MEASURED = new Set(["dismiss_rate"]);
 
@@ -656,6 +656,7 @@ export function judgeOutcomeImprovement(r: OutcomeReport): OutcomeJudgement {
   return {
     verdict,
     servePoints,
+    comparisonCoverage: comparisonCoverage(servePoints),
     notCovered: r.unmeasured.map((u) => ({ id: u.id, spec: u.spec, missingInput: u.missingInput })),
     rule: "D-W10-O-10: per serve point; both arms >= OUTCOME_MIN_SAMPLE_PER_ARM; |z| >= OUTCOME_Z_CRITICAL and relative change >= OUTCOME_MIN_RELATIVE_CHANGE on both funnel bounds; creator HHI by CREATOR_HHI_MIN_RELATIVE_CHANGE; improves iff an intent metric improves somewhere and nothing worsens anywhere",
   };
@@ -663,9 +664,9 @@ export function judgeOutcomeImprovement(r: OutcomeReport): OutcomeJudgement {
 
 /** Plain text for the judgement. */
 export function renderOutcomeJudgement(j: OutcomeJudgement): string {
-  const covered = 11 - j.notCovered.length;
+  const { comparable, requirements } = j.comparisonCoverage;
   const lines = [
-    `judgement: ${j.verdict} — over ${covered} of \`01\` §12's 11 items. This is evidence only about the database it was read from: over the harness it is controlled evidence, never production evidence.`,
+    `judgement: ${j.verdict} — ${comparable} of ${requirements} outcome requirements comparable in this window. This is evidence only about the database it was read from: over the harness it is controlled evidence, never production evidence.`,
     `rule: ${j.rule}`,
   ];
   for (const s of j.servePoints) {
@@ -675,4 +676,24 @@ export function renderOutcomeJudgement(j: OutcomeJudgement): string {
   lines.push("  not covered (no possible input):");
   for (const u of j.notCovered) lines.push(`    ${u.id}: ${u.missingInput}`);
   return lines.join("\n");
+}
+
+/** The spec groups regret, hide and report as one requirement. Its constituent
+ * rates must all be comparable at the same serve point to count that item. */
+function comparisonCoverage(points: OutcomeJudgement["servePoints"]): OutcomeJudgement["comparisonCoverage"] {
+  const requirements = new Map<string, string[]>();
+  for (const metric of OUTCOME_METRICS) {
+    const title = metric.spec.split(" — ")[0]!;
+    const ids = requirements.get(title) ?? [];
+    ids.push(metric.id);
+    requirements.set(title, ids);
+  }
+  let comparable = 0;
+  for (const ids of requirements.values()) {
+    if (points.some(point => ids.every(id => {
+      const result = point.metrics[id]?.result;
+      return result === "improves" || result === "worsens" || result === "no_difference";
+    }))) comparable++;
+  }
+  return { comparable, requirements: requirements.size };
 }

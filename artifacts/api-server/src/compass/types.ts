@@ -86,9 +86,9 @@ export interface CompassContext {
 export interface CompassProfile {
   userId: string;
   preferredCities: string[];
-  preferredLanguages: string[];
+  preferredLanguages: string[]; /** What the person speaks; preferredLanguages is what they want to read, once they chose it. */ spokenLanguages?: string[];
   budgetStyle: string | null;
-  travelStyles: string[];
+  travelStyles: string[]; /** As on the profile, which others may see. travelStyles adds the ones chosen for Compass only. */ profileTravelStyles?: string[];
   socialStyle: string | null;
   safetyPreference: 'standard' | 'cautious' | 'relaxed';
   visibilityPreference: 'public' | 'semi_private' | 'private';

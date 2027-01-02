@@ -166,3 +166,42 @@ export function withoutDismissed<T extends { id: string }>(
   if (dismissed.size === 0 || places.length === 0) return places;
   return places.filter((p) => !dismissed.has(p.id));
 }
+
+/**
+ * What the same person sent away in COMPASS: the second list of lasting dismissals.
+ *
+ * The menu on a card of For You is the one of Compass, also on a card that is a
+ * row of Discovery's own list. "Not interested", "Hide this" and "Already went"
+ * are kept there for good (compass/CompassFeedbackEngine.ts), in
+ * `compass_user_preferences.ignored_item_ids`; a reset of Compass empties the
+ * list, and the places are back with the next answer. "Not now" is kept
+ * elsewhere, for four hours, and is not asked for here: it is about the picks of
+ * this moment, and a tab that somebody opens is no pick.
+ *
+ * Only the lists ask for it. The ranking goes on reading Discovery's own list
+ * alone: Compass has lowered the weight of the category itself by then.
+ */
+export async function loadCompassDismissedIds(sc: any, userId: string | null | undefined): Promise<DismissedSet> {
+  if (!userId) return { ids: new Set(), degraded: false };
+  const unread: DismissedSet = { ids: new Set(), degraded: true };
+  if (!sc) return unread;
+  try {
+    const { data, error } = await sc.from("compass_user_preferences").select("ignored_item_ids").eq("user_id", userId).maybeSingle();
+    const ids: unknown = data?.ignored_item_ids ?? []; // no row yet: nothing was sent away
+    if (error || !Array.isArray(ids)) return unread;
+    return { ids: new Set(ids.filter((id): id is string => typeof id === "string" && id !== "")), degraded: false };
+  } catch {
+    return unread;
+  }
+}
+
+/**
+ * One place, several spellings: the lists say `db/<uuid>`, a pick of Compass
+ * `place:<uuid>`, the community list the bare uuid and the app `comm/<uuid>` for
+ * the same row; the map data says `node/<n>` and a seeded pick `osm:node/<n>`.
+ * Any other prefix stays, so a gem (`gem:<uuid>`) is never taken for a place.
+ * Which rows are one place is another question: lib/discoverySentAway.ts.
+ */
+export function placeKey(id: string): string {
+  return id.replace(/^(?:db\/|place:|comm\/|osm[:/])/i, "").toLowerCase();
+}

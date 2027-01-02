@@ -1,0 +1,27 @@
+{
+  "_about": "The migration files that share a number on purpose. check:migration-prefixes (src/scripts/checkMigrationPrefixes.ts) and the planner (scripts/src/apply-migrations.ts) both read this file, so there is one list. docs/migrations.md, section \"Prefix collisions\", gives the reasons in full.",
+  "_files": "Exactly these names, in filename order. With any other file under the same number both refuse.",
+  "_apply_together": "true: the planner may apply these files in one batch, in filename order. false: they are only excused on disk, and the planner still refuses them when both are pending.",
+  "shared": [
+    {
+      "files": ["2059_content_distribution_stats.sql", "2059_stamp_artwork_generation_source_placeholder.sql"],
+      "apply_together": false,
+      "why": "Both were verified as applied on 2026-08-09, before the ledger existed, so neither can be renumbered."
+    },
+    {
+      "files": ["2089_media_assets_ready_requires_dimensions.sql", "2089_revoke_post_media_public_read.sql"],
+      "apply_together": false,
+      "why": "Both were verified as applied on 2026-08-14, before the ledger existed, so neither can be renumbered."
+    },
+    {
+      "files": ["4075_discovery_shadow_event_retention.sql", "4075_distribution_stats_classify_enum.sql"],
+      "apply_together": true,
+      "why": "The first is PR 827's and recorded on shared CI. The second is the release's. Owner decision D2 of 2026-12-19 keeps both names. They touch different objects."
+    },
+    {
+      "files": ["4076_creator_booking_rate_publication.sql", "4076_place_contributor_stamp_tiers.sql"],
+      "apply_together": true,
+      "why": "The first is PR 827's and recorded on shared CI. The second is the release's. Owner decision D2 of 2026-12-19 keeps both names. They touch different objects."
+    }
+  ]
+}

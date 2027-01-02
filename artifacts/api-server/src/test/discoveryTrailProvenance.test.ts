@@ -648,14 +648,19 @@ describe("2026-10-17 (wave 4) — no Trail momentum while a protected zone is ac
   });
 
   it("TZ8. the admin trend evidence names WHY the reading is absent", async () => {
-    const r = await trailTrendEvidence(db(surging(NOW, { protected_zones: [ACTIVE_ZONE] })), T_A, NOW);
+    const assigned = (seed: Record<string, Row[]>) => ({
+      ...db(seed), rpc: async (name: string, args: { p_staff: string; p_trail: string }) => ({
+        data: name === "trail_admin_audit_assigned" && args.p_staff === USER && args.p_trail === T_A, error: null,
+      }),
+    });
+    const r = await trailTrendEvidence(assigned(surging(NOW, { protected_zones: [ACTIVE_ZONE] })), USER, T_A, NOW);
     assert.equal(r.ok, true);
     const v = (r as any).value;
     assert.equal(v.momentum, null);
     assert.equal(v.momentumUnread, true);
     assert.deepEqual(v.items, []);
     assert.equal(v.momentumWithheld, "protected_zone_filter_required");
-    const open = await trailTrendEvidence(db(surging(NOW)), T_A, NOW);
+    const open = await trailTrendEvidence(assigned(surging(NOW)), USER, T_A, NOW);
     assert.equal((open as any).value.momentumWithheld, undefined, "control: nothing withheld with no zone");
   });
 

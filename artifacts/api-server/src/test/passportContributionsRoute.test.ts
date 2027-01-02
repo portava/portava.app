@@ -67,6 +67,13 @@ function db() {
     // single row is only consulted on a viewer/target pair query.
     blocks: [{ blocker_id: MALLORY, blocked_id: ALICE }],
   });
+  const unsupported = client.rpc;
+  client.rpc = async (name: string, args: { p_subject: string }) => {
+    if (name !== "rab_passport_service_reviews") return unsupported(name);
+    assert.ok([ALICE, BOB].includes(args.p_subject));
+    return { data: { asBuddy: args.p_subject === ALICE ? 1 : 0, asTraveler: 0,
+      averageAsBuddy: args.p_subject === ALICE ? 5 : null, averageAsTraveler: null }, error: null };
+  };
   client.auth = {
     getUser: async (token: string) => {
       const id = TOKENS[token];
@@ -137,11 +144,13 @@ describe("GET /passport/:userId/contributions", () => {
   it("reads the ledger of the traveller in the PATH — with a positive control", async () => {
     const alice = await get(`/passport/${ALICE}/contributions`, { authorization: "Bearer bob-token" });
     assert.equal(alice.json.contributions.userId, ALICE);
+    assert.equal(alice.json.verifiedBuddyReviews.asBuddy, 1);
     assert.equal(alice.json.contributions.hiddenGems, 1, "Bob's two gems must not appear on Alice's card");
 
     // POSITIVE CONTROL — Bob's rows are real and reachable at his own path, so
     // the count above is the user filter and not an empty fixture.
     const bob = await get(`/passport/${BOB}/contributions`, { authorization: "Bearer bob-token" });
+    assert.equal(bob.json.verifiedBuddyReviews.asBuddy, 0);
     assert.equal(
       bob.json.contributions.hiddenGems,
       2,
@@ -160,6 +169,7 @@ describe("GET /passport/:userId/contributions", () => {
     assert.equal(r.status, 200);
     assert.equal(r.json.contributions, null);
     assert.equal(r.json.restricted, true);
+    assert.ok(!("verifiedBuddyReviews" in r.json));
 
     // POSITIVE CONTROL — the same path, an unblocked viewer, does get a summary.
     const ok = await get(`/passport/${ALICE}/contributions`, { authorization: "Bearer bob-token" });

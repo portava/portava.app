@@ -147,7 +147,7 @@ describe("bug D: root list is data, not hardcoded — runFrozenDirCheck takes N 
       write(root, "rootB/0001_b.sql", "b-content-MODIFIED");
       // rootC is entirely absent.
 
-      const roots = [
+      const roots: Parameters<typeof runFrozenDirCheck>[2] = [
         { relPath: "rootA", label: "A", files: { "0001_a.sql": sha256(join(root, "rootA/0001_a.sql")) } },
         { relPath: "rootB", label: "B", files: { "0001_b.sql": "not-the-real-hash" } },
         { relPath: "rootC", label: "C", files: { "0001_c.sql": "irrelevant" } },

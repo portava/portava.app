@@ -60,6 +60,9 @@ const NOT_A_GATE: Record<string, string> = {
   "routes/rentABuddy.ts":
     "WRITE side (the admin profile patch sets the column). The read side goes through " +
     "lib/travelerVerification.ts#loadTravelerIdentity, which applies the same rule.",
+  "services/telegraph/coalescedReads.ts":
+    "A list of select strings it may join. It sends resolveGateAges' own read once for a page of " +
+    "cards and hands the rows back as they came. It looks at no date and decides nothing.",
 };
 
 /**
@@ -253,7 +256,7 @@ describe("age-gate seam coverage — a new gate cannot read a date of birth arou
     // whole content of KNOWN_UNROUTED, and a revert of either has to fail
     // something louder than an entry quietly reappearing in a ledger.
     const WIRED = [
-      "routes/meetups.ts", "routes/requests.ts", "routes/events.ts",
+      "routes/meetups.ts", "lib/circleAge.ts" /* both routes that accept a circle invitation, once in routes/requests.ts only */, "routes/events.ts",
       "routes/mediaFeed.ts", "routes/discovery.ts", "routes/profile.ts",
       "services/media/MediaProjectionService.ts",
       "compass/CompassTools.ts", "compass/CompassSocialEngine.ts",

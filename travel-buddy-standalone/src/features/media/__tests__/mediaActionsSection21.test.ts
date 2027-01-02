@@ -388,9 +388,9 @@ test('rail: Telegraph share sends an object reference; Save Route / plan / invit
   assert.match(panels, /applyCompiledPlan\(plan, tripId, \(id, item\) => createPlanItem\(id, item, request.context\), request.current\)/);
   const share = read('components/ShareSheet.tsx');
   assert.match(share, /const reference = telegraphObject \?\?/);
-  assert.match(share, /if \(reference\) return shareObjectIntoThread\(threadId, reference\.objectType, reference\.objectId,/);
+  assert.match(share, /if \(reference\) return sendSharedReference\(threadId, reference, note \|\| null, opening\.attempts\)/); assert.match(read('features/telegraph/sharing/sendSharedCard.ts'), /sent = await shareObjectIntoThread\(threadId, objectType, objectId, note,/);
   assert.match(share, /const msgRes = await sendToChat\(threadId,/, 'a newly opened direct message uses the reference dispatcher');
-  assert.match(share, /const res = await sendToChat\(selectedId, thread\.isE2ee\)/, 'an existing thread uses the same dispatcher');
+  assert.match(share, /const res = await sendToChat\(selectedId, listedEncryption\(thread\), source\)/, 'an existing thread uses the same dispatcher');
 });
 
 test('services forward originMediaId to the endpoints that attribute it', () => {
@@ -453,7 +453,8 @@ test('MD120 the gem page states what verified visitors found — only when the s
   // The detail mapping carries it, and the page renders it.
   assert.match(read('services/hiddenGems.ts'), /visitOutcomes: normalizeGemVisitOutcomes\(r\.visitOutcomes\),/);
   const page = readFileSync(join(SRC, '..', 'app', 'gems', '[id].tsx'), 'utf8');
-  assert.match(page, /\{gemVisitOutcomeSentence\(gem\.visitOutcomes\) \? \(\s*<Text style=\{styles\.visitOutcome\}[^>]*>\{gemVisitOutcomeSentence\(gem\.visitOutcomes\)\}<\/Text>/);
+  assert.match(page, /\boutcome = gemVisitOutcomeSentence\(gem\.visitOutcomes\)[,;]/);
+  assert.match(page, /\{outcome \? <Section style=\{styles\.close\}><DetailRow icon=\{BadgeCheck\}><Text style=\{styles\.outcome\}[^>]*>\{outcome\}<\/Text><\/DetailRow><\/Section> : null\}/, 'the sentence, and nothing at all without one');
 });
 
 test('MD393 profile_open / place_open, MD376 gem_open, MD374 visual_opportunity_open are emitted where the viewer opens them', () => {

@@ -15,7 +15,7 @@
  *   gesture dismiss                             NONE of them
  *
  * This is the union of the best of each, so no sheet has to give anything up
- * to adopt it. `animationType="slide"` is kept rather than a hand-rolled
+ * to adopt it. The platform's own slide (a fade with reduced motion) is kept rather than a hand-rolled
  * Animated/PanResponder implementation: none of the four had gesture dismiss,
  * so building one here would be inventing behaviour under the banner of
  * extracting it. When a drag-to-dismiss is actually specced it belongs in this
@@ -36,11 +36,13 @@
  */
 import React from 'react';
 import {
-  Modal, View, Pressable, StyleSheet, type ViewStyle, type StyleProp,
-} from 'react-native';
+  View, StyleSheet, type ViewStyle, type StyleProp,
+} from 'react-native'; import { Modal, DraftDismiss } from './Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from './KeyboardSafeView.tsx';
-import { color, space, shadow } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { SheetHandle, sheetLook } from './SheetParts.tsx';
+import { useSheetMotion } from './useSheetMotion.ts';
 
 /**
  * Minimum touch target. 44pt is Apple's HIG floor and 48dp is Android's; 44 is
@@ -56,6 +58,8 @@ export interface PortavaSheetProps {
   /** iOS: runs after the native modal has fully dismissed. */
   onDismiss?: () => void;
   children: React.ReactNode;
+  /** See Modal: the sheet holds text that closing would lose, also while its field is not shown. */
+  dirty?: boolean;
   /** Grab handle at the top edge. Three of the four sheets had one. */
   showHandle?: boolean;
   /**
@@ -78,6 +82,7 @@ export function PortavaSheet({
   onClose,
   onDismiss,
   children,
+  dirty,
   showHandle = true,
   avoidKeyboard = false,
   maxHeightPercent = 80,
@@ -87,6 +92,7 @@ export function PortavaSheet({
   testID,
 }: PortavaSheetProps) {
   const insets = useSafeAreaInsets();
+  const motion = useSheetMotion();
 
   const sheet = (
     <View
@@ -94,12 +100,16 @@ export function PortavaSheet({
       accessible={false}
       accessibilityLabel={accessibilityLabel}
       style={[
-        s.sheet,
+        sheetLook.page,
+        sheetLook.pageAtFoot,
         { paddingBottom: insets.bottom + space.md, maxHeight: `${maxHeightPercent}%` },
+        !showHandle && { paddingTop: space.md },
+        // The wrapper lifts it with padding, and padding does not move an absolute box. What the keyboard leaves is little: all of it.
+        avoidKeyboard && { position: 'relative', maxHeight: undefined, flexShrink: 1 },
         style,
       ]}
     >
-      {showHandle && <View style={s.handle} accessibilityElementsHidden importantForAccessibility="no" />}
+      {showHandle && <SheetHandle />}
       {children}
     </View>
   );
@@ -107,51 +117,29 @@ export function PortavaSheet({
   return (
     <Modal
       visible={visible}
+      dirty={dirty}
       transparent
-      animationType="slide"
+      animationType={motion}
       onRequestClose={onClose}
       onDismiss={onDismiss}
       statusBarTranslucent
     >
-      <Pressable
-        style={s.backdrop}
+      <DraftDismiss
+        style={sheetLook.scrim}
         onPress={onClose}
         accessibilityRole="button"
         accessibilityLabel={closeAccessibilityLabel}
         testID={testID ? `${testID}-backdrop` : undefined}
       />
       {avoidKeyboard
-        ? <KeyboardSafeScrollView style={s.keyboardWrap}>{sheet}</KeyboardSafeScrollView>
+        ? <KeyboardSafeScrollView pointerEvents="box-none" style={[s.keyboardWrap, { paddingTop: insets.top }]}>{sheet}</KeyboardSafeScrollView>
         : sheet}
     </Modal>
   );
 }
 
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17,17,15,0.45)',
-  },
   keyboardWrap: { justifyContent: 'flex-end' },
-  sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: space.md,
-    ...shadow.card,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    marginBottom: space.sm,
-  },
 });
 
 export default PortavaSheet;

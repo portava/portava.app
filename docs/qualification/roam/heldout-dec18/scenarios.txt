@@ -1,0 +1,836 @@
+# Held-out Roam request-to-booking journeys, December 18. FROZEN before the first run.
+# Syntax is described in oracle.py. Offsets are seconds from the scenario epoch.
+# clock=real   runs the installed functions untouched on the server clock.
+# clock=ticks  runs a mechanical replica whose Roam functions read a settable clock.
+
+## H01 Three party shapes compete for seven places in arrival order
+outing O cap=7 host=hana
+ines request O 4
+jude request O 4
+kofi request O 3
+lena request O 1
+hana approve O ines 4
+hana approve O jude 4
+hana approve O kofi 3
+hana approve O lena 1
+lena withdraw O
+kofi withdraw O
+lena request O 3
+
+## H02 Host and two cohosts release the last four places at the same moment
+outing O cap=9 host=hana cohosts=ciro,cleo
+ines request O 5
+jude request O 4
+kofi request O 3
+lena request O 1
+hana approve O ines 5
+race
+  hana approve O jude 4
+  ciro approve O kofi 3
+  cleo approve O lena 1
+end
+ines withdraw O
+hana approve O jude 4
+ciro approve O kofi 3
+cleo approve O lena 1
+
+## H03 A whole party leaves while the next party is being approved
+outing O cap=6 host=hana cohosts=ciro
+ines request O 6
+jude request O 5
+hana approve O ines 6
+race
+  ines withdraw O
+  ciro approve O jude 5
+end
+ciro approve O jude 5
+jude withdraw O
+
+## H04 One traveler taps request twice with different keys
+outing O cap=8 host=hana
+race
+  ines request O 3 key=tapA
+  ines request O 3 key=tapB
+end
+kofi request O 5
+hana approve O kofi 5
+
+## H05 Four copies of one approval arrive together
+outing O cap=11 host=hana
+ines request O 7
+race
+  hana approve O ines 7 key=same
+  hana approve O ines 7 key=same
+  hana approve O ines 7 key=same
+  hana approve O ines 7 key=same
+end
+hana approve O ines 7 key=same
+ines withdraw O
+hana approve O ines 7 key=same
+
+## H06 Every reply in a booking is lost and retried
+outing O cap=5 host=hana
+ines request O 2 key=req lost
+ines receipt O req
+ines request O 2 key=req
+hana approve O ines 2 key=yes lost
+hana approve O ines 2 key=yes
+ines withdraw O key=bye lost
+ines withdraw O key=bye
+ines request O 2 key=req
+hana approve O ines 2 key=yes
+ines request O 4 key=again
+
+## H07 One key cannot carry two meanings
+outing O cap=10 host=hana
+ines request O 2 key=k
+ines request O 5 key=k expect=409
+ines waitlist O 2 key=k expect=409
+ines withdraw O key=k expect=409
+hana approve O ines 2 key=h
+hana approve O ines 3 key=h expect=409
+hana pause O key=h expect=409
+ines request O 2 key=k
+
+## H08 The same key is independent across outings and across travelers
+outing O cap=4 host=hana
+outing P cap=4 host=hugo
+ines request O 3 key=shared
+ines request P 2 key=shared
+jude request O 1 key=shared
+hana approve O ines 3 key=ok
+hugo approve P ines 2 key=ok
+hana approve O jude 1
+ines withdraw O key=out
+ines withdraw P key=out
+
+## H09 The host declines by pausing, then ends the outing with a request still open
+outing O cap=6 host=hana
+ines request O 2
+jude request O 3
+hana pause O
+hana approve O ines 2
+kofi request O 1
+hana open O
+hana approve O ines 2
+kofi request O 1
+hana end O
+hana approve O jude 3
+jude request O 3
+hana open O
+
+## H10 Cohost authority is withdrawn between two decisions
+outing O cap=6 host=hana cohosts=ciro
+ines request O 2
+jude request O 2
+ciro approve O ines 2 key=c1
+hana revoke_cohost O ciro
+ciro approve O jude 2 expect=403
+ciro approve O ines 2 key=c1 expect=403
+hana approve O jude 2
+
+## H11 Outsider sees nothing and a blocked guest loses access but not the seats
+outing O cap=6 host=hana
+omar read O expect=404
+omar request O 1 expect=404
+ines request O 2
+omar approve O ines 2 expect=404
+jude approve O ines 2 expect=403
+hana approve O ines 2
+! block hana ines
+ines read O expect=404
+ines request O 1 expect=404
+jude request O 4
+hana approve O jude 4
+! unblock hana ines
+ines read O
+ines withdraw O
+
+## H12 Membership of the shared moment lapses while a request is waiting
+outing O cap=5 host=hana
+ines request O 3
+! unmember ines
+hana approve O ines 3
+ines read O expect=404
+! member ines
+hana approve O ines 3
+
+## H13 Waitlisted trio waits for a large enough release
+outing O cap=6 host=hana
+ines request O 5
+jude request O 1
+hana approve O ines 5
+hana approve O jude 1
+kofi waitlist O 3
+lena waitlist O 2
+hana offer O kofi 3
+jude withdraw O
+hana offer O kofi 3
+ines withdraw O
+hana offer O kofi 3
+hana offer O lena 2
+kofi take_offer O 3
+lena withdraw O
+mona request O 1
+hana approve O mona 1
+
+## H14 The meeting moves twice under approved, pending and stale parties
+outing O cap=9 host=hana reconfirm=900
+ines request O 4
+jude request O 3
+hana approve O ines 4
+hana move O meet=5000
+kofi request O 1 cp=1
+kofi request O 3 cp=2
+hana approve O jude 3 cp=2
+hana approve O kofi 3 cp=2
+ines accept_move O cp=2
+hana move O meet=5100 cp=2
+ines accept_move O cp=2
+ines accept_move O cp=3
+jude accept_move O cp=3
+hana approve O jude 3 cp=3
+kofi withdraw O cp=3
+hana approve O jude 3 cp=3
+
+## H15 The party changes size while the host is deciding
+outing O cap=8 host=hana
+ines request O 2
+jude request O 3
+hana approve O jude 3
+ines resize O 2 5
+ines resize O 2 1
+hana approve O ines 2
+ines resize O 5 6
+ines resize O 5 9
+hana approve O ines 5
+ines resize O 5 1
+ines withdraw O
+
+## H16 Four named travelers book one stop together
+outing O cap=6 host=hana place=pier
+trip T owner=ada members=ben,cal,dee,eve
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal,dee
+omar read_link L expect=404
+eve read_link L expect=404
+ada consent L
+ben consent L
+ada submit L
+cal consent L
+dee consent L
+ben submit L expect=403
+ada submit L
+ada submit L
+hana approve O L 4
+ben withdraw_link L
+ada withdraw O req=L key=w
+ada withdraw O req=L key=w
+
+## H17 A named party waits behind another group for enough places
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben,cal
+trip U owner=kit members=lou,moe
+stop S trip=T by=ada covers=O
+stop V trip=U by=kit covers=O
+ada propose L S O ada,ben,cal
+kit propose M V O kit,lou,moe
+ada consent L
+ben consent L
+cal consent L
+kit consent M
+lou consent M
+moe consent M
+ada submit L
+kit submit M
+hana approve O L 3
+hana approve O M 3
+ada withdraw O req=L
+hana approve O M 3
+
+## H18 A traveler leaves the trip after agreeing and later returns
+outing O cap=7 host=hana place=pier
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+! tripleave T cal
+ada submit L
+cal read_link L expect=404
+! tripjoin T cal
+ada submit L
+cal consent L
+ada submit L
+hana approve O L 3
+
+## H19 A traveler is removed from the trip after the host approved everyone
+outing O cap=7 host=hana place=pier
+outing P cap=3 host=hugo place=mill start=20000 end=23000 req=18000 dec=19000 meet=21000
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+stop R trip=T by=ada covers=P
+ada propose L S O ada,ben,cal
+ada propose M R P ada,ben
+ada consent L
+ben consent L
+cal consent L
+ada consent M
+ben consent M
+ada submit L
+ada submit M
+hana approve O L 3
+hugo approve P M 2
+! tripleave T cal
+! tripjoin T cal
+cal consent L
+! tripleave T cal
+ada withdraw O req=L
+
+## H20 Consent is withdrawn before and after the host decides
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada submit L
+ben revoke L
+hana approve O L 3
+ben consent L
+hana approve O L 3
+cal revoke L
+cal consent L
+ada withdraw O req=L
+
+## H21 A replacement with only one traveler in common needs its own consent
+outing O cap=4 host=hana place=pier
+outing P cap=4 host=hugo place=mill start=4200 end=8000 req=3600 dec=4000 meet=5000
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+stop R trip=T by=ada covers=P
+ada propose L S O ada,ben
+ada propose M R P ada,cal
+ada consent L
+ben consent L
+ada consent M
+cal consent M
+ada submit L
+hana approve O L 2
+ada submit M
+ada withdraw O req=L
+ada submit M
+ada propose N R P ada,cal
+ada submit N
+ada consent N
+ada submit N
+cal consent N
+ada submit N
+hugo approve P N 2
+
+## H22 Two groups on one trip with nobody in common do not disturb each other
+outing O cap=3 host=hana place=pier
+outing P cap=3 host=hugo place=mill
+trip T owner=ada members=ben,cal,dee
+stop S trip=T by=ada covers=O
+stop R trip=T by=cal covers=P
+ada propose L S O ada,ben
+cal propose M R P cal,dee
+ada consent L
+ben consent L
+cal consent M
+dee consent M
+ada submit L
+hana approve O L 2
+ada withdraw O req=L
+cal submit M
+hugo approve P M 2
+
+## H23 The draft party grows, shrinks and is finally booked
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben,cal,dee
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+ada replace M L ada,cal,dee
+ben read_link M expect=404
+ada submit L
+ada submit M
+ada consent M
+cal consent M
+dee consent M
+ada replace N M ada,dee
+ada submit N
+ada consent N
+dee consent N
+ada submit N
+hana approve O N 2
+
+## H24 Only the booker may change a draft and never after submission
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ben replace M L ben,cal
+omar replace M L ada,cal
+ada consent L
+ben consent L
+ada submit L
+ada replace M L ada,cal
+hana approve O L 2
+ada replace M L ada,cal
+
+## H25 A private booking by one traveler holds back the whole party
+outing O cap=6 host=hana place=pier
+outing Q cap=2 host=hugo start=4800 end=9000 req=4000 dec=4700 meet=5200
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ben request Q 1
+hugo approve Q ben 1
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada submit L
+ben withdraw Q
+ada submit L
+hana approve O L 3
+cal request Q 1
+
+## H26 Back-to-back outings fit and a one minute overlap does not
+outing O cap=3 host=hana place=pier start=3600 end=7200
+outing P cap=3 host=hugo place=mill start=7200 end=10800 req=6000 dec=7000 meet=9000
+outing Q cap=3 host=hana place=quay start=10740 end=14000 req=9000 dec=10000 meet=12000
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+stop R trip=T by=ada covers=P
+stop V trip=T by=ada covers=Q
+ada propose L S O ada,ben
+ada propose M R P ada,ben
+ada propose N V Q ada,ben
+ada consent L
+ben consent L
+ada consent M
+ben consent M
+ada consent N
+ben consent N
+ada submit L
+ada submit M
+ada submit N
+hana approve O L 2
+hugo approve P M 2
+
+## H27 Late evening in Berlin crosses midnight and the spring clock change
+outing O cap=3 host=hana place=pier zone=Europe/Berlin start=2027-03-27T22:30:00+01:00 end=2027-03-28T01:30:00+01:00 req=2027-03-27T21:00:00+01:00 dec=2027-03-27T22:00:00+01:00 meet=2027-03-27T23:00:00+01:00
+outing P cap=3 host=hugo place=mill zone=Europe/Berlin start=2027-03-28T03:15:00+02:00 end=2027-03-28T05:00:00+02:00 req=2027-03-28T00:30:00+01:00 dec=2027-03-28T01:00:00+01:00 meet=2027-03-28T03:45:00+02:00
+outing Q cap=3 host=hana place=quay zone=Asia/Kolkata start=2027-03-28T05:00:00+05:30 end=2027-03-28T06:30:00+05:30 req=2027-03-28T03:00:00+05:30 dec=2027-03-28T04:00:00+05:30 meet=2027-03-28T05:30:00+05:30
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+stop R trip=T by=ada covers=P
+stop V trip=T by=ada covers=Q
+ada propose L S O ada,ben
+ada propose M R P ada,ben
+ada propose N V Q ada,ben
+ada consent L
+ben consent L
+ada consent M
+ben consent M
+ada consent N
+ben consent N
+ada submit L
+ada submit M
+ada submit N
+hana approve O L 2
+hugo approve P M 2
+
+## H28 The same local evening either side of the date line is two different days
+outing O cap=3 host=hana place=pier zone=Pacific/Kiritimati start=2027-01-09T19:00:00+14:00 end=2027-01-09T21:00:00+14:00 req=2027-01-09T17:00:00+14:00 dec=2027-01-09T18:00:00+14:00 meet=2027-01-09T19:30:00+14:00
+outing P cap=3 host=hugo place=mill zone=Pacific/Honolulu start=2027-01-09T19:00:00-10:00 end=2027-01-09T21:00:00-10:00 req=2027-01-09T17:00:00-10:00 dec=2027-01-09T18:00:00-10:00 meet=2027-01-09T19:30:00-10:00
+outing Q cap=3 host=hana place=quay zone=Pacific/Honolulu start=2027-01-08T20:00:00-10:00 end=2027-01-08T22:00:00-10:00 req=2027-01-08T17:00:00-10:00 dec=2027-01-08T18:00:00-10:00 meet=2027-01-08T21:00:00-10:00
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+stop R trip=T by=ada covers=P
+stop V trip=T by=ada covers=Q
+ada propose L S O ada,ben
+ada propose M R P ada,ben
+ada propose N V Q ada,ben
+ada consent L
+ben consent L
+ada consent M
+ben consent M
+ada consent N
+ben consent N
+ada submit L
+ada submit M
+ada submit N
+
+## H29 The host moves a booked group and every traveler must agree again
+outing O cap=5 host=hana place=pier reconfirm=900
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada submit L
+hana approve O L 3
+hana move O meet=5000
+ada accept_move O req=L cp=2
+ada consent L cp=2
+ben consent L cp=1
+ben consent L cp=2
+ada accept_move O req=L cp=2
+cal consent L cp=2
+ada accept_move O req=L cp=2
+
+## H30 The stop itself is edited after the booking
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+ada submit L
+hana approve O L 2
+! bump S
+ben read_link L expect=404
+ada withdraw O req=L
+
+## H31 The coordinator sends one request however often it is asked
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben,cal coord=max@7200
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada dispatch L
+ada consent L
+ben consent L
+cal consent L
+ben dispatch L
+ada dispatch L
+ada dispatch L
+max worker
+max worker
+hana approve O L 3
+ada withdraw O req=L
+max worker
+
+## H32 Consent disappears while the dispatch is still queued
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben,cal coord=max@7200
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada dispatch L
+cal revoke L
+cal consent L
+max worker
+ada dispatch L
+max worker
+hana approve O L 3
+
+## H33 Two trips are dispatched and two workers start together
+outing O cap=3 host=hana place=pier
+outing P cap=4 host=hugo place=mill
+trip T owner=ada members=ben coord=max@7200
+trip U owner=kit members=lou,moe coord=max@7200
+stop S trip=T by=ada covers=O
+stop V trip=U by=kit covers=P
+ada propose L S O ada,ben
+kit propose M V P kit,lou,moe
+ada consent L
+ben consent L
+kit consent M
+lou consent M
+moe consent M
+ada dispatch L
+kit dispatch M
+race
+  max worker
+  max worker
+end
+max worker
+max worker
+hana approve O L 2
+hugo approve P M 3
+
+## H34 Triple submission of one group request
+outing O cap=6 host=hana place=pier
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+race
+  ada submit L
+  ada submit L
+  ada submit L
+end
+hana approve O L 3
+ada withdraw O req=L
+
+## H35 Two bookers claim the same traveler for the same hours
+outing O cap=4 host=hana place=pier
+outing P cap=4 host=hugo place=mill start=5400 end=9000 req=5000 dec=5300 meet=6000
+trip T owner=ada members=kim
+trip U owner=lou members=kim
+stop S trip=T by=ada covers=O
+stop V trip=U by=lou covers=P
+ada propose L S O ada,kim
+lou propose M V P lou,kim
+ada consent L
+kim consent L
+lou consent M
+kim consent M
+race
+  ada submit L
+  lou submit M
+end
+ada submit L
+lou submit M
+
+## H36 A traveler changes their mind at the moment of submission
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+race mayrefuse
+  ben revoke L
+  ada submit L
+end
+hana approve O L 2
+ben consent L
+ada submit L
+hana approve O L 2
+
+## H37 Someone outside the trip tries every entrance
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben coord=max@7200
+stop S trip=T by=ada covers=O
+omar propose X S O omar
+omar propose Y S O ada,ben
+ada propose Z S O ada,omar
+ada propose L S O ada,ben
+omar consent L
+omar submit L
+omar dispatch L
+omar revoke L
+ada consent L
+ben consent L
+ada submit L
+omar withdraw O req=L
+omar accept_move O req=L
+
+## H38 An approval queued behind another host action outlives the decision cutoff
+outing O cap=5 host=hana req=5 dec=7
+ines request O 2
+jude request O 3
+hana approve O jude 3
+queued 7.2
+  hana approve O ines 2
+end
+
+## H39 Accepting a held place queued past the hold
+outing O cap=3 host=hana hold=4
+ines request O 3
+hana approve O ines 3
+jude waitlist O 2
+ines withdraw O
+hana offer O jude 2
+queued 8
+  jude take_offer O 2
+end
+kofi request O 3
+hana approve O kofi 3
+
+## T01 A held place is accepted one millisecond early and refused at the tick
+clock ticks
+outing O cap=4 host=hana hold=240
+outing P cap=4 host=hugo hold=240
+ines waitlist O 4
+jude waitlist P 4
+hana offer O ines 4
+hugo offer P jude 4
+at 239.999
+ines take_offer O 4
+at 240
+jude take_offer P 4
+
+## T02 A long hold is cut short by the decision deadline
+clock ticks
+outing O cap=3 host=hana hold=9000 req=500 dec=800
+outing P cap=3 host=hugo hold=9000 req=500 dec=800
+ines waitlist O 2
+jude waitlist P 2
+at 400
+hana offer O ines 2
+hugo offer P jude 2
+at 799.999
+jude take_offer P 2
+at 800
+ines take_offer O 2
+
+## T03 Reconfirmation ends at the tick and the places pass to a waiting party
+clock ticks
+outing O cap=5 host=hana reconfirm=300
+outing P cap=5 host=hugo reconfirm=300
+ines request O 4
+ines request P 4
+jude request O 3
+hana approve O ines 4
+hugo approve P ines 4
+at 100
+hana move O meet=5000
+hugo move P meet=5000
+jude accept_move O cp=2
+at 399.999
+ines accept_move P cp=2
+hana approve O jude 3 cp=2
+at 400
+hana approve O jude 3 cp=2
+ines accept_move O cp=2
+
+## T04 Requests close before approvals do
+clock ticks
+outing O cap=6 host=hana req=1000 dec=1500
+at 999.999
+ines request O 2
+jude request O 1
+at 1000
+kofi request O 1
+at 1499.999
+hana approve O ines 2
+at 1500
+hana approve O jude 1
+
+## T05 Start and check-in respect their exact edges
+clock ticks
+outing O cap=6 host=hana start=3600 end=7200 meet=4200
+ines request O 2
+jude request O 3
+hana approve O ines 2
+hana approve O jude 3
+at 3599.999
+hana start O
+ines checkin O
+at 3600
+ines checkin O
+hana start O
+at 4199.999
+ines checkin O
+at 4200
+jude checkin O
+hana end O
+
+## T06 A start without late admission closes the door on waiting requests
+clock ticks
+outing O cap=6 host=hana late=0 start=1800 end=7200 req=5000 dec=5500 meet=6000
+outing P cap=6 host=hugo late=1 start=1800 end=7200 req=5000 dec=5500 meet=6000
+ines request O 2
+ines request P 2
+at 1800
+hana approve O ines 2
+jude request O 1
+jude request P 1
+hana start O
+hugo start P
+hana approve O jude 1
+kofi request O 1
+hugo approve P jude 1
+kofi request P 1
+
+## T07 A coordinator grant ends between one tick and the next
+clock ticks
+outing O cap=4 host=hana place=pier
+outing P cap=4 host=hugo place=mill
+trip T owner=ada members=ben coord=max@600
+trip U owner=kit members=lou coord=max@600
+stop S trip=T by=ada covers=O
+stop V trip=U by=kit covers=P
+ada propose L S O ada,ben
+kit propose M V P kit,lou
+ada consent L
+ben consent L
+kit consent M
+lou consent M
+ada dispatch L
+at 599.999
+max worker
+kit dispatch M
+at 600
+max worker
+
+## T08 A worker dies after the request commits and its successor has no grant
+clock ticks
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben,cal coord=max@900
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada dispatch L
+max worker killed
+at 901
+max worker
+max worker
+hana approve O L 3
+
+## T09 A worker dies before reserving and the next one finishes the job
+clock ticks
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben coord=max@7200
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+ada dispatch L
+max worker killed_early
+at 900
+max worker
+max worker
+hana approve O L 2
+
+## T10 A booked outing leaves the calendar when it is over
+clock ticks
+outing O cap=4 host=hana place=pier start=3600 end=7200
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+ada submit L
+hana approve O L 2
+at 7199.999
+at 7200
+
+## T11 Two nights in a row around local midnight keep their own seats
+clock ticks
+epoch 2027-10-30T21:00:00Z
+outing O cap=4 host=hana place=pier zone=Europe/Lisbon start=2027-10-31T00:30:00+01:00 end=2027-10-31T01:30:00+01:00 req=2027-10-31T00:00:00+01:00 dec=2027-10-31T00:15:00+01:00 meet=2027-10-31T01:00:00+01:00
+outing P cap=4 host=hugo place=mill zone=Europe/Lisbon start=2027-10-31T01:30:00+00:00 end=2027-10-31T02:30:00+00:00 req=2027-10-31T01:00:00+00:00 dec=2027-10-31T01:15:00+00:00 meet=2027-10-31T02:00:00+00:00
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+stop R trip=T by=ada covers=P
+ada propose L S O ada,ben
+ada propose M R P ada,ben
+ada consent L
+ben consent L
+ada consent M
+ben consent M
+at 7199.999
+ada submit L
+at 8099.999
+hana approve O L 2
+at 8100
+ada submit M
+at 15299.999
+hugo approve P M 2
+ada withdraw P req=M

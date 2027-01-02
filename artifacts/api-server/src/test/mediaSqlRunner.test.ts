@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isRunning } from "./helpers/isRunning.js";
 
 const apiRoot = fileURLToPath(new URL("../../", import.meta.url));
 const files = [
@@ -86,8 +87,13 @@ async function invoke(options: FixtureOptions = {}) {
         ? `${binding}\n${binding}` : binding.replace("data: { file }", 'data: { file: "synthetic" }'));
     }
     if (options.shortWatchdog || options.rawPipeOutput) assert.ok(sourceRunner.includes("const runTimeoutMs = 180_000;"));
+    const watchdog = "const timer = setTimeout(() => stop(`Whole-run timeout exceeded ${runTimeoutMs}ms`), runTimeoutMs);";
+    if (options.rawPipeOutput) assert.ok(sourceRunner.includes(watchdog));
+    // The 1.6 s count from the moment the stuck test exists: starting Node for it can take longer than that by itself.
+    const watchdogOnceStuck = `let timer; const stuck = setInterval(() => { if (!statSync(${JSON.stringify(descendantFile)}, { throwIfNoEntry: false })) return;
+      clearInterval(stuck); ${watchdog.replace("const timer", "timer")} }, 10); stuck.unref();`;
     await writeFile(join(directory, "scripts/run-media-sql-tests.mjs"), options.rawPipeOutput
-      ? sourceRunner.replace("const runTimeoutMs = 180_000;", "const runTimeoutMs = 1600;")
+      ? sourceRunner.replace("const runTimeoutMs = 180_000;", "const runTimeoutMs = 1600;").replace(watchdog, () => watchdogOnceStuck)
       : options.shortWatchdog ? sourceRunner.replace("const runTimeoutMs = 180_000;", "const runTimeoutMs = 500;") : sourceRunner);
     const reporterPath = join(directory, "scripts/run-memory-sql-tests.mjs");
     if (options.summaryMutation) {
@@ -176,12 +182,8 @@ async function invoke(options: FixtureOptions = {}) {
     if (options.ownedDescendant) {
       const pid = Number(await readFile(descendantFile, "utf8"));
       assert.ok(Number.isInteger(pid) && pid > 1);
-      const running = () => {
-        try { process.kill(pid, 0); return true; }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return false; throw error; }
-      };
-      for (let attempt = 0; attempt < 100 && running(); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 10));
-      assert.equal(running(), false, "output limit must terminate the owned descendant, not only the reporter");
+      for (let attempt = 0; attempt < 100 && isRunning(pid); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(isRunning(pid), false, "output limit must terminate the owned descendant, not only the reporter");
     }
     return { status: result.status, output: result.stdout + result.stderr };
   } finally {

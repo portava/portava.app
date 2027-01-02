@@ -41,13 +41,14 @@
  * dropped rather than painted over the newer one.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
 import { telegraphRealtime, type TelegraphEvent } from '../../../services/telegraphRealtimeService.ts';
+import { useSocialVersion } from '../../../hooks/useSocialVersion.ts';
 import { broadcastUnreadCounts } from '../../../hooks/useMessaging.ts';
-import { fetchReceipts, markSeen, markDelivered, type MessageReceipt } from './lifecycleApi.ts'; import { publishReaderFaces } from './readerFaces.ts'; // T295: the chips' faces come with the receipt
+import { fetchReceipts, markSeen, markDelivered, type MessageReceipt } from './lifecycleApi.ts'; import { readerFacesFor, receiptPage } from './readerFaces.ts'; // T295: the chips' faces come with the receipt
 import {
   deliveryFromPayload,
   isServerMessageId,
@@ -83,6 +84,7 @@ export interface ThreadReadState {
   receiptFor: (m: ReadStateMessage) => MessageReceipt | null;
   /** Who has read one of the caller's messages, for the reader chips. */
   readersFor: (m: ReadStateMessage) => string[];
+  readerFaces: ReadonlyMap<string, string>;
   receiptsState: ReceiptsState;
   refreshReceipts: () => void;
 }
@@ -95,6 +97,7 @@ export function useThreadReadState(args: {
   threadId: string | null | undefined;
   messages: readonly ReadStateMessage[];
   viewerId: string | null | undefined;
+  sessionRevision?: number;
   /** Only IDs reported viewable by the list; absence is not evidence of seeing. */
   visibleMessageIds?: readonly string[];
 }): ThreadReadState {
@@ -115,21 +118,20 @@ export function useThreadReadState(args: {
   }, []);
   const looking = focused && foreground;
 
+  const social = useSocialVersion();
+  const identity = JSON.stringify([viewerId, threadId, args.sessionRevision, social]);
   // Delivery is acknowledged after receipt of a concrete sequenced message.
   // Visibility still controls SEEN separately. Older servers expose no sequence.
   const deliveryThreshold = useMemo(() => seenThreshold(messages.filter(m => m.deliveryAcknowledgementRequired === true && Number.isSafeInteger(m.sequence))), [messages]);
   useEffect(() => {
     if (!threadId || !viewerId || !deliveryThreshold) return;
     void markDelivered(threadId, deliveryThreshold);
-  }, [threadId, viewerId, deliveryThreshold]);
+  }, [threadId, viewerId, deliveryThreshold, args.sessionRevision]);
 
   // ── SEEN ──────────────────────────────────────────────────────────────────
   const threshold = useMemo(() => { const visible = new Set(visibleMessageIds); return seenThreshold(messages.filter(message => visible.has(message.id))); }, [messages, visibleMessageIds]);
-  const identity = `${viewerId ?? ""}:${threadId ?? ""}`;
-  const currentIdentity = useRef(identity); currentIdentity.current = identity;
-  const scope = useRef({ identity, active: true });
-  if (scope.current.identity !== identity) scope.current = { identity, active: true };
-  useEffect(() => { scope.current.active = true; return () => { scope.current.active = false; }; }, []);
+  const scope = useMemo(() => ({ active: false }), [identity]);
+  useLayoutEffect(() => { scope.active = true; return () => { scope.active = false; }; }, [scope]);
   const marked = useRef<{ threadId: string; id: string } | null>(null);
   const failed = useRef<{ threadId: string; id: string } | null>(null);
   const marking = useRef<symbol | null>(null);
@@ -145,11 +147,9 @@ export function useThreadReadState(args: {
     const same = (r: { threadId: string; id: string } | null) => r?.threadId === threadId && r.id === threshold;
     if (same(marked.current) || same(failed.current)) return;
     const mark = Symbol(); marking.current = mark;
-    const requestScope = scope.current;
     const target = { threadId, id: threshold };
-    const requestIdentity = currentIdentity.current;
     void markSeen(threadId, threshold).then((r) => {
-      if (requestScope !== scope.current || !requestScope.active || requestIdentity !== currentIdentity.current) return;
+      if (!scope.active || marking.current !== mark) return;
       if (marking.current === mark) marking.current = null;
       if (r.ok) {
         marked.current = target;
@@ -162,7 +162,7 @@ export function useThreadReadState(args: {
       // A newer message may have been rendered while this was in flight.
       setMarkTick((n) => n + 1);
     });
-  }, [threadId, viewerId, threshold, looking, markTick]);
+  }, [threadId, viewerId, threshold, looking, markTick, scope]);
 
   // ── RECEIPTS ──────────────────────────────────────────────────────────────
   const ownIds = useMemo(() => {
@@ -178,71 +178,78 @@ export function useThreadReadState(args: {
   const idsKey = ownIds.join(',');
   const ownIdSet = useMemo(() => new Set(ownIds), [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [receipts, setReceipts] = useState<Map<string, MessageReceipt>>(() => new Map());
-  const [receiptsState, setReceiptsState] = useState<ReceiptsState>('idle');
-  const [receiptOwner, setReceiptOwner] = useState(identity);
-  const [deliveries, setDeliveries] = useState<Map<string, DeliveryObservation>>(() => new Map());
-  const generation = useRef(0);
-  const latest = useRef({ threadId, ownIds, messages });
-  latest.current = { threadId, ownIds, messages };
-
-  // A different conversation starts from nothing, and anything in flight for
-  // the previous one is fenced off.
-  useEffect(() => {
-    generation.current += 1;
-    setReceiptOwner(identity);
-    setReceipts(new Map());
-    setDeliveries(new Map());
-    setReceiptsState('idle');
-  }, [threadId, viewerId]);
+  // Use object identity so A → B → A cannot restore an older A response.
+  const page = useMemo(() => ({ scope, ownIdSet, active: false, generation: 0 }), [scope, ownIdSet]);
+  useLayoutEffect(() => {
+    page.active = true;
+    return () => { page.active = false; page.generation++; };
+  }, [page]);
+  const empty = useMemo(() => ({
+    page, receipts: new Map<string, MessageReceipt>(), readerFaces: readerFacesFor([]),
+    deliveries: new Map<string, DeliveryObservation>(), receiptsState: 'idle' as ReceiptsState,
+  }), [page]);
+  const [saved, save] = useState(empty);
+  const { receipts, readerFaces, deliveries, receiptsState } = saved.page === page ? saved : empty;
 
   const refreshReceipts = useCallback(() => {
-    const { threadId: tid, ownIds: ids } = latest.current;
-    if (!tid || ids.length === 0) return;
-    const gen = ++generation.current;
-    const requestIdentity = currentIdentity.current;
-    const requestScope = scope.current;
-    setReceiptsState((s) => (s === 'idle' ? 'loading' : s));
-    void fetchReceipts(tid, ids).then((r) => {
-      if (gen !== generation.current || requestIdentity !== currentIdentity.current || requestScope !== scope.current || !requestScope.active) return; // superseded, or the thread changed
-      if (r.ok) {
-        setReceipts(new Map((r.data.receipts ?? []).map((x) => [x.messageId, x]))); publishReaderFaces(r.data.readerFaces);
-        setReceiptsState('ready');
+    if (!page.active || !threadId || !viewerId || !ownIdSet.size) return;
+    const gen = ++page.generation;
+    save(prev => prev.page === page && prev.receiptsState !== 'idle' ? prev : { ...empty, receiptsState: 'loading' });
+    void fetchReceipts(threadId, [...ownIdSet]).then(r => {
+      if (!page.active || gen !== page.generation) return;
+      const rows = r.ok && r.data?.threadId === threadId ? receiptPage(r.data.receipts, ownIdSet, viewerId) : null;
+      if (r.ok && rows) {
+        const faces = readerFacesFor(rows.values(), r.data.readerFacesDegraded ? undefined : r.data.readerFaces);
+        save(prev => ({ ...(prev.page === page ? prev : empty), receipts: rows, readerFaces: faces, receiptsState: 'ready' }));
+      } else if (!r.ok && ['network', 'db_error', '500', '502', '503', '504'].includes(r.error)) {
+        // A transient outage leaves the proven count, never a list of identities or a stale Unsend.
+        save(prev => {
+          const seen = new Map<string, MessageReceipt>();
+          if (prev.page === page) for (const [id, row] of prev.receipts) {
+            if (row.status === 'SEEN') seen.set(id, { ...row, seenByUserIds: [] });
+          }
+          return { ...empty, receipts: seen, receiptsState: 'unavailable' };
+        });
       } else {
-        // Keep what was read: a SEEN receipt cannot become untrue (the marker
-        // only moves forward). The STATE says the rest is unknown.
-        setReceiptsState('unavailable');
+        save({ ...empty, receiptsState: 'unavailable' });
       }
     });
-  }, []);
+  }, [page, threadId, viewerId, ownIdSet, empty]);
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduleRefresh = useCallback((delay = RECEIPTS_REFRESH_DEBOUNCE_MS) => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { timer.current = null; refreshReceipts(); }, delay);
   }, [refreshReceipts]);
-  useEffect(() => () => { generation.current += 1; if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, [page]);
 
-  // A new message of the caller's accepted (or the first load): read again.
+  // Coalesce initial focus and load, then refresh on foreground or new messages.
   useEffect(() => {
-    if (!threadId || ownIds.length === 0) return;
-    scheduleRefresh(0);
-  }, [threadId, idsKey, scheduleRefresh]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Back in view, or back in the foreground: read again.
-  useEffect(() => {
-    if (looking) scheduleRefresh(0);
-  }, [looking, scheduleRefresh]);
+    if (threadId && ownIdSet.size && looking) {
+      if (timer.current) clearTimeout(timer.current);
+      refreshReceipts();
+    }
+  }, [threadId, ownIdSet, looking, refreshReceipts]);
 
   // The server says a read or a delivery happened in THIS thread.
   useEffect(() => {
     if (!threadId || !viewerId) return;
-    const requestScope = scope.current;
     const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => {
-      if (evt.threadId !== threadId || requestScope !== scope.current || !requestScope.active) return;
+      if (!page.active || (evt.threadId && evt.threadId !== threadId)) return;
+      if (evt.type === 'member.left' || evt.type === 'user.blocked' || evt.type === 'access.revoked') {
+        ++page.generation;
+        save(empty);
+        scheduleRefresh();
+        return;
+      }
+      if (evt.type === 'stream.resumed') { scheduleRefresh(); return; }
+      if (evt.threadId !== threadId) return;
       if (evt.type === 'message.delivered') {
         const d = deliveryFromPayload(evt.payload ?? null);
-        if (d) setDeliveries((prev) => new Map(prev).set(d.messageId, d.observation));
+        if (d && ownIdSet.has(d.messageId)) save(prev => {
+          const current = prev.page === page ? prev : empty;
+          return { ...current, deliveries: new Map(current.deliveries).set(d.messageId, d.observation) };
+        });
         return;
       }
       if (evt.type === 'read.updated') {
@@ -254,7 +261,7 @@ export function useThreadReadState(args: {
       if (evt.type === 'message.seen') scheduleRefresh();
     });
     return unsub;
-  }, [threadId, viewerId, scheduleRefresh]);
+  }, [threadId, viewerId, scheduleRefresh, page, ownIdSet, empty]);
 
   // The safety net: with no open stream nobody will say a read happened.
   useEffect(() => {
@@ -267,7 +274,7 @@ export function useThreadReadState(args: {
 
   // ── Answers ───────────────────────────────────────────────────────────────
   const statusFor = useCallback((m: ReadStateMessage): OwnMessageStatus | null => {
-    if (!viewerId || m.senderId !== viewerId || receiptOwner !== identity) return null;
+    if (!viewerId || m.senderId !== viewerId || m.deleted || !page.active) return null;
     if (m.deliveryStatus === 'sending' || m.deliveryStatus === 'failed') {
       return ownMessageStatus({ deliveryStatus: m.deliveryStatus, receiptsState });
     }
@@ -280,21 +287,21 @@ export function useThreadReadState(args: {
     // than a "Sent" that would read as "unread" — unless the read failed.
     if (receiptsState === 'unavailable' && ownIdSet.has(m.id)) return { kind: 'receipt_unavailable' };
     return null;
-  }, [viewerId, receipts, deliveries, receiptsState, ownIdSet, receiptOwner, identity]);
+  }, [viewerId, receipts, deliveries, receiptsState, ownIdSet, page]);
 
   const receiptFor = useCallback((m: ReadStateMessage): MessageReceipt | null => {
-    if (!viewerId || m.senderId !== viewerId || receiptOwner !== identity) return null;
+    if (!viewerId || m.senderId !== viewerId || m.deleted || !page.active) return null;
     const r = receipts.get(m.id) ?? null;
     if (!r) return null;
     // A failed refresh leaves only SEEN trustworthy; a SENT copy may be stale.
     if (receiptsState === 'unavailable' && r.status !== 'SEEN') return null;
     return r;
-  }, [viewerId, receipts, receiptsState, receiptOwner, identity]);
+  }, [viewerId, receipts, receiptsState, page]);
 
   const readersFor = useCallback((m: ReadStateMessage): string[] => {
     const r = receiptFor(m);
     return r && r.status === 'SEEN' ? r.seenByUserIds : [];
   }, [receiptFor]);
 
-  return { statusFor, receiptFor, readersFor, receiptsState, refreshReceipts };
+  return { statusFor, receiptFor, readersFor, readerFaces, receiptsState, refreshReceipts };
 }

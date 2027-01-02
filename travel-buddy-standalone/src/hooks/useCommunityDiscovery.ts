@@ -8,10 +8,10 @@
  */
 import { useEffect, useState, useRef, useCallback } from 'react';
 import type { DiscoveryItem, TravelerPick } from '../data/discovery.ts';
-import { getCommunityPlaces } from '../services/discovery.ts';
+import { getCommunityPlaces } from '../services/discovery.ts'; import { useReadOnReturn } from './useRefreshOnReturn.ts';
 import type { CommunityPlaceItem, DiscoveryPlace } from '../services/discovery.ts';
 import { communityBylineText } from '../features/discovery/communityByline.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { fromPlace } from '../services/hiddenChoices.ts'; const hideableOf = (item: CommunityPlaceItem) => fromPlace({ category: item.category, tags: item.tag ? [item.tag] : [] }); import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../services/discoveryViewerScope.ts';
 function timeAgo(isoString: string): string {
   const diff = Date.now() - new Date(isoString).getTime();
   const mins = Math.floor(diff / 60_000);
@@ -48,7 +48,7 @@ function toByline(
     id:          by.id,
     name:        communityBylineText(by),
     displayName: by.displayName ?? null,
-    avatarUrl:   by.avatarUrl ?? `https://i.pravatar.cc/120?u=${by.id}`,
+    avatarUrl:   by.avatarUrl ?? '', // none: the initials are drawn, never a picture of somebody else
     handle:      by.handle ?? null,
   };
 }
@@ -56,6 +56,7 @@ function toByline(
 function toDiscoveryItem(item: CommunityPlaceItem): DiscoveryItem {
   return {
     id:           item.id,
+    ...(item.recommendationId ? {recommendationId:item.recommendationId} : {}),
     name:         item.name,
     category:     (item.category ?? 'hidden_gem') as DiscoveryItem['category'],
     neighborhood: item.neighborhood ?? '',
@@ -71,7 +72,7 @@ function toDiscoveryItem(item: CommunityPlaceItem): DiscoveryItem {
     worthItCount: item.worthItCount ?? null,
     avgRating:    item.avgRating ?? null,
     reviewCount:  item.reviewCount ?? null,
-    lat:          item.lat ?? null, // the live open-now identity anchor (lead ruling D-67)
+    hideable:     hideableOf(item), lat: item.lat ?? null, // the live open-now identity anchor (lead ruling D-67)
     lng:          item.lng ?? null,
   };
 }
@@ -79,8 +80,9 @@ function toDiscoveryItem(item: CommunityPlaceItem): DiscoveryItem {
 function toTravelerPick(item: CommunityPlaceItem): TravelerPick {
   return {
     id:     item.id,
+    ...(item.recommendationId ? {recommendationId:item.recommendationId} : {}),
     user:   toByline(item.submittedBy)
-      ?? { name: 'Traveler', avatarUrl: 'https://i.pravatar.cc/120' },
+      ?? { name: 'Traveler', avatarUrl: '' },
     place:  item.name,
     note:   item.note ?? '',
     city:   item.city,
@@ -90,7 +92,7 @@ function toTravelerPick(item: CommunityPlaceItem): TravelerPick {
     source:  (item.source ?? 'traveler') as TravelerPick['source'],
     status:  (item.status ?? 'provisional') as TravelerPick['status'],
     verified: item.verified,
-    lat:      item.lat ?? null, // the live open-now identity anchor (lead ruling D-67)
+    hideable: hideableOf(item), lat: item.lat ?? null, // the live open-now identity anchor (lead ruling D-67)
     lng:      item.lng ?? null,
   };
 }
@@ -105,6 +107,7 @@ function toTravelerPick(item: CommunityPlaceItem): TravelerPick {
 function toDiscoveryPlace(item: CommunityPlaceItem): DiscoveryPlace {
   return {
     id:           `comm/${item.id}`,
+    ...(item.recommendationId ? {recommendationId:item.recommendationId,recommendationItemId:item.id} : {}),
     name:         item.name,
     category:     item.placeType === 'traveler_pick' ? 'for_you' : (item.category ?? 'for_you'),
     type:         item.tag ?? null,
@@ -168,19 +171,19 @@ export function useCommunityDiscovery(city: string | null, sortBy?: string | nul
   const abortRef = useRef<AbortController | null>(null);
   const refreshRef = useRef(refreshKey);
 
-  const load = useCallback(async (c: string) => {
+  const load = useCallback(async (c: string, quiet = false) => {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
 
-    setState((prev) => ({ ...prev, loading: true }));
+    if (!quiet) setState((prev) => ({ ...prev, loading: true }));
 
     try {
       const result = await getCommunityPlaces(c, 'all', 20, sortBy);
       if (ctrl.signal.aborted) return;
 
       if (!result.ok) {
-        setState((prev) => ({ ...prev, loading: false, refused: true }));
+        setState({ ...EMPTY, refused: true });
         return;
       }
 
@@ -231,7 +234,7 @@ export function useCommunityDiscovery(city: string | null, sortBy?: string | nul
       }
     } catch {
       if (!ctrl.signal.aborted) {
-        setState((prev) => ({ ...prev, loading: false, refused: true }));
+        setState({ ...EMPTY, refused: true });
       }
     }
   }, [sortBy, cKey]);
@@ -255,6 +258,14 @@ export function useCommunityDiscovery(city: string | null, sortBy?: string | nul
     return () => { abortRef.current?.abort(); };
   }, [city, load, cKey, refreshKey]);
 
+  // Coming back asks again. What is shown stays until the answer is here, and
+  // goes when there is none: it may be from somebody who was blocked meanwhile.
+  useReadOnReturn(() => {
+    if (!city) return;
+    if (cKey) _communityCache.delete(cKey);
+    void load(city, true);
+  }, true, false); // it names the city, never a position
+
   // An account switch, sign-out or invalidation while this hook is MOUNTED:
   // the bylines and blocks on screen predate that scope, so they
   // are dropped and re-fetched rather than left up until
@@ -270,7 +281,7 @@ export function useCommunityDiscovery(city: string | null, sortBy?: string | nul
       setState({ gems: [], picks: [], places: [], loading: true, refused: false, incomplete: false });
       void load(city);
     });
-  }, [city, load]);
+  }, [city, load]); useEffect(() => { const drop = (ids: ReadonlySet<string>) => setState((prev) => withoutCards(prev, ids)); _mounted.add(drop); return () => { _mounted.delete(drop); }; }, []);
 
   return state;
 }
@@ -298,4 +309,20 @@ function liveCommEntry(key: string): CommCacheEntry | null {
   if (isCurrentDiscoveryScope(entry.scope)) return entry;
   _communityCache.delete(key);
   return null;
+}
+
+const _mounted = new Set<(ids: ReadonlySet<string>) => void>();
+
+/** Places that were withdrawn while they were on the screen (useGivenPlaceRecheck): gone from every list that shows them and from memory. */
+export function withdrawCommunityCards(ids: ReadonlySet<string>): void {
+  for (const entry of _communityCache.values()) entry.state = withoutCards(entry.state, ids);
+  for (const drop of [..._mounted]) drop(ids);
+}
+
+function withoutCards(state: CommunityDiscoveryState, ids: ReadonlySet<string>): CommunityDiscoveryState {
+  if (![...state.gems, ...state.picks].some((one) => ids.has(one.id))) return state;
+  return {
+    ...state, gems: state.gems.filter((one) => !ids.has(one.id)), picks: state.picks.filter((one) => !ids.has(one.id)),
+    places: state.places.filter((one) => !ids.has(one.id.replace(/^comm\//, ''))),
+  };
 }

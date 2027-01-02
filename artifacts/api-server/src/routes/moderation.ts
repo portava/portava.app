@@ -7,7 +7,7 @@
  * Design guarantees:
  *   - subject_user_id is ALWAYS derived server-side (never client-supplied).
  *   - Self-reports are rejected 400.
- *   - Duplicate open reports for the same reporter+subject collapse to 200.
+ *   - Duplicate open reports for the same reporter+subject collapse to 200. A story, highlight, memory or shared moment only by somebody who may open it.
  *   - Rate limited: 10 reports per 24 h (per-user, in-process).
  *   - For E2EE message reports: subject_id=messageId, thread_id stored for
  *     future attachment flow.
@@ -16,19 +16,19 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
-import { asyncHandler } from "../lib/asyncHandler.js";
+import { asyncHandler } from "../lib/asyncHandler.js"; import { addToOpenReport } from "../lib/openReportAddition.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { moderationReportRateLimit } from "../lib/rateLimit.js";
 import { refuseUnlessReporterSees } from "../lib/reportTargetAccess.js";  // a message report needs a reporter who can see the message (PR #537 rule)
 import { resolveContentOwnerDetailed, type ContentOwnerResolution } from "../lib/contentOwner.js";
-import { captureReportedContent, recordReportCapture } from "../lib/moderationReportSnapshots.js";
+import { captureReportedContent, recordReportCapture } from "../lib/moderationReportSnapshots.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile } from "../lib/mediaPathOwnership.js";
 
 const router = Router();
 
 // ── Enum constants ─────────────────────────────────────────────────────────────
 
 const SUBJECT_TYPES = [
-  "user", "post", "comment", "message", "event", "review", "buddy_listing", "media", "place",
+  "user", "post", "comment", "message", "event", "review", "buddy_listing", "media", "place", "story", "highlight", "memory", "shared_moment",
 ] as const;
 
 const CATEGORIES = [
@@ -51,8 +51,8 @@ const ReportSchema = z.object({
   details:     z.string().max(500).optional().nullable(),
   /** Only for message reports in E2EE threads */
   threadId:    z.string().uuid().optional().nullable(),
-  /** Optional photo evidence URL for safety_concern reports. */
-  imageUrl:    z.string().url().max(2048).optional().nullable(),
+  /** Optional photo evidence for safety_concern reports, as POST /media/upload answers it: a bare post-media/<path>, which z.url() refused, and the whole report with it. */
+  imageUrl:    storedMediaRef.optional().nullable(),
 });
 
 // ── Helper: resolve subject_user_id from the relevant table ───────────────────
@@ -100,7 +100,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
 
   const { subjectType, subjectId, category, details, threadId, imageUrl } = parsed.data;
 
-  // Self-report guard
+  if (namesAnotherPersonsFile(imageUrl, user.id)) { sendError(res, "invalid_payload", "That photo is someone else's upload. Attach one of your own."); return; } // Self-report guard
   if (subjectType === "user" && subjectId === user.id) {
     sendError(res, "invalid_payload", "Cannot report yourself");
     return;
@@ -108,39 +108,39 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }  if (!(await refuseUnlessReporterSees(sc, req, res, { type: subjectType, id: subjectId, userId: user.id }))) return;  // tm-followups A1
-  if (subjectType === "message" && threadId && !(await refuseUnlessReporterSees(sc, req, res, { type: "thread", id: threadId, userId: user.id }))) return;  // a supplied threadId must be a conversation the reporter is in
-  // Duplicate open-report collapse.
-  //
-  // Deliberately NOT fail-closed: this is the abuse-reporting path, and
-  // refusing to record a safety report because the dedupe lookup was
-  // unreadable would be a strictly worse failure than filing a second copy of
-  // one the reporter already sent (the moderation queue collapses those; a
-  // report never filed is gone). supabase-js RESOLVES on a DB error, though, so
-  // without binding `error` the collapse silently stopped happening and looked
-  // identical to a first-time report — hence the explicit log, so a run of
-  // duplicate open reports has a visible cause.
+  if (subjectType === "message" && threadId && !(await refuseUnlessReporterSees(sc, req, res, { type: "thread", id: threadId, userId: user.id }))) return; answerFiled(res, await fileModerationReport(sc, req.log, user.id, parsed.data)); }));  // a supplied threadId must be a conversation the reporter is in
+
+/**
+ * File a report. For the route above, and for POST /highlights/:id/report, which apps already installed call. The caller
+ * has judged before that the person may see the thing. One open report for a person and a thing: new words join it. That
+ * read is deliberately NOT fail-closed: refusing a safety report because the lookup was unreadable would be worse than
+ * filing a second copy. supabase-js RESOLVES on a DB error, hence the explicit log: a run of duplicates has a visible cause.
+ */
+export async function fileModerationReport(sc: NonNullable<ReturnType<typeof getServiceClient>>, log: any, reporterId: string, sent: SentReport): Promise<ReportOutcome> {
+  const { subjectType, subjectId, category, details, threadId, imageUrl } = sent;
+
   const { data: existing, error: existingErr } = await sc
     .from("moderation_reports")
-    .select("id")
-    .eq("reporter_id", user.id)
+    .select("id, category, details, image_url")
+    .eq("reporter_id", reporterId)
     .eq("subject_type", subjectType)
     .eq("subject_id", subjectId)
-    .eq("status", "open")
+    .eq("status", "open").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1) // a full report gets a second open one beside it: the newest takes the next words
     .maybeSingle();
 
   if (existingErr) {
-    req.log.error(
+    log.error(
       { err: existingErr, subjectType, subjectId },
       "moderation_reports duplicate-collapse read failed — filing the report anyway; it may duplicate an existing open one",
     );
   }
 
-  if (existing) {
-    res.status(200).json({
+  if (existing && await addToOpenReport(sc, log, existing as any, { category, details, imageUrl })) { // new words join the open report; if they cannot, they are filed below
+    return {
       reportId: (existing as any).id,
-      message:  "Thanks — our team will review this.",
-    });
-    return;
+      ok: true,
+      created: false,
+    };
   }
 
   // Derive subject_user_id server-side.
@@ -169,14 +169,14 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
     // the other is an operations event, and only one of them is worth paging
     // anyone about.
     if (subjectOwner.outcome === "lookup_failed") {
-      req.log.error(
-        { err: subjectOwner.error, subjectType, subjectId, reporterId: user.id },
+      log.error(
+        { err: subjectOwner.error, subjectType, subjectId, reporterId },
         "moderation report: the subject-owner lookup COULD NOT RUN — the report is filed unattributed " +
           "because the database was unreadable, NOT because the content is unowned",
       );
     } else {
-      req.log.error(
-        { subjectType, subjectId, reporterId: user.id, outcome: subjectOwner.outcome },
+      log.error(
+        { subjectType, subjectId, reporterId, outcome: subjectOwner.outcome },
         "moderation report has no accountable subject user — the content row is missing; this report will not be attributed to anyone",
       );
     }
@@ -185,7 +185,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
   // Second self-report guard after resolution (for non-user subject types).
   //
   // ── WHY THIS STILL DOES NOT REFUSE ON A FAILED LOOKUP ─────────────────────
-  // The guard is `subjectUserId === user.id`, so a null owner passes it. When
+  // The guard is `subjectUserId === reporterId`, so a null owner passes it. When
   // the owner lookup FAILED, that null is not evidence the reporter is someone
   // else — the guard did not run, and a self-report goes through.
   //
@@ -199,13 +199,13 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
   // So the fix is the operator signal that was missing, not a new way to lose a
   // report: the skipped guard is now stated as such, at ERROR, and separately
   // from the ordinary "this content has no owner" case.
-  if (subjectUserId && subjectUserId === user.id) {
-    sendError(res, "invalid_payload", "Cannot report your own content");
-    return;
+  if (subjectUserId && subjectUserId === reporterId) {
+    const message = "Cannot report your own content";
+    return { ok: false, code: "invalid_payload", message };
   }
   if (subjectOwner.outcome === "lookup_failed") {
-    req.log.error(
-      { subjectType, subjectId, reporterId: user.id },
+    log.error(
+      { subjectType, subjectId, reporterId },
       "moderation report: the self-report guard DID NOT RUN (subject owner unresolvable) — " +
         "this report may be a self-report and was filed anyway; attribute by hand",
     );
@@ -219,7 +219,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
   const capture = await captureReportedContent(sc, subjectType, subjectId);
 
   const insertRow: Record<string, unknown> = {
-    reporter_id:     user.id,
+    reporter_id:     reporterId,
     subject_type:    subjectType,
     subject_id:      subjectId,
     subject_user_id: subjectUserId ?? null,
@@ -246,9 +246,9 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
     .single();
 
   if (error) {
-    req.log.error({ err: error }, "moderation_reports insert failed");
-    sendError(res, "db_error", error.message);
-    return;
+    log.error({ err: error, subjectType }, "moderation_reports insert failed");
+    if (error.code === "23514") return { ok: false, code: "degraded_unavailable", message: KIND_NOT_READY }; // this database does not know the kind yet
+    return { ok: false, code: "db_error", message: error.message };
   }
 
   // The capture is stored AFTER the report exists (its key is the report id).
@@ -258,18 +258,18 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
   if (capture) {
     const stored = await recordReportCapture(sc, (report as any).id as string, capture);
     if (!stored.ok) {
-      req.log.error(
+      log.error(
         { err: stored.error, reportId: (report as any).id, subjectType },
         "moderation report: the content capture could not be stored — the report is filed; its moderator will see only the live snapshot",
       );
     }
   }
 
-  res.status(201).json({
+  if (subjectType === "highlight" && subjectUserId) await highlightReported(sc, reporterId, subjectUserId); return {
     reportId: (report as any).id as string,
-    message:  "Thanks — our team will review this.",
-  });
-}));
+    ok: true, created: true,
+  };
+}
 
 /* ===========================================================================
  * GET /moderation/reports/mine
@@ -303,3 +303,27 @@ router.get("/moderation/reports/mine", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+/** What a person sent. The route above checks it; POST /highlights/:id/report makes it from the older request. */
+type SentReport = z.infer<typeof ReportSchema>;
+
+/** `created` is false when the words joined a report that is still open. */
+export type ReportOutcome =
+  | { ok: true; created: boolean; reportId: string }
+  | { ok: false; code: "invalid_payload" | "degraded_unavailable" | "db_error"; message: string };
+
+/** The kinds a database knows are a CHECK of its own. Until it knows this one nothing was filed, and nobody is thanked. */
+const KIND_NOT_READY = "This report could not be sent: reports of this kind are not taken yet. Please try again later.";
+
+function answerFiled(res: Response, filed: ReportOutcome): void {
+  if (!filed.ok) { sendError(res, filed.code, filed.message); return; }
+  res.status(filed.created ? 201 : 200).json({ reportId: filed.reportId, message: "Thanks — our team will review this." });
+}
+
+/** What a report of a highlight sets off in the recommendations. It follows the report and cannot undo it. */
+async function highlightReported(sc: NonNullable<ReturnType<typeof getServiceClient>>, reporterId: string, authorId: string): Promise<void> {
+  const { followHighlightReport } = await import("./highlights.js"); // late: that file files its reports here
+  await followHighlightReport(sc, reporterId, authorId);
+}
+
+import type { Response } from "express";

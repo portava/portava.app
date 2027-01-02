@@ -39,8 +39,8 @@ const __dir = dirname(fileURLToPath(import.meta.url));
 export const CONFIRMATION = "CONFIGURE-BETA";
 export const FLAG_POLICY_PATH = resolve(__dir, "beta-flag-policy.json");
 
-/** The beta API's EXPECTED Replit origin (the fork is to be named portava-beta). Not a measured URL. */
-export const BETA_WEB_ORIGIN = "https://portava-beta.replit.app";
+/** The verified Render origin shared by the beta website, API and auth redirects. */
+export const BETA_WEB_ORIGIN = "https://rumazi-staging.onrender.com";
 /** The mobile app's URL scheme (travel-buddy-standalone/app.json `expo.scheme`). */
 export const APP_SCHEME = "travelbuddy";
 
@@ -51,7 +51,7 @@ export interface AuthConfig {
 }
 
 export const BETA_AUTH_CONFIG: AuthConfig = {
-  disable_signup: true,
+  disable_signup: false,
   site_url: BETA_WEB_ORIGIN,
   // travelbuddy://** covers travelbuddy://update-password (src/services/auth.ts
   // requestPasswordReset) and any other in-app deep link; the web origin covers
@@ -66,8 +66,7 @@ export function configureTargetRefusal(url: string | undefined): string | null {
   if (ref === PRODUCTION_PROJECT_REF) return "SUPABASE_URL names PRODUCTION. Never.";
   if (ref !== BETA_PROJECT_REF) {
     return (
-      `SUPABASE_URL names project ${ref}, not portava-beta (${BETA_PROJECT_REF}). This step closes sign-up and ` +
-      "rewrites every feature flag; it is hard-wired to the beta project, whatever the allowlist says."
+      `SUPABASE_URL names project ${ref}, not portava-beta (${BETA_PROJECT_REF}). This configuration only runs against the beta project.`
     );
   }
   return null;
@@ -304,13 +303,14 @@ const FLAG_NAME_RE = /^[A-Za-z0-9_]+$/;
  * ON set, false for everything else, policy-unknown flags included), and every
  * row whose value changed gets an audit row. Returns the flipped flags.
  */
-export function buildFlagApplySql(onFlags: readonly string[]): string {
+export function buildFlagApplySql(onFlags: readonly string[], signupOnly = false): string {
   for (const f of onFlags) if (!FLAG_NAME_RE.test(f)) throw new Error(`refusing to splice flag name '${f}' into SQL`);
   const on = onFlags.length ? `ARRAY[${onFlags.map(quoteLiteral).join(", ")}]::text[]` : "ARRAY[]::text[]";
   return (
     "WITH changed AS (" +
     ` UPDATE public.feature_flags SET enabled = (flag = ANY(${on})), updated_at = now()` +
     ` WHERE enabled IS DISTINCT FROM (flag = ANY(${on}))` +
+    (signupOnly ? " AND flag IN ('disable_signups', 'invite_only_beta')" : "") +
     " RETURNING flag, enabled), audited AS (" +
     " INSERT INTO public.feature_flag_audit_log (flag, changed_by_user_id, old_enabled, new_enabled)" +
     " SELECT flag, NULL, NOT enabled, enabled FROM changed RETURNING flag)" +
@@ -673,12 +673,13 @@ export function buildFlagRepairSql(rows: readonly FlagRepairRow[]): string {
 }
 
 /** Read-back of Auth: field by field; the allow list compared as a set. */
-export function authConfigProblems(got: unknown, want: AuthConfig = BETA_AUTH_CONFIG): string[] {
+export function authConfigProblems(got: unknown, want: Partial<AuthConfig> = BETA_AUTH_CONFIG): string[] {
   if (typeof got !== "object" || got === null) return ["the auth config read-back is not an object"];
   const g = got as Record<string, unknown>;
   const problems: string[] = [];
   if (g.disable_signup !== want.disable_signup) problems.push(`disable_signup reads ${JSON.stringify(g.disable_signup)}, want ${want.disable_signup}`);
-  if (g.site_url !== want.site_url) problems.push(`site_url reads ${JSON.stringify(g.site_url)}, want ${JSON.stringify(want.site_url)}`);
+  if (want.site_url !== undefined && g.site_url !== want.site_url) problems.push(`site_url reads ${JSON.stringify(g.site_url)}, want ${JSON.stringify(want.site_url)}`);
+  if (want.uri_allow_list === undefined) return problems;
   const asSet = (v: unknown) => new Set(typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
   const gotList = asSet(g.uri_allow_list);
   const wantList = asSet(want.uri_allow_list);
@@ -854,7 +855,7 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 export interface BetaManagementClient {
   query(sql: string): Promise<Array<Record<string, unknown>>>;
   getAuthConfig(): Promise<unknown>;
-  patchAuthConfig(body: AuthConfig): Promise<unknown>;
+  patchAuthConfig(body: Partial<AuthConfig>): Promise<unknown>;
 }
 
 export function betaManagementClient(ref: string, token: string, fetchImpl: FetchLike, timeoutMs = 120_000): BetaManagementClient {

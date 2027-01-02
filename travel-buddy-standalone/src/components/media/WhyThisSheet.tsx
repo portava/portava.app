@@ -8,18 +8,11 @@
  * The sheet is purely informational — no actions beyond dismissal.
  */
 import React from 'react';
-import {
-  View,
-  Text,
-  Modal,
-  Pressable,
-  StyleSheet,
-  ScrollView,
-  Platform,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Compass } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
+import { SHEET_PAD, SheetEnd, SheetHandle, SheetHeader, sheetLook } from '../ui/SheetParts.tsx';
+import { brand } from '../../theme/brand.ts';
+import { space } from '../../theme/tokens.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -33,8 +26,6 @@ export interface WhyThisSheetProps {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function WhyThisSheet({ visible, explanation, onClose, footnote }: WhyThisSheetProps) {
-  const insets = useSafeAreaInsets();
-
   const displayText =
     explanation?.trim() ||
     'This appeared because it matches your travel preferences and recent activity.';
@@ -47,40 +38,18 @@ export function WhyThisSheet({ visible, explanation, onClose, footnote }: WhyThi
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      {/* Backdrop */}
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
 
-      {/* Sheet */}
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-        {/* Handle */}
-        <View style={s.handle} />
-
-        {/* Header */}
-        <View style={s.header}>
-          <View style={s.headerLeft}>
-            <Compass size={20} color={color.deep} strokeWidth={1.8} />
-            <Text style={s.title}>Why am I seeing this?</Text>
-          </View>
-          <Pressable onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
-            <X size={20} color={color.mute} strokeWidth={1.8} />
-          </Pressable>
-        </View>
-
-        {/* Content */}
-        <ScrollView
-          style={s.scrollArea}
-          contentContainerStyle={s.scrollContent}
-          showsVerticalScrollIndicator={false}
-          bounces={false}
-        >
-          <Text style={s.body}>{displayText}</Text>
-
-          <View style={s.divider} />
-
+      <View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title="Why am I seeing this?" onClose={onClose} />
+        <ScrollView style={s.body} contentContainerStyle={s.words} showsVerticalScrollIndicator={false} bounces={false}>
+          <Text style={s.why}>{displayText}</Text>
           <Text style={s.footnote}>{footnote ?? (<>
             Your feed is shaped by your travel interests, the places you've explored, and creators you engage with. We never use your exact location to rank content.
           </>)}</Text>
         </ScrollView>
+        <SheetEnd min={space.xl} />
       </View>
     </Modal>
   );
@@ -88,74 +57,10 @@ export function WhyThisSheet({ visible, explanation, onClose, footnote }: WhyThi
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const SHEET_RADIUS = 20;
-
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: color.paper,
-    borderTopLeftRadius: SHEET_RADIUS,
-    borderTopRightRadius: SHEET_RADIUS,
-    paddingTop: space.sm,
-    paddingHorizontal: space.lg,
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: -4 } },
-      android: { elevation: 12 },
-    }),
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    marginBottom: space.md,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.lg,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  title: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 17,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  scrollArea: {
-    maxHeight: 320,
-  },
-  scrollContent: {
-    paddingBottom: space.md,
-  },
-  body: {
-    ...t.body,
-    color: color.ink,
-    lineHeight: 22,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: color.haze,
-    marginVertical: space.lg,
-  },
-  footnote: {
-    ...t.small,
-    color: color.mute,
-    lineHeight: 18,
-  },
+  sheet: { maxHeight: '80%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+  words: { paddingHorizontal: SHEET_PAD, gap: space.lg },
+  why: { fontSize: 18, lineHeight: 26, fontWeight: '600', letterSpacing: -0.35, color: brand.ink },
+  footnote: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
 });

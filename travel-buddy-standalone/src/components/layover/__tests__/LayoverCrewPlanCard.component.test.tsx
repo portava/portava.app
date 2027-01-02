@@ -66,8 +66,8 @@ describe('LayoverCrewPlanCard — L134 explicit split plans, L135 certified agai
     await waitFor(() => expect(screen.getByTestId('layover-crew-plan-certified')).toBeTruthy());
     expect(screen.getByTestId('layover-crew-plan-branch-b1')).toBeTruthy();
     expect(screen.getByTestId('layover-crew-plan-branch-rest')).toBeTruthy();
-    expect(screen.getByText(/Heads back first — back by 08:00/)).toBeTruthy();
-    expect(screen.getByText(/Everyone else — back by 11:00/)).toBeTruthy();
+    expect(screen.getByText(/Heads back first: back by 8:00/)).toBeTruthy();
+    expect(screen.getByText(/Everyone else: back by 11:00/)).toBeTruthy();
     expect(screen.getByText(/1 not showing a profile/)).toBeTruthy();
   });
 
@@ -151,5 +151,27 @@ describe('LayoverCrewPlanCard — L134 explicit split plans, L135 certified agai
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     expect(screen.queryByTestId('layover-crew-plan')).toBeNull();
     expect(screen.queryByTestId('layover-crew-plan-failed')).toBeNull();
+  });
+
+  it('9. withdrawing names the plan on the screen; when a crewmate has proposed a newer one, that one is shown and nothing says it is gone', async () => {
+    const newer = { ...PLAN, id: 'plan-2', proposedByYou: false, branches: [{ ...PLAN.branches[0], returnBy: iso(3) }, PLAN.branches[1]] };
+    const withdrawn: string[] = [];
+    let live: unknown = PLAN;
+    serve((url, init) => {
+      if (init?.method !== 'DELETE') return json(200, { ok: true, available: true, inCrew: true, plan: live });
+      withdrawn.push(url.split('/crew/plan')[1]);
+      if (withdrawn.length === 1) { live = newer; return json(200, { ok: true, withdrawn: 0, inCrew: true, available: true, plan: newer }); }
+      live = null;
+      return json(200, { ok: true, withdrawn: withdrawn.length === 2 ? 1 : 0, plan: null });
+    });
+    await render(<LayoverCrewPlanCard sessionId="s1" timezone="UTC" />);
+    await waitFor(() => expect(screen.getByText(/Heads back first: back by 8:00/)).toBeTruthy());
+    await fireEvent.press(screen.getByLabelText('Withdraw the split plan'));
+    await waitFor(() => expect(screen.getByText(/Heads back first: back by 9:00/)).toBeTruthy());
+    expect(screen.getByText('Someone in your crew has made a newer plan. It is shown here, and nothing was withdrawn.')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Withdraw the split plan'));
+    await waitFor(() => expect(screen.getByText(/No split/)).toBeTruthy());
+    expect(screen.queryByText(/a newer plan/)).toBeNull();
+    expect(withdrawn).toEqual(['?planId=plan-1', '?planId=plan-2']);
   });
 });

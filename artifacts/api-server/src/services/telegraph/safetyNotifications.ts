@@ -83,11 +83,11 @@
  * else "Someone") and a CLOSED phrase. Never the label, note or approximate
  * place the sender typed.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { ORIGINAL_EVENT_AT } from "../../lib/noticeEventTime.js";
 
 import { isExcluded, readBlockExclusions, type ExclusionSet } from "../../lib/exclusionSet.js";
 import { actorLabel } from "./coordinationNotifications.js"; import { projectSafetyMode, readSafetySignals, type SafetyInputRow } from "./safetyMode.js"; // the re-drive's "is it still open?" (file foot)
-import type { CreateNotificationInput, NotificationCreateRefusal, NotificationRow } from "../notifications/NotificationService.js";
+import type { CreateNotificationInput, NotificationCreateRefusal, NotificationRow } from "../notifications/NotificationService.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { dedupeWindowFor } from "../../domain/telegraph/policies/attentionLadder.js"; // `deduped` (file foot)
 
 /** P0. The name carries `sos` on purpose: it is what NotificationRouter's Compass map reads as emergency_safety. */
@@ -204,7 +204,7 @@ async function tellConversation(
 
   // 1. The other active members (and who archived it: same read, same snapshot). Never the sender. Retried; unknown names nobody.
   const roster = await retried(delays, async () => {
-    const { data, error } = await sc.from("message_thread_members").select("user_id, archived_at").eq("thread_id", threadId).is("left_at", null);
+    const { data, error } = await withoutBlockedSeats(sc, { threadId }, sc.from("message_thread_members").select("user_id, archived_at").eq("thread_id", threadId).is("left_at", null));
     return error || !Array.isArray(data) ? null : (data as Array<{ user_id: unknown; archived_at?: unknown }>);
   });
   if (roster.value === null) {
@@ -249,7 +249,7 @@ async function tellConversation(
  */
 async function deliverSafetySignal(
   deps: SafetyNotifyDeps, sc: SupabaseClient,
-  m: { threadId: string; senderId: string; messageId: string; signal: SafetySignal; eventType: typeof SAFETY_ALERT_EVENT | typeof SAFETY_ALL_CLEAR_EVENT; actor: string },
+  m: { threadId: string; senderId: string; messageId: string; signal: SafetySignal; eventType: typeof SAFETY_ALERT_EVENT | typeof SAFETY_ALL_CLEAR_EVENT; actor: string; /** The message's own time, when the notice is written late (the re-drive): owner decision E counts the push's lifetime from it. */ messageAtMs?: number },
   deliverTo: readonly string[],
   log: SafetyNotifyLog | undefined,
 ): Promise<{ notified: string[]; withheld: Array<{ userId: string; reason: string }> }> {
@@ -268,7 +268,7 @@ async function deliverSafetySignal(
         sourceType: SAFETY_NOTIFICATION_SOURCE,
         sourceId: threadId,
         params: { actor, signal: SAFETY_SIGNAL_PHRASES[signal], threadId },
-        metadata: { cause: "SAFETY", signal },
+        metadata: { cause: "SAFETY", signal, ...(typeof m.messageAtMs === "number" && Number.isFinite(m.messageAtMs) ? { [ORIGINAL_EVENT_AT]: new Date(m.messageAtMs).toISOString() } : {}) },
         ...(causalEventId ? { causalEventId } : {}),
       }));
     } catch (err) {
@@ -472,7 +472,7 @@ async function redriveOnce(sc: SupabaseClient, messageId: string, opts: { deps?:
 
   // 2. The members NOW, never the sender. A member who left since is not told; nor, for a help request, one who has
   //    archived it (owner ruling, below); nor anyone whose membership began after the message (the door could not have told them).
-  const { data: roster, error: rErr } = await sc.from("message_thread_members").select("user_id, joined_at, visible_from_at, archived_at").eq("thread_id", threadId).is("left_at", null);
+  const { data: roster, error: rErr } = await withoutBlockedSeats(sc, { threadId }, sc.from("message_thread_members").select("user_id, joined_at, visible_from_at, archived_at").eq("thread_id", threadId).is("left_at", null));
   if (rErr || !Array.isArray(roster)) return retry("roster");
   const archived = archivedRecipients(roster as Array<{ user_id?: unknown; archived_at?: unknown }>, senderId, signal);
   withheld.push(...archivedWithheld(archived)); // archived NOW: an archive made during the window is honoured
@@ -532,7 +532,7 @@ async function redriveOnce(sc: SupabaseClient, messageId: string, opts: { deps?:
   const actor = await actorLabel(sc, senderId).catch(() => "Someone");
   const deps = opts.deps ?? (await defaultDeps(sc));
   const eventType = signal === "all_clear" ? SAFETY_ALL_CLEAR_EVENT : SAFETY_ALERT_EVENT;
-  const out = await deliverSafetySignal(deps, sc, { threadId, senderId, messageId, signal, eventType, actor }, untold, opts.log);
+  const out = await deliverSafetySignal(deps, sc, { threadId, senderId, messageId, signal, eventType, actor, messageAtMs: atMs }, untold, opts.log);
   if (out.withheld.some((w) => w.reason !== DEDUPED && w.reason !== ALREADY_TOLD)) return retry("deliver", out.notified); // a `deduped` or `already_told` member counts as told (file foot)
   withheld.push(...out.withheld); return settle("complete", out.notified);
 }
@@ -665,6 +665,7 @@ function dedupeCandidate(eventType: string, refusal: NotificationCreateRefusal |
 
 /** `create`, saying why nothing was written when the deps can (NotificationService.createDetailed); a bare null otherwise. */
 async function createSafetyRow(deps: SafetyNotifyDeps, input: CreateNotificationInput): Promise<{ row: NotificationRow | null; refusal: NotificationCreateRefusal | null }> {
+  input = { ...input, claimPush: true }; // every row stored here is routed at once: its push claim is stored before the notice
   if (typeof deps.createDetailed === "function") return deps.createDetailed(input);
   return { row: await deps.create(input), refusal: null };
 }

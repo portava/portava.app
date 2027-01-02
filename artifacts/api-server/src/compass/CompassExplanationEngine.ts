@@ -130,7 +130,7 @@ const TEMPLATES: Record<TemplateKey, string> = {
   "near_your_area:":      "Close to your current location.",
   "compass_picks:":       "Highly recommended based on your Compass profile.",
   "people_you_may_vibe_with:": "Travelers with similar interests and travel styles to yours.",
-  "rent_a_buddy:":        "A verified travel buddy available in your area.",
+  "rent_a_buddy:":        "A travel buddy in your area.", // not "verified": the section holds every active Buddy of the city
   "hidden_gems:":         "A lesser-known spot loved by locals and experienced travelers.",
   "city_pulse:":          "Trending activity in your current city.",
   "passport_stamp_opportunities:": "A chance to earn a passport stamp for this destination.",
@@ -237,6 +237,7 @@ export interface RecommendationToken {
   itemType:       string;
   sectionName:    string;
   explanationKey: string;
+  servingId?: string; // Older receipts predate per-response identity.
 }
 
 /** @internal Token fields that are signed (all except sig itself). */
@@ -266,7 +267,8 @@ function getSigningSecret(): string {
 function computeSig(fields: SignableFields): string {
   const sorted: Record<string, string> = {};
   for (const key of (Object.keys(fields) as (keyof SignableFields)[]).sort()) {
-    sorted[key] = fields[key];
+    const value = fields[key];
+    if (value !== undefined) sorted[key] = value;
   }
   return createHmac("sha256", getSigningSecret())
     .update(JSON.stringify(sorted))
@@ -308,6 +310,7 @@ export function decodeRecommendationToken(
       typeof parsed.itemType       !== "string" ||
       typeof parsed.sectionName    !== "string" ||
       typeof parsed.explanationKey !== "string" ||
+      (parsed.servingId !== undefined && typeof parsed.servingId !== "string") ||
       typeof parsed.sig            !== "string"
     ) {
       return null;

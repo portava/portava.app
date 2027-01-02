@@ -61,7 +61,7 @@ it('a refusal is shown with its reason and nothing claims "Proposed"', async () 
   await fireEvent.press(screen.getByTestId('proposal-type-other'));
   await fireEvent.press(screen.getByTestId('proposal-compose-submit'));
   await waitFor(() => screen.getByTestId('proposal-compose-refused'));
-  expect(screen.getByText(/Not proposed — You cannot propose changes on this trip right now\./)).toBeTruthy();
+  expect(screen.getByText(/Not proposed: You cannot propose changes on this trip right now\./)).toBeTruthy();
   expect(screen.queryByTestId('proposal-compose-recorded')).toBeNull();
   expect(onProposed).not.toHaveBeenCalled();
 });
@@ -73,7 +73,7 @@ it('an unreachable kernel says nothing was proposed, and Try again re-sends THE 
   await fireEvent.press(screen.getByTestId('proposal-type-add_commitment'));
   await fireEvent.press(screen.getByTestId('proposal-compose-submit'));
   await waitFor(() => screen.getByTestId('proposal-compose-unavailable'));
-  expect(screen.getByText(/Nothing was proposed/)).toBeTruthy();
+  expect(screen.getByText(/We could not confirm this\. Trying again is safe/)).toBeTruthy();
   await fireEvent.press(screen.getByTestId('proposal-compose-retry'));
   await waitFor(() => screen.getByTestId('proposal-compose-recorded'));
   expect(propose).toHaveBeenCalledTimes(2);

@@ -14,9 +14,9 @@
  * clean now", the guard would have nothing left to check and the next
  * unwrapped call site would be invisible again.
  *
- * Diagnostics are not discarded, only relocated: every path here logs the
- * status, statusText and original value through logServiceError before
- * returning copy.
+ * Diagnostics are not discarded, only relocated: every path here reports the
+ * status, statusText and original value to logServiceError, which logs known
+ * codes as they are and any other text by size, before returning copy.
  */
 import { errorCopy } from '../lib/errorCopy.ts';
 import { logServiceError } from '../lib/serviceErrorLog.ts';
@@ -26,7 +26,7 @@ import { logServiceError } from '../lib/serviceErrorLog.ts';
  *
  * `serverMessage` is whatever the body offered (usually `body.message`). It is
  * used only if it reads as real copy; a code or status text falls back to
- * `fallback`. The status and statusText always reach the log.
+ * `fallback`. Diagnostics record the status and recognized HTTP reason.
  */
 export function serviceFailure(
   service: string,
@@ -50,5 +50,5 @@ export function thrownFailure(
 ): string {
   logServiceError(`${service}.threw`, { raw: err });
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : null;
-  return errorCopy(message, fallback);
+  return errorCopy(typeof message === 'string' ? message : null, fallback);
 }

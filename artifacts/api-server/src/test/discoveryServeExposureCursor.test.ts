@@ -61,7 +61,7 @@ import { recommendationRecordsFromServeRequest } from "../lib/discoveryRecommend
 const USER  = "aaaa1111-0000-0000-0000-0000000000c2";
 const TOKEN = "dc22-tok";
 /** cacheKey(dest.toLowerCase().trim(), category, radiusKm) — the cache-A key. */
-const KEY   = "miami:for_you:10";
+const KEY   = "miami:for_you:10:at(25.77,-80.19)";
 /** routes/discovery.ts's own PAGE_SIZE. Stated here so a change to it fails loudly. */
 const PAGE_SIZE = 20;
 /** Two full pages' worth minus fifteen, so page 2 is short and page 3 is empty. */
@@ -414,5 +414,15 @@ describe("DC-22 leg 2 — cursor pagination, alongside page", () => {
       "discoveryCuratedSourceRefusal CONTROL 2 pins this envelope's exact key list on all four " +
       "serve paths; adding a key here breaks a contract another census put down on purpose",
     );
+  });
+
+  it("C5. a damaged or unsafe cursor starts again at the first page, never an empty one", async () => {
+    const first = ids(await serve(url, "&page=1"));
+    assert.equal(first.length, PAGE_SIZE);
+    assert.deepEqual(ids(await serve(url, "&cursor=NQ%3D%3D")), ids(await serve(url, "&cursor=NQ")), "base64 padding a client adds is not damage");
+    const partlyNumeric = Buffer.from("5invalid").toString("base64url");
+    for (const cursor of ["!", partlyNumeric, cursorFor(-5), cursorFor(5) + "!", cursorFor(Number.MAX_SAFE_INTEGER + 1)]) {
+      assert.deepEqual(ids(await serve(url, `&cursor=${encodeURIComponent(cursor)}`)), first, cursor);
+    }
   });
 });

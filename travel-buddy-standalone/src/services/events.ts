@@ -2,8 +2,10 @@ import { withServiceRequest } from './serviceRequest.ts';
 /**
  * Events service — typed wrappers over /api/events/*.
  */
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { postAttributedEvent } from './eventMenuEvidence.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 const BASE = (() => {
   const domain = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -39,6 +41,8 @@ export interface EventAttendeeProfile {
   handle: string | null;
   displayName: string | null;
   avatarUrl: string | null;
+  /** Told to the host alone, of the people going. Missing when an older server, or a failed read, does not say. */
+  role?: 'co_host' | 'moderator' | null;
 }
 
 export interface EventCounts {
@@ -57,6 +61,7 @@ export interface EventAttendeeState {
 }
 
 export interface EventSummary {
+  evidenceResponse?: string;
   id: string;
   hostId: string;
   hostName: string | null;
@@ -70,6 +75,8 @@ export interface EventSummary {
   locationLng: number | null;
   startsAt: string | null;
   endsAt: string | null;
+  /** The zone of the event's place. Missing from an older server, null when the place has no coordinates. */
+  timezone?: string | null;
   coverUrl: string | null;
   coverMediaType: 'image' | 'video' | null;
   /** Who last set the cover image — used by the priority guard to prevent AI images from overwriting user uploads. */
@@ -102,6 +109,7 @@ export interface EventSummary {
 }
 
 export interface EventDetail extends EventSummary {
+  isSaved?: boolean | null; // UNKNOWN on a failed viewer bookmark read. Retry before writing.
   host: EventAttendeeProfile | null;
   counts: EventCounts;
   waitlistCount: number;
@@ -112,6 +120,8 @@ export interface EventDetail extends EventSummary {
   myRole: EventRoleType | null;
   myAttendanceState: EventAttendeeState | null;
   goingAttendees: EventAttendeeProfile[];
+  /** Everybody who is a co-host or moderator, going or not. Told to the host alone; missing when an older server, or a failed read, does not say. */
+  roleHolders?: Array<EventAttendeeProfile & { role: 'co_host' | 'moderator' }>;
 }
 
 export interface EventListItem extends EventSummary {
@@ -154,7 +164,31 @@ async function freshToken(): Promise<string | null> {
 async function apiCall<T>(
   path: string,
   options: RequestInit = {},
+  context?: OwnedApiContext,
 ): Promise<ApiResult<T>> {
+  // The mounted Events list supplies one captured owner for a complete
+  // read (including nearby continuations) or a single bodyless action.
+  // fetchOwnedApi bounds token, headers and body under one deadline.
+  if (context) {
+    if (options.body != null) throw new Error('Unexpected body on event list request');
+    try {
+      const response = await fetchOwnedApi(path, {
+        ...context, signal: options.signal ?? context.signal,
+        method: options.method, headers: options.headers as Record<string, string> | undefined,
+      });
+      const json = await response.json();
+      if (!response.ok || (options.method && options.method !== 'GET' && json?.ok !== true)) {
+        const message = !options.method && typeof json?.message === 'string' ? json.message : 'Could not confirm the event update.';
+        return { ok: false, message };
+      }
+      if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        return { ok: false, message: 'The event response could not be read. Refresh to check its status.' };
+      }
+      return { ok: true, data: json as T };
+    } catch {
+      return { ok: false, message: 'Could not confirm this event request. Please try again.' };
+    }
+  }
   return withServiceRequest<ApiResult<T>>(async (request) => {
     const token = await request.token(freshToken);
     if (!token) return { ok: false, message: 'Not authenticated' };
@@ -171,7 +205,7 @@ async function apiCall<T>(
       const json = r.status === 204 ? {} : await r.json().catch(() => null);
       if (!r.ok) return { ok: false, message: json?.message ?? json?.error ?? `HTTP ${r.status}` };
       if (!json || typeof json !== 'object' || Array.isArray(json)) {
-        return { ok: false, message: 'The event response could not be read. Refresh to check its status.' };
+        return { ok: false, message: UNREADABLE_REPLY };
       }
       return { ok: true, data: json as T };
     } catch (err: any) {
@@ -179,6 +213,48 @@ async function apiCall<T>(
     }
 
   }, { signal: options.signal ?? undefined }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
+}
+
+const UNREADABLE_REPLY = 'The event response could not be read. Refresh to check its status.';
+
+/**
+ * A host's change is done only when the reply says so for what was asked
+ * (lib/hostChange.ts compares them). An older server answers { ok: true } or a
+ * bare row, without the event or the result. Its reply is completed from a read
+ * of what the change left behind, and stays incomplete when that shows nothing.
+ * What the reply itself says always stands; nothing is sent twice.
+ */
+async function completeReply<T extends object>(
+  r: ApiResult<T>, needed: (keyof T)[], readBack: () => Promise<Partial<T> | null>,
+): Promise<ApiResult<T>> {
+  if (!r.ok) return r.message === UNREADABLE_REPLY ? { ok: false, message: UNCONFIRMED_CHANGE } : r;
+  const reply = r.data as Partial<T> & { ok?: boolean };
+  if (reply.ok === false || needed.every((field) => reply[field] !== undefined)) return r;
+  const seen = await readBack();
+  return seen ? { ok: true, data: { ...seen, ...reply } as T } : r;
+}
+
+/** What a change of the event answers: the event it was made to, and what that event is now. */
+export interface HostChangeReply {
+  ok: boolean;
+  eventId: string;
+  state?: EventState;
+  rsvpClosed?: boolean;
+}
+
+/** What a change of one person's part in the event answers. */
+export interface HostPersonReply { ok: boolean; eventId: string; userId: string }
+
+async function changeEvent(
+  eventId: string, action: string, result: 'state' | 'rsvpClosed', body?: object,
+): Promise<ApiResult<HostChangeReply>> {
+  const r = await apiCall<HostChangeReply>(`/api/events/${eventId}/${action}`, {
+    method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  return completeReply(r, ['eventId', result], async () => {
+    const now = (await getEvent(eventId)).data;
+    return now?.id ? { eventId: now.id, state: now.state, rsvpClosed: now.rsvpClosed } : null;
+  });
 }
 
 // ── Create event ──────────────────────────────────────────────────────────────
@@ -227,6 +303,8 @@ export async function createEvent(input: CreateEventInput): Promise<ApiResult<Ev
 export interface ListEventsParams {
   state?: EventState | 'all';
   city?: string;
+  /** ISO-3166-1 alpha-2: opt-in country scope (destination guide). */
+  countryCode?: string;
   category?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -242,10 +320,12 @@ export interface ListEventsParams {
 
 export async function listEvents(
   params: ListEventsParams = {},
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; page: number; limit: number }>> {
-  if (params.nearLat != null && params.nearLng != null) return listEventsNear(params); const qs = new URLSearchParams(); // near-me → GET /events/nearby (below): GET /events reads no location, so "Near me" and the map's events layer were shown the global feed
+  if (params.nearLat != null && params.nearLng != null) return listEventsNear(params, context); const qs = new URLSearchParams(); // near-me → GET /events/nearby (below): GET /events reads no location, so "Near me" and the map's events layer were shown the global feed
   if (params.state)           qs.set('state', params.state);
   if (params.city)            qs.set('city', params.city);
+  if (params.countryCode)     qs.set('countryCode', params.countryCode);
   if (params.category)        qs.set('category', params.category);
   if (params.dateFrom)        qs.set('dateFrom', params.dateFrom);
   if (params.dateTo)          qs.set('dateTo', params.dateTo);
@@ -258,27 +338,68 @@ export async function listEvents(
   if (params.page)            qs.set('page', String(params.page));
   if (params.limit)           qs.set('limit', String(params.limit));
   const q = qs.toString();
-  const result = await apiCall<{ events: EventListItem[]; page: number; limit: number }>(`/api/events${q ? `?${q}` : ''}`);
+  const result = await apiCall<{ events: EventListItem[]; page: number; limit: number }>(`/api/events${q ? `?${q}` : ''}`, {}, context);
   if (result.ok && !Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
   return result;
 }
 
 // ── My events (hosting + attending) ──────────────────────────────────────────
 
+/** Those still to come or going on; with `past`, those that are over, the latest first. A server from before this parameter ignores it and sends both. */
 export async function listMyEvents(
   limit = 20,
+  context?: OwnedApiContext,
+  past = false,
 ): Promise<ApiResult<{ events: EventListItem[] }>> {
-  const result = await apiCall<{ events: EventListItem[] }>(`/api/events/me?limit=${limit}`);
+  const result = await apiCall<{ events: EventListItem[] }>(`/api/events/me?limit=${limit}${past ? '&past=true' : ''}`, {}, context);
   if (result.ok && !Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
   return result;
 }
 
+/**
+ * Every event this person is going to, all pages. A page that fails is a failure: the list is never cut short in silence.
+ * One that is not open to them any more, but where others still see them, comes as an id and a title that names nothing.
+ * Its page stays closed, so do not show these rows as events to open.
+ */
+export type JoinedEvent = Pick<EventListItem, 'id' | 'title'> & Partial<EventListItem>;
+export async function listAllJoinedEvents(): Promise<ApiResult<{ events: JoinedEvent[] }>> {
+  const events: JoinedEvent[] = [];
+  for (let page = 1; ; page++) {
+    const result = await apiCall<{ events: JoinedEvent[] }>(`/api/events/joined?page=${page}&limit=50`);
+    if (!result.ok) return result;
+    if (!Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
+    events.push(...result.data.events);
+    if (result.data.events.length < 50) return { ok: true, data: { events } };
+  }
+}
+
 // ── Get event detail ──────────────────────────────────────────────────────────
 
-export async function getEvent(eventId: string): Promise<ApiResult<EventDetail>> {
-  const r = await apiCall<EventDetail>(`/api/events/${eventId}`);
-  if (r.ok && (typeof r.data?.id !== 'string' || !r.data.id)) return { ok: false, message: 'Unreadable event response' };
-  return r.ok ? { ok: true, data: normalizeEventDetail(r.data!) } : r;
+// A successful HTTP response can still mix snapshots from either side of
+// promotion. A missing RSVP is different from the explicit null for no RSVP.
+function validAdmissionRead(event: EventDetail): boolean {
+  const { myRsvp, myWaitlistPosition: position, myWaitlistOfferExpiresAt: expires } = event;
+  if (myRsvp !== null && !['going', 'maybe', 'interested', 'cant_go'].includes(myRsvp)) return false;
+  if (position === null) return expires === null;
+  return myRsvp !== 'going' && Number.isSafeInteger(position) && position > 0 &&
+    (expires === null || typeof expires === 'string' && Number.isFinite(Date.parse(expires)));
+}
+
+export async function getEvent(eventId: string, menuResponse?: string, context?: OwnedApiContext): Promise<ApiResult<EventDetail>> {
+  const r = await apiCall<EventDetail>(`/api/events/${eventId}`, menuResponse ? { headers: { "x-event-menu-response": menuResponse } } : undefined, context);
+  if (!r.ok) return r;
+  const detail = r.data as (EventDetail & { locked?: boolean; isPrivate?: boolean }) | undefined;
+  // The locked sentinel ({ locked, eventId }) and the private preview carry no
+  // full detail; the event screen checks their eventId itself. A full detail
+  // must name the event it describes.
+  const restricted = detail?.locked === true || detail?.isPrivate === true;
+  if (!detail || (!restricted && (typeof detail.id !== 'string' || !detail.id))) {
+    return { ok: false, message: 'Unreadable event response' };
+  }
+  if (context && !restricted && !validAdmissionRead(detail)) {
+    return { ok: false, message: 'Could not verify your attendance. Check the event again.' };
+  }
+  return { ok: true, data: normalizeEventDetail(detail) };
 }
 
 // ── Update event ──────────────────────────────────────────────────────────────
@@ -317,8 +438,8 @@ export interface UpdateEventInput {
 }
 
 export async function updateEvent(eventId: string, input: UpdateEventInput): Promise<ApiResult<EventSummary>> {
-  const r = await apiCall<EventSummary>(`/api/events/${eventId}`, { method: 'PATCH', body: JSON.stringify(input) });
-  if (r.ok && (typeof r.data?.id !== 'string' || !r.data.id)) return { ok: false, message: 'Event could not be confirmed. Refresh to check its status.' };
+  const r = await apiCall<EventSummary & { ok?: boolean }>(`/api/events/${eventId}`, { method: 'PATCH', body: JSON.stringify(input) });
+  if (r.ok && (r.data?.ok === false || r.data?.id !== eventId)) return { ok: false, message: UNCONFIRMED_CHANGE }; // the changed event is the receipt
   return r.ok ? { ok: true, data: normalizeEventSummary(r.data!) } : r;
 }
 
@@ -330,28 +451,79 @@ export async function cancelEvent(eventId: string): Promise<ApiResult<{ ok: bool
 
 // ── RSVP ─────────────────────────────────────────────────────────────────────
 
+type EventSeat = { status: EventRsvpStatus; eventId: string };
+type QueueReceipt = { status: 'waitlisted'; message: string };
+
+/**
+ * `uncertain`: the POST may have changed the seat, but no answer says so —
+ * a lost or unreadable response, a 5xx (the API's own "We could not confirm
+ * your place just now" is a 503), or a 2xx that is not this event's receipt.
+ * Absent on a definite refusal (a 4xx with the server's reason) and on
+ * success. A caller must read the event before offering the action again.
+ */
+export interface AdmissionResult<T> extends ApiResult<T> { uncertain?: true }
+
+// A 202 is a place in the queue. Only a 200 naming this event and
+// the requested status proves a seat change. Never resend an uncertain POST.
+async function submitAdmission(
+  eventId: string, requested: EventRsvpStatus, offer: boolean,
+): Promise<AdmissionResult<EventSeat | QueueReceipt>> {
+  const uncertain = { ok: false, uncertain: true, message: 'Could not confirm your RSVP. Refresh the event before trying again.' } as const;
+  if (!/^[a-zA-Z0-9_-]+$/.test(eventId)) return { ok: false, message: uncertain.message }; // nothing was sent
+  try {
+    const path = offer ? 'waitlist/accept' : 'rsvp';
+    const reply = await fetchOwnedApi(`/api/events/${eventId}/${path}`, {
+      method: 'POST', body: offer ? undefined : { status: requested },
+    });
+    const data = await reply.json();
+    if (!reply.ok) {
+      if (typeof data?.message !== 'string') return uncertain;
+      return reply.status >= 500 ? { ok: false, uncertain: true, message: data.message } : { ok: false, message: data.message };
+    }
+    if (reply.status === 200 && data?.eventId === eventId && data.status === requested) {
+      return { ok: true, data: { status: requested, eventId } };
+    }
+    if (!offer && requested === 'going' && reply.status === 202 && data?.status === 'waitlisted'
+      && (data.eventId === undefined || data.eventId === eventId)) {
+      return { ok: true, data: { status: 'waitlisted', message: typeof data.message === 'string' ? data.message : 'You are on the waitlist.' } };
+    }
+  } catch { /* Lost response, expired deadline or changed session. */ }
+  return uncertain;
+}
+
 export async function rsvpEvent(
   eventId: string,
   status: EventRsvpStatus,
-): Promise<ApiResult<{ status: string; eventId: string } | { status: 'waitlisted'; message: string }>> {
-  return apiCall(`/api/events/${eventId}/rsvp`, {
-    method: 'POST',
-    body: JSON.stringify({ status }),
-  });
+): Promise<AdmissionResult<EventSeat | QueueReceipt>> {
+  return submitAdmission(eventId, status, false);
 }
 
-export async function leaveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/rsvp`, { method: 'DELETE' });
+// With a context the DELETE is sent only for the captured owner (and only while
+// it is current); without one, as before, for whoever is signed in at send time.
+export async function leaveEvent(eventId: string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
+  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/rsvp`, { method: 'DELETE' }, context);
 }
 
 // ── Waitlist ──────────────────────────────────────────────────────────────────
 
-export async function joinWaitlist(eventId: string): Promise<ApiResult<{ position: number }>> {
-  return apiCall<{ position: number }>(`/api/events/${eventId}/waitlist`, { method: 'POST' });
+export async function joinWaitlist(eventId: string): Promise<AdmissionResult<{ position: number }>> {
+  if (!/^[a-zA-Z0-9_-]+$/.test(eventId)) return { ok: false, message: 'Invalid event' };
+  try {
+    const reply = await fetchOwnedApi(`/api/events/${eventId}/waitlist`, { method: 'POST' });
+    const data = await reply.json();
+    if (reply.ok && (reply.status === 200 || reply.status === 201) && Number.isSafeInteger(data?.position)
+        && data.position > 0 && (data.eventId === undefined || data.eventId === eventId)) {
+      return { ok: true, data: { position: data.position } };
+    }
+    if (reply.status >= 400 && reply.status < 500 && typeof data?.message === 'string') {
+      return { ok: false, message: data.message };
+    }
+  } catch { /* The queue entry may already exist. Reconcile by reading it. */ }
+  return { ok: false, uncertain: true, message: 'Could not confirm your place on the waitlist.' };
 }
 
-export async function leaveWaitlist(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/waitlist`, { method: 'DELETE' });
+export async function leaveWaitlist(eventId: string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
+  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/waitlist`, { method: 'DELETE' }, context);
 }
 
 export interface WaitlistEntry {
@@ -389,7 +561,7 @@ export async function reviewJoinRequest(
   eventId: string,
   userId: string,
   action: 'approve' | 'deny',
-): Promise<ApiResult<{ ok: boolean; action: string }>> {
+): Promise<ApiResult<{ ok: boolean; eventId?: string; userId?: string; action: string }>> { // an older server names neither
   return apiCall(`/api/events/${eventId}/requests/${userId}`, {
     method: 'PATCH',
     body: JSON.stringify({ action }),
@@ -412,27 +584,51 @@ export async function assignEventRole(
 export async function removeEventRole(
   eventId: string,
   userId: string,
-): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall<{ ok: boolean }>(`/api/events/${eventId}/roles/${userId}`, { method: 'DELETE' });
+): Promise<ApiResult<HostPersonReply>> {
+  return apiCall<HostPersonReply>(`/api/events/${eventId}/roles/${userId}`, { method: 'DELETE' });
 }
 
 // ── Attendance ────────────────────────────────────────────────────────────────
 
-export async function selfCheckIn(eventId: string): Promise<ApiResult<{ ok: boolean; checkedInAt: string }>> {
-  return apiCall(`/api/events/${eventId}/checkin`, { method: 'POST' });
+export async function selfCheckIn(
+  eventId: string, context: OwnedApiContext,
+): Promise<ApiResult<{ ok: boolean; checkedInAt: string }>> {
+  const owner = context.owner;
+  if (!owner?.isCurrent()) return { ok: false, message: 'Reopen this event to check in.' };
+  const path = `/api/events/${eventId}`;
+  const valid = (value: unknown): value is string =>
+    typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) && Number.isFinite(Date.parse(value));
+  try {
+    const res = await fetchOwnedApi(path + '/checkin', { ...context, method: 'POST' });
+    const reply = await res.json();
+    if (res.ok && reply?.ok === true && valid(reply.checkedInAt))
+      return { ok: true, data: { ok: true, checkedInAt: reply.checkedInAt } };
+    if (!res.ok && [400, 401, 403, 404, 409].includes(res.status))
+      return { ok: false, message: typeof reply?.message === 'string' ? reply.message : 'Check-in is unavailable.' };
+  } catch {
+    // The write may have succeeded. Reconcile once under the original owner.
+  }
+  type AttendanceRead = { id: string; isPrivate?: boolean; locked?: boolean; myAttendanceState?:
+    { event_id: string; user_id: string; checked_in_at: string | null } | null };
+  const detail = await apiCall<AttendanceRead>(path, {}, context);
+  const state = detail.data?.myAttendanceState;
+  if (detail.ok && detail.data?.id === eventId && !detail.data.isPrivate && !detail.data.locked &&
+      state?.event_id === eventId && state.user_id === owner.ownerId && valid(state.checked_in_at))
+    return { ok: true, data: { ok: true, checkedInAt: state.checked_in_at } };
+  return { ok: false, message: 'Could not confirm your check-in. Please try again.' };
 }
 
 export async function confirmAttendance(
   eventId: string,
   userId: string,
-): Promise<ApiResult<{ ok: boolean; confirmedAt: string }>> {
+): Promise<ApiResult<{ ok: boolean; eventId: string; userId: string; confirmedAt: string }>> {
   return apiCall(`/api/events/${eventId}/attendance/${userId}`, { method: 'POST' });
 }
 
 export async function markNoShow(
   eventId: string,
   userId: string,
-): Promise<ApiResult<{ ok: boolean; noShowAt: string }>> {
+): Promise<ApiResult<{ ok: boolean; eventId: string; userId: string; noShowAt: string }>> {
   return apiCall(`/api/events/${eventId}/noshow/${userId}`, { method: 'POST' });
 }
 
@@ -458,10 +654,14 @@ export async function postEventUpdate(
   eventId: string,
   body: string,
   pinned?: boolean,
-): Promise<ApiResult<{ id: string; body: string; pinned: boolean; created_at: string }>> {
-  return apiCall(`/api/events/${eventId}/updates`, {
+): Promise<ApiResult<{ ok: boolean; eventId: string; id: string; body: string; pinned: boolean; created_at: string }>> {
+  const r = await apiCall<{ ok: boolean; eventId: string; id: string; body: string; pinned: boolean; created_at: string }>(`/api/events/${eventId}/updates`, {
     method: 'POST',
     body: JSON.stringify({ body, pinned }),
+  });
+  return completeReply(r, ['ok', 'eventId'], async () => {
+    const updates = (await getEventComments(eventId)).data?.updates;
+    return Array.isArray(updates) && updates.some((u) => u.id === r.data?.id) ? { ok: true, eventId } : null;
   });
 }
 
@@ -469,8 +669,10 @@ export async function postEventUpdate(
 
 export async function acceptWaitlistOffer(
   eventId: string,
-): Promise<ApiResult<{ status: string; eventId: string }>> {
-  return apiCall(`/api/events/${eventId}/waitlist/accept`, { method: 'POST' });
+): Promise<AdmissionResult<EventSeat>> {
+  const result = await submitAdmission(eventId, 'going', true);
+  if (result.data?.status === 'going') return { ok: true, data: result.data };
+  return result.uncertain ? { ok: false, uncertain: true, message: result.message } : { ok: false, message: result.message };
 }
 
 // ── Reviews ───────────────────────────────────────────────────────────────────
@@ -533,13 +735,16 @@ export interface EventDraft {
   locationName?: string;
   locationLat?: number;
   locationLng?: number;
+  timezone?: string;
   city?: string;
   country?: string;
   maxAttendees?: number;
+  rsvpOptions?: EventRsvpStatus[];
   ageMin?: number;
   ageMax?: number;
   trustScoreMin?: number;
   verifiedOnly?: boolean;
+  safetyNotes?: string;
   visibility?: EventVisibility;
   circleId?: string;
   tripId?: string;
@@ -557,8 +762,8 @@ export async function getDraft(draftId: string): Promise<ApiResult<EventDraft>> 
   return apiCall(`/api/events/drafts/${draftId}`);
 }
 
-export async function getMyDrafts(): Promise<ApiResult<{ drafts: EventDraft[] }>> {
-  return apiCall('/api/events/drafts');
+export async function getMyDrafts(context?: OwnedApiContext): Promise<ApiResult<{ drafts: EventDraft[] }>> {
+  return apiCall('/api/events/drafts', {}, context);
 }
 
 export async function createDraft(
@@ -570,12 +775,15 @@ export async function createDraft(
 export async function updateDraft(
   draftId: string,
   input: Partial<EventDraft>,
-): Promise<ApiResult<{ ok: boolean }>> {
+): Promise<ApiResult<{ id?: string; ok?: boolean }>> {
   return apiCall(`/api/events/drafts/${draftId}`, { method: 'PATCH', body: JSON.stringify(input) });
 }
 
-export async function deleteDraft(draftId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/drafts/${draftId}`, { method: 'DELETE' });
+export async function deleteDraft(draftId: string, updatedAt: string, context: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
+  if (!updatedAt) return { ok: false, message: 'Refresh the draft before discarding.' };
+  return apiCall(`/api/events/drafts/${encodeURIComponent(draftId)}`, {
+    method: 'DELETE', headers: { 'x-event-draft-revision': updatedAt },
+  }, context);
 }
 
 export async function publishDraft(
@@ -590,18 +798,49 @@ export async function publishDraft(
 
 // ── Save / unsave ─────────────────────────────────────────────────────────────
 
-export async function saveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/save`, { method: 'POST' });
+async function attributedAction<T>(id:string,response:string,path:string,body:object):Promise<ApiResult<T>> {
+  try {
+    const reply=await postAttributedEvent(id,response,path,body);
+    const json=await reply.json();
+    return reply.ok?{ok:true,data:json as T}:{ok:false,message:json.message??'Could not update event'};
+  } catch {return {ok:false,message:'Could not confirm the event update'};}
 }
 
-export async function unsaveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/save`, { method: 'DELETE' });
+export async function saveEvent(eventId: string, response?:string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
+  const path=`/api/events/${eventId}/save`;
+  return response?attributedAction(eventId,response,path,{}):apiCall(path,{method:'POST'}, context);
+}
+
+export async function unsaveEvent(eventId: string, context?: OwnedApiContext): Promise<ApiResult<{ ok: boolean }>> {
+  return apiCall(`/api/events/${eventId}/save`, { method: 'DELETE' }, context);
 }
 
 export async function getSavedEvents(
   page = 1,
-): Promise<ApiResult<{ events: EventListItem[]; page: number }>> {
-  return apiCall(`/api/events/saved?page=${page}`);
+  context?: OwnedApiContext,
+): Promise<ApiResult<{ events: EventListItem[]; page: number; complete?: boolean }>> {
+  return apiCall(`/api/events/saved?page=${page}`, {}, context);
+}
+
+// Omitted IDs have no current permission receipt. Never fill them in as false.
+export async function readEventBookmarks(
+  ids: string[], context: OwnedApiContext,
+): Promise<Map<string, boolean> | null> {
+  if (!context.owner || !ids.length || ids.length > 50 || new Set(ids).size !== ids.length) return null;
+  try {
+    const response = await fetchOwnedApi('/api/events/saved/status', { ...context, method: 'POST', body: { ids } });
+    if (!response.ok) return null;
+    const body = await response.json();
+    if (!Array.isArray(body?.bookmarks) || body.bookmarks.length > ids.length) return null;
+    const checked = new Map<string, boolean>();
+    for (const row of body.bookmarks) {
+      if (!ids.includes(row?.id) || typeof row.saved !== 'boolean' || checked.has(row.id)) return null;
+      checked.set(row.id, row.saved);
+    }
+    return checked;
+  } catch {
+    return null;
+  }
 }
 
 // ── Share / report ────────────────────────────────────────────────────────────
@@ -627,8 +866,20 @@ export interface EventShareLink {
 
 export async function shareEvent(
   eventId: string,
-): Promise<ApiResult<EventShareLink>> {
-  return apiCall(`/api/events/${eventId}/share-link`, { method: 'POST' });
+): Promise<ApiResult<EventShareLink> & { guestLink?: boolean }> {
+  try {
+    // The route validates a JSON object and returns a raw link row, without
+    // the { ok: true } envelope used by other writes.
+    const reply = await fetchOwnedApi(`/api/events/${encodeURIComponent(eventId)}/share-link`, {
+      method: 'POST', body: {},
+    });
+    const data = await reply.json();
+    if (reply.status === 403 && data?.error === 'forbidden') return { ok: false, guestLink: true };
+    if (reply.status === 201 && typeof data?.token === 'string' && data.token.trim()) {
+      return { ok: true, data };
+    }
+  } catch { /* A lost receipt or a changed session cannot authorize a link. */ }
+  return { ok: false };
 }
 
 export async function reportEvent(
@@ -671,6 +922,10 @@ export async function createEventReminder(
   }); return created.ok ? { ok: true, data: created.data ? normalizeEventReminder(created.data) : undefined } : { ok: false, message: created.message }; // the 201 is the raw row too
 }
 
+export async function updateEventReminder(eventId: string, reminderId: string, remindAt: string): Promise<ApiResult<unknown>> {
+  return apiCall(`/api/events/${eventId}/reminders/${reminderId}`, { method: 'PATCH', body: JSON.stringify({ remindAt }) });
+}
+
 export async function deleteEventReminder(
   eventId: string,
   reminderId: string,
@@ -682,20 +937,22 @@ export async function deleteEventReminder(
 
 export async function listCircleEvents(
   params: { limit?: number; cursor?: string } = {},
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; cursor?: string }>> {
   const q = new URLSearchParams();
   if (params.limit) q.set('limit', String(params.limit));
   if (params.cursor) q.set('cursor', params.cursor);
-  return apiCall(`/api/events/circles?${q.toString()}`);
+  return apiCall(`/api/events/circles?${q.toString()}`, {}, context);
 }
 
 export async function listFollowingEvents(
   params: { limit?: number; cursor?: string } = {},
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; cursor?: string }>> {
   const q = new URLSearchParams();
   if (params.limit) q.set('limit', String(params.limit));
   if (params.cursor) q.set('cursor', params.cursor);
-  return apiCall(`/api/events/following?${q.toString()}`);
+  return apiCall(`/api/events/following?${q.toString()}`, {}, context);
 }
 
 // ── Invites ───────────────────────────────────────────────────────────────────
@@ -715,13 +972,14 @@ export interface EventInvite {
     id: string;
     title: string;
     startsAt?: string;
+    timezone?: string | null;
     locationName?: string;
     city?: string;
   };
 }
 
-export async function getMyEventInvites(): Promise<ApiResult<{ invites: EventInvite[] }>> {
-  return apiCall('/api/events/invites');
+export async function getMyEventInvites(context?: OwnedApiContext): Promise<ApiResult<{ invites: EventInvite[] }>> {
+  return apiCall('/api/events/invites', {}, context);
 }
 
 export async function acceptEventInvite(
@@ -742,27 +1000,34 @@ export async function inviteUserToEvent(
   eventId: string,
   userId: string,
   message?: string,
-): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/invite`, {
+): Promise<ApiResult<HostPersonReply>> {
+  const r = await apiCall<HostPersonReply>(`/api/events/${eventId}/invite`, {
     method: 'POST',
     body: JSON.stringify({ userId, message }),
   });
+  return completeReply(r, ['ok', 'eventId', 'userId'], async () => {
+    // The event's record names who was invited; without that record an invitation does not count.
+    const read = await apiCall<{ activity: { action: string; metadata: { inviteeId?: string } | null }[] }>(`/api/events/${eventId}/activity`);
+    const rows = read.data?.activity;
+    return Array.isArray(rows) && rows.some((a) => a.action === 'user_invited' && a.metadata?.inviteeId === userId)
+      ? { ok: true, eventId, userId } : null;
+  });
 }
 
-export async function postponeEvent(eventId: string): Promise<ApiResult<EventSummary>> {
-  return apiCall(`/api/events/${eventId}/postpone`, { method: 'POST' });
+export async function postponeEvent(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'postpone', 'state');
 }
 
-export async function archiveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/archive`, { method: 'POST' });
+export async function archiveEvent(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'archive', 'state');
 }
 
-export async function closeRsvps(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/close-rsvps`, { method: 'POST' });
+export async function closeRsvps(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'close-rsvps', 'rsvpClosed');
 }
 
-export async function reopenRsvps(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/reopen-rsvps`, { method: 'POST' });
+export async function reopenRsvps(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'reopen-rsvps', 'rsvpClosed');
 }
 
 // ── User events ───────────────────────────────────────────────────────────────
@@ -796,7 +1061,12 @@ export interface NearTripEventsResult {
 export async function getEventsNearTrip(
   tripId: string,
 ): Promise<ApiResult<NearTripEventsResult>> {
-  return apiCall<NearTripEventsResult>(`/api/events/near-trip/${tripId}`);
+  const result=await apiCall<NearTripEventsResult & {evidenceResponse?: string}>(`/api/events/near-trip/${tripId}`,{headers:{'x-event-menu-evidence':'1'}});
+  if (result.ok && result.data?.evidenceResponse) {
+    const receipt=result.data.evidenceResponse;
+    return {...result,data:{...result.data,events:result.data.events.map(event=>({...event,evidenceResponse:receipt}))}};
+  }
+  return result;
 }
 
 export interface AddEventToTripResult {
@@ -807,9 +1077,11 @@ export interface AddEventToTripResult {
 
 export async function addEventToTrip(
   eventId: string,
-  tripId: string,
+  tripId: string, response?:string,
 ): Promise<ApiResult<AddEventToTripResult>> {
-  return apiCall<AddEventToTripResult>(`/api/events/${eventId}/add-to-trip`, {
+  const path=`/api/events/${eventId}/add-to-trip`;
+  if (response) return attributedAction(eventId,response,path,{tripId});
+  return apiCall<AddEventToTripResult>(path, {
     method: 'POST',
     body: JSON.stringify({ tripId }),
   });
@@ -847,15 +1119,12 @@ export async function getEventAttendees(
 export async function cancelEventWithReason(
   eventId: string,
   reason?: string,
-): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/cancel`, {
-    method: 'POST',
-    body: JSON.stringify(reason && reason.trim() ? { reason: reason.trim() } : {}),
-  });
+): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'cancel', 'state', reason && reason.trim() ? { reason: reason.trim() } : {});
 }
 
-export async function completeEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/complete`, { method: 'POST' });
+export async function completeEvent(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'complete', 'state');
 }
 
 // ── Co-hosts ─────────────────────────────────────────────────────────────────
@@ -877,12 +1146,19 @@ export async function getEventCohosts(eventId: string): Promise<ApiResult<{ coho
 export async function addEventCohost(
   eventId: string,
   userId: string,
-): Promise<ApiResult<{ ok: boolean; userId: string }>> {
-  return apiCall(`/api/events/${eventId}/cohosts`, { method: 'POST', body: JSON.stringify({ userId }) });
+): Promise<ApiResult<HostPersonReply>> {
+  const r = await apiCall<HostPersonReply>(`/api/events/${eventId}/cohosts`, { method: 'POST', body: JSON.stringify({ userId }) });
+  return completeReply(r, ['eventId', 'userId'], () => cohostReadBack(eventId, userId, true));
 }
 
-export async function removeEventCohost(eventId: string, userId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/cohosts/${userId}`, { method: 'DELETE' });
+export async function removeEventCohost(eventId: string, userId: string): Promise<ApiResult<HostPersonReply>> {
+  const r = await apiCall<HostPersonReply>(`/api/events/${eventId}/cohosts/${userId}`, { method: 'DELETE' });
+  return completeReply(r, ['eventId', 'userId'], () => cohostReadBack(eventId, userId, false));
+}
+
+async function cohostReadBack(eventId: string, userId: string, listed: boolean) {
+  const cohosts = (await getEventCohosts(eventId)).data?.cohosts;
+  return Array.isArray(cohosts) && cohosts.some((c) => c.user_id === userId) === listed ? { eventId, userId } : null;
 }
 
 // ── Posts, photos and updates (participants only) ────────────────────────────
@@ -975,27 +1251,33 @@ export async function previewSharedEvent(
 //
 // The route that reads a location. It takes lat, lng, radiusKm (server clamps
 // to 1–200, default 50), page and limit (≤ 50) — and NOTHING else: no date,
-// state, city or category filter. It orders by starts_at ascending from the
-// beginning of time, so a finished event nearby sorts ahead of tonight's.
+// state, city or category filter. It leaves out what is over and orders by
+// starts_at ascending. A later page may repeat an event of the one before it
+// when one has ended in between; it never leaves one out.
 //
-// So the window the caller asked for is applied here: an event is kept when it
-// overlaps [dateFrom, dateTo] — dateFrom defaults to NOW (an event that has
-// already ended is not "near me"), dateTo to open-ended. Pages are walked
+// The window the caller asked for is applied here: an event is kept when it
+// overlaps [dateFrom, dateTo] — dateFrom defaults to NOW, dateTo to
+// open-ended. Without a known end it counts as running for twelve hours, as on
+// the server (lib/eventListWindow.ts). Pages are walked
 // forward (ascending starts_at makes "past the window" a stopping point) until
 // `limit` events are kept, a short page ends the list, or NEARBY_MAX_PAGES.
 // A failed page fails the whole read: a partial list would be shown as all
 // there is.
 const NEARBY_PAGE_SIZE = 50;
 const NEARBY_MAX_PAGES = 4;
+const WITHOUT_AN_END_MS = 12 * 60 * 60 * 1000;
 
 async function listEventsNear(
   params: ListEventsParams,
+  context?: OwnedApiContext,
 ): Promise<ApiResult<{ events: EventListItem[]; page: number; limit: number }>> {
+  // One budget (and, for the mounted list, one captured owner) covers every page.
   return withServiceRequest<ApiResult<{ events: EventListItem[]; page: number; limit: number }>>(async (request) => {
     const want = Math.min(50, Math.max(1, params.limit ?? 20));
     const from = params.dateFrom ? Date.parse(params.dateFrom) : Date.now();
     const to = params.dateTo ? Date.parse(params.dateTo) : Number.POSITIVE_INFINITY;
     const kept: EventListItem[] = [];
+    const seen = new Set<string>();
     for (let page = 1; page <= NEARBY_MAX_PAGES; page++) {
       const qs = new URLSearchParams({
         lat: String(params.nearLat),
@@ -1004,17 +1286,19 @@ async function listEventsNear(
         limit: String(NEARBY_PAGE_SIZE),
       });
       if (params.nearRadiusKm) qs.set('radiusKm', String(params.nearRadiusKm));
-      const r = await request.wait(() => apiCall<{ events?: EventListItem[] }>(`/api/events/nearby?${qs.toString()}`, { signal: request.signal }));
+      const r = await request.wait(() => apiCall<{ events?: EventListItem[] }>(`/api/events/nearby?${qs.toString()}`, { signal: request.signal }, context));
       if (!r.ok) return { ok: false, message: r.message };
       if (!Array.isArray(r.data?.events)) return { ok: false, message: 'Unreadable nearby events response' };
       const rows = r.data.events;
       let pastWindow = false;
       for (const ev of rows) {
+        if (seen.has(ev.id)) continue;
+        seen.add(ev.id);
         const start = ev.startsAt ? Date.parse(ev.startsAt) : NaN;
         if (Number.isNaN(start)) continue; // undated: no "when" to place in the window
         if (start > to) { pastWindow = true; break; }
-        const end = ev.endsAt ? Date.parse(ev.endsAt) : start;
-        if ((Number.isNaN(end) ? start : end) < from) continue; // already over
+        const end = ev.endsAt ? Date.parse(ev.endsAt) : NaN;
+        if ((Number.isNaN(end) ? start + WITHOUT_AN_END_MS : end) <= from) continue; // already over
         kept.push(ev);
         if (kept.length >= want) break;
       }
@@ -1022,7 +1306,7 @@ async function listEventsNear(
     }
     return { ok: true, data: { events: kept, page: 1, limit: want } };
 
-  }).catch((e: unknown): ApiResult<{ events: EventListItem[]; page: number; limit: number }> => ({ ok: false, message: e instanceof Error ? e.message : 'Network error' }));
+  }, { signal: context?.signal }).catch((e: unknown): ApiResult<{ events: EventListItem[]; page: number; limit: number }> => ({ ok: false, message: e instanceof Error ? e.message : 'Network error' }));
 }
 
 // ── Reminder rows → EventReminder ────────────────────────────────────────────

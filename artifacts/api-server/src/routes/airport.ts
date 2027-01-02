@@ -48,7 +48,7 @@ import { isFlagEnabled } from "../lib/featureFlags.js";
 import { logger } from "../lib/logger.js";
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
 import { postPlainThreadMessage } from "../lib/threadMessage.js";
-import { isPostPublished } from "../lib/postVisibility.js";
+import { isPostPublished } from "../lib/postVisibility.js"; import { postTownWithheld } from "../lib/postSchemas.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
 import {
   // LAY-FIX: the clock AND the landside gate, in one function every plan surface calls.
@@ -68,7 +68,7 @@ import {
 } from "../services/airport/AirportProfileService.js";
 import {
   createSessionWrite,
-  updateSession,
+  updateSession, updateSessionTimes, sameTimes, isMissingFunction,
   endSessionWrite,
   getSession,
   getActiveSession,
@@ -96,7 +96,7 @@ import {
   type CrewMember,
 } from "../services/airport/LayoverCrewService.js";
 import {
-  CREW_TTL_MINUTES, activeCrewForUser, crewMembers, createCrew, joinCrew, leaveCrew,
+  CREW_TTL_MINUTES, activeCrewForUser, crewMembers, createCrew, joinCrew, layoverIsOver, leaveCrew, leaveCrewsOfEndedLayover, leaveHiddenCrews, markedCrews, ownedLastCrew, type MarkedIn,
 } from "../services/layover/LayoverCrewStore.js";
 // §14 × the block list (census-layover §48): which crews a traveller may be
 // OFFERED, whether they may JOIN one, and which crewmates the solver may NAME —
@@ -112,7 +112,7 @@ import {
   type CompassCrewMeetGate,
   type CrewMeetFacts,
 } from "../services/layover/LayoverCrewVisibility.js";
-import { readBlockExclusions } from "../lib/exclusionSet.js";
+import { readBlockExclusions } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { safetyLabel, isNightBandHour, type TravelTimeSource } from "../services/airport/LayoverSafetyEngine.js";
 // §10 the traveller observation channel (census L82). The DECISION rules live
 // in services/airport/LayoverAirportTruth.ts and are pure; this import is the
@@ -142,7 +142,7 @@ import { safeEnvelope, type RoutedSafeEnvelope } from "../services/airport/Layov
 // still pointing at the deadline it was scheduled against. Decided in the §15
 // ladder's own module, never here: "how loud" and "is this still worth saying"
 // are one decision at a rung.
-import { reminderDisposition, returnAlertPolicy } from "../services/airport/LayoverReturnEscalation.js";
+import { reminderDisposition, returnAlertPolicy } from "../services/airport/LayoverReturnEscalation.js"; import { serverSendsReturnReminders } from "../services/airport/LayoverReturnReminders.js";
 import { airportPoint } from "../services/airport/LayoverTravelTime.js";
 // The session→airport lookup itself, published by the Layover contract. This
 // router had its own copy of the rule until it was collapsed into that one;
@@ -213,7 +213,7 @@ import {
 // window-edit correction and the honest recovery posture.
 import {
   readDisruptionState,
-  recordDisruptionState,
+  recordDisruptionState, moveDepartureAndRecord, type StoredReport,
   disruptionAfterWindowEdit,
   recoveryPosture,
 } from "../services/airport/layoverSafeReturnDisruption.js";
@@ -233,7 +233,7 @@ import { createStamp } from "../services/passport/PassportStampService.js";
 import { declaredOccurrenceHasHappened } from "../services/memory/occurrenceGate.js";
 import { detectIntent } from "../services/telegraphIntent.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { CAUTION_ZONE_WORDS, cautionZoneColumns, withChosenZoneWord } from "../lib/cautionZones.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
 
 const router = Router();
 
@@ -288,12 +288,12 @@ async function airportOr503(sc: any, res: any, session: any): Promise<AirportPro
  * layover shows up in the trip timeline / Today / Next Up. Dedupe by
  * (source_type='layover_session', source_id=session.id). Best-effort.
  */
-async function mirrorSessionToTrip(
+async function writeLayoverIntoTrip( // through mirrorSessionToTrip, at the end of this file
   sc: any,
   client: any,
   session: LayoverSession,
   airport: { city: string; iataCode: string; name: string; timezone: string } | null,
-  userId: string,
+  userId: string, placed = false,
 ): Promise<void> {
   if (!session.tripId) return;
   try {
@@ -315,7 +315,7 @@ async function mirrorSessionToTrip(
       starts_at:     session.arrivalTime,
       ends_at:       session.departureTime,
       location_name: airport?.name ?? session.manualAirportName ?? null,
-      updated_at:    new Date().toISOString(),
+      updated_at:    new Date().toISOString(), plan_scope: "solo", // 2770: one person's row in a shared plan, not everybody's
     };
     // This read chooses UPDATE_PLAN vs ADD_PLAN below. supabase-js RESOLVES on
     // a DB error, so an unbound `error` turned an unreadable trip_plan_items
@@ -326,7 +326,7 @@ async function mirrorSessionToTrip(
     // session write re-runs it.
     const { data: existing, error: existingErr } = await sc
       .from("trip_plan_items")
-      .select("id")
+      .select("id, status")
       .eq("trip_id", session.tripId)
       .eq("source_type", "layover_session")
       .eq("source_id", session.id)
@@ -340,17 +340,17 @@ async function mirrorSessionToTrip(
       );
       return;
     }
-
+    if (planStatusTransitionRefused((existing as any)?.status, "confirmed")) return; const asItWas = existing ? {} : await asItWasInThisTrip(sc, session, userId, placed); if (!asItWas) return; // the traveller finished this item in the plan themselves: §3.3 draws no arrow back, on either path
     // Trip Kernel path (§4.1 UPDATE_PLAN when the mirror row exists, ADD_PLAN
     // when it does not; capability crew — isAcceptedTripMember above). No
     // request envelope here (this is a side effect of a session write), so the
     // key is fresh per call: the mirror is not idempotent today either. The
-    // UPDATE_PLAN patch names the seven columns the direct update rewrites
+    // UPDATE_PLAN patch names the eight columns the direct update rewrites
     // besides its identity columns (trip_id / creator_id / source_type /
     // source_id are the lookup keys and cannot differ); updated_at rides in the
-    // payload. The kernel refuses a done/cancelled item re-confirming where the
-    // direct update overwrote it — best-effort either way. Off => the direct
-    // update / insert below.
+    // payload. override_conflicts (2795, §7.2): a layover is a fact about where
+    // one person is, not a proposal, so a confirmed stay, a crew-mate's layover
+    // or a commitment across the same hours never refuses it. Off => direct.
     const kernel = await tripKernelClient(sc);
     if (kernel) {
       const r = await executeTripCommand(kernel, {
@@ -362,20 +362,20 @@ async function mirrorSessionToTrip(
         type: (existing as any)?.id ? "UPDATE_PLAN" : "ADD_PLAN",
         payload: (existing as any)?.id
           ? {
-              item_id: (existing as any).id,
+              item_id: (existing as any).id, override_conflicts: true,
               patch: {
-                title, category: "layover", status: "confirmed",
+                title, category: "layover", status: "confirmed", plan_scope: "solo",
                 day_date: record.day_date, starts_at: record.starts_at, ends_at: record.ends_at,
                 location_name: record.location_name,
               },
               updated_at: record.updated_at,
             }
           : {
-              title, category: "layover", status: "confirmed",
+              title, category: "layover", status: "confirmed", plan_scope: "solo", override_conflicts: true,
               source_type: "layover_session", source_id: session.id,
               day_date: record.day_date, starts_at: record.starts_at, ends_at: record.ends_at,
               location_name: record.location_name,
-              location_is_private: true,
+              location_is_private: true, ...asItWas,
             },
       });
       if (!r.ok) logger.warn({ reason: r.reason, sessionId: session.id, tripId: session.tripId }, "layover trip mirror refused by the trip kernel");
@@ -383,17 +383,17 @@ async function mirrorSessionToTrip(
     }
 
     if ((existing as any)?.id) {
-      // trip-kernel:legacy-path — flag-off twin of UPDATE_PLAN above.
-      await sc.from("trip_plan_items").update(record).eq("id", (existing as any).id);
+      // Flag-off twin of UPDATE_PLAN above; the direct write is writeMirrorRow's, at the end of this file.
+      await writeMirrorRow(sc, (existing as any).id, record, { sessionId: session.id, tripId: session.tripId });
     } else {
-      // trip-kernel:legacy-path — flag-off twin of ADD_PLAN above.
-      await sc.from("trip_plan_items").insert(record);
+      // trip-kernel:legacy-path — flag-off twin of ADD_PLAN above, stating the same location_is_private (the table's own default).
+      const { error } = await sc.from("trip_plan_items").insert({ ...record, location_is_private: true,
+        ...("privacy_scope" in asItWas ? { privacy_scope: asItWas.privacy_scope, visibility: asItWas.visibility } : {}),
+        ...("notes" in asItWas ? { notes: asItWas.notes, lock_type: asItWas.lock_type, sort_order: asItWas.sort_order } : {}),
+      });
+      if (error) logger.warn({ err: error, sessionId: session.id, tripId: session.tripId }, "layover trip mirror: the timeline row was not added");
     }
   } catch (err) {
-    // L294/C2: best-effort is not silent. The trip timeline mirror failing is
-    // survivable — the session itself is committed — but a swallowed write that
-    // nobody can see is how "the layover never appeared in my trip" becomes
-    // unexplainable.
     logger.warn({ err, sessionId: session.id, tripId: session.tripId }, "layover trip mirror write threw — the timeline row was not written");
   }
 }
@@ -483,7 +483,7 @@ const disruptionSchema = z
   });
 
 const telegraphLayoverSchema = z.object({
-  message: z.string().min(1).max(600),
+  message: z.string().min(1).max(600), /** One composed question. The same one again is not a second message. */ clientId: z.unknown().optional(),
 });
 
 const adminProfileSchema = z.object({
@@ -687,7 +687,7 @@ router.post("/airport/sessions", async (req, res) => {
         countryCode: airport.countryCode,
         lat:         airport.lat,
         lng:         airport.lng,
-      });
+      }, { curatedPosition: true }); // the airport dataset's, not a traveller's
       canonicalCityId = r.canonicalId ?? null;
     } catch (err) {
       // L294/C2. A missing canonical city costs city-level grouping, not the
@@ -714,7 +714,7 @@ router.post("/airport/sessions", async (req, res) => {
     manualCity:          p.manualCity ?? airport?.city ?? null,
     manualCountry:       p.manualCountry ?? airport?.country ?? null,
     manualIata:          p.manualIata ?? airport?.iataCode ?? null,
-    canonicalCityId,
+    canonicalCityId, stated: { baggageMode: p.baggageMode, recheckRequired: p.recheckRequired, airportChangeRequired: p.airportChangeRequired, checkedBags: p.baggageMode ? baggageChargesBags(p.baggageMode) : p.checkedBags },
   });
   // L294/C2: a refused INSERT and "the insert matched nothing" are different
   // answers, and only the second is the caller's fault. A database that could
@@ -737,7 +737,7 @@ router.post("/airport/sessions", async (req, res) => {
     isLeavingAirport:  session.wantsToLeave,
     isNewCountry:      false, // would check profiles.home_country vs airport.country
   });
-  if (suggest) {
+  if (suggest && !created.existed) {
     await suggestSafeReturn(sc, session, reasons);
   }
 
@@ -770,7 +770,7 @@ router.post("/airport/sessions", async (req, res) => {
   // Trip timeline mirror (best-effort)
   await mirrorSessionToTrip(sc, auth.client, session, airport, user.id);
 
-  res.status(201).json({ ok: true, session, safeReturnSuggested: suggest, safeReturnReasons: reasons, ...(await declareConstraintsAtCreation(sc, session, p)) });
+  res.status(created.existed ? 200 : 201).json({ ok: true, session, ...(created.existed ? { existed: true } : {}), safeReturnSuggested: suggest, safeReturnReasons: reasons, ...(await declareConstraintsAtCreation(sc, session, p, created.existed)) });
 });
 
 // ── PATCH /api/airport/sessions/:id ──────────────────────────────────────────
@@ -859,20 +859,20 @@ router.patch("/airport/sessions/:id", async (req, res) => {
     }
   }
 
-  const edited = await updateSession(sc, req.params.id, user.id, patch);
+  const edited = await updateSessionTimes(sc, current, user.id, patch);
   // L294/C2. "Session not found or already closed" is a claim about the row.
   // A write the database refused teaches the server nothing about the row, so
   // it may not make that claim — 503 retryable, not 404.
   if (!edited.ok) {
     sendError(res, "degraded_unavailable", "Your layover could not be updated. Please try again.");
     return;
-  }
+  } if (edited.refusal) { sendError(res, "invalid_payload", edited.refusal); return; }
   const session = edited.session;
   if (!session) {
     sendError(res, "not_found", "Session not found or already closed");
     return;
   }
-
+  if (edited.before.tripId && edited.before.tripId !== session.tripId) await retireLayoverMirror(sc, session.id, edited.before.tripId, user.id, "moved"); // it is no longer in the trip it was in
   // Keep the trip timeline mirror in sync with the updated window.
   // The session update already committed. An unreadable airport profile here
   // skips the timeline mirror rather than failing the edit the traveller just
@@ -882,7 +882,7 @@ router.patch("/airport/sessions/:id", async (req, res) => {
     await mirrorSessionToTrip(
       sc, auth.client, session,
       airportForMirror.airport.iataCode === "UNK" ? null : airportForMirror.airport,
-      user.id,
+      user.id, edited.before.tripId !== session.tripId,
     );
   } else {
     logger.warn({ sessionId: session.id }, "layover trip mirror skipped — airport profile unreadable");
@@ -894,7 +894,7 @@ router.patch("/airport/sessions/:id", async (req, res) => {
   // than the client re-deriving it from two overviews. Everything below is
   // ADDITIVE to the response and cannot fail the edit, which has committed.
   const replan = await replanAfterSessionEdit({
-    sc, userId: user.id, before: current, after: session,
+    sc, userId: user.id, before: edited.before, after: session,
     airport: airportForMirror.ok ? airportForMirror.airport : null,
   });
 
@@ -909,7 +909,7 @@ router.patch("/airport/sessions/:id", async (req, res) => {
  * honest replan returns a NAMED refusal instead of a partial one, because the
  * client renders what it is given and "nothing changed" is a claim.
  */
-async function replanAfterSessionEdit(args: {
+export async function replanAfterSessionEdit(args: {
   sc: any;
   userId: string;
   before: LayoverSession;
@@ -1029,7 +1029,7 @@ router.get("/airport/sessions/:id/recommendations", async (req, res) => {
   // Both reads now answer "could not look" separately from "nothing to show",
   // and this route refuses on the former. "There is nothing to do on your
   // layover" is a claim about a city, not a description of a failed query.
-  const stored = await getRecommendations(sc, session.id);
+  const stored = await getRecommendations(sc, session.id, user.id);
   if (!stored.ok) {
     sendError(res, "degraded_unavailable", "Layover ideas could not be loaded. Please try again.");
     return;
@@ -1516,7 +1516,7 @@ router.post("/airport/sessions/:id/disruption", async (req, res) => {
   }
 
   const nowMs = Date.now();
-  const baseline = prior.baselineDepartureTime ?? session.departureTime;
+  let from = session, stored: StoredReport | undefined, timerFollows = true; // the layover this report changes; its report, once stored; whether a running Safe Return timer has the new deadline
 
   if (newDepartureIso !== null) {
     // The same whole-window validation the PATCH edit applies. A disruption is
@@ -1539,64 +1539,64 @@ router.post("/airport/sessions/:id/disruption", async (req, res) => {
   // The event. `delayMinutes` is a TOTAL against the baseline; when the caller
   // sent a departure instead of a number, the server derives that total rather
   // than trusting a client to subtract two timestamps consistently.
-  const derivedDelay =
-    newDepartureIso !== null
-      ? Math.round((new Date(newDepartureIso).getTime() - new Date(baseline).getTime()) / 60_000)
-      : null;
-  const event: DisruptionEvent =
-    body.kind === "delay"
-      ? { kind: "delay", delayMinutes: body.delayMinutes ?? derivedDelay ?? 0 }
-      : { kind: body.kind };
-
-  const state: DisruptionState = nextDisruptionState(prior.state, event);
+  const reported = (last: Extract<typeof prior, { ok: true }>): { state: DisruptionState; event: DisruptionEvent; baselineDepartureTime: string } => {
+    const baselineDepartureTime = last.baselineDepartureTime ?? from.departureTime;
+    const derivedDelay =
+      newDepartureIso !== null ? Math.round((new Date(newDepartureIso).getTime() - new Date(baselineDepartureTime).getTime()) / 60_000) : null;
+    const event: DisruptionEvent =
+      body.kind === "delay"
+        ? { kind: "delay", delayMinutes: body.delayMinutes ?? derivedDelay ?? 0 }
+        : { kind: body.kind };
+    return { event, baselineDepartureTime, state: nextDisruptionState(last.state, event) };
+  };
 
   // (2) Recompute, do not append.
   let recompute: ReturnType<typeof recomputeForDisruption> | null = null;
   const snapRecord = await consumerLayoverRecord(sc, airport, session, nowMs); let record = snapRecord ?? certifySessionFeasibility(airport, session, { nowMs, entry: await sessionEntry(sc, airport, session) });
 
-  if (newDepartureIso !== null) {
+  if (newDepartureIso !== null) { const departureTime = newDepartureIso;
     recompute = recomputeForDisruption(airport, session, {
-      state, ...(snapRecord ? { before: snapRecord } : {}), // census-discovery §81: the snapshot's record IS the current session's, so it is not certified twice
+      state: reported(prior).state, ...(snapRecord ? { before: snapRecord } : {}), // census-discovery §81: the snapshot's record IS the current session's, so it is not certified twice
       newDepartureTime: newDepartureIso,
       newBoardingTime: newBoardingIso === undefined ? undefined : newBoardingIso,
       nowMs, entry: record.inputs.entry, // census-discovery §65: the SAME entry fact this request certified with, not a second read
     });
     record = recompute.after;
 
-    // (3) Persist the schedule BEFORE recording the transition.
-    const edited = await updateSession(sc, session.id, user.id, {
-      departureTime: newDepartureIso,
+    const countFrom = (last: typeof prior & { ok: true }, now: typeof session) => { if (now !== from) { from = now; recompute = recomputeForDisruption(airport, now, { state: reported(last).state, newDepartureTime: departureTime, newBoardingTime: newBoardingIso, nowMs, entry: record.inputs.entry }); record = recompute.after; } }; // another edit was stored meanwhile
+    const edited: Awaited<ReturnType<typeof updateSessionTimes>> & { report?: StoredReport } = await moveDepartureAndRecord(sc, session, { departureTime, boardingTime: newBoardingIso, nowMs }, prior, (last, now) => { countFrom(last, now); return { ...reported(last), certification: certificationHeader(record) }; }) ?? await updateSessionTimes(sc, session, user.id, { // (3) The schedule together with its report; a database that cannot do that yet: the schedule BEFORE the report.
+      departureTime,
       ...(newBoardingIso === undefined ? {} : { boardingTime: newBoardingIso }),
-    });
+    }, { live: true });
     if (!edited.ok) {
       sendError(res, "degraded_unavailable", "Your new flight time could not be saved. Please try again.");
       return;
     }
-    if (!edited.session) {
+    if (edited.refusal) { sendError(res, "invalid_payload", edited.refusal); return; } if (!edited.session) {
       sendError(res, "not_found", "Session not found or already closed");
       return;
-    }
-  }
-
-  const written = await recordDisruptionState(sc, {
+    } countFrom(prior, edited.before); stored = edited.report;
+    await mirrorSessionToTrip(sc, auth.client, edited.session, airport.iataCode === "UNK" ? null : airport, user.id); timerFollows = (await syncLayoverSafeReturnDeadline(sc, session.id, record)).ok; } // the trip's plan row follows the new departure, and so does a running Safe Return timer when it is earlier
+  // What is answered is what is stored.
+  const report = stored ?? await recordDisruptionState(sc, {
     sessionId: session.id,
     userId: user.id,
-    previousState: prior.state,
-    state,
-    event,
-    baselineDepartureTime: baseline,
+    // What happened, from which state to which, and the departure it is counted
+    // from: `reported` says it, from the last report that is stored. When
+    // another one was stored since `prior` was read, it is asked again with
+    // that one, so neither of the two is lost.
     departureTime: newDepartureIso,
     nowMs,
     certification: certificationHeader(record),
-  });
+  }, prior, reported); const { written, state } = report;
 
-  const flightSegment = await recordTravellerDisruption(sc, { sessionId: session.id, userId: user.id, kind: body.kind, newDepartureIso, nowMs, recompute: recompute ? { returnStateChanged: recompute.returnStateChanged, usableMinutesDelta: recompute.usableMinutesDelta } : null }); const disruption = { // 3827 / census L11 L33: the report recorded on its Trips flight, and the §5 state (undefined while layover_flight_connections_enabled is off)
+  const flightSegment = await recordTravellerDisruption(sc, { sessionId: session.id, userId: user.id, kind: body.kind, newDepartureIso, nowMs, recompute: recompute ? { returnStateChanged: recompute.returnStateChanged, usableMinutesDelta: recompute.usableMinutesDelta } : null, returning: session.status === "returning" }); const disruption = { // 3827 / census L11 L33: the report recorded on its Trips flight, and the §5 state (undefined while layover_flight_connections_enabled is off)
     source: "traveller" as const,
-    previousState: prior.state,
-    previousStateSource: prior.source,
+    previousState: report.prior.state,
+    previousStateSource: report.prior.source,
     state,
-    event,
-    baselineDepartureTime: baseline,
+    event: report.event,
+    baselineDepartureTime: report.baselineDepartureTime,
     stateRecorded: written.ok,
   };
 
@@ -1634,13 +1634,13 @@ router.post("/airport/sessions/:id/disruption", async (req, res) => {
     res.status(500).json({
       ok: false,
       error: "db_error",
-      message: "We applied this change but could not record it. Check your flight status again in a moment.",
+      message: `We applied this change but could not record it. ${timerFollows ? "Check your flight status again in a moment." : TIMER_BEHIND}`,
       ...payload,
     });
     return;
   }
 
-  const replanSnapshot = recompute ? await settleDisruptionRecompute(sc, user.id, session.id, record) : null; const reportedCancellation = body.kind === "cancellation" ? await lifecycleForReportedEvent(sc, session.id, "DEPARTURE_CANCELLED") : null; res.json({ ok: true, ...payload, ...(replanSnapshot ? { replanSnapshot } : {}), ...(reportedCancellation ? { reportedCancellation } : {}) }); // L39 cancellation is a session event even when no Trips flight is linked; L44 stores schedule recertification.
+  const replanSnapshot = recompute ? await settleDisruptionRecompute(sc, user.id, session.id, record) : null; const reportedCancellation = body.kind === "cancellation" ? await lifecycleForReportedEvent(sc, session.id, "DEPARTURE_CANCELLED") : null; if (!timerFollows) res.status(503); res.json({ ...(timerFollows ? { ok: true } : { ok: false, error: "degraded_unavailable", retryable: true, message: `Your new flight time is saved. ${TIMER_BEHIND}` }), ...payload, ...(replanSnapshot ? { replanSnapshot } : {}), ...(reportedCancellation ? { reportedCancellation } : {}) }); // L39 cancellation is a session event even when no Trips flight is linked; L44 stores schedule recertification.
 });
 
 // ── POST /api/airport/sessions/:id/return-deadline ───────────────────────────
@@ -1662,7 +1662,7 @@ router.post("/airport/sessions/:id/return-deadline", async (req, res) => {
   }
 
   const session = await ownedSessionOr(res, sc, req.params.id, user.id);
-  if (!session) return;
+  if (!session || refusedAsEnded(res, session)) return;
 
   const airport = await airportOr503(sc, res, session);
   if (!airport) return;
@@ -1676,7 +1676,7 @@ router.post("/airport/sessions/:id/return-deadline", async (req, res) => {
   const saved = await setReturnReminder(sc, session.id, user.id, remindAt.toISOString());
   // A reminder the database refused is a reminder that will not fire. Retryable
   // and said so, rather than an opaque db_error (L294/C2).
-  if (!saved.ok) { sendError(res, "degraded_unavailable", "Your reminder could not be saved. Please try again."); return; }
+  if (!saved.ok) { sendError(res, "degraded_unavailable", "Your reminder could not be saved. Please try again."); return; } if (!saved.saved) { sendError(res, "conflict", LAYOVER_HAS_ENDED); return; }
 
   await emitLayoverEvent(sc, session.id, user.id, "return_deadline_set", {
     minutesBefore: parsed.data.minutesBefore,
@@ -1768,16 +1768,16 @@ router.post("/airport/sessions/:id/telegraph", async (req, res) => {
   // `posted` is on the wire because the client's next move depends on it: it
   // navigates to the chat, and navigating someone to a conversation their
   // message did not reach is the defect this closes, not a lesser version of it.
-  let posted = false;
+  let posted = false, again = false;
   let postFailure: string | null = null;
   if (threadId) {
     const sent = await postPlainThreadMessage(sc, {
       threadId,
       senderId: user.id,
       body: parsed.data.message,
-      subtype: "layover_suggestion",
+      subtype: "layover_suggestion", idempotencyKey: parsed.data.clientId,
     });
-    posted = sent.ok;
+    posted = sent.ok; again = sent.ok && sent.replayed === true;
     if (!sent.ok) postFailure = sent.reason;
   }
 
@@ -1785,7 +1785,7 @@ router.post("/airport/sessions/:id/telegraph", async (req, res) => {
   // `posted` travels with it: a suggestion that was composed and one that
   // reached a thread are different facts, and the event is the only durable
   // record of which happened.
-  await emitLayoverEvent(sc, session.id, user.id, "telegraph_suggestion_sent", {
+  if (!again) await emitLayoverEvent(sc, session.id, user.id, "telegraph_suggestion_sent", {
     intent:   intent?.intent ?? "layover_activity",
     city:     airport.city !== "Unknown" ? airport.city : session.manualCity ?? null,
     threadId,
@@ -2303,7 +2303,7 @@ router.get("/airport/sessions/:id/overview", async (req, res) => {
       hardReturnLocal: formatLocalTime(tz, record.deadline.hardReturnTime),
       stops, crew: await activeCrewForUser(sc, user.id, new Date(nowMs).toISOString()), flight: await readDepartureFlight(sc, session), // census L153: the onward flight's last recorded observation; §48 L154: the owner's OWN crew; a failed read is "crew_unreadable", not "no crew"
     }),
-    returnReminderAt: session.returnReminderAt, returnAlertPolicy: returnAlertPolicy(), // census L18/L99/L41: the §15 rung each phone-scheduled alert fires at, and the materiality threshold, as data (additive; sends nothing)
+    returnReminderAt: session.returnReminderAt, returnAlertPolicy: returnAlertPolicy(await serverSendsReturnReminders(sc)), // census L18/L99/L41: the §15 rung each phone-scheduled alert fires at, and the materiality threshold, as data (additive; sends nothing)
     // §24 L265 — the material-change threshold, published on the read the
     // dashboard performs on every mount and every pull-to-refresh.
     //
@@ -2422,7 +2422,7 @@ router.post("/airport/sessions/:id/stops", async (req, res) => {
     return;
   }
 
-  const travelRefusal = landsideTravelRefusal(parsed.data.insideAirport, parsed.data.travelMin);
+  if (refusedAsEnded(res, session)) return; const travelRefusal = landsideTravelRefusal(parsed.data.insideAirport, parsed.data.travelMin);
   if (travelRefusal) { sendError(res, "invalid_payload", travelRefusal); return; }
 
   // `existing.length` is BOTH the cap check and the new row's stop_order, so an
@@ -2434,11 +2434,11 @@ router.post("/airport/sessions/:id/stops", async (req, res) => {
     return;
   }
 
-  const { error } = await sc.from("layover_plan_stops").insert({
-    session_id:     session.id,
+  const added = await writePlanStop(res, sc, session, {
+    recommendation_id: null,
     title:          parsed.data.title,
     description:    parsed.data.description ?? null,
-    stop_order:     existing.length,
+    // No place in the order: it goes to the end.
     duration_min:   parsed.data.durationMin,
     // Airside: 0 is the fact. Landside: the refusal above guarantees a figure.
     travel_min:     parsed.data.insideAirport ? 0 : parsed.data.travelMin,
@@ -2448,8 +2448,8 @@ router.post("/airport/sessions/:id/stops", async (req, res) => {
     lng:            parsed.data.lng ?? null,
     place_id:       parsed.data.placeId ?? null,
     source:         "user",
-  });
-  if (error) { sendError(res, "db_error", error.message); return; }
+  }, existing);
+  if (!added) return;
 
   await emitLayoverEvent(sc, session.id, user.id, "plan_stop_added", { title: parsed.data.title });
   await respondWithStops(res, sc, session);
@@ -2464,7 +2464,7 @@ router.post("/airport/sessions/:id/stops/from-recommendation", async (req, res) 
   }
 
   const recId = typeof req.body?.recommendationId === "string" ? req.body.recommendationId : null;
-  if (!recId) { sendError(res, "invalid_payload", "recommendationId is required"); return; }
+  if (!recId) { sendError(res, "invalid_payload", "recommendationId is required"); return; } if (refusedAsEnded(res, session)) return;
 
   // Same moderation boundary as the list read: an admin-hidden recommendation
   // must not be addable to a plan either, or the suppression is one API call
@@ -2480,17 +2480,17 @@ router.post("/airport/sessions/:id/stops/from-recommendation", async (req, res) 
     .maybeSingle();
   if (recError) { sendError(res, "db_error", recError.message); return; }
   if (!rec) { sendError(res, "not_found", "Recommendation not found for this session"); return; }
-
+  const open = await ideasOfOpenAuthors(sc, user.id, [rec as { place_id?: string | null }]); if (!open) { sendError(res, "degraded_unavailable", "This idea could not be checked. Please try again."); return; } if (open.length === 0) { sendError(res, "not_found", "Recommendation not found for this session"); return; } // nor may it name the place of somebody the list leaves out
   // `existing.length` is BOTH the cap check and the new row's stop_order, so an
   // unreadable read would bypass the 12-stop limit and write a duplicate order.
   const existing = await stopsOr503(sc, res, session.id);
   if (!existing) return;
-  if (existing.length >= MAX_STOPS) {
-    sendError(res, "invalid_payload", `A layover plan can have at most ${MAX_STOPS} stops`);
+  if (existing.some((s) => s.recommendationId === recId)) { // a second tap, or a repeat after a lost reply
+    await respondWithStops(res, sc, session);
     return;
   }
-  if (existing.some((s) => s.recommendationId === recId)) {
-    sendError(res, "invalid_payload", "This recommendation is already in your plan");
+  if (existing.length >= MAX_STOPS) {
+    sendError(res, "invalid_payload", `A layover plan can have at most ${MAX_STOPS} stops`);
     return;
   }
 
@@ -2511,11 +2511,11 @@ router.post("/airport/sessions/:id/stops/from-recommendation", async (req, res) 
     return;
   }
   if (!recInside && !(await landsideAdmissionOr409(sc, res, session))) return; /* L48/L77/L243 (LAYOVER 165 B2-CURATE): a landside card enters a plan only while the certified record admits landside */ if (!await recommendationPairingOr409(sc, res, session.id, rec as Record<string, unknown>, req.body?.snapshotId)) return; /* census L296 (App C5): the WRITE below certifies this card into the plan, so it is the one step that needs the snapshot the card was returned with; the refusals above write nothing */ if (!await recommendationAvailabilityOr409(sc, res, session.id, rec as Record<string, unknown>)) return; /* census L50/L97 (lane B2-RECS-A): a BLOCKED, SUPERSEDED, EXPIRED or STALE card is never added — this route is not a way around the status (foot of file) */
-  const { error } = await sc.from("layover_plan_stops").insert({
-    session_id:        session.id,
+  const added = await writePlanStop(res, sc, session, {
+    lat: null, lng: null,
     title:             (rec as any).title,
     description:       (rec as any).description ?? null,
-    stop_order:        existing.length,
+    // No place in the order: it goes to the end.
     duration_min:      Math.min(720, Math.max(5, recDwell)),
     travel_min:        recInside ? 0 : Math.min(240, recTravel),
     location_label:    (rec as any).location_label ?? null,
@@ -2523,10 +2523,10 @@ router.post("/airport/sessions/:id/stops/from-recommendation", async (req, res) 
     place_id:          (rec as any).place_id ?? null,
     recommendation_id: recId,
     source:            "recommendation",
-  });
-  if (error) { sendError(res, "db_error", error.message); return; }
+  }, existing);
+  if (!added) return;
 
-  await emitLayoverEvent(sc, session.id, user.id, "plan_stop_added", { recommendationId: recId });
+  if (added === "added") await emitLayoverEvent(sc, session.id, user.id, "plan_stop_added", { recommendationId: recId });
   await respondWithStops(res, sc, session);
 });
 
@@ -2539,9 +2539,9 @@ router.patch("/airport/sessions/:id/stops/:stopId", async (req, res) => {
   if (!parsed.success) {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid update");
     return;
-  }
+  } if (refusedAsEnded(res, session)) return;
 
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  const patch: Record<string, unknown> = {};
   const d = parsed.data;
 
   // The landside rule has to be checked against the MERGED row, not the patch:
@@ -2581,15 +2581,15 @@ router.patch("/airport/sessions/:id/stops/:stopId", async (req, res) => {
   // figure would keep charging the plan for a journey that is no longer taken.
   if (d.insideAirport === true && d.travelMin === undefined) patch.travel_min = 0;
 
-  const { data: updated, error } = await sc
-    .from("layover_plan_stops")
-    .update(patch)
-    .eq("id", req.params.stopId)
-    .eq("session_id", session.id)
-    .select("id")
-    .maybeSingle();
-  if (error) { sendError(res, "db_error", error.message); return; }
-  if (!updated) { sendError(res, "not_found", "Stop not found"); return; }
+  const changed = await changePlanStop(
+    res,
+    sc,
+    session,
+    req.params.stopId,
+    patch,
+    !mergedInside && Boolean((existingStop.data as any).inside_airport), // it leaves the airport with this
+  );
+  if (!changed) return;
 
   await emitLayoverEvent(sc, session.id, user.id, "plan_stop_updated", { stopId: req.params.stopId });
   await respondWithStops(res, sc, session);
@@ -2598,7 +2598,7 @@ router.patch("/airport/sessions/:id/stops/:stopId", async (req, res) => {
 router.delete("/airport/sessions/:id/stops/:stopId", async (req, res) => {
   const ctx = await requireOwnedSession(req, res);
   if (!ctx) return;
-  const { sc, user, session } = ctx;
+  const { sc, user, session } = ctx; if (refusedAsEnded(res, session)) return;
 
   const { data: removed, error } = await sc
     .from("layover_plan_stops")
@@ -2608,7 +2608,7 @@ router.delete("/airport/sessions/:id/stops/:stopId", async (req, res) => {
     .select("id")
     .maybeSingle();
   if (error) { sendError(res, "db_error", error.message); return; }
-  if (!removed) { sendError(res, "not_found", "Stop not found"); return; }
+  if (!removed) { await answerStopGone(sc, res, session, req.params.stopId); return; }
 
   // Compact remaining order.
   const remainingRead = await loadStops(sc, session.id);
@@ -2637,7 +2637,7 @@ router.post("/airport/sessions/:id/stops/reorder", async (req, res) => {
     : null;
   if (!orderedIds || orderedIds.length === 0) {
     sendError(res, "invalid_payload", "orderedIds is required"); return;
-  }
+  } if (refusedAsEnded(res, session)) return;
 
   const current = await stopsOr503(sc, res, session.id);
   if (!current) return;
@@ -2649,10 +2649,10 @@ router.post("/airport/sessions/:id/stops/reorder", async (req, res) => {
   }
 
   for (let i = 0; i < orderedIds.length; i++) {
-    await sc.from("layover_plan_stops")
+    { const { error: refused } = await sc.from("layover_plan_stops")
       .update({ stop_order: i, updated_at: new Date().toISOString() })
       .eq("id", orderedIds[i])
-      .eq("session_id", session.id);
+      .eq("session_id", session.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
   }
 
   await emitLayoverEvent(sc, session.id, user.id, "plan_reordered", { count: orderedIds.length });
@@ -3190,7 +3190,7 @@ async function crewMemberCards(
     // behind a card answers `[]`, so the solver never names that crewmate.
     const notBlocked = otherIds.filter((id) => !blocked.ids.has(id));
 
-    const publishable = await publishableInGoodStanding(sc, notBlocked); // census-layover §85 (A5): a crew card names a person, so the account must be in good standing
+    const publishable = await publishableInGoodStanding(sc, notBlocked, "chosen"); // census-layover §85 (A5): a crew card names a person, so the account must be in good standing
     if (publishable.kind === "degraded") reasons.push(...publishable.reasons);
     const visible = publishable.kind === "read" ? publishable.value.allowed : [];
     if (visible.length === 0) return settle({ cards: [], visibleIds: [], blockedRelation });
@@ -3337,7 +3337,7 @@ router.get("/airport/sessions/:id/crew", async (req, res) => {
   // from people who are waiting for them.
   if (!mine.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
 
-  if (!LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any) || (mine.value && mine.value.membership.sessionId !== session.id)) { res.json({ ok: true, inCrew: false, city: null, crews: [], reason: !LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any) ? "layover_ended" : "crew_joined_from_another_layover" }); return; } if (mine.value) { // census-layover §85 (audit A1): the crew is read only through the LIVE session it was joined from
+  if (layoverEnded(session, nowMs) || (mine.value && mine.value.membership.sessionId !== session.id)) { res.json({ ok: true, inCrew: false, city: null, crews: [], reason: layoverEnded(session, nowMs) ? "layover_ended" : "crew_joined_from_another_layover" }); return; } if (mine.value) { // census-layover §85 (audit A1): the crew is read only through the LIVE session it was joined from
     const members = await crewMembers(sc, mine.value.crew.id);
     if (!members.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
     const payload = await crewPayload(sc, user.id, mine.value.crew, members.value, nowMs, await crewViewerLandside(sc, user.id, session, nowMs));
@@ -3409,7 +3409,7 @@ router.post("/airport/sessions/:id/crew", async (req, res) => {
   }
   // A crew is formed by a traveller who is still on their layover. A completed
   // or cancelled session has no deadline to certify anyone against.
-  if (!LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any)) {
+  if (layoverEnded(session, Date.now())) {
     sendError(res, "invalid_payload", "This layover has ended, so a crew cannot be formed for it."); return;
   }
 
@@ -3436,17 +3436,17 @@ router.post("/airport/sessions/:id/crew", async (req, res) => {
     expiresAt: crewExpiryFor(record, nowMs),
   }, nowIso);
 
-  if (!created.ok) {
+  if (!created.ok) { if (created.stored) await emitLayoverEvent(sc, session.id, user.id, "crew_created", { crewId: created.stored, city, title: parsed.data.title }); // the same tap again changes nothing and is not told
     if (created.reason === "already_in_a_crew") {
       sendError(res, "invalid_payload", "You are already in a crew for this layover."); return;
     }
     if (created.reason === "read_failed") {
       sendError(res, "degraded_unavailable", "Your crew could not be created just now. Please try again."); return;
-    }
+    } if (created.reason === "layover_over") { sendError(res, "invalid_payload", "This layover has ended, so a crew cannot be formed for it."); return; }
     sendError(res, "db_error", "Your crew could not be saved."); return;
   }
 
-  await emitLayoverEvent(sc, session.id, user.id, "crew_created", {
+  if (created.value.changed) await emitLayoverEvent(sc, session.id, user.id, "crew_created", {
     crewId: created.value.crew.id, city, title: parsed.data.title,
   });
 
@@ -3460,7 +3460,7 @@ router.post("/airport/sessions/:id/crew/:crewId/join", async (req, res) => {
   if (!ctx) return;
   const { sc, user, session } = ctx;
 
-  if (!LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any)) {
+  if (layoverEnded(session, Date.now())) {
     sendError(res, "invalid_payload", "This layover has ended, so you cannot join a crew from it."); return;
   }
 
@@ -3483,7 +3483,7 @@ router.post("/airport/sessions/:id/crew/:crewId/join", async (req, res) => {
   const nowIso = new Date(nowMs).toISOString(); const mineGate = crewMeetGateFor(sc, user.id, airport, session, nowMs, await sessionEntry(sc, airport, session)); // NOT a gate: joining a crew is not leaving the airport. `mineGate.landside` is read so the joiner's OWN view can say whether the landside part is open to THEM.
 
   const joined = await joinCrew(sc, { userId: user.id, sessionId: session.id, crewId: req.params.crewId, city, admit: blockAdmission(sc, user.id) }, nowIso); // §48
-  if (!joined.ok) {
+  if (!joined.ok) { if (joined.stored) await emitLayoverEvent(sc, session.id, user.id, "crew_joined", { crewId: joined.stored });
     if (joined.reason === "already_in_a_crew") {
       sendError(res, "invalid_payload", "You are already in another crew. Leave it first."); return;
     }
@@ -3498,7 +3498,7 @@ router.post("/airport/sessions/:id/crew/:crewId/join", async (req, res) => {
     }
     if (joined.reason === "crew_unavailable") {
       sendError(res, "not_found", "That crew is no longer open."); return;
-    }
+    } if (joined.reason === "layover_over") { sendError(res, "invalid_payload", "This layover has ended, so you cannot join a crew from it."); return; }
     if (joined.reason === "read_failed") {
       // The capacity limit is enforced from a READ, so an unreadable member
       // list is an unenforced limit. Refusing is the only safe answer.
@@ -3507,7 +3507,7 @@ router.post("/airport/sessions/:id/crew/:crewId/join", async (req, res) => {
     sendError(res, "db_error", "You could not be added to that crew."); return;
   }
 
-  await emitLayoverEvent(sc, session.id, user.id, "crew_joined", { crewId: joined.value.crew.id });
+  if (joined.value.changed) await emitLayoverEvent(sc, session.id, user.id, "crew_joined", { crewId: joined.value.crew.id });
 
   const payload = await crewPayload(sc, user.id, joined.value.crew, joined.value.members, nowMs, mineGate.landside);
   if (!payload.ok) { sendError(res, "degraded_unavailable", "You joined, but the crew could not be certified. Please refresh."); return; }
@@ -3519,20 +3519,20 @@ router.post("/airport/sessions/:id/crew/leave", async (req, res) => {
   if (!ctx) return;
   const { sc, user, session } = ctx;
 
-  const nowIso = new Date().toISOString();
-  const mine = await activeCrewForUser(sc, user.id, nowIso);
-  if (!mine.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
-  if (!mine.value) { sendError(res, "not_found", "You are not in a crew."); return; }
+  const nowIso = new Date().toISOString(), shown = z.string().uuid().optional().nullable().safeParse(req.body?.crewId); /* the crew on the traveller's screen; an app that does not say which means the one they are in */ if (!shown.success) { sendError(res, "invalid_payload", "crewId must be the id of a crew"); return; }
+  const asked = await markedCrews(sc, user.id, shown.data ?? null), mine = await activeCrewForUser(sc, user.id, nowIso);
+  if (!asked.ok || !mine.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
+  const here = mine.value; if (!here || /* or they came into it after `asked` was read: it stays */ !asked.value.some((m) => m.crew_id === here.crew.id && m.joined_at === here.membership.joinedAt)) { await answerNoCrewToLeave(sc, res, user.id, session.id, asked.value, shown.data ?? null); return; }
 
-  const left = await leaveCrew(sc, { userId: user.id, crewId: mine.value.crew.id }, nowIso);
+  const left = await leaveCrew(sc, { userId: user.id, crewId: here.crew.id, joinedAt: here.membership.joinedAt }, nowIso);
   if (!left.ok) {
-    if (left.reason === "crew_unavailable") { sendError(res, "not_found", "You are not in a crew."); return; }
+    if (left.reason === "crew_unavailable") { await answerNoCrewToLeave(sc, res, user.id, session.id, asked.value, shown.data ?? null); return; }
     if (left.reason === "read_failed") { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
     sendError(res, "db_error", "You could not be removed from that crew."); return;
   }
 
-  await emitLayoverEvent(sc, session.id, user.id, "crew_left", {
-    crewId: mine.value.crew.id, disbanded: left.value.disbanded,
+  if (left.value.changed) await emitLayoverEvent(sc, session.id, user.id, "crew_left", {
+    crewId: here.crew.id, disbanded: left.value.disbanded,
   });
   res.json({ ok: true, inCrew: false, disbanded: left.value.disbanded });
 });
@@ -3651,12 +3651,12 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
       .select(
         "id, user_id, display_name, tagline, city, country, categories, " +
         "hourly_rate_usd, average_rating, review_count, verified, " +
-        "cover_photo_url, buddy_level, available_now, bio",
+        "cover_photo_url, buddy_level, available_now, available_now_until, bio",
       )
-      .eq("status", "active")
+      .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false) // not one that was stopped (lib/buddyOfferAudience.ts)
       .ilike("city", `%${city}%`)
       .order("review_count", { ascending: false })
-      .limit(12);
+      .limit(12 * 5); // twelve are used, once those who do not want to be recommended are out
     // L294/C2: an unreadable marketplace is not "there is nobody here". The old
     // `res.json({ ok: true, city, buddies: [] })` made that claim from a read
     // that never happened.
@@ -3667,7 +3667,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
     }
 
     let rows = (buddies ?? []) as any[];
-    rows = rows.filter((b) => b.user_id !== user.id);
+    let unasked = false; rows = await onlySuggestable(sc, user.id, rows.filter((b) => b.user_id !== user.id), (b) => ({ type: "buddy", personId: b.user_id }), () => { unasked = true; }); rows = rows.slice(0, 12);
 
     // L294/C2, the half §21.6 of docs/architecture/census-layover.md recorded as
     // already closed on this endpoint. Two of this handler's three reads answer
@@ -3678,7 +3678,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
     // every person, which is a claim about each of them. Failing closed is the
     // right SAFETY posture and it is not an answer; these reasons are what make
     // the emptiness readable as unmeasured. Same shape as `cityPresence` above.
-    const degradedReasons: string[] = [];
+    const degradedReasons: string[] = []; if (unasked) degradedReasons.push("buddy_eligibility_unavailable"); // their choices, limits or ages
 
     // Exclude blocked users in both directions — fail CLOSED. supabase-js
     // resolves `{ data: null, error }` on a failed read; `?? []` on that turned
@@ -3752,7 +3752,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
     // L273 strict boundaries, then L254's requirement. Both are defined in the
     // layover domain; this handler applies them, it does not own them.
     rows = filterLayoverCompatible(rows); rows = rows.filter((b) => !buddyOffersVisaOrEntryHelp(b)); /* lead ruling D-41 (census L274): the screen is defined at the end of this file; `bio` is read for it and never served */
-    rows = applyBuddyTrustRequirement(rows, trustRequirement); const specialists=await verifiedLayoverSpecialists(sc,rows); rows=specialists.rows;if(specialists.unavailable)degradedReasons.push("buddy_eligibility_unavailable");
+    rows = applyBuddyTrustRequirement(rows, trustRequirement); const specialists=await verifiedLayoverSpecialists(sc,rows); rows=specialists.rows;if(specialists.unavailable&&!unasked)degradedReasons.push("buddy_eligibility_unavailable");
 
     const result = rows
       .map((b) => ({
@@ -3769,7 +3769,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
         verified:              Boolean(b.verified),
         coverPhotoUrl:         b.cover_photo_url ?? null,
         buddyLevel:            b.buddy_level ?? null,
-        availableNow:          Boolean(b.available_now),
+        availableNow:          isAvailableNow(b),
         availableDuringLayover: availabilityMeasured ? availableSet.has(b.id) : null,
         /**
          * TRUE when the profile positively declares a service a layover can
@@ -3834,10 +3834,10 @@ router.get("/airport/pulse", async (req, res) => {
   // the query and again in memory (lib/postVisibility.isPostPublished).
   let query = sc
     .from("posts")
-    .select("id, author_id, content, media_urls, created_at, location_city, location_country, post_status, profiles!author_id(id, username, display_name, name, full_name, avatar_url)")
+    .select("id, author_id, content, media_urls, created_at, location_city, location_country, post_status, location_privacy_mode, profiles!author_id(id, username, display_name, name, full_name, avatar_url)")
     .eq("status", "active")
     .eq("visibility", "public")
-    .eq("post_status", "published")
+    .eq("post_status", "published").neq("location_privacy_mode", "hidden") // a post that hides its town is not listed by it
     .ilike("location_city", `%${city}%`)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -3847,7 +3847,7 @@ router.get("/airport/pulse", async (req, res) => {
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  const blockedPulse = await readBlockExclusions(sc, user.id); if (!blockedPulse.ok) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } const rows = ((data ?? []) as any[]).filter((r) => isPostPublished(r) && !blockedPulse.ids.has(r.author_id as string)); // census-layover §85 (audit A4): a block either way removes the author, and an unreadable block list serves nobody
+  const blockedPulse = await readBlockExclusions(sc, user.id); if (!blockedPulse.ok) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } const rows = await filterCurrentPostAuthors(sc, user.id, (await withPlaceWords<any>(sc, (data ?? []) as any[], user.id)).filter((r) => isPostPublished(r) && !postTownWithheld(r) && !blockedPulse.ids.has(r.author_id as string)), { throwOnUnavailable: true }).catch(() => null); if (rows === null) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } // census-layover §85 (audit A4): a block either way removes the author, and an unreadable block list serves nobody
   const authorIds = [...new Set(rows.map((r: any) => r.author_id as string))];
   const allowedNames = await nameVisibilitySet(sc, authorIds);
 
@@ -3919,7 +3919,7 @@ type ElectedStampReason =
 
 async function writeElectedLayoverStamp(
   sc: any,
-  args: { userId: string; session: LayoverSession; outcome: "completed" | "cancelled"; elected: boolean },
+  args: { userId: string; session: LayoverSession; outcome: "completed" | "cancelled"; elected: boolean; again?: boolean },
 ): Promise<{ requested: boolean; written: boolean; reason: ElectedStampReason }> {
   const requested = args.elected;
   if (!requested) return { requested, written: false, reason: "not_elected" };
@@ -3984,7 +3984,7 @@ async function writeElectedLayoverStamp(
     });
     if (!result) return { requested, written: false, reason: "write_failed" };
 
-    await emitLayoverEvent(sc, args.session.id, args.userId, "passport_seam_emitted", {
+    if (result.isNew || !args.again) await emitLayoverEvent(sc, args.session.id, args.userId, "passport_seam_emitted", {
       type: "layover_completed",
       elected: true,
       isNew: result.isNew,
@@ -4032,20 +4032,20 @@ router.delete("/airport/sessions/:id", async (req, res) => {
     sendError(res, "degraded_unavailable", "Your layover could not be closed. Please try again.");
     return;
   }
-  const session = closed.session;
-  if (!session) {
-    sendError(res, "not_found", "Session not found or already closed");
-    return;
-  }
-
-  const passportStamp = await writeElectedLayoverStamp(sc, {
+  // The same end again, after a lost reply, finishes what the first one could
+  // not and gets the same answer.
+  const again = !closed.session;
+  const session = closed.session ?? await endedTheSameWay(res, sc, owned, outcome);
+  if (!session) return;
+  if (session.tripId) await retireLayoverMirror(sc, session.id, session.tripId, user.id, outcome); // its row in the trip's plan ends with it
+  const endedMs = Date.now(); await leaveCrewsOfEndedLayover(sc, { userId: user.id, sessionId: session.id }, new Date(endedMs).toISOString()); const passportStamp = await writeElectedLayoverStamp(sc, {
     userId: user.id,
     session,
     outcome,
-    elected: electedStamp,
+    elected: electedStamp, again,
   });
 
-  const outcomeRecord = await recordLayoverOutcome(sc, { sessionId: session.id, outcome, nowMs: Date.now() }); res.json({ ok: true, session, outcome, passportStamp, outcomeRecord, ...(reportedBoarding ? { reportedBoarding } : {}), ...(await lifecycleForWrite(sc, outcome === "completed" ? "end_completed" : "end_cancelled", null, session.id)) }); // census L32: the close's answer stored as an OUTCOME, behind 2992's write gate — never fails the close
+  const outcomeRecord = await recordLayoverOutcome(sc, { sessionId: session.id, outcome, nowMs: again ? Date.parse(session.updatedAt) : endedMs }); res.json({ ok: true, session, outcome, passportStamp, outcomeRecord, ...(reportedBoarding ? { reportedBoarding } : {}), ...(await lifecycleForWrite(sc, outcome === "completed" ? "end_completed" : "end_cancelled", null, session.id)) }); // census L32: the close's answer stored as an OUTCOME, behind 2992's write gate — never fails the close
 });
 
 // ── Admin: POST /api/admin/airport/profiles ───────────────────────────────────
@@ -4214,7 +4214,7 @@ router.get("/admin/airport/caution-zones", async (req, res) => {
 
   const { data, error } = await q;
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ zones: data ?? [] });
+  res.json({ zones: (data ?? []).map(withChosenZoneWord) });
 });
 
 // ── Admin: POST /api/admin/airport/caution-zones ─────────────────────────────
@@ -4222,7 +4222,7 @@ router.get("/admin/airport/caution-zones", async (req, res) => {
 const cautionZoneSchema = z.object({
   iataCode:     z.string().min(3).max(4).toUpperCase(),
   name:         z.string().min(1).max(200),
-  zoneType:     z.enum(["safety_zone", "no_go_zone", "caution_zone"]),
+  zoneType:     z.enum(CAUTION_ZONE_WORDS),
   centerLat:    z.number().min(-90).max(90),
   centerLng:    z.number().min(-180).max(180),
   radiusMeters: z.number().int().min(50).max(50000).default(1000),
@@ -4245,7 +4245,8 @@ router.post("/admin/airport/caution-zones", async (req, res) => {
 
   const { data, error } = await sc.from("geo_zones").insert({
     name:          d.name,
-    zone_type:     d.zoneType,
+    // The database has no word for these kinds: it keeps 'custom', and the chosen word in metadata.
+    ...cautionZoneColumns(d.zoneType, { iata_code: d.iataCode, note: d.note ?? null, source: "admin" }),
     center_lat:    d.centerLat,
     center_lng:    d.centerLng,
     radius_meters: d.radiusMeters,
@@ -4253,7 +4254,6 @@ router.post("/admin/airport/caution-zones", async (req, res) => {
     city:          d.city ?? null,
     created_by:    userId,
     is_system:     true,
-    metadata:      { iata_code: d.iataCode, note: d.note ?? null, source: "admin" },
   }).select("id").maybeSingle();
 
   if (error) { sendError(res, "db_error", error.message); return; }
@@ -4668,7 +4668,7 @@ async function presenceIntentsPreconditions(sc: any, res: any, session: LayoverS
   }
   const gate = discloseSharingGate(await evaluateSharingGate(sc, { userId, tripId: session.tripId }));
   if (!gate.allowed) {
-    sendError(res, "conflict", "Your location sharing is paused or off, so nothing about you is shown.", { exposeDetail: true, reason: gate.degraded ? "sharing_settings_unreadable" : "sharing_gate_closed" });
+    sendError(res, "conflict", "Your location settings keep you hidden here, so nothing about you is shown.", { exposeDetail: true, reason: gate.degraded ? "sharing_settings_unreadable" : "sharing_gate_closed" });
     return false;
   }
   return true;
@@ -5125,7 +5125,7 @@ import { mapBudgetChipsField } from "../services/airport/layoverMapBudget.js";
 
 // census-layover L296 (App C5) — imported at the TAIL so no cited line above moves; ESM hoists it.
 import {
-  checkRecommendationPairing,
+  checkRecommendationPairing, ideasOfOpenAuthors,
   storedRecommendationPairing,
   RECOMMENDATION_EXPIRED_MESSAGE,
 } from "../services/airport/LayoverRecommendationService.js";
@@ -5310,7 +5310,7 @@ export async function overviewDisruption(sc: any, sessionId: string, userId: str
     return {
       status: "unknown",
       reason: "ledger_unreadable",
-      message: "Portava could not read this flight's disruption history just now, so it cannot say whether a delay or cancellation was reported.",
+      message: "Rumazi could not read this flight's disruption history just now, so it cannot say whether a delay or cancellation was reported.",
     };
   }
   return {
@@ -5453,7 +5453,7 @@ export async function layoverCompassDoorAnswer(
     ...input, userId, base, requestRecheck: async () => { if (replanAction) return; const proposal = await proposeCompassReplan(sc, userId, session.id, snapshotIdFor(session.id, base.certification.inputHash)); if (proposal.ok) replanAction = proposal.action; },
     sources: {
       recommendations: async () => {
-        const read = await getRecommendations(sc, session.id);
+        const read = await getRecommendations(sc, session.id, userId);
         if (!read.ok) return { ok: false, reason: "layover_recommendations_unreadable" };
         // census L43: after a confirmed re-entry, the same airport-side list the card shows.
         const shown = restrictToCertifiedLandside(applyLandsideSuppression(read.recommendations, await landsideSuppressionFor(sc, session.id, nowMs)), input.snapshot?.certifiedRecord ?? input.certifiedRecord ?? await certifiedLandsideRecord(sc, airport, session, nowMs)); // L48/L77/L243 (LAYOVER 165 B2-CURATE): the assistant's tool reads STORED cards, so it applies the certified landside gate too
@@ -5726,13 +5726,13 @@ router.delete("/airport/sessions/:id/crew/plan", async (req, res) => {
   if (!ctx) return;
   const { sc, user, session } = ctx;
   if (!(await crewSplitPlansEnabled(sc))) { sendError(res, "feature_disabled", "Crew split plans are not switched on."); return; }
-  const nowMs = Date.now();
+  const nowMs = Date.now(), planId = z.string().uuid().optional().nullable().safeParse(req.body?.planId ?? req.query?.planId); /* the plan on the traveller's screen; an app that does not say which means the one that is live */ if (!planId.success) { sendError(res, "invalid_payload", "planId must be the id of a crew plan"); return; }
   const crew = await crewOfThisSession(sc, user.id, session.id, nowMs);
   if (!crew.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
   if (!crew.crew) { sendError(res, "not_found", "You are not in a crew on this layover."); return; }
-  const w = await withdrawCrewPlan(sc, crew.crew.id, new Date(nowMs).toISOString());
+  const w = await withdrawCrewPlan(sc, crew.crew.id, new Date(nowMs).toISOString(), planId.data ?? null);
   if (!w.ok) { sendError(res, "degraded_unavailable", "The crew plan could not be withdrawn. Please try again."); return; }
-  res.json({ ok: true, withdrawn: w.withdrawn });
+  res.json({ ok: true, withdrawn: w.withdrawn, ...(w.withdrawn === 0 && planId.data ? await livePlanOf(sc, user.id, crew.crew.id, crew.members, nowMs) : {}) });
 });
 
 // ── L2 mutual discovery (census L130, 3875) ──────────────────────────────────
@@ -5915,8 +5915,8 @@ async function landsideAdmissionOr409(sc: any, res: any, session: LayoverSession
 // POST /:id/stops/from-recommendation refuses a card whose served status is not
 // available (BLOCKED, SUPERSEDED, EXPIRED, STALE) with 409
 // RECOMMENDATION_UNAVAILABLE, the status, its reason code and its fixed
-// sentence. With layover_recommendation_status_enabled OFF, or for a card that
-// carries no status, nothing is read and nothing is refused here.
+// sentence. With status publishing off no status details are returned. A stored
+// refusal still applies, and a classified card must prove current availability.
 // ═══════════════════════════════════════════════════════════════════════════
 import { storedStatusProjector, storedRowIsAvailable } from "../services/layover/LayoverRecommendationStatus.js";
 
@@ -5935,10 +5935,10 @@ async function endedOverviewPersisted(sc: any): Promise<OverviewPersistOutcome> 
   return { ok: false, reason: "reason" in p ? p.reason : "session_ended" };
 }
 
-/** The plan-add's status gate. TRUE = the card may be added (available, or unclassified). */
+/** A disabled projection cannot turn a withheld or unsafe recommendation into an addable stop. */
 async function recommendationAvailabilityOr409(sc: any, res: any, sessionId: string, rec: Record<string, unknown>): Promise<boolean> {
   const served = (await storedStatusProjector(sc, sessionId, [rec]))(rec);
-  if (storedRowIsAvailable(served)) return true;
+  if (storedRowIsAvailable(served, rec)) return true;
   logger.info({ sessionId, status: served.status, statusReason: served.statusReason }, "recommendation add refused: RECOMMENDATION_UNAVAILABLE");
   res.status(409).json({ error: "conflict", message: served.statusExplanation ?? "This idea is not available.", reason: "RECOMMENDATION_UNAVAILABLE", status: served.status, statusReason: served.statusReason ?? null });
   return false;
@@ -5957,7 +5957,7 @@ router.use(layoverExperiencePlansRouter);
 import layoverObjectiveEvidenceRouter from "./layoverObjectiveEvidence.js";
 router.use(layoverObjectiveEvidenceRouter);
 
-import { closeLayoverSafeReturnAtAirport, layoverSafeReturnProductState } from "../services/airport/LayoverSafeReturnService.js";
+import { closeLayoverSafeReturnAtAirport, layoverSafeReturnProductState, syncLayoverSafeReturnDeadline, inTheCityAgain } from "../services/airport/LayoverSafeReturnService.js";
 router.get("/airport/sessions/:id/safe-return", async (req,res) => {
   const auth=await requireUser(req,res); if (!auth) return;
   const sc=getServiceClient(); if (!sc) {sendError(res,"server_not_configured");return;}
@@ -6005,3 +6005,336 @@ async function foreignTripRefusal(sc: any, tripId: string | null | undefined, us
     logger.warn({ err, tripId, userId }, "layover session trip link: trip membership unreadable — refusing, not linking"); return { code: "degraded_unavailable", message: "Your trip could not be checked just now. Please try again." };
   }
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// The trip-timeline mirror after the session was created: ending it, leaving a
+// trip, and following the flights it is linked to.
+//
+// Appended at the TAIL so no cited line above moves; ESM hoists the imports.
+// mirrorSessionToTrip (above) writes the row; until now nothing took it back,
+// so a finished layover stood in the trip's plan as "confirmed" for ever, and a
+// layover moved to another trip stood in both.
+// ═══════════════════════════════════════════════════════════════════════════
+import { planStatusTransitionRefused } from "../domain/trips/commands/tripKernel.js";
+
+/**
+ * A layover that ended, or that is no longer in `tripId`, in that trip's plan:
+ *   completed  the plan item is done        (COMPLETE_ACTIVITY)
+ *   cancelled  the plan item is cancelled   (CANCEL_PLAN)
+ *   moved      the plan item is removed     (REMOVE_PLAN): the layover goes on, somewhere else, so
+ *              neither "done" nor "cancelled" would be true of it, and a later return to this trip
+ *              adds it again (the mirror's lookup reads live rows only).
+ * Best effort, like the mirror: the session write it follows has committed, so nothing here can fail
+ * it, and nothing here fails unseen. An item the traveller already finished in the plan is left as they
+ * left it (§3.3 draws no arrow out of done, cancelled or skipped).
+ *
+ * `moved` is asked of the layover itself, right before the row is removed and once more after it: when it was put back into
+ * this trip meanwhile, the row stays, or is written again.
+ */
+export async function retireLayoverMirror(
+  sc: any,
+  sessionId: string,
+  tripId: string,
+  userId: string,
+  outcome: "completed" | "cancelled" | "moved",
+): Promise<void> {
+  try {
+    if (!await isAcceptedTripMember(sc, tripId, userId)) {
+      logger.info({ sessionId, tripId, outcome }, "layover trip mirror: the traveller is no longer in this trip, so its plan is not theirs to change — the row stays");
+      return;
+    }
+    const { data, error } = await sc
+      .from("trip_plan_items")
+      .select("id, status")
+      .eq("trip_id", tripId)
+      .eq("source_type", "layover_session")
+      .eq("source_id", sessionId)
+      .is("removed_at", null)
+      .maybeSingle();
+    if (error) {
+      logger.warn({ err: error, sessionId, tripId, outcome }, "layover trip mirror: the row to retire could not be read — it stays in the trip's plan");
+      return;
+    }
+    const row = data as { id: string; status?: string | null } | null;
+    if (!row) return;
+    const status = outcome === "completed" ? "done" : "cancelled";
+    if (outcome !== "moved" && (row.status === status || planStatusTransitionRefused(row.status, status))) return;
+    const now = new Date().toISOString();
+    const kernel = await tripKernelClient(sc);
+    if (outcome === "moved" && await inThisTrip(sc, sessionId, tripId)) return;
+    if (kernel) {
+      const r = await executeTripCommand(kernel, {
+        commandId: randomUUID(),
+        tripId,
+        actorUserId: userId,
+        expectedTripVersion: null,
+        idempotencyKey: randomUUID(),
+        type: outcome === "moved" ? "REMOVE_PLAN" : outcome === "completed" ? "COMPLETE_ACTIVITY" : "CANCEL_PLAN",
+        payload: outcome === "moved" ? { item_id: row.id, removed_at: now } : { item_id: row.id, patch: { status }, updated_at: now },
+      });
+      if (!r.ok) logger.warn({ reason: r.reason, sessionId, tripId, outcome }, "layover trip mirror: the trip kernel refused to retire the row");
+      else if (outcome === "moved") await putBackIfInThisTrip(sc, sessionId, tripId, userId);
+      return;
+    }
+    const written = await writeMirrorRow(sc, row.id, outcome === "moved" ? { removed_at: now } : { status, updated_at: now }, { sessionId, tripId });
+    if (written && outcome === "moved") await putBackIfInThisTrip(sc, sessionId, tripId, userId);
+  } catch (err) {
+    logger.warn({ err, sessionId, tripId, outcome }, "layover trip mirror: retiring the row threw — it stays in the trip's plan");
+  }
+}
+
+/** The one direct write of a mirror row that exists: every flag-off twin (the mirror's update, and the three ways it is retired) goes through it. True when it was written: a row that was taken out meanwhile is not, as in the kernel. */
+async function writeMirrorRow(sc: any, itemId: string, patch: Record<string, unknown>, about: { sessionId: string; tripId: string | null }): Promise<boolean> {
+  // trip-kernel:legacy-path — flag-off twin of UPDATE_PLAN (mirrorSessionToTrip) and of COMPLETE_ACTIVITY / CANCEL_PLAN / REMOVE_PLAN (retireLayoverMirror).
+  const { data, error } = await sc.from("trip_plan_items").update(patch).eq("id", itemId).is("removed_at", null).select("id");
+  if (error) logger.warn({ err: error, itemId, ...about }, "layover trip mirror: the timeline row was not updated");
+  return !error && (data ?? []).length > 0;
+}
+
+/**
+ * The mirror rows of the layovers whose times a flight just moved (LayoverFlightStatus, LayoverFlightLinkSync).
+ * Those services cannot import a route, so whoever calls them passes this on: as `afterSync` in ApplyOptions, or
+ * with the outcome once it has it. Each row is written as its layover's owner, whoever's word moved the flight.
+ */
+export async function remirrorSyncedSessions(sc: any, outcome: { sessions: ReadonlyArray<{ sessionId: string; synced: boolean }> }): Promise<void> {
+  const ids = outcome.sessions.filter((s) => s.synced).map((s) => s.sessionId);
+  if (ids.length === 0) return;
+  const read = await readSessionsByIds(sc, ids, ids.length);
+  if (!read.ok) {
+    logger.warn({ sessions: ids, detail: read.message }, "layover trip mirror: the layovers a flight moved could not be read — their timeline rows keep the old times");
+    return;
+  }
+  for (const session of read.sessions) {
+    if (!session.tripId) continue;
+    const resolved = await resolveAirportForSession(sc, session);
+    if (!resolved.ok) {
+      logger.warn({ sessionId: session.id, tripId: session.tripId }, "layover trip mirror skipped — airport profile unreadable");
+      continue;
+    }
+    await mirrorSessionToTrip(sc, sc, session, resolved.airport.iataCode === "UNK" ? null : resolved.airport, session.userId);
+  }
+}
+
+/**
+ * What the traveller had made of the row when it was last in this trip: who may see it, its notes, its lock and its place in
+ * the order. A row that is added again is a new one, and without these the trip would be shown what had been kept from it.
+ * The people chosen for a "selected people" plan are not among them. The database drops that choice with the row and lets it
+ * never live again (3727), so the plan is its traveller's alone until they choose anew.
+ *
+ * When that cannot be read the row is its traveller's alone too. {}: it never was in this trip. Null: it is not to be added.
+ * On the way back to the airport the layover can no longer be taken out of the trip, so a row that was taken out of the plan
+ * stays out (server/trips/layoverPlanRow.ts), and one that may have been is not added. `placed`: see mirrorSessionToTrip.
+ */
+async function asItWasInThisTrip(sc: any, session: LayoverSession, userId: string, placed: boolean): Promise<Record<string, unknown> | null> {
+  const returning = session.status === "returning" && !placed;
+  const { data: last, error } = await sc
+    .from("trip_plan_items")
+    .select("privacy_scope, notes, lock_type, sort_order")
+    .eq("trip_id", session.tripId)
+    .eq("source_type", "layover_session")
+    .eq("source_id", session.id)
+    .eq("creator_id", userId)
+    .not("removed_at", "is", null)
+    .order("removed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    logger.warn({ err: error, sessionId: session.id, tripId: session.tripId, returning }, "layover trip mirror: how the row was in this trip before could not be read — it is added for its traveller alone, or not at all on the way back");
+    return returning ? null : { privacy_scope: "private", visibility: visibilityForPrivacyScope("private") };
+  }
+  if (!last) return {};
+  if (returning) return null;
+  const scope = isTripPlanPrivacyScope(last.privacy_scope) ? last.privacy_scope : "private";
+  return { privacy_scope: scope, visibility: visibilityForPrivacyScope(scope), notes: last.notes, lock_type: last.lock_type, sort_order: last.sort_order };
+}
+import { isTripPlanPrivacyScope, visibilityForPrivacyScope } from "../domain/trips/policies/tripPlanPrivacy.js";
+
+/** Is this layover behind the traveller: closed, or its flight has left although nobody has marked it yet? */
+function layoverEnded(session: LayoverSession, nowMs: number): boolean {
+  return !LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any) || layoverIsOver(session, nowMs);
+}
+
+/**
+ * Leaving when no crew is shown. A crew that only a passed departure time hides is really left, or a corrected time would
+ * bring them back into it. When there is none of those either, it is the same tap again after a lost answer: they are out.
+ * `asked` holds the crews they were marked in when the request came: one they have formed or joined since is not touched.
+ */
+async function answerNoCrewToLeave(sc: any, res: any, userId: string, sessionId: string, asked: MarkedIn[], crewId: string | null): Promise<void> {
+  const hidden = await leaveHiddenCrews(sc, userId, new Date().toISOString(), null, asked);
+  if (!hidden.ok && hidden.reason === "write_failed") { sendError(res, "db_error", "You could not be removed from that crew."); return; }
+  const owned = await ownedLastCrew(sc, { userId, sessionId, crewId });
+  if (!hidden.ok || owned === null) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
+  for (const crew of hidden.value) await emitLayoverEvent(sc, sessionId, userId, "crew_left", { crewId: crew.crewId, disbanded: crew.disbanded });
+  res.json({ ok: true, inCrew: false, disbanded: owned || hidden.value.some((crew) => crew.disbanded) });
+}
+
+/** The plan that was to be withdrawn is no longer live: the one that is, or none. */
+async function livePlanOf(sc: any, userId: string, crewId: string, members: Array<{ userId: string; sessionId: string }>, nowMs: number): Promise<Record<string, unknown>> {
+  const cardsRead = await crewMemberCards(sc, userId, members.map((m) => m.userId).filter((id) => id !== userId));
+  const visibleIds = matchRead(cardsRead, { read: (c) => c.visibleIds, degraded: (fallback) => fallback.visibleIds }); // census L294: a degraded read names nobody; disclosed here
+  return { inCrew: true, ...(await crewSplitPlanCard(sc, userId, crewId, members, nowMs, visibleIds)), membersDegraded: readDisclosure(cardsRead).degraded };
+}
+
+/**
+ * Removing a stop took nothing away. When this layover's own record says that the stop was removed, it is the same tap
+ * again. Any other id is "not found", whether or not a stop of somebody else has it: nobody learns that from here.
+ */
+async function answerStopGone(sc: any, res: any, session: LayoverSession, stopId: string): Promise<void> {
+  const { data, error } = await sc.from("layover_events").select("metadata").eq("session_id", session.id).eq("event_type", "plan_stop_removed").order("created_at", { ascending: false }).limit(200);
+  if (error) { logger.warn({ code: error.code, sessionId: session.id }, "layover_events unreadable: whether a stop was removed before is not known"); sendError(res, "degraded_unavailable", "Your layover plan could not be loaded. Please try again."); return; }
+  if (!((data ?? []) as Array<{ metadata?: { stopId?: unknown } | null }>).some((e) => e.metadata?.stopId === stopId)) { sendError(res, "not_found", "Stop not found"); return; }
+  await respondWithStops(res, sc, session);
+}
+import { isAvailableNow } from "../lib/buddyAvailableNow.js";
+
+// ═══════════════════════════════════════════════════════════════════════════
+// WHEN TWO REQUESTS MEET ON ONE LAYOVER
+// The routes above call these. The database decides where it can (4477): it holds the layover while it looks and writes.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const LAYOVER_HAS_ENDED = "This layover has ended, so it can no longer be changed.";
+const NO_CITY_STOPS_NOW = "You have started your way back to the airport, so only stops inside the airport can be added.";
+const runs = (session: Pick<LayoverSession, "status">): boolean => session.status === "active" || session.status === "returning";
+
+/** True after refusing: nothing of a layover that has ended is changed any more. */
+function refusedAsEnded(res: any, session: LayoverSession): boolean {
+  if (runs(session)) return false;
+  sendError(res, "conflict", LAYOVER_HAS_ENDED);
+  return true;
+}
+
+/** The layover when it was ended before with the outcome that is asked for now; otherwise null, after answering how it stands. */
+async function endedTheSameWay(res: any, sc: any, owned: LayoverSession, outcome: "completed" | "cancelled"): Promise<LayoverSession | null> {
+  const session = await ownedSessionOr(res, sc, owned.id, owned.userId);
+  if (!session || session.status === outcome) return session;
+  if (session.status === "completed" || session.status === "cancelled") sendError(res, "not_found", `This layover was already ended as ${session.status}.`);
+  else sendError(res, "not_found", "Session not found or already closed");
+  return null;
+}
+
+type PlanStop = {
+  title: string; description: string | null; duration_min: number; travel_min: number | null | undefined; location_label: string | null; inside_airport: boolean;
+  lat: number | null; lng: number | null; place_id: string | null; recommendation_id: string | null; source: "user" | "recommendation";
+};
+type StopAnswer = "added" | "present" | "updated";
+
+/** Asks 4477's function. Undefined: this database has not got it. Null: refused, and answered. */
+async function decidePlanStop(res: any, sc: any, session: LayoverSession, stop: Record<string, unknown>): Promise<StopAnswer | null | undefined> {
+  const { data, error } = await sc.rpc("layover_plan_stop_write", { p_session: session.id, p_user: session.userId, p_stop: stop, p_most: MAX_STOPS });
+  if (error) {
+    if (isMissingFunction(error)) return undefined;
+    sendError(res, "db_error", error.message);
+    return null;
+  }
+  const result = String((data as { result?: unknown } | null)?.result ?? "");
+  if (result === "added" || result === "present" || result === "updated") return result;
+  if (result === "full") sendError(res, "invalid_payload", `A layover plan can have at most ${MAX_STOPS} stops`);
+  else if (result === "returning") sendError(res, "conflict", NO_CITY_STOPS_NOW);
+  else if (result === "ended") sendError(res, "conflict", LAYOVER_HAS_ENDED);
+  else sendError(res, "not_found", stop["id"] ? "Stop not found" : "Session not found");
+  return null;
+}
+
+/** Why the layover does not take this change now; null when it does. For a database without the function. */
+async function planClosed(sc: any, session: LayoverSession, leavesAirport: boolean): Promise<["conflict" | "degraded_unavailable", string] | null> {
+  const read = await getSession(sc, session.id, session.userId);
+  if (!read.ok) return ["degraded_unavailable", "Your layover could not be loaded. Please try again."];
+  if (!read.session || !runs(read.session)) return ["conflict", LAYOVER_HAS_ENDED];
+  return read.session.status === "returning" && leavesAirport && !await inTheCityAgain(sc, session.id) ? ["conflict", NO_CITY_STOPS_NOW] : null;
+}
+
+/** A new stop at the end of the plan. Null: not added, and answered. */
+async function writePlanStop(res: any, sc: any, session: LayoverSession, stop: PlanStop, existing: any[]): Promise<StopAnswer | null> {
+  const decided = await decidePlanStop(res, sc, session, stop);
+  if (decided !== undefined) return decided;
+  const closed = await planClosed(sc, session, !stop.inside_airport);
+  if (closed) { sendError(res, ...closed); return null; }
+  const { data, error } = await sc.from("layover_plan_stops").insert({
+    session_id: session.id, title: stop.title, description: stop.description, stop_order: Math.max(-1, ...existing.map((s) => Number(s.stopOrder))) + 1,
+    duration_min: stop.duration_min, travel_min: stop.travel_min, location_label: stop.location_label, inside_airport: stop.inside_airport,
+    lat: stop.lat, lng: stop.lng, place_id: stop.place_id, recommendation_id: stop.recommendation_id, source: stop.source,
+  }).select("id").maybeSingle();
+  if (error) { sendError(res, "db_error", error.message); return null; }
+  // It ended, or turned back, while this was being stored: that decision stands, and the stop goes again.
+  const late = await planClosed(sc, session, !stop.inside_airport);
+  if (!late || late[0] !== "conflict") return "added";
+  const { error: kept } = await sc.from("layover_plan_stops").delete().eq("id", (data as { id?: string } | null)?.id).eq("session_id", session.id);
+  if (kept) logger.warn({ err: kept, sessionId: session.id }, "a stop that came too late could not be taken out of the plan again");
+  sendError(res, ...late);
+  return null;
+}
+
+/** `leaves`: it was inside the airport and would not be any more. False: not changed, and answered. */
+async function changePlanStop(res: any, sc: any, session: LayoverSession, stopId: string, patch: Record<string, unknown>, leaves: boolean): Promise<boolean> {
+  const decided = await decidePlanStop(res, sc, session, { ...patch, id: stopId });
+  if (decided !== undefined) return decided !== null;
+  const closed = await planClosed(sc, session, leaves);
+  if (closed) { sendError(res, ...closed); return false; }
+  const { data: updated, error } = await sc
+    .from("layover_plan_stops")
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("id", stopId)
+    .eq("session_id", session.id)
+    .select("id")
+    .maybeSingle();
+  if (error) { sendError(res, "db_error", error.message); return false; }
+  if (!updated) { sendError(res, "not_found", "Stop not found"); return false; }
+  return true;
+}
+
+const MIRROR_TRIES = 4;
+/**
+ * The row of a layover in the plan of its trip, as the layover is NOW. `session` says which one, and the trip it was in for
+ * the caller. It is read right before the row is written and once more after it: when it changed in between, the row is
+ * written again, and when it ended or left the trip meanwhile, the row goes the way of the layover. So whichever of two
+ * requests writes last, the plan shows what the traveller decided last.
+ *
+ * `placed`: this request has just put the layover into the trip, so its row belongs there even when the layover ended or
+ * started its way back meanwhile. Whoever did that found no row to finish.
+ */
+export async function mirrorSessionToTrip(
+  sc: any,
+  client: any,
+  session: LayoverSession,
+  airport: { city: string; iataCode: string; name: string; timezone: string } | null,
+  userId: string, placed = false,
+): Promise<void> {
+  const tripId = session.tripId;
+  if (!tripId) return;
+  const stored = async (): Promise<LayoverSession | null> => {
+    const read = await readSessionsByIds(sc, [session.id], 1);
+    if (!read.ok) logger.warn({ sessionId: session.id, tripId, detail: read.message }, "layover trip mirror: the layover could not be read — its timeline row is left as it is");
+    return read.ok ? read.sessions[0] ?? null : null;
+  };
+  let now = await stored();
+  for (let tries = 0; now && tries < MIRROR_TRIES; tries += 1) {
+    if (now.tripId !== tripId || !runs(now) && !placed) return; // whoever took it out, or ended it, sees to the row
+    const resolved = now.airportId === session.airportId ? null : await resolveAirportForSession(sc, now);
+    await writeLayoverIntoTrip(sc, client, now, resolved?.ok ? (resolved.airport.iataCode === "UNK" ? null : resolved.airport) : airport, userId, placed && tries === 0);
+    const later = await stored();
+    if (!later) return;
+    if (later.tripId !== tripId) { await retireLayoverMirror(sc, session.id, tripId, userId, "moved"); return; }
+    if (later.status === "completed" || later.status === "cancelled") { await retireLayoverMirror(sc, session.id, tripId, userId, later.status); return; }
+    if (sameTimes(later, now) && later.airportId === now.airportId) return;
+    now = later;
+  }
+}
+
+/** The layover, when it is in this trip now. Null too when that cannot be read. */
+async function inThisTrip(sc: any, sessionId: string, tripId: string): Promise<LayoverSession | null> {
+  const read = await readSessionsByIds(sc, [sessionId], 1);
+  if (!read.ok) logger.warn({ sessionId, tripId, detail: read.message }, "layover trip mirror: whether the layover is in this trip again could not be read");
+  return read.ok ? read.sessions.find((s) => s.tripId === tripId) ?? null : null;
+}
+
+/** The row was just taken out of this trip's plan. It is written again when the layover was put back into the trip meanwhile. */
+async function putBackIfInThisTrip(sc: any, sessionId: string, tripId: string, userId: string): Promise<void> {
+  const session = await inThisTrip(sc, sessionId, tripId);
+  if (!session) return;
+  const resolved = await resolveAirportForSession(sc, session);
+  if (!resolved.ok) logger.warn({ sessionId, tripId }, "layover trip mirror: the row is written again without its airport, which could not be read");
+  await mirrorSessionToTrip(sc, sc, session, resolved.ok && resolved.airport.iataCode !== "UNK" ? resolved.airport : null, userId, true);
+}
+
+/** Said with a new flight time when nobody knows that a running Safe Return timer has its deadline. Sent again, it is tried again. */
+const TIMER_BEHIND = "Your Safe Return timer could not be checked against it. If one is running, it may end too late. Go by the return time shown here, and send the new flight time again in a moment.";

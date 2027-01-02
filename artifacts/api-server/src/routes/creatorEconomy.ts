@@ -5,9 +5,7 @@
  *   GET /creator-economy/me/attributions  `11` §6 "attributed conversions"
  *   GET /creator-economy/me/earnings      `11` §6 "provisional earnings"
  *
- * `11` §6's fourth read, "payout eligibility", is NOT served: `07` §4's
- * progression and its six eligibility inputs are the owner's rule, and a route
- * answering it would have to invent one (census §52).
+ * The fourth read reports the owner's current payout eligibility decision.
  *
  * ── "NO CLIENT-SIDE EARNING CALCULATION" ────────────────────────────────────
  * Every figure below is computed on the server by
@@ -33,8 +31,10 @@ import { getServiceClient } from "../lib/supabase.js";
 import { readMyCreatorLedger } from "../services/creators/CreatorLedgerReader.js";
 import type { CreatorServiceRefusal } from "../services/creators/CreatorAttributionService.js";
 
-const router = Router();
-
+const router = Router().use("/creator-economy/me", (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
 /** Map a service refusal to `11` §9's distinguishable error semantics. */
 export function sendCreatorRefusal(res: any, reason: CreatorServiceRefusal, detail?: string): void {
   switch (reason) {
@@ -116,4 +116,20 @@ router.get("/creator-economy/me/payout-eligibility", asyncHandler(async (req, re
   const sc = getServiceClient() ?? auth.client;
   if (!(await creatorLedgerEnabled(sc))) { sendCreatorRefusal(res, "disabled"); return; }
   res.json({ payoutEligibility: payoutEligibilityAnswer() });
+}));
+
+import { scopedSchemaQuery } from "../lib/capability/scopedSchemaQuery.js";
+
+// All signed travelers can inspect the current and next edition, without
+// recipient, approver, or publisher identities or pending approvals.
+router.get("/creator-economy/booking-rates", asyncHandler(async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const sc = getServiceClient() ?? auth.client;
+  const { data, error } = await scopedSchemaQuery<{ rates: unknown[]; launchBaseline: { kind: string } }>("creatorBookingRates", () => sc.rpc("published_creator_booking_rates"));
+  if (error) return sendError(res, "degraded_unavailable", "Booking rates are unavailable.");
+  if (data === null) return sendError(res, "feature_disabled", "Rate publication is disabled.");
+  if (!Array.isArray(data.rates) || data.launchBaseline?.kind !== "owner_launch") return sendError(res, "degraded_unavailable", "Booking rates are unavailable.");
+  res.json({ rates: data.rates, launchBaseline: data.launchBaseline });
 }));

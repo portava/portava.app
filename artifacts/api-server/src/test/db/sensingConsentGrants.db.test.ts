@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, exec, psql, scalar, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, psql, scalar, seedUser, deleteUser } from "./localDb.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIGRATION = resolve(__dir, "../../migrations/3703_sensing_consent_grants.sql");
@@ -32,7 +32,7 @@ const asPerson = (uid: string, sql: string) => psql(
 const asService = (sql: string) => psql(`SET LOCAL ROLE service_role;\n${sql}`, { single: true });
 
 describe("3703: OD-MAP-6's three sensing consents are service-role records", { skip: !HAVE_DB && "no LOCAL_DB_URL" }, () => {
-  before(() => { PERSON = seedUser("sc3703"); GONE = seedUser("sc3703gone"); });
+  before(() => { keepFlags("sensing_consent_split_enabled"); PERSON = seedUser("sc3703"); GONE = seedUser("sc3703gone"); });
   after(() => {
     if (!PERSON) return;
     exec(`DELETE FROM public.sensing_consent_grants WHERE user_id IN ('${PERSON}', '${GONE}');`);

@@ -1,0 +1,313 @@
+# Second held-out batch, December 18. FROZEN before its first run.
+# Written after batch one was scored. Cases are new, rules come from oracle_b.py.
+
+## B01 A hold taken one millisecond early and lost exactly at the tick
+clock ticks
+outing O cap=5 host=hana hold=240
+outing P cap=5 host=hugo hold=240
+mona request O 3
+mona request P 3
+hana approve O mona 3
+hugo approve P mona 3
+ines waitlist O 4
+jude waitlist P 4
+mona withdraw O
+mona withdraw P
+at 10.5
+hana offer O ines 4
+hugo offer P jude 4
+at 250.499
+ines take_offer O 4
+at 250.5
+jude take_offer P 4
+kofi request P 5
+hugo approve P kofi 5
+
+## B02 The decision deadline ends a much longer hold
+clock ticks
+outing O cap=3 host=hana hold=9000 req=500 dec=800
+outing P cap=3 host=hugo hold=9000 req=500 dec=800
+mona request O 2
+mona request P 2
+hana approve O mona 2
+hugo approve P mona 2
+ines waitlist O 3
+jude waitlist P 3
+at 400
+mona withdraw O
+mona withdraw P
+hana offer O ines 3
+hugo offer P jude 3
+at 799.999
+jude take_offer P 3
+at 800
+ines take_offer O 3
+
+## B03 Two alternatives at one stop share one traveler
+outing O cap=4 host=hana place=pier
+outing P cap=4 host=hugo place=pier start=4200 end=7800 req=3600 dec=4000 meet=5000
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada propose M S P ada,cal
+ada consent L
+ben consent L
+ada consent M
+cal consent M
+ada submit L
+hana approve O L 2
+ada submit M
+ada withdraw O req=L
+ada submit M
+ada propose N S P ada,cal
+ada consent N
+cal consent N
+ada submit N
+hugo approve P N 2
+
+## B04 Consecutive activities at one stop survive each other's withdrawal
+outing O cap=4 host=hana place=pier start=3600 end=5400 meet=4500
+outing P cap=4 host=hugo place=pier start=5400 end=7200 req=3600 dec=4000 meet=6000
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada propose M S P ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada consent M
+ben consent M
+cal consent M
+ada submit L
+hana approve O L 3
+ada withdraw O req=L
+ada submit M
+hugo approve P M 3
+
+## B05 The outing ends while the coordinator still has the group in its queue
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben,cal coord=max@7200
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada dispatch L
+hana end O
+max worker
+
+## B06 The meeting moves while the coordinator still has the group in its queue
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben,cal coord=max@7200
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada dispatch L
+hana move O meet=5000
+max worker
+
+## B07 The host ends an outing as a cohost approves
+outing O cap=4 host=hana cohosts=ciro
+ines request O 3
+race
+  hana end O
+  ciro approve O ines 3
+end
+ciro approve O ines 3
+
+## B08 The host moves the meeting as a cohost approves
+outing O cap=4 host=hana cohosts=ciro reconfirm=900
+ines request O 3
+race
+  hana move O meet=5000
+  ciro approve O ines 3
+end
+ines accept_move O cp=2
+ciro approve O ines 3 cp=2
+
+## B09 The party grows as the host approves the old size
+outing O cap=7 host=hana
+ines request O 2
+race
+  ines resize O 2 5
+  hana approve O ines 2
+end
+hana approve O ines 5
+
+## B10 A traveler accepts and gives up a hold at once
+outing O cap=3 host=hana
+mona request O 2
+hana approve O mona 2
+ines waitlist O 3
+mona withdraw O
+hana offer O ines 3
+race
+  ines take_offer O 3
+  ines withdraw O
+end
+mona request O 3
+
+## B11 The booker withdraws the group as the host approves it
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada submit L
+race mayrefuse
+  ada withdraw O req=L
+  hana approve O L 3
+end
+
+## B12 The booker changes the party and submits the old one at once
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+race mayrefuse
+  ada replace M L ada,cal
+  ada submit L
+end
+
+## B13 One traveler books privately while the group is being submitted
+outing O cap=5 host=hana place=pier
+outing Q cap=3 host=hugo start=4800 end=9000 req=4000 dec=4700 meet=5200
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+race
+  cal request Q 2
+  ada submit L
+end
+
+## B14 Four travelers agree at the same instant
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben,cal,dee
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal,dee
+race
+  ada consent L
+  ben consent L
+  cal consent L
+  dee consent L
+end
+ada submit L
+hana approve O L 4
+
+## B15 One traveler withdraws consent as another gives it
+outing O cap=5 host=hana place=pier
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+race
+  ben revoke L
+  cal consent L
+end
+ada submit L
+ben consent L
+ada submit L
+
+## B16 Three groups form a chain of shared travelers in the same hours
+outing O cap=4 host=hana place=pier
+outing P cap=4 host=hugo place=mill
+outing Q cap=4 host=hana place=quay
+trip T owner=ada members=kim
+trip U owner=lou members=kim,moe
+trip V owner=jude members=moe
+stop S trip=T by=ada covers=O
+stop R trip=U by=lou covers=P
+stop W trip=V by=jude covers=Q
+ada propose L S O ada,kim
+lou propose M R P lou,kim,moe
+jude propose N W Q jude,moe
+ada consent L
+kim consent L
+lou consent M
+kim consent M
+moe consent M
+jude consent N
+moe consent N
+race
+  ada submit L
+  lou submit M
+  jude submit N
+end
+ada submit L
+lou submit M
+jude submit N
+
+## B17 Two workers reach for one job
+outing O cap=3 host=hana place=pier
+trip T owner=ada members=ben coord=max@7200
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+race
+  ada dispatch L
+  ada dispatch L
+end
+race
+  max worker
+  max worker
+end
+hana approve O L 2
+
+## B18 Host and cohost offer the same four places to different waiting parties
+outing O cap=6 host=hana cohosts=ciro
+mona request O 5
+hana approve O mona 5
+ines waitlist O 4
+jude waitlist O 3
+kofi waitlist O 2
+mona withdraw O
+race
+  hana offer O ines 4
+  ciro offer O jude 3
+  hana offer O kofi 2
+end
+
+## B19 A named group lets its reconfirmation lapse at the tick
+clock ticks
+outing O cap=5 host=hana place=pier reconfirm=300
+trip T owner=ada members=ben,cal
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben,cal
+ada consent L
+ben consent L
+cal consent L
+ada submit L
+hana approve O L 3
+at 50
+hana move O meet=5000
+ada consent L cp=2
+ben consent L cp=2
+at 349.999
+cal read_link L
+at 350
+ada accept_move O req=L cp=2
+
+## B20 Check-in survives the end of the outing as a record
+clock ticks
+outing O cap=6 host=hana start=1800 end=5400 meet=2400 req=1000 dec=1500
+ines request O 2
+jude request O 3
+hana approve O ines 2
+hana approve O jude 3
+at 1800
+hana start O
+ines checkin O
+hana end O
+ines checkin O
+jude checkin O

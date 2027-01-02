@@ -7,21 +7,15 @@
  * Requires admin role (enforced by useRequireAdmin hook + server-side).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { router } from 'expo-router';
+import { Alert, FlatList, RefreshControl, Text } from 'react-native';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { CalendarX, EyeOff, PencilLine, Plus, Sparkles } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminFilters, AdminLoading, AdminMore, AdminPage, AdminRecord, StatusWord, adminLook, excerpt, inWords, type AdminTone } from '../../src/components/admin/AdminKit';
+import { brand } from '../../src/theme/brand';
+import { ListNotRefreshed } from '../../src/components/ui/ListNotRefreshed';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
-import { adminDelete, adminGet } from '../../src/services/adminApi';
+import { adminDelete, adminGet } from '../../src/services/adminApi'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -61,39 +55,35 @@ type StatusKey = (typeof STATUS_FILTERS)[number]['key'];
 
 const CATEGORY_FILTERS = [
   { key: '',                      label: 'All categories' },
-  { key: 'hidden_gem',            label: 'Hidden Gem' },
+  { key: 'hidden_gem',            label: 'Hidden gem' },
   { key: 'inspiration',           label: 'Inspiration' },
   { key: 'festival',              label: 'Festival' },
   { key: 'restaurant',            label: 'Restaurant' },
-  { key: 'beach_resort',          label: 'Beach Resort' },
+  { key: 'beach_resort',          label: 'Beach resort' },
   { key: 'nightlife',             label: 'Nightlife' },
   { key: 'neighborhood',          label: 'Neighborhood' },
-  { key: 'trending_destination',  label: 'Trending Destination' },
-  { key: 'travel_tip',            label: 'Travel Tip' },
+  { key: 'trending_destination',  label: 'Trending destination' },
+  { key: 'travel_tip',            label: 'Travel tip' },
   { key: 'hotel',                 label: 'Hotel' },
-  { key: 'featured_creator',      label: 'Featured Creator' },
-  { key: 'destination_of_week',   label: 'Destination of Week' },
-  { key: 'community_spotlight',   label: 'Community Spotlight' },
+  { key: 'featured_creator',      label: 'Featured creator' },
+  { key: 'destination_of_week',   label: 'Destination of the week' },
+  { key: 'community_spotlight',   label: 'Community spotlight' },
 ] as const;
 
 // ── Badge helpers ─────────────────────────────────────────────────────────────
 
-function statusBadge(postStatus: string): { label: string; bg: string; fg: string } {
-  if (postStatus === 'pending_delay')  return { label: 'Scheduled', bg: '#FEF3C7', fg: '#D97706' };
-  if (postStatus === 'published')      return { label: 'Live',      bg: '#D1FAE5', fg: '#059669' };
-  if (postStatus === 'canceled')       return { label: 'Cancelled', bg: '#FEE2E2', fg: '#DC2626' };
-  return { label: postStatus, bg: '#F3F4F6', fg: '#6B7280' };
-}
+const STATUS: Record<string, { label: string; tone: AdminTone }> = {
+  pending_delay: { label: 'Scheduled', tone: 'wait' },
+  published:     { label: 'Live',      tone: 'good' },
+  canceled:      { label: 'Cancelled', tone: 'off' },
+};
 
 function fmtDate(iso: string | null): string {
-  if (!iso) return '—';
+  if (!iso) return 'Not known';
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
-
-function fmtCategory(cat: string | null): string {
-  if (!cat) return '';
-  return cat.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-}
+/** A post for its buttons: how it begins, or since when it is there when it has only photos. */
+const nameOf = (post: PortavaPost) => excerpt(post.content) || `Post without words, created ${fmtDate(post.createdAt)}`;
 
 // ── Main component ────────────────────────────────────────────────────────────
 
@@ -107,6 +97,9 @@ export default function PortavaPostsScreen() {
   const [loading, setLoading]       = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError]           = useState<string | null>(null);
+  // What got no answer while rows were on the screen: a refresh, or the next page. The rows stay, and the list says so.
+  const [stale, setStale] = useState(false), [cut, setCut] = useState(false), [adding, setAdding] = useState(false);
+  const turn = useRef(0), firstPage = useRef(false), wanted = useRef(0); // while the first page is read, the next one waits: `wanted` is its number
   const [statusFilter, setStatus]   = useState<StatusKey>('all');
   const [categoryFilter, setCategory] = useState('');
   const [deleting, setDeleting]       = useState<string | null>(null);
@@ -117,40 +110,40 @@ export default function PortavaPostsScreen() {
     return () => { mounted.current = false; };
   }, []);
 
-  const load = useCallback(async (p = 1, append = false) => {
-    if (!isAuthed) return;
-    setError(null);
+  const load = useCallback(async function read(p = 1, how: 'open' | 'refresh' | 'more' = 'open'): Promise<void> {
+    if (!isAuthed) return; if (how === 'more' && firstPage.current) { wanted.current = p; setAdding(true); return; }
+    const mine = ++turn.current; firstPage.current = how !== 'more';
+    if (how === 'open') { wanted.current = 0; setLoading(true); setRefreshing(false); } else if (how === 'more') setAdding(true);
     const qs = new URLSearchParams({ page: String(p), limit: '30' });
     if (statusFilter !== 'all') qs.set('status', statusFilter);
     if (categoryFilter) qs.set('category', categoryFilter);
     const res = await adminGet<ListResponse>(`/api/admin/portava/posts?${qs}`);
-    if (!mounted.current) return;
-    if (!res.ok) { setError(res.error); return; }
-    setPosts((prev) => append ? [...prev, ...res.data.posts] : res.data.posts);
+    if (!mounted.current || mine !== turn.current) return; // a newer read took its place
+    const next = wanted.current; wanted.current = 0; firstPage.current = false; setLoading(false); setRefreshing(false); setAdding(false);
+    if (!res.ok && res.temporary && how !== 'open') { if (how === 'more') setCut(true); else setStale(true); if (next) void read(next, 'more'); return; }
+    setCut(false); if (how !== 'more') setStale(false);
+    setError(res.ok ? null : staffErrorCopy(res.error, 'The posts could not be loaded.'));
+    if (!res.ok) return;
+    setPosts((prev) => how === 'more' ? [...prev, ...res.data.posts] : res.data.posts);
     setTotal(res.data.total);
-    setPage(p);
+    setPage(p); if (next && res.data.total > p * 30) void read(p + 1, 'more'); // the end of the list was reached meanwhile, and the list says that only once
   }, [isAuthed, statusFilter, categoryFilter]);
 
   useEffect(() => {
     if (sessionLoading || !isAuthed) return;
-    setLoading(true);
-    load(1).finally(() => { if (mounted.current) setLoading(false); });
+    void load(1);
   }, [load, isAuthed, sessionLoading]);
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await load(1);
-    if (mounted.current) setRefreshing(false);
-  };
+  const onRefresh = () => { setRefreshing(true); void load(1, 'refresh'); };
 
   const onLoadMore = () => {
     const totalPages = Math.ceil(total / 30);
-    if (page < totalPages && !loading) load(page + 1, true);
+    if (page < totalPages && !loading && !adding && !cut) void load(page + 1, 'more'); // after a failure only on "Try again"
   };
 
   const onDelete = (post: PortavaPost) => {
     const isScheduled = post.postStatus === 'pending_delay';
-    const action = isScheduled ? 'Cancel this scheduled post?' : 'Unpublish this post?';
+    const action = `${isScheduled ? 'Cancel this scheduled post?' : 'Unpublish this post?'}\n\n${post.content.trim() ? `"${excerpt(post.content, 90)}"` : nameOf(post)}`;
     Alert.alert(
       isScheduled ? 'Cancel post' : 'Unpublish post',
       action,
@@ -165,7 +158,7 @@ export default function PortavaPostsScreen() {
             if (!mounted.current) return;
             setDeleting(null);
             if (!res.ok) {
-              Alert.alert('Error', res.error);
+              Alert.alert(res.uncertain ? 'No reply yet' : 'There was a problem', staffErrorCopy(res.error, 'The post was not taken down.')); if (res.uncertain) onRefresh(); // the list shows what was done
               return;
             }
             setPosts((prev) => prev.filter((p) => p.id !== post.id));
@@ -177,194 +170,61 @@ export default function PortavaPostsScreen() {
   };
 
   return (
-    <View style={s.container}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
-          <Text style={s.backText}>← Back</Text>
-        </Pressable>
-        <View style={s.headerRow}>
-          <Text style={s.title}>@Portava Posts</Text>
-          <View style={s.headerActions}>
-            <Pressable style={s.featuredBtn} onPress={() => router.push('/admin/featured' as any)}>
-              <Text style={s.featuredBtnText}>Featured ★</Text>
-            </Pressable>
-            <Pressable style={s.newBtn} onPress={() => router.push('/admin/portava-post' as any)}>
-              <Text style={s.newBtnText}>+ New</Text>
-            </Pressable>
-          </View>
-        </View>
-        <Text style={s.subtitle}>{total} total</Text>
-      </View>
-
-      {/* Status filters */}
-      <View style={s.filterBar}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>
-          {STATUS_FILTERS.map((f) => (
-            <Pressable
-              key={f.key}
-              style={[s.chip, statusFilter === f.key && s.chipActive]}
-              onPress={() => setStatus(f.key)}
-            >
-              <Text style={[s.chipText, statusFilter === f.key && s.chipTextActive]}>{f.label}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Category filters */}
-      <View style={s.filterBar}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>
-          {CATEGORY_FILTERS.map((f) => (
-            <Pressable
-              key={f.key || 'all-cat'}
-              style={[s.chip, categoryFilter === f.key && s.chipActivePurple]}
-              onPress={() => setCategory(f.key)}
-            >
-              <Text style={[s.chipText, categoryFilter === f.key && s.chipTextActivePurple]}>{f.label}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Body */}
-      {loading && !refreshing ? (
-        <View style={s.centered}>
-          <ActivityIndicator size="large" color="#3B82F6" />
-        </View>
-      ) : error ? (
-        <View style={s.centered}>
-          <Text style={s.errorText}>{error}</Text>
-          <Pressable style={s.retryBtn} onPress={() => { setLoading(true); load(1).finally(() => setLoading(false)); }}>
-            <Text style={s.retryText}>Retry</Text>
-          </Pressable>
-        </View>
+    <AdminPage title="Rumazi posts" subtitle={loading || error ? undefined : `${total} total`} onBack={() => returnToPreviousScreen('/profile/edit/connected')}
+      top={<>
+        <AdminActions>
+          <AdminButton large tone="main" icon={Plus} label="New post" onPress={() => router.push('/admin/portava-post' as any)} />
+          <AdminButton large icon={Sparkles} label="Featured" onPress={() => router.push('/admin/featured' as any)} />
+        </AdminActions>
+        <AdminFilters choices={STATUS_FILTERS} value={statusFilter} onChange={setStatus} />
+        <AdminFilters choices={CATEGORY_FILTERS} value={categoryFilter} onChange={setCategory} />
+      </>}
+    >
+      {loading && !refreshing ? <AdminLoading label="Loading the posts" /> : error ? (
+        <AdminError message={error} retryLabel="Retry" onRetry={() => { void load(1); }} />
       ) : (
         <FlatList
           data={posts}
           keyExtractor={(p) => p.id}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />}
           onEndReached={onLoadMore}
           onEndReachedThreshold={0.3}
-          contentContainerStyle={s.list}
-          ListEmptyComponent={
-            <View style={s.centered}>
-              <Text style={s.emptyText}>No posts yet</Text>
-            </View>
-          }
+          contentContainerStyle={adminLook.list}
+          ListHeaderComponent={stale && posts.length > 0 ? <ListNotRefreshed onRetry={onRefresh} /> : null}
+          ListFooterComponent={<AdminMore what="posts" loading={adding} failed={cut} onRetry={() => { void load(page + 1, 'more'); }} />}
+          ListEmptyComponent={stale ? <AdminError inList message="The posts could not be loaded." retryLabel="Retry" onRetry={() => { void load(1); }} /> : <AdminEmpty inList icon={PencilLine} message="No posts yet" />}
           renderItem={({ item: post }) => {
-            const badge = statusBadge(post.postStatus);
-            const isDeletable = post.postStatus === 'pending_delay' || post.postStatus === 'published';
+            const status = STATUS[post.postStatus];
+            const isDeletable = post.postStatus === 'pending_delay' || post.postStatus === 'published', scheduled = post.postStatus === 'pending_delay';
             return (
-              <View style={s.card}>
-                {/* Top row: category + badge */}
-                <View style={s.cardTop}>
-                  {post.category ? (
-                    <Text style={s.category}>{fmtCategory(post.category)}</Text>
-                  ) : (
-                    <Text style={s.categoryNone}>No category</Text>
-                  )}
-                  <View style={[s.badge, { backgroundColor: badge.bg }]}>
-                    <Text style={[s.badgeText, { color: badge.fg }]}>{badge.label}</Text>
-                  </View>
-                </View>
-
-                {/* Content preview */}
-                <Text style={s.content} numberOfLines={3}>{post.content}</Text>
-
-                {/* Meta */}
-                <View style={s.meta}>
-                  {post.locationCity ? (
-                    <Text style={s.metaText}>📍 {post.locationCity}{post.locationCountry ? `, ${post.locationCountry}` : ''}</Text>
-                  ) : null}
-                  {(post.mediaCount ?? post.mediaUrls.length) > 0 ? (
-                    <Text style={s.metaText}>🖼 {post.mediaCount ?? post.mediaUrls.length} media</Text>
-                  ) : null}
-                  {post.postStatus === 'pending_delay' && post.scheduledAt ? (
-                    <Text style={s.metaText}>🕐 Scheduled: {fmtDate(post.scheduledAt)}</Text>
-                  ) : post.publishedAt ? (
-                    <Text style={s.metaText}>✅ Published: {fmtDate(post.publishedAt)}</Text>
-                  ) : null}
-                  <Text style={s.metaText}>Created: {fmtDate(post.createdAt)}</Text>
-                </View>
-
-                {/* Actions */}
-                {isDeletable && (
-                  <View style={s.actions}>
-                    <Pressable
-                      style={s.editBtn}
+              <AdminRecord
+                title={post.category ? inWords(post.category) : 'No category'} status={<StatusWord state={post.postStatus} label={status?.label} tone={status?.tone} />}
+                side={<AdminFacts columns facts={[
+                  post.locationCity && ['Place', `${post.locationCity}${post.locationCountry ? `, ${post.locationCountry}` : ''}`],
+                  (post.mediaCount ?? post.mediaUrls.length) > 0 && ['Media', post.mediaCount ?? post.mediaUrls.length],
+                  scheduled && post.scheduledAt ? ['Scheduled', fmtDate(post.scheduledAt)] : post.publishedAt ? ['Published', fmtDate(post.publishedAt)] : null,
+                  ['Created', fmtDate(post.createdAt)],
+                ]} />}
+                actions={isDeletable && (
+                  <AdminActions>
+                    <AdminButton tone="primary" icon={PencilLine} label="Edit" accessibilityLabel={`Edit. ${nameOf(post)}`}
                       onPress={() =>
                         router.push({
                           pathname: '/admin/portava-post-edit' as any,
                           params: { postJson: JSON.stringify(post) },
                         })
                       }
-                    >
-                      <Text style={s.editBtnText}>Edit</Text>
-                    </Pressable>
-                    <Pressable
-                      style={s.deleteBtn}
-                      onPress={() => onDelete(post)}
-                      disabled={deleting === post.id}
-                    >
-                      {deleting === post.id ? (
-                        <ActivityIndicator size="small" color="#DC2626" />
-                      ) : (
-                        <Text style={s.deleteBtnText}>
-                          {post.postStatus === 'pending_delay' ? 'Cancel' : 'Unpublish'}
-                        </Text>
-                      )}
-                    </Pressable>
-                  </View>
+                    />
+                    <AdminButton tone="danger" icon={scheduled ? CalendarX : EyeOff} label={scheduled ? 'Cancel' : 'Unpublish'} accessibilityLabel={`${scheduled ? 'Cancel' : 'Unpublish'}. ${nameOf(post)}`} busy={deleting === post.id} onPress={() => onDelete(post)} disabled={deleting === post.id} />
+                  </AdminActions>
                 )}
-              </View>
+              >
+                <Text style={adminLook.body} numberOfLines={3}>{post.content}</Text>
+              </AdminRecord>
             );
           }}
         />
       )}
-    </View>
+    </AdminPage>
   );
 }
-
-const s = StyleSheet.create({
-  container:      { flex: 1, backgroundColor: '#F9FAFB' },
-  header:         { paddingHorizontal: 16, paddingTop: 56, paddingBottom: 12, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
-  backBtn:        { marginBottom: 8 },
-  backText:       { fontSize: 14, color: '#3B82F6' },
-  headerRow:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title:          { fontSize: 22, fontWeight: '700', color: '#111827' },
-  headerActions:  { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  featuredBtn:    { backgroundColor: '#7C3AED', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7 },
-  featuredBtnText:{ color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
-  newBtn:         { backgroundColor: '#3B82F6', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 7 },
-  newBtnText:     { color: '#FFFFFF', fontWeight: '600', fontSize: 14 },
-  subtitle:       { fontSize: 13, color: '#6B7280', marginTop: 2 },
-  filterBar:      { backgroundColor: '#FFFFFF', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
-  filterRow:      { paddingHorizontal: 16, gap: 8 },
-  chip:           { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, backgroundColor: '#F3F4F6', borderWidth: 1, borderColor: '#E5E7EB' },
-  chipActive:     { backgroundColor: '#EFF6FF', borderColor: '#3B82F6' },
-  chipText:       { fontSize: 13, color: '#6B7280' },
-  chipTextActive:       { color: '#3B82F6', fontWeight: '600' },
-  chipActivePurple:     { backgroundColor: '#EDE9FE', borderColor: '#7C3AED' },
-  chipTextActivePurple: { color: '#7C3AED', fontWeight: '600' },
-  list:           { padding: 16, gap: 12 },
-  card:           { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 14, borderWidth: 1, borderColor: '#E5E7EB', gap: 8 },
-  cardTop:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  category:       { fontSize: 12, fontWeight: '600', color: '#7C3AED', textTransform: 'uppercase', letterSpacing: 0.5 },
-  categoryNone:   { fontSize: 12, color: '#9CA3AF' },
-  badge:          { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  badgeText:      { fontSize: 11, fontWeight: '700' },
-  content:        { fontSize: 14, color: '#374151', lineHeight: 20 },
-  meta:           { gap: 2 },
-  metaText:       { fontSize: 12, color: '#6B7280' },
-  actions:        { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: 4, gap: 8 },
-  editBtn:        { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: '#93C5FD', backgroundColor: '#EFF6FF', minWidth: 60, alignItems: 'center' },
-  editBtnText:    { fontSize: 13, color: '#2563EB', fontWeight: '600' },
-  deleteBtn:      { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: '#FCA5A5', backgroundColor: '#FEF2F2', minWidth: 80, alignItems: 'center' },
-  deleteBtnText:  { fontSize: 13, color: '#DC2626', fontWeight: '600' },
-  centered:       { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
-  emptyText:      { fontSize: 15, color: '#6B7280' },
-  errorText:      { fontSize: 15, color: '#EF4444', textAlign: 'center', marginBottom: 12 },
-  retryBtn:       { paddingHorizontal: 20, paddingVertical: 8, backgroundColor: '#3B82F6', borderRadius: 8 },
-  retryText:      { color: '#FFFFFF', fontWeight: '600' },
-});

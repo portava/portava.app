@@ -8,18 +8,23 @@
  * between a share and a copy.
  */
 import React from 'react';
+import { CalendarDays, Gem, Image as ImageIcon, Link2, Luggage, MapPin, Route, Stamp, TicketCheck, UserRound, UsersRound, type LucideIcon } from 'lucide-react-native';
 import { useSharedCardWidth } from './useSharedCardWidth.ts';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { router } from 'expo-router';
 import { DisplayMediaImage } from '../../../components/ui/DisplayMediaImage.tsx'; import { messageTreeMediaOrNull } from '../media/messageTreeMedia.ts';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
-import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { say } from '../ui/look.ts'; import { MessageTicket, TicketNote, useTicketInk } from '../ui/MessageTicket.tsx';
 import { parsePortavaObjectBody } from './shareApi.ts';
 import { useShareRevocation, revokedLabel } from './useShareRevocation.ts';
 import { hasSharedMessageMedia, SharedMessageMedia, SharedPostMediaMessage } from './SharedMessageMedia.tsx';
-import { PlaceLiveInformation } from './PlaceLiveInformation.tsx';
+import { PlaceLiveInformation, useCurrentPlaceClaims } from './PlaceLiveInformation.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
-const CARD_MAX_WIDTH = 280;
+/** The mark of each kind of thing; the word beside it says it too. */
+const KIND_ICON: Readonly<Record<string, LucideIcon>> = {
+  PLACE: MapPin, MAP_PIN: MapPin, NEIGHBORHOOD: MapPin, MEETUP_POINT: MapPin, EVENT: CalendarDays, PLAN: CalendarDays, TRIP: Luggage, TRIP_STAGE: Luggage,
+  BOOKING: TicketCheck, HIDDEN_GEM: Gem, POST: ImageIcon, MEDIA: ImageIcon, HIGHLIGHT: ImageIcon, MEMORY: ImageIcon, MEETUP: UsersRound, ROUTE: Route, STAMP: Stamp, PROFILE: UserRound,
+};
+const PHOTO_HEIGHT = 148;
 
 export interface PortavaObjectMessageProps {
   body: string | null;
@@ -30,38 +35,21 @@ export interface PortavaObjectMessageProps {
 
 export function PortavaObjectMessage({ body, mine, threadId, messageId }: PortavaObjectMessageProps) {
   const width = useSharedCardWidth();
-  const palette = useTelegraphPalette();
-  const styles = React.useMemo(() => makeStyles(palette), [palette]);
+  const ink = useTicketInk(mine);
   const parsed = parsePortavaObjectBody(body);
 
   const revocation = useShareRevocation(
     threadId,
     parsed ? { objectType: parsed.objectType, objectId: parsed.objectId, messageId } : null,
-  );
+  ); const placeClaims = useCurrentPlaceClaims(parsed?.objectType === 'PLACE' && revocation.resolved?.available ? revocation.resolved.projection?.liveIntelligence : undefined);
 
-  if (!parsed) {
-    return (
-      <View style={[styles.wrap, { width }]} testID="telegraph-portava-object-unreadable">
-        <Text style={styles.notice}>Shared item</Text>
-      </View>
-    );
-  }
+  if (!parsed) return <TicketNote mine={mine} text="Shared item" testID="telegraph-portava-object-unreadable" />;
 
-  if (revocation.state === 'loading') {
-    return (
-      <View style={[styles.wrap, { width }]} testID="telegraph-portava-object-loading">
-        <Text style={styles.meta}>Loading…</Text>
-      </View>
-    );
-  }
+  const kind = prettyType(parsed.objectType), KindIcon = KIND_ICON[parsed.objectType] ?? Link2;
+  if (revocation.state === 'loading') return <TicketNote mine={mine} text="Loading…" testID="telegraph-portava-object-loading" />;
 
   if (revocation.state === 'unavailable') {
-    return (
-      <View style={[styles.wrapRevoked, { width }]} testID="telegraph-portava-object-revoked">
-        <Text style={styles.revokedText}>{revokedLabel(revocation.reason)}</Text>
-        {parsed.caption ? <Text style={styles.captionMuted}>“{parsed.caption}”</Text> : null}
-      </View>
-    );
+    return <TicketNote mine={mine} dashed text={revokedLabel(revocation.reason)} caption={parsed.caption ? `“${parsed.caption}”` : null} testID="telegraph-portava-object-revoked" />;
   }
 
   // `unknown` — the resolve could not run. Render the reference itself, which
@@ -69,50 +57,30 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
   const projection = revocation.resolved?.available ? revocation.resolved.projection : null;
   const title = projection?.title ?? prettyType(parsed.objectType);
   const subtitle = projection?.subtitle ?? null;
-  const deepLink = projection?.deepLink ?? null;
+  const deepLink = projection?.deepLink && projection.deepLink !== '/' ? projection.deepLink : null; // "/": the server knows no screen for this family
 
   if (projection && parsed.objectType === 'POST' && hasSharedMessageMedia(projection)) {
     return <SharedPostMediaMessage projection={projection} messageId={messageId} caption={parsed.caption}
       width={width} testID="telegraph-portava-object-card" />;
   }
   const hasMediaCard = projection && (parsed.objectType === 'POST' || parsed.objectType === 'MEDIA');
-  if (hasMediaCard) return <View style={[styles.wrap, { width }, mine && styles.wrapMine]} testID="telegraph-portava-object-card">
-    <Text style={styles.kind}>{prettyType(parsed.objectType).toUpperCase()}</Text>
-    {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-    <SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} />
-    <Pressable accessibilityRole="button" accessibilityLabel={`View ${prettyType(parsed.objectType)}`} onPress={() => router.push(projection.deepLink as never)}><Text style={styles.title} numberOfLines={3}>{title}</Text></Pressable>
-    {parsed.caption ? <Text style={styles.caption}>{parsed.caption}</Text> : null}
-  </View>;
+  if (hasMediaCard) return <MessageTicket mine={mine} testID="telegraph-portava-object-card" kind={kind} KindIcon={KindIcon}
+    photo={hasSharedMessageMedia(projection) ? <SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} flush /> : null}
+    title={title} titleOpens facts={[subtitle]} caption={parsed.caption}
+    action={{ label: `View ${kind}`, accessibilityValue: { text: title }, accessibilityLabel: `View ${kind}`, onPress: () => router.push(projection.deepLink as never) }} />;
+  const open = () => { if (deepLink) router.push(deepLink as any); };
   return (
-    <Pressable
-      style={[styles.wrap, { width }, mine ? styles.wrapMine : null]}
-      testID="telegraph-portava-object-card"
-      accessibilityRole="button"
-      accessibilityLabel={`${prettyType(parsed.objectType)}: ${title}`}
-      disabled={!deepLink}
-      onPress={() => {
-        if (deepLink) router.push(deepLink as any);
-      }}
+    <MessageTicket mine={mine} testID="telegraph-portava-object-card" kind={kind} KindIcon={KindIcon}
+      accessibilityLabel={`${revocation.resolved?.status === 'cancelled' ? 'Cancelled: ' : ''}${kind}: ${title}`} accessibilityValue={spokenValue([subtitle, parsed.caption, ...placeClaims].filter(Boolean).join(', '))}
+      kindEnd={revocation.resolved?.status === 'cancelled' ? <Text style={[s.state, { color: ink.words }]}>Cancelled</Text> : null}
+      disabled={!deepLink} onPress={open} foot={deepLink ? `Open ${kind.toLowerCase()}` : null}
+      photo={messageTreeMediaOrNull(projection?.imageUrl) ? ( // census T446: storage or nothing
+        <DisplayMediaImage uri={messageTreeMediaOrNull(projection?.imageUrl)} width={width} height={PHOTO_HEIGHT} style={s.image} />
+      ) : null}
+      title={title} facts={[subtitle]} caption={parsed.caption}
     >
-      <Text style={styles.kind}>{prettyType(parsed.objectType).toUpperCase()}</Text>
-      {messageTreeMediaOrNull(projection?.imageUrl) ? ( // census T446: storage or nothing
-        <DisplayMediaImage uri={messageTreeMediaOrNull(projection?.imageUrl)} width={CARD_MAX_WIDTH - space.md * 2} height={110} style={styles.image} />
-      ) : null}
-      <Text style={styles.title} numberOfLines={2}>
-        {title}
-      </Text>
-      {subtitle ? (
-        <Text style={styles.subtitle} numberOfLines={1}>
-          {subtitle}
-        </Text>
-      ) : null}
-      {parsed.caption ? (
-        <Text style={styles.caption} numberOfLines={3}>
-          {parsed.caption}
-        </Text>
-      ) : null}
-      {parsed.objectType === 'PLACE' && <PlaceLiveInformation value={projection?.liveIntelligence} />}
-    </Pressable>
+      {parsed.objectType === 'PLACE' && <PlaceLiveInformation value={projection?.liveIntelligence} textColor={mine ? ink.words : undefined} />}
+    </MessageTicket>
   );
 }
 
@@ -124,38 +92,6 @@ function prettyType(objectType: string): string {
     .join(' ');
 }
 
-function makeStyles(p: TelegraphPalette) {
-  return StyleSheet.create({
-    wrap: {
-      maxWidth: CARD_MAX_WIDTH,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: p.recvBorder,
-      backgroundColor: p.surfaceRaised,
-      padding: space.md,
-      gap: 4,
-    },
-    wrapMine: { borderColor: p.hairline },
-    wrapRevoked: {
-      maxWidth: CARD_MAX_WIDTH,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderStyle: 'dashed',
-      borderColor: p.hairline,
-      backgroundColor: p.chipFill,
-      padding: space.md,
-      gap: 4,
-    },
-    kind: { ...t.small, color: p.mute, letterSpacing: 0.5 },
-    image: { width: '100%', height: 110, borderRadius: radius.sm, marginVertical: 4 },
-    title: { ...t.body, color: p.recvText, fontWeight: '700' },
-    subtitle: { ...t.small, color: p.mute },
-    caption: { ...t.small, color: p.recvText },
-    captionMuted: { ...t.small, color: p.mute, fontStyle: 'italic' },
-    notice: { ...t.small, color: p.mute },
-    meta: { ...t.small, color: p.mute },
-    revokedText: { ...t.small, color: p.mute, fontStyle: 'italic' },
-  });
-}
+const s = StyleSheet.create({ state: { ...say.small, fontWeight: '800', marginLeft: 'auto' }, image: { width: '100%', height: PHOTO_HEIGHT } });
 
 export default PortavaObjectMessage;

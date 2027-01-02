@@ -26,9 +26,16 @@
  *   that member only when the member has said so — either the standing
  *   `share_safe_return_status` preference on this trip (the crew map's rule)
  *   or the session's own `notify_trip_crew_enabled`. A member always sees
- *   their own. Everything withheld is COUNTED, not hidden: `withheld` says how
+ *   their own. Someone who hides in Settings (sharing paused, mode Off) is
+ *   withheld as if they had not opted in, except for a call for help
+ *   (callsForHelp). Everything withheld is COUNTED, not hidden: `withheld` says how
  *   many crew sessions exist that this viewer may not see, so an empty list is
  *   never mistaken for "nobody is walking home".
+ *
+ *   BETWEEN WHO IS ON THE TRIP NOW. Somebody who was given back only the
+ *   record of an ended trip after an appeal reads their own session here and
+ *   nobody else's; `reading` says so, since nothing is counted for them. The
+ *   crew hears of theirs only when they call for help (betweenThem).
  *
  *   ATTACHED TO THIS TRIP. Only sessions with `trip_id = tripId`. A member on
  *   a Safe Return walk that is not attached to this trip is not this trip's
@@ -97,6 +104,10 @@ export interface TripSafetyProjection extends TripProjectionEnvelope {
 export const SAFETY_READING =
   "§17.4: operational states of Safe Return sessions attached to this trip, for members who opted in (share_safe_return_status or notify_trip_crew_enabled). No location. ARRIVED for 24h after confirmation.";
 
+/** What the same page is for somebody with only the record of the trip. */
+export const RECORD_READING =
+  "This viewer has only the record of the trip: their own Safe Return is here. Whether anybody else is on the way is not said, and an empty list does not mean that nobody is.";
+
 /** The §17.4 operational state of a session row, or null when it has none. */
 export function operationalState(row: Pick<SafetySessionRow, "status" | "escalation_level" | "closed_at">, now: number = Date.now()): SafetyOperationalState | null {
   const esc = typeof row.escalation_level === "number" ? row.escalation_level : 0;
@@ -121,7 +132,32 @@ export interface SafetyInputs {
   sessions: readonly SafetySessionRow[];
   /** userId → share_safe_return_status, from trip_crew_location_preferences for this trip. */
   sharePrefs: ReadonlyMap<string, boolean>;
+  /** Of the people whose session is not a call for help, those who let others see where they are (whoLetsOthersSee). */
+  letOthersSee: ReadonlySet<string>;
+  /** Who has only the record of this trip (readRecordHolders). */
+  recordOnly: ReadonlySet<string>;
   now?: number;
+}
+
+/**
+ * A check-in that was missed: its time is over and nobody has said that they are safe. This stays in the crew's view
+ * when the person hides in Settings, because it is what they asked the crew to be told. The operational state alone
+ * cannot say it: `escalation_level` is chosen when the session is made (who is alerted), so with a level of 1 to 3 the
+ * state of somebody who is simply on their way reads NEEDS_HELP too, and on the way is what a pause hides.
+ */
+export function callsForHelp(row: Pick<SafetySessionRow, "status" | "escalation_level" | "timer_end_at" | "closed_at">, now: number = Date.now()): boolean {
+  if (operationalState(row, now) !== "NEEDS_HELP") return false;
+  return row.status === "missed" || (row.timer_end_at !== null && Date.parse(row.timer_end_at) <= now);
+}
+
+/**
+ * Whether the places of the two people let this session be told, before anybody's choice is asked. Somebody with only the
+ * record of the trip is told of their own and of nobody else's. Theirs is told when they call for help, because that must
+ * reach somebody, and not while they are simply on their way.
+ */
+export function betweenThem(row: Parameters<typeof callsForHelp>[0] & Pick<SafetySessionRow, "user_id">, viewerId: string, recordOnly: ReadonlySet<string>, now: number = Date.now()): boolean {
+  if (row.user_id === viewerId) return true;
+  return !recordOnly.has(viewerId) && (!recordOnly.has(row.user_id) || callsForHelp(row, now));
 }
 
 export function projectTripSafety(
@@ -136,13 +172,17 @@ export function projectTripSafety(
   for (const s of inputs.sessions) {
     if (s.trip_id !== inputs.tripId) continue;         // not attached to this trip
     if (!inputs.crewIds.has(s.user_id)) continue;       // not this trip's crew
+    if (!betweenThem(s, inputs.viewerId, inputs.recordOnly, now)) continue; // not on the trip now: not theirs to know, also not as a number
     const state = operationalState(s, now);
     if (state === null) continue;
 
     const optedIn = s.user_id === inputs.viewerId
       || inputs.sharePrefs.get(s.user_id) === true
       || s.notify_trip_crew_enabled === true;
-    if (!optedIn) { withheld += 1; continue; }
+    // Hidden in Settings: counted like a session that was never shared. Not counting it would say that nobody is on
+    // the way, and a count or a word of its own would say that somebody paused.
+    const hidden = s.user_id !== inputs.viewerId && !inputs.letOthersSee.has(s.user_id) && !callsForHelp(s, now);
+    if (!optedIn || hidden) { withheld += 1; continue; }
 
     if (state === "NEEDS_HELP") needsHelpCount += 1;
     members.push({
@@ -159,5 +199,5 @@ export function projectTripSafety(
   const rank: Record<SafetyOperationalState, number> = { NEEDS_HELP: 0, RETURNING: 1, ARRIVED: 2 };
   members.sort((a, b) => rank[a.state] - rank[b.state]);
 
-  return { ...envelope, tripId: inputs.tripId, members, withheld, needsHelpCount, reading: SAFETY_READING };
+  return { ...envelope, tripId: inputs.tripId, members, withheld, needsHelpCount, reading: inputs.recordOnly.has(inputs.viewerId) ? RECORD_READING : SAFETY_READING };
 }

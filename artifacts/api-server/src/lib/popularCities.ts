@@ -6,14 +6,24 @@
  *
  * Results resolve through the canonical location registry so every popular
  * city carries a canonicalId and normalized fields.
+ *
+ * PUBLIC, without sign-in. Activity supplies names and a rounded point; it never
+ * supplies the centre the registry stores (lib/canonicalLocations, storablePosition).
+ * A town is named only when enough people let everybody see that they have to do
+ * with it (`aggregateActivity`). Below that the list is the seed cities.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withPlaceWords } from "./postPlaceWordRead.js"; import { postTownWithheld } from "./postSchemas.js";
 import {
   normalizeLocationName,
   resolveCanonicalLocation,
   haversineKm,
 } from "./canonicalLocations";
+import { roundToTownPrecision } from "./phonePosition";
 import { logger as rootLogger } from "./logger";
+import { ACCOUNT_STATE_GATE_SELECT, pickRestriction } from "./accountStateGate.js";
+import { readByIds } from "./idParts.js";
+import { PRIVACY_THRESHOLD_V1 } from "./intelContracts.js";
+import { meetsKAnonymity } from "./kAnonymity.js";
 import { registerCityCoordinates, cityTimezone } from "../compass/CompassGraphEngine.js";
 
 const logger = rootLogger.child({ lib: "popularCities" });
@@ -56,106 +66,192 @@ interface CityScore {
 const ACTIVITY_WINDOW_DAYS = 90;
 const ROW_LIMIT = 2000;
 
+/** Letters that normalizeLocationName drops: without this, all towns written in them were one town without a name. */
+const OTHER_ALPHABET = /[^\p{Script=Latin}\P{L}]/u;
+
+/** As it is shown to everybody: the normal letters (a wide "Ｏｓａｋａ" is "Osaka"), without signs that somebody put around the name. */
+const shownName = (name: string): string => name.normalize("NFKC").replace(/\s+/g, " ").replace(/^[^\p{L}\p{N}'’‘]+|[^\p{L}\p{M}\p{N}).]+$/gu, "");
+
+function nameKey(name: string): string {
+  const plain = shownName(name); return OTHER_ALPHABET.test(plain) ? plain.toLowerCase() : normalizeLocationName(plain); // "" for a name of signs only
+}
+
 /** key = normalized name | normalized country (country may be empty) */
 function cityKey(city: string, country: string | null | undefined): string {
-  return `${normalizeLocationName(city)}|${country ? normalizeLocationName(country) : ""}`;
+  return `${nameKey(city)}|${country ? nameKey(country) : ""}`;
 }
 
-function bump(
-  map: Map<string, CityScore>,
-  city: string | null | undefined,
-  country: string | null | undefined,
-  weight: number,
-  coords?: { lat: number | null; lng: number | null },
-) {
-  if (!city || typeof city !== "string" || !city.trim()) return;
-  // Teach the timezone resolver as coords flow through — brand-new cities
-  // get a real coordinate-derived timezone instead of skewing rhythms to UTC.
-  if (coords?.lat != null && coords?.lng != null) {
-    registerCityCoordinates(city, coords.lat, coords.lng);
+/** One sign of life in a town, and whose it is. */
+interface Mention {
+  city: string | null | undefined;
+  country?: string | null;
+  weight: number;
+  /** Whose trip, post, event or town it is. Null for a place of the catalogue. */
+  person: string | null;
+  /** The person's own switch that keeps this town from others. */
+  hiddenBy?: "show_current_city" | "show_home_country";
+  /** How many people saved the place of the catalogue. */
+  savers?: number;
+  lat?: number | null;
+  lng?: number | null;
+}
+
+/** What one person lets everybody see. */
+type Choices = Record<"show_current_city" | "show_home_country", boolean>;
+
+/**
+ * Those of these people who let everybody see their profile, and what they hide on
+ * it. The rules are those of the public profile (routes/follows.ts) and of the
+ * Passport, where the home town goes with the home country. Nobody whose account is
+ * closed or restricted is in the answer. When either read fails nobody is.
+ */
+async function readOpenPeople(db: SupabaseClient, ids: ReadonlySet<string>): Promise<Map<string, Choices>> {
+  const open = new Map<string, Choices>();
+  if (ids.size === 0) return open;
+  const [profiles, settings] = await Promise.all([
+    readByIds(ids, (part) => db.from("profiles").select(`id, is_private, passport_visibility, ${ACCOUNT_STATE_GATE_SELECT}`).in("id", part)),
+    readByIds(ids, (part) => db.from("profile_privacy_settings").select("user_id, profile_visibility, show_current_city, show_home_country").in("user_id", part)),
+  ]);
+  if (profiles.error || !Array.isArray(profiles.data) || settings.error || !Array.isArray(settings.data)) {
+    logger.error({ err: profiles.error ?? settings.error }, "popular cities: the people's privacy choices could not be read — nobody is counted");
+    return open;
   }
-  const key = cityKey(city, country ?? null);
-  const cur = map.get(key);
-  if (cur) {
-    cur.score += weight;
+  const chosen = new Map(settings.data.map((row) => [row.user_id as string, row]));
+  const now = Date.now();
+  for (const p of profiles.data) {
+    const choice = chosen.get(p.id);
+    if (p.is_private === true || (p.passport_visibility ?? "public") !== "public" || (choice?.profile_visibility ?? "public") !== "public") continue;
+    if ((p.account_status ?? "active") !== "active") continue;
+    if (!Array.isArray(p.user_account_states) || pickRestriction(p.user_account_states, now).kind !== "none") continue;
+    open.set(p.id, { show_current_city: choice?.show_current_city !== false, show_home_country: choice?.show_home_country !== false });
+  }
+  return open;
+}
+
+/**
+ * Are these enough people for a list that everybody can read? The smallest group is
+ * the one of the other aggregates. Somebody who saved a place can also be one of the
+ * people, and one person can save two places, so the numbers are never added up.
+ */
+function enoughPeople(mentions: readonly Mention[]): boolean {
+  const people = new Set(mentions.map((m) => m.person).filter(Boolean));
+  const savers = Math.max(0, ...mentions.map((m) => m.savers ?? 0));
+  return meetsKAnonymity(Math.max(people.size, savers), PRIVACY_THRESHOLD_V1.minUniqueActors);
+}
+
+function byTown(mentions: readonly Mention[]): Map<string, Mention[]> {
+  const towns = new Map<string, Mention[]>();
+  for (const m of mentions) {
+    if (typeof m.city !== "string" || !nameKey(m.city)) continue; // names without a key are not one town: each is one person's words
+    const key = cityKey(m.city, m.country);
+    const town = towns.get(key);
+    if (town) town.push(m); else towns.set(key, [m]);
+  }
+  return towns;
+}
+
+function scoreOf(mentions: readonly Mention[]): CityScore {
+  const town: CityScore = { name: "", country: null, score: 0, lat: null, lng: null };
+  for (const m of mentions) {
+    const name = shownName(m.city!);
+    town.score += m.weight;
     // Prefer the longer variant as display ("Cebu City" over "Cebu")
-    if (city.length > cur.name.length) cur.name = city;
-    if (!cur.country && country) cur.country = country;
-    if (cur.lat == null && coords?.lat != null) { cur.lat = coords.lat; cur.lng = coords.lng ?? null; }
-  } else {
-    map.set(key, {
-      name: city.trim(),
-      country: country?.trim() || null,
-      score: weight,
-      lat: coords?.lat ?? null,
-      lng: coords?.lng ?? null,
-    });
+    if (name.length > town.name.length) town.name = name;
+    town.country ??= m.country && nameKey(m.country) ? shownName(m.country) : null;
+    const at = townPoint(m);
+    if (town.lat == null && at) { town.lat = at.lat; town.lng = at.lng; }
   }
+  return town;
 }
 
-async function aggregateActivity(db: SupabaseClient): Promise<Map<string, CityScore>> {
-  const since = new Date(Date.now() - ACTIVITY_WINDOW_DAYS * 24 * 3600 * 1000).toISOString();
-  const map = new Map<string, CityScore>();
+/**
+ * The point is somebody's trip destination or event, and GET /locations/popular is
+ * public. It only says where the CITY is, for which about 1 km is plenty. (The town
+ * list does not store it at all.)
+ */
+function townPoint(m: Mention): { lat: number; lng: number } | null {
+  return m.lat != null && m.lng != null ? { lat: roundToTownPrecision(m.lat), lng: roundToTownPrecision(m.lng) } : null;
+}
 
+async function aggregateActivity(db: SupabaseClient): Promise<CityScore[]> {
+  const since = new Date(Date.now() - ACTIVITY_WINDOW_DAYS * 24 * 3600 * 1000).toISOString();
+
+  // This list needs no account, so only what everybody may open counts: no closed trip, no draft, no post that is
+  // not out or is taken down, and no town that its trip or post does not show.
   const [posts, trips, events, profiles, discovery] = await Promise.allSettled([
     db.from("posts")
-      .select("location_city, location_country, like_count, comment_count")
-      .not("location_city", "is", null)
+      .select("id, author_id, location_city, location_country, like_count, comment_count")
+      .not("location_city", "is", null).neq("location_privacy_mode", "hidden")
+      .eq("visibility", "public").eq("status", "active").eq("post_status", "published").is("deleted_at", null)
       .gte("created_at", since)
       .limit(ROW_LIMIT),
     db.from("trips")
-      .select("destination_city, destination_country, destination_lat, destination_lng")
-      .not("destination_city", "is", null)
+      .select("owner_id, destination_city, destination_country, destination_lat, destination_lng")
+      .not("destination_city", "is", null).eq("visibility", "public").not("show_destination_city", "is", false)
       .gte("created_at", since)
       .limit(ROW_LIMIT),
     db.from("events")
-      .select("city, location_lat, location_lng")
-      .not("city", "is", null)
+      .select("host_id, city, location_lat, location_lng")
+      .not("city", "is", null).eq("visibility", "public").not("state", "in", '("draft","cancelled","archived")')
       .gte("created_at", since)
       .limit(ROW_LIMIT),
     db.from("profiles")
-      .select("current_city, home_city, home_country")
+      .select("id, current_city, home_city, home_country")
+      .eq("is_private", false).or("current_city.not.is.null,home_city.not.is.null")
       .limit(ROW_LIMIT),
     db.from("discovery_places")
       .select("city, lat, lng, saved_count")
-      .not("city", "is", null)
+      .not("city", "is", null).eq("status", "active")
       .gt("saved_count", 0)
       .limit(ROW_LIMIT),
   ]);
 
+  const mentions: Mention[] = [];
   if (posts.status === "fulfilled" && !posts.value.error) {
-    for (const r of (posts.value.data ?? []) as any[]) {
+    for (const r of await withPlaceWords<any>(db, (posts.value.data ?? []) as any[], null)) {
       const engagement = Math.min(2, 0.05 * ((r.like_count ?? 0) + (r.comment_count ?? 0)));
-      bump(map, r.location_city, r.location_country, 1 + engagement);
+      if (!postTownWithheld(r)) mentions.push({ person: r.author_id, city: r.location_city, country: r.location_country, weight: 1 + engagement });
     }
   }
   if (trips.status === "fulfilled" && !trips.value.error) {
     for (const r of (trips.value.data ?? []) as any[]) {
-      bump(map, r.destination_city, r.destination_country, 3, {
-        lat: r.destination_lat ?? null, lng: r.destination_lng ?? null,
-      });
+      mentions.push({ person: r.owner_id, city: r.destination_city, country: r.destination_country, weight: 3, lat: r.destination_lat, lng: r.destination_lng });
     }
   }
   if (events.status === "fulfilled" && !events.value.error) {
     for (const r of (events.value.data ?? []) as any[]) {
-      bump(map, r.city, null, 2, { lat: r.location_lat ?? null, lng: r.location_lng ?? null });
+      mentions.push({ person: r.host_id, city: r.city, weight: 2, lat: r.location_lat, lng: r.location_lng });
     }
   }
   if (profiles.status === "fulfilled" && !profiles.value.error) {
     for (const r of (profiles.value.data ?? []) as any[]) {
-      bump(map, r.current_city, null, 1);
-      bump(map, r.home_city, r.home_country, 0.5);
+      mentions.push({ person: r.id, city: r.current_city, weight: 1, hiddenBy: "show_current_city" });
+      mentions.push({ person: r.id, city: r.home_city, country: r.home_country, weight: 0.5, hiddenBy: "show_home_country" });
     }
   }
   if (discovery.status === "fulfilled" && !discovery.value.error) {
     for (const r of (discovery.value.data ?? []) as any[]) {
-      bump(map, r.city, null, 0.5 + Math.min(3, (r.saved_count ?? 0) * 0.2), {
-        lat: r.lat ?? null, lng: r.lng ?? null,
-      });
+      const savers = r.saved_count ?? 0;
+      mentions.push({ person: null, savers, city: r.city, weight: 0.5 + Math.min(3, savers * 0.2), lat: r.lat, lng: r.lng });
     }
   }
 
-  return map;
+  // Teach the timezone resolver as coords flow through — brand-new cities
+  // get a real coordinate-derived timezone instead of skewing rhythms to UTC.
+  for (const m of mentions) {
+    const at = townPoint(m);
+    if (at && typeof m.city === "string" && m.city.trim()) registerCityCoordinates(m.city, at.lat, at.lng);
+  }
+
+  // Ask about people only where there could be enough of them, and count again without those who hide it.
+  const candidates = [...byTown(mentions).values()].filter(enoughPeople).flat();
+  const open = await readOpenPeople(db, new Set(candidates.map((m) => m.person).filter((id): id is string => !!id)));
+  const told = candidates.filter((m) => {
+    if (m.savers !== undefined) return true;
+    const choices = m.person ? open.get(m.person) : undefined;
+    return choices !== undefined && (m.hiddenBy === undefined || choices[m.hiddenBy]);
+  });
+  return [...byTown(told).values()].filter(enoughPeople).map(scoreOf);
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
@@ -228,7 +324,7 @@ function toPlace(
   lat: number | null, lng: number | null, canonicalId: string | null, score: number,
 ): PopularCityPlace {
   return {
-    id: canonicalId ? `canonical-${canonicalId}` : `popular-${normalizeLocationName(name).replace(/\s+/g, "-")}`,
+    id: canonicalId ? `canonical-${canonicalId}` : `popular-${nameKey(name).replace(/\s+/g, "-")}`,
     canonicalId,
     type: "city",
     name,
@@ -269,7 +365,7 @@ async function computePopular(
   // Score + optional proximity boost, then take a generous top slice.
   // Guard against junk city strings from free-text profile fields ("san",
   // "idk", one-letter typos): require a plausible name or a strong signal.
-  const scored = [...activity.values()]
+  const scored = activity
     .filter((c) => normalizeLocationName(c.name).length >= 4 || c.score >= 5)
     .map((c) => {
       let s = c.score;
@@ -282,7 +378,7 @@ async function computePopular(
     .sort((a, b) => b.score - a.score)
     .slice(0, limit * 2);
 
-  // Resolve through the canonical registry (also backfills coords over time).
+  // Resolve through the canonical registry.
   // Variants of one location ("New York" / "New York, USA") share a canonical
   // id — collapse them, keeping the most complete entry and summing scores.
   const resolved: PopularCityPlace[] = [];
@@ -342,7 +438,7 @@ async function computePopular(
         countryCode: s.countryCode,
         lat: s.lat,
         lng: s.lng,
-      });
+      }, { curatedPosition: true });
       // Same canonical location already listed from activity ("Cebu" vs seed
       // "Cebu City") — enrich the existing entry instead of duplicating it.
       if (res.canonicalId && byCanonical.has(res.canonicalId)) {

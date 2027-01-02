@@ -25,6 +25,9 @@ let cacheRevision = 0;
 let anonymousObserved = false;
 let anonymousRevision = 0;
 let authObserved = false;
+// A selection belongs to its initiating session even if its picker closes.
+// All mounted pickers share the cache, so they also share in-flight saves.
+const saving = new Map<RecentContext, () => void>();
 const cacheListeners = new Set<() => void>();
 const lifetimeListeners = new Set<() => void>();
 
@@ -53,6 +56,9 @@ function subscribeCache(listener: () => void): () => void {
 }
 
 function reconcileLifetime(): void {
+  for (const [context, cancel] of saving) {
+    if (!context.isCurrent()) { cancel(); saving.delete(context); }
+  }
   if (localCache && !localCache.context.isCurrent()) publishCache(null);
   for (const listener of lifetimeListeners) listener();
 }
@@ -79,7 +85,60 @@ if (isSupabaseConfigured) {
   } catch {}
 }
 
-export function useRecentPlaces() {
+// Only automatic reads of the same session and cache revision may join.
+// A picker can close without cancelling another card's pending read.
+type PendingRead = {
+  attempt: MessagingOwnerRequest;
+  revision: number;
+  controller: AbortController;
+  readers: number;
+  result: Promise<Place[] | null>;
+};
+let shared: PendingRead | undefined;
+
+async function fetchPlaces(attempt: MessagingOwnerRequest, signal: AbortSignal): Promise<Place[] | null> {
+  const token = await messagingOwnerToken(attempt);
+  if (!token || !attempt.isCurrent() || signal.aborted) return null;
+  const res = await fetch(`${apiBase()}/api/me/recent-places`, {
+    headers: { Authorization: `Bearer ${token}` }, signal,
+  });
+  if (!res.ok || !attempt.isCurrent() || signal.aborted) return null;
+  const body = await res.json();
+  const places = body.places ?? [];
+  return Array.isArray(places) ? places : null;
+}
+
+function acquireRead(owner: MessagingOwnerRequest, automatic: boolean) {
+  let read = automatic ? shared : undefined;
+  if (!read || !read.attempt.isCurrent() || read.revision !== cacheRevision ||
+      read.attempt.ownerId !== owner.ownerId || read.attempt.sessionId !== owner.sessionId) {
+    const attempt = captureMessagingOwnerRequest();
+    if (!attempt || attempt.ownerId !== owner.ownerId || attempt.sessionId !== owner.sessionId) {
+      attempt?.invalidate();
+      return null;
+    }
+    const controller = new AbortController();
+    read = { attempt, revision: cacheRevision, controller, readers: 0,
+      result: fetchPlaces(attempt, controller.signal).finally(() => {
+        if (shared === read) shared = undefined;
+      }) };
+    if (automatic) shared = read;
+  }
+  const entry = read;
+  entry.readers++;
+  let released = false;
+  return { result: entry.result, revision: entry.revision, cancel() {
+    if (released) return;
+    released = true;
+    if (--entry.readers === 0) {
+      if (shared === entry) shared = undefined;
+      entry.controller.abort();
+      entry.attempt.invalidate();
+    }
+  } };
+}
+
+export function useRecentPlaces(autoLoad = true) {
   const recents = useSyncExternalStore(subscribeCache, readCache, readCache);
   const [loading, setLoading] = useState(false);
   const mounted = useRef(false);
@@ -87,45 +146,43 @@ export function useRecentPlaces() {
   const lifetime = useRef<RecentContext | null>(null);
   const pending = useRef(new Set<() => void>());
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (automatic = false) => {
     if (!mounted.current) return;
     const generation = ++readGeneration.current;
     const context = captureContext();
     lifetime.current = context;
-    if (!context?.owner) { setLoading(false); return; }
-    const attempt = captureMessagingOwnerRequest();
-    if (!attempt || attempt.ownerId !== context.owner.ownerId || attempt.sessionId !== context.owner.sessionId) {
-      attempt?.invalidate();
+    if (!context?.owner || Array.from(saving.keys()).some(save => save.isCurrent())) {
       setLoading(false);
       return;
     }
-    const controller = new AbortController();
-    const cancel = () => { controller.abort(); attempt.invalidate(); };
+    const read = acquireRead(context.owner, automatic);
+    if (!read) { setLoading(false); return; }
+    const { cancel, revision, result } = read;
     pending.current.add(cancel);
-    const revision = cacheRevision;
-    const isCurrent = () => mounted.current && generation === readGeneration.current && context.isCurrent() && !controller.signal.aborted;
     setLoading(true);
     try {
-      const token = await messagingOwnerToken(attempt);
-      if (!token || !isCurrent()) return;
-      const res = await fetch(`${apiBase()}/api/me/recent-places`, {
-        headers: { Authorization: `Bearer ${token}` }, signal: controller.signal,
-      });
-      if (!isCurrent() || !res.ok) return;
-      const body = await res.json();
-      if (!isCurrent() || revision !== cacheRevision) return;
-      const places: Place[] = (body.places ?? []);
-      if (Array.isArray(places)) publishCache({ context, places });
+      const places = await result;
+      if (places && mounted.current && generation === readGeneration.current &&
+          context.isCurrent() && revision === cacheRevision) publishCache({ context, places });
     } catch {} finally {
       pending.current.delete(cancel);
-      attempt.invalidate();
+      cancel();
       if (mounted.current && generation === readGeneration.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     mounted.current = true;
-    let waitingForObservation = captureContext() === null;
+    // Dismissing a picker after selection must not cancel its pending save.
+    return () => {
+      mounted.current = false;
+      readGeneration.current += 1;
+      for (const cancel of pending.current) cancel();
+    };
+  }, []);
+
+  useEffect(() => {
+    let waitingForObservation = autoLoad && captureContext() === null;
     const changed = () => {
       if (lifetime.current?.isCurrent()) return;
       readGeneration.current += 1;
@@ -134,18 +191,13 @@ export function useRecentPlaces() {
       lifetime.current = captureContext();
       if (waitingForObservation && lifetime.current) {
         waitingForObservation = false;
-        void load();
+        void load(true);
       }
     };
     lifetimeListeners.add(changed);
-    void load();
-    return () => {
-      mounted.current = false;
-      readGeneration.current += 1;
-      lifetimeListeners.delete(changed);
-      for (const cancel of pending.current) cancel();
-    };
-  }, [load]);
+    if (autoLoad) void load(true);
+    return () => { lifetimeListeners.delete(changed); };
+  }, [autoLoad, load]);
 
   const saveRecent = useCallback(async (place: Place, usedFor?: string) => {
     if (!mounted.current) return;
@@ -162,8 +214,8 @@ export function useRecentPlaces() {
     }
     const controller = new AbortController();
     const cancel = () => { controller.abort(); attempt.invalidate(); };
-    pending.current.add(cancel);
-    const isCurrent = () => mounted.current && context.isCurrent() && !controller.signal.aborted;
+    saving.set(context, cancel);
+    const isCurrent = () => context.isCurrent() && !controller.signal.aborted;
     try {
       const token = await messagingOwnerToken(attempt);
       if (!token || !isCurrent()) return;
@@ -174,10 +226,11 @@ export function useRecentPlaces() {
         signal: controller.signal,
       });
     } catch {} finally {
-      pending.current.delete(cancel);
+      saving.delete(context);
       attempt.invalidate();
     }
   }, []);
 
-  return { recents, loading, saveRecent, reload: load };
+  const reload = useCallback(() => load(), [load]);
+  return { recents, loading, saveRecent, reload };
 }

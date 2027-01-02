@@ -20,15 +20,16 @@
  *     verification.
  */
 import React from 'react';
-import {
-  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet,
-} from 'react-native';
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, MapPin, Clock, UserPlus, MessageCircle, ShieldAlert } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
-import { CachedImage } from '../../components/CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { VerifiedStamp } from '../../components/ui/VerifiedStamp.tsx';
+import { Clock, CloudOff, MessageCircle, RotateCcw, ShieldAlert, Ticket, UserPlus, type LucideIcon } from 'lucide-react-native';
+import { brand, displayText, voice } from '../../theme/brand.ts';
+import { cityCode } from '../../lib/visuals/cityPhotos.ts';
+import { PassportEmpty } from '../../components/passport/PassportEmpty.tsx';
+import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
+import { handleUnderName, primaryIdentityText } from '../../lib/displayIdentity.ts';
+import { BOOK_PAD, BookPage, BookWaiting } from './book.tsx';
+import { Pass } from './pass.tsx';
 import { resolveEventPassport, type EventPassportProjectionView } from './eventPassport.ts';
 import { shareRemainingLabel } from './eventPassportShareUtils.ts';
 
@@ -67,7 +68,6 @@ export type ScreenState =
 const REFUSAL_COPY = 'This event Passport is not available.';
 
 export default function EventPassportScreen({ token, initialState }: Props) {
-  const insets = useSafeAreaInsets();
   const [state, setState] = React.useState<ScreenState>(initialState ?? { kind: 'loading' });
   const [attempt, setAttempt] = React.useState(0);
 
@@ -101,54 +101,38 @@ export default function EventPassportScreen({ token, initialState }: Props) {
   }, []);
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <Pressable onPress={goBack} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
-          <ArrowLeft size={icon.s20} color={color.ink} />
-        </Pressable>
-        <Text style={s.headerTitle}>Event Passport</Text>
-        <View style={{ width: icon.s20 }} />
-      </View>
-
-      {state.kind === 'loading' && (
-        <View style={s.center}><ActivityIndicator color={color.signal} /></View>
-      )}
+    <BookPage name="Event Passport" lead="At the same" accent="event" onBack={goBack} backLabel="Back">
+      {state.kind === 'loading' && <BookWaiting label="Loading this event Passport" tall={380} rows={0} />}
 
       {state.kind === 'disabled' && (
-        <View style={s.center}>
-          <Text style={s.msg}>Event Passports are not available yet.</Text>
-        </View>
+        <View style={s.state}><PassportEmpty icon={Ticket} title="Event Passports are not available yet." /></View>
       )}
 
       {state.kind === 'unavailable' && (
-        <View style={s.center}>
-          <ShieldAlert size={icon.s24} color={color.mute} />
-          <Text style={s.msg}>{state.message}</Text>
-          <Text style={s.msgSub}>
-            Event Passports are only for people at the event, and they expire when it ends.
-          </Text>
+        <View style={s.state}>
+          <PassportEmpty
+            icon={ShieldAlert} title={state.message}
+            body="Event Passports are only for people at the event, and they expire when it ends."
+          />
         </View>
       )}
 
       {state.kind === 'failed' && (
-        <View style={s.center}>
-          <Text style={s.msg}>Couldn't load this event Passport.</Text>
-          <Text style={s.msgSub}>Check your connection and try again.</Text>
-          <Pressable
-            onPress={() => { setState({ kind: 'loading' }); setAttempt((n) => n + 1); }}
-            accessibilityRole="button"
-            accessibilityLabel="Try loading this event Passport again"
-            hitSlop={10}
-          >
-            <Text style={s.msg}>Try again</Text>
-          </Pressable>
+        <View style={s.state}>
+          <PassportEmpty
+            icon={CloudOff} title="Couldn't load this event Passport." body="Check your connection and try again."
+            action={{
+              label: 'Try again', accessibilityLabel: 'Try loading this event Passport again', icon: RotateCcw,
+              onPress: () => { setState({ kind: 'loading' }); setAttempt((n) => n + 1); },
+            }}
+          />
         </View>
       )}
 
       {state.kind === 'ready' && (
         <EventPassportBody passport={state.passport} expiresAt={state.expiresAt} />
       )}
-    </View>
+    </BookPage>
   );
 }
 
@@ -159,129 +143,68 @@ export function EventPassportBody({
   passport: EventPassportProjectionView;
   expiresAt: string;
 }) {
-  const remaining = shareRemainingLabel({ expiresAt });
-  const restricted = Boolean(passport.restricted);
+  'use no memo'; const remaining = shareRemainingLabel({ expiresAt });
+  const restricted = Boolean(passport.restricted); const who = { name: passport.identity.firstName, handle: passport.identity.handle };
+  const { width } = useWindowDimensions();
+  const portrait = avatarImageUri(passport.identity.avatarUrl);
   return (
-    <ScrollView contentContainerStyle={s.body}>
-      <View style={s.card}>
-        {avatarImageUri(passport.identity.avatarUrl) ? (
-          <CachedImage
-            source={{ uri: avatarImageUri(passport.identity.avatarUrl) ?? undefined }}
-            style={s.avatar}
-            fallbackLabel=""
-            accessibilityLabel={`${passport.identity.firstName ?? 'Traveler'}'s photo`}
-          />
-        ) : (
-          <View style={[s.avatar, s.avatarFallback]} />
-        )}
+    <View style={s.body}>
+      <Pass
+        width={Math.min(width, 520) - 24} ground={brand.paper} ink
+        name={primaryIdentityText(who)} verified={passport.identity.verified}
+        handle={handleUnderName(who)} home={passport.identity.homeCountry}
+        portrait={portrait} portraitLabel={`${primaryIdentityText(who)}'s photo`}
+        words={passport.intents}
+      >
+        <View style={s.stub}>
+          {passport.atEventCity ? (
+            <View>
+              <Text style={s.code} aria-hidden maxFontSizeMultiplier={1.2}>{cityCode(passport.atEventCity)}</Text>
+              {/* Broad city only — §23/TABLE 25 forbid a venue or a coordinate. */}
+              <Text style={s.where}>At this event · {passport.atEventCity}</Text>
+            </View>
+          ) : null}
 
-        <View style={s.nameRow}>
-          <Text style={s.name}>{passport.identity.firstName ?? 'Traveler'}</Text>
-          {passport.identity.verified ? <VerifiedStamp size="sm" /> : null}
+          {remaining ? (
+            <View style={s.time}>
+              <Clock size={18} color={brand.onInk} strokeWidth={2.2} />
+              {/* §31: the share is explicitly temporary, and says so. */}
+              <Text style={s.timeText}>Shared for this event · {remaining}</Text>
+            </View>
+          ) : null}
         </View>
-        {passport.identity.handle ? (
-          <Text style={s.handle}>@{passport.identity.handle}</Text>
-        ) : null}
-
-        {passport.identity.homeCountry ? (
-          <Text style={s.meta}>{passport.identity.homeCountry}</Text>
-        ) : null}
-
-        {passport.atEventCity ? (
-          <View style={s.chipRow}>
-            <MapPin size={12} color={color.deep} />
-            {/* Broad city only — §23/TABLE 25 forbid a venue or a coordinate. */}
-            <Text style={s.chipText}>At this event · {passport.atEventCity}</Text>
-          </View>
-        ) : null}
-
-        {passport.intents.length > 0 ? (
-          <View style={s.intentRow}>
-            {passport.intents.map((i) => (
-              <View key={i} style={s.intentChip}><Text style={s.intentText}>{i}</Text></View>
-            ))}
-          </View>
-        ) : null}
-
-        {remaining ? (
-          <View style={s.chipRow}>
-            <Clock size={12} color={color.mute} />
-            {/* §31: the share is explicitly temporary, and says so. */}
-            <Text style={s.expiryText}>Shared for this event · {remaining}</Text>
-          </View>
-        ) : null}
-      </View>
+      </Pass>
 
       {restricted ? (
-        <Text style={s.msgSub}>This traveler is not available to you right now.</Text>
+        <Text style={s.closed}>This traveler is not available to you right now.</Text>
       ) : (
-        <View style={s.actions}>
-          {passport.actions.can_follow ? (
-            <View style={s.actionBtn}>
-              <UserPlus size={icon.s16} color={color.ink} />
-              <Text style={s.actionText}>Follow</Text>
-            </View>
-          ) : null}
-          {passport.actions.can_message ? (
-            <View style={s.actionBtn}>
-              <MessageCircle size={icon.s16} color={color.ink} />
-              <Text style={s.actionText}>Message</Text>
-            </View>
-          ) : null}
+        <View style={s.offers}>
+          {passport.actions.can_follow ? <Offer icon={UserPlus} label="Follow" /> : null}
+          {passport.actions.can_message ? <Offer icon={MessageCircle} label="Message" /> : null}
         </View>
       )}
-    </ScrollView>
+    </View>
   );
 }
 
+/** What the server says is open between the two. It is told here, not done: there is nothing to press. */
+const Offer = ({ icon: Icon, label }: { icon: LucideIcon; label: string }) => (
+  <View style={s.offer}>
+    <Icon size={20} color={brand.strong} strokeWidth={2.3} />
+    <Text style={s.offerText}>{label}</Text>
+  </View>
+);
+
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  headerTitle: { ...t.heading, color: color.ink },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, gap: space.sm },
-  msg: { ...t.body, color: color.ink, textAlign: 'center' },
-  msgSub: { ...t.small, color: color.mute, textAlign: 'center', paddingHorizontal: space.xl },
-  body: { padding: space.lg, gap: space.lg },
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    padding: space.xl,
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  avatar: { width: avatar.s96, height: avatar.s96, borderRadius: avatar.s96 / 2 },
-  avatarFallback: { backgroundColor: color.haze },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
-  name: { ...t.title, color: color.ink },
-  handle: { ...t.body, color: color.mute },
-  meta: { ...t.small, color: color.mute },
-  chipRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
-  chipText: { ...t.small, color: color.deep },
-  expiryText: { ...t.small, color: color.mute },
-  intentRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.sm, justifyContent: 'center' },
-  intentChip: {
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-  },
-  intentText: { ...t.small, color: color.ink },
-  actions: { flexDirection: 'row', gap: space.md, justifyContent: 'center' },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  actionText: { ...t.body, color: color.ink },
+  state: { paddingTop: 22 },
+  body: { width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 20 },
+  stub: { gap: 16, paddingTop: 4 },
+  code: { ...displayText(76), color: brand.paper },
+  where: { ...voice.card, color: brand.paper },
+  time: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  timeText: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.onInk },
+  closed: { ...voice.card, color: brand.ink, paddingHorizontal: BOOK_PAD - 12, paddingTop: 24 },
+  offers: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, rowGap: 8, paddingHorizontal: BOOK_PAD - 12, paddingTop: 22 },
+  offer: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  offerText: { ...voice.card, color: brand.ink },
 });

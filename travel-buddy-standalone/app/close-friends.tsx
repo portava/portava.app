@@ -7,17 +7,18 @@ import {
   ActivityIndicator, Alert, FlatList, Pressable,
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Heart, Search, X } from 'lucide-react-native';
-import { color, radius, space, type as t, avatar } from '../src/theme/tokens';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../src/services/forThisAccount.ts';
+import { Search, X } from 'lucide-react-native';
+import { AppHeader } from '../src/components/ui/AppHeader.tsx'; import { Avatar } from '../src/components/ui/Avatar.tsx'; import { field } from '../src/components/ui/formKit.tsx';
+import { circle, EDGE } from '../src/components/circle/circleLook.ts'; import { brand } from '../src/theme/brand.ts';
 import {
   getCloseFriends, addCloseFriend, removeCloseFriend,
   type CloseFriend,
 } from '../src/services/stories';
 import { searchUsers } from '../src/services/follows';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { primaryIdentityText, handleUnderName } from '../src/lib/displayIdentity.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,7 +27,7 @@ export default function CloseFriendsScreen() {
   const [friends, setFriends] = useState<CloseFriend[]>([]);
   const [loading, setLoading] = useState(true);
   const [addInput, setAddInput] = useState('');
-  const [adding, setAdding] = useState(false); const [loadError, setLoadError] = useState(false); // a failed read is not "No Close Friends yet"
+  const [typing, setTyping] = useState(false); const [adding, setAdding] = useState(false); const [loadError, setLoadError] = useState(false); // a failed read is not "No Close Friends yet"
   const navBarScrollHandler = useNavBarScrollHandler();
 
   const load = useCallback(async () => {
@@ -61,7 +62,7 @@ export default function CloseFriendsScreen() {
       setAddInput('');
       await load();
     } else {
-      Alert.alert('Could not add', res.message ?? 'User not found or you must follow them first.');
+      Alert.alert('Could not add', errorCopy(res.message, 'Check that you follow this person, then try again.'));
     }
   }
 
@@ -72,7 +73,7 @@ export default function CloseFriendsScreen() {
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove', style: 'destructive', onPress: async () => {
+          text: 'Remove', style: 'destructive', onPress: forThisAccount(async () => {
             // The row leaves only when the server removed them: a failed remove
             // that looked done would leave them seeing Close Friends stories.
             const res = await removeCloseFriend(userId);
@@ -81,37 +82,29 @@ export default function CloseFriendsScreen() {
               return;
             }
             setFriends((f) => f.filter((x) => x.userId !== userId));
-          },
+          }),
         },
       ],
     );
   }
 
   return (
-    <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-      <View style={s.headerRow}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={[s.headerTitle]}>Trusted Crew</Text>
-      </View>
+    <View style={[s.root, { paddingBottom: insets.bottom }]}>
+      <AppHeader variant="detail" title="Trusted Crew" onBack={() => returnToPreviousScreen('/settings')} />
 
-      <View style={s.hero}>
-        <Heart size={32} color={color.signal} fill={color.signal} />
-        <Text style={s.heroTitle}>Trusted Crew</Text>
-        <Text style={s.heroSub}>
-          Only people on this list see your Close Friends stories.
-          They are never notified that they are on the list.
-        </Text>
-      </View>
+      <Text style={s.intro}>
+        Only people on this list see your Close Friends stories.
+        They are never notified that they are on the list.
+      </Text>
 
       {/* Add input */}
-      <View style={s.addRow}>
-        <Search size={16} color={color.mute} />
+      <View style={[field.box, field.row, s.addRow, typing && field.on]}>
+        <Search size={20} strokeWidth={2.2} color={brand.ink} />
         <TextInput
-          style={s.addInput}
-          placeholder="Add by @username"
-          placeholderTextColor={color.faint}
+          style={[field.typed, s.addInput]}
+          onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+          placeholder="Add by @username" accessibilityLabel="Add by @username"
+          placeholderTextColor={brand.secondary}
           value={addInput}
           onChangeText={setAddInput}
           autoCapitalize="none"
@@ -120,54 +113,56 @@ export default function CloseFriendsScreen() {
           onSubmitEditing={handleAdd}
         />
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add"
+          accessibilityState={{ busy: Boolean(adding) }}
           onPress={handleAdd}
           disabled={!addInput.trim() || adding}
-          style={[s.addBtn, (!addInput.trim() || adding) && { opacity: 0.4 }]}
+          style={({ pressed }) => [circle.act, s.addBtn, !addInput.trim() && circle.off, pressed && circle.pressed]}
         >
           {adding
-            ? <ActivityIndicator size="small" color="#fff" />
-            : <Text style={s.addBtnText}>Add</Text>}
+            ? <ActivityIndicator size="small" color={brand.paper} />
+            : <Text style={circle.actText}>Add</Text>}
         </Pressable>
       </View>
 
       {loading ? (
-        <ActivityIndicator color={color.deep} style={{ flex: 1 }} />
+        <ActivityIndicator color={brand.ink} style={{ flex: 1 }} />
       ) : loadError && friends.length === 0 ? (
         <View style={s.empty} testID="close-friends-error">
-          <Text style={s.emptyText}>Couldn't load your list</Text>
-          <Text style={s.emptySub}>Your Trusted Crew is unchanged. Check your connection and try again.</Text>
-          <Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}>
-            <Text style={[s.emptySub, { color: color.signal, fontWeight: '600' }]}>Try again</Text>
+          <Text style={circle.section}>Couldn't load your list</Text>
+          <Text style={circle.words}>Your Trusted Crew is unchanged. Check your connection and try again.</Text>
+          <Pressable onPress={() => void load()} accessibilityRole="button" style={({ pressed }) => [circle.main, s.again, pressed && circle.pressed]}>
+            <Text style={circle.mainText}>Try again</Text>
           </Pressable>
         </View>
       ) : friends.length === 0 ? (
         <View style={s.empty}>
-          <Text style={s.emptyText}>No Close Friends yet</Text>
-          <Text style={s.emptySub}>Add a traveler by their @username above to build your Trusted Crew.</Text>
+          <Text style={circle.section}>No Close Friends yet</Text>
+          <Text style={circle.words}>Add a traveler by their @username above to build your Trusted Crew.</Text>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={friends}
           keyExtractor={(item) => item.userId}
           renderItem={({ item }) => (
-            <View style={s.row}>
-              <View style={s.avatar} />
-              <View style={{ flex: 1 }}>
-                <Text style={s.name}>{item.name ?? item.handle ?? 'Traveler'}</Text>
-                {item.handle ? <Text style={s.handle}>@{item.handle}</Text> : null}
+            <View style={circle.person}>
+              <Avatar uri={item.avatarUrl} name={primaryIdentityText(item).replace(/^@/, '')} size={52} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={circle.name}>{primaryIdentityText(item)}</Text>
+                {handleUnderName(item) ? <Text style={circle.handle}>{handleUnderName(item)}</Text> : null}
               </View>
               <Pressable
-                onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? 'Traveler')}
-                hitSlop={8}
+                onPress={() => handleRemove(item.userId, primaryIdentityText(item))}
+                style={({ pressed }) => [circle.round, pressed && circle.pressed]}
                 accessibilityRole="button"
-                accessibilityLabel={`Remove ${item.name ?? item.handle ?? 'Traveler'}`}
+                accessibilityLabel={`Remove ${primaryIdentityText(item)}`}
               >
-                <X size={18} color={color.mute} />
+                <X size={20} strokeWidth={2.3} color={brand.ink} />
               </Pressable>
             </View>
           )}
-          ItemSeparatorComponent={() => <View style={s.sep} />}
-          contentContainerStyle={{ paddingHorizontal: space.md }}
+          contentContainerStyle={[circle.column, { paddingHorizontal: EDGE, paddingTop: 8 }]}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
           ListFooterComponent={<NavBarFiller />}
@@ -178,28 +173,11 @@ export default function CloseFriendsScreen() {
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn: { padding: 4 },
-  headerTitle: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
-  hero: { alignItems: 'center', gap: space.sm, paddingVertical: space.xl, paddingHorizontal: space.lg },
-  heroTitle: { ...t.heading, color: color.ink, fontSize: 20 },
-  heroSub: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 18, maxWidth: 280 },
-  addRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    marginHorizontal: space.md, marginBottom: space.md,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.sm,
-  },
-  addInput: { flex: 1, ...t.body, color: color.ink, paddingVertical: 0 },
-  addBtn: { backgroundColor: color.signal, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill },
-  addBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.xl },
-  emptyText: { ...t.bodyStrong, color: color.ink },
-  emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
-  avatar: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: color.haze },
-  name: { ...t.bodyStrong, color: color.ink },
-  handle: { ...t.small, color: color.mute },
-  sep: { height: 1, backgroundColor: color.haze },
+  root: { flex: 1, backgroundColor: brand.paper },
+  intro: { ...circle.words, marginHorizontal: EDGE, marginTop: 6, marginBottom: 18, maxWidth: 480 },
+  addRow: { marginHorizontal: EDGE, marginBottom: 8, paddingVertical: 4, paddingRight: 5 },
+  addInput: { flex: 1, minWidth: 0, minHeight: 42, paddingVertical: 0 },
+  addBtn: { minWidth: 72, minHeight: 42, borderRadius: 13 },
+  empty: { paddingHorizontal: EDGE, paddingTop: 28, gap: 8 },
+  again: { alignSelf: 'flex-start', marginTop: 10 },
 });

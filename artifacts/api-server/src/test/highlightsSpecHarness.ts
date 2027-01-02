@@ -91,7 +91,7 @@ export function fixtureTables(): Record<string, any[]> {
     feature_flags: [],
     highlight_views: [],
     highlight_likes: [],
-    highlight_reports: [],
+    moderation_reports: [],
     highlight_replies: [],
     highlight_resurfacing_preferences: [],
     highlight_projection_policies: [],

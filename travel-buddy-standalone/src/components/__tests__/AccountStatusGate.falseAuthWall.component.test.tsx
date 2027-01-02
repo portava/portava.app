@@ -58,13 +58,13 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 // ── Module-level mock state ────────────────────────────────────────────────
 
 const mockGetAccountStatus = jest.fn();
-let mockAuthCallback: ((uid: string | null) => void) | null = null;
+let mockAuthCallback: ((uid: string | null, sessionId?: string) => void) | null = null;
 
 const TOKEN_UNAVAILABLE = 'token_unavailable';
 
@@ -80,7 +80,7 @@ jest.mock('../../services/profile.ts', () => ({
 // client at import time.
 jest.mock('../../services/auth.ts', () => ({
   getSessionUserId: () => Promise.resolve('user-1'),
-  onAuthChange: (cb: (uid: string | null) => void) => {
+  onAuthChange: (cb: (uid: string | null, sessionId?: string) => void) => {
     mockAuthCallback = cb;
     return () => { mockAuthCallback = null; };
   },
@@ -96,7 +96,7 @@ jest.mock('../../lib/supabase.ts', () => ({
     auth: { getSession: jest.fn().mockResolvedValue({ data: { session: null } }) },
     from: () => ({
       select: () => ({
-        eq: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }),
+        eq: () => ({ abortSignal: () => ({ maybeSingle: () => Promise.resolve({ data: { role: null } }) }) }),
       }),
     }),
   },
@@ -112,8 +112,9 @@ jest.mock('../../services/savedPostsCache.ts', () => ({ clearForUser: jest.fn(),
 // NOTE: intentionally exhaustive — see the note above.
 jest.mock('../../services/postEngagement.ts', () => ({ fetchMySavedPostIds: jest.fn().mockResolvedValue([]) }));
 // NOTE: intentionally exhaustive — see the note above.
-jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn() }));
+jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn().mockResolvedValue(undefined) }));
 
+import { reactivateAccount } from '../../services/profile.ts'; import { signOut } from '../../services/auth.ts';
 import { SessionProvider, useSession } from '../../context/SessionContext.tsx';
 import { AccountStatusGate } from '../AccountStatusGate.tsx';
 
@@ -132,10 +133,29 @@ async function renderGate() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockGetAccountStatus.mockReset();
   mockAuthCallback = null;
 });
 
 describe('AccountStatusGate — false auth wall (3658)', () => {
+  it('reads once for repeated events on one session and checks afresh on replacement and remount', async () => {
+    mockGetAccountStatus.mockResolvedValue({ ok: true, data: { accountStatus: 'active', deletionScheduledAt: null } });
+    const ui = await renderGate();
+    await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(1));
+    await act(async () => { mockAuthCallback!('user-1', 'login-a'); });
+    await act(async () => { mockAuthCallback!('user-1', 'login-a'); });
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(1);
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null, reactivateUntil: '2099-01-01T00:00:00Z' } });
+    await act(async () => { mockAuthCallback!('user-1', 'login-b'); });
+    expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(2);
+    await ui.unmount();
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'unauthenticated' });
+    await renderGate();
+    expect(await screen.findByText(WALL)).toBeTruthy();
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(3);
+  });
+
   it('POSITIVE CONTROL: a real server verdict it cannot read still raises the wall', async () => {
     // Without this passing, every "no wall" assertion below is vacuous: they
     // would all pass against a gate that had simply stopped blocking.
@@ -163,6 +183,124 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     expect(screen.queryByText(APP)).toBeNull();
   });
 
+  it('takes a deleted account for an answer, until the sign-in is gone too', async () => {
+    // What the server sends once the content is gone and the sign-in is not yet.
+    mockGetAccountStatus.mockResolvedValueOnce({
+      ok: true, data: { accountStatus: 'deleted', deletionScheduledAt: null, reactivateUntil: null, selfRecoverableUntil: null },
+    }).mockResolvedValue({ ok: false, data: null, errorKind: 'unauthenticated', message: 'Invalid or expired token' });
+    const ui = await renderGate();
+    expect(await screen.findByText('Your account was permanently deleted')).toBeTruthy();
+    expect(screen.queryByText(WALL)).toBeNull(); expect(screen.queryByText(APP)).toBeNull();
+    // The app is opened again after that. The server cannot tell this sign-in from any other that ended.
+    await ui.unmount(); await renderGate();
+    expect(await screen.findByText(WALL)).toBeTruthy(); expect(screen.queryByText(APP)).toBeNull();
+  });
+
+  it('keeps a received restriction through an offline status refresh', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({
+      ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null, reactivateUntil: '2099-01-01T00:00:00Z' },
+    }).mockResolvedValue({ ok: false, data: null, errorKind: 'network_unreachable' });
+    await renderGate();
+    await fireEvent.press(await screen.findByText('Reactivate my account'));
+    await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
+    expect(screen.queryByText(APP)).toBeNull();
+    expect(reactivateAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unavailable token cannot replace a server refusal, even on retry', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'unauthenticated' })
+      .mockResolvedValue({ ok: false, data: null, errorKind: TOKEN_UNAVAILABLE });
+    await renderGate();
+    await fireEvent.press(await screen.findByText('Try again'));
+    expect(await screen.findByText(WALL)).toBeTruthy();
+    expect(screen.queryByText(APP)).toBeNull();
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused sign-in says to sign in again, and does not speak of the connection', async () => {
+    mockGetAccountStatus.mockResolvedValue({ ok: false, data: null, errorKind: 'unauthenticated', message: 'Invalid or expired token' });
+    await renderGate();
+    const again = await screen.findByRole('button', { name: 'Sign in again' });
+    expect(screen.getByText('Your sign-in is no longer valid. Please sign in again.')).toBeTruthy();
+    expect(screen.queryByText(/connection/)).toBeNull();
+    await fireEvent.press(again);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lost connection says to try again, and does not send anybody to the sign-in', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'db_error', message: 'API 500' })
+      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable' })
+      .mockResolvedValue({ ok: true, data: { accountStatus: 'active', deletionScheduledAt: null } });
+    await renderGate();
+    for (let read = 1; read <= 2; read++) {
+      await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(read));
+      expect(await screen.findByText(/check your connection and try again/)).toBeTruthy();
+      expect(screen.queryByText('Sign in again')).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    }
+    expect(await screen.findByText(APP)).toBeTruthy();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it('a refusal stays one while the connection is gone, and ends with the next answer of the server', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'unauthenticated' })
+      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable' })
+      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'db_error', message: 'API 500' })
+      .mockResolvedValue({ ok: true, data: { accountStatus: 'active', deletionScheduledAt: null } });
+    await renderGate();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Sign in again')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/check your connection and try again/)).toBeTruthy();
+    expect(screen.queryByText('Sign in again')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(APP)).toBeTruthy();
+  });
+
+  it('a banned or suspended account is told so, with the address to write to, and a new sign-in is not offered as the cure', async () => {
+    // The server's 403, whether its own record or the sign-in service refused the account.
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'Your account is restricted' })
+      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable' })
+      .mockResolvedValue({ ok: true, data: { accountStatus: 'active', deletionScheduledAt: null } });
+    await renderGate();
+    for (let read = 1; read <= 2; read++) {
+      await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(read));
+      expect(await screen.findByText('Your account is restricted')).toBeTruthy();
+      expect(screen.getByText(/write to support@portava\.app/)).toBeTruthy();
+      for (const wrong of [WALL, APP, /connection/, /sign in again/i]) expect(screen.queryByText(wrong)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+      await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    }
+    // A suspension ends, and then the app opens.
+    expect(await screen.findByText(APP)).toBeTruthy();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it('a restriction is not carried over to the next account', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden' })
+      .mockResolvedValue({ ok: false, data: null, errorKind: 'db_error', message: 'API 500' });
+    await renderGate();
+    expect(await screen.findByText('Your account is restricted')).toBeTruthy();
+    await act(async () => { mockAuthCallback?.('user-2'); });
+    expect(await screen.findByText(/check your connection and try again/)).toBeTruthy();
+    expect(screen.queryByText('Your account is restricted')).toBeNull();
+  });
+
+  it('drops a restriction on viewer replacement before the new offline check', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({
+      ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null, reactivateUntil: '2099-01-01T00:00:00Z' },
+    }).mockResolvedValue({ ok: false, data: null, errorKind: 'network_unreachable' });
+    await renderGate();
+    expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
+    await act(async () => { mockAuthCallback?.('user-2'); });
+    expect(await screen.findByText(APP)).toBeTruthy();
+    expect(screen.queryByRole('header', { name: 'Your account is deactivated' })).toBeNull();
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(2);
+  });
+
   it('POSITIVE CONTROL: a server verdict of deactivated is still enforced', async () => {
     mockGetAccountStatus.mockResolvedValue({
       ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null },
@@ -170,7 +308,7 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
 
     await renderGate();
 
-    expect(await screen.findByText('Your account is deactivated')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
     expect(screen.queryByText(APP)).toBeNull();
   });
 
@@ -200,7 +338,7 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     // is then enforced. Failing open must not become failing forever.
     await waitFor(
       async () => {
-        expect(await screen.findByText('Your account is deactivated')).toBeTruthy();
+        expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
       },
       { timeout: 20_000, interval: 250 },
     );
@@ -260,4 +398,13 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     expect(await screen.findByText(APP)).toBeTruthy();
     expect(screen.queryByText(WALL)).toBeNull();
   });
+});
+
+it.each([['unauthenticated', WALL], ['db_error', WALL], ['forbidden', 'Your account is restricted']])('lets the person sign out while the status stays unknown after %s', async (errorKind, heading) => {
+  mockGetAccountStatus.mockResolvedValue({ ok: false, data: null, errorKind });
+  await renderGate();
+  expect(await screen.findByText(heading)).toBeTruthy();
+  expect(screen.queryByText(APP)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+  await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
 });

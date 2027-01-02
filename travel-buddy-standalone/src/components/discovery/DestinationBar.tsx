@@ -1,27 +1,30 @@
 import React, { useState } from 'react';
 import { Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, ChevronDown } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
+import { maxTextScale } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { GEO_FIELD_IDS } from '../../platform/input-assistance/geographic/geoFields.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 
 interface DestinationBarProps {
+  compact?: boolean;
   destination: string | null;
   onSelectPlace: (place: Place) => void;
 }
 
-export function DestinationBar({ destination, onSelectPlace }: DestinationBarProps) {
+export function DestinationBar({ compact, destination, onSelectPlace }: DestinationBarProps) {
   const [pickerVisible, setPickerVisible] = useState(false);
 
   return (
     <>
-      <Pressable style={styles.bar} onPress={() => setPickerVisible(true)}>
-        <MapPin size={14} color={color.signal} />
-        <Text style={styles.dest} numberOfLines={1}>
-          {destination || 'Pick a destination'}
+      <Pressable accessibilityRole="button" accessibilityLabel={destination ? `Change destination, ${destination}` : 'Pick a destination'}
+        style={({ pressed }) => [styles.bar, pressed && styles.pressed]} onPress={() => setPickerVisible(true)}>
+        <MapPin size={18} color={brand.ink} strokeWidth={2.4} />
+        <Text style={styles.dest} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>
+          {destination || (compact && 'City') || 'Choose city'}
         </Text>
-        <ChevronDown size={14} color={color.mute} />
+        <ChevronDown size={17} color={brand.ink} strokeWidth={2.4} />
       </Pressable>
 
       {/* §14/§35 (G85) — THIS IS THE CITY PICKER. It is titled "Search
@@ -58,24 +61,21 @@ export function DestinationBar({ destination, onSelectPlace }: DestinationBarPro
 }
 
 const styles = StyleSheet.create({
+  // White, for the photograph or the orange it stands on.
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs + 2,
-    backgroundColor: color.haze,
-    borderRadius: radius.pill,
+    gap: 8,
+    minHeight: 46,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 23,
     flexShrink: 1,
-    maxWidth: 200,
+    maxWidth: '80%',
+    backgroundColor: brand.paper,
   },
-  dest: {
-    ...t.small,
-    color: color.ink,
-    fontWeight: '600',
-    fontSize: 13,
-    flex: 1,
-  },
+  pressed: { transform: [{ scale: 0.97 }], opacity: 0.88 },
+  dest: { ...voice.button, color: brand.ink, flexShrink: 1 },
 });
 
 export default DestinationBar;

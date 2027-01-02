@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
-import { act, render } from '@testing-library/react-native';
+import { act, render, fireEvent } from '@testing-library/react-native';
 import type { MediaFeedItem } from '../../../types/media.ts';
 
 jest.mock('expo-router', () => ({
@@ -86,13 +86,21 @@ jest.mock('../WatchItemOverlay.tsx', () => ({
   WatchItemOverlay: () => null,
 }));
 
+let mockMenuVisible=false;
 let mockDismiss: () => void;
 jest.mock('../WatchRadialMenu.tsx', () => ({
   ...jest.requireActual('../WatchRadialMenu.tsx'),
-  WatchRadialMenu: ({ onDismiss }: { onDismiss: () => void }) => {
+  WatchRadialMenu: ({ onDismiss, visible }: { onDismiss: () => void; visible:boolean }) => {
+    mockMenuVisible=visible;
     mockDismiss = onDismiss;
     return null;
   },
+}));
+
+let mockRouteItOpen = false;
+jest.mock('../RouteItPlaceSheet.tsx', () => ({
+  ...jest.requireActual('../RouteItPlaceSheet.tsx'),
+  RouteItPlaceSheet: ({ visible }: { visible: boolean }) => { mockRouteItOpen = visible; return null; },
 }));
 
 import { WatchFeedList } from '../WatchFeedList.tsx';
@@ -259,4 +267,32 @@ describe('WatchFeedList mounted playback policy', () => {
     await view.rerender(<WatchFeedList {...feedProps} />);
     expectPlaying(false);
   });
+});
+
+it('exposes play and video actions without a long press and keeps paused videos paused',async()=>{
+  mockTapToPlay=true;
+  const view=await render(<WatchFeedList {...feedProps} />);
+  const control=view.getByRole('button',{name:'Play video'});
+  expect(control.props.accessibilityActions).toContainEqual({name:'showMenu',label:'Video actions'});
+  await fireEvent(control,'accessibilityAction',{nativeEvent:{actionName:'showMenu'}});
+  expect(mockMenuVisible).toBe(true);
+  expectPlaying(false);
+  await act(async()=>mockDismiss());
+  expectPlaying(false);
+  await fireEvent(view.getByRole('button',{name:'Play video'}),'accessibilityAction',{nativeEvent:{actionName:'activate'}});
+  expectPlaying(true);
+  await fireEvent(view.getByRole('button',{name:'Pause video'}),'accessibilityAction',{nativeEvent:{actionName:'activate'}});
+  expectPlaying(false);
+  await view.rerender(<WatchFeedList {...feedProps} activeIndex={-1} />);
+  expect(view.queryByRole('button',{name:'Play video'})).toBeNull();
+});
+
+it('opens Route It without the swipe to the right',async()=>{
+  const view=await render(<WatchFeedList {...feedProps} />);
+  const control=view.getByRole('button',{name:'Pause video'});
+  expect(control.props.accessibilityActions).toContainEqual({name:'routeIt',label:'Route It'});
+  expect(mockRouteItOpen).toBe(false);
+  await fireEvent(control,'accessibilityAction',{nativeEvent:{actionName:'routeIt'}});
+  expect(mockRouteItOpen).toBe(true);
+  expect(mockMenuVisible).toBe(false);
 });

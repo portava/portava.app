@@ -115,7 +115,7 @@ function tables(): Record<string, Row[]> {
     event_rsvps: [],
     user_friendships: [],
     feature_flags: [],
-    message_thread_members: [],
+    message_thread_members: [{ thread_id: THREAD, user_id: ALICE, left_at: null, trip_return_from_at: null }],
     media_assets: [{ id: MEDIA, owner_user_id: BOB, caption: "The alley at dusk", alt_text: null, media_type: "image", thumbnail_url: "post-media/x/m1t.jpg", public_url: "post-media/x/m1.jpg", visibility: "public", moderation_status: "approved", processing_status: "ready", updated_at: "2026-05-01T00:00:00.000Z" }],
     profiles: [
       { id: BOB, handle: "bob", name: "Robert Realname", avatar_url: "post-media/x/bob.jpg", account_status: "active", is_private: false, passport_visibility: "public", updated_at: "2026-05-01T00:00:00.000Z" }, // census-telegraph T446 (B58 TM-1): image fixtures are storage refs — shareables.ts#proj withholds any other host
@@ -156,7 +156,7 @@ function withLayoverShared(db: Record<string, Row[]>): Record<string, Row[]> {
 
 /** ALICE as an accepted member of BOB's public trip. */
 function withCrew(db: Record<string, Row[]>): Record<string, Row[]> {
-  db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, status: "accepted" }];
+  db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, role: "member", status: "accepted" }];
   return db;
 }
 
@@ -173,9 +173,10 @@ function orFilter(expr: string): (r: Row) => boolean {
   }
   if (cur) parts.push(cur);
   const atom = (a: string): ((r: Row) => boolean) => {
-    const m = /^([a-z_]+)\.(eq|gte)\.(.*)$/.exec(a.trim());
+    const m = /^([a-z_]+)\.(eq|gte|lte)\.(.*)$/.exec(a.trim());
     if (!m) throw new Error(`fake: or() atom ${a} is not modelled`);
     const [, col, op, raw] = m as unknown as [string, string, string, string];
+    if (col === "sequence" && op !== "eq") return r => r[col] != null && (op === "gte" ? Number(r[col]) >= Number(raw) : Number(r[col]) <= Number(raw));
     // `gte` on timestamps compares instants (the history bound sends one).
     if (op === "gte") return (r) => r[col] != null && Date.parse(String(r[col])) >= Date.parse(raw);
     return (r) => String(r[col]) === raw;
@@ -527,7 +528,7 @@ describe("Telegraph share card — EVENT takes canViewEvent and checkEventEligib
     db.feature_flags = [{ flag: "events_trust_gates_enabled", enabled: true }];
     const adult = await card("EVENT", EV_ADULTS, db);
     assert.equal(adult.available, true, JSON.stringify(adult));
-    db.profiles = db.profiles!.map((p) => (p.id === ALICE ? { ...p, date_of_birth: "2014-01-01" } : p));
+    db.profiles = db.profiles!.map((p) => (p.id === ALICE ? { ...p, date_of_birth: `${new Date().getUTCFullYear() - 12}-01-01` } : p));
     const minor = await card("EVENT", EV_ADULTS, db);
     assert.equal(minor.available, false);
     assert.equal(minor.available === false && minor.reason, "unauthorized");
@@ -679,7 +680,7 @@ const STATE_REVEALING: Array<[TelegraphObjectType, string, () => Record<string, 
   ["HIGHLIGHT", HL, () => { const d = tables(); d.highlights = d.highlights!.map((x) => ({ ...x, archived_at: "2026-10-01T00:00:00.000Z" })); return d; }, "deleted"],
   ["PROFILE", BOB, () => { const d = tables(); d.profiles = d.profiles!.map((x) => (x.id === BOB ? { ...x, account_status: "suspended" } : x)); return d; }, "deleted"],
   ["POST", POST_PUBLISHED, () => { const d = tables(); d.posts = d.posts!.map((x) => ({ ...x, status: "deleted", deleted_at: "2026-10-01T00:00:00.000Z" })); return d; }, "deleted"],
-  ["RESERVATION", RES, () => { const d = withCrew(tables()); d.trip_reservations = d.trip_reservations!.map((x) => ({ ...x, status: "dismissed" })); return d; }, "deleted"],
+  ["RESERVATION", RES, () => { const d = withCrew(tables()); d.trip_reservations = d.trip_reservations!.map((x) => ({ ...x, status: "dismissed" })); return d; }, "not_found"],
   ["LAYOVER_PLAN", LAY, () => { const d = withLayoverShared(tables()); d.layover_sessions = d.layover_sessions!.map((x) => ({ ...x, status: "cancelled" })); return d; }, "deleted"],
   ["MEMORY", M_ONLY_ME_STALE, tables, "private"],
 ];
@@ -722,6 +723,17 @@ describe("Telegraph share card — LAYOVER_PLAN under the §14.3 history bound (
     return db;
   };
 
+  for (const sequence of [null, 8, 9, 10, 11]) {
+    it(`applies inclusive sequence limits to the owner's layover share at ${sequence}`, async () => {
+      const db = shared(null, false);
+      db.feature_flags!.push({ flag: "telegraph_sequence_state_enabled", enabled: true });
+      db.messages = db.messages!.map(row => ({ ...row, sequence }));
+      db.message_thread_members![0] = { ...db.message_thread_members![0], visible_from_sequence: 9, visible_until_sequence: 10 };
+      const result = await card("LAYOVER_PLAN", LAY, db);
+      assert.equal(result.available, sequence === 9 || sequence === 10);
+    });
+  }
+
   it("bound ON, the viewer joined AFTER the share: they cannot read it, so the card is refused", async () => {
     const r = await card("LAYOVER_PLAN", LAY, shared("2026-10-04T00:00:00.000Z", true));
     assert.equal(r.available, false);
@@ -748,6 +760,17 @@ describe("Telegraph share card — LAYOVER_PLAN under the §14.3 history bound (
     assert.equal(r.available === false && r.reason, "unknown");
   });
 
+  it("bound OFF still withholds pre-return shares and refuses a missing or departed membership", async () => {
+    const db = shared(null, false);
+    const member = { thread_id: THREAD, user_id: ALICE, left_at: null, trip_return_from_at: "2026-10-04T00:00:00.000Z" };
+    for (const rows of [[member], [], [{ ...member, left_at: SHARED_AT, trip_return_from_at: null }]]) {
+      db.message_thread_members = rows;
+      const result = await card("LAYOVER_PLAN", LAY, db);
+      assert.equal(result.available, false);
+      assert.equal(result.available === false && result.reason, "private");
+    }
+  });
+
   it("bound ON and the viewer holds no membership row: refused", async () => {
     const db = shared("2026-10-01T00:00:00.000Z", true);
     db.message_thread_members = [];
@@ -768,11 +791,11 @@ describe("Telegraph share card — layover and trip state edges (verifier minors
   it("a PENDING trip member is not a member: a private trip is refused to them, and resolves once accepted", async () => {
     const db = tables();
     db.trips = db.trips!.map((t) => ({ ...t, visibility: "private" }));
-    db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, status: "pending" }];
+    db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, role: "member", status: "pending" }];
     const pending = await card("TRIP", TRIP_PUBLIC, db);
     assert.equal(pending.available, false);
     assert.equal(pending.available === false && pending.reason, "unauthorized");
-    db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, status: "accepted" }];
+    db.trip_members = [{ trip_id: TRIP_PUBLIC, user_id: ALICE, role: "member", status: "accepted" }];
     const accepted = await card("TRIP", TRIP_PUBLIC, db);
     assert.equal(accepted.available, true);
   });
@@ -874,5 +897,38 @@ describe("Telegraph share card — a Memory's city takes the §10 precision gate
     const r = await card("MEMORY", M_PUBLIC, precisionWorld(true, "hidden"), new Set(), BOB);
     assert.equal(r.available, true);
     assert.equal(r.projection?.subtitle, "Hue");
+  });
+});
+
+// ── The owner's ceiling per audience (H33) ──
+// The card used to follow the Memory's own precision only.
+describe("Telegraph share card — a Memory's city is never finer than its owner's ceiling for the Memory's audience (H33)", () => {
+  const withCeiling = (rows: Row[], policies = true): Record<string, Row[]> => {
+    const db = precisionWorld(true, "exact");
+    db.feature_flags = [...(db.feature_flags ?? []), { flag: "memory_visibility_policies_enabled", enabled: policies }];
+    db.memory_visibility_policies = rows;
+    return db;
+  };
+  const ceiling = (audience: string, rung: string): Row[] => [{ owner_id: BOB, audience, location_precision: rung }];
+
+  it("a `public` ceiling of `country` (or `hidden`): the card resolves with NO city, though the Memory's own rung is `exact`", async () => {
+    for (const rung of ["country", "hidden"]) {
+      const r = await card("MEMORY", M_PUBLIC, withCeiling(ceiling("public", rung)));
+      assert.equal(r.available, true, rung);
+      assert.equal(r.projection?.subtitle, null, rung);
+    }
+  });
+
+  it("a policy table that cannot be read: no city — never `exact`", async () => {
+    const r = await card("MEMORY", M_PUBLIC, withCeiling([]), new Set(["memory_visibility_policies"]));
+    assert.equal(r.available, true);
+    assert.equal(r.projection?.subtitle, null);
+  });
+
+  it("controls: no ceiling, a ceiling for another audience, the switch off, and the owner's own card keep the city", async () => {
+    assert.equal((await card("MEMORY", M_PUBLIC, withCeiling([]))).projection?.subtitle, "Hue");
+    assert.equal((await card("MEMORY", M_PUBLIC, withCeiling(ceiling("followers", "hidden")))).projection?.subtitle, "Hue");
+    assert.equal((await card("MEMORY", M_PUBLIC, withCeiling(ceiling("public", "hidden"), false))).projection?.subtitle, "Hue");
+    assert.equal((await card("MEMORY", M_PUBLIC, withCeiling(ceiling("public", "hidden")), new Set(), BOB)).projection?.subtitle, "Hue");
   });
 });

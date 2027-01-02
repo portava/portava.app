@@ -7,9 +7,10 @@
  *   the associated Telegraph conversation using the foundation's
  *   callHistoryLine() formatter (mirrors emitBookingMilestone).
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CallStore } from "./callReconciler";
-import { callHistoryLine, groupCallEndLine } from "./callStateMachine";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText } from "../logger.js";
+import { isAcceptedMembership } from "../http.js"; import { retainedAccessOf } from "../tripRetainedRecordGuard.js";
+import type { CallStore } from "./callReconciler"; import { makeCallGateway, readEventPlaces } from "./callGatewayAdapter.js";
+import { callHistoryLine, groupCallEndLine, isTerminal } from "./callStateMachine";
 import type { CallModerationAction, CallParticipant, CallSession, CallStatus } from "./callTypes";
 
 export type StoredCallSession = CallSession & { roomName: string };
@@ -38,6 +39,8 @@ export function mapParticipantRow(r: any): CallParticipant {
     status: r.status,
     invitedAt: r.invited_at ?? null,
     joinedAt: r.joined_at ?? null,
+    joinId: r.join_id ?? null,
+    joinIdRequired: r.join_id_required === true,
     leftAt: r.left_at ?? null,
     handRaisedAt: r.hand_raised_at ?? null,
   };
@@ -57,12 +60,9 @@ export interface CallStoreEx extends CallStore {
     participants: Array<{ userId: string; role: CallParticipant["role"]; status: CallParticipant["status"] }>;
   }): Promise<StoredCallSession>;
   getParticipants(callId: string): Promise<CallParticipant[]>;
-  upsertParticipant(
-    callId: string,
-    userId: string,
-    role: CallParticipant["role"],
-    status: CallParticipant["status"],
-  ): Promise<void>;
+  getParticipant(callId: string, userId: string): Promise<CallParticipant | null>;
+  admitGroup(callId: string, userId: string, joinId: string, role: CallParticipant["role"],
+    observed: CallParticipant | undefined, versioned: boolean): Promise<"joined" | "removed_from_room" | "room_terminated" | "changed">;
   setParticipantStatus(callId: string, userId: string, status: CallParticipant["status"]): Promise<void>;
   /** Most recent open (ringing|active) session the user participates in. */
   findActiveSessionForUser(userId: string): Promise<StoredCallSession | null>;
@@ -79,8 +79,8 @@ export interface CallStoreEx extends CallStore {
   /** Event rooms: promote/demote — the role drives publish grants. */
   setParticipantRole(callId: string, userId: string, role: CallParticipant["role"]): Promise<void>;
   /** Event rooms: raise-hand state (null clears). */
-  setHandRaised(callId: string, userId: string, raised: boolean): Promise<void>;
-  /** Append one immutable moderation audit entry. */
+  setHandRaised(callId: string, userId: string, raised: boolean, expectedRole: CallParticipant["role"]): Promise<void>;
+  /** Whether that person already has such an audit entry in this call: a retried removal writes only a missing one. */ hasModerationAction(callId: string, targetId: string, action: CallModerationAction): Promise<boolean>;
   logModerationAction(entry: {
     callId: string;
     actorId: string;
@@ -163,20 +163,27 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async getSession(callId) {
-      const { data } = await sc.from("call_sessions").select(SESSION_COLS).eq("id", callId).maybeSingle();
+      const { data, error } = await sc.from("call_sessions").select(SESSION_COLS).eq("id", callId).maybeSingle(); if (error) throw new RoomReadUnavailable();
       return data ? mapSessionRow(data) : null;
     },
 
     async getSessionByRoom(roomName) {
-      const { data } = await sc
+      const { data, error } = await sc
         .from("call_sessions")
         .select(SESSION_COLS)
         .eq("room_name", roomName)
         .maybeSingle();
+      if (error) throw new RoomReadUnavailable();
       return data ? mapSessionRow(data) : null;
     },
 
-    async applyTransition(callId, fromStatus, toStatus, patch) {
+    async applyTransition(callId, fromStatus, toStatus, patch, onlyIfEmpty) {
+      if (onlyIfEmpty) {
+        if (fromStatus !== "active" || toStatus !== "ended" || !patch.endedAt) return false;
+        const {data,error} = await sc.rpc("end_empty_group_call", {p_call: callId, p_ended:patch.endedAt});
+        if (error || typeof data !== "boolean") throw new RoomReadUnavailable(undefined, error);
+        return data;
+      }
       const update: Record<string, unknown> = {
         status: toStatus,
         updated_at: new Date().toISOString(),
@@ -204,13 +211,13 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         .in("status", ["invited", "ringing", "joined", "left", "missed"]);
     },
 
-    async markParticipantLeft(callId, userId, atIso) {
-      await sc
-        .from("call_participants")
-        .update({ status: "left", left_at: atIso })
-        .eq("call_id", callId)
-        .eq("user_id", userId)
-        .eq("status", "joined");
+    async markParticipantLeft(callId, userId, atIso, joinId) {
+      let update = sc.from("call_participants")
+        .update({ status: "left", left_at: atIso, hand_raised_at: null })
+        .eq("call_id", callId).eq("user_id", userId).eq("status", "joined");
+      if (joinId !== undefined) update = joinId === null ? update.is("join_id", null) : update.eq("join_id", joinId);
+      const { error } = await update;
+      if (error) throw new RoomReadUnavailable();
     },
 
     async listOpenSessions() {
@@ -249,7 +256,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
             .eq("call_id", session.id)
             .not("joined_at", "is", null);
           if (countError) {
-            console.warn("call history participant count failed (non-critical):", countError.message ?? countError);
+            console.warn("call history participant count failed (non-critical):", errorText(countError));
           }
           const { error: insError } = await sc.from("messages").insert({
             thread_id: threadId,
@@ -259,11 +266,11 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
             subtype: "call_ended",
           });
           if (insError) {
-            console.warn("call history write failed (non-critical):", insError.message ?? insError);
+            console.warn("call history write failed (non-critical):", errorText(insError));
           }
         } catch (err) {
           /* non-critical — never fail room teardown on a history write */
-          console.warn("call history write threw (non-critical):", err);
+          console.warn("call history write threw (non-critical):", errorText(err));
         }
         return;
       }
@@ -279,34 +286,50 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
       });
       if (histError) {
         /* non-critical — never fail call teardown on a history write */
-        console.warn("call history write failed (non-critical):", histError.message ?? histError);
+        console.warn("call history write failed (non-critical):", errorText(histError));
       }
     },
 
-    async getParticipants(callId) {
-      const { data } = await sc
-        .from("call_participants")
-        .select("call_id, user_id, role, status, invited_at, joined_at, left_at, hand_raised_at")
-        .eq("call_id", callId);
-      return (((data as any[]) ?? [])).map(mapParticipantRow);
+    async getParticipant(callId, userId) {
+      const {data,error} = await sc.from("call_participants")
+        .select("call_id, user_id, role, status, invited_at, joined_at, left_at, hand_raised_at, join_id, join_id_required")
+        .eq("call_id",callId).eq("user_id",userId).maybeSingle();
+      if (error) throw new RoomReadUnavailable();
+      return data ? mapParticipantRow(data) : null;
     },
 
-    async upsertParticipant(callId, userId, role, status) {
-      await sc
+    async getParticipants(callId) {
+      const { data, error } = await sc
         .from("call_participants")
-        .upsert(
-          {
-            call_id: callId,
-            user_id: userId,
-            role,
-            status,
-            ...(status === "joined" ? { joined_at: new Date().toISOString() } : {}),
-          },
-          { onConflict: "call_id,user_id" },
-        );
+        .select("call_id, user_id, role, status, invited_at, joined_at, left_at, hand_raised_at, join_id, join_id_required")
+        .eq("call_id", callId);
+      if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+      return data.map(mapParticipantRow);
+    },
+
+    async admitGroup(callId, userId, joinId, role, observed, versioned) {
+      const { data, error } = await sc.rpc("admit_group_call", {
+        p_call: callId, p_user: userId, p_join: joinId, p_role: role,
+        p_seen_status: observed?.status ?? null, p_seen_role: observed?.role ?? null,
+        p_seen_join: observed?.joinId ?? null, p_versioned: versioned,
+      });
+      if (error || !["joined","removed_from_room","room_terminated","changed"].includes(data))
+        throw new RoomReadUnavailable(undefined, error);
+      return data;
     },
 
     async setParticipantStatus(callId, userId, status) {
+      if (status === "removed") {
+        const { data, error } = await sc.from("call_participants")
+          .update({ status, hand_raised_at: null })
+          // The route already observed a joined target. A concurrent voluntary
+          // departure cannot make that participant eligible to rejoin.
+          .eq("call_id", callId).eq("user_id", userId).in("status", ["joined","left"])
+          .in("role", ["speaker", "listener", "participant"])
+          .select("user_id, status").single();
+        if (error || data?.user_id !== userId || data.status !== status) throw new Error("Room removal unconfirmed");
+        return;
+      }
       await sc
         .from("call_participants")
         .update({ status })
@@ -315,20 +338,23 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async findActiveSessionForUser(userId) {
-      const { data: parts } = await sc
+      // Voluntary leave permits explicit re-entry, never automatic restoration.
+      const { data: parts, error: partsError } = await sc
         .from("call_participants")
         .select("call_id")
         .eq("user_id", userId)
-        .not("status", "in", "(declined,removed)");
+        .in("status", ["joined", "ringing", "invited"]);
+      if (partsError || !Array.isArray(parts)) throw new Error("Active call participation unavailable");
       const callIds = [...new Set((((parts as any[]) ?? [])).map((p) => p.call_id))];
       if (callIds.length === 0) return null;
-      const { data } = await sc
+      const { data, error } = await sc
         .from("call_sessions")
         .select(SESSION_COLS)
         .in("id", callIds)
         .in("status", ["ringing", "active"])
         .order("started_at", { ascending: false })
         .limit(1);
+      if (error || !Array.isArray(data)) throw new Error("Active call lookup unavailable");
       const row = ((data as any[]) ?? [])[0];
       return row ? mapSessionRow(row) : null;
     },
@@ -349,7 +375,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         .select(SESSION_COLS)
         .in("status", ["ringing", "active"])
         .in("context_type", ["telegraph_dm", "rent_a_buddy"]);
-      if (sessionsErr) throw new Error(`findOpenDirectSessionsBetween sessions read failed: ${sessionsErr.message}`);
+      if (sessionsErr) throw new RoomReadUnavailable(`findOpenDirectSessionsBetween sessions read failed: ${sessionsErr.message}`);
       const open = (((sessions as any[]) ?? [])).map(mapSessionRow);
       if (open.length === 0) return [];
       const { data: parts, error: partsErr } = await sc
@@ -357,7 +383,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         .select("call_id, user_id")
         .in("call_id", open.map((s) => s.id))
         .in("user_id", [userA, userB]);
-      if (partsErr) throw new Error(`findOpenDirectSessionsBetween participants read failed: ${partsErr.message}`);
+      if (partsErr) throw new RoomReadUnavailable(`findOpenDirectSessionsBetween participants read failed: ${partsErr.message}`);
       const byCall = new Map<string, Set<string>>();
       for (const p of (parts as any[]) ?? []) {
         if (!byCall.has(p.call_id)) byCall.set(p.call_id, new Set());
@@ -367,24 +393,24 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async setParticipantRole(callId, userId, role) {
-      const { error } = await sc
-        .from("call_participants")
+      const { data, error } = await sc.from("call_participants")
         .update({ role, hand_raised_at: null })
-        .eq("call_id", callId)
-        .eq("user_id", userId);
-      if (error) throw new Error(`setParticipantRole failed: ${error.message}`);
+        .eq("call_id", callId).eq("user_id", userId).eq("status", "joined")
+        .in("role", ["speaker", "listener", "participant"])
+        .select("user_id, role").single();
+      if (error || data?.user_id !== userId || data.role !== role) throw new Error("Room role unconfirmed");
     },
 
-    async setHandRaised(callId, userId, raised) {
-      const { error } = await sc
-        .from("call_participants")
+    async setHandRaised(callId, userId, raised, expectedRole) {
+      const { data, error } = await sc.from("call_participants")
         .update({ hand_raised_at: raised ? new Date().toISOString() : null })
-        .eq("call_id", callId)
-        .eq("user_id", userId);
-      if (error) throw new Error(`setHandRaised failed: ${error.message}`);
+        .eq("call_id", callId).eq("user_id", userId).eq("status", "joined").eq("role", expectedRole)
+        .select("user_id, hand_raised_at").single();
+      if (error || data?.user_id !== userId || (raised ? !data.hand_raised_at : data.hand_raised_at !== null))
+        throw new Error("Hand update unconfirmed");
     },
 
-    async logModerationAction(entry) {
+    hasModerationAction: (callId, targetId, action) => readModerationAction(sc, callId, targetId, action), listRemovedParticipants: (callIds) => readRemovedParticipants(sc, callIds), readTripPlaces: (tripId, userIds) => readTripPlaces(sc, tripId, userIds), readEventPlaces: (eventId, userIds) => readEventPlaces(sc, eventId, userIds), readBlockBetween: (userA, userB) => readBlockBetween(sc, userA, userB), listEndedRooms: (roomNames) => readEndedRooms(sc, roomNames), async logModerationAction(entry) {
       const { error } = await sc.from("call_moderation_actions").insert({
         call_id: entry.callId,
         actor_id: entry.actorId,
@@ -397,7 +423,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async findOpenGroupSession(contextType, contextId) {
-      const { data } = await sc
+      const { data, error } = await sc
         .from("call_sessions")
         .select(SESSION_COLS)
         .eq("context_type", contextType)
@@ -405,10 +431,77 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         .in("status", ["ringing", "active"])
         .order("started_at", { ascending: false })
         .limit(1);
-      const row = ((data as any[]) ?? [])[0];
-      return row ? mapSessionRow(row) : null;
+      if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+      return data.length ? mapSessionRow(data[0]) : null;
     },
   };
 }
 
 export type { CallStatus };
+
+// A missing roster or room read must never authorize a second start or
+// turn a failed participant read into a reported count of zero.
+class RoomReadUnavailable extends Error {
+  readonly code = "degraded_unavailable";
+  readonly status = 503;
+  constructor(message = "Call status is temporarily unavailable.", cause?: unknown) { super(message, cause ? { cause } : undefined); }
+}
+
+async function readModerationAction(sc: SupabaseClient, callId: string, targetId: string, action: CallModerationAction): Promise<boolean> {
+  const { data, error } = await sc.from("call_moderation_actions").select("id")
+    .eq("call_id", callId).eq("target_id", targetId).eq("action", action).limit(1);
+  if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+  return data.length > 0;
+}
+
+async function readRemovedParticipants(sc: SupabaseClient, callIds: string[]): Promise<Array<{ callId: string; userId: string }>> {
+  const { data, error } = await sc.from("call_participants").select("call_id, user_id").in("call_id", callIds).eq("status", "removed");
+  if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+  return data.map((r: any) => ({ callId: r.call_id, userId: r.user_id }));
+}
+
+/** The rule of isLiveTripMember, for several people at once: a place that is only the record of an ended trip is none. Throws when it could not be read. */
+async function readTripPlaces(sc: SupabaseClient, tripId: string, userIds: string[]): Promise<Set<string>> {
+  const [members, trip] = await Promise.all([
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("user_id", userIds),
+    sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
+  ]);
+  if (members.error || !Array.isArray(members.data) || trip.error) throw new RoomReadUnavailable();
+  const rows = members.data as Array<{ user_id: string; role: string; status: string | null; permissions?: unknown }>;
+  const places = new Set(rows.filter((r) => isAcceptedMembership(r) && retainedAccessOf(r) !== "retained_record_only").map((r) => r.user_id));
+  const owner = (trip.data as { owner_id?: string | null } | null)?.owner_id;
+  if (owner && userIds.includes(owner) && !rows.some((r) => r.user_id === owner)) places.add(owner);
+  return places;
+}
+
+/** Which of these rooms belong to a call that is over; one that belongs to no call here is not named. Throws when it could not be read. */
+async function readEndedRooms(sc: SupabaseClient, roomNames: string[]): Promise<string[]> {
+  const ended: string[] = [];
+  for (let i = 0; i < roomNames.length; i += 100) {
+    const { data, error } = await sc.from("call_sessions").select("room_name, status").in("room_name", roomNames.slice(i, i + 100));
+    if (error || !Array.isArray(data)) throw new RoomReadUnavailable();
+    ended.push(...data.filter((r: any) => isTerminal(r.status)).map((r: any) => r.room_name as string));
+  }
+  return ended;
+}
+
+/** The block rule of the join route. Throws when it could not be read. */
+async function readBlockBetween(sc: SupabaseClient, userA: string, userB: string): Promise<boolean> {
+  const blocked = await makeCallGateway(sc).isBlockedEither(userA, userB);
+  if (blocked === "unreadable") throw new RoomReadUnavailable();
+  return blocked;
+}
+
+/**
+ * Is this database without the function, or not allowed to use it? Then it did
+ * nothing for sure, and nobody else can be admitted or have the room closed by
+ * it either. A timeout or a lost connection says neither: it may have run.
+ *
+ * PGRST202 and 42883: no such function. SCHEMA_MISSING: the receipts of this
+ * database do not have its migration (lib/capability/v2SchemaCapability.ts).
+ */
+export function isGroupFunctionUnavailable(error: unknown, name: "admit_group_call" | "end_empty_group_call"): boolean {
+  const failure = (error instanceof RoomReadUnavailable ? error.cause : error) as { code?: unknown; message?: unknown } | null | undefined;
+  return ["PGRST202", "42883", "SCHEMA_MISSING"].includes(String(failure?.code))
+    || String(failure?.message).includes("permission denied for function " + name);
+}

@@ -9,7 +9,7 @@
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { isMachineString, errorCopy } from '../lib/errorCopy.ts'; import type { BookingTimes } from '../lib/bookingTime.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -136,6 +136,8 @@ export interface SandboxResultAvailable {
 }
 
 export interface TripReservation {
+  canReviewCalendar?:boolean;
+  version?:number;
   id: string;
   type: 'flight' | 'stay' | 'activity' | 'transport' | 'other';
   title: string;
@@ -146,6 +148,9 @@ export interface TripReservation {
   cancellationDeadlineAt: string | null;
   status: 'pending_confirm' | 'confirmed' | 'dismissed';
   extractionConfidence: number | null;
+  /** How it was entered ('paste' | 'manual') and the times in the confirmation's own text: what its hours mean (lib/bookingTime.ts). */
+  created_from?: string | null;
+  extraction?: { startsAt?: string | null; endsAt?: string | null; cancellationDeadlineAt?: string | null } | null; /** The zone in which the plan shows it; null when unknown, absent from an older server. */ timeZone?: string | null; /** Where a new start is read. */ tripZones?: BookingTimes['tripZones'];
 }
 
 // ── Readiness / NBA / arrival board ──────────────────────────────────────────
@@ -240,68 +245,62 @@ export interface ManualBudget {
   updatedAt: string | null;
 }
 
-export async function fetchManualBudget(tripId: string): Promise<ManualBudget | null> {
-  if (!isSupabaseConfigured || !apiBase()) return null;
+type BudgetUpdate = { currency?: string; totalBudget?: number | null; breakdown?: Record<string, number> };
+
+export type ManualBudgetRead =
+  | { state: 'ok'; budget: ManualBudget | null }
+  | { state: 'unavailable' };
+
+async function requestManualBudget(tripId: string, change?: BudgetUpdate): Promise<ManualBudgetRead> {
+  if (!isSupabaseConfigured || !apiBase()) return { state: 'unavailable' };
   try {
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/budget`);
-    if (!res.ok) return null;
-    const json = await res.json();
-    const b = json.budget;
-    if (!b) return null;
-    return {
-      tripId:      b.trip_id,
+    const res = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/budget`,
+      change ? { method: 'PUT', body: change } : {});
+    if (!res.ok) return { state: 'unavailable' };
+    const { budget: b } = await res.json();
+    if (b === null && !change) return { state: 'ok', budget: null };
+    if (!b || b.trip_id !== tripId) return { state: 'unavailable' };
+    // A delayed read or an unrelated upsert is not confirmation of this edit.
+    if (change?.totalBudget !== undefined && b.total_budget !== change.totalBudget) return { state: 'unavailable' };
+    if (change?.currency !== undefined && b.currency !== change.currency) return { state: 'unavailable' };
+    if (change?.breakdown !== undefined) {
+      const returned = b.breakdown;
+      if (!returned || typeof returned !== 'object' || Array.isArray(returned)
+        || Object.keys(returned).length !== Object.keys(change.breakdown).length
+        || Object.entries(change.breakdown).some(([key, value]) => returned[key] !== value)) return { state: 'unavailable' };
+    }
+    return { state: 'ok', budget: {
+      tripId,
       currency:    b.currency ?? null,
       totalBudget: b.total_budget ?? null,
       spent:       b.spent ?? null,
       breakdown:   b.breakdown ?? null,
       updatedAt:   b.updated_at ?? null,
-    };
+    } };
   } catch {
-    return null;
+    return { state: 'unavailable' };
   }
 }
 
-export async function updateManualBudget(
-  tripId: string,
-  data: { currency?: string; totalBudget?: number | null; breakdown?: Record<string, number> },
-): Promise<ManualBudget | null> {
-  if (!isSupabaseConfigured || !apiBase()) return null;
-  try {
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/budget`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const b = json.budget;
-    if (!b) return null;
-    return {
-      tripId:      b.trip_id,
-      currency:    b.currency ?? null,
-      totalBudget: b.total_budget ?? null,
-      spent:       b.spent ?? null,
-      breakdown:   b.breakdown ?? null,
-      updatedAt:   b.updated_at ?? null,
-    };
-  } catch {
-    return null;
-  }
+export function readManualBudget(tripId: string): Promise<ManualBudgetRead> {
+  return requestManualBudget(tripId);
+}
+
+// Existing callers that only need the amount may keep the nullable contract.
+export async function fetchManualBudget(tripId: string): Promise<ManualBudget | null> {
+  const result = await readManualBudget(tripId);
+  return result.state === 'ok' ? result.budget : null;
+}
+
+export async function updateManualBudget(tripId: string, data: BudgetUpdate): Promise<ManualBudget | null> {
+  const result = await requestManualBudget(tripId, data);
+  return result.state === 'ok' ? result.budget : null;
 }
 
 // ── Budget intelligence ──────────────────────────────────────────────────────
 
 export async function fetchCostEstimate(tripId: string, tier?: string): Promise<CostEstimate | null> {
-  if (!isSupabaseConfigured || !apiBase()) return null;
-  try {
-    const qs = tier ? `?tier=${encodeURIComponent(tier)}` : '';
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/cost-estimate${qs}`);
-    if (!res.ok) return null;
-    const json = await res.json();
-    // Backend returns { estimate: EstimateResult, partySize: number }
-    return (json.estimate ?? null) as CostEstimate | null;
-  } catch {
-    return null;
-  }
+  return (await fetchCostEstimateWithFx(tripId, undefined, tier))?.estimate ?? null;
 }
 
 /** FX-converted view of the estimate bands in the traveler's home currency. */
@@ -337,7 +336,7 @@ export async function fetchCostEstimateWithFx(
     if (tier) params.set('tier', tier);
     if (homeCurrency) params.set('home', homeCurrency);
     const qs = params.toString() ? `?${params.toString()}` : '';
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/cost-estimate${qs}`);
+    const res = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/cost-estimate${qs}`);
     if (!res.ok) return null;
     const json = await res.json();
     return {
@@ -360,9 +359,9 @@ export async function runBudgetSandbox(
 ): Promise<SandboxResult | SandboxResultAvailable | null> {
   if (!isSupabaseConfigured || !apiBase()) return null;
   try {
-    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/budget/sandbox`, {
+    const res = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/budget/sandbox`, {
       method: 'POST',
-      body: JSON.stringify(whatIf),
+      body: whatIf,
     });
     if (!res.ok) return null;
     const json = await res.json();
@@ -375,14 +374,23 @@ export async function runBudgetSandbox(
 
 // ── Reservations ─────────────────────────────────────────────────────────────
 
-export async function listReservations(tripId: string, status?: string): Promise<TripReservation[] | null> {
+function readReservation(row:TripReservation & Record<string,unknown>):TripReservation{
+  const field=(value:unknown)=>typeof value==='string'?value:null;
+  return {...row,startsAt:row.startsAt??field(row.starts_at),endsAt:row.endsAt??field(row.ends_at),
+    locationName:row.locationName??field(row.location_name),confirmationRef:row.confirmationRef??field(row.confirmation_ref),
+    cancellationDeadlineAt:row.cancellationDeadlineAt??field(row.cancellation_deadline_at),
+    extractionConfidence:row.extractionConfidence??(typeof row.extraction_confidence==='number'?row.extraction_confidence:null)};
+}
+
+/** `notShown`: bookings of others are missing. "unchecked": the server could not look whether they may be shown. */ export type TripBookings = TripReservation[] & { notShown?: 'more' | 'unchecked' | null };
+export async function listReservations(tripId: string, status?: string): Promise<TripBookings | null> {
   if (!isSupabaseConfigured || !apiBase()) return null;
   try {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
     const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/reservations${qs}`);
     if (!res.ok) return null; // 404 feature_disabled or other error → honest null
     const json = await res.json();
-    return (json.reservations ?? []) as TripReservation[];
+    return Object.assign((json.reservations ?? []).map(readReservation) as TripReservation[], { notShown: json.notShown ?? null });
   } catch {
     return null;
   }
@@ -392,50 +400,82 @@ export async function importReservations(
   tripId: string,
   text: string,
   signal?: AbortSignal,
+  command?:string,
 ): Promise<{
   reservations: TripReservation[];
   error?: string;
+  ambiguousReferences?:number;
 } | null> {
   if (!isSupabaseConfigured || !apiBase()) return null;
   try {
     const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/reservations/import`, {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text,command }),
       signal,
     });
     if (!res.ok) return null;
-    return await res.json();
+    const body=await res.json();
+    return {...body,reservations:(body.reservations??[]).map(readReservation)};
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') throw err;
     return null;
   }
 }
 
+/** Refusals of a confirmation whose sentence is written for the person. The server repeats the code where it has none. */
+const CONFIRM_REFUSALS = new Set(['invalid_payload', 'conflict', 'forbidden', 'not_found', 'not_member', 'invalid_state_transition', 'trust_restriction', 'trip_record_read_only', 'degraded_unavailable']);
+
+/** `true`: confirmed. A text: the server refused, and this is its sentence for the person. `false`: anything else. */
 export async function confirmReservation(
   tripId: string,
   reservationId: string,
   addToPlan = false,
-): Promise<boolean> {
+  reviewed?:{version:number;type:TripReservation['type'];title:string;startsAt:string|null;endsAt:string|null;/** These are digits, no instants. */written?:Array<'startsAt'|'endsAt'>;/** These were read in the zone of an exact time. */exact?:Array<'startsAt'|'endsAt'>},
+): Promise<boolean | string> {
   if (!isSupabaseConfigured || !apiBase()) return false;
   try {
     const res = await authedFetch(
       `${apiBase()}/api/trips/${tripId}/reservations/${reservationId}/confirm`,
-      { method: 'POST', body: JSON.stringify({ addToPlan }) },
+      { method: 'POST', body: JSON.stringify({ addToPlan,reviewed }) },
     );
-    return res.ok;
+    return res.ok || await refusalForPerson(res);
   } catch {
     return false;
   }
 }
 
-export async function dismissReservation(tripId: string, reservationId: string): Promise<boolean> {
+async function refusalForPerson(res: Response): Promise<string | false> {
+  const no = await res.json().catch(() => null) as { error?: unknown; message?: unknown; reason?: unknown } | null;
+  if (typeof no?.error !== 'string' || !CONFIRM_REFUSALS.has(no.error) || typeof no.message !== 'string') return false;
+  if (no.message === no.error || isMachineString(no.message) || (no.error === 'invalid_payload' && no.reason)) return false; // with a reason: the command's own words
+  return errorCopy(no.message);
+}
+
+/**
+ * Takes a booking, and its entry in the plan, off the trip. The answers read as those of `confirmReservation`.
+ * With the version it is the booking as it was shown: one that changed meanwhile stays.
+ */
+export async function removeReservation(tripId: string, booking: Pick<TripReservation, 'id' | 'version'>): Promise<boolean | string> {
+  if (!isSupabaseConfigured || !apiBase()) return false;
+  try {
+    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/reservations/${booking.id}`, {
+      method: 'DELETE', ...(booking.version == null ? {} : { headers: { 'If-Match': String(booking.version) } }),
+    });
+    return res.ok || await refusalForPerson(res);
+  } catch {
+    return false;
+  }
+}
+
+/** The answers read as those of `confirmReservation`: a booking that was confirmed or changed meanwhile stays. */
+export async function dismissReservation(tripId: string, reservationId: string): Promise<boolean | string> {
   if (!isSupabaseConfigured || !apiBase()) return false;
   try {
     const res = await authedFetch(
       `${apiBase()}/api/trips/${tripId}/reservations/${reservationId}/dismiss`,
       { method: 'POST' },
     );
-    return res.ok;
+    return res.ok || await refusalForPerson(res);
   } catch {
     return false;
   }

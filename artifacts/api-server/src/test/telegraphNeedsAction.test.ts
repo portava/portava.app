@@ -30,7 +30,7 @@ import express from "express";
 
 import { _setTestClient } from "../lib/http.js";
 import messagingRouter from "../routes/messaging.js";
-import { resolveNeedsAction, NEEDS_ACTION_MAX_THREADS } from "../domain/telegraph/policies/needsAction.js";
+import { resolveNeedsAction } from "../domain/telegraph/policies/needsAction.js";
 import { makeLayoverDb } from "./helpers/fakeLayoverDb.js";
 
 const VIEWER = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -209,8 +209,35 @@ describe("resolveNeedsAction — what counts as an outstanding answer", () => {
     assert.equal(r.byThread.size, 0);
   });
 
-  it("the join is bounded", () => {
-    assert.ok(NEEDS_ACTION_MAX_THREADS > 0 && NEEDS_ACTION_MAX_THREADS <= 500);
+  it("keeps outstanding actions past the old 200-thread limit while bounding every read", async () => {
+    const threads = Array.from({ length: 603 }, (_, i) => String(i).padStart(36, "0"));
+    const last = threads[threads.length - 1]!;
+    const client = db({
+      meetups: [meetup(M_ONE, last)],
+      meetup_invites: [invite(M_ONE, VIEWER, "pending")],
+    });
+    const reads: number[] = [];
+    const from = client.from.bind(client);
+    client.from = (table: string) => {
+      const query = from(table);
+      if (table !== "meetups") return query;
+      const select = query.select.bind(query);
+      query.select = (columns: string) => {
+        const selected = select(columns);
+        const filter = selected.in.bind(selected);
+        selected.in = (key: string, values: string[]) => {
+          reads.push(values.length);
+          return filter(key, values);
+        };
+        return selected;
+      };
+      return query;
+    };
+    const r = await resolveNeedsAction(client, { viewerId: VIEWER, threadIds: threads });
+    assert.equal(r.degraded, false);
+    assert.equal(r.byThread.get(last)?.count, 1);
+    assert.equal(reads.reduce((n, size) => n + size, 0), threads.length);
+    assert.ok(reads.every(size => size > 0 && size <= 150));
   });
 });
 
@@ -259,11 +286,15 @@ function makeRouteClient(state: RouteState) {
       { id: VIEWER, handle: "viewer", name: "Viewer" },
       { id: OTHER, handle: "other", name: "Other" },
     ],
+    trips: [THREAD_A, THREAD_B].map(id => ({ id, owner_id: OTHER })),
+    trip_members: [THREAD_A, THREAD_B].flatMap(trip_id => [VIEWER].map(user_id => ({
+      trip_id, user_id, role: "member", status: "accepted",
+    }))),
     message_threads: [
-      { id: THREAD_A, thread_type: "trip", trip_id: null, circle_owner_id: null, title: "A",
+      { id: THREAD_A, thread_type: "trip", trip_id: THREAD_A, circle_owner_id: null, title: "A",
         status: "active", created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-03-01T00:00:00.000Z",
         last_message_at: "2026-03-01T00:00:00.000Z" },
-      { id: THREAD_B, thread_type: "trip", trip_id: null, circle_owner_id: null, title: "B",
+      { id: THREAD_B, thread_type: "trip", trip_id: THREAD_B, circle_owner_id: null, title: "B",
         status: "active", created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-02-01T00:00:00.000Z",
         last_message_at: "2026-02-01T00:00:00.000Z" },
     ],

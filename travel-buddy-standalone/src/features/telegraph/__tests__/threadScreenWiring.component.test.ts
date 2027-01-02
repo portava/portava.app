@@ -52,13 +52,14 @@ describe('thread controls — each acts on what the server answered', () => {
     for (const src of [dm, group]) {
       expect(src).not.toMatch(/await muteThread\([^)]*\);\s*setThread(Is)?Muted\(next\);/);
     }
-    expect((dm.match(/if \(r\.ok\) setThreadIsMuted\(next\); else Alert\.alert\(/g) ?? []).length).toBe(2);
-    expect(group).toMatch(/if \(res\.ok\) setThreadMuted\(next\); else Alert\.alert\(/);
+    // What the server answered counts, and after a failure it is asked again: the change may have arrived all the same.
+    expect((dm.match(/if \(r\.ok\) setThreadIsMuted\(r\.data\?\.muted \?\? next\); else \{ readMute\(\); Alert\.alert\(/g) ?? []).length).toBe(2);
+    expect(group).toMatch(/if \(res\.ok\) setThreadMuted\(res\.data\?\.muted \?\? next\); else \{ readMute\(\); Alert\.alert\(/);
   });
 
   it('leaving (and deleting for me) navigates away only once the server let you go', () => {
     expect(dm).not.toMatch(/await leaveThread\(id \?\? ''\);\s*router\.replace\('\/messages'\);/);
-    expect((dm.match(/if \(left\.ok\) router\.replace\('\/messages'\); else Alert\.alert\(/g) ?? []).length).toBe(2);
+    expect((dm.match(/if \(left\.ok\) router\.replace\('\/messages'\); else Alert\.alert\(\.\.\.leaveFailedCopy\(left, /g) ?? []).length).toBe(2);
   });
 
   it('a conversation report says whether it was filed', () => {
@@ -66,8 +67,10 @@ describe('thread controls — each acts on what the server answered', () => {
     expect(dm).toMatch(/const r = await reportThread\(id \?\? '', reason\); Alert\.alert\(r\.ok \? 'Report submitted' : 'Report not sent'/);
   });
 
-  it('the thread screen starts from the mute state the inbox read from the server', () => {
-    expect(dm).toMatch(/useState\(muted === '1'\)/);
+  // useThreadMute.component.test.tsx holds what the hook does with the server's answer.
+  it('both screens read the mute state from the server; the thread screen starts from what the inbox read of it', () => {
+    expect(dm).toMatch(/= useThreadMute\(id, muted === '1'\);/);
+    expect(group).toMatch(/= useThreadMute\(thread\?\.id\);/);
   });
 });
 
@@ -102,14 +105,14 @@ describe('T320 — the open booking thread re-reads the booking when its transit
     expect(dm).toContain('const bookingTransitionKey = latestBookingTransitionKey(messages);');
     expect(dm).toContain('}, [threadType, contextId, bookingTransitionKey]);');
     expect(dm).toMatch(/<RentABuddyThreadHeader\s+key=\{bookingTransitionKey \?\? 'booking'\}/);
-    expect(dm).toContain("<SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed}");
+    expect(dm).toMatch(/<SharedContextRail threadId=\{id\} hidden=\{keyboardOpen\} key=\{bookingTransitionKey \?\? 'rail'\} scrolled=\{railCollapsed\}/);
   });
 });
 
 describe('visible chat activity wiring', () => {
-  it.each([['thread',dm],['group',group]])('%s sends seen from actual viewability and keeps history readers in place', (_name,src) => {
+  it.each([['thread',dm,'viewabilityConfigCallbackPairs={watched}'],['group',group,'onViewableItemsChanged=']])('%s sends seen from actual viewability and keeps history readers in place', (_name,src,watches) => {
     expect(src).toContain('visibleMessageIds: viewport.visibleMessageIds');
-    expect(src).toContain('onViewableItemsChanged=');
+    expect(src).toContain(watches);
     expect(src).toContain('viewport.onViewableItemsChanged');
     expect(src).toContain('viewport.onContentSizeChange');
     expect(src).toContain('testID="chat-new-messages"');
@@ -123,5 +126,23 @@ describe('visible chat activity wiring', () => {
       expect(source).toMatch(/<MessageMediaBubble[\s\S]{0,1500}<MessageMetadata/);
     }
     expect(group).toMatch(/<PortavaObjectMessage[\s\S]{0,400}<MessageMetadata/);
+  });
+});
+
+describe('an encrypted chat: what the message bar hands on (each behaviour has its own suite)', () => {
+  it('the + menu, the voice and GIF sheets, the typed sheets and the announcement know what the chat is', () => {
+    expect(dm).toContain('gifsAvailable={gifProviderKey()!==null} encrypted={isE2ee}');
+    expect(dm).toMatch(/<VoiceRecorderSheet[^>]*encrypted=\{chatEncrypted\}/);
+    expect(dm).toMatch(/<GifPickerSheet[^>]*encrypted=\{chatEncrypted\}/);
+    expect(dm).toContain('await sendTypedFromChat(id, kind, payload, chatEncrypted, cancelled)');
+    expect(dm).toContain('if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload());');
+    expect(dm).toContain("if (res.earlier) { showAlert('Already in the chat', res.earlier, [{ text: 'OK', onPress: () => tellOtherShares(res.otherShares, () => void reload(), false) }]); return false; }");
+    expect(dm).toMatch(/<SemanticLayersStrip[^\n]*onChanged=\{\(\) => void reload\(\)\}/); // a share ended in the strip leaves the chat too
+    expect(dm).not.toMatch(/sendTypedMessage\(/);
+    expect(dm).toContain('mayPostNotice={draftMayLeavePhone(conversationProjection)}');
+  });
+  it('a meetup card goes out as a card only in a chat known not to be encrypted', () => {
+    expect(dm).toMatch(/onCreated=\{\(meetup, closed\) => \{[\s\S]{0,200}if \(isScoped \|\| closed\) \{/); // closed meanwhile: no card
+    expect(dm).toMatch(/if \(draftMayLeavePhone\(conversationProjection\)\) void send\(card, [^;]*; else void newMeetupIntoChat\(id, card, meetup, \{ encrypted: chatEncrypted,/);
   });
 });

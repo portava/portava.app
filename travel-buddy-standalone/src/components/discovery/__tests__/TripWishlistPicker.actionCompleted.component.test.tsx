@@ -88,12 +88,12 @@ test('§44/G319: a CONFIRMED save reports the success arm and not the failure ar
   const onSaveFailed = jest.fn();
 
   const r = await openPicker({ onSaved, onSaveFailed });
-  fireEvent.press(r.getByText('Songkran'));
+  await fireEvent.press(r.getByText('Songkran'));
 
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   expect(onSaved.mock.calls[0][0].id).toBe('t-1');
   expect(onSaveFailed).not.toHaveBeenCalled();
-  r.unmount();
+  await r.unmount();
 });
 
 test('§44/G319: a FAILED save reports the failure arm — it is not silence', async () => {
@@ -102,14 +102,14 @@ test('§44/G319: a FAILED save reports the failure arm — it is not silence', a
   const onSaveFailed = jest.fn();
 
   const r = await openPicker({ onSaved, onSaveFailed });
-  fireEvent.press(r.getByText('Songkran'));
+  await fireEvent.press(r.getByText('Songkran'));
 
   // MUTATION: delete `onSaveFailed?.(trip)` from the catch and this goes red —
   // which is the state the component shipped in, and the reason a caller could
   // only ever emit ok:true.
   await waitFor(() => expect(onSaveFailed).toHaveBeenCalledTimes(1));
   expect(onSaved).not.toHaveBeenCalled();
-  r.unmount();
+  await r.unmount();
 });
 
 test('§44/G319: an UNTOGGLED save (already saved → removed) is neither arm', async () => {
@@ -121,12 +121,12 @@ test('§44/G319: an UNTOGGLED save (already saved → removed) is neither arm', 
   const onSaveFailed = jest.fn();
 
   const r = await openPicker({ onSaved, onSaveFailed });
-  fireEvent.press(r.getByText('Songkran'));
+  await fireEvent.press(r.getByText('Songkran'));
 
   await waitFor(() => expect(toggleSave).toHaveBeenCalled());
   expect(onSaved).not.toHaveBeenCalled();
   expect(onSaveFailed).not.toHaveBeenCalled();
-  r.unmount();
+  await r.unmount();
 });
 
 test('§44/G319: opening and abandoning the picker reports NOTHING', async () => {
@@ -138,5 +138,5 @@ test('§44/G319: opening and abandoning the picker reports NOTHING', async () =>
   expect(onSaved).not.toHaveBeenCalled();
   expect(onSaveFailed).not.toHaveBeenCalled();
   expect(toggleSave).not.toHaveBeenCalled();
-  r.unmount();
+  await r.unmount();
 });

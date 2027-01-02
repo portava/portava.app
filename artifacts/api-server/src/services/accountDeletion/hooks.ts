@@ -46,14 +46,14 @@ export interface ProjectionCleanupHook {
  */
 const SEED_STORAGE_HOOKS: readonly StorageCleanupHook[] = [
   { id: "post_media_objects", tables: ["post_media"], columns: ["storage_path", "thumbnail_storage_path", "feed_storage_path"], implementedBy: "collect_post_media_paths" },
-  { id: "media_assets_objects", tables: ["media_assets"], columns: ["storage_path", "thumbnail_path"], implementedBy: "collect_media_asset_paths" },
+  { id: "media_assets_objects", tables: ["media_assets"], columns: ["storage_path", "thumbnail_path"], implementedBy: "erase_canonical_account_media" },
   { id: "profile_objects", tables: ["profiles"], columns: ["avatar_url", "cover_photo_url"], implementedBy: "collect_profile_media_paths" },
-  { id: "memory_item_objects", tables: ["memories", "memory_items"], columns: ["media_url"], implementedBy: "collect_memory_item_paths" },
+  { id: "memory_item_objects", tables: ["memories", "memory_items"], columns: ["media_url"], implementedBy: "collect_memory_media_paths" },
   { id: "intel_evidence_objects", tables: ["intel_evidence"], columns: ["reference"], implementedBy: "collect_intel_evidence_paths" },
   { id: "story_objects", tables: ["stories"], columns: ["media_url"], implementedBy: "collect_story_media_paths" },
   { id: "message_objects", tables: ["messages"], columns: ["media_url", "media_thumbnail_url"], implementedBy: "collect_message_media_paths" },
   { id: "hidden_gem_objects", tables: ["hidden_gems"], columns: ["image_url"], implementedBy: "collect_hidden_gem_media_paths" },
-  { id: "review_objects", tables: ["reviews"], columns: ["photos"], implementedBy: "collect_review_photo_paths" },
+  { id: "review_objects", tables: ["reviews"], columns: ["photos"], implementedBy: "collect_review_photo_paths" }, { id: "generated_media_objects", tables: ["media_generation_jobs"], columns: ["storage_path"], implementedBy: "erase_generated_media" },
 ];
 
 const storageHooks = new Map<string, StorageCleanupHook>(SEED_STORAGE_HOOKS.map((h) => [h.id, h]));

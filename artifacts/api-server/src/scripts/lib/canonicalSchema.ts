@@ -49,6 +49,8 @@ import { join } from "node:path";
 export interface CanonicalSchema {
   /** table -> the set of column names the repo declares for it. */
   columns: Map<string, Set<string>>;
+  /** Scalar read fields declared by a public function taking a single table row. */
+  computedFields: Map<string, Set<string>>;
   /** Tables this parser could NOT confidently model; never flag against these. */
   unmodelled: Set<string>;
   /** Provenance, for the report. */
@@ -296,6 +298,24 @@ function listSqlFiles(dir: string): string[] {
   return out;
 }
 
+// Read only the function header. Function bodies can contain unrelated DDL.
+function collectComputedField(statement: string, fields: Map<string, Set<string>>): void {
+  const header = /^\s*(CREATE(?:\s+OR\s+REPLACE)?|DROP)\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(?:(?:public|"public")\.)?"?(\w+)"?\s*\(([^()]*)\)\s*(.*)/is.exec(statement);
+  if (!header) return;
+  const [, operation, name, argument, tail] = header;
+  const row = /^(?:IN\s+)?(?:(?!(?:OUT|INOUT|VARIADIC)\b)"?\w+"?\s+)?(?:(?:public|"public")\.)?"?(\w+)"?$/i.exec(argument!.trim());
+  if (!row) return;
+  const table = row[1]!;
+  if (operation!.toUpperCase() === "DROP") {
+    fields.get(table)?.delete(name!);
+    return;
+  }
+  // Only scalar returns are read fields. Exclude set/record/table relationships.
+  if (!/^RETURNS\s+(?:pg_catalog\.)?(?:uuid|text|boolean|bool|smallint|integer|bigint|int[248]?|numeric|real|double\s+precision|varchar|character\s+varying|date|timestamp(?:tz)?|time|jsonb?|bytea)\b/i.test(tail!)) return;
+  if (!fields.has(table)) fields.set(table, new Set());
+  fields.get(table)!.add(name!);
+}
+
 /**
  * Build the canonical schema from the baseline dump plus every migration.
  *
@@ -310,7 +330,9 @@ export function buildCanonicalSchema(
   const unmodelled = new Set<string>();
   const columns = new Map<string, Set<string>>();
 
+  const computedFields = new Map<string, Set<string>>();
   const baselineSql = stripSqlComments(readFileSync(baselinePath, "utf8"));
+  for (const stmt of splitStatements(baselineSql)) collectComputedField(stmt, computedFields);
   for (const [t, cols] of createTablesIn(baselineSql, unmodelled)) {
     columns.set(t, new Set(cols));
   }
@@ -328,6 +350,7 @@ export function buildCanonicalSchema(
       else columns.set(t, new Set(cols));
     }
     for (const stmt of splitStatements(sql)) {
+      collectComputedField(stmt, computedFields);
       const target = ALTER_TARGET_RE.exec(stmt);
       if (!target) continue;
       const t = target[1]!;
@@ -350,8 +373,10 @@ export function buildCanonicalSchema(
     }
   }
 
+  for (const table of computedFields.keys()) if (!columns.has(table)) computedFields.delete(table);
   return {
     columns,
+    computedFields,
     unmodelled,
     sources: { baseline: baselinePath, migrationFiles: files.length },
   };

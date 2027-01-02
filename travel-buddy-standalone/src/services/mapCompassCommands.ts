@@ -148,7 +148,7 @@ export type CompassFlyOutcome =
 export async function flyToCompassQuery(
   query: string,
   cameraRef: { current: CameraLike | null },
-  legacyFly: (q: string) => Promise<void> | void,
+  legacyFly: (q: string) => Promise<unknown> | void,
   deps?: { request?: (intent: MapIntent) => Promise<MapCommandResult> },
 ): Promise<CompassFlyOutcome> {
   const request = deps?.request ?? ((i: MapIntent) => requestMapCommands(i));

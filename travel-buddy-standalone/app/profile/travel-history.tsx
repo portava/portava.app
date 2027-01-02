@@ -5,16 +5,17 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, ScrollView, ActivityIndicator, StyleSheet, Pressable,
+  View, Text, ActivityIndicator, StyleSheet, Pressable,
 } from 'react-native';
 import { router } from 'expo-router';
-import { MapPin, CalendarDays, Globe, ChevronRight } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { MapPin, Globe, ChevronRight } from 'lucide-react-native';
+import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
+import { SettingsButton, SettingsDivider, SettingsScreen, SettingsState } from '../../src/components/settings/SettingsUI.tsx';
 import { listMyTrips, type TripRow } from '../../src/services/trips';
 import { getMyPassportStamps } from '../../src/services/passportStamps';
-import { PP, PP_LABEL } from '../../src/theme/passportTokens';
-import { space, color, avatar } from '../../src/theme/tokens';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { space } from '../../src/theme/tokens';
+import { formatISODay, toISODate } from '../../src/lib/dateTime/formatters.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -22,32 +23,21 @@ function isPastTrip(trip: TripRow): boolean {
   if (trip.status === 'completed' || trip.status === 'cancelled') return true;
   // Also include trips whose end date has passed
   if (trip.endDate) {
-    return new Date(trip.endDate) < new Date();
+    return trip.endDate.slice(0, 10) < toISODate(new Date()); // on its last day it still goes on
   }
   return false;
 }
 
 function formatDateRange(startDate: string | null, endDate: string | null): string {
   if (!startDate && !endDate) return 'Dates unknown';
-  if (startDate && endDate) {
-    const s = new Date(startDate).getFullYear();
-    const e = new Date(endDate).getFullYear();
-    if (s === e) {
-      return `${fmtDate(startDate)} – ${fmtDate(endDate)}`;
-    }
-    return `${fmtDate(startDate)} – ${fmtDate(endDate)}`;
-  }
+  if (startDate && endDate) return `${fmtDate(startDate)} to ${fmtDate(endDate)}`;
   if (startDate) return fmtDate(startDate);
   if (endDate) return fmtDate(endDate);
   return '';
 }
 
 function fmtDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  } catch {
-    return iso;
-  }
+  return formatISODay(iso, 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 interface VisitedPlace {
@@ -64,23 +54,20 @@ function TripHistoryRow({ trip }: { trip: TripRow }) {
     : trip.destinationCity;
   return (
     <Pressable
-      style={r.tripRow}
+      style={({ pressed }) => [r.row, pressed && r.rowPressed]}
       onPress={() => router.push(`/trip/${trip.id}` as any)}
       accessibilityRole="button"
-      accessibilityLabel={`Open trip ${trip.title}`}
+      accessibilityLabel={`Open trip ${trip.title}`} accessibilityValue={{ text: [dest, formatDateRange(trip.startDate, trip.endDate)].filter(Boolean).join(', ') }}
     >
-      <View style={r.tripIcon}>
-        <MapPin size={16} color={PP.inkMuted} />
+      <View style={r.icon}>
+        <MapPin size={20} color={brand.ink} strokeWidth={2.2} />
       </View>
-      <View style={r.tripBody}>
-        <Text style={r.tripTitle} numberOfLines={1}>{trip.title}</Text>
-        <Text style={r.tripDest} numberOfLines={1}>{dest}</Text>
-        <View style={r.tripMeta}>
-          <CalendarDays size={11} color={PP.inkMuted} />
-          <Text style={r.tripMetaText}>{formatDateRange(trip.startDate, trip.endDate)}</Text>
-        </View>
+      <View style={r.words}>
+        <Text style={r.title}>{trip.title}</Text>
+        <Text style={r.detail}>{dest}</Text>
+        <Text style={r.detail}>{formatDateRange(trip.startDate, trip.endDate)}</Text>
       </View>
-      <ChevronRight size={16} color={PP.inkMuted} />
+      <ChevronRight size={20} color={brand.secondary} strokeWidth={2.2} />
     </Pressable>
   );
 }
@@ -88,12 +75,37 @@ function TripHistoryRow({ trip }: { trip: TripRow }) {
 function PlaceRow({ place }: { place: VisitedPlace }) {
   const label = [place.city, place.country].filter(Boolean).join(', ') || 'Unknown';
   return (
-    <View style={r.placeRow}>
-      <View style={r.placeIcon}>
-        <Globe size={14} color={PP.inkMuted} />
+    <View style={r.row}>
+      <View style={r.icon}>
+        <Globe size={20} color={brand.ink} strokeWidth={2.2} />
       </View>
-      <Text style={r.placeLabel} numberOfLines={1}>{label}</Text>
-      <Text style={r.placeCount}>{place.stampCount} stamp{place.stampCount !== 1 ? 's' : ''}</Text>
+      <View style={r.words}>
+        <Text style={r.title}>{label}</Text>
+        <Text style={r.detail}>{place.stampCount} stamp{place.stampCount !== 1 ? 's' : ''}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** A heading with its count, and the panel below it: the rows, or why there are none. */
+function Group({ title, count, unavailable, empty, onRetry, children }: {
+  title: string; count: number; unavailable: string | null; empty: [string, string]; onRetry: () => void; children: React.ReactNode;
+}) {
+  return (
+    <View style={r.group}>
+      <View style={r.groupHead}>
+        <Text accessibilityRole="header" style={r.groupTitle}>{title}</Text>
+        {count > 0 ? <Text style={r.groupCount}>{count}</Text> : null}
+      </View>
+      <View style={r.panel}>
+        {count > 0 ? children : (
+          <View style={r.empty}>
+            <Text style={r.emptyTitle}>{unavailable ?? empty[0]}</Text>
+            <Text style={r.detail}>{unavailable ? 'Check your connection.' : empty[1]}</Text>
+            {unavailable ? <SettingsButton small tone="ink" label="Try again" onPress={onRetry} style={r.again} /> : null}
+          </View>
+        )}
+      </View>
     </View>
   );
 }
@@ -101,7 +113,6 @@ function PlaceRow({ place }: { place: VisitedPlace }) {
 // ── Screen ───────────────────────────────────────────────────────────────────
 
 export default function TravelHistoryScreen() {
-  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [pastTrips, setPastTrips] = useState<TripRow[]>([]);
   const [visitedPlaces, setVisitedPlaces] = useState<VisitedPlace[]>([]);
@@ -109,9 +120,11 @@ export default function TravelHistoryScreen() {
   // A failed read is not an empty history: say it could not be read.
   const [tripsUnavailable, setTripsUnavailable] = useState(false);
   const [placesUnavailable, setPlacesUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0); const again = () => setAttempt((n) => n + 1);
 
   useEffect(() => {
     let alive = true;
+    setLoading(true); setError(null); setTripsUnavailable(false); setPlacesUnavailable(false);
     (async () => {
       try {
         const [tripsRes, stampsRes] = await Promise.allSettled([
@@ -155,154 +168,70 @@ export default function TravelHistoryScreen() {
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   return (
-    <View style={[r.root, { backgroundColor: PP.paper }]}>
-      {/* Header */}
-      <View style={[r.header, { paddingTop: Math.max(insets.top + space.sm, 54) }]}>
-        <Pressable
-          style={r.backBtn}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/passport' as any))}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <ArrowLeft size={22} color={PP.ink} />
-        </Pressable>
-        <Text style={r.headerTitle}>Travel History</Text>
-        <View style={r.headerRight} />
-      </View>
-
+    <SettingsScreen title="Travel History">
       {loading ? (
         <View style={r.center}>
-          <ActivityIndicator color={PP.ink} size="large" />
+          <ActivityIndicator color={brand.ink} size="large" />
         </View>
       ) : error ? (
-        <View style={r.center}>
-          <Text style={r.errorText}>{error}</Text>
-        </View>
+        <SettingsState><ErrorState message={error} onRetry={again} /></SettingsState>
       ) : (
-        <ScrollView contentContainerStyle={r.content}>
-          {/* Past Trips */}
-          <View style={r.section}>
-            <View style={r.sectionHeader}>
-              <Text style={r.sectionTitle}>PAST TRIPS</Text>
-              {pastTrips.length > 0 && (
-                <Text style={r.sectionCount}>{pastTrips.length}</Text>
-              )}
-            </View>
-            {pastTrips.length === 0 ? (
-              <View style={r.emptyCard}>
-                <Text style={r.emptyText}>{tripsUnavailable ? 'Your trips could not be loaded.' : 'No completed trips yet.'}</Text>
-                <Text style={r.emptyHint}>{tripsUnavailable ? 'Check your connection and open this page again.' : 'Trips you finish will appear here.'}</Text>
-              </View>
-            ) : (
-              <View style={r.card}>
-                {pastTrips.map((trip, i) => (
-                  <View key={trip.id}>
-                    <TripHistoryRow trip={trip} />
-                    {i < pastTrips.length - 1 && <View style={r.divider} />}
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
+        <>
+          <Group
+            title="Past trips"
+            count={pastTrips.length}
+            unavailable={tripsUnavailable ? 'Your trips could not be loaded.' : null}
+            empty={['No completed trips yet.', 'Trips you finish will appear here.']}
+            onRetry={again}
+          >
+            {pastTrips.map((trip, i) => (
+              <React.Fragment key={trip.id}>
+                {i > 0 ? <SettingsDivider /> : null}
+                <TripHistoryRow trip={trip} />
+              </React.Fragment>
+            ))}
+          </Group>
 
-          {/* Visited Places */}
-          <View style={r.section}>
-            <View style={r.sectionHeader}>
-              <Text style={r.sectionTitle}>VISITED PLACES</Text>
-              {visitedPlaces.length > 0 && (
-                <Text style={r.sectionCount}>{visitedPlaces.length}</Text>
-              )}
-            </View>
-            {visitedPlaces.length === 0 ? (
-              <View style={r.emptyCard}>
-                <Text style={r.emptyText}>{placesUnavailable ? 'Your stamps could not be loaded.' : 'No stamps collected yet.'}</Text>
-                <Text style={r.emptyHint}>{placesUnavailable ? 'Check your connection and open this page again.' : 'Places you stamp will appear here.'}</Text>
-              </View>
-            ) : (
-              <View style={r.card}>
-                {visitedPlaces.map((place, i) => (
-                  <View key={`${place.city}||${place.country}`}>
-                    <PlaceRow place={place} />
-                    {i < visitedPlaces.length - 1 && <View style={r.divider} />}
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
-        </ScrollView>
+          <Group
+            title="Visited places"
+            count={visitedPlaces.length}
+            unavailable={placesUnavailable ? 'Your stamps could not be loaded.' : null}
+            empty={['No stamps collected yet.', 'Places you stamp will appear here.']}
+            onRetry={again}
+          >
+            {visitedPlaces.map((place, i) => (
+              <React.Fragment key={`${place.city}||${place.country}`}>
+                {i > 0 ? <SettingsDivider /> : null}
+                <PlaceRow place={place} />
+              </React.Fragment>
+            ))}
+          </Group>
+        </>
       )}
-    </View>
+    </SettingsScreen>
   );
 }
 
 const r = StyleSheet.create({
-  root: { flex: 1 },
-  header: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    borderBottomWidth: 1, borderBottomColor: PP.borderLight,
-    backgroundColor: PP.paper,
+  center: { paddingVertical: 80, alignItems: 'center' },
+  group: { gap: space.sm },
+  groupHead: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
+  groupTitle: { ...voice.card, flexShrink: 1, color: brand.ink },
+  groupCount: { ...voice.card, color: brand.secondary },
+  panel: { backgroundColor: brand.soft, borderRadius: corner.tile, overflow: 'hidden' },
+  empty: { padding: space.lg, gap: 2 },
+  emptyTitle: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  again: { marginTop: space.md },
+  row: {
+    flexDirection: 'row', alignItems: 'center', gap: space.md,
+    paddingHorizontal: space.lg, paddingVertical: 14, minHeight: 60,
   },
-  backBtn: { padding: 4 },
-  headerTitle: {
-    flex: 1, textAlign: 'center',
-    fontFamily: 'Courier', fontWeight: '700',
-    fontSize: 17, color: PP.ink, letterSpacing: 0.5,
-  },
-  headerRight: { width: 30 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  errorText: { fontSize: 15, color: PP.seal, textAlign: 'center', padding: space.xl },
-  content: { padding: space.lg, gap: space.xl, paddingBottom: 60 },
-  section: { gap: space.sm },
-  sectionHeader: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-  },
-  sectionTitle: {
-    ...PP_LABEL, fontSize: 10, color: PP.ink, letterSpacing: 2,
-  },
-  sectionCount: {
-    fontFamily: 'Courier', fontSize: 10, fontWeight: '700',
-    color: PP.inkMuted, backgroundColor: PP.borderLight,
-    paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8,
-  },
-  card: {
-    backgroundColor: PP.paper,
-    borderRadius: 12, borderWidth: 1, borderColor: PP.borderLight,
-    overflow: 'hidden',
-  },
-  emptyCard: {
-    backgroundColor: PP.paper,
-    borderRadius: 12, borderWidth: 1, borderColor: PP.borderLight,
-    padding: space.xl, alignItems: 'center', gap: space.xs,
-  },
-  emptyText: { fontFamily: 'Courier', fontSize: 14, color: PP.inkMuted, fontWeight: '600' },
-  emptyHint: { fontSize: 13, color: PP.inkMuted, textAlign: 'center' },
-  divider: { height: 1, backgroundColor: PP.borderLight, marginLeft: 48 },
-  tripRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.md, paddingVertical: space.md, gap: space.sm, minHeight: 64,
-  },
-  tripIcon: {
-    width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2,
-    backgroundColor: PP.borderLight, alignItems: 'center', justifyContent: 'center',
-  },
-  tripBody: { flex: 1, gap: 2 },
-  tripTitle: { fontFamily: 'Courier', fontSize: 14, fontWeight: '700', color: PP.ink },
-  tripDest: { fontSize: 13, color: PP.inkMuted },
-  tripMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  tripMetaText: { fontSize: 11, color: PP.inkMuted },
-  placeRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.md, paddingVertical: 12, gap: space.sm, minHeight: 44,
-  },
-  placeIcon: {
-    width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2,
-    backgroundColor: PP.borderLight, alignItems: 'center', justifyContent: 'center',
-  },
-  placeLabel: { flex: 1, fontFamily: 'Courier', fontSize: 13, color: PP.ink },
-  placeCount: { fontSize: 12, color: PP.inkMuted, fontWeight: '600' },
+  rowPressed: { opacity: 0.7 },
+  icon: { width: 40, height: 40, borderRadius: 13, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  words: { flex: 1, gap: 1 },
+  title: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  detail: { fontSize: 14, lineHeight: 19, color: brand.secondary },
 });

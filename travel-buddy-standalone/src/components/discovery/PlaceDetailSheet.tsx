@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
@@ -6,29 +6,30 @@ import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet, Linking,
-} from 'react-native';
+  View, Text, Pressable, ScrollView, StyleSheet, Linking,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { Platform } from 'react-native';
-import { X, MapPin, Globe, Phone, Tag, Plus, Bookmark, Navigation, Clock, Star, ListPlus, Sparkles, Info, Radio, Check } from 'lucide-react-native';
+import { X, MapPin, MapPinned, Globe, Phone, Plus, Bookmark, Navigation, Clock, Star, ListPlus, Sparkles, Info, Radio, Check } from 'lucide-react-native';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
-import { useSession } from '../../context/SessionContext.tsx';
+import { useSession } from '../../context/SessionContext.tsx'; import { openablePlaceWebsite } from '../../lib/placeWebsite.ts';
 import { GenerateHeaderSheet } from '../events/GenerateHeaderSheet.tsx';
 import type { DiscoveryPlace, PlaceLiveStatus, WikidataEnrichment } from '../../services/discovery.ts';
 import { getPlaceLiveStatus, getWikidataEnrichment, recordAlreadyKnown } from '../../services/discovery.ts'; import { listedHoursText, LISTED_HOURS_UNVERIFIED_NOTE } from '../../features/discovery/listedHours.ts';
-import { checkSaved, toggleSave } from '../../services/collections.ts';
-import { color, space, radius, type as t, shadow, avatar, dot } from '../../theme/tokens.ts';
-import { categoryColor } from './PlaceCard.tsx';
+import { checkSaved, toggleSave } from '../../services/collections.ts'; import { bookmarkPlaceId } from '../../lib/tripPlaceId.ts'; import { useMapPlaceBookmark } from '../../hooks/useMapPlaceBookmark.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { shadow, avatar } from '../../theme/tokens.ts';
+import { KindTicket } from './PlaceCard.tsx';
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { usePlainBottomInset } from '../../hooks/useBottomInset.ts';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
-import { useDiscoveryDwell } from '../../hooks/useDiscoveryDwell.ts';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { isHiddenCard, useHiddenChoices, type HideableCard } from '../../services/hiddenChoices.ts'; import { useDiscoveryDwell } from '../../hooks/useDiscoveryDwell.ts'; import { useOpenPlaceRecheck } from '../../hooks/useGivenPlaceRecheck.ts';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { useResolvedLocation } from '../../context/locationContextValue.ts'; // read-only: no location hook behind it (census-layover L164, §70)
 import { haversineKm, travelTimeLabel } from '../../utils/geoDistance.ts';
 
-const SHEET_IMAGE_HEIGHT = 180;
+const SHEET_IMAGE_HEIGHT = 192;
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -42,17 +43,17 @@ interface PlaceDetailSheetProps {
   place: DiscoveryPlace | null;
   visible: boolean;
   onClose: () => void;
-  onAddToPlan: (place: DiscoveryPlace) => void;
+  onAddToPlan?: (place: DiscoveryPlace) => void; /* without it, "Plan" is not offered */
   /**
-   * @deprecated Explore's city context. It no longer disambiguates the live
-   * open-now lookup: the place's own coordinates do (lead ruling D-67).
-   * Accepted so callers need not change.
+   * Explore's city context, for the question whether the place may stay
+   * (useOpenPlaceRecheck). The live open-now lookup takes the place's own
+   * coordinates and never this (lead ruling D-67).
    */
-  city?: string | null;
+  city?: string | null; /** Id to bookmark, when it is not the place's own. Null: this is no place, so there is nothing to bookmark or to put into a trip. */ saveId?: string | null; /** For a place that Rumazi suggested: the ⋯ menu to hide its category or mute a topic. */ hideable?: HideableCard;
 }
 
-export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSurface }: PlaceDetailSheetProps) {
-  const plainInset = usePlainBottomInset();
+export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, city, rankSurface, saveId = place ? bookmarkPlaceId(place.id) : null, hideable }: PlaceDetailSheetProps) { const hidden = useHiddenChoices(); const gone = visible && !!hideable && isHiddenCard(hidden, hideable); useEffect(() => { if (gone) onClose(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plainInset = usePlainBottomInset(); useOpenPlaceRecheck(visible && rankSurface === 'discovery' && place?.recommendationId ? place : null, city ?? null, onClose); // only what a list of Discovery served: its rules are asked
   // Outcome reporting for the ranking loop — same rules as PlaceCard: tap for
   // Directions / opening the full place page, save for a confirmed bookmark or
   // a trip-wishlist add; Plan is intent (opens a picker) and is not emitted.
@@ -61,7 +62,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   // this served place, bound to its exposure id. Inert unless the dwell flag
   // (3395, seeded OFF) is on, the surface served it, and the viewer is signed in.
   const dwell = useDiscoveryDwell({ surface: rankSurface ?? null, itemId: place?.id ?? null, recommendationId: place?.recommendationId ?? null, visible });
-  const [saved, setSaved]              = useState(false);
+  const listed = useMapPlaceBookmark(saveId), itemId = listed ? null : saveId; /* collections refuse an id of the map data */ const [itemSaved, setSaved] = useState(false); const saved = listed?.saved ?? itemSaved; const saveTicket = useRef(0); // the newest tap or place; an older reply may not repaint it
   const [pickerVisible, setPickerVisible] = useState(false);
   const [liveStatus, setLiveStatus]     = useState<PlaceLiveStatus | null>(null);
   const [generateSheetVisible, setGenerateSheetVisible] = useState(false);
@@ -86,7 +87,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   const effectiveHeaderSource = localAiHeaderUrl ? 'ai_generated' : (place?.headerImageSource ?? null);
   const isAiHeader = effectiveHeaderSource === 'ai_generated';
   const fsqPassthrough = isAiHeader ? undefined : (effectiveHeaderUrl ?? undefined);
-  const photoUrl = useFsqPhoto(place?.name ?? '', place?.lat, place?.lng, fsqPassthrough, place?.id);
+  const photoUrl = useFsqPhoto(place?.name ?? '', place?.lat, place?.lng, fsqPassthrough, place?.id, visible && !!place);
 
   // Reset local override and enrichment when a different place is shown.
   useEffect(() => {
@@ -147,14 +148,14 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
     // place while the async check is in flight — leaving it stale showed the wrong
     // icon and made the next save/unsave tap toggle against the wrong base value.
     // The cancelled guard drops a slow response for a place the user already left.
-    setSaved(false);
-    if (!place) return;
+    setSaved(false); const ticket = ++saveTicket.current;
+    if (itemId === null) return;
     let cancelled = false;
-    checkSaved('place', place.id)
-      .then(({ saved, ok }) => { if (!cancelled && ok !== false) setSaved(saved); })
+    checkSaved('place', itemId)
+      .then(({ saved, ok }) => { if (!cancelled && ticket === saveTicket.current && ok !== false) setSaved(saved); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place?.id]);
+  }, [place?.id, itemId]);
 
   // Live open-now lookup (Phase 8) — honest degradation: any failure leaves
   // liveStatus null and no pill is shown; a status is never invented. The
@@ -197,11 +198,10 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
 
   if (!place) return null;
 
-  const accent = categoryColor(place.category);
-  const fallbackDesc = getPlaceCategoryFallback(place.category);
+  const fallbackDesc = getPlaceCategoryFallback(place.category, place.type);
 
   const openWeb = () => {
-    if (place.website) Linking.openURL(place.website).catch(() => {});
+    const site = openablePlaceWebsite(place.website); if (site) Linking.openURL(site).catch(() => {});
   };
 
   const openPhone = () => {
@@ -261,7 +261,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={styles.backdrop} onPress={onClose} />
 
       <View style={styles.sheet} onTouchStart={dwell.noteInteraction}>
         {/* Handle */}
@@ -278,10 +278,10 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             alt={placeImage.accessibilityLabel ?? place.name}
             fallback={
               <MediaFallback
-                icon={<Text style={styles.fallbackEmoji}>{fallbackDesc.emoji}</Text>}
+                icon={<KindTicket label={fallbackDesc.label} onInk />}
                 label={fallbackDesc.label}
-                bg={fallbackDesc.color + '33'}
-                style={StyleSheet.absoluteFill}
+                bg={brand.ink}
+                style={[StyleSheet.absoluteFill, styles.kind]}
               />
             }
             testID="place-sheet-image"
@@ -303,9 +303,9 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           {/* Open/closed overlay on image */}
           {liveOpenNow != null && (
             <View
-              style={[styles.liveOverlay, liveOpenNow ? styles.liveOverlayOpen : styles.liveOverlayClosed]}
+              style={styles.liveOverlay}
               testID={`place-open-now-${place.id}`}
-              accessibilityLabel={liveOpenNow ? 'Open now — verified live' : 'Closed now — verified live'}
+              accessibilityLabel={liveOpenNow ? 'Open now, verified live' : 'Closed now, verified live'}
             >
               <Text style={[styles.liveOverlayText, { color: liveOpenNow ? '#047857' : '#B91C1C' }]}>
                 {liveOpenNow ? 'Open now' : 'Closed now'}
@@ -318,10 +318,10 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             "displayed visibly (not hidden behind a tap)" for illustrative_only accuracy status. */}
         {placeImage.sourceLabel === 'illustrative' && placeImage.disclaimerText ? (
           <View
-            style={{ backgroundColor: '#FEF3C7', borderLeftWidth: 3, borderLeftColor: '#D97706', paddingHorizontal: space.md, paddingVertical: space.sm }}
+            style={styles.illustrative}
             testID="place-sheet-illustrative-disclaimer"
           >
-            <Text style={{ fontSize: 12, lineHeight: 17, color: '#92400E' }}>
+            <Text style={styles.illustrativeText}>
               {placeImage.disclaimerText}
             </Text>
           </View>
@@ -329,52 +329,51 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
 
         {/* Header row: name + type + save + close */}
         <View style={styles.header}>
-          <View style={[styles.accentDot, { backgroundColor: accent }]} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.name} numberOfLines={2}>{place.name}</Text>
+          <View style={styles.headerWords}>
+            <Text accessibilityRole="header" style={[styles.name, place.name.length > 34 && styles.longName]} numberOfLines={6}>{place.name}</Text>
             <View style={styles.typeRow}>
               {/* Specific place type label */}
               {(place.type || place.category) ? (
-                <Text style={[styles.type, { color: accent }]}>
+                <Text style={styles.type}>
                   {capitalize(place.type ?? place.category)}
                 </Text>
-              ) : null}
+              ) : null}{listed?.waiting ? <Text style={styles.lastKnownNote}>Waiting to sync</Text> : null}
             </View>
           </View>
-          <Pressable
-            style={({ pressed }) => [styles.saveHeaderBtn, saved && styles.saveHeaderBtnActive, pressed && { opacity: 0.7 }]}
+          {saveId !== null && <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
+            style={({ pressed }) => [styles.iconBtn, saved && styles.iconBtnOn, pressed && styles.pressed]}
             onPress={() => {
-              if (!place) return;
+              if (listed) { void listed.toggle(place).then(ok => { if (ok) reportSave(place.id, place.recommendationId); }); return; } if (itemId === null) return;
               const next = !saved;
-              setSaved(next);
-              toggleSave('place', place.id, !next)
+              setSaved(next); const ticket = ++saveTicket.current;
+              toggleSave('place', itemId, !next)
                 .then((nowSaved) => {
-                  setSaved(nowSaved);
+                  if (ticket === saveTicket.current) setSaved(nowSaved);
                   // Outcomes follow the API, not the tap: only a CONFIRMED save.
                   if (next && nowSaved) reportSave(place.id, place.recommendationId);
                 })
-                .catch(() => setSaved((s) => !s));
+                .catch(() => { if (ticket === saveTicket.current) setSaved(!next); });
             }}
-            hitSlop={8}
+            hitSlop={8} disabled={listed?.busy}
             testID="place-sheet-save"
           >
-            <Bookmark size={18} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
-          </Pressable>
-          <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-            <X size={20} color={color.ink} />
+            <Bookmark size={22} strokeWidth={2.2} color={brand.ink} fill={saved ? brand.ink : 'none'} />
+          </Pressable>}
+          {hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} style={styles.iconBtn} tint={brand.ink} /> : null}<Pressable accessibilityRole="button" accessibilityLabel="Close place details" onPress={onClose} style={({ pressed }) => [styles.iconBtn, styles.closeBtn, pressed && styles.pressed]} hitSlop={8}>
+            <X size={21} strokeWidth={2.4} color={brand.paper} />
           </Pressable>
         </View>
 
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={[styles.content, { paddingBottom: plainInset }]}
+          contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           onScrollBeginDrag={dwell.noteInteraction}
         >
           {/* Distance + travel time */}
           {distanceKm != null && (
             <View style={styles.infoRow} testID="place-sheet-distance">
-              <MapPin size={15} color={color.mute} />
+              <Navigation size={18} strokeWidth={2.2} color={brand.ink} />
               <Text style={styles.infoText}>
                 {distanceKm < 1
                   ? `${Math.round(distanceKm * 1000)} m away`
@@ -388,7 +387,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           {/* Address */}
           {place.address && (
             <View style={styles.infoRow}>
-              <MapPin size={15} color={color.mute} />
+              <MapPin size={18} strokeWidth={2.2} color={brand.ink} />
               <Text style={styles.infoText}>{place.address}</Text>
             </View>
           )}
@@ -396,10 +395,10 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           {/* Rating */}
           {place.rating != null && (
             <View style={styles.infoRow}>
-              <Star size={15} color="#F59E0B" fill="#F59E0B" />
-              <Text style={[styles.infoText, { color: color.ink, fontWeight: '600' }]}>
-                {place.rating.toFixed(1)}
-                <Text style={[styles.infoText, { fontWeight: '400' }]}> · OSM community rating</Text>
+              <Star size={18} strokeWidth={2.2} color={brand.orange} fill={brand.orange} />
+              <Text style={styles.infoText}>
+                <Text style={styles.strongInfo}>{place.rating.toFixed(1)}</Text>
+                <Text> · OSM community rating</Text>
               </Text>
             </View>
           )}
@@ -407,7 +406,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           {/* Opening hours */}
           {place.openingHours && (
             <View style={styles.infoRow}>
-              <Clock size={15} color={color.mute} />
+              <Clock size={18} strokeWidth={2.2} color={brand.ink} />
               <Text style={styles.infoText} testID="place-detail-listed-hours">
                 {listedHoursText(place.openingHours)}
                 {liveStatus != null && liveOpenNow == null ? (
@@ -419,8 +418,8 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
 
           {/* Map thumbnail area — tap to open */}
           {place.lat != null && place.lng != null && (
-            <Pressable style={styles.mapThumb} onPress={openMap}>
-              <Navigation size={18} color={color.deep} />
+            <Pressable accessibilityRole="link" style={({ pressed }) => [styles.mapThumb, pressed && styles.pressed]} onPress={openMap}>
+              <MapPinned size={26} strokeWidth={2.1} color={brand.accent} />
               <View>
                 <Text style={styles.mapThumbTitle}>View on map</Text>
                 <Text style={styles.mapThumbSub}>
@@ -434,7 +433,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               the Wikidata English description when available and no local one. */}
           {(place.description || wikidataEnrichment?.description) && (
             <View style={styles.section}>
-              <Text style={styles.sectionLabel}>About</Text>
+              <Text accessibilityRole="header" style={styles.sectionLabel}>About</Text>
               <Text style={styles.desc}>{place.description ?? wikidataEnrichment?.description}</Text>
             </View>
           )}
@@ -442,14 +441,11 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           {/* Tags */}
           {place.tags.filter((t) => !isInternalTag(t)).length > 0 && (
             <View style={styles.section}>
-              <View style={styles.infoRow}>
-                <Tag size={14} color={color.mute} />
-                <Text style={styles.sectionLabel}>Tags</Text>
-              </View>
+              <Text accessibilityRole="header" style={styles.sectionLabel}>Tags</Text>
               <View style={styles.tagRow}>
                 {place.tags.filter((t) => !isInternalTag(t)).map((tag) => (
-                  <View key={tag} style={[styles.tag, { backgroundColor: accent + '18' }]}>
-                    <Text style={[styles.tagText, { color: accent }]}>{capitalize(tag)}</Text>
+                  <View key={tag} style={styles.tag}>
+                    <Text style={styles.tagText}>{capitalize(tag)}</Text>
                   </View>
                 ))}
               </View>
@@ -458,43 +454,43 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
 
           {/* Contact — always shows phone (or "Phone not available") */}
           <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Contact</Text>
+            <Text accessibilityRole="header" style={styles.sectionLabel}>Contact</Text>
             <View style={styles.linkRow}>
               {/* Phone — tappable or "Phone not available" */}
-              <Pressable
+              <Pressable accessibilityRole="link"
                 style={styles.linkBtn}
                 onPress={place.phone ? openPhone : undefined}
                 disabled={!place.phone}
                 testID="place-sheet-phone"
               >
-                <Phone size={15} color={place.phone ? color.deep : color.faint} />
+                <Phone size={18} strokeWidth={2.2} color={place.phone ? brand.ink : brand.secondary} />
                 <Text style={[styles.linkText, !place.phone && styles.linkTextNA]}>
                   {place.phone ?? 'Phone not available'}
                 </Text>
               </Pressable>
-              {place.website && (
-                <Pressable style={styles.linkBtn} onPress={openWeb}>
-                  <Globe size={15} color={color.deep} />
+              {openablePlaceWebsite(place.website) && (
+                <Pressable accessibilityRole="link" style={styles.linkBtn} onPress={openWeb}>
+                  <Globe size={18} strokeWidth={2.2} color={brand.ink} />
                   <Text style={styles.linkText} numberOfLines={1}>Website</Text>
                 </Pressable>
               )}
               {wikidataEnrichment?.wikipediaUrl && (
-                <Pressable
+                <Pressable accessibilityRole="link"
                   style={styles.linkBtn}
                   onPress={() => Linking.openURL(wikidataEnrichment.wikipediaUrl!).catch(() => {})}
                   testID="place-sheet-wikipedia"
                 >
-                  <Info size={15} color={color.deep} />
+                  <Info size={18} strokeWidth={2.2} color={brand.ink} />
                   <Text style={styles.linkText} numberOfLines={1}>Wikipedia</Text>
                 </Pressable>
               )}
               {place.wikidataId && (
-                <Pressable
+                <Pressable accessibilityRole="link"
                   style={styles.linkBtn}
                   onPress={() => Linking.openURL(`https://www.wikidata.org/wiki/${place.wikidataId}`).catch(() => {})}
                   testID="place-sheet-wikidata"
                 >
-                  <Info size={15} color={color.deep} />
+                  <Info size={18} strokeWidth={2.2} color={brand.ink} />
                   <Text style={styles.linkText} numberOfLines={1}>Wikidata</Text>
                 </Pressable>
               )}
@@ -509,7 +505,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               style={({ pressed }) => [
                 styles.alreadyKnownBtn,
                 known && styles.alreadyKnownBtnActive,
-                !known && pressed && { opacity: 0.7 },
+                !known && pressed && styles.pressed,
               ]}
               onPress={handleAlreadyKnown}
               disabled={known}
@@ -517,8 +513,8 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               accessibilityLabel={known ? 'Marked as already known' : 'I already know this place'}
               testID="place-sheet-already-known"
             >
-              <Check size={15} color={known ? color.signal : color.mute} />
-              <Text style={[styles.alreadyKnownText, known && { color: color.signal }]}>
+              <Check size={18} strokeWidth={2.4} color={brand.ink} />
+              <Text style={styles.alreadyKnownText}>
                 {known ? 'Marked as known' : 'I already know it'}
               </Text>
             </Pressable>
@@ -536,12 +532,12 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
 
         {/* Admin: generate AI header image */}
         {canGenerateHeader && (
-          <Pressable
-            style={styles.generateHeaderBtn}
+          <Pressable accessibilityRole="button"
+            style={({ pressed }) => [styles.generateHeaderBtn, pressed && styles.pressed]}
             onPress={() => setGenerateSheetVisible(true)}
             testID="place-sheet-generate-header-btn"
           >
-            <Sparkles size={15} color={color.signal} />
+            <Sparkles size={18} strokeWidth={2.2} color={brand.ink} />
             <Text style={styles.generateHeaderText}>Generate header image</Text>
           </Pressable>
         )}
@@ -553,36 +549,36 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             testID="place-sheet-open-full"
             accessibilityRole="button"
             accessibilityLabel="Open the full place page with live signals"
-            style={styles.openPlaceBtn}
+            style={({ pressed }) => [styles.openPlaceBtn, pressed && styles.pressed]}
             onPress={() => {
               reportTap(place.id, place.recommendationId);
               closeThenNavigate(onClose, `/place/${place.canonicalPlaceId}`);
             }}
           >
-            <Radio size={18} color={color.onInk} />
+            <Radio size={20} strokeWidth={2.2} color={brand.paper} />
             <Text style={styles.openPlaceText}>Open place page · live signals</Text>
           </Pressable>
         ) : null}
 
         {/* Footer actions */}
-        <View style={styles.footer}>
+        <View style={[styles.footer, { paddingBottom: plainInset }]}>
           {hasRealCoords ? (
-            <Pressable style={styles.dirBtn} onPress={openDirections} testID="place-sheet-directions">
-              <Navigation size={18} color={color.deep} />
-              <Text style={styles.dirText}>Directions</Text>
+            <Pressable accessibilityRole="link" style={({ pressed }) => [styles.wishlistBtn, pressed && styles.pressed]} onPress={openDirections} testID="place-sheet-directions">
+              <Navigation size={17} strokeWidth={2.4} color={brand.ink} />
+              <Text style={styles.wishlistText}>Directions</Text>
             </Pressable>
           ) : null}
-          <Pressable
-            style={styles.wishlistBtn}
+          {saveId !== null && <Pressable accessibilityRole="button"
+            style={({ pressed }) => [styles.wishlistBtn, pressed && styles.pressed]}
             onPress={() => setPickerVisible(true)}
           >
-            <ListPlus size={18} color={color.deep} />
+            <ListPlus size={18} strokeWidth={2.4} color={brand.ink} />
             <Text style={styles.wishlistText}>Save to Trip</Text>
-          </Pressable>
-          <Pressable style={styles.addBtn} onPress={() => onAddToPlan(place)}>
-            <Plus size={18} color={color.onInk} />
+          </Pressable>}
+          {onAddToPlan ? <Pressable accessibilityRole="button" style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]} onPress={() => onAddToPlan(place)}>
+            <Plus size={19} strokeWidth={2.5} color={brand.ink} />
             <Text style={styles.addText}>Plan</Text>
-          </Pressable>
+          </Pressable> : null}
         </View>
       </View>
 
@@ -633,334 +629,71 @@ function isInternalTag(tag: string): boolean {
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(20,20,22,0.6)' },
   sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    maxHeight: '90%',
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    overflow: 'hidden',
+    position: 'absolute', bottom: 0, maxHeight: '90%',
+    width: '100%', maxWidth: 720, alignSelf: 'center', // on a wide window as wide as the page behind it
+    backgroundColor: brand.paper, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, overflow: 'hidden',
     ...shadow.float,
   },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginTop: space.md,
-    marginBottom: space.sm,
-  },
+  handle: { width: 40, height: 5, borderRadius: 3, backgroundColor: brand.line, alignSelf: 'center', marginTop: 10, marginBottom: 10 },
 
   // ── Image ─────────────────────────────────────────────────────────────────
-  imageWrap: {
-    width: '100%',
-    height: SHEET_IMAGE_HEIGHT,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  aiLabel: {
-    position: 'absolute',
-    bottom: 8,
-    left: 8,
-  },
-  sheetImage: {
-    width: '100%' as any,
-    height: SHEET_IMAGE_HEIGHT,
-  },
-  fallbackEmoji: {
-    fontSize: 40,
-    lineHeight: 50,
-    textAlign: 'center',
-  },
-  liveOverlay: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  liveOverlayOpen: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
-  },
-  liveOverlayClosed: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
-  },
-  liveOverlayText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
+  imageWrap: { width: '100%', height: SHEET_IMAGE_HEIGHT, overflow: 'hidden', position: 'relative' },
+  aiLabel: { position: 'absolute', bottom: 12, left: 16 },
+  sheetImage: { width: '100%' as any, height: SHEET_IMAGE_HEIGHT },
+  kind: { alignItems: 'flex-start', justifyContent: 'flex-end', paddingHorizontal: 14, paddingBottom: 20, gap: 10 },
+  liveOverlay: { position: 'absolute', top: 12, left: 16, minHeight: 34, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 17, backgroundColor: brand.paper },
+  liveOverlayText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2 },
+  illustrative: { backgroundColor: brand.tint, paddingHorizontal: 20, paddingVertical: 10 },
+  illustrativeText: { fontSize: 14, lineHeight: 19, letterSpacing: -0.2, color: brand.ink },
 
   // ── Header ────────────────────────────────────────────────────────────────
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  accentDot: {
-    width: dot.s12,
-    height: dot.s12,
-    borderRadius: dot.s12 / 2,
-    marginTop: 5,
-  },
-  name: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 17,
-  },
-  type: {
-    ...t.stamp,
-    fontSize: 11,
-    textTransform: 'capitalize',
-  },
-  typeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginTop: 2,
-  },
-  lastKnownNote: {
-    ...t.small,
-    color: color.faint,
-    fontSize: 10,
-  },
-  saveHeaderBtn: {
-    width: avatar.s34, height: avatar.s34,
-    borderRadius: avatar.s34 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveHeaderBtnActive: {
-    backgroundColor: color.signal + '18',
-  },
-  closeBtn: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  content: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.xxl,
-    gap: space.md,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  infoText: {
-    ...t.small,
-    color: color.mute,
-    flex: 1,
-  },
-  travelTime: {
-    color: color.deep,
-    fontWeight: '600',
-  },
-  mapThumb: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: '#E2EDF0',
-    borderRadius: radius.md,
-    padding: space.md,
-  },
-  mapThumbTitle: {
-    ...t.bodyStrong,
-    color: color.deep,
-    fontSize: 13,
-  },
-  mapThumbSub: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 10,
-    marginTop: 2,
-  },
-  section: {
-    gap: space.sm,
-  },
-  sectionLabel: {
-    ...t.stamp,
-    color: color.faint,
-    fontSize: 10,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  desc: {
-    ...t.body,
-    color: color.ink,
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  tagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-  },
-  tag: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radius.pill,
-  },
-  tagText: {
-    ...t.stamp,
-    fontSize: 11,
-    textTransform: 'capitalize',
-  },
-  linkRow: {
-    gap: space.sm,
-  },
-  linkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-  },
-  linkText: {
-    ...t.body,
-    color: color.deep,
-    fontSize: 14,
-    flex: 1,
-  },
-  linkTextNA: {
-    color: color.faint,
-    fontStyle: 'italic',
-  },
-  attribution: {
-    ...t.small,
-    color: color.faint,
-    fontSize: 10,
-    textAlign: 'center',
-    marginTop: space.md,
-  },
-  alreadyKnownBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    alignSelf: 'center',
-    marginTop: space.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-  },
-  alreadyKnownBtnActive: {
-    backgroundColor: color.signal + '18',
-  },
-  alreadyKnownText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  generateHeaderBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-    paddingVertical: space.sm + 2,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.signal + '55',
-    backgroundColor: color.signal + '0D',
-  },
-  generateHeaderText: {
-    ...t.small,
-    color: color.signal,
-    fontWeight: '600',
-    fontSize: 13,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-  },
-  openPlaceBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    borderRadius: radius.md,
-    paddingVertical: space.md + 2,
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-    backgroundColor: color.deep,
-  },
-  openPlaceText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontWeight: '700',
-  },
-  dirBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    flex: 1,
-    borderRadius: radius.md,
-    paddingVertical: space.md + 2,
-    borderWidth: 1.5,
-    borderColor: color.deep,
-  },
-  dirText: {
-    ...t.bodyStrong,
-    color: color.deep,
-    fontWeight: '700',
-  },
-  wishlistBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    flex: 1,
-    borderRadius: radius.md,
-    paddingVertical: space.md + 2,
-    borderWidth: 1.5,
-    borderColor: color.deep,
-  },
-  wishlistText: {
-    ...t.bodyStrong,
-    color: color.deep,
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    flex: 1,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md + 2,
-  },
-  addText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontWeight: '700',
-  },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, paddingLeft: 20, paddingRight: 14, paddingTop: 16, paddingBottom: 10 },
+  headerWords: { flex: 1, minWidth: 0, paddingTop: 4, paddingRight: 6 },
+  name: { ...voice.section, fontSize: 25, lineHeight: 28, color: brand.ink },
+  longName: { fontSize: 21, lineHeight: 25 },
+  type: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.3, color: brand.secondary },
+  typeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, marginTop: 4 },
+  lastKnownNote: { fontSize: 14, lineHeight: 19, color: brand.secondary },
+  iconBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center' },
+  iconBtnOn: { backgroundColor: brand.orange },
+  closeBtn: { backgroundColor: brand.ink },
+  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 14 },
+  infoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
+  infoText: { flex: 1, fontSize: 16, lineHeight: 21, letterSpacing: -0.3, color: brand.secondary },
+  strongInfo: { fontWeight: '700', color: brand.ink },
+  travelTime: { color: brand.ink, fontWeight: '700' },
+  mapThumb: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: brand.ink, borderRadius: corner.ticket, paddingHorizontal: 18, paddingVertical: 16 },
+  mapThumbTitle: { ...voice.button, fontSize: 17, color: brand.paper },
+  mapThumbSub: { ...voice.print, fontSize: 14, lineHeight: 18, color: brand.onInk, marginTop: 1 },
+  section: { gap: 8, marginTop: 8 },
+  sectionLabel: { ...voice.card, color: brand.ink },
+  desc: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tag: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 17, backgroundColor: brand.soft },
+  tagText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  linkRow: { gap: 0 },
+  linkBtn: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 46, paddingVertical: 8 },
+  linkText: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  linkTextNA: { fontWeight: '400', color: brand.secondary },
+  attribution: { fontSize: 13, lineHeight: 18, letterSpacing: -0.1, color: brand.secondary, marginTop: 8 },
+  alreadyKnownBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', marginTop: 6, minHeight: 46, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 23, backgroundColor: brand.soft },
+  alreadyKnownBtnActive: { backgroundColor: brand.tint },
+  alreadyKnownText: { ...voice.button, fontSize: 15, flexShrink: 1, color: brand.ink },
+
+  // ── Actions ───────────────────────────────────────────────────────────────
+  generateHeaderBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginHorizontal: 16, marginTop: 10, minHeight: 50, borderRadius: 25, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: brand.tint },
+  generateHeaderText: { ...voice.button, flexShrink: 1, color: brand.ink },
+  openPlaceBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginHorizontal: 16, marginTop: 10, minHeight: 52, borderRadius: 26, paddingHorizontal: 20, paddingVertical: 13, backgroundColor: brand.ink },
+  openPlaceText: { ...voice.button, flexShrink: 1, color: brand.paper },
+  // Three buttons with large words do not fit beside each other: they take the next line.
+  footer: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 10 },
+  wishlistBtn: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 52, borderRadius: 26, paddingHorizontal: 9, paddingVertical: 13, backgroundColor: brand.soft },
+  wishlistText: { ...voice.button, fontSize: 14.5, flexShrink: 1, color: brand.ink },
+  addBtn: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 52, borderRadius: 26, paddingHorizontal: 13, paddingVertical: 13, backgroundColor: brand.orange },
+  addText: { ...voice.button, flexShrink: 1, color: brand.ink },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
 });
 
 export default PlaceDetailSheet;

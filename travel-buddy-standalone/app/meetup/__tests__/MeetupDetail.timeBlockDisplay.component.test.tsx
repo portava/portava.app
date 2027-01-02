@@ -3,7 +3,7 @@
  *
  * Confirms that when a meetup has only a time-of-day chip set (e.g.
  * `timeBlock = "afternoon"`) with no `startsAt` or `approximateDate`, the
- * detail screen shows "Afternoon (12–17) · date TBD" instead of the
+ * detail screen shows "Afternoon (12 to 17) · date TBD" instead of the
  * unhelpful "No date set" that was shown before the fix.
  *
  * The fix landed in `artifacts/travel-buddy/app/meetup/[id].tsx` line ~702
@@ -120,16 +120,30 @@ import MeetupScreen from '../[id].tsx';
 
 // ── Tree-walking helpers ───────────────────────────────────────────────────────
 
+// The words, and the line that is said for a part drawn in pieces: the name whose last word hangs, the day beside the hour.
 function collectAllText(node: any): string[] {
   if (typeof node === 'string') return [node];
   if (!node || typeof node !== 'object') return [];
-  return (node.children ?? []).flatMap((c: any) => collectAllText(c));
+  const said = node.props?.accessible && node.props.accessibilityLabel ? [node.props.accessibilityLabel as string] : [];
+  return [...said, ...(node.children ?? []).flatMap((c: any) => collectAllText(c))];
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
+it.each([
+  [{ handle: 'lab_ana', displayName: null }, 'Organised by @lab_ana'],
+  [{ handle: 'lab_ana', displayName: 'Ana Reis' }, 'Organised by Ana Reis'],
+  [{ handle: null, displayName: null }, 'Organised by someone'],
+])('the organiser %j reads "%s"', async (who, line) => {
+  const { getMeetup } = require('../../../src/services/meetups');
+  const { data } = await getMeetup();
+  getMeetup.mockResolvedValueOnce({ ok: true, data: { ...data, creator: { id: 'c', avatarUrl: null, ...who } } });
+  const view = await render(<MeetupScreen />);
+  await waitFor(() => expect(view.getByText(line)).toBeTruthy());
+});
+
 describe('Meetup Detail — timeBlock display fix', () => {
-  it('shows "Afternoon (12–17) · date TBD" when only timeBlock is set — not "No date set"', async () => {
+  it('shows "Afternoon (12 to 17) · date TBD" when only timeBlock is set — not "No date set"', async () => {
     const { toJSON } = await render(<MeetupScreen />);
 
     await act(async () => {});
@@ -145,7 +159,7 @@ describe('Meetup Detail — timeBlock display fix', () => {
 
     // The correct display for timeBlock="afternoon" with no date.
     const hasCorrectDisplay = allTexts.some(
-      (t) => t.includes('Afternoon (12–17)') && t.includes('date TBD'),
+      (t) => t.includes('Afternoon (12 to 17)') && t.includes('date TBD'),
     );
     expect(hasCorrectDisplay).toBe(true);
 

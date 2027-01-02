@@ -67,13 +67,13 @@ function makeClient(tables: Record<string, Row[]>, errorOn: string[] = []) {
         return f;
       }
       const filters: Array<(r: Row) => boolean> = [];
-      let single = false;
+      let single = false; let columns = ["*"];
       const settle = () => {
-        const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
-        return { data: single ? rows[0] ?? null : rows, error: null };
+        const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r))).map((r) => columns.some((c) => !/^\w+$/.test(c)) ? r : Object.fromEntries(columns.map((c) => [c, r[c] ?? null]))); // the selected columns, as the database gives them
+        return { data: single ? rows[0] ?? null : rows, error: null, count: rows.length };
       };
       const chain: any = {
-        select: () => chain,
+        select: (c = "*") => { columns = c.split(",").map((name: string) => name.trim()); return chain; },
         eq: (c: string, v: any) => { filters.push((r) => r[c] === v); return chain; },
         in: (c: string, v: any[]) => { filters.push((r) => v.includes(r[c])); return chain; },
         is: (c: string, v: any) => { filters.push((r) => (r[c] ?? null) === v); return chain; },
@@ -422,22 +422,18 @@ const crewTables = (o: Record<string, Row[]> = {}) => ({
 });
 
 describe("§14.1 crew presence — drawn only through the crew map's grant, over a current position (§14.4, §10.2)", () => {
-  it("an active live-share grant to the viewer over a LIVE position is a point, carrying the §10 fields", async () => {
-    install(crewTables());
-    const r = await get();
-    assert.equal(r.status, 200);
-    assert.equal(r.body.crewPresenceSummaries.status, "ok");
-    const pts = r.body.crewPresenceSummaries.items;
-    assert.equal(pts.length, 1);
-    assert.equal(pts[0].id, CREW_ID);
-    assert.equal(pts[0].kind, "crew_member");
-    assert.equal(pts[0].label, "Mai");
-    assert.ok(Math.abs(pts[0].lat - 38.7139) < 1e-9 && Math.abs(pts[0].lng + 9.1334) < 1e-9);
-    assert.equal(pts[0].meta.freshnessClass, "LIVE");
-    assert.equal(pts[0].meta.observedAt, iso(NOW - 2 * 60_000));
-    assert.equal(pts[0].meta.confidence, "HIGH");
-    assert.match(r.body.crewPresenceReading, /1 crew member\(s\) read; 1 drawn at exact coordinates/);
-    assert.equal(r.body.census.ok >= 1, true);
+  it("an active live-share grant over a LIVE position shares an area, never a point: no crew choice permits an exact pin (D42-6)", async () => {
+    for (const visibility_level of ["nearby", "neighborhood", "city_only"]) {
+      install(crewTables({ trip_crew_location_sessions: [grant({ visibility_level })] }));
+      const r = await get();
+      assert.equal(r.status, 200);
+      assert.equal(r.body.crewPresenceSummaries.status, "ok");
+      assert.deepEqual(r.body.crewPresenceSummaries.items, [], visibility_level);
+      assert.match(r.body.crewPresenceReading, /1 crew member\(s\) read; 0 drawn at exact coordinates/);
+      assert.match(r.body.crewPresenceReading, /1 under a grant with no publishable position/);
+      assert.doesNotMatch(JSON.stringify(r.body), /38\.7139|9\.1334/, "the position itself never leaves the server");
+      assert.equal(r.body.census.ok >= 1, true);
+    }
   });
 
   it("the same grant over a LAST_KNOWN position (three hours old) is summarised, not drawn — §10.2 at the projection", async () => {
@@ -587,6 +583,7 @@ describe("§14.1 safety / logistics points — Safe Return at the plan it guards
         session(), session({ id: "sr2", user_id: OTHER_ID, plan_item_id: "p1" }), session({ id: "sr3", user_id: OTHER_ID, plan_item_id: "p1", notify_trip_crew_enabled: true }),
         session({ id: "sr4", plan_item_id: "p2" }), session({ id: "sr5", status: "safe" }),
       ],
+      trip_members: [...crew, { trip_id: TRIP_ID, user_id: OTHER_ID, status: "accepted", role: "member" }],
       feature_flags: [],
     });
     const r = await get();
@@ -599,6 +596,19 @@ describe("§14.1 safety / logistics points — Safe Return at the plan it guards
     assert.equal(r.body.safetyPoints.items.find((p: any) => p.id === "sr3").meta.own, false);
     assert.match(r.body.safetyLogisticsReading, /transport endpoints not read: trip_operational_projections_enabled is off/);
     assert.ok(!r.body.safetyPoints.items.some((p: any) => p.privateAnchor), "§14.4");
+  });
+  it("a crewmate's point needs them on the trip now and no block; an unreadable roster or block list is unread, not empty", async () => {
+    const tables = (status: string, blocks: Row[] = []) => ({
+      trip_plan_items: [planItem({ id: "p1" })], feature_flags: [], blocks,
+      safe_return_sessions: [session(), session({ id: "sr3", user_id: OTHER_ID, notify_trip_crew_enabled: true })],
+      trip_members: [...crew, { trip_id: TRIP_ID, user_id: OTHER_ID, status, role: "member" }],
+    });
+    const ids = async () => (await get()).body.safetyPoints.items.map((p: any) => p.id).sort();
+    install(tables("accepted")); assert.deepEqual(await ids(), ["sr1", "sr3"], "CONTROL");
+    for (const gone of ["left", "removed"]) { install(tables(gone)); assert.deepEqual(await ids(), ["sr1"], gone); }
+    install(tables("accepted", [{ blocker_id: OTHER_ID, blocked_id: OWNER_ID }])); assert.deepEqual(await ids(), ["sr1"], "blocked");
+    install(tables("accepted"), ["blocks"]);
+    assert.equal((await get()).body.safetyPoints.status, "unread");
   });
   it("with the gate on, 2782's segments contribute their endpoints through places; a cancelled segment does not", async () => {
     install({
@@ -709,7 +719,7 @@ describe("§14.1 stage — city-anchored stages (census-trips wave-5 follow-up)"
   });
 });
 
-describe("§14.1 stage — the route selects the city anchor (this file's fake returns whole rows, so a column dropped from the select would pass every case above)", () => {
+describe("§14.1 stage — the route selects the city anchor (read in the source too: this file's fake gives only the selected columns)", () => {
   it("trip_stages is read WITH city_id", () => {
     const route = readFileSync(new URL("../server/trips/readRoutes/tripMapProjection.ts", import.meta.url), "utf8");
     assert.match(route, /from\("trip_stages"\)\s*\.select\("[^"]*\bcity_id\b[^"]*"\)/);

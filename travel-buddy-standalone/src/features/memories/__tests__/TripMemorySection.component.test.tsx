@@ -23,9 +23,23 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
+import { AppState } from 'react-native';
+import { bumpSocialVersion } from '../../../hooks/useSocialVersion.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+// NOTE: intentionally exhaustive — use the real session observer with synthetic auth events.
+jest.mock('../../../lib/supabase.ts', () => require('../../../services/__tests__/observedAuthStub.ts'));
+// NOTE: intentionally exhaustive — the SDK can change before the navigation tree observes it.
+jest.mock('../../../context/SessionContext.tsx', () => ({ useSession: () => ({ userId:'viewer' }) }));
+beforeEach(() => {
+  setDiscoveryViewerFromSession('viewer');
+  seedObservedOwnerSession('viewer','first');
+});
+afterEach(() => { disposeObservedOwnerSession(); jest.restoreAllMocks(); });
+
 const mockPush = jest.fn();
 // NOTE: intentionally exhaustive — expo-router's real module needs a navigator.
-jest.mock('expo-router', () => ({ router: { push: (...a: unknown[]) => mockPush(...a) } }));
+jest.mock('expo-router', () => ({ useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb]), router: { push: (...a: unknown[]) => mockPush(...a) } }));
 // NOTE: intentionally exhaustive — CachedImage resolves through expo-image.
 jest.mock('../../../components/CachedImage.tsx', () => ({ CachedImage: () => null }));
 
@@ -98,5 +112,45 @@ it('a refused create is said and the person stays; a create answering the existi
   mockCreateTripMemory.mockResolvedValueOnce({ ok: true, memory, existing: true, operationId: 'op-1' });
   await act(async () => { fireEvent.press(screen.getByText('Create a memory from this trip')); });
   expect(mockPush).toHaveBeenCalledWith('/memory/mem-1');
-  expect(mockCreateTripMemory).toHaveBeenCalledWith(TRIP);
+  expect(mockCreateTripMemory).toHaveBeenCalledWith(TRIP, undefined, expect.objectContaining({ viewerId:'viewer' }));
+});
+
+it('removes the cover and recap on withdrawal and refuses a stale open', async () => {
+  mockGetTripMemory.mockResolvedValueOnce({ ok:true, memory }).mockResolvedValueOnce({ ok:false, kind:'not_found' });
+  await render(<TripMemorySection tripId={TRIP} isOwner={false} />);
+  const open = await screen.findByTestId('trip-open-recap');
+  await act(async () => { bumpSocialVersion(); await fireEvent.press(open); });
+  expect(mockPush).not.toHaveBeenCalled();
+  expect(screen.queryByText(memory.title)).toBeNull();
+  expect(await screen.findByText('No memory for this trip yet')).toBeTruthy();
+  expect(mockGetTripMemory).toHaveBeenCalledTimes(2);
+});
+
+it('retires a background card and reads again exactly once after resuming', async () => {
+  const events = jest.spyOn(AppState,'addEventListener');
+  mockGetTripMemory.mockResolvedValue({ok:true,memory});
+  await render(<TripMemorySection tripId={TRIP} isOwner />);
+  await screen.findByText(memory.title);
+  const notify = (event:string) => events.mock.calls.forEach(([kind,fn])=>{if (kind==='change') (fn as any)(event);});
+  await act(async () => { notify('background'); });
+  expect(screen.queryByText(memory.title)).toBeNull();
+  await act(async () => { notify('active'); notify('active'); });
+  expect(await screen.findByText(memory.title)).toBeTruthy();
+  expect(mockGetTripMemory).toHaveBeenCalledTimes(2);
+});
+
+it('sends one create and does not display or open its reply in a new login', async () => {
+  mockGetTripMemory.mockResolvedValue({ok:false,kind:'not_found'});
+  let finish!: (value:unknown)=>void;
+  const pending=new Promise(resolve=>{finish=resolve;});
+  mockCreateTripMemory.mockReturnValue(pending);
+  await render(<TripMemorySection tripId={TRIP} isOwner tripStatus="completed" />);
+  const create=await screen.findByText('Create a memory from this trip');
+  await act(async () => { void fireEvent.press(create); void fireEvent.press(create); });
+  expect(mockCreateTripMemory).toHaveBeenCalledTimes(1);
+  expect(mockPush).not.toHaveBeenCalled();
+  await act(async () => { emitObservedAuthEvent('SIGNED_IN',observedOwnerSession('viewer','second')); });
+  await act(async () => { finish({ok:true,memory}); });
+  expect(screen.queryByText(memory.title)).toBeNull();
+  expect(mockPush).not.toHaveBeenCalled();
 });

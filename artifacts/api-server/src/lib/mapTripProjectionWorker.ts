@@ -48,7 +48,7 @@ import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { TRIP_EVENT_TYPES } from "../domain/trips/commands/tripKernel.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const TRIP_MAP_PROJECTION_FLAG = "trip_map_projection_worker_enabled";
 export const TRIP_MAP_PROJECTION_DRAIN_RPC = "trip_map_projection_drain";
 /** Matches trip_map_projections.projection_schema_version written by 2520. */
@@ -86,7 +86,7 @@ export async function runTripMapProjectionPass(
   // (the house pattern — see memoryProjectionScheduler).
   const db = "client" in opts && opts.client !== undefined ? opts.client : getServiceClient();
   if (!db) return { ...EMPTY, reason: "no_client" };
-  if (!(await isFlagEnabled(db, TRIP_MAP_PROJECTION_FLAG))) return { ...EMPTY, reason: "disabled" };
+  if (!(await isFlagEnabled(db, TRIP_MAP_PROJECTION_FLAG)) || apiShutdown.stopping()) return { ...EMPTY, reason: "disabled" };
 
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? TRIP_MAP_PROJECTION_BATCH_LIMIT), 1), 1000);
   try {

@@ -16,7 +16,7 @@ export interface LayerItemView {
   createdAt: string;
   layer: 'PLAN' | 'NOW';
   kind: string;
-  title: string | null;
+  title: string | null; /** Only for a timed location that still runs: when it ends. */ expiresAt?: string;
   openReason: PlanOpenReason | null;
   nowReason: NowReason | null;
 }

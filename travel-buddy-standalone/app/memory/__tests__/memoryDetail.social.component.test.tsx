@@ -127,7 +127,7 @@ describe('HM-F09 like', () => {
     await render(<MemoryDetailScreen />);
     expect(await screen.findByText('likes:3')).toBeTruthy();
     await act(async () => { fireEvent.press(screen.getByTestId('stamp-like')); });
-    await waitFor(() => expect(mockLike).toHaveBeenCalledWith(MID));
+    await waitFor(() => expect(mockLike).toHaveBeenCalledWith(MID, expect.objectContaining({ isCurrent: expect.any(Function), signal: expect.anything() })));
     expect(mockStampEntity).not.toHaveBeenCalled();
     expect(await screen.findByText('likes:4')).toBeTruthy();
   });
@@ -143,7 +143,7 @@ describe('HM-F09 like', () => {
     await act(async () => { options.find((o) => o.text === 'Delete')!.onPress!(); });
     const confirm = alertSpy.mock.calls.find((c) => c[0] === 'Delete memory?')?.[2] as Array<{ text: string; onPress?: () => Promise<void> }>;
     await act(async () => { await confirm.find((o) => o.text === 'Delete')!.onPress!(); });
-    expect(mockDelete).toHaveBeenCalledWith(MID);
+    expect(mockDelete).toHaveBeenCalledWith(MID, { access: expect.objectContaining({ viewerId: 'owner' }) });
     expect(mockBack).not.toHaveBeenCalled();
     expect(alertSpy.mock.calls.some((c) => c[0] === 'Could not delete')).toBe(true);
   });
@@ -153,7 +153,7 @@ describe('HM-F13 save and share', () => {
   it('a non-owner can save; the save calls POST /save through the service', async () => {
     await render(<MemoryDetailScreen />);
     await act(async () => { fireEvent.press(await screen.findByTestId('memory-save-toggle')); });
-    await waitFor(() => expect(mockSave).toHaveBeenCalledWith(MID));
+    await waitFor(() => expect(mockSave).toHaveBeenCalledWith(MID, expect.objectContaining({ isCurrent: expect.any(Function), signal: expect.anything() })));
     expect(await screen.findByText('Saved')).toBeTruthy();
   });
 
@@ -170,7 +170,7 @@ describe('HM-F12 participants', () => {
     mockMemory = memoryOf({ tags: [{ userId: 'me', status: 'pending', rung: 'NAMED', name: 'Me', handle: 'me' }] });
     await render(<MemoryDetailScreen />);
     await act(async () => { fireEvent.press(await screen.findByTestId('memory-tag-approve')); });
-    await waitFor(() => expect(mockRespond).toHaveBeenCalledWith(MID, 'me', 'approve'));
+    await waitFor(() => expect(mockRespond).toHaveBeenCalledWith(MID, 'me', 'approve', { access: expect.objectContaining({ viewerId: 'me' }) }));
     // The Memory is reloaded so the new status is the server's, not a guess.
     await waitFor(() => expect(mockGetMemory.mock.calls.length).toBeGreaterThanOrEqual(2));
   });
@@ -184,21 +184,21 @@ describe('HM-F12 participants', () => {
     await act(async () => { fireEvent.press(screen.getByTestId('memory-participant-remove-bea')); });
     const confirm = alertSpy.mock.calls.find((c) => String(c[0]).startsWith('Remove Bea'))?.[2] as Array<{ text: string; onPress?: () => void }>;
     await act(async () => { confirm.find((o) => o.text === 'Remove')!.onPress!(); });
-    await waitFor(() => expect(mockRespond).toHaveBeenCalledWith(MID, 'bea', 'remove'));
+    await waitFor(() => expect(mockRespond).toHaveBeenCalledWith(MID, 'bea', 'remove', { access: expect.objectContaining({ viewerId: 'owner' }) }));
   });
 
   it('a tagged person who cannot read the Memory can still answer their tag', async () => {
-    mockGetMemory = jest.fn(async () => ({ ok: false, message: 'Memory not found' }));
+    mockGetMemory = jest.fn(async () => ({ ok: false, message: 'Memory not found', tagLookup: true }));
     mockGetTags.mockResolvedValue({ ok: true, tags: [{ userId: 'me', status: 'pending', rung: 'NAMED', name: 'Me', handle: 'me' }], anonymousParticipants: 0 });
     await render(<MemoryDetailScreen />);
     expect(await screen.findByText('Memory not found')).toBeTruthy();
     await act(async () => { fireEvent.press(await screen.findByTestId('memory-tag-approve')); });
-    await waitFor(() => expect(mockRespond).toHaveBeenCalledWith(MID, 'me', 'approve'));
+    await waitFor(() => expect(mockRespond).toHaveBeenCalledWith(MID, 'me', 'approve', { access: expect.objectContaining({ viewerId: 'me' }) }));
     expect(await screen.findByTestId('memory-tag-consent-done')).toBeTruthy();
   });
 
   it('someone who is not tagged sees no consent controls on an unreadable Memory', async () => {
-    mockGetMemory = jest.fn(async () => ({ ok: false, message: 'Memory not found' }));
+    mockGetMemory = jest.fn(async () => ({ ok: false, message: 'Memory not found', tagLookup: true }));
     mockGetTags.mockResolvedValue({ ok: false, kind: 'not_found', message: 'Memory not found' });
     await render(<MemoryDetailScreen />);
     expect(await screen.findByText('Memory not found')).toBeTruthy();

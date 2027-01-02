@@ -50,7 +50,7 @@ function fixture() {
         select() { return query; },
         eq(column: string, value: unknown) { filters.push((row) => row[column] === value); return query; },
         in(column: string, values: unknown[]) { filters.push((row) => values.includes(row[column])); return query; },
-        limit() { return query; },
+        limit() { return query; }, order() { return query; }, // the rows stay in the order they are in
         async maybeSingle() { single = true; return result(); },
         then(resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) { return Promise.resolve(result()).then(resolve, reject); },
       };

@@ -10,9 +10,11 @@ jest.mock('../../services/follows.ts', () => ({
   ...jest.requireActual('../../services/follows.ts'), followUser: jest.fn(), unfollowUser: jest.fn(),
 }));
 jest.mock('../../hooks/useHighlightRingState.ts', () => ({
-  ...jest.requireActual('../../hooks/useHighlightRingState.ts'), useHighlightRingState: () => null,
+  ...jest.requireActual('../../hooks/useHighlightRingState.ts'), useHighlightRingState: () => mockRing,
 }));
-jest.mock('../HighlightViewer.tsx', () => ({ ...jest.requireActual('../HighlightViewer.tsx'), HighlightViewer: () => null }));
+let mockRing: { hasActive: boolean; allViewed: boolean } | null = null;
+jest.mock('../HighlightViewer.tsx', () => ({ ...jest.requireActual('../HighlightViewer.tsx'), HighlightViewer: ({ visible }: { visible: boolean }) => (visible ? mockViewer() : null) }));
+const mockViewer = jest.fn(() => null);
 jest.mock('../SaveButton.tsx', () => ({ ...jest.requireActual('../SaveButton.tsx'), SaveButton: () => null }));
 jest.mock('../interaction/UserOverflowMenu.tsx', () => ({ ...jest.requireActual('../interaction/UserOverflowMenu.tsx'), UserOverflowMenu: () => null }));
 const mockBlockedIds = new Set<string>();
@@ -40,6 +42,29 @@ it.each([undefined, null, true, { tier: 'trusted_traveler' }, { tier: 'unknown' 
   const ui = await render(<TravelerRow user={{ ...traveler, verified: true, identityBadge } as TravelerSearchResult} />);
   expect(ui.queryByTestId('verified-badge-id')).toBeNull();
   expect(ui.queryByTestId('verified-badge-id_selfie')).toBeNull();
+});
+
+it('the ring and the picture speak the person as the row names them (291)', async () => {
+  mockRing = { hasActive: true, allViewed: true };
+  try {
+    const ui = await render(<TravelerRow user={{ ...traveler, displayName: null, username: 'lab_ana' } as TravelerSearchResult} />);
+    expect(ui.getByText('@lab_ana')).toBeTruthy();
+    expect(ui.getByLabelText('Open highlights for @lab_ana')).toBeTruthy();
+    // The picture lies in the ring: its tap opens the highlights, and the name keeps the way to the profile.
+    expect(ui.queryByLabelText('Profile, @lab_ana')).toBeNull();
+    await fireEvent.press(ui.getByText('LA', { includeHiddenElements: true }));
+    expect(mockViewer).toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    await fireEvent.press(ui.getByText('@lab_ana'));
+    expect(router.push).toHaveBeenCalledWith('/u/lab_ana');
+  } finally { mockRing = null; }
+});
+
+it('without highlights the picture itself opens the profile', async () => {
+  const ui = await render(<TravelerRow user={{ ...traveler, displayName: null, username: 'lab_ana' } as TravelerSearchResult} />);
+  await fireEvent.press(ui.getByLabelText('Profile, @lab_ana'));
+  expect(router.push).toHaveBeenCalledWith('/u/lab_ana');
+  expect(mockViewer).not.toHaveBeenCalled();
 });
 
 it('a badge tap opens its criteria, not the profile', async () => {
@@ -74,7 +99,7 @@ it('routes an own traveler row to Passport, without offering Follow', async () =
 });
 
 it.each([
-  { isOfficial: true, label: 'Portava Official' },
+  { isOfficial: true, label: 'Rumazi Official' },
   { isOfficial: false, label: 'Verified traveler' },
 ])('does not relabel the existing $label indicator as identity verification', async ({ isOfficial, label }) => {
   const ui = await render(<TravelerRow user={{ ...traveler, verified: true, isOfficial }} />);

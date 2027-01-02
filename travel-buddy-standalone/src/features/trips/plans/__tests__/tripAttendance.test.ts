@@ -83,7 +83,7 @@ describe('reading the answers the structure served', () => {
 describe('mounted', () => {
   it('the trip screen mounts the attendance card for a signed-in member', () => {
     const screen = readFileSync(join(HERE, '..', '..', '..', '..', '..', 'app', 'trip', '[id].tsx'), 'utf8');
-    assert.match(screen, /\{live && trip\.id && userId \? <TripPlanAttendanceCard tripId=\{trip\.id\} currentUserId=\{userId\} \/> : null\}/);
+    assert.match(screen, /\{live && trip\.id && userId \? <TripPlanAttendanceCard tripId=\{trip\.id\} currentUserId=\{userId\} loadPlans=\{cardReads\?\.plan\} \/> : null\}/);
     assert.match(screen, /import \{ TripPlanAttendanceCard \} from '\.\.\/\.\.\/src\/features\/trips\/plans\/TripPlanAttendanceCard\.tsx';/);
   });
 });
@@ -101,7 +101,7 @@ describe('through tripAttendance', () => {
     assert.deepEqual(await mod.setAttendance('t1', PLAN, null, 'going', 'k1'), { state: 'recorded', duplicate: false });
     assert.deepEqual(issued, [{ type: 'JOIN_PLAN', payload: { plan_id: PLAN, attendance_state: 'going' }, idempotencyKey: 'k1' }]);
     answer = () => ({ ok: false, kind: 'refused', status: 404, reason: 'TRIP_PLAN_ATTENDANCE_NOT_FOUND', detail: null, currentVersion: null, expectedVersion: null });
-    assert.deepEqual(await mod.setAttendance('t1', PLAN, 'going', 'maybe', 'k2'), { state: 'refused', reason: 'TRIP_PLAN_ATTENDANCE_NOT_FOUND', detail: "you're not on this plan's list any more — read it again" });
+    assert.deepEqual(await mod.setAttendance('t1', PLAN, 'going', 'maybe', 'k2'), { state: 'refused', reason: 'TRIP_PLAN_ATTENDANCE_NOT_FOUND', detail: "you're not on this plan's list any more. Read it again" });
     answer = () => ({ ok: false, kind: 'unavailable', detail: 'network error' });
     assert.deepEqual(await mod.setAttendance('t1', PLAN, 'going', 'leave', 'k3'), { state: 'unavailable', detail: 'network error' });
     issued = [];

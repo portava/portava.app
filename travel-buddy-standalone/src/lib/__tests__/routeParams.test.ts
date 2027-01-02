@@ -12,7 +12,7 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstParam } from '../routeParams.ts';
+import { firstParam, singleQueryText } from '../routeParams.ts';
 import { isMapEntryPoint, type MapEntryPoint } from '../../features/map/telemetry/mapTelemetry.ts';
 
 describe('firstParam — every shape Expo Router can deliver', () => {
@@ -91,5 +91,22 @@ describe('firstParam — the type boundary, checked by the compiler', () => {
     const raw = firstParam('direct');
     const resolved: MapEntryPoint = isMapEntryPoint(raw) ? raw : 'unknown';
     assert.equal(resolved, 'unknown');
+  });
+});
+
+describe('singleQueryText', () => {
+  test('preserves the once-parsed query with or without a navigation context', () => {
+    for (const text of ['50%', 'A+B', '%E0%A4', '%20', '米']) {
+      assert.equal(singleQueryText(undefined, 'q', text), text);
+      assert.equal(singleQueryText({q:text}, 'q', text), text);
+    }
+    assert.equal(singleQueryText({q:'Floor%202'}, 'q', 'Floor 2'), 'Floor%202');
+  });
+  test('distinguishes missing, repeated and unrelated values', () => {
+    assert.equal(singleQueryText({q:'old'}, 'q', undefined), undefined);
+    assert.equal(singleQueryText({q:['first','second']}, 'q', 'first'), null);
+    assert.equal(singleQueryText({}, 'q', ['first','second']), null);
+    assert.equal(singleQueryText({q:'old'}, 'q', 'new'), null);
+    assert.equal(singleQueryText({q:'50%'}, 'q', 'new'), null);
   });
 });

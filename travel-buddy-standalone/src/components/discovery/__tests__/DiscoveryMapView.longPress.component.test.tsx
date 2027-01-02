@@ -113,7 +113,7 @@ function mapHolder() {
   }).__holder;
 }
 
-type Press = { lat: number; lng: number; screenX: number; screenY: number };
+type Press = { lat: number; lng: number; screenX?: number; screenY?: number };
 
 const ALL_LAYERS: ToggleableEntityType[] = ['buddies', 'events', 'gems', 'trips', 'friends'];
 
@@ -311,6 +311,7 @@ describe('DiscoveryMapView — §25 long-press', () => {
     );
 
     const pin = await screen.findByTestId('place-pin-node/1');
+    expect(screen.getByRole('button', { name: 'Bến Xuân Café', value: { text: 'Food & Drink' } })).toBe(pin); // what its colour says
     await fireEvent(pin, 'longPress', { nativeEvent: { pageX: 33, pageY: 44 } });
 
     expect(reported).toHaveLength(1);
@@ -374,6 +375,37 @@ describe('DiscoveryMapView — §25 long-press', () => {
     expect(opened).toEqual(['node/4']);
   });
 
+  it('a pin offers the same menu as an accessibility action, and only where the surface has one', async () => {
+    const shown = (onLongPressMap?: (p: Press) => void, onSelect = jest.fn()) => (
+      <DiscoveryMapView
+        places={[{ id: 'node/5', name: 'C', category: 'food', lat: 16.05, lng: 108.22 } as never]}
+        onSelectPlace={onSelect}
+        fallbackLat={AT[0]}
+        fallbackLng={AT[1]}
+        fallbackZoom={12}
+        entities={[entity('event:e1', 'events', 16.06, 108.23)]}
+        enabledEntityLayers={ALL_LAYERS}
+        onSelectEntity={onSelect}
+        onLongPressMap={onLongPressMap}
+      />
+    );
+    const reported: Press[] = [];
+    const selected = jest.fn();
+    const view = await render(shown((p) => reported.push(p), selected));
+    for (const id of ['place-pin-node/5', 'entity-pin-event:e1']) {
+      const pin = await screen.findByTestId(id);
+      expect(pin.props.accessibilityActions).toEqual([{ name: 'longpress', label: 'More actions here' }]);
+      await fireEvent(pin, 'accessibilityAction', { nativeEvent: { actionName: 'longpress' } });
+    }
+    // No finger touched the map, so no point goes with it: 0,0 would open the menu in the corner.
+    expect(reported).toStrictEqual([{ lat: 16.05, lng: 108.22 }, { lat: 16.06, lng: 108.23 }]);
+    expect(selected).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('entity-pin-event:e1')); // the next tap is a tap
+    expect(selected).toHaveBeenCalledTimes(1);
+    await view.rerender(shown());
+    for (const id of ['place-pin-node/5', 'entity-pin-event:e1']) expect(screen.getByTestId(id).props.accessibilityActions).toBeUndefined();
+  });
+
   it('keeps the coordinate when only the pixel point is unusable', async () => {
     const { reported, fire } = await mountWithLongPress();
     fire({ lngLat: [108.22, 16.05], point: [Number.NaN, 402] });
@@ -381,6 +413,8 @@ describe('DiscoveryMapView — §25 long-press', () => {
     // cannot be placed — losing it must not cost the press.
     expect(reported).toHaveLength(1);
     expect(reported[0].lat).toBeCloseTo(16.05, 6);
-    expect(reported[0].screenX).toBe(0);
+    // It centres itself only when it gets no point; a 0 in its place is a point, at the edge.
+    expect(reported[0].screenX).toBeUndefined();
+    expect(reported[0].screenY).toBeUndefined();
   });
 });

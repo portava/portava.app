@@ -21,7 +21,7 @@ const ADMIN_TOKEN    = "ard-admin-token";
 const ADMIN_ID       = "ard-admin-user-1";
 const TRAVELER_ID    = "ard-traveler-user-1";
 const BUDDY_PROF_ID  = "ard-buddy-profile-1";
-const BOOKING_ID     = "ard-booking-uuid-1";
+const BOOKING_ID     = "5b0f3c1a-0000-4000-8000-000000000001";
 const DISPUTE_ID     = "ard-dispute-uuid-1";
 
 const TOKEN_MAP: Record<string, string> = {
@@ -121,6 +121,7 @@ function makeClient() {
       eq(col: string, val: any)          { this._filters.push(["eq", col, val]); return this; },
       in(col: string, vals: any[])       { this._inFilters.push(["in", col, vals]); return this; },
       order()                { return this; },
+      limit()                { return this; },
       maybeSingle()          { this._isSingle = true; return this; },
       single()               { this._isSingle = true; return this; },
 
@@ -230,8 +231,8 @@ before(async () => {
   app.use(express.json());
   app.use("/api", rentABuddySpecRouter);
 
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;
@@ -512,7 +513,7 @@ describe("POST /api/rent-a-buddy/admin/bookings/:id/resolve-dispute — non-disp
   it("returns 404 when the booking does not exist", async () => {
     const r = await req(
       "POST",
-      `/api/rent-a-buddy/admin/bookings/non-existent-booking-id/resolve-dispute`,
+      `/api/rent-a-buddy/admin/bookings/5b0f3c1a-0000-4000-8000-000000000009/resolve-dispute`,
       RESOLVE_BODY,
     );
     assert.equal(r.status, 404, `expected 404 for missing booking, got ${r.status}: ${JSON.stringify(r.body)}`);

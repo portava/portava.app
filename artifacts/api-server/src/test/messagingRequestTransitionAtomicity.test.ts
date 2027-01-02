@@ -51,7 +51,7 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import { subscribe } from "../lib/telegraphEvents.js";
+import { subscribe, setBroadcastHook, type TelegraphEvent } from "../lib/telegraphEvents.js";
 import messagingRouter from "../routes/messaging.js";
 
 const SENDER_TOKEN    = "atomicity-sender-token";
@@ -71,6 +71,8 @@ interface State {
   raceAfterRead: Record<string, unknown> | null;
   reads: number;
   updatesAttempted: number;
+  /** What a read of blocks answers; without it nobody is blocked. */
+  blocks?: (filters: Array<[string, string, any]>) => any;
   /** Rows the last UPDATE actually matched — the number the CAS turns on. */
   lastUpdateMatched: number;
 }
@@ -111,6 +113,7 @@ function makeClient() {
         return out;
       },
       _resolve(): any {
+        if (t === "blocks" && state.blocks) return state.blocks(self._filters);
         if (t !== "message_requests") {
           return self._single ? { data: null, error: null } : { data: [], count: 0, error: null };
         }
@@ -186,6 +189,13 @@ function post(path: string, token: string): Promise<{ status: number; body: any 
 
 const decline = () => post(`/api/message-requests/${REQUEST_ID}/decline`, RECIPIENT_TOKEN);
 const cancel  = () => post(`/api/message-requests/${REQUEST_ID}/cancel`,  SENDER_TOKEN);
+
+const accept  = () => post(`/api/message-requests/${REQUEST_ID}/accept`,  RECIPIENT_TOKEN);
+/** The signals go out after the answer; a few turns of the loop let them. */
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+const rowsOf = (rows: any[], filters: any[]) => ({
+  data: rows.filter((r) => filters.every(([op, c, v]) => !(c in r) || (op === "in" ? v.includes(r[c]) : op === "neq" ? r[c] !== v : r[c] === v))), error: null,
+});
 
 before(async () => {
   const app = express();
@@ -279,6 +289,67 @@ describe("decline — the transition is a compare-and-swap, not a read then a wr
 });
 
 describe("cancel — same swap, same guarantee", () => {
+  // Until the owner's decision of 2026-12-22 the recipient was told nothing here, and their open list kept the request.
+  it("signals a committed withdrawal once to the sender's sessions and once, as the same bare id, to the recipient", async () => {
+    const seen: TelegraphEvent[][] = [[], [], [], []];
+    const stop = [SENDER_ID, SENDER_ID, RECIPIENT_ID, "unrelated"].map((id, i) =>
+      subscribe(id, e => seen[i]!.push(e)));
+    const remote: Array<{ ids: string[]; event: TelegraphEvent }> = [];
+    setBroadcastHook((ids, event) => remote.push({ ids, event }));
+    try {
+      assert.equal((await cancel()).status, 200);
+      await settle();
+      assert.equal((await cancel()).status, 200); // the same withdrawal again after a lost answer: no error, and no second signal
+      await settle();
+      const event = seen[0]![0];
+      assert.equal(event?.type, "request.cancelled");
+      assert.ok(event?.ts);
+      assert.deepEqual(event, { type: "request.cancelled", payload: { requestId: REQUEST_ID }, ts: event.ts });
+      const told = seen[2]![0];
+      assert.deepEqual(told, { type: "request.cancelled", payload: { requestId: REQUEST_ID }, ts: told?.ts }, "no name, no text and no reason");
+      assert.deepEqual(seen, [[event], [event], [told], []]);
+      assert.deepEqual(remote, [{ ids: [SENDER_ID], event }, { ids: [RECIPIENT_ID], event: told }]);
+    } finally {
+      stop.forEach(fn => fn());
+      setBroadcastHook(() => {});
+    }
+  });
+
+  for (const [name, blocks] of [
+    ["the recipient blocked the sender", (f: any[]) => rowsOf([{ blocker_id: RECIPIENT_ID, blocked_id: SENDER_ID }], f)],
+    ["the sender blocked the recipient", (f: any[]) => rowsOf([{ blocker_id: SENDER_ID, blocked_id: RECIPIENT_ID }], f)],
+    ["the blocks cannot be read", () => ({ data: null, error: { message: "down", code: "57014" } })],
+    ["reading the blocks throws", () => { throw new Error("socket hang up"); }],
+  ] as const) it(`tells the recipient nothing when ${name}, and the withdrawal still holds`, async () => {
+    const seen: string[] = [];
+    const stop = [SENDER_ID, RECIPIENT_ID].map((id) => subscribe(id, () => seen.push(id)));
+    try {
+      let asked = 0;
+      state.blocks = (filters) => { asked += 1; return blocks(filters); };
+      assert.equal((await cancel()).status, 200);
+      await settle();
+      assert.ok(asked > 0, "fixture check: the blocks were read");
+      assert.equal(state.requests[0].status, "cancelled");
+      assert.deepEqual(seen, [SENDER_ID]);
+    } finally { stop.forEach((fn) => fn()); }
+  });
+
+  for (const status of ["declined", "accepted"] as const) it(`keeps a lost withdrawal race silent after ${status}`, async () => {
+    const seen: TelegraphEvent[] = [];
+    const stop = [SENDER_ID, RECIPIENT_ID].map((id) => subscribe(id, event => seen.push(event)));
+    setBroadcastHook((_ids, event) => seen.push(event));
+    try {
+      state.raceAfterRead = { status };
+      assert.equal((await cancel()).status, 400);
+      assert.equal(state.lastUpdateMatched, 0);
+      await settle();
+      assert.deepEqual(seen, []);
+    } finally {
+      stop.forEach((fn) => fn());
+      setBroadcastHook(() => {});
+    }
+  });
+
   it("POSITIVE CONTROL: with no race it still cancels and flips the row", async () => {
     const r = await cancel();
     assert.equal(r.status, 200);
@@ -305,5 +376,27 @@ describe("cancel — same swap, same guarantee", () => {
     const r = await cancel();
     assert.equal(r.status, 400);
     assert.equal(state.requests[0].status, "accepted");
+  });
+});
+
+describe("a request that was taken back is 'no longer available' to the person it was sent to", () => {
+  const gone = { error: "invalid_payload", message: "This request is no longer available", reason: "no_longer_available" };
+  const refused = (r: { status: number; body: any }) => {
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.deepEqual(r.body, gone);
+    assert.doesNotMatch(JSON.stringify(r.body), /cancel|withdr|took/i, "the answer does not say what the sender did");
+    assert.equal(state.requests[0].status, "cancelled");
+  };
+
+  for (const [name, answer] of [["accept", accept], ["decline", decline]] as const) {
+    it(`${name}: it was taken back before`, async () => { state.requests[0].status = "cancelled"; refused(await answer()); });
+    it(`${name}: it is taken back while the answer is on its way`, async () => { state.raceAfterRead = { status: "cancelled" }; refused(await answer()); });
+  }
+
+  it("says what it said before about every other end", async () => {
+    state.requests[0].status = "declined";
+    const r = await accept();
+    assert.equal(r.status, 400);
+    assert.doesNotMatch(JSON.stringify(r.body), /no_longer_available/);
   });
 });

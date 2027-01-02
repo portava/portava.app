@@ -28,6 +28,7 @@ import {
   describeCautions,
   describeLandsideBadge,
   describeVerdict,
+  describeTier,
   type LandsideBadgeGate,
   type LeaveVerdict,
 } from '../layoverVerdictFacts.ts';
@@ -68,10 +69,11 @@ test('every verdict has a label, a badge and a tone — and exactly one of them 
     assert.equal(describeVerdict(v), VERDICT_COPY[v], v);
   }
   // The labels `CanILeaveCard` has always shown, pinned: this file took the
-  // table over from the card and must not have reworded it on the way.
+  // table over from the card and must not have reworded it on the way. One word
+  // is a later choice: "airside" is said as what it means, "in the airport".
   assert.equal(VERDICT_COPY.yes.label, 'Yes — you have time');
   assert.equal(VERDICT_COPY.tight.label, 'Tight — stay close');
-  assert.equal(VERDICT_COPY.no.label, 'No — stay airside');
+  assert.equal(VERDICT_COPY.no.label, 'No — stay in the airport');
   assert.equal(VERDICT_COPY.entry_unverified.label, 'Time is fine — entry unconfirmed');
   assert.equal(VERDICT_COPY.stay_airside.label, 'Staying in — good call');
 });
@@ -83,6 +85,24 @@ test('a verdict this build has never been taught is cautionary — never green, 
     assert.equal(got.tone, 'caution', String(v));
     assert.ok(got.label.length > 0, String(v));
   }
+});
+
+test('the header sends a traveller out only where the verdict does', () => {
+  const words = { label: 'Quick City', blurb: 'You can make one focused trip out — pick something close.' };
+  for (const tier of ['quick_city', 'half_day', 'overnight', 'some_future_tier']) {
+    assert.deepEqual(describeTier(tier, words, 'yes'), { ...words, held: false }, tier);
+    for (const verdict of SWEPT_VERDICTS) {
+      if (verdict === 'yes' || (verdict === 'tight' && tier === 'quick_city')) continue;
+      const got = describeTier(tier, words, verdict);
+      assert.equal(got.held, true, `${tier} ${String(verdict)}`);
+      assert.equal(got.label, describeVerdict(verdict).badge, `${tier} ${String(verdict)}`);
+      assert.doesNotMatch(got.blurb, /You can make/, `${tier} ${String(verdict)}`);
+    }
+  }
+  assert.equal(describeTier('quick_city', words, 'tight').held, false);
+  assert.match(describeTier('quick_city', words, 'no').blurb, /you should stay in/);
+  // A tier that keeps the traveller inside is never softened by the verdict.
+  for (const tier of ['too_short', 'airport_only']) assert.equal(describeTier(tier, words, 'yes').held, false, tier);
 });
 
 test('EXHAUSTIVE: the badge is green ONLY for the verdict `yes`, whatever state or gate arrives with it', () => {

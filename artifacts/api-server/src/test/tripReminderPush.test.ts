@@ -138,7 +138,7 @@ function baseState(tripId: string): FakeState {
       id: tripId, title: "Lisbon Adventure", owner_id: OWNER_ID, status: "upcoming",
       reminder_retry_count: 0, start_date: defaultStartDate,
     }],
-    tripMembers: [{ trip_id: tripId, user_id: MEMBER_ID, role: "member" }],
+    tripMembers: [{ trip_id: tripId, user_id: MEMBER_ID, role: "member", status: "accepted" }],
     profiles: [
       { id: OWNER_ID,  expo_push_token: OWNER_TOKEN },
       { id: MEMBER_ID, expo_push_token: MEMBER_TOKEN },
@@ -164,6 +164,15 @@ describe("TripReminderScheduler push", () => {
     assert.equal((svc.__inserted["push_retry_queue"] ?? []).length, 0);
   });
 
+  it("does not remind who holds only the record of the trip's earlier dates", async () => {
+    const state = baseState("trip-record");
+    Object.assign(state.tripMembers![0], { permissions: { access: "retained_record_only" } });
+    _setTestServiceClient(makeFakeClient(state));
+    await runOnce();
+
+    assert.deepEqual(pushCalls.flat().map((m: any) => m.to), [OWNER_TOKEN]);
+  });
+
   it("enqueues one retry row per recipient when Expo is temporarily down", async () => {
     _setTestFetch((async () => ({ ok: false, status: 503, json: async () => ({}) })) as any);
     const svc = makeFakeClient(baseState("trip-503"));
@@ -172,7 +181,7 @@ describe("TripReminderScheduler push", () => {
 
     const rows = svc.__inserted["push_retry_queue"] ?? [];
     assert.equal(rows.length, 2, "one retry-queue row per recipient");
-    const byUser = new Map(rows.map((r: any) => [r.user_id, r]));
+    const byUser = new Map<string, { tokens: string[] }>(rows.map((r: { user_id: string; tokens: string[] }) => [r.user_id, r] as const));
     assert.deepEqual(byUser.get(OWNER_ID)?.tokens, [OWNER_TOKEN]);
     assert.deepEqual(byUser.get(MEMBER_ID)?.tokens, [MEMBER_TOKEN]);
     for (const row of rows) {

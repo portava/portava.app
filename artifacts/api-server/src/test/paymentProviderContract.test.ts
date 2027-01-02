@@ -2,7 +2,7 @@
  * PAY-T03 — the provider-agnostic payment contract (services/payments/
  * PaymentProvider.ts) and the tax-provider interface (TaxProvider.ts).
  *
- *   PC1  the no-money provider: all thirteen operations answer
+ *   PC1  the no-money provider: all fourteen operations answer
  *        `unavailable / payments_disabled`, reach no network primitive, and
  *        report no capability and no market
  *   PC2  create-intent validation: amounts are integer minor units with an ISO
@@ -30,6 +30,9 @@
  *   PC11 a tax computation is attested by the provider that issued it
  *   PC12 a refund of a stated amount is checked against the intent (bound,
  *        state, granularity), by the guard, before the adapter
+ *   PC13 a dispute is read by its charge and its reference, and only a whole
+ *        reading passes the guard; a fee goes back without a refund only when
+ *        the request says it is for a lost dispute
  *
  * Pure: no env is read except the objects passed in, and no I/O.
  * Run: node --import tsx/esm --test src/test/paymentProviderContract.test.ts
@@ -51,6 +54,7 @@ import {
   PAYMENT_PROVIDER_OPERATIONS,
   guardPaymentProvider,
   isChargeableAmount,
+  isDisputeReading,
   isMinorUnits,
   isMoney,
   isPayoutSnapshot,
@@ -68,6 +72,7 @@ import {
   validateConfirmPaymentIntent,
   validateCreatePaymentIntent,
   validateCreateRecipient,
+  validateFeeReturnAgainstIntent,
   validateRecipientOnboardingLink,
   validateRefundAgainstIntent,
   validateRefundPayment,
@@ -75,6 +80,7 @@ import {
   validateReverseOrHoldPayout,
   validateWebhookDelivery,
   type CreatePaymentIntentRequest,
+  type DisputeReading,
   type MarketSupport,
   type PaymentProvider,
   type PaymentProviderCapabilities,
@@ -105,10 +111,10 @@ before(() => {
 after(() => { for (const [o, k, v] of saved.reverse()) o[k] = v; });
 
 describe("PC1 — the no-money provider", () => {
-  it("all thirteen operations answer unavailable / payments_disabled and reach no network primitive", async () => {
+  it("all fourteen operations answer unavailable / payments_disabled and reach no network primitive", async () => {
     reached.length = 0;
     const results = await callEveryOperation(NONE_PAYMENT_PROVIDER);
-    assert.equal(results.length, 13);
+    assert.equal(results.length, 14);
     assert.deepEqual(results.map(([op]) => op), [...PAYMENT_PROVIDER_OPERATIONS]);
     for (const [op, r] of results) assert.deepEqual([r.provider, ...tag(r)], ["none", "unavailable", "payments_disabled"], op);
     assert.deepEqual(reached, [], "the no-money provider touched the network");
@@ -414,6 +420,7 @@ describe("PC6 — nothing is thrown, and nothing malformed passes", () => {
       cancelPaymentIntent: { idempotencyKey: "", intent: { intentRef: "pi_1", chargeModel: "direct", recipientRef: "acct_1" }, reason: "abandoned" },
       getPaymentIntent: {},
       refundPayment: { idempotencyKey: "k", intent: { intentRef: "pi_1", chargeModel: "direct", recipientRef: "acct_1" }, amountMinor: "full", reason: "duplicate", refundPlatformFee: true },
+      returnPlatformFee: { idempotencyKey: "k", intent: { intentRef: "pi_1", chargeModel: "direct", recipientRef: "acct_1" }, totalReturnedMinor: -1 },
       createRecipient: { idempotencyKey: "k", profileId: "p", country: "usa", entityType: "individual", settlementCurrency: "USD", returnUrl: "a://b", refreshUrl: "a://c" },
       createRecipientOnboardingLink: { recipientRef: "acct_1", returnUrl: "a://b", refreshUrl: "a://c" },
       validateRecipient: "",
@@ -426,7 +433,7 @@ describe("PC6 — nothing is thrown, and nothing malformed passes", () => {
     assert.deepEqual(adapter.reached, [], "a request the shared validators refuse must not reach the adapter");
 
     for (const [op, r] of await callEveryOperation(guarded)) assert.equal(r.status, "ok", `${op}: ${JSON.stringify(r).slice(0, 160)}`);
-    // Thirteen operations, plus the read of the intent the guard makes before a capture.
+    // Fourteen operations, plus the read of the intent the guard makes before a capture.
     assert.deepEqual([...adapter.reached].sort(), [...PAYMENT_PROVIDER_OPERATIONS, "getPaymentIntent"].sort());
     const throwingPrecheck = guardPaymentProvider(adapter.provider, () => { throw new Error("precheck bug"); });
     adapter.reached.length = 0;
@@ -756,5 +763,83 @@ describe("PC12 — a refund of a stated amount is checked against the intent it 
     adapter.reached.length = 0;
     assert.equal((await guarded.refundPayment(refund("full"))).status, "ok");
     assert.deepEqual(adapter.reached, ["refundPayment"], "a full refund is not held up by a read");
+  });
+});
+
+describe("PC13 — reading a dispute, and the fee given back for a lost one", () => {
+  const AT = "2026-12-18T10:00:00.000Z";
+  const intent = { intentRef: "pi_1", chargeModel: "direct" as const, recipientRef: "acct_1" };
+  const req = { intent, disputeRef: "dp_1" };
+  const reading: DisputeReading = {
+    dispute: { disputeRef: "dp_1", intentRef: "pi_1", recipientRef: "acct_1", state: "lost", amount: { amountMinor: 3000, currency: "USD" }, reasonCode: "fraudulent", livemode: false, updatedAt: AT },
+    intent: sampleIntent({ state: "succeeded", amountCapturableMinor: 0, amountCapturedMinor: 11_000, platformFeeCollectedMinor: 2000 }),
+    requestIds: ["req_1"], checkedAt: AT,
+  };
+  const ok = (value: unknown) => ({ status: "ok", provider: "stripe", value });
+  /** The guard over an adapter that answers a dispute with `answer`. */
+  const reads = (answer: (r: unknown) => unknown, precheck: Parameters<typeof guardPaymentProvider>[1] = () => null) =>
+    guardPaymentProvider({ ...conformingAdapter().provider, findDispute: async (r: unknown) => answer(r) } as unknown as PaymentProvider, precheck).findDispute!;
+
+  it("a whole reading passes as it is; one with a part missing or of the wrong kind is not a reading", async () => {
+    assert.equal(isDisputeReading(reading), true);
+    assert.equal((await reads(() => ok(reading))(req) as { value: unknown }).value, reading);
+    const { dispute } = reading;
+    const broken: Array<[string, unknown]> = [
+      ["undefined", undefined], ["null", null], ["a string", "lost"], ["a list", [reading]], ["only the dispute", dispute],
+      ...(["dispute", "intent", "requestIds", "checkedAt"] as const).map((k): [string, unknown] => [`no ${k}`, { ...reading, [k]: undefined }]),
+      ...(["disputeRef", "intentRef", "state", "amount", "livemode", "updatedAt"] as const).map((k): [string, unknown] => [`no dispute ${k}`, { ...reading, dispute: { ...dispute, [k]: undefined } }]),
+      ["a state nobody knows", { ...reading, dispute: { ...dispute, state: "prevented" } }],
+      ["a negative amount", { ...reading, dispute: { ...dispute, amount: { amountMinor: -1, currency: "USD" } } }],
+      ["part of a cent", { ...reading, dispute: { ...dispute, amount: { amountMinor: 10.5, currency: "USD" } } }],
+      ["a currency in lower case", { ...reading, dispute: { ...dispute, amount: { amountMinor: 10, currency: "usd" } } }],
+      ["no refunded total", { ...reading, intent: { ...reading.intent, amountRefundedMinor: undefined } }],
+      ["an empty request id", { ...reading, requestIds: [""] }],
+      ["a time that is not one", { ...reading, checkedAt: "just now" }],
+    ];
+    for (const [what, value] of broken) {
+      assert.equal(isDisputeReading(value), false, what);
+      assert.deepEqual([what, ...tag(await reads(() => ok(value))(req))], [what, "failed", "provider_error"]);
+    }
+  });
+
+  it("a reading whose charge does not say what fee was taken or given back is not a reading: the shares of a loss depend on both", () => {
+    const passed = (["platformFeeCollectedMinor", "platformFeeRefundedMinor"] as const).filter((k) => isDisputeReading({ ...reading, intent: { ...reading.intent, [k]: undefined } }));
+    assert.deepEqual(passed, []);
+  });
+
+  it("the guard asks for a dispute by its charge and reference, lets only a refusal or a reading through, and repeats nothing that was thrown", async () => {
+    let asked = 0;
+    const counted = reads(() => { asked++; return ok(reading); });
+    for (const bad of [undefined, null, {}, { intent }, { intent, disputeRef: "" }, { intent, disputeRef: "  " }, { intent, disputeRef: 7 }, { intent: { intentRef: "pi_1" }, disputeRef: "dp_1" }, { intent: null, disputeRef: "dp_1" }]) {
+      assert.deepEqual(tag(await counted(bad as never)), ["failed", "invalid_request"], JSON.stringify(bad));
+    }
+    const stopped = reads(() => { asked++; return ok(reading); }, () => ({ status: "unavailable", provider: "stripe", reason: "live_key_not_allowed", detail: "no", retriable: false }));
+    assert.deepEqual(tag(await stopped(req)), ["unavailable", "live_key_not_allowed"]);
+    assert.equal(asked, 0, "none of these reached the adapter");
+
+    const refusal = { status: "failed", provider: "stripe", reason: "not_found", detail: "no such dispute", retriable: false };
+    assert.equal(await reads(() => refusal)(req), refusal);
+    for (const answer of [undefined, null, reading, { status: "lost" }, { ...refusal, reason: "because" }, { ...refusal, retriable: undefined }, { status: "ok", provider: "stripe" },
+      { status: "declined", provider: "stripe", reason: "card_declined", detail: "x", value: null },
+      { status: "requires_action", provider: "stripe", reason: "payer_authentication_required", detail: "x", action: { kind: "payer_authentication" }, value: reading }]) {
+      assert.deepEqual(tag(await reads(() => answer)(req)), ["failed", "provider_error"], JSON.stringify(answer)?.slice(0, 80));
+    }
+    const thrown = await reads(() => { throw new Error("no such dispute for cardholder@example.invalid"); })(req);
+    assert.deepEqual(tag(thrown), ["failed", "provider_error"]);
+    assert.ok(!JSON.stringify(thrown).includes("cardholder"));
+  });
+
+  it("without a refund the fee goes back only for a lost dispute, and never more of it than was taken", () => {
+    const give = (totalReturnedMinor: number, lostDispute?: unknown) => ({ idempotencyKey: "k", intent, totalReturnedMinor, ...(lostDispute !== undefined && { lostDispute }) }) as Parameters<typeof validateFeeReturnAgainstIntent>[2];
+    const charge = { amountRefundedMinor: 0, platformFeeCollectedMinor: 800 };
+    for (const said of [undefined, false, null, "true", 1, {}]) assert.equal(validateFeeReturnAgainstIntent("p", charge, give(800, said))?.reason, "illegal_state", String(said));
+    assert.equal(validateFeeReturnAgainstIntent("p", charge, give(800, true)), null);
+    assert.equal(validateFeeReturnAgainstIntent("p", charge, give(801, true))?.reason, "amount_exceeds_refundable");
+    const refunded = { ...charge, amountRefundedMinor: 1 };
+    for (const said of [undefined, true]) {
+      assert.equal(validateFeeReturnAgainstIntent("p", refunded, give(800, said)), null, "beside a refund it needs no lost dispute");
+      assert.equal(validateFeeReturnAgainstIntent("p", refunded, give(801, said))?.reason, "amount_exceeds_refundable");
+    }
+    assert.equal(validateFeeReturnAgainstIntent("p", { amountRefundedMinor: 0, platformFeeCollectedMinor: 0 }, give(1, true))?.reason, "amount_exceeds_refundable", "no fee was taken");
   });
 });

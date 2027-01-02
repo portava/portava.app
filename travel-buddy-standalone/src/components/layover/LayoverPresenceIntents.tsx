@@ -15,8 +15,8 @@
  * traveller's selection on screen and says it did not save.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { brand } from '../../theme/brand.ts'; import { lay, press } from './layoverKit.tsx'; import { webState } from '../../lib/spokenOnWeb.ts';
 import {
   PRESENCE_INTENT_KEYS,
   PRESENCE_INTENT_MIN_K,
@@ -84,14 +84,14 @@ export function LayoverPresenceIntents({ sessionId, canEdit }: Props) {
     }
   }, [picked, sessionId, load]);
 
-  if (!read) return <ActivityIndicator size="small" color={color.mute} testID="layover-intents-loading" />;
+  if (!read) return <ActivityIndicator size="small" color={brand.ink} testID="layover-intents-loading" />;
   if (read.ok && !read.available) return null;
   if (!read.ok) {
     return (
-      <View style={styles.box} testID="layover-intents-unavailable">
-        <Text style={styles.body}>{read.message}</Text>
-        <Pressable onPress={() => void load()} accessibilityRole="button" testID="layover-intents-retry">
-          <Text style={styles.link}>Try again</Text>
+      <View style={lay.panel} testID="layover-intents-unavailable">
+        <Text style={lay.body}>{read.message}</Text>
+        <Pressable onPress={() => void load()} accessibilityRole="button" testID="layover-intents-retry" style={press(lay.second, lay.start)}>
+          <Text style={lay.secondText}>Try again</Text>
         </Pressable>
       </View>
     );
@@ -102,54 +102,37 @@ export function LayoverPresenceIntents({ sessionId, canEdit }: Props) {
   const dirty = saved !== picked.join(',');
 
   return (
-    <View style={styles.box} testID="layover-intents">
-      <Text style={styles.head}>What are you open to?</Text>
-      <Text style={styles.hint}>Others here see only how many people are open to each — never who.</Text>
+    <View style={lay.panel} testID="layover-intents">
+      <Text style={lay.title}>What are you open to?</Text>
+      <Text style={lay.quiet}>Others here see only how many people are open to each, never who.</Text>
       {canEdit ? (
-        <View style={styles.chipRow}>
+        <View style={lay.row}>
           {PRESENCE_INTENT_KEYS.map((k) => {
             const on = picked.includes(k);
             return (
               <Pressable
                 key={k}
-                style={[styles.chip, on && styles.chipOn]}
+                style={press(lay.chip, on && lay.chipOn)}
                 onPress={() => setPicked((cur) => (on ? cur.filter((x) => x !== k) : PRESENCE_INTENT_KEYS.filter((x) => x === k || cur.includes(x))))}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: on }}
+                accessibilityState={{ checked: on }} {...webState({ checked: on }, 'checkbox')}
                 testID={`layover-intent-${k}`}
               >
-                <Text style={[styles.chipText, on && styles.chipTextOn]}>{LABEL[k]}</Text>
+                <Text style={[lay.chipText, on && lay.chipTextOn]}>{LABEL[k]}</Text>
               </Pressable>
             );
           })}
         </View>
       ) : null}
       {canEdit && dirty ? (
-        <Pressable style={[styles.btn, busy && styles.btnBusy]} onPress={() => void save()} disabled={busy} accessibilityRole="button" testID="layover-intents-save">
-          <Text style={styles.btnText}>{busy ? 'Saving…' : picked.length === 0 ? 'Stop sharing what I’m open to' : 'Share what I’m open to'}</Text>
+        <Pressable style={press(lay.button, busy && lay.off)} onPress={() => void save()} disabled={busy} accessibilityRole="button" testID="layover-intents-save">
+          <Text style={lay.buttonText}>{busy ? 'Saving…' : picked.length === 0 ? 'Stop sharing what I’m open to' : 'Share what I’m open to'}</Text>
         </Pressable>
       ) : null}
-      {notice ? <Text style={styles.notice} testID="layover-intents-notice">{notice}</Text> : null}
-      <Text style={styles.body} testID="layover-intents-others">
+      {notice ? <Text style={lay.warn} testID="layover-intents-notice">{notice}</Text> : null}
+      <Text style={lay.body} testID="layover-intents-others">
         {others ?? othersFallback(read)}
       </Text>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  box:        { marginTop: space.sm, gap: space.xs, backgroundColor: color.paper, borderRadius: radius.md, padding: space.md },
-  head:       { ...t.bodyStrong, color: color.ink },
-  body:       { ...t.small, color: color.ink },
-  hint:       { ...t.stamp, color: color.faint },
-  link:       { ...t.small, color: color.signal },
-  notice:     { ...t.small, color: color.warn },
-  chipRow:    { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip:       { paddingHorizontal: space.sm, paddingVertical: 6, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze },
-  chipOn:     { backgroundColor: color.deep, borderColor: color.deep },
-  chipText:   { ...t.small, color: color.ink },
-  chipTextOn: { color: color.paper },
-  btn:        { alignItems: 'center', justifyContent: 'center', paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: color.deep },
-  btnBusy:    { opacity: 0.5 },
-  btnText:    { ...t.bodyStrong, color: color.paper },
-});

@@ -5,7 +5,7 @@
  *   "Local notifications are scheduled on the phone at the certified 'return
  *    soon' / 'return now' times and rescheduled when the deadline moves
  *    materially. Nothing goes server-side. Notification permission is the
- *    user's choice, and a denied permission is shown honestly."
+ *    user's choice, and a denied permission is shown honestly." (The owner changed the third sentence: see the end of this file.)
  *
  * ── WHAT WAS MISSING ─────────────────────────────────────────────────────────
  * The only notification the layover surface ever sent was the traveller's own
@@ -48,7 +48,7 @@
  *     end of the layover — can cancel what an earlier mount scheduled;
  *   - a schedule the device refused is `unavailable`, never "on".
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import type { LayoverOverview, LayoverOverviewRead } from '../../services/layover.ts'; import { airportHourWords } from './layoverFormat.ts';
 import {
   cancelScheduledNotification,
   getPermissionsAsync,
@@ -77,7 +77,7 @@ export type ReturnAlertRung = 'RETURN_SOON' | 'RETURN_NOW';
  * this client cannot read must fall back, not crash or go quiet.
  */
 export interface ReturnAlertPolicyWire {
-  materialDriftMinutes?: unknown;
+  materialDriftMinutes?: unknown; serverSends?: unknown;
   rungs?: Partial<Record<ReturnAlertRung, { level?: unknown; priority?: unknown } | null>> | null;
 }
 
@@ -204,7 +204,8 @@ export function planReturnAlerts(input: {
   // a notification on a traveller's phone that no certified record produced.
   if (!Number.isFinite(deadlineMs)) return plan;
   const where = input.airportCode ? input.airportCode : 'the airport';
-  const by = input.hardReturnLocal ? ` by ${input.hardReturnLocal}` : '';
+  const hour = input.hardReturnLocal && airportHourWords(input.hardReturnLocal);
+  const by = hour ? ` by ${hour}` : '';
   const soonMs = deadlineMs - RETURN_SOON_LEAD_MIN * 60_000;
   if (soonMs > input.nowMs) {
     plan.alerts.push({
@@ -221,7 +222,7 @@ export function planReturnAlerts(input: {
       loudness: alertLoudness('RETURN_NOW', input.policy),
       at: new Date(deadlineMs).toISOString(),
       title: `Head back to ${where} now`,
-      body: `It is your return time${by ? ` (${input.hardReturnLocal})` : ''}. Go to the airport now to make your flight.`,
+      body: `It is your return time${hour ? ` (${hour})` : ''}. Go to the airport now to make your flight.`,
     });
   }
   return plan;
@@ -247,7 +248,7 @@ export interface ReturnAlertDeps {
   getPermissions(): Promise<{ granted?: boolean; status?: string; canAskAgain?: boolean }>;
   schedule(
     at: Date,
-    content: { title: string; body: string; data: Record<string, unknown> },
+    content: { /** The name the alert gets on the phone (`returnAlertId`). */ identifier: string; title: string; body: string; data: Record<string, unknown> },
     delivery?: LocalNotificationDelivery,
   ): Promise<string | null>;
   /** Create the `layover_return` channel; TRUE when an alert may name it. Absent = not available. */
@@ -269,7 +270,7 @@ export interface ReturnAlertDeps {
 export const defaultReturnAlertDeps: ReturnAlertDeps = {
   getPermissions: () => getPermissionsAsync(),
   schedule: (at, content, delivery) => (delivery ? scheduleLocalNotificationAt(at, content, delivery) : scheduleLocalNotificationAt(at, content)),
-  ensureUrgentChannel: () => setNotificationChannelAsync(LAYOVER_RETURN_CHANNEL_ID, { ...LAYOVER_RETURN_CHANNEL, vibrationPattern: [...LAYOVER_RETURN_CHANNEL.vibrationPattern] }),
+  ensureUrgentChannel: () => ensureReturnAlertChannel(),
   timeSensitiveAvailable: () => iosTimeSensitiveAvailable(),
   scheduledIds: () => getScheduledNotificationIds(),
   cancel: (id) => cancelScheduledNotification(id),
@@ -301,19 +302,21 @@ async function readStored(deps: ReturnAlertDeps, sessionId: string): Promise<Sto
  */
 export const RETURN_ALERT_LIVE_STATUSES: ReadonlySet<string> = new Set(['active', 'returning']);
 
-/** Cancel every alert this module stored for the session, and forget them. */
-export async function cancelReturnAlerts(sessionId: string, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<void> {
+async function cancelNow(sessionId: string, deps: ReturnAlertDeps): Promise<void> {
   const stored = await readStored(deps, sessionId);
   if (stored) for (const id of stored.ids) await deps.cancel(id);
   try { await deps.remove(returnAlertsKey(sessionId)); } catch { /* nothing stored */ }
 }
 
-export async function syncReturnAlerts(
+/** `syncReturnAlerts` (at the end of this file) in its turn, with what the server has not said yet. */
+async function syncNow(
   plan: ReturnAlertPlan,
-  deps: ReturnAlertDeps = defaultReturnAlertDeps,
+  deps: ReturnAlertDeps,
 ): Promise<ReturnAlertStatus> {
   let perms: { granted?: boolean; status?: string };
   try { perms = await deps.getPermissions(); } catch { perms = {}; }
+  // Nothing could be read: this phone has no way to warn, and a control that asks for permission would do nothing.
+  if (perms.granted === undefined && perms.status === undefined) return { state: 'unavailable' };
   if (perms.granted !== true) {
     // Never prompt from here. "denied" is the traveller's (or the OS's) answer;
     // anything else means nobody has asked, and the screen asks behind a tap.
@@ -322,7 +325,7 @@ export async function syncReturnAlerts(
 
   const stored = await readStored(deps, plan.sessionId);
   if (plan.alerts.length === 0) {
-    await cancelReturnAlerts(plan.sessionId, deps);
+    await cancelNow(plan.sessionId, deps);
     return { state: 'nothing_to_schedule' };
   }
 
@@ -353,9 +356,9 @@ export async function syncReturnAlerts(
   const ids: string[] = [];
   for (const a of plan.alerts) {
     const content = {
-      title: a.title,
+      identifier: returnAlertId(plan.sessionId, a.rung), title: a.title,
       body: a.body,
-      data: { url: `/layover/${plan.sessionId}`, rung: a.rung },
+      data: { actionUrl: `/layover/${plan.sessionId}`, url: `/layover/${plan.sessionId}`, rung: a.rung },
     };
     const delivery = alertDelivery(a.loudness, { channelReady, timeSensitive });
     const id = Object.keys(delivery).length > 0
@@ -406,18 +409,18 @@ async function stillHeldByOs(deps: ReturnAlertDeps, stored: StoredAlerts): Promi
   return stored.ids.every((id) => held!.has(id));
 }
 
-/** The sentence the dashboard shows for a status. Never claims "on" without a schedule. */
-export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso: string) => string): string | null {
+/** The sentence the dashboard shows for a status. Never claims "on" without a schedule. `serverToo`: the server sends them and has this phone's address. */
+export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso: string) => string, serverToo = false): string | null {
   if (!status) return null;
   switch (status.state) {
     case 'scheduled': {
       const soon = status.alerts.find((a) => a.rung === 'RETURN_SOON');
       const now = status.alerts.find((a) => a.rung === 'RETURN_NOW');
       const parts = [soon ? `${fmt(soon.at)} (head back soon)` : null, now ? `${fmt(now.at)} (head back now)` : null].filter(Boolean);
-      return `Return alerts on: ${parts.join(' and ')}.`;
+      return `Return alerts on: ${parts.join(' and ')}.${serverToo ? ' Rumazi sends them, and this phone also keeps them for when it is offline, so you may hear one twice.' : ''}`;
     }
     case 'permission_denied':
-      return 'Return alerts are off: notifications are not allowed for Portava. Turn them on in Settings to be warned when it is time to head back.';
+      return 'Return alerts are off: notifications are not allowed for Rumazi. Turn them on in Settings to be warned when it is time to head back.';
     case 'permission_not_asked':
       return 'Return alerts are off. Turn them on to be warned when it is time to head back.';
     case 'unavailable':
@@ -425,4 +428,134 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
     case 'nothing_to_schedule':
       return null;
   }
+}
+
+/** True when it is known that this phone will not warn. The page must then not say that a reminder is set. */
+export function phoneCannotWarn(status: ReturnAlertStatus | null): boolean {
+  return status !== null && (status.state === 'permission_denied' || status.state === 'permission_not_asked' || status.state === 'unavailable');
+}
+
+// ── By what the alerts are set ───────────────────────────────────────────────
+
+/**
+ * What this phone should hold for a layover, by the server's overview of it: the one rule, for the layover's own page and
+ * for whoever changes the layover from somewhere else. Null: it is over or the traveler is back at the airport, and its alerts are cancelled. Undefined: the
+ * overview has no return time, so nothing was decided and nothing was touched. It never asks for permission.
+ */
+export async function setReturnAlertsBy(
+  sessionId: string, overview: Pick<LayoverOverview, 'session' | 'airport' | 'offlineBundle' | 'localTimes' | 'returnAlertPolicy' | 'reentry'>, deps: ReturnAlertDeps = defaultReturnAlertDeps,
+): Promise<ReturnAlertStatus | null | undefined> {
+  // An ended layover has no deadline to warn about, though its overview still serves the old bundle.
+  if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {
+    await cancelReturnAlerts(sessionId, deps);
+    return null;
+  } if (overview.reentry?.state === 'reentered') { await cancelReturnAlerts(sessionId, deps); return null; } // back at the airport by their own report: nobody to call back
+  const hardReturnTime = overview.offlineBundle?.returnDeadline?.hardReturnTime ?? null;
+  if (!hardReturnTime) return undefined;
+  return syncReturnAlerts(planReturnAlerts({
+    sessionId, hardReturnTime,
+    hardReturnLocal: overview.localTimes?.hardReturnLocal ?? null,
+    airportCode: overview.airport.iataCode ?? null,
+    nowMs: Date.now(), policy: overview.returnAlertPolicy ?? null,
+  }), deps);
+}
+
+/**
+ * These layovers may have other times than when their page was last open. Where this phone holds alerts for one, they are
+ * set again by what `read`, the overview's own read, says of it now. False: that could not be done for one of them, and it may still hold the old ones.
+ */
+export async function renewReturnAlerts(sessionIds: readonly string[], read: (sessionId: string) => Promise<LayoverOverviewRead>, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<boolean> {
+  let all = true;
+  for (const id of new Set(sessionIds)) {
+    if (!await readStored(deps, id)) continue;
+    const status = await read(id).then((r) => (r.ok ? setReturnAlertsBy(id, r.overview, deps) : undefined)).catch(() => undefined);
+    if (status === undefined || status?.state === 'unavailable') all = false;
+  }
+  return all;
+}
+
+// ── The server sends them too (owner decision of 27 December 2026, roadmap line 342) ──
+//
+// When the overview's `returnAlertPolicy` says `serverSends`, the server pushes the same two reminders, with the same
+// words, up to two minutes before their instant. The alerts here stay as the backup for a phone without a connection.
+// When this app learns that the server's reminder has arrived, it takes its own alert of that rung back and does not set
+// it again unless the return time moves later by the materiality threshold.
+// A person hears BOTH when the push comes while the app is not open: then nothing here runs. They are a minute or two
+// apart. Both have one name (`returnAlertId`), by which the phone shows the later in place of the earlier.
+
+/** Which of the server's reminders this phone has had: rung → the return time it was for. */
+export function arrivedRemindersKey(sessionId: string): string {
+  return `layover.returnRemindersArrived.v1:${sessionId}`;
+}
+
+/** The name of an alert on the phone. The server's push carries the same one (LayoverReturnEscalation.ts `returnReminderReplaceId`). */
+export function returnAlertId(sessionId: string, rung: ReturnAlertRung): string {
+  return `layover:${sessionId}:${rung}`;
+}
+/** The name of the page's own "Remind me" alert, which stands only where the two above could not be set. */ export const remindMeAlertId = (sessionId: string): string => `layover:${sessionId}:remind_me`;
+/** Android: the channel that the return alerts and the server's return pushes name. It must be there before the first push. */
+export function ensureReturnAlertChannel(): Promise<boolean> {
+  return setNotificationChannelAsync(LAYOVER_RETURN_CHANNEL_ID, { ...LAYOVER_RETURN_CHANNEL, vibrationPattern: [...LAYOVER_RETURN_CHANNEL.vibrationPattern] });
+}
+
+/** A reminder can arrive while the page is setting the alerts. One after the other, or each would undo what the other wrote. */
+let last: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const mine = last.then(work, work);
+  last = mine.catch(() => {});
+  return mine;
+}
+
+/** Hold these alerts and no others. What the server has said already is not set again. */
+export function syncReturnAlerts(plan: ReturnAlertPlan, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<ReturnAlertStatus> {
+  return inTurn(async () => {
+    const arrived = await readArrived(deps, plan.sessionId);
+    return syncNow({ ...plan, alerts: plan.alerts.filter((a) => !saidAlready(arrived[a.rung], plan.hardReturnTime, plan.materialDriftMin)) }, deps);
+  });
+}
+
+/** Nobody has to head back any more: cancel every alert this module stored for the session, and forget them, and the page's "Remind me". */
+export function cancelReturnAlerts(sessionId: string, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<void> {
+  return inTurn(async () => {
+    await cancelNow(sessionId, deps); await deps.cancel(remindMeAlertId(sessionId));
+    try { await deps.remove(arrivedRemindersKey(sessionId)); } catch { /* nothing stored */ }
+  });
+}
+
+async function readArrived(deps: ReturnAlertDeps, sessionId: string): Promise<Partial<Record<ReturnAlertRung, string>>> {
+  try {
+    const kept: unknown = JSON.parse((await deps.read(arrivedRemindersKey(sessionId))) ?? '{}');
+    return kept && typeof kept === 'object' ? kept as Partial<Record<ReturnAlertRung, string>> : {};
+  } catch { return {}; } // unreadable: the phone's own alert stays
+}
+
+/** The server's rule for its own reminders: said again only for a return time later by at least the threshold. */
+const saidAlready = (saidFor: unknown, hardReturnTime: string, driftMin: number): boolean =>
+  typeof saidFor === 'string' && Date.parse(hardReturnTime) - Date.parse(saidFor) < driftMin * 60_000;
+
+/**
+ * A notification has reached this phone. If it is the server's timed return reminder, the phone's own alert of the same
+ * rung is taken back, and it is remembered, so that the layover's page does not set it again. Anything else is left
+ * alone. An alert for a later return time than the reminder's stays.
+ */
+export async function serverReminderArrived(data: Record<string, unknown> | null | undefined, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<void> {
+  const said = data?.layoverReminder as { layoverId?: unknown; rung?: unknown; deadline?: unknown } | null | undefined;
+  if (!said || typeof said !== 'object' || typeof said.layoverId !== 'string' || typeof said.deadline !== 'string' || !Number.isFinite(Date.parse(said.deadline))) return;
+  if (said.rung !== 'RETURN_SOON' && said.rung !== 'RETURN_NOW') return;
+  const { layoverId, rung, deadline } = said as { layoverId: string; rung: ReturnAlertRung; deadline: string };
+  await inTurn(async () => {
+    try {
+      const arrived = await readArrived(deps, layoverId);
+      // One that lies among the phone's notifications is seen again and again, also after a newer one.
+      if (saidAlready(arrived[rung], deadline, 0) || arrived[rung] === deadline) return;
+      await deps.write(arrivedRemindersKey(layoverId), JSON.stringify({ ...arrived, [rung]: deadline }));
+      const stored = await readStored(deps, layoverId);
+      if (!stored || stored.ids.length !== stored.alerts.length || !saidAlready(deadline, stored.hardReturnTime, ALERT_MATERIAL_DRIFT_MIN)) return;
+      const mine = stored.alerts.findIndex((a) => a.rung === rung);
+      if (mine < 0) return;
+      await deps.cancel(stored.ids[mine]!);
+      const without = <T,>(list: T[]) => list.filter((_, i) => i !== mine);
+      await deps.write(returnAlertsKey(layoverId), JSON.stringify({ ...stored, ids: without(stored.ids), alerts: without(stored.alerts) }));
+    } catch { /* the phone's own alert then rings too */ }
+  });
 }

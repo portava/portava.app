@@ -51,7 +51,7 @@ export async function readCrewPresenceLayer(
   }
   try {
     const map = await getCrewMap(sc, tripId, viewerId);
-    const built = crewPresencePoints(map.members);
+    const built = crewPresencePoints(map.members); if (map.onlyTheRecord) return { layer: ok(built.points), reading: "not shown: this viewer has only the record of the trip, and where its crew is belongs to who is on it now" };
     for (const userId of built.refusedStale) {
       // §21.1 stale_presence_render_attempt_total, at the second place a stale
       // coordinate could have been drawn as current (census-trips TR399).

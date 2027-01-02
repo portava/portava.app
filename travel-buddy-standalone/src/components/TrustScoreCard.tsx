@@ -19,7 +19,7 @@ export function TrustScoreCard({ score, label = 'Trusted Traveler', onInfoPress 
     <View style={s.card}>
       <View style={s.headerRow}>
         <Text style={s.title}>TRUST SCORE</Text>
-        <Pressable onPress={onInfoPress} hitSlop={10} disabled={!onInfoPress}>
+        <Pressable accessibilityRole="button" accessibilityLabel="About the trust score" onPress={onInfoPress} hitSlop={10} disabled={!onInfoPress}>
           <Info size={12} color="rgba(250,249,246,0.35)" />
         </Pressable>
       </View>
@@ -56,7 +56,7 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
   },
   title: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 8,
     letterSpacing: 1.5,
     fontWeight: '700',
@@ -81,18 +81,18 @@ const s = StyleSheet.create({
     gap: 1,
   },
   scoreText: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
   },
   scoreNum: {
     fontSize: 22,
     fontWeight: '700',
     color: VERIFY_TEAL,
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
   },
   scoreDenom: {
     fontSize: 13,
     color: 'rgba(250,249,246,0.45)',
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
   },
   label: {
     fontSize: 11,

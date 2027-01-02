@@ -98,6 +98,7 @@ function makeDb(handler: (c: Call) => Answer) {
         is(c: string, v: unknown) { call.filters.push(["is", c, v]); return b; },
         gte(c: string, v: unknown) { call.filters.push(["gte", c, v]); return b; },
         lte(c: string, v: unknown) { call.filters.push(["lte", c, v]); return b; },
+        or(terms: string) { call.filters.push(["or", terms, null]); return b; },
         order() { return b; },
         limit() { return b; },
         maybeSingle: done,
@@ -466,9 +467,10 @@ describe("MD43 — the override rule, one definition for bytes and projection", 
         if (c.table === "shared_moment_memberships") {
           const ok = opts.member && eqOf(c, "user_id") === VIEWER && eqOf(c, "status") === "accepted"
             && (inOf(c, "moment_id") ?? []).includes(MOMENT);
-          return { data: ok ? [{ moment_id: MOMENT }] : [], error: null };
+          return { data: ok ? [{ moment_id: MOMENT, shared_moments: { status: "active", owner_id: OWNER } }] : [], error: null };
         }
         if (c.table === "trip_members") return { data: { user_id: VIEWER, role: "member", status: "accepted" }, error: null };
+        if (c.table === "blocks") return { data: [], error: null, count: 0 };
         return { data: null, error: null };
       }).client;
     const entity = { entityType: "post", entityId: POST };
@@ -821,5 +823,41 @@ describe("MD369 — POST /media/:id/attachments, over HTTP", () => {
     const badEntity = await call({ flag: true, assetOwner: OWNER, postAuthor: OWNER }, { ...BODY, entity_type: "story" });
     assert.equal(badEntity.status, 400);
     assert.equal(badAudience.writes.length + badEntity.writes.length, 0);
+  });
+});
+
+// ── A Moment that a moderator took down ──────────────────────────────────────
+
+describe("shared_moment: a Moment that was taken down is nobody's audience any more", () => {
+  /** The viewer is an accepted member of every Moment the post is in. */
+  const memberOf = (moments: Array<{ id: string; status: string; owner?: string }>, blocks: Array<{ blocker_id: string; blocked_id: string }> | null = []) => makeDb((c) => {
+    if (c.table === "blocks") return blocks ? { data: blocks, error: null, count: blocks.length } : { data: null, error: { code: "08006", message: "down" } };
+    if (c.table === "shared_moment_contributions") return { data: moments.map(({ id }) => ({ moment_id: id })), error: null };
+    if (c.table === "shared_moment_memberships") return { data: moments.filter(({ id }) => (inOf(c, "moment_id") ?? []).includes(id)).map(({ id, status, owner }) => ({ moment_id: id, shared_moments: { status, owner_id: owner ?? OWNER } })), error: null };
+    return { data: null, error: null };
+  }).client;
+  const mayView = (moments: Array<{ id: string; status: string }>, entity = { entityType: "post", entityId: POST }) => mayViewUnderOverride(memberOf(moments), VIEWER, OWNER, "shared_moment", { entity });
+  const other = "66666666-6666-4666-8666-666666666666";
+
+  it("neither for a post in it nor for what is attached to it", async () => {
+    assert.equal(await mayView([{ id: MOMENT, status: "removed" }]), false);
+    assert.equal(await mayView([{ id: MOMENT, status: "removed" }], { entityType: "shared_moment", entityId: MOMENT }), false);
+    for (const status of ["active", "archived"]) assert.equal(await mayView([{ id: MOMENT, status }]), true, `CONTROL: ${status}`);
+  });
+
+  it("another Moment with the same post still is", async () => {
+    for (const moments of [[{ id: MOMENT, status: "removed" }, { id: other, status: "active" }], [{ id: other, status: "active" }, { id: MOMENT, status: "removed" }]]) assert.equal(await mayView(moments), true);
+  });
+
+  it("nor is one whose owner and the viewer are in a block, or whose block list cannot be read", async () => {
+    const HOST = "77777777-7777-4777-8777-777777777777", post = { entityType: "post", entityId: POST };
+    const view = (moments: Parameters<typeof memberOf>[0], blocks: Parameters<typeof memberOf>[1]) => mayViewUnderOverride(memberOf(moments, blocks), VIEWER, OWNER, "shared_moment", { entity: post });
+    const hosted = [{ id: MOMENT, status: "active", owner: HOST }];
+    assert.equal(await view(hosted, []), true, "CONTROL: no block");
+    for (const row of [{ blocker_id: HOST, blocked_id: VIEWER }, { blocker_id: VIEWER, blocked_id: HOST }]) {
+      assert.equal(await view(hosted, [row]), false);
+      assert.equal(await view([...hosted, { id: other, status: "active" }], [row]), true, "another Moment with the same post");
+    }
+    assert.equal(await view(hosted, null), false);
   });
 });

@@ -80,7 +80,7 @@
  *     do follow membership and columns, on the database it is applied to.
  */
 
-import type { MigrationText } from "./clientTableAclDecisions.js";
+import type { MigrationText } from "./clientTableAclDecisions.js"; import { CLOSED_BY_4399 } from "./clientGrantsClosedBy4399.js";
 import { blankSqlComments, CHAIN_START_PREFIX, expandForeachLiteralLoops, SQL_STATEMENT_LEAD } from "./liveVsCanonicalCore.js";
 
 export interface ServerOnlyTable {
@@ -142,6 +142,8 @@ export const SERVER_ONLY_TABLES: readonly ServerOnlyTable[] = [
   { table: "memory_import_batches", closedBy: "3992_memory_import_batches.sql", why: "Private owner-selected backfill progress is returned only through the service-only ownership and feature-gated API." },
   { table: "memory_import_batch_items", closedBy: "3992_memory_import_batches.sql", why: "Private source associations and command identity may only be changed by the validated transactional importer or source-erasure triggers." },
   { table: "memory_resurfacing_policy_heads", closedBy: "3993_owner_resurfacing_policy.sql", why: "Private owner-policy serialization state is only accessed by the authenticated service command boundary; no client may independently write or inspect its sequence." }, { table: "layover_crew_location_grants", closedBy: "3996_layover_crew_location_grants.sql", why: "Precise or venue-cell crew location shares, session-scoped and auto-expiring; only the authenticated layover route may read or write them through the service client. Migration is not applied by this change (wave 4, 2026-10-17)." }, { table: "layover_crew_location_controls", closedBy: "3996_layover_crew_location_grants.sql", why: "The per-member precise-sharing switch; server-only so a client cannot turn precise sharing on for another member. Migration is not applied by this change (wave 4, 2026-10-17)." }, { table: "memory_visibility_policies", closedBy: "3997_memory_visibility_policies_and_shared_experiences.sql", why: "Per-owner audience location-precision ceilings; owner-only route, every non-owner reader applies them server-side. Migration is not applied by this change (wave 4, 2026-10-17)." }, { table: "memory_shared_experiences", closedBy: "3997_memory_visibility_policies_and_shared_experiences.sql", why: "Shared-experience objects created only on an accepted invitation; they grant no Memory read, and the server applies block checks. Migration is not applied by this change (wave 4, 2026-10-17)." }, { table: "memory_shared_experience_invitations", closedBy: "3997_memory_visibility_policies_and_shared_experiences.sql", why: "The consent ledger for \"Remember this together\"; invitee and host decisions are server-adjudicated. Migration is not applied by this change (wave 4, 2026-10-17)." }, { table: "conversation_snapshots", closedBy: "3998_telegraph_conversation_snapshots.sql", why: "Coordination-view checkpoints derived from message content; written only by the SECURITY DEFINER writer, read only by the server. Migration is not applied by this change (wave 4, 2026-10-17)." },
+  { table: "trip_invite_links", closedBy: "4396_trip_invite_access.sql", why: "A token is the right to join a private trip. Only the API's invite-link routes may read, create or revoke one (trips-expansion.ts)." },
+  ...CLOSED_BY_4399.map((table) => ({ table, closedBy: "4399_client_database_access.sql", why: "No app reads or writes it directly: who may do what is decided in the API's routes. 4399 closed it with every other table the app does not use." })),
 ];
 
 const ROLES = ["anon", "authenticated", "public"] as const;
@@ -287,8 +289,8 @@ function tableDdlEvents(src: string, base: number, table: string): Event[] {
 }
 
 function eventsOf(sql: string, table: string): Event[] {
-  const src = blankSqlComments(sql);
-  const loops = expandForeachLiteralLoops(src);
+  if (!parsed.has(sql)) { const src = blankSqlComments(sql); parsed.set(sql, { src, loops: expandForeachLiteralLoops(src) }); } // each file is read once, not once per table
+  const { src, loops } = parsed.get(sql)!;
   const off = src.length + 1;
   return [
     ...aclEvents(src, 0, table),
@@ -415,6 +417,10 @@ function unresolvedDynamicClientGrants(sql: string, table: string, stats?: { gra
   const nameRe = new RegExp(String.raw`(^|[^\w$])${table}(?![\w$])`, "i");
   const out: string[] = [];
   for (const m of src.matchAll(/([Ee]?'|\$(?:[A-Za-z_]\w*)?\$)\s*grant\b/gi)) {
+    // Exact JSON keys and compared operation names are data. Keep EXECUTE,
+    // concatenations, format templates and even standalone 'GRANT' fragments.
+    if (m[1] === "'" && /^grant'(?=\s*[,)]|\s+(?:then|and|or)\b)/i.test(src.slice(m.index! + 1)) &&
+        /(?:->>|(?<![:=])=|\b(?:jsonb?_build_object|in)\s*\((?:[^;()]|\([^;()]*\))*)\s*$/i.test(src.slice(Math.max(0, m.index! - 256), m.index!))) continue;
     const semi = src.indexOf(";", m.index!);
     const window = src.slice(m.index!, Math.min(semi < 0 ? src.length : semi, m.index! + 4000));
     if (stats) stats.grantStrings++;
@@ -550,3 +556,5 @@ export function findServerOnlyTableBreaches(
   }
   return { findings, vacuity, scanned };
 }
+
+const parsed = new Map<string, { src: string; loops: string }>();

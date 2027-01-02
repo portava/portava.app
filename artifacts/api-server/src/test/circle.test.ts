@@ -10,15 +10,17 @@
  * Run: node --import tsx/esm --test src/test/circle.test.ts
  */
 
-import { describe, it, before, after, beforeEach } from "node:test";
+import { describe, it, before, after, afterEach, beforeEach, mock } from "node:test"; import { canBeSeenByViewersBatch, canViewCirclePresence, canViewCirclePresenceBatch } from "../lib/circleAccessGuard.js";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import circleRouter from "../routes/circle.js";
+import circleRouter, { NEED_HELP_CONFIRM } from "../routes/circle.js";
 import { checkRateLimit, _resetRateLimit } from "../lib/rateLimit.js";
 import { renderTemplate } from "../services/notifications/NotificationTemplateService.js";
+import { buildCanonicalVocabulary } from "../scripts/lib/canonicalVocabulary.js";
+import { BASELINE, MIGRATION_DIRS } from "../scripts/checkEnumLiterals.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -107,6 +109,7 @@ interface FakeState {
 }
 
 let state: FakeState;
+const AUDIT_WORDS = buildCanonicalVocabulary(BASELINE, MIGRATION_DIRS).values.get("circle_audit_events.event_type")!;
 
 function resetState(): void {
   state = {
@@ -210,6 +213,17 @@ function resetState(): void {
   };
 }
 
+/** A PostgREST `or=(…)` of lte, neq, `is.null` and `and(…)`: one of them has to be true of the row. */
+function hitByOr(row: any, expr: string): boolean {
+  const holds = (term: string): boolean => {
+    const [, col, op, val] = /^(\w+)\.(lte|eq|neq|is)\.(.+)$/.exec(term)!;
+    const has = row[col!] ?? null;
+    if (op === "is") return has === null;
+    return has !== null && (op === "eq" ? String(has) === val : op === "neq" ? String(has) !== val : Date.parse(has) <= Date.parse(val!));
+  };
+  return expr.split(/,(?![^(]*\))/).some((part) => (part.startsWith("and(") ? part.slice(4, -1).split(",") : [part]).every(holds));
+}
+
 function makeClient(userId: string) {
   function fakeTable(table: string) {
     return {
@@ -236,7 +250,8 @@ function makeClient(userId: string) {
       neq(col: string, val: any) { this._filters.push(["neq", col, val]); return this; },
       lte(col: string, val: any) { this._filters.push(["lte", col, val]); return this; },
       gte(col: string, val: any) { this._filters.push(["gte", col, val]); return this; },
-      or(_expr: string) { return this; },
+      _or:          null as string | null,
+      or(expr: string) { this._or = expr; return this; },
       is(col: string, val: any) { this._filters.push(["eq", col, val]); return this; },
       limit(n: number) { this._limit = n; return this; },
       range(_from: number, _to: number) { return this; },
@@ -262,7 +277,11 @@ function makeClient(userId: string) {
             updated_at: new Date().toISOString(),
             ...r,
           }));
-          if (t === "circle_audit_events") state.circleAuditEvents.push(...generated);
+          if (t === "circle_audit_events") {
+            // As the table does (circle_audit_events_event_type_check): a word it does not know is refused.
+            if (!generated.every((r: any) => AUDIT_WORDS.has(r.event_type))) return { data: null, error: { code: "23514", message: "violates check constraint" } };
+            state.circleAuditEvents.push(...generated);
+          }
           if (t === "circle_checkins") state.circleCheckins.push(...generated);
           if (t === "circle_meeting_points") state.circleMeetingPoints.push(...generated);
           if (t === "notifications") state.notifications.push(...generated);
@@ -299,7 +318,7 @@ function makeClient(userId: string) {
               } else {
                 state.circlePresence.push({
                   id: `gen-${Math.random().toString(36).slice(2)}`,
-                  created_at: new Date().toISOString(),
+                  created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString(),
                   stale_after_secs: 1800,
                   is_stale: false,
                   needs_help: false,
@@ -338,18 +357,19 @@ function makeClient(userId: string) {
           const filters = this._filters;
           function rowMatchesFilters(row: any): boolean {
             return filters.every(([op, col, val]) =>
-              op === "neq" ? row[col] !== val : row[col] === val,
+              op === "neq" ? row[col] !== val : op === "lte" ? row[col] <= val : row[col] === val,
             );
           }
           if (t === "circle_presence") {
-            const ids = this._inFilters.find(([col]) => col === "id")?.[1] ?? [];
+            const ids = this._inFilters.find(([col]) => col === "id")?.[1] ?? [], changed: any[] = [];
             for (const row of state.circlePresence) {
               if (ids.length > 0 && ids.includes(row.id)) {
                 Object.assign(row, this._updateData);
-              } else if (filters.length > 0 && rowMatchesFilters(row)) {
-                Object.assign(row, this._updateData);
+              } else if (filters.length > 0 && rowMatchesFilters(row) && (this._or === null || hitByOr(row, this._or))) {
+                changed.push(Object.assign(row, this._updateData));
               }
             }
+            if (!this._maybeSingle) return { data: changed.map((r) => ({ ...r })), error: null };
           }
           if (t === "circle_meeting_points") {
             for (const row of state.circleMeetingPoints) {
@@ -558,7 +578,7 @@ function makeClient(userId: string) {
     // The kill switch now flips through the audited toggle (tm-followups A4);
     // this simulates toggle_feature_flag_with_audit over the same fake flags.
     async rpc(name: string, args: any) {
-      if (name !== "toggle_feature_flag_with_audit") return { data: null, error: null };
+      if (name === "circle_meeting_point_decide") return { data: null, error: { code: "PGRST202", message: "this double models the store before 4479" } }; if (name === "notification_insert_unless_duplicate") return { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } }; if (name !== "toggle_feature_flag_with_audit") return { data: null, error: null };
       const row = state.featureFlags[args.p_flag];
       if (!row) return { data: null, error: { message: "Flag not found", code: "P0002" } };
       const old = row.enabled;
@@ -575,8 +595,8 @@ before(async () => {
   app.use(express.json());
   app.use(circleRouter);
 
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as any;
   base = `http://127.0.0.1:${addr.port}`;
@@ -801,6 +821,56 @@ describe("GET /circle/contexts/:type/:id/members — access guard", () => {
     assert.equal(member, undefined, "expired presence should not appear");
   });
 
+  for (const legacy of [true, false]) it(`the moment of the end counts as ended in each guard and own view (legacy undated: ${legacy})`, async () => {
+    const END = Date.now() + 60_000, sc = makeClient(VIEWER_ID);
+    state.circlePresence = state.circlePresence.map((p) => p.user_id === TARGET_ID ? {
+      ...p, expires_at: legacy ? null : new Date(END).toISOString(),
+      ...(legacy ? { last_seen_at: new Date(END - 86_400_000).toISOString() } : {}),
+    } : p);
+    const allowed = async () => [
+      (await canViewCirclePresence(sc as any, VIEWER_ID, TARGET_ID, "trip", TRIP_ID)).allowed,
+      (await canViewCirclePresenceBatch(sc as any, VIEWER_ID, [TARGET_ID], "trip", TRIP_ID)).get(TARGET_ID)?.allowed,
+      (await canBeSeenByViewersBatch(sc as any, TARGET_ID, [VIEWER_ID], "trip", TRIP_ID)).get(VIEWER_ID)?.allowed,
+      (await req("GET", `/circle/contexts/trip/${TRIP_ID}/members`)).body.members.some((m: any) => m.userId === TARGET_ID),
+    ];
+    try {
+      mock.timers.enable({ apis: ["Date"], now: END - 1 });
+      assert.deepEqual(await allowed(), [true, true, true, true]);
+      mock.timers.setTime(END);
+      assert.deepEqual(await allowed(), [false, false, false, false]);
+      const tc = makeClient(TARGET_ID); _setTestClient(tc as any, true); _setTestServiceClient(tc as any);
+      const own = (await req("GET", `/circle/contexts/trip/${TRIP_ID}/my-presence`, undefined, TARGET_TOKEN)).body;
+      state.circlePresence = state.circlePresence.filter((p) => p.user_id !== TARGET_ID);
+      assert.deepEqual(own, (await req("GET", `/circle/contexts/trip/${TRIP_ID}/my-presence`, undefined, TARGET_TOKEN)).body, "as if there were none");
+    } finally { mock.timers.reset(); }
+  });
+
+  /** What each of the three guards says about TARGET. */
+  const guardsAbout = async (sc: any) => {
+    const one = await canViewCirclePresence(sc, VIEWER_ID, TARGET_ID, "trip", TRIP_ID);
+    const many = (await canViewCirclePresenceBatch(sc, VIEWER_ID, [TARGET_ID], "trip", TRIP_ID)).get(TARGET_ID)!;
+    const viewers = (await canBeSeenByViewersBatch(sc, TARGET_ID, [VIEWER_ID], "trip", TRIP_ID)).get(VIEWER_ID)!;
+    return { "for one": [one.allowed, one.reason], "for many": [many.allowed, many.reason], "for many viewers": [viewers.allowed, viewers.reason] };
+  };
+  for (const [who, account] of [
+    ["asked for deletion", { account_status: "deactivated" }],
+    ["is being deleted", { account_status: "pending_deletion" }],
+    ["is banned", { user_account_states: [{ state: "banned", expires_at: null }] }],
+  ] as Array<[string, object]>) it(`somebody who ${who} has no circle status: for each guard, and in the list`, async () => {
+    const sc = makeClient(VIEWER_ID), open = [true, undefined], closed = [false, "target_restricted"];
+    assert.deepEqual(await guardsAbout(sc), { "for one": open, "for many": open, "for many viewers": open });
+    Object.assign(state.profiles[TARGET_ID], account);
+    assert.deepEqual(await guardsAbout(sc), { "for one": closed, "for many": closed, "for many viewers": closed });
+    const { members } = (await req("GET", `/circle/contexts/trip/${TRIP_ID}/members`)).body;
+    assert.equal(members.some((m: any) => m.userId === TARGET_ID), false);
+  });
+
+  it("an account that cannot be read: no guard shows the person, and each says that it could not look", async () => {
+    const unread = [false, "unavailable"], without = (unreadable: string, answer: () => Promise<unknown>) => { const sc: any = makeClient(VIEWER_ID), from = sc.from; sc.from = (table: string) => { const q = from(table); if (table === unreadable) q.then = (ok: any, no: any) => answer().then(ok, no); return q; }; return sc; };
+    for (const table of ["profiles", "user_account_states"]) assert.deepEqual(await guardsAbout(without(table, async () => ({ data: null, error: { message: `${table} unreadable` } }))), { "for one": unread, "for many": unread, "for many viewers": unread }, table); // an account closes in either of the two
+    for (const answer of [async () => { throw new Error("no connection"); }, async () => ({ data: null, error: null })]) { const one = await canViewCirclePresence(without("user_account_states", answer), VIEWER_ID, TARGET_ID, "trip", TRIP_ID); assert.deepEqual([one.allowed, one.reason], unread); }
+  });
+
   it("stale presence is labeled stale but still visible", async () => {
     state.circlePresence = state.circlePresence.map((p) =>
       p.user_id === TARGET_ID
@@ -952,7 +1022,11 @@ describe("POST /circle/contexts/:type/:id/need-help", () => {
   it("returns acknowledged=true without emergency details", async () => {
     const r = await req("POST", `/circle/contexts/trip/${TRIP_ID}/need-help`, { note: "I need help" });
     assert.equal(r.status, 200);
-    assert.equal(r.body.acknowledged, true);
+    // Owner decision 2026-12-18: `acknowledged` is true only when a host was alerted. The caller
+    // here IS the trip's host, so nobody was; this assertion pinned `true` before that decision.
+    // (The title is kept so the test keeps its name in reports.)
+    assert.equal(r.body.acknowledged, false);
+    assert.equal(r.body.hostAlerted, false);
     assert.ok(r.body.message);
     // Must not expose needs_help bool or GPS
     assert.equal(r.body.needsHelp, undefined);
@@ -984,7 +1058,11 @@ describe("POST /circle/contexts/:type/:id/need-help", () => {
     _setTestServiceClient(tc as any);
     const r = await req("POST", `/circle/contexts/trip/${TRIP_ID}/need-help`, { note: "SOS" }, TARGET_TOKEN);
     assert.equal(r.status, 200, "non-host member need-help should succeed (host-alert fires, not skipped)");
-    assert.equal(r.body.acknowledged, true);
+    // The host-alert branch was reached: the route answered about the HOST, not "you are the host".
+    // This file's client gives the host no push address, so since the review of 352c344f1 the
+    // answer is "your host can't receive alerts", not "alerted" (circleNeedHelpAlertSilence.test.ts
+    // covers a host a push can reach).
+    assert.deepEqual([r.body.acknowledged, r.body.reason], [false, "host_unreachable"]);
     // Restore auth to VIEWER_ID for subsequent tests
     const vc = makeClient(VIEWER_ID);
     _setTestClient(vc as any, true);
@@ -1011,7 +1089,109 @@ describe("PATCH /circle/contexts/:type/:id/settings — precise_live rejected", 
   });
 });
 
+describe("a call for help and the place that was shared before it", () => {
+  const HOUR = 3_600_000, path = `/circle/contexts/trip/${TRIP_ID}`;
+  const place = { status_label: "At First place", approximate_label: "Old town", venue_label: "First place", checked_in: true };
+  const stored = () => state.circlePresence.find((p) => p.user_id === TARGET_ID && p.context_type === "trip" && p.context_id === TRIP_ID);
+  const help = () => req("POST", path + "/need-help", {}, TARGET_TOKEN);
+  /** What the other member reads of the caller. */
+  const seen = async () => (await req("GET", path + "/members")).body.members.find((m: any) => m.userId === TARGET_ID).venueLabel;
+  const own = async () => (await req("GET", path + "/my-presence", undefined, TARGET_TOKEN)).body;
+  const waitMs = NEED_HELP_CONFIRM.waitMs;
+  let now = 0;
+  beforeEach(() => {
+    now = Date.now();
+    state.trips[TRIP_ID].end_date = null;
+    state.circleVisibility[TARGET_ID].visibility_mode = "venue_checkin";
+    mock.timers.enable({ apis: ["Date"], now });
+  });
+  afterEach(() => { mock.timers.reset(); NEED_HELP_CONFIRM.waitMs = waitMs; });
+  /** The update that takes an ended place away is answered by `answer`; everything else works. */
+  const clearing = (answer: () => Promise<unknown>) => {
+    const client = makeClient(TARGET_ID) as any, from = client.from;
+    client.from = (table: string) => {
+      const query = from(table);
+      if (table !== "circle_presence") return query;
+      const update = query.update;
+      query.update = function (data: any) { update.call(this, data); this._resolve = answer; return this; };
+      return query;
+    };
+    _setTestClient(client, true);
+    _setTestServiceClient(client);
+  };
+
+  it("the place ends a day after it was shared, however often help is asked for, and the call stays", async () => {
+    assert.equal((await req("POST", path + "/check-in", { checkinType: "arrived", venueLabel: "First place" }, TARGET_TOKEN)).status, 201);
+    assert.equal(await seen(), "First place");
+    for (const hours of [12, 23]) {
+      mock.timers.setTime(now + hours * HOUR);
+      assert.equal((await help()).status, 200);
+      assert.equal(await seen(), "First place", `a place whose time is not over stays beside the call (${hours} h)`);
+    }
+    mock.timers.setTime(now + 24 * HOUR + 1);
+    assert.equal(await seen(), null);
+    assert.equal((await own()).status, "needs_help");
+    mock.timers.setTime(now + 25 * HOUR);
+    assert.equal((await help()).status, 200);
+    assert.deepEqual([await seen(), stored().venue_label, stored().status], [null, null, "needs_help"]);
+  });
+
+  for (const [why, answer] of [
+    ["is refused", async () => ({ data: null, error: { message: "timeout" } })],
+    ["is never answered", () => new Promise<unknown>(() => {})],
+  ] as const) it(`when taking away the ended place ${why}, the call goes out without any place`, async () => {
+    Object.assign(stored(), place, { expires_at: new Date(now - HOUR).toISOString(), last_seen_at: new Date(now - 2 * HOUR).toISOString() });
+    NEED_HELP_CONFIRM.waitMs = 20;
+    clearing(answer);
+    assert.equal((await help()).status, 200);
+    assert.deepEqual([stored().status, stored().needs_help, stored().expires_at], ["needs_help", true, null]);
+    assert.deepEqual(Object.keys(place).map((k) => stored()[k]), [null, null, null, false]);
+  });
+
+  it("a place whose own end would be lost, because the end of the trip cannot be read, does not stay beside the call", async () => {
+    Object.assign(stored(), place, { expires_at: new Date(now + HOUR).toISOString(), last_seen_at: new Date(now - HOUR).toISOString() });
+    const client = makeClient(TARGET_ID) as any, from = client.from;
+    client.from = (table: string) => {
+      const query = from(table), select = query.select;
+      if (table === "trips") query.select = function (columns: string) {
+        if (columns === "end_date") this._resolve = async () => ({ data: null, error: { message: "timeout" } });
+        return select.call(this, columns);
+      };
+      return query;
+    };
+    _setTestClient(client, true);
+    _setTestServiceClient(client);
+    assert.equal((await help()).status, 200);
+    assert.deepEqual([stored().status, stored().expires_at, stored().venue_label, stored().checked_in], ["needs_help", null, null, false]);
+  });
+});
+
 describe("POST /circle/contexts/:type/:id/check-in", () => {
+  for (const type of ["trip", "event"] as const) it(`undated ${type} needs a new choice after one day`, async () => {
+    const id = type === "trip" ? TRIP_ID : EVENT_ID;
+    if (type === "trip") state.trips[id].end_date = null;
+    else state.events[id].ends_at = null;
+    const path = `/circle/contexts/${type}/${id}`;
+    const now = Date.now();
+    try {
+      mock.timers.enable({ apis: ["Date"], now });
+      const checkin = await req("POST", path + "/check-in", { checkinType: "arrived", venueLabel: "First place" });
+      assert.equal(checkin.status, 201);
+      const own = async () => (await req("GET", path + "/my-presence")).body;
+      const stored = () => state.circlePresence.find((p) => p.user_id === VIEWER_ID && p.context_type === type && p.context_id === id);
+      assert.equal((await own()).expiresAt, new Date(now + 86_400_000).toISOString());
+      mock.timers.setTime(now + 86_400_000);
+      assert.equal((await own()).presenceAbsent, true);
+      assert.equal((await req("POST", path + "/presence", {})).status, 400);
+      assert.equal((await own()).presenceAbsent, true);
+      assert.deepEqual([stored().venue_label, stored().checked_in], ["First place", true], "the old place is still in the row");
+      const fresh = await req("POST", path + "/presence", { status: "active" });
+      assert.equal(fresh.status, 200);
+      assert.equal(fresh.body.expiresAt, new Date(now + 2 * 86_400_000).toISOString());
+      assert.deepEqual([stored().status, stored().venue_label, stored().checked_in], ["active", null, false], "the new choice does not bring it back");
+    } finally { mock.timers.reset(); }
+  });
+
   it("creates check-in and updates presence", async () => {
     const r = await req("POST", `/circle/contexts/trip/${TRIP_ID}/check-in`, {
       checkinType: "arrived",
@@ -1184,8 +1364,10 @@ describe("Regression: Circle field isolation", () => {
     assert.ok(!("lng"        in r.body), "lng must be absent from need-help response");
     assert.ok(!("gps"        in r.body), "gps must be absent from need-help response");
     assert.ok(!("location"   in r.body), "location must be absent from need-help response");
-    // The only safe fields are acknowledged + message.
-    assert.equal(r.body.acknowledged, true);
+    // The only safe fields are acknowledged + message (and hostAlerted, which says the same).
+    // The caller is the trip's host: nobody was alerted, so this is false (owner decision
+    // 2026-12-18; it pinned `true` before).
+    assert.equal(r.body.acknowledged, false);
     assert.ok(typeof r.body.message === "string");
   });
 
@@ -1312,7 +1494,7 @@ describe("POST /circle/pause-on-session-end", () => {
       id: "pres-viewer-trip",
       user_id: VIEWER_ID, context_type: "trip", context_id: TRIP_ID,
       status: "active", needs_help: false, last_seen_at: new Date().toISOString(),
-      is_stale: false, stale_after_secs: 1800,
+      is_stale: false, stale_after_secs: 1800, updated_at: new Date(Date.now() - 1000).toISOString(),
     });
     const r = await req("POST", "/circle/pause-on-session-end", {});
     assert.equal(r.status, 200);
@@ -1356,6 +1538,39 @@ describe("POST /circle/pause-on-session-end", () => {
     });
     const result = await p;
     assert.equal(result.status, 401);
+  });
+});
+
+// ── A pause leaves a line in the audit list ──────────────────────────────────
+
+describe("the audit line of a pause", () => {
+  beforeEach(() => {
+    resetState();
+    const c = makeClient(VIEWER_ID);
+    _setTestClient(c as any, true);
+    _setTestServiceClient(c as any);
+    state.circlePresence.push({
+      id: "pres-viewer-trip", user_id: VIEWER_ID, context_type: "trip", context_id: TRIP_ID, status: "active",
+      needs_help: false, last_seen_at: new Date().toISOString(), is_stale: false, stale_after_secs: 1800, updated_at: new Date(Date.now() - 1000).toISOString(),
+    });
+  });
+  /** What stands in the list, in the words that keep the three kinds of pause apart. */
+  const lines = () => state.circleAuditEvents.map((r) => [r.actor_user_id, r.context_id, r.event_type, r.metadata]);
+
+  it("is written when everything is paused", async () => {
+    assert.equal((await req("POST", "/circle/pause-all", {})).status, 200);
+    assert.deepEqual(lines(), [[VIEWER_ID, null, "presence_paused", { scope: "pause_all" }]]);
+  });
+
+  it("is written for every place that the end of a session pauses", async () => {
+    assert.equal((await req("POST", "/circle/pause-on-session-end", {})).status, 200);
+    assert.deepEqual(lines(), [[VIEWER_ID, TRIP_ID, "presence_paused", { reason: "session_end" }]]);
+  });
+
+  it("is written when one trip is paused", async () => {
+    assert.equal((await req("POST", `/circle/contexts/trip/${TRIP_ID}/pause`, {})).status, 200);
+    const [[who, where, word, more]] = lines() as any;
+    assert.deepEqual([who, where, word, Object.keys(more)], [VIEWER_ID, TRIP_ID, "presence_paused", ["pauseUntil"]]);
   });
 });
 
@@ -1499,6 +1714,16 @@ describe("Notification pipeline", () => {
     assert.equal(notif.user_id, TARGET_ID, "notification must target the other circle member, not the actor");
   });
 
+  for (const [way, block] of [["the actor blocked them", { blocker_id: VIEWER_ID, blocked_id: TARGET_ID }], ["they blocked the actor", { blocker_id: TARGET_ID, blocked_id: VIEWER_ID }]] as const) {
+    it(`across a block with the trip's owner (${way}) neither a check-in nor a new meeting point is told: the trip is closed to them`, async () => {
+      state.blocks.push(block); state.circleMeetingPoints = [];
+      assert.equal((await req("POST", `/circle/contexts/trip/${TRIP_ID}/check-in`, { checkinType: "arrived", venueLabel: "Hotel Lobby" })).status, 201);
+      assert.equal((await req("POST", `/circle/contexts/trip/${TRIP_ID}/meeting-point`, { venueLabel: "Airport Terminal 2" })).status, 201);
+      await waitForPipeline();
+      assert.deepEqual(state.notifications.filter((n: any) => n.user_id === TARGET_ID).map((n: any) => n.event_type), []);
+    });
+  }
+
   it("need-help POST triggers circle.need_help_host_alert notification to the trip host", async () => {
     // Switch to TARGET client — a non-host member triggers need-help so the
     // host (VIEWER_ID, who owns TRIP_ID) receives the alert.
@@ -1516,6 +1741,35 @@ describe("Notification pipeline", () => {
     assert.equal(notif.user_id, VIEWER_ID, "host-alert must target the trip owner, not the actor");
   });
 
+  for (const sharing of ["on", "off, and switched on later"]) {
+    it(`a call for help reaches the host alone; the members list never says so (sharing ${sharing})`, async () => {
+      const as = (id: string) => { const c = makeClient(id); _setTestClient(c as any, true); _setTestServiceClient(c as any); };
+      const listed = async () => {
+        as(VIEWER_ID);
+        const r = await req("GET", `/circle/contexts/trip/${TRIP_ID}/members`);
+        assert.equal(r.status, 200);
+        assert.doesNotMatch(JSON.stringify(r.body), /needs_?help/i);
+        return r.body.members.find((m: any) => m.userId === TARGET_ID);
+      };
+      if (sharing !== "on") state.circleVisibility[TARGET_ID].global_enabled = false;
+
+      as(TARGET_ID);
+      assert.equal((await req("POST", `/circle/contexts/trip/${TRIP_ID}/need-help`, { note: "SOS" }, TARGET_TOKEN)).status, 200);
+      await waitForPipeline();
+      assert.equal(state.circlePresence.find((p: any) => p.user_id === TARGET_ID)?.status, "needs_help", "the call is in the row the list is made from");
+      assert.deepEqual(state.notifications.filter((n: any) => n.event_type === "circle.need_help_host_alert").map((n: any) => n.user_id), [VIEWER_ID]);
+      assert.equal((await req("GET", `/circle/contexts/trip/${TRIP_ID}/my-presence`, undefined, TARGET_TOKEN)).body.status, "needs_help", "the caller's own row keeps it");
+
+      if (sharing !== "on") {
+        assert.equal(await listed(), undefined, "nobody sees anything of somebody who does not share");
+        state.circleVisibility[TARGET_ID].global_enabled = true;
+      }
+      const member = await listed();
+      assert.ok(member, "the caller is still in the list");
+      assert.equal(member.status, null, "no status, and above all not \"active\", which reads Available");
+    });
+  }
+
   it("POST /meeting-point triggers circle.meeting_point_updated notification to members", async () => {
     // Clear existing meeting point so POST (create) path is exercised.
     state.circleMeetingPoints = [];
@@ -1531,5 +1785,26 @@ describe("Notification pipeline", () => {
     assert.ok(notif, "circle.meeting_point_updated notification must be created after meeting point set");
     // HOST (VIEWER_ID) is the actor — TARGET_ID is the only other member.
     assert.equal(notif.user_id, TARGET_ID, "notification must target other members, not the host");
+  });
+});
+
+describe("a call for help from somebody who is paused", () => {
+  const path = `/circle/contexts/trip/${TRIP_ID}`;
+  const stored = () => state.circlePresence.find((p) => p.user_id === TARGET_ID && p.context_type === "trip" && p.context_id === TRIP_ID);
+  const member = async () => JSON.stringify((await req("GET", path + "/members")).body.members.find((m: any) => m.userId === TARGET_ID));
+  for (const mode of ["approximate_area", "venue_checkin"]) it(`does not bring back the place from before the pause (${mode})`, async () => {
+    const earlier = new Date(Date.now() - 600_000).toISOString();
+    state.trips[TRIP_ID].end_date = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+    state.circleVisibility[TARGET_ID].visibility_mode = mode;
+    Object.assign(stored(), { status: "active", approximate_label: "Old town", venue_label: "First place", status_label: "At First place", checked_in: true,
+      last_seen_at: earlier, updated_at: earlier, expires_at: new Date(Date.now() + 86_400_000).toISOString(), is_stale: false });
+    assert.match(await member(), /Old town|First place/, "shown while sharing");
+    // The app sends this by itself when it goes to the background.
+    const paused = await req("POST", "/circle/pause-on-session-end", {}, TARGET_TOKEN);
+    assert.deepEqual([paused.status, paused.body.paused], [200, 1]);
+    assert.doesNotMatch(await member(), /Old town|First place/, "hidden while paused");
+    assert.equal((await req("POST", path + "/need-help", {}, TARGET_TOKEN)).status, 200);
+    assert.equal(stored().status, "needs_help");
+    assert.doesNotMatch(await member(), /Old town|First place/, "and after the call for help");
   });
 });

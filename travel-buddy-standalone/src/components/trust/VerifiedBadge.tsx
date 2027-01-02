@@ -1,8 +1,8 @@
 /**
  * VerifiedBadge — the identity-verified badge (census-trust TV-0e / TV-2c).
  *
- * Teal = the person's identity check is approved (`id`); gold = identity check
- * plus a selfie match (`id_selfie`). It renders ONLY from the server's
+ * An ink shield = the person's identity check is approved (`id`); the same shield filled
+ * orange = identity check plus a selfie match (`id_selfie`). It renders ONLY from the server's
  * `identityBadge` — the one definition of a CURRENT verification
  * (`services/identityVerification/verifiedBadges.ts`): most recent finished
  * check approved, not a test check, not withdrawn. Never from the legacy
@@ -18,9 +18,9 @@
  * unrecognised one is not made).
  */
 import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { ShieldCheck } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
 
 export type VerifiedBadgeTier = 'id' | 'id_selfie';
 export interface IdentityBadge { tier: VerifiedBadgeTier }
@@ -36,10 +36,10 @@ export const VERIFIED_BADGE_PUBLIC_CRITERIA: readonly string[] = [
 export const VERIFIED_BADGE_PUBLIC_STATEMENT =
   'Verified means this person passed an identity check. It is not an endorsement, and it cannot be bought.';
 
-/** Teal and gold, as the Verified Foundation plan specifies. */
+/** What fills the shield. Its outline is ink for both, so it can be seen on every ground a name stands on. */
 export const BADGE_TIER_COLOR: Record<VerifiedBadgeTier, string> = {
-  id: '#0F7C7A',
-  id_selfie: color.warn,
+  id: brand.paper,
+  id_selfie: brand.orange,
 };
 
 const TIER_LABEL: Record<VerifiedBadgeTier, string> = {
@@ -75,13 +75,13 @@ export function VerifiedBadge({ badge, size = 14, testID }: VerifiedBadgeProps) 
         testID={testID ?? `verified-badge-${b.tier}`}
         style={styles.badge}
       >
-        <ShieldCheck size={size} color={BADGE_TIER_COLOR[b.tier]} />
+        <ShieldCheck size={size} strokeWidth={2.3} color={brand.ink} fill={BADGE_TIER_COLOR[b.tier]} />
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.scrim} onPress={() => setOpen(false)} accessibilityLabel="Close">
+        <Pressable style={styles.scrim} onPress={() => setOpen(false)} accessibilityRole="button" accessibilityHint="Closes this">
           <View style={styles.sheet} testID="verified-badge-criteria">
             <View style={styles.titleRow}>
-              <ShieldCheck size={18} color={BADGE_TIER_COLOR[b.tier]} />
+              <ShieldCheck size={34} strokeWidth={2} color={brand.ink} fill={BADGE_TIER_COLOR[b.tier]} />
               <Text style={styles.title}>{label}</Text>
             </View>
             {VERIFIED_BADGE_PUBLIC_CRITERIA.map((c) => (
@@ -97,10 +97,10 @@ export function VerifiedBadge({ badge, size = 14, testID }: VerifiedBadgeProps) 
 
 const styles = StyleSheet.create({
   badge: { marginLeft: 3, justifyContent: 'center' },
-  scrim: { flex: 1, backgroundColor: 'rgba(17,17,15,0.45)', justifyContent: 'center', padding: space.lg },
-  sheet: { backgroundColor: color.paperRaised, borderRadius: radius.lg, padding: space.lg, gap: space.sm },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.body, color: color.ink, fontWeight: '700' },
-  criterion: { ...t.small, color: color.ink },
-  statement: { ...t.small, color: color.mute, marginTop: space.xs },
+  scrim: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)', justifyContent: 'center', alignItems: 'center', padding: 16 },
+  sheet: { width: '100%', maxWidth: 460, backgroundColor: brand.paper, borderRadius: corner.card, paddingHorizontal: 24, paddingTop: 26, paddingBottom: 28, gap: 12 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
+  title: { ...voice.section, color: brand.ink, flexShrink: 1 },
+  criterion: { fontSize: 16, lineHeight: 23, fontWeight: '500', color: brand.ink },
+  statement: { fontSize: 15, lineHeight: 21, color: brand.secondary, marginTop: 6 },
 });

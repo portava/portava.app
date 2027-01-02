@@ -11,7 +11,7 @@
  * Access control for POST /stamps (post entity type):
  *   1. Post must exist and be status=active.
  *   2. No block between caller and post author in either direction.
- *   3. private visibility → 403; trip_only → caller must be accepted member.
+ *   3. private visibility → 403; otherwise whom the post's own page opens for.
  *
  * DELETE /stamps allows idempotent removal regardless of current entity
  * visibility — same contract as the deprecated unlike endpoints.
@@ -20,9 +20,9 @@
 import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js";
-import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
+import { requireUser, sendError, isAcceptedTripMember, isLiveTripMember } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
+import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
+import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { acceptedCrewOfTrip } from "../services/memory/memoryReadPolicy.js"; import { isPostPublished } from "../lib/postVisibility.js"; import { readPostAccess, type AskedPost } from "../lib/postReadAccess.js";
 import {
   stampEntity,
   unstampEntity,
@@ -60,12 +60,12 @@ async function verifyPostStampAccess(
   // 1. Existence + active status
   const { data: post, error: postErr } = await sc
     .from("posts")
-    .select("id, author_id, visibility, trip_id")
+    .select("id, author_id, visibility, trip_id, post_status")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
   if (postErr) { sendError(res, "db_error", postErr.message); return false; }
-  if (!post) { sendError(res, "not_found", "Post not found"); return false; }
+  if (!post || ((post as any).author_id !== userId && !isPostPublished(post as any))) { sendError(res, "not_found", "Post not found"); return false; }
 
   const p = post as {
     id: string;
@@ -96,13 +96,13 @@ async function verifyPostStampAccess(
     return false;
   }
   if (p.visibility === "trip_only") {
-    if (!p.trip_id || !(await isAcceptedTripMember(userClient, p.trip_id, userId))) {
+    if (!p.trip_id || !(await isLiveTripMember(userClient, p.trip_id, userId))) {
       sendError(res, "forbidden", "Only accepted trip members can stamp this post");
       return false;
     }
   }
 
-  return true;
+  return opensAsThePost(sc, userId, post as AskedPost, "Post not found", res);
 }
 
 /**
@@ -119,14 +119,12 @@ async function verifyMediaStampAccess(
   // ── Try posts first (most media items are Watch-feed posts) ─────────────────
   const { data: postRow } = await sc
     .from("posts")
-    .select("id, author_id, status, visibility, trip_id")
+    .select("id, author_id, status, visibility, trip_id, post_status")
     .eq("id", mediaId)
-    .maybeSingle();
+    .maybeSingle(); if (postRow && (postRow as any).author_id !== userId && !isPostPublished(postRow as any)) { sendError(res, "not_found", "Media item not found"); return false; }
 
   if (postRow && (postRow as any).status === "active") {
     const authorId: string = (postRow as any).author_id;
-    const visibility: string = (postRow as any).visibility ?? "public";
-    const tripId: string | null = (postRow as any).trip_id ?? null;
 
     // Self-stamp guard — authors cannot stamp their own media (preserve legacy behavior).
     if (authorId === userId) {
@@ -147,58 +145,67 @@ async function verifyMediaStampAccess(
       return false;
     }
 
-    // Visibility — private/friends posts require a follow relationship.
-    if (visibility === "private" || visibility === "friends") {
-      const { data: followRow } = await sc
-        .from("user_follows")
-        .select("follower_id")
-        .eq("follower_id", userId)
-        .eq("following_id", authorId)
-        .maybeSingle();
-      if (!followRow) {
-        sendError(res, "not_found", "Media item not found");
-        return false;
-      }
-    }
-
-    // trip_only media requires accepted trip membership.
-    if (visibility === "trip_only") {
-      if (!tripId || !(await isAcceptedTripMember(sc, tripId, userId))) {
-        sendError(res, "not_found", "Media item not found");
-        return false;
-      }
-    }
-
-    return true;
+    // Everything else as on the post's own page: a private post is its author's
+    // alone (a follower could stamp it here), one for followers needs a follow (it
+    // needed nothing), one for a trip a current place on it, and a private, closed
+    // or suspended account closes its posts.
+    return opensAsThePost(sc, userId, postRow as AskedPost, "Media item not found", res);
   }
 
   // ── Fallback: hidden gems ────────────────────────────────────────────────────
-  const { data: gemRow } = await sc
+  //
+  // The rule of the gem routes, as at the gem door below: the row and the block
+  // list are each either read or said to be unreadable. Before, a failed read of
+  // the gem answered "not found", and so did a block list that could not be read
+  // (census-telegraph T220 had made that one fail closed; it still does, as 503).
+  return gemStampAllowed(sc, userId, mediaId, "Media item not found", res);
+}
+
+/**
+ * May this person stamp this gem? Active or their own, public or their own, and no
+ * block in either direction (services/hiddenGems/gemDoor.ts). Taking a stamp back
+ * does not come through here and stays possible.
+ */
+async function gemStampAllowed(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  viewerId: string,
+  gemId: string,
+  absent: string,
+  res: any,
+): Promise<boolean> {
+  const { data, error } = await sc
     .from("hidden_gems")
-    .select("id, submitted_by, status")
-    .eq("id", mediaId)
+    .select(GEM_DOOR_COLUMNS)
+    .eq("id", gemId)
     .maybeSingle();
-
-  if (gemRow && (gemRow as any).status === "active") {
-    const submittedBy: string | null = (gemRow as any).submitted_by as string | null;
-    if (submittedBy && submittedBy !== userId) {
-      // census-telegraph T220: the shared two-party gate — both directions in
-      // one `.limit(1)` read. TRUE for a block, and equally for a returned
-      // error, a thrown read (which used to escape as a 500) and a non-list
-      // answer (a head count that came back null with no error used to read
-      // as "no block"). Error and block were already the same answer here, so
-      // the response below is unchanged.
-      const blocked = await isBlockedBetween(sc, userId, submittedBy);
-      if (blocked) {
-        sendError(res, "not_found", "Media item not found");
-        return false;
-      }
-    }
-    return true;
+  const refusal = error ? "unreadable" : data ? await gemRefusal(sc, data, viewerId) : "absent";
+  if (!refusal) return true;
+  if (refusal === "absent") {
+    sendError(res, "not_found", absent);
+  } else {
+    sendError(res, "degraded_unavailable", "We could not check this gem right now. Please try again shortly.");
   }
-
-  sendError(res, "not_found", "Media item not found");
   return false;
+}
+
+/**
+ * A post is stamped by whom its own page opens for (lib/postReadAccess.ts).
+ * Answers and returns false otherwise.
+ */
+async function opensAsThePost(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  userId: string,
+  post: AskedPost,
+  absent: string,
+  res: any,
+): Promise<boolean> {
+  const read = await readPostAccess(sc, userId, post);
+  if (read === "unreadable") {
+    sendError(res, "degraded_unavailable", "We could not check this post right now. Please try again shortly.");
+  } else if (read === "closed") {
+    sendError(res, "not_found", absent);
+  }
+  return read === "open";
 }
 
 /** Shared block check — returns true if no block exists in either direction. */
@@ -222,14 +229,7 @@ async function verifyGemStampAccess(
   sc: NonNullable<ReturnType<typeof getServiceClient>>,
   viewerId: string, entityId: string, res: any,
 ): Promise<boolean> {
-  const { data, error } = await sc.from("hidden_gems").select("id, submitted_by").eq("id", entityId).maybeSingle();
-  if (error) { sendError(res, "db_error", error.message); return false; }
-  if (!data) { sendError(res, "not_found", "Gem not found"); return false; }
-  const owner = (data as any).submitted_by as string | null;
-  if (owner && owner !== viewerId && !(await noBlock(sc, viewerId, owner))) {
-    sendError(res, "not_found", "Gem not found"); return false;
-  }
-  return true;
+  return gemStampAllowed(sc, viewerId, entityId, "Gem not found", res);
 }
 
 /**
@@ -242,7 +242,7 @@ async function verifyGemStampAccess(
  *                     user_friendships row with the host, OR has any RSVP/role
  *  - "circle"       → viewer must be in circle_memberships for the event's circle_id
  *  - "trip"         → viewer must be a trip_members row with accepted/null status +
- *                     an accepted role (isTripEventMember semantics)
+ *                     an accepted role, not a restored record only (isTripEventMember semantics)
  *  - "invite_only" / unknown → viewer must have an RSVP or role row
  *
  * Block check always applies. Host always passes.
@@ -273,7 +273,7 @@ async function verifyEventStampAccess(
   }
 
   // Host always has access.
-  if (hostId === viewerId) return true;
+  if (hostId === viewerId) return true; if (hostId === null) { const access = await readEventViewAccess(sc, ev as any, viewerId); if (access !== "allowed") sendError(res, access === "denied" ? "not_found" : "degraded_unavailable", access === "denied" ? "Event not found" : "We could not check this event right now. Please try again shortly."); return access === "allowed"; } // without a host it is open to whoever is part of it
 
   // Staff (co_host / moderator) always have access — mirrors canViewEvent.
   const { data: staffRole } = await sc
@@ -308,10 +308,10 @@ async function verifyEventStampAccess(
 
   if (vis === "circle") {
     if (!ev.circle_id) { sendError(res, "not_found", "Event not found"); return false; }
-    const { data: member } = await sc
+    const { data: member, error: memberErr } = await withoutBlockedMembers<any>(sc, { ownerId: ev.circle_id, memberId: viewerId }, sc
       .from("circle_memberships").select("other_id")
-      .eq("user_id", ev.circle_id).eq("other_id", viewerId).maybeSingle();
-    if (member) return true;
+      .eq("user_id", ev.circle_id).eq("other_id", viewerId).maybeSingle());
+    if (memberErr) { sendError(res, "degraded_unavailable", "We could not check this event's circle right now. Please try again shortly."); return false; } if (member) return true;
     sendError(res, "not_found", "Event not found"); return false;
   }
 
@@ -319,12 +319,12 @@ async function verifyEventStampAccess(
     // Mirror isTripEventMember: role must be in accepted list; null status = accepted (legacy).
     if (!ev.trip_id) { sendError(res, "not_found", "Event not found"); return false; }
     const { data: member } = await sc
-      .from("trip_members").select("role, status")
+      .from("trip_members").select("role, status, permissions")
       .eq("trip_id", ev.trip_id).eq("user_id", viewerId).maybeSingle();
     if (member) {
-      const m = member as { role: string; status?: string | null };
+      const m = member as { role: string; status?: string | null; permissions?: unknown };
       const acceptedRoles = ["owner", "co_host", "member", "viewer"];
-      if (acceptedRoles.includes(m.role) && (m.status == null || m.status === "accepted")) {
+      if (acceptedRoles.includes(m.role) && (m.status == null || m.status === "accepted") && retainedAccessOf(m) !== "retained_record_only") {
         return true;
       }
     }
@@ -377,14 +377,9 @@ async function verifyTripStampAccess(
   if (ownerId && ownerId === viewerId) return true;
 
   // Non-public trips require trip membership. Legacy rows have null status which
-  // is treated as accepted (same semantics as requireTripMember / isTripEventMember).
-  const { data: member } = await sc
-    .from("trip_members").select("user_id, status")
-    .eq("trip_id", entityId).eq("user_id", viewerId).maybeSingle();
-  if (member) {
-    const s = (member as { status?: string | null }).status;
-    if (s == null || s === "accepted") return true;
-  }
+  // is treated as accepted (requireTripMember). An invitation nobody answered is
+  // stored as accepted too, with the role `invited`, and is no place on the trip.
+  if (await isAcceptedTripMember(sc, entityId, viewerId)) return true;
 
   sendError(res, "not_found", "Trip not found"); return false;
 }
@@ -455,7 +450,7 @@ async function verifyBuddyProfileStampAccess(
  *  - "only_me"    → deny for non-owner
  *  - "public"     → allow (+ block check)
  *  - "friends_only" → mutual follow required
- *  - "trip_crew"  → accepted trip member required
+ *  - "trip_crew"  → viewer and owner on the crew of its trip (acceptedCrewOfTrip)
  *  - "circle_only" → circle membership required
  *  - "custom"     → must be in allowed_user_ids, not in hidden_user_ids
  */
@@ -490,7 +485,7 @@ async function verifyMemoryStampAccess(
   if (ownerId && !(await noBlock(sc, viewerId, ownerId))) {
     sendError(res, "not_found", "Memory not found"); return false;
   }
-
+  if ((await refusedOwners(sc, viewerId, [ownerId], undefined, "memory stamp")).size > 0) { sendError(res, "not_found", "Memory not found"); return false; } // the owner's account
   const vis = mem.visibility ?? "only_me";
 
   if (vis === "only_me") { sendError(res, "not_found", "Memory not found"); return false; }
@@ -518,10 +513,10 @@ async function verifyMemoryStampAccess(
 
   if (vis === "trip_crew") {
     if (!mem.trip_id) { sendError(res, "not_found", "Memory not found"); return false; }
-    const { data: member } = await sc
-      .from("trip_members").select("user_id")
-      .eq("trip_id", mem.trip_id).eq("user_id", viewerId).maybeSingle();
-    if (!member) { sendError(res, "not_found", "Memory not found"); return false; }
+    // The crew the page of the memory asks: the viewer and the owner are both on it,
+    // and the record of an ended trip is no crew. Unreadable: not found, as there.
+    const crew = await acceptedCrewOfTrip(sc, mem.trip_id);
+    if (!crew.ok || !crew.ids.has(viewerId) || !crew.ids.has(ownerId)) { sendError(res, "not_found", "Memory not found"); return false; }
     return true;
   }
 
@@ -697,3 +692,5 @@ router.delete(
 );
 
 export default router;
+
+import { refusedOwners } from "../lib/contentOwnerAccounts.js";

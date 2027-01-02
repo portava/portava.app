@@ -215,8 +215,8 @@ const Null = () => null;
 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/discovery/DiscoveryCategoryTab', () => ({
-  DiscoveryCategoryTab: (props: { listHeaderComponent?: React.ReactElement | null }) =>
-    props.listHeaderComponent ?? null,
+  DiscoveryCategoryTab: (props: { strips?: React.ReactNode }) =>
+    props.strips || null,
   FilterStrip: () => null,
   SORT_LABELS: {},
 }));
@@ -301,7 +301,8 @@ describe('DiscoveryHub — back-nav closes Layover Mode sheet (web guard)', () =
     await act(async () => {});
 
     // ── Precondition: Discovery screen rendered, layover sheet closed ──────────
-    expect(view.getByText('Discover')).toBeTruthy();
+    // In a category the list is the page, so the headline makes room and the search bar stands for the screen.
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
     expect(capturedLayoverVisible).toBe(false);
     expect(view.queryByTestId('layover-mode-sheet')).toBeNull();
 
@@ -343,7 +344,7 @@ describe('DiscoveryHub — back-nav closes Layover Mode sheet (web guard)', () =
     expect(capturedLayoverVisible).toBe(false);
 
     // Discovery screen must still be rendered — the user was NOT navigated away.
-    expect(view.getByText('Discover')).toBeTruthy();
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
 
     // router.push must NOT have been called — no tab navigation occurred.
     const { router } = require('expo-router') as { router: { push: jest.Mock } };
@@ -360,7 +361,7 @@ describe('DiscoveryHub — back-nav closes Layover Mode sheet (web guard)', () =
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).dispatchEvent({ type: 'popstate' });
     });
-    expect(view.getByText('Discover')).toBeTruthy();
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
     expect(view.queryByTestId('layover-mode-sheet')).toBeNull();
   });
 });

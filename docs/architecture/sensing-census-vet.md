@@ -42,7 +42,7 @@ sweep, `index.ts:146`); **S112** is improved (identity-free revocation exists). 
   `lib/sensing*.ts` returns only those doc references.
 - **But "no artifact in this tree cites this spec" is now false.** `services/wall/LiveForYouService.ts:117`,
   `lib/wallProjection.ts:136-164,214,307-314,502-508`, `test/wallTruthClass.test.ts:2-7` and
-  `test/wallLiveForYouKinds.test.ts:329` cite "Sensing §108 / §5.1 / §2 / §9" — spec **line** 108 is
+  `test/wallLiveForYouKinds.test.ts:338` cite "Sensing §108 / §5.1 / §2 / §9" — spec **line** 108 is
   the §5.1 sentence *"Every server-built state … should carry truth class, confidence, freshness and
   coverage"*. Committed 08:15 UTC, after the spec. Spec-attributable work exists; the census predates it.
 - The Map sibling's uncommitted `lib/mapExperienceState.ts` and `lib/mapObjects.ts` changes cite
@@ -63,7 +63,7 @@ S17 *"TLS in transit and encrypted storage at rest"*:
 
 - **Deployment half — genuinely unverifiable from the tree**, as the census says: TLS termination and
   Supabase at-rest encryption are platform facts.
-- **Code half — answerable, and BUILT.** `app.ts:26` `app.use(helmet())` sets
+- **Code half — answerable, and BUILT.** `app.ts:27` `app.use(helmet())` sets
   `Strict-Transport-Security` by default (helmet's HSTS is on unless disabled). And the World
   Intelligence store's own at-rest control is application-level: `contributor_token` and `group_token`
   are HMACs under a server pepper (`lib/sensingAnonStore.ts`), the device secret is never stored, and
@@ -231,7 +231,7 @@ contract and its tests, so a future feature pipeline meets a guarded engine.
 | S51 | NB | **BC** (inputs unproduced) | `vibeInference.ts` |
 | S52 | NB | **BC** | `vibeInference.ts` |
 | S26, S112, S125, S49 | BW | BW, improved | anonymous halves closed; canonical FK / Map coverage remain |
-| S17 | CV | CV (code half BC) | `app.ts:26`, peppered tokens |
+| S17 | CV | CV (code half BC) | `app.ts:27`, peppered tokens |
 | S43, S53, S59, S64 | NB/BW | would become BC | **Map sibling, uncommitted** — not counted below |
 
 **Recomputed over 127:** BUILT-AND-CORRECT **78** (was 65) → **CORRECT 61.4 %**; CONSTRUCTED

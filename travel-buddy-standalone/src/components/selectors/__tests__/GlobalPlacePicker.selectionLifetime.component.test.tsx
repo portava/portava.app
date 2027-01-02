@@ -202,6 +202,21 @@ async function tick() {
   await act(async () => { jest.advanceTimersByTime(200); });
 }
 
+test('a closed picker does not read recent places and each opening fetches once', async () => {
+  const reads = () => fetchMock.mock.calls.filter(([url, init]) =>
+    String(url).endsWith('/api/me/recent-places') && (init?.method ?? 'GET') === 'GET');
+  await mountLocation();
+  await tick();
+  expect(reads()).toHaveLength(0);
+  await openPicker('');
+  await waitFor(() => expect(reads()).toHaveLength(1));
+  await closePicker();
+  await tick();
+  expect(reads()).toHaveLength(1);
+  await openPicker('');
+  await waitFor(() => expect(reads()).toHaveLength(2));
+});
+
 test.each(['close', 'unmount', 'account', 'privacy scope', 'reopen', 'active'])('triage: real recent writer must not start after invalidated selection (%s)', async boundary => {
   const pending = deferred();
   const baseFetch = fetchMock.getMockImplementation()!;

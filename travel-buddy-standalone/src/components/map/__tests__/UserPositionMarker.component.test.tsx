@@ -33,6 +33,7 @@
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
+import type { UserLocation } from '@maplibre/maplibre-react-native';
 import {
   UserPositionMarker,
   USER_POSITION_COLOR,
@@ -43,7 +44,7 @@ import {
 
 type MarkerRender = { lngLat: unknown };
 const markers: MarkerRender[] = [];
-const pucks: { visible: unknown }[] = [];
+const pucks: React.ComponentProps<typeof UserLocation>[] = [];
 
 // NOTE: intentional stub — @maplibre/maplibre-react-native needs native GL
 // modules jest-expo does not provide, so requireActual crashes the suite. This
@@ -59,9 +60,9 @@ jest.mock('@maplibre/maplibre-react-native', () => {
       markers.push({ lngLat: props.lngLat });
       return React_.createElement(RN.View, { testID: 'maplibre-marker' }, props.children);
     },
-    UserLocation: (props: { visible?: unknown; testID?: string }) => {
-      pucks.push({ visible: props.visible });
-      return React_.createElement(RN.View, { testID: props.testID ?? 'maplibre-user-location' });
+    UserLocation: (props: React.ComponentProps<typeof UserLocation>) => {
+      pucks.push(props);
+      return React_.createElement(RN.View, { testID: 'mlrn-user-location' });
     },
   };
 });
@@ -150,7 +151,14 @@ describe('§6 blue dot — the SDK puck arm', () => {
   it('uses the SDK user-location puck when the platform owns the fix', async () => {
     await render(<UserPositionMarker followDeviceFix />);
     expect(pucks).toHaveLength(1);
-    expect(screen.getByTestId(USER_POSITION_TEST_ID)).toBeTruthy();
+    expect(screen.getByTestId('mlrn-user-location')).toBeTruthy();
+  });
+
+  it('asks the puck for its arrow and its accuracy halo by the names the SDK has, and for nothing else', async () => {
+    // It used to ask for `visible` and `showsUserHeadingIndicator`. Version 11 has neither, so no
+    // arrow could appear; a cast to `any` kept the type check silent.
+    await render(<UserPositionMarker followDeviceFix />);
+    expect(pucks).toEqual([{ heading: true, accuracy: true }]);
   });
 
   it('never draws the puck AND a static dot — two blue dots read as two people', async () => {

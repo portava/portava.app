@@ -100,17 +100,10 @@ export const MIGRATION_DIRS = [
  * fails. This list must reach zero. It must never grow.
  */
 export const KNOWN_DEAD_LITERALS: Record<string, { count: number; note: string }> = {
-  "src/compass/CompassAbuseDefenseEngine.ts:compass_active_user_events.event_type:availability_toggle": {
-    count: 1,
-    note:
-      "Abuse detector 7 (available-now abuse) counts availability toggles. The " +
-      "CHECK vocabulary is booking_completed | buddy_session_completed | " +
-      "dispute_raised | event_attended | no_show | post_published | " +
-      "report_received | review_posted | stamp_earned | trip_created — none of " +
-      "which is an availability toggle, and nothing in src/ writes one. " +
-      "Repointing this at any existing label would make the detector count a " +
-      "different behaviour and flag people for it. Needs a producer.",
-  },
+  // STRUCK OFF (2026-12-27): `src/compass/CompassAbuseDefenseEngine.ts:
+  // compass_active_user_events.event_type:availability_toggle`. The abuse detector for
+  // switching "available now" on and off read rows that nothing writes and the CHECK refuses.
+  // It is removed. Only the present value is stored, so a new one needs a record of changes.
   // TWO ENTRIES WERE STRUCK OFF HERE, and both were struck for the same reason:
   // the sites they named are repaired by other PRs in this batch, and a ratchet
   // entry whose site no longer exists fails this check exactly as loudly as a
@@ -130,18 +123,10 @@ export const KNOWN_DEAD_LITERALS: Record<string, { count: number; note: string }
   //
   // Both of those PRs are on main as of this branch's merge, so both sites are
   // repaired here and the ratchet is 4 -> 2.
-  "src/services/location/GeoZoneService.ts:location_sessions.session_type:private_stay": {
-    count: 1,
-    note:
-      "isNearPrivateStay powers PulseGeoTagService's hotel blur — a real " +
-      "production caller. location_sessions_session_type_check permits " +
-      "live_share | trip_check_in | auto, and LocationSessionService's own " +
-      "SessionType union (private_stay | safe_return | trusted_circle | " +
-      "plan_checkin) shares NOT ONE value with it, so every session that " +
-      "service would create is rejected 23514 and it has no production caller " +
-      "either. That is a whole-vocabulary divergence, not a literal to swap; " +
-      "fixing it means deciding what location_sessions is for.",
-  },
+  // STRUCK OFF (2026-12-27): `src/services/location/GeoZoneService.ts:
+  // location_sessions.session_type:private_stay`. The privacy blur near stays asked for a
+  // session of a kind that the CHECK refuses, so it never acted. It now reads the stay where
+  // it is stored, in trip_plan_items. That was the last entry.
 };
 
 /**
@@ -179,92 +164,27 @@ export const KNOWN_DEAD_WRITE_LITERALS: Record<string, { count: number; note: st
   // with expires_at := now) and no longer write account_status at all; every
   // auth gate reads the row through lib/accountStateGate.ts. The CHECK is NOT
   // widened — a second, duplicate ban state is exactly what was decided against.
-  "src/routes/rentABuddy.ts:message_threads.thread_type:rent_buddy_booking": {
-    count: 2,
-    note:
-      "RENT-A-BUDDY BOOKING CHAT CANNOT BE CREATED BY EITHER PATH. " +
-      "message_threads_thread_type_check permits circle | direct | trip. At :1917 " +
-      "the error is discarded (only `{ data: newThread }` is read) so the thread " +
-      "silently never exists; at :2542 it surfaces as 500 thread_creation_failed. " +
-      "Either add the label by migration or reuse 'direct' — a product decision.",
-  },
-  "src/routes/rentABuddySpec.ts:rent_buddy_profiles.status:draft": {
-    count: 1,
-    note:
-      "BUDDY-PROFILE CREATION VIA THIS ROUTE ALWAYS FAILS. rent_buddy_status is an " +
-      "ENUM (active | paused | pending | rejected | suspended) with no 'draft', so " +
-      "the upsert raises 22P02 and the handler returns db_error. 'pending' is the " +
-      "closest real label but means something different to the review queue, so " +
-      "this is a decision, not a rename.",
-  },
-  "src/routes/passport.ts:passport_postcards.status:removed_from_passport": {
-    count: 1,
-    note:
-      "'Remove postcard from passport' always 500s. The column is the post_status " +
-      "enum (active | deleted | hidden | reported). The intent — removed from the " +
-      "passport surface but not deleted — has no label; 'hidden' is the nearest and " +
-      "may be right, but it is a product call about whether the postcard is gone or " +
-      "merely unlisted.",
-  },
-  "src/routes/mediaFeed.ts:hidden_gems.status:deleted": {
-    count: 1,
-    note:
-      "Owner-delete of a hidden gem returns db_error. hidden_gem_status is " +
-      "active | hidden | merged | pending. Note the posts delete on the line above " +
-      "uses the same literal and IS legal, because posts.status is a different enum " +
-      "that does have 'deleted' — the two were written from one mental model.",
-  },
-  "src/services/appeals/resolveAppeal.ts:event_rsvps.status:attending": {
-    count: 1,
-    note:
-      "A GRANTED APPEAL NEVER RESTORES THE RSVP. event_rsvp_status is " +
-      "cant_go | going | interested | maybe; the intended label is 'going'. The " +
-      "event_membership branch returns { ok: false, action: 'noop' } every time, so " +
-      "an upheld appeal silently does nothing. This one looks like a plain rename, " +
-      "but it changes user-visible outcomes and belongs with the others.",
-  },
-  "src/routes/tripCrewLocation.ts:trip_crew_location_events.event_type:ghost_mode_on": {
-    count: 1,
-    note:
-      "Ghost-mode audit events are never recorded. The CHECK admits ghost_on, and " +
-      "NOTHING writes it — TripCrewLiveShareService.logEvent only emits " +
-      "live_share_started/stopped/expired and access_revoked. The insert failure is " +
-      "logged at warn and dropped, so the privacy-relevant audit trail for entering " +
-      "ghost mode is empty in every environment.",
-  },
-  "src/routes/tripCrewLocation.ts:trip_crew_location_events.event_type:ghost_mode_off": {
-    count: 1,
-    note:
-      "The exit half of the ghost-mode audit trail, same cause as ghost_mode_on. " +
-      "The admitted label is ghost_off.",
-  },
-  "src/routes/circle.ts:circle_audit_events.event_type:sharing_paused": {
-    count: 1,
-    note:
-      "Found only through call-site forwarding: writeAuditEvent writes " +
-      "event_type from opts.eventType and the caller at :572 supplies this. The " +
-      "CHECK's neighbour is 'presence_paused'. The audit row for a Circle privacy " +
-      "pause has never been written, and the insert logs 'circle audit insert " +
-      "failed (non-fatal)'. Note circle_presence.status = 'paused' on the SAME code " +
-      "path is legal — 2298 widened it — so this is the residue 2298 left behind.",
-  },
-  "src/routes/circle.ts:circle_audit_events.event_type:sharing_paused_on_session_end": {
-    count: 1,
-    note:
-      "The session-end half of the same audit gap, from the caller at :1867. No " +
-      "admitted label distinguishes 'paused because the session ended' from a " +
-      "manual pause, so collapsing both onto presence_paused loses a distinction " +
-      "the code is deliberately drawing. Needs a label or a decision to drop it.",
-  },
-  "src/services/hiddenGems/HiddenGemModerationService.ts:hidden_gem_reports.status:upheld": {
-    count: 1,
-    note:
-      "An UPHELD gem report is never closed and stays 'pending' forever. The CHECK " +
-      "is dismissed | pending | resolved, so only the ternary's 'upheld' VALUE " +
-      "branch is dead — the 'dismissed' branch works, and the 'upheld' on the left " +
-      "of the === is a comparison operand, not a write. The intended label is " +
-      "almost certainly 'resolved'.",
-  },
+  // STRUCK OFF (2026-12-27): `src/routes/rentABuddySpec.ts:rent_buddy_profiles.status:draft`.
+  // POST /rent-a-buddy/me/profile could only fail: rent_buddy_status is active | paused |
+  // pending | rejected | suspended. Nothing called it (a page is made by the application),
+  // so the route is gone. Another word would have reset a page that was already active,
+  // rejected or suspended, because the route wrote over an existing row.
+  // STRUCK OFF (2026-12-23): `src/routes/mediaFeed.ts:hidden_gems.status:deleted`.
+  // "Remove gem" always answered db_error, because hidden_gem_status is active |
+  // hidden | merged | pending. It is not given another label: "hidden" is what
+  // moderation writes. services/hiddenGems/gemWithdrawal.ts leaves `status` alone
+  // and marks the row in visibility and moderation_status, which are plain text.
+  // The posts delete above it uses the same literal and is legal: posts.status is
+  // another enum, which does have 'deleted'.
+  // STRUCK OFF (2026-12-25): `src/services/appeals/resolveAppeal.ts:event_rsvps.status:attending`.
+  // event_rsvp_status is cant_go | going | interested | maybe, so an appeal about a
+  // place at an event could not be approved while the person had an RSVP. It is not
+  // renamed to 'going': the owner decided that an RSVP which still exists stays as
+  // it is, whatever it answers. The approval writes nothing there now.
+  // STRUCK OFF (2026-12-27): `src/routes/circle.ts:circle_audit_events.event_type:sharing_paused`
+  // and `…:sharing_paused_on_session_end`. Both are a pause, and the CHECK has one word for
+  // it: presence_paused. What tells them apart stands in metadata: scope 'pause_all', reason
+  // 'session_end', or pauseUntil when one place is paused.
 };
 
 /** insert / upsert / update, including the ".fwd1" / ".fwd2" forwarded forms. */

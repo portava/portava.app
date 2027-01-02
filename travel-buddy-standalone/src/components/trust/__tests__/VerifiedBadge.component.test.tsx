@@ -1,6 +1,6 @@
 /**
  * VerifiedBadge (census-trust TV-0e) — draws only from the server's
- * `identityBadge`, in teal (ID) or gold (ID + selfie), and a tap shows the
+ * `identityBadge`, an ink shield (ID) or one filled orange (ID + selfie), and a tap shows the
  * criteria and the not-an-endorsement statement (OD-TRUST-3).
  */
 import React from 'react';
@@ -24,7 +24,7 @@ describe('VerifiedBadge', () => {
     expect(readIdentityBadge({ tier: 'id_selfie' })).toEqual({ tier: 'id_selfie' });
   });
 
-  it('VB2. teal for an ID check, gold for ID + selfie, each with a label that says which', async () => {
+  it('VB2. one shield for an ID check, another for ID + selfie, each with a label that says which', async () => {
     const teal = await render(<VerifiedBadge badge={{ tier: 'id' }} />);
     expect(teal.getByLabelText(/^ID verified\./)).toBeTruthy();
     expect(teal.getByTestId('verified-badge-id')).toBeTruthy();
@@ -42,5 +42,16 @@ describe('VerifiedBadge', () => {
     for (const c of VERIFIED_BADGE_PUBLIC_CRITERIA) expect(ui.getByText(`• ${c}`)).toBeTruthy();
     expect(ui.getByText(VERIFIED_BADGE_PUBLIC_STATEMENT)).toBeTruthy();
     expect(ui.queryByText(/buy|upgrade|premium|get verified/i)).toBeNull();
+  });
+
+  it('VB4. a screen reader hears the criteria on the sheet that a press closes, not only "Close"', async () => {
+    // The whole sheet is one button, so a label of its own would be read in place of the words in it.
+    const ui = await render(<VerifiedBadge badge={{ tier: 'id' }} />);
+    await act(async () => { fireEvent.press(ui.getByTestId('verified-badge-id')); });
+    const sheet = ui.getByRole('button', { name: new RegExp(VERIFIED_BADGE_PUBLIC_CRITERIA[0].slice(0, 12).replace(/[^\w ]/g, '.')) });
+    expect(sheet.props.accessibilityLabel).toBeUndefined();
+    expect(sheet.props.accessibilityHint).toBeTruthy();
+    await act(async () => { fireEvent.press(sheet); });
+    expect(ui.queryByTestId('verified-badge-criteria')).toBeNull();
   });
 });

@@ -68,12 +68,13 @@ let baseUrl: string;
 before(async () => {
   const app = express();
   app.use(express.json());
+  app.use((req: any, _res, next) => { req.log = { error() {}, warn() {}, info() {} }; next(); }); // the chat sync after an acceptance is not awaited, and logs a failure
 
   const { default: requestsRouter } = await import("../routes/requests.js");
   app.use(requestsRouter);
 
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   baseUrl = `http://127.0.0.1:${addr.port}`;

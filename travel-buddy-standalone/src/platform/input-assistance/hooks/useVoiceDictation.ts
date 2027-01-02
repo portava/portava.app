@@ -32,9 +32,9 @@ export type DictationState =
   | { phase: 'error'; message: string };
 
 const REFUSAL_COPY: Record<VoiceRefusalReason, string> = {
-  empty_transcript: 'Didn’t hear anything — try again.',
-  low_confidence: 'Didn’t catch that clearly — try again.',
-  interim_transcript: 'That wasn’t finished — try again.',
+  empty_transcript: 'Didn’t hear anything. Try again.',
+  low_confidence: 'Didn’t catch that clearly. Try again.',
+  interim_transcript: 'That wasn’t finished. Try again.',
   no_policy: 'Voice input isn’t set up for this field.',
 };
 
@@ -64,7 +64,7 @@ export function useVoiceDictation({ fieldId, context, onTranscript, language, re
         if (cancelled) return;
         setState(ok
           ? { phase: 'idle' }
-          : { phase: 'unavailable', message: 'Voice input isn’t available on this build yet — it needs a speech recognizer the app doesn’t include.' });
+          : { phase: 'unavailable', message: 'Voice input isn’t available on this build yet. It needs a speech recognizer the app doesn’t include.' });
       },
       () => { if (!cancelled) setState({ phase: 'unavailable', message: 'Speech recognition isn’t available on this device right now.' }); },
     );
@@ -103,7 +103,7 @@ export function useVoiceDictation({ fieldId, context, onTranscript, language, re
     } else if (outcome.reason === 'no_provider') {
       setState({ phase: 'unavailable', message: outcome.error ?? 'Voice input isn’t available on this build.' });
     } else if (outcome.reason === 'capture_failed') {
-      setState({ phase: 'refused', message: 'Didn’t hear anything — try again.' });
+      setState({ phase: 'refused', message: 'Didn’t hear anything. Try again.' });
     } else {
       setState({ phase: 'error', message: outcome.error ?? 'Voice input failed. Try again.' });
     }

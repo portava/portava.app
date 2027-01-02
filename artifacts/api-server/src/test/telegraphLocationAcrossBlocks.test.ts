@@ -27,13 +27,13 @@ import kindsRouter from "../routes/telegraphKinds.js";
 import coordinationRouter from "../routes/telegraphCoordination.js";
 import memoryRouter from "../routes/telegraphMemory.js";
 import groupChatRouter from "../routes/groupChat.js";
-import { withholdLocationAcrossBlocks, LOCATION_WITHHELD_BODY } from "../services/telegraph/locationAcrossBlocks.js";
+import { withholdLocationAcrossBlocks, LOCATION_UNCHECKED_BODY, LOCATION_WITHHELD_BODY } from "../services/telegraph/locationAcrossBlocks.js";
 import { searchConversations } from "../services/telegraphSearch.js";
 import { makeFakeClient, startRouter, call, type FakeDbOptions, type RouterHarness } from "./telegraphCertificationHarness.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-0000000000a1";
 const BOB = "bbbbbbbb-0000-4000-8000-0000000000b2";
-const CARL = "cccccccc-0000-4000-8000-0000000000c3";
+const CARL = "cccccccc-0000-4000-8000-0000000000c3"; const DORA = "dddddddd-0000-4000-8000-0000000000d4"; // DORA owns the circle: across a block with its OWNER nobody sits in a circle chat (CB111, circleBlocks.test.ts)
 const GROUP = "00000000-0000-4000-8000-0000000000e1";
 const LOC = "11111111-0000-4000-8000-0000000000f1";
 const REPLY = "11111111-0000-4000-8000-0000000000f2";
@@ -60,17 +60,17 @@ function world(blocks: Block[]): Record<string, unknown[]> {
   });
   return {
     feature_flags: [], blocks,
-    // The trip and circle chat doors: ALICE owns the trip and the circle; BOB and CARL are accepted members.
+    // The trip and circle chat doors: ALICE owns the trip, DORA the circle; the others are accepted members.
     trips: [{ id: TRIP, title: "Trip", destination_city: "Da Nang", owner_id: ALICE, status: "active" }],
     trip_members: [ALICE, BOB, CARL].map((user_id) => ({ trip_id: TRIP, user_id, role: user_id === ALICE ? "owner" : "member", status: "accepted" })),
-    circle_memberships: [{ user_id: ALICE, other_id: BOB }, { user_id: ALICE, other_id: CARL }],
+    circle_memberships: [ALICE, BOB, CARL].map((other_id) => ({ user_id: DORA, other_id })),
     circle_invites: [],
     message_threads: [
       { id: GROUP, thread_type: "group", status: "active", title: "Crew", trip_id: null, circle_owner_id: null, is_e2ee: false, created_at: at(600), updated_at: at(1), last_message_at: at(1) },
-      { id: CIRCLE_T, thread_type: "circle", status: "active", title: "Circle", trip_id: null, circle_owner_id: ALICE, is_e2ee: false, created_at: at(600), updated_at: at(1), last_message_at: at(1) },
+      { id: CIRCLE_T, thread_type: "circle", status: "active", title: "Circle", trip_id: null, circle_owner_id: DORA, is_e2ee: false, created_at: at(600), updated_at: at(1), last_message_at: at(1) },
       { id: TRIP_T, thread_type: "trip", status: "active", title: "Trip", trip_id: TRIP, circle_owner_id: null, is_e2ee: false, created_at: at(600), updated_at: at(1), last_message_at: at(1) },
     ],
-    message_thread_members: [m(ALICE), m(BOB), m(CARL), ...[ALICE, BOB, CARL].flatMap((u) => [m(u, CIRCLE_T), m(u, TRIP_T)])],
+    message_thread_members: [m(ALICE), m(BOB), m(CARL), m(DORA, CIRCLE_T), ...[ALICE, BOB, CARL].flatMap((u) => [m(u, CIRCLE_T), m(u, TRIP_T)])],
     messages: [
       msg(REPLY, CARL, "see you there", "text", null, 2, { reply_to_id: LOC }),
       msg(LOC, ALICE, LOC_BODY, "location", "exact", 1),
@@ -79,7 +79,7 @@ function world(blocks: Block[]): Record<string, unknown[]> {
     ],
     message_edits: [{ message_id: LOC, version: 1, previous_body: LOC_BODY, editor_id: ALICE, edited_at: at(1) }],
     saved_messages: [{ user_id: BOB, message_id: LOC, saved_at: at(1) }, { user_id: CARL, message_id: LOC, saved_at: at(1) }],
-    profiles: [ALICE, BOB, CARL].map((id) => ({ id, handle: id.slice(0, 5), name: id.slice(0, 5), avatar_url: null, is_private: false, account_status: "active" })),
+    profiles: [ALICE, BOB, CARL, DORA].map((id) => ({ id, handle: id.slice(0, 5), name: id.slice(0, 5), avatar_url: null, is_private: false, account_status: "active" })),
     message_translations: [], user_friendships: [], memories: [],
   };
 }
@@ -106,8 +106,23 @@ const SURFACES: Array<{ name: string; router: () => express.Router; method: "GET
   { name: "safety mode", router: () => coordinationRouter, method: "GET", path: `/threads/${GROUP}/safety-mode`, shows: false },
   { name: "memory draft", router: () => memoryRouter, method: "POST", path: `/me/memory-drafts`, body: { messageId: LOC }, shows: false },
   { name: "trip chat (GET /trips/:tripId/chat)", router: () => groupChatRouter, method: "GET", path: `/trips/${TRIP}/chat`, shows: true },
-  { name: "circle chat (GET /circles/:circleId/chat)", router: () => groupChatRouter, method: "GET", path: `/circles/${ALICE}/chat`, shows: true },
+  { name: "circle chat (GET /circles/:circleId/chat)", router: () => groupChatRouter, method: "GET", path: `/circles/${DORA}/chat`, shows: true },
 ];
+
+it("the sender loses expired and malformed shares while untimed pins remain", async () => {
+  const row = { id: LOC, sender_id: ALICE, msg_type: "location" };
+  for (const deadline of [at(1), "invalid", null]) {
+    const value = JSON.parse(LOC_BODY);
+    value.payload.expiresAt = deadline;
+    const body = JSON.stringify(value);
+    const { rows } = await withholdLocationAcrossBlocks({}, ALICE, [{ ...row, body }]);
+    if (deadline == null) assert.equal(rows[0].body, body);
+    else {
+      assert.deepEqual(leaks(rows[0].body), []);
+      assert.match(rows[0].body, /Location shared, ended/);
+    }
+  }
+});
 
 const harnesses = new Map<express.Router, RouterHarness>();
 before(async () => {
@@ -115,8 +130,13 @@ before(async () => {
 });
 after(async () => { _setTestClient(null as any, false); for (const h of harnesses.values()) await h.close(); });
 
-async function view(s: (typeof SURFACES)[number], viewer: string, blocks: Block[], opts: FakeDbOptions, kernelEnabled = true) {
+async function view(s: (typeof SURFACES)[number], viewer: string, blocks: Block[], opts: FakeDbOptions, kernelEnabled = true, expired = false) {
   const data = world(blocks);
+  if (expired) {
+    const body = LOC_BODY.replace(at(-60), at(1));
+    for (const msg of data.messages as any[]) if (msg.msg_type === "location") msg.body = body;
+    (data.message_edits[0] as any).previous_body = body;
+  }
   data.feature_flags = [{ flag: 'memory_kernel_enabled', enabled: kernelEnabled }];
   const client = makeFakeClient(data, opts);
   attachTelegraphMemoryDraftFixture(client, client._store);
@@ -126,15 +146,21 @@ async function view(s: (typeof SURFACES)[number], viewer: string, blocks: Block[
   const stored = JSON.stringify((client as any)._store.memories ?? []);
   return { status: r.status, text: JSON.stringify(r.body) + stored, memories: client._store.memories ?? [] };
 }
+const refusesUnread = (s: (typeof SURFACES)[number], opts: FakeDbOptions) => s.path === `/circles/${DORA}/chat` && Boolean(opts.errors?.blocks); // who may sit in the circle chat is not known then; the inbox leaves that chat out and says so (circleChatDoors.test.ts)
 const leaks = (text: string) => SECRETS.filter((x) => text.includes(x));
 
 for (const s of SURFACES) {
   describe(`PR-TREL-5 — ${s.name}`, () => {
+    it("expired shares retain no place for an unblocked viewer", async () => {
+      const r = await view(s, CARL, [], {}, true, true);
+      assert.ok(r.status < 300 || r.status === 404 || (s.name === "memory draft" && r.status === 503));
+      assert.deepEqual(leaks(r.text), []);
+      if (s.name.startsWith("thread page")) assert.match(r.text, /Location shared, ended/);
+    });
     it(s.shows ? "CONTROL: an unblocked member (CARL) sees the location's text" : "CONTROL: the surface answers CARL (it carries no place text for anyone)", async () => {
       const r = await view(s, CARL, [{ blocker_id: BOB, blocked_id: ALICE }], {});
       assert.ok(r.status < 300, `${r.status} ${r.text.slice(0, 300)}`);
       if (s.shows) assert.ok(leaks(r.text).length > 0, `CARL should see it: ${r.text.slice(0, 400)}`);
-
     });
     for (const [why, blocks, opts] of VIEWS) {
       it(`${why}: BOB sees no label, approximate label, place id or coordinates`, async () => {
@@ -142,7 +168,7 @@ for (const s of SURFACES) {
         if (s.name === 'memory draft') {
           assert.equal(r.status, 503, 'an unavailable source refuses the transactional draft');
           assert.deepEqual(r.memories, [], 'a refused source leaves no durable private snapshot');
-        } else assert.ok(r.status < 300 || r.status === 404, `${r.status} ${r.text.slice(0, 300)}`);
+        } else if (refusesUnread(s, opts)) assert.equal(r.status, 503, r.text.slice(0, 300)); else assert.ok(r.status < 300 || r.status === 404, `${r.status} ${r.text.slice(0, 300)}`);
         assert.deepEqual(leaks(r.text), [], `${s.name} leaked to BOB (${why}): ${r.text.slice(0, 600)}`);
       });
     }
@@ -168,7 +194,7 @@ describe("PR-TREL-5 — the sender and unblocked members keep full content on th
   }
   it("BOB's page shows the placeholder in place of the location, and the reply's quote is the placeholder too", async () => {
     const r = await view(SURFACES[0]!, BOB, [{ blocker_id: BOB, blocked_id: ALICE }], {});
-    assert.ok(r.text.includes("Location shared"));
+    assert.ok(r.text.includes("Location shared, ended"));
     const body = JSON.parse(r.text.slice(0, r.text.lastIndexOf("[]")));
     const loc = body.messages.find((m: any) => m.id === LOC);
     assert.ok(loc, "the message is still there (the kind is kept)");
@@ -184,6 +210,17 @@ describe("PR-TREL-5 — cross-conversation search drops the row (the match was a
       assert.equal(JSON.stringify(r).includes(LOC), false);
     });
   }
+  it("an expired place cannot be discovered by matching its previous label", async () => {
+    const data = world([]);
+    for (const message of data.messages as any[]) {
+      if (message.msg_type === "location") message.body = LOC_BODY.replace(at(-60), at(1));
+    }
+    for (const viewer of [ALICE, CARL]) {
+      const matches = await searchConversations(makeFakeClient(data) as any, viewer, "Secret");
+      assert.deepEqual(leaks(JSON.stringify(matches)), []);
+      assert.equal(JSON.stringify(matches).includes(LOC), false);
+    }
+  });
   it("CONTROL: CARL finds it", async () => {
     const r = await searchConversations(makeFakeClient(world([{ blocker_id: BOB, blocked_id: ALICE }])) as any, CARL, "Secret");
     assert.ok(JSON.stringify(r).includes(LOC), JSON.stringify(r).slice(0, 400));
@@ -208,7 +245,13 @@ describe("PR-TREL-5 — the surfaces that carry NO body, pinned so they stay tha
 
 describe("PR-TREL-5 — trip and circle chat doors: the placeholder for BOB, full content for the sender and unblocked members", () => {
   const doors = SURFACES.filter((s) => s.router() === groupChatRouter);
-  const ids: Record<string, string> = { [`/trips/${TRIP}/chat`]: LOC_TRIP, [`/circles/${ALICE}/chat`]: LOC_CIRCLE };
+  const ids: Record<string, string> = { [`/trips/${TRIP}/chat`]: LOC_TRIP, [`/circles/${DORA}/chat`]: LOC_CIRCLE };
+  it("blocks cannot be read: DORA still opens the chat of her own circle, where every coordinate is withheld", async () => {
+    const r = await view(doors.find((s) => s.path === `/circles/${DORA}/chat`)!, DORA, [], { errors: { blocks: { code: "57014", message: "canceling statement due to statement timeout" } } });
+    assert.equal(r.status, 200, r.text.slice(0, 300));
+    assert.ok(r.text.includes(LOC_CIRCLE));
+    assert.deepEqual(leaks(r.text), []);
+  });
   for (const s of doors) {
     for (const viewer of [ALICE, CARL]) {
       it(`${s.name}: ${viewer === ALICE ? "ALICE (sender)" : "CARL"} reads the exact coordinates`, async () => {
@@ -217,15 +260,16 @@ describe("PR-TREL-5 — trip and circle chat doors: the placeholder for BOB, ful
         assert.deepEqual(leaks(r.text).sort(), [...SECRETS].sort());
       });
     }
-    for (const [why, blocks, opts] of VIEWS) {
+    for (const [why, blocks, opts] of VIEWS.filter(([, , o]) => !refusesUnread(s, o))) {
       it(`${s.name}, ${why}: BOB answers 200 and the message is the placeholder (kind kept, no translation claim)`, async () => {
         const r = await view(s, BOB, blocks, opts);
         assert.equal(r.status, 200, r.text.slice(0, 300));
         const body = JSON.parse(r.text.slice(0, r.text.lastIndexOf("[]")));
         const loc = body.messages.find((m: any) => m.id === ids[s.path]);
         assert.ok(loc, "the message is still there");
-        assert.equal(loc.body, LOCATION_WITHHELD_BODY);
-        assert.equal(loc.displayBody, LOCATION_WITHHELD_BODY);
+        const placeholder = opts.errors?.blocks ? LOCATION_UNCHECKED_BODY : LOCATION_WITHHELD_BODY;
+        assert.equal(loc.body, placeholder);
+        assert.equal(loc.displayBody, placeholder);
         assert.equal(loc.translationStatus, null, "no translation read or claim for a withheld location");
       });
     }
@@ -265,8 +309,16 @@ describe("PR-TREL-5 — a block read that THROWS withholds (fail closed), not on
     ];
     const r = await withholdLocationAcrossBlocks(throwing, BOB, rows);
     assert.deepEqual([...r.withheld], [LOC]);
-    assert.equal(r.rows[0]!.body, LOCATION_WITHHELD_BODY);
+    assert.equal(r.rows[0]!.body, LOCATION_UNCHECKED_BODY);
     assert.equal(r.rows[0]!.subtype, "area");
     assert.equal(r.rows[1]!.body, LOC_BODY, "the viewer's own location is never withheld");
+  });
+  it("says that a share has ended only when that is known, and is no destination for a map either way", async () => {
+    const unread = { from() { throw new Error("blocks: connection reset"); } };
+    const over = LOC_BODY.replace(at(-60), at(1)), lasting = LOC_BODY.replace(JSON.stringify(at(-60)), "null");
+    const shown = async (body: string) => JSON.parse(String((await withholdLocationAcrossBlocks(unread, BOB, [{ id: LOC, sender_id: ALICE, msg_type: "location", body }])).rows[0]!.body)).payload;
+    for (const body of [LOC_BODY, lasting]) assert.equal((await shown(body)).label, "Location shared");
+    assert.equal((await shown(over)).label, "Location shared, ended");
+    for (const body of [LOC_BODY, lasting, over]) assert.ok(Date.parse((await shown(body)).expiresAt) < NOW);
   });
 });

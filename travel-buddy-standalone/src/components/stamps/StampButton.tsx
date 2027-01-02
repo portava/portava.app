@@ -1,25 +1,25 @@
 /**
- * StampButton — Portava's primary stamp interaction.
+ * StampButton — Rumazi's primary stamp interaction.
  *
- * Visual architecture (post Batch-7 animation upgrade)
- * ─────────────────────────────────────────────────────
- *   - StampIcon renders the rubber-stamp glyph in idle/active state.
- *   - The heavy animation (stamp travels to content center, shadow,
- *     haptic at impact, ink impression) is owned by StampAnimationProvider
- *     in _layout.tsx.  StampButton only supplies the launch coordinates
- *     and receives `onImpact` to flip its local visual state.
- *   - useStampAnimation provides a subtle local press-bounce and count pop.
- *
- * State separation
- * ─────────────────
- *   `visualIsStamped` / `visualCount` are DISPLAY state — they lag the API
- *   by ~TRAVEL_MS (≈400 ms) so the hollow→filled flip happens exactly at
- *   the stamp impact, not on press-down.
- *
- *   `useStamp` manages the optimistic API call + rollback as before.  When
- *   `useStamp`'s resolved state differs from the optimistic prediction
- *   (i.e. a rollback occurred), the correction is applied in `onComplete`
- *   so it always lands AFTER the animation finishes.
+ * What a press does
+ * ──────────────────
+ *   - The fill and the count change together, at the press. They are the stamp
+ *     controller's optimistic state (useStamp, or a shared `controlledStamp`),
+ *     drawn as it is: there is no second, delayed copy of it here.
+ *   - The button answers in place: a short press bounce and count pop
+ *     (useStampAnimation). Nothing travels, and nothing is drawn outside the
+ *     button. (Until 2027-01-02 a 160 px stamp flew from the button to a fixed
+ *     point of the window — half its width, 42% of its height — and the fill
+ *     waited for that "impact". It landed on whatever happened to be there,
+ *     played for a removal too, and while it flew every other stamp button in
+ *     the app dropped its taps.)
+ *   - One accepted add gives one cue. If the item draws a mark of its own
+ *     inside its content it passes `onLocalBurst`, and that mark carries the
+ *     haptic at contact. Otherwise the button gives the one haptic itself.
+ *   - Removing a stamp is quiet: the fill clears, the count steps down, no
+ *     haptic and no mark.
+ *   - A refusal rolls back and says so (useStamp); the button never draws
+ *     "stamped" for a request that was refused.
  *
  * Usage
  * ──────
@@ -28,32 +28,31 @@
  *     entityId={post.id}
  *     initialCount={post.stampCount}
  *     initialIsStamped={post.isStamped}
- *     theme="Beach"
  *   />
  *
  * Double-tap
  * ───────────
- *   For double-tap-to-stamp on a content area, use DoubleTapStampable.
- *   It calls triggerStamp() directly from the context with the tap
- *   coordinates; pair it with a shared useStamp instance.
+ *   A double tap on the content is add-only: call `add()` of the shared
+ *   useStamp instance and land the item's own mark at the touch point
+ *   (useCardStamp, PostCardStampBurst, StampItBurst).
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef } from 'react';
 import {
   View,
   Text,
   Pressable,
   StyleSheet,
-  Dimensions,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import Animated, { type AnimatedStyle } from 'react-native-reanimated';
-import { color, layout, type as typeTokens } from '../../theme/tokens.ts';
+import { color, layout } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { StampIcon } from './StampIcon.tsx';
 import { useStampAnimation } from '../../hooks/useStampAnimation.ts';
 import { useStamp, type UseStampReturn } from '../../hooks/useStamp.ts';
-import { useStampAnimationContext } from '../../context/StampAnimationContext.tsx'; import { stepCount, UNREAD_COUNT_MARK } from '../../lib/unreadCount.ts';
-import type { StampTheme } from './PortavaInkStamp.tsx';
+import { stampHaptic } from '../../lib/stampFeedback.ts'; import { spokenCount, UNREAD_COUNT_MARK } from '../../lib/unreadCount.ts';
+import type { StampTheme } from './PortavaInkStamp.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -65,8 +64,8 @@ export interface StampButtonProps {
   initialCount?: number | null; // null = the server could not read it (census-media §47); drawn as the mark
   initialIsStamped?: boolean;
   /**
-   * Thematic variant passed through to the ink-stamp overlay seal rendered by
-   * StampAnimationProvider.  Controls the center icon and ring text.
+   * @deprecated No effect. It chose the seal of the stamp that used to fly
+   * across the window; kept so existing callers compile.
    */
   theme?: StampTheme;
   /** Size of the StampIcon glyph in px (default 22). */
@@ -89,15 +88,16 @@ export interface StampButtonProps {
    */
   controlledStamp?: UseStampReturn;
   /**
-   * When true, skip the screen-level traveling-stamp animation
-   * (StampAnimationProvider) entirely and call `onLocalBurst` instead. Use
-   * this inside any container that must keep all stamp visuals within its
-   * own bounds (e.g. an `overflow: hidden` post card) — the screen-level
-   * overlay is positioned in screen coordinates and would otherwise paint
-   * outside the card.
+   * @deprecated No effect: the button always answers in place now. Kept so
+   * existing callers compile.
    */
   localBurst?: boolean;
-  /** Fired (in localBurst mode) at the moment a stamp is added. */
+  /**
+   * Fired once for each accepted add, at the press — never for a removal, a
+   * press that was ignored, or a confirmation from the server. The item uses
+   * it to land its own mark inside its content; that mark then carries the
+   * haptic, so the button gives none.
+   */
   onLocalBurst?: () => void; /** 'onDark' (census-media §31.13): for a caller on a dark backing. The idle icon and the count draw in onInk, because `mute` cannot reach 4.5:1 on any dark ground; the stamped icon stays `signal`. Absent or 'default': renders exactly as before. */ tone?: 'default' | 'onDark';
 }
 
@@ -110,15 +110,13 @@ export function StampButton({
   entityId,
   initialCount = 0,
   initialIsStamped = false,
-  theme = 'Default',
   iconSize = 22,
   iconBoxSize,
   style,
   controlledStamp,
-  localBurst = false,
   onLocalBurst, tone = 'default',
 }: StampButtonProps) {
-  // ── API state (optimistic + rollback via useStamp) ───────────────────────
+  // ── Stamp state (optimistic + rollback via useStamp) ─────────────────────
   // A private useStamp instance is always created (hooks can't be
   // conditional), but its state is only used when the caller doesn't supply
   // a shared `controlledStamp` instance (e.g. so a card-level double-tap
@@ -129,125 +127,52 @@ export function StampButton({
     initialCount,
     initialIsStamped,
   });
-  const { count: apiCount, isStamped: apiIsStamped, isLoading, toggle } = controlledStamp ?? privateStamp;
-
-  // ── Visual state (delayed — flips at stamp impact, not on press) ─────────
-  // Seed from the resolved API source so that when a shared `controlledStamp`
-  // is provided the visual state reflects its current values, not the
-  // initialIsStamped/initialCount defaults (which default to false/0).
-  const [visualIsStamped, setVisualIsStamped] = useState(apiIsStamped);
-  const [visualCount,     setVisualCount    ] = useState<number | null>(apiCount);
-
-  // Keep a ref to the latest API state so `onComplete` can apply rollbacks
-  // without stale closure values.
-  const apiStateRef = useRef({ isStamped: apiIsStamped, count: apiCount });
-  useEffect(() => {
-    apiStateRef.current = { isStamped: apiIsStamped, count: apiCount };
-  }, [apiIsStamped, apiCount]);
-
-  // ── Animation guard ───────────────────────────────────────────────────────
-  /** True while the screen-level animation is in flight. */
-  const animatingRef = useRef(false);
-
-  // Sync visual ← API whenever the API state changes and no animation is live.
-  // This handles external state updates (e.g. server-push, prop refresh).
-  const prevApiIsStamped = useRef(apiIsStamped);
-  const prevApiCount     = useRef(apiCount);
-  useEffect(() => {
-    if (
-      (apiIsStamped !== prevApiIsStamped.current || apiCount !== prevApiCount.current) &&
-      !animatingRef.current
-    ) {
-      setVisualIsStamped(apiIsStamped);
-      setVisualCount(apiCount);
-    }
-    prevApiIsStamped.current = apiIsStamped;
-    prevApiCount.current     = apiCount;
-  }, [apiIsStamped, apiCount]);
+  // Drawn as it is. The names are kept from when this was a delayed copy.
+  const { count: visualCount, isStamped: visualIsStamped, isLoading, toggle } = controlledStamp ?? privateStamp;
 
   // ── Local button animation (press bounce + count pop) ────────────────────
   const { buttonStyle, countStyle, playStamp, playUnstamp } = useStampAnimation();
 
-  // ── Screen-level animation (traveling stamp) ──────────────────────────────
-  const { triggerStamp, isAnimating } = useStampAnimationContext();
-
-  // ── Wrapper ref for position measurement ─────────────────────────────────
-  const wrapperRef = useRef<View>(null);
+  // Closes the gap between a press and the render that shows `isLoading`: two
+  // presses in one frame are one intent, so one request and one cue. It holds
+  // the item it was pressed for, so a reused button is free for the next item.
+  const item = `${entityType}:${entityId}`;
+  const pressing = useRef<string | null>(null);
 
   // ── Press handler ─────────────────────────────────────────────────────────
   const handlePress = useCallback(() => {
-    if (isLoading || animatingRef.current || isAnimating) return;
+    // Only THIS item's own request holds the button. Nothing any other item
+    // does, and no animation, can swallow a press here.
+    if (isLoading || pressing.current === item) return;
+    pressing.current = item;
+    const release = () => { if (pressing.current === item) pressing.current = null; };
+    const adding = !visualIsStamped;
 
-    const wasStamped  = visualIsStamped;
-    const nextStamped = !wasStamped;
-
-    // Play local press bounce immediately.
-    nextStamped ? playStamp() : playUnstamp();
-
-    // Fire the API call concurrently — useStamp manages rollback.
-    void toggle();
-
-    if (localBurst) {
-      // Card-local mode: no screen-level travel — flip state immediately
-      // and let the caller play its own contained burst animation.
-      setVisualIsStamped(nextStamped);
-      setVisualCount(prev => stepCount(prev, nextStamped));
-      if (nextStamped) onLocalBurst?.();
+    // The lock is released whatever becomes of the request, and also when a
+    // controller refuses on the spot: the button can never stay locked.
+    try {
+      void Promise.resolve(toggle()).finally(release);
+    } catch {
+      release();
       return;
     }
+    adding ? playStamp() : playUnstamp();
 
-    // Measure button center in screen coordinates, then launch animation.
-    wrapperRef.current?.measure((_x, _y, width, height, pageX, pageY) => {
-      animatingRef.current = true;
-
-      const { width: W, height: H } = Dimensions.get('window');
-      const launchX  = pageX + width  / 2;
-      const launchY  = pageY + height / 2;
-
-      triggerStamp({
-        launchX,
-        launchY,
-        contentX: W / 2,
-        contentY: H * 0.42,
-        theme,
-
-        onImpact: () => {
-          // Visual state flips HERE — at the moment of stamp impact.
-          setVisualIsStamped(nextStamped);
-          setVisualCount(prev => stepCount(prev, nextStamped));
-        },
-
-        onComplete: () => {
-          animatingRef.current = false;
-          // Apply API truth (handles rollback that arrived during animation).
-          const { isStamped: srv, count: srvCount } = apiStateRef.current;
-          setVisualIsStamped(srv);
-          setVisualCount(srvCount);
-        },
-      });
-    });
-  }, [
-    isLoading,
-    isAnimating,
-    visualIsStamped,
-    toggle,
-    playStamp,
-    playUnstamp,
-    triggerStamp,
-    theme,
-  ]);
+    if (!adding) return; // a removal is quiet
+    if (onLocalBurst) onLocalBurst(); else stampHaptic();
+  }, [isLoading, item, visualIsStamped, toggle, playStamp, playUnstamp, onLocalBurst]);
 
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <View ref={wrapperRef} style={[s.wrapper, style]}>
+    <View style={[s.wrapper, style]}>
       <Pressable
         onPress={handlePress}
         hitSlop={layout.hitSlop}
         accessibilityRole="button"
-        accessibilityLabel={visualIsStamped ? 'Remove stamp' : 'Stamp'}
-        accessibilityState={{ selected: visualIsStamped }}
-        disabled={isLoading || isAnimating}
+        accessibilityLabel={visualIsStamped ? 'Remove stamp' : 'Stamp'} accessibilityValue={spokenValue(spokenCount(visualCount))}
+        accessibilityState={{ selected: visualIsStamped }} aria-pressed={visualIsStamped}
+        disabled={isLoading}
       >
         <Animated.View style={[s.row, buttonStyle as AnimatedStyle<ViewStyle>]}>
           {/* Box defaults to iconSize, so the layout is unchanged unless a
@@ -297,12 +222,12 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   count: {
-    ...typeTokens.stamp,
-    color: color.mute,
+    fontSize: 14, lineHeight: 18, fontWeight: '800', letterSpacing: -0.2, fontVariant: ['tabular-nums'],
+    color: brand.ink,
     minWidth: 16,
   },
   countActive: {
-    color: color.signal,
+    color: color.signalStrong,
   },
 });
 

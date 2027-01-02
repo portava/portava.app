@@ -90,16 +90,8 @@ function read(relPath) {
 // The class is part of the key: if a file moves between classes, the reason it
 // is unrunnable changed, and this list must be re-read rather than assumed.
 // ─────────────────────────────────────────────────────────────────────────────
-const BASELINE = [
-  // 2026-09-03: MapCarousel.cardHeight and MapEntityActionRow were renamed to
-  // *.component.test.tsx so jest actually runs them. Un-orphaning them exposed
-  // four real failures in MapEntityActionRow, which had never executed once.
-  ['A', 'src/services/__tests__/livekitBridge.activeSpeakers.test.tsx'],
-  // Class B, found when this guard was widened. Both live under src/test/,
-  // which run-node-tests.mjs and jest each exclude wholesale.
-  ['B1', 'src/test/compassComponents.test.ts'],
-  ['B2', 'src/test/stampGracefulDegradation.test.ts'],
-];
+// All formerly excluded suites now run under the component runner.
+const BASELINE = [];
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PREMISES. Each class above is only a real finding while the runner config

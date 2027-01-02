@@ -84,6 +84,8 @@ const T = (n: string) => `00000000-0000-4000-8000-0000000000${n}`;
 const DM_NEW = T("a1"); //     direct, A+B; B has never written — a send here INITIATES contact
 const DM_REPLY = T("a2"); //   direct, A+B; B has written
 const DM_BOOKING = T("a3"); // direct, A+B; B has never written, a booking owns the thread
+const CREW_ID = T("e1");
+const PAIR_ID = T("e2");
 const TRIP = T("a4"); //       trip, A+B+C
 const TRIP_PAIR = T("a5"); //  trip with exactly two members
 const CIRCLE = T("a6"); //     circle, A+B
@@ -129,7 +131,11 @@ function seed(over: Partial<Record<string, any[]>> = {}): Record<string, any[]> 
     user_friendships: [],
     user_follows: [],
     circle_memberships: [],
-    trip_members: [],
+    trips: [{ id: CREW_ID, owner_id: A }, { id: PAIR_ID, owner_id: A }],
+    trip_members: [
+      ...[B, C].map((user_id) => ({ trip_id: CREW_ID, user_id, role: "member", status: "accepted" })),
+      { trip_id: PAIR_ID, user_id: B, role: "member", status: "accepted" },
+    ],
     trust_profiles: [],
     trust_restrictions: [],
     // E accepted A's request: the accept route inserts only the REQUESTER's
@@ -137,7 +143,7 @@ function seed(over: Partial<Record<string, any[]>> = {}): Record<string, any[]> 
     message_requests: [{ id: "66666666-0000-4000-8000-000000000001", sender_id: A, recipient_id: E, status: "accepted", preview_text: null }],
     message_threads: [
       thread(DM_NEW, "direct"), thread(DM_REPLY, "direct"), thread(DM_BOOKING, "direct"),
-      thread(TRIP, "trip"), thread(TRIP_PAIR, "trip"), thread(CIRCLE, "circle"),
+      { ...thread(TRIP, "trip"), trip_id: CREW_ID }, { ...thread(TRIP_PAIR, "trip"), trip_id: PAIR_ID }, thread(CIRCLE, "circle"),
       thread(DM_E2EE, "direct", true), thread(DM_FOREIGN, "direct"), thread(DM_ACCEPTED, "direct"),
     ],
     message_thread_members: [
@@ -157,7 +163,7 @@ function seed(over: Partial<Record<string, any[]>> = {}): Record<string, any[]> 
     rent_buddy_bookings: [{ id: BOOKING, telegraph_thread_id: DM_BOOKING, status: "confirmed" }],
     hidden_gems: [{
       id: GEM, name: "Rooftop", city: "Hue", neighborhood: "Old town", category: "bar", status: "active",
-      sensitivity_level: "public", merged_into: null, updated_at: "2026-05-02T00:00:00.000Z",
+      visibility: "public", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-02T00:00:00.000Z",
     }],
     ...over,
   };
@@ -202,11 +208,11 @@ before(async () => {
   all.use(appealsRouter);
   all.use(reportsRouter);
   all.use(mutesRouter);
-  all.use(restrictRouter);
+  all.use(restrictRouter); all.use(adminRouter);
   harness = await startRouter(all);
 });
 after(async () => {
-  _setTestClient(null, false);
+  _setTestClient(null, false); _setTestServiceClient(null);
   await harness.close();
 });
 
@@ -562,8 +568,8 @@ describe("3b. the inline doors' own reads for the restriction gate fail CLOSED (
       assert.equal(got.out.message, RESTRICTION_UNKNOWN_MESSAGE, got.out.raw);
     });
     it(`${door.name}: the thread-type read fails under a messaging restriction — 503, never the restriction sentence`, async () => {
-      // The door's own is_e2ee read is the first message_threads operation.
-      const c = use("messaging", {}, { errors: { message_threads: { message: "threads: timeout", ops: ["select"], afterOps: 1 } } });
+      // The first two message_threads operations: whose circle a chat is (lib/circleSeat.ts), and the door's own is_e2ee read.
+      const c = use("messaging", {}, { errors: { message_threads: { message: "threads: timeout", ops: ["select"], afterOps: 2 } } });
       const got = await attempt(door, c, DM_NEW);
       assertRefused(door.name, got, "retryable");
       assert.equal(got.out.message, RESTRICTION_UNKNOWN_MESSAGE, got.out.raw);
@@ -738,16 +744,25 @@ describe("5b. the projection's other restriction terms come from the same table,
   });
 
   it("5b.2a whether the trip is solo cannot be read: 'try again', never 'restricted' (D-24a)", async () => {
-    const u = await resolveConversationCapabilities(
+    const early = await resolveConversationCapabilities(
       asDb(use("hosting", trips, { errors: { trips: { message: "trips: connection reset" } } })),
+      { viewerId: A, conversationId: TRIP_SOLO_T },
+    );
+    assert.equal(early.capabilities.canCreatePlan, false);
+    assert.equal(early.reasons.canCreatePlan, "TELEGRAPH_DEGRADED_MEMBERSHIP_UNREADABLE");
+    // Let the new seat check succeed, then fail the original plan reads.
+    const u = await resolveConversationCapabilities(
+      asDb(use("hosting", trips, { errors: { trips: { message: "trips: connection reset", afterOps: 1 } } })),
       { viewerId: A, conversationId: TRIP_SOLO_T },
     );
     assert.equal(u.capabilities.canCreatePlan, false);
     assert.equal(u.reasons.canCreatePlan, "TELEGRAPH_DEGRADED_TRUST_UNREADABLE");
-    // A trip thread that names no trip is not a trip anyone can call solo either.
-    const orphan = await resolveConversationCapabilities(asDb(use("hosting", trips)), { viewerId: A, conversationId: TRIP });
+    // A thread with no trip link cannot establish membership.
+    const orphan = await resolveConversationCapabilities(asDb(use("hosting", {
+      ...trips, message_threads: [thread(TRIP, "trip")],
+    })), { viewerId: A, conversationId: TRIP });
     assert.equal(orphan.capabilities.canCreatePlan, false);
-    assert.equal(orphan.reasons.canCreatePlan, "TELEGRAPH_DEGRADED_TRUST_UNREADABLE");
+    assert.equal(orphan.reasons.canCreatePlan, "TELEGRAPH_AUTH_NOT_MEMBER");
   });
 
   it("5b.2b an unreadable restriction state refuses a group trip's plan retryably, and no conversation's plan", async () => {
@@ -796,7 +811,7 @@ describe("6. POST /highlights/:id/reply runs the six gates on the DM it resolves
     created_at: "2026-09-10T00:00:00.000Z", updated_at: "2026-09-10T00:00:00.000Z", expires_at: "2099-01-01T00:00:00.000Z",
     deleted_at: null, archived_at: null, pinned_at: null,
   };
-  const base = { highlights: [highlight], highlight_views: [], highlight_likes: [], highlight_replies: [], highlight_reports: [] };
+  const base = { highlights: [highlight], highlight_views: [], highlight_likes: [], highlight_replies: [], moderation_reports: [] };
   const withDm = (e2ee = false, dWrote = false, aLeft = false) => ({
     ...base,
     message_threads: [...seed().message_threads!, thread(DM_D, "direct", e2ee)],
@@ -812,6 +827,57 @@ describe("6. POST /highlights/:id/reply runs the six gates on the DM it resolves
     return c._store.message_threads!.filter((t) => withD.has(t.id));
   };
   const repliesFromA = (c: FakeClient) => c._store.messages!.filter((m) => m.sender_id === A && m.msg_type === "text" && m.body === "Where is this?");
+
+  for (const kind of ["event","trip","circle","group"]) {
+    it(`keeps the private reply and its context out of a two-person ${kind} chat`, async () => {
+      const existing = withDm();
+      const c = use("none", {
+        ...existing,
+        message_threads: [...seed().message_threads!, thread(DM_D, kind === "event" ? "direct" : kind)],
+        events: kind === "event" ? [{ chat_thread_id: DM_D }] : [],
+      });
+      const r = await reply();
+      assert.equal(r.status, 200, r.raw);
+      assert.notEqual(r.body.threadId, DM_D);
+      assert.equal(c._store.messages!.filter(m => m.thread_id === DM_D).length, 0);
+      assert.equal(repliesFromA(c)[0]?.thread_id, r.body.threadId);
+    });
+  }
+
+  it("refuses to guess when event ownership cannot be read", async () => {
+    const c = use("none", withDm(), { errors: { events: { message: "unavailable" } } });
+    const r = await reply();
+    assert.equal(r.status, 503);
+    assert.equal(repliesFromA(c).length, 0);
+    assert.equal(dmsWithD(c).length, 1);
+  });
+
+  it("does not revive an owner who left the direct conversation", async () => {
+    const existing = withDm();
+    existing.message_thread_members.find(m => m.thread_id === DM_D && m.user_id === D)!.left_at = "2026-09-01T00:00:00.000Z";
+    const c = use("none", existing);
+    const r = await reply();
+    assert.equal(r.status, 403);
+    assert.equal(repliesFromA(c).length, 0);
+    assert.equal(c._store.messages!.some(m => m.thread_id === DM_D), false);
+  });
+
+  it("adopts the concurrent conversation without rejoining or overwriting it", async () => {
+    let reads = 0;
+    const c = use("none", base, {
+      errors: {message_thread_members: {code: "55000", message: "one_direct_conversation_per_pair", ops: ["insert"]}},
+      onRead(table,store) {
+        if (table !== "message_thread_members" || ++reads !== 3) return;
+        store.message_threads!.push(thread(DM_D,"direct"));
+        store.message_thread_members!.push(member(DM_D,A), member(DM_D,D));
+      },
+    });
+    const r = await reply();
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.threadId, DM_D);
+    assert.equal(dmsWithD(c).length, 1);
+    assert.equal(repliesFromA(c).length, 1);
+  });
 
   it("6.1 CONTROL: no DM yet, nothing set — the DM is created and the reply is in it", async () => {
     const c = use("none", base);
@@ -886,6 +952,147 @@ describe("6. POST /highlights/:id/reply runs the six gates on the DM it resolves
     assert.ok(r.status === 403 || r.status === 404, r.raw);
     assert.equal(c._store.messages!.filter((m) => m.thread_id === DM_D && m.sender_id === A).length, 0);
   });
+
+  /* ── A reply whose answer was lost, sent again under the same id ─────────── */
+  const KEY = "s_1766500000000_h1ghl1ght";
+  const again = (message = "Where is this?", clientId: unknown = KEY) => post(`/highlights/${HIGHLIGHT}/reply`, A, { message, clientId });
+  const contexts = (c: FakeClient) => c._store.messages!.filter((m) => m.sender_id === A && m.msg_type === "highlight_reply");
+  /** The partial unique index of migration 2810 (thread, sender, key): it decides between two requests at once. */
+  function withKeyIndex(c: FakeClient): FakeClient {
+    const from = c.from.bind(c);
+    (c as any).from = (table: string) => {
+      const query = from(table);
+      if (table !== "messages") return query;
+      const insert = query.insert.bind(query);
+      query.insert = (row: any) => {
+        const write = insert(row);
+        const settle = write.then.bind(write);
+        // Asked when the row is written, not when the call is built: that is what an index does.
+        write.then = (done: any, failed: any) => {
+          const taken = row.idempotency_key != null && c._store.messages!.some((m) => m.thread_id === row.thread_id && m.sender_id === row.sender_id && m.idempotency_key === row.idempotency_key);
+          return taken ? Promise.resolve({ data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "messages_idempotency_uniq"' } }).then(done, failed) : settle(done, failed);
+        };
+        return write;
+      };
+      return query;
+    };
+    return c;
+  }
+
+  it("6.10 the same reply again is answered with the same chat, and nothing is written twice", async () => {
+    const c = withKeyIndex(use("none", base));
+    const first = await again();
+    assert.equal(first.status, 200, first.raw);
+    const second = await again();
+    assert.equal(second.status, 200, second.raw);
+    assert.deepEqual(second.body, { threadId: first.body.threadId, idempotentReplay: true });
+    assert.equal(repliesFromA(c).length, 1);
+    assert.equal(contexts(c).length, 1);
+    assert.equal(c._store.highlight_replies!.length, 1);
+  });
+
+  it("6.11 a first request that ended between its two messages is completed, not repeated", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    await again();
+    c._store.messages!.splice(c._store.messages!.findIndex((m) => m.sender_id === A && m.msg_type === "text" && m.thread_id === DM_D), 1);
+    const r = await again();
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(repliesFromA(c).length, 1);
+    assert.equal(contexts(c).length, 1);
+  });
+
+  it("6.12 two requests at once make one reply", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    const both = await Promise.all([again(), again()]);
+    assert.deepEqual(both.map((r) => [r.status, r.body.threadId]), [[200, DM_D], [200, DM_D]]);
+    assert.equal(repliesFromA(c).length, 1);
+    assert.equal(contexts(c).length, 1);
+  });
+
+  it("6.12b the request that loses at the index is answered with the winner's reply", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    let hidden = 0;
+    const from = c.from.bind(c);
+    (c as any).from = (table: string) => {
+      const query = from(table);
+      if (table !== "messages") return query;
+      const eq = query.eq.bind(query);
+      // The lookup of the second request runs before the first one has written.
+      query.eq = (column: string, value: unknown) => { const next = eq(column, value); if (column === "idempotency_key" && ++hidden === 2) return eq("id", "not-yet"); return next; };
+      return query;
+    };
+    await again();
+    const r = await again();
+    assert.equal(r.status, 200, r.raw);
+    assert.deepEqual(r.body, { threadId: DM_D, idempotentReplay: true });
+    assert.equal(hidden, 3, "fixture check: the lookup ran again after the index refused");
+    assert.equal(repliesFromA(c).length, 1);
+    assert.equal(contexts(c).length, 1);
+  });
+
+  it("6.13 a reply that was unsent since is not written again, and the answer says so", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    await again();
+    Object.assign(repliesFromA(c)[0]!, { deleted_at: "2026-12-23T00:00:00.000Z", body: null });
+    const r = await again();
+    assert.equal(r.status, 200, r.raw);
+    assert.deepEqual(r.body, { threadId: DM_D, idempotentReplay: true, deleted: true });
+    assert.equal(repliesFromA(c).length, 0);
+  });
+
+  it("6.14 an id that was used for another text is refused, and nothing is written", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    await again();
+    const r = await again("Another question");
+    assert.equal(r.status, 409, r.raw);
+    assert.equal(c._store.messages!.filter((m) => m.thread_id === DM_D && m.sender_id === A).length, 2);
+  });
+
+  it("6.15 when it cannot be read whether the reply is there, none is written and no empty chat is left", async () => {
+    const c = use("none", base, { errors: { messages: { message: "messages: timeout", ops: ["select"] } } });
+    const r = await again();
+    assert.equal(r.status, 503, r.raw);
+    assert.equal(c._store.messages!.filter((m) => m.sender_id === A).length, 0);
+    assert.equal(dmsWithD(c).length, 0);
+  });
+
+  it("6.16 without the column (2810 not applied) the reply still goes out, without a key", async () => {
+    const c = use("none", withDm(), { errors: { messages: { code: "42703", message: "column messages.idempotency_key does not exist", ops: ["select"] } } });
+    const r = await again();
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(repliesFromA(c).length, 1);
+    assert.ok(c._store.messages!.every((m) => !("idempotency_key" in m)));
+  });
+
+  it("6.17 CONTROL: an older app sends no id, or an unusable one, and every reply is its own", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    for (const clientId of [undefined, undefined, "short"]) assert.equal((await again("Where is this?", clientId === undefined ? null : clientId)).status, 200);
+    assert.equal(repliesFromA(c).length, 3);
+    assert.equal(contexts(c).length, 3);
+  });
+
+  /* ── The owner's message setting and a chat that is older than it ────────── */
+  const friendsOnly = { user_message_settings: [{ user_id: D, message_privacy: "friends", allow_message_requests: true }] };
+
+  it("6.18 the owner's message setting does not close a chat the two already have", async () => {
+    const c = use("none", { ...withDm(), ...friendsOnly });
+    const r = await reply();
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.threadId, DM_D);
+    assert.equal(repliesFromA(c).length, 1);
+  });
+
+  it("6.19 CONTROL: it still refuses a new chat, a chat the owner has left, and a restricted sender", async () => {
+    const left = withDm();
+    left.message_thread_members.find((m) => m.thread_id === DM_D && m.user_id === D)!.left_at = "2026-09-01T00:00:00.000Z";
+    for (const [world, tables] of [["none", base], ["none", left], ["messaging", withDm()]] as const) {
+      const c = use(world, { ...tables, ...friendsOnly });
+      const r = await reply();
+      assert.equal(r.status, 403, r.raw);
+      assert.match(r.body.message, /message request before replying/);
+      assert.equal(repliesFromA(c).length, 0);
+    }
+  });
 });
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -919,5 +1126,105 @@ describe("7. the booking read and the participant-id guard of readRestrictionSen
       assert.equal(facts.initiatesContact, null, `${senderId} -> ${counterpartId}: read as ${String(facts.initiatesContact)}`);
       assert.deepEqual(c._observed.or.filter((o) => o.table === "message_requests"), [], "a filter was built from a non-UUID id");
     }
+  });
+});
+
+// Down here because the lines above are cited.
+import adminRouter from "../routes/admin.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
+import { getRestrictionState } from "../services/trust/TrustRestrictionService.js";
+
+/* 8. The user moderation page (routes/admin.ts). Until 2026-12-31 its "Restrict messaging" only stored who may write to the
+ * person, so they went on writing to strangers. */
+
+describe('8. "Restrict messaging" on the user moderation page', () => {
+  const ADMIN = "ffffffff-0000-4000-8000-000000000006";
+  /** The seed with an administrator, and with `kept` as restrictions that somebody else set. */
+  function world(kept: any[] = [], extra: FakeDbOptions = {}): FakeClient {
+    const { profiles } = seed();
+    const c = use("none", {
+      profiles: [...profiles!, { id: ADMIN, handle: "admin", role: "admin", account_status: "active" }],
+      trust_restrictions: kept, moderation_actions: [], profile_privacy_settings: [],
+    }, extra);
+    _setTestServiceClient(c as any);
+    return c;
+  }
+  const act = (slug: string, by = ADMIN) => post(`/admin/users/${A}/${slug}`, by, { reason: "writes to strangers" });
+  const active = (c: FakeClient) => c._store.trust_restrictions!.filter((r) => !r.lifted_at);
+
+  for (const door of DOORS) {
+    it(`${door.name}: a first message is refused until it is lifted, a reply never`, async () => {
+      const c = world();
+      const restricted = await act("restrict-messaging");
+      assert.deepEqual([restricted.status, restricted.body], [200, { ok: true, messagingRestricted: true }]);
+
+      const first = await attempt(door, c, DM_NEW);
+      assertRefused(door.name, first, "forbidden");
+      assert.equal(first.written, 0);
+      assert.equal((await attempt(door, c, DM_REPLY)).out.ok, true, "a reply is not a new conversation");
+
+      const lifted = await act("lift-profile-restrictions");
+      assert.deepEqual([lifted.status, lifted.body], [200, { ok: true, profileRestrictionsLifted: true }]);
+      const again = await attempt(door, c, DM_NEW);
+      assert.deepEqual([again.out.ok, again.written], [true, 1], again.out.raw);
+    });
+  }
+
+  it("a chat with a stranger cannot be opened, nor asked for", async () => {
+    for (const path of [`/users/${C}/open-thread`, `/users/${C}/message-request`]) {
+      const c = world();
+      await act("restrict-messaging");
+      const r = await post(path, A, { previewText: "hi", message: "hi" });
+      assert.equal(r.status, 403, `${path}: ${r.raw}`);
+      assert.deepEqual([c._store.message_requests!.length, c._observed.inserts.filter((i) => i.table === "message_threads").length], [1, 0]);
+    }
+  });
+
+  it("it is stored once, without the administrator's words, and can be appealed", async () => {
+    const c = world();
+    await act("restrict-messaging"); await act("restrict-messaging");
+    assert.equal(active(c).length, 1);
+    const { user_id, restriction_type, reason, expires_at } = active(c)[0]!;
+    assert.deepEqual([user_id, restriction_type, expires_at], [A, "messaging", null]);
+    assert.notEqual(reason, "writes to strangers", "the reason marks where it was set; the words are in the moderation log");
+    assert.ok(c._store.moderation_actions!.every((row) => row.reason === "writes to strangers"));
+    const own = await fetch(`${harness.base}/appeals/me/restrictions`, { headers: { authorization: `Bearer ${A}` } });
+    assert.match(await own.text(), /"messaging"/);
+  });
+
+  it("lifting ends only what was set here", async () => {
+    const other = (id: string, restriction_type: string) => ({ id, user_id: A, restriction_type, reason: "returning_after_ban", source_event_id: null, lifted_at: null, expires_at: null, created_at: "2026-09-01T00:00:00.000Z" });
+    const c = world([other("33333333-0000-4000-8000-000000000011", "messaging"), other("33333333-0000-4000-8000-000000000012", "hosting")]);
+    await act("restrict-messaging");
+    assert.equal(active(c).length, 3);
+    await act("lift-profile-restrictions");
+    assert.deepEqual(active(c).map((r) => r.reason), ["returning_after_ban", "returning_after_ban"]);
+    assert.equal(c._store.trust_restrictions!.find((r) => r.lifted_at)!.lifted_by, ADMIN);
+    assertRefused("still restricted by the other one", await attempt(DOORS[0]!, c, DM_NEW), "forbidden");
+  });
+
+  it("the administrator is told when it could not be set, or not be lifted", async () => {
+    const broken = (op: string): FakeDbOptions => ({ errors: { trust_restrictions: { message: "connection reset", ops: [op] } as any } });
+    const c = world([], broken("insert"));
+    const r = await act("restrict-messaging");
+    assert.deepEqual([r.status, r.body.error], [500, "db_error"]);
+    assert.match(r.body.message, /can still start conversations/);
+    assert.equal(c._store.profile_privacy_settings!.length, 0, "no setting without what makes it work");
+
+    const l = world([], broken("update"));
+    assert.equal((await act("restrict-messaging")).status, 200);
+    const failed = await act("lift-profile-restrictions");
+    assert.deepEqual([failed.status, failed.body.error], [500, "db_error"]);
+    assert.match(failed.body.message, /still cannot start conversations/);
+    assert.equal((await getRestrictionState(l as any, A)).canMessage, false);
+  });
+
+  it("nobody but an administrator sets or lifts it", async () => {
+    const c = world();
+    assert.equal((await act("restrict-messaging", B)).status, 403);
+    assert.equal(active(c).length, 0);
+    await act("restrict-messaging");
+    assert.equal((await act("lift-profile-restrictions", A)).status, 403);
+    assert.equal(active(c).length, 1);
   });
 });

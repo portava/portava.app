@@ -47,7 +47,7 @@ import type {
   GemLocationPrecision,
   HiddenGemLensProjection,
 } from '../types/hiddenGemMedia.ts';
-import { mapGemLensProjection } from '../state/gemLens.ts';
+import { mapGemLensProjection } from '../state/gemLens.ts'; import { primaryIdentityText, withoutHandleAsName } from '../../../lib/displayIdentity.ts';
 import { mapMediaMapProjection, type MediaMapProjection } from '../state/mediaMapStore.ts';
 import { mapContextRefs, type ContextRef } from '../state/mediaContextGraph.ts';
 import type {
@@ -314,6 +314,7 @@ export function mapMediaProjection(raw: unknown): MediaProjection {
     height: asNumber(o.height),
     durationMs,
     capturedAt: asString(o.capturedAt),
+    ...(Object.hasOwn(o,'observedAt') ? {observedAt:asString(o.observedAt),publishedAt:asString(o.publishedAt)} : {}),
     // The server does not label an evidence class on projected media; a captured
     // photo/video is 'observed'. Honour an explicit value when present (fixtures).
     observationClass: oneOf<ObservationClass>(o.observationClass, OBSERVATION_CLASSES, 'observed'),
@@ -326,7 +327,7 @@ export function mapMediaProjection(raw: unknown): MediaProjection {
       ? {
           id: asString(co.id) ?? '',
           displayName:
-            asString(co.name) ?? asString(co.displayName) ?? asString(co.username) ?? 'Contributor',
+            primaryIdentityText(withoutHandleAsName({ name: asString(co.name) ?? asString(co.displayName), username: asString(co.username) }), 'Contributor'),
           username: asString(co.username),
           avatarUrl: asString(co.avatarUrl),
           verified: asBool(co.verified),
@@ -548,9 +549,17 @@ export function mapPlaceCurrentView(raw: unknown, nowMs: number = Date.now()): P
       .filter((g): g is { group: PerspectiveGroup; media: MediaProjection[] } => g !== null);
     const groups = mappedGroups.map((g) => g.group);
     // Hero list = all group media, newest-first (each already stamped with its key).
+    const time = (value?: string | null) => {
+      const parsed = Date.parse(value ?? "");
+      return Number.isFinite(parsed) ? parsed : -Infinity;
+    };
     const heroMedia = mappedGroups
       .flatMap((g) => g.media)
-      .sort((a, b) => Date.parse(b.capturedAt ?? '') - Date.parse(a.capturedAt ?? ''));
+      .sort((a,b) => {
+        const observation = (m: MediaProjection) => time(m.observedAt === undefined ? m.capturedAt : m.observedAt);
+        const release = (m: MediaProjection) => time(m.publishedAt ?? m.capturedAt);
+        return observation(b)-observation(a) || release(b)-release(a) || a.id.localeCompare(b.id);
+      });
 
     const allAgesSources = asNumber(perspectivesObj.independentSourceCount) ?? 0;
     const updatedAt = newestCapturedAt(heroMedia);
@@ -717,7 +726,7 @@ export function mapHiddenGemList(raw: unknown): HiddenGemMediaProjection[] {
 
 // ── People lens (§27) ─────────────────────────────────────────────────────────
 
-/** Map a server contributor object → client MediaContributor. */
+/** Map a server contributor object → client MediaContributor. Its `name` is the bare username when the real name is not shown: "@username". */
 function mapContributor(raw: unknown): MediaContributor | null {
   if (!isObj(raw)) return null;
   const id = asString(raw.id);
@@ -725,7 +734,7 @@ function mapContributor(raw: unknown): MediaContributor | null {
   return {
     id,
     displayName:
-      asString(raw.name) ?? asString(raw.displayName) ?? asString(raw.username) ?? 'Contributor',
+      primaryIdentityText(withoutHandleAsName({ name: asString(raw.name) ?? asString(raw.displayName), username: asString(raw.username) }), 'Contributor'),
     username: asString(raw.username),
     avatarUrl: asString(raw.avatarUrl),
     verified: asBool(raw.verified),
@@ -960,6 +969,8 @@ function mapTimelineItem(raw: unknown, bandKind: TimeBandKind): TimelineBandItem
     observedAt: asString(raw.observedAt),
     label: asString(raw.label),
     claimType: asString(raw.claimType),
+    value: raw.value ?? null,
+    notLive: bandKind === 'now' && (raw.notLive === 'emerging' || raw.notLive === 'disputed') ? raw.notLive : null,
     confidence,
     confidenceBand: timeConfidenceBand(raw.confidenceBand),
     live,
@@ -1041,7 +1052,7 @@ async function getJson<T>(
       signal: opts?.signal,
     });
     if (res.status === 401 || res.status === 403) {
-      return { ok: false, data: null, errorKind: 'auth', message: 'Unauthorized' };
+      return { ok: false, data: null, errorKind: 'auth', accessDenied: true, message: 'Unauthorized' };
     }
     if (res.status === 404) {
       // Route not present (parallel backend PR not deployed) → treat as empty.
@@ -1303,6 +1314,7 @@ export function mapMediaSearchResults(raw: unknown): MediaSearchResultsView {
   const strings = (v: unknown) => asArray(v).filter((s): s is string => typeof s === 'string');
   return {
     generatedAt: asString(o.generatedAt),
+    ...(typeof o.nextCursor === 'string' ? {nextCursor:o.nextCursor} : {}),
     criteriaUsed: strings(o.criteriaUsed),
     media: mapMediaList(o.media),
     places: asArray(o.places)

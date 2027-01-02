@@ -23,7 +23,7 @@
  *
  * WHAT IT SUPPORTS: the PostgREST `or` grammar these fakes actually issue —
  * comma-separated disjuncts at the top level, each either a bare
- * `column.op.value` or an `and(...)` of them. Operators: eq, neq, is, gt, gte,
+ * `column.op.value` or an `and(...)` or `or(...)` of them. Operators: eq, neq, is, gt, gte,
  * lt, lte, in. Anything it cannot parse THROWS, so a query shape this helper
  * does not model fails loudly instead of silently matching everything — the
  * exact failure mode it was written to end.
@@ -57,7 +57,7 @@ type Pred = (row: Record<string, any>) => boolean;
 
 /** One `column.op.value` leaf. */
 function leaf(term: string): Pred {
-  const m = /^([A-Za-z0-9_]+)\.([a-z]+)\.([\s\S]*)$/.exec(term.trim());
+  const m = /^([A-Za-z0-9_]+)\.([a-z]+)\.([\s\S]*)$/.exec(term.trim()); if (m?.[2] === "not") { const is = leaf(`${m[1]}.${m[3]}`); return (r) => !is(r); }
   if (!m) throw new Error(`postgrestOrFilter: cannot parse term ${JSON.stringify(term)}`);
   const [, col, op, rawVal] = m;
   const val = coerce(rawVal);
@@ -78,14 +78,12 @@ function leaf(term: string): Pred {
   }
 }
 
-/** One top-level disjunct: `and(a,b)` or a bare leaf. */
+/** One top-level disjunct: `and(a,b)`, a nested `or(a,b)` or a bare leaf. */
 function disjunct(part: string): Pred {
-  const and = /^and\(([\s\S]*)\)$/.exec(part.trim());
-  if (and) {
-    const preds = splitTopLevel(and[1]).map(leaf);
-    return (r) => preds.every((p) => p(r));
-  }
-  return leaf(part);
+  const group = /^(and|or)\(([\s\S]*)\)$/.exec(part.trim());
+  if (!group) return leaf(part);
+  const preds = splitTopLevel(group[2]).map(disjunct);
+  return group[1] === "and" ? (r) => preds.every((p) => p(r)) : (r) => preds.some((p) => p(r));
 }
 
 /** The predicate a PostgREST `or=` expression denotes. */

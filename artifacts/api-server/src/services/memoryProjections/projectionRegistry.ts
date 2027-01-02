@@ -104,7 +104,7 @@ export interface MemoryTagRow {
 }
 
 export interface MemoryItemRow {
-  memory_id: string; media_url: string; media_type: string; position: number;
+  id?: string; memory_id: string; media_url: string; media_type: string; position: number;
 }
 
 /** What a projection is being built FOR. Every builder must respect it. */
@@ -861,11 +861,11 @@ export function venueIdFor(input: Pick<ProjectionInput, "scope">, m: MemorySourc
 }
 
 /** §AN — a photo kept only_me is counted only in the owner's own view; unreadable ⇒ none for anyone else. */
-export function itemHiddenFrom(input: Pick<ProjectionInput, "scope" | "hiddenItems">, item: { memory_id: string; position: number }): boolean {
+export function itemHiddenFrom(input: Pick<ProjectionInput, "scope" | "hiddenItems">, item: { id?: string }): boolean {
   const viewer = input.scope.viewer_id ?? null;
   if (viewer !== null && viewer === input.scope.owner_id) return false;
   if (input.hiddenItems === null) return true;
-  return input.hiddenItems?.has(`${item.memory_id}#${item.position}`) ?? false;
+  return !!input.hiddenItems?.size && (item.id === undefined || input.hiddenItems.has(item.id)); // the keys of memoryItemVisibility.ts
 }
 
 // ── B58 MEM-NARR-1 (census §BI; H14, H172, H265): NarrativeDerivative ─────────

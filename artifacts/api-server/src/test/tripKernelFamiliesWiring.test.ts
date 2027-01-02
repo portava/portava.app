@@ -21,6 +21,7 @@ import { recordDerivedEvents, freeWindowKey, commitmentAtRiskKey } from "../doma
 import { persistTripDecision, readTripDecisionFrom, explainTripDecisionFrom, recordTripDecision, _resetTripDecisionLedger } from "../domain/trips/services/TripDecisionLedger.js";
 import { invalidateTripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js";
 import { _setTestClient } from "../lib/http.js";
+import { logger } from "../lib/logger.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import tripReservationsRouter from "../routes/tripReservations.js";
 
@@ -44,7 +45,7 @@ function fake(tables: Record<string, Row[]>, opts: { rpc?: (name: string, args: 
         if (insert) { (tables[table] ??= []).push(...insert.map((r) => ({ id: r.id ?? `gen-${Math.random()}`, ...r }))); return { data: single ? insert[0] : insert, error: null }; }
         if (update) { const hit = rows(); for (const r of hit) Object.assign(r, update); return { data: single ? hit[0] ?? null : hit, error: null }; }
         if (del) { const hit = rows(); tables[table] = (tables[table] ?? []).filter((r) => !hit.includes(r)); return { data: null, error: null }; }
-        const r = rows(); return { data: single ? r[0] ?? null : r, error: null };
+        const r = rows(); return { data: single ? r[0] ?? null : r, error: null, count: r.length };
       };
       const chain: any = {
         select: () => chain, update: (u: Row) => { update = u; return chain; }, insert: (i: Row | Row[]) => { insert = Array.isArray(i) ? i : [i]; return chain; }, delete: () => { del = true; return chain; },
@@ -181,6 +182,24 @@ describe("§21.2 decisions persist to trip_decisions (2781)", () => {
     assert.equal(r.persisted, false);
     assert.ok(r.reason);
   });
+  it("a refused decision is logged with its type and the database's code, and with nothing about the trip or a person; a closed gate is not logged", async (t) => {
+    const lines: unknown[][] = [];
+    t.mock.method(logger, "warn", (...line: unknown[]) => { lines.push(line); });
+    const ledgerLines = () => lines.filter((l) => String(l[1]).startsWith("trip decision "));
+    invalidateTripOperationalProjectionsGate();
+    await persistTripDecision(fake(tables(false)).client, decision());
+    assert.deepEqual(ledgerLines(), []);
+    invalidateTripOperationalProjectionsGate();
+    const f = fake(tables(true));
+    const from = f.client.from;
+    f.client.from = (table: string) => {
+      const chain = from(table);
+      if (table === "trip_decisions") chain.insert = async () => ({ data: null, error: { code: "23514", message: `refused ${TRIP_ID}`, details: `Failing row contains (${OWNER_ID})` } });
+      return chain;
+    };
+    assert.equal((await persistTripDecision(f.client, { ...decision(), type: "route_chain" })).persisted, false);
+    assert.deepEqual(ledgerLines(), [[{ decisionType: "route_chain", code: "23514" }, "trip decision was not kept"]]);
+  });
 });
 
 describe("§9.2 subgroup-scoped live shares on the crew map (2780)", () => {
@@ -202,12 +221,12 @@ describe("§9.2 subgroup-scoped live shares on the crew map (2780)", () => {
     const inside = await getCrewMap(fake(crewTables(true, true)).client as any, TRIP_ID, VIEWER);
     const sharerIn = inside.members.find((c) => c.userId === SHARER)!;
     assert.ok(sharerIn, "sharer card missing");
-    // A live share under a 'nearby' grant is the only way a card carries exact coordinates.
-    assert.ok(sharerIn.exactCoords, `no live share for a subgroup member: ${JSON.stringify(sharerIn)}`);
+    assert.equal(sharerIn.exactCoords, null);
+    assert.ok(sharerIn.liveShareActive, `no live share for a subgroup member: ${JSON.stringify(sharerIn)}`);
     invalidateTripOperationalProjectionsGate();
     const outside = await getCrewMap(fake(crewTables(true, false)).client as any, TRIP_ID, VIEWER);
     const sharerOut = outside.members.find((c) => c.userId === SHARER)!;
-    assert.ok(!sharerOut.exactCoords, `a subgroup-scoped share reached a viewer outside the subgroup: ${JSON.stringify(sharerOut)}`);
+    assert.ok(!sharerOut.liveShareActive, `a subgroup-scoped share reached a viewer outside the subgroup: ${JSON.stringify(sharerOut)}`);
     assert.notEqual(sharerOut.statusLabel, sharerIn.statusLabel, "the subgroup scope changed nothing");
   });
   it("gate off: subgroup_id is not read and the session is trip-scoped exactly as before", async () => {
@@ -216,7 +235,8 @@ describe("§9.2 subgroup-scoped live shares on the crew map (2780)", () => {
     const f = fake(crewTables(false, false));
     const r = await getCrewMap(f.client as any, TRIP_ID, VIEWER);
     const sharer = r.members.find((c) => c.userId === SHARER)!;
-    assert.ok(sharer.exactCoords, `the trip-scoped share did not reach an allowed viewer: ${JSON.stringify(sharer)}`);
+    assert.equal(sharer.exactCoords, null);
+    assert.ok(sharer.liveShareActive, `the trip-scoped share did not reach an allowed viewer: ${JSON.stringify(sharer)}`);
   });
 });
 
@@ -253,6 +273,34 @@ describe("§15.4 / §18.3 reservation routes over 2784", () => {
     assert.equal(f.tables.trip_reservations.length, 1, "the row was deleted");
     const again = await call("DELETE", `/${RES_ID}`);
     assert.equal(again.status, 200); assert.equal(again.body.idempotent, true);
+  });
+  it("cancels a plan only with the original reservation, actor and both reviewed versions", async () => {
+    const plan = { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", trip_id: TRIP_ID,
+      source_type: "manual", source_id: RES_ID, version: 7, status: "confirmed" };
+    const t = { ...tables(true), trip_plan_items: [plan] };
+    const cancelled = { id: RES_ID, trip_id: TRIP_ID, status: "cancelled", cancelled_at: "2026-12-17T01:00:00Z" };
+    const f = install(t, { rpc: () => ({ data: { reservation: cancelled, tripVersion: 4 }, error: null }) });
+    const stale = await call("DELETE", `/${RES_ID}`, undefined, { "If-Match": "1" });
+    assert.equal(stale.status, 409);
+    assert.equal(f.rpcCalls.length, 0);
+    const done = await call("DELETE", `/${RES_ID}`);
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.deepEqual(done.body.reservation, cancelled);
+    assert.deepEqual(f.rpcCalls, [{ name: "trip_cancel_reviewed_reservation", args: {
+      actor: OWNER_ID, target: TRIP_ID, item: RES_ID, expected_version: 2, plan_id: plan.id, expected_plan_version: 7,
+    } }]);
+    for (const [data, expected] of [
+      [{ error: "conflict" }, 409], [{ error: "forbidden" }, 403], [null, 503],
+      [{ reservation: { ...cancelled, id: plan.id } }, 503], [{ reservation: { ...cancelled, status: "confirmed" } }, 503],
+    ] as const) {
+      const failed = install(t, { rpc: () => ({ data, error: data ? null : { message: "lost reply" } }) });
+      assert.equal((await call("DELETE", `/${RES_ID}`)).status, expected);
+      assert.equal(failed.tables.trip_reservations[0]!.status, "confirmed");
+    }
+    const failed = install(t, { errorOn: ["trip_plan_items"] });
+    assert.equal((await call("DELETE", `/${RES_ID}`)).status, 503);
+    assert.equal(failed.rpcCalls.length, 0);
+    assert.equal(failed.tables.trip_reservations[0]!.status, "confirmed");
   });
   it("GET history lists the append-only events; POST compensation records through the SQL function and maps its refusals", async () => {
     const f = install(tables(true), { rpc: (name, args) => ({ data: name === "trip_reservation_record_compensation" ? (args.p_reservation_id === RES_ID ? { ok: true, event_id: 9, version: 2 } : { ok: false, reason: "TRIP_BOOKING_NOT_FOUND" }) : null, error: null }) });

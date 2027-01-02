@@ -42,7 +42,9 @@ export function getWaitlistUiState(
     return 'not_on_waitlist';
   }
 
-  if (!myWaitlistOfferExpiresAt) {
+  // Admission accepts a stored offer only while the event is live. Keep a
+  // queued guest's place visible during other states, without offering a seat.
+  if (!['open', 'full', 'waitlist'].includes(eventState) || !myWaitlistOfferExpiresAt) {
     return 'on_waitlist';
   }
 

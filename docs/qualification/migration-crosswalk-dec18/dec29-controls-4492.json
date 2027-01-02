@@ -1,0 +1,112 @@
+[
+  {
+    "pg": "16.15 (Homebrew)",
+    "stages": [
+      {
+        "stage": "1-release",
+        "applied": 118,
+        "trialFeeRule": "not there yet"
+      },
+      {
+        "stage": "2-pr827",
+        "applied": 53,
+        "trialFeeRule": "off"
+      },
+      {
+        "stage": "3-release",
+        "applied": 143,
+        "trialFeeRule": "off"
+      }
+    ],
+    "withheld": "4383_restore_service_grants.sql",
+    "fixtureRefused": [],
+    "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+    "followupCount": 60,
+    "controls": {
+      "4476": [
+        "STOP | function missing | public.telegraph_form_group(uuid, uuid, text, uuid[], timestamp with time zone, jsonb) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.telegraph_form_group(p_actor_id uuid, p_request_id uuid, p_title text, p_member_ids uuid[], p_at timestamp with time zone, p_carried jsonb) TO service_role (4476_telegraph_repeats_and_group_host.sql)"
+      ],
+      "4477": [
+        "STOP | function missing | public.layover_session_start(uuid, jsonb, jsonb) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.layover_session_start(p_user uuid, p_session jsonb, p_event jsonb) TO service_role (4477_layover_decisions.sql)"
+      ],
+      "4480": [
+        "STOP | function missing | public.meetup_invites_open_meetup() (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.meetup_invites_open_meetup() TO service_role (4480_event_and_meetup_decisions.sql)"
+      ],
+      "4482": [
+        "STOP | object missing | index public.rent_buddy_city_restrictions_key_nnd (4482_city_restriction_identity.sql)",
+        "STOP | object missing | constraint public.rent_buddy_city_restrictions.rent_buddy_city_restrictions_key_nnd (4482_city_restriction_identity.sql)"
+      ],
+      "4483": [
+        "STOP | function missing | public.rb_accumulate_booking_tip_once(uuid, uuid, numeric, text, text) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.rb_accumulate_booking_tip_once(p_booking_id uuid, p_traveler_id uuid, p_amount_usd numeric, p_note text, p_operation text) TO service_role (4483_rab_tip_once.sql)"
+      ],
+      "4491": [
+        "STOP | function missing | public.rab_check_coordinated_charge() (expected from release 4407-4492)"
+      ],
+      "4492": [
+        "STOP | function missing | public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO service_role (4467_rab_one_change_decision.sql)"
+      ]
+    },
+    "problems": [],
+    "restored": "RESULT | REVIEW | 0 stop, 2 review"
+  },
+  {
+    "pg": "17.11 (Homebrew)",
+    "stages": [
+      {
+        "stage": "1-release",
+        "applied": 118,
+        "trialFeeRule": "not there yet"
+      },
+      {
+        "stage": "2-pr827",
+        "applied": 53,
+        "trialFeeRule": "off"
+      },
+      {
+        "stage": "3-release",
+        "applied": 143,
+        "trialFeeRule": "off"
+      }
+    ],
+    "withheld": "4383_restore_service_grants.sql",
+    "fixtureRefused": [],
+    "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+    "followupCount": 60,
+    "controls": {
+      "4476": [
+        "STOP | function missing | public.telegraph_form_group(uuid, uuid, text, uuid[], timestamp with time zone, jsonb) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.telegraph_form_group(p_actor_id uuid, p_request_id uuid, p_title text, p_member_ids uuid[], p_at timestamp with time zone, p_carried jsonb) TO service_role (4476_telegraph_repeats_and_group_host.sql)"
+      ],
+      "4477": [
+        "STOP | function missing | public.layover_session_start(uuid, jsonb, jsonb) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.layover_session_start(p_user uuid, p_session jsonb, p_event jsonb) TO service_role (4477_layover_decisions.sql)"
+      ],
+      "4480": [
+        "STOP | function missing | public.meetup_invites_open_meetup() (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.meetup_invites_open_meetup() TO service_role (4480_event_and_meetup_decisions.sql)"
+      ],
+      "4482": [
+        "STOP | object missing | index public.rent_buddy_city_restrictions_key_nnd (4482_city_restriction_identity.sql)",
+        "STOP | object missing | constraint public.rent_buddy_city_restrictions.rent_buddy_city_restrictions_key_nnd (4482_city_restriction_identity.sql)"
+      ],
+      "4483": [
+        "STOP | function missing | public.rb_accumulate_booking_tip_once(uuid, uuid, numeric, text, text) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.rb_accumulate_booking_tip_once(p_booking_id uuid, p_traveler_id uuid, p_amount_usd numeric, p_note text, p_operation text) TO service_role (4483_rab_tip_once.sql)"
+      ],
+      "4491": [
+        "STOP | function missing | public.rab_check_coordinated_charge() (expected from release 4407-4492)"
+      ],
+      "4492": [
+        "STOP | function missing | public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.rab_decide_booking_change(p_actor uuid, p_booking uuid, p_request uuid, p_decision text, p_note text, p_layover jsonb) TO service_role (4467_rab_one_change_decision.sql)"
+      ]
+    },
+    "problems": [],
+    "restored": "RESULT | REVIEW | 0 stop, 2 review"
+  }
+]

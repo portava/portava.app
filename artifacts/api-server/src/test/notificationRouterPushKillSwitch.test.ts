@@ -38,10 +38,15 @@ const BASE_NOTIF: NotificationRow = {
   category:  "safety",
   eventType: "test_kill_switch",
   priority:  "urgent",
-  isRead:    false,
+  readAt: null,
+  dismissedAt: null,
+  imageUrl: null,
+  sourceType: null,
+  actorId: null,
+  privacyLevel: "private",
   actionUrl: null,
   sourceId:  null,
-  metadata:  null,
+  metadata:  {},
   expiresAt: null,
   createdAt: new Date().toISOString(),
 };
@@ -58,22 +63,36 @@ const okFetch: typeof fetch = (async (_url: any, init: any) => {
 interface FakeDbOpts {
   /** push_notifications_enabled row value. undefined = flagError below decides. */
   pushEnabled?: boolean;
+  /** The person's own "Message previews" switch; undefined = no row. */
+  messagePreviews?: boolean;
   /** Simulate the feature_flags SELECT itself erroring. */
   flagError?: boolean;
 }
 
 function makeFakeDb(opts: FakeDbOpts = {}) {
-  const { pushEnabled = true, flagError = false } = opts;
+  const { pushEnabled = true, flagError = false, messagePreviews } = opts;
 
   const deliveryAttempts: any[] = [];
   let devicesQueried = false;
+  let claim: Record<string, unknown> | undefined;
+  function matchClaim() {
+    const where: Record<string, unknown> = {};
+    const matches = () => claim && ["id", "claim_nonce", "status"].every(key => where[key] === claim?.[key]);
+    const query = {
+      eq(key: string, value: unknown) { where[key] = value; return query; },
+      select() { return Promise.resolve({ data: matches() ? [{ id: claim?.id }] : [], error: null }); },
+      then(resolve: (result: unknown) => void) { if (matches()) claim = undefined; resolve({ error: null }); },
+    };
+    return query;
+  }
 
   const client: any = {
     from(table: string) {
       return {
         select(_cols?: string) {
+          let flag: unknown;
           const resolve = (): any => {
-            if (table === "notification_preferences") return { data: null, error: null };
+            if (table === "notification_preferences") return { data: messagePreviews === undefined ? null : { message_previews: messagePreviews }, error: null };
             if (table === "notification_category_preferences") return { data: [], error: null };
             if (table === "notification_devices") {
               devicesQueried = true;
@@ -83,12 +102,13 @@ function makeFakeDb(opts: FakeDbOpts = {}) {
             if (table === "blocks") return { data: null, error: null };
             if (table === "feature_flags") {
               if (flagError) return { data: null, error: { message: "db down" } };
+              if (messagePreviews !== undefined && flag !== "push_notifications_enabled") return { data: null, error: null }; // no category is switched off by an administrator
               return { data: { enabled: pushEnabled }, error: null };
             }
             return { data: null, error: null };
           };
           const chain: any = {
-            eq() { return chain; },
+            eq(_col: string, value: unknown) { flag = value; return chain; },
             in() { return chain; },
             maybeSingle() { return Promise.resolve(resolve()); },
             single() { return Promise.resolve(resolve()); },
@@ -97,6 +117,7 @@ function makeFakeDb(opts: FakeDbOpts = {}) {
           return chain;
         },
         insert(row: any) {
+          if (table === "push_retry_queue") claim = { ...row, id: "attempt-1" };
           if (table === "notification_delivery_attempts") deliveryAttempts.push(row);
           const insertResult = { data: { id: "attempt-1" }, error: null };
           const p = Promise.resolve(insertResult);
@@ -104,8 +125,8 @@ function makeFakeDb(opts: FakeDbOpts = {}) {
             select() { return { single() { return Promise.resolve(insertResult); } }; },
           });
         },
-        delete() { return { eq() { return { in() { return Promise.resolve({ error: null }); } }; } }; },
-        update() { return { eq() { return Promise.resolve({ error: null }); }, in() { return Promise.resolve({ error: null }); } }; },
+        delete() { if (table === "push_retry_queue") return matchClaim(); return { eq() { return { in() { return Promise.resolve({ error: null }); } }; } }; },
+        update() { if (table === "push_retry_queue") return matchClaim(); return { eq() { return Promise.resolve({ error: null }); }, in() { return Promise.resolve({ error: null }); } }; },
       };
     },
   };
@@ -178,5 +199,31 @@ describe("NotificationRouter — push_notifications_enabled kill switch", () => 
 
     assert.equal(devicesQueried(), true, "push tokens must be looked up when the flag is on");
     assert.equal(expoWasCalled, true, "Expo push API must be called when the flag is on");
+  });
+});
+
+describe("NotificationRouter — the \"Message previews\" switch", () => {
+  const sentText = async (messagePreviews: boolean, over: Partial<NotificationRow> = {}) => {
+    const { client } = makeFakeDb({ messagePreviews });
+    let sent: Array<{ title: string; body: string }> = [];
+    _setTestFetch((async (url: any, init: any) => { sent = JSON.parse(init.body); return okFetch(url, init); }) as any);
+    const notice: NotificationRow = { ...BASE_NOTIF, title: "Mara", body: "New message", category: "telegraph", eventType: "telegraph.message", priority: "important", ...over };
+    await new NotificationRouter(client).route(notice);
+    assert.equal(notice.title, over.title ?? "Mara", "the notice inside the app keeps its words");
+    return sent.map(({ title, body }) => [title, body]);
+  };
+  it("off: the alert does not say who wrote; on: it does", async () => {
+    assert.deepEqual(await sentText(false), [["New message", "Open the app to see who wrote."]]);
+    assert.deepEqual(await sentText(true), [["Mara", "New message"]]);
+  });
+  it("off: nor who shares a location or runs late; a call for help keeps the name", async () => {
+    for (const [eventType, title] of [["telegraph.location", "Mara"], ["telegraph.coordination", "Mara is running late"]]) {
+      assert.deepEqual(await sentText(false, { eventType, title }), [["New message", "Open the app to see who wrote."]], eventType);
+    }
+    const help = { title: "Mara needs help", body: "Open to see where", priority: "urgent" as const };
+    assert.deepEqual(await sentText(false, { eventType: "telegraph.sos", ...help }), [[help.title, help.body]]);
+  });
+  it("off: an alert that is no chat message is left alone", async () => {
+    assert.deepEqual(await sentText(false, { title: "Trip changed", body: "Dinner moved", category: "trips", eventType: "trip.updated" }), [["Trip changed", "Dinner moved"]]);
   });
 });

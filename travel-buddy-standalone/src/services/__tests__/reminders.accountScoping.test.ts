@@ -1,7 +1,8 @@
 /**
  * Account-scoped storage tests for reminders.ts — read isolation between two
- * accounts, one-time legacy migration (including notification cancellation),
- * and the flag-OFF path staying byte-identical to pre-existing behavior.
+ * accounts, preservation of unowned legacy rows and the flag-OFF layout.
+ * The old first-reader attribution and signed-out read expectations exposed
+ * other viewers' data. Retain the storage and alert lifecycle checks.
  *
  * See src/config/accountScopedStorageFlag.ts — the flag ships OFF by
  * default; these tests force it on via the test seam to exercise the new
@@ -12,7 +13,7 @@ import assert from 'node:assert/strict';
 
 import {
   createReminder, loadReminders, deleteReminder, REMINDERS_STORAGE_KEY,
-  _setTestNotifier, _resetMigratedRemindersAccountIds,
+  _setTestNotifier, reconcileReminderNotifications,
   type StorageLike, type NotifierLike, type Reminder,
 } from '../reminders.ts';
 import { _setTestAccountScopedStorageFlag } from '../../config/accountScopedStorageFlag.ts';
@@ -29,12 +30,13 @@ function makeFakeStorage(): StorageLike {
 
 function makeFakeNotifier() {
   let counter = 0;
-  const scheduled = new Set<string>();
+  const scheduled = new Map<string, string>();
   const notifier: NotifierLike = {
-    async scheduleAt(date) {
+    async pending() { return new Map(scheduled); },
+    async scheduleAt(date, content) {
       if (date.getTime() <= Date.now()) return null;
       const id = `notif_${++counter}`;
-      scheduled.add(id);
+      scheduled.set(id, String(content.data?.reminderId));
       return id;
     },
     async cancel(id) {
@@ -55,7 +57,6 @@ describe('reminders — account-scoped storage (flag on)', () => {
     fake = makeFakeNotifier();
     _setTestNotifier(fake.notifier);
     _setTestAccountScopedStorageFlag(true);
-    _resetMigratedRemindersAccountIds();
   });
 
   afterEach(() => {
@@ -106,9 +107,9 @@ describe('reminders — account-scoped storage (flag on)', () => {
     assert.deepEqual(list, []);
   });
 
-  it('migrates the legacy blob to the signed-in account on first access, cancels its notifications, and deletes the legacy key', async () => {
+  it('retains the original legacy blob without attributing it and cancels its alert', async () => {
     const legacyNotifId = 'legacy-notif-1';
-    fake.scheduled.add(legacyNotifId); // simulate a notification scheduled before migration
+    fake.scheduled.set(legacyNotifId, 'r1'); // simulate a notification scheduled before migration
     const legacy: Reminder[] = [{
       id: 'r1', title: 'legacy reminder', note: null, remindAt: FUTURE, targetType: 'custom',
       targetId: null, tripId: null, targetLabel: null, status: 'upcoming',
@@ -117,25 +118,22 @@ describe('reminders — account-scoped storage (flag on)', () => {
     await storage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(legacy));
 
     _setTestAccountId('user-a');
-    const migrated = await loadReminders(storage);
-
-    assert.equal(migrated.length, 1, 'migrated reminder must be visible to the attributed account');
-    assert.equal(migrated[0].title, 'legacy reminder');
-    assert.equal(migrated[0].notificationId, null, 'notificationId must be nulled out post-migration');
-
-    assert.equal(await storage.getItem(REMINDERS_STORAGE_KEY), null, 'legacy key must be deleted after migration');
+    assert.deepEqual(await loadReminders(storage), []);
+    assert.equal(await reconcileReminderNotifications('user-a', storage), true);
+    assert.equal(await storage.getItem(REMINDERS_STORAGE_KEY), JSON.stringify(legacy));
+    assert.equal(await storage.getItem('@travel_buddy/reminders_scoped_v1:user-a'), null);
     assert.equal(fake.scheduled.has(legacyNotifId), false, 'the legacy scheduled notification must be cancelled during migration');
   });
 
-  it('migration is idempotent — running it twice does not duplicate or re-migrate', async () => {
+  it('retains proven shared rows across a layout change and never copies them twice', async () => {
     const legacy: Reminder[] = [{
       id: 'r1', title: 'legacy', note: null, remindAt: FUTURE, targetType: 'custom',
       targetId: null, tripId: null, targetLabel: null, status: 'upcoming',
       notificationId: null, createdAt: FUTURE, updatedAt: FUTURE,
     }];
-    await storage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(legacy));
-
     _setTestAccountId('user-a');
+    const owned = JSON.stringify([{ ...legacy[0], localOwnerId: 'user-a' }]);
+    await storage.setItem(REMINDERS_STORAGE_KEY, owned);
     const first = await loadReminders(storage);
     assert.equal(first.length, 1);
 
@@ -143,16 +141,17 @@ describe('reminders — account-scoped storage (flag on)', () => {
     await createReminder({ title: 'new one', remindAt: FUTURE, targetType: 'custom' }, storage);
 
     const second = await loadReminders(storage);
-    assert.equal(second.length, 2, 'migrated reminder + newly created one, no duplication');
+    assert.equal(second.length, 2, 'owned reminder + newly created one, no duplication');
+    assert.equal(await storage.getItem(REMINDERS_STORAGE_KEY), owned);
   });
 
   it('a wrongly-attributed migration does not resurrect a live notification for the new owner', async () => {
     // Simulates: device previously used by user-a, now user-b signs in first
-    // post-upgrade. The migration attributes the blob to user-b (best guess)
+    // post-upgrade. Access must never attribute the blob to user-b
     // but must still cancel the OS notification so user-b never receives a
     // notification for a reminder they have no context for.
     const legacyNotifId = 'notif-from-user-a';
-    fake.scheduled.add(legacyNotifId);
+    fake.scheduled.set(legacyNotifId, 'r1');
     const legacy: Reminder[] = [{
       id: 'r1', title: 'was actually user-a\'s reminder', note: null, remindAt: FUTURE, targetType: 'custom',
       targetId: null, tripId: null, targetLabel: null, status: 'upcoming',
@@ -161,13 +160,14 @@ describe('reminders — account-scoped storage (flag on)', () => {
     await storage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(legacy));
 
     _setTestAccountId('user-b');
-    await loadReminders(storage);
-
+    assert.deepEqual(await loadReminders(storage), []);
+    assert.equal(await reconcileReminderNotifications('user-b', storage), true);
+    assert.deepEqual(await loadReminders(storage), []);
     assert.equal(fake.scheduled.size, 0, 'no live notification should survive migration regardless of attribution correctness');
   });
 });
 
-describe('reminders — flag OFF is byte-identical to legacy behavior', () => {
+describe('reminders — flag OFF retains the shared physical layout with owner checks', () => {
   let storage: StorageLike;
   let fake: ReturnType<typeof makeFakeNotifier>;
 
@@ -176,7 +176,7 @@ describe('reminders — flag OFF is byte-identical to legacy behavior', () => {
     fake = makeFakeNotifier();
     _setTestNotifier(fake.notifier);
     _setTestAccountScopedStorageFlag(false);
-    _setTestAccountId(null); // even with no session, flag-off must ignore account resolution entirely
+    _setTestAccountId('user-a');
   });
 
   afterEach(() => {
@@ -185,12 +185,18 @@ describe('reminders — flag OFF is byte-identical to legacy behavior', () => {
     _setTestAccountId(undefined);
   });
 
-  it('reads and writes the legacy unscoped key regardless of account id / session state', async () => {
+  it('uses the shared key but refuses unauthenticated reads and writes', async () => {
+    _setTestAccountId(null);
+    await assert.rejects(createReminder({ title: 'x', remindAt: FUTURE, targetType: 'custom' }, storage));
+    _setTestAccountId('user-a');
     const r = await createReminder({ title: 'x', remindAt: FUTURE, targetType: 'custom' }, storage);
     assert.ok(r.id);
 
     const raw = await storage.getItem(REMINDERS_STORAGE_KEY);
-    assert.ok(raw, 'legacy key must be written to even though _setTestAccountId(null) simulates no session');
+    assert.ok(raw, 'shared key still used');
+    _setTestAccountId(null);
+    assert.deepEqual(await loadReminders(storage), []);
+    _setTestAccountId('user-a');
 
     const all = await loadReminders(storage);
     assert.equal(all.length, 1);
@@ -202,15 +208,14 @@ describe('reminders — flag OFF is byte-identical to legacy behavior', () => {
 
   it('never creates a scoped key when the flag is off', async () => {
     await createReminder({ title: 'x', remindAt: FUTURE, targetType: 'custom' }, storage);
-    // Scoped keys are namespaced with ':' + accountId; since no account was
-    // ever consulted, no such key can exist.
+    // Account checks must not turn on the scoped layout.
     const raw = await storage.getItem('@travel_buddy/reminders_scoped_v1:user-a');
     assert.equal(raw, null);
   });
 
-  it('pre-existing legacy data is untouched (no migration attempt) and its live notification survives', async () => {
+  it('preserves legacy data in place and cancels unowned notifications on reconciliation', async () => {
     const preExistingNotifId = 'pre-existing-live-notification';
-    fake.scheduled.add(preExistingNotifId);
+    fake.scheduled.set(preExistingNotifId, 'r1');
     const preUpgrade: Reminder[] = [{
       id: 'r1', title: 'was already there pre-upgrade', note: null, remindAt: FUTURE, targetType: 'custom',
       targetId: null, tripId: null, targetLabel: null, status: 'upcoming',
@@ -219,18 +224,12 @@ describe('reminders — flag OFF is byte-identical to legacy behavior', () => {
     const preRaw = JSON.stringify(preUpgrade);
     await storage.setItem(REMINDERS_STORAGE_KEY, preRaw);
 
-    // Exercise every read/write path a real app run would hit, with the
-    // flag off and no simulated session — this is the exact runtime
-    // condition the flag ships in today.
-    const list = await loadReminders(storage);
+    assert.deepEqual(await loadReminders(storage), []);
     await createReminder({ title: 'newly added', remindAt: FUTURE, targetType: 'custom' }, storage);
-
-    assert.equal(list.length, 1, 'loadReminders must return the pre-existing reminder unchanged');
-    assert.equal(list[0].notificationId, preExistingNotifId, 'notificationId must NOT be nulled — that only happens during migration');
-    assert.ok(
-      fake.scheduled.has(preExistingNotifId),
-      'CRITICAL: a real, live OS notification scheduled before this ran must still be scheduled after — migration must never fire with the flag off',
-    );
+    assert.ok(fake.scheduled.has(preExistingNotifId), 'reading or appending must not claim or rewrite a legacy alert');
+    assert.equal(await reconcileReminderNotifications('user-a', storage), true);
+    assert.equal(fake.scheduled.has(preExistingNotifId), false);
+    assert.equal(fake.scheduled.size, 1, 'the new owned alert remains scheduled');
     assert.equal(
       await storage.getItem('@travel_buddy/reminders_scoped_v1:user-a'),
       null,

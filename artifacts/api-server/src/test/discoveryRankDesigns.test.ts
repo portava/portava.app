@@ -68,7 +68,7 @@ function world(flags: string[], extra: Record<string, any[]> = {}): WorldState {
       { id: "w", user_id: V, type: "one_time", start_at: new Date(NOW - H).toISOString(), end_at: new Date(NOW + 2 * H).toISOString(),
         expires_at: null, intents: ["Nightlife"], source: "explicit", open_to_plans: true, visibility: "private" },
     ],
-    trip_members: [{ trip_id: "trip", user_id: V, role: "owner" }],
+    trip_members: [{ trip_id: "trip", user_id: V, role: "owner", status: "accepted" }],
     trips: [{ id: "trip", status: "active", start_date: new Date(NOW - DAY).toISOString().slice(0, 10), end_date: new Date(NOW + 3 * DAY).toISOString().slice(0, 10),
       destination_city: "Lisbon", destination_lat: 38.7223, destination_lng: -9.1393 }],
     content_trails: [

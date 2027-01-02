@@ -68,6 +68,9 @@ function req(
 // ── Fake client ───────────────────────────────────────────────────────────────
 
 interface FakeState {
+  blocks?: { blocker_id: string; blocked_id: string }[];
+  profiles?: Record<string, any>[];
+  privacy?: Record<string, any>[];
   featureFlags?: Record<string, boolean>;
   stamps?: Record<string, any>[];
   memories?: Record<string, any>[];
@@ -123,6 +126,16 @@ function makeFakeClient(state: FakeState, userId: string) {
       upsert(row: any) { pendingUpsert = row; return builder; },
       delete() { return builder; },
       eq(col: string, val: any) { filters.push((r) => r[col] === val); return builder; },
+      or(expression: string) {
+        // These relation tables have no rows in this fixture, for any filter.
+        if (["trust_restrictions", "circle_memberships", "rent_buddy_bookings"].includes(table)) return builder;
+        assert.equal(table, "blocks");
+        const pair = (a: string, b: string) => `and(blocker_id.eq.${a},blocked_id.eq.${b})`;
+        assert.equal(expression, [pair(OTHER_USER_ID, USER_ID), pair(USER_ID, OTHER_USER_ID)].join(","));
+        filters.push(r => (r.blocker_id === USER_ID && r.blocked_id === OTHER_USER_ID)
+          || (r.blocker_id === OTHER_USER_ID && r.blocked_id === USER_ID));
+        return builder;
+      },
       neq(col: string, val: any) { filters.push((r) => r[col] !== val); return builder; },
       // buildStats walks user_stamps by keyset (`gt` the last id seen).
       gt(col: string, val: any) { filters.push((r) => String(r[col]) > String(val)); return builder; },
@@ -156,6 +169,9 @@ function makeFakeClient(state: FakeState, userId: string) {
     function rows(): any[] {
       const tableData: Record<string, any[]> = {
         feature_flags: Object.entries(state.featureFlags ?? {}).map(([key, enabled]) => ({ flag: key, enabled })),
+        blocks: state.blocks ?? [],
+        profiles: state.profiles ?? [],
+        profile_privacy_settings: state.privacy ?? [],
         passport_stamps: state.stamps ?? [],
         // buildStats (Passport Countries/Cities stat) reads from the live
         // user_stamps table, not the legacy passport_stamps table it used to
@@ -237,8 +253,8 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", passportStampsRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as any;
   base = `http://127.0.0.1:${addr.port}`;
@@ -422,6 +438,16 @@ describe("Passport Memories — suggested memory lifecycle", () => {
     assert.equal(r.body.accepted, true);
   });
 
+  it("accepted before: the same tap again is a yes, one that asks for another audience or title is not", async () => {
+    _setTestClient(makeFakeClient({
+      featureFlags: { passport_memories_enabled: true }, stamps: [], contributions: [], locationPrefs: [],
+      memories: [{ id: "accepted", user_id: USER_ID, status: "active", title: "Osaka trip", visibility: "public" }],
+    }, USER_ID), true);
+    const again = async (body: object) => (await req("POST", "/api/me/passport/suggestions/accepted/accept", body)).status;
+    assert.deepEqual([await again({ visibility: "public" }), await again({ visibility: "public", title: "Osaka trip" }), await again({})], [200, 200, 200]);
+    assert.deepEqual([await again({ visibility: "private" }), await again({ visibility: "public", title: "Osaka" })], [404, 404], "it stays public, so nobody is told that it is private");
+  });
+
   it("can dismiss a suggestion", async () => {
     // Reset with a suggestion to dismiss
     const client = makeFakeClient(
@@ -513,6 +539,26 @@ describe("Passport Memories — PATCH city/country round-trip", () => {
     const memoryUpdates = patchClient._updated.filter((u: any) => u.table === "passport_memories");
     const patch = memoryUpdates[memoryUpdates.length - 1].patch;
     assert.equal(patch.city, null, "city=null must be written to DB to clear it");
+  });
+
+  it("PATCH /me/passport/memories/:id takes the photo away when it is sent as null", async () => {
+    const r = await req("PATCH", `/api/me/passport/memories/${EDIT_MEMORY_ID}`, { photoUrl: null, mediaType: null });
+    assert.equal(r.status, 200, `expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+
+    const memoryUpdates = patchClient._updated.filter((u: any) => u.table === "passport_memories");
+    const patch = memoryUpdates[memoryUpdates.length - 1].patch;
+    assert.equal(patch.photo_url, null, "photoUrl=null must be written to DB to clear it");
+    assert.equal(patch.media_type, null, "mediaType=null must be written to DB to clear it");
+  });
+
+  it("PATCH /me/passport/memories/:id leaves the photo alone when it is not sent", async () => {
+    const r = await req("PATCH", `/api/me/passport/memories/${EDIT_MEMORY_ID}`, { title: "Another title" });
+    assert.equal(r.status, 200, `expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+
+    const memoryUpdates = patchClient._updated.filter((u: any) => u.table === "passport_memories");
+    const patch = memoryUpdates[memoryUpdates.length - 1].patch;
+    assert.equal("photo_url" in patch, false, "an unsent photo must not be written");
+    assert.equal("media_type" in patch, false, "an unsent media type must not be written");
   });
 
   it("PATCH /me/passport/memories/:id rejects an empty patch", async () => {
@@ -839,4 +885,30 @@ describe("Passport Stamps — visibility preference applied on creation", () => 
     assert.equal(r.body.defaultStampVisibility, "circle_only");
     assert.equal(r.body.defaultMemoryVisibility, "trip_crew");
   });
+});
+
+it("the public legacy shelf honors collection withdrawal and leaves the owner's shelf intact", async () => {
+  const state: FakeState = {
+    featureFlags: { passport_stamps_enabled: true },
+    profiles: [{ id: USER_ID, username: "stampowner", passport_visibility: "public", account_status: "active" }],
+    stamps: [{ id: STAMP_ID, user_id: USER_ID, stamp_type: "city", visibility: "public", city: "Tokyo", country: "Japan", awarded_at: "2026-03-01T00:00:00Z" }],
+  };
+  const client = makeFakeClient(state, USER_ID);
+  _setTestClient(client, true);
+  _setTestServiceClient(client);
+  const shelf = async (token: string) => {
+    const response = await req("GET", "/api/users/stampowner/passport/stamps", undefined, token);
+    assert.equal(response.status, 200);
+    return response.body.stamps.map((stamp: { id: string }) => stamp.id);
+  };
+  assert.deepEqual(await shelf("other-token"), [STAMP_ID]);
+  for (const [blocker_id, blocked_id] of [[USER_ID, OTHER_USER_ID], [OTHER_USER_ID, USER_ID]]) {
+    state.blocks = [{ blocker_id, blocked_id }];
+    assert.deepEqual(await shelf("other-token"), []);
+    assert.deepEqual(await shelf(FAKE_TOKEN), [STAMP_ID]);
+  }
+  state.blocks = [];
+  state.privacy = [{ user_id: USER_ID, show_stamps: false }];
+  assert.deepEqual(await shelf("other-token"), []);
+  assert.deepEqual(await shelf(FAKE_TOKEN), [STAMP_ID]);
 });

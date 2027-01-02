@@ -1,3 +1,4 @@
+import { localDayString } from "../services/airport/AirportTime.js";
 /**
  * Trip reservations — paste-to-import (confirm-before-commit) + manual CRUD.
  *
@@ -7,14 +8,14 @@
  *   POST   /trips/:tripId/reservations/import       — LLM-extract pasted text →
  *          rows land as status 'pending_confirm'. NEVER touches the trip plan.
  *   POST   /trips/:tripId/reservations              — manual create (confirmed)
- *   GET    /trips/:tripId/reservations?status=      — list for members
+ *   GET    /trips/:tripId/reservations?status=      — list for members (what each may read: server/trips/bookingAnswer.ts)
  *   PATCH  /trips/:tripId/reservations/:id          — creator or owner/co_host
  *   POST   /trips/:tripId/reservations/:id/confirm  — {addToPlan?} plan item only here
  *   POST   /trips/:tripId/reservations/:id/dismiss
  *   DELETE /trips/:tripId/reservations/:id          — creator or trip owner
  */
 import { Router } from "express";
-import { randomUUID } from "node:crypto";
+import { createHash,randomUUID } from "node:crypto";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import {
@@ -28,8 +29,8 @@ import { requireUser, requireTripMember, sendError } from "../lib/http.js";
 import { canManageBooking } from "../domain/trips/policies/tripPolicy.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { reservationHistoryGate } from "../domain/trips/events/tripReservationHistory.js";
-import { getServiceClient } from "../lib/supabase.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { getServiceClient } from "../lib/supabase.js"; import { onlyLayoversInTheWay } from "../domain/trips/commands/layoverOverlap.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { calendarMoments, earlierTimes, endForPlan, reviewAsWritten, withBookingTimes, withBookingZones } from "../server/trips/planItemTimes.js"; import { afterReview, moveLinked } from "../server/trips/linkedPlanItem.js"; import { storedMs, typedInPlan } from "../domain/trips/services/PlanItemTime.js";
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { bookingAnswer, bookingOpens, isUnsettledBooking, linkedBookings, openBookings } from "../server/trips/bookingAnswer.js";
 import { extractReservations, RESERVATION_TYPES } from "../server/trips/integrationAdapters/reservationExtract.js";
 
 const router = Router();
@@ -48,9 +49,9 @@ const PLAN_CATEGORY_MAP: Record<string, string> = {
 
 /** Parse a model/user-supplied datetime; null when unusable (never guess). */
 function toIsoOrNull(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const t = Date.parse(String(value));
-  if (Number.isNaN(t)) return null;
+  // storedMs, as the database: an hour without an offset keeps its digits. Date.parse read it on this server's own clock.
+  const t = storedMs(value);
+  if (t === null) return null;
   return new Date(t).toISOString();
 }
 
@@ -80,7 +81,7 @@ async function requireReservationMember(
   // about a trip nobody actually looked at. Unreadable is not absent.
   const { data: trip, error: tripErr } = await sc
     .from("trips")
-    .select("id, owner_id")
+    .select("id, owner_id, timezone")
     .eq("id", tripId)
     .maybeSingle();
   if (tripErr) {
@@ -105,7 +106,7 @@ async function fetchReservation(
   sc: any,
   res: any,
   tripId: string,
-  reservationId: string,
+  reservationId: string, viewerId: string,
 ): Promise<any | null> {
   if (!UUID_RE.test(reservationId)) {
     sendError(res, "invalid_payload", "Invalid reservation id");
@@ -117,8 +118,8 @@ async function fetchReservation(
   // a booking that is still there. Unreadable is 503; absent stays 404.
   const { data, error } = await sc.from("trip_reservations").select("*").eq("id", reservationId).eq("trip_id", tripId).maybeSingle();
   if (error) { sendError(res, "degraded_unavailable", "We could not read this reservation right now. Please try again shortly."); return null; }
-  if (!data) { sendError(res, "not_found", "Reservation not found"); return null; }
-  return data;
+  const opens = data ? await bookingOpens(sc, viewerId, data) : "closed"; if (opens === "unchecked") { sendError(res, "degraded_unavailable", "We could not check this reservation right now. Please try again shortly."); return null; }
+  if (opens === "closed") { sendError(res, "not_found", "Reservation not found"); return null; } return data;
 }
 
 /** `If-Match: 3` or `If-Match: "3"` → 3; absent or unparseable → null. */
@@ -136,9 +137,47 @@ function canManageReservation(reservation: any, userId: string, role: string): b
   return role === "owner" || role === "co_host";
 }
 
+const calendarReview=z.discriminatedUnion('mode',[
+  z.object({mode:z.literal('timed'),origin:z.string().uuid(),destination:z.string().uuid(),version:z.number().int().nonnegative()}).strict(),
+  z.object({mode:z.literal('lodging'),version:z.number().int().nonnegative()}).strict(),
+  z.object({mode:z.literal('withdraw'),version:z.number().int().nonnegative()}).strict(),
+]);
+const calendarRoute=asyncHandler(async(req,res)=>{
+  const ctx=await requireReservationMember(req,res);if(!ctx)return;
+  const input=req.method==='POST'?calendarReview.safeParse(req.body):z.object({search:z.string().trim().max(100).optional()}).strict().safeParse(req.query);
+  if(!UUID_RE.test(req.params.id) || !input.success)return sendError(res,'invalid_payload');
+  res.set('Cache-Control','private, no-store'); if(input.data && 'mode' in input.data && input.data.mode==='timed'){const exact=await calendarMoments(ctx.sc,ctx.trip.id,req.params.id);if(!exact)return sendError(res,'degraded_unavailable');if(exact.missing)return sendError(res,'invalid_payload',exact.missing);if(exact.store){const version=await storeMoments(ctx,req.params.id,input.data.version,exact.store);if(typeof version==='string')return sendError(res,version);input.data.version=version;}}
+  const {data,error}=await ctx.sc.rpc('trip_reservation_calendar_review',{actor:ctx.userId,target:ctx.trip.id,item:req.params.id,p:input.data});
+  if(error)return sendError(res,'degraded_unavailable');
+  if(data?.error)return sendError(res,data.error==='forbidden'?'forbidden':'conflict');
+  res.json(data);
+});
+router.route('/trips/:tripId/reservations/:id/calendar').get(calendarRoute).post(calendarRoute);
+
+const linkChange = z.discriminatedUnion("action", [
+  z.object({action:z.literal("link"),trip:z.string().uuid(),version:z.number().int().nonnegative(),note:z.string().max(1000).optional()}).strict(),
+  z.object({action:z.literal("unlink"),trip:z.string().uuid()}).strict(),
+]);
+const reservationLinks = asyncHandler(async (req,res) => {
+  const ctx = await requireReservationMember(req,res);
+  if (!ctx) return;
+  const body = req.method === "POST" ? linkChange.safeParse(req.body) : null;
+  if ((req.params.id && !UUID_RE.test(req.params.id)) || (body && !body.success)) return sendError(res,"invalid_payload");
+  if (body?.success && body.data.action==="link" && await refuseTripActionIfRestricted(res,ctx.sc,body.data.trip,ctx.userId,"change_shared_plan")) return;
+  const {data,error} = await ctx.sc.rpc("trip_reservation_links_for",{
+    actor:ctx.userId,target:ctx.trip.id,item:req.params.id ?? null,p:body?.data ?? {},
+  });
+  if (error || !data) return sendError(res,"degraded_unavailable");
+  if (data.error) return sendError(res,data.error === "forbidden" ? "forbidden" : "conflict"); const linked = Array.isArray(data.links) ? await linkedBookings(ctx.sc,ctx.userId,data.links) : {}; if (!linked) return sendError(res,"degraded_unavailable");
+  res.set("Cache-Control","private, no-store").json({...data,...linked});
+});
+router.get("/trips/:tripId/linked-reservations",reservationLinks);
+router.route("/trips/:tripId/reservations/:id/links").get(reservationLinks).post(reservationLinks);
+
 // ── POST /trips/:tripId/reservations/import ───────────────────────────────────
 
 const ImportSchema = z.object({
+  command:z.string().uuid().optional(),
   text: z.string().min(1).max(20_000),
 });
 
@@ -188,9 +227,9 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
   // a duplicate a member can delete. An ambiguous ref therefore inserts, and
   // the response says so rather than picking.
   //
-  // STATUS IS NEVER PATCHED. Re-reading the email does not un-confirm a
-  // booking the member already confirmed, and does not resurrect one they
-  // dismissed — only the FACTS move, and `updated_at` with them.
+  // Re-reading the email does not un-confirm a booking the member already
+  // confirmed: only the FACTS move, and `updated_at` with them. One that they
+  // dismissed waits for them again: they have just asked for it.
   // One key per (reference, type). JSON rather than a joined string so a
   // reference that happens to contain the separator cannot collide with a
   // different pair — a booking reference is whatever the airline printed.
@@ -200,11 +239,13 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
       .map((r) => (typeof r.confirmationRef === "string" ? r.confirmationRef.trim() : ""))
       .filter((ref) => ref.length > 0),
   )];
-  const existingByKey = new Map<string, { id: string; version: number | null } | "ambiguous">();
+  type Prior = { id: string; version: number; title:string; location_name:string|null; extraction: { occurrenceRef?: string;title?:string;locationName?:string } | null };
+  const existingByKey = new Map<string, Prior[]>();
   if (refsWanted.length > 0) {
     const { data: priorRows, error: priorErr } = await sc
       .from("trip_reservations")
-      .select("id, type, confirmation_ref, status, version")
+      .select("id, type, confirmation_ref, status, version, extraction, title, location_name, starts_at, ends_at, created_from")
+      .eq("user_id", userId)
       .eq("trip_id", (trip as any).id)
       .in("confirmation_ref", refsWanted);
     // FAIL CLOSED. supabase-js RESOLVES on a database error, so an unbound
@@ -219,9 +260,9 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
     for (const row of ((priorRows ?? []) as any[])) {
       if (String(row.status) === "cancelled") continue;
       const key = refTypeKey(String(row.confirmation_ref), String(row.type));
-      const seen = existingByKey.get(key);
-      if (seen === undefined) existingByKey.set(key, { id: String(row.id), version: typeof row.version === "number" ? row.version : null });
-      else existingByKey.set(key, "ambiguous");
+      const seen = existingByKey.get(key) ?? [];
+      seen.push(row);
+      existingByKey.set(key, seen);
     }
   }
 
@@ -235,7 +276,7 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
     starts_at:                toIsoOrNull(r.startsAt),
     ends_at:                  toIsoOrNull(r.endsAt),
     location_name:            r.locationName ?? null,
-    confirmation_ref:         r.confirmationRef ?? null,
+    confirmation_ref:         r.confirmationRef?.trim() || null,
     cancellation_deadline_at: toIsoOrNull(r.cancellationDeadlineAt),
     raw_text:                 text,
     extraction:               r as unknown as Record<string, unknown>,
@@ -247,102 +288,46 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
   // Split the extraction into the rows that are a NEW version of a booking
   // this trip already holds, and the rows that are new bookings.
   type ImportRow = (typeof rows)[number];
-  const updates: { id: string; original: ImportRow }[] = [];
+  const updates: { prior: Prior; original: ImportRow }[] = [];
   const inserts: ImportRow[] = [];
   let ambiguousReferences = 0;
   for (const row of rows) {
-    const ref = typeof row.confirmation_ref === "string" ? row.confirmation_ref.trim() : "";
-    const match = ref.length > 0 ? existingByKey.get(refTypeKey(ref, row.type)) : undefined;
-    if (match === "ambiguous") { ambiguousReferences += 1; inserts.push(row); continue; }
-    if (match === undefined) { inserts.push(row); continue; }
-    // The columns this update writes are named at the UPDATE itself, below.
-    updates.push({ id: match.id, original: row });
+    const ref = row.confirmation_ref;
+    if (!ref) { inserts.push(row); continue; }
+    const prior = existingByKey.get(refTypeKey(ref, row.type)) ?? [];
+    const siblings = rows.filter(other => other.type === row.type && other.confirmation_ref === ref);
+    const occurrence = row.extraction.occurrenceRef;
+    const matches = occurrence
+      ? prior.filter(other => other.extraction?.occurrenceRef === occurrence)
+      : prior;
+    const ambiguous = matches.length > 1 || (occurrence
+      ? siblings.some(other => other !== row && other.extraction.occurrenceRef === occurrence)
+        || (matches.length === 0 && prior.some(other => !other.extraction?.occurrenceRef))
+      : siblings.length > 1 || prior.some(other => other.extraction?.occurrenceRef));
+    if (ambiguous) ambiguousReferences++;
+    if (ambiguous || !matches.length) inserts.push(row);
+    else updates.push({ prior: matches[0]!, original: row });
   }
 
-  const written: any[] = [];
-  let updatedCount = 0;
-  // One statement per updated booking: 2784's history row is per row, and a
-  // bulk write would not tell these two cases apart in the history either.
-  for (const u of updates) {
-    // `status`, `created_from`, `user_id` and `trip_id` are deliberately NOT
-    // written: the booking keeps the state and the attribution it already has,
-    // and only the facts (and their provenance) take a new version.
-    //
-    // NAMED HERE, in the call, rather than spread from a four-key omission
-    // held in a variable. Two reasons, and the second is the substantive one:
-    //
-    //   - check:write-path-columns resolves the payload of an `.update()` only
-    //     when it is a literal at the call. A spread, or a variable built
-    //     earlier, makes this write a blind spot its live column check skips
-    //     entirely — this site was reported as exactly that.
-    //   - the omission was SUBTRACTIVE. Any column a later edit adds to the
-    //     extraction rows above would have been carried silently into this
-    //     UPDATE, including the next column whose whole point is that an
-    //     import must not overwrite it. Naming the ten fact columns makes the
-    //     rule above true by construction rather than by remembering to extend
-    //     a destructure.
-    const { data: updated, error: updErr } = await sc
-      .from("trip_reservations")
-      .update({
-        type:                     u.original.type,
-        title:                    u.original.title,
-        starts_at:                u.original.starts_at,
-        ends_at:                  u.original.ends_at,
-        location_name:            u.original.location_name,
-        confirmation_ref:         u.original.confirmation_ref,
-        cancellation_deadline_at: u.original.cancellation_deadline_at,
-        raw_text:                 u.original.raw_text,
-        extraction:               u.original.extraction,
-        extraction_confidence:    u.original.extraction_confidence,
-        updated_at:               new Date().toISOString(),
-      })
-      .eq("id", u.id)
-      .select("*")
-      .maybeSingle();
-    if (updErr) { sendError(res, "db_error", updErr.message); return; }
-    // A row that vanished between the lookup and the write (a concurrent
-    // delete) is not an error and is not silently dropped: it is imported as a
-    // new booking instead, which is what it now is.
-    if (updated) { written.push(updated); updatedCount += 1; }
-    else inserts.push(u.original);
-  }
-
-  if (inserts.length > 0) {
-    const { data: inserted, error } = await sc
-      .from("trip_reservations")
-      .insert(inserts)
-      .select("*");
-    if (error) { sendError(res, "db_error", error.message); return; }
-    written.push(...((inserted as any[]) ?? []));
-  }
-
-  res.status(201).json({
-    reservations: written,
-    /**
-     * §15.2 (census-trips TR290): how many of these were a new VERSION of a
-     * booking this trip already held rather than a new booking. A client that
-     * says "3 bookings imported" after a reschedule email is telling the
-     * member something false; this is what lets it say "2 updated, 1 added".
-     */
-    updatedCount,
-    createdCount: inserts.length,
-    /**
-     * References that matched more than one live booking of the same type and
-     * were therefore imported as new rows rather than merged into one of them.
-     * Named because the alternative to naming it is a duplicate the member
-     * cannot explain.
-     */
-    ambiguousReferences,
-    needsConfirmation: true,
-  });
+  const changes=[...updates.map(({prior,original})=>({id:prior.id,facts:{...original,extraction:{...original.extraction,...earlierTimes(prior)},
+    title:prior.extraction?.title && prior.title!==prior.extraction.title ? prior.title : original.title,
+    location_name:prior.extraction && prior.location_name!==(prior.extraction.locationName??null) ? prior.location_name : original.location_name}})),
+    ...inserts.map(facts=>({facts}))];
+  const prior=Object.fromEntries([...existingByKey.values()].flat().map(row=>[row.id,row.version]));
+  const {data,error}=await sc.rpc('trip_write_reservation_import',{actor:userId,target:trip.id,
+    batch:{refs:refsWanted,prior,changes,ambiguous:ambiguousReferences,command:parsed.data.command??null,hash:createHash('sha256').update(text).digest('hex')}});
+  if(error?.code==='P4127')return sendError(res,'conflict','This confirmation matches a linked booking. Review the occurrence on the original trip.');
+  if(error)return sendError(res,'degraded_unavailable','Could not save these reservations.'); if(!data || data.error)return sendError(res,data?.error==='forbidden'?'forbidden':'conflict','Review current reservations before importing again.');
+  const pasted=(data.reservations??[]) as any[],dismissed=pasted.filter(b=>b.status==='dismissed').map(b=>b.id); // pasted again is asked for again: these wait for their owner's confirmation once more
+  const again=dismissed.length?await sc.from("trip_reservations").update({status:'pending_confirm',updated_at:new Date().toISOString()}).in('id',dismissed).eq('user_id',userId).eq('status','dismissed').select('*'):{data:[],error:null}; if(again.error || !Array.isArray(again.data))return sendError(res,'degraded_unavailable','Could not save these reservations.');
+  res.status(201).json(Array.isArray(data.reservations)?{...data,reservations:(await withBookingZones(sc,trip.id,pasted.map(b=>again.data.find((a:any)=>a.id===b.id)??b))).map(b=>bookingAnswer(userId,b))}:data);
 }));
-
 // ── POST /trips/:tripId/reservations (manual create) ──────────────────────────
 
 const IsoDatetime = z
   .string()
   .max(40)
-  .refine((s) => !Number.isNaN(Date.parse(s)), "must be an ISO 8601 datetime");
+  .refine((s) => storedMs(s) !== null, "must be an ISO 8601 datetime");
 
 const ManualCreateSchema = z.object({
   type:                   z.enum(RESERVATION_TYPES),
@@ -388,7 +373,7 @@ router.post("/trips/:tripId/reservations", asyncHandler(async (req, res) => {
     .single();
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  res.status(201).json({ reservation });
+  res.status(201).json({ reservation: bookingAnswer(userId, reservation) });
 }));
 
 // ── GET /trips/:tripId/reservations ───────────────────────────────────────────
@@ -413,7 +398,7 @@ router.get("/trips/:tripId/reservations", asyncHandler(async (req, res) => {
 
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ reservations: (data as any[]) ?? [] });
+  const { open, notShown } = await openBookings(sc, ctx.userId, (data as any[]) ?? []); res.json({ reservations: (await withBookingZones(sc, (trip as any).id, open)).map(r=>({...bookingAnswer(ctx.userId,r),canReviewCalendar:r.user_id===ctx.userId && r.status==="confirmed"})), notShown });
 }));
 
 // ── PATCH /trips/:tripId/reservations/:id ─────────────────────────────────────
@@ -433,7 +418,7 @@ router.patch("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =>
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
 
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
 
   if (!canManageReservation(reservation, userId, role)) {
@@ -446,7 +431,7 @@ router.patch("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =>
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
   }
-  const p = parsed.data;
+  const p = parsed.data; if (p.confirmationRef !== undefined && reservation.user_id !== userId) { sendError(res, "forbidden", "Only the person whose booking it is can change its code"); return; } // they do not see it, and the import finds the booking by it
 
   const patch: Record<string, any> = { updated_at: new Date().toISOString() };
   if (p.type                   !== undefined) patch.type                     = p.type;
@@ -482,7 +467,7 @@ router.patch("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =>
       return;
     }
     res.setHeader("ETag", String((updated as any).version));
-    res.json({ reservation: updated });
+    res.json({ reservation: bookingAnswer(userId, updated) });
     return;
   }
   const { data: updated, error } = await sc
@@ -494,13 +479,16 @@ router.patch("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =>
   if (error) { sendError(res, "db_error", error.message); return; }
   if (history.enabled) res.setHeader("ETag", String((updated as any).version));
 
-  res.json({ reservation: updated });
+  res.json({ reservation: bookingAnswer(userId, updated) });
 }));
 
 // ── POST /trips/:tripId/reservations/:id/confirm ──────────────────────────────
 
 const ConfirmSchema = z.object({
   addToPlan: z.boolean().optional().default(false),
+  reviewed:z.object({version:z.number().int().nonnegative(),title:z.string().trim().min(1).max(300),type:z.enum(RESERVATION_TYPES),
+    startsAt:z.string().datetime({offset:true}).nullable(),endsAt:z.string().datetime({offset:true}).nullable(),written:z.array(z.enum(["startsAt","endsAt"])).optional(), // these are digits, no instants (reviewAsWritten, which also compares the two)
+    exact:z.array(z.enum(["startsAt","endsAt"])).optional()}).strict().optional(), // these were read in the zone in which the form showed an exact time
 });
 
 router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, res) => {
@@ -508,7 +496,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
 
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
 
   if (!canManageReservation(reservation, userId, role)) {
@@ -521,16 +509,40 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
   }
-  const { addToPlan } = parsed.data; if (addToPlan && await refuseTripActionIfRestricted(res, sc, (trip as any).id, userId, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading): adding it to a GROUP trip's plan is hosting; refused before the confirm so nothing is half-done
+  const { addToPlan } = parsed.data; if (addToPlan && await refuseTripActionIfRestricted(res, sc, (trip as any).id, userId, "change_shared_plan")) return; if (addToPlan && await refuseLinkedPrivatePlan(res, sc, reservation, userId)) return; // census-trips §84 / TRV2-08 (lane C reading): adding it to a GROUP trip's plan is hosting; refused before the confirm so nothing is half-done
 
-  const { data: updated, error } = await sc
-    .from("trip_reservations")
-    .update({ status: "confirmed", updated_at: new Date().toISOString() })
-    .eq("id", (reservation as any).id)
-    .select("*")
-    .single();
-  if (error) { sendError(res, "db_error", error.message); return; }
-
+  const again=()=>confirmedAsReviewed(res,sc,{userId,trip,addToPlan},reservation.id,parsed.data.reviewed); /* the reply to the same review was lost, or it came twice */ const review=reviewAsWritten(reservation,parsed.data.reviewed); if(!review.ok && review.code==='conflict' && await again())return; if(!review.ok)return sendError(res,review.code,review.message); const {reviewed,extraction}=review;
+  const planClient=addToPlan ? await tripKernelClient(sc) : null;
+  const apart=!!reviewed?.startsAt && !!reviewed.endsAt && Date.parse(reviewed.endsAt)<Date.parse(reviewed.startsAt); // a journey over two clocks: the plan item cannot hold this end, so the command below would refuse all of it
+  if(reviewed && planClient && !apart) {
+    const env=readCommandEnvelope(req);
+    if(!env.ok)return sendError(res,'invalid_payload',env.message); if(extraction){const {data:kept,error}=await sc.from("trip_reservations").update({starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,extraction,updated_at:new Date().toISOString()}).eq("id",reservation.id).eq("trip_id",trip.id).eq("version",reviewed.version).select("version").maybeSingle();if(error)return sendError(res,'degraded_unavailable');if(!kept)return (await again()) || sendError(res,'conflict','The reservation changed. Review the latest version.');reviewed.version=Number((kept as any).version);} // the command below does not know the text: it comes first, with its times
+    const confirm=(expected_trip:number|null)=>sc.rpc('trip_confirm_reviewed_reservation',{actor:userId,target:trip.id,item:reservation.id,
+      p:reviewed,expected_trip}); let {data,error}=await confirm(env.expectedTripVersion??null);
+    if(!error && data?.error==='conflict')({data,error}=await confirmPastLayovers({sc,planClient,userId,trip,log:req.log},{...reservation,...(extraction && {extraction,version:reviewed.version})},reviewed,env.expectedTripVersion??null,()=>confirm(null)) ?? {data,error}); if(error)return sendError(res,'degraded_unavailable');
+    if(data?.error==='conflict' && await again())return; if(!data || data.error)return sendError(res,data?.error==='forbidden'?'forbidden':'conflict','Review the current reservation and plan.');
+    await afterReview(req,planClient,trip.id,userId,data);
+    setTripVersionHeader(res,data.tripVersion);
+    res.json(data.reservation?{...data,reservation:bookingAnswer(userId,data.reservation)}:data);return;
+  }
+  if (reviewed && addToPlan && !planClient) {
+    const {data:linked,error}=await sc.from('trip_plan_items').select('starts_at, ends_at, category, notes')
+      .eq('trip_id',trip.id).eq('source_type','manual').eq('source_id',reservation.id).is('removed_at',null).maybeSingle();
+    if (error) return sendError(res,'degraded_unavailable');
+    const instant=(value:string|null)=>value ? Date.parse(value) : null;
+    const plan=linked && endForPlan({...reservation,type:reviewed.type,starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,...(extraction?{extraction}:{})},linked.notes ?? null);
+    if (linked && (Object.values(typedInPlan(linked)).includes(true) || instant(linked.starts_at)!==instant(reviewed.startsAt) || instant(linked.ends_at)!==instant(plan!.ends_at) || (linked.notes ?? null)!==plan!.notes
+        || linked.category!==(PLAN_CATEGORY_MAP[reviewed.type]??'other'))) {
+      return sendError(res,'degraded_unavailable','This booking is already on the plan with other details, and we cannot change it there right now. Nothing was saved. You can confirm it without adding it to the plan.');
+    }
+  }
+  const canonical=reviewed?{title:reviewed.title,type:reviewed.type,starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,...(extraction?{extraction}:{})}:{};
+  let confirming=sc.from("trip_reservations").update({ ...canonical,status:"confirmed",updated_at:new Date().toISOString() })
+    .eq("id",reservation.id).eq("trip_id",trip.id).eq("status",reservation.status); // not over an answer that came in between
+  if(reviewed) confirming=confirming.eq("version",reviewed.version);
+  let {data:updated,error}=await confirming.select("*").maybeSingle(); if(!error && !updated && !reviewed)({data:updated,error}=await alreadyInState(sc,reservation.id,"confirmed"));
+  if(error){sendError(res,"db_error",error.message);return;}
+  if(!updated){if(await again())return; sendError(res,"conflict","The reservation changed. Review the latest version.");return;}
   let planItem: any = null;
   if (addToPlan) {
     // Duplicate guard: one plan item per reservation (source_id = reservation id).
@@ -542,32 +554,32 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
     // idempotent, so refusing here leaves a retry clean.
     const { data: dup, error: dupErr } = await sc
       .from("trip_plan_items")
-      .select("id")
+      .select("id, version, starts_at, ends_at, category, notes")
       .eq("trip_id", (trip as any).id)
       .eq("source_type", "manual")
-      .eq("source_id", (reservation as any).id)
+      .eq("source_id", updated.id)
       .is("removed_at", null)
       .maybeSingle();
 
     if (dupErr) {
-      req.log.error({ err: dupErr, reservationId: (reservation as any).id }, "reservation plan-item duplicate check failed — reservation confirmed, plan item not added");
+      req.log.error({ err: dupErr, reservationId: updated.id }, "reservation plan-item duplicate check failed — reservation confirmed, plan item not added");
       sendError(res, "db_error", dupErr.message);
       return;
     }
 
+    const startsAt: string | null = updated.starts_at ?? null, category = PLAN_CATEGORY_MAP[updated.type] ?? "other", dayDate = startsAt ? (await withBookingTimes(sc, trip.id, [updated]))[0].plan_time.day ?? localDayString(trip.timezone ?? "UTC", new Date(startsAt)) : null; // the day of the hour that the plan shows
+    const plan = endForPlan(updated, dup ? dup.notes ?? null : null); // the crew reads the notes: the booking code stays with the booking
     if (dup) {
-      planItem = dup;
+      planItem = apart && planClient ? await moveLinked(req, res, planClient, trip.id, userId, dup, { category, day_date: dayDate, starts_at: startsAt, ...plan }) : dup; if (!planItem) return;
     } else {
-      const startsAt: string | null = (reservation as any).starts_at ?? null;
       // Trip Kernel path (§4.1 ADD_PLAN, capability crew). requireReservationMember
       // + canManageReservation above are the authorization; the kernel re-checks
       // crew. The payload is the direct insert's column set, key for key. Off =>
       // the insert below.
-      const kernel = await tripKernelClient(sc);
-      if (kernel) {
+      if (planClient) {
         const env = readCommandEnvelope(req);
         if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
-        const r = await executeTripCommand(kernel, {
+        const r = await executeTripCommand(planClient, {
           commandId: randomUUID(),
           tripId: (trip as any).id,
           actorUserId: userId,   // always from token
@@ -575,29 +587,27 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
           idempotencyKey: env.idempotencyKey,
           type: "ADD_PLAN",
           payload: {
-            title:               (reservation as any).title,
-            category:            PLAN_CATEGORY_MAP[(reservation as any).type] ?? "other",
+            title:               updated.title,
+            category,
             status:              "confirmed",
             source_type:         "manual",
-            source_id:           (reservation as any).id,
-            day_date:            startsAt ? String(startsAt).slice(0, 10) : null,
+            source_id:           updated.id,
+            day_date:            dayDate,
             starts_at:           startsAt,
-            ends_at:             (reservation as any).ends_at ?? null,
-            location_name:       (reservation as any).location_name ?? null,
+            ends_at:             plan.ends_at,
+            location_name:       updated.location_name ?? null,
             lat:                 null,
             lng:                 null,
             location_is_private: false,
-            notes:               (reservation as any).confirmation_ref
-              ? `Confirmation: ${(reservation as any).confirmation_ref}`
-              : null,
+            notes:               plan.notes,
             sort_order:          0,
             lock_type:           startsAt ? "fixed" : "flexible",
             visibility:          "members",
           },
         });
-        if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+        if (!r.ok) { const there = await placedMeanwhile(sc, trip.id, updated.id, r.code); if (there) res.json({ reservation: bookingAnswer(userId, updated), planItem: there }); else sendKernelRejection(res, r, req.log); return; }
         setTripVersionHeader(res, r.version);
-        res.json({ reservation: updated, planItem: r.result });
+        res.json({ reservation: bookingAnswer(userId, updated), planItem: r.result });
         return;
       }
       // trip-kernel:legacy-path — flag-off twin of ADD_PLAN above.
@@ -607,33 +617,31 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
         .insert({
           trip_id:             (trip as any).id,
           creator_id:          userId, // always from token
-          title:               (reservation as any).title,
-          category:            PLAN_CATEGORY_MAP[(reservation as any).type] ?? "other",
+          title:               updated.title,
+          category,
           status:              "confirmed",
           source_type:         "manual",
-          source_id:           (reservation as any).id,
-          day_date:            startsAt ? String(startsAt).slice(0, 10) : null,
+          source_id:           updated.id,
+          day_date:            dayDate,
           starts_at:           startsAt,
-          ends_at:             (reservation as any).ends_at ?? null,
-          location_name:       (reservation as any).location_name ?? null,
+          ends_at:             plan.ends_at,
+          location_name:       updated.location_name ?? null,
           lat:                 null,
           lng:                 null,
           location_is_private: false,
-          notes:               (reservation as any).confirmation_ref
-            ? `Confirmation: ${(reservation as any).confirmation_ref}`
-            : null,
+          notes:               plan.notes,
           sort_order:          0,
           lock_type:           startsAt ? "fixed" : "flexible",
           visibility:          "members",
         })
         .select("*")
         .single();
-      if (planError) { sendError(res, "db_error", planError.message); return; }
-      planItem = item;
+      planItem = item ?? await placedMeanwhile(sc, trip.id, updated.id, planError?.code);
+      if (!planItem) { sendError(res, "db_error", planError?.message); return; }
     }
   }
 
-  res.json({ reservation: updated, planItem });
+  res.json({ reservation: bookingAnswer(userId, updated), planItem });
 }));
 
 // ── POST /trips/:tripId/reservations/:id/dismiss ──────────────────────────────
@@ -643,7 +651,7 @@ router.post("/trips/:tripId/reservations/:id/dismiss", asyncHandler(async (req, 
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
 
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
 
   if (!canManageReservation(reservation, userId, role)) {
@@ -651,15 +659,15 @@ router.post("/trips/:tripId/reservations/:id/dismiss", asyncHandler(async (req, 
     return;
   }
 
-  const { data: updated, error } = await sc
+  let { data: updated, error } = await sc
     .from("trip_reservations")
     .update({ status: "dismissed", updated_at: new Date().toISOString() })
-    .eq("id", (reservation as any).id)
-    .select("*")
-    .single();
+    .eq("id", (reservation as any).id).eq("status", (reservation as any).status)
+    .select("*").maybeSingle(); if (!error && !updated) ({ data: updated, error } = await alreadyInState(sc, (reservation as any).id, "dismissed"));
   if (error) { sendError(res, "db_error", error.message); return; }
+  if (!updated) { sendError(res, "conflict", "This booking was changed meanwhile, so it was not dismissed. Look at it again before you decide."); return; }
 
-  res.json({ reservation: updated });
+  res.json({ reservation: bookingAnswer(userId, updated) });
 }));
 
 // ── DELETE /trips/:tripId/reservations/:id ────────────────────────────────────
@@ -669,7 +677,7 @@ router.delete("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
 
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
 
   // Delete is stricter than edit: creator or trip OWNER only — §6.1
@@ -681,26 +689,53 @@ router.delete("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =
     return;
   }
 
-  // §15.4 (2784): a reservation is CANCELLED, never deleted by a client —
-  // "confirmed then cancelled, not confirmed row deleted". The history row
-  // names who did it (portava.actor is what the trigger reads; the service
-  // client cannot set a transaction GUC through PostgREST, so the actor is
-  // recorded on the compensation path and the cancel event carries the
-  // change itself). Legacy hard delete where the gate is off.
+  // A linked plan changes the shared itinerary. Authorize before asking the
+  // database to cancel both records, including on a retry after a lost reply.
   const history = await reservationHistoryGate(sc);
+  if (history.enabled || history.reason === "flag_off") {
+    const match = readIfMatch(req);
+    if (history.enabled && match !== null && match !== reservation.version && !["cancelled", "dismissed"].includes(reservation.status)) {
+      return sendTripRefusal(res, "conflict", "TRIP_VERSION_CONFLICT", "Review the latest reservation before cancelling.");
+    }
+    // Pre-history deployments lack both reviewed versions and the v2 writer.
+    if (reservation.version != null) {
+      const { data: plan, error: planError } = await sc.from("trip_plan_items")
+        .select("id, status, version").eq("trip_id", trip.id).eq("source_type", "manual")
+        .eq("source_id", reservation.id).is("removed_at", null).maybeSingle();
+      if (planError) return sendError(res, "degraded_unavailable", "Could not verify the linked plan. Please retry.");
+      if (plan) {
+        if (await refuseTripActionIfRestricted(res, sc, trip.id, userId, "change_shared_plan")) return; if (plan.status !== "cancelled" && reservation.user_id !== userId && await refusePrivateItemChange(res, sc, { tripId: trip.id, itemId: plan.id, userId }, ["status"])) return;
+        const { data, error } = await sc.rpc("trip_cancel_reviewed_reservation", {
+          actor: userId, target: trip.id, item: reservation.id, expected_version: reservation.version,
+          plan_id: plan.id, expected_plan_version: plan.version,
+        });
+        if (error) return sendError(res, "degraded_unavailable", "Could not verify cancellation. Refresh the reservation.");
+        if (data?.error === "forbidden") return sendError(res, "forbidden");
+        if (data?.error === "conflict") return sendError(res, "conflict", "Review the current reservation and plan.");
+        if (data?.error || data?.reservation?.id !== reservation.id || data.reservation.trip_id !== trip.id ||
+            data.reservation.status !== "cancelled" || !data.reservation.cancelled_at) {
+          return sendError(res, "degraded_unavailable", "Could not verify cancellation. Refresh the reservation.");
+        }
+        setTripVersionHeader(res, data.tripVersion);
+        if (!history.enabled) return res.status(204).end();
+        return res.json({ reservation: bookingAnswer(userId, data.reservation), ...(data.idempotent ? { idempotent: true } : {}) });
+      }
+    }
+  }
   if (history.enabled) {
-    if ((reservation as any).status === "cancelled") {
-      res.json({ reservation, idempotent: true });
+    if (["cancelled", "dismissed"].includes(reservation.status)) {
+      res.json({ reservation: bookingAnswer(userId, reservation), idempotent: true });
       return;
     }
     const { data: cancelled, error } = await sc
       .from("trip_reservations")
-      .update({ status: "cancelled", cancelled_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq("id", (reservation as any).id)
+      .update({ ...(isUnsettledBooking(reservation) ? { status: "dismissed" } : { status: "cancelled", cancelled_at: new Date().toISOString() }), updated_at: new Date().toISOString() }) // the others are told of a cancelled one, and of this one they were not
+      .eq("id", reservation.id).eq("trip_id", trip.id).eq("version", reservation.version)
       .select("*")
-      .single();
+      .maybeSingle();
     if (error) { sendError(res, "db_error", error.message); return; }
-    res.json({ reservation: cancelled });
+    if (!cancelled) return sendError(res, "conflict", "Review the current reservation and plan.");
+    res.json({ reservation: bookingAnswer(userId, cancelled) });
     return;
   }
   if (history.reason === "schema_missing") { sendError(res, "feature_disabled", "Reservation cancellation is not available on this deployment yet (schema_missing); the reservation was not deleted."); return; } if (history.reason !== "flag_off") { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The reservation could not be cancelled just now, and it is never deleted instead. Please try again."); return; } // follow-up hotfix 2026-10-24, + fix to #803: the legacy hard delete is the flag-DEFINITELY-OFF behaviour only. flag_unknown / schema_unknown (the flag or the schema could not be read, a transient error included) refuse with a retryable 503 and destroy nothing; schema_missing (flag ON, history schema absent: a stable state) is feature_disabled, as refusalForGate answers it, so a client is not told to retry forever
@@ -719,7 +754,7 @@ router.get("/trips/:tripId/reservations/:id/history", asyncHandler(async (req, r
   const ctx = await requireReservationMember(req, res);
   if (!ctx) return;
   const { sc, trip } = ctx;
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
   const history = await reservationHistoryGate(sc);
   if (!history.enabled) { sendError(res, "feature_disabled", `Reservation history is not enabled (${history.reason})`); return; }
@@ -745,7 +780,7 @@ router.post("/trips/:tripId/reservations/:id/compensation", asyncHandler(async (
   const ctx = await requireReservationMember(req, res);
   if (!ctx) return;
   const { sc, userId, trip, role } = ctx;
-  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id);
+  const reservation = await fetchReservation(sc, res, (trip as any).id, req.params.id, ctx.userId);
   if (!reservation) return;
   if (!canManageReservation(reservation, userId, role)) {
     sendError(res, "forbidden", "Only the reservation creator or trip owner/co-host can record compensation");
@@ -772,3 +807,116 @@ router.post("/trips/:tripId/reservations/:id/compensation", asyncHandler(async (
 }));
 
 export default router;
+
+/** The exact times of a booking, stored with its calendar review, which goes by the stored ones. The version this makes, or why not. */
+async function storeMoments(ctx: { sc: any; userId: string; trip: any }, id: string, version: number, times: { starts_at: string; ends_at: string }): Promise<number | "forbidden" | "conflict" | "degraded_unavailable"> {
+  const {data:now,error:unread}=await ctx.sc.rpc('trip_reservation_calendar_review',{actor:ctx.userId,target:ctx.trip.id,item:id,p:{}}); // it only reads: may this person review it?
+  if(unread || !now)return 'degraded_unavailable';
+  if(now.error)return now.error==='forbidden'?'forbidden':'conflict';
+  const {data,error}=await ctx.sc.from('trip_reservations').update({starts_at:times.starts_at, ends_at:times.ends_at, updated_at:new Date().toISOString()})
+    .eq('id',id).eq('trip_id',ctx.trip.id).eq('user_id',ctx.userId).eq('status','confirmed').eq('version',version).select('version').maybeSingle();
+  return error?'degraded_unavailable':data?Number(data.version):'conflict';
+}
+
+/**
+ * The same confirmation where only layovers that are not in this person's way keep the plan out (census-trips TR425).
+ * trip_confirm_reviewed_reservation sends the command of the plan itself and cannot be told to go past one. So the plan
+ * goes first, by a command that can, and then the function is asked again: it finds the plan as it was reviewed, sends
+ * nothing more, and confirms the booking.
+ *
+ * In this order nothing is confirmed without its plan, and the booking keeps the version that the person reviewed until
+ * all is done. So when a step fails, the same form can be sent again. If the booking was changed or called off in that
+ * moment, the plan is taken back.
+ *
+ * Null: the refusal stands, and nothing was written.
+ */
+async function confirmPastLayovers(
+  { sc, planClient, userId, trip, log }: { sc: any; planClient: any; userId: string; trip: any; log: any }, booking: any,
+  reviewed: { version: number; title: string; type: string; startsAt: string | null; endsAt: string | null },
+  expectedTripVersion: number | null, confirm: () => PromiseLike<{ data: any; error: any }>,
+): Promise<{ data: any; error: any } | null> {
+  if (booking.status === "cancelled" || Number(booking.version) !== reviewed.version || !reviewed.startsAt) return null;
+  const { data: linked, error } = await sc.from("trip_plan_items").select("id, version, status, category, day_date, starts_at, ends_at")
+    .eq("trip_id", trip.id).eq("source_type", "manual").eq("source_id", booking.id).is("removed_at", null).maybeSingle();
+  if (error) return null;
+  // As the function stores them. It would send one more command for any difference, and that would be refused again.
+  const plan = {
+    category: PLAN_CATEGORY_MAP[reviewed.type] ?? "other", day_date: localDayString(trip.timezone || "UTC", new Date(reviewed.startsAt)),
+    starts_at: reviewed.startsAt, ends_at: reviewed.endsAt,
+  };
+  const [{ plan_time: time }] = await withBookingTimes(sc, trip.id, [{ ...booking, type: reviewed.type, starts_at: reviewed.startsAt, ends_at: reviewed.endsAt }]);
+  if (!(await onlyLayoversInTheWay(sc, trip.id, userId, { id: linked?.id, ...plan }, time))) return null;
+
+  const send = (type: "ADD_PLAN" | "MOVE_PLAN" | "REMOVE_PLAN", payload: Record<string, unknown>, expected: number | null) => executeTripCommand(planClient, {
+    commandId: randomUUID(), tripId: trip.id, actorUserId: userId, expectedTripVersion: expected, idempotencyKey: randomUUID(), type, payload,
+  });
+  const placed = linked
+    ? await send("MOVE_PLAN", { item_id: linked.id, expected_plan_version: linked.version, patch: plan }, expectedTripVersion)
+    : await send("ADD_PLAN", {
+      title: reviewed.title, status: "confirmed", source_type: "manual", source_id: booking.id, ...plan, location_name: booking.location_name ?? null,
+      location_is_private: false, sort_order: 0, lock_type: "fixed", visibility: "members",
+    }, expectedTripVersion);
+  if (!placed.ok) return placed.reason === "TRIP_KERNEL_UNAVAILABLE" ? { data: null, error: placed } : null; // unavailable: whether it was written the next try finds out
+
+  const answer = await confirm();
+  if (!answer.data?.error) return answer;
+  const { status, category, day_date, starts_at, ends_at } = linked ?? {};
+  const back = linked
+    ? await send("MOVE_PLAN", { item_id: linked.id, expected_plan_version: placed.result.version, override_conflicts: true, patch: { status, category, day_date, starts_at, ends_at } }, null)
+    : await send("REMOVE_PLAN", { item_id: placed.result.id }, null);
+  if (!back.ok) log.error({ reservationId: booking.id, reason: back.reason }, "the booking changed while it was confirmed, and its plan could not be taken back");
+  return answer;
+}
+
+/**
+ * Somebody else's booking, confirmed into the plan: is its item on the plan already, and a private one that is not theirs
+ * to change (privateItemEditRefusal)? One's own booking keeps its item in step, whoever made that private. True when it
+ * was refused, and answered: before anything is written, so that the booking is not confirmed without its plan.
+ */
+async function refuseLinkedPrivatePlan(res: any, sc: any, booking: { id: string; trip_id: string; user_id: string }, userId: string): Promise<boolean> {
+  if (booking.user_id === userId) return false;
+  const { data: linked, error } = await sc.from("trip_plan_items").select("id")
+    .eq("trip_id", booking.trip_id).eq("source_type", "manual").eq("source_id", booking.id).is("removed_at", null).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "Could not verify the linked plan. Please retry."); return true; }
+  return linked !== null && refusePrivateItemChange(res, sc, { tripId: booking.trip_id, itemId: linked.id, userId }, ["starts_at", "ends_at", "status"]);
+}
+import { refusePrivateItemChange } from "../server/trips/privateAnchorShares.js";
+
+/** The booking, if somebody else has just given it this same answer; null when it got another one. */
+async function alreadyInState(sc: any, id: string, status: "confirmed" | "dismissed"): Promise<{ data: any; error: any }> {
+  return sc.from("trip_reservations").select("*").eq("id", id).eq("status", status).maybeSingle();
+}
+
+/** The plan item of a booking whose insert met another one (`code` 23505): the same confirmation, sent twice, has put it there. */
+async function placedMeanwhile(sc: any, tripId: string, bookingId: string, code: string | undefined): Promise<any> {
+  if (code !== "23505") return null;
+  const { data } = await sc.from("trip_plan_items").select("id, version, starts_at, ends_at, category, notes").eq("trip_id", tripId).eq("source_type", "manual").eq("source_id", bookingId).is("removed_at", null).maybeSingle();
+  return data ?? null;
+}
+
+/**
+ * The same review of a booking, sent once more: is it exactly what this review has made of it, and nothing since? Then it
+ * is answered as the first time, and nothing is written. The version tells: the review moves it by one, or by two where
+ * the text of the booking was stored first (reviewAsWritten). `false`: it is not, or that could not be read.
+ */
+async function confirmedAsReviewed(res: any, sc: any, { userId, trip, addToPlan }: { userId: string; trip: any; addToPlan: boolean }, id: string,
+  sent: { version: number; title: string; type: string; startsAt: string | null; endsAt: string | null; written?: string[]; exact?: string[] } | undefined): Promise<boolean> {
+  if (!sent) return false;
+  const { data: booking } = await sc.from("trip_reservations").select("*").eq("id", id).eq("trip_id", trip.id).eq("status", "confirmed").maybeSingle();
+  if (!booking) return false;
+  const kept = booking.extraction?.kept?.from === sent.version ? booking.extraction.kept : null, list = (fields?: string[]) => [...(fields ?? [])].sort().join();
+  const same = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Date.parse(a) === Date.parse(b));
+  if (![sent.version + 1, ...(kept ? [Number(kept.at) + 1] : [])].includes(Number(booking.version))) return false;
+  if ((kept?.written ?? "") !== list(sent.written) || (kept?.exact ?? "") !== list(sent.exact)) return false;
+  if (booking.title !== sent.title || booking.type !== sent.type || !same(booking.starts_at, sent.startsAt) || !same(booking.ends_at, sent.endsAt)) return false;
+  let planItem = null;
+  if (addToPlan) {
+    ({ data: planItem } = await sc.from("trip_plan_items").select("*").eq("trip_id", trip.id).eq("source_type", "manual").eq("source_id", id).is("removed_at", null).maybeSingle());
+    if (!planItem || ["cancelled", "skipped"].includes(planItem.status) || !same(planItem.starts_at, booking.starts_at) || !same(planItem.ends_at, endForPlan(booking, planItem.notes ?? null).ends_at)) return false;
+  }
+  const tripVersion = await readTripVersion(sc, trip.id);
+  if (tripVersion !== null) setTripVersionHeader(res, tripVersion);
+  res.json({ reservation: bookingAnswer(userId, booking), planItem, ...(tripVersion !== null && { tripVersion }) });
+  return true;
+}
+import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js";

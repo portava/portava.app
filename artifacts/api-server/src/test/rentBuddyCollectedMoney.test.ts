@@ -485,7 +485,8 @@ function dashboardClient(bookings: any[], rpc: ((fn: string, args: any) => any) 
   return {
     auth: { getUser: () => Promise.resolve({ data: { user: null }, error: null }) },
     rpc: async (fn: string, args: any) =>
-      rpc ? rpc(fn, args) : { data: null, error: { message: "Could not find the function public." + fn } },
+      fn === "payment_party_ledger" ? { data: { has_party: false, accounts: [], entries: [], next_cursor: null }, error: null } // nobody has paid in app
+        : rpc ? rpc(fn, args) : { data: null, error: { message: "Could not find the function public." + fn } },
     from(table: string) {
       switch (table) {
         case "feature_flags":

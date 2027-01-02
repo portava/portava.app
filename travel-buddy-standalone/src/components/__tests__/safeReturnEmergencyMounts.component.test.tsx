@@ -38,16 +38,22 @@ import { render, act, waitFor, fireEvent, cleanup, screen } from '@testing-libra
 import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
 import { MissedCheckinPrompt } from '../safeReturn/MissedCheckinPrompt.tsx';
 import { getTripEssentials } from '../../services/countryEssentials.ts';
-import { getSessionContacts } from '../../services/safeReturn.ts';
+import { getSessionContacts, confirmSafe, extendTimer } from '../../services/safeReturn.ts';
 
 const mockPush = jest.fn();
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+
 jest.mock('expo-router', () => ({
+  useFocusEffect: (fn:()=>void) => require('react').useEffect(fn,[fn]),
   ...jest.requireActual('expo-router'),
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
 }));
 
 jest.mock('../../services/safeReturn', () => ({
   ...jest.requireActual('../../services/safeReturn'),
+  getSenderShares: jest.fn(async () => ({ shares:[], next:null })),
   getSessionContacts: jest.fn(),
   startLiveShare: jest.fn(),
   confirmSafe: jest.fn(),
@@ -87,11 +93,15 @@ const JP = [{
 let alertSpy: jest.SpyInstance;
 let openSpy: jest.SpyInstance;
 beforeEach(() => {
+  setDiscoveryViewerFromSession('owner');
+  seedObservedOwnerSession('owner','session');
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   openSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
   mockTrip.mockResolvedValue(JP);
 });
 afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
   alertSpy.mockRestore();
   openSpy.mockRestore();
   cleanup();
@@ -106,10 +116,13 @@ describe('ActiveSafeReturnCard → EmergencyHelpSheet', () => {
   it("hands the sheet the session's trip: Japan's numbers, not 112", async () => {
     await act(async () => { render(<ActiveSafeReturnCard session={session() as never} />); });
     await press(screen.getByTestId('safe-return-emergency'));
-    await waitFor(() => expect(screen.getByText('Call 110 — police')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Call 110 police')).toBeTruthy());
     expect(mockTrip).toHaveBeenCalledWith('trip-jp');
-    await press(screen.getByText('Call 119 — ambulance, fire'));
+    await press(screen.getByText('Call 119 ambulance, fire'));
     expect(openSpy.mock.calls.map((c) => String(c[0]))).toEqual(['tel:119']);
+    await press(screen.getByRole('button',{name:'Close Emergency Help'}));
+    expect(screen.queryByText('Call 110 police')).toBeNull();
+    expect(screen.getByRole('button',{name:'Emergency help'})).toBeTruthy();
   });
 
   it('hands it the share and message handlers it already has; host and crew stay hidden', async () => {
@@ -120,9 +133,11 @@ describe('ActiveSafeReturnCard → EmergencyHelpSheet', () => {
     expect(screen.queryByText('Contact trip host')).toBeNull();
     expect(screen.queryByText('Contact trip crew')).toBeNull();
     await press(screen.getByText('Share your location'));
-    await waitFor(() => expect(mockContacts).toHaveBeenCalledWith('sess-1'));
+    await waitFor(() => expect(mockContacts).toHaveBeenCalledWith('sess-1', expect.objectContaining({ owner:expect.objectContaining({ownerId:'owner'}), isCurrent:expect.any(Function) })));
     await press(screen.getByText('Message Trusted Circle'));
-    expect(mockPush).toHaveBeenCalledWith('/(tabs)/messages');
+    expect(screen.queryByText('Message Trusted Circle')).toBeNull();
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/(tabs)/messages'));
+    expect(mockPush).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -134,7 +149,7 @@ describe('MissedCheckinPrompt', () => {
     expect(screen.queryByText('Alert my Trusted Circle')).toBeNull();
     expect(screen.queryByText('Share my approximate location')).toBeNull();
     await press(screen.getByText('Emergency Help'));
-    await waitFor(() => expect(screen.getByText('Call 110 — police')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Call 110 police')).toBeTruthy());
     expect(mockTrip).toHaveBeenCalledWith('trip-jp');
     expect(screen.queryByText('Share your location')).toBeNull();
   });
@@ -153,4 +168,36 @@ describe('MissedCheckinPrompt', () => {
     await press(screen.getByText('Share your location'));
     expect(onShareLocation).toHaveBeenCalledTimes(2);
   });
+});
+
+it('keeps the prompt open after an unconfirmed extension and accepts a later confirmation', async () => {
+  const dismiss = jest.fn();
+  const safe = jest.fn();
+  (extendTimer as jest.Mock).mockResolvedValueOnce({ok:false});
+  (confirmSafe as jest.Mock).mockResolvedValueOnce({ok:true, session:session({status:'safe'})});
+  await render(<MissedCheckinPrompt visible session={session({status:'missed'}) as never} onDismiss={dismiss} onSafe={safe} />);
+  await press(screen.getByLabelText('Extend 15 minutes'));
+  expect(alertSpy).toHaveBeenCalledWith('Timer update not confirmed', expect.stringContaining('may still be alerted'));
+  expect(dismiss).not.toHaveBeenCalled();
+  await press(screen.getByLabelText("I'm Safe"));
+  expect(safe).toHaveBeenCalledTimes(1);
+  expect(dismiss).toHaveBeenCalledTimes(1);
+});
+
+it('tells the page of a late success after dismissal, and blocks competing timer actions', async () => {
+  const dismiss = jest.fn();
+  const safe = jest.fn();
+  let finish!: (value: unknown) => void;
+  (confirmSafe as jest.Mock).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const props = {session:session({status:'missed'}) as never, onDismiss:dismiss, onSafe:safe};
+  const view = await render(<MissedCheckinPrompt visible {...props} />);
+  const confirm = screen.getByLabelText("I'm Safe");
+  const extend = screen.getByLabelText('Extend 15 minutes');
+  await act(async () => { void fireEvent.press(confirm); void fireEvent.press(extend); });
+  expect(confirmSafe).toHaveBeenCalledTimes(1);
+  expect(extendTimer).not.toHaveBeenCalled();
+  await view.rerender(<MissedCheckinPrompt visible={false} {...props} />);
+  await act(async () => { finish({ok:true, session:session({status:'safe'})}); });
+  expect(dismiss).not.toHaveBeenCalled();
+  expect(safe.mock.calls).toEqual([['sess-1']]);
 });

@@ -5,7 +5,7 @@
  * accessibilityLabel containing "photo". A future refactor that adds
  * accessibilityLabel="photo" to the Image element would be caught here.
  *
- * Also confirms the Image element carries the expected "<name> — <rarity> stamp"
+ * Also confirms the Image element carries the expected "<name>, <rarity> stamp"
  * label so screen readers can announce the artwork meaningfully.
  *
  * Uses react-test-renderer for prop inspection (RNTL v14 dropped
@@ -92,7 +92,7 @@ const SHOWCASE_ITEM: ShowcaseStamp = {
   userStampId: 'us-001',
   rank: 1,
   earnedAt: '2024-06-01T00:00:00Z',
-  city: 'Kyoto',
+  city: null, // Non-localized award keeps its catalog image.
   country: 'Japan',
   titleOverride: null,
   definition: {
@@ -135,16 +135,16 @@ describe('StampShowcaseRow — no "photo" label on AI artwork images', () => {
     }
   });
 
-  it('Image element carries a "<name> — <rarity> stamp" accessibilityLabel', () => {
+  it('Image element carries a "<name>, <rarity> stamp" accessibilityLabel', () => {
     const tr = create(
       <StampShowcaseRow items={[SHOWCASE_ITEM]} onPress={jest.fn()} />,
     );
     const images = findArtworkImages(tr.root);
     expect(images.length).toBeGreaterThanOrEqual(1);
     for (const img of images) {
-      // Expected: "Kyoto Visit — common stamp"
+      // Expected: "Kyoto Visit, common stamp"
       expect(typeof img.props.accessibilityLabel).toBe('string');
-      expect(img.props.accessibilityLabel).toMatch(/— \w+ stamp$/);
+      expect(img.props.accessibilityLabel).toMatch(/, \w+ stamp$/);
       expect(img.props.accessibilityLabel.toLowerCase()).not.toContain('photo');
     }
   });

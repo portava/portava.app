@@ -13,6 +13,7 @@
  * Run: node --import tsx/esm --test src/test/compass-ux.test.ts
  */
 
+import { makeChoicesDb } from "./helpers/choicesDb.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -195,6 +196,13 @@ describe("CompassExplanationEngine", () => {
     assert.match(result, /variety/i);
   });
 
+  it("resolveExplanation: nothing says of every Buddy that they are verified", async () => {
+    // The section holds every active Buddy of the city, verified or not (CompassItemHydrator fetchBuddies).
+    const result = await resolveExplanation("rent_a_buddy:buddy", null, null);
+    assert.match(result, /buddy/i);
+    assert.doesNotMatch(result, /verified|vetted|screened|trusted|checked/i);
+  });
+
   it("resolveExplanation: section-level default for tonight", async () => {
     const result = await resolveExplanation("tonight:event", null, null);
     assert.match(result, /tonight/i);
@@ -317,32 +325,13 @@ describe("CompassFeedbackEngine", () => {
     assert.equal(result.updated, false);
   });
 
-  it("processFeedback: hide_category decreases category weight", async () => {
-    const tableData: Record<string, Record<string, unknown>[]> = {
-      compass_user_preferences: [
-        { user_id: "user-1", category_weights: { nightlife: 2 } },
-      ],
-      compass_cache_invalidations: [],
-      compass_feed_cache: [],
-      compass_feedback_events: [],
-    };
-    const { db, calls } = makeFakeDb(tableData);
-
-    const result = await processFeedback(db, "user-1", {
-      recommendationId: "rec-abc",
-      action:    "hide_category",
-      itemType:  "event",
-      category:  "nightlife",
-    });
-
+  it("processFeedback: hide_category hides the category and lowers no weight, so that unhiding restores all", async () => {
+    const db = makeChoicesDb({ compass_user_preferences: [{ user_id: "user-1", category_weights: { nightlife: 2 }, hidden_categories: ["beach"] }] });
+    const result = await processFeedback(db as any, "user-1", { recommendationId: "rec-abc", action: "hide_category", itemType: "event", category: "Nightlife" });
     assert.equal(result.updated, true);
-    const upsert = calls.find(
-      (c) => c.table === "compass_user_preferences" && c.method === "upsert",
-    );
-    assert.ok(upsert, "Expected upsert on compass_user_preferences");
-    const weights = (upsert!.args as any).category_weights as Record<string, number>;
-    // nightlife was 2; hide_category applies −4 → max(−10, 2−4) = −2
-    assert.equal(weights["nightlife"], -2);
+    const row = db.tables.compass_user_preferences![0]!;
+    assert.deepEqual(row.hidden_categories, ["beach", "nightlife"]);
+    assert.deepEqual(row.category_weights, { nightlife: 2 });
   });
 
   it("processFeedback: show_more increases item type weight", async () => {
@@ -369,28 +358,9 @@ describe("CompassFeedbackEngine", () => {
   });
 
   it("processFeedback: mute_hashtag adds slug to muted_hashtags", async () => {
-    const tableData: Record<string, Record<string, unknown>[]> = {
-      compass_user_preferences: [{ user_id: "user-2", muted_hashtags: ["oldslug"] }],
-      compass_cache_invalidations: [],
-      compass_feed_cache: [],
-      compass_feedback_events: [],
-    };
-    const { db, calls } = makeFakeDb(tableData);
-
-    await processFeedback(db, "user-2", {
-      recommendationId: "rec-y",
-      action:   "mute_hashtag",
-      itemType: "post",
-      hashtag:  "newslug",
-    });
-
-    const upsert = calls.find(
-      (c) => c.table === "compass_user_preferences" && c.method === "upsert",
-    );
-    assert.ok(upsert);
-    const slugs = (upsert!.args as any).muted_hashtags as string[];
-    assert.ok(slugs.includes("oldslug"), "Old slug preserved");
-    assert.ok(slugs.includes("newslug"), "New slug added");
+    const db = makeChoicesDb({ compass_user_preferences: [{ user_id: "user-2", muted_hashtags: ["oldslug"] }] });
+    await processFeedback(db as any, "user-2", { recommendationId: "rec-y", action: "mute_hashtag", itemType: "post", hashtag: "newslug" });
+    assert.deepEqual(db.tables.compass_user_preferences![0]!.muted_hashtags, ["oldslug", "newslug"]);
   });
 
   it("processFeedback: not_interested adds itemId to ignored_item_ids", async () => {
@@ -445,26 +415,9 @@ describe("CompassFeedbackEngine", () => {
   });
 
   it("processFeedback: no_alcohol adds 'alcohol' to exclude_budget_styles", async () => {
-    const tableData: Record<string, Record<string, unknown>[]> = {
-      compass_user_preferences:    [{ user_id: "user-5", exclude_budget_styles: [] }],
-      compass_cache_invalidations: [],
-      compass_feed_cache:          [],
-      compass_feedback_events:     [],
-    };
-    const { db, calls } = makeFakeDb(tableData);
-
-    await processFeedback(db, "user-5", {
-      recommendationId: "rec-z",
-      action:   "no_alcohol",
-      itemType: "event",
-    });
-
-    const upsert = calls.find(
-      (c) => c.table === "compass_user_preferences" && c.method === "upsert",
-    );
-    assert.ok(upsert);
-    const styles = (upsert!.args as any).exclude_budget_styles as string[];
-    assert.ok(styles.includes("alcohol"));
+    const db = makeChoicesDb({ compass_user_preferences: [{ user_id: "user-5", exclude_budget_styles: ["luxury"] }] });
+    await processFeedback(db as any, "user-5", { recommendationId: "rec-z", action: "no_alcohol", itemType: "event" });
+    assert.deepEqual(db.tables.compass_user_preferences![0]!.exclude_budget_styles, ["luxury", "alcohol"]);
   });
 
   it("processFeedback: verified_users_only sets min_trust_level", async () => {
@@ -566,6 +519,10 @@ describe("CompassNotificationEngine", () => {
 
   it("isQuietHours: same-day window outside → false (21:00)", () => {
     assert.equal(isQuietHours("08:00", "20:00", 21 * 60), false);
+  });
+
+  it("isQuietHours: the same time twice → the whole day, as for a push", () => {
+    for (const now of [0, 12 * 60, 22 * 60 - 1, 22 * 60, 23 * 60 + 59]) assert.equal(isQuietHours("22:00", "22:00", now), true, String(now));
   });
 
   it("isQuietHours: invalid format → false (no crash)", () => {
@@ -812,7 +769,7 @@ describe("CompassNotificationEngine", () => {
   it("evaluateNotification: recommendation (level 8) suppressed for muted category", async () => {
     const tableData: Record<string, Record<string, unknown>[]> = {
       compass_user_preferences: [
-        { user_id: "u6", muted_topics: [], exclude_budget_styles: ["nightlife"], compass_enabled: true },
+        { user_id: "u6", muted_topics: [], category_weights: { nightlife: -1 }, compass_enabled: true },
       ],
       compass_notification_decisions: [],
       feature_flags: [],
@@ -829,7 +786,7 @@ describe("CompassNotificationEngine", () => {
     // is not in the user's muted list — only "nightlife" is muted.
     const tableData: Record<string, Record<string, unknown>[]> = {
       compass_user_preferences: [
-        { user_id: "u7", muted_topics: [], exclude_budget_styles: ["nightlife"], compass_enabled: true },
+        { user_id: "u7", muted_topics: [], category_weights: { nightlife: -1 }, compass_enabled: true },
       ],
       compass_notification_decisions: [],
       feature_flags: [],
@@ -845,7 +802,7 @@ describe("CompassNotificationEngine", () => {
     // A user who has muted "nightlife" should not receive a nightlife booking push.
     const tableData: Record<string, Record<string, unknown>[]> = {
       compass_user_preferences: [
-        { user_id: "u7b", muted_topics: [], exclude_budget_styles: ["nightlife"], compass_enabled: true },
+        { user_id: "u7b", muted_topics: [], category_weights: { nightlife: -1 }, compass_enabled: true },
       ],
       compass_notification_decisions: [],
       feature_flags: [],
@@ -859,7 +816,7 @@ describe("CompassNotificationEngine", () => {
   it("evaluateNotification: nightlife suppressed for no_clubs user", async () => {
     const tableData: Record<string, Record<string, unknown>[]> = {
       compass_user_preferences: [
-        { user_id: "u8", muted_topics: [], exclude_budget_styles: ["no_clubs"], compass_enabled: true },
+        { user_id: "u8", muted_topics: [], exclude_budget_styles: ["clubs"], compass_enabled: true },
       ],
       compass_notification_decisions: [],
       feature_flags: [],
@@ -1095,7 +1052,7 @@ describe("CompassAbuseDefenseEngine", () => {
       bookings.push({
         id:          `loop-bk-${i}`,
         traveler_id: "user-T",
-        buddy_id:    "user-B",
+        buddy_id:    "page-of-B",
         status:      "completed",
         created_at:  since,
       });
@@ -1103,6 +1060,7 @@ describe("CompassAbuseDefenseEngine", () => {
     }
     const tableData = emptyTables({
       rent_buddy_bookings: bookings,
+      rent_buddy_profiles: [{ id: "page-of-B", user_id: "user-B" }],
       rent_buddy_reviews:  loopReviews,
     });
     const { db } = makeFakeDb(tableData);
@@ -1116,6 +1074,12 @@ describe("CompassAbuseDefenseEngine", () => {
       (loopFlag!["evidence"] as any)["all_five_star"] === true,
       "Expected all_five_star=true in evidence",
     );
+    assert.deepEqual(loopFlag!["involved_users"], ["user-T", "user-B"], "two people, not a person and the number of a page");
+    for (const who of ["user-T", "user-B"]) { // a scan of one person finds the bookings of both sides
+      tableData["compass_abuse_flags"] = [];
+      await runScan(db, who);
+      assert.equal(tableData["compass_abuse_flags"].filter((f) => f["pattern_type"] === "booking_loop").length, 1, who);
+    }
   });
 
   it("runScan: refund abuse (4 cancellations in 30 days) → refund_abuse flag", async () => {
@@ -1440,6 +1404,7 @@ function emptyTables(
   return {
     rent_buddy_reviews:           [],
     rent_buddy_bookings:          [],
+    rent_buddy_profiles:          [],
     hashtag_usage:                [],
     passport_stamps:              [],
     compass_abuse_flags:          [],
@@ -1462,9 +1427,9 @@ function emptyTables(
 // ── CompassAbuseDefenseEngine — catch-up after a suspended process ────────────
 //
 // The scheduler runs hourly on Replit autoscale, which suspends the container
-// after fifteen idle minutes. Three detectors scanned windows no wider than
-// that gap (geotag_farming ONE HOUR on a one-hour timer, hashtag_spam and
-// available_now_abuse 24 h), so abuse committed inside a tick that never
+// after fifteen idle minutes. Two detectors scanned windows no wider than
+// that gap (geotag_farming ONE HOUR on a one-hour timer, hashtag_spam
+// 24 h), so abuse committed inside a tick that never
 // happened was outside every later window and was evaluated by NO scan, ever:
 // no flag, no reach reduction, no compass_suspension_requests row, and no
 // trace that anything had been skipped.
@@ -1482,7 +1447,6 @@ import { COMMIT_LAG_MS } from "../lib/schedulerWatermark.js";
 const WM_HOUR  = 60 * 60 * 1_000;
 const JOB_GEO   = "compass_abuse_geotag_farming";
 const JOB_HASH  = "compass_abuse_hashtag_spam";
-const JOB_AVAIL = "compass_abuse_available_now_abuse";
 
 /** An ISO timestamp this many hours before WM_NOW. */
 function wmAgo(hours: number): string {
@@ -1630,26 +1594,20 @@ function gapAbuseFixtures(): Record<string, Record<string, unknown>[]> {
     usage.push({ hashtag_id: "tag-spam", source_id: `spam-post-${i}`, source_type: "post", created_at: wmAgo(40 - i * 0.1) });
     posts.push({ id: `spam-post-${i}`, author_id: "spammer-1" });
   }
-  const toggles: Record<string, unknown>[] = [];
-  for (let i = 0; i < 21; i++) {                       // 21 > AVAILABLE_TOGGLE_MIN, within ~1 h
-    toggles.push({ user_id: "toggler-1", event_type: "availability_toggle", created_at: wmAgo(45 - i * 0.05) });
-  }
   return emptyTables({
     passport_stamps:            stamps,
     hashtag_usage:              usage,
     posts,
-    compass_active_user_events: toggles,
   });
 }
 
 describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not never", () => {
-  it("54-hour gap: abuse inside the gap IS scanned, and all three watermarks advance to `through`", async () => {
+  it("54-hour gap: abuse inside the gap IS scanned, and both watermarks advance to `through`", async () => {
     const tables = gapAbuseFixtures();
     const { db, windows } = makeWindowDb({ tables });
     const { ports, commits, store } = makeWatermarkPorts({
       [JOB_GEO]:   new Date(WM_NOW.getTime() - 54 * WM_HOUR),
       [JOB_HASH]:  new Date(WM_NOW.getTime() - 54 * WM_HOUR),
-      [JOB_AVAIL]: new Date(WM_NOW.getTime() - 54 * WM_HOUR),
     });
 
     const result = await runScan(db, null, { now: WM_NOW, watermarks: ports });
@@ -1657,26 +1615,25 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     // The windows actually sent to the database resume from the watermark.
     assert.equal(sincesFor(windows, "passport_stamps")[0], wmAgo(54), "geotag_farming must resume from its watermark, not from now-1h");
     assert.equal(sincesFor(windows, "hashtag_usage")[0], wmAgo(54));
-    assert.equal(sincesFor(windows, "compass_active_user_events")[0], wmAgo(54));
 
     // And the abuse in the gap is evaluated — the state that was missing.
     const flags = tables["compass_abuse_flags"] ?? [];
     const kinds = flags.map((f) => f["pattern_type"]).sort();
-    assert.deepEqual(kinds, ["available_now_abuse", "geotag_farming", "hashtag_spam"], `got ${JSON.stringify(kinds)}`);
+    assert.deepEqual(kinds, ["geotag_farming", "hashtag_spam"], `got ${JSON.stringify(kinds)}`);
     const geo = flags.find((f) => f["pattern_type"] === "geotag_farming")!;
     assert.deepEqual(geo["involved_users"], ["farmer-1"]);
     assert.equal((geo["evidence"] as any).stamp_count, 16, "the peak hour inside the gap, not the 54-hour total");
     assert.equal((geo["evidence"] as any).catchup_scan, true);
     assert.equal(result.status, "ok");
-    assert.equal(result.flagsWritten, 3);
+    assert.equal(result.flagsWritten, 2);
     assert.deepEqual(result.watermarkFailures, []);
 
     // Reach reduction really happened for the gap abuse (geotag is `high`).
     const cooldowns = (tables["compass_visibility_cooldowns"] ?? []).map((c) => c["author_id"]);
     assert.ok(cooldowns.includes("farmer-1"), `expected a reach reduction for farmer-1; got ${JSON.stringify(cooldowns)}`);
 
-    // All three advanced, to the pass's `through` and not to a fresh clock.
-    assert.deepEqual(commits.map((c) => c.job).sort(), [JOB_AVAIL, JOB_GEO, JOB_HASH]);
+    // Both advanced, to the pass's `through` and not to a fresh clock.
+    assert.deepEqual(commits.map((c) => c.job).sort(), [JOB_GEO, JOB_HASH]);
     // `through` trails the pass's clock by the shared COMMIT_LAG_MS, so a row
     // written during the pass — or inside any skew between this container's
     // clock and the database's — is re-read next pass rather than declared
@@ -1697,23 +1654,21 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
       {
         [JOB_GEO]:   new Date(WM_NOW.getTime() - 54 * WM_HOUR),
         [JOB_HASH]:  new Date(WM_NOW.getTime() - 54 * WM_HOUR),
-        [JOB_AVAIL]: new Date(WM_NOW.getTime() - 54 * WM_HOUR),
       },
-      { failRead: new Set([JOB_GEO, JOB_HASH, JOB_AVAIL]) },
+      { failRead: new Set([JOB_GEO, JOB_HASH]) },
     );
 
     const result = await runScan(db, null, { now: WM_NOW, watermarks: ports });
 
     assert.equal(sincesFor(windows, "passport_stamps")[0], wmAgo(1), "an unreadable watermark must leave the 1-hour lookback alone");
     assert.equal(sincesFor(windows, "hashtag_usage")[0], wmAgo(24));
-    assert.equal(sincesFor(windows, "compass_active_user_events")[0], wmAgo(24));
     assert.deepEqual(commits, [], "nothing may be advanced on a watermark this process could not read");
     assert.deepEqual(tables["compass_abuse_flags"], [], "the gap abuse is outside the calibrated windows — unchanged old behaviour");
     assert.equal(result.flagsWritten, 0);
     // Said out loud: the detectors measured their own windows (status ok), but
     // the missed time was not recovered on this pass.
     assert.equal(result.status, "ok");
-    assert.equal(result.watermarkFailures.length, 3);
+    assert.equal(result.watermarkFailures.length, 2);
     assert.deepEqual([...new Set(result.watermarkFailures.map((f) => f.phase))], ["read"]);
   });
 
@@ -1724,13 +1679,12 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     const tables = emptyTables({ passport_stamps: stamps });
     const { db, windows } = makeWindowDb({ tables });
     const stale = new Date(WM_NOW.getTime() - 30 * 24 * WM_HOUR); // a month-old watermark
-    const { ports } = makeWatermarkPorts({ [JOB_GEO]: stale, [JOB_HASH]: stale, [JOB_AVAIL]: stale });
+    const { ports } = makeWatermarkPorts({ [JOB_GEO]: stale, [JOB_HASH]: stale });
 
     await runScan(db, null, { now: WM_NOW, watermarks: ports });
 
     assert.equal(sincesFor(windows, "passport_stamps")[0], wmAgo(72),  "geotag catch-up is capped at 72 h");
     assert.equal(sincesFor(windows, "hashtag_usage")[0], wmAgo(168),   "hashtag_spam catch-up is capped at 7 days");
-    assert.equal(sincesFor(windows, "compass_active_user_events")[0], wmAgo(72));
 
     const flags  = tables["compass_abuse_flags"] ?? [];
     const farmed = flags.flatMap((f) => f["involved_users"] as string[]);
@@ -1748,7 +1702,6 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     const { ports, commits, store } = makeWatermarkPorts({
       [JOB_GEO]:   new Date(WM_NOW.getTime() - 54 * WM_HOUR),
       [JOB_HASH]:  new Date(WM_NOW.getTime() - 54 * WM_HOUR),
-      [JOB_AVAIL]: new Date(WM_NOW.getTime() - 54 * WM_HOUR),
     });
 
     const result = await runScan(db, null, { now: WM_NOW, watermarks: ports });
@@ -1757,7 +1710,7 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     assert.ok(result.failedDetectors.some((f) => f.detector === "geotag_farming"));
     assert.ok(!commits.some((c) => c.job === JOB_GEO), "an unread window must not be marked scanned");
     assert.equal(store.get(JOB_GEO)!.toISOString(), wmAgo(54), "the mark stays where it was, so the next pass re-covers it");
-    assert.deepEqual(commits.map((c) => c.job).sort(), [JOB_AVAIL, JOB_HASH], "the detectors that DID complete still advance");
+    assert.deepEqual(commits.map((c) => c.job).sort(), [JOB_HASH], "the detector that DID complete still advances");
   });
 
   it("a flag that could not be inserted does not advance the watermark either", async () => {
@@ -1770,7 +1723,6 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     const { ports, commits, store } = makeWatermarkPorts({
       [JOB_GEO]:   new Date(WM_NOW.getTime() - 54 * WM_HOUR),
       [JOB_HASH]:  new Date(WM_NOW.getTime() - 54 * WM_HOUR),
-      [JOB_AVAIL]: new Date(WM_NOW.getTime() - 54 * WM_HOUR),
     });
 
     const result = await runScan(db, null, { now: WM_NOW, watermarks: ports });
@@ -1778,7 +1730,7 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     assert.equal(result.flagsWritten, 0, "flagsWritten counts rows that landed, not handleFlag calls");
     assert.ok(!commits.some((c) => c.job === JOB_GEO), "the window whose flag was lost must be re-scanned");
     assert.equal(store.get(JOB_GEO)!.toISOString(), wmAgo(54));
-    assert.deepEqual(commits.map((c) => c.job).sort(), [JOB_AVAIL, JOB_HASH], "per-job isolation again: these two found nothing and completed");
+    assert.deepEqual(commits.map((c) => c.job).sort(), [JOB_HASH], "per-job isolation again: this one found nothing and completed");
   });
 
   it("a watermark NEWER than a detector's lookback never narrows its window", async () => {
@@ -1787,14 +1739,13 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     const fresh = new Date(WM_NOW.getTime() - 0.5 * WM_HOUR);
     const tables = emptyTables({});
     const { db, windows } = makeWindowDb({ tables });
-    const { ports, commits } = makeWatermarkPorts({ [JOB_GEO]: fresh, [JOB_HASH]: fresh, [JOB_AVAIL]: fresh });
+    const { ports, commits } = makeWatermarkPorts({ [JOB_GEO]: fresh, [JOB_HASH]: fresh });
 
     await runScan(db, null, { now: WM_NOW, watermarks: ports });
 
     assert.equal(sincesFor(windows, "hashtag_usage")[0], wmAgo(24), "the window is the UNION of the lookback and the missed time");
-    assert.equal(sincesFor(windows, "compass_active_user_events")[0], wmAgo(24));
     assert.equal(sincesFor(windows, "passport_stamps")[0], wmAgo(1), "geotag's own hour is still its floor");
-    assert.equal(commits.length, 3, "a steady-state pass still moves every mark forward");
+    assert.equal(commits.length, 2, "a steady-state pass still moves every mark forward");
   });
 
   it("the wide detectors keep their own windows and have no watermark at all", async () => {
@@ -1803,7 +1754,6 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     const { ports, reads, commits } = makeWatermarkPorts({
       [JOB_GEO]:   new Date(WM_NOW.getTime() - 54 * WM_HOUR),
       [JOB_HASH]:  new Date(WM_NOW.getTime() - 54 * WM_HOUR),
-      [JOB_AVAIL]: new Date(WM_NOW.getTime() - 54 * WM_HOUR),
     });
 
     await runScan(db, null, { now: WM_NOW, watermarks: ports });
@@ -1822,9 +1772,9 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     assert.deepEqual(lookbackHours(windows, "rent_buddy_bookings", anchor), [30 * 24]);
     // comment_pod 72 h.
     assert.deepEqual(lookbackHours(windows, "posts_comments", anchor), [72]);
-    // Only the three narrow detectors have keys; nothing else is read or moved.
-    assert.deepEqual(reads.sort(), [JOB_AVAIL, JOB_GEO, JOB_HASH]);
-    assert.deepEqual(commits.map((c) => c.job).sort(), [JOB_AVAIL, JOB_GEO, JOB_HASH]);
+    // Only the two narrow detectors have keys; nothing else is read or moved.
+    assert.deepEqual(reads.sort(), [JOB_GEO, JOB_HASH]);
+    assert.deepEqual(commits.map((c) => c.job).sort(), [JOB_GEO, JOB_HASH]);
   });
 
   it("a catch-up pass applies each threshold to its CALIBRATED window, not to the span total", async () => {
@@ -1842,7 +1792,6 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     const { ports } = makeWatermarkPorts({
       [JOB_GEO]:   new Date(WM_NOW.getTime() - 54 * WM_HOUR),
       [JOB_HASH]:  new Date(WM_NOW.getTime() - 54 * WM_HOUR),
-      [JOB_AVAIL]: new Date(WM_NOW.getTime() - 54 * WM_HOUR),
     });
 
     await runScan(db, null, { now: WM_NOW, watermarks: ports });
@@ -1861,35 +1810,18 @@ describe("CompassAbuseDefenseEngine — a suspended hour is scanned late, not ne
     );
   });
 
-  it("the exonerating bookings read follows the window the toggles were counted in", async () => {
-    // available_now_abuse's flag claims "no completed bookings in the 24 h they
-    // were toggling". Exonerating on a booking from a different day of the
-    // catch-up span would make this detector weaker than the timely scan it
-    // stands in for.
-    const toggles = (uid: string, at: number) =>
-      Array.from({ length: 21 }, (_, i) => ({ user_id: uid, event_type: "availability_toggle", created_at: wmAgo(at - i * 0.05) }));
-    const tables = emptyTables({
-      compass_active_user_events: [...toggles("busy-buddy", 45), ...toggles("idle-buddy", 45)],
-      rent_buddy_bookings: [
-        // Inside busy-buddy's peak 24 h → exonerated.
-        { id: "bk-in",  buddy_id: "busy-buddy", traveler_id: "t1", status: "completed", created_at: wmAgo(40) },
-        // Outside idle-buddy's peak 24 h → does not exonerate.
-        { id: "bk-out", buddy_id: "idle-buddy", traveler_id: "t2", status: "completed", created_at: wmAgo(2) },
-      ],
-    });
-    const { db } = makeWindowDb({ tables });
-    const { ports } = makeWatermarkPorts({
-      [JOB_GEO]:   new Date(WM_NOW.getTime() - 54 * WM_HOUR),
-      [JOB_HASH]:  new Date(WM_NOW.getTime() - 54 * WM_HOUR),
-      [JOB_AVAIL]: new Date(WM_NOW.getTime() - 54 * WM_HOUR),
-    });
+  it("no scan reports on switching availability on and off, which nothing records", async () => {
+    // A detector counted `availability_toggle` rows. Nothing writes them and the table refuses
+    // them, so it could find nothing and still counted as a scan that had looked. An outage of
+    // that table marked the whole pass as incomplete. A pass says only what was looked at.
+    const { db, windows } = makeWindowDb({ tables: emptyTables({}), failTables: new Set(["compass_active_user_events"]) });
+    const { ports, reads } = makeWatermarkPorts();
 
-    await runScan(db, null, { now: WM_NOW, watermarks: ports });
+    const result = await runScan(db, null, { now: WM_NOW, watermarks: ports });
 
-    const flagged = (tables["compass_abuse_flags"] ?? [])
-      .filter((f) => f["pattern_type"] === "available_now_abuse")
-      .flatMap((f) => f["involved_users"] as string[]);
-    assert.deepEqual(flagged, ["idle-buddy"], `expected only idle-buddy; got ${JSON.stringify(flagged)}`);
+    assert.deepEqual(sincesFor(windows, "compass_active_user_events"), []);
+    assert.equal(result.status, "ok", JSON.stringify(result.failedDetectors));
+    assert.deepEqual(reads.sort(), [JOB_GEO, JOB_HASH]);
   });
 
   it("an on-demand scoped scan neither reads nor advances a watermark", async () => {

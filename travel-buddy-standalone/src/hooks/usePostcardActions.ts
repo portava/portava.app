@@ -6,7 +6,7 @@
 import { useState, useCallback } from 'react';
 import type { PassportPostcard } from '../types/models.ts';
 import { updatePostcard, removePostcard, type PostcardPatch } from '../services/profile.ts';
-import { deletePost } from '../services/posts.ts';
+import { deletePost } from '../services/posts.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 export interface PostcardActionsState {
   busy: string | null; // postcard id currently being mutated
@@ -33,7 +33,7 @@ export function usePostcardActions(
       setBusy(null);
       if (!result.ok) {
         setPostcards(rollback);
-        setError(result.message ?? 'Action failed');
+        setError(errorCopy(result.message, 'Action failed'));
       }
     },
     [setPostcards],
@@ -95,11 +95,10 @@ export function usePostcardActions(
       id,
       (cards) => { prev = cards; return cards.filter((c) => c.id !== id); },
       async () => {
-        const [removeRes, deleteRes] = await Promise.all([
-          removePostcard(id),
-          deletePost(postId),
-        ]);
-        return { ok: removeRes.ok && deleteRes.ok, message: removeRes.message ?? deleteRes.message };
+        const deleted = await deletePost(postId);
+        if (!deleted.ok) return deleted; // the post is still there, and so is its card
+        const removed = await removePostcard(id);
+        return { ok: removed.ok || removed.errorKind === 'not_found', message: removed.message }; // the card can go with its post
       },
       () => prev,
     );

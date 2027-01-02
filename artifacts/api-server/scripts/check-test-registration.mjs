@@ -27,7 +27,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { requiredCiTestFiles, requiredLocalDatabaseTestFiles } from "./required-ci-test-registration.mjs";
+import {
+  requiredCiTestFiles,
+  requiredDatabaseTestFiles,
+  requiredLocalDatabaseTestFiles,
+} from "./required-ci-test-registration.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, "..");
@@ -48,6 +52,16 @@ const requiredCiRegistered = requiredCiTestFiles(
   pkg.scripts ?? {},
   readFileSync(path.resolve(pkgRoot, "../../.github/workflows/ci.yml"), "utf8"),
 );
+// Database-only files: the reviewed serial PostgreSQL runners (named DB suites
+// plus the multi-session race proofs) and the mandatory SQL job, which runs
+// every src/test/db/*.db.test.ts. Both contracts are enforced; each credits
+// only files its pinned runner really executes.
+for (const file of requiredDatabaseTestFiles(
+  pkg.scripts ?? {},
+  readFileSync(path.resolve(pkgRoot, "../../.github/workflows/ci.yml"), "utf8"),
+  readFileSync(path.join(__dirname, "local-db/run-tests.sh"), "utf8"),
+  readFileSync(path.join(__dirname, "local-db/run-race-tests.sh"), "utf8"),
+)) requiredCiRegistered.add(file);
 const sqlFiles = readdirSync(path.join(pkgRoot, "src/test/db")).filter(name => name.endsWith(".db.test.ts")).map(name => `src/test/db/${name}`);
 for (const file of requiredLocalDatabaseTestFiles(
   pkg.scripts ?? {}, readFileSync(path.resolve(pkgRoot, "../../.github/workflows/ci.yml"), "utf8"),

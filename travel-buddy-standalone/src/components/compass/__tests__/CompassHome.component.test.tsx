@@ -62,6 +62,16 @@ describe('CompassHome', () => {
     jest.clearAllMocks();
   });
 
+  it('its actions and cards are buttons with the name a person reads', async () => {
+    mockFetchCompassHome.mockResolvedValue({ ok: true, data: FULL_HOME });
+    await render(<CompassHome onAsk={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText('Best next move')).toBeTruthy());
+    for (const a of CORE_ACTIONS) expect(screen.getByRole('button', { name: a.label })).toBeTruthy();
+    for (const name of [
+      /^Best next move.*Rooftop DJ set/, /^Your circle.*@mika/, "Event Sunset run club", 'Event Vinyl night', /^Tomorrow's window.*Sunny tomorrow/,
+    ]) expect(screen.getByRole('button', { name })).toBeTruthy();
+  });
+
   it('renders all six core actions and prefills intents via onAsk', async () => {
     mockFetchCompassHome.mockResolvedValue({ ok: true, data: FULL_HOME });
     const onAsk = jest.fn();
@@ -111,6 +121,68 @@ describe('CompassHome', () => {
     expect(screen.queryByText("Tomorrow's window")).toBeNull();
     // Core actions remain available
     expect(screen.getByText('Surprise Me')).toBeTruthy();
+  });
+
+  describe('a page of which the server could not read a part', () => {
+    const NOTICE = 'Some suggestions couldn’t be loaded just now, so this list may be incomplete.';
+    const ok = { bestNextMove: 'ok', circleActivity: 'ok', startingSoon: 'ok', tonightVibe: 'ok', weatherWindow: 'ok' };
+    const open = async (data: object) => {
+      mockFetchCompassHome.mockResolvedValue({ ok: true, data });
+      await render(<CompassHome onAsk={jest.fn()} />);
+      await waitFor(() => expect(screen.getByText(/^Good evening/)).toBeTruthy());
+    };
+
+    it.each(['bestNextMove', 'circleActivity', 'startingSoon', 'tonightVibe'])('says so once: %s', async (section) => {
+      await open({ ...FULL_HOME, [section]: null, sources: { ...ok, [section]: 'unavailable' }, degraded: true });
+      expect(screen.getAllByText(NOTICE)).toHaveLength(1);
+    });
+
+    it('says so when nothing else is left to show', async () => {
+      await open({
+        compassEnabled: true, fallback: false, timeOfDay: 'evening', city: null, bestNextMove: null, circleActivity: null, startingSoon: null,
+        tonightVibe: null, weatherWindow: null, sources: { ...ok, bestNextMove: 'unavailable', startingSoon: 'unavailable' }, degraded: true,
+      });
+      expect(screen.getAllByText(NOTICE)).toHaveLength(1);
+    });
+
+    it('does not say it when all was read, when only the forecast is missing, or to an older server’s answer', async () => {
+      await open({ ...FULL_HOME, sources: ok, degraded: false });
+      expect(screen.queryByText(NOTICE)).toBeNull();
+      await open({ ...FULL_HOME, weatherWindow: null, sources: { ...ok, weatherWindow: 'unavailable' }, degraded: true });
+      expect(screen.queryByText(NOTICE)).toBeNull();
+      await open(FULL_HOME);
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    });
+  });
+
+  // A stock picture of strangers stood for a Buddy and behind the words of a post, and a picture made by a computer
+  // stood full size under the name of a place without a word about it.
+  describe('the ground of the best next move', () => {
+    const made = 'https://x.supabase.co/storage/v1/object/public/post-media/generated-visuals/place/p1/v1/hero.webp';
+    const open = async (move: object) => {
+      mockFetchCompassHome.mockResolvedValue({ ok: true, data: { ...FULL_HOME, bestNextMove: { ...FULL_HOME.bestNextMove, ...move } } });
+      await render(<CompassHome onAsk={jest.fn()} />);
+      await waitFor(() => expect(screen.getByText('Best next move')).toBeTruthy());
+    };
+
+    it.each([
+      ['a Buddy', { type: 'buddy', title: null, category: null }],
+      ['a traveler', { type: 'traveler', title: 'Mika' }],
+      ['a post', { type: 'post', title: 'Third morning at the same counter.' }],
+      ['a place without a photograph', { type: 'place', title: 'Bar Trench' }],
+      ['a place with a picture made by a computer', { type: 'place', title: 'Bar Trench', data: { headerImageUrl: made } }],
+      ['a hidden gem with such a picture', { type: 'hidden_gem', title: 'The stairs', data: { headerImageUrl: made } }],
+    ])('is a ticket on ink for %s', async (_what, move) => {
+      await open(move);
+      expect(screen.getByTestId('compass-home-move-ticket')).toBeTruthy();
+    });
+
+    it('is the photograph of a place that has one, and the scene of an event', async () => {
+      await open({ type: 'place', title: 'Bar Trench', data: { headerImageUrl: 'https://x.supabase.co/storage/v1/object/public/post-media/places/p1.jpg' } });
+      expect(screen.queryByTestId('compass-home-move-ticket')).toBeNull();
+      await open({});
+      expect(screen.queryByTestId('compass-home-move-ticket')).toBeNull();
+    });
   });
 
   it('navigates to the real event screen from a starting-soon row', async () => {

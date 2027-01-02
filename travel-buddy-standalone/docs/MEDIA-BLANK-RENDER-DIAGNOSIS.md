@@ -155,7 +155,7 @@ a string literal in a test fixture.
 
 | Surface | Component | Failure |
 |---|---|---|
-| **Cover / avatar** | `AvatarImage` (`DisplayMediaImage.tsx:318`) | Hydration returns null → `imgError` → falls back to **initials chip**. Degrades correctly, but the photo never appears. Legacy `avatar_url` rows hold full public URLs into the now-private bucket → HTTP 400. |
+| **Cover / avatar** | `AvatarImage` (`DisplayMediaImage.tsx:321`) | Hydration returns null → `imgError` → falls back to **initials chip**. Degrades correctly, but the photo never appears. Legacy `avatar_url` rows hold full public URLs into the now-private bucket → HTTP 400. |
 | **Highlight** | `StoryViewer` (uses `DisplayMediaImage`) | Hydration returns null → `phase='error'` → `MediaFallback`: a grey box with a small dot and **no label**. Reads as blank whitespace. |
 | **Postcard photo** | `PostDetailCard` → `DisplayMediaImage` (`app/post/[id].tsx:174`) | Same as highlight — grey box, no label. |
 | **Postcard video** | `SharedVideoPlayer` (`app/post/[id].tsx:165`) | **Worst case.** Takes `uri` raw and passes it to `<Video source={{uri}}>` with **no hydration at all** — its header comment assumes "signed URLs are self-authenticating", which was true only under the old design. The poster is a bare RN `<Image>` with no `onError`. `hasError` only fires if expo-av reports a load error; an unparseable relative URI may never report one, leaving a **truly blank box**. |

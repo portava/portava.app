@@ -5,6 +5,8 @@
  *
  * No GPS fields, no service-role leakage.
  */
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
@@ -130,8 +132,28 @@ export async function patchMyQuickStatus(
 
 export interface BestDay { date: string; count: number; }
 
-export async function getTripAvailability(tripId: string): Promise<AvailabilityResult<{ members: MemberAvailability[]; tripId: string; bestDays: BestDay[] }>> {
-  return apiGet(`/api/trips/${tripId}/availability`);
+type TripAvailability = {members: MemberAvailability[]; tripId: string; bestDays: BestDay[]};
+
+function validDays(value: unknown, weekly=false): value is Record<string,TimeBlock[]> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([day,blocks]) =>
+    (weekly ? /^(mon|tue|wed|thu|fri|sat|sun)$/.test(day) : /^\d{4}-\d{2}-\d{2}$/.test(day)) &&
+    Array.isArray(blocks) && blocks.every(b=>['morning','afternoon','evening','late'].includes(b)));
+}
+
+export async function getTripAvailability(tripId: string, context: OwnedApiContext = {}): Promise<AvailabilityResult<TripAvailability>> {
+  try {
+    const response = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/availability`, context);
+    const data: TripAvailability | null = response.ok ? await response.json() : null;
+    if (data?.tripId === tripId && Array.isArray(data.members) && Array.isArray(data.bestDays)
+        && data.members.every(m => typeof m?.userId === 'string' && !!m.userId &&
+          validDays(m.weeklyDays,true) && (m.openDays === null || validDays(m.openDays)))
+        && new Set(data.members.map(m=>m.userId)).size === data.members.length
+        && data.bestDays.every(d => typeof d?.date === 'string' && Number.isSafeInteger(d.count) && d.count >= 0)) {
+      return {ok:true,data};
+    }
+  } catch { /* An unreadable crew list is not a list of zero travelers. */ }
+  return {ok:false,data:null,message:'Could not verify trip availability.'};
 }
 
 export async function patchTripAvailability(
@@ -144,8 +166,26 @@ export async function patchTripAvailability(
 export async function patchTripOpenDays(
   tripId: string,
   openDays: Record<string, TimeBlock[]>,
+  context: OwnedApiContext = {},
 ): Promise<AvailabilityResult<{ tripId: string; userId: string; openDays: Record<string, TimeBlock[]> }>> {
-  return apiPatch(`/api/trips/${tripId}/availability`, { openDays } as Record<string, unknown>);
+  const owner = context.owner ?? captureMessagingOwnerRequest();
+  const failed = {ok:false, data:null, message:'Could not confirm this change.'};
+  if (!owner || !validDays(openDays)) return failed;
+  try {
+    const response = await fetchOwnedApi(`/api/trips/${encodeURIComponent(tripId)}/availability`, {
+      ...context, owner, method:'PATCH', body:{openDays},
+    });
+    const data = response.ok ? await response.json() : null;
+    // The endpoint replaces the entire trip grid for this traveler. Compare
+    // every date, including days left untouched and explicitly empty arrays.
+    if (data?.tripId !== tripId || data.userId !== owner.ownerId || !validDays(data.openDays) ||
+        Object.keys(data.openDays).length !== Object.keys(openDays).length ||
+        !Object.entries(openDays).every(([date,blocks]) => {
+          const actual = data.openDays[date];
+          return actual?.length === blocks.length && blocks.every((block,i)=>actual[i] === block);
+        })) return failed;
+    return {ok:true,data};
+  } catch { return failed; }
 }
 
 // ── Circle availability ───────────────────────────────────────────────────────

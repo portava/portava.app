@@ -10,7 +10,7 @@
  * put away stays put away.
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // NOTE: intentional stub — coordinationApi reaches lib/supabase, which builds a
@@ -27,6 +27,12 @@ jest.mock('../coordination/coordinationApi.ts', () => {
     respondToAction: jest.fn(async () => ({ ok: true, data: { id: 'r9' } })),
   };
 });
+
+// NOTE: intentional stub — expo-router's navigator is not mounted under jest; the panel only asks whether its screen is in front.
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (focus: () => () => void) => require('react').useEffect(() => focus(), [focus]),
+}));
 
 // NOTE: intentional stub — kindsApi reaches lib/supabase at import time.
 jest.mock('../kinds/kindsApi.ts', () => ({
@@ -53,6 +59,7 @@ jest.mock('../../../components/safeReturn/SafeReturnSetupSheet.tsx', () => {
 
 import { CoordinationPanel, closeoutDismissKey, rendezvousDestination } from '../coordination/CoordinationPanel.tsx';
 import {
+  fetchCoordination,
   postQuickState,
   proposeSharedRide,
   respondToAction,
@@ -196,6 +203,21 @@ describe('T107 — Returning: Safe Return and shared transport', () => {
     await fireEvent.press(screen.getByTestId('telegraph-coordination-propose-ride'));
     expect(mockedPropose).toHaveBeenCalledWith('t1', 'Share a ride back', expect.stringMatching(/^ride-/));
     expect(screen.queryByTestId('telegraph-shared-ride-error')).toBeNull();
+  });
+
+  it.each([
+    ['moves on', { ok: true, data: response({ state: 'COMPLETE', coordinating: false }) }],
+    ['cannot be read', { ok: false, error: 'network' }],
+  ])('T107: an open Safe Return form stays open when the plan %s', async (_what, next) => {
+    const read = fetchCoordination as jest.Mock;
+    read.mockResolvedValueOnce({ ok: true, data: response({ state: 'RETURNING' }) });
+    const view = await render(<CoordinationPanel threadId="t1" refreshKey="m1" />);
+    await fireEvent.press(await screen.findByTestId('telegraph-coordination-safe-return'));
+    expect(screen.getByText('Heading back from Dinner with Marcus.')).toBeTruthy();
+    read.mockResolvedValueOnce(next);
+    await view.rerender(<CoordinationPanel threadId="t1" refreshKey="m2" />);
+    await waitFor(() => expect(screen.queryByTestId('telegraph-coordination-safe-return')).toBeNull());
+    expect(screen.getByText('Heading back from Dinner with Marcus.')).toBeTruthy();
   });
 
   it('T107: a RETRY after a failed proposal reuses its key; the next ride after a success gets a new one', async () => {

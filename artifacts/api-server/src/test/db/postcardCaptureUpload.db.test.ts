@@ -21,7 +21,7 @@ import { activateMediaRestoration, copyMediaRestorationDependency, verifyMediaRe
 import { sweepAbandonedPendingUploads, renewPendingSlot, PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from '../../services/media/PendingUploadSweep.js';
 import { resetCanonicalSchemaMemo } from '../../lib/media/mediaSchemaCapability.js';
 import { resetSchemaCapabilityMemo } from '../../lib/capability/schemaCapability.js';
-import { resetHighlightSchemaMemo } from '../../services/highlights/highlightSchemaAvailability.js';
+import { resetHighlightSchemaMemo } from '../../services/highlights/highlightSchemaAvailability.js'; import { OBJECT_MISSING, storedKey } from '../helpers/storageAddress.js';
 
 const signedPaths:string[]=[];
 const signedDownloads:string[]=[];
@@ -40,7 +40,7 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
     db.client.storage.from=()=>({
       createSignedUrl:async(path:string)=>{signedDownloads.push(path);return {data:{signedUrl:`https://synthetic.invalid/download/${encodeURIComponent(path)}`},error:null};},
       createSignedUploadUrl:async(path:string)=>{signedPaths.push(path);return {data:{signedUrl:`https://synthetic.invalid/upload/${encodeURIComponent(path)}`},error:null};},
-      download:async(path:string)=>({data:bytes.has(path)?new Blob([new Uint8Array(bytes.get(path)!)]):null,error:bytes.has(path)?null:{message:'missing synthetic object'}}),
+      download:async(given:string)=>{const path=storedKey(given);return {data:bytes.has(path)?new Blob([new Uint8Array(bytes.get(path)!)]):null,error:bytes.has(path)?null:{message:'missing synthetic object'}};},
       upload:async(path:string,body:Buffer)=>{
         bytes.set(path,Buffer.from(body));storageWrites++;
         if(holdAfterStore===path){holdAfterStore=null;await db.exec(`UPDATE post_media SET moderation_status='flagged' WHERE storage_path='${path}'`);}
@@ -49,7 +49,7 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
         return {data:{path},error:null};
       },
       list:async(folder:string)=>({data:[...bytes.entries()].filter(([path])=>path.startsWith(folder+'/')).map(([path,body])=>({name:path.slice(folder.length+1),metadata:{size:body.length},created_at:new Date().toISOString()})),error:null}),
-      remove:async(paths:string[])=>{paths.forEach(path=>bytes.delete(path));return {data:[],error:null};},
+      remove:async(paths:string[])=>{paths.forEach(path=>bytes.delete(path));return {data:paths.map(name=>({name})),error:null};},
     }) as ReturnType<typeof db.client.storage.from>;
     process.env.SUPABASE_URL='https://synthetic-postcard-storage.example.test';
     restoreDelivery=installMediaDeliveryFixture(read=>signedDownloads.push(read.path),(read,method)=>{
@@ -74,6 +74,28 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
   async function complete(s:Source,time?:string){
     const response=await fetch(`${base}/postcards/${s.post}/media/${s.media}/complete`,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:JSON.stringify({mimeType:'image/png',fileSizeBytes:999,width:1,height:1,...(time?{photoCapturedAt:time}:{})})});
     return {status:response.status,body:await response.json()};
+  }
+  for (const moderation of ['flagged','rejected','approved']) {
+    it('draft withdrawal preserves completed '+moderation+' bytes through retries and expiry',async()=>{
+      const s=await source();
+      assert.equal((await complete(s)).status,200);
+      const original=bytes.get(s.path);
+      assert.ok(original);
+      const headers={authorization:`Bearer ${owner.token}`};
+      const url=`${base}/postcards/${s.post}`;
+      const published=await fetch(url+'/publish',{method:'POST',headers});
+      assert.equal(published.status,200);
+      await db.exec(`UPDATE post_media SET moderation_status='${moderation}' WHERE id='${s.media}'`);
+      for(let attempt=0;attempt<2;attempt++){
+        const cancelled=await fetch(url+'/draft',{method:'DELETE',headers});
+        assert.equal(cancelled.status,200);
+        assert.deepEqual(bytes.get(s.path),original);
+      }
+      assert.deepEqual(await db.query(`SELECT postcard_draft_state,status FROM posts WHERE id='${s.post}'`),[{postcard_draft_state:'cancelled',status:'deleted'}]);
+      const sweep=await sweepAbandonedPendingUploads(db.client,{nowMs:Date.now()+366*86400000});
+      assert.equal(sweep.ok,true);
+      assert.deepEqual(bytes.get(s.path),original);
+    });
   }
   it('reserves the immutable source path through the mounted upload route before signing, then completes that same slot',async()=>{
     const post=randomUUID();
@@ -117,6 +139,28 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
       assert.equal(response.status,500);assert.equal(signedPaths.length,issued);
       assert.deepEqual(await db.query(`SELECT id FROM post_media WHERE post_id='${post}'`),[]);
     } finally {await db.exec('DROP TRIGGER test_reservation_no_receipt ON post_media; DROP FUNCTION test_reservation_no_receipt()');}
+  });
+
+  it('one saved upload keeps one slot: reserved at the same moment, again after a lost answer, and again after the clean-up took it',async()=>{
+    const post=randomUUID(),job=randomUUID();
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status,post_status,postcard_draft_state,postcard_requested_visibility) VALUES('${post}','${owner.id}','one slot','private','active','draft','draft','public')`);
+    const reserve=async(operationId:string)=>{
+      const r=await fetch(`${base}/postcards/${post}/media/upload-url`,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:JSON.stringify({operationId,mimeType:'image/jpeg',fileSizeBytes:1024})});
+      return {status:r.status,body:await r.json() as {mediaId:string;path:string}};
+    };
+    const slots=()=>db.query(`SELECT id,updated_at::text AS at FROM post_media WHERE post_id='${post}' ORDER BY id`);
+    const first=await Promise.all([reserve(job),reserve(job),reserve(job)]);
+    assert.deepEqual(first.map(r=>r.status),[200,200,200],JSON.stringify(first));
+    assert.equal(new Set(first.map(r=>r.body.mediaId)).size,1);
+    const before=await slots();assert.deepEqual(before.map(r=>r.id),[first[0].body.mediaId]);
+    const again=await reserve(job);assert.equal(again.body.path,first[0].body.path);
+    const renewed=await slots();assert.equal(renewed.length,1);assert.ok(String(renewed[0].at)>String(before[0].at),'the clean-up counts from the last answer');
+    const other=await reserve(randomUUID());assert.equal(other.status,200);assert.notEqual(other.body.mediaId,first[0].body.mediaId);
+    assert.equal((await sweepAbandonedPendingUploads(db.client,{nowMs:Date.now()+PENDING_UPLOAD_ORPHAN_CUTOFF_MS+1000})).ok,true);
+    assert.deepEqual(await slots(),[]);
+    assert.equal((await reserve(job)).body.path,first[0].body.path);assert.equal((await slots()).length,1);
+    const removed=await fetch(`${base}/postcards/${post}/media/${first[0].body.mediaId}`,{method:'DELETE',headers:{authorization:`Bearer ${owner.token}`}});assert.equal(removed.status,200);
+    const issued=signedPaths.length;assert.equal((await reserve(job)).status,409,'a removed picture is not uploaded after all');assert.equal(signedPaths.length,issued);
   });
 
   it('persists normalized capture time with measured metadata and preserves a completed retry without more bytes or versions',async()=>{
@@ -213,6 +257,18 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
     assert.equal(bytes.has(`${s.path}.parts/00000`),false);assert.equal(bytes.has(`${s.path}.poster.jpg`),false);
     assert.deepEqual(await db.query(`SELECT id FROM post_media WHERE id='${s.media}'`),[]);
   });
+  it('a retry waits while the clean-up takes its slot away, and is refused when the file was removed',async()=>{
+    const post=String((await db.query(`SELECT post_id FROM post_media WHERE id='${(await source()).media}'`))[0].post_id);
+    const reserve=(operationId:string)=>fetch(`${base}/postcards/${post}/media/upload-url`,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:JSON.stringify({operationId,mimeType:'image/jpeg',fileSizeBytes:1024})});
+    const slot=async(operationId:string)=>{const r=await reserve(operationId);assert.equal(r.status,200);const {mediaId}=await r.json() as {mediaId:string};await db.exec(`UPDATE post_media SET created_at=now()-interval '3 hours',updated_at=now()-interval '3 hours' WHERE id='${mediaId}'`);return mediaId;};
+    const withdraw=(media:string,how:object)=>db.client.rpc('withdraw_postcard_media',{p_actor:owner.id,p_post:post,p_media:media,...how});
+    const [idle,gone]=[randomUUID(),randomUUID()],idleSlot=await slot(idle),goneSlot=await slot(gone);
+    assert.equal((await withdraw(idleSlot,{p_before:new Date(Date.now()-PENDING_UPLOAD_ORPHAN_CUTOFF_MS).toISOString()})).data,true);
+    assert.equal((await withdraw(goneSlot,{p_expected_moderation:'pending'})).data,true);
+    assert.deepEqual([(await reserve(idle)).status,(await reserve(gone)).status],[500,409]);
+    await db.exec(`DELETE FROM post_media WHERE id='${idleSlot}'`);
+    assert.equal((await reserve(idle)).status,200);
+  });
   it('renewal refuses missing, ready and cancelled sources; expiry refuses a renewed source',async()=>{
     const s=await source();assert.equal((await renewPendingSlot(db.client,s.media)).ok,true);
     const cutoff=new Date(Date.now()-1000).toISOString();
@@ -305,8 +361,8 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
     db.client.storage.getBucket=async (id:string)=>({data:{id,public:false},error:null} as Awaited<ReturnType<typeof getBucket>>);
     db.client.storage.from=((bucket:string)=>({
       ...from.call(db.client.storage,bucket),
-      info:async(path:string)=>{const identity=identities.get(path),body=bytes.get(path);return identity&&body?{data:{...identity,bucketId:bucket,name:path,size:body.length},error:null}:{data:null,error:{status:404,statusCode:'NoSuchKey',message:'Object not found'}};},
-      download:(path:string)=>({asStream:async()=>{const body=bytes.get(path);return {data:body?new ReadableStream<Uint8Array>({start(controller){controller.enqueue(new Uint8Array(body));controller.close();}}):null,error:body?null:{message:'missing'}};}}),
+      info:async(given:string)=>{const path=storedKey(given),identity=identities.get(path),body=bytes.get(path);return identity&&body?{data:{...identity,bucketId:bucket,name:path,size:body.length},error:null}:{data:null,error:OBJECT_MISSING};},
+      download:(given:string)=>({asStream:async()=>{const body=bytes.get(storedKey(given));return {data:body?new ReadableStream<Uint8Array>({start(controller){controller.enqueue(new Uint8Array(body));controller.close();}}):null,error:body?null:{message:'missing'}};}}),
       copy:async(path:string,destination:string)=>{assert.ok(bytes.has(path));assert.equal(bytes.has(destination),false);bytes.set(destination,Buffer.from(bytes.get(path)!));identities.set(destination,{id:randomUUID(),version:randomUUID()});return {data:{path:destination},error:null};},
       remove:async(paths:string[])=>{for(const path of paths){bytes.delete(path);identities.delete(path);}return {data:[],error:null};},
     })) as typeof from;

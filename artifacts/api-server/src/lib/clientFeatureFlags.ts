@@ -43,6 +43,9 @@ export const CLIENT_FEATURE_FLAGS: readonly string[] = [
   "telegraph_dm_group_formation_enabled",
   "telegraph_forwarding_enabled",
   "telegraph_group_controls_enabled",
+  // Privacy approvals are separate from the rollout switches.
+  "discovery_place_dwell_privacy_approved",
+  "discovery_trail_open_privacy_approved",
   // Media
   "MEDIA_FOLLOWING_ENABLED",
   "MEDIA_HIDDEN_GEMS_CREATE_ENABLED",
@@ -85,6 +88,11 @@ export const CLIENT_FEATURE_FLAGS: readonly string[] = [
   "place_days_enabled",
   "place_recaps_enabled",
   "shared_moments_enabled",
+  "roam_public_live_plans_enabled",
+  "roam_watch_planning_enabled",
+  "roam_v2_for_you_enabled",
+  "roam_activity_enabled",
+  "roam_assisted_offers_enabled",
   // Map and intel
   "intel_capture_quick_signal",
   "intel_live_label_crowd",

@@ -126,14 +126,14 @@ function makeClient(db: Db, rig: Omit<Rig, "client" | "db">) {
 }
 
 interface WorldOpts { present: boolean; max?: number; state?: string; going?: string[]; queue?: Array<[string, number, string | null]> }
-const LIVE = "2099-01-01T00:00:00.000Z";
+const LIVE = "2099-01-01T00:00:00.000Z", STARTS_AT = new Date(Date.now() + 30 * 86_400_000).toISOString(); // the event is still a month away
 async function world(o: WorldOpts): Promise<Rig> {
   const db = await pglite();
   const ins = (t: string, row: Record<string, unknown>) => `INSERT INTO public.${t} (${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(lit).join(", ")});`;
   const seed: string[] = [];
   for (const [handle, id] of Object.entries(PEOPLE)) seed.push(ins("profiles", { id, handle, name: handle, expo_push_token: `ExponentPushToken[${handle}]` }));
   for (const flag of ["events_enabled", "events_waitlist_enabled", "push_notifications_enabled"]) seed.push(ins("feature_flags", { flag, enabled: true }));
-  seed.push(ins("events", { id: EV, host_id: HOST, title: "Rooftop quiz", state: o.state ?? "waitlist", visibility: "public", max_attendees: o.max ?? 2, waitlist_enabled: true, starts_at: "2030-01-01T00:00:00.000Z" }));
+  seed.push(ins("events", { id: EV, host_id: HOST, title: "Rooftop quiz", state: o.state ?? "waitlist", visibility: "public", max_attendees: o.max ?? 2, waitlist_enabled: true, starts_at: STARTS_AT }));
   for (const u of o.going ?? [A1]) seed.push(ins("event_rsvps", { event_id: EV, user_id: u, status: "going" }));
   for (const [u, p, offer] of o.queue ?? []) seed.push(ins("event_waitlist", { event_id: EV, user_id: u, position: p, offer_expires_at: offer }));
   await db.exec(seed.join("\n"));
@@ -146,6 +146,17 @@ async function world(o: WorldOpts): Promise<Rig> {
 }
 
 // ── what happened ─────────────────────────────────────────────────────────────
+// During the missing-seat-function TTL the offer still has its inbox write.
+// Assert the entire call list so a new seat probe or claim cannot slip through.
+// Somebody who leaves asks for leave_event (4470) before that, and this store does not have it.
+function assertOnlyOfferNotice(d: Rig, holder: string, before: string[] = []) {
+  assert.deepEqual(d.rpcs.map(c => c.fn), [...before, "notification_insert_unless_duplicate"],
+    "one guarded notice only, no seat probe or locked claim during ABSENT_TTL_MS");
+  const row = d.rpcs.at(-1)!.args.p_row as Record<string, unknown>;
+  assert.equal(row.user_id, holder);
+  assert.equal(row.event_type, "event.waitlist_offer");
+  assert.equal(row.action_url, `/event/${EV}`);
+}
 const q1 = async (d: Rig, s: string) => (await d.db.query(s)).rows;
 const liveOffers = async (d: Rig) => (await q1(d, `SELECT user_id FROM public.event_waitlist WHERE event_id = '${EV}' AND offer_expires_at > now() ORDER BY position`)).map((r) => r.user_id);
 const goingIds = async (d: Rig) => (await q1(d, `SELECT user_id FROM public.event_rsvps WHERE event_id = '${EV}' AND status = 'going' ORDER BY user_id`)).map((r) => r.user_id);
@@ -210,7 +221,7 @@ before(async () => {
   });
   app.use(eventsRouter);
   app.use(globalErrorHandler);
-  server = http.createServer(app);
+  server = http.createServer(app); server.keepAliveTimeout = 0; // building the database blocks this process for longer than an idle connection is kept
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
@@ -438,6 +449,18 @@ describe("B4.4 — PRESENT, a failed locked call is a failure: never a fall-back
     assert.ok(!d.statements.some((s) => /^UPDATE public\."event_waitlist" AS t0 SET "offer_expires_at" = '\d/.test(s)));
   });
 
+  it("a closure at locked acceptance (P4356) is a definite refusal and preserves the queue entry", async () => {
+    const d = current = await world({ present: true, queue: [[W1, 1, LIVE]] });
+    d.fault.rpc = (f, a) => isLocked("accept_waitlist_seat")(f, a)
+      ? { data: null, error: { code: "P4356", message: "RSVPs closed" } } : undefined;
+    const r = await call("POST", `/events/${EV}/waitlist/accept`, "w1");
+    assert.equal(r.status, 409, r.raw);
+    assert.equal(r.body.message, "RSVPs closed before the seat was confirmed.");
+    assert.deepEqual(await goingIds(d), [A1]);
+    assert.deepEqual(await queue(d), [[W1, 1, "offer"]]);
+    assert.ok(!d.statements.some((s) => /^INSERT INTO public\."event_rsvps"/.test(s)));
+  });
+
   it("the locked accept fails (57014): 503, nothing written, the offer stands", async () => {
     const d = current = await world({ present: true, queue: [[W1, 1, LIVE]] });
     d.fault.rpc = (f, a) => (isLocked("accept_waitlist_seat")(f, a) ? { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } } : undefined);
@@ -487,7 +510,8 @@ describe("B4.4 — PRESENT, a failed locked call is a failure: never a fall-back
     await d.db.exec(`UPDATE public.event_waitlist SET offer_expires_at = NULL; INSERT INTO public.event_rsvps (event_id, user_id, status) VALUES ('${EV}', '${A2}', 'going');`);
     const again = await call("DELETE", `/events/${EV}/rsvp`, "a2");
     assert.equal(again.status, 200, again.raw);
-    assert.deepEqual(d.rpcs.map((c) => c.fn), [], "within the absent TTL the probe is not repeated and no locked call is made");
+    assertOnlyOfferNotice(d, W1, ["leave_event"]);
+    assert.deepEqual(await liveOffers(d), [W1]);
   });
 });
 
@@ -699,6 +723,63 @@ const sweeperUnlockedClaims = (d: Rig) => d.statements.filter((s) => /^UPDATE pu
 const isSweeperQueueRead = (s: string) => { const m = /FROM public\."event_waitlist" AS t0 WHERE "event_id" = '[^']+' AND "offer_expires_at" IS NULL ORDER BY "position" ASC LIMIT (\d+)$/.exec(s); return m !== null && Number(m[1]) > 25; };
 const claimsBy = (d: Rig) => lockedCalls(d, "claim_waitlist_seat").map((c) => [c.args["p_user_id"], c.answer]);
 const counts = (r: any) => ({ cleared: r.cleared, promoted: r.promoted, contended: r.contended, stranded: r.stranded, held: r.held, failed: r.failed, unreadable: r.unreadable });
+
+describe("the sweeper pushes the offer it makes (47-item check, D33-4)", () => {
+  // One seat, held by W4's lapsed offer; W1 is next and has a second phone in the device registry.
+  for (const present of [false, true]) {
+    it(`${present ? "PRESENT (locked claim)" : "ABSENT (unlocked claim)"}: the next person gets the push on every phone, once, beside the in-app notice`, async () => {
+      const d = current = sweepable(await world({ present, queue: [[W4, 1, LAPSED], [W1, 2, null]] }));
+      await d.db.exec(`INSERT INTO public.notification_devices (user_id, push_token) VALUES ('${W1}', 'ExponentPushToken[w1-second-phone]'), ('${W1}', 'ExponentPushToken[w1]');`);
+      const pass = await sweepWith(d.client);
+      assert.equal(pass.promoted, 1, JSON.stringify(counts(pass)));
+      assert.deepEqual(await liveOffers(d), [W1]);
+      assert.deepEqual(await noticesTo(d), [W1]);
+      const sent = (pushes as Array<Array<{ to: string; title: string }>>).flat();
+      assert.deepEqual(sent.map((m) => m.to).sort(), ["ExponentPushToken[w1-second-phone]", "ExponentPushToken[w1]"].sort(), "it used to send none");
+      assert.deepEqual([...new Set(sent.map((m) => m.title))], ["A spot opened up!"]);
+    });
+  }
+});
+
+describe("the sweeper writes every in-app notice before its first push (47-item check, D33-11)", () => {
+  // Three places, one taken; two lapsed offers free two seats, and W1 and W2 are offered them in one pass.
+  for (const present of [false, true]) {
+    it(`${present ? "PRESENT (locked claim)" : "ABSENT (unlocked claim)"}: at the first push both notices are already stored`, async () => {
+      const d = current = sweepable(await world({ present, max: 3, queue: [[W4, 1, LAPSED], [W3, 2, LAPSED], [W1, 3, null], [W2, 4, null]] }));
+      const noticesAtPush: string[][] = [];
+      _setTestFetch((async (_u: any, init: any) => {
+        noticesAtPush.push(await noticesTo(d));
+        const msgs = JSON.parse(String(init?.body ?? "[]")); pushes.push(msgs);
+        return new Response(JSON.stringify({ data: (msgs as any[]).map(() => ({ status: "ok", id: "t" })) }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as any);
+      const pass = await sweepWith(d.client);
+      assert.equal(pass.promoted, 2, JSON.stringify(counts(pass)));
+      assert.deepEqual(noticesAtPush, [[W1, W2].sort(), [W1, W2].sort()], "the second person's notice used to wait for the first person's push");
+    });
+  }
+});
+
+describe("the sweeper's offer is not announced on the phone for an event that takes nobody or has started (D33-9)", () => {
+  for (const present of [false, true]) it(`rejects an earlier offer once the event starts (lock present: ${present})`, async () => {
+    const d = current = await world({ present, queue: [[W1, 1, LIVE]] });
+    await d.db.exec(`UPDATE public.events SET starts_at = now() - interval '1 hour' WHERE id = '${EV}'`);
+    const response = await call("POST", `/events/${EV}/waitlist/accept`, "w1");
+    assert.equal(response.status, 403, response.raw);
+    assert.deepEqual(await goingIds(d), [A1]);
+  });
+  for (const present of [false, true]) for (const [what, set] of [["cancelled", `state = 'cancelled'`], ["completed", `state = 'completed'`], ["draft", `state = 'draft'`], ["open, started an hour ago", `starts_at = now() - interval '1 hour'`]] as const) {
+    it(`${present ? "PRESENT" : "ABSENT"}, ${what}: no push`, async () => {
+      const d = current = sweepable(await world({ present, queue: [[W4, 1, LAPSED], [W1, 2, null]] }));
+      await d.db.exec(`UPDATE public.events SET ${set} WHERE id = '${EV}';`);
+      const pass = await sweepWith(d.client);
+      assert.equal(pass.cleared, 1);
+      assert.equal(pass.promoted, 0);
+      assert.deepEqual(await liveOffers(d), []);
+      assert.deepEqual(await noticesTo(d), []);
+      assert.deepEqual(pushes, []);
+    });
+  }
+});
 
 describe("sweeper lock lane — a route's offer and the sweeper's, for the same lapsed seat: one offer", () => {
   // max 2, going [A1]: one seat, held by W4's offer, which has LAPSED. W1, W2 queued; W3 queued and leaves (DELETE /waitlist
@@ -928,7 +1009,7 @@ describe("sweeper lock lane — PRESENT, a failed locked claim HOLDS the seat an
     d.rpcs.length = 0;
     await d.db.exec(`UPDATE public.event_waitlist SET offer_expires_at = '${LAPSED}' WHERE user_id = '${W1}'`);
     await sweepWith(d.client);
-    assert.deepEqual(d.rpcs.map((c) => c.fn), [], "within ABSENT_TTL_MS: no probe, no locked call");
+    assertOnlyOfferNotice(d, W2);
     assert.deepEqual(await liveOffers(d), [W2]);
   });
 

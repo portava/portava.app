@@ -7,6 +7,7 @@
  * 'react-native', which cannot load under node:test — _setTestNotifier swaps
  * in an in-memory fake so this file never touches that import at all.
  */
+import { _setTestAccountId } from '../accountId.ts';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -29,12 +30,13 @@ function makeFakeStorage(): StorageLike {
 
 function makeFakeNotifier() {
   let counter = 0;
-  const scheduled = new Set<string>();
+  const scheduled = new Map<string, string>();
   const notifier: NotifierLike = {
-    async scheduleAt(date) {
+    async pending() { return new Map(scheduled); },
+    async scheduleAt(date, content) {
       if (date.getTime() <= Date.now()) return null;
       const id = `notif_${++counter}`;
-      scheduled.add(id);
+      scheduled.set(id, String(content.data?.reminderId));
       return id;
     },
     async cancel(id) {
@@ -54,10 +56,12 @@ describe('reminders service', () => {
   beforeEach(() => {
     storage = makeFakeStorage();
     fake = makeFakeNotifier();
+    _setTestAccountId('owner');
     _setTestNotifier(fake.notifier);
   });
 
   afterEach(() => {
+    _setTestAccountId(undefined);
     _setTestNotifier(null);
   });
 
@@ -73,6 +77,16 @@ describe('reminders service', () => {
     const all = await loadReminders(storage);
     assert.equal(all.length, 1);
     assert.equal(all[0].id, r.id);
+  });
+
+  it('keeps the saved target kind across edits and reopening without tagging other targets', async () => {
+    const gem = await createReminder({ title: 'Hill', targetId: 'g1', remindAt: FUTURE,
+      targetType: 'saved_place', savedPlaceKind: 'hidden_gem' }, storage);
+    await editReminder(gem.id, { title: 'Hill at sunset' }, storage);
+    assert.equal((await getReminder(gem.id, storage))?.savedPlaceKind, 'hidden_gem');
+    const trip = await createReminder({ title: 'Flight', targetId: 't1', remindAt: FUTURE,
+      targetType: 'trip', savedPlaceKind: 'hidden_gem' }, storage);
+    assert.equal((await getReminder(trip.id, storage))?.savedPlaceKind, undefined);
   });
 
   it('rejects a plan_item reminder without a tripId — TripPlanItem has no standalone lookup', async () => {

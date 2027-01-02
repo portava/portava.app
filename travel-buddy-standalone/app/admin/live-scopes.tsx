@@ -15,12 +15,10 @@
  * — a closed surface is never rendered as "no scopes".
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RefreshControl, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   buildPromoteBody,
   listLiveScopes,
@@ -28,19 +26,14 @@ import {
   withdrawLiveScope,
   type LiveScope,
 } from '../../src/services/adminConsole';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts';
 import {
-  AdminButton,
-  AdminEmpty,
-  AdminError,
-  AdminHeader,
-  AdminLoading,
-  adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+  AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminField, AdminFilters, AdminLoading, AdminNotice, AdminRecord, AdminScroll, AdminSection, StatusWord, adminLook,
+} from '../../src/components/admin/AdminKit'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: LiveScope[] };
 
 export default function AdminLiveScopesScreen() {
-  const insets = useSafeAreaInsets();
   const { isAuthed, loading: sessionLoading } = useSession();
   useRequireAdmin();
 
@@ -68,7 +61,7 @@ export default function AdminLiveScopesScreen() {
   const load = useCallback(async () => {
     setData({ state: 'loading' });
     const r = await listLiveScopes(includeInactive);
-    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The scopes could not be loaded.') });
   }, [includeInactive]);
 
   useEffect(() => {
@@ -89,8 +82,8 @@ export default function AdminLiveScopesScreen() {
     setSubmitting(true);
     const r = await promoteLiveScope(built.body);
     setSubmitting(false);
-    if (!r.ok) { setFormError(r.error); return; }
-    setNotice(`${r.data.scopeKey}: ${r.data.action.replace(/_/g, ' ')} until ${new Date(r.data.expiresAt).toLocaleDateString()}.`);
+    if (!r.ok) { setFormError(staffErrorCopy(r.error, 'The scope was not saved.')); return; }
+    setNotice(`${r.data.scopeKey}: ${r.data.action.replace(/_/g, ' ')} until ${dayOnly(r.data.expiresAt)}.`);
     void load();
   }, [zoneId, claimType, horizon, reasoning, assessment, load]);
 
@@ -101,78 +94,74 @@ export default function AdminLiveScopesScreen() {
     setRowError((e) => ({ ...e, [scope.scope_key]: '' }));
     const r = await withdrawLiveScope(scope.zone_id, scope.claim_type, reason);
     setBusyKey(null);
-    if (!r.ok) { setRowError((e) => ({ ...e, [scope.scope_key]: r.error })); return; }
+    if (!r.ok) { setRowError((e) => ({ ...e, [scope.scope_key]: staffErrorCopy(r.error, 'The scope was not withdrawn.') })); return; }
     setNotice(`${r.data.scopeKey}: ${r.data.action.replace(/_/g, ' ')}.`);
     void load();
   }, [withdrawReason, load]);
 
   return (
-    <View style={[a.screen, { paddingTop: insets.top }]}>
-      <AdminHeader title="Live-label scopes" subtitle="Where places may show LIVE crowd labels" />
-      <KeyboardSafeView
-        contentContainerStyle={a.body}
-        scrollViewProps={{ refreshControl: <RefreshControl refreshing={refreshing} onRefresh={onRefresh} /> }}
-      >
-        {!!notice && <Text style={a.notice} accessibilityLiveRegion="polite" testID="scopes-notice">{notice}</Text>}
-
-        <View style={a.row}>
-          <AdminButton label="In force" tone={!includeInactive ? 'primary' : 'neutral'} onPress={() => setIncludeInactive(false)} testID="scopes-active" />
-          <AdminButton label="All, with withdrawn and expired" tone={includeInactive ? 'primary' : 'neutral'} onPress={() => setIncludeInactive(true)} testID="scopes-all" />
-        </View>
+    <ConsolePage
+      title="Live-label scopes" subtitle="Where places may show LIVE crowd labels"
+      top={<AdminFilters value={includeInactive ? 'all' : 'active'} onChange={(which) => setIncludeInactive(which === 'all')} choices={[
+        { key: 'active', label: 'In force', testID: 'scopes-active' },
+        { key: 'all', label: 'All, with withdrawn and expired', testID: 'scopes-all' },
+      ]} />}
+    >
+      <AdminScroll refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+        {!!notice && <AdminNotice tone="good" polite testID="scopes-notice">{notice}</AdminNotice>}
 
         {data.state === 'loading' && <AdminLoading testID="scopes-loading" />}
         {data.state === 'error' && (
           <AdminError message={`Couldn't load live scopes: ${data.message}`} onRetry={() => void load()} testID="scopes-error" />
         )}
         {data.state === 'ready' && data.rows.length === 0 && (
-          <AdminEmpty message={includeInactive ? 'No scope has ever been promoted.' : 'No scope is promoted right now — no place shows a LIVE label.'} testID="scopes-empty" />
+          <AdminEmpty message={includeInactive ? 'No scope has ever been promoted.' : 'No scope is promoted right now, so no place shows a LIVE label.'} testID="scopes-empty" />
         )}
         {data.state === 'ready' && data.rows.map((sc) => (
-          <View key={sc.scope_key} style={a.card} testID={`scope-${sc.scope_key}`}>
-            <Text style={a.cardTitle}>{sc.claim_type} · {sc.zone_id ?? 'all zones'}</Text>
-            <Text style={a.meta}>
-              {sc.state} · promoted {new Date(sc.promoted_at).toLocaleDateString()}
-              {sc.expires_at ? ` · review by ${new Date(sc.expires_at).toLocaleDateString()}` : ''}
-            </Text>
-            {!!sc.withdrawn_reason && <Text style={a.meta}>Withdrawn: {sc.withdrawn_reason}</Text>}
+          <AdminRecord
+            key={sc.scope_key} testID={`scope-${sc.scope_key}`} title={sc.claim_type} meta={sc.zone_id ?? 'all zones'}
+            status={<StatusWord state={sc.state} tone={sc.state === 'active' ? undefined : 'off'} />}
+            side={<AdminFacts facts={[
+              ['Promoted', dayOnly(sc.promoted_at)],
+              sc.expires_at && ['Review by', dayOnly(sc.expires_at)],
+            ]} />}
+            decision={<>
             {sc.state === 'active' && (
               <>
-                <TextInput
-                  style={a.input}
-                  placeholder="Reason to withdraw"
+                <AdminField
+                  label="Reason to withdraw"
                   value={withdrawReason[sc.scope_key] ?? ''}
                   onChangeText={(v) => setWithdrawReason((w) => ({ ...w, [sc.scope_key]: v }))}
                   maxLength={1000}
                   accessibilityLabel={`Reason to withdraw ${sc.scope_key}`}
                 />
-                <View style={a.row}>
+                <AdminActions>
                   <AdminButton label="Withdraw" tone="danger" disabled={busyKey === sc.scope_key}
                     onPress={() => void withdraw(sc)} testID={`scope-withdraw-${sc.scope_key}`} />
-                </View>
+                </AdminActions>
               </>
             )}
-            {!!rowError[sc.scope_key] && <Text style={a.formError} accessibilityRole="alert">{rowError[sc.scope_key]}</Text>}
-          </View>
+            {!!rowError[sc.scope_key] && <Text style={adminLook.error} accessibilityRole="alert">{rowError[sc.scope_key]}</Text>}
+            </>}
+          >
+            {!!sc.withdrawn_reason && <Text style={adminLook.body}>Withdrawn: {sc.withdrawn_reason}</Text>}
+          </AdminRecord>
         ))}
 
-        <Text style={a.sectionTitle}>Promote a scope</Text>
-        <View style={a.card}>
-          <Text style={a.label}>Zone id (leave empty for the zone-less scope)</Text>
-          <TextInput style={a.input} value={zoneId} onChangeText={setZoneId} autoCapitalize="none" accessibilityLabel="Zone id" testID="promote-zone" />
-          <Text style={a.label}>Claim type</Text>
-          <TextInput style={a.input} value={claimType} onChangeText={setClaimType} autoCapitalize="none" placeholder="e.g. crowd_level" accessibilityLabel="Claim type" testID="promote-claim" />
-          <Text style={a.label}>Review horizon (days, 1–90)</Text>
-          <TextInput style={a.input} value={horizon} onChangeText={setHorizon} keyboardType="number-pad" accessibilityLabel="Review horizon in days" testID="promote-horizon" />
-          <Text style={a.label}>Why you are promoting it</Text>
-          <TextInput style={a.input} value={reasoning} onChangeText={setReasoning} multiline maxLength={4000} accessibilityLabel="Reasoning" testID="promote-reasoning" />
-          <Text style={a.label}>Density-gate assessment (JSON, from report:intel-funnel)</Text>
-          <TextInput style={[a.input, a.mono]} value={assessment} onChangeText={setAssessment} multiline autoCapitalize="none" accessibilityLabel="Assessment JSON" testID="promote-assessment" />
-          {!!formError && <Text style={a.formError} accessibilityRole="alert" testID="promote-error">{formError}</Text>}
-          <View style={a.row}>
-            <AdminButton label={submitting ? 'Promoting…' : 'Promote'} tone="primary" disabled={submitting} onPress={() => void promote()} testID="promote-submit" />
+        <AdminSection title="Promote a scope">
+          <View style={adminLook.fields}>
+            <AdminField box={adminLook.fieldHalf} label="Claim type" value={claimType} onChangeText={setClaimType} autoCapitalize="none" placeholder="e.g. crowd_level" testID="promote-claim" />
+            <AdminField box={adminLook.fieldHalf} label="Zone id" hint="Leave empty for the zone-less scope" value={zoneId} onChangeText={setZoneId} autoCapitalize="none" testID="promote-zone" />
+            <AdminField box={adminLook.fieldHalf} label="Review horizon" hint="In days, 1 to 90" value={horizon} onChangeText={setHorizon} keyboardType="number-pad" accessibilityLabel="Review horizon in days" testID="promote-horizon" />
           </View>
-        </View>
-      </KeyboardSafeView>
-    </View>
+          <AdminField label="Why you are promoting it" value={reasoning} onChangeText={setReasoning} multiline maxLength={4000} accessibilityLabel="Reasoning" testID="promote-reasoning" />
+          <AdminField label="Density-gate assessment" hint="JSON, from report:intel-funnel" value={assessment} onChangeText={setAssessment} multiline autoCapitalize="none" accessibilityLabel="Assessment JSON" testID="promote-assessment" />
+          {!!formError && <Text style={adminLook.error} accessibilityRole="alert" testID="promote-error">{formError}</Text>}
+          <AdminActions>
+            <AdminButton label={submitting ? 'Promoting…' : 'Promote'} tone="main" large busy={submitting} disabled={submitting} onPress={() => void promote()} testID="promote-submit" />
+          </AdminActions>
+        </AdminSection>
+      </AdminScroll>
+    </ConsolePage>
   );
 }

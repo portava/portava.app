@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react-native';
 import { UniversalStampArtwork } from '../UniversalStampArtwork.tsx';
 import type { PassportStamp } from '../../../types/models.ts';
 
@@ -29,6 +29,7 @@ jest.mock('expo-image', () => {
     }: any) =>
       React.createElement(View, {
         ...rest,
+        source,
         testID: 'expo-image',
         accessibilityLabel,
         onTouchStart: onError,   // expose via an event for fireEvent
@@ -127,5 +128,56 @@ describe('UniversalStampArtwork', () => {
       <UniversalStampArtwork stamp={LEGACY_STAMP} size={64} showPendingLabel={false} />
     );
     expect(screen.queryByText(/artwork being prepared/i)).toBeNull();
+  });
+});
+
+describe('stamp artwork request lifetime', () => {
+  const thumb = 'https://example.com/art/thumbnail.png';
+  const updated = 'https://example.com/art/new-thumbnail.png';
+  const card = (url = thumb, size = 72) => (
+    <UniversalStampArtwork stamp={LEGACY_STAMP} activeArtworkUrl={ARTWORK_URL} thumbnailUrl={url} size={size} />
+  );
+  const image = () => screen.getByTestId('expo-image').props;
+  const fail = (error: () => void) => act(async () => { error(); });
+
+  it('does not skip the full image when a thumbnail failure arrives twice', async () => {
+    await render(card());
+    expect(image().source.uri).toBe(thumb);
+    const stale = image().onTouchStart;
+    await fail(stale);
+    expect(image().source.uri).toBe(ARTWORK_URL);
+    await fail(stale);
+    expect(image().source.uri).toBe(ARTWORK_URL);
+    await fail(image().onTouchStart);
+    expect(screen.getByTestId('stamp-artwork-fallback')).toBeTruthy();
+  });
+
+  it('ignores an old error after the thumbnail changes and comes back', async () => {
+    const view = await render(card());
+    const first = image().onTouchStart;
+    await view.rerender(card(updated));
+    const second = image().onTouchStart;
+    await fail(first);
+    expect(image().source.uri).toBe(updated);
+    await view.rerender(card());
+    await fail(first);
+    await fail(second);
+    expect(image().source.uri).toBe(thumb);
+  });
+
+  it('prefers the full image after resizing even if the thumbnail failed', async () => {
+    const view = await render(card());
+    await fail(image().onTouchStart);
+    await view.rerender(card(thumb, 120));
+    expect(image().source.uri).toBe(ARTWORK_URL);
+  });
+
+  it('tries identical artwork only once and waits for a new source after failure', async () => {
+    const view = await render(card(ARTWORK_URL));
+    await fail(image().onTouchStart);
+    await view.rerender(card(ARTWORK_URL));
+    expect(screen.getByTestId('stamp-artwork-fallback')).toBeTruthy();
+    await view.rerender(card(updated));
+    expect(image().source.uri).toBe(updated);
   });
 });

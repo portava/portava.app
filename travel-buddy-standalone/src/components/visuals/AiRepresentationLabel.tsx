@@ -9,9 +9,11 @@
  * AI-generated impression, not a photograph of the actual venue.
  */
 import React, { useState } from 'react';
-import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { Sparkles, X, Info } from 'lucide-react-native';
-import { color, space, radius } from '../../theme/tokens.ts';
+import { radius, space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { choice, field, sheet } from '../ui/formKit.tsx';
 
 interface Props {
   /** Extra styles for positioning (e.g. absolute bottom-left corner). */
@@ -32,9 +34,9 @@ export function AiRepresentationLabel({ style, testID }: Props) {
         accessibilityLabel="AI-generated representation. Tap to learn more."
         testID={testID ?? 'ai-representation-label'}
       >
-        <Sparkles size={10} color="#6D28D9" />
+        <Sparkles size={14} strokeWidth={2.3} color={brand.ink} />
         <Text style={s.pillText}>AI representation</Text>
-        <Info size={10} color="#6D28D9" />
+        <Info size={14} strokeWidth={2.3} color={brand.ink} />
       </Pressable>
 
       <Modal
@@ -43,18 +45,17 @@ export function AiRepresentationLabel({ style, testID }: Props) {
         animationType="fade"
         onRequestClose={() => setOpen(false)}
       >
-        <Pressable style={s.backdrop} onPress={() => setOpen(false)} />
+        <Pressable accessible={false} style={s.backdrop} onPress={() => setOpen(false)} />
         <View style={s.sheet} testID="ai-representation-sheet">
           <View style={s.sheetHead}>
-            <Sparkles size={18} color="#6D28D9" />
-            <Text style={s.sheetTitle}>AI-generated representation</Text>
-            <Pressable onPress={() => setOpen(false)} hitSlop={8}>
-              <X size={18} color={color.mute} />
+            <Text accessibilityRole="header" style={sheet.title}>AI-generated representation</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close AI image information" onPress={() => setOpen(false)} style={({ pressed }) => [sheet.close, pressed && choice.pressed]} hitSlop={8}>
+              <X size={21} strokeWidth={2.3} color={brand.ink} />
             </Pressable>
           </View>
           <Text style={s.sheetBody}>
             This image is an AI-generated artistic impression of the venue based on its
-            name and category — it is not a photograph of the actual location. Real
+            name and category. It is not a photograph of the actual location. Real
             photos may look different from this representation.
           </Text>
           <Text style={s.sheetNote}>
@@ -68,65 +69,20 @@ export function AiRepresentationLabel({ style, testID }: Props) {
 }
 
 const s = StyleSheet.create({
+  // Solid, so that it can be read on every picture: this is a disclosure and not an ornament.
   pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: 'rgba(109,40,217,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(109,40,217,0.25)',
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    alignSelf: 'flex-start',
+    flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start',
+    backgroundColor: brand.paper, paddingHorizontal: 11, paddingVertical: 6, borderRadius: radius.pill,
   },
-  pillText: {
-    fontSize: 10,
-    lineHeight: 14,
-    fontWeight: '600',
-    color: '#6D28D9',
-  },
+  pillText: { fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.15, color: brand.ink, flexShrink: 1 },
 
   // ── Modal ───────────────────────────────────────────────────────────────────
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
+  backdrop: { ...sheet.shade },
   sheet: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: 60,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    padding: space.lg,
-    gap: space.sm,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 8,
+    position: 'absolute', left: space.md, right: space.md, bottom: 40, maxWidth: 520, marginHorizontal: 'auto',
+    backgroundColor: brand.paper, borderRadius: corner.card, padding: 20, gap: space.md,
   },
-  sheetHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  sheetTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: color.ink,
-    flex: 1,
-  },
-  sheetBody: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: color.mute,
-  },
-  sheetNote: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: color.faint,
-    fontStyle: 'italic',
-  },
+  sheetHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  sheetBody: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
+  sheetNote: { ...field.hint },
 });

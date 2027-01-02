@@ -1,3 +1,4 @@
+import { scopedSchemaQuery } from "./capability/scopedSchemaQuery.js";
 /**
  * Optional-column probes for post_media.
  *
@@ -60,4 +61,16 @@ export async function feedVariantCol(sc: any): Promise<string> {
 export function _resetStampOverlayColCache(): void {
   _hasStampOverlayCol = null;
   _hasFeedVariantCol = null;
+}
+
+/** Older stores can still serve their existing media while the description migration rolls out. */
+const descriptionStores = new WeakSet<object>();
+export async function postMediaDescriptionColumns(sc: any): Promise<string> {
+  if (!descriptionStores.has(sc)) {
+    try {
+      const { error } = await scopedSchemaQuery('mediaDescription', () => sc.from('post_media').select('caption,alt_text').limit(0));
+      if (!error) descriptionStores.add(sc);
+    } catch { return ''; }
+  }
+  return descriptionStores.has(sc) ? ', caption, alt_text' : '';
 }

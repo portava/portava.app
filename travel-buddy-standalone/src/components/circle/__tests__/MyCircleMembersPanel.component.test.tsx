@@ -13,7 +13,7 @@
  */
 import React from 'react';
 import { Alert } from 'react-native';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import { MyCircleMembersPanel } from '../MyCircleMembersPanel.tsx';
 
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn() } }));
@@ -43,7 +43,7 @@ describe('MyCircleMembersPanel', () => {
   async function confirmRemove(getByTestId: (id: string) => any, id: string) {
     await fireEvent.press(getByTestId(`circle-remove-${id}`));
     const btns = alertSpy.mock.calls[alertSpy.mock.calls.length - 1][2] as Btn[];
-    await btns.find((b) => b.text === 'Remove')!.onPress!();
+    await act(async () => { btns.find((b) => b.text === 'Remove')!.onPress!(); });
   }
 
   it('lists members, minus anyone in a block relation', async () => {

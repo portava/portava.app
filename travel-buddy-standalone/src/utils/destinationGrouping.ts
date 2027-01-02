@@ -11,7 +11,7 @@
  */
 
 import type { PassportMemory } from '../services/passportStamps.ts';
-import type { PassportStamp, PassportPostcard } from '../types/models.ts';
+import type { PassportStamp, PassportPostcard } from '../types/models.ts'; import { postcardStill } from '../lib/media/videoPosterRef.ts';
 import type { TripRow } from '../services/trips.ts';
 
 export interface DestinationGroup {
@@ -27,7 +27,7 @@ export interface DestinationGroup {
   trips: TripRow[];
   /** ISO date of the most recent item across all content types. */
   mostRecentAt: string;
-  /** Best available hero image URL (prefers postcard, then trip cover). */
+  /** Best available hero image URL (prefers a photo postcard, then trip cover, then the poster of a video postcard). */
   heroImageUrl: string | null;
   /** Total number of content items across all types. */
   totalCount: number;
@@ -118,10 +118,10 @@ export function groupByDestination(
 
   // --- Post-process: compute hero image, mostRecentAt, totalCount ---
   for (const g of map.values()) {
-    // Hero image: prefer postcard with media, then trip cover
-    const heroPostcard = g.postcards.find((p) => p.mediaUrl);
+    // Hero image: a photo postcard, then trip cover, then a video postcard's poster (never the video file; an old video may have none)
+    const stills = g.postcards.map(postcardStill).filter((still) => still.uri);
     const heroTrip = g.trips.find((t) => t.coverUrl);
-    g.heroImageUrl = heroPostcard?.mediaUrl ?? heroTrip?.coverUrl ?? null;
+    g.heroImageUrl = stills.find((still) => !still.isVideo)?.uri ?? heroTrip?.coverUrl ?? stills[0]?.uri ?? null;
 
     // Most recent activity date
     g.mostRecentAt = mostRecentDate([

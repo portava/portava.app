@@ -5,8 +5,10 @@
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
-import { withSensingZone } from './sensing/sensingZoneHint.ts';
+import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
+import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { withSensingZone } from './sensing/sensingZoneHint.ts'; import type { CardFeedback } from '../types/hideableCard.ts';
 
 type AsyncStorageStub = {
   setItem(k: string, v: string): Promise<void>;
@@ -35,19 +37,27 @@ async function freshToken(): Promise<string | null> {
   return freshApiToken();
 }
 
-async function tokenForCompass(owner?: DiscoveryScope): Promise<string | null> {
-  const token = await freshToken();
+interface DispatchGuard {
+  current(): boolean;
+  token(): Promise<string | null>;
+}
+
+async function tokenForCompass(owner?: DiscoveryScope, guard?: DispatchGuard): Promise<string | null> {
+  const token = guard ? await guard.token() : await freshToken();
+  if (guard && (!token || !guard.current())) throw new Error('session_changed');
   if (owner && (!isCurrentDiscoveryScope(owner) || (owner.viewer !== undefined && owner.viewer !== viewerKeyForToken(token)))) {
     throw new Error('session_changed');
   }
   return token;
 }
 
-async function authedFetch(path: string, opts: RequestInit = {}, owner?: DiscoveryScope): Promise<Response> {
-  const token = await tokenForCompass(owner);
+async function authedFetch(path: string, opts: RequestInit = {}, owner?: DiscoveryScope, guard?: DispatchGuard): Promise<Response> {
+  const token = await tokenForCompass(owner, guard);
+  if (guard && !guard.current()) throw new Error('session_changed');
   if (owner && !isCurrentDiscoveryScope(owner)) throw new Error('session_changed');
   return fetch(`${apiBase()}${path}`, {
     ...opts,
+    ...(guard ? { redirect: 'error' as const, credentials: 'omit' as const, cache: 'no-store' as const } : {}),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -86,7 +96,7 @@ export interface CompassFeedItem {
   title?: string;
   score?: number;
   recommendationToken?: string;
-  explanationKey?: string;
+  explanationKey?: string; /** What can be hidden from it; `category` may be only the kind of card. */ feedback?: { category: string | null; hashtags: string[] };
   data?: Record<string, unknown>;
 }
 
@@ -95,7 +105,7 @@ export interface CompassFeedResponse {
   nextCursor: string | null;
   fallback: boolean;
   fallbackReason?: string;
-  compassEnabled?: boolean;
+  compassEnabled?: boolean; /** Names of what the server could not read. The sections then lack something. */ unreadSources?: string[];
   safeItems?: CompassFeedItem[];
 }
 
@@ -156,7 +166,7 @@ function normalizeSectionResponse(raw: any): CompassFeedResponse {
         title:              inner.title ?? fi.title ?? undefined,
         score:              fi.finalScore ?? undefined,
         recommendationToken: fi.recommendationId ?? fi.recommendationToken ?? undefined,
-        explanationKey:     fi.explanationKey ?? undefined,
+        explanationKey:     fi.explanationKey ?? undefined, feedback: inner.feedback ?? undefined, // what the card's menu can hide
         data:               inner.data ?? undefined,
       };
     }),
@@ -167,7 +177,7 @@ function normalizeSectionResponse(raw: any): CompassFeedResponse {
     nextCursor:    raw.nextCursor ?? null,
     fallback:      raw.fallback ?? false,
     fallbackReason: raw.fallbackReason ?? undefined,
-    compassEnabled: raw.compassEnabled ?? !raw.fallback,
+    compassEnabled: raw.compassEnabled ?? !raw.fallback, unreadSources: Array.isArray(raw.unreadSources) ? raw.unreadSources : undefined,
     safeItems:     (raw.safeItems ?? []).map((fi: any): CompassFeedItem => {
       const inner = fi.item ?? fi;
       return {
@@ -177,7 +187,7 @@ function normalizeSectionResponse(raw: any): CompassFeedResponse {
         title:    inner.title ?? fi.title ?? undefined,
         data:     inner.data ?? undefined,
         recommendationToken: fi.recommendationId ?? fi.recommendationToken ?? undefined,
-        explanationKey:      fi.explanationKey ?? undefined,
+        explanationKey:      fi.explanationKey ?? undefined, feedback: inner.feedback ?? undefined,
       };
     }),
   };
@@ -192,6 +202,7 @@ const COMPASS_SECTION_TIMEOUT_MS = 15_000;
 export async function fetchCompassSection(
   section: string,
   params: { city?: string; cursor?: string } = {},
+  session?: MessagingOwnerRequest,
 ): Promise<{ ok: boolean; data?: CompassFeedResponse; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   const { signal, cancel } = timeoutSignal(COMPASS_SECTION_TIMEOUT_MS);
@@ -200,9 +211,14 @@ export async function fetchCompassSection(
     if (params.city) qs.set('city', params.city);
     if (params.cursor) qs.set('cursor', params.cursor);
     qs.set('tzOffsetMinutes', String(deviceTzOffsetMinutes()));
-    const r = await authedFetch(`/api/compass/feed/section/${encodeURIComponent(section)}?${qs.toString()}`, { signal });
+    const path = `/api/compass/feed/section/${encodeURIComponent(section)}?${qs.toString()}`;
+    const r = session
+      ? await fetchOwnedApi(path, { owner: session, signal })
+      : await authedFetch(path, { signal, cache: 'no-store' }, currentDiscoveryScope());
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
-    return { ok: true, data: normalizeSectionResponse(await r.json()) };
+    const data = normalizeSectionResponse(await r.json());
+    if (data.sections.some(row => row.name !== section)) return { ok: false, error: 'wrong_section' };
+    return { ok: true, data };
   } catch (err) {
     return { ok: false, error: err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'network_error' };
   } finally {
@@ -221,6 +237,7 @@ export interface CompassWhyFactor {
 
 export async function fetchCompassWhy(
   recommendationId: string,
+  session?: MessagingOwnerRequest,
 ): Promise<{
   ok: boolean;
   explanation?: string;
@@ -231,7 +248,8 @@ export async function fetchCompassWhy(
 }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch(`/api/compass/why/${encodeURIComponent(recommendationId)}`);
+    const path = `/api/compass/why/${encodeURIComponent(recommendationId)}`;
+    const r = session ? await fetchOwnedApi(path, { owner: session }) : await authedFetch(path);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
     return {
@@ -269,20 +287,22 @@ export type CompassFeedbackAction =
 
 export async function postCompassFeedback(body: {
   recommendationId: string;
+  servedItemId?: string;
   action: CompassFeedbackAction;
   itemType: string;
   category?: string;
   hashtag?: string;
   topic?: string;
   targetUserId?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}, session?: MessagingOwnerRequest): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/feedback', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+    const path = '/api/compass/feedback';
+    const r = session ? await fetchOwnedApi(path, { owner: session, method: 'POST', body })
+      : await authedFetch(path, { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
+    if ((await r.json())?.updated !== true) return { ok: false, error: 'not_updated' };
+    if (session?.isCurrent()) await clearCachedFeed(session.ownerId);
     return { ok: true };
   } catch {
     return { ok: false, error: 'network_error' };
@@ -293,6 +313,7 @@ export async function postCompassFeedback(body: {
 
 /** One-shot dedupe: recommendationIds already reported as viewed this session. */
 const reportedViewedIds = new Set<string>();
+onDiscoveryScopeChange(() => reportedViewedIds.clear());
 
 /** For tests only — clear the one-shot viewed dedupe set. */
 export function _resetReportedOutcomes(): void { reportedViewedIds.clear(); }
@@ -300,18 +321,25 @@ export function _resetReportedOutcomes(): void { reportedViewedIds.clear(); }
 /**
  * Fire-and-forget "viewed" outcome report for a recommendation the user
  * actually opened (not merely scrolled past). One-shot per recommendationId
- * per session; the server additionally dedupes per user+recommendation+stage.
+ * per session; the server also dedupes per user, item and stage for 30 days.
  * Never blocks the UI and never throws — failures are silent.
  */
 export function reportCompassViewed(
   recommendationId: string | null | undefined,
   itemId?: string | null,
+  session?: MessagingOwnerRequest,
 ): void {
-  const key = recommendationId ?? (itemId ? `item:${itemId}` : null);
-  if (!key) return;
+  const receipt = recommendationId ?? (itemId ? `item:${itemId}` : null);
+  if (!receipt || (session && (!session.isCurrent() || !recommendationId))) return;
+  const key = session ? JSON.stringify([session.ownerId, session.sessionId, receipt]) : receipt;
   if (!isSupabaseConfigured || !apiBase()) return;
   if (reportedViewedIds.has(key)) return;
   reportedViewedIds.add(key);
+  if (session) {
+    void fetchOwnedApi('/api/compass/outcomes', { owner: session, method: 'POST', body: { recommendationId, stage: 'viewed' } })
+      .then(result => { if (!result.ok) reportedViewedIds.delete(key); }, () => reportedViewedIds.delete(key));
+    return;
+  }
   void authedFetch('/api/compass/outcomes', {
     method: 'POST',
     body: JSON.stringify(
@@ -339,8 +367,8 @@ export interface CompassPreferences {
   delayed_post_default?: boolean;
   visibility_sub_controls?: Record<string, boolean>;
   safety_preference?: string;
-  rent_buddy_discoverable?: boolean;
-}
+  rent_buddy_discoverable?: boolean; avoid_styles?: string[]; verified_users_only?: boolean; public_meetups_only?: boolean;
+} export type CompassListKey = 'interests' | 'travel_styles' | 'preferred_languages' | 'hidden_categories' | 'muted_hashtags' | 'exclude_budget_styles' | 'avoid_styles'; export type CompassPreferencesPatch = Partial<CompassPreferences> & { list_changes?: Partial<Record<CompassListKey, { add?: string[]; remove?: string[] }>> }; // one entry in or out of a list, whatever another phone saved meanwhile
 
 // ── City confidence ───────────────────────────────────────────────────────────
 
@@ -451,10 +479,10 @@ export async function fetchCityConfidence(
   return fetchCityConfidenceFromNetwork(city, cacheKey);
 }
 
-export async function fetchCompassPreferences(): Promise<{ ok: boolean; data?: CompassPreferences; error?: string }> {
+export async function fetchCompassPreferences(session?: MessagingOwnerRequest): Promise<{ ok: boolean; data?: CompassPreferences; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/preferences');
+    const r = session ? await fetchOwnedApi('/api/compass/me/preferences', { owner: session }) : await authedFetch('/api/compass/me/preferences');
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
     return { ok: true, data: body.preferences };
@@ -464,17 +492,17 @@ export async function fetchCompassPreferences(): Promise<{ ok: boolean; data?: C
 }
 
 export async function patchCompassPreferences(
-  patch: Partial<CompassPreferences>,
-): Promise<{ ok: boolean; data?: CompassPreferences; error?: string }> {
+  patch: CompassPreferencesPatch, session?: MessagingOwnerRequest,
+): Promise<{ ok: boolean; data?: CompassPreferences; /** Hidden or muted before this request; missing from an older server. */ already?: { hidden_categories?: string[]; muted_hashtags?: string[] }; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/preferences', {
+    const r = session ? await fetchOwnedApi('/api/compass/me/preferences', { owner: session, method: 'PATCH', body: patch }) : await authedFetch('/api/compass/me/preferences', {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.preferences };
+    if (session?.isCurrent()) await clearCachedFeed(session.ownerId).catch(() => {}); return { ok: true, data: body.preferences, already: body.already }; // picks kept on the phone were made for the old choices
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -490,12 +518,17 @@ export interface CompassActiveReward {
   boostEnabled: boolean;
 }
 
-export async function fetchCompassActiveReward(): Promise<{ ok: boolean; data?: CompassActiveReward; error?: string }> {
+export async function fetchCompassActiveReward(session?: OwnedApiContext): Promise<{ ok: boolean; data?: CompassActiveReward; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/active-reward');
+    const r = await fetchOwnedApi('/api/compass/me/active-reward', session);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
-    return { ok: true, data: await r.json() };
+    const { tier, tierLabel, badges, visibilityMessage, boostEnabled } = await r.json();
+    if (typeof tier !== 'string' || typeof tierLabel !== 'string' || typeof visibilityMessage !== 'string'
+      || typeof boostEnabled !== 'boolean' || !Array.isArray(badges) || !badges.every(b => typeof b === 'string')) {
+      return { ok: false, error: 'invalid_reward' };
+    }
+    return { ok: true, data: { tier, tierLabel, badges, visibilityMessage, boostEnabled } };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -512,16 +545,20 @@ export interface CompassFrontloadData {
 export async function fetchCompassFrontload(params: {
   city?: string | null;
   interests?: string[];
-} = {}): Promise<{ ok: boolean; data?: CompassFrontloadData; error?: string }> {
+} = {}, session?: OwnedApiContext): Promise<{ ok: boolean; data?: CompassFrontloadData; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const qs = new URLSearchParams();
+    const qs = new URLSearchParams('maxTier=0&only=feature_flags');
     if (params.city) qs.set('city', params.city);
     if (params.interests?.length) qs.set('interests', params.interests.join(','));
-    const r = await authedFetch(`/api/compass/frontload?${qs.toString()}`);
+    const r = await fetchOwnedApi(`/api/compass/frontload?${qs.toString()}`, session);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: { ...body, preloadedAt: Date.now() } };
+    // Older servers may ignore maxTier. Retain only the flag this surface uses.
+    const flags = Array.isArray(body?.tier0) ? body.tier0.filter((entry: { tier?: number; type?: string }) =>
+      entry?.tier === 0 && entry.type === 'feature_flags') : [];
+    const compassEnabled = flags.length === 1 && flags[0].data?.COMPASS_ENABLED === true;
+    return { ok: true, data: { compassEnabled, tier0: { COMPASS_ENABLED: compassEnabled }, preloadedAt: Date.now() } };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -532,7 +569,7 @@ export async function postCompassFrontloadEvent(event: {
   screen?: string;
   city?: string;
   itemId?: string;
-}): Promise<void> {
+}, session?: OwnedApiContext): Promise<void> {
   if (!isSupabaseConfigured || !apiBase()) return;
   try {
     // Server schema uses snake_case: event_type, screen, city.
@@ -541,10 +578,7 @@ export async function postCompassFrontloadEvent(event: {
       screen:     event.screen,
       city:       event.city,
     };
-    await authedFetch('/api/compass/frontload/event', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+    await fetchOwnedApi('/api/compass/frontload/event', { ...session, method: 'POST', body });
   } catch {
     // fire-and-forget
   }
@@ -553,11 +587,11 @@ export async function postCompassFrontloadEvent(event: {
 // ── Boost visibility ──────────────────────────────────────────────────────────
 
 export async function putCompassBoostVisibility(
-  enabled: boolean,
+  enabled: boolean, session?: MessagingOwnerRequest,
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/boost-visibility', {
+    const r = session ? await fetchOwnedApi('/api/compass/me/boost-visibility', { owner: session, method: 'PUT', body: { enabled } }) : await authedFetch('/api/compass/me/boost-visibility', {
       method: 'PUT',
       body: JSON.stringify({ enabled }),
     });
@@ -623,7 +657,7 @@ export interface CompassUiPlace {
    * How the hero image was sourced. Used by the client resolver to set the
    * correct priority and flag AI representations for disclosure.
    */
-  headerImageSource?: 'ai_generated' | 'provider' | 'user_upload' | 'official' | 'portava_media' | null;
+  headerImageSource?: 'ai_generated' | 'provider' | 'user_upload' | 'official' | 'portava_media' | null; /** What its card offers to hide; absent on older servers and on the viewer's own. */ feedback?: CardFeedback;
 }
 
 export interface CompassUiEvent {
@@ -632,6 +666,8 @@ export interface CompassUiEvent {
   city:        string | null;
   country:     string | null;
   startsAt:    string | null;
+  /** The zone of the event's place. Missing from an older server. */
+  timezone?:   string | null;
   category:    string | null;
   description: string | null;
   /** Phase 8 — data confidence label; absent on older server payloads. */
@@ -640,7 +676,7 @@ export interface CompassUiEvent {
   lat?:        number | null;
   lng?:        number | null;
   /** Signed recommendation token for outcome attribution; absent on older payloads. */
-  recommendationToken?: string;
+  recommendationToken?: string; /** As with a place. */ feedback?: CardFeedback;
 }
 
 export interface CompassUiPerson {
@@ -716,6 +752,7 @@ export async function postCompassAsk(
     /** Coarse area explicitly included by the traveler for this question. */
     sensingZoneIds?:  string[];
   } = {},
+  guard?: DispatchGuard,
 ): Promise<{ ok: boolean; data?: CompassAskResponse; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   const owner = currentDiscoveryScope();
@@ -725,7 +762,7 @@ export async function postCompassAsk(
       method: 'POST',
       body:   JSON.stringify({ prompt, ...withSensingZone(opts), tzOffsetMinutes: deviceTzOffsetMinutes() }),
       signal,
-    }, owner), signal);
+    }, owner, guard), signal);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await untilCompassTimeout(r.json(), signal);
     if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
@@ -739,7 +776,7 @@ export async function postCompassAsk(
 
 // expo/fetch can leave a native read pending after abort. Race the deadline
 // against each outstanding operation, including token refresh and body reads.
-function untilCompassTimeout<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+export function untilCompassTimeout<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const timeout = () => reject(new Error('timeout'));
     if (signal.aborted) timeout();
@@ -865,6 +902,7 @@ let _testStreamFetch: typeof fetch | null | undefined;
 export function _setTestStreamFetch(f: typeof fetch | null | undefined): void { _testStreamFetch = f; }
 
 export interface CompassAskStreamHandlers {
+  guard?: DispatchGuard;
   /** Called with the progressively decoded assistant message (already stripped
    *  of the JSON envelope scaffolding) each time new delta text arrives. */
   onDelta?: (messageSoFar: string) => void;
@@ -882,14 +920,16 @@ export async function postCompassAskStream(
 ): Promise<{ ok: boolean; data?: CompassAskResponse; error?: string; streamed?: boolean }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   const doFetch = _testStreamFetch !== undefined ? _testStreamFetch : getStreamFetch();
-  if (!doFetch) return { ...await postCompassAsk(prompt, opts), streamed: false };
+  if (!doFetch) return { ...await postCompassAsk(prompt, opts, handlers.guard), streamed: false };
   const owner = currentDiscoveryScope();
   const { signal, cancel } = timeoutSignal(COMPASS_ASK_TIMEOUT_MS);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    const token = await untilCompassTimeout(tokenForCompass(owner), signal);
+    const token = await untilCompassTimeout(tokenForCompass(owner, handlers.guard), signal);
+    if (handlers.guard && !handlers.guard.current()) return { ok: false, error: 'session_changed' };
     if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
     const r = await untilCompassTimeout(doFetch(`${apiBase()}/api/compass/ask`, {
+      ...(handlers.guard ? { redirect: 'error' as const, credentials: 'omit' as const, cache: 'no-store' as const } : {}),
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1008,13 +1048,13 @@ export interface CompassRecommendationsResponse {
   recommendations: CompassRecommendation[];
   surface: string;
   /** Present only on the trip surface. */
-  attention?: CompassBriefAttention;
+  attention?: CompassBriefAttention; /** What the server understood of a question for the map, see readCompassAnswer. */ question?: unknown; /** What could not be read: the list then lacks something. */ unreadSources?: string[];
 }
 
 export async function fetchCompassRecommendations(params: {
   surface?:   string;
   q?:         string;
-  city?:      string;
+  city?:      string; /** The map shows a place without a known city: not the home city then. */ cityUnknown?: boolean;
   limit?:     number;
   startDate?: string;
   endDate?:   string;
@@ -1030,13 +1070,13 @@ export async function fetchCompassRecommendations(params: {
   intentEnergy?:   number;
   intentNovelty?:  number;
   intentExpiresAt?: string;
-} = {}): Promise<{ ok: boolean; data?: CompassRecommendationsResponse; error?: string }> {
+} = {}, context?: OwnedApiContext): Promise<{ ok: boolean; data?: CompassRecommendationsResponse; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
     const qs = new URLSearchParams();
     if (params.surface)   qs.set('surface', params.surface);
     if (params.q)         qs.set('q', params.q);
-    if (params.city)      qs.set('city', params.city);
+    if (params.city)      qs.set('city', params.city); else if (params.cityUnknown) qs.set('cityUnknown', '1');
     if (params.limit != null) qs.set('limit', String(params.limit));
     if (params.startDate) qs.set('startDate', params.startDate);
     if (params.endDate)   qs.set('endDate', params.endDate);
@@ -1046,7 +1086,8 @@ export async function fetchCompassRecommendations(params: {
     if (params.intentNovelty != null) qs.set('intentNovelty', String(params.intentNovelty));
     if (params.intentExpiresAt)      qs.set('intentExpiresAt', params.intentExpiresAt);
     qs.set('tzOffsetMinutes', String(deviceTzOffsetMinutes()));
-    const r = await authedFetch(`/api/compass/recommendations?${qs.toString()}`);
+    const path = `/api/compass/recommendations?${qs.toString()}`;
+    const r = context ? await fetchOwnedApi(path, context) : await authedFetch(path);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     return { ok: true, data: await r.json() };
   } catch {
@@ -1135,7 +1176,7 @@ export interface CompassSettings {
   show_people_recommendations?: boolean;
   allow_smart_notifications?: boolean;
   onboarding_completed?: boolean;
-  onboarding_completed_at?: string;
+  onboarding_completed_at?: string; current_city?: string | null; /** The city could not be read: it is not known that there is none. */ current_city_unavailable?: boolean;
   updated_at?: string;
 }
 
@@ -1372,16 +1413,16 @@ export async function fetchAutopilotProposals(
 export async function resolveAutopilotProposal(
   proposalId: string,
   action: 'confirm' | 'decline',
-): Promise<{ ok: boolean; applied?: number; blocked?: string[]; error?: string }> {
+): Promise<{ ok: boolean; applied?: number; blocked?: string[]; /** What it was to repair is gone. */ expired?: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
   try {
     const r = await authedFetch(`/api/autopilot/proposals/${proposalId}/${action}`, {
       method: 'POST',
       body: JSON.stringify({}),
     });
-    if (!r.ok) return { ok: false, error: `http_${r.status}` };
+    if (!r.ok) return { ok: false, error: r.status === 409 && (await r.json().catch(() => null))?.status === 'pending' ? 'under_way' : `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, applied: body.applied, blocked: body.blocked };
+    return { ok: true, applied: body.applied, blocked: body.blocked, expired: body.status === 'expired' };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1436,16 +1477,22 @@ export async function putAutopilotSettings(
 export interface CompassSettingsResult {
   ok: boolean;
   data?: CompassSettings;
+  stored?: boolean;
   error?: string;
 }
 
-export async function fetchCompassSettings(): Promise<CompassSettingsResult> {
+export async function fetchCompassSettings(session?: MessagingOwnerRequest): Promise<CompassSettingsResult> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
+  const owner = currentDiscoveryScope();
   try {
-    const r = await authedFetch('/api/compass/settings');
+    const r = session
+      ? await fetchOwnedApi('/api/compass/settings', { owner: session })
+      : await authedFetch('/api/compass/settings', { cache: 'no-store' }, owner);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.settings ?? {} };
+    if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
+    if (!body?.settings || typeof body.settings !== 'object') return { ok: false, error: 'invalid_settings' };
+    return { ok: true, data: body.settings, stored: body.stored };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1453,27 +1500,36 @@ export async function fetchCompassSettings(): Promise<CompassSettingsResult> {
 
 export async function patchCompassSettings(
   patch: Partial<CompassSettings>,
+  session?: MessagingOwnerRequest,
 ): Promise<CompassSettingsResult> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
+  const owner = currentDiscoveryScope();
   try {
-    const r = await authedFetch('/api/compass/settings', {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    });
+    const r = session
+      ? await fetchOwnedApi('/api/compass/settings', { owner: session, method: 'PATCH', body: patch })
+      : await authedFetch('/api/compass/settings', { method: 'PATCH', body: JSON.stringify(patch) }, owner);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.settings ?? {} };
+    if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
+    // The settings screen invalidates once for the entire decision, including
+    // ambiguous outcomes. Other callers retain the existing success path.
+    if (!session && patch.show_people_recommendations !== undefined) invalidateDiscoveryCaches();
+    if (body?.refreshRequired || !body?.settings ||
+        !Object.entries(patch).every(([key, value]) => body.settings[key] === value)) {
+      return { ok: false, error: 'refresh_required' };
+    }
+    return { ok: true, data: body.settings };
   } catch {
     return { ok: false, error: 'network_error' };
   }
 }
 
-export async function deleteCompassContext(): Promise<{ ok: boolean; error?: string }> {
+export async function deleteCompassContext(session?: MessagingOwnerRequest): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/context', { method: 'DELETE' });
+    const r = await fetchOwnedApi('/api/compass/context', { owner: session, method: 'DELETE' });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
-    return { ok: true };
+    return { ok: (await r.json())?.ok === true };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1508,9 +1564,14 @@ export interface CompassAnalyticsEvent {
  */
 export async function postCompassAnalyticsEvent(
   event: CompassAnalyticsEvent,
+  session?: MessagingOwnerRequest,
 ): Promise<void> {
   if (!isSupabaseConfigured || !apiBase()) return;
   try {
+    if (session) {
+      await fetchOwnedApi('/api/compass/analytics', { owner: session, method: 'POST', body: event });
+      return;
+    }
     await authedFetch('/api/compass/analytics', {
       method: 'POST',
       body: JSON.stringify(event),
@@ -1609,14 +1670,16 @@ export async function fetchCompassTravelerMatches(params: {
   limit?: number;
 } = {}): Promise<CompassTravelerMatchesResult> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured() as CompassTravelerMatchesResult;
+  const owner = currentDiscoveryScope();
   try {
     const qs = new URLSearchParams({ surface: 'traveler' });
     if (params.city) qs.set('city', params.city);
     if (params.limit != null) qs.set('limit', String(params.limit));
     qs.set('tzOffsetMinutes', String(deviceTzOffsetMinutes()));
-    const r = await authedFetch(`/api/compass/recommendations?${qs.toString()}`);
+    const r = await authedFetch(`/api/compass/recommendations?${qs.toString()}`, {}, owner);
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
+    if (!isCurrentDiscoveryScope(owner)) return { ok: false, error: 'session_changed' };
     if (body.disabled) return { ok: true, data: [], disabled: true };
     return { ok: true, data: (body.recommendations ?? []) as CompassTravelerResult[] };
   } catch {
@@ -1688,44 +1751,58 @@ export async function checkCompassTelegraphAvailable(threadId: string): Promise<
   return result.ok && !result.flagDisabled;
 }
 
-// ── AsyncStorage helpers ──────────────────────────────────────────────────────
-
+// Recommendations carry private context and issued tokens. Never replay
+// user-only disk entries across sign-ins or persist a new response there.
+export interface CompassFeedScope {
+  owner: MessagingOwnerRequest;
+  section: string;
+  city?: string | null;
+}
 const FEED_CACHE_PREFIX = 'compass_feed_cache:';
+const feedPages = new Map<string, { owner: MessagingOwnerRequest; feed: CompassFeedResponse; at: number }>();
+onDiscoveryScopeChange(() => feedPages.clear());
 
-export async function getCachedFeed(userId: string): Promise<CompassFeedResponse | null> {
-  const store = getStorage();
-  if (!store) return null;
-  try {
-    const raw = await store.getItem(`${FEED_CACHE_PREFIX}${userId}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    // Expire cache after 30 minutes
-    if (Date.now() - (parsed._cachedAt ?? 0) > 30 * 60 * 1000) return null;
-    return parsed.feed ?? null;
-  } catch {
+function feedKey(scope: CompassFeedScope): string {
+  return JSON.stringify([scope.owner.ownerId, scope.section, scope.city ?? null, deviceTzOffsetMinutes()]);
+}
+
+async function removeLegacyFeed(userId: string) {
+  try { await getStorage()?.removeItem(FEED_CACHE_PREFIX + userId); } catch { /* Never read it back. */ }
+}
+
+export async function getCachedFeed(userId: string, scope: CompassFeedScope): Promise<CompassFeedResponse | null> {
+  if (!scope.owner.isCurrent() || scope.owner.ownerId !== userId) return null;
+  void removeLegacyFeed(userId);
+  const key = feedKey(scope);
+  const page = feedPages.get(key);
+  if (!page) return null;
+  const age = Date.now() - page.at;
+  if (!page.owner.isCurrent() || page.owner.sessionId !== scope.owner.sessionId || age < 0 || age >= 60_000) {
+    feedPages.delete(key);
     return null;
   }
+  return page.feed;
 }
 
-export async function setCachedFeed(userId: string, feed: CompassFeedResponse): Promise<void> {
-  const store = getStorage();
-  if (!store) return;
-  try {
-    await store.setItem(`${FEED_CACHE_PREFIX}${userId}`, JSON.stringify({ feed, _cachedAt: Date.now() }));
-  } catch {
-    // ignore storage errors
-  }
+export async function setCachedFeed(userId: string, feed: CompassFeedResponse, scope: CompassFeedScope): Promise<void> {
+  if (!scope.owner.isCurrent() || scope.owner.ownerId !== userId) return;
+  const key = feedKey(scope);
+  feedPages.delete(key);
+  if (feed.fallback || feed.compassEnabled === false || feed.sections.some(row => row.name !== scope.section)) return;
+  if (feedPages.size >= 8) feedPages.delete(feedPages.keys().next().value!);
+  feedPages.set(key, { owner: scope.owner, feed, at: Date.now() });
 }
 
-/** Remove the cached Compass feed for a user from local storage (e.g. on logout). */
-export async function clearCachedFeed(userId: string): Promise<void> {
-  const store = getStorage();
-  if (!store) return;
-  try {
-    await store.removeItem(`${FEED_CACHE_PREFIX}${userId}`);
-  } catch {
-    // best-effort
+/** Logout clears every section for this account. A denied request retires its page. */
+export async function clearCachedFeed(userId: string, scope?: CompassFeedScope): Promise<void> {
+  if (scope) {
+    if (scope.owner.isCurrent() && scope.owner.ownerId === userId) feedPages.delete(feedKey(scope));
+    return;
   }
+  for (const [key, page] of feedPages) {
+    if (page.owner.ownerId === userId) feedPages.delete(key);
+  }
+  await removeLegacyFeed(userId);
 }
 
 // ── Phase 6: Compass Remembers — layered memory ───────────────────────────────
@@ -1747,16 +1824,33 @@ export interface CompassMemory {
   updatedAt:      string;
 }
 
+function validOwnedMemory(row: CompassMemory, ownerId: string) {
+  return row?.userId === ownerId && typeof row.id === 'string' && !!row.id.trim()
+    && typeof row.content === 'string' && !!row.content.trim() && typeof row.category === 'string'
+    && typeof row.updatedAt === 'string' && Number.isFinite(Date.parse(row.updatedAt))
+    && ['trip', 'session', 'long_term', 'circle'].includes(row.scope)
+    && (row.scope === 'circle' ? typeof row.circleOwnerId === 'string' && !!row.circleOwnerId.trim()
+      : row.circleOwnerId === null);
+}
+
 export async function fetchCompassMemories(
   scope?: CompassMemoryScope,
+  context: OwnedApiContext = {},
 ): Promise<{ ok: boolean; data?: CompassMemory[]; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
     const qs = scope ? `?scope=${encodeURIComponent(scope)}` : '';
-    const r = await authedFetch(`/api/compass/me/memories${qs}`);
+    const owner = context.owner ?? captureObservedOwnerSnapshot();
+    if (!owner) return { ok: false, error: 'session_changed' };
+    const r = await fetchOwnedApi(`/api/compass/me/memories${qs}`, { ...context, owner });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.memories ?? [] };
+    const rows: CompassMemory[] = body.memories;
+    if (!Array.isArray(rows) || !rows.every(row => validOwnedMemory(row, owner.ownerId)
+      && (!scope || row.scope === scope)) || new Set(rows.map(row => row.id)).size !== rows.length) {
+      return { ok: false, error: 'invalid_memories' };
+    }
+    return { ok: true, data: rows };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1766,16 +1860,20 @@ export async function fetchCompassMemories(
 export async function teachCompassMemory(
   statement: string,
   opts: { circleOwnerId?: string } = {},
+  context: OwnedApiContext = {},
 ): Promise<{ ok: boolean; data?: CompassMemory; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/memories/teach', {
-      method: 'POST',
-      body:   JSON.stringify({ statement, ...opts }),
+    const owner = context.owner ?? captureObservedOwnerSnapshot();
+    if (!owner) return { ok: false, error: 'session_changed' };
+    const r = await fetchOwnedApi('/api/compass/me/memories/teach', {
+      ...context, owner, method: 'POST', body: { statement, ...opts },
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.memory };
+    return validOwnedMemory(body.memory, owner.ownerId)
+      ? { ok: true, data: body.memory }
+      : { ok: false, error: 'invalid_memory' };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1784,16 +1882,21 @@ export async function teachCompassMemory(
 export async function updateCompassMemory(
   memoryId: string,
   patch: { content?: string; category?: string },
+  context: OwnedApiContext & { reviewedAt?: string } = {},
 ): Promise<{ ok: boolean; data?: CompassMemory; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch(`/api/compass/me/memories/${encodeURIComponent(memoryId)}`, {
-      method: 'PATCH',
-      body:   JSON.stringify(patch),
+    const owner = context.owner ?? captureObservedOwnerSnapshot();
+    if (!owner) return { ok: false, error: 'session_changed' };
+    const r = await fetchOwnedApi(`/api/compass/me/memories/${encodeURIComponent(memoryId)}`, {
+      ...context, owner, method: 'PATCH', body: patch,
+      headers: context.reviewedAt ? { 'If-Match': JSON.stringify(context.reviewedAt) } : {},
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.memory };
+    return validOwnedMemory(body.memory, owner.ownerId)
+      ? { ok: true, data: body.memory }
+      : { ok: false, error: 'invalid_memory' };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1801,14 +1904,16 @@ export async function updateCompassMemory(
 
 export async function forgetCompassMemory(
   memoryId: string,
+  context: OwnedApiContext & { reviewedAt?: string } = {},
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch(`/api/compass/me/memories/${encodeURIComponent(memoryId)}`, {
-      method: 'DELETE',
+    const r = await fetchOwnedApi(`/api/compass/me/memories/${encodeURIComponent(memoryId)}`, {
+      ...context, method: 'DELETE',
+      headers: context.reviewedAt ? { 'If-Match': JSON.stringify(context.reviewedAt) } : {},
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
-    return { ok: true };
+    return (await r.json())?.forgotten === true ? { ok: true } : { ok: false, error: 'invalid_receipt' };
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -1822,6 +1927,8 @@ export interface CompassHomeEvent {
   city:     string | null;
   country:  string | null;
   startsAt: string | null;
+  /** The zone of the event's place. Missing from an older server. */
+  timezone?: string | null;
   category: string | null;
 }
 
@@ -1837,8 +1944,8 @@ export interface CompassHomePerson {
 
 export interface CompassHomeResponse {
   compassEnabled: boolean;
-  fallback:       boolean;
-  timeOfDay?:     'morning' | 'afternoon' | 'evening' | 'night';
+  fallback:       boolean; /** Per section: did the server get an answer? An older one does not say. */ sources?: Partial<Record<'bestNextMove' | 'circleActivity' | 'startingSoon' | 'tonightVibe' | 'weatherWindow', 'ok' | 'unavailable'>>;
+  timeOfDay?:    'morning' | 'afternoon' | 'evening' | 'night';
   contextState?:  string;
   city?:          string | null;
   bestNextMove?:  {
@@ -2055,4 +2162,25 @@ export async function postMemoryReset(
   } catch {
     return { ok: false, error: 'network_error' };
   }
+}
+
+/** A served Compass place is a community record, not a canonical location. */
+export async function readCompassPlace(id: string, context: OwnedApiContext) {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return null;
+  try {
+    const result = await fetchOwnedApi('/api/compass/places/' + id, context);
+    if (!result.ok) return null;
+    const place = (await result.json())?.place;
+    if (place?.id !== 'db/' + id || typeof place.name !== 'string' || !place.name.trim() ||
+        typeof place.category !== 'string') return null;
+    return place as import('./discovery.ts').DiscoveryPlace & { city?: string };
+  } catch { return null; }
+}
+
+/** Only the visible pick that received an acknowledged Collections save can earn credit. */
+export function reportCompassPlaceSaved(recommendationId: string, itemId: string, session: MessagingOwnerRequest): void {
+  if (!session.isCurrent() || !recommendationId || !itemId || !isSupabaseConfigured || !apiBase()) return;
+  void fetchOwnedApi('/api/compass/outcomes', {
+    owner: session, method: 'POST', body: { recommendationId, itemId, stage: 'saved' },
+  }).catch(() => { /* The bookmark is already durable even when attribution fails. */ });
 }

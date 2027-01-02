@@ -227,10 +227,12 @@ jest.mock('../../../src/components/map/MapContributionSheet', () => {
 });
 
 // NOTE: intentional stub — not under test here.
+let mockPositionSource = 'gps_fresh';
+let mockPrecision: 'approximate' | undefined;
 jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => ({
-    locationState: { coords: { lat: 14.6, lng: 120.98 }, place: null, permissionStatus: 'granted' },
-    resolvedLocation: { place: null, coords: { lat: 14.6, lng: 120.98 }, source: 'home', freshness: 'live' },
+    locationState: { coords: { lat: 14.6, lng: 120.98 }, place: null, permissionStatus: 'granted', source: mockPositionSource, coordsPrecision: mockPrecision },
+    resolvedLocation: { place: null, coords: { lat: 14.6, lng: 120.98 }, source: mockPositionSource, freshness: 'live' },
     requireLocation: jest.fn(),
   }),
 }));
@@ -397,6 +399,8 @@ function captureOn() {
 beforeEach(() => {
   for (const key of Object.keys(mockFlags)) delete mockFlags[key];
   mockArrivalPick = null;
+  mockPositionSource = 'gps_fresh';
+  mockPrecision = undefined;
   shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' } as never);
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
@@ -487,6 +491,16 @@ describe('FullScreenMapScreen — §38 arrival prompt', () => {
     await act(async () => { await view.rerender(<FullScreenMapScreen />); });
 
     await waitFor(() => expect(screen.getByTestId('contribution-sheet')).toBeTruthy());
+  });
+
+  it.each(['manual_city', 'home', 'last_known', 'approximate'])('never treats %s as evidence of arrival', async source => {
+    captureOn();
+    mockPositionSource = source === 'approximate' ? 'gps_fresh' : source;
+    if (source === 'approximate') mockPrecision = 'approximate';
+    mockArrivalPick = ARRIVAL_PICK;
+    await render(<FullScreenMapScreen />);
+    await waitFor(() => expect(screen.getByTestId('map-view')).toBeTruthy());
+    expect(screen.queryByTestId('contribution-sheet')).toBeNull();
   });
 
   it('opens the sheet on arrival when capture is on', async () => {

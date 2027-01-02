@@ -239,7 +239,51 @@
         }
       ],
       "compile": null,
-      "freedom": null,
+      "freedom": {
+        "conflicts": [],
+        "unplacedCommitmentIds": [],
+        "windows": [
+          {
+            "beginsAt": "2026-09-12T00:00:00.000Z",
+            "certified": false,
+            "durationMinutes": 2220,
+            "endsAt": "2026-09-13T13:00:00.000Z",
+            "hardConstraints": [
+              "NO_ORIGIN",
+              "TRAVEL_UNKNOWN",
+              "NEXT_IS_FIXED"
+            ],
+            "id": "fw:start:flight",
+            "position": "before_first",
+            "reservedMinutes": null
+          },
+          {
+            "beginsAt": "2026-09-13T14:15:00.000Z",
+            "certified": true,
+            "durationMinutes": 330,
+            "endsAt": "2026-09-13T19:45:00.000Z",
+            "hardConstraints": [
+              "NEXT_IS_FIXED"
+            ],
+            "id": "fw:flight:dinner",
+            "position": "between",
+            "reservedMinutes": 15
+          },
+          {
+            "beginsAt": "2026-09-13T20:00:00.000Z",
+            "certified": false,
+            "durationMinutes": 3119,
+            "endsAt": "2026-09-15T23:59:00.000Z",
+            "hardConstraints": [
+              "NO_DESTINATION",
+              "PREVIOUS_END_UNKNOWN"
+            ],
+            "id": "fw:dinner:end",
+            "position": "after_last",
+            "reservedMinutes": 0
+          }
+        ]
+      },
       "health": {
         "level": "HEALTHY",
         "priority": {
@@ -283,7 +327,11 @@
           "potentialCostMinor": 0,
           "reasonCode": null,
           "requiresUserConfirmation": false,
-          "windowAfter": null
+          "windowAfter": {
+            "durationMinutesAfter": 210,
+            "durationMinutesBefore": 330,
+            "id": "fw:flight:dinner"
+          }
         }
       ],
       "meeting": null,
@@ -401,9 +449,7 @@
               "arriveAt": "2026-09-13T12:10:00.000Z",
               "candidateId": "museum",
               "leaveBy": "2026-09-13T13:25:00.000Z",
-              "reasonCodes": [
-                "EXPERIENCE_WINDOW_UNCERTIFIED"
-              ],
+              "reasonCodes": [],
               "score": 0.417,
               "verdict": "EXECUTABLE"
             },
@@ -412,8 +458,7 @@
               "candidateId": "tour",
               "leaveBy": null,
               "reasonCodes": [
-                "EXPERIENCE_WEATHER_INVALIDATED",
-                "EXPERIENCE_WINDOW_UNCERTIFIED"
+                "EXPERIENCE_WEATHER_INVALIDATED"
               ],
               "score": 0,
               "verdict": "NOT_EXECUTABLE"
@@ -431,9 +476,7 @@
               "arriveAt": "2026-09-13T12:10:00.000Z",
               "candidateId": "museum",
               "leaveBy": "2026-09-13T13:25:00.000Z",
-              "reasonCodes": [
-                "EXPERIENCE_WINDOW_UNCERTIFIED"
-              ],
+              "reasonCodes": [],
               "score": 0.417,
               "verdict": "EXECUTABLE"
             },
@@ -441,9 +484,7 @@
               "arriveAt": "2026-09-13T12:10:00.000Z",
               "candidateId": "tour",
               "leaveBy": "2026-09-13T13:10:00.000Z",
-              "reasonCodes": [
-                "EXPERIENCE_WINDOW_UNCERTIFIED"
-              ],
+              "reasonCodes": [],
               "score": 0.417,
               "verdict": "EXECUTABLE"
             }
@@ -458,8 +499,7 @@
             {
               "candidateId": "tour",
               "reasonCodes": [
-                "EXPERIENCE_WEATHER_INVALIDATED",
-                "EXPERIENCE_WINDOW_UNCERTIFIED"
+                "EXPERIENCE_WEATHER_INVALIDATED"
               ]
             }
           ],
@@ -487,12 +527,11 @@
             "reservedMinutes": null
           },
           {
-            "beginsAt": "2026-09-13T11:00:00.000Z",
-            "certified": false,
-            "durationMinutes": 525,
+            "beginsAt": "2026-09-13T11:30:00.000Z",
+            "certified": true,
+            "durationMinutes": 495,
             "endsAt": "2026-09-13T19:45:00.000Z",
             "hardConstraints": [
-              "PREVIOUS_END_UNKNOWN",
               "NEXT_IS_FIXED"
             ],
             "id": "fw:A:B",
@@ -615,7 +654,7 @@
             "planId": null,
             "reason": "FALLBACK_OPPORTUNITY",
             "sharedMutation": true,
-            "toStartsAt": "2026-09-13T12:10:00.000Z"
+            "toStartsAt": "2026-09-13T15:00:00.000Z"
           }
         ],
         "proposals": [
@@ -831,26 +870,26 @@
       "replan": {
         "counts": {
           "add": 0,
-          "cancel": 0,
+          "cancel": 2,
           "keep": 0,
-          "move": 2
+          "move": 0
         },
         "entries": [
           {
             "experienceId": null,
-            "op": "move",
+            "op": "cancel",
             "planId": "p1",
             "reason": "PLAN_IN_CONFLICT",
             "sharedMutation": true,
-            "toStartsAt": "2026-09-13T16:20:00.000Z"
+            "toStartsAt": null
           },
           {
             "experienceId": null,
-            "op": "move",
+            "op": "cancel",
             "planId": "p2",
             "reason": "PLAN_IN_CONFLICT",
             "sharedMutation": true,
-            "toStartsAt": "2026-09-13T16:20:00.000Z"
+            "toStartsAt": null
           }
         ],
         "proposals": [
@@ -1503,6 +1542,7 @@
               "leaveBy": null,
               "reasonCodes": [
                 "EXPERIENCE_QUEUE_EXCEEDS_WINDOW",
+                "EXPERIENCE_CLOSES_DURING_STAY",
                 "EXPERIENCE_RESERVATION_REQUIRED",
                 "EXPERIENCE_SERVES_GOAL",
                 "EXPERIENCE_WINDOW_UNCERTIFIED"
@@ -1605,6 +1645,6 @@
       "urgency": []
     }
   ],
-  "head": "d2540a057",
-  "note": "§46: the simulation verdict carries its Appendix B reason code (TRIP_TEMPORAL_INFEASIBLE / TRIP_TEMPORAL_UNKNOWN / null) — one new leaf per simulated change, no verdict moved."
+  "head": "e52954ca7",
+  "note": "Master v2 replanner (PR #832): moves land only in certified windows covering every traveler and the return reserve, never on another plan of theirs. A late arrival shifts all downstream plans by the delay when that fits (else the first certified slot after it). A fallback is placed in the slot the cancelled plan frees, with its opening hours rechecked there. Fixtures now give flight_delay_on_arrival its day's free time and rain_invalidates_tour a check-in end, so both run the certified path; their decisions match the previous golden. no_time_to_travel: the old engine moved p1 and p2 into the same uncertified 16:20 slot; both now cancel with the reason. closed_venue_uncertain_hours adds EXPERIENCE_CLOSES_DURING_STAY; no decision moved."
 }

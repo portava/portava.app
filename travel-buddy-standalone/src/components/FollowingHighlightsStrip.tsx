@@ -1,4 +1,5 @@
 import { PostReferenceCover } from './PostReferenceCard.tsx';
+import { ImagePressable } from './ui/ImagePressable.tsx';
 import { POST_REFERENCE_MEDIA_TYPE } from '../services/postDestinations.ts';
 /**
  * FollowingHighlightsStrip — horizontal stories-style tray for the Explore tab.
@@ -19,14 +20,19 @@ import {
 import { HighlightRing } from './HighlightRing.tsx';
 import { viewedHighlightIds } from '../hooks/useHighlightRingState.ts';
 import { HighlightViewer } from './HighlightViewer.tsx';
-import { color, space } from '../theme/tokens.ts';
+import { avatar } from '../theme/tokens.ts'; import { brand } from '../theme/brand.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
+import { wordGrowth } from '../theme/textRoom.ts';
 import type { HighlightFeedUser, HighlightErrorKind } from '../services/highlights.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
 
-const AVATAR_SIZE = 52;
+const AVATAR_SIZE = avatar.s72;
+
+/** The colours of a surface that is not paper, such as the inbox in the dark. */
+export interface StripTone { ground: string; words: string; quiet: string; soft: string; action: string; actionWords: string }
 
 interface Props {
+  tone?: StripTone;
   users: HighlightFeedUser[];
   sessionViewedIds: Set<string>;
   onMarkViewed: (ids: string[]) => void;
@@ -69,8 +75,9 @@ function resolveRingPosterUri(user: HighlightFeedUser): string | null {
 }
 
 export function FollowingHighlightsStrip({
-  users, sessionViewedIds, onMarkViewed, unreadable = null, onRetry, onViewerClose,
+  users, sessionViewedIds, onMarkViewed, unreadable = null, onRetry, onViewerClose, tone,
 }: Props) {
+  const words = tone && { color: tone.words }, quiet = tone && { color: tone.quiet }, action = tone && { backgroundColor: tone.action }, actionWords = tone && { color: tone.actionWords };
   const { userId: currentUserId } = useSession();
   const [viewingUserId, setViewingUserId] = useState<string | null>(null);
   const viewingUser = users.find(user => user.userId === viewingUserId);
@@ -83,9 +90,9 @@ export function FollowingHighlightsStrip({
     // another try. Offering a retry that can never work is its own small lie.
     const retryable = unreadable !== 'feature_disabled';
     return (
-      <View style={styles.wrapper}>
-        <View style={styles.unreadableRow}>
-          <Text style={styles.unreadableText} numberOfLines={2}>
+      <View style={[styles.wrapper, tone && { backgroundColor: tone.ground }]}>
+        <View style={[styles.unreadableRow, tone && { backgroundColor: tone.soft }]}>
+          <Text style={[styles.unreadableText, words]}>
             {unreadable === 'feature_disabled'
               ? 'Highlights are not available on this version.'
               : 'We could not load Highlights from people you follow.'}
@@ -96,8 +103,9 @@ export function FollowingHighlightsStrip({
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Retry loading highlights"
+              style={[styles.retry, action]}
             >
-              <Text style={styles.unreadableRetry}>Retry</Text>
+              <Text style={[styles.unreadableRetry, actionWords]}>Retry</Text>
             </Pressable>
           ) : null}
         </View>
@@ -117,8 +125,8 @@ export function FollowingHighlightsStrip({
   };
 
   return (
-    <View style={styles.wrapper}>
-      <ScrollView
+    <View style={[styles.wrapper, tone && { backgroundColor: tone.ground }]}>
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.content}
@@ -127,18 +135,18 @@ export function FollowingHighlightsStrip({
           const allViewed = u.highlights.every(
             (h) => h.viewedByMe || sessionViewedIds.has(h.id),
           );
-          const label = u.handle ?? u.name ?? '';
+          const label = primaryIdentityText(u);
           const firstHighlight = u.highlights[0];
           const mediaType = firstHighlight?.mediaType;
           const posterUri = resolveRingPosterUri(u);
 
           return (
-            <Pressable
+            <ImagePressable
               key={u.userId}
               style={styles.item}
               onPress={() => setViewingUserId(u.userId)}
               accessibilityRole="button"
-              accessibilityLabel={`View ${label}'s highlights`}
+              accessibilityLabel={`View ${label}'s highlights`} accessibilityValue={{ text: `${allViewed ? "All viewed" : "New highlights"}${mediaType?.startsWith('video/') ? ', Video' : ''}` }}
             >
               <HighlightRing hasActive allViewed={allViewed} size={AVATAR_SIZE} mediaType={mediaType}>
                 {posterUri ? (
@@ -154,9 +162,9 @@ export function FollowingHighlightsStrip({
                     style={styles.avatar}
                     resizeMode="cover"
                     fallback={
-                      <View style={[styles.avatar, styles.avatarFallback]}>
+                      <View style={[styles.avatar, styles.avatarFallback, tone && { backgroundColor: tone.soft }]}>
                         <Text style={styles.avatarInitial}>
-                          {(u.name ?? u.handle ?? '?')[0].toUpperCase()}
+                          {label.replace(/^@/, '')[0].toUpperCase()}
                         </Text>
                       </View>
                     }
@@ -165,20 +173,20 @@ export function FollowingHighlightsStrip({
                 ) : firstHighlight?.mediaType === POST_REFERENCE_MEDIA_TYPE ? (
                   <PostReferenceCover uri={firstHighlight.mediaUrl} />
                 ) : (
-                  <View style={[styles.avatar, styles.avatarFallback]}>
+                  <View style={[styles.avatar, styles.avatarFallback, tone && { backgroundColor: tone.soft }]}>
                     <Text style={styles.avatarInitial}>
-                      {(u.name ?? u.handle ?? '?')[0].toUpperCase()}
+                      {label.replace(/^@/, '')[0].toUpperCase()}
                     </Text>
                   </View>
                 )}
               </HighlightRing>
-              <Text
-                style={[styles.name, allViewed && styles.nameMuted]}
-                numberOfLines={1}
+              <Text maxFontSizeMultiplier={wordGrowth(label, 14, 88)}
+                style={[styles.name, words, allViewed && styles.nameMuted, allViewed && quiet]}
+                numberOfLines={2}
               >
                 {label}
               </Text>
-            </Pressable>
+            </ImagePressable>
           );
         })}
         {unreadable ? (
@@ -186,7 +194,7 @@ export function FollowingHighlightsStrip({
           // everyone. `feature_disabled` cannot occur after a page was read,
           // but the retry rule is the same as the empty case above.
           <View style={styles.partialItem} testID="following-highlights-partial">
-            <Text style={styles.partialText} numberOfLines={3}>
+            <Text style={[styles.partialText, quiet]} numberOfLines={3}>
               We could not load all Highlights from people you follow.
             </Text>
             {unreadable !== 'feature_disabled' && onRetry ? (
@@ -195,8 +203,9 @@ export function FollowingHighlightsStrip({
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="Retry loading highlights"
+                style={[styles.retry, action]}
               >
-                <Text style={styles.unreadableRetry}>Retry</Text>
+                <Text style={[styles.unreadableRetry, actionWords]}>Retry</Text>
               </Pressable>
             ) : null}
           </View>
@@ -217,70 +226,18 @@ export function FollowingHighlightsStrip({
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  content: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    gap: space.lg,
-  },
-  item: {
-    alignItems: 'center',
-    width: 64,
-  },
-  avatar: {
-    width: AVATAR_SIZE,
-    height: AVATAR_SIZE,
-    borderRadius: AVATAR_SIZE / 2,
-  },
-  avatarFallback: {
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInitial: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: color.mute,
-  },
-  name: {
-    fontSize: 11,
-    color: color.mute,
-    marginTop: space.xs,
-    maxWidth: 64,
-    textAlign: 'center',
-  },
-  nameMuted: {
-    color: color.faint,
-  },
-  unreadableRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  unreadableText: {
-    flex: 1,
-    fontSize: 12,
-    color: color.mute,
-  },
-  unreadableRetry: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: color.signal,
-  },
-  partialItem: {
-    width: 140,
-    justifyContent: 'center',
-    gap: space.xs,
-  },
-  partialText: {
-    fontSize: 12,
-    color: color.mute,
-  },
+  wrapper: { backgroundColor: brand.paper },
+  content: { paddingHorizontal: 16, paddingVertical: 14, gap: 10 },
+  item: { alignItems: 'center', width: 90 },
+  avatar: { width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2 },
+  avatarFallback: { backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
+  avatarInitial: { fontSize: 27, fontWeight: '900', letterSpacing: -0.8, color: brand.paper },
+  name: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, marginTop: 9, maxWidth: 90, textAlign: 'center' },
+  nameMuted: { fontWeight: '600', color: brand.secondary },
+  unreadableRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14, marginHorizontal: 16, marginVertical: 12, borderRadius: 20, backgroundColor: brand.soft, paddingLeft: 18, paddingRight: 8, paddingVertical: 8 },
+  unreadableText: { flex: 1, fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.ink },
+  retry: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderRadius: 22, backgroundColor: brand.ink, paddingHorizontal: 18, paddingVertical: 10 },
+  unreadableRetry: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
+  partialItem: { width: 180, justifyContent: 'center', gap: 8 },
+  partialText: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.secondary },
 });

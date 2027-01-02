@@ -10,6 +10,7 @@
  * - Admin corridor CRUD: role gate, official_source_url required,
  *   upsert stamps last_verified_at + verified_by.
  */
+import { jsonObject, jsonRows, jsonString } from "./helpers/jsonResponse.js";
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import app from "../app.js";
@@ -190,7 +191,7 @@ async function call(method: string, path: string, token: string | null, body?: a
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
-    const json = await resp.json().catch(() => null);
+    const json = jsonObject(await resp.json());
     return { status: resp.status, json };
   } finally {
     server.close();
@@ -209,8 +210,8 @@ describe("passport CRUD", () => {
       issuingCountry: "United States", label: "Main", isPrimary: true,
     });
     assert.equal(r.status, 201);
-    assert.equal(r.json.passport.issuingCountry, "US");
-    assert.equal(r.json.passport.isPrimary, true);
+    assert.equal(jsonObject(r.json.passport).issuingCountry, "US");
+    assert.equal(jsonObject(r.json.passport).isPrimary, true);
   });
 
   it("rejects an unrecognized country", async () => {
@@ -228,7 +229,7 @@ describe("passport CRUD", () => {
     const primaries = rows.filter((r) => r.is_primary);
     assert.equal(primaries.length, 1);
     assert.equal(primaries[0].issuing_country, "PH");
-    assert.equal(r1.json.passport.issuingCountry, "US");
+    assert.equal(jsonObject(r1.json.passport).issuingCountry, "US");
   });
 
   it("refuses PATCH on another user's passport", async () => {
@@ -307,16 +308,18 @@ describe("entry matrix", () => {
     const r = await call("GET", `/trips/${TRIP_ID}/entry-requirements`, "owner-token");
     assert.equal(r.status, 200);
     assert.equal(r.json.destinationCountry, "JP");
-    assert.ok(r.json.disclaimer.length > 0);
+    assert.ok(jsonString(r.json.disclaimer).length > 0);
 
-    const self = r.json.travelers.find((t: any) => t.userId === OWNER_ID);
+    const self = jsonRows(r.json.travelers).find((t: any) => t.userId === OWNER_ID);
+    assert.ok(self);
     assert.equal(self.self, true);
     assert.equal(self.passportCountry, "US");
     assert.equal(self.status, "visa_free");
-    assert.equal(self.requirement.official_source_url, "https://www.mofa.go.jp/");
+    assert.equal(jsonObject(self.requirement).official_source_url, "https://www.mofa.go.jp/");
     assert.equal(self.lastVerifiedAt, "2026-07-01T00:00:00Z");
 
-    const other = r.json.travelers.find((t: any) => t.userId === MEMBER_ID);
+    const other = jsonRows(r.json.travelers).find((t: any) => t.userId === MEMBER_ID);
+    assert.ok(other);
     assert.equal(other.self, false);
     assert.equal(other.passportSelected, true);
     assert.equal("passportCountry" in other, false, "other travelers' passport country must be hidden");
@@ -327,7 +330,8 @@ describe("entry matrix", () => {
     // Member's PH→JP corridor has no curated row.
     const r = await call("GET", `/trips/${TRIP_ID}/entry-requirements`, "member-token");
     assert.equal(r.status, 200);
-    const self = r.json.travelers.find((t: any) => t.userId === MEMBER_ID);
+    const self = jsonRows(r.json.travelers).find((t: any) => t.userId === MEMBER_ID);
+    assert.ok(self);
     assert.equal(self.status, "unknown");
     assert.equal(self.unknownReason, "no_data_for_corridor");
     assert.equal(self.requirement, null);
@@ -338,7 +342,8 @@ describe("entry matrix", () => {
     const r = await call("GET", `/trips/${TRIP_ID}/entry-requirements`, "owner-token");
     assert.equal(r.status, 200);
     assert.equal(r.json.destinationCountry, null);
-    const self = r.json.travelers.find((t: any) => t.userId === OWNER_ID);
+    const self = jsonRows(r.json.travelers).find((t: any) => t.userId === OWNER_ID);
+    assert.ok(self);
     assert.equal(self.status, "unknown");
     assert.equal(self.unknownReason, "destination_not_recognized");
   });
@@ -370,10 +375,10 @@ describe("admin corridor CRUD", () => {
       officialSourceUrl: "https://www.mofa.go.jp/",
     });
     assert.equal(r1.status, 201);
-    assert.equal(r1.json.corridor.passport_country, "US");
-    assert.equal(r1.json.corridor.destination_country, "JP");
-    assert.equal(r1.json.corridor.verified_by, ADMIN_ID);
-    assert.ok(r1.json.corridor.last_verified_at);
+    assert.equal(jsonObject(r1.json.corridor).passport_country, "US");
+    assert.equal(jsonObject(r1.json.corridor).destination_country, "JP");
+    assert.equal(jsonObject(r1.json.corridor).verified_by, ADMIN_ID);
+    assert.ok(jsonObject(r1.json.corridor).last_verified_at);
 
     // Upsert same pair updates in place.
     const r2 = await call("POST", "/admin/entry-requirements", "admin-token", {
@@ -392,7 +397,7 @@ describe("admin corridor CRUD", () => {
     );
     const r = await call("GET", "/admin/entry-requirements?passport=US", "admin-token");
     assert.equal(r.status, 200);
-    assert.equal(r.json.corridors.length, 1);
-    assert.equal(r.json.corridors[0].passport_country, "US");
+    assert.equal(jsonRows(r.json.corridors).length, 1);
+    assert.equal(jsonRows(r.json.corridors)[0].passport_country, "US");
   });
 });

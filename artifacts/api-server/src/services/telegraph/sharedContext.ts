@@ -45,8 +45,8 @@
  * that `admitCandidate` re-checks. That is §3.1's last bullet: a past trip the
  * viewer was removed from does not survive in the historical view.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../../lib/meetupTripAccess.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
+import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js"; import { buddyPages } from "../../lib/buddyPages.js"; import { timezoneForCoords } from "../../lib/inputAssistance/geoResolver.js";
 import {
   type SharedRelationship,
   type TelegraphAction,
@@ -62,7 +62,7 @@ export interface SharedContextItem {
   /** §3.4 `currentVersion?` — the source object's own version/updated marker. */
   currentVersion?: string;
   title: string;
-  startsAt?: string;
+  startsAt?: string; /** An event: the zone of its place, never the place itself. */ timezone?: string | null;
   endsAt?: string;
   relationship: SharedRelationship;
   status: string;
@@ -213,7 +213,7 @@ export interface SharedContextCandidate {
   title: string;
   status: string;
   currentVersion?: string;
-  startsAt?: string | null;
+  startsAt?: string | null; timezone?: string | null;
   endsAt?: string | null;
   relationship: SharedRelationship;
   /** Which canonical table proved mutuality. Not free text — see the list. */
@@ -277,7 +277,7 @@ export function admitCandidate(c: SharedContextCandidate, nowMs: number): Admiss
   if (c.currentVersion) item.currentVersion = c.currentVersion;
   if (c.startsAt) item.startsAt = c.startsAt;
   if (c.endsAt) item.endsAt = c.endsAt;
-  if (c.objectType === "EVENT") item.eventAttendance = c.eventAttendance ?? null;
+  if (c.objectType === "EVENT") { item.eventAttendance = c.eventAttendance ?? null; item.timezone = c.timezone ?? null; }
   return { admitted: true, item };
 }
 
@@ -353,9 +353,9 @@ export async function resolveSharedTrips(
   const problems: ResolverProblem[] = [];
   const { data, error } = await client
     .from("trip_members")
-    .select("trip_id, user_id, status")
+    .select("trip_id, user_id, status, permissions")
     .in("user_id", participantIds)
-    .eq("status", "accepted");
+    .eq("status", "accepted").neq("role", "invited");
   if (error) {
     problems.push({ resolver: "trips", message: error.message ?? "trip_members read failed" });
     return { candidates: [], problems };
@@ -363,7 +363,7 @@ export async function resolveSharedTrips(
   const byTrip = new Map<string, Set<string>>();
   for (const r of (data ?? []) as Row[]) {
     const tid = r.trip_id as string;
-    if (!tid) continue;
+    if (!tid || (r.permissions as { access?: string } | null | undefined)?.access === "retained_record_only") continue; // the record of its earlier dates
     if (!byTrip.has(tid)) byTrip.set(tid, new Set());
     byTrip.get(tid)!.add(r.user_id as string);
   }
@@ -435,19 +435,19 @@ export async function resolveSharedMeetups(
 
   const { data: meetups, error: mErr } = await client
     .from("meetups")
-    .select("id, creator_id, title, starts_at, ends_at, status, updated_at")
+    .select("id, creator_id, title, starts_at, ends_at, status, updated_at, trip_id, circle_owner_id")
     .in("id", ids);
   if (mErr) {
     problems.push({ resolver: "meetups", message: mErr.message ?? "meetups read failed" });
     return { candidates: [], problems };
   }
-  const candidates: SharedContextCandidate[] = [];
+  const candidates: SharedContextCandidate[] = []; const people = await readMeetupTripPeople(client, ((meetups ?? []) as Row[]).map((m) => m.trip_id as string | null), participantIds); if (!people.readable) return { candidates, problems: [...problems, { resolver: "meetups", message: "trip membership read failed" }] }; const closed = await circleMeetupsClosedTo(client, ((meetups ?? []) as Row[]).flatMap((m) => participantIds.map((u) => [m, u] as const))); if (!closed) return { candidates, problems: [...problems, { resolver: "meetups", message: "blocks read failed" }] };
   for (const m of (meetups ?? []) as Row[]) {
     const attending = new Set([...(byMeetup.get(m.id as string) ?? []), ...(m.status === "cancelled" ? (invitedUntilCancelled.get(m.id as string) ?? []) : [])]); // T132/T263: an invitee whose pending invite the cancel route rewrote is still told
     // The creator is a participant even without an invite row of their own.
     if (typeof m.creator_id === "string" && participantIds.includes(m.creator_id)) {
       attending.add(m.creator_id);
-    }
+    } for (const u of attending) if (!people.admits(m.trip_id as string | null, u) || closed(m, u)) attending.delete(u); // a trip's meetup is shared only with those still on the trip
     const counterpartIds = [...attending].filter((u) => u !== viewerId);
     const viewerOnIt = attending.has(viewerId);
     candidates.push({
@@ -494,7 +494,7 @@ export async function resolveSharedEvents(
 
   const { data: events, error: eErr } = await client
     .from("events")
-    .select("id, host_id, title, starts_at, ends_at, state, updated_at")
+    .select("id, host_id, title, starts_at, ends_at, state, updated_at, location_lat, location_lng")
     .in("id", ids);
   if (eErr) {
     problems.push({ resolver: "events", message: eErr.message ?? "events read failed" });
@@ -516,7 +516,7 @@ export async function resolveSharedEvents(
       title: (e.title as string) ?? "Event",
       status: (e.state as string) ?? "published",
       currentVersion: (e.updated_at as string) ?? undefined,
-      startsAt: (e.starts_at as string) ?? null,
+      startsAt: (e.starts_at as string) ?? null, timezone: timezoneForCoords(e.location_lat as number | null, e.location_lng as number | null),
       endsAt: (e.ends_at as string) ?? null,
       relationship: relationshipFor(e.host_id as string, viewerId, counterpartIds),
       source: "event_attendees",
@@ -535,17 +535,20 @@ export async function resolveSharedBookings(
   participantIds: string[],
 ): Promise<ResolveResult> {
   const problems: ResolverProblem[] = [];
+  const { pages, error: pageError } = await buddyPages(client, "user_id", participantIds);
+  if (pageError) return { candidates: [], problems: [{ resolver: "bookings", message: pageError.message ?? "rent_buddy_profiles read failed" }] };
+  if (!pages.size) return { candidates: [], problems }; // nobody here is a Buddy
   const { data, error } = await client
     .from("rent_buddy_bookings")
     .select("id, buddy_id, traveler_id, booking_date, city, category, status, updated_at")
-    .in("traveler_id", participantIds);
+    .in("traveler_id", participantIds).in("buddy_id", [...pages.keys()]);
   if (error) {
     problems.push({ resolver: "bookings", message: error.message ?? "rent_buddy_bookings read failed" });
     return { candidates: [], problems };
   }
   const candidates: SharedContextCandidate[] = [];
   for (const b of (data ?? []) as Row[]) {
-    const pair = [b.buddy_id as string, b.traveler_id as string].filter(Boolean);
+    const pair = [pages.get(b.buddy_id as string), b.traveler_id as string].filter((id): id is string => Boolean(id));
     if (!pair.includes(viewerId)) continue;
     const counterpartIds = pair.filter((u) => u !== viewerId && participantIds.includes(u));
     candidates.push({
@@ -580,11 +583,11 @@ export async function resolveSharedWantToDo(
   viewerId: string,
   participantIds: string[],
 ): Promise<ResolveResult> {
-  const problems: ResolverProblem[] = [];
+  const problems: ResolverProblem[] = []; const blocks = await readBlockExclusions(client, viewerId, { among: participantIds.filter((id) => id !== viewerId) }); if (!blocks.ok) return { candidates: [], problems: [{ resolver: "want_to_do", message: "blocks read failed" }] };
   const { data: cols, error: cErr } = await client
     .from("collections")
     .select("id, owner_id")
-    .in("owner_id", participantIds);
+    .in("owner_id", participantIds.filter((id) => id === viewerId || !isExcluded(blocks, id))); // what somebody saved is not told across a block
   if (cErr) {
     problems.push({ resolver: "want_to_do", message: cErr.message ?? "collections read failed" });
     return { candidates: [], problems };

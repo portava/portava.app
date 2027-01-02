@@ -17,8 +17,10 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
+// NOTE: intentional stub — the sheet keeps clear of the home bar, and no provider stands around it here.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
 // NOTE: the real module reaches lib/supabase, which builds a client at import
 // time. The sheet under test is REAL; only the two network calls are stubbed.
 jest.mock('../settings/threadNotificationApi.ts', () => {
@@ -37,6 +39,10 @@ import {
 const mockedFetch = fetchThreadNotificationPolicy as jest.MockedFunction<typeof fetchThreadNotificationPolicy>;
 const mockedSet = setThreadNotificationPolicy as jest.MockedFunction<typeof setThreadNotificationPolicy>;
 const T = 't-1';
+/** The levels the sheet marks as chosen: with a check mark to see, and as selected to hear. */
+const chosen = () => screen.getAllByTestId(/^thread-notification-level-/)
+  .filter((row) => { const marked = !!within(row).queryByTestId('icon-Check'); expect(!!row.props.accessibilityState?.selected).toBe(marked); return marked; })
+  .map((row) => String(row.props.testID).replace('thread-notification-level-', ''));
 
 function policy(over: Partial<ThreadNotificationPolicy> = {}): ThreadNotificationPolicy {
   return {
@@ -83,7 +89,7 @@ describe('ThreadNotificationSheet', () => {
     await fireEvent.press(await screen.findByTestId('thread-notification-level-MUTED'));
     expect(mockedSet).toHaveBeenCalledTimes(1);
     expect(mockedSet).toHaveBeenCalledWith(T, 'MUTED', null);
-    expect(await screen.findByText('All activity ✓')).toBeTruthy();
+    await waitFor(() => expect(chosen()).toEqual(['ALL']));
     expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ level: 'ALL' }));
   });
 
@@ -94,7 +100,7 @@ describe('ThreadNotificationSheet', () => {
     await render(<ThreadNotificationSheet visible threadId={T} onClose={() => {}} onChanged={onChanged} />);
     await fireEvent.press(await screen.findByTestId('thread-notification-level-MUTED'));
     expect(await screen.findByTestId('thread-notification-save-error')).toBeTruthy();
-    expect(screen.getByText('All activity ✓')).toBeTruthy();
+    expect(chosen()).toEqual(['ALL']);
     expect(onChanged).not.toHaveBeenCalled();
   });
 
@@ -110,7 +116,9 @@ describe('ThreadNotificationSheet', () => {
 describe('the thread screen opens it', () => {
   const src = readFileSync(join(__dirname, '../../../../app/messages/[id].tsx'), 'utf8');
   it('from a long-press on the mute icon, and mirrors the stored level on the icon', () => {
-    expect(src).toMatch(/onLongPress=\{\(\) => setShowNotificationSheet\(true\)\}/);
+    // The mute button is one of `headerTools`: what holding it does is given there, and every tool passes it on.
+    expect(src).toMatch(/onLongPress: \(\) => setShowNotificationSheet\(true\),/);
+    expect(src).toMatch(/onLongPress=\{tool\.onLongPress\} onPress=\{tool\.onPress\}/);
     expect(src).toMatch(/<ThreadNotificationSheet visible=\{showNotificationSheet\} threadId=\{id \?\? null\}/);
     expect(src).toMatch(/onChanged=\{\(p\) => setThreadIsMuted\(p\.level === 'MUTED'\)\}/);
   });

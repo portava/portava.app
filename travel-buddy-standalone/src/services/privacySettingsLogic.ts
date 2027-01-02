@@ -1,5 +1,5 @@
 import type { PrivacySettings, ProfileResult } from './profile.ts';
-
+import { errorCopy } from '../lib/errorCopy.ts';
 export interface PrivacyChangeCallbacks {
   setPrivacy(next: PrivacySettings | null): void;
   setSaving(saving: boolean): void;
@@ -33,6 +33,6 @@ export async function applyPrivacyChange<K extends keyof PrivacySettings>(
   callbacks.setSaving(false);
   if (!res.ok) {
     callbacks.setPrivacy(previous);
-    callbacks.onError(res.message ?? 'Could not update setting. Try again.');
+    callbacks.onError(errorCopy(res.message, 'Could not update setting. Try again.'));
   }
 }

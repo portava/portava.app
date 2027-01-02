@@ -23,11 +23,18 @@ import { getCityPlaces } from '../../services/fsqPlaces.ts';
 
 const mockGet = getCityPlaces as jest.MockedFunction<typeof getCityPlaces>;
 
+const placeDefaults = {
+  region: null, postalCode: null, phone: null, website: null,
+  rating: null, reviewCount: null, fsqPrice: null, photoUrl: null,
+  galleryImages: [], isOpenNow: null, amenities: [],
+};
+
 const MOCK_RESULT = {
   attribution: 'Powered by Foursquare',
   datasetDate: '2025-01-01',
   places: [
     {
+      ...placeDefaults,
       fsqId: 'a1',
       name: 'Grand Hotel',
       latitude: 10.3,
@@ -41,6 +48,7 @@ const MOCK_RESULT = {
       datasetDate: '2025-01-01',
     },
     {
+      ...placeDefaults,
       fsqId: 'b1',
       name: 'La Tegola',
       latitude: 10.31,

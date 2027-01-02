@@ -53,6 +53,8 @@ function makeSc(data: Dataset) {
   const resolveRows = (table: string, filters: any[]): any[] => {
     let rows = (data[table] ?? []).map((r) => table === "places"
       ? { moderation_status: "visible", merged_into_place_id: null, ...r } : { ...r });
+    if (table === "hidden_gems")
+      rows = rows.map(row => ({ ...row, roam_gem_place_key: row.canonical_place_id }));
     for (const f of filters) {
       if (f.op === "eq") rows = rows.filter((r) => String(r[f.col]) === String(f.val));
       else if (f.op === "in")
@@ -89,7 +91,15 @@ function makeSc(data: Dataset) {
     return b;
   };
 
-  return { from(table: string) { return builder(table); } } as any;
+  return {
+    from(table: string) { return builder(table); },
+    rpc(name: string, args: any) {
+      assert.equal(name, "roam_gem_ids");
+      const keys = (data.hidden_gems ?? []).filter(g => args.wanted.includes(g.id) &&
+        g.status === "active" && (g.submitted_by === args.actor || g.sensitivity_level === "public"));
+      return Promise.resolve({ data: keys.map(g => g.id), error: null });
+    },
+  } as any;
 }
 
 const VIEWER = "11111111-1111-1111-1111-111111111111";
@@ -213,6 +223,7 @@ interface PostOverrides {
   placeId?: string | null;
   category?: string | null;
   createdAt?: string;
+  observedAt?: string;
   ready?: boolean;
   withCoords?: boolean;
   mediaType?: "image" | "video";
@@ -275,6 +286,9 @@ function makePost(o: PostOverrides = {}): any {
       is_private: o.authorIsPrivate ?? false,
     },
   };
+  if (o.observedAt) {
+    row.canonical_media = [{ ...row.post_media[0], captured_at: o.observedAt }];
+  }
   // The posts table carries precise coordinates. The projection layer must
   // NEVER read them. We deliberately put them on the fixture rows so the
   // no-precise-location assertions are meaningful.
@@ -347,7 +361,8 @@ describe("toMediaProjection — coarse, mutation-proof", () => {
     // Coarse labels survive.
     assert.equal(projection!.placeId, PLACE_1);
     assert.equal(projection!.city, "Da Nang");
-    assert.equal(projection!.freshness, "fresh"); // 10 min old
+    assert.equal(projection!.observedAt, null);
+    assert.equal(projection!.freshness, "historical"); // a new upload has no verified capture time
   });
 
   it("returns null when there is no renderable media", () => {
@@ -616,9 +631,9 @@ describe("GET /media/timeline projection", () => {
     const sc = makeSc(
       baseData({
         posts: [
-          makePost({ author_id: AUTHOR_A, createdAt: isoAgo(5 * 60 * 1000) }), // now
-          makePost({ author_id: AUTHOR_A, createdAt: isoAgo(5 * 60 * 60 * 1000) }), // earlier
-          makePost({ author_id: AUTHOR_A, createdAt: isoAgo(50 * 60 * 60 * 1000) }), // historical
+          makePost({ author_id: AUTHOR_A, observedAt: isoAgo(5 * 60 * 1000) }), // now
+          makePost({ author_id: AUTHOR_A, observedAt: isoAgo(5 * 60 * 60 * 1000) }), // earlier
+          makePost({ author_id: AUTHOR_A, observedAt: isoAgo(50 * 60 * 60 * 1000) }), // historical
         ],
         user_follows: [{ follower_id: VIEWER, following_id: AUTHOR_A }],
       }),
@@ -771,9 +786,11 @@ describe("MD349 — MediaSearchService: text recall", () => {
     const sc = makeSc(
       baseData({
         posts: [
-          makePost({ id: "night", category: "nightlife", createdAt: isoAgo(5 * 60 * 1000) }),
-          makePost({ id: "food", category: "food", createdAt: isoAgo(5 * 60 * 1000) }),
-          makePost({ id: "old-night", category: "nightlife", createdAt: isoAgo(10 * 60 * 60 * 1000) }),
+          makePost({ id: "night", category: "nightlife", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "food", category: "food", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "recent-upload-only", category: "nightlife", createdAt: isoAgo(1000) }),
+          makePost({ id: "future-observation", category: "nightlife", observedAt: new Date(Date.now() + 60000).toISOString() }),
+          makePost({ id: "old-night", category: "nightlife", observedAt: isoAgo(10 * 60 * 60 * 1000), createdAt: isoAgo(10 * 60 * 60 * 1000) }),
         ],
       }),
     );
@@ -872,7 +889,7 @@ describe("MD294 — the result kinds this search actually produces", () => {
             canonical_place_id: GEM_PLACE,
             name: "Secret Cove",
             status: "active",
-            sensitivity_level: "public",
+            visibility: "public", sensitivity_level: "public",
             submitted_by: AUTHOR_B,
           },
         ],
@@ -904,7 +921,7 @@ describe("MD294 — the result kinds this search actually produces", () => {
             canonical_place_id: GEM_PLACE,
             name: "Truly Secret Cove",
             status: "active",
-            sensitivity_level: "protected",
+            visibility: "public", sensitivity_level: "protected",
             submitted_by: AUTHOR_B,
           },
         ],
@@ -927,7 +944,7 @@ describe("MD294 — the result kinds this search actually produces", () => {
             canonical_place_id: GEM_PLACE,
             name: "Closed Cove",
             status: "archived",
-            sensitivity_level: "public",
+            visibility: "public", sensitivity_level: "public",
             submitted_by: AUTHOR_B,
           },
         ],
@@ -1157,7 +1174,7 @@ describe("MD171 — an experience carries an ORDERED chain derived from observed
           canonical_place_id: P_B,
           name: "Secret Rooftop",
           status: "active",
-          sensitivity_level: "protected",
+          visibility: "public", sensitivity_level: "protected",
           submitted_by: AUTHOR_B,
         },
       ],
@@ -1481,7 +1498,7 @@ describe("a failed candidate read refuses; an empty one does not", () => {
       profiles: [{ id: VIEWER, location_country: "VN", date_of_birth: "1990-01-01", account_status: "active" }],
       places: [{ id: PLACE_1, moderation_status: "visible", merged_into_place_id: null }],
       posts: [makePost({ id: "p-trip", content: "rooftop", tripId: TRIP })],
-      trips: [{ id: TRIP, title: "Vietnam", visibility: "public", owner_id: AUTHOR_A }],
+      trips: [{ id: TRIP, title: "Vietnam", visibility: "public", show_in_discovery: true, owner_id: AUTHOR_A }],
       blocks: [], user_mutes: [], user_follows: [], trip_members: [], feature_flags: [], hidden_gems: [],
     };
     const tripReadFails = (ctx: any) =>
@@ -1593,7 +1610,7 @@ function canonicalData(): Dataset {
       { id: TRIP_MINE, title: "Vietnam beach week", owner_id: AUTHOR_A, visibility: "members", start_date: null, end_date: null },
       { id: TRIP_THEIRS, title: "Secret beach retreat", owner_id: AUTHOR_B, visibility: "members", start_date: null, end_date: null },
     ],
-    trip_members: [{ trip_id: TRIP_MINE, user_id: VIEWER, role: "member" }],
+    trip_members: [{ trip_id: TRIP_MINE, user_id: VIEWER, role: "member", status:"accepted" }],
   });
 }
 
@@ -1703,6 +1720,7 @@ describe("MD287 · MD292 — §38 'right now' and 'from my trip' are real narrow
   it("'Show festival media from my Vietnam Trip' returns ONLY that trip's matching media", async () => {
     const sc = makeSc(
       baseData({
+        trips: [{id:TRIP_VN, owner_id:VIEWER, visibility:"private"}],
         posts: [
           makePost({ id: "vn-fest", content: "festival lanterns", tripId: TRIP_VN }),
           makePost({ id: "vn-beach", content: "beach day", tripId: TRIP_VN }),
@@ -1719,6 +1737,7 @@ describe("MD287 · MD292 — §38 'right now' and 'from my trip' are real narrow
   it("a trip scope does not open a gate: a private account's post in that trip still never appears", async () => {
     const sc = makeSc(
       baseData({
+        trips: [{id:TRIP_VN, owner_id:VIEWER, visibility:"private"}],
         posts: [
           makePost({ id: "vn-open", content: "festival", tripId: TRIP_VN }),
           makePost({ id: "vn-private", author_id: AUTHOR_B, content: "festival", tripId: TRIP_VN, authorIsPrivate: true }),
@@ -1734,9 +1753,9 @@ describe("MD287 · MD292 — §38 'right now' and 'from my trip' are real narrow
     const sc = makeSc(
       baseData({
         posts: [
-          makePost({ id: "now", locationName: "An Thuong Bar", createdAt: isoAgo(5 * 60 * 1000) }),
-          makePost({ id: "last-night", locationName: "An Thuong Bar", createdAt: isoAgo(10 * 60 * 60 * 1000) }),
-          makePost({ id: "elsewhere-now", locationName: "My Khe Beach", createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "now", locationName: "An Thuong Bar", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
+          makePost({ id: "last-night", locationName: "An Thuong Bar", observedAt: isoAgo(10 * 60 * 60 * 1000), createdAt: isoAgo(10 * 60 * 60 * 1000) }),
+          makePost({ id: "elsewhere-now", locationName: "My Khe Beach", observedAt: isoAgo(5 * 60 * 1000), createdAt: isoAgo(5 * 60 * 1000) }),
         ],
       }),
     );
@@ -2051,7 +2070,7 @@ describe("MD288 — §38 'near X' is a radius resolved through the canonical Map
   it("a place the viewer may not be told about is never a radius result — a protected Hidden Gem's place (control: no gem)", async () => {
     const posts = [makePost({ id: uid(53), placeId: P_NEAR, content: "beach at the cove" })];
     const gem = {
-      id: "gem-1", canonical_place_id: P_NEAR, sensitivity_level: "protected", status: "active",
+      id: "gem-1", canonical_place_id: P_NEAR, visibility: "public", sensitivity_level: "protected", status: "active",
       latitude: C.lat + 0.0045, longitude: C.lng, approx_latitude: null, approx_longitude: null,
       name: "Secret cove", submitted_by: AUTHOR_B, city: "Da Nang",
     };
@@ -2253,9 +2272,9 @@ const stageOff = async () => false;
 
 describe("MD289 — 'Nightlife that looks social tonight': the criterion is applied or refused BY NAME, never dropped", () => {
   const nightlife = () => [
-    makePost({ id: uid(81), category: "nightlife", createdAt: isoAgo(5 * 60_000) }),
-    makePost({ id: uid(82), category: "nightlife", createdAt: isoAgo(5 * 60_000) }),
-    makePost({ id: uid(83), category: "nightlife", createdAt: isoAgo(5 * 60_000) }),
+    makePost({ id: uid(81), category: "nightlife", observedAt: isoAgo(5 * 60_000), createdAt: isoAgo(5 * 60_000) }),
+    makePost({ id: uid(82), category: "nightlife", observedAt: isoAgo(5 * 60_000), createdAt: isoAgo(5 * 60_000) }),
+    makePost({ id: uid(83), category: "nightlife", observedAt: isoAgo(5 * 60_000), createdAt: isoAgo(5 * 60_000) }),
   ];
 
   it("no visual criterion → exactly searchMedia, `visual: null`", async () => {
@@ -2417,7 +2436,7 @@ describe("MD289 · MD293 — over HTTP: GET /media/search refuses a visual crite
   });
 
   it("with the seeded flag off, looksSocial answers stage_off and an empty list (control: without it, the nightlife is there)", async () => {
-    const { get, close } = await serveVisual(baseData({ posts: [makePost({ id: uid(81), category: "nightlife", createdAt: isoAgo(60_000) })] }));
+    const { get, close } = await serveVisual(baseData({ posts: [makePost({ id: uid(81), category: "nightlife", observedAt: isoAgo(60_000), createdAt: isoAgo(60_000) })] }));
     try {
       const control = await get("/api/media/search?category=nightlife&freshOnly=true");
       assert.equal(control.status, 200);
@@ -2432,5 +2451,47 @@ describe("MD289 · MD293 — over HTTP: GET /media/search refuses a visual crite
     } finally {
       close();
     }
+  });
+});
+
+describe("GET /media/me: the Archived shelf", () => {
+  // POST /posts/:postId/archive writes `hidden`; the database has no post status "archived".
+  const mine = (id: string, status: string) => makePost({ author_id: VIEWER, id, status });
+  const decision = (id: string, action_type: string, created_at: string) =>
+    ({ target_user_id: VIEWER, action_type, created_at, metadata: { target_type: "post", target_id: id }, "metadata->>target_type": "post", "metadata->>target_id": id });
+  const world = (over: Dataset = {}) => baseData({
+    posts: [mine("shown", "active"), mine("put away", "hidden"), mine("gone", "deleted"), makePost({ author_id: AUTHOR_A, id: "theirs", status: "hidden" })],
+    ...over,
+  });
+  const shelves = async (sc: any) => {
+    const me = await buildMyWorldProjection(sc, await resolveViewer(sc, VIEWER), Date.now());
+    const ids = (key: string) => me.buckets.find((b) => b.key === key)!.media.map((m) => m.id);
+    return { all: ids("all"), archived: ids("archived"), count: me.buckets.find((b) => b.key === "archived")!.count };
+  };
+
+  it("shows what its owner archived, and no other shelf does", async () => {
+    assert.deepEqual(await shelves(makeSc(world())), { all: ["shown"], archived: ["put away"], count: 1 });
+  });
+
+  it("shows it as well when the ids of the library come from the catalog, which names active posts only", async () => {
+    const sc = makeSc(world({ feature_flags: [{ flag: "roam_v2_for_you_enabled", enabled: true }] })), rpc = sc.rpc;
+    sc.rpc = (name: string, args: any) => (name === "roam_library_ids" ? Promise.resolve({ data: ["shown"], error: null }) : rpc(name, args));
+    assert.deepEqual(await shelves(sc), { all: ["shown"], archived: ["put away"], count: 1 });
+  });
+
+  it("a post that a moderator hid was not archived; one that a moderator let out again and its owner archived was", async () => {
+    const moderation_actions = [ // the newest first
+      decision("put away", "content_approved", "2026-12-03T00:00:00Z"), decision("put away", "content_removed", "2026-12-02T00:00:00Z"),
+      decision("taken down", "content_removed", "2026-12-01T00:00:00Z"),
+    ];
+    const posts = [mine("put away", "hidden"), mine("taken down", "hidden")];
+    assert.deepEqual(await shelves(makeSc(world({ posts, moderation_actions }))), { all: [], archived: ["put away"], count: 1 });
+  });
+
+  it("who hid a post cannot be read: the library is unavailable, not a shorter one", async () => {
+    const sc = makeSc(world()), from = sc.from, failed = { data: null, error: { message: "timeout" } };
+    const broken: any = new Proxy({}, { get: (_t, key) => (key === "then" ? (ok: any, no: any) => Promise.resolve(failed).then(ok, no) : () => broken) });
+    sc.from = (table: string) => (table === "moderation_actions" ? broken : from(table));
+    await assert.rejects(shelves(sc), { name: "MediaCandidatesUnavailableError" });
   });
 });

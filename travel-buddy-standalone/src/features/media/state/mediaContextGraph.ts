@@ -72,16 +72,16 @@ export function mapContextRefs(raw: unknown): ContextRef[] {
   return out;
 }
 
-/** "3 Sep, 21:40" — the capture time, never a relative "live" phrase. */
+/** "3 Sep 2026, 21:40" — the capture time, never a relative "live" phrase. From the formatter, which takes the zone as it was then: getHours() on a phone takes it as it is today. */
 export function captureTimeLabel(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return null;
-  const d = new Date(t);
+  const parts = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(t));
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${hh}:${mm}`;
+  const of = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const [hh, mm] = [of('hour') % 24, of('minute')].map((n) => String(n).padStart(2, '0'));
+  return `${of('day')} ${months[of('month') - 1]} ${of('year')}, ${hh}:${mm}`;
 }
 
 export interface ContextGraphInput {

@@ -105,7 +105,7 @@ export class DegradedPermissionCheckError extends Error {
 export async function applyRestriction(
   db: SupabaseClient,
   input: ApplyRestrictionInput,
-): Promise<TrustRestriction> {
+): Promise<TrustRestriction & { already?: boolean }> { const same = await activeAlike(db, input); if (same) return same;
   const { data, error } = await db
     .from("trust_restrictions")
     .insert({
@@ -118,7 +118,7 @@ export async function applyRestriction(
     .select("id, user_id, restriction_type, reason, expires_at, created_at")
     .single();
 
-  if (error) throw new Error(`applyRestriction DB error: ${error.message}`);
+  if (error) { const first = error.code === "23505" ? await activeAlike(db, input) : null; if (first) return first; throw new Error(`applyRestriction DB error: ${error.message}`); }
   const d = data as any;
   return {
     id:              d.id,
@@ -135,13 +135,18 @@ export async function liftRestriction(
   db: SupabaseClient,
   restrictionId: string,
   liftedBy: string,
-): Promise<void> {
-  const { error } = await db
+  expectedUser?: string,
+): Promise<boolean> {
+  let change = db
     .from("trust_restrictions")
     .update({ lifted_at: new Date().toISOString(), lifted_by: liftedBy })
     .eq("id", restrictionId)
     .is("lifted_at", null);
+  if (expectedUser !== undefined) change = change.eq("user_id", expectedUser);
+  const { data, error } = await change.select("id,user_id");
   if (error) throw new Error(`liftRestriction DB error: ${error.message}`);
+  return Array.isArray(data) && data.length === 1 && data[0].id === restrictionId
+    && (expectedUser === undefined || data[0].user_id === expectedUser);
 }
 
 /** Lift all active restrictions of a specific type for a user */
@@ -531,4 +536,99 @@ export async function liftOwnRestrictionOnAppeal(
   } catch (err) {
     return { state: "failed", reason: err instanceof Error ? err.message : "lift threw" };
   }
+}
+
+export type TrustEventCitationRead =
+  | { state: "ok"; cited: boolean }
+  | { state: "unavailable"; code: string | null };
+
+/**
+ * Does any restriction still name one of these Trust events as its source?
+ * `source_event_id` refuses to let its event go, so an account deletion asks
+ * before it erases anything. It needs neither the row nor whose it is, and
+ * `listRestrictionsForAudit` could not say: it lists one person's latest rows.
+ *
+ * Lifted and expired restrictions count, because their rows refuse as well.
+ * An unreadable table is `unavailable`, never "no". `code` is the database's
+ * own, so the caller can tell a missing right from an outage. The caller logs.
+ */
+export async function restrictionsCiteTrustEvents(
+  db: SupabaseClient,
+  eventIds: readonly string[],
+): Promise<TrustEventCitationRead> {
+  if (eventIds.length === 0) return { state: "ok", cited: false };
+  const { data, error } = await db
+    .from("trust_restrictions")
+    .select("source_event_id")
+    .in("source_event_id", [...eventIds])
+    .limit(1);
+  if (error || !Array.isArray(data)) return { state: "unavailable", code: (error as any)?.code ?? null };
+  return { state: "ok", cited: data.length > 0 };
+}
+
+/**
+ * Whose restriction this is, and what it restricts, so that a route can refuse an
+ * administrator who would lift their own. In the `{ data, error }` form of the
+ * read; no row is `data: null` without an error.
+ */
+export async function readRestrictionSubject(
+  db: SupabaseClient,
+  restrictionId: string,
+): Promise<{ data: { user_id: string; restriction_type: string } | null; error: unknown }> {
+  const { data, error } = await db
+    .from("trust_restrictions")
+    .select("user_id, restriction_type")
+    .eq("id", restrictionId)
+    .maybeSingle();
+  return { data: (data as any) ?? null, error };
+}
+
+/** The same for many, with what an administrator reads who decides an appeal about them (lib/appealSubject.ts). The reason stays out: it can name a reporter. */
+export async function readRestrictionSubjects(
+  db: SupabaseClient,
+  restrictionIds: readonly string[],
+): Promise<{ data: Array<{ id: string; user_id: string; restriction_type: string; lifted_at: string | null }> | null; error: unknown }> {
+  const { data, error } = await db.from("trust_restrictions").select("id, user_id, restriction_type, lifted_at").in("id", [...restrictionIds]);
+  return { data: (data as any) ?? null, error };
+}
+
+/** The active restriction that says the same (type, reason and end), if there is one: sent twice, it is stored once (4479). */
+async function activeAlike(db: SupabaseClient, input: ApplyRestrictionInput): Promise<(TrustRestriction & { already: true }) | null> {
+  if (input.sourceEventId) return null;
+  const { data, error } = await db.from("trust_restrictions")
+    .select("id, user_id, restriction_type, reason, source_event_id, expires_at, lifted_at, created_at").eq("user_id", input.userId).is("lifted_at", null);
+  if (error || !Array.isArray(data)) return null; // it is applied: twice is better than not at all
+  const end = (at: string | null | undefined) => (at ? Date.parse(at) : null);
+  const d = data.filter((r: any) => !r.lifted_at && !r.source_event_id && r.user_id === input.userId && r.restriction_type === input.restrictionType && (r.reason ?? "") === (input.reason ?? "") && end(r.expires_at) === end(input.expiresAt))
+    .sort((a: any, b: any) => Date.parse(a.created_at) - Date.parse(b.created_at))[0] as any;
+  return d ? { id: d.id, userId: d.user_id, restrictionType: d.restriction_type, reason: d.reason, expiresAt: d.expires_at, createdAt: d.created_at, already: true } : null;
+}
+
+/**
+ * The reason on the restriction that "Restrict messaging" on the user moderation page sets (routes/admin.ts). It tells this
+ * one from the others, so that lifting it there ends no other. It is stored: do not change it. What the administrator wrote is
+ * in moderation_actions.
+ */
+export const BY_USER_MODERATION = "Set on the user moderation page";
+
+/** Ends the messaging restriction of the user moderation page, and no other. Throws when it still stands. */
+export async function liftModerationMessaging(db: SupabaseClient, userId: string, liftedBy: string): Promise<void> {
+  const { error } = await db.from("trust_restrictions").update({ lifted_at: new Date().toISOString(), lifted_by: liftedBy })
+    .eq("user_id", userId).eq("restriction_type", "messaging").eq("reason", BY_USER_MODERATION).is("lifted_at", null);
+  if (error) throw new Error(`liftModerationMessaging DB error: ${error.message}`);
+}
+
+/**
+ * Whether that restriction was set and has ended, wherever it was lifted: an upheld appeal and a trust administrator end it
+ * too. False also when there never was one, as for "Restrict messaging" before 2026-12-31. Null: that could not be read.
+ */
+export async function moderationMessagingEnded(db: SupabaseClient, userId: string): Promise<boolean | null> {
+  const { data, error } = await db.from("trust_restrictions").select("lifted_at")
+    .eq("user_id", userId).eq("restriction_type", "messaging").eq("reason", BY_USER_MODERATION);
+  if (error && isTableMissingError(error)) return false;
+  if (error || !Array.isArray(data)) {
+    trustRestrictionLogger.error({ err: error, userId }, "moderationMessagingEnded: trust_restrictions unreadable");
+    return null;
+  }
+  return data.length > 0 && data.every((r: any) => r.lifted_at);
 }

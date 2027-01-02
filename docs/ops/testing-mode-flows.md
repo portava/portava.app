@@ -579,11 +579,11 @@ a refused gate as its own state: which gate refused, and what unblocks it.
 - **Where:** buddy: Buddy dashboard → Booking requests → "Suggest" (existing
   sheet), or any accepted booking → Session → "Suggest another time". Traveller:
   the booking screen `(rent-a-buddy)/booking/[id]` → Session → Suggested changes.
-- **Steps:** as the buddy, suggest a new date and/or start time. As the traveller,
-  open the booking: the suggestion reads e.g. "Start time: 10:00 → 14:00" with the
-  buddy's reason. Tap **Accept** (the booking's date/time is updated server-side)
-  or **Decline**. The side that suggested sees "You suggested this — waiting for
-  the other side".
+- **Steps:** as the buddy, suggest a new date and/or start time, or in the existing
+  sheet another meeting place. As the traveller, open the booking: it reads e.g.
+  "Start time: 10:00 → 14:00" with the buddy's reason. Tap **Accept** (the booking's
+  date, time or place is updated server-side; both sides then see it) or **Decline**.
+  The side that suggested sees "You suggested this — waiting for the other side".
 - **Server:** `POST /api/rent-a-buddy/bookings/:id/suggest` writes
   `buddy_booking_change_requests`; the NEW read
   `GET /api/rent-a-buddy/bookings/:id/change-requests` (party-only, behind

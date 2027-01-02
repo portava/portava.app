@@ -60,15 +60,15 @@
  * Exit 0 → every writerless read is on the ratchet with a stated reason.
  * Exit 1 → a new one appeared, or a ratcheted one was fixed and not struck off.
  */
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import {
-  extractTableAccess,
-  collectStringLiterals,
+  extractTableAccess, collectStringLiterals,
   listSourceFiles,
-  extractSqlWrittenTables,
-  extractViewNames,
-  listSqlFiles,
+  extractSqlWrittenTables, extractViewNames, listSqlFiles,
 } from "./lib/tableAccessExtract.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -128,15 +128,14 @@ export const KNOWN_WRITERLESS_READS: Record<
       "product ruling that the preference is not shipping — in which case the readers go with it.",
   },
   circles: {
-    readers: 9,
+    readers: 11,
     classification: "dead-lane",
     note:
-      "No writer in server TS, client TS or SQL, and no circle-creation UI. The product's " +
-      "actual Circle is the PAIR table circle_memberships(user_id, other_id); public.circles " +
-      "is an abandoned named-group design. Nine readers are inert, and the user-visible cost " +
-      "is a dead end in event creation: the composer offers 'Circle members' visibility, " +
-      "refuses to advance without a circleId, and points at a create screen that does not " +
-      "exist. Needs a product ruling — delete the readers, or build the create path.",
+      "Named groups have no known creation path. Current Circle relationships are pairs " +
+      "in circle_memberships. The event composer already hides circle and trip audiences, " +
+      "and create.audienceOffered.component.test.tsx ensures an older draft requires a " +
+      "new choice without widening its visibility. Preserve the server ownership check " +
+      "until the remaining named-group readers have a product decision.",
   },
   compass_user_profiles: {
     readers: 1,
@@ -154,10 +153,8 @@ export const KNOWN_WRITERLESS_READS: Record<
     readers: 1,
     classification: "dead-lane",
     note:
-      "Writerless AND the single read filters on `viewed_at`, a column the table does not have. " +
-      "Two independent reasons it can never return a row. This is also why " +
-      "CreatorActivityScoreService could not source a reach denominator, and why its " +
-      "positiveResponse component had to become a count rather than a rate.",
+      "Profile analytics reads existing impressions by created_at. No application writer records new " +
+      "impressions here, so this table still cannot supply a reliable reach denominator.",
   },
   // shared_moment_suggestions: struck off 2026-09-29 (testing-mode WP-07). The
   // recipient can now DISMISS a suggestion (routes/sharedMoments.ts, an UPDATE),
@@ -186,6 +183,17 @@ export const KNOWN_WRITERLESS_READS: Record<
       "itself a map of exactly what it protects.' service_role only. Emptiness is the correct " +
       "fail-closed default. THREE readers since 2026-10-24 (census-map §55: routes/mapProjectionTemporal.ts dropped its private copy and reads through lib/protectedZoneStore.ts; lib/locateFriendsSession.ts keeps an uncached read for live location; pinned by src/test/protectedZoneSingleReader.test.ts). lib/discoveryTrendProducerPrivacy.ts asks only whether ANY active row exists, and fails closed both ways — an unreadable list blocks the unfiltered trend build (protected_zone_policy_unreadable), and any active zone blocks it until a per-row filter exists (protected_zone_filter_required); only a readable, empty list lets it run.",
   },
+  rab_pilot_markets: {
+    readers: 1,
+    classification: "human-allowlist",
+    note:
+      "Operator-curated pilot configuration (migration 4227): which market and service run the " +
+      "RAB Trips-gap pilot, and for which interval. service_role SELECT only, no client or server " +
+      "writer by design. Per docs/qualification/rab/da-nang-release-gates.md, Operations records " +
+      "the Da Nang row and its activation time when the pilot gates pass. The one reader, " +
+      "GET /gaps in routes/rentBuddyProducts.ts, returns no windows while no market is active, so " +
+      "emptiness is the correct fail-closed default. The 4227-4230 SQL functions join it as well.",
+  },
   // intel_live_promoted_scopes — STRUCK OFF 2026-09-07. Migration 2430 gave it a
   // writer (system_promote/withdraw/expire_intel_live_scope, called only by
   // lib/intelLiveScopePromotion.ts behind intel_live_scope_promotion_enabled,
@@ -203,7 +211,7 @@ export const KNOWN_WRITERLESS_READS: Record<
       "as venue reference data, not personal location. Populated out of band.",
   },
   canonical_locations: {
-    readers: 10, // 10 since 2026-10-17: server/trips/readRoutes/tripStageMapLayer.ts `cityCentres` reads id/kind/lat/lng for a trip's city-anchored stages in ONE batched .in('id', …) — a SELECT only, failing CLOSED to an unread stage layer (census-trips wave-5 follow-up)
+    readers: 14, // 14 since 2027-01-01: compass/CompassQuestionCity.ts, for a question from the map. `clockOf` reads lat/lng of the cities of one name, to say its times on the clock of that city, and `namedCity` reads name/kind/search_key for the words that could name a city, in ONE batched .in('search_key', …). Both are a SELECT only; a city is known by its own places as well, so an empty register leaves the question answered, and a failed read is said (`cities`). 12 since 2026-12-24: services/airport/LayoverJourney.ts `stageLabels` reads id/kind/name/city for the stages that a trip's legs join, in ONE batched .in('id', …), to name a leg by its cities — a SELECT only, and a failed read leaves the kind of stage as the name and is said (`leg_labels_unreadable`), never taken for "no city". 11 since 2026-12-23: routes/memories.ts `loadNamedLocations` reads id/kind/lat/lng of the locations a Memory's own rows name, in ONE batched .in('id', …), to tell whether the Memory was made at a protected hidden gem — a SELECT only, and a failed read is thrown, never taken for "no gem". 10 since 2026-10-17: server/trips/readRoutes/tripStageMapLayer.ts `cityCentres` reads id/kind/lat/lng for a trip's city-anchored stages in ONE batched .in('id', …) — a SELECT only, failing CLOSED to an unread stage layer (census-trips wave-5 follow-up)
     classification: "external-seed",
     note:
       "Canonical city/region reference rows, also in REFERENCE_LOCATION_TABLES. Populated out " +
@@ -341,6 +349,59 @@ export function partition(
   return { fresh, known, stale, miscounted };
 }
 
+/**
+ * Views that exist only where PR 827 is installed (shared CI), so no migration
+ * in this tree declares them. Read from the exact copy of its file, pinned by
+ * digest, so nobody can excuse a real table by adding a CREATE VIEW there.
+ * discovery_shadow_serves_visible selects from discovery_shadow_serves, which
+ * lib/discoveryShadow.ts writes. discovery_shadow_retention_policy computes one
+ * row from the retention flag. The reader falls back to the base table when
+ * both are missing and the retention receipt is absent.
+ */
+export const REHEARSAL_VIEW_FILES: Readonly<Record<string, string>> = {
+  "src/test/db/proposals/pr827_4075_discovery_shadow_event_retention.sql":
+    "07b668988e727b9e26f1c9cffd08e3f8e2add0e1907735af002ec6739e2e67f3",
+};
+
+export function rehearsalViews(files = REHEARSAL_VIEW_FILES, root = API_ROOT): Set<string> {
+  return extractViewNames(Object.entries(files).map(([file, digest]) => {
+    const path = resolve(root, file);
+    if (createHash("sha256").update(readFileSync(path)).digest("hex") !== digest) {
+      throw new Error(`${file} differs from the pinned PR 827 copy`);
+    }
+    return path;
+  }));
+}
+
+/**
+ * Check the reviewed SQL and the server call together. The migration scanner
+ * can identify the write itself, but cannot see a removed RPC caller. This
+ * check also requires that call, independently of schema installation.
+ */
+export function stampStyleWriters(root = API_ROOT): Set<string> {
+  const sql = resolve(root, "src/migrations/4463_passport_stamp_styles.sql");
+  const digest = createHash("sha256").update(readFileSync(sql)).digest("hex");
+  if (digest !== "ab597571c7c6fc469ad7f9146e1a42a1148c05c8a288a0e953228d2a8b4c09a2") {
+    throw new Error("Stamp style RPC differs from the reviewed 4463 SQL");
+  }
+  const route = resolve(root, "src/routes/stamps.ts");
+  const source = ts.createSourceFile(route, readFileSync(route, "utf8"), ts.ScriptTarget.Latest);
+  function callsSave(node: ts.Node): boolean {
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+      const { expression: client, name } = node.expression;
+      const rpc = node.arguments[0];
+      if (ts.isIdentifier(client) && client.text === "sc" && name.text === "rpc" &&
+          rpc && ts.isStringLiteralLike(rpc) && rpc.text === "save_passport_stamp_style") {
+        return true;
+      }
+    }
+    return ts.forEachChild(node, callsSave) === true;
+  }
+  const table = "passport_stamp_styles";
+  return callsSave(source) && extractSqlWrittenTables([sql]).has(table)
+    ? new Set([table]) : new Set<string>();
+}
+
 async function main(): Promise<void> {
   const verbose = process.argv.includes("--verbose");
 
@@ -348,8 +409,9 @@ async function main(): Promise<void> {
   const elsewhere = extractTableAccess(WRITER_ONLY_DIRS, REPO_ROOT);
   const sqlFiles = listSqlFiles(SQL_DIRS);
   const sqlWritten = extractSqlWrittenTables(sqlFiles);
+  if (!stampStyleWriters().size) throw new Error("Missing server call or table write for the stamp style RPC");
   // A VIEW is never written directly; reading one with no writer is not a defect.
-  const views = extractViewNames(sqlFiles);
+  const views = new Set([...extractViewNames(sqlFiles), ...rehearsalViews()]);
 
   const writtenAnywhere = new Set<string>([
     ...server.writes.keys(),

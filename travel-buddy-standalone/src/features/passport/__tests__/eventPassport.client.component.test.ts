@@ -55,6 +55,11 @@ describe('eventPassport client — no share, refusal, outage', () => {
     expect(await createEventPassportShare(EVENT)).toMatchObject({ ok: false, outage: false });
   });
 
+  it('a 409 says that sharing was stopped meanwhile, in the words of the server', async () => {
+    respond(409, { error: 'conflict', message: 'You stopped sharing while this was being set up.' });
+    expect(await createEventPassportShare(EVENT)).toMatchObject({ ok: false, outage: false, stopped: true, message: 'You stopped sharing while this was being set up.' });
+  });
+
   it('a network failure is an outage', async () => {
     (global as any).fetch = jest.fn(async () => { throw new Error('Network request failed'); });
     expect(await resolveEventPassport('a'.repeat(48))).toMatchObject({ ok: false, outage: true });

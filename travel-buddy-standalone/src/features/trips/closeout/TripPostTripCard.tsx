@@ -13,7 +13,9 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-nati
 import { router } from 'expo-router';
 import { Sparkles, Stamp, CloudOff, CheckCircle2 } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { CardWaiting, tripCard } from '../shared/tripLook.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { ApiRead } from '../shared/tripApi.ts';
 import {
   fetchMemoryCandidates, fetchPassportPreview, candidateStatus, unreadLine, draftToMemoryInput, passportLine,
@@ -29,8 +31,12 @@ async function keepWithMemories(input: KeepMemoryInput): Promise<KeepResult> {
   return r.ok ? { ok: true, memoryId: (r.memory as { id?: string } | undefined)?.id ?? null } : { ok: false, message: r.message };
 }
 
+/** Without an answer nobody knows whether it was saved. A second try carries the same operationId. */
+const NO_ANSWER = 'We could not confirm that this was saved. Check your connection and try again.';
+const notKept = (message: string) => { const said = errorCopy(message, 'Try again.', NO_ANSWER); return said === NO_ANSWER ? said : `Not saved. ${said}`; };
+
 interface Props {
-  tripId: string;
+  tripId: string; /** Where the trip takes place, "Asia/Tokyo": a moment is shown on that clock. */ zone?: string | null;
   /** Test seams. */
   loadMemory?: typeof fetchMemoryCandidates;
   loadPassport?: typeof fetchPassportPreview;
@@ -41,7 +47,21 @@ const KIND_LABEL: Record<string, string> = {
   place_visited: 'Place you went', activity_completed: 'Something you did', regroup_met: 'Where the crew met up', people: 'Who you travelled with', stamp: 'Stamp earned',
 };
 
-export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, loadPassport = fetchPassportPreview, keep = keepWithMemories }: Props) {
+/**
+ * The day something happened. A plan with only a day comes as the last second of that day in UTC (TripCloseoutService),
+ * or as the day alone: that is the day itself, on every clock, and no moment. A real moment is named by the clock of the
+ * trip, and by the phone's while that is not known.
+ */
+export function dayOf(occurredAt: string, zone?: string | null): string {
+  const only = /^(\d{4}-\d{2}-\d{2})(?:T23:59:59(?:\.0+)?(?:Z|\+00(?::?00)?))?$/.exec(occurredAt.trim())?.[1];
+  const at = new Date(only ? `${only}T00:00:00Z` : occurredAt);
+  if (!Number.isFinite(at.getTime())) return '';
+  const on = (timeZone?: string) => at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...(timeZone ? { timeZone } : {}) });
+  if (only) return on('UTC');
+  try { return on(zone ?? undefined); } catch { return on(); /* a zone that this phone does not know */ }
+}
+
+export function TripPostTripCard({ tripId, zone = null, loadMemory = fetchMemoryCandidates, loadPassport = fetchPassportPreview, keep = keepWithMemories }: Props) {
   const [mem, setMem] = useState<ApiRead<TripMemoryProjection> | undefined>(undefined);
   const [pass, setPass] = useState<ApiRead<TripPassportProjection> | undefined>(undefined);
   const [kept, setKept] = useState<Record<string, KeepResult | 'pending'>>({});
@@ -66,36 +86,36 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
   }, [keep]);
 
   if (mem === undefined || pass === undefined) {
-    return <View style={s.wrap} testID="trip-posttrip-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} /></View>;
+    return <CardWaiting testID="trip-posttrip-loading" />;
   }
   if (mem.state === 'off' && pass.state === 'off') return null;
 
   return (
     <View style={s.wrap} testID="trip-posttrip-card">
-      <Text style={s.heading}>After the trip</Text>
+      <Text accessibilityRole="header" style={s.heading}>After the trip</Text>
 
       {pass.state === 'ok' ? (
         <View style={s.row} testID="trip-posttrip-passport">
-          <Stamp size={14} color={color.deep} />
+          <Stamp size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Your Passport</Text>
             <Text style={s.detail}>{passportLine(pass.data)}</Text>
-            {pass.data.cities.length > 0 ? <Text style={s.detail}>{pass.data.cities.join(' · ')}</Text> : null}
+            {pass.data.cities.length > 0 ? <Text style={s.detail}>{pass.data.cities.join(', ')}</Text> : null}
           </View>
         </View>
       ) : pass.state === 'unavailable' ? (
         <View style={s.row} testID="trip-posttrip-passport-unavailable">
-          <CloudOff size={14} color={color.mute} />
-          <Text style={[s.detail, { flex: 1, marginTop: 0 }]}>Couldn&apos;t read what this trip adds to your Passport.</Text>
+          <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
+          <View style={{ flex: 1 }}><Text style={[s.detail, { marginTop: 0 }]}>Couldn&apos;t load what this trip adds to your Passport.</Text>{mem.state === 'unavailable' ? null /* one button below loads both */ : <Pressable onPress={() => void run()} style={({ pressed }) => [s.button, pressed && s.pressed]} testID="trip-posttrip-passport-retry" accessibilityRole="button" accessibilityLabel="Try again to load your Passport"><Text style={s.buttonText}>Try again</Text></Pressable>}</View>
         </View>
       ) : null}
 
       {mem.state === 'unavailable' ? (
         <View style={s.row} testID="trip-posttrip-memory-unavailable">
-          <CloudOff size={14} color={color.mute} />
+          <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
-            <Text style={s.detail}>Couldn&apos;t read your memory candidates ({mem.detail}). That isn&apos;t the same as having none.</Text>
-            <Pressable onPress={() => void run()} style={s.button} testID="trip-posttrip-retry" accessibilityRole="button"><Text style={s.buttonText}>Try again</Text></Pressable>
+            <Text style={s.detail}>Couldn&apos;t load what you could keep from this trip as a memory. That isn&apos;t the same as having nothing to keep. {errorCopy(mem.detail, '')}</Text>
+            <Pressable onPress={() => void run()} style={({ pressed }) => [s.button, pressed && s.pressed]} testID="trip-posttrip-retry" accessibilityRole="button"><Text style={s.buttonText}>Try again</Text></Pressable>
           </View>
         </View>
       ) : mem.state === 'ok' ? (
@@ -107,28 +127,28 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
             const k = kept[c.id];
             return (
               <View key={c.id} style={s.row} testID={`trip-posttrip-candidate-${c.id}`}>
-                <Sparkles size={14} color={color.deep} />
+                <Sparkles size={22} strokeWidth={2.2} color={brand.ink} />
                 <View style={{ flex: 1 }}>
                   <Text style={s.title}>{c.title}</Text>
-                  <Text style={s.detail}>{KIND_LABEL[c.kind] ?? c.kind}{c.occurredAt ? ` · ${new Date(c.occurredAt).toLocaleDateString()}` : ''}</Text>
+                  <Text style={s.detail}>{[KIND_LABEL[c.kind] ?? c.kind, c.occurredAt ? dayOf(c.occurredAt, zone) : ''].filter(Boolean).join(', ')}</Text>
                   {st === 'kept' ? (
-                    <Pressable onPress={() => router.push(`/memory/${c.realized!.memoryId}` as any)} testID={`trip-posttrip-open-${c.id}`} accessibilityRole="link">
-                      <Text style={s.link}>Kept as a memory{c.realized!.mediaCount > 0 ? ` · ${c.realized!.mediaCount} photo${c.realized!.mediaCount === 1 ? '' : 's'}` : ''} — open</Text>
+                    <Pressable onPress={() => router.push(`/memory/${c.realized!.memoryId}` as any)} testID={`trip-posttrip-open-${c.id}`} accessibilityRole="link" style={s.again}>
+                      <Text style={s.link}>Kept as a memory{c.realized!.mediaCount > 0 ? `, ${c.realized!.mediaCount} item${c.realized!.mediaCount === 1 ? '' : 's'}` : ''}. Open</Text>
                     </Pressable>
                   ) : st === 'keepable' ? (
-                    k === 'pending' ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start' }} />
+                    k === 'pending' ? <ActivityIndicator accessible accessibilityLabel="Keeping as a memory" size="small" color={brand.ink} style={{ alignSelf: 'flex-start', marginTop: 14 }} />
                     : k && k.ok ? (
                       <View style={s.inline} testID={`trip-posttrip-kept-${c.id}`}>
-                        <CheckCircle2 size={12} color={color.success} />
+                        <CheckCircle2 size={19} strokeWidth={2.2} color={color.success} />
                         <Text style={[s.detail, { marginTop: 0, color: color.success }]}>Saved as a draft memory</Text>
-                        {k.memoryId ? <Pressable onPress={() => router.push(`/memory/${k.memoryId}` as any)} accessibilityRole="link"><Text style={s.link}>Open</Text></Pressable> : null}
+                        {k.memoryId ? <Pressable onPress={() => router.push(`/memory/${k.memoryId}` as any)} accessibilityRole="link" hitSlop={12}><Text style={s.link}>Open</Text></Pressable> : null}
                       </View>
                     ) : (
                       <View>
-                        <Pressable onPress={() => void onKeep(c)} style={s.button} testID={`trip-posttrip-keep-${c.id}`} accessibilityRole="button">
+                        <Pressable onPress={() => void onKeep(c)} style={({ pressed }) => [s.button, pressed && s.pressed]} testID={`trip-posttrip-keep-${c.id}`} accessibilityRole="button">
                           <Text style={s.buttonText}>{k && !k.ok ? 'Try again' : 'Keep as memory'}</Text>
                         </Pressable>
-                        {k && !k.ok ? <Text style={[s.detail, { color: color.signalStrong }]}>Not saved — {k.message}</Text> : null}
+                        {k && !k.ok ? <Text accessibilityRole="alert" style={[s.detail, { color: brand.strong }]}>{notKept(k.message)}</Text> : null}
                       </View>
                     )
                   ) : null}
@@ -144,14 +164,16 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden', paddingVertical: space.xs },
-  heading: { ...t.small, fontWeight: '700', color: color.ink, paddingHorizontal: space.lg, paddingTop: space.sm },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  pad: { paddingHorizontal: space.lg, paddingVertical: space.sm },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  link: { ...t.stamp, color: color.signalStrong, fontWeight: '600', marginTop: 2 },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonText: { ...t.small, color: color.ink },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
+  wrap: { ...tripCard.wrap, paddingVertical: 14 },
+  heading: { ...tripCard.heading, ...voice.section },
+  row: tripCard.row,
+  pad: tripCard.pad,
+  title: tripCard.title,
+  detail: tripCard.detail,
+  link: { ...tripCard.link, color: brand.ink },
+  again: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  button: { ...tripCard.button, marginTop: 10 },
+  buttonText: tripCard.buttonText,
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  inline: { ...tripCard.inline, marginTop: 10 },
 });

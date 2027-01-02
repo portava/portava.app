@@ -11,23 +11,23 @@
  *   POST /api/events/:id/reviews  — write
  *   GET  /api/events/:id/reviews  — read
  *   DELETE /api/events/:id/reviews — delete (own)
- * This router covers trips and rent_buddy_bookings only.
+ * This router covers trips and places. A Buddy booking is reviewed on the booking: see BUDDY_REVIEW_ELSEWHERE.
  */
 
 import { Router, type Response } from "express";
-import { isCanonicalPlaceAdmissionError, readPlaceInteractionVisibility } from "../lib/discoveryPlaceGovernance.js";
+import { isCanonicalPlaceAdmissionError, readPlaceInteraction, readPlaceInteractionVisibility } from "../lib/discoveryPlaceGovernance.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
 import { requireUser, optionalUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isUuid } from "../lib/followDecisions.js";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBlockedSet } from "../lib/blocks.js";
-import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js";
+import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBlockedSet } from "../lib/blocks.js"; import { mayOpenGem } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemIdAsStored } from "../services/hiddenGems/gemDoor.js";
+import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { ownReviewPhotos, reviewPhotoAddresses } from "../lib/reviewPhotos.js";
 import { evictOsmPlaceFromL1Cache } from "./discovery.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js";
-import { checkRateLimit } from "../lib/rateLimit.js";
+import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview } from "../lib/adminOwnCases.js";
+import { checkRateLimit } from "../lib/rateLimit.js"; import { tripStatusAtRead } from "../domain/trips/invariants/tripStatus.js"; import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js"; import { canViewTrip } from "../domain/trips/policies/tripPolicy.js"; import { openTrips } from "../domain/trips/policies/tripView.js"; import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { passportAudience } from "../services/passport/PassportAudience.js";
 
 const router = Router();
 
@@ -68,14 +68,14 @@ async function maybeInvalidateDiscoveryVoteCacheForPlace(
 /**
  * Checks whether the caller is eligible to review the given entity:
  *  - entity_type=trip:              active completed trip member (trip_members)
- *  - entity_type=rent_buddy_booking: party to a completed booking
+ *  - entity_type=rent_buddy_booking: nobody, it is reviewed on the booking
  *  - entity_type=place:             any authenticated user (open rating)
  *
  * Note: event eligibility is handled by POST /api/events/:id/reviews in events.ts.
  */
-async function requireVisiblePlace(sc: any, id: string, res: Response): Promise<boolean> {
-  const visible = await readPlaceInteractionVisibility(sc, id);
-  if (visible === true) return true;
+async function requireVisiblePlace(sc: any, id: string, viewerId: string | null, res: Response, nothing?: object): Promise<boolean> { // nothing: what a read answers for an id nobody knows
+  const visible = await readPlaceInteraction(sc, id, viewerId);
+  if (visible === true) return true; if (visible === "closed_gem" && nothing) { res.json(nothing); return false; }
   sendError(res, visible === null ? 'degraded_unavailable' : 'not_found', visible === null ? 'Place availability could not be checked' : 'Place not found');
   return false;
 }
@@ -85,7 +85,7 @@ async function checkEligibility(
   userId: string,
   entityType: string,
   entityId: string,
-): Promise<boolean> {
+): Promise<boolean | null> { // null: it could not be read
   switch (entityType) {
     case "place": {
       // Any authenticated user may rate a seeded/community place.
@@ -107,38 +107,28 @@ async function checkEligibility(
         .maybeSingle();
       if (canonicalRow) return true;
 
-      const { data: gemRow } = await sc
+      const { data: gemRow, error: gemErr } = await sc
         .from("hidden_gems")
-        .select("id")
+        .select("id, submitted_by, visibility, moderation_status, status")
         .eq("id", entityId)
-        .maybeSingle();
-      return !!gemRow;
+        .maybeSingle(); if (gemErr) return null; // blocks: requireVisiblePlace has asked them
+      return mayOpenGem(gemRow as any, userId);
     }
     case "trip": {
-      const { data: membership } = await sc
+      const { data: membership, error: memberErr } = await sc
         .from("trip_members")
-        .select("user_id")
-        .eq("trip_id", entityId)
+        .select("user_id, role, status")
+        .eq("trip_id", entityId).eq("status", "accepted")
         .eq("user_id", userId)
         .maybeSingle();
-      if (!membership) return false;
-      // Only allow reviews once the trip is marked completed
-      const { data: tripRow } = await sc
+      if (!memberErr && (!membership || isPendingTripInvite(membership as any))) return false;
+      const { data: tripRow, error: tripErr } = await sc
         .from("trips")
-        .select("status")
+        .select("status, end_date, timezone")
         .eq("id", entityId)
         .maybeSingle();
-      return (tripRow as any)?.status === "completed";
-    }
-    case "rent_buddy_booking": {
-      // buddy_id references rent_buddy_profiles(id), not a user — there is no buddy_user_id (wave 5, 2026-10-17) — so the buddy side is two reads.
-      const { data: booking, error: bookingErr } = await sc.from("rent_buddy_bookings").select("id, status, traveler_id, buddy_id")
-        .eq("id", entityId).eq("status", "completed").maybeSingle();
-      if (bookingErr || !booking) return false; // unreadable is not eligible (fail closed), as for every entity type here
-      if ((booking as any).traveler_id === userId) return true;
-      if (!(booking as any).buddy_id) return false;
-      const { data: buddy, error: buddyErr } = await sc.from("rent_buddy_profiles").select("user_id").eq("id", (booking as any).buddy_id).maybeSingle();
-      return !buddyErr && (buddy as any)?.user_id === userId;
+      if (memberErr || tripErr || !tripRow) return null; // not "you were not there"
+      return tripStatusAtRead(tripRow as any) === "completed"; // over, as the app is told: stored 'completed', or past the last day in the trip's zone; never cancelled or archived
     }
     default:
       return false;
@@ -162,11 +152,11 @@ router.get("/reviews/my-review", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, res)) return;
+  if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, auth.user.id, res, { exists: false, reviewId: null })) return;
 
   const { data, error } = await sc
     .from("reviews")
-    .select("id, rating, body, tags, visibility")
+    .select("id, rating, body, tags, visibility, photos")
     .eq("entity_type", entityType)
     .eq("entity_id", entityId)
     .eq("reviewer_id", auth.user.id)
@@ -189,13 +179,23 @@ router.get("/reviews/my-review", asyncHandler(async (req, res) => {
     reviewId:  (data as any).id,
     rating:    (data as any).rating,
     body:      (data as any).body ?? null,
-    tags:      (data as any).tags ?? [],
+    tags:      (data as any).tags ?? [], photos: ownReviewPhotos((data as any).photos, auth.user.id), // as stored, so that an edit can send back what stays
     anonymous: (data as any).visibility === "anonymous",
   });
 }));
 
 // ── POST /api/reviews ─────────────────────────────────────────────────────────
 
+/**
+ * A Buddy booking is reviewed with POST /rent-a-buddy/bookings/:bookingId/review. There the service must have taken place
+ * and been verified, a moderator decides, and stars, trust, stamp and notice wait for the release of the review.
+ *
+ * A review stored here had none of that. It asked only for the status "completed", was published at once and credited its
+ * writer, also while Rent a Buddy was switched off. So none is made here any more, whoever asks.
+ *
+ * Those that exist stay as they are: they can be read, changed by their writer, reported, moderated and removed.
+ */
+const BUDDY_REVIEW_ELSEWHERE = "A Buddy booking is reviewed on its own page. Open the booking to leave your review.";
 const CreateReviewSchema = z.object({
   entityType:  z.enum(["trip", "rent_buddy_booking", "place"]),
   entityId:    z.string().uuid(),
@@ -203,7 +203,7 @@ const CreateReviewSchema = z.object({
   body:        z.string().max(2000).optional(),
   tags:        z.array(z.string().max(64)).max(10).optional().default([]),
   anonymous:   z.boolean().optional().default(false),
-  photos:      z.array(z.string().url()).max(3).optional().default([]),
+  photos:      z.array(storedMediaRef).max(3).optional().default([]), // what POST /media/upload answers is a bare post-media/<path>: z.url() refused it, and the whole review with it
 });
 
 router.post("/reviews", asyncHandler(async (req, res) => {
@@ -216,13 +216,13 @@ router.post("/reviews", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { entityType, entityId, rating, body, tags, anonymous, photos } = parsed.data;
+  const { entityType, entityId, rating, body, tags, anonymous, photos } = parsed.data; if (entityType === "rent_buddy_booking") { sendError(res, "review_on_booking", BUDDY_REVIEW_ELSEWHERE); return; } if (photos.some((photo) => namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, res)) return;
+  if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, auth.user.id, res)) return;
 
   const eligible = await checkEligibility(sc, auth.user.id, entityType, entityId);
-  if (!eligible) {
+  if (eligible === null) { sendError(res, "degraded_unavailable", "We could not check this right now. Please try again."); return; } if (!eligible) {
     sendError(res, "review_not_eligible", "You must have confirmed attendance to leave a review");
     return;
   }
@@ -294,14 +294,14 @@ router.get("/trips/:id/reviews", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-
+  if (!(await canViewTrip(sc, { userId: auth.user.id }, id)).allowed) { sendError(res, "not_found", "Trip not found"); return; } // reviews hang on the trip's page: closed there, closed here
   const page  = Math.max(1, parseInt((req.query.page as string) ?? "1"));
   const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
   const offset = (page - 1) * limit;
 
   const { data: reviews, error } = await sc
     .from("reviews")
-    .select("id, rating, body, tags, visibility, created_at, reviewer_id") // census-trust wave 5: no `profiles!reviewer_id(...)` embed — reviews.reviewer_id keys auth.users, not profiles (PGRST200); see readReviewerProfiles
+    .select("id, rating, body, tags, photos, visibility, created_at, reviewer_id") // census-trust wave 5: no `profiles!reviewer_id(...)` embed — reviews.reviewer_id keys auth.users, not profiles (PGRST200); see readReviewerProfiles
     .eq("entity_type", "trip")
     .eq("entity_id", id)
     .eq("state", "published")
@@ -338,7 +338,7 @@ router.get("/trips/:id/reviews", asyncHandler(async (req, res) => {
       id:         r.id,
       rating:     r.rating,
       body:       r.body ?? null,
-      tags:       r.tags ?? [],
+      tags:       r.tags ?? [], photos: reviewPhotoAddresses(r, auth.user.id),
       anonymous:  r.visibility === "anonymous",
       createdAt:  r.created_at,
       reviewer:   r.visibility === "anonymous" ? null : {
@@ -371,15 +371,15 @@ router.get("/places/:id/reviews", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (!await requireVisiblePlace(sc, id, res)) return;
 
   const page  = Math.max(1, parseInt((req.query.page as string) ?? "1"));
   const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
+  if (!await requireVisiblePlace(sc, id, viewerId, res, { reviews: [], avgRating: null, total: 0, page, limit })) return;
   const offset = (page - 1) * limit;
 
   const { data: reviews, error } = await sc
     .from("reviews")
-    .select("id, rating, body, tags, visibility, created_at, reviewer_id") // census-trust wave 5: no `profiles!reviewer_id(...)` embed — reviews.reviewer_id keys auth.users, not profiles (PGRST200); see readReviewerProfiles
+    .select("id, rating, body, tags, photos, visibility, created_at, reviewer_id") // census-trust wave 5: no `profiles!reviewer_id(...)` embed — reviews.reviewer_id keys auth.users, not profiles (PGRST200); see readReviewerProfiles
     .eq("entity_type", "place")
     .eq("entity_id", id)
     .eq("state", "published")
@@ -415,7 +415,7 @@ router.get("/places/:id/reviews", asyncHandler(async (req, res) => {
       id:         r.id,
       rating:     r.rating,
       body:       r.body ?? null,
-      tags:       r.tags ?? [],
+      tags:       r.tags ?? [], photos: reviewPhotoAddresses(r, viewerId),
       anonymous:  r.visibility === "anonymous",
       createdAt:  r.created_at,
       reviewer:   r.visibility === "anonymous" ? null : {
@@ -450,10 +450,10 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
 
   const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "10")));
 
-  // Trips hosted by this user
+  if (await passportAudience(sc, id, auth.user.id) !== "open") { sendError(res, "forbidden", "User not available"); return; } // a private or closed account, as its passport answers
   const blockedSet = await fetchBlockedSet(sc, auth.user.id); if (!blockedSet) { sendError(res, "degraded_unavailable", "Your block list could not be read"); return; } if (blockedSet.has(id)) { sendError(res, "forbidden", "User not available"); return; } const { data: hostedTrips, error: hostedTripsErr } = await sc
     .from("trips")
-    .select("id")
+    .select("id, owner_id, visibility, status, end_date, timezone")
     .eq("owner_id", id);
 
   if (hostedTripsErr) { sendError(res, "db_error", hostedTripsErr.message); return; } const tripIds = ((hostedTrips as any[]) ?? []).map((t: any) => t.id as string);
@@ -461,7 +461,7 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
   // Events hosted by this user
   const { data: hostedEvents, error: hostedEventsErr } = await sc
     .from("events")
-    .select("id")
+    .select("id, host_id, state, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
     .eq("host_id", id);
 
   if (hostedEventsErr) { sendError(res, "db_error", hostedEventsErr.message); return; } const eventIds = ((hostedEvents as any[]) ?? []).map((e: any) => e.id as string);
@@ -478,7 +478,7 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
   const [tripReviewsRes, eventReviewsRes] = await Promise.all([
     // All trip reviews for aggregate
     tripIds.length > 0
-      ? sc.from("reviews").select("id, rating, body, tags, visibility, entity_type, entity_id, created_at, reviewer_id") // census-trust wave 5: no profiles embed (reviews.reviewer_id keys auth.users); the page's reviewers are read below
+      ? sc.from("reviews").select("id, rating, body, tags, photos, visibility, entity_type, entity_id, created_at, reviewer_id") // census-trust wave 5: no profiles embed (reviews.reviewer_id keys auth.users); the page's reviewers are read below
           .or(tripOrParts.join(","))
           .eq("state", "published")
           .order("created_at", { ascending: false })
@@ -524,14 +524,14 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
 
   // Merge + sort by date, return most recent `limit` items. The page is cut from the RAW rows first (census-trust wave 5),
   // so the reviewer read is ONE batch of at most `limit` ids, and a withheld reviewer shortens the page as on trips/places.
-  const page = [...tripRows.map((r: any) => ({ kind: "trip" as const, r })), ...eventRows.map((r: any) => ({ kind: "event" as const, r }))]
+  const told = await reviewsOfOpenPages(sc, auth.user.id, hostedTrips as any[], hostedEvents as any[], tripRows, eventRows); if (!told) { sendError(res, "degraded_unavailable", "Which of the events are open to you could not be read"); return; } const page = told
     .sort((a, b) => new Date(b.r.created_at).getTime() - new Date(a.r.created_at).getTime()).slice(0, limit);
   const reviewers = await readReviewerProfiles(sc, page.map((p) => p.r)); if (!reviewers) { req.log.error("get user host reviews: reviewer profiles unreadable"); sendError(res, "degraded_unavailable", REVIEWER_PROFILES_UNREADABLE); return; }
   const merged = page.filter((p) => reviewers.has(p.r.reviewer_id)).map(({ kind, r: row }) => { const r: any = { ...row, profiles: reviewers.get(row.reviewer_id) }; return kind === "trip" ? {
       id:         r.id,
       rating:     r.rating,
       body:       r.body ?? null,
-      tags:       r.tags ?? [],
+      tags:       r.tags ?? [], photos: reviewPhotoAddresses(r, auth.user.id),
       entityType: r.entity_type as string,
       entityId:   r.entity_id as string,
       anonymous:  r.visibility === "anonymous",
@@ -547,7 +547,7 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
       id:         r.id,
       rating:     r.rating,
       body:       r.body ?? null,
-      tags:       [] as string[],
+      tags:       [] as string[], photos: [] as string[], // event_reviews has none
       entityType: "event",
       entityId:   r.event_id as string,
       anonymous:  r.anonymous ?? false,
@@ -577,7 +577,7 @@ const UpdateReviewSchema = z.object({
   body:      z.string().max(2000).optional().nullable(),
   tags:      z.array(z.string().max(64)).max(10).optional(),
   anonymous: z.boolean().optional(),
-  photos:    z.array(z.string().url()).max(3).optional(),
+  photos:    z.array(storedMediaRef).max(3).optional(),
 });
 
 router.patch("/reviews/:id", asyncHandler(async (req, res) => {
@@ -600,7 +600,7 @@ router.patch("/reviews/:id", asyncHandler(async (req, res) => {
   // Also fetch entity fields so we can invalidate the discovery cache if needed.
   const { data: existing, error: fetchError } = await sc
     .from("reviews")
-    .select("id, reviewer_id, state, entity_type, entity_id")
+    .select("id, reviewer_id, state, entity_type, entity_id, photos")
     .eq("id", id)
     .maybeSingle();
 
@@ -614,9 +614,9 @@ router.patch("/reviews/:id", asyncHandler(async (req, res) => {
     return;
   }
 
-  if (existing.entity_type === 'place' && !await requireVisiblePlace(sc, existing.entity_id, res)) return;
+  if (existing.entity_type === 'place' && !await requireVisiblePlace(sc, existing.entity_id, auth.user.id, res)) return;
 
-  const { rating, body, tags, anonymous, photos } = parsed.data;
+  const { rating, body, tags, anonymous, photos } = parsed.data; const there = new Set<string>((existing as any).photos ?? []); if (photos?.some((photo) => !there.has(photo) && namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // what the review already shows is not a new claim
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (rating    !== undefined) patch.rating     = rating;
@@ -674,26 +674,29 @@ router.delete("/reviews/:id", asyncHandler(async (req, res) => {
   if (fetchError || !review) { sendError(res, "not_found", "Review not found"); return; }
 
   // Check admin role
-  const { data: profile } = await auth.client
-    .from("profiles")
-    .select("role")
-    .eq("id", auth.user.id)
-    .maybeSingle();
+  // The role and the state of the account, read together by the shared
+  // predicate (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
+  // administrator may only hide a review of their own, and so may one whose
+  // account cannot be read (for the review of somebody else that is a 503).
+  // Nothing is remembered: both are read for every request.
 
-  const isAdmin = (profile as any)?.role === "admin";
   const isAuthor = (review as any).reviewer_id === auth.user.id;
+  const callerIsAdmin = await isAdmin(auth.client, auth.user.id).catch((err) => { if (isAuthor) return false; throw err; });
 
-  if (!isAdmin && !isAuthor) {
+  if (!callerIsAdmin && !isAuthor) {
     res.status(403).json({ error: "forbidden", message: "Not your review" });
     return;
   }
 
-  const newState = isAdmin ? "removed" : "hidden";
+  // Owner, 2026-12-22: no decision of an administrator about a booking of their own. Withdrawing one's own review is none.
+  if (!isAuthor && await refusedOwnGeneralReview(req, res, sc, auth.user.id, id)) return;
 
-  const { error } = await sc
-    .from("reviews")
-    .update({ state: newState, updated_at: new Date().toISOString() })
-    .eq("id", id);
+  let newState = callerIsAdmin ? "removed" : "hidden"; // an author does not lift the removal by an administrator
+
+  let removing = sc.from("reviews")
+    .update({ state: newState, updated_at: new Date().toISOString() }).eq("id", id);
+  if (!callerIsAdmin) removing = removing.neq("state", "removed");
+  const { data: changed, error } = await removing.select("id"); if (!error && !changed?.length) newState = "removed";
 
   if (error) { req.log.error({ err: error }, "delete review"); sendError(res, "db_error", error.message); return; }
 
@@ -714,7 +717,7 @@ router.get("/places/:id/votes", asyncHandler(async (req, res) => {
   const viewer = await optionalUser(req);
   const viewerId = viewer?.user.id ?? null;
 
-  const { id } = req.params;
+  const id = gemIdAsStored(req.params.id ?? ""); // place_votes keeps the id as text
   if (!id || id.length > 200) {
     sendError(res, "invalid_payload", "Invalid entity id");
     return;
@@ -724,7 +727,7 @@ router.get("/places/:id/votes", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (!await requireVisiblePlace(sc, id, res)) return;
+  if (!await requireVisiblePlace(sc, id, viewerId, res, { worthItCount: 0, skipItCount: 0, myVote: null })) return;
 
   const { data: rows, error } = await sc
     .from("place_votes")
@@ -763,7 +766,7 @@ router.post("/places/:id/votes", asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
 
-  const { id } = req.params;
+  const id = gemIdAsStored(req.params.id ?? ""); // place_votes keeps the id as text
   if (!id || id.length > 200) {
     sendError(res, "invalid_payload", "Invalid entity id");
     return;
@@ -780,19 +783,19 @@ router.post("/places/:id/votes", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-  if (voteRaw != null && !await requireVisiblePlace(sc, id, res)) return;
+  if (voteRaw != null && !await requireVisiblePlace(sc, id, auth.user.id, res)) return;
 
   // Validate entity exists before writing — prevents orphaned votes for arbitrary IDs.
   // Retract (vote=null) is allowed without the existence check since
   // deleting a non-existent row is a no-op.
   if (voteRaw !== null && voteRaw !== undefined) {
     if (entityType === "gem") {
-      const { data: gemRow } = await sc
+      const { data: gemRow, error: gemErr } = await sc
         .from("hidden_gems")
-        .select("id")
+        .select("id, submitted_by, visibility, moderation_status, status")
         .eq("id", id)
-        .maybeSingle();
-      if (!gemRow) {
+        .maybeSingle(); if (gemErr) { sendError(res, "degraded_unavailable", "Place availability could not be checked"); return; } // blocks: requireVisiblePlace has asked them
+      if (!mayOpenGem(gemRow as any, auth.user.id)) {
         sendError(res, "not_found", "Gem not found");
         return;
       }
@@ -862,7 +865,7 @@ router.post("/places/:id/votes", asyncHandler(async (req, res) => {
   // Re-fetch tallies
   // Retraction remains available after a hold or a read outage. The response
   // must not disclose the held entity's aggregate activity after that erase.
-  if (await readPlaceInteractionVisibility(sc, id) !== true) {
+  if (await readPlaceInteractionVisibility(sc, id, auth.user.id) !== true) {
     res.json({ worthItCount: 0, skipItCount: 0, myVote: null }); return;
   }
   const { data: rows } = await sc
@@ -1007,6 +1010,7 @@ router.post("/reviews/:id/reported-removal", asyncHandler(async (req, res) => {
   }
   const service = getServiceClient();
   if (!service) { reportedRemovalError(res); return; }
+  if (await refusedOwnGeneralReview(req, res, service, admin.userId, reviewId.data)) return;
   try {
     const { data, error } = await service.rpc("remove_reported_review", {
       p_admin_id: admin.userId, p_review_id: reviewId.data, p_report_id: input.data.report_id,
@@ -1124,4 +1128,22 @@ function withReviewerProfiles(rows: any[], reviewers: Map<string, ReviewerProfil
   return rows
     .filter((r: any) => reviewers.has(r.reviewer_id as string))
     .map((r: any) => ({ ...r, profiles: reviewers.get(r.reviewer_id as string) }));
+}
+
+/**
+ * Of the reviews of a host, those of trips and events whose page opens for this reader. The average and the number count
+ * every review; only the words are told of what is open. Null when it could not be read which events are.
+ */
+async function reviewsOfOpenPages(sc: any, viewerId: string, trips: any[], events: any[], tripRows: any[], eventRows: any[]): Promise<Array<{ kind: "trip" | "event"; r: any }> | null> {
+  const reviewed = new Set<string>([...tripRows.map((r) => r.entity_id), ...eventRows.map((r) => r.event_id)]);
+  const [openedTrips, openedEvents] = await Promise.all([
+    openTrips(sc, viewerId, trips.filter((t) => reviewed.has(t.id))),
+    eventsStillOpenTo(sc, events.filter((e) => reviewed.has(e.id)), viewerId),
+  ]);
+  if (!openedEvents) return null;
+  const eventIds = new Set(openedEvents.map((e: any) => e.id));
+  return [
+    ...tripRows.filter((r) => openedTrips.has(r.entity_id)).map((r) => ({ kind: "trip" as const, r })),
+    ...eventRows.filter((r) => eventIds.has(r.event_id)).map((r) => ({ kind: "event" as const, r })),
+  ];
 }

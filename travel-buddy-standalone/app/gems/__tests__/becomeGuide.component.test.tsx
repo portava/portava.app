@@ -50,6 +50,12 @@ describe('Become a Local Guide', () => {
     expect(screen.queryByLabelText('Send application')).toBeNull();
   });
 
+  it('a profile that could not be read still leaves the form', async () => {
+    mockGetGuide.mockRejectedValue(new Error('offline'));
+    await render(<BecomeGuideScreen />);
+    expect(await screen.findByLabelText('Send application')).toBeTruthy();
+  });
+
   it('needs at least one city before it sends', async () => {
     await render(<BecomeGuideScreen />);
     const send = await screen.findByLabelText('Send application');

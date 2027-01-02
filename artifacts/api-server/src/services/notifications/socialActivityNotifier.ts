@@ -60,7 +60,7 @@ interface Delivery {
   params: Record<string, string>;
   /** Overrides the template's title; given the actor's @handle. */
   title?: (actor: string) => string;
-  actionUrl?: string;
+  actionUrl?: string; /** The moment of what is told. A notice about the same source from before it does not stand for this one; one from after it does. */ since?: string;
 }
 
 /**
@@ -84,7 +84,7 @@ export async function deliverSocialNotification(sc: SupabaseClient | null, d: De
       sourceId: d.sourceId,
       params: { actor, ...d.params },
       ...(d.title ? { title: d.title(actor) } : {}),
-      ...(d.actionUrl ? { actionUrl: d.actionUrl } : {}),
+      ...(d.actionUrl ? { actionUrl: d.actionUrl } : {}), ...(d.since ? { dedupNotBefore: d.since } : {}),
     });
     if (!row) return false;
     await new NotificationRouter(sc).route(row);
@@ -146,7 +146,7 @@ export async function notifyCommentReplied(
   const comment = socialPreview(a.body);
   const params: Record<string, string> = { postId: a.postId, ...(comment ? { comment } : {}) };
   const sent = new Set<string>();
-  if (parentAuthorId) {
+  if (parentAuthorId && await mayOpenPost(sc, parentAuthorId, a.postId)) { // the notice carries the words: only to who may still read them under the post
     sent.add(parentAuthorId);
     await deliverSocialNotification(sc, {
       recipientId: parentAuthorId,
@@ -170,6 +170,12 @@ export async function notifyCommentReplied(
   }
 }
 
+/** May this person open the post now? What cannot be read is no yes. */
+async function mayOpenPost(sc: SupabaseClient, personId: string, postId: string): Promise<boolean> {
+  return typeof (await decidePostLikersAccess(sc, personId, postId).catch(() => "unreadable" as const)) === "boolean"; // whether the likers are listed or not, the post is open
+}
+import { decidePostLikersAccess } from "../../lib/postLikersGate.js";
+
 /** Someone started following a public profile: tell the person followed. */
 export function notifyFollowed(
   sc: SupabaseClient | null,
@@ -185,10 +191,10 @@ export function notifyFollowed(
   });
 }
 
-/** Someone asked to connect (a friend request, or a follow of a private profile). */
+/** Someone asked to connect (a friend request, or a follow of a private profile). Told once for each time it is asked, which was `at` (friend_request_decide): after a friendship that ended it has the number of the first time, and is told as well. */
 export function notifyFriendRequested(
   sc: SupabaseClient | null,
-  a: { actorId: string; recipientId: string; requestId: string },
+  a: { actorId: string; recipientId: string; requestId: string; at?: string },
 ): Promise<boolean> {
   return deliverSocialNotification(sc, {
     recipientId: a.recipientId,
@@ -196,8 +202,56 @@ export function notifyFriendRequested(
     eventType: "trip_crew.friend_request",
     sourceType: "friend_request",
     sourceId: a.requestId,
-    params: {},
+    params: {}, since: a.at ?? new Date().toISOString(),
     // The incoming-requests screen is where they are accepted or declined.
     actionUrl: "/follow-requests",
+  });
+}
+
+/** A friend request was accepted, by its recipient or because both had asked: tell the person who asked first. Told once for each friendship, which began `at`, so one that began again minutes later is told as well. */
+export function notifyFriendAccepted(
+  sc: SupabaseClient | null,
+  a: { actorId: string; requesterId: string; requestId: string; at?: string },
+): Promise<boolean> {
+  return deliverSocialNotification(sc, {
+    recipientId: a.requesterId, actorId: a.actorId, eventType: "trip_crew.friend_accepted",
+    sourceType: "friend_request", sourceId: a.requestId, params: { userId: a.actorId }, since: a.at ?? new Date().toISOString(),
+  });
+}
+
+/** Someone was invited to a circle, or invited anew. It is accepted or declined on the notifications page. */
+export function notifyCircleInvited(
+  sc: SupabaseClient | null,
+  a: { actorId: string; recipientId: string; inviteId: string },
+): Promise<boolean> {
+  return deliverSocialNotification(sc, {
+    recipientId: a.recipientId, actorId: a.actorId, eventType: "trip_crew.circle_invite",
+    sourceType: "circle_invite", sourceId: a.inviteId, params: {},
+  });
+}
+
+/** People were invited to a meetup. Answers how many were told. */
+export async function notifyMeetupInvited(
+  sc: SupabaseClient | null,
+  a: { actorId: string; recipientIds: readonly string[]; meetupId: string; title: string },
+): Promise<number> {
+  let told = 0;
+  for (const recipientId of a.recipientIds) {
+    if (await deliverSocialNotification(sc, {
+      recipientId, actorId: a.actorId, eventType: "trip_crew.meetup_invite",
+      sourceType: "meetup_invite", sourceId: a.meetupId, params: { meetupId: a.meetupId, meetupTitle: socialPreview(a.title) ?? "New meetup invitation" },
+    })) told += 1;
+  }
+  return told;
+}
+
+/** An invitation to a trip was accepted: tell the person who runs the trip. */
+export function notifyTripInviteAccepted(
+  sc: SupabaseClient | null,
+  a: { actorId: string; hostId: string; tripId: string },
+): Promise<boolean> {
+  return deliverSocialNotification(sc, {
+    recipientId: a.hostId, actorId: a.actorId, eventType: "trip.invite_accepted",
+    sourceType: "trip_invite_accepted", sourceId: `${a.tripId}:${a.actorId}`, params: { tripId: a.tripId },
   });
 }

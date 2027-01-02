@@ -258,3 +258,21 @@ export function relatedPerspectives(
     };
   });
 }
+
+/**
+ * The canonical place the media on screen may be said to be at, or null when
+ * there is none — the §14 "View Place" destination and the §25 reputation
+ * subject, both of which take a canonical place id and nothing else.
+ *
+ *   • The item's own `place.id` wins, whatever the entry context.
+ *   • A `place` with a label but no id is the server WITHHOLDING the venue
+ *     (`placeId: null`, coarse label). It stays withheld: no fallback.
+ *   • An item that says nothing about place falls back to the collection's
+ *     entity only for a Place or a Map cluster. Those ids ARE canonical places,
+ *     and `GET /media/places/:id`, which both read, lists only media that may be
+ *     said to be there. An event, trip, person or experience id is never a place.
+ */
+export function canonicalPlaceIdFor(c: PerspectiveCollection, media: MediaProjection): string | null {
+  if (media.place) return media.place.id || null;
+  return c.kind === 'place' || c.kind === 'map' ? c.entityId || null : null;
+}

@@ -11,6 +11,20 @@
  */
 import { renderHook, waitFor } from '@testing-library/react-native';
 
+// NOTE: intentionally exhaustive — simulated SDK events drive the real session observer.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'initial');
+});
+afterEach(async () => {
+  await require('@testing-library/react-native').cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
 const mockGet = jest.fn();
 const DENIED = {
   can_follow: false, can_message: false, can_make_plan: false,
@@ -97,6 +111,25 @@ it('stale in-memory: static half shows at once, volatile blanked until refetch',
   resolveFetch({ ok: true, data: view() });
   await waitFor(() => expect(result.current.data?.availability?.openToPlans).toBe(true));
   expect(result.current.data?.actions.can_follow).toBe(true);
+});
+
+it('times the own Passport when it is shown from the copy on the phone', async () => {
+  const record = jest.spyOn(require('../../lib/perf/deviceTiming.ts'), 'recordScreen').mockImplementation(() => {});
+  const own = view({ userId: 'me', identity: { ...view().identity!, userId: 'me' }, viewerContext: 'self' });
+  mockGet.mockResolvedValueOnce({ ok: true, data: own });
+  const online = await renderHook(() => usePassportProjection('me'));
+  await waitFor(() => expect(online.result.current.data).not.toBeNull());
+  await online.unmount();
+  expect(record).not.toHaveBeenCalled();
+
+  __clearMemoryCache(); // the app was ended; the copy on the phone is left
+  mockGet.mockReturnValue(new Promise(() => {}));
+  const before = Date.now();
+  const again = await renderHook(() => usePassportProjection('me'));
+  await waitFor(() => expect(again.result.current.data).not.toBeNull());
+  expect(record.mock.calls).toEqual([['Passport details', 'cold', 'saved', expect.any(Number)]]);
+  expect(record.mock.calls[0]![3]).toBeGreaterThanOrEqual(before);
+  record.mockRestore();
 });
 
 it('empty userId is a no-op — no fetch, null data', async () => {

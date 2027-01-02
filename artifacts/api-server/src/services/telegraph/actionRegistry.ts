@@ -49,7 +49,7 @@
  * one whose author forgot.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAcceptedTripMember } from "../../lib/http.js"; import { isFlagEnabled } from "../../lib/featureFlags.js"; import { fetchBlockedSet } from "../../lib/blocks.js"; import { saveDiscoveryPlace, unsaveDiscoveryPlace, DISCOVERY_OSM_PLACE_ID } from "../discovery/DiscoveryWishlistSave.js"; // census-discovery §81
+import { isAcceptedTripMember } from "../../lib/http.js"; import { isFlagEnabled } from "../../lib/featureFlags.js"; import { fetchBlockedSet } from "../../lib/blocks.js"; import { saveDiscoveryPlace, unsaveDiscoveryPlace, DISCOVERY_OSM_PLACE_ID } from "../discovery/DiscoveryWishlistSave.js"; import { discoveryCanonicalKey, governDiscoveryPlaces, readDiscoveryPlaceFacts } from "../../lib/discoveryPlaceGovernance.js"; import { inactiveSubmitterIds, withMutedAuthors } from "../../lib/discoveryCacheEligibility.js"; // census-discovery §81
 
 /** §30A.10's four hooks, verbatim and in the spec's order. */
 export const ACTION_HOOKS = ["authorize", "preview", "execute", "compensate"] as const;
@@ -343,48 +343,43 @@ export const TELEGRAPH_DISCOVERY_ACTIONS_FLAG = "telegraph_discovery_actions_ena
 /** The list the Discovery card's own Save writes to (discoveryBookmarks' `listId = 'global'`). */
 export const DISCOVERY_SAVE_LIST = "global";
 
-const DISCOVERY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * May THIS person save THIS place, now? Re-derived at the confirmation and at
  * the recheck, never taken from the card (§30A.8 "An old rendered card must not
- * authorize a stale action"):
+ * authorize a stale action"), with the rules Discovery serves the card by:
  *   - the capability is on;
- *   - the id is one Discovery serves: a curated uuid or an OSM element id;
- *   - a curated place still exists and is `active`, and its submitter is not
- *     blocked with the viewer in either direction (Discovery's own rule for
- *     serving a community place).
- * Every unreadable source refuses.
+ *   - the id is one Discovery serves: a place uuid (bare or `db/`) or an OSM id;
+ *   - the place, and any registry entry it is an alias of, is active and not
+ *     withheld by moderation;
+ *   - whoever submitted it is not blocked with the viewer in either direction,
+ *     not muted by the viewer, and has an active account.
+ * Every unreadable source refuses. The answer names no reason but
+ * "no longer available", so it never says who blocked, muted or left.
  */
 async function authorizeDiscoverySave(ctx: ActionContext): Promise<ActionAuthorization> {
   if (!(await isFlagEnabled(ctx.client, TELEGRAPH_DISCOVERY_ACTIONS_FLAG))) {
     return { authorized: false, reason: "Saving places from a conversation is not enabled." };
   }
+  const unavailable: ActionAuthorization = { authorized: false, reason: "This place is no longer available to save." };
+  const unreadable: ActionAuthorization = { authorized: false, reason: "We could not check this place right now. Please try again shortly." };
   const placeId = ctx.params.placeId ?? "";
   if (DISCOVERY_OSM_PLACE_ID.test(placeId)) {
-    return { authorized: true, reason: "A map place Discovery serves; anyone may save it." };
+    const governed = await governDiscoveryPlaces(ctx.client, [placeId], (id) => id);
+    if (!governed.readable) return unreadable;
+    return governed.rows.length > 0 ? { authorized: true, reason: "A map place Discovery serves; anyone may save it." } : unavailable;
   }
-  if (!DISCOVERY_UUID.test(placeId)) {
-    return { authorized: false, reason: "That is not a place Discovery can save." };
-  }
-  const { data: place, error } = await ctx.client
-    .from("discovery_places")
-    .select("id, status, submitted_by")
-    .eq("id", placeId)
-    .maybeSingle();
-  if (error) {
-    return { authorized: false, reason: "We could not check this place right now. Please try again shortly." };
-  }
-  if (!place || (place as { status?: unknown }).status !== "active") {
-    return { authorized: false, reason: "This place is no longer available to save." };
-  }
-  const submitter = (place as { submitted_by?: unknown }).submitted_by;
+  const key = discoveryCanonicalKey(placeId);
+  if (!key) return { authorized: false, reason: "That is not a place Discovery can save." };
+  const places = await readDiscoveryPlaceFacts(ctx.client, [key]);
+  if (places === null) return unreadable;
+  const place = places[0];
+  if (!place) return unavailable;
+  const submitter: unknown = place.submitted_by;
   if (typeof submitter === "string" && submitter !== ctx.userId) {
-    const blocked = await fetchBlockedSet(ctx.client, ctx.userId);
-    if (blocked === null) {
-      return { authorized: false, reason: "We could not check this place right now. Please try again shortly." };
-    }
-    if (blocked.has(submitter)) return { authorized: false, reason: "This place is no longer available to save." };
+    const excluded = await withMutedAuthors(ctx.client, ctx.userId, await fetchBlockedSet(ctx.client, ctx.userId));
+    const inactive = await inactiveSubmitterIds(ctx.client, [submitter]);
+    if (excluded === null || inactive === null) return unreadable;
+    if (excluded.has(submitter) || inactive.has(submitter)) return unavailable;
   }
   return { authorized: true, reason: "An active Discovery place you may be shown." };
 }

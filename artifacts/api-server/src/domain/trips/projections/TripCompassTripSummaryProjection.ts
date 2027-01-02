@@ -201,9 +201,9 @@ export async function buildTripCompassTripsByIdProjection(
   if (!knownStatuses(opts.statuses)) return UNAVAILABLE;
   if (tripIds.length === 0) return { ok: true, projection: { userId: viewerId, trips: [], sources: [] } };
   try {
-    let query: any = sc.from("trips").select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, visibility, created_at, version" satisfies typeof TRIP_COMPASS_SUMMARY_COLUMNS).in("id", [...tripIds]);
-    if (opts.statuses) query = query.in("status", [...opts.statuses]);
-    const { data, error } = await query;
+    const { data, error } = await readByIds(tripIds, (part) => { const query: any = sc.from("trips").select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, visibility, created_at, version" satisfies typeof TRIP_COMPASS_SUMMARY_COLUMNS).in("id", part);
+      return opts.statuses ? query.in("status", [...opts.statuses]) : query;
+    });
     if (error) return UNAVAILABLE;
     return listFrom(viewerId, data, opts.now ?? new Date());
   } catch {
@@ -273,3 +273,5 @@ export async function buildTripCompassTripSummaryProjection(
     return UNAVAILABLE;
   }
 }
+
+import { readByIds } from "../../../lib/idParts.js";

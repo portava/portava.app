@@ -25,7 +25,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
 import { onceMoreOnTransportFailure } from "./transportRetry.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 // ---------------------------------------------------------------------------
 // Status tracking
 // ---------------------------------------------------------------------------
@@ -131,11 +131,11 @@ export async function purgeExpiredSuggestionSeen(opts?: {
  */
 export function startSuggestionSeenCleanup(): ReturnType<typeof setInterval> {
   const initialTimer = setTimeout(() => {
-    purgeExpiredSuggestionSeen().catch(() => {});
+    apiShutdown.job(() => purgeExpiredSuggestionSeen().catch(() => {}));
   }, SUGGESTION_SEEN_STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    purgeExpiredSuggestionSeen().catch(() => {});
+    apiShutdown.job(() => purgeExpiredSuggestionSeen().catch(() => {}));
   }, SUGGESTION_SEEN_INTERVAL_MS);
 
   interval.unref();

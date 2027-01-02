@@ -14,11 +14,14 @@ import { discoveryOpenNow, refreshDiscoveryHours } from '../lib/discoveryOpening
  *
  * Response: { places: DiscoveryPlace[], destination: string, total: number }
  *
+ *   walk         optional start or prior pageWalk. Use alongside page or cursor.
+ *                409 discovery_walk_changed means restart from the first page.
  * Caches results per (destination, category, radiusKm) for 2 hours.
  * Graceful degradation: any network/parse error returns an empty list.
  */
 
 import { randomUUID } from "node:crypto";
+import { discoveryPage, discoverySlice } from "../lib/discoveryPageWalk.js";
 import { Router } from "express";
 import { provenanceStamp } from "../lib/placeProvenance.js";
 import { z } from "zod";
@@ -54,7 +57,7 @@ import { resolveDiscoveryEngineMode } from "../lib/discoveryEngineMode.js";
 // this module; the route no longer imports them directly, which is what keeps
 // "one ranking pipeline in the tree" checkable rather than aspirational.
 import { loadPdeViewer, rankForViewer } from "../lib/discoveryPde.js";
-import { loadDismissedPlaceIds, withoutDismissed } from "../lib/discoveryDismissed.js";
+import { loadDismissedPlaceIds, withoutDismissed } from "../lib/discoveryDismissed.js"; import { familyOf, rowSpot, withoutSentAway, type Spot } from "../lib/discoverySentAway.js"; import { DISMISSAL_SOURCES, lastingDismissals as everythingSentAway, type LastingDismissals } from "../lib/lastingDismissals.js";
 import { logDiscoveryShadowServe } from "../lib/discoveryShadow.js";
 import { isInDiscoveryCohort } from "../lib/discoveryCohort.js"; import { recordRankObligation } from "../lib/discoveryStopConditions.js";
 import { fetchBlockedSet, submitterIsVisible } from "../lib/blocks.js";
@@ -103,7 +106,7 @@ import { parseIntentMode, withDiscoveryLiveRank, withDiscoveryLiveSafety } from 
 import {
   blockFingerprint, authorizedContextKey, eligibleDbIdSet, withMutedAuthors, withCurrentRows,  // census-discovery §47 — the author policy (mutes, standing) and cache-B row revocation
   cacheBEntryUsable, inactiveSubmitterIds, submitterInGoodStanding, inactiveSubmittersFromEmbed, isAdultOnlyVenue,
-  rankVersionKey,
+  rankVersionKey, discoverySearchCentre,
   CACHE_B_TTL_MS,
 } from "../lib/discoveryCacheEligibility.js";
 import { logger } from "../lib/logger.js";
@@ -120,7 +123,7 @@ const PAGE_SIZE        = 20;
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 /** Shape used internally and returned in all API responses. */
-export interface DiscoveryPlace {
+export interface DiscoveryPlace extends Partial<VoteRatingAgg> {
   id: string;
   /**
    * Bare public.places uuid when this row came from the canonical table — the id
@@ -277,13 +280,9 @@ const CURRENT_RANK_VERSION = rankVersionKey(DISCOVERY_MODEL_VERSION, DISCOVERY_F
 // the viewer's own results (lib/discoveryCacheEligibility.ts states the rule).
 // `provenanceById` is the `06` §5 half: model/feature version, candidate source,
 // recommendation reasons, the raw feature vector and the RANKING TIMESTAMP for
-// the rank that produced `places`. `01` §7 names storing the order without them
-// as the Cache B defect — "caching final ranked order without feature vectors
-// makes re-ranking, diagnostics, and counterfactual analysis impossible". It is
-// stored alongside the order, not derived from it, and the hit path replays it
-// rather than re-stamping: `at` is when the CACHE was written, and each
-// provenance record's `rankedAt` is when the RANKER ran. Those are different
-// facts and a cache hit must not report the second as the first.
+// the rank that produced `places`. Replay the original rankedAt timestamp
+// with the order. Cache write time is separate from ranking time.
+// A hit must retain the candidate source and model version with that order.
 const _compassCandidateCache = new Map<string, {
   places: DiscoveryPlace[];
   at: number;
@@ -293,16 +292,20 @@ const _compassCandidateCache = new Map<string, {
   provenanceById: Map<string, DiscoveryRankProvenance>;
 }>();
 
-function compassCandidateCacheKey(userId: string, destination: string, radiusKm: number, sortBy: string | null): string {
-  return `${userId}:${destination.toLowerCase().trim()}:r${radiusKm}:s${sortBy ?? "default"}`;
+// A city label can refer to multiple centres. Version both paths so an old
+// city-only L2 row cannot be mistaken for a server-geocoded result.
+type SearchCentre = { lat: number; lng: number } | null;
+const centreKey = (centre: SearchCentre) => centre ? `at(${centre.lat},${centre.lng})` : 'geocoded';
+function compassCandidateCacheKey(userId: string, destination: string, radiusKm: number, sortBy: string | null, centre: SearchCentre): string {
+  return `${userId}:${destination.toLowerCase().trim()}:r${radiusKm}:s${sortBy ?? "default"}:${centreKey(centre)}`;
 }
 
-function cacheKey(dest: string, cat: string, radius: number) {
-  return `${dest.toLowerCase().trim()}:${cat}:${radius}`;
+function cacheKey(dest: string, cat: string, radius: number, centre: SearchCentre) {
+  return `${dest.toLowerCase().trim()}:${cat}:${radius}:${centreKey(centre)}`;
 }
 
 function isFresh(e: CacheEntry) {
-  return Date.now() - e.cachedAt < CACHE_TTL_MS;
+  return Date.now() - e.cachedAt < (overpassReadFailed(e.places) ? PLACE_BACKUP_TTL_MS : CACHE_TTL_MS);  // rows of the backup are kept for a short time only (foot of file)
 }
 
 /**
@@ -979,6 +982,7 @@ async function queryDbPlaces(
   centerLat: number | null,
   centerLng: number | null,
   blockedIds: Set<string> | null,
+  exactId?: string,
 ): Promise<DiscoveryPlace[] | null> {
   if (_testDbOverride) return _testDbOverride(destination, category, centerLat, centerLng);
 
@@ -989,14 +993,13 @@ async function queryDbPlaces(
   const cityBase = sanitizeCityFilter(destination.split(",")[0]?.trim() ?? destination);
 
   try {
-    const { data, error } = await sc
+    const query = sc
       .from("discovery_places")
       // submitted_by is read for the block filter below and for nothing else. It
       // is deliberately NOT mapped onto DiscoveryPlace: toPublic is the identity
       // function, so any field placed on that object is serialised straight to
       // the client, and a submitter's user id is not the client's business.
       .select("id, city, name, place_type, category, primary_category, secondary_categories, neighborhood, blurb, image_url, header_image_source, image_source_type, image_accuracy_status, rating, saved_count, lat, lng, tag, verified, created_at, source, submitted_by")
-      .or(`city.ilike.${cityBase},city.ilike.${cityBase}%`)
       .eq("status", "active")
       // Exclude seeded demo/QA fixtures — they never carry real OSM enrichment
       // (outdoor_seating, wheelchair, wikidata, image tags etc.) and would mislead
@@ -1008,13 +1011,12 @@ async function queryDbPlaces(
       // NULL-safe: use OR so rows with no source value are included (legacy community
       // submissions pre-date the source column and must not be accidentally excluded).
       // SQL NOT IN silently drops NULLs, so we must name the NULL case explicitly.
-      .or("source.is.null,source.not.in.(seed_script,demo,qa_fixture)")
-      .order("saved_count", { ascending: false })
-      // Fetch WIDER than the final cap: the category filter runs in TS below
-      // (it needs primary_category + secondary_categories + mapDbCategory), so a
-      // pre-filter limit of 60 could drop a tab's matches for cities near that
-      // size. Cap to 60 AFTER filtering (discovery_places is small, so 200 is cheap).
-      .limit(200);
+      .or("source.is.null,source.not.in.(seed_script,demo,qa_fixture)");
+    // The category filter below runs after retrieval. Keep up to 200 city
+    // candidates for the final 60 results. An exact selection needs one row.
+    const { data, error } = await (exactId
+      ? query.eq("id", exactId).limit(1)
+      : query.or(`city.ilike.${cityBase},city.ilike.${cityBase}%`).order("saved_count", { ascending: false }).limit(200));
 
     // This comment used to end "The refusal stands; it now says so" — and it said
     // so only to the SERVER LOG. The direction it defends is still right: the
@@ -1071,6 +1073,7 @@ async function queryDbPlaces(
           ?? mapDbCategory((row.category ?? "") as string, (row.place_type ?? "") as string);
         return {
           id: `db/${row.id as string}`,
+          ...(exactId && typeof row.city === 'string' ? {city:row.city} : {}),
           name: row.name as string,
           // Use canonical category so the frontend always gets a valid tab value
           category: effectiveCategory,
@@ -1537,10 +1540,10 @@ router.get("/discovery", async (req, res) => {
   const destinationParam = (req.query.destination as string | undefined)?.trim() || undefined;
   const latParam  = req.query.lat  ? parseFloat(req.query.lat  as string) : null;
   const lngParam  = req.query.lng  ? parseFloat(req.query.lng  as string) : null;
-  const clientCoords =
-    latParam != null && !isNaN(latParam) && lngParam != null && !isNaN(lngParam)
-      ? { lat: latParam, lng: lngParam }
-      : null;
+  // Scope this search to a coarse cell before either cache or provider
+  // sees the request. Never persist the changing position of the phone.
+  // Nearest ordering uses the separate viewer position when available.
+  const clientCoords = discoverySearchCentre(latParam, lngParam);
 
   // User's actual GPS position — used ONLY to recompute distanceKm for nearest sort.
   // Never used as the Overpass query centre or for geocoding; that always uses the
@@ -1557,7 +1560,7 @@ router.get("/discovery", async (req, res) => {
   // the effective destination so context-driven modes (near_me/going_soon) work
   // without requiring the client to geocode first.
   let discoveryCtx: DiscoveryContext | null = null;
-  let callerUserId: string | null = null;
+  let callerUserId: string | null = null; let callerUnresolved = false;  // as `viewerUnresolved` of the feed (census-discovery §98): a token was presented and could not be checked, so nobody's blocks and dismissals were asked
 
   const authHeader = req.headers.authorization;
   const _authSc = getServiceClient();
@@ -1565,7 +1568,7 @@ router.get("/discovery", async (req, res) => {
     try {
       const token = authHeader.slice(7).trim();
       const sc = _authSc;
-      const { data: authData } = await getGatedUser(sc, token, { log: req.log });  // the account-state gate (lib/accountStateGate.ts), not a bare auth lookup, which served a banned or suspended token the signed-in context
+      const { data: authData, error: authErr } = await getGatedUser(sc, token, { log: req.log }); callerUnresolved = !authData?.user && authErr != null && authServiceUnreachable(authErr);  // the account-state gate (lib/accountStateGate.ts), not a bare auth lookup, which served a banned or suspended token the signed-in context
       if (authData?.user) {
         callerUserId = authData.user.id;
         const rawMode = (req.query.context as string | undefined) ?? "";
@@ -1589,7 +1592,7 @@ router.get("/discovery", async (req, res) => {
           currentCity, currentCountry,
         });
       }
-    } catch (gateErr) { rethrowAccountGateRefusal(gateErr); /* a ban, a suspension or an unreadable account state is REFUSED (403 / 503), never degraded to an anonymous request; anything else: degrade — non-fatal */ }
+    } catch (gateErr) { rethrowAccountGateRefusal(gateErr); if (callerUserId === null) callerUnresolved = true; /* a ban, a suspension or an unreadable account state is REFUSED (403 / 503), never degraded to an anonymous request; anything else: degrade — non-fatal */ }
   }
 
   // Resolve effective destination: explicit query param takes priority; fall back
@@ -1619,6 +1622,8 @@ router.get("/discovery", async (req, res) => {
   const radiusKm  = Math.max(1, Math.min(100, parseFloat(req.query.radiusKm as string) || defaultRadius));
   const { page, offset } = resolveDiscoveryPaging(req.query.page, req.query.cursor, PAGE_SIZE), exposure = newServeExposure(callerUserId);  // DC-22 — `page` keeps its exact old meaning; `cursor` is the second, additive vocabulary. Both resolve to ONE offset, so no serve path can disagree with another about which window it served.
   const radiusM   = Math.round(radiusKm * 1000);
+  const walkOffset = req.query.walk === undefined ? undefined : offset;
+  if (walkOffset !== undefined) res.set("Cache-Control", "private, no-store");
   const openNow   = req.query.openNow === "1";
   const minRating = req.query.minRating ? parseFloat(req.query.minRating as string) : null;
   const sortBy    = req.query.sortBy === "rating" ? "rating"
@@ -1652,7 +1657,7 @@ router.get("/discovery", async (req, res) => {
   // remove.
   let callerAge: number | null = null;
   let callerDobMissing = false;
-  let callerAdultUnconfirmed = false;
+  let callerAdultUnconfirmed = ageFilter === "open_to_me" && callerUnresolved;  // whose age it is cannot be said either
   let callerAgeState: GateAge["state"] | null = null;
   if (ageFilter === "open_to_me" && callerUserId) {
     const sc = getServiceClient();
@@ -1689,13 +1694,13 @@ router.get("/discovery", async (req, res) => {
   // unauthenticated caller has no block relationship, so it filters nothing; a
   // viewer whose list could not be read gets null, which submitterIsVisible
   // treats as fail-closed.
-  let viewerBlockedIds: Set<string> | null = new Set<string>();
+  let viewerBlockedIds: Set<string> | null = callerUnresolved ? null : new Set<string>(); const unreadSoFar = callerUnresolved ? [DISCOVERY_VIEWER_SOURCE] : [];
   if (callerUserId) {
     const blockSc = getServiceClient();
     viewerBlockedIds = blockSc ? await fetchBlockedSet(blockSc, callerUserId).then((b) => withMutedAuthors(blockSc, callerUserId!, b)) : null;  // census-discovery §47: blocks both ways PLUS the viewer's mutes — one author-exclusion set, fail-closed (null) if either read fails, and the set cache B fingerprints.
   }
 
-  const key    = cacheKey(destination, category, radiusKm);
+  const key    = cacheKey(destination, category, radiusKm, clientCoords);
   const cached = cache.get(key);
 
   // ── DISCOVERY_ENGINE_MODE dispatch ─────────────────────────────────────────
@@ -1723,7 +1728,7 @@ router.get("/discovery", async (req, res) => {
   const engineMode = await resolveDiscoveryEngineMode(getServiceClient());
   /** Apply openNow / minRating / age filters to a set of places */
   function applyFilters(raw: DiscoveryPlace[]): DiscoveryPlace[] {
-    let list = raw.map((p) => refreshDiscoveryHours(p));
+    let list = raw.map((p) => refreshDiscoveryHours(isPhotonPlace(p) ? { ...p, openingHours: null } : p));  // the backup lists no hours; a page stored by an earlier release still can
     if (openNow) {
       list = list.filter((p) => {
         if (p.isOpenNow == null) return false;
@@ -1775,7 +1780,7 @@ router.get("/discovery", async (req, res) => {
     if (sortBy === "nearest") {
       list = [...list].sort((a, b) => (a.distanceKm ?? 99999) - (b.distanceKm ?? 99999));
     }
-    return list;
+    return category === "food" && !sortBy && !req.query.intentMode && !openNow ? listedHoursFirst(list) : list;
   }
 
   const cityLabel = destination.split(",")[0]?.trim() ?? null;
@@ -1800,7 +1805,7 @@ router.get("/discovery", async (req, res) => {
   async function serveCachedPlaces(osmPlaces: DiscoveryPlace[], cacheLevel: string, cachedAt: number | null): Promise<void> {
     const distRef = userCoords ?? clientCoords;
     // destination! — narrowed by the guard above; TypeScript can't see it through the closure.
-    const { places: dbPlaces, failedSources: dbFailedSources } = await loadCuratedAndCanonicalPlaces(destination!, category, distRef?.lat ?? null, distRef?.lng ?? null, viewerBlockedIds);
+    const { places: dbPlaces, failedSources: dbFailedSources } = await loadCuratedAndCanonicalPlaces(destination!, category, distRef?.lat ?? null, distRef?.lng ?? null, viewerBlockedIds); if (overpassReadFailed(osmPlaces)) dbFailedSources.push(DISCOVERY_OVERPASS_SOURCE);  // kept rows of the backup: Overpass is still the source that was not read
     const osmWithDist = sortBy === "nearest" && distRef
       ? osmPlaces.map((p) =>
           p.lat != null && p.lng != null
@@ -1823,6 +1828,7 @@ router.get("/discovery", async (req, res) => {
     // point 6's pattern). Fail-safe: anonymous callers, out-of-cohort users, or a
     // ranking error fall back to the legacy cached order, unchanged.
     let servedFiltered = filtered;
+    let pendingA: (() => void) | undefined;
     let pdeScoredById: Map<string, ScoredCandidate<RankCandidate>> | null = null; let pdeServedStages: PdeStages | null = null;  // census-discovery §63 (DV-52 b): the SERVED call's stages, for the graph reading its rows record
     const cacheARanked = await cacheARankedEnabled(getServiceClient(), callerUserId); const pdeCohort = (callerUserId && engineMode.mode === "pde")  // census-discovery §79 (DV-03): 3456 ranks EVERY signed-in cache-A hit, in every mode, as the cold fetch already is. Off ⇒ false, and the admission below is the cohort decision itself.
       ? withCacheARankedAdmission(isInDiscoveryCohort(engineMode.cohort, callerUserId), cacheARanked)
@@ -1833,7 +1839,7 @@ router.get("/discovery", async (req, res) => {
         const pdeViewer = await loadPdeViewer(
           rankSc, callerUserId, destination!.split(",")[0]?.trim().toLowerCase() ?? null,
         );
-        const outcome = await rankForViewer(merged, pdeViewer, { sc: rankSc, served: true, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 (the mode, read only under 3453) and §85 R1 (the tab bounds a generated row, only under 3480)
+        const outcome = await rankForViewer(merged, pdeViewer, { sc: rankSc, served: true, walkOffset, deferAnalytics: walkOffset === undefined ? undefined : (emit) => { pendingA = emit; }, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 (the mode, read only under 3453) and §85 R1 (the tab bounds a generated row, only under 3480)
         // Same filters as the legacy path — comparing/serving a ranked full list
         // against a differently-filtered one would attribute to ranking what
         // filtering did.
@@ -1853,8 +1859,12 @@ router.get("/discovery", async (req, res) => {
     const liveRanked = await withDiscoveryLiveRank(getServiceClient(), servedFiltered, {
       mode: parseIntentMode(req.query.intentMode),
     }); const liveFailA = await liveReadFailuresOf(liveRanked, servedFiltered);  // census-discovery §79 (A07): the rows whose live read this serve owed and could not make
-    const dismA = await dismissGatedPlaces(callerUserId, liveRanked.places, dbFailedSources);  // "Not interested" — serve path 1 of 4.
-    const gateA = await layoverGatedPlaces(callerUserId, dismA.places, "GET /discovery"); if (!gateA.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateA.refusal); return; } const slice    = gateA.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — the certified action universe gates the WHOLE set before the page slice, so pagination walks the gated set and `total` counts what was served. See lib/discoveryLayoverMode.ts.
+    const dismA = await dismissGatedPlaces(callerUserId, liveRanked.places, [...unreadSoFar, ...dbFailedSources]);  // "Not interested" — serve path 1 of 4.
+    const gateA = await layoverGatedPlaces(callerUserId, dismA.places, "GET /discovery"); if (!gateA.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateA.refusal); return; }
+    const windowA = discoveryPage(gateA.places, callerUserId, req.query, offset, PAGE_SIZE);
+    if (!windowA) { res.status(409).json({ error: "discovery_walk_changed" }); return; }
+    if (pdeScoredById) pendingA?.();
+    const slice    = windowA.places.map(toPublic);  // A14 — the certified action universe gates the WHOLE set before the page slice, so pagination walks the gated set and `total` counts what was served. See lib/discoveryLayoverMode.ts.
     const totalMs  = Date.now() - t0;
     req.log.info({ cacheLevel, destination, category, totalMs, pdeServed: pdeScoredById !== null }, "discovery: cache hit");
     // §7 New-to-Me annotation — additive, order-preserving, flag-gated, fail-safe.
@@ -1864,7 +1874,7 @@ router.get("/discovery", async (req, res) => {
       liveRankById: liveRanked.applied ? liveRanked.byId : null,
     }).then((c) => withLiveClaimsWithheld(c, liveFailA));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
     sendDiscoveryPlacesEnvelope(res, {
-      places: candidateSlice, total: gateA.places.length, destination, context: ctxLabel, cached: true, ageFilterMeta,
+      places: candidateSlice, total: gateA.places.length, ...windowA.fields, destination, context: ctxLabel, cached: true, ageFilterMeta,
       sourceSummary: { seededDbCount: dbPlaces.length, osmCount: osmPlaces.length, userCreatedCount: 0 },
       meta: {
         cacheLevel, timings: { totalMs },
@@ -1941,14 +1951,14 @@ router.get("/discovery", async (req, res) => {
             const pdeViewer = await loadPdeViewer(
               shadowSc, callerUserId, destination!.split(",")[0]?.trim().toLowerCase() ?? null,
             );
-            const shadowCands = category === "for_you" && forYouA.source === null ? await consolidatedForYouCandidates(callerUserId, merged, req.log, suppressWrites(shadowSc, () => {})) : forYouA; const outcome = await rankForViewer(shadowCands.places, pdeViewer, { sc: shadowSc, served: false, intentMode: req.query.intentMode });  // §79 (DC-14): for for_you the PDE side is the CONSOLIDATED pipeline — Compass's gates, then PDE — measured before 3455 is on
+            const shadowCands = category === "for_you" && forYouA.source === null ? await consolidatedForYouCandidates(callerUserId, merged, req.log, suppressWrites(shadowSc, () => {})) : forYouA; const outcome = await rankForViewer(shadowCands.places, pdeViewer, { sc: shadowSc, served: false, walkOffset, intentMode: req.query.intentMode });  // §79 (DC-14): for for_you the PDE side is the CONSOLIDATED pipeline — Compass's gates, then PDE — measured before 3455 is on
             // Same filters, same page window. Comparing a ranked full list
             // against a filtered page would report divergence that filtering
             // caused and ranking did not.
             const pdeLive = await withDiscoveryLiveRank(shadowSc, applyFilters(outcome.ranked), { mode: parseIntentMode(req.query.intentMode) }); const pdeGate = await layoverGatedPlaces(callerUserId, (await dismissGatedPlaces(callerUserId, pdeLive.places, [])).places, "GET /discovery"); const pdeFiltered = pdeGate.ok ? pdeGate.places : [];  // census-discovery §47 (DC-14): the PDE page passes the SAME post-rank layers the served legacy page did — live rank, "Not interested", Layover — or the row records divergence that a dismissal caused and ranking did not, and persists a place the viewer dismissed as a page PDE "would have served".
-            const pdeSlice    = pdeFiltered.slice(offset, offset + PAGE_SIZE);
+            const pdeSlice    = discoverySlice(pdeFiltered, offset, PAGE_SIZE, windowA.seen);
             await logDiscoveryShadowServe(shadowSc, {
-              userId: callerUserId,
+              userId: callerUserId, servedAt: exposure.servedAt,
               destination: destination!, category, radiusKm, page, pageSize: PAGE_SIZE, sortBy,
               servePoint, cacheLevel,
               legacyIds:   slice.map((p) => p.id),
@@ -2003,9 +2013,9 @@ router.get("/discovery", async (req, res) => {
     // The background job does NOT block the response — only queryDbPlaces does.
     void (async () => {
       try {
-        // Always geocode by destination name (not clientCoords) so the background
-        // refresh stores a stable city coordinate with a display name in L2.
-        const freshCoords = await geocodeCached(destination!);
+        // Refresh the same centre that produced the stale result.
+        // Name-only searches continue to resolve the city through the geocoder.
+        const freshCoords = clientCoords ?? await geocodeCached(destination!);
         if (!freshCoords) return;
         const freshOsm = await queryOverpassDeduped(freshCoords.lat, freshCoords.lng, radiusM, category);
         const enriched  = freshOsm.length > 0 ? await enrichOsmSavedCounts(freshOsm) : freshOsm;
@@ -2038,7 +2048,7 @@ router.get("/discovery", async (req, res) => {
     const distRef = userCoords ?? coords;
     const osmT0 = Date.now();
     const [osmPlaces, { places: dbPlaces, failedSources: dbFailedSources }] = await Promise.all([
-      queryOverpassDeduped(coords.lat, coords.lng, radiusM, category),
+      discoverOsmPlaces(coords.lat, coords.lng, radiusM, category),
       loadCuratedAndCanonicalPlaces(destination, category, distRef.lat, distRef.lng, viewerBlockedIds),
     ]);
     const osmMs = Date.now() - osmT0; if (overpassReadFailed(osmPlaces)) dbFailedSources.push(DISCOVERY_OVERPASS_SOURCE);  // census-discovery §94.10 (DV-83): an Overpass read that failed is a failed source on every cold serve path (4, 5, 6), not a smaller city
@@ -2071,7 +2081,7 @@ router.get("/discovery", async (req, res) => {
     if (enrichedOsm.length > 0) {
       setCacheA(key, { places: enrichedOsm, cachedAt: Date.now() });
       // L2 write (fire-and-forget) — persists across restarts for warm cold starts.
-      void writePlacesToDb(key, destination!, category, radiusKm, enrichedOsm, coords);
+      if (!overpassReadFailed(enrichedOsm)) void writePlacesToDb(key, destination!, category, radiusKm, enrichedOsm, coords);  // the backup's smaller area is never stored as the city
     }
 
     // COMPASS_V1_RULE_BASED_ENABLED: for for_you tab, use Compass pipeline scoring
@@ -2086,7 +2096,7 @@ router.get("/discovery", async (req, res) => {
             // Skip cache entirely for nearest sort — results depend on user
             // position which changes continuously, so a TTL-keyed entry would
             // return stale ordering with incorrect distances.
-            const cCacheKey = compassCandidateCacheKey(callerUserId, destination, radiusKm, sortBy);
+            const cCacheKey = compassCandidateCacheKey(callerUserId, destination, radiusKm, sortBy, clientCoords);
             const skipCache = sortBy === "nearest";
             const cBlockKey = authorizedContextKey(viewerBlockedIds, dbFailedSources);  // census-discovery §47: the author-exclusion fingerprint PLUS any source this request could not read, so a page ranked during an outage is never replayed after it.
             const cStored   = skipCache ? undefined : _compassCandidateCache.get(cCacheKey);
@@ -2105,7 +2115,10 @@ router.get("/discovery", async (req, res) => {
             if (cCacheHit) {
               const cFiltered = applyFilters(cCacheHit.places && withCurrentRows(cCacheHit.places, dbPlaces));  // census-discovery §47: the stored ORDER, the CURRENT row content — a moderated image or blurb is not replayed from the stored copy
               const cSafe = await withDiscoveryLiveSafety(getServiceClient(), cFiltered); const liveFailB = await liveReadFailuresOf(cSafe, cFiltered); const dismB = await dismissGatedPlaces(callerUserId, cSafe.places, dbFailedSources);  // "Not interested" — serve path 2 of 4. census-discovery §57 (A07): Sensing :129 on an order Compass owns — the demotion only, no live influence.
-              const gateB = await layoverGatedPlaces(callerUserId, dismB.places, "GET /discovery"); if (!gateB.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateB.refusal); return; } const cSlice = gateB.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
+              const gateB = await layoverGatedPlaces(callerUserId, dismB.places, "GET /discovery"); if (!gateB.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateB.refusal); return; }
+              const windowB = discoveryPage(gateB.places, callerUserId, req.query, offset, PAGE_SIZE);
+              if (!windowB) { res.status(409).json({ error: "discovery_walk_changed" }); return; }
+              const cSlice = windowB.places.map(toPublic);  // A14 — see serve path 1.
               req.log.info({ destination, cacheLevel: "compass_candidate_hit" }, "discovery: compass candidate cache hit");
               const cAnnotated = await annotateNewToMe(getServiceClient(), callerUserId, cSlice);
               // 06 §5: cachedAt is the entry's own write clock, which the TTL
@@ -2117,7 +2130,7 @@ router.get("/discovery", async (req, res) => {
                 // re-stamping it here would report a rank that never happened.
                 provenanceById: cCacheHit.provenanceById,
               }).then((c) => withLiveClaimsWithheld(c, liveFailB));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
-              sendDiscoveryPlacesEnvelope(res, { places: cCandidates, total: gateB.places.length, destination, context: ctxLabel, cached: true, ageFilterMeta,
+              sendDiscoveryPlacesEnvelope(res, { places: cCandidates, total: gateB.places.length, ...windowB.fields, destination, context: ctxLabel, cached: true, ageFilterMeta,
                 sourceSummary: { seededDbCount: dbPlaces.length, osmCount: osmPlaces.length, userCreatedCount: 0 }, ...liveSafetyMetaEntry(liveFailB, cSlice) }, dismB.failedSources, offset, gateB.summary);  // D11 serve path 2 of 4 — the Compass cache-B hit
               // Stage 0 — serve point 4. Replays a stored Compass order; no
               // ranker ran in this request, so rankedInRequest is false.
@@ -2133,7 +2146,7 @@ router.get("/discovery", async (req, res) => {
                 // false: the codes came from a ranker, not from this request.
                 reasonCodesById: reasonCodesByIdFromProvenance(cCacheHit.provenanceById),
               });
-              void observeForYouShadow({ engineMode, viewerId: callerUserId, destination, category, radiusKm, page, sortBy, offset, servePoint: DiscoveryServePoint.CACHE_B_HIT, cacheLevel: "compass_candidate_hit", legacySlice: cSlice, legacyTotal: gateB.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 4 is inside the shadow comparison
+              void observeForYouShadow({ engineMode, viewerId: callerUserId, servedAt: exposure.servedAt, destination, category, radiusKm, page, sortBy, offset, seen: windowB.seen, servePoint: DiscoveryServePoint.CACHE_B_HIT, cacheLevel: "compass_candidate_hit", legacySlice: cSlice, legacyTotal: gateB.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 4 is inside the shadow comparison
             }
 
             const compassProfile = await getCompassProfile(compassSc, callerUserId);
@@ -2201,13 +2214,16 @@ router.get("/discovery", async (req, res) => {
             const merged = compassRanked;
             const cFiltered  = applyFilters(merged);
             const cSafeC = await withDiscoveryLiveSafety(getServiceClient(), cFiltered); const liveFailC = await liveReadFailuresOf(cSafeC, cFiltered); const dismC = await dismissGatedPlaces(callerUserId, cSafeC.places, dbFailedSources);  // "Not interested" — serve path 3 of 4. census-discovery §57 (A07): the same demotion-only pass as serve path 2.
-            const gateC = await layoverGatedPlaces(callerUserId, dismC.places, "GET /discovery"); if (!gateC.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateC.refusal); return; } const cSlice     = gateC.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
+            const gateC = await layoverGatedPlaces(callerUserId, dismC.places, "GET /discovery"); if (!gateC.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateC.refusal); return; }
+            const windowC = discoveryPage(gateC.places, callerUserId, req.query, offset, PAGE_SIZE);
+            if (!windowC) { res.status(409).json({ error: "discovery_walk_changed" }); return; }
+            const cSlice     = windowC.places.map(toPublic);  // A14 — see serve path 1.
             const cFreshAnnotated = await annotateNewToMe(getServiceClient(), callerUserId, cSlice);
             const cFreshCandidates = await withDiscoveryCandidates(getServiceClient(), withRecommendationIds(cFreshAnnotated, exposure), {
               cacheLevel: "compass_fresh_rank", cachedAt: Date.now(), scoredById: null, rankedBy: "compass", liveRankById: cSafeC.applied ? cSafeC.byId : null,  // §57: demoted rows only
               provenanceById: cProvenanceById,
             }).then((c) => withLiveClaimsWithheld(c, liveFailC));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
-            sendDiscoveryPlacesEnvelope(res, { places: cFreshCandidates, total: gateC.places.length, destination, context: ctxLabel, cached: false, ageFilterMeta,
+            sendDiscoveryPlacesEnvelope(res, { places: cFreshCandidates, total: gateC.places.length, ...windowC.fields, destination, context: ctxLabel, cached: false, ageFilterMeta,
               sourceSummary: { seededDbCount: dbPlaces.length, osmCount: osmPlaces.length, userCreatedCount: 0 }, ...liveSafetyMetaEntry(liveFailC, cSlice) }, dismC.failedSources, offset, gateC.summary);  // D11 serve path 3 of 4 — the Compass fresh rank
             // Stage 0 — serve point 5. The Compass ranker DID run here, but
             // this path has never written a rank_events row: it returns before
@@ -2222,7 +2238,7 @@ router.get("/discovery", async (req, res) => {
               // so its grounded factors are the honest source for them.
               reasonCodesById: reasonCodesByIdFromProvenance(cProvenanceById),
             });
-            void observeForYouShadow({ engineMode, viewerId: callerUserId, destination, category, radiusKm, page, sortBy, offset, servePoint: DiscoveryServePoint.COMPASS_FRESH_RANK, cacheLevel: "compass_fresh_rank", legacySlice: cSlice, legacyTotal: gateC.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 5 is inside the shadow comparison
+            void observeForYouShadow({ engineMode, viewerId: callerUserId, servedAt: exposure.servedAt, destination, category, radiusKm, page, sortBy, offset, seen: windowC.seen, servePoint: DiscoveryServePoint.COMPASS_FRESH_RANK, cacheLevel: "compass_fresh_rank", legacySlice: cSlice, legacyTotal: gateC.places.length, legacyMs: Date.now() - t0, candidates: places, applyFilters, intentMode: parseIntentMode(req.query.intentMode), log: req.log }); return;  // §79 (DC-14): serve point 5 is inside the shadow comparison
           }
         } catch (err) { /* DV-07 — KEEP the fall-through (a ranker failure degrades to the rule-based path, never a 500) but SAY SO: a degraded serve and a healthy one were indistinguishable from outside the process. */ req.log.warn({ err, destination, category, engineMode: engineMode.mode }, "discovery: compass rank path failed — degrading to the rule-based path"); }
       }
@@ -2246,11 +2262,12 @@ router.get("/discovery", async (req, res) => {
     // Hoisted so it is accessible after the if/else block for per-page impression logging.
     let scoredByPlaceId = new Map<string, ScoredCandidate<RankCandidate>>(); let coldServedStages: PdeStages | null = null;  // census-discovery §63 (DV-52 b)
     let ranked: DiscoveryPlace[];
+    let pendingD: (() => void) | undefined;
     if (callerUserId) { const places = forYouM.places;  // §79 (C32): the ONE ranker's input — for a 3455-on for_you request, Compass's eligible candidates; otherwise the merge itself (forYouM.places IS `places`)
       const rankSc   = getServiceClient();
       const rankCity = destination.split(",")[0]?.trim().toLowerCase() ?? null;
       const pdeViewer = await loadPdeViewer(rankSc, callerUserId, rankCity);
-      const outcome   = await rankForViewer(places, pdeViewer, { sc: rankSc, served: true, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 and §85 R1, as serve points 1/2/3
+      const outcome   = await rankForViewer(places, pdeViewer, { sc: rankSc, served: true, walkOffset, deferAnalytics: walkOffset === undefined ? undefined : (emit) => { pendingD = emit; }, intentMode: req.query.intentMode, category, center: distRef });  // census-discovery §91: §78 H2 and §85 R1, as serve points 1/2/3
       ranked          = outcome.ranked;
       scoredByPlaceId = outcome.scoredById; coldServedStages = outcome.stages;
     } else {
@@ -2264,8 +2281,12 @@ router.get("/discovery", async (req, res) => {
     const coldLiveRanked = await withDiscoveryLiveRank(getServiceClient(), filtered, {
       mode: parseIntentMode(req.query.intentMode),
     }); const liveFailD = await liveReadFailuresOf(coldLiveRanked, filtered);  // §79 (A07)
-    const dismD = await dismissGatedPlaces(callerUserId, coldLiveRanked.places, dbFailedSources);  // "Not interested" — serve path 4 of 4.
-    const gateD = await layoverGatedPlaces(callerUserId, dismD.places, "GET /discovery"); if (!gateD.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateD.refusal); return; } const slice = gateD.places.slice(offset, offset + PAGE_SIZE).map(toPublic);  // A14 — see serve path 1.
+    const dismD = await dismissGatedPlaces(callerUserId, coldLiveRanked.places, [...unreadSoFar, ...dbFailedSources]);  // "Not interested" — serve path 4 of 4.
+    const gateD = await layoverGatedPlaces(callerUserId, dismD.places, "GET /discovery"); if (!gateD.ok) { sendDiscoveryRefusal(res, emptyDiscoveryPlacesEnvelope(destination ?? null, ctxLabel ?? null), gateD.refusal); return; }
+    const windowD = discoveryPage(gateD.places, callerUserId, req.query, offset, PAGE_SIZE);
+    if (!windowD) { res.status(409).json({ error: "discovery_walk_changed" }); return; }
+    if (coldServedStages) pendingD?.();
+    const slice = windowD.places.map(toPublic);  // A14 — see serve path 1.
     // Log impressions for exactly the items that were served — after filter + page slice.
     if (callerUserId && scoredByPlaceId.size > 0) {
       const servedScored = slice
@@ -2302,7 +2323,7 @@ router.get("/discovery", async (req, res) => {
       rankedBy:   scoredByPlaceId.size > 0 ? "pde" : "none",
       liveRankById: coldLiveRanked.applied ? coldLiveRanked.byId : null,
     }).then((c) => withLiveClaimsWithheld(c, liveFailD));  // §79 (A07): a failed live read fails closed — row served, its "now" claim withheld
-    sendDiscoveryPlacesEnvelope(res, { places: coldCandidates, total: gateD.places.length, destination, context: ctxLabel, cached: false, ageFilterMeta,
+    sendDiscoveryPlacesEnvelope(res, { places: coldCandidates, total: gateD.places.length, ...windowD.fields, destination, context: ctxLabel, cached: false, ageFilterMeta,
       sourceSummary: { seededDbCount: dbPlaces.length, osmCount: osmPlaces.length, userCreatedCount: 0 },
       meta: {
         cacheLevel: "miss", timings: { geocodeMs, osmMs, totalMs },
@@ -2400,9 +2421,9 @@ function encodeOffset(n: number): string {
   return Buffer.from(String(n)).toString("base64url");
 }
 
-function decodeOffset(cursor: string): number {
-  try { return Math.max(0, parseInt(Buffer.from(cursor, "base64url").toString("utf8"), 10)); }
-  catch { return 0; }
+function decodeOffset(cursor: unknown): number {  // only a cursor encodeOffset could have made; a damaged one starts again at the first page
+  const raw = String(cursor).replace(/={1,2}$/, ""), offset = Number(Buffer.from(raw, "base64url").toString("utf8"));
+  return Number.isSafeInteger(offset) && offset >= 0 && encodeOffset(offset) === raw ? offset : 0;
 }
 
 /**
@@ -2413,8 +2434,8 @@ function decodeOffset(cursor: string): number {
  * and fans out to all categories in parallel — using the per-category in-memory
  * cache wherever possible.
  *
- * Replaces the 7 parallel /api/discovery requests that the client used to fire
- * to populate category-tab badges.
+ * Viewer exclusions and lasting dismissals apply here too. Context, age, a layover and
+ * a person's choices still need the /api/discovery reads used by the category tabs.
  *
  * Query params:
  *   destination  string  (required)
@@ -2433,12 +2454,16 @@ router.get("/discovery/counts", async (req, res) => {
   const radiusKm     = Math.max(1, Math.min(100, parseFloat(req.query.radiusKm as string) || 10));
   const latParam     = req.query.lat  ? parseFloat(req.query.lat  as string) : null;
   const lngParam     = req.query.lng  ? parseFloat(req.query.lng  as string) : null;
-  const clientCoords =
-    latParam != null && !isNaN(latParam) && lngParam != null && !isNaN(lngParam)
-      ? { lat: latParam, lng: lngParam }
-      : null;
+  // Scope this search to a coarse cell before either cache or provider
+  // sees the request. Never persist the changing position of the phone.
+  // Nearest ordering uses the separate viewer position when available.
+  const clientCoords = discoverySearchCentre(latParam, lngParam);
 
-  // Resolve coords — one geocode call with full dedup, or skip if supplied.
+  const signed = req.headers.authorization !== undefined;
+  const viewer = await countExclusions(req, res, destination);
+  if (!viewer) return; const { excluded, dismissed } = viewer;
+
+  // Only the provider rows are shared across viewers.
   const geo: GeocodeOutcome = clientCoords ? { ok: true, coords: { ...clientCoords, display: destination } } : await geocodeOutcome(destination);
   if (!geo.ok) { sendGeocodeRefusal(res, geo.err, "GET /discovery/counts", { counts: {}, destination, cached: false }); return; }
   const coords = geo.coords;
@@ -2450,30 +2475,26 @@ router.get("/discovery/counts", async (req, res) => {
   try {
     const results = await Promise.allSettled(
       COUNTABLE_CATS.map(async (cat) => {
-        const k   = cacheKey(destination, cat, radiusKm);
+        const k   = cacheKey(destination, cat, radiusKm, clientCoords);
         const hit = cache.get(k);
-        if (hit && isFresh(hit)) {
-          // Cache warm — zero network calls needed.
-          return { cat, total: hit.places.length };
-        }
-        // Cache cold — fetch Overpass + DB, then populate cache for subsequent requests.
-        const [osmPlaces, dbPlaces] = await Promise.all([
-          queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
-          // /discovery/counts resolves no caller, so there is no block
-          // relationship to apply. A count can therefore include a row a
-          // signed-in viewer would not be shown; this route returns totals,
-          // never place content.
-          queryDbPlaces(destination, cat, coords.lat, coords.lng, new Set<string>()),
+        // Cache A stores only provider places. Always merge current database rows,
+        // including on a hit, without extending the provider entry's lifetime.
+        const warm = hit && isFresh(hit) && !overpassReadFailed(hit.places) ? hit.places : undefined;  // a badge never counts the backup
+        const [osmPlaces, catalog] = await Promise.all([
+          warm ?? queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
+          loadCuratedAndCanonicalPlaces(destination, cat, coords.lat, coords.lng, excluded),
         ]);
-        // D11: `null` is "discovery_places could not be read", not "no rows". A
-        // count taken over the OSM half alone is not a smaller number, it is a
-        // DIFFERENT number — and a category badge reading 12 when the real
-        // answer is unknown is exactly the corrupt accounting the ruling names.
-        // Rejecting routes it into the failed-category set below.
-        if (dbPlaces === null) throw new Error(`discovery_places unreadable for ${cat}`); if (overpassReadFailed(osmPlaces)) throw new Error(`overpass unreadable for ${cat}`);  // census-discovery §94.10: the same rule for the OSM half
-        const enriched = osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces;
-        if (enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now() });
-        return { cat, total: mergeAndDedup(enriched, dbPlaces).length };
+        // D11 requires a complete provider and catalog read for each badge.
+        // Apply the same moderation rules as the category page on every hit.
+        // If visibility is unknown, omit the category and report the failure.
+        if (catalog.failedSources.length) throw new Error(`catalog unreadable for ${cat}`); if (overpassReadFailed(osmPlaces)) throw new Error(`overpass unreadable for ${cat}`);  // census-discovery §94.10: the same rule for the OSM half
+        const enriched = !warm && osmPlaces.length > 0
+          ? await enrichOsmSavedCounts(osmPlaces)
+          : osmPlaces;
+        if (!warm && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now() });
+        const governed = await governDiscoveryPlaces(getServiceClient(), mergeAndDedup(enriched, catalog.places), row => row.id);
+        if (!governed.readable) throw new Error(`moderation unreadable for ${cat}`);
+        return { cat, total: withoutSentAway(governed.rows, dismissed.sentAway, spotOf).length };
       }),
     );
 
@@ -2500,20 +2521,20 @@ router.get("/discovery/counts", async (req, res) => {
       return;
     }
 
-    if (failedCats.length > 0) {
+    if (failedCats.length > 0 || dismissed.unread.length > 0) {
       // Some counts are real and are served. The absent keys are NOT zeros, and
       // `failedSources` says which ones so a client can render them as unknown
-      // instead of as none. Again no Cache-Control — half a count set is not
-      // something to keep for five minutes.
+      // instead of as none. An unread list of dismissals is named there too: the
+      // counts then hold what the lists hold. Again no Cache-Control.
       sendDiscoveryRefusal(
         res,
         { counts, destination, cached: true },
-        discoveryRefusal("transient_db", "category_counts_partial", "GET /discovery/counts", "partial", failedCats),
+        discoveryRefusal("transient_db", failedCats.length > 0 ? "category_counts_partial" : "dismissed_set_read_failed", "GET /discovery/counts", "partial", [...failedCats, ...dismissed.unread]),
       );
       return;
     }
 
-    res.set("Cache-Control", "public, max-age=300"); // 5-minute browser/CDN cache
+    if (!signed) res.set("Cache-Control", "public, max-age=300");
     res.json({ counts, destination, cached: true });
   } catch (err) {
     req.log.error({ err }, "discovery/counts failed");
@@ -2529,7 +2550,7 @@ router.get("/discovery/counts", async (req, res) => {
   }
 });
 
-router.get("/discovery/feed", async (req, res) => {
+router.get("/discovery/feed", async (req, res) => { if (req.query.ids !== undefined) { await answerEventPostsRecheck(req, res); return; }
   // One session id per feed load — mirrors the ranked feeds (routes/pulse.ts:112
   // returns `sessionId` in its envelope). It is returned to the client AND
   // handed to logDiscoveryServe, so the outcome route can narrow the impression
@@ -2590,12 +2611,12 @@ router.get("/discovery/feed", async (req, res) => {
   // Auth header is optional on the feed; block-checking requires a viewer id.
   // When unauthenticated, pass null → fetchEventPostsForDiscovery returns [].
   let viewerId: string | null = null; let viewerUnresolved = false;  // census-discovery §98 (DV-83, §94.10): a Bearer token was presented and no viewer came back. The event-post read is then owed and cannot happen, which is a failed read, never an anonymous request's empty one
-  let blockedIds = new Set<string>();
-  // Same block relationship, kept separately for places because the two
-  // consumers want opposite behaviour when the read FAILS: event posts have
-  // always failed open (see the catch below), while a community place fails
-  // closed — null here, per submitterIsVisible. Stays an empty set when no
-  // viewer resolves, which is not a failure: there is simply nobody to block.
+  // No event post is fetched until the viewer's block list has been READ: null
+  // is "not read" (or no viewer), an empty set is "nobody is blocked".
+  let blockedIds: Set<string> | null = null;
+  // The same relationship plus the viewer's mutes, for community places. An
+  // anonymous caller has nobody to exclude, so this starts empty; null means the
+  // lookup failed, and submitterIsVisible then withholds every authored row.
   let placeBlockedIds: Set<string> | null = new Set<string>();
   try {
     const sc = getServiceClient();
@@ -2610,61 +2631,61 @@ router.get("/discovery/feed", async (req, res) => {
           // that owns that query (one round trip instead of two). It returns
           // null when the blocks table could not be read — PostgREST reports
           // that in `error` rather than throwing, so the catch below never
-          // fires for it; that catch is about an UNRESOLVED VIEWER. The two
-          // consumers want opposite behaviour for a null, so it fans out here:
-          //  - event posts keep their documented fail-OPEN posture: `blockedIds`
-          //    stays empty and the pipeline below filters on exactly that set,
-          //    which means a failed read serves blocked users. Unchanged, but
-          //    it must stay observable — hence the warn.
-          //  - community places fail CLOSED: `placeBlockedIds` stays null and
-          //    submitterIsVisible withholds every authored row.
-          const viewerBlocks = await fetchBlockedSet(sc, viewerId); placeBlockedIds = await withMutedAuthors(sc, viewerId, viewerBlocks);  // census-discovery §47: places also exclude the viewer's mutes (fail-closed); event posts keep the BLOCK set alone and their documented posture.
-          if (viewerBlocks === null) {
+          // fires for it; that catch is about an UNRESOLVED VIEWER. Both
+          // consumers fail CLOSED on a null:
+          //  - event posts: the pipeline below runs only with a set that was
+          //    read, so none is served, and the envelope names `event_posts`
+          //    as a failed source, never as a city without event posts;
+          //  - community places: `placeBlockedIds` is null too and
+          //    submitterIsVisible withholds every authored row. Places also
+          //    exclude the viewer's mutes (census-discovery §47); event posts
+          //    are filtered by the block list alone.
+          blockedIds = await fetchBlockedSet(sc, viewerId);
+          placeBlockedIds = await withMutedAuthors(sc, viewerId, blockedIds);
+          if (blockedIds === null) {
             req.log.warn(
               { userId: viewerId },
-              "discovery/feed: block-state read failed — blocked users are NOT being filtered from event posts",
+              "discovery/feed: the block list could not be read — event posts are withheld",
             );
-          } else {
-            for (const id of viewerBlocks) blockedIds.add(id);
           }
         }
       }
     } else if (req.headers.authorization?.startsWith("Bearer ")) viewerUnresolved = true;  // §98: a presented token and no service client to resolve it with
   } catch (err) { rethrowAccountGateRefusal(err);  // a banned or suspended caller, or an unreadable account state, is refused (403 / 503) by the global handler — never served as an unresolved or anonymous viewer
-    // Reached for an unresolved viewer (the documented case) AND for a rejected
-    // blocks read that threw rather than resolving. Both leave `blockedIds`
-    // empty, so both are worth a line.
-    req.log.warn(
-      { err, userId: viewerId },
-      "discovery/feed: viewer/block-state resolution rejected — blocked users are NOT being filtered from event posts",
-    ); if (viewerId === null && req.headers.authorization?.startsWith("Bearer ")) viewerUnresolved = true;  // §98: a thrown resolution is an unresolved viewer, not an anonymous one
+    // The viewer, or a block or mute read, threw instead of resolving. Their
+    // restrictions are unknown, so nothing that depends on them is served.
+    blockedIds = null; placeBlockedIds = null;
+    if (viewerId === null && req.headers.authorization?.startsWith("Bearer ")) viewerUnresolved = true;  // §98: a thrown resolution is an unresolved viewer, not an anonymous one
+    req.log.warn({ err, userId: viewerId }, "discovery/feed: viewer restrictions could not be read — event posts and authored places are withheld");
   }
+  // An unresolved viewer may have blocked or muted any of the submitters.
+  if (viewerUnresolved) placeBlockedIds = null;
 
   // ── Fetch places across all requested categories ───────────────────────────
-  try { const eventPostsReadStatus = { readFailed: viewerUnresolved };  // census-discovery §94 (DV-83, hunk §80.7): whether the event-post read FAILED (§98: or was owed to a viewer who could not be resolved) — carried onto the envelope below, never served as a quiet city
+  try { const eventPostsReadStatus = { readFailed: viewerUnresolved || (viewerId !== null && blockedIds === null) };  // census-discovery §94 (DV-83, hunk §80.7): whether the event-post read FAILED (§98: or was owed to a viewer who could not be resolved) — carried onto the envelope below, never served as a quiet city
     // TODO: denormalize is_event_post flag at write time to avoid per-request join
     const [categoryResults, eventPosts] = await Promise.all([
       Promise.all(
         effectiveCats.map(async (cat) => {
-          const [rawOsmPlaces, dbPlaces] = includePlaces
+          const [rawOsmPlaces, directory] = includePlaces
             ? await Promise.all([
-                queryOverpassDeduped(coords!.lat, coords!.lng, radiusM, cat),
-                queryDbPlaces(destination ?? "", cat, coords!.lat, coords!.lng, placeBlockedIds),
+                discoverOsmPlaces(coords!.lat, coords!.lng, radiusM, cat),
+                loadCuratedAndCanonicalPlaces(destination ?? "", cat, coords!.lat, coords!.lng, placeBlockedIds),
               ])
-            : [[], [] as DiscoveryPlace[]];
+            : [[], { places: [], failedSources: [] }];
           const osmPlaces = await enrichOsmSavedCounts(rawOsmPlaces);
-          // D11: null is "discovery_places could not be read". The feed still
-          // serves its OSM half — that half is a real result and withholding it
-          // would be its own lie — but the category is recorded so the envelope
-          // can say the community rows are missing rather than absent.
-          const dbReadFailed = dbPlaces === null; const osmReadFailed = overpassReadFailed(rawOsmPlaces);  // §94.10: the OSM half can fail too
-          const dbRows = dbPlaces ?? [];
-          return { cat, osmPlaces, dbPlaces: dbRows, dbReadFailed, osmReadFailed, merged: mergeAndDedup(osmPlaces, dbRows) };
+          // D11: `failedSources` names a database half that could not be read.
+          // The feed still serves what was read — it is a real result and
+          // withholding it would be its own lie — but the category is recorded
+          // so the envelope can say those rows are missing rather than absent.
+          const dbReadFailed = directory.failedSources.length > 0; const osmReadFailed = overpassReadFailed(rawOsmPlaces);  // §94.10: the OSM half can fail too
+          const dbPlaces: DiscoveryPlace[] = directory.places;
+          return { cat, osmPlaces, dbPlaces, dbReadFailed, osmReadFailed, merged: mergeAndDedup(osmPlaces, dbPlaces) };
         }),
       ),
-      // Event-post pipeline — only runs when we have a viewer identity for block-checking;
-      // returns [] when viewerId is null (unauthenticated request).
-      viewerId
+      // Event-post pipeline — only runs when we have a viewer identity AND their block list;
+      // [] for an unauthenticated request, and for a failed block read (which readStatus reports).
+      viewerId && blockedIds
         ? fetchEventPostsForDiscovery({
             db:          getServiceClient()!,
             lat:         coords!.lat,
@@ -2677,7 +2698,7 @@ router.get("/discovery/feed", async (req, res) => {
           }).catch((_err) => {
             req.log.warn({ _err }, "discovery/feed: event-post fetch failed (non-fatal)");
             eventPostsReadStatus.readFailed = true; return [] as DiscoveryEventPost[];  // §94: a thrown fetch is a failed read, not an empty one
-          })
+          }).then((posts) => keepRecommendations(getServiceClient(), viewerId, posts, (post) => recommendedPost({ author_id: post.authorId, content: post.content }))).then((posts) => posts.map((post) => ({ ...post, feedback: feedbackOf(null, post.content) })))
         : Promise.resolve([] as DiscoveryEventPost[]),
     ]);
 
@@ -2695,8 +2716,8 @@ router.get("/discovery/feed", async (req, res) => {
         if (!seen.has(p.id)) { seen.add(p.id); allPlaces.push(p); }
       }
     }
-
-    const gateF = await layoverGatedPlaces(viewerId, allPlaces, "GET /discovery/feed"); if (!gateF.ok) { sendDiscoveryRefusal(res, emptyFeedEnvelope(destination ?? null, feedSessionId), gateF.refusal); return; } const total     = gateF.places.length;  // A14 — the feed serves the SAME merged discovery_places + OSM rows as GET /discovery, to the same traveller; see layoverGatedPlaces for what is NOT gated here and why.
+    const eligible = await dismissGatedPlaces(viewerId, allPlaces, []); failedCats.push(...eligible.failedSources);  // the category list's rules, once, on the merged set and before pagination: moderation (canonical and alias ids), dismissals, the person's choices
+    const gateF = await layoverGatedPlaces(viewerId, eligible.places, "GET /discovery/feed"); if (!gateF.ok) { sendDiscoveryRefusal(res, emptyFeedEnvelope(destination ?? null, feedSessionId), gateF.refusal); return; } const total     = gateF.places.length;  // A14 — the feed serves the SAME merged discovery_places + OSM rows as GET /discovery, to the same traveller; see layoverGatedPlaces for what is NOT gated here and why.
     const slice     = gateF.places.slice(offset, offset + limit).map(toPublic);
     const nextOff   = offset + limit;
     const nextCursor = nextOff < total ? encodeOffset(nextOff) : null;
@@ -2872,7 +2893,7 @@ router.get("/discovery/community", async (req, res) => {
   //
   // The PROMISE is memoised, not the value, so concurrent callers share the one
   // in-flight lookup rather than racing to start a second.
-  let communityViewerId: string | null = null;
+  let communityViewerId: string | null = null, communityViewerUnresolved = false;  // the second: as `viewerUnresolved` of the feed (census-discovery §98)
   let commViewerPromise: Promise<string | null> | null = null;
   function resolveCommunityViewer(): Promise<string | null> {
     if (!commViewerPromise) {
@@ -2882,14 +2903,14 @@ router.get("/discovery/community", async (req, res) => {
         const authSc = getServiceClient();
         if (!authSc) return null;
         try {
-          const { data: authData } = await getGatedUser(authSc, authHeader.slice(7).trim(), { log: req.log });
-          communityViewerId = (authData?.user?.id as string | undefined) ?? null;
-        } catch (gateErr) { rethrowAccountGateRefusal(gateErr); /* degrade gracefully — an unresolved viewer is not an error here; a restricted account or an unreadable account state is, and is refused */ }
+          const { data: authData, error: authErr } = await getGatedUser(authSc, authHeader.slice(7).trim(), { log: req.log });
+          communityViewerId = (authData?.user?.id as string | undefined) ?? null; communityViewerUnresolved = communityViewerId === null && authErr != null && authServiceUnreachable(authErr);
+        } catch (gateErr) { rethrowAccountGateRefusal(gateErr); communityViewerUnresolved = true; /* degrade gracefully — an unresolved viewer is not an error here; a restricted account or an unreadable account state is, and is refused */ }
         return communityViewerId;
       })();
     }
     return commViewerPromise;
-  } if (req.headers.authorization?.startsWith("Bearer ")) await resolveCommunityViewer();  // a PRESENTED token meets the account-state gate before anything is served: the lookup is lazy, and a banned or suspended caller whose request never needed a viewer id would otherwise have been served. Memoised, so this is the one Auth round trip the request was already going to make; a request with no token still makes none.
+  } if (req.headers.authorization?.startsWith("Bearer ")) await resolveCommunityViewer(); if (req.query.ids !== undefined) { await answerCommunityRecheck(req, res, city, communityViewerId); return; }  // a PRESENTED token meets the account-state gate before anything is served: the lookup is lazy, and a banned or suspended caller whose request never needed a viewer id would otherwise have been served. Memoised, so this is the one Auth round trip the request was already going to make; a request with no token still makes none.
 
   // Optional auth — needed only for open_to_me to resolve caller DOB
   let commCallerAge: number | null = null;
@@ -2905,7 +2926,7 @@ router.get("/discovery/community", async (req, res) => {
       commCallerAgeState = gate.state;
       if (gate.state === "ok") commCallerAge = gate.age;
       else commCallerAdultUnconfirmed = true;
-    }
+    } else if (communityViewerUnresolved) commCallerAdultUnconfirmed = true;
     if (commCallerAge === null && !commCallerAdultUnconfirmed) commCallerDobMissing = true;
   }
 
@@ -2951,7 +2972,7 @@ router.get("/discovery/community", async (req, res) => {
         created_at,
         lat,
         lng,
-        profiles:submitted_by!left ( id, name, avatar_url, username, account_status, is_private, show_profile_picture_publicly )
+        profiles:submitted_by!left ( id, name, avatar_url, username, account_status, is_private, show_profile_picture_publicly, user_account_states!user_account_states_user_id_fkey(state, expires_at) )
       `)
       .ilike("city", city.trim())
       .eq("status", "active")
@@ -3017,11 +3038,11 @@ router.get("/discovery/community", async (req, res) => {
     // the viewer actually received. Skipped entirely when the query came back
     // empty, so a request that would not have resolved a viewer still doesn't.
     const rawRows = (data ?? []) as any[];
-    let rows = rawRows;
+    let rows = rawRows, dismissalsUnread: string[] = [];
     if (rawRows.length > 0) {
       const viewerId = await resolveCommunityViewer();
-      const blocked  = viewerId ? await withMutedAuthors(sc, viewerId, await fetchBlockedSet(sc, viewerId)) : new Set<string>(); const inactive = inactiveSubmittersFromEmbed(rawRows);  // census-discovery §47: mutes join blocks (fail-closed), and a submitter whose account is not `active` loses both the pick and the byline — the standing is read from the byline embed above, no second round trip.
-      rows = rawRows.filter((row: any) => submitterIsVisible(row.submitted_by, blocked) && submitterInGoodStanding(row.submitted_by, inactive));
+      const blocked  = viewerId ? await withMutedAuthors(sc, viewerId, await fetchBlockedSet(sc, viewerId)) : communityViewerUnresolved ? null : new Set<string>(); const inactive = inactiveSubmittersFromEmbed(rawRows);  // census-discovery §47: mutes join blocks (fail-closed), and a submitter whose account is not `active`, or is suspended or banned, loses both the pick and the byline — the standing is read from the byline embed above, no second round trip.
+      rows = rawRows.filter((row: any) => submitterIsVisible(row.submitted_by, blocked) && submitterInGoodStanding(row.submitted_by, inactive)); rows = await keepRecommendations(sc, viewerId, rows, (row) => ({ kind: "place", authorId: row.submitted_by, title: row.name, labels: [row.category, row.place_type, isInternalTag(row.tag) ? null : row.tag] })); const shown = await withoutHeldOrDismissed(viewerId, rows); if (!shown.holdsRead) { sendDiscoveryRefusal(res, { items: [], city, total: 0 }, discoveryRefusal("transient_db", "community_place_holds_unreadable", "GET /discovery/community", "nothing", ["canonical_place_governance"])); return; } ({ rows, dismissalsUnread } = shown); if (communityViewerUnresolved) dismissalsUnread = [DISCOVERY_VIEWER_SOURCE];  // as on the place page (dismissGatedPlaces): a held place is never served; a dismissal that could not be read is said on the answer below
     }
 
     // Universal display-name rule: submitter names show @handle unless opted in.
@@ -3140,7 +3161,7 @@ router.get("/discovery/community", async (req, res) => {
         callerDobMissing:  ageFilterComm === "open_to_me" ? commCallerDobMissing : false,
         callerAgeState:    ageFilterComm === "open_to_me" ? describeCallerAgeState(commCallerAgeState) : null,
         bounds:            communityAgeBounds(),
-      }, ...(layoverGate?.summary ? { layover: layoverGate.summary } : {}),
+      }, ...(layoverGate?.summary ? { layover: layoverGate.summary } : {}), ...(dismissalsUnread.length === 0 ? {} : { refusal: discoveryRefusal(communityViewerUnresolved ? "upstream_unavailable" : "transient_db", communityViewerUnresolved ? "community_viewer_unresolved" : "community_dismissals_unreadable", "GET /discovery/community", "partial", dismissalsUnread) }),
     });
 
     // Serve point 10 — ruling D4=C: the baseline must describe everything users
@@ -3230,7 +3251,7 @@ router.post("/discovery/community", async (req, res) => {
   }
 
   const cityTrim = (city as string).trim();
-  const nameTrim = (name as string).trim();
+  const nameTrim = (name as string).trim(); if (Array.isArray(photos) && photos.some((photo) => typeof photo === "string" && namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
   // ── Duplicate check ──────────────────────────────────────────────────────────
   // Reject if an active place with the same city + name already exists (case-insensitive).
@@ -3301,7 +3322,7 @@ router.post("/discovery/community", async (req, res) => {
         category:     typeof category === "string" ? category.trim() : null,
         neighborhood: typeof neighborhood === "string" ? neighborhood.trim() || null : null,
         blurb:        typeof blurb === "string" ? blurb.trim() || null : null,
-        tag:          typeof tag === "string" ? tag.trim() || null : null,
+        tag:          typeof tag === "string" && !isInternalTag(tag.trim()) ? tag.trim() || null : null,  // `osm:<type>/<n>` is a key of the seed and no word of a traveler: it would speak for another place
         note:         typeof note === "string" ? note.trim() || null : null,
         rating:       ratingNum,
         lat:          finalLat,
@@ -3341,7 +3362,7 @@ router.post("/discovery/community", async (req, res) => {
  * POST /api/discovery/community/:placeId/save  — save a community discovery place.
  * Increments saved_count on discovery_places and upserts a row in
  * discovery_place_saves so the user's saved set persists across sessions.
- * Requires migrations 0029_discovery_places.sql and 0062_discovery_place_saves.sql.
+ * Requires the 0029 and 0062 tables and migration 4355 for transactional saves.
  * Gracefully returns ok:false if either table does not exist yet.
  */
 router.post("/discovery/community/:placeId/save", async (req, res) => {
@@ -3356,40 +3377,16 @@ router.post("/discovery/community/:placeId/save", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { res.json({ ok: false, reason: "server_not_configured" }); return; }
   try {
-    const { data: place, error: fetchErr } = await sc
-      .from("discovery_places")
-      .select("id, saved_count")
-      .eq("id", placeId)
-      .maybeSingle();
-    if (fetchErr) { res.json({ ok: false, reason: "unavailable" }); return; }
-    if (!place) { sendError(res, "not_found", "Place not found"); return; }
-    // Only a first-time save by this user may bump saved_count. Repeated POSTs
-    // upsert the same idempotent (user_id, place_id) row, so incrementing
-    // unconditionally let one account inflate saved_count without limit and
-    // promote any place to the top of the popular/discovery feeds
-    // (saved_count drives sortBy=popular here and in pulse). Check for an
-    // existing save first and only increment when none exists.
-    const { data: existingSave, error: existErr } = await sc
-      .from("discovery_place_saves")
-      .select("place_id")
-      .eq("user_id", user.id)
-      .eq("place_id", placeId)
-      .maybeSingle();
-    if (existErr) { res.json({ ok: false, reason: "unavailable" }); return; }
-    // Record the per-user save so saved-ids endpoint can return it later.
-    const { error: upsertErr } = await sc
-      .from("discovery_place_saves")
-      .upsert({ user_id: user.id, place_id: placeId }, { onConflict: "user_id,place_id" });
-    if (upsertErr) { res.json({ ok: false, reason: "unavailable" }); return; }
-    if (!existingSave) {
-      // First save by this user — bump the aggregate. (Two truly-concurrent
-      // first saves can still race to +1 each, a bounded, benign over-count
-      // versus the previous unbounded self-inflation.)
-      const { error: updateErr } = await sc
-        .from("discovery_places")
-        .update({ saved_count: ((place as any).saved_count ?? 0) + 1 })
-        .eq("id", placeId);
-      if (updateErr) { res.json({ ok: false, reason: "unavailable" }); return; }
+    // 4355 checks the active place, author and current exclusions at the
+    // write. The save receipt and popularity increment commit together.
+    const { data, error } = await sc.rpc("discovery_save_community_place", {
+      actor: user.id, item: placeId,
+    });
+    if (error?.code === "PT409") {
+      sendError(res, "not_found", "Place not found"); return;
+    }
+    if (error || data !== true) {
+      res.json({ ok: false, reason: "unavailable" }); return;
     }
     res.json({ ok: true, placeId });
   } catch {
@@ -3788,10 +3785,10 @@ const DISCOVERY_CURATED_SOURCE = "discovery_places";
  */
 const DISCOVERY_CANONICAL_SOURCE = "places";
 
-/**
- * The name `GET /discovery` gives the viewer's dismissal list on `failedSources`.
+/*
+ * The names of the viewer's dismissals on `failedSources` are DISMISSAL_SOURCES (lib/lastingDismissals.ts).
  *
- * NOT a retrieval like the two above — no place ever came from it. It names a
+ * NOT retrievals like the two above — no place ever came from them. Each names a
  * FILTER that could not be applied, and it is on the same wire key because the
  * question a client asks of `failedSources` is the same in both cases: which
  * part of this answer is not what it should be. The DIRECTION of the error
@@ -3801,9 +3798,9 @@ const DISCOVERY_CANONICAL_SOURCE = "places";
  * "this page is not right", and neither is a reason to serve nothing.
  *
  * `rank_events` is the table, on the same principle as the other two: the server
- * log and the wire agree about what broke.
+ * log and the wire agree about what broke. So is `compass_user_preferences`, and
+ * `dismissed_place_links` stands for several tables that hold the links.
  */
-const DISCOVERY_DISMISSED_SOURCE = "rank_events";
 
 /**
  * The refusal `code` for a given set of failed retrievals.
@@ -3830,7 +3827,7 @@ function discoveryPlaceSourcesCode(failedSources: readonly string[]): string { c
   // branch a dismissal-only failure would fall through to
   // `discovery_places_read_failed` and tell a client the curated retrieval
   // broke, which is a false statement about a healthy read.
-  if (!curated && failedSources.includes(DISCOVERY_DISMISSED_SOURCE)) {
+  if (!curated && failedSources.includes(DISCOVERY_VIEWER_SOURCE)) return "discovery_viewer_unresolved"; if (!curated && DISMISSAL_SOURCES.some((source) => failedSources.includes(source))) {
     return "dismissed_set_read_failed";
   }
   return "discovery_places_read_failed";
@@ -3941,7 +3938,7 @@ function sendDiscoveryPlacesEnvelope<T extends { total: number }>(
     res,
     body,
     discoveryRefusal(
-      onlyOverpassFailed(failedSources) ? "upstream_unavailable" : "transient_db", discoveryPlaceSourcesCode(failedSources), "GET /discovery", everyRetrievalFailed(failedSources) && envelope.total === 0 ? "nothing" : "partial", failedSources,  // §94.10: with Overpass reportable, every retrieval CAN now fail; only then, with nothing served, is the answer "nothing"
+      onlyOverpassFailed(failedSources) || failedSources.every((source) => source === DISCOVERY_VIEWER_SOURCE) ? "upstream_unavailable" : "transient_db", discoveryPlaceSourcesCode(failedSources), "GET /discovery", everyRetrievalFailed(failedSources) && envelope.total === 0 ? "nothing" : "partial", failedSources,  // §94.10: with Overpass reportable, every retrieval CAN now fail; only then, with nothing served, is the answer "nothing"
     ),
   );
 }
@@ -4040,7 +4037,7 @@ async function layoverGatedPlaces<T extends { id: string; lat?: number | null; l
  * and cached responses. An unreadable moderation decision withholds database
  * place IDs and is reported separately; only personal dismissal is fail-soft.
  */
-async function dismissGatedPlaces<T extends { id: string }>(
+async function dismissGatedPlaces<T extends DiscoveryPlace>(
   userId: string | null,
   places: T[],
   failedSources: readonly string[],
@@ -4050,18 +4047,18 @@ async function dismissGatedPlaces<T extends { id: string }>(
   if (!governed.readable) failedSources = [...failedSources, 'canonical_place_governance'];
   // Nothing to remove from an empty page, and no reason to spend a read on it.
   if (!userId || places.length === 0) return { places, failedSources: [...failedSources] };
-  const dismissed = await loadDismissedPlaceIds(getServiceClient(), userId);
+  const dismissed = await lastingDismissals(userId); places = await keepChosenPlaces(userId, places);
   return {
-    places: withoutDismissed(places, dismissed.ids),
+    places: withoutSentAway(places, dismissed.sentAway, spotOf),
     // Appended, never replacing: a retrieval that failed AND a dismissal read
-    // that failed are two facts, and the envelope names both.
-    failedSources: dismissed.degraded
-      ? [...failedSources, DISCOVERY_DISMISSED_SOURCE]
-      : [...failedSources],
+    // that failed are two facts, and the envelope names both. There are two
+    // dismissal lists, Discovery's own and the one of Compass, and each has its
+    // own name there.
+    failedSources: [...failedSources, ...dismissed.unread],
   };
 }
 
-import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
+import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js'; import { feedbackOf, keepRecommendations, placeSubmitters, recommendedPost } from '../lib/recommendationChoices.js';
 
 /**
  * The `GET /discovery` empty body, for the arm that refuses before any page
@@ -4409,6 +4406,7 @@ function liveSafetyMetaEntry(failed: ReadonlySet<string>, slice: readonly { id: 
 }
 
 interface ForYouShadowArgs {
+  servedAt: string;
   engineMode: Awaited<ReturnType<typeof resolveDiscoveryEngineMode>>;
   viewerId: string;
   destination: string;
@@ -4417,6 +4415,7 @@ interface ForYouShadowArgs {
   page: number;
   sortBy: string | null;
   offset: number;
+  seen?: ReadonlySet<string>;
   servePoint: number;
   cacheLevel: string;
   legacySlice: DiscoveryPlace[];
@@ -4452,13 +4451,13 @@ async function observeForYouShadow(a: ForYouShadowArgs): Promise<void> {
     const t0 = Date.now();
     const cands   = await consolidatedForYouCandidates(a.viewerId, a.candidates, a.log, suppressWrites(sc, () => {}));
     const viewer  = await loadPdeViewer(sc, a.viewerId, a.destination.split(",")[0]?.trim().toLowerCase() ?? null);
-    const outcome = await rankForViewer(cands.places, viewer, { sc, served: false, intentMode: a.intentMode });  // §91: §78 H2 — the mode the served Compass page was live-ranked in
+    const outcome = await rankForViewer(cands.places, viewer, { sc, served: false, walkOffset: a.seen ? a.offset : undefined, intentMode: a.intentMode });  // §91: §78 H2 — the mode the served Compass page was live-ranked in
     const live    = await withDiscoveryLiveRank(sc, a.applyFilters(outcome.ranked), { mode: a.intentMode });
     const gate    = await layoverGatedPlaces(a.viewerId, (await dismissGatedPlaces(a.viewerId, live.places, [])).places, "GET /discovery");
     const pdeFiltered = gate.ok ? gate.places : [];
-    const pdeSlice    = pdeFiltered.slice(a.offset, a.offset + PAGE_SIZE);
+    const pdeSlice    = discoverySlice(pdeFiltered, a.offset, PAGE_SIZE, a.seen);
     await logDiscoveryShadowServe(sc, {
-      userId: a.viewerId,
+      userId: a.viewerId, servedAt: a.servedAt,
       destination: a.destination, category: a.category, radiusKm: a.radiusKm, page: a.page, pageSize: PAGE_SIZE, sortBy: a.sortBy,
       servePoint: a.servePoint, cacheLevel: a.cacheLevel,
       legacyIds: a.legacySlice.map((p) => p.id), legacyItems: a.legacySlice, legacyTotal: a.legacyTotal, legacyMs: a.legacyMs,
@@ -4490,7 +4489,7 @@ function withCacheARankedAdmission<D extends { included: boolean }>(
 import { isFlagEnabled } from "../lib/featureFlags.js";
 
 // census-discovery §94 (routed hunk R-X3-2): the two per-row aggregate helpers, ONE implementation shared with generated rows (lib/discoveryCandidates/materialize.ts). At the foot so no cited line moves.
-import { haversineKm, batchFetchVoteAndRatingAggregates } from "../lib/discoveryPlaceAggregates.js";
+import { haversineKm, batchFetchVoteAndRatingAggregates, type VoteRatingAgg } from "../lib/discoveryPlaceAggregates.js";
 
 // census-discovery §94.10 (lane W11-X2, round 2; DV-83). Whether a failed
 // identity lookup is a FAILURE (the lookup did not happen: retry later) or an
@@ -4531,9 +4530,9 @@ function overpassFailed(): DiscoveryPlace[] {
   return out;
 }
 
-/** True when this Overpass answer is empty because the read failed, not because nothing is there. */
+/** True when Overpass was not read for this answer: it is empty for that reason, or the backup gave the rows (foot of file). */
 function overpassReadFailed(result: readonly unknown[]): boolean {
-  return _failedOverpassReads.has(result);
+  return _failedOverpassReads.has(result) || (result as readonly DiscoveryPlace[]).some(isPhotonPlace);
 }
 
 const PLACE_RETRIEVALS = [DISCOVERY_OVERPASS_SOURCE, DISCOVERY_CURATED_SOURCE, DISCOVERY_CANONICAL_SOURCE];
@@ -4677,3 +4676,174 @@ export function servedPipelineStageFeatures(
 let _pipelineStageRecorderProbe: ((stages: PdeStages) => void) | null = null;
 /** Test seam (#783 verifier): see each stage report the summary is built from, or make it throw; pass null to restore. */
 export function _setPipelineStageRecorderProbeForTest(probe: ((stages: PdeStages) => void) | null): void { _pipelineStageRecorderProbe = probe; }
+
+/** A Compass place key identifies a community row. A city search or a
+ * canonical place with a coincidentally matching UUID cannot stand in for it. */
+export async function readCompassPlace(userId: string, id: string, excluded: Set<string>) {
+  const rows = await queryDbPlaces("", "for_you", null, null, excluded, id);
+  if (!rows) return undefined;
+  const governed = await governDiscoveryPlaces(getServiceClient(), rows, place => place.id), dismissed = await loadDismissedPlaceIds(getServiceClient(), userId);
+  if (!governed.readable || dismissed.degraded) return undefined; // only the place itself: Compass asks its own list, and a twin that was sent away is another card
+  const row = withoutDismissed(governed.rows, dismissed.ids).find(place => place.id === "db/" + id);
+  return row ? toPublic(row) : null;
+}
+
+async function countExclusions(
+  req: import("express").Request, res: import("express").Response, destination: string,
+): Promise<{ excluded: Set<string>; dismissed: LastingDismissals } | null> {
+  res.vary("Authorization");
+  if (req.headers.authorization === undefined) return { excluded: new Set(), dismissed: await lastingDismissals(null) };
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res);
+  if (!auth) return null;
+  const { client, user } = auth;
+  const excluded = await withMutedAuthors(client, user.id, await fetchBlockedSet(client, user.id));
+  if (excluded === null) {
+    sendDiscoveryRefusal(res, { counts: {}, destination, cached: false },
+      discoveryRefusal("transient_db", "category_counts_failed", "GET /discovery/counts", "nothing", [...COUNTABLE_CATS]));
+    return null;
+  }
+  return { excluded, dismissed: await lastingDismissals(user.id) };
+}
+
+/** The places that the person's Compass choices leave in a list of suggestions. Every serve path of Discovery asks this, cached or not. */
+function keepChosenPlaces<T extends { id: string }>(userId: string | null, places: T[]): Promise<T[]> {
+  const sc = getServiceClient();
+  return keepRecommendations(sc, userId, places, (place) => {
+    const { name, category, type, tags } = place as Partial<DiscoveryPlace>;
+    return { kind: "place", title: name, labels: [category, type, (tags ?? []).filter((tag) => !isInternalTag(tag))] };
+  }, { authorsOf: (some) => placeSubmitters(sc!, some) });
+}
+import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
+
+import { recheckedIds } from "../lib/recheckedIds.js";
+
+/**
+ * `?ids=` on GET /discovery/community: which of the community cards on the screen may stay. The phone asks this every few
+ * seconds, so it answers ids only and records no exposure. The rules are those of the list itself, without the layover
+ * window: it narrows by the minute, and each look at it is charged for routing. A rule that cannot be read is a failure
+ * here and never "withdrawn"; so is a sign-in that could not be checked, because then nobody's rules were asked.
+ */
+async function answerCommunityRecheck(
+  req: import("express").Request, res: import("express").Response, city: string, viewerId: string | null,
+): Promise<void> {
+  const asked = recheckedIds.safeParse(req.query.ids);
+  if (!asked.success) { sendError(res, "invalid_payload", "ids must be up to 40 place ids"); return; }
+  if (!viewerId && req.headers.authorization?.startsWith("Bearer ")) { sendError(res, "degraded_unavailable"); return; }
+  const sc = getServiceClient()!;
+  try {
+    const { data, error } = await sc.from("discovery_places")
+      .select("id, name, category, place_type, tag, submitted_by, profiles:submitted_by!left ( account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at) )")
+      .in("id", asked.data).eq("status", "active");
+    const excluded = viewerId ? await withMutedAuthors(sc, viewerId, await fetchBlockedSet(sc, viewerId)) : new Set<string>();
+    const choices = viewerId ? await readCompassChoices(sc, viewerId) : { ok: true as const, choices: DEFAULT_CHOICES };
+    if (error || !Array.isArray(data) || !excluded || !choices.ok) { sendError(res, "degraded_unavailable"); return; }
+    const inactive = inactiveSubmittersFromEmbed(data as any[]);
+    const open = (data as any[]).filter((row) => submitterIsVisible(row.submitted_by, excluded) && submitterInGoodStanding(row.submitted_by, inactive));
+    const kept = await keepRecommendations(sc, viewerId, open, (row) => ({ kind: "place", authorId: row.submitted_by, title: row.name, labels: [row.category, row.place_type, isInternalTag(row.tag) ? null : row.tag] }), { choices: choices.choices, mustRead: true });
+    const shown = await withoutHeldOrDismissed(viewerId, kept, false);
+    if (!shown.holdsRead || shown.dismissalsUnread.length > 0) { sendError(res, "degraded_unavailable"); return; }
+    res.json({ city, still: shown.rows.map((row) => row.id as string) });
+  } catch (err) {
+    req.log.warn({ err }, "discovery/community: the cards on the screen could not be checked");
+    sendError(res, "degraded_unavailable");
+  }
+}
+import { DEFAULT_CHOICES, readCompassChoices } from "../lib/compassChoices.js";
+
+/**
+ * Community rows without the places that a moderator withheld and those the person sent away, on a card of Discovery or in
+ * Compass: the rules of dismissGatedPlaces for rows that carry the bare id. Rows whose hold could not be read are left out
+ * (`holdsRead` is false then); `dismissalsUnread` names the lists of dismissals that could not be read. `whole`: a list, and not
+ * some cards of one. Among some cards "the nearest of this name" can be another one than in the list, so only ids decide.
+ */
+async function withoutHeldOrDismissed<T extends { id: string; name?: unknown; lat?: unknown; lng?: unknown; place_type?: string | null; category?: string | null }>(
+  viewerId: string | null, rows: T[], whole = true,
+): Promise<{ rows: T[]; holdsRead: boolean; dismissalsUnread: string[] }> {
+  if (rows.length === 0) return { rows, holdsRead: true, dismissalsUnread: [] };
+  const [governed, dismissed] = await Promise.all([governDiscoveryPlaces(getServiceClient(), rows, (row) => row.id), lastingDismissals(viewerId)]);
+  return { rows: withoutSentAway(governed.rows, dismissed.sentAway, (row) => rowSpot(whole ? "pick" : null, row)), holdsRead: governed.readable, dismissalsUnread: dismissed.unread };
+}
+
+/** `?ids=` on GET /discovery/feed (lib/recheckedIds.ts), for its event posts. It takes no position and no city. */
+async function answerEventPostsRecheck(req: import("express").Request, res: import("express").Response): Promise<void> {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.vary("Authorization");
+  const asked = recheckedIds.safeParse(req.query.ids);
+  if (!asked.success) { sendError(res, "invalid_payload", "ids must be up to 40 post ids"); return; }
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const sc = getServiceClient(), viewerId = auth.user.id;
+  if (!sc) { sendError(res, "degraded_unavailable"); return; }
+  try {
+    const [blocked, choices] = await Promise.all([fetchBlockedSet(sc, viewerId), readCompassChoices(sc, viewerId)]);
+    const open = blocked && choices.ok ? await eventPostsStillOpen(sc, viewerId, blocked, asked.data) : null;
+    if (!open || !choices.ok) { sendError(res, "degraded_unavailable"); return; }
+    const kept = await keepRecommendations(sc, viewerId, open, (post) => recommendedPost({ author_id: post.authorId, content: post.content }), { choices: choices.choices, mustRead: true });
+    res.json({ still: kept.map((post) => post.id), under: Object.fromEntries(kept.map((post) => [post.id, post.under])) });
+  } catch (err) {
+    req.log.warn({ err }, "discovery/feed: the event posts on the screen could not be checked");
+    sendError(res, "degraded_unavailable");
+  }
+}
+import { eventPostsStillOpen } from "../lib/eventPostsDiscovery.js";
+
+/** The name on `failedSources` for somebody whose sign-in could not be checked. Their blocks, mutes and dismissals were not asked, so no pick that somebody gave is served. */
+const DISCOVERY_VIEWER_SOURCE = "viewer";
+
+/** Everything this person sent away for good, in Discovery or in Compass (lib/lastingDismissals.ts). Nobody signed in: nothing, and nothing is read. */
+async function lastingDismissals(userId: string | null): Promise<LastingDismissals> {
+  return everythingSentAway(getServiceClient(), userId);
+}
+
+/** A row of a list, as the filter of dismissals sees it: whose row it is, and where. */
+function spotOf({ id, canonicalPlaceId, name, lat, lng, type, category }: DiscoveryPlace): Spot {
+  return { id, kind: canonicalPlaceId ? "registry" : id.startsWith("db/") ? "pick" : /^(?:node|way|relation)\/\d+$/.test(id) ? "map" : null, name, lat, lng, family: familyOf(type, category) };
+}
+
+// ── Places while Overpass does not answer ──
+//
+// A page of places and the feed then ask the backup: map data of the same
+// source, OpenStreetMap, from a daily index or from a dated copy in this
+// build. The rows have the same ids as the ones of Overpass and enter at the
+// same point, so moderation, dismissals, blocks and live claims treat them
+// alike. Each row names its source and date in `attribution`.
+//
+// The backup reads a small area around the centre. So "overpass" stays among
+// the sources that were not read, and the envelope says "partial". The rows
+// are kept in this process for ten minutes and never in the database, where
+// they would stand in for the whole city. A count is not taken over them.
+//
+// Only a deployment that says it is production or beta asks the backup. Every
+// other process, a test run among them, makes the one Overpass request it
+// always made.
+import { isPhotonPlace, photonAttribution, warmPlaceCatalog } from "../lib/discoveryPhoton.js";
+import { regionalPlaces } from "../lib/discoveryCatalog.js";
+
+const PLACE_BACKUP_TTL_MS = 10 * 60 * 1_000;
+const _backupInflight = createInflightDedup<DiscoveryPlace[]>();
+
+async function discoverOsmPlaces(lat: number, lng: number, radiusM: number, category: string): Promise<DiscoveryPlace[]> {
+  const primary = await queryOverpassDeduped(lat, lng, radiusM, category);
+  if (!["production", "beta"].includes(process.env.PORTAVA_DEPLOYMENT_ENV ?? "")) return primary;
+  if (!overpassReadFailed(primary)) {
+    void warmPlaceCatalog(lat, lng);
+    return primary;
+  }
+  const found = await _backupInflight.run(`${lat}:${lng}:${radiusM}:${category}`, async () =>
+    (await regionalPlaces(lat, lng, radiusM, category))
+      .map((el) => ({ ...mapOsmElementToPlace(el, category, lat, lng), attribution: photonAttribution(el) }))
+      .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999)));
+  return found.length > 0 ? found : primary;
+}
+
+/**
+ * Food places of the map: those with listed hours come before those without, on
+ * the spots that places of the map had already. Every other row, a pick or one
+ * of the registry, has no hours here and stays where the ranking put it.
+ */
+function listedHoursFirst(places: DiscoveryPlace[]): DiscoveryPlace[] {
+  const ofTheMap = (p: DiscoveryPlace) => spotOf(p).kind === "map";
+  const next = places.filter(ofTheMap).sort((a, b) => Number(!!b.openingHours) - Number(!!a.openingHours)).values();
+  return places.map((p) => (ofTheMap(p) ? next.next().value! : p));
+}

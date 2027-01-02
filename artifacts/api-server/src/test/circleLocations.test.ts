@@ -100,7 +100,7 @@ interface FakeState {
 function buildQuery(allRows: any[]) {
   let rows = [...allRows];
   const q: any = {
-    select(_: string) { return q; },
+    select(_: string) { return q; }, limit(n: number) { rows = rows.slice(0, n); return q; },
     eq(col: string, val: any) {
       rows = rows.filter((r: any) => r[col] === val);
       return q;
@@ -124,7 +124,7 @@ function buildQuery(allRows: any[]) {
       return Promise.resolve({ data: rows[0] ?? null, error: null });
     },
     then(resolve: (v: any) => void, reject?: (e: any) => void) {
-      return Promise.resolve({ data: rows, error: null }).then(resolve, reject);
+      return Promise.resolve({ data: rows, error: null, count: rows.length }).then(resolve, reject);
     },
   };
   return q;
@@ -133,6 +133,7 @@ function buildQuery(allRows: any[]) {
 function makeClient(state: FakeState, tokenToUser: Record<string, string> = { [VALID_TOKEN]: USER_ID }) {
   const tables: Record<string, any[]> = {
     circle_memberships: state.circleMemberships,
+    circle_invites: state.circleMemberships.map((m: any) => ({ owner_id: m.user_id, recipient_id: m.other_id, status: "accepted" })),
     location_preferences: state.locationPreferences,
     user_location_state: state.locationState,
     profiles: state.profiles,
@@ -158,8 +159,8 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use(locationRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;

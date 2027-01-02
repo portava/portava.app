@@ -14,7 +14,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import LayoverDashboardScreen from '../[id].tsx';
-import { returnAlertsKey } from '../../../src/components/layover/layoverReturnAlerts';
+import { returnAlertsKey } from '../../../src/components/layover/layoverReturnAlerts'; import { getRegisteredDeviceId } from '../../../src/services/pushTokenService.ts'; /* NOTE: intentional stub — only whether this phone is registered for push; the registration has its own suites */ jest.mock('../../../src/services/pushTokenService.ts', () => ({ ...jest.requireActual('../../../src/services/pushTokenService.ts'), getRegisteredDeviceId: jest.fn(() => null) }));
 
 // NOTE: intentional stub — requireActual pulls native-module internals that are
 // not safe under jest.
@@ -25,7 +25,7 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  Stack: { Screen: () => null },
+  Stack: { Screen: () => null }, router: { ...jest.requireActual('expo-router').router, canGoBack: () => true },
   useLocalSearchParams: () => ({ id: 'sess-1' }),
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
 }));
@@ -95,7 +95,7 @@ jest.mock('../../../src/services/layover', () => ({
   getLayoverCrew: jest.fn(async () => ({ inCrew: false, city: 'Bangkok', crews: [] })),
   createLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })),
   joinLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })),
-  leaveLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })),
+  leaveLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })), getLayoverCheckpoints: jest.fn(async () => ({ ok: true, available: true, checkpoints: [], airportPresence: 'landside' })), reportLayoverCheckpoint: jest.fn(async () => ({ ok: true, duplicate: false, airportPresence: 'airside' })),
   updateLayoverSession: jest.fn(async () => ({
     session: (global as any).__overview.session,
     replan: { ran: false, reason: 'window_unchanged', detail: 'no feasibility input moved' },
@@ -199,6 +199,25 @@ describe('return alerts on the dashboard', () => {
     expect(String((screen.getByTestId('layover-return-alerts-text').props as { children: unknown }).children)).toMatch(/not allowed/);
     expect(notifications.scheduleLocalNotificationAt).not.toHaveBeenCalled();
     expect(screen.queryByTestId('layover-return-alerts-enable')).toBeNull();
+  });
+
+  it.each([
+    ['refused', { granted: false, status: 'denied' }], ['never asked', { granted: false, status: 'undetermined' }], ['unreadable', {}],
+  ])('a reminder the server keeps is not called "set" on a phone that will not warn: %s', async (_name, perms) => {
+    await mountWith(perms);
+    await waitFor(() => expect(screen.getByTestId('layover-return-alerts-text')).toBeTruthy());
+    expect(screen.queryByText('Reminder set')).toBeNull();
+    expect(screen.getByText('Remind me')).toBeTruthy();
+  });
+
+  it('a refused permission can only be changed in Settings, and one tap opens them', async () => {
+    const { Linking } = require('react-native');
+    const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    await mountWith({ granted: false, status: 'denied' });
+    await waitFor(() => expect(screen.getByTestId('layover-return-alerts-settings')).toBeTruthy());
+    await act(async () => { fireEvent.press(screen.getByTestId('layover-return-alerts-settings')); });
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockRestore();
   });
 
   it('a traveller nobody has asked is offered "Turn on", which goes through the reminder flow', async () => {
@@ -324,4 +343,88 @@ describe('return alerts are as loud as the server ladder says', () => {
     expect(calls.map((c) => c.length)).toEqual([2, 2]);
     expect(notifications.setNotificationChannelAsync).not.toHaveBeenCalled();
   });
+
+  // Roadmap line 342 — the server may send the two reminders too.
+  it.each([
+    ['the server sends them and has this phone\'s address', true, 'device-1', true],
+    ['this phone is not registered with the server', true, null, false],
+    ['the server does not send them (switched off, or an older server)', undefined, 'device-1', false],
+  ])('whether one may be heard twice is said only when it is so: %s', async (_name, serverSends, deviceId, twice) => {
+    jest.mocked(getRegisteredDeviceId).mockReturnValue(deviceId);
+    await mountWithPolicy({ materialDriftMinutes: 5, rungs: { RETURN_SOON: rung(1, 'important'), RETURN_NOW: rung(2, 'urgent') }, serverSends });
+    await waitFor(() => expect(screen.getByTestId('layover-return-alerts-text')).toBeTruthy());
+    const said = String((screen.getByTestId('layover-return-alerts-text').props as { children: unknown }).children);
+    expect(said).toMatch(/^Return alerts on: /);
+    expect(said.includes('you may hear one twice')).toBe(twice);
+  });
+});
+
+it('"Remind me" has one name on the phone, so a tap on a later visit takes back what an earlier visit set', async () => {
+  await mountWith({ granted: false, status: 'undetermined' });
+  notifications.cancelScheduledNotification.mockClear();
+  layoverService.setReturnDeadline.mockResolvedValueOnce({ reminderAt: new Date(NOW + 3 * HOUR).toISOString(), hardReturnTime: HARD_RETURN });
+  await waitFor(() => expect(screen.getByTestId('layover-return-alerts-enable')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-return-alerts-enable')); });
+  await waitFor(() => expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(1));
+  expect(notifications.cancelScheduledNotification).toHaveBeenCalledWith('layover:sess-1:remind_me');
+  expect(notifications.scheduleLocalNotificationAt.mock.calls[0][1]).toMatchObject({ identifier: 'layover:sess-1:remind_me' });
+});
+
+/* The phone records an alert for whoever is signed in when it is set. One set after its traveler signed out would show their flight to the next person, and no sign-out would find it. */
+it.each(['while the server saves the reminder', 'while the phone sets the alert'])('"Remind me" leaves no alert behind for somebody who signs out %s', async (when) => {
+  const { clearLayoverOfflineStorage } = require('../../../src/lib/layoverOfflineStorage');
+  await mountWith({ granted: false, status: 'undetermined' });
+  const saved = { reminderAt: new Date(NOW + 3 * HOUR).toISOString(), hardReturnTime: HARD_RETURN }, waiting = new Set<string>();
+  const signOut = () => { void clearLayoverOfflineStorage(); };
+  layoverService.setReturnDeadline.mockImplementationOnce(async () => { if (when.includes('server')) signOut(); return saved; });
+  notifications.scheduleLocalNotificationAt.mockImplementation(async (_at: Date, a: { identifier: string }) => { if (when.includes('phone')) signOut(); waiting.add(a.identifier); return a.identifier; });
+  notifications.cancelScheduledNotification.mockImplementation(async (name: string) => { waiting.delete(name); });
+  await waitFor(() => expect(screen.getByTestId('layover-return-alerts-enable')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-return-alerts-enable')); });
+  expect(layoverService.setReturnDeadline).toHaveBeenCalled();
+  expect([...waiting]).toEqual([]);
+});
+
+it('"I\'m back at the airport" takes the alerts back, and leaving once more sets them again', async () => {
+  notifications.getPermissionsAsync.mockResolvedValue({ granted: true, status: 'granted' });
+  notifications.scheduleLocalNotificationAt.mockClear();
+  notifications.scheduleLocalNotificationAt.mockImplementation(async () => `notif-${notifications.scheduleLocalNotificationAt.mock.calls.length}`);
+  await AsyncStorage.clear();
+  (global as any).__bundle = bundle();
+  const out = { ...overviewBody(undefined), persisted: { state: 'stored' } };
+  (global as any).__overview = out;
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByTestId('layover-checkpoint-back')).toBeTruthy());
+  notifications.cancelScheduledNotification.mockClear();
+  (global as any).__overview = { ...out, reentry: { state: 'reentered', reportedAt: new Date(NOW).toISOString(), refreshedAt: new Date(NOW).toISOString(), flight: { state: 'unavailable', reason: 'no_trip' }, security: { state: 'no_live_reading' } } };
+  layoverService.getLayoverCheckpoints.mockResolvedValueOnce({ ok: true, available: true, checkpoints: [], airportPresence: 'airside' });
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-checkpoint-back')); });
+  await waitFor(() => expect(notifications.cancelScheduledNotification.mock.calls.map((c: [string | null]) => c[0])).toEqual(expect.arrayContaining(['notif-1', 'notif-2'])));
+  expect(await AsyncStorage.getItem(returnAlertsKey('sess-1'))).toBeNull();
+  await waitFor(() => expect(screen.queryByTestId('layover-return-alerts-text')).toBeNull());
+  // The server still keeps the time of the reminder. Neither it nor this phone will warn now.
+  expect(screen.queryByText('Reminder set')).toBeNull();
+  // And none can be set there: the dock no longer offers one, instead of answering that there is nothing to remind of.
+  expect(screen.queryByTestId('layover-remind-me')).toBeNull();
+  expect(screen.getByTestId('layover-footer-ask-locals')).toBeTruthy();
+  (global as any).__overview = out;
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-checkpoint-left')); });
+  await waitFor(() => expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(screen.getByText('Reminder set')).toBeTruthy());
+});
+
+it('a reminder that a moved flight has overtaken is not offered again to a traveler who is back at the airport', async () => {
+  notifications.getPermissionsAsync.mockResolvedValue({ granted: true, status: 'granted' });
+  await AsyncStorage.clear();
+  (global as any).__bundle = bundle();
+  (global as any).__overview = {
+    ...overviewBody({ action: 'reschedule', reason: 'moved', driftMinutes: 45, materialChange: true, firesAt: HARD_RETURN, staleFiresAt: HARD_RETURN }),
+    reentry: { state: 'reentered', reportedAt: new Date(NOW).toISOString(), refreshedAt: new Date(NOW).toISOString(), flight: { state: 'unavailable', reason: 'no_trip' }, security: { state: 'no_live_reading' } },
+  };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-footer-ask-locals')).toBeTruthy());
+  expect(screen.queryByTestId('layover-remind-me')).toBeNull();
+  expect(screen.queryByTestId('reminder-drift')).toBeNull();
+  expect(screen.queryByText('Reminder out of date')).toBeNull();
 });

@@ -61,11 +61,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { getLiveVenueStatus, liveVenueAnchorOf, type LiveVenueAnchor, type LiveVenueStatus } from "../../lib/liveIntelligence.js";
 import {
-  gemCeilingForItem,
-  loadRestrictiveGems,
+  gemCeilingAtPlace,
+  loadGemPlaceContext,
   type LocationVisibilityTier,
 } from "../../lib/mediaLocationVisibility.js";
-import { publicationPrecision } from "../../lib/memoryLocationPrecision.js";
+import { publicationPrecision } from "../../lib/memoryLocationPrecision.js"; import { loadAudienceCeilings, withAudienceCeiling } from "./memoryVisibilityPolicies.js";
 import {
   asHistoricalFact,
   currentWorldReading,
@@ -74,10 +74,10 @@ import {
   type CurrentWorldReading,
   type FusedAnswer,
 } from "./historicalTruth.js";
-import { readTripWindows, type TripWindowsRead } from "../../domain/trips/services/TripFreedomConsumers.js";
+import { readTripWindows, type TripWindowsRead } from "../../domain/trips/services/TripFreedomConsumers.js"; import { readTripPlaceCatalogIds, tripPlaceKey } from "../../domain/trips/services/TripPlaceCatalogIds.js"; import { readAllByIdKeyset } from "../../lib/keysetRead.js";
 import { readMemoryPrecisionGate, precisionColumnSelectable, type MemoryPrecisionGate } from "../../lib/memoryPrecisionGate.js";
 import { resolveMemoryPlaceRef } from "../../lib/placeIdBridge.js"; import { NO_PLACE_CORRECTIONS, placesThroughCorrections, rejectsAnyPlace, H17_MAX_MERGE_HOPS, type MemoryPlaceRow } from "./memoryCorrections.js"; // §AO (3673): the owner's corrections decide the place reference
-import { canReadMemory, isBlocked } from "./memoryReadPolicy.js";
+import { canReadMemory, isBlocked } from "./memoryReadPolicy.js"; import { readCrewPlaces } from "../../services/hiddenGems/gemPlanItems.js";
 
 const log = rootLogger.child({ mod: "memoryActionService" });
 
@@ -129,14 +129,14 @@ export type ActionUnavailableReason = (typeof ACTION_UNAVAILABLE_REASONS)[number
 
 export const ACTION_UNAVAILABLE_MESSAGE: Readonly<Record<ActionUnavailableReason, string>> = Object.freeze({
   NO_PLACE_REFERENCE: "This Memory does not name a place.",
-  PLACE_NOT_IN_CATALOG: "This Memory's place is not in Portava's place catalog, so its current state cannot be checked.",
+  PLACE_NOT_IN_CATALOG: "This Memory's place is not in Rumazi's place catalog, so its current state cannot be checked.",
   PLACE_CLOSED: "This place has closed.",
   PLACE_UNREADABLE: "This place's current state could not be checked right now. Please try again.",
-  PLACE_AMBIGUOUS: "More than one place in Portava's catalog matches this Memory's location, so Portava cannot say which one it was.", PLACE_REJECTED_BY_OWNER: "You marked this place as wrong for this Memory, so Portava does not use it.", // said to the owner only: viewerPlaceFor gives anyone else the reason the corrected reference alone would give (othersReason)
+  PLACE_AMBIGUOUS: "More than one place in Rumazi's catalog matches this Memory's location, so Rumazi cannot say which one it was.", PLACE_REJECTED_BY_OWNER: "You marked this place as wrong for this Memory, so Rumazi does not use it.", // said to the owner only: viewerPlaceFor gives anyone else the reason the corrected reference alone would give (othersReason)
   // Three different facts, three sentences (verifier finding 5). The first is a
   // statement about the OWNER and is only ever said when it is the owner's rung.
   PLACE_WITHHELD_BY_OWNER: "The owner shares this Memory's location at a coarser level than the place itself.",
-  PLACE_PROTECTED: "This place is protected, so Portava does not name it here.",
+  PLACE_PROTECTED: "This place is protected, so Rumazi does not name it here.",
   // Not a refusal: nobody decided anything. The client shows it as could-not-check with Try again.
   PRIVACY_UNREADABLE: "Whether this place can be shown could not be checked right now. Please try again.",
   NO_COORDINATES: "There is no location to navigate to.",
@@ -271,8 +271,8 @@ export type PlaceResolution =
   | { state: "unresolved"; reason: "NO_PLACE_REFERENCE" | "PLACE_NOT_IN_CATALOG" | "PLACE_AMBIGUOUS" | "PLACE_UNREADABLE" | "PLACE_REJECTED_BY_OWNER"; othersReason?: "NO_PLACE_REFERENCE" | "PLACE_NOT_IN_CATALOG" } // othersReason: what anyone but the owner is told instead of PLACE_REJECTED_BY_OWNER (viewerPlaceFor) — what the corrected reference alone would say
   | { state: "unreadable"; table: string };
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// The merge bound is memoryCorrections.H17_MAX_MERGE_HOPS (VERIFY-H7 H7-3): one constant for the menu and every place reader, so they cannot drift.
+// The merge bound is memoryCorrections.H17_MAX_MERGE_HOPS (VERIFY-H7 H7-3): one constant
+// for the menu and every place reader, so they cannot drift.
 
 function toCurrentPlace(r: PlaceRow): CurrentPlace {
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -305,8 +305,8 @@ const REAL_DEPS: MemoryActionDeps = {
   tripWindows: (sc, tripId, viewerId, now) => readTripWindows(sc, tripId, viewerId, { now }),
   restrictiveGemCeiling: async (sc, place) => {
     try {
-      const gems = await loadRestrictiveGems(sc, { placeIds: [place.id], cities: [place.city] });
-      return { determined: true, ceiling: gemCeilingForItem(gems, { placeId: place.id, lat: place.lat, lng: place.lng }) };
+      const at = { placeId: place.id, lat: place.lat, lng: place.lng };
+      return { determined: true, ceiling: gemCeilingAtPlace(await loadGemPlaceContext(sc, [at]), at) };
     } catch (err) {
       log.error({ err, placeId: place.id }, "memory actions: hidden-gem read failed — the venue is withheld from non-owners");
       return { determined: false };
@@ -327,29 +327,29 @@ export function _setMemoryActionDeps(d: Partial<MemoryActionDeps> | null): void 
 /**
  * Follow `merged_into_place_id` to the row that exists now — bounded and
  * cycle-safe. ONE implementation, used by Do Again's resolver AND by Bring
- * Forward (which ignored merges until verifier finding 8). A successor that
- * cannot be read is unknown, not "no successor".
+ * Forward (which ignored merges until verifier finding 8). A successor that cannot
+ * be read is unknown, not "no successor": `gone` is true only when the catalog answered and has no place to give.
  */
-export async function followMergeChain(sc: SupabaseClient, start: PlaceRow): Promise<{ ok: true; row: PlaceRow; followed: string[] } | { ok: false }> {
+export async function followMergeChain(sc: SupabaseClient, start: PlaceRow): Promise<{ ok: true; row: PlaceRow; followed: string[] } | { ok: false; gone: boolean }> {
   const visibility=await readCanonicalPlaceVisibility(sc,[start.id]);
-  if(!visibility.ok||!visibility.visibleIds.has(start.id)) return {ok:false};
+  if(!visibility.ok||!visibility.visibleIds.has(start.id)) return {ok:false,gone:visibility.ok||visibility.reason==="invalid_merge_graph"};
   let row = start;
   const followed: string[] = [];
   const seen = new Set<string>([String(row.id)]);
   while (row.merged_into_place_id && followed.length < H17_MAX_MERGE_HOPS) {
     const next = String(row.merged_into_place_id);
-    if (seen.has(next)) return {ok:false};
+    if (seen.has(next)) return {ok:false,gone:true};
     const { data, error } = await sc.from("places").select(PLACE_ACTION_COLUMNS).eq("id", next).maybeSingle();
     if (error) {
       log.error({ err: error, from: row.id, to: next }, "memory actions: merged-place successor read failed");
-      return { ok: false };
+      return { ok: false, gone: false };
     }
-    if (!data) return {ok:false};
+    if (!data) return {ok:false,gone:true};
     followed.push(String(row.id));
     seen.add(next);
     row = data as PlaceRow;
   }
-  if(row.merged_into_place_id) return {ok:false};
+  if(row.merged_into_place_id) return {ok:false,gone:true};
   return { ok: true, row, followed };
 }
 
@@ -422,8 +422,8 @@ export async function mayDiscloseVenue(
   if (viewerId === memory.owner_id) return { ok: true };
   // An unreadable gate is not "the owner chose a coarse rung": nobody knows.
   // It is a could-not-check, never presented as a refusal (finding 5).
-  if (precisionGate === "unreadable") return { ok: false, reason: "PRIVACY_UNREADABLE" };
-  const rung = publicationPrecision(memory, precisionGate === "on");
+  if (precisionGate === "unreadable") return { ok: false, reason: "PRIVACY_UNREADABLE" }; const ceilings = await loadAudienceCeilings(sc, [memory]); if (ceilings.state === "unreadable") return { ok: false, reason: "PRIVACY_UNREADABLE" };
+  const rung = withAudienceCeiling(publicationPrecision(memory, precisionGate === "on"), ceilings, memory); // never finer than the owner's ceiling for the Memory's audience (H33)
   if (rung !== "exact" && rung !== "venue") return { ok: false, reason: "PLACE_WITHHELD_BY_OWNER" };
   const gem = await deps.restrictiveGemCeiling(sc, place);
   if (!gem.determined) return { ok: false, reason: "PRIVACY_UNREADABLE" };
@@ -506,7 +506,7 @@ const MAX_TRIPS = 20;
 /** The viewer's trips that are not over: accepted membership or ownership, status ahead, end date not past. */
 export async function readCurrentTrips(sc: SupabaseClient, viewerId: string, today: string): Promise<TripContext> {
   const [memberships, owned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, role, status").eq("user_id", viewerId),
+    sc.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", viewerId),
     sc.from("trips").select(TRIP_COLUMNS).eq("owner_id", viewerId),
   ]);
   if (memberships.error) {
@@ -518,8 +518,8 @@ export async function readCurrentTrips(sc: SupabaseClient, viewerId: string, tod
     return { state: "unreadable", table: "trips" };
   }
   const memberTripIds = new Set<string>();
-  for (const m of ((memberships.data as Array<{ trip_id: string; role: string | null; status: string | null }> | null) ?? [])) {
-    if (!m.role || !ACCEPTED_ROLES.has(m.role)) continue;
+  for (const m of ((memberships.data as Array<{ trip_id: string; role: string | null; status: string | null; permissions?: { access?: string } | null }> | null) ?? [])) {
+    if (!m.role || !ACCEPTED_ROLES.has(m.role) || m.permissions?.access === "retained_record_only") continue;
     if (m.status != null && m.status !== "accepted") continue;
     memberTripIds.add(String(m.trip_id));
   }
@@ -910,26 +910,35 @@ export async function compileBringForward(
   viewerId: string,
 ): Promise<{ ok: true; items: BroughtForward[]; leftBehind: LeftBehind[]; fromTripId: string } | { ok: false; table: string }> {
   const tripId = String(memory.trip_id);
-  const { data: saves, error: savesErr } = await sc
+  // Every page: a save that was not read would be missing from both lists, unsaid.
+  const read = await readAllByIdKeyset(() => sc
     .from("trip_saved_places")
-    .select("place_id, place_name, saved_at")
+    .select("id, place_id, user_id, place_name, saved_at")
     .eq("trip_id", tripId)
-    .eq("user_id", viewerId)
-    .order("saved_at", { ascending: true })
-    .limit(100);
-  if (savesErr) {
-    log.error({ err: savesErr, tripId }, "memory actions: trip_saved_places read failed — saves are unknown, not none");
+    .eq("user_id", viewerId));
+  const saves = read.ok ? await readCrewPlaces(sc, viewerId, Promise.resolve({ data: read.rows, error: null })) : { data: null, error: read.error };
+  if (saves.error || !saves.data) {
+    log.error({ err: saves.error, tripId }, "memory actions: trip_saved_places read failed — saves are unknown, not none");
     return { ok: false, table: "trip_saved_places" };
   }
-  const rows = ((saves as Array<{ place_id: string | null; place_name: string; saved_at: string | null }> | null) ?? []);
-  const catalogIds = [...new Set(rows.map((r) => r.place_id).filter((v): v is string => typeof v === "string" && UUID_RE.test(v)))];
+  const savedMs = (r: { saved_at: string | null }) => (r.saved_at ? Date.parse(r.saved_at) : Number.MAX_SAFE_INTEGER);
+  const rows = (saves.data as Array<{ place_id: string | null; place_name: string; saved_at: string | null }>)
+    .sort((a, b) => savedMs(a) - savedMs(b));
+  const named = await readTripPlaceCatalogIds(sc, rows.map((r) => r.place_id));
+  if (named.unread.size > 0) {
+    log.error({ tripId }, "memory actions: discovery_places read failed — which place a save names is unknown");
+    return { ok: false, table: "discovery_places" };
+  }
+  const catalogIds = [...new Set(named.ids.values())];
 
   const places = new Map<string, PlaceRow>();
   const experienced = new Set<string>();
-  if (catalogIds.length > 0) {
+  const PLACES_PER_READ = 100; // the ids are in the address of the read, which has a length limit
+  for (let i = 0; i < catalogIds.length; i += PLACES_PER_READ) {
+    const batch = catalogIds.slice(i, i + PLACES_PER_READ);
     const [placeRead, memRead] = await Promise.all([
-      sc.from("places").select(PLACE_ACTION_COLUMNS).in("id", catalogIds),
-      sc.from("memories").select("place_id").eq("owner_id", viewerId).neq("state", "deleted").in("place_id", catalogIds),
+      sc.from("places").select(PLACE_ACTION_COLUMNS).in("id", batch),
+      sc.from("memories").select("place_id").eq("owner_id", viewerId).neq("state", "deleted").in("place_id", batch),
     ]);
     if (placeRead.error) {
       log.error({ err: placeRead.error, tripId }, "memory actions: places read failed while bringing saves forward");
@@ -943,21 +952,78 @@ export async function compileBringForward(
     for (const m of ((memRead.data as Array<{ place_id: string | null }> | null) ?? [])) if (m.place_id) experienced.add(String(m.place_id));
   }
 
+  // The SAME merge rule Do Again uses (finding 8): a saved row the catalog
+  // merged away is brought forward as its successor, judged as the successor.
+  const chains = new Map<string, Awaited<ReturnType<typeof followMergeChain>>>();
+  const toFollow = catalogIds.filter((id) => places.has(id) && !experienced.has(id));
+  const CHAINS_AT_ONCE = 10;
+  for (let i = 0; i < toFollow.length; i += CHAINS_AT_ONCE) {
+    await Promise.all(toFollow.slice(i, i + CHAINS_AT_ONCE).map(async (id) => { chains.set(id, await followMergeChain(sc, places.get(id)!)); }));
+  }
+
+  // A Memory can name the same place by an id the catalog has merged into it, or by the one a save was merged into.
+  const nowIs = new Map<string, string>(); // an id of a place → the place it is now
+  for (const chain of chains.values()) if (chain.ok) nowIs.set(String(chain.row.id), String(chain.row.id));
+  for (let hop = 0, into = [...nowIs.keys()]; into.length > 0 && hop < H17_MAX_MERGE_HOPS; hop++) {
+    const found: string[] = [];
+    for (let i = 0; i < into.length; i += PLACES_PER_READ) {
+      const merged = await readAllByIdKeyset(() => sc.from("places").select("id, merged_into_place_id").in("merged_into_place_id", into.slice(i, i + PLACES_PER_READ)));
+      if (!merged.ok) {
+        log.error({ err: merged.error, tripId }, "memory actions: places read failed — which places were merged into a saved one is unknown");
+        return { ok: false, table: "places" };
+      }
+      for (const p of merged.rows as Array<{ id: string; merged_into_place_id: string }>) {
+        if (nowIs.has(String(p.id))) continue;
+        nowIs.set(String(p.id), nowIs.get(String(p.merged_into_place_id))!);
+        found.push(String(p.id));
+      }
+    }
+    into = found;
+  }
+  const asked = new Set(catalogIds);
+  const others = [...nowIs.keys()].filter((id) => !asked.has(id));
+  for (let i = 0; i < others.length; i += PLACES_PER_READ) {
+    const { data, error } = await sc.from("memories").select("place_id").eq("owner_id", viewerId).neq("state", "deleted").in("place_id", others.slice(i, i + PLACES_PER_READ));
+    if (error) {
+      log.error({ err: error, tripId }, "memory actions: memories read failed for the merged ids of saved places");
+      return { ok: false, table: "memories" };
+    }
+    for (const m of ((data as Array<{ place_id: string | null }> | null) ?? [])) if (m.place_id) experienced.add(String(m.place_id));
+  }
+  for (const id of [...experienced]) if (nowIs.has(id)) experienced.add(nowIs.get(id)!);
+
   const items: BroughtForward[] = [];
   const leftBehind: LeftBehind[] = [];
+  const judged = new Set<string>();
+  const uncatalogued = new Set<string>();
+  // One way for every place the catalog does not give, so that the list does not tell a hidden one from an unknown one.
+  const leaveUncatalogued = (r: { place_id: string | null; place_name: string }) => {
+    const key = r.place_id ? tripPlaceKey(r.place_id) : null;
+    if (key && uncatalogued.has(key)) return; // the same place, saved under another of its ids
+    if (key) uncatalogued.add(key);
+    leftBehind.push({ placeName: r.place_name, reason: "PLACE_NOT_IN_CATALOG" });
+  };
   for (const r of rows) {
-    const id = r.place_id && UUID_RE.test(r.place_id) ? r.place_id : null;
-    const saved = id ? places.get(id) : undefined;
-    if (!id || !saved) {
-      leftBehind.push({ placeName: r.place_name, reason: "PLACE_NOT_IN_CATALOG" });
+    const id = r.place_id ? named.ids.get(r.place_id) : undefined;
+    if (!id || !places.has(id)) { leaveUncatalogued(r); continue; }
+    if (judged.has(id)) continue; // the same place, saved under another of its ids
+    judged.add(id);
+    if (experienced.has(id)) {
+      const now = nowIs.get(id) ?? id;
+      if (now !== id && judged.has(now)) continue; // saved twice, under an id the catalog has merged into the other
+      judged.add(now);
+      leftBehind.push({ placeName: r.place_name, reason: "ALREADY_EXPERIENCED" });
       continue;
     }
-    if (experienced.has(id)) { leftBehind.push({ placeName: r.place_name, reason: "ALREADY_EXPERIENCED" }); continue; }
-    // The SAME merge rule Do Again uses (finding 8): a saved row the catalog
-    // merged away is brought forward as its successor, judged as the successor.
-    const chain = await followMergeChain(sc, saved);
-    if (!chain.ok) return { ok: false, table: "places" };
+    const chain = chains.get(id);
+    if (!chain || (!chain.ok && !chain.gone)) return { ok: false, table: "places" };
+    // The catalog has no place to give for this one save. Why is not said, and the others go on.
+    if (!chain.ok) { leaveUncatalogued(r); continue; }
     const row = chain.row;
+    if (String(row.id) !== id) {
+      if (judged.has(String(row.id))) continue; // saved twice, and the catalog has merged one into the other since
+      judged.add(String(row.id));
+    }
     if (experienced.has(String(row.id))) { leftBehind.push({ placeName: r.place_name, reason: "ALREADY_EXPERIENCED" }); continue; }
     if (row.status === "duplicate") { leftBehind.push({ placeName: r.place_name, reason: "PLACE_NOT_IN_CATALOG" }); continue; }
     if (row.status === "closed") { leftBehind.push({ placeName: r.place_name, reason: "PLACE_CLOSED" }); continue; }

@@ -48,7 +48,7 @@ import { NAV_BAR_FILLER_HEIGHT } from '../../../hooks/useNavBarCollapse.ts';
 import { LAYOVER_PILL_BOTTOM_OFFSET, LAYOVER_PILL_HEIGHT } from '../../layover/layoverPillGeometry.ts';
 import type { MediaGridItem } from '../../../types/media.ts';
 
-const GUTTER = 2;
+const GUTTER = 8;
 
 function item(id: string, width: number | null = 1080, height: number | null = 1350): MediaGridItem {
   return {
@@ -119,8 +119,8 @@ describe('MasonryGrid — bottom clearance', () => {
     mockInsets = { top: 0, bottom, left: 0, right: 0 };
     await renderGrid();
     const content = StyleSheet.flatten(scrollView().props.contentContainerStyle);
-    expect(content.paddingBottom).toBe(NAV_BAR_FILLER_HEIGHT + 13 + bottom);
-    // Native Jest fixture uses fontScale=2: the tab label adds 13pt to its base height.
+    expect(content.paddingBottom).toBe(NAV_BAR_FILLER_HEIGHT + 5 + bottom);
+    // Native Jest fixture uses fontScale=2: the tab label grows to 1.35 at most, which adds 5pt to its base height.
     expect(content.paddingBottom).toBeGreaterThanOrEqual(bottom + 12 + 64);
   });
 

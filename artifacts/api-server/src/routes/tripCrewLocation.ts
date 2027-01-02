@@ -3,11 +3,11 @@
  *
  * Most endpoints require the caller to be an ACCEPTED trip member (owner or
  * accepted member). Pending invites and removed members receive 403 for
- * mutation endpoints (ghost-mode, live-share, preferences).
+ * mutation endpoints (ghost-mode, live-share start, preferences). Stopping one's OWN live share is open to everybody.
  *
  * Exception — GET /trips/:tripId/crew/map:
  *   Invited (pending) members are also permitted so they can see who else is
- *   on the trip before deciding to accept the invitation.
+ *   on the trip before deciding to accept the invitation. They get names only: no area, no arrival, no share.
  *
  * Exact coordinates are never returned — all responses use blurred area labels.
  *
@@ -20,9 +20,9 @@
  * POST /api/trips/:tripId/crew/live-share/stop
  * GET  /api/trips/:tripId/crew/live-shares
  */
-import { Router } from "express";
+import { Router, type Response } from "express"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js";
+import { requireUser, sendError } from "../lib/http.js"; import { isOnlyTheRecord } from "../domain/trips/services/TripCrewSharingStanding.js"; import { startTime } from "pino-http"; import { isHiddenInSettings } from "../services/location/locationSharingAllowed.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { getRestrictionState } from "../services/trust/TrustRestrictionService.js";
@@ -36,10 +36,10 @@ import {
 import {
   startLiveShare,
   stopLiveShare,
-  getActiveLiveShares,
+  getActiveLiveShares, readOwnShare,
 } from "../domain/trips/services/TripCrewLiveShareService.js";
 
-const router = Router();
+const router = Router(); router.use("/trips/:tripId/crew", (_req, res, next) => { res[startTime] ??= Date.now(); next(); }); // see inTime
 
 // ── requireTripMember middleware ──────────────────────────────────────────────
 
@@ -82,7 +82,7 @@ const router = Router();
  * the vocabulary this codebase already carries for exactly that (lib/http.ts).
  */
 type RoleRead<T extends string> =
-  | { readable: true; role: T | null }
+  | { readable: true; role: T | null; onlyTheRecord?: true }
   | { readable: false; role: null };
 
 const UNREADABLE = { readable: false, role: null } as const;
@@ -93,19 +93,19 @@ const UNREADABLE = { readable: false, role: null } as const;
  */
 function refuseUnlessMember(
   res: Parameters<typeof sendError>[0],
-  read: { readable: boolean; role: string | null },
-  notMemberMessage?: string,
+  read: { readable: boolean; role: string | null; onlyTheRecord?: true },
+  notMemberMessage?: string, unread?: { reason: string },
 ): boolean {
   if (!read.readable) {
     sendError(
       res,
       "degraded_unavailable",
-      "This trip's membership could not be read, so access could not be decided. Please try again.",
+      "This trip's membership could not be read, so access could not be decided. Please try again.", unread,
     );
     return true;
   }
   if (!read.role) {
-    sendError(res, "not_member", notMemberMessage);
+    sendError(res, "not_member", read.onlyTheRecord ? "You have the record of this trip. Where the crew is, is only for people who are on the trip now." : notMemberMessage); // the app shows this sentence
     return true;
   }
   return false;
@@ -114,7 +114,7 @@ function refuseUnlessMember(
 async function getMemberRole(
   db: ReturnType<typeof getServiceClient>,
   tripId: string,
-  userId: string,
+  userId: string, /** "crew": on the trip now, so not with only the record of an ended trip. "own": for what is theirs alone (seeing their choices, hiding), where that record is enough. */ what: "crew" | "own" = "crew",
 ): Promise<RoleRead<"owner" | "member">> {
   if (!db) return UNREADABLE;
   try {
@@ -124,14 +124,14 @@ async function getMemberRole(
       .eq("id", tripId)
       .maybeSingle();
     if (tripErr) return UNREADABLE;
-    if ((trip as any)?.owner_id === userId) return { readable: true, role: "owner" };
+    const owns = (trip as any)?.owner_id === userId; if (owns && what === "own") return { readable: true, role: "owner" };
 
+    // Otherwise the organizer's own row is read first, whatever its role: a row that is only the record of the trip decides against them.
     const { data: member, error: memberErr } = await db
       .from("trip_members")
-      .select("role, status")
+      .select("role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
-      .in("role", ["owner", "co_host", "member"])
       .maybeSingle();
     // DENY IS NOT UNKNOWN. supabase-js RESOLVES on a database error, so `member`
     // was null both for "there is no such row" and for "the roster could not be
@@ -141,9 +141,9 @@ async function getMemberRole(
     // What it may not do is TELL THE MEMBER THEY ARE NOT ONE, and 403 is not
     // retryable. The error is now carried out so the route can answer 503.
     if (memberErr) return UNREADABLE;
-    if (!member) return { readable: true, role: null };
-    const status = (member as any).status ?? "accepted";
-    if (status !== "accepted") return { readable: true, role: null };
+    if (what === "crew" && isOnlyTheRecord(member)) return { readable: true, role: null, onlyTheRecord: true }; if (owns) return { readable: true, role: "owner" };
+    const status = (member as any)?.status ?? "accepted";
+    if (!["owner", "co_host", "member"].includes((member as any)?.role) || status !== "accepted") return { readable: true, role: null };
     return { readable: true, role: "member" };
   } catch {
     return UNREADABLE;
@@ -197,19 +197,19 @@ async function getMemberRoleAny(
       .eq("id", tripId)
       .maybeSingle();
     if (tripErr) return UNREADABLE;
-    if ((trip as any)?.owner_id === userId) return { readable: true, role: "owner" };
+    const owns = (trip as any)?.owner_id === userId;
 
+    // As in getMemberRole: the organizer's own row first, whatever its role.
     const { data: member, error: memberErr } = await db
       .from("trip_members")
-      .select("role, status")
+      .select("role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
-      .in("role", ["owner", "co_host", "member", "invited"])
       .maybeSingle();
     // Same ruling as getMemberRole: still fail-closed, no longer mute.
     if (memberErr) return UNREADABLE;
-    if (!member) return { readable: true, role: null };
-    if (!statusStillOnTrip(member)) return { readable: true, role: null };
+    if (isOnlyTheRecord(member)) return { readable: true, role: null, onlyTheRecord: true }; if (owns) return { readable: true, role: "owner" };
+    if (!["owner", "co_host", "member", "invited"].includes((member as any)?.role) || !statusStillOnTrip(member)) return { readable: true, role: null };
     return { readable: true, role: (member as any).role as string };
   } catch {
     return UNREADABLE;
@@ -240,7 +240,7 @@ async function getAcceptedMemberIds(
   try {
     const [ownerRes, membersRes] = await Promise.all([
       db.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
-      db.from("trip_members").select("user_id, status").eq("trip_id", tripId).in("role", ["owner", "co_host", "member"]),
+      db.from("trip_members").select("user_id, status, permissions").eq("trip_id", tripId).in("role", ["owner", "co_host", "member"]),
     ]);
     // THE SHARPEST FORM OF THE SWALLOWED READ IN THIS FILE. An unreadable
     // roster returned [], every requested recipient then failed the
@@ -251,9 +251,9 @@ async function getAcceptedMemberIds(
     if ((ownerRes as any).error || (membersRes as any).error) return { readable: false, ids: [] };
     const ids: string[] = [];
     const ownerId = (ownerRes.data as any)?.owner_id;
-    if (ownerId) ids.push(ownerId);
+    if (ownerId && !((membersRes.data as any[]) ?? []).some((row) => row.user_id === ownerId && isOnlyTheRecord(row))) ids.push(ownerId);
     for (const row of ((membersRes.data as any[]) ?? [])) {
-      if (String((row as any).status ?? "accepted") !== "accepted") continue;
+      if (String((row as any).status ?? "accepted") !== "accepted" || isOnlyTheRecord(row)) continue;
       if (row.user_id && !ids.includes(row.user_id)) ids.push(row.user_id);
     }
     return { readable: true, ids };
@@ -280,7 +280,8 @@ const liveShareSchema = z.object({
   visibilityLevel:  z.enum(LIVE_SHARE_VISIBILITY).optional(),
   allowedMemberIds: z.array(z.string()).min(1, "At least one recipient required"),
   planEndAt:        z.string().datetime().optional().nullable(),
-});
+}).refine(input => input.duration !== "plan_end" || (!!input.planEndAt && Date.parse(input.planEndAt) > Date.now()),
+  { message: "A future plan end is required.", path: ["planEndAt"] });
 
 // ── GET /api/trips/:tripId/crew/map ───────────────────────────────────────────
 
@@ -303,7 +304,7 @@ router.get("/trips/:tripId/crew/map", async (req, res) => {
 
   try {
     const result = await getCrewMap(sc, tripId, user.id);
-    res.status(200).json({ featureEnabled: true, ...result });
+    res.status(200).json({ featureEnabled: true, ...result, members: result.members.map(withoutEmptyPresence) });
   } catch (err) {
     // getCrewMap refuses with CrewMapUnavailableError (503
     // degraded_unavailable, retryable) when an input it cannot answer without
@@ -331,12 +332,12 @@ router.get("/trips/:tripId/crew/location-preferences", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured"); return; }
 
   const { tripId } = req.params;
-  const roleRead = await getMemberRole(sc, tripId, user.id);
+  const roleRead = await getMemberRole(sc, tripId, user.id, "own");
   if (refuseUnlessMember(res, roleRead, "Only accepted trip members can view crew preferences")) return;
 
   try {
     const prefs = await getCrewPreferences(sc, tripId, user.id);
-    res.status(200).json(prefs);
+    res.status(200).json({ ...prefs, lateWriteSeconds: LATE_WRITE_SECONDS });
   } catch (err) {
     req.log.error({ err }, "crew/location-preferences GET: failed");
     sendError(res, "db_error", "Failed to load preferences", { exposeDetail: true });
@@ -363,8 +364,8 @@ router.put("/trips/:tripId/crew/location-preferences", async (req, res) => {
   const roleRead = await getMemberRole(sc, tripId, user.id);
   if (refuseUnlessMember(res, roleRead, "Only accepted trip members can update crew preferences")) return;
 
-  const result = await upsertCrewPreferences(sc, tripId, user.id, parsed.data);
-  if (!result.ok) { sendError(res, "db_error", result.error); return; }
+  const result = await upsertCrewPreferences(sc, tripId, user.id, parsed.data, inTime(res), res[startTime]);
+  if (!result.ok) { sendError(res, result.newer ? "conflict" : "db_error", result.error); return; }
   res.status(200).json({ ok: true });
 });
 
@@ -384,10 +385,10 @@ router.post("/trips/:tripId/crew/ghost-mode/enable", async (req, res) => {
   }
 
   const { tripId } = req.params;
-  const roleRead = await getMemberRole(sc, tripId, user.id);
+  const roleRead = await getMemberRole(sc, tripId, user.id, "own");
   if (refuseUnlessMember(res, roleRead)) return;
 
-  const result = await setGhostMode(sc, tripId, user.id, true);
+  const result = await setGhostMode(sc, tripId, user.id, true, inTime(res), res[startTime]);
   if (!result.ok) { sendError(res, "db_error", result.error); return; }
 
   // Write audit event (best-effort)
@@ -395,7 +396,7 @@ router.post("/trips/:tripId/crew/ghost-mode/enable", async (req, res) => {
     const { error: evtError } = await sc.from("trip_crew_location_events").insert({
       trip_id: tripId,
       user_id: user.id,
-      event_type: "ghost_mode_on",
+      event_type: "ghost_on",
       metadata: {},
     });
     if (evtError) req.log.warn({ err: evtError, tripId }, "ghost_mode_on event insert failed (best-effort)");
@@ -423,15 +424,15 @@ router.post("/trips/:tripId/crew/ghost-mode/disable", async (req, res) => {
   const roleRead = await getMemberRole(sc, tripId, user.id);
   if (refuseUnlessMember(res, roleRead)) return;
 
-  const result = await setGhostMode(sc, tripId, user.id, false);
-  if (!result.ok) { sendError(res, "db_error", result.error); return; }
+  const result = await setGhostMode(sc, tripId, user.id, false, inTime(res), res[startTime]);
+  if (!result.ok) { sendError(res, result.newer ? "conflict" : "db_error", result.error); return; }
 
   // best-effort
   {
     const { error: evtError } = await sc.from("trip_crew_location_events").insert({
       trip_id: tripId,
       user_id: user.id,
-      event_type: "ghost_mode_off",
+      event_type: "ghost_off",
       metadata: {},
     });
     if (evtError) req.log.warn({ err: evtError, tripId }, "ghost_mode_off event insert failed (best-effort)");
@@ -463,7 +464,7 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
 
   const { tripId } = req.params;
   const roleRead = await getMemberRole(sc, tripId, user.id);
-  if (refuseUnlessMember(res, roleRead)) return;
+  if (refuseUnlessMember(res, roleRead, undefined, NOT_STARTED)) return;
 
   // ── Trust: location_plan_join, the other restriction nothing enforced ──────
   //
@@ -483,7 +484,7 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
   // because an outage is not a restriction on this person.
   const locTrust = await getRestrictionState(sc, user.id);
   if (locTrust.degradedReason === "fail_closed") {
-    sendError(res, "degraded_unavailable", "We could not verify your permissions right now. Please try again shortly.");
+    sendError(res, "degraded_unavailable", "We could not verify your permissions right now. Please try again shortly.", NOT_STARTED);
     return;
   }
   if (!locTrust.canJoinLocationPlans) {
@@ -502,7 +503,7 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
     sendError(
       res,
       "degraded_unavailable",
-      "This trip's membership could not be read, so the recipients could not be checked. Please try again.",
+      "This trip's membership could not be read, so the recipients could not be checked. Please try again.", NOT_STARTED,
     );
     return;
   }
@@ -520,9 +521,9 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
     visibilityLevel,
     allowedMemberIds,
     planEndAt,
-  });
+  }, inTime(res), res[startTime]);
 
-  if (!result.ok) { sendError(res, "db_error", result.error); return; }
+  if (!result.ok) { sendError(res, result.code ?? "db_error", result.error, { reason: result.reason }); return; }
   res.status(201).json({ ok: true, sessionId: result.sessionId, expiresAt: result.expiresAt });
 });
 
@@ -537,10 +538,10 @@ router.post("/trips/:tripId/crew/live-share/stop", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured"); return; }
 
   const { tripId } = req.params;
-  const roleRead = await getMemberRole(sc, tripId, user.id);
-  if (refuseUnlessMember(res, roleRead)) return;
+  // No membership check: a person who was removed, left or is only invited may still have a share running here, and it
+  // must never be harder to stop than to start. Only the caller's own share is touched.
 
-  const result = await stopLiveShare(sc, tripId, user.id);
+  const result = await stopLiveShare(sc, tripId, user.id, res[startTime]);
   if (!result.ok) { sendError(res, "db_error", result.error); return; }
   res.status(200).json({ ok: true });
 });
@@ -557,11 +558,11 @@ router.get("/trips/:tripId/crew/live-shares", async (req, res) => {
 
   const { tripId } = req.params;
   const roleRead = await getMemberRole(sc, tripId, user.id);
-  if (refuseUnlessMember(res, roleRead)) return;
+  if (roleRead.readable && !roleRead.role) { await refuseNonMemberShares(res, sc, tripId, user.id); return; } if (refuseUnlessMember(res, roleRead)) return;
 
   try {
-    const liveShares = await getActiveLiveShares(sc, tripId, user.id);
-    res.status(200).json({ liveShares });
+    const [liveShares, sharingPaused] = await Promise.all([getActiveLiveShares(sc, tripId, user.id), isHiddenInSettings(sc, user.id)]); // about the reader alone: nobody sees their own share while it is true. Null: it could not be checked
+    res.status(200).json({ liveShares, sharingPaused, lateWriteSeconds: LATE_WRITE_SECONDS });
   } catch (err) {
     // An unreadable sessions table is "ask again", not "your request failed":
     // the same disposition crew/map records above, for the same reason.
@@ -575,3 +576,36 @@ router.get("/trips/:tripId/crew/live-shares", async (req, res) => {
 });
 
 export default router;
+
+/** The crew stays closed to somebody who is not a member. Whether their OWN share still runs is added to the refusal, so
+ * that they can stop it (POST live-share/stop). When it could not be read the refusal says that: nobody is told that nothing runs. */
+async function refuseNonMemberShares(res: Response, sc: SupabaseClient, tripId: string, userId: string): Promise<void> {
+  const own = await readOwnShare(sc, tripId, userId);
+  res.status(403).json({ error: "not_member", message: "not_member", lateWriteSeconds: LATE_WRITE_SECONDS, ...(own.ok ? { ownShare: own.share } : { ownShareUnread: true }) });
+}
+
+/**
+ * An app gives up on a change after fifteen seconds, but the request goes on here: for as long as the database keeps it
+ * waiting, or until an idle instance that was frozen wakes up again. So that the app can know when the change cannot be
+ * saved any more, no write is begun later than `WRITE_LIMIT_MS` after the request arrived, and `lateWriteSeconds` names
+ * that limit plus twenty seconds for a write that was begun just before it (ten to connect, eight for the statement).
+ * It is longer than the app waits, so nobody who still waits is turned away. Stopping has no limit.
+ */
+const WRITE_LIMIT_MS = 20_000;
+const LATE_WRITE_SECONDS = WRITE_LIMIT_MS / 1000 + 20;
+/** Counted from the arrival, as the request log has it: what runs before the handler can wait too. */
+function inTime(res: Response): () => boolean {
+  return () => Date.now() - res[startTime] < WRITE_LIMIT_MS;
+}
+
+/** Beside a "try again": this start was surely not made, so the app need not wait for it to arrive. */
+const NOT_STARTED = { reason: "not_started" } as const;
+
+/**
+ * An arrival or a Safe Return that comes without any position has no age of a position either. An app from before "Arrived
+ * only" would write "Offline" under the name for it, which nobody has said.
+ */
+function withoutEmptyPresence<T extends { statusLabel: string; areaLabel: string | null; observedAt: string | null; freshnessClass: unknown }>(card: T): Omit<T, "freshnessClass"> & { freshnessClass?: T["freshnessClass"] } {
+  const bare = (card.statusLabel === "arrived" || card.statusLabel === "safe_return_active") && card.areaLabel === null && card.observedAt === null;
+  return bare ? { ...card, freshnessClass: undefined } : card;
+}

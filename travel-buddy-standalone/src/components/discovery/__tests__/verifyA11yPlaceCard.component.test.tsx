@@ -1,3 +1,4 @@
+import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 /**
  * VERIFICATION LANE V4 — ACCESSIBILITY on the Discovery card's controls.
  *
@@ -152,7 +153,7 @@ import { PlaceCard } from '../PlaceCard.tsx';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
 
 const PLACE: DiscoveryPlace = {
-  id: 'node/1',
+  id: 'db/9c1d2e3f-0000-0000-0000-000000000001', // its bookmark goes to collections, mocked above
   name: 'Sirao Flower Garden',
   category: 'nature',
   type: 'Garden',
@@ -301,6 +302,7 @@ describe('PlaceCard — the two icon buttons that were never swept', () => {
     };
 
     for (const n of pressables) {
+      expectSeparateAction(n);
       const id = String(n.props.testID ?? '(no testID)');
       // A NAME is an explicit label OR the control's own visible text. Either
       // gives a reader something to say; neither is the defect.

@@ -1,5 +1,5 @@
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
-import { requestDeadline } from '../../lib/requestDeadline.ts';
+import { requestDeadline } from '../../lib/requestDeadline.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
 import { supabase } from '../../lib/supabase.ts';
 
 export interface GeneratedDraft { id: string; requestId: string; kind: 'image' | 'video'; model: string; state: string; estimateUsd: number; createdAt: string; expiresAt: string; aiGenerated: true }
@@ -25,7 +25,7 @@ async function call(suffix: string, method: string, body?: unknown, signal?: Abo
     if (!token) throw new Error('Sign in to create a draft.');
     const response = await wait(() => fetch(url, { method, signal: budget.signal, redirect: 'error', credentials: 'omit', cache: 'no-store',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
-    if (response.redirected || response.url && response.url !== url) throw new Error('AI creation connection changed.');
+    if (answeredElsewhere(response, url)) throw new Error('AI creation connection changed.');
     if (!response.ok) throw new Error(response.status === 429 ? 'Your generation allowance has been reached. Try again later.'
       : 'Could not confirm this action. Refresh your drafts before trying again.');
     return await wait(() => response.json());

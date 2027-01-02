@@ -20,7 +20,7 @@ test('draws the named server outline and blocked point, with a complete return i
   await render(<LayoverRoutedMapPanel data={data} currentSnapshotId={SNAP} selectedRecommendationIds={['a']} timezone="UTC" nowMs={NOW} />);
   expect(screen.getByTestId('layover-routed-outline')).toBeTruthy();
   expect(screen.getByTestId('layover-routed-point-BLOCKED-b')).toBeTruthy();
-  expect(screen.getByText(/Polygon interior has not been certified/)).toBeTruthy();
+  expect(screen.getByText(/Nothing is confirmed for what lies between them\. On one side of the airport nothing was measured/)).toBeTruthy();
   expect(screen.getByText(/Allow 32 min/)).toBeTruthy();
   expect(screen.getByText(/Leave by 11:28/)).toBeTruthy();
   expect(screen.getByText(/airport by 12:00/)).toBeTruthy();
@@ -33,9 +33,35 @@ test('a different active snapshot withholds the old geometry and route minutes',
 });
 test('offline expired routes remain readable and explicitly stale; a budget answer never borrows the full area', async () => {
   const { rerender } = await render(<LayoverRoutedMapPanel data={data} selectedRecommendationIds={['a']} timezone="UTC" nowMs={NOW + 600000} offline />);
-  expect(screen.getByText(/STALE/)).toBeTruthy();
+  expect(screen.getByText(/OUT OF DATE/)).toBeTruthy();
   expect(screen.getByText(/Allow 32 min/)).toBeTruthy();
   await rerender(<LayoverRoutedMapPanel data={data} selectedRecommendationIds={['a']} timezone="UTC" nowMs={NOW} budgetActive />);
   expect(screen.queryByTestId('layover-routed-outline')).toBeNull();
-  expect(screen.getByText(/area.*not.*measured.*budget/i)).toBeTruthy();
+  expect(screen.getByText(/area was not measured for the time you chose/i)).toBeTruthy();
+});
+
+describe('the minutes of each leg of the return are called what they are', () => {
+  type Legs = NonNullable<RoutedMapData['cards'][number]['routing']['returnContract']>['route']['conveyances'];
+  const leg = (mode: string, minutes: number): Legs[number] => ({ mode, minutes, interruptibility: 'interruptible', endsAt: null });
+  /** The line of a return that takes 33 min in traffic, made of these legs. */
+  async function routeLine(conveyances: Legs, mode = 'drive'): Promise<string> {
+    const card = data.cards[0]!, contract = card.routing.returnContract!;
+    const routed: RoutedMapData = { ...data, cards: [{ ...card, routing: { ...card.routing, returnContract: { ...contract, route: { ...contract.route, mode, minutes: 33, conservativeMinutes: 50, conveyances } } } }] };
+    await render(<LayoverRoutedMapPanel data={routed} currentSnapshotId={SNAP} selectedRecommendationIds={['a']} timezone="UTC" nowMs={NOW} />);
+    expect(screen.getByText('Allow 50 min for the return (33 min measured).')).toBeTruthy();
+    return [screen.getByText(/then the airport\.$/).props.children].flat(Infinity).join('').replace(/\s/g, ' ');
+  }
+
+  test('a drive says that its minutes are without traffic, and they are not called a forecast', async () => {
+    expect(await routeLine([leg('drive', 19)])).toBe('Route if you leave at 10:00 AM: Drive 19 min without traffic, then the airport.');
+  });
+
+  test('a walk and public transport have no such label', async () => {
+    expect(await routeLine([leg('walk', 5), leg('transit', 21), leg('walk', 7)], 'transit'))
+      .toBe('Route if you leave at 10:00 AM: Walk 5 min, then Public transport 21 min, then Walk 7 min, then the airport.');
+  });
+
+  test('without legs the line gives the whole route, whose minutes do count the traffic: no label', async () => {
+    expect(await routeLine([])).toBe('Route if you leave at 10:00 AM: Drive 33 min, then the airport.');
+  });
 });

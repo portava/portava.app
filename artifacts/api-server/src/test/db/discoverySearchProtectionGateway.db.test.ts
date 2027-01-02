@@ -27,7 +27,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, exec, scalar } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, scalar } from "./localDb.js";
 import { psqlReadClient } from "./discoverySearchPsqlClient.js";
 import {
   DISCOVERY_SEARCH_PROTECTION_FLAG,
@@ -64,6 +64,7 @@ const setFlag = (on: boolean) =>
 
 describe("B04 through the flag (census-discovery §80): 3460, and the pass on the route's and the gateway's entry points", { skip: !HAVE_DB }, () => {
   before(() => {
+    keepFlags(DISCOVERY_SEARCH_PROTECTION_FLAG);
     assert.equal(scalar(`SELECT to_regclass('public.protected_zones')::text`), "protected_zones", "2217 did not replay");
     assert.equal(scalar(`SELECT count(*)::text FROM public.feature_flags WHERE flag = '${DISCOVERY_SEARCH_PROTECTION_FLAG}'`), "1", "3366 did not replay");
   });
@@ -72,8 +73,7 @@ describe("B04 through the flag (census-discovery §80): 3460, and the pass on th
     clearProtectedZoneCache();
     invalidateSearchProtectionFlagCache();
     if (zoneIds.length) exec(`DELETE FROM public.protected_zones WHERE id IN (${zoneIds.map((i) => `'${i}'`).join(", ")});`);
-    // Leave the harness as the chain replay left it: the flag FALSE, 3460's wording.
-    setFlag(false);
+    // Leave 3460's wording, as the chain replay left it.
     exec(readFileSync(M3460, "utf8"));
   });
 

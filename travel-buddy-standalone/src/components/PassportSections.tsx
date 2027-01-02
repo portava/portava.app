@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
-import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { router } from 'expo-router';
 import { ShieldCheck, Lock, ChevronRight } from 'lucide-react-native';
 import type { TrustValue, TravelStats, Plan, Perk, User } from '../types/models.ts';
@@ -87,11 +86,6 @@ export function BuddyPreview({ buddies }: { buddies: User[] }) {
 
 /* Postcards/Posts tab — user's posted content with media, caption, location, date. */
 export function PostcardList({ posts }: { posts: import('../types/models').Post[] }) {
-  // Collect all first-media URLs so signed-URL hydration can be batched in one
-  // hook call — keeps the SEC-02 private-buckets gate working when it's toggled ON.
-  const mediaUrls = posts.map((p) => p.media[0]?.url).filter((u): u is string => !!u);
-  const { resolved } = useHydratedMedia(mediaUrls);
-
   if (posts.length === 0) {
     return (
       <View style={styles.pcEmpty}>
@@ -102,20 +96,16 @@ export function PostcardList({ posts }: { posts: import('../types/models').Post[
   }
   return (
     <View style={{ gap: space.md }}>
-      {posts.map((p) => {
-        const rawUrl = p.media[0]?.url ?? null;
-        const thumbnailUrl = rawUrl ? (resolved[rawUrl] ?? rawUrl) : null;
-        return (
-          <MediaCard
-            key={p.id}
-            id={p.id}
-            thumbnailUrl={thumbnailUrl}
-            mediaType={p.media[0]?.kind ?? null}
-            title={p.title ?? p.caption ?? null}
-            onPress={() => router.push(`/post/${p.id}`)}
-          />
-        );
-      })}
+      {posts.map((p) => (
+        <MediaCard
+          key={p.id}
+          id={p.id}
+          thumbnailUrl={p.media[0]?.url ?? null}
+          mediaType={p.media[0]?.kind ?? null}
+          title={p.title ?? p.caption ?? null}
+          onPress={() => router.push(`/post/${p.id}`)}
+        />
+      ))}
     </View>
   );
 }
@@ -224,9 +214,9 @@ export function PerksRow({ perks }: { perks: Perk[] }) {
     <View style={{ gap: space.sm }}>
       {perks.map((pk) => (
         <View key={pk.id} style={[styles.perk, !pk.unlocked && styles.perkLocked]}>
-          {pk.unlocked ? <Ticket /> : <Lock size={16} color={color.faint} />}
+          {pk.unlocked ? <Ticket /> : <Lock size={16} color={color.mute} />}
           <View style={{ flex: 1 }}>
-            <Text style={[styles.perkTitle, !pk.unlocked && { color: color.faint }]}>{pk.title}</Text>
+            <Text style={[styles.perkTitle, !pk.unlocked && { color: color.mute }]}>{pk.title}</Text>
             <Text style={styles.perkDetail}>{pk.unlocked ? pk.detail : pk.requirement}</Text>
           </View>
           {pk.unlocked ? <Stamp label="ready" tone="signal" /> : <Stamp label="locked" />}
@@ -249,7 +239,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill,
   },
-  trustChipText: { ...t.stamp, fontFamily: 'Courier', color: color.success },
+  trustChipText: { ...t.stamp, fontVariant: ['tabular-nums'], color: color.success },
 
   compactWrap: {
     flexDirection: 'row', alignItems: 'center',
@@ -260,7 +250,7 @@ const styles = StyleSheet.create({
   compactCell: { flex: 1, alignItems: 'center' },
   compactDivider: { width: 1, height: 24, backgroundColor: color.haze },
   compactN: { ...t.heading, color: color.ink },
-  compactL: { ...t.small, color: color.mute, fontFamily: 'Courier', fontSize: 11 },
+  compactL: { ...t.small, color: color.mute, fontVariant: ['tabular-nums'], fontSize: 11 },
 
   trustRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
@@ -298,7 +288,7 @@ const styles = StyleSheet.create({
   },
   statCell: { width: '33.33%', alignItems: 'center', paddingVertical: space.sm },
   statN: { ...t.title, color: color.ink },
-  statL: { ...t.small, color: color.mute, fontFamily: 'Courier' },
+  statL: { ...t.small, color: color.mute, fontVariant: ['tabular-nums'] },
 
   trust: {
     backgroundColor: color.paperRaised, borderRadius: radius.lg,

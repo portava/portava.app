@@ -65,7 +65,7 @@
  *                    shape, so NEW callers use this module instead.
  */
 import type { Request, Response } from "express";
-import { sendError } from "./http.js"; import { readWhole, afterKey } from "./feedReads.js"; // census-telegraph T220: the per-direction whole-list readers below read whole, by key
+import { sendError } from "./http.js"; import { errorText } from "./logger.js"; import { readWhole, afterKey } from "./feedReads.js"; // census-telegraph T220: the per-direction whole-list readers below read whole, by key
 
 /**
  * The result of reading an exclusion table.
@@ -82,10 +82,10 @@ export type ExclusionSet =
 
 /** Construct the unreadable result. Exported so tests and adapters can build one. */
 export function exclusionsUnavailable(reason: unknown): Extract<ExclusionSet, { ok: false }> {
-  const r = reason as { message?: unknown; code?: unknown } | null;
+  // The callers log it: our own words as they are, of an error the code and not its text.
   return {
     ok: false,
-    reason: String(r?.message ?? r?.code ?? reason ?? "exclusion table unreadable"),
+    reason: typeof reason === "string" ? reason : reason == null ? "exclusion table unreadable" : errorText(reason),
   };
 }
 
@@ -105,7 +105,7 @@ export function exclusions(ids: Iterable<string>): ExclusionSet {
 export function isExcluded(set: ExclusionSet, id: string | null | undefined): boolean {
   if (!set.ok) return true;
   if (!id) return false;
-  return set.ids.has(id);
+  return set.ids.has(id) || set.ids.has(id.toLowerCase()); // a request may write an id in capitals
 }
 
 /**
@@ -284,7 +284,7 @@ export async function readGroupBlockExclusions(
   if (memberIds.length === 0) return exclusions([]);
   try {
     const [asBlocker, asBlocked] = await Promise.all([ // census-telegraph §94 (T220d): each side WHOLE, by the primary key (readGroupSideOnce) — one unpaged `.in()` read was cut at db-max-rows with no error and served the prefix
-      readGroupSideOnce(() => sc.from("blocks").select("id, blocker_id, blocked_id", { count: "exact" }).in("blocker_id", memberIds as string[])),
+      readGroupSideOnce(() => blocksWrittenBy(sc, memberIds as string[], { count: "exact" })),
       readGroupSideOnce(() => sc.from("blocks").select("id, blocker_id, blocked_id", { count: "exact" }).in("blocked_id", memberIds as string[])),
     ]);
     const outIds = counterParties(asBlocker, "blocked_id");
@@ -674,7 +674,7 @@ async function readGroupSideOnce(base: () => any): Promise<{ data: unknown[] } |
 // RESTRICTIONS — census-telegraph T220d (2026-10-18)
 // ════════════════════════════════════════════════════════════════════════════
 /**
- * How many people `userId` has restricted (the `user_restrictions` rows they
+ * How many people `userId` has restricted THEMSELVES (the `user_restrictions` rows they
  * wrote, restrictor_id = userId): a HEAD read with `{ count: "exact" }`, so
  * Postgres counts and the row cap does not apply — for the moderation
  * dossier's `restrictCount`, as countMuteRows is for `muteCount`.
@@ -689,11 +689,90 @@ async function readGroupSideOnce(base: () => any): Promise<{ data: unknown[] } |
 export async function countRestrictRows(sc: any, userId: string): Promise<BlockRowCount> {
   if (!sc || !userId) return exclusionsUnavailable("no client or user");
   try {
-    const res = await sc.from("user_restrictions").select("id", { count: "exact", head: true }).eq("restrictor_id", userId);
+    const res = await sc.from("user_restrictions").select("id", { count: "exact", head: true }).eq("restrictor_id", userId) .not("options", "cs", '{"auto_restricted_by_report":true}'); // routes/reports.ts writes one for a serious report: the number would tell its reader that this person reported somebody
     if (res?.error) return exclusionsUnavailable(res.error);
     if (typeof res?.count !== "number" || !Number.isSafeInteger(res.count) || res.count < 0) return exclusionsUnavailable("a user_restrictions count read answered without its count");
     return { ok: true, count: res.count };
   } catch (err) {
     return exclusionsUnavailable(err);
   }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// MANY PAIRS AT ONCE — a page of people, each beside somebody else
+// ════════════════════════════════════════════════════════════════════════════
+
+export type PairBlocks = { readonly ok: true; readonly between: (a: string, b: string) => boolean } | Unreadable;
+
+const pairKey = (a: string, b: string) => [a.toLowerCase(), b.toLowerCase()].sort().join(" ");
+
+/** The pairs in parts that each name at most BLOCK_AMONG_CHUNK ids, because the ids travel in the address of the read. */
+export function partsOfPairs<T>(pairs: readonly T[], idsOf: (pair: T) => readonly [string, string]): T[][] {
+  const parts: T[][] = [];
+  let named = new Set<string>();
+  for (const pair of pairs) {
+    const added = idsOf(pair).filter((id) => !named.has(id));
+    if (parts.length === 0 || named.size + added.length > BLOCK_AMONG_CHUNK) { parts.push([]); named = new Set(idsOf(pair)); }
+    else for (const id of added) named.add(id);
+    parts.at(-1)!.push(pair);
+  }
+  return parts;
+}
+
+/**
+ * Two lists of ids match at most one row for each combination. Only where that can be more rows than PostgREST gives at
+ * once (1,000) must the answer carry its count, to tell whether it was cut.
+ */
+export const countIfMany = (a: readonly string[], b: readonly string[]): { count: "exact" } | undefined => (a.length * b.length > 900 ? { count: "exact" } : undefined);
+export const answerWasCut = (res: { data: unknown[]; count?: unknown }, asked: { count: "exact" } | undefined): boolean => asked !== undefined && res.count !== res.data.length;
+
+/**
+ * Whether a block stands between the two of each of these pairs, in either direction: two reads for up to 75 pairs,
+ * whoever they are, not two for each. A part whose answer was cut is asked again in halves. `between` is only for the
+ * pairs that were asked.
+ *
+ * NEVER REJECTS: a returned error, a thrown read, an answer that is not a row list and a row without its two people are
+ * `ok: false`, for all the pairs.
+ */
+export async function readPairBlocks(sc: any, pairs: ReadonlyArray<readonly [string, string]>): Promise<PairBlocks> {
+  if (pairs.length === 0) return { ok: true, between: () => false };
+  if (!sc) return exclusionsUnavailable("no client");
+  try {
+    const found = await Promise.all(partsOfPairs(pairs, (pair) => pair).map((part) => pairBlocksOnce(sc, part)));
+    const across = new Set<string>();
+    for (const one of found) {
+      if (!Array.isArray(one)) return one;
+      for (const key of one) across.add(key);
+    }
+    return { ok: true, between: (a, b) => across.has(pairKey(a, b)) };
+  } catch (err) {
+    return exclusionsUnavailable(err);
+  }
+}
+
+/** The rows that these people wrote: whole for a group (readGroupBlockExclusions), or narrowed to whom they blocked. */
+function blocksWrittenBy(sc: any, ids: readonly string[], counted: { count: "exact" } | undefined): any {
+  return sc.from("blocks").select("id, blocker_id, blocked_id", counted).in("blocker_id", ids);
+}
+
+async function pairBlocksOnce(sc: any, part: ReadonlyArray<readonly [string, string]>): Promise<string[] | Unreadable> {
+  const [a, b] = [[...new Set(part.map((pair) => pair[0]))], [...new Set(part.map((pair) => pair[1]))]], counted = countIfMany(a, b);
+  const answers = await Promise.all([[a, b], [b, a]].map(([blockers, blocked]) =>
+    blocksWrittenBy(sc, blockers, counted).in("blocked_id", blocked)));
+  const keys: string[] = [];
+  for (const res of answers) {
+    if (res?.error) return exclusionsUnavailable(res.error);
+    if (!Array.isArray(res?.data)) return exclusionsUnavailable(NOT_ROWS);
+    if (answerWasCut(res, counted)) {
+      const half = Math.ceil(part.length / 2);
+      const halves = await Promise.all([pairBlocksOnce(sc, part.slice(0, half)), pairBlocksOnce(sc, part.slice(half))]);
+      return halves.find((one): one is Unreadable => !Array.isArray(one)) ?? (halves as string[][]).flat();
+    }
+    for (const row of res.data as any[]) {
+      const [blocker, blocked] = [idOf(row?.blocker_id), idOf(row?.blocked_id)];
+      if (blocker === null || blocked === null) return exclusionsUnavailable(NO_COUNTERPARTY);
+      keys.push(pairKey(blocker, blocked));
+    }
+  }
+  return keys;
 }

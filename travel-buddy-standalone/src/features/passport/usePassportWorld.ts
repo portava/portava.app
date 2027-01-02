@@ -17,7 +17,7 @@
  *
  * `buildWorld` is a pure function exported for direct unit/component testing.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   getPassportMap,
   type PassportMapPayload,
@@ -210,7 +210,7 @@ export function usePassportWorld(): UsePassportWorldResult {
     if (res.ok) {
       setWorld(buildWorld(res.data));
     } else {
-      setError(res.message ?? 'Could not load your world');
+      setError(errorCopy(res.message, 'Could not load your world'));
       setWorld(null);
     }
     setLoading(false);

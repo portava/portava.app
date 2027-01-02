@@ -80,7 +80,7 @@ test('a hung Map search page resolves to an error line after the budget', async 
   const pending = requestMapSearchPage('kopitiam', {});
   await jest.advanceTimersByTimeAsync(SUGGEST_TIMEOUT_MS);
   const res = await pending;
-  expect(res).toEqual({ ok: false, error: 'Network error — check your connection' });
+  expect(res).toEqual({ ok: false, error: 'Network error. Check your connection.' });
 });
 
 test('CONTROL: a prompt answer is served, and no timer is left behind', async () => {

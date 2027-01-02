@@ -48,7 +48,7 @@ import { Router } from "express";
 import { randomUUID } from "node:crypto";
 
 import { requireUser, requireTripMember, sendError } from "../../lib/http.js";
-import { getServiceClient } from "../../lib/supabase.js"; import { planItemAccessFor } from "./privateAnchorShares.js"; import { canSeePlanItemLocation, planScopeAdmitsViewer, PLAN_ITEM_PRIVACY_COLUMNS, WITHHELD_PLAN_TITLE } from "../../domain/trips/policies/privateAnchorAccess.js"; // verifier L4
+import { getServiceClient } from "../../lib/supabase.js"; import { planItemAccessFor } from "./privateAnchorShares.js"; import { canSeePlanItemLocation, gemsUndecided, planScopeAdmitsViewer, PLAN_ITEM_PRIVACY_COLUMNS, WITHHELD_PLAN_TITLE } from "../../domain/trips/policies/privateAnchorAccess.js"; // verifier L4
 import { logger } from "../../lib/logger.js";
 import { asyncHandler } from "../../lib/asyncHandler.js";
 import { executeTripCommand, type TripCommandType } from "../../domain/trips/commands/tripKernel.js"; import { refuseTripActionIfRestricted, refuseIfRetainedRecordOnly } from "../../lib/tripTrustGate.js"; import { proposalCommandPayload } from "../../domain/trips/contracts/TripProposalContract.js";
@@ -111,7 +111,8 @@ export const CUTOVER_GATED_TYPES: ReadonlySet<string> = new Set([
   "CREATE_TRIP", "UPDATE_TRIP", "CANCEL_TRIP", "COMPLETE_TRIP", "ARCHIVE_TRIP",
   "INVITE_PARTICIPANT", "ADD_PARTICIPANT", "SET_PARTICIPANT_ROLE",
   "REMOVE_PARTICIPANT", "ACCEPT_INVITE", "DECLINE_INVITE", "JOIN_VIA_LINK",
-  "ADMIN_HIDE_TRIP", "SET_TRIP_COVER",
+  // The dedicated handover endpoint binds the successor to their own acceptance.
+  "ORGANIZER_HANDOVER", "LEAVE_TRIP", "ADMIN_HIDE_TRIP", "SET_TRIP_COVER",
 ]);
 
 /** Reason codes that mean "you may not", so they map to 403 rather than 409. */
@@ -205,8 +206,8 @@ router.post("/trips/:tripId/commands", asyncHandler(async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   if (body.correlation_id !== undefined && body.correlation_id !== null && asTripCorrelationId(body.correlation_id) === null) { sendError(res, "invalid_payload", "correlation_id must be a uuid"); return; } const membership = await requireTripMember(sc, tripId, user.id); // census-trips hotfix 2026-10-24: a non-uuid correlation_id is refused at the door
-  if (!membership) { sendError(res, "forbidden", "Not a trip member"); return; } if (type === "CREATE_PROPOSAL" ? await refuseTripActionIfRestricted(res, sc, tripId, user.id, "create_proposal") : !SAFETY_COMMANDS.has(type) && await refuseIfRetainedRecordOnly(res, sc, tripId, user.id)) return; // census-trips §84 / TRV2-08; §85 (R5): a retained-record-only member changes nothing but a safety path
-
+  if (!membership) { sendError(res, "forbidden", "Not a trip member"); return; } if (type === "CREATE_PROPOSAL" ? await refuseTripActionIfRestricted(res, sc, tripId, user.id, "create_proposal") : !SAFETY_COMMANDS.has(type) && await refuseIfRetainedRecordOnly(res, sc, tripId, user.id)) return; if (type === "ACCEPT_PROPOSAL" && await refuseStaleVenue(res, sc, tripId, payload)) return; // census-trips §84 / TRV2-08; §85 (R5): a retained-record-only member changes nothing but a safety path
+  if (await refusePlanItemCommand(res, sc, { tripId, userId: user.id, type, payload })) return; const transport = await openTransportDoor(res, sc, { tripId, userId: user.id, tripRole: membership.role, type, payload }); if (!transport) return; // a leg or stage of another trip, and a flight that is not this person's to change, are refused before anything is issued
   const result = await executeTripCommand(sc, {
     commandId: randomUUID(),
     tripId,
@@ -227,7 +228,7 @@ router.post("/trips/:tripId/commands", asyncHandler(async (req, res) => {
       version: result.version,
       eventId: result.eventId,
       sequence: result.sequence,
-      result: result.result,
+      result: await planResultForViewer(sc, tripId, user.id, type, await closeTransportDoor(sc, transport, { tripId, userId: user.id, type, idempotencyKey, result })), // the caller's layovers on a changed flight follow it; and nobody is shown a row they may not see because they changed it
       contractVersion: result.contractVersion,
     });
     return;
@@ -332,11 +333,11 @@ router.get("/trips/:tripId/snapshots/:version", asyncHandler(async (req, res) =>
     const eq = (vData as Record<string, unknown>).equal;
     verified = typeof eq === "boolean" ? eq : null;
   }
-
+  const snapshot = await snapshotForViewer(sc, tripId, user.id, (row as { snapshot_json: unknown }).snapshot_json ?? null); if (snapshot === undefined) { res.status(503).json({ ok: false, error: "degraded_unavailable", reason: "SNAPSHOT_READ_FAILED" }); return; }
   res.json({
     tripId,
     aggregateVersion: (row as { aggregate_version: number }).aggregate_version,
-    snapshot: await snapshotForViewer(sc, tripId, user.id, (row as { snapshot_json: unknown }).snapshot_json), // verifier L4: owner-only at the API too
+    snapshot, // verifier L4: owner-only at the API too
     engineVersions: (row as { engine_versions_json: unknown }).engine_versions_json,
     createdAt: (row as { created_at: string }).created_at,
     // Three states, not two: true, false, and "the check could not run".
@@ -361,12 +362,12 @@ async function snapshotForViewer(sc: any, tripId: string, viewerId: string, snap
   if (ids.length === 0) return snapshot;
   const access = await planItemAccessFor(sc, tripId, viewerId);
   const { data, error } = await sc.from("trip_plan_items").select("id, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).in("id", ids);
-  const byId = new Map(((error ? [] : data) ?? []).map((r: Record<string, unknown>) => [String(r.id), r]));
+  if (gemsUndecided(access, error ? null : data)) return undefined; const byId = new Map(((error ? [] : data) ?? []).map((r: Record<string, unknown>) => [String(r.id), r]));
   const out: Record<string, unknown> = {};
   for (const [id, plan] of Object.entries(plans as Record<string, unknown>)) {
     const item = byId.get(id) as Record<string, unknown> | undefined;
     const visible = !!item && canSeePlanItemLocation(access, item); if (item ? !planScopeAdmitsViewer(access, item) : (plan as { creator_id?: unknown } | null)?.creator_id !== viewerId) continue; // §96 (OD-1012-PRIV-5): a plan its scope keeps from the viewer — or whose row could not be read — leaves the snapshot, slot included
-    out[id] = visible || !plan || typeof plan !== "object" ? plan : { ...(plan as Record<string, unknown>), title: WITHHELD_PLAN_TITLE };
+    out[id] = visible || !plan || typeof plan !== "object" ? plan : { ...(plan as Record<string, unknown>), title: WITHHELD_PLAN_TITLE, ...((plan as { plan_scope?: unknown }).plan_scope ? { plan_scope: "all_crew" } : {}) }; // 2770's default: only a layover's row is written "solo", so the scope would say what the title withholds
   }
   return { ...(snapshot as Record<string, unknown>), plans: out };
 }
@@ -376,3 +377,40 @@ export default router;
 /** census-trips §85 (R5): never refused for a retained-record-only member, nor on an unreadable membership read. */
 const SAFETY_COMMANDS: ReadonlySet<string> = new Set(["DECLARE_DISRUPTION", "RESOLVE_DISRUPTION", "CREATE_MEETING_CHECKPOINT", "CLOSE_MEETING_CHECKPOINT", "SET_MEETING_ARRIVAL"]);
 import { asTripCorrelationId } from "../../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+
+import type { Response } from "express";
+import { checkProposedVenue } from "../../domain/trips/services/ReviewedVenueHours.js";
+
+/** Accepting a replan writes its venue into the plan, so the venue's reviewed hours are read again first (the same rule the opportunity accept route follows). */
+async function refuseStaleVenue(res: Response, sc: any, tripId: string, payload: unknown): Promise<boolean> {
+  const id = (payload as Record<string, unknown> | undefined)?.proposal_id;
+  if (typeof id !== "string" || !UUID_RE.test(id)) return false; // the kernel names a malformed command
+  const check = await checkProposedVenue(sc, tripId, id, Date.now());
+  if (check.ok) return false;
+  if (check.unread) res.status(503).json({ ok: false, error: "degraded_unavailable", reason: "TRIP_PROPOSAL_VENUE_UNREAD", detail: check.detail });
+  else res.status(409).json({ ok: false, error: "conflict", reason: "TRIP_PROPOSAL_VENUE_CHANGED", detail: check.detail });
+  return true;
+}
+import { closeTransportDoor, openTransportDoor } from "./flightSegmentRoute.js"; // the typed flight routes' rules, asked at this door too
+import { planPatchAnswer } from "./planItemAudience.js"; import { refusePlanItemCommand } from "./planItemCommands.js";
+
+/**
+ * START_PLAN and SKIP_PLAN answer with the stored row, whoever's plan it is. The trip's owner, who finishes a "Private
+ * plan" that somebody left behind, was told its title, its place and what it was made from. They get what the timeline shows
+ * them, by the rule of PATCH /trips/:id/plan/items/:itemId (planPatchAnswer), and the neutral scope beside the neutral
+ * title. The command has committed: a row that cannot be judged is answered by its id and new status alone.
+ */
+async function planResultForViewer(sc: any, tripId: string, viewerId: string, type: string, result: unknown): Promise<unknown> {
+  if ((type !== "START_PLAN" && type !== "SKIP_PLAN") || !result || typeof result !== "object") return result;
+  const row = result as Record<string, unknown>;
+  try {
+    const answer = await planPatchAnswer(sc, row, {
+      isAuthor: row.creator_id === viewerId, itemId: String(row.id), tripId, withheld: false, audienceWritten: null, loadAccess: () => planItemAccessFor(sc, tripId, viewerId),
+    });
+    if (answer.kind === "body") return answer.body;
+    return answer.row.location_withheld === true && answer.row.plan_scope ? { ...answer.row, plan_scope: "all_crew" } : answer.row;
+  } catch (err) {
+    log.warn({ err, tripId, type }, "a changed plan could not be judged for the person who changed it — only its id and status are answered");
+    return { id: row.id, status: row.status };
+  }
+}

@@ -26,23 +26,14 @@
  * show an honest "not enough signal yet" default rather than a fabricated value.
  */
 import React, { useEffect, useState, useCallback } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
-  StyleSheet,
-} from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  ArrowLeft,
-  Sparkles,
-  Info,
-  Fingerprint,
-} from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon, dot } from '../../theme/tokens.ts';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
+import { Fingerprint, RotateCcw, TriangleAlert } from 'lucide-react-native';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { choice, DANGER } from '../../components/ui/formKit.tsx';
+import { PassportEmpty } from '../../components/passport/PassportEmpty.tsx';
+import { PassportSecurityPattern } from '../../components/passport/PassportSecurityPattern.tsx';
+import { BOOK_PAD, BookPage, BookSection, BookWaiting } from './book.tsx';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import {
   useTravelIdentity,
@@ -58,7 +49,7 @@ import {
   type TravelDnaPrefInput,
   type TravelDnaPref,
   type ApiResult,
-} from '../../services/passportProjection.ts';
+} from '../../services/passportProjection.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Canonical TABLE 20 axes ──────────────────────────────────────────────────
 // The full spec axis set, in canonical order. Server readings are overlaid by
@@ -118,10 +109,12 @@ function StateControl({
   itemKey,
   state,
   onChange,
+  onInk = false,
 }: {
   itemKey: string;
   state: TravelDnaState;
   onChange: (next: TravelDnaState) => void;
+  onInk?: boolean;
 }) {
   return (
     <View style={s.control} accessibilityLabel={`Visibility control for ${itemKey}`}>
@@ -130,13 +123,13 @@ function StateControl({
         return (
           <Pressable
             key={opt.value}
-            style={[s.controlBtn, active && s.controlBtnActive]}
+            style={({ pressed }) => [choice.chip, s.choice, onInk && s.choiceOnInk, active && (onInk ? s.choiceOnInkOn : choice.on), pressed && choice.pressed]}
             onPress={() => onChange(opt.value)}
             accessibilityRole="button"
-            accessibilityState={{ selected: active }}
+            accessibilityState={{ selected: active }} aria-pressed={active}
             accessibilityLabel={`${opt.label}${active ? ', selected' : ''}`}
           >
-            <Text style={[s.controlBtnText, active && s.controlBtnTextActive]}>
+            <Text style={[choice.text, active !== onInk && choice.textOn]}>
               {opt.label}
             </Text>
           </Pressable>
@@ -146,33 +139,29 @@ function StateControl({
   );
 }
 
-/** A short banner describing the current visibility state (paired with control). */
-function StateNote({ state }: { state: TravelDnaState }) {
-  if (state === 'hidden') {
-    return <Text style={s.stateNoteHidden}>Hidden from your Passport</Text>;
-  }
-  if (state === 'not_me') {
-    return <Text style={s.stateNoteNotMe}>Marked &ldquo;Not me&rdquo; — won&apos;t be inferred again</Text>;
-  }
-  return null;
+/** What the chosen state means, beside the control that sets it. */
+function StateNote({ state, onInk }: { state: TravelDnaState; onInk?: boolean }) {
+  if (state === 'shown') return null;
+  return (
+    <Text style={[s.stateNote, onInk && s.onInk]}>
+      {state === 'hidden' ? 'Hidden from your Passport' : <>Marked &ldquo;Not me&rdquo;. It won&apos;t be inferred again</>}
+    </Text>
+  );
 }
 
 // ── Explainability block ─────────────────────────────────────────────────────
 
-function Evidence({ evidence }: { evidence: string[] }) {
+function Evidence({ evidence, onInk }: { evidence: string[]; onInk?: boolean }) {
   return (
     <View style={s.evidence}>
-      <View style={s.evidenceHead}>
-        <Info size={icon.s14} color={color.faint} />
-        <Text style={s.evidenceLabel}>Why we inferred this</Text>
-      </View>
+      <Text style={[s.evidenceLabel, onInk && s.onInk]}>Why we inferred this</Text>
       {evidence.length > 0 ? (
         evidence.map((e, i) => (
-          <Text key={i} style={s.evidenceItem}>• {e}</Text>
+          <Text key={i} style={[s.evidenceItem, onInk && s.quietOnInk]}>• {e}</Text>
         ))
       ) : (
-        <Text style={s.evidenceItem}>
-          Not enough signal yet — add details to your profile to refine this.
+        <Text style={[s.evidenceItem, onInk && s.quietOnInk]}>
+          Not enough signal yet. Add details to your profile to refine this.
         </Text>
       )}
     </View>
@@ -185,20 +174,21 @@ function SpectrumBar({ position, poles }: { position: number | null; poles: { lo
   const pct = position == null ? 50 : Math.max(0, Math.min(1, position)) * 100;
   return (
     <View style={s.spectrum}>
-      <View style={s.spectrumLabels}>
-        <Text style={s.spectrumPole}>{poles.low}</Text>
-        <Text style={s.spectrumPole}>{poles.high}</Text>
+      <View style={s.track} accessible accessibilityLabel={`${poles.low} to ${poles.high}`} accessibilityValue={spokenValue(position != null && `${Math.round(pct)}% of the way to ${poles.high}`)}>
+        {/* Hollow in the middle while nothing is known: a full mark there would say "balanced" was measured. */}
+        <View style={[s.mark, position == null && s.markUnknown, { left: `${pct}%` }]} />
       </View>
-      <View style={s.spectrumTrack} accessibilityLabel={`${poles.low} to ${poles.high}`}>
-        <View style={[s.spectrumDot, { left: `${pct}%` }]} />
+      <View style={s.poles}>
+        <Text style={s.pole}>{poles.low}</Text>
+        <Text style={[s.pole, s.poleEnd]}>{poles.high}</Text>
       </View>
     </View>
   );
 }
 
-// ── Trait card (Travel DNA badge) ────────────────────────────────────────────
+// ── Trait (Travel DNA) ───────────────────────────────────────────────────────
 
-function TraitCard({
+function Trait({
   trait,
   state,
   onChange,
@@ -212,30 +202,26 @@ function TraitCard({
 }) {
   const dimmed = editable && state !== 'shown';
   return (
-    <View style={[s.card, dimmed && s.cardDimmed]}>
-      <View style={s.traitHead}>
-        <View style={s.traitBadge}>
-          <Sparkles size={icon.s16} color={color.warn} />
-        </View>
-        <View style={s.traitTitleWrap}>
-          <Text style={s.traitLabel}>{trait.label}</Text>
-          <Text style={s.traitDesc}>{trait.description}</Text>
-        </View>
+    <View style={s.trait}>
+      <PassportSecurityPattern color="#3C3C43" size={380} />
+      <View style={dimmed && s.dimmed}>
+        <Text style={s.traitName}>{trait.label}</Text>
+        <Text style={s.traitWords}>{trait.description}</Text>
+        <Evidence evidence={trait.evidence} onInk />
       </View>
-      <Evidence evidence={trait.evidence} />
       {editable ? (
         <>
-          <StateNote state={state} />
-          <StateControl itemKey={trait.key} state={state} onChange={onChange} />
+          <StateNote state={state} onInk />
+          <StateControl itemKey={trait.key} state={state} onChange={onChange} onInk />
         </>
       ) : null}
     </View>
   );
 }
 
-// ── Dimension card (TABLE 20 axis) ───────────────────────────────────────────
+// ── Dimension (TABLE 20 axis) ────────────────────────────────────────────────
 
-function DimensionCard({
+function Dimension({
   dim,
   state,
   onChange,
@@ -249,13 +235,13 @@ function DimensionCard({
 }) {
   const dimmed = editable && state !== 'shown';
   return (
-    <View style={[s.card, dimmed && s.cardDimmed]}>
-      <View style={s.dimHead}>
-        <Text style={s.dimLabel}>{dim.label}</Text>
-        <Text style={s.dimValue} numberOfLines={2}>{dim.value}</Text>
+    <View style={s.dim}>
+      <View style={dimmed && s.dimmed}>
+        <Text style={s.dimName}>{dim.label}</Text>
+        <Text style={s.dimValue}>{dim.value}</Text>
+        {dim.poles ? <SpectrumBar position={dim.position} poles={dim.poles} /> : null}
+        <Evidence evidence={dim.evidence} />
       </View>
-      {dim.poles ? <SpectrumBar position={dim.position} poles={dim.poles} /> : null}
-      <Evidence evidence={dim.evidence} />
       {editable ? (
         <>
           <StateNote state={state} />
@@ -268,24 +254,10 @@ function DimensionCard({
 
 // ── State views ──────────────────────────────────────────────────────────────
 
-function LoadingView() {
-  return (
-    <View style={s.center}>
-      <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Reading your travel DNA…</Text>
-    </View>
-  );
-}
-
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <View style={s.center}>
-      <Fingerprint size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load your travel identity</Text>
-      <Text style={s.centerText}>{message}</Text>
-      <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
-      </Pressable>
+    <View style={s.state}>
+      <PassportEmpty icon={TriangleAlert} title="Couldn't load your travel identity" body={message} action={{ label: 'Tap to retry', onPress: onRetry, icon: RotateCcw }} />
     </View>
   );
 }
@@ -319,7 +291,6 @@ export default function TravelIdentityScreen({
   identityOverride,
   persistTravelDna,
 }: TravelIdentityScreenProps = {}) {
-  const insets = useSafeAreaInsets();
   const hook: UseTravelIdentityResult = useTravelIdentity(targetUserId);
   const persist = persistTravelDna ?? putTravelDna;
   // Owner's own view (no target) is editable; a viewer projection is read-only.
@@ -391,7 +362,7 @@ export default function TravelIdentityScreen({
             const reverted = { ...statesRef.current, [scopedKey]: prev };
             statesRef.current = reverted;
             setStates(reverted);
-            setSaveError('Couldn’t save that change — tap again to retry.');
+            setSaveError('Couldn’t save that change. Tap again to retry.');
           }
         })
         .catch(() => {
@@ -399,7 +370,7 @@ export default function TravelIdentityScreen({
           const reverted = { ...statesRef.current, [scopedKey]: prev };
           statesRef.current = reverted;
           setStates(reverted);
-          setSaveError('Couldn’t save that change — tap again to retry.');
+          setSaveError('Couldn’t save that change. Tap again to retry.');
         });
     },
     [persist],
@@ -409,273 +380,104 @@ export default function TravelIdentityScreen({
   const traits = identity?.traits ?? [];
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
-          <ArrowLeft size={icon.s20} color={color.ink} />
-        </Pressable>
-        <View style={s.titleRow}>
-          <Fingerprint size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>Travel Identity</Text>
+    <BookPage
+      name="Travel Identity" lead={isOwner ? 'How you' : 'How they'} accent="travel"
+      note={isOwner ? 'Your inferred Travel DNA. Explainable and yours to control.' : 'Inferred Travel DNA. Explainable, and theirs to control.'}
+      onBack={() => returnToPreviousScreen('/(tabs)/passport')}
+      // In sight wherever on the page the change was made: the control has jumped back, and this is why.
+      foot={saveError ? <Text style={s.wrong} accessibilityLiveRegion="polite">{saveError}</Text> : null}
+    >
+      {loading ? (
+        <BookWaiting label="Reading your travel DNA" tall={260} />
+      ) : error ? (
+        <ErrorView message={error} onRetry={hook.reload} />
+      ) : !identity ? (
+        <View style={s.state}>
+          <PassportEmpty
+            icon={Fingerprint} scene="trail" title="No travel identity yet"
+            body="As you travel, earn stamps and set your profile, Rumazi infers your travel style here. Always with the reason why, and always yours to show, hide or mark “Not me”."
+          />
         </View>
-        <View style={s.backBtn} />
-      </View>
+      ) : (
+        <>
+          {/* Control explainer */}
+          <Text style={s.explainer}>
+            {editable
+              ? 'These readings are inferred, never certain. Every one shows why it was inferred, and you can Show, Hide or mark it “Not me”.'
+              : isOwner
+                ? 'These readings are inferred, never certain. Each one shows why. Choosing which are shown isn’t available yet.'
+                : 'These readings are inferred, never certain. Each one shows why. This traveler controls which are shown.'}
+          </Text>
 
-      <ScrollView
-        style={s.scroll}
-        contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={s.subtitle}>Your inferred Travel DNA — explainable and yours to control</Text>
-
-        {loading ? (
-          <LoadingView />
-        ) : error ? (
-          <ErrorView message={error} onRetry={hook.reload} />
-        ) : !identity ? (
-          <View style={s.center}>
-            <Fingerprint size={icon.s26} color={color.faint} />
-            <Text style={s.centerTitle}>No travel identity yet</Text>
-            <Text style={s.centerText}>
-              As you travel, earn stamps and set your profile, Portava infers your
-              travel style here — always with the reason why, and always yours to
-              show, hide or mark &ldquo;Not me&rdquo;.
-            </Text>
-          </View>
-        ) : (
-          <>
-            {/* Control explainer */}
-            <View style={s.explainer}>
-              <Sparkles size={icon.s14} color={color.warn} />
-              <Text style={s.explainerText}>
-                {editable
-                  ? 'These readings are inferred, never certain. Every one shows why it was inferred, and you can Show, Hide or mark it “Not me”.'
-                  : isOwner
-                    ? 'These readings are inferred, never certain — each one shows why. Choosing which are shown isn’t available yet.'
-                    : 'These readings are inferred, never certain — each one shows why. This traveler controls which are shown.'}
-              </Text>
-            </View>
-
-            {saveError ? (
-              <Text style={s.saveError} accessibilityLiveRegion="polite">
-                {saveError}
-              </Text>
-            ) : null}
-
-            {/* Travel DNA traits */}
-            {traits.length > 0 ? (
-              <View style={s.group}>
-                <Text style={s.groupTitle}>Travel DNA</Text>
-                {traits.map((tr) => (
-                  <TraitCard
-                    key={tr.key}
-                    trait={tr}
-                    state={states[`trait:${tr.key}`] ?? tr.state}
-                    onChange={(next) => applyState(`trait:${tr.key}`, next)}
-                    editable={editable}
-                  />
-                ))}
-              </View>
-            ) : null}
-
-            {/* Travel-style dimensions (TABLE 20) */}
-            <View style={s.group}>
-              <Text style={s.groupTitle}>Travel style</Text>
-              {dimensions.map((d) => (
-                <DimensionCard
-                  key={d.key}
-                  dim={d}
-                  state={states[`dim:${d.key}`] ?? d.state}
-                  onChange={(next) => applyState(`dim:${d.key}`, next)}
+          {/* Travel DNA traits */}
+          {traits.length > 0 ? (
+            <View style={s.traits}>
+              <Text accessibilityRole="header" style={s.group}>Travel DNA</Text>
+              {traits.map((tr) => (
+                <Trait
+                  key={tr.key}
+                  trait={tr}
+                  state={states[`trait:${tr.key}`] ?? tr.state}
+                  onChange={(next) => applyState(`trait:${tr.key}`, next)}
                   editable={editable}
                 />
               ))}
             </View>
-          </>
-        )}
-      </ScrollView>
-    </View>
+          ) : null}
+
+          {/* Travel-style dimensions (TABLE 20) */}
+          <BookSection title="Travel style">
+            {dimensions.map((d) => (
+              <Dimension
+                key={d.key}
+                dim={d}
+                state={states[`dim:${d.key}`] ?? d.state}
+                onChange={(next) => applyState(`dim:${d.key}`, next)}
+                editable={editable}
+              />
+            ))}
+          </BookSection>
+        </>
+      )}
+    </BookPage>
   );
 }
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
+const MARK = 28;
+
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-  },
-  title: { ...t.title, fontSize: 17, color: color.ink },
-  subtitle: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    paddingVertical: space.xs,
-    paddingHorizontal: space.lg,
-  },
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: space.sm },
+  state: { paddingTop: 22 },
+  onInk: { color: brand.paper },
+  quietOnInk: { color: '#D4D4DA' },
+  dimmed: { opacity: 0.55 },
+  explainer: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary, paddingHorizontal: BOOK_PAD, paddingTop: 22 },
+  wrong: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: DANGER, paddingBottom: 4 },
 
-  explainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.xs,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    padding: space.md,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(200,133,26,0.08)',
-  },
-  explainerText: { ...t.small, color: color.mute, fontSize: 12, flexShrink: 1 },
-  saveError: {
-    ...t.small,
-    color: color.signal,
-    textAlign: 'center',
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    fontSize: 12,
-  },
+  traits: { marginTop: 30, gap: 12 },
+  group: { ...voice.section, color: brand.ink, paddingHorizontal: BOOK_PAD },
+  trait: { marginHorizontal: 12, borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink, padding: 22 },
+  traitName: { ...displayText(42), color: brand.accent },
+  traitWords: { fontSize: 17, lineHeight: 24, fontWeight: '500', letterSpacing: -0.3, color: brand.paper, marginTop: 6 },
 
-  group: { marginTop: space.lg, paddingHorizontal: space.lg, gap: space.md },
-  groupTitle: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 16,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
+  dim: { paddingVertical: 18 },
+  dimName: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.secondary },
+  dimValue: { ...voice.section, fontSize: 32, lineHeight: 36, fontWeight: '900', color: brand.ink },
+  spectrum: { marginTop: 18, marginBottom: 4 },
+  track: { height: 12, borderRadius: 6, backgroundColor: '#E6E7EB', marginHorizontal: MARK / 2 },
+  mark: { position: 'absolute', top: 6 - MARK / 2, width: MARK, height: MARK, marginLeft: -MARK / 2, borderRadius: MARK / 2, backgroundColor: brand.orange, borderWidth: 4, borderColor: brand.paper, shadowColor: brand.ink, shadowOpacity: 0.22, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
+  markUnknown: { backgroundColor: brand.paper, borderColor: '#A9A9B1' },
+  poles: { flexDirection: 'row', justifyContent: 'space-between', gap: 14, marginTop: 13 },
+  pole: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
+  poleEnd: { textAlign: 'right' },
 
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.sm,
-  },
-  cardDimmed: { opacity: 0.6 },
-
-  // Trait
-  traitHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  traitBadge: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(200,133,26,0.12)',
-  },
-  traitTitleWrap: { flex: 1, gap: 2 },
-  traitLabel: { ...t.heading, color: color.ink, fontSize: 16 },
-  traitDesc: { ...t.small, color: color.mute },
-
-  // Dimension
-  dimHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.sm,
-  },
-  dimLabel: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  dimValue: { ...t.body, color: color.deep, fontSize: 14, flexShrink: 1, textAlign: 'right' },
-
-  // Spectrum
-  spectrum: { gap: space.xs },
-  spectrumLabels: { flexDirection: 'row', justifyContent: 'space-between' },
-  spectrumPole: { ...t.small, color: color.faint, fontSize: 11 },
-  spectrumTrack: {
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-    justifyContent: 'center',
-  },
-  spectrumDot: {
-    position: 'absolute',
-    width: dot.s12,
-    height: dot.s12,
-    borderRadius: dot.s12 / 2,
-    marginLeft: -(dot.s12 / 2),
-    backgroundColor: color.deep,
-  },
-
-  // Evidence
-  evidence: {
-    gap: 2,
-    paddingTop: space.xs,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-  },
-  evidenceHead: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  evidenceLabel: {
-    ...t.small,
-    color: color.faint,
-    fontSize: 11,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-    fontFamily: 'Courier',
-  },
-  evidenceItem: { ...t.small, color: color.mute, fontSize: 12 },
-
-  // State note
-  stateNoteHidden: { ...t.small, color: color.mute, fontSize: 12, fontStyle: 'italic' },
-  stateNoteNotMe: { ...t.small, color: color.signalDim, fontSize: 12, fontStyle: 'italic' },
-
-  // Control
-  control: {
-    flexDirection: 'row',
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.pill,
-    overflow: 'hidden',
-    alignSelf: 'flex-start',
-  },
-  controlBtn: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    backgroundColor: color.paper,
-  },
-  controlBtnActive: { backgroundColor: color.deep },
-  controlBtnText: { ...t.small, color: color.mute, fontSize: 12, fontWeight: '700' },
-  controlBtnTextActive: { color: color.paper },
-
-  // States
-  center: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: space.xxxl,
-    paddingHorizontal: space.xl,
-    gap: space.sm,
-  },
-  centerTitle: { ...t.bodyStrong, color: color.ink, marginTop: space.xs },
-  centerText: { ...t.small, color: color.mute, textAlign: 'center' },
-  retryBtn: {
-    marginTop: space.md,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  retryText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
+  evidence: { marginTop: 14, gap: 3 },
+  evidenceLabel: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  evidenceItem: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  stateNote: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, marginTop: 14 },
+  control: { ...choice.row, marginTop: 14 },
+  choice: { minWidth: 76 },
+  choiceOnInk: { backgroundColor: brand.inkLine },
+  choiceOnInkOn: { backgroundColor: brand.paper },
 });

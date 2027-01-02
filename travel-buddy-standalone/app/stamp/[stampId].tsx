@@ -6,51 +6,41 @@
  * with owner controls. The back button returns to the previous screen
  * (typically /(tabs)/passport).
  */
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ScrollView, Switch, ActivityIndicator,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
+} from 'react-native'; import { SavingSwitch } from '../../src/components/ui/SavingSwitch.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Link } from 'lucide-react-native';
+import { Check, Link, RotateCcw, Route, Stamp as StampMark } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import * as Clipboard from 'expo-clipboard';
-import { StampArtwork } from '../../src/components/StampArtwork';
+import { AudienceMark, audience, StampFront, StampRevoked, StampTicket, switchLook, useStampSize } from '../../src/components/stamps/StampPage.tsx';
+import { StampPersonalizer } from '../../src/components/stamps/StampPersonalizer.tsx';
 import { StampShareCard } from '../../src/components/StampShareCard';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { useStampSettings } from '../../src/hooks/useStampSettings.ts';
 import { useStampShare } from '../../src/hooks/useStampShare';
 import {
   getStampById,
-  updateStampVisibility,
-  toggleDisplayOnPassport,
 } from '../../src/services/stamps';
 import type { PassportStampNew, NewStampVisibility } from '../../src/services/stamps';
 import { stampToLegacy, makeStampShareLinks } from '../../src/services/stampShareUtils';
-import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
+import { brand, TILT, voice } from '../../src/theme/brand.ts';
+import { BookBar, bookBarHeight, BookFoot, useRaisedBar } from '../../src/features/passport/book.tsx';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
+import { PassportEmpty } from '../../src/components/passport/PassportEmpty.tsx';
+import { SettingsButton } from '../../src/components/settings/SettingsUI.tsx';
 import { StampAdmireBlock } from '../../src/components/stamps/StampAdmireBlock';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
-import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { clearPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts'; import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
+import { BOTTOM_BREATHING_ROOM } from '../../src/hooks/useBottomInset.ts';
 
-const RARITY_COLORS: Record<string, string> = {
-  common:    '#6B7280',
-  uncommon:  '#16A34A',
-  rare:      '#2563EB',
-  epic:      '#7C3AED',
-  legendary: '#D97706',
-};
-
-const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
-  manual:      'Manually awarded',
-  event:       'Attended an event',
-  rent_buddy:  'Rent a Buddy activity',
-};
+import { normalizeRarity } from '../../src/lib/stampRarity.ts';
+import { deriveStampVerification, stampEarnedLabel } from '../../src/services/passportStampMappers.ts';
+import { journeysHref } from '../../src/features/passport/passportNav.ts';
 
 const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
   { value: 'public',       label: 'Public' },
@@ -59,24 +49,26 @@ const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
 ];
 
 function StampDetailContent({
-  stamp,
-  isOwner,
-  onStampUpdated,
+  stamp, isOwner, onStampUpdated, onBack,
 }: {
   stamp: PassportStampNew;
   isOwner: boolean;
   onStampUpdated: (updated: PassportStampNew) => void;
+  onBack: () => void;
 }) {
-  const [visUpdating, setVisUpdating] = useState(false);
-  const [displayUpdating, setDisplayUpdating] = useState(false);
+  const { pending, change, locked, notice, retry } = useStampSettings(stamp, isOwner, onStampUpdated);
   const [copied, setCopied] = useState(false);
-  const navBarScrollHandler = useNavBarScrollHandler();
-  const { cardRef, share, sharing } = useStampShare(stamp, null);
+  const insets = useSafeAreaInsets();
+  const { raised, onScroll } = useRaisedBar(useNavBarScrollHandler());
+  const size = useStampSize();
+  const { cardRef, share, sharing, onArtworkPending, onArtworkSettled } = useStampShare(stamp, null);
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
 
   const legacy = stampToLegacy(stamp);
-  const rarity = stamp.definition?.rarity;
-  const rarityColor = rarity ? (RARITY_COLORS[rarity] ?? RARITY_COLORS.common) : null;
+  const rarity = stamp.definition?.rarity ? normalizeRarity(stamp.definition.rarity) : null;
+
+  /** Only what everybody may see has something to hand on. */
+  const canShare = !locked && stamp.visibility === 'public' && !stamp.isRevoked;
 
   const copyLink = useCallback(async () => {
     const { webUrl } = makeStampShareLinks(stamp, null);
@@ -85,75 +77,33 @@ function StampDetailContent({
     setTimeout(() => setCopied(false), 2000);
   }, [stamp]);
 
-  async function handleVisChange(vis: NewStampVisibility) {
-    setVisUpdating(true);
-    const res = await updateStampVisibility(stamp.id, vis);
-    setVisUpdating(false);
-    if (res.ok) onStampUpdated({ ...stamp, visibility: vis });
-  }
-
-  async function handleDisplayToggle(val: boolean) {
-    setDisplayUpdating(true);
-    const res = await toggleDisplayOnPassport(stamp.id, val);
-    setDisplayUpdating(false);
-    if (res.ok) onStampUpdated({ ...stamp, displayOnPassport: val });
-  }
-
   return (
     <>
-      <ScrollView
+      <FormScrollView automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.body}
         bounces={false}
-        onScroll={navBarScrollHandler}
+        onScroll={onScroll}
         scrollEventThrottle={16}
       >
-        <View style={styles.artworkWrap}>
-          <StampArtwork stamp={legacy} size={120} />
-        </View>
+        <StampFront
+          top={bookBarHeight(insets.top)}
+          name={stamp.titleOverride ?? stamp.definition?.name ?? legacy.label}
+          rarity={rarity}
+          story={stamp.definition?.description}
+          foot={
+            <StampTicket style={styles.ticket} city={stamp.city} country={stamp.country} earnedAt={stamp.earnedAt} how={stampEarnedLabel(stamp)}
+              verification={deriveStampVerification(stamp.sourceType, stamp.verificationLevel)} />
+          }
+        >
+          <StampPersonalizer isOwner={isOwner} neighborhood={stamp.neighborhood} stamp={legacy} size={size} rotate={TILT} />
+        </StampFront>
 
-        <Text style={styles.name} numberOfLines={3}>
-          {stamp.titleOverride ?? stamp.definition?.name ?? legacy.label}
-        </Text>
-
-        {rarity && rarityColor && (
-          <View style={[styles.rarityBadge, { backgroundColor: rarityColor + '25' }]}>
-            <Text style={[styles.rarityText, { color: rarityColor }]}>
-              {rarity.toUpperCase()}
-            </Text>
-          </View>
+        <View style={styles.page}>
+        {isOwner && !stamp.isRevoked && stamp.tripId && (
+          <SettingsButton tone="ink" icon={Route} label="View Journey" onPress={() => router.push(journeysHref(null, stamp.tripId) as never)} />
         )}
-
-        {stamp.definition?.description ? (
-          <Text style={styles.desc}>{stamp.definition.description}</Text>
-        ) : null}
-
-        <View style={styles.divider} />
-
-        {(stamp.city || stamp.country) && (
-          <View style={styles.row}>
-            <Text style={styles.rowKey}>Location</Text>
-            <Text style={styles.rowVal}>
-              {[stamp.city, stamp.country].filter(Boolean).join(', ')}
-            </Text>
-          </View>
-        )}
-
-        <View style={styles.row}>
-          <Text style={styles.rowKey}>How earned</Text>
-          <Text style={styles.rowVal}>
-            {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
-          </Text>
-        </View>
-
-        <View style={styles.row}>
-          <Text style={styles.rowKey}>Earned</Text>
-          <Text style={styles.rowVal}>
-            {new Date(stamp.earnedAt).toLocaleDateString(undefined, {
-              year: 'numeric', month: 'long', day: 'numeric',
-            })}
-          </Text>
-        </View>
 
         {/* Admire block — hidden when stamp_admire_enabled flag is off */}
         {isFlagEnabled('stamp_admire_enabled') && (
@@ -161,91 +111,92 @@ function StampDetailContent({
         )}
 
         {stamp.isRevoked && (
-          <View style={styles.revokedBanner}>
-            <Text style={styles.revokedText}>This stamp has been revoked.</Text>
-          </View>
+          <StampRevoked />
         )}
 
         {isOwner && !stamp.isRevoked && (
           <>
-            <View style={styles.divider} />
-
-            <Text style={styles.sectionLabel}>Visibility</Text>
-            <View style={styles.visRow}>
+            <Text accessibilityRole="header" style={styles.sectionLabel}>Visibility</Text>
+            <View style={audience.row}>
               {VISIBILITY_OPTIONS.map((opt) => (
                 <Pressable
                   key={opt.value}
-                  style={[
-                    styles.visBtn,
-                    stamp.visibility === opt.value && styles.visBtnActive,
-                    visUpdating && styles.visBtnDisabled,
+                  style={({ pressed }) => [
+                    audience.button,
+                    stamp.visibility === opt.value && audience.on,
+                    locked && audience.off,
+                    pressed && audience.pressed,
                   ]}
-                  onPress={() => handleVisChange(opt.value)}
-                  disabled={visUpdating}
+                  accessibilityRole="button"
+                  accessibilityLabel={opt.label}
+                  accessibilityState={{ selected: stamp.visibility === opt.value, busy: !!pending }} aria-pressed={stamp.visibility === opt.value}
+                  onPress={() => change({key:'visibility',value:opt.value})}
+                  disabled={locked}
                 >
-                  {visUpdating && stamp.visibility === opt.value ? (
-                    <ActivityIndicator size="small" color={color.signal} />
-                  ) : (
-                    <Text style={[styles.visBtnText, stamp.visibility === opt.value && styles.visBtnTextActive]}>
-                      {opt.label}
-                    </Text>
-                  )}
+                  <AudienceMark value={opt.value} label={opt.label} on={stamp.visibility === opt.value} pending={pending?.key === 'visibility' && pending.value === opt.value} />
                 </Pressable>
               ))}
             </View>
 
             <View style={styles.toggleRow}>
-              <View style={{ flex: 1 }}>
+              <View style={styles.toggleWords}>
                 <Text style={styles.toggleLabel}>Show on Passport</Text>
                 <Text style={styles.toggleSub}>Display this stamp on your public profile</Text>
               </View>
-              {displayUpdating ? (
-                <ActivityIndicator size="small" color={color.signal} />
-              ) : (
-                <Switch
-                  value={stamp.displayOnPassport}
-                  onValueChange={handleDisplayToggle}
-                  trackColor={{ false: color.haze, true: color.signal }}
-                  thumbColor="#fff"
-                />
+              {pending?.key === 'displayOnPassport' && (
+                <ActivityIndicator size="small" color={brand.ink} />
               )}
+              <SavingSwitch
+                accessibilityLabel="Show on Passport"
+                busy={pending?.key === 'displayOnPassport'}
+                value={stamp.displayOnPassport}
+                disabled={locked}
+                onValueChange={value => change({key:'displayOnPassport',value})}
+                {...switchLook}
+              />
             </View>
           </>
         )}
 
-        {stamp.visibility === 'public' && !stamp.isRevoked && (
-          <View style={styles.shareRow}>
-            <Pressable
-              style={[styles.shareBtn, sharing && styles.shareBtnDisabled, { flex: 1 }]}
-              onPress={share}
-              disabled={sharing}
-            >
-              {sharing ? (
-                <ActivityIndicator size="small" color={color.ink} />
-              ) : (
-                <PortavaShareIcon size={16} color={color.ink} />
-              )}
-              <Text style={styles.shareBtnText}>
-                {sharing ? 'Sharing…' : 'Share'}
-              </Text>
-            </Pressable>
+        {notice && <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text>}
+        {retry && <SettingsButton icon={RotateCcw} label="Check settings again" onPress={retry} />}
+        </View>
+        <View style={{ height: BOTTOM_BREATHING_ROOM + (canShare ? 0 : insets.bottom) }} />
+      </FormScrollView>
+      {canShare && (
+        <BookFoot>
+        <View style={styles.shareRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={sharing ? 'Sharing…' : 'Share'} accessibilityState={{ busy: sharing }}
+            style={({ pressed }) => [styles.shareBtn, styles.shareMain, sharing && styles.shareBtnDisabled, pressed && styles.pressed]}
+            onPress={share}
+            disabled={sharing}
+          >
+            {sharing ? (
+              <ActivityIndicator size="small" color={brand.ink} />
+            ) : (
+              <PortavaShareIcon size={19} color={brand.ink} />
+            )}
+            <Text style={styles.shareBtnText}>
+              {sharing ? 'Sharing…' : 'Share'}
+            </Text>
+          </Pressable>
 
-            <Pressable
-              style={[styles.shareBtn, copied && styles.shareBtnCopied, { flex: 1 }]}
-              onPress={copyLink}
-            >
-              <Link size={16} color={copied ? '#16A34A' : color.ink} />
-              <Text style={[styles.shareBtnText, copied && styles.shareBtnTextCopied]}>
-                {copied ? 'Copied!' : 'Copy link'}
-              </Text>
-            </Pressable>
-          </View>
-        )}
-        <NavBarFiller />
-      </ScrollView>
+          <Pressable accessibilityRole="button"
+            style={({ pressed }) => [styles.shareBtn, pressed && styles.pressed]}
+            onPress={copyLink}
+          >
+            {copied ? <Check size={19} color={brand.ink} strokeWidth={2.6} /> : <Link size={19} color={brand.ink} strokeWidth={2.3} />}
+            <Text style={styles.shareBtnText}>
+              {copied ? 'Copied!' : 'Copy link'}
+            </Text>
+          </Pressable>
+        </View>
+        </BookFoot>
+      )}
+      <BookBar name="Stamp" onBack={onBack} backLabel="Back" raised={raised} />
 
       <View ref={cardRef} style={styles.offscreen} collapsable={false}>
-        <StampShareCard stamp={legacy} visibility="public" />
+        <StampShareCard key={stamp.id} isOwner={isOwner} stamp={legacy} visibility={stamp.visibility === 'public' && !stamp.isRevoked ? 'public' : 'private'} onArtworkPending={onArtworkPending} onArtworkSettled={onArtworkSettled} />
       </View>
     </>
   );
@@ -253,209 +204,115 @@ function StampDetailContent({
 
 export default function StampDeepLinkScreen() {
   const { stampId } = useLocalSearchParams<{ stampId: string }>();
-  const insets = useSafeAreaInsets();
+  const scope = usePrivateSurfaceKey();
+  return <StampDocument key={JSON.stringify([scope, stampId])} stampId={stampId} />;
+}
 
+function StampDocument({ stampId }: { stampId: string }) {
+  const [owner] = useState(captureMessagingOwnerRequest);
   const [stamp, setStamp] = useState<PassportStampNew | null>(null);
   const [isOwner, setIsOwner] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); const [signedOut, setSignedOut] = useState(false);
+  const sequence = useRef(0);
+  const active = useRef(false);
+  React.useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; sequence.current++; };
+  }, []);
 
   const load = useCallback(async () => {
-    if (!stampId) { setError('No stamp ID provided'); setLoading(false); return; }
-    setLoading(true);
-    setError(null);
-    const res = await getStampById(stampId);
+    const ticket = ++sequence.current;
+    setStamp(null);
+    setIsOwner(false);
+    setError(null); setSignedOut(!!stampId && !owner?.isCurrent());
+    if (!stampId || !owner?.isCurrent()) {
+      setError(!stampId ? 'No stamp ID provided' : 'Sign in to view this stamp.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true); clearPostAuthRedirect(); // signed in and on the stamp: any sign-in detour is finished
+    const current = () => active.current && ticket === sequence.current && owner.isCurrent();
+    const result = await getStampById(stampId, {owner, isCurrent: current});
+    if (!current()) return;
     setLoading(false);
-    if (!res.ok) { setError(res.message); return; }
-    setStamp(res.data.stamp);
-    setIsOwner(res.data.isOwner);
-  }, [stampId]);
+    if (!result.ok) { setError(result.message); return; }
+    const { stamp: verified, isOwner: mine } = result.data;
+    setStamp(verified);
+    setIsOwner(mine);
+  }, [stampId, owner]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   function goBack() {
-    router.replace('/(tabs)/passport' as any);
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/passport' as any);
   }
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={goBack} hitSlop={8}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Stamp</Text>
-        <View style={styles.backBtn} />
-      </View>
-
+    <View style={[styles.screen, !(stamp && !loading) && styles.dark]}>
+      <FrontStatusBar style="light" />
       {loading && (
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={color.signal} />
+          {/* The place of the stamp, while it is on its way. */}
+          <View style={styles.waiting}><ActivityIndicator size="large" color={brand.accent} accessible accessibilityLabel="Loading stamp" /></View>
         </View>
       )}
 
       {!loading && error && (
         <View style={styles.centered}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable style={styles.retryBtn} onPress={load}>
-            <Text style={styles.retryBtnText}>Try again</Text>
-          </Pressable>
-          <Pressable style={[styles.retryBtn, { marginTop: space.sm, backgroundColor: color.haze }]} onPress={goBack}>
-            <Text style={[styles.retryBtnText, { color: color.mute }]}>Go back</Text>
-          </Pressable>
+          <PassportEmpty icon={StampMark} title={signedOut ? 'Sign in to see it' : 'This stamp did not open'} body={error} />
+          <View style={styles.ways}>
+            <SettingsButton tone="main" label={signedOut ? 'Sign in' : 'Try again'} onPress={() => (signedOut ? signInForStamp(stampId) : load())} />
+            <SettingsButton tone="paper" label="Go back" onPress={goBack} />
+          </View>
         </View>
       )}
 
-      {!loading && stamp && (
+      {!loading && stamp ? (
         <StampDetailContent
           stamp={stamp}
           isOwner={isOwner}
           onStampUpdated={setStamp}
+          onBack={goBack}
         />
-      )}
+      ) : <BookBar name="Stamp" onBack={goBack} backLabel="Back" raised={false} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.paper,
+  screen: { flex: 1, backgroundColor: brand.paper },
+  dark: { backgroundColor: brand.ink },
+  centered: { flex: 1, justifyContent: 'center', width: '100%', maxWidth: 560, alignSelf: 'center' },
+  waiting: {
+    width: 220, height: 220, alignSelf: 'center', borderRadius: 30, borderWidth: 2, borderStyle: 'dashed', borderColor: '#5A5A63',
+    alignItems: 'center', justifyContent: 'center', transform: [{ rotate: `${TILT}deg` }],
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  backBtn: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontWeight: '700',
-    fontSize: 17,
-  },
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: space.xl,
-    gap: space.md,
-  },
-  errorText: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal,
-  },
-  retryBtnText: {
-    ...t.bodyStrong,
-    color: '#fff',
-  },
-  body: {
-    padding: space.xl,
-    paddingTop: space.lg,
-    gap: space.sm,
-    alignItems: 'center',
-  },
-  artworkWrap: { marginBottom: space.xs },
-  name: {
-    ...t.title,
-    color: color.ink,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  rarityBadge: {
-    alignSelf: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  rarityText: { ...t.small, fontWeight: '700', letterSpacing: 0.5 },
-  desc: { ...t.body, color: color.mute, textAlign: 'center', fontStyle: 'italic', marginTop: 4 },
-  divider: { width: '100%', height: 1, backgroundColor: color.haze, marginVertical: space.sm },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    width: '100%',
-  },
-  rowKey: { ...t.small, color: color.mute, fontWeight: '600', flex: 1 },
-  rowVal: { ...t.small, color: color.ink, fontWeight: '500', flex: 2, textAlign: 'right' },
-  revokedBanner: {
-    width: '100%',
-    backgroundColor: '#FEE2E2',
-    borderRadius: radius.md,
-    padding: space.sm,
-    alignItems: 'center',
-  },
-  revokedText: { ...t.small, color: '#DC2626', fontWeight: '600' },
-  sectionLabel: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    alignSelf: 'flex-start',
-    marginTop: space.xs,
-  },
-  visRow: { flexDirection: 'row', gap: space.sm, width: '100%' },
-  visBtn: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-    minHeight: 40,
-  },
-  visBtnActive: { borderColor: color.signal, backgroundColor: '#FFF0F3' },
-  visBtnDisabled: { opacity: 0.5 },
-  visBtnText: { ...t.small, color: color.mute, fontWeight: '600', fontSize: 12 },
-  visBtnTextActive: { color: color.signal },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    width: '100%',
-    paddingVertical: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    marginTop: space.xs,
-  },
-  toggleLabel: { ...t.bodyStrong, color: color.ink },
-  toggleSub: { ...t.small, color: color.mute, marginTop: 2 },
-  shareRow: { flexDirection: 'row', gap: space.sm, width: '100%', marginTop: space.sm },
+  ways: { gap: 10, paddingHorizontal: 38 },
+  body: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+  ticket: { marginTop: 28 },
+  page: { paddingHorizontal: 20, paddingTop: 24, gap: 14 },
+  sectionLabel: { ...voice.section, color: brand.ink, marginTop: 18 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, marginTop: 4 },
+  toggleWords: { flex: 1 },
+  toggleLabel: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  toggleSub: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, marginTop: 2 },
+  notice: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  shareRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   shareBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.md,
-    paddingHorizontal: space.xl,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-    marginTop: space.sm,
+    flexGrow: 1, flexBasis: 138, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
+    borderRadius: 28, backgroundColor: brand.soft, paddingHorizontal: 20, paddingVertical: 14,
   },
-  shareBtnDisabled:   { opacity: 0.6 },
-  shareBtnCopied:     { borderColor: '#16A34A', backgroundColor: '#F0FDF4' },
-  shareBtnText:       { ...t.bodyStrong, color: color.ink },
-  shareBtnTextCopied: { color: '#16A34A' },
-  offscreen:          { position: 'absolute', left: -2000, top: 0 },
+  shareMain: { backgroundColor: brand.orange },
+  shareBtnDisabled: { opacity: 0.6 },
+  shareBtnText: { ...voice.button, color: brand.ink },
+  pressed: { opacity: 0.86, transform: [{ scale: 0.975 }] },
+  offscreen: { position: 'absolute', left: -2000, top: 0 },
 });
+
+/** Signing in returns to this stamp instead of the start tab. */
+function signInForStamp(stampId: string) {
+  setPostAuthRedirect(`/stamp/${encodeURIComponent(stampId)}`);
+  router.replace('/(auth)/sign-in' as Parameters<typeof router.replace>[0]);
+}

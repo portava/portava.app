@@ -122,9 +122,9 @@ export function _clearPlaceIdBridgeCache(): void {
   _bridgeCache.clear();
 }
 
-function csv(values: Iterable<string>): string {
-  return [...values].join(",");
-}
+// Keep the ID lists in the value position of each PostgREST predicate.
+// The schema scan reads each pushed predicate and checks its column before
+// joining the alternatives. The source keys are already materialized arrays.
 
 /**
  * Resolve a page of Discovery-served ids to the canonical `discovery_places.id`s
@@ -191,11 +191,11 @@ export async function resolvePlaceIdBridge(
     try {
       const orParts: string[] = [];
       if (dbUuids.length > 0) {
-        orParts.push(`id.in.(${csv(dbUuids)})`);
-        orParts.push(`canonical_location_id.in.(${csv(dbUuids)})`);
+        orParts.push(`id.in.(${dbUuids.join(",")})`);
+        orParts.push(`canonical_location_id.in.(${dbUuids.join(",")})`);
       }
       if (osmKeys.length > 0) {
-        orParts.push(`osm_id.in.(${csv(osmKeys)})`);
+        orParts.push(`osm_id.in.(${osmKeys.join(",")})`);
       }
       const { data, error } = await sc
         .from("discovery_places")
@@ -418,4 +418,18 @@ export async function resolveMemoryPlaceRef<Row = Record<string, unknown>>(
     if (rows.length === 1) return { state: "one", row: rows[0]!, via: "canonical_location_id" };
   }
   return { state: "none", named };
+}
+
+/**
+ * Limits a `discovery_places` query to the one row that a client's place id
+ * names: `db/<uuid>` and a bare uuid by `id`, every other id by `osm_id`, which
+ * is unique (0086). Asking `id` for `node/123` is a database error (22P02), not
+ * "no row". The `db/` id of a canonical place (`places.id`) names no row here:
+ * several rows can share its canonical location, so none of them is "the" one.
+ */
+export function wherePlaceIs(query: any, placeId: string): any {
+  const served = parseServedPlaceId(placeId);
+  if (served.kind === "db") return query.eq("id", served.uuid);
+  if (UUID_RE.test(placeId)) return query.eq("id", placeId);
+  return query.eq("osm_id", served.kind === "osm" ? served.osmKey : placeId);
 }

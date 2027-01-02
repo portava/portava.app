@@ -83,7 +83,7 @@ function world(state: string, visibility: string, log: Row[] = []): Seed {
     feature_flags: [{ flag: "push_notifications_enabled", enabled: true }],
     events: [{ id: EVENT, host_id: HOST, title: "Kept event", state, visibility, featured: false, city: "Manila", starts_at: at(15), created_at: at(15), updated_at: at(15) }],
     event_activity_log: log,
-    appeals: [{ id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, state: "under_review", reason: "The hide was a mistake, please restore it.", evidence_url: null, resolution_note: null, moderator_id: null, created_at: at(50), updated_at: at(50) }],
+    appeals: [{ id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, state: "under_review", reason: "The hide was a mistake, please restore it.", evidence_url: null, resolution_note: null, moderator_id: null, created_at: at(200), updated_at: at(200) }],
   };
 }
 /** A moderator hid the event, then its HOST cancelled it (a host's cancel writes no moderation row). */
@@ -95,7 +95,7 @@ const moderatorHidAndCancelled = () => world("cancelled", "invite_only", [hide(1
 
 const ev = (s: Seed) => s.events!.find((e) => e.id === EVENT)!;
 const install = (s: Seed, o: Parameters<typeof installModerationDouble>[1] = {}) => installModerationDouble(s, { tokens: TOKENS, ...o });
-const appeal = { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN };
+const appeal = { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN, created_at: "2026-10-07T00:00:00.000Z" };
 const lastActivity = (s: Seed) => s.event_activity_log!.at(-1)!;
 const meta = (r: Row | undefined) => (r?.metadata ?? {}) as Record<string, unknown>;
 /** The hold, from the event's activity rows NEWEST FIRST (seeded rows sort below every inserted one). */

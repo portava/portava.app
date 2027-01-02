@@ -489,6 +489,17 @@ describe("POST /stories/:id/repost", () => {
     );
   });
 
+  // The hourly sweep into the archive and the yearly clean-up both pass over a
+  // story that leads to a Highlight. Posted again with that link, it was up for
+  // its day and then in no list at all, and nothing ever cleaned it up.
+  it("a story that was saved as a Highlight is an ordinary story again", async () => {
+    store.rows = [{ ...archived(), state: "saved", saved_to_highlight_id: "h-1" }];
+    const res = await post(`/api/stories/${STORY}/repost`);
+    assert.equal(res.status, 200);
+    assert.deepEqual([store.rows[0].state, store.rows[0].saved_to_highlight_id], ["active", null]);
+    assert.ok(Date.parse(res.body.retention.purgeAt) > Date.now() + 364 * DAY, "and its archive has an end, which is told");
+  });
+
   it("refuses to repost a deleted story, so recovery cannot be skipped", async () => {
     // Reposting a deleted story would re-publish it in one step, bypassing the
     // recovery flow and its window entirely.
@@ -572,10 +583,12 @@ describe("POST /stories/:id/recover", () => {
     assert.deepEqual(store.updates, []);
   });
 
-  it("refuses to recover a story that was never deleted", async () => {
+  it("refuses to recover a story that is posted; one that is in the archive is there already, as after the first tap", async () => {
+    store.rows = [{ ...deletedStory(5), state: "active", deleted_at: null }];
+    assert.equal((await post(`/api/stories/${STORY}/recover`)).status, 400);
     store.rows = [{ ...deletedStory(5), state: "expired", deleted_at: null }];
-    const res = await post(`/api/stories/${STORY}/recover`);
-    assert.equal(res.status, 400);
+    const again = await post(`/api/stories/${STORY}/recover`);
+    assert.deepEqual([again.status, again.body.id, again.body.state], [200, STORY, "expired"]);
     assert.deepEqual(store.updates, []);
   });
 

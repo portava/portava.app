@@ -7,13 +7,14 @@
  */
 import React, { useState } from 'react';
 import {
-  Modal, View, Text, Pressable, FlatList, StyleSheet,
-} from 'react-native';
+  View, Text, Pressable, FlatList, StyleSheet,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SheetEnd, SheetHandle, SheetHeader, sheetLook, SheetMessage } from '../ui/SheetParts.tsx';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
-import { X } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { ChevronRight, Sparkles } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts';
+import { avatar } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import type { StampAdmirer } from '../../services/stampAdmire.ts';
 import {
@@ -46,7 +47,7 @@ function AdmirerRow({ item, onClose }: RowProps) {
   }
 
   return (
-    <Pressable style={s.row} onPress={handlePress} android_ripple={{ color: color.haze }}>
+    <Pressable accessibilityRole="button" style={({ pressed }) => [s.row, pressed && s.pressed]} onPress={handlePress} android_ripple={{ color: brand.line }}>
       <Avatar uri={item.avatarUrl} name={primary.replace(/^@/, '')} size={AVATAR_SIZE} />
 
       <View style={s.info}>
@@ -56,13 +57,12 @@ function AdmirerRow({ item, onClose }: RowProps) {
         </View>
         {secondary ? <Text style={s.handle} numberOfLines={1}>{secondary}</Text> : null}
       </View>
+      {item.username ? <ChevronRight size={20} color={brand.secondary} strokeWidth={2.2} /> : null}
     </Pressable>
   );
 }
 
 export function StampAdmirersSheet({ visible, admirers, onClose }: Props) {
-  const insets = useSafeAreaInsets();
-
   return (
     <Modal
       visible={visible}
@@ -71,81 +71,40 @@ export function StampAdmirersSheet({ visible, admirers, onClose }: Props) {
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
-      <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, space.xl) }]}>
-        {/* Grab bar */}
-        <View style={s.grabBar} />
-
-        {/* Header */}
-        <View style={s.header}>
-          <Text style={s.title}>Admirers</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
-            <X size={20} color={color.ink} />
-          </Pressable>
-        </View>
+      <View style={s.room}>
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
+      <View style={[sheetLook.page, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title="Admirers" onClose={onClose} closeLabel="Close stamp admirers" />
 
         {admirers.length === 0 ? (
-          <View style={s.empty}>
-            <Text style={s.emptyText}>No admirers yet</Text>
-          </View>
+          <SheetMessage icon={Sparkles} title="No admirers yet" />
         ) : (
           <FlatList
             data={admirers}
             keyExtractor={(item) => item.userId}
             renderItem={({ item }) => <AdmirerRow item={item} onClose={onClose} />}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: space.md }}
+            style={s.list}
           />
         )}
+        <SheetEnd />
+      </View>
       </View>
     </Modal>
   );
 }
 
-const AVATAR_SIZE = 44;
+const AVATAR_SIZE = avatar.s52;
 
 const s = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(17,17,15,0.45)',
-  },
-  sheet: {
-    backgroundColor: color.paperRaised ?? color.paper,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    maxHeight: '72%',
-    paddingTop: space.sm,
-  },
-  nameRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 3 },
-  grabBar: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    marginBottom: space.sm,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.xl,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
-  closeBtn: { padding: 4 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm + 2,
-  },
-  info: { flex: 1, gap: 2 },
-  name: { ...t.bodyStrong, color: color.ink },
-  handle: { ...t.small, color: color.mute },
-  empty: { padding: space.xl, alignItems: 'center' },
-  emptyText: { ...t.body, color: color.mute },
+  room: { flex: 1, justifyContent: 'flex-end' },
+  sheet: { maxHeight: '76%' },
+  list: { flexGrow: 0, flexShrink: 1 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 72, paddingHorizontal: 20, paddingVertical: 10 },
+  info: { flex: 1, gap: 1 },
+  name: { flexShrink: 1, fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  handle: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  pressed: { opacity: 0.86, transform: [{ scale: 0.985 }] },
 });

@@ -58,11 +58,12 @@
  * reached only through a parameter no call site binds is not seen at all.
  */
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import ts from "typescript";
 import {
   API_ROOT, SRC, NO_ENV, scanSelectEmbeds, productionSources, resolveStrings, initializerIn, unwrap,
-  functionNamed, returnExpressions, helperCallBindings, propName, type Env, type EmbedScan,
+  functionNamed, lexicalInitializer, returnExpressions, helperCallBindings, propName, type Binding, type Env, type EmbedScan, type FnLike,
 } from "./selectEmbedScan.js";
 import { resolveSelectEmbeds, type ResolvedEmbed } from "./migrationForeignKeys.js";
 import { splitStatements, stripSqlComments, parseCreateTableColumns } from "../../scripts/lib/canonicalSchema.js";
@@ -169,11 +170,14 @@ export function selectListColumns(table: string, list: string): Array<{ table: s
 }
 
 const SENTINEL = "\u0000";
+/** A sentinel right behind a word or a closed bracket: no value stands there by itself, so it may be another condition. */
+const GLUED = /[A-Za-z0-9_)]\u0000/;
 
 /**
  * The column names a PostgREST logic-tree filter (`.or("a.eq.1,and(b.is.null,c.gt.2)")`)
  * names, from a string whose VALUES may be the sentinel (a dynamic `${…}`).
- * `null` entries mark a condition whose column itself is dynamic.
+ * `null` entries mark a condition whose column itself is dynamic, or one with a
+ * dynamic part glued to its end (`a.eq.b${more}`), which may name further columns.
  */
 export function logicTreeColumns(expr: string): Array<string | null> {
   const out: Array<string | null> = [];
@@ -181,6 +185,7 @@ export function logicTreeColumns(expr: string): Array<string | null> {
     const item = raw.replace(/^not\./, "");
     const group = /^(and|or)\((.*)\)$/s.exec(item);
     if (group) { out.push(...logicTreeColumns(group[2]!)); continue; }
+    if (GLUED.test(item)) { out.push(null); if (/^(?:and|or)\(/.test(item)) continue; }
     const dot = item.indexOf(".");
     const col = dot >= 0 ? item.slice(0, dot) : item;
     if (col.includes(SENTINEL) || dot < 0) { out.push(null); continue; }
@@ -514,7 +519,7 @@ export function scanSchemaReferences(root: string = SRC, embedScan: EmbedScan = 
 
     if (method === "or") {
       const arg = args[0]!;
-      const strings = resolveStrings(arg, sf, usePos, 0, env) ?? skeleton(arg, sf, usePos, env);
+      const strings = filterTexts(arg, sf, usePos, env);
       if (!strings) { if (hop([arg])) return; report({ ...site, kind: "filter", method, reason: "or() filter not statically resolvable", text: text(arg) }); return; }
       let dynamic = false;
       for (const t of tables) for (const s of strings) for (const raw of logicTreeColumns(s)) {
@@ -560,53 +565,153 @@ export function scanSchemaReferences(root: string = SRC, embedScan: EmbedScan = 
   return result;
 }
 
+/** How many functions and constants one filter text is followed through, and how many spellings of it are kept. */
+const MAX_SKELETON_DEPTH = 12;
+const MAX_SKELETONS = 64;
+
 /**
- * A template whose substitutions are VALUES (`user_a.eq.${id}`): its static
- * text with each unresolvable substitution replaced by the sentinel, so the
- * column names can still be read. Null for anything that is not a template.
+ * Every text a filter can be: the static ones, else the skeletons. Two calls go to
+ * the skeleton at once, because `resolveStrings` would answer for something else:
+ * an array that grew after its literal, and a parameter named like a helper.
  */
-function skeleton(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: Env): string[] | null {
+function filterTexts(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: Env, depth = 0): string[] | null {
+  if (depth > MAX_SKELETON_DEPTH) return null;
   const e = unwrap(expr);
+  const held = ts.isIdentifier(e) && usePos <= sf.end ? lexicalInitializer(sf, e.text, usePos) : null;
+  if (held && held !== "opaque") return filterTexts(held, sf, held.getStart(sf), env, depth + 1);
+  const array = ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "join" ? unwrap(e.expression.expression) : null;
+  const grown = !!array && ts.isIdentifier(array) && usePos <= sf.end && lexicalInitializer(sf, array.text, usePos) !== null;
+  const shadowed = ts.isCallExpression(e) && ts.isIdentifier(e.expression) && usePos <= sf.end && lexicalInitializer(sf, e.expression.text, usePos) === "opaque";
+  return (grown || shadowed ? null : resolveStrings(e, sf, usePos, 0, env)) ?? skeleton(e, sf, usePos, env, depth);
+}
+
+/**
+ * A filter text whose VALUES are dynamic (`user_a.eq.${id}`): its static text
+ * with each unresolvable substitution replaced by the sentinel, so the column
+ * names can still be read. One entry per spelling: a ternary gives both sides.
+ *
+ * A shared filter is followed to where it is written: a call to a function
+ * declared under `src/` gives the text of every `return`, its parameters bound to
+ * the call's arguments (`return null` is no filter and is left out). An array
+ * built with `push` and joined with "," gives all its parts as one text, also the
+ * parts under an `if`, because only the names matter here.
+ *
+ * Null for anything else. A part that could not be followed becomes a sentinel,
+ * and `logicTreeColumns` reports it wherever it is not plainly a value.
+ */
+function skeleton(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: Env, depth = 0): string[] | null {
+  if (depth > MAX_SKELETON_DEPTH) return null;
+  const e = unwrap(expr);
+  const read = (x: ts.Expression) => filterTexts(x, sf, usePos, env, depth + 1);
+  const cross = (a: string[], b: string[]) => (a.length * b.length > MAX_SKELETONS ? null : a.flatMap((x) => b.map((y) => x + y)));
+  /** The texts every `return` of a function can give. */
+  const returned = (fn: FnLike, at: ts.SourceFile, bindings: Env): string[] | null => {
+    const out: string[] = [];
+    for (const r of returnExpressions(fn)) {
+      if (r && unwrap(r).kind === ts.SyntaxKind.NullKeyword) continue;
+      const pos = r ? r.getStart(at) : 0;
+      const v = r ? filterTexts(r, at, pos, bindings, depth + 1) : null;
+      if (!v) return null;
+      out.push(...v);
+    }
+    return out.length > 0 && out.length <= MAX_SKELETONS ? out : null;
+  };
   if (ts.isTemplateExpression(e)) {
-    let acc = [e.head.text];
+    let acc: string[] | null = [e.head.text];
     for (const span of e.templateSpans) {
-      const v = resolveStrings(span.expression, sf, usePos, 0, env);
-      const parts = v && v.length <= 8 ? v : [SENTINEL];
-      acc = acc.flatMap((a) => parts.map((p) => a + p + span.literal.text));
-      if (acc.length > 64) return null;
+      const v = read(span.expression);
+      acc = cross(acc, (v && v.length <= 8 ? v : [SENTINEL]).map((p) => p + span.literal.text));
+      if (!acc) return null;
     }
     return acc;
   }
+  if (ts.isConditionalExpression(e)) {
+    const a = read(e.whenTrue);
+    const b = read(e.whenFalse);
+    return a && b && a.length + b.length <= MAX_SKELETONS ? [...a, ...b] : null;
+  }
   if (ts.isIdentifier(e)) {
-    const bound = env.get(e.text);
-    if (bound) return skeleton(bound.expr, bound.sf, bound.usePos, bound.env);
+    const local = usePos <= sf.end ? lexicalInitializer(sf, e.text, usePos) : null;
+    const bound = local === null || local === "opaque" ? env.get(e.text) : undefined;
+    if (bound) return skeleton(bound.expr, bound.sf, bound.usePos, bound.env, depth + 1);
     const hit = initializerIn(sf, e.text, usePos);
-    return hit && hit.sf === sf ? skeleton(hit.init, sf, hit.init.getStart(sf), NO_ENV) : null;
+    // A constant of this function may name the function's own parameters; an imported one cannot.
+    return hit ? skeleton(hit.init, hit.sf, hit.init.getStart(hit.sf), hit.sf === sf ? env : NO_ENV, depth + 1) : null;
   }
   if (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     // `and(a.eq.${x},b.eq.${y}),` + `and(a.eq.${y},b.eq.${x})`
-    const side = (x: ts.Expression) => resolveStrings(x, sf, usePos, 0, env) ?? skeleton(x, sf, usePos, env);
-    const a = side(e.left);
-    const b = side(e.right);
-    if (!a || !b || a.length * b.length > 64) return null;
-    return a.flatMap((x) => b.map((y) => x + y));
+    const a = read(e.left);
+    const b = read(e.right);
+    return a && b ? cross(a, b) : null;
   }
-  if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "join") {
+  if (!ts.isCallExpression(e)) return null;
+  if (ts.isIdentifier(e.expression)) {
+    // gemVisibleFilter(viewerId): a function of ours that writes the filter
+    if (usePos <= sf.end && lexicalInitializer(sf, e.expression.text, usePos) === "opaque") return null;
+    const named = functionNamed(sf, e.expression.text);
+    const init = named ? null : initializerIn(sf, e.expression.text, usePos); // an exported `const f = (…) => …`
+    const body = init ? unwrap(init.init) : null;
+    const fn = named ?? (init && body && (ts.isArrowFunction(body) || ts.isFunctionExpression(body)) ? { sf: init.sf, decl: body } : null);
+    if (!fn) return null;
+    const bindings = new Map<string, Binding>();
+    fn.decl.parameters.forEach((p, i) => {
+      const arg = e.arguments[i];
+      if (ts.isIdentifier(p.name) && arg) bindings.set(p.name.text, { expr: arg, sf, usePos, env });
+    });
+    return returned(fn.decl, fn.sf, bindings);
+  }
+  if (ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "join") {
     // [`a.eq.${x}`, `b.eq.${x}`].join(",")
-    const recv = unwrap(e.expression.expression);
-    if (!ts.isArrayLiteralExpression(recv)) return null;
     const sep = e.arguments[0] ? resolveStrings(e.arguments[0], sf, usePos, 0, env) : [","];
     if (!sep || sep.length !== 1) return null;
+    const recv = unwrap(e.expression.expression);
+    // boxes.map((box) => `and(…)`).join(","): the text of one row stands for all of them
+    if (ts.isCallExpression(recv) && ts.isPropertyAccessExpression(recv.expression) && recv.expression.name.text === "map" && recv.arguments[0]) {
+      const cb = unwrap(recv.arguments[0]);
+      return ts.isArrowFunction(cb) || ts.isFunctionExpression(cb) ? returned(cb, sf, env) : null;
+    }
+    const parts = ts.isArrayLiteralExpression(recv) ? { elements: [...recv.elements], positions: recv.elements.map(() => usePos) }
+      : ts.isIdentifier(recv) ? pushedElements(recv, sf, usePos) : null;
+    if (!parts) return null;
     const pieces: string[] = [];
-    for (const el of recv.elements) {
+    for (const [i, el] of parts.elements.entries()) {
       if (ts.isSpreadElement(el)) return null;
-      const v = resolveStrings(el, sf, usePos, 0, env) ?? skeleton(el, sf, usePos, env);
-      if (!v || v.length !== 1) return null;
-      pieces.push(v[0]!);
+      const at = parts.positions[i]!;
+      const v = filterTexts(el, sf, at, env, depth + 1);
+      if (!v || (v.length !== 1 && sep[0] !== ",")) return null;
+      pieces.push(...v);
     }
     return [pieces.join(sep[0]!)];
   }
   return null;
+}
+
+/**
+ * The parts of an array that starts as a literal and is only pushed to before it
+ * is joined. Null when anything else is done with it: a part would be missed.
+ */
+function pushedElements(array: ts.Identifier, sf: ts.SourceFile, usePos: number): { elements: ts.Expression[]; positions: number[] } | null {
+  const init = lexicalInitializer(sf, array.text, usePos);
+  if (!init || init === "opaque") return null;
+  const literal = unwrap(init);
+  if (!ts.isArrayLiteralExpression(literal)) return null;
+  const elements: ts.Expression[] = [...literal.elements];
+  const positions = literal.elements.map((el) => el.getStart(sf));
+  let onlyPushed = true;
+  const walk = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && node.text === array.text && lexicalInitializer(sf, node.text, node.getStart(sf)) === init
+      && !(ts.isVariableDeclaration(node.parent) && node.parent.name === node)
+      && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
+      && !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)) {
+      const use = ts.isPropertyAccessExpression(node.parent) ? node.parent : null;
+      if (use?.name.text === "push" && ts.isCallExpression(use.parent)) {
+        for (const arg of use.parent.arguments) { elements.push(arg); positions.push(arg.getStart(sf)); }
+      } else if (use?.name.text !== "join" && use?.name.text !== "length") onlyPushed = false;
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(sf);
+  return onlyPushed ? { elements, positions } : null;
 }
 
 // ── Production, and where everything else was declared ──────────────────────
@@ -778,7 +883,15 @@ export function declarationsIn(sqlText: string): Declared {
     if (!out.columns.has(t)) out.columns.set(t, new Set());
   }
   for (const m of sql.matchAll(CREATE_VIEW)) out.views.add(m[1]!.toLowerCase());
-  for (const m of sql.matchAll(CREATE_FUNCTION)) out.functions.add(m[1]!.toLowerCase());
+  for (const m of sql.matchAll(CREATE_FUNCTION)) {
+    const fn = m[1]!.toLowerCase();
+    out.functions.add(fn);
+    // PostgREST computed fields require one composite argument of that
+    // relation. A same-named helper taking a different row is not evidence.
+    const row = /^\s*public\.([a-z_]\w*)\s*\)\s*returns\s+(?!setof\b|table\b|trigger\b|void\b)/i
+      .exec(sql.slice(m.index! + m[0].length));
+    if (row) addCol(row[1]!.toLowerCase(), fn);
+  }
   // ALTER TABLE statements, top-level and inside procedural bodies alike.
   const statements = splitStatements(sql).flatMap((s) => (/\$[a-z_]*\$/i.test(s) ? [s, ...s.split(/;|\$[a-z_]*\$|'/i)] : [s]));
   for (const stmt of statements) {
@@ -852,6 +965,79 @@ export function provenance(): Provenance {
     for (const [t, cols] of d.columns) for (const c of cols) note(out.columns, `${t}.${c}`, relName);
     for (const f of d.functions) note(out.functions, f, relName);
   }
+  // PR #827 is installed on shared CI, but outside the release migration
+  // chain. Only count the report views declared by its pinned rehearsal SQL.
+  // They remain class B until the production catalog records them.
+  for (const name of ["pr827_4059_discovery_request_event_retention.sql", "pr827_4075_discovery_shadow_event_retention.sql"]) {
+    const rel = "src/test/db/proposals/" + name;
+    const sql = fs.readFileSync(path.join(API_ROOT, rel), "utf8");
+    for (const view of declarationsIn(sql).views) {
+      note(out.tables, view, rel);
+      out.views.add(view);
+    }
+  }
+  const audit = "src/test/db/proposals/pr827_4053_trail_audit_minimization.sql";
+  const auditSql = fs.readFileSync(path.join(API_ROOT, audit), "utf8");
+  if (createHash("sha256").update(auditSql).digest("hex") !== "3c79fc48041d2f9b315b8750c7f8cb772288364abb73bcec563899596192e3c4") {
+    throw new Error("Trail audit rehearsal SQL differs from PR 827 at 6417cb3cc");
+  }
+  const trailFunctions = declarationsIn(auditSql).functions;
+  for (const fn of ["trail_admin_audit_assigned", "read_trail_admin_audit"]) {
+    if (trailFunctions.has(fn)) note(out.functions, fn, audit);
+  }
+  const incident = "src/test/db/proposals/pr827_4054_discovery_ranking_debug_incidents.sql";
+  const incidentSql = fs.readFileSync(path.join(API_ROOT, incident), "utf8");
+  if (createHash("sha256").update(incidentSql).digest("hex") !== "57b502eb3af141bc6630418fd33666eafa1299bbd2b79b41708315880e187c6f") {
+    throw new Error("Ranking incident rehearsal SQL differs from PR 827 at 6417cb3cc");
+  }
+  const incidentFunctions = declarationsIn(incidentSql).functions;
+  for (const fn of ["current_ranking_debug_scope", "capture_ranking_debug_sample", "read_ranking_debug_samples", "purge_ranking_incident_samples"]) {
+    if (!incidentFunctions.has(fn)) throw new Error("Missing incident declaration: " + fn);
+    note(out.functions, fn, incident);
+  }
+  // #357 is an unnumbered proposal outside the migration roots. Its declaration
+  // explains the call site only. It supplies no production catalog or receipt evidence.
+  const rejoinProposal = "../../docs/qualification/device-six/357/up.sql";
+  const rejoinSql = fs.readFileSync(path.join(API_ROOT, rejoinProposal), "utf8");
+  const rejoinCommand = "telegraph_rejoin_accepted_pair";
+  if (createHash("sha256").update(rejoinSql).digest("hex") !== "396d1b3d6869cd056aaba62039debb2ff08166922d0e7c61a80a312b03d90cd1" ||
+      !declarationsIn(rejoinSql).functions.has(rejoinCommand)) {
+    throw new Error("Recheck the #357 rejoin proposal and its missing-command behavior");
+  }
+  note(out.functions, rejoinCommand, rejoinProposal);
+  const outcomeProposal = "src/test/db/fixtures/compassOutcomeProposal.sql";
+  const outcomeFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, outcomeProposal), "utf8")).functions;
+  if (!outcomeFunctions.has("compass_outcome_transition")) throw new Error("Missing Compass outcome command");
+  note(out.functions, "compass_outcome_transition", outcomeProposal);
+  const cancellation = "src/test/db/fixtures/bookingMaterialChangeProposal.sql";
+  const proposed = declarationsIn(fs.readFileSync(path.join(API_ROOT, cancellation), "utf8"));
+  const queue = "rab_material_change_cancel_notices";
+  if (!proposed.tables.has(queue) || !proposed.columns.get(queue)?.has("attempts")) throw new Error("Missing cancellation queue declaration");
+  note(out.tables, queue, cancellation);
+  for (const column of proposed.columns.get(queue)!) note(out.columns, queue + "." + column, cancellation);
+  for (const name of ["rab_material_change_cancel_preview", "rab_material_change_cancel_booking", "rab_material_change_claim_cancel", "rab_material_change_finish_cancel", "rab_material_change_stuck_cancel"]) {
+    if (!proposed.functions.has(name)) throw new Error("Missing material cancellation declaration " + name);
+    note(out.functions, name, cancellation);
+  }
+  // The same for the record of an administrator's sensitivity level (services/hiddenGems/gemAdminLevel.ts).
+  const adminLevels = "src/test/db/fixtures/hiddenGemAdminLevelProposal.sql";
+  const adminLevelDdl = declarationsIn(fs.readFileSync(path.join(API_ROOT, adminLevels), "utf8"));
+  if (!adminLevelDdl.tables.has("hidden_gem_admin_levels")) throw new Error("Missing administrator level declaration");
+  note(out.tables, "hidden_gem_admin_levels", adminLevels);
+  for (const c of adminLevelDdl.columns.get("hidden_gem_admin_levels") ?? []) note(out.columns, `hidden_gem_admin_levels.${c}`, adminLevels);
+  // The same for a credit of the carrier that goes back without its payer (services/payments/trailFareAuthority.ts).
+  const credits = "src/test/db/fixtures/trailCreditReturnProposal.sql";
+  const creditFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, credits), "utf8")).functions;
+  for (const fn of ["trail_fare_by_itself", "trail_fare_credit_by_itself", "trail_fare_due_looks", "trail_fare_operator_find_payer", "trail_fare_operator_sent", "trail_fare_operator_take_over"]) {
+    if (!creditFunctions.has(fn)) throw new Error("Missing credit return declaration " + fn);
+    note(out.functions, fn, credits);
+  }
+  // The same for the notes of uploaded recordings (services/telegraph/voiceUploadNotes.ts).
+  const voiceNotes = "src/test/db/proposals/voice_upload_notes.sql", voiceDdl = declarationsIn(fs.readFileSync(path.join(API_ROOT, voiceNotes), "utf8"));
+  if (!voiceDdl.tables.has("voice_upload_notes") || !voiceDdl.functions.has("voice_upload_unsent")) throw new Error("Missing voice upload note declaration");
+  note(out.tables, "voice_upload_notes", voiceNotes);
+  for (const c of voiceDdl.columns.get("voice_upload_notes") ?? []) note(out.columns, `voice_upload_notes.${c}`, voiceNotes);
+  note(out.functions, "voice_upload_unsent", voiceNotes);
   provCache = out;
   return out;
 }

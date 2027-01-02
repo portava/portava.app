@@ -52,8 +52,10 @@ const REQID  = "dddddddd-1111-4111-8111-dddddddddddd";
 interface Db { [table: string]: any[] }
 
 interface Opts {
+  missingCommand?: boolean;
   /** Fail only the UPDATE against message_thread_members (the rejoin). */
   failRejoin?: { message: string };
+  fail?: "lookup" | "thread" | "members" | "lostReply" | "unreadable" | "superseded" | "rejoined" | "blocks";
   authUserId: string;
 }
 
@@ -75,7 +77,7 @@ function makeClient(o: Opts) {
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
     let inserted = false, deleted = false, updated = false;
-    let updatedRows: any[] = [];
+    let pendingPatch: Record<string, unknown> = {};
     let insertResult: any = null;
     let limit: number | null = null;
 
@@ -93,6 +95,8 @@ function makeClient(o: Opts) {
       range() { return b; },
       insert(p: any) {
         inserted = true;
+        if ((table === 'message_threads' && o.fail === 'thread') ||
+            (table === 'message_thread_members' && o.fail === 'members')) return b;
         if (Array.isArray(p)) {
           const rows = p.map((r, i) => ({ id: `auto-${table}-${i}`, ...r }));
           (db[table] ??= []).push(...rows);
@@ -107,15 +111,8 @@ function makeClient(o: Opts) {
       update(patch: any) {
         updated = true;
         if (table === "message_thread_members") rejoinAttempts += 1;
-        // Capture the matched rows BEFORE applying the patch. PostgREST's
-        // `.update(...).select()` returns the rows the WHERE clause matched;
-        // applying first and filtering after would make a compare-and-swap
-        // (`.eq('status','pending')`) come back empty for the very row it just
-        // flipped, and the handler would take its lost-the-race branch.
-        updatedRows = (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
-        if (!(table === "message_thread_members" && o.failRejoin)) {
-          updatedRows.forEach((r) => Object.assign(r, patch));
-        }
+        // Apply only when all filters are attached, like PostgREST.
+        pendingPatch = patch;
         return b;
       },
       delete() { deleted = true; return b; },
@@ -125,6 +122,7 @@ function makeClient(o: Opts) {
         return Promise.resolve({ data: (limit !== null ? rows.slice(0, limit) : rows)[0] ?? null, error: null });
       },
       single() {
+        if (inserted && table === 'message_threads' && o.fail === 'thread') return Promise.resolve({data:null,error:{code:'23514',message:'rejected'}});
         if (inserted) return Promise.resolve({ data: insertResult, error: null });
         const rows = (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
         return Promise.resolve({ data: rows[0] ?? null, error: null });
@@ -140,7 +138,24 @@ function makeClient(o: Opts) {
           db[table] = (db[table] ?? []).filter((r) => !filters.every((f) => f(r)));
           return Promise.resolve({ data: null, error: null }).then(resolve, reject);
         }
-        if (updated) return Promise.resolve({ data: updatedRows, error: null }).then(resolve, reject);
+        if (table === 'blocks' && o.fail === 'blocks') return Promise.resolve({data:null,error:{message:'blocked read'}}).then(resolve,reject);
+        if (updated) {
+          const updatedRows = (db[table] ?? []).filter(r => filters.every(f => f(r)));
+          updatedRows.forEach(r => Object.assign(r,pendingPatch));
+          if (table === 'message_thread_members' && o.fail === 'rejoined')
+            return Promise.resolve({data:null,error:{code:'',message:'lost reply'}}).then(resolve,reject);
+          return Promise.resolve({data:updatedRows,error:null}).then(resolve,reject);
+        }
+        if (table === 'message_thread_members') {
+          if (o.fail === 'lookup' || o.fail === 'superseded') {
+            if (o.fail === 'superseded') db.message_requests[0].responded_at = '2026-01-01T00:00:00.000Z';
+            return Promise.resolve({data:null,error:{message:'read error'}}).then(resolve,reject);
+          }
+          if (inserted && o.fail === 'members') return Promise.resolve({data:null,error:{code:'23514',message:'rejected'}}).then(resolve,reject);
+          if ((inserted && o.fail === 'lostReply') || (o.fail === 'unreadable' && db.message_threads.length)) {
+            return Promise.resolve({data:null,error:{code:'',message:'connection lost'}}).then(resolve,reject);
+          }
+        }
         const rows = (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
         const sliced = limit !== null ? rows.slice(0, limit) : rows;
         if (inserted) return Promise.resolve({ data: sliced, error: null }).then(resolve, reject);
@@ -152,6 +167,14 @@ function makeClient(o: Opts) {
 
   return {
     from,
+    async rpc(name: string, args: Record<string, string>) {
+      assert.equal(name, "telegraph_rejoin_accepted_pair");
+      if (o.missingCommand) return { data: null, error: { code: "PGRST202", message: "function unavailable" } };
+      const result = await from("message_thread_members").update({left_at:null})
+        .eq("thread_id", args.p_thread).in("user_id", [args.p_sender, args.p_recipient]).select();
+      if (o.failRejoin) return { data: null, error: { ...o.failRejoin, code: "40P01" } };
+      return result.error ? result : { data: "ready", error: null };
+    },
     auth: { getUser: async () => ({ data: { user: { id: o.authUserId } }, error: null }) },
   };
 }
@@ -241,6 +264,17 @@ describe("POST /users/:id/open-thread — a failed rejoin is not an open thread"
 });
 
 describe("POST /message-requests/:id/accept — a failed rejoin is not an accepted request", () => {
+  it("#357 a missing rejoin command never falls back to an unguarded membership change", async () => {
+    _setTestClient(makeClient({ authUserId: ALICE, missingCommand: true }), true);
+    const reply = await callApi("POST", `/api/message-requests/${REQID}/accept`);
+    assert.equal(reply.status, 503);
+    assert.equal(reply.body?.error, "degraded_unavailable");
+    assert.equal(reply.body?.threadId, undefined);
+    assert.equal(rejoinAttempts, 0);
+    assert.notEqual(leftAtOf(ALICE), null);
+    assert.notEqual(leftAtOf(BOB), null);
+  });
+
   it("refuses with db_error AND rolls the request back to pending so the accept can be retried", async () => {
     _setTestClient(makeClient({ authUserId: ALICE, failRejoin: { message: "deadlock detected" } }) as any, true);
     const r = await callApi("POST", `/api/message-requests/${REQID}/accept`);
@@ -271,4 +305,182 @@ describe("POST /message-requests/:id/accept — a failed rejoin is not an accept
     assert.equal(leftAtOf(ALICE), null, "the recipient must be rejoined");
     assert.equal(leftAtOf(BOB), null, "the sender must be rejoined");
   });
+});
+
+describe("request resolution around interrupted direct thread setup", () => {
+  for (const fail of ['lookup','thread','members'] as const) {
+    it(`a failed ${fail} leaves the original request pending and retryable`, async () => {
+      if (fail !== 'lookup') { db.message_thread_members = []; db.message_threads = []; }
+      _setTestClient(makeClient({authUserId:ALICE, fail}) as any, true);
+      const reply = await callApi("POST", `/api/message-requests/${REQID}/accept`);
+      assert.ok(reply.status >= 400);
+      assert.equal(db.message_requests[0].status, 'pending');
+      assert.equal(db.message_requests[0].responded_at, null);
+      assert.equal(db.message_threads.length, fail === 'lookup' ? 1 : 0);
+      _setTestClient(makeClient({authUserId:ALICE}) as any, true);
+      const retry = await callApi("POST", `/api/message-requests/${REQID}/accept`);
+      assert.equal(retry.status,200);
+      assert.equal(retry.body.requestId,REQID);
+      assert.equal(db.message_threads.length,1);
+      assert.equal(db.message_thread_members.length,2);
+    });
+  }
+  it('a newer acceptance survives recovery', async () => {
+    _setTestClient(makeClient({authUserId:ALICE,fail:'superseded'}) as any,true);
+    const reply = await callApi('POST', `/api/message-requests/${REQID}/accept`);
+    assert.equal(reply.body.error,'degraded_unavailable');
+    assert.equal(db.message_requests[0].status,'accepted');
+    assert.equal(db.message_requests[0].responded_at,'2026-01-01T00:00:00.000Z');
+  });
+  for (const fail of ['lostReply','unreadable'] as const) {
+    it(`preserves a committed thread after ${fail} and requires proof before reporting success`, async () => {
+      db.message_thread_members = []; db.message_threads = [];
+      _setTestClient(makeClient({authUserId:ALICE,fail}) as any,true);
+      const reply = await callApi('POST', `/api/message-requests/${REQID}/accept`);
+      assert.equal(db.message_threads.length,1);
+      assert.equal(db.message_thread_members.length,2);
+      assert.equal(db.message_requests[0].status,'accepted');
+      if (fail === 'lostReply') {
+        assert.equal(reply.status,200);
+        assert.equal(reply.body.threadId,THREAD);
+      } else {
+        assert.equal(reply.body.error,'degraded_unavailable');
+        assert.equal(reply.body.threadId,undefined);
+      }
+    });
+  }
+});
+
+describe('same membership evidence for direct open and accept', () => {
+  const open = `/api/users/${BOB}/open-thread`;
+  const accept = `/api/message-requests/${REQID}/accept`;
+  for (const path of [open,accept]) {
+    it(`confirms an active pair after a lost rejoin reply on ${path}`, async () => {
+      _setTestClient(makeClient({authUserId:ALICE,fail:'rejoined'}) as any,true);
+      const reply = await callApi('POST',path);
+      assert.equal(reply.status,200);
+      assert.equal(reply.body.threadId,THREAD);
+      assert.equal(db.message_threads.length,1);
+      assert.equal(leftAtOf(ALICE),null);
+      assert.equal(leftAtOf(BOB),null);
+      if (path === accept) assert.equal(db.message_requests[0].status,'accepted');
+    });
+  }
+  for (const fail of ['lostReply','unreadable'] as const) {
+    it(`direct open preserves the pair on ${fail}`,async () => {
+      db.message_thread_members = []; db.message_threads = [];
+      _setTestClient(makeClient({authUserId:ALICE,fail}) as any,true);
+      const reply = await callApi('POST',open);
+      assert.equal(db.message_threads.length,1);
+      assert.equal(db.message_thread_members.length,2);
+      if (fail === 'lostReply') assert.equal(reply.status,201);
+      else assert.equal(reply.body.error,'degraded_unavailable');
+    });
+  }
+  for (const mode of ['sender','recipient','unavailable']) {
+    it(`withholds the request and refuses acceptance on a ${mode} block check`, async () => {
+      db.message_requests[0].preview_text = 'private preview';
+      if (mode !== 'unavailable') db.blocks.push({
+        blocker_id:mode === 'sender' ? BOB : ALICE, blocked_id:mode === 'sender' ? ALICE : BOB,
+      });
+      _setTestClient(makeClient({authUserId:ALICE,fail:mode === 'unavailable' ? 'blocks' : undefined}) as any,true);
+      const list = await callApi('GET','/api/me/message-requests');
+      if (mode === 'unavailable') assert.equal(list.body.error,'degraded_unavailable');
+      else assert.deepEqual(list.body.requests,[]);
+      assert.equal(JSON.stringify(list.body).includes('private preview'),false);
+      const reply = await callApi('POST',accept);
+      assert.equal(reply.body.error,mode === 'unavailable' ? 'degraded_unavailable' : 'forbidden');
+      assert.equal(db.message_requests[0].status,'pending');
+      assert.equal(rejoinAttempts,0);
+    });
+  }
+});
+
+/**
+ * The direct-message setting is about NEW chats. Two people who already have one
+ * (a message request that was accepted, say) can still write in it, so opening it
+ * hands it over. Every other refusal stays a refusal, and nothing is written.
+ */
+describe('open-thread and a chat that is older than the direct-message setting', () => {
+  const open = `/api/users/${BOB}/open-thread`;
+  const NOW = '2026-01-01T00:00:00.000Z';
+  const REQUEST_FIRST = /message request first/, NO = /Cannot message this user/;
+  /** Both are in the chat; Bob takes direct messages from friends only, and Alice is none. */
+  function setting(message_privacy = 'friends') {
+    db.message_thread_members.forEach((m) => { m.left_at = null; });
+    db.user_message_settings = [{ user_id: BOB, message_privacy, allow_message_requests: true }];
+  }
+  async function ask(client: any = makeClient({ authUserId: ALICE })) {
+    const before = JSON.stringify(db);
+    _setTestClient(client, true);
+    const reply = await callApi('POST', open);
+    assert.equal(rejoinAttempts, 0, 'nobody is put back into a chat');
+    assert.equal(JSON.stringify(db), before, 'nothing is created or changed');
+    return reply;
+  }
+  async function refused(words: RegExp, client?: any) {
+    const reply = await ask(client);
+    assert.equal(reply.status, 403, JSON.stringify(reply.body));
+    assert.match(reply.body.message, words);
+    assert.equal(reply.body.threadId, undefined);
+  }
+
+  for (const privacy of ['friends', 'no_one']) {
+    it(`hands the chat over when Bob's setting is "${privacy}"`, async () => {
+      setting(privacy);
+      const reply = await ask();
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      assert.deepEqual(reply.body, { threadId: THREAD, created: false });
+    });
+  }
+
+  it('CONTROL: without a chat the refusal is as before', async () => {
+    setting(); db.message_threads = []; db.message_thread_members = [];
+    await refused(REQUEST_FIRST);
+    setting('no_one');
+    await refused(NO);
+  });
+
+  for (const [name, who] of [['the caller', ALICE], ['the other person', BOB]] as const) {
+    it(`a chat that ${name} has left is not reopened`, async () => {
+      setting(); db.message_thread_members.find((m) => m.user_id === who).left_at = NOW;
+      await refused(REQUEST_FIRST);
+    });
+  }
+
+  it('a trip chat with the same two people is not their chat', async () => {
+    setting(); db.message_threads[0].thread_type = 'trip';
+    await refused(REQUEST_FIRST);
+  });
+
+  const others: Array<[string, () => void]> = [
+    ['a block by Bob', () => { db.blocks = [{ blocker_id: BOB, blocked_id: ALICE }]; }],
+    ['a block by the caller', () => { db.blocks = [{ blocker_id: ALICE, blocked_id: BOB }]; }],
+    ['a messaging restriction on the caller', () => { db.trust_restrictions = [{ id: 'r', user_id: ALICE, restriction_type: 'messaging', expires_at: null, lifted_at: null, is_active: true, created_at: NOW }]; }],
+    ['a suspended caller', () => { db.user_account_states = [{ user_id: ALICE, state: 'suspended', expires_at: null }]; }],
+    ['an ended account', () => { db.user_account_states = [{ user_id: BOB, state: 'deleted', expires_at: null }]; }],
+    ['a banned account', () => { db.user_account_states = [{ user_id: BOB, state: 'banned', expires_at: null }]; }],
+    ['a private profile', () => { db.user_privacy_settings = [{ user_id: BOB, profile_visibility: 'private' }]; }],
+  ];
+  for (const privacy of ['everyone', 'friends']) for (const [name, arrange] of others) {
+    it(`${name} keeps the refusal, also with the setting "${privacy}"`, async () => {
+      setting(privacy); arrange();
+      await refused(NO);
+    });
+  }
+
+  for (const [read, name] of [[1, 'the lookup'], [4, 'who is still in the chat']] as const) for (const how of ['answers with an error', 'throws'] as const) {
+    it(`the refusal stands when reading ${name} ${how}`, async () => {
+      setting();
+      const client = makeClient({ authUserId: ALICE });
+      let reads = 0;
+      await refused(REQUEST_FIRST, { ...client, from(table: string) {
+        const query = client.from(table);
+        if (table !== 'message_thread_members' || ++reads !== read) return query;
+        query.then = (resolve: any, reject: any) => (how === 'throws' ? Promise.reject(new Error('lost')) : Promise.resolve({ data: null, error: { message: 'read error' } })).then(resolve, reject);
+        return query;
+      } });
+      assert.ok(reads >= read, `fixture check: read ${read} of the members was reached (${reads})`);
+    });
+  }
 });

@@ -6,8 +6,11 @@
  * The questions are the server's, in the spec's own words ("Did you make it
  * to Hoi An?"), and the two answers are the two `trip_outcomes` types they
  * map to. An answer is RECORD_OUTCOME through the kernel; without the kernel
- * the server refuses by name (503 TRIP_KERNEL_UNAVAILABLE) and the card says
- * that the answer could not be recorded — never that it was.
+ * the server refuses by name (503 TRIP_KERNEL_UNAVAILABLE, recorded: false) and
+ * the card says that the answer could not be recorded — never that it was. Any
+ * other 5xx is `unavailable`: the answer may be stored and only its reply lost,
+ * and the same 503 and reason come back for that. Answering again is safe: the
+ * same answer as a person's newest one is that one. The card keeps the key of a tap until its reply has come.
  */
 import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
 
@@ -54,24 +57,26 @@ export async function fetchTripCloseout(tripId: string): Promise<CloseoutRead> {
 }
 
 export type AnswerResult =
-  | { state: 'recorded'; planId: string; answer: CloseoutAnswer; duplicate: boolean }
+  | { state: 'recorded'; planId: string; answer: CloseoutAnswer; duplicate: boolean } // `answer`: the one that stands, which can be a newer one from another device
   /** The server refused by name. `TRIP_KERNEL_UNAVAILABLE` means answers are not recorded on this deployment. */
   | { state: 'refused'; reason: string; detail: string }
-  | { state: 'unavailable'; detail: string };
+  /** No answer that counts. It may be recorded, unless `sent` is false: then no request was made. */
+  | { state: 'unavailable'; detail: string; sent?: false };
 
 export async function answerCloseoutQuestion(tripId: string, planId: string, answer: CloseoutAnswer, opts: { idempotencyKey?: string } = {}): Promise<AnswerResult> {
-  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured' };
+  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured', sent: false };
   const token = await bearerToken();
-  if (!token) return { state: 'unavailable', detail: 'not signed in' };
+  if (!token) return { state: 'unavailable', detail: 'not signed in', sent: false };
   try {
     const res = await fetch(`${apiBase()}/api/trips/${tripId}/closeout/answers`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ planId, answer, ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}) }),
     });
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; reason?: string; detail?: string; message?: string; kernel?: { duplicate?: boolean } } | null;
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; reason?: string; recorded?: boolean; detail?: string; message?: string; answer?: string; kernel?: { duplicate?: boolean } } | null;
+    if (res.status >= 500 && body?.recorded !== false) return { state: 'unavailable', detail: body?.detail ?? body?.message ?? `HTTP ${res.status}` };
     if (!res.ok) return { state: 'refused', reason: body?.reason ?? `HTTP_${res.status}`, detail: body?.detail ?? body?.message ?? `HTTP ${res.status}` };
-    return { state: 'recorded', planId, answer, duplicate: body?.kernel?.duplicate === true };
+    return { state: 'recorded', planId, answer: body?.answer === 'completed' || body?.answer === 'skipped' ? body.answer : answer, duplicate: body?.kernel?.duplicate === true };
   } catch (e: any) {
     return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
   }
@@ -79,16 +84,14 @@ export async function answerCloseoutQuestion(tripId: string, planId: string, ans
 
 /* ── pure readings ──────────────────────────────────────────────────────── */
 
-/** What the closeout card says about the steps: performed / deferred / failed counts in one line. */
+/** What the closeout card says about the steps: only what the traveler can do something about. */
 export function closeoutSummary(c: TripCloseout): string {
-  const n = (s: CloseoutStep['status']) => c.steps.filter((x) => x.status === s).length;
-  const parts: string[] = [];
-  if (n('performed') > 0) parts.push(`${n('performed')} step(s) performed`);
-  if (n('actionable') > 0) parts.push(`${n('actionable')} step(s) would act on completion`);
-  if (n('deferred') > 0) parts.push(`${n('deferred')} deferred here`);
-  if (n('failed') > 0) parts.push(`${n('failed')} failed`);
-  if (c.unread.length > 0) parts.push(`${c.unread.length} input(s) not read`);
-  return parts.length > 0 ? parts.join(' · ') : 'Nothing to do at closeout';
+  const failed = c.steps.filter((x) => x.status === 'failed').length;
+  return [
+    c.questions.length > 0 ? 'Your answers are kept with this trip.' : '',
+    failed > 0 ? `${failed === 1 ? 'One part' : `${failed} parts`} could not be finished. Open the trip again to retry.` : '',
+    c.unread.length > 0 ? 'Some of this trip could not be read, so something may be missing here.' : '',
+  ].filter(Boolean).join(' ');
 }
 
 /** The answer words for the two outcomes, in the spec's register. */

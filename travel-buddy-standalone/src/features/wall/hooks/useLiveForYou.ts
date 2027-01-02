@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchLiveForYou } from '../services/wallApi.ts';
 import type { LiveForYouItem } from '../types/liveForYou.ts';
+import { fromFeedback, isHiddenCard, useHiddenChoices } from '../../../services/hiddenChoices.ts';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 
@@ -139,14 +140,16 @@ export function useLiveForYou(opts: UseLiveForYouOptions = {}): UseLiveForYouRes
     return () => clearInterval(timer);
   }, [enabled]);
 
+  const hidden = useHiddenChoices();
+  const wanted = useMemo(() => rawItems.filter((it) => !isHiddenCard(hidden, fromFeedback(it.feedback))), [rawItems, hidden]);
   const items = useMemo(
     () => enabled && dataContext.current === context
-      ? rawItems.filter((it) => isValid(it, nowMs)).slice(0, MAX_LIVE_ITEMS)
+      ? wanted.filter((it) => isValid(it, nowMs)).slice(0, MAX_LIVE_ITEMS)
       : [],
-    [rawItems, nowMs, context, enabled],
+    [wanted, nowMs, context, enabled],
   );
 
-  const stale = rawItems.length > 0 && items.length === 0;
+  const stale = wanted.length > 0 && items.length === 0;
 
   const refresh = useCallback(() => {
     setNowMs(Date.now());

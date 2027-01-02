@@ -266,9 +266,9 @@ export interface ImageGenerationResult {
   model?: string;
   costEstimate?: number;
   /** Set when ok=false. */
-  failureCode?: "provider_rejected" | "provider_error" | "network" | "invalid_output";
+  failureCode?: "provider_rejected" | "provider_auth" | "provider_error" | "network" | "invalid_output";
   failureMessage?: string;
-  /** True for failures that must NOT be retried (moderation/policy). */
+  /** True for failures that must NOT be retried (moderation or authorization). */
   nonRetryable?: boolean;
 }
 

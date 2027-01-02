@@ -16,7 +16,7 @@
  * they already have app/meetup/[id].tsx. A meetup is not a plan.)
  */
 import { useEffect } from 'react';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 
 export default function PlanRedirect() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -25,7 +25,7 @@ export default function PlanRedirect() {
     if (id) {
       router.replace(`/trip/${encodeURIComponent(id)}?focus=plan`);
     } else {
-      router.back();
+      returnToPreviousScreen('/');
     }
   }, [id]);
 

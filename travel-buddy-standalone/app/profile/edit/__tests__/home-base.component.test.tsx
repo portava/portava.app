@@ -16,8 +16,8 @@
  *
  * home-base.tsx uses useUnsavedGuard + useSavedThenBack with text fields.
  * These tests confirm the dirty/clean state drives the SaveBar correctly,
- * that a successful save reaches the 'Saved' state, and that the beforeRemove
- * guard fires when there are unsaved changes.
+ * that a successful save reaches the 'Saved' state, and that the guard asks
+ * when there are unsaved changes (leavingUnsaved.component has the real stack).
  */
 
 import React from 'react';
@@ -36,18 +36,17 @@ import { router } from 'expo-router';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 
-// Capture the beforeRemove handler so the guard test can trigger it directly.
-let capturedBeforeRemoveHandler: ((e: { preventDefault: () => void; data: { action: object } }) => void) | null = null;
+// What the guard told the navigation library: whether the page may refuse to go, and what asks then.
+let guard: { unsaved: boolean; ask: (refused: { data: { action: object } }) => void } | null = null;
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) },
-  useNavigation: () => ({
-    addListener: (event: string, handler: (e: any) => void) => {
-      if (event === 'beforeRemove') capturedBeforeRemoveHandler = handler;
-      return jest.fn();
-    },
-  }),
+}));
+
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  usePreventRemove: (unsaved: boolean, ask: () => void) => { guard = { unsaved, ask }; },
 }));
 
 // ── react-native-safe-area-context ────────────────────────────────────────────
@@ -131,22 +130,28 @@ function makeProfile(overrides: Record<string, unknown> = {}) {
 afterEach(() => {
   cleanup();
   jest.clearAllMocks();
-  capturedBeforeRemoveHandler = null;
+  guard = null;
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
+
+it('the current city field keeps its name once it is filled: a placeholder is gone by then', async () => {
+  mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });
+  await render(<HomeBaseScreen />);
+  expect((await screen.findByLabelText('Current City')).props.value).toBe('Paris');
+});
 
 describe('HomeBaseScreen — dirty/save/guard', () => {
   it('save button is disabled before any field is changed', async () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });
 
-    await act(async () => { render(<HomeBaseScreen />); });
+    await render(<HomeBaseScreen />);
 
     // Wait for the screen to finish loading.
     await waitFor(() => expect(screen.getByText('Save changes')).toBeTruthy());
 
     // Pressing save with no changes must not reach updateMyProfile.
-    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    await fireEvent.press(screen.getByText('Save changes'));
 
     expect(mockUpdateMyProfile).not.toHaveBeenCalled();
   });
@@ -155,7 +160,7 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });
     mockUpdateMyProfile.mockResolvedValue({ ok: true, data: makeProfile({ currentCity: 'Berlin' }) });
 
-    await act(async () => { render(<HomeBaseScreen />); });
+    await render(<HomeBaseScreen />);
 
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Where are you right now?')).toBeTruthy(),
@@ -163,14 +168,14 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
 
     // Edit the currentCity field to make the form dirty.
     await act(async () => {
-      fireEvent.changeText(
+      await fireEvent.changeText(
         screen.getByPlaceholderText('Where are you right now?'),
         'Berlin',
       );
     });
 
     // Press save — now enabled because form is dirty.
-    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    await fireEvent.press(screen.getByText('Save changes'));
 
     await waitFor(() => expect(mockUpdateMyProfile).toHaveBeenCalledTimes(1));
 
@@ -186,7 +191,7 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
 
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
-    await act(async () => { render(<HomeBaseScreen />); });
+    await render(<HomeBaseScreen />);
 
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Where are you right now?')).toBeTruthy(),
@@ -194,18 +199,18 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
 
     // Make the form dirty by editing currentCity.
     await act(async () => {
-      fireEvent.changeText(
+      await fireEvent.changeText(
         screen.getByPlaceholderText('Where are you right now?'),
         'Tokyo',
       );
     });
 
-    // The beforeRemove handler must have been registered by now.
-    expect(capturedBeforeRemoveHandler).not.toBeNull();
+    // The library knows before the person tries to leave.
+    expect(guard?.unsaved).toBe(true);
 
     // Simulate a back-navigation attempt with unsaved changes.
-    act(() => {
-      capturedBeforeRemoveHandler!({ preventDefault: jest.fn(), data: { action: {} } });
+    await act(async () => {
+      guard!.ask({ data: { action: {} } });
     });
 
     expect(alertSpy).toHaveBeenCalledWith(

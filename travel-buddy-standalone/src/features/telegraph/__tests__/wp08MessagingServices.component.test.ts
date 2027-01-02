@@ -117,6 +117,13 @@ describe('getSavedMessages (TEL-F08)', () => {
     const r = await getSavedMessages();
     expect(r).toMatchObject({ ok: false, code: 'bad_response' });
   });
+
+  it('a list the server names as degraded is handed on as incomplete', async () => {
+    respond(200, { saved: [], degraded: ['circle_chats'] });
+    expect((await getSavedMessages()).data).toEqual({ saved: [], incomplete: true });
+    respond(200, { saved: [] });
+    expect((await getSavedMessages()).data).toEqual({ saved: [] });
+  });
 });
 
 describe('reportMessage (TEL-F09)', () => {

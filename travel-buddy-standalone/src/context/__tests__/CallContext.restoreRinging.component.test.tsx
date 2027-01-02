@@ -17,6 +17,7 @@
  * NOTE: render() must be awaited in this env (RNTL 14 + React 19 + jest-expo).
  */
 
+import { changeSession } from './callOwnerFixture.ts';
 import React from 'react';
 import { Text, View } from 'react-native';
 import { render, screen, act, waitFor } from '@testing-library/react-native';
@@ -25,12 +26,13 @@ import { render, screen, act, waitFor } from '@testing-library/react-native';
 
 const mockGetActiveCall = jest.fn();
 const mockJoinCall = jest.fn();
+const mockAcceptCall = jest.fn();
 
 // NOTE: intentionally exhaustive — calls.ts imports the Supabase client at
 // module level; spreading requireActual would execute that import chain.
 jest.mock('../../services/calls.ts', () => ({
   startCall: jest.fn(),
-  acceptCall: jest.fn(),
+  acceptCall: (...args: unknown[]) => mockAcceptCall(...args),
   declineCall: jest.fn(),
   endCall: jest.fn(),
   joinCall: (...args: unknown[]) => mockJoinCall(...args),
@@ -38,13 +40,6 @@ jest.mock('../../services/calls.ts', () => ({
   getActiveCall: (...args: unknown[]) => mockGetActiveCall(...args),
 }));
 
-const mockGetUser = jest.fn();
-// NOTE: intentionally exhaustive — the real module creates a Supabase client
-// at import time; only auth.getUser is consumed by CallContext.
-jest.mock('../../lib/supabase.ts', () => ({
-  isSupabaseConfigured: true,
-  supabase: { auth: { getUser: (...args: unknown[]) => mockGetUser(...args) } },
-}));
 
 // Controllable fake telegraphRealtime: tests drive status transitions.
 type StatusListener = (s: string) => void;
@@ -68,7 +63,7 @@ jest.mock('../../services/telegraphRealtimeService.ts', () => ({
   },
 }));
 
-import { CallProvider, useCallState } from '../CallContext.tsx';
+import { CallProvider, useCallActions, useCallState, type CallActions, type LiveKitBridge } from '../CallContext.tsx';
 import { CallRealtimeBinding } from '../../components/calls/CallRealtimeBinding.tsx';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -89,11 +84,14 @@ const ringingSession = {
   endedAt: null,
 };
 
+let actions: CallActions;
 function Probe() {
   const s = useCallState();
+  actions = useCallActions();
   return (
     <View>
       <Text testID="phase">{s.phase}</Text>
+      <Text testID="error">{s.error ?? 'none'}</Text>
       <Text testID="incoming-call-id">{s.incoming?.callId ?? 'none'}</Text>
       <Text testID="incoming-caller-id">{s.incoming?.caller.id ?? 'none'}</Text>
       <Text testID="incoming-caller-name">{s.incoming?.caller.name ?? 'null'}</Text>
@@ -102,9 +100,9 @@ function Probe() {
   );
 }
 
-async function mountApp() {
+async function mountApp(bridge?: LiveKitBridge) {
   await render(
-    <CallProvider>
+    <CallProvider bridge={bridge}>
       <CallRealtimeBinding />
       <Probe />
     </CallProvider>,
@@ -123,8 +121,112 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStatusListeners.clear();
   mockCurrentStatus = 'connecting';
-  mockGetUser.mockResolvedValue({ data: { user: { id: CALLEE_ID } } });
+  changeSession(CALLEE_ID);
   mockJoinCall.mockResolvedValue({ ok: false, data: null, error: 'nope' });
+});
+
+describe('what could not be checked is asked again', () => {
+  const text = (id: string) => screen.getByTestId(id).props.children;
+  const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('no answer to the question for an open call: asked again after a short wait, and the ringing call is shown; not without end', async () => {
+    const none = { ok: false, data: null, error: 'degraded_unavailable' };
+    mockGetActiveCall.mockResolvedValueOnce(none).mockResolvedValue({ ok: true, data: { session: ringingSession } });
+    await mountApp();
+    await reconnect();
+    expect([text('phase'), mockGetActiveCall.mock.calls.length]).toEqual(['idle', 1]);
+    await wait(2_000);
+    expect([text('phase'), text('incoming-call-id')]).toEqual(['incoming_ringing', 'call-77']);
+    await wait(60_000); // it stops ringing by itself
+    mockGetActiveCall.mockClear();
+    mockGetActiveCall.mockResolvedValue(none);
+    await reconnect();
+    await wait(60_000);
+    expect([text('phase'), mockGetActiveCall.mock.calls.length]).toEqual(['idle', 4]);
+  });
+
+  it('another account signs in during the wait: the question is not asked again', async () => {
+    mockGetActiveCall.mockResolvedValue({ ok: false, data: null, error: 'unavailable' });
+    await mountApp();
+    await reconnect();
+    changeSession('somebody-else');
+    await wait(60_000);
+    expect(mockGetActiveCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('an acceptance that could not be checked: the call still rings for the time that is left, and the next tap connects', async () => {
+    const down = { ok: false, data: null, error: 'degraded_unavailable' };
+    const connect = jest.fn().mockResolvedValue(undefined);
+    const bridge = { connect, disconnect: jest.fn().mockResolvedValue(undefined), setSpeakerphone: jest.fn().mockResolvedValue(undefined) } as unknown as LiveKitBridge;
+    mockGetActiveCall.mockResolvedValue({ ok: true, data: { session: ringingSession } });
+    mockAcceptCall.mockResolvedValue(down);
+    await mountApp(bridge);
+    await reconnect();
+    await wait(20_000);
+    await act(async () => { expect(await actions.accept()).toBe(false); });
+    expect([text('phase'), text('incoming-call-id'), text('error')]).toEqual(['incoming_ringing', 'call-77', 'We could not connect you right now. Tap to try again.']);
+    mockAcceptCall.mockResolvedValue({ ok: true, data: { session: { ...ringingSession, status: 'active' }, livekitUrl: 'wss://x', token: 't' } });
+    await act(async () => { expect(await actions.accept()).toBe(true); });
+    expect([text('phase'), text('error'), connect.mock.calls.length]).toEqual(['connected', 'none', 1]);
+    await act(async () => { actions.endLocallyWithNotice(null); });
+
+    mockAcceptCall.mockResolvedValue(down);
+    await reconnect();
+    await wait(40_000);
+    await act(async () => { await actions.accept(); });
+    await wait(4_000);
+    expect(text('phase')).toBe('incoming_ringing');
+    await wait(1_500);
+    expect(text('phase')).toBe('idle'); // 45 seconds in all, not 45 more
+  });
+
+  it('answered on another phone of the same person: this one stops ringing', async () => {
+    mockGetActiveCall.mockResolvedValue({ ok: true, data: { session: ringingSession } });
+    await mountApp();
+    await reconnect();
+    await act(async () => { actions.noteAccepted('another-call'); });
+    expect(text('phase')).toBe('incoming_ringing');
+    await act(async () => { actions.noteAccepted('call-77'); });
+    expect([text('phase'), text('incoming-call-id'), text('error')]).toEqual(['idle', 'none', 'none']);
+  });
+
+  it('its own answer comes back as news: a running attempt is not thrown away for it', async () => {
+    const bridge = { connect: jest.fn().mockResolvedValue(undefined), disconnect: jest.fn().mockResolvedValue(undefined), setSpeakerphone: jest.fn().mockResolvedValue(undefined) } as unknown as LiveKitBridge;
+    mockGetActiveCall.mockResolvedValue({ ok: true, data: { session: ringingSession } });
+    let answer!: (value: unknown) => void;
+    mockAcceptCall.mockReturnValueOnce(new Promise((done) => { answer = done; }));
+    await mountApp(bridge);
+    await reconnect();
+    let accepted!: Promise<boolean>;
+    await act(async () => { accepted = actions.accept(); });
+    await act(async () => { actions.noteAccepted('call-77'); });
+    expect(text('phase')).toBe('incoming_ringing');
+    await act(async () => { answer({ ok: true, data: { session: { ...ringingSession, status: 'active' }, livekitUrl: 'wss://x', token: 't' } }); expect(await accepted).toBe(true); });
+    expect(text('phase')).toBe('connected');
+    await act(async () => { actions.endLocallyWithNotice(null); });
+  });
+
+  it('a tap the server could not check has accepted nothing: answered on another phone after it, this one stops ringing', async () => {
+    mockGetActiveCall.mockResolvedValue({ ok: true, data: { session: ringingSession } });
+    mockAcceptCall.mockResolvedValue({ ok: false, data: null, error: 'degraded_unavailable' });
+    await mountApp();
+    await reconnect();
+    await act(async () => { await actions.accept(); });
+    expect(text('phase')).toBe('incoming_ringing');
+    await act(async () => { actions.noteAccepted('call-77'); });
+    expect([text('phase'), text('incoming-call-id'), text('error')]).toEqual(['idle', 'none', 'none']);
+  });
+
+  it('a refusal still ends the ringing', async () => {
+    mockGetActiveCall.mockResolvedValue({ ok: true, data: { session: ringingSession } });
+    mockAcceptCall.mockResolvedValue({ ok: false, data: null, error: 'messaging_not_permitted' });
+    await mountApp();
+    await reconnect();
+    await act(async () => { await actions.accept(); });
+    expect([text('phase'), text('error')]).toEqual(['idle', "This person can't receive calls right now."]);
+  });
 });
 
 describe('incoming call survives an SSE reconnect', () => {
@@ -177,7 +279,7 @@ describe('incoming call survives an SSE reconnect', () => {
   });
 
   it('the caller of a ringing session does NOT get an incoming banner', async () => {
-    mockGetUser.mockResolvedValue({ data: { user: { id: CALLER_ID } } });
+    changeSession(CALLER_ID);
     mockGetActiveCall.mockResolvedValue({ ok: true, data: { session: ringingSession } });
     await mountApp();
 

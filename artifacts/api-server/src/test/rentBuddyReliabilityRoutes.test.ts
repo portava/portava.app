@@ -133,7 +133,7 @@ function makeFakeClient(opts: FakeOpts) {
         } else if (table === "rent_buddy_saved") {
           data = opts.savedRows ?? [];
         } else if (table === "rent_buddy_safety_checkins") {
-          data = opts.checkinRows ?? [];
+          data = (opts.checkinRows ?? []).filter((r: any) => !("user_id" in eqs) || r.user_id === eqs.user_id);
         } else if (table === "rent_buddy_safety_events") {
           data = opts.safetyEventRows ?? [];
         } else {
@@ -160,6 +160,7 @@ function makeFakeClient(opts: FakeOpts) {
   }
 
   return {
+    booking,
     updates,
     inserts,
     client: {
@@ -200,8 +201,8 @@ after(async () => {
   await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
 });
 
-async function call(method: string, path: string, fake: ReturnType<typeof makeFakeClient>, body: any = {}) {
-  _setTestClient(fake.client as any, true);
+async function call(method: string, path: string, fake: ReturnType<typeof makeFakeClient> | ReturnType<typeof makeMatchFakeClient>, body: any = {}) {
+  _setTestClient(fake.client, true);
   return fetch(`http://127.0.0.1:${port}${path}`, {
     method,
     headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" },
@@ -233,6 +234,98 @@ describe("completed_count — booking completion", () => {
 // ── Cancellation ───────────────────────────────────────────────────────────────
 
 describe("cancel_count — booking cancellation", () => {
+  for (const [body, expected] of [
+    [{ reason: "  Plans changed  " }, "Plans changed"],
+    [{ cancellation_reason: "New", reason: "Old" }, "New"],
+    [{ cancellation_reason: null, reason: "Old" }, null],
+    [{ reason: { invalid: true } }, null],
+  ] as const) {
+    it(`records the cancellation reason for ${JSON.stringify(body)}`, async () => {
+      const fake = makeFakeClient({ userId: TRAVELER_ID, bookingStatus: "confirmed" });
+      const res = await call("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/cancel`, fake, body);
+      assert.equal(res.status, 200);
+      const changes = fake.updates.filter(u => u.table === "rent_buddy_bookings" && u.payload.status === "cancelled_by_traveler");
+      assert.equal(changes.length, 1);
+      assert.equal(changes[0]!.payload.cancellation_reason, expected);
+    });
+  }
+  it("routes reviewed cancellations through the locked write and never falls back on refusal or response loss", async () => {
+    const prior = process.env.RAB_REVIEWED_CANCELLATION;
+    process.env.RAB_REVIEWED_CANCELLATION = "true";
+    try {
+      const terms = { basis: "review", changeId: "dd420ec4-0f59-42ed-a52a-71cb856096aa", step: 3 };
+      for (const [answer, status] of [["terms_changed",409],["review_required",409],["lost",503],["delay",409]] as const) {
+        const fake = makeFakeClient({userId: TRAVELER_ID, bookingStatus: "scheduled"});
+        const writes: unknown[] = [];
+        Object.assign(fake.client, { rpc: async (name: string, args: unknown) => {
+          if (name !== "rab_material_change_cancel_booking") throw new Error("unexpected rpc");
+          writes.push(args);
+          if (answer === "delay") return {data:null, error:{code:"P0001", message:"rescue_review_required"}};
+          if (answer === "lost") throw new Error("response lost");
+          return {data: answer, error: null};
+        }});
+        const res = await call("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/cancel`, fake, {cancelTerms: terms, reason: "plans"});
+        assert.equal(res.status, status);
+        assert.deepEqual(writes, [{p_booking:BOOKING_ID,p_traveler:TRAVELER_ID,p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:"plans",p_queue_notice:true}]);
+        assert.ok(!fake.updates.some(u => u.table === "rent_buddy_bookings"));
+        assert.ok(!fake.inserts.some(u => u.table === "buddy_booking_events"));
+      }
+    } finally {
+      if (prior === undefined) delete process.env.RAB_REVIEWED_CANCELLATION;
+      else process.env.RAB_REVIEWED_CANCELLATION = prior;
+    }
+  });
+  for (const lostRead of [false, true]) it("recovers a committed traveler cancellation, lost reread=" + lostRead, async t => {
+    const prior = process.env.RAB_REVIEWED_CANCELLATION;
+    const { NotificationService } = await import("../services/notifications/NotificationService.js");
+    const { sendDueCancellations } = await import("../lib/rentBuddyEndingNotices.js");
+    const notices = t.mock.method(NotificationService.prototype, "createDetailed", async () =>
+      ({row: null, refusal: "duplicate" as const}));
+    process.env.RAB_REVIEWED_CANCELLATION = "true";
+    try {
+      const opts = { userId: TRAVELER_ID, bookingStatus: "scheduled", bookingExists: true };
+      const fake = makeFakeClient(opts);
+      let writes = 0, queued = false, finished = 0;
+      const from = fake.client.from;
+      fake.client.from = table => {
+        const query = from(table);
+        if (table === "notifications") query.then = (resolve: any) => resolve({data: [{id: "notice"}], error:null});
+        return query;
+      };
+      Object.assign(fake.client, { rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === "rab_material_change_claim_cancel") {
+          const data = queued ? [{id: "row", booking_id: BOOKING_ID, lease: "lease", attempts: 1}] : [];
+          queued = false;
+          return { data, error: null };
+        }
+        if (name === "rab_material_change_finish_cancel") {
+          assert.deepEqual(args, { p_id: "row", p_lease: "lease" });
+          finished++;
+          return {data:true, error:null};
+        }
+        if (name !== "rab_material_change_cancel_booking") return { data: null, error: null };
+        writes++;
+        queued = true;
+        Object.assign(fake.booking, { status: "cancelled_by_traveler", cancellation_reason: "plans" });
+        opts.bookingExists = !lostRead;
+        throw new Error("response lost");
+      }});
+      const res = await call("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/cancel`, fake,
+        { cancelTerms: { basis: "none", changeId: null, step: null }, reason: "plans" });
+      assert.equal(res.status, lostRead ? 503 : 200);
+      opts.bookingExists = true;
+      if (lostRead) assert.equal(notices.mock.calls.length, 0);
+      assert.equal(await sendDueCancellations(fake.client as any), 0);
+      assert.equal(writes, 1);
+      assert.equal(finished, 1);
+      assert.equal(fake.inserts.filter(u => u.table === "buddy_booking_events").length, 0, "only the RPC records the event");
+      assert.equal(notices.mock.calls.filter(({ arguments: [notice] }) =>
+        notice?.userId === BUDDY_USER_ID && notice.eventType === "rent_buddy.booking_cancelled_by_traveler").length, 1);
+    } finally {
+      if (prior === undefined) delete process.env.RAB_REVIEWED_CANCELLATION;
+      else process.env.RAB_REVIEWED_CANCELLATION = prior;
+    }
+  });
   it("increments cancel_count when the BUDDY cancels", async () => {
     const fake = makeFakeClient({
       userId: BUDDY_USER_ID, bookingStatus: "confirmed",
@@ -432,7 +525,7 @@ describe("report-no-show — alias URL reachability", () => {
 // columns exist with divergent values the canonical completed_count must win,
 // because that is the column the scorer (and the ranking tie-break) reads.
 
-function makeMatchFakeClient(buddyRow: Record<string, any>) {
+function makeMatchFakeClient(buddyRow: Record<string, any>, others: Record<string, any>[] = [], trust: Record<string, any>[] = []) {
   function makeBuilder(table: string): any {
     const b: any = {
       select:    () => b,
@@ -477,7 +570,7 @@ function makeMatchFakeClient(buddyRow: Record<string, any>) {
       then: (resolve: any, reject: any) => {
         // The match endpoint fetches rent_buddy_profiles as an array and
         // trust_profiles as an array. Everything else is a write or unused.
-        const data = table === "rent_buddy_profiles" ? [buddyRow] : [];
+        const data = table === "rent_buddy_profiles" ? [buddyRow, ...others] : table === "trust_profiles" ? trust : [];
         return Promise.resolve({ data, error: null }).then(resolve, reject);
       },
     };
@@ -774,7 +867,7 @@ describe("mapProfile — completed_count takes precedence over completed_booking
     // Buddy row deliberately has the two counters out of sync.
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID,
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       city: "Manila", country: "Philippines",
       display_name: "Test Buddy", tagline: null,
       languages: ["English"], categories: ["city"],
@@ -822,7 +915,7 @@ describe("match display cards — completed_count takes precedence over complete
   it("returns completedBookings=7 (not 3) in results[0] when completed_count=7 and completed_bookings=3", async () => {
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Manila",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       display_name: "Test Buddy", tagline: null,
       country: "Philippines",
       categories: ["city"], languages: ["English"],
@@ -838,7 +931,7 @@ describe("match display cards — completed_count takes precedence over complete
       group_approved: true, nightlife_approved: false, arrival_approved: false,
       category_approvals: {}, max_group_size: 4,
       new_buddy_public_only: false, new_buddy_daytime_only: false,
-      risk_hold: false, created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
     };
 
     const fake = makeMatchFakeClient(buddyRow);
@@ -990,9 +1083,9 @@ describe("GET safety-checkins — rows arrive in ascending created_at order", ()
     // Rows supplied newest-first; the route's .order("created_at", { ascending: true })
     // must re-sort them so the response arrives oldest-first.
     const checkinRows = [
-      { id: "c3", booking_id: BOOKING_ID, created_at: "2026-08-01T12:00:00.000Z" },
-      { id: "c1", booking_id: BOOKING_ID, created_at: "2026-08-01T10:00:00.000Z" },
-      { id: "c2", booking_id: BOOKING_ID, created_at: "2026-08-01T11:00:00.000Z" },
+      { id: "c3", booking_id: BOOKING_ID, user_id: TRAVELER_ID, created_at: "2026-08-01T12:00:00.000Z" },
+      { id: "c1", booking_id: BOOKING_ID, user_id: TRAVELER_ID, created_at: "2026-08-01T10:00:00.000Z" },
+      { id: "c2", booking_id: BOOKING_ID, user_id: TRAVELER_ID, created_at: "2026-08-01T11:00:00.000Z" },
     ];
     const fake = makeFakeClient({
       userId: TRAVELER_ID,
@@ -1015,6 +1108,15 @@ describe("GET safety-checkins — rows arrive in ascending created_at order", ()
       [...timestamps].sort(),
       "checkins must arrive in ascending created_at order",
     );
+  });
+
+  it("shows each person their OWN check-ins, not the other person's and not an outsider's", async () => {
+    const checkinRows = [TRAVELER_ID, BUDDY_USER_ID, STRANGER_ID].map((user_id) => ({ id: user_id, booking_id: BOOKING_ID, user_id, created_at: "2026-08-01T10:00:00.000Z" }));
+    for (const userId of [TRAVELER_ID, BUDDY_USER_ID]) {
+      const fake = makeFakeClient({ userId, bookingStatus: "in_progress", completingUserHasBuddyProfile: userId === BUDDY_USER_ID, checkinRows });
+      const res = await call("GET", `/api/rent-a-buddy/bookings/${BOOKING_ID}/safety-checkins`, fake);
+      assert.deepEqual(((await res.json()) as any).checkins.map((c: any) => c.id), [userId]);
+    }
   });
 });
 
@@ -1201,9 +1303,9 @@ describe("GET safety-events — rows arrive in ascending created_at order", () =
     // Rows supplied newest-first; the route's .order("created_at", { ascending: true })
     // must re-sort them so the response arrives oldest-first.
     const safetyEventRows = [
-      { id: "e3", booking_id: BOOKING_ID, created_at: "2026-08-01T12:00:00.000Z" },
-      { id: "e1", booking_id: BOOKING_ID, created_at: "2026-08-01T10:00:00.000Z" },
-      { id: "e2", booking_id: BOOKING_ID, created_at: "2026-08-01T11:00:00.000Z" },
+      { id: "e3", booking_id: BOOKING_ID, actor_user_id: TRAVELER_ID, created_at: "2026-08-01T12:00:00.000Z" },
+      { id: "e1", booking_id: BOOKING_ID, actor_user_id: TRAVELER_ID, created_at: "2026-08-01T10:00:00.000Z" },
+      { id: "e2", booking_id: BOOKING_ID, actor_user_id: TRAVELER_ID, created_at: "2026-08-01T11:00:00.000Z" },
     ];
     const fake = makeFakeClient({
       userId: TRAVELER_ID,
@@ -1440,7 +1542,7 @@ describe("available-now — completed_count takes precedence over completed_book
     // completed_count so the display card shows 5, not 1.
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Bangkok",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       categories: ["city"], languages: ["English"],
       hourly_rate_usd: 25, half_day_rate_usd: null, full_day_rate_usd: null,
       vibe_tags: [], energy_type: null, buddy_level: "experienced",
@@ -1453,7 +1555,7 @@ describe("available-now — completed_count takes precedence over completed_book
       group_approved: true, nightlife_approved: false, arrival_approved: false,
       category_approvals: {}, max_group_size: 4,
       new_buddy_public_only: false, new_buddy_daytime_only: false,
-      risk_hold: false, created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
     };
 
     const fake = makeMatchFakeClient(buddyRow);
@@ -1489,7 +1591,7 @@ describe("sections display cards — completed_count takes precedence over compl
   it("returns completedBookings=9 (not 2) in at least one section when completed_count=9 and completed_bookings=2", async () => {
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Manila",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       display_name: "Test Buddy", tagline: null,
       country: "Philippines",
       categories: ["city"], languages: ["English"],
@@ -1553,7 +1655,7 @@ describe("saved-buddies display cards — completed_count takes precedence over 
     // completed_count so the display card shows 11, not 4.
     const buddyProfile = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Bangkok",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       display_name: "Test Buddy", tagline: null, country: "Thailand",
       categories: ["city"], languages: ["English"],
       hourly_rate_usd: 30, half_day_rate_usd: null, full_day_rate_usd: null,
@@ -1568,7 +1670,7 @@ describe("saved-buddies display cards — completed_count takes precedence over 
       group_approved: false, nightlife_approved: false,
       arrival_approved: false, category_approvals: {}, max_group_size: 4,
       new_buddy_public_only: false, new_buddy_daytime_only: false,
-      risk_hold: false, created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
 
@@ -1589,6 +1691,7 @@ describe("saved-buddies display cards — completed_count takes precedence over 
         select:      () => b,
         eq:          () => b,
         neq:         () => b,
+        in:          () => b, // the accounts of the saved Buddies
         // See makeMatchFakeClient: saved-buddies now resolves fetchBlockedSet,
         // which calls `.or(...)`. Without it the endpoint fails closed to an
         // empty list and this assertion reads "0 !== 1".
@@ -1643,7 +1746,7 @@ describe("top-buddies-in-city display cards — completed_count takes precedence
   it("returns completedBookings=5 (not 1) when completed_count=5 and completed_bookings=1", async () => {
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Manila",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       display_name: "Test Buddy", tagline: null,
       country: "Philippines",
       categories: ["city"], languages: ["English"],
@@ -1717,6 +1820,7 @@ function makeOffersFakeClient(buddyRow: Record<string, any>) {
       select:      () => b,
       eq:          () => b,
       neq:         () => b,
+      in:          () => b, // the accounts of the Buddies who answered
       // See makeMatchFakeClient: the offers endpoint now resolves
       // fetchBlockedSet, which calls `.or(...)`.
       or:          () => b,
@@ -1751,7 +1855,7 @@ describe("offers endpoint buddy card — completed_count takes precedence over c
     // over the legacy completed_bookings column.
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID,
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       city: "Manila", country: "Philippines",
       display_name: "Test Buddy", tagline: null,
       languages: ["English"], categories: ["city"],
@@ -1799,7 +1903,7 @@ describe("toBuddyScoringData — completed_count takes precedence over completed
     // completed_count so the scorer and tie-break logic see 7, not 3.
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Manila",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       categories: ["city"], languages: ["English"],
       hourly_rate_usd: 20, half_day_rate_usd: null, full_day_rate_usd: null,
       vibe_tags: [], energy_type: null, buddy_level: "experienced",
@@ -1812,7 +1916,7 @@ describe("toBuddyScoringData — completed_count takes precedence over completed
       group_approved: true, nightlife_approved: false, arrival_approved: false,
       category_approvals: {}, max_group_size: 4,
       new_buddy_public_only: false, new_buddy_daytime_only: false,
-      risk_hold: false, created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
     };
 
     const fake = makeMatchFakeClient(buddyRow);
@@ -1837,13 +1941,24 @@ describe("toBuddyScoringData — completed_count takes precedence over completed
   });
 });
 
+describe("POST /rent-a-buddy/match: a Buddy whose trust was never measured", () => {
+  it("comes after an equal one with a low measured value, and no value is made up for them", async () => {
+    const row = (id: string, user_id: string) => ({ id, user_id, city: "Manila", status: "active", admin_status: "active", risk_hold: false, categories: ["city"], languages: ["English"], created_at: new Date().toISOString() });
+    const unmeasured = row("00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000b1"), low = row("00000000-0000-4000-8000-0000000000a2", "00000000-0000-4000-8000-0000000000b2");
+    const res = await call("POST", "/api/rent-a-buddy/match", makeMatchFakeClient(unmeasured, [low], [{ user_id: low.user_id, overall_score: 20 }]), { city: "Manila" });
+    assert.equal(res.status, 200);
+    const { results } = (await res.json()) as any;
+    assert.deepEqual(results.map((r: any) => [r.id, r.scoreBreakdown.trustScore]), [[low.id, 20], [unmeasured.id, undefined]]);
+  });
+});
+
 // ── Lead ruling D-B-RESNOTE (2026-10-07): a moderator's note never reaches a party ──
 // GET …/safety-events used to answer select("*"), so the moderator's
 // `admin_notes` on a safety event went to BOTH booking parties. The route now
 // builds each row from an allowlist (routes/rentABuddySpec.ts toPartySafetyEvent).
 import { toPartySafetyEvent } from "../routes/rentABuddySpec.js";
 
-describe("D-B-RESNOTE: safety events reach a party without the moderator's admin_notes", () => {
+describe("D-B-RESNOTE: safety events reach their author without the moderator's admin_notes, and nobody else on the booking (owner, 2026-12-18)", () => {
   const NOTE = "MODERATOR ONLY: escalated to trust team";
   const ROW = {
     id: "se-1", booking_id: BOOKING_ID, actor_user_id: TRAVELER_ID, target_user_id: null, event_type: "end_early",
@@ -1851,16 +1966,17 @@ describe("D-B-RESNOTE: safety events reach a party without the moderator's admin
   };
 
   for (const [who, userId, hasBuddyProfile] of [["traveler", TRAVELER_ID, false], ["buddy", BUDDY_USER_ID, true]] as const) {
-    it(`the ${who} gets every event, and no admin_notes`, async () => {
+    it(`the ${who} gets ${userId === ROW.actor_user_id ? "the event they reported" : "no event the other person reported"}, and no admin_notes`, async () => {
       const fake = makeFakeClient({ userId, bookingStatus: "in_progress", completingUserHasBuddyProfile: hasBuddyProfile, safetyEventRows: [ROW] });
       const res = await call("GET", `/api/rent-a-buddy/bookings/${BOOKING_ID}/safety-events`, fake);
       assert.equal(res.status, 200);
       const text = await res.text();
       const body = JSON.parse(text);
+      assert.doesNotMatch(text, /MODERATOR ONLY/);
+      if (userId !== ROW.actor_user_id) return assert.deepEqual(body.safetyEvents, []);
       assert.equal(body.safetyEvents.length, 1);
       assert.equal(body.safetyEvents[0].event_type, "end_early");
       assert.equal("admin_notes" in body.safetyEvents[0], false);
-      assert.doesNotMatch(text, /MODERATOR ONLY/);
     });
   }
 

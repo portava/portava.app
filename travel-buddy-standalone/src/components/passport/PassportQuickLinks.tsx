@@ -11,9 +11,8 @@
  * src/navigation/portavaRoutes.ts); Share is delegated to the parent (`onShare`)
  * because the share sheet's data lives with the owner's passport hook.
  *
- * Pure/import-safe: React Native core + lucide glyphs + expo-router only, so it
- * mounts inside the existing passport-tab component tests without new mocks.
- * Light "paper" palette via passportTokens (PP).
+ * The three that hold a person's travel are tiles; the rest are rows of one ink panel,
+ * like "Plan together" on Pulse.
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
@@ -27,10 +26,11 @@ import {
   CalendarClock,
   CalendarCheck,
   Share2,
-  ChevronRight, Brain, History,
+  ArrowUpRight, Brain, History,
 } from 'lucide-react-native';
-import { space, radius, avatar, icon } from '../../theme/tokens.ts';
-import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { CityPhoto } from '../ui/CityPhoto.tsx';
+import { TicketShape } from '../ui/Ticket.tsx';
 import { yearbookHref } from '../../features/passport/passportNav.ts';
 
 export interface PassportQuickLinksProps {
@@ -87,7 +87,7 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
     {
       key: 'yearbook',
       label: 'Yearbook',
-      sublabel: 'Your travel year by year, with the receipts',
+      sublabel: 'Your travel, year by year',
       Icon: BookOpen,
       // The §9 Yearbook route is built by passportNav's yearbookHref() rather
       // than hard-coded here, so the route string (and its year param) has a
@@ -114,7 +114,7 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
     {
       key: 'remembers',
       label: 'Compass remembers',
-      sublabel: 'What Portava remembers — forget or correct it',
+      sublabel: 'See what Rumazi remembers. Correct or forget it',
       Icon: Brain,
       onPress: () => router.push('/passport/remembers' as any),
       testID: 'quicklink-remembers',
@@ -122,7 +122,7 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
     {
       key: 'recaps',
       label: 'Recaps & On this day',
-      sublabel: 'Your travel, looked back on — private to you',
+      sublabel: 'Look back on your travel. Only you see it',
       Icon: History,
       onPress: () => router.push('/passport/recaps' as any),
       testID: 'quicklink-recaps',
@@ -137,37 +137,52 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
     },
   ];
 
+  const tile = (key: string) => rows.find(row => row.key === key)!;
+  const world = tile('my-world'), journeys = tile('journeys'), yearbook = tile('yearbook');
+  const listed = rows.filter(row => row !== world && row !== journeys && row !== yearbook);
+  const button = (row: LinkRow) => ({
+    testID: row.testID, onPress: row.onPress, accessibilityRole: 'button' as const,
+    accessibilityLabel: row.label, accessibilityHint: row.sublabel,
+  });
+
   return (
     <View style={s.wrap} accessibilityLabel="Passport sections">
-      <Text style={s.sectionLabel}>Explore your passport</Text>
-      <View style={s.card}>
-        {rows.map((row, i) => {
+      <Text style={s.title} accessibilityRole="header">Explore your passport</Text>
+      <Pressable {...button(world)} style={({ pressed }) => pressed && s.pressed}>
+        <CityPhoto scene="coast" width={900} height={560} style={[s.tile, s.world]}>
+          <Text style={[s.worldLabel, s.light]}>{world.label}</Text>
+          <Text style={[s.tileSub, s.light]}>{world.sublabel}</Text>
+        </CityPhoto>
+      </Pressable>
+      <View style={s.pair}>
+        <Pressable {...button(journeys)} style={({ pressed }) => [s.half, s.wide, pressed && s.pressed]}>
+          <View style={[s.tile, s.fill, s.orange]}>
+            <View style={s.mark} pointerEvents="none"><RouteIcon size={86} strokeWidth={1.5} color={brand.ink} /></View>
+            <Text style={s.tileLabel}>{journeys.label}</Text>
+            <Text style={s.tileSub}>{journeys.sublabel}</Text>
+          </View>
+        </Pressable>
+        <Pressable {...button(yearbook)} style={({ pressed }) => [s.half, pressed && s.pressed]}>
+          <CityPhoto scene="trail" width={560} height={480} style={[s.tile, s.fill]}>
+            <Text style={[s.tileLabel, s.light]}>{yearbook.label}</Text>
+            <Text style={[s.tileSub, s.light]}>{yearbook.sublabel}</Text>
+          </CityPhoto>
+        </Pressable>
+      </View>
+      <View style={s.panel}>
+        {listed.map((row, i) => {
           const Glyph = row.Icon;
           return (
-            <Pressable
-              key={row.key}
-              testID={row.testID}
-              onPress={row.onPress}
-              accessibilityRole="button"
-              accessibilityLabel={row.label}
-              style={({ pressed }) => [
-                s.row,
-                i < rows.length - 1 && s.rowDivider,
-                pressed && s.rowPressed,
-              ]}
-            >
+            <Pressable key={row.key} {...button(row)} style={({ pressed }) => [s.row, i > 0 && s.divider, pressed && s.pressed]}>
               <View style={s.rowIcon}>
-                <Glyph size={icon.s20} color={PP.ink} />
+                <View style={StyleSheet.absoluteFill}><TicketShape width={48} height={34} tilted /></View>
+                <View style={s.overTicket}><Glyph size={19} color={brand.ink} strokeWidth={2.2} /></View>
               </View>
               <View style={s.rowText}>
-                <Text style={s.rowLabel} numberOfLines={1}>
-                  {row.label}
-                </Text>
-                <Text style={s.rowSublabel} numberOfLines={1}>
-                  {row.sublabel}
-                </Text>
+                <Text style={s.rowLabel}>{row.label}</Text>
+                <Text style={s.rowSublabel}>{row.sublabel}</Text>
               </View>
-              <ChevronRight size={icon.s18} color={PP.inkMuted} />
+              <ArrowUpRight size={20} color={brand.onInk} strokeWidth={2.1} />
             </Pressable>
           );
         })}
@@ -177,38 +192,29 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: 16, marginTop: space.lg, gap: space.sm },
-  sectionLabel: { ...PP_LABEL, marginLeft: 2 },
-  card: {
-    backgroundColor: PP.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: PP.borderLight,
-    overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-  },
-  rowDivider: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: PP.borderLight,
-  },
-  rowPressed: { backgroundColor: PP.paperDeep },
-  rowIcon: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: PP.paperDeep,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowText: { flex: 1, gap: 1 },
-  rowLabel: { fontSize: 15, fontWeight: '600', color: PP.ink },
-  rowSublabel: { fontSize: 12, color: PP.inkMuted },
+  wrap: { marginHorizontal: 16, marginTop: 34, gap: 10 },
+  title: { ...voice.section, color: brand.ink, marginHorizontal: 4, marginBottom: 4 },
+  tile: { borderRadius: corner.tile, overflow: 'hidden', justifyContent: 'flex-end', padding: 16, gap: 2 },
+  world: { minHeight: 190, padding: 20 },
+  worldLabel: { ...voice.section, fontSize: 34, lineHeight: 38, letterSpacing: -1.3 },
+  pair: { flexDirection: 'row', gap: 10 },
+  half: { flex: 1, minHeight: 152 },
+  wide: { flex: 1.2 },
+  fill: { flex: 1 },
+  orange: { backgroundColor: brand.orange },
+  mark: { position: 'absolute', right: -14, top: -12, opacity: 0.9 },
+  tileLabel: { ...voice.card, color: brand.ink },
+  tileSub: { fontSize: 14, lineHeight: 18, fontWeight: '500', letterSpacing: -0.2, color: brand.ink },
+  light: { color: brand.paper },
+  panel: { backgroundColor: brand.ink, borderRadius: corner.card, paddingHorizontal: 20, paddingVertical: 8 },
+  row: { minHeight: 78, flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 14 },
+  divider: { borderTopWidth: 1, borderColor: brand.inkLine },
+  rowIcon: { width: 48, height: 34, alignItems: 'center', justifyContent: 'center' },
+  overTicket: { zIndex: 1 },
+  rowText: { flex: 1, gap: 2 },
+  rowLabel: { ...voice.card, fontSize: 19, lineHeight: 23, color: brand.paper },
+  rowSublabel: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.onInk },
+  pressed: { opacity: 0.92, transform: [{ scale: 0.975 }] },
 });
 
 export default PassportQuickLinks;

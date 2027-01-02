@@ -50,8 +50,8 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", hiddenGemsRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;
@@ -144,6 +144,7 @@ function makeFakeClient(state: FakeState, userId: string) {
         return builder;
       },
       order()  { return builder; },
+      or()     { return builder; }, // only the block list is read with it, and nobody here is blocked
       limit()  { return builder; },
       range()  { return builder; },
       maybeSingle() { return resolveSingle(true); },
@@ -226,7 +227,7 @@ function makeGem(overrides: Partial<any> = {}): any {
     submitted_by:      "other-user",
     visit_count:       3,
     save_count:        7,
-    sensitivity_level: "public",
+    visibility: "public", sensitivity_level: "public",
     created_at:        "2026-01-01T00:00:00Z",
     updated_at:        "2026-01-01T00:00:00Z",
     ...overrides,

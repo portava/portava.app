@@ -102,7 +102,7 @@ describe('MediaContributionScreen', () => {
     await fireEvent.press(screen.getByTestId('media-contribution-precision-after_i_leave'));
     await waitFor(() => expect(screen.getByTestId('media-contribution-submit').props.accessibilityState.disabled).toBe(false));
     await fireEvent.press(screen.getByTestId('media-contribution-submit'));
-    await waitFor(() => expect(screen.getByText('Saved — your perspective appears once you have left.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Saved. Your perspective appears once you have left.')).toBeTruthy());
   });
 
   it('a failed SAVE is retried as a save — the file is not uploaded a second time', async () => {
@@ -124,7 +124,7 @@ describe('MediaContributionScreen', () => {
   it('a place that cannot be loaded offers nothing to contribute to', async () => {
     mockGetCanonicalPlace.mockResolvedValue(null);
     await render(<MediaContributionScreen placeId={PLACE_ID} pickMedia={pick} />);
-    await waitFor(() => expect(screen.getByText('This place could not be loaded')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('This place could not be loaded')).toBeTruthy());
     expect(screen.queryByTestId('media-contribution-sheet')).toBeNull();
   });
 });

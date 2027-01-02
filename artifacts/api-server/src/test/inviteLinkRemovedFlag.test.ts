@@ -61,6 +61,7 @@ function makeFakeClient(tables: Record<string, FakeTable>) {
       select(_cols?: string) { return obj; },
       update(patch: Row) { _update = patch; return obj; },
       eq(col: string, val: any)  { filters.push((r) => r[col] === val); return obj; },
+      neq(col: string, val: any) { filters.push((r) => r[col] !== val); return obj; },
       in(col: string, vals: any[]) { filters.push((r) => (vals as any[]).includes(r[col])); return obj; },
       order(col: string, opts?: any) { _orderCol = col; _orderAsc = opts?.ascending !== false; return obj; },
       maybeSingle() { _maybeSingle = true; return resolve(); },
@@ -190,7 +191,7 @@ describe("invite-link removed-member flagging", () => {
       ]},
       trip_members: { rows: [
         // Alice is still a member
-        { trip_id: TRIP_ID, user_id: ALICE_ID, role: "member" },
+        { trip_id: TRIP_ID, user_id: ALICE_ID, role: "member", status: "accepted" },
       ]},
       profiles: { rows: [
         { id: ALICE_ID, full_name: "Alice", username: "alice", avatar_url: null },
@@ -294,8 +295,8 @@ describe("invite-link removed-member flagging", () => {
       ]},
       trip_members: { rows: [
         // Alice and Carol are still members; Bob was removed
-        { trip_id: TRIP_ID, user_id: ALICE_ID, role: "member" },
-        { trip_id: TRIP_ID, user_id: CAROL_ID, role: "member" },
+        { trip_id: TRIP_ID, user_id: ALICE_ID, role: "member", status: "accepted" },
+        { trip_id: TRIP_ID, user_id: CAROL_ID, role: "member", status: "accepted" },
       ]},
       profiles: { rows: [
         { id: ALICE_ID, full_name: "Alice",  username: "alice",  avatar_url: null },

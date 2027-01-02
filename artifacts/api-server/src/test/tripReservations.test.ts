@@ -13,6 +13,7 @@
  * Runtime: node:test + node:assert/strict. No network / no real DB.
  * Run: node --import tsx/esm --test src/test/tripReservations.test.ts
  */
+import {reservationImportFixture} from './helpers/reservationImportFixture.js';
 import { describe, it, beforeEach, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -134,6 +135,7 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       },
     },
     from: (tableName: string) => chain(tableName),
+    rpc:reservationImportFixture(chain),
   };
 
   return { client, db };
@@ -282,9 +284,12 @@ describe("trip reservations routes", () => {
     assert.equal(row.status, "pending_confirm");
     assert.equal(row.created_from, "paste");
     assert.equal(row.title, "Hotel Azul");
-    assert.equal(row.raw_text, pasted, "original text stored for audit");
+    const [held] = db.trip_reservations.rows;
+    assert.equal(held.raw_text, pasted, "original text stored for audit");
+    assert.equal(JSON.stringify(r.body).includes("Check-in Aug 14"), false, "and it does not leave the server");
     assert.equal(row.extraction_confidence, 0.92);
-    assert.equal(row.extraction.confirmationRef, "ABC123", "model output kept verbatim");
+    assert.equal(held.extraction.confirmationRef, "ABC123", "model output kept verbatim");
+    assert.equal(row.confirmation_ref, "ABC123", "the one who pasted it has the code");
     assert.equal(row.starts_at, "2026-08-14T15:00:00.000Z");
     assert.equal(r.body.needsConfirmation, true);
 
@@ -385,11 +390,11 @@ describe("trip reservations routes", () => {
     }));
     _setTestClient(client, true);
 
-    const all = await req("GET", `/trips/${TRIP_ID}/reservations`, { token: "member2-token" });
+    const all = await req("GET", `/trips/${TRIP_ID}/reservations`, { token: "member-token" });
     assert.equal(all.status, 200);
     assert.equal(all.body.reservations.length, 2);
 
-    const pending = await req("GET", `/trips/${TRIP_ID}/reservations?status=pending_confirm`, { token: "member2-token" });
+    const pending = await req("GET", `/trips/${TRIP_ID}/reservations?status=pending_confirm`, { token: "member-token" });
     assert.equal(pending.body.reservations.length, 1);
     assert.equal(pending.body.reservations[0].id, RES_ID);
 
@@ -465,9 +470,23 @@ describe("trip reservations routes", () => {
     assert.equal(db.trip_plan_items.rows.length, 1, "second confirm must not duplicate the plan item");
   });
 
+  it('preserves both records when a reviewed reschedule needs the disabled Trips command service',async()=>{
+    const {client,db}=makeFakeClient(baseTables({trip_reservations:{rows:[seedReservation({version:2})]},
+      trip_plan_items:{rows:[{id:RES2_ID,trip_id:TRIP_ID,source_id:RES_ID,source_type:'manual',removed_at:null,
+        starts_at:null,ends_at:null,category:'accommodation'}]}}));
+    _setTestClient(client,true);
+    const before=JSON.stringify(db.trip_reservations.rows);
+    const result=await req('POST',`/trips/${TRIP_ID}/reservations/${RES_ID}/confirm`,{token:'member-token',body:{
+      addToPlan:true,reviewed:{version:2,type:'stay',title:'Hotel Azul',startsAt:'2026-08-16T09:00:00Z',endsAt:null}}});
+    assert.equal(result.status,503);
+    assert.equal(result.body.message,'This booking is already on the plan with other details, and we cannot change it there right now. Nothing was saved. You can confirm it without adding it to the plan.'); // the app shows it
+    assert.equal(JSON.stringify(db.trip_reservations.rows),before);
+    assert.equal(db.trip_plan_items.rows[0].starts_at,null);
+  });
+
   // ── PATCH permission matrix ─────────────────────────────────────────────────
 
-  it("PATCH: creator, trip owner, and co_host may edit; another member may not", async () => {
+  it("PATCH: creator, trip owner, and co_host may edit a confirmed one; another member may not", async () => {
     const cases: Array<{ token: string; expect: number }> = [
       { token: "member-token",  expect: 200 }, // creator
       { token: "owner-token",   expect: 200 }, // trip owner
@@ -477,7 +496,7 @@ describe("trip reservations routes", () => {
 
     for (const c of cases) {
       const { client } = makeFakeClient(baseTables({
-        trip_reservations: { rows: [seedReservation()] },
+        trip_reservations: { rows: [seedReservation({ status: "confirmed" })] },
       }));
       _setTestClient(client, true);
       const r = await req("PATCH", `/trips/${TRIP_ID}/reservations/${RES_ID}`, {
@@ -518,7 +537,7 @@ describe("trip reservations routes", () => {
 
   it("dismiss sets status dismissed", async () => {
     const { client, db } = makeFakeClient(baseTables({
-      trip_reservations: { rows: [seedReservation()] },
+      trip_reservations: { rows: [seedReservation({ status: "confirmed" })] },
     }));
     _setTestClient(client, true);
 
@@ -533,7 +552,7 @@ describe("trip reservations routes", () => {
 
   it("DELETE allows creator and trip owner, but not co_host", async () => {
     const mk = () => makeFakeClient(baseTables({
-      trip_reservations: { rows: [seedReservation()] },
+      trip_reservations: { rows: [seedReservation({ status: "confirmed" })] },
     }));
 
     let ctx = mk();

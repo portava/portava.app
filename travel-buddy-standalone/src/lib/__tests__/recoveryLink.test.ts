@@ -37,6 +37,19 @@ describe('recoveryLinkAction', () => {
     assert.equal(recoveryLinkAction('travelbuddy://update-password#access_token=AT&type=recovery'), null, 'no refresh token');
   });
 
+  it('only accepts a reset from configured origins without ambiguous credentials', () => {
+    for (const link of [
+      'https://example.test/update-password?code=a',
+      'http://rumazi.com/update-password?code=a',
+      'https://x@rumazi.com/update-password?code=a',
+      'another://update-password?code=a',
+      'travelbuddy://update-password?code=a&code=b',
+      'travelbuddy://update-password?code=a#error=access_denied',
+      'travelbuddy://update-password?code=a#type=recovery&access_token=x&refresh_token=y',
+      'travelbuddy://update-password#type=recovery&access_token=x&access_token=z&refresh_token=y',
+    ]) assert.equal(recoveryLinkAction(link), null);
+  });
+
   it('the Google sign-in callback is NOT a recovery link, whatever it carries', () => {
     assert.equal(recoveryLinkAction('travelbuddy://auth/callback?code=pkce-code'), null);
     assert.equal(recoveryLinkAction('travelbuddy://auth/callback#access_token=AT&refresh_token=RT&type=recovery'), null);

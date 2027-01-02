@@ -73,7 +73,7 @@ export function commitmentDetailsDraft(v: CommitmentDetailsValue, zone: string |
   };
   const checked = commitmentDetailsPayload(details);
   if (!checked.ok) {
-    return notReady(checked.reason === 'LOCAL_ARRIVAL_AFTER_START' ? 'The arrival time is after it starts — you need to be there by the start or earlier.' : "One of these can't be saved as typed.", 'group');
+    return notReady(checked.reason === 'LOCAL_ARRIVAL_AFTER_START' ? 'The arrival time is after it starts. You need to be there by the start or earlier.' : "One of these can't be saved as typed.", 'group');
   }
   return { ready: true, value: details, problem: null, where: null };
 }

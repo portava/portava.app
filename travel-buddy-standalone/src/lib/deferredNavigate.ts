@@ -21,6 +21,10 @@ import { router, type Href } from 'expo-router';
 const SHEET_CLOSE_MS = 320;
 
 export function closeThenNavigate(close: () => void, path: string | Href): void {
+  closeThenRun(close, () => router.push(path as any));
+}
+
+export function closeThenRun(close: () => void, action?: () => void): void {
   close();
-  setTimeout(() => router.push(path as any), SHEET_CLOSE_MS);
+  if (action) setTimeout(action, SHEET_CLOSE_MS);
 }

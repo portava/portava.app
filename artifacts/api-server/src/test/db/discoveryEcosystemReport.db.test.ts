@@ -24,7 +24,7 @@ import { HAVE_DB, LOCAL_DB_URL, exec, seedUser, deleteUser } from "./localDb.js"
 import { runReadOnly, readTraceCorpus } from "../../lib/discoveryTraceRead.js";
 import {
   buildEcosystemReport, ECOSYSTEM_STOP_SQL, ECOSYSTEM_REPEATS_SQL, ECOSYSTEM_SPAM_SQL,
-  ECOSYSTEM_TRAILS_SQL, ECOSYSTEM_PAGES_SQL, type ReadOutcome, ECOSYSTEM_NEW_CREATORS_SQL, ECOSYSTEM_STALE_SQL,  // §84: the two defined monitors
+  ECOSYSTEM_TRAILS_SQL, ECOSYSTEM_PAGES_PRESENT_SQL, ecosystemPagesSql, type ReadOutcome, ECOSYSTEM_NEW_CREATORS_SQL, ECOSYSTEM_STALE_SQL,  // §84: the two defined monitors
 } from "../../lib/discoveryEcosystemGovernor.js";
 import { DiscoveryServePoint } from "../../lib/discoveryServeLog.js";
 
@@ -44,6 +44,14 @@ const read = (sql: string): ReadOutcome => {
   return r.ok ? { ok: true, value: r.stdout } : { ok: false, error: r.error };
 };
 
+/** The pages source this database has, chosen by the probe reportDiscoveryEcosystem.ts uses. */
+function pagesRead(): ReadOutcome {
+  const mode = read(ECOSYSTEM_PAGES_PRESENT_SQL);
+  if (!mode.ok) return mode;
+  assert.ok(mode.value === "legacy" || mode.value === "t", `no readable request log: ${mode.value}`);
+  return read(ecosystemPagesSql(mode.value === "legacy"));
+}
+
 function report() {
   const corpus = readTraceCorpus(LOCAL_DB_URL, vars);
   return buildEcosystemReport({
@@ -53,7 +61,7 @@ function report() {
     repeats: read(ECOSYSTEM_REPEATS_SQL),
     spam: read(ECOSYSTEM_SPAM_SQL),
     trails: read(ECOSYSTEM_TRAILS_SQL),
-    pages: read(ECOSYSTEM_PAGES_SQL), newCreators: read(ECOSYSTEM_NEW_CREATORS_SQL), stale: read(ECOSYSTEM_STALE_SQL),
+    pages: pagesRead(), newCreators: read(ECOSYSTEM_NEW_CREATORS_SQL), stale: read(ECOSYSTEM_STALE_SQL),
   });
 }
 const m = (r: ReturnType<typeof report>, id: string) => r.monitors.find((x) => x.id === id)!.reading as any;
@@ -116,7 +124,7 @@ describe("census-discovery DV-80 — the monitor reads, executed read-only", { s
     // One of five Discovery exposures came from the hidden-gems surface.
     assert.equal(m(r, "hidden_gem_exposure").value, 1 / 5);
     // One page of three items, one of them the same place under its other id.
-    assert.equal(m(r, "duplicate_saturation").value, 1 / 3);
+    assert.equal(m(r, "duplicate_saturation").value, 1 / 3, JSON.stringify(m(r, "duplicate_saturation")));
     assert.equal(m(r, "new_creator_success").state, "insufficient_sample"); assert.equal(m(r, "new_creator_success").detail.newCreators, 0); assert.equal(m(r, "stale_content").value, 0); assert.equal(m(r, "stale_content").sample, 5);  // §84 (D-W10-R1-15): measured now; C1/C2's places are dated after `until`, so no creator is new in this window, and every item was first served inside it, so none is stale
   });
 
@@ -134,6 +142,9 @@ describe("census-discovery DV-80 — the monitor reads, executed read-only", { s
     assert.equal(r.status, 0, r.stderr);
     const out = JSON.parse(r.stdout);
     assert.equal(out.monitors.find((x: any) => x.id === "spam_rate").reading.value, 1 / 2);
+    assert.equal(out.monitors.find((x: any) => x.id === "duplicate_saturation").reading.value, 1 / 3);
+    // The script chooses its own sources, so every monitor must agree with E1's reads.
+    assert.deepEqual(out.monitors, JSON.parse(JSON.stringify(report().monitors)));
     assert.match(out.adjust, /^not built/);
     assert.equal(count(), before);
   });

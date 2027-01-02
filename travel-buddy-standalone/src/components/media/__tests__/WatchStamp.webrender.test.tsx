@@ -1,9 +1,12 @@
 /**
  * WatchStamp.webrender.test.tsx — real runtime repro of the "stamp tap does
  * nothing" bug, run under jest-expo/web + real react-dom so the actual
- * useWatchStamp + StampAnimationProvider + WatchItemOverlay code paths run
- * (not native-renderer mocks). Mirrors clicking the rail stamp icon in the
- * live preview and reading the console, per the live-testing report.
+ * useWatchStamp + WatchItemOverlay code paths run (not native-renderer mocks).
+ * Mirrors clicking the rail stamp icon in the live preview.
+ *
+ * Since 2027-01-02 (audit A0) the rail button answers in place, at the press:
+ * there is no stamp travelling across the window, so the hook runs here with
+ * no StampAnimationProvider around it, and the fill is there before any timer.
  *
  * Runs via jest.web.config.js (pnpm run test:component).
  */
@@ -23,7 +26,7 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: ({ children }: any) => children,
 }));
 // NOTE: intentional stub — real haptics unavailable under jsdom; only the
-// two members StampAnimationContext imports are needed.
+// two members the stamp's haptic uses are needed.
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn().mockResolvedValue(undefined),
   ImpactFeedbackStyle: { Heavy: 'heavy' },
@@ -42,7 +45,6 @@ jest.mock('../../../services/stamps.ts', () => ({
 
 import { WatchItemOverlay } from '../WatchItemOverlay.tsx';
 import { useWatchStamp } from '../../../hooks/useWatchStamp.ts';
-import { StampAnimationProvider } from '../../../context/StampAnimationContext.tsx';
 import type { MediaFeedItem } from '../../../types/media.ts';
 
 function makeItem(): MediaFeedItem {
@@ -62,7 +64,6 @@ function makeItem(): MediaFeedItem {
     saveCount: 0,
     likedByMe: false,
     savedByMe: false,
-    // @ts-expect-error — stamp fields may not be in the strict type yet
     stampCount: 0,
     isStampedByViewer: false,
   } as MediaFeedItem;
@@ -105,16 +106,11 @@ afterEach(async () => {
 });
 
 describe('Watch rail stamp button — real runtime repro', () => {
-  it('logs the full press → API → animation → visual-fill pipeline', async () => {
-    mockStampEntity.mockResolvedValue({ ok: true, data: { count: 1, isStamped: true } });
+  it('a press stamps at once: one request, the rail drawn stamped, no provider and no timer needed', async () => {
+    let answer!: (v: unknown) => void;
+    mockStampEntity.mockReturnValue(new Promise((r) => { answer = r; }));
 
-    await act(async () => {
-      root.render(
-        <StampAnimationProvider>
-          <Harness />
-        </StampAnimationProvider>,
-      );
-    });
+    await act(async () => { root.render(<Harness />); });
 
     const button = container.querySelector('[aria-label="Stamp"]') as HTMLElement | null;
     expect(button).not.toBeNull();
@@ -123,18 +119,14 @@ describe('Watch rail stamp button — real runtime repro', () => {
       button?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
 
-    // Give the setTimeout(fireImpact, TRAVEL_MS) inside triggerStamp a chance
-    // to fire (real timers — TRAVEL_MS is 400ms).
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 600));
-    });
+    // Before the server has answered, and with no animation to wait for:
+    expect(mockStampEntity.mock.calls).toEqual([['media', 'item-hanoi-1']]);
+    expect(container.querySelector('[aria-label="Unstamp"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Stamp"]')).toBeNull();
+    expect(container.innerHTML.includes('rotate(-7')).toBe(true); // the icon's stamped state
 
-    expect(mockStampEntity).toHaveBeenCalledWith('media', 'item-hanoi-1');
-    // The definitive assertion: did the icon end up in the active/filled state?
-    const iconRotated = container.innerHTML.includes('rotate(-7');
-    // eslint-disable-next-line no-console
-    console.log('[TEST_RESULT] mockStampEntity calls:', mockStampEntity.mock.calls.length);
-    // eslint-disable-next-line no-console
-    console.log('[TEST_RESULT] icon shows active rotation (-7deg):', iconRotated);
+    await act(async () => { answer({ ok: true, data: { count: 1, isStamped: true } }); });
+    expect(container.querySelector('[aria-label="Unstamp"]')).not.toBeNull();
+    expect(mockStampEntity).toHaveBeenCalledTimes(1);
   });
 });

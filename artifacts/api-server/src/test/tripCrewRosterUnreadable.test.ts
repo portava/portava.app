@@ -88,7 +88,7 @@ function makeClient(state: State = {}) {
     }
     if (table === "trips") return state.trips ?? [];
     if (table === "trip_members") return state.tripMembers ?? [];
-    if (table === "trip_crew_location_sessions") return state.crewSessions ?? []; if (table === "trust_restrictions") return state.trustRestrictions ?? [];
+    if (table === "trip_crew_location_sessions") return state.crewSessions ?? []; if (table === "trust_restrictions") return state.trustRestrictions ?? []; if (table === "profiles") return [{ id: USER_ID, account_status: "active", user_account_states: [] }]; // whose account is active is read before a share runs
     return [];
   }
 
@@ -109,7 +109,7 @@ function makeClient(state: State = {}) {
       neq(c: string, v: any) { filters.push((r) => r[c] !== v); return b; },
       in(c: string, vs: any[]) { filters.push((r) => vs.includes(r[c])); return b; },
       is() { return b; },
-      lt() { return b; },
+      lt() { return b; }, gte(c: string, v: any) { filters.push((r) => r[c] >= v); return b; },
       gt() { return b; },
       or() { return b; },
       order() { return b; },

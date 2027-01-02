@@ -1,7 +1,7 @@
 import { filterCurrentPostAuthors } from '../postAuthorAudience.js';
-import { readBlockExclusions } from '../exclusionSet.js';
+import { readBlockExclusions } from '../exclusionSet.js'; import { nameVisibleFor } from '../publicIdentity.js';
 import { isPostPublished, canReadPost } from '../postVisibility.js';
-import { postPlaceWithheldFrom } from '../postPlaceDisclosure.js';
+import { postPlaceWithheldFrom } from '../postPlaceDisclosure.js'; import { withPlaceWords } from '../postPlaceWordRead.js';
 import { postMediaStorageRef } from '../media/postMediaModerationHold.js';
 import { toCanonicalModerationStatus, toStoredMediaVisibility } from '../media/mediaAssetContract.js';
 import { mayViewUnderOverride } from '../mediaVisibility.js';
@@ -10,7 +10,7 @@ import { NON_DISTRIBUTABLE_MEDIA_MODERATION_STATES } from '../mediaEligibility.j
 const ANONYMOUS = '00000000-0000-0000-0000-000000000000';
 const MAX_POSTS = 160;
 const SHELVES = ['videos', 'photos', 'viewpoints', 'foodNearby', 'experiences'];
-const POST_COLUMNS = 'id,author_id,trip_id,visibility,status,post_status,publish_at,published_at,canonical_place_id,location_privacy_mode,deleted_at,updated_at,created_at,content,media_urls,media_type,media_thumbnail_url,post_buckets,like_count';
+const POST_COLUMNS = 'id,author_id,trip_id,visibility,status,post_status,publish_at,published_at,canonical_place_id,location_privacy_mode,deleted_at,updated_at,created_at,content,media_urls,media_type,media_thumbnail_url,post_buckets,like_count,pulse_geo_tags(location_visibility,hotel_blur_applied)';
 const MEDIA_COLUMNS = 'id,post_id,user_id,storage_bucket,storage_path,public_url,thumbnail_url,thumbnail_storage_path,media_type,processing_status,moderation_status,sort_order';
 
 async function all(query: PromiseLike<any>): Promise<any[]> {
@@ -40,7 +40,7 @@ export async function readLivingCommunityPosts(sc: any, ids: string[], placeId: 
   if (ids.length > MAX_POSTS) throw new Error('Community source page is too large');
   if (!ids.length) return new Map();
   const viewer = viewerId || ANONYMOUS;
-  const source = await all(sc.from('posts').select(POST_COLUMNS, { count: 'exact' }).in('id', ids).limit(MAX_POSTS));
+  const source = await withPlaceWords<any>(sc, await all(sc.from('posts').select(POST_COLUMNS, { count: 'exact' }).in('id', ids).limit(MAX_POSTS)), viewerId);
   const publicRows = source.filter(p => p.canonical_place_id === placeId && p.status === 'active' && p.deleted_at == null
     && typeof p.author_id === 'string' && isPostPublished(p) && canReadPost(p, ANONYMOUS, false, false)
     && (!p.publish_at || Number.isFinite(Date.parse(p.publish_at)) && Date.parse(p.publish_at) <= Date.now())
@@ -65,10 +65,11 @@ export async function readLivingCommunityPosts(sc: any, ids: string[], placeId: 
   const paths = [...new Set(urls.map(objectPath).filter((v): v is string => !!v))];
   // No per-photo round trips for ordinary public media. All canonical assets,
   // retained moderation and attachment overrides are read once for the page.
+  const emptyLedger: Array<{ storage_path: string; verdict: string }> = [];
   const [byPath, byUrl, ledger] = await Promise.all([
     paths.length ? all(sc.from('media_assets').select('id,owner_user_id,storage_bucket,storage_path,public_url,moderation_status,processing_status,visibility,deleted_at', { count: 'exact' }).in('storage_path', paths).limit(640)) : [],
     urls.length ? all(sc.from('media_assets').select('id,owner_user_id,storage_bucket,storage_path,public_url,moderation_status,processing_status,visibility,deleted_at', { count: 'exact' }).in('public_url', urls).limit(640)) : [],
-    paths.length ? all(sc.from('post_media_moderation_ledger').select('storage_path,verdict', { count: 'exact' }).in('storage_path', paths).limit(640)) : [],
+    paths.length ? all(sc.from('post_media_moderation_ledger').select('storage_path,verdict', { count: 'exact' }).in('storage_path', paths).limit(640)) : emptyLedger,
   ]);
   const assets = [...new Map([...byPath, ...byUrl].map(a => [a.id, a])).values()];
   const attachments = assets.length ? await all(sc.from('media_attachments').select('media_asset_id,entity_id,visibility_override', { count: 'exact' })
@@ -130,7 +131,8 @@ export async function projectLivingCommunity(sc: any, payload: any, viewerId?: s
       buckets: (payload.buckets ?? []).map((b: any) => ({ ...b, posts: mapList(b.posts ?? []).map((p: any) => ({ id: p.id, mediaUrl: p.mediaUrl, thumbnailUrl: p.thumbnailUrl, caption: p.caption })), ...(lostSource ? { postCount: null } : {}) })),
       timeline: payload.timeline ? { ...payload.timeline, posts: mapList(payload.timeline.posts ?? []).map((p: any) => { const { mediaType, buckets, ...rest } = p; return rest; }) } : payload.timeline,
       aiSummary: summaryCurrent ? payload.aiSummary : null,
-      topContributor: payload.topContributor && [...current.values()].some(row => row.authorId === payload.topContributor.userId) && !lostSource ? payload.topContributor : null,
+      topContributor: payload.topContributor && [...current.values()].some(row => row.authorId === payload.topContributor.userId) && !lostSource
+        ? { ...payload.topContributor, displayName: payload.topContributor.userId === viewerId || await nameVisibleFor(sc, payload.topContributor.userId) ? payload.topContributor.displayName : payload.topContributor.handle ?? null } : null,
       rating: lostSource ? null : payload.rating };
   } catch { return empty; }
 }

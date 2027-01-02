@@ -15,6 +15,8 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockTarget,
   useFocusEffect: (callback: () => unknown) => require('react').useEffect(callback, [callback]),
 }));
+// NOTE: intentionally exhaustive; insets are not under test.
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // NOTE: the screen's actual role check is exercised against a controlled resolved guard.
 jest.mock('../../../src/hooks/useRequireAdmin', () => ({ useRequireAdmin: () => false }));
 // NOTE: the current session is controlled without creating an auth client.
@@ -30,13 +32,6 @@ jest.mock('../../../src/services/reportedContentRemoval', () => ({
   getContentRemovalContext: jest.fn(), pendingContentRemoval: () => mockPending,
   confirmContentRemoval: jest.fn(), submitContentRemoval: jest.fn(),
 }));
-// NOTE: layout is outside the admin confirmation/recovery state machine being exercised.
-jest.mock('../../../src/components/settings/SettingsUI', () => {
-  const R = require('react'); const { Text, View, Pressable } = require('react-native');
-  return { SettingsScreen: ({ children }: any) => R.createElement(View, null, children),
-    SettingsSection: ({ children }: any) => R.createElement(View, null, children),
-    SettingsRow: ({ title, onPress }: any) => R.createElement(Pressable, { onPress }, R.createElement(Text, null, title)) };
-});
 // NOTE: the destructive prompt's callbacks are exercised explicitly; native Modal timing is independent.
 jest.mock('../../../src/components/ReasonPromptModal', () => ({ ReasonPromptModal: (props: unknown) => { mockPrompt = props; return null; } }));
 
@@ -59,6 +54,7 @@ it('requires the explicit reason prompt before submitting the current preview', 
   await waitFor(() => expect(screen.getByText('Current reported item')).toBeTruthy());
   await fireEvent.press(screen.getByText('Remove content…'));
   expect(mockPrompt.visible).toBe(true);
+  expect(mockPrompt.message).toMatch(/author of the post is shown this reason/); // the API passes it on (artifacts/api-server/src/lib/postRejection.ts)
   expect(removal.submitContentRemoval).not.toHaveBeenCalled();
   await act(async () => { mockPrompt.onSubmit('Reviewed report'); });
   expect(removal.confirmContentRemoval).toHaveBeenCalledWith(expect.anything(), context, 'Reviewed report');
@@ -86,4 +82,24 @@ it('invalidates an open confirmation when the session changes', async () => {
   expect(removal.confirmContentRemoval).not.toHaveBeenCalled();
   expect(removal.submitContentRemoval).not.toHaveBeenCalled();
   expect(screen.getByText('Your session changed.')).toBeTruthy();
+});
+
+describe('a story, a highlight, a memory and a shared moment', () => {
+  afterEach(() => { mockTarget.subjectType = 'post'; });
+  it.each([
+    ['story', /Takes this story down/, 'If it was also saved as a highlight, that highlight stays'],
+    ['highlight', /Takes this highlight down/, 'An appeal can bring it back'],
+    ['memory', /Takes this memory down/, 'but not the experience it shared with other people or its invitations'],
+    ['shared_moment', /Takes this shared moment down for all its members/, 'What they added to it stays theirs'],
+  ])('%s: the page says beforehand what goes, and takes it down', async (subjectType, takes, besides) => {
+    mockTarget.subjectType = subjectType;
+    (removal.getContentRemovalContext as jest.Mock).mockResolvedValue({ ...context, subjectType, preview: null });
+    await render(<ReportedContentScreen />);
+    await waitFor(() => expect(screen.getByText('Remove content…')).toBeTruthy());
+    expect((removal.getContentRemovalContext as jest.Mock).mock.calls[0][0].target).toEqual({ ...mockTarget });
+    expect([screen.queryByText(takes) !== null, screen.queryByText(new RegExp(besides)) !== null]).toEqual([true, true]);
+    await fireEvent.press(screen.getByText('Remove content…'));
+    await act(async () => { mockPrompt.onSubmit('Reviewed report'); });
+    expect(screen.getByText('Return to reports')).toBeTruthy();
+  });
 });

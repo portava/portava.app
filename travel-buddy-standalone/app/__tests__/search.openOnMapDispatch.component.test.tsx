@@ -24,7 +24,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
 import { searchUnified } from '../../src/services/discovery.ts';
 
@@ -270,8 +270,8 @@ function mapRow(over: Partial<InputSuggestion> = {}): InputSuggestion {
 
 const PAST_DEBOUNCE = { timeout: 4000 };
 
-async function typeInto(r: any) {
-  fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), 'lantern');
+async function typeInto(r: Awaited<ReturnType<typeof render>>) {
+  await fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), 'lantern');
 }
 
 describe('SearchScreen — an Open-on-map row opens the map on the entity (G134)', () => {
@@ -286,7 +286,7 @@ describe('SearchScreen — an Open-on-map row opens the map on the entity (G134)
     const r = await render(<SearchScreen />);
     await typeInto(r);
     const btn = await r.findByTestId('action-global_search:action:open-map:places:p1', undefined, PAST_DEBOUNCE);
-    fireEvent.press(btn);
+    await fireEvent.press(btn);
     expect(mockRouterPush).toHaveBeenCalledWith('/map?focusId=p1&title=Lantern%20Cafe&entry=search');
   });
 
@@ -300,7 +300,8 @@ describe('SearchScreen — an Open-on-map row opens the map on the entity (G134)
     });
     const r = await render(<SearchScreen />);
     await typeInto(r);
-    await new Promise((res) => setTimeout(res, 600));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)); });
+    expect(mockRequest).toHaveBeenCalled();
     expect(r.queryByTestId('action-e1')).toBeNull();
   });
 
@@ -312,7 +313,8 @@ describe('SearchScreen — an Open-on-map row opens the map on the entity (G134)
     });
     const r = await render(<SearchScreen />);
     await typeInto(r);
-    await new Promise((res) => setTimeout(res, 600));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)); });
+    expect(mockRequest).toHaveBeenCalled();
     expect(r.queryByTestId('action-bad')).toBeNull();
     expect(mockRouterPush).not.toHaveBeenCalledWith(expect.stringContaining('lat='));
   });

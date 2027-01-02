@@ -1,20 +1,18 @@
 /**
  * beta-smoke.ts — READ-ONLY smoke check of a running BETA API.
  *
- *   pnpm -C scripts beta:smoke --base https://portava-beta.replit.app
+ *   pnpm -C scripts beta:smoke --base https://rumazi-staging.onrender.com
  *
- * Every request is a GET without a user token (check 6 sends only the beta
+ * Every request is a GET without a user token (checks 6 and 7 send only the beta
  * PUBLISHABLE key, which is public by design). Nothing is written: the check
  * never calls POST /auth/signup (a misconfigured beta would CREATE an account
  * for it), never starts a verification session, never books.
  *
  * CHECKS (each PASS or FAIL; any FAIL exits 1)
  *   1. health            GET /api/healthz → 200 {status:"ok"}
- *   2. sign-up closed    GET /api/auth/signup-status → 200 exactly
- *                        {signupsEnabled:false, inviteOnly:true}
- *                        (disable_signups engaged + invite_only_beta on, read
- *                        through the live database — so this also proves the
- *                        API reaches a database holding the beta flag policy)
+ *   2. public signup     GET /api/auth/signup-status → 200 exactly
+ *                        {signupsEnabled:true, inviteOnly:false}
+ *                        (disable_signups and invite_only_beta both off)
  *   3. auth required     GET /api/verification/status with no token → 401
  *                        (a 503 server_not_configured here means the
  *                        service-role key is missing)
@@ -33,13 +31,12 @@
  *                        true; every served flag reads the policy's value (the API's
  *                        live-places derivation applied, LIVE_PLACES_REQUIREMENTS); a client
  *                        flag the policy does not know may only be served false; a flag that
- *                        is not a client flag must not be served at all. This proves
- *                        beta-config.yml applied THIS policy to the database this API reads
- *                        (re-dispatch it after any policy edit, or this check fails).
+ *                        is not a client flag must not be served at all. Verify
+ *                        server-only values separately with beta-configure.
  *   6. Auth sign-up      GET https://emfpckykpzfturllshly.supabase.co/auth/v1/settings with
- *      closed            the beta PUBLISHABLE key from travel-buddy-standalone/eas.json (public
+ *      available         the beta PUBLISHABLE key from travel-buddy-standalone/eas.json (public
  *                        by design; the endpoint is public GoTrue settings) → 200 with
- *                        disable_signup === true. This is what closes the APP's own sign-up
+ *                        disable_signup === false. This enables the app's sign-up
  *                        path (supabase.auth.signUp, Apple/Google), which checks 2 and 5 cannot
  *                        see. A 401 means eas.json's key is not portava-beta's.
  *   7. profiles' personal for each column 3740 forbids a client to read (date_of_birth, full_name,
@@ -88,11 +85,11 @@ export interface SmokeResult {
   detail: string;
 }
 
-/** Production's API origin — this smoke is for the beta and refuses it. */
-const PRODUCTION_ORIGIN_HOST = "portava.replit.app";
+/** Where production answers: the API's own list (lib/deploymentEnvironment.ts PRODUCTION_API_HOSTS) and www. This smoke is for the beta and refuses them. */
+const PRODUCTION_ORIGIN_HOSTS = ["portava.replit.app", "rumazi.com", "www.rumazi.com", "rumazi-production-api.onrender.com"];
 
 export function smokeBaseRefusal(base: string | null): string | null {
-  if (!base) return "--base <url> is required, e.g. --base https://portava-beta.replit.app";
+  if (!base) return "--base <url> is required, e.g. --base https://rumazi-staging.onrender.com";
   let url: URL;
   try {
     url = new URL(base);
@@ -102,12 +99,15 @@ export function smokeBaseRefusal(base: string | null): string | null {
   if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
     return "--base must be https (or localhost)";
   }
-  if (url.hostname === PRODUCTION_ORIGIN_HOST) return `${base} is PRODUCTION's origin. This smoke checks the beta only.`;
+  if (PRODUCTION_ORIGIN_HOSTS.includes(url.hostname.replace(/\.$/, ""))) return `${base} is PRODUCTION's origin. This smoke checks the beta only.`;
   return null;
 }
 
 async function getJson(fetchImpl: SmokeFetch, url: string, headers: Record<string, string> = {}): Promise<{ status: number; body: unknown; raw: string }> {
-  const res = await fetchImpl(url, { method: "GET", headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(15_000) });
+  // Only the first health probe can wake a sleeping free Render instance.
+  // Normal API and external Auth/REST checks retain their short deadline.
+  const waking = url === "https://rumazi-staging.onrender.com/api/healthz";
+  const res = await fetchImpl(url, { method: "GET", headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(waking ? 105_000 : 15_000) });
   const raw = await res.text();
   let body: unknown = raw;
   try { body = JSON.parse(raw); } catch { /* keep raw text; the check reports it */ }
@@ -177,13 +177,22 @@ export function flagPolicyMismatch(served: Record<string, unknown>, policy: Flag
     if (!(flag in served)) { if (on) wrong.push(`${flag} not served (policy ON)`); continue; }
     if (served[flag] !== on) wrong.push(`${flag}=${JSON.stringify(served[flag])} (policy ${on})`);
   }
+  // Count these separately even if client mismatches fill the sample. Updating
+  // the flag values cannot remove server-only keys from an older API response.
+  let outside = 0;
   for (const [flag, value] of Object.entries(served)) {
-    if (!clientFlags.has(flag)) { wrong.push(`${flag} served (not a client flag: the public bundle must not publish it)`); continue; }
+    if (!clientFlags.has(flag)) { outside++; continue; }
     if (!want.has(flag) && value !== false) wrong.push(`${flag}=${JSON.stringify(value)} (not in the policy; only false is acceptable)`);
   }
-  if (wrong.length === 0) return null;
-  const shown = wrong.slice(0, 12).join(", ");
-  return `${wrong.length} flag(s) differ from scripts/src/beta-flag-policy.json — re-dispatch beta-config.yml after any policy edit: ${shown}${wrong.length > 12 ? ", …" : ""}`;
+  const total = wrong.length + outside;
+  if (total === 0) return null;
+  const report = [`${total} flag(s) differ from scripts/src/beta-flag-policy.json.`];
+  if (outside) report.push(`${outside} outside the client list. Check the deployed API revision and public flag filter.`);
+  if (wrong.length) {
+    report.push(`${wrong.length} client ${wrong.length === 1 ? "setting differs" : "settings differ"}. Check the beta migration history and configuration before applying the policy.`);
+    report.push(wrong.slice(0, 12).join(", ") + (wrong.length > 12 ? ", …" : ""));
+  }
+  return report.join(" ");
 }
 
 /** The beta project's public Auth settings endpoint (GoTrue GET /settings). */
@@ -244,10 +253,10 @@ export async function runBetaSmoke(base: string, fetchImpl: SmokeFetch, opts: Sm
   }
   await check("health", "/api/healthz", (r) =>
     r.status === 200 && same(r.body, { status: "ok" }) ? null : `expected 200 {"status":"ok"}, got ${r.status} ${snippet(r.raw)}`);
-  await check("sign-up closed (invite-only)", "/api/auth/signup-status", (r) =>
-    r.status === 200 && same(r.body, { signupsEnabled: false, inviteOnly: true })
+  await check("self-service signup available", "/api/auth/signup-status", (r) =>
+    r.status === 200 && same(r.body, { signupsEnabled: true, inviteOnly: false })
       ? null
-      : `expected 200 {"signupsEnabled":false,"inviteOnly":true}, got ${r.status} ${snippet(r.raw)}`);
+      : `expected 200 {"signupsEnabled":true,"inviteOnly":false}, got ${r.status} ${snippet(r.raw)}`);
   await check("auth required", "/api/verification/status", (r) =>
     r.status === 401 ? null
       : r.status === 503 ? `got 503 — the service-role key is missing on the beta deployment (${snippet(r.raw)})`
@@ -270,15 +279,16 @@ export async function runBetaSmoke(base: string, fetchImpl: SmokeFetch, opts: Sm
   try {
     key = opts.publishableKey ?? (opts.readPublishableKey ?? betaPublishableKey)();
   } catch (err) {
-    results.push({ name: "Supabase Auth sign-up closed", ok: false, detail: (err as Error).message });
+    results.push({ name: "Supabase Auth signup available", ok: false, detail: (err as Error).message });
     return results;
   }
-  await check("Supabase Auth sign-up closed", "/auth/v1/settings (portava-beta)", (r) => {
+  await check("Supabase Auth signup available", "/auth/v1/settings (portava-beta)", (r) => {
     if (r.status === 401) return "401 — the publishable key in travel-buddy-standalone/eas.json (beta) is not accepted by portava-beta";
     const body = typeof r.body === "object" && r.body !== null ? (r.body as { disable_signup?: unknown; external?: Record<string, unknown> }) : null;
-    if (r.status !== 200 || !body) return `expected 200 {disable_signup:true,…}, got ${r.status} ${snippet(r.raw)}`;
-    if (body.disable_signup !== true) {
-      return `disable_signup=${JSON.stringify(body.disable_signup)} — Supabase Auth still accepts new users (the app's own sign-up path); dispatch beta-config.yml`;
+    if (r.status !== 200 || !body) return `expected 200 {disable_signup:false,…}, got ${r.status} ${snippet(r.raw)}`;
+    if (body.external?.email !== true) return "Email authentication is unavailable on beta.";
+    if (body.disable_signup !== false) {
+      return `disable_signup=${JSON.stringify(body.disable_signup)} — Supabase Auth has not confirmed public signup; dispatch beta-config.yml`;
     }
     return null;
   }, BETA_AUTH_SETTINGS_URL, { apikey: key });

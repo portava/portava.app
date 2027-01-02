@@ -10,9 +10,12 @@
  * success asks the card to re-read: the value shown is always the server's, never this field's.
  */
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
-import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { FieldInput, field } from '../../../components/ui/formKit.tsx';
+import { Outcome, PlanButton } from '../planning/planKit.tsx';
+import { errorCopy } from '../../../lib/errorCopy.ts';
 import { writeFailureText, type ApiWrite } from '../shared/tripApi.ts';
 import { gateEntryProblem, recordTripFlightGate, type TripFlight } from './tripLayoverConnections.ts';
 
@@ -31,6 +34,7 @@ export function TripFlightGateControl({ tripId, flight, record = recordTripFligh
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<ApiWrite<unknown> | null>(null);
   const id = flight.id;
+  const { fontScale } = useWindowDimensions();
 
   async function onSave() {
     const p = gateEntryProblem({ departureGate: gate });
@@ -42,44 +46,46 @@ export function TripFlightGateControl({ tripId, flight, record = recordTripFligh
     setSaving(false);
     setResult(w);
     if (w.state === 'done') {
-      setGate('');
+      if (!w.warning) setGate(''); // else it stays, to be sent again
       onRecorded?.();
     }
   }
 
   return (
     <View style={s.wrap} testID={`trip-flight-gate-${id}`}>
-      <Text style={s.detail} testID={`trip-flight-gate-current-${id}`}>
-        {flight.departureGate ? `Gate ${flight.departureGate} (as last recorded)` : 'Gate not recorded yet'}
-      </Text>
+      {flight.departureGate ? (
+        <Text style={s.held} testID={`trip-flight-gate-current-${id}`}>Gate <Text style={s.gate}>{flight.departureGate}</Text> (as last recorded)</Text>
+      ) : <Text style={s.none} testID={`trip-flight-gate-current-${id}`}>Gate not recorded yet</Text>}
+      <Text style={[field.label, s.label]}>Gate on the board</Text>
       <View style={s.row}>
-        <TextInput
+        <FieldInput
           value={gate}
           onChangeText={setGate}
-          placeholder="Gate on the board, e.g. B4"
+          placeholder="e.g. B4"
           autoCapitalize="characters"
           maxLength={40}
-          style={s.input}
+          wrong={problem !== null}
+          style={[s.input, { flexBasis: 84 * Math.max(1, fontScale) }]}
           testID={`trip-flight-gate-input-${id}`}
           accessibilityLabel={`Departure gate for ${flight.designator ?? 'this flight'}`}
         />
-        <Pressable onPress={() => void onSave()} disabled={saving} style={s.button} testID={`trip-flight-gate-save-${id}`} accessibilityRole="button">
-          <Text style={s.buttonText}>{saving ? 'Saving…' : 'Save gate'}</Text>
-        </Pressable>
+        <PlanButton label={saving ? 'Saving…' : 'Save gate'} accessibilityLabel="Save gate" tone="soft" busy={saving} disabled={saving} onPress={() => void onSave()} style={s.save} testID={`trip-flight-gate-save-${id}`} />
       </View>
-      {problem ? <Text style={s.problem} testID={`trip-flight-gate-problem-${id}`}>{problem}</Text> : null}
-      {result && result.state !== 'done' ? <Text style={s.problem} testID={`trip-flight-gate-not-saved-${id}`}>{writeFailureText(result)}</Text> : null}
-      {result && result.state === 'done' ? <Text style={s.detail} testID={`trip-flight-gate-saved-${id}`}>Gate saved. Departure boards change: check it again before you head back.</Text> : null}
+      {problem ? <Outcome alert testID={`trip-flight-gate-problem-${id}`}>{problem}</Outcome> : null}
+      {result && result.state !== 'done' ? <Outcome alert testID={`trip-flight-gate-not-saved-${id}`}>{writeFailureText(result)}</Outcome> : null}
+      {result && result.state === 'done' ? <Outcome kept testID={`trip-flight-gate-saved-${id}`}>Gate saved. Departure boards change: check it again before you head back.</Outcome> : null}
+      {result && result.state === 'done' && result.warning ? <Outcome alert testID={`trip-flight-gate-warning-${id}`}>{errorCopy(result.warning, 'Your Safe Return timer could not be checked against this flight. Go by the return time of your layover.')}</Outcome> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { gap: space.xs, marginTop: space.xs },
-  row: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
-  detail: { ...t.stamp, color: color.mute },
-  problem: { ...t.stamp, color: color.ink, fontWeight: '600' },
-  input: { ...t.small, flex: 1, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
-  button: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  buttonText: { ...t.small, color: color.ink },
+  wrap: { borderRadius: 20, padding: 16, backgroundColor: brand.paper },
+  held: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary },
+  gate: { ...voice.code, color: brand.ink },
+  none: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  label: { marginTop: 14, marginBottom: 7 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  input: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  save: { minHeight: 54, borderRadius: 27 },
 });

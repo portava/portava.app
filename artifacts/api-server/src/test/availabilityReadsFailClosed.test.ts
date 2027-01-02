@@ -51,7 +51,7 @@ function rows(): Record<string, Record<string, any>[]> {
       { id: ALICE, handle: "alice", name: "Alice", avatar_url: null },
       { id: BOB, handle: "bob", name: "Bob", avatar_url: null },
     ],
-    circle_memberships: [{ user_id: ALICE, other_id: BOB }],
+    circle_memberships: [{ user_id: ALICE, other_id: BOB }], circle_invites: [{ owner_id: ALICE, recipient_id: BOB, status: "accepted" }],
     availability_nudges: [{ id: "n1", sender_id: BOB, trip_id: TRIP, nudge_date: "2026-10-06", created_at: SOON, recipient_id: ALICE }],
     profile_privacy_settings: [],
     user_privacy_settings: [],
@@ -135,6 +135,19 @@ describe("the same shape elsewhere in the file", () => {
     const listDown = await get(`/circles/${ALICE}/availability`, (ctx) =>
       ctx.table === "circle_memberships" && ctx.eq("other_id") === undefined ? DOWN : null);
     assert.equal(listDown.status, 503);
+  });
+
+  it("GET /circles/:id/availability: a member who never accepted the invitation is not shown; unreadable invitations refuse", async () => {
+    // A membership row alone does not show that the person in it agreed.
+    for (const circle_invites of [[], [{ owner_id: ALICE, recipient_id: BOB, status: "pending" }]]) {
+      _setTestClient(makeFailClosedClient({ rows: { ...rows(), circle_invites }, users: { tok: ALICE } }), true);
+      const r = await fetch(`${base}/circles/${ALICE}/availability`, { headers: { authorization: "Bearer tok" } });
+      const body = await r.json() as any;
+      assert.equal(r.status, 200, JSON.stringify(body));
+      assert.equal(body.members.length, 1);
+      assert.equal(JSON.stringify(body).includes(BOB), false);
+    }
+    assert.equal((await get(`/circles/${ALICE}/availability`, onTable("circle_invites"))).status, 503);
   });
 
   it("PATCH /circles/:id/availability: an unreadable membership gate is a 503, not a 403", async () => {

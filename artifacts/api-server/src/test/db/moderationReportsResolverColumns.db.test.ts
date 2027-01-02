@@ -174,3 +174,7 @@ describe("3700: a reporter never reads who reviewed their report or the moderato
     assert.match(closed.stderr, /permission denied/);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("moderation_reports");

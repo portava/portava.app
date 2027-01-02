@@ -14,6 +14,7 @@
  * Run: node --import tsx/esm --test src/test/compass-trip-context.test.ts
  */
 
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -236,7 +237,7 @@ async function ask(
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
   });
-  return { status: r.status, body: await r.json() };
+  return { status: r.status, body: jsonObject(await r.json()) };
 }
 
 // ── A. Active trip grounding ──────────────────────────────────────────────────
@@ -393,7 +394,7 @@ describe("C. Trips query failure is fail-soft", () => {
 describe("D. Itinerary intent at confidence 0.9 takes the itinerary branch", () => {
   it("injects the itinerary directive and returns the itinerary payload", async () => {
     const client = makeClient({ discoveryPlaces: ["Gothic Quarter", "Barceloneta", "Park Güell", "Gràcia"].map((name, i) => ({
-      id: `aaaa0000-0000-4000-8000-00000000000${i}`, name, city: "Barcelona", category: "culture", verified: true,
+      id: `aaaa0000-0000-4000-8000-00000000000${i}`, name, city: "Barcelona", category: "culture", verified: true, status: "active", submitted_by: null,
     })) });
     _setTestClient(client, true);
 

@@ -115,6 +115,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   buildPassportProjection,
+  buildPassportListIdentity,
   resolvePassportViewerContext,
   windowRelationshipFor, type WindowFollowEdges,
   type BuildProjectionOptions,
@@ -882,6 +883,20 @@ export type ConsumerProjectionFor<V extends PassportConsumerVariant> =
   V extends "safety" ? SafetyProjection :
   never;
 
+/** A list row omits denied subjects. Only a full card can carry a restricted preview. */
+type TravelerListCard = {
+  identity: Pick<PassportProjection["identity"], "name" | "handle" | "avatarUrl" | "verified">;
+  restricted?: never;
+};
+
+export function buildConsumerProjection(
+  sc: SupabaseClient,
+  variant: "discovery_card",
+  ownerId: string,
+  viewerId: string | null,
+  opts: ConsumerProjectionOptions,
+  mode: "identityOnly",
+): Promise<TravelerListCard | null>;
 /**
  * Build the consumer VARIANT of `ownerId`'s Passport as seen by `viewerId`
  * (null = public / unauthenticated). Returns null only when the owner has no
@@ -892,13 +907,25 @@ export type ConsumerProjectionFor<V extends PassportConsumerVariant> =
  * the result to the consumer's TABLE 22 allow-list, and — for the
  * discovery_card variant — enriches `intent` from the §8 explicit-window domain.
  */
+export function buildConsumerProjection<V extends PassportConsumerVariant>(
+  sc: SupabaseClient,
+  variant: V,
+  ownerId: string,
+  viewerId: string | null,
+  opts?: ConsumerProjectionOptions,
+): Promise<ConsumerProjectionFor<V> | null>;
 export async function buildConsumerProjection<V extends PassportConsumerVariant>(
   sc: SupabaseClient,
   variant: V,
   ownerId: string,
   viewerId: string | null,
   opts: ConsumerProjectionOptions = {},
-): Promise<ConsumerProjectionFor<V> | null> {
+  mode?: "identityOnly",
+): Promise<ConsumerProjectionFor<V> | TravelerListCard | null> {
+  if (variant === "discovery_card" && mode === "identityOnly") {
+    return buildPassportListIdentity(sc, ownerId, viewerId, opts);
+  }
+
   // D-103 (verifier F2): the window audience is read from the follow edges the relationship engine resolved for
   // THIS projection — captured from the resolver it already runs, so no second read and no second answer.
   let followEdges: WindowFollowEdges | null = null; // verifier F1 on 1a0f6b7219: the raw edges, not the label

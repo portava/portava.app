@@ -1,25 +1,29 @@
-import React, { useState, useMemo } from 'react';
+import React, { useRef, useState, useMemo } from 'react';
 import {
-  View, Text, Pressable, Modal, TextInput, ActivityIndicator,
+  View, Text, Pressable, ActivityIndicator,
   Alert, StyleSheet, useWindowDimensions,
-} from 'react-native';
-import { CachedImage, withStorageParams } from './CachedImage.tsx';
-import { useHydratedMedia } from '../services/mediaUrl.ts';
+} from 'react-native'; import type { LucideIcon } from 'lucide-react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { router } from 'expo-router';
-import { MapPin, Pin, MoreHorizontal, Plus, Clock, AlertCircle, Layers, ChevronDown, Lock, Ban, EyeOff, CloudOff, Image as ImageIcon } from 'lucide-react-native';
+import { ArrowDownUp, Pin, PinOff, MoreHorizontal, Pencil, Plus, Clock, AlertCircle, Eraser, Layers, Lock, Ban, EyeOff, CloudOff, Image as ImageIcon, Mail, Play, Trash2, Luggage } from 'lucide-react-native';
+
 import type { PassportPostcard } from '../types/models.ts';
 import { MediaStampOverlay } from './StampOverlayBadge.tsx';
-import { MediaCard } from './cards/MediaCard.tsx';
+import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
+import { CachedImage } from './CachedImage.tsx';
 import { MediaGridSkeleton } from './loading/MediaGridSkeleton.tsx';
-import { EmptyState } from './ui/EmptyState.tsx';
+import { PassportEmpty } from './passport/PassportEmpty.tsx';
+import { brand, corner, TILT_DEG, voice } from '../theme/brand.ts';
+import { cityCode } from '../lib/visuals/cityPhotos.ts';
+import { spokenValue } from '../lib/spokenValue.ts';
+import { fmtMonthYear } from '../theme/passportTokens.ts';
 import type { usePostcardActions } from '../hooks/usePostcardActions.ts';
 import type { PostcardsWallNotice } from '../services/profile.ts';
-import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
+import { avatar } from '../theme/tokens.ts';
 
 /* ────────────────────────────────────────────────────────── */
 /* Sentinel state views (private / blocked / unavailable)     */
 /* ────────────────────────────────────────────────────────── */
-const SENTINEL_COPY: Record<PostcardsWallNotice, { Icon: React.ComponentType<any>; title: string; body: string }> = {
+const SENTINEL_COPY: Record<PostcardsWallNotice, { Icon: LucideIcon; title: string; body: string }> = {
   private: {
     Icon: Lock,
     title: 'Private passport',
@@ -35,45 +39,14 @@ const SENTINEL_COPY: Record<PostcardsWallNotice, { Icon: React.ComponentType<any
     title: 'Account unavailable',
     body: 'This account is no longer available.',
   },
-  load_failed: { Icon: CloudOff, title: "Postcards didn't load", body: 'Something went wrong loading these postcards. Open this passport again to retry.' },
+  load_failed: { Icon: CloudOff, title: "Postcards didn't load", body: 'Try again in a few minutes.' },
 };
 
-function PostcardSentinelView({ kind }: { kind: PostcardsWallNotice }) {
-  const { Icon, title, body } = SENTINEL_COPY[kind];
-  return (
-    <View style={sv.root} accessibilityRole="text" accessibilityLabel={title}>
-      <View style={sv.iconWrap}>
-        <Icon size={28} color={color.mute} strokeWidth={1.6} />
-      </View>
-      <Text style={sv.title}>{title}</Text>
-      <Text style={sv.body}>{body}</Text>
-    </View>
-  );
+/** Only a wall that did not load is read again: a closed one stays closed. */
+function PostcardSentinelView({ kind, onRetry }: { kind: PostcardsWallNotice; onRetry?: () => void }) {
+  const { Icon, title, body } = SENTINEL_COPY[kind], again = kind === 'load_failed' ? onRetry : undefined;
+  return <PassportEmpty icon={Icon} title={title} body={again ? 'Check your connection and try again.' : body} action={again && { label: 'Try again', onPress: again }} accessibilityRole="text" accessibilityLabel={title} />;
 }
-
-const sv = StyleSheet.create({
-  root: {
-    paddingVertical: space.xxxl,
-    paddingHorizontal: space.xl,
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  iconWrap: {
-    width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-    marginBottom: space.xs,
-  },
-  title: { fontSize: 16, fontWeight: '700', color: color.ink, textAlign: 'center' },
-  body:  { fontSize: 14, color: color.mute, textAlign: 'center', lineHeight: 20 },
-});
-
-const INTEREST_LABEL: Record<string, string> = {
-  nightlife: 'Nightlife', food: 'Food', beach: 'Beach', luxury: 'Luxury',
-  culture: 'Culture', adventure: 'Adventure', wellness: 'Wellness',
-  photography: 'Photography', backpacking: 'Backpacking', shopping: 'Shopping',
-  business: 'Business', dating: 'Social', events: 'Events',
-};
 
 type Actions = ReturnType<typeof usePostcardActions>;
 
@@ -93,16 +66,20 @@ function CardMenu({
 }) {
   const [noteMode, setNoteMode] = useState(false);
   const [noteText, setNoteText] = useState(card.note ?? '');
+  /** The last note that was sent, and what stood there before. Still the same there: it did not arrive, and is there to be sent again. */
+  const kept = useRef<{ was: string; text: string } | null>(null);
   const isPinned = Boolean(card.pinnedAt);
   const isDeleting = actions.busy === card.id;
 
   const doPin = async () => { onClose(); await (isPinned ? actions.unpin(card.id) : actions.pin(card.id)); };
+  const openNote = () => { setNoteText(kept.current?.was === (card.note ?? '') ? kept.current.text : card.note ?? ''); setNoteMode(true); };
   const doSaveNote = async () => {
+    kept.current = { was: card.note ?? '', text: noteText.trim() };
     await actions.editNote(card.id, noteText.trim() || null);
     setNoteMode(false);
     onClose();
   };
-  const doClearNote = async () => { await actions.clearNote(card.id); setNoteMode(false); onClose(); };
+  const doClearNote = async () => { kept.current = null; await actions.clearNote(card.id); setNoteMode(false); onClose(); };
   const doRemove = () => {
     onClose();
     Alert.alert('Remove from Passport', 'This hides the postcard from your Passport but keeps the original post.', [
@@ -118,80 +95,86 @@ function CardMenu({
     ]);
   };
 
+  const leaveNote = () => { kept.current = null; setNoteText(card.note ?? ''); setNoteMode(false); };
+  const close = () => { if (noteMode) leaveNote(); onClose(); };
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={mn.overlay} onPress={onClose} />
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+      <DraftDismiss accessible={false} style={mn.overlay} onPress={close} />
       <View style={mn.sheet}>
         {noteMode ? (
           <>
-            <Text style={mn.sheetTitle}>Edit note</Text>
-            <TextInput
+            <Text style={mn.sheetTitle} accessibilityRole="header">Edit note</Text>
+            <DraftInput saved={card.note ?? ''}
               style={mn.noteInput}
               value={noteText}
               onChangeText={setNoteText}
-              placeholder="Add a note to this postcard…"
-              placeholderTextColor={color.faint}
+              placeholder="Add a note to this postcard…" accessibilityLabel="Note"
+              placeholderTextColor={brand.secondary}
               multiline
               maxLength={500}
               autoFocus
             />
             <View style={mn.noteActions}>
-              <Pressable style={mn.noteBtn} onPress={() => setNoteMode(false)}><Text style={mn.noteBtnText}>Cancel</Text></Pressable>
-              <Pressable style={[mn.noteBtn, mn.noteSave]} onPress={doSaveNote}><Text style={[mn.noteBtnText, { color: color.onInk }]}>Save</Text></Pressable>
+              <DraftDismiss accessibilityRole="button" style={mn.noteBtn} onPress={leaveNote}><Text style={mn.noteBtnText}>Cancel</Text></DraftDismiss>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [mn.noteBtn, mn.noteSave, pressed && pc.pressed]} onPress={doSaveNote}><Text style={mn.noteBtnText}>Save</Text></Pressable>
             </View>
             {card.note && (
-              <Pressable style={mn.clearNote} onPress={doClearNote}><Text style={mn.clearNoteText}>Clear note</Text></Pressable>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [mn.clearNote, pressed && pc.pressed]} onPress={doClearNote}><Text style={mn.clearNoteText}>Clear note</Text></Pressable>
             )}
           </>
         ) : (
           <>
             <View style={mn.handle} />
-            <Text style={mn.sheetTitle}>Postcard options</Text>
-            {isDeleting && <ActivityIndicator style={{ marginVertical: space.sm }} color={color.signal} />}
-            <Pressable style={mn.item} onPress={() => setNoteMode(true)}>
-              <Text style={mn.itemText}>{card.note ? 'Edit note' : 'Add note'}</Text>
-            </Pressable>
-            {card.note ? (
-              <Pressable style={mn.item} onPress={doClearNote}>
-                <Text style={mn.itemText}>Clear note</Text>
-              </Pressable>
-            ) : null}
-            <Pressable style={mn.item} onPress={doPin}>
-              <Text style={mn.itemText}>{isPinned ? 'Unpin postcard' : 'Pin to top'}</Text>
-            </Pressable>
+            <Text style={mn.sheetTitle} accessibilityRole="header">Postcard options</Text>
+            {isDeleting && <ActivityIndicator style={mn.busy} color={brand.ink} />}
+            <MenuItem icon={Pencil} label={card.note ? 'Edit note' : 'Add note'} onPress={openNote} />
+            {card.note ? <MenuItem icon={Eraser} label="Clear note" onPress={doClearNote} /> : null}
+            <MenuItem icon={isPinned ? PinOff : Pin} label={isPinned ? 'Unpin postcard' : 'Pin to top'} onPress={doPin} />
             <View style={mn.divider} />
-            <Pressable style={mn.item} onPress={doRemove}>
-              <Text style={[mn.itemText, mn.danger]}>Remove from Passport</Text>
-            </Pressable>
-            <Pressable style={mn.item} onPress={doDelete}>
-              <Text style={[mn.itemText, mn.danger]}>Delete post</Text>
-            </Pressable>
-            <Pressable style={[mn.item, mn.cancelItem]} onPress={onClose}>
-              <Text style={mn.itemText}>Cancel</Text>
-            </Pressable>
+            <MenuItem icon={EyeOff} label="Remove from Passport" onPress={doRemove} danger />
+            <MenuItem icon={Trash2} label="Delete post" onPress={doDelete} danger />
+            <DraftDismiss accessibilityRole="button" style={mn.cancelItem} onPress={close}>
+              <Text style={mn.noteBtnText}>Cancel</Text>
+            </DraftDismiss>
           </>
         )}
       </View>
-    </Modal>
+    </KeyboardSafeView></Modal>
+  );
+}
+
+function MenuItem({ icon: Icon, label, onPress, danger }: { icon: LucideIcon; label: string; onPress: () => void; danger?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" style={({ pressed }) => [mn.item, pressed && pc.pressed]} onPress={onPress}>
+      <Icon size={22} strokeWidth={2.2} color={danger ? DANGER : brand.ink} />
+      <Text style={[mn.itemText, danger && mn.danger]}>{label}</Text>
+    </Pressable>
   );
 }
 
 /* ────────────────────────────────────────────────────────── */
-/* Single postcard tile — uses MediaCard as the base renderer  */
-/* with passport-specific overlays layered on top.            */
+/* One postcard: the picture with its white edge, and under it */
+/* what was written on it. The first one of a wall is large.   */
 /* ────────────────────────────────────────────────────────── */
 function PostcardTile({
   card,
   isOwner,
   actions,
   width,
+  large = false,
 }: {
   card: PassportPostcard;
   isOwner: boolean;
   actions?: Actions;
   width: number;
+  large?: boolean;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // A picture that failed stays out until it has another address. The wall is first given the bare path of a private
+  // picture and the signed one a moment later: the reset lands in the same commit as the new address, or the tile
+  // would stay blank for good.
+  const [failedUri, setFailedUri] = useState<string | null>(null);
   const isPinned = Boolean(card.pinnedAt);
 
   // media — prefer thumbnail_url from structured media[], fall back to legacy mediaUrl
@@ -216,8 +199,8 @@ function PostcardTile({
   // 'image'. So an .mp4 was reliably bound into an image and rendered nothing.
   //
   // For video we therefore offer ONLY a real poster, and null when there isn't
-  // one — MediaCard renders its play-circle placeholder for a null
-  // thumbnailUrl, which is both the correct affordance and immediate, rather
+  // one — the tile draws a play mark on ink for a null
+  // address, which is both the correct affordance and immediate, rather
   // than waiting on a decode error that does not fire on every platform.
   const displayUri = sourceIsVideo
     ? (displayItem?.thumbnail_url ?? null)
@@ -229,90 +212,84 @@ function PostcardTile({
   const hasFailed = allMedia.length > 0 && !firstReady && allMedia.every((m) => m.processing_status === 'failed');
   const isCarousel = allMedia.length > 1;
 
-  // Route post-media URLs through the signed-URL hydration layer.  Passing
-  // transform here causes the server to call createSignedUrl with a transform
-  // block, producing a /render/image/sign/ URL that Supabase resizes to 400 px
-  // wide at delivery time.  This is the only resize path that works for private
-  // buckets — withStorageParams on an already-signed URL has no effect.
-  const { resolved: mediaResolved } = useHydratedMedia(displayUri ? [displayUri] : [], { width: 400, quality: 80 });
-  const hydratedUri = (displayUri && mediaResolved[displayUri]) ?? displayUri;
-  const hydratedWithParams = hydratedUri
-    ? withStorageParams(hydratedUri, 'width=400&quality=80')
-    : null;
-
   const location = [card.locationCity ?? card.locationName, card.locationCountry]
-    .filter(Boolean).join(', ');
-
-  // Suppress MediaCard's built-in badge when we're showing our own state badge
-  const hideBadge = hasPending || hasFailed;
+    .filter(Boolean).join(', '); const called = card.caption?.trim() ? `Postcard: ${card.caption.trim()}` : location ? `Postcard from ${location}` : 'Postcard';
+  const caption = card.caption?.trim();
+  const more = [caption && location, isPinned && 'Pinned', isCarousel && `${allMedia.length} photos or videos`, hasPending && 'Processing', hasFailed && 'Failed'].filter(Boolean).join(', ');
+  const shownUri = displayUri && displayUri !== failedUri ? displayUri : null;
+  const sent = fmtMonthYear(card.createdAt);
+  const letters = card.locationCity ? cityCode(card.locationCity) : '';
+  const owns = isOwner && !!actions;
 
   return (
     <View style={{ width }}>
-      <MediaCard
-        id={card.id}
-        thumbnailUrl={hydratedWithParams}
-        mediaType={isVideo ? 'video' : 'image'}
+      <Pressable
+        style={({ pressed }) => [pc.card, large && pc.cardLarge, pressed && pc.pressed]}
         onPress={() => card.postId && router.push(`/post/${card.postId}` as any)}
-        onLongPress={isOwner && actions ? () => setMenuOpen(true) : undefined}
-        hideBadge={hideBadge}
-      />
-
-      {/* Absolute overlays — stamp, location, pin, status badges */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-        {/* Passport-stamp overlay — parse-gated; malformed data renders nothing */}
-        {displayItem ? <MediaStampOverlay raw={displayItem.stamp_overlay} /> : null}
-
-        {/* Location chip */}
-        {location ? (
-          <View style={pc.locChip}>
-            <Text style={pc.locChipText} numberOfLines={1}>{location}</Text>
+        onLongPress={owns ? () => setMenuOpen(true) : undefined}
+        accessibilityRole="button"
+        accessibilityLabel={called} accessibilityValue={spokenValue([isVideo ? 'Video' : 'Photo', more, isOwner && card.visibility !== 'public' && (card.visibility === 'trip_only' ? 'Trip' : 'Private'), (large || (!caption && !location)) && sent].filter(Boolean).join(', '))}
+      >
+        <View style={[pc.picture, large && pc.pictureLarge]}>
+          {shownUri ? (
+            <CachedImage source={{ uri: shownUri }} thumbnailWidth={large ? 900 : 400} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setFailedUri(shownUri)} />
+          ) : (
+            <View style={[StyleSheet.absoluteFill, pc.noPicture]}>
+              {isVideo ? <Play size={34} strokeWidth={2} color={brand.orange} /> : <Mail size={34} strokeWidth={2} color={brand.orange} />}
+            </View>
+          )}
+          {/* Passport-stamp overlay — parse-gated; malformed data renders nothing */}
+          {displayItem ? <MediaStampOverlay raw={displayItem.stamp_overlay} /> : null}
+          <View style={pc.signs}>
+            {hasPending ? (
+              <View style={pc.sign}><Clock size={14} strokeWidth={2.4} color={brand.paper} /><Text style={pc.signText}>Processing…</Text></View>
+            ) : hasFailed ? (
+              <View style={[pc.sign, pc.signFailed]}><AlertCircle size={14} strokeWidth={2.4} color={brand.paper} /><Text style={pc.signText}>Failed</Text></View>
+            ) : (
+              <>
+                {isVideo && shownUri ? <View style={pc.sign}><Play size={14} strokeWidth={2.4} color={brand.paper} fill={brand.paper} /><Text style={pc.signText}>Video</Text></View> : null}
+                {isCarousel ? <View style={pc.sign}><Layers size={14} strokeWidth={2.4} color={brand.paper} /><Text style={pc.signText}>{allMedia.length}</Text></View> : null}
+                {/* Owner-only: who sees it, where that is not everyone */}
+                {isOwner && card.visibility !== 'public' ? (
+                  <View style={pc.sign}>
+                    {card.visibility === 'trip_only' ? <Luggage size={14} strokeWidth={2.4} color={brand.paper} /> : <Lock size={14} strokeWidth={2.4} color={brand.paper} />}
+                    <Text style={pc.signText}>{card.visibility === 'trip_only' ? 'Trip' : 'Private'}</Text>
+                  </View>
+                ) : null}
+              </>
+            )}
           </View>
-        ) : null}
+        </View>
+        <View style={[pc.back, large && pc.backLarge]}>
+          <View style={pc.written}>
+            {caption ? <Text style={[pc.caption, large && pc.captionLarge]} numberOfLines={large ? 6 : 3}>{caption}</Text> : null}
+            {location ? <Text style={caption ? pc.place : [pc.caption, large && pc.captionLarge]} numberOfLines={2}>{location}</Text> : null}
+            {large && sent ? <Text style={pc.place}>{sent}</Text> : null}
+            {!caption && !location ? <Text style={pc.place}>{sent || 'Postcard'}</Text> : null}
+          </View>
+          {large && letters ? <Postmark letters={letters} /> : null}
+        </View>
+      </Pressable>
 
-        {/* Pinned badge */}
-        {isPinned && (
-          <View style={[pc.cornerBadge, isOwner && actions ? pc.pinBadge : pc.menuBtn]}>
-            <Pin size={12} color="#fff" strokeWidth={2.2} />
-          </View>
-        )}
+      {/* Pinned: held by an orange pin at the edge of the card */}
+      {isPinned ? (
+        <View style={pc.pin} pointerEvents="none">
+          <Pin size={16} color={brand.ink} fill={brand.ink} strokeWidth={2.2} />
+        </View>
+      ) : null}
 
-        {/* Owner menu button */}
-        {isOwner && actions && (
-          <Pressable
-            style={[pc.cornerBadge, pc.menuBtn]}
-            onPress={() => setMenuOpen(true)}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Postcard options"
-          >
-            <MoreHorizontal size={14} color="#fff" />
-          </Pressable>
-        )}
-
-        {/* Processing / failed / carousel badges */}
-        {hasPending ? (
-          <View style={pc.stateBadge}>
-            <Clock size={12} color="#fff" />
-            <Text style={pc.stateBadgeText}>Processing…</Text>
-          </View>
-        ) : hasFailed ? (
-          <View style={[pc.stateBadge, pc.stateBadgeFailed]}>
-            <AlertCircle size={12} color="#fff" />
-            <Text style={pc.stateBadgeText}>Failed</Text>
-          </View>
-        ) : isCarousel ? (
-          <View style={pc.typeBadge}>
-            <Layers size={13} color="#fff" strokeWidth={2.2} />
-          </View>
-        ) : null}
-
-        {/* Owner-only visibility chip (non-public; yields to processing badges) */}
-        {isOwner && card.visibility !== 'public' && !hasPending && !hasFailed && (
-          <View style={pc.visChip}>
-            <Text style={pc.visChipText}>{card.visibility === 'trip_only' ? 'Trip' : 'Private'}</Text>
-          </View>
-        )}
-      </View>
+      {/* Owner menu button */}
+      {owns ? (
+        <Pressable
+          style={({ pressed }) => [pc.menuBtn, pressed && pc.pressed]}
+          onPress={() => setMenuOpen(true)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Options, ${called}`}
+        >
+          <MoreHorizontal size={20} strokeWidth={2.4} color={brand.paper} />
+        </Pressable>
+      ) : null}
 
       {isOwner && actions && (
         <CardMenu
@@ -322,6 +299,15 @@ function PostcardTile({
           actions={actions}
         />
       )}
+    </View>
+  );
+}
+
+/** The mark of the post office of the place it was sent from. Decoration: the place is written beside it. */
+function Postmark({ letters }: { letters: string }) {
+  return (
+    <View style={pc.postmark} aria-hidden pointerEvents="none">
+      <View style={pc.postmarkRing}><Text style={pc.postmarkCode} allowFontScaling={false}>{letters}</Text></View>
     </View>
   );
 }
@@ -339,7 +325,7 @@ export function PostcardsTab({
   actions,
   onAddPostcard,
   sentinel,
-  loading,
+  loading, onRetry,
 }: {
   postcards: PassportPostcard[];
   isOwner: boolean;
@@ -348,16 +334,20 @@ export function PostcardsTab({
   /** Sentinel returned by the postcards endpoint — renders a graceful state instead of the grid. */
   sentinel?: PostcardsWallNotice;
   /** When true, renders a MediaGridSkeleton placeholder instead of the grid. */
-  loading?: boolean;
+  loading?: boolean; /** Reads the postcards again, for a page that can. */ onRetry?: () => void;
 }) {
-  const { width } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  // The page is narrower than the window beside a sidebar, so the wall is measured.
+  const [measured, setMeasured] = useState(0);
+  const width = measured || Math.min(windowWidth, 720);
   const [sort, setSort] = useState<SortKey>('newest');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
-  const columns = width >= 600 ? 3 : 2;
-  const gap = width < 350 ? 6 : 8;
-  const pad = space.md;
-  const tileW = (Math.min(width, 760) - pad * 2 - gap * (columns - 1)) / columns;
+  // Very large text needs the whole width for a line of a postcard.
+  const columns = fontScale > 1.5 && width < 600 ? 1 : width >= 600 ? 3 : 2;
+  const gap = 12;
+  const pad = 16;
+  const tileW = Math.floor((width - pad * 2 - gap * (columns - 1)) / columns);
 
   const sorted = useMemo(() => {
     const list = postcards.slice();
@@ -372,23 +362,25 @@ export function PostcardsTab({
   }, [postcards, sort]);
 
   // Sentinel states take precedence over an empty (or populated) postcard list.
-  if (sentinel) return <PostcardSentinelView kind={sentinel} />;
+  if (sentinel) return <PostcardSentinelView kind={sentinel} onRetry={onRetry} />;
 
   if (loading) {
-    return <MediaGridSkeleton columns={columns} count={columns * 3} />;
+    return <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading postcards"><MediaGridSkeleton columns={columns} count={columns * 3} /></View>;
   }
 
   if (postcards.length === 0) {
     return (
-      <EmptyState
+      <PassportEmpty
+        testID="postcard-empty-state"
         icon={ImageIcon}
+        scene={isOwner ? 'coast' : undefined}
         title={isOwner ? 'Your adventure starts here' : 'No postcards yet'}
-        description={
+        body={
           isOwner
             ? 'Every journey has a first moment. Share a place to start your story.'
             : "This traveler hasn't shared a public postcard yet."
         }
-        primaryAction={
+        action={
           isOwner && onAddPostcard
             ? { label: 'Post your first postcard', onPress: onAddPostcard }
             : undefined
@@ -400,30 +392,33 @@ export function PostcardsTab({
   const shown = sorted.slice(0, visibleCount);
   const hasMore = sorted.length > visibleCount;
 
+  const [first, ...others] = shown;
+
   return (
-    <View style={pc.listWrap}>
+    <View onLayout={({ nativeEvent }) => setMeasured(Math.round(nativeEvent.layout.width))}>
       {/* toolbar: add + sort */}
       <View style={pc.toolbar}>
         {isOwner && onAddPostcard ? (
-          <Pressable style={pc.addBtn} onPress={onAddPostcard}>
-            <Plus size={16} color={color.onInk} />
+          <Pressable accessibilityRole="button" style={({ pressed }) => [pc.addBtn, pressed && pc.pressed]} onPress={onAddPostcard}>
+            <Plus size={20} strokeWidth={2.5} color={brand.ink} />
             <Text style={pc.addBtnText}>Add Postcard</Text>
           </Pressable>
-        ) : <View />}
+        ) : null}
         <Pressable
-          style={pc.sortBtn}
+          style={({ pressed }) => [pc.sortBtn, pressed && pc.pressed]}
           onPress={() => setSort((s) => (s === 'newest' ? 'oldest' : 'newest'))}
           accessibilityRole="button"
           accessibilityLabel={`Sorted by ${sort}. Tap to change`}
         >
+          <ArrowDownUp size={17} strokeWidth={2.3} color={brand.ink} />
           <Text style={pc.sortText}>{sort === 'newest' ? 'Newest' : 'Oldest'}</Text>
-          <ChevronDown size={14} color={color.mute} />
         </Pressable>
       </View>
 
-      {/* photo grid */}
+      {/* the wall: one large, the others beside each other */}
       <View style={[pc.grid, { paddingHorizontal: pad, gap }]}>
-        {shown.map((card) => (
+        <PostcardTile card={first} isOwner={isOwner} actions={actions} width={width - pad * 2} large key={first.id} />
+        {others.map((card) => (
           <PostcardTile
             key={card.id}
             card={card}
@@ -436,7 +431,7 @@ export function PostcardsTab({
 
       {hasMore && (
         <Pressable
-          style={pc.moreBtn}
+          style={({ pressed }) => [pc.moreBtn, pressed && pc.pressed]}
           onPress={() => setVisibleCount((c) => c + PAGE_SIZE)}
           accessibilityRole="button"
           accessibilityLabel="Show more postcards"
@@ -448,90 +443,88 @@ export function PostcardsTab({
   );
 }
 
+/** The colour of a thing that cannot be taken back, and of one that failed. */
+const DANGER = '#C62828';
+
 const pc = StyleSheet.create({
-  listWrap: {},
-  toolbar: {
-    minHeight: 48, paddingHorizontal: space.lg, paddingTop: space.sm,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-  },
+  pressed: { opacity: 0.92, transform: [{ scale: 0.975 }] },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
   addBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.signal, borderRadius: radius.pill,
-    paddingHorizontal: space.lg, paddingVertical: space.sm,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, flexGrow: 1,
+    minHeight: 52, borderRadius: 26, paddingHorizontal: 22, paddingVertical: 12, backgroundColor: brand.orange,
   },
-  addBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
+  addBtnText: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.ink },
   sortBtn: {
-    minHeight: 32, paddingHorizontal: 10, borderRadius: radius.sm,
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    minHeight: 52, borderRadius: 26, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: brand.soft,
   },
-  sortText: { ...t.small, fontSize: 12.5, fontWeight: '600', color: color.mute },
+  sortText: { ...voice.button, color: brand.ink },
 
-  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: space.sm },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingTop: 20 },
 
-  locChip: {
-    position: 'absolute', top: space.sm, left: space.sm, maxWidth: '78%',
-    minHeight: 24, paddingHorizontal: space.sm, borderRadius: radius.pill,
-    backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center',
+  // White on a white page: a postcard is seen by its shadow, as on a table.
+  card: {
+    backgroundColor: brand.paper, borderRadius: 8, padding: 8,
+    shadowColor: brand.ink, shadowOpacity: 0.18, shadowRadius: 14, shadowOffset: { width: 0, height: 7 }, elevation: 6,
   },
-  locChipText: { fontSize: 11, fontWeight: '600', color: '#fff' },
-  cornerBadge: {
-    position: 'absolute', width: icon.s26, height: icon.s26, borderRadius: icon.s26 / 2,
-    backgroundColor: 'rgba(0,0,0,0.48)', alignItems: 'center', justifyContent: 'center',
+  cardLarge: { padding: 11, borderRadius: 10 },
+  picture: { aspectRatio: 1.16, borderRadius: 3, overflow: 'hidden', backgroundColor: brand.ink },
+  pictureLarge: { aspectRatio: 1.34, borderRadius: 4 },
+  noPicture: { alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink },
+  signs: { position: 'absolute', left: 8, right: 8, bottom: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  sign: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 28, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(20,20,22,0.82)' },
+  signFailed: { backgroundColor: DANGER },
+  signText: { ...voice.print, fontWeight: '700', color: brand.paper },
+
+  back: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingHorizontal: 5, paddingTop: 11, paddingBottom: 7 },
+  backLarge: { paddingHorizontal: 11, paddingTop: 18, paddingBottom: 14 },
+  written: { flex: 1, gap: 4 },
+  caption: { ...voice.button, fontSize: 15.5, lineHeight: 20, color: brand.ink },
+  captionLarge: { ...voice.section, fontSize: 25, lineHeight: 30, marginBottom: 4 },
+  place: { fontSize: 13.5, lineHeight: 18, fontWeight: '600', letterSpacing: -0.15, color: brand.secondary },
+  postmark: { width: avatar.s72, height: avatar.s72, borderRadius: avatar.s72 / 2, borderWidth: 2, borderColor: brand.ink, padding: 4, transform: [{ rotate: TILT_DEG }] },
+  postmarkRing: { flex: 1, borderRadius: 32, borderWidth: 1.5, borderStyle: 'dashed', borderColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
+  postmarkCode: { fontSize: 19, lineHeight: 23, fontWeight: '900', letterSpacing: -0.6, color: brand.ink },
+
+  pin: {
+    position: 'absolute', top: -9, left: 14, width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange,
   },
-  pinBadge: { top: space.sm, right: space.xl + space.sm },
-  menuBtn: { top: space.sm, right: space.sm },
-  typeBadge: {
-    position: 'absolute', bottom: space.sm, right: space.sm,
-    width: icon.s26, height: icon.s26, borderRadius: icon.s26 / 2,
-    backgroundColor: 'rgba(0,0,0,0.48)', alignItems: 'center', justifyContent: 'center',
+  menuBtn: {
+    position: 'absolute', top: 14, right: 14, width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2,
+    backgroundColor: 'rgba(20,20,22,0.82)', alignItems: 'center', justifyContent: 'center',
   },
-  stateBadge: {
-    position: 'absolute', bottom: space.sm, left: space.sm,
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radius.pill,
-    paddingHorizontal: space.sm, paddingVertical: 4,
-  },
-  stateBadgeFailed: { backgroundColor: 'rgba(200,30,30,0.75)' },
-  stateBadgeText: { ...t.small, color: '#fff', fontSize: 10, fontWeight: '600' },
-  visChip: {
-    position: 'absolute', bottom: space.sm, left: space.sm,
-    paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  visChipText: { fontSize: 10, fontWeight: '700', color: '#fff' },
 
   moreBtn: {
-    marginTop: space.md, marginHorizontal: space.lg, minHeight: 38, borderRadius: radius.md,
-    alignItems: 'center', justifyContent: 'center',
-    borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
+    marginTop: 22, marginHorizontal: 16, minHeight: 54, borderRadius: 27, paddingHorizontal: 22, paddingVertical: 12,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink,
   },
-  moreText: { ...t.small, fontSize: 13, fontWeight: '600', color: color.mute },
+  moreText: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.paper },
 });
 
 const mn = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
   sheet: {
-    backgroundColor: color.paper, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    paddingHorizontal: space.lg, paddingBottom: 40, paddingTop: space.md,
-    minHeight: 200,
+    backgroundColor: brand.paper, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card,
+    paddingHorizontal: 20, paddingBottom: 36, paddingTop: 14, minHeight: 200,
+    width: '100%', maxWidth: 560, alignSelf: 'center',
   },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.md },
-  sheetTitle: { ...t.heading, color: color.ink, marginBottom: space.md, textAlign: 'center' },
-  item: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: color.haze },
-  itemText: { ...t.body, color: color.ink, textAlign: 'center', fontWeight: '600' },
-  danger: { color: '#D93025' },
-  cancelItem: { borderBottomWidth: 0, marginTop: space.sm },
-  divider: { height: 1, backgroundColor: color.haze, marginVertical: space.xs },
+  handle: { width: 44, height: 5, borderRadius: 3, backgroundColor: '#C9C9CF', alignSelf: 'center', marginBottom: 18 },
+  sheetTitle: { ...voice.section, color: brand.ink, marginBottom: 10 },
+  busy: { marginVertical: 8 },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, paddingVertical: 10 },
+  itemText: { ...voice.button, fontSize: 18, lineHeight: 23, color: brand.ink, flexShrink: 1 },
+  danger: { color: DANGER },
+  divider: { height: 1, backgroundColor: brand.line, marginVertical: 6 },
+  cancelItem: { minHeight: 54, marginTop: 12, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
   noteInput: {
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, ...t.body, color: color.ink, minHeight: 100,
-    textAlignVertical: 'top', marginBottom: space.md,
+    borderRadius: corner.tile, backgroundColor: brand.soft, padding: 18, fontSize: 17, lineHeight: 24, letterSpacing: -0.25,
+    color: brand.ink, minHeight: 130, textAlignVertical: 'top', marginBottom: 14,
   },
-  noteActions: { flexDirection: 'row', gap: space.md, justifyContent: 'flex-end' },
-  noteBtn: { paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  noteSave: { backgroundColor: color.signal, borderColor: color.signal },
-  noteBtnText: { ...t.bodyStrong, color: color.ink },
-  clearNote: { marginTop: space.md, alignItems: 'center' },
-  clearNoteText: { ...t.small, color: color.mute, textDecorationLine: 'underline' },
+  noteActions: { flexDirection: 'row', gap: 10 },
+  noteBtn: { flex: 1, minHeight: 54, borderRadius: 27, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  noteSave: { backgroundColor: brand.orange },
+  noteBtnText: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.ink },
+  clearNote: { minHeight: 48, marginTop: 10, alignItems: 'center', justifyContent: 'center' },
+  clearNoteText: { ...voice.button, color: brand.ink, textDecorationLine: 'underline' },
 });

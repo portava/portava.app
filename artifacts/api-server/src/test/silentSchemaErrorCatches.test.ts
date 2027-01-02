@@ -302,7 +302,7 @@ const FIXED_SITES: Array<{ file: string; markers: string[]; reason: string }> = 
     file: "routes/pulse.ts",
     markers: [
       "returning an empty rail (fail-closed)",
-      "buddy-side block filter is OFF for this response",
+      "block mapping unavailable, withholding traveler requests",
     ],
     reason:
       "The Live rail's block set. It WAS fail-open in the same file whose feed endpoint treats the identical unknown as " +
@@ -312,13 +312,12 @@ const FIXED_SITES: Array<{ file: string; markers: string[]; reason: string }> = 
   },
   {
     file: "routes/discovery.ts",
-    markers: ["blocked users are NOT being filtered from event posts"],
+    markers: ["the block list could not be read — event posts are withheld", "viewerId && blockedIds", "(viewerId !== null && blockedIds === null)"],
     reason:
-      "GET /discovery/feed's block set, and the one site the audit deferred rather than fixed: a rejected read left " +
-      "blockedIds empty — indistinguishable from 'this viewer has blocked nobody' — and the event-post pipeline filters " +
-      "on exactly that set. The enclosing catch is about an unresolved viewer, not a verdict on this read, and PostgREST " +
-      "reports the failure in `error` rather than throwing, so it never fired. Fixed by the file's owner; the allowlist " +
-      "entry that recorded the deferral was dropped in the same change.",
+      "GET /discovery/feed's block set. A failed read left blockedIds empty — indistinguishable from 'this viewer has " +
+      "blocked nobody' — and the event posts were served on exactly that set, with only a log line to say so. An unread " +
+      "list is null now: the event-post read runs only with a list that was read, and its absence is named on the " +
+      "envelope as the failed source `event_posts`. The markers pin the log line, the gate and the report.",
   },
   {
     file: "routes/follows.ts",

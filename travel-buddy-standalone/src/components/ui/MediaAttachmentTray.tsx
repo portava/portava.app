@@ -4,7 +4,7 @@
  * Each card shows:
  *   - Thumbnail (image) or video-icon overlay
  *   - Remove × button
- *   - Long-press drag to reorder (or tap-based buttons when reduce-motion is on)
+ *   - Move buttons for every gallery, plus long-press drag when motion is enabled
  *   - Cover ★ badge (when policy.supportsCover)
  *   - Alt-text input (when policy.supportsAltText)
  *   - Per-item upload progress bar
@@ -25,9 +25,11 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { X, Star, RefreshCw, Video as VideoIcon, GripVertical } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
-import type { UseMediaComposerReturn, MediaItem } from '../../hooks/useMediaComposer.ts';
+import { X, Star, RefreshCw, Video as VideoIcon, GripVertical, ArrowLeft, ArrowRight } from 'lucide-react-native';
+import { color, space, avatar, radius } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { DANGER, choice, field } from './formKit.tsx';
+import type { UseMediaComposerReturn, MediaItem } from '../../hooks/useMediaComposer.ts'; import { CachedImage } from '../CachedImage.tsx'; import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -54,7 +56,7 @@ export interface MediaAttachmentTrayProps {
 // Constants (declared early — referenced by DraggableMediaCard and styles)
 // ---------------------------------------------------------------------------
 
-const THUMB_SIZE = 80;
+const THUMB_SIZE = 128;
 /** Width of one card slot (thumbnail + gap) used to compute drag target index. */
 const CARD_STEP = THUMB_SIZE + space.sm;
 
@@ -113,30 +115,30 @@ function MediaCardContent({
     <>
       {/* Thumbnail */}
       <View style={s.thumbWrap}>
-        <Image source={{ uri: item.uri }} style={s.thumb} resizeMode="cover" />
+        {isPrivateMediaRefOf(item.uri) ? <CachedImage source={{ uri: item.uri }} style={s.thumb} fallbackLabel="" /> : <Image source={{ uri: item.uri }} style={s.thumb} resizeMode="cover" />}{/* a photo that was saved before has to be signed first */}
 
         {/* Video indicator */}
         {item.type === 'video' && (
           <View style={s.videoOverlay}>
-            <VideoIcon size={16} color="#fff" />
+            <VideoIcon size={18} strokeWidth={2.3} color={brand.paper} />
           </View>
         )}
 
         {/* Upload progress overlay */}
         {isUploading && (
           <View style={s.uploadOverlay} testID={`upload-overlay-${item.id}`}>
-            <ActivityIndicator size="small" color="#fff" testID={`upload-spinner-${item.id}`} />
+            <ActivityIndicator size="small" color={brand.paper} testID={`upload-spinner-${item.id}`} />
             <View style={s.progressBar}>
               <View style={[s.progressFill, { width: `${Math.round(item.uploadProgress * 100)}%` }]} testID={`progress-fill-${item.id}`} />
             </View>
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={s.cancelBtn}
               onPress={onCancel}
-              hitSlop={8}
+              hitSlop={12}
               testID={`cancel-media-${item.id}`}
               accessibilityLabel="Cancel upload"
             >
-              <X size={10} color="#fff" />
+              <X size={17} strokeWidth={2.6} color={brand.ink} />
             </Pressable>
           </View>
         )}
@@ -147,18 +149,18 @@ function MediaCardContent({
             {isFormatError ? (
               /* Format errors can't be retried — the file will always fail.
                  Guide the user to remove and pick a different file. */
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={s.retryBtn}
                 onPress={onRemove}
                 hitSlop={8}
                 accessibilityLabel="Remove unsupported file"
               >
-                <X size={14} color="#fff" />
+                <X size={16} strokeWidth={2.6} color={brand.ink} />
                 <Text style={s.retryText}>Remove</Text>
               </Pressable>
             ) : (
-              <Pressable style={s.retryBtn} onPress={onRetry} hitSlop={8} testID={`retry-media-${item.id}`}>
-                <RefreshCw size={14} color="#fff" />
+              <Pressable accessibilityRole="button" style={s.retryBtn} onPress={onRetry} hitSlop={8} testID={`retry-media-${item.id}`}>
+                <RefreshCw size={16} strokeWidth={2.4} color={brand.ink} />
                 <Text style={s.retryText}>Retry</Text>
               </Pressable>
             )}
@@ -166,23 +168,23 @@ function MediaCardContent({
         )}
 
         {/* Remove button */}
-        <Pressable style={s.removeBtn} onPress={onRemove} hitSlop={8} testID={`remove-media-${item.id}`}>
-          <X size={12} color="#fff" />
+        <Pressable accessibilityRole="button" accessibilityLabel="Remove attachment" style={s.removeBtn} onPress={onRemove} hitSlop={12} testID={`remove-media-${item.id}`}>
+          <X size={17} strokeWidth={2.6} color={brand.paper} />
         </Pressable>
 
         {/* Cover star (images only; visible when policy supports covers) */}
         {showCover && (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: !!item.isCover }}
             style={[s.coverBtn, item.isCover && s.coverBtnActive]}
             onPress={onCoverPress}
-            hitSlop={8}
+            hitSlop={12}
             testID={`cover-media-${item.id}`}
             accessibilityLabel={item.isCover ? 'Cover photo' : 'Set as cover'}
           >
             <Star
-              size={12}
-              color={item.isCover ? '#fff' : 'rgba(255,255,255,0.6)'}
-              fill={item.isCover ? '#fff' : 'none'}
+              size={17} strokeWidth={2.3}
+              color={item.isCover ? brand.ink : brand.paper}
+              fill={item.isCover ? brand.ink : 'none'}
             />
           </Pressable>
         )}
@@ -190,7 +192,7 @@ function MediaCardContent({
         {/* Drag active: grip icon overlay */}
         {dragActive && (
           <View style={s.gripOverlay} pointerEvents="none">
-            <GripVertical size={20} color="#fff" />
+            <GripVertical size={34} strokeWidth={2.3} color={brand.paper} />
           </View>
         )}
       </View>
@@ -199,8 +201,8 @@ function MediaCardContent({
       {showAltText && (
         <TextInput
           style={s.altTextInput}
-          placeholder="Alt text…"
-          placeholderTextColor={color.faint}
+          placeholder="Alt text…" accessibilityLabel="Alt text"
+          placeholderTextColor={brand.secondary}
           value={item.altText}
           onChangeText={onAltTextChange}
           maxLength={200}
@@ -210,7 +212,7 @@ function MediaCardContent({
 
       {/* Error message */}
       {isError && item.uploadError && (
-        <Text style={s.errorText} numberOfLines={2}>{item.uploadError}</Text>
+        <Text style={s.errorText} numberOfLines={3}>{item.uploadError}</Text>
       )}
     </>
   );
@@ -219,6 +221,30 @@ function MediaCardContent({
 // ---------------------------------------------------------------------------
 // Tap-based reorder card (reduce-motion fallback)
 // ---------------------------------------------------------------------------
+
+function MoveControls({ id, index, total, earlier, later, dragging = false }: {
+  id: string; index: number; total: number; earlier: () => void; later: () => void; dragging?: boolean;
+}) {
+  if (total < 2) return null;
+  const value = { text: `Attachment ${index + 1} of ${total}` };
+  return (
+    <View style={s.reorderRow}>
+      {(['earlier', 'later'] as const).map(direction => {
+        const before = direction === 'earlier';
+        const disabled = dragging || (before ? index === 0 : index === total - 1);
+        const Icon = before ? ArrowLeft : ArrowRight;
+        return (
+          <Pressable key={direction} testID={`move-${direction}-${id}`}
+            accessibilityRole="button" accessibilityLabel={before ? 'Move earlier' : 'Move later'}
+            accessibilityValue={value} accessibilityState={{ disabled }} disabled={disabled}
+            onPress={before ? earlier : later} style={({ pressed }) => [s.reorderBtn, disabled && s.reorderBtnDisabled, pressed && choice.pressed]}>
+            <Icon size={20} strokeWidth={2.4} color={brand.ink} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 function TapMediaCard({
   item,
@@ -263,29 +289,8 @@ function TapMediaCard({
         dragActive={false}
       />
 
-      {/* Tap-based reorder handles — only shown when multiple items exist */}
-      {showReorder && totalCount > 1 && (
-        <View style={s.reorderRow}>
-          <Pressable
-            style={[s.reorderBtn, index === 0 && s.reorderBtnDisabled]}
-            onPress={onMoveBefore}
-            disabled={index === 0}
-            hitSlop={4}
-            accessibilityLabel="Move earlier"
-          >
-            <GripVertical size={14} color={index === 0 ? color.faint : color.mute} />
-          </Pressable>
-          <Pressable
-            style={[s.reorderBtn, index === totalCount - 1 && s.reorderBtnDisabled]}
-            onPress={onMoveAfter}
-            disabled={index === totalCount - 1}
-            hitSlop={4}
-            accessibilityLabel="Move later"
-          >
-            <GripVertical size={14} color={index === totalCount - 1 ? color.faint : color.mute} />
-          </Pressable>
-        </View>
-      )}
+      {showReorder && <MoveControls id={item.id} index={index} total={totalCount}
+        earlier={onMoveBefore} later={onMoveAfter} />}
     </View>
   );
 }
@@ -372,10 +377,12 @@ function DraggableMediaCard({
       })
       .onFinalize(() => {
         'worklet';
-        // Ensure state is reset even if gesture is cancelled
-        if (drag.fromIndex.value >= 0) {
+        // A stationary long press skips onEnd. Release the React controls
+        // as well as the animation, without committing a cancelled move.
+        if (drag.fromIndex.value === index) {
           drag.fromIndex.value = -1;
           drag.offsetX.value = 0;
+          runOnJS(onDragEnd)(index, index);
         }
       }),
   );
@@ -467,7 +474,7 @@ function DraggableTray({
   };
 
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       ref={scrollRef}
       horizontal
       showsHorizontalScrollIndicator={false}
@@ -477,23 +484,26 @@ function DraggableTray({
       testID={testID ?? 'media-attachment-tray'}
     >
       {items.map((item, index) => (
-        <DraggableMediaCard
-          key={item.id}
-          item={item}
-          index={index}
-          totalCount={items.length}
-          showCover={policy.supportsCover}
-          showAltText={policy.supportsAltText}
-          drag={drag}
-          activeIndex={activeIndex}
-          onRemove={() => removeItem(item.id)}
-          onCoverPress={() => setCover(item.id)}
-          onAltTextChange={(text) => setAltText(item.id, text)}
-          onRetry={() => retryUpload(item.id)}
-          onCancel={() => cancelUpload(item.id)}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-        />
+        <View key={item.id} style={s.card}>
+          <DraggableMediaCard
+            item={item}
+            index={index}
+            totalCount={items.length}
+            showCover={policy.supportsCover}
+            showAltText={policy.supportsAltText}
+            drag={drag}
+            activeIndex={activeIndex}
+            onRemove={() => removeItem(item.id)}
+            onCoverPress={() => setCover(item.id)}
+            onAltTextChange={(text) => setAltText(item.id, text)}
+            onRetry={() => retryUpload(item.id)}
+            onCancel={() => cancelUpload(item.id)}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+          />
+          <MoveControls id={item.id} index={index} total={items.length} dragging={activeIndex >= 0}
+            earlier={() => reorderItems(index, index - 1)} later={() => reorderItems(index, index + 1)} />
+        </View>
       ))}
     </ScrollView>
   );
@@ -516,9 +526,9 @@ export function MediaAttachmentTray({
   const shouldShowReorder = showReorder ?? policy.supportsGallery;
 
   // Reduce-motion: fall back to tap-based buttons
-  if (reduceMotion) {
+  if (reduceMotion || !shouldShowReorder) {
     return (
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         style={s.tray}
@@ -568,145 +578,32 @@ export function MediaAttachmentTray({
 // ---------------------------------------------------------------------------
 
 const s = StyleSheet.create({
-  tray: {
-    flexGrow: 0,
-  },
-  trayContent: {
-    flexDirection: 'row',
-    gap: space.sm,
-    paddingVertical: space.xs,
-  },
-  card: {
-    width: THUMB_SIZE,
-    gap: 4,
-  },
-  thumbWrap: {
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-    backgroundColor: color.haze,
-    position: 'relative',
-  },
-  thumb: {
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-  },
-  videoOverlay: {
-    position: 'absolute',
-    bottom: 4,
-    left: 4,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    borderRadius: 4,
-    padding: 2,
-  },
-  uploadOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    padding: 6,
-  },
+  tray: { flexGrow: 0 },
+  trayContent: { flexDirection: 'row', gap: space.sm, paddingVertical: space.xs },
+  card: { width: THUMB_SIZE, gap: 6 },
+  thumbWrap: { width: THUMB_SIZE, height: THUMB_SIZE, borderRadius: 20, overflow: 'hidden', backgroundColor: color.haze, position: 'relative' },
+  thumb: { width: THUMB_SIZE, height: THUMB_SIZE },
+  videoOverlay: { position: 'absolute', bottom: 7, left: 7, width: avatar.s30, height: avatar.s30, borderRadius: avatar.s30 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.72)' },
+  uploadOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(20,20,22,0.6)', alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.sm },
   progressBar: {
-    width: '90%',
-    height: 3,
+    width: '80%', height: 5, borderRadius: 3, overflow: 'hidden',
     backgroundColor: 'rgba(17,17,15,0.4)', // was rgba(255,255,255,0.35): the white fill read 2.5:1 on it over a bright photo (census-media §33.13)
-    borderRadius: 2,
-    overflow: 'hidden',
   },
-  progressFill: {
-    height: '100%',
-    backgroundColor: '#fff',
-    borderRadius: 2,
-  },
-  cancelBtn: {
-    marginTop: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: icon.s20,
-    height: icon.s20,
-    borderRadius: icon.s20 / 2,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  errorOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(255,77,46,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  retryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-  },
-  retryText: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  removeBtn: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: icon.s20, height: icon.s20,
-    borderRadius: icon.s20 / 2,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coverBtn: {
-    position: 'absolute',
-    top: 4,
-    left: 4,
-    width: icon.s20, height: icon.s20,
-    borderRadius: icon.s20 / 2,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coverBtnActive: {
-    backgroundColor: color.signal,
-  },
-  gripOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.25)',
-  },
+  progressFill: { height: '100%', backgroundColor: brand.paper, borderRadius: 3 },
+  cancelBtn: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  errorOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(20,20,22,0.66)', alignItems: 'center', justifyContent: 'center' },
+  retryBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, backgroundColor: brand.paper, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 },
+  retryText: { fontSize: 14, lineHeight: 18, fontWeight: '800', color: brand.ink },
+  removeBtn: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', position: 'absolute', top: 6, right: 6, backgroundColor: 'rgba(20,20,22,0.72)' },
+  coverBtn: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', position: 'absolute', top: 6, left: 6, backgroundColor: 'rgba(20,20,22,0.72)' },
+  coverBtnActive: { backgroundColor: brand.orange },
+  gripOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.35)' },
   altTextInput: {
-    width: THUMB_SIZE,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    ...t.small,
-    color: color.ink,
-    fontSize: 11,
-    backgroundColor: color.paperRaised,
+    width: THUMB_SIZE, minHeight: 44, borderRadius: 14, backgroundColor: brand.soft, paddingHorizontal: space.md, paddingVertical: space.sm,
+    fontSize: 14, lineHeight: undefined, fontWeight: '500', color: brand.ink,
   },
-  errorText: {
-    width: THUMB_SIZE,
-    fontSize: 10,
-    color: color.signalStrong,
-    fontWeight: '600',
-  },
-  reorderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  reorderBtn: {
-    padding: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reorderBtnDisabled: {
-    opacity: 0.3,
-  },
+  errorText: { ...field.error, width: THUMB_SIZE, fontSize: 13, lineHeight: 17, color: DANGER },
+  reorderRow: { flexDirection: 'row', gap: 6 },
+  reorderBtn: { flex: 1, minHeight: 44, borderRadius: 14, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center' },
+  reorderBtnDisabled: { opacity: 0.35 },
 });

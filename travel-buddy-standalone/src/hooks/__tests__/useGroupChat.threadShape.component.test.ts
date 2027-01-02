@@ -16,6 +16,7 @@
  * renderer, not node:test.
  */
 
+import { AppState } from 'react-native';
 import { renderHook, act, waitFor, cleanup } from '@testing-library/react-native';
 import { useGroupChat } from '../useGroupChat.ts';
 
@@ -61,6 +62,8 @@ const MSG = (id: string, createdAt: string) => ({
 describe('useGroupChat — accepts both /chat payload shapes', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    // The reset also wipes React Native's own mock, whose subscription the hooks remove.
+    jest.spyOn(AppState, 'addEventListener').mockImplementation(() => ({ remove: () => undefined }) as never);
   });
 
   afterEach(async () => {

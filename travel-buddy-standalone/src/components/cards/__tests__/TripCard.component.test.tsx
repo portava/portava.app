@@ -57,27 +57,28 @@ describe('TripCard — status badge derivation', () => {
     jest.clearAllMocks();
   });
 
-  it('shows COMPLETED when endDate is in the past even if stored status is "active"', async () => {
+  it('shows Completed when endDate is in the past even if stored status is "active"', async () => {
     // endDate well before today (2026-07-30) — should override stored 'active'.
     const { getByText } = await render(
       <TripCard {...makeProps({ status: 'active', endDate: '2025-01-01' })} />,
     );
-    expect(getByText('COMPLETED')).toBeTruthy();
+    expect(getByText('Completed')).toBeTruthy();
   });
 
-  it('shows UPCOMING when endDate is in the future and stored status is "upcoming"', async () => {
+  it('shows Upcoming when endDate is in the future and stored status is "upcoming"', async () => {
     // endDate well after today — stored status should pass through unchanged.
+    const endDate = new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
     const { getByText } = await render(
-      <TripCard {...makeProps({ status: 'upcoming', endDate: '2027-12-31' })} />,
+      <TripCard {...makeProps({ status: 'upcoming', endDate })} />,
     );
-    expect(getByText('UPCOMING')).toBeTruthy();
+    expect(getByText('Upcoming')).toBeTruthy();
   });
 
-  it('shows CANCELLED regardless of endDate — terminal state is never overridden', async () => {
-    // Cancelled is a terminal state; even a past endDate must not flip it to COMPLETED.
+  it('shows Cancelled regardless of endDate — terminal state is never overridden', async () => {
+    // Cancelled is a terminal state; even a past endDate must not flip it to Completed.
     const { getByText } = await render(
       <TripCard {...makeProps({ status: 'cancelled', endDate: '2025-01-01' })} />,
     );
-    expect(getByText('CANCELLED')).toBeTruthy();
+    expect(getByText('Cancelled')).toBeTruthy();
   });
 });

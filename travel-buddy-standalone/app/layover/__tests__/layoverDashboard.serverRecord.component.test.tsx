@@ -17,6 +17,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import LayoverDashboardScreen from '../[id].tsx';
 import { explainLayoverDecision, replayLayoverDecisions } from '../../../src/services/layover';
 import { rememberDisruption } from '../../../src/services/layoverDisruption';
+import { rememberAnswerSeen } from '../../../src/lib/layoverAnswerMemory';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -179,6 +180,10 @@ jest.mock('../../../src/services/layover', () => ({
   joinLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })),
   leaveLayoverCrew: jest.fn(async () => ({ ok: false, message: 'stub' })),
   updateLayoverSession: jest.fn(async () => null),
+  getLayoverAnswerChanges: jest.fn(async () => ({
+    ok: true, reasonCodesAdded: [], reasonCodesRemoved: [],
+    changes: [{ field: 'hardReturnTime', previous: '2026-09-08T14:20:00.000Z', next: '2026-09-08T13:40:00.000Z', minutesMoved: -40 }],
+  })),
   explainLayoverDecision: jest.fn(async () => ({ ok: false, kind: 'unavailable', reason: 'feature_disabled', retryable: false })),
   replayLayoverDecisions: jest.fn(async () => ({ ok: false, kind: 'unavailable', reason: 'feature_disabled', retryable: false })),
 }));
@@ -227,10 +232,10 @@ test('L148 — the reload shows the server\'s CANCELLED (reported from another d
 
 test('L148 — the server could not read its ledger: this phone\'s copy, captioned, beside the sentence that says so', async () => {
   await phoneCopy('DELAYED');
-  await mountWith({ disruption: { status: 'unknown', reason: 'ledger_unreadable', message: 'Portava could not read this flight\'s disruption history just now.' } });
+  await mountWith({ disruption: { status: 'unknown', reason: 'ledger_unreadable', message: 'Rumazi could not read this flight\'s disruption history just now.' } });
   await waitFor(() => expect(screen.getByTestId('layover-disruption-remembered')).toBeTruthy());
   expect(screen.getByTestId('layover-disruption-state-DELAYED')).toBeTruthy();
-  expect(screen.getByText('Portava could not read this flight\'s disruption history just now.')).toBeTruthy();
+  expect(screen.getByText('Rumazi could not read this flight\'s disruption history just now.')).toBeTruthy();
 });
 
 test('L189 / L191 — production today (nothing stored): the stored-answer card is not on the screen', async () => {
@@ -249,4 +254,45 @@ test('L189 / L191 — a STORED answer: the card is on the screen and asks about 
   await fireEvent.press(screen.getByTestId('layover-decision-replay'));
   // The overview fixture's certification names engine 'v'.
   await waitFor(() => expect(replayLayoverDecisions).toHaveBeenCalledWith('sess-1', 'v'));
+});
+
+/** The testIDs of the page from the top down. */
+function order(): string[] {
+  const ids: string[] = [];
+  const walk = (node: any) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (typeof node.props?.testID === 'string') ids.push(node.props.testID);
+    (node.children ?? []).forEach(walk);
+  };
+  walk(screen.toJSON());
+  return ids;
+}
+
+test('L190 — an answer that changed is said directly under the answer, not with the records at the end', async () => {
+  await rememberAnswerSeen('sess-1', 'snap:' + 'a1'.repeat(16));
+  await mountWith({ snapshotId: SNAP, persisted: { state: 'recorded', unwritten: [] } });
+  await waitFor(() => expect(screen.getByText('Be back at the airport by 8:40 PM (was 9:20 PM), 40 min earlier.')).toBeTruthy());
+  const ids = order();
+  expect(ids.indexOf('layover-answer-changes-card')).toBeGreaterThan(ids.indexOf('layover-hero-stub'));
+  expect(ids.indexOf('layover-answer-changes-card')).toBeLessThan(ids.indexOf('layover-exploration'));
+  expect(ids.indexOf('layover-decision-record-card')).toBeGreaterThan(ids.indexOf('layover-exploration'));
+});
+
+test('L148 — a flight the server knows as cancelled stands above the plan and the ideas', async () => {
+  await mountWith({
+    disruption: {
+      status: 'known', state: 'CANCELLED', source: 'ledger', reportedBy: 'traveller', recordedAt: '2026-09-08T09:30:00.000Z',
+      baselineDepartureTime: '2026-09-08T16:00:00.000Z', recovery: { recoveryNeeded: true, ...NO_HELP },
+    },
+  });
+  const ids = order();
+  expect(ids.indexOf('layover-disruption-card')).toBeLessThan(ids.indexOf('layover-exploration'));
+  expect(ids.filter((id) => id === 'layover-disruption-card')).toHaveLength(1);
+});
+
+test('L148 — with nothing reported the flight keeps its place near the end', async () => {
+  await mountWith({ disruption: { status: 'known', state: 'CONNECTION', source: 'default', reportedBy: null, recordedAt: null, recovery: { recoveryNeeded: false, ...NO_HELP } } });
+  const ids = order();
+  expect(ids.indexOf('layover-disruption-card')).toBeGreaterThan(ids.indexOf('layover-exploration'));
 });

@@ -55,6 +55,7 @@ jest.mock('../../../src/components/trip/TripFsqPlacesSection', () => ({
   TripFsqPlacesSection: () => null,
 }));
 
+import { invalidateDiscoveryCaches } from '../../../src/services/discoveryViewerScope.ts';
 import Destination from '../[slug].tsx';
 
 describe('Destination page — pull-to-refresh', () => {
@@ -86,6 +87,28 @@ describe('Destination page — pull-to-refresh', () => {
       expect(mockListEvents).toHaveBeenCalledTimes(2);
       expect(mockGetPulse).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('retires destination cards when an audience grant changes', async () => {
+    mockListGems.mockResolvedValueOnce([{ id: 'g1', name: 'Old private place' }]);
+    await render(<Destination />);
+    expect(await screen.findByText('Old private place')).toBeTruthy();
+    await act(async () => invalidateDiscoveryCaches());
+    expect(screen.queryByText('Old private place')).toBeNull();
+    expect(mockListEvents).toHaveBeenCalledTimes(2);
+    expect(mockGetPulse).toHaveBeenCalledTimes(2);
+  });
+
+  it('never restores an obsolete gem when an older load resolves after a refresh', async () => {
+    let finish!: () => void;
+    mockListGems.mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve([{ id: 'g1', name: 'Old private place' }]);
+    }));
+    await render(<Destination />);
+    const scroll = await screen.findByTestId('main-scroll');
+    await act(async () => scroll.props.refreshControl.props.onRefresh());
+    await act(async () => finish());
+    expect(screen.queryByText('Old private place')).toBeNull();
   });
 
   it('clears the refreshing indicator once all fetches resolve', async () => {

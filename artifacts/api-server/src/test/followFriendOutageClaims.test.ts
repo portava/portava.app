@@ -81,6 +81,8 @@ interface Fail {
    * the auth gate.
    */
   eq?: [string, string];
+  /** The read fails only when it asks for a list of rows (.in); the caller's own row still answers. */
+  list?: true;
 }
 
 type State = Record<string, any[]>;
@@ -88,9 +90,9 @@ type State = Record<string, any[]>;
 const DB_ERROR = { code: "57014", message: "canceling statement due to statement timeout" };
 
 function makeClient(state: State, fails: Fail[]) {
-  function shouldFail(table: string, eqs: Array<[string, any]>): boolean {
+  function shouldFail(table: string, eqs: Array<[string, any]>, list: boolean): boolean {
     return fails.some((f) => {
-      if (f.table !== table) return false;
+      if (f.table !== table || (f.list && !list)) return false;
       if (!f.eq) return true;
       return eqs.some(([c, v]) => c === f.eq![0] && v === f.eq![1]);
     });
@@ -121,7 +123,7 @@ function makeClient(state: State, fails: Fail[]) {
       // A REJECTED QUERY RESOLVES. This is the whole point: the fake must hand
       // back `{ data: null, error }` rather than throw, because a throwing fake
       // would be caught by try/catch blocks that in production never fire.
-      if (shouldFail(table, eqs)) return { data: null, error: DB_ERROR, count: null };
+      if (shouldFail(table, eqs, ins.length > 0)) return { data: null, error: DB_ERROR, count: null };
       const rows = match();
       if (head) return { data: null, error: null, count: rows.length };
       if (single) return { data: rows[0] ?? null, error: null, count: null };
@@ -349,6 +351,21 @@ describe("me/friends must not serve a partial roster as a complete one", () => {
   });
 });
 
+describe("me/friends: profiles that cannot be read are not an empty list of friends", () => {
+  it("answers 503; without friends the list is empty and 200", async () => {
+    const state = baseState();
+    const [a1, b1] = pair(VIEWER, TARGET);
+    state.user_friendships = [{ user_a: a1, user_b: b1, created_at: "2026-01-01T00:00:00Z" }];
+    for (const [rows, status, error, friends] of [[state.user_friendships, 503, "degraded_unavailable", undefined], [[], 200, undefined, []]] as const) {
+      const app = await startApp({ ...state, user_friendships: [...rows] }, [{ table: "profiles", list: true }]);
+      try {
+        const r = await get(app.baseUrl, "/api/me/friends");
+        assert.deepEqual(checked([r.status, r.body.error, r.body.friends]), [status, error, friends]);
+      } finally { await app.close(); }
+    }
+  });
+});
+
 // ── GET /me/following and /me/followers — the reported-unknown case ─────────
 
 describe("mutuality decorations report the unknown rather than asserting false", () => {
@@ -406,6 +423,28 @@ describe("mutuality decorations report the unknown rather than asserting false",
       assert.equal(checked(body.mutualStatusUnavailable), true);
     } finally { await app.close(); }
   });
+});
+
+// The app's mutual-connections list takes its names from this answer, because a
+// client cannot read another person's show_real_name.
+describe("GET /me/following names only people who opted in", () => {
+  for (const [title, fails, openName] of [
+    ["POSITIVE CONTROL: an opted-in name is served, the other is withheld", [], "Open Name"],
+    ["withholds every name when the setting cannot be read", [{ table: "profile_privacy_settings" }], null],
+  ] as Array<[string, Fail[], string | null]>) {
+    it(title, async () => {
+      const state = baseState();
+      const follow = (id: string, name: string) => ({ follower_id: VIEWER, following_id: id, created_at: "2026-01-01T00:00:00Z", profile: { id, handle: "h", name } });
+      state.user_follows = [follow(TARGET, "Open Name"), follow(OTHER, "Hidden Name")];
+      state.profile_privacy_settings = [{ user_id: TARGET, show_real_name: true }, { user_id: OTHER, show_real_name: false }];
+      const app = await startApp(state, fails);
+      try {
+        const { status, body } = await get(app.baseUrl, "/api/me/following");
+        assert.equal(checked(status), 200);
+        assert.deepEqual(checked(body.users.map((u: { id: string; name: unknown }) => [u.id, u.name])), [[TARGET, openName], [OTHER, null]]);
+      } finally { await app.close(); }
+    });
+  }
 });
 
 describe("the assertion count is non-zero", () => {

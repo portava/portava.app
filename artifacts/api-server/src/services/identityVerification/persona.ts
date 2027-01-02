@@ -16,7 +16,7 @@
  *                               inquiry.{created,started,completed,approved,
  *                               declined,failed,expired,marked-for-review}
  *   getSessionStatus         -> GET  /api/v1/inquiries/:id
- *   requestProviderDeletion  -> POST /api/v1/inquiries/:id/redact
+ *   requestProviderDeletion  -> DELETE /api/v1/inquiries/:id ("Redact an Inquiry")
  *
  * ── PRIVACY ──────────────────────────────────────────────────────────────────
  * Persona returns the parsed government-ID fields on the inquiry itself —
@@ -225,9 +225,9 @@ export function normalizePersonaWebhook(
 function apiKey(env: NodeJS.ProcessEnv = process.env): string {
   const key = env["PERSONA_API_KEY"];
   if (typeof key !== "string" || key.trim().length === 0) {
-    throw new Error(
+    throw Object.assign(new Error(
       "Persona is selected (IDENTITY_PROVIDER=persona) but PERSONA_API_KEY is not set.",
-    );
+    ), { notSent: true });
   }
   assertProviderKeyAllowed("persona", key, env); return key; // production/unknown refused BEFORE any fetch (lib/paymentsMode.ts)
 }
@@ -235,10 +235,10 @@ function apiKey(env: NodeJS.ProcessEnv = process.env): string {
 async function personaCall(
   path: string,
   body: unknown | null,
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = process.env, method: "GET" | "POST" | "DELETE" = body === null ? "GET" : "POST",
 ): Promise<unknown> {
   const authorization = `Bearer ${apiKey(env)}`; const res = await fetch(`${PERSONA_API_BASE}${path}`, {
-    method: body === null ? "GET" : "POST",
+    method,
     headers: {
       Authorization: authorization,
       "Persona-Version": PERSONA_API_VERSION,
@@ -250,7 +250,7 @@ async function personaCall(
   });
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(`Persona API ${res.status} on ${path}`);
+    throw Object.assign(new Error(`Persona API ${res.status} on ${path}`), { httpStatus: res.status });
   }
   return JSON.parse(text);
 }
@@ -312,9 +312,14 @@ export async function personaRequestDeletion(
   redactionHandle: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  await personaCall(`/inquiries/${encodeURIComponent(redactionHandle)}/redact`, {}, env);
+  // Persona answers with the inquiry. `redacted-at` is empty until it is redacted, and
+  // its documentation does not say that the first answer already has it.
+  const reply = (await personaCall(`/inquiries/${encodeURIComponent(redactionHandle)}`, null, env, "DELETE")) as { data?: { id?: unknown; attributes?: Record<string, unknown> } } | null;
+  const redactedAt = reply?.data?.attributes?.["redacted-at"];
+  if (reply?.data?.id !== redactionHandle || typeof redactedAt !== "string" || redactedAt === "") throw erasureUnconfirmed("Persona");
 }
 
 // Sandbox-only guard (appended at the foot so every line the censuses cite keeps
 // its number). ES imports are hoisted, so this binds before any code above runs.
 import { assertProviderKeyAllowed } from "../../lib/paymentsMode.js";
+import { erasureUnconfirmed } from "./erasureReply.js";

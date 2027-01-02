@@ -1,3 +1,4 @@
+import { publicPrints } from '../services/passport/publicPrints.js';
 import { mediaAccountAllowsAccess } from "../lib/mediaAccess.js";
 /**
  * Postcards routes — structured media upload flow for Postcards.
@@ -15,12 +16,12 @@ import { mediaAccountAllowsAccess } from "../lib/mediaAccess.js";
  *  - TODO: wire a video transcoding / compression pipeline after upload completion.
  *  - TODO: server-side thumbnail generation (currently the client uploads a thumbnail frame).
  */
-import { Router } from 'express';
-import { randomUUID } from 'node:crypto';
+import { Router, type Request, type Response as ExpressResponse } from 'express';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js';
+import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js'; import { refuseRetainedTripWrite } from '../lib/tripRetainedRecordGuard.js'; import { isAdmin } from '../lib/requireAdmin.js';
 import { getServiceClient } from '../lib/supabase.js';
-import { postcardDraftRouter, publishPostcardDraft } from './postcardDrafts.js';
+import { postcardDraftRouter, publishPostcardDraft, holdIsUnfinished, LAYOVER_ENDED } from './postcardDrafts.js';
 import { isFlagEnabled, isKillSwitchEngaged } from '../lib/featureFlags.js';
 import { processImage, computePHash, makeFeedVariant } from '../lib/mediaProcessing.js';
 import { stripVideoLocationMetadata } from '../lib/videoMetadata.js';
@@ -68,6 +69,8 @@ const STAMP_OVERLAY_STYLES = ['original', 'white', 'dark', 'watermark'] as const
 
 const stampOverlaySchema = z.object({
   stampDefinitionId: z.string().uuid(),
+  printId: z.string().uuid().optional(),
+  printRevision: z.number().int().min(0).optional(),
   style:    z.enum(STAMP_OVERLAY_STYLES).optional().default('white'),
   /** Normalized center within the displayed media frame (cover rect), 0..1. */
   x:        z.number().min(0).max(1),
@@ -119,6 +122,20 @@ async function resolveStampOverlay(
   postId: string,
   input: StampOverlayInput,
 ): Promise<{ overlay: Record<string, unknown> | null; errorCode: string | null }> {
+  if (input.printId || input.printRevision !== undefined) {
+    if (!input.printId || input.printRevision === undefined || input.style !== 'original') {
+      return { overlay:null, errorCode:'stamp_not_eligible' };
+    }
+    const [copy] = await publicPrints(sc,userId,input.printId);
+    if (!copy || copy.printRevision !== input.printRevision || copy.stampDefinitionId !== input.stampDefinitionId) {
+      return { overlay:null, errorCode:'stamp_not_eligible' };
+    }
+    return { overlay:{
+      stampDefinitionId:copy.stampDefinitionId, label:'Passport stamp', city:null, country:null,
+      artworkUrl:copy.artworkUrl, artworkPinnedAt:new Date().toISOString(), style:'original',
+      x:roundTo(input.x), y:roundTo(input.y), scale:roundTo(input.scale), rotation:roundTo(input.rotation,2), opacity:roundTo(input.opacity ?? 1),
+    }, errorCode:null };
+  }
   let def: any = null;
   try {
     const { data, error } = await sc
@@ -243,7 +260,7 @@ const createPostcardSchema = z.object({
   tripId:          z.string().uuid().optional(),
   placeId:         z.string().max(200).optional(),
   /** Universal canonical location registry id (canonical_locations.id — migrations 0125/0128). */
-  canonicalLocationId: z.string().uuid().optional(),
+  canonicalLocationId: z.string().uuid().optional(), locationKind: z.string().max(30).optional(), // what sort of place it is, for how far away "left" is
   addToPassport:   z.boolean().optional().default(true),
   /**
    * Optional Portava Event id to link this post to via post_event_links.
@@ -254,13 +271,19 @@ const createPostcardSchema = z.object({
   eventId: z.string().uuid().optional(), layoverSessionId: z.string().uuid().optional(), // census-layover L275: a postcard of the caller's COMPLETED layover; the place then comes from the layover (resolveLayoverPostcardPlace, at the tail)
 });
 
-router.post('/postcards', async (req, res) => {
+// The keyed path /postcards/drafts/:requestId is retired (owner decision of 2026-12-22, D27-2). No released app used
+// it, and its shell was not a draft. The app sends `operationId` instead, which makes a repeat safe.
+router.post('/postcards', createPostcard);
+async function createPostcard(req: Request, res: ExpressResponse) {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
 
   const sc = getServiceClient();
-  if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
+  if (!sc) {
+    sendError(res, 'server_not_configured', 'Service client not ready');
+    return;
+  }
 
   // Emergency posting stop. POST /posts has always honoured this; the postcard
   // shell is a post row by another name and did not, so engaging the switch
@@ -276,7 +299,9 @@ router.post('/postcards', async (req, res) => {
     sendError(res, 'invalid_payload', parsed.error.issues[0]?.message ?? 'Invalid payload');
     return;
   }
-  const p = parsed.data; const layover = p.layoverSessionId === undefined ? null : await resolveLayoverPostcardPlace(sc, user.id, p, req); if (layover && !layover.ok) { sendLayoverPostcardRefusal(res, layover); return; } // census-layover L275 — refused BEFORE any write
+  const p = parsed.data;
+  // census-layover L275 — refused BEFORE any write
+  const layover = p.layoverSessionId === undefined ? null : await resolveLayoverPostcardPlace(sc, user.id, p, req); if (layover && !layover.ok) { sendLayoverPostcardRefusal(res, layover); return; }
 
   // Trip-attached: verify existence + accepted membership BEFORE writing.
   // Identical gate to POST /api/posts — the postcard shell is a posts row by
@@ -293,20 +318,11 @@ router.post('/postcards', async (req, res) => {
     if (!(await isAcceptedTripMember(sc, p.tripId, user.id))) {
       sendError(res, 'not_member', 'You must be an accepted member of this trip to post to it');
       return;
-    }
+    } if (await refuseRetainedTripWrite(res, sc, p.tripId, user.id)) return; // as POST /posts
   }
 
   // Column mapping: provider place refs go to location_place_id (same column
   // the /api/posts flow writes — a bare `place_id` column does not exist).
-  if (p.operationId) {
-    const existing = await sc.from('posts').select('id,postcard_draft_state' as never).eq('author_id', user.id).eq('postcard_draft_operation_id' as never, p.operationId).maybeSingle();
-    if (existing.error) { sendError(res, 'db_error', 'Draft could not be read. Try again.'); return; }
-    const previous = existing.data as unknown as { id: string; postcard_draft_state: string } | null;
-    if (previous) {
-      if (previous.postcard_draft_state === 'cancelled') { res.status(409).json({ error: 'draft_cancelled' }); return; }
-      res.status(201).json({ id: previous.id }); return;
-    }
-  }
   const baseRow = {
     author_id:          user.id,
     content:            p.caption ?? '',
@@ -325,52 +341,76 @@ router.post('/postcards', async (req, res) => {
     location_city:      (layover ? layover.city : p.locationCity) ?? null, // census-layover L275: a layover postcard's city is the layover's, never the client's
     location_country:   (layover ? layover.country : p.locationCountry) ?? null,
     location_lat:       p.locationLat ?? null,
-    location_lng:       p.locationLng ?? null,
+    location_lng:       p.locationLng ?? null, geofence_radius_meters: await postcardRadius(sc, p), delayed_location_reason: layover ? LAYOVER_ENDED : null,
     trip_id:            p.tripId ?? null,
     location_place_id:  p.placeId ?? null,
     add_to_passport:    p.addToPassport,
     created_by:         user.id,
     updated_by:         user.id,
-    source:             'api_server',
+    source:             'api_server', location_privacy_mode: 'none' as LocationPrivacyMode, // decided below, as in POST /posts
   };
 
+  // 4028 gives each author one draft per operation. Both requests may see
+  // an empty result before either inserts. Repeat the same scoped read on
+  // a unique violation and never repeat the write or its follow-up actions.
+  // Keep both lookups behind the trip and layover checks. A receipt alone
+  // cannot establish that the caller still belongs to this trip.
+  const replay = () => replyForPostcardOperation(sc, user.id, p, baseRow, res);
+
+  if (p.operationId && await replay()) return;
+  const place = await placeOfNewPost(sc, user.id, { mode: 'none', waits: false, placed: carriesPlace({ locationName: p.locationName, locationCity: baseRow.location_city, locationCountry: baseRow.location_country, locationLat: p.locationLat, locationLng: p.locationLng, locationPlaceId: p.placeId }), points: [{ lat: p.locationLat, lng: p.locationLng }] });
+  if (!place) { sendError(res, 'degraded_unavailable', PLACE_SETTINGS_UNREAD); return; } else baseRow.location_privacy_mode = place.mode;
   // Cast note: canonical_location_id exists in the live DB (migration 0128,
   // applied) but src/lib/database.types.ts predates the canonical registry —
   // the same staleness that let the old nonexistent event_id/place_id writes
   // compile. Regenerating the types removes this cast; until then keep baseRow
   // itself strictly checked and widen only here.
-  let ins = await sc
-    .from('posts')
-    .insert((p.canonicalLocationId
-      ? { ...baseRow, canonical_location_id: p.canonicalLocationId }
-      : baseRow) as typeof baseRow)
-    .select('id')
-    .single();
+  async function insertPost(db: NonNullable<typeof sc>) {
+    let ins = await db
+      .from('posts')
+      .insert((p.canonicalLocationId
+        ? { ...baseRow, canonical_location_id: p.canonicalLocationId }
+        : baseRow) as typeof baseRow)
+      .select('id')
+      .single();
 
-  // Graceful fallback: the canonical reference is optional. If the column is
-  // missing in this environment (migration 0128 not applied), retry without it
-  // — an optional location link must never block posting.
-  if (
-    ins.error && p.canonicalLocationId &&
-    (ins.error as any).code === 'PGRST204' &&
-    typeof ins.error.message === 'string' &&
-    ins.error.message.includes('canonical_location_id')
-  ) {
-    req.log.warn({ err: ins.error }, 'postcards: canonical_location_id column missing — posting without it (apply migration 0128)');
-    ins = await sc.from('posts').insert(baseRow).select('id').single();
+    // Graceful fallback: the canonical reference is optional. If the column is
+    // missing in this environment (migration 0128 not applied), retry without it
+    // — an optional location link must never block posting.
+    if (
+      ins.error && p.canonicalLocationId &&
+      (ins.error as any).code === 'PGRST204' &&
+      typeof ins.error.message === 'string' &&
+      ins.error.message.includes('canonical_location_id')
+    ) {
+      req.log.warn(
+        { err: ins.error },
+        'postcards: canonical_location_id column missing — posting without it (apply migration 0128)',
+      );
+      ins = await db.from('posts').insert(baseRow).select('id').single();
+    }
+
+    return ins;
   }
-
-  const { data: post, error: postErr } = ins;
-
+  const { data: post, error: postErr } = await insertPost(sc);
   if (postErr) {
-    // Full technical detail stays server-side; the client gets a readable
-    // sentence, never a raw database error string.
+    if (postErr.code === '23505' && p.operationId && await replay()) return;
+    // Keep the database detail on the server.
     req.log.error({ err: postErr }, 'postcards: failed to create post');
-    sendError(res, "db_error", "We couldn't create your postcard. Please try again.", { exposeDetail: true });
+    sendError(
+      res,
+      "db_error",
+      "We couldn't create your postcard. Please try again.",
+      { exposeDetail: true },
+    );
     return;
   }
 
   const postId = (post as any).id as string;
+
+  // A repeat with the same operationId was answered above, before anything was
+  // written, so this is always a new post. Its word stays with it, as with any other post.
+  await writePulseGeoTag(sc, { postId, userId: user.id, locationCity: baseRow.location_city, locationCountry: baseRow.location_country, venueName: p.locationName, settings: place.settings, nearStay: place.nearStay });
 
   // Fire-and-forget: link post to a Portava Event if eventId was provided.
   // Errors here (e.g. unknown event_id, migration not yet applied) must never
@@ -381,7 +421,10 @@ router.post('/postcards', async (req, res) => {
         .insert({ post_id: postId, event_id: p.eventId })
     ).then(({ error: linkErr }: { error: any }) => {
       if (linkErr) {
-        req.log.warn({ err: linkErr, postId, eventId: p.eventId }, 'postcards: failed to insert post_event_links row (non-fatal)');
+        req.log.warn(
+          { err: linkErr, postId, eventId: p.eventId },
+          'postcards: failed to insert post_event_links row (non-fatal)',
+        );
       }
     }).catch(() => {});
   }
@@ -389,8 +432,8 @@ router.post('/postcards', async (req, res) => {
   // Mentions/hashtags are processed only after explicit publication, never for
   // a private upload shell or discarded caption.
 
-  res.status(201).json({ id: postId });
-});
+  res.status(201).json({ id: postId, exactPlaceHidden: place.exactPlaceHidden });
+}
 
 /* ============================================================================
  * POST /api/postcards/:id/media/upload-url — signed upload URL for one item
@@ -399,7 +442,18 @@ router.post('/postcards', async (req, res) => {
  * post_media row (status=pending) and returning a signed Supabase Storage URL.
  * Storage path: post-media/{userId}/{postId}/{mediaId}.{ext}
  */
+// A job represents one asset. The existing media PK serializes competing inserts.
+// Scope its UUID to the owner and postcard so an input cannot select another row.
+function slotId(owner: string, post: string, operation: string): string {
+  const bytes = createHash('sha256').update(['postcard-slot-v1', owner, post, operation].join(':').toLowerCase()).digest();
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80; // UUIDv8, application-defined payload
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  return [bytes.subarray(0, 4), bytes.subarray(4, 6), bytes.subarray(6, 8),
+    bytes.subarray(8, 10), bytes.subarray(10, 16)].map(piece => piece.toString('hex')).join('-');
+}
+
 const uploadUrlSchema = z.object({
+  operationId: z.string().uuid().optional(),
   mimeType:      z.string(),
   fileSizeBytes: z.number().int().positive(),
 });
@@ -410,10 +464,16 @@ router.post('/postcards/:id/media/upload-url', async (req, res) => {
   const { user } = auth;
   const { id: postId } = req.params;
 
-  if (!isValidUuid(postId)) { sendError(res, 'invalid_payload', 'Invalid postcard id'); return; }
+  if (!isValidUuid(postId)) {
+    sendError(res, 'invalid_payload', 'Invalid postcard id');
+    return;
+  }
 
   const sc = getServiceClient();
-  if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
+  if (!sc) {
+    sendError(res, 'server_not_configured', 'Service client not ready');
+    return;
+  }
 
   // Emergency media kill switch AND the per-user upload rate limit, both from
   // lib/mediaPipeline so this transport draws on the same budget as
@@ -463,52 +523,57 @@ router.post('/postcards/:id/media/upload-url', async (req, res) => {
   if (!postRow) { sendError(res, 'not_found', 'Postcard not found'); return; }
   if ((postRow as any).author_id !== user.id) { sendError(res, 'forbidden', 'Not your postcard'); return; }
 
-  // Enforce max media per postcard
-  const countRes = await sc
-    .from('post_media')
-    .select('id', { count: 'exact', head: true })
-    .eq('post_id', postId)
-    .neq('processing_status', 'failed');
-  const existingCount = (countRes as any).count ?? 0;
-
-  if (existingCount >= MAX_MEDIA_PER_POSTCARD) {
-    sendError(res, 'invalid_payload', `Maximum ${MAX_MEDIA_PER_POSTCARD} media items per postcard`);
-    return;
-  }
-
-  // Reserve the ID and immutable locator in one write. Never mint upload
-  // authority for a slot whose final path was not durably recorded.
-  const mediaId = randomUUID();
+  const { operationId } = parsed.data;
+  const mediaId = operationId ? slotId(user.id, postId, operationId) : randomUUID();
   const storagePath = `${user.id}/${postId}/${mediaId}.${mimeInfo.ext}`;
-  const { data: mediaRow, error: mediaErr } = await sc
-    .from('post_media')
-    .insert({
-      id:                mediaId,
-      post_id:           postId,
-      user_id:           user.id,
-      media_type:        mimeInfo.mediaType,
-      storage_bucket:    STORAGE_BUCKET,
-      storage_path:      storagePath,
-      public_url:        '',
-      mime_type:         mimeType,
-      file_size_bytes:   fileSizeBytes,
-      processing_status: 'pending',
-      moderation_status: 'pending',
-      sort_order:        existingCount,
-    })
-    .select('id, storage_path')
-    .single();
-
-  if (mediaErr) {
-    req.log.error({ err: mediaErr }, 'postcards: failed to create post_media row');
-    sendError(res, "db_error", "We couldn't prepare your upload. Please try again.", { exposeDetail: true });
-    return;
+  const unavailable = () => sendError(res, "db_error", "We couldn't confirm your upload reservation. Please try again.", { exposeDetail: true });
+  const countRes = await sc.from('post_media').select('id', { count: 'exact', head: true })
+    .eq('post_id', postId).neq('processing_status', 'failed');
+  if (countRes.error || countRes.count == null) { unavailable(); return; }
+  const full = countRes.count >= MAX_MEDIA_PER_POSTCARD;
+  let replay = full;
+  if (!full) {
+    // Reserve the ID and immutable locator in one write. Never replace a row
+    // on conflict, even if the request was retried with different metadata.
+    const { data: mediaRow, error: mediaErr } = await sc.from('post_media')
+      .insert({
+        id: mediaId, post_id: postId, user_id: user.id, media_type: mimeInfo.mediaType,
+        storage_bucket: STORAGE_BUCKET, storage_path: storagePath, public_url: '',
+        mime_type: mimeType, file_size_bytes: fileSizeBytes, processing_status: 'pending',
+        moderation_status: 'pending', sort_order: countRes.count,
+      }).select('id, storage_path').single();
+    if (mediaErr?.code === '23505' && operationId) replay = true;
+    else if (mediaErr || !mediaRow || mediaRow.id !== mediaId || mediaRow.storage_path !== storagePath) {
+      req.log.error({ err: mediaErr }, 'postcards: reservation receipt unconfirmed');
+      unavailable(); return;
+    }
   }
 
-  if (!mediaRow || mediaRow.id !== mediaId || mediaRow.storage_path !== storagePath) {
-    req.log.error({ mediaId }, 'postcards: reservation receipt unconfirmed — refusing upload authority');
-    sendError(res, "db_error", "We couldn't confirm your upload reservation. Please try again.", { exposeDetail: true });
-    return;
+  if (replay) {
+    // A retry for the tenth item must still work after it took the last slot.
+    const prior = operationId ? await sc.from('post_media')
+      .select('id, post_id, user_id, storage_path, storage_bucket, media_type, mime_type, file_size_bytes, processing_status, moderation_status, deleted_at, updated_at')
+      .eq('id', mediaId).eq('post_id', postId).eq('user_id', user.id).maybeSingle() : null;
+    if (prior?.error) { unavailable(); return; }
+    const row = prior?.data;
+    if (full && !row) {
+      sendError(res, 'invalid_payload', `Maximum ${MAX_MEDIA_PER_POSTCARD} media items per postcard`); return;
+    }
+    if (!row || row.id !== mediaId || row.post_id !== postId || row.user_id !== user.id ||
+        row.storage_path !== storagePath || row.storage_bucket !== STORAGE_BUCKET ||
+        row.media_type !== mimeInfo.mediaType || row.mime_type !== mimeType ||
+        Number(row.file_size_bytes) !== fileSizeBytes ||
+        row.processing_status !== 'pending' || row.moderation_status !== 'pending') {
+      sendError(res, 'conflict', 'This reservation is no longer available for this file.'); return;
+    }
+    if (row.deleted_at != null) {
+      // The clean-up of abandoned uploads leaves updated_at as it was, whoever removes the file sets it (4039). The clean-up
+      // takes the whole slot away in a moment, and then the same request gets a new one: the app tries again later.
+      if (Date.parse(row.updated_at) < Date.parse(row.deleted_at)) { unavailable(); return; }
+      sendError(res, 'conflict', 'This reservation is no longer available for this file.'); return;
+    }
+    // Revalidate the parent and renew the sweep clock before granting a new URL.
+    if (!(await renewPendingSlot(sc, mediaId)).ok) { unavailable(); return; }
   }
 
   // Generate signed upload URL
@@ -516,9 +581,11 @@ router.post('/postcards/:id/media/upload-url', async (req, res) => {
     .from(STORAGE_BUCKET)
     .createSignedUploadUrl(storagePath);
 
-  if (urlErr) {
+  if (urlErr || !urlData?.signedUrl) {
     req.log.error({ err: urlErr }, 'postcards: failed to create signed upload URL');
-    await sc
+    // A concurrent keyed retry may already be using the slot. Preserve it for
+    // retry or the normal pending-upload sweep if signing is unavailable.
+    if (!operationId) await sc
       .from('post_media')
       .update({ processing_status: 'failed' })
       .eq('id', mediaId)
@@ -724,6 +791,17 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     // it through the measured pipeline; never claim a missing receipt succeeded.
   }
 
+  // A ready source reaches this point only to recover a missing canonical
+  // receipt (above); baseUpdate below keeps its stored moderation. Any other
+  // slot must still be pending: never revive a failed slot. A pending slot that
+  // already carries a moderation hold keeps that verdict (baseUpdate below);
+  // any other decided moderation state is refused, never re-decided.
+  if ((mediaRow as any).processing_status !== 'ready' && ((mediaRow as any).processing_status !== 'pending'
+      || !['pending', 'flagged', 'rejected'].includes((mediaRow as any).moderation_status))) {
+    sendError(res, 'conflict', 'This upload is no longer pending.');
+    return;
+  }
+  if ((mediaRow as any).processing_status === 'pending' && (mediaRow as any).moderation_status === 'pending') await renewPendingSlot(sc, mediaId); // its owner is here: the clean-up of abandoned uploads waits. If this fails, the write at the end still decides
   // Compute bare bucket/path reference (bucket will be private; client hydration signs on demand)
   const storagePath = (mediaRow as any).storage_path as string;
   const publicUrl = `${STORAGE_BUCKET}/${storagePath}`;
@@ -1064,11 +1142,16 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     baseUpdate.feed_url = feedUrl;
   }
 
-  let { data: completedSource, error: updateErr } = await sc
-    .from('post_media')
+  // Verification can outlive a parallel completion, withdrawal or moderation
+  // decision. Apply the same preconditions on every schema fallback: the exact
+  // state read above, the same owner, slot and path, and no withdrawal.
+  const publish = () => sc.from('post_media')
     .update(overlay ? { ...baseUpdate, stamp_overlay: overlay } : baseUpdate)
-    .eq('id', mediaId).eq('processing_status', (mediaRow as any).processing_status)
+    .eq('id', mediaId).eq('post_id', postId).eq('user_id', user.id)
+    .eq('storage_path', storagePath).is('deleted_at', null)
+    .eq('processing_status', (mediaRow as any).processing_status)
     .eq('moderation_status', (mediaRow as any).moderation_status).select('id');
+  let { data: published, error: updateErr } = await publish();
 
   // Graceful degrade: feed_url/feed_storage_path missing (migration 0208 not
   // applied in this environment) — drop them and retry. The variant object is
@@ -1088,12 +1171,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     delete baseUpdate.feed_url;
     feedStoragePath = null;
     feedUrl = null;
-    const retry = await sc
-      .from('post_media')
-      .update(overlay ? { ...baseUpdate, stamp_overlay: overlay } : baseUpdate)
-      .eq('id', mediaId).eq('processing_status', (mediaRow as any).processing_status)
-    .eq('moderation_status', (mediaRow as any).moderation_status).select('id');
-    updateErr = retry.error; completedSource = retry.data;
+    ({ data: published, error: updateErr } = await publish());
   }
 
   // Graceful degrade: stamp_overlay column missing (migration 0129 not applied
@@ -1107,9 +1185,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     req.log.warn({ err: updateErr }, 'postcards: stamp_overlay column missing — completing without overlay (apply migration 0129)');
     overlay = null;
     overlayError = 'stamp_overlay_not_supported';
-    const retry = await sc.from('post_media').update(baseUpdate).eq('id', mediaId).eq('processing_status', (mediaRow as any).processing_status)
-    .eq('moderation_status', (mediaRow as any).moderation_status).select('id');
-    updateErr = retry.error; completedSource = retry.data;
+    ({ data: published, error: updateErr } = await publish());
   }
 
   if (updateErr) {
@@ -1117,26 +1193,41 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     sendError(res, "db_error", "We couldn't finish your upload. Please try again.", { exposeDetail: true });
     return;
   }
-  if (!Array.isArray(completedSource) || completedSource.length !== 1) { sendError(res, 'conflict', 'The photo changed during completion. Please retry.'); return; }
+  if (!Array.isArray(published) || published.length !== 1 || published[0].id !== mediaId) {
+    // A parallel request may have finished this exact slot first. Report its
+    // result only through the same receipt and publication checks as the
+    // already-ready path above; a withdrawn, failed or changed slot is a conflict.
+    const winner = await sc.from('post_media')
+      .select('id, user_id, post_id, storage_path, storage_bucket, media_type, processing_status, moderation_status, width, height, mime_type, file_size_bytes')
+      .is('deleted_at', null).eq('id', mediaId).eq('post_id', postId).eq('user_id', user.id)
+      .eq('storage_path', storagePath).maybeSingle();
+    if (winner.error) { sendError(res, 'db_error', 'Could not verify the upload. Retry confirmation.'); return; }
+    if ((winner.data as any)?.processing_status !== 'ready') { sendError(res, 'conflict', 'This upload is no longer pending.'); return; }
+    const receipt = canonicalPhoto ? await finishPostcardCanonicalMedia(sc, winner.data as unknown as PostcardMediaSource) : 'complete';
+    if (receipt === 'unavailable') { sendError(res, 'db_error', 'Photo completion could not be confirmed. Please retry.'); return; }
+    if (receipt !== 'complete') { sendError(res, 'conflict', 'The photo changed during completion. Please retry.'); return; }
+    if (!await autoPublishLegacyPostcard(sc, postId, user.id)) { sendError(res, 'db_error', 'Publication could not be confirmed. Try again.'); return; }
+    await syncPostcardAfterMediaChange(sc, postId, user, req); res.status(200).json({ ok: true }); return;
+  }
   if (canonicalPhoto && await finishPostcardCanonicalMedia(sc, { ...(mediaRow as unknown as PostcardMediaSource), ...baseUpdate } as PostcardMediaSource, true) !== 'complete') {
     sendError(res, 'db_error', 'Photo completion could not be confirmed. Please retry.'); return;
   }
   if (!await autoPublishLegacyPostcard(sc, postId, user.id)) { sendError(res, 'db_error', 'Publication could not be confirmed. Try again.'); return; }
   const counts = await syncPostcardAfterMediaChange(sc, postId, user, req); res.status(200).json({ ok: true, mediaCount: counts.mediaCount, hasVideo: counts.hasVideo, ...(p.stampOverlay ? (overlay ? { stampOverlayApplied: true } : { stampOverlayApplied: false, stampOverlayError: overlayError ?? 'stamp_unavailable' }) : {}) }); }); // census-media §37.9: the step below is shared with admin moderation; the response is unchanged
-async function autoPublishLegacyPostcard(sc: NonNullable<ReturnType<typeof getServiceClient>>, postId: string, actor: string): Promise<boolean> {
-  const { data, error } = await sc.from('posts').select('postcard_draft_state,postcard_publish_on_complete' as never).eq('id', postId).eq('author_id', actor).maybeSingle();
+export async function autoPublishLegacyPostcard(sc: NonNullable<ReturnType<typeof getServiceClient>>, postId: string, actor: string): Promise<boolean> {
+  const { data, error } = await sc.from('posts').select('postcard_draft_state,postcard_publish_on_complete,publish_after_exit,location_privacy_mode,visibility' as never).eq('id', postId).eq('author_id', actor).maybeSingle();
   if (error || !data) return false;
-  const draft = data as unknown as { postcard_draft_state?: string; postcard_publish_on_complete?: boolean };
+  const draft = data as unknown as { postcard_draft_state?: string; postcard_publish_on_complete?: boolean; publish_after_exit?: boolean; location_privacy_mode?: string; visibility?: string };
   if (draft.postcard_draft_state === 'cancelled') return false;
-  if (draft.postcard_draft_state !== 'draft' || !draft.postcard_publish_on_complete) return true;
+  if ((draft.postcard_draft_state !== 'draft' && !holdIsUnfinished(draft)) || !draft.postcard_publish_on_complete) return true; // an earlier try may have stopped before it waited
   if (await isKillSwitchEngaged(sc, 'disable_posting')) return false;
-  return (await publishPostcardDraft(sc, actor, postId)).ok;
+  const published = await publishPostcardDraft(sc, actor, postId); return published.ok || published.error === 'held_for_review'; // the upload is complete all the same
 }
 export async function syncPostcardAfterMediaChange(sc: any, postId: string, user: { id: string }, req: { log: { warn: (...args: any[]) => void } }, alsoGone: readonly string[] = []): Promise<PostcardStepResult> { // census-media §37.10: it also moves the passport cover (was: …, req: {…}): Promise<PostcardMediaCounts> {) // Refresh parent counts and get first-ready URL for postcard creation (census-media §37.9: /complete and POST /admin/media/:id/moderate)
   const counts = await refreshMediaCounts(sc, postId);
 
-  const lifecycle = await sc.from('posts').select('postcard_draft_state').eq('id', postId).maybeSingle();
-  if (lifecycle.error || ['draft', 'cancelled'].includes(lifecycle.data?.postcard_draft_state)) return { ...counts, cover: lifecycle.error ? 'failed' : 'no_postcard' };
+  const lifecycle = await sc.from('posts').select('postcard_draft_state, postcard_requested_visibility').eq('id', postId).maybeSingle(); // still for somebody: never out, and a moderator may hold it
+  if (lifecycle.error || lifecycle.data?.postcard_requested_visibility || ['draft', 'cancelled'].includes(lifecycle.data?.postcard_draft_state)) return { ...counts, cover: lifecycle.error ? 'failed' : 'no_postcard' };
 
   // Lazily create passport_postcard on the first ready media when add_to_passport=true.
   // Uses insert-or-nothing (ON CONFLICT DO NOTHING via ignoreDuplicates) so concurrent
@@ -1248,12 +1339,12 @@ router.delete('/postcards/:id/media/:mediaId', async (req, res) => {
   // Owner or admin check
   const isOwner = (mediaRow as any).user_id === user.id;
   if (!isOwner) {
-    const { data: profile } = await sc
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle();
-    if ((profile as any)?.role !== 'admin') {
+    // The role and the state of the account, read together by the shared
+    // predicate (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
+    // administrator is nobody but the owner of their own media. When the account
+    // cannot be read, the error handler answers 503.
+    //
+    if (!(await isAdmin(sc, user.id))) {
       sendError(res, 'forbidden', 'Not your media');
       return;
     }
@@ -1412,7 +1503,8 @@ router.get('/postcards/stamp-overlay-options', async (req, res) => {
     .slice(0, 100)
     .map(toOverlayOption);
 
-  res.status(200).json({ suggested, earned });
+  const prints = (await publicPrints(sc,user.id)).filter(matchesQ);
+  res.set('Cache-Control','private, no-store').status(200).json({ suggested, earned:[...prints, ...earned] });
 });
 
 /* ============================================================================
@@ -1611,9 +1703,9 @@ router.post('/postcards/sweep-orphans', async (req, res) => {
   //
   // ─────────────────────────────────────────────────────────────────────────────
   //
-  // Retry semantics, for the operator: calling this twice in a row is safe. The
-  // second call finds the rows the first could not finish (their counts are in
-  // `errors`) and tries them again; rows the first call finished are gone.
+  // Retry semantics, for the operator: calling this twice in a row is safe. If
+  // the first call stopped early, the second continues after it and returns to
+  // rows it could not finish (counted in `errors`) after the end of the queue.
   //
   // Concurrency, for the operator: this and the scheduler may run at once, on
   // one instance or several. Both use the same idempotent steps, so the worst
@@ -1641,7 +1733,7 @@ export default router;
 // placement does not change evaluation order.
 import { probeVideoContainer, resolveStoredDuration, type VideoProbe } from '../lib/videoMetadata.js';
 import { admissiblePosterPath } from '../lib/mediaPosterPath.js';
-import { sweepAbandonedPendingUploads, PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from '../services/media/PendingUploadSweep.js';  // census-discovery §56 (DV-77)
+import { sweepAbandonedPendingUploads, renewPendingSlot, PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from '../services/media/PendingUploadSweep.js';  // census-discovery §56 (DV-77)
 
 // census-media §37 (MD269/MD283): the §36 safety-moderation stage decides the value /complete
 // writes. Off (the seed), it is 'approved', as before. Imported at the TAIL, like the block above.
@@ -1930,3 +2022,59 @@ export function POSTCARD_MEDIA_PINNED_MESSAGE(): string {
   return "This photo or video is under review or was removed by moderation, so it can't be deleted here.";
 }
 import { toCanonicalModerationStatus } from '../lib/media/mediaAssetContract.js';
+
+
+/** Returns false only when the caller has no receipt for this operation. */
+async function replyForPostcardOperation(
+  db: NonNullable<ReturnType<typeof getServiceClient>>, author: string,
+  input: z.infer<typeof createPostcardSchema>, expected: Record<string, unknown>, res: ExpressResponse,
+): Promise<boolean> {
+  if (!input.operationId) return false;
+  // Compare the insert values, including the server's choice of layover city.
+  const draftFields = 'content,location_name,location_city,location_country,location_lat,location_lng,location_place_id,add_to_passport';
+  const fields = draftFields.split(',');
+  const columns = 'id,status,deleted_at,trip_id,visibility,postcard_draft_state,postcard_requested_visibility,postcard_publish_on_complete,publish_after_exit,' + draftFields;
+  const lookup = (withLocation: boolean) => db.from('posts').select(withLocation ? (columns + ',canonical_location_id') as never : columns as never)
+    .eq('author_id', author).eq('postcard_draft_operation_id' as never, input.operationId!).maybeSingle();
+  let result = await lookup(true);
+  // Match the legacy insert fallback only when the optional column is absent.
+  const legacy = (result.error?.code === '42703' || result.error?.code === 'PGRST204') &&
+    result.error.message.includes('canonical_location_id');
+  if (legacy) result = await lookup(false);
+  const { data, error } = result;
+  if (error) {
+    sendError(res, 'db_error', 'Draft could not be read. Try again.');
+    return true;
+  }
+  if (!data) return false;
+  const row = data as unknown as Record<string, unknown>;
+  const state = row.postcard_draft_state;
+  if (state === 'cancelled' || row.deleted_at != null || row.status !== 'active') {
+    res.status(409).json({ error: 'draft_cancelled' });
+    return true;
+  }
+  // Publication consumes requested_visibility and sets the actual audience.
+  const audience = state === 'published' ? row.visibility : row.postcard_requested_visibility;
+  const differentDraft = state === 'draft' && (
+    fields.some(key => (row[key] ?? null) !== expected[key]) ||
+    (!legacy && (row.canonical_location_id ?? null) !== (input.canonicalLocationId?.toLowerCase() ?? null))
+  );
+  if (differentDraft || (state !== 'draft' && state !== 'published') || typeof row.id !== 'string' || !isValidUuid(row.id) ||
+      (row.trip_id ?? null) !== (input.tripId?.toLowerCase() ?? null) || (audience !== input.visibility && !(row.publish_after_exit === true && audience === 'private')) || // private: on its way to waiting, routes/postcardDrafts
+      row.postcard_publish_on_complete !== !input.deferPublication) {
+    res.status(409).json({ error: 'draft_conflict', message: 'This upload belongs to a different postcard request.' });
+    return true;
+  }
+  res.status(201).json({ id: row.id, exactPlaceHidden: await exactPlaceHiddenOf(db, row.id) });
+  return true;
+}
+
+/** How far away its author has left a postcard's place. The registry knows what sort of place it is, when the app does not say. */
+async function postcardRadius(sc: NonNullable<ReturnType<typeof getServiceClient>>, p: z.infer<typeof createPostcardSchema>): Promise<number> {
+  const sensitivity = sensitivityLevel(p.locationName);
+  if (p.locationKind || !p.canonicalLocationId) return leftAfterMeters(p.locationKind, sensitivity);
+  const { data, error } = await sc.from('canonical_locations' as never).select('kind').eq('id', p.canonicalLocationId).maybeSingle();
+  return leftAfterMeters(error ? 'city' : (data as { kind?: string } | null)?.kind, sensitivity); // unread: too long rather than too short
+}
+import { carriesPlace, leftAfterMeters } from '../lib/delayedPosting.js'; import { exactPlaceHiddenOf, placeOfNewPost, PLACE_SETTINGS_UNREAD } from '../lib/newPostPlace.js';
+import { sensitivityLevel, type LocationPrivacyMode } from '../lib/postSchemas.js'; import { writePulseGeoTag } from '../services/location/PulseGeoTagService.js';

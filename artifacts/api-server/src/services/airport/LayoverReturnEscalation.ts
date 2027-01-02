@@ -35,15 +35,15 @@
  * top two rungs survive that filter and keeps the bottom two subject to it.
  *
  * ── WHAT THIS FILE DOES NOT DO ──────────────────────────────────────────────
- * IT SENDS NOTHING. Whether the return reminder is server-pushed or scheduled
- * locally by the client is the open owner decision
- * `LAYOVER_RETURN_REMINDER_DELIVERY` (docs/architecture/blocker-ledger.md), and
- * nothing here resolves it: no push provider is called, no row is written, no
- * schedule is created. This is the PRIORITY a message would carry, published so
- * the client (which is what actually schedules the local notification today)
- * and any future server sender read the same ladder instead of each inventing
- * one. census L41's notification half needs a SENDER as well as a priority, and
- * this is only the priority — L41 stays `W`.
+ * IT SENDS NOTHING. The owner decided on 27 December 2026 that the server sends
+ * the two timed return reminders and the phone keeps its own alerts as a backup
+ * (`LAYOVER_RETURN_REMINDER_DELIVERY`, docs/architecture/blocker-ledger.md);
+ * the sender is LayoverReturnReminders.ts, behind a switch that is off. Here no
+ * push provider is called, no row is written, no schedule is created. This is
+ * the PRIORITY a message carries, published so that the client (which schedules
+ * the local alert) and the server's sender read the same ladder instead of each
+ * inventing one. census L41's notification half needs a SENDER as well as a
+ * priority, and this file is only the priority.
  *
  * IT RECOMPUTES NOTHING. The only input is a `LayoverReturnState` that has
  * already been certified upstream. There is no import of `computeReturnDeadline`,
@@ -384,9 +384,9 @@ export function reminderDisposition(input: {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // census L18 / L99 / L41 — the ladder and the threshold, published for the
-// device that does the scheduling (lead ruling 2026-10-06 on
-// LAYOVER_RETURN_REMINDER_DELIVERY: the phone schedules, nothing goes
-// server-side)
+// device that does the scheduling (LAYOVER_RETURN_REMINDER_DELIVERY: by the
+// lead's ruling of 2026-10-06 the phone alone; since the owner's decision of
+// 2026-12-27 the phone's alerts are the backup of the server's reminders)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -411,14 +411,14 @@ export function reminderDisposition(input: {
  */
 export interface ReturnAlertPolicy {
   /** `REMINDER_MATERIAL_DRIFT_MIN`, verbatim: a smaller move keeps what is scheduled. */
-  materialDriftMinutes: number;
+  materialDriftMinutes: number; /** The server sends the two timed reminders itself (LayoverReturnReminders.ts); the phone's alerts are then the backup. Absent: it does not. */ serverSends?: true;
   /** The rung each locally scheduled alert fires at, from the ladder above. */
   rungs: { RETURN_SOON: ReturnNotificationPosture; RETURN_NOW: ReturnNotificationPosture };
 }
 
-export function returnAlertPolicy(): ReturnAlertPolicy {
+export function returnAlertPolicy(serverSends = false): ReturnAlertPolicy {
   return {
-    materialDriftMinutes: REMINDER_MATERIAL_DRIFT_MIN,
+    ...(serverSends ? { serverSends: true as const } : {}), materialDriftMinutes: REMINDER_MATERIAL_DRIFT_MIN,
     rungs: {
       RETURN_SOON: returnNotificationPosture("RETURN_SOON"),
       RETURN_NOW: returnNotificationPosture("RETURN_NOW"),
@@ -596,4 +596,38 @@ export function timeSensitivePushTokens(
     if (d && d.ios_time_sensitive_capable === true && typeof d.push_token === "string" && d.push_token) out.add(d.push_token);
   }
   return [...out];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The server's timed reminders (LayoverReturnReminders.ts): what their notices
+// are called, and who gets which push. Appended at the foot; no cited line moves.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A notice of the server's own timed reminder. Not `layover_return`, which is a
+ * warning after a change of the flight: that one goes to every phone, the timed
+ * one only to phones whose app knows it, so neither may stand for the other.
+ */
+export const TIMED_REMINDER_SOURCE_TYPE = "layover_return_timed";
+
+/**
+ * The name one alert has on the phone, whoever sent it: the app sets its own
+ * backup under it (layoverReturnAlerts.ts `returnAlertId`) and the push carries
+ * it, so the phone's system shows the later of the two in place of the earlier.
+ * Apple allows 64 bytes; this is at most 56.
+ */
+export function returnReminderReplaceId(layoverId: string, rung: "RETURN_SOON" | "RETURN_NOW"): string {
+  return `layover:${layoverId}:${rung}`;
+}
+
+/**
+ * Which phones a return notice is pushed to, from its metadata.
+ *   timed    only phones whose app reported that it knows the server's timed reminders
+ *   others   only the phones that such a timed reminder left out (a warning after a change, already said to the rest)
+ *   all      every phone: everything else, as before
+ */
+export function returnReminderAudience(metadata: Record<string, unknown> | null | undefined): { to: "all" } | { to: "others" } | { to: "timed"; replaceId: string | null } {
+  const mark = (metadata as { layoverReminder?: { replaceId?: unknown; onlyPhonesWithout?: unknown } } | null | undefined)?.layoverReminder;
+  if (!mark || typeof mark !== "object") return { to: "all" };
+  return mark.onlyPhonesWithout === true ? { to: "others" } : { to: "timed", replaceId: typeof mark.replaceId === "string" ? mark.replaceId : null };
 }

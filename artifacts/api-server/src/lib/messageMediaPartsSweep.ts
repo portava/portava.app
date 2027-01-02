@@ -32,7 +32,7 @@ import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
 import { MAX_RESUMABLE_PARTS, type StorageBucketLike } from "./postcardMediaTransport.js";
 import { PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from "../services/media/PendingUploadSweep.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const MESSAGE_PARTS_PREFIX = "message-upload-parts";
 export const MESSAGE_PARTS_BUCKET = "post-media";
 export const MESSAGE_PARTS_SWEEP_INTERVAL_MS = 60 * 60_000;
@@ -166,9 +166,9 @@ export function startMessageMediaPartsSweepScheduler(): void {
   if (_timer !== null) return;
   logger.info({ intervalMs: MESSAGE_PARTS_SWEEP_INTERVAL_MS }, "MessageMediaPartsSweepScheduler scheduled (an empty listing until 3656's flag is ever on)");
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runMessagePartsSweepTick().finally(() => {
+    apiShutdown.job(() => runMessagePartsSweepTick().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, MESSAGE_PARTS_SWEEP_INTERVAL_MS); _timer.unref?.(); }
-    });
+    }));
   }, STARTUP_DELAY_MS);
   _timer.unref?.();
 }

@@ -336,7 +336,7 @@ export async function certifiedLayoverSnapshot(
   const read = opts.loaded ? { ok: true as const, session: opts.loaded.session } // census-discovery §81: a consumer that already holds the session
     : opts.sessionId ? await getSession(db, opts.sessionId, userId)
     : opts.clockLive ? await getLiveLayoverSessionAt(db, userId, nowMs)
-    : await getActiveSession(db, userId);
+    : await getActiveSession(db, userId, nowMs);
   if (!read.ok) {
     return {
       ok: false,

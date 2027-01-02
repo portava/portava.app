@@ -12,7 +12,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — spreading requireActual pulls in native
@@ -149,9 +149,11 @@ jest.mock('../SaveButton.tsx', () => ({ SaveButton: () => null }));
 // NOTE: intentionally exhaustive — PostEngagementBar fetches engagement data.
 jest.mock('../PostEngagementBar.tsx', () => ({ PostEngagementBar: () => null }));
 // NOTE: intentionally exhaustive — CompassFeedbackMenu needs compass context.
-jest.mock('../compass/CompassFeedbackMenu.tsx', () => ({ CompassFeedbackMenu: () => null }));
+const mockMenu: { props?: any } = {};
+jest.mock('../compass/CompassFeedbackMenu.tsx', () => ({ CompassFeedbackMenu: (props: any) => { mockMenu.props = props; return null; } }));
 // NOTE: intentionally exhaustive — CompassWhySheet needs bottom-sheet native deps.
-jest.mock('../compass/CompassWhySheet.tsx', () => ({ CompassWhySheet: () => null }));
+const mockWhy: { props?: any } = {};
+jest.mock('../compass/CompassWhySheet.tsx', () => ({ CompassWhySheet: (props: any) => { mockWhy.props = props; return null; } }));
 // NOTE: intentionally exhaustive — MediaStampOverlay loads stamp assets.
 jest.mock('../StampOverlayBadge.tsx', () => ({ MediaStampOverlay: () => null }));
 // NOTE: intentionally exhaustive — VideoThumbnail uses native video deps.
@@ -368,4 +370,38 @@ describe('PulseFeedCard CompassCard — CTA button handler wiring', () => {
       category: 'Compass',
     });
   });
+});
+
+describe('PulseFeedCard — text buttons are announced as buttons', () => {
+  const post = (extra: object) => ({ id: 'post-1', type: 'post', city: 'Tokyo', placeName: 'Shibuya Crossing', timeAgo: '1h ago',
+    tags: [], author: AUTHOR, caption: 'Rain', ...extra }) as unknown as PulseFeedItem;
+  it.each([
+    ['text post', post({}), ['Wrong place?', 'Post options', 'alice']],
+    ['photo post', post({ mediaUrl: 'https://example.com/p.jpg' }), ['Wrong place?']],
+    ['question', post({ id: 'q', type: 'question', title: 'Best ramen?' }), ['Answer']],
+    ['plan', makePlanItem(), ['Add to Plan', 'Join Plan']],
+    ['itinerary', makeItineraryItem(), ['Use this plan']],
+    ['circle', makeCircleItem(), ['See Circle']],
+    ['compass', makeCompassItem(), ['View Details', 'Add to Plan']],
+    ['buddy promotion', post({ id: 'rab', type: 'rent_a_buddy' }), ['Find a Buddy', 'Become a Buddy']],
+    ['place', post({ id: 'pl', type: 'place_card', title: 'Senso-ji', placeId: 'p1' }), ['See Place Details →']],
+  ])('%s', async (_, item, names) => {
+    await render(<PulseFeedCard item={item} />);
+    for (const name of names) expect(screen.getByRole('button', { name })).toBeTruthy();
+  });
+});
+
+it('does not call an author name without a profile a button', async () => {
+  await render(<PulseFeedCard item={{ id: 'post-1', type: 'post', city: 'Tokyo', timeAgo: '1h ago', tags: [],
+    author: { ...AUTHOR, username: null }, caption: 'Rain' } as unknown as PulseFeedItem} />);
+  expect(screen.getAllByRole('button').map(el => el.props.accessibilityLabel)).not.toContain('');
+  expect(screen.queryByRole('button', { name: 'alice' })).toBeNull();
+});
+
+it('gives the Why sheet the button to return focus to', async () => {
+  await render(<PulseFeedCard item={makeCompassItem({ recommendationId: 'rec' } as never)} />);
+  const opener = { current: null };
+  await act(async () => { mockMenu.props.onWhyPress(opener); });
+  expect(mockWhy.props).toMatchObject({ visible: true, recommendationId: 'rec' });
+  expect(mockWhy.props.returnFocusRef).toBe(opener);
 });

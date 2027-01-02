@@ -358,3 +358,7 @@ describe("MEM-ACL-2 — 3814: memory_saves, memory_likes, memory_tags and memory
     accept(unwrapped(ROLLBACK).replace(/DO \$post\$[\s\S]*END \$post\$;/, ""));
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("highlights", "circle_memberships", "user_friendships");

@@ -1,21 +1,22 @@
 /**
  * Events list screen — /events/list
  *
- * Shows upcoming public events filterable by city/status.
- * Each card has inline RSVP action.
+ * Shows upcoming public events filterable by city/status, as rows with the
+ * photo and the day. Each row has an inline RSVP action.
  * Distinct from the tab discovery screen (/(tabs)/events) which shows
  * horizontal sections, date presets, and category rows.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import { fromEvent, isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, ActivityIndicator,
+  View, Text, ScrollView, Pressable,
   StyleSheet, RefreshControl, TextInput, Alert,
 } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Plus, Search, CalendarX, X } from 'lucide-react-native';
+import { Plus, Search, CalendarX, X } from 'lucide-react-native';
 import {
-  listEvents, rsvpEvent,
+  listEvents, rsvpEvent, saveEvent, unsaveEvent,
   type EventListItem, type EventState,
 } from '../../src/services/events';
 import {
@@ -23,9 +24,16 @@ import {
 } from '../../src/lib/eventDateTime';
 import { EventDiscoveryCard } from '../../src/components/EventDiscoveryCard';
 import { EventComposerSheet } from '../../src/components/EventComposerSheet';
+import { PAGE_EDGE, PillButton } from '../../src/components/events/EventKit';
+import { ListFault, ListPage, ListWaiting } from '../../src/components/events/ListKit';
+import { EmptyState } from '../../src/components/ui/EmptyState';
 import { useSession } from '../../src/context/SessionContext';
-import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime';
+import { notDone } from '../../src/lib/notDone';
+import { brand } from '../../src/theme/brand';
+import { color } from '../../src/theme/tokens';
+import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy';
+import { webState } from '../../src/lib/spokenOnWeb';
 
 type DatePreset = 'all' | 'today' | 'tomorrow' | 'weekend' | 'next7';
 
@@ -54,32 +62,44 @@ const STATES: { key: EventState | 'all'; label: string }[] = [
 export default function EventsScreen() {
   const plainInset = usePlainBottomInset();
   const insets = useSafeAreaInsets();
-  const { isAuthed, configured } = useSession();
+  const { isAuthed, configured, userId } = useSession();
   const params = useLocalSearchParams<{ datePreset?: string; city?: string }>();
 
   const initialDatePreset = (params.datePreset as DatePreset | undefined) ?? 'all';
   const initialCity = params.city ?? '';
 
-  const [events, setEvents] = useState<EventListItem[]>([]);
+  const [found, setEvents] = useState<EventListItem[]>([]);
+  const hidden = useHiddenChoices();
+  const events = found.filter((ev) => !!ev.myRsvp || ev.hostId === userId || !isHiddenCard(hidden, fromEvent(ev)));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<EventState | 'all'>('open');
-  const [cityFilter, setCityFilter] = useState(initialCity);
+  const [cityFilter, setCityFilter] = useState(initialCity.trim());
+  const [cityInput, setCityInput] = useState(initialCity);
   const [datePreset, setDatePreset] = useState<DatePreset>(initialDatePreset);
   const [showCreate, setShowCreate] = useState(false);
 
+  // One search when the typing pauses, not one for every letter.
+  useEffect(() => {
+    const pause = setTimeout(() => setCityFilter(cityInput.trim()), 400);
+    return () => clearTimeout(pause);
+  }, [cityInput]);
+
+  const asked = useRef(0);
   const load = useCallback(async () => {
     if (!configured || !isAuthed) { setLoading(false); return; }
+    const turn = ++asked.current; // an answer for an earlier city or filter must not replace a later one
     setLoading(true);
     setError(null);
     const dateRange = datePresetToRange(datePreset);
     const res = await listEvents({
       ...dateRange,
       state: stateFilter,
-      city: cityFilter.trim() || undefined,
+      city: cityFilter || undefined,
       limit: 30,
     });
-    if (!res.ok) setError(res.message ?? 'Failed to load events');
+    if (turn !== asked.current) return;
+    if (!res.ok) setError(errorCopy(res.message, 'Failed to load events'));
     else setEvents(res.data?.events ?? []);
     setLoading(false);
   }, [configured, isAuthed, stateFilter, cityFilter, datePreset]);
@@ -96,11 +116,11 @@ export default function EventsScreen() {
       if (!res.ok) {
         // A full event, an approval-only event or an age/trust gate answers with
         // a refusal; the button used to stay as it was with nothing said.
-        Alert.alert("Couldn't RSVP", res.message ?? 'Please open the event and try again.');
+        Alert.alert("Couldn't RSVP", errorCopy(res.message, 'Please open the event and try again.'));
         return;
       }
       if (res.data && (res.data as { status?: string }).status === 'waitlisted') {
-        Alert.alert('Added to the waitlist', (res.data as { message?: string }).message ?? 'This event is full. You will be told if a place opens up.');
+        Alert.alert('Added to the waitlist', errorCopy((res.data as { message?: string }).message, 'This event is full. You will be told if a place opens up.'));
         return;
       }
       setEvents((prev) => prev.map((e) => e.id === eventId ? { ...e, myRsvp: status } : e));
@@ -109,121 +129,116 @@ export default function EventsScreen() {
     }
   }
 
+  // Shown only where the server could read whether it is saved.
+  const saveOnce = useOneAtATime();
+  const toggleSave = (ev: EventListItem) => void saveOnce(async () => {
+    const saved = ev.isSaved === true;
+    const mark = (isSaved: boolean) => setEvents((prev) => prev.map((e) => (e.id === ev.id ? { ...e, isSaved } : e)));
+    mark(!saved);
+    const res = await (saved ? unsaveEvent(ev.id) : saveEvent(ev.id)).catch(() => null);
+    if (res?.ok) return;
+    mark(saved);
+    notDone(saved ? 'take this event off your saved ones' : 'save this event', res?.message);
+  });
+
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Events</Text>
-        <Pressable style={styles.createBtn} onPress={() => setShowCreate(true)}>
-          <Plus size={16} color={color.onInk} />
-          <Text style={styles.createBtnText}>Create</Text>
-        </Pressable>
-      </View>
-
-      {/* Filters */}
-      <View style={styles.filterRow}>
-        <View style={styles.searchBox}>
-          <Search size={14} color={color.mute} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="City…"
-            placeholderTextColor={color.faint}
-            value={cityFilter}
-            onChangeText={setCityFilter}
-            onSubmitEditing={load}
-            returnKeyType="search"
-          />
-        </View>
-      </View>
-
-      {/* Date preset chips */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.chips}
-        contentContainerStyle={styles.chipsContent}
+    <>
+      <ListPage
+        top={insets.top}
+        bottom={plainInset}
+        onBack={() => returnToPreviousScreen('/(tabs)/events')}
+        lead={cityFilter ? 'Events in' : 'Upcoming'}
+        accent={cityFilter || 'events'}
+        actions={<PillButton small tone="ink" icon={Plus} label="Create" onPress={() => setShowCreate(true)} />}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={brand.orange} />}
       >
-        {(Object.keys(DATE_PRESET_LABELS) as DatePreset[]).map((preset) => {
-          const active = datePreset === preset;
-          return (
-            <Pressable
-              key={preset}
-              style={[styles.chip, active && styles.chipActive]}
-              onPress={() => setDatePreset(active && preset !== 'all' ? 'all' : preset)}
-            >
-              {active && preset !== 'all' && (
-                <X size={11} color={color.onInk} style={styles.chipIcon} />
-              )}
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                {DATE_PRESET_LABELS[preset]}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      {/* Status pills */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.pills}
-        contentContainerStyle={styles.pillsContent}
-      >
-        {STATES.map((s) => (
-          <Pressable
-            key={s.key}
-            style={[styles.pill, stateFilter === s.key && styles.pillActive]}
-            onPress={() => setStateFilter(s.key)}
-          >
-            <Text style={[styles.pillText, stateFilter === s.key && styles.pillTextActive]}>
-              {s.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      {/* Content */}
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={color.signal} />
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={load} style={styles.retryBtn}>
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : events.length === 0 ? (
-        <View style={styles.emptyState}>
-          <CalendarX size={40} color={color.faint} />
-          <Text style={styles.emptyTitle}>No events found</Text>
-          <Text style={styles.emptySub}>
-            Try a different city or filter, or create your own event.
-          </Text>
-          <Pressable style={styles.emptyBtn} onPress={() => setShowCreate(true)}>
-            <Plus size={16} color={color.onInk} />
-            <Text style={styles.emptyBtnText}>Create an event</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={[styles.list, { paddingBottom: plainInset }]}
-          refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={color.signal} />}
-        >
-          {events.map((ev) => (
-            <EventDiscoveryCard
-              key={ev.id}
-              event={ev}
-              onRsvp={(status) => handleRsvp(ev.id, status)}
-              onPress={() => router.push(`/event/${ev.id}` as any)}
+        {/* Filters */}
+        <View style={styles.filters}>
+          <View style={styles.searchBox}>
+            <Search size={20} color={brand.ink} strokeWidth={2.3} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="City…" accessibilityLabel="City"
+              placeholderTextColor={color.muteStrong}
+              value={cityInput}
+              onChangeText={setCityInput}
+              onSubmitEditing={() => setCityFilter(cityInput.trim())}
+              returnKeyType="search"
             />
-          ))}
-        </ScrollView>
-      )}
+          </View>
+
+          {/* Date preset chips */}
+          <ScrollView keyboardShouldPersistTaps="handled"
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.chips}
+            contentContainerStyle={styles.chipsContent}
+          >
+            {(Object.keys(DATE_PRESET_LABELS) as DatePreset[]).map((preset) => {
+              const active = datePreset === preset;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(active) }} {...webState({ selected: Boolean(active) })}
+                  key={preset}
+                  style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
+                  onPress={() => setDatePreset(active && preset !== 'all' ? 'all' : preset)}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {DATE_PRESET_LABELS[preset]}
+                  </Text>
+                  {active && preset !== 'all' && <X size={16} color={brand.paper} strokeWidth={2.5} />}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {/* Status: words, the chosen one underlined in orange */}
+          <View style={styles.states}>
+            {STATES.map((s) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(stateFilter === s.key) }} {...webState({ selected: stateFilter === s.key })}
+                key={s.key}
+                style={({ pressed }) => [styles.state, pressed && styles.pressed]}
+                onPress={() => setStateFilter(s.key)}
+              >
+                <Text style={[styles.stateText, stateFilter === s.key && styles.stateTextActive]}>
+                  {s.label}
+                </Text>
+                <View style={[styles.stateLine, stateFilter === s.key && styles.stateLineActive]} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        {/* Content */}
+        {loading ? (
+          <ListWaiting />
+        ) : error ? (
+          <ListFault onRetry={load}>{error}</ListFault>
+        ) : events.length === 0 ? (
+          <View style={styles.empty}>
+            <EmptyState
+              icon={CalendarX}
+              title="No events found"
+              description="Try a different city or filter, or create your own event."
+              primaryAction={{ label: 'Create an event', onPress: () => setShowCreate(true) }}
+            />
+          </View>
+        ) : events.map((ev) => (
+          <EventDiscoveryCard
+            key={ev.id}
+            event={ev}
+            onRsvp={(status) => handleRsvp(ev.id, status)}
+            onPress={() => router.push(`/event/${ev.id}` as any)}
+            onHostPress={(hostId) => router.push(`/u/${encodeURIComponent(ev.hostHandle || hostId)}` as any)}
+            isSaved={ev.isSaved === true}
+            onToggleSave={typeof ev.isSaved === 'boolean' ? () => toggleSave(ev) : undefined}
+          />
+        ))}
+      </ListPage>
 
       {showCreate && (
         <EventComposerSheet
@@ -234,41 +249,27 @@ export default function EventsScreen() {
           }}
         />
       )}
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container:    { flex: 1, backgroundColor: color.paper },
-  header:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, backgroundColor: color.paperRaised, gap: space.md },
-  backBtn:      { padding: 4 },
-  headerTitle:  { ...t.title, color: color.ink, fontWeight: '800', flex: 1 },
-  createBtn:    { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.ink, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
-  createBtnText:{ ...t.small, color: color.onInk, fontWeight: '700' },
-  filterRow:    { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm },
-  searchBox:    { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, height: 38 },
-  searchInput:  { flex: 1, ...t.body, color: color.ink },
-  pills:        { maxHeight: 44 },
-  pillsContent: { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
-  pill:         { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },
-  pillActive:   { backgroundColor: color.ink },
-  pillText:     { ...t.small, color: color.mute, fontWeight: '600' },
-  pillTextActive:{ ...t.small, color: color.onInk, fontWeight: '700' },
-  center:       { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.md },
-  errorText:    { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn:     { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
-  retryText:    { ...t.small, color: color.onInk, fontWeight: '700' },
-  emptyState:   { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.md },
-  emptyTitle:   { ...t.title, color: color.ink, fontSize: 20, fontWeight: '800' },
-  emptySub:     { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 280 },
-  emptyBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.signal, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.pill, marginTop: space.sm, ...shadow.card },
-  emptyBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
-  list:         { padding: space.lg, gap: space.md },
-  chips:        { maxHeight: 44 },
-  chipsContent: { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
-  chip:         { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },
-  chipActive:   { backgroundColor: color.signal },
-  chipIcon:     { marginRight: 2 },
-  chipText:     { ...t.small, color: color.mute, fontWeight: '600' },
-  chipTextActive:{ ...t.small, color: color.onInk, fontWeight: '700' },
+  pressed:      { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  filters:      { gap: 12, marginTop: -6 },
+  searchBox:    { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: color.haze, borderRadius: 28, paddingHorizontal: 20, minHeight: 56 },
+  searchInput:  { flex: 1, minWidth: 0, minHeight: 56, fontSize: 18, fontWeight: '600', letterSpacing: -0.35, color: brand.ink },
+  // The chips run to the edge of the screen
+  chips:        { flexGrow: 0, marginHorizontal: -PAGE_EDGE },
+  chipsContent: { paddingHorizontal: PAGE_EDGE, gap: 8, alignItems: 'center' },
+  chip:         { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 17, borderRadius: 22, backgroundColor: brand.soft },
+  chipActive:   { backgroundColor: brand.ink },
+  chipText:     { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  chipTextActive:{ color: brand.paper },
+  states:       { flexDirection: 'row', flexWrap: 'wrap', columnGap: 22 },
+  state:        { minHeight: 44, justifyContent: 'center', gap: 4 },
+  stateText:    { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.secondary },
+  stateTextActive:{ color: brand.ink, fontWeight: '800' },
+  stateLine:    { height: 4, borderRadius: 2 },
+  stateLineActive:{ backgroundColor: brand.orange },
+  empty:        { marginHorizontal: -PAGE_EDGE },
 });

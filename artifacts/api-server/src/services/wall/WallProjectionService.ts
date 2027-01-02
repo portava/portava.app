@@ -103,7 +103,7 @@ export interface WallCandidate {
 }
 
 export interface ProjectViewerContext {
-  viewerId: string;
+  viewerId: string; /** The viewer's Compass choices, for the Context Threads. */ asked?: AskedFor;
   /** Accepted trip memberships — drives trip_only visibility (spec §23). */
   viewerTripIds: Set<string>;
   /** Creators the viewer already follows — suppresses a redundant follow action. */
@@ -562,7 +562,7 @@ export async function attachContextThreads(
     const windowSaturated = threadsInWindow >= maxThreads;
 
     const ctViewer: ContextThreadViewerContext = {
-      viewerId: viewer.viewerId,
+      viewerId: viewer.viewerId, asked: viewer.asked,
       followedCreatorIds: viewer.followedCreatorIds,
       viewerTripIds: viewer.viewerTripIds,
       currentCity: viewer.currentCity ?? null,
@@ -590,3 +590,4 @@ export async function attachContextThreads(
 
 // Test seam — pure helpers exercised directly by the projection privacy tests.
 export const _internal = { mapVisibility, passesEligibility, passesVisibility, buildActions, candidateRichness };
+import type { AskedFor } from "../../lib/recommendationChoices.js";

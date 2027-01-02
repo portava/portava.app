@@ -1,4 +1,4 @@
-import { beginCaptureSession, bindCameraRecording, captureCanUpload, recordedAsset, issueRecordingStamp, readRecordingStamp } from '../recordingStamp.ts';
+import { beginCaptureSession, bindCameraRecording, captureCanUpload, recordedAsset, issueRecordingStamp, readRecordingStamp, retryUploadedStoryStamp } from '../recordingStamp.ts';
 const mockOwner = { ownerId: 'creator', sessionId: 's1', isCurrent: () => mockCurrent, invalidate: jest.fn() };
 let mockCurrent = true;
 // NOTE: these tests control auth and the HTTP boundary while exercising real capture binding and receipt validation.
@@ -39,4 +39,27 @@ it('uses a live actor-scoped receipt for the exact post/story and refuses a mism
 it('leaves ordinary capture available when the issuance service is unavailable', async () => {
  jest.mocked(fetch).mockRejectedValue(new Error('offline'));
  expect(await beginCaptureSession()).toBeNull();
+});
+
+it('limits retry to an already sealed upload and checks the issuing account and Story receipt', async () => {
+  const id = 'c52da031-10c9-445d-866c-e5daa4d38ae0';
+  const proof = id + '.' + 'x'.repeat(43);
+  const path = 'post-media/creator/capture-stamps/' + id + '.mp4';
+  const retry = (media: string, seal = proof) => retryUploadedStoryStamp(mockOwner, media, 'story-1', seal);
+  await expect(retry(path.replace('creator', 'other'))).rejects.toThrow();
+  await expect(retry(path.replace(id, 'not-the-recording'))).rejects.toThrow();
+  await expect(retry(path + '?url')).rejects.toThrow();
+  await expect(retry(path, proof.slice(1))).rejects.toThrow();
+  mockCurrent = false;
+  await expect(retry(path)).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+  mockCurrent = true;
+  const receipt = { ...descriptor, targetId: 'story-1', targetType: 'story' };
+  jest.mocked(fetch).mockResolvedValueOnce(response({ stamp: descriptor })).mockResolvedValueOnce(response({ stamp: receipt }));
+  await expect(retry(path)).rejects.toThrow('not confirmed');
+  expect(await retry(path)).toEqual(receipt);
+  const [url, request] = jest.mocked(fetch).mock.calls[1];
+  expect(url).toBe('https://api.test/api/capture-stamps/issue');
+  expect(JSON.parse(String(request?.body))).toEqual({ captureToken: proof, targetType: 'story', targetId: 'story-1' });
+  expect(captureCanUpload({uri: path, session:{ owner: mockOwner, captureToken: proof, expiresAt }}, path)).toBe(false);
 });

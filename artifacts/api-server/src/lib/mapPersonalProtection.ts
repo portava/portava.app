@@ -23,3 +23,18 @@ export function personalPointSuppressed(zones: readonly ProtectedZone[] | null |
   if (!zones || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return true;
   return zones.some(zone => zoneCovers(zone, [[point.lng, point.lat]]) !== false);
 }
+/**
+ * Of these stored positions, the people who are inside one of their own protected places: nobody else is shown the position,
+ * nor the city or the area that was named from it. Null when the places cannot be read: then nobody may be shown. A row
+ * without any coordinate has no position to compare.
+ */
+export async function insideOwnProtectedPlaces(db: any, rows: readonly { user_id: string; lat?: unknown; lng?: unknown }[]): Promise<Set<string> | null> {
+  const located = rows.filter(row => row.lat != null || row.lng != null);
+  const zones = await loadPersonalProtectedZones(db, located.map(row => row.user_id));
+  if (zones === null) return null;
+  const degrees = (value: unknown) => value == null ? NaN : Number(value);
+  return new Set(located.filter(row => {
+    const own = zones.get(row.user_id)!;
+    return own.length > 0 && personalPointSuppressed(own, { lat: degrees(row.lat), lng: degrees(row.lng) });
+  }).map(row => row.user_id));
+}

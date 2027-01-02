@@ -71,10 +71,10 @@ const message = (n: number, senderId='other'): ReadStateMessage => ({id:`m${n}`,
 const view = (...ids: string[]) => ({viewableItems:ids.map(id=>({isViewable:true,item:{_t:'msg',data:{id}},key:id,index:0})) as ViewToken[]});
 const scroll = (away:boolean) => ({nativeEvent:{contentSize:{height:1000,width:400},layoutMeasurement:{height:500,width:400},contentOffset:{y:away?0:500,x:0}}}) as Parameters<ReturnType<typeof useConversationViewport>['onScroll']>[0];
 it('keeps history position, counts incoming arrivals, and only clears them after actual visibility',async()=> {
-  const scrollToEnd=jest.fn(); const list={current:{scrollToEnd}} as Parameters<typeof useConversationViewport>[3];
+  const scrollToEnd=jest.fn(); const list={current:{scrollToEnd,scrollToOffset:jest.fn()}} as Parameters<typeof useConversationViewport>[3];
   const hook=await renderHook<ReturnType<typeof useConversationViewport>, {messages: ReadStateMessage[]}>(({messages})=>useConversationViewport('thread','me',messages,list),{initialProps:{messages:[message(1),message(2)]}});
   expect(hook.result.current.visibleMessageIds).toEqual([]); expect(hook.result.current.newMessageCount).toBe(0);
-  await act(async()=> { hook.result.current.onContentSizeChange(); hook.result.current.onScroll(scroll(true)); hook.result.current.onViewableItemsChanged(view('m1')); });
+  await act(async()=> { hook.result.current.onContentSizeChange(); hook.result.current.onScroll(scroll(false)); hook.result.current.onScroll(scroll(true)); hook.result.current.onViewableItemsChanged(view('m1')); });
   scrollToEnd.mockClear();
   await hook.rerender({messages:[message(1),message(2),message(3)]});
   await act(async()=> { hook.result.current.onContentSizeChange(); });
@@ -86,7 +86,7 @@ it('keeps history position, counts incoming arrivals, and only clears them after
   expect(hook.result.current.newMessageCount).toBe(0);
 });
 it('automatically follows near the end, excludes history and own sends, and resets on viewer changes',async()=> {
-  const scrollToEnd=jest.fn(); const list={current:{scrollToEnd}} as Parameters<typeof useConversationViewport>[3];
+  const scrollToEnd=jest.fn(); const list={current:{scrollToEnd,scrollToOffset:jest.fn()}} as Parameters<typeof useConversationViewport>[3];
   const hook=await renderHook<ReturnType<typeof useConversationViewport>, {messages: ReadStateMessage[]; viewer: string}>(({messages,viewer})=>useConversationViewport('thread',viewer,messages,list),{initialProps:{messages:[message(2)],viewer:'me'}});
   await act(async()=> { hook.result.current.onContentSizeChange(); }); scrollToEnd.mockClear();
   await hook.rerender({messages:[message(1),message(2)],viewer:'me'});
@@ -95,6 +95,84 @@ it('automatically follows near the end, excludes history and own sends, and rese
   await act(async()=> { hook.result.current.onContentSizeChange(); hook.result.current.onViewableItemsChanged(view('m3')); });
   expect(scrollToEnd).toHaveBeenCalledTimes(1); expect(hook.result.current.newMessageCount).toBe(0);
   await hook.rerender({messages:[],viewer:'next'}); expect(hook.result.current.visibleMessageIds).toEqual([]); expect(hook.result.current.newMessageCount).toBe(0);
+});
+
+it('keeps the newest message in view while rows grow or a bar takes height, until the reader scrolls up',async()=> {
+  const scrollToEnd=jest.fn(); const list={current:{scrollToEnd,scrollToOffset:jest.fn()}} as Parameters<typeof useConversationViewport>[3];
+  const rows=[message(1),message(2)];
+  const hook=await renderHook(()=>useConversationViewport('thread','me',rows,list));
+  const at=(y:number)=>({nativeEvent:{contentSize:{height:1000,width:400},layoutMeasurement:{height:500,width:400},contentOffset:{y,x:0}}}) as Parameters<ReturnType<typeof useConversationViewport>['onScroll']>[0];
+  await act(async()=> { hook.result.current.onContentSizeChange(); hook.result.current.onScroll(at(500)); });
+  scrollToEnd.mockClear();
+  await act(async()=> { hook.result.current.onLayout(); hook.result.current.onContentSizeChange(); });
+  expect(scrollToEnd.mock.calls).toEqual([[{animated:false}],[{animated:false}]]);
+  scrollToEnd.mockClear();
+  await act(async()=> { hook.result.current.onScroll(at(430)); hook.result.current.onLayout(); hook.result.current.onContentSizeChange(); });
+  expect(scrollToEnd).not.toHaveBeenCalled();
+});
+
+it('takes only a message before the oldest one for history: the time of this phone and the order of arrival decide nothing',async()=> {
+  const scrollToEnd=jest.fn(); const list={current:{scrollToEnd,scrollToOffset:jest.fn()}} as Parameters<typeof useConversationViewport>[3];
+  const mine=(createdAt:string): ReadStateMessage => ({id:'waiting',senderId:'me',createdAt,deliveryStatus:'failed'});
+  for (const waiting of [mine('2030-01-01T00:00:00Z'),mine('2000-01-01T00:00:00Z')]) {
+    const hook=await renderHook<ReturnType<typeof useConversationViewport>, {messages: ReadStateMessage[]}>(({messages})=>useConversationViewport('thread','me',messages,list),{initialProps:{messages:[waiting]}});
+    const follows=async(...messages: ReadStateMessage[])=> { scrollToEnd.mockClear(); await hook.rerender({messages}); await act(async()=> { hook.result.current.onContentSizeChange(); }); return scrollToEnd.mock.calls.length===1; };
+    expect(await follows(message(2),message(3),waiting)).toBe(true); // the first page: it is not new, and it is no history that came in above
+    expect(hook.result.current.newMessageCount).toBe(0);
+    expect(await follows(message(2),message(3),message(5,'me'),waiting)).toBe(true);
+    expect(await follows(message(2),message(3),message(4),message(5,'me'),waiting)).toBe(true); // sent before the own one, and heard of after it
+    expect(hook.result.current.newMessageCount).toBe(1);
+    expect(await follows(message(1),message(2),message(3),message(4),message(5,'me'),waiting)).toBe(false); // history
+    expect(hook.result.current.newMessageCount).toBe(1);
+    await hook.unmount();
+  }
+});
+
+it('goes the rest of the way when its jump to the end lands short, once, and never against the reader',async()=> {
+  const scrollToOffset=jest.fn(); const list={current:{scrollToEnd:jest.fn(),scrollToOffset}} as Parameters<typeof useConversationViewport>[3];
+  const rows=[message(1),message(2)];
+  const hook=await renderHook(()=>useConversationViewport('thread','me',rows,list));
+  const at=(y:number,height=392,content=601)=>({nativeEvent:{contentSize:{height:content,width:400},layoutMeasurement:{height,width:400},contentOffset:{y,x:0}}}) as Parameters<ReturnType<typeof useConversationViewport>['onScroll']>[0];
+  const { onContentSizeChange, onLayout, onScroll } = hook.result.current;
+  // As on an iPhone at a cold start: a line came under two rows, and the end was worked out without them.
+  await act(async()=> { onContentSizeChange(); onLayout(); onScroll(at(145)); });
+  expect(scrollToOffset.mock.calls).toEqual([[{offset:209,animated:false}]]);
+  await act(async()=> { onScroll(at(209)); onScroll(at(200)); onScroll(at(185)); }); // it arrived; then the reader moves up
+  expect(scrollToOffset).toHaveBeenCalledTimes(1);
+  await act(async()=> { onScroll(at(209)); onLayout(); onScroll(at(206)); }); // a jump that moved nothing, then the reader
+  expect(scrollToOffset).toHaveBeenCalledTimes(1);
+  await act(async()=> { onScroll(at(100)); onContentSizeChange(); onScroll(at(100,392,700)); }); // reading further up
+  expect(scrollToOffset).toHaveBeenCalledTimes(1);
+});
+
+it('on its way to the end it takes no late report for the reader, until a finger ends that',async()=> {
+  const list={current:{scrollToEnd:jest.fn(),scrollToOffset:jest.fn()}} as Parameters<typeof useConversationViewport>[3];
+  const hook=await renderHook<ReturnType<typeof useConversationViewport>, {messages: ReadStateMessage[]}>(({messages})=>useConversationViewport('thread','me',messages,list),{initialProps:{messages:[message(1),message(2)]}});
+  const scrolls=async(y:number)=> { await act(async()=> { hook.result.current.onScroll({nativeEvent:{contentSize:{height:2000,width:400},layoutMeasurement:{height:500,width:400},contentOffset:{y,x:0}}} as Parameters<ReturnType<typeof useConversationViewport>['onScroll']>[0]); }); return hook.result.current.follows(); };
+  await scrolls(800);
+  await act(async()=> { hook.result.current.jumpToLatest(); });
+  expect(await scrolls(740)).toBe(true);
+  await act(async()=> { hook.result.current.release(); });
+  expect(await scrolls(1420)).toBe(false);
+  await hook.rerender({messages:[message(1),message(2),message(3)]}); // so near the end it follows again
+  expect(hook.result.current.follows()).toBe(true);
+  expect(await scrolls(1300)).toBe(false); // and this is the reader's
+  await hook.unmount();
+});
+
+it('does not take the list for a reader: a jump that lands short, or a bar that opens, keeps the end',async()=> {
+  const scrollToEnd=jest.fn(); const list={current:{scrollToEnd,scrollToOffset:jest.fn()}} as Parameters<typeof useConversationViewport>[3];
+  const rows=[message(1),message(2)];
+  const hook=await renderHook(()=>useConversationViewport('thread','me',rows,list));
+  const at=(y:number,height:number,content:number)=>({nativeEvent:{contentSize:{height:content,width:400},layoutMeasurement:{height,width:400},contentOffset:{y,x:0}}}) as Parameters<ReturnType<typeof useConversationViewport>['onScroll']>[0];
+  for (const event of [at(200,500,800), at(430,500,1000), at(430,420,1000), at(425,400,1000)]) { // short of the end; then two bars take 100, and the list slides with them
+    scrollToEnd.mockClear();
+    await act(async()=> { hook.result.current.onScroll(event); hook.result.current.onLayout(); hook.result.current.onContentSizeChange(); });
+    expect(scrollToEnd).toHaveBeenCalledTimes(2);
+  }
+  scrollToEnd.mockClear();
+  await act(async()=> { hook.result.current.onScroll(at(380,400,1000)); hook.result.current.onLayout(); });
+  expect(scrollToEnd).not.toHaveBeenCalled(); // the reader went up
 });
 
 it('a background stop waits behind an in-flight start and coalesces intermediate pulses', async()=> {

@@ -216,7 +216,7 @@ async function call(app: App, method: string, path: string, actor: string, body?
   });
   const text = await res.text();
   let parsed: any = null; try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
-  return { status: res.status, body: parsed };
+  return { status: res.status, body: parsed, headers: res.headers };
 }
 
 const detect = (app: App, actor = OWNER, tripId = TRIP) => call(app, "POST", "/api/me/memory-candidates/detect", actor, { tripId });
@@ -336,6 +336,18 @@ describe("POST /me/memory-candidates/detect — the owner's trip media, grouped,
 });
 
 describe("GET /me/memory-candidates — the owner's inbox", () => {
+  it("keeps the personal inbox, detection and decision responses private even on refusal", async () => {
+    app = await start();
+    const detected = await detect(app);
+    const listed = await call(app, "GET", "/api/me/memory-candidates", OWNER);
+    const denied = await call(app, "POST", "/api/me/memory-candidates/invalid/reject", OTHER);
+    assert.deepEqual([detected.status, listed.status, denied.status], [200, 200, 400]);
+    for (const r of [detected, listed, denied]) {
+      assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+      assert.match(r.headers.get("Vary") ?? "", /\bAuthorization\b/i);
+    }
+  });
+
   it("lists the owner's open candidates with their own previews; another person sees none of them", async () => {
     app = await start();
     await detect(app);

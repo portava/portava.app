@@ -14,11 +14,12 @@
  * message with a way back, never a crash or a blank.
  */
 
-import React, { useCallback, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
-import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
-import { MapPin } from 'lucide-react-native';
-import { AppHeader } from '../../src/components/ui/AppHeader';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import React, { useCallback, useRef, useState } from 'react';
+import { Pressable, View, Text, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'; import { useSession } from '../../src/context/SessionContext.tsx'; import { clearPostAuthRedirect, getPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts';
+import { MailX, MapPin } from 'lucide-react-native';
+import { AppHeader } from '../../src/components/ui/AppHeader'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx'; import { choice, sheet } from '../../src/components/ui/formKit.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { AvatarImage } from '../../src/components/ui/DisplayMediaImage.tsx';
 import { MediaStampOverlay } from '../../src/components/StampOverlayBadge';
@@ -26,16 +27,14 @@ import { FullscreenPhoto } from '../../src/components/ui/FullscreenPhoto.tsx';
 import { SharedVideoPlayer } from '../../src/components/ui/SharedVideoPlayer';
 import { getPostById, type PostRow } from '../../src/services/posts';
 import type { PostcardMediaItem } from '../../src/types/models.ts';
-import { color, space, radius, type as t, font, aspect } from '../../src/theme/tokens';
+import { aspect, avatar, layout } from '../../src/theme/tokens'; import { brand, displayText, displayWidth, TILT_DEG, voice } from '../../src/theme/brand.ts'; import { cityCode } from '../../src/lib/visuals/cityPhotos.ts'; import { ShimmerBox } from '../../src/components/ui/ShimmerBox.tsx'; import { IconTicket } from '../../src/components/WayTile.tsx'; import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 
-/** "AUGUST 30, 2026" — a printed-stamp date for the story header. */
+/** "August 30, 2026", under the place. */
 function formatStoryDate(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d
-    .toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
-    .toUpperCase();
+  return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 }
 
 function placeLabelOf(post: PostRow): string | null {
@@ -81,81 +80,98 @@ function PostcardMedia({ item, filterId, filterIntensity }: {
   );
 }
 
+/** The mark a post office leaves: the letters of the city in a ring, at the angle of the logo. The place stands beside it in words. */
+function Postmark({ city }: { city: string | null | undefined }) {
+  const letters = city ? cityCode(city) : '';
+  return (
+    <View style={s.postmark} aria-hidden pointerEvents="none">
+      <View style={s.postmarkRing}>
+        {letters ? <Text style={s.postmarkCode} allowFontScaling={false}>{letters}</Text> : <MapPin size={24} strokeWidth={2.3} color={brand.ink} />}
+      </View>
+    </View>
+  );
+}
+
 export default function PostcardViewer() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [post, setPost] = useState<PostRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const reads = useRef(0); // only the newest answer counts, and none after leaving
+  const session = useSession(), signedOut = session.configured && !session.loading && !session.isAuthed, here = `/postcard/${encodeURIComponent(id ?? '')}`;
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!id) {
-        setLoading(false);
-        setError('Postcard not found.');
-        return;
-      }
-      let cancelled = false;
-      setLoading(true);
-      setError(null);
-      getPostById(id)
-        .then((result) => {
-          if (cancelled) return;
-          if (result.ok && result.data) {
-            setPost(result.data);
-          } else {
-            setError(
-              result.errorKind === 'not_found'
-                ? 'Postcard not found.'
-                : 'Could not load this postcard.',
-            );
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setError('Could not load this postcard.');
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [id]),
-  );
+  const load = useCallback(() => {
+    const read = ++reads.current;
+    if (!id) {
+      setLoading(false);
+      setError('Postcard not found.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    getPostById(id)
+      .then((result) => {
+        if (read !== reads.current) return;
+        if (result.ok && result.data) {
+          setPost(result.data);
+          if (getPostAuthRedirect() === here) clearPostAuthRedirect(); // signed in and back on the postcard
+        } else {
+          setError(
+            result.errorKind === 'not_found'
+              ? 'Postcard not found.'
+              : 'Could not load this postcard.',
+          );
+        }
+      })
+      .catch(() => {
+        if (read === reads.current) setError('Could not load this postcard.');
+      })
+      .finally(() => {
+        if (read === reads.current) setLoading(false);
+      });
+    return () => {
+      reads.current += 1;
+    };
+  }, [id, here]);
+  useFocusEffect(load);
 
+  const asksSignIn = signedOut && error !== 'Postcard not found.'; // not found is said to everybody alike
   const readyMedia = (post?.media ?? []).filter((m) => m.processing_status !== 'failed');
   const place = post ? placeLabelOf(post) : null;
   const experienceDate = formatStoryDate(post?.publishedAt ?? post?.createdAt);
-  const authorName = post?.author?.name ?? 'A traveler';
+  const authorName = primaryIdentityText(post?.author, 'A traveler');
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  // The place beside the postmark, as large as its longest word allows.
+  const room = Math.min(windowWidth, layout.maxWidth) - 2 * 16 - 2 * EDGE - 2 * 10 - 96 - 14;
+  const placeSize = place ? Math.max(24, Math.min(38, Math.floor(room / Math.max(...place.split(/\s+/).map(displayWidth)) / Math.max(1, fontScale)))) : 0;
 
   return (
     <View style={s.root} testID="postcard-viewer">
-      <AppHeader variant="detail" title="Postcard" onBack={router.back} />
+      <AppHeader variant="detail" title="Postcard" onBack={() => returnToPreviousScreen('/')} />
       {loading ? (
-        <View style={s.center} testID="postcard-loading">
-          <ActivityIndicator color={color.signal} />
+        <View style={s.scroll} testID="postcard-loading" accessible accessibilityLabel="Loading postcard" accessibilityState={{ busy: true }}>
+          <View style={s.card}>
+            <ShimmerBox height={330} borderRadius={4} />
+            <View style={s.back}><ShimmerBox height={34} width="60%" borderRadius={10} /><ShimmerBox height={20} width="85%" borderRadius={8} /></View>
+          </View>
         </View>
       ) : error || !post ? (
-        <View style={s.center}>
+        <View style={s.problem}>
+          <IconTicket icon={MailX} fill={brand.ink} tint={brand.accent} />
           <Text style={s.errorText} testID="postcard-error">
-            {error ?? 'Could not load this postcard.'}
+            {asksSignIn ? 'Sign in to see this postcard' : error ?? 'Could not load this postcard.'}
           </Text>
+          {asksSignIn ? <Pressable onPress={() => { setPostAuthRedirect(here); router.replace('/(auth)/sign-in'); }} accessibilityRole="button" accessibilityLabel="Sign in" style={({ pressed }) => [sheet.main, s.again, pressed && choice.pressed]}><Text style={sheet.mainText}>Sign in</Text></Pressable> : error === 'Postcard not found.' ? null : <View style={s.again}><TryAgain onPress={() => { load(); }} /></View>}
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={s.scroll}
           showsVerticalScrollIndicator={false}
           testID="postcard-story"
         >
-          {/* The card breaks the normal post language: a rotated paper frame. */}
+          {/* The card breaks the normal post language: a picture with a white edge, and below it what is written on the back. */}
           <View style={s.card}>
-            <View style={s.stampRow}>
-              {experienceDate ? (
-                <Text style={s.dateStamp} testID="postcard-date">
-                  {experienceDate}
-                </Text>
-              ) : null}
-            </View>
-
+            <View style={s.pictures}>
             {readyMedia.length > 0 ? (
               readyMedia.map((m) => (
                 <PostcardMedia
@@ -167,31 +183,31 @@ export default function PostcardViewer() {
               ))
             ) : (
               <View style={[s.mediaFrame, s.mediaPlaceholder]}>
-                <MapPin size={26} color={color.onInk} />
-                <Text style={s.placeholderText} numberOfLines={1}>
-                  {(place ?? 'TRAVEL').toUpperCase()}
+                <IconTicket icon={MapPin} width={96} />
+                <Text style={s.placeholderText} numberOfLines={2}>
+                  {place ?? 'Travel'}
                 </Text>
               </View>
             )}
+            </View>
 
-            <View style={s.footer}>
-              {place ? (
-                <View style={s.locRow}>
-                  <MapPin size={14} color={color.deep} />
-                  <Text style={s.place} numberOfLines={2} testID="postcard-place">
-                    {place}
-                  </Text>
+            <View style={s.back}>
+              <View style={s.sent}>
+                <View style={s.where}>
+                  {place ? <Text style={[s.place, displayText(placeSize)]} testID="postcard-place">{place}</Text> : null}
+                  {experienceDate ? <Text style={s.date} testID="postcard-date">{experienceDate}</Text> : null}
                 </View>
-              ) : null}
+                <Postmark city={post.locationCity} />
+              </View>
 
               {post.content ? (
-                <Text style={s.caption} testID="postcard-caption">
+                <Text style={[s.caption, post.content.length > 180 && s.captionLong]} testID="postcard-caption">
                   {post.content}
                 </Text>
               ) : null}
 
               <View style={s.byline}>
-                <AvatarImage uri={post.author?.avatarUrl ?? null} user={post.author ?? undefined} size={28} />
+                <AvatarImage uri={post.author?.avatarUrl ?? null} user={post.author ?? undefined} size={avatar.s40} />
                 <Text style={s.bylineText} numberOfLines={1}>
                   Postcard · {authorName}
                 </Text>
@@ -204,49 +220,36 @@ export default function PostcardViewer() {
   );
 }
 
+/** The white edge of the card. */
+const EDGE = 12;
+
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
-  errorText: { ...t.body, color: color.mute, textAlign: 'center' },
-  scroll: { padding: space.lg, paddingBottom: space.xxxl },
-  // A slight rotation + thick paper border makes the Postcard feel collectible
-  // and distinct from the feed's post cards (§10/§35).
+  root: { flex: 1, backgroundColor: brand.paper },
+  problem: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', alignItems: 'flex-start', paddingHorizontal: 20, paddingTop: 20, gap: 20 },
+  errorText: { ...voice.section, color: brand.ink },
+  scroll: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 18, paddingBottom: 48 },
+  // White on a white page: a postcard is seen by its shadow, as on a table (see PostcardsTab).
   card: {
-    backgroundColor: '#FFFDF7',
-    borderRadius: radius.sm,
-    borderWidth: 8,
-    borderColor: '#FFFFFF',
-    overflow: 'hidden',
-    transform: [{ rotate: '-0.5deg' }],
+    backgroundColor: brand.paper, borderRadius: 10, padding: EDGE,
+    shadowColor: brand.ink, shadowOpacity: 0.2, shadowRadius: 22, shadowOffset: { width: 0, height: 10 }, elevation: 8,
   },
-  stampRow: { flexDirection: 'row', justifyContent: 'flex-end', padding: space.sm },
-  dateStamp: {
-    fontFamily: font.stamp,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1,
-    color: color.deep,
-    borderWidth: 1.5,
-    borderColor: color.deep,
-    borderStyle: 'dashed',
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: 3,
-  },
-  mediaFrame: {
-    width: '100%',
-    aspectRatio: aspect.card,
-    backgroundColor: color.deep,
-    marginBottom: space.xs,
-  },
+  pictures: { gap: EDGE },
+  mediaFrame: { width: '100%', aspectRatio: aspect.card, borderRadius: 4, overflow: 'hidden', backgroundColor: brand.ink },
   mediaFill: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  mediaPlaceholder: { alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  placeholderText: { fontFamily: font.stamp, fontSize: 11, fontWeight: '700', color: color.onInk, letterSpacing: 1 },
-  footer: { padding: space.lg, gap: space.md },
-  locRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  place: { fontFamily: font.stamp, fontSize: 14, fontWeight: '700', letterSpacing: 0.5, color: color.deep, flex: 1 },
-  // Story typography: larger, airier than a post caption (§10 distinct type).
-  caption: { ...t.body, fontSize: 17, lineHeight: 26, color: color.ink },
-  byline: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
-  bylineText: { ...t.small, color: color.mute, flex: 1 },
+  mediaPlaceholder: { alignItems: 'center', justifyContent: 'center', gap: 20, padding: 20 },
+  placeholderText: { ...displayText(32), color: brand.paper, textAlign: 'center' },
+  back: { paddingHorizontal: 10, paddingTop: 22, paddingBottom: 14, gap: 18 },
+  sent: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  where: { flex: 1, gap: 6 },
+  place: { color: brand.ink },
+  date: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary, fontVariant: ['tabular-nums'] },
+  again: { alignSelf: 'flex-start' },
+  postmark: { width: avatar.s96, height: avatar.s96, borderRadius: avatar.s96 / 2, borderWidth: 2.5, borderColor: brand.ink, padding: 5, transform: [{ rotate: TILT_DEG }] },
+  postmarkRing: { flex: 1, borderRadius: 42, borderWidth: 1.5, borderStyle: 'dashed', borderColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
+  postmarkCode: { fontSize: 27, lineHeight: 32, fontWeight: '900', letterSpacing: -0.9, color: brand.ink },
+  // Story typography: larger than a post caption (§10 distinct type).
+  caption: { fontSize: 23, lineHeight: 30, fontWeight: '700', letterSpacing: -0.6, color: brand.ink },
+  captionLong: { fontSize: 18, lineHeight: 27, fontWeight: '500', letterSpacing: -0.3 },
+  byline: { flexDirection: 'row', alignItems: 'center', gap: 11, marginTop: 4 },
+  bylineText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, flex: 1 },
 });

@@ -28,26 +28,33 @@ import { PlaceLiveInformation } from '../features/telegraph/sharing/PlaceLiveInf
  * `features/telegraph/sharing/legacyCardView.ts`.
  */
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  Pressable,
-  StyleSheet,
-  Alert,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { showAlert } from '../lib/showAlert.ts';
 import { router } from 'expo-router';
-import { Compass, MapPin, Bookmark, CalendarPlus, ExternalLink } from 'lucide-react-native';
+import { ArrowUpRight, Bookmark, CalendarPlus, Compass, MapPin } from 'lucide-react-native';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { messageTreeMediaOrNull } from '../features/telegraph/media/messageTreeMedia.ts';
-import { space, radius, type as t } from '../theme/tokens.ts';
-import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
+import { MessageTicket, TicketChip, TicketNote, ticketChips, useTicketInk } from '../features/telegraph/ui/MessageTicket.tsx'; import { useSharedCardWidth } from '../features/telegraph/sharing/useSharedCardWidth.ts';
+import { say } from '../features/telegraph/ui/look.ts';
 import { TripWishlistPicker, type AddToTripPayload } from './discovery/TripWishlistPicker.tsx';
 import { toggleSave } from '../services/discoveryBookmarks.ts'; import { saveDiscoveryCardViaTelegraph } from '../services/discoveryCardSave.ts';
+import { useOpenSharedObject } from '../features/telegraph/sharedContext/ConversationContext.tsx';
 import { useShareRevocation, revokedLabel } from '../features/telegraph/sharing/useShareRevocation.ts';
-import { legacySourceTypeToObjectType, normalizeLegacySourceId, type SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
+import { legacySourceTypeToObjectType, normalizeLegacySourceId, SHARED_CARD_UNVERIFIABLE_COPY, type SharedCardTruth } from '../features/telegraph/sharing/shareApi.ts';
 import { legacyCardMode, offeredCardActions, objectKindLabel, REFERENCE_COPY } from '../features/telegraph/sharing/legacyCardView.ts';
-import { postCoordinationKind } from '../features/telegraph/coordination/coordinationApi.ts';
+import { postCoordinationKind } from '../features/telegraph/coordination/coordinationApi.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 type Href = Parameters<typeof router.push>[0];
+
+function ReferenceOpen({ threadId, target, children, style }: {
+  threadId: string;
+  target: import('../features/telegraph/sharing/shareApi.ts').ShareRef;
+  children: React.ReactNode;
+  style: React.ComponentProps<typeof Pressable>['style'];
+}) {
+  const open = useOpenSharedObject(threadId);
+  return <Pressable style={style} testID="discovery-card-view" accessibilityRole="button"
+    onPress={() => void open(target)}>{children}</Pressable>;
+}
 
 export interface DiscoveryCardPayload {
   sourceId: string;
@@ -58,33 +65,20 @@ export interface DiscoveryCardPayload {
   blurb?: string;
   imageUrl?: string;
   priceLevel?: string;
-  caption?: string;
+  caption?: string; /** the server kept only the reference and the caption */ withheld?: boolean;
 }
 
 function parsePayload(body: string): DiscoveryCardPayload | null {
   try {
     const parsed = JSON.parse(body) as Partial<DiscoveryCardPayload>;
-    if (typeof parsed.title !== 'string' || typeof parsed.category !== 'string') return null;
+    if (parsed.withheld === true) return { ...parsed, title: '', category: '' } as DiscoveryCardPayload; if (typeof parsed.title !== 'string' || typeof parsed.category !== 'string') return null;
     return parsed as DiscoveryCardPayload;
   } catch {
     return null;
   }
 }
 
-/** Bubble width cap, shared by the card wrap and its thumbnail. */
-const CARD_MAX_WIDTH = 280;
-const THUMBNAIL_HEIGHT = 110;
-
-const CATEGORY_COLORS: Record<string, string> = {
-  hidden_gem: '#10B981',
-  food: '#F97316',
-  nightlife: '#8B5CF6',
-  beach: '#0EA5E9',
-  attraction: '#10B981',
-  activity: '#6366F1',
-  'for_you': 'operational', // census T124: the scheme's teal, resolved at render (it was vermilion)
-  place: '#6B7280',
-};
+const PHOTO_HEIGHT = 148;
 
 interface Props {
   body: string;
@@ -97,62 +91,39 @@ interface Props {
 export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = null, serverCard = null }: Props) {
   const payload = parsePayload(body);
   const [pickerVisible, setPickerVisible] = useState(false);
-  const { palette, styles: card } = useTelegraphTheme(makeCardStyles);
+  const ink = useTicketInk(mine), width = useSharedCardWidth();
   const mappedType = legacySourceTypeToObjectType(payload?.sourceType);
+  const rawId = mappedType ? normalizeLegacySourceId(payload?.sourceId) : null;
   const revocation = useShareRevocation(
     threadId,
-    mappedType && normalizeLegacySourceId(payload?.sourceId) ? { objectType: mappedType, objectId: normalizeLegacySourceId(payload?.sourceId)!, messageId } : null, // F1: the feed's `db/<uuid>` is the place it names
+    mappedType && rawId ? { objectType: mappedType, objectId: rawId, messageId } : null, // F1: the feed's `db/<uuid>` is the place it names
   serverCard);
-  const mode = legacyCardMode(revocation, Boolean(threadId && mappedType && normalizeLegacySourceId(payload?.sourceId)));
+  const mode = legacyCardMode(revocation, Boolean(threadId && mappedType && rawId));
 
   if (revocation.state === 'unavailable') {
-    return (
-      <View style={[card.wrap, card.wrapRevoked, mine && card.wrapMine]} testID="discovery-card-revoked">
-        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>
-          {revokedLabel(revocation.reason)}
-        </Text>
-      </View>
-    );
-  }
+    return <TicketNote mine={mine} dashed text={revokedLabel(revocation.reason)} testID="discovery-card-revoked" />;
+  } if (serverCard?.state === 'withheld' || (payload?.withheld && mode === 'legacy')) return <TicketNote mine={mine} caption={payload?.caption ? `"${payload.caption}"` : null} text={SHARED_CARD_UNVERIFIABLE_COPY} testID="discovery-card-withheld" />;
 
-  if (!payload) {
-    return (
-      <View style={[card.wrap, mine && card.wrapMine]}>
-        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>Discovery card</Text>
-      </View>
-    );
-  }
+  if (!payload) return <TicketNote mine={mine} text="Discovery card" />;
 
-  if (mode === 'loading') {
-    return (
-      <View style={[card.wrap, mine && card.wrapMine]} testID="discovery-card-loading">
-        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>Loading…</Text>
-      </View>
-    );
-  }
+  if (mode === 'loading') return <TicketNote mine={mine} text="Loading…" testID="discovery-card-loading" />;
 
   if (mode === 'reference') {
     // A resolve was possible and could not answer. Draw the reference only —
     // the kind, the sender's own caption and a way to open it — never the
     // snapshot, which is exactly what a revoked place would still look like.
     return (
-      <View style={[card.wrap, mine && card.wrapMine]} testID="discovery-card-reference">
-        <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>
-          {objectKindLabel(mappedType ?? 'PLACE').toUpperCase()}
-        </Text>
-        {payload.caption ? (
-          <Text style={[card.caption, mine && card.captionMine]} numberOfLines={2}>"{payload.caption}"</Text>
-        ) : null}
-        <Text style={[card.fallback, mine && { color: palette.sentText + 'AA' }]}>{REFERENCE_COPY}</Text>
-        <Pressable
-          style={[card.actionBtn, mine && card.actionBtnMine]}
-          testID="discovery-card-view"
-          onPress={() => router.push(`/(tabs)/discovery?placeId=${encodeURIComponent(payload.sourceId)}` as Href)}
-        >
-          <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
-          <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View</Text>
-        </Pressable>
-      </View>
+      <TicketNote mine={mine} testID="discovery-card-reference" kind={objectKindLabel(mappedType ?? 'PLACE')} KindIcon={Compass}
+        caption={payload.caption ? `"${payload.caption}"` : null} text={REFERENCE_COPY}>
+        {threadId && mappedType && rawId && (!serverCard || (serverCard.state === 'unavailable' &&
+          serverCard.reason === 'unknown' && serverCard.objectType === mappedType && serverCard.objectId === rawId)) &&
+          <ReferenceOpen key={JSON.stringify([threadId, mappedType, rawId, messageId])}
+            threadId={threadId} target={{objectType:mappedType, objectId:rawId, messageId}}
+            style={s.referenceOpen}>
+            <Text style={[s.referenceText, { color: ink.words }]}>View</Text>
+            <ArrowUpRight size={18} strokeWidth={2.4} color={ink.words} />
+          </ReferenceOpen>}
+      </TicketNote>
     );
   }
 
@@ -167,13 +138,12 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
   const shownImage = messageTreeMediaOrNull(projection ? projection.imageUrl : payload.imageUrl); // census T446: storage or nothing
   const shownBlurb = projection ? null : payload.blurb;
   const shownPrice = projection ? null : payload.priceLevel;
-  const chipLabel = projection ? objectKindLabel(projection.objectType) : payload.category;
-  const accentHue = CATEGORY_COLORS[payload.category.toLowerCase()] ?? CATEGORY_COLORS.place; const accentColor = accentHue === 'operational' ? palette.operational : accentHue;
+  const chipLabel = objectKindLabel(projection ? projection.objectType : payload.category); const category = payload.category || projection?.objectType.toLowerCase() || 'place';
 
   const addPayload: AddToTripPayload = {
     id:       payload.sourceId,
     name:     shownTitle,
-    category: payload.category,
+    category,
     lat:      null,
     lng:      null,
   };
@@ -186,144 +156,75 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
       objectType: projection.objectType,
       objectId: projection.objectId,
     });
-    if (r.ok) Alert.alert('Proposed', `You suggested meeting at ${projection.title}.`);
-    else Alert.alert('Could not propose', 'That suggestion did not reach the conversation. Please try again.');
+    if (r.ok) showAlert('Proposed', `You suggested meeting at ${projection.title}.`);
+    else showAlert('Could not propose', 'That suggestion did not reach the conversation. Please try again.');
   };
 
   // The three offered actions. Kept at the indentation they had inside the
   // action row: census-discovery cites lines inside the Add and Save buttons.
   const addToPlanButton = (
-          <Pressable
-            style={[card.actionBtn, mine && card.actionBtnMine]}
-            testID="discovery-card-add-to-plan"
-            onPress={() => setPickerVisible(true)}
-          >
-            <CalendarPlus size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>Add to Plan</Text>
-          </Pressable>
+          <TicketChip mine={mine} label="Add to Plan" Icon={CalendarPlus} testID="discovery-card-add-to-plan" onPress={() => setPickerVisible(true)} />
   );
   const meetHereButton = (
-          <Pressable
-            style={[card.actionBtn, mine && card.actionBtnMine]}
-            testID="discovery-card-meet-here"
-            accessibilityRole="button"
-            accessibilityLabel={`Suggest meeting at ${shownTitle}`}
-            onPress={() => { void proposeMeetHere(); }}
-          >
-            <MapPin size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>Meet here</Text>
-          </Pressable>
+          <TicketChip mine={mine} label="Meet here" Icon={MapPin} testID="discovery-card-meet-here"
+            accessibilityLabel={`Suggest meeting at ${shownTitle}`} onPress={() => { void proposeMeetHere(); }} />
   );
   const saveButton = (
-          <Pressable
-            style={[card.actionBtn, mine && card.actionBtnMine]}
+          <TicketChip mine={mine} label="Save" Icon={Bookmark}
             testID="discovery-card-save" onPress={async () => {
-              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload); if (viaTelegraph.kind === 'saved') { Alert.alert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { Alert.alert('Could not save', viaTelegraph.message); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
+              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload.withheld ? { ...payload, title: shownTitle, category } : payload); if (viaTelegraph.kind === 'saved') { showAlert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { showAlert('Could not save', errorCopy(viaTelegraph.message, 'Please try again.')); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
               try {
                 const res = await toggleSave({
                   id: payload.sourceId,
                   name: shownTitle,
-                  category: payload.category,
+                  category,
                   type: payload.sourceType ?? null,
                   address: payload.city ?? null,
                   savedAt: Date.now(),
                 });
-                Alert.alert(
+                showAlert(
                   res.added ? 'Saved' : 'Removed',
                   res.added
                     ? `"${shownTitle}" was added to your saved places.`
                     : `"${shownTitle}" was removed from your saved places.`,
                 );
               } catch {
-                Alert.alert('Could not save', 'Please try again.');
+                showAlert('Could not save', 'Please try again.');
               }
             }}
-          >
-            <Bookmark size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>Save</Text>
-          </Pressable>
+          />
   );
 
   return (
     <>
-      <View style={[card.wrap, mine && card.wrapMine]}>
-        {/* Header */}
-        <View style={card.header}>
-          <View style={card.compassBadge}>
-            <Compass size={11} color={palette.operationalOn} />
-          </View>
-          <Text style={[card.brandLabel, mine && { color: palette.sentText + 'BB' }]}>DISCOVERY</Text>
-          <View style={[card.chip, { backgroundColor: accentColor + '22' }]}>
-            <Text style={[card.chipText, { color: accentColor }]}>
-              {chipLabel}
-            </Text>
-          </View>
-        </View>
-
-        {/* Thumbnail — may be a post-media reference for community photos,
-            so it hydrates and shows a visible state when it cannot load. */}
-        {shownImage ? (
-          <DisplayMediaImage
-            uri={shownImage}
-            width={CARD_MAX_WIDTH}
-            height={THUMBNAIL_HEIGHT}
-            resizeMode="cover"
-            style={card.thumbnail}
-            alt={shownTitle}
-          />
+      <MessageTicket mine={mine} kind={chipLabel} KindIcon={Compass}
+        // The photo may be a post-media reference for community photos, so it hydrates and shows a visible state when it cannot load.
+        photo={shownImage ? (
+          <DisplayMediaImage uri={shownImage} width={width} height={PHOTO_HEIGHT} resizeMode="cover" style={s.photo} alt={shownTitle} />
         ) : null}
-
-        {/* Title */}
-        <Text style={[card.title, mine && card.titleMine]} numberOfLines={2}>
-          {shownTitle}
-        </Text>
-
-        {/* Location */}
-        <View style={card.locRow}>
-          <MapPin size={11} color={mine ? palette.sentText + 'AA' : palette.mute} />
-          <Text style={[card.loc, mine && card.locMine]} numberOfLines={1}>{shownPlace ?? ''}</Text>
-          {shownPrice ? (
-            <Text style={[card.price, mine && card.priceMine]}> · {shownPrice}</Text>
-          ) : null}
-        </View>
-
-        {/* Blurb */}
-        {shownBlurb ? (
-          <Text style={[card.blurb, mine && card.blurbMine]} numberOfLines={2}>
-            {shownBlurb}
-          </Text>
-        ) : null}
-
-        {/* Caption from sender */}
-        {projection?.objectType === 'PLACE' && <PlaceLiveInformation value={projection.liveIntelligence} textColor={mine ? palette.sentText : undefined} />}
-        {payload.caption ? (
-          <Text style={[card.caption, mine && card.captionMine]} numberOfLines={2}>
-            "{payload.caption}"
-          </Text>
-        ) : null}
-
-        {/* Action row — derived from the server's CURRENT actions for this viewer
+        title={shownTitle}
+        facts={[shownPlace, shownPrice, shownBlurb]}
+        caption={payload.caption ? `"${payload.caption}"` : null}
+        action={{ label: 'View', testID: 'discovery-card-view', onPress: () => {
+              if (projection) router.push(projection.deepLink as Href);
+              else if (!threadId && rawId && (mappedType === 'PLACE' || mappedType === 'HIDDEN_GEM')) {
+                router.push((mappedType === 'PLACE' ? '/place/' + rawId : '/gems/' + rawId) as Href);
+              } else {
+                showAlert('Shared item unavailable', 'This card has no current destination.');
+              }
+            } }}
+      >
+        {projection?.objectType === 'PLACE' && <PlaceLiveInformation value={projection.liveIntelligence} textColor={mine ? ink.words : undefined} />}
+        {/* What else can be done — derived from the server's CURRENT actions for this viewer
             (legacyCardView.offeredCardActions), never from the frozen payload. */}
-        <View style={card.actions}>
-          <Pressable
-            style={[card.actionBtn, mine && card.actionBtnMine]}
-            testID="discovery-card-view"
-            onPress={() => router.push(
-              projection
-                ? (projection.deepLink as Href)
-                : payload.sourceId
-                  ? (`/(tabs)/discovery?placeId=${encodeURIComponent(payload.sourceId)}` as Href)
-                  : ('/(tabs)/discovery' as Href)
-            )}
-          >
-            <ExternalLink size={11} color={mine ? palette.sentText : palette.operational} />
-            <Text style={[card.actionLabel, mine && card.actionLabelMine]}>View</Text>
-          </Pressable>
-          {offered.addToTrip ? <><View style={[card.divider, mine && card.dividerMine]} />{addToPlanButton}</> : null}
-          {offered.meetHere ? <><View style={[card.divider, mine && card.dividerMine]} />{meetHereButton}</> : null}
-          {offered.save ? <><View style={[card.divider, mine && card.dividerMine]} />{saveButton}</> : null}
-        </View>
-      </View>
+        {offered.addToTrip || offered.meetHere || offered.save ? (
+          <View style={ticketChips()}>
+            {offered.addToTrip ? addToPlanButton : null}
+            {offered.meetHere ? meetHereButton : null}
+            {offered.save ? saveButton : null}
+          </View>
+        ) : null}
+      </MessageTicket>
 
       <TripWishlistPicker
         place={addPayload}
@@ -334,63 +235,9 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
   );
 }
 
-// census T123/T124: the scheme's colours; a card the viewer SENT is a sent bubble
-// (it was vermilion), and the Discovery mark and actions are the operational teal.
-const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
-  wrap: {
-    backgroundColor: p.surfaceRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: p.recvBorder,
-    borderBottomLeftRadius: 4,
-    padding: space.md,
-    gap: 6,
-    maxWidth: CARD_MAX_WIDTH,
-  },
-  wrapMine: {
-    backgroundColor: p.sentBubble,
-    borderColor: p.sentBubble,
-    borderBottomLeftRadius: radius.lg,
-    borderBottomRightRadius: 4,
-  },
-  /** §5.3 revoked state — dashed, unfilled, carrying nothing from the source. */
-  wrapRevoked: {
-    borderStyle: 'dashed',
-    backgroundColor: 'transparent',
-  },
-  fallback: { ...t.small, color: p.mute, fontStyle: 'italic' },
-  thumbnail: {
-    width: '100%',
-    borderRadius: radius.sm,
-    backgroundColor: p.haze,
-  },
-
-  header: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  compassBadge: { width: 18, height: 18, borderRadius: 5, backgroundColor: p.operational, alignItems: 'center', justifyContent: 'center' },
-  brandLabel: { ...t.stamp, fontFamily: 'Courier', fontSize: 9, color: p.operational, letterSpacing: 1, flex: 1 },
-  chip: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8 },
-  chipText: { fontSize: 9, fontFamily: 'Courier', fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.3 },
-
-  title: { ...t.bodyStrong, color: p.recvText, fontWeight: '700', fontSize: 14, lineHeight: 18 },
-  titleMine: { color: p.sentText },
-
-  locRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  loc: { ...t.small, color: p.mute, fontSize: 11, flex: 1 },
-  locMine: { color: p.sentText + 'BB' },
-  price: { ...t.small, color: p.mute, fontSize: 11 },
-  priceMine: { color: p.sentText + 'AA' },
-
-  blurb: { ...t.small, color: p.mute, fontSize: 12, lineHeight: 16 },
-  blurbMine: { color: p.sentText + 'BB' },
-
-  caption: { ...t.small, color: p.faint, fontSize: 11, fontStyle: 'italic', lineHeight: 15 },
-  captionMine: { color: p.sentText + '99' },
-
-  actions: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.haze, marginTop: 2, paddingTop: 6 },
-  actionBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 4 },
-  actionBtnMine: {},
-  actionLabel: { ...t.small, color: p.operational, fontWeight: '700', fontSize: 10 },
-  actionLabelMine: { color: p.sentText },
-  divider: { width: StyleSheet.hairlineWidth, height: 14, backgroundColor: p.haze },
-  dividerMine: { backgroundColor: p.sentText + '33' },
+// census T123/T124: the scheme's colours, all of them from the ticket (features/telegraph/ui/MessageTicket.tsx).
+const s = StyleSheet.create({
+  photo: { width: '100%' },
+  referenceOpen: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, paddingBottom: 8 },
+  referenceText: { ...say.button },
 });

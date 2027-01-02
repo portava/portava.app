@@ -5,10 +5,14 @@
  * user via follows and friendships, adds realistic engagement on the target
  * user's posts/postcards/memories, and inserts one demo video postcard.
  *
+ * Only for a Supabase stack on this machine: the passwords of these accounts
+ * are readable below. The first import refuses everything else, exit code 2.
+ *
  * Usage from artifacts/api-server:
  *   node --env-file-if-exists=.env --import tsx/esm src/scripts/seed-demo-social.ts
  */
 
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 

@@ -15,7 +15,7 @@
  *
  * Run: node --import tsx/esm --test src/hooks/__tests__/useRentABuddyFlag.state.test.ts
  */
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { mock, describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { _resolveFlagState, _resetFlagCache } from '../useRentABuddyFlag.ts';
 
@@ -76,5 +76,24 @@ describe('_resolveFlagState', () => {
     await _resolveFlagState('http://x', 1000);
     await _resolveFlagState('http://x', 2000);
     assert.equal(fetchCalls, 1);
+  });
+});
+
+describe('flags that never arrive', () => {
+  beforeEach(() => { _resetFlagCache(); });
+  it('end after 15 seconds as unread, as a lost connection does, and are not kept', async () => {
+    const real = globalThis.fetch;
+    let signal: AbortSignal | undefined, lost = 0;
+    globalThis.fetch = ((_url: string, init: RequestInit) => { signal = init.signal!; return new Promise(() => {}); }) as never;
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const state = _resolveFlagState('http://x', 1000, () => { lost += 1; });
+      mock.timers.tick(15_000);
+      assert.equal(await state, 'unknown');
+      assert.equal(lost, 1);
+      assert.ok(signal!.aborted);
+      globalThis.fetch = (async () => ({ ok: true, json: async () => ({ flags: { rent_buddy_enabled: true } }) })) as never;
+      assert.equal(await _resolveFlagState('http://x', 1001), 'on');
+    } finally { mock.timers.reset(); globalThis.fetch = real; }
   });
 });

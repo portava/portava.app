@@ -56,12 +56,12 @@ export type SourceClass = (typeof SOURCE_CLASSES)[number];
 /** User-facing label per source class. Every class must have one (T-01). */
 export const SOURCE_CLASS_LABELS: Record<SourceClass, string> = {
   verified_firsthand:   "Live from verified visitor",
-  firsthand_unverified: "Traveler report — unverified",
+  firsthand_unverified: "Traveler report, unverified",
   official_signed:      "Official update",
   sponsored:            "Sponsored",
   imported_owned:       "Imported source",
   historical_pattern:   "Typical pattern",
-  portava_prediction:   "Portava prediction",
+  portava_prediction:   "Rumazi prediction",
   hearsay:              "Unverified tip",
 };
 

@@ -20,9 +20,12 @@ export async function androidUploadTasks(native: AndroidUploadModule, lifetime: 
   };
   assertCurrent();
   const cancelled = native.addListener('onUploadCancelled', (p) => { if (p.owner === lifetime.key) lifetime.cancel(); });
+  let cleared = false;
   const clear = () => {
+    if (cleared) return;
+    cleared = true;
     cancelled.remove();
-    const stop = lifetime.signal.reason === 'user' ? native.cancelOwnerAsync(lifetime.key) : native.clearAsync(lifetime.key);
+    const stop = lifetime.endedBy() === 'user' ? native.cancelOwnerAsync(lifetime.key) : native.clearAsync(lifetime.key);
     void stop.catch(() => {});
   };
   lifetime.signal.addEventListener('abort', clear);
@@ -30,6 +33,11 @@ export async function androidUploadTasks(native: AndroidUploadModule, lifetime: 
     if (await native.wasCancelledAsync(lifetime.key)) { lifetime.cancel(); throw new Error('Upload cancelled'); }
     assertCurrent();
     await native.bindAsync(lifetime.key, new URL(storageOrigin).origin);
+    // An earlier abort can have cleared the engine before this bind actually ran.
+    if (cleared) await native.clearAsync(lifetime.key).catch(() => {});
+    assertCurrent();
+    // A tap during binding can persist its receipt before the bridge has an owner.
+    if (await native.wasCancelledAsync(lifetime.key)) { lifetime.cancel(); throw new Error('Upload cancelled'); }
     assertCurrent();
   } catch (error) {
     lifetime.signal.removeEventListener('abort', clear);

@@ -336,7 +336,7 @@ describe("POST /suggest — zero-character defaults (§14)", () => {
   it("empty trip_destination returns current city + upcoming Trip", async () => {
     setup({
       ...GEO_STATE,
-      trip_members: [{ user_id: ME, role: "member", trip_id: "trip-1" }],
+      trip_members: [{ user_id: ME, role: "member", trip_id: "trip-1", status: "accepted" }],
       trips: [{
         id: "trip-1", destination_city: "Bangkok", destination_country: "Thailand",
         destination_lat: 13.7563, destination_lng: 100.5018, status: "upcoming", start_date: "2026-12-01",
@@ -724,7 +724,7 @@ describe("POST /suggest — §9 trust order on the empty field (G53)", () => {
   it("an upcoming Trip's destination precedes the current location (step 4 before step 5)", async () => {
     setup({
       ...GEO_STATE,
-      trip_members: [{ user_id: ME, role: "member", trip_id: "trip-1" }],
+      trip_members: [{ user_id: ME, role: "member", trip_id: "trip-1", status: "accepted" }],
       trips: [{
         id: "trip-1", destination_city: "Bangkok", destination_country: "Thailand",
         destination_lat: 13.7563, destination_lng: 100.5018, status: "upcoming", start_date: "2026-12-01",

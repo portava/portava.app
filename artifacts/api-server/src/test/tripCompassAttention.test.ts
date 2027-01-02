@@ -89,8 +89,8 @@ function tables(opts: { regroupOpen?: boolean; gate?: boolean } = {}): Record<st
     ];
   }
   t.discovery_places = [
-    { id: "p-pharm", name: "Pharmacie Centrale", category: "pharmacy", primary_category: "health", city: "Paris", rating: 4, saved_count: 2, verified: true, blurb: "24h" },
-    { id: "p-bar",   name: "Le Comptoir",        category: "nightlife", primary_category: "bar", city: "Paris", rating: 4.5, saved_count: 9, verified: true, blurb: "cocktails" },
+    { id: "p-pharm", status: "active", name: "Pharmacie Centrale", category: "pharmacy", primary_category: "health", city: "Paris", rating: 4, saved_count: 2, verified: true, blurb: "24h" },
+    { id: "p-bar",   status: "active", name: "Le Comptoir",        category: "nightlife", primary_category: "bar", city: "Paris", rating: 4.5, saved_count: 9, verified: true, blurb: "cocktails" },
   ];
   t.events = [
     { id: "e-safety", title: "Embassy safety briefing", description: "for visitors", city: "Paris", country: "FR", starts_at: FUTURE, category: "safety", host_id: OTHER_ID, state: "open", visibility: "public" },

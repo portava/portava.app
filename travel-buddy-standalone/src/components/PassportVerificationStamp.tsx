@@ -107,7 +107,7 @@ export function PassportVerificationStamp({
           <Text style={s.actionTitle}>Verification needs attention</Text>
           <Text style={s.actionBody}>Review your details to complete Passport verification.</Text>
           {onReviewDetails ? (
-            <Pressable style={s.actionBtn} onPress={onReviewDetails}>
+            <Pressable accessibilityRole="button" style={s.actionBtn} onPress={onReviewDetails}>
               <Text style={s.actionBtnText}>Review Details</Text>
             </Pressable>
           ) : null}
@@ -126,7 +126,7 @@ export function PassportVerificationStamp({
             Unlock verified traveler trust across events, trips, Telegraph, and Rent a Buddy.
           </Text>
           {onStartVerification ? (
-            <Pressable style={s.startBtn} onPress={onStartVerification}>
+            <Pressable accessibilityRole="button" style={s.startBtn} onPress={onStartVerification}>
               <Text style={s.startBtnText}>Start Verification</Text>
             </Pressable>
           ) : null}
@@ -157,7 +157,7 @@ const s = StyleSheet.create({
     gap: 8,
   },
   eyebrow: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 9,
     letterSpacing: 2.5,
     color: VERIFY_TEAL,
@@ -173,7 +173,7 @@ const s = StyleSheet.create({
     gap: 3,
   },
   stampTitle: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 16,
     fontWeight: '700',
     letterSpacing: 1.2,
@@ -217,7 +217,7 @@ const s = StyleSheet.create({
     backgroundColor: VERIFY_TEAL_BG,
   },
   since: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 9,
     letterSpacing: 1,
     color: 'rgba(250,249,246,0.4)',
@@ -244,7 +244,7 @@ const s = StyleSheet.create({
     paddingVertical: 4,
   },
   pendingTitle: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: 0.8,

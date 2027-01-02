@@ -15,7 +15,7 @@ import { providerModel } from "../providerVersions.js";
  */
 
 import { getOpenAI } from "../openai.js";
-import { getServiceClient } from "../supabase.js";
+import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const AI_SUMMARY_MIN_POSTS = 3;
@@ -123,7 +123,7 @@ export async function generateAiSummary(
     // for "no summary" so the caller renders without one, instead of spending
     // per-request money to rewrite a cache we could not read.
     if (cacheErr) {
-      console.warn("placeAiSummary: cache read failed:", cacheErr.message);
+      console.warn("placeAiSummary: cache read failed:", errorText(cacheErr));
       return null;
     }
 
@@ -172,7 +172,7 @@ export async function generateAiSummary(
           { onConflict: "place_id" },
         )
         .then(({ error }) => {
-          if (error) console.warn("placeAiSummary: cache upsert failed:", error.message);
+          if (error) console.warn("placeAiSummary: cache upsert failed:", errorText(error));
         });
     }
 
@@ -183,7 +183,7 @@ export async function generateAiSummary(
       disclaimer:  "AI-generated summary based on community posts and official information. May not reflect current conditions.",
     };
   } catch (err) {
-    console.warn("placeAiSummary: AI generation failed:", err instanceof Error ? err.message : String(err));
+    console.warn("placeAiSummary: AI generation failed:", errorText(err));
     return null;
   }
 }

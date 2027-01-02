@@ -207,7 +207,7 @@ export type PassportTelemetrySink = (event: PassportTelemetryEvent) => void;
 const defaultSink: PassportTelemetrySink = (event) => {
   if (__DEV__) {
     // eslint-disable-next-line no-console
-    console.log('[passportTelemetry]', event.type, event.payload);
+    console.log('[passportTelemetry]', event.type); // Payloads can identify people and relationships.
   }
 };
 

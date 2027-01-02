@@ -43,7 +43,7 @@
  * expected to OMIT the field rather than send a number — "we do not know" is
  * renderable (show nothing), and a wrong number is not recoverable.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { readMeetupTripPeople } from "../../../lib/meetupTripAccess.js";
 
 export type NeedsActionReason = "rsvp_pending" | "time_vote_pending";
 
@@ -64,8 +64,8 @@ export interface NeedsActionResult {
   degraded: boolean;
 }
 
-/** Largest thread page this resolver will join across in one call. */
-export const NEEDS_ACTION_MAX_THREADS = 200;
+// Every list of ids below is read in parts that fit into an address, however many threads there are:
+// a thread left out here would be answered with 0, which this file never makes up.
 
 const EMPTY: NeedsActionResult = { byThread: new Map(), degraded: false };
 
@@ -82,41 +82,41 @@ export async function resolveNeedsAction(
   params: { viewerId: string; threadIds: string[] },
 ): Promise<NeedsActionResult> {
   const { viewerId } = params;
-  const threadIds = params.threadIds.slice(0, NEEDS_ACTION_MAX_THREADS);
+  const { threadIds } = params;
   if (threadIds.length === 0 || !viewerId) return EMPTY;
 
   // 1. The meetups that live in these threads. `cancelled` is excluded: a
   //    cancelled meetup is not waiting on anybody, and its invite rows keep
   //    whatever status they had.
-  const meetupsRes = await sc
+  const meetupsRes = await readByIds(threadIds, (part) => sc
     .from("meetups")
-    .select("id, chat_thread_id, status")
-    .in("chat_thread_id", threadIds)
-    .neq("status", "cancelled");
+    .select("id, chat_thread_id, status, trip_id")
+    .in("chat_thread_id", part)
+    .neq("status", "cancelled"));
   if (meetupsRes.error) return { byThread: new Map(), degraded: true };
 
-  const threadOfMeetup = new Map<string, string>();
+  const threadOfMeetup = new Map<string, string>(); const people = await readMeetupTripPeople(sc, ((meetupsRes.data ?? []) as any[]).map((row) => row?.trip_id), [viewerId]); if (!people.readable) return { byThread: new Map(), degraded: true };
   for (const row of (meetupsRes.data ?? []) as any[]) {
-    if (row?.id && row?.chat_thread_id) threadOfMeetup.set(row.id as string, row.chat_thread_id as string);
+    if (row?.id && row?.chat_thread_id && people.admits(row.trip_id, viewerId)) threadOfMeetup.set(row.id as string, row.chat_thread_id as string);
   }
   const meetupIds = Array.from(threadOfMeetup.keys());
   if (meetupIds.length === 0) return EMPTY;
 
   // 2. The viewer's own RSVP rows on those meetups.
-  const invitesRes = await sc
+  const invitesRes = await readByIds(meetupIds, (part) => sc
     .from("meetup_invites")
     .select("meetup_id, status")
     .eq("user_id", viewerId)
-    .in("meetup_id", meetupIds);
+    .in("meetup_id", part));
   if (invitesRes.error) return { byThread: new Map(), degraded: true };
 
   // 3. Unconfirmed time options on those meetups. `confirmed = true` means the
   //    organiser already picked, so there is nothing left to vote on.
-  const optionsRes = await sc
+  const optionsRes = await readByIds(meetupIds, (part) => sc
     .from("meetup_time_options")
     .select("id, meetup_id")
-    .in("meetup_id", meetupIds)
-    .eq("confirmed", false);
+    .in("meetup_id", part)
+    .eq("confirmed", false));
   if (optionsRes.error) return { byThread: new Map(), degraded: true };
 
   const optionRows = (optionsRes.data ?? []) as any[];
@@ -125,11 +125,11 @@ export async function resolveNeedsAction(
   // 4. Which of those the viewer has already voted on.
   let votedOptionIds = new Set<string>();
   if (optionIds.length > 0) {
-    const votesRes = await sc
+    const votesRes = await readByIds(optionIds, (part) => sc
       .from("meetup_time_votes")
       .select("option_id")
       .eq("user_id", viewerId)
-      .in("option_id", optionIds);
+      .in("option_id", part));
     if (votesRes.error) return { byThread: new Map(), degraded: true };
     votedOptionIds = new Set(((votesRes.data ?? []) as any[]).map((v) => v?.option_id as string).filter(Boolean));
   }
@@ -174,3 +174,5 @@ export async function resolveNeedsAction(
 
   return { byThread, degraded: false };
 }
+
+import { readByIds } from "../../../lib/idParts.js";

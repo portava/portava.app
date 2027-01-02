@@ -105,7 +105,7 @@ import CirclePresenceScreen from '../circle-presence';
 
 // ── Shared response helpers ────────────────────────────────────────────────────
 
-/** Minimal members response that lets load() pass the 503/403/error guards. */
+/** Minimal members response that lets load() pass the disabled/403/error guards. */
 const MEMBERS_OK = { ok: true as const, data: { members: [] } };
 /** Silence optional endpoints that aren't relevant to these tests. */
 const NOT_OK     = { ok: false as const, status: 500, error: 'err' };
@@ -197,7 +197,7 @@ describe('circle-presence goToSettings — state-aware routing', () => {
   });
 
   it('settings icon on main screen routes to /circle-context-settings with required params', async () => {
-    // Normal main screen (no pauses) — the "You aren't sharing yet." Settings
+    // Normal main screen (no pauses) — the "Share your status?" Settings
     // link calls goToSettings(); must pass context params for the destination
     // screen to load correctly.
     mockMainScreen();
@@ -216,5 +216,45 @@ describe('circle-presence goToSettings — state-aware routing', () => {
       params: { contextType: 'trip', contextId: 'ctx-123', contextLabel: 'Bali Trip' },
     });
     expect(mockRouterPush).not.toHaveBeenCalledWith('/profile/edit/location');
+  });
+});
+
+describe('circle-presence opened from a Live Pulse gathering card', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('reads only the selected trip and performs no write or navigation on open', async () => {
+    mockMainScreen();
+    await render(<CirclePresenceScreen />);
+    await waitFor(() => expect(mockGetCircleMembers).toHaveBeenCalled());
+    expect(mockGetCircleContextSettings).toHaveBeenCalledWith('trip', 'ctx-123');
+    expect(mockGetCircleMembers).toHaveBeenCalledWith('trip', 'ctx-123', expect.anything());
+    // The service stub exposes reads only: a consent, check-in or meeting-point
+    // write would be undefined and throw. Opening also navigates nowhere.
+    expect(mockRouterPush).not.toHaveBeenCalled();
+  });
+});
+
+describe('circle-presence — a busy server is not a switched-off feature', () => {
+  const OFF = 'Find Your Circle disabled.';
+  const FAILED = "Couldn't load Circle.";
+  beforeEach(() => { jest.clearAllMocks(); mockMainScreen(); });
+
+  it('says that the circle could not be loaded, and opens it once "Try again" worked', async () => {
+    mockGetCircleMembers.mockResolvedValue({ ok: false, status: 503, error: 'degraded_unavailable' });
+    await render(<CirclePresenceScreen />);
+    await screen.findByText(FAILED);
+    expect(screen.queryByText(OFF)).toBeNull();
+
+    mockGetCircleMembers.mockResolvedValue(MEMBERS_OK);
+    await fireEvent.press(screen.getByText('Try again'));
+    await waitFor(() => expect(screen.queryByText(FAILED)).toBeNull());
+    expect(screen.queryByText(OFF)).toBeNull();
+  });
+
+  it('CONTROL: only the word of the server says that it is switched off', async () => {
+    mockGetCircleMembers.mockResolvedValue({ ok: false, status: 404, error: 'feature_disabled' });
+    await render(<CirclePresenceScreen />);
+    await screen.findByText(OFF);
+    expect(screen.queryByText(FAILED)).toBeNull();
   });
 });

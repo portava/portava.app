@@ -38,6 +38,24 @@ const run = (commitments: EngineCommitment[], hops: HopTravel[], bounds: { tripS
   computeFreedomWindows({ commitments, hops, participants: ["u1", "u2"], tripStart: bounds.tripStart ?? null, tripEnd: bounds.tripEnd ?? null });
 
 describe("§7.3 a window between two commitments", () => {
+  it("keeps a nested appointment from freeing the traveller while the overnight commitment continues", () => {
+    const held = c("overnight", { startsAt: T("23:00", "12"), endsAt: T("09:00") });
+    const short = c("short", { startsAt: T("07:00"), endsAt: T("07:10") });
+    const end = c("later", { startsAt: T("08:00"), endsAt: T("08:15") });
+    const result = run([held, short, end], [hop(5), hop(5)], { tripStart: T("06:00"), tripEnd: T("10:00") });
+    assert.deepEqual(result.windows.map(w => [w.afterCommitmentId, w.beginsAt, w.endsAt]), [
+      ["overnight", T("09:00").toISOString(), T("10:00").toISOString()],
+    ]);
+  });
+
+  it("clips windows to the requested day and preparation for subsequent commitments", () => {
+    const prev = c("earlier", { startsAt: T("06:00"), endsAt: T("06:30") });
+    const near = c("near", { startsAt: T("09:00") });
+    const far = c("far", { startsAt: T("10:00"), prepMinutes: 120 });
+    const result = run([prev, near, far], [hop(0), hop(0)], { tripStart: T("07:00"), tripEnd: T("08:30") });
+    assert.deepEqual(result.windows.map(w => [w.beginsAt, w.endsAt]), [[T("07:00").toISOString(), T("08:00").toISOString()]]);
+  });
+
   it("begins when the previous releases the traveller and ends when they must leave: deadline + tolerance − travel − prep", () => {
     const A = c("A", { startsAt: T("10:00"), place: { placeId: "pA", point: P } });
     const B = c("B", { requiredArrivalAt: T("14:00"), startsAt: T("14:30"), prepMinutes: 10, place: { placeId: "pB", point: Q } });

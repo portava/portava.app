@@ -4,7 +4,7 @@
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
+import { noteAccessReduced } from './accessRevocation.ts'; import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
 import type { DiscoveryScope } from './discoveryViewerScope.ts';
 
 function apiBase(): string {
@@ -37,8 +37,9 @@ export interface FollowStatus {
   userId: string;
   isFollowing: boolean;
   followsYou: boolean;
-  followersCount: number;
-  followingCount: number;
+  /** null: a private account shows its numbers only to its followers. */
+  followersCount: number | null;
+  followingCount: number | null;
 }
 
 export interface FollowUser {
@@ -55,15 +56,38 @@ export interface FollowUser {
 
 /* ---------- Follow ---------- */
 
-export async function followUser(userId: string): Promise<FollowResult<{ following: boolean }>> {
+// Private profiles may return a connection request or a reciprocal
+// friendship. Neither receipt establishes a follow.
+interface FollowReceipt {
+  following: boolean;
+  userId?: string;
+  friendRequest?: boolean;
+  status?: 'outgoing_pending' | 'friends';
+}
+
+// Only a receipt naming this traveler can change what the viewer sees.
+// A private connection may already have been reciprocated by the other person.
+export function confirmedFollowStatus(userId: string, response: FollowResult<FollowReceipt> | null) {
+  const data = response?.ok ? response.data : null;
+  if (!userId || !data || data.userId !== userId) return null;
+  if (data.following === true && !data.friendRequest && data.status == null) return 'following' as const;
+  if (data.following === false && data.friendRequest === true &&
+      (data.status === 'outgoing_pending' || data.status === 'friends')) return data.status;
+  return null;
+}
+
+export async function followUser(userId: string, context?: OwnedApiContext): Promise<FollowResult<FollowReceipt>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const scope = currentDiscoveryScope();
+  const token = context ? null : await freshToken();
+  if (!context && !isCurrentDiscoveryRequest(scope, token)) return { ok: false, data: null, errorKind: 'stale_request' };
+  if (!context && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/follow`, {
+    const path = `/api/users/${encodeURIComponent(userId)}/follow`;
+    const res = context ? await fetchOwnedApi(path, { ...context, method: 'POST' }) : await fetch(`${apiBase()}${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -78,9 +102,15 @@ export async function followUser(userId: string): Promise<FollowResult<{ followi
   }
 }
 
+/** What to say when following a private account became a connection instead of a follow. */
+export const CONNECTED_INSTEAD: Record<'outgoing_pending' | 'friends', [title: string, message: string]> = {
+  outgoing_pending: ['Friend request sent', 'This account is private, so they have to accept you first.'],
+  friends: ['You are friends now', 'They had already sent you a friend request.'],
+};
+
 /* ---------- Unfollow ---------- */
 
-export async function unfollowUser(userId: string): Promise<FollowResult<{ following: boolean }>> {
+export async function unfollowUser(userId: string): Promise<FollowResult<FollowReceipt>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
@@ -96,7 +126,7 @@ export async function unfollowUser(userId: string): Promise<FollowResult<{ follo
       const body = await res.json().catch(() => ({}));
       return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
     }
-    return { ok: true, data: await res.json() };
+    noteAccessReduced(userId); return { ok: true, data: await res.json() };  // follower-only bylines must not outlive the follow, cached or in flight
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
@@ -105,16 +135,17 @@ export async function unfollowUser(userId: string): Promise<FollowResult<{ follo
 
 /* ---------- Follow status ---------- */
 
-export async function getFollowStatus(userId: string): Promise<FollowResult<FollowStatus>> {
+export async function getFollowStatus(userId: string, context?: OwnedApiContext): Promise<FollowResult<FollowStatus>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return { ok: false, data: null, errorKind: 'config_error' };
   }
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const token = context ? null : await freshToken();
+  if (!context && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(
-      `${apiBase()}/api/users/${encodeURIComponent(userId)}/follow-status`,
+    const path = `/api/users/${encodeURIComponent(userId)}/follow-status`;
+    const res = context ? await fetchOwnedApi(path, context) : await fetch(
+      `${apiBase()}${path}`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
     if (!res.ok) {
@@ -130,18 +161,18 @@ export async function getFollowStatus(userId: string): Promise<FollowResult<Foll
 
 /* ---------- My following list ---------- */
 
-export async function getMyFollowing(): Promise<FollowResult<FollowUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+export async function getMyFollowing(context?: OwnedApiContext): Promise<FollowResult<FollowUser[]>> {
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
+  const token = context ? null : await freshToken();
+  if (!context && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/following`, {
+    const res = context ? await fetchOwnedApi('/api/me/following', context) : await fetch(`${apiBase()}/api/me/following`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
     const body = await res.json();
-    return { ok: true, data: body.users ?? [] };
+    return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
     return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }
@@ -213,7 +244,9 @@ export async function searchUsers(query: string, limit = 20, request?: SearchUse
 
 export async function clearSuggestionsSeen(): Promise<FollowResult<{ cleared: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, data: null, errorKind: 'stale_request' };
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
@@ -234,7 +267,9 @@ export async function clearSuggestionsSeen(): Promise<FollowResult<{ cleared: bo
 
 export async function getSuggestedTravelers(limit = 10): Promise<FollowResult<TravelerSearchResult[]>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, data: null, errorKind: 'stale_request' };
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
@@ -337,7 +372,7 @@ export async function respondToFollowRequest(
 export interface MutualFollowUser {
   id: string;
   handle: string | null;
-  /** display_name ?? name from profiles — ready for display */
+  /** Real name, only for a person who opted in to showing it; otherwise null. */
   displayName: string | null;
   avatarUrl: string | null;
   verified?: boolean;
@@ -346,13 +381,19 @@ export interface MutualFollowUser {
 /**
  * Returns up to 20 users that both the current viewer and the target profile follow —
  * i.e. (viewer follows them) AND (they follow targetUserId).
- * Queries Supabase directly. Returns [] on any error / unauthenticated.
+ * Queries Supabase directly. Returns [] when there are none (or nobody is signed
+ * in) and null when that could not be read: a failed read is not an empty list.
+ *
+ * Names are the exception: they come from GET /api/me/following, which has
+ * already applied the show_real_name opt-in. RLS lets people read only their
+ * own setting, so this client cannot apply the rule itself. With no answer
+ * from the API every name is withheld and the list still shows handles.
  */
-export async function getMutualFollows(targetUserId: string): Promise<MutualFollowUser[]> {
+export async function getMutualFollows(targetUserId: string): Promise<MutualFollowUser[] | null> {
   if (!isSupabaseConfigured) return [];
   try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return [];
+    const { data: { user }, error: e0 } = await supabase.auth.getUser();
+    if (!user) return e0 ? null : [];
     const viewerUserId = user.id;
     if (viewerUserId === targetUserId) return [];
 
@@ -364,8 +405,10 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
       .from('user_follows')
       .select('following_id')
       .eq('follower_id', viewerUserId)
+      .order('created_at', { ascending: false }) // the same 200 /api/me/following names
       .limit(200);
-    if (e1 || !viewerFollowing || viewerFollowing.length === 0) return [];
+    if (e1 || !viewerFollowing) return null;
+    if (viewerFollowing.length === 0) return [];
 
     const viewerFollowingIds = viewerFollowing.map((r) => r.following_id as string);
 
@@ -376,43 +419,45 @@ export async function getMutualFollows(targetUserId: string): Promise<MutualFoll
       .eq('following_id', targetUserId)
       .in('follower_id', viewerFollowingIds)
       .limit(20);
-    if (e2 || !mutualRows || mutualRows.length === 0) return [];
+    if (e2 || !mutualRows) return null;
+    if (mutualRows.length === 0) return [];
 
     const mutualIds = mutualRows.map((r) => r.follower_id as string);
 
-    // Step 3: fetch profile info for those users
-    const { data: profiles, error: e3 } = await supabase
-      .from('profiles')
-      .select('id, handle, name, display_name, avatar_url, verified')
-      .in('id', mutualIds);
-    if (e3 || !profiles) return [];
+    // Step 3: fetch profile info for those users, and the names they agreed to show
+    const [{ data: profiles, error: e3 }, following] = await Promise.all([
+      supabase.from('profiles').select('id, handle, avatar_url, verified').in('id', mutualIds),
+      getMyFollowing().catch(() => null),
+    ]);
+    if (e3 || !profiles) return null;
+    const shownNames = new Map(following?.data?.map((u) => [u?.id, u?.name]));
 
     return profiles.map((p: any) => ({
       id: p.id as string,
       handle: (p.handle as string | null) ?? null,
-      displayName: (p.display_name as string | null) ?? (p.name as string | null) ?? null,
+      displayName: shownNames.get(p.id) ?? null,
       avatarUrl: (p.avatar_url as string | null) ?? null,
       verified: (p.verified as boolean) ?? false,
     }));
   } catch {
-    return [];
+    return null;
   }
 }
 
 /* ---------- My followers list ---------- */
 
-export async function getMyFollowers(): Promise<FollowResult<FollowUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+export async function getMyFollowers(context?: OwnedApiContext): Promise<FollowResult<FollowUser[]>> {
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
+  const token = context ? null : await freshToken();
+  if (!context && !token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/followers`, {
+    const res = context ? await fetchOwnedApi('/api/me/followers', context) : await fetch(`${apiBase()}/api/me/followers`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
     const body = await res.json();
-    return { ok: true, data: body.users ?? [] };
+    return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
     return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }
@@ -421,7 +466,7 @@ export async function getMyFollowers(): Promise<FollowResult<FollowUser[]>> {
 /* ---------- Any user's followers / following (public, read-only) ---------- */
 
 export async function getUserFollowers(userId: string): Promise<FollowResult<FollowUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
   try {
     const token = await freshToken();
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/followers`, {
@@ -429,14 +474,14 @@ export async function getUserFollowers(userId: string): Promise<FollowResult<Fol
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
     const body = await res.json();
-    return { ok: true, data: body.users ?? [] };
+    return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
     return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }
 }
 
 export async function getUserFollowing(userId: string): Promise<FollowResult<FollowUser[]>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind:'config_error' };
   try {
     const token = await freshToken();
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/following`, {
@@ -444,7 +489,7 @@ export async function getUserFollowing(userId: string): Promise<FollowResult<Fol
     });
     if (!res.ok) return { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'db_error', message: `API ${res.status}` }; // a failed read is not an empty list
     const body = await res.json();
-    return { ok: true, data: body.users ?? [] };
+    return Array.isArray(body.users) ? { ok:true, data:body.users } : { ok:false, data:null, errorKind:'invalid_response' };
   } catch (e) {
     return { ok: false, data: null, errorKind: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }

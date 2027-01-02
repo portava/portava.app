@@ -1,0 +1,1 @@
+../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql

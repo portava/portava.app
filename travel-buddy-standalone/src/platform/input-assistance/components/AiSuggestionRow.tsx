@@ -17,7 +17,10 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Wand2, CornerDownLeft, X } from 'lucide-react-native';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
-import { color, space, radius, type as t, avatar, icon as iconToken } from '../../../theme/tokens.ts';
+import { rowLook } from './rowLook.ts';
+import { avatar, space, icon as iconToken } from '../../../theme/tokens.ts';
+import { webName } from '../../../lib/spokenOnWeb.ts';
+import { brand, corner } from '../../../theme/brand.ts';
 
 export interface AiSuggestionRowProps {
   suggestion: InputSuggestion;
@@ -29,6 +32,8 @@ export interface AiSuggestionRowProps {
   testID?: string;
 }
 
+const INSERTS = 'Inserts this editable text into the field. You can change it before sending; nothing is sent automatically.';
+
 function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }: AiSuggestionRowProps) {
   const text = suggestion.label ?? suggestion.replacementText ?? '';
   const reason = suggestion.reason ?? 'AI-suggested draft';
@@ -37,19 +42,17 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
     <View style={[styles.row, active && styles.rowActive]}>
       <Pressable
         onPress={() => onInsert(suggestion)}
-        style={styles.main}
+        style={({ pressed }) => [styles.main, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={`AI suggestion: ${text}`}
-        accessibilityHint="Inserts this editable text into the field. You can change it before sending; nothing is sent automatically."
+        accessibilityLabel={`AI suggestion: ${text}`} accessibilityValue={{ text: reason }} {...webName(`AI suggestion: ${text}`, `${reason}. ${INSERTS}`)}
+        accessibilityHint={INSERTS}
         accessibilityState={{ selected: !!active }}
         testID={testID ?? `ia-ai-row-${suggestion.id}`}
       >
-        <View style={styles.leading}>
-          <Wand2 size={iconToken.s18} color={color.signal} />
-        </View>
-        <View style={styles.body}>
+        <View style={rowLook.body}>
           <View style={styles.tagLine}>
             <View style={styles.aiPill}>
+              <Wand2 size={iconToken.s14} strokeWidth={2.4} color={brand.onInk} />
               <Text style={styles.aiPillText}>AI</Text>
             </View>
             <Text style={styles.reason} numberOfLines={1}>
@@ -60,8 +63,8 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
             {text}
           </Text>
           <View style={styles.insertHint}>
-            <CornerDownLeft size={iconToken.s14} color={color.deep} />
-            <Text style={styles.insertHintText}>Tap to insert · editable</Text>
+            <CornerDownLeft size={iconToken.s16} strokeWidth={2.4} color={brand.ink} />
+            <Text style={styles.insertHintText}>Tap to insert, then edit</Text>
           </View>
         </View>
       </Pressable>
@@ -72,10 +75,10 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
           style={styles.dismiss}
           accessibilityRole="button"
           accessibilityLabel="Dismiss AI suggestion"
-          hitSlop={8}
+          hitSlop={4}
           testID={`ia-ai-dismiss-${suggestion.id}`}
         >
-          <X size={iconToken.s16} color={color.faint} />
+          <X size={iconToken.s20} strokeWidth={2.3} color={brand.ink} />
         </Pressable>
       ) : null}
     </View>
@@ -85,71 +88,16 @@ function AiSuggestionRowBase({ suggestion, onInsert, onDismiss, active, testID }
 export const AiSuggestionRow = React.memo(AiSuggestionRowBase);
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  rowActive: {
-    borderColor: color.deep,
-  },
-  main: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.md,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-  },
-  leading: {
-    width: avatar.s32,
-    height: avatar.s32,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paper,
-  },
-  body: { flex: 1, minWidth: 0 },
-  tagLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginBottom: 2,
-  },
-  aiPill: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 1,
-    borderRadius: radius.pill,
-    backgroundColor: color.deep,
-  },
-  aiPillText: {
-    ...t.stamp,
-    color: color.onInk,
-  },
-  reason: {
-    ...t.stamp,
-    color: color.mute,
-    flexShrink: 1,
-  },
-  text: {
-    ...t.body,
-    color: color.ink,
-  },
-  insertHint: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginTop: space.xs,
-  },
-  insertHintText: {
-    ...t.small,
-    color: color.deep,
-  },
-  dismiss: {
-    paddingVertical: space.sm,
-    paddingHorizontal: space.sm,
-  },
+  row: { flexDirection: 'row', alignItems: 'flex-start', borderRadius: corner.tile, backgroundColor: brand.soft, borderWidth: 2, borderColor: brand.soft },
+  rowActive: { borderColor: brand.ink },
+  main: { flex: 1, padding: space.lg },
+  pressed: { opacity: 0.7 },
+  tagLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
+  aiPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, backgroundColor: brand.ink },
+  aiPillText: { fontSize: 13, lineHeight: 17, fontWeight: '800', color: brand.paper },
+  reason: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary, flexShrink: 1 },
+  text: { fontSize: 17, lineHeight: 24, letterSpacing: -0.3, color: brand.ink },
+  insertHint: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.md },
+  insertHintText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink, flexShrink: 1 },
+  dismiss: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center' },
 });

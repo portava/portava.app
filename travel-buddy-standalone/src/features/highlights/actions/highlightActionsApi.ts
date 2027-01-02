@@ -50,7 +50,7 @@ export async function getHighlightActions(highlightId: string): Promise<Highligh
     }
     const menu = json?.menu;
     if (!menu || !Array.isArray(menu.actions) || typeof menu.highlightId !== 'string') {
-      return { ok: false, kind: 'unavailable', message: 'The server answered in a shape this app does not understand.' };
+      return { ok: false, kind: 'unavailable', message: 'The answer could not be read. Please try again.' };
     }
     return { ok: true, menu: menu as HighlightActionMenu };
   } catch (e) {

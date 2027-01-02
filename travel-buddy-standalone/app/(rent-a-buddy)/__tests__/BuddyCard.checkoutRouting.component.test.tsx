@@ -39,14 +39,16 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   unsaveBuddy: jest.fn().mockResolvedValue({ ok: true }),
 }));
 
+const mockMenu: { props?: any } = {};
+const mockWhy: { props?: any } = {};
 // ── sub-components not under test ─────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/compass/CompassFeedbackMenu', () => ({
-  CompassFeedbackMenu: () => null,
+  CompassFeedbackMenu: (props: any) => { mockMenu.props = props; return null; },
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/compass/CompassWhySheet', () => ({
-  CompassWhySheet: () => null,
+  CompassWhySheet: (props: any) => { mockWhy.props = props; return null; },
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ui', () => ({ Stamp: () => null }));
@@ -139,4 +141,12 @@ describe('BuddyCard — Book button fallback (no onBook prop)', () => {
     );
     expect(wentToRequestBuddy).toBe(false);
   });
+});
+
+it('gives the Why sheet the button to return focus to', async () => {
+  await render(<BuddyCard buddy={BUDDY} recommendationId="rec" />);
+  const opener = { current: null };
+  await act(async () => { mockMenu.props.onWhyPress(opener); });
+  expect(mockWhy.props).toMatchObject({ visible: true, recommendationId: 'rec' });
+  expect(mockWhy.props.returnFocusRef).toBe(opener);
 });

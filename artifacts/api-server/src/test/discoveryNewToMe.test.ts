@@ -218,7 +218,7 @@ function startServer(): Promise<{ server: Server; url: string }> {
   });
 }
 
-const KEY = "miami:for_you:10"; // cacheKey(dest.toLowerCase().trim(), category, radiusKm)
+const KEY = "miami:for_you:10:at(25.77,-80.19)"; // cacheKey(dest.toLowerCase().trim(), category, radiusKm)
 function cand(dpId: string): DiscoveryPlace {
   return {
     id: `db/${dpId}`, name: dpId, category: "for_you", type: "traveler_pick",

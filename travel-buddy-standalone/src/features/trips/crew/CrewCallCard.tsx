@@ -5,50 +5,26 @@
  * member-only group endpoint, refreshed by realtime group events plus a
  * gentle poll. Renders nothing for non-members (server denies the fetch).
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React from 'react';
+import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
+import { useVoiceRoomPresence } from '../../../hooks/useVoiceRoomPresence.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Phone } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { getCrewCall, type CallSessionDto } from '../../../services/calls.ts';
+import { brand } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import { useCallActions, useCallState } from '../../../context/CallContext.tsx';
-import { telegraphRealtime, type TelegraphEvent } from '../../../services/telegraphRealtimeService.ts';
 
-const POLL_MS = 30_000;
 
 export function CrewCallCard({ tripId }: { tripId: string }) {
+  const key = usePrivateSurfaceKey();
+  return <CrewPresence key={JSON.stringify([key, tripId])} tripId={tripId} />;
+}
+
+function CrewPresence({ tripId }: { tripId: string }) {
   const actions = useCallActions();
   const callState = useCallState();
-  const [loaded, setLoaded] = useState(false);
-  const [allowed, setAllowed] = useState(true);
-  const [live, setLive] = useState<{ session: CallSessionDto | null; count: number }>({ session: null, count: 0 });
-  const [busy, setBusy] = useState(false);
-  const mounted = useRef(true);
-
-  const refresh = useCallback(async () => {
-    const res = await getCrewCall(tripId);
-    if (!mounted.current) return;
-    if (!res.ok) {
-      if (res.error === 'not_crew_member') setAllowed(false);
-      setLoaded(true);
-      return;
-    }
-    setLive({ session: res.data?.session ?? null, count: res.data?.participantCount ?? 0 });
-    setLoaded(true);
-  }, [tripId]);
-
-  useEffect(() => {
-    mounted.current = true;
-    void refresh();
-    const iv = setInterval(() => { void refresh(); }, POLL_MS);
-    const unsub = telegraphRealtime.subscribe((evt: TelegraphEvent) => {
-      if (evt.type !== 'call.group_started' && evt.type !== 'call.group_ended') return;
-      const session = (evt.payload as { session?: CallSessionDto } | null)?.session;
-      if (session?.contextType === 'trip_crew' && session.contextId === tripId) void refresh();
-    });
-    return () => { mounted.current = false; clearInterval(iv); unsub(); };
-  }, [refresh, tripId]);
-
-  if (!allowed || !loaded) return null;
+  const { visible, live, busy, failed, join } = useVoiceRoomPresence('trip_crew', tripId);
+  if (!visible) return null;
 
   const inThisCall =
     callState.session?.callType === 'group_voice' &&
@@ -59,37 +35,34 @@ export function CrewCallCard({ tripId }: { tripId: string }) {
   const label = inThisCall
     ? "You're in this Crew Call"
     : isLive
-      ? `Join Crew Call · ${Math.max(live.count, 1)} ${Math.max(live.count, 1) === 1 ? 'person' : 'people'}`
+      ? `Join Crew Call · ${live.count} ${live.count === 1 ? 'person' : 'people'}`
       : 'Start Crew Call';
 
-  const onPress = async () => {
+  const disabled = busy || (!!callState.session && !inThisCall);
+  const onPress = () => {
     if (inThisCall) { actions.setMinimized(false); return; }
-    if (callState.session) return; // already in another call
-    setBusy(true);
-    try {
-      await actions.startCrewCall({ tripId });
-      await refresh();
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
+    if (disabled) return;
+    return join(() => actions.startCrewCall({ tripId }));
   };
 
   return (
     <View style={s.card}>
       <Pressable
-        style={[s.btn, isLive && !inThisCall && s.btnLive]}
+        style={({ pressed }) => [s.btn, isLive && !inThisCall && s.btnLive, disabled && !busy && { opacity: 0.5 }, pressed && s.pressed]}
         onPress={() => { void onPress(); }}
-        disabled={busy}
+        disabled={disabled}
+        accessibilityState={{ busy, disabled }}
         accessibilityRole="button"
         accessibilityLabel={label}
       >
         {busy ? (
-          <ActivityIndicator size="small" color="#fff" />
+          <ActivityIndicator size="small" color={isLive && !inThisCall ? brand.ink : brand.paper} />
         ) : (
-          <Phone size={17} color="#fff" />
+          <Phone size={22} strokeWidth={2.2} color={isLive && !inThisCall ? brand.ink : brand.paper} />
         )}
-        <Text style={s.btnText}>{label}</Text>
+        <Text style={[s.btnText, isLive && !inThisCall && s.btnLiveText]}>{label}</Text>
       </Pressable>
+      {failed && <Text accessibilityRole="alert" style={s.hint}>Could not join. Try again.</Text>}
       {isLive && !inThisCall ? (
         <Text style={s.hint}>A voice room is live for your crew.</Text>
       ) : null}
@@ -98,16 +71,11 @@ export function CrewCallCard({ tripId }: { tripId: string }) {
 }
 
 const s = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised, borderRadius: radius.lg,
-    padding: space.md, marginBottom: space.md, ...shadow.card,
-  },
-  btn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 8, backgroundColor: color.deep, borderRadius: radius.md,
-    paddingVertical: 12,
-  },
-  btnLive: { backgroundColor: color.success },
-  btnText: { ...t.bodyStrong, color: '#fff' },
-  hint: { ...t.small, color: color.mute, textAlign: 'center', marginTop: space.xs },
+  card: { marginTop: 4 },
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, minHeight: 58, borderRadius: 29, paddingHorizontal: 22, paddingVertical: 14, backgroundColor: brand.ink },
+  btnLive: { backgroundColor: brand.orange },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  btnText: { ...tripCard.title, color: brand.paper, flexShrink: 1, textAlign: 'center' },
+  btnLiveText: { color: brand.ink },
+  hint: { ...tripCard.body, marginTop: 10 },
 });

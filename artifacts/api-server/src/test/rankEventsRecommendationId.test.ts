@@ -232,7 +232,10 @@ describe("DV-46 — an outcome upgrade carries the exposure's recommendation_id"
       rankEventsRows: [impressionRow({ features: { recommendationId: MINTED_ID } })],
     }) as any, true);
 
-    const r = await postOutcome(url, { item_id: ITEM_ID, surface: "discovery", outcome: "save" });
+    const refused = await postOutcome(url, { item_id: ITEM_ID, surface: "discovery", outcome: "save" });
+    assert.equal(refused.status, 409);
+    assert.equal(captures.filter((c) => c.op === "update").length, 0);
+    const r = await postOutcome(url, { item_id: ITEM_ID, surface: "discovery", outcome: "tap" });
     assert.equal(r.status, 200, await r.text());
 
     const upd = captures.find((c) => c.op === "update")!;

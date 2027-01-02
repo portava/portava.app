@@ -49,12 +49,11 @@ function sharer(expiresAt: string): RawMemberLocation {
 }
 
 describe("TR110/TR160 — the live-share grant's own expiry is enforced by the guard", () => {
-  it("POSITIVE CONTROL: an unexpired grant still releases exact coordinates", () => {
-    // Without this, a bug that withholds coordinates unconditionally would make
-    // the real assertion below pass for the wrong reason.
+  it("POSITIVE CONTROL: an unexpired grant still shares its area", () => {
     const card = buildCrewCard(sharer(new Date(NOW + 900_000).toISOString()), NOW);
     assert.equal(card.liveShareActive, true);
-    assert.deepEqual(card.exactCoords, { lat: 10.3157, lng: 123.8854 });
+    assert.equal(card.areaLabel, "IT Park, Cebu City");
+    assert.equal(card.exactCoords, null);
     assert.equal(card.statusLabel, "live_sharing_active");
   });
 
@@ -72,7 +71,8 @@ describe("TR110/TR160 — the live-share grant's own expiry is enforced by the g
     // what makes the check real rather than a constant: a test that only ever
     // passed Date.now() could not tell the two apart.
     const expiresAt = new Date(NOW + 300_000).toISOString();
-    assert.deepEqual(buildCrewCard(sharer(expiresAt), NOW).exactCoords, { lat: 10.3157, lng: 123.8854 });
+    assert.equal(buildCrewCard(sharer(expiresAt), NOW).liveShareActive, true);
+    assert.equal(buildCrewCard(sharer(expiresAt), NOW + 600_000).liveShareActive, false);
     assert.equal(buildCrewCard(sharer(expiresAt), NOW + 600_000).exactCoords ?? null, null);
   });
 

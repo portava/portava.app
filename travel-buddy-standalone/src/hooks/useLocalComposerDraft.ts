@@ -5,7 +5,7 @@ import { composerDraftKey, readComposerDraft, writeComposerDraft, deleteComposer
 /** Account/composer-keyed local recovery. One-shot saves; no network or polling.
  * Callers remount on account/composer changes, and keep this data out of telemetry.
  */
-export function useLocalComposerDraft<T>({ accountId, composer, initial, validate, nonempty, active = true, onLeave }: {
+export function useLocalComposerDraft<T>({ accountId, composer, initial, validate, nonempty, active = true, onLeave, restore }: {
     accountId: string | null | undefined;
     composer: string;
     initial: T;
@@ -13,6 +13,8 @@ export function useLocalComposerDraft<T>({ accountId, composer, initial, validat
     nonempty: (value: T) => boolean;
     active?: boolean;
     onLeave?: () => void;
+    /** What a saved draft becomes when it comes back, for one that an older app wrote. */
+    restore?: (saved: T) => T;
 }) {
     const key = accountId ? composerDraftKey(accountId, composer) : null;
     const [value, setState] = useState(initial);
@@ -21,8 +23,8 @@ export function useLocalComposerDraft<T>({ accountId, composer, initial, validat
     const current = useRef(value), dirty = useRef(false), loaded = useRef(false), live = useRef(true);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const left = useRef(false);
-    const latest = useRef({ nonempty, onLeave });
-    useLayoutEffect(() => { latest.current = { nonempty, onLeave }; }, [nonempty, onLeave]);
+    const latest = useRef({ nonempty, onLeave, restore });
+    useLayoutEffect(() => { latest.current = { nonempty, onLeave, restore }; }, [nonempty, onLeave, restore]);
     const stopTimer = useCallback(() => { if (timer.current)
         clearTimeout(timer.current); timer.current = null; }, []);
     const persist = useCallback(async () => {
@@ -65,8 +67,8 @@ export function useLocalComposerDraft<T>({ accountId, composer, initial, validat
                 return;
             loaded.current = true;
             if (!dirty.current && saved !== null) {
-                current.current = saved;
-                setState(saved);
+                current.current = latest.current.restore?.(saved) ?? saved;
+                setState(current.current);
             }
             if (saved === null && latest.current.nonempty(current.current))
                 dirty.current = true;

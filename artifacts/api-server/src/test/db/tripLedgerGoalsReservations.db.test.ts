@@ -42,8 +42,8 @@ describe("2781 decisions, 2783 goal scope / permissions_version, 2784 reservatio
     const id = randomUUID();
     svc(`INSERT INTO public.trip_decisions (decision_id, trip_id, decision_type, engine_versions_json, inputs_json, sources, assumptions, constraints, result_json, confidence, source_trip_version, calculated_at)
          VALUES ('${id}', '${tripId}', 'trip_health', '{"TripHealth":"2026-09-12.1"}', '{"commitments": 2, "tripVersion": 3}', ARRAY['trips','trip_commitments'], ARRAY['clock is UTC'], ARRAY['no routed provider'], '{"health":"AT_RISK"}', 'MEDIUM', 3, now());`);
-    const row = rows<{ decision_type: string; confidence: string; retain_days: number }>(`SELECT decision_type, confidence, extract(day from retain_until - recorded_at)::int AS retain_days FROM public.trip_decisions WHERE decision_id = '${id}'`)[0]!;
-    assert.deepEqual(row, { decision_type: "trip_health", confidence: "MEDIUM", retain_days: 90 });
+    const row = rows<{ decision_type: string; confidence: string; exact_retention: boolean }>(`SELECT decision_type, confidence, retain_until = recorded_at + interval '90 days' AS exact_retention FROM public.trip_decisions WHERE decision_id = '${id}'`)[0]!;
+    assert.deepEqual(row, { decision_type: "trip_health", confidence: "MEDIUM", exact_retention: true });
     let threw = "";
     try { svc(`INSERT INTO public.trip_decisions (decision_id, trip_id, decision_type, inputs_json, calculated_at) VALUES ('${randomUUID()}', '${tripId}', 'today_projection', '{"lat": 48.2}', now());`); } catch (e) { threw = String((e as Error).message); }
     assert.match(threw, /trip_decisions_inputs_minimised/, "a coordinate in the inputs was accepted");
@@ -129,3 +129,7 @@ describe("2781 decisions, 2783 goal scope / permissions_version, 2784 reservatio
     assert.equal(missing.reason, "TRIP_BOOKING_NOT_FOUND");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trip_decisions", "trip_goals", "trip_reservation_events");

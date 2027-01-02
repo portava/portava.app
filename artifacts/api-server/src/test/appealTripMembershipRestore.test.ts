@@ -895,3 +895,17 @@ describe("crew full: the appeal is upheld, the restore stays pending, and an ope
     assert.deepEqual(s.writes, []);
   });
 });
+
+describe("resolveAppeal trip_membership — a place that ended after a return", () => {
+  it("D18-2: a row that ended is not a place: deferred with words for the appellant, before the command and in the race", async () => {
+    const left = { trip_id: TRIP, user_id: APPELLANT, role: "member", status: "left" };
+    const s = spec({ members: [left] }), r = await resolveAppeal(makeClient(s), { ...APPEAL_ROW });
+    assert.ok(isDeferred(r));
+    assert.match(String(r.appellantMessage), /The organizer can invite you again/);
+    assert.deepEqual([s.writes, s.commands.length], [[], 0]);
+    const late = spec(); late.forceReject = { reason: "TRIP_PARTICIPANT_ALREADY_EXISTS", extra: { current_role: "member" } };
+    const client = makeClient(late), rpc = client.rpc;
+    client.rpc = (...a: any[]) => { late.tables.trip_members.push(left); return rpc.apply(client, a); };
+    assert.ok(isDeferred(await resolveAppeal(client, { ...APPEAL_ROW })));
+  });
+});

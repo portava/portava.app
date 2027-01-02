@@ -13,7 +13,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent, act, waitFor, configure } from '@testing-library/react-native';
+import { render, screen, fireEvent, act, configure } from '@testing-library/react-native';
 
 // Full-suite parallel runs can starve async updates past the default 1 s
 // async-util timeout; give these tests generous headroom.
@@ -60,7 +60,6 @@ function makeEvent(overrides: Partial<CityEvent> & { startAt: string }): CityEve
     title: 'Test Event',
     city: 'Cebu City',
     category: 'nightlife',
-    startAt: overrides.startAt,
     attendeeCount: undefined,
     capacity: undefined,
     host: undefined,
@@ -161,16 +160,13 @@ describe('PulseLiveCarousel', () => {
     await render(<PulseLiveCarousel events={[ev]} now={NOW} />);
 
     const card = screen.getByRole('button', { name: /Tap Me Event/i });
-    fireEvent.press(card);
+    await fireEvent.press(card);
 
     expect(router.push).toHaveBeenCalledWith('/event/evt-tap');
   });
 
   it('tapping a dot switches to the corresponding event', async () => {
-    // Uses real timers — fake-timer + advanceTimersByTime in a React 19 async
-    // test fires setActiveIndex inside a timer callback without an act() scope,
-    // which React 19 wraps in an internal async act that poisons subsequent
-    // renders in the file.  Real timers + waitFor avoids that entirely.
+    jest.useFakeTimers();
     const ev1 = ongoingEvent({ id: 'evt-a', title: 'Event Alpha' });
     const ev2 = ongoingEvent({ id: 'evt-b', title: 'Event Beta' });
     const ev3 = ongoingEvent({ id: 'evt-c', title: 'Event Gamma' });
@@ -181,12 +177,9 @@ describe('PulseLiveCarousel', () => {
 
     // Tap the third dot — switchTo() fires setTimeout(setActiveIndex, 150ms)
     const dot3 = screen.getByRole('button', { name: 'Go to event 3' });
-    fireEvent.press(dot3);
-
-    // Poll until the 150ms crossfade delay fires and the re-render propagates.
-    await waitFor(() => expect(screen.getByText('Event Gamma')).toBeTruthy(), {
-      timeout: 3000,
-    });
+    await fireEvent.press(dot3);
+    await act(async () => { await jest.advanceTimersByTimeAsync(150); });
+    expect(screen.getByText('Event Gamma')).toBeTruthy();
   });
 
   it('renders the fallback — not a crash — when every event has a malformed date', async () => {
@@ -223,8 +216,8 @@ describe('PulseLiveCarousel', () => {
 
     const { unmount } = await render(<PulseLiveCarousel events={[ev1, ev2]} now={NOW} />);
 
-    // Interval is running — advance past one cycle without error
-    jest.advanceTimersByTime(4000);
+    await act(async () => { await jest.advanceTimersByTimeAsync(4000); });
+    expect(screen.getByText('Event Beta')).toBeTruthy();
 
     // Unmount simulates the screen losing focus (useFocusEffect cleanup fires)
      // Wrapped in act() so React flushes the cleanup effects (interval clear)

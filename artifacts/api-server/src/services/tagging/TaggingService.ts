@@ -21,7 +21,7 @@ import {
   MAX_TAGS_PER_HOUR,
   checkHourlyTagLimit,
 } from './tagPolicy.js';
-import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js';
+import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js'; import { retainedAccessOf } from '../../lib/tripRetainedRecordGuard.js';
 
 // ─── Regex ────────────────────────────────────────────────────────────────────
 
@@ -65,7 +65,7 @@ export interface TaggingContext {
   content: string;
   city?: string | null;
   country?: string | null;
-  logger?: Logger;
+  logger?: Logger; /** A retry of an interrupted write: users this source already tags are returned too, so the caller can finish telling them. */ resume?: boolean;
 }
 
 /**
@@ -82,9 +82,9 @@ export async function processTagging(ctx: TaggingContext): Promise<string[]> {
 
     const [tagIds] = await Promise.all([
       mentionHandles.length > 0
-        ? processMentions(db, authorId, sourceType, sourceId, mentionHandles, logger)
+        ? processMentions(db, authorId, sourceType, sourceId, mentionHandles, logger, ctx.resume === true)
         : Promise.resolve<string[]>([]),
-      hashtagSlugs.length > 0
+      hashtagSlugs.length > 0 && await everybodyReads(db, authorId, sourceType, sourceId, logger)
         ? processHashtags(db, authorId, sourceType, sourceId, hashtagSlugs, city ?? null, country ?? null, logger)
         : Promise.resolve(),
     ]);
@@ -128,7 +128,7 @@ async function filterByContentVisibility(
         .eq('id', sourceId)
         .maybeSingle();
       if (!comment) return []; // Comment not found — suppress all
-      postId = (comment as any).post_id;
+      postId = (comment as any).post_id; const open = await Promise.all(taggedIds.map((id) => decidePostLikersAccess(db, id, postId))); return taggedIds.filter((_, i) => typeof open[i] === 'boolean'); // who may open the post they are named under: the choice, blocks and account of its author count, not those of whoever wrote the comment
     }
 
     const { data: post } = await db
@@ -151,15 +151,15 @@ async function filterByContentVisibility(
     if (visibility === 'private') return []; // Only author can see — no notifications
 
     if (visibility === 'trip_only') {
-      // Only trip members can see — check membership via posts.trip_id
+      // Only the trip's current people can see it: a restored record of an ended trip is told nothing
       const tripId = (post as any).trip_id ?? null;
       if (!tripId) return []; // No trip association — suppress
       const { data: memberRows } = await db
         .from('trip_members')
-        .select('user_id')
-        .eq('trip_id', tripId)
+        .select('user_id, permissions')
+        .eq('trip_id', tripId).eq('status', 'accepted').neq('role', 'invited')
         .in('user_id', taggedIds);
-      const memberSet = new Set((memberRows ?? []).map((r: any) => r.user_id as string));
+      const memberSet = new Set((memberRows ?? []).filter((r) => retainedAccessOf(r) !== 'retained_record_only').map((r: any) => r.user_id as string));
       return taggedIds.filter(id => memberSet.has(id));
     }
 
@@ -215,7 +215,7 @@ async function processMentions(
   sourceType: 'post' | 'comment' | 'message',
   sourceId: string,
   handles: string[],
-  logger?: Logger,
+  logger?: Logger, resume = false,
 ): Promise<string[]> {
   const capped = handles.slice(0, MAX_MENTIONS);
 
@@ -230,10 +230,10 @@ async function processMentions(
         .eq('id', sourceId)
         .maybeSingle();
       if (msgRow) {
-        const { data: memberRows } = await db
+        const { data: memberRows } = await withoutBlockedSeats(db, { threadId: (msgRow as any).thread_id }, db
           .from('message_thread_members')
           .select('user_id')
-          .eq('thread_id', (msgRow as any).thread_id);
+          .eq('thread_id', (msgRow as any).thread_id));
         allowedUserIds = new Set((memberRows ?? []).map((r: any) => r.user_id as string));
       }
     } catch {
@@ -358,25 +358,20 @@ async function processMentions(
     // skip — callers should not dispatch a second notification for re-processing.
     const { data: existing, error: dedupErr } = await db
       .from('tags')
-      .select('id')
+      .select(resume ? 'id, suppressed' : 'id')
       .eq('source_type', sourceType)
       .eq('source_id', sourceId)
       .eq('tagged_user_id', profile.id)
       .maybeSingle();
 
-    // The upsert below is ignoreDuplicates, so a failed read cannot write a
-    // second tags row — but it CAN push the profile onto `taggedIds`, and
-    // taggedIds is what the caller dispatches mention notifications from. So an
-    // unreadable tags table re-notifies everyone mentioned in a post every time
-    // that post is re-processed (an edit, a retry), which is exactly the
-    // "at-most-once notification guaranteed" promise on the line below. Skip
-    // this profile — the same `continue` the upsert failure below takes.
+    // An unsuccessful lookup cannot establish a new mention. The unique
+    // index still decides which concurrent writer may return a recipient.
     if (dedupErr) {
       logger?.warn({ err: dedupErr, handle: profile.handle }, 'tag dedup lookup failed — skipping mention');
       continue;
     }
 
-    if (existing) continue; // Already tagged — at-most-once notification guaranteed
+    if (existing && resume && (existing as any).suppressed !== true) taggedIds.push(profile.id); if (existing) continue; // Already tagged — at-most-once notification guaranteed (on resume the caller checks the ledger; a removed tag stays removed)
 
     // approval_required: write status='pending', matching POST /api/tags.
     //
@@ -390,13 +385,13 @@ async function processMentions(
 
     const { error: insErr } = await db
       .from('tags')
-      .upsert(
-        { source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status },
-        { onConflict: 'source_type,source_id,tagged_user_id', ignoreDuplicates: true },
-      );
+      .insert({ source_type: sourceType, source_id: sourceId, tagger_id: authorId, tagged_user_id: profile.id, status });
 
+    // Two callers may both observe an empty lookup. An ignored upsert
+    // reports success to both. A plain insert lets tags_dedup_idx report
+    // the losing write, so only the writer that created the row notifies.
     if (insErr) {
-      logger?.warn({ err: insErr, handle: profile.handle }, 'tags upsert failed');
+      if (insErr.code !== '23505') logger?.warn({ code: insErr.code }, 'tags insert failed');
       continue;
     }
 
@@ -460,3 +455,32 @@ async function processHashtags(
     }
   }
 }
+
+/**
+ * A hashtag, its use and its town are told to everybody: they are counted, suggested while typing and shown in
+ * "trending near". So only words that everybody may read are recorded: those of a published post for everybody whose
+ * author has an open account, and of a comment on such a post. Never those of a message. A post or an author that
+ * cannot be read is not known to be open, so nothing is recorded.
+ */
+async function everybodyReads(db: SupabaseClient, authorId: string, sourceType: TaggingContext['sourceType'], sourceId: string, logger?: Logger): Promise<boolean> {
+  if (sourceType === 'message') return false;
+  try {
+    let postId: string | null = sourceId;
+    if (sourceType === 'comment') {
+      const { data, error } = await db.from('posts_comments').select('post_id').eq('id', sourceId).maybeSingle();
+      if (error) throw error;
+      postId = (data as { post_id?: string } | null)?.post_id ?? null;
+    }
+    if (!postId) return false;
+    const { data, error } = await db.from('posts').select('author_id, visibility, status, post_status').eq('id', postId).maybeSingle();
+    if (error) throw error;
+    const post = data as { author_id: string; visibility?: string | null; status?: string | null; post_status?: string | null } | null;
+    if (!post || (post.visibility ?? 'public') !== 'public' || (post.status ?? 'active') !== 'active' || !isPostPublished(post)) return false;
+    const people = [...new Set([post.author_id, authorId])].map((author_id) => ({ author_id }));
+    return (await filterCurrentPostAuthors(db, ANYBODY, people, { throwOnUnavailable: true })).length === people.length;
+  } catch (err) {
+    logger?.warn({ err, sourceType, sourceId }, 'hashtags not recorded: who may read the words is not known');
+    return false;
+  }
+}
+import { ANYBODY, filterCurrentPostAuthors } from '../../lib/postAuthorAudience.js'; import { isPostPublished } from '../../lib/postVisibility.js'; import { decidePostLikersAccess } from '../../lib/postLikersGate.js';

@@ -509,7 +509,7 @@ describe("POST /trips/:tripId/geofence — existing-geofence read", () => {
 
 function stampRows(extra: Record<string, any[]> = {}) {
   return {
-    profiles: [{ id: USER, account_status: "active" }],
+    profiles: [{ id: USER, account_status: "active" }, { id: OTHER, account_status: "active", is_private: false, passport_visibility: "public" }], // whose stamp it is: their passport has to be open
     feature_flags: [{ flag: "stamp_admire_enabled", enabled: true }],
     user_stamps: [{ id: STAMP, user_id: OTHER, visibility: "public", is_revoked: false, city: "Lisbon", country: "PT", title_override: null }],
     stamp_admires: [],

@@ -29,6 +29,7 @@ import { describe, it, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  getDiscoveryCategoryCountsBatch,
   getDiscoveryPlaces,
   getCachedDiscoveryPlaces,
   isDiscoveryCacheFresh,
@@ -96,6 +97,15 @@ describe('the vocabulary is Sensing §8\'s eight, in its order and words', () =>
   });
 });
 
+it('sends the centre as coarse as the server uses it, and only the position for Nearest exactly', async () => {
+  await getDiscoveryPlaces('Austin', 'food', { ...BASE_FILTERS }, 1, null, null, null, null, 30.267153, -97.743057, 30.267153, -97.743057);
+  await getDiscoveryCategoryCountsBatch('Austin', 10, 30.267153, -97.743057);
+  const [places, counts] = urls.map((url) => new URL(url).searchParams);
+  assert.deepEqual([places.get('lat'), places.get('lng')], ['30.27', '-97.74']);
+  assert.deepEqual([places.get('userLat'), places.get('userLng')], ['30.267153', '-97.743057']);
+  assert.deepEqual([counts.get('lat'), counts.get('lng')], ['30.27', '-97.74']);
+});
+
 describe('no selection: the request is byte-identical to the one sent before', () => {
   it('field absent', async () => {
     await getDiscoveryPlaces('Lisbon', 'food', { ...BASE_FILTERS });
@@ -161,4 +171,21 @@ describe('the device cache keeps a mode\'s page apart from the no-mode page', ()
     assert.ok(getCachedDiscoveryPlaces('Lisbon', 'food', 10, 1, undefined));
     assert.ok(getCachedDiscoveryPlaces('Lisbon', 'food', 10, 1));
   });
+});
+
+it('requires matching query, coordinates and audience for descriptive cache reuse', async () => {
+  const filters = { ...BASE_FILTERS, sortBy: 'nearest' };
+  body = { places: [{ id: 'node/near', isOpenNow: true, avgRating: 5, reviewCount: 1 }],
+    total: 1, destination: 'Lisbon', cached: false };
+  await getDiscoveryPlaces('Lisbon','food',filters,1,'near_me',null,null,null,38,-9,38.1,-9.1);
+  const options = { sortBy: 'nearest', contextMode: 'near_me' as const, lat: 38, lng: -9, userLat: 38.1, userLng: -9.1 };
+  const get = (o: typeof options) => getCachedDiscoveryPlaces('Lisbon','food',10,1,null,o);
+  assert.equal(getCachedDiscoveryPlaces('Lisbon','food',10),null);
+  assert.equal(get({ ...options,userLng: 11 }),null);
+  assert.equal(get(options)?.places[0]?.id,'node/near');
+  assert.equal(get(options)?.places[0]?.isOpenNow,null);
+  assert.equal(get(options)?.places[0]?.reviewCount,null);
+  const { invalidateDiscoveryCaches } = await import('../discoveryViewerScope.ts');
+  invalidateDiscoveryCaches();
+  assert.equal(get(options),null);
 });

@@ -31,7 +31,7 @@
  * unreadable read is a refusal, never "no shared experience" (§28.11).
  */
 import { readFlagState } from "../../lib/capability/schemaCapability.js";
-import { blockedAmong, canReadMemory, isBlocked } from "./memoryReadPolicy.js"; import { isTableAbsentError } from "../../lib/tableAbsence.js";
+import { blockedAmong, canReadMemory, isBlocked } from "./memoryReadPolicy.js"; import { isTableAbsentError } from "../../lib/tableAbsence.js"; import { nameVisibilitySet } from "../../lib/publicIdentity.js";
 
 export const MEMORY_SHARED_EXPERIENCES_FLAG = "memory_shared_experiences_enabled";
 export const SHARED_EXPERIENCES_TABLE = "memory_shared_experiences";
@@ -63,13 +63,13 @@ async function rpcOutcome(sc: any, fn: string, args: Record<string, unknown>): P
 
 export interface PersonCard { userId: string; name: string | null; handle: string | null; avatarUrl: string | null }
 
-async function readPeople(sc: any, ids: readonly string[]): Promise<SharedResult<Map<string, PersonCard>>> {
+async function readPeople(sc: any, ids: readonly string[], viewerId: string): Promise<SharedResult<Map<string, PersonCard>>> {
   const out = new Map<string, PersonCard>();
   if (ids.length === 0) return { ok: true, value: out };
   const { data, error } = await sc.from("profiles").select("id, name, handle, avatar_url").in("id", [...ids]);
-  if (error || !Array.isArray(data)) return fail("unavailable", `profiles: ${error?.message ?? "no row array"}`);
+  if (error || !Array.isArray(data)) return fail("unavailable", `profiles: ${error?.message ?? "no row array"}`); const named = await nameVisibilitySet(sc, ids);
   for (const p of data as any[]) {
-    if (typeof p?.id === "string") out.set(p.id, { userId: p.id, name: p.name ?? null, handle: p.handle ?? null, avatarUrl: p.avatar_url ?? null });
+    if (typeof p?.id === "string") out.set(p.id, { userId: p.id, name: p.id === viewerId || named.has(p.id) ? p.name ?? null : null, handle: p.handle ?? null, avatarUrl: p.avatar_url ?? null });
   }
   return { ok: true, value: out };
 }
@@ -146,7 +146,7 @@ export async function respondToInvitation(
   if (outcome === "accepted" || outcome === "declined") {
     return { ok: true, value: { outcome, experienceId: typeof r.value.experience_id === "string" ? r.value.experience_id : null } };
   }
-  if (outcome === "disabled") return fail("disabled", "the database refused: flag off");
+  const before = outcome === "not_found" ? await answeredBefore(sc, input) : null; if (before) return { ok: true, value: before }; if (outcome === "disabled") return fail("disabled", "the database refused: flag off");
   if (outcome === "memory_not_linkable") return fail("conflict", "that Memory cannot be linked: it is not yours, not live, or already linked");
   if (outcome === "not_invitable") return fail("not_found", "the invitation no longer stands");
   if (outcome === "host_memory_gone") return fail("not_found", "the Memory you were invited to is gone");
@@ -163,7 +163,7 @@ export async function leaveSharedExperience(
   // must never trap a person in it. The SQL admits only this user's accepted row.
   const r = await rpcOutcome(sc, "memory_shared_experience_leave", { p_experience_id: input.experienceId, p_user_id: input.userId });
   if (!r.ok) return r;
-  if (r.value.outcome === "left") return { ok: true, value: { left: true } };
+  if (r.value.outcome === "left" || await leftBefore(sc, input)) return { ok: true, value: { left: true } };
   return fail("not_found", "you are not a participant of that shared experience");
 }
 
@@ -255,20 +255,20 @@ export async function readSharedExperienceForMemory(
     if (lm.error || !Array.isArray(lm.data)) return fail("unavailable", `memories: ${lm.error?.message ?? "no row array"}`);
     for (const m of lm.data as any[]) linkedRows.set(String(m.id), m);
   }
-  const readable = async (row: any): Promise<boolean> => (row ? canReadMemory(sc, row, input.viewerId, "single") : false);
+  const owners = await askOwners(sc, input.viewerId, [hostId, ...[...linkedRows.values()].map((m) => String(m.owner_id))], undefined, "shared experience"); const readable = async (row: any): Promise<boolean> => (row ? canReadMemory(sc, row, input.viewerId, "single", undefined, undefined, owners) : false);
 
-  const pendingIds = viewerIsHost ? (invs.data as any[]).filter((i) => i.status === "pending").map((i) => String(i.invitee_id)) : [];
+  let pendingIds = viewerIsHost ? (invs.data as any[]).filter((i) => i.status === "pending").map((i) => String(i.invitee_id)) : [];
   let invitableIds: string[] = [];
   if (viewerIsHost) {
     const tags = await sc.from("memory_tags").select("tagged_user_id, status").eq("memory_id", hostMemoryId).eq("status", "approved");
-    if (tags.error || !Array.isArray(tags.data)) return fail("unavailable", `memory_tags: ${tags.error?.message ?? "no row array"}`);
+    if (tags.error || !Array.isArray(tags.data)) return fail("unavailable", `memory_tags: ${tags.error?.message ?? "no row array"}`); pendingIds = pendingIds.filter((id) => (tags.data as any[]).some((t) => t.tagged_user_id === id)); // an invitation ends with the name in the Memory
     const asked = new Set((invs.data as any[]).map((i) => String(i.invitee_id)));
     invitableIds = (tags.data as any[]).map((t) => String(t.tagged_user_id)).filter((id) => id !== hostId && !asked.has(id));
   }
   const extraBlocks = viewerIsHost ? await blockedAmong(sc, input.viewerId, [...pendingIds, ...invitableIds]) : { ok: true as const, blocked: new Set<string>() };
   const notBlocked = (id: string) => extraBlocks.ok && !extraBlocks.blocked.has(id);
 
-  const people = await readPeople(sc, [...new Set([...visibleIds, ...pendingIds.filter(notBlocked), ...invitableIds.filter(notBlocked)])]);
+  const people = await readPeople(sc, [...new Set([...visibleIds, ...pendingIds.filter(notBlocked), ...invitableIds.filter(notBlocked)])], input.viewerId);
   if (!people.ok) return people;
   const card = (id: string): PersonCard => people.value.get(id) ?? { userId: id, name: null, handle: null, avatarUrl: null };
 
@@ -316,17 +316,17 @@ export async function listMyInvitations(sc: any, viewerId: string): Promise<Shar
   if (rows.length === 0) return { ok: true, value: [] };
   const blocks = await blockedAmong(sc, viewerId, rows.map((r) => String(r.host_id)));
   if (!blocks.ok) return fail("unavailable", "blocks could not be read");
-  const kept = rows.filter((r) => !blocks.blocked.has(String(r.host_id)));
+  const named = await stillNamedIn(sc, viewerId, rows.map((r) => String(r.host_memory_id))); if (!named.ok) return named; const kept = rows.filter((r) => !blocks.blocked.has(String(r.host_id)) && named.value.has(String(r.host_memory_id)));
   const mems = await sc.from("memories").select(MEMORY_READ_COLUMNS).in("id", kept.map((r) => String(r.host_memory_id)));
   if (mems.error || !Array.isArray(mems.data)) return fail("unavailable", `memories: ${mems.error?.message ?? "no row array"}`);
   const byId = new Map((mems.data as any[]).map((m) => [String(m.id), m]));
-  const people = await readPeople(sc, [...new Set(kept.map((r) => String(r.host_id)))]);
+  const people = await readPeople(sc, [...new Set(kept.map((r) => String(r.host_id)))], viewerId);
   if (!people.ok) return people;
-  const out: InvitationView[] = [];
+  const out: InvitationView[] = []; const owners = await askOwners(sc, viewerId, (mems.data as any[]).map((m) => String(m.owner_id)), undefined, "shared experience invitations");
   for (const r of kept) {
     const m = byId.get(String(r.host_memory_id));
     if (!m || m.state === "deleted" || m.state === "removed") continue;
-    const canSee = await canReadMemory(sc, m, viewerId, "single");
+    const canSee = await canReadMemory(sc, m, viewerId, "single", undefined, undefined, owners);
     out.push({
       invitationId: String(r.id),
       host: people.value.get(String(r.host_id)) ?? { userId: String(r.host_id), name: null, handle: null, avatarUrl: null },
@@ -393,4 +393,29 @@ export async function listMyExits(sc: any, viewerId: string): Promise<SharedResu
   for (const r of [...(hostedExp.data as any[]), ...(hostedInv.data as any[])]) if (typeof r.host_memory_id === "string") hosted.add(r.host_memory_id);
   out.hosting = [...hosted].map((hostMemoryId) => ({ hostMemoryId }));
   return { ok: true, value: out };
+}
+
+import { askOwners } from "../../lib/contentOwnerAccounts.js";
+
+/** The invitation was answered before, and with the same word: the same tap again, or a repeat after a lost reply. */
+async function answeredBefore(sc: any, input: { invitationId: string; inviteeId: string; accept: boolean }): Promise<{ outcome: "accepted" | "declined"; experienceId: string | null } | null> {
+  const outcome = input.accept ? "accepted" : "declined";
+  const { data, error } = await sc.from("memory_shared_experience_invitations").select("status, experience_id").eq("id", input.invitationId).eq("invitee_id", input.inviteeId).maybeSingle();
+  if (error || data?.status !== outcome || (input.accept && typeof data.experience_id !== "string")) return null;
+  return { outcome, experienceId: data.experience_id ?? null };
+}
+
+/** They left this shared experience before. One that nobody is left in is erased, and then nothing says who was in it. */
+async function leftBefore(sc: any, input: { experienceId: string; userId: string }): Promise<boolean> {
+  const exp = await sc.from("memory_shared_experiences").select("host_memory_id").eq("id", input.experienceId).maybeSingle();
+  if (exp.error || !exp.data) return false;
+  const { data, error } = await sc.from("memory_shared_experience_invitations").select("status").eq("host_memory_id", exp.data.host_memory_id).eq("invitee_id", input.userId).maybeSingle();
+  return !error && data?.status === "left";
+}
+
+/** The Memories that name this person. Whoever was taken out of one can no longer say yes, so they are not asked. */
+async function stillNamedIn(sc: any, userId: string, memoryIds: string[]): Promise<SharedResult<Set<string>>> {
+  const { data, error } = await sc.from("memory_tags").select("memory_id").eq("tagged_user_id", userId).eq("status", "approved").in("memory_id", memoryIds);
+  if (error || !Array.isArray(data)) return fail("unavailable", `memory_tags: ${error?.message ?? "no row array"}`);
+  return { ok: true, value: new Set((data as any[]).map((t) => String(t.memory_id))) };
 }

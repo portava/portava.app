@@ -20,40 +20,27 @@
  *       PRIVATE "Free tonight?" prompt.
  *   §31 An expired window is never rendered as the current status.
  *
- * Palette: the light "paper" passport look (mirrors MyWorldScreen). Teal
- * (color.deep) carries availability / social context per §27; color never the
- * only status signal — every selected state also carries text + a check glyph.
+ * A page of the passport (book.tsx). Teal (color.deep) carries availability
+ * per §27: the panel while the traveler is open to plans, and the free blocks
+ * of the week. Color is never the only status signal — every selected state
+ * also carries text, a check glyph or its own spoken state.
  */
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  Switch,
-  ActivityIndicator,
-  StyleSheet,
-} from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  ArrowLeft,
-  CalendarClock,
-  Users,
-  MapPin,
-  Compass,
-  Check,
-  Clock,
-  Sparkles,
-  ShieldCheck,
-} from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
+import { Check, RotateCcw, TriangleAlert } from 'lucide-react-native';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { color } from '../../theme/tokens.ts';
+import { choice } from '../../components/ui/formKit.tsx';
+import { RadioMark, SettingsButton, SettingsSwitch } from '../../components/settings/SettingsUI.tsx';
+import { PassportEmpty } from '../../components/passport/PassportEmpty.tsx';
+import { BOOK_PAD, BookPage, BookSection, BookWaiting } from './book.tsx';
 import {
   useAvailabilityEditor,
   WINDOW_AUDIENCE_LABEL,
   type UseAvailabilityEditorResult,
 } from './useAvailabilityEditor.ts';
-import { trackAvailabilitySet, trackOpenToPlansEnabled } from './passportTelemetry.ts';
+import { trackAvailabilitySet, trackOpenToPlansEnabled } from './passportTelemetry.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import type {
   IntentType,
   GroupPreference,
@@ -129,12 +116,12 @@ function formatClock(iso: string): string {
   return m === 0 ? `${h} ${ampm}` : `${h}:${String(m).padStart(2, '0')} ${ampm}`;
 }
 
-/** "8 PM – 1 AM" for a window's start/end. */
+/** "8 PM to 1 AM" for a window's start/end. */
 function formatWindowRange(startAt: string, endAt: string): string {
   const s = formatClock(startAt);
   const e = formatClock(endAt);
   if (!s || !e) return 'Custom window';
-  return `${s} – ${e}`;
+  return `${s} to ${e}`;
 }
 
 // ── Selectable chip ─────────────────────────────────────────────────────────────
@@ -152,60 +139,24 @@ function Chip({
 }) {
   return (
     <Pressable
-      style={[s.chip, selected && s.chipSelected]}
+      style={({ pressed }) => [choice.chip, selected && choice.on, pressed && choice.pressed]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected }} aria-pressed={selected}
       accessibilityLabel={accessibilityLabel ?? label}
     >
-      {selected ? <Check size={icon.s14} color={color.paper} /> : null}
-      <Text style={[s.chipText, selected && s.chipTextSelected]}>{label}</Text>
+      {selected ? <Check size={16} color={brand.paper} strokeWidth={2.8} /> : null}
+      <Text style={[choice.text, selected && choice.textOn]}>{label}</Text>
     </Pressable>
-  );
-}
-
-// ── Section ─────────────────────────────────────────────────────────────────────
-
-function Section({
-  title,
-  icon: Icon,
-  children,
-}: {
-  title: string;
-  icon?: React.ComponentType<{ size?: number; color?: string }>;
-  children: React.ReactNode;
-}) {
-  return (
-    <View style={s.section}>
-      <View style={s.sectionHeader}>
-        {Icon ? <Icon size={icon.s16} color={color.deep} /> : null}
-        <Text style={s.sectionTitle}>{title}</Text>
-      </View>
-      {children}
-    </View>
   );
 }
 
 // ── State views ──────────────────────────────────────────────────────────────
 
-function LoadingView() {
-  return (
-    <View style={s.center}>
-      <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Loading your availability…</Text>
-    </View>
-  );
-}
-
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <View style={s.center}>
-      <CalendarClock size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load your availability</Text>
-      <Text style={s.centerText}>{message}</Text>
-      <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
-      </Pressable>
+    <View style={s.state}>
+      <PassportEmpty icon={TriangleAlert} title="Couldn't load your availability" body={message} action={{ label: 'Tap to retry', onPress: onRetry, icon: RotateCcw }} />
     </View>
   );
 }
@@ -228,8 +179,6 @@ export interface AvailabilityViewProps {
 }
 
 export function AvailabilityView({ editor }: AvailabilityViewProps) {
-  const insets = useSafeAreaInsets();
-
   const [savedNote, setSavedNote] = useState<string | null>(null);
 
   const {
@@ -258,7 +207,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
     const wasOpenToPlans = currentWindow?.openToPlans === true;
     const res = await save();
     if (!res.ok) {
-      setSavedNote(res.message ?? 'Could not save — try again');
+      setSavedNote(errorCopy(res.message, 'Could not save. Try again.'));
       return;
     }
     // §32 telemetry — the EXPLICIT answer was persisted (§7). Ids/enums/counts
@@ -279,51 +228,36 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
     }
   }
 
-  return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable
-          style={s.backBtn}
-          onPress={() => router.back()}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <ArrowLeft size={icon.s20} color={color.ink} />
-        </Pressable>
-        <View style={s.titleRow}>
-          <CalendarClock size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>
-            My Availability
-          </Text>
-        </View>
-        <View style={s.backBtn} />
-      </View>
+  const ready = !loading && !error;
+  const on = draft.openToPlans;
 
+  return (
+    <BookPage
+      name="My Availability" lead="When are you" accent="free?"
+      // §7 assurance — only what you set here is ever shared.
+      note="Only what you set here is shared. Rumazi never turns a guess into a public status."
+      onBack={() => returnToPreviousScreen('/(tabs)/passport')}
+      foot={ready ? (
+        <>
+          {savedNote ? (
+            <Text style={s.savedNote} accessibilityLiveRegion="polite">
+              {savedNote}
+            </Text>
+          ) : null}
+          {/* Primary CTA — the EXPLICIT answer (§7). */}
+          <SettingsButton tone="main" icon={Check} label="Set Availability" onPress={onSave} disabled={saving} busy={saving} />
+        </>
+      ) : null}
+    >
       {loading ? (
-        <LoadingView />
+        <BookWaiting label="Loading your availability" tall={240} />
       ) : error ? (
         <ErrorView message={error} onRetry={reload} />
       ) : (
-        <ScrollView
-          style={s.scroll}
-          contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxxl }]}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* §7 assurance — only what you set here is ever shared. */}
-          <View style={s.privacyNote}>
-            <ShieldCheck size={icon.s14} color={color.success} />
-            <Text style={s.privacyText}>
-              Only what you set here is shared. Portava never turns a guess into a
-              public status.
-            </Text>
-          </View>
-
+        <>
           {/* §7 inferred prompt — PRIVATE, never a public status. */}
           {inferredPrompt ? (
-            <View style={s.promptCard} accessibilityLabel="Private availability prompt">
-              <Sparkles size={icon.s16} color={color.deep} />
+            <View style={s.prompt} accessibilityLabel="Private availability prompt">
               <Text style={s.promptText}>
                 Free tonight? Set it below to let people plan with you.
               </Text>
@@ -331,52 +265,38 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           ) : null}
 
           {/* ── Open to Plans ──────────────────────────────────────────── */}
-          <Section title="Open to Plans" icon={Compass}>
+          <View style={[s.plans, on && s.plansOn]}>
             <View style={s.toggleRow}>
-              <View style={s.toggleTextWrap}>
-                <Text style={s.toggleLabel}>
-                  {draft.openToPlans ? 'On' : 'Off'}
-                </Text>
-                <Text style={s.toggleHint}>
-                  Do you want social invitations right now?
-                </Text>
+              <View style={s.grow}>
+                <Text accessibilityRole="header" style={[s.plansTitle, on && s.light]}>Open to Plans</Text>
+                <Text style={[s.plansState, on && s.light]}>{on ? 'On' : 'Off'}</Text>
               </View>
-              <Switch
+              <SettingsSwitch
                 value={draft.openToPlans}
                 onValueChange={setOpenToPlans}
-                trackColor={{ true: color.deep, false: color.haze }}
-                thumbColor={color.paper}
-                accessibilityRole="switch"
                 accessibilityLabel="Open to Plans"
               />
             </View>
+            <Text style={[s.plansHint, on && s.lightQuiet]}>
+              Do you want social invitations right now?
+            </Text>
 
             {/* Current one-time window (§8 / TABLE 9). */}
-            <View style={s.windowRow}>
-              <Clock size={icon.s16} color={color.deep} />
-              <Text style={s.windowLabel}>
-                Available Tonight · {formatWindowRange(draft.startAt, draft.endAt)}
+            <View style={s.window}>
+              <Text style={[s.windowName, on && s.light]}>Available Tonight</Text>
+              <Text style={[s.windowTime, on && s.light]}>{formatWindowRange(draft.startAt, draft.endAt)}</Text>
+              <Text style={[s.windowMeta, on && s.lightQuiet]}>
+                {currentWindow ? 'Live now. Expires when this window ends.' : 'Not set yet. Press Set Availability.'}
+              </Text>
+              <Text style={[s.windowMeta, on && s.lightQuiet]} testID="availability-audience">
+                Who sees it: {WINDOW_AUDIENCE_LABEL[draft.visibility] ?? 'Only you'}
               </Text>
             </View>
-            {currentWindow ? (
-              <Text style={s.windowMeta}>
-                Live now — expires when this window ends.
-              </Text>
-            ) : (
-              <Text style={s.windowMeta}>Not set yet — press Set Availability.</Text>
-            )}
-            <Text style={s.windowMeta} testID="availability-audience">
-              Who sees it: {WINDOW_AUDIENCE_LABEL[draft.visibility] ?? 'Only you'}
-            </Text>
-          </Section>
+          </View>
 
           {/* ── Interested In (temporary intent, §8) ──────────────────── */}
-          <Section title="Interested In" icon={Sparkles}>
-            <Text style={s.sectionHint}>
-              Temporary intent for this window — weighted over your long-term
-              interests.
-            </Text>
-            <View style={s.chipWrap}>
+          <BookSection title="Interested In" note="Temporary intent for this window, weighted over your long-term interests.">
+            <View style={choice.row}>
               {INTENT_OPTIONS.map((o) => (
                 <Chip
                   key={o.value}
@@ -386,11 +306,11 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
                 />
               ))}
             </View>
-          </Section>
+          </BookSection>
 
           {/* ── Group Preference (§8 / TABLE 9) ───────────────────────── */}
-          <Section title="Group Preference" icon={Users}>
-            <View style={s.chipWrap}>
+          <BookSection title="Group Preference">
+            <View style={choice.row}>
               {GROUP_OPTIONS.map((o) => (
                 <Chip
                   key={o.value}
@@ -402,11 +322,11 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
                 />
               ))}
             </View>
-          </Section>
+          </BookSection>
 
           {/* ── Travel Distance (maxTravelMinutes, §8 / TABLE 9) ──────── */}
-          <Section title="Travel Distance" icon={MapPin}>
-            <View style={s.chipWrap}>
+          <BookSection title="Travel Distance">
+            <View style={choice.row}>
               {TRAVEL_OPTIONS.map((o) => (
                 <Chip
                   key={String(o.value)}
@@ -416,73 +336,61 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
                 />
               ))}
             </View>
-          </Section>
+          </BookSection>
 
           {/* ── Weekly recurring grid (§6 / TABLE 9) ──────────────────── */}
-          <Section title="Weekly" icon={CalendarClock}>
-            <Text style={s.sectionHint}>
-              Your recurring free time. Tap the blocks you&apos;re usually free.
-            </Text>
-            <View style={s.weekly}>
-              {WEEKDAYS.map((day) => {
-                const active = weeklyDays[day.value] ?? [];
-                return (
-                  <View key={day.value} style={s.weekdayRow}>
-                    <Text style={s.weekdayLabel}>{day.label}</Text>
-                    <View style={s.weekdayBlocks}>
-                      {BLOCKS.map((b) => {
-                        const on = active.includes(b.value);
-                        return (
-                          <Pressable
-                            key={b.value}
-                            style={[s.blockChip, on && s.blockChipOn]}
-                            onPress={() => toggleWeeklyBlock(day.value, b.value)}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: on }}
-                            accessibilityLabel={`${day.label} ${b.label}`}
-                          >
-                            <Text style={[s.blockText, on && s.blockTextOn]}>
-                              {b.label}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
+          <BookSection title="Weekly" note="Your recurring free time. Tap the blocks you're usually free.">
+            {WEEKDAYS.map((day) => {
+              const active = weeklyDays[day.value] ?? [];
+              return (
+                <View key={day.value} style={s.day}>
+                  <Text style={s.dayName}>{day.label}</Text>
+                  <View style={s.blocks}>
+                    {BLOCKS.map((b) => {
+                      const free = active.includes(b.value);
+                      return (
+                        <Pressable
+                          key={b.value}
+                          style={({ pressed }) => [s.block, free && s.blockOn, pressed && choice.pressed]}
+                          onPress={() => toggleWeeklyBlock(day.value, b.value)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: free }} aria-pressed={free}
+                          accessibilityLabel={`${day.label} ${b.label}`}
+                        >
+                          <Text style={[s.blockText, free && s.light]}>
+                            {b.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
-                );
-              })}
-            </View>
-          </Section>
+                </View>
+              );
+            })}
+          </BookSection>
 
           {/* ── Social Availability (TABLE 10) ────────────────────────── */}
-          <Section title="Who can reach out" icon={Users}>
-            <Text style={s.sectionHint}>
-              Available doesn&apos;t mean open to strangers.
-            </Text>
-            <View style={s.socialList}>
-              {SOCIAL_OPTIONS.map((o) => {
-                const on = draft.socialAvailability === o.value;
-                return (
-                  <Pressable
-                    key={o.value}
-                    style={[s.socialRow, on && s.socialRowOn]}
-                    onPress={() => setSocialAvailability(o.value)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: on }}
-                    accessibilityLabel={o.label}
-                  >
-                    <View style={s.socialTextWrap}>
-                      <Text style={[s.socialLabel, on && s.socialLabelOn]}>
-                        {o.label}
-                      </Text>
-                      <Text style={s.socialDesc}>{o.desc}</Text>
-                    </View>
-                    {on ? <Check size={icon.s18} color={color.deep} /> : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </Section>
+          <BookSection title="Who can reach out" note="Available doesn't mean open to strangers.">
+            {SOCIAL_OPTIONS.map((o) => {
+              const chosen = draft.socialAvailability === o.value;
+              return (
+                <Pressable
+                  key={o.value}
+                  style={({ pressed }) => [s.level, pressed && choice.pressed]}
+                  onPress={() => setSocialAvailability(o.value)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: chosen }} aria-checked={chosen}
+                  accessibilityLabel={o.label} accessibilityHint={o.desc}
+                >
+                  <View style={s.grow}>
+                    <Text style={s.levelName}>{o.label}</Text>
+                    <Text style={s.levelWords}>{o.desc}</Text>
+                  </View>
+                  <RadioMark on={chosen} />
+                </Pressable>
+              );
+            })}
+          </BookSection>
 
           {/* Rollout note when the §8 window feature is flag-off server-side. */}
           {!windowsEnabled ? (
@@ -491,345 +399,45 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
               saves now.
             </Text>
           ) : null}
-
-          {savedNote ? (
-            <Text style={s.savedNote} accessibilityLiveRegion="polite">
-              {savedNote}
-            </Text>
-          ) : null}
-
-          {/* Primary CTA — the EXPLICIT answer (§7). */}
-          <Pressable
-            style={[s.saveBtn, saving && s.saveBtnDisabled]}
-            onPress={onSave}
-            disabled={saving}
-            accessibilityRole="button"
-            accessibilityLabel="Set Availability"
-          >
-            {saving ? (
-              <ActivityIndicator color={color.paper} />
-            ) : (
-              <>
-                <Check size={icon.s16} color={color.paper} />
-                <Text style={s.saveBtnText}>Set Availability</Text>
-              </>
-            )}
-          </Pressable>
-        </ScrollView>
+        </>
       )}
-    </View>
+    </BookPage>
   );
 }
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-  },
-  title: {
-    ...t.title,
-    fontSize: 17,
-    color: color.ink,
-  },
+  state: { paddingTop: 22 },
+  grow: { flex: 1 },
+  light: { color: brand.paper },
+  lightQuiet: { color: '#D8E3E6' },
 
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: space.sm },
+  prompt: { marginHorizontal: 12, marginTop: 18, borderRadius: corner.card, paddingHorizontal: 20, paddingVertical: 16, backgroundColor: brand.tint },
+  promptText: { ...voice.card, color: brand.ink },
 
-  // Privacy / prompt
-  privacyNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(46,125,91,0.08)',
-  },
-  privacyText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-    flexShrink: 1,
-  },
-  promptCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  promptText: {
-    ...t.body,
-    color: color.ink,
-    fontSize: 14,
-    flexShrink: 1,
-  },
+  plans: { marginHorizontal: 12, marginTop: 18, borderRadius: corner.card, padding: 22, backgroundColor: brand.soft },
+  plansOn: { backgroundColor: color.deep },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  plansTitle: { ...voice.card, color: brand.ink },
+  plansState: { ...displayText(58), color: brand.ink },
+  plansHint: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: brand.secondary, marginTop: 2 },
+  window: { marginTop: 24, gap: 2 },
+  windowName: { ...voice.card, fontSize: 18, color: brand.ink },
+  windowTime: { ...voice.section, fontSize: 32, lineHeight: 36, fontWeight: '900', color: brand.ink, marginBottom: 4, fontVariant: ['tabular-nums'] },
+  windowMeta: { fontSize: 15.5, lineHeight: 21, fontWeight: '500', letterSpacing: -0.2, color: brand.secondary },
 
-  // Section
-  section: {
-    marginHorizontal: space.lg,
-    marginTop: space.lg,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginBottom: space.sm,
-  },
-  sectionTitle: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 16,
-  },
-  sectionHint: {
-    ...t.small,
-    color: color.mute,
-    marginBottom: space.sm,
-  },
+  day: { gap: 7, marginBottom: 16 },
+  dayName: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  blocks: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  block: { flexGrow: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 14, paddingHorizontal: 7, paddingVertical: 6, backgroundColor: brand.soft },
+  blockOn: { backgroundColor: color.deep },
+  blockText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
 
-  // Open to Plans toggle
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.sm,
-  },
-  toggleTextWrap: { flex: 1, gap: 2 },
-  toggleLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  toggleHint: {
-    ...t.small,
-    color: color.mute,
-  },
-  windowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginTop: space.md,
-  },
-  windowLabel: {
-    ...t.bodyStrong,
-    color: color.deep,
-    fontSize: 15,
-    flexShrink: 1,
-  },
-  windowMeta: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-    marginTop: 2,
-  },
+  level: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, paddingVertical: 9 },
+  levelName: { ...voice.card, fontSize: 19, color: brand.ink },
+  levelWords: { fontSize: 15.5, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
 
-  // Chips
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  chipSelected: {
-    backgroundColor: color.deep,
-    borderColor: color.deep,
-  },
-  chipText: {
-    ...t.small,
-    color: color.ink,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  chipTextSelected: {
-    color: color.paper,
-  },
-
-  // Weekly grid
-  weekly: { gap: space.sm },
-  weekdayRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  weekdayLabel: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-    width: 40,
-    textTransform: 'uppercase',
-  },
-  weekdayBlocks: {
-    flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-  },
-  blockChip: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 6,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  blockChipOn: {
-    backgroundColor: color.deep,
-    borderColor: color.deep,
-  },
-  blockText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-  },
-  blockTextOn: {
-    color: color.paper,
-    fontWeight: '700',
-  },
-
-  // Social availability
-  socialList: { gap: space.xs },
-  socialRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  socialRowOn: {
-    borderColor: color.deep,
-    backgroundColor: 'rgba(10,61,74,0.06)',
-  },
-  socialTextWrap: { flex: 1, gap: 1 },
-  socialLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  socialLabelOn: {
-    color: color.deep,
-  },
-  socialDesc: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-  },
-
-  // Notes + CTA
-  flagNote: {
-    ...t.small,
-    color: color.faint,
-    fontSize: 12,
-    textAlign: 'center',
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-  },
-  savedNote: {
-    ...t.small,
-    color: color.success,
-    textAlign: 'center',
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    fontWeight: '700',
-  },
-  saveBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    marginHorizontal: space.lg,
-    marginTop: space.lg,
-    paddingVertical: space.md,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal,
-  },
-  saveBtnDisabled: { opacity: 0.6 },
-  saveBtnText: {
-    ...t.bodyStrong,
-    color: color.paper,
-    fontSize: 15,
-  },
-
-  // States
-  center: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: space.xxxl,
-    paddingHorizontal: space.xl,
-    gap: space.sm,
-  },
-  centerTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    marginTop: space.xs,
-  },
-  centerText: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    marginTop: space.md,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.signal,
-    fontSize: 14,
-  },
+  flagNote: { fontSize: 15.5, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary, paddingHorizontal: BOOK_PAD, marginTop: 26 },
+  savedNote: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, textAlign: 'center' },
 });

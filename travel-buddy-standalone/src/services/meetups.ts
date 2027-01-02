@@ -5,6 +5,8 @@
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
+import { newClientEventId } from './clientEventId.ts';
+import { mayHaveRun } from './mayHaveRun.ts';
 
 export type MeetupStatus    = 'draft' | 'active' | 'confirmed' | 'cancelled';
 export type MeetupVisibility = 'invitees' | 'trip' | 'circle' | 'friends';
@@ -76,7 +78,7 @@ export interface MeetupAgeLimit {
 export interface MeetupDetail extends MeetupSummary, MeetupAgeLimit {
   counts: MeetupCounts;
   myRsvp: RsvpStatus | null;
-  isCreator: boolean;
+  isCreator: boolean; /** The creator, or the trip's organizer once the creator has left the trip. Absent from an older server. */ canManage?: boolean; /** Also a creator who may only cancel their own meetup. */ canCancel?: boolean;
   timeOptions: MeetupTimeOption[];
   creator: MeetupCreator | null;
   goingAttendees: AttendeePreview[];
@@ -103,7 +105,7 @@ export interface MeetupInvite {
 }
 
 export interface MeetupListItem extends MeetupSummary {
-  isCreator: boolean;
+  isCreator: boolean; /** The creator, or the trip's organizer once the creator has left the trip. Absent from an older server. */ canManage?: boolean;
   myRsvp: RsvpStatus | null;
   counts: MeetupCounts;
 }
@@ -112,8 +114,11 @@ export interface MeetupResult<T = null> {
   ok: boolean;
   data: T | null;
   message?: string;
-  reason?: string;
+  /** The server's own word for a refusal; NO_ANSWER when nothing says what became of the request, so it may have been carried out. */
+  reason?: string; /** The server says that there is no such meetup for this person. */ missing?: true;
 }
+
+export const NO_ANSWER = 'no_answer';
 
 function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
 
@@ -140,18 +145,18 @@ async function apiCall<T>(
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      return { ok: false, data: null, message: b?.message ?? `API ${res.status}`, reason: b?.reason };
+      return { ok: false, data: null, message: b?.message ?? `API ${res.status}`, reason: mayHaveRun(res.status, b?.error) ? NO_ANSWER : b?.reason, ...(b?.error === 'not_found' ? { missing: true } : {}) };
     }
     if (res.status === 204) return { ok: true, data: null };
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, data: null, message: e instanceof Error ? e.message : 'Network error' };
+    return { ok: false, data: null, message: e instanceof Error ? e.message : 'Network error', reason: NO_ANSWER };
   }
 }
 
 // ── CRUD ──────────────────────────────────────────────────────────────────────
 
-export async function createMeetup(params: {
+interface NewMeetup {
   title: string;
   description?: string;
   locationName?: string;
@@ -165,8 +170,41 @@ export async function createMeetup(params: {
   ageLimitEnabled?: boolean;
   minAge?: number;
   maxAge?: number;
-}): Promise<MeetupResult<MeetupSummary & { inviteErrors?: string[] }>> {
-  return apiCall('/api/meetups', 'POST', params as Record<string, unknown>);
+}
+
+type CreatedMeetup = MeetupSummary & {
+  inviteErrors?: string[];
+  /** Chosen people who got no invitation. Absent from an older server. */
+  ineligible?: string[];
+  ageIneligible?: string[];
+  /** This request had made the meetup before. Absent from an older server, which makes a second one. */
+  replayed?: true;
+};
+
+/**
+ * The id under which a meetup was asked for, until the server says that it exists.
+ * The same meetup asked for again within this time goes under the same id, and the
+ * server answers the one it has made already.
+ */
+const asked = new Map<string, { clientId: string; at: number; /** A request under this id got no answer, so the meetup may exist. */ unknown?: true }>();
+const SAME_ATTEMPT_MS = 10 * 60_000;
+
+/** `spot` tells two meetups apart whose words are the same, such as two dropped pins. It is not sent. */
+export async function createMeetup(params: NewMeetup, spot?: string): Promise<MeetupResult<CreatedMeetup>> {
+  const key = JSON.stringify([params, spot]);
+  const before = asked.get(key);
+  const attempt = before && Date.now() - before.at < SAME_ATTEMPT_MS ? before : { clientId: newClientEventId(), at: 0 };
+  const { clientId } = attempt;
+  attempt.at = Date.now();
+  asked.set(key, attempt);
+  const res = await apiCall<CreatedMeetup>('/api/meetups', 'POST', { ...params, clientId });
+  if (!res.ok) {
+    if (res.reason === NO_ANSWER) attempt.unknown = true;
+    return attempt.unknown ? { ...res, reason: NO_ANSWER } : res; // a refusal now says nothing about the request before it
+  }
+  if (asked.get(key) === attempt) asked.delete(key);
+  // Made by the first request, seen and cancelled since: who asks again wants a new one.
+  return res.data?.replayed && res.data.status === 'cancelled' ? createMeetup(params, spot) : res;
 }
 
 export async function getMyMeetups(

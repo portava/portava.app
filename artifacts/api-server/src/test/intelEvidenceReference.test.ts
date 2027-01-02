@@ -1,4 +1,4 @@
-import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js';
+import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js'; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
 import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 /**
  * intel_evidence.reference names no account — census-map §45.
@@ -396,7 +396,7 @@ function bridgeClient(opts: { deletionUserId?: string; rows?: Record<string, any
       if (fn === CONTRIBUTOR_TOKENS_FOR_ACTOR_RPC) return { data: opts.tokens?.[String(args.p_actor_id)] ?? [], error: null };
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: {
+    storage: withFolders({
       from: (bucket: string) => ({
         remove: async (paths: string[]) => {
           ops.push({ table: `storage:${bucket}`, op: "remove", filters: [] });
@@ -404,7 +404,7 @@ function bridgeClient(opts: { deletionUserId?: string; rows?: Record<string, any
           return { data: paths.map((name) => ({ name })), error: null };
         },
       }),
-    },
+    }),
     auth: { admin: { deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; } } },
   };
 }
@@ -564,7 +564,7 @@ describe("D. account deletion removes evidence objects through the sealed refere
     assert.match(String(s?.error), /could not be opened/);
     assert.ok(out.warnings.some((w: string) => w.includes("intel evidence")), JSON.stringify(out.warnings));
     assert.ok(removedPaths(c).includes(`${USER}/1.jpg`), "what did open is still removed");
-    assert.deepEqual(c._authDeleted, [USER], "the deletion still completes");
+    assert.deepEqual([out.ok, stepOf(out, "confirm_file_names")?.error, c._authDeleted], [false, "file_names_unread:intel evidence media", []], "the sealed row is all that leads to the object, so it stays");
   });
 
   it("with no key configured, sealed rows fail the step loudly rather than reading as 'no evidence'", async () => {

@@ -17,7 +17,7 @@
  *
  * Nothing here writes.
  */
-import type { GeneratedCandidateSource } from "./candidateSources.js";
+import type { GeneratedCandidateSource } from "./candidateSources.js"; import { withoutBlockedMembers } from "../circleMembers.js";
 
 /** Most ids one retrieval hands to materialisation. */
 export const PER_SOURCE_LIMIT = 20;
@@ -49,7 +49,7 @@ export interface RetrievalContext {
   followedIds: ReadonlySet<string>;
   /** placeAffinities keys (`db/<uuid>` = a DB place the viewer viewed in 30 days). */
   viewedPlaceIds: readonly string[];
-  nowMs: number;
+  nowMs: number; /** Only asked whether items on a screen may stay: a trend run that is too old for a new list withdraws none of them. */ onScreen?: boolean;
   /** Memo shared by the retrievals of one request, so two sources never read the same rows twice. */
   memo: Map<string, Promise<unknown>>;
 }
@@ -196,7 +196,7 @@ export function retrieveTripDestination(ctx: RetrievalContext): Promise<Retrieva
       .order("place_id", { ascending: true })
       .limit(IN_LIST_CAP));
     if (data.length === 0) return noInput("trip_destination");
-    return ok("trip_destination", data.map((r) => servedPlaceId(r.place_id)).filter((x): x is string => !!x));
+    return ok("trip_destination", data.map((r) => servedPlaceId(sentCopyId(r.place_id))).filter((x): x is string => !!x));
   });
 }
 
@@ -263,8 +263,8 @@ export const TREND_STATES_FOR_SOURCE = {
 export async function momentumPlaceIds(
   ctx: RetrievalContext, states: readonly string[], limit: number, read: string, disclosure = false,
 ): Promise<MomentumClaim[]> {
-  const run = await latestMomentumRun(ctx);
-  if (!run || !(await usableMomentumRun(ctx, run))) return [];  // 2026-10-17 privacy gate on 3988: the trend API's age bound, then the zone pass (foot of file)
+  const run = await latestMomentumRun(ctx); if (!run && ctx.onScreen && await momentumZonePass(ctx.sc)) throw new ReadFailed("place_momentum.head");  // no run at all says nothing about the items on a screen; a zone still withdraws them
+  if (!run ||!(await usableMomentumRun(ctx, run))) return [];  // 2026-10-17 privacy gate on 3988: the trend API's age bound, then the zone pass (foot of file)
   const data = await rows(read, ctx.sc
     .from("place_momentum")
     .select(disclosure ? "place_id, trend_state, recent_rate, computed_at, recent_unique_travelers, window_unique_travelers" : "place_id, trend_state, recent_rate, computed_at")
@@ -392,12 +392,12 @@ export function retrieveGraphRelated(ctx: RetrievalContext): Promise<RetrievalOu
 
 export function retrieveCircleContext(ctx: RetrievalContext): Promise<RetrievalOutcome> {
   return guarded("social_circle", async () => {
-    const mates = await rows("circle_memberships", ctx.sc
+    const mates = await rows("circle_memberships", withoutBlockedMembers<any>(ctx.sc, { ownerId: ctx.userId }, ctx.sc
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", ctx.userId)
       .order("other_id", { ascending: true })
-      .limit(IN_LIST_CAP));
+      .limit(IN_LIST_CAP)));
     const persons = uniq(mates.map((r) => r.other_id).filter((x): x is string => typeof x === "string" && x !== ctx.userId));
     if (persons.length === 0) return noInput("social_circle");
     const byPlace = await placesExperiencedBy(ctx, persons, "compass_graph_edges.circle");
@@ -419,10 +419,10 @@ export function retrieveCircleContext(ctx: RetrievalContext): Promise<RetrievalO
 // rules below are ones the rest of Discovery already applies; neither is a new
 // number:
 //
-//   AGE    a run is used only while the trend API would serve it: computed no
-//          more than TREND_SNAPSHOT_MAX_AGE_MS ago and not in the future
-//          (lib/discoveryTrendExplanation isCurrentRun — same constant, same
-//          comparison). An older run is no run, never "the best we have".
+//   AGE    a list uses a run only while the trend API would serve it (isCurrentRun, same constant):
+//          at most TREND_SNAPSHOT_MAX_AGE_MS old and not in the future. An older run is no run for it.
+//          The question which cards may stay on a screen (`onScreen`) ignores the age of the run;
+//          the zone rule, the traveler floor and the reviews still take a card away.
 //   ZONES  while ANY active protected zone exists no run is used: the global
 //          guard lib/discoveryLocalMomentum.loadLocalMomentum and the rebuild
 //          scheduler apply (lib/discoveryTrendProducerPrivacy). An unreadable
@@ -433,7 +433,7 @@ export function retrieveCircleContext(ctx: RetrievalContext): Promise<RetrievalO
 // does: lib/discoveryTrendExplanation imports discoveryPde, which reaches this
 // module, so importing that file here would close an import cycle.
 import { MOMENTUM_CACHE_TTL_MS as TREND_SNAPSHOT_MAX_AGE_MS } from "../discoveryLocalMomentum.js";
-import { unfilteredTrendBlockReason } from "../discoveryTrendProducerPrivacy.js";
+import { unfilteredTrendBlockReason } from "../discoveryTrendProducerPrivacy.js"; import { sentCopyId } from "../../services/hiddenGems/gemPlanItems.js";
 
 /** Is a run computed at `computedAt` current at `nowMs`? The trend API's isCurrentRun, on the same bound. */
 export function momentumRunIsCurrent(computedAt: string, nowMs: number): boolean {
@@ -452,7 +452,7 @@ export async function momentumZonePass(sc: any): Promise<boolean> {
 
 /** May this request use the run computed at `run`? Age first (no read), then the zone policy, read once per request. */
 function usableMomentumRun(ctx: RetrievalContext, run: string): boolean | Promise<boolean> {
-  if (!momentumRunIsCurrent(run, ctx.nowMs)) return false;
+  if (!ctx.onScreen && !momentumRunIsCurrent(run, ctx.nowMs)) return false;
   return memo(ctx, "protected_zones.momentum", () => momentumZonePass(ctx.sc));
 }
 

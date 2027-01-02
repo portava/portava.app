@@ -2,25 +2,24 @@
  * MapFilterSheet — bottom sheet overlay for toggling map entity layers.
  *
  * Each toggleable layer (Buddies, Events, Gems, Trips, Friends) gets a row
- * with a colour swatch, label, and native Switch. State is persisted to
- * AsyncStorage so the user's preferences survive app restarts.
+ * with the sign and the colour of its pins, a label and a switch; the whole row is
+ * the switch. State is persisted to AsyncStorage so the user's preferences survive app restarts.
  *
  * 'places' and 'travelers' are controlled by DiscoveryMapView's own filter UI
  * and are intentionally excluded here to avoid conflicting controls.
  */
 import React, { useEffect, useState } from 'react';
 import {
-  Modal,
   View,
-  Text,
   Pressable,
-  Switch,
   StyleSheet,
   ScrollView,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { X } from 'lucide-react-native';
-import { color, radius, space, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';
+import { CalendarDays, Heart, Plane, Sparkles, Users, type LucideIcon } from 'lucide-react-native';
+import { MAP_SHEET_PAD, MapSheetGrip, MapSheetHeader, MapSheetRow, MapSwitch, mapSheet } from './MapSheetParts.tsx';
+import { spokenValue } from '../../lib/spokenValue.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS } from '../../types/mapTypes.ts';
 import type { ToggleableEntityType } from '../../types/mapTypes.ts';
 
@@ -62,6 +61,9 @@ const LAYER_DESCRIPTION: Record<ToggleableEntityType, string> = {
   trips:   'Your public & friends-visible trips',
   friends: 'Circle members sharing their location',
 };
+
+/** The signs of their pins (EntityMarkers.tsx). */
+const LAYER_SIGN: Record<ToggleableEntityType, LucideIcon> = { buddies: Users, events: CalendarDays, gems: Sparkles, trips: Plane, friends: Heart };
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -106,51 +108,42 @@ export function MapFilterSheet({
       statusBarTranslucent
     >
       {/* Backdrop */}
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={mapSheet.scrim} onPress={onClose} />
 
-      <View style={s.sheet} pointerEvents="box-none">
-        {/* Handle */}
-        <View style={s.handle} />
+      <View style={s.foot} pointerEvents="box-none">
+        <View style={[mapSheet.page, s.sheet]}>
+          <MapSheetGrip />
+          <MapSheetHeader title="Map Layers" subtitle="Toggle which types of pins appear on the map." onClose={onClose} />
 
-        {/* Header */}
-        <View style={s.header}>
-          <Text style={s.title}>Map Layers</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
-            <X size={18} color={color.mute} />
-          </Pressable>
+          <ScrollView
+            style={s.list}
+            contentContainerStyle={s.listContent}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={mapSheet.group}>
+              {TOGGLEABLE_LAYERS.map((layer) => {
+                const cfg = MAP_LAYER_CONFIG[layer];
+                const enabled = localEnabled.has(layer);
+                return (
+                  <MapSheetRow
+                    key={layer}
+                    icon={LAYER_SIGN[layer]}
+                    tint={cfg.color}
+                    label={cfg.label}
+                    sub={LAYER_DESCRIPTION[layer]}
+                    onPress={() => toggle(layer)}
+                    accessibilityRole="switch"
+                    accessibilityLabel={cfg.label}
+                    accessibilityState={{ checked: enabled }}
+                    accessibilityValue={spokenValue(LAYER_DESCRIPTION[layer])}
+                    trailing={<MapSwitch on={enabled} />}
+                    style={s.row}
+                  />
+                );
+              })}
+            </View>
+          </ScrollView>
         </View>
-
-        <Text style={s.subtitle}>
-          Toggle which types of pins appear on the map.
-        </Text>
-
-        <ScrollView
-          style={s.list}
-          contentContainerStyle={s.listContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {TOGGLEABLE_LAYERS.map((layer) => {
-            const cfg = MAP_LAYER_CONFIG[layer];
-            const enabled = localEnabled.has(layer);
-            return (
-              <View key={layer} style={s.row}>
-                <View style={[s.swatch, { backgroundColor: cfg.color }]} />
-                <View style={s.rowText}>
-                  <Text style={s.rowLabel}>{cfg.label}</Text>
-                  <Text style={s.rowDesc} numberOfLines={1}>
-                    {LAYER_DESCRIPTION[layer]}
-                  </Text>
-                </View>
-                <Switch
-                  value={enabled}
-                  onValueChange={() => toggle(layer)}
-                  trackColor={{ false: color.haze, true: cfg.color + 'AA' }}
-                  thumbColor={enabled ? cfg.color : '#fff'}
-                />
-              </View>
-            );
-          })}
-        </ScrollView>
       </View>
     </Modal>
   );
@@ -159,90 +152,9 @@ export function MapFilterSheet({
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.38)',
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingBottom: 36,
-    ...shadow.card,
-    elevation: 16,
-  },
-  handle: {
-    alignSelf: 'center',
-    marginTop: 10,
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: 2,
-  },
-  title: {
-    ...t.title,
-    fontSize: 17,
-    color: color.ink,
-  },
-  closeBtn: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  subtitle: {
-    ...t.small,
-    color: color.mute,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-    fontSize: 12,
-  },
-  list: {
-    flexGrow: 0,
-  },
-  listContent: {
-    paddingHorizontal: space.lg,
-    gap: 2,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  swatch: {
-    width: icon.s18, height: icon.s18,
-    borderRadius: icon.s18 / 2,
-    flexShrink: 0,
-  },
-  rowText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  rowLabel: {
-    ...t.bodyStrong,
-    fontSize: 14,
-    color: color.ink,
-  },
-  rowDesc: {
-    ...t.small,
-    fontSize: 11,
-    color: color.mute,
-    marginTop: 1,
-  },
+  foot: { flex: 1, justifyContent: 'flex-end' },
+  sheet: { maxHeight: '88%', paddingBottom: 34 },
+  list: { flexGrow: 0 },
+  listContent: { paddingHorizontal: MAP_SHEET_PAD - 4 },
+  row: { minHeight: 68, paddingHorizontal: 14 },
 });

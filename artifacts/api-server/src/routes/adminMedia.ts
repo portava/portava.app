@@ -20,20 +20,20 @@
  *            reviewed_by, reviewed_at — status: open|in_review|resolved|dismissed (lib/moderationCounts.ts)
  *   hidden_gems: status enum = pending|active|hidden|merged
  *                (no reviewed_by/reviewed_at/review_notes columns)
- *   posts: post_status column (not moderation_status); pending_safety_review for flagging
+ *   posts: post_status column (not moderation_status); pending_safety_review for flagging, private for a rejection
  *   post_media: processing_status, moderation_status (on post_media, not posts)
  */
 
-import { Router } from "express";
+import { afterRelease } from "../lib/postReleaseEffects.js"; import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindingConflict } from "../services/memory/memoryMediaBinding.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
-import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js";
+import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { notifyPostApproved } from "../services/notifications/postDecisionNotifier.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport, refusedOwnContent } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import { BEFORE_REVIEW_COLUMNS, draftColumns, hiddenByModerator, isUnderReview, stateBeforeReview, tellAuthorPostTakenDown, wasTakenDownBefore, UNDER_REVIEW, type PostState } from "../lib/postRejection.js";
 
 const router = Router();
 
@@ -263,14 +263,14 @@ router.get("/admin/media/reported", asyncHandler(async (req, res) => {
     .from("reports")
     .select("id, reporter_id, target_type, target_id, reason_code, reason_detail, moderation_notes, severity, status, reviewed_by, reviewed_at, created_at, updated_at", { count: "exact" })
     .eq("target_type", "post");
-
+  const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => status.statuses ? q.eq("target_type", "post").in("status", status.statuses) : q.eq("target_type", "post")); if (!kept) return;
   if (status.statuses) query = query.in("status", status.statuses);
 
   query = query
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  const { data, error, count } = await query;
+  const { data, error, count } = await readWithoutKept(kept, (ids) => leaveOutIds(query, ids), { from: offset, limit });
   if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data, offset); // never `count ?? 0`
   if (total === null) { sendError(res, "db_error", listTotalRefusal("reported posts"), { exposeDetail: true }); return; }
   const rows: any[] = data as any[];
@@ -310,14 +310,14 @@ router.get("/admin/media/wrong-place", asyncHandler(async (req, res) => {
     .from("reports")
     .select("id, reporter_id, target_type, target_id, reason_code, reason_detail, moderation_notes, severity, status, reviewed_by, reviewed_at, created_at, updated_at", { count: "exact" })
     .eq("target_type", "hidden_gem");
-
+  const kept = await keptReportsOr500(req, res, sc, admin.userId, "reports", (q) => status.statuses ? q.eq("target_type", "hidden_gem").in("status", status.statuses) : q.eq("target_type", "hidden_gem")); if (!kept) return;
   if (status.statuses) query = query.in("status", status.statuses);
 
   query = query
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  const { data, error, count } = await query;
+  const { data, error, count } = await readWithoutKept(kept, (ids) => leaveOutIds(query, ids), { from: offset, limit });
   if (error) { sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data, offset); // never `count ?? 0`
   if (total === null) { sendError(res, "db_error", listTotalRefusal("wrong-place reports"), { exposeDetail: true }); return; }
   res.json({
@@ -342,7 +342,7 @@ router.get("/admin/media/gems-pending", asyncHandler(async (req, res) => {
   const { data, error, count } = await sc
     .from("hidden_gems")
     .select("id, name, category, city, submitted_by, status, description, vibe_tags, image_url, created_at, updated_at", { count: "exact" })
-    .eq("status", "pending")
+    .eq("status", "pending").or(NOT_WITHDRAWN_FILTER).or(`submitted_by.is.null,submitted_by.neq.${admin.userId}`) // one its submitter removed needs no review; a colleague decides about their own
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
@@ -520,7 +520,7 @@ router.post("/admin/media/backfill-dimensions", asyncHandler(async (req, res) =>
       const bucket = row.storage_bucket ?? "post-media";
       const ref = resolveStoragePath(row.storage_path, bucket);
 
-      if (ref.kind !== "path") {
+      if (ref.kind !== "path" || !isExactObjectPath(bucket, ref.path)) {
         results.push({
           id:     row.id,
           status: "skip",
@@ -675,7 +675,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.errors[0]?.message ?? "Invalid body");
     return;
   }
-  const { action, target, reason } = parsed.data;
+  const { action, target, reason } = parsed.data; if (action === "delete" && target !== "post_media") { sendError(res, "invalid_payload", "Only a photo or video can be deleted here (target post_media). To take anything else down, reject it."); return; } // it fell through to "flag", and answered ok for a deletion
   const now = new Date().toISOString();
 
   /**
@@ -698,9 +698,9 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
    * different: there the audit genuinely precedes the destruction, so a failed
    * lookup refuses before any bytes are removed (see that branch).
    */
-  const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id); if (!link.ok) { sendError(res, link.code, link.message); return; } // TV-4a: the moderation report this answers, checked against the content OWNER before anything is written
+  const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id, admin.userId); if (!link.ok) { sendError(res, link.code, link.message); return; } // TV-4a: the moderation report this answers, checked against the content OWNER before anything is written
   type AuditOutcome = "recorded" | "skipped_no_owner" | "skipped_owner_lookup_failed" | "not_applicable";
-  let auditOutcome: AuditOutcome = "not_applicable"; let canonicalOutcome: CanonicalModerationOutcome | null = null; let postcardSync: PostcardModerationSync | null = null; // census-media §37.9
+  let auditOutcome: AuditOutcome = "not_applicable"; let canonicalOutcome: CanonicalModerationOutcome | null = null; let postcardSync: PostcardModerationSync | null = null; let authorTold: boolean | undefined; let postStatus: PostState | null = null; // census-media §37.9; authorTold: a rejected post only
 
   /**
    * Resolve the owner and say, out loud, which of the four outcomes happened.
@@ -739,23 +739,23 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
 
   // Each branch selects the updated row (count) to detect zero-match (false positive).
   if (target === "post") {
-    const newStatus =
-      action === "approve" ? "published" :
-      action === "reject"  ? "removed" :
-      "pending_safety_review";
-
-    const { data: updated, error } = await sc
-      .from("posts")
-      .update({ post_status: newStatus })
-      .eq("id", id)
-      .select("id");
-
-    if (error) { sendError(res, "db_error", error.message); return; }
-    if (!updated || (updated as any[]).length === 0) {
-      res.status(404).json({ error: "not_found", message: "Post not found" });
+    // "approve" says that nothing is wrong with the post, and no more: one that waited waits again,
+    // and one that its author had cancelled stays cancelled (decideAboutPost, at the end of this file).
+    if (await refusedOwnContent(req, res, sc, userId, "posts", id)) return; const decision = await decideAboutPost(sc, id, action === "approve" ? "approve" : action === "reject" ? "reject" : "flag");
+    if (!decision.ok) {
+      sendError(res, decision.code, decision.message);
       return;
     }
+    postStatus = decision.is; // told below: after an approval the post may still wait, or stay cancelled
+    // Its stamps and notices, when it is out now and was not. Also out of a review that began
+    // before anybody saw it, or in which its author has mentioned somebody.
+    if (decision.is === "published" && decision.was !== "published") {
+      await afterRelease(sc, id, req.log);
+    }
+    await syncPostPlace(sc, id); // a post taken down takes the place it had added off the shared list; one approved adds it (lib/places/postPlace)
 
+    // The audit row keeps the state that the decision replaced, under the name that
+    // `remove_reported_content` (migration 4004) gave it: an approval finds the way back there.
     // Audit against the post OWNER (fail-closed). Skip the user-scoped row only
     // when no accountable owner resolves — never fabricate one, and never skip
     // it in silence (see resolveOwnerLoudly / auditOutcome above).
@@ -763,13 +763,13 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     if (ownerId) {
       const audit = await logModerationAction(
         sc, ownerId, userId, contentActionType, reason ?? null,
-        { target: "post", target_type: "post", target_id: id, ...link.metadata },
+        { target: "post", target_type: "post", target_id: id, previous_post_status: decision.was, ...link.metadata },
       );
       if (!audit.ok) { sendError(res, "db_error", `Audit write failed: ${audit.error}`, { exposeDetail: true }); return; }
-      auditOutcome = "recorded";
+      auditOutcome = "recorded"; if (action === "reject" && (decision.was !== decision.is || !(await wasTakenDownBefore(sc, id, ownerId)))) authorTold = await tellAuthorPostTakenDown(sc, { id, authorId: ownerId }, reason, req.log); else if (action === "approve" && decision.was !== decision.is) await notifyPostApproved(sc, { id, authorId: ownerId }, decision.is, req.log);
     }
 
-  } else if (target === "post_media" && action === "delete") {
+  } else if (target === "post_media" && action === "delete") { if (await refusedOwnContent(req, res, sc, userId, "post_media", id)) return;
     const { data: row, error: readErr } = await sc.from("post_media")
       .select("id,user_id,post_id,processing_status,moderation_status,public_url,deleted_at,recovery_snapshot")
       .eq("id", id).maybeSingle();
@@ -795,7 +795,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     res.json({ ok: true, id, action, target, deleted: true, retained: true, objectsRemoved: 0, audit: "recorded", postcard: postcardDel });
     return;
 
-  } else if (target === "post_media") {
+  } else if (target === "post_media") { if (await refusedOwnContent(req, res, sc, userId, "post_media", id)) return;
     const newStatus =
       action === "approve" ? "approved" :
       action === "reject"  ? "rejected" :
@@ -843,7 +843,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
       );
     }
 
-  } else if (target === "hidden_gem") {
+  } else if (target === "hidden_gem") { if (await refusedOwnContent(req, res, sc, userId, "hidden_gems", id)) return;
     // hidden_gems status enum: pending | active | hidden | merged
     const newStatus =
       action === "approve" ? "active" :
@@ -852,7 +852,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     const { data: updated, error } = await sc
       .from("hidden_gems")
       .update({ status: newStatus })
-      .eq("id", id)
+      .eq("id", id).neq("status", "merged") // it lives on in another gem, and the list was from before that
       .select("id");
 
     if (error) { sendError(res, "db_error", error.message); return; }
@@ -872,7 +872,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
       auditOutcome = "recorded";
     }
 
-  } else if (target === "report") {
+  } else if (target === "report") { if (await refusedAsOwnReport(req, res, sc, userId, "reports", id)) return;
     // reports status: the one legacy vocabulary (lib/moderationCounts.ts) — open | in_review | resolved | dismissed
     const newStatus =
       action === "approve" ? "resolved" :
@@ -937,7 +937,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
   // `audit` is additive and is the whole point of the change above: an operator
   // who moderates content is told whether the action left an accountable record,
   // instead of getting an unqualified `ok: true` for an action with no audit row.
-  res.json({ ok: true, id, action, target, audit: auditOutcome, ...(canonicalOutcome ? { canonical: canonicalOutcome } : {}), ...(postcardSync ? { postcard: postcardSync } : {}) }); // census-media §37.9: `postcard` says whether the decision re-ran the postcard step
+  res.json({ ok: true, id, action, target, audit: auditOutcome, ...(canonicalOutcome ? { canonical: canonicalOutcome } : {}), ...(postcardSync ? { postcard: postcardSync } : {}), ...(authorTold === undefined ? {} : { notified: authorTold }), ...(postStatus ? { postStatus } : {}) }); // census-media §37.9: `postcard` says whether the decision re-ran the postcard step
 }));
 
 export default router;
@@ -1014,3 +1014,89 @@ async function retryModerationCas(
   }
   return { updated: [], error: null, before: null, conflict: true };
 }
+
+import { isExactObjectPath } from "../lib/mediaUrl.js";
+
+// ── a moderator decides about a post ─────────────────────────────────────────
+
+const POST_DECISION_ATTEMPTS = 3;
+
+type Decided =
+  | { ok: true; was: PostState; is: PostState }
+  | { ok: false; code: "not_found" | "conflict" | "db_error" | "degraded_unavailable"; message: string };
+
+/**
+ * Writes what a moderator has decided about a post. When a post goes out, and whether
+ * it does, stays its author's choice: an approval gives a post under review the state
+ * back that it had, and leaves every other post as it is.
+ *
+ * The write names the state that it replaces. The author may cancel, or the publisher
+ * send the post out, while the moderator presses: then it is looked at again. A postcard
+ * that is discarded keeps its `post_status`, so the write names its `status` as well.
+ */
+async function decideAboutPost(sc: any, id: string, action: "approve" | "reject" | "flag"): Promise<Decided> {
+  for (let attempt = 0; attempt < POST_DECISION_ATTEMPTS; attempt++) {
+    const { data: post, error: unread } = await sc.from("posts")
+      .select(`id, status, post_status, ${BEFORE_REVIEW_COLUMNS}`).eq("id", id).maybeSingle();
+    if (unread) return { ok: false, code: "db_error", message: unread.message };
+    if (!post) return { ok: false, code: "not_found", message: "Post not found" };
+    if (post.postcard_draft_state === "cancelled") return { ok: false, code: "conflict", message: "The author has discarded this postcard, so there is nothing to decide. Nothing was changed." };
+    if (post.status === "deleted") return { ok: false, code: "conflict", message: "This post has been deleted, so there is nothing to decide." };
+    const was = post.post_status as PostState;
+    let is: PostState = was;
+    if (action !== "approve") is = UNDER_REVIEW[action];
+    else if (was === "canceled") return { ok: false, code: "conflict", message: "The author has cancelled this post, so it was not published. Nothing was changed." };
+    else if (isUnderReview(was)) {
+      const before = await stateBeforeReview(sc, id, post);
+      if (!before.ok) return { ok: false, code: "db_error", message: before.message };
+      is = before.state;
+    }
+    // Until 2026-12-26 "hide" from a report wrote what "Archive" writes. Such a post is let out of there too.
+    const hidden = action === "approve" && await hiddenByModerator(sc, post);
+    if (hidden === "unreadable") return { ok: false, code: "degraded_unavailable", message: "Who hid this post could not be read. Nothing was changed. Please try again." };
+    const { data: written, error } = await sc.from("posts").update({ post_status: is, ...draftColumns(post, is), ...(hidden ? { status: "active" } : {}) }).eq("id", id).eq("post_status", was).eq("status", post.status).select("id");
+    if (error) return { ok: false, code: "db_error", message: error.message };
+    if (affectedRows(written) > 0) return { ok: true, was, is };
+  }
+  return { ok: false, code: "conflict", message: "This post kept changing while you decided. Reload it and decide again." };
+}
+
+// ── GET /admin/media/posts-in-review ──────────────────────────────────────────
+// Posts that nobody but their author sees until a moderator decides: held by the
+// server (the fourth at one place within a day, routes/posts.ts) or flagged by a
+// moderator. Until 2026-12-26 they were only counted, so nobody could decide about
+// them. The oldest first. At the end, so that no cited line above moves.
+
+router.get("/admin/media/posts-in-review", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { sc } = admin;
+
+  const { page, limit, offset } = parsePagination(req.query);
+  const { data, error, count } = await sc
+    .from("posts")
+    .select("id, author_id, content, visibility, created_at", { count: "exact" })
+    .eq("status", "active").eq("post_status", "pending_safety_review").neq("author_id", admin.userId) // a colleague decides about their own
+    .order("created_at", { ascending: true })
+    .range(offset, offset + limit - 1);
+  if (error) { sendError(res, "db_error", error.message); return; }
+  const total = exactListCount(count, data, offset);
+  if (total === null) { sendError(res, "db_error", listTotalRefusal("posts under review"), { exposeDetail: true }); return; }
+
+  const posts = data as { id: string }[], ids = posts.map((post) => post.id);
+  const none = { data: [] as any[], error: null };
+  const [flags, media] = ids.length === 0 ? [none, none] : await Promise.all([
+    sc.from("moderation_actions").select("reason, metadata, created_at").eq("action_type", "content_flagged").in("metadata->>target_id", ids).order("created_at", { ascending: false }),
+    sc.from("post_media").select("post_id, media_type, public_url, thumbnail_url").in("post_id", ids).eq("sort_order", 0),
+  ]);
+  // Without them the list would say "held by the server" and "no media" of posts that a moderator flagged, or that have some.
+  if (flags.error || media.error) { sendError(res, "db_error", `Why the posts are held, or their media, could not be read: ${(flags.error ?? media.error)!.message}. Retry.`, { exposeDetail: true }); return; }
+  res.json({
+    items: posts.map((post) => {
+      const flag = (flags.data ?? []).find((one: any) => one.metadata?.target_id === post.id);
+      const { post_id: _post, ...primaryMedia } = (media.data ?? []).find((one: any) => one.post_id === post.id) ?? { post_id: null };
+      return { ...post, heldBy: flag ? "moderator" : "server", reason: flag?.reason ?? null, primaryMedia: _post ? primaryMedia : null };
+    }),
+    pagination: { page, limit, total, hasMore: total > offset + limit },
+  });
+}));

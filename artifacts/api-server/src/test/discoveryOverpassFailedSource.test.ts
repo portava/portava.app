@@ -96,7 +96,7 @@ after(async () => {
 });
 beforeEach(() => {
   overpass = "ok"; overpassJson = null;
-  _clearTestCacheEntry("miami:food:10");
+  _clearTestCacheEntry("miami:food:10:at(25.77,-80.19)");
   _clearTestCompassCache();
   invalidateServeLogFlagCache(); invalidateFlagsCache(); invalidateDiscoveryEngineModeCache();
 });
@@ -199,7 +199,7 @@ describe("§94.10 — Overpass failing is a named source, not a smaller city", (
 //   X4  the counts refuse for both remark forms, with no public Cache-Control
 //   X5  fail-closed forms: a remark in no Overpass form, a 200 JSON body with no `elements` array,
 //       an informational remark followed by an error, a remark that is not a string, and a JSON null body
-//   C2  CONTROL: a 200 with elements and no remark is served, cached in A and L2, and counted with the public header
+//   C2  CONTROL: a 200 with elements and no remark is served, cached in A and L2, and counted privately for signed requests and publicly for guests
 //   C3  CONTROL: an informational `runtime remark:`, or an empty remark, is not a failure — served and cached
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -211,8 +211,8 @@ const REMARK_CASES = [
   { name: "truncated + out-of-memory remark", body: { ...TACO, remark: MEMORY_REMARK } },
 ] as const;
 const l2Writes = () => w.writes.filter((x) => x.table === "discovery_cache");
-async function getRaw(path: string): Promise<{ body: any; cacheControl: string | null }> {
-  const res = await realFetch(`${base}${path}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+async function getRaw(path: string, signed = true): Promise<{ body: any; cacheControl: string | null }> {
+  const res = await realFetch(`${base}${path}`, { headers: signed ? { authorization: `Bearer ${TOKEN}` } : {} });
   assert.equal(res.status, 200);
   return { body: await res.json(), cacheControl: res.headers.get("cache-control") };
 }
@@ -231,7 +231,7 @@ describe("§126 — an Overpass 200 carrying a runtime-error remark is a failed 
       assert.equal(body.refusal.coverage, "partial");
       assert.ok(!body.places.some((p: any) => p.name === "OSM Taco"), "a truncated set is not served as the nearest places");
       await settle();
-      assert.equal(_hasTestCacheEntry("miami:food:10"), false, "Cache A holds no failed read");
+      assert.equal(_hasTestCacheEntry("miami:food:10:at(25.77,-80.19)"), false, "Cache A holds no failed read");
       assert.equal(l2Writes().length, 0, "L2 holds no failed read");
       overpassJson = null;
       const healthy = await get(COLD);
@@ -275,7 +275,7 @@ describe("§126 — an Overpass 200 carrying a runtime-error remark is a failed 
       const body = await get(COLD);
       assert.deepEqual(body.refusal?.failedSources, ["overpass"], JSON.stringify(body.refusal));
       await settle();
-      assert.equal(_hasTestCacheEntry("miami:food:10"), false);
+      assert.equal(_hasTestCacheEntry("miami:food:10:at(25.77,-80.19)"), false);
     });
   }
 
@@ -284,20 +284,29 @@ describe("§126 — an Overpass 200 carrying a runtime-error remark is a failed 
     ["an informational `runtime remark:`", { ...TACO, remark: "runtime remark: Timeout is 20 and maxsize is 536870912." }],
     ["an empty remark", { ...TACO, remark: "" }],
   ] as const) {
-    it(`C2/C3 CONTROL: a 200 with elements and ${name} is served, cached in A and L2, and counted publicly`, async () => {
+    it(`C2/C3 CONTROL: a 200 with elements and ${name} is served, cached in A and L2, and counted separately for guests and signed viewers`, async () => {
       use(world());
       overpassJson = () => data;
       const body = await get(COLD);
       assert.equal(body.refusal, undefined, JSON.stringify(body.refusal));
       assert.ok(body.places.some((p: any) => p.name === "OSM Taco"));
       await settle();
-      assert.equal(_hasTestCacheEntry("miami:food:10"), true, "a complete answer is cached in A");
+      assert.equal(_hasTestCacheEntry("miami:food:10:at(25.77,-80.19)"), true, "a complete answer is cached in A");
       assert.ok(l2Writes().length >= 1, "and in L2");
       const feed = await get(FEED);
       assert.equal(feed.refusal, undefined);
-      const { body: counts, cacheControl } = await getRaw(`/discovery/counts?destination=Braga${name.length}&lat=41.55&lng=-8.42&radiusKm=10`);
-      assert.equal(counts.refusal, undefined, JSON.stringify(counts));
-      assert.equal(cacheControl, "public, max-age=300");
+      const path = `/discovery/counts?destination=Braga${name.length}&lat=41.55&lng=-8.42&radiusKm=10`;
+      const signed = await getRaw(path);
+      assert.equal(signed.body.refusal, undefined, JSON.stringify(signed.body));
+      assert.equal(signed.cacheControl, "private, no-store");
+      const guest = await getRaw(path, false);
+      assert.equal(guest.body.refusal, undefined, JSON.stringify(guest.body));
+      assert.equal(guest.cacheControl, "public, max-age=300");
+      // The fixture has no exclusions. Caching the provider rows must not
+      // turn the next signed response into a publicly shared response.
+      const again = await getRaw(path);
+      assert.equal(again.cacheControl, "private, no-store");
+      assert.deepEqual(again.body.counts, signed.body.counts);
     });
   }
 });
@@ -307,7 +316,7 @@ describe("§126 — the stale-L2 background revalidation does not write a trunca
     const s = world();
     const past = new Date(Date.now() - 60_000).toISOString();
     s.tables.discovery_cache = [{
-      cache_key: "miami:food:10", destination: "Miami", category: "food", radius_km: 10,
+      cache_key: "miami:food:10:at(25.77,-80.19)", destination: "Miami", category: "food", radius_km: 10,
       places: [{ id: "osm/node/5", name: "Old Cafe", category: "food", type: null, description: null, distanceKm: 1,
         lat: 25.77, lng: -80.19, tags: [], address: null, website: null, phone: null, openingHours: null, rating: null, isOpenNow: null }],
       cached_at: new Date(Date.now() - 3 * 3_600_000).toISOString(), expires_at: past,
@@ -332,5 +341,123 @@ describe("§126 — the stale-L2 background revalidation does not write a trunca
     await get(COLD);
     await settle(); await settle();
     assert.ok(l2Writes().some((x) => JSON.stringify(x.payload).includes("OSM Taco")), "the background refresh wrote the fresh city");
+  });
+});
+
+describe("Discovery centres for one city label", () => {
+  it("keeps guest counts, explicit searches and the geocoded city independent", async () => {
+    const state = world();
+    state.tables.discovery_places = [];
+    state.tables.discovery_geocode_cache = [{ location_key: "twincity", lat: 25.77, lng: -80.19,
+      display_name: "TwinCity", expires_at: new Date(Date.now() + 3_600_000).toISOString() }];
+    use(state);
+    const calls: string[] = [];
+    overpassJson = url => {
+      calls.push(url);
+      const remote = url.includes(",9.93,-84.08)");
+      return overpassBody([remote
+        ? { id: 81, name: "Remote Cafe", lat: 9.93, lon: -84.08 }
+        : { id: 82, name: "Local Cafe" }]);
+    };
+    const badge = await getRaw("/discovery/counts?destination=TwinCity&lat=9.93123&lng=-84.08123", false);
+    assert.equal(badge.body.counts.food, 1);
+    const food = "/discovery?destination=TwinCity&category=food";
+    const names = async (query: string) => (await getRaw(food + query, false)).body.places.map((p: {name: string}) => p.name);
+    calls.length = 0;
+    assert.deepEqual(await names("&lat=9.93&lng=-84.08"), ["Remote Cafe"]);
+    assert.equal(calls.length, 0);
+    assert.deepEqual(await names(""), ["Local Cafe"]);
+    assert.ok(calls.some(url => url.includes(",25.77,-80.19)")));
+    calls.length = 0;
+    assert.deepEqual(await names("&lat=25.77123&lng=-80.19123"), ["Local Cafe"]);
+    assert.ok(calls.some(url => url.includes(",25.77,-80.19)")));
+    assert.deepEqual(await names("&lat=9.93&lng=-84.08"), ["Remote Cafe"]);
+    await settle();
+    calls.length = 0;
+    assert.deepEqual(await names("&lat=25.77152&lng=-80.19123"), ["Local Cafe"]);
+    assert.equal(calls.length, 0);
+    await settle();
+    const rows = l2Writes().map(write => write.payload as {cache_key: string; geocode_lat: number; geocode_lng: number});
+    const keys = rows.map(row => row.cache_key);
+    assert.equal(rows.length, 2);
+    for (const row of rows) {
+      assert.deepEqual([row.geocode_lat, row.geocode_lng], [25.77, -80.19]);
+      assert.doesNotMatch(row.cache_key, /77123|77152|19123/);
+    }
+    assert.ok(keys.includes("twincity:food:10:geocoded"));
+    assert.ok(keys.includes("twincity:food:10:at(25.77,-80.19)"));
+  });
+
+  it("keeps signed-in counts, lists and the mixed feed on the same centre when two cities share a name", async () => {
+    const state = world();
+    state.tables.discovery_places = [];
+    state.tables.discovery_geocode_cache = [{
+      location_key: "springfield", display_name: "Springfield", lat: 39.8, lng: -89.64,
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    }];
+    use(state);
+    overpassJson = url => {
+      if (url.includes(",39.8,-89.64)")) return overpassBody([
+        { id: 71, name: "Midwest cafe", lat: 39.8, lon: -89.64 },
+        { id: 73, name: "Midwest diner", lat: 39.8, lon: -89.64 },
+      ]);
+      if (url.includes(",42.1,-72.59)")) return overpassBody([
+        { id: 72, name: "Eastern cafe", lat: 42.1, lon: -72.59 },
+      ]);
+      return overpassBody([]);
+    };
+    const area = "?destination=Springfield&radiusKm=1";
+    const east = "&lat=42.1&lng=-72.59";
+    const places = (body: { places: { name: string }[] }) => body.places.map(p => p.name).sort();
+    const list = (coords: string) => get("/discovery" + area + "&category=food" + coords);
+    const feed = (coords: string) => get("/discovery/feed" + area + "&category=food" + coords);
+    const counts = (coords: string) => get("/discovery/counts" + area + coords);
+
+    // Warm one city's list from the badge, then switch cities through the feed.
+    assert.equal((await counts(east)).counts.food, 1);
+    const first = await list(east);
+    assert.equal(first.meta.cacheLevel, "L1");
+    assert.deepEqual(places(first), ["Eastern cafe"]);
+    assert.deepEqual(places(await feed(east)), places(first));
+    assert.deepEqual(places(await feed("")), ["Midwest cafe", "Midwest diner"]);
+    assert.equal((await counts("")).counts.food, 2);
+    const named = await list("");
+    assert.equal(named.meta.cacheLevel, "L1");
+    assert.deepEqual(places(named), ["Midwest cafe", "Midwest diner"]);
+    assert.deepEqual(places(await list(east)), places(first));
+    assert.deepEqual(places(await feed(east)), places(first));
+    assert.equal((await counts(east)).counts.food, 1);
+  });
+});
+
+describe("GET /discovery/feed applies the visibility rules of the category list", () => {
+  it("serves a canonical place, then removes it and its map alias once it is withheld, before pagination", async () => {
+    const state = world();
+    const id = "81111111-1111-4111-8111-000000000002";
+    const venue = {
+      id, name: "Mixed Feed Bistro", primary_category: "food", city: "Miami", status: "active",
+      moderation_status: "visible", merged_into_place_id: null, latitude: 25.77, longitude: -80.19,
+    };
+    state.tables.places = [venue];
+    use(state);
+    const initial = await get(FEED);
+    assert.ok(initial.places.some((p: { name: string }) => p.name === venue.name), "the canonical place is missing from the feed");
+    assert.ok(initial.places.some((p: { id: string }) => p.id === "node/71"));
+    venue.moderation_status = "withheld";
+    state.tables.external_place_references = [{ provider: "osm", provider_place_id: "node/71", place_id: id }];
+    const page = await get(FEED + "&limit=1");
+    assert.equal(page.total, initial.total - 2);
+    assert.equal(page.places.length, 1);
+    assert.ok(![venue.name, "OSM Taco"].includes(page.places[0].name));
+    assert.equal(page.nextCursor, null);
+  });
+
+  it("leaves out a place the signed-in viewer dismissed", async () => {
+    const state = world();
+    state.tables.rank_events = [{ user_id: VIEWER, surface: "discovery", outcome: "dismiss", item_id: "node/71", served_at: new Date().toISOString() }];
+    use(state);
+    const hidden = await get(FEED);
+    assert.ok(hidden.places.length > 0);
+    assert.ok(!hidden.places.some((p: { id: string }) => p.id === "node/71"), "a dismissed place came back in the mixed feed");
   });
 });

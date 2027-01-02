@@ -29,7 +29,7 @@ const HAN = { lat: 16.0678, lng: 108.2208 };
 function world(opts: { flag?: boolean | "unreadable"; quotaError?: boolean; used?: number } = {}) {
   const tables: Record<string, any[]> = {
     feature_flags: opts.flag === undefined || opts.flag === "unreadable" ? [] : [{ flag: COMPASS_LIVE_SEARCH_FLAG, enabled: opts.flag }],
-    discovery_places: [{ id: PLACE, name: "Han Market", category: "market", primary_category: "market", city: "Da Nang", neighborhood: null, rating: 4.4, saved_count: 3, verified: true, blurb: "covered market", lat: HAN.lat, lng: HAN.lng }],
+    discovery_places: [{ id: PLACE, status: "active", name: "Han Market", category: "market", primary_category: "market", city: "Da Nang", neighborhood: null, rating: 4.4, saved_count: 3, verified: true, blurb: "covered market", lat: HAN.lat, lng: HAN.lng }],
     events: [], trips: [], trip_members: [], safe_return_sessions: [], profiles: [],
   };
   const c: any = makeClient(tables, opts.flag === "unreadable" ? { errors: { feature_flags: { message: "flags unreadable", code: "XX000" } } } : {});

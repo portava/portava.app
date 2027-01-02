@@ -52,7 +52,7 @@ const payload = {
 test('applyObservabilityLoadResult: a failed fetch surfaces the error, not an empty dashboard', () => {
   const r = applyObservabilityLoadResult({ ok: false, error: 'HTTP 500' });
   assert.equal(r.report, null);
-  assert.equal(r.error, 'HTTP 500');
+  assert.equal(r.error, 'Failed to load intel observability');
 });
 
 test('applyObservabilityLoadResult: a failed fetch without a message gets a fallback', () => {
@@ -169,10 +169,10 @@ test('uninstrumentedCount: counts metrics AND distributions that have no measure
 
 test('densityGateSummary: "met" is never reported as a green light while inputs are unproven', () => {
   const base = { met: false, certifiable: false, failures: ['weekly_observations'], uninstrumented: [], upperBound: [] };
-  assert.match(densityGateSummary(base), /not met — 1 threshold outstanding/);
+  assert.match(densityGateSummary(base), /not met, 1 threshold outstanding/);
   assert.match(
     densityGateSummary({ ...base, met: true, failures: [], uninstrumented: ['a'], upperBound: ['b'] }),
-    /thresholds met but NOT certifiable — 2 input\(s\)/,
+    /thresholds met but NOT certifiable: 2 input\(s\)/,
   );
   assert.equal(densityGateSummary({ ...base, met: true, certifiable: true, failures: [] }), 'Density gate: certifiable');
 });

@@ -8,7 +8,7 @@
  *     — Called after a user accepts a trip invite.
  *       Finds or creates the trip's group-chat thread and reconciles the
  *       message_thread_members table with the current accepted trip members
- *       (role IN ('owner', 'member')).
+ *       (every role but 'invited').
  *
  *   syncCircleChatMembers(sc, circleOwnerId)
  *     — Called after a user accepts a circle invite.
@@ -24,7 +24,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { circleThreadTitle } from '../lib/displayName';
 // Telegraph §13.2 member.joined — census T185 measured this sync as silent to
 // open clients.
-import { publishToThread } from '../lib/telegraphEvents.js';
+import { publishToThread } from '../lib/telegraphEvents.js'; import { erasureStarted } from '../lib/accountErasureGate.js';
 
 // ---------------------------------------------------------------------------
 // Trip group chat sync
@@ -32,7 +32,7 @@ import { publishToThread } from '../lib/telegraphEvents.js';
 
 /**
  * Ensure a 'trip' type thread exists for tripId, then reconcile its membership
- * to exactly the set of accepted trip members (role IN ('owner', 'member')).
+ * to exactly the set of accepted trip members (every role but 'invited').
  *
  * Returns the thread's UUID.
  */
@@ -132,7 +132,26 @@ export async function syncTripChatMembers(
     }
   }
 
-  // Get accepted trip members (owner + member, not invited).
+  // Who may be marked as left below, read before the crew: a chat that an acceptance opens in between is no candidate (D17-2).
+  //
+  // Dropped, this read failed in the other direction from the roster read
+  // above: an unreadable `message_thread_members` produced an empty `toRemove`,
+  // so a member the trip had removed kept access to the crew thread and nothing
+  // anywhere said so. Removal that silently does not happen is the same defect
+  // as removal that wrongly does.
+  const { data: activeMembers, error: activeMembersErr } = await sc
+    .from('message_thread_members')
+    .select('user_id, role, joined_at')
+    .eq('thread_id', threadId)
+    .is('left_at', null);
+
+  if (activeMembersErr) {
+    throw new Error(
+      `syncTripChatMembers: active-member read from message_thread_members failed for trip ${tripId}: ` +
+        `${activeMembersErr.message} — refusing rather than reporting nobody to remove`,
+    );
+  }
+  // Get accepted trip members (whatever their role, not invited).
   //
   // ── AN UNREADABLE ROSTER IS NOT AN EMPTY ROSTER ────────────────────────────
   // census T344/T363. This is the input to the removal step below. With the
@@ -147,7 +166,7 @@ export async function syncTripChatMembers(
     .from('trip_members')
     .select('user_id, role, status')
     .eq('trip_id', tripId)
-    .in('role', ['owner', 'member']);
+    .in('role', ['owner', 'co_host', 'member', 'viewer']); // every role but `invited`, as lib/http.ts requireTripMember
 
   if (tripMembersErr) {
     throw new Error(
@@ -168,73 +187,59 @@ export async function syncTripChatMembers(
   // "a trip-membership sync is silent to open clients", so a crew-mate
   // appearing in a thread was something you found out by scrolling.
   //
-  // An unreadable roster means no event rather than an event for everyone: a
-  // burst of false "X joined" lines is worse than a missing one, and the
-  // client's next poll shows the real roster either way.
+  // A deliberate exit remains a row. Include closed rows in the diff so
+  // opening this chat cannot reopen someone else's membership. The database
+  // owns a new interval following a reviewed return (4329).
   const { data: priorMembers, error: priorErr } = await sc
     .from('message_thread_members')
-    .select('user_id')
-    .eq('thread_id', threadId)
-    .is('left_at', null);
-  const priorIds = priorErr
-    ? null
-    : new Set(((priorMembers ?? []) as any[]).map((m) => m.user_id as string));
-
-  // Upsert all accepted members as active (left_at = null).
-  const upsertRows = [...acceptedIds].map((userId) => ({
-    thread_id: threadId,
-    user_id: userId,
-    role: threadRoleOf.get(userId) ?? 'member',
-    joined_at: now,
-    left_at: null,
+    .select('user_id, role, left_at')
+    .eq('thread_id', threadId);
+  if (priorErr) throw new Error(`syncTripChatMembers: thread roster read from message_thread_members failed: ${priorErr.message}`);
+  const prior = new Map((priorMembers ?? []).map(m => [m.user_id, m]));
+  const additions = [...acceptedIds].filter(id => !prior.has(id)).map(userId => ({
+    thread_id: threadId, user_id: userId, role: threadRoleOf.get(userId) ?? 'member',
+    joined_at: now, left_at: null,
   }));
-
-  const { error: upsertErr } = await sc.from('message_thread_members').upsert(upsertRows, {
-    onConflict: 'thread_id,user_id',
-    ignoreDuplicates: false,
-  });
-  if (upsertErr) throw new Error(`syncTripChatMembers: member upsert failed for trip ${tripId}: ${upsertErr.message}`);
-
-  if (priorIds !== null) {
-    const newcomers = [...acceptedIds].filter((id) => !priorIds.has(id));
-    for (const userId of newcomers) {
+  if (additions.length) {
+    // A concurrent insert (even one already closed) wins. Announce only
+    // additions acknowledged by this write.
+    const { data: added, error } = await writeSeats(tripId, additions, (rows) => sc.from('message_thread_members')
+      .upsert(rows.map(m => ({ thread_id: m.thread_id, user_id: m.user_id, role: m.role, joined_at: m.joined_at, left_at: m.left_at })), { onConflict:'thread_id,user_id', ignoreDuplicates:true })
+      .select('user_id'));
+    if (error) throw new Error(`syncTripChatMembers: member insert failed: ${error.message}`);
+    const requested = new Set(additions.map(m => m.user_id));
+    for (const {user_id:userId} of added ?? []) {
+      if (!requested.has(userId)) continue;
       void publishToThread(sc, threadId, {
         type: 'member.joined',
         payload: { userId, source: 'trip_sync', tripId, joinedAt: now },
       });
     }
   }
-
-  // Mark any thread members no longer in the accepted set as left.
-  //
-  // Dropped, this read failed in the other direction from the roster read
-  // above: an unreadable `message_thread_members` produced an empty `toRemove`,
-  // so a member the trip had removed kept access to the crew thread and nothing
-  // anywhere said so. Removal that silently does not happen is the same defect
-  // as removal that wrongly does.
-  const { data: activeMembers, error: activeMembersErr } = await sc
-    .from('message_thread_members')
-    .select('user_id, role')
-    .eq('thread_id', threadId)
-    .is('left_at', null);
-
-  if (activeMembersErr) {
-    throw new Error(
-      `syncTripChatMembers: active-member read from message_thread_members failed for trip ${tripId}: ` +
-        `${activeMembersErr.message} — refusing rather than reporting nobody to remove`,
-    );
+  // Change roles in at most two batches, without touching join times or exits.
+  for (const role of ['member','admin'] as const) {
+    const changed = [...acceptedIds].filter(id => {
+      const m = prior.get(id);
+      return m?.left_at === null && m.role !== role && threadRoleOf.get(id) === role;
+    });
+    if (!changed.length) continue;
+    const {error} = await writeSeats(tripId, changed, (ids) => sc.from('message_thread_members').update({role})
+      .eq('thread_id', threadId).in('user_id', ids).is('left_at',null));
+    if (error) throw new Error(`syncTripChatMembers: role update failed: ${error.message}`);
   }
 
+  // Mark any thread members no longer in the accepted set as left, on the row that was read: a return since then has a new joined_at.
   const toRemove = ((activeMembers ?? []) as any[])
-    .filter((m) => !(tripErr && m.role === 'admin')).map((m) => m.user_id as string) // fix to #803: with trips.owner_id unreadable (tripErr) the owner is UNKNOWN, not absent — the sync still runs, but never evicts a thread admin, the only row the owner can hold
-    .filter((id) => !acceptedIds.has(id));
+    .filter((m) => !(tripErr && m.role === 'admin')) // fix to #803: with trips.owner_id unreadable (tripErr) the owner is UNKNOWN, not absent — the sync still runs, but never evicts a thread admin, the only row the owner can hold
+    .filter((m) => !acceptedIds.has(m.user_id));
 
-  if (toRemove.length > 0) {
+  for (const m of toRemove) {
     const { error: removeErr } = await sc
       .from('message_thread_members')
       .update({ left_at: now })
       .eq('thread_id', threadId)
-      .in('user_id', toRemove);
+      .eq('user_id', m.user_id).eq('joined_at', m.joined_at)
+      .is('left_at',null);
     if (removeErr) throw new Error(`syncTripChatMembers: member removal failed for trip ${tripId}: ${removeErr.message}`);
   }
 
@@ -246,14 +251,14 @@ export async function syncTripChatMembers(
 // ---------------------------------------------------------------------------
 
 /**
- * Ensure a 'circle' type thread exists for circleOwnerId, then reconcile its
- * membership to the owner plus all circle_memberships members.
- *
- * Returns the thread's UUID.
+ * Ensure a 'circle' type thread exists for circleOwnerId, then reconcile it with
+ * the owner plus all circle_memberships members (settleCircleSeats in
+ * lib/chatSync.ts). A closed row stays closed, except for `openedBy`, who is
+ * opening the chat now, and after a new acceptance. Returns the thread's UUID.
  */
 export async function syncCircleChatMembers(
   sc: SupabaseClient,
-  circleOwnerId: string,
+  circleOwnerId: string, openedBy: string | null = null,
 ): Promise<string> {
   const now = new Date().toISOString();
 
@@ -262,7 +267,7 @@ export async function syncCircleChatMembers(
   // permanently, and the title is load-bearing only in the create branch.
   const { data: ownerProfile, error: ownerProfileErr } = await sc
     .from('profiles')
-    .select('id, name, handle')
+    .select('id, name, handle, account_status')
     .eq('id', circleOwnerId)
     .maybeSingle();
 
@@ -294,7 +299,7 @@ export async function syncCircleChatMembers(
         `syncCircleChatMembers: owner profile read failed for circle ${circleOwnerId}: ` +
           `${ownerProfileErr.message} — refusing to create a thread whose DURABLE title would be a generic guess`,
       );
-    }
+    } if (await erasureStarted(sc, circleOwnerId, (ownerProfile as any)?.account_status)) throw new Error(`syncCircleChatMembers: the account of circle ${circleOwnerId} is being deleted, and its chat would stop that`); // erasureHolds.ts, circle_chat
     const { data: created, error: createErr } = await sc
       .from('message_threads')
       .insert({
@@ -343,76 +348,8 @@ export async function syncCircleChatMembers(
     );
   }
 
-  const memberIds = new Set<string>([
-    circleOwnerId,
-    ...((circleMembers ?? []) as any[]).map((m) => m.other_id as string),
-  ]);
-
-  // Telegraph §13.2 `member.joined` — same rule as the trip branch above: the
-  // prior roster is read BEFORE the upsert, and an unreadable roster means no
-  // event rather than an event for every member.
-  const { data: priorCircleMembers, error: priorCircleErr } = await sc
-    .from('message_thread_members')
-    .select('user_id')
-    .eq('thread_id', threadId)
-    .is('left_at', null);
-  const priorCircleIds = priorCircleErr
-    ? null
-    : new Set(((priorCircleMembers ?? []) as any[]).map((m) => m.user_id as string));
-
-  // Upsert all current members as active.
-  const upsertRows = [...memberIds].map((userId) => ({
-    thread_id: threadId,
-    user_id: userId,
-    role: 'member',
-    joined_at: now,
-    left_at: null,
-  }));
-
-  const { error: upsertErr } = await sc.from('message_thread_members').upsert(upsertRows, {
-    onConflict: 'thread_id,user_id',
-    ignoreDuplicates: false,
-  });
-  if (upsertErr) throw new Error(`syncCircleChatMembers: member upsert failed for circle ${circleOwnerId}: ${upsertErr.message}`);
-
-  if (priorCircleIds !== null) {
-    const newcomers = [...memberIds].filter((id) => !priorCircleIds.has(id));
-    for (const userId of newcomers) {
-      void publishToThread(sc, threadId, {
-        type: 'member.joined',
-        payload: { userId, source: 'circle_sync', circleOwnerId, joinedAt: now },
-      });
-    }
-  }
-
-  // Mark any thread members no longer in the circle as left. Bound for the same
-  // reason as the trip branch's active-member read.
-  const { data: activeMembers, error: activeMembersErr } = await sc
-    .from('message_thread_members')
-    .select('user_id')
-    .eq('thread_id', threadId)
-    .is('left_at', null);
-
-  if (activeMembersErr) {
-    throw new Error(
-      `syncCircleChatMembers: active-member read from message_thread_members failed for circle ${circleOwnerId}: ` +
-        `${activeMembersErr.message} — refusing rather than reporting nobody to remove`,
-    );
-  }
-
-  const toRemove = ((activeMembers ?? []) as any[])
-    .map((m) => m.user_id as string)
-    .filter((id) => !memberIds.has(id));
-
-  if (toRemove.length > 0) {
-    const { error: removeErr } = await sc
-      .from('message_thread_members')
-      .update({ left_at: now })
-      .eq('thread_id', threadId)
-      .in('user_id', toRemove);
-    if (removeErr) throw new Error(`syncCircleChatMembers: member removal failed for circle ${circleOwnerId}: ${removeErr.message}`);
-  }
-
+  const settled = await settleCircleSeats(sc, circleOwnerId, threadId, ((circleMembers ?? []) as any[]).map((m) => m.other_id as string), openedBy);
+  if (!settled.ok) throw new Error(`syncCircleChatMembers: ${settled.message} (circle ${circleOwnerId})`);
   return threadId;
 }
-import { isAcceptedTripRow, tripChatThreadRole, withTripOwner } from '../lib/chatSync.js'; // follow-up hotfix 2026-10-24; at the foot so no cited line moves
+import { isAcceptedTripRow, settleCircleSeats, tripChatThreadRole, withTripOwner, writeSeats } from '../lib/chatSync.js'; // follow-up hotfix 2026-10-24; at the foot so no cited line moves

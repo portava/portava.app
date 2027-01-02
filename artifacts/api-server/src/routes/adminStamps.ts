@@ -563,8 +563,9 @@ router.post("/admin/stamps/artwork/approve-candidates", async (req, res) => {
   for (const catalogId of allCatalogIds) {
     const catalog = catalogMap.get(catalogId);
 
-    // Skip catalog entries we couldn't fetch or that are already approved.
-    if (!catalog || catalog.status === "approved") {
+    // Skip catalog entries we couldn't fetch, that are already approved, or that
+    // an administrator has rejected or archived.
+    if (!catalog || catalog.status !== "pending_artwork") {
       skipped++;
       results.push({ catalogId, versionId: "", action: "skipped" });
       continue;
@@ -608,30 +609,20 @@ router.post("/admin/stamps/artwork/approve-candidates", async (req, res) => {
     const best = remaining[0]; // newest candidate
 
     // 4b. Approve the chosen version row.
-    const { error: vErr } = await sc
-      .from("stamp_artwork_versions")
-      .update({ status: "approved", reviewed_by_admin_id: adminId, reviewed_at: nowIso })
-      .eq("id", best.id)
-      .eq("catalog_id", catalogId)
-      .eq("status", "candidate");
+    // 4c. Point catalog at the new active version.
+    const published = await publishCandidate(sc, catalogId, best.id, { status: catalog.status }, nowIso, adminId);
 
-    if (vErr) {
-      const msg = `approve version ${best.id} for catalog ${catalogId}: ${vErr.message}`;
+    if (published.outcome === "failed") {
+      const msg = published.step === "version"
+        ? `approve version ${best.id} for catalog ${catalogId}: ${published.error.message}`
+        : `update catalog ${catalogId}: ${published.error.message}`;
       errors.push(msg);
       results.push({ catalogId, versionId: best.id, action: "skipped", error: msg });
       continue;
     }
-
-    // 4c. Point catalog at the new active version.
-    const { error: catErr } = await sc
-      .from("universal_stamp_catalog")
-      .update({ active_version_id: best.id, status: "approved", updated_at: nowIso })
-      .eq("id", catalogId);
-
-    if (catErr) {
-      const msg = `update catalog ${catalogId}: ${catErr.message}`;
-      errors.push(msg);
-      results.push({ catalogId, versionId: best.id, action: "skipped", error: msg });
+    if (published.outcome === "decided_meanwhile") {
+      skipped++;
+      results.push({ catalogId, versionId: best.id, action: "skipped", error: "Somebody else has decided about this stamp or picture in the meantime." });
       continue;
     }
 
@@ -687,7 +678,7 @@ router.get("/admin/stamps/users/:userId/stamps", asyncHandler(async (req, res) =
   if (!admin) return;
   const { sc } = admin;
 
-  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+  const limit = Math.min(200, Math.max(1, Math.trunc(Number(req.query.limit) || 100)));
   const { data, error, count } = await sc
     .from("user_stamps")
     .select(
@@ -700,6 +691,15 @@ router.get("/admin/stamps/users/:userId/stamps", asyncHandler(async (req, res) =
 
   if (error) { sendError(res, "db_error", error.message); return; }
   void logAdminAccess(sc, admin.userId, "profile", userId, "view", accessReason(req));
-  const stamps = data ?? [];
-  res.json({ stamps, total: typeof count === "number" ? count : stamps.length });
+  // The selected ids are actionable even after revocation. Reject a partial
+  // page or unrelated rows before returning any of the person's record.
+  if (!Array.isArray(data) || count == null || !Number.isSafeInteger(count) || data.length !== Math.min(count, limit)
+    || data.some(row => typeof row?.id !== "string" || !isUuid(row.id) || typeof row.user_id !== "string"
+      || row.user_id.toLowerCase() !== userId.toLowerCase() || typeof row.is_revoked !== "boolean")
+    || new Set(data.map(row => row.id.toLowerCase())).size !== data.length) {
+    sendError(res, "db_error", "The stamp list could not be verified. Try again.");
+    return;
+  }
+  res.json({ stamps: data, total: count });
 }));
+import { publishCandidate } from "../lib/stamps/publishCandidate.js";

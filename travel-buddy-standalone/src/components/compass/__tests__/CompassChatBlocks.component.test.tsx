@@ -85,7 +85,7 @@ it('renders every block type plus the itinerary timeline', async () => {
   expect(screen.getByTestId(`compass-block-compare-${PLACE.id}`)).toBeTruthy();
   expect(screen.getByTestId('compass-block-itinerary')).toBeTruthy();
   expect(screen.getByText('Day 1')).toBeTruthy();
-  expect(screen.getByText('• Beach')).toBeTruthy();
+  expect(screen.getByText('Beach')).toBeTruthy();
 });
 
 it('renders nothing without blocks or itinerary (plain-text fallback)', async () => {
@@ -102,7 +102,7 @@ it('place card with coordinates deep-links to the map focused on the place', asy
   fireEvent.press(screen.getByTestId(`compass-block-place-${PLACE.id}`));
   expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({
     pathname: '/map',
-    params: expect.objectContaining({ lat: '10.3', lng: '123.9', focusId: PLACE.id }),
+    params: expect.objectContaining({ lat: '10.3', lng: '123.9', focusId: PLACE.id, city: 'Cebu' }),
   }));
 });
 
@@ -141,13 +141,27 @@ it('comparison event row navigates to the event screen', async () => {
   expect(pushMock).toHaveBeenCalledWith(`/event/${EVENT.id}`);
 });
 
+it('a comparison says of which place a fact is not known, in the picture and to a screen reader', async () => {
+  await render(
+    <CompassChatBlocks
+      blocks={[{ type: 'comparison', columns: ['Noise', 'Walk'], rows: [
+        { kind: 'place', id: PLACE.id, label: PLACE.name, values: ['Quiet', '\u2014'], place: PLACE },
+        { kind: 'event', id: EVENT.id, label: EVENT.title, values: ['Loud', null as unknown as string], event: EVENT },
+      ] }]}
+    />,
+  );
+  expect(screen.getAllByText('Not known')).toHaveLength(2);
+  expect(screen.queryByText('\u2014')).toBeNull();
+  expect(screen.getByTestId(`compass-block-compare-${EVENT.id}`).props.accessibilityValue).toEqual({ text: 'Noise: Loud, Walk: not known' });
+});
+
 it('event card with hydrated coords shows a Map button that deep-links to /map', async () => {
   const EVENT_WITH_COORDS = { ...EVENT, lat: 10.32, lng: 123.92 };
   await render(<CompassChatBlocks blocks={[{ type: 'event_cards', events: [EVENT_WITH_COORDS] }]} />);
   fireEvent.press(screen.getByTestId(`compass-block-event-map-${EVENT.id}`));
   expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({
     pathname: '/map',
-    params: expect.objectContaining({ lat: '10.32', lng: '123.92', focusId: EVENT.id }),
+    params: expect.objectContaining({ lat: '10.32', lng: '123.92', focusId: EVENT.id, city: 'Cebu' }),
   }));
 });
 
@@ -165,7 +179,7 @@ it('map block renders an inline mini-map preview; tapping it opens /map focused'
   fireEvent.press(preview);
   expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({
     pathname: '/map',
-    params: expect.objectContaining({ lat: '10.3', lng: '123.9', focusId: PLACE.id }),
+    params: expect.objectContaining({ lat: '10.3', lng: '123.9', focusId: PLACE.id, city: 'Cebu' }),
   }));
 });
 
@@ -183,7 +197,7 @@ it('event_cards block with coordinate-bearing events renders a mini-map preview;
   fireEvent.press(preview);
   expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({
     pathname: '/map',
-    params: expect.objectContaining({ lat: '10.32', lng: '123.92', focusId: EVENT.id }),
+    params: expect.objectContaining({ lat: '10.32', lng: '123.92', focusId: EVENT.id, city: 'Cebu' }),
   }));
 });
 

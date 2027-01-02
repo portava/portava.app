@@ -190,7 +190,7 @@ function buildPage(rendered: RenderedCase[], css: string, digest: string): strin
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Portava Wall — certification render set</title>
+<title>Rumazi Wall — certification render set</title>
 <!-- ${DIGEST_MARKER}${digest} -->
 <!-- Roboto is the Android platform font. The app sets NO fontFamily anywhere
      (@expo-google-fonts/inter is a dependency but is never loaded — there is no
@@ -242,7 +242,7 @@ ${css}
 </style></head>
 <body><div class="cert-doc">
 <header>
-<h1>Portava Wall — certification render set</h1>
+<h1>Rumazi Wall — certification render set</h1>
 <p>The five Wall object renderers, each at a typical density and at the densest
 card the code can currently emit, across the proposed supported width range.
 Built from the real renderers by

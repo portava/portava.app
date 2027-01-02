@@ -12,7 +12,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyRecipientResponse, liveShareNoticeCopy } from '../liveShareRecipient.ts';
+import { areaAgeCopy, classifyRecipientResponse, liveShareNoticeCopy } from '../liveShareRecipient.ts';
 
 const share = {
   shareId: 's1', status: 'active', sharingUserName: 'Ana', approximateArea: 'Lisbon, Portugal',
@@ -29,6 +29,14 @@ describe('classifyRecipientResponse', () => {
     const r = classifyRecipientResponse(404, { error: 'not_found', message: 'Live share has expired' });
     assert.equal(r.kind, 'ended');
     assert.match(r.kind === 'ended' ? r.message : '', /expired/);
+  });
+  it('404 with newerShareUnknown is retryable, not ended; a named newer share wins', () => {
+    const body = { error: 'not_found', message: 'We could not check whether a newer one is open. Please open the link again', newerShareUnknown: true };
+    const r = classifyRecipientResponse(404, body);
+    assert.equal(r.kind, 'error');
+    assert.match(r.kind === 'error' ? r.message : '', /Try again\.$/);
+    assert.equal(classifyRecipientResponse(404, { ...body, newerShareUnknown: 'yes' }).kind, 'ended');
+    assert.equal(classifyRecipientResponse(404, { ...body, newerShareId: '99999999-0000-4000-8000-000000000001' }).kind, 'ended');
   });
   it('403 is forbidden, not ended', () => {
     assert.equal(classifyRecipientResponse(403, { error: 'forbidden', message: 'x' }).kind, 'forbidden');
@@ -55,8 +63,24 @@ describe('liveShareNoticeCopy — what the sharer is told', () => {
     assert.equal(liveShareNoticeCopy({ recipientNotified: true }, 'Ana'), null);
     assert.equal(liveShareNoticeCopy({}, 'Ana'), null);
   });
-  it('a contact not on Portava is named as such', () => {
-    assert.match(liveShareNoticeCopy({ recipientNotified: false, recipientNoticeReason: 'recipient_not_on_portava' }, 'Ana') ?? '', /Ana isn't on Portava/);
+  it('a contact without a name is written as a person would say it', () => {
+    assert.match(liveShareNoticeCopy({ recipientNotified: true, replayed: true }, null) ?? '', /active and your contact was notified/);
+    assert.match(liveShareNoticeCopy({ recipientNotified: false, recipientNoticeReason: 'recipient_not_on_portava' }, null) ?? '', /^Your contact isn't/);
+  });
+  it('a replay does not claim delivery or a new hour of sharing', () => {
+    const copy = liveShareNoticeCopy({ recipientNotified: null }, 'Ana') ?? '';
+    assert.match(copy, /existing share is active/);
+    assert.match(copy, /couldn't confirm whether Ana was notified/);
+    assert.doesNotMatch(copy, /hour/);
+  });
+  it('a replay whose notice is stored says so, and still does not claim a new hour', () => {
+    const copy = liveShareNoticeCopy({ recipientNotified: true, replayed: true }, 'Ana') ?? '';
+    assert.match(copy, /existing share is active and Ana was notified/);
+    assert.doesNotMatch(copy, /hour|started/i);
+    assert.equal(liveShareNoticeCopy({ recipientNotified: true, replayed: false }, 'Ana'), null);
+  });
+  it('a contact not on Rumazi is named as such', () => {
+    assert.match(liveShareNoticeCopy({ recipientNotified: false, recipientNoticeReason: 'recipient_not_on_portava' }, 'Ana') ?? '', /Ana isn't on Rumazi/);
   });
   it('every other reason says only that they were not notified — never why (a block is not disclosed)', () => {
     for (const reason of ['blocked', 'suppressed', 'notice_failed', undefined]) {
@@ -64,5 +88,30 @@ describe('liveShareNoticeCopy — what the sharer is told', () => {
       assert.match(copy, /Ana wasn't notified/);
       assert.doesNotMatch(copy, /block/i);
     }
+  });
+});
+
+describe('areaAgeCopy', () => {
+  const now = Date.parse('2026-10-01T18:00:00Z');
+  const aged = (minutes: number | null, areaFreshness?: 'LIVE' | 'RECENT' | 'LAST_KNOWN' | 'OFFLINE') => areaAgeCopy({
+    areaStatus: 'known', areaFreshness,
+    areaObservedAt: minutes === null ? null : new Date(now - minutes * 60_000).toISOString(),
+  }, now);
+  it('a current area carries no label; an older one says how old, and when it is no longer live', () => {
+    assert.equal(aged(5, 'LIVE'), null);
+    assert.equal(aged(30, 'RECENT'), 'Seen here 30 min ago');
+    assert.equal(aged(180, 'LAST_KNOWN'), 'Last seen here 3 hr ago · not a live location');
+    assert.equal(aged(3 * 1440, 'LAST_KNOWN'), 'Last seen here 3 days ago · not a live location');
+  });
+  it('a local clock behind the observation cannot erase a stale classification', () => {
+    assert.equal(aged(-120, 'LAST_KNOWN'), 'Last known area · not a live location');
+    assert.equal(aged(30, 'OFFLINE'), 'Last known area · not a live location');
+  });
+  it('a card left open ages: the label follows the clock, not the class the server answered with', () => {
+    assert.equal(aged(61, 'LIVE'), 'Last seen here 1 hr ago · not a live location');
+  });
+  it('a city the phone never confirmed is not a live location; an older server makes no claim', () => {
+    assert.match(aged(null, 'OFFLINE') ?? '', /Not a live location/);
+    assert.equal(aged(null), null);
   });
 });

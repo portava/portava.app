@@ -10,6 +10,7 @@
  * Run: node --import tsx/esm --test src/test/rentABuddySpecNoShow.test.ts
  */
 import { describe, it, before, after, beforeEach } from "node:test";
+import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
@@ -71,6 +72,7 @@ function req(
 // ── Fake client state ─────────────────────────────────────────────────────────
 
 interface NSState {
+  refuse?: "event" | "status";
   bookings:       Record<string, any>;
   buddyProfiles:  Record<string, any>;
   safetyEvents:   any[];
@@ -106,6 +108,10 @@ function makeClient() {
 
       async _resolve(): Promise<any> {
         const t = this._table;
+        if ((state.refuse === "event" && t === "rent_buddy_safety_events" && this._insertData) ||
+            (state.refuse === "status" && t === "rent_buddy_bookings" && this._updateData)) {
+          return { data: null, error: { code: "P0001", message: "booking_no_show_blocked", details: "reconfirmation_open", hint: "private" } };
+        }
 
         if (this._insertData !== null) {
           const row = { id: `gen-${Math.random().toString(36).slice(2)}`, ...this._insertData };
@@ -195,8 +201,8 @@ before(async () => {
   app.use(express.json());
   app.use("/api", rentABuddySpecRouter);
 
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;
@@ -380,7 +386,7 @@ const RD_ADMIN_ID      = "rd-admin-user-1";
 const RD_TRAVELER_ID   = "rd-traveler-user-1";
 const RD_BUDDY_PROF_ID = "rd-buddy-prof-1";
 const RD_BUDDY_USER_ID = "rd-buddy-user-1";
-const RD_BOOKING_ID    = "rd-booking-uuid-2";
+const RD_BOOKING_ID    = "5b0f3c1a-0000-4000-8000-000000000002";
 const RD_DISPUTE_ID    = "rd-dispute-uuid-1";
 
 interface RdState {
@@ -417,6 +423,8 @@ function makeResolveClient() {
       update(data: any)         { this._updateData = data; return this; },
       eq(col: string, val: any) { this._filters.push(["eq", col, val]); return this; },
       in(col: string, vals: any[]) { this._filters.push(["in", col, vals]); return this; },
+      order()                   { return this; },
+      limit()                   { return this; },
       maybeSingle()             { this._isMaybe  = true; return this; },
       single()                  { this._isSingle = true; return this; },
 
@@ -428,6 +436,10 @@ function makeResolveClient() {
 
       async _resolve(): Promise<any> {
         const t = this._table;
+        if ((state.refuse === "event" && t === "rent_buddy_safety_events" && this._insertData) ||
+            (state.refuse === "status" && t === "rent_buddy_bookings" && this._updateData)) {
+          return { data: null, error: { code: "P0001", message: "booking_no_show_blocked", details: "reconfirmation_open", hint: "private" } };
+        }
 
         // ── INSERT ──────────────────────────────────────────────────────────
         if (this._insertData !== null) {
@@ -465,6 +477,9 @@ function makeResolveClient() {
           if (eqId?.[2] === RD_ADMIN_ID) return { data: { role: "admin" }, error: null };
           return { data: null, error: null };
         }
+
+        // Lists: the administrator is on none of the bookings.
+        if (!this._isSingle && !this._isMaybe && (t === "rent_buddy_bookings" || t === "rent_buddy_profiles")) return { data: [], error: null };
 
         if (t === "rent_buddy_bookings") {
           const eqId = this._filters.find(([op, col]) => op === "eq" && col === "id");
@@ -586,5 +601,52 @@ describe("POST resolve-dispute — no_show_count increment guard", () => {
       0,
       "no_show_count must not increment when booking is resolved as completed",
     );
+  });
+});
+
+for (const stage of ["event", "status"] as const) {
+  it(`reports a pending change at the ${stage} write without claiming a grace period`, async () => {
+    state.refuse = stage;
+    const r = await req("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/report-no-show`, {});
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, "booking_no_show_blocked");
+    assert.equal(r.body.reportRecorded, stage === "status");
+    assert.equal(state.safetyEvents.length, stage === "status" ? 1 : 0);
+    assert.equal(state.bookings[BOOKING_ID].status, "confirmed");
+    assert.equal(r.body.gracePeriodExpiresAt, undefined);
+    assert.doesNotMatch(JSON.stringify(r.body), /private|reconfirmation_open/);
+  });
+}
+
+describe("booking change refusals", () => {
+  const start = { code: "P0001", message: "booking_start_blocked" };
+  for (const [details, expected] of [
+    ["payment_unresolved", /payment to finish/],
+    ["finance_answer_required", /unavailable/],
+    ["reconfirmation_open", /pending booking change/],
+    ["internal detail", /^Review the booking before starting\.$/],
+  ] as const) {
+    it(`gives a safe start explanation for ${details}`, () => {
+      assert.match(bookingChangeRefusal({ ...start, details }, "start")!.message, expected);
+    });
+  }
+
+  it("distinguishes a recorded safety check-in from a no-show report", () => {
+    const result = bookingChangeRefusal({ ...start, message: "booking_no_show_blocked" }, "checkin");
+    assert.equal(result?.checkinRecorded, true);
+    assert.equal(result?.reportRecorded, undefined);
+  });
+
+  it("distinguishes blocked terms, price and rejected add-ons", () => {
+    const price = { ...start, message: "booking_price_change_unrecorded" };
+    assert.match(bookingChangeRefusal({ ...start, message: "booking_terms_change_blocked" }, "terms")!.message, /pending/);
+    assert.match(bookingChangeRefusal(price, "terms")!.message, /price/);
+    assert.deepEqual(bookingChangeRefusal(price, "addons"), bookingChangeRefusal(price, "terms"));
+  });
+
+  it("leaves unrelated, wrong-stage and non-trigger failures alone", () => {
+    assert.equal(bookingChangeRefusal(start, "event"), null);
+    assert.equal(bookingChangeRefusal({ ...start, code: "23505" }, "start"), null);
+    assert.equal(bookingChangeRefusal({ ...start, message: "booking_start_blocked extra" }, "start"), null);
   });
 });

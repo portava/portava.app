@@ -1,0 +1,101 @@
+J30  Who may open the early-backup panel, and when
+scoring: scored   tags: early-backup, changed-consent, eligibility   requirements: R-50, R-51, R-52
+
+   1. t=9  D request @S party=1 checkpoint=1 [intent d1]
+      -> ok | pending for 1 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [D] waitlist [] | D:1:pending
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+   2. t=10  host decline @S target="D" [intent h0]
+      -> ok | declined for 1
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | D:1:declined
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      note: A host decline is not a capacity denial.
+   3. t=11  P request @S party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | D:1:declined P:2:pending
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+   4. t=12  host approve @S target="P" [intent h1]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats)
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   5. t=13  A request @S party=2 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 2 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   6. t=14  N request @S party=1 checkpoint=1 [intent n1]
+      -> rejected:no_whole_party_fit | capacity_denied for 1 | next none
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [] | no parties
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   7. t=15  P2 request @S2 party=2 checkpoint=1 [intent q1]
+      -> ok | pending for 2 | next wait_host
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 upcoming/open rev 1 seats 0/2 free 2 | pending [P2] waitlist [] | P2:2:pending
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   8. t=16  host approve @S2 target="P2" [intent h2]
+      -> ok | approved for 2
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P2:2:approved(2 seats)
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P2@S2:confirmed P@S:confirmed
+   9. t=17  W join_waitlist @S2 party=2 checkpoint=1 [intent w1]
+      -> ok | waitlisted for 2 | next wait_host
+      S upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P2:2:approved(2 seats) W:2:waitlisted
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P2@S2:confirmed P@S:confirmed
+      note: A waitlist position alone is not a denial.
+  10. t=50  host grant_backup @T
+      -> ok
+      S upcoming/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 upcoming/closed rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P2:2:approved(2 seats) W:2:waitlisted
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P2@S2:confirmed P@S:confirmed
+  11. t=104  A show_backup source="S" opened=true
+      -> rejected:source_not_ended | options []
+      S awaiting_host/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 awaiting_host/closed rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P2:2:approved(2 seats) W:2:waitlisted
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      calendar P2@S2:confirmed P@S:confirmed
+      note: The original outing ends at 105; one tick earlier the panel has nothing to show.
+  12. t=110  A show_backup source="S" opened=false
+      -> rejected:explicit_action_required | options []
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P2:2:approved(2 seats) W:2:waitlisted
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      note: The panel is never opened on the traveler's behalf.
+  13. t=110  A show_backup source="S" opened=true
+      -> ok | options [T]
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P2:2:approved(2 seats) W:2:waitlisted
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+  14. t=110  W show_backup source="S2" opened=true
+      -> rejected:no_recorded_denial | options []
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P2:2:approved(2 seats) W:2:waitlisted
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+  15. t=110  D show_backup source="S" opened=true
+      -> rejected:no_recorded_denial | options []
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P2:2:approved(2 seats) W:2:waitlisted
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+  16. t=110  N show_backup source="S" opened=true
+      -> rejected:consent_required | options []
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P2:2:approved(2 seats) W:2:waitlisted
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+  17. t=131  A show_backup source="S" opened=true
+      -> ok | options []
+      S ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [] | D:1:declined P:2:approved(2 seats) A:2:capacity_denied N:1:capacity_denied
+      S2 ended/closed rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P2:2:approved(2 seats) W:2:waitlisted
+      T upcoming/open rev 1 seats 0/8 free 8 | pending [] waitlist [] | no parties
+      note: The filing window [108, 131) is closed: an empty panel, not an error.

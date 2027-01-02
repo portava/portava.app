@@ -12,22 +12,11 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Zap, MapPin, Clock, X } from 'lucide-react-native';
-import { space, radius, type as t } from '../theme/tokens.ts';
+import { icon } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
+import { pressedLook, say } from '../features/telegraph/ui/look.ts';
+import { RoundButton } from '../features/telegraph/ui/RoundButton.tsx';
 import type { TelegraphSuggestion } from '../services/telegraphChat.ts';
-
-const CATEGORY_COLORS: Record<string, string> = {
-  food: '#F97316',
-  nightlife: '#8B5CF6',
-  beach: '#0EA5E9',
-  attraction: '#10B981',
-  transport: '#6B7280',
-  meetup: 'operational', // census T124: the scheme's teal, resolved at render (it was vermilion)
-  poll: '#EC4899',
-  plan: '#F59E0B',
-  availability: '#14B8A6',
-  activity: '#6366F1',
-};
 
 const ACTION_LABELS: Record<string, string> = {
   add_to_plan: 'Add to Plan',
@@ -50,8 +39,6 @@ export function TelegraphChatCard({
   const { palette, styles } = useTelegraphTheme(makeStyles);
   const [acting, setActing] = useState(false);
 
-  const chipHue = CATEGORY_COLORS[suggestion.category] ?? CATEGORY_COLORS.activity;
-  const chipColor = chipHue === 'operational' ? palette.operational : chipHue;
   const actionLabel = ACTION_LABELS[suggestion.action_type] ?? 'View';
 
   async function handleAction() {
@@ -70,22 +57,19 @@ export function TelegraphChatCard({
     <View style={styles.card}>
       {/* Header row */}
       <View style={styles.headerRow}>
-        <View style={styles.zapBadge}>
-          <Zap size={10} color={palette.operationalOn} fill={palette.operationalOn} />
-        </View>
-        <Text style={styles.brandLabel}>Telegraph suggestion</Text>
-        <View style={[styles.chip, { backgroundColor: chipColor + '22' }]}>
-          <Text style={[styles.chipText, { color: chipColor }]}>
-            {suggestion.category}
-          </Text>
-        </View>
-        <Pressable
-          style={styles.dismissBtn}
+        <Zap size={icon.s16} strokeWidth={2.2} color={palette.recvText} fill={palette.recvText} />
+        <Text style={styles.brandLabel} numberOfLines={1}>
+          <Text>Telegraph suggestion</Text>
+          {suggestion.category ? <Text style={styles.kind}>{` · ${suggestion.category.charAt(0).toUpperCase()}${suggestion.category.slice(1)}`}</Text> : null}
+        </Text>
+        <RoundButton
+          accessibilityLabel={'Dismiss ' + suggestion.title}
+          disabled={acting}
+          tone="plain"
           onPress={() => onDismiss(suggestion.id)}
-          hitSlop={8}
         >
-          <X size={14} color={palette.mute} />
-        </Pressable>
+          <X size={icon.s20} strokeWidth={2.2} color={palette.mute} />
+        </RoundButton>
       </View>
 
       {/* Title */}
@@ -103,7 +87,7 @@ export function TelegraphChatCard({
         <View style={styles.contextRow}>
           {suggestion.location_context && (
             <View style={styles.contextItem}>
-              <MapPin size={11} color={palette.mute} />
+              <MapPin size={icon.s14} strokeWidth={2.2} color={palette.mute} />
               <Text style={styles.contextText} numberOfLines={1}>
                 {suggestion.location_context}
               </Text>
@@ -111,7 +95,7 @@ export function TelegraphChatCard({
           )}
           {suggestion.time_context && (
             <View style={styles.contextItem}>
-              <Clock size={11} color={palette.mute} />
+              <Clock size={icon.s14} strokeWidth={2.2} color={palette.mute} />
               <Text style={styles.contextText}>{suggestion.time_context}</Text>
             </View>
           )}
@@ -120,12 +104,15 @@ export function TelegraphChatCard({
 
       {/* Action button */}
       <Pressable
-        style={[styles.actionBtn, acting && { opacity: 0.6 }]}
-        onPress={handleAction}
+        style={({ pressed }) => [styles.actionBtn, acting && { opacity: 0.6 }, pressed && pressedLook]}
+        accessibilityRole="button"
+        accessibilityLabel={actionLabel}
+        accessibilityState={{busy:acting, disabled:acting}}
+        onPress={() => void handleAction()}
         disabled={acting}
       >
         {acting ? (
-          <ActivityIndicator size="small" color={palette.operationalOn} />
+          <ActivityIndicator size="small" color={palette.mainOn} />
         ) : (
           <Text style={styles.actionLabel}>{actionLabel}</Text>
         )}
@@ -134,99 +121,17 @@ export function TelegraphChatCard({
   );
 }
 
-// census T123/T124: the scheme's palette; the Telegraph mark and the action are ordinary emphasis (teal).
+// census T123/T124: the scheme's palette; the Telegraph mark and the action are ordinary emphasis (ink).
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  card: {
-    backgroundColor: p.surfaceRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: p.operational + '33',
-    padding: space.md,
-    gap: 6,
-  },
-
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  zapBadge: {
-    width: 16,
-    height: 16,
-    borderRadius: 4,
-    backgroundColor: p.operational,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandLabel: {
-    ...t.stamp,
-    fontFamily: 'Courier',
-    fontSize: 10,
-    color: p.operational,
-    letterSpacing: 0.3,
-    flex: 1,
-  },
-  chip: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  chipText: {
-    fontSize: 10,
-    fontWeight: '600',
-    fontFamily: 'Courier',
-    textTransform: 'uppercase',
-    letterSpacing: 0.3,
-  },
-  dismissBtn: {
-    padding: 2,
-  },
-
-  title: {
-    ...t.bodyStrong,
-    color: p.recvText,
-    fontSize: 14,
-    fontWeight: '700',
-    lineHeight: 18,
-  },
-  reason: {
-    ...t.small,
-    color: p.mute,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-
-  contextRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 2,
-  },
-  contextItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  contextText: {
-    ...t.stamp,
-    fontFamily: 'Courier',
-    fontSize: 11,
-    color: p.mute,
-  },
-
-  actionBtn: {
-    marginTop: 4,
-    backgroundColor: p.operational,
-    borderRadius: radius.md,
-    paddingVertical: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 34,
-  },
-  actionLabel: {
-    ...t.bodyStrong,
-    color: p.operationalOn,
-    fontSize: 13,
-    fontWeight: '700',
-  },
+  card: { backgroundColor: p.soft, borderRadius: 22, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 14 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: -10 },
+  brandLabel: { ...say.small, fontWeight: '700', color: p.recvText, flex: 1 },
+  kind: { fontWeight: '500', color: p.mute },
+  title: { ...say.name, color: p.recvText },
+  reason: { ...say.body, color: p.mute, marginTop: 3 },
+  contextRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 8 },
+  contextItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  contextText: { ...say.small, color: p.recvText, fontVariant: ['tabular-nums'] },
+  actionBtn: { marginTop: 12, minHeight: 46, borderRadius: 23, paddingHorizontal: 20, backgroundColor: p.main, alignItems: 'center', justifyContent: 'center' },
+  actionLabel: { ...say.button, color: p.mainOn },
 });

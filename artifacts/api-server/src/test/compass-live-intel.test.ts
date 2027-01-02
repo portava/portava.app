@@ -112,7 +112,7 @@ function makeClient(db: Record<string, any[]>, failReads: string[] = []) {
       in: () => b,
       is: () => b,
       order: () => b,
-      limit: (n: number) => { filtered = filtered.slice(0, n); return b; },
+      limit: (n: number) => { filtered = filtered.slice(0, n); return b; }, range: (from: number, to: number) => { filtered = filtered.slice(from, to + 1); return b; },
       maybeSingle: () => Promise.resolve(failed ? { data: null, error: failed } : { data: filtered[0] ?? null, error: null }),
       then: (resolve: any) => resolve(failed ? { data: null, error: failed } : { data: filtered, error: null }),
     };
@@ -124,7 +124,7 @@ function makeClient(db: Record<string, any[]>, failReads: string[] = []) {
 // The place's own stored coordinates — the live lookup's identity anchor (D-67).
 const CEBU: LiveVenueAnchor = { lat: 10.3157, lng: 123.8854 };
 const PLACE = {
-  id: "place-1", name: "Cafe Uno", category: "food", primary_category: "cafe",
+  id: "place-1", status: "active", name: "Cafe Uno", category: "food", primary_category: "cafe",
   city: "Cebu", neighborhood: null, rating: 4.5, saved_count: 3, verified: true,
   blurb: "Great beans", secondary_categories: null, place_type: "cafe",
   lat: CEBU.lat, lng: CEBU.lng,
@@ -271,7 +271,7 @@ describe("Phase 8 — confidence carried into UI blocks", () => {
         name: "get_place_details", arguments: {},
         result: {
           place: {
-            id: "place-1", name: "Cafe Uno", category: "food", city: "Cebu",
+            id: "place-1", status: "active", name: "Cafe Uno", category: "food", city: "Cebu",
             verified: true,
             confidence: makeConfidence("community_reported"),
             liveStatus: { available: true, openNow: false, source: "foursquare", checkedAt: "2026-07-20T00:00:00Z", confidence: makeConfidence("verified_live") },
@@ -306,7 +306,7 @@ describe("Phase 8 — confidence carried into UI blocks", () => {
       name: "get_place_details", arguments: {},
       result: {
         place: {
-          id: "place-1", name: "Cafe Uno",
+          id: "place-1", status: "active", name: "Cafe Uno",
           confidence: makeConfidence("historical"),
           liveStatus: { available: false, openNow: null, dataNote: CANT_VERIFY_NOTE, confidence: makeConfidence("historical", CANT_VERIFY_NOTE) },
         },

@@ -7,11 +7,12 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Lock, EyeOff } from 'lucide-react-native';
-import { UniversalStampArtwork } from './UniversalStampArtwork.tsx';
-import type { PassportStamp } from '../../types/models.ts';
+import { PassportStampFace } from '../passport/PassportStampFace.tsx';
 import type { PassportStampNew } from '../../services/passportStamps.ts';
-import { color, space, radius, type as t, icon, dot } from '../../theme/tokens.ts';
-import { RARITY_COLORS, normalizeRarity, hasGlowRing } from '../../lib/stampRarity.ts';
+import { icon } from '../../theme/tokens.ts';
+import { brand, TILT_DEG } from '../../theme/brand.ts';
+import { DANGER } from '../ui/formKit.tsx';
+import { normalizeRarity, RARITY_LABEL } from '../../lib/stampRarity.ts';
 
 const VISIBILITY_LABEL: Record<string, string> = {
   private:      'Private',
@@ -34,45 +35,36 @@ interface Props {
 export function StampCard({ stamp, isOwner, onPress }: Props) {
   const legacy = toLegacy(stamp);
   const rarity = normalizeRarity(stamp.definition?.rarity);
-  const rarityColor = RARITY_COLORS[rarity].ring;
-  const showGlow = hasGlowRing(rarity);
   const isNonPublic = stamp.visibility !== 'public' && !stamp.isRevoked;
   const isHidden = isOwner && !stamp.displayOnPassport && !stamp.isRevoked;
   const visLabel = VISIBILITY_LABEL[stamp.visibility];
 
   const inner = (
     <View style={[styles.card, isHidden && styles.cardHidden]}>
-      <View style={[
-        styles.artworkWrap,
-        showGlow && { borderWidth: 1.5, borderRadius: 12, borderColor: RARITY_COLORS[rarity].ring },
-      ]}>
-        <UniversalStampArtwork
+      <View style={styles.artworkWrap}>
+        <PassportStampFace
+          isOwner={isOwner}
           activeArtworkUrl={stamp.activeArtworkUrl ?? stamp.definition?.universalArtworkUrl}
           thumbnailUrl={stamp.thumbnailUrl}
           stamp={legacy}
-          size={80}
-          showPendingLabel={false}
+          size={92}
         />
         {isOwner && isNonPublic && (
           <View style={styles.lockBadge}>
-            <Lock size={9} color="#fff" strokeWidth={2.5} />
+            <Lock size={13} color={brand.paper} strokeWidth={2.6} />
           </View>
         )}
         {isHidden && (
           <View style={styles.hiddenBadge}>
-            <EyeOff size={9} color="#fff" strokeWidth={2.5} />
+            <EyeOff size={13} color={brand.paper} strokeWidth={2.6} />
           </View>
         )}
       </View>
 
       <Text style={styles.name} numberOfLines={2}>{legacy.label}</Text>
 
-      {rarity && (
-        <View style={[styles.rarityDot, { backgroundColor: rarityColor }]} />
-      )}
-
       {(stamp.neighborhood || stamp.city || stamp.country) && (
-        <Text style={styles.location} numberOfLines={1}>
+        <Text style={styles.date} numberOfLines={2}>
           {[stamp.neighborhood, stamp.city, stamp.country].filter(Boolean).join(', ')}
         </Text>
       )}
@@ -80,87 +72,41 @@ export function StampCard({ stamp, isOwner, onPress }: Props) {
       <Text style={styles.date}>
         {new Date(stamp.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
       </Text>
+      {/* In words: the coloured dot that used to stand here said it to nobody who does not know the colours. */}
+      {rarity !== 'common' ? <Text style={styles.rarity}>{RARITY_LABEL[rarity]}</Text> : null}
 
       {isOwner && isNonPublic && visLabel && (
-        <View style={styles.visPill}>
-          <Text style={styles.visText}>{visLabel}</Text>
-        </View>
+        <Text style={styles.visText}>{visLabel}</Text>
       )}
       {isHidden && (
-        <View style={[styles.visPill, styles.hiddenPill]}>
-          <Text style={[styles.visText, styles.hiddenText]}>Hidden</Text>
-        </View>
+        <Text style={styles.visText}>Hidden</Text>
       )}
+      {/* The artwork of a revoked stamp is a pale lock, which looks like one that was never earned. */}
+      {isOwner && stamp.isRevoked ? <Text style={styles.revoked}>Revoked</Text> : null}
     </View>
   );
 
   return onPress ? (
-    <Pressable onPress={onPress} hitSlop={4} style={styles.pressable}>
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4} style={({ pressed }) => [styles.pressable, pressed && styles.pressed]}>
       {inner}
     </Pressable>
   ) : inner;
 }
 
+const BADGE = icon.s26;
+const badge = { position: 'absolute', width: BADGE, height: BADGE, borderRadius: BADGE / 2, backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: brand.paper } as const;
+
 const styles = StyleSheet.create({
   pressable: { flex: 1 },
-  card: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: space.md,
-    paddingHorizontal: space.xs,
-    gap: 3,
-  },
-  artworkWrap: { position: 'relative', marginBottom: 4 },
-  lockBadge: {
-    position: 'absolute',
-    top: -3,
-    right: -3,
-    width: icon.s18, height: icon.s18,
-    borderRadius: icon.s18 / 2,
-    backgroundColor: '#6B7280',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: color.paper,
-  },
-  name: {
-    ...t.small,
-    color: color.ink,
-    fontWeight: '700',
-    textAlign: 'center',
-    fontFamily: 'Courier',
-    letterSpacing: 0.4,
-  },
-  rarityDot: {
-    width: dot.s6,
-    height: dot.s6,
-    borderRadius: dot.s6 / 2,
-    marginVertical: 2,
-    opacity: 0.8,
-  },
-  location: { ...t.small, color: color.mute, fontSize: 10, textAlign: 'center' },
-  date:     { ...t.small, color: color.faint, fontSize: 10, textAlign: 'center' },
-  visPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    backgroundColor: '#F3F4F6',
-    marginTop: 2,
-  },
-  visText: { fontSize: 10, color: '#6B7280', fontWeight: '600' },
-  cardHidden: { opacity: 0.65 },
-  hiddenBadge: {
-    position: 'absolute',
-    bottom: -3,
-    right: -3,
-    width: icon.s18, height: icon.s18,
-    borderRadius: icon.s18 / 2,
-    backgroundColor: '#9CA3AF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: color.paper,
-  },
-  hiddenPill: { backgroundColor: '#E5E7EB' },
-  hiddenText: { color: '#9CA3AF' },
+  pressed: { opacity: 0.86, transform: [{ scale: 0.975 }] },
+  card: { flex: 1, alignItems: 'center', paddingVertical: 14, paddingHorizontal: 5, gap: 1 },
+  artworkWrap: { marginBottom: 14, transform: [{ rotate: TILT_DEG }] },
+  lockBadge: { ...badge, top: -9, right: -9 },
+  hiddenBadge: { ...badge, bottom: -9, right: -9 },
+  name: { fontSize: 15, lineHeight: 19, fontWeight: '800', letterSpacing: -0.35, color: brand.ink, textAlign: 'center' },
+  date: { fontSize: 13, lineHeight: 17, letterSpacing: -0.1, color: brand.secondary, textAlign: 'center' },
+  rarity: { fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.1, color: brand.strong, textAlign: 'center' },
+  visText: { fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.1, color: brand.ink, textAlign: 'center' },
+  revoked: { fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.1, color: DANGER, textAlign: 'center' },
+  cardHidden: { opacity: 0.75 },
 });

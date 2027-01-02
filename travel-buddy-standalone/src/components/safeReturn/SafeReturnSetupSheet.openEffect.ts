@@ -6,7 +6,11 @@
  *
  * `runOpenEffect` (pure, no timeout):
  *   A) active session exists   → call onStarted(id) + onClose, leave modal hidden
+ *   A2) the session is PENDING → open the modal on that timer: monitoring has
+ *       not started, so it is neither a running timer nor "no timer"
  *   B) no active session       → signal that the modal should open (form path)
+ *   B0) Safe Return is switched off → onSwitchedOff + onClose: no form can work
+ *   B2) the read FAILED        → open the form fail-open, marked unresolved
  *   C) getActiveSession throws → signal that the modal should open (fail-open)
  *
  * `startCheckedOpenEffect` (full effect with safety-net timeout):
@@ -24,18 +28,26 @@
 
 export interface ActiveSession {
   id: string;
+  /** Absent in older fixtures; only an explicit 'pending' changes the outcome. */
+  status?: string;
 }
 
 export interface OpenEffectCallbacks {
   onStarted?: (sessionId: string) => void;
+  /** Safe Return is switched off on the server. The person must be told, because no form opens. */
+  onSwitchedOff?: () => void;
   onClose: () => void;
-  getActiveSession: () => Promise<{ session: ActiveSession | null }>;
+  getActiveSession: () => Promise<{ session: ActiveSession | null; unavailable?: true; featureEnabled?: boolean }>;
 }
 
 export interface OpenEffectResult {
   /** True when the form modal should become visible. False when an active
    *  session was found and the caller was redirected via onStarted + onClose. */
   modalShouldOpen: boolean;
+  /** A timer was created but never started: show it, not the form or a running timer. */
+  pending?: ActiveSession;
+  /** The check could not be made: the form opens, visibly unresolved and retryable. */
+  unresolved?: true;
 }
 
 /**
@@ -47,11 +59,12 @@ export interface OpenEffectResult {
  * flag (and the side effects produced via `onStarted` / `onClose`).
  */
 export async function runOpenEffect(opts: OpenEffectCallbacks): Promise<OpenEffectResult> {
-  const { onStarted, onClose, getActiveSession } = opts;
+  const { onStarted, onSwitchedOff, onClose, getActiveSession } = opts;
 
   try {
-    const { session } = await getActiveSession();
+    const { session, unavailable, featureEnabled } = await getActiveSession();
 
+    if (session?.status === 'pending') return { modalShouldOpen: true, pending: session };
     if (session) {
       // Active session found — redirect instead of showing the form.
       onStarted?.(session.id);
@@ -59,11 +72,17 @@ export async function runOpenEffect(opts: OpenEffectCallbacks): Promise<OpenEffe
       return { modalShouldOpen: false };
     }
 
+    if (featureEnabled === false) {
+      onSwitchedOff?.();
+      onClose();
+      return { modalShouldOpen: false };
+    }
+
     // No active session — let the form open.
-    return { modalShouldOpen: true };
+    return unavailable ? { modalShouldOpen: true, unresolved: true } : { modalShouldOpen: true };
   } catch {
     // Network / server error — fail-open so the user can still attempt setup.
-    return { modalShouldOpen: true };
+    return { modalShouldOpen: true, unresolved: true };
   }
 }
 
@@ -73,14 +92,17 @@ export interface CheckedOpenEffectCallbacks {
   /** Called with `true` when the check starts and `false` when it resolves. */
   onCheckingChange?: (checking: boolean) => void;
   onStarted?: (sessionId: string) => void;
+  /** See `OpenEffectCallbacks`. */
+  onSwitchedOff?: () => void;
   onClose: () => void;
-  getActiveSession: () => Promise<{ session: ActiveSession | null }>;
+  getActiveSession: () => Promise<{ session: ActiveSession | null; unavailable?: true; featureEnabled?: boolean }>;
   /**
    * Called when no active session was found and the form modal should become
    * visible. This is the point where the component should set `modalVisible`
-   * and start loading contacts.
+   * and start loading contacts. The result says whether a pending timer was
+   * found or the check was unresolved.
    */
-  onModalShouldOpen?: () => void;
+  onModalShouldOpen?: (result: OpenEffectResult) => void;
   /**
    * Called when the safety-net timeout fires and `onTimeout` is provided.
    * When this is set, `onClose` is NOT called by the timeout path — the
@@ -140,7 +162,7 @@ export function startCheckedOpenEffect(
   callbacks: CheckedOpenEffectCallbacks,
   { timeoutMs = 5_000 }: CheckedOpenEffectOptions = {},
 ): CheckedOpenEffectHandle {
-  const { onCheckingChange, onStarted, onClose, getActiveSession, onModalShouldOpen, onTimeout } = callbacks;
+  const { onCheckingChange, onStarted, onSwitchedOff, onClose, getActiveSession, onModalShouldOpen, onTimeout } = callbacks;
   let live = true;
   // Set to true when the safety-net timeout fires. Prevents the still-in-flight
   // promise from calling onCheckingChange(false) or onModalShouldOpen after the
@@ -165,13 +187,14 @@ export function startCheckedOpenEffect(
   (async () => {
     onCheckingChange?.(true);
 
-    let modalShouldOpen = true;
+    let result: OpenEffectResult = { modalShouldOpen: true, unresolved: true };
     try {
-      ({ modalShouldOpen } = await runOpenEffect({
+      result = await runOpenEffect({
         onStarted: (id) => { if (live && !timedOut) onStarted?.(id); },
+        onSwitchedOff: () => { if (live && !timedOut) onSwitchedOff?.(); },
         onClose: () => { if (live && !timedOut) onClose(); },
         getActiveSession,
-      }));
+      });
     } catch {
       // runOpenEffect has its own try/catch; this guard prevents a permanently
       // stuck indicator in the unlikely event it throws anyway.
@@ -183,7 +206,7 @@ export function startCheckedOpenEffect(
     }
 
     if (!live || timedOut) return;
-    if (modalShouldOpen) onModalShouldOpen?.();
+    if (result.modalShouldOpen) onModalShouldOpen?.(result);
   })();
 
   return {

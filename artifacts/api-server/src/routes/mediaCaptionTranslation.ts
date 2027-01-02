@@ -21,7 +21,7 @@ const publishBody = z.object({ version: generation, revisionKey: revision, draft
 router.use('/media/caption-translations', json({ limit: '384kb' }), asyncHandler(async (req, res, next) => {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Vary', 'Authorization');
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, req.method === 'GET' ? undefined : 'current'); // D32-1: a write gives a consent, and no route is matched yet
   if (!auth) return;
   const client = getServiceClient();
   if (!client) { sendError(res, 'server_not_configured', 'Subtitle translation unavailable.'); return; }

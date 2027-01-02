@@ -1,0 +1,29 @@
+J07  Changing a pending party needs the old size, the revision and a confirmation
+scoring: scored   tags: resize, receipt, retry, party-ownership   requirements: R-11, R-15
+
+   1. t=10  A request @O1 party=2 checkpoint=1 [intent a1]
+      -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/6 free 6 | pending [A] waitlist [] | A:2:pending
+   2. t=11  A resize @O1 party=3 expect=2 checkpoint=1 confirmed=true [intent a2]
+      -> ok | pending for 3 | next wait_host
+      O1 upcoming/open rev 1 seats 0/6 free 6 | pending [A] waitlist [] | A:3:pending
+   3. t=12  A resize @O1 party=4 expect=2 checkpoint=1 confirmed=true [intent a3]
+      -> rejected:party_mismatch | pending for 3 | next wait_host
+      O1 upcoming/open rev 1 seats 0/6 free 6 | pending [A] waitlist [] | A:3:pending
+      note: Another screen already changed the party; the stale edit shows the stored size.
+   4. t=13  A resize @O1 party=4 expect=3 checkpoint=1 confirmed=false [intent a4]
+      -> rejected:needs_confirmation | pending for 3 | next wait_host
+      O1 upcoming/open rev 1 seats 0/6 free 6 | pending [A] waitlist [] | A:3:pending
+   5. t=14  A resize @O1 party=3 expect=2 checkpoint=1 confirmed=true [intent a2]
+      -> replayed | pending for 3 | next wait_host
+      O1 upcoming/open rev 1 seats 0/6 free 6 | pending [A] waitlist [] | A:3:pending
+      note: Replaying the first edit does not apply it again.
+   6. t=15  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 3
+      O1 upcoming/open rev 1 seats 3/6 free 3 | pending [] waitlist [] | A:3:approved(3 seats)
+      calendar A@O1:confirmed
+   7. t=16  A resize @O1 party=2 expect=3 checkpoint=1 confirmed=true [intent a5]
+      -> rejected:wrong_state | approved for 3 | next none
+      O1 upcoming/open rev 1 seats 3/6 free 3 | pending [] waitlist [] | A:3:approved(3 seats)
+      calendar A@O1:confirmed
+      note: An approved party is not a pending request.

@@ -32,6 +32,7 @@
  * Run: node --import tsx/esm --test src/test/rankEventsTripAddOutcome.test.ts
  */
 
+import { claimedExposureFilter, visibleDiscovery } from "./helpers/visibleDiscoveryExposure.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -163,6 +164,8 @@ function makeClient(rows: Array<Record<string, any>>, updateCaptures: UpdateCapt
   function builder(table: string, src: any[]) {
     let filtered = [...src];
     const b: any = {
+      or: (expr: string) => { filtered = filtered.filter(claimedExposureFilter(expr)); return b; },
+      neq: (c: string, v: unknown) => { filtered = filtered.filter((r) => r[c] !== v); return b; },
       select: () => builder(table, src),
       eq: (col: string, val: any) => { filtered = filtered.filter((r) => r[col] === val); return b; },
       in: (col: string, vals: any[]) => { filtered = filtered.filter((r) => vals.includes(r[col])); return b; },
@@ -235,11 +238,11 @@ describe("C. POST /api/rank-events/outcome accepts trip_add and respects the lad
   let close: () => Promise<void>;
   let captures: UpdateCapture[];
 
-  const post = (outcome: string) =>
+  const post = (outcome: string, recommendation_id?: string) =>
     fetch(`${url}/api/rank-events/outcome`, {
       method: "POST",
       headers: { Authorization: "Bearer alice-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ item_id: ITEM_ID, surface: "discovery", outcome, session_id: SESSION_ID }),
+      body: JSON.stringify({ item_id: ITEM_ID, surface: "discovery", outcome, recommendation_id, session_id: SESSION_ID }),
     });
 
   before(async () => {
@@ -252,8 +255,8 @@ describe("C. POST /api/rank-events/outcome accepts trip_add and respects the lad
 
   it("upgrades a row that is already at 'save' — the chain's last transition", async () => {
     captures = [];
-    _setTestClient(makeClient([row("r-save", "save")], captures) as any, true);
-    const r = await post("trip_add");
+    _setTestClient(makeClient([{ ...row("r-save", "save"), ...visibleDiscovery }], captures) as any, true);
+    const r = await post("trip_add", visibleDiscovery.recommendation_id);
     assert.equal(r.status, 200);
     assert.equal(captures.length, 1);
     assert.equal(captures[0]!.patch.outcome, "trip_add");
@@ -304,8 +307,10 @@ describe("C. POST /api/rank-events/outcome accepts trip_add and respects the lad
     // rank_events select for a keyless outcome — the retry check, on its own
     // named list. Every EXPOSURE lookup still uses exactly exposureColumns().
     assert.ok(selectLists.some((l) => l === exposureColumns()), "the exposure lookup issued its select");
+    const claimed = "id, user_id, item_id, surface, outcome, position, served_at, session_id, features, recommendation_id";
+    assert.ok(selectLists.includes(claimed) && selectLists.includes("first_visible_at, outcome_at"));
     for (const list of selectLists) {
-      assert.ok(list === exposureColumns() || list === KEYLESS_LANDING_COLUMNS, `the inlined select list drifted from exposureColumns(): ${list}`);
+      assert.ok(list === exposureColumns() || list === KEYLESS_LANDING_COLUMNS || list === claimed || list === "first_visible_at, outcome_at", `the inlined select list drifted from exposureColumns(): ${list}`);
     }
     assert.ok(exposureColumns().includes("recommendation_id"), "the un-latched list carries 2891's column");
   });

@@ -181,8 +181,10 @@ describe("group travel — a provider-verified minor cannot pass the group throu
     const reads: Record<string, number> = {};
     const result = await groupEvents({
       rows: spec,
-      failOn: (ctx: any) => { reads[ctx.table] = (reads[ctx.table] ?? 0) + 1; return null; },
+      // Whether the account of an event's host is still open is one more read of `profiles`, by the hosts and not by the members.
+      failOn: (ctx: any) => { const hosts = ctx.table === "profiles" && ctx.filters.some((f: any) => [f.val].flat().includes(HOST_ID)); const read = hosts ? "hosts" : ctx.table; reads[read] = (reads[read] ?? 0) + 1; return null; },
     });
+    assert.equal(reads["hosts"], 1, "one read for all hosts");
     assert.equal(result.group.size, 6, "six people in the group");
     assert.equal(reads["identity_verifications"], 1,
       `the verified-age signal must be ONE batched read for the whole group, got ${reads["identity_verifications"]}`);

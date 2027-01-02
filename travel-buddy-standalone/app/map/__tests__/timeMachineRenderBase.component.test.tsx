@@ -37,7 +37,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  *     'prediction' and carries no live freshness.
  */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 // timeMachine BEFORE the screen: importing the screen first pulls the whole map
 // graph in, and this module comes back undefined through that cycle.
 import { NOW_OFFSET, type TimeOffset } from '../../../src/features/map/time/timeMachine.ts';
@@ -107,6 +107,8 @@ const knobs: {
   objects: MapObject[];
   timeOffset: TimeOffset;
   temporalObjects: MapObject[];
+  ask?: (entities: unknown[], query: string) => void; asks?: () => void; recenter?: () => void;
+  placesUnread?: boolean;
 } = {
   params: {},
   layerPrefs: {},
@@ -205,12 +207,20 @@ jest.mock('../../../src/components/map/LayersSheet', () => ({
 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/map/MapTopControls', () => ({
-  MapTopControls: () => null,
+  MapTopControls: (p: { onRecenter: () => void }) => { knobs.recenter = p.onRecenter; return null; },
 }));
 
-// NOTE: intentional stub — not under test here.
+// NOTE: partial — a question is not looked up anywhere, so no test reaches the network.
+jest.mock('../../../src/services/mapCompassCommands', () => ({ ...jest.requireActual('../../../src/services/mapCompassCommands'), flyToCompassQuery: async () => {} }));
+
+// NOTE: intentionally exhaustive — the question bar is switched on.
+jest.mock('../../../src/context/FeatureFlagsContext', () => ({
+  useFeatureFlags: () => ({ isEnabled: (k: string) => k === 'map_search_enabled', isLivePlacesEnabled: () => false, loading: false }),
+}));
+
+// NOTE: intentional stub — hands its results to the screen as the real bar does.
 jest.mock('../../../src/components/map/AskCompassBar', () => ({
-  AskCompassBar: () => null,
+  AskCompassBar: (p: { onResults: (e: unknown[], q: string) => void; onAsk: () => void }) => { knobs.ask = p.onResults; knobs.asks = p.onAsk; return null; },
 }));
 
 // NOTE: intentional stub — not under test here.
@@ -273,7 +283,7 @@ jest.mock('../../../src/hooks/useMapEntities', () => ({
     loading: false,
     error: null,
     refresh: () => {},
-    source: 'gateway',
+    source: 'gateway', placesUnread: knobs.placesUnread,
   }),
 }));
 
@@ -293,6 +303,7 @@ jest.mock('../../../src/hooks/useTemporalEntities', () => ({
   }),
 }));
 
+const mockSetTimeOffset = jest.fn();
 // The map store, with ONLY `timeOffset` overridden — the §15 control's position
 // is what this suite varies, and everything else must stay the real reducer so
 // the screen runs its production pipeline.
@@ -305,7 +316,7 @@ jest.mock('../../../src/stores/mapStore.tsx', () => {
   return {
     get MapStoreProvider() { return real().MapStoreProvider; },
     get deriveMapCapabilities() { return real().deriveMapCapabilities; },
-    useMapStore: () => ({ ...real().useMapStore(), timeOffset: knobs.timeOffset }),
+    useMapStore: () => ({ ...real().useMapStore(), timeOffset: knobs.timeOffset, setTimeOffset: mockSetTimeOffset }),
   };
 });
 
@@ -326,8 +337,9 @@ function markerKinds(): string[] {
 }
 
 async function mount() {
-  await render(<FullScreenMapScreen />);
+  const view = await render(<FullScreenMapScreen />);
   await waitFor(() => expect(screen.getByTestId('map-view')).toBeTruthy());
+  return view;
 }
 
 beforeEach(() => {
@@ -341,6 +353,7 @@ beforeEach(() => {
   knobs.objects = NOW_OBJECTS;
   knobs.timeOffset = NOW_OFFSET;
   knobs.temporalObjects = [];
+  knobs.placesUnread = false;
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -392,6 +405,37 @@ describe('FullScreenMapScreen — §15 a non-NOW offset draws the temporal paylo
     expect(markerIds()).not.toContain('place:p1');
   });
 
+  it('of two places of that hour at one spot one is drawn, and the other is counted', async () => {
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL, { ...HISTORICAL, id: 'history:place:p8' }];
+    await mount();
+
+    await waitFor(() => expect(markerIds()).toHaveLength(1));
+    expect(screen.getByLabelText('1 more nearby. Zoom in to see them')).toBeTruthy();
+  });
+
+  it('an answer of Compass that is still open does not bring the places of that hour to city zoom', async () => {
+    knobs.params = { zoom: '11' };
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL];
+    await mount();
+    await act(async () => { knobs.ask!(mapObjectsToEntities([1, 2, 3].map((i) => ({ ...LIVE_PLACE, id: `place:r${i}`, geometry: point(14.6 + i, 121) }))), 'noodles'); });
+
+    expect(markerIds()).toEqual([]);
+  });
+
+  it('that today\'s places were not read whole is said of today only', async () => {
+    knobs.placesUnread = true;
+    const today = await mount();
+    expect(await screen.findByTestId('map-places-partial')).toBeTruthy();
+    await today.unmount();
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL];
+    await mount();
+    await waitFor(() => expect(markerIds()).toEqual(['history:place:p9']));
+    expect(screen.queryByTestId('map-places-partial')).toBeNull();
+  });
+
   it('§37 — the forecast reaches the renderer AS a prediction, with no live freshness', async () => {
     // A prediction relabelled from a live object would arrive with
     // freshness 'live'. Predictions stay labelled as predictions.
@@ -400,6 +444,37 @@ describe('FullScreenMapScreen — §15 a non-NOW offset draws the temporal paylo
     await mount();
 
     await waitFor(() => expect(markerKinds()).toEqual(['prediction:none']));
+  });
+});
+
+describe('FullScreenMapScreen — §15 where the Time Machine has no room', () => {
+  it('the map says which hour it shows, and one tap leads back to now', async () => {
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL];
+    await mount();
+    expect(screen.queryByText('NOW')).toBeNull(); // the control itself is not there
+    await fireEvent.press(await screen.findByText(/^Showing −24h · Back to now$/));
+    expect(mockSetTimeOffset).toHaveBeenCalledWith(NOW_OFFSET);
+  });
+
+  it('an answer of Compass is about now, so the map shows it instead of that hour', async () => {
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL];
+    await mount();
+    mockSetTimeOffset.mockClear();
+    await act(async () => { knobs.ask!([], 'events near me'); });
+    expect(mockSetTimeOffset).toHaveBeenCalledWith(NOW_OFFSET);
+    // Also when the traveler has moved the map while Compass was thinking: only the camera stays where it is then.
+    mockSetTimeOffset.mockClear();
+    await act(async () => { knobs.asks!(); });
+    await act(async () => { knobs.recenter!(); });
+    await act(async () => { knobs.ask!([], 'events near me'); });
+    expect(mockSetTimeOffset).toHaveBeenCalledWith(NOW_OFFSET);
+  });
+
+  it('nothing of it at NOW', async () => {
+    await mount();
+    expect(screen.queryByTestId('map-back-to-now')).toBeNull();
   });
 });
 

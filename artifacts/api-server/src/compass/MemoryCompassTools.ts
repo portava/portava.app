@@ -80,8 +80,8 @@ import { logger as rootLogger } from "../lib/logger.js";
 import { wrapUgc } from "./CompassStructuredContext.js";
 import { getLiveVenueStatus, liveVenueAnchorOf } from "../lib/liveIntelligence.js";
 import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../lib/memoryPrecisionGate.js";
-import { memoryPlaceLabelsForNonOwner } from "./memoryPlaceLabels.js";
-import { publicationPrecision } from "../lib/memoryLocationPrecision.js";
+import { memoryPlaceLabelsForNonOwner } from "./memoryPlaceLabels.js"; import { placeOfOpenAuthor } from "./placeOfOpenAuthor.js";
+import { publicationPrecision } from "../lib/memoryLocationPrecision.js"; import { loadAudienceCeilings, rowAtNonOwnerRung } from "../services/memory/memoryVisibilityPolicies.js";
 import {
   canCompassReadMemory,
   acceptedCrewOfTrip,
@@ -154,7 +154,7 @@ export { memoryPlaceLabelsForNonOwner } from "./memoryPlaceLabels.js";
  * viewer's own rows are unchanged; nothing is read when every row is the viewer's.
  *
  * The gate is the routes' three-state one (lib/memoryPrecisionGate.ts):
- *   - definitely OFF: rows unchanged (production today: the column does not exist);
+ *   - definitely OFF: only the owner's ceiling for the audience applies, if that is on;
  *   - UNREADABLE: clamp, and do NOT name the column (it may not exist), so every
  *     other person's row resolves to 'hidden' and loses both words;
  *   - ON: read `location_precision` by id. A failed read is not "exact". The
@@ -173,7 +173,7 @@ async function withPlaceLabelsForViewer(sc: SupabaseClient, rows: any[], viewerI
   if (others.length === 0) return rows;
   const gate = await readMemoryPrecisionGate(sc);
   const clamp = precisionClampApplies(gate);
-  if (!clamp) return rows;
+  const ceilings = await loadAudienceCeilings(sc, others); if (!clamp && ceilings.state === "off") return rows; // H33: the owner's ceiling for the audience counts with the gate off too
   const rungs = new Map<string, unknown>();
   if (precisionColumnSelectable(gate)) {
     const ids = [...new Set(others.map((r) => String(r.id)))].slice(0, CANDIDATE_SCAN_LIMIT);
@@ -187,12 +187,12 @@ async function withPlaceLabelsForViewer(sc: SupabaseClient, rows: any[], viewerI
   return rows.map((r) => {
     if (r?.owner_id === viewerId) return r;
     const { location_precision: _unread, ...base } = r ?? {};
-    const withRung = rungs.has(String(r.id)) ? { ...base, location_precision: rungs.get(String(r.id)) } : base;
-    const { city, country } = memoryPlaceLabelsForNonOwner(withRung, clamp);
+    const withRung = rungs.has(String(r.id)) ? { ...base, location_precision: rungs.get(String(r.id)) } : base; const atRung = rowAtNonOwnerRung(withRung, clamp, ceilings);
+    const { city, country } = memoryPlaceLabelsForNonOwner(atRung, true);
     // A place, a canonical location or an event names a VENUE: served only at
     // the `exact` or `venue` rung, with the same failure direction as the words
     // (unreadable gate or label -> 'hidden' -> none). census-compass §48.
-    const rung = publicationPrecision(withRung, clamp);
+    const rung = publicationPrecision(atRung, true);
     const venue = rung === "exact" || rung === "venue";
     const had = (v: unknown) => (typeof v === "string" && v.trim().length > 0) || (typeof v === "number");
     const venueIdsWithheld = !venue && (had(base.place_id) || had(base.canonical_location_id) || had(base.event_id));
@@ -398,9 +398,9 @@ async function loadOwnHistory(
     }
   }
 
-  const authorized: any[] = [];
+  const authorized: any[] = []; const owners = await askOwners(sc, viewerId, rows.map((r) => String(r.owner_id)), log, "memory tools, tagged"); if (owners.unreadable) return { ok: false, reason: "Memories the user is tagged in could not be read right now." };
   for (const r of rows) {
-    if (await canCompassReadMemory(sc, r, viewerId)) authorized.push(r);
+    if (await canCompassReadMemory(sc, r, viewerId, owners)) authorized.push(r);
   }
   authorized.sort((a, b) => String(b.starts_at ?? b.created_at ?? "").localeCompare(String(a.starts_at ?? a.created_at ?? "")));
   // The owner's controls, then §10, before any tool filters, scores or returns these rows.
@@ -467,11 +467,11 @@ async function toolMemorySearch(sc: SupabaseClient, viewerId: string, args: Reco
   const to = typeof args["to"] === "string" ? (args["to"] as string).slice(0, 10) : null;
   const limit = Math.min(Math.max(Number(args["limit"] ?? 5) || 5, 1), MAX_RESULTS);
 
-  const tokens = tokenize(query);
+  const tokens = tokenize(query); const others = tripId ? history.rows.filter((r) => r.trip_id === tripId && r.owner_id !== viewerId) : [], people = others.length > 0 ? await acceptedCrewOfTrip(sc, tripId as string) : null; if (people && !people.ok) { log.error({ err: people.error, tripId, viewerId }, "memory tools: trip people read failed — refusing"); return refuse("Who is on that trip could not be read, so its Memories are withheld."); } const foreign = new Set(people?.ok ? others.filter((r) => !people.everOn.has(r.owner_id)) : []); // anybody could name the trip and tag the user
   const nowMs = Date.now();
   const scored = history.rows
     .filter((r) => (city ? String(r.location_city ?? "").toLowerCase().includes(city) : true))
-    .filter((r) => (tripId ? r.trip_id === tripId : true))
+    .filter((r) => (tripId ? r.trip_id === tripId && !foreign.has(r) : true))
     .filter((r) => {
       const d = typeof r.starts_at === "string" ? r.starts_at.slice(0, 10) : null;
       if (from && (!d || d < from)) return false;
@@ -512,7 +512,7 @@ async function toolMemoryGetShared(sc: SupabaseClient, viewerId: string, args: R
     personId = String((data as any).id);
     personHandle = String((data as any).handle ?? handleArg);
   }
-  if (personId === viewerId) return refuse("That is the user themself.");
+  if (personId === viewerId) return refuse("That is the user themself."); const parted = await readPairExclusion(sc, viewerId, personId); if (!parted.ok) return opaque;
 
   const history = await loadOwnHistory(sc, viewerId);
   if (!history.ok) return refuse(history.reason);
@@ -534,18 +534,18 @@ async function toolMemoryGetShared(sc: SupabaseClient, viewerId: string, args: R
   // confirmed it, and it is reported separately, under a key that says so.
   const approved = new Set<string>();
   const unconfirmed = new Set<string>();
-  for (const t of ((tags.data as any[]) ?? [])) {
+  for (const t of (isExcluded(parted, personId) ? [] : (tags.data as any[]) ?? [])) { // across a block: the answer of two people who share nothing
     if (t.status === "approved") approved.add(String(t.memory_id));
     else if (t.status === "pending") unconfirmed.add(String(t.memory_id));
   }
 
   const nowMs = Date.now();
   const shared = history.rows
-    .filter((r) => approved.has(String(r.id)) || r.owner_id === personId)
+    .filter((r) => approved.has(String(r.id)) || (r.owner_id === personId && !isExcluded(parted, personId)))
     .slice(0, MAX_RESULTS)
     .map((r) => toMemoryFact(r, viewerId, nowMs));
   const pending = history.rows
-    .filter((r) => unconfirmed.has(String(r.id)))
+    .filter((r) => unconfirmed.has(String(r.id)) && r.owner_id === viewerId) // the person has not said yes: only the one who tagged them knows
     .slice(0, MAX_RESULTS)
     .map((r) => toMemoryFact(r, viewerId, nowMs));
 
@@ -584,7 +584,7 @@ async function toolMemoryGetPlaceHistory(sc: SupabaseClient, viewerId: string, a
   );
   let placeName: string | null = null;
   if (placeId && UUID_RE.test(placeId)) {
-    const { data: place, error: placeError } = await sc.from("discovery_places").select("id, name, lat, lng").eq("id", placeId).maybeSingle();
+    const { data: place, error: placeError } = await placeOfOpenAuthor(sc, viewerId, placeId, "id, name, lat, lng"); // one that is taken down, or whose author is closed to this person, is not named; the visits above stay, they are the traveler's own
     if (placeError) current = currentWorldUnknown("The catalog place could not be read, so nothing may be said about its current status."); // a failed read is not "no place"
     if (place) {
       placeName = String((place as any).name ?? "");
@@ -632,13 +632,13 @@ async function toolMemoryGetTripMemories(sc: SupabaseClient, viewerId: string, a
   }
   if (!crew.ids.has(viewerId)) return refuse("The user is not an accepted member of that trip.");
 
-  const { data, error } = await sc
-    .from("memories")
+  // Anybody could name the trip, so its Memories are those of people who are on it or were.
+  const { data, error } = await readFirstByIds(crew.everOn, (owners) => sc.from("memories")
     .select(MEMORY_FACT_COLUMNS)
-    .eq("trip_id", tripId)
-    .neq("state", "deleted")
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .limit(CANDIDATE_SCAN_LIMIT);
+    .eq("trip_id", tripId).in("owner_id", owners)
+    .neq("state", "deleted"),
+  // The page is added to every part of a long list of people, and to the parts together.
+  { order: [{ column: "starts_at", ascending: true, nullsFirst: false }], limit: CANDIDATE_SCAN_LIMIT });
   if (error) {
     log.error({ err: error, tripId }, "memory tools: trip memories read failed");
     return refuse("That trip's Memories could not be read right now.");
@@ -654,14 +654,14 @@ async function toolMemoryGetTripMemories(sc: SupabaseClient, viewerId: string, a
   const read = (data as any[]) ?? [];
   const honoured = await honourOwnerControls(sc, read, viewerId);
   if (!honoured.ok) return refuse(honoured.reason);
-  const rows = honoured.rows;
+  const rows = honoured.rows; const owners = await askOwners(sc, viewerId, rows.map((r) => String(r.owner_id)), log, "memory tools, trip"); if (owners.unreadable) return refuse("That trip's Memories could not be read right now.");
   const out: MemoryFactPayload[] = [];
   let next = 0;
   while (out.length < MAX_RESULTS && next < rows.length) {
     const batch: any[] = [];
     while (batch.length < MAX_RESULTS - out.length && next < rows.length) {
       const r = rows[next++];
-      if (await canCompassReadMemory(sc, r, viewerId)) batch.push(r);
+      if (await canCompassReadMemory(sc, r, viewerId, owners)) batch.push(r);
     }
     for (const shown of await withPlaceLabelsForViewer(sc, batch, viewerId)) {
       if (shown?.owner_id !== viewerId && shown?.trip_id !== tripId) continue;
@@ -738,7 +738,7 @@ async function toolMemoryGetEvidence(sc: SupabaseClient, viewerId: string, args:
       "§3.6 names a `memory_evidence` table for assertion-level provenance and confidence. No migration in this repository creates it, so no assertion in this Memory has a provenance record, a confidence score or an eligibility verdict attached to it.",
     attached_artifacts: itemsUnavailable
       ? null
-      : ((items.data as any[]) ?? []).filter((i: any) => hidden.ok && !hidden.keys.has(itemKey(memoryId, i.position))).map((i: any) => ({
+      : ((items.data as any[]) ?? []).filter((i: any) => hidden.ok && !hidden.keys.has(itemKey(i.id))).map((i: any) => ({
           artifact_id: String(i.id),
           kind: "memory_item",
           media_type: (i.media_type as string | null) ?? null,
@@ -1111,3 +1111,5 @@ export async function executeMemoryCompassTool(
     default:                           return refuse(`Unknown Memory tool: ${name}`);
   }
 }
+
+import { askOwners } from "../lib/contentOwnerAccounts.js"; import { readFirstByIds } from "../lib/idParts.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";

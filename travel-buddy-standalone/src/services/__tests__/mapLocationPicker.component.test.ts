@@ -124,10 +124,10 @@ describe('resolveMapPickerResult() — coordinate-order correctness', () => {
     expect(geocodeMock).toHaveBeenCalledWith(KYOTO_LAT, KYOTO_LNG);
   });
 
-  it('passes lat and lng to the API URL in correct order', async () => {
+  it('passes lat and lng to the API URL in correct order and to about 1 km, and keeps the exact point', async () => {
     const fetchMock = okFetch({ city: 'Kyoto', country: 'Japan' });
 
-    await resolveMapPickerResult({
+    const result = await resolveMapPickerResult({
       center: KYOTO_CENTER,
       apiBase: 'https://api.test',
       reverseGeocodeDetailed: okGeocode('Kyoto', 'Japan'),
@@ -135,8 +135,8 @@ describe('resolveMapPickerResult() — coordinate-order correctness', () => {
     });
 
     const calledUrl: string = fetchMock.mock.calls[0][0];
-    expect(calledUrl).toContain(`lat=${KYOTO_LAT}`);
-    expect(calledUrl).toContain(`lng=${KYOTO_LNG}`);
+    expect(calledUrl).toBe('https://api.test/api/places/reverse?lat=35.01&lng=135.77');
+    expect(result).toMatchObject({ lat: KYOTO_LAT, lng: KYOTO_LNG });
   });
 });
 

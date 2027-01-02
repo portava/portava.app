@@ -25,7 +25,7 @@ import {
   buildCoverageCells, subjectZoneMembership, demandByZone, bridgeSaves, cityByZone, zoneKey,
   type ClaimRow, type ObsRow, type SaveRow,
 } from "./coverageAssembly.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const COVERAGE_FLAG = "intel_coverage";
 const STARTUP_DELAY_MS = 4 * 60 * 1000; // after promotion (2m) + projection (3m) so claims are fresh
 const INTERVAL_MS = 10 * 60 * 1000;
@@ -288,9 +288,9 @@ export function startIntelCoverageScheduler(): void {
     "IntelCoverageScheduler scheduled (no-op until the flag is enabled)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runIntelCoveragePass()
+    apiShutdown.job(() => runIntelCoveragePass()
       .catch((err) => logger.warn({ err }, "coverage pass failed"))
-      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } });
+      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

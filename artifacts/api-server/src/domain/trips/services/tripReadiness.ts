@@ -18,7 +18,7 @@
  * "no data" instead of an error.
  */
 
-export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; // census-trips §96: on this line so no cited line moves
+export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { isLayoverRow } from "../policies/layoverInPlan.js"; import { takesPartInTrip } from "../invariants/tripMembership.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { possibleDays } from "../../../lib/dailyBriefEngine.js"; import { errorText } from "../../../lib/logger.js"; // census-trips §96: on this line so no cited line moves
 
 /** Stored items older than this are lazily recomputed on read. */
 export const READINESS_STALE_MS = 10 * 60 * 1000;
@@ -161,8 +161,8 @@ export async function safeSelect(sc: any, run: (sc: any) => any): Promise<any[]>
 }
 
 /**
- * Report a readiness PERSISTENCE failure. This module deliberately takes no
- * logger dependency (it is imported by routes and by the reminder scheduler),
+ * Report a readiness PERSISTENCE failure. This module deliberately is handed no
+ * logger (it is imported by routes and by the reminder scheduler),
  * so the warning goes to console.warn with a stable prefix — the point is that
  * a failed write leaves a trace somewhere, which `.then(undefined, () => {})`
  * did not.
@@ -281,27 +281,27 @@ export async function loadAcceptedMemberIds(
   if (ownerId) ids.add(ownerId);
   const { data, error } = await sc
     .from("trip_members")
-    .select("user_id, role, status")
+    .select("user_id, role, status, permissions")
     .eq("trip_id", tripId);
   if (error) return null;
   for (const row of (((data as any) ?? []) as any[])) {
-    const role = (row as any).role as string;
-    const status = (row as any).status as string | null | undefined;
-    if (!["owner", "co_host", "member", "viewer"].includes(role)) continue;
-    if (status != null && status !== "accepted") continue;
+    // An invitation nobody answered and the record of a trip that ended are
+    // accepted rows too. Neither of them travels: nobody asks for their
+    // passport, and no arrival board waits for them.
+    if (!takesPartInTrip(row)) continue;
     const uid = (row as any).user_id as string | null;
     if (uid) ids.add(uid);
   }
   return [...ids];
 }
 
-/** Pending Trip Autopilot proposals — defensive (table may not exist). D11: safeSelect is RIGHT here — the caller (routes/tripReadiness.ts:341) turns these into ADDITIVE next-best-action nudges appended after the readiness items, so [] asserts nothing about the trip and is honestly equivalent for every caller. Ruled harmless; left alone. */
-export async function fetchPendingAutopilotProposals(sc: any, tripId: string): Promise<any[]> {
+/** This person's own pending Trip Autopilot proposals: the reason of one names plans as its owner sees them, a layover or a private place included, and nobody else can open it (routes/compassAutopilot.ts) — defensive (table may not exist). D11: safeSelect is RIGHT here — the caller (routes/tripReadiness.ts:341) turns these into ADDITIVE next-best-action nudges appended after the readiness items, so [] asserts nothing about the trip and is honestly equivalent for every caller. Ruled harmless; left alone. */
+export async function fetchPendingAutopilotProposals(sc: any, tripId: string, userId: string): Promise<any[]> {
   return safeSelect(sc, (c) =>
     c
       .from("trip_autopilot_proposals")
       .select("id, trip_id, user_id, issue_type, severity, reason, status, created_at")
-      .eq("trip_id", tripId)
+      .eq("trip_id", tripId).eq("user_id", userId)
       .eq("status", "pending")
       .order("created_at", { ascending: true }),
   );
@@ -453,7 +453,7 @@ export function explainReadiness(
     const parts: string[] = [];
     if (needsAction.length > 0) parts.push(`${listPhrases(needsAction)} need${needsAction.length === 1 ? "s" : ""} action`);
     if (incomplete.length > 0) parts.push(`${listPhrases(incomplete)} ${incomplete.length === 1 ? "is" : "are"} incomplete`);
-    headline = parts.join("; ");
+    headline = parts.join("; "); headline = headline.charAt(0).toUpperCase() + headline.slice(1);
   } else if (measured === 0) {
     headline = "Nothing about this trip could be checked yet";
   } else {
@@ -531,13 +531,13 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
   // read (the safeSelect docstring's own rule).
   const planRead = await safeSelectOrNull(sc, (c) =>
     c.from("trip_plan_items")
-      .select("id, category, status, day_date, starts_at, privacy_scope")
+      .select("id, category, status, source_type, source_id, day_date, starts_at, ends_at, privacy_scope")
       .eq("trip_id", tripId)
       .is("removed_at", null)
       .neq("status", "cancelled"),
   );
   const planUnavailable = planRead === null;
-  const planItems = (planRead ?? []).filter((p) => planScopeAdmitsCrew(p)); // census-trips §96: readiness is the TRIP's (persisted, served to every member), so it counts only plans the whole crew may see — a private plan's day, stay or transport is not announced to the crew; an unread scope counts for nobody
+  const planItems = (await withPlanTimes(sc, tripId, ((planRead ?? []) as any[]).filter((p) => !isLayoverRow(p)))).filter((p) => planScopeAdmitsCrew(p)); // census-trips §96: readiness is the TRIP's (persisted, served to every member), so it counts only plans the whole crew may see — a private plan's day, stay or transport is not announced to the crew; an unread scope counts for nobody. TR425: a layover is one person's day and not the trip's, so nobody's counts, for its own traveller neither
 
   // maybeSingle(), so safeSelectOrNull's array shape does not apply: read the
   // error explicitly. `undefined` = not read; `null` = read, and absent.
@@ -563,7 +563,7 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
     c.from("trip_reservations").select("*").eq("trip_id", tripId),
   );
   const reservationsUnavailable = reservationsRead === null;
-  const reservations = reservationsRead ?? [];
+  const reservations = (reservationsRead ?? []).filter(bookingStands);
   // D11 (swallowed-read inventory, `safeSelect` at :156): safeSelectOrNull,
   // NOT safeSelect — same ruling as trip_reservations above. An unreadable
   // trip_traveler_passports used to come back as [], so `passports.find(...)`
@@ -614,15 +614,17 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
       for (let i = 0; i < dayCount; i++) {
         const dayStr = new Date(startMs + i * DAY_MS).toISOString().slice(0, 10);
         const covered = planItems.some((p) => {
-          const dd = (p as any).day_date as string | null;
-          if (dd && String(dd).slice(0, 10) === dayStr) return true;
-          const sa = (p as any).starts_at as string | null;
-          return Boolean(sa && String(sa).slice(0, 10) === dayStr);
+          // The day it stands on in the plan. The stored hour can lie on another one: it is the date in UTC, or, of a
+          // booking whose text gave no offset, digits that were taken for one. Where nobody knows its day, no day that it
+          // can be on is called open.
+          return p.plan_time.day === dayStr || possibleDays(p).includes(dayStr);
         });
         if (!covered) gapDates.push(dayStr);
       }
     }
-    if (planUnavailable) {
+    // The same holds where the day of an item hangs on something that could not be read just now.
+    const daysUnread = planItems.some((p) => p.plan_time.unread);
+    if (planUnavailable || daysUnread) {
       // EVERY scanned day lands in gapDates when the plan could not be read,
       // because `covered` is false for want of rows rather than for want of a
       // plan. "3 open days: Fri, Sat, Sun" is then a specific, actionable and
@@ -634,7 +636,9 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
         status: "unknown",
         severity: "normal",
         title: "Open days could not be checked",
-        detail: "We could not read this trip's plan items, so we cannot say which days have nothing planned.",
+        detail: planUnavailable
+          ? "We could not read this trip's plan items, so we cannot say which days have nothing planned."
+          : "We could not read what tells the day of some plan items, so we cannot say which days have nothing planned.",
         dueAt: null,
         actionRef: null,
         dedupeKey: "plan:gaps",
@@ -929,20 +933,9 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
     // the category was not measured, which is exactly true and is what keeps
     // it out of the score's denominator (summarizeReadiness). `critical`
     // severity keeps it in criticalItems, so it is surfaced rather than buried.
-    push({
-      userId: null,
-      category: "reservations",
-      status: "unknown",
-      severity: "critical",
-      title: "Reservation deadlines could not be checked",
-      detail: "We could not read this trip's reservations, so we cannot say whether a free-cancellation window is closing.",
-      dueAt: null,
-      actionRef: null,
-      dedupeKey: "reservations:unreadable",
-    });
+    push(DEADLINES_UNREAD);
   }
   for (const r of reservations) {
-    if (String((r as any).status ?? "") === "dismissed") continue;
     const deadlineRaw = (r as any).cancellation_deadline_at as string | null;
     if (!deadlineRaw) continue;
     const deadlineMs = new Date(deadlineRaw).getTime();
@@ -992,7 +985,7 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
   // shrinks. NOTE: this branch produces the same visible behaviour as an empty
   // stored set — it is annotation and a log line, not a behaviour change.
   if (existingErr) {
-    readinessPersistWarn("trip_readiness_items stale-key read failed — the stale-row sweep is skipped, so superseded readiness items stay in the table", { tripId, error: existingErr });
+    readinessPersistWarn("trip_readiness_items stale-key read failed — the stale-row sweep is skipped, so superseded readiness items stay in the table", { tripId, error: errorText(existingErr) });
   }
   const producedKeys = new Set(items.map((i) => i.dedupeKey));
   const staleKeys = ((((existingData as any) ?? []) as any[]))
@@ -1019,7 +1012,7 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
       .upsert(rows, { onConflict: "trip_id,dedupe_key" });
     if (upsertErr) {
       upsertLanded = false;
-      readinessPersistWarn("trip_readiness_items upsert failed — this run's items are NOT stored; the stale-row sweep is skipped so the previous run's rows survive", { tripId, error: upsertErr, itemCount: rows.length });
+      readinessPersistWarn("trip_readiness_items upsert failed — this run's items are NOT stored; the stale-row sweep is skipped so the previous run's rows survive", { tripId, error: errorText(upsertErr), itemCount: rows.length });
     }
   }
   // Only sweep when the replacement rows are actually in place. Deleting the
@@ -1032,9 +1025,19 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
       .eq("trip_id", tripId)
       .in("dedupe_key", staleKeys);
     if (sweepErr) {
-      readinessPersistWarn("trip_readiness_items stale-row sweep failed — superseded readiness items stay in the table", { tripId, error: sweepErr, staleCount: staleKeys.length });
+      readinessPersistWarn("trip_readiness_items stale-row sweep failed — superseded readiness items stay in the table", { tripId, error: errorText(sweepErr), staleCount: staleKeys.length });
     }
   }
 
   return summarizeReadiness(items, computedAt, null, opts.stages ?? null);
 }
+
+/** A booking that was dismissed or cancelled is no stay, no way to travel, and has no deadline. */
+export const bookingStands = (booking: { status?: unknown }): boolean => booking.status !== "dismissed" && booking.status !== "cancelled";
+
+/** `unknown`: the category was not measured, so it is out of the score. `critical`: it is shown and not buried. */
+export const DEADLINES_UNREAD: Omit<ReadinessItem, "computedAt"> = {
+  userId: null, category: "reservations", status: "unknown", severity: "critical", title: "Reservation deadlines could not be checked",
+  detail: "We could not read this trip's reservations, so we cannot say whether a free-cancellation window is closing.",
+  dueAt: null, actionRef: null, dedupeKey: "reservations:unreadable",
+};

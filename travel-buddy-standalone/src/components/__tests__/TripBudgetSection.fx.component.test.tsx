@@ -8,7 +8,7 @@
  *   4. FX disclaimer is always rendered when the band is shown
  *   5. FX rate date is rendered when provided
  *   6. Source estimate header is still visible alongside the FX band
- *   7. fetchCostEstimateWithFx not called when estimate is null (flag off)
+ *   7. The combined cost request is made once and stays hidden if the flag is off
  *
  * Lives in its own file (two-file Modal rule).
  */
@@ -54,14 +54,14 @@ const mockBudget = fetchManualBudget    as jest.MockedFunction<typeof fetchManua
 const TRIP_ID = 'trip-fx-test';
 
 const SOURCE_ESTIMATE = {
-  available:   true,
+  available:   true as const,
   days:        5,
-  tier:        'mid',
+  tier:        'mid' as const,
   currency:    'USD',
   perDay:      { low: 100, mid: 150, high: 220 },
   total:       { low: 500, mid: 750, high: 1100 },
   assumptions: [],
-  confidence:  'high',
+  confidence:  'high' as const,
   lastVerifiedAt: null,
   disclaimer:  'Figures are estimates.',
 };
@@ -152,13 +152,14 @@ describe('TripBudgetSection — FX band', () => {
     expect(screen.getByText(/EUR equivalent/i)).toBeTruthy();
   });
 
-  it('does not call FX endpoint when estimate returns null (flag off)', async () => {
-    mockEst.mockResolvedValue(null);
+  it('does not issue a second estimate request or show any amount when the flag is off', async () => {
+    mockFx.mockResolvedValue(null);
     await render(
       <TripBudgetSection tripId={TRIP_ID} isOwnerOrCohost={false} isOwner={false} homeCurrency="EUR" />
     );
-    await waitFor(() => expect(mockEst).toHaveBeenCalled());
+    await waitFor(() => expect(mockFx).toHaveBeenCalledWith(TRIP_ID, 'EUR'));
     expect(screen.toJSON()).toBeNull();
-    expect(mockFx).not.toHaveBeenCalled();
+    expect(mockFx).toHaveBeenCalledTimes(1);
+    expect(mockEst).not.toHaveBeenCalled();
   });
 });

@@ -3,10 +3,10 @@
  * is this user an accepted member, and is the trip a SHARED crew (≥2 members)?
  *
  * A Portava "Trip Crew" is a trip plus its accepted members: the trip's owner
- * (trips.owner_id) and the trip_members rows whose role is 'owner' or 'member'
- * ('invited' is a pending invite, not a member) AND whose status says they are
- * still on the trip. This mirrors the access rule getMemberRole already
- * enforces in routes/tripCrewLocation.ts; it is a role+status check,
+ * (trips.owner_id) and the trip_members rows of whoever takes part in it now, in
+ * any role (takesPartInTrip, at the foot): not a pending invite, not somebody who
+ * left, and not only the record of a trip that ended. readAcceptedTripMembership
+ * alone counts such a record as well (see there). It is a role+status check,
  * deliberately independent of the trips.status lifecycle (which is not a
  * reliable "is this trip active right now" signal today).
  *
@@ -43,6 +43,12 @@ export function isAcceptedStatus(row: any): boolean {
   return status == null || String(status) === "accepted";
 }
 
+/** An invited role uses either an explicit invited status or the older
+ * accepted/default status. A terminal row remains history, never a new invitation. */
+export function isPendingTripInvite(row: { role?: string; status?: string | null }): boolean {
+  return row.role === 'invited' && (isAcceptedStatus(row) || row.status === 'invited');
+}
+
 /**
  * A membership answer that keeps DENY and UNKNOWN apart.
  *
@@ -71,9 +77,9 @@ export interface MembershipRead {
  * `false` costs: "15 people each asserting their own solo trip would read as 15
  * independent groups — a SPLIT, i.e. the exact leak the crew signal exists to
  * prevent". An unreadable `trip_members` did precisely that to a real crew, and
- * silently, because the caller had no way to see the difference.
- */
-export async function readAcceptedTripMembership(sc: any, tripId: string, userId: string): Promise<MembershipRead> {
+ * silently, because the caller had no way to see the difference. Holding only the record of an ended trip counts here: Safe
+ * Return asks, and a call for help keeps its place. */
+export async function readAcceptedTripMembership(sc: any, tripId: string, userId: string, options: { withRecordHolders?: boolean } = { withRecordHolders: true }): Promise<MembershipRead> {
   if (!sc || !tripId || !userId) return { readable: false, member: false };
   try {
     const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle();
@@ -82,38 +88,38 @@ export async function readAcceptedTripMembership(sc: any, tripId: string, userId
 
     const { data: member, error: memberErr } = await sc
       .from("trip_members")
-      .select("role, status")
+      .select("role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
-      .in("role", ["owner", "member"])
       .maybeSingle();
-    // Status compared in JS, not filtered in PostgREST: coalesce-on-a-nullable
-    // column is awkward to express as a filter and easy to get subtly wrong,
-    // and this read returns at most one row.
+    // Role and status compared in JS, not filtered in PostgREST: coalesce-on-a-
+    // nullable column is awkward to express as a filter and easy to get subtly
+    // wrong, and this read returns at most one row. An unanswered invitation is
+    // stored as accepted; every other role is a place on the trip.
     if (memberErr) return { readable: false, member: false };
-    return { readable: true, member: Boolean(member) && isAcceptedStatus(member) };
+    return { readable: true, member: Boolean(member) && takesPartInTrip(options.withRecordHolders ? { ...member, permissions: null } : member) };
   } catch {
     return { readable: false, member: false };
   }
 }
 
 /**
- * True iff `userId` is the owner or an accepted member of `tripId`.
+ * True iff `userId` owns `tripId` or takes part in it now, in any role. Whoever
+ * holds only the record of a trip that ended does not: they were on it, and
+ * "you are on the same trip" would not be true (takesPartInTrip).
  *
  * WHY THIS ONE DOES NOT THROW, unlike its namesake in `lib/http.ts` (which
- * §29.6 made throw `TripAccessUnavailableError`). Its two callers —
- * `services/intel/IntelCaptureService.ts` and
- * `domain/telegraph/policies/requestOrigin.ts` — are outside this module's
- * lane and neither has a catch for it, so making this throw would turn a
- * degraded read into an unhandled rejection in two other subsystems. The
- * distinction is therefore OFFERED rather than forced:
- * `readAcceptedTripMembership` above carries it, this wrapper discards it, and
- * the discarding is now a decision a reader can see instead of an accident of
- * destructuring. Converting those two callers is the remaining work, and it is
- * recorded as such rather than done here.
+ * §29.6 made throw `TripAccessUnavailableError`). Its one caller,
+ * `domain/telegraph/policies/requestOrigin.ts`, says to somebody "you are on
+ * the same trip" only when that was proved, so for it an unread roster and a
+ * roster without them are the same answer. The distinction is OFFERED rather
+ * than forced: `readAcceptedTripMembership` above carries it, this wrapper
+ * discards it, and the discarding is a decision a reader can see instead of an
+ * accident of destructuring. A caller that must tell "not on the trip" from
+ * "could not be read" asks the other one.
  */
 export async function isAcceptedTripMember(sc: any, tripId: string, userId: string): Promise<boolean> {
-  return (await readAcceptedTripMembership(sc, tripId, userId)).member;
+  return (await readAcceptedTripMembership(sc, tripId, userId, { withRecordHolders: false })).member;
 }
 
 /**
@@ -125,26 +131,26 @@ export async function isAcceptedTripMember(sc: any, tripId: string, userId: stri
  * used to drop the OWNER from the set silently, so a two-person crew counted 1
  * and stopped being SHARED.
  */
-export async function readAcceptedCrewSize(sc: any, tripId: string): Promise<{ readable: boolean; size: number }> {
-  if (!sc || !tripId) return { readable: false, size: 0 };
+export async function readAcceptedCrewSize(sc: any, tripId: string): Promise<{ readable: boolean; size: number }> { const crew = await readCrew(sc, tripId); return { readable: crew !== null, size: crew?.size ?? 0 }; }
+/** The people behind that count; null when either read failed. */ async function readCrew(sc: any, tripId: string): Promise<ReadonlySet<string> | null> {
+  if (!sc || !tripId) return null;
   try {
     const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle();
-    const { data: members, error: membersErr } = await sc
-      .from("trip_members").select("user_id, status").eq("trip_id", tripId).in("role", ["owner", "member"]);
-    if (tripErr || membersErr) return { readable: false, size: 0 };
+    const { data: members, error: membersErr } = await sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId);
+    if (tripErr || membersErr) return null;
     const set = new Set<string>();
     if ((trip as any)?.owner_id) set.add((trip as any).owner_id);
-    // Without the status gate a trip whose second member had been REMOVED still
-    // counted 2 and read as a SHARED crew, so the token kept being honored for
-    // a crew that no longer exists.
-    for (const m of ((members as any[]) ?? [])) if (m.user_id && isAcceptedStatus(m)) set.add(m.user_id);
-    return { readable: true, size: set.size };
+    // Without this gate a trip whose second member had been REMOVED, or holds
+    // only its record, still counted 2 and read as a SHARED crew, so the token
+    // kept being honored for a crew that no longer exists.
+    for (const m of ((members as any[]) ?? [])) if (m.user_id && takesPartInTrip(m)) set.add(m.user_id);
+    return set;
   } catch {
-    return { readable: false, size: 0 };
+    return null;
   }
 }
 
-/** Count of DISTINCT accepted members (owner + role owner/member) on `tripId`. */
+/** Count of the DISTINCT people who take part in `tripId`, its owner included. */
 export async function acceptedCrewSize(sc: any, tripId: string): Promise<number> {
   return (await readAcceptedCrewSize(sc, tripId)).size;
 }
@@ -168,10 +174,21 @@ export async function isSharedCrewMember(sc: any, tripId: string, userId: string
  * per member.
  */
 export async function readSharedCrewMembership(sc: any, tripId: string, userId: string): Promise<MembershipRead> {
-  const membership = await readAcceptedTripMembership(sc, tripId, userId);
-  if (!membership.readable) return { readable: false, member: false };
-  if (!membership.member) return { readable: true, member: false };
-  const crew = await readAcceptedCrewSize(sc, tripId);
-  if (!crew.readable) return { readable: false, member: false };
-  return { readable: true, member: crew.size >= 2 };
+  if (!userId) return { readable: false, member: false };
+  // One roster says who is of the crew and how many they are, so whoever holds
+  // only the record of the trip is neither counted nor given the crew's token.
+  const crew = await readCrew(sc, tripId);
+  if (!crew) return { readable: false, member: false };
+  return { readable: true, member: crew.size >= 2 && crew.has(userId) };
+}
+
+/** The row of a membership that ended is kept as history, with the role it had. A reader that asks for the role must ask this too. */
+export function isEndedMembership(row: any): boolean {
+  return ["left", "declined", "removed"].includes(String((row as any)?.status ?? ""));
+}
+
+/** On the trip now, in whatever role: who is counted, planned for and alerted. An invitation nobody answered is stored as
+ * accepted too, and so is the record of a trip that ended. Ask for the columns user_id, role, status and permissions. */
+export function takesPartInTrip(row: any): boolean {
+  return isAcceptedStatus(row) && row?.role !== "invited" && row?.permissions?.access !== "retained_record_only";
 }

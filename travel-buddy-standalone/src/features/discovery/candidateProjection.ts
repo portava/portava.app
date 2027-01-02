@@ -105,32 +105,32 @@ export const TRUTH_CLASS_PRESENTATION: Readonly<Record<DiscoveryTruthClass, Trut
   corroborated: {
     label: 'Corroborated',
     kind: 'observation',
-    accessibilityLabel: 'Corroborated — two independent sources observed this',
+    accessibilityLabel: 'Corroborated: two independent sources observed this',
   },
   observed: {
     label: 'Observed',
     kind: 'observation',
-    accessibilityLabel: 'Observed — one source observed this',
+    accessibilityLabel: 'Observed: one source observed this',
   },
   stale: {
     label: 'Last seen earlier',
     kind: 'observation',
-    accessibilityLabel: 'Last seen earlier — a real observation whose age is unknown',
+    accessibilityLabel: 'Last seen earlier: a real observation whose age is unknown',
   },
   unknown: {
     label: 'Unverified',
     kind: 'unknown',
-    accessibilityLabel: 'Unverified — no source class could be established',
+    accessibilityLabel: 'Unverified: no source class could be established',
   },
   inferred: {
     label: 'Inferred',
     kind: 'prediction',
-    accessibilityLabel: 'Inferred, not observed — this was derived, not seen',
+    accessibilityLabel: 'Inferred, not observed: this was derived, not seen',
   },
   predicted: {
     label: 'Predicted',
     kind: 'prediction',
-    accessibilityLabel: 'Predicted, not observed — this is a forecast',
+    accessibilityLabel: 'Predicted, not observed: this is a forecast',
   },
   conflicting: {
     label: 'Sources disagree',

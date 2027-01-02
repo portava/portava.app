@@ -182,6 +182,35 @@ describe("canonical vocabulary — the model the check judges against", () => {
     }
   });
 
+  it("absorbs a widening whose list is computed from the old constraint, and only what it writes out", () => {
+    const real = vocab().values.get("layover_events.event_type");
+    for (const label of ["session_created", "airport_observation_reported", "crew_created", "crew_location_stopped"]) // 0127, 2983, 2985, 3996
+      assert.ok(real?.has(label), `layover_events.event_type must hold "${label}" — got ${[...(real ?? [])].sort().join(" | ")}`);
+    assert.ok(!real!.has("crew_location_stoped"), "a misspelled label is still dead");
+
+    const dir = mkdtempSync(join(tmpdir(), "vocab-computed-"));
+    try {
+      const baseline = join(dir, "baseline.sql");
+      const table = (name: string) => `CREATE TABLE public.${name} (\n    state text NOT NULL,\n    CONSTRAINT ${name}_state_check CHECK ((state = ANY (ARRAY['old'::text])))\n);\n`;
+      writeFileSync(baseline, table("widgets") + table("gadgets") + table("others"));
+      const migrations = join(dir, "migrations");
+      mkdirSync(migrations);
+      const widen = (name: string, from: string) =>
+        `DO $vocab$\nBEGIN\n  IF def LIKE '%unrelated%' THEN RETURN; END IF;\n  SELECT string_agg(quote_literal(v), ', ') INTO vals FROM (${from} UNION SELECT 'new') s;\n` +
+        `  EXECUTE format('ALTER TABLE public.${name} ADD CONSTRAINT ${name}_state_check CHECK (state IN (%s))', vals);\nEND\n$vocab$;\n`;
+      writeFileSync(
+        join(migrations, "9001_widen.sql"),
+        widen("widgets", "SELECT (regexp_matches(def, '''([a-z_]+)''', 'g'))[1] AS v") + widen("gadgets", "SELECT x AS v FROM elsewhere"),
+      );
+      const { values } = buildCanonicalVocabulary(baseline, [migrations]);
+      assert.deepEqual([...(values.get("widgets.state") ?? [])].sort(), ["new", "old"]);
+      assert.deepEqual([...(values.get("gadgets.state") ?? [])], ["old"], "a list that does not keep the old labels is not guessed at");
+      assert.deepEqual([...(values.get("others.state") ?? [])], ["old"], "another table is not widened by it");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("does not invent a vocabulary for a plain unconstrained TEXT column", () => {
     // Declining to judge is the whole reason a false failure is unlikely here.
     assert.equal(vocab().values.get("user_account_states.state"), undefined);
@@ -448,7 +477,7 @@ describe("the repository is clean, and the ratchet is honest", () => {
 
   it("the ratchet never grows past what this batch recorded", () => {
     // EXACT, not `<= 4`. The ceiling was written when the list held 4; it has
-    // since shrunk to 2, and a stale ceiling is slack — it silently permitted
+    // since shrunk to 0, and a stale ceiling is slack — it silently permitted
     // growing back to 4 without going red, which is the one direction a
     // shrink-only ratchet forbids. An exact count fails in BOTH directions: add
     // an entry and it fails, fix one without striking it off and it fails (that
@@ -458,7 +487,7 @@ describe("the repository is clean, and the ratchet is honest", () => {
     // That is not busywork — it is the only place the list's progress is asserted
     // rather than described.
     assert.equal(
-      Object.keys(KNOWN_DEAD_LITERALS).length, 2,
+      Object.keys(KNOWN_DEAD_LITERALS).length, 0,
       "KNOWN_DEAD_LITERALS must shrink toward zero, never grow — a new dead " +
         "literal is a defect to fix, not an entry to add. If you repaired one, " +
         "strike the entry AND lower this count.",
@@ -469,7 +498,7 @@ describe("the repository is clean, and the ratchet is honest", () => {
     // Kept separate from KNOWN_DEAD_LITERALS deliberately: merging them would
     // bury the filter list's progress (2, heading for 0) inside a combined 15.
     assert.equal(
-      Object.keys(KNOWN_DEAD_WRITE_LITERALS).length, 10, // Report-linked removal writes posts.status; the invalid posts.post_status:removed entry is retired.
+      Object.keys(KNOWN_DEAD_WRITE_LITERALS).length, 0, // A Circle pause is written as presence_paused. The route that wrote rent_buddy_profiles.status:draft is gone. An approved appeal no longer writes event_rsvps.status:attending. Removing a gem no longer writes hidden_gems.status:deleted. 4405 made the Buddy booking chat a legal thread type. Report-linked removal writes posts.status; the invalid posts.post_status:removed entry is retired.
       "KNOWN_DEAD_WRITE_LITERALS is shrink-only. Every entry is a row the " +
         "database REJECTS — 22P02 on an enum, 23514 on a text CHECK — so unlike " +
         "the read side these are not quiet misses, they are writes that never " +

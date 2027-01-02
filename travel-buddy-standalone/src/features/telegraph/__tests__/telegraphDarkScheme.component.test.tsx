@@ -8,9 +8,8 @@
  *       surfaces, the app's ink, mute, faint and haze), and each draws the dark
  *       palette's own surface or text — so a module that silently stayed light
  *       is red, and so is one that went dark only half way.
- *   L*  with the device in LIGHT mode the same modules draw the colours they
- *       always drew (the light palette is the old TG/tokens values), so the
- *       migration re-themed nothing by accident.
+ *   L*  with the device in LIGHT mode the same modules draw the launch look:
+ *       paper, soft grounds without outlines, and ink for what is yours.
  *
  * The device scheme is the ONE thing stubbed: RN's own useColorScheme module.
  */
@@ -117,8 +116,8 @@ const CASES: Array<[string, () => React.ReactElement]> = [
   ['CircleStatusCardMessage (meeting point)', () => <CircleStatusCardMessage subtype="meeting_point" venueLabel="Cafe" isCircleMember mine={false} onPress={() => {}} />],
   ['PostCardMessage (live)', () => <PostCardMessage body={JSON.stringify({ postId: projectionLive.objectId, caption: 'look' })} mine={false} threadId="t" messageId="m" serverCard={postLive} />],
   ['TelegraphRecommendationCard', () => <TelegraphRecommendationCard rec={rec} onAddToTrip={() => {}} onDismiss={() => {}} onSave={() => {}} onShare={() => {}} onNotInterested={() => {}} />],
-  ['MessageMediaBubble (received image)', () => <MessageMediaBubble mediaType="image" mediaUrl="post-media/u/a.jpg" mine={false} senderName="Ana" createdAt="2026-10-17T10:00:00Z" />],
-  ['MessageMediaBubble (uploading)', () => <MessageMediaBubble mediaType="video" mediaUrl={null} mine={false} createdAt="2026-10-17T10:00:00Z" uploadState="uploading" onCancel={() => {}} />],
+  ['MessageMediaBubble (received image)', () => <MessageMediaBubble mediaType="image" mediaUrl="post-media/u/a.jpg" mine={false} senderName="Ana" />],
+  ['MessageMediaBubble (uploading)', () => <MessageMediaBubble mediaType="video" mediaUrl={null} mine={false} uploadState="uploading" onCancel={() => {}} />],
   ['TelegraphChatCard', () => <TelegraphChatCard suggestion={suggestion} onDismiss={() => {}} onAction={async () => {}} />],
   ['OriginalAlongside', () => <OriginalAlongside item={{ originalBody: 'Xin chào', displayBody: 'Hello', translated: true, showOriginalAlongside: true }} view={{ mine: false, autoTranslate: true, showingOriginal: false }} />],
   ['OwnMessageStatusRow', () => <OwnMessageStatusRow status={{ kind: 'sent' }} isGroup={false} />],
@@ -139,23 +138,22 @@ describe('T123 — DARK: the modules draw the dark palette and nothing light', (
   });
 });
 
-describe('T123 — LIGHT: the same modules draw what they always drew', () => {
+describe('T123 — LIGHT: the same modules draw the launch look', () => {
   beforeAll(() => { mockScheme = 'light'; });
-  it('L1 the system notice pill: white fill, the old received border, mute text', async () => {
+  it('L1 the system notice: plain mute words on the page, no pill and no outline', async () => {
     await render(<TelegraphSystemNotice text="Trip plan updated" />);
     const d = drawn();
-    expect(d.fills).toContain(norm('#FFFFFF'));
-    expect(d.borders).toContain(norm('rgba(0,0,0,0.07)'));
+    expect(d.fills).toEqual([]);
+    expect(d.borders).toEqual([]);
     expect(d.inks).toContain(norm(color.mute));
   });
-  it('L2 a received media bubble: white bubble, faint time', async () => {
-    await render(<MessageMediaBubble mediaType="image" mediaUrl="post-media/u/a.jpg" mine={false} createdAt="2026-10-17T10:00:00Z" />);
-    const d = drawn();
-    expect(d.fills).toContain(norm('#FFFFFF'));
-    expect(d.inks).toContain(norm(color.faint));
+  it('L2 a received media bubble: the soft ground of a received message; its time stands once, in the line under it', async () => {
+    await render(<MessageMediaBubble mediaType="image" mediaUrl="post-media/u/a.jpg" mine={false} />);
+    expect(drawn().fills).toContain(norm('#F0F1F4'));
+    expect(screen.queryByText(/\d{1,2}:\d{2}/)).toBeNull();
   });
-  it('L3 a sent media bubble: the dark-green sent fill', async () => {
-    await render(<MessageMediaBubble mediaType="image" mediaUrl="post-media/u/a.jpg" mine createdAt="2026-10-17T10:00:00Z" />);
-    expect(drawn().fills).toContain(norm('#1A3A2A'));
+  it('L3 a sent media bubble: the ink of a sent message', async () => {
+    await render(<MessageMediaBubble mediaType="image" mediaUrl="post-media/u/a.jpg" mine />);
+    expect(drawn().fills).toContain(norm(color.ink));
   });
 });

@@ -3,12 +3,13 @@
  *
  * Privacy rules:
  *   - When visibility !== 'public', city/country labels are omitted and
- *     replaced with the category label only (e.g. "CITY STAMP" not "CEBU").
+ *     replaced with the category label only (e.g. "City stamp" not "Cebu").
  *   - Sublabel (typically year + country) is always shown when public.
  *   - Locked stamps cannot be shared — callers should not render this.
  *
- * Design: dark passport-cover background, cream text, stamp artwork centered.
- * Sized for social sharing (320 × 400px by default).
+ * Design: the ink of the passport cover with its woven rosette, the stamp struck
+ * at the angle of the brand, and its name large underneath.
+ * Sized for social sharing (320 × 410px by default).
  */
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
@@ -20,7 +21,12 @@ import type { ComponentType } from 'react';
 import type { PassportStamp } from '../types/models.ts';
 import { resolveArtwork } from '../lib/stampArtworkResolver.ts';
 import { STAMP_RARITY_LABELS, STAMP_RARITY_COLORS } from '../types/stampArtwork.ts';
+import { useStampStyle } from '../hooks/useStampStyle.ts';
+import { cityDesign } from '../lib/cityStamps/catalog.ts';
+import { CityStampArtwork } from './stamps/CityStampArtwork.tsx';
 import { StampSvgFrame } from './StampSvgFrame.tsx';
+import { PassportSecurityPattern } from './passport/PassportSecurityPattern.tsx';
+import { TILT_DEG, brand, corner, displayText, fitDisplay } from '../theme/brand.ts';
 import { dot } from '../theme/tokens.ts';
 
 type IconCmp = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
@@ -36,6 +42,7 @@ function resolveIcon(key: string): IconCmp {
 export type StampShareVisibility = 'public' | 'circle_only' | 'trip_crew' | 'private';
 
 interface StampShareCardProps {
+  isOwner?: boolean;
   stamp: PassportStamp;
   /** Controls whether city/country details are shown. */
   visibility?: StampShareVisibility;
@@ -48,19 +55,34 @@ interface StampShareCardProps {
    * artwork at all. Lets capture flows wait before snapshotting the card.
    */
   onArtworkSettled?: () => void;
+  onArtworkPending?: () => void;
 }
 
-export function StampShareCard({
+export function StampShareCard(props: StampShareCardProps) {
+  const { key, status, sharedStamp } = useStampStyle(props.stamp, props.isOwner && (props.visibility ?? 'public') === 'public');
+  const loading = !!key && status === 'loading';
+  // An account save can replace the remote image with a local illustration,
+  // and a reset can put it back. Each change starts a fresh capture gate.
+  const source = loading ? 'loading' : sharedStamp.universalArtworkUrl ?? 'illustration';
+  return <StampShareFace {...props} key={sharedStamp.id + ':' + source} stamp={sharedStamp} loading={loading} />;
+}
+
+function StampShareFace({
   stamp,
+  loading,
   visibility = 'public',
   width = 320,
   username,
   onArtworkSettled,
-}: StampShareCardProps) {
+  onArtworkPending,
+}: StampShareCardProps & { loading: boolean }) {
+  React.useLayoutEffect(() => { onArtworkPending?.(); }, [onArtworkPending]);
   const art = resolveArtwork(stamp);
   const Icon = resolveIcon(art.iconKey);
   const [artFailed, setArtFailed] = useState(false);
-  const hasRemoteArtwork = Boolean(stamp.universalArtworkUrl);
+  const isPublic = visibility === 'public';
+  const city = isPublic ? cityDesign(stamp) : null;
+  const hasRemoteArtwork = !loading && isPublic && !city?.scene && !stamp.personalStyle && Boolean(stamp.universalArtworkUrl);
   const showAiArtwork = hasRemoteArtwork && !artFailed;
 
   const settledRef = React.useRef(false);
@@ -75,10 +97,9 @@ export function StampShareCard({
   // now rendered (this effect runs after that commit, avoiding a capture
   // race against a pre-rerender frame).
   React.useEffect(() => {
-    if (!hasRemoteArtwork || artFailed) settle();
-  }, [hasRemoteArtwork, artFailed, settle]);
-  const isPublic = visibility === 'public';
-  const stampSize = Math.round(width * 0.42);
+    if (!loading && (!hasRemoteArtwork || artFailed)) settle();
+  }, [loading, hasRemoteArtwork, artFailed, settle]);
+  const stampSize = Math.round(width * 0.5);
   const iconSize = Math.round(stampSize * 0.28);
   const rarityColor = STAMP_RARITY_COLORS[art.rarity];
   const rarityLabel = STAMP_RARITY_LABELS[art.rarity];
@@ -88,22 +109,24 @@ export function StampShareCard({
   const displayLabel = isPublic ? stamp.label : art.categoryLabel;
   const displaySublabel = isPublic ? stamp.sublabel : undefined;
   const displayCaption = isPublic ? art.captionText : undefined;
+  const kind = `${art.categoryLabel.slice(0, 1).toUpperCase()}${art.categoryLabel.slice(1).toLowerCase()} stamp`;
+  const title = isPublic ? displayLabel : kind;
 
   return (
     <View style={[styles.card, { width, height: cardHeight }]}>
-      {/* Passport cover decorative lines */}
-      <View style={styles.decorTop} />
-      <View style={styles.decorBottom} />
+      <PassportSecurityPattern color="#4A4A52" size={Math.round(width * 1.35)} style={{ right: -width * 0.55, bottom: undefined, top: -width * 0.3 }} />
 
-      {/* App branding */}
+      {/* App branding, and how rare the stamp is */}
       <View style={styles.brandRow}>
-        <Text style={styles.brandText}>PORTAVA</Text>
-        <Text style={styles.brandDivider}>·</Text>
-        <Text style={styles.brandText}>PASSPORT STAMP</Text>
+        <Text style={styles.brandText} allowFontScaling={false}>Rumazi</Text>
+        <View style={styles.rarityBadge}>
+          <View style={[styles.rarityDot, { backgroundColor: rarityColor }]} />
+          <Text style={styles.rarityText} allowFontScaling={false}>{rarityLabel}</Text>
+        </View>
       </View>
 
       {/* Stamp artwork */}
-      <View style={[styles.stampWrap, { height: stampSize + 40 }]}>
+      <View style={[styles.stampWrap, { height: stampSize + 24, transform: [{ rotate: TILT_DEG }] }]}>
         {showAiArtwork ? (
           <View
             style={{
@@ -124,6 +147,8 @@ export function StampShareCard({
               accessibilityLabel={`${art.categoryLabel} stamp artwork`}
             />
           </View>
+        ) : city ? (
+          <CityStampArtwork design={city} label={`${city.city} stamp`} personal={stamp.personalStyle ?? undefined} size={stampSize} />
         ) : (
         <View style={{ width: stampSize, height: stampSize, overflow: 'hidden' }}>
           <StampSvgFrame
@@ -148,164 +173,43 @@ export function StampShareCard({
           </View>
         </View>
         )}
-
-        {/* Rarity badge */}
-        <View style={[styles.rarityBadge, { borderColor: rarityColor + '55' }]}>
-          <View style={[styles.rarityDot, { backgroundColor: rarityColor }]} />
-          <Text style={[styles.rarityText, { color: rarityColor }]}>{rarityLabel}</Text>
-        </View>
       </View>
 
       {/* Text block */}
       <View style={styles.textBlock}>
-        <Text style={styles.displayLabel} numberOfLines={2}>
-          {displayLabel}
+        <Text style={[displayText(fitDisplay([title], width - 48, 40, 22)), styles.displayLabel]} numberOfLines={2} allowFontScaling={false}>
+          {title}
         </Text>
-        {displaySublabel && (
-          <Text style={styles.displaySublabel}>{displaySublabel}</Text>
-        )}
-        <Text style={styles.categoryLabel}>{art.categoryLabel} STAMP</Text>
-        {!isPublic && (
-          <Text style={styles.privacyNote}>📍 Location details private</Text>
-        )}
+        <Text style={styles.displaySublabel} numberOfLines={1} allowFontScaling={false}>
+          {isPublic ? [displaySublabel, kind].filter(Boolean).join(' · ') : 'Location details private'}
+        </Text>
       </View>
 
       {/* Footer */}
       <View style={styles.footer}>
-        {username && <Text style={styles.footerText}>@{username}</Text>}
-        <Text style={styles.footerText}>travel-buddy.app</Text>
+        {username ? <Text style={styles.footerName} numberOfLines={1} allowFontScaling={false}>@{username}</Text> : null}
+        <Text style={styles.footerText} allowFontScaling={false}>rumazi.com</Text>
       </View>
     </View>
   );
 }
 
-const CREAM = '#F5EDD6';
-const DARK = '#11110F';
-
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: DARK,
-    borderRadius: 16,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 28,
-    paddingHorizontal: 24,
-  },
-  decorTop: {
-    position: 'absolute',
-    top: 0, left: 0, right: 0,
-    height: 6,
-    backgroundColor: '#C8851A',
-    opacity: 0.8,
-  },
-  decorBottom: {
-    position: 'absolute',
-    bottom: 0, left: 0, right: 0,
-    height: 6,
-    backgroundColor: '#C8851A',
-    opacity: 0.8,
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  brandText: {
-    fontFamily: 'Courier',
-    fontSize: 10,
-    fontWeight: '700',
-    color: CREAM,
-    letterSpacing: 2,
-    opacity: 0.55,
-  },
-  brandDivider: {
-    color: CREAM,
-    opacity: 0.3,
-  },
-  stampWrap: {
-    alignItems: 'center',
-    gap: 12,
-  },
-  stampContent: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    paddingHorizontal: 8,
-  },
-  stampLabel: {
-    fontFamily: 'Courier',
-    fontWeight: '700',
-    textAlign: 'center',
-    letterSpacing: 1,
-  },
-  stampCaption: {
-    fontFamily: 'Courier',
-    textAlign: 'center',
-    letterSpacing: 0.6,
-    opacity: 0.85,
-  },
-  rarityBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  rarityDot: { width: dot.s5, height: dot.s5, borderRadius: dot.s5 / 2 },
-  rarityText: {
-    fontFamily: 'Courier',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-  },
-  textBlock: {
-    alignItems: 'center',
-    gap: 6,
-  },
-  displayLabel: {
-    fontFamily: 'Courier',
-    fontSize: 22,
-    fontWeight: '700',
-    color: CREAM,
-    letterSpacing: 2,
-    textAlign: 'center',
-  },
-  displaySublabel: {
-    fontFamily: 'Courier',
-    fontSize: 12,
-    color: CREAM,
-    opacity: 0.6,
-    letterSpacing: 1,
-  },
-  categoryLabel: {
-    fontFamily: 'Courier',
-    fontSize: 10,
-    color: CREAM,
-    opacity: 0.45,
-    letterSpacing: 2,
-  },
-  privacyNote: {
-    fontFamily: 'Courier',
-    fontSize: 10,
-    color: CREAM,
-    opacity: 0.4,
-    letterSpacing: 0.5,
-    marginTop: 2,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: 16,
-    alignItems: 'center',
-  },
-  footerText: {
-    fontFamily: 'Courier',
-    fontSize: 10,
-    color: CREAM,
-    opacity: 0.35,
-    letterSpacing: 1,
-  },
+  card: { backgroundColor: brand.ink, borderRadius: corner.card, overflow: 'hidden', justifyContent: 'space-between', padding: 24, paddingBottom: 20 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  brandText: { fontSize: 24, lineHeight: 29, fontWeight: '900', letterSpacing: -1.2, color: brand.paper },
+  rarityBadge: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  rarityDot: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2 },
+  rarityText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.paper },
+  stampWrap: { alignItems: 'center', justifyContent: 'center' },
+  stampContent: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 8 },
+  stampLabel: { fontWeight: '800', textAlign: 'center', letterSpacing: -0.3 },
+  stampCaption: { fontWeight: '600', textAlign: 'center' },
+  textBlock: { gap: 2 },
+  // A cut line would also cut the tails of its letters: room for them, given back below.
+  displayLabel: { color: brand.paper, paddingBottom: 8, marginBottom: -6 },
+  displaySublabel: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.onInk },
+  footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16 },
+  footerName: { flexShrink: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.accent },
+  footerText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.paper },
 });

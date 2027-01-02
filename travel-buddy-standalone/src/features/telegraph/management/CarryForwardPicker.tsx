@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import type { MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import type { CarryForwardSelection } from '../../../services/messaging.ts';
-import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
+import { useTelegraphTheme } from '../theme/telegraphTheme.ts'; import { ChoiceRow, PageButton, makePageLook } from '../ui/PageParts.tsx';
 import { fetchCarryForwardPage, type CarryForwardCandidate, type CarryForwardCursor } from './carryForwardApi.ts';
 
 export function CarryForwardPicker({ threadId, owner, selected, onChange, disabled = false }: {
   threadId: string; owner: MessagingOwnerRequest | null; selected: CarryForwardSelection[];
   onChange: (selected: CarryForwardSelection[]) => void; disabled?: boolean;
 }) {
-  const p = useTelegraphPalette();
+  const { palette: p, styles: s } = useTelegraphTheme(makePageLook);
   const [items, setItems] = useState<CarryForwardCandidate[]>([]);
   const [next, setNext] = useState<CarryForwardCursor | null>(null);
   const [loading, setLoading] = useState(false);
@@ -37,20 +37,18 @@ export function CarryForwardPicker({ threadId, owner, selected, onChange, disabl
     return () => { request.current?.abort(); request.current = null; };
   }, [load]);
   return <View style={{ gap: 12 }}>
-    <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: '600', color: p.recvText }}>Bring plans and places</Text>
-    <Text style={{ color: p.mute, fontSize: 15 }}>Optional: choose up to 10 items from this conversation. Only selected references are shared. Everyone in the new group must have access.</Text>
+    <Text accessibilityRole="header" style={[s.heading, { marginTop: 10 }]}>Bring plans and places</Text>
+    <Text style={s.quietWords}>Optional: choose up to 10 items from this conversation. Only selected references are shared. Everyone in the new group must have access.</Text>
     {items.map(item => {
       const checked = selected.some(value => value.kind === item.kind && value.objectId === item.objectId);
       const locked = disabled || (!checked && selected.length >= 10);
-      return <Pressable key={`${item.kind}:${item.objectId}`} accessibilityRole="checkbox" accessibilityLabel={`${item.kind === 'PLAN' ? 'Plan' : 'Place'}: ${item.title}`} accessibilityState={{ checked, disabled: locked }} disabled={locked} onPress={() => onChange(checked ? selected.filter(value => value.kind !== item.kind || value.objectId !== item.objectId) : [...selected, { kind: item.kind, objectId: item.objectId }])} style={{ minHeight: 48, padding: 12, borderWidth: 1, borderRadius: 12, borderColor: checked ? p.operational : p.hairline, opacity: locked ? 0.5 : 1 }}>
-        <Text style={{ color: p.recvText }}>{checked ? '✓ ' : ''}{item.title}</Text>
-        <Text style={{ color: p.mute }}>{item.kind === 'PLAN' ? 'Plan' : 'Place'}</Text>
-      </Pressable>;
+      return <ChoiceRow key={`${item.kind}:${item.objectId}`} role="checkbox" label={item.title} sub={item.kind === 'PLAN' ? 'Plan' : 'Place'} accessibilityLabel={`${item.kind === 'PLAN' ? 'Plan' : 'Place'}: ${item.title}`} checked={checked} disabled={locked}
+        onPress={() => onChange(checked ? selected.filter(value => value.kind !== item.kind || value.objectId !== item.objectId) : [...selected, { kind: item.kind, objectId: item.objectId }])} />;
     })}
-    <Text accessibilityLiveRegion="polite" style={{ color: p.mute }}>{selected.length}/10 items selected</Text>
-    {loading && <ActivityIndicator accessibilityLabel="Loading plans and places" color={p.operational} />}
-    {error && <Text accessibilityRole="alert" style={{ color: p.recvText }}>{error}</Text>}
-    {!loading && !error && !items.length && <Text style={{ color: p.mute }}>No eligible plans or places in the messages checked.</Text>}
-    {!loading && (error || next) && <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }} onPress={() => void load(error ? cursor.current : next)} style={{ minHeight: 48, justifyContent: 'center' }}><Text style={{ color: p.operational }}>{error ? 'Retry plans and places' : 'Check older messages'}</Text></Pressable>}
+    <Text accessibilityLiveRegion="polite" style={s.quietWords}>{selected.length}/10 items selected</Text>
+    {loading && <ActivityIndicator accessible accessibilityLabel="Loading plans and places" color={p.recvText} />}
+    {error && <Text accessibilityRole="alert" style={s.words}>{error}</Text>}
+    {!loading && !error && !items.length && <Text style={s.quietWords}>No eligible plans or places in the messages checked.</Text>}
+    {!loading && (error || next) && <PageButton label={error ? 'Retry plans and places' : 'Check older messages'} disabled={disabled} onPress={() => void load(error ? cursor.current : next)} />}
   </View>;
 }

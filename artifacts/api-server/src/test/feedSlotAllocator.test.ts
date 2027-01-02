@@ -95,9 +95,9 @@ function makeFakeDb() {
   const inserts: Record<string, unknown>[] = [];
   const db = {
     from: (_table: string) => ({
-      insert: (row: Record<string, unknown>) => {
-        inserts.push(row);
-        return { then: (ok: () => void) => { ok(); } };
+      insert: async (rows: Record<string, unknown>[]) => {
+        inserts.push(...rows);
+        return { error: null };
       },
     }),
     _inserts: inserts,

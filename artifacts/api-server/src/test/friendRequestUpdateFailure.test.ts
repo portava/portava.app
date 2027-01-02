@@ -10,6 +10,7 @@
  *
  * Run: node --import tsx/esm --test src/test/friendRequestUpdateFailure.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -17,6 +18,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import requestsRouter from "../routes/requests.js";
 import friendsRouter from "../routes/friends.js";
+import { friendRequestFixture } from "./friendRequestFixture.js";
 
 // ── Fake state ────────────────────────────────────────────────────────────────
 
@@ -66,10 +68,10 @@ function makeFakeClient(state: State) {
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
     let _op: "select" | "update" | "delete" = "select";
-    let _updatePayload: any = null;
+    let _updatePayload: any = null, _returning = false;
 
     const b: any = {
-      select(_sel?: string) { return b; },
+      select(_sel?: string) { _returning = true; return b; }, // after update(): the rows it changed, as PostgREST answers
       update(changes: any) { _op = "update"; _updatePayload = changes; return b; },
       delete() { _op = "delete"; return b; },
       upsert(row: any) {
@@ -109,10 +111,9 @@ function makeFakeClient(state: State) {
       if (state.failUpdateTables.has(table)) {
         return { data: null, error: DRIFT_ERROR };
       }
-      for (const row of getSource()) {
-        if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
-      }
-      return { data: null, error: null };
+      const rows = matchedRows();
+      for (const row of rows) Object.assign(row, _updatePayload);
+      return { data: _returning ? rows : null, error: null };
     }
     async function resolveDelete() {
       (state as any)[table] = getSource().filter((r: any) => !filters.every((f) => f(r)));
@@ -124,6 +125,8 @@ function makeFakeClient(state: State) {
 
   return {
     from,
+    // The whole decision is one transaction (4469): a write that fails fails all of it.
+    rpc: friendRequestFixture(state, { failWrite: (table) => state.failUpdateTables.has(table) || state.failUpsertTables.has(table) ? DRIFT_ERROR : null }),
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -166,7 +169,7 @@ async function post(port: number, path: string, token?: string, body?: unknown) 
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 function pendingRequest(): FR {
@@ -227,8 +230,11 @@ describe("requests.ts friend_request update failure surfaces db_error", () => {
       assert.equal(r.body?.error, "db_error");
       assert.notEqual(r.body?.status, "friends");
       assert.equal(state.user_friendships.length, 0, "no friendship row on failed upsert");
-      // Half-committed by design: request already accepted, upsert retryable.
-      assert.equal(state.friend_requests[0].status, "accepted");
+      // Nothing is half stored: the request is still open, and the same tap works again.
+      assert.equal(state.friend_requests[0].status, "pending");
+      state.failUpsertTables.clear();
+      const again = await post(srv.port, `/api/me/requests/friend_request/${FR_ID}/accept`, "alice-tok");
+      assert.deepEqual([again.status, again.body?.status, state.user_friendships.length], [200, "friends", 1]);
     } finally { await srv.close(); }
   });
 
@@ -292,7 +298,10 @@ describe("friends.ts friend_request update failure surfaces db_error", () => {
       assert.equal(r.body?.error, "db_error");
       assert.notEqual(r.body?.status, "friends");
       assert.equal(state.user_friendships.length, 0, "no friendship row on failed upsert");
-      assert.equal(state.friend_requests[0].status, "accepted");
+      assert.equal(state.friend_requests[0].status, "pending");
+      state.failUpsertTables.clear();
+      const again = await post(srv.port, `/api/friend-requests/${FR_ID}/accept`, "alice-tok");
+      assert.deepEqual([again.status, again.body?.status, state.user_friendships.length], [200, "friends", 1]);
     } finally { await srv.close(); }
   });
 

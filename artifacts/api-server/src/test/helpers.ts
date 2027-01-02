@@ -43,7 +43,7 @@ export function makeFakeClient(state: FakeState) {
     const filters: Array<(r: any) => boolean> = [];
     const eqs: Record<string, any> = {};
     const ors: string[] = [];
-    let pendingInsert: Record<string, any> | null = null;
+    let pendingInsert: Record<string, any> | null = null, span: [number, number] = [0, Infinity];
     let pendingUpdate: Record<string, any> | null = null;
 
     const builder: any = {
@@ -87,7 +87,7 @@ export function makeFakeClient(state: FakeState) {
         return builder;
       },
       order() { return builder; },
-      limit() { return builder; },
+      limit() { return builder; }, range(from: number, to: number) { span = [from, to + 1]; return builder; },
       maybeSingle() { return resolveSingle(true); },
       single() { return resolveSingle(false); },
       then(onF: any, onR: any) { return resolveList().then(onF, onR); },
@@ -132,7 +132,7 @@ export function makeFakeClient(state: FakeState) {
         const row = matched[0] ? { ...matched[0], ...pendingUpdate } : null;
         return { data: row, error: null };
       }
-      return { data: rows(), error: null };
+      return { data: rows().slice(...span), error: null };
     }
 
     return builder;

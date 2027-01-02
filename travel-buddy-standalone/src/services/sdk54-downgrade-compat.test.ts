@@ -287,7 +287,10 @@ describe('expo-calendar ~15.0.8 — addMeetupToCalendar integration (real produc
     status: 'confirmed' as const,
     tripId: 'trip-1',
     visibility: 'trip' as const,
-    rsvpSummary: { going: 4, maybe: 0, declined: 0, pending: 0 },
+    circleOwnerId: null, chatThreadId: null, chatMessageId: null,
+    ageLimitEnabled: false, minAge: null, maxAge: null, ageLimitLabel: null,
+    isCreator: false, creator: null, timeOptions: [], goingAttendees: [], totalGoing: 4,
+    counts: { going: 4, maybe: 0, declined: 0, pending: 0 },
     myRsvp: 'going' as const,
     confirmedTime: null,
     confirmedTimeBlock: null,
@@ -312,8 +315,9 @@ describe('expo-calendar ~15.0.8 — addMeetupToCalendar integration (real produc
     assert.equal(ev.location, 'Sky Bar, Bangkok');
     assert.ok(ev.startDate instanceof Date, 'startDate must be a Date');
     assert.ok(ev.endDate instanceof Date, 'endDate must be a Date');
-    assert.equal(ev.startDate.toISOString(), '2026-07-10T18:00:00.000Z');
-    assert.equal(ev.endDate.toISOString(), '2026-07-10T20:00:00.000Z');
+    // The hours the people chose, on this phone's clock (lib/meetupTime.ts).
+    assert.equal(ev.startDate.getTime(), new Date(2026, 6, 10, 18).getTime());
+    assert.equal(ev.endDate.getTime(), new Date(2026, 6, 10, 20).getTime());
   });
 
   it('defaults endDate to startDate + 1 hour when endsAt is absent', async () => {
@@ -394,7 +398,7 @@ describe('expo-calendar ~15.0.8 — calendarUtils.deriveMeetupDates (pure date l
   it('returns a valid startDate from startsAt ISO string', () => {
     const { startDate } = deriveMeetupDates({ startsAt: '2026-07-01T14:00:00Z', endsAt: null });
     assert.ok(startDate instanceof Date);
-    assert.equal(startDate!.toISOString(), '2026-07-01T14:00:00.000Z');
+    assert.equal(startDate!.getTime(), new Date(2026, 6, 1, 14).getTime());
   });
 
   it('returns null startDate when startsAt is absent', () => {
@@ -404,7 +408,7 @@ describe('expo-calendar ~15.0.8 — calendarUtils.deriveMeetupDates (pure date l
 
   it('uses endsAt when provided', () => {
     const { endDate } = deriveMeetupDates({ startsAt: '2026-07-01T14:00:00Z', endsAt: '2026-07-01T16:00:00Z' });
-    assert.equal(endDate.toISOString(), '2026-07-01T16:00:00.000Z');
+    assert.equal(endDate.getTime(), new Date(2026, 6, 1, 16).getTime());
   });
 
   it('defaults endDate to startDate + 1 hour when endsAt is absent', () => {

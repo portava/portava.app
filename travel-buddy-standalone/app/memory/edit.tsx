@@ -7,15 +7,15 @@ import { memoryEditPatch } from '../../src/services/memoryEditPatch.ts';
  */
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { z } from 'zod';
-import {
-  View, Text, ScrollView, Pressable, TextInput,
-  StyleSheet, ActivityIndicator,
-} from 'react-native';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
-import { router, useLocalSearchParams, Redirect } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Globe, Users, Lock, Eye, MapPin, ChevronDown } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { router, useLocalSearchParams, Redirect } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { ArrowLeft, CloudOff, Globe, Lock, LogIn, Plane, RotateCw, Users, UsersRound } from 'lucide-react-native';
+import { brand } from '../../src/theme/brand';
+import { FieldInput, field } from '../../src/components/ui/formKit.tsx';
+import { AlbumClosed, AlbumEmpty } from '../../src/features/memories/album.tsx';
+import { AudienceTiles, FormPart, PlaceField, type Audience } from '../../src/features/memories/albumForm.tsx';
+import { album } from '../../src/features/memories/albumLook.ts';
+import { BOOK_PAD, BookPage, BookWaiting } from '../../src/features/passport/book.tsx';
 import {
   getMemory, updateMemory, newMemoryOperationId, type Memory, type MemoryVisibility,
 } from '../../src/services/memories';
@@ -26,21 +26,17 @@ import { MemoryNarrativeDraft } from '../../src/features/memories/MemoryNarrativ
 import { WritingAssistControl } from '../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../src/platform/input-assistance/compass/compassFields.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import { placeToLocationFields } from '../../src/lib/location/locationPayload';
+import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts'; import { typedInstant } from '../../src/lib/planTime.ts';
 import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { isMemoryType, memoryPlaceLine, occurrenceNameOfPick, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
 
 // ── Visibility options ────────────────────────────────────────────────────────
 
-const VISIBILITY_OPTIONS: {
-  value: MemoryVisibility;
-  label: string;
-  desc: string;
-  icon: React.ReactNode;
-}[] = [
-  { value: 'public',       label: 'Public',    desc: 'Everyone',       icon: <Globe  size={15} color={color.success} /> },
-  { value: 'friends_only', label: 'Friends',   desc: 'Mutual follows', icon: <Users  size={15} color={color.signal} /> },
-  { value: 'trip_crew',    label: 'Trip crew', desc: 'Trip members',   icon: <Eye    size={15} color={color.deep} /> },
-  { value: 'only_me',      label: 'Only me',   desc: 'Private draft',  icon: <Lock   size={15} color={color.mute} /> },
+const VISIBILITY_OPTIONS: readonly Audience<MemoryVisibility>[] = [
+  { value: 'public',       label: 'Public',    desc: 'Everyone',       icon: Globe },
+  { value: 'friends_only', label: 'Friends',   desc: 'Mutual follows', icon: Users },
+  { value: 'circle_only',  label: 'Circle',    desc: 'Your circle',    icon: UsersRound },
+  { value: 'trip_crew',    label: 'Trip crew', desc: 'Trip members',   icon: Plane },
+  { value: 'only_me',      label: 'Only me',   desc: 'Private draft',  icon: Lock },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -72,6 +68,27 @@ type MemoryTimeDraft = {
 
 const memoryTimeSchema = z.string().datetime({ offset: true });
 
+/** "18:30" is a whole time too: the seconds are nothing a person has to type. */
+const withSeconds = (time: string) => (/^\d{2}:\d{2}$/.test(time) ? `${time}:00` : time);
+
+/** The time as it is saved, for reading: "Mon, Mar 2, 2026 at 19:00 (UTC+00:00)". */
+function savedTimeText(original: string): string {
+  const draft = memoryTimeDraft(original);
+  if (!draft.date) return original;
+  const day = formatISODay(draft.date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return `${day} at ${draft.time.slice(0, 5)} (UTC${draft.offset === 'Z' ? '' : draft.offset})`;
+}
+
+/** What this phone's clock is ahead of UTC at the day and time typed, "+09:00"; null until both are whole. */
+function phoneOffset(draft: MemoryTimeDraft): string | null {
+  const wall = `${draft.date}T${withSeconds(draft.time).slice(0, 8)}`;
+  if (!memoryTimeSchema.safeParse(`${wall}Z`).success) return null;
+  const instant = typedInstant(wall, null);
+  if (instant === null) return null;
+  const minutes = Math.round((Date.parse(`${wall}Z`) - instant) / 60_000), size = Math.abs(minutes);
+  return `${minutes < 0 ? '-' : '+'}${String(Math.floor(size / 60)).padStart(2, '0')}:${String(size % 60).padStart(2, '0')}`;
+}
+
 function memoryTimeDraft(original: string | null | undefined): MemoryTimeDraft {
   const parts = original?.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:?\d{2})$/);
   return { original: original ?? null, date: parts?.[1] ?? '', time: parts?.[2] ?? '',
@@ -82,12 +99,12 @@ function memoryTimeValue(draft: MemoryTimeDraft, bound: 'start' | 'end'):
   { ok: true; value: string | null | undefined } | { ok: false; message: string } {
   if (!draft.touched) return { ok: true, value: undefined };
   if (draft.cleared) return { ok: true, value: null };
-  const value = `${draft.date}T${draft.time}${draft.offset}`;
+  const time = withSeconds(draft.time), value = `${draft.date}T${time}${draft.offset}`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)
-    || !/^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(draft.time)
+    || !/^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(time)
     || !/^(Z|[+-]\d{2}:?\d{2})$/.test(draft.offset)
     || !memoryTimeSchema.safeParse(value).success || !Number.isFinite(Date.parse(value))) {
-    return { ok: false, message: `Enter a complete ${bound} date (YYYY-MM-DD), time (HH:mm:ss) and UTC offset (Z or ±HH:mm), or choose Clear ${bound}.` };
+    return { ok: false, message: `Enter a complete ${bound} date (like 2026-03-02), time (like 18:30) and the clock's difference from UTC (like +09:00), or choose Clear ${bound}.` };
   }
   return { ok: true, value: value === draft.original ? undefined : value };
 }
@@ -112,34 +129,49 @@ function MemoryTimeInputs({ bound, value, onChange, disabled }: {
   bound: 'start' | 'end'; value: MemoryTimeDraft; onChange: (next: MemoryTimeDraft) => void; disabled: boolean;
 }) {
   const label = bound === 'start' ? 'Start' : 'End';
+  const phone = phoneOffset(value);
   return (
-    <View style={s.section}>
-      <Text style={s.sectionLabel}>{label} date and time</Text>
-      {(value.cleared || (!value.original && !value.touched)) && <Text style={s.timeHelp}>{label} not set</Text>}
-      {value.original !== null && <Text style={s.timeHelp}>Saved {bound}: {value.original}</Text>}
-      <Text style={s.timeHelp}>Date (YYYY-MM-DD)</Text>
-      <TextInput testID={`memory-${bound}-date`} accessibilityLabel={`${label} date (YYYY-MM-DD)`}
-        style={s.input} value={value.date} placeholder="YYYY-MM-DD" editable={!disabled} autoCorrect={false} autoCapitalize="none"
-        onChangeText={date => onChange({ ...value, date, touched: true, cleared: false })} />
-      <Text style={s.timeHelp}>Time (24-hour HH:mm:ss; fractional seconds optional)</Text>
-      <TextInput testID={`memory-${bound}-time`} accessibilityLabel={`${label} time (HH:mm:ss)`}
-        style={s.input} value={value.time} placeholder="HH:mm:ss" editable={!disabled} autoCorrect={false} autoCapitalize="none"
-        onChangeText={time => onChange({ ...value, time, touched: true, cleared: false })} />
-      <Text style={s.timeHelp}>UTC offset (Z means UTC; for example +05:45 or -04:00)</Text>
-      <TextInput testID={`memory-${bound}-offset`} accessibilityLabel={`${label} UTC offset`}
-        style={s.input} value={value.offset} placeholder="Z or ±HH:mm" editable={!disabled} autoCorrect={false} autoCapitalize="none"
-        onChangeText={offset => onChange({ ...value, offset, touched: true, cleared: false })} />
-      <Pressable accessibilityRole="button" accessibilityLabel={`Clear ${bound}`} disabled={disabled}
-        onPress={() => onChange({ ...value, date: '', time: '', offset: '', touched: true, cleared: true })}>
-        <Text style={s.backLinkText}>Clear {bound}</Text>
-      </Pressable>
-      {value.touched && <Pressable accessibilityRole="button" accessibilityLabel={`Restore saved ${bound}`} disabled={disabled}
-        onPress={() => onChange(memoryTimeDraft(value.original))}>
-        <Text style={s.backLinkText}>Restore saved {bound}</Text>
-      </Pressable>}
+    <View style={s.time}>
+      <Text style={album.strong}>{label} date and time</Text>
+      {(value.cleared || (!value.original && !value.touched)) && <Text style={s.known}>{label} not set</Text>}
+      {value.original !== null && <Text style={s.known}>Saved {bound}: {savedTimeText(value.original)}</Text>}
+      <View style={s.one}>
+        <Text style={field.hint}>Date: year-month-day, like 2026-03-02</Text>
+        <FieldInput testID={`memory-${bound}-date`} accessibilityLabel={`${label} date, year-month-day`}
+          value={value.date} placeholder="2026-03-02" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+          onChangeText={date => onChange({ ...value, date, touched: true, cleared: false })} />
+      </View>
+      <View style={s.one}>
+        <Text style={field.hint}>Time: on the 24-hour clock, like 18:30</Text>
+        <FieldInput testID={`memory-${bound}-time`} accessibilityLabel={`${label} time, 24-hour clock`}
+          value={value.time} placeholder="18:30" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+          onChangeText={time => onChange({ ...value, time, touched: true, cleared: false })} />
+      </View>
+      <View style={s.one}>
+        <Text style={field.hint}>The clock's difference from UTC, like +09:00 in Tokyo</Text>
+        <FieldInput testID={`memory-${bound}-offset`} accessibilityLabel={`${label} difference from UTC`}
+          value={value.offset} placeholder="+09:00" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+          onChangeText={offset => onChange({ ...value, offset, touched: true, cleared: false })} />
+      </View>
+      <View style={album.buttons}>
+        {phone !== null && phone !== value.offset && <Pressable accessibilityRole="button" disabled={disabled} testID={`memory-${bound}-phone-clock`} style={small(disabled)}
+          onPress={() => onChange({ ...value, offset: phone, touched: true, cleared: false })}>
+          <Text style={album.buttonText}>Use this phone's clock (UTC{phone})</Text>
+        </Pressable>}
+        <Pressable accessibilityRole="button" accessibilityLabel={`Clear ${bound}`} disabled={disabled} style={small(disabled)}
+          onPress={() => onChange({ ...value, date: '', time: '', offset: '', touched: true, cleared: true })}>
+          <Text style={album.buttonText}>Clear {bound}</Text>
+        </Pressable>
+        {value.touched && <Pressable accessibilityRole="button" accessibilityLabel={`Restore saved ${bound}`} disabled={disabled} style={small(disabled)}
+          onPress={() => onChange(memoryTimeDraft(value.original))}>
+          <Text style={album.buttonText}>Restore saved {bound}</Text>
+        </Pressable>}
+      </View>
     </View>
   );
 }
+
+const small = (off: boolean) => ({ pressed }: { pressed: boolean }) => [album.button, album.small, album.soft, off && album.off, pressed && album.pressed];
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
@@ -150,12 +182,12 @@ export default function EditMemoryScreen() {
   target.current = { id, userId };
   const isTargetCurrent = useCallback(() => target.current.id === id && target.current.userId === userId, [id, userId]);
   if (!id) return <Redirect href="/memory/new" />;
-  if (loading) return <View style={s.centered}><ActivityIndicator color={color.signal} /></View>;
+  if (loading) return <AlbumClosed><BookWaiting label="Loading this memory" rows={3} tall={0} /></AlbumClosed>;
   if (!userId) return (
-    <View style={s.centered}>
-      <Text style={s.errorText}>Sign in to edit this Memory.</Text>
-      <Pressable onPress={() => router.back()} style={s.backLink}><Text style={s.backLinkText}>Go back</Text></Pressable>
-    </View>
+    <AlbumClosed>
+      <AlbumEmpty icon={LogIn} title="Sign in to edit this Memory." failed
+        action={{ label: 'Go back', onPress: () => returnToPreviousScreen(`/memory/${encodeURIComponent(id)}`), icon: ArrowLeft }} />
+    </AlbumClosed>
   );
   return <OwnerMemoryEditor key={`${userId}:${id}`} id={id} ownerId={userId} isTargetCurrent={isTargetCurrent} />;
 }
@@ -163,11 +195,10 @@ export default function EditMemoryScreen() {
 function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
   id: string; ownerId: string; isTargetCurrent: () => boolean;
 }) {
-  const insets = useSafeAreaInsets();
-
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState('');
 
   const [title, setTitle] = useState('');
@@ -220,7 +251,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       const result = await getMemory(id, scope);
       if (!scope.isCurrent()) return;
       setLoading(false);
-      if (!result.ok) { setLoadError(result.message); return; }
+      if (!result.ok) { setLoadError(errorCopy(result.message, 'This Memory could not be loaded. Please try again.')); return; }
       const m = result.memory;
       loadedBase.current = m;
       setTitle(m.title ?? '');
@@ -232,7 +263,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       originalHadLocation.current = initialPlace !== null;
     })();
     return () => { controller.abort(); subscription.unsubscribe(); };
-  }, [id, ownerId, isTargetCurrent]);
+  }, [id, ownerId, isTargetCurrent, attempt]);
 
   // ── Save ────────────────────────────────────────────────────────────────────
 
@@ -285,7 +316,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       if (!request.isCurrent() || request.signal.aborted) return;
 
       if (!result.ok) {
-        setSaveError(result.message);
+        setSaveError(errorCopy(result.message, 'Your changes were not saved. Please try again.', 'Your changes could not be confirmed. Check your connection and try again.'));
         return;
       }
 
@@ -301,160 +332,104 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
   const close = () => {
     lifecycle.current?.abort();
     setRequest(null);
-    router.back();
+    returnToPreviousScreen(`/memory/${encodeURIComponent(id)}`);
   };
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
+  const leave = () => returnToPreviousScreen(`/memory/${encodeURIComponent(id)}`);
   if (loading) {
-    return (
-      <View style={[s.centered, { paddingTop: insets.top }]}>
-        <ActivityIndicator color={color.signal} />
-      </View>
-    );
+    return <AlbumClosed name="Edit Memory" onBack={leave}><BookWaiting label="Loading this memory" rows={3} tall={0} /></AlbumClosed>;
   }
 
   if (loadError) {
     return (
-      <View style={[s.centered, { paddingTop: insets.top }]}>
-        <Text style={s.errorText}>{loadError}</Text>
-        <Pressable onPress={() => router.back()} style={s.backLink}>
-          <Text style={s.backLinkText}>Go back</Text>
-        </Pressable>
-      </View>
+      <AlbumClosed name="Edit Memory" onBack={leave}>
+        <AlbumEmpty icon={CloudOff} title={loadError} failed action={{ label: 'Try again', onPress: () => setAttempt((n) => n + 1), icon: RotateCw }} />
+      </AlbumClosed>
     );
   }
 
   return (
-    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      {/* Header */}
-      <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={close} hitSlop={8} style={s.headerClose} accessibilityLabel="Close editor">
-          <X size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.headerTitle}>Edit Memory</Text>
-        <Pressable
-          onPress={() => { void handleSave(); }}
-          disabled={saving}
-          testID="memory-edit-save-btn"
-          style={[s.saveBtn, saving && s.saveBtnDisabled]}
-        >
-          {saving
-            ? <ActivityIndicator size="small" color="#fff" />
-            : <Text style={s.saveBtnText}>Save</Text>}
-        </Pressable>
-      </View>
-
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space.xxl }]}
-        keyboardShouldPersistTaps="handled"
+    <>
+      <BookPage
+        form
+        name="Edit Memory"
+        lead="As you" accent="lived it"
+        onBack={close} backLabel="Close editor" closes
+        foot={
+          <>
+            {saveError ? <Text style={[field.error, s.error]} accessibilityLiveRegion="polite">{saveError}</Text> : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Save"
+              accessibilityState={{ busy: Boolean(saving) }}
+              onPress={() => { void handleSave(); }}
+              disabled={saving}
+              testID="memory-edit-save-btn"
+              style={({ pressed }) => [album.button, album.main, s.save, pressed && album.pressed]}
+            >
+              {saving
+                ? <ActivityIndicator size="small" color={brand.ink} />
+                : <Text style={album.buttonText}>Save</Text>}
+            </Pressable>
+          </>
+        }
       >
+        <View style={s.form}>
+          {/* Title */}
+          <FormPart label="Title">
+            <FieldInput
+              placeholder="Give this memory a name…" accessibilityLabel="Title"
+              value={title}
+              editable={!saving}
+              onChangeText={setTitle}
+              maxLength={300}
+              returnKeyType="next"
+              style={s.title}
+            />
+          </FormPart>
 
-        {/* Title */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>Title</Text>
-          <TextInput
-            style={s.input}
-            placeholder="Give this memory a name…"
-            placeholderTextColor={color.faint}
-            value={title}
-            editable={!saving}
-            onChangeText={setTitle}
-            maxLength={300}
-            returnKeyType="next"
-          />
+          {/* Caption */}
+          <FormPart label="Caption">
+            <FieldInput
+              placeholder="What made this moment special?" accessibilityLabel="Caption"
+              value={caption}
+              editable={!saving}
+              onChangeText={setCaption}
+              maxLength={2000}
+              multiline
+              numberOfLines={4}
+              textAlignVertical="top"
+            />
+            {request && <WritingAssistControl key={request.memoryId} context="caption" fieldId={AI_WRITING_FIELD_IDS.caption}
+              text={caption} disabled={saving} onInsert={setCaption} />}
+          </FormPart>
+          {request && <MemoryNarrativeDraft request={request} disabled={saving} onUse={setCaption} />}
+
+          {/* Location */}
+          <FormPart label="Location">
+            <PlaceField name={place ? place.displayName : null}
+              onOpen={() => setPlacePickerOpen(true)} onClear={() => { placeTouched.current = true; setPlace(null); }}
+              rowTestID="memory-edit-location-row" clearTestID="memory-edit-location-clear" />
+          </FormPart>
+
+          {/* Visibility */}
+          <FormPart label="Who can see this?">
+            <AudienceTiles options={VISIBILITY_OPTIONS} value={visibility} onChange={setVisibility} role="button" />
+          </FormPart>
+
+          {/* §4 MemoryType (census H40): shown only when the server accepts one */}
+          <MemoryTypePicker value={memoryType} onChange={(next) => { typeTouched.current = true; setMemoryType(next); }} mode="edit" />
+
+          <FormPart label="When it happened" large>
+            <Text style={album.quiet}>Enter only times you know. Nothing changes until you choose Save. Clear removes a time; it does not replace it with today.</Text>
+            <Text style={album.quiet}>Each time goes with the clock of the place where it happened. We do not guess that clock: say how far it is from UTC on that day.</Text>
+            <MemoryTimeInputs bound="start" value={startTime} onChange={setStartTime} disabled={saving} />
+            <MemoryTimeInputs bound="end" value={endTime} onChange={setEndTime} disabled={saving} />
+          </FormPart>
         </View>
-
-        {/* Caption */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>Caption</Text>
-          <TextInput
-            style={[s.input, s.inputMultiline]}
-            placeholder="What made this moment special?"
-            placeholderTextColor={color.faint}
-            value={caption}
-            editable={!saving}
-            onChangeText={setCaption}
-            maxLength={2000}
-            multiline
-            numberOfLines={4}
-            textAlignVertical="top"
-          />
-        </View>
-
-        {request && <MemoryNarrativeDraft request={request} disabled={saving} onUse={setCaption} />}
-        {request && <WritingAssistControl key={request.memoryId} context="caption" fieldId={AI_WRITING_FIELD_IDS.caption}
-          text={caption} disabled={saving} onInsert={setCaption} />}
-
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>When it happened</Text>
-          <Text style={s.timeHelp}>Enter only times you know. Nothing changes until you choose Save. Clear removes a time; it does not replace it with today.</Text>
-          <Text style={s.timeHelp}>An offset is not a place or time zone. These fields show the saved offset, not a guessed local time. Include the offset for the date you mean.</Text>
-          <MemoryTimeInputs bound="start" value={startTime} onChange={setStartTime} disabled={saving} />
-          <MemoryTimeInputs bound="end" value={endTime} onChange={setEndTime} disabled={saving} />
-        </View>
-
-        {/* §4 MemoryType (census H40) — shown only when the server accepts one */}
-        <MemoryTypePicker value={memoryType} onChange={(next) => { typeTouched.current = true; setMemoryType(next); }} mode="edit" />
-
-        {/* Location */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>Location</Text>
-          <Pressable
-            style={s.locationRow}
-            onPress={() => setPlacePickerOpen(true)}
-            testID="memory-edit-location-row"
-          >
-            <View style={s.locationValue}>
-              <MapPin size={16} color={place ? color.signal : color.mute} />
-              <Text
-                style={[s.locationText, !place && s.locationPlaceholder]}
-                numberOfLines={1}
-              >
-                {place ? place.displayName : 'Add a location (optional)'}
-              </Text>
-            </View>
-            {place ? (
-              <Pressable
-                onPress={(e) => {
-                  e.stopPropagation();
-                  placeTouched.current = true; setPlace(null);
-                }}
-                hitSlop={10}
-                testID="memory-edit-location-clear"
-              >
-                <X size={16} color={color.mute} />
-              </Pressable>
-            ) : (
-              <ChevronDown size={16} color={color.mute} />
-            )}
-          </Pressable>
-        </View>
-
-        {/* Visibility */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>Who can see this?</Text>
-          <View style={s.visGrid}>
-            {VISIBILITY_OPTIONS.map((opt) => (
-              <Pressable
-                key={opt.value}
-                style={[s.visOption, visibility === opt.value && s.visOptionActive]}
-                onPress={() => setVisibility(opt.value)}
-              >
-                {opt.icon}
-                <Text style={[s.visLabel, visibility === opt.value && s.visLabelActive]}>
-                  {opt.label}
-                </Text>
-                <Text style={s.visDesc}>{opt.desc}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        {saveError ? <Text style={s.error}>{saveError}</Text> : null}
-
-      </ScrollView>
+      </BookPage>
 
       <GlobalPlacePicker
         visible={placePickerOpen}
@@ -464,86 +439,16 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
         mode="all"
         usedFor="memory"
       />
-    </KeyboardSafeScrollView>
+    </>
   );
 }
 
 const s = StyleSheet.create({
-  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: color.paper },
-  errorText: { ...(t.body as object), color: color.signal, textAlign: 'center', marginHorizontal: space.xl },
-  backLink: { marginTop: space.md },
-  backLinkText: { ...(t.body as object), color: color.signal },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  headerClose: { width: 36, alignItems: 'flex-start' },
-  headerTitle: { ...(t.bodyStrong as object), color: color.ink },
-  saveBtn: {
-    backgroundColor: color.signal,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs + 2,
-    borderRadius: radius.pill,
-    minWidth: 60,
-    alignItems: 'center',
-  },
-  saveBtnDisabled: { opacity: 0.5 },
-  saveBtnText: { ...(t.small as object), color: '#fff', fontWeight: '700' },
-
-  body: { padding: space.lg, gap: space.xl },
-
-  section: { gap: space.sm },
-  sectionLabel: { ...(t.bodyStrong as object), color: color.ink },
-  timeHelp: { ...(t.small as object), color: color.mute },
-
-  input: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-    ...(t.body as object),
-    color: color.ink,
-    backgroundColor: color.paperRaised,
-  },
-  inputMultiline: { minHeight: 100 },
-
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-    backgroundColor: color.paperRaised,
-  },
-  locationValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 },
-  locationText: { ...(t.body as object), color: color.ink, flex: 1 },
-  locationPlaceholder: { color: color.faint },
-
-  visGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  visOption: {
-    flex: 1,
-    minWidth: '45%',
-    alignItems: 'center',
-    gap: 4,
-    padding: space.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  visOptionActive: { borderColor: color.signal, backgroundColor: '#FFF0F3' },
-  visLabel: { ...(t.small as object), color: color.ink, fontWeight: '700' },
-  visLabelActive: { color: color.signal },
-  visDesc: { fontSize: 10, color: color.mute, textAlign: 'center' },
-
-  error: { ...(t.small as object), color: color.signal, textAlign: 'center' },
+  form: { paddingHorizontal: BOOK_PAD, paddingTop: 28, gap: 32 },
+  title: { minHeight: 62, fontSize: 19, fontWeight: '800', letterSpacing: -0.55 },
+  time: { gap: 12, marginTop: 14 },
+  one: { gap: 6 },
+  known: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  error: { textAlign: 'center' },
+  save: { minHeight: 58, borderRadius: 29 },
 });

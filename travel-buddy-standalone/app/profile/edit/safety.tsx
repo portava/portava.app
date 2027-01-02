@@ -14,15 +14,15 @@ import {
   UserX, VolumeX, EyeOff, LifeBuoy, MapPin, Award, BookOpen, RotateCcw,
 } from 'lucide-react-native';
 import {
-  SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
+  SettingsNote, SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
 } from '../../../src/components/settings/SettingsUI';
 import { Flag } from 'lucide-react-native';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t } from '../../../src/theme/tokens';
+import { brand } from '../../../src/theme/brand.ts';
+import { space } from '../../../src/theme/tokens';
 import { getMyProfile } from '../../../src/services/profile';
 import type { OwnProfile } from '../../../src/types/models';
 import { TrustScoreInfoSheet } from '../../../src/components/passport/TrustScoreInfoSheet';
-import { EmergencyHelpSheet } from '../../../src/components/safeReturn/EmergencyHelpSheet';
+import { EmergencyHelpSheet } from '../../../src/components/safeReturn/EmergencyHelpSheet'; import { errorCopy } from '../../../src/lib/errorCopy'; import { checkedIdentity } from '../../../src/lib/verification.ts';
 
 const VERIF_STATUS_LABEL: Record<OwnProfile['verificationStatus'], { label: string; tone: 'ok' | 'pending' | 'off' }> = {
   unverified: { label: 'Not verified', tone: 'off' },
@@ -33,20 +33,20 @@ const VERIF_STATUS_LABEL: Record<OwnProfile['verificationStatus'], { label: stri
 };
 
 const LEVEL_LABEL: Record<NonNullable<OwnProfile['verificationLevel']>, string> = {
-  none: 'None',
+  none: 'None', id_verified: 'ID verified', id_selfie_verified: 'ID and selfie verified',
   basic_verified: 'Basic verified',
   trusted_traveler: 'Trusted traveler',
   host_verified: 'Host verified',
   buddy_verified: 'Buddy verified',
 };
 
-function fmtDate(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  } catch {
-    return '—';
-  }
+/** When a check was finished. That it was finished does not depend on the date: one that is missing or
+ *  cannot be read is said in words, not as a dash or "Invalid Date". */
+function verifiedOn(iso: string | null | undefined): string {
+  const at = iso ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return 'Verified, date not known';
+  const day = at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return `Verified ${day}`;
 }
 
 export default function SafetyVerificationScreen() {
@@ -67,7 +67,7 @@ export default function SafetyVerificationScreen() {
         const res = await getMyProfile();
         if (!alive) return;
         if (res.ok && res.data) setProfile(res.data);
-        else setLoadError(res.message ?? 'Could not load verification status');
+        else setLoadError(errorCopy(res.message, 'Could not load verification status'));
       } catch {
         if (alive) setLoadError('Could not load verification status. Please try again.');
       } finally {
@@ -82,11 +82,11 @@ export default function SafetyVerificationScreen() {
       {/* Verification status (read-only) */}
       <SettingsSection title="Identity Verification">
         {loading ? (
-          <View style={sx.loading}><ActivityIndicator color={PP.ink} /></View>
+          <View style={sx.loading}><ActivityIndicator color={brand.ink} /></View>
         ) : loadError ? (
           <>
             <View style={sx.loading}><Text accessibilityRole="alert" style={sx.errorText}>{loadError}</Text></View>
-            <SettingsRow icon={<RotateCcw size={18} color={PP.ink} />} title="Retry verification status"
+            <SettingsRow icon={<RotateCcw size={20} color={brand.ink} strokeWidth={2.2} />} title="Retry verification status"
               onPress={() => setLoadAttempt(value => value + 1)} />
           </>
         ) : profile ? (
@@ -94,7 +94,7 @@ export default function SafetyVerificationScreen() {
         ) : null}
         <SettingsDivider />
         <SettingsRow
-          icon={<ShieldCheck size={18} color={PP.ink} />}
+          icon={<ShieldCheck size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Verification status"
           subtitle="View your identity check or start verification"
           onPress={() => router.push('/profile/verification' as any)}
@@ -102,9 +102,9 @@ export default function SafetyVerificationScreen() {
       </SettingsSection>
 
       {profile && !loading && (
-        <Text style={sx.note}>
+        <SettingsNote icon={ShieldCheck}>
           Verification records an identity check. It does not guarantee someone’s conduct or safety.
-        </Text>
+        </SettingsNote>
       )}
 
       {profile && (
@@ -120,21 +120,21 @@ export default function SafetyVerificationScreen() {
       {/* People controls — existing screens */}
       <SettingsSection title="People">
         <SettingsRow
-          icon={<UserX size={18} color={PP.ink} />}
+          icon={<UserX size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Blocked Users"
           subtitle="Accounts you've blocked"
           onPress={() => router.push('/blocked-users' as any)}
         />
         <SettingsDivider />
         <SettingsRow
-          icon={<VolumeX size={18} color={PP.ink} />}
+          icon={<VolumeX size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Muted Users"
           subtitle="Accounts whose activity you've muted"
           onPress={() => router.push('/muted-users' as any)}
         />
         <SettingsDivider />
         <SettingsRow
-          icon={<EyeOff size={18} color={PP.ink} />}
+          icon={<EyeOff size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Restricted Users"
           subtitle="Accounts with limited access to you"
           onPress={() => router.push('/restricted-users' as any)}
@@ -144,14 +144,14 @@ export default function SafetyVerificationScreen() {
       {/* Report history */}
       <SettingsSection title="Reports">
         <SettingsRow
-          icon={<Flag size={18} color={PP.ink} />}
+          icon={<Flag size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Your Reports"
           subtitle="Reports you've submitted for review"
           onPress={() => router.push('/profile/edit/reports' as any)}
         />
         <SettingsDivider />
         <SettingsRow
-          icon={<ShieldCheck size={18} color={PP.ink} />}
+          icon={<ShieldCheck size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Restrictions & Appeals"
           subtitle="Review restrictions and appeal an eligible decision"
           onPress={() => router.push('/appeals')}
@@ -164,28 +164,28 @@ export default function SafetyVerificationScreen() {
       {/* Safety features */}
       <SettingsSection title="Safety">
         <SettingsRow
-          icon={<BookOpen size={18} color={PP.ink} />}
+          icon={<BookOpen size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Community Guidelines"
           subtitle="Respect, reporting, and safer connections"
           onPress={() => router.push('/settings/community-guidelines')}
         />
         <SettingsDivider />
         <SettingsRow
-          icon={<LifeBuoy size={18} color={PP.ink} />}
+          icon={<LifeBuoy size={20} color={brand.ink} strokeWidth={2.2} />}
           title="SOS"
           subtitle="Emergency help options"
           onPress={() => setEmergencyHelpVisible(true)}
         />
         <SettingsDivider />
         <SettingsRow
-          icon={<LifeBuoy size={18} color={PP.ink} />}
+          icon={<LifeBuoy size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Emergency Contacts"
-          subtitle="People we can reach if something goes wrong"
+          subtitle="Saved details for your own reference"
           onPress={() => router.push('/profile/edit/emergency-contacts' as any)}
         />
         <SettingsDivider />
         <SettingsRow
-          icon={<MapPin size={18} color={PP.ink} />}
+          icon={<MapPin size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Safe Return"
           subtitle="Manage in Location & Availability"
           onPress={() => router.push('/profile/edit/location' as any)}
@@ -199,9 +199,14 @@ export default function SafetyVerificationScreen() {
 }
 
 function VerificationCards({ profile, onTrustRowPress }: { profile: OwnProfile; onTrustRowPress: () => void }) {
-  const status = VERIF_STATUS_LABEL[profile.verificationStatus] ?? VERIF_STATUS_LABEL.unverified;
+  // A finished identity check writes the level and `verifiedAt`. It does not write the status or the two older dates.
+  const checked = checkedIdentity({ verificationLevel: profile.verificationLevel });
+  const idAt = profile.idVerifiedAt ?? (checked ? profile.verifiedAt : null);
+  const selfieAt = profile.selfieVerifiedAt ?? (checked === 'id_selfie' ? profile.verifiedAt : null);
+  const known = VERIF_STATUS_LABEL[profile.verificationStatus] ? profile.verificationStatus : 'unverified';
+  const status = VERIF_STATUS_LABEL[checked && known === 'unverified' ? 'verified' : known];
   const StatusIcon = status.tone === 'ok' ? ShieldCheck : status.tone === 'pending' ? Clock : ShieldOff;
-  const statusColor = status.tone === 'ok' ? PP.inkLight : status.tone === 'pending' ? PP.gold : PP.inkMuted;
+  const statusColor = status.tone === 'off' ? brand.secondary : brand.ink;
 
   const level = profile.verificationLevel && profile.verificationLevel !== 'none'
     ? LEVEL_LABEL[profile.verificationLevel]
@@ -210,9 +215,9 @@ function VerificationCards({ profile, onTrustRowPress }: { profile: OwnProfile; 
   return (
     <>
       <SettingsRow
-        icon={<StatusIcon size={18} color={statusColor} />}
+        icon={<StatusIcon size={20} color={statusColor} strokeWidth={2.2} />}
         title={status.label}
-        subtitle={profile.verifiedAt ? `Verified ${fmtDate(profile.verifiedAt)}` : 'Complete verification to build trust'}
+        subtitle={profile.verifiedAt ? verifiedOn(profile.verifiedAt) : checked ? 'Your identity check is complete' : 'Complete verification to build trust'}
         chevron={false}
       />
 
@@ -220,7 +225,7 @@ function VerificationCards({ profile, onTrustRowPress }: { profile: OwnProfile; 
         <>
           <SettingsDivider />
           <SettingsRow
-            icon={<Award size={18} color={PP.gold} />}
+            icon={<Award size={20} color={brand.ink} strokeWidth={2.2} />}
             title="Verification level"
             subtitle={level}
             chevron={false}
@@ -232,7 +237,7 @@ function VerificationCards({ profile, onTrustRowPress }: { profile: OwnProfile; 
         <>
           <SettingsDivider />
           <SettingsRow
-            icon={<BadgeCheck size={18} color={PP.inkLight} />}
+            icon={<BadgeCheck size={20} color={brand.ink} strokeWidth={2.2} />}
             title="Trust"
             subtitle={
               profile.trustLabel && profile.trustScore != null
@@ -250,23 +255,23 @@ function VerificationCards({ profile, onTrustRowPress }: { profile: OwnProfile; 
 
       <SettingsDivider />
       <SettingsRow
-        icon={<BadgeCheck size={18} color={profile.idVerifiedAt ? PP.inkLight : PP.inkMuted} />}
+        icon={<BadgeCheck size={20} color={idAt ? brand.ink : brand.secondary} strokeWidth={2.2} />}
         title="ID document"
-        subtitle={profile.idVerifiedAt ? `Verified ${fmtDate(profile.idVerifiedAt)}` : 'Not verified'}
+        subtitle={idAt ? verifiedOn(idAt) : checked ? 'Verified' : 'Not verified'}
         chevron={false}
       />
       <SettingsDivider />
       <SettingsRow
-        icon={<ScanFace size={18} color={profile.selfieVerifiedAt ? PP.inkLight : PP.inkMuted} />}
+        icon={<ScanFace size={20} color={selfieAt ? brand.ink : brand.secondary} strokeWidth={2.2} />}
         title="Selfie check"
-        subtitle={profile.selfieVerifiedAt ? `Verified ${fmtDate(profile.selfieVerifiedAt)}` : 'Not verified'}
+        subtitle={selfieAt ? verifiedOn(selfieAt) : checked === 'id_selfie' ? 'Verified' : 'Not verified'}
         chevron={false}
       />
       <SettingsDivider />
       <SettingsRow
-        icon={<Globe size={18} color={profile.homeCountryVerifiedAt ? PP.inkLight : PP.inkMuted} />}
+        icon={<Globe size={20} color={profile.homeCountryVerifiedAt ? brand.ink : brand.secondary} strokeWidth={2.2} />}
         title="Home country"
-        subtitle={profile.homeCountryVerifiedAt ? `Verified ${fmtDate(profile.homeCountryVerifiedAt)}` : 'Not verified'}
+        subtitle={profile.homeCountryVerifiedAt ? verifiedOn(profile.homeCountryVerifiedAt) : 'Not verified'}
         chevron={false}
       />
     </>
@@ -275,9 +280,5 @@ function VerificationCards({ profile, onTrustRowPress }: { profile: OwnProfile; 
 
 const sx = StyleSheet.create({
   loading: { padding: space.xl, alignItems: 'center' },
-  errorText: { ...t.body, color: PP.inkMuted, textAlign: 'center' },
-  note: {
-    ...t.small, color: PP.inkMuted, fontSize: 11, lineHeight: 15,
-    textAlign: 'center', paddingHorizontal: space.md,
-  },
+  errorText: { alignSelf: 'stretch', fontSize: 15, lineHeight: 21, color: brand.secondary },
 });

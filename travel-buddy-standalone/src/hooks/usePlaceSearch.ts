@@ -46,8 +46,8 @@ export async function fetchPlacesFromApi(
   const params = new URLSearchParams({ q: query.trim() });
   if (opts?.countryCode) params.set('countryCode', opts.countryCode);
   if (opts?.type) params.set('type', opts.type);
-  if (opts?.lat != null) params.set('lat', String(opts.lat));
-  if (opts?.lng != null) params.set('lng', String(opts.lng));
+  if (opts?.lat != null) params.set('lat', String(Math.round(opts.lat * 100) / 100)); // may be where the phone is: about 1 km is enough
+  if (opts?.lng != null) params.set('lng', String(Math.round(opts.lng * 100) / 100));
 
   const promise = fetch(`${apiBase()}/api/places/search?${params}`)
     .then(async (res) => {
@@ -109,8 +109,8 @@ export function usePlaceSearch(
         const params = new URLSearchParams({ q: query.trim() });
         if (opts?.countryCode) params.set('countryCode', opts.countryCode);
         if (opts?.type) params.set('type', opts.type);
-        if (opts?.lat != null) params.set('lat', String(opts.lat));
-        if (opts?.lng != null) params.set('lng', String(opts.lng));
+        if (opts?.lat != null) params.set('lat', String(Math.round(opts.lat * 100) / 100)); // may be where the phone is: about 1 km is enough
+        if (opts?.lng != null) params.set('lng', String(Math.round(opts.lng * 100) / 100));
 
         // Check in-flight dedup before issuing a new request
         const existing = getInFlight(cacheKey);

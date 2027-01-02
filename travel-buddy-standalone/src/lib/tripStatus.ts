@@ -14,13 +14,13 @@ import { tripWindowEnded } from './tripCalendar.ts';
 import { color } from '../theme/tokens.ts';
 
 export const TRIP_STATUS_COLOR: Record<string, string> = {
-  draft: color.faint,
+  draft: color.mute,
   planning: color.mute,
   upcoming: color.deep,
   active: color.success,
   completed: color.signal,
   cancelled: '#DC2626',
-  archived: color.faint,
+  archived: color.mute,
 };
 
 export const TRIP_STATUS_LABEL: Record<string, string> = {

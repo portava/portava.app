@@ -17,45 +17,46 @@
  * at the request boundary and this screen does not weaken it.
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
-import { color, space, type as t } from '../../src/theme/tokens';
+import { View, StyleSheet } from 'react-native';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { BookOpen, Bookmark, History } from 'lucide-react-native';
+import { brand } from '../../src/theme/brand';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
+import { AlbumPart } from '../../src/features/memories/album.tsx';
+import { BookBar, BookRow, bookBarHeight, useInsets } from '../../src/features/passport/book.tsx';
+import { MemoryCollection } from '../../src/features/memories/social/MemoryCollection.tsx';
 import { MemorySearchScreen } from '../../src/features/memories/MemorySearchScreen';
 
 export default function MemorySearchRoute() {
-  const insets = useSafeAreaInsets();
+  const insets = useInsets();
 
   return (
     <View style={s.screen}>
-      <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.title}>Search memories</Text>
-        {/* right spacer to balance the back arrow */}
-        <View style={s.spacer} />
-      </View>
-
-      <MemorySearchScreen
-        intent={{ kind: 'mine' }}
-        onOpenMemory={(memoryId) => router.push(`/memory/${memoryId}` as never)}
-      />
+      <FrontStatusBar style="light" />
+      <View style={[s.top, { height: bookBarHeight(insets.top) }]} />
+      <MemoryCollection page>{access => (
+        <MemorySearchScreen
+          access={access}
+          intent={{ kind: 'mine' }}
+          onOpenMemory={(memoryId) => router.push(`/memory/${memoryId}` as never)}
+          before={
+            <AlbumPart title="Or look through them" style={s.other}>
+              <View>
+                <BookRow icon={History} title="Your timeline" sub="Every memory, day by day" onPress={() => router.push('/memory/timeline' as never)} />
+                <BookRow icon={BookOpen} title="Your Life Chapters" sub="People and places you return to" onPress={() => router.push('/memory/chapters' as never)} />
+                <BookRow icon={Bookmark} title="Saved memories" sub="What you kept from others" onPress={() => router.push('/memory/saved' as never)} />
+              </View>
+            </AlbumPart>
+          }
+        />
+      )}</MemoryCollection>
+      <BookBar name="Search memories" onBack={() => returnToPreviousScreen('/(tabs)/passport')} raised />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.paper },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-    gap: space.md,
-  },
-  title: { ...t.bodyStrong, color: color.ink },
-  spacer: { width: 22 },
+  screen: { flex: 1, backgroundColor: brand.paper },
+  top: { backgroundColor: brand.ink },
+  other: { marginTop: 6 },
 });

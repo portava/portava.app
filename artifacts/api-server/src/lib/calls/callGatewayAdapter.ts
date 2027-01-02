@@ -8,20 +8,21 @@
  *  - blocks                  → blocks table, both directions
  *  - calling preferences     → call_preferences PK lookup, defaults for absent rows
  *  - RAB eligibility         → rent_buddy_bookings matched by telegraph_thread_id
- *  - trip crew membership    → requireTripMember (accepted members only)
+ *  - trip crew membership    → isLiveTripMember (on the trip now, not only in its record)
  *  - event room eligibility  → the canonical checkEventEligibility() + attendance
  *  - moderation restriction  → getRestrictionState() + the send gate's rule (D-24)
  *  - session/removal/decline/rate lookups → the call tables
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText } from "../logger.js";
 import { canMessage as canMessageVerdict } from "../messagingPermissions";
 import { getRestrictionState } from "../../services/trust/TrustRestrictionService"; import { decideRestrictedSendInThread } from "../../domain/telegraph/policies/restrictionSendPolicy"; // lead ruling D-24: a call is refused where a send is
-import { requireTripMember } from "../http";
+import { isLiveTripMember } from "../http";
 import { checkEventEligibility } from "../../routes/events";
-import { isTerminal } from "./callStateMachine";
+import { readEventViewAccess } from "../eventViewAccess";
+import { isTerminal } from "./callStateMachine"; import { readFlagState } from "../capability/schemaCapability.js";
 import type { CallStatus } from "./callTypes";
 import { CALL_CONFIG } from "./callTypes"; import { readPairExclusion, isExcluded } from "../exclusionSet"; // census-telegraph T220
-import type { CallContextGateway, CallPreferences } from "./callPermissionEngine";
+import type { CallContextGateway, CallPreferences } from "./callPermissionEngine"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 
 export const DEFAULT_CALL_PREFERENCES: CallPreferences & { incomingCallNotifications: boolean } = {
   whoCanCall: "people_i_message",
@@ -101,7 +102,7 @@ export async function getFullCallPreferences(
   } catch (err) {
     // Fail closed: return a deny-all preferences struct so a DB outage never
     // silently grants video calls or RAB calls that the user may have disabled.
-    console.warn("[callGateway] getFullCallPreferences failed — failing closed", err);
+    console.warn("[callGateway] getFullCallPreferences failed — failing closed", errorText(err));
     return {
       whoCanCall: "nobody" as const,
       allowRentABuddyCalls: false,
@@ -111,15 +112,15 @@ export async function getFullCallPreferences(
   }
 }
 
-export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
+export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = {}): CallContextGateway {
   return {
     async getThreadParticipants(threadId) {
-      const { data, error } = await sc
+      const { data, error } = await withoutBlockedSeats(sc, { threadId }, sc
         .from("message_thread_members")
         .select("user_id")
         .eq("thread_id", threadId)
-        .is("left_at", null);
-      if (error || !data || data.length === 0) return null;
+        .is("left_at", null)); if (error) { console.warn("[callGateway] getThreadParticipants failed — could not check, not 'no such conversation'", errorText(error)); return "unreadable"; }
+      if (!data || data.length === 0) return null;
       return (data as any[]).map((r) => r.user_id as string);
     },
 
@@ -140,13 +141,13 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         // lib/exclusionSet.ts readPairExclusion is the same `.or()` pair filter
         // with `.limit(1)` (a mutual block is two rows), and it reports an
         // unreadable block state as `ok: false` rather than as "no rows".
-        // isExcluded answers TRUE for an unreadable set, so the gateway still
-        // fails closed; true for a block either way, false only for a read
-        // that found none.
+        // That is told as "could not check": the call is refused all the same,
+        // and the person can try again. True for a block either way, false only
+        // for a read that found none.
         const pair = await readPairExclusion(sc, userA, userB);
-        return isExcluded(pair, userB);
+        return pair.ok ? isExcluded(pair, userB) : "unreadable";
       } catch {
-        return true; // fail closed
+        return "unreadable"; // refused as well
       }
     },
 
@@ -189,25 +190,28 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
 
     async isActiveCrewMember(tripId, userId) {
       try {
-        const member = await requireTripMember(sc, tripId, userId, { status: "accepted" });
-        return member != null;
+        // On the trip now: the record of an ended trip, given back after an appeal, is no place in its call.
+        return await isLiveTripMember(sc, tripId, userId);
       } catch (err) {
         // Fail closed: a DB outage must never silently grant crew membership.
-        console.warn("[callGateway] isActiveCrewMember failed — failing closed", err);
+        console.warn("[callGateway] isActiveCrewMember failed — failing closed", errorText(err));
         return false;
       }
     },
 
     async eventRoomIneligibility(eventId, userId) {
       try {
-        const { data: ev } = await sc.from("events").select("*").eq("id", eventId).maybeSingle();
-        if (!ev) return "not_event_eligible";
+        const { data: ev, error } = await sc.from("events")
+          .select("id,host_id,state,visibility,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max")
+          .eq("id", eventId).maybeSingle();
+        if (error || !ev || ev.host_id !== null && !ev.host_id || ev.id !== eventId) { reading.unread ||= !!error || !!ev; return "not_event_eligible"; } if (reading.withoutGates) Object.assign(ev, NO_GATES); // host_id is null once the host deleted the account: then it is open to whoever is part of it
+        const view = await readEventViewAccess(sc, ev, userId); if (view !== "allowed") { reading.unread ||= view === "unavailable"; return "not_event_eligible"; }
 
         // Delegate to the canonical event participation gates (block/ban/
         // verified/trust/age). Map the failure onto the engine's stable reasons.
         const elig = await checkEventEligibility(sc, ev as any, userId);
         if (!elig.ok) {
-          const m = elig.message.toLowerCase();
+          const m = elig.message.toLowerCase(); reading.unread ||= elig.unavailable === true;
           if (m.includes("trust score")) return "trust_ineligible";
           if (m.includes("age") || m.includes("at least") || m.includes("up to")) return "age_ineligible";
           return "not_event_eligible";
@@ -216,25 +220,29 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         // Attendance: host and staff always eligible; everyone else must have
         // an RSVP (going/maybe) on the event.
         if (userId === (ev as any).host_id) return null;
-        const { data: staff } = await sc
+        const { data: staff, error: staffError } = await sc
           .from("event_roles")
           .select("role")
           .eq("event_id", eventId)
           .eq("user_id", userId)
           .in("role", ["co_host", "moderator"])
           .maybeSingle();
-        if (staff) return null;
-        const { data: rsvp } = await sc
+        if (staffError) { reading.unread = true; return "not_event_eligible"; }
+        // Staff bypass audience gates but never a block with the host.
+        if (staff) { const pair = ev.host_id ? await readPairExclusion(sc, userId, ev.host_id) : null; reading.unread ||= pair?.ok === false;
+          return pair && isExcluded(pair, ev.host_id) ? "not_event_eligible" : null; }
+        const { data: rsvp, error: rsvpError } = await sc
           .from("event_rsvps")
           .select("status")
           .eq("event_id", eventId)
           .eq("user_id", userId)
           .maybeSingle();
-        const s = (rsvp as any)?.status;
+        if (rsvpError) { reading.unread = true; return "not_event_eligible"; }
+        const s = rsvp?.status;
         return s === "going" || s === "maybe" ? null : "not_event_eligible";
       } catch (err) {
         // Fail closed: a DB outage must never silently grant event room access.
-        console.warn("[callGateway] eventRoomIneligibility failed — failing closed", err);
+        console.warn("[callGateway] eventRoomIneligibility failed — failing closed", errorText(err)); reading.unread = true;
         return "not_event_eligible";
       }
     },
@@ -279,7 +287,7 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         .select("status")
         .eq("id", callId)
         .maybeSingle();
-      if (error || !data) return true; // unknown session admits no one
+      if (error) return "unreadable"; if (!data) return true; // neither admits anybody: a failed read may be tried again, an unknown session is over
       return isTerminal((data as any).status as CallStatus);
     },
 
@@ -292,15 +300,15 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
           .eq("user_id", userId)
           .maybeSingle();
         if (error) {
-          // Fail closed: treat as removed so a DB outage never lets a kicked
-          // participant back into a room.
-          console.warn("[callGateway] wasRemovedFromCall query failed — failing closed", error);
-          return true;
+          // Fail closed: "unreadable" admits nobody, so a DB outage never lets a
+          // kicked participant back into a room, and nobody is told they were removed.
+          console.warn("[callGateway] wasRemovedFromCall query failed — failing closed", errorText(error));
+          return "unreadable";
         }
         return (data as any)?.status === "removed";
       } catch (err) {
-        console.warn("[callGateway] wasRemovedFromCall threw — failing closed", err);
-        return true;
+        console.warn("[callGateway] wasRemovedFromCall threw — failing closed", errorText(err));
+        return "unreadable";
       }
     },
 
@@ -317,7 +325,7 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         if (error) {
           // Fail closed: treat as if a decline just happened so the caller
           // must wait out the full cooldown — a DB outage must not lift it.
-          console.warn("[callGateway] lastDeclineAt query failed — failing closed", error);
+          console.warn("[callGateway] lastDeclineAt query failed — failing closed", errorText(error));
           return Date.now();
         }
         const row = ((data as any[]) ?? [])[0];
@@ -325,7 +333,7 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         const ms = new Date(row.ended_at ?? row.started_at).getTime();
         return Number.isFinite(ms) ? ms : null;
       } catch (err) {
-        console.warn("[callGateway] lastDeclineAt threw — failing closed", err);
+        console.warn("[callGateway] lastDeclineAt threw — failing closed", errorText(err));
         return Date.now();
       }
     },
@@ -340,10 +348,42 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
       if (error) {
         // Fail closed: returning the ceiling denies new starts during a DB
         // outage rather than lifting the spam guard entirely.
-        console.error("[callGateway] startsInLastHour count query failed — failing closed", error);
+        console.error("[callGateway] startsInLastHour count query failed — failing closed", errorText(error));
         return CALL_CONFIG.MAX_STARTS_PER_HOUR;
       }
       return count ?? 0;
     },
   };
+}
+
+/** How eventRoomIneligibility was read. A join is refused either way; whoever takes people out of a room must know the difference. */
+interface EventRoomReading {
+  /** Set when a refusal is only a read that failed: it says nothing about the person. */
+  unread?: boolean;
+  /** Leaves out the verified, trust and age gates, for a caller that read their switch and found it not on. */
+  withoutGates?: boolean;
+}
+const NO_GATES = { verified_only: false, trust_score_min: null, age_min: null, age_max: null };
+
+/** People asked about at a time: the rule takes several reads for each of them. */
+const EVENT_PLACES_AT_ONCE = 10;
+
+/**
+ * Which of these people may be in the voice room of the event now, by the rule that lets somebody join it. Throws when
+ * that could not be read for any of them: unread is not "may not". An unread switch runs the gates on a guess
+ * (routes/events.ts eventTrustGatesRun), which is right for a join and wrong here, so the switch is read first.
+ */
+export async function readEventPlaces(sc: SupabaseClient, eventId: string, userIds: string[]): Promise<Set<string>> {
+  const gates = await readFlagState(sc, "events_trust_gates_enabled");
+  if (gates === "unreadable") throw new Error("event room access unread: events_trust_gates_enabled");
+  const places = new Set<string>();
+  for (let i = 0; i < userIds.length; i += EVENT_PLACES_AT_ONCE) {
+    await Promise.all(userIds.slice(i, i + EVENT_PLACES_AT_ONCE).map(async (userId) => {
+      const reading: EventRoomReading = { withoutGates: gates !== "on" };
+      const refusal = await makeCallGateway(sc, reading).eventRoomIneligibility(eventId, userId);
+      if (reading.unread) throw new Error("event room access unread");
+      if (!refusal) places.add(userId);
+    }));
+  }
+  return places;
 }

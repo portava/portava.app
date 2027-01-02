@@ -99,10 +99,13 @@ function assertDenied(error: any, what: string): void {
 }
 
 describe("hidden_gem_visits trust_level server-ownership", { skip: !CREDS_AVAILABLE }, () => {
-  it("a client CAN record a manual self-visit, which defaults to trust_level=manual", async () => {
-    const { error } = await userClient(ownerToken).from(TABLE).insert({ gem_id: gemId, user_id: ownerId, latitude: 10.3, longitude: 123.9 });
-    assert.ifError(error);
-    assert.equal((await readVisit(gemId, ownerId))?.trust_level, "manual", "a client visit must default to manual");
+  it("a client cannot record a visit at all: the API does, and it defaults to trust_level=manual (4399)", async () => {
+    const row = { gem_id: gemId, user_id: ownerId, latitude: 10.3, longitude: 123.9 };
+    const { error } = await userClient(ownerToken).from(TABLE).insert(row);
+    assertDenied(error, "insert");
+    const { error: svcErr } = await adminClient().from(TABLE).insert(row);
+    assert.ifError(svcErr);
+    assert.equal((await readVisit(gemId, ownerId))?.trust_level, "manual", "a visit must default to manual");
   });
   it("a client cannot INSERT a visit with trust_level='gps_verified'", async () => {
     const { error } = await userClient(ownerToken).from(TABLE).insert({ gem_id: gem2Id, user_id: ownerId, trust_level: "gps_verified" });

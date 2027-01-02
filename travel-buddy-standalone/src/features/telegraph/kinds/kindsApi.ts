@@ -8,8 +8,8 @@
  *   GET  /api/telegraph/message-kinds
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { typedAttempt, type TypedAttempt } from './typedAttempts.ts';
+import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 
 export const DRAWER_TABS = ['MEDIA', 'PLACES', 'PORTAVA', 'VOICE', 'GIFS', 'LINKS', 'FILES'] as const;
@@ -86,35 +86,91 @@ export interface SearchResponse {
   scanned: number;
 }
 
-export type KindsResult<T> = { ok: true; data: T } | { ok: false; error: string; message?: string };
+export type KindsResult<T> = { ok: true; data: T } | { ok: false; error: string; message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** The message may be in the chat: its answer was lost, or says nothing about that. */ unconfirmed?: true };
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
-async function call<T>(path: string, init?: {method?:string;body?:object}): Promise<KindsResult<T>> {
+async function call<T>(path: string, init?: {method?:string;body?:object;mayLeave?:()=>boolean}): Promise<KindsResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok:false, error:'unconfigured' };
-  const owner = captureMessagingOwnerRequest();
+  // A message ends with the login only: a mute or a block that completes meanwhile must not hide the server's answer to it.
+  const isMessage = init?.method === 'POST', owner = isMessage ? captureMessagingLogin() : captureMessagingOwnerRequest(), lost = isMessage ? { unconfirmed: true as const } : {};
   if (!owner) return { ok:false, error:'unauthenticated' };
   try {
     const res = await fetchOwnedApi(path, { ...init, owner, headers: !init?.method || init.method === 'GET' ? telegraphIndexHeaders() : {} });
-    const body = await res.json();
-    if (!res.ok) return { ok:false, error:String(body?.error ?? res.status), message:body?.message };
-    return { ok:true, data:body as T };
+    if (!res.ok) {
+      const body = await res.json().catch(() => null) as { error?: unknown; message?: string; reason?: unknown } | null;
+      return { ok:false, error:String(body?.error ?? res.status), message:body?.message, ...(typeof body?.reason === 'string' ? { reason:body.reason } : {}), ...(mayHaveRun(res.status, body?.error) ? lost : {}) };
+    }
+    return { ok:true, data:(await res.json()) as T };
   } catch(e) {
-    return { ok:false, error:owner.isCurrent() ? 'network' : 'unauthenticated', message:e instanceof Error ? e.message : undefined };
+    return { ok:false, error:owner.isCurrent() && !signInMissing(e) ? 'network' : 'unauthenticated', message:e instanceof Error ? e.message : undefined, ...(requestNotSent(e) ? {} : lost) };
   }
 }
 
+/** Another timed location of the same person that still runs in the chat. */
+export interface RunningShare { id: string; label: string; expiresAt: string }
+
+export interface SentTyped {
+  id: string; msgType: string; subtype: string | null;
+  /** For a timed location: the person's others that still run here. Null: the server could not read them. */
+  otherShares?: RunningShare[] | null; /** The same try had arrived before, at `createdAt`; nothing was sent now. */ idempotentReplay?: boolean; createdAt?: string;
+}
+
+/**
+ * The same words again after a lost answer carry the same `clientId`, and the
+ * server answers them with the first message (`typedAttempts.ts`). A timed
+ * location whose first message has ended, or ends too early, is refused instead
+ * ('share_over') and goes out once more by itself, as a new message. Once `cancelled`
+ * says yes, nothing leaves the phone any more; what has left is still answered.
+ */
 export async function sendTypedMessage(
   threadId: string,
   kind: SendableKind,
   payload: unknown,
-): Promise<KindsResult<{ id: string; msgType: string; subtype: string | null }>> {
-  return call(`/api/threads/${encodeURIComponent(threadId)}/typed-messages`, {
+  cancelled: () => boolean = () => false, asNew = false,
+): Promise<KindsResult<SentTyped>> {
+  const account = currentAccountKey(), tried = typedAttempt(account, threadId, kind, payload);
+  if (kind !== 'SAFETY') return sendTry(account, tried, threadId, kind, payload, cancelled, asNew);
+  const first = onTheWay.get(tried.attempt);
+  if (first) return first;
+  const answer = sendTry(account, tried, threadId, kind, payload, cancelled, asNew).finally(() => { onTheWay.delete(tried.attempt); });
+  onTheWay.set(tried.attempt, answer);
+  return answer;
+}
+
+/**
+ * The statuses whose answer is still waited for. Who leaves the chat, comes back and
+ * presses the same again hears of the first one: a refusal of a second request would
+ * say "not sent" while the first can still arrive.
+ */
+const onTheWay = new WeakMap<TypedAttempt, Promise<KindsResult<SentTyped>>>();
+
+async function sendTry(
+  account: string | undefined, { attempt, payload: said, end, confirmed }: ReturnType<typeof typedAttempt>,
+  threadId: string, kind: SendableKind, payload: unknown, cancelled: () => boolean, asNew: boolean,
+): Promise<KindsResult<SentTyped>> {
+  attempt.cancelled = cancelled;
+  const path = `/api/threads/${encodeURIComponent(threadId)}/typed-messages`, mayLeave = () => !cancelled();
+  const sent = kind === 'SAFETY' ? await sendSafety(path, threadId, said, attempt.clientId, mayLeave) : await call<SentTyped & { deleted?: boolean }>(path, {
     method: 'POST',
-    body: { kind, payload },
-  });
+    body: { kind, payload: said, clientId: attempt.clientId }, mayLeave,
+  }); if (attempt.cancelled === cancelled) delete attempt.cancelled; // answered
+  if (sent.ok) {
+    if (sent.data.deleted) end(); else confirmed();
+    return sent.data.deleted ? { ok: false, error: 'removed', message: 'This was sent here before and then removed from the chat, so nothing was sent now. To send it as a new message, send it again.' } : sent;
+  }
+  if (sent.reason === 'share_over' && !asNew && currentAccountKey() === account) {
+    end();
+    const again = await sendTypedMessage(threadId, kind, payload, cancelled, true);
+    return again.ok ? again : { ...again, unconfirmed: true }; // the first one is in the chat, so "not sent" alone would be wrong
+  }
+  // A refused repetition says nothing about the try before it, whose answer was lost.
+  if (sent.unconfirmed) attempt.unconfirmed = true;
+  if (attempt.unconfirmed) return { ...sent, ...(kind === 'SAFETY' ? SAFETY_UNCERTAIN : {}), unconfirmed: true };
+  end();
+  return sent;
 }
 
 export async function fetchDrawer(
@@ -160,4 +216,50 @@ export function parseKindEnvelope(
   }
   if (!parsed || parsed.kind !== kind || parsed.envelopeVersion !== '1') return null;
   return { kind, envelopeVersion: '1', payload: parsed.payload };
+}
+
+
+/** Both marks: `error` for the safety bar, `unconfirmed` as every other typed message says it. */
+const SAFETY_UNCERTAIN = {ok:false, error:'unconfirmed', unconfirmed:true, message:'We could not confirm your status. Check the conversation before sending again.'} as const;
+
+/** What is sent, and to which door: a SAFETY message, or a quick state of the coordination panel. `said` begins the sentence "… was not sent". */
+export interface CarefulSend { kind: 'SAFETY' | 'COORDINATION'; subtype: unknown; schema?: string; said: string }
+
+/** A repetition carries the same `clientId`, so a second press after a lost answer is not a second call for help. */
+export async function sendSafety(path: string, threadId: string, payload: unknown, clientId: string, mayLeave: () => boolean,
+  {kind, subtype, schema, said}: CarefulSend = {kind:'SAFETY', subtype:(payload as {kind?: unknown} | null)?.kind, said:'Your status'}): Promise<KindsResult<SentTyped & { deleted?: boolean }>> {
+  const unsent = {ok:false, error:'not_sent', message:`${said} was not sent. Check your sign-in and try again.`} as const;
+  const uncertain = SAFETY_UNCERTAIN;
+  if (!isSupabaseConfigured || !apiBase()) return unsent;
+  // The login alone: a failed token refresh in Discovery, or a block, must not refuse a call for help.
+  const owner = captureMessagingLogin();
+  if (!owner) return unsent;
+  const end = Date.now() + 10000;
+  // Keep the exact status across the one retry allowed before the write.
+  const body = {kind, payload:{...payload as Record<string,unknown>}, ...(schema ? {schema} : {}), clientId};
+  if (typeof subtype !== 'string' || !subtype) return unsent;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const timeoutMs = end - Date.now();
+    if (!owner.isCurrent() || timeoutMs <= 0) return unsent;
+    try {
+      const res = await fetchOwnedApi(path, {owner, timeoutMs, method:'POST', body, mayLeave});
+      // A refusal counts by its status, also when its words cannot be read.
+      const receipt = await res.json().catch((error: unknown) => { if (res.ok) throw error; return null; });
+      if (res.status === 503 && receipt?.error === 'degraded_unavailable' &&
+          receipt.reason === 'sign_in_unchecked' && receipt.retryable === true) {
+        if (attempt || end - Date.now() <= 500) return unsent;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        continue;
+      }
+      if (mayHaveRun(res.status, receipt?.error)) return uncertain;
+      if (!res.ok) return {ok:false, error:String(receipt?.error ?? res.status), message:`${said} was not sent.${typeof receipt?.message === 'string' ? ` ${receipt.message}` : ''}`};
+      if (typeof receipt?.id !== 'string' || !receipt.id.trim() || receipt.msgType !== kind.toLowerCase() ||
+          receipt.kind !== kind || receipt.threadId !== threadId || receipt.senderId !== owner.ownerId ||
+          receipt.subtype !== subtype || !owner.isCurrent()) return uncertain;
+      return {ok:true, data:receipt};
+    } catch (error) {
+      return requestNotSent(error) ? unsent : uncertain;
+    }
+  }
+  return unsent;
 }

@@ -3,61 +3,53 @@
  * useRequests splits data into incoming/outgoing for two-tab display.
  * useRequestCount includes an AppState listener so the nav badge stays fresh.
  */
-import { useEffect, useState, useCallback } from 'react';
-import { AppState } from 'react-native';
+import { useEffect, useRef, useCallback } from 'react';
+import { useNotificationScope, useNotificationState } from './useNotificationScope.ts';
 import { getMyRequests, getRequestCount, type InboxItem } from '../services/requests.ts';
 import { onFriendsChanged } from '../lib/friendEvents.ts';
 
+const EMPTY: InboxItem[] = [];
+
 export function useRequests() {
-  const [incoming, setIncoming] = useState<InboxItem[]>([]);
-  const [outgoing, setOutgoing] = useState<InboxItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
+  const scope = useNotificationScope();
+  const [items, setItems] = useNotificationState(scope, EMPTY);
+  const [loading, setLoading] = useNotificationState(scope, true);
+  const [error, setError] = useNotificationState<string | null>(scope, null);
+  const seq = useRef(0);
   const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+    if (!scope.isCurrent()) return;
+    const ticket = ++seq.current;
+    setLoading(() => true);
     const res = await getMyRequests();
-    if (res.ok) {
-      const items: InboxItem[] = (res.data as any)?.items ?? [];
-      setIncoming(items.filter((i) => i.direction === 'incoming'));
-      setOutgoing(items.filter((i) => i.direction === 'outgoing'));
-    } else {
-      setError(res.message ?? 'Failed to load requests');
-    }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { reload(); }, [reload]);
-  // Refresh when a friendship changes elsewhere (e.g. auto-accepted request),
-  // so pending rows clear without a manual pull-to-refresh.
-  useEffect(() => onFriendsChanged(reload), [reload]);
-
-  return { incoming, outgoing, loading, error, reload };
+    if (seq.current !== ticket) return;
+    const rows = res.ok && Array.isArray(res.data?.items) ? res.data.items : null;
+    setItems(() => rows ?? EMPTY);
+    setError(() => rows ? null : 'Could not load requests.');
+    setLoading(() => false);
+  }, [scope, setItems, setError, setLoading]);
+  useEffect(() => { void reload(); return onFriendsChanged(reload); }, [reload]);
+  return {
+    incoming: items.filter(i => i.direction === 'incoming'),
+    outgoing: items.filter(i => i.direction === 'outgoing'),
+    loading: scope.enabled && loading, error: scope.enabled ? error : 'Requests unavailable.',
+    scope, reload, isCurrent: () => scope.isCurrent(),
+  };
 }
 
 export function useRequestCount() {
-  const [count, setCount] = useState(0);
-  const [loading, setLoading] = useState(false);
-
+  const scope = useNotificationScope();
+  const [count, setCount] = useNotificationState(scope, 0);
+  const [loading, setLoading] = useNotificationState(scope, false);
+  const seq = useRef(0);
   const reload = useCallback(async () => {
-    setLoading(true);
+    if (!scope.isCurrent()) return;
+    const ticket = ++seq.current;
+    setLoading(() => true);
     const res = await getRequestCount();
-    if (res.ok && res.data) setCount((res.data as { count: number }).count ?? 0);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    reload();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') reload();
-    });
-    return () => sub.remove();
-  }, [reload]);
-
-  // Refresh when a friendship changes elsewhere (e.g. a request accepted or
-  // auto-accepted on another screen), so the badge drops immediately.
-  useEffect(() => onFriendsChanged(reload), [reload]);
-
+    if (ticket !== seq.current) return;
+    setCount(() => res.ok ? res.data?.count ?? 0 : 0);
+    setLoading(() => false);
+  }, [scope, setCount, setLoading]);
+  useEffect(() => { void reload(); return onFriendsChanged(reload); }, [reload]);
   return { count, loading, reload };
 }

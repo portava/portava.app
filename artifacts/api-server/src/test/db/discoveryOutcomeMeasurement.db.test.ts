@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * census-discovery §55 (lane P6, outcome measurement) — on a REAL PostgreSQL 16.
  *
@@ -22,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, LOCAL_DB_URL, psql, exec, scalar, jsonLiteral, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, psql, exec, keepFlags, scalar, jsonLiteral, seedUser, deleteUser } from "./localDb.js";
 import { dwellRowFor } from "../../lib/discoveryDwell.js";
 import { servedRecommendationId } from "../../lib/discoveryRecommendationRecord.js";
 import { readTraceCorpus, runReadOnly } from "../../lib/discoveryTraceRead.js";
@@ -38,8 +39,8 @@ const ROLLBACK = join(REPO, "db", "rollback", "2026-09-27-3395-discovery-dwell-t
 const FLAG = "discovery_dwell_telemetry_enabled";
 
 // A window no other suite writes into, so the reads below see only this suite's rows.
-const SERVED_AT = "2031-01-01T10:00:00.000Z";
-const WINDOW = { since: "2031-01-01T00:00:00.000Z", until: "2031-01-02T00:00:00.000Z" };
+const YEAR = new Date().getUTCFullYear() + 2, SERVED_AT = `${YEAR}-01-01T10:00:00.000Z`;
+const WINDOW = { since: `${YEAR}-01-01T00:00:00.000Z`, until: `${YEAR}-01-02T00:00:00.000Z` };
 const SESSION = "5e55a000-0000-4000-8000-000000000055";
 const SERVE_ID = "P6servePointOneRequest";   // 22 chars: 3376's id shape
 let user = "";
@@ -47,12 +48,12 @@ let user = "";
 function runFile(path: string) { return psql(readFileSync(path, "utf8")); }
 
 describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, () => {
-  before(() => { user = seedUser("p6"); });
+  before(() => { keepFlags(FLAG); user = seedUser("p6"); });
   after(() => {
     exec(`DELETE FROM public.rank_events WHERE user_id = '${user}';`);
     exec(`DELETE FROM public.recommendations WHERE session_id = '${SESSION}';`);
     deleteUser(user);
-    // Leave 3395 applied and FALSE, as the harness found it — whatever a failed case left behind.
+    // Leave 3395 applied, whatever a failed case left behind. It refuses a switch that is on; keepFlags puts the value back.
     exec(`UPDATE public.feature_flags SET enabled = false WHERE flag = '${FLAG}';`);
     runFile(MIGRATION);
   });
@@ -78,6 +79,7 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
     assert.equal(scalar(`SELECT enabled::text FROM public.feature_flags WHERE flag = '${FLAG}'`), "false");
   });
 
+  const privateViewing = Boolean(pr827Root);
   test("B2. attention rows are admitted by every live CHECK, idle included, and a retry lands nothing", () => {
     const rid = servedRecommendationId({ userId: user, sessionId: SESSION, servedAt: SERVED_AT }, 0, "db/p6-a");
     exec(`INSERT INTO public.rank_events (user_id, item_id, item_kind, position, features, outcome, served_at, surface, session_id, recommendation_id, schema_version, privacy_class)
@@ -85,13 +87,22 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
                   'impression', '${SERVED_AT}', 'discovery', '${SESSION}', '${rid}', 1, 'raw_behavioral_event');`);
     const exposure = { id: "x", user_id: user, item_id: "db/p6-a", item_kind: "gem", surface: "discovery", outcome: "impression", event_type: null, position: 0, served_at: SERVED_AT, session_id: SESSION, recommendation_id: rid };
     const rows = (["active", "passive_foreground", "idle"] as const).map((kind, i) =>
-      dwellRowFor(user, exposure, rid, "0f0f0f0f-1111-4222-8333-000000000055", { kind, ms: 1000 * (i + 1) }, "2031-01-01T10:05:00.000Z"));
+      dwellRowFor(user, exposure, rid, "0f0f0f0f-1111-4222-8333-000000000055", { kind, ms: 1000 * (i + 1) }, `${YEAR}-01-01T10:05:00.000Z`));
     // The writer's upsert (ignoreDuplicates) as PostgREST sends it: exactly the
     // writer's columns, ON CONFLICT on 2891's arbiter DO NOTHING. The columns are
     // named so `id` takes its default.
     const cols = Object.keys(rows[0]!).join(", ");
     const insert = `INSERT INTO public.rank_events (${cols}) SELECT ${cols} FROM jsonb_populate_recordset(NULL::public.rank_events, ${jsonLiteral(rows)})
                     ON CONFLICT (recommendation_id, outcome) DO NOTHING RETURNING id;`;
+    if (privateViewing) {
+      for (const attempt of [psql(insert), psql(insert)]) {
+        assert.notEqual(attempt.status, 0);
+        assert.match(attempt.stderr, /private viewing telemetry cannot be written here/);
+      }
+      assert.equal(scalar(`SELECT count(*) FROM public.rank_events WHERE user_id = '${user}' AND event_type = 'place_dwell'`), "0");
+      assert.equal(scalar(`SELECT outcome FROM public.rank_events WHERE recommendation_id = '${rid}'`), "impression");
+      return;
+    }
     const first = exec(insert);
     assert.equal(first.length, 3, "all three kinds admitted, idle included");
     const retry = exec(insert);
@@ -105,9 +116,9 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
   test("B3. the reports' read returns what was written, on the real schema — the outcome event reached by id", () => {
     const rid = servedRecommendationId({ userId: user, sessionId: SESSION, servedAt: SERVED_AT }, 0, "db/p6-a");
     // An outcome event written AFTER the window (its served_at is the outcome time), naming the exposure.
-    exec(`UPDATE public.rank_events SET outcome = 'tap', outcome_at = '2031-02-01T00:00:00Z' WHERE recommendation_id = '${rid}' AND outcome = 'impression';
+    exec(`UPDATE public.rank_events SET outcome = 'tap', outcome_at = '${YEAR}-02-01T00:00:00Z' WHERE recommendation_id = '${rid}' AND outcome = 'impression';
           INSERT INTO public.rank_events (user_id, item_id, surface, outcome, event_type, served_at, recommendation_id, features)
-          VALUES ('${user}', 'db/p6-a', 'discovery', 'analytics', 'ranking_item_opened', '2031-02-01T00:00:00Z', '${rid}', '{}'::jsonb);
+          VALUES ('${user}', 'db/p6-a', 'discovery', 'analytics', 'ranking_item_opened', '${YEAR}-02-01T00:00:00Z', '${rid}', '{}'::jsonb);
           INSERT INTO public.recommendations (id, user_id, viewer_class, session_id, surface, serve_point, route, model_version, served_count, item_ids, item_kinds, served_at)
           VALUES ('${SERVE_ID}', '${user}', 'signed_in', '${SESSION}', 'discovery', 1, 'GET /discovery', '${DISCOVERY_MODEL_VERSION}', 2, ARRAY['db/p6-a','db/p6-b'], ARRAY['gem','gem'], '${SERVED_AT}')
           ON CONFLICT (id) DO NOTHING;`);
@@ -117,7 +128,7 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
     const mine = read.corpus.rankEvents;
     assert.equal(mine.filter((r) => r.event_type === null).length, 1, "the exposure");
     assert.equal(mine.filter((r) => r.event_type === "ranking_item_opened").length, 1, "the outcome event, reached through its id");
-    assert.equal(mine.filter((r) => r.event_type === "place_dwell").length, 3);
+    assert.equal(mine.filter((r) => r.event_type === "place_dwell").length, privateViewing ? 0 : 3);
     assert.ok(mine.every((r) => !("user_id" in r)), "the read selects no user id");
     assert.ok(Array.isArray(read.corpus.serveRequests), "3376 is applied here");
     const coverage = buildTraceCoverageReport(mine, read.corpus.serveRequests);
@@ -125,7 +136,7 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
     assert.deepEqual(g.servedItems, { observed: true, value: { requests: 1, emptyRequests: 0, items: 2, withExposure: 1, withoutExposure: 1 } });
     assert.deepEqual(g.outcomes.onExposure, { tap: 1 });
     assert.deepEqual(g.outcomes.boundEvents, { ranking_item_opened: 1 });
-    assert.deepEqual(g.attention, { active: 1, passive_foreground: 1, idle: 1 });
+    assert.deepEqual(g.attention, privateViewing ? {} : { active: 1, passive_foreground: 1, idle: 1 });
     const outcomes = buildOutcomeReport(mine, read.corpus.serveRequests);
     assert.equal(outcomes.arms.find((a) => a.arm === "legacy")!.n, 1);
     assert.equal(outcomes.arms.find((a) => a.arm === "pde")!.metrics["place_opens"]!.status, "insufficient_sample");
@@ -146,7 +157,7 @@ describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, 
       assert.equal(r.status, 0, `${script}: ${r.stderr}`);
       const out = JSON.parse(r.stdout);
       assert.equal(out.window.since, WINDOW.since);
-      assert.ok(out.rowsRead >= 5, `${script} read the suite's rows`);
+      assert.ok(out.rowsRead >= (privateViewing ? 2 : 5), `${script} read the suite's rows`);
     }
   });
 });

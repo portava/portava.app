@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { Linking, Text } from 'react-native';
+import { Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 // NOTE: intentional stubs — lib/supabase builds a client at import time and the
@@ -203,9 +203,37 @@ describe('T404 — the hook', () => {
   });
 });
 
+// NOTE: intentional stub — the card delegates browsing without launching native UI in Jest.
+jest.mock('../../../lib/inAppBrowser.ts', () => ({ openInAppBrowser: jest.fn().mockResolvedValue(true) }));
+import { openInAppBrowser } from '../../../lib/inAppBrowser.ts';
+import { browserSessionStore } from '../../../lib/browserSessionStore.ts';
+
 describe('T404 — the card', () => {
+  beforeEach(() => { jest.mocked(openInAppBrowser).mockClear(); });
+
+  it('offers a retry after a refused presentation and clears it when the next tap succeeds', async () => {
+    jest.mocked(openInAppBrowser).mockResolvedValueOnce(false);
+    await render(<LinkPreviewCard preview={wire(M1)} mine={false} />);
+    const card = screen.getByTestId('telegraph-link-preview');
+    await fireEvent.press(card);
+    expect(screen.getByText('Link didn’t open. Tap to retry.')).toBeTruthy();
+    await fireEvent.press(card);
+    expect(screen.queryByText('Link didn’t open. Tap to retry.')).toBeNull();
+    expect(openInAppBrowser).toHaveBeenCalledTimes(2);
+  });
+
+  it('never shows the previous login’s late result to the next viewer', async () => {
+    jest.mocked(openInAppBrowser).mockImplementationOnce(async () => {
+      browserSessionStore.invalidate();
+      return false;
+    });
+    await render(<LinkPreviewCard preview={wire(M1)} mine={false} />);
+    await fireEvent.press(screen.getByTestId('telegraph-link-preview'));
+    expect(screen.queryByText('Link didn’t open. Tap to retry.')).toBeNull();
+  });
+
   it('C1 text only — site, title, description and the ORIGINAL host — and the link opens on the viewer\'s tap', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.mocked(openInAppBrowser);
     await render(<LinkPreviewCard preview={wire(M1)} mine={false} />);
     expect(screen.getByText('Example Site')).toBeTruthy();
     expect(screen.getByText('Example')).toBeTruthy();
@@ -224,8 +252,7 @@ describe('T404 — the card', () => {
     expect(types.filter((x) => /image/i.test(x))).toEqual([]); // nothing on the card can fetch
     expect(open).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('telegraph-link-preview'));
-    expect(open).toHaveBeenCalledWith('https://example.com/a');
-    open.mockRestore();
+    expect(open).toHaveBeenCalledWith('https://example.com/a', { source: { title: 'Telegraph', subtitle: 'Example' } });
   });
 });
 

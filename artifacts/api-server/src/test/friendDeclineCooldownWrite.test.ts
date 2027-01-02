@@ -25,9 +25,9 @@
  *   - The distinguishing assertion is therefore `cooldownApplied`, on the exact
  *     same 200 that used to be emitted either way. Both cases assert it
  *     explicitly (true / false), so an undefined field fails both.
- *   - The cooldown write is failed by `table:op` — `friend_requests` is updated
- *     in the same handler, and failing by table alone would fail the decline
- *     update instead and never reach the write under test.
+ *   - Since migration 4469 one database function stores both. The fixture fails
+ *     only the cooldown in it; that the function itself behaves so is shown on
+ *     PostgreSQL in db/friendRequestDecisions.db.test.ts.
  *   - `profiles` is never failed wholesale (requireUser's account_status read).
  *   - `req.log` IS shimmed: the new failure path logs before responding.
  *
@@ -41,6 +41,7 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient, _clearTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
+import { friendRequestFixture } from "./friendRequestFixture.js";
 
 const REQUESTER = "aaaaaaaa-3333-3333-3333-333333333333";
 const RECIPIENT = "bbbbbbbb-4444-4444-4444-444444444444";
@@ -69,6 +70,7 @@ function makeClient(o: { failCooldownWrite?: boolean }) {
           error: null,
         };
       }
+      if (table === "friend_requests" && op === "update") return { data: [{ id: REQUEST_ID }], error: null }; // the pending row it matched, as .select() answers
       if (table === "profiles") return { data: { id: RECIPIENT, account_status: "active" }, error: null };
       return { data: op === "select" ? null : null, error: null };
     };
@@ -88,6 +90,9 @@ function makeClient(o: { failCooldownWrite?: boolean }) {
   return {
     auth: { getUser: async () => ({ data: { user: { id: RECIPIENT } }, error: null }) },
     from: (table: string) => builder(table),
+    // The decline and its cooldown are one decision (4469), which says whether the cooldown was stored.
+    rpc: friendRequestFixture({ friend_requests: [{ id: REQUEST_ID, requester_id: REQUESTER, recipient_id: RECIPIENT, status: "pending" }] },
+      { failWrite: (table) => o.failCooldownWrite && table === "user_interaction_cooldowns" ? DB_ERROR : null }),
   } as any;
 }
 

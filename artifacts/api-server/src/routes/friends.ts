@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { requireUser, sendError } from "../lib/http";
 import {
   decideSendRequest,
@@ -6,11 +6,12 @@ import {
   decideDeclineRequest,
   decideCancelRequest,
   normalizedFriendshipPair,
-  isUuid,
+  isUuid, inLowerCase,
 } from "../lib/friendDecisions";
-import { getServiceClient } from "../lib/supabase";
-import { notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
-import { syncCircleChatMembers } from "../lib/chatSync";
+import { getServiceClient } from "../lib/supabase"; import { decideFriendRequest, refuseFriendAnswer, refuseUndecided, sameAnswerAgain, answeredMeanwhile } from "../lib/friendRequestAnswer.js";
+import { notifyCircleInvited, notifyFriendAccepted, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
+import { announceDeparture, closeCircleChatSeat, syncCircleChatSoon } from "../lib/chatSync"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
+import { acceptCircleInvite, circleInvitationsPaused, closeCircleInvite, sendCircleRefusal } from "../lib/circleStanding.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
@@ -26,7 +27,7 @@ import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../l
 // TODO: friends system not in spec — if it is dropped, unregister this router
 // in routes/index.ts and remove user_friendships/friend_requests references
 // across the codebase.
-const router = Router();
+const router = Router(); for (const id of ["userId", "friendId", "requestId"]) router.param(id, inLowerCase);
 
 const PROFILE_PUBLIC = "id, handle, name, avatar_url";
 
@@ -58,18 +59,21 @@ router.post("/users/:userId/friend-request", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: profile } = await sc.from("profiles").select("id").eq("id", recipientId).maybeSingle();
-  if (!profile) { sendError(res, "not_found", "User not found"); return; }
+  const { data: profile, error: profileErr } = await sc.from("profiles").select("id").eq("id", recipientId).maybeSingle();
+  if (profileErr) { req.log.error({ err: profileErr, recipientId }, "friend request: profile unreadable"); sendError(res, "degraded_unavailable", "We could not look up this person right now. Please try again shortly."); return; } if (!profile) { sendError(res, "not_found", "User not found"); return; }
 
   // Permission engine — fail-closed block + restriction gate before any DB write
+  let mayAsk = false;
   try {
     const perms = await resolveInteractionPermissions(sc, user.id, recipientId);
+    mayAsk = perms.canAddFriend || perms.canAcceptFriendRequest;
     // Mutual-pending case: the target already sent us a pending request.
     // canAddFriend is false then (hasIncomingFriendReq), but sending a request
     // back should auto-accept — canAcceptFriendRequest covers exactly that case
     // (incoming pending + viewer not suspended; blocked users hit the ALL_FALSE
     // early return so both flags are false).
-    if (!perms.canAddFriend && !perms.canAcceptFriendRequest) {
+    // A request that is waiting already (canCancelFriendRequest) is confirmed below.
+    if (!mayAsk && !perms.canCancelFriendRequest) {
       const isBlocked = perms.reasonCodes.includes("blocked");
       sendError(res, isBlocked ? "forbidden" : "invalid_payload",
         isBlocked ? "Cannot send a friend request to this user" : "Friend request not allowed");
@@ -91,7 +95,7 @@ router.post("/users/:userId/friend-request", async (req, res) => {
   // so an unreadable table refuses the send.
   const { data: existing, error: existingErr } = await sc
     .from("friend_requests")
-    .select("id, status")
+    .select("id, status, updated_at")
     .eq("requester_id", user.id)
     .eq("recipient_id", recipientId)
     .maybeSingle();
@@ -102,88 +106,83 @@ router.post("/users/:userId/friend-request", async (req, res) => {
     return;
   }
 
-  if (existing) {
-    if (existing.status === "pending") {
+  // Asked already, and the answer to that may have been lost: it is waiting, and
+  // nothing is sent twice. Anything else that may not be asked is refused.
+  if (!mayAsk) {
+    if (existing?.status === "pending") {
       res.status(200).json({ requestId: existing.id, status: "outgoing_pending", idempotent: true });
-      return;
+    } else {
+      sendError(res, "invalid_payload", "Friend request not allowed");
     }
-    if (existing.status === "accepted") {
-      res.status(200).json({ requestId: existing.id, status: "friends" });
-      return;
-    }
-    // Re-activate declined/cancelled
-    const now = new Date().toISOString();
-    const { error: reactivateErr } = await sc.from("friend_requests")
-      .update({ status: "pending", responded_at: null, updated_at: now })
-      .eq("id", existing.id);
-    if (reactivateErr) {
-      req.log.error({ err: reactivateErr }, "friend request reactivation update failed");
-      sendError(res, "db_error", reactivateErr.message);
-      return;
-    }
-    res.status(200).json({ requestId: existing.id, status: "outgoing_pending", reactivated: true });
     return;
   }
 
-  // Check if target already sent us a request → auto-accept both sides.
-  // An unreadable friend_requests resolves as `{ data: null }`, identical to
-  // "they never asked us". Treating it that way skips the auto-accept and
-  // INSERTs a second, opposite-direction pending request: two people who both
-  // want to be friends end up with two crossed pending requests and NO
-  // user_friendships row, and neither side's UI offers an accept because each
-  // sees only its own outgoing request. Refuse rather than create that state.
-  const { data: incoming, error: incomingErr } = await sc
-    .from("friend_requests")
-    .select("id")
-    .eq("requester_id", recipientId)
-    .eq("recipient_id", user.id)
-    .eq("status", "pending")
-    .maybeSingle();
-
-  if (incomingErr) {
-    req.log.error({ err: incomingErr, recipientId }, "friend request: incoming-request check unavailable");
-    sendError(res, "degraded_unavailable", "We could not check your existing friend requests right now. Please try again shortly.");
+  // One decision about the two of them (lib/friendRequestAnswer.ts, migration
+  // 4469). `existing` goes along as it was read: a request that was answered
+  // or withdrawn since then keeps that answer. What it does:
+  //   - they asked us, or both ask at the same moment: friends;
+  //   - our request is waiting: nothing, it is confirmed;
+  //   - it was declined or withdrawn, or the friendship it led to has ended:
+  //     it is asked again;
+  //   - there was none: it is created, once, however often it was tapped.
+  const { decision: decided, error: decideErr } = await decideFriendRequest(
+    sc,
+    user.id,
+    recipientId,
+    "ask",
+    { seen: existing },
+  );
+  if (decideErr) {
+    refuseUndecided(req, res, decideErr,
+      { action: "ask", recipientId });
     return;
   }
 
-  if (incoming) {
-    const now = new Date().toISOString();
-    const { error: autoAcceptErr } = await sc.from("friend_requests")
-      .update({ status: "accepted", responded_at: now, updated_at: now })
-      .eq("id", incoming.id);
-    if (autoAcceptErr) {
-      req.log.error({ err: autoAcceptErr }, "friend request auto-accept update failed");
-      sendError(res, "db_error", autoAcceptErr.message);
+  const requestId = decided.request;
+  switch (decided.result) {
+    case "friends":
+      if (!decided.changed) {
+        res.status(200).json({ requestId, status: "friends" });
+        return;
+      }
+      void notifyFriendAccepted(sc, {
+        actorId: user.id,
+        requesterId: recipientId,
+        requestId: requestId!, at: decided.at,
+      });
+      res.status(200).json({ requestId, status: "friends", autoAccepted: true });
       return;
-    }
-    const [ua, ub] = normalizedFriendshipPair(user.id, recipientId);
-    // Half-committed recovery: request is already accepted; the upsert is
-    // idempotent on the normalized pair, so surfacing db_error lets a retry
-    // (or a later accept path) safely re-create the friendship row.
-    const { error: autoFriendshipErr } = await sc.from("user_friendships")
-      .upsert({ user_a: ua, user_b: ub, accepted_request_id: incoming.id, created_at: now });
-    if (autoFriendshipErr) {
-      req.log.error({ err: autoFriendshipErr }, "user_friendships upsert failed after auto-accept");
-      sendError(res, "db_error", autoFriendshipErr.message);
+
+    case "pending":
+      if (!decided.changed) {
+        res.status(200).json({ requestId, status: "outgoing_pending", idempotent: true });
+        return;
+      }
+      if (decided.how === "created") {
+        res.status(201).json({ requestId, status: "outgoing_pending" });
+      } else {
+        res.status(200).json({ requestId, status: "outgoing_pending", reactivated: true });
+      }
+      // The recipient hears about it (socialActivityNotifier.ts), but not again
+      // after they declined, or about a request that was withdrawn and re-sent.
+      if (decided.how !== "again") {
+        void notifyFriendRequested(sc, { actorId: user.id, recipientId, requestId: requestId!, at: decided.at });
+      }
       return;
-    }
-    res.status(200).json({ requestId: incoming.id, status: "friends", autoAccepted: true });
-    return;
-  }
 
-  const { data: newReq, error } = await sc
-    .from("friend_requests")
-    .insert({ requester_id: user.id, recipient_id: recipientId })
-    .select("id")
-    .single();
+    case "answered":
+      sendError(res, "invalid_payload", `Request is already ${decided.status}`);
+      return;
 
-  if (error) {
-    req.log.error({ err: error }, "Failed to create friend request");
-    sendError(res, "db_error", error.message);
-    return;
+    case "blocked":
+      sendError(res, "forbidden", "Cannot send a friend request to this user");
+      return;
+
+    // The pause after a decline or a block began meanwhile.
+    default:
+      sendError(res, "invalid_payload", "Friend request not allowed");
+      return;
   }
-  res.status(201).json({ requestId: (newReq as any).id, status: "outgoing_pending" });
-  void notifyFriendRequested(sc, { actorId: user.id, recipientId, requestId: (newReq as any).id }); // the recipient hears about it (socialActivityNotifier.ts)
 });
 
 /* ===========================================================================
@@ -202,9 +201,9 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: fr } = await getRequest(sc, requestId);
-  if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
-  if (fr.status !== "pending") { sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
+  const { data: fr, error: frErr } = await getRequest(sc, requestId);
+  if (frErr) { requestUnreadable(req, res, frErr); return; } if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
+  if (fr.status !== "pending") { const again = await sameAnswerAgain(sc, fr, user.id, "accept"); if (again) { res.status(200).json({ status: "friends", requestId }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
 
   const decision = decideAcceptRequest(user.id, fr.recipient_id);
   if (!decision.ok) { sendError(res, "forbidden", decision.reason); return; }
@@ -213,6 +212,7 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
   try {
     const perms = await resolveInteractionPermissions(sc, user.id, fr.requester_id);
     if (!perms.canAcceptFriendRequest) {
+      const again = await answeredMeanwhile(sc, fr, user.id, "accept"); if (again) { res.status(200).json({ status: "friends", requestId }); return; }
       sendError(res, "forbidden", "Cannot accept this friend request");
       return;
     }
@@ -222,28 +222,37 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
     return;
   }
 
-  const now = new Date().toISOString();
-  const { error: acceptErr } = await sc.from("friend_requests")
-    .update({ status: "accepted", responded_at: now, updated_at: now })
-    .eq("id", requestId);
+  // The request and the friendship are stored together, or neither is: after an
+  // error the request is still open, and the same tap works again.
+  //
+  // A block, a withdrawal or a second tap that arrives at the same moment waits
+  // for this one or goes before it (migration 4469). Whoever comes second is
+  // told what is stored, and nothing is written for them:
+  //   - a request that was withdrawn makes nobody friends;
+  //   - no friendship is made across a block, and a block that comes in right
+  //     after this one takes the friendship away again, in its own transaction;
+  //   - two taps make one friendship and tell the other person once.
+  // Two open requests, one from each side, are both answered by this.
+  const { decision: decided, error: acceptErr } = await decideFriendRequest(
+    sc,
+    user.id,
+    fr.requester_id,
+    "accept",
+    { requestId },
+  );
   if (acceptErr) {
-    req.log.error({ err: acceptErr }, "friend request accept update failed");
-    sendError(res, "db_error", acceptErr.message);
+    refuseUndecided(req, res, acceptErr,
+      { action: "accept", requestId });
+    return;
+  }
+  if (decided.result !== "friends") {
+    const again = decided.result === "answered" ? await answeredMeanwhile(sc, fr, user.id, "accept", decided.status) : null; // the same tap twice at once
+    if (again) { res.status(200).json({ status: "friends", requestId }); return; }
+    refuseFriendAnswer(res, decided, "accept");
     return;
   }
 
-  const [ua, ub] = normalizedFriendshipPair(fr.requester_id, fr.recipient_id);
-  // Half-committed recovery: request is already accepted; the upsert is
-  // idempotent on the normalized pair, so surfacing db_error lets a retry
-  // safely re-create the friendship row.
-  const { error: friendshipErr } = await sc.from("user_friendships")
-    .upsert({ user_a: ua, user_b: ub, accepted_request_id: requestId, created_at: now });
-  if (friendshipErr) {
-    req.log.error({ err: friendshipErr }, "user_friendships upsert failed after accept");
-    sendError(res, "db_error", friendshipErr.message);
-    return;
-  }
-
+  if (decided.changed) void notifyFriendAccepted(sc, { actorId: user.id, requesterId: fr.requester_id, requestId, at: decided.at });
   res.status(200).json({ status: "friends", requestId });
 });
 
@@ -261,9 +270,9 @@ router.post("/friend-requests/:requestId/decline", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: fr } = await getRequest(sc, requestId);
-  if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
-  if (fr.status !== "pending") { sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
+  const { data: fr, error: frErr } = await getRequest(sc, requestId);
+  if (frErr) { requestUnreadable(req, res, frErr); return; } if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
+  if (fr.status !== "pending") { const again = await sameAnswerAgain(sc, fr, user.id, "decline"); if (again) { res.status(200).json({ status: "declined", requestId, cooldownApplied: again.paused }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
 
   const decision = decideDeclineRequest(user.id, fr.recipient_id);
   if (!decision.ok) { sendError(res, "forbidden", decision.reason); return; }
@@ -272,6 +281,7 @@ router.post("/friend-requests/:requestId/decline", async (req, res) => {
   try {
     const perms = await resolveInteractionPermissions(sc, user.id, fr.requester_id);
     if (!perms.canDeclineFriendRequest) {
+      const again = await answeredMeanwhile(sc, fr, user.id, "decline"); if (again) { res.status(200).json({ status: "declined", requestId, cooldownApplied: again.paused }); return; }
       sendError(res, "forbidden", "Cannot decline this friend request");
       return;
     }
@@ -281,48 +291,40 @@ router.post("/friend-requests/:requestId/decline", async (req, res) => {
     return;
   }
 
-  const nowMs = Date.now();
-  const now = new Date(nowMs).toISOString();
-  const { error: declineErr } = await sc.from("friend_requests")
-    .update({ status: "declined", responded_at: now, updated_at: now })
-    .eq("id", requestId);
+  // Anti-retaliation cooldown: requester cannot re-send for 24 hours after a decline.
+  // It is stored with the decline (migration 4469), and asking looks at it under
+  // the same lock: a second tap that was on its way while this decline was
+  // stored does not open the request again.
+  //
+  // A failed cooldown must not fail the decline, which is the protection that
+  // matters. The decline stands, and the failure is stated: here, in the log,
+  // and as `cooldownApplied`.
+  const { decision: decided, error: declineErr } = await decideFriendRequest(
+    sc,
+    user.id,
+    fr.requester_id,
+    "decline",
+    { requestId },
+  );
   if (declineErr) {
-    req.log.error({ err: declineErr }, "friend request decline update failed");
-    sendError(res, "db_error", declineErr.message);
+    refuseUndecided(req, res, declineErr,
+      { action: "decline", requestId });
     return;
   }
-
-  // Anti-retaliation cooldown: requester cannot re-send for 24 hours after a decline.
-  //
-  // `.then(undefined, () => {})` IS A REJECTION HANDLER, AND THIS CLIENT DOES NOT
-  // REJECT. supabase-js resolves a failed write as `{ error }` -- even a network
-  // failure resolves, because postgrest-js catches fetch errors itself -- so the
-  // second argument to `.then` never ran, and the resolved `{ error }` was
-  // discarded by the empty first slot. The one row that stops the declined
-  // requester from re-sending immediately could fail to write and leave no trace
-  // anywhere: not in the response, not in the log. The person who just declined
-  // is then re-asked, and the cooldown they were owed never existed.
-  //
-  // Direction unchanged -- a failed cooldown must not fail the decline, which
-  // HAS been committed above and is the protection that matters. What changes is
-  // that the failure is now observed and stated, the same way routes/blocks.ts
-  // reports its own anti-retaliation cooldown write (`cleanup.residual`).
-  const cooldownExpiry = new Date(nowMs + 24 * 60 * 60 * 1000).toISOString();
-  const { error: cooldownErr } = await sc.from("user_interaction_cooldowns").upsert({
-    user_id:        fr.requester_id,
-    target_user_id: user.id,
-    cooldown_type:  "friend_request",
-    expires_at:     cooldownExpiry,
-  }, { onConflict: "user_id,target_user_id,cooldown_type" });
-  if (cooldownErr) {
+  if (decided.result !== "declined") {
+    const again = decided.result === "answered" ? await answeredMeanwhile(sc, fr, user.id, "decline", decided.status) : null; // the same tap twice at once
+    if (again) { res.status(200).json({ status: "declined", requestId, cooldownApplied: again.paused }); return; }
+    refuseFriendAnswer(res, decided, "decline");
+    return;
+  }
+  if (!decided.paused) {
     req.log.error(
-      { err: cooldownErr, requestId, requesterId: fr.requester_id },
-      "friend request declined, but the 24h anti-retaliation cooldown was NOT written -- " +
-        "the requester can re-send immediately",
+      { requestId, requesterId: fr.requester_id },
+      "friend request declined, but the 24h anti-retaliation cooldown was NOT written -- the requester can re-send immediately",
     );
   }
 
-  res.status(200).json({ status: "declined", requestId, cooldownApplied: !cooldownErr });
+  res.status(200).json({ status: "declined", requestId, cooldownApplied: decided.paused === true });
 });
 
 /* ===========================================================================
@@ -339,9 +341,9 @@ router.post("/friend-requests/:requestId/cancel", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: fr } = await getRequest(sc, requestId);
-  if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
-  if (fr.status !== "pending") { sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
+  const { data: fr, error: frErr } = await getRequest(sc, requestId);
+  if (frErr) { requestUnreadable(req, res, frErr); return; } if (!fr) { sendError(res, "not_found", "Friend request not found"); return; }
+  if (fr.status !== "pending") { const again = await sameAnswerAgain(sc, fr, user.id, "cancel"); if (again) { res.status(200).json({ status: "cancelled", requestId }); return; } sendError(res, "invalid_payload", `Request is already ${fr.status}`); return; }
 
   const decision = decideCancelRequest(user.id, fr.requester_id);
   if (!decision.ok) { sendError(res, "forbidden", decision.reason); return; }
@@ -350,6 +352,7 @@ router.post("/friend-requests/:requestId/cancel", async (req, res) => {
   try {
     const perms = await resolveInteractionPermissions(sc, user.id, fr.recipient_id);
     if (!perms.canCancelFriendRequest) {
+      const again = await answeredMeanwhile(sc, fr, user.id, "cancel"); if (again) { res.status(200).json({ status: "cancelled", requestId }); return; }
       sendError(res, "forbidden", "Cannot cancel this friend request");
       return;
     }
@@ -359,13 +362,22 @@ router.post("/friend-requests/:requestId/cancel", async (req, res) => {
     return;
   }
 
-  const now = new Date().toISOString();
-  const { error: cancelErr } = await sc.from("friend_requests")
-    .update({ status: "cancelled", updated_at: now })
-    .eq("id", requestId);
+  const { decision: decided, error: cancelErr } = await decideFriendRequest(
+    sc,
+    user.id,
+    fr.recipient_id,
+    "cancel",
+    { requestId },
+  );
   if (cancelErr) {
-    req.log.error({ err: cancelErr }, "friend request cancel update failed");
-    sendError(res, "db_error", cancelErr.message);
+    refuseUndecided(req, res, cancelErr,
+      { action: "cancel", requestId });
+    return;
+  }
+  if (decided.result !== "cancelled") {
+    const again = decided.result === "answered" ? await answeredMeanwhile(sc, fr, user.id, "cancel", decided.status) : null; // the same tap twice at once
+    if (again) { res.status(200).json({ status: "cancelled", requestId }); return; }
+    refuseFriendAnswer(res, decided, "cancel");
     return;
   }
 
@@ -396,7 +408,7 @@ router.get("/me/friend-requests/incoming", async (req, res) => {
   const requesterIds = [...new Set((data ?? []).map((r: any) => r.requester_id))];
   let profileMap: Record<string, any> = {};
   if (requesterIds.length > 0) {
-    const { data: profiles } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", requesterIds);
+    const { data: profiles, error: profilesErr } = await readByIds(requesterIds, (part) => sc.from("profiles").select(PROFILE_PUBLIC).in("id", part)); if (profilesErr) { req.log.error({ err: profilesErr }, "incoming requests: profiles unreadable"); sendError(res, "degraded_unavailable", "Friend requests are temporarily unavailable"); return; } // a request from nobody cannot be answered
     const allowedNames = await nameVisibilitySet(sc, requesterIds);
     for (const p of profiles ?? []) profileMap[p.id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -438,7 +450,7 @@ router.get("/me/friend-requests/outgoing", async (req, res) => {
   const recipientIds = [...new Set((data ?? []).map((r: any) => r.recipient_id))];
   let profileMap: Record<string, any> = {};
   if (recipientIds.length > 0) {
-    const { data: profiles } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", recipientIds);
+    const { data: profiles, error: profilesErr } = await readByIds(recipientIds, (part) => sc.from("profiles").select(PROFILE_PUBLIC).in("id", part)); if (profilesErr) { req.log.error({ err: profilesErr }, "outgoing requests: profiles unreadable"); sendError(res, "degraded_unavailable", "Friend requests are temporarily unavailable"); return; }
     const allowedNames = await nameVisibilitySet(sc, recipientIds);
     for (const p of profiles ?? []) profileMap[p.id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -497,7 +509,7 @@ router.get("/me/friends", async (req, res) => {
   const friendIds = entries.map((e) => e.friendId);
   let profileMap: Record<string, any> = {};
   if (friendIds.length > 0) {
-    const { data: profiles } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", friendIds);
+    const { data: profiles, error: profilesErr } = await readByIds(friendIds, (part) => sc.from("profiles").select(PROFILE_PUBLIC).in("id", part)); if (profilesErr) { req.log.error({ err: profilesErr }, "me/friends: profiles unreadable"); sendError(res, "degraded_unavailable", "Friend list is temporarily unavailable"); return; } // a friend without a profile is left out below
     const allowedNames = await nameVisibilitySet(sc, friendIds);
     for (const p of profiles ?? []) profileMap[p.id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -516,7 +528,7 @@ router.get("/me/friends", async (req, res) => {
  * GET /circles/:circleOwnerId/members  — list circle members (for invite picker)
  * ===========================================================================
  * Returns profiles of all circle members, excluding the caller.
- * Caller must be the owner or a member of this circle.
+ * Caller must be the owner or a member of this circle. Two members across a block see no handle, name or photo of each other.
  */
 router.get("/circles/:circleOwnerId/members", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -531,41 +543,41 @@ router.get("/circles/:circleOwnerId/members", async (req, res) => {
 
   const isOwner = user.id === circleOwnerId;
   if (!isOwner) {
-    const { data: mem } = await sc
+    const { data: mem, error: memErr } = await withoutBlockedMembers<any>(sc, { ownerId: circleOwnerId, memberId: user.id }, sc
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", circleOwnerId)
       .eq("other_id", user.id)
-      .maybeSingle();
-    if (!mem) { sendError(res, "forbidden", "Not a circle member"); return; }
+      .maybeSingle());
+    if (memErr) { circleUnreadable(req, res, memErr); return; } if (!mem) { sendError(res, "forbidden", "Not a circle member"); return; }
   }
 
-  const { data: memberships, error: memErr } = await sc
+  const { data: memberships, error: memErr } = await withoutBlockedMembers<any>(sc, { ownerId: circleOwnerId }, sc
     .from("circle_memberships")
     .select("other_id")
-    .eq("user_id", circleOwnerId);
+    .eq("user_id", circleOwnerId));
 
-  if (memErr) { sendError(res, "db_error", memErr.message); return; }
+  if (memErr) { circleUnreadable(req, res, memErr); return; }
 
   const memberIds = (memberships ?? [])
     .map((m: any) => m.other_id as string)
     .concat(!isOwner ? [circleOwnerId] : [])
-    .filter((id) => id !== user.id);
+    .filter((id: string) => id !== user.id);
 
   if (memberIds.length === 0) { res.status(200).json({ members: [] }); return; }
 
-  const { data: profiles, error: profErr } = await sc
+  const { data: profiles, error: profErr } = await readByIds(memberIds, (part) => sc
     .from("profiles")
     .select("id, handle, name, avatar_url")
-    .in("id", memberIds);
+    .in("id", part));
 
   if (profErr) { sendError(res, "db_error", profErr.message); return; }
 
-  const allowedNames = await nameVisibilitySet(sc, memberIds);
-
+  const allowedNames = await nameVisibilitySet(sc, memberIds); const across = isOwner ? null : await identityWithheldAcrossBlocks(sc, user.id, memberIds);
+  if (across?.unreadable) req.log.warn({ circleOwnerId }, "circles/members: blocks unreadable — nobody else is named"); // the owner's list is without who is across a block already
   res.status(200).json({
     members: (profiles ?? []).map((p: any) => {
-      const s = sanitizeIdentity(p as any, allowedNames, user.id);
+      const s = across?.withhold(p.id) ? { id: p.id, handle: "", name: "", avatar_url: null } : sanitizeIdentity(p as any, allowedNames, user.id);
       return {
         id: s.id as string,
         handle: s.handle as string,
@@ -595,14 +607,14 @@ router.get("/circles/:circleOwnerId/invitable-users", async (req, res) => {
 
   const isOwner = user.id === circleOwnerId;
   if (!isOwner) {
-    const { data: mem } = await sc
+    const { data: mem, error: memErr } = await withoutBlockedMembers<any>(sc, { ownerId: circleOwnerId, memberId: user.id }, sc
       .from("circle_memberships").select("other_id")
-      .eq("user_id", circleOwnerId).eq("other_id", user.id).maybeSingle();
-    if (!mem) { sendError(res, "forbidden", "Not a circle member"); return; }
+      .eq("user_id", circleOwnerId).eq("other_id", user.id).maybeSingle());
+    if (memErr) { circleUnreadable(req, res, memErr); return; } if (!mem) { sendError(res, "forbidden", "Not a circle member"); return; }
   }
 
-  const [{ data: memberships }, { data: friendsAsA }, { data: friendsAsB }, blockedSet] = await Promise.all([
-    sc.from("circle_memberships").select("other_id").eq("user_id", circleOwnerId),
+  const [{ data: memberships, error: membersErr }, { data: friendsAsA, error: friendsAErr }, { data: friendsAsB, error: friendsBErr }, blockedSet] = await Promise.all([
+    withoutBlockedMembers<any>(sc, { ownerId: circleOwnerId }, sc.from("circle_memberships").select("other_id").eq("user_id", circleOwnerId)),
     sc.from("user_friendships").select("user_b").eq("user_a", user.id),
     sc.from("user_friendships").select("user_a").eq("user_b", user.id),
     readBlockExclusions(sc, user.id),
@@ -621,12 +633,12 @@ router.get("/circles/:circleOwnerId/invitable-users", async (req, res) => {
   if (!blockedSet.ok) {
     sendExclusionsUnavailable(req, res, blockedSet, "circles/invitable-users");
     return;
-  }
+  } if (membersErr || friendsAErr || friendsBErr) { circleUnreadable(req, res, membersErr ?? friendsAErr ?? friendsBErr); return; }
 
   const groupMemberIds = (memberships ?? [])
     .map((m: any) => m.other_id as string)
     .concat(!isOwner ? [circleOwnerId] : [])
-    .filter((id) => id !== user.id && !isExcluded(blockedSet, id));
+    .filter((id: string) => id !== user.id && !isExcluded(blockedSet, id));
 
   const groupMemberSet = new Set(groupMemberIds);
   const otherFollowerIds = [
@@ -637,7 +649,7 @@ router.get("/circles/:circleOwnerId/invitable-users", async (req, res) => {
   const allIds = [...groupMemberIds, ...otherFollowerIds];
   const profileMap: Record<string, any> = {};
   if (allIds.length > 0) {
-    const { data: profiles } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", allIds);
+    const { data: profiles, error: profilesErr } = await readByIds(allIds, (part) => sc.from("profiles").select(PROFILE_PUBLIC).in("id", part)); if (profilesErr) { circleUnreadable(req, res, profilesErr); return; } // toUser leaves out who has none
     const allowedNames = await nameVisibilitySet(sc, allIds);
     for (const p of profiles ?? []) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -751,12 +763,17 @@ router.post("/circle-invites", async (req, res) => {
   if (!auth) return;
   const { user } = auth;
 
-  const recipientId = req.body?.recipientId;
-  if (!recipientId || !isUuid(recipientId)) { sendError(res, "invalid_payload", "recipientId must be a valid UUID"); return; }
+  const recipientId = String(req.body?.recipientId ?? "").toLowerCase();
+  if (!isUuid(recipientId)) { sendError(res, "invalid_payload", "recipientId must be a valid UUID"); return; }
   if (recipientId === user.id) { sendError(res, "invalid_payload", "You cannot invite yourself to your circle"); return; }
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
+
+  // Nobody is invited across a block, in either direction (the same rule as for friend requests and trips).
+  const blocked = await readBlockExclusions(sc, user.id, { among: [recipientId] });
+  if (!blocked.ok) { sendExclusionsUnavailable(req, res, blocked, "circle-invites"); return; }
+  if (isExcluded(blocked, recipientId)) { sendError(res, "forbidden", CANNOT_INVITE_NOW); return; }
 
   // An unreadable circle_invites resolves as `{ data: null }`, which is also
   // "never invited". Reading it that way skips the pending/accepted
@@ -766,7 +783,7 @@ router.post("/circle-invites", async (req, res) => {
   // standing privileges (circle-visibility events and posts), and the invite
   // notification cannot be recalled, so an unreadable table refuses.
   const { data: existing, error: existingErr } = await sc
-    .from("circle_invites").select("id, status")
+    .from("circle_invites").select("id, status, responded_at")
     .eq("owner_id", user.id).eq("recipient_id", recipientId).maybeSingle();
 
   if (existingErr) {
@@ -778,41 +795,59 @@ router.post("/circle-invites", async (req, res) => {
   if (existing) {
     const s = (existing as any).status;
     if (s === "pending") { res.status(200).json({ inviteId: (existing as any).id, status: "pending", idempotent: true }); return; }
-    if (s === "accepted") { res.status(200).json({ inviteId: (existing as any).id, status: "accepted" }); return; }
-    const now = new Date().toISOString();
+    if (s === "accepted") {
+      const { data: member, error: memberErr } = await sc.from("circle_memberships").select("other_id")
+        .eq("user_id", user.id).eq("other_id", recipientId).maybeSingle();
+      if (memberErr) {
+        req.log.error({ err: memberErr, recipientId }, "circle invite: membership check unavailable");
+        sendError(res, "degraded_unavailable", "We could not check your existing circle invites right now. Please try again shortly.");
+        return;
+      }
+      if (member) { res.status(200).json({ inviteId: (existing as any).id, status: "accepted" }); return; }
+      // Accepted, but not in the circle: an acceptance that failed halfway (CB119). Only a new invitation leads out of it.
+    }
+    if (await refusedByPause(req, res, sc, user.id, recipientId, existing)) return;
     // A WRITE WITH NO `.error` CHECK REPORTS SUCCESS BLIND. supabase-js resolves
     // a failed UPDATE as `{ error }`, and this one was awaited into nothing --
     // so a reactivation that never happened answered 200 `reactivated: true`,
     // leaving the invite in its declined/cancelled state while both the inviter
     // and the client believed a pending invitation existed.
-    const { error: reactivateErr } = await sc
-      .from("circle_invites").update({ status: "pending", responded_at: null }).eq("id", (existing as any).id);
+    const { data: reopened, error: reactivateErr } = await sc // only from the status that was read: a decline or an acceptance made since then stands
+      .from("circle_invites").update({ status: "pending", responded_at: null }).eq("id", (existing as any).id).eq("status", s).select("id");
     if (reactivateErr) {
       req.log.error({ err: reactivateErr, inviteId: (existing as any).id }, "circle invite reactivation update failed");
       sendError(res, "db_error", reactivateErr.message);
       return;
-    }
+    } if (Array.isArray(reopened) && reopened.length === 0) { await answerInviteMeanwhile(res, sc, user.id, recipientId); return; }
+    void notifyCircleInvited(sc, { actorId: user.id, recipientId, inviteId: (existing as any).id });
     res.status(200).json({ inviteId: (existing as any).id, status: "pending", reactivated: true });
     return;
   }
 
-  const { data: invite, error } = await sc
+  if (await refusedByPause(req, res, sc, user.id, recipientId)) return; const { data: invite, error } = await sc
     .from("circle_invites")
     .insert({ owner_id: user.id, recipient_id: recipientId })
     .select("id").single();
 
+  if (error?.code === "23505") { // the same invitation arrived twice at once: the other one is stored and told
+    // Told as when an earlier invitation is opened again twice at once.
+    await answerInviteMeanwhile(res, sc, user.id, recipientId);
+    return;
+  }
   if (error) { req.log.error({ err: error }, "circle_invites insert failed"); sendError(res, "db_error", error.message); return; }
   // Phase 14 — inviting a recommended traveler to your circle is a realized
   // outcome; link it back to the originating Compass recommendation.
   void linkOutcomeSignal(sc, user.id, recipientId, "invited", "route:circle_invite");
 
+  void notifyCircleInvited(sc, { actorId: user.id, recipientId, inviteId: (invite as any).id });
   res.status(201).json({ inviteId: (invite as any).id, status: "pending" });
 });
 
 /* ===========================================================================
  * POST /circle-invites/:inviteId/accept
  * ===========================================================================
- * THIS IS THE ONLY PLACE that creates a circle_memberships row.
+ * Accepting is the only way to a circle_memberships row: here and in
+ * POST /me/requests/circle_invite/:id/accept, both through acceptCircleInvite.
  * Friendship alone never does this.
  */
 router.post("/circle-invites/:inviteId/accept", async (req, res) => {
@@ -840,55 +875,25 @@ router.post("/circle-invites/:inviteId/accept", async (req, res) => {
   }
   if (!inv) { sendError(res, "not_found", "Circle invite not found"); return; }
   if ((inv as any).recipient_id !== user.id) { sendError(res, "forbidden", "Only the recipient can accept this invite"); return; }
-  if ((inv as any).status !== "pending") { sendError(res, "invalid_payload", `Invite is already ${(inv as any).status}`); return; }
 
-  const now = new Date().toISOString();
-
-  // ── WHAT THIS ROUTE OWES, AND WHY THE TWO WRITES ARE NOW IN THIS ORDER ─────
-  // This handler's own banner says it is THE ONLY PLACE that creates a
-  // circle_memberships row. It used to do two writes and believe both:
+  // The blocks between the two, the circle's age limit, then both writes: one function for this route and for
+  // POST /me/requests/circle_invite/:id/accept (lib/circleStanding.ts). This route once skipped the age limit, which
+  // then held only for whoever used the other one.
   //
-  //   1. flip the invite to 'accepted'  — awaited into nothing, `.error` never
-  //      bound, so a failed flip was invisible;
-  //   2. upsert circle_memberships      — `.error` bound, LOGGED, and then
-  //      fallen straight past into `res.json({ status: "accepted" })`.
-  //
-  // (2) is the ERROR-INERT half and the damaging one: the error was observed,
-  // and the observation changed nothing about what the caller was told. Someone
-  // accepting an invitation into another user's trusted circle got "accepted"
-  // for a membership row that does not exist -- they are not in the circle, they
-  // will not see circle-visibility posts, presence or events, and every retry
-  // now answers 400 `Invite is already accepted` because step (1) DID land.
-  // That is an unrecoverable dead end reached by reporting success.
-  //
-  // The membership upsert therefore goes FIRST and is fatal. It is idempotent on
-  // (user_id, other_id), so a retry after any failure below re-runs it safely,
-  // and if it fails NOTHING has changed -- the invite is still pending and the
-  // retry is the ordinary path, not a special case. The status flip follows and
-  // is also checked: if it fails the membership exists but the invite still
-  // reads pending, which the next accept resolves by re-upserting the same row.
-  // The state after a partial failure is now always retry-recoverable, which is
-  // what the old order could not say.
-  const { error: cmErr } = await sc
-    .from("circle_memberships")
-    .upsert({ user_id: (inv as any).owner_id, other_id: user.id, created_at: now });
-
-  if (cmErr) {
-    req.log.error({ err: cmErr, inviteId }, "circle_memberships upsert failed — invite NOT accepted");
-    sendError(res, "db_error", cmErr.message);
+  // Both writes are checked: an "accepted" without a membership row was a dead end that no retry could leave.
+  // An invitation that is already accepted is looked at again instead of refused: an acceptance that lost the
+  // database after its writes answered "try again", and its repetition has to end in the circle and in its chat.
+  // An invitation that was cancelled or declined is refused as before, and an unfinished acceptance ends with it.
+  // If something cannot be read or written on the way, the answer may be repeated until all of it is done.
+  const refused = await acceptCircleInvite(sc, sc, inv, req.log);
+  if (refused) {
+    req.log.error({ err: "err" in refused ? refused.err : undefined, inviteId, code: refused.code }, "circle invite accept: not accepted");
+    sendCircleRefusal(res, refused);
     return;
   }
 
-  const { error: acceptErr } = await sc
-    .from("circle_invites").update({ status: "accepted", responded_at: now }).eq("id", inviteId);
-  if (acceptErr) {
-    req.log.error({ err: acceptErr, inviteId }, "circle invite accept: status flip failed after membership was created");
-    sendError(res, "db_error", acceptErr.message);
-    return;
-  }
-
-  // Fire-and-forget: sync group chat membership for this circle.
-  syncCircleChatMembers((inv as any).owner_id, sc).catch((e) => req.log.error({ err: e }, "syncCircleChatMembers failed"));
+  // Not awaited: the circle's chat. This newer acceptance also opens a row that a removal had closed.
+  void syncCircleChatSoon((inv as any).owner_id, sc, req.log);
 
   res.status(200).json({ status: "accepted", ownerId: (inv as any).owner_id });
 });
@@ -908,7 +913,7 @@ router.post("/circle-invites/:inviteId/decline", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: inv, error: invErr } = await sc
-    .from("circle_invites").select("id, recipient_id, status")
+    .from("circle_invites").select("id, owner_id, recipient_id, status")
     .eq("id", inviteId).maybeSingle();
 
   if (invErr) {
@@ -918,20 +923,18 @@ router.post("/circle-invites/:inviteId/decline", async (req, res) => {
   }
   if (!inv) { sendError(res, "not_found", "Circle invite not found"); return; }
   if ((inv as any).recipient_id !== user.id) { sendError(res, "forbidden", "Only the recipient can decline this invite"); return; }
-  if ((inv as any).status !== "pending") { sendError(res, "invalid_payload", `Invite is already ${(inv as any).status}`); return; }
 
-  const now = new Date().toISOString();
   // DECLINING IS A REFUSAL OF ENTRY, AND THIS ONE WAS REPORTED BLIND. The update
   // was awaited into nothing: a failed write left the invite PENDING -- still in
   // the recipient's inbox, still acceptable, still counting as an outstanding
   // invitation to that user's trusted circle -- while the response said
   // `{ status: "declined" }`. Refusing to join is exactly the answer that must
-  // not be assumed, so a failed write is now reported instead of asserted.
-  const { error: declineErr } = await sc
-    .from("circle_invites").update({ status: "declined", responded_at: now }).eq("id", inviteId);
-  if (declineErr) {
-    req.log.error({ err: declineErr, inviteId }, "circle invite decline update failed — the invite is still PENDING");
-    sendError(res, "db_error", declineErr.message);
+  // not be assumed, so a failed write is now reported instead of asserted, and
+  // what an unfinished acceptance left in the circle ends too (lib/circleStanding.ts).
+  const refused = await closeCircleInvite(sc, inv, "declined", req.log);
+  if (refused) {
+    req.log.error({ err: refused.err, inviteId, code: refused.code }, "circle invite decline: not declined");
+    sendCircleRefusal(res, refused);
     return;
   }
 
@@ -941,7 +944,7 @@ router.post("/circle-invites/:inviteId/decline", async (req, res) => {
 /* ===========================================================================
  * DELETE /circles/:circleOwnerId/members/:memberId
  * Only the circle owner may remove an accepted member.
- * Immediately sets left_at on the member's chat thread row via sync.
+ * Sets left_at on the member's chat thread row; if that fails, nobody is removed.
  * ===========================================================================
  */
 router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
@@ -979,8 +982,29 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
     sendError(res, "degraded_unavailable", "We could not check that membership right now. Please try again shortly.");
     return;
   }
-  if (!membership) { sendError(res, "not_found", "Membership not found"); return; }
+  if (!membership) {
+    // A second tap, or a lost reply: the removal ended the invitation, and that is what is left of it.
+    const { data: ended, error: endedErr } = await sc.from("circle_invites").select("status").eq("owner_id", circleOwnerId).eq("recipient_id", memberId).maybeSingle();
+    if (endedErr) { circleUnreadable(req, res, endedErr); return; } if ((ended as any)?.status === "cancelled") { res.status(200).json({ status: "removed", memberId }); return; }
+    sendError(res, "not_found", "Membership not found"); return;
+  }
 
+  // The invitation ends with the membership. An accepted one is the member's consent (lib/circleConsent.ts), and a
+  // pending one belongs to an acceptance that stopped halfway: with it the person could put themselves back. It is
+  // ended FIRST: if the delete below fails, the owner can try again, and an acceptance at this same moment finds its
+  // invitation cancelled and takes its membership back (enterCircle). POST /circle-invites opens a cancelled one again.
+  const { error: inviteErr } = await sc
+    .from("circle_invites")
+    .update({ status: "cancelled", updated_at: new Date().toISOString() })
+    .eq("owner_id", circleOwnerId)
+    .eq("recipient_id", memberId)
+    .in("status", ["pending", "accepted"]);
+  if (inviteErr) {
+    req.log.error({ err: inviteErr, circleOwnerId, memberId }, "circle member removal: the invitation could not be ended — nothing removed");
+    sendError(res, "db_error", inviteErr.message);
+    return;
+  }
+  const seat = await closeCircleChatSeat(sc, circleOwnerId, memberId); if (!seat.ok) { req.log.error({ err: seat.error, circleOwnerId, memberId }, "circle member removal: the chat could not be closed — the membership was kept"); sendError(res, "degraded_unavailable", "We could not close the circle chat for this person, so they are still in your circle. Please try again."); return; } // also before the delete: afterwards the owner could not try again
   // ── THE REMOVAL ITSELF WAS ASSERTED, NOT OBSERVED ─────────────────────────
   // This delete was awaited into nothing. supabase-js resolves a failed DELETE
   // as `{ error }`, so the row could survive and the response still said
@@ -1012,31 +1036,31 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
       { err: deleteErr, circleOwnerId, memberId },
       "circle member removal FAILED — the member still has circle access and must not be told otherwise",
     );
-    sendError(res, "db_error", deleteErr.message);
+    sendError(res, "db_error", deleteErr.message); if (seat.closedIn) void announceDeparture(sc, seat.closedIn, memberId); // they are out of the chat all the same, and the next try does not close it again
     return;
   }
 
-  res.status(200).json({ status: "removed", memberId });
-
-  // Immediately revoke chat access by syncing — sets left_at for the removed member.
-  // The empty `.catch(() => {})` here swallowed a REAL rejection (this is an
-  // ordinary async function, not a PostgrestBuilder, so it genuinely can reject),
-  // and it swallowed it on the REVOKE path while the accept path two handlers up
-  // logs the same failure. A removed member silently keeping their circle chat
-  // seat is precisely the outcome that needed a log.
-  syncCircleChatMembers(circleOwnerId, sc).catch((e) =>
+  // Once more, now that the membership is gone: a sync that ran between the two
+  // may have opened the chat again. The removal itself is done, so a failure here
+  // is logged and does not unsay it. A sync that is still running reads the circle
+  // again after its own writes (settleCircleSeats in lib/chatSync.ts).
+  const again = await closeCircleChatSeat(sc, circleOwnerId, memberId);
+  if (!again.ok) {
     req.log.error(
-      { err: e, circleOwnerId, memberId },
-      "syncCircleChatMembers failed after circle removal — the removed member may retain chat access",
-    ),
-  );
+      { err: again.error, circleOwnerId, memberId },
+      "circle chat: could not confirm that it stayed closed after the removal — the removed member may retain chat access",
+    );
+  }
+
+  res.status(200).json({ status: "removed", memberId }); const closedIn = seat.closedIn ?? (again.ok ? again.closedIn : undefined); if (closedIn) void announceDeparture(sc, closedIn, memberId); // not before the membership is gone: a phone that opens the circle's chat again until then is let in
 });
+
 
 /* ===========================================================================
  * DELETE /me/friends/:friendId  — remove a friendship (unfriend)
  * ===========================================================================
  * Either party may remove the friendship.  Deletes the normalized row from
- * user_friendships.  Returns 404 if no friendship exists.
+ * user_friendships; its request closes with it (friend_pair_parted, 4469), so both can ask again.  When there is none (any more), what was asked for is so: the same answer.
  */
 router.delete("/me/friends/:friendId", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -1048,15 +1072,6 @@ router.delete("/me/friends/:friendId", async (req, res) => {
   if (friendId === user.id) { sendError(res, "invalid_payload", "Cannot unfriend yourself"); return; }
 
   const [a, b] = normalizedFriendshipPair(user.id, friendId);
-
-  const { data: existing } = await sc
-    .from("user_friendships")
-    .select("user_a")
-    .eq("user_a", a)
-    .eq("user_b", b)
-    .maybeSingle();
-
-  if (!existing) { sendError(res, "not_found", "Friendship not found"); return; }
 
   const { error } = await sc
     .from("user_friendships")
@@ -1070,3 +1085,37 @@ router.delete("/me/friends/:friendId", async (req, res) => {
 });
 
 export default router;
+
+/** The circle, or the block that decides who is in it, could not be read: try again, never "you are not in it". */
+function circleUnreadable(req: Request, res: Response, err: unknown): void {
+  req.log.error({ err }, "circle unreadable");
+  sendError(res, "degraded_unavailable", "We could not load this circle right now. Please try again shortly.");
+}
+
+/** A friend request could not be read: try again, never "there is no such request". */
+function requestUnreadable(req: Request, res: Response, err: unknown): void {
+  req.log.error({ err, requestId: req.params.requestId }, "friend request unreadable");
+  sendError(res, "degraded_unavailable", "We could not look up that friend request right now. Please try again shortly.");
+}
+
+/** Nothing was written: the same invitation came twice at once, and the other one is stored and told. While it waits, that is the answer. */
+async function answerInviteMeanwhile(res: Response, sc: any, ownerId: string, recipientId: string): Promise<void> {
+  const { data, error } = await sc.from("circle_invites").select("id, status").eq("owner_id", ownerId).eq("recipient_id", recipientId).maybeSingle();
+  if (!error && data?.status === "pending") { res.status(200).json({ inviteId: data.id, status: "pending", idempotent: true }); return; }
+  sendError(res, "degraded_unavailable", "We could not check your existing circle invites right now. Please try again shortly.");
+}
+
+/** The same words across a block and in the pause after a declined invitation. Alone they do not say which; with what GET /users/:id/interaction-context says about a block, the owner can tell. */
+const CANNOT_INVITE_NOW = "You cannot invite this person to your circle right now.";
+
+/** Asked before an invitation is opened. After a decline there is a pause (lib/circleStanding.ts); true when the answer is sent. */
+async function refusedByPause(req: Request, res: Response, sc: Parameters<typeof circleInvitationsPaused>[0], ownerId: string, recipientId: string, invitation?: Parameters<typeof circleInvitationsPaused>[3]): Promise<boolean> {
+  const paused = await circleInvitationsPaused(sc, ownerId, recipientId, invitation);
+  if (paused === false) return false;
+  if (paused === true) { sendError(res, "forbidden", CANNOT_INVITE_NOW); return true; }
+  req.log.error({ err: paused.unreadable, recipientId }, "circle invite: the pause after a decline is unreadable — nothing sent");
+  sendError(res, "degraded_unavailable", "We could not check whether you can invite this person right now. Please try again shortly.");
+  return true;
+}
+
+import { readByIds } from "../lib/idParts.js";

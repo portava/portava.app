@@ -21,6 +21,7 @@ import { render, waitFor } from '@testing-library/react-native';
 import { PlaceCard } from '../PlaceCard.tsx';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
 import { getPlaceLiveStatusCached } from '../../../services/discovery.ts';
+import { getSavedListIds } from '../../../services/discoveryBookmarks.ts';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
@@ -84,6 +85,12 @@ jest.mock('../../ui/DisplayMediaImage.tsx', () => ({
 // loader internals that crash under jest-expo; plain value stubs suffice.
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
+
+// The attribution and opening-hours fixtures do not need a remote photo lookup.
+jest.mock('../../../hooks/useFsqPhoto', () => ({
+  ...jest.requireActual('../../../hooks/useFsqPhoto'),
+  useFsqPhoto: () => null,
+}));
 
 const BASE_PLACE: DiscoveryPlace = {
   id:           'place-fsq-1',
@@ -192,5 +199,17 @@ describe('PlaceCard — stored hours are labelled as listed hours (lead ruling D
     const { findByText, getByTestId } = await mountCard({ ...BASE_PLACE, id: 'place-hours-2', openingHours: 'Mo-Su 08:00-18:00' });
     expect(await findByText('Open now', {}, { timeout: 3000 })).toBeTruthy();
     expect(getByTestId('place-card-listed-hours')).toHaveTextContent('Listed hours: Mo-Su 08:00-18:00', { exact: true });
+  });
+});
+
+describe('PlaceCard — how many trips hold the place', () => {
+  const UUID = 'aaaaaaaa-0000-4000-8000-000000000001';
+  afterEach(() => { jest.mocked(getSavedListIds).mockResolvedValue(new Set()); });
+
+  it.each([`place:${UUID}`, `db/${UUID}`])('counts a trip once for %s, under whichever of its ids it was saved', async (id) => {
+    const lists: Record<string, string[]> = { [`db/${UUID}`]: ['trip-a', 'trip-b'], [`place:${UUID}`]: ['trip-b', 'trip-c'] };
+    jest.mocked(getSavedListIds).mockImplementation(async (asked) => new Set(lists[asked]));
+    const { getByText } = await mountCard({ ...BASE_PLACE, id });
+    await waitFor(() => expect(getByText('Saved to 3 trips')).toBeTruthy(), { timeout: 3000 });
   });
 });

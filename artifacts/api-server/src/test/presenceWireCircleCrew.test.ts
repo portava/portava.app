@@ -198,14 +198,31 @@ describe("trip_crew_location_sessions reads its rung through the fusion store", 
     assert.equal(c.blockedBy, null, "a wired source may not keep an excuse");
   });
 
-  test("an active grant over a fresh position lands on `precise`, and the coordinate comes OFF the estimate", () => {
+  for (const visibilityLevel of ["city_only", "neighborhood", "nearby"] as const) {
+    test(`a ${visibilityLevel} share never hands an exact point to the viewer or fusion store`, () => {
+      for (const hotelBlurEnabled of [false, true, undefined]) {
+        const raw = sharer({ hotelBlurEnabled, liveShare: { id: "area-only", visibilityLevel,
+          expiresAt: new Date(NOW + MIN).toISOString() } });
+        const card = buildCrewCard(raw, NOW);
+        assert.equal(card.liveShareActive, true);
+        assert.equal(card.areaLabel, visibilityLevel === "city_only" ? "Cebu City" : "IT Park, Cebu City");
+        assert.equal(card.exactCoords, null);
+        const r = admitCrewPresence({ ...card, exactCoords: POINT }, raw, NOW, TRIP);
+        assert.ok(r.estimate);
+        assert.equal(r.estimate.position, null);
+        assert.equal(r.card.exactCoords, null);
+      }
+    });
+  }
+
+  test("a fresh nearby grant admits a zone without a point", () => {
     const r = admit(sharer());
     assert.ok(r.estimate, `refused: ${r.refusal}`);
     assert.ok(isFused(r.estimate), "the crew map produced something the store did not mint");
     assert.equal(r.estimate.source, "trip_crew_location_sessions");
-    assert.equal(r.estimate.precision, "precise");
-    assert.deepEqual(r.estimate.position, POINT);
-    assert.deepEqual(r.card.exactCoords, POINT, "the served coordinate must be the admitted one");
+    assert.equal(r.estimate.precision, "zone");
+    assert.equal(r.estimate.position, null);
+    assert.equal(r.card.exactCoords, null);
   });
 
   test("hotel/home blur narrows the rung below `precise`, so no coordinate survives", () => {

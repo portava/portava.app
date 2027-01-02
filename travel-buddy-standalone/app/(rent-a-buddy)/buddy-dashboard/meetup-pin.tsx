@@ -6,26 +6,26 @@
  * PATCH /api/rent-a-buddy/me/profile — both coordinates or both null.
  */
 import React, { useEffect, useState, useCallback } from 'react';
-import {
-  View, Text, ScrollView, StyleSheet, Pressable, Alert, ActivityIndicator,
-} from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, MapPin, Trash2, ShieldCheck } from 'lucide-react-native';
-import {
-  TravelCard, TravelButton, TravelLoadingState, TravelErrorState,
-} from '../../../src/components/primitives';
+import { View, StyleSheet, Pressable, Alert } from 'react-native';
+import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { MapPin, MapPinOff, ShieldCheck, Trash2 } from 'lucide-react-native';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { FootButton, FormPage } from '../../../src/components/rentabuddy/BookingForm.tsx';
+import { Big, PAD, Words, column } from '../../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
+import { SettingsButton } from '../../../src/components/settings/SettingsUI.tsx';
+import { Slab, WorkLoading } from '../../../src/components/buddyWork/WorkKit.tsx';
 import { MapLocationPicker } from '../../../src/components/location/MapLocationPicker';
 import type { Place } from '../../../src/lib/location/placeTypes';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { brand, corner } from '../../../src/theme/brand.ts';
+import { avatar } from '../../../src/theme/tokens.ts';
 import {
   getMyBuddyProfile, updateMyBuddyProfile, bookingErrorCopy
 } from '../../../src/services/rentABuddy';
+import { changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { roundMeetupPin, buildMeetupPinPatch } from '../../../src/lib/meetupPin.ts';
 
 export default function BuddyMeetupPin() {
-  const insets = useSafeAreaInsets();
-
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -46,7 +46,7 @@ export default function BuddyMeetupPin() {
     setLoadError(null);
     const res = await getMyBuddyProfile();
     if (!res.ok) {
-      setLoadError(res.error);
+      setLoadError(bookingErrorCopy(res.error, 'Please try again.'));
     } else {
       const p = res.data.profile;
       const lat = typeof p?.meetupBaseLat === 'number' ? p.meetupBaseLat : null;
@@ -82,7 +82,7 @@ export default function BuddyMeetupPin() {
     const res = await updateMyBuddyProfile(buildMeetupPinPatch(draftLat, draftLng));
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Could not save', bookingErrorCopy(res.error, 'Please try again.'));
+      Alert.alert(...changeNotice(res, 'Could not save', 'Please try again.', REPEAT_IS_SAFE));
       return;
     }
     setSavedLat(draftLat);
@@ -90,8 +90,8 @@ export default function BuddyMeetupPin() {
     Alert.alert(
       hasDraftPin ? 'Meetup spot saved' : 'Meetup spot cleared',
       hasDraftPin
-        ? 'Travellers will now see distances measured from this approximate area.'
-        : 'Distances will fall back to your city centre.',
+        ? 'Travelers will now see distances measured from this approximate area.'
+        : 'Distances will fall back to your city center.',
     );
   }
 
@@ -101,93 +101,57 @@ export default function BuddyMeetupPin() {
     setDraftLabel(null);
   }
 
-  if (loading) return <TravelLoadingState label="Loading your meetup spot…" />;
-  if (loadError) return <TravelErrorState sub={loadError} onRetry={() => { void load(); }} />;
-
-  return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-          <ArrowLeft size={20} color={color.onInk} />
-        </Pressable>
-        <Text style={s.headerTitle}>Meetup spot</Text>
+  const header = <BuddyPageHeader inColumn title="Meetup spot" onBack={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} />;
+  if (loading || loadError) {
+    return (
+      <View style={s.page}>
+        {header}
+        {loading ? <WorkLoading label="Loading your meetup spot…" tall={230} rows={2} />
+          : <View style={[column, { paddingTop: 16 }]}><TravelErrorState sub={loadError ?? undefined} onRetry={() => { void load(); }} /></View>}
       </View>
+    );
+  }
 
-      <ScrollView
-        contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 120 }}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={s.intro}>
-          Pin the general area where you usually meet travellers — a neighbourhood,
-          landmark, or transit hub. Search results use it to show how far you are
-          from a traveller.
-        </Text>
-
-        {/* Privacy note */}
-        <TravelCard style={s.privacyCard}>
-          <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' }}>
-            <ShieldCheck size={18} color={color.success} style={{ marginTop: 2 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.privacyTitle}>Approximate area only</Text>
-              <Text style={s.privacyBody}>
-                This pin marks a rough area, never your home address. It's rounded to
-                about 100 m and only used for distance estimates — travellers never see
-                the exact point.
-              </Text>
-            </View>
-          </View>
-        </TravelCard>
-
+  const Mark = hasDraftPin ? MapPin : MapPinOff;
+  return (
+    <View style={s.page}>
+      <FormPage header={header} foot={<FootButton label={saving ? 'Saving…' : 'Save meetup spot'} ready={dirty && !saving} busy={saving} onPress={save} />}>
         {/* Current pin */}
-        <TravelCard style={{ padding: space.md, marginBottom: space.lg }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-            <MapPin size={20} color={hasDraftPin ? color.signal : color.haze} />
-            <View style={{ flex: 1 }}>
-              {hasDraftPin ? (
-                <>
-                  <Text style={s.pinTitle}>
-                    {draftLabel ?? 'Pinned meetup area'}
-                  </Text>
-                  <Text style={s.pinCoords}>
-                    {draftLat!.toFixed(3)}, {draftLng!.toFixed(3)}
-                    {dirty ? '  ·  not saved yet' : ''}
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Text style={s.pinTitle}>No meetup spot pinned</Text>
-                  <Text style={s.pinCoords}>
-                    {dirty ? 'Pin will be cleared when you save' : 'Distances use your city centre'}
-                  </Text>
-                </>
-              )}
-            </View>
+        <View style={[s.pin, hasDraftPin && s.pinSet]}>
+          <View style={s.pinTop}>
+            <Mark size={38} strokeWidth={2.2} color={brand.ink} />
             {hasDraftPin && (
-              <Pressable onPress={clearDraft} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <Trash2 size={18} color={color.mute} />
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove the pin" onPress={clearDraft} style={({ pressed }) => [s.remove, pressed && { opacity: 0.8 }]}>
+                <Trash2 size={20} strokeWidth={2.3} color={brand.ink} />
               </Pressable>
             )}
           </View>
-        </TravelCard>
+          <View style={{ gap: 6 }}>
+            <Big most={38} inset={4 * PAD} style={{ color: brand.ink }}>{hasDraftPin ? draftLabel ?? 'Pinned meetup area' : 'No meetup spot pinned'}</Big>
+            <Words as="strong">
+              {hasDraftPin
+                ? `${draftLat!.toFixed(3)}, ${draftLng!.toFixed(3)}${dirty ? ' · not saved yet' : ''}`
+                : dirty ? 'Pin will be cleared when you save' : 'Distances use your city center'}
+            </Words>
+          </View>
+          <SettingsButton tone="ink" icon={MapPin} label={hasDraftPin ? 'Adjust pin on map' : 'Drop a pin on the map'} onPress={() => setPickerOpen(true)} />
+        </View>
 
-        <TravelButton
-          label={hasDraftPin ? 'Adjust pin on map' : 'Drop a pin on the map'}
-          onPress={() => setPickerOpen(true)}
-          variant="secondary"
-          full
-          icon={<MapPin size={14} color={color.ink} />}
-        />
-      </ScrollView>
+        <Words>
+          Pin the general area where you usually meet travelers: a neighborhood,
+          landmark, or transit hub. Search results use it to show how far you are
+          from a traveler.
+        </Words>
 
-      <View style={[s.footer, { paddingBottom: insets.bottom + space.md }]}>
-        <TravelButton
-          label={saving ? 'Saving…' : 'Save meetup spot'}
-          onPress={save}
-          variant={dirty ? 'primary' : 'ghost'}
-          full
-          icon={saving ? <ActivityIndicator size="small" color={color.onInk} /> : undefined}
-        />
-      </View>
+        {/* Privacy note */}
+        <Slab title="Approximate area only" icon={ShieldCheck}>
+          <Words>
+            This pin marks a rough area, never your home address. It's rounded to
+            about 100 m. That rounded point is what others see on the map, and what
+            distances in the app are measured from. Travelers never see the exact point.
+          </Words>
+        </Slab>
+      </FormPage>
 
       <MapLocationPicker
         visible={pickerOpen}
@@ -201,24 +165,9 @@ export default function BuddyMeetupPin() {
 }
 
 const s = StyleSheet.create({
-  header: {
-    backgroundColor: color.ink, flexDirection: 'row',
-    alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.lg,
-  },
-  headerTitle: { ...t.heading, color: color.onInk, flex: 1 },
-  intro: { ...t.body, color: color.mute, marginBottom: space.lg, lineHeight: 22 },
-  privacyCard: {
-    padding: space.md, marginBottom: space.lg,
-    backgroundColor: '#E8F5EE',
-  },
-  privacyTitle: { ...t.bodyStrong, color: color.ink, marginBottom: 2 },
-  privacyBody: { ...t.small, color: color.mute, lineHeight: 17 },
-  pinTitle: { ...t.bodyStrong, color: color.ink },
-  pinCoords: { ...t.small, color: color.mute, marginTop: 2 },
-  footer: {
-    paddingHorizontal: space.lg, paddingTop: space.md,
-    borderTopWidth: 1, borderTopColor: color.haze,
-    backgroundColor: color.paper,
-  },
+  page: { flex: 1, backgroundColor: brand.paper },
+  pin: { borderRadius: corner.card, padding: PAD, gap: 26, backgroundColor: brand.soft },
+  pinSet: { backgroundColor: brand.orange },
+  pinTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
+  remove: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
 });

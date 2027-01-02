@@ -28,7 +28,7 @@ jest.mock('expo-router', () => ({
 
 // ── Stamp mock (./ui.tsx) ─────────────────────────────────────────────────────
 jest.mock('../ui.tsx', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { Text } = require('react-native');
   return {
     Stamp: ({ label }: { label: string }) => React.createElement(Text, null, label),
@@ -37,7 +37,7 @@ jest.mock('../ui.tsx', () => {
 
 // ── VideoThumbnail mock ───────────────────────────────────────────────────────
 jest.mock('../ui/VideoThumbnail.tsx', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   return {
     VideoThumbnail: (props: any) => React.createElement(View, props),
@@ -52,10 +52,10 @@ const mockHydrateMediaUrls = jest.fn(async (urls: string[]) => {
 });
 
 jest.mock('../../services/mediaUrl.ts', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     PRIVATE_BUCKETS: ['post-media', 'profile-media'],
-    hydrateMediaUrls: (...args: any[]) => mockHydrateMediaUrls(...args),
+    hydrateMediaUrls: (...args: Parameters<typeof mockHydrateMediaUrls>) => mockHydrateMediaUrls(...args),
     useHydratedMedia: (urls: (string | null | undefined)[]) => {
       const [resolved, setResolved] = React.useState<Record<string, string | null>>({});
       const [loading, setLoading] = React.useState(false);
@@ -87,7 +87,7 @@ jest.mock('../../lib/batchSignMedia.ts', () => ({
 
 // ── expo-image mock ───────────────────────────────────────────────────────────
 jest.mock('expo-image', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   function MockExpoImage({ onError, onLoad, accessibilityLabel, testID, source }: any) {
     return (
@@ -107,7 +107,7 @@ jest.mock('expo-image', () => {
 });
 
 jest.mock('expo-linear-gradient', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   return {
     LinearGradient: ({ children, ...rest }: any) =>
@@ -133,9 +133,17 @@ function fireOnError(root: TestRenderer.ReactTestInstance, index = 0) {
   act(() => cb());
 }
 
-function create(el: React.ReactElement) {
+const mounted = new Set<TestRenderer.ReactTestRenderer>();
+
+afterEach(async () => {
+  await act(async () => { for (const tr of mounted) tr.unmount(); });
+  mounted.clear();
+});
+
+async function create(el: React.ReactElement) {
   let tr!: TestRenderer.ReactTestRenderer;
-  act(() => { tr = TestRenderer.create(el); });
+  await act(async () => { tr = TestRenderer.create(el); });
+  mounted.add(tr);
   return tr;
 }
 
@@ -179,18 +187,18 @@ beforeEach(() => {
 // ── BuddyPreview ──────────────────────────────────────────────────────────────
 
 describe('BuddyPreview avatar fallback', () => {
-  it('shows the expo-image while the URL is valid', () => {
+  it('shows the expo-image while the URL is valid', async () => {
     const buddies = [makeUser({ name: 'Alice Nomad', avatarUrl: 'avatars/ok.jpg' })];
-    const tr = create(<BuddyPreview buddies={buddies} />);
+    const tr = await create(<BuddyPreview buddies={buddies} />);
 
     expect(findExpoImages(tr.root).length).toBeGreaterThan(0);
     // Initials not shown yet
     expect(textContent(tr.root)).not.toContain('AN');
   });
 
-  it('shows initials after onError fires on a broken avatar URL', () => {
+  it('shows initials after onError fires on a broken avatar URL', async () => {
     const buddies = [makeUser({ name: 'Alice Nomad', avatarUrl: 'avatars/broken.jpg' })];
-    const tr = create(<BuddyPreview buddies={buddies} />);
+    const tr = await create(<BuddyPreview buddies={buddies} />);
 
     // Image should be rendered initially
     expect(findExpoImages(tr.root).length).toBeGreaterThan(0);
@@ -203,21 +211,21 @@ describe('BuddyPreview avatar fallback', () => {
     expect(findExpoImages(tr.root).length).toBe(0);
   });
 
-  it('shows initials immediately when avatarUrl is null', () => {
+  it('shows initials immediately when avatarUrl is null', async () => {
     const buddies = [makeUser({ name: 'Bob Wander', avatarUrl: null as any })];
-    const tr = create(<BuddyPreview buddies={buddies} />);
+    const tr = await create(<BuddyPreview buddies={buddies} />);
 
     // No expo-image mounted — null URL goes straight to initials
     expect(findExpoImages(tr.root).length).toBe(0);
     expect(textContent(tr.root)).toContain('BW');
   });
 
-  it('shows each buddy\'s correct initials after their images fail', () => {
+  it('shows each buddy\'s correct initials after their images fail', async () => {
     const buddies = [
       makeUser({ id: 'u1', name: 'Carol Drift', avatarUrl: 'avatars/b1.jpg' }),
       makeUser({ id: 'u2', name: 'Dana Shore', avatarUrl: 'avatars/b2.jpg' }),
     ];
-    const tr = create(<BuddyPreview buddies={buddies} />);
+    const tr = await create(<BuddyPreview buddies={buddies} />);
 
     // At least one image per buddy is shown initially
     expect(findExpoImages(tr.root).length).toBeGreaterThanOrEqual(2);
@@ -228,14 +236,14 @@ describe('BuddyPreview avatar fallback', () => {
     expect(textContent(tr.root)).toContain('CD');
   });
 
-  it('count label reflects the full list length when some buddies have null avatarUrls', () => {
+  it('count label reflects the full list length when some buddies have null avatarUrls', async () => {
     // 3 buddies: one with a valid URL, two with null — the label must say "3 buddies"
     const buddies = [
       makeUser({ id: 'u1', name: 'Alice Nomad', avatarUrl: 'avatars/ok.jpg' }),
       makeUser({ id: 'u2', name: 'Bob Wander', avatarUrl: null as any }),
       makeUser({ id: 'u3', name: 'Carol Drift', avatarUrl: null as any }),
     ];
-    const tr = create(<BuddyPreview buddies={buddies} />);
+    const tr = await create(<BuddyPreview buddies={buddies} />);
 
     // React renders `{buddies.length} buddies` as array children [3, " buddies"].
     // Normalise each node's children to a flat string before asserting.
@@ -250,17 +258,17 @@ describe('BuddyPreview avatar fallback', () => {
 // ── BuddyRow ──────────────────────────────────────────────────────────────────
 
 describe('BuddyRow avatar fallback', () => {
-  it('shows the expo-image while the URL is valid', () => {
+  it('shows the expo-image while the URL is valid', async () => {
     const buddies = [makeUser({ name: 'Eve Trek', avatarUrl: 'avatars/ok.jpg' })];
-    const tr = create(<BuddyRow buddies={buddies} />);
+    const tr = await create(<BuddyRow buddies={buddies} />);
 
     expect(findExpoImages(tr.root).length).toBeGreaterThan(0);
     expect(textContent(tr.root)).not.toContain('ET');
   });
 
-  it('shows initials after onError fires on a broken avatar URL', () => {
+  it('shows initials after onError fires on a broken avatar URL', async () => {
     const buddies = [makeUser({ name: 'Eve Trek', avatarUrl: 'avatars/broken.jpg' })];
-    const tr = create(<BuddyRow buddies={buddies} />);
+    const tr = await create(<BuddyRow buddies={buddies} />);
 
     expect(findExpoImages(tr.root).length).toBeGreaterThan(0);
 
@@ -271,20 +279,20 @@ describe('BuddyRow avatar fallback', () => {
     expect(findExpoImages(tr.root).length).toBe(0);
   });
 
-  it('shows initials immediately when avatarUrl is null', () => {
+  it('shows initials immediately when avatarUrl is null', async () => {
     const buddies = [makeUser({ name: 'Frank Way', avatarUrl: null as any })];
-    const tr = create(<BuddyRow buddies={buddies} />);
+    const tr = await create(<BuddyRow buddies={buddies} />);
 
     expect(findExpoImages(tr.root).length).toBe(0);
     expect(textContent(tr.root)).toContain('FW');
   });
 
-  it('shows each buddy\'s correct initials after their images fail', () => {
+  it('shows each buddy\'s correct initials after their images fail', async () => {
     const buddies = [
       makeUser({ id: 'u1', name: 'Grace Hill', avatarUrl: 'avatars/r1.jpg' }),
       makeUser({ id: 'u2', name: 'Henry Vale', avatarUrl: 'avatars/r2.jpg' }),
     ];
-    const tr = create(<BuddyRow buddies={buddies} />);
+    const tr = await create(<BuddyRow buddies={buddies} />);
 
     expect(findExpoImages(tr.root).length).toBeGreaterThanOrEqual(2);
 
@@ -292,7 +300,7 @@ describe('BuddyRow avatar fallback', () => {
     expect(textContent(tr.root)).toContain('GH');
   });
 
-  it('renders at most 6 avatars even when given 10 buddies', () => {
+  it('renders at most 6 avatars even when given 10 buddies', async () => {
     const buddies = [
       makeUser({ id: 'u1', name: 'Alpha One', avatarUrl: null as any }),
       makeUser({ id: 'u2', name: 'Beta Two', avatarUrl: null as any }),
@@ -305,7 +313,7 @@ describe('BuddyRow avatar fallback', () => {
       makeUser({ id: 'u9', name: 'Iota Nine', avatarUrl: null as any }),
       makeUser({ id: 'u10', name: 'Kappa Ten', avatarUrl: null as any }),
     ];
-    const tr = create(<BuddyRow buddies={buddies} />);
+    const tr = await create(<BuddyRow buddies={buddies} />);
 
     // Each rendered buddy shows their first name as a label.
     // With null avatarUrl each buddy also shows initials, so filter to

@@ -3,29 +3,21 @@
  *
  * Background job that runs periodically to:
  *  1. Detect active Safe Return sessions whose timer has expired and escalate them.
- *  2. Expire stale live-shares (status='active', expires_at < now).
+ *  2. Expire stale live-shares (status='active', expires_at <= now).
  *
  * Uses the service-role client — never fires user-auth requests — so it is safe
  * to run as a true internal cron path independent of any HTTP request lifecycle.
  */
-import { logger as rootLogger } from "./logger";
+import { errorText, logger as rootLogger } from "./logger";
 import { getServiceClient } from "./supabase";
 import {
   findExpiredActiveSessions,
   markMissed,
-  listContacts,
-  markContactNotified,
 } from "../services/safeReturn/SafeReturnService";
-import {
-  sendMissedCheckIn,
-  notifyTrustedCircle,
-  notifyHost,
-  notifyTripCrew,
-  alertFellShort,
-  type AlertOutcome,
-} from "../services/safeReturn/SafeReturnNotificationService";
+import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
+import { deliverMissedAlerts, resumeMissedAlerts, severalAtOnce } from "../services/safeReturn/MissedAlertRecovery.js";
 import { expireShareSettled } from "../services/safeReturn/SafeReturnLiveShareService";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ job: "SafeReturnScheduler" });
 
 const POLL_INTERVAL_MS = 60_000; // every 60 seconds
@@ -88,6 +80,15 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
     logger.error("processExpiredSessions: safe_return_enabled unreadable — escalating anyway rather than silently standing down");
   }
 
+  const flagTcAlerts = await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled");
+  // A slow retry must not block the first alert for a newly expired timer.
+  await Promise.all([
+    resumeMissedAlerts(db, flagTcAlerts !== "off"),
+    escalateNewMisses(db, flagTcAlerts),
+  ]);
+}); }
+
+async function escalateNewMisses(db: NonNullable<ReturnType<typeof getServiceClient>>, flagTcAlerts: FlagState) {
   const expiredRead = await findExpiredActiveSessions(db);
   if (!expiredRead.ok) {
     // The old `expired.length === 0 → return` swallowed exactly this: a failed
@@ -104,9 +105,8 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
 
   logger.info({ count: expired.length }, "processExpiredSessions: processing sessions");
 
-  const flagTcAlerts = await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled");
-
-  for (const session of expired) {
+  await severalAtOnce(expired, async (session) => {
+    if (apiShutdown.stopping()) return;
     try {
       const missedResult = await markMissed(db, session.id, session.userId);
       if (missedResult.outcome === "unavailable") {
@@ -114,41 +114,13 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
           { reason: missedResult.reason, sessionId: session.id },
           "processExpiredSessions: markMissed FAILED — this session was not escalated",
         );
-        continue;
+        return;
       }
-      if (missedResult.outcome === "no_match") continue;
+      if (missedResult.outcome === "no_match") return;
       const missed = missedResult.session;
 
-      const outcomes: Record<string, unknown> = {};
-      let incomplete = false;
-      const record = (name: string, o: AlertOutcome) => {
-        outcomes[name] = o;
-        if (alertFellShort(o)) incomplete = true;
-      };
-
-      record("traveller", await sendMissedCheckIn(db, missed));
-
-      // `unknown` does not cancel the alert, for the same reason as above.
-      if (missed.escalationLevel >= 1 && flagTcAlerts !== "off") {
-        const contactsRead = await listContacts(db, missed.id, missed.userId);
-        const contacts = contactsRead.ok ? contactsRead.value : [];
-        if (!contactsRead.ok) {
-          logger.error(
-            { reason: contactsRead.reason, sessionId: missed.id },
-            "processExpiredSessions: contacts unreadable — cannot say who should have been alerted",
-          );
-        }
-        record("trustedCircle", await notifyTrustedCircle(db, missed, contacts, !contactsRead.ok));
-        const stamps = await Promise.all(contacts.map((c) => markContactNotified(db, c.id)));
-        if (stamps.some((r) => !r.ok)) {
-          logger.error({ sessionId: missed.id }, "processExpiredSessions: notified_at not stamped for every contact");
-        }
-      }
-
-      if (missed.escalationLevel >= 3) {
-        record("host", await notifyHost(db, missed));
-        record("crew", await notifyTripCrew(db, missed));
-      }
+      const outcomes = await deliverMissedAlerts(db, missed, flagTcAlerts !== "off");
+      const incomplete = Object.values(outcomes).some(alertFellShort);
 
       if (incomplete) {
         logger.error(
@@ -164,8 +136,8 @@ export async function processExpiredSessions(client?: ReturnType<typeof getServi
     } catch (err) {
       logger.error({ err, sessionId: session.id }, "processExpiredSessions: error processing session — escalation incomplete");
     }
-  }
-}); }
+  });
+}
 
 // ── Stale live-share expiry ───────────────────────────────────────────────────
 
@@ -202,7 +174,7 @@ export async function processExpiredLiveShares(
       .select("id")
       .eq("status", "active")
       .not("expires_at", "is", null)
-      .lt("expires_at", now)
+      .lte("expires_at", now)
       .limit(50);
 
     // An unreadable table is not "nothing to expire". These rows are live
@@ -248,7 +220,7 @@ export async function processExpiredLiveShares(
     settled.forEach((r, i) => {
       const shareId = String((stale as any[])[i]?.id ?? "unknown");
       if (r.status === "rejected") {
-        unavailable.push({ shareId, reason: String((r.reason as any)?.message ?? r.reason ?? "threw") });
+        unavailable.push({ shareId, reason: errorText(r.reason) });
         return;
       }
       if (r.value.outcome === "ok") ok += 1;
@@ -273,12 +245,40 @@ export async function processExpiredLiveShares(
   }
 }
 
+// The existing start writer normally publishes the event itself. Recover only
+// committed starts whose writer stopped or whose event insert failed. A failed
+// audit store must never prevent escalation, check-in or live-share expiry.
+export async function publishSafeReturnStarts(client?: ReturnType<typeof getServiceClient>) {
+  return withLayoverSystemAudit("safe-return:start-audit", async () => {
+    const db = auditedLayoverClient(client ?? getServiceClient());
+    if (!db) {
+      logger.warn("SafeReturnScheduler: no service client for start audit recovery");
+      return null;
+    }
+    try {
+      const { data, error } = await db.rpc("publish_safe_return_starts");
+      if (error || !Number.isSafeInteger(data?.published) || !Number.isSafeInteger(data?.failed) ||
+          data.published < 0 || data.failed < 0 || data.published + data.failed > 50) {
+        logger.error("SafeReturnScheduler: start publication outcome unknown");
+        return null;
+      }
+      const result = { published: Number(data.published), failed: Number(data.failed) };
+      if (result.failed) logger.warn(result, "SafeReturnScheduler: start events remain queued");
+      return result;
+    } catch {
+      logger.error("SafeReturnScheduler: start publication unavailable");
+      return null;
+    }
+  });
+}
+
 // ── Ticker ────────────────────────────────────────────────────────────────────
 
 async function tick(): Promise<void> {
   await Promise.allSettled([
-    processExpiredSessions(),
+    safeReturnTimersHere() ? processExpiredSessions() : undefined,
     processExpiredLiveShares(),
+    publishSafeReturnStarts(), finishSafeReturnAwards(), remindOfEndedSessions(),
   ]);
 }
 
@@ -286,13 +286,13 @@ let _interval: ReturnType<typeof setInterval> | null = null;
 
 export function startSafeReturnScheduler(): void {
   if (_interval) return;
-  logger.info({ intervalMs: POLL_INTERVAL_MS }, "SafeReturnScheduler: starting");
+  logger.info({ intervalMs: POLL_INTERVAL_MS }, "SafeReturnScheduler: starting"); if (!safeReturnTimersHere()) logger.warn({ setting: SAFE_RETURN_TIMER_SETTING }, "SafeReturnScheduler: this server does NOT alert anybody about a missed check-in; another server has to");
   _interval = setInterval(() => {
-    tick().catch((err: unknown) => logger.warn({ err }, "SafeReturnScheduler: tick threw"));
+    apiShutdown.job(() => tick().catch((err: unknown) => logger.warn({ err }, "SafeReturnScheduler: tick threw")));
   }, POLL_INTERVAL_MS);
   // Run immediately on startup (brief delay to let the server finish init)
   setTimeout(() => {
-    tick().catch((err: unknown) => logger.warn({ err }, "SafeReturnScheduler: initial tick threw"));
+    apiShutdown.job(() => tick().catch((err: unknown) => logger.warn({ err }, "SafeReturnScheduler: initial tick threw")));
   }, 5_000);
 }
 
@@ -303,4 +303,29 @@ export function stopSafeReturnScheduler(): void {
   }
 }
 
-import { withLayoverSystemAudit, auditedLayoverClient } from './layoverServiceAudit.js';
+import { withLayoverSystemAudit, auditedLayoverClient } from './layoverServiceAudit.js'; import { remindOfEndedSessions } from './rentBuddySafeReturn.js'; import { finishSafeReturnStartAwards } from "../services/safeReturn/SafeReturnStartAward.js";
+
+/** A start answers first and awards "Safety First" afterwards. Finishes the awards of starts whose process stopped, or whose write failed, in between. */
+export async function finishSafeReturnAwards(client?: ReturnType<typeof getServiceClient>) {
+  return withLayoverSystemAudit("safe-return:start-award", async () => {
+    const db = auditedLayoverClient(client ?? getServiceClient());
+    return db ? finishSafeReturnStartAwards(db) : null;
+  });
+}
+
+export const SAFE_RETURN_TIMER_SETTING = "SAFE_RETURN_TIMER_WORKER";
+
+/**
+ * Does this server handle expired timers? Yes, unless the setting says "off".
+ *
+ * It is for a SECOND server on the same database. Whoever finds an expired timer
+ * first marks it as missed and has to send the alerts. A server that can mark it
+ * but may not write the notice leaves the person unalerted. Off means: no expired
+ * timer is looked for and no open alert is sent again. The rest of the loop goes on.
+ *
+ * Only "off", "false" and "0" switch it off. Any other value leaves it on: a
+ * typing error must not stop the alerts.
+ */
+export function safeReturnTimersHere(value = process.env[SAFE_RETURN_TIMER_SETTING]): boolean {
+  return !["off", "false", "0"].includes((value ?? "").trim().toLowerCase());
+}

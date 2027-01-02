@@ -16,10 +16,12 @@
  * implying the item belongs to nothing else.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, X } from 'lucide-react-native';
-import { color, radius, space } from '../../../theme/tokens.ts';
+import { color } from '../../../theme/tokens.ts';
+import { corner, voice } from '../../../theme/brand.ts';
+import { COLUMN, EDGE, RoundIcon, WorldAction, kit } from './worldKit.tsx';
 import type { MediaProjection } from '../types/media.ts';
 import type { PerspectiveEntryContextKind } from '../state/perspectiveViewer.ts';
 import { fetchMediaContextRefs } from '../services/mediaProjection.ts';
@@ -42,7 +44,7 @@ export interface MediaContextSheetProps {
 type RefsState = { status: 'loading' | 'ready' | 'unreadable'; refs: ContextRef[] };
 
 export function MediaContextSheet({ visible, media, entry = null, onClose, onNavigate }: MediaContextSheetProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), { height } = useWindowDimensions();
   const [refs, setRefs] = useState<RefsState>({ status: 'loading', refs: [] });
 
   useEffect(() => {
@@ -66,52 +68,45 @@ export function MediaContextSheet({ visible, media, entry = null, onClose, onNav
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close context" />
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]} testID="media-context-sheet">
+      <Pressable style={styles.backdrop} onPress={onClose} accessible={false} />
+      <View style={[styles.sheet, { paddingBottom: insets.bottom + 20, maxHeight: Math.round(height * 0.86) }]} testID="media-context-sheet">
         <View style={styles.header}>
-          <Text style={styles.title}>What this is part of</Text>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
-            <X size={20} color={color.onInk} strokeWidth={2} />
-          </Pressable>
+          <Text style={styles.title} accessibilityRole="header">What this is part of</Text>
+          <RoundIcon icon={X} onPress={onClose} accessibilityLabel="Close" />
         </View>
 
-        {edges.map((e) => (
-          <Pressable
-            key={`${e.kind}-${e.id ?? e.label}`}
-            testID={`media-context-edge-${e.kind}`}
-            style={styles.row}
-            disabled={!e.href || !onNavigate}
-            onPress={() => go(e.href)}
-            accessibilityRole={e.href ? 'button' : 'text'}
-          >
-            <Text style={styles.edgeKind}>{CONTEXT_EDGE_LABEL[e.kind]}</Text>
-            <Text style={styles.edgeLabel} numberOfLines={1}>
-              {e.label}
+        <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} alwaysBounceVertical={false}>
+          {edges.map((e) => (
+            <Pressable
+              key={`${e.kind}-${e.id ?? e.label}`}
+              testID={`media-context-edge-${e.kind}`}
+              style={({ pressed }) => [styles.row, pressed && kit.pressed]}
+              disabled={!e.href || !onNavigate}
+              onPress={() => go(e.href)}
+              accessibilityRole={e.href ? 'button' : 'text'}
+            >
+              <View style={styles.edge}>
+                <Text style={styles.edgeKind}>{CONTEXT_EDGE_LABEL[e.kind]}</Text>
+                <Text style={styles.edgeLabel} numberOfLines={2}>
+                  {e.label}
+                </Text>
+              </View>
+              {e.href && onNavigate ? <ChevronRight size={22} color={color.faint} strokeWidth={2.4} /> : null}
+            </Pressable>
+          ))}
+
+          {refs.status === 'unreadable' ? (
+            <Text style={styles.note} testID="media-context-unreadable">
+              Some of this item's context could not be read just now. It may belong to more than is shown.
             </Text>
-            {e.href && onNavigate ? <ChevronRight size={16} color={color.faint} strokeWidth={2} /> : null}
-          </Pressable>
-        ))}
+          ) : null}
 
-        {refs.status === 'unreadable' ? (
-          <Text style={styles.note} testID="media-context-unreadable">
-            Some of this item's context could not be read just now — it may belong to more than is shown.
+          {onNavigate ? <WorldAction title="Where was this taken?" onPress={() => go(whereTakenHref(media.id))} style={styles.where} testID="media-context-where-taken" /> : null}
+
+          <Text style={styles.footer}>
+            Context is resolved by Rumazi. You only see the parts you are allowed to see, never a precise location.
           </Text>
-        ) : null}
-
-        {onNavigate ? (
-          <Pressable
-            style={styles.whereBtn}
-            onPress={() => go(whereTakenHref(media.id))}
-            accessibilityRole="button"
-            testID="media-context-where-taken"
-          >
-            <Text style={styles.whereText}>Where was this taken?</Text>
-          </Pressable>
-        ) : null}
-
-        <Text style={styles.footer}>
-          Context is resolved by Portava — you only see the parts you are allowed to see, never a precise location.
-        </Text>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -119,42 +114,15 @@ export function MediaContextSheet({ visible, media, entry = null, onClose, onNav
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: {
-    backgroundColor: '#161614',
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    paddingTop: space.lg,
-    gap: space.xs,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    marginBottom: space.sm,
-  },
-  title: { color: color.onInk, fontSize: 17, fontWeight: '800', letterSpacing: -0.3 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    marginHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(250,249,246,0.08)',
-  },
-  edgeKind: { width: 104, color: color.onInkMute, fontSize: 12, fontWeight: '700' },
-  edgeLabel: { flex: 1, color: color.onInk, fontSize: 15, fontWeight: '700' },
-  note: { color: color.warn, fontSize: 12, lineHeight: 17, paddingHorizontal: space.lg, marginTop: space.sm },
-  whereBtn: {
-    alignSelf: 'flex-start',
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(250,249,246,0.1)',
-  },
-  whereText: { color: color.onInk, fontSize: 13, fontWeight: '800' },
-  footer: { color: color.faint, fontSize: 11, lineHeight: 16, paddingHorizontal: space.lg, marginTop: space.md },
+  sheet: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', backgroundColor: '#161614', borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, paddingTop: 20 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingLeft: EDGE, paddingRight: 14, paddingBottom: 6 },
+  title: { ...voice.section, color: color.onInk, flexShrink: 1 },
+  scroll: { flexGrow: 0 },
+  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: EDGE, paddingVertical: 8 },
+  edge: { flex: 1, gap: 1 },
+  edgeKind: { color: color.onInkMute, fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.1 },
+  edgeLabel: { ...voice.card, color: color.onInk },
+  note: { color: color.warn, fontSize: 15, lineHeight: 21, fontWeight: '600', paddingHorizontal: EDGE, marginTop: 10 },
+  where: { alignSelf: 'flex-start', marginHorizontal: EDGE, marginTop: 16 },
+  footer: { color: color.faint, fontSize: 14, lineHeight: 20, paddingHorizontal: EDGE, marginTop: 18 },
 });

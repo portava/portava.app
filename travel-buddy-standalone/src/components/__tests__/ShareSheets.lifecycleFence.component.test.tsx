@@ -9,6 +9,7 @@ import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useI
 const mockGetSession = jest.fn();
 const mockThreads = jest.fn();
 const mockOpenThread = jest.fn();
+const mockCanShare = jest.fn(async () => true);
 const mockSend = jest.fn();
 const mockPost = jest.fn();
 const mockClose = jest.fn();
@@ -46,7 +47,8 @@ jest.mock('../ui/KeyboardSafeView.tsx', () => { return {
 }; });
 jest.mock('../../lib/supabase.ts', () => { return {
   isSupabaseConfigured: true, authedClient: () => null,
-  supabase: { auth: { getSession: () => mockGetSession(), refreshSession: () => mockGetSession() } },
+  supabase: { auth: { getSession: () => mockGetSession(), refreshSession: () => mockGetSession(),
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } },
 }; });
 jest.mock('../../services/messaging.ts', () => { return {
   getMyThreads: (...args: unknown[]) => mockThreads(...args),
@@ -54,6 +56,7 @@ jest.mock('../../services/messaging.ts', () => { return {
   sendMessage: (...args: unknown[]) => mockSend(...args),
 }; });
 jest.mock('../../services/posts.ts', () => { return {
+  capturePostShare: () => ({ check: mockCanShare, isCurrent: () => true }),
   getPostById: (...args: unknown[]) => mockPost(...args),
 }; });
 jest.mock('../../features/telegraph/sharing/shareApi.ts', () => { return {
@@ -263,7 +266,7 @@ describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle
     expect(mockOpenThread).not.toHaveBeenCalled(); expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it.each(['account', 'query', 'close', 'unmount'] as const)('opening a direct chat cannot continue to send after %s changes', async change => {
+  it.each(['account', 'close', 'unmount'] as const)('opening a direct chat cannot continue to send after %s changes', async change => {
     const pending = deferred<{ ok: boolean; data: { threadId: string } }>();
     mockOpenThread.mockReturnValueOnce(pending.promise);
     await open(kind); await search('alice');
@@ -272,11 +275,25 @@ describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle
     await act(async () => { void press(); });
     expect(mockOpenThread).toHaveBeenCalledWith('Alice');
     if (change === 'account') await changeOwner('owner-B');
-    if (change === 'query') await fireEvent.changeText(ui.getByPlaceholderText(placeholder), 'bob');
     if (change === 'close') await ui.rerender(<Host kind={kind} visible={false} />);
     if (change === 'unmount') await ui.unmount();
     await act(async () => { pending.resolve({ ok: true, data: { threadId: 'late-thread' } }); });
     expect(mockSend).not.toHaveBeenCalled(); expect(mockClose).not.toHaveBeenCalled();
+  });
+
+  it('nothing can be typed in the search while a direct chat opens, and the person who was pressed gets it once', async () => {
+    const pending = deferred<{ ok: boolean; data: { threadId: string } }>();
+    mockOpenThread.mockReturnValueOnce(pending.promise);
+    await open(kind); await search('alice');
+    await act(async () => { searches[0].resolve(response([user('Alice')])); });
+    await act(async () => { void capturedPress('Alice')(); });
+    const field = ui.getByPlaceholderText(placeholder);
+    expect(field.props.editable).toBe(false);
+    await act(async () => { field.props.onChangeText('bob'); });
+    expect(ui.getByPlaceholderText(placeholder).props.value).toBe('alice');
+    await act(async () => { pending.resolve({ ok: true, data: { threadId: 'alice-thread' } }); });
+    expect(mockOpenThread.mock.calls.map(([id]) => id)).toEqual(['Alice']);
+    expect(mockSend.mock.calls.map(([thread]) => thread)).toEqual(['alice-thread']);
   });
 
   it('current thread selection still sends the existing card and caption', async () => {
@@ -288,7 +305,7 @@ describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(mockSend.mock.calls[0][0]).toBe('Current thread');
     expect(JSON.parse(mockSend.mock.calls[0][1])).toMatchObject({ caption: 'hello' });
-    expect(mockSend.mock.calls[0][2]).toEqual({ msgType: 'system', subtype: kind === 'ShareSheet' ? 'post_card' : 'discovery_card' });
+    expect(mockSend.mock.calls[0][2]).toEqual({ msgType: 'system', subtype: kind === 'ShareSheet' ? 'post_card' : 'discovery_card', clientId: expect.any(String) });
     expect(mockClose).toHaveBeenCalledTimes(1);
   });
 
@@ -318,8 +335,8 @@ describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle
     mockThreads.mockResolvedValue(threads('Current thread'));
     await open(kind); await fireEvent.press(ui.getByText('Current thread'));
     const send = capturedPress('Send');
-    const close = [...mockPressable.mock.calls].reverse().find(([props]) => kind === 'ShareSheet'
-      ? props.accessibilityLabel === 'Close share sheet' : props.hitSlop === 8)?.[0].onPress;
+    const close = [...mockPressable.mock.calls].reverse().find(([props]) =>
+      props.accessibilityLabel === 'Close share sheet')?.[0].onPress; // by its name in both sheets, not by the size of its touch area
     expect(close).toEqual(expect.any(Function));
     await act(async () => { close(); });
     expect(mockClose).toHaveBeenCalledTimes(1);
@@ -356,7 +373,7 @@ it('ShareSheet back/reopen fences the previous picker hydration', async () => {
   const pending = deferred<ReturnType<typeof threads>>();
   mockThreads.mockReturnValueOnce(pending.promise).mockResolvedValue(threads('New picker thread'));
   await open('ShareSheet');
-  await fireEvent.press(ui.getByText('‹ Back'));
+  await fireEvent.press(ui.getByLabelText('Back'));
   await fireEvent.press(ui.getByText('Send in a chat'));
   await act(async () => { pending.resolve(threads('Old picker thread')); });
   expect(ui.queryByText('Old picker thread')).toBeNull();
@@ -369,7 +386,7 @@ it('ShareSheet preserves the object-reference send path', async () => {
   await fireEvent.press(ui.getByText('Send in a chat'));
   await fireEvent.press(ui.getByText('Current thread'));
   await fireEvent.press(ui.getByText('Send'));
-  expect(mockShareObject).toHaveBeenCalledWith('Current thread', 'POST', 'synthetic-post', null);
+  expect(mockShareObject).toHaveBeenCalledWith('Current thread', 'POST', 'synthetic-post', null, { clientId: expect.any(String) });
   expect(mockSend).not.toHaveBeenCalled(); expect(mockShared).toHaveBeenCalledWith('dm');
 });
 
@@ -384,4 +401,46 @@ it('ShareSheet does not use an old post preview after the source changes', async
   await fireEvent.press(ui.getByText('Current thread')); await fireEvent.press(ui.getByText('Send'));
   expect(JSON.parse(mockSend.mock.calls[0][1])).toEqual({ postId: 'new-source' });
   expect(mockPost).not.toHaveBeenCalled();
+});
+
+it('does not open a new direct chat for a post that can no longer be shared', async () => {
+  await open('ShareSheet'); await search('alice');
+  await act(async () => { searches[0].resolve(response([user('Alice')])); });
+  mockCanShare.mockResolvedValueOnce(false);
+  await fireEvent.press(ui.getByText('Alice'));
+  expect(mockOpenThread).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockClose).not.toHaveBeenCalled();
+});
+
+it('checks the source again if it was withdrawn while the direct chat opened', async () => {
+  await open('ShareSheet'); await search('alice');
+  await act(async () => { searches[0].resolve(response([user('Alice')])); });
+  mockCanShare.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await fireEvent.press(ui.getByText('Alice'));
+  expect(mockOpenThread).toHaveBeenCalledWith('Alice');
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockClose).not.toHaveBeenCalled();
+});
+
+it('ShareSheet: a try that had arrived after all is not called sent', async () => {
+  mockThreads.mockResolvedValue(threads('Current chat'));
+  mockShareObject.mockResolvedValue({ ok: true, data: { id: 'm', idempotentReplay: true, createdAt: '2026-12-23T10:00:00Z' } });
+  ui = await render(<Host kind="ShareSheet" reference />);
+  await fireEvent.press(ui.getByText('Send in a chat'));
+  await fireEvent.press(ui.getByText('Current chat'));
+  await fireEvent.press(ui.getByText('Send'));
+  await act(async () => {});
+  expect(jest.mocked(Alert.alert).mock.calls.map(call => call.slice(0, 2))).toEqual([['Already in the chat', expect.stringContaining('nothing new was sent now')]]);
+});
+
+it('ShareSheet: nor to a person who was found by search', async () => {
+  mockShareObject.mockResolvedValue({ ok: true, data: { id: 'm', idempotentReplay: true, createdAt: '2026-12-23T10:00:00Z' } });
+  ui = await render(<Host kind="ShareSheet" reference />);
+  await fireEvent.press(ui.getByText('Send in a chat')); await search('alice');
+  await act(async () => { searches[0].resolve(response([user('Alice')])); });
+  await fireEvent.press(ui.getByText('Alice'));
+  await act(async () => {});
+  expect(mockShareObject).toHaveBeenCalledTimes(1); // CONTROL
+  expect(jest.mocked(Alert.alert).mock.calls.map(call => call.slice(0, 2))).toEqual([['Already in the chat', expect.stringContaining('nothing new was sent now')]]);
 });

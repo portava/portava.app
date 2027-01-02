@@ -4,9 +4,13 @@ import { withServiceRequest } from './serviceRequest.ts';
  * (snake_case) to the app's types (camelCase). UI calls these, never supabase
  * tables directly.
  */
+import { postTripInvitation } from './tripInvitationResponse.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured, authedClient } from '../lib/supabase.ts';
 import type { TripStatus, TripVisibility } from '../types/models.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import type { TripDestinationGeo } from '../lib/tripDestinationGeo.ts'; const TRIP_GEO_KEYS = ['destinationLat', 'destinationLng', 'destinationPlaceId', 'timezone'] as const;
+import { MAX_INVITE_ACCEPT_ATTEMPTS, isRetriableStatus, retryDelayMs } from '../lib/inviteRetryGuard.ts';
+import { isCurrentSessionToken, freshToken as freshApiToken } from './apiToken.ts'; import type { TripDestinationGeo } from '../lib/tripDestinationGeo.ts'; const TRIP_GEO_KEYS = ['destinationLat', 'destinationLng', 'destinationPlaceId', 'timezone'] as const;
 
 const API_BASE = (() => {
   const d = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -155,12 +159,12 @@ function mapTripApiRow(r: any): TripRow {
  * put it: `useMyTrips`, `TripWishlistPicker` and `TripInvitePickerSheet` all
  * already had an error branch that this fallback made unreachable.
  *
- * NOT thrown for a missing auth token. `freshToken()` returns null both for
- * "signed out" and for "the refresh failed", and those are different facts;
- * collapsing them is a real defect but it lives in services/apiToken.ts and is
- * shared by every service module in the app, so it is recorded in
- * docs/architecture/blocker-ledger.md (API_TOKEN_SIGNED_OUT_VS_UNREADABLE)
- * rather than half-fixed here. Trips keeps the existing signed-out behaviour.
+ * `listMyTrips` also throws without an access token. `freshToken()` returns
+ * null both for "signed out" and for "the refresh failed" (the phone is
+ * offline), see docs/architecture/blocker-ledger.md
+ * (API_TOKEN_SIGNED_OUT_VS_UNREADABLE), and neither says that there are no
+ * trips: the map would drop its saved copy for it. `getInviteLinks` still
+ * answers empty without a token.
  */
 export class TripsReadUnavailableError extends Error {
   readonly what: string;
@@ -175,33 +179,38 @@ export class TripsReadUnavailableError extends Error {
   }
 }
 
-export async function listMyTrips(): Promise<TripRow[]> {
+export async function listMyTrips(context?: OwnedApiContext): Promise<TripRow[]> {
+  if (!isSupabaseConfigured) return [];
+  // Must go through GET /api/trips/me, which scopes by trip_members
+  // (owner OR any non-"invited" role) — the same membership definition used
+  // by the passport "Trips" stat (countUserTrips). A raw `trips` SELECT *
+  // relying on RLS previously used a different visibility rule and could
+  // return a different set/count of trips than the stat, e.g. the Trips tab
+  // showing several trips while the passport stat said "1 Trips".
+  // An owned read is bounded and bound to its initiating owner by
+  // fetchOwnedApi; the unowned read gets one deadline and viewer fence.
+  if (context) return tripsFromResponse(await fetchOwnedApi('/api/trips/me', context));
   return withServiceRequest<TripRow[]>(async (request) => {
-    if (!isSupabaseConfigured) return [];
-    // Must go through GET /api/trips/me, which scopes by trip_members
-    // (owner OR any non-"invited" role) — the same membership definition used
-    // by the passport "Trips" stat (countUserTrips). A raw `trips` SELECT *
-    // relying on RLS previously used a different visibility rule and could
-    // return a different set/count of trips than the stat, e.g. the Trips tab
-    // showing several trips while the passport stat said "1 Trips".
     const token = await request.token(freshToken);
-    if (!token) return [];
+    if (!token) throw new TripsReadUnavailableError('Your trips', null);
     const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-    const res = await request.fetch(`${apiBase}/api/trips/me`, {
+    return tripsFromResponse(await request.fetch(`${apiBase}/api/trips/me`, {
       headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) throw new TripsReadUnavailableError('Your trips', res.status);
-    const data = await res.json().catch(() => null);
-    // A body that would not parse is the same failure one step later: `data`
-    // is null, `data?.trips ?? []` is [], and the caller is told the user has
-    // no trips. Only an ACTUAL array of trips may be reported as trips.
-    if (!data || !Array.isArray(data.trips)) throw new TripsReadUnavailableError('Your trips', null);
-    const trips = data.trips as any[];
-    return trips
-      .map(mapTripApiRow)
-      .sort((a, b) => (a.startDate ?? '').localeCompare(b.startDate ?? ''));
-
+    }));
   });
+}
+
+async function tripsFromResponse(res: Pick<Response, 'ok' | 'status' | 'json'>): Promise<TripRow[]> {
+  if (!res.ok) throw new TripsReadUnavailableError('Your trips', res.status);
+  const data = await res.json().catch(() => null);
+  // A body that would not parse is the same failure one step later: `data`
+  // is null, `data?.trips ?? []` is [], and the caller is told the user has
+  // no trips. Only an ACTUAL array of trips may be reported as trips.
+  if (!data || !Array.isArray(data.trips)) throw new TripsReadUnavailableError('Your trips', null);
+  const trips = data.trips as any[];
+  return trips
+    .map(mapTripApiRow)
+    .sort((a, b) => (a.startDate ?? '').localeCompare(b.startDate ?? ''));
 }
 
 /**
@@ -211,11 +220,22 @@ export async function listMyTrips(): Promise<TripRow[]> {
  * been deleted", so its own "Couldn't load this trip / Try again" branch was
  * unreachable. `.maybeSingle()` keeps "no row" out of `error`.
  */
-export async function getTrip(id: string): Promise<TripRow | null> {
+export type TripRecheck = { current: () => boolean; delayed: () => void };
+export async function getTrip(id: string, recheck?: TripRecheck): Promise<TripRow | null> {
   return withServiceRequest<TripRow | null>(async (request) => {
     if (!isSupabaseConfigured) return null;
-    const { data, error } = await request.wait(() => supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle());
-    if (error) throw new TripsReadUnavailableError('This trip', null);
+    const load = () => request.wait(() => supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle());
+    let answer = await load();
+    // Retry only a transient background read within the original request deadline.
+    if (answer.error && recheck?.current() && [0, 502, 503, 504].includes(answer.status)
+      && (!answer.error.code || ([503, 504].includes(answer.status) && /^PGRST00[0-3]$/.test(answer.error.code)))) {
+      recheck.delayed();
+      await request.wait(() => new Promise<void>(resolve => setTimeout(resolve, 2_000)));
+      if (!recheck.current() || request.signal.aborted) throw new TripsReadUnavailableError('This trip', null);
+      answer = await load();
+    }
+    const { data, error } = answer;
+    if (error) throw new TripsReadUnavailableError('This trip', error.code === '42501' ? 403 : answer.status ?? null);
     if (!data) return null;
     return mapTrip(data);
 
@@ -266,7 +286,7 @@ export interface CreateTripInput {
   showHeaderPublicly?: boolean;
 }
 
-export async function createTrip(input: CreateTripInput): Promise<TripRow | null> {
+/** `idempotencyKey` is the key of one tap: send it again with a second try, and the server answers with the trip it made for the first. */ export async function createTrip(input: CreateTripInput, idempotencyKey?: string): Promise<TripRow | null> {
   if (!isSupabaseConfigured) return null;
 
   // Get a fresh session token (refreshes only when near expiry).
@@ -285,7 +305,7 @@ export async function createTrip(input: CreateTripInput): Promise<TripRow | null
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${token}`, ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     },
     body: JSON.stringify({
       title: input.title,
@@ -313,12 +333,23 @@ export async function createTrip(input: CreateTripInput): Promise<TripRow | null
   return mapTrip(data);
 }
 
+// Invalidate by identity only. Readers must re-establish visibility independently.
+const savedListeners = new Set<(tripId: string) => void>();
+
+export function onTripSaved(listener: (tripId: string) => void) {
+  savedListeners.add(listener);
+  return () => { savedListeners.delete(listener); };
+}
+
 // allowJoinRequests / showInDiscovery: PATCH /trips/:tripId has always taken
 // them, but nothing sent them, so both stayed at their `false` defaults and a
 // "Request to join" on any trip was refused ("does not accept join requests").
-export async function updateTrip(id: string, patch: Partial<CreateTripInput & { progress: number; allowJoinRequests: boolean; showInDiscovery: boolean } & TripDestinationGeo>): Promise<TripRow | null> {
-  const token = await freshToken();
-  if (!token) return null;
+export async function updateTrip(id: string, patch: Partial<Omit<CreateTripInput, 'startDate' | 'endDate'> & { startDate: string | null; endDate: string | null; progress: number; allowJoinRequests: boolean; showInDiscovery: boolean } & TripDestinationGeo>,
+  context?: OwnedApiContext & { viewerId: string }): Promise<TripRow | null> {
+  const owner = context && (context.owner ?? captureMessagingOwnerRequest());
+  if (context && (!owner || owner.ownerId !== context.viewerId || context.isCurrent?.() === false)) return null;
+  const token = context ? null : await freshToken();
+  if (!context && !token) return null;
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
   const body: Record<string, any> = {};
   if (patch.title !== undefined) body.title = patch.title;
@@ -337,14 +368,19 @@ export async function updateTrip(id: string, patch: Partial<CreateTripInput & { 
   if (patch.showHeaderPublicly !== undefined) body.showHeaderPublicly = patch.showHeaderPublicly;
   if (patch.allowJoinRequests !== undefined) body.allowJoinRequests = patch.allowJoinRequests;
   if (patch.showInDiscovery !== undefined) body.showInDiscovery = patch.showInDiscovery; for (const k of TRIP_GEO_KEYS) if (patch[k] !== undefined) body[k] = patch[k]; // lib/tripDestinationGeo.ts
-  const res = await fetch(`${apiBase}/api/trips/${id}`, {
+  const res = context && owner
+    ? await fetchOwnedApi(`/api/trips/${encodeURIComponent(id)}`, { ...context, owner, method: 'PATCH', body })
+    : await fetch(`${apiBase}/api/trips/${id}`, {
     method: 'PATCH',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!res.ok) return null;
   const data = await res.json().catch(() => null);
-  return data ? mapTrip(data) : null;
+  if (data?.id !== id || (context && (!owner?.isCurrent() || context.isCurrent?.() === false))) return null;
+  const saved = mapTrip(data);
+  for (const listener of savedListeners) listener(id);
+  return saved;
 }
 
 export async function deleteTrip(id: string): Promise<boolean> {
@@ -370,6 +406,7 @@ export interface TripInvite {
   endDate: string | null;
   coverUrl: string | null;
   invitedAt: string;
+  invitationRevision?: string;
   visibility: string | null;
   memberCount: number | null;
   inviter: {
@@ -389,56 +426,34 @@ async function freshToken(): Promise<string | null> {
   return freshApiToken();
 }
 
-export async function getPendingTripInvites(): Promise<TripInvite[]> {
-  return withServiceRequest<TripInvite[]>(async (request) => {
-    if (!isSupabaseConfigured) return [];
-    const token = await request.token(freshToken);
-    if (!token) return [];
-    const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-    const res = await request.fetch(`${apiBase}/api/me/trip-invites/pending`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) throw new TripsReadUnavailableError('Your pending trip invites', res.status);
-    const data = await res.json().catch(() => null);
-    if (!data || !Array.isArray(data.invites)) {
-      throw new TripsReadUnavailableError('Your pending trip invites', null);
-    }
-    return data.invites as TripInvite[];
-
-  });
+export async function getPendingTripInvites(context?: OwnedApiContext): Promise<TripInvite[]> {
+  if (!isSupabaseConfigured) return [];
+  // fetchOwnedApi bounds token, headers and body under one deadline and binds
+  // the read to the initiating owner (it replaces a per-call service budget).
+  const res = await fetchOwnedApi('/api/me/trip-invites/pending', context);
+  if (!res.ok) throw new TripsReadUnavailableError('Your pending trip invites', res.status);
+  const data = await res.json().catch(() => null);
+  if (!data || !Array.isArray(data.invites)) {
+    throw new TripsReadUnavailableError('Your pending trip invites', null);
+  }
+  return data.invites as TripInvite[];
 }
 
-export async function acceptTripInvite(tripId: string): Promise<void> {
-  const token = await freshToken();
-  if (!token) throw new Error('Not authenticated');
-  const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  const res = await fetch(`${apiBase}/api/trips/${tripId}/accept-invite`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}) as Record<string, unknown>);
-    if (res.status === 410 && (err as Record<string, unknown>).error === 'gone') {
-      const e = new Error('gone');
-      (e as Error & { code: string }).code = 'gone';
-      throw e;
-    }
-    throw new Error((err as Record<string, unknown>).message as string | undefined ?? `HTTP ${res.status}`);
+async function answerTripInvite(tripId: string, action: 'accept'|'decline', revision?: string, isCurrent?: () => boolean) {
+  const res = await postTripInvitation('trips', tripId, action, revision, isCurrent);
+  if (res.ok) return;
+  if (res.status === 410 && res.data?.error === 'gone') {
+    throw Object.assign(new Error('gone'), {code:'gone'});
   }
+  throw new Error(res.data?.message ?? `HTTP ${res.status}`);
 }
 
-export async function declineTripInvite(tripId: string): Promise<void> {
-  const token = await freshToken();
-  if (!token) throw new Error('Not authenticated');
-  const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  const res = await fetch(`${apiBase}/api/trips/${tripId}/decline-invite`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(err.message ?? `HTTP ${res.status}`);
-  }
+export async function acceptTripInvite(tripId: string, revision?: string, isCurrent?: () => boolean): Promise<void> {
+  return answerTripInvite(tripId, 'accept', revision, isCurrent);
+}
+
+export async function declineTripInvite(tripId: string, revision?: string, isCurrent?: () => boolean): Promise<void> {
+  return answerTripInvite(tripId, 'decline', revision, isCurrent);
 }
 
 export async function addMember(tripId: string, userId: string, role: 'member' | 'invited' = 'member'): Promise<boolean> {
@@ -538,20 +553,37 @@ export interface InvitePreviewResult {
 }
 
 /**
+ * Keep a join and all its retries attached to the opened invitation.
+ * SessionContext retires the viewer synchronously before React repaints.
+ */
+type InviteReader = { userId: string; current: () => boolean };
+
+async function inviteToken(reader: InviteReader): Promise<string | null> {
+  if (!reader.current()) return null;
+  const token = await freshToken();
+  if (!token || !reader.current() || !await isCurrentSessionToken(reader.userId, token)) return null;
+  return reader.current() ? token : null;
+}
+
+/**
  * Fetch a non-sensitive preview of the trip for a given invite token.
  * Requires the caller to be authenticated; returns `error: 'not_authenticated'` if not.
  * Returns `gone: true` when the link is expired, revoked, or exhausted.
  * Sets `goneReason: 'trip_inactive'` when the 410 is specifically because the
  * trip itself has ended or been cancelled (vs the link being revoked/expired).
  */
-export async function previewInviteLink(token: string): Promise<InvitePreviewResult> {
-  const accessToken = await freshToken();
-  if (!accessToken) return { data: null, error: 'not_authenticated' };
+export async function previewInviteLink(token: string, reader: InviteReader): Promise<InvitePreviewResult> {
+  const accessToken = await inviteToken(reader);
+  if (!accessToken || !reader.current()) return { data: null, error: 'not_authenticated' };
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
   const res = await fetch(
     `${apiBase}/api/trips/invite-link/${encodeURIComponent(token)}/preview`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
   );
+  if (res.status === 404) {
+    const body = await res.json().catch(() => null);
+    return body?.error === 'not_found' ? { data: null, gone: true, goneReason: 'missing' } : { data: null };
+  }
   if (res.status === 410) {
     const body = await res.json().catch(() => null) as Record<string, unknown> | null;
     const goneReason = body?.reason === 'trip_inactive' ? 'trip_inactive' : undefined;
@@ -590,20 +622,21 @@ export interface AcceptInviteResult {
  * (e.g. 410 Gone, 403 Forbidden) are never retried — they represent a definitive
  * server decision.
  */
-export async function acceptInviteByToken(token: string): Promise<AcceptInviteResult> {
-  const accessToken = await freshToken();
-  if (!accessToken) return { tripId: null, alreadyMember: false, error: 'not_authenticated' };
+export async function acceptInviteByToken(token: string, reader: InviteReader): Promise<AcceptInviteResult> {
+  const refused = { tripId: null, alreadyMember: false, error: 'not_authenticated' };
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
   const url = `${apiBase}/api/trips/invite-link/${encodeURIComponent(token)}/accept`;
 
-  const MAX_ATTEMPTS = 3;
   let lastError: string = 'error';
 
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < MAX_INVITE_ACCEPT_ATTEMPTS; attempt++) {
     if (attempt > 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 500 * attempt));
+      if (!reader.current()) return refused;
+      await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs(attempt)));
     }
     try {
+      const accessToken = await inviteToken(reader);
+      if (!accessToken || !reader.current()) return refused;
       const res = await fetch(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
@@ -612,13 +645,14 @@ export async function acceptInviteByToken(token: string): Promise<AcceptInviteRe
       if (!res.ok) {
         const body = await res.json().catch(() => ({})) as Record<string, unknown>;
         const errCode = (body?.error as string) ?? 'error';
-        if (res.status >= 400 && res.status < 500) {
+        if (!isRetriableStatus(res.status)) {
           return { tripId: null, alreadyMember: false, error: errCode, reason: (body?.reason as string) ?? undefined };
         }
         lastError = errCode;
         continue;
       }
       const body = await res.json().catch(() => ({})) as Record<string, unknown>;
+      if (!reader.current()) return refused;
       return {
         tripId: (body.tripId as string) ?? null,
         alreadyMember: body.status === 'already_member',
@@ -691,9 +725,11 @@ export async function revokeInviteLink(tripId: string, linkId: string): Promise<
 
 /**
  * Request access to a private trip. The server creates a pending access
- * request that the trip owner can approve or deny.
+ * request that the trip owner can approve or deny. `ok` means that a request
+ * waits; `alreadyMember`, that none is needed; `said` is the server's own word
+ * for a refusal.
  */
-export async function requestTripAccess(tripId: string): Promise<{ ok: boolean }> {
+export async function requestTripAccess(tripId: string): Promise<{ ok: boolean; alreadyMember?: true; said?: string }> {
   const token = await freshToken();
   if (!token) return { ok: false };
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -705,21 +741,33 @@ export async function requestTripAccess(tripId: string): Promise<{ ok: boolean }
         Authorization: `Bearer ${token}`,
       },
     });
-    return { ok: res.ok };
+    const body = await res.json().catch(() => null) as { status?: unknown; message?: unknown } | null;
+    if (res.ok) return body?.status === 'already_member' ? { ok: false, alreadyMember: true } : { ok: true };
+    return typeof body?.message === 'string' ? { ok: false, said: body.message } : { ok: false };
   } catch {
     return { ok: false };
   }
 }
 
+/** What an open trip (public, or of a mutual follow) shows somebody who is not on it. The server applies the host's switches. */
+export interface VisitorTripDetails {
+  closed?: boolean;
+  destination: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  openToMeet: boolean;
+  allowJoinRequests: boolean;
+}
+
 /**
- * Fetch a minimal private-trip preview when the viewer does not have access.
- * Returns null when the trip is public (full data available via getTrip) or
- * when the endpoint is not yet implemented by the backend.
+ * What GET /api/trips/:id says about a trip this person is not on: an open trip
+ * (`visitor` is set), a private one, or null when there is no such trip. An
+ * answer that did not arrive throws: it is neither "private" nor "not found".
  *
- * The preview shape matches PrivateTripPreview from the privacy components.
+ * The shape matches PrivateTripPreview from the privacy components.
  */
 export async function fetchTripPrivatePreview(tripId: string): Promise<{
-  isPrivate: true;
+  isPrivate: boolean;
   id: string;
   title: string | null;
   coverImageUrl: string | null;
@@ -727,29 +775,36 @@ export async function fetchTripPrivatePreview(tripId: string): Promise<{
   ownerHandle: string | null;
   ownerId: string | null;
   myJoinRequestStatus: 'pending' | null;
+  visitor?: VisitorTripDetails;
 } | null> {
-  try {
-    const token = await freshToken();
-    const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetch(`${apiBase}/api/trips/${tripId}`, { headers });
-    if (!res.ok) return null;
-    const d = await res.json();
-    if (d?.isPrivate === true || d?.locked === true) {
-      return {
-        isPrivate: true,
-        id: d.id ?? d.tripId ?? tripId,
-        title: d.title ?? null,
-        coverImageUrl: d.coverImageUrl ?? d.coverUrl ?? null,
-        ownerDisplayName: d.ownerDisplayName ?? d.owner?.displayName ?? null,
-        ownerHandle: d.ownerHandle ?? d.owner?.handle ?? null,
-        ownerId: d.ownerId ?? d.owner?.id ?? null,
-        myJoinRequestStatus: d.myJoinRequestStatus ?? d.myAccessRequestStatus ?? null,
-      };
-    }
-    return null;
-  } catch {
-    return null;
+  const token = await freshToken();
+  const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${apiBase}/api/trips/${tripId}`, { headers });
+  if (res.status === 404) return null;
+  const d = res.ok ? await res.json().catch(() => null) : null;
+  if (!d) throw new TripsReadUnavailableError('This trip', res.status);
+  if (d?.isPrivate === true || d?.locked === true) {
+    const closed = ['completed', 'cancelled', 'archived'].includes(d.status);
+    const open = d.visitorView === true; // the server keeps isPrivate on an open trip for older apps
+    return {
+      isPrivate: !open,
+      ...(open ? { visitor: {
+        destination: [d.destinationCity, d.destinationCountry].filter(Boolean).join(', ') || null,
+        startDate: d.startDate ?? null, endDate: d.endDate ?? null,
+        ...(closed ? { closed: true } : {}),
+        openToMeet: !closed && d.openToMeet === true,
+        allowJoinRequests: !closed && d.allowJoinRequests === true,
+      } } : {}),
+      id: d.id ?? d.tripId ?? tripId,
+      title: d.title ?? null,
+      coverImageUrl: d.coverMediaType === 'video' ? null : d.coverImageUrl ?? d.coverUrl ?? null,
+      ownerDisplayName: d.ownerDisplayName ?? d.owner?.displayName ?? null,
+      ownerHandle: d.ownerHandle ?? d.owner?.handle ?? null,
+      ownerId: d.ownerId ?? d.owner?.id ?? null,
+      myJoinRequestStatus: d.myJoinRequestStatus ?? d.myAccessRequestStatus ?? null,
+    };
   }
+  return null;
 }

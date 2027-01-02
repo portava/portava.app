@@ -46,6 +46,9 @@ export interface CallParticipant {
   status: ParticipantStatus;
   invitedAt: string | null;
   joinedAt: string | null;
+  /** Internal connection identifier. Omitted from the public participant projection. */
+  joinId?: string | null;
+  joinIdRequired?: boolean;
   leftAt: string | null;
   /** Event voice rooms: when the listener raised a hand (null = not raised). */
   handRaisedAt?: string | null;
@@ -90,7 +93,6 @@ export type CallDenyReason =
   | 'not_a_participant'
   | 'callee_not_participant'
   | 'messaging_not_permitted'
-  | 'blocked'
   | 'callee_calls_disabled'
   | 'video_calls_disabled'
   | 'rab_context_ineligible'

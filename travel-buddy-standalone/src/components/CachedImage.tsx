@@ -3,10 +3,10 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import type { ImageContentFit } from 'expo-image';
 import type { ImageStyle, StyleProp, ViewStyle } from 'react-native';
-import { useHydratedMedia } from '../services/mediaUrl.ts';
+import { isPrivateMediaRefOf } from '../services/playbackUri.ts';
+import { useSizedMedia } from '../hooks/useSizedMedia.ts';
 import { hydratedMediaSource } from '../services/mediaRequestSource.ts';
 import type { MediaRequestSource } from '../services/mediaRequestSource.ts';
-import { useMediaScopeKey } from '../hooks/useMediaScopeKey.ts';
 import { MediaFallback } from './ui/DisplayMediaImage.tsx';
 import { resolveFilterStyle } from '../lib/media/filters.ts';
 import { aspect as aspectTokens } from '../theme/tokens.ts';
@@ -59,6 +59,12 @@ interface CachedImageProps {
    * Purely additive — omitting it leaves every existing caller unchanged.
    */
   aspect?: keyof typeof aspectTokens | number;
+  /**
+   * Pixel width to request. A private picture is signed once, at this width; a
+   * public Supabase picture gets it through `withStorageParams`. Pass the stored
+   * reference as `source`: do not sign a size beside this component.
+   */
+  thumbnailWidth?: number;
 }
 
 /**
@@ -76,7 +82,7 @@ interface CachedImageProps {
  *
  * post-media and profile-media are PRIVATE buckets. A stored value is either a
  * bare `<bucket>/<path>` reference or a legacy public URL into one of them, and
- * neither loads in an <Image>. useHydratedMedia turns both into a signed URL.
+ * neither loads in an <Image>. useSizedMedia turns both into a signed URL.
  * A component that skips this renders dead whitespace, which is what this one
  * used to do.
  *
@@ -96,9 +102,12 @@ export function CachedImage({
   fallbackLabel, fallbackBg,
   accessibilityLabel,
   aspect,
+  thumbnailWidth,
 }: CachedImageProps) {
   const contentFit: ImageContentFit = CONTENT_FIT_MAP[resizeMode] ?? 'cover';
-  const uri = source?.uri;
+  const address = thumbnailWidth && source?.uri && !isPrivateMediaRefOf(source.uri)
+    ? withStorageParams(source.uri, `width=${thumbnailWidth}&quality=80`)
+    : source?.uri;
 
   // undefined when `aspect` is omitted, so sizedStyle === style and every
   // pre-existing caller renders byte-for-byte the same as before this prop
@@ -114,8 +123,8 @@ export function CachedImage({
     Platform.OS === 'web' ? 'web' : 'native',
   );
 
-  const { resolved: hydrated, sources } = useHydratedMedia(uri ? [uri] : []);
-  const scopeKey = useMediaScopeKey();
+  // `uri` is the address, or the poster of a video file: an image never gets the video.
+  const { uri, resolved: hydrated, sources, waiting, recover, keep, requestKey: identity } = useSizedMedia(address, thumbnailWidth);
   const [failed, setFailed] = useState(false);
 
   // Latest onError, held in a ref so the hydration effect below can call it
@@ -126,26 +135,29 @@ export function CachedImage({
   onErrorRef.current = onError;
 
   // Initialised with the plain URI so the common case paints without waiting
-  // on the async resolve; useHydratedMedia swaps in the signed URL.
+  // on the async resolve; useSizedMedia swaps in the signed URL.
+  // A private reference never paints before this viewer's signed source.
   const [resolvedSource, setResolvedSource] = useState<MediaRequestSource | null>(
-    hydratedMediaSource(uri),
+    uri && !isPrivateMediaRefOf(uri) ? hydratedMediaSource(uri) : null,
   );
 
-  // When `uri` changes to a different value (e.g. a caller that pre-hydrates
-  // before handing us a URL — see PostcardsTab — settling from a raw storage
-  // path to a signed URL across renders), resync BOTH `failed` and
+  // When `uri` changes to a different value (a recycled row, or a caller that
+  // hands us a raw storage path first and a signed URL later) or the size does
+  // (see useSizedMedia's recover), resync BOTH `failed` and
   // `resolvedSource` together in the same render. Resetting only `failed`
   // here left `resolvedSource` pinned to the stale prior URI for one extra
   // render; if that stale URI failed to load (e.g. an unsigned private-bucket
   // path), it re-latched `failed = true` and the flag was never cleared again
   // once `uri` stabilized — even after this component's own hydration below
   // resolved the correct signed URL, permanently blanking the tile.
-  const identity = JSON.stringify([uri, scopeKey]);
+  // The key also moves on an account switch or block, so a previous viewer's
+  // source is retired in the same render. On a credential refresh it stays for
+  // a picture that is drawn or whose address needs no credential.
   const prevUri = useRef(identity);
   if (prevUri.current !== identity) {
     prevUri.current = identity;
     setFailed(false);
-    setResolvedSource(hydratedMediaSource(uri));
+    setResolvedSource(uri && !isPrivateMediaRefOf(uri) ? hydratedMediaSource(uri) : null);
   }
 
   // ## Null policy (deliberate, and deliberately different from DisplayMediaImage)
@@ -155,10 +167,14 @@ export function CachedImage({
   //
   //   • null resolve — the sign endpoint was asked about a real URL and
   //     rejected it. Something the caller believed existed does not. That is
-  //     final and unrecoverable, so the parent IS notified (below).
+  //     final and unrecoverable, so the parent IS notified (below). A signer
+  //     that gave no answer rejected nothing (`waiting`): the parent hears
+  //     nothing, because many unmount this component for good, and the
+  //     fallback stays until the next move of the scope asks again.
   //   • absent uri — the caller simply has no image to show. Nothing failed,
   //     so nobody is notified; the fallback renders and that is the whole
-  //     story.
+  //     story. (An address that names a video without a poster is the first
+  //     kind: there was one, and no picture will come of it.)
   //
   // DisplayMediaImage's null-uri case is the SECOND kind, which is why it
   // deliberately does not call its consumer's onError — see its `phase`
@@ -167,7 +183,7 @@ export function CachedImage({
   // ("does NOT call onError when uri is null"). The two components agree on
   // the rule; they differ because they are handling different events.
   useEffect(() => {
-    if (!uri) { setResolvedSource(null); return; }
+    if (!uri) { setResolvedSource(null); if (address) onErrorRef.current?.(); return; }
     const next = hydrated[uri];
     if (typeof next === 'string') {
       // Hydration resolved to a valid URL — apply it AND clear any prior error
@@ -177,20 +193,22 @@ export function CachedImage({
       // to resolvedSource is silently discarded and the tile stays blank.
       setResolvedSource(hydratedMediaSource(next, sources));
       setFailed(false);
-    } else if (next === null) {
-      // Server explicitly rejected the URL — this IS final, so the parent is
-      // told here rather than from the transient onError path above.
+    } else if (next === null && !recover()) {
+      // Server explicitly rejected the URL, and no original is left to ask for
+      // (see recover) — this IS final, so the parent is told here rather than from the transient onError path above.
       setResolvedSource(null);
       setFailed(true);
-      onErrorRef.current?.();
+      if (!waiting) onErrorRef.current?.();
     }
     // undefined = still resolving; keep the plain URI.
-  }, [uri, hydrated, sources]);
+  }, [address, uri, hydrated, sources, waiting, recover]);
 
-  if (!uri || failed || !resolvedSource) {
+  const privateSource = !!uri && isPrivateMediaRefOf(uri);
+  if (!uri || failed || !resolvedSource || (privateSource && !hydrated[uri])) {
+    const wide = StyleSheet.flatten(sizedStyle as StyleProp<ViewStyle>)?.width; // a caption does not fit a small picture
     return (
       <View style={sizedStyle as any} testID={testID}>
-        <MediaFallback style={{ flex: 1 }} label={fallbackLabel} {...(fallbackBg !== undefined ? { bg: fallbackBg } : {})} />
+        <MediaFallback style={{ flex: 1 }} label={fallbackLabel ?? (typeof wide === 'number' && wide < 64 ? '' : undefined)} {...(fallbackBg !== undefined ? { bg: fallbackBg } : {})} />
       </View>
     );
   }
@@ -200,10 +218,12 @@ export function CachedImage({
       source={resolvedSource}
       style={filterStyle ? StyleSheet.absoluteFill : (sizedStyle as any)}
       contentFit={contentFit}
-      cachePolicy={resolvedSource.headers ? 'none' : 'disk'}
+      // Private bytes and authenticated relay sources never reach the disk cache.
+      cachePolicy={privateSource || resolvedSource.headers ? 'none' : 'disk'}
       transition={200}
-      onLoad={onLoad ? () => onLoad() : undefined}
+      onLoad={() => { keep(); onLoad?.(); }}
       onError={() => {
+        if (recover()) return; // the original, under a new signature, is still to come
         setFailed(true);
         // Only notify the PARENT once recovery is impossible.
         //

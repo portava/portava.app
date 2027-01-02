@@ -114,12 +114,12 @@ const REGISTRY: readonly Site[] = [
     why: "posting counts; no place",
   },
   {
-    file: "routes/posts.ts",
-    args: /^\s*stampSc,\s*\{[^{}]*definitionSlug: slug,[^{}]*city:\s*locationCity \?\? undefined,[^{}]*\}\s*$/,
+    file: "lib/postReleaseEffects.ts",
+    args: /^\s*sc,\s*\{\s*userId,\s*definitionSlug,\s*sourceType: "posts",\s*sourceId: postId,\s*city,\s*country: country \?\? undefined\s*\}\s*$/,
     slugs: ["city_explorer", "world_citizen"],
     basis: "occurrence_evidence",
-    guard: /if \(verdict\.stampEligible && locationCity\) \{/,
-    why: "inside the GPS stamp-eligibility verdict; counts only stamp_eligible postcards",
+    guard: /if \(card\?\.stamp_eligible === true && card\.stamp_revoked !== true && post\.location_city && !postTownWithheld\(post\)\) \{/,
+    why: "after a post is out: only behind the stored GPS stamp-eligibility verdict; counts only stamp_eligible postcards",
   },
   {
     file: "routes/posts.ts",
@@ -128,6 +128,14 @@ const REGISTRY: readonly Site[] = [
     basis: "action_itself",
     guard: /placelessAward\(\{/,
     why: "first postcard: no place (§BD.2)",
+  },
+  {
+    file: "lib/postReleaseEffects.ts",
+    args: /^\s*sc,\s*placelessAward\(\{ userId: post\.author_id, definitionSlug, sourceType: [^{}]*\}\)\s*$/,
+    slugs: ["first_postcard", "first_post", "storyteller", "photographer"],
+    basis: "action_itself",
+    guard: /if \(post\.postcard_draft_state \|\| post\.category === "hidden_gem_checkin"\) return;/,
+    why: "the same stamps for posting, of a post that waited or was private: after it is out; no place",
   },
   // ── routes/hiddenGems.ts ─────────────────────────────────────────────────
   {
@@ -202,25 +210,25 @@ const REGISTRY: readonly Site[] = [
     args: /definitionSlug: "top_rated_buddy"/,
     slugs: ["top_rated_buddy"],
     basis: "action_itself",
-    guard: /avgRating >= 4\.8 && reviewCount >= 3/,
+    guard: /if \(Number\(summary\.data\.averageAsBuddy\) >= 4\.8 && Number\(summary\.data\.asBuddy\) >= 3\) \{/,
     why: "a ratings property; no place",
   },
-  // ── routes/safeReturn.ts ─────────────────────────────────────────────────
+  // ── Safe Return ──────────────────────────────────────────────────────────
   {
-    file: "routes/safeReturn.ts",
+    file: "services/safeReturn/SafeReturnStartAward.ts",
     args: /definitionSlug: "safe_return_ready"/,
     slugs: ["safe_return_ready"],
     basis: "action_itself",
-    guard: /const result = await awardStamp\(sc, \{\s*\n\s*userId:\s*user\.id,\s*\n\s*definitionSlug: "safe_return_ready",/,
-    why: "names activating Safe Return, which happened; no place",
+    guard: /\.gte\("timer_start_at", since\)\.lte\("timer_start_at", until\)/,
+    why: "names activating Safe Return, which happened: the request that started the timer awards it, and the scheduler looks only at timers that started; no place",
   },
   {
     file: "routes/safeReturn.ts",
     args: /definitionSlug: "safe_return_completed"/,
     slugs: ["safe_return_completed"],
     basis: "confirmed_occurrence",
-    guard: /suggestionReason: "You confirmed a Safe Return"/,
-    why: "the person confirmed their own return; no place",
+    guard: /if \(session\.timerStartAt\) void \(async \(\) => \{/,
+    why: "the person confirmed their own return, from a timer that ran; no place",
   },
   // ── admin / internal / backfill ──────────────────────────────────────────
   {
@@ -274,8 +282,8 @@ const REGISTRY: readonly Site[] = [
   },
   {
     file: "lib/places/placeCollectionsWorker.ts",
-    args: /definitionSlug: "place_contributor"/,
-    slugs: ["place_contributor"],
+    args: /definitionSlug: PLACE_CONTRIBUTOR_TIER_SLUG\[threshold\]/,
+    slugs: ["place_contributor_bronze", "place_contributor_silver", "place_contributor_gold"],
     basis: "action_itself",
     guard: /async function tryAwardStamp\(/,
     why: "contribution count at a place; no place on the stamp",
@@ -284,7 +292,7 @@ const REGISTRY: readonly Site[] = [
 
 /** Callers of the criteria engine's award loop, each reaching the awardFn above. */
 const CRITERIA_CALLERS: ReadonlyArray<{ file: string; args: RegExp; why: string }> = [
-  { file: "routes/posts.ts", args: /onlySlugs:\s*\["globe_trotter_5", "globe_trotter_10"\]/, why: "presence slugs gated on countries_visited (presence stamps only)" },
+  { file: "lib/postReleaseEffects.ts", args: /onlySlugs:\s*\["globe_trotter_5", "globe_trotter_10"\]/, why: "presence slugs gated on countries_visited (presence stamps only)" },
   { file: "routes/events.ts", args: /onlySlugs: \[\.\.\.EVENT_CATEGORY_STAMP_SLUGS\]/, why: "event-category RSVP slugs; non-presence" },
   { file: "routes/stampCatalog.ts", args: /sourceType: "criteria_admin"/, why: "admin evaluate-all; road_warrior/frequent_flyer read evidenced trips_completed" },
 ];

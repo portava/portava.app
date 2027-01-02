@@ -88,9 +88,9 @@ function buildMockRecommendations(
       id: 'rec_mock_2',
       title: `Top-rated local cuisine in ${dest}`,
       category: 'food',
-      reason: 'One of the best local dining experiences — a must for food lovers.',
+      reason: 'One of the best local dining experiences, a must for food lovers.',
       locationContext: `${dest} city center`,
-      estimatedTime: '1–2 hours',
+      estimatedTime: '1 to 2 hours',
       priceLevel: '$',
     },
     {
@@ -99,7 +99,7 @@ function buildMockRecommendations(
       category: 'nightlife',
       reason: 'Great bar-hopping area for solo travelers and nightlife fans.',
       locationContext: `${dest} entertainment district`,
-      estimatedTime: '3–4 hours',
+      estimatedTime: '3 to 4 hours',
       priceLevel: '$$',
     },
     {
@@ -117,7 +117,7 @@ function buildMockRecommendations(
       category: 'activity',
       reason: 'Great for culture and photography. Free to explore at your own pace.',
       locationContext: `${dest} historic district`,
-      estimatedTime: '2–3 hours',
+      estimatedTime: '2 to 3 hours',
       priceLevel: 'free',
     },
   ];

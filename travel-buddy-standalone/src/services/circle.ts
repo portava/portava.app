@@ -6,6 +6,8 @@
  * No GPS or precise location is ever sent or received.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { captureMessagingLogin } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi, RequestNotSentError } from './ownedApiRequest.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 export type VisibilityMode = 'status_only' | 'approximate_area' | 'venue_checkin';
@@ -37,7 +39,7 @@ export interface CircleMember {
   username: string;
   displayName: string;
   avatarUrl: string | null;
-  status: string;
+  status: string | null;
   statusLabel: string | null;
   visibilityMode: string;
   freshnessLabel: string;
@@ -52,6 +54,7 @@ export interface CircleMember {
   canViewProfile: boolean;
   safetyActionsAllowed: boolean;
   presenceAbsent: boolean;
+  expiresAt?: string | null;
   /** True when the member holds verified traveler status. */
   verified?: boolean;
 }
@@ -458,21 +461,53 @@ export async function getCompassSuggestions(): Promise<ServiceResult<{ cards: Co
  * and no delivery receipt, so the most the client can truthfully say is that
  * the host alert was sent. It is rate-limited (429) for spam, not for safety.
  */
+/** How long the app waits for the need-help answer before it says the outcome is unknown. The server bounds its own host step at 8 s. */
+export const NEED_HELP_ANSWER_LIMIT_MS = 10_000;
+
+/**
+ * `error` on a failure is what the screen words (components/circle/needHelpCopy.ts):
+ *  - the server's `reason` on a 200 that was not acknowledged;
+ *  - the server's own `error` on a refusal it wrote itself (400, 403, 429, 500 …);
+ *  - `no_answer`: no reply inside the limit, or the request threw. The alert MAY have been stored;
+ *  - `unreadable_answer`: a 502 or 504 from a gateway, or a reply with no readable body or reason.
+ *    Again the alert may have been stored;
+ *  - `not_configured`: the app has no server to ask, so nothing was sent.
+ */
 export async function postNeedHelp(
   contextType: 'trip' | 'event',
   contextId: string,
   note?: string | null,
+  owner = captureMessagingLogin(),
 ): Promise<ServiceResult<{ acknowledged: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
-  try {
-    const res = await authedFetch(`/api/circle/contexts/${contextType}/${contextId}/need-help`, {
-      method: 'POST',
-      body: JSON.stringify(note ? { note } : {}),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && (data as any)?.acknowledged === true) return { ok: true, data: { acknowledged: true } };
-    return { ok: false, error: (data as any)?.error ?? 'unknown', status: res.status };
-  } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'network_error' };
+  type Answer = ServiceResult<{ acknowledged: boolean }>;
+  if (!owner) return {ok:false, error:'sign_in_unchecked'};
+  const end = Date.now() + NEED_HELP_ANSWER_LIMIT_MS;
+  const path = `/api/circle/contexts/${contextType}/${encodeURIComponent(contextId)}/need-help`;
+  const unsent: Answer = {ok:false, error:'sign_in_unchecked'};
+  // Keep one deadline across token lookup, both sends and the response body.
+  // A lost reply may follow a delivered alert and must never trigger a retry.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const remaining = end - Date.now();
+    if (remaining <= 0 || !owner.isCurrent()) return unsent;
+    try {
+      const res = await fetchOwnedApi(path, {
+        owner, timeoutMs:remaining, method:'POST', body:note ? {note} : {},
+      });
+      const data = await res.json().catch(() => null);
+      if (res.status === 503 && data?.error === 'degraded_unavailable' &&
+          data.reason === 'sign_in_unchecked' && data.retryable === true) {
+        if (attempt || end - Date.now() <= 500) return unsent;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        continue;
+      }
+      if (res.ok && data?.acknowledged === true) return { ok:true, data:{acknowledged:true} };
+      if (res.ok) return {ok:false, error:typeof data?.reason === 'string' ? data.reason : 'unreadable_answer', status:res.status};
+      const ours = res.status !== 502 && res.status !== 504 && typeof data?.error === 'string';
+      return {ok:false, error:ours ? data.error : 'unreadable_answer', status:res.status};
+    } catch (error) {
+      return error instanceof RequestNotSentError ? unsent : {ok:false, error:'no_answer'};
+    }
   }
+  return unsent;
 }

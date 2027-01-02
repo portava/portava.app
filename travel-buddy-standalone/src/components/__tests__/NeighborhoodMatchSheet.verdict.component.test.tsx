@@ -46,6 +46,12 @@ jest.mock('../../hooks/useTripSavedPlaces.ts', () => ({
   useTripSavedPlaces: () => ({ places: [], loading: false }),
 }));
 
+let mockPick: (place: unknown) => void = () => { throw new Error('the search is not open'); };
+// NOTE: the search is another component's business; here it hands over one place.
+jest.mock('../selectors/GlobalPlacePicker', () => ({
+  GlobalPlacePicker: ({ visible, onSelect }: { visible: boolean; onSelect: (place: unknown) => void }) => { if (visible) mockPick = onSelect; return null; },
+}));
+
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const TRIP_ID = 'trip-nb-verdict-1';
@@ -81,20 +87,21 @@ describe('LocationCheckSheet — verdict card rendering', () => {
       }),
     );
 
-    // Coordinate inputs must be present
-    expect(view.getByLabelText('Latitude')).toBeTruthy();
-    expect(view.getByLabelText('Longitude')).toBeTruthy();
+    // Without a place nothing is asked.
+    await act(async () => { fireEvent.press(view.getByText('Check location')); });
+    expect(require('../../services/neighborhoods.ts').runLocationCheck).not.toHaveBeenCalled();
 
-    // Commit lat/lng state before pressing — ensures handleCheck's closure
-    // captures the updated values, not the initial empty strings.
-    await act(async () => {
-      fireEvent.changeText(view.getByLabelText('Latitude'), '48.8');
-      fireEvent.changeText(view.getByLabelText('Longitude'), '2.35');
-    });
+    // Nobody types coordinates: the place comes from the search.
+    expect(view.queryByLabelText('Latitude')).toBeNull();
+    await act(async () => { fireEvent.press(view.getByTestId('stay-search-place')); });
+    await act(async () => { mockPick({ displayName: 'Hotel Lab, Paris', name: 'Hotel Lab', lat: 48.8, lng: 2.35 }); });
+    expect(view.getByText('Hotel Lab, Paris')).toBeTruthy();
 
     // Submit — lat/lng now committed; waitFor drains the async runLocationCheck.
     fireEvent.press(view.getByText('Check location'));
     await waitFor(() => expect(view.getByTestId('verdict-label')).toBeTruthy());
+
+    expect(require('../../services/neighborhoods.ts').runLocationCheck).toHaveBeenCalledWith(TRIP_ID, { lat: 48.8, lng: 2.35, name: 'Hotel Lab, Paris' });
 
     // Verdict string
     expect(view.getByText(/Good fit/)).toBeTruthy();

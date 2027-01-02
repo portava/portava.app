@@ -55,7 +55,7 @@ function clientFor(database: Record<string, Row[]>, failedTable?: string, reject
       };
       const query: any = {
         select(fields = "*") { selected = fields.includes("(") ? "*" : fields; return query; },
-        eq(column: string, value: unknown) { filters.push((row) => row[column] === value); return query; },
+        eq(column: string, value: unknown) { filters.push((row) => row[column] === value); return query; }, neq(column: string, value: unknown) { filters.push((row) => row[column] !== value); return query; },
         in(column: string, values: unknown[]) { filters.push((row) => values.includes(row[column])); return query; },
         is(column: string, value: unknown) { filters.push((row) => row[column] === value); return query; },
         limit(value: number) { maximum = value; return query; },
@@ -484,7 +484,7 @@ describe("T264 — readEventCancellation, gate by gate", () => {
         };
         const q: any = {
           select() { return q; },
-          eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return q; },
+          eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return q; }, neq(c: string, v: unknown) { filters.push((r) => r[c] !== v); return q; },
           in(c: string, vs: unknown[]) { filters.push((r) => vs.includes(r[c])); return q; },
           limit() { return q; },
           or(expr: string) {

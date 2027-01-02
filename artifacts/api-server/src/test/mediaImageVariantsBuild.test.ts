@@ -10,9 +10,10 @@ import { encodeImageVariantsIsolated } from "../lib/media/imageVariants/isolated
 const built = new URL("../../dist/", import.meta.url);
 const execute = promisify(execFile);
 before(async () => {
-  await execute(process.execPath, ["build.mjs"], {
+  const { stderr } = await execute(process.execPath, ["build.mjs"], {
     cwd: fileURLToPath(new URL("../../", import.meta.url)), env: { NODE_ENV: "production" }, timeout: 30_000, maxBuffer: 2_000_000,
   });
+  assert.doesNotMatch(stderr, /Cannot find base config file/, "server bundles must resolve their TypeScript configuration");
 });
 
 test("production worker standalone guard runs OFF with no credentials or TypeScript loader", async () => {

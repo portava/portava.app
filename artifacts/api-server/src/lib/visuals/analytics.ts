@@ -38,6 +38,8 @@ export interface VisualEventMetadata {
   /** DB failure_code — never a prompt, URL, or secret. */
   failure_code?: string | null;
   provider?: string | null;
+  /** Accepted events only: false when no cover changed (no picture, or a place without a row). */
+  applied?: boolean;
 }
 
 /**

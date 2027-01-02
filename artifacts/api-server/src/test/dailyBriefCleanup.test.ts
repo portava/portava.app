@@ -10,7 +10,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/dailyBriefCleanup.test.ts
  */
-import { describe, it, before, mock, beforeEach, afterEach } from "node:test";
+import "./helpers/deadDatabase.js"; import { describe, it, before, mock, beforeEach, afterEach } from "node:test";
 import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
 import assert from "node:assert/strict";
 import {
@@ -239,9 +239,9 @@ describe("G — purgeOldBriefs", () => {
 // synchronously before any await, so ticking a fake timer immediately updates
 // the counter with no additional await needed.
 //
-// In the test environment SUPABASE_URL/SERVICE_ROLE_KEY are unset, so every
-// purgeOldBriefs call skips immediately (no network I/O) — the tests are
-// purely about whether the scheduler wires up the timers correctly.
+// helpers/deadDatabase.ts names a dead address of this machine, so no
+// purgeOldBriefs call reaches a database — the tests are purely about whether
+// the scheduler wires up the timers correctly.
 // ══════════════════════════════════════════════════════════════════════════════
 
 describe("G — startDailyBriefCleanup scheduler", () => {

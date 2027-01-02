@@ -13,8 +13,8 @@
  * That fix had only ever been exercised against the injected test client —
  * every moderation table was empty, so the FK itself had never rejected or
  * accepted a real row. This script drives the REAL route over HTTP, against
- * the REAL Supabase database, with a REAL admin JWT, and asserts what the
- * audit row actually contains.
+ * a REAL Supabase stack, with a REAL admin JWT, and asserts what the audit
+ * row actually contains.
  *
  * WHAT IS REAL AND WHAT IS NOT
  * ----------------------------
@@ -30,17 +30,17 @@
  *
  * SAFETY
  * ------
- * Every row this script creates is recorded and deleted in the `finally`
- * block, including on failure. It creates no persistent admin: the temporary
- * admin's auth user and profile are removed with everything else. Run with
- * --keep to leave the fixtures in place for manual inspection.
+ * It runs only against a Supabase stack on this machine: the first import
+ * refuses everything else. Every row it creates is deleted in the `finally`
+ * block, also on failure, and so is the temporary admin. Run with --keep to
+ * leave the fixtures in place for manual inspection.
  *
- * Usage (from artifacts/api-server, with SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY set):
+ * Usage (from artifacts/api-server, with SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and an anon key of a local stack):
  *   node --import tsx/esm src/scripts/verifyModerationFkE2E.ts
  *
- * Exit 0 → every assertion passed. Exit 1 → an assertion failed.
+ * Exit 0 → every assertion passed. Exit 1 → an assertion failed. Exit 2 → refused.
  */
-
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 import type { Server } from "node:http";
 import app from "../app.js";
@@ -57,7 +57,7 @@ if (!SUPABASE_URL || !SERVICE_KEY || !ANON_KEY) {
   );
   process.exit(2);
 }
-if (SUPABASE_URL.includes("127.0.0.1")) {
+if (new URL(SUPABASE_URL).port === "9") {
   console.error("ERROR: SUPABASE_URL points at the test black-hole address.");
   process.exit(2);
 }
@@ -178,7 +178,7 @@ async function main() {
   // ── Boot the real app ───────────────────────────────────────────────────────
   //
   // app.ts only, not index.ts: index.ts additionally starts the stamp worker
-  // and FX refresh loops, which must not run against production from here.
+  // and FX refresh loops, which are no part of this check.
   const port: number = await new Promise((resolve, reject) => {
     server = app.listen(0, "127.0.0.1", () => {
       const a = server!.address();

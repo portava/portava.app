@@ -70,7 +70,7 @@ jest.mock('../ui/KeyboardSafeView.tsx', () => ({
 // wrapped in the module-level mockClearAll jest.fn so tests can assert it was
 // called.  onPickResult() injects a fake MediaItem so the tray becomes visible.
 jest.mock('../../hooks/useMediaComposer.ts', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     useMediaComposer: jest.fn(() => {
       const [items, setItems] = React.useState<any[]>([]);

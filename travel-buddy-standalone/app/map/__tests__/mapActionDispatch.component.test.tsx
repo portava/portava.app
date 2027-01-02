@@ -21,16 +21,20 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * being called with the bare event id.
  *
  * `save` and `share` reuse the flows `MapEntityActionRow` already owns
- * (TripWishlistPicker, and the same canonicalUrl-built message) rather than a
+ * (TripWishlistPicker, and the same text and address, mapPinShare) rather than a
  * third copy, so the assertions here are about the same shapes that file
  * produces.
  */
 import React from 'react';
-import { render, screen, act, waitFor } from '@testing-library/react-native';
-import { Share, Alert } from 'react-native';
+import { render, screen, act, waitFor, fireEvent } from '@testing-library/react-native';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { Share, Alert, StyleSheet } from 'react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { point, MAP_ACTIONS, type MapObject } from '../../../src/types/mapObjects.ts';
 import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
+import { buildCompassMapMode } from '../../../src/features/map/compass/compassMapModel.ts';
+import { tripToMapObjects } from '../../../src/features/trips/map/tripMapModel.ts';
+import { SHAREABLE_PINS, serverAvailable, serverPages } from '../../../src/__fixtures__/shareablePins.ts';
 
 const EVENT: MapObject = {
   id: 'event:e1',
@@ -106,6 +110,12 @@ const GEM: MapObject = {
 
 const mockObjects = [EVENT, ZONE];
 const mockEntities = mapObjectsToEntities(mockObjects);
+let mockArea: string | undefined;
+const mockProtect = jest.fn(async (_category: string, _point: { lat: number; lng: number }) => {});
+jest.mock('../../../src/services/mapPrivacy.ts', () => ({
+  ...jest.requireActual('../../../src/services/mapPrivacy.ts'),
+  saveProtectedPlace: (category: string, point: { lat: number; lng: number }) => mockProtect(category, point),
+}));
 let mockUserId: string | null = 'map-viewer';
 
 jest.mock('../../../src/context/SessionContext', () => ({
@@ -124,9 +134,9 @@ jest.mock('../../../src/services/auth', () => ({
 jest.mock('expo-router', () => {
   const React = require('react');
   return {
-    router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn(), dismiss: jest.fn() },
+    router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn(), dismiss: jest.fn(), canGoBack: () => true },
     useRouter:            () => ({ push: jest.fn(), back: jest.fn() }),
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => ({ protectArea: mockArea }),
     usePathname:          () => '/',
     useSegments:          () => [],
     useFocusEffect: (cb: () => (() => void) | void) => {
@@ -240,21 +250,26 @@ jest.mock('../../../src/components/map/MapContributionSheet', () => {
 // this file had no flags mock at all.
 // NOTE: intentionally exhaustive — the real provider fetches
 // /api/feature-flags over the network at mount.
+let mockBarOn = false; // the Compass bar of the map
 jest.mock('../../../src/context/FeatureFlagsContext', () => ({
   useFeatureFlags: () => ({
     isEnabled: (flag: string) =>
-      flag === 'map_contributions_enabled' || flag === 'intel_capture_quick_signal',
+      (mockBarOn && flag === 'map_search_enabled') || flag === 'map_contributions_enabled' || flag === 'intel_capture_quick_signal',
     isLivePlacesEnabled: () => false,
     loading: false,
   }),
   FeatureFlagsProvider: ({ children }: { children: unknown }) => children,
 }));
 
+let mockNowhere = false; // no city and no position
+let mockPlace: { city: string } | null = null;
+let mockDenied = false; const mockAsk = jest.fn(async () => {});
+let mockMapError: string | null = null; const mockRefresh = jest.fn();
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/context/LocationContext', () => ({
-  useLocationContext: () => ({
+  useLocationContext: () => mockNowhere ? { locationState: { coords: null, place: null, permissionStatus: mockDenied ? 'denied' : 'undetermined', source: null }, resolvedLocation: { place: null, coords: null, source: null, freshness: null }, requireLocation: jest.fn(), requestLocation: mockAsk, refreshLocation: jest.fn(async () => {}) } : ({
     locationState: { coords: { lat: 14.6, lng: 120.98 }, place: null, permissionStatus: 'granted' },
-    resolvedLocation: { place: null, coords: { lat: 14.6, lng: 120.98 }, source: 'home', freshness: 'live' },
+    resolvedLocation: { place: mockPlace, coords: { lat: 14.6, lng: 120.98 }, source: 'home', freshness: 'live' },
     requireLocation: jest.fn(),
   }),
 }));
@@ -270,9 +285,9 @@ jest.mock('../../../src/components/map/LayersSheet', () => ({
   loadLayerPreferences: jest.fn().mockResolvedValue({}),
 }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/map/MapTopControls', () => ({ MapTopControls: () => null }));
+jest.mock('../../../src/components/map/MapTopControls', () => { const holder: { shown?: object } = {}; return { __holder: holder, MapTopControls: (props: object) => { holder.shown = props; return null; } }; });
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/map/AskCompassBar', () => ({ AskCompassBar: () => null }));
+jest.mock('../../../src/components/map/AskCompassBar', () => { const holder: { askNow?: number } = {}; return { __holder: holder, AskCompassBar: (p: { askNow?: number }) => { holder.askNow = p.askNow; return null; } }; });
 // NOTE: intentional stub — the rail is the dispatch surface under test.
 jest.mock('../../../src/components/map/LivePlaceSheet', () => ({ LivePlaceSheet: () => null }));
 // NOTE: intentional stub — passport mode is not exercised here.
@@ -312,23 +327,35 @@ jest.mock('../../../src/components/map/MapBottomActions', () => {
 
 // DiscoveryMapView — exposes onSelectEntity so a marker tap can establish the
 // selection the rail acts on.
+type MapCallbacks = {
+  onSelectEntity?: (e: unknown) => void;
+  onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }) => void;
+  onCameraUnsettled?: () => void; allowWorldView?: boolean; externalCameraRef?: { current: unknown };
+};
 jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
   const React = require('react');
   const { View } = require('react-native');
-  const holder: { onSelectEntity?: (e: unknown) => void } = {};
+  const holder: MapCallbacks = {};
   return {
     __holder: holder,
-    DiscoveryMapView: (props: { onSelectEntity?: (e: unknown) => void }) => {
+    DiscoveryMapView: (props: MapCallbacks) => {
       holder.onSelectEntity = props.onSelectEntity;
+      holder.onCameraChange = props.onCameraChange;
+      holder.onCameraUnsettled = props.onCameraUnsettled; holder.allowWorldView = props.allowWorldView; holder.externalCameraRef = props.externalCameraRef;
       return <View testID="map-view" />;
     },
   };
 });
 
+// NOTE: intentional stub — the picker asks its providers; the page only opens it and is told the choice.
+jest.mock('../../../src/components/map/MapCityPicker', () => {
+  const holder = {};
+  return { __holder: holder, MapCityPicker: (props: object) => { Object.assign(holder, props); return null; } };
+});
 jest.mock('../../../src/components/map/MapCarousel', () => {
   const React = require('react');
   const { View } = require('react-native');
-  const MapCarousel = React.forwardRef((_p: unknown, ref: React.Ref<unknown>) => {
+  const MapCarousel = React.forwardRef((p: { style?: unknown }, ref: React.Ref<unknown>) => { (MapCarousel as unknown as { shown: unknown }).shown = p;
     React.useImperativeHandle(ref, () => ({ scrollToIndex: jest.fn() }));
     return <View testID="map-carousel" />;
   });
@@ -341,7 +368,7 @@ jest.mock('../../../src/components/map/MapCarousel', () => {
 jest.mock('../../../src/hooks/useMapEntities', () => ({
   useMapEntities: () => ({
     entities: mockEntities, objects: mockObjects, liveEnrichment: null,
-    loading: false, error: null, refresh: () => {}, source: 'gateway',
+    loading: false, error: mockMapError, refresh: mockRefresh, source: 'gateway',
   }),
 }));
 
@@ -389,6 +416,14 @@ function emitted(name: string): Record<string, unknown>[] {
     .map((c: unknown[]) => c[1] as Record<string, unknown>);
 }
 
+/** The text and the address handed to the phone's share sheet. */
+function sent(): { text: string; address: string } {
+  const { message, url } = shareSpy.mock.calls[0][0] as { message: string; url?: string };
+  const lines = message.split('\n');
+  const address = url ?? lines.pop()!;
+  return { text: lines.join('\n'), address };
+}
+
 /** Tap a marker so the rail has a subject, then hand back its onAction. */
 async function selectAndGetAction(entityId: string) {
   await render(<FullScreenMapScreen />);
@@ -427,6 +462,32 @@ afterEach(() => {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
+describe('§25 rail — ask Compass', () => {
+  afterEach(() => { mockBarOn = false; });
+  it('opens the page of Compass while the bar of the map is switched off', async () => {
+    const onAction = await selectAndGetAction('event:e1');
+    push().mockClear();
+    await act(async () => { onAction('ask_compass', EVENT); });
+    expect(push().mock.calls).toEqual([['/(tabs)/ai']]);
+  });
+  it('opens the question field: a change of mode alone showed nothing', async () => {
+    mockBarOn = true;
+    const askNow = () => (jest.requireMock('../../../src/components/map/AskCompassBar') as { __holder: { askNow?: number } }).__holder.askNow ?? 0;
+    const onAction = await selectAndGetAction('event:e1');
+    const before = askNow();
+    await act(async () => { onAction('ask_compass', EVENT); });
+    expect(askNow()).toBe(before + 1);
+    expect(push()).not.toHaveBeenCalledWith('/(tabs)/ai');
+  });
+  it.each([false, true])('asks about the gem that was chosen; the bar of the map (switched on: %s) only finds pins', async (bar) => {
+    mockBarOn = bar;
+    const onAction = await selectAndGetAction('event:e1');
+    push().mockClear();
+    await act(async () => { onAction('ask_compass', { ...GEM, title: 'Lab Secret Spring', payload: { city: 'Da Nang' } }); });
+    expect(push().mock.calls).toEqual([[{ pathname: '/(tabs)/ai', params: { prefillMessage: 'What can you tell me about Lab Secret Spring in Da Nang, and is it a good fit for me?' } }]]);
+  });
+});
+
 describe('FullScreenMapScreen — §25 save', () => {
   it('opens the wishlist picker with the object as its subject', async () => {
     // Pre-fix: `save` hit `default: return` and the button did nothing at all.
@@ -442,6 +503,49 @@ describe('FullScreenMapScreen — §25 save', () => {
     expect(payload.name).toBe('Rooftop set');
     expect(payload.lat).toBeCloseTo(14.5);
     expect(payload.lng).toBeCloseTo(120.9);
+  });
+
+  it('files a Compass place under the id every other card uses for it', async () => {
+    // A pick carries no Discovery id. Under its bare uuid the trip list held the
+    // same place twice. A pick whose id is no community place keeps its bare id.
+    const uuid = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const event = 'eeeeeeee-0000-4000-8000-000000000002';
+    const at = { lat: 14.5, lng: 120.9 };
+    const { objects } = buildCompassMapMode([
+      { id: uuid, title: 'Noodles', kind: 'place', ...at },
+      { id: 'editorial-1', title: 'Market', kind: 'place', ...at },
+      { id: event, title: 'Night show', kind: 'event', ...at },
+    ]);
+    const onAction = await selectAndGetAction('event:e1');
+    const savedAs: Record<string, string> = {};
+    for (const pick of objects) {
+      await act(async () => { onAction('save', pick); });
+      const payload = JSON.parse(screen.getByTestId('wishlist-payload').props.children as string);
+      savedAs[payload.name] = payload.id;
+    }
+    expect(savedAs).toEqual({ Noodles: `db/${uuid}`, Market: 'editorial-1', 'Night show': event });
+  });
+
+  it('keeps the id a saved idea has on the trip map, which may be an event or a gem', async () => {
+    // The trip map draws every saved idea and Compass alternative as a place. An
+    // event filed as `db/<its id>` would name a community place that does not exist.
+    const event = 'eeeeeeee-0000-4000-8000-000000000002';
+    const place = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const at = { lat: 14.5, lng: 120.9 };
+    const ideas = tripToMapObjects({
+      tripId: 't1',
+      savedIdeas: [{ id: event, title: 'Night show', ...at }, { id: `db/${place}`, title: 'Noodles', ...at }],
+      compassAlternatives: [{ id: event, title: 'Late show', ...at }],
+    });
+    expect(ideas.map((o) => o.kind)).toEqual(['place', 'place', 'place']);
+    const onAction = await selectAndGetAction('event:e1');
+    const savedAs: Record<string, string> = {};
+    for (const idea of ideas) {
+      await act(async () => { onAction('save', idea); });
+      const payload = JSON.parse(screen.getByTestId('wishlist-payload').props.children as string);
+      savedAs[payload.name] = payload.id;
+    }
+    expect(savedAs).toEqual({ 'Night show': event, Noodles: `db/${place}`, 'Late show': event });
   });
 
   it('withholds coordinates for an approximate object', async () => {
@@ -474,12 +578,23 @@ describe('FullScreenMapScreen — §25 share', () => {
     await act(async () => { onAction('share', EVENT); });
 
     await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
-    const message = (shareSpy.mock.calls[0][0] as { message: string }).message;
-    expect(message).toContain('Rooftop set');
-    // The link is built from the object's own detail route through
-    // canonicalUrl — the same origin helper MapEntityActionRow uses.
-    expect(message).toContain('/event/e1');
-    expect(message).not.toContain('undefined');
+    const { text, address } = sent();
+    expect(text).toBe('Check out Rooftop set on Rumazi!');
+    expect(address).toMatch(/^https:\/\/[^/]+\/event\/e1$/);
+  });
+
+  // The card's half of these cases is in src/components/map/__tests__/mapPinShare.component.test.tsx.
+  (serverAvailable ? it : it.skip).each(SHAREABLE_PINS)('sends an address the server has a page for: %s', async (_name, pin, id) => {
+    const onAction = await selectAndGetAction('event:e1');
+
+    await act(async () => { onAction('share', pin); });
+
+    await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
+    const { text, address } = sent();
+    const [, page, ...rest] = new URL(address).pathname.split('/');
+    expect(serverPages()).toContain(page);
+    expect(rest).toEqual([id]);
+    expect(text).toBe(`Check out ${pin.title} on Rumazi!${pin.kind === 'meeting_point' ? '\nOnly people on this trip can open it.' : ''}`);
   });
 });
 
@@ -611,6 +726,14 @@ describe('FullScreenMapScreen — §25 message', () => {
 
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     expect(alertSpy.mock.calls[0][0]).toContain('Could not open conversation');
+    expect(push()).not.toHaveBeenCalled();
+  });
+
+  it('explains a chat that could not be opened in the words of the app, not of the server', async () => {
+    openThread().mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+    const onAction = await selectAndGetAction('event:e1');
+    await act(async () => { onAction('message', CREW); });
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Could not open conversation', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.'));
     expect(push()).not.toHaveBeenCalled();
   });
 
@@ -769,5 +892,201 @@ describe('FullScreenMapScreen — §25 create_checkpoint', () => {
 
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     expect(alertSpy.mock.calls[0][0]).toBe('No group map active');
+  });
+});
+
+describe('Protected places on the map', () => {
+  const center = { lat: 41.52, lng: -71.54 };
+  const map = () => jest.requireMock('../../../src/components/discovery/DiscoveryMapView').__holder as MapCallbacks;
+  const back = jest.requireMock('expo-router').router.back as jest.Mock;
+  const settle = async (point = center) => {
+    await act(async () => { map().onCameraChange!({ zoom: 14, center: point }); });
+  };
+  const confirm = async () => {
+    await fireEvent.press(screen.getByRole('button', { name: 'Protect this area' }));
+    const buttons = alertSpy.mock.calls.filter(([title]) => title === 'Protect this area?').pop()?.[2];
+    const save = buttons?.find((b: { text: string }) => b.text === 'Protect')?.onPress;
+    expect(save).toBeDefined();
+    return save as () => void;
+  };
+  beforeEach(() => {
+    mockArea = 'home';
+    setDiscoveryViewerFromSession(mockUserId);
+    mockProtect.mockReset().mockResolvedValue(undefined);
+    back.mockClear();
+  });
+  afterEach(async () => {
+    mockArea = undefined; mockNowhere = false;
+    await act(async () => { setDiscoveryViewerFromSession(null); });
+  });
+
+  it.each(['home','work','school'])('opens %s without a pin and saves only after confirmation', async category => {
+    mockArea = category;
+    await render(<FullScreenMapScreen />);
+    expect(screen.getByText('Protect your ' + category + ' area')).toBeTruthy();
+    expect(screen.getByLabelText('Protect this area')).toBeDisabled();
+    await settle();
+    const save = await confirm();
+    expect(mockProtect).not.toHaveBeenCalled();
+    await act(async () => { save(); save(); });
+    expect(mockProtect).toHaveBeenCalledTimes(1);
+    expect(mockProtect).toHaveBeenCalledWith(category, center);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+  it('protects the settled center, not an event that is tapped; and that brings no buttons of its own over the dot', async () => {
+    await render(<FullScreenMapScreen />);
+    await act(async () => { map().onSelectEntity!(mockEntities.find(e => e.id === 'event:e1')); });
+    expect(screen.queryByTestId('map-bottom-actions')).toBeNull();
+    await settle();
+    const save = await confirm();
+    await act(async () => { save(); });
+    expect(mockProtect).toHaveBeenCalledWith('home', center);
+  });
+  it('invalidates a confirmation on movement and rejects unusable coordinates', async () => {
+    await render(<FullScreenMapScreen />);
+    await settle();
+    const save = await confirm();
+    await act(async () => { map().onCameraUnsettled!(); });
+    expect(screen.getByLabelText('Protect this area')).toBeDisabled();
+    for (const point of [{ lat: NaN, lng: 5 }, { lat: 0, lng: 181 }, { lat: -91, lng: 0 }]) {
+      await settle(point);
+      expect(screen.getByLabelText('Protect this area')).toBeDisabled();
+    }
+    await settle({ lat: 0, lng: 0 });
+    await act(async () => { save(); });
+    expect(mockProtect).not.toHaveBeenCalled();
+    const fresh = await confirm();
+    await act(async () => { fresh(); });
+    expect(mockProtect).toHaveBeenCalledWith('home', { lat: 0, lng: 0 });
+  });
+  it('invalidates an old alert on account change, even when the viewer returns', async () => {
+    await render(<FullScreenMapScreen />);
+    await settle();
+    const save = await confirm();
+    await act(async () => {
+      setDiscoveryViewerFromSession('someone-else');
+      setDiscoveryViewerFromSession(mockUserId);
+      save();
+    });
+    expect(mockProtect).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+  });
+  it('does not submit the previous category after a route change or unmount', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    await settle();
+    const old = await confirm();
+    mockArea = 'work';
+    await view.rerender(<FullScreenMapScreen />);
+    await act(async () => { old(); });
+    const current = await confirm();
+    await view.unmount();
+    await act(async () => { current(); });
+    expect(mockProtect).not.toHaveBeenCalled();
+  });
+  it('offers a fresh confirmation after failure and ignores a late success for another viewer', async () => {
+    mockProtect.mockRejectedValueOnce(new Error('offline'));
+    await render(<FullScreenMapScreen />);
+    await settle();
+    const first = await confirm();
+    await act(async () => { first(); });
+    expect(alertSpy.mock.calls.some(([title]) => title === 'Protection not confirmed')).toBe(true);
+    expect(back).not.toHaveBeenCalled();
+    const retry = await confirm();
+    await act(async () => { retry(); setDiscoveryViewerFromSession('someone-else'); });
+    expect(mockProtect).toHaveBeenCalledTimes(2);
+    expect(back).not.toHaveBeenCalled();
+  });
+  const card = () => StyleSheet.flatten((jest.requireMock('../../../src/components/map/MapCarousel').MapCarousel.shown as { style: object }).style) as { opacity?: number; pointerEvents?: string };
+  it('takes the card of nearby places away while an area is chosen, so that nothing lies under the panel', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    expect(card()).toMatchObject({ opacity: 0, pointerEvents: 'none' });
+    mockArea = undefined;
+    await view.rerender(<FullScreenMapScreen />);
+    expect(card().opacity).toBeUndefined();
+  });
+  it('gives somebody without a location the whole world to choose from, and says what to do', async () => {
+    mockNowhere = true;
+    await render(<FullScreenMapScreen />);
+    expect(map().allowWorldView).toBe(true);
+    await act(async () => { map().onCameraUnsettled!(); }); // the map itself moves while it opens
+    expect(screen.getByText('Move the map first')).toBeTruthy();
+    await settle();
+    expect(screen.queryByText('Move the map first')).toBeNull();
+  });
+  it('does not protect a point of a whole country: the person has to come closer first', async () => {
+    await render(<FullScreenMapScreen />);
+    await act(async () => { map().onCameraChange!({ zoom: 9.9, center }); });
+    expect(screen.getByText('Zoom in closer')).toBeTruthy();
+    expect(screen.getByLabelText('Protect this area')).toBeDisabled();
+    expect(screen.getByLabelText('Protect this area').props.accessibilityHint).toBe('Zoom in closer');
+    await act(async () => { map().onCameraChange!({ zoom: 10, center }); });
+    expect(screen.queryByText('Zoom in closer')).toBeNull();
+    expect(screen.getByLabelText('Protect this area')).not.toBeDisabled();
+  });
+  it('leaves normal map actions alone for unknown categories', async () => {
+    mockArea = 'other';
+    await render(<FullScreenMapScreen />);
+    await settle();
+    expect(screen.queryByLabelText('Protect this area')).toBeNull();
+    expect(map().onCameraUnsettled).toBeUndefined();
+  });
+});
+
+describe('a traveler without a place, who has not refused their location', () => {
+  type Card = { onChooseCity?: () => void; onMapRetry?: () => void };
+  const map = () => jest.requireMock('../../../src/components/discovery/DiscoveryMapView').__holder as MapCallbacks;
+  const card = () => jest.requireMock('../../../src/components/map/MapCarousel').MapCarousel.shown as Card;
+  afterEach(() => { mockNowhere = false; mockMapError = null; mockPlace = null; mockDenied = false; mockAsk.mockClear(); });
+  it('gets the world map, because a city that is chosen needs a map to show it, and the card asks for a city', async () => {
+    mockNowhere = true;
+    await render(<FullScreenMapScreen />);
+    expect(map().allowWorldView).toBe(true);
+    expect(card().onChooseCity).toBeDefined();
+    await act(async () => { map().onCameraChange!({ zoom: 11, center: { lat: 13.75, lng: 100.5 } }); });
+    expect(card().onChooseCity).toBeUndefined(); // now it says what it found there
+  });
+  it('goes to the city that is chosen, and says its name; the map search has no position for a city', async () => {
+    mockNowhere = true;
+    await render(<FullScreenMapScreen />);
+    const easeTo = jest.fn();
+    map().externalCameraRef!.current = { easeTo };
+    const picker = jest.requireMock('../../../src/components/map/MapCityPicker').__holder as { visible: boolean; onPick: (place: object, view: object | null) => void; onClose: () => void };
+    expect(picker.visible).toBe(false);
+    await fireEvent.press(screen.getByLabelText('Choose a city or area'));
+    expect(picker.visible).toBe(true);
+    await act(async () => { picker.onClose(); picker.onPick({ type: 'city', name: 'Bangkok', city: 'Bangkok', displayName: 'Bangkok, Thailand' }, { center: [100.5, 13.75], zoom: 11, duration: 700 }); });
+    expect(picker.visible).toBe(false);
+    expect(easeTo).toHaveBeenCalledWith({ center: [100.5, 13.75], zoom: 11, duration: 700 });
+    expect(screen.getByLabelText('Current area: Bangkok. Change city or area')).toBeTruthy();
+  });
+  it('hears from the card, too, that the map was not read, and can ask again there', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    expect(card().onMapRetry).toBeUndefined();
+    mockMapError = 'unreadable';
+    await view.rerender(<FullScreenMapScreen />);
+    mockRefresh.mockClear();
+    await act(async () => { card().onMapRetry!(); });
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+  it('can still ask where they are after browsing without it, and shows the way to Settings when the phone refuses', async () => {
+    mockNowhere = true;
+    mockDenied = true;
+    await render(<FullScreenMapScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Browse without location' }));
+    expect(screen.queryByRole('header', { name: 'Explore the map' })).toBeNull();
+    const controls = jest.requireMock('../../../src/components/map/MapTopControls').__holder.shown as { onFindMe: () => void };
+    await act(async () => { controls.onFindMe(); });
+    expect(mockAsk).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Open location settings' })).toBeTruthy();
+  });
+  it('reads the name of the city the map opened on, when that is known', async () => {
+    mockPlace = { city: 'Manila' };
+    await render(<FullScreenMapScreen />);
+    expect(screen.getByLabelText('Current area: Manila. Change city or area')).toBeTruthy();
+  });
+  it('gets nothing of this with a place', async () => {
+    await render(<FullScreenMapScreen />);
+    expect(map().allowWorldView).toBe(false);
+    expect(card().onChooseCity).toBeUndefined();
   });
 });

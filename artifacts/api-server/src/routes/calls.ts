@@ -10,7 +10,8 @@
  * Registered at canonical paths (alias-path registrations are dead in
  * production).
  */
-import { Router, type IRouter } from "express";
+import { randomUUID } from "node:crypto";
+import { Router, type IRouter, type Response } from "express";
 import { z } from "zod";
 import { requireUser } from "../lib/http";
 import { checkRateLimit } from "../lib/rateLimit";
@@ -25,7 +26,7 @@ import {
 } from "../lib/calls/livekitService";
 import { CALL_CONFIG, type CallDenyReason } from "../lib/calls/callTypes";
 import { makeCallGateway, getFullCallPreferences, isRabBookingCallEligible } from "../lib/calls/callGatewayAdapter";
-import { GroupRoomConflictError, makeCallStore, type CallStoreEx, type StoredCallSession } from "../lib/calls/callStoreAdapter";
+import { GroupRoomConflictError, isGroupFunctionUnavailable, makeCallStore, type CallStoreEx, type StoredCallSession } from "../lib/calls/callStoreAdapter";
 
 // ── Group-start serialization (per-process layer of the one-room guard) ─────
 // Chains concurrent group starts for the same context so lookup+create runs
@@ -48,8 +49,8 @@ import {
   announceEventRoomStarted, callerIdentity, emitCallAnalytics,
   publishCallEvent, sendIncomingCallPush, sessionDto,
 } from "../lib/calls/callSignaling";
-import type { ParticipantRole } from "../lib/calls/callTypes";
-import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
+import type { ParticipantRole, CallParticipant } from "../lib/calls/callTypes";
+import { nameVisibilitySet, presentedName } from "../lib/publicIdentity"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -59,7 +60,7 @@ const router: IRouter = Router();
 /** Room admin surface used by moderation (superset of the reconciler port). */
 export interface RoomModerationPort extends RoomAdminPort {
   removeParticipant?(roomName: string, userId: string): Promise<void>;
-  muteParticipantAudio?(roomName: string, userId: string): Promise<void>;
+  muteParticipantAudio?(roomName: string, userId: string): Promise<void>; revokeParticipantPublish?(roomName: string, userId: string): Promise<void>;
 }
 
 export interface CallRouteDeps {
@@ -69,6 +70,7 @@ export interface CallRouteDeps {
   mintToken: (opts: {
     roomName: string; userId: string; displayName?: string | null; allowVideo: boolean;
     canPublishAudio?: boolean;
+    joinId?: string;
   }) => Promise<string>;
   livekitUrl: () => string;
 }
@@ -132,13 +134,13 @@ async function resolveDirectContextId(
 
 async function grantFor(
   d: CallRouteDeps, session: StoredCallSession, userId: string, allowVideo: boolean,
-  role?: ParticipantRole,
+  role?: ParticipantRole, joinId?: string,
 ): Promise<{ session: Record<string, unknown>; livekitUrl: string; token: string }> {
   // Listener subscribe-only is enforced AT THE TOKEN GRANT (spec Phase 5) —
   // a hacked client with a listener token cannot publish audio.
   const canPublishAudio = role ? role !== "listener" : true;
   const token = await d.mintToken({
-    roomName: session.roomName, userId, allowVideo, canPublishAudio,
+    roomName: session.roomName, userId, allowVideo, canPublishAudio, joinId,
   });
   return {
     session: sessionDto(session) as any, livekitUrl: d.livekitUrl(), token,
@@ -146,21 +148,36 @@ async function grantFor(
   };
 }
 
-/**
- * Role a user takes when entering an event voice room: event host → host,
- * co-host/moderator → cohost, everyone else joins as a subscribe-only
- * listener until promoted. An existing participant row keeps its role
- * (promotions survive rejoin; so do demotions).
- */
-async function eventRoomRole(
-  gw: CallContextGateway, store: CallStoreEx, session: StoredCallSession, userId: string,
-): Promise<ParticipantRole> {
-  const existing = (await store.getParticipants(session.id)).find((p) => p.userId === userId);
-  if (existing && existing.role !== "participant") return existing.role;
-  const staff = await gw.eventStaffRole(session.contextId, userId);
-  if (staff === "host") return "host";
-  if (staff === "cohost") return "cohost";
-  return "listener";
+/** Share one admission path for creation, concurrent start and explicit join.
+ * Sign only after authorization. Never hand out the result until the live room
+ * and the exact prior membership still agree under the database lock. */
+async function sendGroupGrant(
+  res: Response, d: CallRouteDeps, gw: CallContextGateway, store: CallStoreEx,
+  session: StoredCallSession, userId: string, observed: CallParticipant | undefined, versioned: boolean, created = false,
+) {
+  if (session.status !== "active" || session.endedAt) return sendDeny(res, "room_terminated");
+  if (observed?.status === "removed") return sendDeny(res, "removed_from_room");
+  const prior = observed && { ...observed };
+  const event = session.contextType === "event";
+  // Promotions survive re-entry. Staff privileges always require current staff membership.
+  const staff = event ? await gw.eventStaffRole(session.contextId, userId) : null;
+  const role: ParticipantRole = event
+    ? staff ?? (prior?.role === "speaker" ? "speaker" : "listener")
+    : prior?.role === "host" ? "host" : "participant";
+  if (event && created && !staff) return sendDeny(res, "not_event_host");
+  const joinId = randomUUID();
+  const grant = await grantFor(d, session, userId, false, event ? role : undefined, joinId);
+  const current = await canUserJoinCall(gw, {
+    userId, callId: session.id, contextType: session.contextType, contextId: session.contextId,
+    threadId: session.threadId, nowMs: Date.now(),
+  });
+  if (!current.allowed) return sendDeny(res, current.reason);
+  if (staff && await gw.eventStaffRole(session.contextId, userId) !== staff)
+    return sendDeny(res, "not_event_host");
+  const saved = await store.admitGroup(session.id, userId, joinId, role, prior, versioned);
+  if (saved === "changed") return res.status(409).json({error: "room_changed"});
+  if (saved !== "joined") return sendDeny(res, saved);
+  return res.status(created ? 201 : 200).json({ ...grant, joinId });
 }
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
@@ -216,17 +233,38 @@ router.put("/calls/preferences", async (req, res) => {
 
 // ── Active call (before /:callId) ────────────────────────────────────────────
 
+/** A past participant row alone does not authorize current room information. */
+async function liveReadDenial(
+  gw: CallContextGateway, session: StoredCallSession, userId: string,
+  participants: Awaited<ReturnType<CallStoreEx["getParticipants"]>>,
+): Promise<CallDenyReason | null> {
+  const me = participants.find(p => p.userId === userId);
+  const direct = session.contextType === "telegraph_dm" || session.contextType === "rent_a_buddy";
+  if (!me || (me.status !== "joined" && !(direct && ["invited", "ringing"].includes(me.status))))
+    return "not_a_participant";
+  const otherPartyId = direct ? participants.find(p => p.userId !== userId)?.userId ?? null : null;
+  if (direct && !otherPartyId) return "context_not_found";
+  const verdict = await canUserJoinCall(gw, {
+    userId, callId: session.id, contextType: session.contextType, contextId: session.contextId,
+    threadId: session.threadId, otherPartyId, nowMs: Date.now(),
+  });
+  return verdict.allowed ? null : verdict.reason;
+}
+
 router.get("/calls/active", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
-  const store = deps().makeStore(auth.client);
+  const d = deps();
+  const store = d.makeStore(auth.client);
   const session = await store.findActiveSessionForUser(auth.user.id);
-  if (!session) return res.json({ session: null });
+  const denied = session && await liveReadDenial(d.makeGateway(auth.client), session, auth.user.id, await store.getParticipants(session.id));
+  if (denied === "degraded_unavailable") return sendDeny(res, denied); if (!session || denied) return res.json({ session: null }); // "no call" only when that is known
   // A restored ring must look like the live call.incoming event: include the
-  // caller's privacy-safe identity when the viewer is not the caller.
-  const caller = session.startedBy !== auth.user.id
-    ? await callerIdentity(auth.client, session.startedBy)
-    : null;
+  // caller's privacy-safe identity when the viewer is not the caller. A room of a trip or an event stays open across a block; its starter is then not named.
+  const caller = session.startedBy === auth.user.id ? null : (await identityWithheldAcrossBlocks(auth.client, auth.user.id, [session.startedBy])).withhold(session.startedBy)
+    ? { id: session.startedBy, name: null, avatarUrl: null, handle: null }
+    : await callerIdentity(auth.client, session.startedBy);
   return res.json({ session: sessionDto(session), ...(caller ? { caller } : {}) });
 });
 
@@ -276,18 +314,8 @@ router.post("/calls", async (req, res) => {
           contextId: existing.contextId, threadId: existing.threadId, nowMs,
         });
         if (!joinVerdict.allowed) return sendDeny(res, joinVerdict.reason);
-        const isEvent = existing.contextType === "event";
-        const role = isEvent
-          ? await eventRoomRole(gw, store, existing, userId)
-          : "participant";
-        const already = (await store.getParticipants(existing.id)).some((p) => p.userId === userId);
-        if (already) {
-          await store.markParticipantJoined(existing.id, userId, new Date(nowMs).toISOString());
-        } else {
-          await store.upsertParticipant(existing.id, userId, role, "joined");
-        }
-        const grant = await grantFor(d, existing, userId, false, isEvent ? role : undefined);
-        return res.status(200).json(grant);
+        const me = await store.getParticipant(existing.id, userId);
+        return sendGroupGrant(res, d, gw, store, existing, userId, me ?? undefined, req.body?.joinVersion === 1);
       };
 
       const preExisting = await store.findOpenGroupSession(input.contextType, input.contextId);
@@ -336,7 +364,10 @@ router.post("/calls", async (req, res) => {
         session.status = live.status;
         session.connectedAt = live.patch.connectedAt ?? nowIso;
       }
-      await store.markParticipantJoined(session.id, userId, nowIso);
+      let admitted = false, noAdmission = false; try { const starter = await store.getParticipant(session.id, userId);
+      if (!starter) return sendDeny(res, "degraded_unavailable");
+      await sendGroupGrant(res, d, gw, store, session, userId, starter, req.body?.joinVersion === 1, true); admitted = res.statusCode === 201;
+      } catch (err) { noAdmission = isGroupFunctionUnavailable(err, "admit_group_call"); throw err; } finally { if (!admitted) await endUnadmittedRoom(store, session, userId, noAdmission); } if (!admitted) return;
       emitCallAnalytics("started", session);
       if (input.contextType === "trip_crew") {
         // Fire-and-forget: system message + single restrained notification.
@@ -349,10 +380,7 @@ router.post("/calls", async (req, res) => {
           logger.warn({ err }, "event-room start announce failed (non-critical)");
         });
       }
-      const grant = await grantFor(
-        d, session, userId, false, input.contextType === "event" ? "host" : undefined,
-      );
-      return res.status(201).json(grant);
+      return;
     }
 
     // Direct call
@@ -400,7 +428,7 @@ router.post("/calls", async (req, res) => {
     const grant = await grantFor(d, session, userId, input.callType === "video");
     return res.status(201).json(grant);
   } catch (err) {
-    logger.error({ err }, "POST /api/calls failed");
+    logger.error({ err }, "POST /api/calls failed"); if ((err as { code?: unknown } | null)?.code === "degraded_unavailable") return sendDeny(res, "degraded_unavailable");
     return res.status(500).json({ error: "internal_error", reason: "internal_error" });
   }
 });
@@ -431,6 +459,8 @@ router.post("/calls/:callId/accept", async (req, res) => {
   const loaded = await loadSessionForUser(store, req.params.callId, auth.user.id);
   if (!loaded) return sendDeny(res, "context_not_found");
   const { session, otherIds } = loaded;
+  if (session.callType === "group_voice")
+    return res.status(400).json({ error: "invalid_payload", reason: "direct_call_required" });
   if (session.startedBy === auth.user.id) {
     return res.status(400).json({ error: "invalid_payload", reason: "caller_cannot_accept" });
   }
@@ -449,20 +479,20 @@ router.post("/calls/:callId/accept", async (req, res) => {
   });
   if (!verdict.allowed) return sendDeny(res, verdict.reason);
 
-  const nowIso = new Date(nowMsAccept).toISOString();
+  const nowIso = new Date(nowMsAccept).toISOString(); let accepted = false;
   if (session.status === "ringing") {
     const result = transition(session, { type: "ACCEPT" }, nowIso);
     if (result.ok) {
       const applied = await store.applyTransition(session.id, "ringing", result.status, result.patch);
       if (applied) {
-        session.status = result.status;
+        session.status = result.status; accepted = true;
         session.connectedAt = result.patch.connectedAt ?? nowIso;
         emitCallAnalytics("answered", session);
         publishCallEvent("call.accepted", [auth.user.id, ...otherIds], session);
       }
     }
   }
-  const fresh = await store.getSession(session.id);
+  const fresh = await readChanged(store, session.id, accepted ? session : null);
   if (!fresh || isTerminal(fresh.status)) return sendDeny(res, "room_terminated");
   await store.setParticipantStatus(session.id, auth.user.id, "joined");
 
@@ -481,14 +511,16 @@ router.post("/calls/:callId/decline", async (req, res) => {
   const loaded = await loadSessionForUser(store, req.params.callId, auth.user.id);
   if (!loaded) return sendDeny(res, "context_not_found");
   const { session, otherIds } = loaded;
+  if (session.callType === "group_voice")
+    return res.status(400).json({ error: "invalid_payload", reason: "direct_call_required" });
   if (session.startedBy === auth.user.id) {
     return res.status(400).json({ error: "invalid_payload", reason: "caller_cannot_decline" });
   }
 
   const nowIso = new Date().toISOString();
   await store.setParticipantStatus(session.id, auth.user.id, "declined");
-  await applyEvent(store, d.roomAdmin(), session, { type: "DECLINE" }, nowIso);
-  const fresh = (await store.getSession(session.id)) ?? session;
+  const applied = await applyEvent(store, d.roomAdmin(), session, { type: "DECLINE" }, nowIso);
+  const fresh = (await readChanged(store, session.id, knownAfter(session, "DECLINE", applied, nowIso))) ?? session;
   publishCallEvent("call.declined", [auth.user.id, ...otherIds], fresh);
   emitCallAnalytics("declined", fresh);
   res.json({ status: fresh.status });
@@ -507,6 +539,11 @@ router.post("/calls/:callId/end", async (req, res) => {
 
   const nowMs = Date.now();
 
+  if (session.callType === "group_voice" && session.contextType === "trip_crew") {
+    const denied = await liveReadDenial(d.makeGateway(auth.client), session, auth.user.id, loaded.participants);
+    if (denied) return sendDeny(res, denied);
+  }
+
   // Ending a whole EVENT room is a moderation act — listeners/speakers must
   // use /leave. Authorized through the canonical engine (one decision matrix).
   if (session.callType === "group_voice" && session.contextType === "event") {
@@ -522,9 +559,9 @@ router.post("/calls/:callId/end", async (req, res) => {
 
   const nowIso = new Date(nowMs).toISOString();
   const wasRinging = session.status === "ringing";
-  await applyEvent(store, d.roomAdmin(), session, { type: "END" }, nowIso);
+  const known = knownAfter(session, "END", await applyEvent(store, d.roomAdmin(), session, { type: "END" }, nowIso), nowIso);
   await store.markParticipantLeft(session.id, auth.user.id, nowIso);
-  const fresh = (await store.getSession(session.id)) ?? session;
+  const fresh = (await readChanged(store, session.id, known)) ?? session;
   publishCallEvent(
     wasRinging && fresh.status === "canceled" ? "call.canceled" : "call.ended",
     [auth.user.id, ...otherIds],
@@ -550,8 +587,9 @@ router.post("/calls/:callId/join", async (req, res) => {
   const session = await store.getSession(req.params.callId);
   if (!session) return sendDeny(res, "context_not_found");
 
-  const participants = await store.getParticipants(session.id);
   const isDirect = session.contextType === "telegraph_dm" || session.contextType === "rent_a_buddy";
+  const participants = isDirect ? await store.getParticipants(session.id) : [];
+  const prior = !isDirect ? await store.getParticipant(session.id, auth.user.id) : null;
   if (isDirect && !participants.some((p) => p.userId === auth.user.id)) {
     return sendDeny(res, "not_a_participant");
   }
@@ -572,21 +610,9 @@ router.post("/calls/:callId/join", async (req, res) => {
   });
   if (!verdict.allowed) return sendDeny(res, verdict.reason);
 
-  const isEvent = session.contextType === "event";
-  let role: ParticipantRole | undefined;
-  if (!isDirect) {
-    role = isEvent ? await eventRoomRole(gw, store, session, auth.user.id) : "participant";
-    // Group rooms: rejoin keeps the existing row/role; first join inserts one.
-    if (participants.some((p) => p.userId === auth.user.id)) {
-      await store.markParticipantJoined(session.id, auth.user.id, new Date(nowMs).toISOString());
-    } else {
-      await store.upsertParticipant(session.id, auth.user.id, role, "joined");
-    }
-  }
-
-  const grant = await grantFor(
-    d, session, auth.user.id, session.callType === "video", isEvent ? role : undefined,
-  );
+  if (!isDirect) return sendGroupGrant(res, d, gw, store, session, auth.user.id,
+    prior ?? undefined, req.body?.joinVersion === 1);
+  const grant = await grantFor(d, session, auth.user.id, session.callType === "video");
   res.json(grant);
 });
 
@@ -602,27 +628,32 @@ router.post("/calls/:callId/leave", async (req, res) => {
   const { session } = loaded;
 
   const nowIso = new Date().toISOString();
-  await store.markParticipantLeft(session.id, auth.user.id, nowIso);
-
-  const isDirect = session.contextType === "telegraph_dm" || session.contextType === "rent_a_buddy";
-  const remaining = (await store.getParticipants(session.id)).filter((p) => p.status === "joined");
-  if (isDirect || remaining.length === 0) {
-    await applyEvent(store, d.roomAdmin(), session, { type: "END" }, nowIso);
-    const fresh = (await store.getSession(session.id)) ?? session;
-    if (isTerminal(fresh.status)) {
-      publishCallEvent("call.ended", loaded.participants.map((p) => p.userId), fresh);
-      if (session.contextType === "trip_crew") announceCrewCallEnded(auth.client, fresh);
-      if (session.contextType === "event") announceEventRoomEnded(auth.client, fresh);
-      emitCallAnalytics("ended", fresh);
-    }
-    return res.json({ status: fresh.status });
+  const isDirect = session.callType !== "group_voice";
+  const observed = loaded.participants.find(p => p.userId === auth.user.id);
+  if (!isDirect && observed?.joinIdRequired && req.body?.joinId === undefined)
+    return res.status(409).json({error:"room_changed"});
+  if (!isDirect && req.body?.joinId !== undefined) {
+    const parsed = z.string().uuid().safeParse(req.body.joinId);
+    if (!parsed.success) return res.status(400).json({error:"invalid_payload"});
+    if (parsed.data !== observed?.joinId) return res.status(409).json({error:"room_changed"});
   }
-  res.json({ status: session.status });
+  await store.markParticipantLeft(session.id, auth.user.id, nowIso, isDirect ? undefined : observed?.joinId ?? null);
+  const applied = await applyEvent(store, d.roomAdmin(), session, { type: "END" }, nowIso, !isDirect);
+  const fresh = await readChanged(store, session.id, knownAfter(session, "END", applied, nowIso) ?? session); // not ended: others are still in it, and this person has left
+  if (!fresh) return sendDeny(res, "degraded_unavailable");
+  if (applied && isTerminal(fresh.status)) {
+    publishCallEvent("call.ended", loaded.participants.map((p) => p.userId), fresh);
+    if (session.contextType === "trip_crew") announceCrewCallEnded(auth.client, fresh);
+    if (session.contextType === "event") announceEventRoomEnded(auth.client, fresh);
+    emitCallAnalytics("ended", fresh);
+  }
+  res.json({ status: fresh.status });
 });
 
 // ── Group room presence (crew surfaces: Start vs Join · N people) ───────────
 
 router.get("/calls/group/trip_crew/:contextId", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const d = deps();
@@ -642,6 +673,7 @@ router.get("/calls/group/trip_crew/:contextId", async (req, res) => {
 // ── Event room presence (event page: no room / Live · N listening) ──────────
 
 router.get("/calls/group/event/:contextId", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const d = deps();
@@ -678,9 +710,11 @@ router.post("/calls/:callId/hand", async (req, res) => {
   if (session.contextType !== "event" || isTerminal(session.status)) {
     return sendDeny(res, "room_terminated");
   }
-  const me = participants.find((p) => p.userId === auth.user.id);
-  if (!me || me.status !== "joined") return sendDeny(res, "not_a_participant");
-  await store.setHandRaised(session.id, auth.user.id, parsed.data.raised);
+  const denied = await liveReadDenial(d.makeGateway(auth.client), session, auth.user.id, participants);
+  if (denied) return sendDeny(res, denied);
+  const me = participants.find(p => p.userId === auth.user.id);
+  if (!me) return sendDeny(res, "not_a_participant");
+  await store.setHandRaised(session.id, auth.user.id, parsed.data.raised, me.role);
   publishCallEvent("call.room_updated", participants.map((p) => p.userId), session, {
     userId: auth.user.id, handRaised: parsed.data.raised,
   });
@@ -712,6 +746,20 @@ async function authorizeModeration(req: any, res: any): Promise<{
   return { d, store, session, actorId: auth.user.id, participants };
 }
 
+// Durable room changes and remote media acknowledgement are independent.
+// Keep revocations in force and notify clients even during a media outage.
+async function confirmRoomMedia(
+  ctx: NonNullable<Awaited<ReturnType<typeof authorizeModeration>>>, targetId: string,
+  operation: "muteParticipantAudio" | "removeParticipant" | "revokeParticipantPublish",
+) {
+  try {
+    const admin = ctx.d.roomAdmin();
+    if (!admin[operation]) return false;
+    await admin[operation](ctx.session.roomName, targetId);
+    return true;
+  } catch { return false; }
+}
+
 const roleSchema = z.object({ role: z.enum(["speaker", "listener"]) });
 
 /** Promote a listener to speaker / demote a speaker back to listener. */
@@ -724,7 +772,7 @@ router.post("/calls/:callId/participants/:userId/role", async (req, res) => {
   }
   const targetId = req.params.userId;
   const target = ctx.participants.find((p) => p.userId === targetId);
-  if (!target) return sendDeny(res, "context_not_found");
+  if (!target || target.status !== "joined") return sendDeny(res, "context_not_found");
   // Hosts/co-hosts are never demoted through this surface.
   if (target.role === "host" || target.role === "cohost") {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_change_staff_role" });
@@ -735,15 +783,11 @@ router.post("/calls/:callId/participants/:userId/role", async (req, res) => {
     callId: ctx.session.id, actorId: ctx.actorId, targetId,
     action: role === "speaker" ? "promote_speaker" : "demote_speaker",
   });
-  // Demotion revokes publishing immediately — the fresh token grant on the
-  // target's next join is subscribe-only, and live tracks are muted now.
-  if (role === "listener") {
-    await ctx.d.roomAdmin().muteParticipantAudio?.(ctx.session.roomName, targetId)
-      .catch(() => { /* participant may not be publishing */ });
-  }
+  const revoked = role !== "listener" || await confirmRoomMedia(ctx, targetId, "revokeParticipantPublish"); const confirmed = (role !== "listener" || await confirmRoomMedia(ctx, targetId, "muteParticipantAudio")) && revoked; // muting alone lets a client that missed the event unmute itself
   publishCallEvent("call.role_changed", ctx.participants.map((p) => p.userId), ctx.session, {
     userId: targetId, role,
   });
+  if (!confirmed) return res.status(503).json({ error: "media_unconfirmed", role });
   res.json({ ok: true, role });
 });
 
@@ -753,13 +797,14 @@ router.post("/calls/:callId/participants/:userId/mute", async (req, res) => {
   if (!ctx) return;
   const targetId = req.params.userId;
   const target = ctx.participants.find((p) => p.userId === targetId);
-  if (!target) return sendDeny(res, "context_not_found");
+  if (!target || target.status !== "joined") return sendDeny(res, "context_not_found");
   // Staff are never mute targets — moderation flows only downward.
   if (target.role === "host" || target.role === "cohost") {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_moderate_staff" });
   }
-  await ctx.d.roomAdmin().muteParticipantAudio?.(ctx.session.roomName, targetId)
-    .catch(() => { /* not publishing = already effectively muted */ });
+  if (!await confirmRoomMedia(ctx, targetId, "muteParticipantAudio")) {
+    return res.status(503).json({ error: "media_unconfirmed" });
+  }
   await ctx.store.logModerationAction({
     callId: ctx.session.id, actorId: ctx.actorId, targetId, action: "mute",
   });
@@ -775,7 +820,7 @@ router.post("/calls/:callId/participants/:userId/remove", async (req, res) => {
   if (!ctx) return;
   const targetId = req.params.userId;
   const target = ctx.participants.find((p) => p.userId === targetId);
-  if (!target) return sendDeny(res, "context_not_found");
+  if (!target || (target.status !== "joined" && target.status !== "removed")) return sendDeny(res, "context_not_found");
   if (targetId === ctx.actorId) {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_remove_self" });
   }
@@ -783,10 +828,9 @@ router.post("/calls/:callId/participants/:userId/remove", async (req, res) => {
   if (target.role === "host" || target.role === "cohost") {
     return res.status(400).json({ error: "invalid_payload", reason: "cannot_moderate_staff" });
   }
-  await ctx.store.setParticipantStatus(ctx.session.id, targetId, "removed");
-  await ctx.d.roomAdmin().removeParticipant?.(ctx.session.roomName, targetId)
-    .catch(() => { /* already disconnected */ });
-  await ctx.store.logModerationAction({
+  if (target.status === "joined") await ctx.store.setParticipantStatus(ctx.session.id, targetId, "removed"); // already removed: an interrupted removal, finished below
+  const confirmed = await confirmRoomMedia(ctx, targetId, "removeParticipant");
+  if (target.status === "joined" || !await ctx.store.hasModerationAction(ctx.session.id, targetId, "remove")) await ctx.store.logModerationAction({
     callId: ctx.session.id, actorId: ctx.actorId, targetId, action: "remove",
   });
   publishCallEvent("call.removed_from_room", [targetId], ctx.session);
@@ -796,27 +840,32 @@ router.post("/calls/:callId/participants/:userId/remove", async (req, res) => {
     ctx.session,
     { userId: targetId, removed: true },
   );
+  if (!confirmed) return res.status(503).json({ error: "media_unconfirmed", removed: true });
   res.json({ ok: true });
 });
 
 // ── Get one ──────────────────────────────────────────────────────────────────
 
 router.get("/calls/:callId", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
-  const store = deps().makeStore(auth.client);
+  const d = deps();
+  const store = d.makeStore(auth.client);
   const loaded = await loadSessionForUser(store, req.params.callId, auth.user.id);
   if (!loaded) return sendDeny(res, "context_not_found");
+  const denial = await liveReadDenial(d.makeGateway(auth.client), loaded.session, auth.user.id, loaded.participants);
+  if (denial) return sendDeny(res, denial);
 
-  // Privacy-safe identities for the in-room participant list (name rule).
-  const ids = loaded.participants.map((p) => p.userId);
+  // Privacy-safe identities for the in-room participant list (name rule). Nobody is named across a block, nor while blocks cannot be read.
+  const ids = loaded.participants.map((p) => p.userId); const across = await identityWithheldAcrossBlocks(auth.client, auth.user.id, ids);
   let profileMap = new Map<string, { name: string | null; handle: string | null; avatarUrl: string | null }>();
   try {
     const [{ data: profiles }, allowedNames] = await Promise.all([
       auth.client.from("profiles").select("id, username, display_name, name, avatar_url").in("id", ids),
       nameVisibilitySet(auth.client, ids),
     ]);
-    for (const row of ((profiles as any[]) ?? [])) {
+    for (const row of ((profiles as any[]) ?? [])) { if (across.withhold(row.id)) continue;
       profileMap.set(row.id, {
         name: presentedName(row, allowedNames.has(row.id)),
         handle: row.username ?? null,
@@ -827,7 +876,7 @@ router.get("/calls/:callId", async (req, res) => {
 
   res.json({
     session: sessionDto(loaded.session),
-    participants: loaded.participants.map((p) => ({
+    participants: loaded.participants.map(({ joinId: _joinId, joinIdRequired: _required, ...p }) => ({
       ...p,
       ...(profileMap.get(p.userId) ?? { name: null, handle: null, avatarUrl: null }),
     })),
@@ -835,3 +884,36 @@ router.get("/calls/:callId", async (req, res) => {
 });
 
 export default router;
+
+/** What this request itself knows of the call after its change. Null when somebody else moved the call first: then only a read can tell. */
+function knownAfter(session: StoredCallSession, type: "DECLINE" | "END", applied: boolean, nowIso: string): StoredCallSession | null {
+  if (!applied) return isTerminal(session.status) ? session : null;
+  const { status, patch } = transition(session, { type }, nowIso);
+  return { ...session, status, endedAt: patch.endedAt ?? session.endedAt };
+}
+
+/** The call as it is stored after a change. A change that was stored is not reported as failed because only this read failed. */
+async function readChanged(store: CallStoreEx, callId: string, known: StoredCallSession | null): Promise<StoredCallSession | null> {
+  try { return await store.getSession(callId); } catch (err) {
+    if (!known) throw err;
+    logger.warn({ err, callId }, "call changed, but it could not be read again; answered from the change");
+    return known;
+  }
+}
+
+/** D28-4: nobody was admitted to the room this request opened, so close it. A room somebody else has joined since stays open. */
+async function endUnadmittedRoom(store: CallStoreEx, session: StoredCallSession, starterId: string, noAdmission: boolean): Promise<void> {
+  try {
+    const nowIso = new Date().toISOString();
+    await store.markParticipantLeft(session.id, starterId, nowIso, null); // only the seat that never got a join id
+    const end = transition(session, { type: "END" }, nowIso);
+    if (!end.ok) return;
+    if (session.status === "active") {
+      try { await store.applyTransition(session.id, "active", end.status, end.patch, true); return; } catch (err) { if (!noAdmission || !isGroupFunctionUnavailable(err, "end_empty_group_call")) throw err; /* 4339 is suspended as a pair: nobody can be admitted either, so the plain read below decides. After a timeout somebody may be joining: the sweep ends the room if it is empty */ }
+    }
+    if ((await store.getParticipants(session.id)).some((p) => p.status === "joined")) return;
+    await store.applyTransition(session.id, session.status, end.status, end.patch);
+  } catch (err) {
+    logger.warn({ err, callId: session.id }, "group room without an admitted starter was not closed; the sweep will end it");
+  }
+}

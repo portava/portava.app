@@ -164,6 +164,12 @@ describe('WatchItemOverlay action rail touch targets', () => {
       expect(screen.getByRole('button', { name: label })).toBeTruthy();
     }
   });
+
+  it('speaks the numbers under the buttons, and the city of the place', async () => {
+    await renderOverlay({ place: { id: 'pl', name: 'Teahouse', city: 'Lisbon' } as never });
+    for (const [name, text] of [['Stamp', '5'], ['Comment', '2'], ['Save', '3']]) expect(screen.getByRole('button', { name, value: { text } })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to Teahouse', value: { text: 'Lisbon' } })).toBeTruthy();
+  });
 });
 
 // ── Save button active-state label tests ──────────────────────────────────────

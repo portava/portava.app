@@ -902,7 +902,7 @@ export type CreateLayoverOutcome =
   | { ok: true; session: LayoverSession; safeReturnSuggested: boolean; safeReturnReasons: string[]; /** What the server did with the bag/connection answers sent WITH the create — null when it reported nothing (none were sent, or an older server). Was discarded. */ constraints: LayoverCreationConstraints | null }
   | { ok: false; code: string | null; message: string; retryable: boolean };
 
-const CREATE_UNREACHABLE = "We couldn't reach Portava. Check your connection and try again.";
+const CREATE_UNREACHABLE = "We couldn't reach Rumazi. Check your connection and try again.";
 
 export async function createLayoverSession(payload: CreateSessionPayload): Promise<CreateLayoverOutcome> {
   let res: Response;
@@ -1264,10 +1264,10 @@ export type LayoverOverviewFailure = 'gone' | 'unavailable' | 'unreachable' | 'r
 
 export type LayoverOverviewRead =
   | { ok: true; overview: LayoverOverview }
-  | { ok: false; reason: LayoverOverviewFailure; message: string; retryable: boolean };
+  | { ok: false; reason: LayoverOverviewFailure; message: string; retryable: boolean; accessDenied?: boolean };
 
 /** The only sentence in this module not written by the server — see `unreachable`. */
-const OVERVIEW_UNREACHABLE = "We couldn't reach Portava. Check your connection and try again.";
+const OVERVIEW_UNREACHABLE = "We couldn't reach Rumazi. Check your connection and try again.";
 
 /**
  * THE SERVER ALREADY DECIDED WHICH FAILURE THIS IS.
@@ -1300,6 +1300,9 @@ export async function getLayoverOverview(sessionId: string): Promise<LayoverOver
     if (res.status === 404 || json.error === 'not_found') {
       return { ok: false, reason: 'gone', message, retryable: json.retryable === true };
     }
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, reason: 'refused', message, retryable: json.retryable === true, accessDenied: true };
+    }
     if (json.error === 'degraded_unavailable') {
       return { ok: false, reason: 'unavailable', message, retryable: json.retryable === true };
     }
@@ -1312,6 +1315,9 @@ export async function getLayoverOverview(sessionId: string): Promise<LayoverOver
       message: typeof json.message === 'string' ? json.message : OVERVIEW_UNREACHABLE,
       retryable: false,
     };
+  }
+  if (json.session?.id !== sessionId || (json.offlineBundle?.sessionId != null && json.offlineBundle.sessionId !== sessionId)) {
+    return { ok: false, reason: 'unavailable', message: 'Could not verify this layover. Please refresh.', retryable: true };
   }
   // The cast below is the only thing standing between this type and the wire.
   // A screen that renders a field ONLY when it is present looks perfectly fine
@@ -1561,7 +1567,7 @@ export async function getLayoverBuddies(sessionId: string): Promise<LayoverBuddi
  * names why not (`e2ee` | `unverifiable` | `no_thread` | `insert_failed`) so
  * the caller can say something true rather than something reassuring.
  */
-export async function sendLayoverTelegraph(sessionId: string, message: string): Promise<{
+export async function sendLayoverTelegraph(sessionId: string, message: string, /** One question of the traveller: sent again after a lost reply, it is in the chat once. */ clientId?: string): Promise<{
   intent: string;
   city: string | null;
   threadId: string | null;
@@ -1570,7 +1576,7 @@ export async function sendLayoverTelegraph(sessionId: string, message: string): 
 } | null> {
   const res = await authedFetch(airportUrl('sessions', sessionId, 'telegraph'), {
     method: 'POST',
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, ...(clientId ? { clientId } : {}) }),
   });
   if (!res.ok) return null;
   return res.json();
@@ -1684,7 +1690,7 @@ export async function submitAirportObservation(
       body: JSON.stringify(input),
     });
   } catch {
-    return { ok: false, message: 'Your report could not be sent. Please try again.', rateLimited: false };
+    return { ok: false, message: 'We got no answer, so we do not know whether your report arrived. Please try again: it counts only once.', rateLimited: false };
   }
 
   let body: Record<string, unknown> = {};
@@ -1853,7 +1859,7 @@ async function crewAction(url: string, body?: unknown): Promise<CrewActionOutcom
   try {
     res = await authedFetch(url, { method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) });
   } catch {
-    return { ok: false, message: 'That could not be sent. Please try again.' };
+    return { ok: false, message: 'We got no answer, so we do not know whether this was saved. Look at the crew here before you try again.' };
   }
   let parsed: Record<string, unknown> = {};
   try { parsed = await res.json(); } catch { /* falls through to the status check */ }
@@ -1877,8 +1883,8 @@ export function joinLayoverCrew(sessionId: string, crewId: string): Promise<Crew
   return crewAction(airportUrl('sessions', sessionId, 'crew', crewId, 'join'));
 }
 
-export function leaveLayoverCrew(sessionId: string): Promise<CrewActionOutcome> {
-  return crewAction(airportUrl('sessions', sessionId, 'crew', 'leave'));
+export function leaveLayoverCrew(sessionId: string, /** The crew on the screen: one that was formed or joined since stays, however late this request arrives. */ crewId: string): Promise<CrewActionOutcome> {
+  return crewAction(airportUrl('sessions', sessionId, 'crew', 'leave'), { crewId });
 }
 
 // ── §25.2 / census L269 — Layover Discovery ───────────────────────────────────
@@ -1931,7 +1937,7 @@ export type LayoverDiscoveryRead =
     };
 
 /** The only sentence here not written by the server — the device reached nobody. */
-const DISCOVERY_UNREACHABLE = "We couldn't reach Portava. Check your connection and try again.";
+const DISCOVERY_UNREACHABLE = "We couldn't reach Rumazi. Check your connection and try again.";
 
 function toDiscoveryGem(row: Record<string, unknown>): LayoverDiscoveryGem | null {
   const id = typeof row.id === 'string' ? row.id : null;
@@ -2079,7 +2085,7 @@ export async function createMemoryFromLayover(sessionId: string): Promise<Layove
       body: '{}',
     });
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava to save the Memory.' };
+    return { ok: false, reason: 'unreachable', message: 'Could not reach Rumazi to save the Memory.' };
   }
   const json = await readJsonRecord(res);
   const serverMessage = stringField(json, 'message');
@@ -2121,7 +2127,7 @@ export type LayoverCheckpointsRead =
   | { ok: false; reason: 'unavailable' | 'unreachable' | 'refused'; message: string };
 
 const CHECKPOINT_PRESENCES: readonly AirportPresence[] = ['landside', 'airside', 'unreported'];
-const CHECKPOINTS_UNREACHABLE = 'Could not reach Portava to load your check-ins.';
+const CHECKPOINTS_UNREACHABLE = 'Could not reach Rumazi to load your check-ins.';
 
 /** census L30 — what the store is, or why it could not be read. Never `[]` for a failure. */
 export async function getLayoverCheckpoints(sessionId: string): Promise<LayoverCheckpointsRead> {
@@ -2159,7 +2165,7 @@ export type LayoverCheckpointReport =
 
 /**
  * census L173 — report one checkpoint. `operationId` is the CALLER's and must
- * be reused on a retry of the same tap, so a lost response is one row.
+ * be reused on a retry of the same tap, so a lost response is one row; a later press has its own.
  */
 export async function reportLayoverCheckpoint(
   sessionId: string,
@@ -2173,14 +2179,14 @@ export async function reportLayoverCheckpoint(
       body: JSON.stringify({ type, operationId }),
     });
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava. Your check-in was not saved — try again.' };
+    return { ok: false, reason: 'unreachable', message: 'We could not reach Rumazi, so we do not know whether this was saved. Please try again.' };
   }
   const json = await readJsonRecord(res);
   const message = stringField(json, 'message') ?? 'Your check-in was not saved.';
   if (res.ok && json?.ok === true) {
     return { ok: true, duplicate: json.duplicate === true, airportPresence: presenceOf(json.airportPresence), ...(json.safeReturn && typeof json.safeReturn==='object' ? {safeReturn:{ok:(json.safeReturn as Record<string,unknown>).ok===true,closed:(json.safeReturn as Record<string,unknown>).closed===true}} : {}) };
   }
-  if (stringField(json, 'error') === 'feature_disabled') return { ok: false, reason: 'off', message };
+  if ((res.ok || res.status >= 500) && !stringField(json, 'message') && !stringField(json, 'error')) return { ok: false, reason: 'unreachable', message: 'Rumazi gave no clear answer, so we do not know whether this was saved. Please try again.' }; if (stringField(json, 'error') === 'feature_disabled') return { ok: false, reason: 'off', message };
   if (res.status === 409) return { ok: false, reason: 'ended', message };
   if (res.status === 503) return { ok: false, reason: 'unavailable', message };
   return { ok: false, reason: 'refused', message };
@@ -2366,7 +2372,7 @@ export interface LayoverConstraintPatch {
   airportChangeRequired?: boolean | null;
 }
 
-const CONSTRAINTS_UNREACHABLE = "We couldn't reach Portava. Check your connection and try again.";
+const CONSTRAINTS_UNREACHABLE = "We couldn't reach Rumazi. Check your connection and try again.";
 const CONSTRAINTS_UNREADABLE = 'Your bag and connection details could not be loaded. Please try again.';
 const CONSTRAINTS_UNSAVED = 'Your bag and connection details could not be saved. Please try again.';
 
@@ -2545,7 +2551,7 @@ function intentCountsOf(v: unknown): PresenceIntentCounts | null {
   return out;
 }
 
-const INTENTS_UNREACHABLE = 'Could not reach Portava to load what people are open to.';
+const INTENTS_UNREACHABLE = 'Could not reach Rumazi to load what people are open to.';
 
 export async function getPresenceIntents(sessionId: string): Promise<PresenceIntentsRead> {
   let res: Response;
@@ -2574,7 +2580,7 @@ async function writeIntents(sessionId: string, init: RequestInit): Promise<Prese
   try {
     res = await authedFetch(airportUrl('sessions', sessionId, 'presence', 'intents'), init);
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava. Nothing was changed — try again.' };
+    return { ok: false, reason: 'unreachable', message: 'We could not reach Rumazi, so we do not know whether this was saved. Please try again.' };
   }
   const json = await readJsonRecord(res);
   const message = stringField(json, 'message') ?? 'That did not save.';
@@ -2614,7 +2620,7 @@ export interface LayoverSafeEnvelopeGate {
  * any field being missing or unreadable.
  */
 export interface LayoverReturnAlertPolicy {
-  materialDriftMinutes: number;
+  materialDriftMinutes: number; /** The server sends the two timed reminders itself; the phone's alerts are the backup. Absent: it does not. */ serverSends?: true;
   rungs: { RETURN_SOON: LayoverReturnAlertRung; RETURN_NOW: LayoverReturnAlertRung };
 }
 
@@ -2683,14 +2689,14 @@ export type MapBudgetSimulationRead =
   | { ok: true; budgetMinutes: number; certifiedUsableMinutes: number; statement: string; stops: PlanStop[]; planFit: PlanFit }
   | { ok: false; reason: 'off' | 'refused' | 'invalid' | 'unavailable' | 'unreachable'; message: string };
 
-const SIMULATION_UNREADABLE = 'That budget could not be simulated, so your certified time is shown.';
+const SIMULATION_UNREADABLE = 'We could not work out what fits into that time, so your full time is shown.';
 
 export async function simulateMapBudget(sessionId: string, budgetMinutes: number): Promise<MapBudgetSimulationRead> {
   let res: Response;
   try {
     res = await authedFetch(airportUrl('sessions', sessionId, 'simulate'), { method: 'POST', body: JSON.stringify({ budgetMinutes }) });
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Portava to simulate that budget, so your certified time is shown.' };
+    return { ok: false, reason: 'unreachable', message: 'We could not reach Rumazi to work out what fits into that time, so your full time is shown.' };
   }
   const json = await readJsonRecord(res);
   const message = stringField(json, 'message') ?? SIMULATION_UNREADABLE;
@@ -2802,7 +2808,7 @@ export async function addStopFromRecommendationOutcome(
       body: JSON.stringify(snapshotId === null ? { recommendationId } : { recommendationId, snapshotId }),
     });
   } catch {
-    return { ok: false, reason: 'unavailable', message: ADD_UNREACHABLE };
+    return { ok: false, reason: 'unavailable', message: 'We got no answer, so we do not know whether this was added. Look at your plan before you try again.' };
   }
   let json: Record<string, unknown> = {};
   try { json = await res.json(); } catch { /* the status decides */ }
@@ -2891,7 +2897,7 @@ export type LayoverDecisionReplayRead =
   | { ok: false; kind: 'not_replayed'; reason: string; runningEngineVersion: string | null }
   | LayoverDecisionFailed;
 
-const DECISION_RECORD_UNREACHABLE = 'Could not reach Portava. Nothing was checked.';
+const DECISION_RECORD_UNREACHABLE = 'Could not reach Rumazi. Nothing was checked.';
 
 function stringList(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
@@ -2906,7 +2912,7 @@ async function decisionRead(url: string): Promise<{ ok: true; status: number; js
   }
   let json: Record<string, unknown> = {};
   try { json = (await res.json()) ?? {}; } catch { /* the status decides */ }
-  const message = typeof json.message === 'string' ? json.message : 'Portava could not answer that just now.';
+  const message = typeof json.message === 'string' ? json.message : 'Rumazi could not answer that just now.';
   if (!res.ok) {
     if (res.status === 404 || json.error === 'not_found') return { ok: false, kind: 'gone', message, retryable: false };
     return { ok: false, kind: 'failed', message, retryable: json.retryable === true || res.status >= 500 };
@@ -2939,7 +2945,7 @@ export async function explainLayoverDecision(sessionId: string, snapshotId: stri
     return { ok: false, kind: 'not_explained', reason: typeof json.reason === 'string' ? json.reason : 'unknown', detail: stringList(json.detail) };
   }
   if (json.state === 'unavailable') return unavailableOf(json);
-  return { ok: false, kind: 'failed', message: 'Portava answered, but not with anything this version of the app can show.', retryable: false };
+  return { ok: false, kind: 'failed', message: 'Rumazi answered, but not with anything this version of the app can show.', retryable: false };
 }
 
 /** census L191 — re-run every stored answer of this layover under `engineVersion` and compare. */
@@ -2964,7 +2970,7 @@ export async function replayLayoverDecisions(sessionId: string, engineVersion: s
     };
   }
   if (json.state === 'unavailable') return unavailableOf(json);
-  return { ok: false, kind: 'failed', message: 'Portava answered, but not with anything this version of the app can show.', retryable: false };
+  return { ok: false, kind: 'failed', message: 'Rumazi answered, but not with anything this version of the app can show.', retryable: false };
 }
 
 /** L221: transmitted only after an explicit location-route press; never persisted by the server. */
@@ -2973,7 +2979,7 @@ export interface AbortReturnRoute {
   mode: 'walk' | 'drive'; departAt: string; minutes: number; conservativeMinutes: number;
   hardReturnBy: string; leaveBy: string; expectedAirportReturnAt: string; canMeetDeadline: boolean;
   confidence: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT'; expiresAt: string; independentRoutes: number;
-  conveyances: Array<{ mode: string; minutes: number; interruptibility: string; endsAt: string | null }>;
+  conveyances: Array<{ mode: string; minutes: number; interruptibility: string; endsAt: string | null }>; // endsAt: the instant the leg is estimated to end, or null. An older server sends a stop's name here
 }
 
 import { routedCardOf, routedEnvelopeOf, type RoutedCardContract, type RoutedSafeEnvelope } from '../lib/layoverRoutedMap.ts';
@@ -3047,7 +3053,7 @@ export async function getLayoverAnswerChanges(sessionId: string, from: string, t
       reasonCodesRemoved: stringList(diff.reasonCodesRemoved),
     };
   }
-  return { ok: false, kind: 'failed', message: 'Portava answered, but not with anything this version of the app can show.', retryable: false };
+  return { ok: false, kind: 'failed', message: 'Rumazi answered, but not with anything this version of the app can show.', retryable: false };
 }
 
 // ── census-layover L153 / L43 — the onward flight, as Trips last recorded it ──

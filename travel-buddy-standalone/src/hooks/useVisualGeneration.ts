@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
-import { freshToken } from '../services/apiToken.ts';
+import { freshToken } from '../services/apiToken.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // ── Client-side type mirrors (no server import) ───────────────────────────────
 
@@ -62,6 +62,8 @@ export interface GeneratedVisual {
   imageUrl: string | null;
   style: string;
   status: GenerationStatus;
+  /** Whether the entity shows this picture as its cover now. Undefined: not known. */
+  isCover?: boolean;
 }
 
 export interface UseVisualGenerationResult {
@@ -83,8 +85,9 @@ export interface UseVisualGenerationResult {
    * Accepts the same entityIdOverride escape hatch as requestGeneration.
    */
   regenerate: (style?: VisualStyle, entityIdOverride?: string) => Promise<void>;
-  accept: () => Promise<void>;
-  remove: () => Promise<void>;
+  /** Resolves to whether the server confirmed it, also after the picker is gone: the form that holds the cover must know. */
+  accept: () => Promise<boolean>;
+  remove: () => Promise<boolean>;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -143,6 +146,7 @@ function parseVisualRow(row: Record<string, unknown>): GeneratedVisual {
     imageUrl,
     style: (row.style as string) ?? 'portava_editorial',
     status: (row.status as GenerationStatus) ?? 'not_requested',
+    isCover: typeof row.is_cover === 'boolean' ? row.is_cover : undefined,
   };
 }
 
@@ -175,14 +179,16 @@ export function useVisualGeneration(
 
   const startPolling = useCallback((visualId: string) => {
     if (pollRef.current) clearInterval(pollRef.current);
-    let polls = 0; let failures = 0; pollRef.current = setInterval(async () => {
+    let polls = 0; let failures = 0; let askedAgain = false; const timer: ReturnType<typeof setInterval> = pollRef.current = setInterval(async () => {
       if (!mountedRef.current) { if (pollRef.current) clearInterval(pollRef.current); return; } if (++polls > POLL_MAX_ATTEMPTS || failures >= POLL_MAX_CONSECUTIVE_FAILURES) { if (pollRef.current) clearInterval(pollRef.current); pollRef.current = null; setError('This image is taking longer than expected. Check back in a little while.'); return; }
       const res = await apiReq<{ visual: Record<string, unknown> }>('GET', `/api/visuals/${visualId}`);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || pollRef.current !== timer) return; // stopped meanwhile: a late answer must not bring a removed picture back
       if (!res.ok || !res.data?.visual) { failures++; return; } failures = 0;
       const v = parseVisualRow(res.data.visual);
       setGeneratedVisual(v);
       setStatus(v.status);
+      // The server fills an empty cover just after it says "ready": ask once more before calling this one a proposal.
+      if (v.status === 'ready' && v.isCover === false && !askedAgain) { askedAgain = true; return; }
       if (!POLL_STATUSES.has(v.status)) {
         if (pollRef.current) clearInterval(pollRef.current);
         pollRef.current = null;
@@ -239,7 +245,7 @@ export function useVisualGeneration(
     setIsLoading(false);
 
     if (!res.ok || !res.data) {
-      setError(res.message ?? 'Generation failed');
+      setError(errorCopy(res.message, 'Generation failed'));
       setStatus('failed');
       return;
     }
@@ -253,7 +259,7 @@ export function useVisualGeneration(
     };
     setGeneratedVisual(visual);
     setStatus(nextStatus);
-    if (POLL_STATUSES.has(nextStatus)) startPolling(res.data.id);
+    if (POLL_STATUSES.has(nextStatus) || nextStatus === 'ready') startPolling(res.data.id); // ready: one made earlier; this reply has no address for it
   }, [entityId, entityType, purpose, startPolling]);
 
   const regenerate = useCallback(async (
@@ -275,7 +281,7 @@ export function useVisualGeneration(
     );
     if (!mountedRef.current) return;
     setIsLoading(false);
-    if (!res.ok || !res.data) { setError(res.message ?? 'Regeneration failed'); setStatus('failed'); return; }
+    if (!res.ok || !res.data) { setError(errorCopy(res.message, 'Regeneration failed')); setStatus('failed'); return; }
 
     const nextStatus = res.data.status as GenerationStatus;
     const visual: GeneratedVisual = {
@@ -286,24 +292,31 @@ export function useVisualGeneration(
     };
     setGeneratedVisual(visual);
     setStatus(nextStatus);
-    if (POLL_STATUSES.has(nextStatus)) startPolling(res.data.id);
+    if (POLL_STATUSES.has(nextStatus) || nextStatus === 'ready') startPolling(res.data.id); // ready: one made earlier; this reply has no address for it
   }, [entityId, generatedVisual, requestGeneration, startPolling]);
 
   const accept = useCallback(async () => {
-    if (!generatedVisual || status !== 'ready') return;
+    if (!generatedVisual || status !== 'ready') return false;
+    setError(null); setIsLoading(true);
     const res = await apiReq('POST', `/api/visuals/${generatedVisual.id}/accept`);
-    if (!mountedRef.current) return;
-    if (!res.ok) setError(res.message ?? 'Accept failed');
+    if (!mountedRef.current) return res.ok;
+    setIsLoading(false);
+    if (!res.ok) setError(errorCopy(res.message, 'Accept failed'));
+    else setGeneratedVisual((v) => (v?.id === generatedVisual.id ? { ...v, isCover: true } : v));
+    return res.ok;
   }, [generatedVisual, status]);
 
   const remove = useCallback(async () => {
-    if (!generatedVisual) return;
+    if (!generatedVisual) return false;
+    setError(null); setIsLoading(true);
     const res = await apiReq('DELETE', `/api/visuals/${generatedVisual.id}`);
-    if (!mountedRef.current) return;
-    if (!res.ok) { setError(res.message ?? 'Remove failed'); return; }
+    if (!mountedRef.current) return res.ok;
+    setIsLoading(false);
+    if (!res.ok) { setError(errorCopy(res.message, 'Remove failed')); return false; }
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     setStatus('not_requested');
     setGeneratedVisual(null);
+    return true;
   }, [generatedVisual]);
 
   const generationEnabled =

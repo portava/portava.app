@@ -17,7 +17,7 @@
  * already entitled to.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { areSharedMomentsEnabled } from "../../lib/places/sharedMoments.js"; import { readStampPresenceView } from "./stampPresenceView.js";
+import { areSharedMomentsEnabled, openMomentIds } from "../../lib/places/sharedMoments.js"; import { openTrips } from "../../domain/trips/policies/tripView.js"; import { readStampPresenceView } from "./stampPresenceView.js";
 import { loadOwnerFieldVisibility } from "./PassportPrivacyGuard.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
 
 /** One explainable overlap fact. `detail` is safe, coarse, viewer-permitted. */
@@ -145,7 +145,7 @@ async function loadFollowingSet(sc: SupabaseClient, userId: string): Promise<Set
  * `=== true`, not truthiness: an embed that came back without the column reads
  * `undefined`, and absent must mean "not presence".
  */
-async function loadStampCities(sc: SupabaseClient, userId: string): Promise<Set<string>> {
+async function loadStampCities(sc: SupabaseClient, userId: string, shownTo: string): Promise<Set<string>> {
   try {
     const { data } = await sc
       .from("user_stamps")
@@ -153,7 +153,7 @@ async function loadStampCities(sc: SupabaseClient, userId: string): Promise<Set<
       .eq("user_id", userId)
       .eq("is_revoked", false);
     const out = new Set<string>();
-    const view = await readStampPresenceView(sc, (data as any[]) ?? []); for (const r of ((data as any[]) ?? [])) { if (!view.mayShowPlace(r)) continue; // H4 (wave 5): "places you have both been" needs the occurrence evidence each stamp's source names
+    const view = await readStampPresenceView(sc, (data as any[]) ?? [], undefined, { shownTo }); for (const r of ((data as any[]) ?? [])) { if (!view.mayShowPlace(r)) continue; // H4 (wave 5): "places you have both been" needs the occurrence evidence each stamp's source names
       // PostgREST returns an embedded to-one either as an object or as a
       // single-element array; handle both, as buildStats does.
       const def = Array.isArray(r.stamp_definitions) ? r.stamp_definitions[0] : r.stamp_definitions;
@@ -172,7 +172,7 @@ async function loadTripIds(sc: SupabaseClient, userId: string): Promise<Set<stri
   const ids = new Set<string>();
   try {
     const [members, owned] = await Promise.all([
-      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited"),
+      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited").eq("status", "accepted"),
       sc.from("trips").select("id").eq("owner_id", userId),
     ]);
     for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) ids.add(r.trip_id);
@@ -183,16 +183,16 @@ async function loadTripIds(sc: SupabaseClient, userId: string): Promise<Set<stri
   return ids;
 }
 
-/** Upcoming destination cities for a user (future/active trips). */
-async function loadUpcomingCities(sc: SupabaseClient, tripIds: Set<string>): Promise<Set<string>> {
+/** Upcoming destination cities for a user (future/active trips); with `reader`, only of trips this person may open and their owner shows, with the city, while the user shows their coming trips (`shown`); of a trip the reader is on, always. */
+async function loadUpcomingCities(sc: SupabaseClient, tripIds: Set<string>, reader?: string, shown = true): Promise<Set<string>> {
   if (tripIds.size === 0) return new Set();
   try {
     const { data } = await sc
       .from("trips")
-      .select("destination_city, status")
+      .select("id, owner_id, destination_city, status, visibility, end_date, timezone, show_on_profile, show_destination_city")
       .in("id", Array.from(tripIds))
       .in("status", ["planning", "upcoming", "active"]);
-    return new Set(((data as any[]) ?? []).map((r) => norm(r.destination_city)).filter(Boolean));
+    const trips = (data as any[]) ?? [], open = reader ? await openTrips(sc, reader, trips) : null; return new Set(trips.filter((t) => !open || (open.has(t.id) && ((shown && t.show_on_profile !== false && t.show_destination_city !== false) || open.get(t.id) !== "visitor"))).map((r) => norm(r.destination_city)).filter(Boolean));
   } catch {
     return new Set();
   }
@@ -205,8 +205,8 @@ async function loadUpcomingCities(sc: SupabaseClient, tripIds: Set<string>): Pro
  * Authorization is intrinsic and needs no extra per-relationship permission:
  * every moment counted here is one the VIEWER themselves is an accepted member
  * of, so the viewer is already entitled to know it exists (they belong to it).
- * The count therefore reveals nothing the viewer could not already list from
- * their own memberships — it never surfaces a moment the viewer is not in, and
+ * A moment across a block with its owner is left out, as it is from their own
+ * list, and an unread block list counts nothing. The count never surfaces a moment the viewer is not in, and
  * carries no title, place, date or coordinate. Archived / removed moments and
  * pending / declined memberships are excluded.
  */
@@ -235,7 +235,7 @@ async function loadSharedMomentCount(
       .select("id")
       .in("id", Array.from(new Set(shared)))
       .eq("status", "active");
-    return (((data as any[]) ?? [])).length;
+    const active = ((data as any[]) ?? []).map((m) => m.id as string), open = await openMomentIds(sc, viewerId, active); return active.filter((id) => open?.has(id)).length;
   } catch {
     return 0;
   }
@@ -282,8 +282,8 @@ export async function buildSharedContext(
       loadActiveQuickStatus(sc, viewerId),
       perms.canSeeMutuals ? loadFollowingSet(sc, ownerId) : Promise.resolve(new Set<string>()),
       perms.canSeeMutuals ? loadFollowingSet(sc, viewerId) : Promise.resolve(new Set<string>()),
-      loadStampCities(sc, ownerId),
-      loadStampCities(sc, viewerId),
+      loadStampCities(sc, ownerId, viewerId),
+      loadStampCities(sc, viewerId, viewerId),
       perms.canSeeTrips ? loadTripIds(sc, ownerId) : Promise.resolve(new Set<string>()),
       perms.canSeeTrips ? loadTripIds(sc, viewerId) : Promise.resolve(new Set<string>()),
       // TABLE 24 / §22 — the OWNER's location opt-outs, via the one canonical
@@ -334,7 +334,7 @@ export async function buildSharedContext(
   }
 
   // ── Shared cities (places both have been) ───────────────────────────────────
-  const sharedCities = intersect(ownerCities, viewerCities);
+  const sharedCities = ownerVisibility.showStamps ? intersect(ownerCities, viewerCities) : [];
   if (sharedCities.length > 0) {
     facts.push({
       key: "shared_cities",
@@ -379,7 +379,7 @@ export async function buildSharedContext(
 
     // ── Both going to (future overlap) ────────────────────────────────────────
     const [ownerUpcoming, viewerUpcoming] = await Promise.all([
-      loadUpcomingCities(sc, ownerTrips),
+      loadUpcomingCities(sc, ownerTrips, viewerId, ownerVisibility.showUpcomingTrips),
       loadUpcomingCities(sc, viewerTrips),
     ]);
     const bothGoing = intersect(ownerUpcoming, viewerUpcoming);

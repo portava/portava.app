@@ -233,13 +233,13 @@ async function isGamingDetectionEnabled(db: SupabaseClient): Promise<boolean> {
 }
 
 /**
- * Create a gaming review for a user, unless one is already open for them.
+ * Create a gaming review for a user, unless one is already open for them or an
+ * administrator closed one about the same finding after its newest event.
  *
- * The dedup and the insert are UNCHANGED. What changed is that the outcome is
- * now returned instead of discarded: `true` means the evidence is represented
- * in the review queue (a row was inserted, or one was already open), `false`
- * means this process could not establish that it is — the existing-check failed
- * or the insert was rejected. Both of those branches already logged and
+ * "recorded" means the evidence is represented in the review queue (a row was
+ * inserted, or one was already open), "reviewed" that it was closed there, and
+ * "failed" that this process could not establish either — a check failed or the
+ * insert was rejected. Both of those branches already logged and
  * continued, which was correct while the scan re-read the last 24h on every
  * pass and would simply try again. It is NOT correct once a watermark exists:
  * advancing the mark over a span whose flag never reached `trust_reviews` would
@@ -250,7 +250,8 @@ async function createGamingReview(
   db: SupabaseClient,
   userId: string,
   metadata: Record<string, unknown>,
-): Promise<boolean> {
+  newestEventMs: number,
+): Promise<"recorded" | "reviewed" | "failed"> {
   // Only create if no open gaming review already exists for this user (non-fatal)
   const { data: existing, error: readError } = await db
     .from("trust_reviews")
@@ -261,9 +262,12 @@ async function createGamingReview(
     .maybeSingle();
   if (readError) {
     logger.warn({ err: readError, userId }, "createGamingReview existing-check failed (non-fatal)");
-    return false;
+    return "failed";
   }
-  if (existing) return true;
+  if (existing) return "recorded";
+  // After the check for an open one: a flag that is closed between the two is seen here.
+  const reviewed = await wasReviewed(db, userId, metadata, newestEventMs);
+  if (reviewed !== false) return reviewed === null ? "failed" : "reviewed";
 
   const { error: insError } = await db.from("trust_reviews").insert({
     user_id:     userId,
@@ -273,9 +277,9 @@ async function createGamingReview(
   });
   if (insError) {
     logger.warn({ err: insError, userId }, "createGamingReview insert failed (non-fatal)");
-    return false;
+    return "failed";
   }
-  return true;
+  return "recorded";
 }
 
 /**
@@ -323,7 +327,7 @@ async function detectCheckinClusters(
     // never zero times — the safe direction for an abuse detector.
     const { data, error } = await db
       .from("plan_attendance_events")
-      .select("user_id, geofence_id")
+      .select("user_id, geofence_id, created_at")
       .gt("created_at", win.sinceIso)
       .in("event_type", CHECKIN_CLUSTER_EVENT_TYPES as unknown as string[]);
 
@@ -339,23 +343,24 @@ async function detectCheckinClusters(
     inputRows = rows.length;
 
     // Group by user+geofence
-    const counts = new Map<string, number>();
+    const counts = new Map<string, number>(), newest = new Map<string, number>();
     for (const row of rows) {
       const key = `${row.user_id}:${row.geofence_id}`;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      counts.set(key, (counts.get(key) ?? 0) + 1); noteNewest(newest, key, row.created_at);
     }
 
     let unrecorded = 0;
     for (const [key, count] of counts) {
       if (count > settings.gaming_checkin_cluster_limit) {
-        const [userId] = key.split(":");
-        const recorded = await createGamingReview(db, userId, {
+        const [userId, geofenceId] = key.split(":");
+        const outcome = await createGamingReview(db, userId, {
           pattern: "checkin_cluster",
           checkinCount: count,
           limit: settings.gaming_checkin_cluster_limit,
-        });
-        if (!recorded) unrecorded++;
-        flagged++;
+          geofenceId: geofenceId === "null" ? null : geofenceId,
+        }, newest.get(key) ?? 0);
+        if (outcome === "failed") unrecorded++;
+        if (outcome !== "reviewed") flagged++;
       }
     }
 
@@ -411,7 +416,7 @@ async function detectMutualRings(
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const { data, error } = await db
       .from("trust_events")
-      .select("user_id, source_type, source_id, metadata")
+      .select("user_id, source_type, source_id, metadata, created_at")
       .gt("created_at", since)
       .gt("delta", 0);
 
@@ -426,7 +431,7 @@ async function detectMutualRings(
     // Count total positive events per user
     const totalPerUser = new Map<string, number>();
     // Count events sourced from a specific other user
-    const pairCounts = new Map<string, number>();
+    const pairCounts = new Map<string, number>(); const newest = new Map<string, number>(); // the last event of each direction
 
     for (const row of rows) {
       totalPerUser.set(row.user_id, (totalPerUser.get(row.user_id) ?? 0) + 1);
@@ -435,7 +440,7 @@ async function detectMutualRings(
       // it would score a user's own activity as a 100% mutual rate with herself.
       if (counterparty && counterparty !== row.user_id) {
         const key = `${row.user_id}:${counterparty}`;
-        pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+        pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1); noteNewest(newest, key, row.created_at);
       }
     }
 
@@ -451,13 +456,13 @@ async function detectMutualRings(
       const reverseRate = reverseTotal > 0 ? reverseCount / reverseTotal : 0;
 
       if (rate > settings.gaming_mutual_rate_threshold && reverseRate > settings.gaming_mutual_rate_threshold) {
-        await createGamingReview(db, userId, {
+        const outcome = await createGamingReview(db, userId, {
           pattern: "mutual_ring",
           withUserId: counterpartyId,
           rate,
           reverseRate,
-        });
-        flagged++;
+        }, Math.max(newest.get(key) ?? 0, newest.get(reverseKey) ?? 0));
+        if (outcome !== "reviewed") flagged++;
       }
     }
   } catch {
@@ -502,15 +507,16 @@ async function detectRapidJumps(
     const rows = data as any[];
     inputRows = rows.length;
 
-    const deltaPerUser = new Map<string, number>();
+    const deltaPerUser = new Map<string, number>(), newest = new Map<string, number>();
     for (const row of rows) {
       deltaPerUser.set(row.user_id, (deltaPerUser.get(row.user_id) ?? 0) + (row.delta ?? 0));
+      if (row.delta > 0) noteNewest(newest, row.user_id, row.created_at); // points that were lost are no evidence of a jump
     }
 
     let unrecorded = 0;
     for (const [userId, total] of deltaPerUser) {
       if (total > settings.gaming_rapid_jump_points) {
-        const recorded = await createGamingReview(db, userId, {
+        const outcome = await createGamingReview(db, userId, {
           pattern: "rapid_jump",
           // Kept as `deltaIn24h` deliberately: admin views and any stored
           // review row already read this key, and renaming it would rewrite the
@@ -518,9 +524,9 @@ async function detectRapidJumps(
           // steady state and wider only on a catch-up pass.
           deltaIn24h: total,
           threshold: settings.gaming_rapid_jump_points,
-        });
-        if (!recorded) unrecorded++;
-        flagged++;
+        }, newest.get(userId) ?? 0);
+        if (outcome === "failed") unrecorded++;
+        if (outcome !== "reviewed") flagged++;
       }
     }
 
@@ -595,4 +601,27 @@ export async function runGamingDetectionScan(db: SupabaseClient): Promise<{
     inputs,
     vacuous,
   };
+}
+
+/** The time of the last event under each key. */
+function noteNewest(newest: Map<string, number>, key: string, at: string): void {
+  newest.set(key, Math.max(newest.get(key) ?? 0, Date.parse(at) || 0));
+}
+
+/**
+ * Whether an administrator already closed a flag about this very finding, on everything that is known now. Every scan reads
+ * some events again: the ring its seven days, the other two the last minute, and all since the last mark when a flag could
+ * not be stored. So without this a reviewed flag comes back. An event after the review raises it again. Null: it could not
+ * be read. Then nothing is raised and the mark stays, so that the next pass asks again.
+ *
+ * What has to be the same beside the pattern: the other person of a ring, and the place of a check-in cluster. A flag from
+ * before the place was kept says nothing about it, and counts for every place.
+ */
+async function wasReviewed(db: SupabaseClient, userId: string, finding: Record<string, unknown>, newestEventMs: number): Promise<boolean | null> {
+  const { data, error } = await db.from("trust_reviews").select("status, resolved_at, metadata")
+    .eq("user_id", userId).eq("review_type", "gaming_suspected").in("status", ["resolved", "dismissed"]);
+  if (error) { logger.warn({ err: error, userId }, "the closed gaming reviews could not be read; no flag raised in this pass"); return null; }
+  return ((data as any[]) ?? []).some((r) => (r.status === "resolved" || r.status === "dismissed")
+    && r.metadata?.pattern === finding.pattern && r.metadata?.withUserId === finding.withUserId
+    && (r.metadata?.geofenceId === undefined || r.metadata.geofenceId === finding.geofenceId) && Date.parse(r.resolved_at) >= newestEventMs);
 }

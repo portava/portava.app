@@ -22,16 +22,18 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Avatar } from '../../../components/ui/Avatar.tsx';
 import { UserIdentityLink } from '../../../components/interaction/UserIdentityLink.tsx';
 import {
-  Shield, MapPin, Navigation, Eye, EyeOff, Clock, CheckCircle2,
+  Shield, MapPin, Navigation, EyeOff, CheckCircle2,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
+import { color, dot } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import type { CrewMemberCard as CrewMemberCardType, CrewStatusLabel } from './tripCrewLocation.ts';
 import { UserOverflowMenu } from '../../../components/interaction/UserOverflowMenu.tsx';
-import { presenceAccessibleLabel, presenceIsCurrent, presenceLine } from './presence.ts';
+import { presenceAccessibleLabel, presenceIsCurrent, presenceLine, saysNoPlace } from './presence.ts'; import { spokenValue } from '../../../lib/spokenValue.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 
 interface Props {
   member: CrewMemberCardType;
-  isBlockedByViewer?: boolean;
+  isBlockedByViewer?: boolean; /** The viewer is only invited. The server then hides everybody, so the row says why instead of "Location hidden", as if this person had chosen that. */ afterJoining?: boolean;
   onBlockSuccess?: (userId: string) => void;
 }
 
@@ -44,19 +46,19 @@ type StatusConfig = {
 function getStatusConfig(status: CrewStatusLabel, liveShareExpiresAt?: string | null, positionIsCurrent = false): StatusConfig {
   switch (status) {
     case 'location_hidden':
-      return { label: 'Location hidden', color: color.mute, icon: <EyeOff size={12} color={color.mute} /> };
+      return { label: 'Location hidden', color: brand.secondary, icon: <EyeOff size={17} strokeWidth={2.3} color={brand.secondary} /> };
     case 'not_shared':
-      return { label: 'Not sharing', color: color.mute, icon: <EyeOff size={12} color={color.faint} /> };
+      return { label: 'Not sharing', color: brand.secondary, icon: <EyeOff size={17} strokeWidth={2.3} color={brand.secondary} /> };
     case 'city_only':
-      return { label: 'City only', color: color.mute, icon: <MapPin size={12} color={color.mute} /> };
+      return { label: 'City only', color: brand.secondary, icon: <MapPin size={17} strokeWidth={2.3} color={brand.secondary} /> };
     case 'neighborhood':
-      return { label: 'Neighborhood', color: color.deep, icon: <MapPin size={12} color={color.deep} /> };
+      return { label: 'Neighborhood', color: brand.ink, icon: <MapPin size={17} strokeWidth={2.3} color={brand.ink} /> };
     case 'nearby':
-      return { label: 'Nearby', color: color.deep, icon: <Navigation size={12} color={color.deep} /> };
+      return { label: 'Nearby', color: brand.ink, icon: <Navigation size={17} strokeWidth={2.3} color={brand.ink} /> };
     case 'arrived':
-      return { label: 'Arrived', color: color.success, icon: <CheckCircle2 size={12} color={color.success} /> };
+      return { label: 'Arrived', color: color.success, icon: <CheckCircle2 size={17} strokeWidth={2.3} color={color.success} /> };
     case 'safe_return_active':
-      return { label: 'Safe Return on', color: '#7A4DBF', icon: <Shield size={12} color="#7A4DBF" /> };
+      return { label: 'Safe Return on', color: brand.ink, icon: <Shield size={17} strokeWidth={2.3} color={brand.ink} /> };
     case 'live_sharing_active': {
       const expiry = liveShareExpiresAt ? formatExpiry(liveShareExpiresAt) : null;
       // §10.2: the grant is active; whether the POSITION is current is the
@@ -64,18 +66,18 @@ function getStatusConfig(status: CrewStatusLabel, liveShareExpiresAt?: string | 
       if (!positionIsCurrent) {
         return {
           label: expiry ? `Sharing · last known · ${expiry}` : 'Sharing · last known',
-          color: color.mute,
-          icon: <Navigation size={12} color={color.mute} />,
+          color: brand.secondary,
+          icon: <Navigation size={17} strokeWidth={2.3} color={brand.secondary} />,
         };
       }
       return {
         label: expiry ? `Live · ${expiry}` : 'Live sharing',
-        color: color.signalStrong,
-        icon: <Navigation size={12} color={color.signal} />,
+        color: brand.strong,
+        icon: <Navigation size={17} strokeWidth={2.3} color={brand.strong} />,
       };
     }
     default:
-      return { label: 'Unknown', color: color.mute, icon: <MapPin size={12} color={color.faint} /> };
+      return { label: 'Unknown', color: brand.secondary, icon: <MapPin size={17} strokeWidth={2.3} color={brand.secondary} /> };
   }
 }
 
@@ -87,8 +89,8 @@ function formatExpiry(iso: string): string | null {
   return `${Math.ceil(mins / 60)}h left`;
 }
 
-export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSuccess }: Props) {
-  const [hidden, setHidden] = useState(false);
+export function CrewMemberCard({ member, isBlockedByViewer = false, afterJoining = false, onBlockSuccess }: Props) {
+  'use no memo'; const [hidden, setHidden] = useState(false);
 
   if (hidden) return null;
 
@@ -99,52 +101,58 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
   const effectivePlanCheckIn = isBlockedByViewer ? null : member.planCheckInStatus;
 
   const positionIsCurrent = !isBlockedByViewer && presenceIsCurrent(member);
-  const status = getStatusConfig(effectiveStatusLabel, isBlockedByViewer ? null : member.liveShareExpiresAt, positionIsCurrent);
-  const displayName = member.name ?? member.handle ?? 'Unknown';
+  const status = { ...getStatusConfig(effectiveStatusLabel, isBlockedByViewer ? null : member.liveShareExpiresAt, positionIsCurrent), ...(afterJoining && !isBlockedByViewer && member.statusLabel === 'location_hidden' ? { label: 'After you join' } : {}) };
+  const displayName = primaryIdentityText(member, 'Unknown');
   // Shown only while the member shares something and the server judged the
   // position; a hidden or blocked member has no position line to speak of.
-  const showPresence = !isBlockedByViewer && effectiveStatusLabel !== 'location_hidden' && effectiveStatusLabel !== 'not_shared';
+  const showPresence = !isBlockedByViewer && effectiveStatusLabel !== 'location_hidden' && effectiveStatusLabel !== 'not_shared' && !saysNoPlace(member);
   const line = showPresence ? presenceLine(member) : null;
-  const lineColor = !positionIsCurrent ? color.mute : member.freshnessClass === 'LIVE' ? color.signalStrong : color.deep;
+  const lineColor = !positionIsCurrent ? brand.secondary : member.freshnessClass === 'LIVE' ? brand.strong : brand.ink;
   const a11y = showPresence
     ? `${presenceAccessibleLabel(displayName, member)}, ${status.label}`
     : `${displayName}, ${status.label}`;
 
   return (
-    <View style={s.card} accessible accessibilityLabel={a11y} testID={`crew-member-card-${member.userId ?? 'unknown'}`}>
+    <View style={s.card} accessible={false} testID={`crew-member-card-${member.userId ?? 'unknown'}`}>
       {/* Avatar + Name — tappable identity area.
           style preserves the card's horizontal row layout (Pressable defaults
           to column, which would stack avatar on top of name). */}
       <UserIdentityLink
         userId={member.userId ?? ''}
         handle={member.handle ?? null}
-        style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 12 }}
+        disabled={isBlockedByViewer}
+        accessibilityLabel={a11y} accessibilityValue={spokenValue([effectiveAreaLabel, effectivePlanCheckIn && (effectivePlanCheckIn === 'arrived' ? 'Arrived at plan' : effectivePlanCheckIn), effectiveSafeReturn && 'Safe Return active'].filter(Boolean).join(', '))}
+        style={{ flexDirection: 'row', alignItems: 'flex-start', flex: 1, gap: 14 }}
         testID={`crew-member-identity-${member.userId ?? 'unknown'}`}
       >
       <View style={s.avatarWrap}>
-        <Avatar uri={member.avatarUrl} name={member.name ?? member.handle} size={40} />
+        <Avatar uri={member.avatarUrl} name={primaryIdentityText(member, '')} size={52} />
         {effectiveLiveShare && positionIsCurrent && <View style={s.liveDot} testID="crew-member-live-dot" />}
         {member.ghostMode && !isBlockedByViewer && <View style={s.ghostDot} />}
       </View>
 
       {/* Info */}
       <View style={s.body}>
-        <Text style={s.name} numberOfLines={1}>{displayName}</Text>
+        <Text style={s.name} numberOfLines={2}>{displayName}</Text>
+        {/* Status badge */}
+        <View style={s.badge}>
+          {status.icon}
+          <Text accessible={false} style={[s.badgeText, { color: status.color }]}>{status.label}</Text>
+        </View>
         {line ? (
           <View style={s.areaRow}>
-            <Clock size={11} color={lineColor} />
             <Text style={[s.areaLabel, { color: lineColor }]} testID="crew-member-presence-line">{line}</Text>
           </View>
         ) : null}
         {effectiveAreaLabel ? (
           <View style={s.areaRow}>
-            <MapPin size={11} color={color.mute} />
-            <Text style={s.areaLabel} numberOfLines={1}>{effectiveAreaLabel}</Text>
+            <MapPin size={15} strokeWidth={2.3} color={brand.secondary} />
+            <Text style={s.areaLabel} numberOfLines={2}>{effectiveAreaLabel}</Text>
           </View>
         ) : null}
         {effectivePlanCheckIn ? (
           <View style={s.areaRow}>
-            <CheckCircle2 size={11} color={color.success} />
+            <CheckCircle2 size={15} strokeWidth={2.3} color={color.success} />
             <Text style={[s.areaLabel, { color: color.success }]}>
               {effectivePlanCheckIn === 'arrived' ? 'Arrived at plan' : effectivePlanCheckIn}
             </Text>
@@ -152,24 +160,18 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
         ) : null}
         {effectiveSafeReturn ? (
           <View style={s.areaRow}>
-            <Shield size={11} color="#7A4DBF" />
-            <Text style={[s.areaLabel, { color: '#7A4DBF' }]}>Safe Return active</Text>
+            <Shield size={15} strokeWidth={2.3} color={brand.ink} />
+            <Text style={[s.areaLabel, { color: brand.ink }]}>Safe Return active</Text>
           </View>
         ) : null}
       </View>
       </UserIdentityLink>
 
-      {/* Status badge */}
-      <View style={[s.badge, { borderColor: status.color + '33', backgroundColor: status.color + '11' }]}>
-        {status.icon}
-        <Text style={[s.badgeText, { color: status.color }]}>{status.label}</Text>
-      </View>
-
       {/* Overflow menu — hidden when already blocked */}
       {member.userId && !isBlockedByViewer && (
         <UserOverflowMenu
           userId={member.userId}
-          displayName={member.name ?? member.handle ?? 'Crew member'}
+          displayName={primaryIdentityText(member, 'Crew member')}
           onBlockSuccess={(uid) => { setHidden(true); onBlockSuccess?.(uid); }}
         />
       )}
@@ -178,34 +180,22 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
 }
 
 const s = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: brand.line },
   avatarWrap: { position: 'relative' },
   liveDot: {
     position: 'absolute', right: -1, bottom: -1,
     width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2,
-    backgroundColor: color.signal, borderWidth: 2, borderColor: color.paperRaised,
+    backgroundColor: brand.orange, borderWidth: 2, borderColor: brand.paper,
   },
   ghostDot: {
     position: 'absolute', right: -1, bottom: -1,
     width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2,
-    backgroundColor: color.mute, borderWidth: 2, borderColor: color.paperRaised,
+    backgroundColor: brand.secondary, borderWidth: 2, borderColor: brand.paper,
   },
   body: { flex: 1, minWidth: 0 },
-  name: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  areaRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
-  areaLabel: { ...t.small, color: color.mute, fontSize: 11 },
-  badge: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 8, paddingVertical: 4,
-    borderRadius: radius.pill, borderWidth: 1,
-    maxWidth: 130,
-  },
-  badgeText: { ...t.small, fontWeight: '700', fontSize: 11 },
+  name: { ...tripCard.title, fontSize: 18, lineHeight: 23 },
+  areaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 },
+  areaLabel: { ...tripCard.detail, marginTop: 0, flexShrink: 1 },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 },
+  badgeText: { fontSize: 14.5, lineHeight: 19, fontWeight: '700', letterSpacing: -0.2, flexShrink: 1 },
 });

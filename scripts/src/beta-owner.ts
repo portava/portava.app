@@ -317,7 +317,7 @@ export async function betaStatus(
   const gates: Gate[] = [];
   const base = opts.base ?? BETA_WEB_ORIGIN;
 
-  // Step 0 / 3 — Supabase Auth on beta refuses new users (public settings).
+  // Step 0 / 3 — Check whether beta Auth accepts new users (public settings).
   let key: string | null = null;
   try { key = opts.publishableKey ?? (opts.readPublishableKey ?? betaPublishableKey)(); } catch { key = null; }
   let auth: { status: number; body: Record<string, unknown> | null } | null = null;
@@ -390,7 +390,7 @@ export async function betaStatus(
     );
   }
 
-  // Step 3 — configured: the config run, and Supabase Auth's own disable_signup (what closes the app's path).
+  // Step 3 — configured: the config run, and Supabase Auth's signup setting.
   const cfg = await runs(exec, "beta-config.yml");
   const lastCfg = cfg?.[0];
   gates.push(
@@ -403,13 +403,13 @@ export async function betaStatus(
   const disable = auth?.status === 200 ? auth.body?.disable_signup : undefined;
   gates.push(
     auth?.status !== 200
-      ? { id: "3b", name: "Supabase Auth refuses new users on beta", state: "UNKNOWN", detail: "the public settings read did not answer 200" }
-      : disable === true
-        ? { id: "3b", name: "Supabase Auth refuses new users on beta", state: "PASS", detail: "disable_signup=true" }
+      ? { id: "3b", name: "Supabase Auth permits new users on beta", state: "UNKNOWN", detail: "the public settings read did not answer 200" }
+      : disable === false
+        ? { id: "3b", name: "Supabase Auth permits new users on beta", state: "PASS", detail: "disable_signup=false" }
         : {
-            id: "3b", name: "Supabase Auth refuses new users on beta", state: "OPEN",
-            detail: `disable_signup=${JSON.stringify(disable)}: Supabase Auth on beta still accepts sign-ups (the app's own path)`,
-            next: `${PROVISION_CMD}   (or now, with no token: beta project dashboard → Authentication → Sign In / Providers → turn off "Allow new users to sign up")`,
+            id: "3b", name: "Supabase Auth permits new users on beta", state: "OPEN",
+            detail: `disable_signup=${JSON.stringify(disable)}: Supabase Auth on beta has not confirmed public signup`,
+            next: `${PROVISION_CMD}   (verify the profile privacy boundary before opening registration)`,
           },
   );
 
@@ -462,7 +462,7 @@ export async function betaStatus(
   );
 
   // Steps 8–9 — not observable without the owner's credentials.
-  gates.push({ id: "8", name: "tester accounts created", state: "MANUAL", detail: "ONLY after gate 3c PASSES; needs the beta project dashboard (Authentication → Users → Add user, Auto Confirm)" });
+  gates.push({ id: "8", name: "tester accounts created", state: "MANUAL", detail: "ONLY after gate 3c PASSES: register in the app with an email the tester controls." });
   gates.push({ id: "9", name: "beta app built and distributed", state: "MANUAL", detail: "needs the Expo account: cd travel-buddy-standalone && eas build --profile beta --platform all (docs/eas-runbook.md)" });
   return gates;
 }
@@ -581,11 +581,11 @@ export async function provisionBeta(argv: readonly string[], d: ProvisionDeps): 
     d.log(`FAILED: the Auth read-back did not complete: ${(err as Error).message}`);
     return 1;
   }
-  if (auth.status !== 200 || auth.body?.disable_signup !== true) {
-    d.log(`FAILED: portava-beta's Auth settings read back ${auth.status} disable_signup=${JSON.stringify(auth.body?.disable_signup)}; expected 200 and true.`);
+  if (auth.status !== 200 || auth.body?.disable_signup !== false) {
+    d.log(`FAILED: portava-beta's Auth settings read back ${auth.status} disable_signup=${JSON.stringify(auth.body?.disable_signup)}; expected 200 and false.`);
     return 1;
   }
-  d.log("DONE: schema built, configuration applied, Supabase Auth refuses new users. Next: runbook steps 4-6 (fork, Secrets, deploy), then pnpm -C scripts beta:smoke --base https://portava-beta.replit.app");
+  d.log("DONE: schema built, configuration applied, Supabase Auth accepts new users. Next: verify the Render deployment using pnpm -C scripts beta:smoke --base https://rumazi-staging.onrender.com");
   return 0;
 }
 

@@ -35,8 +35,8 @@
  * fabricate a crew, so failing soft here cannot manufacture a group.
  */
 
-/** Membership roles that count as an accepted crew member (mirrors tripMembership). */
-const ACCEPTED_ROLES = ["owner", "member"] as const;
+// Who counts as of the crew: the same rule as for a trip that the client names (isSharedCrewMember).
+import { takesPartInTrip } from "../domain/trips/invariants/tripMembership.js";
 
 /** A trip qualifies as a shared crew only with at least this many distinct members. */
 const MIN_CREW_MEMBERS = 2;
@@ -62,7 +62,6 @@ export async function resolveActiveCrewId(sc: any, actorId: string, now: Date): 
     const today = now.toISOString().slice(0, 10);
     const lo = shiftDay(today, -1); // timezone tolerance, fail-closed toward collapsing
     const hi = shiftDay(today, 1);
-    const roles = ACCEPTED_ROLES as unknown as string[];
 
     // Candidate active trips the actor owns…
     const owned = await sc
@@ -71,8 +70,8 @@ export async function resolveActiveCrewId(sc: any, actorId: string, now: Date): 
 
     // …or is an accepted member of.
     const memberships = await sc
-      .from("trip_members").select("trip_id").eq("user_id", actorId).in("role", roles);
-    const memberTripIds = ((memberships?.data as any[]) ?? []).map((r) => r.trip_id).filter(Boolean);
+      .from("trip_members").select("trip_id, role, status, permissions").eq("user_id", actorId);
+    const memberTripIds = ((memberships?.data as any[]) ?? []).filter(takesPartInTrip).map((r) => r.trip_id).filter(Boolean);
     let memberTrips: TripRow[] = [];
     if (memberTripIds.length > 0) {
       const mt = await sc
@@ -95,14 +94,14 @@ export async function resolveActiveCrewId(sc: any, actorId: string, now: Date): 
     // per candidate, and return the first with ≥2. A solo-owned trip → null.
     const ids = candidates.map((c) => c.id);
     const memberRows = await sc
-      .from("trip_members").select("trip_id, user_id").in("trip_id", ids).in("role", roles);
+      .from("trip_members").select("trip_id, user_id, role, status, permissions").in("trip_id", ids);
     const membersByTrip = new Map<string, Set<string>>();
     for (const c of candidates) {
       const s = new Set<string>();
       if (c.owner_id) s.add(c.owner_id);
       membersByTrip.set(c.id, s);
     }
-    for (const r of ((memberRows?.data as any[]) ?? [])) {
+    for (const r of ((memberRows?.data as any[]) ?? []).filter(takesPartInTrip)) {
       const s = membersByTrip.get(r.trip_id);
       if (s && r.user_id) s.add(r.user_id);
     }

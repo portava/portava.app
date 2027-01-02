@@ -3,7 +3,8 @@ import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useAiWritingAssist } from '../../../hooks/useAiWritingAssist.ts';
 import { AiWritingAssist } from './AiWritingAssist.tsx';
-import { color, space, type as typography } from '../../../theme/tokens.ts';
+import { choice, field } from '../../../components/ui/formKit.tsx';
+import { space } from '../../../theme/tokens.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 
 type Props = {
@@ -39,11 +40,11 @@ function WritingControl(props: Props) {
   };
   return (
     <View style={styles.wrap}>
-      <Pressable accessibilityRole="button" onPress={request} style={styles.action}>
-        <Text style={styles.actionText}>{active || timedOut ? 'Try another draft' : 'Refine with AI'}</Text>
+      <Pressable accessibilityRole="button" onPress={request} style={({ pressed }) => [choice.chip, styles.action, pressed && choice.pressed]}>
+        <Text style={choice.text}>{active || timedOut ? 'Try another draft' : 'Refine with AI'}</Text>
       </Pressable>
-      <Text style={styles.help}>Uses only this text. Review the draft before replacing your words.</Text>
-      {timedOut && <Text style={styles.help} accessibilityRole="alert">A draft is unavailable right now. Your text has not changed.</Text>}
+      <Text style={field.hint}>Uses only this text. Review the draft before replacing your words.</Text>
+      {timedOut && <Text style={field.hint} accessibilityRole="alert">A draft is unavailable right now. Your text has not changed.</Text>}
       {active && <WritingRequest key={attempt} {...props}
         onCancel={() => setActive(false)}
         onTimeout={() => { setActive(false); setTimedOut(true); }}
@@ -73,17 +74,15 @@ function WritingRequest({ onCancel, onTimeout, maxLength = 2000, ...props }: Pro
         onInsert={proposal => {
           if (mounted.current && isCurrentDiscoveryScope(scope) && (!AppState.currentState || AppState.currentState === 'active')) props.onInsert(proposal.insertText);
         }} />
-      {result.settled && proposals.length === 0 && <Text style={styles.help} accessibilityRole="alert">No draft is available. You can keep editing or try again.</Text>}
-      <Pressable accessibilityRole="button" onPress={onCancel} style={styles.action}>
-        <Text style={styles.actionText}>Dismiss writing help</Text>
+      {result.settled && proposals.length === 0 && <Text style={field.hint} accessibilityRole="alert">No draft is available. You can keep editing or try again.</Text>}
+      <Pressable accessibilityRole="button" onPress={onCancel} style={({ pressed }) => [choice.chip, styles.action, pressed && choice.pressed]}>
+        <Text style={choice.text}>Dismiss writing help</Text>
       </Pressable>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: space.xs },
-  action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  actionText: { ...(typography.small as object), color: color.signal },
-  help: { ...(typography.small as object), color: color.mute },
+  wrap: { gap: space.sm },
+  action: { alignSelf: 'flex-start' },
 });

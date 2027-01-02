@@ -34,22 +34,23 @@
  *     reveal-gated gem gets no ref at all — not its id, not its name.
  */
 
+import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { canEditPlan, isAcceptedTripMember } from "../../lib/http.js";
+import { canEditPlan } from "../../lib/http.js";
 import { isKillSwitchEngaged, isFlagEnabled } from "../../lib/featureFlags.js";
 import { isCompassEnabled } from "../../compass/flags.js";
 import {
   disclosureForRow,
   loadEligibleCandidatesOrRefuse,
-  loadProjectionGemContext,
+  loadProjectionGemContext, MediaCandidatesUnavailableError,
   type ViewerResolved,
-} from "./MediaProjectionService.js";
-import { resolveExperience } from "./MediaExperienceResolver.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
-import { areSharedMomentsEnabled, momentRole, type MomentRole } from "../../lib/places/sharedMoments.js";
+} from "./MediaProjectionService.js"; import { readPostAccess, type AskedPost, type PostRead } from "../../lib/postReadAccess.js";
+import { readVisibleMediaTrip, resolveExperience } from "./MediaExperienceResolver.js";
+import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { isBlockedBetween } from "../../lib/blockGuard.js";
+import { areSharedMomentsEnabled, openMomentRole, type MomentRole } from "../../lib/places/sharedMoments.js";
 import type { MediaCandidateRow } from "../../lib/media/mediaProjection.js";
 import { probeTrailReviewState } from "../../lib/media/trailReviewSchemaCapability.js"; // D-66 + 3977 through lib/capability: no door names trails.review_state before this answers "ready"
-import { trailIsPublic } from "../trails/TrailService.js"; // lead ruling D-66: same line, so no cited line below moves
+import { postsNotOut } from "../../lib/postcardRelease.js"; import { trailIsPublic } from "../trails/TrailService.js"; // lead ruling D-66: same line, so no cited line below moves
 
 // ── Entity refs the media resolves to ─────────────────────────────────────────
 
@@ -181,11 +182,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Load a single media row for the viewer, THROUGH the shared media-eligibility
  * gate (the same fail-closed distribution gate the feed/projection use). Returns
  * null when the viewer may not see it (blocked / private / restricted / missing).
- * Never throws.
+ * Throws MediaCandidatesUnavailableError (a 503) when what decides it could not be read.
  *
  * Feed-type selection mirrors GET /media/:id: an item by an author the viewer
- * follows (or their own) is eligible under the "following" gate; otherwise only
- * a public item passes the "for_you" gate.
+ * follows (or their own), and one for a trip's crew, who need not follow the author, is
+ * asked under the "following" gate; otherwise only a public item passes the "for_you" gate.
  */
 export async function loadEligibleMediaRow(
   sc: SupabaseClient,
@@ -196,33 +197,30 @@ export async function loadEligibleMediaRow(
 ): Promise<MediaCandidateRow | null> {
   if (!UUID_RE.test(mediaId)) return null;
 
-  let authorId: string | null = null;
+  let post: AskedPost | null = null, opens: PostRead = "closed"; // the question of the post's own page, as GET /media/:id asks it: nobody opens the post of a suspended or banned account
   try {
-    const { data } = await (sc as any)
+    const { data, error } = await (sc as any)
       .from("posts")
-      .select("author_id")
+      .select("author_id, visibility, trip_id, post_status")
       .eq("id", mediaId)
       .maybeSingle();
-    authorId = (data as any)?.author_id ?? null;
+    post = (data as AskedPost | null) ?? null; if (error) opens = "unreadable"; else if (post) opens = await readPostAccess(sc, viewer.viewerId, post);
   } catch {
     return null;
   }
-
-  const ownedOrFollowed =
-    !!authorId && (authorId === viewer.viewerId || viewer.followedCreatorIds.has(authorId));
-
-  const rows = await loadEligibleCandidatesOrRefuse(sc, viewer, {
-    feedType: ownedOrFollowed ? "following" : "for_you",
-    authorId: ownedOrFollowed ? authorId : null,
+  if (opens === "unreadable") throw new MediaCandidatesUnavailableError("eligibility", "whether the viewer may open the post could not be read"); if (opens === "closed" || !post) return null;
+  const authorId = post.author_id, forCrew = post.visibility === "trip_only", byAuthor =
+    forCrew || authorId === viewer.viewerId || viewer.followedCreatorIds.has(authorId);
+  const asking = forCrew ? { ...viewer, followedCreatorIds: new Set([authorId]) } : viewer; // the gate still asks for the membership (viewerTripIds)
+  const rows = await loadEligibleCandidatesOrRefuse(sc, asking, {
+    feedType: byAuthor ? "following" : "for_you",
+    authorId: byAuthor ? authorId : null,
     postIds: [mediaId],
     limit: 1,
     nowMs,
   });
   return rows[0] ?? null;
 }
-
-/** Trip roles that count as "the viewer may see this trip" (read eligibility). */
-const TRIP_MEMBER_ROLES = ["owner", "co_host", "member", "viewer"];
 
 /**
  * Resolve the entity refs a media row points at, applying VIEWER eligibility to
@@ -237,7 +235,7 @@ export async function resolveMediaEntities(
   const mediaId = String((row as any).id);
   const rawPlaceId =
     typeof (row as any).canonical_place_id === "string" ? (row as any).canonical_place_id : null;
-  const rawTripId = typeof (row as any).trip_id === "string" ? (row as any).trip_id : null;
+  const rawTripId: string | null = typeof (row as any).trip_id === "string" ? (row as any).trip_id : null;
 
   // The SAME location/gem choke point every other media surface runs through
   // (lib/mediaLocationVisibility). The rail's labels are the venue name and the
@@ -263,17 +261,17 @@ export async function resolveMediaEntities(
   // through the gem surfaces' own predicate (mayDiscloseGemIdentity, which is
   // the `hidden_gems_public_read` RLS policy plus the owner bypass). A protected
   // / reveal-gated / non-active gem yields NO ref at all: not its id, not its
-  // name. FAIL CLOSED — a failed lookup also yields no ref.
-  let gemId: string | null = null;
-  if (rawPlaceId) {
+  // name. FAIL CLOSED — a failed lookup also yields no ref. Asked with `placeId`:
+  // a gem at a place the author withholds would tell that very place.
+  let gemId: string | null = null; if (placeId) {
     try {
       const { data } = await (sc as any)
         .from("hidden_gems")
-        .select("id, name, status, sensitivity_level, submitted_by")
-        .eq("canonical_place_id", rawPlaceId)
+        .select("id, name, status, sensitivity_level, visibility, moderation_status, submitted_by")
+        .eq("canonical_place_id", placeId).or(gemIdentityFilter(viewer.viewerId))
         .maybeSingle();
       const g = data as any;
-      if (g && g.id && mayDiscloseGemIdentity(g, viewer.viewerId)) {
+      if (g && g.id && mayDiscloseGemIdentity(g, viewer.viewerId) && !(g.submitted_by && g.submitted_by !== viewer.viewerId && await isBlockedBetween(sc, viewer.viewerId, g.submitted_by))) {
         gemId = String(g.id);
         refs.push({ kind: "gem", id: gemId, label: typeof g.name === "string" ? g.name : placeLabel });
       }
@@ -286,36 +284,10 @@ export async function resolveMediaEntities(
   // member). A trip the viewer cannot see is NOT exposed as a ref.
   let tripId: string | null = null;
   if (rawTripId) {
-    try {
-      const { data: trip } = await (sc as any)
-        .from("trips")
-        .select("id, title, owner_id, visibility")
-        .eq("id", rawTripId)
-        .maybeSingle();
-      if (trip) {
-        const visibility = ((trip as any).visibility as string | null) ?? "members";
-        let mayView = visibility === "public" || (trip as any).owner_id === viewer.viewerId;
-        if (!mayView) {
-          const { data: member } = await (sc as any)
-            .from("trip_members")
-            .select("role")
-            .eq("trip_id", rawTripId)
-            .eq("user_id", viewer.viewerId)
-            .in("role", TRIP_MEMBER_ROLES)
-            .maybeSingle();
-          mayView = Boolean(member);
-        }
-        if (mayView) {
-          tripId = rawTripId;
-          refs.push({
-            kind: "trip",
-            id: rawTripId,
-            label: typeof (trip as any).title === "string" ? (trip as any).title : null,
-          });
-        }
-      }
-    } catch {
-      /* non-fatal — no trip ref */
+    const trip = await readVisibleMediaTrip(sc, viewer, rawTripId);
+    if (trip) {
+      tripId = rawTripId;
+      refs.push({ kind: "trip", id: tripId, label: typeof trip.title === "string" ? trip.title : null });
     }
   }
 
@@ -329,8 +301,8 @@ export async function resolveMediaEntities(
   //      routes/sharedMoments.ts::guard makes before any Moment read.
   //   2. An APPROVED contribution. A pending/removed contribution is not a
   //      membership of the media.
-  //   3. `momentRole(...) !== null` — accepted membership, the same predicate
-  //      GET /shared-moments/:id answers `not_member` on. A non-member learns
+  //   3. `openMomentRole(...) !== null` — accepted membership and no block with
+  //      its owner, as GET /shared-moments/:id asks. Anybody else learns
   //      nothing: not the id, not the title.
   //
   // FAIL CLOSED — any failed read yields no ref. An ARCHIVED Moment yields no
@@ -348,7 +320,7 @@ export async function resolveMediaEntities(
         .maybeSingle();
       const momentId = (contribution as any)?.moment_id;
       if (typeof momentId === "string" && momentId.length > 0) {
-        const role = await momentRole(sc, momentId, viewer.viewerId);
+        const role = await openMomentRole(sc, momentId, viewer.viewerId);
         if (role) {
           const { data: moment } = await (sc as any)
             .from("shared_moments")
@@ -403,11 +375,13 @@ export async function loadPlanEditableTripIds(
   try {
     const { data, error } = await (sc as any)
       .from("trip_members")
-      .select("trip_id, role")
+      .select("trip_id, role, status, permissions")
       .eq("user_id", userId)
       .neq("role", "invited");
     if (error || !Array.isArray(data)) return null; // the read did not run — not "no trips"
-    candidateTripIds = (data as any[]).map((r) => String(r.trip_id)).slice(0, max);
+    candidateTripIds = (data as any[])
+      .filter(r => (r.status == null || r.status === "accepted") && retainedAccessOf(r) !== "retained_record_only")
+      .map(r => String(r.trip_id)).slice(0, max);
   } catch {
     return null;
   }
@@ -1145,7 +1119,7 @@ export async function withSection21Actions(
     if (!error && pc && (pc as any).status === "active" && !(pc as any).deleted_at) {
       const own = (pc as any).user_id === viewer.viewerId;
       let shown = own;
-      if (!own && (pc as any).visibility === "public") {
+      if (!own && (pc as any).visibility === "public" && !(await postsNotOut(sc, [mediaId])).ids.has(mediaId)) { // the wall asks the post, not only the copy (lib/postcardRelease)
         const { data: author, error: aErr } = await (sc as any)
           .from("profiles")
           .select("id, passport_visibility, is_private")

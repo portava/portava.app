@@ -228,7 +228,7 @@ router.post("/auth/signup", signupLimiter, asyncHandler(async (req, res) => {
   // scripts/src/beta-configure.ts) and the sign-up screen's advisory message.
   const inviteOnly = await isFlagEnabled(client, "invite_only_beta");
   if (inviteOnly) {
-    res.status(403).json({ error: "invite_required", message: "Portava is invite-only right now. You need an invite to create an account." });
+    res.status(403).json({ error: "invite_required", message: "Rumazi is invite-only right now. You need an invite to create an account." });
     return;
   }
 

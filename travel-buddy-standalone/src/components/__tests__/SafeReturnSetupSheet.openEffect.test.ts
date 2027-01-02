@@ -51,6 +51,26 @@ function makeCallbacks(overrides: {
   };
 }
 
+// ── Safe Return switched off ──────────────────────────────────────────────────
+
+describe('SafeReturnSetupSheet open-effect — switched off', () => {
+  it('tells it and closes, and opens no form', async () => {
+    const order: string[] = [];
+    const result = await runOpenEffect({
+      onStarted: () => order.push('started'), onSwitchedOff: () => order.push('off'), onClose: () => order.push('close'),
+      getActiveSession: async () => ({ session: null, featureEnabled: false }),
+    });
+    assert.deepEqual([result, order], [{ modalShouldOpen: false }, ['off', 'close']]);
+  });
+
+  it('CONTROL: an answer that does not say so, or a failed read, still opens the form', async () => {
+    for (const answer of [{ session: null }, { session: null, featureEnabled: true }, { session: null, unavailable: true as const }]) {
+      const result = await runOpenEffect({ onSwitchedOff: () => assert.fail('not switched off'), onClose: () => {}, getActiveSession: async () => answer });
+      assert.equal(result.modalShouldOpen, true);
+    }
+  });
+});
+
 // ── A) active session found → redirect ────────────────────────────────────────
 
 describe('SafeReturnSetupSheet open-effect — active session found', () => {

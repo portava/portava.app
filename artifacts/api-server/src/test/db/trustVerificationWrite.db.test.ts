@@ -262,3 +262,7 @@ describe("census-trust §31 — TV-U8: the verification write and the trust tabl
     }
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("identity_verifications");

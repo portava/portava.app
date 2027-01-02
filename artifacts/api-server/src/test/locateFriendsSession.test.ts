@@ -440,7 +440,7 @@ describe("(b) an expired session serves nothing, with no sweep anywhere", () => 
 describe("(c) precision can only tighten — never widen, at any step", () => {
   it("the feature ceiling is DERIVED from the authority, not re-declared", () => {
     assert.ok(
-      Object.values(FEATURE_PRECISION_CEILING).includes(LOCATE_FRIENDS_FEATURE_CEILING),
+      Object.values(FEATURE_PRECISION_CEILING).some(value => value === LOCATE_FRIENDS_FEATURE_CEILING),
       "the ceiling must still be a row of presence/domain/types.ts FEATURE_PRECISION_CEILING",
     );
     assert.equal(LOCATE_FRIENDS_FEATURE_CEILING, FEATURE_PRECISION_CEILING.crew);
@@ -1379,6 +1379,15 @@ describe("(g) the permitted-location share channel expires and is revocable", ()
     assert.equal(closed.status, "expired");
     assert.deepEqual(closed.members, []);
     assert.ok(db._tables[POSITIONS_TABLE].length > 0, "the row is still on disk — read-time expiry, not a sweep");
+  });
+
+  it("names somebody by their real name only while they show it, else by their handle", async () => {
+    for (const [show_real_name, name] of [[true, "Bob Realname"], [false, "@bob_handle"]] as const) {
+      const db = makeDb({ sessions: [session()], members: [member(ALICE), member(BOB)], positions: [position(BOB)], profiles: [{ id: BOB, display_name: "Bob Realname", username: "bob_handle" } as any] });
+      db._tables.profile_privacy_settings = [{ user_id: BOB, show_real_name }];
+      const read = await readSessionForViewer(db as any, SESSION, ALICE, NOW);
+      assert.deepEqual(read.members.map((m: any) => m.displayName), [name]);
+    }
   });
 
   it("is revoked by a leave: the shared point is DELETED, not left for a sweep", async () => {

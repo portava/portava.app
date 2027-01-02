@@ -30,7 +30,7 @@
  * that the component depends on. If either contract changes, the tests catch it.
  */
 import type { PostCategory } from '../types/models.ts';
-
+import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import type { PostVisibility } from '../services/posts.ts';
 // ── Submit lock ───────────────────────────────────────────────────────────────
 
 /**
@@ -154,7 +154,7 @@ export function createComposerDismissHandlers(onClose: () => void): ComposerDism
 
 /** Shape returned by the `create()` service call in handleSubmit(). */
 export interface CreateResult {
-  ok: boolean; data?: { postStatus?: string | null } | null; // the created post, when the server says how it was stored
+  ok: boolean; data?: { postStatus?: string | null; visibility?: PostVisibility; status?: string; exactPlaceHidden?: string | null } | null; // the created post, when the server says how it was stored
   errorKind?: string;
   message?: string;
 }
@@ -165,7 +165,7 @@ export interface CreateResult {
  */
 export interface SubmitResultHandlers {
   /** Called before onClose() when the post was created successfully. */
-  onSuccess?: () => void; /** The post was created but the server is HOLDING it (post after I leave, a chosen time, a safety review): say so, or it looks lost. */ onHeld?: (postStatus: string) => void;
+  onSuccess?: () => void; /** The post was created but the server is HOLDING it (post after I leave, a chosen time, a safety review): say so, or it looks lost. `earlier`: as below. */ onHeld?: (postStatus: string, earlier?: PostVisibility) => void; /** Who the post was sent for. */ sentFor?: PostVisibility; /** The server answered with the post of an earlier request, and that one is for somebody else than this one was sent for: say who can see it. */ onEarlier?: (visibility: PostVisibility) => void; /** The server answered with an earlier post that others cannot see, whoever it is for: 'deleted', 'hidden', or its post_status. */ onUnseen?: (state: string) => void; /** The post is out, and others do not see its exact place although it was shared. */ onPlaceHidden?: (why: string) => void;
   /** Closes the composer sheet. Called on success AND on unauthenticated error. */
   onClose: () => void;
   /** Clears the session when the server returns unauthenticated. */
@@ -217,7 +217,7 @@ export async function handleSubmitResult(
 ): Promise<void> {
   if (result.ok) {
     handlers.onSuccess?.();
-    handlers.onClose(); const held = result.data?.postStatus; if (typeof held === 'string' && held.startsWith('pending_')) handlers.onHeld?.(held);
+    handlers.onClose(); const held = result.data?.postStatus, earlier = earlierAudience(result.data, handlers.sentFor), unseen = unseenState(result.data); if (unseen) handlers.onUnseen?.(unseen); else if (typeof held === 'string' && held.startsWith('pending_')) handlers.onHeld?.(held, earlier); else if (earlier) handlers.onEarlier?.(earlier); else if (result.data?.exactPlaceHidden) handlers.onPlaceHidden?.(result.data.exactPlaceHidden);
     return;
   }
 
@@ -229,9 +229,9 @@ export async function handleSubmitResult(
   }
 
   const msg =
-    SUBMIT_ERROR_MESSAGES[result.errorKind ?? ''] ??
-    result.message ??
-    'Could not post.';
+    SUBMIT_ERROR_MESSAGES[result.errorKind ?? ''] ?? errorCopy(
+      result.message, 'Could not post.', UNCONFIRMED_CHANGE,
+    );
   handlers.setError(msg);
 }
 
@@ -319,7 +319,7 @@ export async function handleUploadResult(
     return { continue: false };
   }
 
-  handlers.setError(result.message ?? 'Media upload failed.');
+  handlers.setError(errorCopy(result.message, 'Media upload failed.'));
   return { continue: false };
 }
 
@@ -522,7 +522,7 @@ export function handleFilterApplyResult(
   handlers.setFilterEditorOpen(false);
 
   if (!outcome.ok) {
-    handlers.setError(outcome.message ?? 'Filter could not be applied.');
+    handlers.setError(errorCopy(outcome.message, 'Filter could not be applied.'));
     return { continue: false };
   }
 
@@ -531,4 +531,15 @@ export function handleFilterApplyResult(
   handlers.setFilterIntensity(outcome.filterIntensity);
   handlers.setFilterEditorPending(null);
   return { continue: true };
+}
+
+/** A retry is answered with the post that an earlier request made, as it is now. Who it is for, when that is not what was sent. Whether anybody can see it: `unseenState`. */
+const earlierAudience = (post: CreateResult['data'], sentFor?: PostVisibility): PostVisibility | undefined =>
+  sentFor && post?.visibility && post.visibility !== sentFor ? post.visibility : undefined;
+
+/** The server shows a post to others only while it is active and published. One that waits is told as held; any other is seen by its author at most, whatever its visibility says. */
+export function unseenState(post: CreateResult['data']): string | undefined {
+  const status = post?.status ?? 'active', published = post?.postStatus ?? 'published';
+  if (status !== 'active') return status === 'deleted' ? 'deleted' : 'hidden';
+  return published === 'published' || published.startsWith('pending_') ? undefined : published;
 }

@@ -31,6 +31,8 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import sharedMomentsRouter from "../routes/sharedMoments.js";
+import { globalErrorHandler } from "../lib/errorEnvelope.js";
+import { seesMoment } from "../lib/places/sharedMoments.js";
 
 const OWNER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const INVITEE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -165,6 +167,7 @@ async function startApp(state: FakeState, failTables = new Set<string>()) {
   app.use(express.json());
   app.use((req: any, _r: any, next: any) => { req.log = { error: () => {}, info: () => {}, warn: () => {} }; next(); });
   app.use("/api", sharedMomentsRouter);
+  app.use(globalErrorHandler); // as in app.ts
   return new Promise<{ baseUrl: string; close: () => Promise<void> }>((resolve, reject) => {
     const srv = http.createServer(app);
     srv.listen(0, "127.0.0.1", () => {
@@ -208,6 +211,20 @@ describe("GET /shared-moments/:id/preview — the door an invitation or a reques
     assert.equal(body.moment.joinPolicy, "approval_required");
   }));
 
+  it("shows linked trip and exact place context only in an accepted member's preview", () => withApp(async (base, state) => {
+    const moment = state.shared_moments.find((r: any) => r.id === M_OPEN)!;
+    moment.trip_id = M_INVITE;
+    moment.place_day_id = PLACE;
+    for (const token of ["stranger", "requester", "invitee"]) {
+      const {status, body} = await call(base, "GET", `/api/shared-moments/${M_OPEN}/preview`, token);
+      assert.equal(status, 200);
+      const accepted = body.myStatus === "accepted";
+      assert.equal(body.moment.tripId, accepted ? M_INVITE : null);
+      assert.equal(body.moment.placeDayId, accepted ? PLACE : null);
+      assert.equal(body.moment.placeId, accepted ? PLACE : null);
+    }
+  }));
+
   it("an offered suggestion opens the preview of an invite-only Moment", () => withApp(async (base) => {
     // REQUESTER holds an offered suggestion for M_INVITE in the fixture.
     const { status } = await call(base, "GET", `/api/shared-moments/${M_INVITE}/preview`, "requester");
@@ -229,6 +246,28 @@ describe("GET /shared-moments/:id/preview — the door an invitation or a reques
     const { status } = await call(base, "GET", `/api/shared-moments/${M_OPEN}/preview`, "stranger");
     assert.equal(status, 503);
   }, baseState(), new Set(["blocks"])));
+});
+
+describe("GET /shared-moments/:id — who is in it", () => {
+  it("lists the accepted members", () => withApp(async (base) => {
+    const { status, body } = await call(base, "GET", `/api/shared-moments/${M_OPEN}`, "invitee");
+    assert.equal(status, 200);
+    assert.deepEqual(body.members.map((m: any) => m.userId).sort(), [OWNER, INVITEE, PRIVATE_MEMBER].sort());
+  }));
+
+  it("asks to try again when the members cannot be read, and never says that there are none", () => withApp(async (base, state) => {
+    // Only the list of members fails; the read of the caller's own part, which asks for one row, still answers.
+    const client: any = makeClient(state), from = client.from;
+    client.from = (table: string) => {
+      const read = from(table);
+      if (table === "shared_moment_memberships") read.then = (onF: any, onR: any) => Promise.resolve({ data: null, error: { code: "57014", message: "canceling statement due to timeout" } }).then(onF, onR);
+      return read;
+    };
+    _setTestClient(client, true);
+    const { status, body } = await call(base, "GET", `/api/shared-moments/${M_OPEN}`, "invitee");
+    assert.deepEqual([status, body.error, body.members], [503, "degraded_unavailable", undefined], JSON.stringify(body));
+    assert.ok(!JSON.stringify(body).includes("canceling"));
+  }));
 });
 
 describe("GET /me/shared-moment-invites — where an invitation is found", () => {
@@ -330,4 +369,100 @@ describe("POST /shared-moments/suggestions/:id/dismiss", () => {
     assert.equal(status, 404);
     assert.equal(state.shared_moment_suggestions.find((s) => s.id === OTHERS_SUGGESTION)!.status, "offered");
   }));
+});
+
+describe("GET /shared-moments/suggestions/mine — a Moment behind a block is not suggested", () => {
+  const MINE = "/api/shared-moments/suggestions/mine";
+  const state = (change: (s: FakeState) => void = () => {}) => {
+    const s = baseState();
+    for (const flag of ["shared_moments_compass_suggestions_enabled", "shared_moments_clustering_enabled"]) s.feature_flags.push({ flag, enabled: true });
+    change(s);
+    return s;
+  };
+  const suggested = (s: FakeState, fail?: string) => new Promise<{ status: number; body: any }>((resolve, reject) => {
+    withApp(async (base) => resolve(await call(base, "GET", MINE, "stranger")), s, new Set(fail ? [fail] : [])).catch(reject);
+  });
+  const ids = (body: any) => body.suggestions.map((s: any) => [s.id, s.momentId]);
+
+  it("shows the suggestion while there is no block", async () => {
+    const { status, body } = await suggested(state());
+    assert.equal(status, 200);
+    assert.deepEqual(ids(body), [[SUGGESTION, M_INVITE]]);
+  });
+
+  for (const [who, block] of [
+    ["the reader blocked the owner", { blocker_id: STRANGER, blocked_id: OWNER }],
+    ["the owner blocked the reader", { blocker_id: OWNER, blocked_id: STRANGER }],
+  ] as const) {
+    it(`leaves it out when ${who}`, async () => {
+      const { status, body } = await suggested(state((s) => s.blocks.push(block)));
+      assert.equal(status, 200);
+      assert.deepEqual(ids(body), []);
+    });
+  }
+
+  it("leaves out a Moment that is closed or gone, as the invitations do", async () => {
+    for (const change of [
+      (s: FakeState) => { s.shared_moments.find((m) => m.id === M_INVITE)!.status = "archived"; },
+      (s: FakeState) => { s.shared_moments = s.shared_moments.filter((m) => m.id !== M_INVITE); },
+    ]) assert.deepEqual(ids((await suggested(state(change))).body), []);
+  });
+
+  it("suggestions, blocks or Moments that cannot be read are a 503, not a list", async () => {
+    for (const table of ["shared_moment_suggestions", "blocks", "shared_moments"]) {
+      const { status, body } = await suggested(state(), table);
+      assert.deepEqual([status, body.error], [503, "degraded_unavailable"], table);
+    }
+  });
+});
+
+describe("a membership that could not be read is not \"you are not in this Moment\"", () => {
+  const at = `/api/shared-moments/${M_OPEN}`;
+  const doors: Array<[string, string, string, unknown?]> = [
+    ["GET", at, "invitee"], ["GET", `${at}/feed`, "invitee"], ["GET", `${at}/contributions`, "invitee"], ["GET", `${at}/contributable-posts`, "invitee"],
+    ["GET", `${at}/requests`, "owner"], ["POST", `${at}/leave`, "invitee"], ["POST", `${at}/contributions`, "invitee", { postId: POST_PUBLIC }],
+    ["POST", `${at}/invites`, "owner", { userId: STRANGER }], ["PATCH", at, "owner", { title: "Market evening" }],
+    ["POST", `${at}/requests/${REQUESTER}/respond`, "owner", { response: "accept" }], ["POST", `${at}/respond`, "invitee", { response: "accept" }],
+    ["POST", `${at}/contributions/${POST_PUBLIC}/approve`, "owner"], ["DELETE", `${at}/contributions/${POST_PUBLIC}`, "owner"],
+  ];
+  for (const [method, path, who, body] of doors) {
+    it(`${method} ${path.replace(at, "/:id")} says that it could not be checked`, () => withApp(async (base, state) => {
+      const answer = await call(base, method, path, who, body);
+      assert.deepEqual([answer.status, answer.body.error, answer.body.retryable], [503, "degraded_unavailable", true]);
+      assert.deepEqual(state, baseState(), "and changes nothing");
+    }, baseState(), new Set(["shared_moment_memberships"])));
+  }
+
+  for (const [table, source] of [["posts", { postId: POST_PUBLIC }], ["media_assets", { mediaAssetId: POST_PUBLIC }]] as const) {
+    it(`nor is a source that could not be read from ${table} "not yours"`, () => withApp(async (base, state) => {
+      const answer = await call(base, "POST", `${at}/contributions`, "invitee", source);
+      assert.deepEqual([answer.status, answer.body.error, answer.body.retryable], [503, "degraded_unavailable", true]);
+      assert.deepEqual(state, baseState(), "and nothing is contributed");
+    }, baseState(), new Set([table])));
+
+    it(`and one that ${table} says is not theirs is still refused`, () => withApp(async (base) => {
+      const answer = await call(base, "POST", `${at}/contributions`, "requester", source);
+      assert.deepEqual([answer.status, answer.body.error], [403, "forbidden"]);
+    }, { ...baseState(), media_assets: [], shared_moment_memberships: [{ moment_id: M_OPEN, user_id: REQUESTER, role: "member", status: "accepted" }] }));
+  }
+
+  it("whoever is not a member is still told so", () => withApp(async (base) => {
+    const answer = await call(base, "GET", at, "stranger");
+    assert.deepEqual([answer.status, answer.body.error], [403, "not_member"]);
+  }));
+
+  it("a report of a Moment is told that it could not be checked, too", async () => {
+    const seen = await seesMoment(makeClient(baseState(), new Set(["shared_moment_memberships"])), INVITEE, M_OPEN);
+    assert.deepEqual(seen, { ok: false, reason: "unreadable", table: "shared_moment_memberships", error: { message: "shared_moment_memberships unreadable" } });
+  });
+
+  it("a change that was stored is answered as stored, with the role that was read before it", async () => {
+    const state = baseState(), fail = new Set<string>(), moment = state.shared_moments!.find((m) => m.id === M_OPEN)!;
+    let title = moment.title;
+    Object.defineProperty(moment, "title", { enumerable: true, get: () => title, set: (to) => { title = to; fail.add("shared_moment_memberships"); } });
+    await withApp(async (base) => {
+      const answer = await call(base, "PATCH", at, "owner", { title: "Market evening" });
+      assert.deepEqual([answer.status, answer.body.moment.title, answer.body.moment.role], [200, "Market evening", "owner"]);
+    }, state, fail);
+  });
 });

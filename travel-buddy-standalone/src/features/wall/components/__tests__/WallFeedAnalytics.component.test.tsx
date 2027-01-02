@@ -109,7 +109,7 @@ describe('Wall engagement + outcome analytics (§32)', () => {
     await render(<WallScreen />);
     await waitFor(() => expect(screen.getByTestId('wall-item-discovery')).toBeTruthy());
 
-    fireEvent.press(screen.getByLabelText('Follow'));
+    await fireEvent.press(screen.getByLabelText('Follow'));
 
     await waitFor(() => expect(events.some((e) => e.type === 'wall_follow_from_feed')).toBe(true));
     const follow = events.find(
@@ -125,7 +125,7 @@ describe('Wall engagement + outcome analytics (§32)', () => {
     await render(<WallScreen />);
     await waitFor(() => expect(screen.getByTestId('wall-item-social_post')).toBeTruthy());
 
-    fireEvent.press(screen.getByLabelText('See place'));
+    await fireEvent.press(screen.getByLabelText('See place'));
 
     expect(events.some((e) => e.type === 'wall_handoff' && e.surface === 'place')).toBe(true);
     expect(mockPush).toHaveBeenCalledWith('/place/pl-1');
@@ -153,7 +153,7 @@ describe('Wall engagement + outcome analytics (§32)', () => {
     await render(<WallScreen />);
     await waitFor(() => expect(screen.getByTestId('wall-item-social_post')).toBeTruthy());
 
-    fireEvent.press(screen.getByTestId('wall-not-interested-p1'));
+    await fireEvent.press(screen.getByTestId('wall-not-interested-p1'));
 
     // Analytics signal recorded (ids only).
     expect(events.some((e) => e.type === 'wall_not_interested' && e.objectId === 'c-p1')).toBe(true);
@@ -170,7 +170,7 @@ describe('Wall engagement + outcome analytics (§32)', () => {
     await render(<WallScreen />);
     await waitFor(() => expect(screen.getByTestId('wall-mode-following')).toBeTruthy());
 
-    fireEvent.press(screen.getByTestId('wall-mode-following'));
+    await fireEvent.press(screen.getByTestId('wall-mode-following'));
 
     await waitFor(() =>
       expect(events.some((e) => e.type === 'wall_caught_up' && e.mode === 'following')).toBe(true),

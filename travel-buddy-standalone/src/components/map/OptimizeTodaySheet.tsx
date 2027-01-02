@@ -29,7 +29,7 @@
  * floating surfaces read as one system.
  */
 import React, { useMemo } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowDown,
@@ -42,21 +42,18 @@ import {
   Plus,
   Sparkles,
   Users,
-  X,
 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { avatar, space, radius } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapInk } from './mapLook.ts';
+import { MAP_SHEET_PAD, MapSheetButton, MapSheetGrip, MapSheetHeader, MapSheetLabel, MapSheetMessage, mapSheet } from './MapSheetParts.tsx';
 import { proposalMoves } from '../../features/trips/map/tripMapModel.ts';
 import type {
   OptimizeFactor,
   OptimizeProposal,
   ProposalMove,
 } from '../../features/trips/map/tripMapModel.ts';
-
-// Matches AskCompassBar / LivePulseCard so the floating surfaces read as one system.
-const BRAND_BG = '#0A3D4A';
-const SHEET_BG = '#0E1216';
-const HAIRLINE = 'rgba(255,255,255,0.14)';
-const CHIP_BG = 'rgba(255,255,255,0.08)';
 
 /** One icon per §11 factor, so a rationale line is scannable without reading it. */
 const FACTOR_ICON: Record<OptimizeFactor, React.ComponentType<any>> = {
@@ -88,24 +85,17 @@ function MoveRow({ move }: { move: ProposalMove }) {
   const up = move.delta != null && move.delta < 0;
 
   const Icon = move.added ? Plus : moved ? (up ? ArrowUp : ArrowDown) : Minus;
-  const tint = move.added
-    ? color.signal
-    : moved
-      ? up
-        ? color.signal
-        : color.onInkMute
-      : color.onInkMute;
+  /** What moves to the front, or is new, stands out; what stays is quiet. */
+  const tint = move.added || (moved && up) ? mapInk.accent : mapInk.quiet;
 
   return (
     <View style={styles.moveRow}>
-      <View style={[styles.movePos, move.added && styles.movePosAdded]}>
-        <Text style={styles.movePosText}>{move.to + 1}</Text>
-      </View>
-      <Text style={styles.moveTitle} numberOfLines={1}>
+      <Text style={[styles.movePos, !move.added && !moved && styles.movePosStill]}>{move.to + 1}</Text>
+      <Text style={styles.moveTitle}>
         {move.title}
       </Text>
       <View style={styles.moveDelta}>
-        <Icon size={14} color={tint} />
+        <Icon size={17} color={tint} strokeWidth={2.5} />
         <Text style={[styles.moveDeltaText, { color: tint }]}>
           {move.added
             ? 'Added'
@@ -134,69 +124,58 @@ export function OptimizeTodaySheet({
   const changedCount = moves.filter((m) => m.added || (m.delta != null && m.delta !== 0)).length;
 
   return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
-      <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={styles.title}>Optimize today</Text>
-          <Text style={styles.subtitle}>
-            {unchanged
-              ? 'Your plan is already in a good order'
-              : `${changedCount} ${changedCount === 1 ? 'change' : 'changes'} proposed`}
-          </Text>
-        </View>
-        {onClose ? (
-          <Pressable
-            onPress={onClose}
-            style={styles.closeBtn}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-          >
-            <X size={18} color={color.onInkMute} />
-          </Pressable>
-        ) : null}
-      </View>
+    <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
+      <MapSheetGrip />
+      <MapSheetHeader
+        title="Optimize today"
+        subtitle={unchanged
+          ? 'Your plan is already in a good order'
+          : `${changedCount} ${changedCount === 1 ? 'change' : 'changes'} proposed`}
+        onClose={onClose}
+      />
 
       {unchanged ? (
-        <Text style={styles.emptyNote}>
-          Nothing worth moving right now. Your current order already accounts for what Portava can
-          see.
-        </Text>
+        <MapSheetMessage
+          style={styles.unchanged}
+          icon={Check}
+          title="Nothing worth moving right now"
+          text="Your current order already accounts for what Rumazi can see."
+        />
       ) : (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollInner}>
           {/* Cost line — the one number that makes the diff worth reading. */}
           <View style={styles.statRow}>
-            <View style={styles.stat}>
-              <Text style={styles.statLabel}>Now</Text>
+            <View>
+              <Text style={mapSheet.text}>Now</Text>
               <Text style={styles.statValue}>{distanceKm.current.toFixed(1)} km</Text>
             </View>
-            <View style={styles.stat}>
-              <Text style={styles.statLabel}>Proposed</Text>
-              <Text style={[styles.statValue, saved > 0 && styles.statValueGood]}>
+            <View>
+              <Text style={mapSheet.text}>Proposed</Text>
+              <Text style={styles.statValue}>
                 {distanceKm.proposed.toFixed(1)} km
               </Text>
             </View>
             {saved > 0.05 ? (
               <View style={styles.savedChip}>
-                <Footprints size={12} color={color.signal} />
+                <Footprints size={17} color={brand.ink} strokeWidth={2.4} />
                 <Text style={styles.savedChipText}>−{saved.toFixed(1)} km</Text>
               </View>
             ) : null}
           </View>
 
-          <Text style={styles.sectionLabel}>PROPOSED ORDER</Text>
-          <View style={styles.moves}>
+          <MapSheetLabel>Proposed order</MapSheetLabel>
+          <View style={mapSheet.group}>
             {moves.map((m) => (
               <MoveRow key={m.stopId} move={m} />
             ))}
           </View>
 
-          <Text style={styles.sectionLabel}>WHY</Text>
+          <MapSheetLabel>Why</MapSheetLabel>
           {rationale.length === 0 ? (
             // §11: cite only factors that actually moved something. No reason
             // is a real answer, and a more honest one than a generic sentence.
-            <Text style={styles.emptyNote}>
-              No single factor drove this — the order just shortens the walk.
+            <Text style={mapSheet.lead}>
+              No single factor drove this: the order just shortens the walk.
             </Text>
           ) : (
             <View style={styles.rationale}>
@@ -204,8 +183,8 @@ export function OptimizeTodaySheet({
                 const Icon = FACTOR_ICON[line.factor] ?? Sparkles;
                 return (
                   <View key={`${line.factor}-${i}`} style={styles.rationaleRow}>
-                    <Icon size={14} color={color.onInkMute} style={styles.rationaleIcon} />
-                    <Text style={styles.rationaleText}>{line.text}</Text>
+                    <View style={styles.rationaleIcon}><Icon size={18} color={mapInk.words} strokeWidth={2.3} /></View>
+                    <Text style={[mapSheet.lead, styles.rationaleText]}>{line.text}</Text>
                   </View>
                 );
               })}
@@ -214,8 +193,8 @@ export function OptimizeTodaySheet({
 
           {insertions.length > 0 ? (
             <>
-              <Text style={styles.sectionLabel}>ADDED FROM SAVED IDEAS</Text>
-              <Text style={styles.emptyNote}>
+              <MapSheetLabel>Added from saved ideas</MapSheetLabel>
+              <Text style={mapSheet.lead}>
                 {insertions.map((s) => s.title).join(' · ')}
               </Text>
             </>
@@ -224,135 +203,71 @@ export function OptimizeTodaySheet({
       )}
 
       <View style={styles.actions}>
-        <Pressable
+        <MapSheetButton
+          style={styles.btn}
+          tone="quiet"
+          label="Keep mine"
           onPress={() => onDismiss(proposal)}
-          style={[styles.btn, styles.btnGhost]}
-          accessibilityRole="button"
           accessibilityLabel="Keep my current plan"
-        >
-          <Text style={styles.btnGhostText}>Keep mine</Text>
-        </Pressable>
-        <Pressable
+        />
+        <MapSheetButton
+          style={styles.btn}
+          icon={Check}
+          label="Accept"
           onPress={() => onAccept(proposal)}
           disabled={unchanged}
-          style={[styles.btn, styles.btnPrimary, unchanged && styles.btnDisabled]}
-          accessibilityRole="button"
           accessibilityLabel="Accept the proposed order"
           accessibilityState={{ disabled: unchanged }}
-        >
-          <Check size={16} color="#fff" />
-          <Text style={styles.btnPrimaryText}>Accept</Text>
-        </Pressable>
+        />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: {
-    backgroundColor: SHEET_BG,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: HAIRLINE,
-    paddingHorizontal: space.md,
-    paddingTop: space.md,
+  sheet: { ...mapSheet.page, zIndex: 40, // in front of the card of nearby places (10), the buttons and the header (30) of the map
     maxHeight: '80%',
   },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  headerText: { flex: 1 },
-  title: { ...t.heading, color: color.onInk },
-  subtitle: { ...t.small, color: color.onInkMute, marginTop: 2 },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.pill,
-    backgroundColor: CHIP_BG,
-  },
+  unchanged: { paddingHorizontal: MAP_SHEET_PAD, paddingTop: 6, paddingBottom: 18 },
+  scroll: { flexShrink: 1 },
+  scrollInner: { paddingHorizontal: MAP_SHEET_PAD, paddingBottom: 20 },
 
-  scroll: { marginTop: space.md },
-  scrollInner: { paddingBottom: space.md },
-
-  statRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
-  stat: {},
-  statLabel: { ...t.small, color: color.onInkMute },
-  statValue: { ...t.body, color: color.onInk, fontWeight: '600' },
-  statValueGood: { color: color.signal },
+  statRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 26, rowGap: 10 },
+  statValue: { fontSize: 27, lineHeight: 32, fontWeight: '900', letterSpacing: -1.3, color: mapInk.words, fontVariant: ['tabular-nums'] },
   savedChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     marginLeft: 'auto',
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
+    minHeight: 36,
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
-    backgroundColor: CHIP_BG,
+    backgroundColor: mapInk.words,
   },
-  savedChipText: { ...t.small, color: color.signal, fontWeight: '600' },
+  savedChipText: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
 
-  sectionLabel: {
-    ...t.small,
-    color: color.onInkMute,
-    letterSpacing: 0.8,
-    marginTop: space.lg,
-    marginBottom: space.sm,
-  },
+  moveRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 10, paddingHorizontal: 16 },
+  movePos: { minWidth: 26, fontSize: 24, lineHeight: 28, fontWeight: '900', letterSpacing: -1, color: mapInk.words, fontVariant: ['tabular-nums'] },
+  movePosStill: { color: mapInk.quiet },
+  moveTitle: { ...mapSheet.strong, flex: 1 },
+  moveDelta: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  moveDeltaText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25 },
 
-  moves: { gap: space.xs },
-  moveRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: CHIP_BG,
-  },
-  movePos: {
-    width: 24,
-    height: 24,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: BRAND_BG,
-  },
-  movePosAdded: { backgroundColor: color.signal },
-  movePosText: { ...t.small, color: '#fff', fontWeight: '700' },
-  moveTitle: { ...t.body, color: color.onInk, flex: 1 },
-  moveDelta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  moveDeltaText: { ...t.small, fontWeight: '600' },
-
-  rationale: { gap: space.sm },
-  rationaleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  rationaleIcon: { marginTop: 2 },
-  rationaleText: { ...t.body, color: color.onInk, flex: 1 },
-
-  emptyNote: { ...t.body, color: color.onInkMute, marginTop: space.sm },
+  rationale: { gap: 12 },
+  rationaleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  rationaleIcon: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: mapChrome.surfaceInset, alignItems: 'center', justifyContent: 'center' },
+  rationaleText: { flex: 1 },
 
   actions: {
     flexDirection: 'row',
-    gap: space.sm,
-    marginTop: space.md,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: HAIRLINE,
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingHorizontal: MAP_SHEET_PAD,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderColor: mapChrome.hairlineStrong,
   },
-  btn: {
-    flex: 1,
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    borderRadius: radius.md,
-  },
-  btnGhost: { backgroundColor: CHIP_BG },
-  btnGhostText: { ...t.body, color: color.onInk, fontWeight: '600' },
-  btnPrimary: { backgroundColor: color.signal },
-  btnPrimaryText: { ...t.body, color: '#fff', fontWeight: '700' },
-  btnDisabled: { opacity: 0.4 },
+  btn: { flexGrow: 1, flexBasis: 130, minHeight: 56 },
 });
 
 export default OptimizeTodaySheet;

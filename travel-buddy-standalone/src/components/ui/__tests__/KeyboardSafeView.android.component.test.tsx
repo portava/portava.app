@@ -28,10 +28,10 @@
  * RNTL v14 dropped UNSAFE_getByProps.
  */
 import React from 'react';
-import { Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
+import { Platform, ScrollView } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import {
-  KeyboardSafeView,
+  KeyboardRoom, KeyboardSafeView,
   KeyboardSafeScrollView,
 } from '../KeyboardSafeView.tsx';
 
@@ -58,7 +58,7 @@ describe('KeyboardSafeScrollView — platform-correct behavior', () => {
         <></>
       </KeyboardSafeScrollView>,
     );
-    const behavior = tr.root.findByType(KeyboardAvoidingView).props.behavior;
+    const behavior = tr.root.findByType(KeyboardRoom).props.behavior;
     // The pre-migration bug: screens passed `undefined` on Android. This asserts
     // the shared wrapper never leaves behavior unset on any platform.
     expect(behavior).not.toBeUndefined();
@@ -70,7 +70,7 @@ describe('KeyboardSafeScrollView — platform-correct behavior', () => {
         <></>
       </KeyboardSafeScrollView>,
     );
-    expect(tr.root.findByType(KeyboardAvoidingView).props.behavior).toBe(
+    expect(tr.root.findByType(KeyboardRoom).props.behavior).toBe(
       expectedBehavior,
     );
   });
@@ -91,7 +91,7 @@ describe('KeyboardSafeScrollView — platform-correct behavior', () => {
       </KeyboardSafeScrollView>,
     );
     expect(
-      tr.root.findByType(KeyboardAvoidingView).props.keyboardVerticalOffset,
+      tr.root.findByType(KeyboardRoom).props.keyboardVerticalOffset,
     ).toBe(56);
   });
 
@@ -102,7 +102,7 @@ describe('KeyboardSafeScrollView — platform-correct behavior', () => {
       </KeyboardSafeScrollView>,
     );
     expect(
-      tr.root.findByType(KeyboardAvoidingView).props.keyboardVerticalOffset,
+      tr.root.findByType(KeyboardRoom).props.keyboardVerticalOffset,
     ).toBe(0);
   });
 
@@ -114,7 +114,7 @@ describe('KeyboardSafeScrollView — platform-correct behavior', () => {
     );
     const flat = Object.assign(
       {},
-      ...[tr.root.findByType(KeyboardAvoidingView).props.style].flat(Infinity),
+      ...[tr.root.findByType(KeyboardRoom).props.style].flat(Infinity),
     );
     expect(flat.flex).toBe(1);
     expect(flat.backgroundColor).toBe('#fff');
@@ -131,7 +131,7 @@ describe('KeyboardSafeView — platform-correct behavior', () => {
       </KeyboardSafeView>,
     );
     expect(
-      tr.root.findByType(KeyboardAvoidingView).props.behavior,
+      tr.root.findByType(KeyboardRoom).props.behavior,
     ).not.toBeUndefined();
   });
 
@@ -142,7 +142,7 @@ describe('KeyboardSafeView — platform-correct behavior', () => {
       </KeyboardSafeView>,
     );
     expect(
-      tr.root.findByType(KeyboardAvoidingView).props.behavior,
+      tr.root.findByType(KeyboardRoom).props.behavior,
     ).toBe(expectedBehavior);
   });
 
@@ -164,7 +164,7 @@ describe('KeyboardSafeView — platform-correct behavior', () => {
       </KeyboardSafeView>,
     );
     expect(
-      tr.root.findByType(KeyboardAvoidingView).props.keyboardVerticalOffset,
+      tr.root.findByType(KeyboardRoom).props.keyboardVerticalOffset,
     ).toBe(44);
   });
 });

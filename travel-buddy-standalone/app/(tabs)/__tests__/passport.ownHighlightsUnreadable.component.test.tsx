@@ -12,9 +12,12 @@
  */
 
 import React from 'react';
-import { render, act } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
+import { render, act, fireEvent, screen } from '@testing-library/react-native';
 import PassportScreen from '../passport.tsx';
 import { makePassportMock, MINIMAL_OWN_PROFILE } from '../../../src/components/__tests__/testUtils.ts';
+import { coverablePage } from '../../../src/__fixtures__/coverablePage.tsx';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -108,12 +111,14 @@ jest.mock('../../../src/lib/availabilityChip', () => ({
 }));
 
 // NOTE: intentionally exhaustive — transitively imports RN components.
+let mockSections = ['identity', 'highlights'];
 jest.mock('../../../src/components/passport/passportSections', () => ({
-  resolveSectionOrder:   () => ['identity', 'highlights'],
+  resolveSectionOrder:   () => mockSections,
   resolveHiddenSections: () => new Set(),
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/passportTabs', () => ({
+  ...jest.requireActual('../../../src/components/passport/passportTabs'),
   resolveTabOrder: () => ['postcards'],
   TAB_LABELS: { postcards: 'Postcards' },
 }));
@@ -137,12 +142,14 @@ jest.mock('../../../src/components/PostcardComposer', () => ({ PostcardComposer:
 jest.mock('../../../src/components/MemoriesTab', () => ({ MemoriesTab: Null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/TripsTab', () => ({ TripsTab: Null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/SuggestedMemoryModal', () => ({ SuggestedMemoryModal: Null }));
+// NOTE: intentional stub — records when the page asks for this sheet.
+const mockSuggested = jest.fn();
+jest.mock('../../../src/components/SuggestedMemoryModal', () => ({ SuggestedMemoryModal: (p: { visible: boolean }) => { mockSuggested(p.visible); return null; } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ProfileCompletionCard', () => ({ ProfileCompletionCard: Null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/PassportShareCard', () => ({ PassportShareCard: Null }));
+// NOTE: intentional stub — what the page hands to the picture that is shared is recorded.
+const mockShareCard = jest.fn();
+jest.mock('../../../src/components/PassportShareCard', () => ({ PassportShareCard: (p: Record<string, unknown>) => { mockShareCard(p); return null; } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/PostcardsTab', () => ({ PostcardsTab: Null }));
 // NOTE: intentional stub — not under test here.
@@ -153,8 +160,9 @@ jest.mock('../../../src/components/MapTab', () => ({ MapTab: Null }));
 jest.mock('../../../src/components/create/CreateHubSheet', () => ({ CreateHubSheet: Null }));
 // NOTE: intentional stub — not under test here; real card pulls SVG + native image.
 jest.mock('../../../src/components/passport/PassportIdentityCard', () => ({ PassportIdentityCard: Null, PassportStatsRow: Null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/passport/PassportOwnerMenuSheet', () => ({ PassportOwnerMenuSheet: Null }));
+// NOTE: intentional stub — records what the page gives the owner's menu.
+const mockMenu = jest.fn();
+jest.mock('../../../src/components/passport/PassportOwnerMenuSheet', () => ({ PassportOwnerMenuSheet: (p: Record<string, unknown>) => { mockMenu(p); return null; } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/PassportDivider', () => ({ PassportDivider: Null }));
 // NOTE: intentional stub — not under test here.
@@ -168,8 +176,6 @@ jest.mock('../../../src/components/passport/PassportHighlightsStrip', () => ({
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/PassportAboutSection', () => ({ PassportAboutSection: Null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/passport/PassportSafetySection', () => ({ PassportSafetySection: Null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/PassportSectionReorderSheet', () => ({ PassportSectionReorderSheet: Null }));
 // NOTE: intentional stub — not under test here.
@@ -198,7 +204,7 @@ const mockLastLoadedAt: { current: number } = { current: 0 };
 
 describe('Passport screen — own Highlights unreadable', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.clearAllMocks(); mockSections = ['identity', 'highlights'];
     mockRefreshAvailability.mockResolvedValue(undefined);
     mockUsePassport.mockReturnValue(makePassportMock({ profile: MINIMAL_OWN_PROFILE, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }));
     mockUseCollapsingHeader.mockReturnValue({ largeHeaderStyle: {}, compactBarStyle: {}, compactBarInteractive: false });
@@ -218,6 +224,80 @@ describe('Passport screen — own Highlights unreadable', () => {
     await act(async () => { last.onRetry(); });
     const keysAfter = mockRingState.mock.calls.map((c) => c[1]);
     expect(Math.max(...keysAfter)).toBe(1);
+  });
+
+  it('leaves the number of stamps out of the shared picture while it is not known, and says none only when that was read', async () => {
+    mockRingState.mockReturnValue({ hasActive: false, allViewed: false, highlights: [], unreadable: false });
+    const picture = async (over: Record<string, unknown>) => {
+      mockUsePassport.mockReturnValue({ ...makePassportMock({ profile: MINIMAL_OWN_PROFILE, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }), ...over });
+      const view = await render(<PassportScreen />);
+      await act(async () => {});
+      const { stampCount } = mockShareCard.mock.calls[mockShareCard.mock.calls.length - 1]?.[0] as { stampCount: number | null };
+      await view.unmount();
+      return stampCount;
+    };
+    const busy = { postcards: false, memories: false, stamps: true };
+    const ready = { ...busy, stamps: false };
+    expect(await picture({ stamps: [], sectionLoading: busy })).toBeNull();
+    expect(await picture({ stamps: [], sectionLoading: ready, stampsError: 'initial' })).toBeNull();
+    expect(await picture({ stamps: [], sectionLoading: ready, stampsError: null })).toBe(0);
+    expect(await picture({ stamps: [{ id: 's1', locked: false }, { id: 's2', locked: true }], sectionLoading: busy })).toBe(1);
+  });
+
+  it('asks about a suggested memory only while the Passport is in front, and once', async () => {
+    mockRingState.mockReturnValue({ hasActive: false, allViewed: false, highlights: [], unreadable: false });
+    mockUsePassport.mockReturnValue({ ...makePassportMock({ profile: MINIMAL_OWN_PROFILE, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }), suggestions: [{ id: 'memory-1' }] });
+    const { Page, front } = coverablePage(false);
+    await render(<Page><PassportScreen /></Page>);
+    await act(async () => {});
+    const asked = () => mockSuggested.mock.calls[mockSuggested.mock.calls.length - 1]?.[0];
+    expect(asked()).toBe(false);
+    await act(async () => { front(true); });
+    expect(asked()).toBe(true);
+  });
+
+  it('"Preview Public Profile" opens the profile, and says what is missing while there is no username', async () => {
+    mockRingState.mockReturnValue({ hasActive: false, allViewed: false, highlights: [], unreadable: false });
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const preview = async (username: string | null) => {
+      mockUsePassport.mockReturnValue(makePassportMock({ profile: { ...MINIMAL_OWN_PROFILE, username }, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }));
+      const view = await render(<PassportScreen />);
+      await act(async () => {});
+      await act(async () => { mockMenu.mock.calls[mockMenu.mock.calls.length - 1]?.[0].onViewAsPublic(); });
+      await view.unmount();
+    };
+    await preview('testuser');
+    expect(push).toHaveBeenLastCalledWith('/u/testuser');
+    expect(alert).not.toHaveBeenCalled();
+    await preview(null);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledTimes(1);
+    const choose = alert.mock.calls[0][2]?.find((b) => b.text === 'Choose a username');
+    choose?.onPress?.();
+    expect(push).toHaveBeenLastCalledWith('/profile/edit/identity');
+    push.mockRestore(); alert.mockRestore();
+  });
+
+  it('shows a finished identity check on the Passport, and says no more than what was checked', async () => {
+    mockRingState.mockReturnValue({ hasActive: false, allViewed: false, highlights: [], unreadable: false });
+    mockSections = ['dossier'];
+    const rows = async (over: Record<string, unknown>) => {
+      mockUsePassport.mockReturnValue(makePassportMock({ profile: { ...MINIMAL_OWN_PROFILE, ...over } as typeof MINIMAL_OWN_PROFILE, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }));
+      const view = await render(<PassportScreen />);
+      await act(async () => {});
+      await fireEvent.press(screen.getByRole('button', { name: 'About & travel details' }));
+      expect(screen.getByText('Basic Verified')).toBeTruthy();
+      const said = { verified: screen.queryAllByText('Verified').length, both: !!screen.queryByText('ID & selfie verified'), id: !!screen.queryByText('ID verified') };
+      await view.unmount();
+      return said;
+    };
+    expect(await rows({ verificationLevel: 'id_verified' })).toEqual({ verified: 1, both: false, id: true });
+    expect(await rows({ verificationLevel: 'id_selfie_verified' })).toEqual({ verified: 1, both: true, id: false });
+    // These levels are given by hand. They do not say that an ID or a selfie was checked, unless the dates do.
+    expect(await rows({ verificationLevel: 'basic_verified' })).toEqual({ verified: 1, both: false, id: false });
+    expect(await rows({ verificationLevel: 'trusted_traveler', idVerifiedAt: '2026-01-01', selfieVerifiedAt: '2026-01-01' })).toEqual({ verified: 2, both: true, id: false });
+    expect(await rows({ verificationLevel: 'none', idVerifiedAt: '2026-01-01' })).toEqual({ verified: 0, both: false, id: false }); // taken away: the date stays
   });
 
   it('a readable empty read is not unreadable', async () => {

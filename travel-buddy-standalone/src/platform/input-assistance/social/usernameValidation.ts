@@ -19,7 +19,7 @@
  *
  * Pure module — no React, no network — unit-testable under node:test.
  */
-
+import { errorCopy } from '../../../lib/errorCopy.ts';
 /** Minimum username length. Matches the identity screen's `cleaned.length < 3`
  *  guard and its "3-24 chars" field hint. */
 export const USERNAME_MIN_LENGTH = 3;
@@ -111,7 +111,7 @@ export function interpretAvailability(
     .filter((a) => isUsernameCheckable(a));
   return {
     status: 'taken',
-    message: res.reason ?? USERNAME_UNAVAILABLE_MESSAGE,
+    message: errorCopy(res.reason, USERNAME_UNAVAILABLE_MESSAGE),
     alternatives,
   };
 }

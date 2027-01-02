@@ -40,12 +40,12 @@ export interface CallPreferences {
 }
 
 export interface CallContextGateway {
-  /** Thread exists → its participant user ids; null when not found. */
-  getThreadParticipants(threadId: string): Promise<string[] | null>;
+  /** Thread exists → its participant user ids; null when not found; 'unreadable' when that could not be checked. */
+  getThreadParticipants(threadId: string): Promise<string[] | null | 'unreadable'>;
   /** Existing Telegraph permission: may A message B in this thread context? */
   canMessage(userA: string, userB: string, threadId: string): Promise<boolean>;
-  /** True when either user blocks the other. */
-  isBlockedEither(userA: string, userB: string): Promise<boolean>;
+  /** True when either user blocks the other; 'unreadable' when that could not be checked. */
+  isBlockedEither(userA: string, userB: string): Promise<boolean | 'unreadable'>;
   /** Callee's calling preferences (defaults applied by the adapter). */
   getCallPreferences(userId: string): Promise<CallPreferences>;
   /**
@@ -76,8 +76,8 @@ export interface CallContextGateway {
    */
   isCallRestricted(userId: string, threadId?: string): Promise<{ restricted: boolean; degraded?: boolean }>; // D-24: in this thread
   /** Active session lookups for join/anti-abuse checks. */
-  isSessionTerminated(callId: string): Promise<boolean>;
-  wasRemovedFromCall(callId: string, userId: string): Promise<boolean>;
+  isSessionTerminated(callId: string): Promise<boolean | 'unreadable'>; // 'unreadable' admits nobody either, and is told as such
+  wasRemovedFromCall(callId: string, userId: string): Promise<boolean | 'unreadable'>; // the same
   /** Most recent decline of caller by callee in this thread (ms since epoch), null if none. */
   lastDeclineAt(callerId: string, calleeId: string, threadId: string): Promise<number | null>;
   /** Call starts by this user in the past hour (rate limiting). */
@@ -113,13 +113,13 @@ export async function canUserStartCall(
   }
 
   // 2–4. Thread exists; both parties belong to it
-  const participants = await gw.getThreadParticipants(threadId);
+  const participants = await gw.getThreadParticipants(threadId); if (participants === 'unreadable') return deny('degraded_unavailable');
   if (!participants) return deny('context_not_found');
   if (!participants.includes(callerId)) return deny('not_a_participant');
   if (!participants.includes(calleeId)) return deny('callee_not_participant');
 
-  // 6. Blocks — checked early and absolutely
-  if (await gw.isBlockedEither(callerId, calleeId)) return deny('blocked');
+  // 6. Blocks — checked early and absolutely. The answer does not name a block: it is the one below.
+  const blocked = await gw.isBlockedEither(callerId, calleeId); if (blocked) return deny(blocked === 'unreadable' ? 'degraded_unavailable' : 'messaging_not_permitted');
 
   // 5. Messaging permission is the floor for calling
   if (!(await gw.canMessage(callerId, calleeId, threadId))) {
@@ -206,7 +206,7 @@ export async function canUserModerateCall(
   gw: CallContextGateway, input: ModerateCallInput,
 ): Promise<CallPermissionResult> {
   if (!input.userId) return deny('unauthenticated');
-  if (await gw.isSessionTerminated(input.callId)) return deny('room_terminated');
+  const over = await gw.isSessionTerminated(input.callId); if (over) return deny(over === 'unreadable' ? 'degraded_unavailable' : 'room_terminated');
   if (input.contextType !== 'event') return deny('not_room_moderator');
   // Full event eligibility still applies to moderators (bans, blocks, trust).
   const ineligible = await gw.eventRoomIneligibility(input.contextId, input.userId);
@@ -234,19 +234,18 @@ export async function canUserJoinCall(
   if (!input.userId) return deny('unauthenticated');
 
   // 9. Room state first — a terminated session admits no one, ever.
-  if (await gw.isSessionTerminated(input.callId)) return deny('room_terminated');
+  const over = await gw.isSessionTerminated(input.callId); if (over) return deny(over === 'unreadable' ? 'degraded_unavailable' : 'room_terminated');
   // 4. Removed participants cannot rejoin.
-  if (await gw.wasRemovedFromCall(input.callId, input.userId)) return deny('removed_from_room');
+  const removed = await gw.wasRemovedFromCall(input.callId, input.userId); if (removed) return deny(removed === 'unreadable' ? 'degraded_unavailable' : 'removed_from_room');
 
   if (input.contextType === 'telegraph_dm' || input.contextType === 'rent_a_buddy') {
     if (!input.threadId) return deny('context_not_found');
-    const participants = await gw.getThreadParticipants(input.threadId);
+    const participants = await gw.getThreadParticipants(input.threadId); if (participants === 'unreadable') return deny('degraded_unavailable');
     if (!participants) return deny('context_not_found');
     if (!participants.includes(input.userId)) return deny('not_a_participant');
     // Blocks re-validated at join time (accept ≠ immune to a block landed mid-ring).
-    if (input.otherPartyId && (await gw.isBlockedEither(input.userId, input.otherPartyId))) {
-      return deny('blocked');
-    }
+    const blocked = input.otherPartyId ? await gw.isBlockedEither(input.userId, input.otherPartyId) : false;
+    if (blocked) return deny(blocked === 'unreadable' ? 'degraded_unavailable' : 'messaging_not_permitted');
     return ALLOW;
   }
 

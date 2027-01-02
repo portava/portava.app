@@ -76,7 +76,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger as rootLogger } from "../../lib/logger.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
+import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { blockedAmong } from "../memory/memoryReadPolicy.js"; import { inGoodStanding } from "../../compass/CompassItemStanding.js"; import { keepRecommendations, recommendedGem } from "../../lib/recommendationChoices.js";
 import {
   deriveHiddenGemState,
   deriveGemConfidence,
@@ -103,8 +103,8 @@ export const MAX_GEM_LENS_ROWS = 60;
  */
 export const MEDIA_GEM_LENS_COLUMNS =
   "id, name, category, city, country, neighborhood, vibe_tags, " +
-  "sensitivity_level, verification_level, status, submitted_by, " +
-  "save_count, visit_count, crowd_level, canonical_place_id, image_url, updated_at";
+  "sensitivity_level, visibility, moderation_status, verification_level, status, submitted_by, " +
+  "save_count, visit_count, crowd_level, canonical_place_id, image_url, price_range, updated_at";
 
 export interface MediaGemStateItem {
   gemId: string;
@@ -195,16 +195,16 @@ function emptyProjection(
  *
  * `status` is NOT filtered in the query on purpose: the submitter's own pending
  * gem is disclosable to them through `mayDiscloseGemIdentity`'s owner bypass, and
- * filtering in SQL would silently remove it before the predicate ran. The
- * predicate decides membership; the query only bounds the page.
+ * filtering in SQL would silently remove it before the predicate ran. The query
+ * asks the same rule (gemIdentityFilter), so undisclosable rows use up no page.
  */
 async function loadGemRows(
-  sc: SupabaseClient,
+  sc: SupabaseClient, viewerId: string,
   city: string | null,
   limit: number,
 ): Promise<{ rows: any[]; determined: boolean }> {
   try {
-    let q = (sc as any).from("hidden_gems").select(MEDIA_GEM_LENS_COLUMNS);
+    let q = (sc as any).from("hidden_gems").select(MEDIA_GEM_LENS_COLUMNS).or(gemIdentityFilter(viewerId));
     if (city) q = q.eq("city", city);
     const { data, error } = await q.limit(limit);
     if (error) {
@@ -336,14 +336,14 @@ export async function buildGemStateProjection(
   const city = query.city ?? null;
   const limit = Math.min(Math.max(1, Math.floor(query.limit ?? MAX_GEM_LENS_ROWS)), MAX_GEM_LENS_ROWS);
 
-  const { rows, determined: gemsDetermined } = await loadGemRows(sc, city, limit);
+  const { rows, determined: gemsDetermined } = await loadGemRows(sc, viewer.viewerId, city, limit);
   if (!gemsDetermined) return emptyProjection(nowMs, city, false, ["gems"]);
 
   // DISCLOSURE FIRST. Undisclosable gems are dropped before anything else is
   // read about them, so a protected gem does not even appear in the aggregate
   // query's `in(...)` list.
-  const disclosable = rows.filter((g) => g?.id && mayDiscloseGemIdentity(g as any, viewer.viewerId));
-  if (disclosable.length === 0) return emptyProjection(nowMs, city, true, []);
+  const blocks = await blockedAmong(sc, viewer.viewerId, rows.map((g) => g?.submitted_by)); if (!blocks.ok) return emptyProjection(nowMs, city, false, ["gems"]);
+  const named = rows.filter((g) => g?.id && mayDiscloseGemIdentity(g as any, viewer.viewerId) && !blocks.blocked.has(g.submitted_by)); const disclosable = await asInTheGemsList(sc, viewer.viewerId, named); if (!disclosable) return emptyProjection(nowMs, city, false, ["gems"]); if (disclosable.length === 0) return emptyProjection(nowMs, city, true, []);
 
   const { aggregates, determined: stateDetermined } = await loadGemAggregates(
     sc,
@@ -430,3 +430,23 @@ export interface MediaGemStateItem {
   /** The gem's own image URL (`hidden_gems.image_url`), or null. Never a coordinate. */
   imageUrl: string | null;
 }
+
+/**
+ * The rules that the Gems list has beyond disclosure and blocks: nothing of somebody whose
+ * account is closed or banned, and the person's Compass choices, where one's own stay; and
+ * nothing linked to a place that a moderator withholds, one's own neither. Null: one of these,
+ * or what the choices ask of the submitters, could not be read. That is not "there is nothing".
+ */
+async function asInTheGemsList(sc: SupabaseClient, viewerId: string, gems: any[]): Promise<any[] | null> {
+  const [open, read] = await Promise.all([
+    inGoodStanding(sc, viewerId, gems, (gem) => ({ type: "hidden_gem", ownerId: gem.submitted_by, linkedPlaceId: gem.canonical_place_id })), readCompassChoices(sc, viewerId),
+  ]);
+  if (open.unread.length > 0 || !read.ok) return null;
+  try {
+    return await keepRecommendations(sc, viewerId, open.rows, recommendedGem, { choices: read.choices, mustRead: true });
+  } catch (err) {
+    logger.warn({ err }, "mediaGemLens: the choices could not be applied — the lens reports undetermined rather than 'no gems'");
+    return null;
+  }
+}
+import { readCompassChoices } from "../../lib/compassChoices.js";

@@ -30,11 +30,9 @@
  *    to 200 messages through the PAID translation provider. The bill is real
  *    and it is charged for a change nobody made.
  *
- * 3. ACCEPT, PREVIEW-MESSAGE INSERT (:1112) — the 200 has already been sent
- *    when this runs, so the log is the ONLY record this write can leave. With
- *    the error dropped, a preview that never landed left no record anywhere:
- *    the thread exists, the accept succeeded, the first message is missing and
- *    nothing says why.
+ * 3. ACCEPT, PREVIEW-MESSAGE INSERT — a refused optional first message
+ *    must be logged separately from the already confirmed conversation.
+ *    An unknown result must be retryable and may never leak a thread ID.
  *
  * 4. UNREAD BADGE, HIGHLIGHTS COUNT (:1563) — the last unbound read in a block
  *    whose two neighbours (the block set and the circle read) already log. It
@@ -229,6 +227,18 @@ function makeClient() {
   }
   return {
     from: (t: string) => { state.touched.push(t); return table(t); },
+    async rpc(name: string, args: Record<string, unknown>) {
+      assert.equal(name, "telegraph_request_introduction");
+      assert.equal(args.p_request, REQUEST_ID);
+      assert.equal(args.p_thread, THREAD_ID);
+      assert.equal(args.p_sender, SENDER_ID);
+      assert.equal(args.p_recipient, RECIPIENT_ID);
+      assert.equal(args.p_body, "hello there");
+      state.touched.push(name);
+      if (state.failReads.has("preview_unknown")) return {data: null, error: {code: "", message: "lost response"}};
+      if (state.failReads.has("preview_insert")) return {data: null, error: dbError("preview insert")};
+      return {data: "written", error: null};
+    },
     auth: {
       // eslint-disable-next-line @typescript-eslint/require-await
       getUser: async (token: string) =>
@@ -272,9 +282,7 @@ function request(method: string, path: string, body?: unknown): Promise<{ status
 
 const accept = () => request("POST", `/api/message-requests/${REQUEST_ID}/accept`);
 
-/** The 200 is sent BEFORE the preview insert runs, so the tail of the handler
- *  is still executing when the response arrives. Poll instead of guessing a
- *  sleep; the timeout is a failure, not a pass. */
+/** Some effects run after the handler responds. Wait for the actual log. */
 async function waitForLog(pred: (l: LogLine) => boolean, tries = 200): Promise<LogLine | null> {
   for (let i = 0; i < tries; i++) {
     const hit = state.logs.find(pred);
@@ -425,7 +433,7 @@ describe("SITE 2 (:411) — an unreadable prior language must not bill a provide
 /* ─── SITE 3 ──────────────────────────────────────────────────────────────── */
 
 describe("SITE 3 (:1112) — a preview message that never landed must leave a record", () => {
-  it("THE POINT: the insert FAILS after the 200 is sent, and the failure is logged", async () => {
+  it("a confirmed preview insert refusal is logged without losing a stored acceptance", async () => {
     state.failReads.add("preview_insert");
     const r = await accept();
     assert.equal(r.status, 200, "the accept itself succeeded and must still answer 200");
@@ -433,8 +441,17 @@ describe("SITE 3 (:1112) — a preview message that never landed must leave a re
     const hit = await waitForLog((l) => l.level === "error" && /preview/i.test(l.msg));
     assert.ok(
       hit,
-      `the response is already sent, so the log is the ONLY record this write can leave; got ${JSON.stringify(state.logs)}`,
+      `no record of the failed preview write in ${JSON.stringify(state.logs)}`,
     );
+  });
+
+  it("an unconfirmed introduction withholds the thread and never falls back to a table insert", async () => {
+    state.failReads.add("preview_unknown");
+    const r = await accept();
+    assert.equal(r.status, 503);
+    assert.equal(r.body.retryable, true);
+    assert.equal(r.body.threadId, undefined);
+    assert.ok(!state.touched.includes("messages"));
   });
 
   it("POSITIVE CONTROL: a successful insert logs no such failure", async () => {

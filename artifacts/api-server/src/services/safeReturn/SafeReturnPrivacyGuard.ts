@@ -139,7 +139,7 @@ export async function requireSafeReturnRecipient(
   // "try again" instead of "there is nothing here".
   const { data: share, error: shareErr } = await db
     .from("safe_return_live_shares")
-    .select("id, user_id, recipient_user_id, recipient_contact_id, status, expires_at")
+    .select("id, session_id, user_id, recipient_user_id, recipient_contact_id, status, expires_at")
     .eq("id", shareId)
     .maybeSingle();
 
@@ -155,18 +155,18 @@ export async function requireSafeReturnRecipient(
     return;
   }
 
-  if (!share) {
+  const s = share as any; // Who asks comes first: a share of two other people reads as none, whether it is open, over or stopped.
+  if (!s || (s.recipient_user_id !== auth.user.id && s.user_id !== auth.user.id)) {
     sendError(res, "not_found", "Live share not found");
     return;
   }
 
-  const s = share as any;
-
-  // Hard expiry check
-  if (s.expires_at && new Date(s.expires_at) < new Date()) {
+  // Hard expiry check: the moment of the end counts as ended.
+  // An open share without an end time is over as well: every location share has one (owner, 27 December 2026).
+  if (s.expires_at ? new Date(s.expires_at) <= new Date() : s.status === "active") {
     // The gate RAN and refused: zero coordinates left for an expired share.
     recordTelegraphMetric("expired_precise_location_leakage", "ok");
-    sendError(res, "not_found", "Live share has expired");
+    await refuseEndedShare(res, db, s, auth.user.id, "Live share has expired");
     return;
   }
 
@@ -174,7 +174,7 @@ export async function requireSafeReturnRecipient(
     // Revocation is the same guarantee reached by the other door — `stopped`
     // and `expired` are both terminal states of the same CHECK constraint.
     recordTelegraphMetric("expired_precise_location_leakage", "ok");
-    sendError(res, "not_found", "Live share is no longer active");
+    await refuseEndedShare(res, db, s, auth.user.id, "Live share is no longer active");
     return;
   }
 
@@ -185,29 +185,29 @@ export async function requireSafeReturnRecipient(
     return;
   }
 
-  // The gate is about to ADMIT a live precise-location view. Whether that is a
-  // measurement of "expired precise-location leakage = 0" depends on one thing:
-  // whether this share has a time bound at all.
+  // The gate is about to ADMIT a live location view, and the expiry test above
+  // bounded it: the share has an end time, and that is still in the future.
   //
   // `safe_return_live_shares.expires_at` is NULLABLE
-  // (`baseline/20260819_baseline_structure.sql:9747#expires_at timestamp with time zone,`)
-  // and the expiry test above is `if (s.expires_at && …)`, so an active share
-  // with no `expires_at` is admitted every time, forever. §30A.20 and census
-  // T356 require a location share to carry an expiry; this table does not
-  // enforce one, and nothing anywhere noticed. Counting it as a VIOLATION is
-  // the whole of what T349 asks for — it does not change behaviour, and
-  // changing behaviour here would silently revoke live shares that production
-  // may be relying on. Making the column NOT NULL is a migration, and this lane
-  // applies none.
-  if (!s.expires_at) {
-    (req as any).log?.warn?.(
-      { shareId },
-      "safe-return live-share gate: admitted a live location share with NO expiry",
-    );
-    recordTelegraphMetric("expired_precise_location_leakage", "violation");
-  } else {
-    recordTelegraphMetric("expired_precise_location_leakage", "ok");
-  }
+  // (`baseline/20260819_baseline_structure.sql:9747#expires_at timestamp with time zone,`),
+  // and until 27 December 2026 the test asked `if (s.expires_at && …)`. So an
+  // active share with no `expires_at` was admitted every time, forever, and all
+  // this gate did was count it as a violation (census T349). §30A.20 and T356
+  // require a location share to carry an expiry, and the owner decided the same:
+  // one without an end time is refused as ended, for its contact as for anybody
+  // else.
+  //
+  // Migration 4450 stops the shares that were stored without one and keeps new
+  // ones out with a CHECK. The refusal here does not wait for it, and stays
+  // after it: a database without 4450, or one it was taken off again, serves no
+  // share for longer than somebody agreed to.
+  //
+  // So no arm of this gate records a `violation` any more. The SLO keeps its
+  // target of zero, and a change that admits an unbounded share again fails
+  // `test/telegraphExpiredLocationMeasured.test.ts`, which asks for the refusal
+  // and for the count together.
+  //
+  recordTelegraphMetric("expired_precise_location_leakage", "ok");
 
   // Attach to request for route handler
   (req as any).safeReturnRecipient = {
@@ -219,3 +219,44 @@ export async function requireSafeReturnRecipient(
 
   next();
 }
+
+import { readCurrentGrant } from "./SafeReturnLiveShareService.js";
+
+/**
+ * A contact with an old link must not read "ended" as the end of sharing while a newer share to them is open.
+ * `newerShareId` leads them to it, because the notice of the newer share may never have reached them. It tells them
+ * nothing more: only a contact whom that share admits right now gets it.
+ *
+ * When it cannot be read whether there is a newer share, `newerShareUnknown` asks that contact to try again: "ended" alone
+ * would be final. It is a 404 too, because an app that does not know the field takes the area away on 404 and not on 503.
+ * Anybody else gets the usual answer, because nothing is read for them.
+ */
+export async function refuseEndedShare(res: Response, db: any, old: any, callerId: string, ended: string): Promise<void> {
+  const newerShareId = await newerShareFor(db, old, callerId);
+  if (newerShareId === UNREADABLE) {
+    res.status(404).json({ error: "not_found", newerShareUnknown: true,
+      message: "We could not check whether a newer one is open. Please open the link again" });
+    return;
+  }
+  if (!newerShareId) { sendError(res, "not_found", ended); return; }
+  res.status(404).json({ error: "not_found", newerShareId,
+    message: "A newer live share with you is open. Look for it in your notifications, or ask them to share again" });
+}
+
+async function newerShareFor(db: any, old: any, callerId: string): Promise<string | typeof UNREADABLE | null> {
+  if (old.recipient_user_id !== callerId || !old.session_id) return null;
+  try {
+    const { data, error } = await db.from("safe_return_live_shares").select("id")
+      .eq("session_id", old.session_id).eq("user_id", old.user_id)
+      .eq("recipient_user_id", callerId).eq("status", "active")
+      .order("started_at", { ascending: false }).limit(1).maybeSingle();
+    if (error) return UNREADABLE;
+    if (!data || data.id === old.id) return null;
+    const grant = await readCurrentGrant(db, data.id, callerId);
+    return !("error" in grant) ? data.id : grant.error === "unavailable" ? UNREADABLE : null;
+  } catch {
+    return UNREADABLE;
+  }
+}
+
+const UNREADABLE = Symbol("could not read whether a newer share exists");

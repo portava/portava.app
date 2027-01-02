@@ -16,7 +16,8 @@ export async function eraseAccountComposerUploads(sc: SupabaseClient, actor: str
         for (const row of r.data) {
             if (!Array.isArray(row.storage_paths) || row.storage_paths.some((p: unknown) => typeof p !== 'string' || !p.startsWith(`${actor}/`) || p.includes('..')))
                 throw new Error('Draft upload ownership unconfirmed');
-            if (row.storage_paths.length && (await sc.storage.from('post-media').remove(row.storage_paths)).error)
+            const { refused, inDoubt } = await removeObjects(sc, 'post-media', row.storage_paths);
+            if (refused || inDoubt.length)
                 throw new Error('Draft upload bytes unconfirmed');
             if ((await sc.from('posts').update({ composer_upload_operation_id: null }).eq('author_id', actor).eq('composer_upload_operation_id', row.id)).error)
                 throw new Error('Draft publication association unconfirmed');
@@ -27,3 +28,4 @@ export async function eraseAccountComposerUploads(sc: SupabaseClient, actor: str
     }
 }
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { removeObjects } from '../../lib/media/objectRemoval.js';

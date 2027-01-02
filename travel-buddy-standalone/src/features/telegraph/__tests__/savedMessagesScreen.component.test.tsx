@@ -58,6 +58,13 @@ it('a failed read is the ERROR state with Try again — never "No saved messages
   await waitFor(() => expect(screen.getByText('the hostel is on Rua Augusta')).toBeTruthy());
 });
 
+it('says that the sign-in could not be checked, and does not ask to sign in again', async () => {
+  mockGetSaved.mockResolvedValueOnce({ ok: false, data: null, code: 'sign_in_unchecked' });
+  await render(<SavedMessagesScreen />);
+  await waitFor(() => expect(screen.getByText('We could not check your sign-in, so nothing was loaded. Try again.')).toBeTruthy());
+  expect(screen.getByTestId('saved-messages-retry')).toBeTruthy();
+});
+
 it('an empty successful read is the empty state', async () => {
   mockGetSaved.mockResolvedValueOnce({ ok: true, data: { saved: [] } });
   await render(<SavedMessagesScreen />);
@@ -69,7 +76,7 @@ it('tapping a saved message opens its conversation', async () => {
   await render(<SavedMessagesScreen />);
   await waitFor(() => expect(screen.getByTestId('saved-message-m-1')).toBeTruthy());
   await fireEvent.press(screen.getByTestId('saved-message-m-1'));
-  expect(mockPush).toHaveBeenCalledWith('/messages/t-1');
+  expect(mockPush).toHaveBeenCalledWith('/messages/t-1?messageId=m-1');
 });
 
 it('Remove takes the row away only when the server removed it', async () => {
@@ -94,4 +101,19 @@ it('never prints a structured envelope, and names encrypted and media saves', as
   expect(savedPreview(ITEM('a', '{"v":1,"kind":"VOICE","payload":{"url":"post-media/secret"}}') as never)).toBe('Shared item');
   expect(savedPreview(ITEM('b', null) as never)).toMatch(/Encrypted/);
   expect(savedPreview(ITEM('c', null, { mediaUrl: 'x', mediaType: 'image' }) as never)).toBe('Photo');
+});
+
+it('says that some saves are missing when the server could not check them, also with no row left', async () => {
+  const NOTE = 'Some saved messages could not be loaded. They are still saved.';
+  for (const saved of [[ITEM('m-1', 'one')], []]) {
+    mockGetSaved.mockResolvedValueOnce({ ok: true, data: { saved, incomplete: true } });
+    const view = await render(<SavedMessagesScreen />);
+    await waitFor(() => expect(view.getByText(NOTE)).toBeTruthy());
+    expect(view.queryByTestId('saved-messages-empty')).toBeNull();
+    await view.unmount();
+  }
+  mockGetSaved.mockResolvedValueOnce({ ok: true, data: { saved: [ITEM('m-1', 'one')] } });
+  await render(<SavedMessagesScreen />);
+  await waitFor(() => expect(screen.getByText('one')).toBeTruthy());
+  expect(screen.queryByText(NOTE)).toBeNull();
 });

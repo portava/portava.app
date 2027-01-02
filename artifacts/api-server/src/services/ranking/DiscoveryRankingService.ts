@@ -23,7 +23,7 @@ import { checkItemEligibility } from "./EligibilityChecker.js";
 import { getActivityParams, getWeights, getPenalties } from "./rankingConfig.js";
 import { RankingEvent } from "./rankingAnalytics.js";
 import { logger } from "../../lib/logger.js";
-import { loadBoostLiftWithheld } from "./boostLiftWithheld.js";
+import { loadBoostLiftWithheld } from "./boostLiftWithheld.js"; import { withoutLift } from "../../lib/chosenVisibility.js";
 
 // ── Surface names ─────────────────────────────────────────────────────────────
 
@@ -518,11 +518,11 @@ async function loadRankingFlags(db: SupabaseClient | null): Promise<Record<strin
         "NEW_CONTRIBUTOR_BOOST_ENABLED",
         "RETURNING_USER_BOOST_ENABLED",
         "UNDEREXPOSED_CONTENT_BOOST_ENABLED",
-        "RANKING_EXPERIMENT_ENABLED",
+        "RANKING_EXPERIMENT_ENABLED", "ranking_debug_incident_capture_enabled",
       ]);
     const out: Record<string, boolean> = {};
     for (const row of (data as any[]) ?? []) {
-      out[row.flag as string] = Boolean(row.enabled);
+      out[row.flag as string] = row.flag === "ranking_debug_incident_capture_enabled" ? row.enabled === true : Boolean(row.enabled);
     }
     return out;
   } catch {
@@ -752,8 +752,22 @@ function calcSpamPenalty(rawSpamPenalty: number | null, max: number): number {
 
 // ── Analytics event writer ────────────────────────────────────────────────────
 
+function analyticsRow(item: RankingInput, eventType: string, surface: PersistedRankSurface,
+  viewerId: string, sessionId: string | null, servedAt: string) {
+  return {
+    event_type: eventType,
+    item_id: item.itemId,
+    content_type: item.itemType,
+    surface,
+    user_id: viewerId,
+    session_id: sessionId,
+    served_at: servedAt,
+    outcome: "analytics",
+  }
+}
+
 /**
- * Write a single ranking analytics event to rank_events asynchronously.
+ * Write ranking analytics events to rank_events asynchronously.
  * Fire-and-forget — never throws.  Errors are logged but never propagate.
  *
  * Safe fields only: event_type, item_id, surface, content_type,
@@ -768,50 +782,38 @@ function calcSpamPenalty(rawSpamPenalty: number | null, max: number): number {
  * rejection; see defaultPersistedSurface.
  */
 function writeRankAnalyticAsync(
-  db:           SupabaseClient | null,
-  eventType:    string,
-  itemId:       string,
-  itemType:     string,
-  surface:      PersistedRankSurface | null,
-  viewerId:     string,
-  sessionId:    string | null,
+  db: SupabaseClient | null,
+  eventType: string,
+  items: RankingInput | RankingInput[],
+  surface: PersistedRankSurface | null,
+  viewerId: string,
+  sessionId: string | null,
 ): void {
   if (!db || surface === null) return;
-  try {
-    void db
-      .from("rank_events")
-      .insert({
-        event_type:   eventType,
-        item_id:      itemId,
-        content_type: itemType,
-        surface,
-        user_id:      viewerId,
-        session_id:   sessionId ?? null,
-        served_at:    new Date().toISOString(),
-        // Analytics rows use outcome='analytics' so the impression-finding
-        // query (.eq("outcome","impression")) never accidentally matches them.
-        outcome:      "analytics",
-      })
-      .then(
-        // A PostgREST rejection RESOLVES with { error } — it does not throw — so
-        // the success path has to inspect it. Discarding it here is how a
-        // rejected analytics insert became invisible: the failure never reached
-        // the error handler, and the error handler said nothing anyway. Same
-        // defect class as the one fixed in rankLog.
-        (res: { error?: unknown } | null) => {
-          if (res?.error) {
-            logger.warn(
-              { err: res.error, eventType, surface },
-              "rankingAnalytics: rank_events insert rejected",
-            );
-          }
-        },
-        (err: unknown) => {
-          // Non-fatal: analytics must never affect feed latency or correctness.
-          logger.warn({ err, eventType, surface }, "rankingAnalytics: rank_events insert threw");
-        },
-      );
-  } catch { /* non-fatal */ }
+  const servedAt = new Date().toISOString();
+  const label = surface;
+  const table = db;
+  async function insert(payload: RankingInput | RankingInput[]): Promise<void> {
+    try {
+      // Keep each insert visible to the schema checker, with one shared row shape.
+      const { error } = Array.isArray(payload)
+        ? await table.from("rank_events").insert(payload.map(item => analyticsRow(item, eventType, label, viewerId, sessionId, servedAt)))
+        : await table.from("rank_events").insert(analyticsRow(payload, eventType, label, viewerId, sessionId, servedAt));
+      if (!error) return;
+      // A database data/constraint rejection rolled back the entire statement.
+      // Isolate the refused row without replaying an uncertain network outcome.
+      if (Array.isArray(payload) && payload.length > 1 && /^(22|23)/.test(error.code)) {
+        const middle = Math.floor(payload.length / 2);
+        await insert(payload.slice(0, middle));
+        await insert(payload.slice(middle));
+        return;
+      }
+      logger.warn({ err: error, eventType, surface }, "rankingAnalytics: rank_events insert rejected");
+    } catch (err) {
+      logger.warn({ err, eventType, surface }, "rankingAnalytics: rank_events insert threw");
+    }
+  }
+  void insert(items);
 }
 
 // ── Debug sample writer ───────────────────────────────────────────────────────
@@ -901,6 +903,8 @@ export interface RankItemsOptions {
    * fire only when something actually happened.
    */
   emitPerCandidateAnalytics?: boolean;
+  /** Group scored rows for a complete catalog without changing the events recorded. */
+  batchScoredAnalytics?: boolean;
 
   /**
    * The instant this ranking is evaluated AT, in epoch ms. Defaults to
@@ -1037,7 +1041,11 @@ export async function rankItems(
   ]);
 
   const shadowMode = !flags["ACTIVITY_DISCOVERY_BOOST_ENABLED"];
-  const experimentEnabled = flags["RANKING_EXPERIMENT_ENABLED"] ?? false;
+  const incidentMode = flags["ranking_debug_incident_capture_enabled"];
+  const debugIncident = incidentMode === true && db && sampleContentId(viewer.viewerId)
+    ? currentRankingDebugScope(db, viewer.viewerId, surface) : null;
+  // 4054 replaces raw sampling. A closed incident or failed lookup must never fall back.
+  const experimentEnabled = incidentMode === undefined && flags["RANKING_EXPERIMENT_ENABLED"] === true;
   const newContributorEnabled = !shadowMode && (flags["NEW_CONTRIBUTOR_BOOST_ENABLED"] ?? false);
   const returningUserEnabled  = !shadowMode && (flags["RETURNING_USER_BOOST_ENABLED"] ?? false);
   const underexposureEnabled  = !shadowMode && (flags["UNDEREXPOSED_CONTENT_BOOST_ENABLED"] ?? false);
@@ -1079,7 +1087,7 @@ export async function rankItems(
     : _overrides.liftWithheld ?? await loadBoostLiftWithheld(db, liftCandidates(
       inputs, activityScores, activityUnavailable, underexposureStatusMap, activityParams.maxBoost,
       { newContributorEnabled, returningUserEnabled, underexposureEnabled }, viewer.lastActiveAt, nowMs,
-    ));
+    )); /* and the same four boosts for somebody who switched the lift of their posts or Buddy profile off: */ const unlifted: Set<string> = shadowMode || !db ? new Set() : await withoutLift(db, inputs.map((i) => ({ id: i.itemId, type: i.itemType, personId: i.creatorId })));
 
   // ── Step 3: surface weight profile ────────────────────────────────────────
   const profile = SURFACE_WEIGHT_PROFILES[surface] ?? {};
@@ -1098,6 +1106,11 @@ export async function rankItems(
 
   // ── Step 4: score each item ───────────────────────────────────────────────
   const outputs: RankingOutput[] = [];
+  const scoredBatch: RankingInput[] = [];
+  const flushScored = () => {
+    if (scoredBatch.length) writeRankAnalyticAsync(db, RankingEvent.ITEM_SCORED, scoredBatch.splice(0),
+      analyticsSurface, viewer.viewerId, viewer.sessionId ?? null);
+  };
 
   for (const input of await withDiscoveryNegativeFeedback(inputs, surface, viewer, db)) {   // census-discovery §78 (DC-13): the SAME array unless discovery_feature_families_enabled — see the file end
     // Eligibility gate (always runs regardless of shadow mode)
@@ -1124,7 +1137,7 @@ export async function rankItems(
       // evidence required to show that it did.
       writeRankAnalyticAsync(
         db, RankingEvent.ITEM_INELIGIBLE,
-        input.itemId, input.itemType, analyticsSurface,
+        input, analyticsSurface,
         viewer.viewerId, viewer.sessionId ?? null,
       );
       continue;
@@ -1160,7 +1173,7 @@ export async function rankItems(
       : false;
 
     const underexposureStatus = underexposureStatusMap.get(input.itemId) ?? null;
-    const liftHeld = input.creatorId != null && liftWithheld.has(input.creatorId); // lead ruling D-24c (Step 2b)
+    const liftHeld = input.creatorId != null && liftWithheld.has(input.creatorId) || unlifted.has(input.itemId); // lead ruling D-24c (Step 2b)
 
     // Component scores (pure functions — no DB I/O)
     const viewerRelevance      = calcViewerRelevance(input.tags, input.languageCode, viewer, wRelevance);
@@ -1248,11 +1261,13 @@ export async function rankItems(
 
     // Analytics: item received a final score (fire-and-forget)
     if (emitPerCandidateAnalytics) {
-      writeRankAnalyticAsync(
-        db, RankingEvent.ITEM_SCORED,
-        input.itemId, input.itemType, analyticsSurface,
-        viewer.viewerId, viewer.sessionId ?? null,
-      );
+      if (options.batchScoredAnalytics) {
+        scoredBatch.push(input);
+        if (scoredBatch.length === 128) flushScored();
+      } else {
+        writeRankAnalyticAsync(db, RankingEvent.ITEM_SCORED, input, analyticsSurface,
+          viewer.viewerId, viewer.sessionId ?? null);
+      }
     }
 
     // Analytics: activity boost events (fire-and-forget)
@@ -1263,7 +1278,7 @@ export async function rankItems(
           : RankingEvent.ACTIVITY_BOOST_APPLIED;
       writeRankAnalyticAsync(
         db, boostedEvent,
-        input.itemId, input.itemType, analyticsSurface,
+        input, analyticsSurface,
         viewer.viewerId, viewer.sessionId ?? null,
       );
     }
@@ -1272,16 +1287,20 @@ export async function rankItems(
     if (fatiguePenalty > 0) {
       writeRankAnalyticAsync(
         db, RankingEvent.FATIGUE_PENALTY_APPLIED,
-        input.itemId, input.itemType, analyticsSurface,
+        input, analyticsSurface,
         viewer.viewerId, viewer.sessionId ?? null,
       );
     }
 
     // Debug sample (fire-and-forget)
-    if (experimentEnabled && db) {
+    if (debugIncident && db) {
+      writeIncidentSampleAsync(db, viewer.viewerId, surface, viewer.sessionId ?? null, output, input.itemType, debugIncident);
+    } else if (experimentEnabled && db) {
       writeSampleAsync(db, viewer.viewerId, surface, viewer.sessionId ?? null, output, input.itemType);
     }
   }
+
+  flushScored();
 
   // ── Step 5: sort ──────────────────────────────────────────────────────────
   // In shadow mode: preserve original input order for eligible items so
@@ -1384,15 +1403,27 @@ const ZERO_COMPONENTS: ScoreComponents = {
 const UNDEREXPOSURE_THRESHOLD_IMPRESSIONS = 100;
 const SUPPRESSION_NEGATIVE_SIGNAL_RATE    = 0.3;
 
-/**
- * Upper bound on increment_distribution_stats calls in flight for one batch.
- *
- * The RPC is per-item, and an impression batch can still be large — a served
- * discovery page runs to 100 items — so the batch is drained through a small
- * worker pool rather than fired all at once. (routes/pulse.ts used to log every
- * RANKED candidate, ~60, rather than the served page; it now logs the page.)
- */
-const DISTRIBUTION_STATS_CONCURRENCY = 6;
+// Per-page pools multiply on concurrent Discovery and Pulse requests. Share
+// two slots per API process for these background increments, independently of
+// foreground reads and writes. Queue at most two waiters per batch, even on
+// a 100-item page. Each release transfers its slot to the oldest waiter.
+const DISTRIBUTION_STATS_CONCURRENCY = 2;
+let freeStatSlots = DISTRIBUTION_STATS_CONCURRENCY;
+const statWaiters: Array<() => void> = [];
+
+async function acquireStatSlot(): Promise<void> {
+  if (freeStatSlots > 0) {
+    freeStatSlots--;
+    return;
+  }
+  await new Promise<void>(resolve => statWaiters.push(resolve));
+}
+
+function releaseStatSlot(): void {
+  const next = statWaiters.shift();
+  if (next) next();
+  else freeStatSlots++;
+}
 
 /**
  * Record one served impression per distinct item against the exposure
@@ -1424,6 +1455,7 @@ export async function recordImpressionDistributionStats(
     const drain = async (): Promise<void> => {
       while (next < unique.length) {
         const itemId = unique[next++]!;
+        await acquireStatSlot();
         try {
           // Atomic INSERT … ON CONFLICT DO UPDATE SET eligible_impressions + 1
           // (2059). Never an upsert with literal values — that reset the
@@ -1443,6 +1475,8 @@ export async function recordImpressionDistributionStats(
         } catch (err) {
           // One item's failure must not stop the batch.
           failures += 1; firstError ??= err;
+        } finally {
+          releaseStatSlot();
         }
       }
     };
@@ -1569,7 +1603,7 @@ export function _debugSampleRefusalCount(): number {
   return _sampleRefusals;
 }
 
-function reportSampleRefused(err: unknown, ctx: { surface: string; itemId: string; itemType: string }): void {
+function reportSampleRefused(err: unknown, ctx: { surface: string; itemId?: string; itemType?: string }): void {
   try {
     _sampleRefusals += 1;
     const code = typeof (err as { code?: unknown } | null)?.code === "string" ? (err as { code: string }).code : null;
@@ -1634,4 +1668,34 @@ export async function withDiscoveryNegativeFeedback(
   } catch {
     return inputs;
   }
+}
+
+/** Consent is per approved incident. An experiment flag or a DB outage never supplies it. */
+async function currentRankingDebugScope(db: SupabaseClient, viewer: string, surface: SurfaceName): Promise<string | null> {
+  try {
+    const { data, error } = await db.rpc("current_ranking_debug_scope", { p_viewer: viewer, p_surface: surface });
+    return !error && typeof data === "string" ? sampleContentId(data) : null;
+  } catch { return null; }
+}
+
+function writeIncidentSampleAsync(
+  db: SupabaseClient,
+  viewerId: string,
+  surface: SurfaceName,
+  sessionId: string | null,
+  output: RankingOutput, itemType: string, scope: Promise<string | null>,
+): void {
+  if (Math.random() * SAMPLE_RATE >= 1) return;
+  // The DB rechecks the incident, viewer, time and kill switch under its incident lock.
+  // It stores only numeric score components with a bounded vocabulary.
+  void scope.then(async incident => {
+    if (!incident) return;
+    try {
+      const { error } = await db.rpc("capture_ranking_debug_sample", {
+        p_incident: incident, p_viewer: viewerId, p_surface: surface, p_item: output.itemId, p_type: itemType,
+        p_session: sessionId, p_score: output.finalScore, p_components: output.components,
+      });
+      if (error) reportSampleRefused({ code: "incident_capture_failed" }, { surface });
+    } catch { reportSampleRefused({ code: "incident_capture_failed" }, { surface }); }
+  });
 }

@@ -24,9 +24,9 @@ const T_PRIV = "trip-priv";
 function db() {
   return makePassportDb({
     trip_members: [
-      { trip_id: T_VN, user_id: OWNER, role: "owner" },
-      { trip_id: T_TH, user_id: OWNER, role: "member" },
-      { trip_id: T_PRIV, user_id: OWNER, role: "owner" },
+      { trip_id: T_VN, user_id: OWNER, role: "owner", status: "accepted" },
+      { trip_id: T_TH, user_id: OWNER, role: "member", status: "accepted" },
+      { trip_id: T_PRIV, user_id: OWNER, role: "owner", status: "accepted" },
     ],
     trips: [
       { id: T_VN, owner_id: OWNER, title: "30 Days in Vietnam", destination_city: "Da Nang", destination_country: "Vietnam", start_date: "2025-03-01", end_date: "2025-03-30", status: "completed", visibility: "public", show_on_profile: true, show_exact_dates: true },
@@ -103,7 +103,7 @@ describe("buildJourneys", () => {
 //    circle_only / trip_crew memories.
 function dbWithMixedMemoryVisibility() {
   return makePassportDb({
-    trip_members: [{ trip_id: T_VN, user_id: OWNER, role: "owner" }],
+    trip_members: [{ trip_id: T_VN, user_id: OWNER, role: "owner", status: "accepted" }],
     trips: [
       { id: T_VN, owner_id: OWNER, title: "30 Days in Vietnam", destination_city: "Da Nang", destination_country: "Vietnam", start_date: "2025-03-01", end_date: "2025-03-30", status: "completed", visibility: "public", show_on_profile: true, show_exact_dates: true },
     ],
@@ -176,6 +176,7 @@ function tablesWithPeople(
     trip_members: [
       { trip_id: T_VN, user_id: OWNER, role: "owner", status: "accepted" },
       { trip_id: T_VN, user_id: FRIEND, role: "member", status: "accepted" },
+      { trip_id: T_VN, user_id: VIEWER, role: "member", status: "accepted" }, // the people of a trip are named to whoever is on it
       ...(includeBlockCandidates ? [
         { trip_id: T_VN, user_id: BLOCKED_BY_VIEWER, role: "member", status: "accepted" },
         { trip_id: T_VN, user_id: BLOCKED_BY_OWNER, role: "member", status: "accepted" },
@@ -187,7 +188,7 @@ function tablesWithPeople(
     ],
     passport_memories: [],
     user_stamps: [],
-    shared_moments: [{ id: "sm-1", trip_id: T_VN }],
+    shared_moments: [{ id: "sm-1", trip_id: T_VN, owner_id: FRIEND }],
     shared_moment_memberships: [
       { moment_id: "sm-1", user_id: MATE, status: "accepted" },
       { moment_id: "sm-1", user_id: "declined-p", status: "declined" },
@@ -284,7 +285,9 @@ describe("buildJourneys — §14 people context", () => {
         return base.from(t);
       },
     };
-    const r = await buildJourneys(broken, OWNER, { isSelf: false, canSeeTrips: true, canSeeRestricted: true, viewerId: VIEWER });
+    const other = await buildJourneys(broken, OWNER, { isSelf: false, canSeeTrips: true, canSeeRestricted: true, viewerId: VIEWER });
+    assert.equal(other.totalJourneys, 0, "somebody else is told no trip: the person may have chosen not to show past ones");
+    const r = await buildJourneys(broken, OWNER, { isSelf: true, canSeeTrips: true, canSeeRestricted: true, viewerId: OWNER });
     const people = peopleOfTVN(r);
     assert.ok(people.length >= 2, "the people strip still renders");
     for (const p of people) assert.equal(p.name, null, `unknown visibility must hide ${p.handle}'s name, not show it`);
@@ -314,7 +317,9 @@ describe("buildJourneys — §14 people context", () => {
       },
       auth: base.auth,
     };
+    const own = await buildJourneys(guarded, OWNER, { isSelf: true, canSeeTrips: true, canSeeRestricted: true, viewerId: OWNER });
+    assert.deepEqual(peopleOfTVN(own), [], "uncertain block state ⇒ show nobody");
     const r = await buildJourneys(guarded, OWNER, { isSelf: false, canSeeTrips: true, canSeeRestricted: true, viewerId: VIEWER });
-    assert.deepEqual(peopleOfTVN(r), [], "uncertain block state ⇒ show nobody");
+    assert.equal(r.totalJourneys, 0, "and to somebody else no trip either, as its page does not open then");
   });
 });

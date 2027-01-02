@@ -33,7 +33,8 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -78,7 +79,7 @@ function withColumnRemoved(s: CanonicalSchema, table: string, column: string): C
   const cols = new Set(columns.get(table) ?? []);
   cols.delete(column);
   columns.set(table, cols);
-  return { columns, unmodelled: s.unmodelled, sources: s.sources };
+  return { ...s, columns };
 }
 
 
@@ -187,10 +188,39 @@ describe("canonical schema — the model the static check judges against", () =>
 
 describe("static schema-reference check — catches the recurrence", () => {
   const fixture: CanonicalSchema = {
+    computedFields: new Map(),
     columns: new Map([["places", new Set(["id", "name", "city", "country_code", "neighborhood"])]]),
     unmodelled: new Set(),
     sources: { baseline: "fixture", migrationFiles: 0 },
   };
+
+  it("recognizes the Gem row function only on hidden_gems and only for reads", () => {
+    const column = "roam_gem_place_key";
+    const site = { file: "gem.ts", line: 1, columns: [column], method: "select", table: "hidden_gems" };
+    assert.deepEqual(findUndeclaredReferences(schema(), [site], new Set()), []);
+    assert.equal(findUndeclaredReferences(schema(), [{ ...site, table: "places" }], new Set()).length, 1);
+    assert.equal(findUndeclaredReferences(schema(), [{ ...site, method: "update" }], new Set()).length, 1);
+    assert.equal(schema().computedFields.get("hidden_gems")?.has("roam_gem_link_uuid"), false);
+  });
+
+  it("tracks row-function overloads and drops by relation", (t) => {
+    const dir = mkdtempSync(resolve(tmpdir(), "row-fields-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const baseline = resolve(dir, "baseline.sql");
+    writeFileSync(baseline, `
+      CREATE TABLE public.a (id integer);
+      CREATE TABLE public.b (id integer);
+      CREATE FUNCTION public.field(public.a) RETURNS uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      CREATE FUNCTION public.field(item public.b) RETURNS uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      CREATE FUNCTION private.hidden(public.b) RETURNS uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      CREATE FUNCTION public.multi(public.b, integer) RETURNS uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      CREATE FUNCTION public.related(public.b) RETURNS SETOF uuid AS $$ SELECT NULL::uuid $$ LANGUAGE sql;
+      DROP FUNCTION public.field(public.a);
+    `);
+    const { computedFields } = buildCanonicalSchema(baseline, []);
+    assert.deepEqual([...computedFields.get("a") ?? []], []);
+    assert.deepEqual([...computedFields.get("b") ?? []], ["field"]);
+  });
 
   it("rejects the exact places.country defect", () => {
     const found = findUndeclaredReferences(fixture, [{
@@ -216,6 +246,7 @@ describe("static schema-reference check — catches the recurrence", () => {
     // Over-flagging blocks unrelated work; silence about an unmodelled table is
     // the safe direction, and the live check still owns it.
     const s: CanonicalSchema = {
+      computedFields: new Map(),
       columns: new Map([["weird", new Set(["id"])]]),
       unmodelled: new Set(["weird"]),
       sources: { baseline: "fixture", migrationFiles: 0 },
@@ -235,6 +266,28 @@ describe("static schema-reference check — catches the recurrence", () => {
     }];
     assert.deepEqual(findUndeclaredReferences(fixture, sites, new Set(["places.country"])), []);
     assert.equal(findUndeclaredReferences(fixture, sites, new Set(["places.other"])).length, 1);
+  });
+
+  it("resolves all Finance reconciliation reads including both dispute snapshots", () => {
+    const dir = resolve(API_ROOT, "src/services/payments/bookingPayments");
+    const store = resolve(dir, "supabaseStore.ts");
+    const { sites, skipped } = extractSchemaReferences(API_ROOT, [
+      store, ...["refund", "payout", "dispute"].map(name => resolve(dir, name + "Reconciliation.ts")),
+    ]);
+    const lines = readFileSync(store, "utf8").split("\n");
+    const start = lines.findIndex(line => line.startsWith("export const financeSelect = {"));
+    const end = lines.findIndex((line, i) => i > start && line === "};");
+    assert.ok(start >= 0 && end > start);
+    const inScope = (s: { file: string; line: number }) =>
+      !s.file.endsWith("/supabaseStore.ts") || (s.line > start && s.line <= end);
+    assert.deepEqual(skipped.filter(inScope), []);
+    const reads = sites.filter(inScope).filter(s => s.method === "select");
+    assert.deepEqual(reads.filter(s => s.unresolved || !s.columns.length), []);
+    assert.deepEqual(reads.map(s => s.table).sort(), [
+      "rent_buddy_booking_payments", "rent_buddy_booking_payments", "rent_buddy_booking_payments",
+      "rent_buddy_monthly_payouts", "rent_buddy_payment_refunds",
+    ]);
+    assert.ok(reads.some(s => s.columns.includes("disputes") && s.columns.includes("updated_at")));
   });
 
   it("finds nothing new in routes+services, the dirs the live check also covers", () => {

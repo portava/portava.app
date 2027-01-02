@@ -1,5 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { serviceFailure, thrownFailure } from './serviceFailure.ts';
 
 function apiBase(): string {
@@ -50,6 +52,8 @@ interface SubmitReportBody {
 
 export interface ReportResult {
   ok: boolean;
+  /** Refused only because this account has sent too many reports for now. */
+  limited?: boolean;
   data?: { reportId: string };
   error?: string;
 }
@@ -65,12 +69,13 @@ export interface ReportContentPayload {
 }
 
 /** Report a piece of content (message, post, etc.) to the moderation team */
-export async function reportContent(payload: ReportContentPayload): Promise<ReportResult> {
+export async function reportContent(payload: ReportContentPayload, session?: MessagingOwnerRequest): Promise<ReportResult> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  const token = session ? null : await freshToken();
+  if (!session && !token) return { ok: false, error: 'Not authenticated' };
   try {
-    const res = await fetch(`${apiBase()}/api/reports`, {
+    const res = session ? await fetchOwnedApi('/api/reports', { owner: session, method: 'POST', body: payload })
+      : await fetch(`${apiBase()}/api/reports`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -80,7 +85,7 @@ export async function reportContent(payload: ReportContentPayload): Promise<Repo
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any).message ?? 'Failed to submit report' };
+      return { ok: false, limited: res.status === 429, error: (body as any).message ?? 'Failed to submit report' };
     }
     const body = await res.json();
     return { ok: true, data: { reportId: body.reportId } };

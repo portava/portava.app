@@ -1,8 +1,8 @@
 /**
  * Public Featured by Portava endpoint.
  *
- * No auth required — returns all live featured posts for consumer-facing
- * surfaces (Featured Hub screen, profile trophy deep-link).
+ * No auth required — returns the live featured posts that everybody may read,
+ * for the Featured Hub screen and the profile trophy deep-link.
  *
  * GET /featured
  *   Query params:
@@ -13,9 +13,7 @@
  *     groups:           FeaturedGroup[]   — per-category arrays
  *     thisWeeksWinners: FeaturedPost[]    — posts featured in the last 7 days
  *     total:            number
- *     isFallback:       boolean           — true when portava_featured has no
- *                                           live rows and we synthesise from
- *                                           @Portava's own posts instead
+ *     isFallback:       boolean           — true: none to show, @Portava's own come
  *   }
  */
 
@@ -24,6 +22,9 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
+import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
+import { canReadPost, isPostPublished } from "../lib/postVisibility.js";
+import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 
 const router = Router();
 
@@ -51,7 +52,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   best_restaurant:  "Best Restaurant",
   best_adventure:   "Best Adventure",
   best_photo:       "Best Photo",
-  portava_picks:    "Portava's Picks",
+  portava_picks:    "Rumazi's Picks",
 };
 
 /** Preferred display order for category groups. */
@@ -112,7 +113,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
   // String must be a literal directly in .select() so the column-drift checker can parse it.
   let query = sc
     .from("portava_featured")
-    .select("id, post_id, category, featured_at, posts!post_id(id, content, location_city, location_country, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
+    .select("id, post_id, category, featured_at, posts!post_id(id, status, post_status, deleted_at, visibility, content, location_city, location_country, location_privacy_mode, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
     .eq("status", "live")
     .order("featured_at", { ascending: false })
     .limit(200);
@@ -136,11 +137,15 @@ router.get("/featured", asyncHandler(async (req, res) => {
     ? allRows.filter((r: any) => (r.posts as any)?.profiles?.id === creatorId || (r.posts as any)?.author_id === creatorId)
     : allRows;
 
-  // Privacy guard: the Featured endpoint is public (no auth), so any post
-  // from a private account must be excluded entirely — we cannot check
-  // whether an anonymous viewer follows the author. is_private is now
-  // included in the profiles join above.
-  const visible = filtered.filter((r: any) => (r.posts as any)?.profiles?.is_private !== true);
+  // A featured row outlives what happens to the post afterwards: made private,
+  // limited to followers or a trip, archived, deleted, its author's account
+  // deactivated or suspended. The row stays, and the post is shown only while
+  // everybody may read it — so one that is opened again comes back.
+  const readable = await thoseEverybodyMayRead(sc, req, filtered, (r) => r.posts), worded = readable && await withPlaceWords<any>(sc, readable.map((r: any) => r.posts ?? {}), null), visible = worded && readable.map((r: any, i: number) => ({ ...r, posts: worded[i] }));
+  if (!visible) {
+    sendError(res, "degraded_unavailable", UNAVAILABLE);
+    return;
+  }
 
   // ── Fallback: synthesise from @Portava's own posts when the table is empty ──
   //
@@ -163,7 +168,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
 
   // Map rows to FeaturedPost objects
   function mapRow(r: any): any {
-    const post = r.posts ?? {};
+    const post = postRowForViewer(r.posts ?? {}, null); // served without a sign-in: nobody is its author here
     const profile = post.profiles ?? {};
     const postMedia: any[] = Array.isArray(post.post_media) ? post.post_media : [];
     const sortedMedia = postMedia
@@ -255,10 +260,11 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
 
   const { data: portavaPosts, error } = await sc
     .from("posts")
-    .select("id, content, location_city, location_country, author_id, like_count, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private)")
+    .select("id, status, post_status, deleted_at, visibility, content, location_city, location_country, location_privacy_mode, author_id, like_count, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private)")
     .eq("author_id", portavaProfile.id)
     .eq("status", "active")
     .eq("post_status", "published")
+    .eq("visibility", "public")
     .order("like_count", { ascending: false })
     .limit(18);
 
@@ -268,10 +274,15 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
     return;
   }
 
-  const rawPosts = (portavaPosts ?? []) as any[];
+  const open = await thoseEverybodyMayRead(sc, req, (portavaPosts ?? []) as any[], (post) => post);
+  if (!open) {
+    sendError(res, "degraded_unavailable", UNAVAILABLE);
+    return;
+  }
 
+  const rawPosts = (await withPlaceWords<any>(sc, open, null)).map((post) => postRowForViewer(post, null));
   if (rawPosts.length === 0) {
-    // @Portava itself has no published posts — return a clean empty state.
+    // @Portava itself has no post that everybody may read — a clean empty state.
     res.json({ groups: [], thisWeeksWinners: [], total: 0, isFallback: true });
     return;
   }
@@ -317,7 +328,7 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
         displayName: (displayName
           ?? presentedName(portavaProfile, allowed.has(portavaProfile.id))
           ?? portavaProfile.username
-          ?? "Portava") as string,
+          ?? "Rumazi") as string,
         avatarUrl:   (profile.avatar_url ?? portavaProfile.avatar_url ?? null) as string | null,
         verified:    Boolean(profile.verified ?? portavaProfile.verified),
       },
@@ -340,6 +351,43 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
     total: fallbackPosts.length,
     isFallback: true,
   });
+}
+
+// ── Who may read it ───────────────────────────────────────────────────────────
+
+/** Whoever opens Featured, signed in or not: an id that no account has. */
+const ANYBODY = "00000000-0000-0000-0000-000000000000";
+
+const UNAVAILABLE = "Featured content is temporarily unavailable. Please try again later.";
+
+/**
+ * May everybody read this post, as far as the post itself says? The rule of
+ * lib/postVisibility, asked for a stranger: it refuses every audience but
+ * `public`, also one added later. A post of a private account is out too.
+ */
+function openToEverybody(post: any): boolean {
+  return post?.status === "active" && post.deleted_at == null && isPostPublished(post)
+    && canReadPost(post, ANYBODY, false, false)
+    && post.profiles?.is_private !== true;
+}
+
+/**
+ * Those rows whose post everybody may read now. Its author has to stand as well,
+ * by the rule the post's own page asks (lib/postAuthorAudience): not
+ * deactivated, on the way to deletion, suspended or banned.
+ *
+ * Null when the authors could not be read. That is no answer: showing the posts
+ * could show one that is withheld, and an empty page would say nothing is featured.
+ */
+async function thoseEverybodyMayRead(sc: any, req: any, rows: any[], postOf: (row: any) => any): Promise<any[] | null> {
+  const open = rows.filter((row) => openToEverybody(postOf(row)));
+  try {
+    const standing = new Set(await filterCurrentPostAuthors(sc, ANYBODY, open.map(postOf), { throwOnUnavailable: true }));
+    return open.filter((row) => standing.has(postOf(row)));
+  } catch (err) {
+    req.log.error({ err }, "Featured: the authors of the posts could not be read");
+    return null;
+  }
 }
 
 export default router;

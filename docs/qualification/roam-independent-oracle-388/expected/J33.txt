@@ -1,0 +1,91 @@
+J33  A party of four needs seven places; candidates are ordered by spare early room
+scoring: scored   tags: early-backup, partial-group, ordering   requirements: R-51, R-52, R-58
+
+   1. t=10  P request @S party=1 checkpoint=1 [intent p1]
+      -> ok | pending for 1 | next wait_host
+      S upcoming/open rev 1 seats 0/1 free 1 | pending [P] waitlist [] | P:1:pending
+      T6 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      T7 upcoming/open rev 1 seats 0/7 free 7 | pending [] waitlist [] | no parties
+   2. t=11  host approve @S target="P" [intent h1]
+      -> ok | approved for 1
+      S upcoming/open rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats)
+      T6 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      T7 upcoming/open rev 1 seats 0/7 free 7 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   3. t=12  A request @S party=4 checkpoint=1 [intent a1]
+      -> rejected:no_whole_party_fit | capacity_denied for 4 | next none
+      S upcoming/open rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied
+      T6 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      T7 upcoming/open rev 1 seats 0/7 free 7 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   4. t=13  B request @S party=3 checkpoint=1 [intent b1]
+      -> rejected:no_whole_party_fit | capacity_denied for 3 | next none
+      S upcoming/open rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 0/6 free 6 | pending [] waitlist [] | no parties
+      T7 upcoming/open rev 1 seats 0/7 free 7 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   5. t=20  G6 request @T6 party=1 checkpoint=1 [intent g6]
+      -> ok | pending for 1 | next wait_host
+      S upcoming/open rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 0/6 free 6 | pending [G6] waitlist [] | G6:1:pending
+      T7 upcoming/open rev 1 seats 0/7 free 7 | pending [] waitlist [] | no parties
+      calendar P@S:confirmed
+   6. t=21  host approve @T6 target="G6" [intent t1]
+      -> ok | approved for 1
+      S upcoming/open rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 1/6 free 5 | pending [] waitlist [] | G6:1:approved(1 seats)
+      T7 upcoming/open rev 1 seats 0/7 free 7 | pending [] waitlist [] | no parties
+      calendar G6@T6:confirmed P@S:confirmed
+   7. t=22  G7 request @T7 party=1 checkpoint=1 [intent g7]
+      -> ok | pending for 1 | next wait_host
+      S upcoming/open rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 1/6 free 5 | pending [] waitlist [] | G6:1:approved(1 seats)
+      T7 upcoming/open rev 1 seats 0/7 free 7 | pending [G7] waitlist [] | G7:1:pending
+      calendar G6@T6:confirmed P@S:confirmed
+   8. t=23  host approve @T7 target="G7" [intent t2]
+      -> ok | approved for 1
+      S upcoming/open rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 1/6 free 5 | pending [] waitlist [] | G6:1:approved(1 seats)
+      T7 upcoming/open rev 1 seats 1/7 free 6 | pending [] waitlist [] | G7:1:approved(1 seats)
+      calendar G6@T6:confirmed G7@T7:confirmed P@S:confirmed
+   9. t=50  host grant_backup @T6
+      -> ok
+      S upcoming/closed rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 1/6 free 5 | pending [] waitlist [] | G6:1:approved(1 seats)
+      T7 upcoming/open rev 1 seats 1/7 free 6 | pending [] waitlist [] | G7:1:approved(1 seats)
+      calendar G6@T6:confirmed G7@T7:confirmed P@S:confirmed
+  10. t=51  host grant_backup @T7
+      -> ok
+      S upcoming/closed rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 1/6 free 5 | pending [] waitlist [] | G6:1:approved(1 seats)
+      T7 upcoming/open rev 1 seats 1/7 free 6 | pending [] waitlist [] | G7:1:approved(1 seats)
+      calendar G6@T6:confirmed G7@T7:confirmed P@S:confirmed
+  11. t=110  A show_backup source="S" opened=true
+      -> ok | options [T7]
+      S ended/closed rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 1/6 free 5 | pending [] waitlist [] | G6:1:approved(1 seats)
+      T7 upcoming/open rev 1 seats 1/7 free 6 | pending [] waitlist [] | G7:1:approved(1 seats)
+      calendar G6@T6:confirmed G7@T7:confirmed
+      note: With one approved guest, six places leave early room three and seven leave four.
+  12. t=110  B show_backup source="S" opened=true
+      -> ok | options [T7, T6]
+      S ended/closed rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 1/6 free 5 | pending [] waitlist [] | G6:1:approved(1 seats)
+      T7 upcoming/open rev 1 seats 1/7 free 6 | pending [] waitlist [] | G7:1:approved(1 seats)
+      calendar G6@T6:confirmed G7@T7:confirmed
+      note: Greater spare early room first.
+  13. t=111  A file_backup source="S" target="T7" revision=1 tapped=true [intent a2]
+      -> ok | backup_state filed
+      S ended/closed rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 1/6 free 5 | pending [] waitlist [] | G6:1:approved(1 seats)
+      T7 upcoming/open rev 1 seats 1/7 free 6 | pending [] waitlist [] | G7:1:approved(1 seats)
+      calendar G6@T6:confirmed G7@T7:confirmed
+      backups A->T7:4:filed
+  14. t=112  B show_backup source="S" opened=true
+      -> ok | options [T6, T7]
+      S ended/closed rev 1 seats 1/1 free 0 | pending [] waitlist [] | P:1:approved(1 seats) A:4:capacity_denied B:3:capacity_denied
+      T6 upcoming/open rev 1 seats 1/6 free 5 | pending [] waitlist [] | G6:1:approved(1 seats)
+      T7 upcoming/open rev 1 seats 1/7 free 6 | pending [] waitlist [] | G7:1:approved(1 seats)
+      calendar G6@T6:confirmed G7@T7:confirmed
+      backups A->T7:4:filed
+      note: A filed backup reserves nothing but counts as load when ordering: T7 now nets zero, T6 three.

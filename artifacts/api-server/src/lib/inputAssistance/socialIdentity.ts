@@ -31,7 +31,7 @@ import {
   type SearchResult,
 } from './searchCandidates';
 import type { SearchQueryContext } from './searchQueryHelpers';
-import { canMessage } from '../messagingPermissions';
+import { canMessage } from '../messagingPermissions'; import { presentedName, readNameVisibilitySet } from '../publicIdentity.js'; import { retainedAccessOf } from '../tripRetainedRecordGuard.js';
 import { validateUsername } from '../usernameRules';
 import type { InputContext, InputSuggestion } from './types'; import { applyPrivacyRisk, privacyRisk } from './rankingSignals';
 
@@ -113,7 +113,7 @@ export async function fetchRecipientCandidateIds(
       sc.from('user_friendships').select('user_b').eq('user_a', userId),
       sc.from('user_friendships').select('user_a').eq('user_b', userId),
       sc.from('message_thread_members').select('thread_id').eq('user_id', userId),
-      sc.from('trip_members').select('trip_id').eq('user_id', userId).in('role', ['owner', 'member']),
+      sc.from('trip_members').select('trip_id, permissions').eq('user_id', userId).in('role', ['owner', 'co_host', 'member', 'viewer']).eq('status', 'accepted'),
     ]);
 
     if (follows.error || friendsA.error || friendsB.error || myThreads.error || myTrips.error) {
@@ -136,17 +136,17 @@ export async function fetchRecipientCandidateIds(
       for (const r of (partners.data ?? []) as any[]) ids.add(r.user_id as string);
     }
 
-    // Trip crew: co-members of the viewer's trips.
-    const tripIds = [...new Set(((myTrips.data ?? []) as any[]).map((r) => r.trip_id as string))];
+    // Trip crew: who is on the viewer's trips now. A restored record of an ended trip is no current place, on either side.
+    const tripIds = [...new Set(((myTrips.data ?? []) as any[]).filter((r) => retainedAccessOf(r) !== 'retained_record_only').map((r) => r.trip_id as string))];
     if (tripIds.length > 0) {
       const crew = await sc
         .from('trip_members')
-        .select('user_id, trip_id')
+        .select('user_id, trip_id, permissions')
         .in('trip_id', tripIds)
-        .in('role', ['owner', 'member'])
+        .in('role', ['owner', 'co_host', 'member', 'viewer']).eq('status', 'accepted')
         .neq('user_id', userId);
       if (crew.error) return null;
-      for (const r of (crew.data ?? []) as any[]) ids.add(r.user_id as string);
+      for (const r of (crew.data ?? []) as any[]) if (retainedAccessOf(r) !== 'retained_record_only') ids.add(r.user_id as string);
     }
 
     ids.delete(userId);
@@ -213,9 +213,9 @@ export async function resolveRecipientSuggestions(
     .in('account_status', ['active']);
   if (error) return [buildRecipientsUnreadable(context, policyVersion)]; // D11: fail-closed AND said out loud
 
-  const needle = q.toLowerCase();
-  const matched = ((data ?? []) as RecipientProfile[]).filter((p) => matchesNeedle(p, needle));
-  if (matched.length === 0) return [];
+  const needle = q.toLowerCase(), people = (data ?? []) as RecipientProfile[], shown = await readNameVisibilitySet(sc, people.map((p) => p.id)); // null: not readable, every name stays hidden
+  const matched = people.map((p) => ({ ...p, name: presentedName(p, shown?.has(p.id) ?? false) })).filter((p) => matchesNeedle(p, needle)); // a hidden name finds nobody
+  if (matched.length === 0) return shown ? [] : [buildRecipientsUnreadable(context, policyVersion)];
 
   // Bound the per-request eligibility fan-out.
   const capped = matched.slice(0, Math.max(1, Math.min(25, max * 3)));
@@ -238,8 +238,8 @@ export async function resolveRecipientSuggestions(
 function displayLabel(p: RecipientProfile): string {
   const handle = p.handle ?? p.username ?? '';
   const name = (p.name ?? '').trim();
-  // Recipients are the viewer's own contacts; still, prefer the handle as the
-  // stable identifier and only show the name when present.
+  // The name is there only for somebody who chose to show it, also among one's own
+  // contacts (resolveRecipientSuggestions takes it away); everybody else is "@handle".
   return name.length > 0 ? name : (handle ? `@${handle}` : 'Unknown');
 }
 

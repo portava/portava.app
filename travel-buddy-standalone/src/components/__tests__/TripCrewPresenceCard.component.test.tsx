@@ -16,6 +16,7 @@
  * RNTL v14: always await render().
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, waitFor, fireEvent } from '@testing-library/react-native';
 
 import {
@@ -23,6 +24,7 @@ import {
 } from '../../features/trips/crew/TripCrewPresenceCard.tsx';
 import type { PresenceRead, PresenceEntry } from '../../features/trips/crew/tripPresence.ts';
 import type { TripCommandResult } from '../../services/tripCommands.ts';
+import { brand } from '../../theme/brand.ts';
 
 const TRIP_ID = 'trip-presence-test';
 const ALICE = 'user-alice';
@@ -69,6 +71,38 @@ describe('TripCrewPresenceCard', () => {
     expect(await findByText('Bob')).toBeTruthy();
     expect(await findByText(/Last known/)).toBeTruthy();
     expect(await findByText(/seen 2h ago/)).toBeTruthy();
+  });
+
+  it('prints the name of somebody last seen a while ago quieter than of somebody who is there now', async () => {
+    const { findByText } = await render(
+      <TripCrewPresenceCard tripId={TRIP_ID} names={NAMES} load={loader(board([
+        entry(), entry({ userId: BOB, freshness: 'last_known', isCurrent: false, observedSecondsAgo: 5400 }),
+      ]))} />,
+    );
+    const ink = async (name: string) => StyleSheet.flatten((await findByText(name)).props.style).color;
+    expect(await ink('Alice')).toBe(brand.ink);
+    expect(await ink('Bob')).toBe(brand.secondary);
+  });
+
+  it('says whose row it is from the answer, as @handle without a shown name; an older server\'s row stays "Crew member" (291)', async () => {
+    const view = await render(<TripCrewPresenceCard tripId={TRIP_ID} load={loader(board([
+      entry({ userId: ALICE, name: null, handle: 'lab_ana' }), entry({ userId: BOB, name: 'Ben', handle: 'ben' }), entry({ userId: CARA }),
+    ]))} />);
+    expect(await view.findByText('@lab_ana')).toBeTruthy();
+    expect(view.getByText('Ben')).toBeTruthy();
+    expect(view.getAllByText('Crew member')).toHaveLength(1);
+  });
+
+  it('says that the crew does not see it while Settings hide the person, and nothing when the server does not say', async () => {
+    const answers: [boolean | undefined, number][] = [[true, 1], [false, 0], [undefined, 0]];
+    for (const [sharingPaused, lines] of answers) {
+      const read = board([entry()]);
+      if (read.state === 'ok' && sharingPaused !== undefined) read.board.sharingPaused = sharingPaused;
+      const view = await render(<TripCrewPresenceCard tripId={TRIP_ID} names={NAMES} load={loader(read)} />);
+      await view.findByText('Alice');
+      expect(view.queryAllByText('Location sharing is paused or off in Settings, so your crew does not see what you set here.')).toHaveLength(lines);
+      await view.unmount();
+    }
   });
 
   it('never sorts a stale row above a current one', async () => {
@@ -207,7 +241,18 @@ describe('the WRITE path — SET_PRESENCE reaching a screen', () => {
     expect(await findByText(/newer update already covers this/)).toBeTruthy();
   });
 
-  it('a REFUSAL names the kernel reason; an UNAVAILABLE says the fate is unknown', async () => {
+  it('a REFUSAL that comes with a sentence shows the sentence, and not the machine word', async () => {
+    const detail = 'This account is being deleted, so nothing new can be saved.';
+    const refused = jest.fn(async (): Promise<TripCommandResult> => ({
+      ok: false, kind: 'refused', status: 403, reason: 'account_deletion_started', detail, currentVersion: null, expectedVersion: null,
+    }));
+    const r = await render(<TripCrewPresenceCard tripId={TRIP_ID} load={loader(board([]))} set={refused as any} />);
+    fireEvent.press(await r.findByTestId('presence-set-available'));
+    expect(await r.findByText(`Not recorded. ${detail}`)).toBeTruthy();
+    expect(r.queryByText(/account_deletion_started/)).toBeNull();
+  });
+
+  it('a REFUSAL says that nothing was recorded; an UNAVAILABLE says the fate is unknown', async () => {
     // The two must not be merged: one means the kernel said no, the other that
     // it may never have been asked.
     const refused = jest.fn(async (): Promise<TripCommandResult> => ({
@@ -218,7 +263,7 @@ describe('the WRITE path — SET_PRESENCE reaching a screen', () => {
       <TripCrewPresenceCard tripId={TRIP_ID} load={loader(board([]))} set={refused as any} />,
     );
     fireEvent.press(await r1.findByTestId('presence-set-available'));
-    expect(await r1.findByText(/Not recorded: TRIP_PRESENCE_NOT_SELF/)).toBeTruthy();
+    expect(await r1.findByText(/^Not recorded\. The trip didn't accept it\.$/)).toBeTruthy();
 
     const lost = jest.fn(async (): Promise<TripCommandResult> => ({
       ok: false, kind: 'unavailable', detail: 'network error',
@@ -233,10 +278,13 @@ describe('the WRITE path — SET_PRESENCE reaching a screen', () => {
   it('Stop sharing issues CLEAR_PRESENCE, not a presence state', async () => {
     const clear = jest.fn(async () => applied);
     const set = jest.fn(async () => applied);
-    const { findByTestId } = await render(
+    const { findByTestId, getByRole, queryByText } = await render(
       <TripCrewPresenceCard tripId={TRIP_ID} load={loader(board([]))} set={set as any} clear={clear as any} />,
     );
-    fireEvent.press(await findByTestId('presence-clear'));
+    await findByTestId('presence-clear');
+    // The button of a running location share, in the same chapter of the page, says "Stop sharing". This one does not end that share.
+    expect(queryByText('Stop sharing')).toBeNull();
+    fireEvent.press(getByRole('button', { name: 'Stop sharing my status' }));
     await waitFor(() => expect(clear).toHaveBeenCalled());
     expect(set).not.toHaveBeenCalled();
   });

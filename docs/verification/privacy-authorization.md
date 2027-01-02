@@ -186,7 +186,7 @@ specific thing.
 answers "is this one of OUR buckets", never "is this YOUR object" —
 `lib/intelEvidenceCapture.ts` says so in those words. `post-media` is a **private**
 bucket (`SELECT id, public FROM storage.buckets` on portava-ci: `post-media =
-false`). And `lib/mediaAccess.ts:416` branch 3c authorises message media on
+false`). And `lib/mediaAccess.ts:461` branch 3c authorises message media on
 *"some message references this object AND the viewer is a member of that
 message's thread"* — it never asks whether the sender owned it, returning
 `Boolean(member)` directly.
@@ -233,9 +233,9 @@ other open.
 ### `routes/highlights.ts` — gates hold
 
 Every engagement and mutation route funnels through `resolveViewAccess`, which is
-fail-closed at four distinct reads (the highlight row, the two block directions,
-circle membership, trip membership) and answers `db_error` rather than
-`not_found` when it cannot decide. Owner-only actions (`delete`, `pin`, `archive`,
+fail-closed at five distinct reads (the highlight row, the two block directions,
+circle membership, trip membership, since 2026-12-25 the owner's account) and answers `db_error` rather
+than `not_found` when it cannot read the row itself. Owner-only actions (`delete`, `pin`, `archive`,
 `viewers`, `projection-policy`) are scoped `.eq("owner_id", user.id)` or check
 `owner_id !== user.id` explicitly.
 
@@ -244,7 +244,15 @@ circle membership, trip membership) and answers `db_error` rather than
 Owner-only writes check `owner_id !== user.id`; engagement writes (`like`, `save`)
 run `isBlocked` + `canReadMemory` first; `PATCH /:id/tags/:userId` routes through
 `authorizeParticipantCommand`, which distinguishes owner from tagged participant
-rather than treating "is a participant" as one permission.
+rather than treating "is a participant" as one permission. Since 2026-12-25
+`canReadMemory` also asks for the owner's account, and the file of a shared
+photo is given out by the same rule (`memoryOpens` in `lib/mediaAccess.ts`).
+
+### `routes/stories.ts` — gates hold
+
+The page, a reaction and a reply ask `checkStoryAccess`. Since 2026-12-25 that
+includes the owner's account, and the file check asks the same function instead
+of a rule of its own. The feed asks for the accounts of all its owners in one read.
 
 ### `routes/discovery*.ts` — writes are self-scoped
 
@@ -260,7 +268,8 @@ body. `discoverySearch.ts` has no write routes.
 | `isBlockedBetween` (`lib/blockGuard.ts`) | **closed** — returns `true` on error, `.limit(1)` so a mutual block cannot raise | file's own header; used by the voice write guard |
 | `isKillSwitchEngaged` (`lib/featureFlags.ts`) | **closed** — `true` on error and on throw | read directly |
 | `guardTelegraphThreadWrite` membership/roster/e2ee reads | **closed** — each errors to `degraded_unavailable` | read directly; pinned by `telegraphVoice.test.ts` |
-| `resolveViewAccess` (highlights) | **closed** at all four reads | read directly |
+| `resolveViewAccess` (highlights) | **closed** at all five reads | read directly; the owner's account pinned by `highlightOwnerAccount.test.ts` |
+| `checkStoryAccess`, `canReadMemory`, and the file checks that ask them | **closed** at every read — refused and logged; a list whose owners' accounts cannot be read answers 503 | pinned by `storyMemoryOwnerAccount.test.ts` and `storyMemoryFileAudience.test.ts` |
 | `getSession` / `endSessionWrite` (layover) | **closed** — refuses rather than answering `not_found` | pinned by `layoverUnreadableReads.test.ts` |
 | `requireAdmin` role read | **closed**, and says it is not a role denial | `lib/requireAdmin.ts` |
 
@@ -268,7 +277,7 @@ No `catch {}` around a membership check was found on any of the audited write
 paths. One **fail-open** read was found, and it is on a read path rather than a
 write path:
 
-**`routes/discovery.ts:2642` — the event-post feed serves blocked users when the
+**`routes/discovery.ts:2621` — the event-post feed serves blocked users when the
 `blocks` read fails.** The code says so itself: *"event posts keep their
 documented fail-OPEN posture: `blockedIds` stays empty and the pipeline below
 filters on exactly that set, which means a failed read serves blocked users.
@@ -279,11 +288,16 @@ observable, which is why it is reported rather than changed unilaterally: flippi
 it changes feed behaviour, and that is a product decision. It is inconsistent with
 `lib/blockGuard.ts`, which is the canonical answer to this exact question.
 
+**Closed on 2026-12-27.** The paragraph above is the original finding. The feed now
+reads event posts only with a block list that was read. When it was not, no event
+post is served and the response names `event_posts` in `refusal.failedSources`.
+Pinned by `discoveryFeedEventPostsCoverage.test.ts` (B1 to B3).
+
 ---
 
 ## 6. Open items for the lead — outside this lane's file ownership
 
-1. **`lib/mediaAccess.ts:416` branch 3c does not check object ownership.** This is
+1. **`lib/mediaAccess.ts:461` branch 3c does not check object ownership.** This is
    the read half of the finding in §4 and the more complete fix. The remedy is the
    one branches 3b/3d/3e already use: select the message's `sender_id` alongside
    `thread_id` and only decide when `ownerFromPath(path) === sender_id`,
@@ -291,10 +305,10 @@ it changes feed behaviour, and that is a product decision. It is inconsistent wi
    the hole, because —
 2. **`routes/messaging.ts:3198`, `POST /threads/:threadId/media`, has the same
    gap and is pre-existing.** It validates `appStorageUrlInfo` and does not check
-   `ownerFromPath`. `AccountDeletionService.ts:715` already documents this in so
+   `ownerFromPath`. `AccountDeletionService.ts:791` already documents this in so
    many words: *"a sender can store a key belonging to somebody else and the row
    is legitimate."* It is the second door into branch 3c.
-3. **`routes/discovery.ts:2642`'s fail-open block read**, per §5.
+3. **`routes/discovery.ts:2621`'s fail-open block read**, per §5.
 4. **`check:security-definer-exposure` is unwritten**, per §2.
 
 ---

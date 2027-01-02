@@ -191,3 +191,14 @@ describe('useSearchSuggestions — a refusal is not a cacheable empty typeahead'
     expect(result.current.incomplete).toBe(false);
   });
 });
+
+it('does not reuse suggestions after changing cities without a GPS fix', async () => {
+  mockGetSearchSuggestions.mockResolvedValueOnce({ ok: true, groups: [group('paris')] })
+    .mockResolvedValueOnce({ ok: true, groups: [group('rome')] });
+  const view = await renderHook((city: string) => useSearchSuggestions('museum', { city }), { initialProps: 'Paris' });
+  await waitFor(() => expect(view.result.current.groups[0]?.items[0]?.id).toBe('paris'), PAST_DEBOUNCE);
+  await view.rerender('Rome');
+  expect(view.result.current.groups).toEqual([]);
+  await waitFor(() => expect(view.result.current.groups[0]?.items[0]?.id).toBe('rome'), PAST_DEBOUNCE);
+  expect(mockGetSearchSuggestions).toHaveBeenCalledTimes(2);
+});

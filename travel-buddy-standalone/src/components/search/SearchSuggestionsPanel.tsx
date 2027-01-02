@@ -12,19 +12,21 @@
  * (thin spinner in the "Search for" row signals activity). Taps navigate
  * via the same resolveRoute used by full search results.
  */
+import {VisibleRecommendation} from '../discovery/VisibleRecommendation.tsx';
+import { ImagePressable } from '../ui/ImagePressable.tsx';
 import React from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
-import { Search, Clock } from 'lucide-react-native';
-import { TypeIcon } from './searchNav.tsx';
+import { ArrowUpRight, Clock, Search } from 'lucide-react-native';
+import { TypeIcon } from './searchNav.tsx'; import { factLine } from './resultGroups.ts';
 import type { SuggestGroup } from '../../services/discovery.ts';
 import type { UnifiedSearchResult, SearchHistoryEntry } from '../../services/discovery.ts';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
 import { PlainBottomFiller } from '../../hooks/useBottomInset.ts'; import { SEARCH_PARTIAL_NOTICE } from '../../services/discoveryCoverageNotice.ts';
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { ActionSuggestionRow } from '../../platform/input-assistance/components/ActionSuggestionRow.tsx';
-import type { InputSuggestion } from '../../platform/input-assistance/types/inputSuggestion.ts';
+import type { InputSuggestion } from '../../platform/input-assistance/types/inputSuggestion.ts'; import { resultLines } from '../../lib/displayIdentity.ts';
 
 interface Props {
   query: string;
@@ -44,18 +46,23 @@ interface Props {
    *  server's behalf that there is nothing to find. A `partial` refusal is not
    *  this: it carries real groups and renders as the result it is. */
   refused?: boolean; /** census-discovery §80 (DV-83): a PARTIAL answer — the groups are real, some sources were not read. */ incomplete?: boolean;
-  /** @deprecated Panel no longer owns a ScrollView; scroll is handled by the outer FlatList. */
+  /** @deprecated Panel no longer owns a ScrollView; scroll is handled by the search screen. */
   onScroll?: never;
 }
 
+/** People are round, everything else is the corner of a photograph or a ticket. */
+const FACE = 56;
+const isPerson = (type: string) => type === 'travelers' || type === 'buddies' || type === 'person';
+
 function SuggestionAvatar({ item }: { item: UnifiedSearchResult }) {
   const uri = (item.avatarUrl ? avatarImageUri(item.avatarUrl) : item.imageUrl) ?? null; // PRIV-FIX-3: a person's avatar is Portava storage or initials; a place's image is unchanged
+  const round = isPerson(item.type) ? styles.round : styles.square;
   const fallback = (
-    <View style={styles.avatarFallback}>
-      {item.fallbackInitials ? (
-        <Text style={styles.avatarInitials}>{item.fallbackInitials}</Text>
+    <View style={[styles.fallback, round]}>
+      {item.fallbackInitials && isPerson(item.type) ? (
+        <Text style={styles.initials}>{item.fallbackInitials}</Text>
       ) : (
-        <TypeIcon type={item.type} size={13} tint={color.mute} />
+        <TypeIcon type={item.type} size={24} tint={brand.ink} />
       )}
     </View>
   );
@@ -66,9 +73,9 @@ function SuggestionAvatar({ item }: { item: UnifiedSearchResult }) {
   return (
     <DisplayMediaImage
       uri={uri}
-      width={avatar.s28}
-      height={avatar.s28}
-      style={styles.avatar}
+      width={FACE}
+      height={FACE}
+      style={[styles.picture, round]}
       resizeMode="cover"
       fallback={fallback}
       testID={`suggestion-avatar-${item.type}-${item.id}`}
@@ -94,18 +101,19 @@ export function SearchSuggestionsPanel({
   const hasAny = groups.some((g) => g.items.length > 0);
 
   return (
-    // Intentionally a plain View — scroll is owned by the outer FlatList.
+    // Intentionally a plain View — scroll is owned by the search screen.
     // A nested ScrollView here would create a scroll-capture conflict.
     <View>
       {/* Always-first: run the full search */}
-      <Pressable style={styles.searchForRow} onPress={() => onSubmit(trimmed)}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Search for “${trimmed}”`} accessibilityState={{ busy: loading }}
+        style={({ pressed }) => [styles.searchForRow, pressed && styles.pressed]} onPress={() => onSubmit(trimmed)}>
         <View style={styles.searchForIcon}>
-          <Search size={14} color={color.onInk} />
+          <Search size={23} color={brand.ink} strokeWidth={2.4} />
         </View>
-        <Text style={styles.searchForText} numberOfLines={1}>
+        <Text style={styles.searchForText} numberOfLines={2}>
           Search for “<Text style={styles.searchForQuery}>{trimmed}</Text>”
         </Text>
-        {loading && <ActivityIndicator size="small" color={color.mute} />}
+        {loading && <ActivityIndicator size="small" color={brand.ink} />}
       </Pressable>
 
       {/* §21 smart-action chips (e.g. "Add Bangkok to your trip") — high intent,
@@ -121,44 +129,41 @@ export function SearchSuggestionsPanel({
 
       {/* Matching recent searches */}
       {matchingRecent.map((entry) => (
-        <Pressable key={entry.id} style={styles.row} onPress={() => onPickRecent(entry)}>
-          <View style={styles.avatarFallback}>
-            <Clock size={13} color={color.mute} />
+        <Pressable accessibilityRole="button" key={entry.id} style={({ pressed }) => [styles.row, pressed && styles.pressed]} onPress={() => onPickRecent(entry)}>
+          <View style={[styles.fallback, styles.round, styles.recentIcon]}>
+            <Clock size={23} color={brand.ink} strokeWidth={2.2} />
           </View>
           <View style={styles.rowBody}>
             <Text style={styles.rowTitle} numberOfLines={1}>
-              <Text style={styles.rowTitleBold}>{entry.query.slice(0, trimmed.length)}</Text>
-              {entry.query.slice(trimmed.length)}
+              {entry.query.slice(0, trimmed.length)}
+              <Text style={styles.rowTitleRest}>{entry.query.slice(trimmed.length)}</Text>
             </Text>
             <Text style={styles.rowSub} numberOfLines={1}>Recent search</Text>
           </View>
+          <ArrowUpRight size={20} color={brand.secondary} strokeWidth={2.2} />
         </Pressable>
       ))}
 
       {/* Grouped entity suggestions */}
       {groups.map((group) => group.items.length === 0 ? null : (
         <View key={group.type}>
-          <View style={styles.groupHeader}>
-            <TypeIcon type={group.type} size={12} tint={color.mute} />
-            <Text style={styles.groupLabel}>{group.label}</Text>
-          </View>
+          <Text style={styles.groupLabel} accessibilityRole="header">{group.label}</Text>
           {group.items.map((item) => (
-            <Pressable
-              key={`${item.type}:${item.id}`}
-              style={styles.row}
+            <VisibleRecommendation key={`${item.type}:${item.id}`} item={item.id} token={item.recommendationId}>
+            <ImagePressable accessibilityRole="button"
+              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
               onPress={() => onPickResult(item)}
             >
               <SuggestionAvatar item={item} />
               <View style={styles.rowBody}>
-                <Text style={styles.rowTitle} numberOfLines={1}>{item.title}</Text>
-                {(item.subtitle || item.locationPreview) && (
+                <Text style={styles.rowTitle} numberOfLines={1}>{resultLines(item).title}</Text>
+                {factLine(item.title, resultLines(item).subtitle, item.locationPreview) !== '' && (
                   <Text style={styles.rowSub} numberOfLines={1}>
-                    {[item.subtitle, item.locationPreview].filter(Boolean).join(' · ')}
+                    {factLine(item.title, resultLines(item).subtitle, item.locationPreview)}
                   </Text>
                 )}
               </View>
-              <TypeIcon type={item.type} size={13} tint={color.faint} />
-            </Pressable>
+            </ImagePressable></VisibleRecommendation>
           ))}
         </View>
       ))}
@@ -169,14 +174,14 @@ export function SearchSuggestionsPanel({
           not look, so "no quick matches" would be our claim, not its answer. */}
       {!loading && refused && (
         <Text style={styles.emptyHint}>
-          Suggestions are unavailable right now — the full search above still works.
+          Suggestions are unavailable right now. You can still try the full search above.
         </Text>
       )}
 
       {/* Quiet empty state — the Search-for row above remains the primary action */}
       {!loading && !refused && incomplete && (<Text style={styles.emptyHint} testID="search-suggestions-incomplete">{SEARCH_PARTIAL_NOTICE}</Text>)}{/* §80: partial is said, never "no matches" */}{!loading && !refused && !incomplete && !hasAny && matchingRecent.length === 0 && (
         <Text style={styles.emptyHint}>
-          No quick matches yet — keep typing, or search everything.
+          No quick matches yet. Keep typing, or search everything.
         </Text>
       )}
       <PlainBottomFiller />
@@ -185,61 +190,23 @@ export function SearchSuggestionsPanel({
 }
 
 const styles = StyleSheet.create({
-  searchForRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  searchForIcon: {
-    width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2,
-    backgroundColor: color.signal,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  searchForText: { flex: 1, ...t.body, color: color.ink },
-  searchForQuery: { fontWeight: '700' },
-  actionSection: {
-    paddingHorizontal: space.sm,
-    paddingBottom: space.xs,
-  },
-  groupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.xs,
-  },
-  groupLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: color.mute,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-  },
-  rowBody: { flex: 1, minWidth: 0 },
-  rowTitle: { ...t.body, color: color.ink },
-  rowTitleBold: { fontWeight: '700' },
-  rowSub: { ...t.small, fontSize: 12, lineHeight: 16, color: color.mute, marginTop: 1 },
-  avatar: { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: color.haze },
-  avatarFallback: {
-    width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  avatarInitials: { fontSize: 10, fontWeight: '700', color: color.deep },
-  emptyHint: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    ...t.small,
-    color: color.mute,
-  },
+  searchForRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 10, minHeight: 76 },
+  searchForIcon: { width: FACE, height: FACE, borderRadius: FACE / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
+  searchForText: { flex: 1, ...voice.card, fontSize: 19, lineHeight: 25, fontWeight: '500', color: brand.ink },
+  searchForQuery: { fontWeight: '800' },
+  actionSection: { marginHorizontal: 20, marginVertical: 6, padding: 6, borderRadius: 24, backgroundColor: brand.soft },
+  groupLabel: { ...voice.card, color: brand.ink, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 8 },
+  rowBody: { flex: 1, minWidth: 0, gap: 1 },
+  rowTitle: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  rowTitleRest: { fontWeight: '500' },
+  rowSub: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  round: { borderRadius: FACE / 2 },
+  square: { borderRadius: 18 },
+  picture: { width: FACE, height: FACE, backgroundColor: brand.soft },
+  fallback: { width: FACE, height: FACE, backgroundColor: brand.tint, alignItems: 'center', justifyContent: 'center' },
+  recentIcon: { backgroundColor: brand.soft },
+  initials: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  emptyHint: { paddingHorizontal: 20, paddingVertical: 14, fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
+  pressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
 });

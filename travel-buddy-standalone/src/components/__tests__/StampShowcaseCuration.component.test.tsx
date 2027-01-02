@@ -141,7 +141,7 @@ describe('StampShowcaseCurationSheet — save / select / revert (one render)', (
 
     // Initial state: Alpha selected, Beta and Gamma unselected.
     expect(view.getByRole('checkbox', { name: /remove Alpha from showcase/i })).toBeTruthy();
-    expect(view.getByRole('checkbox', { name: /add Beta to showcase/i })).toBeTruthy();
+    expect(view.getByRole('checkbox', { name: /add Beta to showcase/i, value: { text: 'Lisbon, Portugal, Common' } })).toBeTruthy(); // two stamps may have one name
 
     // ── Press #1: Add Beta (act-wrapped — commits visual update) ─────────────
     await act(async () => {
@@ -175,4 +175,19 @@ describe('StampShowcaseCurationSheet — save / select / revert (one render)', (
     expect(onSaved).toHaveBeenCalledWith(['s2']);
     expect(onClose).toHaveBeenCalled();
   });
+});
+
+it('moves a showcase stamp without dragging and preserves order across a failed save', async () => {
+  mockSaveShowcase.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(true);
+  const onSaved = jest.fn();
+  const view = await render(<StampShowcaseCurationSheet visible stamps={STAMPS} currentIds={['s1', 's2']} onClose={jest.fn()} onSaved={onSaved} />);
+  for (const actionName of ['decrement', 'increment', 'increment']) {
+    await fireEvent(view.getByLabelText('Reorder Alpha'), 'accessibilityAction', { nativeEvent: { actionName } });
+  }
+  await fireEvent.press(view.getByLabelText('Save showcase'));
+  expect(view.getByRole('alert')).toBeTruthy();
+  expect(onSaved).not.toHaveBeenCalled();
+  await fireEvent.press(view.getByLabelText('Save showcase'));
+  expect(mockSaveShowcase).toHaveBeenNthCalledWith(1, ['s2', 's1']);
+  expect(onSaved).toHaveBeenCalledWith(['s2', 's1']);
 });

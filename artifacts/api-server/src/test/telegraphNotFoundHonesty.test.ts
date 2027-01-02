@@ -231,7 +231,7 @@ const SITES: Site[] = [
   { what: "POST /message-requests/:id/cancel — the same, on cancel",
     harness: () => messagingHarness, method: "POST",
     path: `/message-requests/${REQ}/cancel`, absentPath: `/message-requests/${ABSENT}/cancel`,
-    actor: B, table: "message_requests", sel: "id, sender_id, status" },
+    actor: B, table: "message_requests", sel: "id, sender_id, recipient_id, status" },
 
   { what: "POST /threads/:id/e2ee — an unreadable `message_thread_members` is not 'Thread not found'",
     harness: () => messagingHarness, method: "POST",
@@ -246,7 +246,7 @@ const SITES: Site[] = [
   { what: "POST /messages/:id/translate/retry — an unreadable `messages` is not 'Message not found'",
     harness: () => messagingHarness, method: "POST",
     path: `/messages/${MSG}/translate/retry`, absentPath: `/messages/${ABSENT}/translate/retry`,
-    actor: A, table: "messages", sel: "id, thread_id, sender_id, body, deleted_at, original_language" },
+    actor: A, table: "messages", sel: "id, thread_id, sender_id, body, deleted_at, original_language, created_at" },
 
   { what: "PATCH /threads/:t/messages/:m — the same, on edit",
     harness: () => messagingHarness, method: "PATCH",

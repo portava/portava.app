@@ -102,7 +102,7 @@ export async function reverseGeocodeToPlaceCore(
 ): Promise<Place> {
   // Stage 1: backend API
   try {
-    const res = await deps.fetchFn(`${deps.apiBase}/api/places/reverse?lat=${lat}&lng=${lng}`);
+    const res = await deps.fetchFn(`${deps.apiBase}/api/places/reverse?lat=${Math.round(lat * 100) / 100}&lng=${Math.round(lng * 100) / 100}`); // no sign-in, and only the town is asked: about 1 km is enough
     if (res.ok) {
       const body = await res.json() as any;
       const p = body?.place;

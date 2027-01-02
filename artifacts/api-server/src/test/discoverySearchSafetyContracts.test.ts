@@ -128,11 +128,11 @@ function world(): Partial<KitState> {
       hidden_gems: [
         ...NAMES.map((n) => ({
           id: owned("gem", n), name: `zork gem ${n}`, city: "Lisbon", country: "PT", submitted_by: CAST[n]!.id,
-          category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", sensitivity_level: "approximate",
+          category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", visibility: "public", sensitivity_level: "approximate",
           approx_latitude: 38.71, approx_longitude: -9.14,
         })),
         { id: "gem-alice-pending", name: "zork gem alice pending", city: "Lisbon", country: "PT", submitted_by: ALICE,
-          category: "food", status: "pending", created_at: "2026-01-01T00:00:00Z", sensitivity_level: "approximate",
+          category: "food", status: "pending", created_at: "2026-01-01T00:00:00Z", visibility: "public", sensitivity_level: "approximate",
           approx_latitude: 38.71, approx_longitude: -9.14 },
       ],
       posts: [
@@ -221,7 +221,11 @@ describe("cross-viewer denial — every owner-bearing type, both block direction
       fresh();
       const { status, ids } = await searchIds(type);
       assert.equal(status, 200);
-      for (const n of CONTENT_VISIBLE) assert.ok(ids.includes(`${kind}-${n}`), `${type}: ${n}'s row must be served (control)`);
+      // Gus keeps a private account and the viewer does not follow him: his profile and his feed keep his posts to
+      // themselves (lib/postAuthorAudience.ts), and so does search. It used to serve them, and this test said so.
+      const served = kind === "post" ? CONTENT_VISIBLE.filter((n) => n !== "gus") : CONTENT_VISIBLE;
+      for (const n of served) assert.ok(ids.includes(`${kind}-${n}`), `${type}: ${n}'s row must be served (control)`);
+      if (kind === "post") assert.ok(!ids.includes("post-gus"), "posts: the post of a private account that is not followed leaked");
       for (const n of CONTENT_DENIED) assert.ok(!ids.includes(`${kind}-${n}`), `${type}: ${n}'s row leaked`);
     });
   }
@@ -518,7 +522,7 @@ describe("what search never reads (C07, A12, B06, B09)", () => {
     const w = world();
     w.rows!.hidden_gems!.push({
       id: "gem-alice-protected", name: "zork gem alice protected", city: "Lisbon", country: "PT", submitted_by: ALICE,
-      category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", sensitivity_level: "protected",
+      category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", visibility: "public", sensitivity_level: "protected",
       approx_latitude: 38.71, approx_longitude: -9.14, latitude: 38.7123456, longitude: -9.1423456,
     });
     for (const g of w.rows!.hidden_gems!) Object.assign(g, { latitude: 38.7123456, longitude: -9.1423456 });
@@ -563,4 +567,13 @@ describe("retry after a transient policy failure", () => {
       for (const n of CONTENT_DENIED) assert.ok(!second.ids.includes(`event-${n}`), `the retry dropped the rule: event-${n}`);
     });
   }
+});
+
+it("public Circle results open the eligible owner's profile and keep the circle identity", async () => {
+  fresh();
+  const { status, body } = await searchIds("circles");
+  assert.equal(status, 200);
+  const circle = body.results.find((row: { id: string }) => row.id === "circle-alice");
+  assert.ok(circle);
+  assert.equal(circle.destinationRoute, `/u/${ALICE}`);
 });

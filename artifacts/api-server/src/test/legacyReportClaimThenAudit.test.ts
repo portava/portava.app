@@ -436,32 +436,23 @@ describe("moveLegacyReport: every outcome is said, nothing is guessed", () => {
   });
 });
 
-/**
- * The UNRESOLVED_ALLOWLIST entries for select(LEGACY_REPORT_CLOSE_READ) — admin.ts ×4,
- * adminMedia.ts ×1 — rest on one arrangement: every column the constant names is ALSO
- * selected as a literal on `reports` in adminMedia.ts, where check:write-path-columns
- * resolves it and checks it against the live schema. legacyReportClose.ts does not select
- * through its own constant, so nothing else holds that cover in place. Pinned here: a
- * column added to the constant alone turns this red instead of going unchecked.
- */
-describe("LEGACY_REPORT_CLOSE_READ's allowlist entry is earned, not assumed", () => {
-  it("every column it reads is selected as a literal on reports in a file the live check scans", async () => {
-    const { readFileSync } = await import("node:fs");
+describe("legacy report close projections", () => {
+  it("resolves the shared columns at all five reads without exceptions", async () => {
+    const { fileURLToPath } = await import("node:url");
+    const { extractSchemaReferences } = await import("../scripts/lib/schemaReferenceExtract.js");
     const { LEGACY_REPORT_CLOSE_READ } = await import("../lib/legacyReportClose.js");
-    const cols = LEGACY_REPORT_CLOSE_READ.split(",").map((c) => c.trim());
-    assert.ok(cols.length > 0 && cols.every((c) => /^[a-z_]+$/.test(c)), "a plain column list, nothing embedded");
-    const media = readFileSync(new URL("../routes/adminMedia.ts", import.meta.url), "utf8");
-    const literal = new Set(
-      [...media.matchAll(/\.from\("reports"\)\s*\.select\("([^"]+)"/g)].flatMap((m) => (m[1] ?? "").split(",").map((c) => c.trim())),
-    );
-    const unchecked = cols.filter((c) => !literal.has(c));
-    assert.deepEqual(unchecked, [], `no literal list selects these, so nothing checks them live: ${unchecked.join(", ")}`);
-  });
-
-  it("the allowlist names exactly these sites — a changed count must be re-argued, not absorbed", async () => {
-    const { readFileSync } = await import("node:fs");
-    const guard = readFileSync(new URL("../scripts/checkWritePathColumns.ts", import.meta.url), "utf8");
-    assert.ok(guard.includes('["src/routes/admin.ts|select|select list not statically resolvable", 4],'));
-    assert.ok(guard.includes('["src/routes/adminMedia.ts|select|select list not statically resolvable", 1],'));
+    const columns = LEGACY_REPORT_CLOSE_READ.split(",").map(c => c.trim());
+    const root = fileURLToPath(new URL("../../", import.meta.url));
+    for (const [file, count] of [["admin", 4], ["adminMedia", 1]] as const) {
+      const path = fileURLToPath(new URL("../routes/" + file + ".ts", import.meta.url));
+      const { sites } = extractSchemaReferences(root, [path]);
+      const reads = sites.filter(s => s.table === "reports" && s.method === "select" &&
+        s.columns.length === columns.length && s.columns.includes("moderation_notes"));
+      assert.equal(reads.length, count);
+      for (const read of reads) {
+        assert.equal(read.unresolved, false);
+        assert.deepEqual(read.columns, columns);
+      }
+    }
   });
 });

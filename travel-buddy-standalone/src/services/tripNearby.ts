@@ -1,4 +1,4 @@
-import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts';
 export const NEARBY_CONSENT_VERSION='trip-nearby-v1';
 export const NEARBY_CHARACTERISTIC='8c541bd6-c12b-4f73-8f4f-568b374daf25';
 export type NearbyProximity='very_close'|'nearby'|'within_area'|'weak';
@@ -34,8 +34,8 @@ export async function nearbyAvailable(tripId:string,context:OwnedApiContext={}){
 }
 export async function nearbyCommand(tripId:string,action:'start'|'renew'|'read'|'observe'|'stop',body:object,context:OwnedApiContext={}){
  if(!uuid.test(tripId))throw new Error('Invalid trip.');
- const r=await fetchOwnedApi(`/api/trips/${tripId}/nearby/${action}`,{...context,method:'POST',body});
- if(!r.ok)throw new Error('Nearby checkpoints could not be confirmed.');
+ const r=await fetchOwnedApi(`/api/trips/${tripId}/nearby/${action}`,{...context,method:'POST',body}).catch(e=>{throw noAnswer(e instanceof Error?e.message:'Request failed.');});
+ if(!r.ok)throw isDefiniteRefusal(r.status)?new Error('Nearby checkpoints could not be confirmed.'):noAnswer('Nearby checkpoints could not be confirmed.');
  const value=await r.json();
  if(action==='observe'){
   if((value as any)?.state!=='active'||typeof(value as any).accepted!=='boolean')throw new Error('Nearby checkpoint was refused.');
@@ -48,3 +48,6 @@ export function nearbyRssiBucket(rssi:number):NearbyProximity|null{
  if(!Number.isFinite(rssi)||rssi>=0||rssi< -127)return null;
  return rssi>=-55?'very_close':rssi>=-70?'nearby':rssi>=-85?'within_area':'weak';
 }
+/** The server did not answer, which is no refusal: a running session may go on until its radio lease ends. */
+const noAnswer=(message:string)=>Object.assign(new Error(message),{temporary:true});
+export const gotNoAnswer=(error:unknown)=>(error as {temporary?:boolean}|null)?.temporary===true;

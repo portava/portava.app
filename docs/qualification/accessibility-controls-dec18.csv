@@ -1,0 +1,399 @@
+Group,File,Rule,Original marker,Occurrence,Current line,Current classification
+A11Y-01,app/event/[id].tsx,swallows-controls,style={styles.rsvpMenuOverlay},,1477,fixed
+A11Y-01,src/components/EventDiscoveryCard.tsx,swallows-controls,style={styles.card},,127,fixed
+A11Y-02,app/messages/[id].tsx,swallows-controls,onLongPress={onLongPress},4,897,fixed
+A11Y-02,app/messages/[id].tsx,swallows-controls,onLongPress={onLongPress},3,887,fixed
+A11Y-02,app/messages/[id].tsx,swallows-controls,"style={[mc.card, mine && mc.cardMine, isConfirmed && mc.cardConfirmed]}",,629,fixed
+A11Y-02,app/messages/[id].tsx,swallows-controls,onLongPress={onLongPress},2,879,fixed
+A11Y-02,app/messages/[id].tsx,swallows-controls,onLongPress={onLongPress},5,919,fixed
+A11Y-02,app/messages/[id].tsx,swallows-controls,onLongPress={onLongPress},6,933,fixed
+A11Y-02,app/messages/[id].tsx,swallows-controls,onLongPress={onLongPress},7,942,fixed
+A11Y-02,app/messages/[id].tsx,swallows-controls,onLongPress={onLongPress},10,982,fixed
+A11Y-02,app/messages/[id].tsx,swallows-controls,"style={[ styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther, !groupEnd && (mine ? styles.bubbleMineMid : styles.bubbleOt",,1043,fixed
+A11Y-02,src/components/GroupChatScreen.tsx,swallows-controls,onLongPress={onLongPress},2,371,fixed
+A11Y-03,app/u/[username].tsx,swallows-controls,style={st.menuOverlay},,394,fixed
+A11Y-03,app/passport/[username].tsx,swallows-controls,onPress={() => setMoreMenuOpen(false)},,,stale
+A11Y-03,app/passport/[username].tsx,swallows-controls,onPress={() => setReportPickerOpen(false)},,,stale
+A11Y-03,src/components/interaction/UserOverflowMenu.tsx,swallows-controls,style={styles.backdrop},,128,fixed
+A11Y-03,src/components/interaction/UserOverflowMenu.tsx,swallows-controls,style={styles.menu},,129,fixed
+A11Y-03,src/components/interaction/BlockUserConfirmSheet.tsx,swallows-controls,style={styles.backdrop},,17,fixed
+A11Y-03,src/components/interaction/BlockUserConfirmSheet.tsx,swallows-controls,style={styles.sheet},,18,fixed
+A11Y-03,src/components/interaction/ReportUserSheet.tsx,swallows-controls,style={styles.backdrop},,35,fixed
+A11Y-03,src/components/interaction/ReportUserSheet.tsx,swallows-controls,style={styles.sheet},,36,fixed
+A11Y-03,src/components/interaction/MuteUserSheet.tsx,swallows-controls,style={styles.backdrop},,18,fixed
+A11Y-03,src/components/interaction/MuteUserSheet.tsx,swallows-controls,style={styles.sheet},,19,fixed
+A11Y-03,src/components/interaction/RestrictUserSheet.tsx,swallows-controls,style={styles.backdrop},,18,fixed
+A11Y-03,src/components/interaction/RestrictUserSheet.tsx,swallows-controls,style={styles.sheet},,19,fixed
+A11Y-03,src/features/trips/crew/CrewMemberCard.tsx,swallows-controls,style={s.card},,114,fixed
+A11Y-03,app/u/[username].tsx,unnamed,onPress={() => setOpen(true)},,384,fixed
+A11Y-03,src/components/interaction/UserOverflowMenu.tsx,unnamed,onPress={() => setMenuOpen(true)},,,stale
+A11Y-03,app/messages/[id].tsx,unnamed,onPress={() => setShowSafetySheet(true)},,2054,fixed
+A11Y-04,src/components/LocationPermissionPrompt.tsx,swallows-controls,style={s.overlay},,34,fixed
+A11Y-04,src/components/LocationPermissionPrompt.tsx,swallows-controls,style={s.sheet},,35,fixed
+A11Y-04,app/profile/edit/notifications.tsx,swallows-controls,style={pk.overlay},,79,fixed
+A11Y-04,app/profile/edit/notifications.tsx,swallows-controls,style={pk.sheet},,80,fixed
+A11Y-04,app/profile/edit/location.tsx,swallows-controls,style={sx.sheetOverlay},,156,fixed
+A11Y-04,app/profile/edit/location.tsx,swallows-controls,style={sx.sheet},,158,fixed
+A11Y-04,src/components/ConciergeCommandBar.tsx,swallows-controls,style={cs.overlay},,308,fixed
+A11Y-04,src/components/MemoriesTab.tsx,swallows-controls,style={mc.overlay},,519,fixed
+A11Y-04,src/components/stamps/StampDetailModal.tsx,swallows-controls,style={styles.backdrop},,108,fixed
+A11Y-04,src/components/stamps/StampDetailModal.tsx,swallows-controls,style={styles.sheet},,109,fixed
+A11Y-04,app/stamps.tsx,swallows-controls,style={styles.backdrop},,204,fixed
+A11Y-04,app/stamps.tsx,swallows-controls,style={styles.sheet},,205,fixed
+A11Y-04,src/components/itinerary/TimelineView.tsx,swallows-controls,style={ic.menuOverlay},,209,fixed
+A11Y-04,src/components/AvailabilityGrid.tsx,swallows-controls,style={ds.overlay},,118,fixed
+A11Y-04,src/components/AvailabilityGrid.tsx,swallows-controls,style={ds.sheet},,119,fixed
+A11Y-04,src/components/TripAvailabilitySection.tsx,swallows-controls,style={ts.overlay},,89,fixed
+A11Y-04,src/components/TripAvailabilitySection.tsx,swallows-controls,style={ts.sheet},,90,fixed
+A11Y-04,src/components/ThreadPickerSheet.tsx,swallows-controls,style={s.backdrop},,54,fixed
+A11Y-04,src/components/ThreadPickerSheet.tsx,swallows-controls,style={s.sheet},,55,fixed
+A11Y-04,src/components/ProfilePreviewCard.tsx,swallows-controls,style={s.backdrop},,55,fixed
+A11Y-04,src/components/ProfilePreviewCard.tsx,swallows-controls,"style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}",,56,fixed
+A11Y-04,src/components/TelegraphFeedbackMenu.tsx,swallows-controls,style={s.overlay},,66,fixed
+A11Y-04,src/components/compass/CompassFeedbackMenu.tsx,swallows-controls,style={styles.backdrop},,252,fixed
+A11Y-04,src/features/telegraph/composer/ComposerPlusMenu.tsx,swallows-controls,style={styles.backdrop},,36,fixed
+A11Y-04,src/components/media/WatchRadialMenu.tsx,swallows-controls,style={StyleSheet.absoluteFill},,,stale
+A11Y-05,app/post/[id].tsx,swallows-controls,onPress={Keyboard.dismiss},,466,fixed
+A11Y-06,src/components/CommentsSheet.tsx,unnamed,onPress={handleSubmit},1,940,fixed
+A11Y-06,src/components/CommentsSheet.tsx,unnamed,onPress={handleSubmit},2,1463,fixed
+A11Y-06,app/messages/[id].tsx,unnamed,onPress={handleSend},,2599,fixed
+A11Y-06,src/components/ConciergeCommandBar.tsx,unnamed,onPress={() => submit(text)},,,stale
+A11Y-06,src/components/GroupChatScreen.tsx,unnamed,onPress={handleSend},,1018,fixed
+A11Y-07,src/components/settings/SettingsUI.tsx,unnamed,testID={switchTestID},,245,stale
+A11Y-07,src/components/layover/LayoverModeSheet.tsx,unnamed,onValueChange={set},,391,stale
+A11Y-07,src/components/discovery/DiscoveryCategoryTab.tsx,unnamed,"onValueChange={(v) => onChange({ ...filters, openNow: v })}",,130,fixed
+A11Y-07,src/components/compass/CompassOnboardingCard.tsx,unnamed,onValueChange={setVerifiedOnly},,227,fixed
+A11Y-07,src/components/stamps/StampDetailModal.tsx,unnamed,onValueChange={handleDisplayToggle},,,stale
+A11Y-07,app/circle-context-settings.tsx,unnamed,onValueChange={handlePauseToggle},,262,fixed
+A11Y-07,src/components/safeReturn/SafeReturnSetupSheet.tsx,unnamed,onValueChange={setLiveShareEnabled},,537,fixed
+A11Y-07,src/components/safeReturn/SafeReturnSetupSheet.tsx,unnamed,onValueChange={setNotifyHostEnabled},,553,fixed
+A11Y-07,src/components/safeReturn/SafeReturnSetupSheet.tsx,unnamed,onValueChange={setNotifyTripCrewEnabled},,565,fixed
+A11Y-07,app/compass-preferences.tsx,unnamed,onValueChange={onChange},,122,stale
+A11Y-07,src/components/PulseCreate.tsx,unnamed,onValueChange={setAddToPassport},,934,fixed
+A11Y-07,src/components/EventComposerSheet.tsx,unnamed,onValueChange={setVerifiedOnly},,737,fixed
+A11Y-07,src/components/EventComposerSheet.tsx,unnamed,onValueChange={setChatEnabled},,745,fixed
+A11Y-07,src/components/EventComposerSheet.tsx,unnamed,onValueChange={setWaitlistEnabled},,753,fixed
+A11Y-07,app/events/create/index.tsx,unnamed,onValueChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }},,1203,fixed
+A11Y-07,app/events/create/index.tsx,unnamed,onValueChange={(v) => { setChatEnabled(v); scheduleSave(); }},,1211,fixed
+A11Y-07,app/events/create/index.tsx,unnamed,onValueChange={(v) => { setVerifiedOnly(v); scheduleSave(); }},,1292,fixed
+A11Y-07,app/gems/submit.tsx,unnamed,"onValueChange={(v) => update('layoverSafe', v)}",,420,fixed
+A11Y-07,app/meetup/[id].tsx,unnamed,onValueChange={setEditAgeLimitEnabled},,607,fixed
+A11Y-07,src/components/ThreadSafetySheet.tsx,unnamed,onValueChange={onToggleHideAi},,173,fixed
+A11Y-07,src/components/ThreadSafetySheet.tsx,unnamed,onValueChange={handleToggleMute},,196,fixed
+A11Y-07,app/profile/edit/location.tsx,unnamed,onValueChange={handlePauseToggle},,489,fixed
+A11Y-07,app/profile/edit/notifications.tsx,unnamed,"onValueChange={(v) => onChannelToggle('inAppEnabled', v)}",,166,fixed
+A11Y-07,app/profile/edit/notifications.tsx,unnamed,"onValueChange={(v) => onChannelToggle('pushEnabled', v)}",,178,fixed
+A11Y-07,app/profile/edit/notifications.tsx,unnamed,"onValueChange={(v) => onChannelToggle('digestEnabled', v)}",,190,fixed
+A11Y-07,app/profile/edit/passports.tsx,unnamed,"onValueChange={(v) => setForm((s) => ({ ...s, isPrimary: v }))}",,391,fixed
+A11Y-07,app/stamp/[stampId].tsx,unnamed,onValueChange={handleDisplayToggle},,,stale
+A11Y-07,src/features/trips/crew/LiveShareSheet.tsx,unnamed,onValueChange={(v) => { setShareWithAll(v); setError(null); }},,143,fixed
+A11Y-07,src/features/trips/crew/CrewMapSection.tsx,unnamed,onValueChange={toggleGhostMode},,219,fixed
+A11Y-07,src/components/compass/TripHeartbeatCard.tsx,unnamed,testID={`autopilot-switch-${key}`},,158,stale
+A11Y-07,src/components/trip/TripReservationsSection.tsx,unnamed,onValueChange={setAddToPlan},,219,fixed
+A11Y-07,src/components/itinerary/GeofenceSettingsSheet.tsx,unnamed,onValueChange={setHostEnabled},,194,fixed
+A11Y-07,src/components/itinerary/GeofenceSettingsSheet.tsx,unnamed,onValueChange={setCheckInRequired},,313,fixed
+A11Y-07,src/components/itinerary/GeofenceSettingsSheet.tsx,unnamed,onValueChange={setArrivalStatusVisible},,347,fixed
+A11Y-07,src/components/itinerary/GeofenceSettingsSheet.tsx,unnamed,onValueChange={setNoShowAffectsReliability},,355,fixed
+A11Y-07,src/features/trips/sharedContent/TripSharedContentSection.tsx,unnamed,"testID=""shared-note-private""",,94,fixed
+A11Y-07,src/features/trips/sharedContent/TripSharedContentSection.tsx,unnamed,"testID=""shared-doc-private""",,158,fixed
+A11Y-07,src/components/MeetupCreationSheet.tsx,unnamed,onPress={() => setAgeLimitEnabled((v) => !v)},,702,fixed
+A11Y-07,src/components/MeetupCreationSheet.tsx,unnamed,onPress={() => setProposeMode((v) => !v)},,756,fixed
+A11Y-08,src/components/discovery/PlaceCard.tsx,swallows-controls,"style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}",,,stale
+A11Y-08,src/components/search/SearchResultCard.tsx,swallows-controls,style={styles.row},,,stale
+A11Y-08,src/components/cards/ProfileCard.tsx,swallows-controls,"style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}",,,stale
+A11Y-08,src/components/PeopleYouMayKnow.tsx,swallows-controls,style={styles.card},,200,fixed
+A11Y-08,src/components/compass/CompassTravelerRow.tsx,swallows-controls,"style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}",,247,fixed
+A11Y-08,src/components/compass/CompassPicksSection.tsx,swallows-controls,"style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}",,322,fixed
+A11Y-08,src/components/LivePulseCard.tsx,swallows-controls,style={styles.card},,377,fixed
+A11Y-08,src/components/EngagementUserListSheet.tsx,swallows-controls,style={s.row},,108,fixed
+A11Y-08,src/components/CompassTelegraphTray.tsx,swallows-controls,"style={[cr.card, isSelected && cr.cardSelected]}",,208,fixed
+A11Y-08,src/components/compass/CompassChatBlocks.tsx,swallows-controls,onPress={() => openPlace(place)},,314,fixed
+A11Y-08,src/features/media/components/ChangingNowCard.tsx,swallows-controls,"style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}",,,stale
+A11Y-08,src/components/media/GridTile.tsx,swallows-controls,"style={[styles.cell, { width: cellWidth, height: cellHeight }]}",,106,fixed
+A11Y-08,src/components/DailyBriefCard.tsx,swallows-controls,style={s.header},,123,fixed
+A11Y-08,app/saved.tsx,swallows-controls,"style={({ pressed }) => [s.colCard, pressed && { opacity: 0.8 }]}",,,stale
+A11Y-08,app/(tabs)/events.tsx,swallows-controls,style={styles.draftCard},,780,fixed
+A11Y-08,app/hashtag/[slug].tsx,swallows-controls,onPress={() => router.push(`/post/${item.id}` as any)},,,stale
+A11Y-08,app/search.tsx,swallows-controls,style={styles.historyRow},,896,fixed
+A11Y-08,app/memory/new.tsx,swallows-controls,style={s.locationRow},,290,fixed
+A11Y-08,app/memory/edit.tsx,swallows-controls,style={s.locationRow},,404,fixed
+A11Y-08,app/trip/new.tsx,swallows-controls,onPress={() => setPlaceOpen(true)},,447,fixed
+A11Y-08,app/trip/edit.tsx,swallows-controls,onPress={() => setPlaceOpen(true)},,393,fixed
+A11Y-08,src/components/media/AddGemForm.tsx,swallows-controls,"style={[ styles.placeBtn, selectedPlace && styles.placeBtnActive, ]}",,,stale
+A11Y-08,src/components/PostcardComposer.tsx,swallows-controls,onPress={() => { if (!layover) setCityPickerOpen(true); }},,,stale
+A11Y-08,src/components/HighlightComposer.tsx,swallows-controls,"style={[s.locPickerBtn, loc.source !== 'none' && s.locPickerBtnActive]}",,348,fixed
+A11Y-08,src/components/PulseCreate.tsx,swallows-controls,style={uc.mediaPicker},,882,fixed
+A11Y-08,app/events/create/index.tsx,swallows-controls,"style={[styles.coverPicker, coverUri && styles.coverPickerFilled]}",,795,fixed
+A11Y-09,app/(auth)/sign-in.tsx,failure-not-announced,style={s.errorText},,747,fixed
+A11Y-09,app/(auth)/update-password.tsx,failure-not-announced,style={styles.errorText},,190,fixed
+A11Y-09,app/(auth)/sign-in.tsx,name-lost-while-busy,onPress={ mode === 'forgot-password' ? sendPasswordReset : mode === 'forgot-username' ? lookupUsername : submit },,785,fixed
+A11Y-10,src/components/PulseCreate.tsx,state-visual-only,onPress={() => setLocationPrivacyMode(mode)},,982,fixed
+A11Y-10,src/components/PulseCreate.tsx,state-visual-only,onPress={() => setVis(v)},,1020,fixed
+A11Y-10,src/components/PulseCreate.tsx,state-visual-only,"onPress={() => { const cat = handleCategoryChipPress(value); setSelectedCategory(cat); saveLastCategory(AsyncStorage, selectedType",,790,fixed
+A11Y-10,src/components/safeReturn/SafeReturnSetupSheet.tsx,state-visual-only,onPress={() => setTimerMinutes(opt.minutes)},,407,fixed
+A11Y-10,src/components/safeReturn/SafeReturnSetupSheet.tsx,state-visual-only,onPress={() => setTimerMinutes(planEndMinutes)},,419,fixed
+A11Y-10,src/components/safeReturn/SafeReturnSetupSheet.tsx,state-visual-only,onPress={() => setEscalationLevel(opt.level)},,,stale
+A11Y-10,src/components/interaction/ReportUserSheet.tsx,state-visual-only,onPress={() => setSelected(value)},,40,fixed
+A11Y-10,src/components/discovery/DiscoveryCategoryTab.tsx,state-visual-only,"onPress={() => onChange({ ...filters, radiusKm: opt.km })}",,113,fixed
+A11Y-10,src/components/discovery/DiscoveryCategoryTab.tsx,state-visual-only,"onPress={() => onChange({ ...filters, minRating: opt.value })}",,146,fixed
+A11Y-10,src/components/discovery/DiscoveryCategoryTab.tsx,state-visual-only,"onPress={() => { if (isNearest) { handleNearestChipPress(hasUserLocation, isActive, filters, onChange, onNearestUnavailable); retu",,170,fixed
+A11Y-10,src/components/ui.tsx,state-visual-only,onPress={onPress},,59,fixed
+A11Y-10,app/messages/[id].tsx,state-visual-only,onPress={() => handleRsvp(opt.key)},,697,fixed
+A11Y-10,src/components/compass/CompassRemembers.tsx,state-visual-only,testID={`teach-target-${c.ownerId}`},,222,fixed
+A11Y-10,src/components/compass/CompassRemembers.tsx,state-visual-only,testID={`scope-filter-${f.key ?? 'all'}`},,252,fixed
+A11Y-11,app/(auth)/sign-in.tsx,unnamed,onPress={() => switchMode('signin')},1,572,fixed
+A11Y-11,app/(auth)/sign-in.tsx,unnamed,onPress={() => switchMode('signin')},2,585,fixed
+A11Y-11,src/components/PlanPickerController.tsx,unnamed,onPress={() => setStep('pick_trip')},,321,fixed
+A11Y-11,app/circle-context-settings.tsx,unnamed,onPress={() => { if (router.canGoBack()) { router.back(); } else { // Reached directly (e.g. deep link) with no stack to pop — // ,,150,fixed
+A11Y-11,app/close-friends.tsx,unnamed,onPress={() => router.back()},,93,fixed
+A11Y-11,app/compass-memories.tsx,unnamed,"testID=""back-button""",,264,fixed
+A11Y-11,app/compass-memory.tsx,unnamed,"testID=""back-button""",,174,fixed
+A11Y-11,app/compass-preferences.tsx,unnamed,onPress={() => router.back()},1,313,fixed
+A11Y-11,app/compass-preferences.tsx,unnamed,onPress={() => router.back()},2,343,fixed
+A11Y-11,app/destinations/[city].tsx,unnamed,style={s.backButton},,180,fixed
+A11Y-11,app/event/[id].tsx,unnamed,onPress={() => router.back()},1,731,fixed
+A11Y-11,app/event/[id].tsx,unnamed,onPress={() => router.back()},2,743,fixed
+A11Y-11,app/event/[id].tsx,unnamed,onPress={() => router.back()},4,764,fixed
+A11Y-11,app/event/[id].tsx,unnamed,onPress={() => router.back()},6,799,fixed
+A11Y-11,app/event/[id].tsx,unnamed,onPress={() => router.back()},7,815,fixed
+A11Y-11,app/event/[id].tsx,unnamed,onPress={() => router.back()},9,832,fixed
+A11Y-11,app/events/create/index.tsx,unnamed,onPress={handleDiscard},,751,fixed
+A11Y-11,app/events/invites.tsx,unnamed,onPress={() => router.back()},,76,fixed
+A11Y-11,app/events/list.tsx,unnamed,onPress={() => router.back()},,116,fixed
+A11Y-11,app/gems/[id].tsx,unnamed,style={styles.backBtn},,386,fixed
+A11Y-11,app/gems/guide.tsx,unnamed,style={styles.headerBack},,135,fixed
+A11Y-11,app/gems/index.tsx,unnamed,onPress={() => router.back()},,397,fixed
+A11Y-11,app/gems/submit.tsx,unnamed,"testID=""gem-wizard-back""",,680,fixed
+A11Y-11,app/hashtag/[slug].tsx,unnamed,onPress={() => router.back()},1,409,fixed
+A11Y-11,app/hashtag/[slug].tsx,unnamed,onPress={() => router.back()},2,424,fixed
+A11Y-11,app/hashtag/[slug].tsx,unnamed,onPress={() => router.back()},3,451,fixed
+A11Y-11,app/meetup/[id].tsx,unnamed,onPress={() => router.back()},,479,fixed
+A11Y-11,app/meetup/[id].tsx,unnamed,onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }},,496,fixed
+A11Y-11,app/meetups/index.tsx,unnamed,onPress={() => router.back()},,197,fixed
+A11Y-11,app/memory/[id].tsx,unnamed,onPress={() => router.back()},2,,stale
+A11Y-11,app/memory/location.tsx,unnamed,onPress={() => router.back()},,,stale
+A11Y-11,app/messages/[id].tsx,unnamed,onPress={() => router.back()},,1892,fixed
+A11Y-11,app/notifications.tsx,unnamed,onPress={() => router.back()},,411,fixed
+A11Y-11,app/passport/[username].tsx,unnamed,onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)},1,,stale
+A11Y-11,app/passport/[username].tsx,unnamed,onPress={() => router.replace('/(tabs)/' as any)},1,293,fixed
+A11Y-11,app/passport/[username].tsx,unnamed,onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)},2,,stale
+A11Y-11,app/passport/[username].tsx,unnamed,onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)},3,,stale
+A11Y-11,app/passport/[username].tsx,unnamed,onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)},4,,stale
+A11Y-11,app/passport/[username].tsx,unnamed,onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)},5,,stale
+A11Y-11,app/passport/country/[country].tsx,unnamed,onPress={() => router.back()},,167,fixed
+A11Y-11,app/pending-posts.tsx,unnamed,onPress={() => router.back()},1,210,fixed
+A11Y-11,app/pending-posts.tsx,unnamed,onPress={() => router.back()},2,225,fixed
+A11Y-11,app/profile/change-password.tsx,unnamed,onPress={() => router.back()},,55,fixed
+A11Y-11,src/components/ScreenHeader.tsx,unnamed,onPress={() => router.back()},,25,fixed
+A11Y-11,app/stamp/[stampId].tsx,unnamed,hitSlop={8},,298,fixed
+A11Y-11,app/trip/[id].tsx,unnamed,style={{ padding: 4 }},,384,fixed
+A11Y-11,src/components/GroupChatScreen.tsx,unnamed,onPress={() => router.back()},,604,fixed
+A11Y-11,app/u/[username].tsx,unnamed,onPress={() => router.back()},,,stale
+A11Y-12,src/components/selectors/GlobalPlacePicker.tsx,unnamed,style={s.closeBtn},,625,fixed
+A11Y-12,src/components/selectors/GlobalCalendarPicker.tsx,unnamed,style={s.closeBtn},,237,fixed
+A11Y-12,src/components/selectors/GlobalTimePicker.tsx,unnamed,style={s.closeBtn},,126,fixed
+A11Y-12,src/components/ReportSheet.tsx,unnamed,"testID=""report-sheet-close""",,195,fixed
+A11Y-12,src/components/ReportSheet.tsx,unnamed,"testID=""report-sheet-close-2""",,238,fixed
+A11Y-12,src/components/ReportSheet.tsx,unnamed,"testID=""report-sheet-done-close""",,293,fixed
+A11Y-12,src/components/location/MapLocationPicker.tsx,unnamed,onPress={onCancel},,121,fixed
+A11Y-12,src/components/compass/CompassWhySheet.tsx,unnamed,hitSlop={8},,58,fixed
+A11Y-12,src/components/NotificationToast.tsx,unnamed,onPress={dismiss},,121,fixed
+A11Y-12,src/components/create/CreateHubSheet.tsx,unnamed,onPress={onClose},2,195,fixed
+A11Y-12,src/components/create/CreateHubSheet.tsx,unnamed,onPress={onClose},4,223,fixed
+A11Y-12,src/components/LocationPermissionPrompt.tsx,unnamed,style={s.closeBtn},,37,fixed
+A11Y-12,src/components/visuals/AiRepresentationLabel.tsx,unnamed,onPress={() => setOpen(false)},2,51,fixed
+A11Y-12,src/components/PlanPickerController.tsx,unnamed,style={s.xBtn},,327,fixed
+A11Y-12,src/components/visuals/ImageReportSheet.tsx,unnamed,"testID=""image-report-close""",,132,fixed
+A11Y-12,src/components/visuals/ImageSourceBadge.tsx,unnamed,"testID=""image-info-close""",,141,fixed
+A11Y-12,src/components/RouteBuilderSheet.tsx,unnamed,onPress={onClose},,198,fixed
+A11Y-12,src/components/discovery/TripWishlistPicker.tsx,unnamed,style={styles.closeBtn},,240,fixed
+A11Y-12,src/components/discovery/TravelerPreviewCard.tsx,unnamed,onPress={onClose},,37,fixed
+A11Y-12,src/components/events/GenerateHeaderSheet.tsx,unnamed,onPress={onDismiss},,416,fixed
+A11Y-12,src/components/discovery/PlaceDetailSheet.tsx,unnamed,style={styles.closeBtn},,363,fixed
+A11Y-12,src/components/DiscoveryShareSheet.tsx,unnamed,onPress={handleClose},2,336,fixed
+A11Y-12,src/components/ProfilePreviewCard.tsx,unnamed,style={s.closeBtn},,58,fixed
+A11Y-12,src/components/TagPreviewSheet.tsx,unnamed,hitSlop={10},,369,fixed
+A11Y-12,src/components/EngagementUserListSheet.tsx,unnamed,style={s.closeBtn},,267,fixed
+A11Y-12,src/components/CommentsSheet.tsx,unnamed,hitSlop={10},,1360,fixed
+A11Y-12,src/components/ShareSheet.tsx,unnamed,onPress={handleClose},1,478,fixed
+A11Y-12,src/components/ShareSheet.tsx,unnamed,onPress={handleClose},3,549,fixed
+A11Y-12,src/components/PostSaversSheet.tsx,unnamed,style={s.closeBtn},,50,fixed
+A11Y-12,src/components/PostWrongPlaceSheet.tsx,unnamed,"testID=""post-wrong-place-close""",,101,fixed
+A11Y-12,src/components/HighlightViewersSheet.tsx,unnamed,style={s.closeBtn},,59,fixed
+A11Y-12,src/components/HighlightViewer.tsx,unnamed,onPress={onClose},,621,fixed
+A11Y-12,src/components/AddToEventSheet.tsx,unnamed,style={s.xBtn},,192,fixed
+A11Y-12,src/components/discovery/SubmitPlaceSheet.tsx,unnamed,onPress={handleClose},,171,fixed
+A11Y-12,src/components/LivePulseCard.tsx,unnamed,onPress={() => onDismiss(item.id)},,384,fixed
+A11Y-12,src/components/PeopleYouMayKnow.tsx,unnamed,onPress={handleDismiss},,201,fixed
+A11Y-12,src/components/media/RouteItPlaceSheet.tsx,unnamed,style={s.closeBtn},,76,fixed
+A11Y-12,src/components/media/MediaQuickCreateSheet.tsx,unnamed,style={styles.closeBtn},,147,fixed
+A11Y-12,src/components/HighlightComposer.tsx,unnamed,style={s.closeBtn},,266,fixed
+A11Y-12,src/components/StampPickerSheet.tsx,unnamed,hitSlop={10},,81,fixed
+A11Y-12,src/components/PostcardComposer.tsx,unnamed,style={s.headerBtn},,563,fixed
+A11Y-12,src/components/MemoriesTab.tsx,unnamed,onPress={onClose},,275,fixed
+A11Y-12,src/components/MemoriesTab.tsx,unnamed,onPress={handleClose},,663,fixed
+A11Y-12,src/components/MemoriesTab.tsx,unnamed,onPress={() => setViewVideoMemory(null)},1,984,fixed
+A11Y-12,src/components/MemoriesTab.tsx,unnamed,onPress={() => setViewVideoMemory(null)},2,1144,fixed
+A11Y-12,src/components/SuggestedMemoryModal.tsx,unnamed,onPress={onClose},,106,fixed
+A11Y-12,src/components/ProfileCompletionCard.tsx,unnamed,onPress={dismiss},,62,fixed
+A11Y-12,src/components/stamps/StampAdmirersSheet.tsx,unnamed,style={s.closeBtn},,82,fixed
+A11Y-12,src/components/stamps/StampDetailModal.tsx,unnamed,style={styles.closeBtn},,110,fixed
+A11Y-12,src/components/passport/TrustScoreInfoSheet.tsx,unnamed,"testID=""trust-sheet-close""",,146,fixed
+A11Y-12,src/components/stamps/StampEarnedToast.tsx,unnamed,onPress={dismiss},,214,fixed
+A11Y-12,src/components/safeReturn/SafeReturnSetupSheet.tsx,unnamed,onPress={onClose},,353,fixed
+A11Y-12,src/components/AvailabilityGrid.tsx,unnamed,style={ds.closeBtn},,121,fixed
+A11Y-12,src/components/MeetupCreationSheet.tsx,unnamed,onPress={onDismiss},,457,fixed
+A11Y-12,src/components/compass/CompassRemembers.tsx,unnamed,testID={`edit-cancel-${m.id}`},,329,fixed
+A11Y-12,src/components/PulseCreate.tsx,unnamed,"testID=""post-composer-close-btn""",,707,fixed
+A11Y-12,src/components/HostDashboardPanel.tsx,unnamed,onPress={onDismiss},,289,fixed
+A11Y-12,src/components/EventComposerSheet.tsx,unnamed,onPress={onDismiss},,430,fixed
+A11Y-12,src/components/EventComposerSheet.tsx,unnamed,onPress={() => setHeaderUpdateDismissed(true)},,550,fixed
+A11Y-12,app/events/create/index.tsx,unnamed,onPress={() => { setDismissedSuggestions((prev) => { const next = new Set(prev); next.add(s.category); return next; }); }},,882,fixed
+A11Y-12,app/gems/[id].tsx,unnamed,onPress={onClose},1,104,fixed
+A11Y-12,app/gems/[id].tsx,unnamed,onPress={onClose},3,199,fixed
+A11Y-12,src/components/safeReturn/EmergencyHelpSheet.tsx,unnamed,hitSlop={12},,125,fixed
+A11Y-12,src/components/safeReturn/ActiveSafeReturnCard.tsx,unnamed,onPress={onClose},,413,fixed
+A11Y-12,src/components/media/AddGemForm.tsx,unnamed,style={styles.closeBtn},,889,fixed
+A11Y-12,app/media-viewer/[id].tsx,unnamed,onPress={handleClose},,699,fixed
+A11Y-12,src/components/TelegraphChatCard.tsx,unnamed,onPress={() => onDismiss(suggestion.id)},,82,fixed
+A11Y-12,src/components/ThreadSafetySheet.tsx,unnamed,hitSlop={8},,159,fixed
+A11Y-12,src/components/TelegraphRecommendationCard.tsx,unnamed,onPress={() => onDismiss(rec.id)},,,stale
+A11Y-12,src/components/CompassTelegraphTray.tsx,unnamed,style={s.closeBtn},,141,fixed
+A11Y-12,app/notifications.tsx,unnamed,onPress={() => { if (isCurrent(notification)) onDismiss(notification.id); }},,233,fixed
+A11Y-12,app/passport/[username].tsx,unnamed,onPress={() => setAvailStatusSheetOpen(false)},2,660,fixed
+A11Y-12,src/components/PlaceReportSheet.tsx,unnamed,"testID=""place-report-sheet-close""",,116,fixed
+A11Y-12,src/components/PlaceReportSheet.tsx,unnamed,"testID=""place-report-sheet-close-2""",,159,fixed
+A11Y-12,src/components/PlaceReportSheet.tsx,unnamed,"testID=""place-report-sheet-done-close""",,200,fixed
+A11Y-12,app/profile/edit/connected.tsx,unnamed,onPress={() => setLangPickerVisible(false)},,392,fixed
+A11Y-12,app/stamps.tsx,unnamed,style={styles.close},,206,fixed
+A11Y-12,src/components/AddToPlanSheet.tsx,unnamed,hitSlop={8},,105,fixed
+A11Y-12,src/features/trips/crew/LiveShareSheet.tsx,unnamed,hitSlop={8},,96,fixed
+A11Y-12,src/components/itinerary/PlanItemSheet.tsx,unnamed,onPress={onCancel},,159,fixed
+A11Y-12,src/components/itinerary/PlanItemSheet.tsx,unnamed,style={sh.closeBtn},,316,fixed
+A11Y-12,src/features/trips/planning/TripPlanSettingsSheet.tsx,unnamed,hitSlop={8},,141,fixed
+A11Y-12,src/components/trip/NeighborhoodMatchSheet.tsx,unnamed,onPress={onClose},,275,fixed
+A11Y-12,src/components/TripAvailabilitySection.tsx,unnamed,style={ts.closeBtn},,92,fixed
+A11Y-12,src/components/trip/TripReservationsSection.tsx,unnamed,hitSlop={8},,392,fixed
+A11Y-12,src/components/itinerary/GeofenceSettingsSheet.tsx,unnamed,style={{ marginLeft: 'auto' }},,184,fixed
+A11Y-12,src/components/itinerary/HostAttendanceDashboard.tsx,unnamed,onPress={onClose},,168,fixed
+A11Y-12,src/components/TripInviteSheet.tsx,unnamed,onPress={onDismiss},2,217,fixed
+A11Y-12,src/components/TripInviteLinksSheet.tsx,unnamed,onPress={onDismiss},,255,fixed
+A11Y-12,src/components/TripMembersSheet.tsx,unnamed,onPress={onDismiss},2,183,fixed
+A11Y-12,app/u/[username].tsx,unnamed,onPress={() => setShowComposer(false)},,241,fixed
+A11Y-12,app/u/[username].tsx,unnamed,onPress={onMilestoneDismiss},,1071,fixed
+A11Y-13,src/components/selectors/GlobalPlacePicker.tsx,unnamed,onPress={() => setQuery('')},,645,fixed
+A11Y-13,src/components/ui/MediaAttachmentTray.tsx,unnamed,testID={`remove-media-${item.id}`},,169,fixed
+A11Y-13,src/components/selectors/GlobalCalendarPicker.tsx,unnamed,onPress={prevMonth},,244,fixed
+A11Y-13,src/components/selectors/GlobalCalendarPicker.tsx,unnamed,onPress={nextMonth},,248,fixed
+A11Y-13,src/components/layover/LayoverModeSheet.tsx,unnamed,onPress={clearAirport},,286,fixed
+A11Y-13,src/components/RouteBuilderSheet.tsx,unnamed,onPress={() => removeStop(stop.id)},,299,fixed
+A11Y-13,src/components/discovery/DiscoveryMapView.tsx,unnamed,"testID=""discovery-map-recenter""",,798,fixed
+A11Y-13,src/components/discovery/DiscoveryMapView.tsx,unnamed,onPress={() => setLegendOpen((o) => !o)},,804,fixed
+A11Y-13,src/components/discovery/PlaceDetailSheet.tsx,unnamed,"testID=""place-sheet-save""",,344,fixed
+A11Y-13,src/components/DiscoveryShareSheet.tsx,unnamed,onPress={() => handleSearchChange('')},,383,fixed
+A11Y-13,src/components/CommentsSheet.tsx,unnamed,onPress={handleLike},1,347,fixed
+A11Y-13,src/components/CommentsSheet.tsx,unnamed,testID={`reply-edit-btn-${reply.id}`},,357,fixed
+A11Y-13,src/components/CommentsSheet.tsx,unnamed,"onPress={() => Alert.alert('Delete reply?', 'This cannot be undone.', [ { text: 'Cancel', style: 'cancel' }, { text: 'Delete', sty",,369,fixed
+A11Y-13,src/components/CommentsSheet.tsx,unnamed,onPress={handleLike},2,606,fixed
+A11Y-13,src/components/CommentsSheet.tsx,unnamed,"onPress={() => Alert.alert('Delete comment?', 'This cannot be undone.', [ { text: 'Cancel', style: 'cancel' }, { text: 'Delete', s",,616,fixed
+A11Y-13,src/components/CommentsSheet.tsx,unnamed,onPress={() => setReplyingTo(null)},1,903,fixed
+A11Y-13,src/components/CommentsSheet.tsx,unnamed,onPress={() => setReplyingTo(null)},2,1425,fixed
+A11Y-13,src/components/ShareSheet.tsx,unnamed,onPress={() => handleSearchChange('')},,589,fixed
+A11Y-13,src/components/HighlightViewer.tsx,unnamed,onPress={onAddHighlight},,617,fixed
+A11Y-13,src/components/HighlightViewer.tsx,unnamed,style={s.tapLeft},,628,fixed
+A11Y-13,src/components/HighlightViewer.tsx,unnamed,style={s.tapRight},,634,fixed
+A11Y-13,src/components/HighlightViewer.tsx,unnamed,"testID=""highlight-like""",,683,fixed
+A11Y-13,src/components/HighlightViewer.tsx,unnamed,onPress={() => setReplyOpen(true)},,703,fixed
+A11Y-13,src/components/DiscoveryWall.tsx,unnamed,onPress={async () => { if (saved || saving) return; setSaving(true); const result = await saveCommunityPlace(gem.id); if (result.o,,,stale
+A11Y-13,src/components/DiscoveryWall.tsx,unnamed,onPress={() => setShareVisible(true)},,446,fixed
+A11Y-13,src/components/DiscoveryWall.tsx,unnamed,"onPress={() => showReportSheet(gem.id, () => setReported(true))}",,453,fixed
+A11Y-13,src/components/DiscoveryWall.tsx,unnamed,"onPress={() => showReportSheet(pick.id, () => setReported(true))}",,575,fixed
+A11Y-13,src/components/discovery/ForYouTab.tsx,unnamed,onPress={() => setCitySwitcherInput('')},,633,fixed
+A11Y-13,app/(tabs)/discovery.tsx,unnamed,"testID=""submit-place-btn""",,842,fixed
+A11Y-13,app/(tabs)/discovery.tsx,unnamed,"onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}",2,1019,fixed
+A11Y-13,src/components/PeopleYouMayKnow.tsx,unnamed,style={styles.refreshBtn},,475,fixed
+A11Y-13,src/components/HighlightComposer.tsx,unnamed,onPress={() => { setMediaUri(null); uploadReceipt.current = null; publishIntent.current = null; }},,298,fixed
+A11Y-13,src/components/HighlightComposer.tsx,unnamed,onPress={() => setLoc({ source: 'none' })},,358,fixed
+A11Y-13,src/components/PostcardComposer.tsx,unnamed,"onPress={(e) => { // RN-web bubbles nested presses to the parent Pressable — // without this, clearing would immediately reopen th",,,stale
+A11Y-13,src/components/PostcardComposer.tsx,unnamed,onPress={() => resizeStamp(-1)},,779,fixed
+A11Y-13,src/components/PostcardComposer.tsx,unnamed,onPress={() => resizeStamp(1)},,790,fixed
+A11Y-13,src/components/PostcardComposer.tsx,unnamed,"onPress={() => setStampOverlay({ ...stampOverlay, x: c.x, y: c.y })}",,803,fixed
+A11Y-13,src/components/MemoriesTab.tsx,unnamed,onPress={handleRemovePhoto},,345,fixed
+A11Y-13,src/components/MemoriesTab.tsx,unnamed,style={mc.editBtn},,487,fixed
+A11Y-13,src/components/MemoriesTab.tsx,unnamed,onPress={removeMedia},,739,fixed
+A11Y-13,src/components/MeetupCreationSheet.tsx,unnamed,onPress={() => onRemove(u.id)},,92,fixed
+A11Y-13,src/components/MeetupCreationSheet.tsx,unnamed,onPress={onRemove},,142,fixed
+A11Y-13,src/components/compass/CompassRemembers.tsx,unnamed,testID={`edit-save-${m.id}`},,317,fixed
+A11Y-13,src/components/compass/CompassRemembers.tsx,unnamed,testID={`memory-edit-${m.id}`},,351,fixed
+A11Y-13,src/components/compass/CompassRemembers.tsx,unnamed,testID={`memory-forget-${m.id}`},,363,fixed
+A11Y-13,src/components/PulseCreate.tsx,unnamed,onPress={() => { if (!stamp.pending) { stamp.select(null); setMedia(null); } }},,911,fixed
+A11Y-13,src/components/PulseCreate.tsx,unnamed,onPress={() => setSelectedPlace(null)},,952,fixed
+A11Y-13,app/discover.tsx,unnamed,onPress={handleClear},,212,fixed
+A11Y-13,app/discover.tsx,unnamed,onPress={handleRefreshSuggestions},,247,fixed
+A11Y-13,src/components/HostDashboardPanel.tsx,unnamed,"onPress={() => handleReview(r.userId, 'approve')}",,334,fixed
+A11Y-13,src/components/HostDashboardPanel.tsx,unnamed,"onPress={() => handleReview(r.userId, 'deny')}",,340,fixed
+A11Y-13,src/components/HostDashboardPanel.tsx,unnamed,"onPress={() => handlePromote(a.id, 'co_host')}",,365,fixed
+A11Y-13,src/components/HostDashboardPanel.tsx,unnamed,"onPress={() => handlePromote(a.id, 'moderator')}",,371,fixed
+A11Y-13,src/components/HostDashboardPanel.tsx,unnamed,onPress={() => handleBan(a.id)},,377,fixed
+A11Y-13,src/components/HostDashboardPanel.tsx,unnamed,onPress={() => handleBan(entry.userId)},,428,fixed
+A11Y-13,src/components/EventComposerSheet.tsx,unnamed,onPress={handleRemoveCover},,495,fixed
+A11Y-13,app/event/[id].tsx,unnamed,onPress={() => setShowDashboard(true)},1,870,fixed
+A11Y-13,app/event/[id].tsx,unnamed,onPress={handleOverflow},,874,fixed
+A11Y-13,app/event/[id].tsx,unnamed,style={styles.chatBtn},,1395,fixed
+A11Y-13,app/events/create/index.tsx,unnamed,disabled={drafting || !title.trim()},,758,fixed
+A11Y-13,app/events/create/index.tsx,unnamed,onPress={handleRemoveCoverPhoto},,823,fixed
+A11Y-13,app/gems/index.tsx,unnamed,onPress={() => { setCity(''); setApplied(''); }},,188,fixed
+A11Y-13,app/gems/submit.tsx,unnamed,onPress={removePhoto},,497,fixed
+A11Y-13,app/hashtag/[slug].tsx,unnamed,onPress={handleReport},,476,fixed
+A11Y-13,src/components/media/AddGemForm.tsx,unnamed,onPress={() => composer.removeItem(primaryItem.id)},,,stale
+A11Y-13,src/components/media/AddGemForm.tsx,unnamed,onPress={(e) => { e.stopPropagation(); setSelectedPlace(null); setCanonicalPlaceId(null); }},,,stale
+A11Y-13,app/memory/[id].tsx,unnamed,onPress={() => handleDeleteItem(item)},,368,fixed
+A11Y-13,app/memory/edit.tsx,unnamed,"testID=""memory-edit-location-clear""",,421,fixed
+A11Y-13,src/components/TelegraphRecommendationCard.tsx,unnamed,onPress={() => onSave(rec)},,,stale
+A11Y-13,src/components/TelegraphRecommendationCard.tsx,unnamed,onPress={() => onNotInterested(rec)},,,stale
+A11Y-13,app/messages/[id].tsx,unnamed,onPress={() => setShowTranslationSheet(true)},,2037,fixed
+A11Y-13,app/messages/[id].tsx,unnamed,onPress={mediaPicker.clearMedia},,2435,fixed
+A11Y-13,app/messages/[id].tsx,unnamed,onPress={() => setReplyingTo(null)},,2452,fixed
+A11Y-13,app/messages/[id].tsx,unnamed,onPress={handlePlanMeetupButton},2,2552,fixed
+A11Y-13,app/place/[id]/day.tsx,unnamed,"testID=""place-day-previous""",,55,fixed
+A11Y-13,app/place/[id]/day.tsx,unnamed,"testID=""place-day-next""",,57,fixed
+A11Y-13,app/place/[id].tsx,unnamed,"onPress={() => { const next = !saved; setSaved(next); toggleSave('place', place.id, !next) .then(setSaved) .catch(() => setSaved((",,185,fixed
+A11Y-13,app/profile/change-password.tsx,unnamed,onPress={() => setShowNew((v) => !v)},,104,fixed
+A11Y-13,app/profile/change-password.tsx,unnamed,onPress={() => setShowConfirm((v) => !v)},,136,fixed
+A11Y-13,src/components/search/SearchResultCard.tsx,unnamed,onPress={handleSaveToggle},,447,fixed
+A11Y-13,app/search.tsx,unnamed,onPress={clearQuery},,633,fixed
+A11Y-13,app/search.tsx,unnamed,onPress={() => handleClearOneHistory(item.id)},,906,fixed
+A11Y-13,src/components/StoryComposer.tsx,unnamed,onPress={() => { stamp.select(null); setMediaUri(null); }},,495,fixed
+A11Y-13,app/telegraph/new.tsx,unnamed,onPress={() => setQuery('')},,114,fixed
+A11Y-13,src/features/trips/crew/CrewMapSection.tsx,unnamed,onPress={refresh},,255,fixed
+A11Y-13,src/features/trips/planning/TripPlanSection.tsx,unnamed,onPress={load},,515,fixed
+A11Y-13,src/features/trips/planning/TripPlanSection.tsx,unnamed,onPress={() => setSettingsOpen(true)},,519,fixed
+A11Y-13,src/components/DailyBriefCard.tsx,unnamed,style={s.refreshBtn},,147,fixed
+A11Y-13,src/components/itinerary/HostAttendanceDashboard.tsx,unnamed,onPress={() => setOverrideOpen(!overrideOpen)},,94,fixed
+A11Y-13,src/features/trips/sharedContent/TripSharedContentSection.tsx,unnamed,"testID=""shared-checklist-add""",,222,fixed
+A11Y-13,src/features/trips/sharedContent/TripSharedContentSection.tsx,unnamed,testID={`shared-checklist-item-add-${c.id}`},,241,fixed
+A11Y-13,src/components/ConciergeCommandBar.tsx,unnamed,onPress={() => setExpanded((e) => !e)},,162,fixed
+A11Y-13,src/components/TripInviteSheet.tsx,unnamed,onPress={() => setSearch('')},,239,fixed
+A11Y-13,src/components/TripInviteLinksSheet.tsx,unnamed,onPress={() => onRevoke(link)},,103,fixed
+A11Y-13,src/components/GroupChatScreen.tsx,unnamed,onPress={() => setShowTranslationSheet(true)},,638,fixed
+A11Y-13,src/components/GroupChatScreen.tsx,unnamed,onPress={mediaPicker.clearMedia},,926,fixed
+A11Y-13,src/components/GroupChatScreen.tsx,unnamed,onPress={() => setReplyingTo(null)},,943,fixed
+A11Y-13,src/components/GroupChatScreen.tsx,unnamed,onPress={() => setShowMediaPickerSheet(true)},,985,fixed
+A11Y-13,app/trip/edit.tsx,unnamed,onPress={() => { setPlace(null); setDestBinding(null); }},,399,fixed
+A11Y-13,app/trip/edit.tsx,unnamed,onPress={() => { setStartDate(null); setEndDate(null); }},,413,fixed
+A11Y-13,app/trip/new.tsx,unnamed,onPress={() => { setPlace(null); setDestBinding(null); }},,453,fixed
+A11Y-13,app/trip/new.tsx,unnamed,onPress={() => { setStartDate(null); setEndDate(null); }},,530,fixed
+A11Y-13,src/components/itinerary/TimelineView.tsx,unnamed,onPress={() => setMenuOpen(true)},,201,fixed
+A11Y-14,src/components/StoryViewer.tsx,unnamed,onPress={onClose},,,stale
+A11Y-14,src/components/StoryViewer.tsx,swallows-controls,"onPress={(e) => { const w = e.nativeEvent.locationX; const screenW = 390; if (w < screenW / 2) { setIdx((i) => Math.max(0, i - 1))",,,stale
+A11Y-15,app/review/[entityType]/[entityId].tsx,symbol-only-name,onPress={() => onChange(star)},,56,fixed
+A11Y-15,src/components/discovery/SubmitPlaceSheet.tsx,unnamed,onPress={() => setRating(rating === star ? null : star)},,302,stale
+A11Y-16,src/components/passport/PassportSectionReorderSheet.tsx,gesture-without-equivalent,style={rs.grip},,,stale
+A11Y-16,app/profile/edit/passport-layout.tsx,gesture-without-equivalent,style={sx.grip},,,stale
+A11Y-17,src/components/calls/ActiveCallPill.tsx,swallows-controls,style={s.pill},,30,fixed
+A11Y-17,src/components/cards/EventCard.tsx,swallows-controls,"style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}",,,stale
+A11Y-17,app/trip/new.tsx,swallows-controls,onPress={() => setCalOpen(true)},,526,fixed
+A11Y-17,app/trip/edit.tsx,swallows-controls,onPress={() => setCalOpen(true)},,409,fixed
+A11Y-17,src/components/trip/DestinationListEditor.tsx,swallows-controls,style={styles.datePicker},,289,fixed
+A11Y-17,src/components/NotificationToast.tsx,swallows-controls,style={styles.toastInner},,111,fixed
+A11Y-17,src/components/itinerary/TimelineView.tsx,swallows-controls,"style={[ic.card, hasWarnings && ic.cardWarn, { flex: 1 }]}",,144,fixed

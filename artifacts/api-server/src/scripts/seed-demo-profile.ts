@@ -11,9 +11,9 @@
  *
  * Idempotency: every seeded row uses a deterministic UUIDv5 derived from the
  * target profile id and a seed key. Re-running the script skips rows that
- * already exist, so it does not create uncontrolled duplicates.
+ * already exist. Only for a database on this machine: the first import refuses others.
  */
-
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 

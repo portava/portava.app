@@ -113,7 +113,7 @@ function seed(): Record<string, any[]> {
     highlight_views: [],
     highlight_likes: [],
     highlight_replies: [],
-    highlight_reports: [],
+    moderation_reports: [],
     circle_memberships: [],
     trip_members: [],
     user_follows: [],
@@ -473,7 +473,7 @@ describe("B. KEEP_PRIVATE_FOREVER reaches public_projection — the destination 
     // and nothing was written on the way to the refusal
     assert.equal(client._store.highlight_views.length, 1, "only the control's view was recorded");
     assert.equal(client._store.highlight_likes.length, 0);
-    assert.equal(client._store.highlight_reports.length, 0);
+    assert.equal(client._store.moderation_reports.length, 0);
   });
 
   it("clearing it (with confirmation) restores the profile listing", async () => {

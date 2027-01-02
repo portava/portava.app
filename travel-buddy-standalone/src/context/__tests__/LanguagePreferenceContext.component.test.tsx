@@ -64,6 +64,146 @@ it('reloads the preference for a different authenticated viewer without carrying
   expect(mockRead).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  ['an answer that says it failed', () => mockRead.mockResolvedValueOnce({ ok: false })],
+  ['a read that throws', () => mockRead.mockRejectedValueOnce(new Error('offline'))],
+])('names an unread language after %s, and reads it again on request', async (_how, fail) => {
+  fail();
+  mockRead.mockResolvedValue(settings('es'));
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(hook.result.current.unread).toBe(true));
+  expect(hook.result.current).toMatchObject({ preferredLanguage: null, loading: false });
+  await act(async () => { hook.result.current.reload(); });
+  await waitFor(() => expect(hook.result.current).toMatchObject({ preferredLanguage: 'es', unread: false, loading: false }));
+});
+
+it('a choice made after a failed read counts, and without its confirmation the language stays unread', async () => {
+  mockRead.mockResolvedValue({ ok: false });
+  mockUpdate.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(hook.result.current.unread).toBe(true));
+  await act(async () => { await hook.result.current.updateLanguage('de'); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: null, unread: true });
+  await act(async () => { await hook.result.current.updateLanguage('de'); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', unread: false });
+});
+
+it.each([
+  ['the stored language', settings('es'), { preferredLanguage: 'es', unread: false }],
+  ['that it is unread', { ok: false }, { preferredLanguage: null, unread: true }],
+])('a choice that fails before the first read has answered goes back to loading, and then the page shows %s', async (_what, answer, shown) => {
+  const [read, save] = [deferred<unknown>(), deferred<{ ok: boolean }>()];
+  mockRead.mockReturnValue(read.promise);
+  mockUpdate.mockReturnValue(save.promise);
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(mockRead).toHaveBeenCalled());
+  let saving!: Promise<unknown>;
+  await act(() => { saving = hook.result.current.updateLanguage('de'); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', loading: false });
+  await act(async () => { save.resolve({ ok: false }); await saving; });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: null, loading: true, unread: false });
+  await act(async () => { read.resolve(answer); });
+  expect(hook.result.current).toMatchObject({ ...shown, loading: false });
+});
+
+it('a choice on its way stays while the first read answers, and what was read is shown when the choice fails', async () => {
+  const [read, save] = [deferred<unknown>(), deferred<{ ok: boolean }>()];
+  mockRead.mockReturnValue(read.promise);
+  mockUpdate.mockReturnValue(save.promise);
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(mockRead).toHaveBeenCalled());
+  let saving!: Promise<unknown>;
+  await act(() => { saving = hook.result.current.updateLanguage('de'); });
+  await act(async () => { read.resolve(settings('es')); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', loading: false });
+  await act(async () => { save.resolve({ ok: false }); await saving; });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'es', loading: false, unread: false });
+});
+
+it('a choice that was saved before the first read answered is not replaced by that older answer, also when the next one fails', async () => {
+  const read = deferred<unknown>();
+  mockRead.mockReturnValue(read.promise);
+  mockUpdate.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false });
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(mockRead).toHaveBeenCalled());
+  await act(async () => { await hook.result.current.updateLanguage('de'); });
+  await act(async () => { read.resolve(settings('es')); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', loading: false, unread: false });
+  await act(async () => { await hook.result.current.updateLanguage('fr'); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', loading: false, unread: false });
+});
+
+it.each([[true, 'de'], [false, 'es']])('the language is read again while a choice is being saved (saved: %s): in the end the page shows what is stored', async (ok, stored) => {
+  mockRead.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce(settings('es'));
+  const save = deferred<{ ok: boolean }>();
+  mockUpdate.mockReturnValue(save.promise);
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(hook.result.current.unread).toBe(true));
+  let saving!: Promise<unknown>;
+  await act(() => { saving = hook.result.current.updateLanguage('de'); });
+  await act(async () => { hook.result.current.reload(); });
+  await waitFor(() => expect(hook.result.current).toMatchObject({ preferredLanguage: 'es', loading: false }));
+  await act(async () => { save.resolve({ ok }); await saving; });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: stored, loading: false, unread: false });
+});
+
+describe('after a start without a server', () => {
+  beforeEach(() => { jest.useFakeTimers(); mockRead.mockResolvedValue({ ok: false }); });
+  afterEach(() => { jest.useRealTimers(); });
+  const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+  it('reads the language again by itself, and until then goes on saying that it is unread', async () => {
+    const shown: string[] = [];
+    const hook = await renderHook(() => {
+      const value = useLanguagePreference();
+      const now = value.loading ? 'loading' : value.unread ? 'unread' : String(value.preferredLanguage);
+      if (shown[shown.length - 1] !== now) shown.push(now);
+      return value;
+    }, { wrapper });
+    await wait(6_000);
+    expect(mockRead).toHaveBeenCalledTimes(3);
+    mockRead.mockResolvedValue(settings('es'));
+    await wait(8_000);
+    expect(hook.result.current).toMatchObject({ preferredLanguage: 'es', unread: false, loading: false });
+    expect(shown).toEqual(['loading', 'unread', 'es']);
+    await wait(300_000);
+    expect(mockRead).toHaveBeenCalledTimes(4);
+  });
+
+  it('a choice made meanwhile is newer than what is read again, and ends the asking once it is saved', async () => {
+    const save = deferred<{ ok: boolean }>();
+    mockUpdate.mockReturnValue(save.promise);
+    const hook = await renderHook(useLanguagePreference, { wrapper });
+    await wait(1_000);
+    let saving!: Promise<unknown>;
+    await act(async () => { saving = hook.result.current.updateLanguage('de'); });
+    await wait(1_000);
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.preferredLanguage).toBe('de');
+    await act(async () => { save.resolve({ ok: true }); await saving; });
+    mockRead.mockResolvedValue(settings('es'));
+    await wait(300_000);
+    expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', unread: false });
+    expect(mockRead.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+
+  it('asks nothing more for an account that has left', async () => {
+    const hook = await renderHook(useLanguagePreference, { wrapper });
+    await wait(1_000);
+    mockUser = null;
+    await hook.rerender({});
+    await wait(300_000);
+    expect(mockRead).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('CONTROL: somebody without a language is not told that it could not be read', async () => {
+  mockRead.mockResolvedValue({ ok: true, data: { preferred_language: null } });
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(mockRead).toHaveBeenCalled());
+  await waitFor(() => expect(hook.result.current).toMatchObject({ preferredLanguage: null, unread: false, loading: false }));
+});
+
 it('discards a late preference read after logout', async () => {
   let finish!: (value: ReturnType<typeof settings>) => void;
   mockRead.mockReturnValue(new Promise(resolve => { finish = resolve; }));
@@ -100,6 +240,20 @@ it('does not roll back a newer successful selection when an older save fails', a
   await act(async () => { await hook.result.current.updateLanguage('de'); });
   await act(async () => { finish({ ok: false }); await saving; });
   expect(hook.result.current.preferredLanguage).toBe('de');
+});
+
+it('a newer choice that is still on its way stays when an older one fails', async () => {
+  mockRead.mockResolvedValue(settings('es'));
+  const [older, newer] = [deferred<{ ok: boolean }>(), deferred<{ ok: boolean }>()];
+  mockUpdate.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(hook.result.current.preferredLanguage).toBe('es'));
+  const saving: Array<Promise<unknown>> = [];
+  for (const language of ['fr', 'de']) await act(() => { saving.push(hook.result.current.updateLanguage(language)); });
+  await act(async () => { older.resolve({ ok: false }); await saving[0]; });
+  expect(hook.result.current.preferredLanguage).toBe('de');
+  await act(async () => { newer.resolve({ ok: false }); await saving[1]; });
+  expect(hook.result.current.preferredLanguage).toBe('es');
 });
 
 it('persists explicit automatic audio across remount and logout/login without changing the shared language', async () => {

@@ -740,3 +740,23 @@ describe("F3 — the notice is bounded inside the abort", () => {
     assert.ok(CREW_ABORT_NOTICE_DEADLINE_MS > 0 && CREW_ABORT_NOTICE_DEADLINE_MS <= 3_000, String(CREW_ABORT_NOTICE_DEADLINE_MS));
   });
 });
+
+describe("a location share that ended with the word back at the airport authorizes no notice", () => {
+  const share = () => ({ crew_id: CREW, user_id: A, session_id: SA, purpose: "presence_in_context", precision: "area", label: "Night market", lat: null, lng: null, granted_at: new Date(NOW - HOUR).toISOString(), expires_at: new Date(NOW + HOUR).toISOString() });
+  const report = (type: string, minutesAgo: number) => ({ id: `${type}-${minutesAgo}`, session_id: SA, checkpoint_type: type, observed_at: new Date(NOW - minutesAgo * 60_000).toISOString(), source: "TRAVELLER", confidence: "MEDIUM", expires_at: new Date(NOW + 9 * HOUR).toISOString() });
+  const told = async (checkpoints: Record<string, unknown>[], failures: StageOpts["failures"] = {}) => {
+    const { tables, db } = stage({ failures });
+    tables.feature_flags.push({ flag: "layover_crew_location_enabled", enabled: true }, { flag: "layover_decision_persistence_enabled", enabled: true });
+    tables.layover_crew_location_grants = [share()];
+    tables.layover_checkpoints = checkpoints;
+    await abort(db, { requested: false, enabled: true });
+    return notices(tables).length;
+  };
+
+  it("also when leaving again was reported since; a running share still does, and an unreadable report does not", async () => {
+    assert.equal(await told([report("AIRPORT_REENTRY", 90), report("LANDSIDE_EXIT", 80)]), 2, "reported before the share began");
+    assert.equal(await told([report("AIRPORT_REENTRY", 2)]), 0);
+    assert.equal(await told([report("AIRPORT_REENTRY", 2), report("LANDSIDE_EXIT", 1)]), 0);
+    assert.equal(await told([], { "layover_checkpoints:select": { message: "boom" } }), 0);
+  });
+});

@@ -21,7 +21,8 @@
  * denies, because "we could not check" and "you may" must never render alike.
  */
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { refusedOwners } from "../../lib/contentOwnerAccounts.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 
 /** Why a consumer surface refused to project a person. */
 export type ConsumerAccessReason =
@@ -101,11 +102,11 @@ export async function allowTelegraphHeader(
 ): Promise<ConsumerAccessDecision> {
   if (viewerId === ownerId) return deny("not_in_thread");
   try {
-    const { data, error } = await sc
+    const { data, error } = await withoutBlockedSeats(sc, { threadId }, sc
       .from("message_thread_members")
       .select("user_id, left_at")
       .eq("thread_id", threadId)
-      .in("user_id", [viewerId, ownerId]);
+      .in("user_id", [viewerId, ownerId]));
     if (error) return deny("check_failed");
     const present = new Set<string>(
       ((data as any[]) ?? [])
@@ -138,9 +139,14 @@ export async function allowSafetyContext(
 ): Promise<ConsumerAccessDecision> {
   if (viewerId === subjectId) return deny("no_safety_relationship");
   try {
-    const [viewerSessions, subjectSessions] = await Promise.all([
-      sc.from("safe_return_sessions").select("id").eq("user_id", viewerId).limit(SAFETY_SESSION_SCAN),
-      sc.from("safe_return_sessions").select("id").eq("user_id", subjectId).limit(SAFETY_SESSION_SCAN),
+    // A missed check-in remains open for follow-up. Closed and unknown states
+    // cannot authorize a profile even if the contact row is retained.
+    const openSessions = (owner: string) => sc.from("safe_return_sessions").select("id")
+      .eq("user_id", owner).is("closed_at", null)
+      .in("status", ["pending", "active", "missed"]).limit(SAFETY_SESSION_SCAN);
+    const [viewerSessions, subjectSessions, refused] = await Promise.all([
+      openSessions(viewerId), openSessions(subjectId),
+      refusedOwners(sc, null, [viewerId, subjectId], undefined, "Safe Return contacts"),
     ]);
     if (viewerSessions.error || subjectSessions.error) return deny("check_failed");
 
@@ -165,9 +171,10 @@ export async function allowSafetyContext(
     ]);
     if (subjectIsMyContact.error || iAmSubjectsContact.error) return deny("check_failed");
 
+    // Only the contact's account counts. A suspended traveler stays known to the person watching over them (open owner question).
     const linked =
-      (((subjectIsMyContact.data as any[]) ?? []).length > 0) ||
-      (((iAmSubjectsContact.data as any[]) ?? []).length > 0);
+      (!refused.has(subjectId) && ((subjectIsMyContact.data as any[]) ?? []).length > 0) ||
+      (!refused.has(viewerId) && ((iAmSubjectsContact.data as any[]) ?? []).length > 0);
     return linked ? ALLOW : deny("no_safety_relationship");
   } catch {
     return deny("check_failed");

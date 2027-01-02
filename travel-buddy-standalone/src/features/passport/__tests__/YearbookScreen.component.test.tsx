@@ -233,7 +233,7 @@ describe('YearbookScreen — empty states are honest', () => {
     expect(await screen.findByTestId('yearbook-included-note')).toBeTruthy();
     expect(screen.getByTestId('yearbook-hidden-note')).toBeTruthy();
     expect(
-      screen.getByText('Not counted here: stamps — hidden by your passport visibility settings.'),
+      screen.getByText('Not counted here: stamps, hidden by your passport visibility settings.'),
     ).toBeTruthy();
     expect(screen.queryByTestId('yearbook-unavailable-note')).toBeNull();
   });
@@ -249,6 +249,9 @@ describe('YearbookScreen — empty states are honest', () => {
     // The false explanation this note exists to prevent.
     expect(screen.queryByTestId('yearbook-hidden-note')).toBeNull();
     expect(screen.queryByText(/hidden by your passport visibility settings/)).toBeNull();
+    // What was not counted has no number: "0 memories" would say there are none.
+    expect(screen.getByText('0 journeys · 0 stamps')).toBeTruthy();
+    expect(screen.queryByText(/ · \d+ memor(y|ies)$/)).toBeNull();
   });
 
   it('tells an owner with no trips nothing about visibility settings (the note stays away)', async () => {
@@ -275,9 +278,9 @@ describe('YearbookScreen — empty states are honest', () => {
     mockGetYearbook.mockResolvedValue({ ok: true, data: { yearbook: yb, restricted: false } });
     await render(<YearbookScreen />);
     expect(
-      await screen.findByText('Not counted here: stamps — hidden by your passport visibility settings.'),
+      await screen.findByText('Not counted here: stamps, hidden by your passport visibility settings.'),
     ).toBeTruthy();
-    expect(screen.getByText(/Not counted here: memories — couldn't be loaded just now/)).toBeTruthy();
+    expect(screen.getByText(/Not counted here: memories. This couldn't be loaded just now/)).toBeTruthy();
   });
 });
 
@@ -316,7 +319,7 @@ describe('YearbookScreen — renders only the server projection', () => {
     await render(<YearbookScreen />);
     expect(await screen.findByText('Yearbooks are private')).toBeTruthy();
     expect(
-      screen.getByText('A yearbook is only ever shown to the traveller it belongs to.'),
+      screen.getByText('A yearbook is only ever shown to the traveler it belongs to.'),
     ).toBeTruthy();
   });
 
@@ -324,7 +327,7 @@ describe('YearbookScreen — renders only the server projection', () => {
     mockGetYearbook.mockResolvedValue({ ok: false, message: 'API 500' });
     await render(<YearbookScreen />);
     expect(await screen.findByText("Couldn't load your yearbook")).toBeTruthy();
-    expect(screen.getByText('API 500')).toBeTruthy();
+    expect(screen.queryByText(/API|500/)).toBeNull();
     expect(screen.getByText('Tap to retry')).toBeTruthy();
   });
 });

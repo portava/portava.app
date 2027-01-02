@@ -23,26 +23,13 @@
  *      the returned shape for paid/purchased activity, so a paid contribution can
  *      never be presented as boosting confidence (spec §20).
  *
- * Auth + fetch follow the same freshToken() pattern as passportProjection.ts.
+ * Use the same session-bound reader as the Passport projection.
  */
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string };
+export interface VerifiedServiceReviews { asBuddy:number; asTraveler:number; averageAsBuddy:number|null; averageAsTraveler:number|null }
 
-function apiBase(): string {
-  return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-}
-
-/** Test seam — set to a non-null string to bypass Supabase auth in tests. */
-let _testAuthToken: string | null = null;
-export function _setTestAuthToken(t: string | null): void {
-  _testAuthToken = t;
-}
-
-async function authToken(): Promise<string | null> {
-  if (_testAuthToken !== null) return _testAuthToken;
-  return freshApiToken();
-}
+export type ApiResult<T> = { ok: true; data: T; serviceReviews?: VerifiedServiceReviews } | { ok: false; message: string; restricted?: boolean };
 
 // ── Shape (TABLE 21) ─────────────────────────────────────────────────────────
 
@@ -182,23 +169,28 @@ export function contributionsFromCredentials(
  */
 export async function getPassportContributions(
   userId: string,
+  expectedAudience?: string,
 ): Promise<ApiResult<ContributionProjection | null>> {
-  const token = await authToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
   try {
-    const res = await fetch(
-      `${apiBase()}/api/passport/${encodeURIComponent(userId)}/contributions`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    );
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, message: (body as any)?.message ?? `API ${res.status}` };
-    }
-    const json = await res.json().catch(() => null);
+    const res = await fetchOwnedApi(`/api/passport/${encodeURIComponent(userId)}/contributions`);
+    const restricted = { ok: false, message: 'Access changed', restricted: true } as const;
+    if (res.status === 401 || res.status === 403) return restricted;
+    if (!res.ok) return { ok: false, message: 'Contributions unavailable' };
+    const json = await res.json();
+    if (json?.restricted || (json?.userId != null && json.userId !== userId)
+        || (json != null && expectedAudience && json.viewerContext !== expectedAudience)) return restricted;
     const payload = (json as any)?.contributions ?? (json as any)?.reputation ?? json;
     if (!payload || typeof payload !== 'object') return { ok: true, data: null };
-    return { ok: true, data: normalizeContributions(payload) };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : 'Network error' };
+    const result:ApiResult<ContributionProjection|null> = { ok:true, data:normalizeContributions(payload) };
+    const reviews=json?.verifiedBuddyReviews;
+    if(reviews && Number.isSafeInteger(reviews.asBuddy) && reviews.asBuddy>=0 &&
+        Number.isSafeInteger(reviews.asTraveler) && reviews.asTraveler>=0) {
+      const average=(value:unknown)=>typeof value==='number' && value>=1 && value<=5 ? value : null;
+      result.serviceReviews={asBuddy:reviews.asBuddy,asTraveler:reviews.asTraveler,
+        averageAsBuddy:average(reviews.averageAsBuddy),averageAsTraveler:average(reviews.averageAsTraveler)};
+    }
+    return result;
+  } catch {
+    return { ok: false, message: 'Contributions unavailable' };
   }
 }

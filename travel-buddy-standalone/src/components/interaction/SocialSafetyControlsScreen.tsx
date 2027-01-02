@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { Avatar } from '../ui/Avatar.tsx';
-import { router } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, View, Text, FlatList, StyleSheet } from 'react-native';
+import { PeopleSkeleton, PersonRow, RoundAction, peopleList } from '../profile/PersonRow.tsx';
+import { returnToPreviousScreen } from '../ui/RouteBackButton.tsx';
 import { AppHeader } from '../ui/AppHeader.tsx';
+import { ErrorState } from '../ui/ErrorState.tsx';
 import { getBlockList, unblockUser, type BlockedUser } from '../../services/blocks.ts';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts'; import { primaryIdentityText, handleUnderName } from '../../lib/displayIdentity.ts';
 import { useNavBarScrollHandler } from '../../hooks/useNavBarCollapse.ts';
 import { PlainBottomFiller } from '../../hooks/useBottomInset.ts';
 
@@ -14,16 +15,17 @@ export function SocialSafetyControlsScreen() {
   const navBarScrollHandler = useNavBarScrollHandler();
   const [blocked, setBlocked] = useState<BlockedUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unread, setUnread] = useState(false);
   const [unblocking, setUnblocking] = useState<string | null>(null);
 
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      const res = await getBlockList();
-      setLoading(false);
-      if (res.ok && res.data) setBlocked(res.data);
-    })();
+  const load = useCallback(async () => {
+    setLoading(true);
+    const res = await getBlockList();
+    setLoading(false);
+    setUnread(!res.ok);
+    if (res.ok && res.data) setBlocked(res.data);
   }, []);
+  useEffect(() => { void load(); }, [load]);
 
   async function handleUnblock(userId: string) {
     setUnblocking(userId);
@@ -32,63 +34,45 @@ export function SocialSafetyControlsScreen() {
     if (res.ok) {
       removeBlock(userId);
       setBlocked((prev) => prev.filter((u) => u.id !== userId));
+    } else {
+      Alert.alert('Could not unblock', 'Try again in a moment.');
     }
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Safety & Privacy" onBack={router.back} />
-      <View style={s.section}>
-        <Text style={s.sectionTitle}>Blocked accounts</Text>
-        {loading ? (
-          <ActivityIndicator color={color.signal} style={{ marginTop: space.lg }} />
-        ) : blocked.length === 0 ? (
-          <Text style={s.empty}>No blocked accounts</Text>
-        ) : (
-          <FlatList
-            data={blocked}
-            keyExtractor={(item) => item.id}
-            onScroll={navBarScrollHandler}
-            scrollEventThrottle={16}
-            ListFooterComponent={<PlainBottomFiller />}
-            renderItem={({ item }) => (
-              <View style={s.row}>
-                <Avatar uri={item.avatarUrl} name={item.name ?? item.handle} size={40} />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.name} numberOfLines={1}>{item.name ?? item.handle ?? 'Unknown'}</Text>
-                  {item.handle ? <Text style={s.handle}>@{item.handle}</Text> : null}
-                </View>
-                <Pressable
-                  style={[s.unblockBtn, unblocking === item.id && { opacity: 0.5 }]}
-                  onPress={() => handleUnblock(item.id)}
-                  disabled={unblocking === item.id}
-                >
-                  <Text style={s.unblockText}>{unblocking === item.id ? '…' : 'Unblock'}</Text>
-                </Pressable>
-              </View>
-            )}
-          />
-        )}
-      </View>
+    <View style={{ flex: 1, backgroundColor: brand.paper }}>
+      <AppHeader variant="detail" title="Safety & Privacy" onBack={() => returnToPreviousScreen('/settings')} />
+      <Text accessibilityRole="header" style={s.sectionTitle}>Blocked accounts</Text>
+      {loading ? (
+        <PeopleSkeleton label="Loading blocked accounts" rows={3} action />
+      ) : unread ? (
+        <ErrorState message="Your blocked accounts could not be loaded." onRetry={() => { void load(); }} />
+      ) : blocked.length === 0 ? (
+        <Text style={s.empty}>No blocked accounts</Text>
+      ) : (
+        <FlatList
+          data={blocked}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={peopleList.content}
+          onScroll={navBarScrollHandler}
+          scrollEventThrottle={16}
+          ListFooterComponent={<PlainBottomFiller />}
+          renderItem={({ item }) => (
+            <PersonRow
+              avatarUrl={item.avatarUrl}
+              initialsOf={primaryIdentityText(item, '')}
+              name={primaryIdentityText(item, 'Unknown')}
+              handle={handleUnderName(item)}
+              action={<RoundAction label="Unblock" busy={unblocking === item.id} onPress={() => { void handleUnblock(item.id); }} />}
+            />
+          )}
+        />
+      )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  section: { padding: space.lg, gap: space.md },
-  sectionTitle: { ...t.heading, fontSize: 16, color: color.ink },
-  empty: { fontSize: 14, color: color.mute, textAlign: 'center', marginTop: space.xl },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  name: { ...t.bodyStrong, fontSize: 14, color: color.ink },
-  handle: { fontSize: 12, color: color.mute, fontFamily: 'Courier' },
-  unblockBtn: {
-    paddingHorizontal: space.md, paddingVertical: space.sm,
-    backgroundColor: color.haze, borderRadius: radius.pill,
-  },
-  unblockText: { ...t.bodyStrong, fontSize: 13, color: color.ink },
+  sectionTitle: { ...voice.section, color: brand.ink, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 },
+  empty: { fontSize: 17, lineHeight: 25, letterSpacing: -0.25, color: brand.secondary, paddingHorizontal: 20, paddingTop: 8 },
 });

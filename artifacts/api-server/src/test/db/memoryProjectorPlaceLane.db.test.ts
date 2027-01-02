@@ -30,7 +30,7 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { HAVE_DB, exec, rows, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, rows, seedUser, deleteUser } from "./localDb.js";
 
 // The viewer and the followee come from the harness's own seedUser, which knows
 // the shape of this database's auth.users shim — it has no instance_id, and
@@ -195,6 +195,7 @@ describe("M42 — the memory projector's PLACE lane, against a real database", {
       `SELECT enabled FROM public.feature_flags WHERE flag = 'memory_projection'`,
     );
     const wasEnabled = before.length > 0 ? before[0].enabled : null;
+    keepFlags("memory_projection"); // should the last line fail
     try {
       exec(`
         INSERT INTO public.feature_flags (flag, enabled) VALUES ('memory_projection', false)

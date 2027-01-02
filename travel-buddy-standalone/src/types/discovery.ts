@@ -6,6 +6,7 @@
  */
 
 export interface DiscoveryEventPost {
+  recommendationId?: string;
   id: string;
   authorId: string;
   content: string;
@@ -21,4 +22,6 @@ export interface DiscoveryEventPost {
   linkedEventTitle: string | null;
   venueLabel: string | null;
   sourceKind: 'event_link' | 'venue_category';
+  /** The topics its card offers to mute. */
+  feedback?: import('./hideableCard.ts').CardFeedback;
 }

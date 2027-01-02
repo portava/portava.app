@@ -69,3 +69,30 @@ test('camera-denied dialog cancel aborts the call attempt', async () => {
   cancelBtn.onPress();
   await expect(promise).resolves.toBeNull();
 });
+
+test('a retired call cannot continue from the microphone prompt to the camera', async () => {
+  let current = true;
+  mockCam.mockResolvedValue({ granted: true });
+  mockMic.mockImplementationOnce(async () => { current = false; return { granted: true }; });
+  await expect(ensureCallMediaPermissions('video', () => current)).resolves.toBeNull();
+  expect(mockCam).not.toHaveBeenCalled();
+});
+
+test('a delayed camera grant cannot authorize a different conversation', async () => {
+  let current = true;
+  mockMic.mockResolvedValueOnce({ granted: true });
+  mockCam.mockImplementationOnce(async () => { current = false; return { granted: true }; });
+  await expect(ensureCallMediaPermissions('video', () => current)).resolves.toBeNull();
+});
+
+test('the voice fallback expires if its original conversation has been left', async () => {
+  let current = true;
+  mockMic.mockResolvedValueOnce({ granted: true });
+  mockCam.mockResolvedValueOnce({ granted: false });
+  const result = ensureCallMediaPermissions('video', () => current);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const alert = (Alert.alert as jest.Mock).mock.calls.find(call => call[0] === 'Camera unavailable');
+  current = false;
+  alert[2].find((b: { text: string }) => b.text === 'Call without video').onPress();
+  await expect(result).resolves.toBeNull();
+});

@@ -83,7 +83,7 @@ import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
-import { getServiceClient } from "../../../lib/supabase.js";
+import { getServiceClient } from "../../../lib/supabase.js"; import { resolveLayoverOverlap } from "./layoverOverlap.js";
 
 export const TRIP_KERNEL_FLAG = "trip_kernel_enabled";
 
@@ -268,6 +268,7 @@ export type TripTripCommandType =
  * the JOINER holding a claimed slot on an invite link of this trip.
  */
 export type TripParticipantCommandType =
+  | "ORGANIZER_HANDOVER" | "LEAVE_TRIP"
   | "INVITE_PARTICIPANT"
   | "ADD_PARTICIPANT"
   | "SET_PARTICIPANT_ROLE"
@@ -301,7 +302,7 @@ export function tripCommandFamily(type: TripCommandType): TripCommandFamily {
   switch (type) {
     case "CREATE_TRIP": case "UPDATE_TRIP": case "CANCEL_TRIP": case "COMPLETE_TRIP": case "ARCHIVE_TRIP":
       return "trip";
-    case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
+    case "ORGANIZER_HANDOVER": case "LEAVE_TRIP": case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
     case "REMOVE_PARTICIPANT": case "ACCEPT_INVITE": case "DECLINE_INVITE": case "JOIN_VIA_LINK":
       return "participant";
     case "ADMIN_HIDE_TRIP": case "ADMIN_RESTORE_PARTICIPANT":
@@ -366,6 +367,7 @@ export type TripKernelReason =
   | "TRIP_AUTH_NOT_LINK_HOLDER"
   | "TRIP_AUTH_NOT_ADMIN"
   | "TRIP_AUTH_ROLE_NOT_PERMITTED"
+  | "TRIP_INVITATION_CHANGED" | "TRIP_EVENT_LIST_STALE" // the latter: event_menu_kernel_add refused the served list, not the member
   | "TRIP_AUTH_IDEMPOTENCY_KEY_FOREIGN"
   | "TRIP_VERSION_CONFLICT"
   // §5.1 stage family (2764).
@@ -427,7 +429,7 @@ export type TripKernelReason =
   | "TRIP_LIFECYCLE_INVALID_TRANSITION"
   | "TRIP_PARTICIPANT_ALREADY_EXISTS"
   | "TRIP_PARTICIPANT_NOT_FOUND"
-  | "TRIP_PARTICIPANT_IS_OWNER"
+  | "TRIP_PARTICIPANT_IS_OWNER" | "TRIP_PARTICIPANT_CHANGED" | "TRIP_LIFECYCLE_ENDED"
   | "TRIP_PARTICIPANT_CAPACITY_REACHED"
   // 3974 ADMIN_RESTORE_PARTICIPANT (census-trips §83): the restore re-checked against the kernel's own ledger.
   | "TRIP_RESTORE_REMOVAL_NOT_RECORDED" | "TRIP_RESTORE_NOT_LATEST_REMOVAL" | "TRIP_RESTORE_ACCESS_MISMATCH" | "TRIP_RESTORE_TRIP_STATUS_UNKNOWN"
@@ -473,7 +475,7 @@ export type TripKernelResult =
   | {
       ok: false;
       reason: TripKernelReason;
-      detail?: string;
+      detail?: string; /** With TRIP_KERNEL_UNAVAILABLE: the code of the SQL error, when the database sent one. */ code?: string;
       currentVersion?: number;
       expectedVersion?: number;
       from?: string;
@@ -500,7 +502,7 @@ export const TRIP_EVENT_TYPES = [
   // participant family (v2). JOIN_VIA_LINK (2500) emits the spec-named
   // trip.participant_joined with payload.via = 'invite_link' — no new type.
   "trip.participant_invited", "trip.participant_added", "trip.participant_role_set",
-  "trip.participant_removed", "trip.participant_joined", "trip.participant_declined",
+  "trip.participant_removed", "trip.participant_left", "trip.participant_joined", "trip.participant_declined",
   // stage family (2764). A stage order that can collide is not an order, so the
   // sequence is unique per trip and a clash is its own typed rejection rather
   // than a 23505 reaching the client as a 500.
@@ -629,7 +631,7 @@ export function planCommandTypeForPatch(patch: {
   endsAt?: string | null;
 }): TripCommandType {
   if (patch.status !== undefined) {
-    if (patch.status === "confirmed") return "CONFIRM_PLAN";
+    if (patch.status === "confirmed") return patch.startsAt !== undefined || patch.endsAt !== undefined ? "UPDATE_PLAN" : "CONFIRM_PLAN"; // with a time: only UPDATE_PLAN compares it with the other confirmed plans and the commitments, and it sets the status too
     if (patch.status === "cancelled") return "CANCEL_PLAN";
     if (patch.status === "done") return "COMPLETE_ACTIVITY";
     return "UPDATE_PLAN"; // -> tentative: §3.3 has no command for un-confirming
@@ -706,7 +708,7 @@ function invertedPlanInterval(cmd: TripCommand): { starts: string; ends: string 
   return b < a ? { starts, ends } : null;
 }
 
-export async function executeTripCommand(sc: any, cmd: TripCommand): Promise<TripKernelResult> {
+export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {response:string;device:string;actionAt:string}): Promise<TripKernelResult> {
   // §4.4, the plan-item half. The kernel FUNCTION already refuses an inverted
   // range on the TRIP (start_date > end_date, on create and on update, using the
   // merged value). A plan item's interval was never checked anywhere, so
@@ -766,16 +768,24 @@ export async function executeTripCommand(sc: any, cmd: TripCommand): Promise<Tri
   let data: any;
   let error: any;
   try {
-    ({ data, error } = await sc.rpc("trip_kernel_execute", { p_command }));
+    if (evidence) {
+      ({data,error}=await sc.rpc('event_menu_kernel_add',{p_command,b:evidence.response,d:evidence.device,action_at:evidence.actionAt}));
+    } else if (["ACCEPT_INVITE","DECLINE_INVITE","REMOVE_PARTICIPANT"].includes(cmd.type)
+        && (cmd.payload.invitation as {revision?:string} | undefined)?.revision) {
+      ({data,error}=await sc.rpc("trip_invitation_response_once",{p_command,p_kernel:true}));
+    } else {
+      ({ data, error } = await sc.rpc("trip_kernel_execute", { p_command }));
+    }
   } catch (e) {
     error = e;
   }
+  ({ data, error } = await resolveLayoverOverlap(sc, p_command, { data, error }, (again) => evidence ? sc.rpc('event_menu_kernel_add',{p_command:again,b:evidence.response,d:evidence.device,action_at:evidence.actionAt}) : sc.rpc("trip_kernel_execute", { p_command: again }))); if (evidence && error?.code==='42501') return {ok:false,reason:'TRIP_EVENT_LIST_STALE',detail:'Event list is unavailable',contractVersion:null}; if (isTripFull(error)) { countRejection('TRIP_PARTICIPANT_CAPACITY_REACHED'); return {ok:false,reason:'TRIP_PARTICIPANT_CAPACITY_REACHED',contractVersion:null}; }
   if (error || !data || typeof data !== "object") {
     countRejection("TRIP_KERNEL_UNAVAILABLE");
     return {
       ok: false,
       reason: "TRIP_KERNEL_UNAVAILABLE",
-      detail: error?.message ?? "trip_kernel_execute returned no result",
+      detail: error?.message ?? "trip_kernel_execute returned no result", ...(error?.code ? { code: String(error.code) } : {}),
       contractVersion: null,
     };
   }
@@ -789,7 +799,7 @@ export async function executeTripCommand(sc: any, cmd: TripCommand): Promise<Tri
       version: Number(data.version),
       eventId: String(data.event_id),
       sequence: data.sequence == null ? null : Number(data.sequence),
-      result: data.result,
+      result: withoutNote(data.result),
       contractVersion,
     };
   }
@@ -837,6 +847,9 @@ export function sendKernelRejection(
         to: r.to,
       });
       return;
+    case "TRIP_INVITATION_CHANGED":
+      res.status(409).json({error:"invitation_changed",message:"The invitation changed. Refresh the guest list."});
+      return;
     case "TRIP_LIFECYCLE_INVALID_TRANSITION":
       res.status(409).json({
         error: "invalid_state_transition",
@@ -863,9 +876,9 @@ export function sendKernelRejection(
       return;
     case "TRIP_PARTICIPANT_CAPACITY_REACHED":
       res.status(409).json({ error: "conflict", message: "This trip is full", reason: r.reason });
-      return;
-    case "TRIP_RESTORE_REMOVAL_NOT_RECORDED": case "TRIP_RESTORE_NOT_LATEST_REMOVAL":
-    case "TRIP_RESTORE_ACCESS_MISMATCH": case "TRIP_RESTORE_TRIP_STATUS_UNKNOWN":
+      return; case "TRIP_LIFECYCLE_ENDED": res.status(410).json({ error: "gone", message: "This trip has ended", reason: r.reason }); return; case "TRIP_PARTICIPANT_CHANGED": res.status(409).json({ error: "membership_changed", message: "Refresh the guest list.", reason: r.reason }); return; /* 4473: under the lock of the trip */ case "TRIP_TEMPORAL_CONFLICT": res.status(409).json({ error: "conflict", message: "Something in this trip is already fixed at that time. Choose another time.", reason: r.reason }); return; // 2779, 2795: a confirmed plan or a commitment; whose it is is not said
+    case "TRIP_RESTORE_REMOVAL_NOT_RECORDED": case "TRIP_RESTORE_NOT_LATEST_REMOVAL": case "TRIP_RESTORE_ACCESS_MISMATCH":
+    case "TRIP_RESTORE_TRIP_STATUS_UNKNOWN":
       res.status(409).json({ error: "conflict", message: r.detail ?? "This restoration does not match the trip's record", reason: r.reason });
       return;
     case "TRIP_AUTH_NOT_CREW":
@@ -896,7 +909,7 @@ export function sendKernelRejection(
     case "TRIP_KERNEL_UNAVAILABLE":
     default:
       log?.error({ reason: r.reason, detail: r.detail }, "trip kernel unavailable");
-      res.status(500).json({ error: "db_error", message: "Trip kernel unavailable", reason: "TRIP_KERNEL_UNAVAILABLE" });
+      res.status(500).json({ error: "db_error", message: "This could not be saved. Please try again.", reason: "TRIP_KERNEL_UNAVAILABLE" });
       return;
   }
 }
@@ -940,3 +953,28 @@ export function tripCorrelationId(label: string): TripCorrelationId {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}` as TripCorrelationId;
 }
 import { createHash } from "node:crypto"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+
+/** 0115's member limit. Only an insert is answered inside the kernel; for an acceptance the trigger's refusal arrives as this error. */
+export function isTripFull(error: { code?: string; message?: string } | null | undefined): boolean {
+  return error?.code === "P0001" && error.message === "trip_full";
+}
+
+/** How many commands with these idempotency keys the kernel has carried out for the trip. Null when that could not be read. */
+export async function acceptedCommands(sc: any, tripId: string, keys: string[]): Promise<number | null> {
+  if (keys.length === 0) return 0;
+  const { data, error } = await sc.from("trip_command_receipts").select("idempotency_key").eq("trip_id", tripId).in("idempotency_key", keys);
+  return error ? null : (data ?? []).length;
+}
+
+/** 4473's refusal of a place that is written without the kernel, in the kernel's own words. Null: it is another error. */
+export function refusedPlace(error: { code?: string; message?: string } | null | undefined): Extract<TripKernelResult, { ok: false }> | null {
+  const reason = error?.code !== "P0001" ? null : error.message === "trip_ended" ? "TRIP_LIFECYCLE_ENDED" : error.message === "trip_place_refused" ? "TRIP_AUTH_NOT_INVITED" : null;
+  return reason ? { ok: false, reason, contractVersion: null } : null;
+}
+
+/** The receipt of a request whose people are settled carries a note of that (4474). It is not a part of the plan. */
+function withoutNote(result: any): any {
+  if (result?.settled !== true) return result;
+  const { settled: _settled, ...made } = result;
+  return made;
+}

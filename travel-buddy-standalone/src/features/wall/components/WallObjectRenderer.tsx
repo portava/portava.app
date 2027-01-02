@@ -10,7 +10,9 @@
 
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { CalendarClock, Handshake, Plane, type LucideIcon } from 'lucide-react-native';
+import { color, space, icon } from '../../../theme/tokens.ts'; import { brand } from '../../../theme/brand.ts';
+import { TicketTear } from '../../../components/ui/Ticket.tsx';
 import { SocialPostWallItem } from './objects/SocialPostWallItem.tsx';
 import { VideoWallItem } from './objects/VideoWallItem.tsx';
 import { PostcardWallItem } from './objects/PostcardWallItem.tsx';
@@ -20,6 +22,7 @@ import {
   ActorByline,
   ContextualActionChips,
   PlaceLine,
+  WallPostText,
 } from './objects/wallItemShared.tsx';
 import { ContextThreadView } from './ContextThreadView.tsx';
 import type {
@@ -35,6 +38,13 @@ const OPPORTUNITY_LABEL: Record<ContextualOpportunityProjection['opportunityKind
   trip_signal: 'Trip signal',
 };
 
+const OPPORTUNITY_ICON: Record<ContextualOpportunityProjection['opportunityKind'], LucideIcon> = {
+  buddy_dispatch: Handshake,
+  buddy_around: Handshake,
+  event: CalendarClock,
+  trip_signal: Plane,
+};
+
 /** Light social text/update — kept deliberately airy for feed rhythm (§7). */
 function SocialUpdateWallItem({ projection }: { projection: SocialUpdateProjection }) {
   return (
@@ -44,11 +54,7 @@ function SocialUpdateWallItem({ projection }: { projection: SocialUpdateProjecti
         publishedAt={projection.publishedAt}
         experienceAt={projection.experienceAt}
       />
-      {projection.text ? (
-        <Text style={s.updateText} numberOfLines={5}>
-          {projection.text}
-        </Text>
-      ) : null}
+      <WallPostText projection={projection} lines={5} style={s.updateText} />
       <PlaceLine projection={projection} />
       <ContextualActionChips projection={projection} />
       {projection.contextThread ? (
@@ -64,9 +70,15 @@ function ContextualOpportunityWallItem({
 }: {
   projection: ContextualOpportunityProjection;
 }) {
+  const Icon = OPPORTUNITY_ICON[projection.opportunityKind] ?? CalendarClock;
   return (
     <View style={s.opportunity} testID={`wall-item-${projection.objectType}`}>
-      <Text style={s.opportunityTag}>{OPPORTUNITY_LABEL[projection.opportunityKind]}</Text>
+      <View style={s.opportunityHead}>
+        <Icon size={icon.s22} strokeWidth={2.2} color={color.deep} />
+        <Text style={s.opportunityTag}>{OPPORTUNITY_LABEL[projection.opportunityKind]}</Text>
+      </View>
+      <TicketTear ground={color.paper} line="#B9BBC2" />
+      <View style={s.opportunityBody}>
       <ActorByline
         actor={projection.actor}
         publishedAt={projection.publishedAt}
@@ -81,8 +93,9 @@ function ContextualOpportunityWallItem({
       <PlaceLine projection={projection} />
       <ContextualActionChips projection={projection} />
       {projection.contextThread ? (
-        <ContextThreadView thread={projection.contextThread} projection={projection} />
+        <ContextThreadView thread={projection.contextThread} projection={projection} onSoft />
       ) : null}
+      </View>
     </View>
   );
 }
@@ -110,21 +123,12 @@ export function WallObjectRenderer({ projection }: { projection: WallProjection 
 }
 
 const s = StyleSheet.create({
-  update: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    padding: space.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  updateText: { ...t.body, color: color.ink, marginTop: space.sm },
-  opportunity: {
-    backgroundColor: color.paper,
-    borderRadius: radius.lg,
-    padding: space.lg,
-    borderWidth: 1,
-    borderColor: color.deep,
-  },
-  opportunityTag: { ...t.stamp, color: color.deep, marginBottom: space.sm },
-  opportunityText: { ...t.body, color: color.ink, marginTop: space.sm },
+  update: { backgroundColor: color.paperRaised },
+  updateText: { fontSize: 22, lineHeight: 29, fontWeight: '700', letterSpacing: -0.55, color: color.ink, marginTop: space.md },
+  // A ticket: something to go to, told by a person.
+  opportunity: { backgroundColor: brand.soft, borderRadius: space.xl, overflow: 'hidden' },
+  opportunityHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 56, paddingLeft: space.lg, paddingRight: 64, paddingTop: space.md },
+  opportunityTag: { fontSize: 21, lineHeight: 26, fontWeight: '800', letterSpacing: -0.6, color: color.deep, flexShrink: 1 },
+  opportunityBody: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.lg },
+  opportunityText: { fontSize: 20, lineHeight: 27, fontWeight: '600', letterSpacing: -0.4, color: color.ink, marginTop: space.md },
 });

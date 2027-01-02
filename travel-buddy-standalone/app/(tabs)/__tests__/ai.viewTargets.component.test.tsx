@@ -49,6 +49,7 @@ jest.mock('../../../src/components/ui/KeyboardSafeView', () => {
   const { View } = jest.requireActual('react-native');
   return { KeyboardSafeScrollView: View };
 });
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 // NOTE: intentionally exhaustive — the nav-bar collapse needs the tab bar's animated context.
 jest.mock('../../../src/hooks/useNavBarCollapse', () => ({ useNavBarScrollHandler: () => () => undefined, NavBarFiller: () => null }));
 const mockOpenPlace = jest.fn();

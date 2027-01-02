@@ -253,3 +253,7 @@ describe("census-media §44.18 — 3364: no client role writes pulse_geo_tags", 
     assert.deepEqual(snaps(exec(SNAPSHOT))[0], before);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("pulse_geo_tags", "passport_postcards", "post_media", "posts");

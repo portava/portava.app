@@ -1,5 +1,5 @@
 # Portava Trips v4 — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 335 built and correct, 114 built but wrong, 2 not built, 0 cannot be verified, of 451; see the last section.**
 | Field | Value |
 | --- | --- |
 | **Spec** | `docs/specs/Portava_Trips_Development_Architecture_Spec_v4.txt` |
@@ -571,7 +571,7 @@ Two rules decide more verdicts here than anywhere else:
 That script declares its own writer attribution INCOMPLETE (*"A dynamic `.from(expr)`
 anywhere makes attribution incomplete"*). Every "nothing writes X" here was settled by
 opening call sites — `trip_activity_log`'s only writer is the `logActivity` helper at
-`routes/trips-expansion.ts:55-66` and I enumerated its eleven call sites (`:440,468,524,546,595,665,745,824,1386,1534,1637`)
+`routes/trips-expansion.ts:55-66` and I enumerated its eleven call sites (`:440,468,524,545,595,665,745,824,1389,1537,1640`)
 rather than trusting a grep.
 
 ---
@@ -593,7 +593,7 @@ itself in its own file headers or migration titles:
 | **Compass** | `compass/CompassTools.ts:37#add_to_trip` — *"`add_to_trip` proposes only. The server holds the proposal; nothing is [written]"* | three trip tools, the propose-only boundary |
 
 None of these cites this spec, and none of them uses its vocabulary. The closest thing to
-a §4 command in the tree is `CompassTools.ts:186-198`'s `add_to_trip`, which is a
+a §4 command in the tree is `CompassTools.ts:187-199`'s `add_to_trip`, which is a
 proposal-only tool built for the Compass programme and predates this document.
 
 > **ATTRIBUTION METHOD NOTE, 2026-09-14 — this table's rows are of two strengths, and §36.4
@@ -621,16 +621,16 @@ ids named in that row; each id remains individually addressable.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| TR1 | Primary invariant: all consequential state changes pass through the Trip Kernel; no Map/Compass/Telegraph/Discovery/Buddy/UI component may independently invent canonical trip state | **N** | There is no kernel. `routes/trips.ts:1509-1553` writes `trip_plan_items.status` directly from a PATCH body; `routes/trips-expansion.ts:523` writes `trips.status` directly; `routes/tripReservations.ts:189,263` writes reservations directly. Twelve route files mutate canonical trip tables with no common command path. The one component that *does* respect the invariant does so by accident of its own programme (`compass/CompassTools.ts:37#add_to_trip`). |
-| TR2 | Trips owns canonical journey state (identity, stages, legs, commitments, plans, participants, permissions, active phase) | **W** | Identity, participants and permissions: yes (`migrations/0001_spine.sql:72,100`; `lib/http.ts:554#canEditPlan` `canEditPlan`). Stages, legs, commitments and active phase: **no table and no type** (§5.1, §3.2). Plans exist as `trip_plan_items` (`0010_trip_plan.sql:5-30`), a flat day-keyed list, not the §2.1 `Plan`. |
+| TR1 | Primary invariant: all consequential state changes pass through the Trip Kernel; no Map/Compass/Telegraph/Discovery/Buddy/UI component may independently invent canonical trip state | **N** | There is no kernel. `routes/trips.ts:1506-1550` writes `trip_plan_items.status` directly from a PATCH body; `routes/trips-expansion.ts:523` writes `trips.status` directly; `routes/tripReservations.ts:189,263` writes reservations directly. Twelve route files mutate canonical trip tables with no common command path. The one component that *does* respect the invariant does so by accident of its own programme (`compass/CompassTools.ts:37#add_to_trip`). |
+| TR2 | Trips owns canonical journey state (identity, stages, legs, commitments, plans, participants, permissions, active phase) | **W** | Identity, participants and permissions: yes (`migrations/0001_spine.sql:72,100`; `lib/http.ts:599#canEditPlan` `canEditPlan`). Stages, legs, commitments and active phase: **no table and no type** (§5.1, §3.2). Plans exist as `trip_plan_items` (`0010_trip_plan.sql:5-30`), a flat day-keyed list, not the §2.1 `Plan`. |
 | TR3 | Trips owns coordination (group availability, attendance, subgroups, meeting points, proposals, votes, readiness) | **W** | Availability: `trip_availability` (in production) + `components/TripAvailabilitySection.tsx`. Readiness: `domain/trips/services/tripReadiness.ts`. Attendance, subgroups, meeting points, proposals and votes: **absent** — `grep -rli "attendance\|subgroup\|trip_proposal" ` over the trip paths returns nothing. Two of seven. |
-| TR4 | Trips owns execution (Now/Next, free windows, route chains, plan start/complete, transport, disruption recovery) | **W** | "Today / Next Up" exists as a **client-side** derivation over the fetched plan list (`src/components/TripPage.tsx:155-171`), and plan completion exists as a status value (`0010_trip_plan.sql:12-13` `'done'`). Free windows, route chains, transport state and disruption recovery: absent. |
-| TR5 | Trips owns context distribution (stable typed projections for Compass, Map, Telegraph, Discovery, Safety, Passport, Memory) | **W** | Exactly one typed projection exists and it points the wrong way: `services/passport/PassportConsumerProjections.ts:31` gives **Trips** a stripped Passport view, not Passport a Trip projection. Compass reads raw tables (`CompassTools.ts:433-480` selects from `trip_members`, `trips`, `trip_plan_items` directly). There is no `TripContext` type anywhere. |
+| TR4 | Trips owns execution (Now/Next, free windows, route chains, plan start/complete, transport, disruption recovery) | **W** | "Today / Next Up" exists as a **client-side** derivation over the fetched plan list (`src/components/TripPage.tsx:156-172`), and plan completion exists as a status value (`0010_trip_plan.sql:12-13` `'done'`). Free windows, route chains, transport state and disruption recovery: absent. |
+| TR5 | Trips owns context distribution (stable typed projections for Compass, Map, Telegraph, Discovery, Safety, Passport, Memory) | **W** | Exactly one typed projection exists and it points the wrong way: `services/passport/PassportConsumerProjections.ts:31` gives **Trips** a stripped Passport view, not Passport a Trip projection. Compass reads raw tables (`CompassTools.ts:434-481` selects from `trip_members`, `trips`, `trip_plan_items` directly). There is no `TripContext` type anywhere. |
 | TR6 | Trips owns history (immutable domain events, decisions, snapshots, replay references, durable outcomes) | **N** | No events (§4.2), no decision ledger (§21.2), no snapshots (§22.1), no replay (§22.2), no outcomes (§20.1). `trip_activity_log` (`0079_trip_sub_tables.sql:240-247`) is a best-effort audit line, not domain history — see TR58. |
 | TR7 | Trips does not become a booking engine | **C** | `0172_trip_reservations.sql:1-6` stores references and operational facts only; no payment column, no provider API, no inventory. The nearest booking system is Rent-a-Buddy and it is a separate domain. |
 | TR8 | Trips does not become a payment ledger | **C** | `trip_budget` (`0079`) holds planned amounts; `0183_budget_fx_conversion.sql` converts currency for display. No ledger, no transaction table, no settlement. |
-| TR9 | Trips does not become a generic messaging system | **C** | `app/trip/chat.tsx` routes into the existing Telegraph/messaging domain (`src/services/messaging.ts` `openTripChat`, used at `TripPage.tsx:214#openTripChat`); Trips stores no messages. |
-| TR10 | Trips does not become a global location tracker | **C** | `domain/trips/services/tripCrewLocation.ts:1-16` — exact coordinates are released only under an *active live-share grant* and are withheld anyway when hotel blur is on (`:320#resolveExactCoords` `resolveExactCoords`); ghost mode is absolute (`:217-218#TRIP_PRESENCE_GHOST`); the whole surface is behind `trip_crew_map_enabled`, seeded false (`0041_trip_crew_location.sql:63`). |
+| TR9 | Trips does not become a generic messaging system | **C** | `app/trip/chat.tsx` routes into the existing Telegraph/messaging domain (`src/services/messaging.ts` `openTripChat`, used at `travel-buddy-standalone/src/components/TripPage.tsx:105#openTripChat`); Trips stores no messages. |
+| TR10 | Trips does not become a global location tracker | **C** | `domain/trips/services/tripCrewLocation.ts:1-16` — all three live-share choices withhold exact coordinates even with hotel blur off (`:309#resolveExactCoords` `resolveExactCoords`); ghost mode is absolute (`:214-215#TRIP_PRESENCE_GHOST`); the whole surface is behind `trip_crew_map_enabled`, seeded false (`0041_trip_crew_location.sql:63`). |
 | TR11 | Specialist domains retain ownership of regulated or sensitive state | **C** | Safety lives in `services/safeReturn/` with its own tables (`0167_safety_ddl_reconcile.sql:21`), documents in `trip_documents`, identity in `services/identityVerification/`, payments outside Trips entirely. Trips references, it does not absorb. |
 
 ### §2.1 Canonical domain objects
@@ -650,8 +650,8 @@ ids named in that row; each id remains individually addressable.
 | TR22 | `TripRisk` | **N** | No risk table or type. |
 | TR23 | `TripPresence` | **W** | Presence exists but not as a Trip object: `trip_crew_location_sessions` + `trip_crew_location_preferences` + `user_location_state`, assembled at `domain/trips/services/tripCrewLocation.ts:104` into a `CrewMemberCard`. There is no per-participant presence row carrying `presence_state`, `confidence` and `expires_at` on the Trip (see TR159–TR165). |
 | TR24 | `TripCrew` / `Subgroup` | **N** | No subgroup concept. `services/tripCrew/` exists and operates on the whole crew. |
-| TR25 | `SavedIdea` | **C** | `trip_saved_places` (`0079_trip_sub_tables.sql`), served at `routes/trips-expansion.ts:2095,2120,2173`, with a client hook (`src/hooks/useTripSavedPlaces.ts`) and a `SavedIdea` type in `src/types/models.ts`. |
-| TR26 | `TripProposal` | **N** | No proposal table or governance type. `CompassTools.ts:186-198` returns a *pending proposal object to the UI* — an in-memory handoff, not a stored `TripProposal` with `decisionRule`, `affectedObjects` and `expiresAt`. |
+| TR25 | `SavedIdea` | **C** | `trip_saved_places` (`0079_trip_sub_tables.sql`), served at `routes/trips-expansion.ts:2101,2126,2179`, with a client hook (`src/hooks/useTripSavedPlaces.ts`) and a `SavedIdea` type in `src/types/models.ts`. |
+| TR26 | `TripProposal` | **N** | No proposal table or governance type. `CompassTools.ts:187-199` returns a *pending proposal object to the UI* — an in-memory handoff, not a stored `TripProposal` with `decisionRule`, `affectedObjects` and `expiresAt`. |
 | TR27 | `TripSnapshot` | **N** | No snapshot table or type (§22.1). |
 | TR28 | `TripOutcome` | **N** | No outcome table or type. `POST /trips/:tripId/complete` (`routes/trips-expansion.ts:501-525`) flips a status and writes a log line; nothing records what happened. |
 
@@ -660,7 +660,7 @@ ids named in that row; each id remains individually addressable.
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | TR29 | The Trip aggregate owns ordering and invariants that require a coherent version | **N** | No version exists (TR12), so no invariant can be expressed against one. Ordering is per-table `sort_order`/`order_index` columns with no aggregate guarantee. |
-| TR30 | Large read models are projections, not transactionally embedded payloads | **C** | Vacuously but genuinely: every read endpoint assembles from source tables at request time (`routes/trips-expansion.ts:2582` `GET /trips/:tripId`), and no trip row carries a denormalised payload blob. The requirement's forbidden shape is absent and the correct shape is what ships. |
+| TR30 | Large read models are projections, not transactionally embedded payloads | **C** | Vacuously but genuinely: every read endpoint assembles from source tables at request time (`routes/trips-expansion.ts:2588` `GET /trips/:tripId`), and no trip row carries a denormalised payload blob. The requirement's forbidden shape is absent and the correct shape is what ships. |
 | TR31 | High-volume ephemeral signals stay in specialist stores and are referenced by stable IDs | **C** | Location samples live in `user_location_state` / `trip_crew_location_events`, chat in the messaging domain, crowd intel in `intel_*`. `trip_plan_items` references places by `source_id` (`0010:16`), never by embedding. |
 | TR32 | Never substitute one domain ID for another because names or coordinates look similar | **C** | Enforced by a standing ratchet rather than convention: `lib/placeIdBridge.ts` is the only sanctioned crossing, and `src/scripts/checkPlaceIdBridge.ts#SANCTIONED` is the ratchet that keeps it single — **added 2026-09-11 (§38), because until then there was none**: the script this row previously named, `checkSchemaReferences.ts`, verifies that a select-list column exists on the table being read and says nothing about id spaces. The crossing WAS single (measured: the only caller is the bridge), so the verdict was true and its stated reason was false. Also `scripts/checkWritePathColumns.ts` fail the build on an unsanctioned one. `0010_trip_plan.sql:16-17` types the external reference as `source_id text` with an explicit `source_type`. |
 | TR33 | All cross-domain linkage uses explicit foreign keys or reconciliation records | **W** | True for in-domain links (`trip_plan_items.trip_id`, `route_plans.trip_id` at `0058:12`). False for the place link: `trip_plan_items.source_id` is `text` (`0010:16`) with no FK and no reconciliation record, so a plan item pointing at a deleted or merged place is undetectable. |
@@ -672,11 +672,11 @@ ids named in that row; each id remains individually addressable.
 | --- | --- | --- | --- |
 | TR35 | Primary lifecycle IDEA → PLANNING → BOOKED → PRE_DEPARTURE → TRAVELING → IN_DESTINATION → RETURNING → COMPLETED → MEMORY, plus DISRUPTED / CANCELLED / ABANDONED / ARCHIVED | **W** | `migrations/0001_spine.sql:10` — `trip_status as enum ('planning','upcoming','active','completed','cancelled')`, extended in practice by `'draft'` and `'archived'` (`domain/trips/invariants/tripStatus.ts:38,40`). Seven states against thirteen: BOOKED, PRE_DEPARTURE, TRAVELING vs IN_DESTINATION vs RETURNING, MEMORY, DISRUPTED and ABANDONED have no representation, so the states that carry the spec's operational meaning are exactly the missing ones. |
 | TR36 | Lifecycle is computed from canonical facts plus explicit user actions | **C** | `domain/trips/invariants/tripStatus.ts:91-130#computeTripStatus` `computeTripStatus` derives the state from title/city presence and date boundaries **in the trip's own timezone**, honours terminal states, and `:1-10` records why it exists: two copies had diverged, one comparing UTC midnight, so *"the same trip could read 'upcoming' on one endpoint and 'active' on the other around the day boundary."* The header ends *"Never let clients override this."* |
-| TR37 | Do not store boolean soup such as isActive/isStarted/isFinished/isTraveling | **C** | `trips` has no such column (`0001_spine.sql:72-89`), and the client derives display state rather than trusting the stored one (`src/components/TripPage.tsx:58-60`, `src/domain/trips/invariants/tripStatus.ts` `deriveTripDisplayStatus`) — the prohibition is honoured on both sides. |
+| TR37 | Do not store boolean soup such as isActive/isStarted/isFinished/isTraveling | **C** | `trips` has no such column (`0001_spine.sql:72-89`), and the client derives display state rather than trusting the stored one (`src/components/TripPage.tsx:59-61`, `src/domain/trips/invariants/tripStatus.ts` `deriveTripDisplayStatus`) — the prohibition is honoured on both sides. |
 | TR38–TR45 | §3.2 active operational phase: ARRIVAL_DAY · FREE_TIME · ACTIVE_PLAN · TRANSIT · NIGHTLIFE · REST · DEPARTURE_DAY · DISRUPTED, each with its own primary UI/behaviour | **N** ×8 | There is no phase concept at all: no column, no enum, no derivation, no UI switch. `grep -rli "ARRIVAL_DAY\|FREE_TIME\|ACTIVE_PLAN\|DEPARTURE_DAY"` over the whole tree returns nothing. The nearest artifact is `routes/tripReadiness.ts:344` `GET /trips/:tripId/arrival-board`, which is an arrival *list*, not an arrival-day phase, and it is behind `trip_readiness_enabled`, seeded false (`0170_trip_readiness.sql:76`). |
 | TR46 | Plan state machine DRAFT → PROPOSED → CONFIRMED → IN_PROGRESS → COMPLETED, with AT_RISK / MOVED / CANCELLED / SKIPPED | **W** | `0010_trip_plan.sql:12-13` — `'confirmed' \| 'tentative' \| 'done' \| 'cancelled'`. Four states against nine, and the three that carry operational meaning (IN_PROGRESS, AT_RISK, MOVED) are all absent, so a plan cannot be started, cannot be flagged at risk, and cannot record that it moved. |
-| TR47 | State transitions must be commands with authorization, validation, audit and idempotency | **W** | Authorization and validation are real: `routes/trips.ts:1521-1527` runs `UpdatePlanItemSchema.safeParse` then `canEditPlan` then `canEditPlanItem` before any write. Audit and idempotency are absent — the plan-item PATCH writes no activity-log row (the eleven `logActivity` call sites are all in `trips-expansion.ts` and none covers plan items), and there is no idempotency key anywhere in the trip paths. And it is not a command: `:1539-1552` builds a column patch from the request body and issues an `update`. |
-| TR48 | UI must not directly update plan status columns | **W** | It does, one hop removed. `routes/trips.ts:1541` — `if (patch.status !== undefined) dbPatch.status = patch.status;` — the client's chosen status string is copied into the column with no transition validation: `done → tentative`, `cancelled → confirmed`, any pair is accepted. The HTTP layer is doing exactly what §3.3 forbids the UI from doing. |
+| TR47 | State transitions must be commands with authorization, validation, audit and idempotency | **W** | Authorization and validation are real: `routes/trips.ts:1518-1524` runs `UpdatePlanItemSchema.safeParse` then `canEditPlan` then `canEditPlanItem` before any write. Audit and idempotency are absent — the plan-item PATCH writes no activity-log row (the eleven `logActivity` call sites are all in `trips-expansion.ts` and none covers plan items), and there is no idempotency key anywhere in the trip paths. And it is not a command: `:1540-1553` builds a column patch from the request body and issues an `update`. |
+| TR48 | UI must not directly update plan status columns | **W** | It does, one hop removed. `routes/trips.ts:1538` — `if (patch.status !== undefined) dbPatch.status = patch.status;` — the client's chosen status string is copied into the column with no transition validation: `done → tentative`, `cancelled → confirmed`, any pair is accepted. The HTTP layer is doing exactly what §3.3 forbids the UI from doing. |
 
 ### §4 Trip Kernel: Command + Event Architecture
 
@@ -687,16 +687,16 @@ Nothing in this section exists. The evidence is one grep, run over
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| TR49 | The `TripCommand` envelope (commandId, tripId, actorUserId, expectedTripVersion, idempotencyKey, type, payload, clientObservedAt) | **C** | **Moved N→C in the §26 recensus.** The row said "No type, no table, no route." All three exist: the envelope is `domain/trips/commands/tripKernel.ts:285#TripCommand` (commandId, tripId, actorUserId, expectedTripVersion, idempotencyKey, type, payload), the receipt table is `migrations/2420_trip_kernel_foundation.sql:139#trip_command_receipts`, and the route is the `trip_kernel_execute` RPC that `domain/trips/commands/tripKernel.ts:709#executeTripCommand` calls. |
+| TR49 | The `TripCommand` envelope (commandId, tripId, actorUserId, expectedTripVersion, idempotencyKey, type, payload, clientObservedAt) | **C** | **Moved N→C in the §26 recensus.** The row said "No type, no table, no route." All three exist: the envelope is `domain/trips/commands/tripKernel.ts:286#TripCommand` (commandId, tripId, actorUserId, expectedTripVersion, idempotencyKey, type, payload), the receipt table is `migrations/2420_trip_kernel_foundation.sql:139#trip_command_receipts`, and the route is the `trip_kernel_execute` RPC that `domain/trips/commands/tripKernel.ts:711#executeTripCommand` calls. |
 | TR50 | A typed command vocabulary (ADD_PLAN, MOVE_PLAN, CONFIRM_PLAN, CANCEL_PLAN, JOIN_PLAN, LEAVE_PLAN, CREATE_SUBGROUP, SET_PRESENCE, CREATE_PROPOSAL, ACCEPT_PROPOSAL, COMPLETE_ACTIVITY) | **N** | None of the eleven exists as a command. Four have a *route* that does something adjacent (`POST /trips/:id/plan/items`, `PATCH …/items/:itemId`, `POST /trips/:id/complete`); seven have no analogue at all. |
-| TR51 | Command service validates schema | **W** | **MOVED C → W, 2026-09-11 (§38) — the first verdict this census has moved on a re-derivation.** The row read C on the sentence *"every trip write parses a zod schema first"*, which is its testable half. Counted across the three files it cites: **53 write endpoints, 8 reading `req.body` with no schema at all** — `POST /trips` (the primary create), `/invite`, `/members`, `/join-request`, `/invite-link` and the three checklist writes. 45 of 53 do validate, so the capability is built and used and this is BUILT-BUT-WRONG, not NOT-BUILT; the word *every* had never been counted. `POST /trips` is now closed by `CreateTripSchema` (`routes/trips.ts:803#CreateTripSchema`), mirroring `PatchTripSchema` field for field so it cannot reject what PATCH already accepts, and the remaining seven are held shrink-only by `check:trip-write-validation`. **What the gap costs is TYPE validation, not authorization** — `requireUser` runs first and `check:route-auth-gate` guards that independently — so a malformed payload became a 500 from the database where a 400 belongs. Returns to C when the list reaches zero. |
-| TR52 | …validates actor capability | **C** | `lib/http.ts:554#canEditPlan` `canEditPlan` and `:614#canEditPlanItem` `canEditPlanItem` are called before every plan mutation (`routes/trips.ts:1759,1852,2000#canEditPlan`), and membership is checked through the shared `domain/trips/invariants/tripMembership.ts:115#isAcceptedTripMember` `isAcceptedTripMember`. |
+| TR51 | Command service validates schema | **W** | **MOVED C → W, 2026-09-11 (§38) — the first verdict this census has moved on a re-derivation.** The row read C on the sentence *"every trip write parses a zod schema first"*, which is its testable half. Counted across the three files it cites: **53 write endpoints, 8 reading `req.body` with no schema at all** — `POST /trips` (the primary create), `/invite`, `/members`, `/join-request`, `/invite-link` and the three checklist writes. 45 of 53 do validate, so the capability is built and used and this is BUILT-BUT-WRONG, not NOT-BUILT; the word *every* had never been counted. `POST /trips` is now closed by `CreateTripSchema` (`routes/trips.ts:821#CreateTripSchema`), mirroring `PatchTripSchema` field for field so it cannot reject what PATCH already accepts, and the remaining seven are held shrink-only by `check:trip-write-validation`. **What the gap costs is TYPE validation, not authorization** — `requireUser` runs first and `check:route-auth-gate` guards that independently — so a malformed payload became a 500 from the database where a 400 belongs. Returns to C when the list reaches zero. |
+| TR52 | …validates actor capability | **C** | `lib/http.ts:599#canEditPlan` `canEditPlan` and `:659#canEditPlanItem` `canEditPlanItem` are called before every plan mutation (`routes/trips.ts:1766,1859,2007#canEditPlan`), and membership is checked through the shared `domain/trips/invariants/tripMembership.ts:121#isAcceptedTripMember` `isAcceptedTripMember`. |
 | TR53 | …validates aggregate version | **C** | **Moved N→C.** The row said "No version exists." `trips.version` is added by `2420_trip_kernel_foundation.sql:96#version` and the kernel refuses a mismatch: `2590_trip_kernel_add_plan_attachment_columns.sql:365#TRIP_VERSION_CONFLICT` returns the current and expected versions so a caller can refetch and retry (§18.3 "explicit conflict"). |
-| TR54 | …validates temporal/spatial consistency | **W** | **Moved N→W 2026-09-08, and the W is the honest half.** The row said the write "accepts any `starts_at`/`ends_at` pair, including one that overlaps a confirmed item or precedes its predecessor." ORDERING is now checked: the kernel already refused an inverted range on the TRIP (`2590:...#TRIP_TEMPORAL_RANGE_INVERTED`, on create and on update, comparing the MERGED value), and the plan-item half is now enforced by `migrations/2750_trip_plan_item_interval_ordered.sql` (a CHECK, NOT VALID, rehearsed on portava-ci — an UPDATE into an inverted range is refused) plus the typed refusal at `domain/trips/commands/tripKernel.ts:709#executeTripCommand`. **OVERLAP is still unchecked** — an item may still be written across a confirmed item's interval, because that is the §7 consistency engine (TR128, TR134) and needs a route provider this tree does not have. Ordering built, overlap not. **Also recorded here rather than lost:** the plan-item check lives at the kernel's entry point rather than inside `trip_kernel_execute`, because every kernel change replaces that 700-line function in full; it should ride along with the next migration that replaces it for its own reasons. |
+| TR54 | …validates temporal/spatial consistency | **W** | **Moved N→W 2026-09-08, and the W is the honest half.** The row said the write "accepts any `starts_at`/`ends_at` pair, including one that overlaps a confirmed item or precedes its predecessor." ORDERING is now checked: the kernel already refused an inverted range on the TRIP (`2590:...#TRIP_TEMPORAL_RANGE_INVERTED`, on create and on update, comparing the MERGED value), and the plan-item half is now enforced by `migrations/2750_trip_plan_item_interval_ordered.sql` (a CHECK, NOT VALID, rehearsed on portava-ci — an UPDATE into an inverted range is refused) plus the typed refusal at `domain/trips/commands/tripKernel.ts:711#executeTripCommand`. **OVERLAP is still unchecked** — an item may still be written across a confirmed item's interval, because that is the §7 consistency engine (TR128, TR134) and needs a route provider this tree does not have. Ordering built, overlap not. **Also recorded here rather than lost:** the plan-item check lives at the kernel's entry point rather than inside `trip_kernel_execute`, because every kernel change replaces that 700-line function in full; it should ride along with the next migration that replaces it for its own reasons. |
 | TR55 | …validates dependent commitments | **N** | No commitments exist (TR15). |
 | TR56 | …validates sensitive-domain boundaries | **W** | Partially, by construction rather than by a validator: `trip_documents` and crew location have their own routes with their own gates (`routes/tripCrewLocation.ts:170-174`), so a plan write cannot touch them. There is no boundary *check* — there is simply no shared write path that could cross one. |
 | TR57 | Successful commands write canonical state plus an immutable domain event in the same transaction where feasible | **C** | **Moved N→C.** The row said "No event is written by any trip mutation." One plpgsql function does both writes in one transaction: `2590_trip_kernel_add_plan_attachment_columns.sql:798#version` bumps `trips.version` and `:804#trip_events` appends the event, with the outbox row at `:818#trip_outbox`. `logActivity` — the thing the row measured — is no longer the nearest artifact. |
-| TR63 + TR67 | §4.2 domain events `trip.participant_joined` and `trip.trip_completed` | **W** ×2 | `trip_activity_log` (`0079_trip_sub_tables.sql:240-247`) records these two through `logActivity` (`routes/trips-expansion.ts:55-66`): `join_request_approved` at `:745`, `joined_via_invite_link` at `:1386`, `trip_completed` at `:524`. **W** because the row carries no aggregate version, no sequence, no causation/correlation id and no schema version, and is written best-effort **outside** the transaction (`:62-65` `.then(undefined, () => {})`). |
+| TR63 + TR67 | §4.2 domain events `trip.participant_joined` and `trip.trip_completed` | **W** ×2 | `trip_activity_log` (`0079_trip_sub_tables.sql:240-247`) records these two through `logActivity` (`routes/trips-expansion.ts:142#async function logActivity(`). See `routes/trips-expansion.ts:1149#"join_request_approved"`, `routes/trips-expansion.ts:1858#"joined_via_invite_link"` and `routes/trips-expansion.ts:753#"trip_completed"`. **W** because the row carries no aggregate version, no sequence, no causation/correlation id and no schema version, and is written best-effort **outside** the transaction (`:62-65` `.then(undefined, () => {})`). |
 | TR58–TR62 + TR64–TR66 | §4.2 domain events `trip.plan_added` · `plan_moved` · `plan_confirmed` · `commitment_at_risk` · `free_window_created` · `proposal_accepted` · `stage_started` · `trip_disrupted` | **N** ×8 | None is emitted anywhere. Note the structural reason for the first three: `logActivity` is defined in `routes/trips-expansion.ts` and **every plan route lives in `routes/trips.ts`**, which never imports it — so no plan mutation logs anything at all. The other five have no underlying concept (commitments, free windows, proposals, stages, disruption). |
 | TR68 | The `TripEvent` envelope | **C** | **Moved N→C.** The row compared `trip_activity_log`'s six columns to the envelope's thirteen. The envelope is not that table: `2420_trip_kernel_foundation.sql:101#trip_events` carries event_id, trip_id, aggregate_version, sequence, type, actor_user_id, causation_id, correlation_id, payload, schema_version, occurred_at and recorded_at, append-only by trigger. |
 | TR69 | `aggregateVersion` on every event | **C** | **Moved N→C.** `2420_trip_kernel_foundation.sql:104#aggregate_version`, NOT NULL, with `trip_events_positive` requiring it > 0. |
@@ -706,7 +706,7 @@ Nothing in this section exists. The evidence is one grep, run over
 | TR73 | `occurredAt` distinct from `recordedAt` | **C** | **Moved N→C.** `2420_trip_kernel_foundation.sql:112#occurred_at` is the client-observed instant and `:113#recorded_at` is when the database wrote it. Two columns, distinct, exactly as §4.3 asks. |
 | TR74 | Outbox pattern for asynchronous consumers | **C** | **Moved N→C.** `2420_trip_kernel_foundation.sql:156#trip_outbox`, written in the same transaction as the event (`2590:818#trip_outbox`) and indexed on the unpublished set. |
 | TR75 | Workers publish/retry idempotently | **W** | Two trip workers exist and both are real: `server/trips/projectionWorkers/tripReminderScheduler.ts` (with `is_sent` + `reminder_delivered_at` + `reminder_retry_count`, migrations `0138`–`0140`) and `server/trips/projectionWorkers/tripCrewLiveShareScheduler.ts`. They are timer-driven pollers over their own tables, not outbox consumers, and the reminder one is idempotent by a `is_sent` flag rather than by event id. |
-| TR76 | Consumers persist processed event IDs or use deterministic projection version checks | **C** | **Moved N→C.** A projection worker exists and is registered: `lib/mapTripProjectionWorker.ts:82#runTripMapProjectionPass` drains unpublished outbox rows in `aggregate_version` order per trip and stamps `published_at`; `:126#startTripMapProjectionScheduler` is called at `index.ts:209#startTripOutboxWorker`. |
+| TR76 | Consumers persist processed event IDs or use deterministic projection version checks | **C** | **Moved N→C.** A projection worker exists and is registered: `lib/mapTripProjectionWorker.ts:82#runTripMapProjectionPass` drains unpublished outbox rows in `aggregate_version` order per trip and stamps `published_at`; `:126#startTripMapProjectionScheduler` is called at `index.ts:215#startTripOutboxWorker`. |
 
 ### §5 Database Schema
 
@@ -749,7 +749,7 @@ because there is no stage.*
 | TR93 | §5.2 Never encode foreign IDs into generic text fields | **W** | Violated by the same two lines: `source_id text NULL` at `0010:16` is a foreign identifier in a generic text field, which is the shape the rule names. It is at least *labelled* by `source_type`, which is why this is W and not N. |
 | TR94 | §5.2 Traveler-visible place identity resolves through the canonical place bridge where available | **C** | `lib/placeIdBridge.ts` is the single sanctioned crossing and `src/scripts/checkPlaceIdBridge.ts#SANCTIONED` is the ratchet that keeps it single. **Corrected 2026-09-11 (§38):** this row named `checkSchemaReferences.ts` as the ratchet and that was wrong — it checks select-list columns against the schema, not id spaces, and no guard mentioned the bridge at all. The crossing was single by convention; it is now single by enforcement. |
 | TR95 | §5.2 Unresolved external/manual places remain typed as unresolved, not falsely canonical | **C** | `0010_trip_plan.sql:14-15` — `source_type` defaults to `'manual'` and admits `'place'`/`'meetup'`; a manual entry is typed as manual and never acquires a canonical id by default. `:22-23` additionally forbids coordinates on the label: *"public-safe label only — no GPS coordinates stored."* |
-| TR96 | §5.3 Canonical durable class (trip, stages, confirmed plans, membership) retained until deletion/retention policy | **C** | `trips`, `trip_members`, `trip_plan_items` are durable with cascade deletes (`0001_spine.sql:74,101-102`; `0010:7`) and are covered by the account-deletion disposition table (`lib/deletionDispositions.ts:659`). |
+| TR96 | §5.3 Canonical durable class (trip, stages, confirmed plans, membership) retained until deletion/retention policy | **C** | `trips`, `trip_members`, `trip_plan_items` are durable with cascade deletes (`0001_spine.sql:74,101-102`; `0010:7`) and are covered by the account-deletion disposition table (`lib/deletionDispositions.ts:660`). |
 | TR97 | §5.3 Operational class (decision tasks, risks, transient execution state) expires/archives after usefulness | **W** | The only operational artifact is readiness, and it does have a staleness rule — `domain/trips/services/tripReadiness.ts:24-25` `READINESS_STALE_MS = 10 * 60 * 1000` with a stale-row sweep on recompute (`:5-7`). Decision tasks and risks do not exist, so two-thirds of the class has no policy because it has no rows. |
 | TR98 | §5.3 Ephemeral sensitive class (precise presence, safety/location) has short TTL and strict access | **C** | `0167_safety_ddl_reconcile.sql:126-137` — `safe_return_live_shares` is `active \| stopped \| expired` with an `expires_at` index; `trip_crew_location_sessions` carries an expiry consumed at `domain/trips/services/tripCrewLocation.ts:142`; `server/trips/projectionWorkers/tripCrewLiveShareScheduler.ts` sweeps. Strict access is `domain/trips/services/tripCrewLocation.ts:1-16`'s privacy contract. |
 | TR99 | §5.3 Derived class (Today/Map/Compass projections) is rebuildable with TTL/freshness metadata | **W** | Only one derived artifact exists (`trip_readiness_snapshots`, `0175`) and it *is* rebuildable with a staleness bound. The Today/Map/Compass projections it names do not exist (§11.1, §14.1, §19.1), so the class is one-eighth populated. |
@@ -759,27 +759,27 @@ because there is no stage.*
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| TR101 | Roles are coarse; capabilities derive from role + trip policy + plan membership + privacy scope | **W** | Two of the four inputs are real: `lib/http.ts:554#canEditPlan` combines role with the trip's `plan_edit_permission` setting (`0021_plan_edit_permission.sql`), and `lib/http.ts:614#canEditPlanItem` adds item authorship. Plan membership does not exist (TR83) and privacy scope is a two-value column (TR82), so half the derivation has no inputs. |
-| TR102 | Application code calls policy functions rather than scattering host checks | **W** | True for plans — `canEditPlan`/`canEditPlanItem` are centralised in `lib/http.ts` and called from `routes/trips.ts:1467,1523-1527,1591` and `compass/CompassTools.ts:1742#const permitted = await canEditPlan(sc, tripId, userId);`. False elsewhere: `routes/trips-expansion.ts:514` (`owner_id !== user.id`), `:537`, `:589`, `routes/tripReservations.ts:426-429` and `routes/tripCrewLocation.ts:170` each inline their own ownership or role check. Scattered host checks are exactly what the rule names. |
-| TR103 | `canViewTrip(actor, trip)` | **W** | The behaviour exists and the function does not: `routes/trips-expansion.ts:2582` `GET /trips/:tripId` resolves visibility inline and `src/test/tripPrivacy.test.ts:7-15` proves the outcomes (non-member → preview, accepted member → full, removed member → preview on the next request, private non-member → locked sentinel). A tested inline gate, not a policy function. |
-| TR104 | `canInviteParticipant(actor, trip)` | **W** | Inline at `routes/trips.ts:930` and `routes/trips-expansion.ts:898`; no named policy. |
-| TR105 | `canEditTrip(actor, trip)` | **W** | Inline owner checks at `routes/trips.ts:686#router.get("/me/trip-invites/pending", async (req, res) => {` and `routes/trips-expansion.ts:357`; no named policy. |
-| TR106 | `canCreatePlan(actor, trip)` | **C** | `lib/http.ts:554#canEditPlan` `canEditPlan`, called before the create at `routes/trips.ts:1759#canEditPlan`. |
-| TR107 | `canModifyPlan(actor, plan)` | **C** | `lib/http.ts:614#canEditPlanItem` `canEditPlanItem`, called at `routes/trips.ts:2004,2139#canEditPlanItem`. |
-| TR108 | `canManageBooking(actor, trip)` | **W** | `routes/tripReservations.ts` has `requireReservationMember` plus a stricter delete rule at `:426-429` (*"creator or trip OWNER only"*) — real authorization, expressed as a route-local helper rather than a policy function. |
-| TR109 | `canSeePresence(actor, subject, trip)` | **W** | The decision is made inside `domain/trips/services/tripCrewLocation.ts:104` `buildCrewCard` per member, honouring ghost mode, default visibility and safe-return opt-in. It is a card builder, not a predicate, so no caller can *ask* the question — and `routes/tripCrewLocation.ts:170-174` admits **invited-but-not-accepted** members (`getMemberRoleAny`) to the crew map. |
-| TR110 | `canSeePreciseLocation(actor, subject, trip)` | **C** | `domain/trips/services/tripCrewLocation.ts:320#resolveExactCoords` `resolveExactCoords`, gated on a grant this module now checks for expiry itself (`:238#grantIsActive`) — exact coordinates require an **active live-share grant** *and* hotel-blur off *and* populated coordinates; ghost mode short-circuits first (`:217-218#TRIP_PRESENCE_GHOST`). Three independent conditions, all fail-closed, and membership alone never suffices. |
+| TR101 | Roles are coarse; capabilities derive from role + trip policy + plan membership + privacy scope | **W** | Two of the four inputs are real: `lib/http.ts:599#canEditPlan` combines role with the trip's `plan_edit_permission` setting (`0021_plan_edit_permission.sql`), and `lib/http.ts:659#canEditPlanItem` adds item authorship. Plan membership does not exist (TR83) and privacy scope is a two-value column (TR82), so half the derivation has no inputs. |
+| TR102 | Application code calls policy functions rather than scattering host checks | **W** | True for plans — `canEditPlan`/`canEditPlanItem` are centralised in `lib/http.ts` and called from `routes/trips.ts:1464,1520-1524,1588` and `compass/CompassTools.ts:1745#const permitted = await canEditPlan(sc, tripId, userId);`. Cancellation now calls the shared edit policy (`artifacts/api-server/src/routes/trips-expansion.ts:614#const cancelAuth = await canEditTrip`). Crew location still checks the accepted role directly at `artifacts/api-server/src/routes/tripCrewLocation.ts:146#status !== "accepted"`. This row originally recorded scattered host checks. |
+| TR103 | `canViewTrip(actor, trip)` | **W** | The behaviour exists and the function does not: `routes/trips-expansion.ts:2585` `GET /trips/:tripId` resolves visibility inline and `src/test/tripPrivacy.test.ts:7-15` proves the outcomes (non-member → preview, accepted member → full, removed member → preview on the next request, private non-member → locked sentinel). A tested inline gate, not a policy function. |
+| TR104 | `canInviteParticipant(actor, trip)` | **W** | Inline at `routes/trips.ts:941` and `routes/trips-expansion.ts:898`; no named policy. |
+| TR105 | `canEditTrip(actor, trip)` | **W** | Inline owner checks at `routes/trips.ts:698#router.get("/me/trip-invites/pending", async (req, res) => {` and `routes/trips-expansion.ts:357`; no named policy. |
+| TR106 | `canCreatePlan(actor, trip)` | **C** | `lib/http.ts:599#canEditPlan` `canEditPlan`, called before the create at `routes/trips.ts:1766#canEditPlan`. |
+| TR107 | `canModifyPlan(actor, plan)` | **C** | `lib/http.ts:659#canEditPlanItem` `canEditPlanItem`, called at `routes/trips.ts:2011,2167#canEditPlanItem`. |
+| TR108 | `canManageBooking(actor, trip)` | **W** | `routes/tripReservations.ts` has `requireReservationMember` plus a stricter delete rule at `:427-430` (*"creator or trip OWNER only"*) — real authorization, expressed as a route-local helper rather than a policy function. |
+| TR109 | `canSeePresence(actor, subject, trip)` | **W** | The decision is made inside `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:155#buildCrewCard` `buildCrewCard` per member, honouring ghost mode, default visibility and safe-return opt-in. It is a card builder, not a predicate, so no caller can *ask* the question — and `routes/tripCrewLocation.ts:170-174` admits **invited-but-not-accepted** members (`getMemberRoleAny`) to the crew map. |
+| TR110 | `canSeePreciseLocation(actor, subject, trip)` | **C** | `domain/trips/services/tripCrewLocation.ts:309#resolveExactCoords` returns null for all three area choices, even during an active grant with hotel blur off. Older descriptions of crew pins below are historical. Device verification remains open. |
 | TR111 | `canManageSafety(actor, trip)` | **W** | `services/safeReturn/SafeReturnPrivacyGuard.ts:116-129` gates by session ownership and expiry — correct, and scoped to the safety domain rather than expressed as a trip capability. |
 | TR112 | §6.2 Default deny client writes to sensitive coordination/safety tables unless an explicit safe client path exists | **C** | `0041_trip_crew_location.sql:39` scopes the only client INSERT policy to the session owner; `0167_safety_ddl_reconcile.sql` puts safety tables behind service-role writes; `scripts/checkSilentSupabaseWrites.ts` and `scripts/rlsDispositions.ts:458` are the standing ratchets. |
-| TR113 | §6.2 Membership does not imply precise location access, payment access, document access or safety access | **C** | Precise location: TR110. Documents: `routes/trips-expansion.ts:1799-1952` gate separately. Safety: its own session ownership. Payment: no payment state exists in Trips (TR8). Each of the four is independently gated. |
+| TR113 | §6.2 Membership does not imply precise location access, payment access, document access or safety access | **C** | Precise location: TR110. Documents: `routes/trips-expansion.ts:1804-1958` gate separately. Safety: its own session ownership. Payment: no payment state exists in Trips (TR8). Each of the four is independently gated. |
 | TR114 | §6.2 Service-role mutations still pass application authorization; service role is not business authorization | **?** | Honoured in every handler I opened (`getServiceClient()` is fetched *after* `requireUser` and the role check — `routes/trips-expansion.ts:504-515`, `routes/tripCrewLocation.ts:160-174`, `routes/tripReservations.ts:420-429`), and **no artifact enforces it**: `scripts/checkSilentSupabaseWrites.ts` catches unlogged writes, not unauthorized ones, and there is no authorization ratchet over service-client use. The requirement is universally quantified over **97 trip endpoints** and I read roughly a dozen. A sample cannot settle a universal, and nothing in the tree settles it for me. Settling it needs a ratchet that asserts the ordering, or a full read of all 97 handlers. |
 | TR115 | §6.2 Policy tests include negative assertions for anonymous, non-member, removed member, guest, host and service-facing paths | **W** | Four of six are proven: `src/test/tripPrivacy.test.ts:7-15` covers non-member, removed member, owner and private-visibility non-member; `src/test/tripMembers.test.ts`, `tripMembership.test.ts`, `tripNotFound.test.ts` add more. Anonymous is covered generically by `requireUser`; there is no **guest** role and no **service-facing** negative test. |
 | TR116 | §6.3 Privacy scopes PRIVATE \| SELECTED_PARTICIPANTS \| CREW \| FRIENDS_NEARBY \| TRIP \| PUBLIC | **W** | Two scopes exist where six are specified: `trip_plan_items.visibility` is `'members' \| 'public'` (`0010_trip_plan.sql:26-27`) and `trips.visibility` is `trip_visibility as enum ('public','buddies','private','invite')` (`0001_spine.sql:14`) — a *third*, differently-shaped vocabulary on the parent. Neither is §6.3, and the two disagree with each other. |
 | TR117 | §6.3 Public Trip content must not leak lodging detail | **C** | `src/test/tripPrivacy.test.ts:5-8` asserts hotel name is absent from `toPrivateTripPreview`. |
-| TR118 | §6.3 …must not leak exact private location | **C** | `0010_trip_plan.sql:22-23` — `location_name` is *"public-safe label only — no GPS coordinates stored"*; `trip_plan_items.location_is_private` gates the coordinates that were later added (`routes/trips.ts:1549`). |
+| TR118 | §6.3 …must not leak exact private location | **C** | `0010_trip_plan.sql:22-23` — `location_name` is *"public-safe label only — no GPS coordinates stored"*; `trip_plan_items.location_is_private` gates the coordinates that were later added (`routes/trips.ts:1546`). |
 | TR119 | §6.3 …must not leak future absence from home | **N** | *Unguarded absence.* Trip dates are on the public preview by design (`show_exact_dates` toggles precision, per `tripPrivacy.test.ts:5-6`) — a public trip announces that the owner will be elsewhere on given dates, which is the exact disclosure named. Nothing guards it. |
 | TR120 | §6.3 …must not leak safety state | **C** | Safe Return status is never joined into any trip read path; the crew card exposes it only when the member opted in (`domain/trips/services/tripCrewLocation.ts:154-156` `shareSafeReturnStatus`). |
-| TR121 | §6.3 …must not leak unconsented participant data | **C** | `tripPrivacy.test.ts:5-8` asserts the member list is absent from the private preview; `routes/trips.ts:351` gates the members endpoint on membership. |
+| TR121 | §6.3 …must not leak unconsented participant data | **C** | `tripPrivacy.test.ts:5-8` asserts the member list is absent from the private preview; `routes/trips.ts:354` gates the members endpoint on membership. |
 
 ### §7 Temporal and Spatial Consistency Engine
 
@@ -789,18 +789,18 @@ because there is no stage.*
 | TR123 | `requiredArrivalAt` — arrival semantics distinct from start time | **N** | `trip_plan_items` has `starts_at`/`ends_at` only (`0010_trip_plan.sql:20-21`). A plan that starts at 19:00 and needs you there by 18:45 cannot be expressed. |
 | TR124 | `latenessTolerance` | **N** | Absent. |
 | TR125 | `prepDuration` | **N** | Absent. |
-| TR126 | `flexibility` | **W** | `trip_plan_items.lock_type` (written at `routes/trips.ts:1542`) is the nearest analogue — a binary lock rather than a flexibility class, and it is not consulted by any scheduling logic because there is none. |
+| TR126 | `flexibility` | **W** | `trip_plan_items.lock_type` (written at `routes/trips.ts:1539`) is the nearest analogue — a binary lock rather than a flexibility class, and it is not consulted by any scheduling logic because there is none. |
 | TR127 | `confidence` on a commitment | **W** | The only confidence in the trip domain is `trip_reservations.extraction_confidence` (`0172_trip_reservations.sql:24`), which is the LLM's self-reported extraction confidence — *"model-reported 0..1 (never invented)"* — an honest number about a different question. |
 | TR128 | The core invariant `previous.end + route(previous.place, next.place, future_departure_time) + required_buffer(next) <= next.requiredArrivalAt` | **N** | Not computed anywhere. `services/routeOptimizer.ts:1-6` estimates travel time by straight-line Haversine and labels every output `isApproximated: true`, but it optimises a route plan's stop order and is never invoked against a trip's plan items. There is no feasibility check on any write path. |
-| TR129 | Confirmed timelines may contain known conflicts only when explicitly overridden and visibly marked | **N** | *Unguarded absence.* Nothing detects a conflict, so nothing can require an override. `routes/trips.ts:1538-1551` accepts any time pair. |
-| TR130 | A conflict is not silently rendered as a normal itinerary | **N** | This is what happens: an impossible pair of plan items renders as an ordinary day list (`src/components/TripPage.tsx:241-264` day tabs over `TimelineDay`) with no marker. The requirement's forbidden outcome is the shipped outcome. |
+| TR129 | Confirmed timelines may contain known conflicts only when explicitly overridden and visibly marked | **N** | *Unguarded absence.* Nothing detects a conflict, so nothing can require an override. `routes/trips.ts:1535-1548` accepts any time pair. |
+| TR130 | A conflict is not silently rendered as a normal itinerary | **N** | This is what happens: an impossible pair of plan items renders as an ordinary day list (`src/components/TripPage.tsx:242-265` day tabs over `TimelineDay`) with no marker. The requirement's forbidden outcome is the shipped outcome. |
 | TR131 | The `FreedomWindow` contract | **N** | `grep -rli "FreedomWindow\|freedom_window\|freedomWindow"` over the whole tree → nothing. |
 | TR132 | Trips queries a Temporal Freedom Engine for gaps between commitments | **N** | No engine, no gap computation. `trip_plan_items.category` admits `'free_time'` (`0010:11`) as a manually-created label — the opposite of a computed window. |
-| TR133 | Discovery, Compass, Saved Ideas and Buddy matching consume these windows rather than independently calculating free time | **N** | Each does its own thing: `compass/CompassTools.ts:169-185` `check_trip_conflicts` re-derives overlap from `trip_plan_items.day_date` per call; Discovery and Buddy do not consider trip time at all. Four consumers, four independent derivations, which is the shape the rule forbids. |
+| TR133 | Discovery, Compass, Saved Ideas and Buddy matching consume these windows rather than independently calculating free time | **N** | Each does its own thing: `compass/CompassTools.ts:170-186` `check_trip_conflicts` re-derives overlap from `trip_plan_items.day_date` per call; Discovery and Buddy do not consider trip time at all. Four consumers, four independent derivations, which is the shape the rule forbids. |
 | TR134 | §7.4 Travel-feasibility check | **N** | Absent (TR128). |
 | TR135 | §7.4 Place-identity check (external booking and hidden gem sharing a name but not identity) | **W** | The *storage* prevents the confusion (`0010:14-17` typed `source_type` + `source_id`; `lib/placeIdBridge.ts`), so the failure mode is structurally harder — but there is no check that runs, reports or blocks. Prevention by shape, not by check. |
 | TR136 | §7.4 Stage-locality check (a plan belongs to a stage whose location/timezone does not contain it) | **N** | There are no stages (TR78), so the check has no subject. |
-| TR137 | §7.4 Route-availability check (feasible by taxi but transport-mode policy says no taxi) | **N** | No transport-mode policy exists. `services/routeOptimizer.ts:22` flags legs over 800 m for a rideshare recommendation under the `low_walking` style — a suggestion inside a route plan, not a policy check on a trip. |
+| TR137 | §7.4 Route-availability check (feasible by taxi but transport-mode policy says no taxi) | **N** | No transport-mode policy exists. `artifacts/api-server/src/services/routeOptimizer.ts:115#distanceMeters > RIDESHARE_THRESHOLD_M` flags legs over 800 m for a rideshare recommendation under the `low_walking` style — a suggestion inside a route plan, not a policy check on a trip. |
 
 ### §8 Goals, Decisions, Readiness and Risk
 
@@ -810,7 +810,7 @@ because there is no stage.*
 | TR139 | Goals may be personal or shared and weighted without forcing every participant to share priorities | **N** | Nothing per-participant exists on a trip beyond role and, separately, availability. |
 | TR140 | Unresolved decisions are first-class work items | **W** | `trip_readiness_items` (`0170_trip_readiness.sql`) is the nearest artifact: seven categories, a `severity` of `normal \| critical`, a `due_at`, and an `action_ref` (`domain/trips/services/tripReadiness.ts:29-55`). It is *derived and recomputed*, not a durable work item — it has no assignee and no consequence, and it disappears when the underlying fact changes rather than being resolved. |
 | TR141 | `decisionUrgency = f(timeRemaining, availabilityDecay, downstreamImpact, consequence)` — not merely chronological due date | **W** | `domain/trips/services/tripReadiness.ts` has `dueAt` and `severity` and orders by them; there is no availability decay, no downstream-impact term and no consequence term. One of four inputs. |
-| TR142 | Readiness is an explanatory projection, not a gamified truth score | **W** | Both halves are present and they fight. The gamified score exists — `domain/trips/services/tripReadiness.ts:57-60` *"Mechanical: round(100 × share of categories with zero action_needed/incomplete items)"*, rendered as a `ProgressRing` percentage (`src/components/TripPage.tsx:33-49`) alongside `trips.progress` (`0001_spine.sql:86`). The explanation also exists, and is protected by an unusually good rule: `:8-12` — *"CRITICAL-VISIBILITY RULE: the aggregate score must NEVER hide critical items. The summary always carries the FULL `criticalItems` array — untruncated — no matter how high the score is."* |
+| TR142 | Readiness is an explanatory projection, not a gamified truth score | **W** | Both halves are present and they fight. The gamified score exists — `domain/trips/services/tripReadiness.ts:57-60` *"Mechanical: round(100 × share of categories with zero action_needed/incomplete items)"*, rendered as a `ProgressRing` percentage (`src/components/TripPage.tsx:34-50`) alongside `trips.progress` (`0001_spine.sql:86`). The explanation also exists, and is protected by an unusually good rule: `:8-12` — *"CRITICAL-VISIBILITY RULE: the aggregate score must NEVER hide critical items. The summary always carries the FULL `criticalItems` array — untruncated — no matter how high the score is."* |
 | TR143 | Readiness reports critical unresolved items before departure **and by upcoming day/stage** | **W** | Before departure: yes, with a `dueAt` per item. By day/stage: no — `READINESS_CATEGORIES` (`:29-37`) are `plan \| stay \| transport \| budget \| entry \| documents \| reservations`, a domain axis, not a temporal one, and there are no stages to group by. |
 | TR144 | §8.4 Risk: tight arrival (flight ETA shifts beyond threshold) → move/cancel downstream plan, alert affected participants | **N** | No risk register (TR22), no flight ETA ingestion on a trip, no downstream propagation. `services/airport/LayoverNotificationService.ts` is a Layover-programme artifact operating on its own domain. |
 | TR145 | §8.4 Risk: weather-sensitive activity → prepare indoor fallback | **N** | No weather input to Trips and no fallback concept. |
@@ -828,7 +828,7 @@ because there is no stage.*
 | TR152 | A subgroup can own a meetup, shared transport and temporary presence sharing while the parent Trip remains canonical | **N** | Absent. `services/tripCrew/` operates on the whole crew; `trip_crew_location_sessions` is per-user, not per-subgroup. |
 | TR153 | The `TripProposal` contract (type, proposedBy, affectedObjects, rationale, impactSummary, decisionRule, status, expiresAt) | **N** | No proposal table or type (TR26). |
 | TR154 | `decisionRule = HOST \| MAJORITY \| UNANIMOUS \| ANYONE` | **N** | No voting or decision-rule concept. The only trip-level governance is `plan_edit_permission` (`0021_plan_edit_permission.sql`), a binary who-may-edit setting. |
-| TR155 | Compass may create a proposal but cannot silently mutate other participants' commitments | **C** | The one §9 requirement that is genuinely met, and met deliberately: `compass/CompassTools.ts:37#add_to_trip` — *"`add_to_trip` proposes only. The server holds the proposal; nothing is [written]"* — `compass/CompassTools.ts:483#PROPOSE adding a place or activity` says it returns a pending proposal requiring explicit confirmation, `compass/CompassTools.ts:643#add_to_trip only creates a PENDING PROPOSAL.` instructs the model *"never claim the item was added"*, and `compass/CompassTools.ts:1740-1742#const member = await isAcceptedTripMember(sc, tripId, userId);` runs membership plus plan-edit authorization before proposing. Built for the Compass programme, not this spec, but it satisfies this requirement exactly. |
+| TR155 | Compass may create a proposal but cannot silently mutate other participants' commitments | **C** | The one §9 requirement that is genuinely met, and met deliberately: `compass/CompassTools.ts:37#add_to_trip` — *"`add_to_trip` proposes only. The server holds the proposal; nothing is [written]"* — `compass/CompassTools.ts:484#PROPOSE adding a place or activity` says it returns a pending proposal requiring explicit confirmation, `compass/CompassTools.ts:644#add_to_trip only creates a PENDING PROPOSAL.` instructs the model *"never claim the item was added"*, and `compass/CompassTools.ts:1743-1745#const member = await isAcceptedTripMember(sc, tripId, userId);` runs membership plus plan-edit authorization before proposing. Built for the Compass programme, not this spec, but it satisfies this requirement exactly. |
 | TR156 | §9.4 Impact preview before accepting a proposal that changes a confirmed plan (affected reservations, transport, participants, commitment conflicts, cancellation costs, safety/return implications) | **N** | Nothing computes downstream impact. `trip_reservations.cancellation_deadline_at` (`0172:21`) is stored and is read by nothing on any change path — `grep`ing its readers finds the readiness engine's own defensive read (`domain/trips/services/tripReadiness.ts:14-18`) and the index at `0172:35-36`, not an impact preview. |
 
 ### §10 Presence, Location and Crew State
@@ -841,44 +841,44 @@ because there is no stage.*
 | TR160 | …`expires_at` | **C** | `liveShareExpiresAt` (`domain/trips/services/tripCrewLocation.ts:142`), backed by the session's expiry and swept by `server/trips/projectionWorkers/tripCrewLiveShareScheduler.ts`. |
 | TR161 | …`source` | **N** | No source field on the crew card or the underlying state; a city derived from a check-in and one derived from a coarse geofence are indistinguishable. |
 | TR162 | …`confidence` | **N** | Absent. |
-| TR163 | …`visibility` | **C** | `CrewVisibility = hidden \| city_only \| neighborhood \| nearby \| arrived_only` (`domain/trips/services/tripCrewLocation.ts:31`), stored per member in `trip_crew_location_preferences` and honoured at `:210-282#canSeePresence`. |
+| TR163 | …`visibility` | **C** | `CrewVisibility = hidden \| city_only \| neighborhood \| nearby \| arrived_only` (`domain/trips/services/tripCrewLocation.ts:31`), stored per member in `trip_crew_location_preferences` and honoured at `:207-279#canSeePresence`. |
 | TR164 | Location freshness LIVE \| RECENT \| LAST_KNOWN \| OFFLINE | **N** | No freshness class is computed anywhere. `updatedAt` is passed through raw (TR159) and never classified. |
-| TR165 | The Trip Map must never draw a stale location as if it were current | **W** | It does. `buildCrewCard` (`domain/trips/services/tripCrewLocation.ts:131-146`) returns `statusLabel: "live_sharing_active"` with an `areaLabel` whenever a live-share **grant** is active, regardless of how old `locationState.updatedAt` is — the grant's expiry is checked, the observation's age is not. `CrewMapSection.tsx:35-38` then renders that member as `live` in the density map. A three-day-old city, under a grant issued five minutes ago, draws as live. **This is the most consequential single defect in the Trips census.** |
-| TR166 | Marker visual treatment **and accessible text** must expose freshness | **N** | Neither. `src/features/trips/crew/CrewMemberCard.tsx:5` — *"No exact coordinates are ever displayed; statusLabel drives the UI"* — and `statusLabel` carries no age; `:106-120` renders `areaLabel` and two coloured status strings with no timestamp and no accessibility label for recency. |
+| TR165 | The Trip Map must never draw a stale location as if it were current | **W** | It does. `buildCrewCard` (`domain/trips/services/tripCrewLocation.ts:131-146`) returns `statusLabel: "live_sharing_active"` with an `areaLabel` whenever a live-share **grant** is active, regardless of how old `locationState.updatedAt` is — the grant's expiry is checked, the observation's age is not. `CrewMapSection.tsx:38-41` then renders that member as `live` in the density map. A three-day-old city, under a grant issued five minutes ago, draws as live. **This is the most consequential single defect in the Trips census.** |
+| TR166 | Marker visual treatment **and accessible text** must expose freshness | **N** | Neither. `src/features/trips/crew/CrewMemberCard.tsx:5` — *"No exact coordinates are ever displayed; statusLabel drives the UI"* — and `statusLabel` carries no age; `:108-122` renders `areaLabel` and two coloured status strings with no timestamp and no accessibility label for recency. |
 | TR167 | §10.3 Use geofences before constant GPS | **C** | `src/services/geofence.ts` + `0035_plan_geofences.sql` / `0039_plan_geofence_full.sql`; `POST /api/location/exit-geofence` drives delayed publishing (`lib/delayedPostPublisher.ts:5-7`). |
 | TR168 | §10.3 …significant location changes | **C** | `user_location_state` is updated on coarse change rather than on a tick; `0032_location_preferences.sql` / `0033_location_sessions.sql` carry the preference and session model. |
 | TR169 | §10.3 …navigation callbacks | **N** | No navigation SDK integration and no callback path anywhere in the client. |
 | TR170 | §10.3 …semantic checkpoints | **C** | `plan_checkins` feeds `checkInStatus` on the crew card (`domain/trips/services/tripCrewLocation.ts:59-60,155-156`), and `route_stops.checkpoint_status` (`0058_trip_flow.sql:68`) is a checkpoint model. |
-| TR171 | §10.3 …explicit user actions | **C** | Live share is started by an explicit act with an explicit duration (`routes/tripCrewLocation.ts:445#live-share/start` `POST /trips/:tripId/crew/live-share/start`; client `LiveShareSheet.tsx`). |
+| TR171 | §10.3 …explicit user actions | **C** | Live share is started by an explicit act with an explicit duration (`routes/tripCrewLocation.ts:446#live-share/start` `POST /trips/:tripId/crew/live-share/start`; client `LiveShareSheet.tsx`). |
 | TR172 | §10.3 Increase sensing frequency only when execution/safety requires it | **W** | The *effect* holds — there is no continuous sensing to increase — but there is no adaptive policy: no sampling-rate concept, no escalation on a safety event. Safe Return raises *notification* escalation (`escalationLevel: 0\|1\|2\|3`, `SafeReturnService.ts:33`), not sensing frequency. |
-| TR173 | §10.4 Offline Locate-My-Friends integration for Trip Crew | **W** | `routes/locateFriends.ts` exists and scopes a session by `groupScopeId`, which `:205-215` documents as *"a `route_plans.id` — Portava's collaborative plan"* — a **route plan**, not a Trip. And its four tables (`locate_friends_sessions/_members/_positions/_audit`) are **absent from production** (`scripts/checkProductionDrift.ts:177-180`). Built, mis-scoped, undeployed. |
+| TR173 | §10.4 Offline Locate-My-Friends integration for Trip Crew | **W** | `routes/locateFriends.ts` exists and scopes a session by `groupScopeId`, which `:205-215` documents as *"a `route_plans.id` — Portava's collaborative plan"* — a **route plan**, not a Trip. And its four tables (`locate_friends_sessions/_members/_positions/_audit`) are **absent from production** (`scripts/checkProductionDrift.ts:207-210`). Built, mis-scoped, undeployed. |
 | TR174 | §10.4 Cached event maps | **N** | No offline map cache (see §18.1). |
 | TR175 | §10.4 Last-known positions | **C** | `locate_friends_positions` holds them and the crew card carries the last known city/district (`domain/trips/services/tripCrewLocation.ts:47-53`). |
 | TR176 | §10.4 Opt-in Bluetooth proximity | **N** | No BLE dependency, no peer-relay code. `grep -rli "bluetooth\|BLE\|peripheral"` over the client → nothing relevant. |
 | TR177 | §10.4 Meeting checkpoints | **W** | `route_stops.checkpoint_status` (`0058:68`) and `trip_plan_items.category = 'meeting_point'` (`0010:11`) both exist as labels; neither is a crew meeting-checkpoint with participants and arrival state. |
 | TR178 | §10.4 Temporary relay metadata | **N** | Absent. |
-| TR179 | §10.4 This must not create covert persistent tracking | **C** | Enforced, and in the strongest available way: ghost mode is absolute and checked first (`domain/trips/services/tripCrewLocation.ts:217-218#TRIP_PRESENCE_GHOST`), a member who has not opted in reads `not_shared` (`:282#not_shared`), the whole surface is behind `trip_crew_map_enabled` seeded false (`0041:63`), live shares expire, and `routes/tripCrewLocation.ts:241,277` give explicit enable/disable endpoints. |
+| TR179 | §10.4 This must not create covert persistent tracking | **C** | Enforced, and in the strongest available way: ghost mode is absolute and checked first (`domain/trips/services/tripCrewLocation.ts:214-215#TRIP_PRESENCE_GHOST`), a member who has not opted in reads `not_shared` (`:272#not_shared`), the whole surface is behind `trip_crew_map_enabled` seeded false (`0041:63`), live shares expire, and `routes/tripCrewLocation.ts:241,277` give explicit enable/disable endpoints. |
 
 ### §11 Trip Today Projection and Execution UX
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | TR180 | The `TripTodayProjection` contract | **N** | `grep -rli "TripToday\|trip_today\|todayProjection"` → nothing. There is no `GET /trips/:id/today` endpoint (the registered trip routes are enumerated across `routes/trips.ts`, `trips-expansion.ts`, `tripReadiness.ts`, `tripReservations.ts`, `tripCrewLocation.ts`, `tripBudgetIntel.ts`, `tripDraft.ts` and none is `/today`). |
-| TR181 | `nowState` | **W** | Derived **on the client** from the fetched plan list: `src/components/TripPage.tsx:155-171` renders a "Today / Next Up" section. A client-side derivation is the shape §11.1 exists to replace, and it cannot be consumed by Compass, Map or Telegraph. |
-| TR182 | `currentPlan` | **W** | Same client derivation (`TripPage.tsx:155-199`). |
+| TR181 | `nowState` | **W** | Derived **on the client** from the fetched plan list: `src/components/TripPage.tsx:156-172` renders a "Today / Next Up" section. A client-side derivation is the shape §11.1 exists to replace, and it cannot be consumed by Compass, Map or Telegraph. |
+| TR182 | `currentPlan` | **W** | Same client derivation (`TripPage.tsx:156-200`). |
 | TR183 | `nextCommitment` | **W** | The "Next Up" half of the same section — over plan items, not commitments (TR15). |
 | TR184 | `freeWindows[]` | **N** | No free windows exist (TR131). |
-| TR185 | `crewSummary` | **W** | `GET /trips/:tripId/crew/map` (`routes/tripCrewLocation.ts:287#crew/map`) returns `{ members, totalCount }` — a crew summary, on a different endpoint, behind a different flag, with no relation to a Today projection. |
-| TR186 | `opportunities[]` | **W** | `fetchCompassTripBrief` (`src/services/compass.ts`, used at `TripPage.tsx:16`) returns Compass recommendations for the trip — the nearest thing to an opportunity list, produced by Compass rather than by Trips and not carried on any projection. |
+| TR185 | `crewSummary` | **W** | `GET /trips/:tripId/crew/map` (`routes/tripCrewLocation.ts:288#crew/map`) returns `{ members, totalCount }` — a crew summary, on a different endpoint, behind a different flag, with no relation to a Today projection. |
+| TR186 | `opportunities[]` | **W** | `fetchCompassTripBrief` (`src/services/compass.ts`, used at `TripPage.tsx:17`) returns Compass recommendations for the trip — the nearest thing to an opportunity list, produced by Compass rather than by Trips and not carried on any projection. |
 | TR187 | `risks[]` | **N** | No risks (TR22). |
-| TR188 | `unresolvedActions[]` | **W** | `GET /trips/:tripId/next-best-action` (`routes/tripReadiness.ts:270`) is exactly this list — behind `trip_readiness_enabled`, seeded false (`0170:76`), and on its own endpoint rather than on a projection. |
+| TR188 | `unresolvedActions[]` | **W** | `GET /trips/:tripId/next-best-action` (`artifacts/api-server/src/routes/tripReadiness.ts:321#router.get("/trips/:tripId/next-best-action"`) is exactly this list — behind `trip_readiness_enabled`, seeded false (`0170:76`), and on its own endpoint rather than on a projection. |
 | TR189 | `pulseSignals[]` | **N** | No Trip Pulse (§16). |
 | TR190 | `generatedAt` | **N** | No projection to stamp. |
 | TR191 | `sourceTripVersion` | **N** | No version exists (TR12). |
 | TR192 | `freshness` | **N** | Absent. |
-| TR193 | §11.2 The Today surface answers, in order: what is happening now · what is next · who is with me · what can I do · has anything changed | **W** | `src/components/TripPage.tsx` answers three of five and in a different order: hero + actions (`:103` Ask Compass), Today/Next Up (`:155`), plans (`:530-583`), crew via a separate tab (`CrewMapSection`). "Has anything changed" has no answer anywhere — there is no change feed, no diff, no since-last-seen. |
+| TR193 | §11.2 The Today surface answers, in order: what is happening now · what is next · who is with me · what can I do · has anything changed | **W** | `src/components/TripPage.tsx` answers three of five and in a different order: hero + actions (`travel-buddy-standalone/src/components/trip/TripFront.tsx:127#label="Ask Compass"`), Today/Next Up (`travel-buddy-standalone/src/components/TripPage.tsx:43#export function TodayNextUp`), plans (`travel-buddy-standalone/app/trip/[id].tsx:681#<TripPlanSection`, on the screen itself), crew via a separate tab (`CrewMapSection`). "Has anything changed" has no answer anywhere — there is no change feed, no diff, no since-last-seen. |
 | TR194 | §11.3 Start plan → `START_PLAN` → state IN_PROGRESS; publishes active context | **N** | No IN_PROGRESS state (TR46), no command (TR50), no active context publication. |
-| TR195 | §11.3 "Where next?" → queries feasible opportunity portfolio using current crew/time/world state | **W** | `fetchCompassTripBrief` returns trip-scoped Compass recommendations (`TripPage.tsx:16,155-178`). It is not a feasibility query — no free window, no crew composition, no travel time. |
+| TR195 | §11.3 "Where next?" → queries feasible opportunity portfolio using current crew/time/world state | **W** | `fetchCompassTripBrief` returns trip-scoped Compass recommendations (`TripPage.tsx:17,155-178`). It is not a feasibility query — no free window, no crew composition, no travel time. |
 | TR196 | §11.3 "Replan today" → creates a candidate diff; important shared mutations become proposals | **N** | No replan, no diff, no proposal (TR153). |
 | TR197 | §11.3 "I am bored" → builds a short FreedomWindow + experience candidates without changing commitments | **N** | No free windows (TR131). |
 | TR198 | §11.3 "Return / regroup" → creates a route/meeting operation and switches context priority | **W** | Safe Return creates a return operation with contacts and escalation (`services/safeReturn/SafeReturnService.ts:28-40` `CreateSessionInput` carries `tripId` and `planItemId`) — a safety return, not a regroup, and it does not switch any context priority. |
@@ -893,28 +893,28 @@ Compass programme.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| TR202 | `getTripContext(tripId)` | **W** | `CompassTools.ts:91-95` `get_current_trip` — *"Get the user's current or next upcoming trip (destination, dates, status) plus a few planned items"*. It selects raw rows (`:413-460`: `trip_members`, `trips`, `trip_plan_items`) rather than consuming a typed Trip context, and it resolves the *current* trip rather than taking a `tripId`. |
+| TR202 | `getTripContext(tripId)` | **W** | `CompassTools.ts:92-96` `get_current_trip` — *"Get the user's current or next upcoming trip (destination, dates, status) plus a few planned items"*. It selects raw rows (`:414-461`: `trip_members`, `trips`, `trip_plan_items`) rather than consuming a typed Trip context, and it resolves the *current* trip rather than taking a `tripId`. |
 | TR203 | `getTodayState(tripId)` | **N** | No Today state to get (TR180). |
-| TR204 | `getCrewState(tripId)` | **W** | `CompassTools.ts:208-214` `who_is_around` is a Circle-permission-gated presence tool — *"only people who opted in to Circle sharing appear, at the granularity THEY chose … Never returns precise location or coordinates"* — scoped to circles and events, not to a trip's crew state. |
+| TR204 | `getCrewState(tripId)` | **W** | `CompassTools.ts:209-215` `who_is_around` is a Circle-permission-gated presence tool — *"only people who opted in to Circle sharing appear, at the granularity THEY chose … Never returns precise location or coordinates"* — scoped to circles and events, not to a trip's crew state. |
 | TR205 | `getFreedomWindows(tripId)` | **N** | No windows (TR131). |
 | TR206 | `getCommitments(tripId)` | **N** | No commitments (TR122). |
 | TR207 | `getSavedIdeas(tripId)` | **N** | `trip_saved_places` exists (TR25) and no Compass tool exposes it. |
 | TR208 | `getLiveConditions(tripId)` | **N** | No trip-scoped live conditions tool (§16). |
 | TR209 | `simulatePlan(tripId, proposal)` | **N** | No simulation. `routes/tripBudgetIntel.ts:157` `POST /trips/:tripId/budget/sandbox` simulates a **budget**, not a plan. |
-| TR210 | `createProposal(tripId, change)` | **W** | `CompassTools.ts:186-198` `add_to_trip` returns a pending proposal object to the UI. It is not persisted, has no `decisionRule`, no `affectedObjects`, no `expiresAt`, and covers exactly one change type (add a place). |
+| TR210 | `createProposal(tripId, change)` | **W** | `CompassTools.ts:187-199` `add_to_trip` returns a pending proposal object to the UI. It is not persisted, has no `decisionRule`, no `affectedObjects`, no `expiresAt`, and covers exactly one change type (add a place). |
 | TR211 | `replanDay(tripId, constraints)` | **N** | Absent. |
 | TR212 | `findMeetingPoint(tripId, participants)` | **N** | Absent (§14.3). |
 | TR213 | `explainTripDecision(decisionId)` | **N** | No decision ledger (§21.2), so no decision to explain. |
-| TR214 | §12.2 Compass may explain, compose, compare, ask clarifying questions and propose actions | **C** | `CompassTools.ts:253-257` is exactly this instruction set, and `routes/compass.ts` is a read-and-propose surface. |
-| TR215 | §12.2 …may not bypass authorization | **C** | `CompassTools.ts:762-766` — `isAcceptedTripMember` then `canEditPlan`, the same gates the write endpoints use, run before a proposal is even returned; `:849` requires a shared Circle or accepted trip for the compatibility tool, *"fail-closed"*. |
-| TR216 | §12.2 …may not invent canonical flight/booking/place facts | **C** | Two mechanisms: `CompassTools.ts:269-277` recursively strips coordinate-shaped and private keys from every tool result, and `compass/CompassStructuredContext.wrapUgc` wraps user text as data-not-instructions (`:722`). Facts enter Compass from canonical reads only. |
+| TR214 | §12.2 Compass may explain, compose, compare, ask clarifying questions and propose actions | **C** | `CompassTools.ts:254-258` is exactly this instruction set, and `routes/compass.ts` is a read-and-propose surface. |
+| TR215 | §12.2 …may not bypass authorization | **C** | `CompassTools.ts:763-767` — `isAcceptedTripMember` then `canEditPlan`, the same gates the write endpoints use, run before a proposal is even returned; `:850` requires a shared Circle or accepted trip for the compatibility tool, *"fail-closed"*. |
+| TR216 | §12.2 …may not invent canonical flight/booking/place facts | **C** | Two mechanisms: `CompassTools.ts:270-278` recursively strips coordinate-shaped and private keys from every tool result, and `compass/CompassStructuredContext.wrapUgc` wraps user text as data-not-instructions (`:723`). Facts enter Compass from canonical reads only. |
 | TR217 | §12.2 …may not relax safety constraints | **C** | Compass has no write path to any safety table; `services/safeReturn/` is not reachable from `CompassTools.ts` (no import). |
 | TR218 | §12.2 …may not expand certified freedom windows | **C** ⌀ | Vacuously true — there are no freedom windows to expand (TR131) — but it is a *guarded* vacuity rather than an open one: Compass cannot write any trip table at all, so it could not expand one if it existed. Flagged `⌀` for a reader who rejects vacuous satisfaction. |
-| TR219 | §12.2 …may not mutate shared commitments without the command/policy path | **C** | `CompassTools.ts:37#add_to_trip` — *"`add_to_trip` proposes only. The server holds the proposal; nothing is [written]"*; `compass/CompassTools.ts:643#add_to_trip only creates a PENDING PROPOSAL.` *"never claim the item was added."* |
-| TR220 | §12.3 Calculate value-of-information before asking the traveller | **N** | No VOI computation. `CompassTools.ts:238-242` instructs the model to call tools rather than guess; nothing scores whether a question would change feasibility, authorization, cost or recommendation quality. |
+| TR219 | §12.2 …may not mutate shared commitments without the command/policy path | **C** | `CompassTools.ts:37#add_to_trip` — *"`add_to_trip` proposes only. The server holds the proposal; nothing is [written]"*; `compass/CompassTools.ts:644#add_to_trip only creates a PENDING PROPOSAL.` *"never claim the item was added."* |
+| TR220 | §12.3 Calculate value-of-information before asking the traveller | **N** | No VOI computation. `CompassTools.ts:239-243` instructs the model to call tools rather than guess; nothing scores whether a question would change feasibility, authorization, cost or recommendation quality. |
 | TR221 | §12.3 Known low-impact uncertainty remains represented as uncertainty rather than becoming questionnaire friction | **W** | The *representation* exists in one place — `trip_reservations.extraction_confidence` (`0172:24`) plus the `pending_confirm` state (`:26-27`) keep an uncertain import uncertain instead of interrogating the user. Nowhere else in the trip domain is uncertainty a value. |
-| TR222 | §12.4 Trips remains operational without Compass | **C** | Structurally: every trip route is registered independently (`routes/index.ts:147,174,253-256`) and none imports the Compass engine; `src/test/tripsHostingDegraded.test.ts` exercises the degraded path. The client's Compass brief is an optional section of `TripPage` (`:16`), not a dependency. |
-| TR223 | §12.4 Today, commitments, route chains, confirmed plans, crew state, safety state and notifications are deterministic services/projections; AI is not a safety dependency | **W** | The safety half is clean — `services/safeReturn/` has no AI dependency, and `NotificationRouter` dispatches deterministically. The rest is deterministic mostly because it does not exist (Today, commitments, route chains). And one input is not deterministic: `routes/tripDraft.ts:68` `POST /trips/draft-from-text` and `routes/tripReservations.ts:118` `POST /trips/:tripId/reservations/import` are LLM extractions — both correctly land in a `pending_confirm` state that requires an explicit human confirm (`0172:1-6`), which is why this is W and not a violation. |
+| TR222 | §12.4 Trips remains operational without Compass | **C** | Structurally: every trip route is registered independently (`routes/index.ts:148,176,255-258`) and none imports the Compass engine; `src/test/tripsHostingDegraded.test.ts` exercises the degraded path. The client's Compass brief is an optional section of `TripPage` (`travel-buddy-standalone/src/components/TripPage.tsx:695#fetchCompassTripBrief({ tripId`), not a dependency. |
+| TR223 | §12.4 Today, commitments, route chains, confirmed plans, crew state, safety state and notifications are deterministic services/projections; AI is not a safety dependency | **W** | The safety half is clean — `services/safeReturn/` has no AI dependency, and `NotificationRouter` dispatches deterministically. The rest is deterministic mostly because it does not exist (Today, commitments, route chains). And one input is not deterministic: `routes/tripDraft.ts:69` `POST /trips/draft-from-text` and `routes/tripReservations.ts:118` `POST /trips/:tripId/reservations/import` are LLM extractions — both correctly land in a `pending_confirm` state that requires an explicit human confirm (`0172:1-6`), which is why this is W and not a violation. |
 
 ### §13 Experience Compiler and Opportunity Engine
 
@@ -929,7 +929,7 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR226 | …+ freedom window | **N** | TR131. |
 | TR227 | …+ participants | **N** | No attendance relation (TR149). |
 | TR228 | …+ live conditions | **N** | No trip-scoped live conditions (§16). |
-| TR229 | …+ transport | **N** | No transport object (TR18). `routeOptimizer.ts:22` flags long legs for rideshare; it does not model transport. |
+| TR229 | …+ transport | **N** | No transport object (TR18). `artifacts/api-server/src/services/routeOptimizer.ts:115#distanceMeters > RIDESHARE_THRESHOLD_M` flags long legs for rideshare; it does not model transport. |
 | TR230 | …+ opening/queue constraints | **W** | `route_stops` carries an `openingHoursNote` consumed by the nightlife style (`services/routeOptimizer.ts:15-17`) — a free-text note used as a sorting hint, not an opening-hours constraint, and there is no queue model. |
 | TR231 | …+ goals/preferences | **W** | `route_style` (`0058:18`) and `trip_area_preferences` express preference; goals do not exist (TR138). |
 | TR232 | …+ next commitment | **N** | TR122. |
@@ -944,13 +944,13 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| TR254 | The `TripMapProjection` contract | **N** | No trip map projection endpoint or type. `GET /trips/:tripId/plan/map` (`routes/trips.ts:1418`) returns plan items with coordinates — a marker list, not a projection with a version and a generated-at. |
+| TR254 | The `TripMapProjection` contract | **N** | No trip map projection endpoint or type. `GET /trips/:tripId/plan/map` (`routes/trips.ts:1409`) returns plan items with coordinates — a marker list, not a projection with a version and a generated-at. |
 | TR255 | Layer: stage | **N** | No stages (TR78). |
-| TR256 | Layer: hotel/private anchors, **access controlled** | **W** | The control exists at the item level: `trip_plan_items.location_is_private` and `0010:22-23`'s coordinate prohibition, plus the crew card's hotel-blur (`domain/trips/services/tripCrewLocation.ts:56-58`, `resolveExactCoords` at `:320#resolveExactCoords`). There is no *anchor* concept and no projection-level exclusion rule — the safety depends on each writer setting a flag. |
+| TR256 | Layer: hotel/private anchors, **access controlled** | **W** | The control exists at the item level: `trip_plan_items.location_is_private` and `0010:22-23`'s coordinate prohibition, plus the crew card's hotel-blur (`domain/trips/services/tripCrewLocation.ts:56-58`, `resolveExactCoords` at `:309#resolveExactCoords`). There is no *anchor* concept and no projection-level exclusion rule — the safety depends on each writer setting a flag. |
 | TR257 | Layer: active plans | **W** | `GET /trips/:tripId/plan/map` returns plan items; "active" cannot be expressed (no IN_PROGRESS, TR46). |
 | TR258 | Layer: confirmed commitments | **N** | TR122. |
-| TR259 | Layer: saved ideas | **C** | `trip_saved_places` (TR25), served at `routes/trips-expansion.ts:2095`, rendered by `src/hooks/useTripSavedPlaces.ts` on the trip page. |
-| TR260 | Layer: crew presence summaries | **C** | `GET /trips/:tripId/crew/map` (`routes/tripCrewLocation.ts:287#crew/map`) returns per-member summary cards with no coordinates unless a live-share grant exists — a summary layer in the spec's sense; `CrewMapSection.tsx:39-55#DensityMap` renders it as a density map with no SDK and no exact positions. |
+| TR259 | Layer: saved ideas | **C** | `trip_saved_places` (TR25), served at `routes/trips-expansion.ts:2669#trip_saved_places`, rendered by `src/hooks/useTripSavedPlaces.ts` on the trip page. |
+| TR260 | Layer: crew presence summaries | **C** | `GET /trips/:tripId/crew/map` (`routes/tripCrewLocation.ts:288#crew/map`) returns per-member summary cards with no coordinates unless a live-share grant exists — a summary layer in the spec's sense; `CrewMapSection.tsx:42-58#DensityMap` renders it as a density map with no SDK and no exact positions. |
 | TR261 | Layer: route chains | **W** | `route_plans` + `route_stops` + `route_legs` (`0058_trip_flow.sql:9,57,102`) are a chain and are a **parallel itinerary system**: `route_plans.trip_id` is nullable (`:12`), ~~the RLS policy is owner-only (`:29` `route_plans_owner_select`), so a trip's crew cannot see the trip's own route chain~~ — **STRUCK, see §32**: `route_plans_member_select` (`:32`), `route_stops_member_select` (`:86#route_stops_member_select`) and `route_legs_member_select` (`:128#route_legs_member_select`) all exist and RLS policies are a UNION. The row stays W for TR437's actual reason — a parallel itinerary attached through a nullable `trip_id` — and it is now a live layer in the §14.1 projection. See TR437. |
 | TR262 | Layer: meetup points | **W** | `trip_plan_items.category = 'meeting_point'` (`0010:11`) is a label on an ordinary item; there is no meetup object with participants, arrival state or an alternative set. |
 | TR263 | Layer: live opportunities | **N** | §13.3. |
@@ -967,7 +967,7 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR279 | §14.3 The service returns explanation and alternative candidates rather than a magic coordinate | **N** | No service. Worth noting the *pattern* exists elsewhere and would have been reusable: `route_plans.compass_explanation` (`0058:20-21`) caches the pipeline's explanation of stop order, which is exactly the shape §14.3 asks for. |
 | TR280 | §14.4 Sensitive anchors (hotel/private lodging) never appear in public or broad social projections | **C** | `src/test/tripPrivacy.test.ts:5-8` asserts the hotel name is absent from `toPrivateTripPreview`, and `0010_trip_plan.sql:22-23` forbids coordinates on the plan-item label outright. |
 | TR281 | §14.4 Traveler pins obey presence visibility and freshness contracts | **W** | Visibility yes and rigorously (`domain/trips/services/tripCrewLocation.ts:119-152`). Freshness no — TR165 is exactly this failure: a pin under a live grant is drawn as live regardless of the observation's age. |
-| TR282 | §14.4 Clusters and aggregate counts may be used where exact identity/location is unnecessary | **C** | `CrewMapSection.tsx:39-55#DensityMap` `DensityMap` renders rings and counts from status labels with **no coordinates at all** and no map SDK — the aggregate form the rule permits, chosen as the default rather than as a fallback. |
+| TR282 | §14.4 Clusters and aggregate counts may be used where exact identity/location is unnecessary | **C** | `CrewMapSection.tsx:42-58#DensityMap` `DensityMap` renders rings and counts from status labels with **no coordinates at all** and no map SDK — the aggregate form the rule permits, chosen as the default rather than as a fallback. |
 
 ### §15 Transport, Booking and External References
 
@@ -982,7 +982,7 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR289 | §15.2 Booking ownership remains with the booking/provider domain | **C** | Nothing in Trips creates or cancels a booking with a provider; `routes/tripReservations.ts` is import-and-record only (`:118` paste-import, `:189` manual create). |
 | TR290 | §15.2 Cancellation/refund policies imported as versioned facts, treated with provenance/confidence | **W** | Provenance and confidence are genuinely there: `0172:22-24` keeps `raw_text` (*"original pasted text (audit / re-extract)"*), `extraction` (*"model output for this row, verbatim"*) and `extraction_confidence` (*"model-reported 0..1 (never invented)"*). **Versioning is not** — a re-import overwrites; there is no policy version and no history of what the policy said when. |
 | TR291–TR295 | §15.3 On invalidating a booked activity the planner returns explicit side effects: booking at risk · cancellation deadline · potential cost · affected participants · required user confirmation | **N** ×5 | There is no planner and no invalidation path, so no side effects are computed. `cancellation_deadline_at` is stored (`0172:21`) and read by nothing on any change path. |
-| TR296 | §15.3 Automatic replanning may not silently cancel purchases | **C** ⌀ | Satisfied structurally: there is no automatic replanning (TR196) **and** no code path anywhere cancels a reservation as a side effect — the only reservation state changes are the explicit `/confirm` (`routes/tripReservations.ts:335`), `/dismiss` (`:527`) and `DELETE` (`:416`), each requiring a direct user action and an authorization check. Flagged `⌀` because the guarantee rests partly on the absence of the feature it guards. |
+| TR296 | §15.3 Automatic replanning may not silently cancel purchases | **C** ⌀ | Satisfied structurally: there is no automatic replanning (TR196) **and** no code path anywhere cancels a reservation as a side effect — the only reservation state changes are the explicit `/confirm` (`routes/tripReservations.ts:494#confirm`), `/dismiss` (`routes/tripReservations.ts:649#dismiss`) and `DELETE` (`routes/tripReservations.ts:675#router.delete`), each requiring a direct user action and an authorization check. Flagged `⌀` because the guarantee rests partly on the absence of the feature it guards. |
 | TR297 | §15.4 Booking/reservation history is append-only: confirmed then cancelled, not confirmed row deleted | **W** | Violated by a live endpoint. `routes/tripReservations.ts:416-437` — `DELETE /trips/:tripId/reservations/:id` issues `sc.from("trip_reservations").delete().eq("id", …)` and returns 204. The row is gone: no tombstone, no cancelled state (the `status` CHECK at `0172:26-27` has no `cancelled` value), no event. The authorization is stricter than for edit (*"creator or trip OWNER only"*, `:426-429`), which makes it a deliberate hard delete rather than an oversight. |
 | TR298 | §15.4 Compensation is represented as a new state/event so replay remains accurate | **N** | No compensating state, no event, no replay (TR406). |
 
@@ -995,7 +995,7 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR301 | Signal: rain arriving → invalidate weather-sensitive plan; create indoor fallback opportunity | **N** | No weather input to the trip domain at all. |
 | TR302 | Signal: taxi demand high → increase future transport uncertainty/cost for affected route chains | **N** | No transport uncertainty model (TR287). |
 | TR303 | Signal: event delayed → new free window may appear or downstream commitment may conflict | **N** | No free windows, no commitments, no downstream propagation. |
-| TR304 | Signal: friend nearby → meetup opportunity subject to both parties' privacy/presence | **W** | The capability exists outside Trips and is correctly gated: `compass/CompassTools.ts:208-214` `who_is_around` — *"Fully permission-gated: only people who opted in to Circle sharing appear, at the granularity THEY chose … Never returns precise location or coordinates."* It is Circle-scoped, produces no opportunity, and is not projected through a trip. |
+| TR304 | Signal: friend nearby → meetup opportunity subject to both parties' privacy/presence | **W** | The capability exists outside Trips and is correctly gated: `compass/CompassTools.ts:209-215` `who_is_around` — *"Fully permission-gated: only people who opted in to Circle sharing appear, at the granularity THEY chose … Never returns precise location or coordinates."* It is Circle-scoped, produces no opportunity, and is not projected through a trip. |
 | TR305 | The `SignalEstimate` contract | **N** | No trip-side signal type. (The platform's intel layer has a comparable contract in `lib/intelContracts.ts`; nothing in Trips consumes it.) |
 | TR306 | `value` + `confidence` | **N** | Absent in the trip domain. |
 | TR307 | `sourceClass` | **N** | Absent in the trip domain. |
@@ -1015,14 +1015,14 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR316 | NORMAL priority: discovery / execution / social | **C** | The default and only mode; `TripPage.tsx` composes hero → Compass brief → Today/Next → plans → posts. |
 | TR317 | AT_RISK priority: logistics / affected commitments / recovery | **N** | No priority switch. Nothing changes what a trip surface shows based on trip state. |
 | TR318 | SAFETY_EVENT priority: safety / official help / location coordination | **W** | The *content* exists — `services/safeReturn/` escalates through `escalationLevel: 0\|1\|2\|3` (`SafeReturnService.ts:33`) with contacts, notifications and an optional live share — but it escalates **notifications**, not the surface: no trip screen re-prioritises during an active Safe Return, and `app/safety-history.tsx` is a separate destination. |
-| TR319 | Commercial recommendations and entertainment discovery are suppressed when a severe operational or safety state requires attention | **N** | *Unguarded absence.* Nothing consults safety or disruption state before rendering recommendations. `TripPage.tsx:16` fetches the Compass brief unconditionally; there is no suppression hook anywhere on the trip surfaces. |
+| TR319 | Commercial recommendations and entertainment discovery are suppressed when a severe operational or safety state requires attention | **N** | *Unguarded absence.* Nothing consults safety or disruption state before rendering recommendations. `TripPage.tsx:17` fetches the Compass brief unconditionally; there is no suppression hook anywhere on the trip surfaces. |
 | TR320 | A rescue entry point | **N** | No rescue surface. `app/safety-*.tsx` and `services/safeReturn/` cover the timer-and-contacts flow; there is no typed-problem entry point. |
 | TR321–TR327 | Typed problems: missed transport · hotel issue · lost crew · no ride · travel-document issue · stranded traveller · emergency assistance | **N** ×7 | No typed-problem taxonomy exists. `SafeReturnService.ts:32` has a free-text `triggerReason` and an `emergencyNote` (`:38`) — unstructured strings, not a routed problem type. |
 | TR328 | Compass may organise context but must escalate to airline, airport, embassy/consulate, local emergency or human support where appropriate | **W** | Escalation exists and is human-directed, not institution-directed: `SafeReturnService` notifies the user's own contacts and trusted circle through `SafeReturnNotificationService`, with `SafeReturnTriggerService` driving it. There is no airline, airport, embassy or emergency-services handoff anywhere, and `services/appeals/` is a moderation path, not human support for a stranded traveller. |
 | TR329 | §17.4 Safe Return attaches to solo, subgroup or full-crew execution contexts | **W** | Solo: yes. Full-crew: yes — `SafeReturnService.ts:36-37` carries `notifyHostEnabled` and `notifyTripCrewEnabled`, and `CreateSessionInput` takes `tripId` and `planItemId` (`:30-31`), so a session is genuinely attached to a trip and a plan. Subgroup: impossible (TR151). Two of three. |
 | TR330 | §17.4 Status sharing is opt-in | **C** | Every channel is a separate boolean on the session (`SafeReturnService.ts:35-38`), and the crew card surfaces safe-return status only when the member set `shareSafeReturnStatus` (`domain/trips/services/tripCrewLocation.ts:154-156`). |
 | TR331 | §17.4 …purpose-limited | **C** | `safe_return_live_shares` is a distinct table from `trip_crew_location_sessions` (`0167_safety_ddl_reconcile.sql:126`), with its own contacts and its own `canReceiveLiveLocation` per contact (`SafeReturnService.ts:25`) — a safety share cannot be read as a social share. |
-| TR332 | §17.4 …time-limited | **C** | `0167:126-137` — `status IN ('active','stopped','expired')` with an `expires_at` index; `SafeReturnPrivacyGuard.ts:169#expired` refuses an expired session on read. |
+| TR332 | §17.4 …time-limited | **C** | `0167:126-137` — `status IN ('active','stopped','expired')` with an `expires_at` index; `SafeReturnPrivacyGuard.ts:176#expired` refuses a share at or after expiry on read. |
 | TR333 | §17.4 It exposes operational states such as RETURNING / ARRIVED / NEEDS_HELP rather than unnecessary continuous location | **C** | `SafeReturnService.ts:18#SafeReturnStatus` — `SafeReturnStatus = "pending" \| "active" \| "safe" \| "missed" \| "cancelled"`: `active` ≈ RETURNING, `safe` ≈ ARRIVED, `missed` ≈ NEEDS_HELP. Different words, exactly the semantics, and location sharing is a **separate opt-in** rather than the mechanism (`canReceiveLiveLocation`, `:25`). |
 
 ### §18 Offline, Sync and Multi-Device
@@ -1035,22 +1035,22 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR343 | The `QueuedTripOperation` contract | **N** | No operation queue. Every trip mutation is a direct `fetch` that fails on a dropped connection. |
 | TR344–TR348 | Offline-safe operations: join/leave plan · ready/presence change · complete activity · save idea · selected low-risk edits | **N** ×5 | No queue, and three of the five have no operation to queue (join/leave a plan requires plan participants, TR83; ready/presence has no set-presence write; complete-activity has no command). |
 | TR349 | Sensitive or high-conflict mutations may require revalidation after reconnect | **N** | No reconnect path to revalidate on. |
-| TR350 | §18.3 Saved ideas / reactions merge as set operations with idempotency | **W** | The *storage* is a set — `trip_saved_places` with a per-place row and a delete-by-entry endpoint (`routes/trips-expansion.ts:2120,2173`) — so a duplicate add is naturally absorbed. There is no idempotency key and no merge on reconnect, because there is no offline write. |
+| TR350 | §18.3 Saved ideas / reactions merge as set operations with idempotency | **W** | The *storage* is a set — `trip_saved_places` with a per-place row and a delete-by-entry endpoint (`routes/trips-expansion.ts:2126,2179`) — so a duplicate add is naturally absorbed. There is no idempotency key and no merge on reconnect, because there is no offline write. |
 | TR351 | §18.3 Presence: newest valid observation with expiry/confidence; never simple last-write-wins across stale devices | **W** | Expiry is honoured (`domain/trips/services/tripCrewLocation.ts:142`); confidence does not exist (TR162); and the underlying `user_location_state` is a single mutable row — last write wins, and a stale device's write is indistinguishable from a fresh one because there is no observation timestamp comparison on write. |
 | TR352 | §18.3 Confirmed booking/time: optimistic concurrency with explicit conflict/proposal | **N** | No version, no `If-Match`, no conflict response. `routes/tripReservations.ts:263` `PATCH …/reservations/:id` is last-write-wins. |
-| TR353 | §18.3 Membership/permissions: server authority; stale offline writes rejected/reconciled | **C** | Server authority is real and tested: membership is resolved server-side on every read and write (`domain/trips/invariants/tripMembership.ts:115#isAcceptedTripMember`), a removed member loses access on the next request (`src/test/tripPrivacy.test.ts:11`), and no membership state is client-authoritative. There are no offline writes to reject, which makes this partly structural. |
+| TR353 | §18.3 Membership/permissions: server authority; stale offline writes rejected/reconciled | **C** | Server authority is real and tested: membership is resolved server-side on every read and write (`domain/trips/invariants/tripMembership.ts:121#isAcceptedTripMember`), a removed member loses access on the next request (`src/test/tripPrivacy.test.ts:11`), and no membership state is client-authoritative. There are no offline writes to reject, which makes this partly structural. |
 | TR354 | §18.4 Server aggregate version is canonical | **N** | No version (TR12). |
-| TR355 | §18.4 Clients must not declare local write time as authoritative ordering across devices | **C** | They do not: `trips.updated_at` is set by a database trigger (`migrations/0001_spine.sql:91-93` `trg_trips_updated`), `trip_plan_items.updated_at` is set server-side (`routes/trips.ts:1538`), and `domain/trips/invariants/tripStatus.ts:1-10` exists precisely to stop two *servers* disagreeing about time. No client clock reaches an ordering column. |
+| TR355 | §18.4 Clients must not declare local write time as authoritative ordering across devices | **C** | They do not: `trips.updated_at` is set by a database trigger (`migrations/0001_spine.sql:91-93` `trg_trips_updated`), `trip_plan_items.updated_at` is set server-side (`artifacts/api-server/src/routes/trips.ts:2019#updated_at: new Date(seenAt`), and `domain/trips/invariants/tripStatus.ts:1-10` exists precisely to stop two *servers* disagreeing about time. No client clock reaches an ordering column. |
 
 ### §19 Projections and APIs
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | TR356 | `TripTodayProjection` | **N** | TR180. |
-| TR357 | `TripTimelineProjection` | **W** | `GET /trips/:tripId/plan` (`routes/trips.ts:1348`) returns the ordered plan; the client builds `TimelineDay[]` (`src/types/models.ts`, rendered at `TripPage.tsx:241-264`). A client-assembled day list, not a server projection with a version and a freshness. |
-| TR358 | `TripMapProjection` | **W** | `GET /trips/:tripId/plan/map` (`routes/trips.ts:1418`) — plan items with coordinates and nothing else from §14.1's eleven layers. |
-| TR359 | `TripCrewProjection` | **W** | `GET /trips/:tripId/crew/map` (`routes/tripCrewLocation.ts:287#crew/map`) is the closest thing to a real projection in the trip domain — it is assembled server-side, privacy-resolved before serialization, and returns a typed card list. It carries no `generatedAt`, no version and no freshness, and it is behind `trip_crew_map_enabled`, seeded false. |
-| TR360 | `TripCompassProjection` | **N** | Compass reads raw tables (`CompassTools.ts:433-480`). |
+| TR357 | `TripTimelineProjection` | **W** | `GET /trips/:tripId/plan` (`routes/trips.ts:1733#router.get("/trips/:tripId/plan",`) returns the ordered plan; the client builds `TimelineDay[]` (`src/types/models.ts`, rendered at `TripPage.tsx:242-265`). A client-assembled day list, not a server projection with a version and a freshness. |
+| TR358 | `TripMapProjection` | **W** | `GET /trips/:tripId/plan/map` (`routes/trips.ts:1409`) — plan items with coordinates and nothing else from §14.1's eleven layers. |
+| TR359 | `TripCrewProjection` | **W** | `GET /trips/:tripId/crew/map` (`routes/tripCrewLocation.ts:288#crew/map`) is the closest thing to a real projection in the trip domain — it is assembled server-side, privacy-resolved before serialization, and returns a typed card list. It carries no `generatedAt`, no version and no freshness, and it is behind `trip_crew_map_enabled`, seeded false. |
+| TR360 | `TripCompassProjection` | **N** | Compass reads raw tables (`CompassTools.ts:434-481`). |
 | TR361 | `TripSafetyProjection` | **N** | Safety has services and endpoints, not a trip projection. |
 | TR362 | `TripMemoryProjection` | **N** | Nothing projects a trip into Memory. |
 | TR363 | `TripPassportProjection` | **W** | It exists and points the other way: `services/passport/PassportConsumerProjections.ts:31` builds a **Trips-facing view of the Passport** (*"trips → TABLE 22 Trips row"*), and `src/test/tripsPassportProjection.test.ts` proves it. Trip completion does feed Passport, but through stamps (`src/test/passportStatsFromTripCompletion.test.ts:1-13` — `awardTripCompletionStamps` → `user_stamps` with `source_type="trips"`), not through a projection. |
@@ -1061,14 +1061,14 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR368 | Consumers reject or visibly degrade on stale/incompatible critical projections | **W** | Degradation is real and tested where it exists: `routes/tripCrewLocation.ts:164-167` returns `{ featureEnabled: false, members: [], totalCount: 0 }` rather than an error when the flag is off; `src/test/tripsHostingDegraded.test.ts` covers the degraded host path; `domain/trips/services/tripReadiness.ts:14-18` wraps every optional source read so *"absence degrades to 'no data' instead of an error."* None of it is staleness-driven, because nothing carries freshness. |
 | TR369 | `GET /trips/:id/context` | **N** | Not registered. |
 | TR370 | `GET /trips/:id/today` | **N** | Not registered. |
-| TR371 | `GET /trips/:id/map` | **W** | `GET /trips/:tripId/plan/map` (`routes/trips.ts:1418`) — a plan-marker list under a different path. |
-| TR372 | `GET /trips/:id/crew` | **W** | `GET /trips/:tripId/crew/map` (`routes/tripCrewLocation.ts:287#crew/map`) plus four sibling crew endpoints (`:187,213,241,313`). |
-| TR373 | `GET /trips/:id/timeline` | **W** | `GET /trips/:tripId/plan` (`routes/trips.ts:1348`). |
+| TR371 | `GET /trips/:id/map` | **W** | `GET /trips/:tripId/plan/map` (`routes/trips.ts:1409`) — a plan-marker list under a different path. |
+| TR372 | `GET /trips/:id/crew` | **W** | `GET /trips/:tripId/crew/map` (`routes/tripCrewLocation.ts:288#crew/map`) plus four sibling crew endpoints (`:187,213,241,313`). |
+| TR373 | `GET /trips/:id/timeline` | **W** | `GET /trips/:tripId/plan` (`routes/trips.ts:1733#router.get("/trips/:tripId/plan",`). |
 | TR374 | `POST /trips/:id/commands` | **N** | Not registered, and no command exists to post (TR49). |
 | TR375 | `POST /trips/:id/simulate` | **N** | Not registered. |
 | TR376 | `GET /trips/:id/decisions/:decisionId/explain` | **N** | Not registered; no decision ledger. |
 | TR377 | `GET /trips/:id/snapshots/:version` | **N** | Not registered; no snapshots, no versions. |
-| TR378 | §19.3 Public/mobile write endpoints issue typed commands; they do not expose broad direct CRUD over canonical Trip tables | **W** | The exact opposite is what ships, and at scale: **97 registered trip endpoints** across seven route files (21 in `trips.ts`, 52 in `trips-expansion.ts`, 8 crew, 7 reservations, 5 budget, 3 readiness, 1 draft), of which roughly half are direct CRUD over canonical tables — `POST/PATCH/DELETE /trips/:tripId/plan/items[/:itemId]`, `/destinations`, `/notes`, `/documents`, `/saved-places`, `/checklists[/items]`, `/reminders`, `/budget`, `/members`, `/reservations`. `routes/trips.ts:1538-1551` is the canonical example: fourteen `if (patch.X !== undefined) dbPatch.y = patch.X` lines feeding one `update`. It is **W** and not **N** because the writes are authorized (TR52) and schema-validated (TR51) — the discipline the rule was protecting is partly present; the shape it mandates is absent. |
+| TR378 | §19.3 Public/mobile write endpoints issue typed commands; they do not expose broad direct CRUD over canonical Trip tables | **W** | The exact opposite is what ships, and at scale: **97 registered trip endpoints** across seven route files (21 in `trips.ts`, 52 in `trips-expansion.ts`, 8 crew, 7 reservations, 5 budget, 3 readiness, 1 draft), of which roughly half are direct CRUD over canonical tables — `POST/PATCH/DELETE /trips/:tripId/plan/items[/:itemId]`, `/destinations`, `/notes`, `/documents`, `/saved-places`, `/checklists[/items]`, `/reminders`, `/budget`, `/members`, `/reservations`. `routes/trips.ts:1535-1548` is the canonical example: fourteen `if (patch.X !== undefined) dbPatch.y = patch.X` lines feeding one `update`. It is **W** and not **N** because the writes are authorized (TR52) and schema-validated (TR51) — the discipline the rule was protecting is partly present; the shape it mandates is absent. |
 | TR379 | §19.4 Projection workers consume domain events/outbox entries and are idempotent by event id + aggregate version | **N** | No projection workers. The two trip workers that exist (`server/trips/projectionWorkers/tripReminderScheduler.ts`, `server/trips/projectionWorkers/tripCrewLiveShareScheduler.ts`) are timer-driven pollers over their own tables (TR75). |
 | TR380 | §19.4 Rebuild jobs can regenerate projections from canonical state/events without changing business state | **W** | One exists and it is genuinely a rebuild: `domain/trips/services/tripReadiness.ts:1-7` recomputes readiness from source tables and upserts by `(trip_id, dedupe_key)` with a stale-row sweep, changing no business state. It rebuilds from canonical *state*, not from events, and it is the only one. |
 
@@ -1102,7 +1102,7 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR399 | `stale_presence_render_attempt_total` | **N** | The single most telling absence in §21: the metric exists to catch exactly the defect at TR165, and neither the metric nor the detection exists, so the regression is not merely unmeasured — it is unmeasurable. |
 | TR400 | `trip_event_replay_mismatch_total` | **N** | No replay (TR406). |
 | TR401 | The `TripDecision` ledger contract (inputs, sources, assumptions, constraints, result, confidence, engineVersions, calculatedAt) | **N** | No decision ledger. `trip_activity_log.metadata` holds `{ fields: [...] }` on an update (`routes/trips-expansion.ts:440`) — which columns changed, not why. |
-| TR402 | Any consequential automated suggestion/replan is explainable from stored inputs and versioned algorithms | **W** | One narrow instance is genuinely explainable: `route_plans.compass_explanation` (`0058_trip_flow.sql:20-21`) caches *"Compass pipeline output explaining stop order"* and `services/routeOptimizer.ts:23` generates it, and `route_plans.is_approximated` (`:22`) records the algorithm's own limitation. There is no engine version, no stored inputs and no other explainable decision. |
+| TR402 | Any consequential automated suggestion/replan is explainable from stored inputs and versioned algorithms | **W** | One narrow instance is genuinely explainable: `route_plans.compass_explanation` (`0058_trip_flow.sql:20-21`) caches *"Compass pipeline output explaining stop order"* and `artifacts/api-server/src/services/routeOptimizer.ts:464#const compassExplanation = buildCompassExplanation` generates it, and `route_plans.is_approximated` (`artifacts/api-server/src/services/routeOptimizer.ts:62#isApproximated: true`) records the algorithm's own limitation. There is no engine version, no stored inputs and no other explainable decision. |
 | TR403 | …without retaining unnecessary sensitive raw data | **W** | Mostly honoured — `route_plans` stores an explanation, not the inputs. The counter-example is `trip_reservations.raw_text` (`0172:22`), which retains the traveller's entire pasted booking email verbatim, indefinitely, for re-extraction. Justified in its header (*"audit / re-extract"*) and it is exactly the retention this rule asks to avoid. |
 | TR404 | §21.3 Optimise for successful real-world action and coordination, not screen time | **C** ⌀ | No screen-time metric exists in the trip domain, and the surfaces are task-shaped: `trips.progress` (`0001_spine.sql:86`) and `domain/trips/services/tripReadiness.ts:57-60` both measure *completeness of preparation*. Flagged `⌀` — the guarantee rests on the absence of an engagement metric rather than on a positive real-world-action metric, of which there is none either. |
 
@@ -1119,7 +1119,7 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR411 | Safety/authorization invariants block merge regardless of product experiment | **C** | This one is met, and by the platform's strongest machinery: ~40 `src/scripts/check*.ts` ratchets run in CI, including `checkAuthorizationContract.ts`, `checkSilentSupabaseWrites.ts`, `checkLocationPurposes.ts`, `checkDataRights.ts`, `rlsDispositions.ts` (which carries `trip_activity_log` at `:458` and `trip_area_preferences` at `:459`) and `checkWriterlessReads.ts`. A trip change that weakened an authorization contract would fail the build. |
 | TR412 | §22.4 An earlier hard commitment cannot increase the preceding certified free window | **N** | Vacuous and unguarded: no commitments, no windows, no invariant test. |
 | TR413 | §22.4 A closed-before-arrival activity cannot remain executable | **N** | No opening hours as a constraint (TR230), no executability concept. |
-| TR414 | §22.4 A removed participant cannot receive future precise trip presence through that Trip | **C** | Proven, and it is the only §22.4 invariant with a test: removal deletes the `trip_members` row (`routes/trips.ts:2326#members/:userId` `DELETE /trips/:tripId/members/:userId`), `routes/tripCrewLocation.ts:170-174` refuses a non-member with `not_member`, and `src/test/tripPrivacy.test.ts:11` asserts *"A removed member immediately receives the preview on the next request."* Caveat recorded at TR109: the same gate admits *invited* members, so the invariant holds for removal and is looser than it should be for admission. |
+| TR414 | §22.4 A removed participant cannot receive future precise trip presence through that Trip | **C** | Proven, and it is the only §22.4 invariant with a test: removal deletes the `trip_members` row (`routes/trips.ts:2382#members/:userId` `DELETE /trips/:tripId/members/:userId`), `routes/tripCrewLocation.ts:170-174` refuses a non-member with `not_member`, and `src/test/tripPrivacy.test.ts:11` asserts *"A removed member immediately receives the preview on the next request."* Caveat recorded at TR109: the same gate admits *invited* members, so the invariant holds for removal and is looser than it should be for admission. |
 | TR415 | §22.4 An unknown place identity cannot be silently treated as a canonical place match | **C** | `0010_trip_plan.sql:14-15` types the source (`'manual'` default), `lib/placeIdBridge.ts` is the only sanctioned crossing, and `scripts/checkSchemaReferences.ts` is the ratchet. An unresolved place stays typed as manual. |
 | TR416 | §22.4 A projection's `sourceTripVersion` may never exceed the canonical aggregate version | **N** | Neither side of the comparison exists (TR12, TR365). |
 | TR417 | §22.4 A duplicate command with the same idempotency key cannot produce a duplicate state transition | **N** | No idempotency key anywhere in the trip domain. The nearest artifact is a route-level short-circuit — `routes/trips-expansion.ts:515` returns `{ status: "completed", idempotent: true }` when a trip is already completed — a per-endpoint guard, not the invariant. |
@@ -1156,12 +1156,12 @@ column is proven anywhere.
 | --- | --- | --- | --- |
 | TR434 | §24 Phase 0 — inventory the existing Trip tables/routes/services against the new kernel and freeze semantic drift by documenting current write paths; do not big-bang rewrite | **N** | No such inventory exists. `docs/` holds `TRIP_PASS_2_REPORT.md` (a product QA pass) and no map of trip write paths to a kernel. This census is, so far as I can find, the first enumeration of the trip write surface — which is itself the finding: **Phase 0 was never done, and every later phase depends on it.** |
 | TR435 | §24 Phase 1 — ratchet direct writes: new code must use commands; legacy paths are enumerated and reduced | **N** | No ratchet, no enumeration, no reduction. The platform demonstrably *can* build such ratchets (~40 `check*.ts` scripts, including table-specific write-boundary migrations like `2158_post_media_write_boundary.sql` and `2147_hidden_gems_write_boundary.sql`) — none exists for trips, and the direct-write count grew rather than shrank (97 endpoints). |
-| TR436 | §24 Phase 6 — safety, security, privacy, cost and irreversible-action gates remain independent controls | **C** | They are independent and they are separate flags: `trip_crew_map_enabled`, `trip_crew_live_share_enabled`, `trip_crew_ghost_mode_enabled` (`0041_trip_crew_location.sql:63`) and `trip_readiness_enabled` (`0170:76`) are four distinct gates, all seeded false, each guarding a different class of exposure — plus the platform-wide kill switches (`lib/featureFlags.isKillSwitchEngaged`, consumed at `lib/mediaPipeline.ts:112`). |
+| TR436 | §24 Phase 6 — safety, security, privacy, cost and irreversible-action gates remain independent controls | **C** | They are independent and they are separate flags: `trip_crew_map_enabled`, `trip_crew_live_share_enabled`, `trip_crew_ghost_mode_enabled` (`0041_trip_crew_location.sql:63`) and `trip_readiness_enabled` (`0170:76`) are four distinct gates, all seeded false, each guarding a different class of exposure — plus the platform-wide kill switches (`lib/featureFlags.isKillSwitchEngaged`, consumed at `lib/mediaPipeline.ts:115`). |
 | TR437 | §25 New capabilities integrate by consuming Trip Context, issuing Trip Commands, emitting/consuming typed events and projecting outcomes — **not by adding another isolated itinerary feature** | **N** | The tree contains the counter-example the clause was written to prevent: `route_plans` / `route_stops` / `route_legs` (`0058_trip_flow.sql:9,57,102`) is a **second itinerary system** with its own stop ordering, its own optimizer, its own checkpoint state and its own checkpoint state, attached to a trip through a *nullable* `trip_id` (`:12`). ~~A trip's crew cannot read the trip's own route plan.~~ **STRUCK, see §32** — three member-read policies exist and the sentence was an inverted reading of `:29`. Everything else in this row stands: two itineraries, no shared context, no events. |
 | TR438 | App A `src/domain/trips/` (contracts, commands, events, policies, invariants, services, projections, replay) | **N** | No `src/domain/` directory exists in `artifacts/api-server/src`. Trip logic lives in `routes/` (10,606 lines across seven files), `lib/trip*.ts` (eight modules) and `services/tripCrew/`. |
 | TR439 | App A `src/features/trips/` (today, timeline, crew, map, planning, disruption) | **W** | `travel-buddy-standalone/src/features/` contains `map`, `media`, `passport` and `wall` — **no `trips`**. Trip UI lives in `src/components/TripPage.tsx`, `TripsTab.tsx`, `components/trip/`, `components/tripCrew/` and `app/trip/`. Two of the six named concerns (crew, planning) have a directory; today, timeline, map and disruption do not. |
 | TR440 | App A `server/trips/` (commandRoute, readRoutes, outboxWorker, projectionWorkers, integrationAdapters) | **W** | Read routes exist and are substantial; `server/trips/projectionWorkers/tripReminderScheduler.ts` and `server/trips/projectionWorkers/tripCrewLiveShareScheduler.ts` are workers of a kind; `routes/tripReservations.ts:118` is an integration adapter of a kind. The command route, the outbox worker and the projection workers do not exist. |
-| TR441 | App B `TRIP_AUTH_*` reason codes | **W** | The *behaviour* is there and the codes are not: `lib/http.ts` `sendError` emits `"forbidden"` / `"not_found"` / `"not_member"` (`routes/tripCrewLocation.ts:172`) — a platform-wide vocabulary with no `TRIP_AUTH_` family and no per-reason granularity. |
+| TR441 | App B `TRIP_AUTH_*` reason codes | **W** | The *behaviour* is there and the codes are not: `lib/http.ts` `sendError` emits `"forbidden"` / `"not_found"` / `"not_member"` (`artifacts/api-server/src/routes/tripCrewLocation.ts:108#sendError(res, "not_member"`) — a platform-wide vocabulary with no `TRIP_AUTH_` family and no per-reason granularity. |
 | TR442 | `TRIP_VERSION_*` | **N** | No versioning (TR12). |
 | TR443 | `TRIP_TEMPORAL_*` | **N** | No temporal checks (TR128). |
 | TR444 | `TRIP_SPATIAL_*` | **N** | No spatial checks (TR134). |
@@ -1253,7 +1253,7 @@ foolish to discard them:
 - **`domain/trips/services/tripCrewLocation.ts:96-103,119-122`** — three independent fail-closed conditions
   before an exact coordinate, ghost mode absolute and checked first. §6.2's "membership
   does not imply precise location access" enforced structurally.
-- **`compass/CompassTools.ts:19,178-181,249`** — propose-only, with the authorization check
+- **`compass/CompassTools.ts:19,179-182,250`** — propose-only, with the authorization check
   run *before the proposal is returned* (`:712-716`) and an explicit instruction to the
   model never to claim the item was added. §12.2's hard boundary, met exactly.
 - **`0172_trip_reservations.sql:1-6,22-24`** — an LLM extraction that lands in
@@ -1274,7 +1274,7 @@ though the effect is not:
 | --- | --- | --- |
 | TR157–TR166, TR260, TR281, TR359 (crew presence and the Trip Map) | All behind `trip_crew_map_enabled`, seeded false (`0041:63`), alongside `trip_crew_live_share_enabled` and `trip_crew_ghost_mode_enabled`. The stale-live defect at TR165 is real code and may never have rendered for a user. | The production flag value. |
 | TR140–TR143, TR188, TR314–TR315 (readiness, next-best-action, arrival board) | Behind `trip_readiness_enabled`, seeded false (`0170:76`). | The production flag value. |
-| TR173–TR178 (Locate My Friends) | `locate_friends_sessions`, `_members`, `_positions`, `_audit` are **absent from production** (`scripts/checkProductionDrift.ts:177-180`). Built, mis-scoped to `route_plans` rather than trips, and undeployed. | Applying the migration, and a decision about the scope. |
+| TR173–TR178 (Locate My Friends) | `locate_friends_sessions`, `_members`, `_positions`, `_audit` are **absent from production** (`scripts/checkProductionDrift.ts:207-210`). Built, mis-scoped to `route_plans` rather than trips, and undeployed. | Applying the migration, and a decision about the scope. |
 | TR12, TR77 (no `version` column on `trips`) | Established from the migration chain plus the production table snapshot, which lists tables and not columns. A column added out-of-band would not appear. | A column-level production snapshot — though the verdict would not move: **no code anywhere reads or writes a trip version**, which is the load-bearing half. |
 
 ## 8. Three method caveats
@@ -2873,25 +2873,27 @@ a line with no identifier on it at all were read one at a time against the tree.
 
 ### 37.2 The drift, measured
 
+The last column records the original audit distances. Current call sites move as the code changes.
+
 | citation as written | what it claims | where it actually is | off by |
 |---|---|---:|---:|
-| `routes/trips-expansion.ts:2542` | the only reader of `trip_activity_log` | `:3183` | **641** |
-| `routes/trips.ts:1690#const start = new Date(tripStartDate + "T00:00:00Z").getTime();` | `DELETE /trips/:tripId/members/:userId` | `artifacts/api-server/src/routes/trips.ts:2330#router.delete("/trips/:tripId/members/:userId"` | **480** |
-| `routes/trips.ts:1527,1591` | `canEditPlanItem` call sites | `:1878,1946` | **369** |
-| `routes/trips.ts:1467` | `canEditPlan` before plan create | `:1700` | **219** |
+| `routes/trips-expansion.ts:2545` | the activity feed query (now `artifacts/api-server/src/routes/trips-expansion.ts:3176#.from("trip_activity_log")`) | then line 3186 | **641** |
+| `routes/trips.ts:1697#const start = new Date(tripStartDate + "T00:00:00Z").getTime();` | `DELETE /trips/:tripId/members/:userId` | `artifacts/api-server/src/routes/trips.ts:2386#router.delete("/trips/:tripId/members/:userId"` | **480** |
+| `routes/trips.ts:1528,1592` | `canEditPlanItem` call sites | `routes/trips.ts:2011#const auth = await canEditPlanItem`, `routes/trips.ts:2167#const auth = await canEditPlanItem` | **369** |
+| `routes/trips.ts:1468` | `canEditPlan` before plan create | `routes/trips.ts:1859#const permitted = await canEditPlan` | **219** |
 | `domain/trips/services/tripCrewLocation.ts:104-146` | `resolveExactCoords` | `:239` | **135** |
 | `routes/tripCrewLocation.ts:313` | `POST …/crew/live-share/start` | line 400 | **87** |
 | `routes/tripCrewLocation.ts:156` | `GET …/crew/map` | `:233` | **77** |
 | `domain/trips/services/tripCrewLocation.ts:119-122` | ghost mode checked first | `:163-164` | **44** |
-| `domain/trips/invariants/tripMembership.ts:23` | `isAcceptedTripMember` | line 45 | **22** |
+| `domain/trips/invariants/tripMembership.ts`, then line 23 | `isAcceptedTripMember` (now `artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:121#function isAcceptedTripMember`) | line 45 | **22** |
 | `SafeReturnPrivacyGuard.ts:128` | refuses an expired session | `:144` | **16** |
-| `lib/http.ts:534` / `:594` | `canEditPlan` / `canEditPlanItem` | `:544` / `:604` | **10** |
-| `TripPage.tsx:203-208` | `openTripChat` call site | `:211` | **8** |
-| `CompassTools.ts:186-189` | the `add_to_trip` tool | `:177` | 3 |
+| `lib/http.ts:599` / `:659` | `canEditPlan` / `canEditPlanItem` | `:544` / `:604` | **10** |
+| `TripPage.tsx:204-209` | `openTripChat` call site | `:212` | **8** |
+| `CompassTools.ts:187-190` | the `add_to_trip` tool | `:178` | 3 |
 | `domain/trips/invariants/tripStatus.ts:29-60` | `computeTripStatus` | `:91#computeTripStatus` | 1 |
-| `CrewMapSection.tsx:37-54` | `DensityMap` | `:37` | 1 |
+| `CrewMapSection.tsx:40-57` | `DensityMap` | `:40` | 1 |
 | `domain/trips/services/tripReadiness.ts:8-12` | the CRITICAL-VISIBILITY RULE | `:9` | 1 |
-| `SafeReturnService.ts:17` | `SafeReturnStatus` | `:18` | 1 |
+| `SafeReturnService.ts`, then line 17 | `SafeReturnStatus` | `artifacts/api-server/src/services/safeReturn/SafeReturnService.ts:18#export type SafeReturnStatus` | 1 |
 
 **Every one of these stayed IN RANGE**, so `check:doc-citations` was green on all of
 them, every run, for as long as they have been wrong. This is precisely the class that
@@ -3303,7 +3305,7 @@ either half of the TR89/TR90 pair restored.**
 ### 39.4 The thirty rows
 
 Verdicts are **W**, not C, for the reason §29.5 already fixed for their
-siblings: merged is not deployed. `checkProductionDrift.ts:135` classifies
+siblings: merged is not deployed. `checkProductionDrift.ts:139` classifies
 `trip_outcomes` "unapplied — in portava-ci, absent from production", and
 `trip_kernel_enabled` is seeded **FALSE** (`2420_trip_kernel_foundation.sql:190`).
 Every row below is built, reachable and tested; none of it is realized.
@@ -3515,13 +3517,13 @@ reaching the client as a bare `forbidden` / `not_found`.
   `sendTripRefusal` (`:169`), which THROWS on an internal-only reason.
   `sendError` gains an optional `reason` (`lib/http.ts:172`) — every existing
   envelope byte-identical.
-- **Eight call sites converted:** `routes/trips.ts:877` (PATCH → `canEditTrip`),
-  `:1180` and `:2114` (invite, add member → `canInviteParticipant`);
-  `routes/trips-expansion.ts:1030`, `:1156` (approve/decline join request →
-  `canManageJoinRequests`), `:3356` (`GET /trips/:tripId` → `canViewTrip`,
-  with the locked sentinel now carrying the reason at `:3392`);
-  `routes/tripReservations.ts:96#const booking = await canManageBooking(sc, { userId: user.id }, tripId, "read"` (gate) and `routes/tripReservations.ts:677#const del = await canManageBooking(sc, { userId }, (trip as any).id, "delete"` (delete →
-  `canManageBooking`); `routes/safeReturn.ts:339#canManageSafety` (session create →
+- **Eight call sites converted:** `routes/trips.ts:888` (PATCH → `canEditTrip`),
+  `:1181` and `:2115` (invite, add member → `canInviteParticipant`);
+  `routes/trips-expansion.ts:1072#canManageJoinRequests`, `routes/trips-expansion.ts:1203#canManageJoinRequests` (approve/decline join request →
+  `canManageJoinRequests`), `routes/trips-expansion.ts:3359#canViewTrip` (`GET /trips/:tripId` → `canViewTrip`,
+  with the locked sentinel now carrying the reason at `routes/trips-expansion.ts:3400#reason: view.reason`);
+  `routes/tripReservations.ts:97#const booking = await canManageBooking(sc, { userId: user.id }, tripId, "read"` (gate) and `routes/tripReservations.ts:685#const del = await canManageBooking(sc, { userId }, (trip as any).id, "delete"` (delete →
+  `canManageBooking`); `routes/safeReturn.ts:341#canManageSafety` (session create →
   `canManageSafety`); `domain/trips/services/tripCrewLocation.ts:170` (`buildCrewCard` →
   `canSeePresence`).
 - `scripts/checkTripPolicyCallsites.ts` — the ratchet. Measured with its OWN
@@ -3536,7 +3538,7 @@ reaching the client as a bare `forbidden` / `not_found`.
 `POST /me/safe-return/sessions` wrote `trip_id` from the request body with **no
 membership check** — any signed-in user could attach a Safe Return session,
 and its `notify_trip_crew_enabled`, to any trip id. `canManageSafety` refuses
-it `TRIP_AUTH_NOT_CREW` (`routes/safeReturn.ts:339#canManageSafety`). Recorded under TR111.
+it `TRIP_AUTH_NOT_CREW` (`routes/safeReturn.ts:341#canManageSafety`). Recorded under TR111.
 
 **Tests.** `tripPolicy.test.ts` is the §6.2 matrix — anonymous, non-member,
 removed, invited, viewer (the schema's nearest to "guest": crew, read-only),
@@ -3560,20 +3562,20 @@ mistaken for "built".
 |---|---|---|---|
 | TR101 `capabilities derive from role + trip policy + plan membership + privacy scope` | W | **C** | All four inputs, by name: `canViewTrip` combines role with **privacy scope** (`visibility`); `canCreatePlan` combines role with **trip policy** (`plan_edit_permission` + `plan_editors`); `canModifyPlan` and `canManageBooking("delete")` combine role with **plan/row membership** (creator). |
 | TR102 `application code calls policy functions rather than scattering host checks` | W | **W** | **Holds W, and now says by how much.** Nine functions exist and eight sites call them; **38 inline copies remain** in three route files, down from 47, under a ratchet that fails on growth (`checkTripPolicyCallsites.ts:72`). "Rather than" is not yet true — it is true at 8 of 46 sites, and the number is now measured every build instead of once. |
-| TR103 `canViewTrip(actor, trip)` | W | **C** | `domain/trips/policies/tripPolicy.ts:138`; called from `GET /trips/:tripId` (`routes/trips-expansion.ts:3360`); `tripPrivacy.test.ts` pins every outcome through the route and the matrix pins the rule. |
-| TR104 `canInviteParticipant(actor, trip)` | W | **C** | `:185`; called at `routes/trips.ts:1200#if (!parsedInvite.success) { res.status(400).json({ error: "invalid_payload",` and `:2144`. Owner only — the kernel's INVITE_PARTICIPANT capability — with `canManageJoinRequests` (`:201`) kept apart for the host rule, because the kernel keeps them apart. |
-| TR105 `canEditTrip(actor, trip)` | W | **C** | `:215`; called at `routes/trips.ts:877`. |
-| TR108 `canManageBooking(actor, trip)` | W | **C** | `:273`; the crew gate at `routes/tripReservations.ts:96#const booking = await canManageBooking(sc, { userId: user.id }, tripId, "read"` and the stricter delete rule at `routes/tripReservations.ts:677#const del = await canManageBooking(sc, { userId }, (trip as any).id, "delete"`, which had been a route-local comparison. |
+| TR103 `canViewTrip(actor, trip)` | W | **C** | `domain/trips/policies/tripPolicy.ts:138`; called from `GET /trips/:tripId` (`routes/trips-expansion.ts:3366`); `tripPrivacy.test.ts` pins every outcome through the route and the matrix pins the rule. |
+| TR104 `canInviteParticipant(actor, trip)` | W | **C** | `:185`; called at `routes/trips.ts:1237#const invite = await canInviteParticipant` and `routes/trips.ts:2295#const add = await canInviteParticipant`. Owner only — the kernel's INVITE_PARTICIPANT capability — with `canManageJoinRequests` (`:202`) kept apart for the host rule, because the kernel keeps them apart. |
+| TR105 `canEditTrip(actor, trip)` | W | **C** | `:216`; called at `routes/trips.ts:888`. |
+| TR108 `canManageBooking(actor, trip)` | W | **C** | `:274`; the crew gate at `routes/tripReservations.ts:97#const booking = await canManageBooking(sc, { userId: user.id }, tripId, "read"` and the stricter delete rule at `routes/tripReservations.ts:685#const del = await canManageBooking(sc, { userId }, (trip as any).id, "delete"`, which had been a route-local comparison. |
 | TR109 `canSeePresence(actor, subject, trip)` | W | **C** | `domain/trips/policies/tripPresencePolicy.ts:39` — a PREDICATE, not a card: ghost wins, an active (checked, unexpired, fail-closed on unparseable) live-share grant overrides a hidden default, else the default decides. `buildCrewCard` calls it for its fork (`domain/trips/services/tripCrewLocation.ts:170`), so card and predicate cannot disagree; 46 crew-card tests unchanged and green. |
-| TR111 `canManageSafety(actor, trip)` | W | **C** | `:310`; called at `routes/safeReturn.ts:339#canManageSafety`. Its first live effect is the gap above: a session can no longer be attached to a trip its owner is not on. |
-| TR115 `negative assertions for anonymous, non-member, removed member, guest, host, service-facing` | W | **C** | All six in one matrix (`tripPolicy.test.ts`), per capability. "Guest" has no row in `member_role`; the nearest is `viewer` (crew, read-only) and it is tested as such, stated rather than assumed. Service-facing at `:353`. |
-| TR441 `TRIP_AUTH_*` | W | **C** | Emitted by the kernel (SQL, 2420–2500) AND by every converted route through `sendTripRefusal` — `TRIP_AUTH_NOT_OWNER`, `TRIP_AUTH_NOT_HOST`, `TRIP_AUTH_NOT_CREW` on the wire with the `forbidden` envelope. `TRIP_AUTH_BLOCKED` is internal-only and `sendTripRefusal` throws rather than leak it (`tripReasonCodes.ts:204#INTERNAL_ONLY_REASONS`, `:220#internal-only`). |
+| TR111 `canManageSafety(actor, trip)` | W | **C** | `:310`; called at `routes/safeReturn.ts:341#canManageSafety`. Its first live effect is the gap above: a session can no longer be attached to a trip its owner is not on. |
+| TR115 `negative assertions for anonymous, non-member, removed member, guest, host, service-facing` | W | **C** | All six in one matrix (`tripPolicy.test.ts`), per capability. "Guest" has no row in `member_role`; the nearest is `viewer` (crew, read-only) and it is tested as such, stated rather than assumed. Service-facing at `artifacts/api-server/src/test/tripPolicy.test.ts:356#service role is not business authorization`. |
+| TR441 `TRIP_AUTH_*` | W | **C** | Emitted by the kernel (SQL, 2420–2500) AND by every converted route through `sendTripRefusal` — `TRIP_AUTH_NOT_OWNER`, `TRIP_AUTH_NOT_HOST`, `TRIP_AUTH_NOT_CREW` on the wire with the `forbidden` envelope. `TRIP_AUTH_BLOCKED` is internal-only and `sendTripRefusal` throws rather than leak it (`tripReasonCodes.ts:205#INTERNAL_ONLY_REASONS`, `:221#internal-only`). |
 | TR442 `TRIP_VERSION_*` | N | **C** | *"No versioning (TR12)."* Falsified since 2420: `TRIP_VERSION_CONFLICT` is emitted by `trip_kernel_execute`, mapped to 409 with `currentVersion`/`expectedVersion` (`domain/trips/commands/tripKernel.ts` `sendKernelRejection`), and **proven live** — `tripKernelLive.test.ts` "§22 concurrency: a stale expectedTripVersion is refused TRIP_VERSION_CONFLICT". The §39 pattern, one more time. |
 | TR443 `TRIP_TEMPORAL_*` | N | **W** | `TRIP_TEMPORAL_RANGE_INVERTED` is emitted (kernel SQL and `domain/trips/commands/tripKernel.ts`). `_CONFLICT`, `_INFEASIBLE`, `_UNKNOWN` are declared and nothing emits them until §7's engine (§40.3). One of four: W. |
 | TR444 `TRIP_SPATIAL_*` | N | **N** | **Holds.** Four codes declared; `routes/tripFeasibility.ts`'s §7.4 findings are served as `consistency` entries without a reason code. Nothing emits. |
-| TR445 `TRIP_PRIVACY_*` | N | **C** | `TRIP_PRIVACY_NOT_VISIBLE` / `TRIP_PRIVACY_BUDDIES_ONLY` on the locked sentinel (`routes/trips-expansion.ts:3396`) — the first time a privacy refusal has said which rule refused. Route-tested (`tripPrivacy.test.ts`) and matrix-tested. |
+| TR445 `TRIP_PRIVACY_*` | N | **C** | `TRIP_PRIVACY_NOT_VISIBLE` / `TRIP_PRIVACY_BUDDIES_ONLY` on the locked sentinel (`routes/trips-expansion.ts:3400#reason: view.reason`) — the first time a privacy refusal has said which rule refused. Route-tested (`tripPrivacy.test.ts`) and matrix-tested. |
 | TR446 `TRIP_PRESENCE_*` | N | **W** | *"Presence refusals return a status label, not a reason code."* Half false already: `TRIP_PRESENCE_NOT_SELF` / `_NOT_FOUND` are emitted by 2768. `_GHOST` / `_HIDDEN` are now DECIDED by `canSeePresence` and consumed by `buildCrewCard` — but the crew card still renders a label, not the reason, so they do not reach the wire. W. |
-| TR447 `TRIP_BOOKING_*` | N | **C** | `TRIP_BOOKING_NOT_MEMBER` at `routes/tripReservations.ts:96#const booking = await canManageBooking(sc, { userId: user.id }, tripId, "read"`, `TRIP_BOOKING_NOT_CREATOR_OR_OWNER` at `routes/tripReservations.ts:677#const del = await canManageBooking(sc, { userId }, (trip as any).id, "delete"`, through `sendTripRefusal`. `tripReservations.test.ts`'s 403 cases pass unchanged against them. |
+| TR447 `TRIP_BOOKING_*` | N | **C** | `TRIP_BOOKING_NOT_MEMBER` at `routes/tripReservations.ts:97#const booking = await canManageBooking(sc, { userId: user.id }, tripId, "read"`, `TRIP_BOOKING_NOT_CREATOR_OR_OWNER` at `routes/tripReservations.ts:685#const del = await canManageBooking(sc, { userId }, (trip as any).id, "delete"`, through `sendTripRefusal`. `tripReservations.test.ts`'s 403 cases pass unchanged against them. |
 | TR448 `TRIP_DISRUPTION_*` | N | **N** | **Holds.** Declared; no disruption model emits (§17.2 is §40's later work). |
 | TR449 `TRIP_PROJECTION_*` | N | **W** | *"No projections (§19.1)."* Falsified since 42aeac38: `TRIP_PROJECTION_UNAVAILABLE` is emitted by `domain/trips/contracts/tripDiscoveryProjection.ts:261#if (error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail:`. One projection, one code; `_STALE` / `_SCHEMA_MISMATCH` / `_VERSION_AHEAD` declared for §40.2. W. |
 | TR450 `TRIP_IDENTITY_*` | N | **W** | *"...build-time ratchets ... rather than returning a runtime reason code."* `TRIP_IDENTITY_ALREADY_EXISTS` IS a runtime reason: emitted by 2450's CREATE_TRIP and mapped to 409. Not C: CREATE_TRIP carries the open `TRIP_KERNEL_CREATE_TRIP_UNGUARDED_INSERT` finding (§35), so the family's one emitter is not one this document calls proven. |
@@ -3648,15 +3650,15 @@ carried a freshness (TR368). No metric measured read-model lag (TR394).
   `serveMapProjection`, `server/trips/readRoutes/tripMapProjection.ts:82#serveMapProjection`,
   so the two paths cannot serve two projections), `/crew` (`:261#crew`),
   `/context` (`:303#context`), `/safety` (`:327#safety`);
-  registered at `routes/index.ts:183#tripProjectionsRouter`. Every
+  registered at `routes/index.ts:184#tripProjectionsRouter`. Every
   response spreads the envelope; every failed read that a projection IS is
   refused with `TRIP_PROJECTION_UNAVAILABLE` on the wire
   (`:108#TRIP_PROJECTION_UNAVAILABLE`), and a flag-off crew
   projection is served visibly degraded with `freshness: "unattributable"`
   (`:275#featureEnabled`). The map projection's own response
-  now spreads the envelope too (`server/trips/readRoutes/tripMapProjection.ts:467#liveEnvelope`).
+  now spreads the envelope too (`server/trips/readRoutes/tripMapProjection.ts:470#liveEnvelope`).
   `/plan`, `/plan/map`, `/crew/map`, `/map-projection` keep their shapes.
-- **Consumers.** `compass/CompassTools.ts:844#toolGetCurrentTrip`
+- **Consumers.** `compass/CompassTools.ts:845#toolGetCurrentTrip`
   builds the context projection (`:521#buildTripCompassProjection`)
   and consumes it through `acceptTripProjection` (`:525#acceptTripProjection`);
   a refused or unreadable projection is SAID to be so (the old read handed the
@@ -3667,7 +3669,7 @@ carried a freshness (TR368). No metric measured read-model lag (TR394).
   decides through the same function and reports its refusals by reason. On the
   client, `travel-buddy-standalone/src/services/tripProjectionEnvelope.ts:40#acceptProjection`
   is the same rule minus §22.4 (no canonical version to hand), and
-  `travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts:90#acceptProjection`
+  `travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts:79#acceptProjection`
   refuses before drawing.
 - **Tests.** `src/test/tripProjectionEnvelope.test.ts` (24: the rule, its
   order, the metric, the two pure builders), `src/test/tripProjections.test.ts`
@@ -3768,7 +3770,7 @@ never FEASIBLE).
   `overridden: false` typed as the literal (`:132#TemporalConflict`)
   because no override path exists. `detectPlanOverlaps`
   (`:371#detectPlanOverlaps`) is §7.2 on the plan itself.
-- `domain/trips/projections/TripFreedomProjection.ts:148#buildTripFreedomProjection` —
+- `domain/trips/projections/TripFreedomProjection.ts:144#buildTripFreedomProjection` —
   the reads (trips, commitments, places, members — each REFUSED when it fails;
   a window over "no commitments" is the whole trip), the hop travel terms from
   the feasibility engine (`:151#checkFeasibility`, the same provider
@@ -3777,13 +3779,13 @@ never FEASIBLE).
   at detection by kind (`:162#temporal_conflict_total`;
   `domain/trips/services/tripMetrics.ts:64#incrementTripMetric`).
 - `GET /trips/:tripId/freedom-windows`
-  (`server/trips/readRoutes/tripProjections.ts:231#freedom-windows`) — §12.1's
+  (`server/trips/readRoutes/tripProjections.ts:233#freedom-windows`) — §12.1's
   `getFreedomWindows(tripId)` as a read; accepted crew; refusals by reason.
   `/timeline` now carries `conflicts` and each day's `conflictIds`
   (`:156#detectPlanOverlaps`, `:159#conflictIds`),
   so a renderer that only reads days still sees the mark.
 - **Compass consumes the engine.** `get_freedom_windows`
-  (`compass/CompassTools.ts:264#get_freedom_windows`, implemented
+  (`compass/CompassTools.ts:265#get_freedom_windows`, implemented
   at `:801#toolGetFreedomWindows`, dispatched at
   `:1343#get_freedom_windows`) returns the same object the route
   serves, through `acceptTripProjection`, and with `at` returns the window
@@ -3792,7 +3794,7 @@ never FEASIBLE).
 - **A defect the property test found, and its fix.** §22.4's property
   ("an earlier hard commitment cannot increase the preceding certified free
   window") was written as a seeded 60-itinerary test over the REAL provider
-  (`src/test/tripFreedomEngine.test.ts:215#seeded`). It went red on
+  (`src/test/tripFreedomEngine.test.ts:233#seeded`). It went red on
   round 46 — and the cause was not the engine. `straightLineTravelTimeProvider`
   chose WALK for any hop under 2 km and DRIVE above it, routeOptimizer's
   planning heuristic; a 1.9 km hop came back as 26 minutes on foot when a taxi
@@ -3826,10 +3828,10 @@ their own FIRST: `trip_operational_projections_enabled`
 (`domain/trips/policies/tripOperationalProjections.ts:29#TRIP_OPERATIONAL_PROJECTIONS_FLAG`,
 definition `:31#TRIP_OPERATIONAL_PROJECTIONS`, gate
 `:72#tripOperationalProjectionsGate`, registered at
-`lib/capability/registry.ts:312#[TRIP_OPERATIONAL_PROJECTIONS.flag]: TRIP_OPERATIONAL_PROJECTIONS,`), seeded
+`lib/capability/registry.ts:294#...v2Capabilities(RENT_BUDDY_LEDGER_ESTIMATE, TRIP_OPERATIONAL_PROJECTIONS, TELEGRAPH_MEDIA_RETENTION, COMPASS_CONVERSATION_PHASE1),`), seeded
 FALSE by `2778_trip_operational_projections_flag.sql`. The gate is a pure
 helper in the ratchet's sense, so the builders that call it first
-(`domain/trips/projections/TripFreedomProjection.ts:162#tripOperationalProjectionsGate`)
+(`domain/trips/projections/TripFreedomProjection.ts:158#tripOperationalProjectionsGate`)
 are gate boundaries and their schema belongs to this flag, OFF everywhere;
 the ratchet now reports it LATENT, which is what it is. Off, the routes answer
 `feature_disabled` and Compass says "not enabled"; an UNVERIFIABLE probe is
@@ -3920,7 +3922,7 @@ AT_RISK, MOVED absent. TR194: no START_PLAN. TR396: no metric.
   opt-in rule, and today's plan; every read refused when it fails, because a
   health computed over "no risks" is HEALTHY by construction. Behind the
   §40.3 gate (`:59#tripOperationalProjectionsGate`).
-- `GET /trips/:tripId/health` (`server/trips/readRoutes/tripProjections.ts:284#health`),
+- `GET /trips/:tripId/health` (`server/trips/readRoutes/tripProjections.ts:286#health`),
   accepted crew, under the envelope.
 - **§3.3 AT_RISK, derived.** The timeline projection marks plan items in a
   temporal conflict as at risk (`:162#atRiskPlanIds`) and
@@ -3993,12 +3995,12 @@ nothing to get.
   reads makes a sub-projection AHEAD and the Today projection is refused
   `TRIP_PROJECTION_VERSION_AHEAD` rather than assembled from two states. The
   test drives it with a stateful fake
-  (`src/test/tripTodayProjection.test.ts:182#LIVE`) and a
+  (`src/test/tripTodayProjection.test.ts:190#LIVE`) and a
   mutation that stops handing the version over went red.
-- `GET /trips/:tripId/today` (`server/trips/readRoutes/tripProjections.ts:304#today`);
+- `GET /trips/:tripId/today` (`server/trips/readRoutes/tripProjections.ts:306#today`);
   one refusal mapping for the three gated builders
   (`:202#refuseBuild`). Compass `get_today_state`
-  (`compass/CompassTools.ts:295#get_today_state`,
+  (`compass/CompassTools.ts:296#get_today_state`,
   `:840#toolGetTodayState`, dispatched at
   `:1344#get_today_state`) consumes the same object through
   the §19.1 rule — §12.1's `getTodayState(tripId)`. Thirteen tools now.
@@ -4006,7 +4008,7 @@ nothing to get.
   §11.2's order, actions from conflicts, the live §22.4 refusal, the crew
   summary's nulls, the gate, both routes, Compass, and
   `:170#AT_RISK` for §40.4's derived state);
-  `src/test/tripFreedomWindows.test.ts:189#feature_disabled`
+  `src/test/tripFreedomWindows.test.ts:242#feature_disabled`
   for the flag off.
 
 **What is NOT built.** Nothing produces opportunities or pulse signals; the
@@ -4080,7 +4082,7 @@ forwarded them.
   judging currency on the former called a week-old point LIVE. The card says
   which clock it used.
 - The crew card carries §10.1's fields by the spec's names
-  (`domain/trips/services/tripCrewLocation.ts:136#freshnessClass`): `freshnessClass`,
+  (`domain/trips/services/tripCrewLocation.ts:137#freshnessClass`): `freshnessClass`,
   `observedAt` + `observedAtSource`, `source`, `confidence`. `buildCrewCard`
   classifies first (`:170#classifyPresence`), and "current" is
   now the class's `drawableAsCurrent` (`:182#drawableAsCurrent`):
@@ -4088,7 +4090,7 @@ forwarded them.
   coordinates AND the attempt is counted —
   `stale_presence_render_attempt_total` (`:260#stale_presence_render_attempt_total`)
   — so TR399's regression is measurable where it is refused.
-  `domain/trips/services/TripCrewLocationService.ts:347#last_known_at`
+  `domain/trips/services/TripCrewLocationService.ts:340#last_known_at`
   forwards the three columns (`:297#lastKnownAt`). The legacy
   `freshness` bucket stays on the card, computed on the same instant.
 - **Tests.** `src/test/tripPresenceFreshnessClass.test.ts` (8): the classes at
@@ -4154,20 +4156,20 @@ to explain and no route.
   calls it AFTER the transition (`routes/trips-expansion.ts:756#runTripCloseout`),
   so a failed step cannot un-complete a trip, and the response carries the
   closeout rather than implying it. `GET /trips/:tripId/closeout`
-  (`server/trips/readRoutes/tripProjections.ts:718#closeout`) is the same plan as a
+  (`server/trips/readRoutes/tripProjections.ts:734#closeout`) is the same plan as a
   dry run.
 - `domain/trips/services/TripDecisionLedger.ts` — §21.2's `TripDecision`, every
   field (`:56#TripDecision`), versioned engines
   (`:43#TRIP_ENGINE_VERSIONS`), `recordTripDecision`
   (`:81#recordTripDecision`) and `explainTripDecision`
   (`:114#explainTripDecision`) — sentences from the record. Every
-  §40.3–§40.5 build records one (`domain/trips/projections/TripFreedomProjection.ts:300#recordTripDecision`,
+  §40.3–§40.5 build records one (`domain/trips/projections/TripFreedomProjection.ts:301#recordTripDecision`,
   `TripHealthProjection.ts:207#recordTripDecision`,
-  `TripTodayProjection.ts:491#recordTripDecision`) naming ids,
+  `TripTodayProjection.ts:493#recordTripDecision`) naming ids,
   versions and counts — never a coordinate or a name — and carries its
   `decisionId`. `GET /trips/:tripId/decisions/:decisionId/explain`
-  (`server/trips/readRoutes/tripProjections.ts:693#explain`) and Compass
-  `explain_trip_decision` (`compass/CompassTools.ts:467#explain_trip_decision`,
+  (`server/trips/readRoutes/tripProjections.ts:709#explain`) and Compass
+  `explain_trip_decision` (`compass/CompassTools.ts:468#explain_trip_decision`,
   `:889#toolExplainTripDecision`, dispatched at
   `:1371#explain_trip_decision`; fourteen tools now) answer
   a crew member for their own trip; another trip's decision is answered as
@@ -4257,7 +4259,7 @@ scenario or replay test existed.
   worker replay, and `up.sh` refuses to finish unless they are present.
 - `src/test/db/localDb.ts` — `psql` over a child process, the convention
   `scripts/src/saved-places-truncate-guard.test.ts` set; nothing added to the
-  lockfile. `scripts/local-db/run-tests.sh:81#a skipped database test verified nothing` refuses a vacuous pass:
+  lockfile. `scripts/local-db/run-tests.sh:141#a skipped database test verified nothing` refuses a vacuous pass:
   `skipped` must be 0.
 - `src/test/db/tripKernelPipeline.db.test.ts` on the REAL functions: one event
   at the next aggregate version and one receipt per command; a replay by key is
@@ -4268,8 +4270,8 @@ scenario or replay test existed.
   **tampered** snapshot fails to verify (`:149#snapshot`); RLS hides a private
   trip and its events from a non-member (`:163#RLS`).
 - A CI job runs it on a `postgis/postgis:16-3.4` service container
-  (`.github/workflows/ci.yml:897#api-server-local-db:`); the verdict job requires
-  it (`.github/workflows/ci.yml:1727-1736#ci-verdict:`). The same files sit in the ordinary `test` list and skip there without a
+  (`.github/workflows/ci.yml:946#api-server-local-db:`); the verdict job requires
+  it (`.github/workflows/ci.yml:1835-1844#ci-verdict:`). The same files sit in the ordinary `test` list and skip there without a
   database, exactly as `tripKernelLive.test.ts` skips without credentials.
 
 **What it does not prove.** Drift. `docs/ci/BOOTSTRAP.md` §1's argument
@@ -4332,7 +4334,7 @@ order: 217 files, 35 database tests, 0 skipped.
   `plan_scope = 'subgroup'` must name a subgroup (`:93#trip_plan_items_subgroup_scope_named`)
   and the kernel requires an ACTIVE one the actor is in; a live-share scoped
   to a subgroup (`:100#subgroup_id`) reaches its current members only
-  (`domain/trips/services/TripCrewLocationService.ts:428#subgroupScoped`,
+  (`domain/trips/services/TripCrewLocationService.ts:415#subgroupScoped`,
   `:277#subgroup_id`); `DISSOLVE_SUBGROUP` (`:267#DISSOLVE_SUBGROUP`) is the
   creator's or a host's and stops those shares; a named member who is not
   crew is `TRIP_SUBGROUP_MEMBER_NOT_CREW` (`:220#TRIP_SUBGROUP_MEMBER_NOT_CREW`).
@@ -4373,7 +4375,7 @@ order: 217 files, 35 database tests, 0 skipped.
   and records compensation (`:603#compensation`) — all behind the operational
   gate through `domain/trips/events/tripReservationHistory.ts:20#reservationHistoryGate`,
   byte-identical legacy behaviour otherwise
-  (`test/tripKernelFamiliesWiring.test.ts:223#reservation`; the trigger and the
+  (`test/tripKernelFamiliesWiring.test.ts:243#reservation`; the trigger and the
   append-only refusals at `test/db/tripLedgerGoalsReservations.db.test.ts:86#2784`).
 - **2785** (`migrations/2785_trip_disruptions_and_derived_events.sql`) —
   `trip_disruptions` (`:52#trip_disruptions`): `DECLARE_DISRUPTION` →
@@ -4389,7 +4391,7 @@ order: 217 files, 35 database tests, 0 skipped.
   (`domain/trips/events/tripDerivedEvents.ts:42#freeWindowKey`), so a re-read is a duplicate
   at the receipt and the aggregate does not churn — tested on the real kernel
   (`test/db/tripTransportAndDisruption.db.test.ts:134#engine`) and on the API
-  side (`test/tripKernelFamiliesWiring.test.ts:118#derived`); skipped by name
+  side (`test/tripKernelFamiliesWiring.test.ts:119#derived`); skipped by name
   while `trip_kernel_enabled` is false.
 - The client of all of this: `domain/trips/commands/tripKernel.ts:220#TripSubgroupCommandType`,
   `:205#TripTransportCommandType`, `:219#TripDisruptionCommandType`, the
@@ -4511,23 +4513,23 @@ the merge, the apply, Batch C and two flags.
   AT_RISK the discovery ones, each with `TRIP_DISRUPTION_SUPPRESSED`
   (`domain/trips/services/TripSignals.ts:319#TRIP_DISRUPTION_SUPPRESSED: a safety event`). Friend
   nearby is dropped unless BOTH parties share
-  (`domain/trips/services/TripSignals.ts:399#TRIP_PRIVACY_SCOPE`).
+  (`domain/trips/services/TripSignals.ts:400#TRIP_PRIVACY_SCOPE`).
 - **The projection** — `domain/trips/projections/TripPulseProjection.ts:118#export async function buildTripPulseProjection`:
   version first, health accepted against it, the trip context read (stage,
   saved ideas, plans, commitments, transport segments, goals, crew), then three
   sources reported BY NAME with a status (`domain/trips/projections/TripPulseProjection.ts:57#export const PULSE_SOURCES`):
-  `intel_state_snapshots` for the saved places' `crowd.level` /
+  The pulse reads `intel_state_snapshots` for saved places. It checks that the zone and claim type are released together (`lib/liveClaimRead.ts:412#if (!promotedScopes.has(scopeKey))`) before using `crowd.level` /
   `crowd.trajectory` / `event.status` / `transit.condition`
-  (`domain/trips/projections/TripPulseProjection.ts:99#export const PULSE_CLAIM_TYPES`); `weather_cache`
-  READ, never fetched (`domain/trips/projections/TripPulseProjection.ts:279#Read, not fetched`);
+  (`domain/trips/projections/TripPulseProjection.ts:99#export const PULSE_CLAIM_TYPES`). A reviewed warning of a dangerous crowd can exclude a place even when its crowd label is unreleased. The pulse then drops the rising-crowd suggestion and excludes the place from indoor alternatives during rain (`domain/trips/services/TripSignals.ts:325#if (v.level === "unsafe_density")` and `domain/trips/services/TripSignals.ts:351#const indoorIdeas`). It reads
+  `weather_cache` without fetching a forecast (`domain/trips/projections/TripPulseProjection.ts:285#Read, not fetched`) and checks
   crew presence through the crew map, which applies every §10 rule before this
   file sees a coordinate (`domain/trips/projections/TripPulseProjection.ts:205#through the crew map`).
   A source that cannot be read is UNREAD, not empty; context that cannot be
   read refuses. Served at `GET /trips/:id/pulse`
-  (`server/trips/readRoutes/tripProjections.ts:324#/trips/:tripId/pulse`), to Compass as
-  `get_live_conditions` (`compass/CompassTools.ts:321#name: "get_live_conditions"`), and
+  (`server/trips/readRoutes/tripProjections.ts:326#/trips/:tripId/pulse`), to Compass as
+  `get_live_conditions` (`compass/CompassTools.ts:322#name: "get_live_conditions"`), and
   into Today's `pulseSignals` layer, which was `no_source` since §40.3
-  (`domain/trips/projections/TripTodayProjection.ts:266#pulseSignals = okLayer`). Ledgered as
+  (`domain/trips/projections/TripTodayProjection.ts:268#pulseSignals = okLayer`). Ledgered as
   `pulse_projection`.
 - **§11.4 the attention model** — `domain/trips/policies/TripAttentionPolicy.ts:27#export const ATTENTION_LEVELS`
   is the spec's five, read as a COST ladder, and `decideAttention`
@@ -4560,20 +4562,20 @@ the merge, the apply, Batch C and two flags.
   serves `attention`; Today and the pulse carry it.
 - **§21.1** — `notification_actionability_rate`: sent is counted at dispatch,
   acted at `POST /trips/:id/notifications/acted`
-  (`server/trips/readRoutes/tripProjections.ts:644#/trips/:tripId/notifications/acted`), and
+  (`server/trips/readRoutes/tripProjections.ts:660#/trips/:tripId/notifications/acted`), and
   `readNotificationActionability` (`domain/trips/policies/tripPush.ts:147#export function readNotificationActionability`)
   divides per kind, null over zero. `trip_event_replay_mismatch_total`:
   `verifyTripReplay` (`domain/trips/replay/tripReplayVerify.ts:35#export async function verifyTripReplay`)
   calls 2773's `trip_snapshot_verify_replay` and increments on `equal = false`,
   reached from `POST /trips/:id/replay/verify`
-  (`server/trips/readRoutes/tripProjections.ts:670#/trips/:tripId/replay/verify`).
+  (`server/trips/readRoutes/tripProjections.ts:686#/trips/:tripId/replay/verify`).
 - **Appendix B** — every §7.4 consistency finding now carries `reasonCode`
   from `SPATIAL_REASON_CODES` (`domain/trips/invariants/TripSpatialConsistency.ts:90#export const SPATIAL_REASON_CODES`),
   stamped by the check functions themselves, so the feasibility route's
   `consistency.findings` emit `TRIP_SPATIAL_*` (TR444 has held N since §38).
-- **§12.1** — `get_commitments` (`compass/CompassTools.ts:334#name: "get_commitments"`)
+- **§12.1** — `get_commitments` (`compass/CompassTools.ts:335#name: "get_commitments"`)
   under the gate that owns `trip_commitments`, and `get_saved_ideas`
-  (`compass/CompassTools.ts:347#name: "get_saved_ideas"`) now consumes the typed saved-ideas projection (`compass/CompassTools.ts:1456#const built = await buildTripCompassSavedIdeasProjection(sc, t.id, userId);`) through the existing envelope rule (`compass/CompassTools.ts:1458#const decision = acceptTripProjection(built.projection,`).
+  (`compass/CompassTools.ts:348#name: "get_saved_ideas"`) now consumes the typed saved-ideas projection (`compass/CompassTools.ts:1459#const built = await buildTripCompassSavedIdeasProjection(sc, t.id, userId);`) through the existing envelope rule (`compass/CompassTools.ts:1461#const decision = acceptTripProjection(built.projection,`).
   Names remain wrapped as user content; the unchanged dispatcher still strips notes. Unread or malformed saved rows return unknown, not a certified empty list. The unchanged count means returned rows, not a complete total; no new cap, flag, privacy rule or verdict change.
 
 **Seen red.** 262 tests over the touched suites, 0 skipped, after: the
@@ -4597,7 +4599,7 @@ ratchet unchanged (864 across 116); `check:schema-references`,
 | TR208 `getLiveConditions(tripId)` | N | **C** | `get_live_conditions` → the pulse projection through the §19.1 rule; a stranger gets nothing. |
 | TR299 Trip Pulse is not a generic city feed; it projects world intelligence through the active Trip context | N | **C** | `PulseContext` carries all seven axes; every kept signal names the axes it passed on, every dropped one its reason; the projection looks up only places the trip holds. |
 | TR300 Signal: crowd rising | N | **C** | `crowd.level` / `crowd.trajectory` snapshots for saved places → `saved_idea_better_now` + `queue_risk_later`; interpretation is the spec's sentence. |
-| TR301 Signal: rain arriving | N | **C** | `weather_cache` read → `plan_invalidated` for weather-sensitive plans that day + `fallback_opportunity` naming the indoor saved ideas. |
+| TR301 Signal: rain arriving | N | **C** | `weather_cache` read → `plan_invalidated` for weather-sensitive plans that day + `fallback_opportunity` naming indoor ideas that pass the crowd filter. An idea whose Discovery link cannot be read is excluded from these alternatives. |
 | TR302 Signal: taxi demand high | N | **C** | `transit.condition` → `transport_uncertainty` on taxi-like 2782 segments and commitments within six hours. |
 | TR303 Signal: event delayed | N | **C** | `event.status` → `free_window_may_appear` + `downstream_conflict` on the later commitments. |
 | TR304 Signal: friend nearby → meetup opportunity subject to both parties' privacy/presence | W | **C** | From the crew map, so every §10 rule applies first; surfaced only when BOTH share, the one-sided case dropped with `TRIP_PRIVACY_SCOPE`. |
@@ -4608,7 +4610,7 @@ ratchet unchanged (864 across 116); `check:schema-references`,
 | TR309 `fallbackUsed` | N | **C** | True for a pattern or prediction source, or a source that said so. |
 | TR310 `contradictorySources[]` | N | **C** | Every disagreeing observation, with class, value, time and confidence. |
 | TR311 Contradictory sources increase uncertainty; the system must not silently select | N | **C** | Support, then rank, then lexical value; shuffle-invariant by test; the function has no recommendation to make easier. |
-| TR319 Commercial recommendations and entertainment discovery are suppressed when a severe operational or safety state requires attention | N | **W** | `prioritySwitch` derives it with `TRIP_DISRUPTION_SUPPRESSED`; the pulse drops discovery signals and the policy holds discovery pushes under it. The Compass brief (`TripPage.tsx:16`) and `search_places` / `search_events` do not consult it yet. |
+| TR319 Commercial recommendations and entertainment discovery are suppressed when a severe operational or safety state requires attention | N | **W** | `prioritySwitch` derives it with `TRIP_DISRUPTION_SUPPRESSED`; the pulse drops discovery signals and the policy holds discovery pushes under it. The Compass brief (`TripPage.tsx:17`) and `search_places` / `search_events` do not consult it yet. |
 | TR398 `notification_actionability_rate` | N | **C** | sent at dispatch / acted at `POST …/notifications/acted`, per kind, null over zero. No client calls the acted side yet (Cluster 13), so the rate reads truthfully low, not absent. |
 | TR400 `trip_event_replay_mismatch_total` | N | **C** | Incremented by `verifyTripReplay` on `equal = false`; the kernel's own refusals are not mismatches; reached from `POST …/replay/verify`. |
 | TR444 `TRIP_SPATIAL_*` | N | **C** | Every consistency finding carries `reasonCode` from `SPATIAL_REASON_CODES`; served in the feasibility route's `consistency.findings`. |
@@ -4645,11 +4647,11 @@ production baseline through the chain: 39 database tests, 0 skipped.
 
 ### 43.1 What was built, and where
 
-- **§13.2 the thirteen primitives** — `domain/trips/services/TripExperienceCompiler.ts:37#export const ACTIVITY_PRIMITIVES`,
+- **§13.2 the thirteen primitives** — `domain/trips/services/TripExperienceCompiler.ts:38#export const ACTIVITY_PRIMITIVES`,
   the spec's vocabulary verbatim, with `primitiveFor` mapping a place type
-  or name to one (`domain/trips/services/TripExperienceCompiler.ts:58#export function primitiveFor`).
+  or name to one (`domain/trips/services/TripExperienceCompiler.ts:59#export function primitiveFor`).
   Each has the ten per-candidate properties §13.2 names as defaults
-  (`domain/trips/services/TripExperienceCompiler.ts:101#export const PRIMITIVE_DEFAULTS`) that a
+  (`domain/trips/services/TripExperienceCompiler.ts:102#export const PRIMITIVE_DEFAULTS`) that a
   candidate overrides field by field: minimum / ideal duration,
   compressibility, interruptibility, reversibility, cost band, energy cost,
   reservation requirement, queue distribution, accessibility constraints,
@@ -4657,19 +4659,19 @@ production baseline through the chain: 39 database tests, 0 skipped.
   (duration, compressibility, energy, reservation, queue, accessibility);
   the other four are carried on every experience for the consumer that
   needs them.
-- **§13.1 the compiler** — `domain/trips/services/TripExperienceCompiler.ts:313#export function compileExperiences`:
-  the eight inputs as one typed record (`domain/trips/services/TripExperienceCompiler.ts:192#export interface CompileInputs`)
+- **§13.1 the compiler** — `domain/trips/services/TripExperienceCompiler.ts:329#export function compileExperiences`:
+  the eight inputs as one typed record (`domain/trips/services/TripExperienceCompiler.ts:198#export interface CompileInputs`)
   — candidates from content, the freedom window, participants, live signals
   (the pulse's), a travel estimator, goals and preferences, the next
   commitment — and one `ExecutableTripExperience` per candidate
-  (`domain/trips/services/TripExperienceCompiler.ts:236#export interface ExecutableTripExperience`)
+  (`domain/trips/services/TripExperienceCompiler.ts:242#export interface ExecutableTripExperience`)
   with three verdicts: EXECUTABLE, NOT_EXECUTABLE with the reason, and
   UNCERTAIN when something needed is unknown, which is never promoted
-  (`domain/trips/services/TripExperienceCompiler.ts:211#export const EXPERIENCE_VERDICTS`). §22.4's
+  (`domain/trips/services/TripExperienceCompiler.ts:217#export const EXPERIENCE_VERDICTS`). §22.4's
   "closed-before-arrival activity cannot remain executable" is
   `EXPERIENCE_CLOSED_BEFORE_ARRIVAL` (`domain/trips/services/TripExperienceCompiler.ts:19#§22.4`)
   and a property test over 300 generated windows and hours
-  (`src/test/tripExperienceCompiler.test.ts:144#§22.4 property`). Deterministic: the same
+  (`src/test/tripExperienceCompiler.test.ts:161#§22.4 property`). Deterministic: the same
   inputs give the same experiences in the same order, shuffled inputs
   included.
 - **§13.3 the opportunity engine** — `domain/trips/services/TripOpportunityEngine.ts:66#export interface OpportunityEvent`
@@ -4683,26 +4685,26 @@ production baseline through the chain: 39 database tests, 0 skipped.
   — the spec's rooftop — critical when the window or every option goes.
   `shouldNotify` is significance ≥ high (`domain/trips/services/TripOpportunityEngine.ts:145#export function shouldNotify`);
   "weather changed" with no viable change is none, and the test says so in
-  those words (`src/test/tripExperienceCompiler.test.ts:199#raw data`).
-- **The projection** — `domain/trips/projections/TripOpportunityProjection.ts:247#export async function buildTripOpportunityProjection`:
-  version first; health, freedom and pulse accepted against it; candidates
-  from the crew's saved ideas with `closure.state` / `queue.wait` /
-  `crowd.level` / `access.reservation` from `intel_state_snapshots` for the
-  ones that name a canonical place; goals, accepted members, the viewer's
-  position as origin when the window has none. Opening hours: this system
-  stores none for a place, so a venue-bound candidate is UNCERTAIN, stated
-  (`domain/trips/projections/TripOpportunityProjection.ts:320#no hours source in this system`). Compiled per
-  open window, current-or-next first; the first window's portfolio is
-  ledgered as `opportunity_portfolio` and diffed against the last one
-  (`domain/trips/projections/TripOpportunityProjection.ts:204#async function readPreviousPortfolio`). Under
+  those words (`src/test/tripExperienceCompiler.test.ts:216#raw data`).
+- **The projection** — `domain/trips/projections/TripOpportunityProjection.ts:246#export async function buildTripOpportunityProjection`:
+  The projection checks the version first and accepts health, freedom and pulse for that version. For saved ideas linked to a canonical place, it reads
+  `closure.state` / `queue.wait` /
+  `crowd.level` / `access.reservation` from `intel_state_snapshots` through `lib/liveClaimRead.ts:354#export async function readLiveClaims`.
+  The separate warning check can rule a place out even when its crowd label is unreleased (`domain/trips/projections/TripOpportunityProjection.ts:313#const dangerous`). Other inputs include goals, accepted members and the viewer's
+  position as origin when the window has none. A current canonical place review can supply dated
+  opening intervals. A venue-bound candidate remains UNCERTAIN without coverage
+  (`domain/trips/projections/TripOpportunityProjection.ts:376#trip_opportunity_place_reviews`). Compiled per
+  open window, current-or-next first. For an ordinary read with available reports, the first window’s portfolio is
+  recorded as `opportunity_portfolio` and compared with the previous one
+  (`domain/trips/projections/TripOpportunityProjection.ts:203#async function readPreviousPortfolio`). Under
   AT_RISK / SAFETY_EVENT the executable list is served empty with the
-  suppression named (`domain/trips/projections/TripOpportunityProjection.ts:384#suppressed`).
+  suppression named (`domain/trips/projections/TripOpportunityProjection.ts:426#suppressed`).
   Served at `GET /trips/:id/opportunities`
-  (`server/trips/readRoutes/tripProjections.ts:403#/trips/:tripId/opportunities"`), to Compass as
+  (`server/trips/readRoutes/tripProjections.ts:405#/trips/:tripId/opportunities"`), to Compass as
   `get_opportunities` — §11.3's "Where next?"
-  (`compass/CompassTools.ts:360#name: "get_opportunities"`) — as Today's
+  (`compass/CompassTools.ts:361#name: "get_opportunities"`) — as Today's
   `opportunities` layer, `no_source` since §40.3
-  (`domain/trips/projections/TripTodayProjection.ts:285#opportunities = okLayer`), and as the map's
+  (`domain/trips/projections/TripTodayProjection.ts:287#opportunities = okLayer`), and as the map's
   `liveOpportunities` layer, `no_source` since §40.4
   (`server/trips/readRoutes/tripMapProjection.ts:383#§14.1 live opportunities`).
 - **2786 `RECORD_OPPORTUNITY_CHANGE` → `trip.opportunities_changed`** —
@@ -4711,7 +4713,7 @@ production baseline through the chain: 39 database tests, 0 skipped.
   malformed without a window, a trigger or a known significance, or with a
   non-array list. The projection issues it with actor_role `system` and an
   idempotency key made of the window and the diff
-  (`domain/trips/projections/TripOpportunityProjection.ts:241#function diffKey`), so the same change
+  (`domain/trips/projections/TripOpportunityProjection.ts:240#function diffKey`), so the same change
   found twice is one event (§22.4). Executed on the replica: the event row,
   the receipt, the malformed refusals, the stranger refused
   (`src/test/db/tripOpportunityEvents.db.test.ts:32#the engine (actor_role system`). A
@@ -4719,7 +4721,7 @@ production baseline through the chain: 39 database tests, 0 skipped.
   (`db/rollback/2026-09-12-2786-trip-kernel-opportunity-events-rollback.sql`),
   rehearsed apply → rollback → apply.
 - **Accepted and completed** — `POST /trips/:id/opportunities/:experienceId/accept`
-  (`server/trips/readRoutes/tripProjections.ts:421#/trips/:tripId/opportunities/:experienceId/accept`) writes
+  (`server/trips/readRoutes/tripProjections.ts:423#/trips/:tripId/opportunities/:experienceId/accept`) writes
   the plan the only way a plan is written: ADD_PLAN through the kernel with
   `source_type 'opportunity'`, keyed by the experience so a double tap is
   one plan; a non-executable experience is refused with its verdict and
@@ -4728,7 +4730,7 @@ production baseline through the chain: 39 database tests, 0 skipped.
   `opportunity_accepted_total` at that route,
   `opportunity_completed_total` where COMPLETE_ACTIVITY succeeds on an
   opportunity-sourced plan (`domain/trips/services/tripOpportunityMetrics.ts:18#export function recordOpportunityCompletion`)
-  — on the plan PATCH cutover (`routes/trips.ts:2058#recordOpportunityCompletion(planCommandTypeForPatch(patch)`)
+  — on the plan PATCH cutover (`routes/trips.ts:2082#recordOpportunityCompletion(planCommandTypeForPatch(patch)`)
   and the Compass autopilot, the two places that issue it.
 - **2787 — the fold names every event** — `src/migrations/2787_trip_snapshot_fold_vocabulary.sql:53#WHEN t IN ('trip.stage_started','trip.stage_completed') THEN`:
   2773's `trip_snapshot_fold` met the eighteen event types 2779–2786 added
@@ -4758,7 +4760,7 @@ production baseline through the chain: 39 database tests, 0 skipped.
   (`db/rollback/2026-09-12-2779-trip-kernel-plan-lifecycle-and-temporal-guard-rollback.sql`),
   rehearsed on a copy of the replica with 2780–2786 present. `TRIP_EVENT_TYPES`
   now names every event `trip_kernel_execute` assigns — fourteen from
-  2779–2786 were missing (`domain/trips/commands/tripKernel.ts:523#plan lifecycle, subgroup, transport, disruption, derived and opportunity`).
+  2779–2786 were missing (`domain/trips/commands/tripKernel.ts:525#plan lifecycle, subgroup, transport, disruption, derived and opportunity`).
 
 **Seen red.** The compiler suite (12) failed on a 90-minute window that
 left 33 minutes for a far candidate — the compiler was right and the test
@@ -4780,7 +4782,7 @@ database tests, 0 skipped).
 | TR227 …+ participants | N | **C** | The window's participants ride on every experience; a participant's accessibility need against a candidate's constraint is `EXPERIENCE_ACCESSIBILITY_UNMET`. |
 | TR228 …+ live conditions | N | **C** | The pulse's kept signals invalidate or favour candidates; intel closure / queue / crowd claims per saved place. |
 | TR229 …+ transport | W | **W** | **Holds.** Travel to and back, by mode, from a `TravelEstimator` (straight-line, the provider's constants); 2782's segments exist (§41) and are not yet consulted for the leg. |
-| TR230 …+ opening/queue constraints | W | **C** | `openingWindows` decide EXECUTABLE / `EXPERIENCE_CLOSED_BEFORE_ARRIVAL` / `_CLOSES_DURING_STAY`; unknown hours are UNCERTAIN, never promoted; a queue's p90 is subtracted and `EXPERIENCE_QUEUE_EXCEEDS_WINDOW` refuses. |
+| TR230 …+ opening/queue constraints | W | **C** | A venue that closes before arrival or during the minimum visit fails the opening hours check. Incomplete hours can leave the result UNCERTAIN. For a live queue range, Trips uses the upper bound when available and otherwise the lower bound (`domain/trips/projections/TripOpportunityProjection.ts:306#l.queueWaitMinutes`). Without a live estimate, the compiler uses the distribution’s 90th percentile when available (`domain/trips/services/TripExperienceCompiler.ts:405#const queueP90`). If the wait leaves less than the minimum stay, `EXPERIENCE_QUEUE_EXCEEDS_WINDOW` rules out the visit. |
 | TR231 …+ goals/preferences | W | **C** | `GOAL_PRIMITIVES` maps the spec's and 2762's goal types to primitives; an open goal served is named and scored; preferences (styles, energy) adjust the score. |
 | TR232 …+ next commitment | N | **C** | `leaveBy` is the commitment's arrival less travel back and prep. |
 | TR233 Activity primitives EAT … TRANSIT | W | **C** | The thirteen, verbatim, and a place-type → primitive mapping. |
@@ -4856,10 +4858,10 @@ route writes goes through the kernel as a command that already exists
   on a weather-bound plan; late check-in is an arrival estimate past the
   desk's deadline; crew transport mismatch is the party over the vehicle's
   seats (`domain/trips/services/TripRiskTriggers.ts:106#DEFAULT_VEHICLE_CAPACITY`).
-  On Today as `riskTriggers` (`domain/trips/projections/TripTodayProjection.ts:532#riskTriggers,`),
+  On Today as `riskTriggers` (`domain/trips/projections/TripTodayProjection.ts:535#riskTriggers,`),
   reading 2782's segments under the same gate for the party-size row.
 - **§9.4 the impact preview, §15.3 the booking side effects** —
-  `domain/trips/services/TripImpactPreview.ts:119#previewImpact` over a typed
+  `domain/trips/services/TripImpactPreview.ts:143#previewImpact` over a typed
   `ProposedChange` (five kinds, `domain/trips/services/TripImpactPreview.ts:22#CHANGE_KINDS`):
   affected reservations, transport and participants; commitment conflicts
   through the freedom engine's overlap detection and the approach window;
@@ -4871,32 +4873,32 @@ route writes goes through the kernel as a command that already exists
   touches. The state is one read under the gate
   (`domain/trips/services/TripImpactState.ts:19#loadImpactState`); the route is
   `POST /trips/:tripId/proposals/preview`
-  (`server/trips/readRoutes/tripProjections.ts:492#/trips/:tripId/proposals/preview`).
-- **§12.1 simulate** — `domain/trips/services/TripReplan.ts:195#simulateChange`
+  (`server/trips/readRoutes/tripProjections.ts:494#/trips/:tripId/proposals/preview`).
+- **§12.1 simulate** — `domain/trips/services/TripReplan.ts:323#simulateChange`
   returns FEASIBLE / INFEASIBLE / UNKNOWN with the conflicts named and the
   freedom window as it would be after; judged, never written
   (`POST /trips/:tripId/simulate`,
-  `server/trips/readRoutes/tripProjections.ts:503#/trips/:tripId/simulate`; Compass
-  `simulate_plan`, `compass/CompassTools.ts:1496#toolSimulatePlan`).
-- **§11.3 replan today, §12.1 createProposal** — `domain/trips/services/TripReplan.ts:107#replanDay`
+  `server/trips/readRoutes/tripProjections.ts:505#/trips/:tripId/simulate`; Compass
+  `simulate_plan`, `compass/CompassTools.ts:1499#toolSimulatePlan`).
+- **§11.3 replan today, §12.1 createProposal** — `domain/trips/services/TripReplan.ts:168#replanDay`
   produces the candidate diff: keep / move / cancel / add
-  (`domain/trips/services/TripReplan.ts:32#REPLAN_OPS`), each entry with its reason
-  (`domain/trips/services/TripReplan.ts:35#REPLAN_REASONS`) and, for a confirmed
+  (`domain/trips/services/TripReplan.ts:35#REPLAN_OPS`), each entry with its reason
+  (`domain/trips/services/TripReplan.ts:38#REPLAN_REASONS`) and, for a confirmed
   plan, its impact; a plan invalidated by a signal is cancelled and the best
   executable fallback from §13's compiler is added; a plan in conflict moves
   to the first free slot that clears it; plans downstream of a tight arrival
   move by its magnitude; locked and dropped plans obey the constraints.
   Shared mutations are the diff's `proposals`; nothing is written.
-  `domain/trips/services/TripReplanService.ts:25#computeReplan` feeds it from the
+  `domain/trips/services/TripReplanService.ts:27#computeReplan` feeds it from the
   trip (pulse, freedom, compiler). `POST /trips/:tripId/replan`
-  (`server/trips/readRoutes/tripProjections.ts:518#/trips/:tripId/replan`) turns each proposal
+  (`server/trips/readRoutes/tripProjections.ts:520#/trips/:tripId/replan`) turns each proposal
   into `CREATE_PROPOSAL` only when the caller asks and the kernel is on —
   `proposal_type: replan_<op>`, the suggested decision rule, an idempotency
   key from the day, the op, the plan and the target time, `source: "replan"`
   on the payload — and says `trip_kernel_enabled is false` by name when it
-  is not. Compass `replan_day` (`compass/CompassTools.ts:1591#toolReplanDay`)
+  is not. Compass `replan_day` (`compass/CompassTools.ts:1594#toolReplanDay`)
   carries the same diff and names `create_proposal`
-  (`compass/CompassTools.ts:1534#toolCreateProposal`) for the shared
+  (`compass/CompassTools.ts:1537#toolCreateProposal`) for the shared
   mutations; that tool goes through `CREATE_PROPOSAL` with
   `source: "compass"` and is refused by name without the kernel — TR210's
   unpersisted proposal object is gone.
@@ -4908,7 +4910,7 @@ route writes goes through the kernel as a command that already exists
   UNCERTAIN experiences (`domain/trips/services/TripValueOfInformation.ts:67#unknownsFromExperiences`):
   one that could beat the best executable is worth a question, one that
   could not is not. `get_opportunities` carries the answer as
-  `questionsWorthAsking` (`compass/CompassTools.ts:1489#questionsWorthAsking:`).
+  `questionsWorthAsking` (`compass/CompassTools.ts:1492#questionsWorthAsking:`).
 - **§14.3 the meeting point** — `domain/trips/services/TripMeetingPoint.ts:94#findMeetingPoint`:
   least group burden, each journey weighted by the mode's reliability; the
   six constraints applied by name — next commitments, accessibility, party
@@ -4919,12 +4921,12 @@ route writes goes through the kernel as a command that already exists
   their reasons, the participants it could not place and why, and an
   explanation — never a coordinate. Positions come only through the crew
   map, so every §10 rule runs first and a participant not sharing is
-  unplaced by name; candidates are the crew's saved ideas and the day's
-  plans with a public point (`domain/trips/services/TripReplanService.ts:56#computeMeetingPoint`).
+  unplaced by name. Known danger and unread warnings both exclude a saved place and any plan at those coordinates. Candidates come from saved ideas and the day’s
+  plans with a public point (`domain/trips/services/TripReplanService.ts:61#computeMeetingPoint`).
   `POST /trips/:tripId/meeting-point`
-  (`server/trips/readRoutes/tripProjections.ts:580#/trips/:tripId/meeting-point`); Compass
-  `find_meeting_point` (`compass/CompassTools.ts:1618#toolFindMeetingPoint`).
-- **§17.3 rescue** — `domain/trips/services/TripRescue.ts:66#planRescue` over the
+  (`server/trips/readRoutes/tripProjections.ts:596#/trips/:tripId/meeting-point`); Compass
+  `find_meeting_point` (`compass/CompassTools.ts:1621#toolFindMeetingPoint`).
+- **§17.3 rescue** — `domain/trips/services/TripRescue.ts:72#planRescue` over the
   seven typed problems (`domain/trips/services/TripRescue.ts:18#RESCUE_PROBLEMS`):
   each plan declares a disruption at a severity, orders its steps by who
   acts, escalates to an institution — airline, airport, operator, property,
@@ -4932,15 +4934,15 @@ route writes goes through the kernel as a command that already exists
   (`domain/trips/services/TripRescue.ts:21#ESCALATION_TARGETS`) — or to the crew,
   with why and when, and says what Compass may and must not do; a safe
   return is proposed where the problem is a person. `POST /trips/:tripId/rescue`
-  (`server/trips/readRoutes/tripProjections.ts:596#/trips/:tripId/rescue`) returns the plan
+  (`server/trips/readRoutes/tripProjections.ts:612#/trips/:tripId/rescue`) returns the plan
   (201) and declares the disruption through `DECLARE_DISRUPTION` — §17.2's
   switch — when the kernel is on, skipped by name when not; an unknown
-  problem is 400. Compass `get_rescue_plan` (`compass/CompassTools.ts:1577#toolGetRescuePlan`)
+  problem is 400. Compass `get_rescue_plan` (`compass/CompassTools.ts:1580#toolGetRescuePlan`)
   is read-only.
 - **§23, two scenarios as tests** — `src/test/tripScenarios.test.ts:26#TR420`:
   a 75-minute ETA shift fires `tight_arrival`, names the downstream dinner
   and museum, and the replan moves both by the same 75 minutes and turns
-  the shared one into a proposal. `src/test/tripScenarios.test.ts:56#TR423`:
+  the shared one into a proposal. `src/test/tripScenarios.test.ts:66#TR423`:
   rain on a booked walking tour fires `weather_sensitive`, the tour leaves
   the portfolio and the museum enters it (HIGH, notify), the replan cancels
   the tour with its booking side effects — deadline, confirmation required
@@ -5018,7 +5020,7 @@ re-derives and cites rather than argues.
 
 ### 45.1 What was built, and where
 
-- **§24 the scenario corpus** — `domain/trips/replay/corpus.ts:433#tripScenarioCorpus`:
+- **§24 the scenario corpus** — `domain/trips/replay/corpus.ts:440#tripScenarioCorpus`:
   eight synthetic scenarios as typed inputs to the pure engines, six of them
   §23's own (solo city day, flight delay on arrival, rain on the booked tour,
   the six-person nightlife regroup, the booked dinner's cancellation, a venue
@@ -5059,20 +5061,20 @@ re-derives and cites rather than argues.
 - **§24 Phase 0, the inventory** — `src/scripts/tripWritePathInventory.ts:79#buildTripInventory`
   generates, from the tree, every `trips | trip_*` table with the migration
   that created it and the kernel migrations that write it, the kernel's
-  command vocabulary (69), the server files that issue commands, the 76
-  direct write paths around the kernel, the 150 `/trips` routes each
+  command vocabulary (81 on 2026-12-28), the server files that issue commands, the 85
+  direct write paths around the kernel, the 180 `/trips` routes each
   classified by what its handler does (kernel / direct / both / neither),
   and the trip modules; renders it into
-  `docs/architecture/trips-phase0-inventory.md:52#trip-write-path-inventory:begin`
+  `docs/architecture/trips-phase0-inventory.md:56#trip-write-path-inventory:begin`
   between markers under a hand-written reading of what "do not big-bang
   rewrite" means; and `check:trip-write-path-inventory` (`check:all`) fails
   when the document's block is not the tree's, line by line
-  (`src/scripts/tripWritePathInventory.ts:203#blockDrift`). The freeze is on
+  (`src/scripts/tripWritePathInventory.ts:205#blockDrift`). The freeze is on
   *undocumented* drift: a new table, route or direct write path is red until
   it is in the document in the same commit
-  (`src/test/tripWritePathInventory.test.ts:60#drift`).
+  (`src/test/tripWritePathInventory.test.ts:64#drift`).
 - **§4.1 TR51, the last seven** — `/invite` and `/members`
-  (`routes/trips.ts:1180#InviteMemberSchema`, `routes/trips.ts:1181#AddMemberSchema`),
+  (`routes/trips.ts:1198#InviteMemberSchema`, `routes/trips.ts:1199#AddMemberSchema`),
   `/join-request`, `/invite-link` and the three checklist writes
   (`routes/trips-expansion.ts:938#InviteLinkSchema`,
   `routes/trips-expansion.ts:940#ChecklistItemPatchSchema`) parse a zod schema
@@ -5085,10 +5087,10 @@ re-derives and cites rather than argues.
   private anchor's plan yields no point, §14.4), plus 2782's transport
   segment endpoints through `public.places` under the gate that owns that
   table (`server/trips/readRoutes/tripMapProjection.ts:407#safe_return_sessions`,
-  `server/trips/readRoutes/tripMapProjection.ts:453#transport_endpoint`); a layer is one status,
+  `server/trips/readRoutes/tripMapProjection.ts:456#transport_endpoint`); a layer is one status,
   so `safetyLogisticsReading` on the response says which half was assembled
   (`server/trips/readRoutes/tripMapProjection.ts:402#safetyLogisticsReading`;
-  `src/test/tripMapProjection.test.ts:581#guards,`). One layer has no producer
+  `src/test/tripMapProjection.test.ts:577#guards,`). One layer has no producer
   now: crew presence summaries.
 - **§20.2 the two deferred steps** — `close_operational_decision_tasks` is
   actionable when pending tasks exist and the service issues
@@ -5107,17 +5109,17 @@ re-derives and cites rather than argues.
   impact preview over the re-read row is B's dinner; A retries at *v+1* and
   lands; the same stale command replayed by its key is the same refusal.
 - **Five rows the tree had already earned.** TR189: Today has carried
-  `pulseSignals` since §42 (`domain/trips/projections/TripTodayProjection.ts:156#pulseSignals:`).
+  `pulseSignals` since §42 (`domain/trips/projections/TripTodayProjection.ts:158#pulseSignals:`).
   TR375: `POST /trips/:tripId/simulate` was registered in §44
-  (`server/trips/readRoutes/tripProjections.ts:503#/trips/:tripId/simulate`). TR393:
+  (`server/trips/readRoutes/tripProjections.ts:505#/trips/:tripId/simulate`). TR393:
   `trip_command_rejected_total` by reason has existed in the kernel client
-  and been asserted three times (`domain/trips/commands/tripKernel.ts:538#readTripCommandRejectedTotal`,
-  `src/test/tripKernel.test.ts:129#counter`). TR379 and TR75: 2520's map
+  and been asserted three times (`domain/trips/commands/tripKernel.ts:540#readTripCommandRejectedTotal`,
+  `src/test/tripKernel.test.ts:132#counter`). TR379 and TR75: 2520's map
   projection worker consumes the outbox, idempotent by event id through
   `trip_map_projection_applied` and retried by `attempts`
   (`src/migrations/2520_trip_map_projection_worker.sql:53#trip_map_projection_applied`),
   is scheduled at boot (`lib/mapTripProjectionWorker.ts:126#startTripMapProjectionScheduler`,
-  `src/index.ts:209#startTripOutboxWorker()`), and §41's pipeline
+  `src/index.ts:215#startTripOutboxWorker()`), and §41's pipeline
   test drains it twice on a real database and the second drain applies
   nothing (`src/test/db/tripKernelPipeline.db.test.ts:127#§19.4`).
 
@@ -5156,7 +5158,7 @@ live credentials.
 | TR410 …changed decisions, conservatism, new conflicts, unexplained large diffs | N | **C** | The four classes, each produced by the mutation that should produce it. |
 | TR422 §23 Concurrent host edits | N | **C** | On the real kernel: stale version refused, nothing written, preview over the new state, retry lands. |
 | TR433 §23.1 Scenario / replay tests across engines | W | **C** | The corpus runs thirteen engines per scenario and §41's pipeline test replays; the harness diffs them. |
-| TR434 §24 Phase 0 inventory; freeze semantic drift | N | **C** | Generated inventory of 49 tables, 69 commands, 76 direct write paths, 150 routes; the document's block must be the tree's or CI is red. |
+| TR434 §24 Phase 0 inventory; freeze semantic drift | N | **C** | Generated inventory of 70 tables, 81 commands, 85 direct write paths, 180 routes on 2026-12-28 (49, 69, 76 and 150 when this row was written); the document's block must be the tree's or CI is red. |
 
 **Held, with the reason.** TR380 stays W: 2520's `trip_map_projection_rebuild`
 exists and nothing executes it in a test. TR97 stays W: decision tasks now
@@ -5259,20 +5261,20 @@ with every database suite green; no new flag, no new table.
 - **Appendix B, three families carried out.** `TRIP_TEMPORAL_INFEASIBLE`
   and `_UNKNOWN` were declared and never emitted: §12.1's simulation
   verdict now carries `reasonCode` beside `feasibility`
-  (`domain/trips/services/TripReplan.ts:186#reasonCode:`;
+  (`domain/trips/services/TripReplan.ts:314#reasonCode:`;
   `src/test/tripSimulateReasonCodes.test.ts:33#TRIP_TEMPORAL_UNKNOWN`), and
   the decision-diff harness reported the new leaf on all six scenarios that
   simulate before its golden was regenerated with the note. `TRIP_PRESENCE_GHOST`
   / `_HIDDEN` were decided by `canSeePresence` and rendered as a label: the
   crew card carries `presenceReason` now, null when presence is shown
-  (`domain/trips/services/tripCrewLocation.ts:125#presenceReason:`;
+  (`domain/trips/services/tripCrewLocation.ts:126#presenceReason:`;
   `src/test/tripCrewPresenceReason.test.ts:37#TRIP_PRESENCE_HIDDEN`).
   `TRIP_COMMAND_SENSITIVE_DOMAIN` is new: §4.1's "validates sensitive-domain
   boundaries" held by construction — documents, health and payments had
   their own routes — and is a check now: a payload key that names a travel
   document number, a health fact or a payment instrument, at any depth, is
   refused by name before the kernel is called and counted
-  (`domain/trips/commands/tripKernel.ts:684#sensitiveDomainKey`,
+  (`domain/trips/commands/tripKernel.ts:686#sensitiveDomainKey`,
   `src/test/tripKernelSensitiveDomain.test.ts:47#TRIP_COMMAND_SENSITIVE_DOMAIN`).
 - **§14.1 "active" means in progress now** — 2779 gave plans
   `in_progress`; the map's active-plans layer says which points are
@@ -5282,13 +5284,13 @@ with every database suite green; no new flag, no new table.
   document to it.
 - **Two rows the tree had already earned.** TR186: Today's
   `opportunities` has been a layer with a producer since §43
-  (`domain/trips/projections/TripTodayProjection.ts:150#opportunities:`;
+  (`domain/trips/projections/TripTodayProjection.ts:152#opportunities:`;
   `src/test/tripTodayProjection.test.ts:84#opportunities.status`). TR221:
   uncertainty is a value in four places now — a signal's confidence, a
   window's `certified`, an experience's UNCERTAIN verdict, and §12.3's
   `representedAsUncertainty` on `get_opportunities`, which is the row's
   own sentence (`domain/trips/services/TripValueOfInformation.ts:38#representedAs:`;
-  `src/test/tripReplanMeetingRescue.test.ts:165#capped;`).
+  `src/test/tripReplanMeetingRescue.test.ts:268#capped;`).
 
 **Seen red.** The decision-diff harness reported eight new leaves across
 six scenarios (`$.impact[i].reasonCode: ∅ → null`) and refused until the
@@ -5356,12 +5358,12 @@ mutations are named with the rows.
   started, or has no start date is not a future absence. The reason is
   Appendix B's new `TRIP_PRIVACY_FUTURE_ABSENCE`
   (`domain/trips/contracts/tripReasonCodes.ts:85#TRIP_PRIVACY_FUTURE_ABSENCE`). The route reads
-  the flag and passes the decision (`routes/trips-expansion.ts:3385#absenceDisclosure(t,`);
+  the flag and passes the decision (`routes/trips-expansion.ts:3391#absenceDisclosure(t,`);
   the serializer renders it — both dates null and
   `datesWithheld: "future_absence"`, the key absent otherwise so a preview
   that carries no dates because of the toggle is byte-for-byte what it was
   (`lib/privacy/tripSerializers.ts:79#preview.datesWithheld`;
-  `lib/privacy/dtos.ts:242#datesWithheld?:`). 2790 seeds the flag FALSE
+  `lib/privacy/dtos.ts:244#datesWithheld?:`). 2790 seeds the flag FALSE
   (`migrations/2790_trip_absence_guard_flag.sql:36#trip_absence_guard_enabled`).
   `test/tripAbsenceGuard.test.ts:101#future_absence` exercises the decision on
   both sides of today, the serializer both ways, and the route through the
@@ -5388,7 +5390,7 @@ mutations are named with the rows.
   its own so one failure does not stop the other, DISABLED / NO_CLIENT /
   ERROR told apart; 2792 seeds the flag FALSE with both functions as its
   precondition (`migrations/2792_trip_retention_sweep_flag.sql:36#trip_retention_sweep_enabled`);
-  `index.ts` starts it (`src/index.ts:125#startTripProjectionWorkers();`).
+  `index.ts` starts it (`src/index.ts:128#startTripProjectionWorkers();`).
   `test/tripRetentionScheduler.test.ts:53#BOTH` pins the flag gate, both rpc
   names, the string-count coercion and the partial failure. Mutation: the
   flag check removed (2 red).
@@ -5403,8 +5405,8 @@ mutations are named with the rows.
   orders a day's items by the instant, whatever zone each was typed in.
   The route reads the stages under the operational gate as /readiness does,
   refuses when they are unreadable, applies both, and says which zone rule
-  it used (`server/trips/readRoutes/tripProjections.ts:195#withStageLocalTimes(rows.map`;
-  `server/trips/readRoutes/tripProjections.ts:142#stageZoneReading`). `test/tripTimelineStageLocalTime.test.ts:25#Asia/Tokyo`:
+  it used (`server/trips/readRoutes/tripProjections.ts:197#withStageLocalTimes(rows.map`;
+  `server/trips/readRoutes/tripProjections.ts:144#stageZoneReading`). `test/tripTimelineStageLocalTime.test.ts:25#Asia/Tokyo`:
   a Lisbon item at 08:00Z reads 09:00, a Tokyo item at 23:30Z reads 08:30
   the next day, the boundary instant belongs to the later stage, and two
   items typed in two zones sort by when they happen. `tripProjections.test.ts`
@@ -5488,16 +5490,16 @@ the mechanism; the offline path is what asks them the §18.3 questions.
 
 ### 48.1 What was built, and where
 
-- **§18.1 the signed, versioned bundle (TR334)** — `domain/trips/services/TripOfflineBundle.ts:194#buildOfflineBundle(`
+- **§18.1 the signed, versioned bundle (TR334)** — `domain/trips/services/TripOfflineBundle.ts:196#buildOfflineBundle(`
   assembles next commitments (in deadline order, past ones dropped), the
   active plan (in progress, else the next confirmed), the plans, the
   critical addresses (reservations, commitments, upcoming plans) and the
   certified context, stamped `sourceTripVersion` (§18.4) and `expiresAt`;
   what it does not carry — the selected route, meeting points, map tiles —
-  is a named empty field, not an omission. `domain/trips/services/TripOfflineBundle.ts:131#signOfflineBundle(`
+  is a named empty field, not an omission. `domain/trips/services/TripOfflineBundle.ts:133#signOfflineBundle(`
   signs the canonical bytes with HMAC-SHA256 under
   `TRIP_OFFLINE_BUNDLE_SECRET` (SESSION_SECRET as the tree's usual
-  fallback, no default); `domain/trips/services/TripOfflineBundle.ts:137#verifyOfflineBundle(`
+  fallback, no default); `domain/trips/services/TripOfflineBundle.ts:139#verifyOfflineBundle(`
   is constant-time and false for anything edited. `GET /trips/:tripId/offline-bundle`
   (`routes/tripOffline.ts:65#offline-bundle",`) reads the trip's version, its
   plan and reservations (no `raw_text`), and its commitments under the
@@ -5506,7 +5508,7 @@ the mechanism; the offline path is what asks them the §18.3 questions.
   and `test/tripOfflineRoute.test.ts:190#unsigned` pin the contents, the
   round trip, the tamper case and the refusal. Mutation: any signature
   verifies (2 red).
-- **§18.1 stale is visible (TR342)** — `domain/trips/services/TripOfflineBundle.ts:151#bundleStaleness(`:
+- **§18.1 stale is visible (TR342)** — `domain/trips/services/TripOfflineBundle.ts:153#bundleStaleness(`:
   past `expiresAt`, or read at a version the trip has moved past,
   `TRIP_OFFLINE_BUNDLE_STALE` says which, and a stale bundle is still the
   last certified context, not the current one. The replay endpoint dates
@@ -5519,7 +5521,7 @@ the mechanism; the offline path is what asks them the §18.3 questions.
   *replay* for the offline-safe list (`domain/trips/services/TripOfflineQueue.ts:63#OFFLINE_SAFE_TYPES`
   — join/leave plan, attendance, presence, start/skip a plan, a vote, each
   in the kernel's vocabulary and each issuable), with its own idempotency
-  key and expected version; *revalidate* for a sensitive or high-conflict
+  key and expected version (corrected 2026-12-30: when an earlier operation of the same person in that queue moved the trip on from it, the version it led to); *revalidate* for a sensitive or high-conflict
   type the client has not checked against the current version —
   `TRIP_OFFLINE_REVALIDATION_REQUIRED`, with the version to use — and
   replay once it has; *reject* for a type the kernel does not have or a
@@ -5602,11 +5604,11 @@ under a mutation before its commit.
   far future); that instant becomes `last_known_at`, and a fix observed
   before the one already stored is not written over it
   (`routes/location.ts:246#staleObservation`): the rest of the request
-  (permission, place, manual city) still applies, and the client is told —
+  (permission, manual city; not the place named from that fix) still applies, unless location was switched off in the meantime (below), and the client is told —
   200, `observation: "stale_ignored"`, `TRIP_PRESENCE_STALE`, both instants
   named. A client that sends no `observedAt` is the legacy shape and gets
-  the receipt time exactly as before. Expiry and confidence were already
-  §10's (TR160, TR162). `test/tripPresenceNewestObservation.test.ts:69#stale_ignored`
+  the receipt time as before. Since 2026-12-28 no position, with or without `observedAt`, is stored if location was switched off after that position was asked for, since 2026-12-29 also when it has been switched on again by then (a database without the locally proposed migration 4501 refuses it only while location is still off) (or, if the app does not say when it asked, after the request reached the server): what is stored about location stays as it is, of the request only a city the traveller picked still applies, and the answer is 200 with `observation: "withdrawn_ignored"` and `LOCATION_WITHDRAWN` (`routes/location.ts:301#withdrawn_ignored`). Since 2026-12-29, on a database with the locally proposed migration 4501, a switch-off counts from the moment of the tap, and a switch-off, or a city picked on its own, that was decided before the stored position was asked for leaves that position in place: 200 with `observation: "outdated_ignored"` and `LOCATION_ASKED_SINCE`. Expiry and confidence were already
+  §10's (TR160, TR162). `test/tripPresenceNewestObservation.test.ts:114#stale_ignored`
   drives the app both ways and pins the skew rule. Mutation: the guard
   never firing (1 red).
 - **§18.3 saved ideas as set operations, idempotent (TR350)** —
@@ -5618,7 +5620,7 @@ under a mutation before its commit.
   and the replay route applies them by identity — union then no-op,
   difference then no-op — answering `added` / `already_present` /
   `removed` / `already_absent` and moving no aggregate version, because a
-  bookmark is not trip state (`routes/tripOffline.ts:244#applySetOperation(`).
+  bookmark is not trip state (`routes/tripOffline.ts:246#applySetOperation(`).
   A concurrent add of the same element is the same element: the unique key
   refuses it and the answer is `already_present`. `test/tripOfflineRoute.test.ts:248#already_present`
   replays save, save, unsave, unsave and reads the set empty with the
@@ -5630,10 +5632,10 @@ under a mutation before its commit.
   now reports, per placed commitment, when the traveller is estimated to
   arrive — the previous commitment's departure plus the hop's travel term
   and this commitment's prep, a lower bound like every travel term here,
-  null when the hop could not be estimated (`domain/trips/projections/TripFreedomProjection.ts:271#arrivalEstimates.push(`);
+  null when the hop could not be estimated (`domain/trips/projections/TripFreedomProjection.ts:270#arrivalEstimates.push(`);
   Today takes that as `estimatedArrivalAt` and a lodging's required arrival
-  as its desk deadline (`domain/trips/projections/TripTodayProjection.ts:452#checkInDeadlineAt:`).
-  `test/tripTodayProjection.test.ts:104#late_check_in`: a hotel whose desk
+  as its desk deadline (`domain/trips/projections/TripTodayProjection.ts:454#checkInDeadlineAt:`).
+  `test/tripTodayProjection.test.ts:112#late_check_in`: a hotel whose desk
   closes ten minutes after the traveller leaves the previous commitment,
   ten kilometres away, fires with the minutes over the desk; the same
   commitment as an event does not. Mutation: the desk deadline dropped
@@ -5657,7 +5659,7 @@ under a mutation before its commit.
 | TR135 §7.4 Place-identity check (external booking and hidden gem sharing a name but not identity) | W | **C** | `checkPlaceIdentity` runs in the feasibility route over `trip_plan_items`, reports `SAME_NAME_DIFFERENT_PLACE` with its Appendix B code and folds to INCONSISTENT; the row's "no check that runs" was §29's reading. |
 | TR146 §8.4 Risk: late check-in → contact property / alternate entry plan | W | **C** | The trigger's two inputs have producers: the freedom projection's per-hop arrival estimate and a lodging's required arrival as its desk deadline; fires on Today with the minutes over. |
 | TR350 §18.3 Saved ideas / reactions merge as set operations with idempotency | W | **C** | `SAVE_IDEA` / `UNSAVE_IDEA` replay from the reconnect queue as union / difference by identity, idempotent by construction, answering what changed; the interactive route's set storage and duplicate refusal stand. |
-| TR351 §18.3 Presence: newest valid observation with expiry/confidence; never simple last-write-wins across stale devices | W | **C** | A fix observed before the stored one is not written over it (`TRIP_PRESENCE_STALE`, both instants named); expiry and confidence were §10's already; the legacy shape is unchanged. |
+| TR351 §18.3 Presence: newest valid observation with expiry/confidence; never simple last-write-wins across stale devices | W | **C** | A fix observed before the stored one is not written over it (`TRIP_PRESENCE_STALE`, both instants named); expiry and confidence were §10's already; the legacy shape still gets the receipt time. Since 2026-12-28 neither shape stores a position while location is off, if it was asked for before the switching off (`LOCATION_WITHDRAWN`, §49.1). |
 
 **Held, with the reason.** TR136 stays W: the stage-locality check runs on
 `trip_stages`, which no database but the local replica has (2760). TR342
@@ -5711,16 +5713,16 @@ reason beside the message it always had.
   refusals (update, cancel, complete, archive, delete, the three invite-link
   routes, remove member, reorder) ask `canEditTrip`
   (`routes/trips-expansion.ts:614#cancelAuth`); host gates (destinations,
-  budget, activity log) ask `canHostTrip` (`routes/trips-expansion.ts:1979#addDestAuth`);
+  budget, activity log) ask `canHostTrip` (`routes/trips-expansion.ts:1985#addDestAuth`);
   contributing gates (destination dates, checklist items) ask
-  `canContributeToTrip` (`routes/trips-expansion.ts:2158#datesAuth`); the
+  `canContributeToTrip` (`routes/trips-expansion.ts:2164#datesAuth`); the
   document / note / saved-place / checklist edits ask `canEditOwnOrAsOwner`
-  (`routes/trips-expansion.ts:2420#docEdit`); the document and note lists ask
+  (`routes/trips-expansion.ts:2426#docEdit`); the document and note lists ask
   `canAccessTripContent` and then `canSeePrivateContributions` for the
-  private rows (`routes/trips-expansion.ts:2292#canSeePrivateContributions(sc,`);
+  private rows (`routes/trips-expansion.ts:2298#canSeePrivateContributions(sc,`);
   the budget gate asks `tripRoleOf` (`routes/tripBudgetIntel.ts:76#tripRoleOf(sc,`);
   the plan-editability filter and the owner-skip on an invite notification
-  use the pure helpers (`routes/trips.ts:1560#planEditPermits(trip,`). Every
+  use the pure helpers (`routes/trips.ts:1565#planEditPermits(trip,`). Every
   refusal keeps the message it had and adds `reason`.
 - **The ratchet, at zero** — `scripts/checkTripPolicyCallsites.ts:75#"src/routes/trips-expansion.ts": 0,`:
   the baseline is zero for all three files and the check counts callers of
@@ -5763,13 +5765,13 @@ called half-proved (TR418, TR419). No migration.
   active for a crew member or the trip is in §17.2's `SAFETY_EVENT` mode —
   the highest level that applies, with every reason that did, and `idle`
   for a trip not in progress today. Today publishes it as `sensing`
-  (`domain/trips/projections/TripTodayProjection.ts:160#sensing:`) from the phase, the
+  (`domain/trips/projections/TripTodayProjection.ts:162#sensing:`) from the phase, the
   attention mode, the next leave-by and the crew's Safe Return count it
   already derives. `test/tripSensingPolicy.test.ts:30#outranks` pins the
   ladder; the Today suite reads `idle` on the base fixture. Nothing here
   turns sensing on: a client with location off has nothing to sample.
 - **§12.1 `getCrewState(tripId)` (TR204)** — Compass had `who_is_around`, a
-  Circle-scoped presence tool, and nothing trip-scoped. `compass/CompassTools.ts:1673#toolGetCrewState(`
+  Circle-scoped presence tool, and nothing trip-scoped. `compass/CompassTools.ts:1676#toolGetCrewState(`
   reads the crew map (`getCrewMap`, which decides §6.1's presence rules per
   member) for the current or a named trip the user is an accepted member
   of, and hands the conversation each member's status label, area,
@@ -5847,7 +5849,7 @@ and the column §17.4 needed.
   returns the candidates it considered), takes the recommended option, or
   the alternative the caller picked, or a point the crew already agreed on,
   and issues `CREATE_MEETING_CHECKPOINT` with the whole computation —
-  chosen-by, alternatives, refusals, the unplaced and why — as the
+  who chose the point, alternatives, refusals, missing evidence and participants without a position — as the
   checkpoint's `explanation`; nothing recommendable and no point given is
   `TRIP_MEETING_NO_CANDIDATE` with the alternatives and the unplaced, and
   nothing reaches the kernel. `POST /trips/:tripId/regroup`
@@ -5864,7 +5866,7 @@ and the column §17.4 needed.
   derived and the switch is `NORMAL` again. The route says so in words
   (`prioritySwitch`) rather than writing a priority anywhere.
   `test/tripHealthProjection.test.ts:226#REGROUP_OPEN → SAFETY_EVENT` and
-  `test/tripTodayProjection.test.ts:354#kind === "regroup"` pin the flip and
+  `test/tripTodayProjection.test.ts:362#kind === "regroup"` pin the flip and
   the flip back; `test/tripMeetingCheckpointsRoute.test.ts:82#chosenBy` pins
   the route.
 - **The map's meetup layer (TR262)** — `server/trips/readRoutes/tripMapProjection.ts:251#kind: "meeting_checkpoint"`:
@@ -5872,15 +5874,15 @@ and the column §17.4 needed.
   layer in its own right, read under the operational gate (whose probe now
   names 2794's tables), beside the plan-item label the layer already had.
   The offline bundle carries the open checkpoints with the viewer's own
-  arrival state (`domain/trips/services/TripOfflineBundle.ts:94#BundleMeetingPoint`),
+  arrival state (`domain/trips/services/TripOfflineBundle.ts:96#BundleMeetingPoint`),
   so §18.1's "meeting points" is no longer an empty array with an excuse.
 - **§17.4 Safe Return on a subgroup (TR329)** — `safe_return_sessions.subgroup_id`
   (CHECK: needs a trip); `POST /me/safe-return/sessions` accepts
   `subgroupId` and verifies, under the operational gate, that it names an
   active subgroup of that trip the caller is currently in
-  (`routes/safeReturn.ts:342#parsed.data.subgroupId`); the crew alert goes to
+  (`routes/safeReturn.ts:344#source.subgroupId`); the crew alert goes to
   that subgroup's current members rather than the whole crew
-  (`services/safeReturn/SafeReturnNotificationService.ts:396#trip_subgroup_members`).
+  (`services/safeReturn/SafeReturnNotificationService.ts:476#trip_subgroup_members`).
   The column is written only when named, so a database without 2794 still
   starts a solo or full-crew session; `check:flag-schema-prerequisites`
   ledgers the two Safe Return flags' new reads with the runtime guard that
@@ -5945,13 +5947,13 @@ transport segment and estimated nothing (TR287).
   with 2795 applied it expects the refusal by name; without it, the §35
   defect it was written to pin.
 - **§11.3 "I am bored" (TR197)** — `GET /trips/:tripId/bored`
-  (`server/trips/readRoutes/tripProjections.ts:351#router.get("/trips/:tripId/bored"`): the
+  (`server/trips/readRoutes/tripProjections.ts:353#router.get("/trips/:tripId/bored"`): the
   §7.3 window containing now, its minutes left and the deadline that ends
   it, and the §13 candidates the opportunity projection compiled for that
   window — executable, uncertain, and how many were not — in one answer,
   with `nextWindow` when the moment is not free (`at` asks about a moment other than now) and a `touched: nothing` reading
-  that is true: no commitment, plan or reservation is written, and the
-  only kernel traffic is the projection's own §13.3 diff record.
+  that is true. The read leaves commitments, plans and reservations intact.
+  An explicit valid `at` also leaves the prior opportunity portfolio intact.
   `test/tripBoredRoute.test.ts:51#touched` pins that no changing command is
   issued.
 - **§15.1 `reliability`, estimated (TR287)** — `domain/trips/services/tripTransportReliability.ts:52#estimateTransportReliability(`:
@@ -6019,7 +6021,7 @@ existed, the stamps (TR382).
   here — and is `realized` with the memory id and its media count once one
   of the viewer's memories of this trip answers it (same place, or same day
   and title), so nothing is offered twice. Served at
-  `artifacts/api-server/src/routes/tripPostTrip.ts:73#router.get("/trips/:tripId/memory-candidates"`
+  `artifacts/api-server/src/routes/tripPostTrip.ts:75#router.get("/trips/:tripId/memory-candidates"`
   under the §19.1 envelope, for accepted crew. The registry's
   `TripMemoryProjection` (`trip.recap`, Memory → trip) is untouched: the two
   directions now both exist.
@@ -6029,19 +6031,19 @@ existed, the stamps (TR382).
   `source_type = "trips"` for this trip, named through `stamp_definitions`,
   and whether completion is recorded. Nothing writes the Passport; the award
   engine already does, and this is the row it reads back
-  (`artifacts/api-server/src/routes/tripPostTrip.ts:76#router.get("/trips/:tripId/passport-projection"`).
+  (`artifacts/api-server/src/routes/tripPostTrip.ts:78#router.get("/trips/:tripId/passport-projection"`).
 - **What was not read is said** (`artifacts/api-server/src/domain/trips/projections/TripPostTripProjections.ts:281#export async function readPostTripInputs(`):
   2763's outcomes and 2794's checkpoints are read only under the
   operational gate and named in `unread` otherwise; a failed optional read
   (memories, memory items, stamps) is named too and its input is null, so
   no candidate is invented for what was not read and nothing is marked
   realized on a read that did not happen.
-- **§20.3 answered, and recorded** (`artifacts/api-server/src/routes/tripPostTrip.ts:79#router.post("/trips/:tripId/closeout/answers"`):
+- **§20.3 answered, and recorded** (`artifacts/api-server/src/routes/tripPostTrip.ts:81#router.post("/trips/:tripId/closeout/answers"`):
   `POST /trips/:tripId/closeout/answers { planId, answer: completed | skipped }`
   is `RECORD_OUTCOME` through the kernel — the plan checked to be this
   trip's first, since 2763's `plan_id` carries no foreign key — with the
-  spec's own question as evidence, keyed by plan and answer so the same
-  answer twice is a duplicate receipt and a different answer is a new row.
+  spec's own question as evidence. Restated 2026-12-28: the same answer as this person's newest one for the plan
+  is told as a duplicate and writes nothing; another answer is a new row, also one they had given earlier. The app sends a key with each tap: a tap that comes again with its key after a newer answer writes nothing and is told the answer that stands. A request without a key is judged only against the newest answer.
   Refused by name (503 `TRIP_KERNEL_UNAVAILABLE`) without the kernel.
 - **The closeout step, real** (`artifacts/api-server/src/domain/trips/services/TripCloseout.ts:107#function postTripStep(`
   and `artifacts/api-server/src/domain/trips/services/TripCloseoutService.ts:240#closeout:outcome:`):
@@ -6102,14 +6104,14 @@ same rule rather than waiting for the flag.
 
 ### 55.1 What was built, and where
 
-- **§3.3's arrows, in the twin** (`artifacts/api-server/src/domain/trips/commands/tripKernel.ts:611#export function planStatusTransitionRefused(`
-  and `artifacts/api-server/src/routes/trips.ts:2071#const refused = planStatusTransitionRefused(`):
+- **§3.3's arrows, in the twin** (`artifacts/api-server/src/domain/trips/commands/tripKernel.ts:613#export function planStatusTransitionRefused(`
+  and `artifacts/api-server/src/routes/trips.ts:2095#const refused = planStatusTransitionRefused(`):
   the kernel's rule — no status change out of `done`, `cancelled` or
   `skipped` — as one pure function, asked by the flag-off PATCH before it
   writes. The refusal is the kernel path's own: 409, `invalid_state_transition`,
   `TRIP_PLAN_INVALID_TRANSITION`, `from`, `to`. The same status again is not a
   transition. `canEditPlanItem` now reports the item's status with its
-  permission (`artifacts/api-server/src/lib/http.ts:593#status: string | null `}),
+  permission (`artifacts/api-server/src/lib/http.ts:638#status: string | null `}),
   so the twin pays no second read. The kernel is still never called on this
   path: `tripKernel.test.ts`'s flag-off pin, which until now asserted that
   `done → tentative` was accepted *"exactly as before"*, asserts the refusal
@@ -6124,12 +6126,12 @@ same rule rather than waiting for the flag.
   has already happened.
 - **The keyed replay** (`artifacts/api-server/src/domain/trips/events/tripActivityLog.ts:42#export async function findTripActivityByKey(`):
   a PATCH carrying an `Idempotency-Key` the audit already holds for that
-  item is answered with the row as it stands and writes nothing — the
+  item is answered with the row as it stands and writes nothing to the plan (since 2026-12-28 the people chosen in that request are still saved if they were not saved yet and nobody was chosen since, and the answer carries `changedSince` when a value it had written was changed afterwards, unless the plan is withheld from the caller) — the
   twin's idempotency, from the audit it keeps rather than from the receipts
   it does not have. An empty header is no key; a key held for another item
   does not replay this one; a log that cannot be read replays nothing (the
   write happens, once more, rather than being guessed away).
-- **Pinned** (`artifacts/api-server/src/test/tripPlan.test.ts:916#the plan-item PATCH's flag-off twin is held to §3.3`):
+- **Pinned** (`artifacts/api-server/src/test/tripPlan.test.ts:921#the plan-item PATCH's flag-off twin is held to §3.3`):
   the three arrows refused with the exact body and nothing written; the
   audit row's fields and their order; the replay answering with the first
   body, the second never written, a fresh key writing again. Four mutations
@@ -6139,7 +6141,7 @@ same rule rather than waiting for the flag.
 ### 55.2 Two rows re-read against the kernel paths
 
 TR378 was graded in §27 with *"roughly half"* of 97 endpoints as direct CRUD
-and `routes/trips.ts:1538-1551` as *"the canonical example"*. Read today,
+and `routes/trips.ts:1535-1548` as *"the canonical example"*. Read today,
 that example is the PATCH above: a kernel path first, a twin annotated
 `trip-kernel:legacy-path` second. Twenty-two of the sixty write endpoints
 in the seven trip route files carry that annotation and issue a typed
@@ -6203,8 +6205,8 @@ is `app/trip/[id].tsx`. No server change, no migration.
   reaches `react-native` through `expo-secure-store`, which node:test cannot
   load (`scripts/run-node-tests.mjs`'s KNOWN_BROKEN records that shape and
   every service test that imports it directly is on the list).
-- **§11 Today on screen** (`travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:43#export function TripTodayCard(`,
-  reading `travel-buddy-standalone/src/features/trips/today/tripToday.ts:93#export async function fetchTripToday(`):
+- **§11 Today on screen** (`travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:47#export function TripTodayCard(`,
+  reading `travel-buddy-standalone/src/features/trips/today/tripToday.ts:94#export async function fetchTripToday(`):
   `GET /trips/:tripId/today` under §19.1's envelope — a stale or
   foreign-schema projection is refused with Appendix B's reason and
   rendered as unavailable, never as a quiet day. The card answers §11.2's
@@ -6216,28 +6218,28 @@ is `app/trip/[id].tsx`. No server change, no migration.
   not NORMAL the banner comes first with the server's priority list, and
   discovery is not offered while `suppression.discovery` is true — "what
   can I do" is the server's suppression sentence
-  (`travel-buddy-standalone/src/features/trips/today/tripToday.ts:175#export function attentionBanner(`).
+  (`travel-buddy-standalone/src/features/trips/today/tripToday.ts:174#export function attentionBanner(`).
   Mounted on the trip screen for a signed-in member.
-- **§7.3 conflicts on screen** (`travel-buddy-standalone/src/features/trips/timeline/TripTimelineConflictsCard.tsx:24#export function TripTimelineConflictsCard(`):
+- **§7.3 conflicts on screen** (`travel-buddy-standalone/src/features/trips/timeline/TripTimelineConflictsCard.tsx:25#export function TripTimelineConflictsCard(`):
   the timeline projection's `conflicts` and `days[].conflictIds`, read for
   that one thing and rendered above the plan as the days that carry a
   conflict, the plans in each and the §7.3 kind in words
-  (`travel-buddy-standalone/src/features/trips/timeline/tripTimeline.ts:74#export function conflictedDays(`).
+  (`travel-buddy-standalone/src/features/trips/timeline/tripTimeline.ts:81#export function conflictedDays(`).
   A measured, clean timeline renders nothing — the one silence that is
   right — and an unreadable one says it is not a clean one.
-- **§20.3 asked** (`travel-buddy-standalone/src/features/trips/closeout/TripCloseoutCard.tsx:31#export function TripCloseoutCard(`):
+- **§20.3 asked** (`travel-buddy-standalone/src/features/trips/closeout/TripCloseoutCard.tsx:34#export function TripCloseoutCard(`):
   `GET /closeout`'s questions in the spec's words with their two answers,
   each recorded through `POST /closeout/answers`
-  (`travel-buddy-standalone/src/features/trips/closeout/tripCloseout.ts:62#export async function answerCloseoutQuestion(`)
+  (`travel-buddy-standalone/src/features/trips/closeout/tripCloseout.ts:66#export async function answerCloseoutQuestion(`)
   and shown as recorded only on the server's 201; a refusal by name —
   `TRIP_KERNEL_UNAVAILABLE` where the kernel is off — is "Not recorded" with
   the reason, never a tick. Mounted once the trip is completed or past its
   end date.
 - **Pinned.** Three node suites
-  (`travel-buddy-standalone/src/features/trips/today/__tests__/tripToday.test.ts:80#the five answers, in §11.2`)
+  (`travel-buddy-standalone/src/features/trips/today/__tests__/tripToday.test.ts:81#the five answers, in §11.2`)
   on the reads, the envelope refusals and the pure readings; three jest
   component suites
-  (`travel-buddy-standalone/src/features/trips/today/__tests__/TripTodayCard.component.test.tsx:143#a SAFETY_EVENT switch puts the banner first`)
+  (`travel-buddy-standalone/src/features/trips/today/__tests__/TripTodayCard.component.test.tsx:156#a SAFETY_EVENT switch puts the banner first`)
   on what each card is allowed to say, including that the banner precedes
   the headline in the rendered tree and that a refused answer never shows
   a tick. Four mutations seen red: the answers out of order, discovery
@@ -6283,53 +6285,53 @@ render"* §10's freshness. No server change, no migration.
 
 ### 57.1 What was built, and where
 
-- **The bundle, kept as issued** (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:137#export async function storeBundle(`):
+- **The bundle, kept as issued** (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:162#export async function storeBundle(`):
   `GET /trips/:tripId/offline-bundle`'s signed bundle is stored byte for
   byte — signature and all — under a versioned key, and never re-signed or
   edited, because the server checks that signature on replay. The client's
   judgement of it is the server's own rule mirrored
-  (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:74#export function bundleStaleness(`):
+  (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:77#export function bundleStaleness(`):
   expired, or behind the trip's current version, is STALE, said in those
   words and still shown — §18.1's last certified context, never drawn as
   current. Storage is an injectable key-value store (AsyncStorage in the
   app, memory under test).
-- **The queue, §18.3's and not a retry loop** (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:190#export async function enqueueOperation(`):
+- **The queue, §18.3's and not a retry loop** (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:248#export async function enqueueOperation(`):
   an operation is queued with its own idempotency key, the stored bundle's
   version as `expectedTripVersion`, its client instant, and a bound the
   server also enforces (50; refused, not truncated). On reconnect
-  (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:239#export async function replayQueue(`)
+  (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:312#export async function replayQueue(`)
   the queue goes to `POST /trips/:tripId/operations` with the stored bundle,
   and the server's per-operation decision is applied, pure and pinned
-  (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:222#export function applyReplayResults(`):
+  (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:287#export function applyReplayResults(`):
   replayed and duplicate leave as done; rejected leaves with the reason; a
   version conflict is settled as a conflict — never an overwrite, never
   retried on the client's own authority; one the server asks to revalidate
   stays, marked, until the traveller confirms it against the current
   version; one refused because the kernel is off stays, unmarked, for a
   later reconnect. A failed replay drops nothing.
-- **On screen** (`travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:36#export function TripOfflineCard(`):
+- **On screen** (`travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:59#export function TripOfflineCard(`):
   what is kept (version, expiry, plans, commitments, addresses, meeting
   points), whether it is stale in the server's words, what is queued and in
   which state, the confirmation for a revalidate-marked change when the
   screen knows the current version, and the replay's counts.
-- **§17.3 under §17.2's switch** (`travel-buddy-standalone/src/features/trips/disruption/TripRescueEntry.tsx:26#export function TripRescueEntry(`):
+- **§17.3 under §17.2's switch** (`travel-buddy-standalone/src/features/trips/disruption/TripRescueEntry.tsx:36#export function TripRescueEntry(`):
   the Today card reports the switch's mode to the screen and, when it is not
   NORMAL, the rescue entry mounts beneath it: the problem named in the
   server's vocabulary (`travel-buddy-standalone/src/features/trips/disruption/tripRescue.ts:14#export const RESCUE_PROBLEMS`),
   the plan rendered as given — steps, who does each, where to escalate and
   when — and whether the disruption was declared in the server's words:
   with the kernel off, "not declared", never a claim
-  (`travel-buddy-standalone/src/features/trips/disruption/tripRescue.ts:73#export function declaredLine(`).
+  (`travel-buddy-standalone/src/features/trips/disruption/tripRescue.ts:84#export function declaredLine(`).
 - **Read, not built: presence freshness on the crew card.** TR342 was
   graded W in §40.6 and never re-read against `TripCrewPresenceCard.tsx`,
   which since §40.6 renders every row with the server's freshness label
-  (`travel-buddy-standalone/src/features/trips/crew/TripCrewPresenceCard.tsx:118#freshnessLabel(entry)`),
+  (`travel-buddy-standalone/src/features/trips/crew/TripCrewPresenceCard.tsx:120#freshnessLabel(entry)`),
   draws a row the server calls not current in the muted style without
   hiding it, and renders a failed read as a refusal to say anything rather
   than an empty crew. Both halves of §18.1's sentence — stale visible, live
   unavailable visible — are on that screen.
 - **Pinned.** Two node suites
-  (`travel-buddy-standalone/src/features/trips/offline/__tests__/tripOffline.test.ts:96#applyReplayResults: replayed and duplicate leave as done`)
+  (`travel-buddy-standalone/src/features/trips/offline/__tests__/tripOffline.test.ts:130#applyReplayResults: replayed and duplicate leave as done`)
   and two jest component suites; four mutations seen red: a version
   conflict settled as if replayed, the queue unbounded, the rescue entry
   rendering under NORMAL, a stale copy drawn as ready.
@@ -6404,7 +6406,7 @@ production flag (`0041:63`).
   `tripMapSources.ts` said in its header that the server "declined
   precision here" and left `source.crew` empty. It never had; this
   client's `CrewMemberCard` type did not carry the field
-  (`travel-buddy-standalone/src/features/trips/crew/tripCrewLocation.ts:44#exactCoords?:`),
+  (`travel-buddy-standalone/src/features/trips/crew/tripCrewLocation.ts:46#exactCoords?:`),
   so the coordinate the server issued was dropped at the type. The
   composer now takes a pin only from a card that is not hidden, whose live
   share to this viewer is active, that carries finite `exactCoords`, AND
@@ -6414,12 +6416,12 @@ production flag (`0041:63`).
   Map's freshness state, `observedAt`, and the presence line as its label.
   `crewAreas` keeps every shown member as text, pinned or not.
 - **The pin exposes freshness twice**
-  (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:331#function pinFreshnessTreatment(`):
+  (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:308#function pinFreshnessTreatment(`):
   the friend / crew marker's ring is the solid signal colour for a live
   position, the layer colour for a recent one, and dimmed and dashed for a
   stale or unknown one — kept, as §10.4 says last-known data may be, never
   drawn like a live one — and the marker's `Pressable`, which had no label
-  at all (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:202#accessibilityLabel?: string;`),
+  at all (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:178#accessibilityLabel?: string;`),
   now speaks the name and the Map's own freshness words ("Mai, Live";
   "Mai, Last confirmed 3h ago").
 - **The crew tab stops calling a grant "live"**
@@ -6430,7 +6432,7 @@ production flag (`0041:63`).
   never recomputes it from `observedAt` (a fast device clock would make a
   stale row live): the badge reads "Live" only under LIVE / RECENT and
   "Sharing · last known" otherwise
-  (`travel-buddy-standalone/src/features/trips/crew/CrewMemberCard.tsx:101#const positionIsCurrent = !isBlockedByViewer && presenceIsCurrent(member);`),
+  (`travel-buddy-standalone/src/features/trips/crew/CrewMemberCard.tsx:103#const positionIsCurrent = !isBlockedByViewer && presenceIsCurrent(member);`),
   the live dot follows it, a presence line carries the class and its age,
   the row's accessibility label says the same words, and the density map
   puts a share over a stale fix in its own "Last known" bubble
@@ -6451,10 +6453,10 @@ production flag (`0041:63`).
   documented as not a gauge. On the client the card's 36-point percentage,
   its green / amber / red colour and its "+8 % since yesterday" arrow are
   gone; the header is the headline and a count said as a count
-  (`travel-buddy-standalone/src/components/trip/TripReadinessCard.tsx:148#function ExplanationHeader(`),
+  (`travel-buddy-standalone/src/components/trip/TripReadinessCard.tsx:150#function ExplanationHeader(`),
   each category row carries its `because`, and the trip hero's semicircle
   ring — "Trip Progress · 70 %", fed by the same number — is the headline
-  and the seven checks (`travel-buddy-standalone/src/components/TripPage.tsx:107#testID="trip-hero-readiness"`).
+  and the seven checks (`travel-buddy-standalone/src/components/trip/TripFront.tsx:251#testID="trip-hero-readiness"`).
   An older server that sends no explanation gets the counts and the rows;
   the client does not write a sentence the server did not.
 - **Also in this commit — §53's 2795, corrected on the chain.** CI's
@@ -6471,7 +6473,7 @@ production flag (`0041:63`).
   plan. Rolled back and re-applied twice on the fresh replica; the 2779
   and 2795 suites 11 / 11, every database suite on it green.
 - **Pinned.** The projection suite grows five cases
-  (`src/test/tripMapProjection.test.ts:477#crewPresencePoints refuses a coordinate over a non-current class`),
+  (`src/test/tripMapProjection.test.ts:473#crewPresencePoints refuses a coordinate over a non-current class`),
   the readiness suite four pure and two route assertions
   (`src/test/tripReadiness.test.ts:1048#§8 readiness explained, never scored`),
   the client two node suites and four jest suites (the pin, the crew card,
@@ -6536,29 +6538,29 @@ code changes in this section.
   it (TR128, TR412).
 - **TR174 cached event maps.** The offline bundle carries the trip's plans
   with their points and the open meeting checkpoints
-  (`domain/trips/services/TripOfflineBundle.ts:223#meetingPoints: [...(input.meetingPoints`),
+  (`domain/trips/services/TripOfflineBundle.ts:225#meetingPoints: [...(input.meetingPoints`),
   the client keeps it byte for byte
-  (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:137#export async function storeBundle(`),
+  (`travel-buddy-standalone/src/features/trips/offline/tripOffline.ts:162#export async function storeBundle(`),
   and the tiles are named as not carried — *"a client permission the server
-  does not hold"* (`domain/trips/services/TripOfflineBundle.ts:242#mapTiles: "a client permission`).
+  does not hold"* (`domain/trips/services/TripOfflineBundle.ts:244#mapTiles: "a client permission`).
   The Map's own cache keeps its objects with a freshness that only decays
   (`travel-buddy-standalone/src/features/map/cache/mapCache.ts:508#rehydrate(`).
   The points of an event's map are cached; the map is not. W.
 - **TR133 holds W, at two of four.** Compass's `get_freedom_windows`
-  (`compass/CompassTools.ts:2484#case "get_freedom_windows":`) consumes the
+  (`compass/CompassTools.ts:2488#case "get_freedom_windows":`) consumes the
   engine, and so do Saved Ideas: the opportunity projection compiles the
   crew's saved places against each window rather than computing free time
-  of its own (`domain/trips/projections/TripOpportunityProjection.ts:292#from("trip_saved_places")`).
+  of its own (`domain/trips/projections/TripOpportunityProjection.ts:291#from("trip_saved_places")`).
   Discovery and Buddy matching still compute nothing from the windows.
 - **TR440 holds W, with the pieces named.** The command route exists
-  (`server/trips/commandRoute.ts:145#router.post("/trips/:tripId/commands"`); the
+  (`server/trips/commandRoute.ts:146#router.post("/trips/:tripId/commands"`); the
   read routes are substantial; the outbox consumer and the projection
   writer are one worker
   (`lib/mapTripProjectionWorker.ts:126#startTripOutboxWorker as startTripMapProjectionScheduler`),
   started beside the reminder, live-share and retention schedulers
-  (`src/index.ts:209#startTripOutboxWorker();`); the reservation
+  (`src/index.ts:215#startTripOutboxWorker();`); the reservation
   extractor is the one integration adapter
-  (`routes/tripReservations.ts:157#extractReservations(text)`). What §24
+  (`routes/tripReservations.ts:196#extractReservations(text)`). What §24
   names exists piece by piece; the `server/trips/` layout, with an outbox
   worker distinct from the projection workers, does not — the same shape as
   TR439 on the client.
@@ -6615,65 +6617,65 @@ rows stay W with the reason narrowed to the gate alone.
   reads the switch through the real health projection under the §19.1 rule
   and never throws. Compass's `search_places` and `search_events` resolve the
   named trip or the user's current one
-  (`compass/CompassTools.ts:972#async function resolveTripAttention(`) and
+  (`compass/CompassTools.ts:973#async function resolveTripAttention(`) and
   filter their ranked candidates
-  (`compass/CompassTools.ts:1048#const held = applyAttentionSuppression(candidates, attention, (p: any) => [p.category, p.primary_category]);`,
-  `compass/CompassTools.ts:1136#const held = applyAttentionSuppression(candidates, attention, (e: any) => [e.category]);`);
+  (`compass/CompassTools.ts:1049#const held = applyAttentionSuppression(candidates, attention, (p: any) => [p.category, p.primary_category]);`,
+  `compass/CompassTools.ts:1138#const held = applyAttentionSuppression(candidates, attention, (e: any) => [e.category]);`);
   the result carries `attention` (consulted, mode, suppressed, reason,
   withheld) and both tool declarations name `tripId`. The trip brief —
   `GET /compass/recommendations?surface=trip&tripId=` — consults the same
-  switch (`routes/compass.ts:4466#tripAttention = await readTripAttention(sc, tripId, user.id);`)
+  switch (`routes/compass.ts:4653#tripAttention = await readTripAttention(sc, tripId, user.id);`)
   after the member partition and before the static safety note, which is
   therefore never withheld, and returns the reading
-  (`routes/compass.ts:4614#attention: attentionOnTheWire(tripAttention, attentionWithheld)`);
+  (`routes/compass.ts:4791#attention: attentionOnTheWire(tripAttention, attentionWithheld)`);
   the client shows it as read — one line, even with nothing left to show
-  (`travel-buddy-standalone/src/components/TripPage.tsx:861#testID="compass-brief-attention"`).
+  (`travel-buddy-standalone/src/components/TripPage.tsx:723#testID="compass-brief-attention"`).
   Tests through `executeCompassTool` with the health fixture's open regroup
   (`test/tripCompassAttention.test.ts:102#describe("search_places under the §17.2 switch"`):
   the pharmacy offered and the bar withheld under SAFETY_EVENT, both offered
   when everyone has arrived, nothing withheld and `consulted: false` with the
   gate closed or for a non-member; through the route
-  (`test/compassSurfaces.test.ts:1442#describe("GET /api/compass/recommendations?surface=trip — §17.2 the priority switch (TR319)"`),
+  (`test/compassSurfaces.test.ts:1458#describe("GET /api/compass/recommendations?surface=trip — §17.2 the priority switch (TR319)"`),
   where the calm case serves the same item the suppressed case withholds —
   the assertion that makes the first one mean something; the classifier and
   the reader in `test/tripAttentionFilter.test.ts:35#describe("classification is by whole token, fail-closed"`;
   the client note in
   `travel-buddy-standalone/src/components/__tests__/CompassTripBrief.attention.component.test.tsx:42#describe('CompassTripBrief — §17.2 the switch, shown as read'`.
 - **TR133 — Buddy and Discovery consume the windows.**
-  `domain/trips/services/TripFreedomConsumers.ts:65#export function fitSlotToWindows(`
+  `domain/trips/services/TripFreedomConsumers.ts:66#export function fitSlotToWindows(`
   is the consumption: a slot against the engine's windows, with no
   arithmetic about commitments in the file — FITS naming the window,
   CONFLICT naming the commitments on either side of the gap it falls into,
   OUTSIDE_TRIP before or after every window, UNPLACED when there are no
   windows or no usable slot, NOT_CONSULTED when the windows could not be
   read. Only CONFLICT refuses; "the engine cannot say" never becomes "the
-  engine says no". `domain/trips/services/TripFreedomConsumers.ts:174#export async function readSlotFit(`
+  engine says no". `domain/trips/services/TripFreedomConsumers.ts:178#export async function readSlotFit(`
   turns a booking's date and start time into an instant in the trip's own
   zone (UTC, and said so, when the trip declares none). The Buddy booking
   route consults it when a `tripId` rides on the request
-  (`routes/rentABuddy.ts:2201#tripFit = await readSlotFit(serviceClient, {`) and
+  (`routes/rentABuddy.ts:2351#tripFit = await readSlotFit(serviceClient, {`) and
   refuses a CONFLICT with `409 trip_time_conflict`, reason
   `TRIP_TEMPORAL_CONFLICT`, the commitments named
-  (`routes/rentABuddy.ts:2208#error: "trip_time_conflict"`); every other verdict
+  (`routes/rentABuddy.ts:2361#error: "trip_time_conflict"`); every other verdict
   rides on the 201. Discovery search takes `tripId`
   (`routes/discoverySearch.ts:192#tripId: ctxTripId,`), reads the windows once
   (`lib/inputAssistance/searchCandidates.ts:801#const read = await readTripWindows(sc, ctx.tripId, userId);`),
   places each event's start against them as `metadata.tripFit`
-  (`domain/trips/services/TripFreedomConsumers.ts:153#export function fitInstantToWindows(`)
+  (`domain/trips/services/TripFreedomConsumers.ts:155#export function fitInstantToWindows(`)
   and leads with the ones that fit, stably, AFTER the match-tier ranking
   (`lib/inputAssistance/searchCandidates.ts:823#function leadWithTripFit(`). Tests: the
   verdicts against the real freedom projection on the health fixture's Paris
   trip — 13:00 local FITS, 11:30 crosses A, 17:30 runs into B's reserved
   travel, a later date OUTSIDE_TRIP, no start time UNPLACED, gate closed or
   non-member NOT_CONSULTED
-  (`test/tripFreedomConsumers.test.ts:74#describe("readSlotFit — a Buddy booking against the real freedom projection"`);
+  (`test/tripFreedomConsumers.test.ts:77#describe("readSlotFit — a Buddy booking against the real freedom projection"`);
   the Discovery route with a trip whose windows are readable — the clashing
   event comes first on the search's own order and second with the trip in
   context, every row NOT_CONSULTED with the gate closed, a malformed
-  `tripId` ignored (`test/discoverySearch.test.ts:1695#events carry tripFit when a trip is in context`);
+  `tripId` ignored (`test/discoverySearch.test.ts:1718#events carry tripFit when a trip is in context`);
   the booking route's wiring on its own harness, where the trip tables are
   not modelled and the response says NOT_CONSULTED rather than guessing
-  (`test/rentABuddy.test.ts:5108#a booking on a trip consults the freedom windows`).
+  (`test/rentABuddy.test.ts:5452#a booking on a trip consults the freedom windows`).
 - **TR267 — the assumption carried beside the bound.**
   `domain/trips/services/TripDepartureAssumptions.ts:94#export function assumeDeparture(`
   states, for a departure instant in the trip's zone and a mode, the band —
@@ -6687,10 +6689,10 @@ rows stay W with the reason narrowed to the gate alone.
   wraps a provider so the assumption rides on every estimate — the inner's
   `minutes` and percentiles UNCHANGED, a routed inner passed through with
   nothing assumed. The freedom projection layers it per trip in the trip's
-  zone (`domain/trips/projections/TripFreedomProjection.ts:174#const provider = withDepartureAssumptions(BOUND_PROVIDER,`)
+  zone (`domain/trips/projections/TripFreedomProjection.ts:170#const provider = withDepartureAssumptions(BOUND_PROVIDER,`)
   and each arrival estimate now carries `expectedArrivalAt`,
   `expectedTravelMinutes` and the assumption beside the bound
-  (`domain/trips/projections/TripFreedomProjection.ts:275#expectedArrivalAt: expectedTravel === null ? null`);
+  (`domain/trips/projections/TripFreedomProjection.ts:274#expectedArrivalAt: expectedTravel === null ? null`);
   the windows and conflicts still read the bound alone
   (`domain/trips/invariants/TripFeasibilityEngine.ts:200#const travelMinutes = travelMinutesAt(est, FEASIBILITY_PERCENTILE);`),
   which the test pins by asserting the between-window's reserved minutes
@@ -6762,7 +6764,7 @@ share a suffix — was found by the compiler and fixed by hand
 - **TR438 — `src/domain/trips/`, 72 files, eight directories, none empty.**
   `contracts/` (4): the projection envelope, the travel-time port, the
   Appendix B reason codes and the Discovery contract. `commands/` (1): the
-  kernel client (`domain/trips/commands/tripKernel.ts:709#export async function executeTripCommand(`).
+  kernel client (`domain/trips/commands/tripKernel.ts:711#export async function executeTripCommand(`).
   `events/` (3): derived events, the activity log, the reservation history.
   `policies/` (9): §6.1's decisions, presence, sensing, push, transport,
   attention, the operational-projections gate and the freshness classes.
@@ -6779,7 +6781,7 @@ share a suffix — was found by the compiler and fixed by hand
   projection pass.
 - **TR440 — `server/trips/`, the five pieces, real.**
   `commandRoute.ts` is the command route, moved whole
-  (`server/trips/commandRoute.ts:145#router.post("/trips/:tripId/commands"`).
+  (`server/trips/commandRoute.ts:146#router.post("/trips/:tripId/commands"`).
   `readRoutes/` holds the two projection routers. `outboxWorker.ts` is the
   split §59 asked for: the LOOP that drains `trip_outbox` left the Map-owned
   file, which keeps the PASS — the worker owns the timer and a consumer
@@ -6794,15 +6796,15 @@ share a suffix — was found by the compiler and fixed by hand
   (`server/trips/projectionWorkers/index.ts:29#export const TRIP_PROJECTION_WORKERS`,
   `server/trips/projectionWorkers/index.ts:35#export function startTripProjectionWorkers(`);
   `src/index.ts` starts the two things
-  (`src/index.ts:209#startTripOutboxWorker();`, `src/index.ts:125#startTripProjectionWorkers();`)
+  (`src/index.ts:215#startTripOutboxWorker();`, `src/index.ts:128#startTripProjectionWorkers();`)
   where it used to start four. `integrationAdapters/` holds the reservation
-  extractor (`server/trips/integrationAdapters/reservationExtract.ts:87#export async function extractReservations(`),
+  extractor (`server/trips/integrationAdapters/reservationExtract.ts:90#export async function extractReservations(`),
   consumed by the reservations route
-  (`routes/tripReservations.ts:33#from "../server/trips/integrationAdapters/reservationExtract.js"`).
+  (`routes/tripReservations.ts:34#from "../server/trips/integrationAdapters/reservationExtract.js"`).
   Two guards learned the layout: the projection-consumer discovery rule is
   about a file's NAME and now tests the basename, because the directory
   `projectionWorkers/` had made every worker in it a "projection writer"
-  (`scripts/checkProjectionConsumers.ts:243#PROJECTION_SHAPED.test(basename(w))`),
+  (`scripts/checkProjectionConsumers.ts:213#PROJECTION_SHAPED.test(basename(w))`),
   and the Phase 0 inventory finds routes under `server/trips/`
   (`scripts/tripWritePathInventory.ts:152#f.startsWith("src/server/trips/")`)
   and services under `domain/trips/` — regenerated: 161 routes, 66 modules.
@@ -6811,7 +6813,7 @@ share a suffix — was found by the compiler and fixed by hand
   (`test/tripsCensusRederivation.test.ts:200#is imported AND invoked in index.ts — since §61`);
   the mount tests pin the moved routers
   (`test/tripCommandsEndpoint.test.ts:113#tripCommandsRouter from`,
-  `test/tripMapProjection.test.ts:568#tripMapProjectionRouter from`).
+  `test/tripMapProjection.test.ts:564#tripMapProjectionRouter from`).
 - **TR439 — `src/features/trips/`, six concerns, real files.** `crew/`
   gained the five crew components, the presence card and the presence and
   crew-location API clients (10 files, 3 suites); `map/` the map model, the
@@ -6893,13 +6895,13 @@ state, which is why TR437 moves to W and not to C.
   (`domain/trips/services/TripDecisionLedger.ts:63#"route_chain"`) whose
   assumptions say the chain is the plan and no stop exists that is not a
   plan item. Served at `GET /trips/:tripId/route-chain` under the gate
-  (`server/trips/readRoutes/tripProjections.ts:253#router.get("/trips/:tripId/route-chain"`)
+  (`server/trips/readRoutes/tripProjections.ts:255#router.get("/trips/:tripId/route-chain"`)
   and to Compass as `get_route_chain`
-  (`compass/CompassTools.ts:1324#export async function toolGetRouteChain(`).
+  (`compass/CompassTools.ts:1327#export async function toolGetRouteChain(`).
 - **A route plan on a trip is a view over the plan.** Under the gate,
   `POST /route-plans` with a `tripId` refuses any stop that is not one of
   that trip's plan items — `409`, reason `TRIP_IDENTITY_STOP_NOT_IN_PLAN`
-  (`routes/routePlan.ts:126#TRIP_IDENTITY_STOP_NOT_IN_PLAN`,
+  (`routes/routePlan.ts:134#TRIP_IDENTITY_STOP_NOT_IN_PLAN`,
   `domain/trips/contracts/tripReasonCodes.ts:110#"TRIP_IDENTITY_STOP_NOT_IN_PLAN"`) —
   so the route optimizer orders the trip's own places and cannot introduce
   a second set. Where the gate is closed (every deployment today) a route
@@ -6991,7 +6993,7 @@ one at a time.
   (`domain/trips/services/TripOfflineBundle.ts:64#export interface BundleRoute {`).
   A `route_plans` row is still not a trip's route: `notCarried.selectedRoute`
   says what is carried and names TR437
-  (`domain/trips/services/TripOfflineBundle.ts:237#carried: §62's route chain`).
+  (`domain/trips/services/TripOfflineBundle.ts:239#carried: §62's route chain`).
 - **The certified context is the §7.3 windows, with what makes them
   uncertified said.** `certifiedContext` gains the freedom windows as the
   engine last read them, the decision they were read as, and a reading that
@@ -7022,8 +7024,8 @@ one at a time.
   hops the route carries and how many windows were read and how many of them
   are certified — and, when it has neither, says which flag is off rather
   than showing nothing
-  (`travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:100#testID="trip-offline-route"`,
-  `travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:107#testID="trip-offline-windows"`).
+  (`travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:152#testID="trip-offline-route"`,
+  `travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:159#testID="trip-offline-windows"`).
 - **Tests, on the real builder, the real route and the real card.** The
   builder carries the route and the windows, counts the certified ones, keeps
   the plan when neither could be read, and the signature covers both — a hop
@@ -7038,7 +7040,7 @@ one at a time.
   malformed payloads rejected
   (`test/tripOfflineQueue.test.ts:71#describe("TR346 — complete activity is replayable from the queue"`).
   On the client, the card's two lines
-  (`travel-buddy-standalone/src/features/trips/offline/__tests__/TripOfflineCard.component.test.tsx:60#says what the offline copy carries of the route`).
+  (`travel-buddy-standalone/src/features/trips/offline/__tests__/TripOfflineCard.component.test.tsx:121#says what the offline copy carries of the route`).
   Each was seen red first: the queue tests with `QUEUE_KERNEL_ONLY_TYPES`
   emptied, the route test with the gate forced closed, the card test with its
   route line replaced by a constant.
@@ -7119,8 +7121,8 @@ reason. §64 gives it a producer.
   card offers "Navigate to …" for a running plan that names a place, and
   resolves a pending journey every time it is opened — which is the only
   return event this path has
-  (`travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:183#testID="trip-today-navigate"`,
-  `travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:74#const r = await resolveNav(tripId);`).
+  (`travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:184#testID="trip-today-navigate"`,
+  `travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:78#const r = await resolveNav(tripId);`).
   A failure of the callback never takes Today down: it is a courtesy, and the
   five questions are the card's job.
 - **The write is a kernel command like every other.** The presence write goes
@@ -7190,10 +7192,10 @@ not the server's.
   has never emitted, and three it does emit — `ARRIVAL_DAY`, `NIGHTLIFE`,
   `DEPARTURE_DAY` — were absent. A type describing a vocabulary the producer
   does not use cannot catch a mistake. There is now one list
-  (`travel-buddy-standalone/src/features/trips/today/tripPhase.ts:46#export const OPERATIONAL_PHASES`),
+  (`travel-buddy-standalone/src/features/trips/today/tripPhase.ts:47#export const OPERATIONAL_PHASES`),
   and `tripToday.ts` re-exports it.
 - **Each phase leads with its own thing.**
-  `travel-buddy-standalone/src/features/trips/today/tripPhase.ts:183#export function phaseView(`
+  `travel-buddy-standalone/src/features/trips/today/tripPhase.ts:211#export function phaseView(`
   turns the phase into an ORDER over sections the card already read from the
   projection — never new content. ARRIVAL_DAY and DEPARTURE_DAY lead with what
   must be sorted out; FREE_TIME with the windows, then the ideas; ACTIVE_PLAN
@@ -7206,7 +7208,7 @@ not the server's.
   low-value interruptions"* and DISRUPTED to be *"recovery-first ...
   entertainment/commercial surfaces are deprioritized"*. Both do, and the card
   prints what it withheld and why
-  (`travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:158#trip-today-phase-withheld-`) —
+  (`travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:160#trip-today-phase-withheld-`) —
   a card that quietly drops content and a card with nothing to show look
   identical, and only one of them is honest.
 - **§17.2 outranks §3.2, and the test is what found it.** The first version let
@@ -7214,10 +7216,10 @@ not the server's.
   switch had `suppression.discovery` set; the existing SAFETY_EVENT screen test
   went red, offering a museum during an open safety event. A phase decides
   order; the switch decides whether a surface may appear at all, and it wins —
-  in the server's own words
-  (`travel-buddy-standalone/src/features/trips/today/tripPhase.ts:192#suppressed.set('opportunities', t.attention.suppression.detail`).
+  in the server's own words where it sent a sentence, else in the app's (2026-12-24)
+  (`travel-buddy-standalone/src/features/trips/today/tripPhase.ts:219#suppressed.set('opportunities', pausedWords(t))`).
 - **Tests.** Sixteen on the module
-  (`travel-buddy-standalone/src/features/trips/today/__tests__/tripPhase.test.ts:34#§3.2 — the vocabulary is the server`):
+  (`travel-buddy-standalone/src/features/trips/today/__tests__/tripPhase.test.ts:35#§3.2 — the vocabulary is the server`):
   the eight are the server's eight and the two invented values are refused;
   every phase carries the column and a lead order that never both leads with
   and suppresses the same thing; each phase's order; REST and DISRUPTED naming
@@ -7296,7 +7298,7 @@ actually missing.
   `TRIP_AUTH_NOT_CREW`.
 - **Served, not consumed — and the row says so.**
   `GET /trips/:tripId/telegraph-context?with=<ids>`
-  (`server/trips/readRoutes/tripProjections.ts:825#router.get("/trips/:tripId/telegraph-context"`)
+  (`server/trips/readRoutes/tripProjections.ts:841#router.get("/trips/:tripId/telegraph-context"`)
   is registered and crew-gated, and `?with=` refuses a malformed id and a list
   over the cap. No Telegraph file is touched by this section: three lanes hold
   those files concurrently, and `routes/telegraphChat.ts` still reads
@@ -7392,7 +7394,7 @@ and still gets the one about the airport.
 
 | id | was | now | why |
 |---|---|---|---|
-| TR5 | W | **C** | All seven typed projections exist AND each has a consumer that is neither its own serving route nor a test: Compass → `artifacts/api-server/src/compass/CompassTools.ts:50#buildTripCompassProjection`; Map → the client at `travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts:72#map-projection`; Discovery → `artifacts/api-server/src/lib/discoveryTripProjectionConsumer.ts`; Safety → `artifacts/api-server/src/domain/trips/services/TripImpactState.ts:9#operationalState`; Passport and Memory → `artifacts/api-server/src/domain/trips/services/TripCloseoutService.ts:28#buildTripMemoryProjection` and `artifacts/api-server/src/routes/tripPostTrip.ts:30#buildTripPassportProjection`; Telegraph → `artifacts/api-server/src/services/telegraphChatSuggestions.ts:22#buildTripTelegraphProjection`, built here. |
+| TR5 | W | **C** | All seven typed projections exist AND each has a consumer that is neither its own serving route nor a test: Compass → `artifacts/api-server/src/compass/CompassTools.ts:50#buildTripCompassProjection`; Map → the client at `travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts:67#map-projection`; Discovery → `artifacts/api-server/src/lib/discoveryTripProjectionConsumer.ts`; Safety → `artifacts/api-server/src/domain/trips/services/TripImpactState.ts:98#projectTripSafety`; Passport and Memory → `artifacts/api-server/src/domain/trips/services/TripCloseoutService.ts:28#buildTripMemoryProjection` and `artifacts/api-server/src/routes/tripPostTrip.ts:32#buildTripPassportProjection`; Telegraph → `artifacts/api-server/src/services/telegraphChatSuggestions.ts:22#buildTripTelegraphProjection`, built here. |
 
 **Rows looked at that did not move.** TR319 stays W: §17.2 is now consulted by one
 more surface, and it is still gated (below). TR358–TR363 stay C.
@@ -7489,7 +7491,7 @@ that is 99.1 % constructed has run out of work it can do by itself.
    `KNOWN_PRODUCTION_GAPS` entry that no longer exists: the twenty-one Trips
    tables reached production between 2026-09-16 20:13 and 21:01 UTC and were
    struck off the ratchet, per
-   `artifacts/api-server/src/scripts/checkProductionDrift.ts:139#STRUCK OFF 2026-09-17`
+   `artifacts/api-server/src/scripts/checkProductionDrift.ts:165#STRUCK OFF 2026-09-17`
    and the block that follows it. Ninety rows rest on one of these, AND NONE OF
    THEM MOVES ON THIS: `trip_kernel_enabled` and
    `trip_operational_projections_enabled` are both still FALSE in production, so
@@ -7497,12 +7499,12 @@ that is 99.1 % constructed has run out of work it can do by itself.
    blocker's name — from "no migration" to "no flag" — not the verdict. See
    docs/TRIPS-PRODUCTION-ACTIVATION.md, which keeps applied, enabled and
    runtime-verified in separate columns for exactly this reason.
-3. **The §24 ratchet has exactly one ungated writer left**
-   (`artifacts/api-server/src/scripts/tripKernelWriterBaseline.ts:265#ungated: 1`)
-   and it is blocked on an OPEN OWNER DECISION, not on code:
-   `artifacts/api-server/src/services/appeals/resolveAppeal.ts:104#RESTORE_SEMANTICS_DECISION`.
-   That is why TR1 and TR435 are BOTH and not BRANCH — the branch cannot take the
-   decision, and the command that would carry it is a kernel migration.
+3. **The former appeal writer has been removed.** The baseline now records zero
+   direct or ungated writes for appeals
+   (`artifacts/api-server/src/scripts/tripKernelWriterBaseline.ts:266#direct: 0, ungated: 0`).
+   Membership restores call the command at
+   `artifacts/api-server/src/services/appeals/resolveAppeal.ts:608#adminRestoreTripParticipant`.
+   The following classifications describe the earlier revision.
 
 ### 68.2 Every row, with its blocker
 
@@ -7663,9 +7665,9 @@ one line red-fails both tests, which is the proof that they share it.
 so a fired `tight_arrival` returned an empty participant list: the mitigation said
 "alert affected participants" and named nobody, on every trip, always.
 
-`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:395#acceptedCrewIds`
+`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:397#acceptedCrewIds`
 now derives the accepted crew once — the same set `crewSize` already counted — and
-`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:453#participantIds: acceptedCrewIds`
+`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:455#participantIds: acceptedCrewIds`
 hands it to the trigger. **Why the crew and not something finer, stated rather than
 assumed:** §5.1 gives PLANS a participant relation (`trip_plan_participants`, 2771)
 and gives COMMITMENTS none, so the accepted crew is the finest relation a commitment
@@ -7673,7 +7675,7 @@ has. An `invited`, `declined`, `removed` or `left` member is not on the trip and
 not alerted. Naming a finer set for the downstream PLANS is TR150's, and TR150 stays
 W — see §68.2, where it is BOTH.
 
-`artifacts/api-server/src/test/tripTodayProjection.test.ts:115#tight arrival (TR144)`
+`artifacts/api-server/src/test/tripTodayProjection.test.ts:123#tight arrival (TR144)`
 drives it through the real projection: a commitment due at 10:05 whose hop from the
 previous commitment puts the traveller there ninety minutes later fires
 `tight_arrival` with the downstream named, the §8.4 mitigation verbatim, a magnitude
@@ -7816,7 +7818,7 @@ TR437 · TR440 · TR144 · TR128 · TR267 · TR341 · TR412 · TR427
 | id | §68.2 class | §69 class | why the stated blocker is wrong |
 | --- | --- | --- | --- |
 | TR35 | BOTH — *"a lifecycle migration and the code that moves through it"* | **BRANCH** | §3.1 does not want a lifecycle migration. Its second sentence is *"Lifecycle is computed from canonical facts plus explicit user actions. Do not store boolean soup…"*, and its sibling settled the argument in this tree already: §3.2's eight phases are a derivation, and `artifacts/api-server/src/domain/trips/services/TripOperationalPhase.ts:19#computed` quotes that very sentence as the reason. A thirteen-value column beside the seven-value one would be two state machines for one concept — and TR37, **C** for *"`trips` has no such column"*, would have to move the other way to pay for it. Built in §69.3. |
-| TR174 | OWNER — *"§48's bundle is issued only where its signing secret is set"* | **not OWNER** | That is the blocker on the §59.2 MOVE (N→W), not on the row reaching C. The row's own reason is the one §63 states and §59.2 repeats: *"the tiles are named as not carried"* — `artifacts/api-server/src/domain/trips/services/TripOfflineBundle.ts:242#mapTiles:` says `"a client permission the server does not hold"`. Setting a secret on a deployment changes nothing about that, so the four-way test answers NO and the row cannot be OWNER. It is the client's tile cache plus a tile provider's terms — **not built here, and named so it stops being filed as work an owner is waiting on.** |
+| TR174 | OWNER — *"§48's bundle is issued only where its signing secret is set"* | **not OWNER** | That is the blocker on the §59.2 MOVE (N→W), not on the row reaching C. The row's own reason is the one §63 states and §59.2 repeats: *"the tiles are named as not carried"* — `artifacts/api-server/src/domain/trips/services/TripOfflineBundle.ts:244#mapTiles:` says `"a client permission the server does not hold"`. Setting a secret on a deployment changes nothing about that, so the four-way test answers NO and the row cannot be OWNER. It is the client's tile cache plus a tile provider's terms — **not built here, and named so it stops being filed as work an owner is waiting on.** |
 
 **The live distribution over the 128 W rows after this section is therefore
 OWNER 102 · BOTH 20 · BRANCH 0 · NEITHER 5 · unclassified 1 (TR174).** *(Recounted 2026-09-27: OWNER 102 · BOTH 24 · BRANCH 0 · NEITHER 1 · unclassified 1, once §76 moved TR128, TR267, TR341 and TR412 from NEITHER to BOTH.)* §68's
@@ -7866,16 +7868,16 @@ close and its neighbours cannot.** Every fact is a table
 was carried out), `passport_memories` (`trip_id` — the trip became a memory),
 `safe_return_sessions` (the one disruption fact a deployment has, since the §17
 register 2785 is in no database).
-`artifacts/api-server/src/routes/trips-expansion.ts:3190#export async function readTripLifecycleFacts(`
+`artifacts/api-server/src/routes/trips-expansion.ts:3196#export async function readTripLifecycleFacts(`
 reads them, one `| null` per failed read, and
-`artifacts/api-server/src/routes/trips-expansion.ts:3259#router.get("/trips/:tripId/lifecycle"`
+`artifacts/api-server/src/routes/trips-expansion.ts:3265#router.get("/trips/:tripId/lifecycle"`
 serves the answer to accepted crew — no gate, no `feature_disabled`, and the
 test database carries an **empty** `feature_flags` table to prove it.
 
 **The privacy rule is deliberately narrower than the health projection's.** Only
 the viewer's own Safe Return session, or one whose owner set
 `notify_trip_crew_enabled`, counts toward DISRUPTED
-(`artifacts/api-server/src/routes/trips-expansion.ts:3222#const visible = String(s.user_id) === viewerId || s.notify_trip_crew_enabled === true;`),
+(`artifacts/api-server/src/routes/trips-expansion.ts:3228#const visible = String(s.user_id) === viewerId || (s.notify_trip_crew_enabled === true`),
 because this endpoint does not read sharing preferences and an un-shared alarm
 must not become a word the whole crew can read.
 
@@ -8125,33 +8127,33 @@ the work.
 
 | row | the census says | what is at that line now | where the claim actually is |
 | --- | --- | --- | --- |
-| TR25 | `trips-expansion.ts` lines 2091,2116,2169 serve saved places | 2091 and 2116 are **blank lines** | `artifacts/api-server/src/routes/trips-expansion.ts:2647#saved-places` |
+| TR25 | `trips-expansion.ts` lines 2091,2116,2169 serve saved places | 2091 and 2116 are **blank lines** | `artifacts/api-server/src/routes/trips-expansion.ts:2653#saved-places` |
 | TR30 | `trips-expansion.ts` line 2578 is `GET /trips/:tripId` | a `readUnavailable("trips", …)` throw | `artifacts/api-server/src/routes/trips-expansion.ts:232#router.get` |
-| TR52 | `routes/trips.ts` line 1716 is a plan MUTATION gate | the read path `GET /trips/:tripId/plan`, computing `canEdit` for the client | the create gate is `artifacts/api-server/src/routes/trips.ts:1852#canEditPlan` |
-| TR98 | `tripCrewLocation.ts` line 142 consumes the session expiry | a comment about accuracy banding | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:225#expires_at` |
-| TR104 | `routes/trips.ts` line 1180, line 2114 call `canInviteParticipant` | a comment, and `.eq("id", itemId)` | `artifacts/api-server/src/routes/trips.ts:1219#canInviteParticipant` (and line 2162) |
-| TR106 | `routes/trips.ts` line 1716 is "called before the create" | the read path again | `artifacts/api-server/src/routes/trips.ts:1852#canEditPlan` |
+| TR52 | `routes/trips.ts` line 1716 is a plan MUTATION gate | the read path `GET /trips/:tripId/plan`, computing `canEdit` for the client | the create gate is `artifacts/api-server/src/routes/trips.ts:1859#canEditPlan` |
+| TR98 | `tripCrewLocation.ts` line 142 consumes the session expiry | a comment about accuracy banding | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:222#expires_at` |
+| TR104 | `routes/trips.ts` line 1180, line 2114 call `canInviteParticipant` | a comment, and `.eq("id", itemId)` | `artifacts/api-server/src/routes/trips.ts:1237#canInviteParticipant` (and line 2162) |
+| TR106 | `routes/trips.ts` line 1716 is "called before the create" | the read path again | `artifacts/api-server/src/routes/trips.ts:1859#canEditPlan` |
 | TR108 | `tripPolicy.ts` line 273 is `canManageBooking` | `canContributeToTrip` — a different capability | `artifacts/api-server/src/domain/trips/policies/tripPolicy.ts:398#export async function canManageBooking(` |
-| TR108 | `tripReservations.ts` line 497 is the stricter delete rule | a **blank line** | `artifacts/api-server/src/routes/tripReservations.ts:680#sendTripRefusal` |
-| TR109 | `tripCrewLocation.ts` line 170 is where `buildCrewCard` calls the predicate | a comment about a legacy bucket name | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:210#canSeePresence` |
+| TR108 | `tripReservations.ts` line 497 is the stricter delete rule | a **blank line** | `artifacts/api-server/src/routes/tripReservations.ts:688#sendTripRefusal` |
+| TR109 | `tripCrewLocation.ts` line 170 is where `buildCrewCard` calls the predicate | a comment about a legacy bucket name | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:207#canSeePresence` |
 | TR111 | `tripPolicy.ts` line 310 is `canManageSafety` | the body of `canSeePrivateContributions` | `artifacts/api-server/src/domain/trips/policies/tripPolicy.ts:435#export async function canManageSafety(` |
-| TR111 | `routes/safeReturn.ts` line 306 is the call | a comment about a 503 | `artifacts/api-server/src/routes/safeReturn.ts:339#canManageSafety` — the `await` itself. *(Read as line 309 until 2026-09-22, then briefly as line 331, which is the `// §6.1 canManageSafety` BANNER COMMENT three lines above the call: the anchor `canManageSafety` matched the comment and `check:doc-citations` stayed green on a citation that named the wrong line — the same substring-lottery failure this table exists to record. The call itself moved from line 309 to line 339 when the suggest handler above it grew by 30 lines; the old numbers are spelled out rather than cited, because line 309 is now a closing `});`.)* |
+| TR111 | `routes/safeReturn.ts` line 306 is the call | a comment about a 503 | `artifacts/api-server/src/routes/safeReturn.ts:341#canManageSafety` — the `await` itself. *(Read as line 309 until 2026-09-22, then briefly as line 331, which is the `// §6.1 canManageSafety` BANNER COMMENT three lines above the call: the anchor `canManageSafety` matched the comment and `check:doc-citations` stayed green on a citation that named the wrong line — the same substring-lottery failure this table exists to record. The call itself moved from line 309 to line 339 when the suggest handler above it grew by 30 lines; the old numbers are spelled out rather than cited, because line 309 is now a closing `});`.)* |
 | TR113 | `trips-expansion.ts` lines 1798-1948 gate documents separately | invite-link slot release — no document code in the range | `artifacts/api-server/src/routes/trips-expansion.ts:232#router.get` |
-| TR118 | `routes/trips.ts` line 1531 gates private coordinates | a `planEditPermits` filter; `location_is_private` does not occur in that file until much later | `artifacts/api-server/src/routes/trips.ts:1836#location_is_private` |
-| TR120 | `tripCrewLocation.ts` lines 154-156 is the safe-return opt-in | a doc comment about `exactCoords` | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:286#shareSafeReturnStatus` |
-| TR121 | `routes/trips.ts` line 349 gates the members endpoint | a comment about boolean parsing | `artifacts/api-server/src/routes/trips.ts:480#router.get` |
-| TR160 | `tripCrewLocation.ts` line 142 is `liveShareExpiresAt` | the accuracy-banding comment again | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:225#expires_at` |
-| TR170 | `tripCrewLocation.ts` lines 155-156 is `checkInStatus` | the `exactCoords` doc comment | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:286#shareSafeReturnStatus` is the nearest real code; the check-in fields are at lines 59-60, which the row also cites and which IS right |
-| TR214 | `CompassTools.ts` lines 245-249 "is exactly this instruction set" | JSON-schema boilerplate (`parameters: { type: "object" …`) | `artifacts/api-server/src/compass/CompassTools.ts:641#explain` |
-| TR215 | `CompassTools.ts` lines 734-738 runs the gates, line 821 is the relationship gate | a comment about trip selection; a `discovery_places` query | `artifacts/api-server/src/compass/CompassTools.ts:1742#canEditPlan` and `artifacts/api-server/src/compass/CompassTools.ts:1989#Relationship gate` |
-| TR216 | `CompassTools.ts` lines 261-269 strips coordinate-shaped keys | JSON-schema boilerplate | `artifacts/api-server/src/compass/CompassTools.ts:661#sanitizeToolResult` |
-| TR289 | `tripReservations.ts` line 118 paste-import, line 189 manual create | neither is a route | `artifacts/api-server/src/routes/tripReservations.ts:357#router.post` (and line 145) |
-| TR296 | `tripReservations.ts` line 309, line 390, line 416 are confirm / dismiss / delete | line 309 is a **blank line**; none of the three is a route | `artifacts/api-server/src/routes/tripReservations.ts:506#confirm` (dismiss line 500, delete line 526) |
-| TR330 | `tripCrewLocation.ts` lines 154-156 is the opt-in | the `exactCoords` doc comment | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:286#shareSafeReturnStatus` |
+| TR118 | `routes/trips.ts` line 1531 gates private coordinates | a `planEditPermits` filter; `location_is_private` does not occur in that file until much later | `artifacts/api-server/src/routes/trips.ts:1843#location_is_private` |
+| TR120 | `tripCrewLocation.ts` lines 154-156 is the safe-return opt-in | a doc comment about `exactCoords` | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:276#shareSafeReturnStatus` |
+| TR121 | `routes/trips.ts` line 349 gates the members endpoint | a comment about boolean parsing | `artifacts/api-server/src/routes/trips.ts:490#router.get` |
+| TR160 | `tripCrewLocation.ts` line 142 is `liveShareExpiresAt` | the accuracy-banding comment again | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:222#expires_at` |
+| TR170 | `tripCrewLocation.ts` lines 155-156 is `checkInStatus` | the `exactCoords` doc comment | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:276#shareSafeReturnStatus` is the nearest real code; the check-in fields are at lines 59-60, which the row also cites and which IS right |
+| TR214 | `CompassTools.ts` lines 245-249 "is exactly this instruction set" | JSON-schema boilerplate (`parameters: { type: "object" …`) | `artifacts/api-server/src/compass/CompassTools.ts:642#explain` |
+| TR215 | `CompassTools.ts` lines 734-738 runs the gates, line 821 is the relationship gate | a comment about trip selection; a `discovery_places` query | `artifacts/api-server/src/compass/CompassTools.ts:1745#canEditPlan` and `artifacts/api-server/src/compass/CompassTools.ts:1992#Relationship gate` |
+| TR216 | `CompassTools.ts` lines 261-269 strips coordinate-shaped keys | JSON-schema boilerplate | `artifacts/api-server/src/compass/CompassTools.ts:662#sanitizeToolResult` |
+| TR289 | `tripReservations.ts` line 118 paste-import, line 189 manual create | neither is a route | `artifacts/api-server/src/routes/tripReservations.ts:342#router.post` (and line 145) |
+| TR296 | `tripReservations.ts` line 309, line 390, line 416 are confirm / dismiss / delete | line 309 is a **blank line**; none of the three is a route | `artifacts/api-server/src/routes/tripReservations.ts:494#confirm` (dismiss line 500, delete line 526) |
+| TR330 | `tripCrewLocation.ts` lines 154-156 is the opt-in | the `exactCoords` doc comment | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:276#shareSafeReturnStatus` |
 | TR355 | `routes/trips.ts` line 1520 sets `trip_plan_items.updated_at` server-side | `.from("plan_editors")` — a different table | the claim holds elsewhere in the file; **this pointer supports nothing** |
 | TR414 | `tripCrewLocation.ts` lines 170-174 refuses a non-member | the doc comment of `getAcceptedMemberIds` | `artifacts/api-server/src/routes/tripCrewLocation.ts:108#not_member` |
-| TR441 | `tripReasonCodes.ts` line 160 is where `sendTripRefusal` throws | a **blank line** | `artifacts/api-server/src/domain/trips/contracts/tripReasonCodes.ts:219#INTERNAL_ONLY_REASONS` |
-| TR447 | `TRIP_BOOKING_NOT_MEMBER` at `tripReservations.ts` line 95, `NOT_CREATOR_OR_OWNER` at line 497 | line 95 is `requireTripMember`, line 497 is blank — and **neither code string occurs in that file at all**; both are emitted by the policy | `artifacts/api-server/src/domain/trips/policies/tripPolicy.ts:398#export async function canManageBooking(`, put on the wire at `artifacts/api-server/src/routes/tripReservations.ts:97#sendTripRefusal` and line 539 |
+| TR441 | `tripReasonCodes.ts` line 160 is where `sendTripRefusal` throws | a **blank line** | `artifacts/api-server/src/domain/trips/contracts/tripReasonCodes.ts:220#INTERNAL_ONLY_REASONS` |
+| TR447 | `TRIP_BOOKING_NOT_MEMBER` at `tripReservations.ts` line 95, `NOT_CREATOR_OR_OWNER` at line 497 | line 95 is `requireTripMember`, line 497 is blank — and **neither code string occurs in that file at all**; both are emitted by the policy | `artifacts/api-server/src/domain/trips/policies/tripPolicy.ts:398#export async function canManageBooking(`, put on the wire at `artifacts/api-server/src/routes/tripReservations.ts:98#sendTripRefusal` and line 539 |
 
 #### 70.4.2 Drift — the pointer is within a few lines and a reader still lands right
 
@@ -8188,7 +8190,7 @@ TR114 is settled in §71.2. It is the only verdict this pass moves.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| TR114 | ? | **C** | §6.2 is now MEASURED over the whole trip endpoint surface rather than sampled, and an artifact fails if it stops holding. `artifacts/api-server/src/test/tripPolicy.test.ts:613#ORDERING: no trip handler takes the service client before it knows who is calling` enumerates **141** handlers across 17 trip route files and asserts both halves: **0** take `getServiceClient()` before establishing the caller, and every one reaches an application authorization decision bar three named creation/public exemptions. This is exactly what the row said would settle it — *"a ratchet that asserts the ordering, or a full read of all 97 handlers"* — and it is both. Limits stated at §71.2.3, in the row rather than under it: the scan is lexical, so a handler that calls an authorization function and ignores its answer passes here. |
+| TR114 | ? | **C** | §6.2 is now MEASURED over the whole trip endpoint surface rather than sampled, and an artifact fails if it stops holding. `artifacts/api-server/src/test/tripPolicy.test.ts:658#ORDERING: no trip handler takes the service client before it knows who is calling` enumerates **141** handlers across 17 trip route files and asserts both halves: **0** take `getServiceClient()` before establishing the caller, and every one reaches an application authorization decision bar three named creation/public exemptions. This is exactly what the row said would settle it — *"a ratchet that asserts the ordering, or a full read of all 97 handlers"* — and it is both. Limits stated at §71.2.3, in the row rather than under it: the scan is lexical, so a handler that calls an authorization function and ignores its answer passes here. |
 
 ### 70.6 Recounted headline
 
@@ -8495,7 +8497,7 @@ these rows, and the evidence to do it is above rather than in a lane report.
 
 - **TR173** — *"its four tables (`locate_friends_sessions/_members/_positions/
   _audit`) are **absent from production**"*, cited to
-  `scripts/checkProductionDrift.ts:177-180`. All three parts are wrong:
+  `scripts/checkProductionDrift.ts:207-210`. All three parts are wrong:
   `production-applied-migrations.json` records `2219_locate_friends_sessions`
   applied to production; the 2026-09-08 snapshot lists all four tables; and the
   cited lines are now `wall_telemetry_events`/`passport_telemetry_events` — the
@@ -8646,14 +8648,14 @@ had answered.**
    — "These user IDs are not accepted trip members: …"**, naming real crew members,
    out of a query that never answered, on a request that should have been retried.
 4. **`TripCrewLiveShareService.getActiveLiveShares`.**
-   `artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:228#if (error) throw new CrewMapUnavailableError`.
+   `artifacts/api-server/src/domain/trips/services/TripCrewLiveShareService.ts:230#if (error) throw new CrewMapUnavailableError`.
    An unreadable sessions table answered `200 { liveShares: [] }` — *"nobody on
    this trip is sharing their location"* — which is a statement about the crew that
    a member acts on by not looking for anyone. It now refuses with the crew map's
    own 503, rather than a second vocabulary for the same condition on the same table.
 5. **`domain/trips/invariants/tripMembership.ts` — §70.6's row, with its own
-   blocker intact.** `artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:76#export async function readAcceptedTripMembership`,
-   `artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:128#export async function readAcceptedCrewSize` and `artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:170#export async function readSharedCrewMembership`
+   blocker intact.** `artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:82#export async function readAcceptedTripMembership`,
+   `artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:134#export async function readAcceptedCrewSize` and `artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:176#export async function readSharedCrewMembership`
    carry the distinction. The BOOLEANS still cannot throw, and the reason is
    written in the file rather than left to be discovered: their only two callers
    are `services/intel/IntelCaptureService.ts` and
@@ -8666,7 +8668,7 @@ had answered.**
    crew signal exists to prevent"*. Converting the two callers is **open**, and it
    is named in §73.5 rather than done here.
 6. **`server/trips/readRoutes/tripProjections.ts` — ruled HARMLESS, in code, with
-   the argument attached.** `artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:622#void tripRowErr`.
+   the argument attached.** `artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:638#void tripRowErr`.
    The rescue route's `destination_country` reaches `planRescue` and is read in
    exactly two places, both guarded by a DIFFERENT field (`ctx.homeCountry ? …` and
    `ctx.emergencyNumber ? …`), and this call site passes both as literal `null` on
@@ -8675,7 +8677,7 @@ had answered.**
    destructured rather than discarded so the ruling stays checkable: if either
    literal becomes a real value, this read starts feeding a sentence.
 7. **`TripFreedomConsumers.readSlotFit`.**
-   `artifacts/api-server/src/domain/trips/services/TripFreedomConsumers.ts:191#if (error) tzUnreadable = true`.
+   `artifacts/api-server/src/domain/trips/services/TripFreedomConsumers.ts:199#if (error) tzUnreadable = true`.
    The caveat said *"the trip declared no timezone"* on a failed read — a claim a
    member acts on by going to set a timezone that is already set. The JUDGEMENT is
    unchanged, because UTC is what stands in either way; only the reason is now true.
@@ -8847,10 +8849,10 @@ a trip is OVER could disagree with the phase beside it.
 **Checked for verdict impact and there is none, in either direction.**
 The parameter is additive with a wall-clock default, so every other call site is
 byte-identical in behaviour — verified by reading all four
-(`artifacts/api-server/src/routes/trips.ts:326#computeTripStatus`,
-`artifacts/api-server/src/routes/trips.ts:936#computeTripStatus`,
-`artifacts/api-server/src/routes/trips-expansion.ts:532#computeTripStatus` and
-`artifacts/api-server/src/routes/trips-expansion.ts:3233#computeTripStatus`), none
+(`artifacts/api-server/src/routes/trips.ts:336#computeTripStatus`,
+`artifacts/api-server/src/routes/trips.ts:951#computeTripStatus`,
+`artifacts/api-server/src/routes/trips-expansion.ts:528#computeTripStatus` and
+`artifacts/api-server/src/routes/trips-expansion.ts:3239#computeTripStatus`), none
 of which passes one. `TR36` stays `C` — the lifecycle is still computed from
 canonical facts — and `TR429`'s purity claim is untouched. **No row in this census
 asserted the single-clock property**, which is why closing the defect closes no
@@ -8864,9 +8866,9 @@ row: the projection was wrong in a way nothing here graded.
 is a second, and it is the one whose own header states the cost of getting it
 wrong.**
 
-`artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:76#export async function readAcceptedTripMembership`
+`artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:82#export async function readAcceptedTripMembership`
 and its crew sibling return
-`artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:53#export interface MembershipRead`.
+`artifacts/api-server/src/domain/trips/invariants/tripMembership.ts:59#export interface MembershipRead`.
 The crew form exists precisely because a wrong `false` on the crew signal is not a
 safe default: the module states that an unreadable roster makes *"15 people each
 asserting their own solo trip … read as 15 independent groups — a SPLIT, i.e. the
@@ -8976,7 +8978,7 @@ CASE 2772 installs in `trip_kernel_execute`. Two writers that disagreed about
 what a scope means would make a plan written with the flag off readable by a
 different set of people than the same plan written with it on.
 
-`artifacts/api-server/src/routes/trips.ts:1884#const scope: TripPlanPrivacyScope`
+`artifacts/api-server/src/routes/trips.ts:1891#const scope: TripPlanPrivacyScope`
 takes an **optional** `privacyScope` on create and on patch and writes the
 derived pair. Three properties, each deliberate:
 
@@ -9035,13 +9037,13 @@ names them. A member who declined the hike is not told about rain on it.
 **The fallbacks are the careful part.** A plan with no attendance ROW falls back
 to the crew, because 2771 is written when someone answers and silence on a
 crew-wide plan is the trip's default, not a declination. An UNREADABLE 2771 falls
-back to the crew too and says so in a new `unreadSources`
-(`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:537#unreadSources: attendanceUnread`)
+back to the crew too and says so in a new `unreadSources` (which since 2026-12-30 also names `intel_state_snapshots` when ideas are left out because the reports about them could not be read)
+(`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:540#unreadSources: [...(attendanceUnread`)
 rather than refusing a whole day's projection over an optional refinement or
 reporting that nobody is going.
 
 **§14.3's meeting point takes a PLAN.**
-`artifacts/api-server/src/domain/trips/services/TripReplanService.ts:83#wanted = plan.participantIds;`
+`artifacts/api-server/src/domain/trips/services/TripReplanService.ts:88#wanted = plan.participantIds;`
 resolves the party in the order of how much the caller knows: an explicit list,
 then a named plan's 2771 attendance, then the crew. A plan named that is not on
 the trip is **refused** with `TRIP_PLAN_NOT_FOUND` — answering a one-plan question
@@ -9097,15 +9099,15 @@ accept the proposal, and a governance rule a reader INVENTED is worse than one i
 admits it does not know. 2774's own header makes the same argument about an
 unconstrained rule inside jsonb.
 
-`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:551#payload_json: proposalContractPayload(`
+`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:564#payload_json: proposalContractPayload(`
 and
-`artifacts/api-server/src/compass/CompassTools.ts:1561#payload_json: proposalContractPayload(`
+`artifacts/api-server/src/compass/CompassTools.ts:1564#payload_json: proposalContractPayload(`
 are the two writers. The replan was **discarding a rationale and an impact
 summary it had already computed** — the entry's own `detail` and the impact
 preview's `summary` — and the Compass tool's description already told the model to
 *"use simulate_plan first and pass its verdict as the rationale"* with nowhere for
 it to go that anything read. `GET /trips/:id/decisions` now serves all eight
-(`artifacts/api-server/src/routes/tripDecisions.ts:246#const contracts = new Map(`).
+(`artifacts/api-server/src/routes/tripDecisions.ts:252#const contracts = new Map(`).
 
 `artifacts/api-server/src/test/tripProposalContract.test.ts:14#Run: node --import tsx/esm --test`
 is 12 assertions over the reader, the writer and the round trip, including the
@@ -9125,12 +9127,11 @@ changed" email produced a SECOND reservation beside the first: two rows, two
 cancellation deadlines, nothing relating them and nothing saying which is
 current. The policy had no history because it had no identity.
 
-`artifacts/api-server/src/routes/tripReservations.ts:262#const written: any[] = [];`
+`artifacts/api-server/src/routes/tripReservations.ts:308-309#if (ambiguous || !matches.length) inserts.push(row);`
 splits the extraction into new versions and new bookings. Four decisions, each
 made against a way this could go wrong:
 
-- **The match is `confirmation_ref` + `type`, and only when it resolves to
-  exactly ONE live row.** One PNR routinely covers an outbound and a return;
+- **The match uses `confirmation_ref`, `type` and the extracted occurrence when present. One unambiguous live row can be updated.** One PNR routinely covers an outbound and a return;
   collapsing two flights into one is worse than a duplicate a member can delete.
   An ambiguous reference inserts and the response says how many did.
 - **`status` is never patched.** Re-reading the email does not un-confirm a
@@ -9164,11 +9165,11 @@ decision rather than a judgement:
 | TR33 · TR92 · TR93 | a foreign key or a reconciliation table for `trip_plan_items.source_id` | 2770 adds `place_id uuid` with **no** FK and says in its own comment that this is deliberate; no reconciliation table exists in any migration |
 | TR77 | a migration adding `trips.current_stage_id` and `trips.home_timezone` | both tokens still have **zero** occurrences across every `.ts` and `.sql` under `artifacts/api-server/src/`, re-counted here |
 | TR152 | a subgroup column on a transport segment | `2782_trip_transport_segments.sql`'s CREATE TABLE has no `subgroup_id`; the only `subgroup` in the file is a kernel-family assertion |
-| TR173 | re-scoping the Locate-My-Friends session from a `route_plans.id` to a trip, plus `locate_friends_enabled` | §70.4 already corrected this row's deployment claim; the flag and the re-scope remain |
+| TR173 | re-scoping the Locate-My-Friends session from a `route_plans.id` to a trip, plus `locate_friends_enabled` | §70.4 already corrected this row's deployment claim; corrected 2026-12-30: the re-scope does not remain. A session names the kind of its group, and a trip is one of the kinds, with its own check of who is on it (`artifacts/api-server/src/routes/locateFriends.ts:144#trip: async (sc, tripId, userId)`); a route plan is only another kind. Whether `locate_friends_enabled` is on belongs to the deployment, not to the code |
 | TR229 | 2782 applied — **the code half is DONE**, by §70.5's `segmentAwareEstimator`, with a byte-identical decision-diff golden | nothing was built here; §70.5 already argued this row is OWNER in all but the label |
 | TR256 | an ANCHOR object — schema — and the projection over it | §69.1 already distinguished 2610's map anchor from §14.1's private one; nothing in 2764–2796 adds the latter |
 | TR261 · TR437 | deleting `route_plans`' second optimizer, which may only happen after the gate is flipped | `services/routeOptimizer.ts` still serves route plans NOT attached to a trip, and the gate is FALSE, so the deletion would remove a live surface |
-| TR378 | new kernel command families for `trip_checklists`, `trip_notes`, `trip_documents`, `trip_destinations`, `trip_reminders`, `trip_budget`, `trip_saved_places`, `trip_invite_links`, `trip_join_requests` and `trip_reservations` | the kernel's command union carries none of them; every remaining `direct` route in `trips-phase0-inventory.md` writes one of those tables |
+| TR378 | new kernel command families for `trip_checklists`, `trip_notes`, `trip_documents`, `trip_destinations`, `trip_reminders`, `trip_budget`, `trip_saved_places`, `trip_invite_links`, `trip_join_requests` and `trip_reservations` | the kernel's command union carries none of them; of the 38 `direct` routes in `trips-phase0-inventory.md` on 2026-12-28, 30 write one of those tables or a checklist's items, and 8 write others: anchor shares (two), area preferences, availability, crew ghost mode (two), the transport policy and the traveler's own passport |
 | TR408 | a kernel migration that bumps an event payload version | `schema_version` is still 1 everywhere: no migration in the 2760–2796 chain writes any other value |
 | TR425 | a field naming the leg a layover delegates from | §70.4 found `layover_sessions.trip_id`; there is no `leg_id`, and matching a session to a leg by airport and time would be an inference, not a seam |
 | TR440 | TR378's conversion first | unchanged, and moving ~10,600 lines of mixed read/write routers under `readRoutes/` would file writes as reads |
@@ -9338,9 +9339,9 @@ added here writes a table directly.
 
 | write | path | why that path |
 | --- | --- | --- |
-| approve a join request | POST `/join-requests/:id/approve`, which issues `ADD_PARTICIPANT` / `SET_PARTICIPANT_ROLE` (`artifacts/api-server/src/routes/trips-expansion.ts:1115#type: existingRow ? "SET_PARTICIPANT_ROLE" : "ADD_PARTICIPANT",`) | participant family, flag-gated cutover; the client sends one `Idempotency-Key` per tap (`artifacts/api-server/src/domain/trips/commands/tripKernel.ts:564#export const IDEMPOTENCY_KEY_HEADER`) |
+| approve a join request | POST `/join-requests/:id/approve`, which issues `ADD_PARTICIPANT` / `SET_PARTICIPANT_ROLE` (`artifacts/api-server/src/routes/trips-expansion.ts:1117#type: existingRow ? "SET_PARTICIPANT_ROLE" : "ADD_PARTICIPANT",`) | participant family, flag-gated cutover; the client sends one `Idempotency-Key` per tap (`artifacts/api-server/src/domain/trips/commands/tripKernel.ts:566#export const IDEMPOTENCY_KEY_HEADER`) |
 | vote, accept, reject | POST `/trips/:id/commands` `VOTE_ON_PROPOSAL` / `ACCEPT_PROPOSAL` / `REJECT_PROPOSAL` (`artifacts/api-server/src/server/trips/commandRoute.ts:80#CREATE_PROPOSAL", "VOTE_ON_PROPOSAL", "ACCEPT_PROPOSAL", "REJECT_PROPOSAL",`) | §9.3; the kernel applies the rule against `trip_proposal_tally` |
-| cancel / complete / archive / delete | POST `/cancel`, `/complete`, `/archive`, DELETE `/trips/:id` (`artifacts/api-server/src/routes/trips-expansion.ts:730#type: "COMPLETE_TRIP",`) | trip family; "Mark trip as complete" no longer PATCHes `status` (`travel-buddy-standalone/app/trip/[id].tsx:256#runLifecycleAction(id, 'complete'`) |
+| cancel / complete / archive / delete | POST `/cancel`, `/complete`, `/archive`, DELETE `/trips/:id` (`artifacts/api-server/src/routes/trips-expansion.ts:730#type: "COMPLETE_TRIP",`) | trip family; "Mark trip as complete" no longer PATCHes `status` (`travel-buddy-standalone/app/trip/[id].tsx:387#runLifecycleAction(id, 'complete'`) |
 | transport policy | PUT `/transport-policy` (`artifacts/api-server/src/routes/tripFeasibility.ts:474#router.put("/trips/:tripId/transport-policy"`) | NOT a kernel command by 2793's design: a setting the feasibility check reads, `trips.version` does not move |
 | saved places | POST / DELETE `/saved-places` | §18.3 set operations, not kernel commands (TR347, TR350) |
 | notes, documents, checklists, trip reminders | their `/trips/:id/...` routes | the kernel carries no family for these tables — TR378's open work (§75.6); this pass does not add one |
@@ -9348,56 +9349,56 @@ added here writes a table directly.
 ### §77.2 What was built, per flow
 
 - **TRIP-F06 join requests.** The owner reviews pending requests on the trip page
-  (`travel-buddy-standalone/app/trip/[id].tsx:622#<JoinRequestsList`) and on a
+  (`travel-buddy-standalone/app/trip/[id].tsx:837#<JoinRequestsList`) and on a
   review screen across every owned trip
-  (`travel-buddy-standalone/app/trip/join-requests.tsx:21#export default function TripJoinRequestsScreen`,
+  (`travel-buddy-standalone/app/trip/join-requests.tsx:24#export default function TripJoinRequestsScreen`,
   registered in PORTAVA_ROUTES). Both use
-  `travel-buddy-standalone/src/features/trips/joinRequests/JoinRequestsList.tsx:40#export function JoinRequestsList`.
+  `travel-buddy-standalone/src/features/trips/joinRequests/JoinRequestsList.tsx:44#export function JoinRequestsList`.
   An approval that got no answer is retried with the same key
   (`travel-buddy-standalone/src/features/trips/joinRequests/tripJoinRequests.ts:52#export function approveJoinRequest`).
   The requester withdraws a pending request from the private-trip card
-  (`travel-buddy-standalone/src/components/privacy/PrivateTripCard.tsx:83#async function handleCancel`).
-- **TRIP-F15 ballots.** `travel-buddy-standalone/src/features/trips/planning/TripBallotsCard.tsx:40#export function TripBallotsCard`
+  (`travel-buddy-standalone/src/components/privacy/PrivateTripCard.tsx:84#async function handleCancel`).
+- **TRIP-F15 ballots.** `travel-buddy-standalone/src/features/trips/planning/TripBallotsCard.tsx:41#export function TripBallotsCard`
   lists the open proposals with the server's tally and the viewer's own ballot,
   and votes through `travel-buddy-standalone/src/features/trips/planning/tripBallots.ts:68#export async function castBallot`.
   One key is minted per tap (`travel-buddy-standalone/src/features/trips/planning/tripBallots.ts:64#export function ballotKey`),
   because a key derived from (proposal, vote) would let the receipt answer
   "yes → no → yes" with the first yes. The owner, or anyone under ANYONE, or
   anyone once the vote has carried, is offered Accept / Reject.
-- **TRIP-F16 transport policy.** `travel-buddy-standalone/src/features/trips/planning/TripTransportPolicyCard.tsx:32#export function TripTransportPolicyCard`
+- **TRIP-F16 transport policy.** `travel-buddy-standalone/src/features/trips/planning/TripTransportPolicyCard.tsx:33#export function TripTransportPolicyCard`
   reads the current policy from the feasibility response it governs, lets the
   owner flip modes, and saves through
   `travel-buddy-standalone/src/features/trips/planning/tripTransportPolicy.ts:48#export async function setTransportPolicy`.
   With `trip_operational_projections_enabled` off, the response carries no policy
   and the card says the rules cannot be set on this deployment. It does not draw
   "every mode allowed".
-- **TRIP-F22 after the trip.** `travel-buddy-standalone/src/features/trips/closeout/TripPostTripCard.tsx:44#export function TripPostTripCard`
+- **TRIP-F22 after the trip.** `travel-buddy-standalone/src/features/trips/closeout/TripPostTripCard.tsx:64#export function TripPostTripCard`
   shows the memory candidates and the passport preview. It mounts beside the
-  closeout questions (`travel-buddy-standalone/app/trip/[id].tsx:602#<TripPostTripCard`).
+  closeout questions (`travel-buddy-standalone/app/trip/[id].tsx:938#<TripPostTripCard`).
   "Keep as memory" sends the candidate's own draft
   (`travel-buddy-standalone/src/features/trips/closeout/tripPostTrip.ts:85#export function draftToMemoryInput`).
-- **TRIP-F23 lifecycle.** `travel-buddy-standalone/src/features/trips/lifecycle/TripLifecycleCard.tsx:49#export function TripLifecycleCard`
+- **TRIP-F23 lifecycle.** `travel-buddy-standalone/src/features/trips/lifecycle/TripLifecycleCard.tsx:51#export function TripLifecycleCard`
   shows the derived §3.1 lifecycle and, to the owner, the arrows the status
   registry draws
   (`travel-buddy-standalone/src/features/trips/lifecycle/tripLifecycle.ts:26#export function lifecycleActions`).
   Each action is confirmed, then sent with a key that a retry reuses.
-- **TRIP-F24 shared contents.** `travel-buddy-standalone/src/features/trips/sharedContent/TripSharedContentSection.tsx:342#export function TripSharedContentSection`
+- **TRIP-F24 shared contents.** `travel-buddy-standalone/src/features/trips/sharedContent/TripSharedContentSection.tsx:349#export function TripSharedContentSection`
   has five tabs — notes, documents, checklists, trip reminders, and the activity
   feed for hosts. Each tab draws loading, a failed read with retry, and a true
   empty state. A trip reminder is kept on the account, and its alert is
   scheduled on the device that set it
-  (`travel-buddy-standalone/src/features/trips/sharedContent/tripSharedContent.ts:173#export async function createTripReminder`).
+  (`travel-buddy-standalone/src/features/trips/sharedContent/tripSharedContent.ts:174#export async function createTripReminder`).
 - **TRIP-F25 saved places.** The trip page, its hook
-  (`travel-buddy-standalone/src/hooks/useTripSavedPlaces.ts:86#listLocalSaved(tripId)`)
+  (`travel-buddy-standalone/src/hooks/useTripSavedPlaces.ts:98#listLocalSaved(tripId)`)
   and the Save-to-trip picker
-  (`travel-buddy-standalone/src/components/discovery/TripWishlistPicker.tsx:149#applyTripSaveToggle(trip.id`)
+  (`travel-buddy-standalone/src/components/discovery/TripWishlistPicker.tsx:164#applyTripSaveToggle(trip.id`)
   now read and write the trip's list through
-  `travel-buddy-standalone/src/features/trips/savedPlaces/tripSavedPlacesSync.ts:160#export async function syncTripSavedPlaces`,
+  `travel-buddy-standalone/src/features/trips/savedPlaces/tripSavedPlacesSync.ts:258#export async function syncTripSavedPlaces`,
   under the merge rule WP10-D1.
-- **TRIP-F26 geofence.** `travel-buddy-standalone/src/features/trips/crew/TripGeofenceCard.tsx:51#export function TripGeofenceCard`
+- **TRIP-F26 geofence.** `travel-buddy-standalone/src/features/trips/crew/TripGeofenceCard.tsx:52#export function TripGeofenceCard`
   mounts GeofenceSettingsSheet and HostAttendanceDashboard for the owner, and
   PlanCheckInView for members
-  (`travel-buddy-standalone/app/trip/[id].tsx:689#<TripGeofenceCard`). It renders
+  (`travel-buddy-standalone/app/trip/[id].tsx:851#<TripGeofenceCard`). It renders
   nothing while `plan_geofence_enabled` is off.
 
 The edits to trip/[id].tsx, TripPage.tsx, TripWishlistPicker.tsx and
@@ -9420,17 +9421,17 @@ its foot.
 
   The device is read BEFORE `listSaved()`, because that call replaces the device
   list with /api/wishlist's
-  (`travel-buddy-standalone/src/services/discoveryBookmarks.ts:554#export async function listLocalSaved`).
+  (`travel-buddy-standalone/src/services/discoveryBookmarks.ts:574#export async function listLocalSaved`).
   No save is lost.
 - **WP10-D2 — one idempotency key per user intent.** Ballots, approvals and
   lifecycle actions each mint a key per tap or confirmation and reuse it only to
-  retry that intent (`travel-buddy-standalone/src/features/trips/shared/tripApi.ts:74#export async function sendTripWrite`).
+  retry that intent (`travel-buddy-standalone/src/features/trips/shared/tripApi.ts:77#export async function sendTripWrite`).
 - **WP10-D3 — the requester's request id.** It is recovered from the
   join-request route's own idempotent answer while the request is pending
-  (`artifacts/api-server/src/routes/trips-expansion.ts:1004#status: "already_requested", requestId`).
+  (`artifacts/api-server/src/routes/trips-expansion.ts:3670#status: "already_requested", requestId`).
   No new read route was added.
 - **WP10-D4 — trip reminders are the member's own.** The route scopes them to
-  the caller (`artifacts/api-server/src/routes/trips-expansion.ts:3069#.from("trip_reminders")`),
+  the caller (`artifacts/api-server/src/routes/trips-expansion.ts:3075#.from("trip_reminders")`),
   so "shared" means account-synced, not crew-visible. Nothing server-side
   delivers them, so the setting device schedules the alert, and the tab says
   which reminders ring here. Crew-wide items belong in checklists and notes.
@@ -9597,8 +9598,8 @@ late**; the caller or host taps **We met** (or **Cancel it**).
   `travel-buddy-standalone/src/features/trips/crew/tripRegroup.ts:62#export async function callRegroup(`,
   `travel-buddy-standalone/src/features/trips/crew/tripRegroup.ts:71#export async function setArrival(` and
   `travel-buddy-standalone/src/features/trips/crew/tripRegroup.ts:78#export async function closeCheckpoint(`; the card
-  `travel-buddy-standalone/src/features/trips/crew/TripRegroupCard.tsx:43#export function TripRegroupCard(`, mounted after
-  the crew presence card (`travel-buddy-standalone/app/trip/[id].tsx:622#<TripRegroupCard tripId=`).
+  `travel-buddy-standalone/src/features/trips/crew/TripRegroupCard.tsx:40#export function TripRegroupCard(`, mounted after
+  the crew presence card (`travel-buddy-standalone/app/trip/[id].tsx:841#<TripRegroupCard tripId=`).
 - Every write is the kernel's: with it off the card says "Not written: regroups are recorded only
   through the trip kernel" (503 `TRIP_KERNEL_UNAVAILABLE`), and a refusal is named (not a
   participant, not the host, invalid transition). A failed checkpoint read is "couldn't load" with
@@ -9617,19 +9618,19 @@ compiled for each (**Add to plan**); **I'm bored** answers for the window contai
 pulse** shows the kept signals and names any source that could not be read. **Replan today** shows a
 diff; **Simulate** / **Impact** check one change; **Send as proposals** is the only write.
 
-- `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:51#export async function fetchFreedomWindows(`,
-  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:61#export async function fetchTripOpportunities(`,
-  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:79#export async function fetchBored(`,
-  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:85#export async function acceptOpportunity(`,
-  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:96#export async function fetchTripPulse(`,
-  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:117#export async function replanToday(`,
-  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:142#export async function simulateChange(` and
-  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:151#export async function previewChange(`.
+- `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:52#export async function fetchFreedomWindows(`,
+  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:62#export async function fetchTripOpportunities(`,
+  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:80#export async function fetchBored(`,
+  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:118#export async function acceptOpportunity(`,
+  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:138#export async function fetchTripPulse(`,
+  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:159#export async function replanToday(`,
+  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:212#export async function simulateChange(` and
+  `travel-buddy-standalone/src/features/trips/opportunities/tripFreeTime.ts:241#export async function previewChange(`.
   Projections (freedom windows, opportunities, pulse) go through §19.1's `acceptProjection`: another
   schema or a stale projection is a failure, never a free day.
-- `travel-buddy-standalone/src/features/trips/opportunities/TripFreeTimeCard.tsx:34#export function TripFreeTimeCard(` and
-  `travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:35#export function TripReplanCard(`, mounted after
-  the rescue entry (`travel-buddy-standalone/app/trip/[id].tsx:583#<TripFreeTimeCard tripId=`).
+- `travel-buddy-standalone/src/features/trips/opportunities/TripFreeTimeCard.tsx:39#export function TripFreeTimeCard(` and
+  `travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:36#export function TripReplanCard(`, mounted after
+  the rescue entry (`travel-buddy-standalone/app/trip/[id].tsx:670#<TripFreeTimeCard tripId=`).
 - Options are withheld under a non-NORMAL §17.2 switch, in the server's reading. **Add to plan** is
   ADD_PLAN through the kernel and says "Not added" by name with the kernel off. Replan's first request
   never carries `createProposals`; skipped proposals are "No proposals were created: <server reason>".
@@ -9674,7 +9675,7 @@ recount reproduces §76.3 exactly: **OWNER 102 · BOTH 24 · BRANCH 0 · NEITHER
 | --- | --- | --- |
 | code-actionable now | none — BRANCH is 0 (§73.1, held by §74 and §76) | 0 |
 | built; awaits a hosted apply, a flag or production evidence | the 102 OWNER rows; TR116, TR150, TR153, TR290 (§75's code half); TR229 (§70.5); TR174 | 108 |
-| owner decision | TR1, TR435 (`APPEAL_RESTORE_SEMANTICS`); TR128, TR267, TR341, TR412 (Routes API key and spend); TR261, TR437 (deleting `route_plans`' optimizer after the gate flip); TR173 (`locate_friends_enabled` and the re-scope) | 9 |
+| owner decision | TR1, TR435 (`APPEAL_RESTORE_SEMANTICS`); TR128, TR267, TR341, TR412 (Routes API key and spend); TR261, TR437 (deleting `route_plans`' optimizer after the gate flip); TR173 (`locate_friends_enabled` and the re-scope; corrected 2026-12-30: the re-scope is not open, see TR173 in §75.6) | 9 |
 | needs a schema change, then the owner's apply | TR33, TR92, TR93, TR77, TR152, TR256, TR378, TR408, TR425, TR440 | 10 |
 | external | TR176, TR178, TR340 (N: map tiles, Bluetooth proximity, relay metadata); TR427 (NEITHER) | 4 |
 
@@ -9687,48 +9688,54 @@ invite and join, vote and decide, see Today — and DV-83's defect classes in th
 failure became a sentence about the trip:
 - **accept / decline invite** answered 404 "No invitation found" — an answer the app does not
   retry. Now 503 `degraded_unavailable`:
-  `artifacts/api-server/src/routes/trips.ts:1332#accept invite: invitation unreadable` and
-  `artifacts/api-server/src/routes/trips.ts:1447#decline invite: invitation unreadable`.
+  `artifacts/api-server/src/routes/trips.ts:1362#accept invite: invitation unreadable` and
+  `artifacts/api-server/src/routes/trips.ts:1446#decline invite: invitation unreadable`.
 - **invitable-users** dropped four errors. An unread crew roster offered the trip's own crew as
   people to invite; an unread friend list (either direction) or profile read said "nobody to invite".
-  All refuse: `artifacts/api-server/src/routes/trips.ts:632#const rosterErr` and
-  `artifacts/api-server/src/routes/trips.ts:663#if (profilesErr)`. The roster also counted only
+  All refuse: `artifacts/api-server/src/routes/trips.ts:642#const rosterErr` and
+  `artifacts/api-server/src/routes/trips.ts:675#if (profilesErr)`. The roster also counted only
   owner and member, so a **co-host was offered an invite to their own trip**; it now uses
-  requireTripMember's rule (`artifacts/api-server/src/routes/trips.ts:650#const groupMemberIds`).
+  requireTripMember's rule (`artifacts/api-server/src/routes/trips.ts:662#const groupMemberIds`).
 - **plan-editable-trips** dropped every `specific_members` trip from the "add to a trip" picker when
-  `plan_editors` was unreadable: `artifacts/api-server/src/routes/trips.ts:1551#if (editorErr)`.
+  `plan_editors` was unreadable: `artifacts/api-server/src/routes/trips.ts:1556#if (editorErr)`.
 - **pending invites' `memberCount`** counted owner and member and never read status. It now counts
   the accepted crew, and an unreadable count stays null:
-  `artifacts/api-server/src/routes/trips.ts:721#const { data: memberCountData, error: memberCountErr }`.
+  `artifacts/api-server/src/routes/trips.ts:738#const { data: memberCountData, error: memberCountErr }`.
 - **a reservation** that could not be read answered 404 "Reservation not found" on six routes:
-  `artifacts/api-server/src/routes/tripReservations.ts:119#We could not read this reservation`.
+  `artifacts/api-server/src/routes/tripReservations.ts:120#We could not read this reservation`.
 
 **The co-host's review queue (TRIP-F06, §77.6's open item).** `GET /trips/join-requests` listed the
 owner's trips only, while `canManageJoinRequests` lets an accepted co-host approve. It now lists
 owned and accepted-co-hosted trips, and an unreadable co-host roster refuses rather than serving the
 owner's half (`artifacts/api-server/src/routes/trips-expansion.ts:379#const accepted = (coHosted`).
 The trip page mounts the queue for a co-host
-(`travel-buddy-standalone/app/trip/[id].tsx:622#memberRole === 'co_host') ? <JoinRequestsList`).
+(`travel-buddy-standalone/app/trip/[id].tsx:837#memberRole === 'co_host') ? <JoinRequestsList`).
 
 **The client's failure states.**
 - `getTrip` and `getTripMemberRole` returned `null` for a failed read, and the trip screen renders
   `null` as "Trip not found — this trip may have been deleted"; its own "Couldn't load this trip /
   Try again" branch was unreachable. Both now throw on a failed read and keep `null` for a read that
-  found nothing (`travel-buddy-standalone/src/services/trips.ts:218#throw new TripsReadUnavailableError('This trip'`,
-  `travel-buddy-standalone/src/services/trips.ts:243#throw new TripsReadUnavailableError('Your role`).
+  found nothing (`travel-buddy-standalone/src/services/trips.ts:238#throw new TripsReadUnavailableError('This trip'`,
+  `travel-buddy-standalone/src/services/trips.ts:263#throw new TripsReadUnavailableError('Your role`).
+  A foreground trip's scheduled read can retry one transport, gateway or PostgREST connection failure (PGRST000–003 on 503 or 504)
+  after two seconds within the original 15-second budget. The screen indicates the delay.
+  A refusal, missing row, exhausted retry or deadline clears the previous trip.
+  Trip Detail keeps unsaved stop fields in memory while the same screen retries.
+  Reopening requires a fresh plan with the same item version and edit permission.
+  Leaving the screen, a refusal or a missing trip discards the draft.
   The edit screen no longer swallows the role read, so an outage is not "Only the trip owner can
-  edit" to a co-host (`travel-buddy-standalone/app/trip/edit.tsx:98#const role = await getTripMemberRole(id);`).
+  edit" to a co-host (`travel-buddy-standalone/app/trip/edit.tsx:127#const role = await getTripMemberRole(id);`).
 - The members sheet said "1 member · No members yet." and "No friends left to invite." out of failed
   requests, and spun forever on a thrown `getTrip`. It now says it could not load, with Try again
-  (`travel-buddy-standalone/src/components/TripMembersSheet.tsx:230#Couldn't load the members.`,
-  `travel-buddy-standalone/src/components/TripMembersSheet.tsx:290#Couldn't load your friends.`).
+  (`travel-buddy-standalone/src/components/TripMembersSheet.tsx:189#Couldn't load the members.`,
+  `travel-buddy-standalone/src/components/TripMembersSheet.tsx:256#Couldn't load your friends.`).
 - **Create trip:** a multi-city stop that did not save was ignored, and a stop request that threw
   printed a network error under the form for a trip that already existed, which invites a second tap
   and a duplicate trip. Each stop is now tried on its own; the trip opens and the unsaved stops are
-  named (`travel-buddy-standalone/app/trip/new.tsx:295#const unsavedStops`).
+  named (`travel-buddy-standalone/app/trip/new.tsx:302#const unsavedStops`).
 - **Share Trip** (owner only) fell back, silently, to the trip's page URL when the invite link could
   not be created: a link a friend cannot join a private trip through. It now shares nothing and says
-  so (`travel-buddy-standalone/app/trip/[id].tsx:274#Could not create an invite link`).
+  so (`travel-buddy-standalone/app/trip/[id].tsx:405#Could not create an invite link`).
 
 **Stale responses.** The trip cards drew whichever answer arrived last. Two votes' re-reads that
 answered out of order dropped the second ballot; a note added while the first list read was out
@@ -9736,10 +9743,10 @@ vanished; a card whose trip id changed drew the previous trip. A card now applie
 while no later read has begun and it is still mounted
 (`travel-buddy-standalone/src/features/trips/shared/latestRead.ts:33#export function useLatestRead`). This is
 applied in four places:
-- the ballots card (`travel-buddy-standalone/src/features/trips/planning/TripBallotsCard.tsx:45#const begin = useLatestRead`);
-- Today (`travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:49#const begin = useLatestRead`);
-- the decisions card (`travel-buddy-standalone/src/features/trips/planning/TripDecisionsCard.tsx:87#const begin = useLatestRead`);
-- the shared-content tabs (`travel-buddy-standalone/src/features/trips/sharedContent/TripSharedContentSection.tsx:35#const begin = useLatestRead`).
+- the ballots card (`travel-buddy-standalone/src/features/trips/planning/TripBallotsCard.tsx:46#const begin = useLatestRead`);
+- Today (`travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx:53#const begin = useLatestRead`);
+- the decisions card (`travel-buddy-standalone/src/features/trips/planning/TripDecisionsCard.tsx:91#const begin = useLatestRead`);
+- the shared-content tabs (`travel-buddy-standalone/src/features/trips/sharedContent/TripSharedContentSection.tsx:39#const begin = useLatestRead`).
 
 ### §79.3 Tests, red first, and mutations
 
@@ -9836,7 +9843,7 @@ into `artifacts/api-server/src/migrations/3970_trip_private_anchor_shares.sql:68
 behind `trip_private_anchor_sharing_enabled` (seeded FALSE); a revoke is honoured with the flag off.
 With 3970 absent the reader treats 42P01 as zero grants, which is the owner-only default exactly. The
 app shows a traveller's own private places and the ones shared with them, with a per-person switch
-(`travel-buddy-standalone/src/features/trips/anchors/PrivatePlacesCard.tsx:59#export function PrivatePlacesCard(`).
+(`travel-buddy-standalone/src/features/trips/anchors/PrivatePlacesCard.tsx:60#export function PrivatePlacesCard(`).
 
 **A finding beside it, not fixed here.** `routes/tripReservations.ts` adds a reservation to the plan as
 `location_is_private: false` with the reservation's `location_name` and its confirmation reference in
@@ -9852,7 +9859,7 @@ interface, set daily quotas and a hard budget, and fall back gracefully when the
 
 **What was built.** The three seams bind one provider:
 `artifacts/api-server/src/routes/tripFeasibility.ts:114#const PROVIDER = TRIP_TRAVEL_TIME_PROVIDER;`,
-`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:45#const BOUND_PROVIDER = TRIP_TRAVEL_TIME_PROVIDER;`,
+`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:46#const BOUND_PROVIDER = TRIP_TRAVEL_TIME_PROVIDER;`,
 `artifacts/api-server/src/domain/trips/projections/TripRouteChainProjection.ts:44#const BOUND_PROVIDER = TRIP_TRAVEL_TIME_PROVIDER;`.
 It is `artifacts/api-server/src/domain/trips/contracts/GatedRoutedTravelTimeProvider.ts:56#export function createGatedRoutedTravelTimeProvider(`:
 a cached routed answer, else one unit from the spend gate, else the straight-line bound naming why
@@ -9927,7 +9934,7 @@ WRITTEN and applied nowhere; no flag was touched.*
 - **Commit `84da036a5`** says the share router is registered on routes/index.ts's long line. **It was not**:
   the `import …; router.use(tripAnchorSharesRouter);` was appended AFTER an existing `//` comment on that
   line, so it was part of the comment and every share route answered Express's HTML 404 through the real
-  app. Registered for real in `b5a8520c9` (`artifacts/api-server/src/routes/index.ts:445#import tripAnchorSharesRouter from "./tripAnchorShares.js"; router.use(tripAnchorSharesRouter);`),
+  app. Registered for real in `b5a8520c9` (`artifacts/api-server/src/routes/index.ts:447#import tripAnchorSharesRouter from "./tripAnchorShares.js"; router.use(tripAnchorSharesRouter);`),
   and guarded for every router the file imports by `artifacts/api-server/src/test/routesIndexMounting.test.ts`
   (red at `85bb3c533` on the three routes and on line 437; no other offender among 167 router imports).
 - **§80.3 TR256** — *"Owner-only is now enforced on the wire for every viewer, and per-anchor grants exist
@@ -9990,7 +9997,7 @@ so no answer changes — the direct door is what closes. Rollback reopens it and
 ### §81.5 Grant lifecycle
 
 Cleared where the truth ends, in the API — member removal (legacy and kernel)
-(`artifacts/api-server/src/routes/trips.ts:2403#private-anchor grants not cleared for a removed member`), an item
+(`artifacts/api-server/src/routes/trips.ts:2472#private-anchor grants not cleared for a removed member`), an item
 made public (cleared BEFORE the write; a failed clearing refuses the change), an item removed by `/remove`
 or `DELETE` (legacy and kernel) — and in the database by 3972's triggers on `trip_members` (insert, delete,
 a move into or out of accepted) and on `trip_plan_items` (made non-private, soft-removed). The owner's
@@ -10038,7 +10045,7 @@ component suite (6). Fixture-only changes elsewhere: `location_is_private: false
 
 - **§80.3 TR341 / TR412 "As TR128"** — **false.** TR128's FEASIBLE is reachable from a routed answer; a
   CERTIFIED window is not: certification needs HIGH-confidence travel
-  (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:303#certified: w.confidence === "HIGH" && !unknownTerm,`),
+  (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:316#certified: w.confidence === "HIGH" && !unknownTerm,`),
   and the Google adapter stamps every routed answer MEDIUM — one number, no spread
   (`artifacts/api-server/src/domain/trips/contracts/GoogleRoutesTravelTimeProvider.ts:286#sourceClass === "STATIC_DEFAULT" ? "LOW" : "MEDIUM",`).
   The Trips spec names no mapping from a single routed figure to HIGH, so none was invented and the
@@ -10054,7 +10061,7 @@ component suite (6). Fixture-only changes elsewhere: `location_is_private: false
   reading and the offline bundle's static `routed` flag would all have been false the moment routing was
   on. Each is now said from the hops returned
   (`artifacts/api-server/src/domain/trips/projections/TripRouteChainProjection.ts:110#export function routeChainDisclosure(`,
-  `artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:118#export function freedomReadingFor(`).
+  `artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:121#export function freedomReadingFor(`).
 
 ### §82.2 One member cannot drain the day
 
@@ -10103,7 +10110,7 @@ Not executed (no Postgres here); proven against the corpus it transforms by
 
 ## §84 Lane C wave 2 (2026-10-05): trust restrictions at the Trips doors that do what Compass refuses (census-trust TRV2-08, OD-TRUST-5) — NO ROW MOVES BUCKET
 
-None of these read `getRestrictionState`. Gated by `artifacts/api-server/src/lib/tripTrustGate.ts:173#export async function refuseTripActionIfRestricted(`:
+None of these read `getRestrictionState`. Gated by `artifacts/api-server/src/lib/tripTrustGate.ts:175#export async function refuseTripActionIfRestricted(`:
 adding, editing, removing or reordering a GROUP trip's plan items (`routes/trips.ts`, `routes/plan.ts`'s
 two add-to-trip-plan doors, `POST /hidden-gems/:id/plan`, and a reservation confirmed with `addToPlan`, refused
 before the confirm) is **hosting**; a proposal through `/commands`
@@ -10136,16 +10143,16 @@ an OFF flag. The lead re-verifies before any row moves.
   cannot be computed never matches (`artifacts/api-server/src/routes/dailyBrief.ts:87#if (current === UNREAD_ACCESS_KEY) return false;`).
   `tripPrivateAnchorReaders.test.ts` daily-brief 8 and 9, each mutation-proven.
 - **R4 — `POST /trips/:tripId/plan/reorder` had no Trust gate.** It now has §84's
-  (`artifacts/api-server/src/routes/trips.ts:2499#if (!reorderAuth.allowed)`); door `plan-reorder-batch`.
+  (`artifacts/api-server/src/routes/trips.ts:2569#if (!reorderAuth.allowed)`); door `plan-reorder-batch`.
 - **R5 — "retained record only" restricted nothing.** The one solo/group reader now reads the actor's restored access
-  (`artifacts/api-server/src/lib/tripTrustGate.ts:103#export async function readTripShape(`) and every Trips door and
+  (`artifacts/api-server/src/lib/tripTrustGate.ts:105#export async function readTripShape(`) and every Trips door and
   lane L's Compass gate refuse a retained-record-only member with `trip_record_read_only`
-  (`artifacts/api-server/src/lib/tripTrustGate.ts:154#if (shape.actorAccess === "retained_record_only") return`);
+  (`artifacts/api-server/src/lib/tripTrustGate.ts:156#if (shape.actorAccess === "retained_record_only") return`);
   `POST /trips/:id/commands` refuses every non-safety command for them
-  (`artifacts/api-server/src/lib/tripTrustGate.ts:195#export async function refuseIfRetainedRecordOnly(`).
+  (`artifacts/api-server/src/lib/tripTrustGate.ts:197#export async function refuseIfRetainedRecordOnly(`).
   NOT covered: doors outside Trips a member can use (live location share, the trip's Telegraph thread, meetups).
 - **D-24a — ONE solo/group test.** `readTripShape` / `decideTripActionRestriction`
-  (`artifacts/api-server/src/lib/tripTrustGate.ts:146#export async function decideTripActionRestriction(`) is what every
+  (`artifacts/api-server/src/lib/tripTrustGate.ts:148#export async function decideTripActionRestriction(`) is what every
   Trips door calls and what lane L's Compass gate is to call. Four more doors call it: `POST /events/:id/add-to-trip`,
   `POST /airport/sessions/:id/plan`, the Telegraph suggestion add-to-plan, and (messaging) `PATCH /hidden-gems/:id`.
 - **D-65 — owner-only covers the name and every derived text.** The withheld fields gain the town, country,
@@ -10163,9 +10170,9 @@ an OFF flag. The lead re-verifies before any row moves.
 
 `POST /trips` refused every creation under a hosting restriction. D-24a: a solo trip is not stopped, and a trip being
 created is its creator's alone, so creation reads no restriction state
-(`artifacts/api-server/src/routes/trips.ts:290#// Lead ruling D-24a (2026-10-06): a hosting restriction does NOT stop a solo`).
+(`artifacts/api-server/src/routes/trips.ts:300#// Lead ruling D-24a (2026-10-06): a hosting restriction does NOT stop a solo`).
 Inviting someone is what makes a trip a group trip, so the invite door carries the hosting gate
-(`artifacts/api-server/src/routes/trips.ts:1220#if (!invite.allowed)`), as does `POST /trips/:tripId/invite-link`.
+(`artifacts/api-server/src/routes/trips.ts:1238#if (!invite.allowed)`), as does `POST /trips/:tripId/invite-link`.
 census-trust's TRV2-08 evidence still lists line 288 of routes/trips.ts as a restriction consumer; that line is now this
 explanation (lane B's census; recorded, not edited). The refusal copy becomes lane B's `restrictionSentence("hosting")`
 once lane B lands.
@@ -10180,23 +10187,23 @@ checks membership only. §85.1's "the invite door carries the hosting gate" left
 trip into a group trip. Each is now closed:
 
 - **R1.** The thread trip context applies the rule
-  (`artifacts/api-server/src/routes/telegraphSharedContext.ts:827#const rows = withholdPrivatePlanItems(`); reader
+  (`artifacts/api-server/src/routes/telegraphSharedContext.ts:833#const rows = withholdDecidedPlanItems(`); reader
   path `telegraph-thread-trip-context` in `tripPrivateAnchorReaders.test.ts`.
 - **R2.** `POST /trips/:tripId/members`
-  (`artifacts/api-server/src/routes/trips.ts:2268#if (await refuseIfTrustRestricted(res, getServiceClient() ?? client, user.id, "hosting")) return;`)
+  (`artifacts/api-server/src/routes/trips.ts:2296#if (await refuseIfTrustRestricted(res, getServiceClient() ?? client, user.id, "hosting")) return;`)
   and the join-request approval, for the approver
   (`artifacts/api-server/src/routes/trips-expansion.ts:1075#if (await refuseIfTrustRestricted(res, sc, user.id, "hosting")) return;`).
   Lead ruling: while the inviter is hosting-restricted, their earlier invites and links are not redeemable; the
   redeemer is told "This invite isn't available right now." and nothing else
-  (`artifacts/api-server/src/lib/tripTrustGate.ts:221#export async function refuseIfInviterCannotHost(`).
+  (`artifacts/api-server/src/lib/tripTrustGate.ts:223#export async function refuseIfInviterCannotHost(`).
 - **R3.** One guard before every trip router refuses every member-level write by a retained-record-only member
-  (`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:133#export function tripRetainedRecordWriteGuard()`),
+  (`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:136#export function tripRetainedRecordWriteGuard()`),
   mounted on the router `routes/index.ts` registers first
-  (`artifacts/api-server/src/routes/trips.ts:43#const router = Router(); router.use(tripRetainedRecordWriteGuard());`).
+  (`artifacts/api-server/src/routes/trips.ts:49#const router = Router(); router.use(tripRetainedRecordWriteGuard());`).
   Not refused: reads, compute-only POSTs, safety, leaving, revoking a share, invite answers, /commands (its own
   per-type rule).
 - **L4.** `GET /trips/:tripId/snapshots/:version` serves a private plan's title only to those who may see it
-  (`artifacts/api-server/src/server/trips/commandRoute.ts:356#async function snapshotForViewer(`).
+  (`artifacts/api-server/src/server/trips/commandRoute.ts:357#async function snapshotForViewer(`).
 - **L1** (the trip-gems link read selects `id`, so grants match), **L2** (Wall and the Map meeting-point producer
   treat a null privacy as private) and **L5** (3976 checks the fold and 3972's grant function) are fixed with tests.
 
@@ -10219,7 +10226,7 @@ PostgREST. One rule now decides it:
 `artifacts/api-server/src/server/trips/privateAnchorShares.ts:272#export async function withheldPlanItemStopIds(` — the
 route's owner sees every stop of it; anyone else gets a plan-item stop only when `canSeePlanItemLocation` admits the
 item; an unreadable read withholds. The route read serves a withheld stop as a slot and drops every leg touching it
-(`artifacts/api-server/src/routes/routePlan.ts:890#const withheldStopIds = await withheldPlanItemStopIds(`); the map
+(`artifacts/api-server/src/routes/routePlan.ts:902#const withheldStopIds = await withheldPlanItemStopIds(`); the map
 leaves it off (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:360#const withheld = await withheldPlanItemStopIds(`).
 The client door: `artifacts/api-server/src/migrations/3978_route_stops_private_plan_item_door.sql:143#CREATE POLICY "route_stops_member_select" ON public.route_stops`
 and its leg twin carry the same rule through
@@ -10243,12 +10250,12 @@ this provider must open a `withRoutesRequestBudget` scope (lane R's files); unti
 
 A member restored to an ended trip's record only is still an accepted member, so they stayed in the trip's Telegraph
 thread and passed every meetup's trip check. The rule is now read by
-`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:120#export async function refuseRetainedTripWrite(`
+`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:123#export async function refuseRetainedTripWrite(`
 (403 `trip_record_read_only`; 503 when unreadable) at every write on a meetup that belongs to the trip — create,
 edit, invite, RSVP, time options, vote, confirm (cancelling one's own is not refused) — and such a member is not
-invitable (`artifacts/api-server/src/routes/meetups.ts:610#const eligibleSet = new Set((tripMembers ?? []).filter((r: any) => retainedAccessOf(r) !== "retained_record_only")`).
+invitable (`artifacts/api-server/src/routes/meetups.ts:1490#mayBeInvited = (id) => people.mayBeInvited(tripId, id);`).
 Every Telegraph write into the trip's own thread is refused by
-`artifacts/api-server/src/lib/telegraphThreadWrite.ts:309#export async function retainedTripThreadRefusal(`
+`artifacts/api-server/src/lib/telegraphThreadWrite.ts:314#export async function retainedTripThreadRefusal(`
 (a safety send never; a direct thread that names the trip is untouched; census-telegraph §50). Starting a crew live
 share is under `/trips/:tripId`, which §85.2's guard already refuses. Proven by
 `artifacts/api-server/src/test/tripRetainedRecordOutsideDoors.test.ts` (26; 17 mutants killed).
@@ -10304,13 +10311,13 @@ a private item's source id owner-only, so each refusal told the caller where tha
 helper now decides what is a duplicate:
 `artifacts/api-server/src/server/trips/privateAnchorShares.ts:307#export async function findVisibleSourcedPlanItem(`
 — the first live item carrying the source that the caller may see (public, their own, or shared with them while
-sharing is on, through `canSeePlanItemLocation`); otherwise the caller's own item is added, and an unreadable read still
+sharing is on, through `canSeePlanItemLocation`); otherwise the caller's own item is added as far as the database allows it (one live item per trip and source before 4480, separate private items for events, meetups and places from 4480, and the same protection for hidden gems from 4500 in the joined history), and an unreadable read still
 refuses. The doors:
 `artifacts/api-server/src/routes/plan.ts:74#findVisibleSourcedPlanItem(client, tripId, user.id, "meetup", meetupId)`,
 `artifacts/api-server/src/routes/plan.ts:180#findVisibleSourcedPlanItem(client, tripId, user.id, "place", placeId)`,
-`artifacts/api-server/src/routes/trips.ts:1869#findVisibleSourcedPlanItem(client, tripId, user.id, b.sourceType, b.sourceId)`,
-`artifacts/api-server/src/routes/hiddenGems.ts:1309#findVisibleSourcedPlanItem(client, tripId, user.id, "hidden_gem"`
-and `artifacts/api-server/src/routes/events.ts:6377#findVisibleSourcedPlanItem(sc, tripId, user.id, "event", id)`.
+`artifacts/api-server/src/routes/trips.ts:1876#findVisibleSourcedPlanItem(client, tripId, user.id, b.sourceType, b.sourceId)`,
+`artifacts/api-server/src/routes/hiddenGems.ts:1314#findOwnOrVisibleGemItem(client, tripId, user.id, gem)`
+and `artifacts/api-server/src/routes/events.ts:6728#findVisibleSourcedPlanItem(sc, tripId, user.id, "event", id)`.
 Proven by `artifacts/api-server/src/test/planDuplicatePrivateItem.test.ts` (25: five doors × another's private item
 added and unnamed / another's public item a duplicate / the caller's own private item a duplicate / a shared item with
 sharing on a duplicate / with sharing off not), red before the fix at P1 and P5 of every door; mutants (count every row;
@@ -10337,14 +10344,14 @@ count public rows only; each door back on its raw read) each turn the named case
 
 - **F5. The Compass trip tools are built FOR the caller, now proven at every site.** 1a0f6b721 passed the tool caller
   as the projection's viewer at four CompassTools sites and only `get_current_trip` was pinned. Now
-  `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:481#describe("verifier F5: get_route_chain, get_freedom_windows and simulate_plan are built FOR the caller"`
+  `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:531#describe("verifier F5: get_route_chain, get_freedom_windows and simulate_plan are built FOR the caller"`
   drives each tool over §81's fixture: `get_route_chain` keeps the caller's OWN private stay's name for them (built for
   nobody it is withheld from its creator, VC4 R5's over-closure) and gives another member nothing of it; the route
   chain, `get_freedom_windows` and `simulate_plan`'s freedom read run their Routes budget as the caller (§82), never as
   nobody. Dropping the viewer at
-  `artifacts/api-server/src/compass/CompassTools.ts:1335#const built = await buildTripRouteChainProjection(sc, id, { viewerId: userId });`,
-  `artifacts/api-server/src/compass/CompassTools.ts:1295#const built = await buildTripFreedomProjection(sc, trip.id, { viewerId: userId });`
-  or `artifacts/api-server/src/compass/CompassTools.ts:1519#const freedom = await buildTripFreedomProjection(sc, t.id, { viewerId: userId });`
+  `artifacts/api-server/src/compass/CompassTools.ts:1338#const built = await buildTripRouteChainProjection(sc, id, { viewerId: userId });`,
+  `artifacts/api-server/src/compass/CompassTools.ts:1297#const built = await buildTripFreedomProjection(sc, trip.id, { viewerId: userId });`
+  or `artifacts/api-server/src/compass/CompassTools.ts:1522#const freedom = await buildTripFreedomProjection(sc, t.id, { viewerId: userId });`
   turns its case red.
 - **F6. Six PUT doors, not one.** §88 F5 called `/transport-policy` the retained-record guard's only PUT door; there are
   six under `/trips/:tripId` (transport-policy, crew/location-preferences, travelers/me/passport, area-preferences,
@@ -10355,8 +10362,8 @@ count public rows only; each door back on its raw read) each turn the named case
   plan-item privacy reads in five `compass/` files (CompassTools, CompassAutopilotEngine, CompassTripContext ×2,
   CompassLiveEngine, planItemAccess) interpolate `PLAN_ITEM_PRIVACY_COLUMNS` and sit outside both that checker and
   this guard. `compass/` is lane L's; nothing regressed (it was never under the live-column check).
-- **F8 (still open, lane L / #643).** The sixth D-65 duplicate door, the Compass proposal confirm in `routes/compass.ts`,
-  still counts another member's PRIVATE item as a duplicate; the five Trips doors on `findVisibleSourcedPlanItem` are §87.3's.
+- **F8 (closed in the server; restated 2026-12-28).** The sixth D-65 duplicate door, the Compass proposal confirm in `routes/compass.ts`,
+  asks `findVisibleSourcedPlanItem` like the five Trips doors of §87.3 (`artifacts/api-server/src/routes/compass.ts:2481#findVisibleSourcedPlanItem(sc, proposal.tripId, user.id, "place", proposal.placeId)`): another member's PRIVATE item that the caller may not see is not counted as a duplicate and is not named. The caller's own item is then added on a database with 4480. One without it keeps one live item per trip and source, so there the add fails as not saved, without naming the other item, and the proposal stays open.
 - **D-24 sentences.** `lib/discoveryTrustGate.ts` (merged from #640) reads `restrictionSentence()` and keeps no copy;
   `artifacts/api-server/src/test/trustRestrictionDoors.test.ts:563#S3. the gate keeps NO copy of them` pins it, and
   lib/tripTrustGate.ts's header no longer quotes the retired wording.
@@ -10407,12 +10414,12 @@ Enumerated by grep over `src/` for `trip_plan_items` (non-test, non-migration): 
 | --- | --- |
 | route chain, Pulse, Today, timeline, Telegraph trip context (both doors), trip snapshot, Compass trip context, closeout, impact preview (simulate), meeting point (`POST /meeting-point`), offline bundle, route-plan stay, route-plan stops by id, plan list, map projection, feasibility, memory candidates, daily brief, Neighbourhoods location check, the trip's Hidden Gems, gem exact-coordinates reveal | **the rule applied**, each driven in seven §90 cases (below) |
 | Compass tools (`check_trip_conflicts`, `get_current_trip`, `get_route_chain`, `get_freedom_windows`, `simulate_plan` via `readPlanItemPrivacy`), Compass Autopilot, Compass Live, Compass trip context (`/ask`), Input search (`searchPlans`, both arms) and zero-state, Safe Return suggest and the trusted-circle alert, replan, the D-65 duplicate guards | **the rule applied** (the privacy read `artifacts/api-server/src/compass/planItemAccess.ts:40#export async function readPlanItemPrivacy(` carries the scope) |
-| plan map (`GET /trips/:id/plan/map`) — public coordinates only, for everyone | adds the scope: `artifacts/api-server/src/routes/trips.ts:1836#planScopeAdmitsCrew(row)` |
+| plan map (`GET /trips/:id/plan/map`) — public coordinates only, for everyone | adds the scope: `artifacts/api-server/src/routes/trips.ts:1843#planScopeAdmitsCrew(row)` |
 | map projection layers | a plan the scope keeps from this viewer is drawn on no layer: `artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:208#if (!planScopeAdmitsViewer(scopeAccess, r)) continue;` |
 | Map meeting-point producer (shared layer) | `artifacts/api-server/src/lib/mapProducers/meetingPointProducer.ts:162#if (!planScopeAdmitsCrew(item)) return { skipped: "private_location" };` |
 | Wall trip_signal strip — read `visibility`, which is `members` for a PRIVATE plan too | `artifacts/api-server/src/services/wall/LiveForYouService.ts:963#if (!planScopeAdmitsCrew(row)) continue;` |
 | Trips' plan-item projection for Discovery (`searchTripPlanItemProjections`) | named searcher filter adds the scope; the projection carries `privacyScope` (an added field — schema version unchanged, its rule bumps only on rename/removal/meaning) |
-| plan-item PATCH by a non-creator | a plan whose scope is not the crew's is handled as a private place: `privacy_scope` / `visibility` join the creator-only fields (`artifacts/api-server/src/server/trips/privateAnchorShares.ts:255#planScopeAdmitsCrew(row)) return { refusal: null, withheld: false };`) |
+| plan-item PATCH by a non-creator | a plan whose scope is not the crew's is handled as a private place: `privacy_scope` / `visibility` join the creator-only fields (`artifacts/api-server/src/domain/trips/policies/privateAnchorAccess.ts:325#return row.location_is_private !== false`; since 2026-12-24 for every change, see the correction of that day) |
 | daily-brief cache digest | reads the scope, so a plan made private changes the digest and the cached brief is rebuilt |
 | `tripStructure`, `TripHealthProjection`, `tripReadiness`, `tripDecisions`, `trips-expansion`, `CompassSenseEngine`, `PresenceVerifier`, `lib/http.ts`, the routePlan id-only read, the reorder read | read no title, place or note of another member's item (ids, times, status, category) — the slot already carries these |
 | writers (`plan.ts`, `compass.ts`, `events.ts`, `airport.ts`, `hiddenGems.ts`, `telegraphChat.ts`, `tripReservations.ts`, `HiddenGemService`, `tripAnchorShares` owner gate) | write or dedupe; none names a scope, so the kernel's and 2770's default `crew` applies |
@@ -10463,7 +10470,7 @@ Enumerated by grep over `src/` for `trip_plan_items` (non-test, non-migration): 
 
 ### §90.7 Tests and mutations
 
-- `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:247#(privacy_scope)` — the 21 HTTP
+- `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:249#(privacy_scope)` — the 21 HTTP
   paths, each in seven cases with a PUBLIC place on the plan so only the scope can withhold it: the creator sees it
   (control); a crew member, the organizer and a grantee do not; `selected_participants` — creator yes, Ben no; an
   unread scope (absent, null) withholds; a `crew` plan reaches the crew member (control). 147 cases, plus plan-map.
@@ -10471,7 +10478,7 @@ Enumerated by grep over `src/` for `trip_plan_items` (non-test, non-migration): 
 - `artifacts/api-server/src/test/tripPrivateAnchorAccess.test.ts:164#A7 (census-trips §90, TR116)` — the pure truth
   table (eleven scope values × anchor flag × creator / crew / grantee) and A8: the Input and Safe Return seams ARE the
   rule.
-- `artifacts/api-server/src/test/tripPlanPrivacyScope.test.ts:319#a create naming selected_participants is a 422` — both
+- `artifacts/api-server/src/test/tripPlanPrivacyScope.test.ts:463#a create naming selected_participants is a 422` — both
   doors refuse, nothing written; `private` still accepted; the refusal precedes the kernel branch.
 - `artifacts/api-server/src/test/tripPrivateAnchorLifecycle.test.ts:486#E-§90.1` — the organizer cannot widen,
   rename or move another member's private plan (legacy and kernel paths); a time change answers the slot.
@@ -10511,9 +10518,9 @@ On 2026-10-12 the owner ruled on this PR (#691), verbatim:
 > * Restore the permissions removed by the appealed decision. Never restart location sharing automatically; ended trips
 >   restore retained-record access only.
 
-Now `artifacts/api-server/src/services/appeals/resolveAppeal.ts:410#return restoreTripMembershipOnAppeal(sc, appeal);`
+Now `artifacts/api-server/src/services/appeals/resolveAppeal.ts:412#return restoreTripMembershipOnAppeal(sc, appeal);`
 hands an absent member to
-`artifacts/api-server/src/services/appeals/resolveAppeal.ts:577#async function restoreTripMembershipOnAppeal(`, which:
+`artifacts/api-server/src/services/appeals/resolveAppeal.ts:579#async function restoreTripMembershipOnAppeal(`, which:
 checks that the approving moderator is an admin (fail closed); recovers the role at removal from the kernel's
 append-only ledger and reads the trip's status (`planAppealRestoration`: a live trip gets back its membership, an ended
 trip gets back its retained record only, live sharing is never restored); then sends ONE
@@ -10535,7 +10542,7 @@ and
 
 **Crew full (ruling bullet 3).** The kernel's insert meets 0115's cap and answers `TRIP_PARTICIPANT_CAPACITY_REACHED`
 inside its transaction: no row, no event, no receipt, nobody displaced. That is no longer a noop that calls the cap
-undecided. `artifacts/api-server/src/services/appeals/resolveAppeal.ts:632#if (r.reason === "TRIP_PARTICIPANT_CAPACITY_REACHED") {`
+undecided. `artifacts/api-server/src/services/appeals/resolveAppeal.ts:634#if (r.reason === "TRIP_PARTICIPANT_CAPACITY_REACHED") {`
 returns `crewFullPending`: the appeal is **upheld** (`approved`), the reversal is `restore_pending_crew_full` with
 `restored:false`, and `pending` carries the code `crew_full`, an operator message ("The trip's crew is full … An upheld
 appeal does not override the crew cap and no one was removed to make room"), an appellant sentence used in the approval
@@ -10543,7 +10550,7 @@ notice instead of "restore this by hand", and the retry path. The pending queue 
 until the member row exists. Proof:
 `artifacts/api-server/src/test/appealTripMembershipRestore.test.ts:511#it("crew full: the appeal is upheld with the restore PENDING (crew_full, retryable), nothing written, nobody displaced"`.
 
-**Operator retry path.** `artifacts/api-server/src/routes/appeals.ts:573#router.post("/appeals/:id/restoration/retry"`
+**Operator retry path.** `artifacts/api-server/src/routes/appeals.ts:575#router.post("/appeals/:id/restoration/retry"`
 is admin-only and accepts only an upheld `trip_membership` appeal; an appeal still `under_review` is told to approve it
 (PATCH), which runs the restore. It re-runs resolveAppeal's whole path with the retrying admin as the kernel actor: the
 admin check, the ledger, the plan, the flag, and the same appeal key. A refused command leaves no receipt, so the key
@@ -10561,7 +10568,7 @@ What happens on each other refusal:
   off, there is no command, the ledger can't be read, the actor is not an admin, or the kernel is unavailable (ruling
   bullet 1: "affected appeals remain pending until those prerequisites are ready"). If 3979 is unapplied, the
   installed kernel refuses the type
-  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:639#r.reason === "TRIP_COMMAND_UNKNOWN_TYPE"`)
+  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:641#r.reason === "TRIP_COMMAND_UNKNOWN_TYPE"`)
   before it touches any row, so nothing is written and the moderator is told that 3979 is missing.
 - **The appeal resolves with `restored:false` (deferred) and goes to the operator queue** when no retry can help: no
   removal is on the ledger, the role was never recorded, a later removal exists, or the trip status is unknown.
@@ -10574,9 +10581,9 @@ and the route's re-drive case at
 `artifacts/api-server/src/test/appealTripMembershipRestore.test.ts:670#it("command ABSENT: 422, the appeal stays under_review, nothing written; once 3979 is applied the same PATCH restores"`.
 The suite has 36 tests. On main, 17 of the first 22 fail, and the 2026-10-12 additions failed 6 of 33 before the code
 changed. 25 mutants were killed: 10 on the first pass, then 15 on the crew-cap, retry and permission branches. One of
-them, a re-introduced direct write, also turns `check:trip-kernel-writers` red. The ratchet reads **45 direct,
-40 kernel-gated, 5 non-aggregate, 0 UNGATED**
-(`artifacts/api-server/src/scripts/tripKernelWriterBaseline.ts:265#ungated: 0`). The baseline's header "STILL UNGATED
+them, a re-introduced direct write, also turns `check:trip-kernel-writers` red. The ratchet then read **45 direct,
+40 kernel-gated, 5 non-aggregate, 0 UNGATED**; on 2026-12-28 it reads 39, 34, 5 and 0, because 4326 took five legacy invitation writes into one transaction and the trip case of `resolveAppeal.ts` writes no trip table any more (`artifacts/api-server/src/test/tripKernel.test.ts:832#39 direct, 34 kernel-gated, 5 declared non-aggregate, 0 ungated`)
+(`artifacts/api-server/src/scripts/tripKernelWriterBaseline.ts:266#ungated: 0`). The baseline's header "STILL UNGATED
 (2)", recorded as stale by an earlier TR435 row, now says 0 and gives the reason.
 
 | id | Was | Now | Why |
@@ -10643,10 +10650,10 @@ added:
 | `UPDATE_TRIP` | `home_timezone` joins the strict allow-list (`artifacts/api-server/src/migrations/3768_trips_current_stage_and_home_timezone.sql:127#r_list  constant text`, which appends `'home_timezone'` after `'show_header_publicly'`). A non-null value must be a string present in `pg_timezone_names` (`artifacts/api-server/src/migrations/3768_trips_current_stage_and_home_timezone.sql:134#pg_catalog.pg_timezone_names`), or the command is refused `TRIP_COMMAND_MALFORMED`. `null` clears it. `current_stage_id` is NOT in the allow-list, so a pointer can never disagree with its stage's state through the API. |
 
 The server path is `PATCH /trips/:id`, which accepts `homeTimezone`. The route refuses a non-IANA name before any
-command (`artifacts/api-server/src/routes/trips.ts:855#homeTimezone:            z.string().refine(isIanaTimeZoneName`).
-It sends the name inside UPDATE_TRIP's patch (`artifacts/api-server/src/routes/trips.ts:971#patch: b.homeTimezone !== undefined`).
+command (`artifacts/api-server/src/routes/trips.ts:873#homeTimezone:            z.string().refine(isIanaTimeZoneName`).
+It sends the name inside UPDATE_TRIP's patch (`artifacts/api-server/src/routes/trips.ts:988#patch: b.homeTimezone !== undefined`).
 With `trip_kernel_enabled` off there is no legacy twin, so the whole request is refused 409 before anything is written
-(`artifacts/api-server/src/routes/trips.ts:954#if (b.homeTimezone !== undefined && !kernelPatch) {`).
+(`artifacts/api-server/src/routes/trips.ts:972#if (b.homeTimezone !== undefined && !kernelPatch) {`).
 `check:trip-kernel-writers` is unchanged: no direct write was added.
 
 ### §92.4 Readers — absent columns are said, not guessed
@@ -10659,7 +10666,7 @@ an error (`artifacts/api-server/src/domain/trips/services/tripStageAnchors.ts:63
 
 - **Today (§11.1 `stageId`).** The STARTED stage outranks the interval rule, and `stageReading` says which rule
   decided (`artifacts/api-server/src/domain/trips/services/tripStageAnchors.ts:110#export function chooseTodayStage<`,
-  used at `artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:305#chooseTodayStage(stageRows, anchorsRead.anchors, nowMs)`).
+  used at `artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:307#chooseTodayStage(stageRows, anchorsRead.anchors, nowMs)`).
   With no stage started, the reading is byte-identical to the one before 3768. Where 3768 is not applied, the reading
   names that. A failed pointer read refuses Today; it never guesses a stage.
 - **Structure (§5.1's spine).** `GET /trips/:id/structure` serves `stageAnchors`
@@ -10750,7 +10757,7 @@ elements, and says so only in `remark` (`runtime error: Query timed out …`). T
   returns what is stored (no POIs, or the refresh's catch).
 
 **One rule.** Since #679 merged, GET /discovery's `overpassAnswerFailed` delegates to the same helper
-(`artifacts/api-server/src/routes/discovery.ts:4622#function overpassAnswerFailed(data: unknown): boolean {`), so all
+(`artifacts/api-server/src/routes/discovery.ts:4621#function overpassAnswerFailed(data: unknown): boolean {`), so all
 four Overpass clients read a body one way. Its behaviour is unchanged: `discoveryOverpassFailedSource` passes as before.
 
 **Stated limit.** GET /cities/neighborhoods and POST /trips/:tripId/neighborhood-match still answer `{ areas: [], reason: 'no_data' }` alike for "Overpass
@@ -10802,7 +10809,7 @@ closed. Crew visibility is listed below for the owner.
   (`artifacts/api-server/src/routes/tripStructure.ts:208#homeTimezoneWithheld: "owner_only"`). The marker is the same
   whether or not a zone is set, so it reveals nothing.
 - **Today** names no viewer
-  (`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:300#const anchorsRead = await readTripStageAnchors(sc, tripId, null);`).
+  (`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:302#const anchorsRead = await readTripStageAnchors(sc, tripId, null);`).
   It needs only the pointer.
 - **3769, the event ledger.** A BEFORE INSERT trigger on `trip_events` strips `home_timezone` from the event's top
   level, `result`, `payload` and `payload.patch`
@@ -10854,7 +10861,7 @@ A column REVOKE cannot narrow the table-level grant (3520's finding). The form t
 from anon and authenticated and GRANT SELECT on every column except `home_timezone` (3362, 3363 and 3520 did this).
 That form makes PostgREST's `select=*` fail with "permission denied", and the mobile app read trips that way in
 `getTrip` (used by the trip, edit, circle and members screens) until §97, which now names the columns
-(`travel-buddy-standalone/src/services/trips.ts:217#supabase.from('trips').select(TRIP_ROW_COLUMNS)`). Every installed binary would lose those screens. So the database step needs, in order:
+(`travel-buddy-standalone/src/services/trips.ts:227#supabase.from('trips').select(TRIP_ROW_COLUMNS)`). Every installed binary would lose those screens. So the database step needs, in order:
 
 1. the app reads an explicit column list (or the API);
 2. that release reaches the installed base;
@@ -11009,7 +11016,7 @@ plan or take over `creator_id`.
 - `trip_plan_item_audience` (plan item, selected member, `added_by`, `added_at`), RLS on, no policy, every privilege
   revoked from `anon`, `authenticated` and PUBLIC (rule 4):
   `artifacts/api-server/src/migrations/3727_trip_plan_item_audience.sql:89#CREATE TABLE public.trip_plan_item_audience (`.
-- One writer, service_role only, replacing a selection atomically with the item row locked: author only, item live and
+- One writer (since 2026-12-28 also 4474's function, which calls it and then gives the rows the time of the request), service_role only, replacing a selection atomically with the item row locked: author only, item live and
   already `selected_participants`, every member accepted crew and not the author, at most 50
   (`artifacts/api-server/src/migrations/3727_trip_plan_item_audience.sql:111#CREATE OR REPLACE FUNCTION public.trip_plan_item_audience_replace(`).
   `trip_plan_participants` (self-service attendance) is not read as a selection anywhere.
@@ -11023,8 +11030,8 @@ plan or take over `creator_id`.
   — a selection admits only to a live `selected_participants` plan; `private` and unknown scopes stay the author's.
   The one loader reads the selection beside the grants
   (`artifacts/api-server/src/server/trips/privateAnchorShares.ts:96#readSelectedPlanItemIds(sc, tripId, viewerId)]`),
-  valid only while the viewer is accepted crew
-  (`artifacts/api-server/src/server/trips/privateAnchorShares.ts:102#return accepted.has(viewerId) ? { ...anchor, selected: selectedRaw } : anchor;`);
+  valid only while the viewer is accepted crew and no block stands between them and the plan's author, either way
+  (`artifacts/api-server/src/server/trips/privateAnchorShares.ts:102#if (!accepted.has(viewerId)) return anchor; const selected = await selectionsAcrossNoBlock(`);
   a failed read admits through no selection and is named (`selectionUnread`), without touching the grants. Being
   selected for a PLAN is not a grant of its private PLACE (OD-TRIP-3): that stays the anchor rule's.
 - **Behind a switch, OFF:** `trip_plan_selected_participants_enabled`, seeded FALSE by 3727 and OFF in the beta
@@ -11032,8 +11039,8 @@ plan or take over `creator_id`.
   carrying the scope is its creator's alone; an unreadable switch is a 503 at a door and "no selection" for a reader.
   Turning it on is the owner's.
 - The write doors store the scope with the selection: create
-  (`artifacts/api-server/src/routes/trips.ts:1858#const scopeGate = await selectedScopeGate(`) and patch
-  (`artifacts/api-server/src/routes/trips.ts:2005#const scopeDecision = await decidePlanPatchScope(`). The 422
+  (`artifacts/api-server/src/routes/trips.ts:1865#const scopeGate = await selectedScopeGate(`) and patch
+  (`artifacts/api-server/src/routes/trips.ts:2012#const scopeDecision = await decidePlanPatchScope(`). The 422
   `TRIP_PRIVACY_SCOPE_NOT_ENFORCED` now applies only while the store is absent (3727 unapplied)
   (`artifacts/api-server/src/domain/trips/policies/tripPlanPrivacy.ts:124#if (scope === "selected_participants" && selectionStore === "available") return null;`).
   A failed selection write after the plan is written is a 503 `TRIP_PLAN_AUDIENCE_NOT_SAVED`, and the plan is its
@@ -11076,7 +11083,7 @@ own sub-records inherit too:
 - the §3.2 phase (Today, Pulse, health): a hidden plan is not the viewer's ACTIVE_PLAN
   (`artifacts/api-server/src/domain/trips/projections/TripHealthProjection.ts:186#const planItems: PhasePlanItem[] =`);
 - the trip snapshot route: the plan leaves `plans`, as does one whose row could not be read and is not the viewer's
-  (`artifacts/api-server/src/server/trips/commandRoute.ts:368#const visible = !!item && canSeePlanItemLocation(access, item);`);
+  (`artifacts/api-server/src/server/trips/commandRoute.ts:369#const visible = !!item && canSeePlanItemLocation(access, item);`);
 - the map projection's plan layer admits the selected (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:208#if (!planScopeAdmitsViewer(scopeAccess, r)) continue;`).
 
 **Fix round (verifier F1–F3, 2026-10-12).** Readers that never went through the one rule and derived a hidden plan's
@@ -11107,7 +11114,7 @@ cannot leak.
    because it only ever narrows: hidden plans are now dropped, not slotted, regardless of the switch (§96.4), and a
    non-author can only narrow (§96.3).
 5. **Kernel atomicity.** The scope goes through the kernel (or its flag-off twin); the selection is written after by
-   3727's function. A `SET_PLAN_AUDIENCE` kernel command would put both in one transaction and one event.
+   3727's function. Since 2026-12-28 a plan command through the kernel, and an edit with the kernel off that carries an `Idempotency-Key`, write it through `trip_plan_item_audience_decided` (4474), which calls 3727's function and leaves a newer choice alone; other requests, a first request that left no record, and a database without 4474 still use 3727's function directly. It is still written after the plan. A `SET_PLAN_AUDIENCE` kernel command would put both in one transaction and one event.
 6. §90.5 items 4–7 stand (friends_nearby beyond the crew, the route-stop PostgREST door, the app has no picker, a
    database without 2770). **The route-stop door is the one remaining slot of a hidden plan:** a route stop copied
    from a hidden plan is still served on the API path as a WITHHELD stop (no title or place, its own order and
@@ -11126,11 +11133,11 @@ cannot leak.
   32 cases: the order over all 36 pairs, unknown scopes, who may move a scope, who a selection admits, slot inheritance
   (P); the loader (L); the write doors and the switch (W); the organizer (O); GET /plan per viewer (R). **Red on `main`:** the W/O/R
   half re-run against `2c3323167` fails 14 of 18 (the 4 that pass are controls or already held).
-- `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:294#§96 path ${p.name} (explicit selection)` — the
+- `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:296#§96 path ${p.name} (explicit selection)` — the
   21 HTTP paths, three cases each: the selected person receives the plan, unselected crew and the organizer do not,
   and nothing of it — not its id — reaches Cleo; plus the map projection's plan layer. 357 cases in the file, all green.
 - `artifacts/api-server/src/test/tripStructureRoute.test.ts:221#census-trips §96 (OD-1012-PRIV-5): a plan its scope keeps`.
-- `artifacts/api-server/src/test/db/tripPlanItemAudienceRls.db.test.ts:108#A2 THE POINT` — 3727 on a real database
+- `artifacts/api-server/src/test/db/tripPlanItemAudienceRls.db.test.ts:106#A2 THE POINT` — 3727 on a real database
   (CI's local-db job is its first execution; there is no Postgres here). PGlite rehearsal on a full-chain replica:
   49/49, including two red-before checks (the organizer widened through PostgREST; no selection admitted anyone), the
   postconditions re-run alone, a refused re-apply, the rollback and a re-apply after it.
@@ -11164,7 +11171,7 @@ exactly the columns that file's `mapTrip()` reads, so nothing a screen uses is d
 
 | File | Reads | Before | After |
 | --- | --- | --- | --- |
-| `travel-buddy-standalone/src/services/trips.ts` (the mobile app) | `getTrip` (trip, edit, circle and members screens) | `*` | 32 columns (`travel-buddy-standalone/src/services/trips.ts:101#const TRIP_ROW_COLUMNS = 'id, owner_id, title,`), used at `travel-buddy-standalone/src/services/trips.ts:217#supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle()` |
+| `travel-buddy-standalone/src/services/trips.ts` (the mobile app) | `getTrip` (trip, edit, circle and members screens) | `*` | 32 columns (`travel-buddy-standalone/src/services/trips.ts:105#const TRIP_ROW_COLUMNS = 'id, owner_id, title,`), used at `travel-buddy-standalone/src/services/trips.ts:227#supabase.from('trips').select(TRIP_ROW_COLUMNS).eq('id', id).maybeSingle()` |
 | `src/services/trips.ts` (the root workspace client) | `listMyTrips`, `getTrip`, `createTrip` (insert, then returning), `updateTrip` (update, then returning) | `*` ×4 | 14 columns (`src/services/trips.ts:99#const TRIP_ROW_COLUMNS = 'id, owner_id, title,`) |
 | `src/services/trips.js` (the committed compiled twin of the file above) | the same four | `*` ×4 | the same 14 (`src/services/trips.js:141#var TRIP_ROW_COLUMNS = 'id, owner_id, title,`) |
 
@@ -11219,7 +11226,7 @@ fail with an unknown column.
 The current local Trips risk-register read correction was read to reconcile
 its displaced citation. The §75.4 proposal-contract statement still identifies
 the same contract map
-(`artifacts/api-server/src/routes/tripDecisions.ts:246#const contracts = new Map(`).
+(`artifacts/api-server/src/routes/tripDecisions.ts:252#const contracts = new Map(`).
 This is not a regrade, a new census head or independent acceptance of the
 implementation; its separate review remains the acceptance path.
 
@@ -11235,13 +11242,13 @@ authorization and activation requirements remain unchanged; no hosted action.
 ## §99 — 2026-10-16: bounded typed disruption-plan consumer. NO ROW MOVES
 
 Compass's TripWorld disruption input now consumes the Trips-owned typed producer
-(`artifacts/api-server/src/compass/CompassTripContext.ts:429#const planned = await buildTripCompassDisruptionPlanProjection`)
+(`artifacts/api-server/src/compass/CompassTripContext.ts:408#const planned = await buildTripCompassDisruptionPlanProjection`)
 through the existing envelope rule
-(`artifacts/api-server/src/compass/CompassTripContext.ts:430#if (!planned.ok || !acceptTripProjection`).
+(`artifacts/api-server/src/compass/CompassTripContext.ts:409#if (!planned.ok || !acceptTripProjection`).
 The producer reads `trips.version` before rows and keeps an unread version null/unattributable
 (`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:28#const version = await readTripVersion`).
 It applies the same shared privacy policy before exporting title/place pairs
-(`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:37#const visibleRows = withholdPrivatePlanItems`).
+(`artifacts/api-server/src/domain/trips/projections/TripCompassDisruptionPlanProjection.ts:37#const visibleRows = withholdDecidedPlanItems`).
 Five raw rows, no ordering/refill/deduplication, and the original query-error partial versus
 thrown-total-fail-soft distinction remain. Unlike TODAY, safe public/creator-owned candidates
 remain available when sharing/selection is unread; this introduces no new privacy policy.
@@ -11250,7 +11257,7 @@ The disruption-only AST inventory was **23 literal raw select callsites in 13 Co
 14 `trips`, five `trip_members`, four `trip_plan_items`; file-by-file accounting is in
 `census-compass.md` §61. The prior 24-call total drops by one, but the same 13 files remain:
 `CompassTripContext` then still had its separate raw accepted-crew read; its current typed replacement is
-(`artifacts/api-server/src/compass/CompassTripContext.ts:471#const handles = await buildTripCompassCrewHandlesProjection`).
+(`artifacts/api-server/src/compass/CompassTripContext.ts:450#const handles = await buildTripCompassCrewHandlesProjection`).
 The plan I/O moved to the producer and a version read was added: **not query reduction**.
 The envelope is request-local provenance, **not an atomic snapshot** or a whole-Compass
 convergence guarantee. Historical Trips measurements are preserved; no Trips grade,
@@ -11262,7 +11269,7 @@ separate; no schema, flag, hosted database or provider action occurred in this d
 
 The actual Compass main-model context now uses the handle-only Trips projection
 (`artifacts/api-server/src/domain/trips/projections/TripCompassCrewHandlesProjection.ts:18#export async function buildTripCompassCrewHandlesProjection`)
-at `artifacts/api-server/src/compass/CompassTripContext.ts:471#const handles = await buildTripCompassCrewHandlesProjection`.
+at `artifacts/api-server/src/compass/CompassTripContext.ts:450#const handles = await buildTripCompassCrewHandlesProjection`.
 Eight raw accepted-member rows remain the cap before missing handles are filtered;
 duplicates, transport order, whitespace and existing prefixes retain their prior behavior.
 This is not the full group roster or the presence engine. No owner is synthesized and
@@ -11343,14 +11350,14 @@ Measured on branch `claude/census-regrade-20261017` (stacked on PR #762) on 2026
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| TR153 `TripProposal` contract | W | **C** | **Code fix: the one proposal writer that runs with the kernel flag off now writes the contract.** §75.4 built the contract and its two server writers (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:551#payload_json: proposalContractPayload(`, `artifacts/api-server/src/compass/CompassTools.ts:1561#payload_json: proposalContractPayload(`), but both run only under `trip_kernel_enabled`. `POST /trips/:tripId/commands` issues CREATE_PROPOSAL whatever the flag says (`artifacts/api-server/src/server/trips/commandRoute.ts:80#"CREATE_PROPOSAL", "VOTE_ON_PROPOSAL"`) and passed a caller's `payload_json` through verbatim, so `affectedObjects` could be stored as a string or under a sixth spelling. The door now validates the three payload fields and re-writes them under their one key through the same writer (`artifacts/api-server/src/server/trips/commandRoute.ts:179#const proposalDoor = type === "CREATE_PROPOSAL" ? proposalCommandPayload(body.payload) : null;`, `artifacts/api-server/src/domain/trips/contracts/TripProposalContract.ts:250#export function proposalCommandPayload(raw: unknown): ProposalCommandPayload {`, `artifacts/api-server/src/domain/trips/contracts/TripProposalContract.ts:275#return { ok: true, payload: { ...raw, payload_json: proposalContractPayload(change, fields) } };`); a malformed field is refused 400 before the kernel. All eight fields: `type`, `status` and `expiresAt` are 2763 columns, `decisionRule` and `proposedBy` are 2774 columns written by 2775 (`proposedBy` is always the actor), and the other three are documented payload keys. All four migrations are applied to production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:319#2763_trip_presence_proposals_snapshots_outcomes`, `:363#2774_trip_proposal_governance`, `:367#2775_trip_kernel_proposal_governance_and_apply`). The one reader serves all eight (`artifacts/api-server/src/routes/tripDecisions.ts:246#const contracts = new Map(`, `artifacts/api-server/src/routes/tripDecisions.ts:331#rationale: c.rationale,`, `artifacts/api-server/src/routes/tripDecisions.ts:332#impactSummary: c.impactSummary,`). **The client half is fixed too:** the app's board type now carries the three fields (`travel-buddy-standalone/src/features/trips/planning/tripDecisions.ts:77#affectedObjects?: string[]; rationale?: string`), and the ballot shows why and what it changes (`travel-buddy-standalone/src/features/trips/planning/TripBallotsCard.tsx:113#ballot-why-`, `:114#ballot-impact-`). Its title also read `payload.rationale`, which the server lifts out of `payload`, so that branch never fired (`travel-buddy-standalone/src/features/trips/planning/tripBallots.ts:101#const v = k === 'rationale' ? (p.rationale ?? payload[k]) : payload[k];`). Tests: `artifacts/api-server/src/test/tripCommandsEndpoint.test.ts:250#describe("CREATE_PROPOSAL: §9.3's contract fields, canonical at the door (TR153)"`, `travel-buddy-standalone/src/features/trips/planning/__tests__/tripBallots.test.ts:80#a proposal with no title or summary is described by the rationale the server serves beside the payload`, `travel-buddy-standalone/src/features/trips/planning/__tests__/TripBallotsCard.component.test.tsx:84#rationale and impact summary`. |
-| TR139 goals personal or shared, weighted, without forcing shared priorities | W | **C** | **Code fix: a personal goal is its owner's alone on every reader, not only under RLS.** 2783 gives `scope`, `owner_user_id` and `weight` (`artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:41#ADD COLUMN scope`, `artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:43#ADD COLUMN weight`), owner-only RLS (`artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:53#USING (authz.is_trip_crew(trip_id) AND (scope = 'shared' OR owner_user_id = auth.uid()));`) and owner-only edits in the kernel (`artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:91#'reason', 'TRIP_AUTH_NOT_CREATOR'`). 2783 is applied to production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:399#2783_trip_goal_scope_and_member_permissions_version`). RLS does not reach the server, and every `trip_goals` reader uses the service client. The decision surface served every member's personal goals to the whole crew and argued their recommendations from them, and the pulse and opportunity projections weighed them for every viewer. All three now apply the policy, from one module (`artifacts/api-server/src/domain/trips/policies/tripGoalVisibility.ts:34#export function goalVisibleTo(row: GoalVisibilityRow, viewerId: string | null): boolean {`, `artifacts/api-server/src/domain/trips/policies/tripGoalVisibility.ts:36#if (row.scope !== "personal") return false;`): `artifacts/api-server/src/routes/tripDecisions.ts:134#const goalRows = goalsVisibleTo(`, `artifacts/api-server/src/domain/trips/projections/TripPulseProjection.ts:198#goalsVisibleTo(goalsR.rows, viewerId)`, `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:329#goalsVisibleTo((goalRows ?? []) as any[], viewerId)`. Scope and weight are served (`artifacts/api-server/src/routes/tripDecisions.ts:292#scope: g.scope, weight: g.weight ?? null,`). An unread or unknown scope is withheld. Tests: `artifacts/api-server/src/test/tripDecisionsRoute.test.ts:640#each member is served the shared goals and their OWN personal goals`, `artifacts/api-server/src/test/tripDecisionsRoute.test.ts:651#a recommendation is not argued from another member's personal goal`, `artifacts/api-server/src/test/tripPulseProjection.test.ts:247#2783 — the pulse reads the viewer's goals`, `artifacts/api-server/src/test/tripOpportunityProjection.test.ts:386#2783 — opportunities read the viewer's goals`. The kernel half runs on a real schema in CI's local-db tier (`artifacts/api-server/src/test/db/tripLedgerGoalsReservations.db.test.ts:61#const personal = ok(alice, { type: "ADD_GOAL"`, `artifacts/api-server/src/test/db/tripLedgerGoalsReservations.db.test.ts:66#the owner of the TRIP read alice's personal goal`). That tier was not run here: there is no PostgreSQL in this environment. |
-| TR84 `trip_goals` | W | **C** | §5.1's key columns (`artifacts/api-server/src/migrations/2762_trip_goals_decisions_risks.sql:45#CREATE TABLE public.trip_goals (`). The writer is 2766, issued with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:74#"ADD_GOAL", "UPDATE_GOAL", "REMOVE_GOAL",`). Both are applied to production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:315#2762_trip_goals_decisions_risks`, `:331#2766_trip_kernel_goal_decision_risk_families`). The reader is unflagged (`artifacts/api-server/src/routes/tripDecisions.ts:102#router.get("/trips/:tripId/decisions"`), and since TR139's fix it applies 2783's owner-only rule. The card is mounted for any signed-in member (`travel-buddy-standalone/app/trip/[id].tsx:629#<TripDecisionsCard tripId={trip.id} />`). The stated blocker, *"2762 … portava-ci only"* (§68.2), is false. Tests: `artifacts/api-server/src/test/tripCommandsEndpoint.test.ts:236#reaches trip_kernel_execute while trip_kernel_enabled is FALSE`, `artifacts/api-server/src/test/tripDecisionsRoute.test.ts:607#goals, decision tasks and risks are read and served`, plus TR139's tests and the local-db ADD_GOAL test. |
-| TR78 `trip_stages` | W | **C** | The one stated blocker, *"no database has 2764"*, is false. 2760 and 2764 are applied to production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `:323#2764_trip_kernel_stage_family`). ADD_STAGE and START_STAGE were executed against production's kernel in the runbook's rolled-back probes (`docs/TRIPS-PRODUCTION-ACTIVATION.md:77#happy path`, `:85#lifecycle`). The live tier writes and reads two stages on portava-ci (`artifacts/api-server/src/test/tripKernelLive.test.ts:164#type: "ADD_STAGE", idempotencyKey: key("stage-1")`, `artifacts/api-server/src/test/tripKernelLive.test.ts:305#trip_stages: 2, trip_legs: 1, trip_commitments: 1`). The writer is issued with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:70#"ADD_STAGE", "UPDATE_STAGE", "REMOVE_STAGE",`), and the reader takes no flag and selects §5.1's columns (`artifacts/api-server/src/routes/tripStructure.ts:110#.select("id, stage_type, place_id, city_id, timezone, starts_at, ends_at, state, sequence")`). Both are registered unconditionally (`artifacts/api-server/src/routes/index.ts:181#router.use(tripStructureRouter);`, `:184#router.use(tripCommandsRouter);`), and the screen is mounted for any signed-in member (`travel-buddy-standalone/app/trip/[id].tsx:636#<TripStageSpineCard tripId={trip.id} />`). Pins, both flags FALSE: `artifacts/api-server/src/test/tripStructureRoute.test.ts:487#trip_stages is read and served, with its legs and commitments joined`, `artifacts/api-server/src/test/tripCommandsEndpoint.test.ts:236#reaches trip_kernel_execute while trip_kernel_enabled is FALSE`. |
+| TR153 `TripProposal` contract | W | **C** | **Code fix: the one proposal writer that runs with the kernel flag off now writes the contract.** §75.4 built the contract and its two server writers (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:564#payload_json: proposalContractPayload(`, `artifacts/api-server/src/compass/CompassTools.ts:1564#payload_json: proposalContractPayload(`), but both run only under `trip_kernel_enabled`. `POST /trips/:tripId/commands` issues CREATE_PROPOSAL whatever the flag says (`artifacts/api-server/src/server/trips/commandRoute.ts:80#"CREATE_PROPOSAL", "VOTE_ON_PROPOSAL"`) and passed a caller's `payload_json` through verbatim, so `affectedObjects` could be stored as a string or under a sixth spelling. The door now validates the three payload fields and re-writes them under their one key through the same writer (`artifacts/api-server/src/server/trips/commandRoute.ts:180#const proposalDoor = type === "CREATE_PROPOSAL" ? proposalCommandPayload(body.payload) : null;`, `artifacts/api-server/src/domain/trips/contracts/TripProposalContract.ts:250#export function proposalCommandPayload(raw: unknown): ProposalCommandPayload {`, `artifacts/api-server/src/domain/trips/contracts/TripProposalContract.ts:275#return { ok: true, payload: { ...raw, payload_json: proposalContractPayload(change, fields) } };`); a malformed field is refused 400 before the kernel. All eight fields: `type`, `status` and `expiresAt` are 2763 columns, `decisionRule` and `proposedBy` are 2774 columns written by 2775 (`proposedBy` is always the actor), and the other three are documented payload keys. All four migrations are applied to production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:319#2763_trip_presence_proposals_snapshots_outcomes`, `:363#2774_trip_proposal_governance`, `:367#2775_trip_kernel_proposal_governance_and_apply`). The one reader serves all eight (`artifacts/api-server/src/routes/tripDecisions.ts:252#const contracts = new Map(`, `artifacts/api-server/src/routes/tripDecisions.ts:336#rationale: c.rationale,`, `artifacts/api-server/src/routes/tripDecisions.ts:337#impactSummary: c.impactSummary,`). **The client half is fixed too:** the app's board type now carries the three fields (`travel-buddy-standalone/src/features/trips/planning/tripDecisions.ts:78#affectedObjects?: string[]; rationale?: string`), and the ballot shows why and what it changes (`travel-buddy-standalone/src/features/trips/planning/TripBallotsCard.tsx:102#ballot-why-`, `:103#ballot-impact-`). Its title also read `payload.rationale`, which the server lifts out of `payload`, so that branch never fired (`travel-buddy-standalone/src/features/trips/planning/tripBallots.ts:101#const v = k === 'rationale' ? (p.rationale ?? payload[k]) : payload[k];`). Tests: `artifacts/api-server/src/test/tripCommandsEndpoint.test.ts:250#describe("CREATE_PROPOSAL: §9.3's contract fields, canonical at the door (TR153)"`, `travel-buddy-standalone/src/features/trips/planning/__tests__/tripBallots.test.ts:80#a proposal with no title or summary is described by the rationale the server serves beside the payload`, `travel-buddy-standalone/src/features/trips/planning/__tests__/TripBallotsCard.component.test.tsx:84#rationale and impact summary`. |
+| TR139 goals personal or shared, weighted, without forcing shared priorities | W | **C** | **Code fix: a personal goal is its owner's alone on every reader, not only under RLS.** 2783 gives `scope`, `owner_user_id` and `weight` (`artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:41#ADD COLUMN scope`, `artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:43#ADD COLUMN weight`), owner-only RLS (`artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:53#USING (authz.is_trip_crew(trip_id) AND (scope = 'shared' OR owner_user_id = auth.uid()));`) and owner-only edits in the kernel (`artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:91#'reason', 'TRIP_AUTH_NOT_CREATOR'`). 2783 is applied to production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:399#2783_trip_goal_scope_and_member_permissions_version`). RLS does not reach the server, and every `trip_goals` reader uses the service client. The decision surface served every member's personal goals to the whole crew and argued their recommendations from them, and the pulse and opportunity projections weighed them for every viewer. All three now apply the policy, from one module (`artifacts/api-server/src/domain/trips/policies/tripGoalVisibility.ts:34#export function goalVisibleTo(row: GoalVisibilityRow, viewerId: string | null): boolean {`, `artifacts/api-server/src/domain/trips/policies/tripGoalVisibility.ts:36#if (row.scope !== "personal") return false;`): `artifacts/api-server/src/routes/tripDecisions.ts:134#const goalRows = goalsVisibleTo(`, `artifacts/api-server/src/domain/trips/projections/TripPulseProjection.ts:198#goalsVisibleTo(goalsR.rows, viewerId)`, `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:329#goalsVisibleTo((goalRows ?? []) as any[], viewerId)`. Scope and weight are served (`artifacts/api-server/src/routes/tripDecisions.ts:297#scope: g.scope, weight: g.weight ?? null,`). An unread or unknown scope is withheld. Tests: `artifacts/api-server/src/test/tripDecisionsRoute.test.ts:640#each member is served the shared goals and their OWN personal goals`, `artifacts/api-server/src/test/tripDecisionsRoute.test.ts:651#a recommendation is not argued from another member's personal goal`, `artifacts/api-server/src/test/tripPulseProjection.test.ts:250#2783 — the pulse reads the viewer's goals`, `artifacts/api-server/src/test/tripOpportunityProjection.test.ts:484#2783 — opportunities read the viewer's goals`. The kernel half runs on a real schema in CI's local-db tier (`artifacts/api-server/src/test/db/tripLedgerGoalsReservations.db.test.ts:61#const personal = ok(alice, { type: "ADD_GOAL"`, `artifacts/api-server/src/test/db/tripLedgerGoalsReservations.db.test.ts:66#the owner of the TRIP read alice's personal goal`). That tier was not run here: there is no PostgreSQL in this environment. |
+| TR84 `trip_goals` | W | **C** | §5.1's key columns (`artifacts/api-server/src/migrations/2762_trip_goals_decisions_risks.sql:45#CREATE TABLE public.trip_goals (`). The writer is 2766, issued with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:74#"ADD_GOAL", "UPDATE_GOAL", "REMOVE_GOAL",`). Both are applied to production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:315#2762_trip_goals_decisions_risks`, `:331#2766_trip_kernel_goal_decision_risk_families`). The reader is unflagged (`artifacts/api-server/src/routes/tripDecisions.ts:102#router.get("/trips/:tripId/decisions"`), and since TR139's fix it applies 2783's owner-only rule. The card is mounted for any signed-in member (`travel-buddy-standalone/app/trip/[id].tsx:718#<TripDecisionsCard tripId={trip.id} load={cardReads?.decisions} />`). The stated blocker, *"2762 … portava-ci only"* (§68.2), is false. Tests: `artifacts/api-server/src/test/tripCommandsEndpoint.test.ts:236#reaches trip_kernel_execute while trip_kernel_enabled is FALSE`, `artifacts/api-server/src/test/tripDecisionsRoute.test.ts:607#goals, decision tasks and risks are read and served`, plus TR139's tests and the local-db ADD_GOAL test. |
+| TR78 `trip_stages` | W | **C** | The one stated blocker, *"no database has 2764"*, is false. 2760 and 2764 are applied to production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `:323#2764_trip_kernel_stage_family`). ADD_STAGE and START_STAGE were executed against production's kernel in the runbook's rolled-back probes (`docs/TRIPS-PRODUCTION-ACTIVATION.md:77#happy path`, `:85#lifecycle`). The live tier writes and reads two stages on portava-ci (`artifacts/api-server/src/test/tripKernelLive.test.ts:164#type: "ADD_STAGE", idempotencyKey: key("stage-1")`, `artifacts/api-server/src/test/tripKernelLive.test.ts:305#trip_stages: 2, trip_legs: 1, trip_commitments: 1`). The writer is issued with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:70#"ADD_STAGE", "UPDATE_STAGE", "REMOVE_STAGE",`), and the reader takes no flag and selects §5.1's columns (`artifacts/api-server/src/routes/tripStructure.ts:110#.select("id, stage_type, place_id, city_id, timezone, starts_at, ends_at, state, sequence")`). Both are registered unconditionally (`artifacts/api-server/src/routes/index.ts:182#router.use(tripStructureRouter);`, `:185#router.use(tripCommandsRouter);`), and the screen is mounted for any signed-in member (`travel-buddy-standalone/app/trip/[id].tsx:725#<TripStageSpineCard tripId={trip.id} />`). Pins, both flags FALSE: `artifacts/api-server/src/test/tripStructureRoute.test.ts:487#trip_stages is read and served, with its legs and commitments joined`, `artifacts/api-server/src/test/tripCommandsEndpoint.test.ts:236#reaches trip_kernel_execute while trip_kernel_enabled is FALSE`. |
 | TR79 `trip_legs` | W | **C** | As TR78: the table has §5.1's columns (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:60#CREATE TABLE public.trip_legs (`), and 2761 and 2765 are applied to production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`, `:327#2765_trip_kernel_leg_and_commitment_families`). The writer is issued with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:71#"ADD_LEG", "UPDATE_LEG", "REMOVE_LEG",`), the live tier writes one leg (`artifacts/api-server/src/test/tripKernelLive.test.ts:305#trip_legs: 1`), the reader is unflagged (`artifacts/api-server/src/routes/tripStructure.ts:113#.select("id, from_stage_id, to_stage_id, leg_type, starts_at, ends_at, source_ref")`), and the spine card draws each stage's outbound legs. Same pins as TR78. |
 | TR81 `trip_commitments` | W | **C** | As TR78: the table has §5.1's columns (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:92#CREATE TABLE public.trip_commitments (`), with the same production ledger lines as TR79. The writer is issued with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:72#"ADD_COMMITMENT", "UPDATE_COMMITMENT", "REMOVE_COMMITMENT",`), the live tier writes one commitment (`artifacts/api-server/src/test/tripKernelLive.test.ts:305#trip_commitments: 1`), and the unflagged reader serves every §5.1 column (`artifacts/api-server/src/routes/tripStructure.ts:116#.select("id, stage_id, type, starts_at, required_arrival_at, place_id, lateness_tolerance, prep_duration, flexibility, confidence, source_ref")`). The spine card counts them per stage. The feasibility read is flagged, and this row does not rest on it. Same pins as TR78. |
 | TR85 `trip_decision_tasks` | W | W | **Restated.** *"portava-ci only"* (§68.2) is false: 2762 and 2766 are applied to production (as TR84). The writer is issued with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:75#"ADD_DECISION_TASK", "UPDATE_DECISION_TASK", "REMOVE_DECISION_TASK",`), and the reader is unflagged and pinned (`artifacts/api-server/src/test/tripDecisionsRoute.test.ts:607#goals, decision tasks and risks are read and served`). **Still W:** no test executes ADD_DECISION_TASK against a database carrying the real chain. The live tier and the local-db tier never issue it, and the bare-PostgreSQL harness's goal, decision-task and risk probe prints its rows and asserts nothing. That is §29.3's evidence rule. A local-db case for this family closes it, and it needs PostgreSQL, which this environment does not have. |
-| TR86 `trip_risks` | W | W | **Restated**, the same as TR85: applied to production, issued with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:76#"ADD_RISK", "UPDATE_RISK", "REMOVE_RISK",`), and read and propagated unflagged (`artifacts/api-server/src/routes/tripDecisions.ts:362#elementRisks: [...elementRisks.values()],`, pinned by the same test). Still W for the same missing execution of ADD_RISK on a real schema. |
+| TR86 `trip_risks` | W | W | **Restated**, the same as TR85: applied to production, issued with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:76#"ADD_RISK", "UPDATE_RISK", "REMOVE_RISK",`), and read and propagated unflagged (`artifacts/api-server/src/routes/tripDecisions.ts:367#elementRisks: [...elementRisks.values()],`, pinned by the same test). Still W for the same missing execution of ADD_RISK on a real schema. |
 | TR22 `TripRisk` | W | W | **Restated**, as TR86: the object's table, writer and reader are applied and unflagged. Its writer has never been executed by a test against a real schema. |
 | TR138 `TripGoal` contract | W | W | **Restated.** *"No database has 2783"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:399#2783_trip_goal_scope_and_member_permissions_version`), and `scope` is now SERVED (TR139). **Still W:** §8.1's vocabularies are not the table's. `type` is rest/budget/experience/social/logistics/safety/other against §8.1's NIGHTLIFE…CUSTOM, `priority` is low/normal/high against 0..1 (2783's `weight` is the 0..1), and `status` is open/met/abandoned against UNSERVED/PARTIAL/SATISFIED/DROPPED (`artifacts/api-server/src/migrations/2762_trip_goals_decisions_risks.sql:56#trip_goals_priority_known`). This needs a migration. |
 
@@ -11399,7 +11406,7 @@ Measured on branch `claude/census-regrade-20261017` (stacked on PR #762) on 2026
 
 The lead's ruling on wave 2 says what closes a §5.1 table row: *a mounted product surface that issues its command*. Wave 2 recorded that no test executed ADD_DECISION_TASK or ADD_RISK against the real chain. Both gaps are now closed in code:
 
-- **The product surface.** The trip screen mounts a composer for any signed-in viewer — the kernel refuses a non-crew writer — (`travel-buddy-standalone/app/trip/[id].tsx:629#<TripDecisionComposer tripId={trip.id`}). It issues ADD_DECISION_TASK by 2762's task type, with an optional consequence (`travel-buddy-standalone/src/features/trips/planning/tripDecisionEntries.ts:84#export async function addDecisionTask(`). It issues ADD_RISK by likelihood and impact, with an optional trigger note (`travel-buddy-standalone/src/features/trips/planning/tripDecisionEntries.ts:99#export async function addRisk(`). Both go through `POST /trips/:tripId/commands`, which issues these families whatever `trip_kernel_enabled` says (`artifacts/api-server/src/server/trips/commandRoute.ts:75#"ADD_DECISION_TASK", "UPDATE_DECISION_TASK", "REMOVE_DECISION_TASK",`). The vocabularies are 2762's CHECKs (`travel-buddy-standalone/src/features/trips/planning/tripDecisionEntries.ts:31#export const DECISION_TASK_TYPES`). "Added" is shown only on the kernel's word, and a retry re-sends the same key. When an entry is added, the decisions card re-reads (`travel-buddy-standalone/app/trip/[id].tsx:629#<React.Fragment key={`decisions-${decisionsKey}`}>`). Tests: `travel-buddy-standalone/src/features/trips/planning/__tests__/tripDecisionEntries.test.ts:26#it('a decision task is ADD_DECISION_TASK` (node 6/6) and `travel-buddy-standalone/src/features/trips/planning/__tests__/TripDecisionComposer.component.test.tsx:13#it('adds a decision task by its type and consequence` (jest 4/4). Red first: neither file could load before the module and component existed. Mutants, each restored by sha256: the wrong command type (1 fail); `onAdded` called on a refusal (1 fail); a retry minting a new key (1 fail).
+- **The product surface.** The trip screen mounts a composer for any signed-in viewer — the kernel refuses a non-crew writer — (`travel-buddy-standalone/app/trip/[id].tsx:718#<TripDecisionComposer tripId={trip.id`}). It issues ADD_DECISION_TASK by 2762's task type, with an optional consequence (`travel-buddy-standalone/src/features/trips/planning/tripDecisionEntries.ts:84#export async function addDecisionTask(`). It issues ADD_RISK by likelihood and impact, with an optional trigger note (`travel-buddy-standalone/src/features/trips/planning/tripDecisionEntries.ts:99#export async function addRisk(`). Both go through `POST /trips/:tripId/commands`, which issues these families whatever `trip_kernel_enabled` says (`artifacts/api-server/src/server/trips/commandRoute.ts:75#"ADD_DECISION_TASK", "UPDATE_DECISION_TASK", "REMOVE_DECISION_TASK",`). The vocabularies are 2762's CHECKs (`travel-buddy-standalone/src/features/trips/planning/tripDecisionEntries.ts:31#export const DECISION_TASK_TYPES`). "Added" is shown only on the kernel's word, and a retry re-sends the same key. When an entry is added, the decisions card re-reads (`travel-buddy-standalone/app/trip/[id].tsx:718#<React.Fragment key={`decisions-${decisionsKey}`}>`). Tests: `travel-buddy-standalone/src/features/trips/planning/__tests__/tripDecisionEntries.test.ts:26#it('a decision task is ADD_DECISION_TASK` (node 6/6) and `travel-buddy-standalone/src/features/trips/planning/__tests__/TripDecisionComposer.component.test.tsx:13#it('adds a decision task by its type and consequence` (jest 4/4). Red first: neither file could load before the module and component existed. Mutants, each restored by sha256: the wrong command type (1 fail); `onAdded` called on a refusal (1 fail); a retry minting a new key (1 fail).
 - **Real-schema execution.** `artifacts/api-server/src/test/db/tripDecisionTasksAndRisks.db.test.ts:26#describe("2766 decision-task and risk families on the real chain` runs both families through `trip_kernel_execute` on the replayed chain. It covers every column and default, the event at the next aggregate version, TRIP_ASSIGNEE_NOT_CREW, the vocabularies, update and remove, NOT_FOUND, a stranger refused TRIP_AUTH_NOT_CREW, 2762's RLS (crew read, stranger reads nothing, no direct client write changes either table), and the reader's exact select lists. **It has NOT been run.** This machine has no PostgreSQL with PostGIS, and the suite skips without `LOCAL_DB_URL`. It runs in CI's kernel-SQL job (`scripts/local-db/run-tests.sh`, which refuses skipped > 0). Here it was only loaded (it skips cleanly). The kernel branches it asserts were read in 2766 (`artifacts/api-server/src/migrations/2766_trip_kernel_goal_decision_risk_families.sql:169#WHEN 'ADD_DECISION_TASK' THEN`).
 
 | id | was | now | remaining gap |
@@ -11413,7 +11420,7 @@ The lead's ruling on wave 2 says what closes a §5.1 table row: *a mounted produ
 
 - **TR87 `trip_presence` and TR23 `TripPresence` are held on 3741, an unapplied production migration.** The product does populate the table. The crew card issues SET_PRESENCE through the unflagged command endpoint (`travel-buddy-standalone/src/features/trips/crew/tripPresence.ts:137#type: 'SET_PRESENCE',`), and the card is mounted for signed-in members. 2763, 2767, 2768, 2776 and 2777 are in the production ledger. But the client-readable view over the table is owner-privileged in production. 3741 records that every signed-in user can read every trip's presence rows, `private` ones included, through it (`artifacts/api-server/src/migrations/3741_trip_presence_current_security_invoker.sql:19#signed-in user could read every trip_presence row of every trip through`), and 3741 is absent from `production-applied-migrations.json`. Grading the table correct while the product writes rows into that leak would be the overstatement. These rows move when 3741 is applied.
 - **TR88 `trip_proposals` is held on a flag.** The product votes and decides through the unflagged endpoint, but it creates a proposal only through the replan card's kernel-only path (`travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:11#the crew votes on (CREATE_PROPOSAL, kernel only)`). With `trip_kernel_enabled` seeded FALSE, no product surface populates the table.
-- **TR91 `trip_outcomes` is held on the same flag.** The closeout card's door refuses while `trip_kernel_enabled` is off (`artifacts/api-server/src/routes/tripPostTrip.ts:84#if (!(await isTripKernelEnabled(ctx.sc))) {`). TR83 `trip_plan_participants` has no product surface that issues JOIN_PLAN.
+- **TR91 `trip_outcomes` is held on the same flag.** The closeout card's door refuses while `trip_kernel_enabled` is off (`artifacts/api-server/src/routes/tripPostTrip.ts:86#if (!(await isTripKernelEnabled(ctx.sc))) {`). TR83 `trip_plan_participants` has no product surface that issues JOIN_PLAN.
 
 ### Headline
 
@@ -11437,7 +11444,7 @@ Measured on branch `claude/wave4-build-20261017` on 2026-10-17, against the work
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| TR340 §18.1 bundle: cached map tiles where permitted | N | **W** | **Built on the client, where the row's own text puts it** ("a client permission the server does not hold"). When the traveller refreshes the offline copy, the trip's area is packed into the device's native map store through the Map programme's §28 "cache current base-map region" mechanism — the same style, the same `base_map_region` retention class — under the trip's own scope, so a refresh replaces that trip's pack and never another trip's (`travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:94#export async function cacheTripTiles(`; `travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:103#{ scope: tripTileScope(tripId), bounds: a.bounds, minZoom: TRIP_TILE_MIN_ZOOM, maxZoom: TRIP_TILE_MAX_ZOOM }`). The area is the trip's destination plus the bundle's meeting points, padded, and refused past a city's span (`travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:67#if (north - south > MAX_TILE_SPAN_DEG || east - west > MAX_TILE_SPAN_DEG) return { ok: false, reason: 'area_too_large' };`). **Where permitted** is decided on the device and said on the card: the traveller's data-saver refuses the bulk download (`travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:99#if (deps.mediaAllowed !== true) return { state: 'not_permitted', reason: 'data_saver' };`), a device with no pack store refuses it (`travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:107#if (r.reason === 'offline_unavailable') return { state: 'not_permitted', reason: 'offline_unavailable' };`), and so does a trip with no location. Packing happens only on an explicit refresh, never on mount, because a refresh of a pack re-downloads it (`travel-buddy-standalone/src/features/trips/offline/TripOfflineTiles.tsx:56#if (mountedWith.current === undefined) { mountedWith.current = storedAt; return; }`), with the NEW copy's meeting points (`travel-buddy-standalone/src/features/trips/offline/TripOfflineTiles.tsx:64#const o = await cacheTiles(tripId, { destination: point, meetingPoints: stored.signed.bundle.contents.meetingPoints ?? [] }, { mediaAllowed: allowed });`). Mounted in the offline card (`travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:113#<TripOfflineTiles tripId={tripId} stored={stored} destination={destination} {...tiles} />`), which the trip screen now hands the trip's own destination coordinates (`travel-buddy-standalone/app/trip/[id].tsx:589#<TripOfflineCard tripId={trip.id} destination={{ lat: (realTrip as any)?.destinationLat, lng: (realTrip as any)?.destinationLng }} />`). The server's bundle is unchanged and still names tiles as not carried by it. Tests: `travel-buddy-standalone/src/features/trips/offline/__tests__/tripOfflineTiles.test.ts:75#test('permitted: the trip area is packed under the trip scope, the §28 style and class, at street level'`, `travel-buddy-standalone/src/features/trips/offline/__tests__/tripOfflineTiles.test.ts:98#test('NOT permitted: data saver, no area, too wide an area, or a device without packs — and nothing is downloaded'`, `travel-buddy-standalone/src/features/trips/offline/__tests__/TripOfflineCard.component.test.tsx:131#describe('TripOfflineCard — the offline map of the trip area (TR340)'`, `travel-buddy-standalone/src/features/trips/offline/__tests__/TripOfflineCard.component.test.tsx:184#describe('TR340 — the device data-saver setting decides, with no seam'`. **Still W:** (1) the download itself is MapLibre's native pack store, exercised here only through a fake pack manager — no device run shows a trip's tiles drawn offline; (2) the tile provider's own terms are inherited from the Map programme's §28 decision (its base-map pack already caches the same style), not established for offline trip packs by any recorded ruling; (3) on today's deployments the meeting points the area grows from need 2794 and the operational gate (TR338), so the area is the destination alone. |
+| TR340 §18.1 bundle: cached map tiles where permitted | N | **W** | **Built on the client, where the row's own text puts it** ("a client permission the server does not hold"). When the traveller refreshes the offline copy, the trip's area is packed into the device's native map store through the Map programme's §28 "cache current base-map region" mechanism — the same style, the same `base_map_region` retention class — under the trip's own scope, so a refresh replaces that trip's pack and never another trip's (`travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:94#export async function cacheTripTiles(`; `travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:103#{ scope: tripTileScope(tripId), bounds: a.bounds, minZoom: TRIP_TILE_MIN_ZOOM, maxZoom: TRIP_TILE_MAX_ZOOM }`). The area is the trip's destination plus the bundle's meeting points, padded, and refused past a city's span (`travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:67#if (north - south > MAX_TILE_SPAN_DEG || east - west > MAX_TILE_SPAN_DEG) return { ok: false, reason: 'area_too_large' };`). **Where permitted** is decided on the device and said on the card: the traveller's data-saver refuses the bulk download (`travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:99#if (deps.mediaAllowed !== true) return { state: 'not_permitted', reason: 'data_saver' };`), a device with no pack store refuses it (`travel-buddy-standalone/src/features/trips/offline/tripOfflineTiles.ts:107#if (r.reason === 'offline_unavailable') return { state: 'not_permitted', reason: 'offline_unavailable' };`), and so does a trip with no location. Packing happens only on an explicit refresh, never on mount, because a refresh of a pack re-downloads it (`travel-buddy-standalone/src/features/trips/offline/TripOfflineTiles.tsx:57#if (mountedWith.current === undefined) { mountedWith.current = storedAt; return; }`), with the NEW copy's meeting points (`travel-buddy-standalone/src/features/trips/offline/TripOfflineTiles.tsx:66#const o = await cacheTiles(tripId, { destination: point, meetingPoints: stored.signed.bundle.contents.meetingPoints ?? [] }, { mediaAllowed: allowed });`). Mounted in the offline card (`travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:165#<TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} />`), which the trip screen now hands the trip's own destination coordinates (`travel-buddy-standalone/app/trip/[id].tsx:905#<TripOfflineCard tripId={trip.id} destination={{ lat: (realTrip as any)?.destinationLat, lng: (realTrip as any)?.destinationLng }} />`). The server's bundle is unchanged and still names tiles as not carried by it. Tests: `travel-buddy-standalone/src/features/trips/offline/__tests__/tripOfflineTiles.test.ts:75#test('permitted: the trip area is packed under the trip scope, the §28 style and class, at street level'`, `travel-buddy-standalone/src/features/trips/offline/__tests__/tripOfflineTiles.test.ts:98#test('NOT permitted: data saver, no area, too wide an area, or a device without packs — and nothing is downloaded'`, `travel-buddy-standalone/src/features/trips/offline/__tests__/TripOfflineCard.component.test.tsx:195#describe('TripOfflineCard — the offline map of the trip area (TR340)'`, `travel-buddy-standalone/src/features/trips/offline/__tests__/TripOfflineCard.component.test.tsx:248#describe('TR340 — the device data-saver setting decides, with no seam'`. **Still W:** (1) the download itself is MapLibre's native pack store, exercised here only through a fake pack manager — no device run shows a trip's tiles drawn offline; (2) the tile provider's own terms are inherited from the Map programme's §28 decision (its base-map pack already caches the same style), not established for offline trip packs by any recorded ruling; (3) on today's deployments the meeting points the area grows from need 2794 and the operational gate (TR338), so the area is the destination alone. |
 
 ### Tests and mutation proofs, run for this section on 2026-10-17
 
@@ -11476,11 +11483,11 @@ Measured on branch `claude/wave4-build-20261017` on 2026-10-17, against the work
 
 | row | was | now | evidence |
 | --- | --- | --- | --- |
-| TR78 `trip_stages` | W | **C** | **The product now issues ADD_STAGE.** The trip screen mounts a composer for any signed-in member (`travel-buddy-standalone/app/trip/[id].tsx:636#<TripStructureComposer tripId={trip.id}`), beside the spine card it re-reads after each add. A stage is its 2760 type and a CITY anchor: the location registry's canonical id for the city picked through the city-only picker (opted into the canonical gateway, `travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:289#assistContext="city_picker"`), at the next free position, in a time zone shown before anything is sent: the city's, else the trip's, else this phone's — offered, used only on a tap, and labelled as the phone's (`travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:283#Use this phone's: `). The command is built in one pure module (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:89#type: 'ADD_STAGE', payload: { stage_type: input.stageType, city_id: input.cityId`); a pick with no canonical id is refused there and never sent (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:86#if (!isUuid(input.cityId)) return`). It is sent through the one client of the unflagged endpoint (`travel-buddy-standalone/src/features/trips/planning/tripStructureEntries.ts:98#return toResult(await issue(tripId, { type: cmd.type, payload: cmd.payload, idempotencyKey }));`). Tests: `travel-buddy-standalone/src/features/trips/planning/__tests__/tripStructureEntries.test.ts:47#a stage is ADD_STAGE { stage_type, city_id, timezone, sequence }`, and the mount pin `travel-buddy-standalone/src/features/trips/planning/__tests__/tripStructureEntries.test.ts:155#the trip screen mounts the composer and the plan-privacy card`. The kernel half rests on executed evidence that was already there, not on the new suite: 2760 + 2764 in production, and ADD_STAGE executed on production's kernel in the runbook's rolled-back probes (`docs/TRIPS-PRODUCTION-ACTIVATION.md:77#happy path`). |
+| TR78 `trip_stages` | W | **C** | **The product now issues ADD_STAGE.** The trip screen mounts a composer for any signed-in member (`travel-buddy-standalone/app/trip/[id].tsx:725#<TripStructureComposer tripId={trip.id}`), beside the spine card it re-reads after each add. A stage is its 2760 type and a CITY anchor: the location registry's canonical id for the city picked through the city-only picker (opted into the canonical gateway, `travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:276#assistContext="city_picker"`), at the next free position, in a time zone shown before anything is sent: the city's, else the trip's, else this phone's — offered, used only on a tap, and labelled as this device's (`travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:270#Use this device's: `). The command is built in one pure module (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:89#type: 'ADD_STAGE', payload: { stage_type: input.stageType, city_id: input.cityId`); a pick with no canonical id is refused there and never sent (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:86#if (!isUuid(input.cityId)) return`). It is sent through the one client of the unflagged endpoint (`travel-buddy-standalone/src/features/trips/planning/tripStructureEntries.ts:98#return toResult(await issue(tripId, { type: cmd.type, payload: cmd.payload, idempotencyKey }));`). Tests: `travel-buddy-standalone/src/features/trips/planning/__tests__/tripStructureEntries.test.ts:47#a stage is ADD_STAGE { stage_type, city_id, timezone, sequence }`, and the mount pin `travel-buddy-standalone/src/features/trips/planning/__tests__/tripStructureEntries.test.ts:155#the trip screen mounts the composer and the plan-privacy card`. The kernel half rests on executed evidence that was already there, not on the new suite: 2760 + 2764 in production, and ADD_STAGE executed on production's kernel in the runbook's rolled-back probes (`docs/TRIPS-PRODUCTION-ACTIVATION.md:77#happy path`). |
 | TR79 `trip_legs` | W | **C** | **The product now issues ADD_LEG** from the same composer: two different stages of this trip, read from the structure, and how you travel between them (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:98#type: 'ADD_LEG', payload: { leg_type: input.legType, from_stage_id`). A trip with fewer than two stages is told so, and a failed structure read is said rather than drawn as no stages (`travel-buddy-standalone/src/features/trips/planning/__tests__/TripStructureComposer.component.test.tsx:117#a leg needs two stages; with two, it joins the chosen pair`). The kernel half: 2761 + 2765 in production, and ADD_LEG executed by the live tier on portava-ci (`artifacts/api-server/src/test/tripKernelLive.test.ts:179#await step("ADD_LEG", {`). |
 | TR81 `trip_commitments` | W | **C** | **The product now issues ADD_COMMITMENT**: its 2761 type, how fixed it is (the kernel's default, `flexible`, is shown selected rather than applied unseen) and, optionally, its stage (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:108#ok: true, type: 'ADD_COMMITMENT',`; `travel-buddy-standalone/src/features/trips/planning/__tests__/TripStructureComposer.component.test.tsx:144#a commitment is added by type and flexibility`). The kernel half: 2761 + 2765 in production, and the live tier's commitment (`artifacts/api-server/src/test/tripKernelLive.test.ts:305#trip_stages: 2, trip_legs: 1, trip_commitments: 1`). |
-| TR84 `trip_goals` | W | W | **The product gap is closed; the row's own remaining gap is not.** The composer issues ADD_GOAL with 2762's type and priority and 2783's scope, a personal goal being the actor's (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:118#type: 'ADD_GOAL', payload: { type: input.type, priority: input.priority, scope: input.scope }`), and it is also the first surface that DRAWS a trip's goals: TripDecisionsCard reads the board and never rendered `goals` (`travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:355#decisions.board.goals.map`). **Still W, by the lead's ruling:** §8.1's vocabularies are TR138's and are not the table's — `type`, `priority` and `status` are 2762's (`artifacts/api-server/src/migrations/2762_trip_goals_decisions_risks.sql:56#trip_goals_priority_known`). Closing that needs a migration, and the composer offers exactly what the table accepts until one lands. |
-| TR116 §6.3 privacy scopes | W | W | **The client half is built: the app now reads and writes `privacyScope`.** The plan payload types carry it (`travel-buddy-standalone/src/features/trips/planning/tripPlan.ts:43#privacyScope?: TripPlanPrivacyScope`); a card on the trip screen lists the viewer's own plans with who can see each and sets it through the plan route (`travel-buddy-standalone/app/trip/[id].tsx:687#<TripPlanPrivacyCard tripId={trip.id} currentUserId={userId} />`, `travel-buddy-standalone/src/features/trips/planning/tripPlanPrivacy.ts:115#{ privacyScope: scope });`). A scope the server did not read is "not known", never a default (`travel-buddy-standalone/src/features/trips/planning/tripPlanPrivacy.ts:71#return isTripPlanPrivacyScope(v) ? v : null;`); "Saved" draws the scope the server answered; the narrow-only refusal and the 422 arrive by name. **Still W:** 3720 and 3727 are applied nowhere (neither is in the production ledger); `selected_participants` is read but not offered, because the server refuses it until 3727's selection store exists and this surface collects no selection; `friends_nearby` is unmodelled beyond the crew (§90.5), so it is read but not offered; and the create-time sheets that call `createPlanItem` (`src/components/AddToPlanSheet.tsx` and others) are outside this lane and do not yet pass a scope. |
+| TR84 `trip_goals` | W | W | **The product gap is closed; the row's own remaining gap is not.** The composer issues ADD_GOAL with 2762's type and priority and 2783's scope, a personal goal being the actor's (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:118#type: 'ADD_GOAL', payload: { type: input.type, priority: input.priority, scope: input.scope }`), and it is also the first surface that DRAWS a trip's goals: TripDecisionsCard reads the board and never rendered `goals` (`travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:342#decisions.board.goals.map`). **Still W, by the lead's ruling:** §8.1's vocabularies are TR138's and are not the table's — `type`, `priority` and `status` are 2762's (`artifacts/api-server/src/migrations/2762_trip_goals_decisions_risks.sql:56#trip_goals_priority_known`). Closing that needs a migration, and the composer offers exactly what the table accepts until one lands. |
+| TR116 §6.3 privacy scopes | W | W | **The client half is built: the app now reads and writes `privacyScope`.** The plan payload types carry it (`travel-buddy-standalone/src/features/trips/planning/tripPlan.ts:43#privacyScope?: TripPlanPrivacyScope`); a card on the trip screen lists the viewer's own plans with who can see each and sets it through the plan route (`travel-buddy-standalone/app/trip/[id].tsx:698#<TripPlanPrivacyCard tripId={trip.id} currentUserId={userId} loadPlans={cardReads?.plan} foundInSearch={foundInSearch(realTrip, displayStatus)} />`, `travel-buddy-standalone/src/features/trips/planning/tripPlanPrivacy.ts:136#{ privacyScope: scope, ...(seenAt`). A scope the server did not read is "not known", never a default (`travel-buddy-standalone/src/features/trips/planning/tripPlanPrivacy.ts:78#return isTripPlanPrivacyScope(v) ? v : null;`); "Saved" draws the scope the server answered; the narrow-only refusal and the 422 arrive by name. **Still W:** 3720 and 3727 are applied nowhere (neither is in the production ledger); `selected_participants` is read but not offered, because the server refuses it until 3727's selection store exists and this surface collects no selection; `friends_nearby` is unmodelled beyond the crew (§90.5), so it is read but not offered; and the create-time sheets that call `createPlanItem` (`src/components/AddToPlanSheet.tsx` and others) are outside this lane and do not yet pass a scope. |
 
 **Three gaps found and named, not fixed (outside this lane's files).** (1) The canonical gateway's city rows carry a time zone server-side, but the client's `suggestionToPlace` builds the Place with `timezone: null` for a city row whose binding is not an embedded Place (the minimal builder's `timezone: null` in `suggestionToPlace`, as it stood at `a91f5050e`; fixed in the layover/map wave-5 section below), and `canonical_locations` has no zone column, so most picked cities arrive without one; that is why the composer offers the trip's zone and then the phone's, labelled. (2) TripDecisionsCard does not render the goals the decisions route serves; the composer draws them instead. (3) The map's stage layer reads only `place_id` against `public.places`, so a city-anchored stage appears on the spine card and not on the map (§14.1's absent-not-unread rule, as written there).
 
@@ -11518,15 +11525,15 @@ Measured on branch `claude/wave4-build-20261017` against the working tree, 2026-
 
 **(1) A gateway city row keeps the time zone its own binding states.** A canonical city row arrives with `structuredValue: { entityType: 'city', cityId, …, timezone }`. The server derives the zone from the canonical centroid, or sends null. The client's minimal builder dropped it. It now reads it back (`travel-buddy-standalone/src/platform/input-assistance/geographic/geoSuggestions.ts:137#timezone: boundTimezone(s),`), under four conditions: the row is a city row; the binding's `cityId` is the row's `entityId`; the binding is a city binding; and the value has the shape of an IANA zone name. Otherwise it stays null, and nothing is derived from the label, the subtitle or the phone (`travel-buddy-standalone/src/platform/input-assistance/geographic/__tests__/geoSuggestions.test.ts:209#a gateway city row carries the time zone its own binding states`). The binding's coordinates and country are still not carried, because this fix was scoped to the zone. TR78's composer now gets the city's zone for a gateway pick whenever the server has one. Its fallbacks (the trip's zone, then the phone's, offered and labelled) are unchanged. **TR78 stays C.**
 
-**(2) TripDecisionsCard draws the trip's goals.** They have three honest states. A list the board carried is drawn in words, with an unreadable row counted and never dropped. An empty list the board carried reads "No goals set yet." A board with no `goals` list at all is unreadable, never "none" (`travel-buddy-standalone/src/features/trips/planning/tripGoals.ts:46#export function goalsOf(`). A trip with goals and nothing pending still shows its goals, without claiming anything is waiting (`travel-buddy-standalone/src/features/trips/planning/TripDecisionsCard.tsx:197#testID="trip-goals"`). **TR84 stays W**, for the vocabulary reason the trips wave-5 section gives, which this does not touch.
+**(2) TripDecisionsCard draws the trip's goals.** They have three honest states. A list the board carried is drawn in words, with an unreadable row counted and never dropped. An empty list the board carried reads "No goals set yet." A board with no `goals` list at all is unreadable, never "none" (`travel-buddy-standalone/src/features/trips/planning/tripGoals.ts:46#export function goalsOf(`). A trip with goals and nothing pending still shows its goals, without claiming anything is waiting (`travel-buddy-standalone/src/features/trips/planning/TripDecisionsCard.tsx:181#testID="trip-goals"`). **TR84 stays W**, for the vocabulary reason the trips wave-5 section gives, which this does not touch.
 
-**(3) A city-anchored stage reaches the map layer at its city's centre, and a stage with no position is said.** The stage layer reads `city_id` beside `place_id` (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:157#.select("id, stage_type, state, sequence, place_id, city_id")`). A city-anchored stage is placed at its `canonical_locations` centre, only for a city-class row, and marked `meta.precision: "city_centre"` so no consumer can draw it as an exact spot (`artifacts/api-server/src/server/trips/readRoutes/tripStageMapLayer.ts:87#export function stageLayerPoints(`). An unreadable `canonical_locations` makes the layer `unread`. It is never a set of unplaced stages. A stage whose anchor has no position, or whose anchor is a country or a venue, is not drawn. It is listed in the response's `stagesNotDrawn` with its reason, and TripMapLayersCard says how many and why (`travel-buddy-standalone/src/features/trips/map/TripMapLayersCard.tsx:129#testID="trip-map-stages-not-drawn"`). No position is fabricated: no centroid is computed, no city is looked up by name, and no neighbouring stage lends its point.
+**(3) A city-anchored stage reaches the map layer at its city's centre, and a stage with no position is said.** The stage layer reads `city_id` beside `place_id` (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:157#.select("id, stage_type, state, sequence, place_id, city_id")`). A city-anchored stage is placed at its `canonical_locations` centre, only for a city-class row, and marked `meta.precision: "city_centre"` so no consumer can draw it as an exact spot (`artifacts/api-server/src/server/trips/readRoutes/tripStageMapLayer.ts:87#export function stageLayerPoints(`). An unreadable `canonical_locations` makes the layer `unread`. It is never a set of unplaced stages. A stage whose anchor has no position, or whose anchor is a country or a venue, is not drawn. It is listed in the response's `stagesNotDrawn` with its reason, and TripMapLayersCard says how many and why (`travel-buddy-standalone/src/features/trips/map/TripMapLayersCard.tsx:128#testID="trip-map-stages-not-drawn"`). No position is fabricated: no centroid is computed, no city is looked up by name, and no neighbouring stage lends its point.
 
 ### Row moves
 
 | row | was | now | evidence |
 | --- | --- | --- | --- |
-| TR255 Layer: stage | W | **C** | **Its last stated reason is false, and the gap behind it is closed.** §68's ledger held TR255 at W on one line, *"2760 `trip_stages` is in portava-ci and in no other database — apply 2760 + 2764"*. Both are in the production-applied ledger (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `:323#2764_trip_kernel_stage_family`), as the trips wave-5 section records for TR78. There was a second gap, which that section named and did not fix: the layer read only `place_id`, so every stage the product issues (city-anchored, by TripStructureComposer) was absent from it. It now resolves both anchors. A place stage is unchanged. A city stage is drawn at its city's centre and says it is coarse (`artifacts/api-server/src/test/tripMapProjection.test.ts:647#a city-anchored stage is drawn at its canonical city`). Every stage that cannot be drawn is listed with its reason (`artifacts/api-server/src/test/tripMapProjection.test.ts:660#never fabricates a position`), and the route is pinned to select `city_id`, because this file's fake returns whole rows. TR254–TR262 grade §14.1's projection contract, not a geographic renderer. TR259 and TR260 are C on the same footing, and the projection's consumer is TripMapLayersCard. |
+| TR255 Layer: stage | W | **C** | **Its last stated reason is false, and the gap behind it is closed.** §68's ledger held TR255 at W on one line, *"2760 `trip_stages` is in portava-ci and in no other database — apply 2760 + 2764"*. Both are in the production-applied ledger (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `:323#2764_trip_kernel_stage_family`), as the trips wave-5 section records for TR78. There was a second gap, which that section named and did not fix: the layer read only `place_id`, so every stage the product issues (city-anchored, by TripStructureComposer) was absent from it. It now resolves both anchors. A place stage is unchanged. A city stage is drawn at its city's centre and says it is coarse (`artifacts/api-server/src/test/tripMapProjection.test.ts:657#a city-anchored stage is drawn at its canonical city`). Every stage that cannot be drawn is listed with its reason (`artifacts/api-server/src/test/tripMapProjection.test.ts:670#never fabricates a position`), and the route is pinned to select `city_id`, because this file's fake returns whole rows. TR254–TR262 grade §14.1's projection contract, not a geographic renderer. TR259 and TR260 are C on the same footing, and the projection's consumer is TripMapLayersCard. |
 
 ### Tests and mutation proofs, run for this section on 2026-10-17
 
@@ -11571,37 +11578,37 @@ The C bar applied is the lead's 2026-10-17 ruling: a table row is C only when a 
 
 | row | was | now | evidence |
 | --- | --- | --- | --- |
-| TR2 Trips owns canonical journey state | W | **W** | *"2760/2761 are in portava-ci and in no other database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`). The product now populates stages, legs and commitments (TR78, TR79, TR81, wave 5). **Still W:** the active phase rides `trip_operational_projections_enabled`, because Today refuses on the closed gate (`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:230#if (!gate.enabled) return refusalForGate(gate);`). The Plan object is W (TR16). The participant's `permissions_version` moves only under the kernel flag (TR19). |
-| TR4 Trips owns execution | W | **W** | *"2782 and 2785, which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:395#2782_trip_transport_segments`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:407#2785_trip_disruptions_and_derived_events`). **Still W:** no product surface issues ADD_TRANSPORT_SEGMENT or START_PLAN (fact 2). Free windows, Now/Next and the route chain ride the operational flag (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:163#if (!gate.enabled) return refusalForGate(gate);`, `artifacts/api-server/src/domain/trips/projections/TripRouteChainProjection.ts:138#if (!gate.enabled) return refusalForGate(gate);`). The one product path that declares a disruption skips the declaration while the kernel flag is off (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:631#declared.skipped = "trip_kernel_enabled is false"`). |
-| TR6 Trips owns history | W | **W** | *"No database has 2781"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:391#2781_trip_decisions_ledger`). **Still W:** `trip_decisions` is written and read only while the operational flag is on (`artifacts/api-server/src/domain/trips/services/TripDecisionLedger.ts:135#if (!gate.enabled) return { persisted: false, reason: gate.reason };`, `artifacts/api-server/src/domain/trips/services/TripDecisionLedger.ts:156#if (!gate.enabled) return null;`), so on every deployment the ledger is the per-process ring (§101). Durable outcomes are recorded only through the closeout door, which refuses while `trip_kernel_enabled` is off (`artifacts/api-server/src/routes/tripPostTrip.ts:84#if (!(await isTripKernelEnabled(ctx.sc))) {`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:156#gate off: not persisted, reason flag_off, and the ring still explains it`. |
+| TR2 Trips owns canonical journey state | W | **W** | *"2760/2761 are in portava-ci and in no other database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`). The product now populates stages, legs and commitments (TR78, TR79, TR81, wave 5). **Still W:** the active phase rides `trip_operational_projections_enabled`, because Today refuses on the closed gate (`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:232#if (!gate.enabled) return refusalForGate(gate);`). The Plan object is W (TR16). The participant's `permissions_version` moves only under the kernel flag (TR19). |
+| TR4 Trips owns execution | W | **W** | *"2782 and 2785, which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:395#2782_trip_transport_segments`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:407#2785_trip_disruptions_and_derived_events`). **Still W:** no product surface issues ADD_TRANSPORT_SEGMENT or START_PLAN (fact 2). Free windows, Now/Next and the route chain ride the operational flag (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:159#if (!gate.enabled) return refusalForGate(gate);`, `artifacts/api-server/src/domain/trips/projections/TripRouteChainProjection.ts:138#if (!gate.enabled) return refusalForGate(gate);`). The one product path that declares a disruption skips the declaration while the kernel flag is off (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:647#declared.skipped = "trip_kernel_enabled is false"`). |
+| TR6 Trips owns history | W | **W** | *"No database has 2781"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:391#2781_trip_decisions_ledger`). **Still W:** `trip_decisions` is written and read only while the operational flag is on (`artifacts/api-server/src/domain/trips/services/TripDecisionLedger.ts:135#if (!gate.enabled) return { persisted: false, reason: gate.reason };`, `artifacts/api-server/src/domain/trips/services/TripDecisionLedger.ts:156#if (!gate.enabled) return null;`), so on every deployment the ledger is the per-process ring (§101). Durable outcomes are recorded only through the closeout door, which refuses while `trip_kernel_enabled` is off (`artifacts/api-server/src/routes/tripPostTrip.ts:86#if (!(await isTripKernelEnabled(ctx.sc))) {`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:157#gate off: not persisted, reason flag_off, and the ring still explains it`. |
 | TR13 `TripStage` | W | **W** | *"no database outside portava-ci has it"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:323#2764_trip_kernel_stage_family`), and the product issues ADD_STAGE (TR78). **Still W: a stage the product makes has no boundaries and never changes state.** The composer's ADD_STAGE carries a type, a city, a time zone and a position, and nothing else (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:89#payload: { stage_type: input.stageType, city_id: input.cityId, timezone, sequence: input.sequence }`). No client issues UPDATE_STAGE, START_STAGE or COMPLETE_STAGE, although the kernel accepts the boundaries (`artifacts/api-server/src/migrations/2764_trip_kernel_stage_family.sql:158#(trip_id, stage_type, place_id, city_id, timezone, starts_at, ends_at, state, sequence)`) and the door issues the lifecycle (`artifacts/api-server/src/server/trips/commandRoute.ts:86#"START_PLAN", "SKIP_PLAN", "START_STAGE", "COMPLETE_STAGE",`). |
 | TR14 `TripLeg` | W | **W** | §68.2's *"2761 … in portava-ci and in no other database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:327#2765_trip_kernel_leg_and_commitment_families`), and the product issues ADD_LEG (TR79). **Still W, on the vocabulary:** 2761's `leg_type` is a list of transport modes (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:75#CHECK (leg_type IN ('flight','train','bus','ferry','car','walk','other'))`). It is not §2.1's list of transition kinds: stay, transit, layover, road trip, day trip, event, cruise stop. Closing that takes a vocabulary decision and a migration. The product's ADD_LEG also carries no times (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:98#payload: { leg_type: input.legType, from_stage_id: input.fromStageId, to_stage_id: input.toStageId }`). |
 | TR15 Commitment, hard/soft with required arrival | W | **W** | §68.2's *"portava-ci only"* is false (as TR14), and the product issues ADD_COMMITMENT (TR81). **Still W: the product never writes the required arrival.** Its ADD_COMMITMENT carries a type, a flexibility and an optional stage, and nothing else (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:109#payload: { type: input.type, flexibility: input.flexibility,`). So `required_arrival_at` (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:101#required_arrival_at timestamptz NULL,`) is null on every commitment the product makes. The kernel takes it (`artifacts/api-server/src/migrations/2765_trip_kernel_leg_and_commitment_families.sql:207#(trip_id, stage_id, type, starts_at, required_arrival_at, place_id,`), and the unflagged structure read serves it (`artifacts/api-server/src/routes/tripStructure.ts:116#.select("id, stage_id, type, starts_at, required_arrival_at, place_id, lateness_tolerance, prep_duration, flexibility, confidence, source_ref")`). |
-| TR16 `Plan` | W | **W** | *"W because 2770/2771 are in no database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:347#2770_trip_plans_spec_columns`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:351#2771_trip_plan_participants`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:355#2772_trip_kernel_plan_attendance_and_plan_version`). **Still W.** No legacy plan route writes a plan's `stage_id`. The plan family that could is behind the cutover (`artifacts/api-server/src/server/trips/commandRoute.ts:109#"ADD_PLAN", "UPDATE_PLAN", "MOVE_PLAN", "CONFIRM_PLAN", "CANCEL_PLAN",`), and the legacy routes reach the kernel only under the flag (`artifacts/api-server/src/routes/trips.ts:54#return (await isTripKernelEnabled(sc)) ? sc : null;`). The §3.3 arrows that have a legacy twin, and the plan `version` they bump, therefore move only under `trip_kernel_enabled`. START_PLAN and SKIP_PLAN need no flag, but they have no product issuer (TR46). The participants relation has no product writer (TR149). The six-value scope is TR116's, held on 3720/3727. |
-| TR18 `TransportSegment` | W | **W** | *"No database has 2782"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:395#2782_trip_transport_segments`). **Still W.** The door issues the family (`artifacts/api-server/src/server/trips/commandRoute.ts:91#"ADD_TRANSPORT_SEGMENT", "UPDATE_TRANSPORT_SEGMENT", "SET_TRANSPORT_STATE", "REMOVE_TRANSPORT_SEGMENT",`), but no product surface issues it (fact 2). Every reader of `trip_transport_segments` rides the operational flag. The map says so (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:430#safety points only; transport endpoints not read`). So do Today, the route chain, the pulse, opportunities and impact state, and no unflagged read serves a segment. |
-| TR19 `TripParticipant` | W | **W** | *"No database has 2783"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:399#2783_trip_goal_scope_and_member_permissions_version`). **Still W.** `permissions_version` is bumped only by the kernel's SET_PARTICIPANT_ROLE (`artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:112#permissions_version = permissions_version + 1`). That command is behind the cutover (`artifacts/api-server/src/server/trips/commandRoute.ts:112#"INVITE_PARTICIPANT", "ADD_PARTICIPANT", "SET_PARTICIPANT_ROLE",`). The flag-off twin updates the role and leaves the version unchanged (`artifacts/api-server/src/routes/trips.ts:2308#trip-kernel:legacy-path — the flag-off twin of SET_PARTICIPANT_ROLE above.`). A grep finds no reader of `permissions_version` outside migrations, tests and guard scripts, so no projection or client can name the grant it acted under. |
+| TR16 `Plan` | W | **W** | *"W because 2770/2771 are in no database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:347#2770_trip_plans_spec_columns`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:351#2771_trip_plan_participants`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:355#2772_trip_kernel_plan_attendance_and_plan_version`). **Still W.** No legacy plan route writes a plan's `stage_id`. The plan family that could is behind the cutover (`artifacts/api-server/src/server/trips/commandRoute.ts:109#"ADD_PLAN", "UPDATE_PLAN", "MOVE_PLAN", "CONFIRM_PLAN", "CANCEL_PLAN",`), and the legacy routes reach the kernel only under the flag (`artifacts/api-server/src/routes/trips.ts:64#return (await isTripKernelEnabled(sc)) ? sc : null;`). The §3.3 arrows that have a legacy twin, and the plan `version` they bump, therefore move only under `trip_kernel_enabled`. START_PLAN and SKIP_PLAN need no flag, but they have no product issuer (TR46). The participants relation has no product writer (TR149). The six-value scope is TR116's, held on 3720/3727. |
+| TR18 `TransportSegment` | W | **W** | *"No database has 2782"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:395#2782_trip_transport_segments`). **Still W.** The door issues the family (`artifacts/api-server/src/server/trips/commandRoute.ts:91#"ADD_TRANSPORT_SEGMENT", "UPDATE_TRANSPORT_SEGMENT", "SET_TRANSPORT_STATE", "REMOVE_TRANSPORT_SEGMENT",`), but no product surface issues it (fact 2). Every reader of `trip_transport_segments` rides the operational flag. The map says so (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:433#safety points only; transport endpoints not read`). So do Today, the route chain, the pulse, opportunities and impact state, and no unflagged read serves a segment. |
+| TR19 `TripParticipant` | W | **W** | *"No database has 2783"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:399#2783_trip_goal_scope_and_member_permissions_version`). **Still W.** Of the ways an organizer gives a member another role, only the kernel's SET_PARTICIPANT_ROLE raises `permissions_version` (`artifacts/api-server/src/migrations/2783_trip_goal_scope_and_member_permissions_version.sql:112#permissions_version = permissions_version + 1`). That command is behind the cutover (`artifacts/api-server/src/server/trips/commandRoute.ts:112#"INVITE_PARTICIPANT", "ADD_PARTICIPANT", "SET_PARTICIPANT_ROLE",`). The flag-off twin changes the role through `trip_legacy_role_change` (4473, 2026-12-28) under the trip's lock, and by the plain update only on a database without 4473; both leave the version unchanged (`artifacts/api-server/src/migrations/4473_trip_places_under_the_lock.sql:142#UPDATE public.trip_members SET role=p_role::public.member_role`, `artifacts/api-server/src/routes/trips.ts:2357#trip-kernel:legacy-path — the flag-off twin of SET_PARTICIPANT_ROLE above, on a database without 4473.`). Restated 2026-12-28: a return invitation (4328), a traveler's own departure (4440) and the organizer handover (4291) raise it as well, and the server reads it only to invite somebody again (`artifacts/api-server/src/domain/trips/commands/tripInviteResponse.ts:57#Number.isSafeInteger(row.permissions_version)`), so still no projection or client can name the grant it acted under. |
 | TR20 `TripGoal` | W | **W** | §68.2's *"2762 … portava-ci only"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:315#2762_trip_goals_decisions_risks`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:331#2766_trip_kernel_goal_decision_risk_families`), and the product issues ADD_GOAL (wave 5). **Still W, as TR84:** the goal's `type`, `priority` and `status` vocabularies are 2762's and not §8.1's (TR138; `artifacts/api-server/src/migrations/2762_trip_goals_decisions_risks.sql:56#trip_goals_priority_known`). Closing that needs a migration. |
-| TR24 `TripCrew` | W | **W** | §68.2's *"2780 … in no database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:387#2780_trip_subgroups`). **Still W.** The door issues the four subgroup commands (`artifacts/api-server/src/server/trips/commandRoute.ts:88#"CREATE_SUBGROUP", "JOIN_SUBGROUP", "LEAVE_SUBGROUP", "DISSOLVE_SUBGROUP",`), but no product surface issues them. Every reader of `trip_subgroups` rides the operational flag. Safe Return refuses on it (`artifacts/api-server/src/routes/safeReturn.ts:346#Subgroup execution contexts need trip_operational_projections_enabled`), and so do the closeout (`artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:77#gate off: the step is deferred and trip_subgroups is not read`) and the crew map (`artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:213#gate off: subgroup_id is not read`). |
-| TR46 plan state machine, nine states | W | **W** | *"no database has 2779"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:383#2779_trip_kernel_plan_lifecycle_and_temporal_guard`). **Still W.** The door issues START_PLAN and SKIP_PLAN with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:86#"START_PLAN", "SKIP_PLAN", "START_STAGE", "COMPLETE_STAGE",`), but no product surface issues either. MOVE, CONFIRM, CANCEL and COMPLETE reach the kernel only under `trip_kernel_enabled` (`artifacts/api-server/src/server/trips/commandRoute.ts:109#"ADD_PLAN", "UPDATE_PLAN", "MOVE_PLAN", "CONFIRM_PLAN", "CANCEL_PLAN",`, `artifacts/api-server/src/routes/trips.ts:54#return (await isTripKernelEnabled(sc)) ? sc : null;`). So on every deployment no plan reaches in_progress, skipped or moved. |
+| TR24 `TripCrew` | W | **W** | §68.2's *"2780 … in no database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:387#2780_trip_subgroups`). **Still W.** The door issues the four subgroup commands (`artifacts/api-server/src/server/trips/commandRoute.ts:88#"CREATE_SUBGROUP", "JOIN_SUBGROUP", "LEAVE_SUBGROUP", "DISSOLVE_SUBGROUP",`), but no product surface issues them. Every reader of `trip_subgroups` rides the operational flag. Safe Return refuses on it (`artifacts/api-server/src/routes/safeReturn.ts:348#Subgroup execution contexts need trip_operational_projections_enabled`), and so do the closeout (`artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:78#gate off: the step is deferred and trip_subgroups is not read`) and the crew map (`artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:232#gate off: subgroup_id is not read`). |
+| TR46 plan state machine, nine states | W | **W** | *"no database has 2779"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:383#2779_trip_kernel_plan_lifecycle_and_temporal_guard`). **Still W.** The door issues START_PLAN and SKIP_PLAN with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:86#"START_PLAN", "SKIP_PLAN", "START_STAGE", "COMPLETE_STAGE",`), but no product surface issues either. MOVE, CONFIRM, CANCEL and COMPLETE reach the kernel only under `trip_kernel_enabled` (`artifacts/api-server/src/server/trips/commandRoute.ts:109#"ADD_PLAN", "UPDATE_PLAN", "MOVE_PLAN", "CONFIRM_PLAN", "CANCEL_PLAN",`, `artifacts/api-server/src/routes/trips.ts:64#return (await isTripKernelEnabled(sc)) ? sc : null;`). So on every deployment no stored plan reaches in_progress, skipped or moved. Since 2026-12-29 the plan's answer shows `moved` for an item whose event got another time; that is worked out at each read and is not stored. |
 | TR50 command vocabulary | W | **W** | *"no database has 2780"* is false (as TR24). **Still W.** Five of the eleven, ADD_PLAN, MOVE_PLAN, CONFIRM_PLAN, CANCEL_PLAN and COMPLETE_ACTIVITY, are behind the cutover and run only under `trip_kernel_enabled` (`artifacts/api-server/src/server/trips/commandRoute.ts:110#"COMPLETE_ACTIVITY", "REMOVE_PLAN", "REORDER_PLAN", "LINK_PLAN_ROUTE_STOP",`). JOIN_PLAN, LEAVE_PLAN and CREATE_SUBGROUP are issuable, but no product surface issues them. CREATE_PROPOSAL reaches the kernel from the product only under the flag (TR154). Only SET_PRESENCE and ACCEPT_PROPOSAL are issued by the product. |
 | TR55 …validates dependent commitments | W | **W** | §41.3's *"no database has 2760–2785"* is false (as TR46). **Still W.** The §7.2 guard runs inside MOVE_PLAN and UPDATE_PLAN (`artifacts/api-server/src/migrations/2779_trip_kernel_plan_lifecycle_and_temporal_guard.sql:33#5. §7.2 at the write: MOVE_PLAN / UPDATE_PLAN that changes starts_at or`), and both are behind the cutover (TR46). It also tests only commitments that carry a required arrival (`artifacts/api-server/src/migrations/2779_trip_kernel_plan_lifecycle_and_temporal_guard.sql:144#AND c.required_arrival_at IS NOT NULL`), and no product surface writes one (TR15). |
-| TR61 §4.2 event trip.commitment_at_risk | W | **W** | TR66's *"All four: no database has 2779/2785"* is false (as TR4). **Still W.** MARK_COMMITMENT_AT_RISK comes only from the derived-events path, which issues nothing while `trip_kernel_enabled` is off (`artifacts/api-server/src/domain/trips/events/tripDerivedEvents.ts:56#if (!(await isFlagEnabled(sc, TRIP_KERNEL_FLAG))) {`). That path is called from the freedom projection, which refuses while the operational flag is off (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:163#if (!gate.enabled) return refusalForGate(gate);`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:121#trip_kernel_enabled off: nothing is issued and the report says why`. |
+| TR61 §4.2 event trip.commitment_at_risk | W | **W** | TR66's *"All four: no database has 2779/2785"* is false (as TR4). **Still W.** MARK_COMMITMENT_AT_RISK comes only from the derived-events path, which issues nothing while `trip_kernel_enabled` is off (`artifacts/api-server/src/domain/trips/events/tripDerivedEvents.ts:56#if (!(await isFlagEnabled(sc, TRIP_KERNEL_FLAG))) {`). That path is called from the freedom projection, which refuses while the operational flag is off (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:159#if (!gate.enabled) return refusalForGate(gate);`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:122#trip_kernel_enabled off: nothing is issued and the report says why`. |
 | TR62 §4.2 event trip.free_window_created | W | **W** | As TR61, for OPEN_FREE_WINDOW: issued from the same call (`artifacts/api-server/src/domain/trips/events/tripDerivedEvents.ts:49#export async function recordDerivedEvents(`; the projection's call was removed on 2026-10-24, see the correction at the end of this file), behind both flags. |
 | TR65 §4.2 event trip.stage_started | W | **W** | TR66's *"All four"* is false (as TR46). **Still W: this one's only gap is the product.** START_STAGE is issuable with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:86#"START_PLAN", "SKIP_PLAN", "START_STAGE", "COMPLETE_STAGE",`) and was executed on production's kernel (`docs/TRIPS-PRODUCTION-ACTIVATION.md:85#lifecycle`). No product surface issues it, so the event never occurs. |
-| TR66 §4.2 event trip.trip_disrupted | W | **W** | *"no database has 2779/2785"* is false (as TR4). **Still W.** The door would issue DECLARE_DISRUPTION, but no client sends it there. The product reaches it only through the rescue route. That route reads the trip's state behind the operational flag (`artifacts/api-server/src/domain/trips/services/TripImpactState.ts:22#if (!gate.enabled) return refusalForGate(gate) as ImpactStateResult;`) and then skips the declaration while the kernel flag is off (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:631#declared.skipped = "trip_kernel_enabled is false"`). Test: `artifacts/api-server/src/test/tripReplanRoutes.test.ts:143#the disruption is declared through the kernel when enabled, skipped by name when not`. |
-| TR80 `trip_participants` | W | **W** | *"Same evidence as TR19"*. TR19's storage clause is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:399#2783_trip_goal_scope_and_member_permissions_version`), and TR19's true blocker holds here too: `permissions_version` moves only under the kernel flag, and nothing reads it. |
+| TR66 §4.2 event trip.trip_disrupted | W | **W** | *"no database has 2779/2785"* is false (as TR4). **Still W.** The door would issue DECLARE_DISRUPTION, but no client sends it there. The product reaches it only through the rescue route. That route reads the trip's state behind the operational flag (`artifacts/api-server/src/domain/trips/services/TripImpactState.ts:22#if (!gate.enabled) return refusalForGate(gate) as ImpactStateResult;`) and then skips the declaration while the kernel flag is off (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:647#declared.skipped = "trip_kernel_enabled is false"`). Test: `artifacts/api-server/src/test/tripReplanRoutes.test.ts:147#the disruption is declared through the kernel when enabled, skipped by name when not`. |
+| TR80 `trip_participants` | W | **W** | *"Same evidence as TR19"*. TR19's storage clause is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:399#2783_trip_goal_scope_and_member_permissions_version`), and TR19's true blocker holds here too: with the kernel flag off a change of role leaves `permissions_version` as it was, and no projection or client reads it (restated 2026-12-28). |
 | TR82 `trip_plans` | W | **W** | *"no database has 2770"* is false (as TR16). *"The client still writes `visibility`"* is stale too: the app now writes `privacyScope` (TR116, wave 5). **Still W.** `stage_id` has no writer the product reaches (TR16). The plan `version` is bumped only by kernel commands on a plan (`artifacts/api-server/src/migrations/2772_trip_kernel_plan_attendance_and_plan_version.sql:11#write that changes a plan bumps`). The ones with a legacy twin are behind the cutover. The ones issuable without the flag (attendance, START_PLAN, SKIP_PLAN) have no product issuer (TR46, TR149). The six-value scope is TR116's, held on 3720/3727. |
 | TR122 Commitment contract | W | **W** | §68.2's *"portava-ci only"* is false (as TR14). **Still W.** Of §7.1's seven fields the product writes one, flexibility (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:109#payload: { type: input.type, flexibility: input.flexibility,`). The kernel takes startsAt, requiredArrivalAt, placeId, latenessTolerance, prepDuration and confidence (`artifacts/api-server/src/migrations/2765_trip_kernel_leg_and_commitment_families.sql:207#(trip_id, stage_id, type, starts_at, required_arrival_at, place_id,`), and the unflagged structure read serves them, but no product surface writes them. |
 | TR123 arrival semantics | W | **W** | §68.2's *"portava-ci only"* is false. **Still W.** No product surface writes `required_arrival_at` (TR15). Its consumer, the feasibility read, rides the operational flag (`artifacts/api-server/src/routes/tripFeasibility.ts:317#const gate = await tripOperationalProjectionsGate(sc);`). |
 | TR124 latenessTolerance | W | **W** | §68.2's *"portava-ci only"* is false. **Still W:** the column (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:106#lateness_tolerance`) has no product writer (TR122). |
 | TR125 prepDuration | W | **W** | §68.2's *"portava-ci only"* is false. **Still W:** the column (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:107#prep_duration`) has no product writer (TR122). |
-| TR126 flexibility | W | **W** | *"W because 2761 is in portava-ci and no other database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`). The product now writes flexibility (TR81's composer), and the structure read serves it. **Still W, and the closest row to C in this pass.** The body graded flexibility on the fact that no scheduling logic consulted it. The one consumer that acts on it is the freedom engine's fixed-commitment constraint (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:344#if (next.flexibility === "fixed")`), and that engine runs only behind the operational flag (TR61's citation). So on every deployment flexibility is stored and served and changes no computation. |
+| TR126 flexibility | W | **W** | *"W because 2761 is in portava-ci and no other database"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`). The product now writes flexibility (TR81's composer), and the structure read serves it. **Still W, and the closest row to C in this pass.** The body graded flexibility on the fact that no scheduling logic consulted it. The one consumer that acts on it is the freedom engine's fixed-commitment constraint (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:358#if (next.flexibility === "fixed")`), and that engine runs only behind the operational flag (TR61's citation). So on every deployment flexibility is stored and served and changes no computation. |
 | TR127 confidence on a commitment | W | **W** | *"Same W, same reason as TR126"* is false for the same reason. **Still W:** no product surface writes the confidence column (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:113#numeric(3,2) NULL`). The composer has no confidence field (TR122). |
 | TR129 explicitly overridden conflicts | W | **W** | *"No database has 2779"* is false (as TR46). **Still W.** The override is a MOVE_PLAN payload field (`artifacts/api-server/src/migrations/2779_trip_kernel_plan_lifecycle_and_temporal_guard.sql:154#IF coalesce((v_payload->>'override_conflicts')::boolean, false) THEN`), and MOVE_PLAN is behind the cutover (TR46). The guard's subject, a commitment with a required arrival, is never written by the product (TR15). So on every deployment no override is ever recorded. |
 | TR148 PlanScope | W | **W** | §41.3's cap is false (as TR16). **Still W.** `plan_scope` has no writer the product reaches: no legacy plan route writes it, and ADD_PLAN and UPDATE_PLAN are behind the cutover (TR16). Its one reader, the impact state, rides the operational flag (TR66's citation). The structure read does not select it. |
 | TR149 Attendance | W | **W** | §41.3's cap is false (as TR16). **Still W: this one's only gap is the product.** `trip_plan_participants` is written only by JOIN_PLAN, LEAVE_PLAN and SET_PLAN_ATTENDANCE, which the door issues with the flag off (`artifacts/api-server/src/server/trips/commandRoute.ts:84#"JOIN_PLAN", "LEAVE_PLAN", "SET_PLAN_ATTENDANCE",`). No product surface issues them, and the offline queue replays them only under the kernel flag. The unflagged structure read already serves the five states (`artifacts/api-server/src/routes/tripStructure.ts:158#.select("plan_id, user_id, attendance_state, role")`), so every production plan's attendance is empty. |
 | TR151 subgroups split and recombine | W | **W** | §41.3's cap is false (as TR24). **Still W, as TR24:** no product surface issues the subgroup commands, and every reader rides the operational flag. |
-| TR154 decisionRule | W | **W** | §41.3's cap is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:363#2774_trip_proposal_governance`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:367#2775_trip_kernel_proposal_governance_and_apply`). **Still W.** The product shows the rule, votes and accepts through the unflagged door. It creates a proposal only through /replan, which skips CREATE_PROPOSAL while the kernel flag is off (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:535#proposalsSkipped = "trip_kernel_enabled is false"`; `artifacts/api-server/src/test/tripReplanRoutes.test.ts:107#createProposals without the kernel is skipped by name`). So no production trip has a ballot for a rule to decide. This is TR88's hold (wave 3). |
+| TR154 decisionRule | W | **W** | §41.3's cap is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:363#2774_trip_proposal_governance`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:367#2775_trip_kernel_proposal_governance_and_apply`). **Still W.** The product shows the rule, votes and accepts through the unflagged door. It creates a proposal only through /replan, which skips CREATE_PROPOSAL while the kernel flag is off (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:545#proposalsSkipped = "trip_kernel_enabled is false"`; `artifacts/api-server/src/test/tripReplanRoutes.test.ts:107#createProposals without the kernel is skipped by name`). So no production trip has a ballot for a rule to decide. This is TR88's hold (wave 3). |
 | TR194 START_PLAN → IN_PROGRESS | W | **W** | *"No database has 2779"* is false (as TR46). **Still W.** START_PLAN is issuable with the flag off (TR46's citation), but no product surface issues it. The row's *"publishes active context"* is Today's, and Today rides the operational flag (TR2's citation). |
 | TR268 §14.2 route chains carry cost | W | **W** | *"No database has 2782"* is false (as TR18). **Still W, as TR18:** `cost_minor` sits on a segment no product surface creates, and only flagged readers read it. |
 | TR269 §14.2 route chains carry party size | W | **W** | As TR268, for `party_size`. |
@@ -11610,11 +11617,11 @@ The C bar applied is the lead's 2026-10-17 ruling: a table row is C only when a 
 | TR283 the TransportSegment contract | W | **W** | §41.3's cap is false (as TR18). **Still W, as TR18.** |
 | TR284 transport state machine | W | **W** | §41.3's cap is false (as TR18). **Still W, as TR18:** no product surface issues SET_TRANSPORT_STATE, so no segment moves through the six states. |
 | TR286 partySize | W | **W** | §41.3's cap is false (as TR18). **Still W, as TR18.** |
-| TR297 §15.4 booking history append-only | W | **W** | *"without 2784 — which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:403#2784_trip_reservation_history`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:451#2796_trip_reservation_history_security_definer`). **Still W, on the operational flag.** With the flag off, which is every deployment, the live DELETE still hard-deletes (`artifacts/api-server/src/routes/tripReservations.ts:689#Legacy hard delete where the gate is off.`). 2784's history rows go with it by cascade (`artifacts/api-server/src/migrations/2784_trip_reservation_history.sql:65#REFERENCES public.trip_reservations(id) ON DELETE CASCADE`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:268#gate off: PATCH ignores If-Match and answers no ETag; DELETE hard-deletes with 204`. |
-| TR298 §15.4 compensation as a new state/event | W | **W** | §41.3's cap is false (as TR297). **Still W:** compensation answers feature_disabled while the operational flag is off (`artifacts/api-server/src/routes/tripReservations.ts:755#Reservation history is not enabled`). TR297's test pins it. |
+| TR297 §15.4 booking history append-only | W | **W** | *"without 2784 — which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:403#2784_trip_reservation_history`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:451#2796_trip_reservation_history_security_definer`). **Still W, on the operational flag.** The flag-off path still hard-deletes unlinked reservations (`artifacts/api-server/src/routes/tripReservations.ts:744#.delete()`). 2784's history rows go with it by cascade (`artifacts/api-server/src/migrations/2784_trip_reservation_history.sql:65#REFERENCES public.trip_reservations(id) ON DELETE CASCADE`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:316#gate off: PATCH ignores If-Match and answers no ETag; DELETE hard-deletes with 204`. |
+| TR298 §15.4 compensation as a new state/event | W | **W** | §41.3's cap is false (as TR297). **Still W:** compensation answers feature_disabled while the operational flag is off (`artifacts/api-server/src/routes/tripReservations.ts:790#Reservation history is not enabled`). TR297's test pins it. |
 | TR335 §18.1 bundle: next commitments | W | **W** | *"which only 2761 creates and no database has"* is false (as TR126). **Still W.** The bundle reads commitments only behind the operational flag (`artifacts/api-server/src/routes/tripOffline.ts:103#commitments are not in this bundle`). No product commitment carries a time to order "next" by (TR15). |
-| TR338 §18.1 bundle: meeting points | W | **W** | *"2794, which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:443#2794_trip_meeting_checkpoints`). **Still W, on both flags.** The bundle reads checkpoints only behind the operational flag (`artifacts/api-server/src/routes/tripOffline.ts:164#if (!(await tripOperationalProjectionsGate(sc)).enabled) return [];`). The only product writer, /regroup, refuses without the kernel flag (`artifacts/api-server/src/test/tripMeetingCheckpointsRoute.test.ts:94#without the kernel flag the write is refused by name (503)`). |
-| TR352 §18.3 optimistic concurrency on a booking | W | **W** | §41.3's cap is false (as TR297). **Still W:** If-Match is honoured only behind the operational flag (`artifacts/api-server/src/routes/tripReservations.ts:466#if (history.enabled && ifMatch !== null) {`). With the flag off, the PATCH is last-write-wins. TR297's test pins it. |
+| TR338 §18.1 bundle: meeting points | W | **W** | *"2794, which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:443#2794_trip_meeting_checkpoints`). **Still W, on both flags.** The bundle reads checkpoints only behind the operational flag (`artifacts/api-server/src/routes/tripOffline.ts:164#if (!(await tripOperationalProjectionsGate(sc)).enabled) return [];`). The only product writer, /regroup, refuses without the kernel flag (`artifacts/api-server/src/test/tripMeetingCheckpointsRoute.test.ts:107#without the kernel flag the write is refused by name (503)`). |
+| TR352 §18.3 optimistic concurrency on a booking | W | **W** | §41.3's cap is false (as TR297). **Still W:** If-Match is honoured only behind the operational flag (`artifacts/api-server/src/routes/tripReservations.ts:451#if (history.enabled && ifMatch !== null) {`). With the flag off, the PATCH is last-write-wins. TR297's test pins it. |
 | TR401 the TripDecision ledger contract | W | **W** | *"No database has 2781"* is false (as TR6). **Still W, as TR6:** the table is written and read only behind the operational flag, so the ledger is the per-process ring (§101 said so in prose; this is the row's restatement). |
 | TR402 explainable from stored inputs | W | **W** | §41.3's cap is false (as TR6). **Still W, as TR401:** the inputs are stored only where the operational flag is on. |
 
@@ -11669,11 +11676,11 @@ ever showed who had joined. The stops read beside it also left its error unread,
 this read), so none moves.
 
 **What changed, with no migration.** The members are read with no embed, and a failed read is `db_error`
-(`artifacts/api-server/src/routes/routePlan.ts:695#if (membersErr) {`). So is a failed stops read
-(`artifacts/api-server/src/routes/routePlan.ts:701#if (stopsErr) {`). Then ONE batched `.in("id", ids)` read of
+(`artifacts/api-server/src/routes/routePlan.ts:707#if (membersErr) {`). So is a failed stops read
+(`artifacts/api-server/src/routes/routePlan.ts:713#if (stopsErr) {`). Then ONE batched `.in("id", ids)` read of
 `public.profiles`, on the service client as `GET /trips/:tripId/members` reads its crew, finds the members
-(`artifacts/api-server/src/routes/routePlan.ts:708#const memberProfiles = await readRoutePlanMemberProfiles(`, helper
-`artifacts/api-server/src/routes/routePlan.ts:954#async function readRoutePlanMemberProfiles(`). The response shape is
+(`artifacts/api-server/src/routes/routePlan.ts:720#const memberProfiles = await readRoutePlanMemberProfiles(`, helper
+`artifacts/api-server/src/routes/routePlan.ts:966#async function readRoutePlanMemberProfiles(`). The response shape is
 unchanged, and so is the universal display-name rule.
 
 **Two decisions (routine, recorded here).**
@@ -11702,7 +11709,7 @@ Measured on branch `claude/wave4-build-20261017` against the working tree, 2026-
 
 **What was re-read before building.** The door issues every command used here whatever either Trips flag says (`artifacts/api-server/src/server/trips/commandRoute.ts:23#THE FLAG DOES NOT GATE THIS`). The commands are: `artifacts/api-server/src/server/trips/commandRoute.ts:70#"ADD_STAGE", "UPDATE_STAGE", "REMOVE_STAGE",`, `artifacts/api-server/src/server/trips/commandRoute.ts:72#"ADD_COMMITMENT", "UPDATE_COMMITMENT", "REMOVE_COMMITMENT",`, `artifacts/api-server/src/server/trips/commandRoute.ts:80#"CREATE_PROPOSAL", "VOTE_ON_PROPOSAL", "ACCEPT_PROPOSAL", "REJECT_PROPOSAL",`, `artifacts/api-server/src/server/trips/commandRoute.ts:84#"JOIN_PLAN", "LEAVE_PLAN", "SET_PLAN_ATTENDANCE",` and `artifacts/api-server/src/server/trips/commandRoute.ts:86#"START_PLAN", "SKIP_PLAN", "START_STAGE", "COMPLETE_STAGE",`. Both flags are seeded FALSE (`artifacts/api-server/src/migrations/2420_trip_kernel_foundation.sql:189#('trip_kernel_enabled', false,`, `artifacts/api-server/src/migrations/2778_trip_operational_projections_flag.sql:31#('trip_operational_projections_enabled', false,`). The storage and the writers are in the production ledger: `artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages`, `:311#2761_trip_legs_and_commitments`, `:319#2763_trip_presence_proposals_snapshots_outcomes`, `:323#2764_trip_kernel_stage_family`, `:327#2765_trip_kernel_leg_and_commitment_families`, `:351#2771_trip_plan_participants`, `:355#2772_trip_kernel_plan_attendance_and_plan_version`, `:363#2774_trip_proposal_governance`, `:367#2775_trip_kernel_proposal_governance_and_apply` and `:383#2779_trip_kernel_plan_lifecycle_and_temporal_guard`. Every result is read back on an unflagged read. `/structure` serves stage boundaries and state (`artifacts/api-server/src/routes/tripStructure.ts:110#.select("id, stage_type, place_id, city_id, timezone, starts_at, ends_at, state, sequence")`), every §7.1 field (`artifacts/api-server/src/routes/tripStructure.ts:116#required_arrival_at, place_id, lateness_tolerance, prep_duration, flexibility, confidence`) and attendance (`artifacts/api-server/src/routes/tripStructure.ts:158#.select("plan_id, user_id, attendance_state, role")`). `/decisions` serves `decision_rule` (`artifacts/api-server/src/routes/tripDecisions.ts:193#decision_rule, proposed_by`).
 
-**Times.** Every time a surface sends is typed as a wall clock in a NAMED zone, which the field states, and is sent as an instant with its offset. The zone is the stage's own zone (2760 gives every stage one). A commitment's time uses its stage's zone, else the trip's, else this phone's zone, which is offered and used only on a tap (`travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:171#const detailsZone = commitmentZone(`). Nothing is guessed. A time the clocks skip is said and not moved. A time that happens twice offers both and sends neither until one is picked. A zone the phone cannot compute in is said. The conversion is ONE helper, shared with census-input-intelligence G160's paste review (`travel-buddy-standalone/src/features/trips/shared/tripLocalTime.ts:105#const r = wallTimeToInstant(date, clock, zone);`). A commitment's start likewise has ONE path, G160's `startsAt` in the base builder (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:109#...(input.startsAt ? { starts_at: input.startsAt } : {})`). The §7.1 details only check the start against the arrival and never write it again (`travel-buddy-standalone/src/features/trips/planning/__tests__/tripStructureDetails.test.ts:48#start, required arrival, both buffers and confidence ride the base command`).
+**Times.** Every time a surface sends is typed as a wall clock in a NAMED zone, which the field states, and is sent as an instant with its offset. The zone is the stage's own zone (2760 gives every stage one). A commitment's time uses its stage's zone, else the trip's, else this phone's zone, which is offered and used only on a tap (`travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:165#const detailsZone = commitmentZone(`). Nothing is guessed. A time the clocks skip is said and not moved. A time that happens twice offers both and sends neither until one is picked. A zone the phone cannot compute in is said. The conversion is ONE helper, shared with census-input-intelligence G160's paste review (`travel-buddy-standalone/src/features/trips/shared/tripLocalTime.ts:112#const r = wallTimeToInstant(date, clock, zone);`). A commitment's start likewise has ONE path, G160's `startsAt` in the base builder (`travel-buddy-standalone/src/features/trips/planning/tripStructurePayloads.ts:109#...(input.startsAt ? { starts_at: input.startsAt } : {})`). The §7.1 details only check the start against the arrival and never write it again (`travel-buddy-standalone/src/features/trips/planning/__tests__/tripStructureDetails.test.ts:48#start, required arrival, both buffers and confidence ride the base command`).
 
 **One honest change in the shared client.** A refusal the ROUTE makes before the kernel has a body with an `error` code and no `reason`. Examples: a §9.3 field the proposal door refuses, "not a member", a Trust restriction. Before this change the client read that body as "couldn't reach the trip, try again". It is now a refusal in the server's words (`travel-buddy-standalone/src/services/tripCommands.ts:180#&& typeof body.reason !== 'string' && typeof body.error === 'string' && body.retryable !== true`). A 503, a 401, a retryable answer and an unreadable body still count as unavailable (`travel-buddy-standalone/src/services/__tests__/tripCommands.routeRefusal.component.test.ts:28#a 4xx the route answered with an error code is a refusal`). The server half is pinned (`artifacts/api-server/src/test/tripProductSurfacesDoor.test.ts:104#a refusal the route makes before the kernel carries an`).
 
@@ -11710,15 +11717,15 @@ Measured on branch `claude/wave4-build-20261017` against the working tree, 2026-
 
 | row | was | now | evidence |
 | --- | --- | --- | --- |
-| TR13 `TripStage` | W | **C** | **Its stated gap is closed:** *"a stage the product makes has no boundaries and never changes state."* (1) The composer's ADD_STAGE now carries an optional start and end, typed in the city's zone (`travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:199#...stageBoundsDraft(bounds, city.timezone).value`, `travel-buddy-standalone/src/features/trips/planning/tripStructureEntries.ts:108#return send(tripId, boundedStageCommand(input), idempotencyKey);`). (2) A new card on the trip screen dates any stage and moves it through its lifecycle (`travel-buddy-standalone/app/trip/[id].tsx:636#<TripStageControls tripId={trip.id}`). UPDATE_STAGE carries only the boundaries that changed (`travel-buddy-standalone/src/features/trips/stages/tripStagePayloads.ts:68#return { ok: true, type: 'UPDATE_STAGE', payload: { stage_id: stageId, patch } };`). START_STAGE is offered only to a planned stage and COMPLETE_STAGE only to an active one (`travel-buddy-standalone/src/features/trips/stages/tripStagePayloads.ts:76#? { ok: true, type: 'START_STAGE', payload: { stage_id: stageId } }`). Boundaries are shown in the stage's own zone. A stage whose zone this phone cannot compute in is not offered for dating, because an empty field would clear its dates (`travel-buddy-standalone/src/features/trips/stages/TripStageControls.tsx:147#const zoneOk = usableZone(st.timezone) !== null`). Tests: `travel-buddy-standalone/src/features/trips/stages/__tests__/TripStageControls.component.test.tsx:58#Set dates: the typed wall times are read back in the stage` and `travel-buddy-standalone/src/features/trips/stages/__tests__/tripStageEntries.test.ts:25#a new start on an undated stage sends starts_at alone`. The kernel half: ADD_STAGE with boundaries ran on portava-ci's live tier (`artifacts/api-server/src/test/tripKernelLive.test.ts:163#stageOne = (await step("ADD_STAGE_1", {`). The lifecycle ran on production's kernel (`docs/TRIPS-PRODUCTION-ACTIVATION.md:85#lifecycle`). |
-| TR65 §4.2 event trip.stage_started | W | **C** | **Its only gap was the product.** The stage card's Start stage sends START_STAGE for a planned stage (`travel-buddy-standalone/src/features/trips/stages/__tests__/TripStageControls.component.test.tsx:41#Start stage sends START_STAGE for that stage`), and the kernel emits the event (`artifacts/api-server/src/migrations/2779_trip_kernel_plan_lifecycle_and_temporal_guard.sql:241#v_event_type := 'trip.stage_started';`). START_STAGE is unflagged at the door and was executed on production's kernel (TR13). The new real-chain suite asserts the event at the next version (`artifacts/api-server/src/test/db/tripProductSurfacesTwoLive.db.test.ts:102#START_STAGE then COMPLETE_STAGE move the stage`; CI only, not run here). |
+| TR13 `TripStage` | W | **C** | **Its stated gap is closed:** *"a stage the product makes has no boundaries and never changes state."* (1) The composer's ADD_STAGE now carries an optional start and end, typed in the city's zone (`travel-buddy-standalone/src/features/trips/planning/TripStructureComposer.tsx:193#...stageBoundsDraft(bounds, city.timezone).value`, `travel-buddy-standalone/src/features/trips/planning/tripStructureEntries.ts:108#return send(tripId, boundedStageCommand(input), idempotencyKey);`). (2) A new card on the trip screen dates any stage and moves it through its lifecycle (`travel-buddy-standalone/app/trip/[id].tsx:725#<TripStageControls tripId={trip.id}`). UPDATE_STAGE carries only the boundaries that changed (`travel-buddy-standalone/src/features/trips/stages/tripStagePayloads.ts:68#return { ok: true, type: 'UPDATE_STAGE', payload: { stage_id: stageId, patch } };`). START_STAGE is offered only to a planned stage and COMPLETE_STAGE only to an active one (`travel-buddy-standalone/src/features/trips/stages/tripStagePayloads.ts:76#? { ok: true, type: 'START_STAGE', payload: { stage_id: stageId } }`). Boundaries are shown in the stage's own zone. A stage whose zone this phone cannot compute in is not offered for dating, because an empty field would clear its dates (`travel-buddy-standalone/src/features/trips/stages/TripStageControls.tsx:149#const zoneOk = usableZone(st.timezone) !== null`). Tests: `travel-buddy-standalone/src/features/trips/stages/__tests__/TripStageControls.component.test.tsx:63#Set dates: the typed wall times are read back in the stage` and `travel-buddy-standalone/src/features/trips/stages/__tests__/tripStageEntries.test.ts:25#a new start on an undated stage sends starts_at alone`. The kernel half: ADD_STAGE with boundaries ran on portava-ci's live tier (`artifacts/api-server/src/test/tripKernelLive.test.ts:163#stageOne = (await step("ADD_STAGE_1", {`). The lifecycle ran on production's kernel (`docs/TRIPS-PRODUCTION-ACTIVATION.md:85#lifecycle`). |
+| TR65 §4.2 event trip.stage_started | W | **C** | **Its only gap was the product.** The stage card's Start stage sends START_STAGE for a planned stage (`travel-buddy-standalone/src/features/trips/stages/__tests__/TripStageControls.component.test.tsx:44#Start stage sends START_STAGE for that stage`), and the kernel emits the event (`artifacts/api-server/src/migrations/2779_trip_kernel_plan_lifecycle_and_temporal_guard.sql:241#v_event_type := 'trip.stage_started';`). START_STAGE is unflagged at the door and was executed on production's kernel (TR13). The new real-chain suite asserts the event at the next version (`artifacts/api-server/src/test/db/tripProductSurfacesTwoLive.db.test.ts:102#START_STAGE then COMPLETE_STAGE move the stage`; CI only, not run here). |
 | TR15 Commitment, hard/soft with required arrival | W | **C** | **Its stated gap is closed:** *"the product never writes the required arrival."* The composer's commitment mode now writes the required arrival beside the flexibility it already wrote (`travel-buddy-standalone/src/features/trips/planning/tripStructureDetails.ts:131#required_arrival_at: d.requiredArrivalAt`, `travel-buddy-standalone/src/features/trips/planning/tripStructureEntries.ts:118#return send(tripId, detailedCommitmentCommand(input), idempotencyKey);`). It also writes the start and refuses an arrival after the start before anything is sent, as 2761's CHECK would (`travel-buddy-standalone/src/features/trips/planning/tripStructureDetails.ts:118#LOCAL_ARRIVAL_AFTER_START`). Test: `travel-buddy-standalone/src/features/trips/planning/__tests__/TripStructureComposer.component.test.tsx:264#a commitment carries its start, the time to be there by, both buffers`. The kernel half: the live tier's commitment carries §7's 19:00 / 18:45 example (`artifacts/api-server/src/test/tripKernelLive.test.ts:195#required_arrival_at: "2026-10-02T18:45:00Z"`). |
 | TR124 latenessTolerance | W | **C** | **Its stated gap is closed:** *"the column has no product writer."* The composer writes "still fine if late by", in whole minutes, as interval text (`travel-buddy-standalone/src/features/trips/planning/tripStructureDetails.ts:132#lateness_tolerance: lateness`). Its body grades the field's presence (*"Absent."*), not a consumer. The flagged feasibility consumer is TR123's question, below. |
 | TR125 prepDuration | W | **C** | **Its stated gap is closed:** *"the column has no product writer."* The composer writes "time needed to get ready" (`travel-buddy-standalone/src/features/trips/planning/tripStructureDetails.ts:133#prep_duration: prep`). A negative or fractional value is refused locally (`travel-buddy-standalone/src/features/trips/planning/__tests__/tripStructureDetails.test.ts:71#every refusal is a 2761 CHECK`). |
 | TR127 confidence on a commitment | W | **C** | **Its stated gap is closed:** *"the composer has no confidence field."* It now offers *How sure is it?* with four stated values (`travel-buddy-standalone/src/features/trips/planning/tripStructureDetails.ts:59#export const CONFIDENCE_STEPS = [0.25, 0.5, 0.75, 1] as const;`), or none. A third decimal is refused rather than rounded by `numeric(3,2)` (`travel-buddy-standalone/src/features/trips/planning/tripStructureDetails.ts:134#confidence: d.confidence`). |
-| TR149 Attendance | W | **C** | **Its only gap was the product.** A "Who's going" card on the trip screen lists each open plan (`travel-buddy-standalone/app/trip/[id].tsx:687#<TripPlanAttendanceCard tripId={trip.id}`). For each, it shows the server's `goingUserIds` count, never a count of every answer (`travel-buddy-standalone/src/features/trips/plans/tripAttendancePayloads.ts:80#return p ? p.goingUserIds.length : null;`), and the viewer's own answer. It sends JOIN_PLAN for a first answer and SET_PLAN_ATTENDANCE to change one (`travel-buddy-standalone/src/features/trips/plans/tripAttendancePayloads.ts:59#? { ok: true, type: 'JOIN_PLAN', payload: { plan_id: planId, attendance_state: target } }`). It sends LEAVE_PLAN to leave (`travel-buddy-standalone/src/features/trips/plans/tripAttendancePayloads.ts:54#: { ok: true, type: 'LEAVE_PLAN', payload: { plan_id: planId } };`). So all five of 2771's states are reachable, `left` only by leaving. No command names a user. Tests: `travel-buddy-standalone/src/features/trips/plans/__tests__/tripAttendance.test.ts:22#no row: JOIN_PLAN with the state` and `travel-buddy-standalone/src/features/trips/plans/__tests__/TripPlanAttendanceCard.component.test.tsx:43#answering sends the viewer`. |
+| TR149 Attendance | W | **C** | **Its only gap was the product.** A "Who's going" card on the trip screen lists each open plan (`travel-buddy-standalone/app/trip/[id].tsx:698#<TripPlanAttendanceCard tripId={trip.id}`). For each, it shows the server's `goingUserIds` count, never a count of every answer (`travel-buddy-standalone/src/features/trips/plans/tripAttendancePayloads.ts:80#return p ? p.goingUserIds.length : null;`), and the viewer's own answer. It sends JOIN_PLAN for a first answer and SET_PLAN_ATTENDANCE to change one (`travel-buddy-standalone/src/features/trips/plans/tripAttendancePayloads.ts:59#? { ok: true, type: 'JOIN_PLAN', payload: { plan_id: planId, attendance_state: target } }`). It sends LEAVE_PLAN to leave (`travel-buddy-standalone/src/features/trips/plans/tripAttendancePayloads.ts:54#: { ok: true, type: 'LEAVE_PLAN', payload: { plan_id: planId } };`). So all five of 2771's states are reachable, `left` only by leaving. No command names a user. Tests: `travel-buddy-standalone/src/features/trips/plans/__tests__/tripAttendance.test.ts:22#no row: JOIN_PLAN with the state` and `travel-buddy-standalone/src/features/trips/plans/__tests__/TripPlanAttendanceCard.component.test.tsx:43#answering sends the viewer`. |
 | TR83 `trip_plan_participants` | W | **C** | **Its wave-3 hold is closed:** *"no product surface that issues JOIN_PLAN."* The attendance card (TR149) is the table's product writer, through its only writer family. 2771 and 2772 are in the production ledger. The unflagged `/structure` read serves the rows, and hides attendance on any plan whose scope keeps the plan from the viewer. JOIN_PLAN ran on the live tier (`artifacts/api-server/src/test/tripKernelLive.test.ts:206#const joined = await step("JOIN_PLAN", {`). |
-| TR154 decisionRule | W | **C** | **Its stated gap is closed:** *"It creates a proposal only through /replan, which skips CREATE_PROPOSAL while the kernel flag is off."* The votes card now holds a "Propose a change" form (`travel-buddy-standalone/src/features/trips/planning/TripBallotsCard.tsx:95#<TripProposalComposer key="proposal-composer"`). It sends CREATE_PROPOSAL straight to the unflagged door, with the rule the proposer chose from 2774's four. The host's rule, the column default, is shown selected and is still sent (`travel-buddy-standalone/src/features/trips/planning/tripProposalPayloads.ts:82#decision_rule: input.decisionRule,`). The proposal joins the open votes, where the same card votes and decides under that rule. **Only types whose acceptance changes nothing by itself are offered** (`travel-buddy-standalone/src/features/trips/planning/tripProposalPayloads.ts:40#export const OFFERED_PROPOSAL_TYPES = ['stage_change', 'add_commitment', 'other'] as const;`). The reason: ACCEPT_PROPOSAL applies add/move/cancel_plan to `trip_plan_items` inside the kernel (`artifacts/api-server/src/migrations/2775_trip_kernel_proposal_governance_and_apply.sql:269#IF v_role = 'add_plan' THEN`), and that would write plans around the plan route's cutover and its plan-edit permission. The screen says that accepting records the decision and changes nothing by itself. Tests: `travel-buddy-standalone/src/features/trips/planning/__tests__/TripProposalComposer.component.test.tsx:83#mounted in the votes card`, `travel-buddy-standalone/src/features/trips/planning/__tests__/tripProposals.test.ts:48#the offered types are 2763`. The kernel half: a rule-carrying proposal created and accepted on the live tier (`artifacts/api-server/src/test/tripKernelLive.test.ts:222#decision_rule: "host"`). |
+| TR154 decisionRule | W | **C** | **Its stated gap is closed:** *"It creates a proposal only through /replan, which skips CREATE_PROPOSAL while the kernel flag is off."* The votes card now holds a "Propose a change" form (`travel-buddy-standalone/src/features/trips/planning/TripBallotsCard.tsx:77#<TripProposalComposer key="proposal-composer"`). It sends CREATE_PROPOSAL straight to the unflagged door, with the rule the proposer chose from 2774's four. The host's rule, the column default, is shown selected and is still sent (`travel-buddy-standalone/src/features/trips/planning/tripProposalPayloads.ts:82#decision_rule: input.decisionRule,`). The proposal joins the open votes, where the same card votes and decides under that rule. **Only types whose acceptance changes nothing by itself are offered** (`travel-buddy-standalone/src/features/trips/planning/tripProposalPayloads.ts:40#export const OFFERED_PROPOSAL_TYPES = ['stage_change', 'add_commitment', 'other'] as const;`). The reason: ACCEPT_PROPOSAL applies add/move/cancel_plan to `trip_plan_items` inside the kernel (`artifacts/api-server/src/migrations/2775_trip_kernel_proposal_governance_and_apply.sql:269#IF v_role = 'add_plan' THEN`), and that would write plans around the plan route's cutover and its plan-edit permission. The screen says that accepting records the decision and changes nothing by itself. Tests: `travel-buddy-standalone/src/features/trips/planning/__tests__/TripProposalComposer.component.test.tsx:83#mounted in the votes card`, `travel-buddy-standalone/src/features/trips/planning/__tests__/tripProposals.test.ts:48#the offered types are 2763`. The kernel half: a rule-carrying proposal created and accepted on the live tier (`artifacts/api-server/src/test/tripKernelLive.test.ts:222#decision_rule: "host"`). |
 | TR88 `trip_proposals` | W | **C** | **Its wave-3 hold is closed:** *"it creates a proposal only through the replan card's kernel-only path."* The product's proposal form (TR154) populates the table through the unflagged door, and the payload passes the door unchanged, because its §9.3 fields are already under the canonical keys (`artifacts/api-server/src/test/tripProductSurfacesDoor.test.ts:88#reaches trip_kernel_execute verbatim`). 2763, 2774 and 2775 are in the production ledger. `/decisions` serves the rows unflagged. CREATE_PROPOSAL ran on the live tier (`artifacts/api-server/src/test/tripKernelLive.test.ts:220#proposalId = (await step("CREATE_PROPOSAL", {`). |
 | TR122 Commitment contract | W | W | **Built further: the product now writes six of §7.1's seven fields.** It writes start, required arrival, lateness tolerance, prep duration, flexibility and confidence (TR15, TR124, TR125, TR127). **Still W: `place` is not written.** `trip_commitments.place_id` names a `public.places` row (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:259#trip_commitments.place_id denotes public.places.id`). Nothing the app can pick returns one: the location registry's ids are cities, and a gateway venue's id is a `discovery_places` id (the input-assistance venue binding; census-input-intelligence's to grade). Writing either would store a place nobody can resolve, so the composer does not offer one (`travel-buddy-standalone/src/features/trips/planning/StructureDetailFields.tsx:15#WHERE IS NOT ASKED FOR`). Closing this needs a client source of `public.places` ids, which means a product ruling. |
 | TR123 arrival semantics | W | W | **The product gap is closed:** the required arrival is written (TR15). **Still W on the second blocker its own last statement names:** its consumer, the feasibility read, rides the operational flag (`artifacts/api-server/src/routes/tripFeasibility.ts:317#const gate = await tripOperationalProjectionsGate(sc);`). This is TR126's question. If the lead rules that a field row needs only population plus an unflagged serve, TR123 and TR126 move together. |
@@ -11772,8 +11779,8 @@ Fable pass 2 ACCEPTED TR13, TR15, TR65, TR83, TR88, TR124, TR125, TR127, TR149 a
 
 **What changed.**
 - Neither projection issues anything from a build. The facts (windows, conflicts, at-risk commitments, the portfolio change) are still computed and served, and each report says by name that nothing was recorded:
-  - `artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:297#derivedEventsNotIssuedFromARead()`
-  - `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:427#recorded.skipped = READ_PATH_NOT_ISSUED;`
+  - `artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:298#derivedEventsNotIssuedFromARead()`
+  - `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:469#recorded.skipped = READ_PATH_NOT_ISSUED;`
   - `artifacts/api-server/src/domain/trips/events/tripDerivedEvents.ts:100#export const READ_PATH_NOT_ISSUED`
 - The issuers are kept and unit-tested (`recordDerivedEvents`; `recordOpportunityChange`, moved out of the build). Nothing in the tree calls either today.
 - Proved on the replayed chain under production's flags:
@@ -11781,12 +11788,12 @@ Fable pass 2 ACCEPTED TR13, TR15, TR65, TR83, TR88, TR124, TR125, TR127, TR149 a
   - `artifacts/api-server/src/test/db/tripsDoorsAuthorizationPressed.db.test.ts:203#F1 the FIRST /today on a trip with commitments is a 200`
 
 **The same branch also fixes two other things.**
-- A reservation DELETE while the gate is closed with the flag ON destroys nothing (`artifacts/api-server/src/routes/tripReservations.ts:706#if (history.reason !== "flag_off")`; `artifacts/api-server/src/test/db/tripsDoorsAuthorizationPressed.db.test.ts:216#F2 DELETE while the gate is closed with the flag ON`). Before, it fell back to the flag-off hard delete. The hard delete is now reached only when the flag is DEFINITELY off: the gate reads the flag tri-state, and an unreadable flag is `flag_unknown`, never `flag_off` (`artifacts/api-server/src/domain/trips/policies/tripOperationalProjections.ts:104#if (flagState === "unknown") {`). An unreadable flag or schema answers a retryable 503 TRIP_PROJECTION_UNAVAILABLE; an absent schema (a stable state) answers feature_disabled, as `refusalForGate` does. F2 injects both faults: a schema-probe error, and an error on the flag read itself.
+- A reservation DELETE while the gate is closed with the flag ON destroys nothing (`artifacts/api-server/src/routes/tripReservations.ts:741#if (history.reason !== "flag_off")`; `artifacts/api-server/src/test/db/tripsDoorsAuthorizationPressed.db.test.ts:216#F2 DELETE while the gate is closed with the flag ON`). Before, it fell back to the flag-off hard delete. The hard delete is now reached only when the flag is DEFINITELY off: the gate reads the flag tri-state, and an unreadable flag is `flag_unknown`, never `flag_off` (`artifacts/api-server/src/domain/trips/policies/tripOperationalProjections.ts:104#if (flagState === "unknown") {`). An unreadable flag or schema answers a retryable 503 TRIP_PROJECTION_UNAVAILABLE; an absent schema (a stable state) answers feature_disabled, as `refusalForGate` does. F2 injects both faults: a schema-probe error, and an error on the flag read itself.
 - The trip chat takes its owner. The owner is the thread's admin (Telegraph's host rule), under the production CHECK `role IN ('member', 'admin')`, and a pending invitee or a member who left is no longer put in the chat (`artifacts/api-server/src/lib/chatSync.ts:400#export function tripChatThreadRole(`, `artifacts/api-server/src/lib/chatSync.ts:409#export function isAcceptedTripRow(`; `artifacts/api-server/src/test/db/tripsDoorsAuthorizationPressed.db.test.ts:257#F3 the trip chat takes its owner under the production CHECK`). The owner is taken from `trips.owner_id`, as `requireTripMember` does, so an owner with no `trip_members` row (2337 found such trips) is still put in the chat as its admin and never evicted (`artifacts/api-server/src/lib/chatSync.ts:419#export function withTripOwner<`; F3 and `artifacts/api-server/src/test/telegraphRosterReadEviction.test.ts` prove it for both syncs).
 
 | row | was | now | evidence |
 | --- | --- | --- | --- |
-| TR61 §4.2 event trip.commitment_at_risk | W | W | **Restated: no producer.** Its only producer was the freedom projection's build, which no longer issues it, because a read must not move `trips.version` (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:297#derivedEventsNotIssuedFromARead()`). MARK_COMMITMENT_AT_RISK itself is unchanged and proven on the real kernel (2785). A producer needs either a derived-event path that does not move the editable version (a kernel change: a migration), or an engine that runs outside a read and whose version moves the lead accepts. **BLOCKED — LEAD DECISION** on which. |
+| TR61 §4.2 event trip.commitment_at_risk | W | W | **Restated: no producer.** Its only producer was the freedom projection's build, which no longer issues it, because a read must not move `trips.version` (`artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts:298#derivedEventsNotIssuedFromARead()`). MARK_COMMITMENT_AT_RISK itself is unchanged and proven on the real kernel (2785). A producer needs either a derived-event path that does not move the editable version (a kernel change: a migration), or an engine that runs outside a read and whose version moves the lead accepts. **BLOCKED — LEAD DECISION** on which. |
 | TR62 §4.2 event trip.free_window_created | W | W | **Restated: no producer**, as TR61, for OPEN_FREE_WINDOW. The windows are still computed and served on every read; they are not recorded as events. **BLOCKED — LEAD DECISION**, the same one. |
 
 - NOT-GRADED: artifacts/api-server/src/lib/chatSync.ts — census-telegraph's trip-chat sync, cited for the owner-role and accepted-crew fix the same branch carries; no census-trips row rests on it.
@@ -11801,3 +11808,357 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 ### November 9 release evidence
 
 Trip discovery and privacy serializers now apply the shared current-status/expiry decisions to dated and undated trips. The active trip presentation and saved source readers reconcile changed records without regrading the command model, membership, safety, radio or deployed performance requirements.
+
+### Correction (2026-12-24, TR425) — a layover belongs to the part of the journey it happens in: built, and every reason this record gives against it is withdrawn. NO ROW MOVES
+
+*Branch `claude/layover-trip-leg-20261224`. Server and app; no migration, no flag change, nothing applied, flipped or deployed.*
+
+**What was wrong in this record.** TR425 has one verdict row, in §3. Every reason recorded for it, there and later, is false today:
+
+- *"there is no leg (TR14) to delegate from"* (§3), *"apply 2761"* (§68.2): `trip_legs` is on production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:311#2761_trip_legs_and_commitments`), and the product issues ADD_LEG (TR79, C).
+- *"no trip field references a layover"* (§3), *"there is no `leg_id`"* (§75.6), *"needs a schema change, then the owner's apply"* (§79): a flight of the trip names its leg (`artifacts/api-server/src/migrations/2782_trip_transport_segments.sql:46#NULL REFERENCES public.trip_legs(id) ON DELETE SET NULL`), and a layover session names the two flights it lies between (`artifacts/api-server/src/migrations/3827_layover_sessions_flight_connection.sql:122#CONSTRAINT layover_sessions_arrival_segment_id_fkey REFERENCES public.trip_transport_segments(id) ON DELETE SET NULL`). Both are on production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:395#2782_trip_transport_segments`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:1759#3827_layover_sessions_flight_connection`). So the leg follows from the session's own two flights. No column and no migration is missing, and nothing is matched by airport and time, which §75.6 rightly refused.
+- *"The seam exists; it is an FK nothing reads"* (§70.4) came closest. Until this change the API took a leg together with a flight, no screen sent one, and nothing acted on it.
+
+**What is built.**
+
+- *Where a layover sits is derived, never guessed.* It is one leg flown with a connection, or what lies between two legs that meet; a flight without a leg, legs that do not meet and a flight that is gone are each said by name, and legs that could not be read are `unknown`, never "no leg" (`artifacts/api-server/src/services/airport/LayoverJourney.ts:193#export function placementOf(`). The trip and the layover give the same answer. Proved: `artifacts/api-server/src/test/db/layoverJourney.db.test.ts:152#J1 each placement, from the legs the flights carry`, `artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:1088#F1 the whole way is one leg flown with a connection`, `artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:1108#F2 two legs that meet at London`.
+- *The trip hands over while the layover runs.* From the landing to the departure, Today's current plan is the traveller's own layover, with its session id (`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:319#const running = currentLayover(ofViewer, viewerId, nowMs), handsOver`). The trip's phase reads that person's layover and nobody else's (`artifacts/api-server/src/domain/trips/services/TripOperationalPhase.ts:202#export function planForPhaseOf(`), and the trip page shows it and opens it (`travel-buddy-standalone/src/features/trips/layover/TripRunningLayover.tsx:88#export function TripRunningLayover(`). Proved: `artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:455#A3 while it runs the trip hands over to it, and it keeps the trip`, `artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:502#A7 finishing it ends the hand-over everywhere and leaves the way back to the trip`, `artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:737#C2 each is started on its own, and the trip hands over to the one that runs and to no other`, `artifacts/api-server/src/test/db/layoverToday.db.test.ts:153#D2 the day before the trip, its first day and its last day`.
+- *The layover keeps the journey.* Its own screen names the trip, the leg, the flight before it and the flight after it, says when a flight and the layover count with different times, and leads back to the trip (`artifacts/api-server/src/services/airport/LayoverJourney.ts:689#export async function readJourney(`; `travel-buddy-standalone/src/components/layover/LayoverJourneyCard.tsx:49#export function LayoverJourneyCard(`). A flight that is cancelled, or goes at another time than the countdown uses, is said at the very top of that screen, above the countdown (`travel-buddy-standalone/src/components/layover/LayoverFlightWarning.tsx:54#export function useFlightWarning(`); once the new time is taken over, nothing on the screen counts with the old one (`artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:1886#M7 the page of the layover counts with the old time until he takes the new one over`). A layover typed by hand can be tied to the trip's flights afterwards (`artifacts/api-server/src/routes/layoverJourney.ts:129#router.post("/airport/sessions/:id/journey"`; `artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:579#B2 typed with no trip: it offers the flights it could belong to`).
+- *A flight can be placed, corrected and removed.* Any member says which leg a flight is flown on (`artifacts/api-server/src/server/trips/flightSegmentRoute.ts:318#router.put("/trips/:tripId/flight-segments/:segmentId/leg"`). Its times are changed, and it is taken out, by the person who entered it, the trip's owner or a co-host (`artifacts/api-server/src/server/trips/flightSegmentRoute.ts:398#router.patch("/trips/:tripId/flight-segments/:segmentId"`, `artifacts/api-server/src/server/trips/flightSegmentRoute.ts:490#router.delete("/trips/:tripId/flight-segments/:segmentId"`). The generic command door asks the same rules (`artifacts/api-server/src/server/trips/flightSegmentRoute.ts:568#export async function openTransportDoor(`). That person's own layover follows the flight, and its row in the plan follows the layover (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:509#E1 the flight is rescheduled`, `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:897#G1 UPDATE_TRANSPORT_SEGMENT`).
+- *A layover's row in the plan ends with it.* Completed is done, cancelled is cancelled, and a layover that changes trips leaves the plan it was in (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:253#M7 a layover that is over is over in the plan`, `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:266#M8 a layover moved to another trip is in that trip only`). Before, a finished layover stood in the plan as confirmed for ever.
+- *The row follows the layover, and is not changed beside it.* While the layover is live its traveller is sent to it from every door of the plan, and nobody else can move, finish or remove the slot; what the layover does not say, a note for instance, stays the traveller's to change (`artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:1762#L1 while it is live its traveller is sent to the layover, from every door of the plan`, `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1474#P10 what a phone queued while it was offline is refused the same way`). Before, a host could move or delete it, and the next change of the layover wrote it back.
+- *A layover can be taken out of the trip again.* Until its traveller is on the way back it can be freed of trip and flights, and goes on as it was (`artifacts/api-server/src/routes/layoverJourney.ts:178#router.delete("/airport/sessions/:id/journey"`; `artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:1708#K2 who may, and when: its traveller, also when he is off the trip`).
+- *What its traveller had hidden stays hidden.* A layover that leaves the trip and comes back has the privacy, the notes and the lock it had there. People who had been chosen by name are not brought back, because 3727 lets no such choice live again (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:376#M15 out of a trip and back in it, the row is what its traveller had last made of it there`).
+- *A traveller hears when somebody else changes their flight.* The layover does not move by another person's word, so its traveller is told, by the flight and with nobody's name (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1557#T1 the host moves a flight to an earlier hour`, `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1669#T5 a flight that was taken out of the trip is told, through either door`). Whoever last knew otherwise is told once more when the flight goes after all or is changed back, also when they had reported something else themselves in between (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1627#T18 what a traveller was told once is told again when they had reported something else since`, `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1610#T16 a flight that goes after all, or is changed back`). The person who made the change learns nothing of it (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1781#T12 the person who changed it hears nothing of this`).
+- *Conflicts are one person's too.* The timeline, the preview of a change and Compass name a layover as a conflict only to the person whose layover it is, and only for a plan that runs out of it (`artifacts/api-server/src/domain/trips/policies/layoverInPlan.ts:119#export function overlapsToTell(`). Proved: `artifacts/api-server/src/test/db/layoverInPlan.db.test.ts:541#T1 the traveller is told of what runs out of the layover`, `artifacts/api-server/src/test/db/layoverInPlan.db.test.ts:557#T2 somebody else is told of no conflict with it, and not what it is`, `artifacts/api-server/src/test/db/layoverInPlan.db.test.ts:629#P1 the impact preview and the simulation follow the same rule`, `artifacts/api-server/src/test/db/layoverInPlan.db.test.ts:700#C1 Compass finds a conflict only with the reader's own layover`.
+- *The trip's map draws it.* The viewer's own layover stands at its airport and opens from there. It is never one of the trip's stops, so no route and no distance runs by way of the stopover (`travel-buddy-standalone/src/features/trips/map/tripLayoverPoints.ts:109#export function layoverMapObject(`; `artifacts/api-server/src/test/db/layoverOnTripMap.db.test.ts:107#M2 it reaches the map as its own point: the plan row keeps no coordinates`, `travel-buddy-standalone/src/features/trips/map/__tests__/tripLayoverPoints.test.ts:129#the trip does not know the point: no route, no distance`).
+- *A layover is one person's.* Two travellers on the same flights have one each. Somebody else's no longer keeps a member's plans out of its hours, and one's own holds one's own stops (`artifacts/api-server/src/domain/trips/commands/layoverOverlap.ts:50#export async function resolveLayoverOverlap`; `artifacts/api-server/src/test/db/layoverInPlan.db.test.ts:135#K1 somebody else on the trip adds a plan during a layover`, `artifacts/api-server/src/test/db/layoverInPlan.db.test.ts:153#K3 the traveller adds and moves stops inside the layover`). A plan of the traveller that outlasts the layover is still refused (`artifacts/api-server/src/test/db/layoverInPlan.db.test.ts:165#K4 a plan of the traveller that begins before the layover`). No answer, count, refusal or snapshot tells another member that somebody has a layover (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1047#N1 a host who changes, cancels and removes a flight`, `artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:942#E5 the third is not told that somebody has a layover`), and a booking reference goes only to the person who entered the flight (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1014#B1 no reply gives a booking reference`).
+
+**Owner's decision of 2026-12-24: a private plan is its maker's alone.** Only the person who added a private plan can change, finish or remove it, at every door and with one answer (`artifacts/api-server/src/server/trips/privateAnchorShares.ts:245#export async function privateItemEditRefusal(`; `artifacts/api-server/src/test/db/privatePlanIsItsCreators.db.test.ts:181#whoever did not add it hears one sentence at every door, and nothing is written`). A layover refused what other private plans allowed, and that alone could tell which one it was. The one exception: when its maker has left the trip, the trip's owner can finish it, move it or clear it away (`artifacts/api-server/src/test/db/privatePlanIsItsCreators.db.test.ts:285#left behind: the trip's owner finishes it and clears it away`). The order of the list stays the trip's. The app offers only what is accepted (`travel-buddy-standalone/src/lib/privatePlan.ts:33#export function mayChangePlanItem(`). This replaces what §81 says of the plan item PATCH (*"an organizer may change a private item's time and status"*) and what §90 says of it.
+
+**What it does not do.**
+
+- A change that a person makes to a flight moves that person's layover only. A fellow traveller's keeps its times, and tells its own traveller that flight and layover disagree (`artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:987#E8 a delay that one of them reports moves that person's layover`).
+- A landing that moves by less than ten minutes, or a departure that gets less than five minutes later, sends no notice; the layover's own page still says that the two disagree (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1574#T2 a later departure is told from five minutes on`).
+- Another member can still tell a layover from another private plan by trying. A confirmed private plan whose slot the crew sees keeps their plans out of its hours and is their current plan while it runs (since 2026-12-28 one that is kept from them altogether no longer keeps their plans out, see TR54); a layover does neither, because it is one person's. Closing that would mean that a layover keeps the others' plans out again. No answer says what it is.
+- For the others the row stands on the day of the layover's own airport, not on that of the trip's clock, as before.
+- Found beside it and not changed: a plan that a proposal adds is stored without saying that its place is public (`artifacts/api-server/src/migrations/2775_trip_kernel_proposal_governance_and_apply.sql:278#coalesce(v_prop_payload->'plan'->>'status','tentative'),`), so the crew that voted for it reads "Private plan", and it belongs to whoever accepted it. The app's own composer offers no such proposal. Migration 4417 changes this for newly voted plans where it is installed. See the joined source review below.
+- The switches close the layover's doors, its hand-over and its notices. They do not change how a layover's row that is already in a plan is treated: it stays one person's, also while they are off.
+- TR14's gap stands. `leg_type` is still a list of transport modes, so a layover is not a kind of leg here; it is what a leg hands over to. ADD_LEG still carries no times.
+- The catalogue still says of `trip_legs` *"No writer yet (§4 command path pending)"* (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:79#travel between two trip_stages. No writer yet`). That has been false since 2765 gave it ADD_LEG (`artifacts/api-server/src/migrations/2765_trip_kernel_leg_and_commitment_families.sql:118#INSERT INTO public.trip_legs`). Only a migration can correct a stored comment, and none is written here. Read this record, not the comment.
+
+**Tests, run for this section on 2026-12-24.** PostgreSQL 16 with PostGIS (local, the repository's migrations), each suite with production's 2026-10-23 flags and again with the default base, all green: `layoverTripJourneyScenarios` 88 / 88, `layoverTripSync` 93 / 93, `layoverJourney` 36 / 36, `layoverInPlan` 35 / 35, `layoverToday` 7 / 7, `layoverOnTripMap` 8 / 8, `layoverOtherReaders` 6 / 6, `privatePlanIsItsCreators` 39 / 39. The stories of `layoverTripJourneyScenarios` were written by somebody who built none of it; on the release before this change 5 of the 87 written by then passed. App: every component suite, 17,926 / 17,926, and the browser suites, 77 / 77; the suites that the last changes touch once more on the final code. Server: all 2,413 unit files. Each new rule was broken once in a private copy to see its test go red. **Not run:** a phone, a simulator, a screen reader, production, a licensed flight feed, the real delivery of a push, and suites that need PostgREST.
+
+| row | was | now | evidence |
+| --- | --- | --- | --- |
+| TR425 Layover nested in journey | W | **W** | **Restated: built.** The leg hands over to the layover while it runs and the layover keeps the journey, as described above (`artifacts/api-server/src/services/airport/LayoverJourney.ts:193#export function placementOf(`, `artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:319#const running = currentLayover(ofViewer, viewerId, nowMs), handsOver`, `artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:455#A3 while it runs the trip hands over to it, and it keeps the trip`). The missing leg, field and schema change are withdrawn as reasons. W: waiting on release (server deploy, next device build), then the owner's signed-in check. |
+| TR182 `currentPlan` | C | **C** | **Restated.** *"from the same clause that set ACTIVE_PLAN"* now has one exception: while the viewer's own layover runs, it is the current plan whatever the phase clause says (`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:319#const running = currentLayover(ofViewer, viewerId, nowMs), handsOver`; `artifacts/api-server/src/test/db/layoverToday.db.test.ts:112#D1 the middle of the trip: each traveller is in their own layover`). |
+| TR264 Layer: safety / logistics points | C | **C** | **Restated.** Beside Safe Return and the transport endpoints the layer now carries the viewer's own live layovers, each at its airport, and never another member's (`artifacts/api-server/src/server/trips/readRoutes/tripLayoverMapLayer.ts:181#export async function withOwnLayovers(`; `artifacts/api-server/src/test/db/layoverOnTripMap.db.test.ts:82#M1 each of two travellers sees their own layover, and the third sees what they would see if there were none`). |
+| TR54 …validates temporal/spatial consistency | C | **C** | **Restated.** An overlap is still refused when a plan is added or given another time, with two exceptions. A layover is one person's and holds that person's stops, so it refuses neither another member's plan nor a stop inside it (`artifacts/api-server/src/domain/trips/commands/layoverOverlap.ts:50#export async function resolveLayoverOverlap`). And since 2026-12-28 a plan that its maker has kept to themselves, or shared only with chosen people, does not refuse the plan of somebody who may not know of it (`artifacts/api-server/src/domain/trips/commands/layoverOverlap.ts:219#async function toldOf(`; `artifacts/api-server/src/test/db/tripDecisions.db.test.ts:253#somebody else's private plan keeps nobody from adding or moving a plan`). An ordinary confirmed plan in the way still refuses, for everybody (`artifacts/api-server/src/test/db/layoverInPlan.db.test.ts:177#K5 an ordinary confirmed plan in the way still refuses`). |
+| TR130 a conflict is not silently rendered as a normal itinerary | C | **C** | **Restated.** A layover is no conflict for anybody but its own traveller, nor for a plan that lies inside it, and the timeline is silent about it for everybody else on purpose: a word would tell that somebody has one (`artifacts/api-server/src/domain/trips/policies/layoverInPlan.ts:119#export function overlapsToTell(`; `artifacts/api-server/src/test/db/layoverInPlan.db.test.ts:557#T2 somebody else is told of no conflict with it, and not what it is`). |
+| TR129 explicitly overridden conflicts | W | **W** | **Stated reason corrected.** *"on every deployment no override is ever recorded"* is false with this change: a plan that only a layover would keep out (since 2026-12-28 also one that only a plan hidden from this person would keep out) is sent again with the override, and the database records it (`artifacts/api-server/src/domain/trips/commands/layoverOverlap.ts:50#export async function resolveLayoverOverlap`). **Still W for the requirement itself:** no surface lets a person override a conflict, and none marks an overridden one. |
+| TR148 PlanScope | W | **W** | **Stated reason corrected.** *"`plan_scope` has no writer the product reaches"* is false with this change: a layover's row is written `solo` (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:186#M1 the row is one person's, private, confirmed`). **Still W:** a person cannot choose the scope of a plan. |
+
+No other row is touched. 451 = 336 C / 113 W / 2 N / 0 X, as above.
+
+### Correction (2026-12-24) — reasons that were already out of date before TR425: the flags, the command callers and the flight rows. NO ROW MOVES
+
+*Branch `claude/layover-trip-leg-20261224`. Records only; nothing is built here.*
+
+The re-derivation of 2026-10-17 rests on three numbered facts. The first half of fact 1 and the reasoning about the door still hold. These parts do not:
+
+- **Fact 1:** *"2797–2799 are not"* on production. All three are (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:759#2797_trip_commitment_recurrences` and the two entries after it).
+- **Fact 2:** *"exactly four callers of `issueTripCommand`"*. There are seven files now: proposals, stages and plan attendance were added after that count (`travel-buddy-standalone/src/features/trips/planning/tripProposals.ts:28#return issueTripCommand(tripId, cmd);`, `travel-buddy-standalone/src/features/trips/stages/tripStageEntries.ts:31#return issueTripCommand(tripId, cmd);`, `travel-buddy-standalone/src/features/trips/plans/tripAttendance.ts:29#return issueTripCommand(tripId, cmd);`).
+- **Fact 3:** *"Both flags are still off."* Both have been ON in production since 2026-10-23, as the correction of 2026-10-24 in this record already says (`artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:388#trip_kernel_enabled": true`, `artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:390#trip_operational_projections_enabled": true`). So the lists "On `trip_operational_projections_enabled`" and "On `trip_kernel_enabled`" under "Not product-only" no longer name a blocker. Each of those rows needs its own reading before anything is said about its grade.
+
+The product enters flights since 2026-10-21 (`travel-buddy-standalone/src/features/trips/layover/tripLayoverConnections.ts:106#export function addTripFlight(`; `artifacts/api-server/src/server/trips/flightSegmentRoute.ts:150#type: "ADD_TRANSPORT_SEGMENT",`) and reads them back behind a flag of their own, which is ON. So *"no product surface issues it"* and *"no unflagged read serves a segment"* are false of TR18 and of every row that says "as TR18". What is left of their reasons:
+
+| row | was | now | evidence |
+| --- | --- | --- | --- |
+| TR18 `TransportSegment` | W | **W** | **Stated reason corrected**, as above. Only flights have a surface; a train, bus, ferry or car cannot be entered. Whether flights alone meet the row is for the lead to rule; the owner's signed-in check (step 1 of the layover retest) is missing either way. |
+| TR268 §14.2 route chains carry cost | W | **W** | **Stated reason corrected:** the product does create segments. **Still W:** the flight form takes no cost, and refuses a field it does not know (`artifacts/api-server/src/server/trips/flightSegmentRoute.ts:56#const addFlightSchema = z.object({`). |
+| TR269 §14.2 route chains carry party size | W | **W** | As TR268. |
+| TR270 §14.2 route chains carry reliability | W | **W** | As TR268. |
+| TR271 §14.2 route chains carry fallback route references | W | **W** | As TR268. |
+| TR283 the TransportSegment contract | W | **W** | As TR18. |
+| TR286 partySize | W | **W** | As TR268. |
+| TR4 Trips owns execution | W | **W** | **Stated reason corrected:** flights are issued by the product, and neither flag holds the row any more. **Still W:** no product surface issues START_PLAN (`travel-buddy-standalone/src/services/tripCommands.ts:58#START_PLAN', 'SKIP_PLAN', 'START_STAGE', 'COMPLETE_STAGE'` is a list of names and issues nothing). |
+
+TR284 keeps its own reason, which is true: no product surface issues SET_TRANSPORT_STATE. 451 = 336 C / 113 W / 2 N / 0 X, as above.
+
+## The restored record outside the trip's own pages (2026-12-26): posts, events, the crew's passport, and who may write to whom — NO ROW MOVES
+
+*Server code and tests. No migration is written, no hosted database was asked, no flag was turned.*
+
+§85.2 and §86.3 stopped a person who was given back only the record of an ended trip from **writing** into it. They were still counted as crew wherever the question is who is on the trip **now**. Asked over the real routes before this change, every door below let that person in exactly where it let a full member in, and turned away somebody who had left.
+
+The rule is unchanged and has one home: `isLiveTripMember` for one person (`artifacts/api-server/src/lib/http.ts:554#export async function isLiveTripMember(`) and `retainedAccessOf` for readers of many rows (`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:84#export function retainedAccessOf(`). The branch `claude/serene-darwin-xqmkio` names the second form `isCurrentCrew`. When it is joined, the row readers below can ask that name; no second copy was made here.
+
+**Closed, for the restored person and, where two people have to be on a trip together, for the other one too:**
+
+| what | where it is decided now |
+| --- | --- |
+| a `trip_only` post: the post, its comments, answers, reactions, translation and recording stamp; the trip's list of posts | `artifacts/api-server/src/routes/posts.ts:1596#const accepted = await isLiveTripMember(`, `artifacts/api-server/src/routes/posts.ts:1909#? await isLiveTripMember(client, post.trip_id, user.id)`, `artifacts/api-server/src/routes/posts.ts:3744#? await isLiveTripMember(userClient, post.trip_id!, userId)`, `artifacts/api-server/src/routes/contentTranslation.ts:84#await isLiveTripMember(sc, tripId, viewerId)`, `artifacts/api-server/src/routes/recordingCaptureStamps.ts:43#await isLiveTripMember(sc,post.trip_id,viewer)` |
+| who liked it, a collection that holds it, the Wall | `artifacts/api-server/src/lib/postLikersGate.ts:172#return await isLiveTripMember(sc, tripId, viewerId);`, `artifacts/api-server/src/routes/collections.ts:539#tripMember.set(key, await isLiveTripMember(`, `artifacts/api-server/src/routes/wall.ts:298#if (isAcceptedMembership(r) && retainedAccessOf(r)` |
+| like, comment, answer, react, bookmark, share, stamp; a comment that only the trip's crew may write | `artifacts/api-server/src/routes/posts.ts:2442#async function checkEngagePermission(`, `artifacts/api-server/src/routes/contentStamps.ts:99#await isLiveTripMember(userClient, p.trip_id, userId)` |
+| being told that somebody mentioned them in such a post | `artifacts/api-server/src/services/tagging/TaggingService.ts:162#const memberSet = new Set((memberRows ?? []).filter(` |
+| a new post or postcard on the trip: 403 `trip_record_read_only`, nothing stored | `artifacts/api-server/src/routes/posts.ts:692#await refuseRetainedTripWrite(res, flagSc, tripId, user.id)`, `artifacts/api-server/src/routes/postcards.ts:321#await refuseRetainedTripWrite(res, sc, p.tripId, user.id)` |
+| an event for a trip: the page, the saved list, collections, translation, calls, an answer, a seat, the queue, a stamp, and every notice about it | `artifacts/api-server/src/lib/eventViewAccess.ts:99#return member?.status === "accepted"`, `artifacts/api-server/src/lib/eventViewAccess.ts:149#TRIP_ROLES.includes(String(m.role)) && retainedAccessOf(m)`, `artifacts/api-server/src/routes/events.ts:4599#retainedAccessOf(row) !== "retained_record_only"` |
+| the crew's view of a passport, read by either of the two: stamps for the crew, availability for the crew, `trip_crew` and `trip_host` | `artifacts/api-server/src/services/passport/PassportProjectionService.ts:517#async function resolveSharedTripRole(` |
+| "we share a trip" as the reason why two people may write to each other; the people offered to write to, and those reachable nearby | `artifacts/api-server/src/lib/messagingPermissions.ts:228#const both = (shared ?? []).some(`, `artifacts/api-server/src/services/interactionPermissions.ts:651#return (shared ?? []).some(`, `artifacts/api-server/src/lib/inputAssistance/socialIdentity.ts:140#const tripIds = [...new Set(`, `artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts:364#retainedAccessOf(row) === "retained_record_only") continue;` |
+| a stamp on a Memory for the trip's crew | `artifacts/api-server/src/routes/contentStamps.ts:519#if (!crew.ok` |
+
+**The row wins over owning the trip.** `loadViewerTripIds` skipped a restored row and then added the same trip again through `trips.owner_id`. It no longer does (`artifacts/api-server/src/lib/mediaEligibility.ts:593#if (id && !recordOnly.has(String(id)))`). When the places cannot be read, every door above withholds, as before.
+
+**Left as they were, on purpose:**
+
+- **Their own posts.** The author reads their own post and what is under it, also with only a record, and it stays in the trip's list for them. Sharing it or writing under it asks for a current place, because the trip's people read that. Taking back an own like, reaction or bookmark stays possible: it only reduces (`artifacts/api-server/src/routes/posts.ts:3099#"or_record"`).
+- **Their posts and events, for the others.** A post belongs to the trip it was put on, as a post of somebody who left does; its audience is the reader's place, not the author's. The host of an event stays its host.
+- **The trip's own record:** the trip, its plan, documents, reservations and chat history (`artifacts/api-server/src/routes/contentTranslation.ts:255#const isMember = await isAcceptedTripMember(`, the trip, route and reservation cards in `artifacts/api-server/src/services/telegraph/shareables.ts:388#const onTrip = await onTripOrUnknown(`, the trip chat at `artifacts/api-server/src/routes/messaging.ts:3891#const crew = await requireTripMember(`), a stamp on the trip itself, and the public events near its destination (`artifacts/api-server/src/routes/events.ts:2410#await sc.from("trip_members").select("role, permissions")`), which are open to everybody anyway.
+- **History in a passport:** the journeys of the person and who was there (`artifacts/api-server/src/services/passport/PassportJourneyService.ts:430#.from("trip_members")`), and "N trips together" (`artifacts/api-server/src/services/passport/SharedContextService.ts:374#together`). They say what was. The list of **upcoming** plans does ask for a current place, since a trip can be opened again. **Such a trip:** The record is the record of a trip that is over. While the trip has new dates, its holder is a visitor: the page, the Passport and the person's own lists show what they show to anybody, and the record is back when the trip has ended (`artifacts/api-server/src/lib/http.ts:772#async function recordStands(`, `artifacts/api-server/src/lib/http.ts:810#export async function tripIdsThatStand(`).
+- **Where a message request says it comes from** (`artifacts/api-server/src/domain/telegraph/policies/requestOrigin.ts:130#isAcceptedTripMember(sc, claim.id, senderId)`): it is a statement about where two people met, and permits nothing.
+
+**Closed by the section after this one:** the calls of a trip's crew, who sees whom on a trip in the circle, the crew's availability, and a Locate My Friends group made from a trip.
+
+**Not part of this change:** the database's own rules. They follow separately.
+
+**Proof.** `artifacts/api-server/src/test/tripRecordAudience.test.ts` asks each door as the organizer, as the restored person, as somebody who left, and as the restored person with a full place. For a write it reads the stored rows afterwards. Each changed place was then broken on its own (the rule dropped, the column not asked for, the old question put back): 70 of 70 were caught.
+
+- NOT-GRADED: artifacts/api-server/src/test/tripRecordAudience.test.ts — the suite of this section; no row's verdict rests on it.
+- NOT-GRADED: artifacts/api-server/src/routes/posts.ts — posts are graded by the Media and Wall censuses; this section only says which question about a trip they ask.
+- NOT-GRADED: artifacts/api-server/src/routes/postcards.ts — postcards are graded by the Media and Passport censuses; cited for the refusal of a new one on the trip.
+- NOT-GRADED: artifacts/api-server/src/routes/contentTranslation.ts — translation is graded elsewhere; cited for the two questions about a trip.
+- NOT-GRADED: artifacts/api-server/src/routes/contentStamps.ts — stamps are graded by the Passport census; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/routes/recordingCaptureStamps.ts — the recording stamp is graded by the Media census; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/routes/collections.ts — collections are graded elsewhere; cited for the preview of a post.
+- NOT-GRADED: artifacts/api-server/src/routes/wall.ts — the Wall census grades it (W17); cited for the trips a viewer is on.
+- NOT-GRADED: artifacts/api-server/src/lib/postLikersGate.ts — the Media census grades it; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/lib/mediaEligibility.ts — the Media census grades it; cited for the row that wins over owning the trip.
+- NOT-GRADED: artifacts/api-server/src/lib/eventViewAccess.ts — who may open an event is not a Trips requirement; cited for events of a trip.
+- NOT-GRADED: artifacts/api-server/src/services/tagging/TaggingService.ts — mentions are graded by the Discovery and Media censuses; cited for who is told.
+- NOT-GRADED: artifacts/api-server/src/services/passport/PassportProjectionService.ts — the Passport census grades it; cited for the crew's view.
+- NOT-GRADED: artifacts/api-server/src/services/passport/PassportJourneyService.ts — the Passport census grades it; cited as left unchanged.
+- NOT-GRADED: artifacts/api-server/src/services/passport/SharedContextService.ts — the Passport census grades it; cited as left unchanged.
+- NOT-GRADED: artifacts/api-server/src/lib/messagingPermissions.ts — the Telegraph census grades it; cited for sharing a trip.
+- NOT-GRADED: artifacts/api-server/src/services/interactionPermissions.ts — the Telegraph and Trust censuses grade it; cited for sharing a trip.
+- NOT-GRADED: artifacts/api-server/src/lib/inputAssistance/socialIdentity.ts — the Input Intelligence census grades it; cited for the people offered.
+- NOT-GRADED: artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts — the Telegraph census grades it; cited for the people of a trip.
+- NOT-GRADED: artifacts/api-server/src/services/telegraph/shareables.ts — the Telegraph census grades it; cited as left unchanged.
+
+## The restored record in what is live (2026-12-26): the crew call, the circle, the crew's availability, a Locate My Friends group, the crew map with its live shares, the Safe Returns of the crew with the alert of a missed check-in, the open meeting points, and the closing of a trip — NO ROW MOVES
+
+*Server code and tests. No migration, no flag turned, no database asked.*
+
+After a successful appeal about a trip that has ended, a person gets back the record of the trip and nothing more (§83, §85.2). Four live views still counted that place as a full one: who is in the crew's call, who sees whom in the circle of a trip, when the crew is free, and who may start or join a Locate My Friends group made from a trip. The test of this section asks 38 doors to these four. Asked of the code before this change, every one of them let that person in exactly where it let a full member in, and an organizer with only the record as well; 35 of them turned away somebody who had left. The branch `claude/magical-galileo-bmdzns` lists these four as still open in its own section; they are closed here. The crew map, the live shares and the attendance at a meeting place came up while testing them, and were closed next, on the owner's word; so were the Safe Returns, and last the open meeting points, the closing of a trip and the alert of a missed check-in.
+
+The rule is unchanged and has one home: `isLiveTripMember` for one person (`artifacts/api-server/src/lib/http.ts:554#export async function isLiveTripMember(`) and `retainedAccessOf` for readers of many rows (`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:84#export function retainedAccessOf(`). The branch `claude/serene-darwin-xqmkio` names the second form `isCurrentCrew`. When it is joined, the row readers below can ask that name; no second copy was made here.
+
+**Closed, for the restored person and for the people on the other side:**
+
+| what | where it is decided now |
+| --- | --- |
+| the crew call: seeing that a room is open, starting it, joining it, reading who is in it, ending it for everybody | `artifacts/api-server/src/lib/calls/callGatewayAdapter.ts:194#return await isLiveTripMember(sc, tripId, userId);` |
+| being told that a call began or is over, at once and as a notice | `artifacts/api-server/src/lib/calls/callSignaling.ts:176#retainedAccessOf(r) !== "retained_record_only"` |
+| staying connected with a token from before: whoever connects, or is found in the room, without a current place is taken out | `artifacts/api-server/src/lib/calls/callStoreAdapter.ts:464#async function readTripPlaces(` |
+| the circle of a trip, both ways: who is there, who sees me, the number shown without the list, the meeting point, a status, a check-in, the cards about it, every notice, a push that is tried again later, the presence beside a name in the trip's chat, and what the assistant says about who is around | `artifacts/api-server/src/lib/circleAccessGuard.ts:975#export async function whoIsStillInCircle(` |
+| a new or a changed meeting point from an organizer who has only the record: 403 `trip_record_read_only`, nothing stored | `artifacts/api-server/src/routes/circle.ts:1457#await refuseRetainedTripWrite(res, sc, id, user.id)`, `artifacts/api-server/src/routes/circle.ts:1529#await refuseRetainedTripWrite(res, sc, id, user.id)` |
+| when the crew is free: reading it, being in it, being counted in the best days | `artifacts/api-server/src/routes/availability.ts:222#await isLiveTripMember(client, tripId, user.id)`, `artifacts/api-server/src/routes/availability.ts:229#retainedAccessOf(m) !== "retained_record_only"` |
+| a nudge that somebody is free | `artifacts/api-server/src/routes/availability.ts:389#retainedAccessOf(r) !== "retained_record_only"` |
+| the same availability through the trip's chat: what we could do together, a window "for the crew" in the header, and the same window asked of the assistant | `artifacts/api-server/src/routes/telegraphSharedContext.ts:571#await isLiveTripMember(client, ctx.tripId, user.id)`, `artifacts/api-server/src/routes/telegraphSharedContext.ts:577#await isLiveTripMember(client, ctx.tripId, other)`, `artifacts/api-server/src/services/telegraph/onTripNow.ts:15#export async function confirmedOnTripNow(` |
+| the crew map, and everywhere it is read: the crew on the trip's own page, the crew in the trip's map, the Pulse, today's numbers, and what the assistant says about the crew | `artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts:263#whoHasOnlyTheRecord(membersRes.data, ownerRes.data)`, `artifacts/api-server/src/routes/tripCrewLocation.ts:211#if (isOnlyTheRecord(member)) return { readable: true, role: null, onlyTheRecord: true };`, `artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:790#liveAudience: true` |
+| the list of live shares, read by them and naming them; being chosen for a share, also when the place became a record in between | `artifacts/api-server/src/routes/tripCrewLocation.ts:144#if (what === "crew" && isOnlyTheRecord(member)) return { readable: true, role: null, onlyTheRecord: true };`, `artifacts/api-server/src/domain/trips/services/TripCrewSharingStanding.ts:86#withoutRecords(new Set([trip.owner_id` |
+| the sweep: a share of theirs that still runs is ended, and they are taken off the shares of others, as somebody who left | `artifacts/api-server/src/domain/trips/services/TripCrewSharingStanding.ts:52#&& !isOnlyTheRecord(row);` |
+| the attendance at a meeting place: opened by the organizer on the trip now, about who is on it now | `artifacts/api-server/src/routes/geofence.ts:933#isLiveTripMember(db, tripId, user.id)`, `artifacts/api-server/src/routes/geofence.ts:975#retainedAccessOf(m) !== "retained_record_only"` |
+| who of the crew is on the way home or needs help: the trip's safety page, the points on its map, its health and what is made from that (today, the Pulse, the opportunities), what a change would touch, and the lifecycle word | `artifacts/api-server/src/domain/trips/projections/TripSafetyProjection.ts:158#export function betweenThem(`, `artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:535#if (record.has(viewerId)) return new Set();`, `artifacts/api-server/src/domain/trips/projections/TripHealthProjection.ts:126#betweenThem(s, viewerId, recordOnly, now.getTime())`, `artifacts/api-server/src/routes/trips-expansion.ts:3228#!recordOnly!.has(viewerId)` |
+| an open meeting point, who is on the way to it and who has arrived: the list, the trip's map, the bundle for reading without a connection, and the trip's health with what is made from it | `artifacts/api-server/src/domain/trips/services/TripOpenMeetingPoints.ts:16#export function arrivalsToldTo<`, `artifacts/api-server/src/domain/trips/services/TripMeetingCheckpoints.ts:90#told = isOpen ? arrivalsToldTo(`, `artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:248#told?.has(String(row.id))`, `artifacts/api-server/src/routes/tripOffline.ts:167#await openPointsToldTo(sc, tripId, userId, ids)`, `artifacts/api-server/src/domain/trips/projections/TripHealthProjection.ts:168#const parts = arrivalsToldTo(` |
+| that somebody of the crew shares their location now, on the page about closing the trip | `artifacts/api-server/src/domain/trips/services/TripCloseoutService.ts:54#holders.has(opts.viewerUserId ?? "") ? null` |
+| the alert that somebody of the crew did not check in, for the whole crew and for a smaller group of it, and the same alert sent again later | `artifacts/api-server/src/services/safeReturn/SafeReturnNotificationService.ts:496#!holders?.has(String(m.user_id))`, `artifacts/api-server/src/services/safeReturn/SafeReturnNotificationService.ts:679#await onTripNow(db, how.tripId, recipientId)` |
+| a Locate My Friends group made from a trip: starting it, joining it, sending a place, reading the others, being read | `artifacts/api-server/src/routes/locateFriends.ts:145#await requireTripMember(sc, tripId, userId, {` |
+
+**What the app shows then.** Somebody with only the record may open the trip's page. When the crew is free is answered with an empty list, because the app leaves the section out for that and would say "could not verify" to a refusal. The crew map is refused with a sentence of its own, which the app prints as it is.
+
+**One place for the circle.** The three readings of `trip_members` in `artifacts/api-server/src/lib/circleAccessGuard.ts` stay as they were. Each of them already asks `whoIsStillInCircle` afterwards, because a row that says "member" does not end with a block either. So do the routes of the circle, its notices and the late push. The rule stands there once, for all of them.
+
+**The row wins over owning the trip.** The Locate My Friends group answered yes to `trips.owner_id` before it read any row. Now the person's own row decides, and owning the trip counts only where there is no row at all. The same holds for a seat in the call and for the meeting point.
+
+**A failed read withholds.** Nobody gets in, is shown or is told while the places cannot be read. That is new for the organizer in a Locate My Friends group, who was let in by the trip alone while their own row was unreadable (`artifacts/api-server/src/test/locateFriendsScopeRecheck.test.ts:250#owning the trip does not vouch for the OWNER either`). The other way round, a failed read takes nobody out of a call: unread is not "not on the trip", so the media provider's signal is asked for again and the next sweep looks once more.
+
+**Somebody who left, too.** The chat of a trip keeps a person for a while after they left (T319). A window "for the crew" was shown by being in the chat; it now needs a current place on both sides. What anybody may see stays visible to everybody there.
+
+**Left as they were, on purpose:**
+
+- **Asking for help.** The person's own row is enough, also when it is only a record (`artifacts/api-server/src/routes/circle.ts:1649#await isAcceptedMember(sc, user.id, type as ContextType, id, "own")`). The call goes to the organizer whoever they are on the trip now (`artifacts/api-server/src/routes/circle.ts:1754#await storeNeedHelpHostAlert(sc, hostId`), because it must reach somebody.
+- **Taking back and switching off.** Leaving the call (`artifacts/api-server/src/routes/calls.ts:621#/calls/:callId/leave`), leaving the group and deleting the place in it (`artifacts/api-server/src/routes/locateFriends.ts:644#router.delete(`), pausing, one's own settings and one's own row in the circle (`artifacts/api-server/src/routes/circle.ts:786#"own")`, `artifacts/api-server/src/routes/circle.ts:1005#"own")`), and an organizer taking the meeting point away (`artifacts/api-server/src/routes/circle.ts:1602#Only the host can remove meeting points`). They only reduce. Settings can also switch sharing on; that shows nobody anything, since the circle itself is closed.
+- **Switching the circle off as an administrator** counts every accepted row (`artifacts/api-server/src/routes/circle.ts:206#async function getAcceptedMemberIds(`): it only switches off. Every other reader of that list asks `whoIsStillInCircle` before it shows or tells anything.
+- **Entering one's own days on the trip** (`artifacts/api-server/src/routes/availability.ts:343#await isAcceptedTripMember(client, tripId, user.id)`): the guard before every trip router refuses it already, with 403 `trip_record_read_only`. The test asks for that answer and for the stored row.
+- **The nudges a person received** (`artifacts/api-server/src/routes/availability.ts:545#/me/availability-nudges`): what they were told while they were on the trip. It asks nobody's place, so it is the same list for somebody who left.
+- **The trip's chat and today's plan in it** (`artifacts/api-server/src/routes/telegraphSharedContext.ts:762#/threads/:threadId/trip-context`), with the line that a call began: the record of the trip.
+- **A group made from an event or from a route plan** (`artifacts/api-server/src/routes/locateFriends.ts:154#event: async`, `artifacts/api-server/src/routes/locateFriends.ts:213#plan: async`): they ask the answer to the event or the plan's own list of participants, not a place on a trip.
+
+**When positions were there to be seen.** On a trip that has ended nobody is shown with a position, so a restored person saw on the crew map who was on the trip and nothing more. When the trip is opened again the place stays a record, and then the map and the list showed them a crew member's running live share and area. The tests ask with the trip open. The empty list a record gets says of itself that it is no answer about the crew, so today's numbers are "not read" and not zero, and the trip's map, the Pulse and the assistant say that the crew is not shown.
+
+**Left on the trip's pages, on purpose:**
+
+- **Hiding, stopping, and one's own choices** (`artifacts/api-server/src/routes/tripCrewLocation.ts:335#user.id, "own")`, `artifacts/api-server/src/routes/tripCrewLocation.ts:388#user.id, "own")`, `artifacts/api-server/src/routes/tripCrewLocation.ts:532#live-share/stop`). Whoever is refused the list of live shares is still told of their own running share, so that they can stop it. Hiding does not wait for the places to be read. Showing more, starting a share and checking in are refused before these routes are reached, with 403 `trip_record_read_only`.
+- **The meeting place itself** (`artifacts/api-server/src/routes/geofence.ts:336#/trips/:tripId/geofence`): it is part of the trip's plan, which is the record.
+- **The trip's map without its crew** (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:91#await requireTripMember(sc, tripId, user.id)`): plans, stays and routes are the record.
+
+**Where the crew say they are** (`artifacts/api-server/src/routes/tripPresence.ts:101#/trips/:tripId/presence`) followed on the same day: with only the record somebody still reads what they reported themselves, sees nobody else, and is seen by nobody else (`artifacts/api-server/src/test/tripRetainedRecordAudience.test.ts`). The same question is prepared for the database's own rules; that change has no number and is applied nowhere (`docs/qualification/trip-record-audience-20261226.md`).
+
+**A Safe Return, on the owner's word (2026-12-26).** Somebody with only the record reads their own Safe Return on the trip's safety page and nobody else's. Not even the number of those withheld is told, and the page says that an empty list does not mean that nobody is on the way. The others read of theirs only when they call for help, on the page and in the trip's health, and the alert to the crew goes out as before (`artifacts/api-server/src/services/safeReturn/SafeReturnNotificationService.ts:459#export async function notifyTripCrew(`): it must reach somebody. The points on the trip's map draw a missed check-in for nobody, so there they are no point at all.
+
+**An open meeting point, on the owner's word (2026-12-26).** Somebody with only the record is told of an open point where they are expected themselves, with their own arrival and nobody else's, and of no other. They keep that one because calling for a regroup, saying that they have arrived and closing a point stay open to them as safety acts (`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:58#const SAFETY = [`). Why the point was chosen is left out for them, because it names the others. The other way round, the crew no longer waits for somebody with only a record, whom the database still expects at every new point, and hears of them there once they say something themselves. A point that was met or cancelled is the record of the trip and stays whole.
+
+**The closing of a trip.** The page says "not told" where it would name the share that still runs, and not that nobody shares. Closing the trip for real ends every share, whoever closes it: ending one is never withheld.
+
+**The alert of a missed check-in, on the owner's word (2026-12-26).** It goes to the crew that is on the trip now. What stays, because a call for help must reach somebody:
+
+- **The organizer the traveller chose to have told** (`artifacts/api-server/src/services/safeReturn/SafeReturnNotificationService.ts:432#await onTripNow(db, session.tripId, hostId)`). That is a switch of its own, and it can be the only alert that goes out. An organizer with only the record still hears that somebody did not check in, and not where they were last.
+- **A contact the traveller named themselves** (`artifacts/api-server/src/services/safeReturn/SafeReturnNotificationService.ts:669#if (how.trustedCircle) {`): the traveller tells them, not the trip.
+- **An alert while it cannot be read who has only a record** (`artifacts/api-server/src/services/safeReturn/SafeReturnNotificationService.ts:697#async function crewWithOnlyTheRecord(`). For the whole crew this comes with the list itself, and without the list nobody can be told and the alert is tried again, as before. For a smaller group it is asked beside the list; unread, the alert goes to all of them and names no place.
+
+**All pages of a trip were asked (2026-12-26).** A crew member's running share, presence, area, arrival, Safe Return and "free now" were put into the test world, and each of the 72 reading routes under `/trips/:tripId` was asked as the organizer, as a restored record and as somebody who left, and so was each act that a restored record may still send there. One page needs data the test world lacks and could not be judged: the places nearby. What a restored record still learned about the others now was the open meeting points, the closing of the trip, and where the crew say they are. The first two are closed above; the third is closed elsewhere, as said.
+
+**Proof.** `artifacts/api-server/src/test/tripRecordLiveViews.test.ts` asks each door as the organizer, as one of the crew, as somebody who left, as the restored person, as the restored person with a full place, as an organizer with only a record, and as one of the crew while the places cannot be read. For a write it reads the stored rows afterwards, for a notice the rows of the person who is or is not told, and for a call who is still in the room. On the code before this change 16 of the 22 cases about the four views fail; the other six say what stays possible, and what was refused already. Each changed place was then broken on its own (the rule dropped, the column not asked for, the old question put back, an act that must stay possible refused): 35 of 35 were caught there, 32 of 32 on the crew map, the live shares and the attendance, 17 of 17 on the Safe Returns, and 29 of 29 on the meeting points, the closing and the alert.
+
+- NOT-GRADED: artifacts/api-server/src/test/tripRetainedRecordAudience.test.ts — the suite of the same rule over the real routes; no row's verdict rests on it.
+- NOT-GRADED: artifacts/api-server/src/test/tripRecordLiveViews.test.ts — the suite of this section; no row's verdict rests on it.
+- NOT-GRADED: artifacts/api-server/src/lib/calls/callGatewayAdapter.ts — calls are graded by the Telegraph census; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/lib/calls/callSignaling.ts — calls are graded by the Telegraph census; cited for who is told.
+- NOT-GRADED: artifacts/api-server/src/lib/calls/callStoreAdapter.ts — calls are graded by the Telegraph census; cited for who stays connected.
+- NOT-GRADED: artifacts/api-server/src/routes/calls.ts — calls are graded by the Telegraph census; cited for leaving a call.
+- NOT-GRADED: artifacts/api-server/src/lib/circleAccessGuard.ts — the circle is graded elsewhere; cited for who is still in it.
+- NOT-GRADED: artifacts/api-server/src/routes/circle.ts — the circle is graded elsewhere; cited for the meeting point and for what stays possible.
+- NOT-GRADED: artifacts/api-server/src/routes/availability.ts — availability is graded elsewhere; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/services/telegraph/onTripNow.ts — part of the Telegraph chat header; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/test/locateFriendsScopeRecheck.test.ts — the Map census cites the behaviour; cited for the organizer while the places cannot be read.
+- NOT-GRADED: artifacts/api-server/src/routes/geofence.ts — attendance is graded elsewhere; cited for who opens it and who is expected.
+
+451 = 336 C / 113 W / 2 N / 0 X, as above.
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 3141. The gap recorded here is closed in the server. An active Safe Return share without an end time is now refused as ended, by the guard and by the read behind it, and the end moment itself counts as ended. Migration 4450, which forbids storing such a share, is written and not recorded as applied to production; TR332 stays C.
+- Line 3565. TR103, stays C: the visibility ladder has one more step. A draft, cancelled or archived trip is closed to everybody who is not on it, also when it is public or for buddies, with `TRIP_PRIVACY_NOT_VISIBLE`; its organizer and crew still open it.
+- Line 5604. TR351 stays C. A picked city in such a request still applies, but a request with an older fix does not clear one. Since 2026-12-27 a city picked on another phone also stands when this phone had asked for its position before the pick; an app that does not say when it asked still replaces the city.
+- Line 6226. Under each day the card names both plans of a conflict, also when the other plan stands on another day, as with an overlap across midnight, and it takes titles only from this reader's own timeline. TR130 stays C.
+- Line 6710. TR319, stays W until it is read again: the one reason given here is out of date, because the flag has been on in production since 2026-10-23. Compass also withholds commercial and entertainment suggestions, without any flag, while the person's own Safe Return is active. Still open: no use of either switch was found in the Discovery routes, and that has to be read before the row can move.
+- Line 9067. The party size given with the cost estimate and used in the budget sandbox is now the accepted crew without people who hold only the record of an ended trip. TR150 stays W: the budget still does not read who takes part in a single plan.
+- Line 9802. `/trips/me` and `countUserTrips` now send the trip ids in parts, so a long list no longer goes into one query; the read of the memberships themselves still has no bound. Both leave out archived trips and the record of a trip that was opened again: the count did not until this review, so a Passport showed more trips than the list.
+- Line 11421. TR87, TR23: 3741 is recorded as applied to production since 2026-10-21, so the hold named here is gone. Both rows stay W in the count until they are graded again; this review changes no score.
+- Line 11490. TR116, stays W: 3720 and 3727 are recorded as applied to production since 2026-10-21, and the switch for people chosen by name was on there on 2026-10-23, so neither is a reason any more. Still W because the app offers only private, crew and public, and the sheet that adds a plan passes no scope.
+- Line 11583. TR6: the operational flag no longer makes the ledger a per-process ring, because it is on in production; of the kinds of decision the server records, the table refuses only route_chain. The row stays W until it is read again as a whole.
+- Line 11625. Reason restated for TR213, TR376, TR401 and TR402: the operational flag no longer holds them, because it is on in production and the table accepts every kind of decision the server records except route_chain. That one is refused, and since 2026-12-27 the refusal is logged with its kind and the database's code only, so how a route was worked out cannot be explained after a restart; a proposal that adds the word has no number and is applied nowhere, and the rows stay W.
+- Line 11986. The chat of a trip does not keep a person after they left: with 3763, which is on production, the database closes their place in the chat in the same transaction (T319 is C in the Telegraph census). The question about a current place on both sides stays as a second safeguard.
+- Line 8660, and the bullet at line 8762. `isAcceptedTripMember` has one caller, `requestOrigin.ts`, for which an unread roster and a roster without the person are the same answer. `IntelCaptureService` asks `readSharedCrewMembership`, which tells the two apart.
+- Line 8728. `readSharedCrewMembership` makes one roster read for everybody, so there is no path that only an owner reaches. An unreadable roster is still answered as unreadable.
+- Line 11919. This one was changed after all: whoever holds only the record of a trip no longer counts for "you are on the same trip", and neither does an unanswered invitation. A co-host and a viewer do.
+- Line 3144. `startShare` is no longer the only writer of `safe_return_live_shares`: 4452 adds the database command `safe_return_start_live_share`, which the server calls when a start carries a request number. It always sets an end time too, 5 to 240 minutes ahead. 4452 is not recorded as applied to production. TR332 stays C.
+- Lines 11589 and 11599. TR19 and TR80 stay W. `permissions_version` is raised outside the kernel's role change as well: by a return invitation (4328) and by a traveler's own departure (4440), also with the kernel off, and the server reads it when it invites somebody again (`artifacts/api-server/src/domain/trips/commands/tripInviteResponse.ts:57#Number.isSafeInteger(row.permissions_version)`). The role change with the flag off still leaves the version unchanged.
+- Lines 11609 and 11727. The three attendance commands are not the only writers of `trip_plan_participants`: with 4440, leaving the trip removes an "interested" answer and sets "going" or "maybe" to "left" on every plan that is not done. TR149 and TR83 stay C.
+- Line 9803. A membership with another status than accepted is written now: 4328 and 4440 set "left". `/trips/me` asks for accepted rows only.
+
+## Review of the changed files (2026-12-28): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that the repairs of December 28 changed was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or on a hosted database for this review.
+
+- Lines 6651, 6659, 6711 and 6724. A CONFLICT is no longer the only verdict that stops a Buddy booking on a trip. A request sent with `appointmentProtocol` 1, which the app's checkout sends whenever a time is chosen and it is not a layover booking (`travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:375#appointmentProtocol: 1 as const`), is refused with 409 `trip_fit_unverified` for every verdict except FITS, NOT_CONSULTED included (`artifacts/api-server/src/routes/rentABuddy.ts:2357#if (req.body.appointmentProtocol===1 && tripFit.verdict!=="FITS")`, `artifacts/api-server/src/routes/rentABuddy.ts:2358#return res.status(409).json({error:"trip_fit_unverified",tripFit});`). Only a request without it can still go on with a verdict other than FITS: a CONFLICT is refused there too, and any other verdict is carried on the 201.
+- Lines 6653 and 6731. For a request with `appointmentProtocol` 1 the slot is not placed in the trip's zone or in UTC, but at the exact start in the time zone sent with the booking (`artifacts/api-server/src/routes/rentABuddy.ts:2343#civilAppointment(bookingDate, startTime, req.body.timeZone, req.body.fold)`). TR133 stays W in the count until it is read again.
+
+## Source review, 29 December 2026
+
+A concurrent addition can be recognized only through a plan item visible to the caller. The trip read helper checks the current item and permission to see its location. A repeated booking confirmation returns the original identifiers and versions. A different review of that stale version returns a conflict. The HTTP regression compares the reservation and linked plan rows after each response. See `artifacts/api-server/src/server/trips/decisionReads.ts:33#canSeePlanItemLocation` and `artifacts/api-server/src/test/db/tripContinuity.http.db.test.ts:112#assert.equal(repeated.status,200)`.
+
+The inventory records 32 files issuing kernel commands, 85 direct write paths and 113 service and library modules. The newly tracked database suites cover Buddy bookings and administration, events and meetups, layovers, chat decisions and the 4476 update. These tests exercise competing decisions and recovery. Their presence does not establish that every write uses the kernel or that a target database has applied the updates.
+
+## Buddy decision review, 30 December 2026
+
+The Buddy administration suite runs against three local schemas. The legacy fixture lacks both 4482 and 4485. The original fixture has 4482 and the recorded 4485. Only the companion fixture adds the proposed notice SQL. See `artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts:106#const schemas =`.
+
+Each fixture checks the installed decision function against the expected version or confirms its absence. Changing the note on an old approval or rejection returns HTTP 200 in the legacy and companion fixtures. With original 4485, the server returns a retryable HTTP 503 before any write. See `artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts:135#if (schema === "companion")`, `artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts:138#assert.equal(bodyDigest(), expected[schema].decisionBody` and `artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts:598#assert.equal(result.status, expected[schema].changeNote`.
+
+Repeating an old approval preserves the reviewer and review time without another notice, trust event or waitlist alert. A retry with the same note can still deliver a missing notice once. See `artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts:589#an old decision does not become news` and `artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts:520#an identical note on a retry`.
+
+These cases exercise application decisions. TR133 stays W. For an exact appointment linked to a trip, booking still requires the slot verdict `FITS`. See `artifacts/api-server/src/routes/rentABuddy.ts:2351#tripFit = await readSlotFit` and `artifacts/api-server/src/routes/rentABuddy.ts:2357#tripFit.verdict`.
+
+## Joined source review, 30 December 2026
+
+TR301 excludes an indoor idea from rain shelters if its Discovery place cannot be resolved. The signal still filters known danger. See `artifacts/api-server/src/domain/trips/projections/TripPulseProjection.ts:220#catalog.unread.has(s.place_id)` and `artifacts/api-server/src/domain/trips/services/TripSignals.ts:351#const indoorIdeas`.
+
+TR212, TR272 and TR198 distinguish a reviewed warning from one the server could not read. Either condition excludes the saved place and matching coordinates from the recommendations. Regroup preserves missing sources in the response and the checkpoint when one is created. Compass distinguishes missing places from missing warnings. The crew preview explains why places were left out. See `artifacts/api-server/src/domain/trips/services/TripMeetingPoint.ts:109#VENUE_CROWD_UNKNOWN`, `artifacts/api-server/src/domain/trips/services/TripMeetingCheckpoints.ts:170#unread: mp.unread` and `artifacts/api-server/src/compass/CompassTools.ts:1630#Whether a dangerous crowd`.
+
+TR186 and TR197. Today lists the missing report source even when the opportunity list is empty. If the reports are unreadable, the projection emits no change event and keeps the last readable portfolio. A request for another time also leaves that comparison intact. A direct future preview defaults to the same behavior. Free-time suggestions explain when a crowd warning could not be checked. See `artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:540#reportsUnread`, `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:255#const keep`, `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:432#intelStatus` and `artifacts/api-server/src/test/tripLiveClaimGates.test.ts:295#assert.equal(ideas.event, null)`.
+
+TR434 now counts 114 service and library modules, 32 kernel issuer files, 85 direct write paths and 180 routes. The database changes concern fixture cleanup and local policy checks. Where migration 4417 applies, a newly voted plan defaults to sharing its place with the crew and attributes it to the proposer while they remain a member. The earlier Buddy decision and rollback evidence still applies. See `artifacts/api-server/src/domain/trips/projections/TripPulseProjection.ts:220#catalog.unread.size`, `artifacts/api-server/src/domain/trips/services/TripSignals.ts:351#const indoorIdeas`, `artifacts/api-server/src/domain/trips/services/TripReplanService.ts:121#unread.push`, `artifacts/api-server/src/compass/CompassTools.ts:1630#intel_state_snapshots`, `artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:378#keep: !Number.isFinite(atRaw)`, `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:449#lastPortfolio.set` and `artifacts/api-server/src/test/db/votedPlanVisible.db.test.ts:4#4417_voted_plan_visible.sql`.
+
+Trip display claims use the later of the requested time and the server clock. A separate lookup checks privacy eligibility and expiry before it can rule out a crowded place. The route tests cover expired reports and confirm that a preview leaves the next comparison intact. The transport change adjusts the wording of taxi demand without changing its threshold or weight. The interrupted cleanup fixtures check that child failures remain visible and that accounts and switches return to their prior state. The anonymous session cases require an issuing profile only when they use it. See `artifacts/api-server/src/domain/trips/services/TripLiveClaims.ts:26#Math.max(asked.getTime(), Date.now())`.
+
+## Source review, 30 December 2026
+
+**TR189, TR228 and TR299–TR311.** A saved place's snapshot alone cannot justify a suggestion, even in the explanation for dropping a signal. Pulse and opportunities clear the cached releases before reading claims for the crew and the decision ledger. Compass does the same before storing a tool answer. The shared reader checks the live switches, privacy, expiry and current release of the zone and claim type. A failed release or snapshot read discards the batch and reports `unread`. When live reports are switched off, Pulse records `no_source` if the place lookup succeeded. See `artifacts/api-server/src/domain/trips/services/TripLiveClaims.ts:29#forgetReleasedScopes()`, `artifacts/api-server/src/lib/liveClaimRead.ts:412#promotedScopes.has(scopeKey)` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.
+
+Pulse keeps the source class and halves the reported confidence only for a conflict. The TR300 suggestion excludes `unsafe_density`, even with a rising trajectory. Opportunities use the strongest eligible report for each condition, including queue bounds and reservation requirements. A current, privacy-eligible warning of dangerous crowding can exclude the place while live reports are enabled, even if that scope has no release. A calmer report cannot override it. See `artifacts/api-server/src/domain/trips/projections/TripPulseProjection.ts:242#r.conflictState`, `artifacts/api-server/src/domain/trips/services/TripSignals.ts:325#unsafe_density` and `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:313#placesWithDangerousCrowd`.
+
+**TR75, TR19 and TR80.** The outbox, reminders, live sharing, retention and Roam workers register scheduled work with API shutdown (see `artifacts/api-server/src/server/trips/outboxWorker.ts:66#apiShutdown.job`). The trip route and the invitation link helper let the response proceed while shutdown waits for chat synchronization and the organizer notice (`artifacts/api-server/src/routes/trips.ts:1401#apiShutdown.track(chatSync)` and `artifacts/api-server/src/routes/trips-expansion.ts:3723#apiShutdown.track(notifyTripInviteAccepted`). The local rehearsal exercised both kernel and direct writes. During shutdown, readiness and new writes returned 503 while liveness returned 200. A timed-out write could still commit. Exact retries left one acceptance and a stale retry returned 409. This adds no guarantee of notice delivery or change to the membership permissions described above.
+
+**Event and meetup decisions.** The local SQL harness replays migrations without recording deployment receipts. The test for the schema before 4480 now reapplies 4500 on its private copy, records the checksum of the SQL it ran and verifies that the rollback consumes that receipt before reversing 4480. It preserves any existing receipt so a checksum mismatch still stops the rollback. The production uniqueness rules and the historical grades are unchanged.
+
+**Telegraph rollback order.** The private chat fixtures now undo 4499 before rolling back 4476, which requires its original group host function. The fixture records the checksum of the SQL it applies. The rollback test checks that the script consumes the matching receipt and refuses a conflicting one. These tests leave the deployed migrations and trip verdicts unchanged.
+
+**Plan edit retries and confirmation.** A written hour can reach the API without an offset and come back from PostgreSQL with a UTC offset. The route now compares both using the plan's stored-time reader. With the API process in New York and the database in UTC, the edit tests cover immediate retries, unrelated notes, later changes to the title or time, and confirmation of an unchanged hour. These results leave the original authorization and audit grades intact.
+
+**Evidence and limits.** The four local suites for live claim gates, signals, Pulse and opportunities passed 127 tests with none skipped. The projection fixtures now explicitly release the test scopes (`artifacts/api-server/src/test/tripPulseProjection.test.ts:35#const RELEASED` and `artifacts/api-server/src/test/tripOpportunityProjection.test.ts:48#const RELEASED`). The membership and deletion suites register chat threads for removal before accounts. The shared test helper restores flags even if an earlier cleanup step fails. The offline authorization fixtures check expected policy expressions. Neither establishes deployed policy or migration state. On original 4485, Buddy administration defers a same-status change that could misdate a notice. TR133's trip window checks still pass. In a separate Compass checkout replay, the app selected a fixed date while the API offered a different day. The test now passes the offer's start to the app and checks the date on both the request and the stored booking. The booking route is unchanged. Unread counts now use a cancellable, owner-bound request and handle access denials even with an empty response body. This changes no trip permissions.
+
+The inventory now counts **114** service and library modules with the addition of `TripLiveClaims`. It still lists 32 kernel issuer files and 85 direct write paths. No grades change. The tally remains 451 = 336 C / 113 W / 2 N / 0 X.
+
+## Source review, 31 December 2026
+
+**TR25 and WP10-D1.** The native trip detail page now opens Wishlist Map from
+Saved Places when at least one place has coordinates. It passes the trip ID to
+the map. Removing the last pin in the selected category clears that trip's saved
+filter. Another pin in that category keeps it active. A place without coordinates
+does not supply a pin. See `travel-buddy-standalone/src/components/TripPage.tsx:266#listId={tripId}`
+and `travel-buddy-standalone/src/services/discoveryBookmarks.ts:309#async function expireRemovedFilter`.
+
+The Android flow verified selection, removal and persistence after reopening a
+synthetic trip. The device and server merge rules, crew permissions and stored
+saved-place records retain their existing semantics. TR25 stays C. The tally
+remains 451 = 336 C / 113 W / 2 N / 0 X.
+
+## Review of the changed files (2026-12-31): ONE ROW MOVES — TR316 `C` → `W`
+
+A hundred and sixty-nine counted files changed, most of them with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+One verdict changes, TR316. The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+
+### Headline, restated from the rows
+
+| bucket | before | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 336 | **335** |
+| BUILT-BUT-WRONG | 113 | **114** |
+| NOT-BUILT | 2 | **2** |
+| CANNOT-VERIFY | 0 | **0** |
+
+335 + 114 + 2 + 0 = 451. CONSTRUCTED 449 of 451 = 99.6 %, unchanged. CORRECT 335 of 451 = 74.3 %.
+
+### The row that moves
+
+| id | was | now | why |
+|---|---|---|---|
+| TR316 | C | **W** | Section 17.2 gives NORMAL in the same form as the other two modes: what comes first, "discovery / execution / social". Line 1015 rested on "the default and only mode" and on a page of hero, Compass brief, Today, plans and posts. Both are gone. NORMAL is one of three modes, and the server publishes its list (`artifacts/api-server/src/domain/trips/services/TripHealth.ts:181#NORMAL: ["discovery", "execution", "social"],`), but no page applies it. The Today card returns nothing in this mode (`travel-buddy-standalone/src/features/trips/today/tripToday.ts:175#if (t.attention.mode === 'NORMAL') return null;`), and the chapters of the trip page follow the stage of the trip and put discovery after the plan (`travel-buddy-standalone/src/components/trip/tripChapters.tsx:19#before: ['ready', 'today', 'plan', 'place', 'crew', 'money', 'memories', 'manage'],`, `travel-buddy-standalone/src/components/trip/tripChapters.tsx:20#during: ['today', 'plan', 'crew', 'place', 'ready', 'money', 'memories', 'manage'],`). This census held TR317 at `W` for as long as no page applied its list, and moved it only when one did (lines 6190 and 6255). The same measure gives `W` here. The brief already stood after the plan before the redesign. **What turns it back:** the page puts discovery, execution and social in this order in a calm trip, or the owner reads the line as the list of what a calm trip may show; all three are on the page and nothing is held back. This review first kept the row at `C` with that question; a second check on the same day changed it. |
+
+### Statements that are out of date, verdicts unmoved
+
+- Lines 6217 and 7243. The Today card does not say how often the position is read since 2026-12-24. The server still publishes it, and the app only checks that the field is there (`travel-buddy-standalone/src/features/trips/today/tripToday.ts:90#typeof t.sensing.intervalSeconds === 'number'`). TR172 rests on the policy of the server and stays C.
+- Lines 6458 and 6492. The head of the trip page shows nothing about readiness any more (`travel-buddy-standalone/app/trip/[id].tsx:598#readiness={false}`). The readiness card alone explains it (`travel-buddy-standalone/src/components/trip/TripReadinessCard.tsx:150#function ExplanationHeader(`). The short strip above that card is drawn only while there is no answer, and then it names no check (`travel-buddy-standalone/app/trip/[id].tsx:891#{!readiness ? <ReadinessStrip trip={trip} /> : null}`). There is still no percentage, no colour score and no trend, so TR142 stays C.
+- Lines 7025 and 7067. The offline card says "Your route is not in it." and "Your free time is not in it." (`travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:155#'Your route is not in it.'`, `travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:162#'Your free time is not in it.'`). It names no flag. TR337 and TR341 stay W, TR342 stays C.
+- Lines 9593 to 9603, the steps for a tester of the regroup card. The buttons read "On the way", "I am here" and "Running late" (`travel-buddy-standalone/src/features/trips/crew/TripRegroupCard.tsx:38#arrived: 'I am here'`). The card stands in the chapter about the crew, after the crew section. With the kernel off it says "Nothing was changed. Calling the crew together from here is not available yet." (`travel-buddy-standalone/src/features/trips/crew/tripRegroup.ts:87#TRIP_KERNEL_UNAVAILABLE: 'Nothing was changed. Calling the crew together from here is not available yet.'`). TR177 stays C.
+- Lines 9619 to 9636, the steps for a tester of the free-time and replan cards. The buttons read "Does it work?" and "What does it touch?" (`travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:132#Does it work?`, `travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:133#What does it touch?`), and the only write reads "Send … to the crew", with the number of proposals. Both cards stand at the end of the chapter about today. When the server skips the proposals the card says "Nothing was sent to the crew. Sending proposals from here is not available yet.", without the server's reason (`travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:83#Nothing was sent to the crew. Sending proposals from here is not available yet.`). TR196 stays C.
+- Line 11739. "Nothing on the trip screen shows a commitment's time" is no longer true: the Today card shows by when to be at the next one (`travel-buddy-standalone/src/features/trips/today/tripPhase.ts:138#, be there by ${tripMoment(c.arriveBy, zone, now)}`). All others are still shown without a time. G160 belongs to the census of input intelligence and is treated there.
+- Pointers that had moved, with true claims beside them. Line 675: `travel-buddy-standalone/src/components/trip/TripFront.tsx:82#const displayStatus = shownStatus ?? deriveTripDisplayStatus(trip.status, trip.endDate, timezone);`.

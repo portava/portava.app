@@ -24,8 +24,8 @@
  * unread messages. The common case (a page that was not full) costs exactly
  * the one read it always did. The roster is paged under a total order until a
  * short page, and a page ceiling that is reached is a refusal, never a
- * shortened roster. Lists of ids are read in chunks small enough that a chunk
- * can never itself reach the cap.
+ * shortened roster. Lists of ids are read in parts (lib/idParts.ts): all ids of
+ * one read stand in its address, and one row per id can never reach the cap.
  *
  * A catch-up read that FAILS is reported as a failure, never as "no message"
  * or "nothing unread": the callers refuse on it exactly as they refuse on the
@@ -34,6 +34,7 @@
  */
 
 import { applyHistoryWindow, withinWindow } from "../groupChatHistoryBound.js";
+import { byOrder, idParts, PARTS_AT_ONCE, readByIds } from "../../lib/idParts.js";
 import { nameVisibilitySet } from "../../lib/publicIdentity.js";
 
 /**
@@ -42,9 +43,6 @@ import { nameVisibilitySet } from "../../lib/publicIdentity.js";
  * below would read a cut page as a complete one.
  */
 export const INBOX_PAGE_ROWS = 1000;
-
-/** Ids per `.in()` chunk for reads that return at most one row per id. */
-export const INBOX_ID_CHUNK = 500;
 
 /** Parallel catch-up reads at once — bounded so one inbox cannot fan out unboundedly. */
 export const INBOX_CATCHUP_CONCURRENCY = 8;
@@ -76,17 +74,10 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (it
   return out;
 }
 
-/** Split a list into chunks of at most `size`. */
-export function chunk<T>(items: readonly T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
-}
-
 /**
- * `select … where col in (ids)` for a column that is unique per id, in chunks
- * that can never reach the cap. The first failing chunk fails the whole read:
- * a partial list of profiles or threads is the same lie as a capped one.
+ * `select … where col in (ids)` for a column that is unique per id, in parts
+ * that can never reach the cap. A part that fails, fails the whole read: a
+ * partial list of profiles or threads is the same lie as a capped one.
  */
 export async function selectByIdsChunked(
   sc: any,
@@ -95,19 +86,16 @@ export async function selectByIdsChunked(
   column: string,
   ids: readonly string[],
 ): Promise<ReadOutcome<any[]>> {
-  const rows: any[] = [];
-  for (const part of chunk([...new Set(ids)], INBOX_ID_CHUNK)) {
-    const { data, error } = await sc.from(table).select(columns).in(column, part);
-    if (error) return { ok: false, error };
-    rows.push(...((data as any[]) ?? []));
-  }
-  return { ok: true, value: rows };
+  const { data, error } = await readByIds<any>(ids, (part) => sc.from(table).select(columns).in(column, part));
+  if (error) return { ok: false, error };
+  // Null: the one read of a short list answered without rows and without error.
+  return { ok: true, value: data ?? [] };
 }
 
 export interface RecentMessagesPage {
-  /** Newest first, at most INBOX_PAGE_ROWS rows, deleted rows excluded. */
+  /** Newest first in each thread, at most INBOX_PAGE_ROWS rows for each part of the threads, deleted rows excluded. */
   rows: any[];
-  /** True when the page was full, i.e. older messages exist past it. */
+  /** True when the page (or a part of it) was full, i.e. older messages exist past it. */
   truncated: boolean;
   /**
    * The `created_at` of the oldest row on a full page. Every message strictly
@@ -117,15 +105,13 @@ export interface RecentMessagesPage {
   cutoff: string | null;
 }
 
-/** The bounded newest-first page of non-deleted messages across `threadIds`. */
-export async function readRecentMessages(
+/** The newest messages of the threads one read can name. For any number of threads: readRecentMessages, below. */
+async function readRecentMessagesOf(
   sc: any,
   threadIds: readonly string[],
   columns: string,
 ): Promise<ReadOutcome<RecentMessagesPage>> {
-  const { data, error } = await sc
-    .from("messages")
-    .select(columns)
+  const { data, error } = await inboxMessages(sc, columns)
     .in("thread_id", threadIds as string[])
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
@@ -163,9 +149,7 @@ export async function readNewestVisibleMessage(
   sc: any,
   args: { threadId: string; columns: string; viewerId: string; visibleFrom: string | null },
 ): Promise<ReadOutcome<any | null>> {
-  let q = sc
-    .from("messages")
-    .select(args.columns)
+  let q = inboxMessages(sc, args.columns)
     .eq("thread_id", args.threadId)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
@@ -209,10 +193,9 @@ export async function countUnreadFromOthers(
 export async function readRosterPaged(
   sc: any,
   threadIds: readonly string[],
-  columns: string,
 ): Promise<ReadOutcome<any[]>> {
-  const rows: any[] = [];
-  for (const part of chunk([...new Set(threadIds)], INBOX_ID_CHUNK)) {
+  const parts = await mapLimit(idParts(threadIds), PARTS_AT_ONCE, async (part): Promise<ReadOutcome<any[]>> => {
+    const rows: any[] = [];
     for (let page = 0; ; page++) {
       if (page >= ROSTER_MAX_PAGES) {
         return { ok: false, error: new Error(`roster exceeds ${ROSTER_MAX_PAGES} pages of ${INBOX_PAGE_ROWS} rows`) };
@@ -220,7 +203,7 @@ export async function readRosterPaged(
       const from = page * INBOX_PAGE_ROWS;
       const { data, error } = await sc
         .from("message_thread_members")
-        .select(columns)
+        .select("user_id, thread_id")
         .in("thread_id", part)
         .order("thread_id", { ascending: true })
         .order("user_id", { ascending: true })
@@ -228,10 +211,10 @@ export async function readRosterPaged(
       if (error) return { ok: false, error };
       const got = ((data as any[]) ?? []);
       rows.push(...got);
-      if (got.length < INBOX_PAGE_ROWS) break;
+      if (got.length < INBOX_PAGE_ROWS) return { ok: true, value: rows };
     }
-  }
-  return { ok: true, value: rows };
+  });
+  return allOf(parts, (rosters) => rosters.flat());
 }
 
 // ── Adapters for call sites written against supabase-js's `{ data, error }` ──
@@ -260,17 +243,14 @@ export function sortByActivityDesc<T extends { last_message_at?: string | null }
 }
 
 /**
- * `nameVisibilitySet` over any number of ids, in chunks that cannot reach the
- * cap. The helper itself fails CLOSED (an unreadable settings table hides
- * names, never shows them), so a chunk that fails hides that chunk's names —
- * the privacy-safe direction — and nothing here widens it.
+ * `nameVisibilitySet` over any number of ids, a few parts of them at a time. The
+ * helper itself fails CLOSED (an unreadable settings table hides names, never
+ * shows them), so a part that fails hides that part's names — the privacy-safe
+ * direction — and nothing here widens it.
  */
 export async function nameVisibilitySetChunked(sc: any, userIds: readonly string[]): Promise<Set<string>> {
-  const out = new Set<string>();
-  for (const part of chunk([...new Set(userIds)], INBOX_ID_CHUNK)) {
-    for (const id of await nameVisibilitySet(sc, part)) out.add(id);
-  }
-  return out;
+  const shown = await mapLimit(idParts(userIds), PARTS_AT_ONCE, (part) => nameVisibilitySet(sc, part));
+  return new Set(shown.flatMap((names) => [...names]));
 }
 
 export interface InboxCatchUp {
@@ -342,4 +322,51 @@ export async function catchUpInbox(
     exactUnread[uncovered[i]!] = c.value;
   }
   return { ok: true, value: { exactUnread, targetedReads: missing.length + uncovered.length } };
+}
+
+// ── More threads than one read can name (lib/idParts.ts) ────────────────────
+
+/** Every part, put together, or the first failure: a part that could not be read leaves nothing to answer with. */
+function allOf<T, R>(parts: ReadOutcome<T>[], join: (values: T[]) => R): ReadOutcome<R> {
+  const values: T[] = [];
+  for (const part of parts) {
+    if (!part.ok) return part;
+    values.push(part.value);
+  }
+  return { ok: true, value: join(values) };
+}
+
+/**
+ * The bounded newest-first page of non-deleted messages across `threadIds`.
+ *
+ * A long list is read in parts, and the rows of all of them are kept, one part
+ * after the other: a thread is in one part only, and each message past the first
+ * INBOX_PAGE_ROWS answers for a thread that would otherwise cost a read of its
+ * own (catchUpInbox). A part that is not full holds every message of its threads
+ * and a full one every message newer than its own cutoff, so what is newer than
+ * the NEWEST of those cutoffs is on the page, whichever part it is in.
+ */
+export async function readRecentMessages(
+  sc: any,
+  threadIds: readonly string[],
+  columns: string,
+): Promise<ReadOutcome<RecentMessagesPage>> {
+  const pages = await mapLimit(idParts(threadIds), PARTS_AT_ONCE, (part) => readRecentMessagesOf(sc, part, columns));
+  return allOf(pages, (parts) => {
+    if (parts.length === 1) return parts[0]!;
+    // No cutoff at all sorts first, and stays: it claims nothing (pageCoversSince).
+    const [full] = parts.filter((page) => page.truncated).sort(byOrder([{ column: "cutoff", ascending: false }]));
+    return { rows: parts.flatMap((page) => page.rows), truncated: full !== undefined, cutoff: full?.cutoff ?? null };
+  });
+}
+
+/** Keep badge counts independent of private message contents. */
+function inboxMessages(sc: any, columns: string) {
+  if (columns === "thread_id, sender_id, created_at") {
+    return sc.from("messages").select("thread_id, sender_id, created_at");
+  }
+  if (columns === "id, thread_id, body, content_ref, sender_id, created_at, deleted_at, original_language, msg_type, subtype") {
+    return sc.from("messages").select("id, thread_id, body, content_ref, sender_id, created_at, deleted_at, original_language, msg_type, subtype");
+  }
+  throw new Error("Unsupported inbox projection");
 }

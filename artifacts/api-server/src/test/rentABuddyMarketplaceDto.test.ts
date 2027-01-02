@@ -43,6 +43,8 @@ import http from "node:http";
 import express from "express";
 
 import { _setTestClient } from "../lib/http.js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { _setTestServiceClient } from "../lib/supabase.js";
 import marketplaceRouter from "../routes/rentABuddyMarketplace.js";
 import { mapBuddyPublicProfile, stripBuddyPrivateFields } from "../lib/buddyMapRead.js";
 
@@ -77,7 +79,7 @@ const BUDDY_ROW: Record<string, unknown> = {
   categories: ["food"],
   hourly_rate_usd: "20",
   status: "active",
-  admin_status: "active",
+  admin_status: "active", risk_hold: false,
   verified: true,
   verified_at: "2026-01-02T00:00:00.000Z",
   verification_status: "approved",
@@ -187,6 +189,8 @@ function buildQuery(rows: any[]) {
     // positive assertion here would fail for a reason that has nothing to do
     // with what this suite is testing.
     or() { return q; },
+    in(col: string, vals: any[]) { out = out.filter((r) => vals.includes(r[col])); return q; },
+    is(col: string, val: any) { out = out.filter((r) => (r[col] ?? null) === val); return q; },
     maybeSingle() { return Promise.resolve({ data: out[0] ?? null, error: null }); },
     then(resolve: (v: any) => void, reject?: (e: any) => void) {
       return Promise.resolve({ data: out, count: out.length, error: null }).then(resolve, reject);
@@ -204,7 +208,7 @@ function makeClient(profileRows: any[]) {
           : { data: { user: null }, error: { message: "Unauthorized" } },
     },
     from: (table: string) =>
-      buildQuery(table === "rent_buddy_profiles" ? profileRows : []),
+      buildQuery(table === "rent_buddy_profiles" ? profileRows : table === "feature_flags" ? [{ flag: "rent_buddy_enabled", enabled: true }] : []),
   };
 }
 
@@ -353,4 +357,163 @@ describe("GET /api/rent-a-buddy/sections — buddy DTO", () => {
     const { all } = await sections([]);
     assert.deepEqual(all, []);
   });
+});
+
+it("scopes later appointment reads to the authenticated viewer and the RAB switch", async () => {
+  let enabled = false;
+  const viewers: string[] = [];
+  const client = {
+    ...makeClient([]),
+    from: (table: string) => buildQuery(table === "feature_flags" ? [{ flag: "rent_buddy_enabled", enabled }] : []),
+    rpc: async (name: string, args: {p_viewer: string}) => {
+      assert.equal(name, "rab_read_inventory");
+      viewers.push(args.p_viewer);
+      return { data: null, error: null };
+    },
+  };
+  _setTestClient(client, true);
+  _setTestServiceClient(client as unknown as SupabaseClient);
+  try {
+    const body = { buddyId: "11111111-1111-4111-8111-111111111112", original: "a".repeat(64), sourceVersion: 1 };
+    const read = (token: string, payload: object) => fetch(base + "/api/rent-a-buddy/appointments/later-times", {
+      method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    assert.equal((await read("unknown", body)).status, 401);
+    assert.equal((await read(TOKEN, body)).status, 403);
+    enabled = true;
+    assert.equal((await read(TOKEN, { ...body, viewer: "another person" })).status, 400);
+    const stale = await read(TOKEN, body);
+    assert.equal(stale.status, 409);
+    assert.equal(stale.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(viewers, [USER]);
+  } finally {
+    _setTestServiceClient(null);
+  }
+});
+const YEAR = new Date().getUTCFullYear() + 1, REPEATED_HOUR_DAY = `${YEAR}-11-0${1 + (7 - new Date(Date.UTC(YEAR, 10, 1)).getUTCDay()) % 7}`; // the first Sunday of November: the clocks of New York go back
+it("expands flexible starts across a repeated hour into exact scoped requests", async () => {
+  const rows: Array<{ terms: { start: number; end: number; party: number }; digest: string }> = [];
+  const client = {
+    ...makeClient([]),
+    from: (table: string) => buildQuery(table === "feature_flags" ? [{ flag: "rent_buddy_enabled", enabled: true }] : table === "rent_buddy_city_rollouts" ? [{ id: "r1", city: "fixture", country: "US", status: "public_mvp" }] : []),
+    rpc: async (name: string, args: any) => {
+      assert.equal(name, "rab_request_flexible_times");
+      assert.equal(args.p_viewer, USER);
+      rows.push(...args.p_rows);
+      return { error: null };
+    },
+  };
+  _setTestClient(client, true);
+  _setTestServiceClient(client as unknown as SupabaseClient);
+  try {
+    const payload = {
+      bookingDate: REPEATED_HOUR_DAY,
+      startTime: "01:00",
+      timeZone: "America/New_York",
+      fold: 0,
+      durationSeconds: 3600,
+      meetingPlace: "Station",
+      flexible: { minutes: 60, stepMinutes: 30 },
+      appointment: {
+        market: "fixture",
+        service: "walk",
+        place_id: "station",
+        party: 2,
+        radius_m: 1500,
+        currency: "USD",
+        required: {},
+        preferred: {},
+        budget_minor: 4500,
+        require_eta: false,
+      },
+    };
+    const send = (body: object) =>
+      fetch(base + "/api/rent-a-buddy/appointment-requests", {
+        method: "POST",
+        headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const result = await send(payload);
+    assert.equal(result.status, 200);
+    assert.deepEqual(
+      ((await result.json()) as { occurrences: string[] }).occurrences,
+      rows.map((row) => row.digest),
+    );
+    assert.equal(new Set(rows.map((row) => row.digest)).size, 3);
+    assert.deepEqual(
+      rows.map((row) => row.terms.start - rows[0]!.terms.start),
+      [0, 1800, 3600],
+    );
+    assert.ok(rows.every((row) => row.terms.end - row.terms.start === 3600 && row.terms.party === 2));
+    assert.equal((await send({ ...payload, fold: undefined })).status, 409);
+    assert.equal((await send({ ...payload, flexible: { minutes: 60, stepMinutes: 1 } })).status, 400);
+    assert.equal(rows.length, 3);
+  } finally {
+    _setTestServiceClient(null);
+  }
+});
+
+it("binds watch, cancellation and following an alert to the current viewer", async () => {
+  const watchId = "11111111-1111-4111-8111-111111111113";
+  const buddyId = "11111111-1111-4111-8111-111111111112";
+  const digest = "a".repeat(64);
+  const client = {
+    ...makeClient([]),
+    from: (table: string) =>
+      buildQuery(table === "feature_flags" ? [{ flag: "rent_buddy_enabled", enabled: true }] : []),
+    rpc: async (name: string, args: { p_viewer: string; p_action: string }) => {
+      assert.equal(name, "rab_watch_slot");
+      assert.equal(args.p_viewer, USER);
+      return { data: args.p_action === "watch" ? watchId : null, error: null };
+    },
+  };
+  _setTestClient(client, true);
+  _setTestServiceClient(client as unknown as SupabaseClient);
+  const send = (payload: object) =>
+    fetch(base + "/api/rent-a-buddy/appointments/slot-alert", {
+      method: "POST",
+      headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  try {
+    assert.equal((await send({ action: "watch", buddyId, digest })).status, 400);
+    const watched = await send({ action: "watch", buddyId, digest, sourceVersion: 1 });
+    assert.equal(watched.status, 200);
+    assert.deepEqual(await watched.json(), { watchId });
+    assert.equal((await send({ action: "cancel", buddyId, digest, viewerId: "foreign" })).status, 400);
+    const cancelled = await send({ action: "cancel", buddyId, digest });
+    assert.equal(cancelled.status, 200);
+    assert.deepEqual(await cancelled.json(), { watchId: null });
+    assert.equal((await fetch(base + "/api/rent-a-buddy/appointments/slot-alert/" + watchId)).status, 401);
+  } finally {
+    _setTestServiceClient(null);
+  }
+});
+
+it("publishes reviewed rescue routes and availability loss through the scoped source owner", async () => {
+  const booking = "00000000-0000-4000-8000-000000000019";
+  const calls: { name: string; args: Record<string,unknown> }[] = [];
+  let authorized = true;
+  const client = { ...makeClient([]), from: (table: string) => buildQuery(table === "feature_flags" ? [{ flag: "rent_buddy_enabled", enabled: true }] : []), rpc: async (name:string,args:Record<string,unknown>) => {
+    calls.push({name,args});
+    return {data:null,error:authorized ? null : {message:"source_not_authorized"}};
+  }};
+  _setTestClient(client, true);
+  _setTestServiceClient(client as unknown as SupabaseClient);
+  const send = (event:string,body:object) => fetch(base + "/api/rent-a-buddy/sources/bookings/" + booking + "/" + event, {
+    method:"POST", headers:{authorization:"Bearer "+TOKEN,"content-type":"application/json"}, body:JSON.stringify(body),
+  });
+  try {
+    const route={receipt:"fixture-route",generation:1,quote:1,digest:"e".repeat(64),party:2,origin:"A",meeting:"B",returnPlace:"A",
+      adultParty:true,walkingOnly:true,accessibilityVerified:true,outboundSeconds:240,meetupSeconds:60,returnSeconds:180,bufferSeconds:120,
+      observedAt:"2041-05-01T09:30:00Z",validUntil:"2041-05-01T10:30:00Z",returnBy:"2041-05-01T11:30:00Z"};
+    assert.equal((await send("reviewed-rescue-route",{...route,returnSeconds:null})).status,400);
+    assert.equal((await send("reviewed-rescue-route",route)).status,200);
+    assert.deepEqual(calls[0],{name:"rab_publish_rescue_route",args:{actor:USER,booking,plan:route}});
+    assert.equal((await send("assignment-unavailable",{generation:1})).status,200);
+    assert.deepEqual(calls[1],{name:"rab_assignment_unavailable",args:{actor:USER,booking,generation:1}});
+    authorized=false;
+    assert.equal((await send("assignment-unavailable",{generation:1})).status,403);
+  } finally { _setTestServiceClient(null); }
 });

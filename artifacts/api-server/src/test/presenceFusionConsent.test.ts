@@ -450,7 +450,8 @@ describe("C. the production revocation points reach the store", () => {
     admitCrewPresence(buildCrewCard(raw, NOW), raw, NOW, TRIP);
     admitCrewPresence(buildCrewCard(raw, NOW), raw, NOW, TRIP2);
     const crew = (trip: string) => presenceFusion.read("trip_crew_location_sessions", raw.userId, aud("precise", { kind: "trip_crew", id: trip }), NOW);
-    assert.ok(crew(TRIP)?.position, "the premise: a precise crew estimate is retained");
+    assert.ok(crew(TRIP), "the crew estimate exists before withdrawal");
+    assert.equal(crew(TRIP)?.position, null, "the retained estimate has no precise point");
 
     const db = fakeDb({ trip_crew_location_sessions: [{ id: "s1", trip_id: TRIP, user_id: raw.userId, status: "active" }] });
     const r = await stopLiveShare(db as any, TRIP, raw.userId);
@@ -619,7 +620,7 @@ function locateDb(opts: { positions?: PositionRow[]; session?: SessionRow; failR
     [SESSIONS_TABLE]: [opts.session ?? session()],
     [MEMBERS_TABLE]: [member(ALICE), member(BOB)],
     [POSITIONS_TABLE]: opts.positions ?? [],
-    profiles: [{ id: BOB, display_name: "Bob" }],
+    profiles: [{ id: BOB, display_name: "Bob" }], profile_privacy_settings: [{ user_id: BOB, show_real_name: true }],
     blocks: [],
     protected_zones: [],
     map_personal_protected_places: [],
@@ -809,6 +810,7 @@ describe("E. readSessionForViewer fuses a Circle estimate only through Circle's 
     assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ allowed: false, reason: "paused" })), null, "denied, row attached");
     assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ presenceRow: null })), null);
     assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ visibilityMode: "precise_live" })), null);
+    assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ presenceRow: { ...bobAtVenue().presenceRow, status: "paused" } })), null, "closing the app pauses the row and gives it the time of the pause");
     // A guard result that says allowed but carries a mode the ceiling table
     // does not know folds to `none` — the store refuses, so no scope.
     assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ visibilityMode: "everything" })), null);

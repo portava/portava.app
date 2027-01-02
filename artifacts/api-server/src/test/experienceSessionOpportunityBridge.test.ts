@@ -432,6 +432,15 @@ describe("CX-15 — a NON-COMPASS surface can start one, and only over a real op
     );
   });
 
+  it("after a withdrawal that another server process made, no session is stored on the withdrawn claims", async () => {
+    const stored: Stored = { rows: [] }, state = world([ON]), ask = { subjectId: PLACE_A, intent: "social", relevance: "saved", lat: 48.8584, lng: 2.2945, surface: "wall" };
+    await start(state, stored);
+    assert.equal((await post(FROM_OPPORTUNITY, ask)).status, 201);
+    state.intel_live_promoted_scopes = (state.intel_live_promoted_scopes as any[]).map((row) => ({ ...row, withdrawn_at: iso(0) }));
+    const late = await post(FROM_OPPORTUNITY, ask);
+    assert.deepEqual([late.status, late.body.refusal, stored.rows.length], [409, "subject_not_actionable", 1]);
+  });
+
   it("AUTHORIZATION: a §20 SAFETY-SUPPRESSED subject is refused, and nothing is written", async () => {
     const stored: Stored = { rows: [] };
     await start(

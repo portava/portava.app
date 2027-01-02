@@ -67,6 +67,7 @@ function req(
 // ── Fake state ────────────────────────────────────────────────────────────────
 
 interface State {
+  compassChoices?: any[];
   featureFlags:  Record<string, { flag: string; enabled: boolean }>;
   profiles:      Record<string, any>;
   buddyProfiles: Record<string, any>;
@@ -143,7 +144,7 @@ function makeClient(userId: string) {
       delete() { return this; },
       eq(col: string, val: any)       { this._filters.push(["eq",    col, val]);                        return this; },
       neq(col: string, val: any)      { this._filters.push(["neq",   col, val]);                        return this; },
-      not(col: string, _op: string, val: any) { this._filters.push(["neq", col, val]);                  return this; },
+
       ilike(col: string, val: any)    { this._filters.push(["ilike", col, (val as string).trim()]);     return this; },
       // .not(col, op, val) negates the given filter.  The route uses
       // .not("city", "ilike", trimmedCity) to exclude the viewer's city when
@@ -156,6 +157,7 @@ function makeClient(userId: string) {
       lte(col: string, val: any)      { return this; },
       contains(col: string, val: any) { return this; },
       is(col: string, val: any)       { this._filters.push(["is", col, val]); return this; },
+      in(col: string, vals: any[])    { this._filters.push(["in", col, vals]); return this; },
       or()                            { return this; },
       limit(n: number)                { this._limit = n; return this; },
       range()                         { return this; },
@@ -247,6 +249,7 @@ function makeClient(userId: string) {
           return { data: state.betaAccess, count: 0, error: null };
         }
 
+        if (t === "compass_user_preferences") return { data: state.compassChoices ?? [], error: null };
         return { data: [], count: 0, error: null };
       },
     };
@@ -271,8 +274,8 @@ before(async () => {
   });
   app.use("/api", rentABuddyRolloutRouter);
   app.use("/api", rentABuddyMarketplaceRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve());
   });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;
@@ -322,7 +325,7 @@ describe("launch-status availableNowCount — buddies-online city", () => {
       user_id:      "user-cebu-1",
       city:         "Cebu",
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: true,
       categories:   ["city"],
     };
@@ -342,7 +345,7 @@ describe("launch-status availableNowCount — buddies-online city", () => {
       user_id:      "user-cebu-2",
       city:         "Cebu",
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: false,
       categories:   ["language"],
     };
@@ -357,7 +360,7 @@ describe("launch-status availableNowCount — buddies-online city", () => {
       user_id:      "user-manila-1",
       city:         "Manila",
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: true,
       categories:   ["city"],
     };
@@ -378,7 +381,7 @@ describe("launch-status city matching — ilike normalization", () => {
       user_id:      "user-cebu-norm",
       city:         "Cebu",   // stored with canonical casing in DB
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: true,
       categories:   ["arrival"],
     };
@@ -408,7 +411,7 @@ describe("available-now endpoint city filter parity", () => {
       user_id:      "user-av-1",
       city:         "Cebu",
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: true,
       categories:   ["city"],
       cover_photo_url: null,
@@ -438,6 +441,16 @@ describe("available-now endpoint city filter parity", () => {
       count,
       `available-now list length (${listR.body.buddies.length}) must equal launch-status availableNowCount (${count})`,
     );
+  });
+
+  it("a buddy who does not want to be recommended is in neither the list nor the count", async () => {
+    const userId = Object.values(state.buddyProfiles)[0].user_id;
+    assert.ok(userId);
+    const both = async () => [(await req("GET", "/api/rent-buddy/launch-status?city=Cebu")).body.availableNowCount, (await req("GET", "/api/rent-a-buddy/available-now?city=Cebu")).body.buddies.length];
+    state.compassChoices = [{ user_id: userId, rent_buddy_discoverable: false }];
+    assert.deepEqual(await both(), [0, 0]);
+    state.compassChoices = [{ user_id: userId, rent_buddy_discoverable: true }];
+    assert.deepEqual(await both(), [1, 1]);
   });
 
   it("returns empty list for a different city — agrees with launch-status count 0", async () => {

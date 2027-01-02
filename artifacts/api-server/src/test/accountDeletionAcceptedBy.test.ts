@@ -19,9 +19,9 @@
  *
  * Run: node --import tsx/esm --test src/test/accountDeletionAcceptedBy.test.ts
  */
-import { describe, it } from "node:test";
+import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
 import { ANONYMISED_FK_NULLED } from "../lib/deletionDispositions.js";
 
@@ -57,6 +57,7 @@ function makeClient(seed: Record<string, any[]> = {}) {
       upsert(v: any) { q._op = "upsert"; q._values = v; return q; },
       insert(v: any) { q._op = "insert"; q._values = v; return q; },
       eq(c: string, v: any) { q._filters.push(["eq", c, v]); return q; },
+      is(c: string, v: any) { q._filters.push(["is", c, v]); return q; },
       neq(c: string, v: any) { q._filters.push(["neq", c, v]); return q; },
       not(c: string, op: string, v: any) { q._filters.push(["not", c, op, v]); return q; },
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
@@ -100,9 +101,9 @@ function makeClient(seed: Record<string, any[]> = {}) {
       ops.push({ table: `rpc:${fn}`, op: "rpc", filters: [], values: args });
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: {
+    storage: withFolders({
       from: () => ({ remove: async (paths: string[]) => ({ data: paths.map((p) => ({ name: p })), error: null }) }),
-    },
+    }),
     auth: {
       admin: {
         deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; },

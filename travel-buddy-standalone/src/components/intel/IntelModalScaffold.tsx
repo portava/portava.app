@@ -2,20 +2,24 @@
  * IntelModalScaffold — shared chrome for the Intelligence Gathering modal
  * screens (Quick Signal, Venue sheet, Moment, Trail, Claim actions).
  *
- * A slim header (title + optional subtitle + close), safe-area aware, over the
- * place-page paper palette (`tokens.ts`) so capture surfaces feel continuous
- * with the place card that launches them.
+ * A slim header (title + optional subtitle + close), safe-area aware. The screen
+ * itself belongs to the question it asks: `big` puts the title there, as its
+ * headline, for the screens that have no question of their own.
  */
 import React from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { router } from 'expo-router';
-import { color, space, radius, typography, layout } from '../../theme/tokens.ts';
+import { avatar, space, radius, layout } from '../../theme/tokens.ts';
+import { brand, displayWidth } from '../../theme/brand.ts';
+import { TiltHeading } from '../ui/TiltHeading.tsx';
 
 export interface IntelModalScaffoldProps {
   title: string;
   subtitle?: string;
+  /** The title is the headline of the screen, and its last word hangs. */
+  big?: boolean;
   children: React.ReactNode;
   /** Rendered pinned under the scroll (e.g. a primary action / Done button). */
   footer?: React.ReactNode;
@@ -26,29 +30,30 @@ export interface IntelModalScaffoldProps {
 export function IntelModalScaffold({
   title,
   subtitle,
+  big,
   children,
   footer,
   onClose,
   scroll = true,
 }: IntelModalScaffoldProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), top = Platform.OS === 'ios' && router.canGoBack() ? 0 : insets.top; // an iPhone sheet begins below the clock
   const close = onClose ?? (() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as any)));
 
   return (
     <View style={styles.root}>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + space.sm, 24) }]}>
+      <View style={[styles.header, { paddingTop: Math.max(top + space.sm, 24) }]}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title} numberOfLines={1}>{title}</Text>
-          {subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
+          {big ? null : <Text accessibilityRole="header" style={styles.title} numberOfLines={2}>{title}</Text>}
+          {subtitle && !big ? <Text style={styles.subtitle} numberOfLines={2}>{subtitle}</Text> : null}
         </View>
         <Pressable
           onPress={close}
           hitSlop={layout.hitSlop}
           accessibilityRole="button"
           accessibilityLabel="Close"
-          style={styles.closeBtn}
+          style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
         >
-          <X size={22} color={color.ink} />
+          <X size={22} strokeWidth={2.3} color={brand.ink} />
         </Pressable>
       </View>
 
@@ -58,10 +63,11 @@ export function IntelModalScaffold({
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xxl }]}
           keyboardShouldPersistTaps="handled"
         >
+          {big ? <IntelHeadline words={title} note={subtitle} /> : null}
           {children}
         </ScrollView>
       ) : (
-        <View style={[styles.content, { flex: 1 }]}>{children}</View>
+        <View style={[styles.content, { flex: 1 }]}>{big ? <IntelHeadline words={title} note={subtitle} /> : null}{children}</View>
       )}
 
       {footer ? (
@@ -71,40 +77,31 @@ export function IntelModalScaffold({
   );
 }
 
+/** A question, or the name of a screen, as large as its longest line allows. The last word hangs. */
+export function IntelHeadline({ words, note }: { words: string; note?: string }) {
+  const { width, fontScale } = useWindowDimensions();
+  const cut = words.lastIndexOf(' ');
+  const lead = cut > 0 ? words.slice(0, cut) : undefined, last = words.slice(cut + 1);
+  // The lead may take two lines, so only its longest word has to fit; the hanging word never breaks.
+  const longest = Math.max(displayWidth(last), ...(lead ?? '').split(' ').map(displayWidth), displayWidth(lead ?? '') / 1.7);
+  const room = Math.min(width, layout.maxWidth) - 2 * space.xl;
+  const size = Math.max(30, Math.min(50, Math.floor(room / longest / Math.max(1, fontScale))));
+  return (
+    <View>
+      <TiltHeading lead={lead} accent={last} size={size} accentColor={brand.strong} />
+      {note ? <Text style={styles.note}>{note}</Text> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    gap: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  title: { ...typography.pageTitle, color: color.ink },
-  subtitle: { ...typography.caption, color: color.mute, marginTop: 2 },
-  closeBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paper,
-  },
-  content: {
-    padding: space.lg,
-    gap: space.xl,
-    maxWidth: layout.maxWidth,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  footer: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
+  root: { flex: 1, backgroundColor: brand.paper },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xl, paddingBottom: space.sm, gap: space.md, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  title: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  subtitle: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary },
+  note: { fontSize: 18, lineHeight: 25, letterSpacing: -0.25, color: brand.secondary },
+  closeBtn: { width: avatar.s44, height: avatar.s44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  pressed: { transform: [{ scale: 0.95 }], opacity: 0.85 },
+  content: { paddingHorizontal: space.xl, paddingTop: space.lg, gap: space.xl, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
+  footer: { paddingHorizontal: space.xl, paddingTop: space.md, backgroundColor: brand.paper, maxWidth: layout.maxWidth, width: '100%', alignSelf: 'center' },
 });

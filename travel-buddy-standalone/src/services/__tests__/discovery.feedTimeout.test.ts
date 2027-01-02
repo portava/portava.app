@@ -77,6 +77,6 @@ describe('getDiscoveryFeed — bounded (§94.10)', () => {
   it('T4 CONTROL: a network failure is still a network failure', async () => {
     globalThis.fetch = (async () => { throw new TypeError('Network request failed'); }) as typeof fetch;
     const r = await getDiscoveryFeed(OPTS);
-    assert.deepEqual(r, { ok: false, error: 'Network error — check your connection' });
+    assert.deepEqual(r, { ok: false, error: 'Network error. Check your connection.' });
   });
 });

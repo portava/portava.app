@@ -10,7 +10,7 @@
  *
  * Run: node --import tsx/esm --test src/test/discoveryFeed.test.ts
  */
-import { describe, it, before, after, beforeEach, afterEach } from "node:test";
+import "./helpers/deadDatabase.js"; import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";

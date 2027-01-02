@@ -16,7 +16,7 @@ import { coerceStyle } from "../lib/visuals/styles.js";
 import {
   requestGeneration,
   categoryFallbackUrl,
-  type GenerationRequest,
+  type GenerationRequest, placeVisual, sourceOfVisual, takeOffVisual, withCoverMark,
 } from "../lib/visuals/service.js";
 import { emitVisualEvent } from "../lib/visuals/analytics.js";
 import type { VisualEntityType, VisualPurpose } from "../lib/visuals/types.js";
@@ -60,21 +60,21 @@ async function canEditEntity(
   // Admins can always manage visuals. The role question goes through the shared
   // predicate (lib/requireAdmin) rather than a local read: `isAdmin` sends
   // nothing, so this function keeps returning a plain boolean and its callers
-  // keep owning their own 403. Fails closed on a query error, as before —
-  // supabase-js resolves `{ data: null, error }`, so the previous `prof?.role`
-  // read produced `undefined` and fell through to the ownership checks too.
-  if (await isAdmin(sc, userId)) return true;
-
+  // keep owning their own 403.
+  //
+  // It is asked last: the owner's own visual does not depend on it, and a role
+  // that cannot be read throws, which is a 503 for everybody else. Before, it
+  // read as "no administrator" and was answered with a 403.
   if (entityType === "event") {
-    const { data } = await sc.from("events").select("host_id").eq("id", entityId).maybeSingle();
-    return !!data && data.host_id === userId;
+    const { data, error } = await sc.from("events").select("host_id").eq("id", entityId).maybeSingle(); refuseUnread(error);
+    if (data?.host_id === userId) return true;
   }
   if (entityType === "trip") {
-    const { data } = await sc.from("trips").select("owner_id").eq("id", entityId).maybeSingle();
-    return !!data && data.owner_id === userId;
+    const { data, error } = await sc.from("trips").select("owner_id").eq("id", entityId).maybeSingle(); refuseUnread(error);
+    if (data?.owner_id === userId) return true;
   }
   // Places and other reference entities are admin-managed only.
-  return false;
+  return await isAdmin(sc, userId);
 }
 
 // ── POST /api/visuals/generate ────────────────────────────────────────────────
@@ -160,7 +160,7 @@ router.get(
     if (!(await canEditEntity(sc, data.entity_type, data.entity_id, auth.user.id))) {
       return sendError(res, "forbidden");
     }
-    return res.json({ visual: data });
+    return res.json({ visual: (await withCoverMark(sc, data.entity_type, data.entity_id, [data]))[0] });
   }),
 );
 
@@ -186,7 +186,7 @@ router.get(
       .order("created_at", { ascending: false })
       .limit(20);
     if (error) return sendError(res, "db_error");
-    return res.json({ visuals: data ?? [] });
+    return res.json({ visuals: data?.length ? await withCoverMark(sc, et as string, String(req.params.entityId), data) : [] });
   }),
 );
 
@@ -216,7 +216,7 @@ router.post(
       force: true,
     });
     if (!regenOutcome.ok) {
-      if (regenOutcome.status === "rate_limited") return sendError(res, "rate_limited", regenOutcome.error);
+      if (regenOutcome.status === "rate_limited") return sendError(res, "rate_limited", regenOutcome.error); if (regenOutcome.status === "disabled") return sendError(res, "feature_disabled", regenOutcome.error);
       if (regenOutcome.status === "blocked") return sendError(res, "forbidden", regenOutcome.error ?? "Visual blocked by content policy");
       if (regenOutcome.status === "no_reference_fallback") {
         return res.status(200).json({
@@ -237,6 +237,8 @@ router.post(
 );
 
 // ── POST /api/visuals/:id/accept ──────────────────────────────────────────────
+const NOT_ACCEPTABLE = "This image is no longer available. Please regenerate it.";
+
 router.post(
   "/visuals/:id/accept",
   asyncHandler(async (req, res) => {
@@ -244,27 +246,50 @@ router.post(
     if (!auth) return;
     const sc = getServiceClient();
     if (!sc) return sendError(res, "server_not_configured");
-    const { data: v } = await sc
+    const { data: v, error: readErr } = await sc
       .from("generated_visuals")
-      .select("entity_type, entity_id, purpose, style, status")
+      .select("id, entity_type, entity_id, purpose, style, status, provider, input_snapshot, source_image_url")
       .eq("id", req.params.id)
       .maybeSingle();
+    if (readErr) return sendError(res, "db_error", readErr.message);
     if (!v) return sendError(res, "not_found");
     if (!(await canEditEntity(sc, v.entity_type, v.entity_id, auth.user.id))) {
       return sendError(res, "forbidden");
     }
-    if (v.status !== "ready") return sendError(res, "invalid_state_transition", "visual not ready");
-    await sc
-      .from("generated_visuals")
-      .update({ accepted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq("id", req.params.id);
+    if (v.status !== "ready") return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
+    // The editor can change after canEditEntity. Recheck under the same
+    // transaction that binds acceptance to this entity and ready visual.
+    const now = new Date().toISOString();
+    const { data: accepted, error: writeErr } = await sc.rpc("accept_generated_visual", {
+      p_actor: auth.user.id,
+      p_visual: req.params.id,
+      p_entity_type: v.entity_type,
+      p_entity_id: v.entity_id,
+      p_at: now,
+    });
+    if (writeErr) return sendError(res, "db_error", writeErr.message);
+    if (accepted?.denied === true) return sendError(res, "forbidden");
+    // PostgreSQL can serialize the same timestamptz using +00:00 instead of Z.
+    if (!accepted || accepted.id !== req.params.id.toLowerCase() ||
+        typeof accepted.accepted_at !== "string" ||
+        Date.parse(accepted.accepted_at) !== Date.parse(now)) {
+      return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
+    }
+    // The receipt only records the acceptance; this puts the picture on the
+    // item. While a retry can still put it there the answer is not "ok", and
+    // accepting again is safe. A visual without a picture, or of a place that
+    // has no row here, changes no cover on any retry: "ok" is the recorded
+    // acceptance, and the event says that nothing was applied.
+    const placed = await placeVisual(sc, v, { url: v.source_image_url, source: sourceOfVisual(v), actorId: auth.user.id, chosenAt: now });
+    if (placed === "refused") return sendError(res, "forbidden");
+    if (placed === "unavailable") return sendError(res, "degraded_unavailable", "The image could not be applied right now. Please try again.");
     emitVisualEvent("visual_generation_accepted", {
       entity_type: v.entity_type,
       entity_id:   v.entity_id,
       purpose:     v.purpose,
       style:       v.style,
       status:      "ready",
-      visual_id:   req.params.id,
+      visual_id:   req.params.id, applied: placed === "placed",
     });
     return res.json({ ok: true });
   }),
@@ -278,20 +303,22 @@ router.delete(
     if (!auth) return;
     const sc = getServiceClient();
     if (!sc) return sendError(res, "server_not_configured");
-    const { data: v } = await sc
+    const { data: v, error: readErr } = await sc
       .from("generated_visuals")
-      .select("entity_type, entity_id, purpose, style")
+      .select("id, entity_type, entity_id, purpose, style, source_image_url")
       .eq("id", req.params.id)
       .maybeSingle();
-    if (!v) return sendError(res, "not_found");
+    if (readErr && readErr.code !== "22P02") return sendError(res, "db_error", readErr.message); if (!v) return sendError(res, "not_found"); // 22P02: the id is not a uuid, so it names nothing
     if (!(await canEditEntity(sc, v.entity_type, v.entity_id, auth.user.id))) {
       return sendError(res, "forbidden");
     }
     // Soft-remove: mark replaced rather than hard delete, preserving audit history.
-    await sc
+    const { data: removed, error: writeErr } = await sc
       .from("generated_visuals")
       .update({ status: "replaced", replaced_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq("id", req.params.id);
+      .eq("id", req.params.id).select("id").maybeSingle(); if (writeErr) return sendError(res, "db_error", writeErr.message); if (!removed) return sendError(res, "not_found");
+    // Withdrawn first, so that nothing can put it back; removing it again is safe.
+    if (!(await takeOffVisual(sc, v))) return sendError(res, "degraded_unavailable", "The image could not be removed right now. Please try again.");
     emitVisualEvent("visual_generation_removed", {
       entity_type: v.entity_type,
       entity_id:   v.entity_id,
@@ -305,3 +332,8 @@ router.delete(
 );
 
 export default router;
+
+/** An item that could not be read says nothing about who may edit it: 503, retryable (lib/errorEnvelope.ts). 22P02: the id is not a uuid, so it names nothing. */
+function refuseUnread(error: { code?: string } | null): void {
+  if (error && error.code !== "22P02") throw Object.assign(new Error("Could not check who may edit this item. Please try again."), { status: 503, code: "degraded_unavailable" });
+}

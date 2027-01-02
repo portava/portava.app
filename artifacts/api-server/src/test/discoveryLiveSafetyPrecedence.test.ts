@@ -73,7 +73,7 @@ import { makeFakeMapDb, type FakeState } from "./helpers/fakeMapDb.js";
 
 const USER  = "bbbb2222-0000-0000-0000-000000000002";
 const TOKEN = "live-safety-tok";
-const KEY   = "miami:for_you:10"; // cacheKey(destination, category, radiusKm)
+const KEY   = "miami:for_you:10:at(25.77,-80.19)"; // cacheKey(destination, category, radiusKm)
 
 const NOW = Date.now();
 const iso = (min: number) => new Date(NOW + min * 60_000).toISOString();

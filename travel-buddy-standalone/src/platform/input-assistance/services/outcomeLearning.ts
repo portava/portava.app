@@ -49,7 +49,7 @@ export const OUTCOME_DISCLOSURE_TITLE = 'Learn from what you complete';
  */
 export const OUTCOME_DISCLOSURE_BODY =
   'When you finish something you used a suggestion for — like saving a trip with a destination you picked — ' +
-  'Portava can remember that, so the places you actually use come first in your own suggestions. ' +
+  'Rumazi can remember that, so the places you actually use come first in your own suggestions. ' +
   'We keep this for 30 days, then delete it, and use it only to order your suggestions. ' +
   'We also note whether the task finished, without your account attached, to check that suggestions help. ' +
   'Suggestions work the same if you leave this off, and turning it off deletes what we kept.';

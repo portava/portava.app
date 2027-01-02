@@ -35,9 +35,9 @@
  */
 
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
-import { searchUnified } from '../../src/services/discovery.ts';
+import { searchUnified, getSearchHistory, clearSearchHistory } from '../../src/services/discovery.ts';
 
 // ── Home-city fixture ──────────────────────────────────────────────────────────
 
@@ -299,7 +299,7 @@ describe('SearchScreen — an open_compass row reaches Compass (G305)', () => {
     const r = await render(<SearchScreen />);
     // The suggest lane only runs while the user is TYPING (not after submit),
     // which is the state this row exists for.
-    fireEvent.changeText(
+    await fireEvent.changeText(
       r.getByPlaceholderText('Search travelers, trips, events, places…'),
       'rooftop bars near my hotel tonight',
     );
@@ -308,7 +308,7 @@ describe('SearchScreen — an open_compass row reaches Compass (G305)', () => {
       undefined,
       PAST_DEBOUNCE,
     );
-    fireEvent.press(btn);
+    await fireEvent.press(btn);
 
     expect(mockRouterPush).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -336,15 +336,131 @@ describe('SearchScreen — an open_compass row reaches Compass (G305)', () => {
     });
 
     const r = await render(<SearchScreen />);
-    fireEvent.changeText(
+    await fireEvent.changeText(
       r.getByPlaceholderText('Search travelers, trips, events, places…'),
       'add Bangkok to my trip',
     );
     const btn = await r.findByTestId('action-a1', undefined, PAST_DEBOUNCE);
-    fireEvent.press(btn);
+    await fireEvent.press(btn);
 
     expect(mockRouterPush).not.toHaveBeenCalledWith(
       expect.objectContaining({ pathname: '/(tabs)/ai' }),
     );
+  });
+});
+
+describe('SearchScreen — recent search controls', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getSearchHistory as jest.Mock).mockReset().mockResolvedValue([]).mockResolvedValueOnce(['Osaka', 'Kyoto'].map(query => ({
+      id: query.toLowerCase(), query, search_type: 'all', searched_at: '2026-12-18T00:00:00Z',
+    })));
+    mockSearchUnified.mockResolvedValue({ ok: true, data: { results: [], nextCursor: null } });
+  });
+
+  it('distinguishes the same recent query in different categories', async () => {
+    (getSearchHistory as jest.Mock).mockReset().mockResolvedValue([]).mockResolvedValueOnce(['all', 'places'].map(search_type => ({
+      id: search_type, query: 'Tokyo', search_type, searched_at: '2026-12-18T00:00:00Z',
+    })));
+    const page = await render(<SearchScreen />);
+    await page.findByText('Tokyo · Places');
+    expect(page.getByRole('button', { name: 'Search again for Tokyo' })).toBeTruthy();
+    await fireEvent.press(page.getByRole('button', { name: 'Remove Tokyo · Places from recent searches' }));
+    expect(clearSearchHistory).toHaveBeenCalledWith('places');
+    expect(page.getByText('Tokyo')).toBeTruthy();
+  });
+
+  it('removes only the named history entry without submitting either search', async () => {
+    const screen = await render(<SearchScreen />);
+    const remove = await screen.findByRole('button', { name: 'Remove Osaka from recent searches' });
+    const repeat = screen.getByRole('button', { name: 'Search again for Osaka' });
+    expect(remove.parent).toBe(repeat.parent);
+    await fireEvent.press(remove);
+    expect(clearSearchHistory).toHaveBeenCalledWith('osaka');
+    expect(screen.queryByText('Osaka')).toBeNull();
+    expect(screen.getByText('Kyoto')).toBeTruthy();
+    expect(mockSearchUnified).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear all recent searches' }));
+    expect(clearSearchHistory).toHaveBeenLastCalledWith();
+    expect(screen.queryByText('Kyoto')).toBeNull();
+  });
+
+  it('says that the history could not be read, never that there is none, and reads it again when asked', async () => {
+    let answer!: (value: unknown) => void;
+    (getSearchHistory as jest.Mock).mockReset().mockResolvedValueOnce(null).mockReturnValueOnce(new Promise(resolve => { answer = resolve; }))
+      .mockResolvedValueOnce([{ id: 'nara', query: 'Nara', search_type: 'all', searched_at: '2026-12-18T00:00:00Z' }]);
+    const screen = await render(<SearchScreen />);
+    expect(await screen.findByText('Your earlier searches could not be loaded.')).toBeTruthy();
+    expect(screen.queryByText(/No search history yet/)).toBeNull();
+    const again = () => screen.getByRole('button', { name: 'Try again to load your earlier searches' });
+    await fireEvent.press(again());
+    expect(again()).toBeBusy();
+    await act(async () => { answer(null); });
+    expect(again()).toBeEnabled();
+    await fireEvent.press(again());
+    expect(await screen.findByRole('button', { name: 'Search again for Nara' })).toBeTruthy();
+    expect(screen.queryByText(/could not be loaded|No search history yet/)).toBeNull();
+  });
+
+  it('says that a search was not deleted when it is still there', async () => {
+    const osaka = { id: 'osaka', query: 'Osaka', search_type: 'all', searched_at: '2026-12-18T00:00:00Z' };
+    (getSearchHistory as jest.Mock).mockReset().mockResolvedValue([osaka]);
+    (clearSearchHistory as jest.Mock).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const screen = await render(<SearchScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Remove Osaka from recent searches' }));
+    expect(await screen.findByText('Not deleted. Please try again.')).toHaveProp('accessibilityRole', 'alert');
+    expect(await screen.findByRole('button', { name: 'Search again for Osaka' })).toBeTruthy();
+    (getSearchHistory as jest.Mock).mockResolvedValue([]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove Osaka from recent searches' }));
+    expect(await screen.findByText(/No search history yet/)).toBeTruthy();
+    expect(screen.queryByText('Not deleted. Please try again.')).toBeNull();
+  });
+
+  it('does not bring back what was cleared while the history was read again', async () => {
+    const nara = { id: 'nara', query: 'Nara', search_type: 'all', searched_at: '2026-12-18T00:00:00Z' };
+    let late!: (value: unknown) => void;
+    (getSearchHistory as jest.Mock).mockReset().mockResolvedValue([])
+      .mockResolvedValueOnce(null).mockReturnValueOnce(new Promise(resolve => { late = resolve; }));
+    (clearSearchHistory as jest.Mock).mockImplementationOnce(async () => { late([nara]); await new Promise(resolve => { setTimeout(resolve, 20); }); });
+    mockSearchUnified.mockResolvedValue({ ok: true, data: { results: [{ type: 'hashtags', id: 'kobe', title: 'kobe', destinationRoute: '/hashtag/kobe' }], nextCursor: null } });
+    const screen = await render(<SearchScreen />);
+    await screen.findByText('Your earlier searches could not be loaded.');
+    await fireEvent.changeText(screen.getByPlaceholderText('Search travelers, trips, events, places…'), 'Kobe');
+    await fireEvent(screen.getByPlaceholderText('Search travelers, trips, events, places…'), 'submitEditing');
+    await screen.findByTestId('result-kobe', undefined, PAST_DEBOUNCE);
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear search query' }));
+    expect(await screen.findByRole('button', { name: 'Search again for Kobe' })).toBeTruthy();
+    // Right under the one search that is known, so that it does not look like all there ever were.
+    const inOrder = screen.getAllByText(/^(Kobe|Your earlier searches could not be loaded\.|Try searching for)$/).map(one => [one.props.children].flat()[0]);
+    expect(inOrder).toEqual(['Kobe', 'Your earlier searches could not be loaded.', 'Try searching for']);
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again to load your earlier searches' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear all recent searches' }));
+    expect(await screen.findByText(/No search history yet/)).toBeTruthy();
+    expect(screen.queryByText(/Nara|could not be loaded/)).toBeNull();
+  });
+
+  it('shows again what could not be deleted, for it is still kept', async () => {
+    const kept = ['Osaka', 'Kyoto'].map(query => ({ id: query.toLowerCase(), query, search_type: 'all', searched_at: '2026-12-18T00:00:00Z' }));
+    (getSearchHistory as jest.Mock).mockReset().mockResolvedValue(kept);
+    const screen = await render(<SearchScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Clear all recent searches' }));
+    expect(await screen.findByRole('button', { name: 'Search again for Osaka' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Search again for Kyoto' })).toBeTruthy();
+  });
+
+  it('says that there is no history only when that is the answer', async () => {
+    (getSearchHistory as jest.Mock).mockReset().mockResolvedValueOnce([]);
+    const screen = await render(<SearchScreen />);
+    expect(await screen.findByText(/No search history yet/)).toBeTruthy();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+
+  it('repeats a search and clears the query without deleting saved history', async () => {
+    const screen = await render(<SearchScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Search again for Kyoto' }));
+    expect(screen.getByDisplayValue('Kyoto')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear search query' }));
+    expect(screen.getByDisplayValue('')).toBeTruthy();
+    expect(clearSearchHistory).not.toHaveBeenCalled();
   });
 });

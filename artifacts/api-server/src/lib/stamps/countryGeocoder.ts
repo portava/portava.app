@@ -21,8 +21,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveCountry, countryNameFromCode, type ResolvedCountry } from "./countryLookup.js";
 import { reverseGeocode } from "../../services/geocodingService.js";
-import { getServiceClient } from "../supabase.js";
-
+import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
+import { apiShutdown } from "../apiShutdown.js";
 export interface GeocodedCountry {
   country: string;
   countryCode: string; // real ISO alpha-2, uppercase
@@ -137,7 +137,7 @@ async function runCorrectionSweep(): Promise<void> {
       }
     }
   } catch (e: any) {
-    logEvent("stamp.country_geocode.sweep_pass1_error", { error: e?.message ?? String(e) });
+    logEvent("stamp.country_geocode.sweep_pass1_error", { error: errorText(e) });
   }
 
   // Pass 2 — tombstoned rows (soft-deleted by the admin DELETE handler).
@@ -166,7 +166,7 @@ async function runCorrectionSweep(): Promise<void> {
   } catch (e: any) {
     // Best-effort — transient DB errors never abort the sweep, but they must
     // be visible to operators.
-    logEvent("stamp.country_geocode.sweep_pass2_error", { error: e?.message ?? String(e) });
+    logEvent("stamp.country_geocode.sweep_pass2_error", { error: errorText(e) });
   }
 
   // Pass 3 — reclaim aged tombstones.
@@ -187,14 +187,14 @@ async function runCorrectionSweep(): Promise<void> {
       .not("deleted_at", "is", null)
       .select("city_key");
     if (reclaimErr) {
-      logEvent("stamp.country_geocode.sweep_reclaim_error", { error: reclaimErr.message });
+      logEvent("stamp.country_geocode.sweep_reclaim_error", { error: errorText(reclaimErr) });
     } else if (reclaimed && (reclaimed as any[]).length > 0) {
       logEvent("stamp.country_geocode.sweep_tombstones_reclaimed", {
         count: (reclaimed as any[]).length,
       });
     }
   } catch (e: any) {
-    logEvent("stamp.country_geocode.sweep_reclaim_error", { error: e?.message ?? String(e) });
+    logEvent("stamp.country_geocode.sweep_reclaim_error", { error: errorText(e) });
   }
 }
 
@@ -207,7 +207,7 @@ let _sweepTimer: ReturnType<typeof setInterval> | null = null;
  */
 export function startCorrectionSweep(intervalMs = 5 * 60 * 1_000): () => void {
   if (_sweepTimer !== null) clearInterval(_sweepTimer);
-  _sweepTimer = setInterval(() => { runCorrectionSweep().catch(() => {}); }, intervalMs);
+  _sweepTimer = setInterval(() => { apiShutdown.job(() => runCorrectionSweep().catch(() => {})); }, intervalMs);
   // setInterval refs the event loop — unref so it doesn't prevent a clean exit
   // when the server decides to shut down without explicitly calling stop.
   if (typeof (_sweepTimer as any).unref === "function") (_sweepTimer as any).unref();
@@ -414,7 +414,7 @@ async function writeDbCache(key: string, result: GeocodedCountry, startedAtMs: n
           return "tombstoned";
         }
       }
-      if (checkErr) precheckError = checkErr.message ?? String(checkErr);
+      if (checkErr) precheckError = errorText(checkErr);
       // Pre-check DB error: fall through to the upsert (best-effort — a
       // transient read failure must not block persistence; the upsert itself
       // will surface any real outage).
@@ -428,7 +428,7 @@ async function writeDbCache(key: string, result: GeocodedCountry, startedAtMs: n
       // suite) — flip those assertions deliberately if this is ever tightened.
     } catch (precheckEx: any) {
       // Same: best-effort pre-check only.
-      precheckError = precheckEx?.message ?? String(precheckEx);
+      precheckError = errorText(precheckEx);
     }
     const { error } = await sc.from(DB_CACHE_TABLE).upsert(
       {
@@ -449,7 +449,7 @@ async function writeDbCache(key: string, result: GeocodedCountry, startedAtMs: n
       { onConflict: "city_key" },
     );
     if (error) {
-      logEvent("stamp.country_geocode.persist_failed", { city_key: key, error: error.message });
+      logEvent("stamp.country_geocode.persist_failed", { city_key: key, error: errorText(error) });
       return "failed";
     }
     if (precheckError !== null) {
@@ -463,7 +463,7 @@ async function writeDbCache(key: string, result: GeocodedCountry, startedAtMs: n
     }
     return "ok";
   } catch (e: any) {
-    logEvent("stamp.country_geocode.persist_failed", { city_key: key, error: e?.message ?? String(e) });
+    logEvent("stamp.country_geocode.persist_failed", { city_key: key, error: errorText(e) });
     return "failed";
   }
 }
@@ -684,7 +684,7 @@ export async function geocodeCityCountry(city: string): Promise<GeocodedCountry 
         const now = Date.now();
         _cache.set(key, { result: null, expiresAt: now + NEGATIVE_TTL_MS, writtenAt: now });
       }
-      logEvent("stamp.country_geocode.failed", { city, error: e?.message ?? String(e) });
+      logEvent("stamp.country_geocode.failed", { city, error: errorText(e) });
       return null;
     } finally {
       _pending.delete(key);
@@ -728,7 +728,7 @@ export async function resolveCountryWithGeocoding(input: {
       }
     } catch (e: any) {
       logEvent("stamp.country_geocode.failed", {
-        lat: input.lat, lng: input.lng, via: "reverse", error: e?.message ?? String(e),
+        lat: input.lat, lng: input.lng, via: "reverse", error: errorText(e),
       });
     }
   }

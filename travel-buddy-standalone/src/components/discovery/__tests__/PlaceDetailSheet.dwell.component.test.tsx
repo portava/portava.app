@@ -88,8 +88,18 @@ jest.mock('../../../context/locationContextValue.ts', () => ({
   useResolvedLocation: () => ({ coords: null, source: 'none', freshness: 'unavailable', place: null }),
 }));
 
-// NOTE: SDK photo boundary; this suite tests dwell wiring, not image providers.
-jest.mock('../../../hooks/useFsqPhoto.ts', () => ({ useFsqPhoto: () => ({ uri: null, loading: false }) }));
+// Keep the real debounce and cleanup. Only replace the two remote lookups
+// (the SDK photo boundary): this suite tests dwell wiring, not image providers.
+const mockFsq = jest.fn().mockResolvedValue(null);
+const mockGoogle = jest.fn().mockResolvedValue(null);
+jest.mock('../../../services/fsqPhotoLookup.ts', () => ({
+  ...jest.requireActual('../../../services/fsqPhotoLookup.ts'),
+  lookupFsqPhoto: (...args: unknown[]) => mockFsq(...args),
+}));
+jest.mock('../../../services/googlePhotoLookup.ts', () => ({
+  ...jest.requireActual('../../../services/googlePhotoLookup.ts'),
+  lookupGooglePhoto: (...args: unknown[]) => mockGoogle(...args),
+}));
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -123,6 +133,20 @@ async function mountSheet(props: Partial<React.ComponentProps<typeof PlaceDetail
 beforeEach(() => { jest.clearAllMocks(); });
 
 describe('PlaceDetailSheet — dwell hooks', () => {
+  it('cancels deferred photo requests on dismissal and resumes on reopening', async () => {
+    const sheet = (visible: boolean) => (
+      <PlaceDetailSheet place={PLACE} visible={visible} onClose={jest.fn()} onAddToPlan={jest.fn()} />
+    );
+    const utils = await render(sheet(true));
+    await utils.rerender(sheet(false));
+    await new Promise(resolve => setTimeout(resolve, 600));
+    expect(mockFsq).not.toHaveBeenCalled();
+    expect(mockGoogle).not.toHaveBeenCalled();
+    await utils.rerender(sheet(true));
+    await waitFor(() => expect(mockGoogle).toHaveBeenCalledTimes(1), { timeout: 1500 });
+    expect(mockFsq).toHaveBeenCalledWith(PLACE.name, PLACE.lat, PLACE.lng, PLACE.id);
+  });
+
   it('hands the emitter the serving surface, the place, its exposure id and visibility — and visible=false on close', async () => {
     const utils = await mountSheet();
     expect(mockUseDiscoveryDwell).toHaveBeenLastCalledWith({

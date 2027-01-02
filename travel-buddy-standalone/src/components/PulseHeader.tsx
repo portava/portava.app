@@ -13,7 +13,7 @@ import { navBarProgress } from '../hooks/useNavBarCollapse.ts';
 import { getMyProfile } from '../services/profile.ts';
 import { PulseLiveCarousel } from './PulseLiveCarousel.tsx';
 import { CreateHubSheet } from './create/CreateHubSheet.tsx';
-import type { CityEvent } from '../types/models.ts';
+import type { CityEvent } from '../types/models.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 /**
  * Portava Pulse top bar — approved dark-navy concept.
@@ -108,7 +108,7 @@ export function PulseHeader({
         </Pressable>
 
         <View pointerEvents="none" style={styles.wordmarkWrap}>
-          <Text style={styles.wordmark}>PORTAVA</Text>
+          <Text style={styles.wordmark}>RUMAZI</Text>
         </View>
 
         <View style={{ flex: 1 }} />
@@ -139,7 +139,7 @@ export function PulseHeader({
           onPress={() => router.push('/(tabs)/messages')}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Telegraph messages"
+          accessibilityLabel="Telegraph messages" accessibilityValue={spokenValue(unreadMessages > 0 && `${unreadMessages} unread`)}
         >
           <MessageCircle size={17} color={color.ink} />
           {unreadMessages > 0 && (
@@ -158,7 +158,7 @@ export function PulseHeader({
           onPress={onFilter}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Feed filters"
+          accessibilityLabel="Feed filters" accessibilityValue={spokenValue(filterCount > 0 && `${filterCount} on`)}
         >
           <SlidersHorizontal size={17} color={color.ink} />
           {filterCount > 0 && (
@@ -190,7 +190,7 @@ export function PulseHeader({
             style={styles.pill}
             onPress={() => router.push('/availability')}
             accessibilityRole="button"
-            accessibilityLabel="Edit availability"
+            accessibilityLabel="Edit availability" accessibilityValue={{ text: availabilityText }}
           >
             <View style={styles.liveDot} />
             <Text style={styles.pillText} numberOfLines={1}>{availabilityText}</Text>
@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   wordmark: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',

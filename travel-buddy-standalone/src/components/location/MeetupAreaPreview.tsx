@@ -15,16 +15,18 @@ import { View, Text, StyleSheet } from 'react-native';
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { field } from '../ui/formKit.tsx';
 
 export interface MeetupAreaPreviewProps {
   lat: number;
   lng: number;
 }
 
-import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts';
+import { MAP_STYLE_URL as MAP_STYLE, MAP_CREDIT } from '../../constants/mapStyle.ts';
 
-const MAP_HEIGHT = 180;
+const MAP_HEIGHT = 240;
 const ZOOM = 13;
 /** Radius of the rendered fuzzy area, in metres. */
 const AREA_RADIUS_M = 500;
@@ -73,43 +75,25 @@ export function MeetupAreaPreview({ lat, lng }: MeetupAreaPreviewProps) {
         </View>
       </View>
       <Text style={s.approxNote}>
-        Approximate area only — the exact meetup point is agreed after booking.
+        Approximate area only. The exact meetup point is agreed after booking.
       </Text>
-      <Text style={s.attribution}>© OpenFreeMap contributors</Text>
+      <Text style={s.attribution}>{MAP_CREDIT}</Text>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  mapContainer: {
-    height: MAP_HEIGHT,
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
+  mapContainer: { height: MAP_HEIGHT, borderRadius: corner.tile, overflow: 'hidden', backgroundColor: brand.soft },
   circleWrap: {
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
   },
   areaCircle: {
-    backgroundColor: 'rgba(255, 77, 46, 0.14)', // color.signal at low alpha
-    borderWidth: 2,
-    borderColor: 'rgba(255, 77, 46, 0.5)',
+    backgroundColor: 'rgba(255, 77, 46, 0.18)', // brand.orange at low alpha
+    borderWidth: 3,
+    borderColor: brand.orange,
   },
-  approxNote: {
-    ...t.small,
-    color: color.mute,
-    marginTop: space.sm,
-    lineHeight: 16,
-  },
-  attribution: {
-    ...t.small,
-    color: color.mute,
-    marginTop: 2,
-    fontSize: 10,
-    lineHeight: 14,
-  },
+  approxNote: { ...field.hint, fontSize: 15, lineHeight: 21, color: brand.ink, marginTop: space.md },
+  attribution: { ...field.hint, fontSize: 12, lineHeight: 16, marginTop: space.xs },
 });

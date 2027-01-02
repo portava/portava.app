@@ -81,7 +81,18 @@ parties for advertising — Portava has no ads):
 (ciphertext), verification rows, and triggers provider-side redaction.
 Retention: failed/expired verification rows purged at 90 days.
 
-> ⚠ STATUS (2026-08-04) — do not submit this answer yet.
+> ⚠ STATUS (2026-12-22) — do not submit this answer yet. **This replaces the
+> status of 2026-08-04 below. Do not follow its steps.**
+> - Permanent deletion stays off until the owner approves turning it on. No
+>   administrator runs a "first" one by hand.
+> - There is no scheduled worker any more. `account_deletion_worker_enabled` is
+>   retired and read by nothing. Only an administrator's command deletes.
+> - What allows that command is `ACCOUNT_DELETION_ENABLED` in the environment of
+>   the server. A server from before that setting does not know it and may delete.
+> - What is deleted and what has to come first:
+>   `docs/qualification/claude-erasure-reconciliation/README.md`.
+>
+> STATUS (2026-08-04), replaced:
 > The cascade is implemented and shared by both execution paths
 > (`services/accountDeletion/AccountDeletionService.ts`): posts + media
 > (DB rows and Storage objects), message ciphertext, identity
@@ -196,6 +207,8 @@ demo — plan for review friction before shipping that phase.
       in-app account deletion for apps with account creation)
       - [x] Cascade implemented + shared by manual and scheduled paths
       - [x] Migration 2073 applied in production
-      - [ ] First real request executed manually and verified clean
-      - [ ] `account_deletion_worker_enabled` flipped to true
+      - [ ] Every condition in
+            `docs/qualification/claude-erasure-reconciliation/README.md` met
+      - [ ] Owner approved turning permanent deletion on
+            (`ACCOUNT_DELETION_ENABLED`, on every server)
       See the STATUS note in §2 "Data deletion" before ticking this.

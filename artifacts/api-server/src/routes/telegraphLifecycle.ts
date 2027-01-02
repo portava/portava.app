@@ -76,7 +76,7 @@ import {
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
 
-import { sequenceStateEnabled, acknowledgeMessage } from '../services/telegraph/sequenceState.js';
+import { sequenceStateEnabled, acknowledgeMessage } from '../services/telegraph/sequenceState.js'; import { circleSeatRefusal, seatErrorCode, withoutBlockedSeats } from '../lib/circleSeat.js';
 
 const log = rootLogger.child({ route: "telegraphLifecycle" });
 const router = Router();
@@ -98,13 +98,13 @@ type Gate =
 /** Active membership plus this member's §14.3 window, error observed. */
 async function memberGate(client: any, threadId: string, userId: string): Promise<Gate> {
   const boundOn = await historyBoundEnabled(client);
-  const { data, error } = await client
+  const { data, error } = await withoutBlockedSeats(client, { threadId, userId }, client
     .from("message_thread_members")
     .select(membershipSelect("user_id, left_at", boundOn))
     .eq("thread_id", threadId)
     .eq("user_id", userId)
-    .maybeSingle();
-  if (error) return { ok: false, code: "db_error", message: "Could not verify thread membership" };
+    .maybeSingle());
+  if (error) return { ok: false, code: seatErrorCode(error), message: "Could not verify thread membership" };
   if (!data || (data as any).left_at !== null) {
     return { ok: false, code: "forbidden", message: "Not an active member of this thread" };
   }
@@ -214,7 +214,23 @@ router.get(
         return { ...r, seenByUserIds: b.seenByUserIds, seenByUserIdsSampled: b.seenByUserIdsSampled };
       });
 
-    const faces = await readerFacesFor(client, user.id, receipts.flatMap((r) => r.seenByUserIds)); res.status(200).json({ // T295: the faces come WITH the receipt; the app no longer reads profiles for them
+    const faces = await readerFacesFor(client, user.id, receipts.flatMap((r) => r.seenByUserIds));
+    // A block or departure can land during the profile/friendship reads. Withhold
+    // the entire stale page, including counts, even if the photo itself was null.
+    const [active, finalBlocks] = await Promise.all([
+      memberGate(client, threadId, user.id),
+      identityWithheldAcrossBlocks(client, user.id, members.map(m => m.user_id)),
+    ]);
+    if (!active.ok) { sendError(res, active.code as any, active.message); return; }
+    if (finalBlocks.unreadable) {
+      sendError(res, "degraded_unavailable", "Could not verify receipt visibility");
+      return;
+    }
+    if (active.visibleFrom !== gate.visibleFrom || members.some(m => finalBlocks.withhold(m.user_id))) {
+      sendError(res, "forbidden", "Receipt visibility changed");
+      return;
+    }
+    res.status(200).json({ // T295: the faces come WITH the receipt; the app no longer reads profiles for them
       threadId,
       receipts, readerFaces: faces.faces, readerFacesDegraded: faces.degraded,
       /**
@@ -234,7 +250,7 @@ router.post('/threads/:threadId/delivered', asyncHandler(async (req: any, res: a
   const threadId = req.params.threadId;
   const messageId = req.body?.upToMessageId;
   if (!UUID.test(threadId) || typeof messageId !== 'string' || !UUID.test(messageId)) { sendError(res, 'invalid_payload', 'Invalid message id'); return; }
-  const result = await acknowledgeMessage(auth.client, threadId, auth.user.id, messageId, 'delivered');
+  const refusal = await circleSeatRefusal(auth.client, threadId, auth.user.id); if (refusal) { sendError(res, refusal === 'blocked' ? 'not_found' : 'degraded_unavailable', 'Could not record message delivery'); return; } const result = await acknowledgeMessage(auth.client, threadId, auth.user.id, messageId, 'delivered');
   if (!result.ok) { sendError(res, result.code, 'Could not record message delivery'); return; }
   res.status(200).json({ ...result.data, threadId });
 }));
@@ -294,11 +310,11 @@ router.post(
       return;
     }
 
-    if (verdict.outcome !== "unsent") {
-      // `already_deleted` and `already_unsent` are one answer on the wire. The
-      // function distinguishes them because the §13.1 command endpoint
-      // publishes two reason codes; this endpoint published one, and keeps
-      // publishing one.
+    if (verdict.outcome !== "unsent" && verdict.outcome !== "already_unsent") {
+      // `already_unsent` is not a refusal: the sender asks again because the
+      // first answer was lost, and gets that answer with its first time below.
+      // `already_deleted` stays one: that message was deleted, not unsent.
+      // (The §13.1 command endpoint names both with its own reason codes.)
       const refusal: UnsendRefusal = refusalForOutcome(verdict.outcome);
 
       res.status(refusal === "not_sender" || refusal === "not_a_member" ? 403 : 409).json({
@@ -321,7 +337,7 @@ router.post(
     //
     // The transactional outbox owns delivery when enabled. Otherwise retain
     // direct fan-out, so an unconfigured queue cannot suppress the event.
-    void publishMessageMutation(client, threadId, {
+    if (verdict.outcome === "unsent") void publishMessageMutation(client, threadId, { // the others were told the first time
       type: "message.unsent",
       payload: { messageId, unsentAt, senderId: user.id },
     }, { excludeUserId: user.id });

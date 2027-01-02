@@ -12,10 +12,9 @@
  * so an exact coordinate can only enter a thread through a surface that asked
  * for it explicitly.
  */
-import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
-import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../components/ui/Modal.tsx';
+import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { makeSheetLook, pressedLook, say } from '../ui/look.ts'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 import type { SendableKind } from '../kinds/kindsApi.ts';
 
 export type TypedComposeKind = 'LOCATION' | 'LOCATION_SCOPE' | 'MEMORY_NOTE'; // LOCATION_SCOPE: census-telegraph T106 — §9 Active's "optional location scope", a TIME-LIMITED share (see the foot of this file)
@@ -23,7 +22,7 @@ export type TypedComposeKind = 'LOCATION' | 'LOCATION_SCOPE' | 'MEMORY_NOTE'; //
 export interface TypedComposePromptProps {
   kind: TypedComposeKind | null;
   onCancel: () => void;
-  onSubmit: (kind: SendableKind, payload: unknown) => void;
+  /** The sheet stays open, with the words in it, until this is done; false: they were not sent, so it stays. `cancelled` says whether Cancel was pressed since: what has not left the phone then must not leave it. */ onSubmit: (kind: SendableKind, payload: unknown, cancelled: () => boolean) => void | Promise<boolean>;
   /** Used as MEMORY_NOTE's authorId; the server re-derives the sender anyway. */
   authorId: string | null; /** §54 (GII-F10): the "meet at" action's structured share, PRE-FILLED — the sender still presses Send. */ initialLocation?: { label: string; placeId: string | null; precision: 'area' | 'venue' | 'exact' } | null;
 }
@@ -35,16 +34,15 @@ const PRECISIONS = [
 ] as const;
 
 export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initialLocation }: TypedComposePromptProps) {
-  const palette = useTelegraphPalette();
-  const styles = useMemo(() => makeStyles(palette), [palette]);
+  const { palette, styles } = useTelegraphTheme(makeStyles);
   const [text, setText] = useState('');
   const [precision, setPrecision] = useState<'area' | 'venue' | 'exact'>('area'); useEffect(() => { if (kind === 'LOCATION' && initialLocation) setText(initialLocation.label); }, [kind, initialLocation]); // §4.3: pre-filling the LABEL never pre-selects a finer precision — the sheet still opens on Approximate area
 
   const [minutes, setMinutes] = useState<number>(SCOPED_LOCATION_DEFAULT_MINUTES); // T106: how long a SCOPE share runs
   const scoped = kind === 'LOCATION_SCOPE';
-  const locating = kind === 'LOCATION' || scoped;
+  const locating = kind === 'LOCATION' || scoped; const [sending, setSending] = useState(false); const turn = useRef(0); // a sheet closed meanwhile is a new turn: a late answer does not touch it
 
-  const close = () => {
+  const close = () => { turn.current += 1; setSending(false);
     setText('');
     setPrecision('area');
     setMinutes(SCOPED_LOCATION_DEFAULT_MINUTES);
@@ -53,38 +51,41 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
 
   const submit = () => {
     const value = text.trim();
-    if (value.length === 0) return;
+    if (value.length === 0 || sending) return; let sent: void | Promise<boolean>; const mine = turn.current, cancelled = () => turn.current !== mine;
     if (scoped) {
       // §12 location_shares: purpose, precision and EXPIRY — the expiry is what makes this a share, not a pin.
-      onSubmit('LOCATION', { label: value, precision, purpose: scopedLocationPurpose(precision), expiresAt: new Date(Date.now() + minutes * 60_000).toISOString() });
+      sent = onSubmit('LOCATION', { label: value, precision, purpose: scopedLocationPurpose(precision), expiresAt: new Date(Date.now() + minutes * 60_000).toISOString() }, cancelled);
     } else if (kind === 'LOCATION') {
-      onSubmit('LOCATION', { label: value, precision, ...(initialLocation?.placeId && value === initialLocation.label ? { placeId: initialLocation.placeId } : {}) }); // an edited label no longer names that place, so its id is dropped
+      sent = onSubmit('LOCATION', { label: value, precision, ...(initialLocation?.placeId && value === initialLocation.label ? { placeId: initialLocation.placeId } : {}) }, cancelled); // an edited label no longer names that place, so its id is dropped
     } else {
-      onSubmit('MEMORY_NOTE', {
+      sent = onSubmit('MEMORY_NOTE', {
         memoryNoteId: `note-${Date.now()}`,
         authorId: authorId ?? 'me',
         text: value,
         mediaAssetIds: [],
-      });
+      }, cancelled);
     }
-    setText('');
-    setPrecision('area');
-    setMinutes(SCOPED_LOCATION_DEFAULT_MINUTES);
+    if (!sent) { close(); return; }
+    setSending(true);
+    void sent.catch(() => false).then((done) => { if (cancelled()) return; if (done) close(); else setSending(false); });
   };
 
+  // During delivery Cancel must invalidate the send immediately. A draft
+  // confirmation could let a location leave the phone while the user decides.
   return (
-    <Modal visible={kind !== null} transparent animationType="slide" onRequestClose={close}>
-      <View style={styles.backdrop}>
+    <Modal keepsText={sending} visible={kind !== null} transparent animationType="slide" onRequestClose={close}>
+      <KeyboardSafeView style={styles.backdrop} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }} scrollViewProps={{ bounces: false }}>
         <View style={styles.sheet} testID="telegraph-typed-compose">
-          <Text style={styles.heading}>
+          <View style={styles.handle} />
+          <Text style={styles.heading} accessibilityRole="header">
             {scoped ? 'Share where you are, for a limited time' : kind === 'LOCATION' ? 'Share a location' : 'Write a Memory Note'}
           </Text>
-          <TextInput
+          <DraftInput
             value={text}
-            onChangeText={setText}
+            onChangeText={setText} editable={!sending}
             placeholder={scoped ? 'Where are you? e.g. An Thuong night market' : kind === 'LOCATION' ? 'Where? e.g. An Thuong' : 'What happened?'}
             placeholderTextColor={palette.mute}
-            style={styles.input}
+            style={[styles.input, kind === 'MEMORY_NOTE' && styles.inputTall]}
             multiline={kind === 'MEMORY_NOTE'}
             accessibilityLabel={locating ? 'Location label' : 'Memory note text'}
             testID="telegraph-typed-compose-input"
@@ -99,7 +100,7 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
                   accessibilityState={{ selected: precision === p.id }}
                   accessibilityLabel={p.label}
                   onPress={() => setPrecision(p.id)}
-                  style={[styles.chip, precision === p.id ? styles.chipActive : null]}
+                  style={({ pressed }) => [styles.chip, precision === p.id ? styles.chipActive : null, pressed && pressedLook]}
                 >
                   <Text style={[styles.chipText, precision === p.id ? styles.chipTextActive : null]}>
                     {p.label}
@@ -118,7 +119,7 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
                   accessibilityState={{ selected: minutes === m }}
                   accessibilityLabel={`Share for ${durationLabel(m)}`}
                   onPress={() => setMinutes(m)}
-                  style={[styles.chip, minutes === m ? styles.chipActive : null]}
+                  style={({ pressed }) => [styles.chip, minutes === m ? styles.chipActive : null, pressed && pressedLook]}
                 >
                   <Text style={[styles.chipText, minutes === m ? styles.chipTextActive : null]}>{durationLabel(m)}</Text>
                 </Pressable>
@@ -127,69 +128,49 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
           ) : null}
           {scoped ? <Text style={styles.note}>Ends by itself after {durationLabel(minutes)}.</Text> : null}
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={close} style={styles.secondary}>
+            <DraftDismiss accessibilityRole="button" accessibilityLabel="Cancel" onPress={close} style={styles.secondary}>
               <Text style={styles.secondaryText}>Cancel</Text>
-            </Pressable>
+            </DraftDismiss>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Send"
-              onPress={submit}
-              style={styles.primary}
+              accessibilityLabel="Send" accessibilityState={{ busy: sending, disabled: sending }}
+              onPress={submit} disabled={sending}
+              style={({ pressed }) => [styles.primary, sending && styles.off, pressed && pressedLook]}
               testID="telegraph-typed-compose-send"
             >
               <Text style={styles.primaryText}>Send</Text>
             </Pressable>
           </View>
         </View>
-      </View>
+      </KeyboardSafeView>
     </Modal>
   );
 }
 
-function makeStyles(p: TelegraphPalette) {
+const makeStyles = (p: TelegraphPalette) => {
+  const look = makeSheetLook(p);
+  const { maxHeight: _notHere, ...tall } = look.sheet; // the page around this sheet scrolls, so nothing of it is cut off
   return StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)', justifyContent: 'flex-end' },
-    sheet: {
-      backgroundColor: p.surface,
-      borderTopLeftRadius: radius.lg,
-      borderTopRightRadius: radius.lg,
-      padding: space.lg,
-      gap: space.md,
-    },
-    heading: { ...t.body, color: p.recvText, fontWeight: '800' },
-    input: {
-      backgroundColor: p.surfaceRaised,
-      borderWidth: 1,
-      borderColor: p.hairline,
-      borderRadius: radius.md,
-      paddingHorizontal: space.md,
-      paddingVertical: 10,
-      color: p.recvText,
-      minHeight: 44,
-    },
-    row: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-    chip: {
-      paddingHorizontal: space.md,
-      paddingVertical: 5,
-      borderRadius: radius.pill,
-      backgroundColor: p.chipFill,
-    },
-    chipActive: { backgroundColor: p.operational },
-    chipText: { ...t.small, color: p.mute },
-    chipTextActive: { color: p.operationalOn, fontWeight: '700' },
-    note: { ...t.small, color: p.mute },
-    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm },
-    secondary: { paddingHorizontal: space.lg, paddingVertical: 8 },
-    secondaryText: { ...t.small, color: p.mute },
-    primary: {
-      paddingHorizontal: space.lg,
-      paddingVertical: 8,
-      borderRadius: radius.pill,
-      backgroundColor: p.operational,
-    },
-    primaryText: { ...t.small, color: p.operationalOn, fontWeight: '700' },
+    backdrop: { flex: 1, backgroundColor: look.overlay.backgroundColor, justifyContent: 'flex-end' },
+    sheet: { ...tall, paddingBottom: 26, gap: 14 },
+    handle: { ...look.handle, marginBottom: 2 },
+    heading: { ...say.sheet, color: p.recvText },
+    input: look.field,
+    inputTall: { minHeight: 120, textAlignVertical: 'top' },
+    row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+    chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 22, backgroundColor: p.soft },
+    chipActive: { backgroundColor: p.main },
+    chipText: { ...say.button, color: p.recvText },
+    chipTextActive: { color: p.mainOn },
+    note: { ...say.body, color: p.mute },
+    actions: { flexDirection: 'row', gap: 8 },
+    secondary: { ...look.quiet, minHeight: 52, flex: 1, borderRadius: 26, backgroundColor: p.soft },
+    secondaryText: look.quietText,
+    primary: { ...look.main, flex: 2 },
+    primaryText: look.mainText,
+    off: look.mainOff,
   });
-}
+};
 
 export default TypedComposePrompt;
 

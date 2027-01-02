@@ -1,0 +1,2 @@
+filename,checksum,requires,source_commit,shared_ci,beta,production,applied_at
+4410_story_publication_receipts.sql,483aca39c615cfc6bba2f7aaaafa0e78ff75d3c9c53d7593fafee1ff2cdcae3e,4399_client_database_access.sql,a89916723,unverified,unverified,unverified,

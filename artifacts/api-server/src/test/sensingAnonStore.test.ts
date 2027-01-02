@@ -471,6 +471,10 @@ const PERMITTED_MENTIONS = new Map<string, string>([
       "OPTIONAL rather than boot-required. It imports nothing and reads no store.",
   ],
   [
+    join("scripts", "rlsDispositions.ts"),
+    "records the table name, expected policy count and source migration for the RLS audit. It imports no store and reads no contributions.",
+  ],
+  [
     join("scripts", "checkProductionDrift.ts"),
     "the CI-vs-production drift registry classifies sensing_anon_contributions as a known gap. " +
       "That is data ABOUT the table, not a caller of it.",

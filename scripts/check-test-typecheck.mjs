@@ -146,8 +146,9 @@ const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
 
 // tsc prints "path/to/file.ts(LINE,COL): error TSxxxx: message". Continuation
 // lines of a multi-line diagnostic are indented and carry no "): error TS", so
-// this counts diagnostics, not lines.
-const DIAGNOSTIC = /^(?<file>[^(\s][^(]*)\((?<line>\d+),(?<col>\d+)\): error (?<code>TS\d+):/;
+// this counts diagnostics, not lines. Expo routes include directory names
+// like (rent-a-buddy). Only the numeric (line,column) suffix ends a path.
+const DIAGNOSTIC = /^(?<file>\S.*?)\((?<line>\d+),(?<col>\d+)\): error (?<code>TS\d+):/;
 
 const counts = new Map();
 let total = 0;

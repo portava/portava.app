@@ -1,0 +1,32 @@
+-- PROPOSAL for review. Not a migration: whoever takes it assigns the number and adds the ledger entry. It has
+-- never run against a database; eventLists.test.ts reads it and compares its labels with what the server accepts.
+--
+-- The server and older apps know five audiences of an event. The type event_visibility has three (baseline/
+-- 20260819_baseline_structure.sql, "CREATE TYPE public.event_visibility"): public, friends_only, invite_only. So an
+-- event for a circle or for a trip cannot be stored. Until this is applied the app does not offer the two choices and
+-- the server refuses them in plain words (audienceRefusal in routes/events.ts). The server asks the database each time,
+-- so nothing has to be released there afterwards. The app must offer the two choices again (app/events/create).
+--
+-- Who names the labels, and what a new one means there:
+--   * Policies. events_public_read (baseline; src/migrations/2033) admits visibility = 'public' only: a new label stays
+--     closed. events_participant_read admits the host and user_is_event_participant(id), whatever the label is: it
+--     does not ask for the circle or the trip. That matters only if a signed-in client may read the table itself; the app
+--     goes through the server, which asks. No policy has to change for the labels.
+--   * Database functions. 4052, 4061, 4064 and 4065 (trails), 4261 (menu publication) and 4294 (reusable events) admit
+--     'public' only. 4260 (event menu), 4265 (catalog), 4267 (trip reviews), 4336 and 4341 (event menu) admit 'public', and
+--     'friends_only' for a friend. A new label is left out by all of them. 4260 writes 'restricted' for every other label.
+--   * Indexes events_compass_category_idx, events_compass_city_starts_idx and events_visibility_state_idx: by value only.
+--   * Server, deciding: lib/eventViewAccess.ts (savedEventIds, resolveEventViewAccess, whoMayHearOfEvent) and in
+--     routes/events.ts CreateEventSchema, UpdateEventSchema, audienceRefusal, the answer to an event (two routes),
+--     checkEventJoinVisibility, circleForEvent, link-circle and GET /events/circles. These know all five.
+--   * Server, by a list of labels: the feeds, searches and maps read 'public' or 'public' and 'friends_only'
+--     (routes/events.ts, pulse.ts, mapSearch.ts, discovery, Compass and stamps). A new label is left out.
+--     PassportJourneyService shows an unknown label to the owner alone. routes/admin.ts and lib/eventModerationClaim.ts
+--     hide with 'invite_only' and put back the recorded label.
+--   * lib/database.types.ts is generated and must be generated again.
+--
+-- ADD VALUE waits for nobody: it takes no lock on public.events. It cannot be used in the transaction that adds it, and
+-- nothing here uses it. Apply eventAudienceRollbackProposal.sql to take it back.
+ALTER TYPE public.event_visibility ADD VALUE IF NOT EXISTS 'circle';
+ALTER TYPE public.event_visibility ADD VALUE IF NOT EXISTS 'trip';
+NOTIFY pgrst, 'reload schema';

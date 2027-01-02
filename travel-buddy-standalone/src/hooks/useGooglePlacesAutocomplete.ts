@@ -31,13 +31,13 @@ export interface UseGooglePlacesResult {
  */
 export async function fetchGooglePlaceDetails(
   placeId: string,
-): Promise<{ lat: number; lng: number; formattedAddress: string } | null> {
+): Promise<{ lat: number; lng: number; timezone?: string | null; formattedAddress: string } | null> {
   try {
     const params = new URLSearchParams({ place_id: placeId });
     const res = await fetch(`${apiBase()}/api/places/google-details?${params}`);
     if (!res.ok) return null;
     const body = await res.json();
-    return (body.details as { lat: number; lng: number; formattedAddress: string } | null) ?? null;
+    return (body.details as { lat: number; lng: number; timezone?: string | null; formattedAddress: string } | null) ?? null;
   } catch {
     return null;
   }

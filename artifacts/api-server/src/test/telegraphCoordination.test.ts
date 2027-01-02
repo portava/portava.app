@@ -135,14 +135,14 @@ function fixture(state: State): Record<string, any[]> {
       { thread_id: THREAD_B, user_id: BOB, left_at: null, visible_from_at: null, last_read_at: null },
       { thread_id: THREAD_NONE, user_id: CAROL, left_at: null, visible_from_at: null, last_read_at: null },
     ],
-    blocks: state.blocks ?? [],
+    blocks: state.blocks ?? [], trips: [{ id: "70000000-0000-4000-8000-000000000001", owner_id: ALICE }], trip_members: [ALICE, BOB].map((user_id) => ({ trip_id: "70000000-0000-4000-8000-000000000001", user_id, role: "member", status: "accepted" })),
     meetups:
       state.meetupStartsAt === null
         ? []
         : [
             {
               id: MEETUP,
-              title: "Dinner",
+              title: "Dinner", creator_id: BOB, trip_id: "70000000-0000-4000-8000-000000000001", visibility: "trip",
               starts_at: state.meetupStartsAt ?? min(30),
               ends_at: state.meetupEndsAt ?? hr(3),
               status: state.meetupStatus ?? "confirmed",
@@ -752,7 +752,7 @@ describe("GET /threads/:id/coordination", () => {
     const r = await get(`/threads/${THREAD}/coordination`, ALICE);
     assert.equal(r.status, 200);
     assert.equal(r.body.coordination.plan, null);
-    assert.equal(r.body.coordination.state, null);
+    assert.equal(r.body.coordination.state, null); assert.equal(r.body.coordination.planKnown, false, "unread is not \"no plan\"");
   });
 });
 
@@ -1430,7 +1430,9 @@ describe("§8 CoordinationSession — an object with an id, a starter and an end
       payload: { sessionId: SESSION, to: "ACTIVE" },
     });
     assert.equal(r.status, 400);
-    assert.match(String(r.body.message), /CANCELLED/);
+    assert.equal(r.body.state, "CANCELLED");
+    assert.deepEqual(r.body.allowed, []);
+    assert.equal(r.body.message, "This meeting is already closed."); // read by a person: no state codes
   });
 
   it("a legal transition is accepted; legality is judged against what was DECLARED, not the clock", async () => {
@@ -1451,7 +1453,9 @@ describe("§8 CoordinationSession — an object with an id, a starter and an end
       payload: { sessionId: SESSION, to: "ACTIVE" },
     });
     assert.equal(skipped.status, 400);
-    assert.match(String(skipped.body.message), /PREPARING/);
+    assert.equal(skipped.body.state, "PREPARING");
+    assert.ok(skipped.body.allowed.includes("ASSEMBLING") && !skipped.body.allowed.includes("ACTIVE"));
+    assert.doesNotMatch(String(skipped.body.message), /[A-Z]{4,}|§/);
   });
 
   it("a transition naming a session that is not in this thread is refused", async () => {

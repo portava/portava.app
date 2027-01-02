@@ -13,6 +13,7 @@ import type { Server } from "node:http";
 import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
+import { fitSlotToWindows } from "../domain/trips/services/TripFreedomConsumers.js";
 import { toolGetFreedomWindows } from "../compass/CompassTools.js";
 import { readTripMetric, _resetTripMetrics } from "../domain/trips/services/tripMetrics.js";
 import { DRIVE_METRES_PER_SECOND, DRIVE_WAIT_SECONDS, WALK_MAX_METRES } from "../domain/trips/contracts/TravelTimeProvider.js";
@@ -132,6 +133,58 @@ describe("GET /trips/:id/freedom-windows — §7.3 through the §12.1 read", () 
     assert.deepEqual(r.body.provider, { id: "google-routes-v2-gated", routed: false, assumptionsModel: "TripDepartureAssumptions/static-bands" }); // TR128: gated routed provider, unconfigured here, so the windows are the straight-line bound (next line)
     assert.match(r.body.disclosure, /lower bounds/);
     assert.equal(r.body.tripId, TRIP_ID);
+  });
+
+  it("withholds availability and retains known conflicts when routine coverage is incomplete", async () => {
+    const trip_commitments = [commitment("a", { starts_at: T("10:00") }), commitment("b", { starts_at: T("10:00") })];
+    const badRule = { id: "r1", trip_id: TRIP_ID, type: "event", freq: "daily", interval_count: 1,
+      timezone: "unknown", local_time: "09:00:00", effective_from: "2026-09-13", effective_until: "2026-09-16" };
+    for (const readFails of [false, true]) {
+      const sc = install({ trip_commitments, trip_commitment_recurrences: [badRule] }, readFails ? ["trip_commitment_recurrences"] : []);
+      const response = await get("freedom-windows");
+      assert.equal(response.status, 200);
+      assert.equal(response.body.routine.rules.status, readFails ? "unread" : "ok");
+      assert.equal(response.body.conflicts.length, 1);
+      assert.deepEqual(response.body.windows, []);
+      const compass = await toolGetFreedomWindows(sc as any, OWNER_ID, { tripId: TRIP_ID, at: T("07:00") }) as any;
+      assert.equal(compass.current, null);
+      assert.match(compass.info, /coverage is incomplete/);
+    }
+  });
+
+  it("uses the actual local day across spring forward and distinguishes occupied time from outside the trip", async () => {
+    const trip = { ...base().trips[0], start_date: "2026-03-08", end_date: "2026-03-08", timezone: "America/New_York" };
+    install({ trips: [trip], trip_commitments: [], trip_commitment_recurrences: [{
+      id: "overnight", trip_id: TRIP_ID, type: "event", timezone: trip.timezone, freq: "daily", interval_count: 1,
+      local_time: "23:00:00", duration: "05:00:00", effective_from: "2026-03-07", effective_until: "2026-03-07",
+    }] });
+    const { body: p, status } = await get("freedom-windows");
+    assert.equal(status, 200);
+    assert.deepEqual(p.tripBounds, { start:"2026-03-08T05:00:00.000Z",end:"2026-03-09T04:00:00.000Z",timezone:trip.timezone });
+    assert.equal(p.windows[0].beginsAt, "2026-03-08T09:00:00.000Z");
+    assert.equal(p.windows[0].endsAt, p.tripBounds.end);
+    const fit = (instant:string) => fitSlotToWindows(p,{beginsAt:new Date(instant),endsAt:new Date(instant)});
+    assert.equal(fit("2026-03-08T04:59:59Z").verdict,"OUTSIDE_TRIP");
+    assert.deepEqual(fit(p.tripBounds.start).conflictingCommitmentIds,["rec:overnight:2026-03-07"]);
+    assert.equal(fit("2026-03-08T08:59:59Z").verdict,"CONFLICT");
+    assert.equal(fit("2026-03-08T09:00:00Z").verdict,"FITS");
+    assert.equal(fit(p.tripBounds.end).verdict,"OUTSIDE_TRIP");
+  });
+
+  it("carries an overnight routine into the trip and agrees with Compass at the release boundary", async () => {
+    const sc = install({ trip_commitments: [], trip_commitment_recurrences: [{
+      id: "overnight", trip_id: TRIP_ID, type: "event", timezone: "UTC", freq: "daily", interval_count: 1,
+      local_time: "23:00:00", duration: "03:00:00", effective_from: "2026-09-12", effective_until: "2026-09-12",
+    }] });
+    const response = await get("freedom-windows");
+    assert.equal(response.status, 200);
+    assert.equal(response.body.effectiveCommitmentCount, 1);
+    assert.deepEqual(response.body.windows.map((w: any) => [w.afterCommitmentId, w.beginsAt]), [
+      ["rec:overnight:2026-09-12", T("02:00")],
+    ]);
+    const current = async (at: string) => (await toolGetFreedomWindows(sc as any, OWNER_ID, { tripId: TRIP_ID, at }) as any).current;
+    assert.equal(await current(T("01:59")), null);
+    assert.equal((await current(T("02:00"))).id, response.body.windows[0].id);
   });
 
   it("a hop that cannot be made is a conflict beside the windows, and temporal_conflict_total counts it", async () => {

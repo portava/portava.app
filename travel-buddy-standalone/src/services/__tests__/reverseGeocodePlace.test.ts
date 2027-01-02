@@ -80,7 +80,8 @@ describe('reverseGeocodeToPlaceCore — stage 1 (backend API)', () => {
 
     const place = await reverseGeocodeToPlaceCore(deps, LAT, LNG);
 
-    assert.equal(requestedUrl, `https://api.example.com/api/places/reverse?lat=${LAT}&lng=${LNG}`);
+    // The question needs no sign-in and only asks for the town, so its address holds the point to about 1 km.
+    assert.equal(requestedUrl, 'https://api.example.com/api/places/reverse?lat=10.32&lng=123.89');
     assertFullPlace(place);
     assert.equal(place.city, 'Cebu City');
     assert.equal(place.country, 'Philippines');

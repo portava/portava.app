@@ -192,7 +192,7 @@ export function voiceMessageRow(input: {
   senderId: string;
   payload: VoicePayloadInput;
   createdAt: string;
-  replyToId?: string | null;
+  replyToId?: string | null; /** Of voiceIdentity.ts. Null: the column may be missing, so it is not named. */ key?: string | null;
 }): Record<string, unknown> {
   const envelope = {
     kind: "VOICE" as const,
@@ -210,7 +210,7 @@ export function voiceMessageRow(input: {
     media_url: input.payload.url,
     media_type: "audio",
     media_thumbnail_url: null,
-    media_duration_seconds: input.payload.durationSeconds,
+    media_duration_seconds: input.payload.durationSeconds, ...(input.key ? { idempotency_key: input.key } : {}),
   };
 }
 

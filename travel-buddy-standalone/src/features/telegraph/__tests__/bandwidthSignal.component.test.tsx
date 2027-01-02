@@ -19,12 +19,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // NOTE: intentionally exhaustive — lib/supabase builds a client at import time,
 // which fails outside an Expo runtime. The transport reads only these names.
 jest.mock('../../../lib/supabase.ts', () => ({
-  supabase: {},
+  supabase: { auth: {
+    listeners: new Set<unknown>(),
+    onAuthStateChange(listener: unknown) {
+      this.listeners.add(listener);
+      return { data: { subscription: { unsubscribe: () => this.listeners.delete(listener) } } };
+    },
+  } },
   isSupabaseConfigured: true,
 }));
 // NOTE: intentionally exhaustive — the transport reads one function from it.
 jest.mock('../../../services/apiToken.ts', () => ({
-  freshToken: async () => 'tok-1',
+  freshToken: async () => require('../../../services/__tests__/observedOwnerSessionFixture.ts').observedOwnerAccessToken('viewer', 'session'),
 }));
 // NOTE: intentionally exhaustive — the E2EE modules load native crypto; no call here touches them.
 jest.mock('../../../lib/e2ee/threadCrypto.ts', () => ({
@@ -51,6 +57,18 @@ import {
 } from '../connection/connectionMonitor.ts';
 import { effectiveDataSaverLevel, useDataSaver } from '../hooks/useDataSaver.ts';
 import { DataSaverRow } from '../components/DataSaverRow.tsx';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+
+beforeEach(() => {
+  setDiscoveryViewerFromSession('viewer');
+  seedObservedOwnerSession('viewer', 'session');
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
 import { getMyThreads } from '../../../services/messaging.ts';
 
 const SLOW = SLOW_REQUEST_MS + 1500;
@@ -185,7 +203,7 @@ describe('the ladder sheds on the MEASURED signal without touching the setting',
     expect(await screen.findByTestId('data-saver-automatic')).toBeTruthy();
     // Verifier F4: what the app OBSERVED (its own API answering slowly) — not a
     // claim about the person's connection, which the signal cannot see.
-    expect(screen.getByText('On automatically: Portava has been slow to respond.')).toBeTruthy();
+    expect(screen.getByText('On automatically: Rumazi has been slow to respond.')).toBeTruthy();
     expect(screen.queryByText(/your connection/i)).toBeNull();
   });
 

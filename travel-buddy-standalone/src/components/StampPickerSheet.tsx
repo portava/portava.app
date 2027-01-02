@@ -1,3 +1,4 @@
+import { overlayUri } from '../lib/stampOverlay.ts';
 /**
  * StampPickerSheet — bottom sheet for choosing an optional passport stamp to
  * place on a postcard photo.
@@ -12,16 +13,17 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet, TextInput,
-  ActivityIndicator, ScrollView, Image,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Search, Stamp } from 'lucide-react-native';
+  View, Text, Pressable, StyleSheet, TextInput,
+  ScrollView, Image,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
+import { Search, Stamp, WifiOff } from 'lucide-react-native';
 import { getStampOverlayOptions } from '../services/postcards.ts';
 import type { StampOverlayOption } from '../lib/stampOverlay.ts';
 import { ProceduralStamp } from './StampOverlayBadge.tsx';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { space } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { SHEET_PAD, SheetEnd, SheetHandle, SheetHeader, SheetMessage, SheetSkeleton, boxShowsFocus, sheetLook } from './ui/SheetParts.tsx';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 
 interface Props {
   visible: boolean;
@@ -33,12 +35,13 @@ interface Props {
 }
 
 export function StampPickerSheet({ visible, onClose, onSelect, city, country }: Props) {
-  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [suggested, setSuggested] = useState<StampOverlayOption[]>([]);
   const [earned, setEarned] = useState<StampOverlayOption[]>([]);
   const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -51,14 +54,14 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
       if (cancelled) return;
       setLoading(false);
       if (!res.ok) {
-        setLoadError(res.message);
+        setLoadError(errorCopy(res.message, 'The stamps could not be loaded. Please try again.'));
         return;
       }
       setSuggested(Array.isArray(res.data.suggested) ? res.data.suggested : []);
       setEarned(Array.isArray(res.data.earned) ? res.data.earned : []);
     })();
     return () => { cancelled = true; };
-  }, [visible, city, country]);
+  }, [visible, city, country, attempt]);
 
   const q = query.trim().toLowerCase();
   const matches = (o: StampOverlayOption) =>
@@ -74,69 +77,61 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeScrollView style={sp.backdropWrap}>
-        <Pressable style={sp.backdrop} onPress={onClose} />
-        <View style={[sp.panel, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
-          <View style={sp.header}>
-            <Text style={sp.title}>Add a stamp</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
-              <X size={20} color={color.ink} />
-            </Pressable>
-          </View>
+        <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
+        <View style={[sheetLook.page, sp.panel]}>
+          <SheetHandle />
+          <SheetHeader title="Add a stamp" onClose={onClose} closeLabel="Close stamp picker" />
 
-          <View style={sp.searchRow}>
-            <Search size={16} color={color.faint} />
+          <View style={[sp.searchRow, searching && sp.searchOn]}>
+            <Search size={20} color={brand.ink} strokeWidth={2.3} />
             <TextInput
               style={sp.searchInput}
               value={query}
               onChangeText={setQuery}
-              placeholder="Search stamps"
-              placeholderTextColor={color.faint}
+              placeholder="Search stamps" accessibilityLabel="Search stamps"
+              placeholderTextColor={brand.secondary}
               autoCapitalize="none"
               autoCorrect={false}
+              onFocus={() => setSearching(true)}
+              onBlur={() => setSearching(false)}
             />
           </View>
 
-          {loading && (
-            <View style={sp.stateWrap}>
-              <ActivityIndicator color={color.signal} />
-            </View>
-          )}
+          {loading && <SheetSkeleton rows={4} face={64} label="Loading stamps" />}
 
           {loadError && !loading && (
-            <View style={sp.stateWrap}>
-              <Text style={sp.stateText}>{loadError}</Text>
-            </View>
+            <SheetMessage icon={WifiOff} failed title={loadError} action={{ label: 'Try again', onPress: () => setAttempt((n) => n + 1) }} />
           )}
 
           {empty && (
-            <View style={sp.stateWrap}>
-              <Stamp size={22} color={color.faint} />
-              <Text style={sp.stateText}>
-                {q ? 'No stamps match your search.' : 'No stamps available yet — earn stamps by traveling, or tag a city with a universal stamp.'}
-              </Text>
-            </View>
+            <SheetMessage
+              icon={Stamp}
+              title={q ? 'No stamps match your search.' : 'No stamps available yet'}
+              text={q ? null : 'Earn stamps by traveling, or tag a city with a universal stamp.'}
+            />
           )}
 
           {!loading && !loadError && !empty && (
             <ScrollView style={sp.list} keyboardShouldPersistTaps="handled">
               {shownSuggested.length > 0 && (
                 <>
-                  <Text style={sp.section}>FOR THIS LOCATION</Text>
+                  <Text accessibilityRole="header" style={sp.section}>For this location</Text>
                   {shownSuggested.map((o) => (
-                    <OptionRow key={o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
+                    <OptionRow key={o.printId ?? o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
                   ))}
                 </>
               )}
               {shownEarned.length > 0 && (
                 <>
-                  <Text style={sp.section}>YOUR STAMPS</Text>
+                  <Text accessibilityRole="header" style={sp.section}>Your stamps</Text>
                   {shownEarned.map((o) => (
-                    <OptionRow key={o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
+                    <OptionRow key={o.printId ?? o.stampDefinitionId} option={o} onPress={() => onSelect(o)} />
                   ))}
                 </>
               )}
             </ScrollView>
           )}
+          <SheetEnd />
         </View>
       </KeyboardSafeScrollView>
     </Modal>
@@ -147,13 +142,13 @@ function OptionRow({ option, onPress }: { option: StampOverlayOption; onPress: (
   const [artFailed, setArtFailed] = useState(false);
   const place = [option.city, option.country].filter(Boolean).join(', ');
   return (
-    <Pressable style={sp.row} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={({ pressed }) => [sp.row, pressed && sp.pressed]} onPress={onPress}>
       <View style={sp.art}>
         {artFailed ? (
-          <ProceduralStamp size={40} label={option.name} ink={color.deep} />
+          <ProceduralStamp size={60} label={option.name} ink={brand.ink} />
         ) : (
           <Image
-            source={{ uri: option.artworkUrl }}
+            source={{ uri: overlayUri(option.artworkUrl), cache: option.printId ? "reload" : "default" }}
             style={sp.artImg}
             resizeMode="cover"
             onError={() => setArtFailed(true)}
@@ -161,11 +156,12 @@ function OptionRow({ option, onPress }: { option: StampOverlayOption; onPress: (
         )}
       </View>
       <View style={sp.rowBody}>
-        <Text style={sp.rowName} numberOfLines={1}>{option.name}</Text>
+        <Text style={sp.rowName} numberOfLines={2}>{option.name}</Text>
         {place ? <Text style={sp.rowPlace} numberOfLines={1}>{place}</Text> : null}
+        {option.printId ? <Text style={sp.rowPlace}>Passport print</Text> : null}
       </View>
       {option.rarity ? (
-        <Text style={sp.rarity}>{option.rarity.toUpperCase()}</Text>
+        <Text style={sp.rarity}>{option.rarity.charAt(0).toUpperCase() + option.rarity.slice(1).replace(/_/g, ' ')}</Text>
       ) : null}
     </Pressable>
   );
@@ -173,48 +169,23 @@ function OptionRow({ option, onPress }: { option: StampOverlayOption; onPress: (
 
 const sp = StyleSheet.create({
   backdropWrap: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(17,17,15,0.45)' },
-  panel: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-    maxHeight: '82%', minHeight: 320,
-    paddingTop: space.md,
-  },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingBottom: space.sm,
-  },
-  title: { ...t.heading, color: color.ink },
+  panel: { maxHeight: '82%', minHeight: 320 },
   searchRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    marginHorizontal: space.lg, marginBottom: space.sm,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, height: 42,
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    marginHorizontal: SHEET_PAD, marginBottom: space.sm,
+    borderWidth: 2, borderColor: brand.soft, backgroundColor: brand.soft, borderRadius: 999,
+    paddingHorizontal: space.lg, minHeight: 52,
   },
-  searchInput: { ...t.body, color: color.ink, flex: 1, paddingVertical: 0 },
-  stateWrap: { alignItems: 'center', gap: space.sm, paddingVertical: space.xxl, paddingHorizontal: space.xl },
-  stateText: { ...t.small, color: color.mute, textAlign: 'center' },
-  list: { paddingHorizontal: space.lg },
-  section: {
-    fontFamily: 'Courier', fontSize: 10, fontWeight: '700', letterSpacing: 1,
-    color: color.mute, marginTop: space.md, marginBottom: space.xs,
-  },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingVertical: space.sm,
-  },
-  art: {
-    width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
-    backgroundColor: color.haze, overflow: 'hidden',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  artImg: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2 },
-  rowBody: { flex: 1, minWidth: 0 },
-  rowName: { ...t.bodyStrong, color: color.ink },
-  rowPlace: { ...t.small, color: color.mute },
-  rarity: {
-    fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.8,
-    color: color.deep, borderWidth: 1, borderColor: color.haze,
-    borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2,
-  },
+  searchOn: { borderColor: brand.ink },
+  searchInput: { flex: 1, minHeight: 44, fontSize: 17, color: brand.ink, paddingVertical: 0, ...boxShowsFocus },
+  list: { flexShrink: 1 },
+  section: { ...voice.card, color: brand.ink, marginTop: space.md, marginBottom: space.xs, paddingHorizontal: SHEET_PAD },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, minHeight: 76, paddingVertical: 6, paddingHorizontal: SHEET_PAD },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.985 }] },
+  art: { width: 64, height: 64, borderRadius: corner.ticket, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  artImg: { width: 64, height: 64 },
+  rowBody: { flex: 1, minWidth: 0, gap: 1 },
+  rowName: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  rowPlace: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary },
+  rarity: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.15, color: brand.ink },
 });

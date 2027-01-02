@@ -157,7 +157,9 @@ export function buildTripInventory(root: string = API_ROOT): TripInventory {
       const next = starts.find((s) => s > at) ?? text.length;
       const body = text.slice(at, next);
       const kernel = /executeTripCommand\(|rpc\(\s*"trip_kernel_execute"/.test(body);
-      const direct = new RegExp(WRITE_RE.source, "s").test(body);
+      // 4326 moved the flag-off responses to a single transaction. The
+      // legacy path still writes membership even without a literal .from().
+      const direct = new RegExp(WRITE_RE.source, "s").test(body) || /respondLegacyInvitation\(/.test(body);
       const method = m[1]!.toUpperCase();
       routes.push({ method, path: m[2]!, file: r, writes: method === "GET" ? "read" : kernel && direct ? "both" : kernel ? "kernel" : direct ? "direct" : "none" });
     }

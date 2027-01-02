@@ -74,7 +74,7 @@ describe('LayoverPeopleSection — the buddy list is an answer, or it says why n
     }));
     const gate = screen.getByTestId('layover-buddies-gate');
     expect(gate).toBeTruthy();
-    expect(screen.getByText(/not enough time to leave the airport/i)).toBeTruthy();
+    expect(screen.getByText(/^Leaving the airport is not on for this layover/)).toBeTruthy();
   });
 
   it('3. a traveller already due back is told that is why — not that nobody is here', async () => {
@@ -125,7 +125,7 @@ describe('LayoverPeopleSection — the buddy list is an answer, or it says why n
     }));
     expect(screen.getByTestId('layover-buddies-verified-only')).toBeTruthy();
     expect(screen.getByText('It\u2019s a night layover, so only verified buddies are shown.')).toBeTruthy();
-    expect(screen.queryByText(/window is tight/)).toBeNull();
+    expect(screen.queryByText(/time is tight/)).toBeNull();
   });
 
   it('7c. tight AND night names both', async () => {
@@ -133,7 +133,7 @@ describe('LayoverPeopleSection — the buddy list is an answer, or it says why n
       safetyGate: { passed: true, verdict: 'tight', usableMinutes: 60, returnState: 'NORMAL' },
       trustRequirement: { applied: true, reason: 'tight_window', reasons: ['tight_window', 'night_window'], requires: ['verified', 'buddy_level_not_new'] },
     }));
-    expect(screen.getByText('Your window is tight and it\u2019s night, so only verified buddies are shown.')).toBeTruthy();
+    expect(screen.getByText('Your time is tight and it\u2019s night, so only verified buddies are shown.')).toBeTruthy();
   });
 
   it('8. CONTROL: a measured list with measured availability shows the badge and no caveat', async () => {

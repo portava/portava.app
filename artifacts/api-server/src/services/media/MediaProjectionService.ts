@@ -22,6 +22,7 @@
  * (pre-launch = empty is normal).
  */
 
+import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { filterMediaByCurrentPlace, visibleMediaPlaceIds } from "../../lib/media/mediaPlaceGovernance.js";
 import {
@@ -35,26 +36,28 @@ import {
   MEDIA_PROJECTION_POST_COLUMNS,
   MEDIA_PROJECTION_POST_MEDIA_COLUMNS,
   MEDIA_PROJECTION_PROFILE_COLUMNS,
-  applyLocationDisclosure,
+  applyLocationDisclosure, comparePlaceObservations,
   toMediaProjection, placeholderProjectionLayers,
   type MediaCandidateRow,
   type MediaProjection,
 } from "../../lib/media/mediaProjection.js";
 import {
-  loadRestrictiveGems,
-  gemCeilingForItem,
+  loadGemPlaceContext,
+  gemCeilingAtPlace,
   resolveMediaPlaceDisclosure,
   type MediaPlaceDisclosure,
-  type RestrictiveGem,
-} from "../../lib/mediaLocationVisibility.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
+  type GemPlaceContext,
+} from "../../lib/mediaLocationVisibility.js"; import { postRowForViewer, type PostPlaceRow } from "../../lib/postPlaceDisclosure.js"; import { placeModeOf } from "../../lib/postPlaceWord.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
 import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
-import { aggregateFreshness, type FreshnessState } from "../../lib/media/mediaFreshness.js";
+import { aggregateFreshness, observationTime, observationAge, type FreshnessState } from "../../lib/media/mediaFreshness.js";
 import {
   assembleTimeBands,
   readIntelTimeSubstrate,
   type MediaTimeBands,
 } from "../../lib/media/mediaTimeBands.js";
 import { resolveGateAge, ageForFailClosedFilter } from "../../lib/gateAge.js";
+import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { readWholeColumn } from "../../lib/feedReads.js";
 import { logger } from "../../lib/logger.js";
 import { excludePrivateAuthorPosts } from "../../lib/privacyFilter.js";
 import {
@@ -63,7 +66,7 @@ import {
   type CategoryBucket,
   type PerspectiveSummary,
 } from "./MediaPerspectiveService.js";
-import { buildMyWorldMemory, type MyWorldMemory } from "./MyWorldMemoryService.js";
+import { buildMyWorldMemory, type MyWorldMemory } from "./MyWorldMemoryService.js"; import { gemWithdrawn } from "../hiddenGems/gemWithdrawal.js";
 import { rankCandidatesForViewer, type MediaRankingScore } from "./MediaRankingService.js";
 import { buildVisualConsensus, type VisualConsensus } from "./MediaConsensusService.js"; import { attachCanonicalMedia } from "../../lib/media/mediaCanonicalRead.js"; import { mayViewUnderOverride, filterMediaProjectionVisibility } from "../../lib/mediaVisibility.js"; import { explainWorldZones, type Section47Reason } from "./MediaExplanationService.js";
 
@@ -133,13 +136,11 @@ export async function resolveViewer(
     (async () => {
       if (!opts.needFollows) return;
       try {
-        const { data } = await sc
-          .from("user_follows")
-          .select("following_id")
-          .eq("follower_id", viewerId);
-        for (const r of (data as any[]) ?? []) followedCreatorIds.add(r.following_id as string);
-      } catch {
-        /* non-fatal */
+        const follows = await readWholeColumn(sc, "user_follows", "following_id", q => q.eq("follower_id", viewerId));
+        if (!follows.ok) throw new MediaCandidatesUnavailableError("eligibility", "Follow graph unavailable.");
+        for (const id of follows.value) followedCreatorIds.add(id);
+      } catch (err) {
+        throw new MediaCandidatesUnavailableError("eligibility", String(err));
       }
     })(),
     (async () => {
@@ -178,6 +179,8 @@ export interface CandidateFilter {
    */
   category?: string | null;
   limit?: number;
+  catalog?: boolean;
+  followedPublicPostIds?: ReadonlySet<string>; /** The viewer's Compass choices: only the World suggests. A place page, a search or an opened item does not. */ choices?: CompassChoices;
   /**
    * The clock the DELAYED-PUBLISH gate is judged on. Optional, and defaulted to
    * the wall clock inside `filterEligibleMediaCandidates`, so a caller that
@@ -264,39 +267,96 @@ export async function loadEligibleCandidatesOrRefuse(
   viewer: ViewerResolved,
   filter: CandidateFilter,
 ): Promise<MediaCandidateRow[]> {
+  if (filter.postIds?.length === 0) return [];
+  if (filter.catalog && (await isFlagEnabled(sc, "roam_v2_for_you_enabled"))) {
+    let ids = filter.postIds;
+    if (!ids) {
+      const { data, error } = await sc.rpc("roam_world_ids", {
+        actor: viewer.viewerId,
+        following: filter.feedType === "following",
+        author_key: filter.authorId ?? null,
+        place_key: filter.placeId ?? null,
+        trip_key: filter.tripId ?? null,
+        city_hint: filter.city ?? null,
+        category_hint: filter.category ?? null,
+        authors: filter.authorIds ?? null,
+      });
+      if (error || !Array.isArray(data))
+        throw new MediaCandidatesUnavailableError(
+          "posts",
+          "Catalog unavailable.",
+        );
+      ids = data as string[];
+    }
+    const result: MediaCandidateRow[] = [];
+    for (let start = 0; start < ids.length; start += 64) {
+      const batch = ids.slice(start, start + 64);
+      let followedPublicPostIds: Set<string> | undefined;
+      if (filter.feedType === "following" && !filter.authorId) {
+        const result = await sc.rpc("roam_discovery_ids", {
+          actor: viewer.viewerId,
+          facet: "following",
+          video_only: false,
+          latitude: null,
+          longitude: null,
+          wanted: batch,
+        });
+        if (result.error || !Array.isArray(result.data))
+          throw new MediaCandidatesUnavailableError(
+            "eligibility",
+            "Following catalog unavailable.",
+          );
+        followedPublicPostIds = new Set(result.data);
+      }
+      const current = await loadEligibleCandidatesOrRefuse(sc, viewer, {
+        ...filter,
+        catalog: false,
+        authorIds: filter.postIds ? filter.authorIds : undefined,
+        followedPublicPostIds,
+        postIds: batch,
+        limit: batch.length,
+      });
+      const byId = new Map(current.map((row) => [row.id, row]));
+      for (const id of batch) {
+        const row = byId.get(id);
+        if (row) result.push(row);
+      }
+    }
+    return result;
+  }
   const limit = Math.min(filter.limit ?? DEFAULT_CANDIDATE_LIMIT, DEFAULT_CANDIDATE_LIMIT);
 
   // Following feed with an empty follow graph can never yield anyone else's
   // content; short-circuit to empty (matches mediaFeed.ts).
   if (
     filter.feedType === "following" &&
-    !filter.authorId &&
+    !filter.authorId && !filter.followedPublicPostIds?.size &&
     viewer.followedCreatorIds.size === 0
   ) {
     return [];
   }
 
-  let query = (sc as any)
+  const among = authorsNamed(filter, viewer), page: Page = { order: [{ column: "created_at", ascending: false }], limit };
+  const matching = (authors: string[] = []) => { let query = (sc as any)
     .from("posts")
     .select(SELECT)
-    .eq("status", "active")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+    .eq("status", "active");
 
   if (filter.authorId) {
     query = query.eq("author_id", filter.authorId);
   } else if (filter.feedType === "for_you") {
     query = query.eq("visibility", "public");
-  } else if (filter.feedType === "following") {
-    query = query.in("author_id", [...viewer.followedCreatorIds]);
+  } else if (among && !filter.authorIds?.length) {
+    query = query.in("author_id", authors);
   }
 
   // Applied AFTER the feedType branch, never instead of it: an empty array here
   // would mean "no author matches", so the caller is responsible for not asking
   // at all — `buildPeopleProjection` skips the lane entirely when the set is
-  // empty rather than issuing `.in("author_id", [])`.
+  // empty rather than issuing `.in("author_id", [])`. `authors` are the names in
+  // THIS read: all of `among`, or one part of a long list (lib/idParts.ts).
   if (filter.authorIds && filter.authorIds.length > 0) {
-    query = query.in("author_id", filter.authorIds.slice(0, DEFAULT_CANDIDATE_LIMIT));
+    query = query.in("author_id", authors);
   }
 
   if (filter.category) query = query.eq("category", filter.category);
@@ -304,7 +364,7 @@ export async function loadEligibleCandidatesOrRefuse(
   if (filter.tripId) query = query.eq("trip_id", filter.tripId);
   if (filter.city) query = query.ilike("location_city", `%${filter.city}%`);
   if (filter.postIds && filter.postIds.length > 0) query = query.in("id", filter.postIds.slice(0, limit));
-
+  return query; };
   let rows: any[] = [];
   {
     // DESTRUCTURED, and the shape matters as much as the behaviour.
@@ -322,7 +382,7 @@ export async function loadEligibleCandidatesOrRefuse(
     // `error` is a RESOLVED PostgREST failure; the `catch` is the
     // transport/driver rejection. Both used to `return []`.
     try {
-      const { data, error } = (await query) as { data: unknown; error: unknown };
+      const { data, error } = (await (among ? readFirstByIds(among, matching, page) : pageOf(matching(), page))) as { data: unknown; error: unknown };
       if (error) {
         throw new MediaCandidatesUnavailableError(
           "posts",
@@ -346,12 +406,13 @@ export async function loadEligibleCandidatesOrRefuse(
     viewerUserId: viewer.viewerId,
     feedType: filter.feedType,
     followedCreatorIds: viewer.followedCreatorIds,
+    followedPublicPostIds: filter.followedPublicPostIds,
     viewerCountry: viewer.viewerCountry,
     viewerAge: viewer.viewerAge,
-    viewerTripIds: viewer.viewerTripIds,
+    viewerTripIds: viewer.viewerTripIds, choices: filter.choices,
   };
 
-  const { eligible, blockFetchFailed } = await filterEligibleMediaCandidates(
+  const { eligible, blockFetchFailed, softFailedSources } = await filterEligibleMediaCandidates(
     rows as MediaCandidate[],
     viewerCtx,
     sc,
@@ -364,7 +425,7 @@ export async function loadEligibleCandidatesOrRefuse(
   // the report: the viewer was told the world is empty when in fact the block
   // list could not be read. Refuse — which withholds exactly as much content as
   // the empty list did, and says so.
-  if (blockFetchFailed) {
+  if (blockFetchFailed || softFailedSources?.length) {
     throw new MediaCandidatesUnavailableError("eligibility", "viewer block/mute list could not be read");
   }
 
@@ -395,8 +456,8 @@ export async function loadEligibleCandidatesOrRefuse(
     sc,
     { profilesKey: "profiles" },
   );
-  await loadViewerIntent(sc, viewer, visible as unknown as MediaCandidateRow[]);
-  return visible as unknown as MediaCandidateRow[];
+  const rowsForViewer = (await withPlaceWords(sc, visible as unknown as MediaCandidateRow[], viewer.viewerId)).map((row) => postRowForViewer(row as PostPlaceRow, viewer.viewerId) as MediaCandidateRow); await loadViewerIntent(sc, viewer, rowsForViewer); // mode `hidden`: nothing downstream (label, reason, order, matchesDisclosedCity) has its place
+  return withShownNames(sc, rowsForViewer, viewer.viewerId);
 }
 
 /**
@@ -479,8 +540,8 @@ export async function loadEligibleCandidates(
  * (fail-closed) — never treated as "no gem here". Mirrors mediaFeed.ts's
  * FeedGemContext so the two paths share one shape as well as one policy.
  */
-export interface ProjectionGemContext {
-  gems: RestrictiveGem[];
+export interface ProjectionGemContext extends GemPlaceContext {
+  // gems and places are what the decision needs: neither is ever served
   determined: boolean;
 }
 
@@ -488,8 +549,8 @@ export interface ProjectionGemContext {
 export const OWNER_ONLY_GEM_CONTEXT: ProjectionGemContext = { gems: [], determined: true };
 
 /**
- * Load, in ONE query pair, the restrictive Hidden Gems that could constrain any
- * row on this page, keyed by the rows' canonical_place_id and city. Fail-closed:
+ * Load, as one batch, the restrictive Hidden Gems that could constrain any row
+ * on this page, by where the rows' canonical places are registered. Fail-closed:
  * a lookup error yields determined=false so every item is coarsened.
  */
 export async function loadProjectionGemContext(
@@ -498,11 +559,11 @@ export async function loadProjectionGemContext(
 ): Promise<ProjectionGemContext> {
   if (rows.length === 0) return { gems: [], determined: true };
   try {
-    const gems = await loadRestrictiveGems(sc, {
-      placeIds: rows.map((r) => (r as any).canonical_place_id ?? null),
-      cities: rows.map((r) => (r as any).location_city ?? null),
-    });
-    return { gems, determined: true };
+    const near = await loadGemPlaceContext(sc, rows.map((r) => (
+      // the city's name is not used: its author writes that
+      { placeId: (r as any).canonical_place_id ?? null }
+    )));
+    return { ...near, determined: true };
   } catch (err) {
     logger.warn(
       { err },
@@ -588,13 +649,13 @@ export function neighborhoodForRow(
 /**
  * Resolve one row's full location disclosure for this viewer.
  *
- * NOTE ON COORDINATES: the projection layer deliberately does not select
- * `location_lat` / `location_lng` (see MEDIA_PROJECTION_POST_COLUMNS), so the
- * gem cross-check here runs on the canonical-place arm only — a post is
- * constrained when it is AT the gem's canonical place. mediaFeed.ts, which does
- * hold coordinates for ranking, additionally runs the proximity arm. Not reading
- * coordinates in order to protect coordinates is the correct trade: the
- * projection can never disclose a point it never loaded.
+ * NOTE ON COORDINATES: the projection layer deliberately does not select the
+ * post's own `location_lat` / `location_lng` (see MEDIA_PROJECTION_POST_COLUMNS).
+ * The gem cross-check runs on the REGISTERED position of the canonical place,
+ * which stays in the gem context and is never put on a row: every place near a
+ * gem is answered as the gem's own place is, or the one that loses its name
+ * would be the gem's. mediaFeed.ts, which holds the post's coordinates for
+ * ranking, compares those too.
  */
 export function disclosureForRow(
   row: MediaCandidateRow,
@@ -604,7 +665,7 @@ export function disclosureForRow(
 ): MediaPlaceDisclosure {
   const placeId = typeof row.canonical_place_id === "string" ? row.canonical_place_id : null;
   const ceiling = ctx.determined
-    ? gemCeilingForItem(ctx.gems, { placeId, lat: null, lng: null })
+    ? gemCeilingAtPlace(ctx, { placeId })
     : null;
   return resolveMediaPlaceDisclosure(
     {
@@ -624,7 +685,7 @@ export function disclosureForRow(
       // `posts` carries no independent §33 tier column (that is media_assets);
       // legacy posts default to 'place', exactly as mediaFeed.ts does.
       locationVisibility: (row as any).location_visibility ?? "place",
-      locationPrivacyMode: row.location_privacy_mode ?? null,
+      locationPrivacyMode: placeModeOf(row), // what the author chose for this post, and for all of theirs
       postStatus: row.post_status ?? null, locationDisclosureExpiresAt: postLocationDisclosureExpiresAt(row as any), afterLocationDisclosureExpiry: AFTER_LOCATION_DISCLOSURE_TIER, // MD79: a released "Publish after I leave" post shows its place 24 h, then the city; the instant is never served
       coarsenSeed: row.id ?? null,
       // The World shell has never emitted coordinates and must not start.
@@ -675,8 +736,15 @@ export async function projectCandidatesProtected(
   sc: SupabaseClient,
   viewer: ViewerResolved,
   rows: MediaCandidateRow[],
-  nowMs: number,
+  nowMs: number, onPlacesUnknown?: () => void, // told when the gem check did not run: every place is then withheld, and "no place" says nothing
 ): Promise<MediaProjection[]> {
+  if (rows.length > 64) {
+    const projected: MediaProjection[] = [];
+    for (let start = 0; start < rows.length; start += 64) {
+      projected.push(...await projectCandidatesProtected(sc, viewer, rows.slice(start, start + 64), nowMs, onPlacesUnknown));
+    }
+    return projected;
+  }
   rows = await filterMediaByCurrentPlace(sc, rows);
   if (rows.length === 0) return []; rows = await prepareCanonicalRows(sc, viewer, rows); if (rows.length === 0) return []; const vantages = await loadPerspectiveVantages(sc, rows); // §12 vantage — no read while media_perspective_vantage_enabled is off (census-media §36)
   // Two independent batch reads, one round trip's worth of latency. The gem
@@ -685,7 +753,7 @@ export async function projectCandidatesProtected(
   const [ctx, neighborhoods] = await Promise.all([
     loadProjectionGemContext(sc, rows),
     loadPlaceNeighborhoods(sc, rows),
-  ]);
+  ]); if (!ctx.determined) onPlacesUnknown?.();
   const out: MediaProjection[] = [];
   for (const row of rows) {
     const p = toMediaProjection(row, nowMs);
@@ -795,12 +863,12 @@ export async function buildWorldProjection(
 ): Promise<WorldProjection> {
   const generatedAt = new Date(nowMs).toISOString();
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
-    feedType: "for_you",
+    feedType: "for_you", choices: await choicesForRecommendations(sc, viewer.viewerId),
     city: city ?? undefined,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
-  const scores = new Map<string, MediaRankingScore>(); const media = await rankAndProject(sc, viewer, candidates, nowMs, scores);
+  const scores = new Map<string, MediaRankingScore>(); const media = (await rankAndProject(sc, viewer, candidates, nowMs, scores)).filter(m => matchesDisclosedCity(m, city));
 
   const forYouNow = buildCategoryBuckets(media, nowMs);
 
@@ -823,7 +891,7 @@ export async function buildWorldProjection(
         placeId: z.placeId,
         label: z.label,
         perspectiveCount: z.items.length,
-        freshness: aggregateFreshness(z.items.map((m) => m.capturedAt), nowMs),
+        freshness: aggregateFreshness(z.items.map(observationTime), nowMs),
         liveClaims: current.claims,
         liveCrowdLabel: current.crowdLabel,
         // §18: the zone's own witness corroboration and the canonical conflict
@@ -933,7 +1001,7 @@ export async function buildPlaceProjection(
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: "for_you",
     placeId,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
   const media = keepDisclosedAtPlace(await rankAndProject(sc, viewer, candidates, nowMs), placeId); // census-media §36: a place page lists only what may be SAID to be at this place
@@ -946,6 +1014,7 @@ export async function buildPlaceProjection(
   // an input — it is never written onto a projection, because `MediaProjection`
   // is a privacy whitelist and trip membership is not on it.
   const perspectives = buildPerspectiveSummary(media, nowMs, {
+    sortByObservation: true,
     groupKeyById: partyTokensByPostId(candidates),
   });
 
@@ -960,7 +1029,7 @@ export async function buildPlaceProjection(
     consensus: buildVisualConsensus(media, currentState.claims, nowMs, {
       groupKeyById: partyTokensByPostId(candidates),
     }),
-    freshness: aggregateFreshness(media.map((m) => m.capturedAt), nowMs),
+    freshness: aggregateFreshness(media.map(observationTime), nowMs),
   };
 }
 
@@ -1011,8 +1080,24 @@ export async function loadPeopleAffinities(
   sc: SupabaseClient,
   viewerId: string,
 ): Promise<PeopleAffinities> {
-  const tripCrewIds = new Set<string>();
-  const sharedMomentIds = new Set<string>();
+  const tripCrewIds = new Set<string>(), sharedMomentIds = new Set<string>(); let known: Set<string> | null = null; // the open moments, once they were read
+  if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
+    const { data, error } = await sc.rpc("roam_people_peers", {
+      actor: viewerId,
+    });
+    if (error || !Array.isArray(data?.trips) || !Array.isArray(data?.moments))
+      throw new MediaCandidatesUnavailableError(
+        "eligibility",
+        "People membership unavailable.",
+      );
+    // roam_people_peers does not ask about a block with the maker of a moment. Its answer stands while every moment of the
+    // viewer is open; with a closed one among them, the moments are asked below.
+    const mine = data.moments.length > 0 ? await viewerOpenMoments(sc, viewerId) : { open: new Set<string>(), all: true };
+    if (mine === null) throw new MediaCandidatesUnavailableError("eligibility", "People membership unavailable.");
+    if (mine.all) return { tripCrewIds: new Set<string>(data.trips), sharedMomentIds: new Set<string>(data.moments) };
+    for (const id of data.trips) tripCrewIds.add(id);
+    known = mine.open;
+  }
 
   // THE READS ARE PASSED IN, NOT BUILT FROM A TABLE NAME. Both hops used to be
   // one `.from(table).select(`${groupCol}, user_id, status`)` parameterised by
@@ -1029,7 +1114,7 @@ export async function loadPeopleAffinities(
     groupCol: string,
     readMine: () => PromiseLike<{ data: unknown; error: unknown }>,
     readGroup: (groups: string[]) => PromiseLike<{ data: unknown; error: unknown }>,
-    into: Set<string>,
+    into: Set<string>, openOf?: (groups: string[]) => Promise<Set<string> | null>,
   ): Promise<void> => {
     let mine: string[] = [];
     try {
@@ -1043,6 +1128,7 @@ export async function loadPeopleAffinities(
       }
       for (const r of (data as any[]) ?? []) {
         if (String(r?.status ?? ACCEPTED_MEMBERSHIP_STATUS) !== ACCEPTED_MEMBERSHIP_STATUS) continue;
+        if (label === "trip_members" && (r?.role === "invited" || retainedAccessOf(r) === "retained_record_only")) continue;
         if (r?.[groupCol] != null) mine.push(String(r[groupCol]));
       }
     } catch {
@@ -1052,10 +1138,12 @@ export async function loadPeopleAffinities(
     if (mine.length === 0) return;
 
     try {
+      if (openOf) { const open = await openOf(mine); mine = mine.filter((id) => open?.has(id)); if (mine.length === 0) return; }
       const { data, error } = await readGroup(mine.slice(0, DEFAULT_CANDIDATE_LIMIT));
       if (error) return;
       for (const r of (data as any[]) ?? []) {
         if (String(r?.status ?? ACCEPTED_MEMBERSHIP_STATUS) !== ACCEPTED_MEMBERSHIP_STATUS) continue;
+        if (label === "trip_members" && (r?.role === "invited" || retainedAccessOf(r) === "retained_record_only")) continue;
         const uid = r?.user_id == null ? null : String(r.user_id);
         if (!uid || uid === viewerId) continue;
         into.add(uid);
@@ -1066,11 +1154,11 @@ export async function loadPeopleAffinities(
   };
 
   await Promise.all([
-    peers(
+    known ? undefined : peers(
       "trip_members",
       "trip_id",
-      () => (sc as any).from("trip_members").select("trip_id, user_id, status").eq("user_id", viewerId),
-      (groups) => (sc as any).from("trip_members").select("trip_id, user_id, status").in("trip_id", groups),
+      () => (sc as any).from("trip_members").select("trip_id, user_id, status, role, permissions").eq("user_id", viewerId),
+      (groups) => (sc as any).from("trip_members").select("trip_id, user_id, status, role, permissions").in("trip_id", groups),
       tripCrewIds,
     ),
     peers(
@@ -1086,7 +1174,7 @@ export async function loadPeopleAffinities(
           .from("shared_moment_memberships")
           .select("moment_id, user_id, status")
           .in("moment_id", groups),
-      sharedMomentIds,
+      sharedMomentIds, async (ids) => { const open = known ?? await openMomentIds(sc, viewerId, ids); if (!open) logger.warn({ table: "shared_moments" }, "loadPeopleAffinities: whether the moments are open could not be read, so nobody comes from them"); return open; }, // one across a block with its maker is closed, and tells nobody who is in it
     ),
   ]);
 
@@ -1143,7 +1231,7 @@ export async function buildPeopleProjection(
   const [followed, affinity] = await Promise.all([
     loadEligibleCandidatesOrRefuse(sc, viewer, {
       feedType: "following",
-      limit: DEFAULT_CANDIDATE_LIMIT,
+      catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
       nowMs,
     }),
     affinityIds.length === 0
@@ -1151,7 +1239,7 @@ export async function buildPeopleProjection(
       : loadEligibleCandidatesOrRefuse(sc, viewer, {
           feedType: "for_you",
           authorIds: affinityIds,
-          limit: DEFAULT_CANDIDATE_LIMIT,
+          catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
           nowMs,
         }),
   ]);
@@ -1197,7 +1285,7 @@ export async function buildPeopleProjection(
       contributor: sorted[0].contributor,
       relation,
       perspectiveCount: sorted.length,
-      freshness: aggregateFreshness(sorted.map((m) => m.capturedAt), nowMs),
+      freshness: aggregateFreshness(sorted.map(observationTime), nowMs),
       media: items.slice(0, 12).sort((a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime()),
     });
   }
@@ -1254,45 +1342,74 @@ export async function buildMyWorldProjection(
 ): Promise<MyWorldProjection> {
   const generatedAt = new Date(nowMs).toISOString();
 
-  // THE OWNER'S OWN LIBRARY. This read did not even DESTRUCTURE `error`, so an
-  // unreadable `posts` table rendered My World as an empty library — a person
-  // being shown "you have no media" when in fact the database did not answer.
-  // Of every surface this loader feeds, this is the one where the empty reading
-  // is least survivable: the viewer knows it is false and has no way to tell
-  // whether their uploads are gone. Refuse.
-  //
-  // My World does NOT go through the shared loader (it is owner-scoped, so the
-  // blocks/mutes/private-account gates that loader exists to apply are all
-  // no-ops against your own rows). It therefore needs the same refusal spelled
-  // out here rather than inherited.
-  let rows: MediaCandidateRow[] = [];
-  {
-    let settled: { data: unknown; error: unknown };
-    try {
-      settled = (await (sc as any)
-        .from("posts")
-        .select(SELECT)
-        .eq("author_id", viewer.viewerId)
-        .order("created_at", { ascending: false })
-        .limit(DEFAULT_CANDIDATE_LIMIT)) as { data: unknown; error: unknown };
-    } catch (err) {
-      throw new MediaCandidatesUnavailableError("posts", String((err as any)?.message ?? err));
-    }
-    if (settled.error) {
+  let catalog: string[] | undefined;
+  if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
+    const { data, error } = await sc.rpc("roam_library_ids", {
+      actor: viewer.viewerId,
+      country: viewer.viewerCountry,
+      age_years: viewer.viewerAge,
+    });
+    if (error || !Array.isArray(data))
       throw new MediaCandidatesUnavailableError(
         "posts",
-        String((settled.error as any)?.message ?? (settled.error as any)?.code ?? "db_error"),
+        "Owner library unavailable.",
+      );
+    catalog = [...data, ...(await archivedPostIds(sc, viewer.viewerId))];
+  }
+  const rows: MediaCandidateRow[] = [];
+  // Repeat the owner check on hydration. Drafts do not need to pass a public
+  // feed's publication gate, but a share still needs its current source.
+  for (let start = 0; start < (catalog?.length ?? 1); start += 64) {
+    const batch = catalog?.slice(start, start + 64);
+    let query = (sc as any)
+      .from("posts")
+      .select(SELECT)
+      .eq("author_id", viewer.viewerId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .limit(batch?.length ?? DEFAULT_CANDIDATE_LIMIT);
+    if (batch) query = query.in("id", batch);
+    try {
+      const { data, error } = await query;
+      if (error || !Array.isArray(data))
+        throw Error(error?.message ?? "Malformed owner library.");
+      const candidates = data.filter(
+        (row) =>
+          !row.deleted_at &&
+          !row.tombstoned_at &&
+          ["active", ARCHIVED_POST].includes(row.status ?? "active"),
+      );
+      const refs = candidates
+        .filter((row) => row.post_reference_id)
+        .map((row) => row.id);
+      let current: Set<string> | undefined;
+      if (refs.length) {
+        const parents = await sc.rpc("roam_media_parents", {
+          viewer: viewer.viewerId,
+          ids: refs,
+          country: viewer.viewerCountry,
+          age_years: viewer.viewerAge,
+        });
+        if (parents.error || !Array.isArray(parents.data))
+          throw Error("Required source unavailable.");
+        current = new Set(parents.data);
+      }
+      rows.push(
+        ...candidates.filter(
+          (row) => !row.post_reference_id || current?.has(row.id),
+        ),
+      );
+    } catch (err) {
+      throw new MediaCandidatesUnavailableError(
+        "posts",
+        String((err as Error)?.message ?? err),
       );
     }
-    if (!Array.isArray(settled.data)) {
-      throw new MediaCandidatesUnavailableError("posts", "owner library read returned a non-array payload");
-    }
-    rows = settled.data as MediaCandidateRow[];
   }
 
   const published: MediaProjection[] = [];
   const drafts: MediaProjection[] = [];
-  const archived: MediaProjection[] = [];
+  const archived: MediaProjection[] = [], takenDown = await hiddenByModeratorOrRefuse(sc, viewer.viewerId, rows);
   const processing: MediaProjection[] = [];
   const trips: MediaProjection[] = [];
 
@@ -1303,8 +1420,8 @@ export async function buildMyWorldProjection(
     const isProcessing =
       rawMedia.length > 0 && rawMedia.every((m: any) => m && m.processing_status && m.processing_status !== "ready");
 
-    if (status === "archived") {
-      const p = toMediaProjection(row, nowMs);
+    if (status === ARCHIVED_POST) {
+      const p = takenDown.has(row.id) ? null : toMediaProjection(row, nowMs);
       if (p) archived.push(p);
       continue;
     }
@@ -1355,7 +1472,7 @@ export async function buildMyWorldProjection(
   const [postcardsCount, memoriesCount, gemsCount, uploadsCount, tagged, memory] = await Promise.all([
     countOwned(sc, "passport_postcards", "user_id", viewer.viewerId, (r) => (r as any).status === "active" && (r as any).deleted_at == null),
     countOwned(sc, "memories", "owner_id", viewer.viewerId, (r) => !["deleted", "removed", "hidden"].includes(String((r as any).state ?? ""))),
-    countOwned(sc, "hidden_gems", "submitted_by", viewer.viewerId, (r) => ["active", "pending"].includes(String((r as any).status ?? "active"))),
+    countOwned(sc, "hidden_gems", "submitted_by", viewer.viewerId, (r) => ["active", "pending"].includes(String((r as any).status ?? "active")) && !gemWithdrawn(r as any)),
     countOwned(sc, "media_assets", "owner_user_id", viewer.viewerId),
     // §30 Tagged — OTHER people's posts this viewer is tagged in, re-gated. This
     // is the one non-owner bucket in My World, which is why it is the only one
@@ -1438,6 +1555,7 @@ export async function loadTaggedPostIds(
       // viewer and looked exactly like "you have no tags".
       .select("source_id, created_at")
       .eq("tagged_user_id", viewerId)
+      .eq("suppressed", false)
       .eq("source_type", "post")
       .eq("status", "approved")
       .order("created_at", { ascending: false })
@@ -1480,12 +1598,23 @@ export async function loadTaggedMedia(
   viewer: ViewerResolved,
   nowMs: number,
 ): Promise<MediaProjection[]> {
-  const ids = await loadTaggedPostIds(sc, viewer.viewerId);
+  let ids: string[];
+  if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
+    const { data, error } = await sc.rpc("roam_tagged_ids", {
+      actor: viewer.viewerId,
+    });
+    if (error || !Array.isArray(data))
+      throw new MediaCandidatesUnavailableError(
+        "eligibility",
+        "Tags unavailable.",
+      );
+    ids = data;
+  } else ids = await loadTaggedPostIds(sc, viewer.viewerId);
   if (ids.length === 0) return [];
   const rows = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: "for_you",
     postIds: ids,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
   if (rows.length === 0) return [];
@@ -1555,19 +1684,20 @@ export async function buildTimelineProjection(
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: opts.placeId ? "for_you" : "following",
     placeId: opts.placeId ?? undefined,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
   const media = keepDisclosedAtPlace(await rankAndProject(sc, viewer, candidates, nowMs), opts.placeId ?? null).sort( // census-media §36, as the place page
-    (a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime(),
+    opts.placeId ? comparePlaceObservations : (a, b) => new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime(),
   );
 
   const now: MediaProjection[] = [];
   const earlier: MediaProjection[] = [];
   const historical: MediaProjection[] = [];
   for (const m of media) {
-    const ageMs = nowMs - new Date(m.capturedAt).getTime();
-    if (ageMs < 60 * 60 * 1000) now.push(m);
+    const ageMs = observationAge(m, nowMs);
+    if (!Number.isFinite(ageMs) || ageMs < 0) historical.push(m);
+    else if (ageMs < 60 * 60 * 1000) now.push(m);
     else if (ageMs < 24 * 60 * 60 * 1000) earlier.push(m);
     else historical.push(m);
   }
@@ -1638,10 +1768,10 @@ export async function buildMediaMapProjection(
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
     feedType: "for_you",
     city: city ?? undefined,
-    limit: DEFAULT_CANDIDATE_LIMIT,
+    catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
   });
-  const media = await rankAndProject(sc, viewer, candidates, nowMs);
+  const media = (await rankAndProject(sc, viewer, candidates, nowMs)).filter(m => matchesDisclosedCity(m, city));
 
   const zoneMap = groupZones(media);
   const clusters: MapCluster[] = [...zoneMap.values()]
@@ -1653,7 +1783,7 @@ export async function buildMediaMapProjection(
       placeId: z.placeId,
       label: z.label,
       perspectiveCount: z.items.length,
-      freshness: aggregateFreshness(z.items.map((m) => m.capturedAt), nowMs),
+      freshness: aggregateFreshness(z.items.map(observationTime), nowMs),
     }))
     .sort((a, b) => b.perspectiveCount - a.perspectiveCount);
 
@@ -1692,7 +1822,7 @@ export async function prepareCanonicalRows(
   rows: MediaCandidateRow[],
 ): Promise<MediaCandidateRow[]> {
   await attachCanonicalMedia(sc, rows);
-  const memo = new Map<string, Promise<boolean>>();
+  const memo = new Map<string, Promise<boolean>>(); let blocked: Promise<Set<string> | null> | undefined; const blocks = () => (blocked ??= fetchBlockedSet(sc, viewer.viewerId)); // once a page
   const out: MediaCandidateRow[] = [];
   for (const row of rows) {
     const canonical = Array.isArray(row.canonical_media) ? row.canonical_media : [];
@@ -1715,7 +1845,7 @@ export async function prepareCanonicalRows(
       if (!decision) {
         decision = mayViewUnderOverride(sc, viewer.viewerId, ownerId, m.visibility_override, {
           context: tripId ? { contextType: "trip", contextId: tripId } : undefined,
-          entity: { entityType: "post", entityId: String(row.id) },
+          entity: { entityType: "post", entityId: String(row.id) }, blocks,
         });
         memo.set(key, decision);
       }
@@ -1906,9 +2036,61 @@ async function attachClusterCovers(
  * from its owner), and with no placeId the read is not place-scoped and nothing
  * is filtered. Narrowing only: this returns a subset of its input.
  */
+export function matchesDisclosedCity(media: MediaProjection, city?: string | null) {
+  return !city || media.city?.trim().toLowerCase() === city.trim().toLowerCase();
+}
+
 export function keepDisclosedAtPlace(media: MediaProjection[], placeId: string | null): MediaProjection[] {
   if (!placeId) return media;
   return media.filter((m) => m.placeId === placeId);
 }
 // census-media §36 (MD82–MD85): tail import, ESM hoists it.
 import { loadPerspectiveVantages, withPerspectiveVantage } from "../../lib/media/perspectiveVantage.js";
+import type { CompassChoices } from "../../lib/compassChoices.js";
+import { choicesForRecommendations } from "../../lib/recommendationChoices.js";
+
+import { pageOf, readFirstByIds, type Page } from "../../lib/idParts.js";
+import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js";
+
+/** The rows with a real name only on those whose author shows it (publicIdentity), or who are the reader; the others keep the handle. */
+async function withShownNames(sc: SupabaseClient, rows: MediaCandidateRow[], viewerId: string): Promise<MediaCandidateRow[]> {
+  const authorOf = (row: MediaCandidateRow) => (Array.isArray(row.profiles) ? row.profiles[0] : row.profiles);
+  const named = await nameVisibilitySet(sc, rows.map((row) => authorOf(row)?.id));
+  return rows.map((row) => ({ ...row, profiles: sanitizeIdentity(authorOf(row), named, viewerId) }));
+}
+
+/** The authors a candidate read is limited to by name: everybody followed for the following lane, or `authorIds`. Null: nobody is named. */
+function authorsNamed(filter: CandidateFilter, viewer: ViewerResolved): string[] | null {
+  const asked = filter.authorIds?.length ? filter.authorIds.slice(0, DEFAULT_CANDIDATE_LIMIT) : null;
+  if (filter.feedType !== "following" || filter.authorId || filter.postIds?.length) return asked;
+  return asked ? asked.filter((id) => viewer.followedCreatorIds.has(id)) : [...viewer.followedCreatorIds];
+}
+
+/** What POST /posts/:postId/archive writes. `posts.status` has no value "archived". */
+const ARCHIVED_POST = "hidden";
+
+/** The newest archived posts of this person. The catalog of the library (`roam_library_ids`, migration 4252) looks for "archived" and so names none. */
+async function archivedPostIds(sc: SupabaseClient, ownerId: string): Promise<string[]> {
+  const { data, error } = await sc.from("posts").select("id").eq("author_id", ownerId).eq("status", ARCHIVED_POST)
+    .order("created_at", { ascending: false }).order("id", { ascending: true }).limit(DEFAULT_CANDIDATE_LIMIT);
+  if (error || !data) throw new MediaCandidatesUnavailableError("posts", error?.message ?? "Archived posts unavailable.");
+  return data.map((row) => row.id);
+}
+
+/** Which of these a moderator hid from a report, before 2026-12-26. That wrote the same status, and its author did not archive it. */
+async function hiddenByModeratorOrRefuse(sc: SupabaseClient, ownerId: string, rows: MediaCandidateRow[]): Promise<Set<string>> {
+  const hidden = await hiddenByModeratorAmong(sc, ownerId, rows.filter((row) => (row as any).status === ARCHIVED_POST).map((row) => row.id));
+  if (!hidden) throw new MediaCandidatesUnavailableError("posts", "Who hid the archived posts could not be read.");
+  return hidden;
+}
+import { hiddenByModeratorAmong } from "../../lib/postRejection.js"; // at the foot, so that no cited line moves
+
+/** The moments this person joined that are open to them (lib/places/sharedMoments openMomentIds), and whether that is all. `null`: not read. */
+async function viewerOpenMoments(sc: SupabaseClient, viewerId: string): Promise<{ open: Set<string>; all: boolean } | null> {
+  const { data, error } = await sc.from("shared_moment_memberships").select("moment_id").eq("user_id", viewerId).eq("status", "accepted");
+  if (error || !Array.isArray(data)) return null;
+  const mine = [...new Set((data as any[]).map((r) => r.moment_id as string))], open = await openMomentIds(sc, viewerId, mine);
+  return open && { open, all: open.size === mine.length };
+}
+import { fetchBlockedSet } from "../../lib/blocks.js";
+import { openMomentIds } from "../../lib/places/sharedMoments.js";

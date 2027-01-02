@@ -259,11 +259,15 @@ describe("L3-FC-3 — below an explicit yes the model is never called, whatever 
 
 describe("L-CL02d — the explicit yes, every session status: the model is NEVER called, whatever the question", () => {
   for (const status of ["active", "returning", "some_future_status", "completed", "cancelled", "expired"]) {
-    it(`status ${status} (departure ahead): every question gets the certified yes text + airport facts, 0 model calls, 0 tools`, async () => {
+    it(`status ${status} (departure ahead): every question gets the certified yes text + airport facts, 0 model calls, 0 tools`, async (t) => {
+      // Hold the departure and clock constant. Only the wording may vary.
+      const now = Date.now();
+      t.mock.method(Date, "now", () => now);
+      const trip = session(600, { status });
       const calls = model(WIDENING_PROSE);
       const answers = new Set<string>();
       for (const q of [...VERIFIER_LEAVING_QUESTIONS, ...OTHER_QUESTIONS]) {
-        const a = await answerLayoverQuestion({} as never, { question: q, session: session(600, { status }), airport: AP, entry: PERMITTED });
+        const a = await answerLayoverQuestion({} as never, { question: q, session: trip, airport: AP, entry: PERMITTED });
         assert.match(a.answer, CERTIFIED_YES_LEAD, `${q}: ${a.answer}`);
         assert.ok(!/cathedral|venture/.test(a.answer), a.answer);
         assert.equal(a.modelConsulted, false, q);
@@ -271,7 +275,7 @@ describe("L-CL02d — the explicit yes, every session status: the model is NEVER
         assert.deepEqual(a.toolsConsulted, [], q);
         assert.deepEqual(a.boundaryViolations, [], q);
         assert.equal(a.safetyNote, safetyLabel("safe"), q);
-        answers.add(a.answer.replace(/\d+ minutes/g, "N minutes"));
+        answers.add(a.answer);
       }
       assert.equal(calls.n, 0, "a model was called on the layover door");
       assert.equal(answers.size, 1, "the question changed the answer");

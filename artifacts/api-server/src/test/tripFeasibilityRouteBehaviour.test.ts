@@ -339,6 +339,27 @@ describe("§7.4 — the other three checks ride along, and one can never pass", 
     assert.deepEqual(hit.planIds, ["pi1"]);
   });
 
+  it("a plan is outside its stage only where its hour is so on every clock it can be on", async () => {
+    // The stage begins at 08:00 and ends at 22:00 in Auckland, on the 2nd: from 19:00 UTC on the 1st to 09:00 UTC.
+    const outside = async (timezone: string | null, plans: Array<Record<string, unknown>>) => {
+      install({
+        trips: [{ id: TRIP_ID, owner_id: OWNER_ID, timezone }], trip_members: crew, places, trip_commitments: [], trip_proposals: [], trip_reservations: [],
+        trip_stages: [{ id: "s1", trip_id: TRIP_ID, starts_at: "2026-10-01T19:00:00Z", ends_at: "2026-10-02T09:00:00Z", timezone, place_id: PLACE_A }],
+        trip_plan_items: plans.map((p, i) => ({
+          id: `p${i}`, trip_id: TRIP_ID, stage_id: "s1", category: "activity", source_type: "manual", source_id: null, day_date: "2026-10-02",
+          location_name: null, place_id: null, lat: null, lng: null, removed_at: null, location_is_private: false, privacy_scope: "crew", ...p,
+        })),
+      });
+      const r = await get(`/trips/${TRIP_ID}/feasibility`);
+      return r.body.consistency.findings.filter((f: any) => f.reason === "PLAN_OUTSIDE_STAGE_INTERVAL").flatMap((f: any) => f.planIds);
+    };
+    const [breakfast, dinner, tooLate, show] = ["2026-10-02T09:00:00Z", "2026-10-02T20:00:00Z", "2026-10-02T23:00:00Z", "2026-10-02T08:00:00Z"].map((starts_at) => ({ starts_at }));
+    const instant = { source_type: "opportunity" };
+    assert.deepEqual(await outside("Pacific/Auckland", [breakfast, dinner, tooLate, { ...show, ...instant }, { ...dinner, ...instant }]), ["p2", "p4"], "23:00, and 20:00 UTC");
+    assert.deepEqual(await outside(null, [breakfast, dinner, tooLate, { starts_at: "2026-10-05T09:00:00Z" }, { starts_at: "2026-10-02T01:00:00Z" }, { starts_at: "2026-09-29T09:00:00Z" }]), ["p3", "p5"], "on a clock that nobody knows only what is days away");
+    assert.deepEqual(await outside("Pacific/Auckland", [{ ...tooLate, creator_id: OTHER_ID, location_is_private: true }]), [], "of another member's private plan the answer tells no more than the plan does");
+  });
+
   it("two plans sharing a name and disagreeing on place id come back INCONSISTENT", async () => {
     install({
       trips: [{ id: TRIP_ID, owner_id: OWNER_ID }],

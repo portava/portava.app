@@ -9,10 +9,10 @@
  * free text, the Wall submits the resolved query string. Either way what is
  * steered is the RESOLVED intent, never the half-typed input.
  *
- * Pure module — no React, no network — unit-testable. Imports are type-only, so
- * this never drags the input-assistance runtime into a unit test.
+ * Pure module — no React, no network — unit-testable. Its one import that runs is
+ * the wording of a suggestion row, which is as pure as this file.
  */
-import type { InputSuggestion } from '../../../platform/input-assistance/types/inputSuggestion.ts';
+import type { InputSuggestion } from '../../../platform/input-assistance/types/inputSuggestion.ts'; import { rowLines } from '../../../platform/input-assistance/components/suggestionBadges.ts';
 import type { EntityType } from '../../../platform/input-assistance/types/inputContext.ts';
 import type { StructuredIntentFilter, StructuredIntentFilterKind } from '../types/wallProjection.ts';
 
@@ -73,7 +73,7 @@ export function resolveWallIntent(suggestion: InputSuggestion): ResolvedWallInte
   // (review finding on G134; the Wall also declares it cannot take action rows).
   if (suggestion.type === 'action') return { text: '' };
   if (suggestion.entityId) {
-    const label = (suggestion.label ?? '').trim();
+    const label = rowLines(suggestion).title.trim(); // as the picked row said it
     return {
       text: label,
       filter: {

@@ -7,7 +7,7 @@ import { useMediaSurfaceActivity } from '../../../hooks/useMediaSurfaceActivity.
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import type { OwnedApiContext } from '../../../services/ownedApiRequest.ts';
 import { messageTreeMediaOrNull } from '../media/messageTreeMedia.ts';
-import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
+import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { pressedLook, say } from '../ui/look.ts';
 import { fetchMemoryMessageSource, fetchRecapPreview, type MemoryResult, type MessageMemorySource, type RecapMode } from './memoryApi.ts';
 
 type Props = { memoryId: string } | { threadId: string; planId?: string | null; mode: RecapMode; messageId: string };
@@ -50,18 +50,19 @@ function OwnedPreview(props: Props) {
   }, [identity, owner, activity.active, activity.epoch, activity.isCurrent, revision]);
   if (!activity.active) return null;
   const photos = source?.media.filter(item => item.mediaType === 'image').map(item => messageTreeMediaOrNull(item.url)).filter((uri): uri is string => !!uri);
+  const round = ({ pressed }: { pressed: boolean }) => [{ minHeight: 48, borderRadius: 24, justifyContent: 'center' as const, alignSelf: 'flex-start' as const, paddingHorizontal: 20, backgroundColor: p.soft }, pressed && pressedLook], roundText = { ...say.button, color: p.recvText };
   return <View style={{ padding: 16, gap: 12 }}>
-    {phase === 'loading' && <ActivityIndicator accessibilityLabel="Loading saved source" color={p.operational} />}
-    {phase === 'error' && <><Text style={{ color: p.recvText }}>Could not load the saved source.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry source" onPress={() => retry(n => n + 1)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: p.operational }}>Retry</Text></Pressable></>}
-    {phase === 'ready' && !source && <Text style={{ color: p.mute }}>This source is no longer available.</Text>}
-    {source && <><Text style={{ color: p.recvText, fontWeight: '600' }}>{source.label}</Text>
-      {source.body && <Text style={{ color: p.recvText }}>{source.body}</Text>}
+    {phase === 'loading' && <ActivityIndicator accessible accessibilityLabel="Loading saved source" color={p.mute} />}
+    {phase === 'error' && <><Text style={{ ...say.body, color: p.recvText }}>Could not load the saved source.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry source" onPress={() => retry(n => n + 1)} style={round}><Text style={roundText}>Retry</Text></Pressable></>}
+    {phase === 'ready' && !source && <Text style={{ ...say.body, color: p.mute }}>This source is no longer available.</Text>}
+    {source && <><Text style={{ ...say.name, color: p.recvText }}>{source.label}</Text>
+      {source.body && <Text style={{ ...say.words, color: p.recvText }}>{source.body}</Text>}
       {source.media.filter(item => item.mediaType === 'image' || item.mediaType === 'video').map((item, i) => <ContentMedia key={`${item.url}:${i}`}
-        uri={messageTreeMediaOrNull(item.url)} mediaType={item.mediaType} photos={photos} alt={`Saved media ${i + 1}`} style={{ height: 240, borderRadius: 12, overflow: 'hidden' }} />)}
-      <Text style={{ color: p.mute }}>Only you can see this chat reference. It stays in the original conversation.</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Open original conversation" style={{ minHeight: 44, justifyContent: 'center' }} onPress={() => {
+        uri={messageTreeMediaOrNull(item.url)} mediaType={item.mediaType} photos={photos} alt={`Saved media ${i + 1}`} style={{ height: 240, borderRadius: 22, overflow: 'hidden' }} />)}
+      <Text style={{ ...say.small, color: p.mute }}>Only you can see this chat reference. It stays in the original conversation.</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open original conversation" style={round} onPress={() => {
         if (owner?.isCurrent() && activity.isCurrent()) router.push({ pathname: '/messages/[id]', params: { id: source.threadId } } as never);
-      }}><Text style={{ color: p.operational }}>Open original conversation</Text></Pressable>
+      }}><Text style={roundText}>Open original conversation</Text></Pressable>
     </>}
   </View>;
 }

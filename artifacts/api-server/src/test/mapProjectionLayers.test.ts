@@ -96,7 +96,7 @@ function specOf(state: FakeState, table: string): TableSpec {
 function buildQuery(spec: TableSpec) {
   let rows = [...(spec.rows ?? [])];
   const err = spec.error ?? null;
-  const result = () => (err ? { data: null, error: err } : { data: rows, error: null });
+  const result = () => (err ? { data: null, error: err } : { data: rows, error: null, count: rows.length });
 
   const q: any = {
     select() { return q; },
@@ -213,7 +213,7 @@ function circleState(over: FakeState = {}): FakeState {
       { id: MEM_A, account_status: "active", name: "Ada", avatar_url: "https://cdn/a.jpg" },
       { id: MEM_B, account_status: "active", name: "Bo", avatar_url: null },
     ],
-    circle_memberships: [{ user_id: USER, other_id: MEM_A }],
+    circle_memberships: [{ user_id: USER, other_id: MEM_A }], circle_invites: [MEM_A, MEM_B, USER].map((m) => ({ owner_id: USER, recipient_id: m, status: "accepted" })),
     location_preferences: [
       { user_id: MEM_A, trusted_circle_share: true, location_mode: "nearby", sharing_paused: false, discovery_visibility: null },
     ],
@@ -606,8 +606,8 @@ function projectionState(over: FakeState = {}): FakeState {
     feature_flags: [{ flag: "map_projection_enabled", enabled: true }],
     protected_zones: [],
     trip_members: [
-      { user_id: USER, trip_id: "t1", role: "owner" },
-      { user_id: USER, trip_id: "t-invited", role: "invited" },
+      { user_id: USER, trip_id: "t1", role: "owner", status: "accepted" },
+      { user_id: USER, trip_id: "t-invited", role: "invited", status: "accepted" },
     ],
     trips: [
       { id: "t1", owner_id: USER, title: "Da Nang winter", status: "upcoming", visibility: "public",
@@ -711,7 +711,7 @@ describe("GET /api/map/projection — trips layer", () => {
   it("never serves a trip whose visibility is private", async () => {
     const r = await projection(
       "trip_stop",
-      projectionState({ trip_members: [{ user_id: USER, trip_id: "t-private", role: "owner" }] }),
+      projectionState({ trip_members: [{ user_id: USER, trip_id: "t-private", role: "owner", status: "accepted" }] }),
     );
     assert.deepEqual(r.body.objects, []);
   });

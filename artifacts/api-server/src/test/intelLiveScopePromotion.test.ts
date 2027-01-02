@@ -314,6 +314,32 @@ describe("2430 chain — snapshot → promotion → row → reader → withdrawa
     assert.equal((await readLiveClaims(db, SUBJECT, { now: NOW })).length, 1, "re-promoted ⇒ served again");
   });
 
+  it("this process knows of its own release and withdrawal at once, without anybody clearing the memory", async () => {
+    const db = fakeDb({ flags: liveFlags(true), snapshots: [snapshot()] });
+    const served = async () => (await readLiveClaims(db, SUBJECT, { now: NOW })).length;
+    assert.equal(await served(), 0, "nothing released, and that is remembered");
+    await promoteLiveScope({ zoneId: "z1", claimType: "crowd.level", expiresAt: iso(HOUR), now: NOW }, { client: db });
+    assert.equal(await served(), 1, "released");
+    await withdrawLiveScope({ zoneId: "z1", claimType: "crowd.level", reason: "x", now: NOW }, { client: db });
+    assert.equal(await served(), 0, "withdrawn");
+  });
+
+  it("a read that began before the withdrawal does not bring the released scope back into the memory", async () => {
+    const db = fakeDb({ flags: liveFlags(true), snapshots: [snapshot()] });
+    await promoteLiveScope({ zoneId: "z1", claimType: "crowd.level", expiresAt: iso(HOUR), now: NOW }, { client: db });
+    let answer = () => {}, asked = () => {};
+    const wasAsked = new Promise<void>((ok) => { asked = ok; });
+    const slow = { ...db, from: (table: string) => table !== "intel_live_promoted_scopes" ? db.from(table) : {
+      select: () => { asked(); return new Promise((ok) => { answer = () => ok({ data: [{ scope_key: "z1|crowd.level", expires_at: iso(HOUR), withdrawn_at: null }], error: null }); }); },
+    } };
+    const early = readLiveClaims(slow, SUBJECT, { now: NOW });
+    await wasAsked;
+    await withdrawLiveScope({ zoneId: "z1", claimType: "crowd.level", reason: "x", now: NOW }, { client: db });
+    answer();
+    await early;
+    assert.deepEqual(await readLiveClaims(db, SUBJECT, { now: NOW }), []);
+  });
+
   it("a stale promotion is invalidated by the reader at its horizon, WITHOUT waiting for the sweep", async () => {
     const db = fakeDb({ flags: liveFlags(true), snapshots: [snapshot({ expires_at: iso(3 * HOUR) })] });
     await promoteLiveScope({ zoneId: "z1", claimType: "crowd.level", expiresAt: iso(HOUR), now: NOW }, { client: db });

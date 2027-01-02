@@ -30,9 +30,9 @@ import { fetchAgeRestrictedSet } from './searchCandidates';
 
 export const INPUT_PASTE_EVENT_LINKS_FLAG = 'input_paste_event_links_enabled';
 
-/** The web hosts that serve Portava's share pages (app.json's intent filters + the canonical origin). */
+/** The web hosts that serve Portava's share pages (app.json's intent filters + the canonical origin). The host this server itself answers on comes from its settings (LINK_ORIGIN_SETTINGS). */
 export const PORTAVA_LINK_HOSTS: ReadonlySet<string> = new Set([
-  'rumazi.com',
+  'rumazi.com', 'www.rumazi.com', 'rumazi-staging.onrender.com',
   'portava.replit.app',
   'portava.app',
   'www.portava.app',
@@ -43,7 +43,7 @@ const APP_SCHEME = /^travelbuddy:\/\/event\/([0-9a-f-]{36})(?:[/?#].*)?$/i;
 
 function extraHosts(env: NodeJS.ProcessEnv): string[] {
   const out: string[] = [];
-  for (const key of ['PORTAVA_WEB_ORIGIN', 'EXPO_PUBLIC_WEB_ORIGIN']) {
+  for (const key of LINK_ORIGIN_SETTINGS) {
     const v = (env[key] ?? '').trim();
     if (!v) continue;
     try { out.push(new URL(v).host.toLowerCase()); } catch { /* not an origin */ }
@@ -125,3 +125,9 @@ export async function readLinkedEvent(sc: any, userId: string, eventId: string, 
 export async function eventLinksEnabled(sc: any): Promise<boolean> {
   return isFlagEnabled(sc, INPUT_PASTE_EVENT_LINKS_FLAG);
 }
+
+/**
+ * The settings that name an origin of ours. The share pages answer on every host this server has, so a link can name
+ * any of them: the web origin, the API origin the app is built with, and the address the hosting service gives.
+ */
+export const LINK_ORIGIN_SETTINGS = ['PORTAVA_WEB_ORIGIN', 'EXPO_PUBLIC_WEB_ORIGIN', 'EXPO_PUBLIC_API_BASE_URL', 'RENDER_EXTERNAL_URL'] as const;

@@ -87,6 +87,10 @@ export interface FetchProjectionOptions {
   zoom: number;
   /** Restrict to these object kinds; omit for all. */
   kinds?: MapObjectKind[];
+  /** Categories the person switched on themselves: they show even when they are hidden from suggestions. */
+  category?: readonly string[];
+  /** Ids of what the person opened by link or picked in the search: the same. */
+  show?: readonly string[];
   limit?: number;
   cursor?: string | null;
   signal?: AbortSignal;
@@ -111,6 +115,8 @@ export async function fetchMapProjection(
       zoom: String(opts.zoom),
     });
     if (opts.kinds && opts.kinds.length > 0) params.set('kinds', opts.kinds.join(','));
+    if (opts.category?.length) params.set('category', opts.category.join(','));
+    if (opts.show?.length) params.set('show', opts.show.join(','));
     if (opts.limit != null) params.set('limit', String(opts.limit));
     if (opts.cursor) params.set('cursor', opts.cursor);
 

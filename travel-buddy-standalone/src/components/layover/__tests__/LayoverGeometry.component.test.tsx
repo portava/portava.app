@@ -34,6 +34,15 @@ test('native routes use Google provider and line taps show the actual return des
   expect(screen.getByTestId('native-map-google')).toBeTruthy(); expect(screen.getAllByTestId('provider-polyline')).toHaveLength(2);
   await fireEvent.press(screen.getAllByTestId('provider-polyline')[1]!); expect(screen.getByText('Return from Garden')).toBeTruthy();
 });
+test('the lines of the map are named below it, without a tap on one of them',async()=>{
+  await render(<LayoverGoogleRouteMap {...props}/>);
+  expect(screen.getByText('Lines: To Garden · Return from Garden')).toBeTruthy(); expect(screen.queryByText('Return from Garden')).toBeNull();
+});
+test('the chosen place of the airport layout says that it is chosen',async()=>{
+  await render(<LayoverAirportLayout geometry={topology} nowMs={NOW}/>); await fireEvent.press(screen.getByLabelText('Airport layout'));
+  const place=()=>screen.getByLabelText('Terminal 1'); expect(place().props.accessibilityState).toMatchObject({selected:false});
+  await fireEvent.press(place()); expect(place().props.accessibilityState).toMatchObject({selected:true});
+});
 test('no configured native key gives a named fallback without mounting a map',async()=>{
   (Constants.expoConfig!.extra!.layoverGoogleMap as any).ios=false;
   await render(<LayoverGoogleRouteMap {...props}/>); expect(screen.getByTestId('layover-google-map-unavailable')).toBeTruthy(); expect(screen.queryByTestId('native-map-google')).toBeNull();

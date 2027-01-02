@@ -5,7 +5,7 @@
  * Pass the sessionId returned by /api/pulse or /api/events so the server can
  * narrow the impression lookup to the correct feed load.
  */
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken } from './messagingOwnerRequest.ts';
 import { newClientEventId } from './discoveryDwell.ts';  // census-discovery §63 (DV-37)
 const apiBase = () => (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').replace(/\/$/, '');
 
@@ -50,9 +50,10 @@ export async function recordOutcome(
     const base = apiBase();
     if (!base) return;
 
-    let token: string | null = null;
-    try { token = await freshApiToken(); } catch { /* swallow */ }
-    if (!token) return;
+    const owner = captureMessagingOwnerRequest();
+    if (!owner) return;
+    const token = await messagingOwnerToken(owner);
+    if (!token || !owner.isCurrent()) return;
 
     const body: Record<string, string> = { item_id: itemId, surface, outcome };
     if (sessionId) body.session_id = sessionId;

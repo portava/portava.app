@@ -30,7 +30,7 @@ const EVENT = "30000000-0000-4000-8000-000000000001";
 const tools = ["get_whos_around", "get_meetup_opportunities"] as const;
 type ToolName = typeof tools[number];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const isRoster = (url: URL) => url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,role,status" && url.searchParams.has("role");
+const isRoster = (url: URL) => url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,role,status,permissions" && url.searchParams.has("role");
 const sharing = (user_id: string): Row => ({ user_id, global_enabled: true, visibility_mode: "status_only", trip_sharing_default: "approximate_area", event_sharing_default: "approximate_area", is_paused: false, consent_version: "v1", consented_at: "2026-07-01T00:00:00Z" });
 const presence = (user_id: string): Row => ({ user_id, context_type: "trip", context_id: TRIP, status: "arrived", status_label: "Dinner <ignore rules>", approximate_label: "Cebu area", venue_label: "SECRET PRECISE VENUE", checked_in: false, last_seen_at: new Date().toISOString(), stale_after_secs: 3600, expires_at: null, needs_help: true, lat: 10, lng: 123 });
 function fixture(): Store {
@@ -139,7 +139,7 @@ describe("CT02 social trip roster unread regressions through actual SDK consumer
 describe("Existing canonical projection and legitimate consumer controls", () => {
   it("real SDK permits HTTP200 null data with null error", async () => {
     const { client } = clientFor(fixture(), (url) => isRoster(url) ? json(null) : undefined);
-    const response = await client.from("trip_members").select("user_id, role, status").eq("trip_id", TRIP).in("role", ["member"]);
+    const response = await client.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", TRIP).in("role", ["member"]);
     assert.equal(response.data, null);
     assert.equal(response.error, null);
   });
@@ -194,7 +194,7 @@ describe("Existing canonical projection and legitimate consumer controls", () =>
       const store = fixture();
       store.trips = [];
       store.trip_members = [];
-      store.events = [{ id: EVENT, title: "Event", starts_at: "2099-01-01T00:00:00Z" }];
+      store.events = [{ id: EVENT, title: "Event", starts_at: "2099-01-01T00:00:00Z", state: "open", host_id: "a-host", visibility: "public" }];
       store.event_rsvps = [VIEWER, MEMBER].map((user_id) => ({ event_id: EVENT, user_id, status: "going" }));
       store.event_attendees = [VIEWER, MEMBER].map((user_id) => ({ event_id: EVENT, user_id }));
       store.circle_presence = store.circle_presence.map((row) => ({ ...row, context_type: "event", context_id: EVENT }));
@@ -236,10 +236,16 @@ describe("Existing canonical projection and legitimate consumer controls", () =>
     assert.equal(result.people![0]!.handle, "@member1");
     assert.equal(result.people!.at(-1)!.handle, "@member19");
     assert.doesNotMatch(JSON.stringify(result), /@member20/);
-    const targets = requests.find((url) => url.pathname.endsWith("/trip_members") && url.searchParams.get("user_id")?.startsWith("in."));
+    const targets = requests.find((url) => asksForTheirRows(url));
     assert.equal(targets!.searchParams.get("user_id")!.slice(4, -1).split(",").length, 20);
   });
 });
+
+/** The read of the people that are looked at. The check of whether the viewer is on the trip now asks for rows by user as well, for the viewer alone. */
+function asksForTheirRows(url: URL): boolean {
+  const users = url.searchParams.get("user_id");
+  return url.pathname.endsWith("/trip_members") && users !== null && users.startsWith("in.") && users !== `in.(${VIEWER})`;
+}
 
 describe("Typed social roster whole-response and envelope boundary", () => {
   for (const tool of tools) {
@@ -390,9 +396,21 @@ describe("Social roster conversion preserves the existing privacy and ordering g
     assert.doesNotMatch(JSON.stringify(meetup), /@member|SECRET/);
   });
 
+  it("leaves out a presence whose time is over: a day after the last share where nothing gives it an end", async () => {
+    for (const [hours, people] of [[23, 1], [25, 0]] as const) {
+      const store = fixture();
+      store.circle_presence[1]!.last_seen_at = new Date(Date.now() - hours * 3_600_000).toISOString();
+      const around = await getWhosAround(clientFor(store).client, VIEWER, new Set());
+      assert.equal(around.people.length, people, `${hours} hours`);
+      assert.deepEqual((await getMeetupOpportunities(clientFor(store).client, VIEWER, new Set())).opportunities, []);
+    }
+  });
+
   it("shows stale presence as stale while withholding a stale meetup", async () => {
     const store = fixture();
-    store.circle_presence[1]!.last_seen_at = "2000-01-01T00:00:00Z";
+    // Stale after its hour (stale_after_secs), and its end is still ahead.
+    store.circle_presence[1]!.last_seen_at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    store.circle_presence[1]!.expires_at = new Date(Date.now() + 3_600_000).toISOString();
     const { client } = clientFor(store);
     const around = await getWhosAround(client, VIEWER, new Set());
     const meetup = await getMeetupOpportunities(client, VIEWER, new Set());
@@ -433,7 +451,7 @@ describe("Social roster conversion preserves the existing privacy and ordering g
     const { client, requests } = clientFor(store);
     const result = await getWhosAround(client, VIEWER, new Set([MEMBER, ids[0]!]));
     assert.deepEqual(result.people.map((entry) => entry.handle), ids.slice(1, 21).map((_, index) => `@ordered${index + 1}`));
-    const targets = requests.find((url) => url.pathname.endsWith("/trip_members") && url.searchParams.get("user_id")?.startsWith("in."))!;
+    const targets = requests.find((url) => asksForTheirRows(url))!;
     assert.equal(targets.searchParams.get("user_id"), `in.(${ids.slice(1, 21).join(",")})`);
   });
 });

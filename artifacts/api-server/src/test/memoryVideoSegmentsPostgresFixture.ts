@@ -89,7 +89,7 @@ export class VideoSegmentNativeCluster {
 
   constructor(private binaryDirectory: string) {}
 
-  async start() {
+  async start(seedMediaSchema = true) {
     assert.ok(isAbsolute(this.binaryDirectory), "native PostgreSQL bin must be an explicit absolute path");
     for (const binary of ["postgres", "initdb", "pg_ctl", "psql"]) await access(join(this.binaryDirectory, binary), constants.X_OK);
     this.root = await realpath(await mkdtemp("/tmp/MemoryVideoSegments-pg-"));
@@ -108,8 +108,10 @@ export class VideoSegmentNativeCluster {
     assert.equal(await session.query("SELECT inet_server_addr() IS NULL;"), "t");
     const version = Number(await session.query("SHOW server_version_num;"));
     assert.ok(version >= 170000 && version < 180000, `PostgreSQL 17 required, received ${version}`);
-    await session.query(await videoSegmentNativeSchema());
-    assert.equal(await session.query("SELECT enabled FROM feature_flags WHERE flag = 'memory_video_segments_enabled';"), "f");
+    if (seedMediaSchema) {
+      await session.query(await videoSegmentNativeSchema());
+      assert.equal(await session.query("SELECT enabled FROM feature_flags WHERE flag = 'memory_video_segments_enabled';"), "f");
+    }
     await session.close();
   }
 

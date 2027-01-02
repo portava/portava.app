@@ -75,3 +75,79 @@ it('the owner is told when the lifecycle could not be read, with a retry', async
   await fireEvent.press(screen.getByTestId('trip-lifecycle-retry'));
   await waitFor(() => screen.getByTestId('trip-lifecycle-state'));
 });
+
+it.each([
+  ['cancel', 'pending', 'Trail payment still pending', 'Your Trail payment is still pending and may still go through. It was not cancelled or refunded.'],
+  ['archive', 'unknown', 'Trail payments not checked', 'We could not check your Trail payments. One that was already started may still go through. This did not cancel or refund any payment.'],
+  ['delete', 'pending', 'Trail payment still pending', 'Your Trail payment is still pending and may still go through. It was not cancelled or refunded.'],
+] as const)('%s goes ahead while a Trail payment is %s, and that is said apart, before the screen may close', async (action, payment, title, text) => {
+  const order: string[] = [], notify = jest.fn(() => { order.push('told'); }), onChanged = jest.fn(() => { order.push('changed'); });
+  await render(<TripLifecycleCard tripId="t1" isOwner storedStatus="upcoming" load={jest.fn().mockResolvedValue(lifecycle)} confirm={jest.fn().mockResolvedValue(true)}
+    act={jest.fn().mockResolvedValue({ state: 'done', data: null, status: 200, payment })} notify={notify} onChanged={onChanged} />);
+  await fireEvent.press(await screen.findByTestId(`trip-lifecycle-${action}`));
+  await waitFor(() => screen.getByTestId(`trip-lifecycle-done-${action}`));
+  expect(notify.mock.calls).toEqual([[title, text]]);
+  expect(order).toEqual(['told', 'changed']);
+  expect(screen.getByTestId('trip-lifecycle-payment')).toHaveTextContent(text);
+});
+
+it('says nothing about payments when the server said nothing', async () => {
+  const notify = jest.fn();
+  await render(<TripLifecycleCard tripId="t1" isOwner storedStatus="upcoming" load={jest.fn().mockResolvedValue(lifecycle)} confirm={jest.fn().mockResolvedValue(true)}
+    act={jest.fn().mockResolvedValue({ state: 'done', data: null, status: 200 })} notify={notify} />);
+  await fireEvent.press(await screen.findByTestId('trip-lifecycle-cancel'));
+  await waitFor(() => screen.getByTestId('trip-lifecycle-done-cancel'));
+  expect(notify).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('trip-lifecycle-payment')).toBeNull();
+});
+
+describe('leaving a trip (D18-2)', () => {
+  const show = (over: object = {}) => {
+    const p = { load: jest.fn().mockResolvedValue(lifecycle), act: jest.fn().mockResolvedValue({ state: 'done', data: { status: 'left' }, status: 200 }), confirm: jest.fn().mockResolvedValue(true), onChanged: jest.fn(), ...over };
+    return { ...p, ui: render(<TripLifecycleCard tripId="t1" isOwner={false} canLeave storedStatus="upcoming" {...p} />) };
+  };
+
+  it('says what it does and does not do, asks first, and does not read the trip again afterwards', async () => {
+    const p = show(); await p.ui;
+    const button = await screen.findByRole('button', { name: 'Leave trip' });
+    await fireEvent.press(button);
+    await waitFor(() => expect(p.onChanged).toHaveBeenCalledWith('leave'));
+    const [title, body, destructive] = p.confirm.mock.calls[0];
+    expect([title, destructive]).toEqual(['Leave this trip?', true]);
+    expect(body).toMatch(/no longer see this trip's plan or chat/);
+    expect(body).toMatch(/not cancelled or refunded/);
+    expect(p.act).toHaveBeenCalledWith('t1', 'leave', expect.stringMatching(/^trip-leave:t1:/));
+    expect(p.load).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing is sent when the person changes their mind', async () => {
+    const p = show({ confirm: jest.fn().mockResolvedValue(false) }); await p.ui;
+    await fireEvent.press(await screen.findByTestId('trip-lifecycle-leave'));
+    await waitFor(() => expect(p.confirm).toHaveBeenCalled());
+    expect(p.act).not.toHaveBeenCalled();
+  });
+
+  it('a refusal is shown in the server\'s words, and the screen stays', async () => {
+    const p = show({ act: jest.fn().mockResolvedValue({ state: 'refused', status: 409, reason: 'trip_ended', detail: 'This trip has ended, so it stays in your past trips.' }) }); await p.ui;
+    await fireEvent.press(await screen.findByTestId('trip-lifecycle-leave'));
+    expect(await screen.findByTestId('trip-lifecycle-refused-leave')).toHaveTextContent(/This trip has ended, so it stays in your past trips\./);
+    expect(p.onChanged).not.toHaveBeenCalled();
+  });
+
+  it('is offered even when the lifecycle could not be read, and not without the server\'s word', async () => {
+    const failed = { load: jest.fn().mockResolvedValue({ state: 'unavailable', detail: 'HTTP 500' }) };
+    const p = show(failed); await p.ui;
+    expect(await screen.findByTestId('trip-lifecycle-leave')).toBeTruthy();
+    const q = show({ canLeave: false }); await q.ui;
+    await waitFor(() => expect(q.load).toHaveBeenCalled());
+    expect(screen.queryByTestId('trip-lifecycle-leave')).toBeNull();
+  });
+});
+
+it('every action that ends the trip says that location sharing with the crew stops', () => {
+  const { ACTION_COPY } = jest.requireActual('../tripLifecycle.ts');
+  for (const [name, copy] of Object.entries<{ confirmBody?: string }>(ACTION_COPY)) {
+    const says = /Anyone still sharing their location with the crew stops sharing\./.test(JSON.stringify(copy));
+    expect([name, says]).toEqual([name, ['cancel', 'complete', 'archive', 'delete'].includes(name)]);
+  }
+});

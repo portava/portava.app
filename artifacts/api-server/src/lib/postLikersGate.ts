@@ -24,7 +24,7 @@
  *   4. A block in EITHER direction → the post's 404 — POST /posts/:postId/like's
  *      refusal, byte for byte. `isBlockedBetween` (lib/blockGuard) answers
  *      "blocked" when the read fails or throws, so an unreadable block state
- *      refuses too, with the same answer a missing post gets.
+ *      refuses too. So does an account that is private to the viewer or closed.
  *   5. `decidePostReadable` (lib/postVisibility — the function GET /posts/:postId
  *      calls), with the accepted trip membership and the follow resolved only
  *      when the tier needs them. Refused → the post's 404. A membership or
@@ -33,7 +33,7 @@
  *      readable, and would say so.
  *   6. NOT WIDENED. Readable, then main's likers rule over the raw row: public,
  *      or a member of a trip_only post's trip → admitted. "Member" is now GET's
- *      ACCEPTED test (requireTripMember), not main's "any trip_members row": an
+ *      test (isLiveTripMember), not main's "any trip_members row": an
  *      INVITED row no longer counts, and the trip's owner — who has no row by
  *      design, and whom GET and the like route already admit — now does. Anything else
  *      the post admits (a follower of a followers_only post; a legacy row with no
@@ -58,8 +58,8 @@
  * with the viewer (readBlockExclusions `among`, refusing 503 when unreadable).
  */
 import type { Request, Response } from "express";
-import { sendError, isAcceptedTripMember, TripAccessUnavailableError } from "./http.js";
-import { isBlockedBetween } from "./blockGuard.js";
+import { sendError, isLiveTripMember, TripAccessUnavailableError } from "./http.js";
+import { isBlockedBetween } from "./blockGuard.js"; import { filterCurrentPostAuthors } from "./postAuthorAudience.js";
 import { decidePostReadable, isPostPublished, needsFollowerCheck, needsTripMembershipCheck } from "./postVisibility.js";
 
 /**
@@ -92,11 +92,11 @@ export async function decidePostLikersAccess(sc: any, viewerId: string, postId: 
 
   if (row.author_id === viewerId) return true;
   if (!isPostPublished(row)) return POST_NOT_FOUND;
-  if (await isBlockedBetween(sc, viewerId, row.author_id)) return POST_NOT_FOUND;
+  if (await isBlockedBetween(sc, viewerId, row.author_id)) return POST_NOT_FOUND; if (!(await filterCurrentPostAuthors(sc, viewerId, [row])).length) return POST_NOT_FOUND;
 
   let viewerIsTripMember = false;
   if (needsTripMembershipCheck(row, viewerId)) {
-    const member = await acceptedTripMember(sc, row.trip_id as string, viewerId);
+    const member = await liveTripMember(sc, row.trip_id as string, viewerId);
     if (member === null) return POST_NOT_FOUND; // unread membership is not "not a member" — and not a 503 either (step 5)
     viewerIsTripMember = member;
   }
@@ -113,7 +113,7 @@ export async function decidePostLikersAccess(sc: any, viewerId: string, postId: 
   }
 
   const decision = decidePostReadable(row, viewerId, viewerIsTripMember, viewerIsFollower);
-  if (!decision.readable) return POST_NOT_FOUND;
+  if (!decision.readable || (await filterCurrentPostAuthors(sc, viewerId, [row])).length === 0) return POST_NOT_FOUND; // GET's last question: the author's account, closed or private and not followed
   if (row.visibility === "public") return true;
   if (row.visibility === "trip_only" && decision.reason === "trip_member") return true;
   return false;
@@ -166,10 +166,10 @@ export async function answerPostLikersRefusal(
   return false;
 }
 
-/** `isAcceptedTripMember`, with an unreadable membership as `null` rather than a thrown 503 (step 5). */
-async function acceptedTripMember(sc: any, tripId: string, viewerId: string): Promise<boolean | null> {
+/** `isLiveTripMember`, with an unreadable membership as `null` rather than a thrown 503 (step 5). */
+async function liveTripMember(sc: any, tripId: string, viewerId: string): Promise<boolean | null> {
   try {
-    return await isAcceptedTripMember(sc, tripId, viewerId);
+    return await isLiveTripMember(sc, tripId, viewerId);
   } catch (err) {
     if (err instanceof TripAccessUnavailableError) return null;
     throw err;

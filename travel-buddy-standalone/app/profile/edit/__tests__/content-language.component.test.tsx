@@ -29,12 +29,16 @@ jest.mock('react-native-safe-area-context', () => ({
 
 // Mock the context hook — controls what the screen sees as the current selection.
 const mockUpdateLanguage = jest.fn();
+const mockReload = jest.fn();
+const mockState = { loading: false, unread: false };
 
 jest.mock('../../../../src/context/LanguagePreferenceContext', () => ({
   ...jest.requireActual('../../../../src/context/LanguagePreferenceContext'),
   useLanguagePreference: () => ({
     preferredLanguage: mockPreferredLanguage,
-    loading: false,
+    loading: mockState.loading,
+    unread: mockState.unread,
+    reload: mockReload,
     updateLanguage: mockUpdateLanguage,
   }),
 }));
@@ -46,6 +50,36 @@ afterEach(() => {
   cleanup();
   jest.clearAllMocks();
   mockPreferredLanguage = 'en';
+  Object.assign(mockState, { loading: false, unread: false });
+});
+
+describe('ContentLanguageScreen — a language that is not known', () => {
+  beforeEach(() => { mockPreferredLanguage = null; mockUpdateLanguage.mockResolvedValue({ ok: true }); });
+
+  it('unread: no row is marked, it can be read again, and "none" can still be chosen', async () => {
+    mockState.unread = true;
+    await render(<ContentLanguageScreen />);
+    expect(screen.getByText('Could not be loaded')).toBeTruthy();
+    expect(screen.queryByText('Not set')).toBeNull();
+    expect(screen.queryByTestId('icon-Check')).toBeNull();
+    await fireEvent.press(screen.getByTestId('lang-retry'));
+    expect(mockReload).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId('lang-option-none'));
+    expect(mockUpdateLanguage).toHaveBeenCalledWith(null);
+  });
+
+  it('loading: no row is marked yet', async () => {
+    mockState.loading = true;
+    await render(<ContentLanguageScreen />);
+    expect(screen.queryByTestId('icon-Check')).toBeNull();
+    expect(screen.queryByTestId('lang-retry')).toBeNull();
+  });
+
+  it('CONTROL: read and not set, "none" is marked and there is no retry', async () => {
+    await render(<ContentLanguageScreen />);
+    expect(within(screen.getByTestId('lang-option-none')).queryByTestId('icon-Check')).not.toBeNull();
+    expect(screen.queryByTestId('lang-retry')).toBeNull();
+  });
 });
 
 describe('ContentLanguageScreen — language picker', () => {

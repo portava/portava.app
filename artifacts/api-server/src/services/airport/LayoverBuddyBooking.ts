@@ -101,11 +101,11 @@ export async function revalidateLayoverBuddyBooking(db:SupabaseClient,booking:Re
   return {ok:true,context:prepared};
  }catch{return refuse(503,'layover_booking_unavailable');}
 }
-export async function acceptLayoverBuddyChange(db:SupabaseClient,booking:Record<string,any>,request:Record<string,any>,actorId:string,note:unknown):Promise<{ok:true}|Refusal>{
+export type CertifiedLayoverChange={date:string;startTime:string|null;hours:number;earliestStartsAt:string;endsBy:string;certification:LayoverBuddyBookingContext['certification']};
+/** A changed time that fits the layover, with the terms it was certified against. rab_decide_booking_change (4467) applies it, only while the booking still has those terms. */
+export async function certifyLayoverBuddyChange(db:SupabaseClient,booking:Record<string,any>,request:Record<string,any>):Promise<{ok:true;change:CertifiedLayoverChange}|Refusal>{
  const prepared=await revalidateLayoverBuddyBooking(db,booking,{field:request.change_field,value:request.proposed_value??{}});if(!prepared.ok)return prepared;const c=prepared.context;
- const write=await db.rpc('layover_buddy_accept_change',{p_booking_id:booking.id,p_request_id:request.id,p_actor_id:actorId,p_note:typeof note==='string'?note:null,p_earliest_start:c.earliestStartsAt,p_end_by:c.endsBy,p_certification:c.certification});
- return write.error?refuse(409,'layover_change_not_applied'):{ok:true};
-}
+ return {ok:true,change:{date:booking.booking_date,startTime:booking.start_time??null,hours:booking.duration_h,earliestStartsAt:c.earliestStartsAt,endsBy:c.endsBy,certification:c.certification}}; }
 
 /** Only the existing readiness policy's two reads; no payment writer/provider surface enters this adapter. */
 async function layoverBuddyPaymentReadiness(db:SupabaseClient,userId:string){

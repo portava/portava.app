@@ -33,14 +33,19 @@ interface CacheEntry {
 }
 
 const _cache = new Map<string, CacheEntry>();
+// Only the newest outstanding build may refill the cache. A reset or privacy
+// change retires its ticket even when the old database read finishes later.
+const builds = new Map<string, symbol>();
 
 /** Evict a user's cached profile (call after block/report/safety changes). */
 export function invalidateCompassProfile(userId: string): void {
+  builds.delete(userId);
   _cache.delete(userId);
 }
 
 /** Evict all cached profiles (useful in tests). */
 export function clearCompassProfileCache(): void {
+  builds.clear();
   _cache.clear();
 }
 
@@ -50,10 +55,27 @@ function safeJson(raw: unknown): any {
   try { return JSON.parse(raw); } catch { return null; }
 }
 
+// A change on another worker need not evict our private profile cache.
+// Reuse these reads during assembly so the cache key and candidates agree.
+export async function readCompassAudience(db: SupabaseClient, userId: string) {
+  const [blocks, mutes, location, preferences] = await Promise.all([
+    readBlockDirections(db, userId), readMuteExclusions(db, userId),
+    db.from("user_location_state").select("city, country, source, permission_status, manual_city, manual_country").eq("user_id", userId).maybeSingle(),
+    db.from("compass_user_preferences").select("category_weights, ignored_item_ids, " + CHOICE_COLUMNS).eq("user_id", userId).maybeSingle() as unknown as PromiseLike<PreferencesRead>,
+  ]);
+  if (!blocks.ok) return "block_list_unavailable" as const;
+  if (!mutes.ok) return "mute_list_unavailable" as const;
+  if (location.error || preferences.error) return null;
+  return { userId, blocks, mutes, location, preferences };
+}
+
+type Audience = Exclude<Awaited<ReturnType<typeof readCompassAudience>>, string | null>;
+
 /** Build a CompassProfile for the given user from multiple table joins. */
 async function buildProfile(
   db: SupabaseClient,
   userId: string,
+  audience?: Audience,
 ): Promise<CompassProfile> {
   const now = new Date();
   const nowMs = now.getTime();
@@ -90,7 +112,7 @@ async function buildProfile(
       .select("explicit_preferences_json, inferred_preferences_json")
       .eq("user_id", userId)
       .maybeSingle(),
-    db.from("user_location_state")
+    audience?.location ?? db.from("user_location_state")
       .select("city, country")
       .eq("user_id", userId)
       .maybeSingle(),
@@ -106,7 +128,7 @@ async function buildProfile(
     // returned error, a thrown read, an answer that is not a row list, a row naming nobody)
     // answered `ok: false`; it never rejects. One slot: the reader keeps the two directions
     // apart itself (`outgoing` → blockedUserIds, `incoming` → blockerUserIds, below).
-    readBlockDirections(db, userId),
+    audience?.blocks ?? readBlockDirections(db, userId),
     db.from("safe_return_sessions")
       .select("id")
       .eq("user_id", userId)
@@ -117,13 +139,13 @@ async function buildProfile(
       .eq("traveler_id", userId)
       .in("status", ["confirmed", "in_progress"])
       .limit(1),
-    db.from("compass_user_preferences")
-      .select("category_weights, ignored_item_ids, muted_hashtags")
+    audience?.preferences ?? db.from("compass_user_preferences")
+      .select("category_weights, ignored_item_ids, " + CHOICE_COLUMNS)
       .eq("user_id", userId)
-      .maybeSingle(),
+      .maybeSingle() as unknown as PromiseLike<PreferencesRead>,
     // census-telegraph T220c: the mute list's definition of record — whole, by key; never rejects, and
     // every failure (a returned error, a thrown read, a non-list answer, a row naming nobody) is ok:false.
-    readMuteExclusions(db, userId),
+    audience?.mutes ?? readMuteExclusions(db, userId),
   ]);
 
   // Destructure the other results (indices offset by 2 for ownedTrips + memberTrips)
@@ -231,8 +253,8 @@ async function buildProfile(
   }
 
   // ── Safety / visibility from location_preferences ────────────────────────
-  const safetyPref: 'standard' | 'cautious' | 'relaxed' =
-    locPref?.safe_return_enabled ? 'cautious' : 'standard';
+  // Safe Return is a safety net that is on for everybody at first, so it says nothing about taste. Whether somebody
+  // is cautious is their choice on the Compass page: withChoices.
 
   const visPref: 'public' | 'semi_private' | 'private' =
     locPref?.sharing_paused
@@ -246,14 +268,14 @@ async function buildProfile(
   const blockerUserIds: string[] = blockDirs?.ok ? [...blockDirs.incoming] : [];
   const mutedUserIds:   string[] = muteSet?.ok ? [...muteSet.ids] : [];
 
-  return {
+  return withChoices({
     userId,
     preferredCities,
-    preferredLanguages: languages.filter(Boolean),
+    preferredLanguages: languages.filter(Boolean), spokenLanguages: languages.filter(Boolean),
     budgetStyle: profile?.budget_style ?? null,
-    travelStyles: Array.isArray(profile?.travel_styles) ? profile.travel_styles : [],
+    travelStyles: Array.isArray(profile?.travel_styles) ? profile.travel_styles : [], profileTravelStyles: Array.isArray(profile?.travel_styles) ? profile.travel_styles : [],
     socialStyle: profile?.travel_group_style ?? null,
-    safetyPreference: safetyPref,
+    safetyPreference: 'standard',
     visibilityPreference: visPref,
     blockedUserIds,
     blockerUserIds,
@@ -280,9 +302,9 @@ async function buildProfile(
       (compassPrefs?.category_weights as Record<string, number>) ?? {},
     ),
     ignoredItemIds:  (compassPrefs?.ignored_item_ids as string[]) ?? [],
-    mutedHashtags:   (compassPrefs?.muted_hashtags as string[]) ?? [],
+    mutedHashtags:   [],
     computedAt: nowIso,
-  };
+  }, choicesOf(compassPrefsRes?.status === "fulfilled" ? compassPrefsRes.value : null));
 }
 
 /**
@@ -293,18 +315,54 @@ export async function getCompassProfile(
   db: SupabaseClient,
   userId: string,
   forceRefresh = false,
+  audience?: Audience,
 ): Promise<CompassProfile> {
+  if (audience && audience.userId !== userId) throw new Error("Compass audience mismatch");
   if (!forceRefresh) {
     const cached = _cache.get(userId);
     if (cached && Date.now() - cached.cachedAt < CACHE_TTL_MS) {
-      return cached.profile;
+      if (!audience) return withSafeReturn(cached.profile, await readSafetyAttention(db, userId)); // as below
+      const blocked = [...audience.blocks.outgoing]; const safeReturn = await readSafetyAttention(db, userId); // a session that started or ended by way of another server
+      const blockers = [...audience.blocks.incoming];
+      return withChoices({
+        ...cached.profile, ...(safeReturn.consulted ? { safeReturnActive: safeReturn.suppressed } : {}), blockedUserIds: blocked, blockerUserIds: blockers, mutedUserIds: [...audience.mutes.ids],
+        blockCount: blocked.length, blockerCount: blockers.length,
+        currentCity: audience.location.data?.city ?? null, currentCountry: audience.location.data?.country ?? null,
+        ignoredItemIds: audience.preferences.data?.ignored_item_ids ?? [],
+        mutedHashtags: [],
+      }, choicesOf(audience.preferences));
     }
   }
-  const profile = await buildProfile(db, userId);
-  // A PROFILE BUILT OVER AN UNREAD TRIP STATE IS NOT CACHEABLE. The window is
-  // two minutes, so one transient `trip_members` failure used to freeze
-  // "no trips" for the whole of it and serve that to every Compass surface
-  // that asks — long after the database recovered.
-  if (!profile.tripStateUnread) _cache.set(userId, { profile, cachedAt: Date.now() });
-  return profile;
+  const ticket = Symbol();
+  builds.set(userId, ticket);
+  try {
+    const profile = await buildProfile(db, userId, audience);
+    // A transient trip read failure must never cache a false "no trips".
+    if (!profile.tripStateUnread && builds.get(userId) === ticket)
+      _cache.set(userId, { profile, cachedAt: Date.now() });
+    return profile;
+  } finally {
+    if (builds.get(userId) === ticket) builds.delete(userId);
+  }
+}
+
+// The choices of the Compass Preferences page, put into the profile the ranking
+// reads. Below, so that no cited line above moves; ESM hoists imports.
+import { CHOICE_COLUMNS, CLOSED_CHOICES, parseCompassChoices, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js"; import { readSafetyAttention, withSafeReturn } from "./CompassSafetyAttention.js";
+
+type PreferencesRead = { data: Record<string, any> | null; error: { message: string } | null };
+const choicesOf = (read: PreferencesRead | null): CompassChoices => (read && !read.error ? parseCompassChoices(read.data) : CLOSED_CHOICES);
+
+/**
+ * The profile as these choices make it. What is on the profile itself is kept
+ * beside it, so this may be repeated with a newer read over a cached profile.
+ */
+export function withChoices(profile: CompassProfile, choices: CompassChoices): CompassProfile {
+  return {
+    ...profile,
+    // A profile that was put together for a group carries the styles of the group.
+    ...(profile.profileTravelStyles ? { travelStyles: travelStylesInUse(profile.profileTravelStyles, choices) } : {}),
+    ...(profile.spokenLanguages ? { preferredLanguages: choices.preferredLanguages.length > 0 ? choices.preferredLanguages : profile.spokenLanguages } : {}),
+    mutedHashtags: choices.mutedTopics, safetyPreference: choices.safety === 'standard' ? 'standard' : 'cautious',
+  };
 }

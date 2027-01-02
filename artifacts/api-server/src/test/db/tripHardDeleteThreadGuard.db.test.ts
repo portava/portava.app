@@ -28,11 +28,11 @@
  *
  * Run: LOCAL_DB_URL=... node --import tsx/esm --test src/test/db/tripHardDeleteThreadGuard.db.test.ts
  */
-import { describe, it, before, after } from "node:test";
+import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { HAVE_DB, command, deleteUser, exec, kernel, psql, scalar, seedUser } from "./localDb.ts";
+import { HAVE_DB, atEnd, command, exec, idList, kernel, psql, scalar, seedUser } from "./localDb.ts";
 
 const SKIP = HAVE_DB ? false : "LOCAL_DB_URL not set — scripts/local-db/up.sh provides one";
 
@@ -55,7 +55,6 @@ const count = (sql: string): number => Number(scalar(`SELECT (${sql})::int;`));
 describe("3770 trips_refuse_delete_with_thread — on the replayed chain", { skip: SKIP }, () => {
   let owner = ""; let bob = ""; let cleo = "";
   const threads: string[] = [];
-  const users: string[] = [];
 
   function trip(by: string, members: string[]): string {
     const tripId = randomUUID();
@@ -88,14 +87,9 @@ describe("3770 trips_refuse_delete_with_thread — on the replayed chain", { ski
   }
 
   before(() => {
-    owner = seedUser("td_owner"); bob = seedUser("td_bob"); cleo = seedUser("td_cleo");
-    users.push(owner, bob, cleo);
-  });
-
-  after(() => {
     // Threads first: that is the very refusal under test.
-    for (const id of threads) svc(`DELETE FROM public.message_threads WHERE id = '${id}';`);
-    for (const id of users) if (id) deleteUser(id);
+    atEnd("the threads", () => `DELETE FROM public.message_threads WHERE id IN (${idList(threads)});`);
+    owner = seedUser("td_owner"); bob = seedUser("td_bob"); cleo = seedUser("td_cleo");
   });
 
   it("CONTROL: the trigger is installed, BEFORE DELETE on trips, and no client role can execute its function", () => {
@@ -158,3 +152,7 @@ describe("3770 trips_refuse_delete_with_thread — on the replayed chain", { ski
     svc(`DELETE FROM public.message_threads WHERE id = '${threadId}';\nDELETE FROM public.trips WHERE id = '${tripId}';`);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trips");

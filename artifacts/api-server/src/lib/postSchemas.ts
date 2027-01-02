@@ -1,4 +1,4 @@
-import { z } from "zod"; import { postLocationDisclosureEnded } from "./postLocationDisclosureLifetime.js"; import { configuredStorageOrigin } from "./mediaUrl.js"; // census-media MD79 (lead ruling D-26f); verifier M3 D82-1: same line, so no cited line below moves
+import { z } from "zod"; import { postLocationDisclosureEnded } from "./postLocationDisclosureLifetime.js"; import { configuredStorageOrigin } from "./mediaUrl.js"; import { placeWordOf, postPlaceForViewer, wordHidesTown } from "./postPlaceWord.js"; // census-media MD79 (lead ruling D-26f); verifier M3 D82-1: same line, so no cited line below moves
 
 /**
  * Hand-authored Zod validators for the posts API.
@@ -178,14 +178,14 @@ export function safeLocationLabel(
  *     geofence was cleared; location intentionally revealed (delayed_until_exit: for 24 h after published_at, then the city — census-media MD79).
  */
 export function mapPublicPost(row: any, nowMs: number = Date.now()): any {
-  const mode = row.location_privacy_mode as string | null | undefined;
+  const mode = row.location_privacy_mode as string | null | undefined; row = postPlaceForViewer(row, placeWordOf(row), false); // what the author's settings allow (lib/postPlaceWord), then what they chose for this post
   if (!mode || mode === "none") return row;
   // A delayed post, once RELEASED: the geofence cleared, the place is revealed by design. Only the two delayed modes reach this branch.
   if (mode === "delayed_until_exit" && row.post_status === "published" && postLocationDisclosureEnded(row, nowMs)) return releasedPlaceEnded(row); // census-media MD79 (lead rulings D-26f/D-26g): a "Publish after I leave" post shows its place for 24 h after release, then the city; an unreadable or unselected published_at has ENDED
   if ((mode === "delayed_until_exit" || mode === "delayed_until_time") && row.post_status === "published") return row;
   // Every other mode withholds the venue: city_only, hidden, trusted_circle_only, neighborhood_only (§34, 3350), an unreleased delayed post — AND a value this function does not know. An unknown mode used to fall through to the branch above and serve the venue of any published row (census-media §36).
-  // The public label is rebuilt from city/country, never trusted: safeLocationLabel stored the VENUE as the label of every trusted_circle_only post, and adminPortavaPosts can store it for city_only. Hidden keeps no label, as it is written.
-  const label = mode === "hidden" ? null : ([row.location_city, row.location_country].filter(Boolean).join(", ") || null);
+  // The public label is rebuilt from city/country, never trusted: safeLocationLabel stored the VENUE as the label of every trusted_circle_only post, and adminPortavaPosts can store it for city_only. Hidden keeps nothing of the place, not even town and country (owner decision 2026-12-26).
+  if (postTownWithheld(row)) return withoutPlace(row); const label = [row.location_city, row.location_country].filter(Boolean).join(", ") || null;
   return { ...row, location_name: null, ...("public_location_label" in row ? { public_location_label: label } : {}) };
 }
 
@@ -224,6 +224,10 @@ export const createPostSchema = z
     composerUploadOperationId: uuid.optional(),
     composerPublicationOperationId: uuid.optional(),
     content: z.string().max(5000).optional().default(""),
+    entityMentions: z.array(z.object({
+      type: z.enum(['event', 'place']), id: z.string().uuid(),
+      startChar: z.number().int().min(0).max(4999), endChar: z.number().int().min(1).max(5000),
+    }).strict()).max(10).optional(),
     mediaUrls,
     tripId: uuid.nullish(),
     visibility: postVisibility.optional().default("public"),
@@ -249,7 +253,7 @@ export const createPostSchema = z
     mediaThumbnailUrl: appMediaRef.nullish(),
     mediaDurationSeconds: z.number().int().min(0).max(10).nullish(),
     // ── Delayed geotag fields ──────────────────────────────────────────────────
-    locationPrivacyMode: locationPrivacyMode.optional(),
+    locationPrivacyMode: locationPrivacyMode.optional(), showPlaceNow: z.boolean().optional(), locationKind: z.string().max(30).optional(), // what sort of place is tagged, for how far away "left" is; the person tapped "now" for this one post; see lib/delayedPosting
     publishAfterTime: z.string().datetime().nullish(),
     geofenceRadiusMeters: z.number().int().min(50).max(5000).nullish(),
     // venue metadata for sensitivity classification
@@ -311,11 +315,11 @@ export const updatePostSchema = z
   });
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 
-/** Location-privacy change payload. */
-export const locationPrivacyPatchSchema = z.object({
+/** Location-privacy change payload. `{ makePrivate: true }` is "Make private" said outright: mode `hidden`, the only word older apps have for it. A server that does not know it refuses the request, and the post keeps waiting. */
+export const locationPrivacyPatchSchema = z.preprocess((body) => ((body as { makePrivate?: unknown } | null | undefined)?.makePrivate === true ? { locationPrivacyMode: "hidden" } : body), z.object({
   locationPrivacyMode: locationPrivacyMode,
   publishAfterTime: z.string().datetime().nullish(),
-});
+}));
 export type LocationPrivacyPatch = z.infer<typeof locationPrivacyPatchSchema>;
 
 /** Query params for the global or following feed. */
@@ -334,7 +338,7 @@ export type ListPostsQuery = z.infer<typeof listPostsQuerySchema>;
  * when, and only when, it redacts nothing, so this predicate and the redactor
  * cannot drift apart: a mode mapPublicPost learns to withhold is withheld here.
  *
- * true ⇒ nothing finer than the post's city and country may reach a non-owner:
+ * true ⇒ nothing finer than the post's city and country may reach a non-owner (and of `hidden` not even those: postTownWithheld):
  * not the venue (`posts.location_name`, or a copy of it such as
  * `pulse_geo_tags.venue_name`), not a district, not the canonical place id, not
  * coordinates, and not a listing chosen BECAUSE of the post's place.
@@ -365,4 +369,33 @@ export function acceptedAbsoluteMediaUrl(v: string, storageOrigin: string | null
   try { u = new URL(v); } catch { return false; }
   if (u.protocol === "https:") return true;
   return u.protocol === "http:" && storageOrigin !== null && u.origin === storageOrigin;
+}
+
+// ── Mode `hidden`: nothing of the place (owner decision 2026-12-26) ───────────
+// Appended at the tail so no cited line above moves.
+/**
+ * Does this post withhold its town and country as well as its venue?
+ *
+ * Only mode `hidden` does: "Release now?" sets it and says "without showing your
+ * location", and the composer offers it as "Hidden". Every other mode keeps the
+ * town. Like mapPublicPost, a row without the key reads as `none`, so the caller
+ * must SELECT `location_privacy_mode`, and the caller applies the owner bypass
+ * (lib/postPlaceDisclosure has both in one).
+ */
+export function postTownWithheld(row: { location_privacy_mode?: unknown }): boolean {
+  return row.location_privacy_mode === "hidden" || wordHidesTown(placeWordOf(row));
+}
+
+/** Every column of `posts` that names, points at or measures a place. */
+const POST_PLACE_COLUMNS = [
+  "location_name", "location_city", "location_country", "location_place_id", "location_lat", "location_lng",
+  "user_gps_lat", "user_gps_lng", "original_lat", "original_lng", "geog", "location_distance_meters",
+  "public_lat", "public_lng", "public_location_label", "venue_id", "venue_name", "canonical_location_id", "canonical_place_id",
+] as const;
+
+/** A copy of the row with every place column that it carries emptied. */
+function withoutPlace(row: any): any {
+  const bare = { ...row, location_name: null };
+  for (const column of POST_PLACE_COLUMNS) if (column in bare) bare[column] = null;
+  return bare;
 }

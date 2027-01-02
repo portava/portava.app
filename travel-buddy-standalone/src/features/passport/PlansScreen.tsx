@@ -4,12 +4,12 @@
  * Renders `projection.upcomingPlans` (already visibility-filtered server-side).
  *
  *   • OWN passport (self): each plan carries a PER-PLAN visibility control
- *     (Private / Buddies / Invite / Public) — TABLE 24 defaults plans to
+ *     (Private / Buddies only / Invite only / Public) — TABLE 24 defaults plans to
  *     private/followers, and the owner chooses who sees each one. Changes are
  *     written per-plan via the trips API.
  *   • ANOTHER passport: the visible plans are read-only. Trip overlap is
  *     computed against the viewer's own plans ("You'll both be in Bangkok Sep
- *     14–17", §16) and a "Connect for {city}" action is offered when the
+ *     14 to 17", §16) and a "Connect for {city}" action is offered when the
  *     server-projected `can_make_plan` flag permits it (§30 — the client never
  *     re-derives that policy).
  *
@@ -17,22 +17,19 @@
  * the sibling My World surface.
  */
 import React from 'react';
-import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  ArrowLeft,
-  CalendarClock,
-  MapPin,
-  Lock,
-  Users,
-  Globe2,
-  Ticket,
-  Sparkles,
-  Plane,
-} from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
-import type { TripVisibility } from '../../types/models.ts';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
+import { Lock, MessageCircle, Plane, RotateCcw, Ticket, TriangleAlert, Users, Globe2 } from 'lucide-react-native';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { cityCode, cityPhotoUri } from '../../lib/visuals/cityPhotos.ts';
+import { CityPhoto } from '../../components/ui/CityPhoto.tsx';
+import { choice, DANGER } from '../../components/ui/formKit.tsx';
+import { TicketTear } from '../../components/ui/Ticket.tsx';
+import { PassportEmpty } from '../../components/passport/PassportEmpty.tsx';
+import { SettingsButton } from '../../components/settings/SettingsUI.tsx';
+import { sceneFor } from '../../components/trips/TripPass.tsx';
+import { BOOK_PAD, BookPage, BookWaiting } from './book.tsx';
+import type { TripVisibility } from '../../types/models.ts'; import { TRIP_SEEN_BY, tripSeenBy } from '../../lib/tripSeenBy.ts';
 import type { PlanProjection } from '../../services/passportProjection.ts';
 import {
   usePassportPlans,
@@ -40,18 +37,14 @@ import {
   type TripOverlap,
   type UsePassportPlansResult,
 } from './usePassportPlans.ts';
-import { trackMakePlanStarted } from './passportTelemetry.ts';
+import { trackMakePlanStarted } from './passportTelemetry.ts'; import { showAlert } from '../../lib/showAlert.ts';
 
 const VIS_OPTIONS: { value: TripVisibility; label: string; Icon: typeof Lock }[] = [
-  { value: 'private', label: 'Private', Icon: Lock },
-  { value: 'buddies', label: 'Buddies', Icon: Users },
-  { value: 'invite', label: 'Invite', Icon: Ticket },
-  { value: 'public', label: 'Public', Icon: Globe2 },
+  { value: 'private', label: TRIP_SEEN_BY.private, Icon: Lock },
+  { value: 'buddies', label: TRIP_SEEN_BY.buddies, Icon: Users },
+  { value: 'invite', label: TRIP_SEEN_BY.invite, Icon: Ticket },
+  { value: 'public', label: TRIP_SEEN_BY.public, Icon: Globe2 },
 ];
-
-function visibilityLabel(v: string): string {
-  return VIS_OPTIONS.find((o) => o.value === v)?.label ?? 'Private';
-}
 
 // ── Per-plan visibility control (owner only) ─────────────────────────────────
 
@@ -63,22 +56,22 @@ function VisibilityControl({
   onChange: (v: TripVisibility) => void;
 }) {
   return (
-    <View style={s.visRow} accessibilityLabel={`Plan visibility: ${visibilityLabel(current)}`}>
+    <View style={choice.row} accessibilityLabel={`Plan visibility: ${tripSeenBy(current)}`}>
       {VIS_OPTIONS.map(({ value, label, Icon }) => {
         const active = value === current;
         return (
           <Pressable
             key={value}
-            style={[s.visPill, active && s.visPillActive]}
+            style={({ pressed }) => [choice.chip, s.visible, active && choice.on, pressed && choice.pressed]}
             onPress={() => {
               if (!active) onChange(value);
             }}
             accessibilityRole="button"
-            accessibilityState={{ selected: active }}
+            accessibilityState={{ selected: active }} aria-pressed={active}
             accessibilityLabel={`Set visibility to ${label}`}
           >
-            <Icon size={icon.s14} color={active ? color.paper : color.mute} />
-            <Text style={[s.visPillText, active && s.visPillTextActive]}>{label}</Text>
+            <Icon size={17} color={active ? brand.paper : brand.ink} strokeWidth={2.3} />
+            <Text style={[choice.text, active && choice.textOn]}>{label}</Text>
           </Pressable>
         );
       })}
@@ -86,9 +79,9 @@ function VisibilityControl({
   );
 }
 
-// ── Plan card ────────────────────────────────────────────────────────────────
+// ── A plan: a boarding pass ──────────────────────────────────────────────────
 
-function PlanCard({
+function PlanPass({
   plan,
   editable,
   onChangeVisibility,
@@ -99,50 +92,37 @@ function PlanCard({
 }) {
   const place = [plan.destinationCity, plan.destinationCountry].filter(Boolean).join(', ');
   const dates = formatTripDateRange(plan.startDate, plan.endDate);
+  const scenery = cityPhotoUri(plan.destinationCity) ? { city: plan.destinationCity } : { scene: sceneFor(plan.tripId) };
   return (
-    <View style={s.planCard}>
-      <View style={s.planHeader}>
-        <View style={s.planIcon}>
-          <Plane size={icon.s16} color={color.deep} />
-        </View>
-        <View style={s.planTitleWrap}>
-          <Text style={s.planTitle} numberOfLines={1}>
-            {plan.title}
-          </Text>
-          {place ? (
-            <View style={s.planMetaRow}>
-              <MapPin size={icon.s14} color={color.mute} />
-              <Text style={s.planMeta} numberOfLines={1}>
-                {place}
-              </Text>
-            </View>
+    <View style={s.plan}>
+      <View style={s.pass}>
+        <CityPhoto {...scenery} width={1000} height={820} style={s.photo}>
+          {!editable ? (
+            <View style={s.badge}><Text style={s.badgeText}>{tripSeenBy(plan.visibility)}</Text></View>
           ) : null}
-        </View>
-        {!editable ? (
-          <View style={s.visBadge}>
-            <Text style={s.visBadgeText}>{visibilityLabel(plan.visibility)}</Text>
+          <Text style={s.title}>{plan.title}</Text>
+        </CityPhoto>
+        <TicketTear ground={brand.paper} line="#5A5A62" />
+        <View style={s.stub}>
+          {plan.destinationCity ? <Text style={s.code} aria-hidden maxFontSizeMultiplier={1.3}>{cityCode(plan.destinationCity)}</Text> : null}
+          <View style={s.stubWords}>
+            {dates ? <Text style={s.dates}>{dates}</Text> : null}
+            {place ? <Text style={s.place}>{place}</Text> : null}
           </View>
-        ) : null}
+        </View>
       </View>
 
-      {dates ? (
-        <View style={s.planDates}>
-          <CalendarClock size={icon.s14} color={color.mute} />
-          <Text style={s.planDatesText}>{dates}</Text>
-        </View>
-      ) : null}
-
       {editable && onChangeVisibility ? (
-        <>
-          <Text style={s.visLabel}>Who can see this plan</Text>
+        <View style={s.control}>
+          <Text style={s.controlName}>Who can see this plan</Text>
           <VisibilityControl current={plan.visibility} onChange={onChangeVisibility} />
-        </>
+        </View>
       ) : null}
     </View>
   );
 }
 
-// ── Overlap banner (other viewer) ────────────────────────────────────────────
+// ── Overlap (other viewer) ───────────────────────────────────────────────────
 
 function OverlapCard({
   overlap,
@@ -154,60 +134,31 @@ function OverlapCard({
   onConnect: () => void;
 }) {
   return (
-    <View style={s.overlapCard}>
-      <View style={s.overlapHeader}>
-        <Sparkles size={icon.s18} color={color.deep} />
-        <Text style={s.overlapText}>{overlap.label}</Text>
-      </View>
-      {canConnect ? (
-        <Pressable
-          style={s.connectBtn}
-          onPress={onConnect}
-          accessibilityRole="button"
-          accessibilityLabel={`Connect for ${overlap.city}`}
-        >
-          <Text style={s.connectText}>Connect for {overlap.city}</Text>
-        </Pressable>
-      ) : null}
+    <View style={s.overlap}>
+      <Text style={s.overlapText}>{overlap.label}</Text>
+      {canConnect ? <SettingsButton tone="ink" icon={MessageCircle} label={`Connect for ${overlap.city}`} onPress={onConnect} /> : null}
     </View>
   );
 }
 
 // ── States ───────────────────────────────────────────────────────────────────
 
-function LoadingView() {
-  return (
-    <View style={s.center}>
-      <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Loading plans…</Text>
-    </View>
-  );
-}
+const State = ({ children }: { children: React.ReactNode }) => <View style={s.state}>{children}</View>;
 
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <View style={s.center}>
-      <CalendarClock size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load plans</Text>
-      <Text style={s.centerText}>{message}</Text>
-      <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button" accessibilityLabel="Tap to retry">
-        <Text style={s.retryText}>Tap to retry</Text>
-      </Pressable>
-    </View>
-  );
+  return <State><PassportEmpty icon={TriangleAlert} title="Couldn't load plans" body={message} action={{ label: 'Tap to retry', onPress: onRetry, icon: RotateCcw }} /></State>;
 }
 
 function EmptyView({ isSelf }: { isSelf: boolean }) {
   return (
-    <View style={s.center}>
-      <Plane size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>{isSelf ? 'No upcoming plans yet' : 'No shared plans'}</Text>
-      <Text style={s.centerText}>
-        {isSelf
+    <State>
+      <PassportEmpty
+        icon={Plane} scene="wing" title={isSelf ? 'No upcoming plans yet' : 'No shared plans'}
+        body={isSelf
           ? 'Add a trip to your passport and choose who can see it. Plans stay private until you share them.'
           : 'There are no upcoming plans you can see here.'}
-      </Text>
-    </View>
+      />
+    </State>
   );
 }
 
@@ -224,15 +175,7 @@ export interface PlansScreenProps {
   stateOverride?: UsePassportPlansResult;
 }
 
-function defaultConnect(targetUserId: string | null, overlap: TripOverlap): void {
-  router.push({
-    pathname: '/telegraph/new',
-    params: { userId: targetUserId ?? '', city: overlap.city },
-  } as never);
-}
-
 export default function PlansScreen({ targetUserId, viewerUserId, onConnect, stateOverride }: PlansScreenProps) {
-  const insets = useSafeAreaInsets();
   const hook = usePassportPlans({ targetUserId, viewerUserId });
   const vm = stateOverride ?? hook;
 
@@ -244,201 +187,96 @@ export default function PlansScreen({ targetUserId, viewerUserId, onConnect, sta
     // filters KEYS not VALUES, so a handle value would leak (§23/§24/§32).
     trackMakePlanStarted(vm.identity?.userId ?? '', 'plans_overlap');
     if (onConnect) onConnect(overlap);
-    else defaultConnect(targetUserId, overlap);
+    else if (vm.identity?.userId && vm.identity.handle) {
+      router.push({
+        pathname: '/telegraph/new',
+        params: { recipientId: vm.identity.userId, recipientHandle: vm.identity.handle },
+      } as never);
+    }
   };
 
   const showEmpty = !vm.loading && !vm.error && vm.plans.length === 0 && vm.overlaps.length === 0;
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
-          <ArrowLeft size={icon.s20} color={color.ink} />
-        </Pressable>
-        <View style={s.titleRow}>
-          <CalendarClock size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>
-            Plans
-          </Text>
-        </View>
-        <View style={s.backBtn} />
-      </View>
+    <BookPage
+      name="Plans" lead="Where to" accent="next"
+      note={vm.isSelf ? 'Where your story is headed' : "Upcoming travel you're permitted to see"}
+      onBack={() => returnToPreviousScreen('/(tabs)/passport')}
+    >
+      {vm.loading ? (
+        <BookWaiting label="Loading plans" tall={320} rows={2} />
+      ) : vm.error ? (
+        <ErrorView message={vm.error} onRetry={vm.reload} />
+      ) : showEmpty ? (
+        <EmptyView isSelf={vm.isSelf} />
+      ) : (
+        <>
+          {/* Trip overlap (other viewer) */}
+          {vm.overlaps.map((o) => (
+            <OverlapCard key={o.tripId} overlap={o} canConnect={vm.canMakePlan && Boolean(onConnect || (vm.identity?.userId && vm.identity.handle))} onConnect={() => connect(o)} />
+          ))}
 
-      <ScrollView
-        style={s.scroll}
-        contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={s.subtitle}>
-          {vm.isSelf ? 'Where your story is headed' : "Upcoming travel you're permitted to see"}
-        </Text>
-
-        {vm.loading ? (
-          <LoadingView />
-        ) : vm.error ? (
-          <ErrorView message={vm.error} onRetry={vm.reload} />
-        ) : showEmpty ? (
-          <EmptyView isSelf={vm.isSelf} />
-        ) : (
-          <>
-            {/* Trip overlap (other viewer) */}
-            {vm.overlaps.length > 0 ? (
-              <View style={s.overlaps}>
-                {vm.overlaps.map((o) => (
-                  <OverlapCard key={o.tripId} overlap={o} canConnect={vm.canMakePlan} onConnect={() => connect(o)} />
-                ))}
-              </View>
-            ) : null}
-
-            {/* Owner privacy note */}
-            {vm.isSelf ? (
-              <View style={s.privacyNote}>
-                <Lock size={icon.s14} color={color.mute} />
-                <Text style={s.privacyText}>
-                  Plans are private by default. You choose who can see each one.
-                </Text>
-              </View>
-            ) : null}
-
-            {vm.mutationError ? <Text style={s.mutationError}>{vm.mutationError}</Text> : null}
-
-            {/* Plans list */}
-            <View style={s.plans}>
-              {vm.plans.map((p) => (
-                <PlanCard
-                  key={p.tripId}
-                  plan={p}
-                  editable={vm.isSelf}
-                  onChangeVisibility={vm.isSelf ? (v) => vm.updatePlanVisibility(p.tripId, v) : undefined}
-                />
-              ))}
+          {/* Owner privacy note */}
+          {vm.isSelf ? (
+            <View style={s.privacy}>
+              <Lock size={20} color={brand.strong} strokeWidth={2.3} />
+              <Text style={s.privacyText}>
+                Plans are private by default. You choose who can see each one.
+              </Text>
             </View>
-          </>
-        )}
-      </ScrollView>
-    </View>
+          ) : null}
+
+          {vm.mutationError ? <Text accessibilityLiveRegion="polite" style={s.wrong}>{vm.mutationError}</Text> : null}
+
+          {/* Plans list */}
+          {vm.plans.map((p) => (
+            <PlanPass
+              key={p.tripId}
+              plan={p}
+              editable={vm.isSelf}
+              onChangeVisibility={vm.isSelf ? (v) => askThenChange(p, v, () => { void vm.updatePlanVisibility(p.tripId, v); }) : undefined}
+            />
+          ))}
+        </>
+      )}
+    </BookPage>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs },
-  title: { ...t.title, fontSize: 17, color: color.ink },
-  subtitle: { ...t.small, color: color.mute, textAlign: 'center', paddingVertical: space.xs, paddingHorizontal: space.lg },
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: space.sm },
+  state: { paddingTop: 22 },
+  privacy: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingHorizontal: BOOK_PAD, paddingTop: 22 },
+  privacyText: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  wrong: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: DANGER, paddingHorizontal: BOOK_PAD, paddingTop: 14 },
 
-  // Overlaps
-  overlaps: { paddingHorizontal: space.lg, marginTop: space.sm, gap: space.sm },
-  overlapCard: {
-    backgroundColor: 'rgba(10,61,74,0.06)',
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: 'rgba(10,61,74,0.18)',
-    padding: space.md,
-    gap: space.sm,
-  },
-  overlapHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  overlapText: { ...t.bodyStrong, color: color.deep, flexShrink: 1 },
-  connectBtn: {
-    alignSelf: 'flex-start',
-    paddingVertical: space.sm,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.pill,
-    backgroundColor: color.deep,
-  },
-  connectText: { ...t.bodyStrong, color: color.paper, fontSize: 14 },
+  overlap: { marginHorizontal: 12, marginTop: 18, borderRadius: corner.card, padding: 22, gap: 18, backgroundColor: brand.orange },
+  overlapText: { ...displayText(34), color: brand.ink },
 
-  // Privacy note
-  privacyNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    marginTop: space.md,
-    paddingHorizontal: space.lg,
-  },
-  privacyText: { ...t.small, color: color.mute, fontSize: 12, flexShrink: 1, textAlign: 'center' },
-  mutationError: { ...t.small, color: color.signal, textAlign: 'center', marginTop: space.sm },
-
-  // Plans
-  plans: { marginTop: space.lg, paddingHorizontal: space.lg, gap: space.md },
-  planCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.sm,
-  },
-  planHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  planIcon: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(10,61,74,0.08)',
-  },
-  planTitleWrap: { flex: 1, gap: 2 },
-  planTitle: { ...t.heading, color: color.ink, fontSize: 16 },
-  planMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  planMeta: { ...t.small, color: color.mute, flexShrink: 1 },
-  visBadge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-  },
-  visBadgeText: { ...t.small, color: color.mute, fontSize: 11, fontWeight: '700' },
-  planDates: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  planDatesText: { ...t.small, color: color.mute, fontFamily: 'Courier' },
-
-  visLabel: { ...t.small, color: color.faint, fontSize: 12, marginTop: space.xs },
-  visRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  visPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  visPillActive: { backgroundColor: color.deep, borderColor: color.deep },
-  visPillText: { ...t.small, color: color.mute, fontSize: 12, fontWeight: '600' },
-  visPillTextActive: { color: color.paper },
-
-  // States
-  center: { alignItems: 'center', justifyContent: 'center', paddingTop: space.xxxl, paddingHorizontal: space.xl, gap: space.sm },
-  centerTitle: { ...t.bodyStrong, color: color.ink, marginTop: space.xs },
-  centerText: { ...t.small, color: color.mute, textAlign: 'center' },
-  retryBtn: {
-    marginTop: space.md,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  retryText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
+  plan: { marginTop: 20 },
+  pass: { marginHorizontal: 12, borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
+  photo: { minHeight: 270, justifyContent: 'flex-end', paddingHorizontal: 20, paddingTop: 80, paddingBottom: 10 },
+  title: { ...displayText(38), color: brand.paper },
+  badge: { position: 'absolute', top: 16, left: 16, borderRadius: 17, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: brand.paper },
+  badgeText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  stub: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 18, rowGap: 6, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 20 },
+  code: { ...voice.code, fontSize: 46, lineHeight: 49, color: brand.paper },
+  stubWords: { flexGrow: 1, flexShrink: 1, flexBasis: 130, gap: 1 },
+  dates: { ...voice.card, color: brand.accent, fontVariant: ['tabular-nums'] },
+  place: { fontSize: 15.5, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: '#E4E4E8' },
+  control: { paddingHorizontal: BOOK_PAD, paddingTop: 16, gap: 11 },
+  controlName: { ...voice.card, fontSize: 18, color: brand.ink },
+  visible: { paddingHorizontal: 15 },
 });
+
+/**
+ * One tap here opens the trip to everybody, and a new trip is shown in Discover from the start. The switch for that is in
+ * Edit trip, so the owner is told before anything is published. Showing a trip to fewer people is not asked about.
+ */
+function askThenChange(plan: PlanProjection, v: TripVisibility, change: () => void) {
+  if (v !== 'public') { change(); return; }
+  showAlert(
+    `Make "${plan.title}" public?`,
+    'Anyone can open it. Other travelers can also find it, and the names of its plans, in Discover and search, if "Show this trip in discovery" is on in Edit trip. It is on for new trips.',
+    [{ text: 'Cancel', style: 'cancel' }, { text: 'Make public', onPress: change }],
+  );
+}

@@ -117,8 +117,8 @@ const STATE: FakeState = {
   blocks: [], user_privacy_settings: [], profile_privacy_settings: [], canonical_locations: [],
   discovery_places: [place("place-dragon", "Dragon Bridge", "Da Nang")],
   trip_members: [
-    { trip_id: "trip-1", user_id: ME, role: "owner" },
-    { trip_id: "trip-2", user_id: ME, role: "invited" },
+    { trip_id: "trip-1", user_id: ME, role: "owner", status: "accepted" },
+    { trip_id: "trip-2", user_id: ME, role: "invited", status: "accepted" },
   ],
   trips: [TRIP, NOT_MINE],
   trip_destinations: [

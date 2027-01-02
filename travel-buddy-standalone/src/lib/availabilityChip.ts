@@ -30,7 +30,7 @@ const QUICK_LABEL: Record<Exclude<QuickStatus, 'busy'>, string> = {
 function activeTripCity(trips: TripWindow[], nowISO: string): string | null {
   const now = new Date(nowISO).getTime();
   for (const trip of trips) {
-    const start = new Date(trip.startDate).getTime();
+    const start = new Date(trip.startDate + 'T00:00:00').getTime();
     const end   = new Date(trip.endDate + 'T23:59:59').getTime();
     if (now >= start && now <= end) {
       // City-level context only — capitalise slug for display

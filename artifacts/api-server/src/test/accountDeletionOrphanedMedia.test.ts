@@ -49,11 +49,11 @@
  *   * for reviews.photos, one bad element drops ONLY ITSELF: it neither
  *     discards its siblings nor aborts the step.
  *
- * NOT COVERED, DELIBERATELY: passport_memories.photo_url. Those ROWS are not
- * deleted at all — the table sits in deletionDispositions' UNCLASSIFIED_BACKLOG
- * ("NOT a decision") with no D6 classification, so nothing has authorised
- * erasing it. Deleting the bytes under a row that survives would manufacture a
- * broken record and pre-empt a ruling nobody has made.
+ * passport_memories.photo_url was left out on purpose until 2026-12-18, because
+ * its rows survived a deletion and a memory without its photo is a broken record.
+ * They go with the sign-in identity now, so the photo goes too. Content-only
+ * removal keeps that identity, the rows and the photos. The other columns of this
+ * kind are in services/accountDeletion/accountFiles.ts.
  *
  * MUTATION PROOF (performed 2026-08-31) — reverting each collection step in
  * turn, then restoring it. 25 tests in this file:
@@ -71,9 +71,9 @@
  *
  * Run: node --import tsx/esm --test src/test/accountDeletionOrphanedMedia.test.ts
  */
-import { describe, it } from "node:test";
+import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import {
   executeAccountDeletion,
   POST_MEDIA_BUCKET,
@@ -120,11 +120,14 @@ function makeClient(opts: {
       upsert(v: any) { q._op = "upsert"; q._values = v; return q; },
       insert(v: any) { q._op = "insert"; q._values = v; return q; },
       eq(c: string, v: any) { q._filters.push(["eq", c, v]); return q; },
+      is(c: string, v: any) { q._filters.push(["is", c, v]); return q; },
       neq(c: string, v: any) { q._filters.push(["neq", c, v]); return q; },
       not(c: string, op: string, v: any) { q._filters.push(["not", c, op, v]); return q; },
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
       in(c: string, v: any[]) { q._filters.push(["in", c, v]); return q; },
       or(expr: string) { q._filters.push(["or", expr]); return q; },
+      ilike(c: string, v: string) { q._filters.push(["ilike", c, v]); return q; },
+      range(from: number, to: number) { q._range = [from, to]; return q; },
       order() { return q; },
       limit(n: number) { q._limit = n; return q; },
       maybeSingle() { q._single = true; return q._run(); },
@@ -161,7 +164,7 @@ function makeClient(opts: {
       ops.push({ table: `rpc:${fn}`, op: "rpc", values: args });
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: {
+    storage: withFolders({
       from: (bucket: string) => ({
         remove: async (paths: string[]) => {
           ops.push({ table: `storage:${bucket}`, op: "remove", paths });
@@ -169,7 +172,7 @@ function makeClient(opts: {
           return { data: paths.map((p) => ({ name: p })), error: null };
         },
       }),
-    },
+    }),
     auth: {
       admin: {
         deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; },
@@ -226,6 +229,13 @@ function assertNoHostileRemovals(c: any) {
 }
 
 // ── stories.media_url ────────────────────────────────────────────────────────
+
+/** A file is found by its row only. Once a list of files could not be read, the rows
+ * stay, and so does the identity: another attempt reads them again. */
+function assertRowsKept(c: ReturnType<typeof makeClient>, out: any, subject: string) {
+  assert.deepEqual([out.ok, stepOf(out, "confirm_file_names")?.error, c._authDeleted], [false, `file_names_unread:${subject}`, []]);
+  for (const table of ["stories", "messages", "hidden_gems", "reviews"]) assert.equal(indexOfOp(c, table, "delete"), -1, `${table} was deleted`);
+}
 
 describe("account deletion — stories.media_url", () => {
   it("collects the story's object, in both the bare-key and public-URL shapes", async () => {
@@ -313,7 +323,7 @@ describe("account deletion — stories.media_url", () => {
     assert.equal(s.ok, false, "a failed read must be recorded as a failure");
     assert.ok(out.warnings.some((w: string) => w.includes("story media")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`);
-    assert.deepEqual(c._authDeleted, [USER_ID], "the rest of the deletion still runs");
+    assertRowsKept(c, out, "story media");
   });
 });
 
@@ -436,9 +446,7 @@ describe("account deletion — messages.media_url and media_thumbnail_url", () =
     assert.equal(stepOf(out, "collect_message_media_paths")?.ok, false);
     assert.ok(out.warnings.some((w: string) => w.includes("message media")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`);
-    // The row delete is a SEPARATE step and must still have run: a stalled
-    // deletion is worse than a partial one.
-    assert.equal(stepOf(out, "delete_messages")?.ok, true);
+    assertRowsKept(c, out, "messages,message media");
   });
 });
 
@@ -528,7 +536,7 @@ describe("account deletion — hidden_gems.image_url", () => {
     assert.equal(stepOf(out, "collect_hidden_gem_media_paths")?.ok, false);
     assert.ok(out.warnings.some((w: string) => w.includes("hidden gem media")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`);
-    assert.deepEqual(c._authDeleted, [USER_ID]);
+    assertRowsKept(c, out, "hidden gem media");
   });
 });
 
@@ -649,7 +657,7 @@ describe("account deletion — reviews.photos (text[])", () => {
     assert.equal(stepOf(out, "collect_review_photo_paths")?.ok, false);
     assert.ok(out.warnings.some((w: string) => w.includes("review photo")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`);
-    assert.deepEqual(c._authDeleted, [USER_ID]);
+    assertRowsKept(c, out, "review photo");
   });
 });
 
@@ -756,34 +764,24 @@ describe("account deletion — all four columns in one run", () => {
 
 // ── The one that is NOT closed here, recorded so it cannot be forgotten ──────
 
-describe("account deletion — passport_memories is deliberately untouched", () => {
-  it("neither deletes passport_memories rows nor removes their photo_url objects", async () => {
-    // Documenting a KNOWN GAP, not asserting it is correct. passport_memories
-    // rows survive account deletion outright — the table is in
-    // deletionDispositions' UNCLASSIFIED_BACKLOG, which is explicitly "NOT a
-    // decision", and it carries no D6 classification, so no ruling authorises
-    // erasing it.
-    //
-    // Collecting its bytes ALONE would be worse than the current state: the row
-    // survives, and a surviving passport memory whose photo has been deleted is
-    // a broken record rather than an erasure. Row delete and byte collection
-    // belong in the SAME change, once the table has a fate.
-    //
-    // When that happens, this test fails — which is the point. Replace it with
-    // the positive assertions rather than deleting it.
-    const c = makeClient({
-      rows: {
-        passport_memories: [{ photo_url: `${POST_MEDIA_BUCKET}/${USER_ID}/memory.jpg` }],
-      },
-    });
+describe("account deletion — files named by rows that go with the identity", () => {
+  const rows = () => ({
+    passport_memories: [{ photo_url: `${POST_MEDIA_BUCKET}/${USER_ID}/memory.jpg` }],
+    highlights: [{ media_url: `${POST_MEDIA_BUCKET}/${USER_ID}/highlight.jpg`, media_thumbnail_url: null }],
+  });
 
-    await executeAccountDeletion(c, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+  it("removes the photo of a passport memory and of a highlight with the account", async () => {
+    const c = makeClient({ rows: rows() });
+    const out = await executeAccountDeletion(c, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+    assert.equal(out.ok, true, JSON.stringify(out.steps));
+    assert.deepEqual(removedPaths(c).sort(), [`${USER_ID}/highlight.jpg`, `${USER_ID}/memory.jpg`]);
+  });
 
-    assert.equal(indexOfOp(c, "passport_memories", "select"), -1,
-      "passport_memories is not read today");
-    assert.equal(indexOfOp(c, "passport_memories", "delete"), -1,
-      "passport_memories rows are not deleted today — that is the larger open defect");
-    assert.deepEqual(removedPaths(c), [],
-      "and its bytes are deliberately not collected while the row survives");
+  it("leaves them alone when only content is removed, because the rows stay", async () => {
+    const c = makeClient({ rows: rows() });
+    await executeAccountDeletion(c, USER_ID, { ...PERMANENT_DELETION_TEST_OPTIONS, contentOnly: true });
+    assert.equal(indexOfOp(c, "passport_memories", "select"), -1);
+    assert.equal(indexOfOp(c, "highlights", "select"), -1);
+    assert.deepEqual(removedPaths(c), []);
   });
 });

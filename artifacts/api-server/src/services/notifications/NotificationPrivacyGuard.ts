@@ -7,13 +7,15 @@
  *   1. Strip exact GPS coordinates from title/body (lat/lng patterns).
  *   2. Replace private stay locations with a vague label.
  *   3. Block delivery to users whose membership was removed from a trip.
- *   4. Block location/status-based notifications for users in Ghost Mode.
+ *   4. Block location notices about a sender who is hidden by the invisible-mode rule (lib/invisibleMode.ts).
  *   5. Hide reporter identity in trust notifications.
  *   6. Exclude live-share coordinates from push previews.
  *   7. Block delivery of private plan location to pending (invited) users.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../../lib/logger.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js";
+import { logger as rootLogger } from "../../lib/logger.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { effectiveDiscoveryVisibility } from "../../lib/mapTravelers.js";
+
+import { resolveInvisibleMode, type InvisibleModeInputs } from "../../lib/invisibleMode.js";
 
 const logger = rootLogger.child({ service: "NotificationPrivacyGuard" });
 
@@ -30,6 +32,8 @@ export function stripGPSCoordinates(text: string): string {
 
 // ── Context checked categories that need privacy rules ────────────────────────
 const LOCATION_CATEGORIES = new Set(['location', 'safe_return']);
+/** Notices that tell a person where another person is, made by the system and not sent by that person. */
+const PRESENCE_EVENT_TYPES = new Set(['location.nearby_traveler']);
 const TRUST_CATEGORIES = new Set(['trust']);
 
 // ── Privacy context input ─────────────────────────────────────────────────────
@@ -49,6 +53,9 @@ export interface SanitisedNotification {
   body: string;
   blocked: boolean;
   blockReason?: string;
+  /** With `blocked`: the block is not a decision. A setting could not be read, so nothing may be sent NOW; a caller
+   *  that can try again must not treat it as a final refusal (review of 7d0ab60e4, N20). */
+  unreadable?: true;
   privacyLevel: 'standard' | 'sensitive' | 'ghost_hidden';
 }
 
@@ -70,7 +77,7 @@ export class NotificationPrivacyGuard {
 
     // 2. Suppress live-share exact coordinates in push previews
     if (ctx.isLiveShare && ctx.isPushPreview) {
-      safeBody = 'Live location active — open the app to view.';
+      safeBody = LIVE_SHARE_TEXT; // it stays true when the share is over: nobody can take a pushed text back
     }
 
     // 3. Trust notifications: hide reporter identity (apply to both title and body)
@@ -84,28 +91,29 @@ export class NotificationPrivacyGuard {
 
     // 4. Ghost Mode: suppress location/status notifications about ghost users
     if (ctx.senderId && LOCATION_CATEGORIES.has(ctx.category)) {
-      const isGhost = await this.isUserInGhostMode(ctx.senderId);
-      if (isGhost) {
-        logger.info({ senderId: ctx.senderId, category: ctx.category }, 'PrivacyGuard: blocked — sender in Ghost Mode');
-        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'ghost_mode', privacyLevel: 'ghost_hidden' };
+      const ghost = await this.ghostModeOf(ctx.senderId, ctx.category, ctx.eventType);
+      if (ghost !== 'visible') {
+        logger.info('PrivacyGuard: blocked — sender is hidden');
+        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'ghost_mode', privacyLevel: 'ghost_hidden', ...(ghost === 'unreadable' ? { unreadable: true as const } : {}) };
       }
     }
 
     // 5. Removed trip member: stop receiving trip/plan updates
     if (ctx.tripId && (ctx.category === 'trips' || ctx.category === 'plans')) {
-      const isRemoved = await this.isTripMemberRemoved(ctx.recipientId, ctx.tripId);
-      if (isRemoved) {
-        logger.info({ recipientId: ctx.recipientId, tripId: ctx.tripId }, 'PrivacyGuard: blocked — recipient removed from trip');
-        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'removed_from_trip', privacyLevel: 'standard' };
+      const member = await this.tripRoleOf(ctx.recipientId, ctx.tripId);
+      if (member === 'unreadable' || member === null || member === 'removed') {
+        logger.info('PrivacyGuard: blocked — recipient removed from trip');
+        // N31: a failed read still blocks, and says that it is no decision (as for the Ghost Mode setting).
+        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'removed_from_trip', privacyLevel: 'standard', ...(member === 'unreadable' ? { unreadable: true as const } : {}) };
       }
     }
 
     // 6. Pending (invited) users: block private plan location delivery
     if (ctx.tripId && ctx.category === 'plans' && ctx.eventType === 'plan.item_added') {
-      const isPending = await this.isTripMemberPending(ctx.recipientId, ctx.tripId);
-      if (isPending) {
-        logger.info({ recipientId: ctx.recipientId, tripId: ctx.tripId }, 'PrivacyGuard: blocked — recipient is pending trip member');
-        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'pending_member', privacyLevel: 'sensitive' };
+      const member = await this.tripRoleOf(ctx.recipientId, ctx.tripId);
+      if (member === 'unreadable' || member === 'invited') {
+        logger.info('PrivacyGuard: blocked — recipient is pending trip member');
+        return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'pending_member', privacyLevel: 'sensitive', ...(member === 'unreadable' ? { unreadable: true as const } : {}) };
       }
     }
 
@@ -126,61 +134,62 @@ export class NotificationPrivacyGuard {
    *
    * A suppressed notification is recoverable; a leaked location is not.
    */
-  private async isUserInGhostMode(userId: string): Promise<boolean> {
+  private async ghostModeOf(userId: string, category: string, eventType: string): Promise<'hidden' | 'visible' | 'unreadable'> {
     try {
-      const { data, error } = await this.db
+      const own = this.db
         .from('location_preferences')
-        .select('location_mode')
+        .select('location_mode, sharing_paused, discovery_visibility')
         .eq('user_id', userId)
         .maybeSingle();
+      // The Compass copy only decides presence notices: a safety alert must not wait for that read.
+      const { data, error } = await (category !== 'safe_return' && PRESENCE_EVENT_TYPES.has(eventType) ? withPrivateCopy(this.db, userId, own) : own);
       if (error) {
-        logger.error({ err: error, userId }, 'PrivacyGuard: ghost-mode read failed; treating as GHOST and suppressing');
-        return true;
+        logger.error('PrivacyGuard: ghost-mode read failed; treating as GHOST and suppressing');
+        return 'unreadable';
       }
-      return (data as any)?.location_mode === 'ghost';
+      // N34 (owner, 2026-12-22): the sender is hidden by the supported rule, lib/invisibleMode.ts (location off,
+      // sharing paused, or discoverable to nobody). `location_mode = 'ghost'` was looked for here, a value the column
+      // cannot hold, so this rule never applied to a stored choice. Safe Return notices are left as they were (only an
+      // unreadable read holds them): whether a hidden sender's safety alert is held back is not decided, and a safety
+      // exemption is not removed without a decision.
+      if (category === 'safe_return') return 'visible';
+      // Review N50: the rule is for notices that tell somebody where the sender is without the sender having sent
+      // them (presence). A share the sender started themselves (a Safe Return live share, a location sent in a chat)
+      // is the sender's own act towards a chosen person: it is not held back, as it was not before N34. Whether a
+      // location sent in a chat by a hidden sender should be held is with the owner (N51).
+      if (!PRESENCE_EVENT_TYPES.has(eventType)) return 'visible';
+      return resolveInvisibleMode({ prefs: data as InvisibleModeInputs['prefs'], prefsError: null }).invisible || effectiveDiscoveryVisibility(data as InvisibleModeInputs['prefs']) === null ? 'hidden' : 'visible'; // the second: also the mode "Trusted circle"
     } catch (err) {
-      logger.error({ err, userId }, 'PrivacyGuard: ghost-mode read threw; treating as GHOST and suppressing');
-      return true;
+      logger.error('PrivacyGuard: ghost-mode read threw; treating as GHOST and suppressing');
+      return 'unreadable';
     }
   }
 
-  private async isTripMemberRemoved(userId: string, tripId: string): Promise<boolean> {
-    try {
-      const { data } = await this.db
-        .from('trip_members')
-        .select('role')
-        .eq('user_id', userId)
-        .eq('trip_id', tripId)
-        .maybeSingle();
-      // No row = removed/never member; "removed" role if that exists
-      if (!data) return true;
-      return (data as any).role === 'removed';
-    } catch (err) {
-      // A throw here previously returned false -- "not removed" -- and delivered
-      // trip updates to someone who may have been removed from the trip. The
-      // resolved-error path above already yields true via `if (!data)`; this
-      // makes the thrown path agree with it instead of contradicting it.
-      logger.error({ err, userId, tripId }, 'PrivacyGuard: trip-member read threw; treating as REMOVED and suppressing');
-      return true;
-    }
-  }
-
-  private async isTripMemberPending(userId: string, tripId: string): Promise<boolean> {
+  /**
+   * The recipient's role in the trip: the role, null when there is no row (removed or never a member), or
+   * 'unreadable'. A failed read used to be indistinguishable from "no row" (removed) and from "invited"; both block,
+   * as before, and the caller is now told which blocks are no decision (review of ec99d466e, N31).
+   */
+  private async tripRoleOf(userId: string, tripId: string): Promise<string | null | 'unreadable'> {
     try {
       const { data, error } = await this.db
         .from('trip_members')
-        .select('role')
+        .select('role, status')
         .eq('user_id', userId)
         .eq('trip_id', tripId)
         .maybeSingle();
       if (error) {
-        logger.error({ err: error, userId, tripId }, 'PrivacyGuard: pending-member read failed; treating as PENDING and suppressing');
-        return true;
+        logger.error('PrivacyGuard: trip-member read failed; suppressing');
+        return 'unreadable';
       }
-      return (data as any)?.role === 'invited';
+      if (!data || isEndedMembership(data)) return null;
+      return String((data as { role?: unknown }).role ?? '');
     } catch (err) {
-      logger.error({ err, userId, tripId }, 'PrivacyGuard: pending-member read threw; treating as PENDING and suppressing');
-      return true;
+      logger.error('PrivacyGuard: trip-member read threw; suppressing');
+      return 'unreadable';
     }
   }
 }
+
+/** What a push and a stored notice say about a live share. It names no area, and does not say that sharing is on. */
+export const LIVE_SHARE_TEXT = 'Live location shared with you — open the app to view.';

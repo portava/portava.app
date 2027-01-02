@@ -21,6 +21,7 @@
  * is loaded lazily by loadExpoFs().
  */
 import type { FileLike, PartOutcome, ResumableTransport } from './resumableUpload.ts';
+import { iosUploadTask } from './iosUploadTask.ts';
 import type { UploadLifetime } from './uploadLifetime.ts';
 
 /** What a background FileLike's slice returns: a byte range of a local file. */
@@ -49,7 +50,7 @@ export interface FsLike {
   createUploadTask(
     url: string,
     fileUri: string,
-    options: { httpMethod: 'PUT'; uploadType: number; sessionType: number; headers: Record<string, string> },
+    options: { httpMethod: 'PUT'; uploadType: number; sessionType: number; renewed?: boolean; headers: Record<string, string> },
     callback?: (progress: { totalBytesSent: number; totalBytesExpectedToSend: number }) => void,
   ): { uploadAsync(): Promise<FsUploadResult | undefined | null>; cancelAsync?(): Promise<unknown> };
 }
@@ -94,8 +95,10 @@ async function stagePart(fs: FsLike, part: PartDescriptor, uri: string): Promise
  */
 export function backgroundPartTransport(api: ResumableTransport['api'], fs: FsLike): ResumableTransport {
   return {
-    api, putParts: (parts, contentType, onSent, owner) => putPartsInBackground(fs, parts, contentType, onSent, owner), // MD284: every missing part at once (end of file); §37.8 passes the owning slot (was: putParts: (parts, contentType, onSent) => …)
-    async putPart(url, part, contentType, onSent, owner) {
+    api,
+    putParts: (parts, contentType, onSent, owner, renewed) =>
+      putPartsInBackground(fs, parts, contentType, onSent, owner, renewed),
+    async putPart(url, part, contentType, onSent, owner, renewed) {
       if (!isDescriptor(part)) throw new Error('background transfer needs a file-range part');
       const dir = fs.cacheDirectory;
       if (!dir) throw new Error('background transfer cache directory is unavailable');
@@ -108,7 +111,7 @@ export function backgroundPartTransport(api: ResumableTransport['api'], fs: FsLi
           {
             httpMethod: 'PUT',
             uploadType: fs.uploadBinary,
-            sessionType: fs.sessionBackground,
+            sessionType: fs.sessionBackground, renewed,
             headers: { 'Content-Type': contentType, 'x-upsert': 'true' },
           },
           (p) => onSent?.(p.totalBytesSent),
@@ -155,32 +158,30 @@ export async function loadExpoFs(lifetime?: UploadLifetime): Promise<FsLike | nu
           if (!androidTask) throw new Error('Android background upload requires a current account');
           return androidTask(url, fileUri, options, callback);
         }
-        const task = mod.createUploadTask(
-          url,
-          fileUri,
-          {
-            httpMethod: options.httpMethod,
-            uploadType: mod.FileSystemUploadType.BINARY_CONTENT,
-            sessionType: mod.FileSystemSessionType.BACKGROUND,
-            headers: options.headers,
-          },
-          callback,
-        );
-        return {
-          async uploadAsync() {
-            if (lifetime && (!lifetime.isCurrent() || lifetime.signal.aborted)) throw new Error('Upload session changed');
-            const cancel = () => { void task.cancelAsync().catch(() => {}); };
-            lifetime?.signal.addEventListener('abort', cancel);
-            try { return await task.uploadAsync(); }
-            finally { lifetime?.signal.removeEventListener('abort', cancel); }
-          },
-          cancelAsync: () => task.cancelAsync(),
-        };
+        const immediate = Platform.OS === 'ios' && !!options.renewed &&
+          (require('react-native') as typeof import('react-native')).AppState.currentState === 'background';
+        return iosUploadTask((now) => mod.createUploadTask(url, fileUri, {
+          httpMethod: options.httpMethod,
+          uploadType: mod.FileSystemUploadType.BINARY_CONTENT,
+          sessionType: now ? mod.FileSystemSessionType.FOREGROUND : mod.FileSystemSessionType.BACKGROUND,
+          headers: options.headers,
+        }, callback), immediate, lifetime);
       },
     };
   } catch {
     return null;
   }
+}
+
+/** Whether Android's upload service stored a Cancel for this job. Only reads the receipt: nothing is bound or sent. Unreadable counts as no. */
+export async function cancelledInNotification(key: string): Promise<boolean> {
+  try {
+    const { Platform } = require('react-native') as typeof import('react-native');
+    if (Platform.OS !== 'android') return false;
+    const { requireOptionalNativeModule } = await import('expo-modules-core');
+    const native = requireOptionalNativeModule<import('./androidBackgroundUpload.ts').AndroidUploadModule>('PortavaBackgroundUpload');
+    return await native?.wasCancelledAsync(key) === true;
+  } catch { return false; }
 }
 
 /**
@@ -210,6 +211,7 @@ export async function putPartsInBackground(
   onSent?: (position: number, bytes: number) => void,
   /** census-media §37.8: the owning slot (slotOwnerKey), written into every staged file's name. */
   owner?: string,
+  renewed?: boolean,
 ): Promise<PartOutcome[]> {
   if (parts.length > 32 || parts.reduce((sum, p) => sum + (isDescriptor(p.part) ? p.part.end - p.part.start : 0), 0) > 100 * 1024 * 1024) {
     return parts.map(() => ({ error: 'Upload batch exceeds the staging limit' }));
@@ -244,7 +246,7 @@ export async function putPartsInBackground(
           {
             httpMethod: 'PUT',
             uploadType: fs.uploadBinary,
-            sessionType: fs.sessionBackground,
+            sessionType: fs.sessionBackground, renewed,
             headers: { 'Content-Type': contentType, 'x-upsert': 'true' },
           },
           (prog) => onSent?.(s.position, prog.totalBytesSent),

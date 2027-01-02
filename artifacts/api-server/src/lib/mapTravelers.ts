@@ -5,9 +5,9 @@ import { loadPersonalProtectedZones, personalPointSuppressed } from './mapPerson
  *
  * Privacy contract (mirrors discoverySearch + LocationPermissionService):
  *   - Only users whose location sharing is on: location_mode != 'off',
- *     not sharing_paused, effective discovery visibility != 'no_location'.
- *     Missing prefs row = product default (city_only mode → city precision).
- *   - profiles: account_status='active', is_private=false only.
+ *     not sharing_paused, effective discovery visibility != 'no_location'. Mode "Trusted circle" → excluded; "Live during activity" → by city, closer only while one runs.
+ *     Missing prefs row = product default (city_only mode → city precision). "Show me in Nearby Travelers" off → excluded.
+ *   - profiles: account_status='active', is_private=false only; nobody banned or suspended.
  *   - profile_privacy_settings.allow_profile_discovery=false → excluded.
  *   - user_privacy_settings.allow_location_sharing=false → excluded.
  *   - user_privacy_settings.age_restriction_enabled=true → excluded
@@ -24,10 +24,10 @@ import { loadPersonalProtectedZones, personalPointSuppressed } from './mapPerson
  *
  * Perf: candidate lists are cached 20 s per rounded viewport so many clients
  * polling the same city do one DB round per window. Viewer-specific filtering
- * (self + blocks) happens per request, AFTER the shared cache.
+ * (self + blocks, and who still wants to be shown) happens per request, AFTER the shared cache.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "./database.types";
+import type { Database } from "./database.types"; import { withPrivateCopy } from "./locationPrivateCopy.js"; import { readManyCompassChoices } from "./compassChoices.js"; import { askOwners } from "./contentOwnerAccounts.js"; import { activityOf } from "./locationActivity.js";
 import { normalizeLocationName } from "./canonicalLocations";
 // Spec §21/§35: the map does not rebuild identity — it REQUESTS the Passport's
 // map-presence projection. That projection is batch-only by construction (the
@@ -35,7 +35,7 @@ import { normalizeLocationName } from "./canonicalLocations";
 // bulk surface); see buildMapPresenceProjections' header. It takes the profile
 // rows already loaded above, so adopting it costs no extra read: it takes over
 // the `nameVisibilitySet` call this file used to make itself.
-import { buildMapPresenceProjections } from "../services/passport/PassportConsumerProjections.js";
+import { buildMapPresenceProjections } from "../services/passport/PassportConsumerProjections.js"; import { locationModeInUse } from "./locationPreferenceWords.js";
 
 /**
  * Compile-time schema guard: property access below type-checks against the
@@ -137,8 +137,8 @@ const MODE_DEFAULT_VIS: Record<string, string> = {
  * privacy setting they had chosen.
  *
  * `everyone` is the live default and is a genuine unrestricted grant. It is not
- * a precision word, so it takes the same rung every non-`city_only` value takes
- * (see coarsenPosition): the ~2.2 km area grid.
+ * a precision word, so the MODE decides how exactly: "City only" stays by city,
+ * every other mode takes the ~2.2 km area grid (see coarsenPosition).
  */
 const PUBLISHABLE_DISCOVERY_VIS: ReadonlySet<string> = new Set([
   // LocationPermissionService's vocabulary
@@ -158,13 +158,13 @@ const PUBLISHABLE_DISCOVERY_VIS: ReadonlySet<string> = new Set([
  * affirmative, unrestricted grant returns null. See PUBLISHABLE_DISCOVERY_VIS.
  */
 export function effectiveDiscoveryVisibility(
-  prefs: LocationPrefsRow | null | undefined,
+  prefs: LocationPrefsRow | null | undefined, seen: { /** a trip, event or meetup of theirs runs now (lib/locationActivity.ts) */ activityNow?: boolean; /** asked for their trusted circle, not for everybody */ byTrustedCircle?: boolean } = {},
 ): string | null {
-  const mode = prefs?.location_mode ?? "city_only";
-  if (prefs?.sharing_paused) return null;
-  if (mode === "off") return null;
+  const mode = locationModeInUse(prefs?.location_mode ?? "city_only");
+  if (prefs?.sharing_paused || mode === "off" || (mode === "trusted_circle_live" && !seen.byTrustedCircle)) return null; // "Trusted circle" is for the circle alone, whatever the row Discovery says
+  if (mode === "city_only" && prefs?.discovery_visibility === "everyone") return "city_only"; // 'everyone' says who may look, not how exactly
   const vis = prefs?.discovery_visibility ?? MODE_DEFAULT_VIS[mode] ?? "city_only";
-  return PUBLISHABLE_DISCOVERY_VIS.has(vis) ? vis : null;
+  return !PUBLISHABLE_DISCOVERY_VIS.has(vis) ? null : mode === "live_during_activity" && !seen.activityNow ? "city_only" : vis; // "Live during activity" outside of one: the city
 }
 
 /** FNV-1a hash → [0, 1). Deterministic per seed — stable marker positions. */
@@ -280,10 +280,8 @@ async function loadCandidates(
   const personalProtection = await loadPersonalProtectedZones(db, ids);
   if (personalProtection === null) return null;
 
-  const [prefsQ, profsQ, noDiscQ, upsQ] = await Promise.all([
-    db.from("location_preferences")
-      .select("user_id, location_mode, sharing_paused, discovery_visibility")
-      .in("user_id", ids),
+  const [shown, accounts, profsQ, noDiscQ, upsQ] = await Promise.all([
+    readWhoIsShown(db, ids), askOwners(db, null, ids, undefined, "map travelers"),
     db.from("profiles")
       .select("id, handle, name, display_name, avatar_url, show_profile_picture_publicly, verified, open_to_meet, is_private, account_status")
       .in("id", ids),
@@ -298,11 +296,8 @@ async function loadCandidates(
 
   // Fail-closed: if ANY privacy-relevant query fails, show nobody — and say so,
   // rather than presenting the refusal as an empty neighbourhood.
-  if (prefsQ.error || profsQ.error || noDiscQ.error || upsQ.error) return null;
+  if (!shown || accounts.unreadable || profsQ.error || noDiscQ.error || upsQ.error) return null;
 
-  const prefsById = new Map<string, LocationPrefsRow>(
-    (prefsQ.data ?? []).map((p: any) => [p.user_id as string, p as LocationPrefsRow]),
-  );
   const profById = new Map<string, any>(
     (profsQ.data ?? []).map((p: any) => [p.id as string, p]),
   );
@@ -322,10 +317,10 @@ async function loadCandidates(
     if (typeof loc.lat === "number" && typeof loc.lng === "number" && personalPointSuppressed(personalProtection.get(id), { lat: loc.lat, lng: loc.lng })) continue;
     const prof = profById.get(id);
     if (!prof) continue; // unknown profile → exclude (fail-closed)
-    if (prof.account_status !== "active") continue;
+    if (prof.account_status !== "active" || !accounts.isOpen(id)) continue; // a ban or a suspension is no account_status
     if (prof.is_private === true) continue;
     if (noDiscSet.has(id) || upsExcluded.has(id)) continue;
-    const vis = effectiveDiscoveryVisibility(prefsById.get(id));
+    const vis = shown.get(id);
     if (!vis) continue;
     const freshness = freshnessBucket(loc.last_known_at ?? null, now);
     if (!freshness) continue;
@@ -422,8 +417,9 @@ export async function listMapTravelers(
 
   const key = cacheKey(opts.lat, opts.lng, opts.radiusKm);
   const hit = candCache.get(key);
+  const usable = hit && Date.now() - hit.at < CAND_TTL_MS ? await stillShown(db, hit.rows) : false; if (usable === null) return null; // another process may have saved a change, so clearing this cache is not enough
   let rows: MapTravelerPayload[];
-  if (hit && Date.now() - hit.at < CAND_TTL_MS) {
+  if (hit && usable) {
     rows = hit.rows;
   } else {
     const loaded = await loadCandidates(db, opts.lat, opts.lng, opts.radiusKm);
@@ -443,4 +439,43 @@ export async function listMapTravelers(
   return rows
     .filter((r) => r.id !== opts.viewerId && !blocked.has(r.id))
     .slice(0, MAX_RESULTS);
+}
+
+/**
+ * Of these people, those who let others see them nearby, with the precision
+ * they allow. Null when that could not be read: then nobody may be shown.
+ */
+export async function readWhoIsShown(db: SupabaseClient, ids: string[]): Promise<Map<string, string> | null> {
+  const chosen = readManyCompassChoices(db, ids);
+  const { data, error } = await withPrivateCopy(db, ids, db.from("location_preferences")
+    .select("user_id, location_mode, sharing_paused, discovery_visibility")
+    .in("user_id", ids), chosen);
+  const choices = await chosen;
+  if (error || !choices) return null;
+  const prefs = new Map<string, LocationPrefsRow>((data ?? []).map((p: any) => [p.user_id as string, p as LocationPrefsRow]));
+  const shown = new Map<string, string>(), inActivity = await activityOf(db, prefs.values());
+  for (const id of ids) {
+    const vis = choices.get(id)?.visibility.show_in_nearby ? effectiveDiscoveryVisibility(prefs.get(id), { activityNow: inActivity.has(id) }) : null;
+    if (vis) shown.set(id, vis);
+  }
+  return shown;
+}
+
+/** Whether a cached list still says no more about anybody than they allow now. Null: unread. */
+async function stillShown(db: SupabaseClient, rows: MapTravelerPayload[]): Promise<boolean | null> {
+  if (rows.length === 0) return true;
+  const ids = rows.map((r) => r.id);
+  // The same people as in loadCandidates: whoever left it by any of these ways is off the kept list as well.
+  const [shown, accounts, closed, noDiscovery, noSharing] = await Promise.all([
+    readWhoIsShown(db, ids), askOwners(db, null, ids, undefined, "map travelers"),
+    db.from("profiles").select("id").in("id", ids).eq("is_private", true),
+    db.from("profile_privacy_settings").select("user_id").in("user_id", ids).eq("allow_profile_discovery", false),
+    db.from("user_privacy_settings").select("user_id, age_restriction_enabled, allow_location_sharing").in("user_id", ids),
+  ]);
+  if (!shown || accounts.unreadable || closed.error || noDiscovery.error || noSharing.error) return null;
+  const off = new Set<string>([
+    ...(closed.data ?? []).map((r: any) => r.id), ...(noDiscovery.data ?? []).map((r: any) => r.user_id),
+    ...(noSharing.data ?? []).filter((r: any) => r.age_restriction_enabled === true || r.allow_location_sharing === false).map((r: any) => r.user_id),
+  ]);
+  return rows.every((r) => accounts.isOpen(r.id) && !off.has(r.id) && shown.has(r.id) && (r.precision === "city" || shown.get(r.id) !== "city_only"));
 }

@@ -29,7 +29,7 @@
  *     user's underlying Postcard / saved place / trip / etc.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { acceptedTripRows } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; // CT-02
-
+import { asPostSays, postTexts } from "../lib/postcardRelease.js"; import { fetchBlockedSet } from "../lib/blocks.js";
 export type RememberGroup =
   | "derived_memory"
   | "profile"
@@ -211,7 +211,7 @@ export function mapDerivedRow(r: Record<string, unknown>): RememberItem | null {
     detail: undefined,
     isInferred,
     inferredNote: isInferred
-      ? `Portava inferred this from your activity${obs > 0 ? ` (${obs} observation${obs === 1 ? "" : "s"})` : ""}. It is a guess, not something you told us.`
+      ? `Rumazi inferred this from your activity${obs > 0 ? ` (${obs} observation${obs === 1 ? "" : "s"})` : ""}. It is a guess, not something you told us.`
       : undefined,
     visibility: String(r.visibility ?? "private"),
     source: {
@@ -232,7 +232,7 @@ export function mapDerivedRow(r: Record<string, unknown>): RememberItem | null {
         supported: true,
         endpoint: CORRECT_ENDPOINT,
         note: isInferred
-          ? "Tell Portava the right value; the inferred one stops showing and will not be re-derived."
+          ? "Tell Rumazi the right value; the inferred one stops showing and will not be re-derived."
           : "Record that this is wrong; it stops showing and will not be re-derived.",
       },
       forget: { supported: true, endpoint: FORGET_ENDPOINT, behavior: "suppress_no_regen" },
@@ -312,18 +312,18 @@ export async function buildPreferences(
   userId: string, failures?: RememberReadFailures,
 ): Promise<RememberItem[]> {
   let interests: string[] = [];
-  let styles: string[] = [];
+  let styles: string[] = [], chosen: CompassChoices = DEFAULT_CHOICES;
   try {
     const { data, error } = await client
       .from("compass_user_preferences")
-      .select("interests, travel_styles")
+      .select("interests, " + CHOICE_COLUMNS)
       .eq("user_id", userId)
       .maybeSingle(); if (error) throw error;
-    const c = (data ?? {}) as Record<string, unknown>;
+    const c = (data ?? {}) as unknown as Record<string, unknown>;
     interests = arr(c.interests);
-    styles = arr(c.travel_styles);
+    chosen = parseCompassChoices(c);
   } catch (err) { failures?.set("preferences", readErr(err)); /* fall through to profile fallback */ }
-  if (interests.length === 0 && styles.length === 0) {
+  {
     try {
       const { data, error } = await client
         .from("profiles")
@@ -331,9 +331,9 @@ export async function buildPreferences(
         .eq("id", userId)
         .maybeSingle(); if (error) throw error;
       const c = (data ?? {}) as Record<string, unknown>;
-      interests = arr(c.interests);
-      styles = arr(c.travel_styles);
-    } catch (err) { failures?.set("preferences", readErr(err)); }
+      if (interests.length === 0 && chosen.travelStyles.length === 0) interests = arr(c.interests);
+      styles = arr(c.travel_styles); // the profile's and the chosen ones together, as the ranking and the page have them
+    } catch (err) { failures?.set("preferences", readErr(err)); } styles = arr(travelStylesInUse(styles, chosen));
   }
   const items: RememberItem[] = [];
   for (const v of interests) {
@@ -417,16 +417,16 @@ export async function buildSavedContent(
   await safe(async () => {
     const { data, error } = await client
       .from("passport_postcards")
-      .select("id, caption, note, status, visibility, deleted_at, created_at")
+      .select("id, post_id, note, status, visibility, deleted_at, created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(SOURCE_LIMIT); if (error) throw error;
-    for (const r of asRows(data)) {
+      .limit(SOURCE_LIMIT); if (error) throw error; const words = await postTexts(client, asRows(data).map((r) => r.post_id)); if (words.unread) throw new Error("the posts of the postcards could not be read"); // the words are the post's, not the copy's (lib/postcardRelease)
+    for (const r of asPostSays(asRows(data), words.says)) {
       if (String(r.status ?? "") !== "active") continue; // hidden/reported/deleted excluded
       if (r.deleted_at != null) continue;                 // tombstoned excluded
       items.push(originItem({
         group: "saved_content", label: "Postcard",
-        title: String(r.caption ?? r.note ?? "Postcard"),
+        title: String(r.caption || r.note || "Postcard"),
         subjectType: "passport:postcard", subjectId: String(r.id),
         originTable: "passport_postcards", originId: String(r.id),
         visibility: String(r.visibility ?? "private"),
@@ -566,12 +566,12 @@ export async function buildSharedMoments(
       // always undefined and the shared-moment group of "What Portava
       // Remembers" has never rendered a single row, even for a user with
       // accepted memberships.
-      .select("id, title, status, join_policy, archived_at, created_at")
+      .select("id, owner_id, title, status, join_policy, archived_at, created_at")
       .in("id", Array.from(consented))
       .limit(SOURCE_LIMIT);
-    if (momentsErr) throw momentsErr;
+    if (momentsErr) throw momentsErr; const blocked = await fetchBlockedSet(client, userId); if (blocked === null) throw new Error("the block list was not read");
     for (const r of asRows(moments)) {
-      if (!consented.has(String(r.id))) continue;        // consent gate (defence in depth)
+      if (!consented.has(String(r.id)) || blocked.has(String(r.owner_id))) continue; // consent gate (defence in depth); its page is closed across a block
       if (String(r.status ?? "") !== "active") continue; // archived excluded
       if (r.archived_at != null) continue;
       items.push(originItem({
@@ -694,9 +694,9 @@ function isoOrUndefined(v: unknown): string | undefined {
 }
 
 const GROUP_DESCRIPTIONS: Record<RememberGroup, string> = {
-  derived_memory: "Memory Portava derived from what you've done — places you visited, saved, and people you know. Inferred items are clearly marked.",
-  profile: "Facts you gave Portava about yourself.",
-  preferences: "Interests and travel styles you told Portava.",
+  derived_memory: "Memory Rumazi derived from what you've done — places you visited, saved, and people you know. Inferred items are clearly marked.",
+  profile: "Facts you gave Rumazi about yourself.",
+  preferences: "Interests and travel styles you told Rumazi.",
   saved_content: "Things you saved or created — places, Memories, Postcards, stamps, and trips.",
   saved_compass_memory: "Memories you explicitly asked Compass to remember.",
   shared_moment: "Shared Moments you joined. Shown here only because you accepted them.",
@@ -709,7 +709,7 @@ const GROUP_ORDER: RememberGroup[] = [
 ];
 
 const GROUP_LABELS: Record<RememberGroup, string> = {
-  derived_memory: "What Portava figured out",
+  derived_memory: "What Rumazi figured out",
   profile: "About you",
   preferences: "Your interests",
   saved_content: "Saved & created",
@@ -789,7 +789,7 @@ export async function buildRememberSurface(
       "This view is private to you and is never shown on your public Passport.",
       "Raw location trails, trust/safety signals, and sensitive inferences are never shown here.",
       "Forget removes an item from this view; for things you created it never deletes the original.",
-      ...(unavailable.size > 0 ? ["Some of what Portava remembers could not be loaded right now. Those sections are marked unavailable — they are not empty."] : []),
+      ...(unavailable.size > 0 ? ["Some of what Rumazi remembers could not be loaded right now. Those sections are marked unavailable — they are not empty."] : []),
     ],
     unavailable: GROUP_ORDER.filter((g) => unavailable.has(g)),
   };
@@ -812,3 +812,6 @@ export function readErr(err: unknown): string {
   const message = e && typeof e.message === "string" ? e.message : String(err);
   return code ? `${code}: ${message}` : message;
 }
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { CHOICE_COLUMNS, DEFAULT_CHOICES, parseCompassChoices, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";

@@ -21,9 +21,12 @@
  * are sharing and how long for; every resolve is re-checked server-side.
  */
 import React from 'react';
-import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { QrCode as QrIcon, Clock, Ban } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { SettingsButton } from '../../components/settings/SettingsUI.tsx';
+import { PassportSecurityPattern } from '../../components/passport/PassportSecurityPattern.tsx';
+import { errorCopy } from '../../lib/errorCopy.ts';
 import { PassportQrCode } from './PassportQrCode.tsx';
 import {
   createEventPassportShare,
@@ -46,7 +49,7 @@ export function EventPassportShareCard({
   initialShare,
   initialAvailable,
 }: EventPassportShareCardProps) {
-  const [available, setAvailable] = React.useState<boolean | null>(
+  'use no memo'; const [available, setAvailable] = React.useState<boolean | null>(
     initialAvailable === undefined ? null : initialAvailable,
   );
   const [share, setShare] = React.useState<EventPassportShare | null>(initialShare ?? null);
@@ -87,6 +90,7 @@ export function EventPassportShareCard({
       setError('Could not share right now. Try again.');
       return;
     }
+    if (!res.ok && res.stopped) { setShare(null); setError(errorCopy(res.message, 'Sharing was stopped meanwhile. You can share again.')); return; }
     if (!res.ok || !res.data) {
       // A refusal (not attending, event over) hides the affordance rather than
       // inviting a retry that would be refused identically.
@@ -115,19 +119,13 @@ export function EventPassportShareCard({
   if (readFailed) {
     return (
       <View style={s.card} testID="event-passport-share-card">
-        <View style={s.headerRow}>
-          <QrIcon size={icon.s18} color={color.ink} />
-          <Text style={s.title}>Event Passport</Text>
-        </View>
+        <PassportSecurityPattern color="#3C3C43" size={340} />
+        <Text accessibilityRole="header" style={s.title}>Event Passport</Text>
         <Text style={s.error}>Couldn't check your event Passport.</Text>
-        <Pressable
-          style={s.secondaryBtn}
+        <SettingsButton
+          tone="paper" label="Try again" accessibilityLabel="Try checking my event Passport again"
           onPress={() => { setReadFailed(false); setAvailable(null); setReadAttempt((n) => n + 1); }}
-          accessibilityRole="button"
-          accessibilityLabel="Try checking my event Passport again"
-        >
-          <Text style={s.secondaryText}>Try again</Text>
-        </Pressable>
+        />
       </View>
     );
   }
@@ -138,32 +136,25 @@ export function EventPassportShareCard({
 
   return (
     <View style={s.card} testID="event-passport-share-card">
-      <View style={s.headerRow}>
-        <QrIcon size={icon.s18} color={color.ink} />
-        <Text style={s.title}>Event Passport</Text>
-      </View>
+      <PassportSecurityPattern color="#3C3C43" size={340} />
+      <Text accessibilityRole="header" style={s.title}>Event Passport</Text>
 
       {live && share ? (
         <>
-          <PassportQrCode value={eventPassportDeepLink(share.token)} size={180} />
+          {/* White on every side of the code, or a camera finds no edge on the ink. */}
+          <View style={s.code}><PassportQrCode value={eventPassportDeepLink(share.token)} size={208} /></View>
           <View style={s.metaRow}>
-            <Clock size={12} color={color.mute} />
+            <Clock size={18} color={brand.accent} strokeWidth={2.3} />
             <Text style={s.meta}>{remaining}</Text>
           </View>
           <Text style={s.body}>
             Anyone at this event can scan this to see your name, photo and what you are up for.
             It stops working when the event ends.
           </Text>
-          <Pressable
-            style={s.secondaryBtn}
-            onPress={onRevoke}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Stop sharing my event Passport"
-          >
-            {busy ? <ActivityIndicator color={color.ink} /> : <Ban size={icon.s16} color={color.ink} />}
-            <Text style={s.secondaryText}>Stop sharing</Text>
-          </Pressable>
+          <SettingsButton
+            tone="paper" icon={Ban} label="Stop sharing" accessibilityLabel="Stop sharing my event Passport"
+            onPress={onRevoke} disabled={busy} busy={busy}
+          />
         </>
       ) : (
         <>
@@ -171,16 +162,10 @@ export function EventPassportShareCard({
             Share a temporary Passport with people at this event. It expires when the event
             ends, and you can stop sharing at any time.
           </Text>
-          <Pressable
-            style={s.primaryBtn}
-            onPress={onShare}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Share my Passport at this event"
-          >
-            {busy ? <ActivityIndicator color={color.onInk} /> : <QrIcon size={icon.s16} color={color.onInk} />}
-            <Text style={s.primaryText}>Share my Passport here</Text>
-          </Pressable>
+          <SettingsButton
+            tone="main" icon={QrIcon} label="Share my Passport here" accessibilityLabel="Share my Passport at this event"
+            onPress={onShare} disabled={busy} busy={busy}
+          />
         </>
       )}
 
@@ -190,38 +175,11 @@ export function EventPassportShareCard({
 }
 
 const s = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    padding: space.lg,
-    gap: space.md,
-    alignItems: 'center',
-  },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start' },
-  title: { ...t.heading, color: color.ink },
-  body: { ...t.small, color: color.mute, textAlign: 'center' },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  meta: { ...t.small, color: color.mute },
-  primaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    backgroundColor: color.ink,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderRadius: radius.pill,
-  },
-  primaryText: { ...t.bodyStrong, color: color.onInk },
-  secondaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  secondaryText: { ...t.body, color: color.ink },
-  error: { ...t.small, color: color.signal, textAlign: 'center' },
+  card: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink, padding: 22, gap: 14 },
+  title: { ...voice.section, color: brand.paper },
+  body: { fontSize: 16, lineHeight: 23, fontWeight: '500', letterSpacing: -0.25, color: '#E4E4E8' },
+  code: { alignSelf: 'center', borderRadius: corner.tile, overflow: 'hidden', backgroundColor: brand.paper, padding: 6 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  meta: { ...voice.card, color: brand.paper, flexShrink: 1 },
+  error: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: brand.accent },
 });

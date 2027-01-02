@@ -1052,7 +1052,7 @@ export interface ThreadCoordination {
    * arrival counts below were NOT re-authorized against current membership.
    * See `latestQuickStates`. A surface must not present them as verified.
    */
-  rosterKnown: boolean;
+  rosterKnown: boolean; /** FALSE when the thread's plans, or who may open them, could not be read: `plan: null` is then not "no plan". */ planKnown: boolean;
   decisions: ConversationDecision[];
   commitments: ConversationCommitment[];
   rendezvous: Array<{ messageId: string; setBy: string; at: string; payload: any }>;

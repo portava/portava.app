@@ -39,7 +39,7 @@ import {
   getCachedDiscoveryPlaces,
   isDiscoveryCacheFresh,
   getCommunityPlaces,
-  getDiscoveryCategoryCountsBatch,
+  getDiscoveryCategoryCounts, getDiscoveryCategoryCountsBatch, forgetWithdrawnPlaces,
   _resetDiscoveryClientCache,
   _discoveryClientCacheSizeForTests,
 } from '../discovery.ts';
@@ -48,7 +48,7 @@ import {
   setDiscoveryViewerFromSession,
   currentDiscoveryScope,
   VIEWER_CHANGED_ERROR,
-  _resetDiscoveryViewerScopeForTests,
+  _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches,
 } from '../discoveryViewerScope.ts';
 import { blockUser, unblockUser } from '../blocks.ts';
 import { muteUser, unmuteUser } from '../mutes.ts';
@@ -138,6 +138,15 @@ describe('the viewer\'s token reaches GET /discovery, /community and /counts', (
     await getDiscoveryCategoryCountsBatch('Cebu');
     expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/api/discovery/community', '/api/discovery/counts']);
     for (const c of calls) expect(authOf(c)).toBe(`Bearer ${session!.access_token}`);
+  });
+
+  it('a round of counting that another account ended does not call a category short', async () => {
+    signInAs('user-x'); setDiscoveryViewerFromSession('user-x');
+    respond = () => { signInAs('user-y'); setDiscoveryViewerFromSession('user-y'); return json(page('node/1')); };
+    const short = jest.fn();
+    expect(await getDiscoveryCategoryCounts('Cebu', FILTERS, null, null, null, null, null, null, undefined, undefined, short)).toEqual({});
+    expect(calls.length).toBeGreaterThan(0);
+    expect(short).not.toHaveBeenCalled();
   });
 
   it('signed out: all three are sent with NO Authorization header — anonymous, as the routes allow', async () => {
@@ -285,6 +294,7 @@ describe('a block, unblock, mute or unmute clears every cached page', () => {
     ['unmuteUser', () => unmuteUser('author-z')],
   ])('%s succeeds ⇒ the place is not re-shown from the cache', async (_name, act) => {
     await cacheWithBlockedAuthorsPlace();
+    if (_name === 'blockUser') respond = () => json({ blocked: true, userId: 'author-z', cleanup: { complete: true } });
     const res = await act();
     expect(res.ok).toBe(true);
     expect(getCachedDiscoveryPlaces('Miami', 'for_you', 25, 1)).toBeNull();
@@ -305,8 +315,8 @@ describe('a block, unblock, mute or unmute clears every cached page', () => {
     const inFlight = getDiscoveryPlaces('Miami', 'for_you', FILTERS);
     for (let i = 0; i < 10 && calls.length === 0; i++) await Promise.resolve();
 
-    respond = () => json({ ok: true });
-    await blockUser('author-z');
+    respond = () => json({ blocked: true, userId: 'author-z', cleanup: { complete: true } });
+    expect((await blockUser('author-z')).ok).toBe(true);
     release(json(page('db/by-author-z')));
     const res = await inFlight;
 
@@ -321,8 +331,8 @@ describe('a block, unblock, mute or unmute clears every cached page', () => {
     const stale = getDiscoveryPlaces('Miami', 'for_you', FILTERS);
     for (let i = 0; i < 10 && calls.length === 0; i++) await Promise.resolve();
 
-    respond = () => json({ ok: true });
-    await blockUser('author-z');
+    respond = () => json({ blocked: true, userId: 'author-z', cleanup: { complete: true } });
+    expect((await blockUser('author-z')).ok).toBe(true);
     respond = () => json(page('node/fresh'));
     await getDiscoveryPlaces('Miami', 'for_you', FILTERS);
     expect(getCachedDiscoveryPlaces('Miami', 'for_you', 25, 1)?.places.map((p) => p.id)).toEqual(['node/fresh']);
@@ -385,5 +395,92 @@ describe('why-now expiry survives the device cache', () => {
     expect(later.stale).toBe(true);
     // And a repaint inside the window is still current.
     expect(whyNowPresentation(candidate, receivedAt).stale).toBe(false);
+  });
+});
+
+describe('an answer that nobody on the way may keep', () => {
+  // Every signed-in answer of the API carries this header, so it says nothing about one page.
+  const kept = (body: unknown) => new Response(JSON.stringify(body), { status: 200,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
+  const forYou = () => getCachedDiscoveryPlaces('Miami', 'for_you', 25, 1);
+
+  it('still paints For You at once for the person it was sent to, and for nobody else', async () => {
+    signInAs('user-x');
+    respond = () => kept(page('node/1'));
+    expect((await getDiscoveryPlaces('Miami', 'for_you', FILTERS)).ok).toBe(true);
+    expect(forYou()?.places[0]?.id).toBe('node/1');
+    setDiscoveryViewerFromSession('user-y');
+    expect(forYou()).toBeNull();
+    setDiscoveryViewerFromSession('user-x');
+    expect(forYou()).toBeNull();
+  });
+
+  const walked = (n: number, walk: string) => getDiscoveryPlaces('Miami', 'places', FILTERS, n, null, null, null, null, null, null, null, null, false, walk);
+  const places = (anyAge = false) => getCachedDiscoveryPlaces('Miami', 'places', 25, 1, undefined, undefined, anyAge);
+
+  it('keeps the first page of a walk in the same way, so that opening a category takes nothing from For You', async () => {
+    signInAs('user-x');
+    respond = () => kept(page('node/1'));
+    await getDiscoveryPlaces('Miami', 'places', FILTERS); // counted for the tabs
+    respond = () => kept({ ...page('node/2'), pageWalk: 'issued' });
+    expect((await walked(1, 'start')).ok).toBe(true);
+    expect(places()?.places[0]?.id).toBe('node/2'); // the newer answer, without the token of its walk
+    expect(places()?.pageWalk).toBeUndefined();
+    respond = () => kept({ ...page('node/3'), pageWalk: null });
+    expect((await walked(2, 'issued')).ok).toBe(true);
+    expect(places()?.places[0]?.id).toBe('node/2');
+    setDiscoveryViewerFromSession('user-y');
+    expect(places(true)).toBeNull();
+  });
+
+  it('hands out an old page only when any age is asked for, and never one of another scope or a withdrawn place', async () => {
+    signInAs('user-x');
+    respond = () => kept({ ...page('db/1'), places: [...page('db/1').places, ...page('db/2').places], total: 2 });
+    await getDiscoveryPlaces('Miami', 'places', FILTERS);
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 5 * 60_000);
+    try {
+      expect(places()).toBeNull();
+      expect(places(true)?.places.map((place) => place.id)).toEqual(['db/1', 'db/2']); // also after the ordinary read
+      forgetWithdrawnPlaces(new Set(['1']));
+      expect(places(true)?.places.map((place) => place.id)).toEqual(['db/2']);
+      invalidateDiscoveryCaches(); // a block, a mute, "Not interested"
+      expect(places(true)).toBeNull();
+    } finally { clock.mockRestore(); }
+  });
+});
+
+describe('scoped Discovery page continuation', () => {
+  const read = (n: number, walk: string) => getDiscoveryPlaces('Miami', 'places', FILTERS,
+    n, null, null, null, null, null, null, null, null, false, walk);
+
+  it('carries the issued token only on this walk and never stores it in descriptive cache', async () => {
+    signInAs('user-x');
+    respond = () => json({ ...page('node/1'), total: 2, pageWalk: 'issued' });
+    expect(await read(1, 'start')).toMatchObject({ ok: true, data: { pageWalk: 'issued' } });
+    const cached = getCachedDiscoveryPlaces('Miami', 'places', 25, 1);
+    expect(cached?.places[0]?.id).toBe('node/1');
+    expect(cached?.pageWalk).toBeUndefined();
+    respond = () => json({ ...page('node/2'), total: 2, pageWalk: null });
+    expect((await read(2, 'issued')).ok).toBe(true);
+    expect(calls.map(c => new URL(c.url).searchParams.get('walk'))).toEqual(['start', 'issued']);
+    expect(getCachedDiscoveryPlaces('Miami', 'places', 25, 2)).toBeNull();
+    respond = () => json({ error: 'discovery_walk_changed' }, 409);
+    expect(await read(2, 'issued')).toMatchObject({ ok: false, restart: true });
+    expect(getCachedDiscoveryPlaces('Miami', 'places', 25, 1)).toBeNull();
+  });
+
+  it('does not append a legacy or expired-permission response to a bound page', async () => {
+    signInAs('user-x');
+    expect(await read(2, 'issued')).toMatchObject({ ok: false, restart: true });
+    respond = () => { invalidateDiscoveryCaches(); return json({ ...page('node/2'), pageWalk: null }); };
+    expect((await read(2, 'issued')).ok).toBe(false);
+  });
+
+  it('rejects the previous session before sending any continuation or reopening its scope', async () => {
+    signInAs('user-x');
+    setDiscoveryViewerFromSession('user-y');
+    expect((await read(2, 'issued')).ok).toBe(false);
+    expect(calls).toHaveLength(0);
   });
 });

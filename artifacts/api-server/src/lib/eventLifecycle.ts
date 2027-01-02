@@ -75,7 +75,7 @@
 import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
 import { isFlagEnabled } from "./featureFlags.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const EVENT_START_TRANSITION_FLAG = "event_start_transition_enabled";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -343,7 +343,7 @@ export async function runEventStartPass(
       const { data: changed, error: updErr } = await db
         .from("events")
         .update({ state: EVENT_STARTED_STATE, updated_at: nowIso })
-        .eq("id", row.id)
+        .eq("id", row.id).lte("starts_at", nowIso) // nor is one that was moved to a later time meanwhile
         .in("state", EVENT_STARTABLE_STATES)
         .select("id");
       if (updErr) {
@@ -386,9 +386,9 @@ export function startEventLifecycleScheduler(): void {
     "EventLifecycleScheduler scheduled (no-op until the flag is enabled)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runEventStartPass()
+    apiShutdown.job(() => runEventStartPass()
       .catch((err) => logger.warn({ err }, "event start pass failed"))
-      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } });
+      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

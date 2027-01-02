@@ -8,7 +8,7 @@
  * Gated by the `compass_location_context_enabled` feature flag.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getVerifiedPlaces } from "./GeoZoneService";
+import { getVerifiedPlaces } from "./GeoZoneService"; import { blockedAmong } from "../memory/memoryReadPolicy.js";
 
 export interface CompassSafeContext {
   currentCity: string | null;
@@ -102,15 +102,15 @@ export async function buildCompassContext(
         .maybeSingle();
 
       if ((compassFlag as any)?.enabled && city) {
-        const { data: gemRows } = await db
+        const { data: gemRows, error: gemErr } = await db
           .from("hidden_gems")
-          .select("name, category, city, neighborhood, verification_level, price_range, vibe_tags")
+          .select("name, category, city, neighborhood, verification_level, price_range, vibe_tags, submitted_by")
           .eq("status", "active")
-          .eq("sensitivity_level", "public")          // strict: public only
+          .eq("sensitivity_level", "public").eq("visibility", "public")          // strict: public only, and not "Only me" / "My circle"
           .ilike("city", city)
           .in("verification_level", ["community", "guide", "gps_verified", "admin"])
           .limit(5);
-        hiddenGems = (gemRows ?? []).map((g: any) => ({
+        const blocks = await blockedAmong(db, userId, (gemRows ?? []).map((g: any) => g.submitted_by)); /* unreadable: none is named */ hiddenGems = (gemErr || !blocks.ok ? [] : gemRows ?? []).filter((g: any) => blocks.ok && !blocks.blocked.has(g.submitted_by)).map((g: any) => ({
           name:              g.name,
           category:          g.category,
           city:              g.city,

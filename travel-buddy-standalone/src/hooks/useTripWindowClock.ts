@@ -4,7 +4,7 @@ import { tripExpiryTime, type TripWindow } from '../lib/tripCalendar.ts';
 
 /** Refresh at an actual expiry and on return from the background. */
 export function useTripWindowClock(trips: readonly TripWindow[]): number {
-  const [tick, setTick] = useState(Date.now);
+  'use no memo'; const [tick, setTick] = useState(Date.now);
   useEffect(() => {
     const now = Date.now();
     const next = trips.reduce((earliest, trip) => {

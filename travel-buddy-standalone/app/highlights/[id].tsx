@@ -1,13 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx'; import { clearPostAuthRedirect, getPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HighlightViewer } from '../../src/components/HighlightViewer';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
+import { useUnderShareSheet } from '../../src/hooks/useUnderShareSheet';
 import { fetchHighlightDetail } from '../../src/services/highlightDetail';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import type { Highlight, HighlightErrorKind } from '../../src/services/highlights';
-import { color, space, type as t } from '../../src/theme/tokens';
+import { layout } from '../../src/theme/tokens';
+import { brand, displayText } from '../../src/theme/brand.ts';
+import { useWordGrowth } from '../../src/theme/textRoom.ts';
+import { FloatingBar, FLOATING_BAR, floatingTop } from '../../src/components/photoPage.tsx';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
+import { choice, sheet } from '../../src/components/ui/formKit.tsx';
 
 type State = { loading: true } | { loading: false; highlight: Highlight } | { loading: false; error: HighlightErrorKind };
 
@@ -19,7 +25,7 @@ export default function HighlightDetailScreen() {
 }
 
 function HighlightDetail({ id }: { id: string }) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), growth = useWordGrowth();
   const [owner] = useState(captureMessagingOwnerRequest);
   const [state, setState] = useState<State>({ loading: true });
   const pending = useRef<AbortController | null>(null);
@@ -32,6 +38,7 @@ function HighlightDetail({ id }: { id: string }) {
     if (!owner?.isCurrent()) { setState({ loading: false, error: 'unauthenticated' }); return; }
     void fetchHighlightDetail(id, { owner, signal: request.signal }).then(result => {
       if (request.signal.aborted || pending.current !== request || !owner.isCurrent() || !focused.current) return;
+      if (result.ok && getPostAuthRedirect() === `/highlights/${encodeURIComponent(id)}`) clearPostAuthRedirect(); // signed in and back on the highlight
       setState(result.ok && result.data ? { loading: false, highlight: result.data }
         : { loading: false, error: result.errorKind ?? 'degraded_unavailable' });
     });
@@ -48,7 +55,8 @@ function HighlightDetail({ id }: { id: string }) {
     });
     return () => { pending.current?.abort(); subscription.remove(); };
   }, [load]);
-  const highlight = !state.loading && 'highlight' in state ? state.highlight : null;
+  const highlight = useUnderShareSheet(!state.loading && 'highlight' in state ? state.highlight : null);
+  const shown = useMemo(() => (highlight ? [highlight] : []), [highlight]);
   useEffect(() => {
     if (!highlight?.expiresAt) return;
     const expiresIn = Date.parse(highlight.expiresAt) - Date.now();
@@ -58,28 +66,30 @@ function HighlightDetail({ id }: { id: string }) {
     }, Math.min(Math.max(0, expiresIn), 2_147_483_647));
     return () => clearTimeout(timer);
   }, [highlight, load]);
-  const close = useCallback(() => { pending.current?.abort(); router.back(); }, []);
+  const close = useCallback(() => { pending.current?.abort(); returnToPreviousScreen('/'); }, []);
   const error = !state.loading && 'error' in state ? state.error : null;
   const missing = error === 'not_found';
   const signIn = error === 'unauthenticated' || error === 'forbidden';
-  return <View style={[s.screen, { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.md }]}>
-    <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Go back" style={s.back}><Text style={s.link}>Back</Text></Pressable>
-    {state.loading ? <ActivityIndicator accessibilityLabel="Loading highlight" testID="highlight-detail-loading" color={color.signal} />
-      : highlight ? <HighlightViewer visible highlights={[highlight]} currentUserId={owner?.ownerId} onClose={close} onDeleted={close} />
+  // The viewer opens black over the whole window, so the page behind it is as dark: nothing white flashes before it.
+  return <View style={[s.screen, { paddingTop: floatingTop(insets.top) + FLOATING_BAR, paddingBottom: insets.bottom + 24 }]}>
+    <FrontStatusBar style="light" />
+    <FloatingBar onLeave={close} label="Go back" />
+    {highlight ? <HighlightViewer visible highlights={shown} currentUserId={owner?.ownerId} onClose={close} onDeleted={close} />
+      : state.loading ? <View style={s.waiting}><ActivityIndicator accessible accessibilityLabel="Loading highlight" testID="highlight-detail-loading" size="large" color={brand.paper} /></View>
       : <View style={s.notice} testID={missing ? 'highlight-detail-unavailable' : 'highlight-detail-error'}>
-        <Text style={s.title}>{missing ? 'Highlight unavailable' : signIn ? 'Sign in to view this highlight' : 'Couldn’t load this highlight'}</Text>
+        <Text accessibilityRole="header" style={s.title} maxFontSizeMultiplier={growth('unavailable', 40, 48)}>{missing ? 'Highlight unavailable' : signIn ? 'Sign in to view this highlight' : 'Couldn’t load this highlight'}</Text>
         <Text style={s.body}>{missing ? 'It may have expired, been archived, or no longer be shared with you.'
           : signIn ? 'Your account needs to be signed in and able to view this highlight.' : 'Please try again. Your saved item has not been removed.'}</Text>
-        {!missing && !signIn && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel="Try again" style={s.retry}><Text style={s.link}>Try again</Text></Pressable>}
+        {!missing && !signIn && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel="Try again" style={({ pressed }) => [sheet.main, s.retry, pressed && choice.pressed]}><Text style={sheet.mainText}>Try again</Text></Pressable>}
+        {error === 'unauthenticated' && <Pressable onPress={() => { setPostAuthRedirect(`/highlights/${encodeURIComponent(id)}`); router.replace('/(auth)/sign-in'); }} accessibilityRole="button" accessibilityLabel="Sign in" style={({ pressed }) => [sheet.main, s.retry, pressed && choice.pressed]}><Text style={sheet.mainText}>Sign in</Text></Pressable>}
       </View>}
   </View>;
 }
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.paper, paddingHorizontal: space.lg },
-  back: { alignSelf: 'flex-start', paddingVertical: space.md, marginBottom: space.lg },
-  notice: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md },
-  title: { ...t.heading, fontSize: 23, color: color.ink, textAlign: 'center' },
-  body: { ...t.body, fontSize: 16, color: color.mute, textAlign: 'center' },
-  link: { ...t.bodyStrong, fontSize: 16, color: color.signal },
-  retry: { padding: space.md },
+  screen: { flex: 1, backgroundColor: brand.dark },
+  waiting: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  notice: { flex: 1, width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', alignItems: 'flex-start', justifyContent: 'flex-end', gap: 12, paddingHorizontal: 24 },
+  title: { ...displayText(40), color: brand.paper },
+  body: { fontSize: 17, lineHeight: 24, letterSpacing: -0.25, color: brand.onInk },
+  retry: { marginTop: 10 },
 });

@@ -36,7 +36,22 @@ export function paymentLedgerPurgeSql(input: {
     `CREATE TEMP TABLE payb_tx AS SELECT id FROM public.payment_transactions WHERE scope = '${input.scope}' OR left(scope, ${input.scope.length + 1}) = '${input.scope}-' ` +
     "  UNION SELECT transaction_id FROM public.payment_ledger_entries WHERE account_id IN (SELECT id FROM payb_accounts); " +
     "DELETE FROM public.payment_account_balances WHERE account_id IN (SELECT id FROM payb_accounts); " +
-    "DELETE FROM public.payment_ledger_entries WHERE transaction_id IN (SELECT id FROM payb_tx) OR account_id IN (SELECT id FROM payb_accounts); " +
+    // A shared account can lose its last entry. Migration 3822 represents that
+    // case by an absent balance row. Zero money alone does not mean empty.
+    `WITH gone AS (
+        DELETE FROM public.payment_ledger_entries
+         WHERE transaction_id IN (SELECT id FROM payb_tx) OR account_id IN (SELECT id FROM payb_accounts)
+        RETURNING account_id, amount_minor
+      ), removed AS (
+        SELECT account_id, sum(amount_minor) AS minor, count(*) AS n FROM gone GROUP BY account_id
+      ), emptied AS (
+        DELETE FROM public.payment_account_balances b USING removed r
+         WHERE b.account_id = r.account_id AND (b.entry_count, b.balance_minor) = (r.n, r.minor)
+      )
+      UPDATE public.payment_account_balances b
+         SET balance_minor = b.balance_minor - r.minor, entry_count = b.entry_count - r.n
+        FROM removed r
+       WHERE b.account_id = r.account_id AND (b.entry_count, b.balance_minor) <> (r.n, r.minor); ` +
     "DELETE FROM public.payment_transactions WHERE id IN (SELECT id FROM payb_tx); " +
     "DELETE FROM public.payment_accounts WHERE id IN (SELECT id FROM payb_accounts); " +
     "DELETE FROM public.payment_parties WHERE id IN (SELECT id FROM payb_parties); " +

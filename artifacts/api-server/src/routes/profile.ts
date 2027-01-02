@@ -2,7 +2,7 @@ import { recoverDeletedAccount, recoveryRefusalMessage } from '../services/accou
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http";
-import { nameVisibilitySet } from "../lib/publicIdentity.js";
+import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { isExcluded, readBlockExclusions, sendExclusionsUnavailable } from "../lib/exclusionSet.js";
 import { getServiceClient } from "../lib/supabase";
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
@@ -13,10 +13,10 @@ import { detectAndStoreLanguage, invalidateContentTranslations } from "../servic
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags";
 import { invalidateCompassHomeCache } from "./compassHome";
 import { sniffMedia, processImage, type ProcessedImage, type SniffResult } from "../lib/mediaProcessing";
-import { appMediaRef } from "../lib/postSchemas"; import { avatarRefAcceptedFor, AVATAR_REF_REFUSAL } from "../lib/avatarStorageRef.js"; // PRIV-FIX-3: on this line so no cited line moves
+import { appMediaRef } from "../lib/postSchemas"; import { avatarRefAcceptedFor, AVATAR_REF_REFUSAL } from "../lib/avatarStorageRef.js"; import { isOwnStoredFile, namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; // PRIV-FIX-3: on this line so no cited line moves
 import { computeTrustScore } from "../lib/trustScore.js";
 import { measureStampsEarned } from "../services/stamps/ContentStampService.js";
-import { countUserTrips } from "../domain/trips/services/tripCounts.js";
+import { countUserTrips } from "../domain/trips/services/tripCounts.js"; import { endLiveShares } from "../domain/trips/services/TripCrewSharingStanding.js";
 import { validateUsername, suggestUsernameAlternatives } from "../lib/usernameRules.js";
 
 /**
@@ -193,12 +193,12 @@ router.post("/profile/ensure", async (req, res) => {
   // NOTE: The table was originally called user_location_privacy and was renamed
   // to location_preferences in migration 0032_location_preferences.sql.
   // Uses ignoreDuplicates so existing preferences are never overwritten.
-  const { error: locError } = await sc
-    .from('location_preferences')
-    .upsert(
-      { user_id: user.id },
-      { onConflict: 'user_id', ignoreDuplicates: true },
-    );
+  // The settings are written out (lib/locationPreferenceWords.ts). Left to the
+  // column defaults, a new person would share their approximate place with the
+  // trusted circle at once, while the settings page shows that as off until it
+  // is chosen; and the page would get a location mode that it has no word for.
+  // An existing row stays as it is.
+  const { error: locError } = await ensureLocationPreferences(sc, user.id);
   if (locError) {
     // Non-fatal: log but don't block the response. The row will be created
     // on first access to location features.
@@ -261,7 +261,7 @@ router.get("/me/profile/analytics", async (req, res) => {
     .from("post_impressions")
     .select("id", { count: "exact", head: true })
     .eq("user_id", user.id)
-    .gte("viewed_at", d7)
+    .gte("created_at", d7)
     .then(
       (r: any) => countOrZero(r, "post_impressions_7d", req.log),
       () => 0,
@@ -332,7 +332,7 @@ router.get("/me/profile/viewers", async (req, res) => {
   }
 
   const viewerIds = unique.map((r) => r.viewer_id as string);
-
+  const blocks = await readBlockExclusions(sc, user.id, { among: viewerIds }); if (!blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /me/profile/viewers"); return; } // nobody is named across a block
   const [profilesRes, privacyRes, allowedNames] = await Promise.all([
     sc.from("profiles").select("id, username, full_name, avatar_url, is_official").in("id", viewerIds),
     sc.from("profile_privacy_settings").select("user_id, allow_profile_discovery").in("user_id", viewerIds),
@@ -354,7 +354,7 @@ router.get("/me/profile/viewers", async (req, res) => {
   const privacyMap = new Map(((privacyRes.data ?? []) as any[]).map((p) => [p.user_id as string, p.allow_profile_discovery as boolean]));
 
   const viewers = unique
-    .filter((r) => privacyMap.get(r.viewer_id as string) !== false)
+    .filter((r) => privacyMap.get(r.viewer_id as string) !== false && !isExcluded(blocks, r.viewer_id as string))
     .slice(0, limit)
     .map((r) => {
       const p = profileMap.get(r.viewer_id as string);
@@ -545,7 +545,7 @@ router.patch("/me/profile", async (req, res) => {
     return;
   }
   const p = parsed.data; if (!avatarRefAcceptedFor(p.avatarUrl, user.id)) { sendError(res, "invalid_payload", AVATAR_REF_REFUSAL); return; } // PRIV-FIX-3 (census-telegraph §97): an avatar is drawn by every viewer, so it is the caller's own upload (profile-media/avatars/<uid>/<file>) or nothing — appMediaRef above admits any https host, which made every viewer's device fetch a URL the person chose
-  const nowMs = Date.now();
+  const nowMs = Date.now(); if (namesAnotherPersonsFile(p.coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // a cover may be any https image or an upload, but not a file whose path names another person
 
   const row: Record<string, unknown> = {};
 
@@ -638,7 +638,7 @@ router.patch("/me/profile", async (req, res) => {
         : null;
   }
   if (p.tagPermission !== undefined) row.tag_permission = p.tagPermission;
-  if (p.isPrivate !== undefined) row.is_private = p.isPrivate;
+  if (p.isPrivate !== undefined) row.is_private = p.isPrivate; if (await refusedByRestriction(res, client, user.id, row, req.log)) return; // same line: profile.ts is cited by line
 
   if (p.username !== undefined) {
     // Invariant: handle is canonical, username mirrors it; both lowercase.
@@ -792,14 +792,14 @@ router.patch("/me/profile", async (req, res) => {
 
         if (ref.kind === "unresolvable") {
           req.log?.error?.(
-            { field, userId: user.id, storedValue: ref.value },
+            { field, userId: user.id, storedLength: ref.value.length },
             "profile media cleanup: cannot derive a storage path from the replaced value — " +
               "object orphaned, needs manual removal",
           );
           continue;
         }
 
-        sc.storage
+        if (!isOwnStoredFile(AVATAR_BUCKET, ref.path, user.id)) { req.log?.warn?.({ field }, "profile media cleanup: the replaced file does not carry this profile's owner in its path, kept"); continue; } sc.storage // a file belongs to the person its path names
           .from(AVATAR_BUCKET)
           .remove([ref.path])
           .then(
@@ -932,7 +932,7 @@ router.patch("/me/profile", async (req, res) => {
     if (!updateError && unsavedFields.length > 0) {
       // Partial success: base columns saved, but some requested fields were
       // dropped by the fallback. Tell the client exactly which ones.
-      cleanupOldMedia(safeRow);
+      cleanupOldMedia(safeRow); if (await restrictionPutBack(res, client, user.id, safeRow, req.log)) return;
       invalidateCompassHomeCache(user.id);
       res.status(200).json({
         ...mapProfile(updated),
@@ -1022,7 +1022,7 @@ router.patch("/me/profile", async (req, res) => {
   }
 
   // Fire-and-forget: delete old storage files now that the profile row is confirmed saved.
-  cleanupOldMedia(row);
+  cleanupOldMedia(row); if (await restrictionPutBack(res, client, user.id, row, req.log)) return;
 
   // Profile changes (current city, visibility, interests…) shape Compass Home
   // — evict the cached payload so the next open reflects them immediately.
@@ -1217,8 +1217,8 @@ router.post(
  * POST /me/cover/upload — upload cover photo image
  * ---------------------------------------------------------------------------
  * Accepts raw binary body, Content-Type = MIME. ≤10 MB. jpeg/png/webp only.
- * Uploads to profile-media bucket at covers/{userId}/cover.{ext} (fixed path,
- * so each upload replaces the previous one). Returns { url }.
+ * Uploads to profile-media bucket at covers/{userId}/{uuid}.{ext}: the cover that
+ * the profile shows stays until the new one is saved. Returns { url }.
  * Does NOT update cover_photo_url on the profile row —
  * caller must follow up with PATCH /me/profile { coverUrl }.
  */
@@ -1268,7 +1268,7 @@ router.post(
 
     await ensureStorageBucket(sc, AVATAR_BUCKET, req);
 
-    const path = `covers/${user.id}/cover.${prepped.img.ext}`;
+    const path = `covers/${user.id}/${globalThis.crypto.randomUUID()}.${prepped.img.ext}`;
 
     const { error } = await sc.storage
       .from(AVATAR_BUCKET)
@@ -1289,7 +1289,7 @@ router.post(
  * ---------------------------------------------------------------------------
  * Called by the mobile client when the avatar upload succeeded but the
  * subsequent PATCH /me/profile call failed, leaving the new file orphaned in
- * storage.  Path must be scoped to the authenticated user's own directory.
+ * storage.  Path must be scoped to the authenticated user's own directory. A file that the profile shows is kept (409).
  * Returns 204 regardless of whether the file existed.
  */
 router.delete("/me/avatar/file", async (req, res) => {
@@ -1301,10 +1301,10 @@ router.delete("/me/avatar/file", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   const path = req.body?.path;
-  if (typeof path !== "string" || !path.startsWith(`avatars/${user.id}/`)) {
+  if (typeof path !== "string" || !path.startsWith(`avatars/${user.id}/`) || !isExactObjectPath(AVATAR_BUCKET, path)) {
     sendError(res, "invalid_payload", "Invalid or unauthorised path");
     return;
-  }
+  } if (await keepsShownPicture(res, sc, user.id, "avatar_url", path)) return;
 
   try {
     await sc.storage.from(AVATAR_BUCKET).remove([path]);
@@ -1317,7 +1317,7 @@ router.delete("/me/avatar/file", async (req, res) => {
  * DELETE /me/cover/file — purge an orphaned cover upload
  * ---------------------------------------------------------------------------
  * Same contract as DELETE /me/avatar/file but for cover photos stored at
- * covers/{userId}/cover.{ext}.
+ * covers/{userId}/{uuid}.{ext}.
  */
 router.delete("/me/cover/file", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -1328,10 +1328,10 @@ router.delete("/me/cover/file", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   const path = req.body?.path;
-  if (typeof path !== "string" || !path.startsWith(`covers/${user.id}/`)) {
+  if (typeof path !== "string" || !path.startsWith(`covers/${user.id}/`) || !isExactObjectPath(AVATAR_BUCKET, path)) {
     sendError(res, "invalid_payload", "Invalid or unauthorised path");
     return;
-  }
+  } if (await keepsShownPicture(res, sc, user.id, "cover_photo_url", path)) return;
 
   try {
     await sc.storage.from(AVATAR_BUCKET).remove([path]);
@@ -1443,7 +1443,7 @@ router.post("/me/deactivate", async (req, res) => {
 
   const { data, error } = await sc.rpc('set_account_self_deactivation', { p_user: user.id });
   if (error || !data || typeof data !== 'object') { sendError(res, 'upstream_error', 'Deactivation could not be confirmed.'); return; }
-  if (data.ok !== true) { sendError(res, 'conflict', recoveryRefusalMessage(String(data.error))); return; }
+  if (data.ok !== true) { sendError(res, 'conflict', recoveryRefusalMessage(String(data.error))); return; } await endLiveShares(sc, { userId: user.id }, "account_deactivated");
   res.status(200).json({ deactivated: true, reactivateUntil: data.reactivateUntil });
 });
 
@@ -1463,7 +1463,7 @@ router.post("/me/delete-request", async (req, res) => {
 
   const { data, error } = await sc.rpc('request_recoverable_account_deletion', { p_user: user.id });
   if (error || !data || typeof data !== 'object') { sendError(res, 'upstream_error', 'Account deletion is unavailable. Nothing has been confirmed.'); return; }
-  if (data.ok !== true) { sendError(res, 'conflict', recoveryRefusalMessage(String(data.error))); return; }
+  if (data.ok !== true) { sendError(res, 'conflict', recoveryRefusalMessage(String(data.error))); return; } await endLiveShares(sc, { userId: user.id }, "account_deletion_requested");
   res.status(200).json({ deletionScheduled: true, scheduledAt: null, recoveryGeneration: data.generation, selfRecoverableUntil: data.selfRecoverableUntil });
 });
 
@@ -1566,7 +1566,7 @@ router.post("/internal/deletion-requests/execute-due", async (req, res) => {
 /* ---------------------------------------------------------------------------
  * GET /me/privacy — fetch caller's privacy settings
  * ---------------------------------------------------------------------------
- * Returns the profile_privacy_settings row, or defaults if none exists yet.
+ * Returns the profile_privacy_settings row (its visibility as it is in force: visibilityInForce), or defaults if none exists yet.
  */
 const PRIVACY_DEFAULTS = {
   profile_visibility: "public",
@@ -1649,21 +1649,21 @@ router.get("/me/privacy", async (req, res) => {
   const showPicPublicly = await fetchShowProfilePicPublicly(sc, user.id, req.log);
 
   if (!data) {
-    // First access: persist defaults so PATCH can merge against a real row
-    const defaults = { ...PRIVACY_DEFAULTS, user_id: user.id };
-    void sc.from("profile_privacy_settings")
-      .upsert(defaults, { onConflict: "user_id" })
-      .then(
-        ({ error: e }: any) => {
-          if (e) req.log.warn({ err: e }, "privacy/get: failed to seed defaults");
-        },
-        (err: unknown) => req.log.warn({ err }, "privacy/get: default seeding rejected"),
-      );
-    res.status(200).json({ ...defaults, show_profile_picture_publicly: showPicPublicly });
+    // Nothing chosen yet: the defaults are the answer, and nothing is written.
+    //
+    // This used to write PRIVACY_DEFAULTS as the person's row, behind the
+    // answer. A choice that was saved between the read above and that write was
+    // replaced by the open defaults, although PATCH had answered that it was
+    // saved. So was a restriction set by an administrator (routes/admin.ts),
+    // or by the closing of the account (migration 4040).
+    //
+    // Nothing needs the row to be here: PATCH makes it when something is
+    // chosen, and the rest then gets the same values from the column defaults.
+    res.status(200).json({ ...PRIVACY_DEFAULTS, user_id: user.id, show_profile_picture_publicly: showPicPublicly });
     return;
   }
-
-  res.status(200).json({ ...data, show_profile_picture_publicly: showPicPublicly });
+  const shown = await visibilityInForce(sc, user.id, data, req.log);
+  if (!shown) sendError(res, "db_error", "Could not check who can see your profile. Please try again."); else res.status(200).json({ ...shown, show_profile_picture_publicly: showPicPublicly });
 });
 
 /* ---------------------------------------------------------------------------
@@ -1714,24 +1714,25 @@ router.patch("/me/privacy", async (req, res) => {
 
   const now = new Date().toISOString();
 
-  // Fetch existing to merge (prevents overwriting fields not in this PATCH).
+  // ONLY THE FIELDS THAT WERE SENT ARE WRITTEN.
   //
-  // THE MERGE BASE IS LOAD-BEARING AND IT USED TO FAIL OPEN. This was
-  // `.maybeSingle().then(undefined, () => ({ data: null }))` — a REJECTION
-  // handler on a client that RESOLVES its errors, so an unreadable
-  // `profile_privacy_settings` produced `existing = null` indistinguishably
-  // from "this user has no row yet". `mergedRow` then spread PRIVACY_DEFAULTS
-  // as the base and upserted it, and those defaults are the PERMISSIVE ones
-  // (`allow_tagging: true`, `allow_profile_discovery: true`,
-  // `precise_location_visible` reset). So a one-field PATCH landing during a
-  // transient read failure silently REVERTED every privacy restriction the user
-  // had ever set, wrote the reversion to the database, and returned 200 with
-  // the reverted row as if the user had asked for it.
+  // This used to put the patch over the row it had read and write every column
+  // back. Whatever was saved between that read and that write was undone: the
+  // person's own choice from another phone, a restriction set by an
+  // administrator, an account that was closing. Two saves at once could leave
+  // the row public and discoverable while `profiles.is_private` said private.
   //
-  // A merge base that could not be read is not an empty merge base.
-  const { data: existing, error: existingErr } = await sc
+  // On a conflict the database updates the named columns only. A person without
+  // a row gets the column defaults for the rest. They are the same as
+  // PRIVACY_DEFAULTS; settingsSavedTogether.test.ts compares the two.
+  //
+  // The read stays as a check. supabase-js RESOLVES its errors, and a read that
+  // failed once counted as "no row yet", so that the open defaults were written
+  // over every restriction the person had set. Settings that cannot be read are
+  // not written either: the person is told, and nothing changes.
+  const { error: existingErr } = await sc
     .from("profile_privacy_settings")
-    .select("*")
+    .select("user_id")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -1739,26 +1740,25 @@ router.patch("/me/privacy", async (req, res) => {
     // 42P01/PGRST205 = the table itself is absent (a legitimate pre-migration
     // deploy state that GET /me/privacy already handles by serving defaults);
     // anything else means the row may exist and we cannot see it.
-    req.log.error({ err: existingErr, userId: user.id }, "privacy/patch: could not read existing settings to merge");
+    req.log.error({ err: existingErr, userId: user.id }, "privacy/patch: could not read existing settings");
     sendError(res, "db_error", "Could not load your current privacy settings. Please try again.");
     return;
   }
 
   // show_profile_picture_publicly lives on `profiles`, not `profile_privacy_settings`.
   // Extract it before building the upsert row so it never reaches the wrong table.
-  const { show_profile_picture_publicly: showPicPublicly, ...privacyFields } = parsed.data;
+  const { show_profile_picture_publicly: showPicPublicly, ...privacyFields } = parsed.data; if (await refusedByRestriction(res, sc, user.id, privacyFields, req.log)) return;
 
-  const mergedRow = {
-    ...PRIVACY_DEFAULTS,
-    ...(existing ?? {}),
+  const patchedRow = {
     ...privacyFields,
     user_id: user.id,
     updated_at: now,
   };
 
+  // The answer is the whole row, as it is stored after this write.
   const { data, error } = await sc
     .from("profile_privacy_settings")
-    .upsert(mergedRow, { onConflict: "user_id" })
+    .upsert(patchedRow, { onConflict: "user_id" })
     .select("*")
     .single();
 
@@ -1787,32 +1787,19 @@ router.patch("/me/privacy", async (req, res) => {
         (err: unknown) => req.log.warn({ err }, "privacy/patch: show_profile_picture_publicly sync rejected"),
       );
   }
-
+  if (await restrictionPutBack(res, sc, user.id, privacyFields, req.log)) return;
   // Keep user_privacy_settings.profile_visibility in sync
   if (parsed.data.profile_visibility !== undefined) {
-    const syncVisibility = parsed.data.profile_visibility === "followers_only"
-      ? null   // user_privacy_settings encodes "followers_only" as null (falsy private)
-      : parsed.data.profile_visibility;
-    void sc.from("user_privacy_settings")
-      .upsert({ user_id: user.id, profile_visibility: syncVisibility, updated_at: now }, { onConflict: "user_id" })
-      .then(
-        ({ error: e }: any) => {
-          if (e) req.log.warn({ err: e }, "privacy/patch: failed to sync user_privacy_settings.profile_visibility");
-        },
-        (err: unknown) => req.log.warn({ err }, "privacy/patch: user_privacy_settings sync rejected"),
-      );
-
+    // Both copies are written from the setting that is stored by now, not from this request: a newer choice may have come
+    // in between, and a late "public" must not open a profile that is private.
     // Keep profiles.is_private in sync so discovery/search exclusion is applied
-    // immediately. This one is AWAITED AND CHECKED, unlike its two siblings
+    // immediately. This one is AWAITED AND CHECKED, unlike its sibling
     // above: `profiles.is_private` is the column discovery and search actually
     // exclude on, so a user who sets their profile to private and is answered
     // 200 while this write silently fails stays fully exposed in exactly the
     // surfaces they just asked to leave. A false assurance about a privacy
     // setting is worse than an error the caller can retry.
-    const { error: isPrivateErr } = await sc
-      .from("profiles")
-      .update({ is_private: parsed.data.profile_visibility === "private", updated_at: now })
-      .eq("id", user.id);
+    const { error: isPrivateErr, visibility } = await copyProfileVisibility(sc, user.id, parsed.data.profile_visibility, now, req.log);
 
     if (isPrivateErr) {
       req.log.error(
@@ -1822,17 +1809,18 @@ router.patch("/me/privacy", async (req, res) => {
       sendError(res, "db_error", "Your visibility setting could not be applied everywhere. Please try again.");
       return;
     }
+    (data as any).profile_visibility = visibility; // what is true now
   }
 
   invalidateCompassHomeCache(user.id);
-
+  const shown = await visibilityInForce(sc, user.id, data, req.log) ?? { ...data, profile_visibility: undefined }; // saved, but not known to be private: the answer leaves that out
   // Determine the effective show_profile_picture_publicly value for the response.
   // If the caller just changed it, use that value directly; otherwise fetch from profiles.
   const effectiveShowPicPublicly = showPicPublicly !== undefined
     ? showPicPublicly
     : await fetchShowProfilePicPublicly(sc, user.id, req.log);
 
-  res.status(200).json({ ...data, show_profile_picture_publicly: effectiveShowPicPublicly });
+  res.status(200).json({ ...shown, show_profile_picture_publicly: effectiveShowPicPublicly });
 });
 
 /**
@@ -1919,3 +1907,102 @@ function settledRows(
 }
 
 export default router;
+
+import { isExactObjectPath } from "../lib/mediaUrl.js"; import { ensureLocationPreferences } from '../lib/locationPreferenceWords.js';
+
+/**
+ * Writes profiles.is_private and user_privacy_settings from the stored setting, in one step of the database (4484). Without
+ * that step: write, look at the stored setting again, and repeat until it is the one that was written. routes/admin.ts uses it too.
+ */
+export async function copyProfileVisibility(sc: any, userId: string, chosen: string, now: string, log: any): Promise<{ error: any; visibility: string }> {
+  const held = await callDecision(sc, "copy_profile_visibility", { p_user_id: userId });
+  if (typeof held?.data === "string") return { error: null, visibility: held.data };
+  let visibility = chosen;
+  for (let round = 0; round < 5; round += 1) {
+    const { error } = await sc.from("profiles").update({ is_private: visibility === "private", updated_at: now }).eq("id", userId);
+    if (error) return { error, visibility };
+    // user_privacy_settings encodes "followers_only" as null (falsy private)
+    const { error: olderErr } = await sc.from("user_privacy_settings")
+      .upsert({ user_id: userId, profile_visibility: visibility === "followers_only" ? null : visibility, updated_at: now }, { onConflict: "user_id" });
+    if (olderErr) log.warn({ err: olderErr }, "privacy/patch: failed to sync user_privacy_settings.profile_visibility");
+    const { data: stored, error: storedErr } = await sc.from("profile_privacy_settings").select("profile_visibility").eq("user_id", userId).maybeSingle();
+    if (storedErr || typeof stored?.profile_visibility !== "string" || stored.profile_visibility === visibility) break;
+    visibility = stored.profile_visibility;
+  }
+  return { error: null, visibility };
+}
+
+/** Answers, and says true, when the file is the picture the profile shows, or when that cannot be read: it is kept then. */
+async function keepsShownPicture(res: any, sc: any, userId: string, column: "avatar_url" | "cover_photo_url", path: string): Promise<boolean> {
+  const { data, error } = await sc.from("profiles").select("avatar_url, cover_photo_url").eq("id", userId).maybeSingle();
+  if (error) { sendError(res, "db_error", error.message); return true; }
+  const shown = resolveStoragePath(data?.[column], AVATAR_BUCKET);
+  if (!("path" in shown) || shown.path !== path) return false;
+  sendError(res, "conflict", "Your profile is using this picture, so it was kept.");
+  return true;
+}
+import { callDecision } from "../lib/decisionFunction.js"; import { heldAgainst, refusedByRestriction, sendRestricted } from "../lib/profileRestrictions.js";
+
+/**
+ * After a save that was allowed when it began. An administrator may have set a restriction since, and the save may have
+ * written over it: then it is put back, with its copies. True: that has been answered.
+ */
+async function restrictionPutBack(res: any, sc: any, userId: string, saved: Record<string, unknown>, log: any): Promise<boolean> {
+  const held = await heldAgainst(sc, userId, saved, log);
+  if (!held || Object.keys(held).length === 0) return false;
+  const now = new Date().toISOString();
+  const { is_private, bio, profile_visibility, allow_profile_discovery, allow_messages_from, show_posts } = held;
+  // A restriction can arrive during a save. Only restore fields it actually holds.
+  let failed: unknown = null;
+  if (bio !== undefined) ({ error: failed } = await sc.from("profiles").update({ bio: null, updated_at: now }).eq("id", userId));
+  const restoreSettings = [profile_visibility, allow_profile_discovery, allow_messages_from, show_posts].some(value => value !== undefined);
+  if (!failed && restoreSettings) ({ error: failed } = await sc.from("profile_privacy_settings").upsert({
+    user_id: userId,
+    ...(profile_visibility !== undefined ? { profile_visibility } : {}),
+    ...(allow_profile_discovery !== undefined ? { allow_profile_discovery } : {}),
+    ...(allow_messages_from !== undefined ? { allow_messages_from } : {}),
+    ...(show_posts !== undefined ? { show_posts } : {}),
+    updated_at: now,
+  }, { onConflict: "user_id" }));
+  if (!failed && is_private) ({ error: failed } = await copyProfileVisibility(sc, userId, "private", now, log));
+  if (failed) {
+    log.error({ err: failed, userId, columns: Object.keys(held) }, "a save undid an administrator's restriction, and it could not be put back");
+    sendError(res, "db_error", "Your change could not be saved. Please try again.");
+  } else sendRestricted(res, held);
+  return true;
+}
+
+/**
+ * The stored settings as they may be shown to the person: never with a stricter visibility than the one in force.
+ *
+ * profiles.is_private is what search and discovery read, and it is a copy. When PATCH has stored "private" and the copy
+ * failed, the stored word alone would tell the person that they are hidden while search still finds them. The more open of
+ * the two is the answer then, and profile_visibility_not_applied_everywhere is true. "Private" that search does not follow is
+ * shown as "public": is_private says no more than "not private", and search shows such a profile to everybody.
+ *
+ * It only reads. Putting the copy right from here could undo a newer choice: PATCH /me/profile sets is_private by itself,
+ * and without 4484 a copy is several steps that another save can come between. The person sees that the choice did not reach
+ * everything, and choosing again copies it.
+ *
+ * The two are read one after the other, so a newer choice can arrive in between. When they differ the settings are read
+ * again: a setting that has changed since is compared anew, and only one that stands is called not applied.
+ * null: "private" is stored, and whether it is in force could not be read. That is not for the caller to guess.
+ */
+async function visibilityInForce(sc: any, userId: string, row: any, log: any): Promise<any> {
+  for (let round = 0; ; round += 1) {
+    const { data: profile, error } = await sc.from("profiles").select("is_private").eq("id", userId).maybeSingle();
+    if (error) {
+      log.error({ err: error, userId }, "privacy: is_private unreadable, so nobody knows whether the stored visibility is applied");
+      return row.profile_visibility === "private" ? null : row;
+    }
+    // Without a profile there is nothing that search could show.
+    if (!profile || (profile.is_private === true) === (row.profile_visibility === "private")) return { ...row, profile_visibility_not_applied_everywhere: false };
+    const { data: now, error: nowErr } = await sc.from("profile_privacy_settings").select("*").eq("user_id", userId).maybeSingle();
+    if (nowErr) log.warn({ err: nowErr, userId }, "privacy: the settings could not be read again; the first answer is used");
+    const newer = !!now && now.profile_visibility !== row.profile_visibility;
+    row = now ?? row;
+    if (newer && round < 4) continue;
+    log.warn({ userId, stored: row.profile_visibility, isPrivate: profile.is_private }, "privacy: the stored visibility is not applied everywhere");
+    return { ...row, profile_visibility: row.profile_visibility === "private" ? "public" : row.profile_visibility, profile_visibility_not_applied_everywhere: true };
+  }
+}

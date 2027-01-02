@@ -61,7 +61,7 @@ export type ImageUnderstandingStorageRead = {
 export async function readImageUnderstandingStorageBytes(input: ImageUnderstandingStorageRead): Promise<Buffer> {
   if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(input.origin)) throw new Error("storage_origin_refused");
   if (input.expectedBytes !== undefined && (!Number.isSafeInteger(input.expectedBytes) || input.expectedBytes < 1 || input.expectedBytes > IMAGE_UNDERSTANDING_MAX_BYTES)) throw new Error("pixel_size_refused");
-  input.signal.throwIfAborted();
+  input.signal.throwIfAborted(); if (!isExactObjectPath("post-media", input.path)) throw new Error("storage_reference_refused");
   await input.beforeRead();
   input.signal.throwIfAborted();
   const signed = await input.sc.storage.from("post-media").createSignedUrl(input.path, 15);
@@ -88,3 +88,5 @@ export async function acquireImageUnderstandingPixels(input: ImageUnderstandingS
     raw.fill(0);
   }
 }
+
+import { isExactObjectPath } from "../../mediaUrl.js";

@@ -12,9 +12,8 @@
  * the person you named is here — you see them only if they accept — and this card repeats the server's words.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, ActivityIndicator } from 'react-native';
-import { UserCheck } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
+import { brand } from '../../theme/brand.ts'; import { FieldInput } from '../ui/formKit.tsx'; import { lay, press } from './layoverKit.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   answerDiscovery, endDiscovery, getDiscovery, requestDiscovery,
   type DiscoveryPerson, type DiscoveryRead,
@@ -23,13 +22,13 @@ import {
 interface Props { sessionId: string; refreshKey?: number }
 
 const SHARING_REASON_TEXT: Record<string, string> = {
-  sharing_off: 'Share your city on this layover to use mutual discovery — you can only see travellers who can see you.',
-  sharing_gate_closed: 'Your location sharing is paused or off, so nobody sees you and you see nobody.',
+  sharing_off: 'Share your city on this layover to use mutual discovery. You can only see travelers who can see you.',
+  sharing_gate_closed: 'Your location settings keep you hidden here, so nobody sees you and you see nobody.',
   sharing_settings_unreadable: 'Your sharing settings could not be read, so nothing is shown.',
   session_ended: 'This layover has ended.',
 };
 
-function who(p: DiscoveryPerson): string { return p.name ?? (p.handle ? `@${p.handle}` : 'A traveller'); }
+function who(p: DiscoveryPerson): string { return p.name ?? (p.handle ? `@${p.handle}` : 'A traveler'); }
 
 export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props) {
   const [read, setRead] = useState<DiscoveryRead | null>(null);
@@ -53,86 +52,76 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
     setBusy(key); setNotice(null);
     const out = await op();
     setBusy(null);
-    setNotice(out.message);
+    setNotice(out.message && errorCopy(out.message, 'That did not work. Please try again.'));
     await refresh();
   }, [refresh]);
 
   if (!read || (read.ok && !read.available)) return null;
 
   return (
-    <View style={styles.card} testID="layover-mutual-discovery">
-      <View style={styles.headerRow}>
-        <UserCheck size={15} color={color.deep} />
-        <Text style={styles.heading}>Travellers you agreed to see</Text>
-      </View>
+    <View style={lay.panel} testID="layover-mutual-discovery">
+      <Text accessibilityRole="header" style={styles.title}>Travelers you agreed to see</Text>
       {!read.ok ? (
-        <Text style={styles.body} testID="layover-mutual-discovery-failed">{read.message}</Text>
+        <Text style={lay.body} testID="layover-mutual-discovery-failed">{errorCopy(read.message, 'This could not be loaded right now.')}</Text>
       ) : !read.sharing ? (
-        <Text style={styles.body} testID="layover-mutual-discovery-not-sharing">{SHARING_REASON_TEXT[read.reason] ?? SHARING_REASON_TEXT.sharing_off}</Text>
+        <Text style={lay.body} testID="layover-mutual-discovery-not-sharing">{SHARING_REASON_TEXT[read.reason] ?? SHARING_REASON_TEXT.sharing_off}</Text>
       ) : (
-        <View style={{ gap: space.sm }}>
-          <Text style={styles.sub}>Nobody is shown to you, and you are shown to nobody, until you BOTH agree. Either of you can stop at any time.</Text>
+        <View style={styles.parts}>
+          <Text style={lay.quiet}>Nobody is shown to you, and you are shown to nobody, until you BOTH agree. Either of you can stop at any time.</Text>
 
           {read.incoming.map((r) => (
-            <View key={r.consentId} style={styles.row} testID={`layover-discovery-incoming-${r.consentId}`}>
-              <Text style={[styles.body, { flex: 1 }]}>{who(r.from)} would like you to see each other on this layover.</Text>
-              <Pressable onPress={() => { void run(`acc:${r.consentId}`, () => answerDiscovery(sessionId, r.consentId, true)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Agree to see ${who(r.from)}`} style={styles.primaryBtn}>
-                <Text style={styles.primaryBtnText}>Agree</Text>
+            <View key={r.consentId} style={styles.person} testID={`layover-discovery-incoming-${r.consentId}`}>
+              <Text style={[lay.lead, styles.name]}>{who(r.from)} would like you to see each other on this layover.</Text>
+              <Pressable onPress={() => { void run(`acc:${r.consentId}`, () => answerDiscovery(sessionId, r.consentId, true)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Agree to see ${who(r.from)}`} style={press(lay.button, busy !== null && lay.off)}>
+                <Text style={lay.buttonText}>Agree</Text>
               </Pressable>
-              <Pressable onPress={() => { void run(`dec:${r.consentId}`, () => answerDiscovery(sessionId, r.consentId, false)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Decline ${who(r.from)}`} style={styles.secondaryBtn}>
-                <Text style={styles.secondaryBtnText}>Decline</Text>
+              <Pressable onPress={() => { void run(`dec:${r.consentId}`, () => answerDiscovery(sessionId, r.consentId, false)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Decline ${who(r.from)}`} style={press(lay.second, lay.soft, busy !== null && lay.off)}>
+                <Text style={lay.secondText}>Decline</Text>
               </Pressable>
             </View>
           ))}
 
           {read.mutual.length > 0 ? read.mutual.map((p) => (
-            <View key={p.id} style={styles.row} testID={`layover-discovery-mutual-${p.id}`}>
-              <Text style={[styles.bodyStrong, { flex: 1 }]}>{who(p)}</Text>
+            <View key={p.id} style={styles.person} testID={`layover-discovery-mutual-${p.id}`}>
+              <Text style={[lay.lead, styles.name]}>{who(p)}</Text>
               {p.consentId ? (
-                <Pressable onPress={() => { void run(`end:${p.consentId}`, () => endDiscovery(sessionId, p.consentId!)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Stop seeing ${who(p)}`} style={styles.secondaryBtn}>
-                  <Text style={styles.secondaryBtnText}>Stop seeing each other</Text>
+                <Pressable onPress={() => { void run(`end:${p.consentId}`, () => endDiscovery(sessionId, p.consentId!)); }} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Stop seeing ${who(p)}`} style={press(lay.second, lay.soft, busy !== null && lay.off)}>
+                  <Text style={lay.secondText}>Stop seeing each other</Text>
                 </Pressable>
               ) : null}
             </View>
-          )) : <Text style={styles.sub}>You have not agreed to see anyone here.</Text>}
+          )) : <Text style={lay.quiet}>You have not agreed to see anyone here.</Text>}
 
-          {read.degraded ? <Text style={styles.sub} testID="layover-mutual-discovery-degraded">Some of this could not be loaded, so it may be incomplete.</Text> : null}
+          {read.degraded ? <Text style={lay.quiet} testID="layover-mutual-discovery-degraded">Some of this could not be loaded, so it may be incomplete.</Text> : null}
 
           <View style={styles.row}>
-            <TextInput value={handle} onChangeText={setHandle} placeholder="@handle" placeholderTextColor={color.faint} autoCapitalize="none" autoCorrect={false} maxLength={64} accessibilityLabel="Traveller's handle" style={styles.input} />
+            <FieldInput value={handle} onChangeText={setHandle} placeholder="@handle" autoCapitalize="none" autoCorrect={false} maxLength={64} accessibilityLabel="Traveler's handle" style={styles.input} />
             <Pressable
               onPress={() => {
                 const h = handle.trim();
-                if (!h) { setNotice('Enter the traveller’s handle.'); return; }
+                if (!h) { setNotice('Enter the traveler’s handle.'); return; }
                 void run('ask', async () => { const out = await requestDiscovery(sessionId, h); if (out.ok) setHandle(''); return out; });
               }}
               disabled={busy !== null}
               accessibilityRole="button"
-              accessibilityLabel="Ask to see each other"
-              style={styles.primaryBtn}
+              accessibilityLabel="Ask to see each other" accessibilityState={{ busy: busy === 'ask' }}
+              style={press(lay.button, busy !== null && lay.off)}
             >
-              {busy === 'ask' ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryBtnText}>Ask</Text>}
+              {busy === 'ask' ? <ActivityIndicator size="small" color={brand.paper} /> : <Text style={lay.buttonText}>Ask</Text>}
             </Pressable>
           </View>
         </View>
       )}
-      {notice ? <Text style={styles.notice} testID="layover-mutual-discovery-notice">{notice}</Text> : null}
+      {notice ? <Text style={lay.body} testID="layover-mutual-discovery-notice">{notice}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  heading: { ...t.heading, color: color.ink },
-  body: { ...t.small, color: color.ink },
-  bodyStrong: { ...t.small, color: color.ink, fontWeight: '600' },
-  sub: { ...t.small, color: color.mute, fontSize: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  input: { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingVertical: space.sm, paddingHorizontal: space.md, minHeight: 40, color: color.ink, ...t.small },
-  primaryBtn: { backgroundColor: color.deep, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.lg, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
-  primaryBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  secondaryBtn: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.md, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
-  secondaryBtnText: { ...t.small, color: color.deep, fontWeight: '600' },
-  notice: { ...t.small, color: color.mute },
+  title: { ...lay.title, flex: undefined },
+  parts: { gap: 12 },
+  person: { ...lay.inset, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
+  name: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  input: { flex: 1, minWidth: 0, backgroundColor: brand.paper },
 });

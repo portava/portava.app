@@ -10,23 +10,29 @@
  * source of truth" a checkable property instead of a comment.
  *
  * Also covered: the §19 envelope (schema_version / source_label / generated_at /
- * valid_until / state_version), ETag revalidation (304 on If-None-Match), the
- * auth gate, and the privacy floor — no contributor id, no coordinate and no
+ * valid_until / state_version), ETag revalidation (304 on If-None-Match, and never
+ * for an answer that has changed: the last block), the auth gate, and the privacy floor — no contributor id, no coordinate and no
  * exact k-anonymity cohort size may appear anywhere in the body.
  *
  * Runtime: node:test + node:assert/strict (no vitest / no supertest).
  * Run: node --import tsx/esm --test src/test/intelLiveStateEndpoint.test.ts
  */
-import { describe, it, before, after } from "node:test";
+import { describe, it, before, beforeEach, after, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express, { type Express } from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _clearPromotedScopeCache, resolvePlaceIntelState } from "../lib/liveClaimRead.js";
-import { PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
+import { CLAIM_TYPES, PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
 import { truthOfEnvelope, truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
 import { TRUTH_CLASSES } from "../lib/truthClass.js";
 import { makeFakeClient } from "./telegraphCertificationHarness.js";
+import intelReadModelsRouter from "../routes/intelReadModels.js";
+import { projectAndStore } from "../lib/intelProjection.js";
+import { deriveComponents } from "../lib/intelProjectionAggregator.js";
+import { invalidateFreshnessPolicyCache } from "../lib/freshnessPolicy.js";
+import { mountRouterApp, type ProjectionApp } from "./helpers/fakeMapDb.js";
+import { makeOracle, type OracleHandle, type Row } from "./helpers/postgrestOracle.js";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const PLACE_ID = "22222222-2222-4222-8222-222222222222";
@@ -584,5 +590,184 @@ describe("§19 live-state — §5.1 truth block (census S49)", () => {
     for (const forbidden of ["distinct_actors", "actor_id", "\"lat\"", "\"lng\"", "sourceCount\":", USER_ID, "31"]) {
       assert.ok(!serialized.includes(forbidden), `the truth block must not carry ${forbidden}`);
     }
+  });
+});
+
+// ── Two answers never share a version, and one answer never has two ───────────
+//
+// The version used to be the state, the number of claims, their newest observedAt
+// and their earliest validUntil. Answers that differ can share all four, and a
+// client that asked with If-None-Match then got a 304 and kept the old one:
+//   • the nightly job stores the patterns of every weekday and hour with the same
+//     dates, so 21:00 looked like 20:00;
+//   • the projection rewrites a live claim every five minutes under the same id,
+//     and with the same dates unless somebody new reported.
+// Here the real route and the real projection writer run with the installed
+// supabase-js client over helpers/postgrestOracle, and the clock moves. Each case
+// also holds what must still be a 304: a version that always moved would pass the
+// other half.
+describe("§19 live-state — the version stands for the claims that are served", () => {
+  const CROWD = "7c7c7c7c-7777-4777-8777-777777777777";
+  const QUEUE = "8c8c8c8c-8888-4888-8888-888888888888";
+
+  /** A time of day in UTC, counted in days from Friday 4 September 2026. */
+  const at = (day: number, time: string): string => {
+    const [hour, minute, second = "0"] = time.split(":");
+    return new Date(Date.UTC(2026, 8, 4 + day, Number(hour), Number(minute), Number(second))).toISOString();
+  };
+  const goTo = (day: number, time: string): void => mock.timers.setTime(Date.parse(at(day, time)));
+
+  let running: ProjectionApp | null = null;
+  beforeEach(() => { mock.timers.enable({ apis: ["Date"], now: new Date(at(0, "20:30")) }); });
+  afterEach(() => { mock.timers.reset(); });
+  after(async () => { await running?.close(); _setTestClient(null, false); });
+
+  /** Start the route over a world that holds these rows; the previous world is closed. */
+  async function serve(tables: Record<string, Row[]>): Promise<OracleHandle> {
+    await running?.close();
+    _clearPromotedScopeCache();
+    invalidateFreshnessPolicyCache();
+    const on = ["intel_live_label_crowd", "intel_claim_projection_crowd", "intel_capture_quick_signal", "intel_limited_live"];
+    const oracle = makeOracle({
+      tables: {
+        profiles: [{ id: USER_ID, account_status: "active" }],
+        user_account_states: [],
+        places: [{ id: PLACE_ID, moderation_status: "visible", merged_into_place_id: null }],
+        feature_flags: [...on.map((flag) => ({ flag, enabled: true })), { flag: "disable_intel_live_labels", enabled: false }],
+        intel_live_promoted_scopes: ["|crowd.level", "|queue.wait"].map((scope_key) => ({ scope_key, expires_at: null, withdrawn_at: null })),
+        freshness_policies: CLAIM_TYPES.map((c) => ({ claim_type: c.claimType, ttl_seconds: c.ttlSeconds, note: c.note })),
+        intel_historical_patterns: [],
+        intel_state_snapshots: [],
+        intel_state_snapshot_versions: [],
+        ...tables,
+      },
+      // The projection upserts on this key, so a claim keeps its row and its id.
+      unique: { intel_state_snapshots: ["subject_id", "zone_id", "claim_type"] },
+    });
+    oracle.client.auth.getUser = async () => ({ data: { user: { id: USER_ID } }, error: null });
+    running = await mountRouterApp(intelReadModelsRouter, oracle.client, { token: "valid-token", userId: USER_ID });
+    return oracle;
+  }
+
+  async function get(ifNoneMatch?: string | null) {
+    const res = await fetch(`${running!.baseUrl}${PATH}`, {
+      headers: { Authorization: "Bearer valid-token", ...(ifNoneMatch ? { "If-None-Match": ifNoneMatch } : {}) },
+    });
+    const text = await res.text();
+    const body = text === "" ? null : JSON.parse(text);
+    return { status: res.status, etag: res.headers.get("etag"), body, claims: (body?.claims ?? []) as Row[] };
+  }
+  type Answer = Awaited<ReturnType<typeof get>>;
+  const levels = (answer: Answer): unknown[] => [answer.status, answer.claims.map((c) => c.value.level).sort()];
+  const NOT_MODIFIED = [304, []];
+
+  it("typical: gives the next hour's and the next day's pattern to a client that holds this hour's", async () => {
+    const pattern = (n: number, dow: number, hour: number, zone_id: string | null, level: string): Row => ({
+      id: `7d7d7d7d-0000-4000-8000-00000000000${n}`, subject_id: PLACE_ID, zone_id,
+      claim_family: "crowd.level", pattern_kind: "typical_crowd_by_weekday_hour", time_band: `hour_${hour}`, dow,
+      value_json: { level }, confidence: 0.6, cohort_size: 40, distinct_contributors: PRIVACY_THRESHOLD_V1.minUniqueActors, distinct_dates: 8,
+      window_days: 120, source_label: "historical_pattern", is_invalidation: false, computed_at: at(0, "03:00"),
+    });
+    const db = await serve({
+      intel_historical_patterns: [
+        pattern(1, 5, 20, null, "busy"), pattern(2, 5, 20, "terrace", "packed"),
+        pattern(3, 5, 21, null, "quiet"), pattern(4, 5, 21, "terrace", "moderate"),
+        pattern(5, 6, 20, null, "dead"), pattern(6, 6, 20, "terrace", "quiet"),
+      ],
+    });
+    const friday20 = await get();
+    assert.deepEqual(levels(friday20), [200, ["busy", "packed"]]);
+
+    goTo(0, "20:59:59");
+    assert.deepEqual(levels(await get(friday20.etag)), NOT_MODIFIED, "still the same hour");
+    db.rows("intel_historical_patterns").reverse(); // nothing orders the rows of one night
+    assert.deepEqual(levels(await get(friday20.etag)), NOT_MODIFIED, "still the same patterns, read the other way round");
+
+    goTo(0, "21:00");
+    assert.deepEqual(levels(await get(friday20.etag)), [200, ["moderate", "quiet"]]);
+    goTo(1, "20:30");
+    assert.deepEqual(levels(await get(friday20.etag)), [200, ["dead", "quiet"]]);
+
+    goTo(7, "20:30");
+    assert.deepEqual(levels(await get(friday20.etag)), NOT_MODIFIED, "a week later the same patterns answer again");
+  });
+
+  it("live: gives a claim that the projection has rewritten to a client that holds it, though nobody has reported since", async () => {
+    // The row exists, so every pass updates it and the id stays.
+    const db = await serve({ intel_state_snapshots: [{ id: CROWD, subject_id: PLACE_ID, zone_id: "", claim_type: "crowd.level" }] });
+    const observedAt = at(0, "20:20");
+    const ttl = CLAIM_TYPES.find((c) => c.claimType === "crowd.level")!.ttlSeconds * 1000;
+    const pass = () => projectAndStore(db.client, PLACE_ID, [{
+      claimType: "crowd.level", value: { level: "busy" }, observedAt, publicationAnchorAt: at(0, "20:00"),
+      distinctActors: PRIVACY_THRESHOLD_V1.minUniqueActors, distinctGroups: PRIVACY_THRESHOLD_V1.minIndependentGroups,
+      maxGroupShare: PRIVACY_THRESHOLD_V1.maxSingleGroupShare,
+      // The same evidence every time. Only its age moves, and the confidence with it.
+      components: deriveComponents({
+        distinctActors: PRIVACY_THRESHOLD_V1.minUniqueActors, agrees: 3, disagrees: 0, maxPresenceLevel: "P4", hasEvidence: true,
+        sourceClass: "verified_firsthand", ageRatio: (Date.now() - Date.parse(observedAt)) / ttl, conflicting: false,
+      }),
+    }], { now: new Date() });
+
+    goTo(0, "20:24");
+    await pass();
+    const first = await get();
+    assert.deepEqual(levels(first), [200, ["busy"]]);
+
+    // The clock alone moves `truth`, which describes the answer at `generated_at`. It must not move the version.
+    goTo(0, "20:28");
+    assert.deepEqual(levels(await get(first.etag)), NOT_MODIFIED, "no pass in between");
+    assert.notEqual((await get()).body.truth.freshness, first.body.truth.freshness, "though a new answer would grade the freshness anew");
+
+    goTo(0, "20:29");
+    await pass();
+    const second = await get(first.etag);
+    assert.deepEqual(levels(second), [200, ["busy"]]);
+    const [then, now] = [first.claims[0]!, second.claims[0]!];
+    assert.deepEqual([now.id, now.observedAt, now.validUntil], [then.id, then.observedAt, then.validUntil], "the same row with the same dates");
+    assert.ok(now.confidence < then.confidence, "and five minutes less confidence");
+  });
+
+  it("live: moves with every field of any claim that is served, and with nothing that is not", async () => {
+    const crowd: Row = {
+      id: CROWD, subject_id: PLACE_ID, zone_id: "", claim_type: "crowd.level", value: { level: "busy" }, confidence: 0.8,
+      source_count: 30, distinct_actors: 30, source_class: "verified_firsthand", conflict_state: "none", privacy_eligible: true,
+      observed_at: at(0, "20:10"), expires_at: at(0, "20:55"), computed_at: at(0, "20:25"),
+    };
+    // The newest and the first to expire, so none of the changes below reaches the dates of the whole answer.
+    const queue: Row = {
+      ...crowd, id: QUEUE, claim_type: "queue.wait", value: { state: "short" },
+      observed_at: at(0, "20:25"), expires_at: at(0, "20:45"),
+    };
+    const seen = (answer: Answer) => answer.claims.find((c) => c.id === CROWD)!;
+
+    const served: [change: Row, field: (c: Row) => unknown, now: unknown][] = [
+      [{ value: { level: "packed" } }, (c) => c.value.level, "packed"],
+      [{ confidence: 0.79 }, (c) => c.confidence, 0.79],
+      [{ confidence: 0.6 }, (c) => c.state, "emerging"],
+      [{ conflict_state: "contextualized" }, (c) => c.conflictState, "minor"],
+      [{ conflict_state: "material" }, (c) => c.conflictState, "material"],
+      [{ source_count: 100 }, (c) => c.sourceCountBucket, "many"],
+      [{ source_class: "firsthand_unverified" }, (c) => c.sourceClass, "firsthand_unverified"],
+      [{ observed_at: at(0, "20:20"), expires_at: at(0, "21:05") }, (c) => c.validUntil, at(0, "21:05")],
+    ];
+    for (const [change, field, now] of served) {
+      await serve({ intel_state_snapshots: [{ ...crowd, ...change }, queue] });
+      const changed = await get();
+      const db = await serve({ intel_state_snapshots: [{ ...crowd }, queue] });
+      const held = await get();
+      assert.notDeepEqual(field(seen(held)), now);
+
+      Object.assign(db.rows("intel_state_snapshots")[0]!, change);
+      const next = await get(held.etag);
+      assert.equal(next.status, 200, JSON.stringify(change));
+      assert.deepEqual(field(seen(next)), now);
+      assert.deepEqual([next.etag, (await get(next.etag)).status], [changed.etag, 304], "and the same claims always have the same version");
+    }
+
+    // One more report, inside the same bucket: the exact number is withheld, so its movement is too.
+    const db = await serve({ intel_state_snapshots: [{ ...crowd }, queue] });
+    const held = await get();
+    Object.assign(db.rows("intel_state_snapshots")[0]!, { source_count: 31, distinct_actors: 31, computed_at: at(0, "20:30") });
+    assert.equal((await get(held.etag)).status, 304);
   });
 });

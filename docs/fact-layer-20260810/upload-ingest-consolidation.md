@@ -180,13 +180,13 @@ strengthens the case for a staging boundary rather than weakening it.
 
 Verified directly in the clone this session `[CLONE 13dcfe3]`:
 
-- `lib/mediaAccess.ts:220-224` refuses **only** `moderation_status === "rejected"` or
+- `lib/mediaAccess.ts:235-239` refuses **only** `moderation_status === "rejected"` or
   `=== "flagged"`. `'pending'` is not a refusal ground; it falls through to the
   parent-post check.
-- `lib/mediaAccess.ts:87-95` (`postVisible`) denies only when `post.status !== "active"`,
+- `lib/mediaAccess.ts:100-108` (`postVisible`) denies only when `post.status !== "active"`,
   when `post.post_status` is set and `!== "published"`, or when visibility is private.
   A null `post_status` short-circuits that clause entirely.
-- `routes/postcards.ts:276` creates the parent post with `status: 'active'`.
+- `routes/postcards.ts:284` creates the parent post with `status: 'active'`.
 
 So an object attached to an active, public parent is served through the AUTHORIZED path
 regardless of its moderation state. Moderation status is not a containment boundary, and

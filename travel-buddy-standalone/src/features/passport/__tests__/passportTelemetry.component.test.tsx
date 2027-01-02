@@ -39,6 +39,24 @@ afterEach(() => {
 });
 
 describe('passportTelemetry — sink + helpers', () => {
+  it('keeps identifiers, relationship context and details out of diagnostics before wiring and after teardown', () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      trackPassportViewed('private-person', 'follower');
+      const events = spy();
+      trackStampViewed({ stampId: 'private-stamp', kind: 'city', verification: 'verified' });
+      expect(events[0].payload).toEqual({ stampId: 'private-stamp', kind: 'city', verification: 'verified' });
+      resetPassportTelemetrySink();
+      trackSharedContextViewed({ subjectId: 'private-person', factCount: 3, summary: 'Strong travel overlap' });
+      expect(log.mock.calls).toEqual([
+        ['[passportTelemetry]', 'passport_viewed'],
+        ['[passportTelemetry]', 'shared_context_viewed'],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('routes each track helper to the sink with the right type + payload', () => {
     const events = spy();
 

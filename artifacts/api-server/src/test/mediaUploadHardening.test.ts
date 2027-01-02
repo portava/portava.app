@@ -498,7 +498,7 @@ describe("POST /api/postcards/:id/media/:mediaId/complete — null-dim guard rej
                   post_id:           POST_ID,
                   user_id:           USER_ID,
                   media_type:        "video",
-                  processing_status: "pending",
+                  processing_status: "pending", moderation_status: "pending",
                   storage_path:      `${USER_ID}/video-test.mp4`,
                   storage_bucket:    "post-media",
                 },

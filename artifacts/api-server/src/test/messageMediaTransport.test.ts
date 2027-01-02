@@ -24,7 +24,7 @@ import {
   runMessagePartsSweep, runMessagePartsSweepTick, getMessagePartsSweepStatus, _resetMessagePartsSweepStatus,
 } from "../lib/messageMediaPartsSweep.js";
 import { PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from "../services/media/PendingUploadSweep.js";
-import { UPLOAD_RATE_LIMIT } from "../lib/mediaPipeline.js";
+import { UPLOAD_RATE_LIMIT } from "../lib/mediaPipeline.js"; import { PORTRAIT_MP4 as MP4 } from "./videoProbeFixtures.js";
 
 const ME = "aaaaaaaa-0000-4000-8000-000000000001";
 const OTHER = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -75,8 +75,8 @@ function bucketFake() {
       if (!o) return { data: null, error: { message: "not found" } };
       return { data: { arrayBuffer: async () => o.bytes.buffer.slice(o.bytes.byteOffset, o.bytes.byteOffset + o.bytes.length) }, error: null };
     },
-    async upload(path: string, body: Buffer) {
-      if (w.uploadFails) return { data: null, error: { message: "storage write failed" } };
+    async upload(path: string, body: Buffer, opts?: { upsert?: boolean }) {
+      if (w.uploadFails) return { data: null, error: { message: "storage write failed" } }; if (!opts?.upsert && w.objects.has(path)) return { data: null, error: { statusCode: "409", error: "Duplicate", message: "The resource already exists" } };
       w.objects.set(path, { bytes: Buffer.from(body), at: new Date(w.clock).toISOString() });
       return { data: { path }, error: null };
     },
@@ -184,7 +184,7 @@ describe("T223 resumable message-media upload", () => {
     putPart(s2.body.missingParts[0].uploadUrl, bigJpeg.subarray(RESUMABLE_CHUNK_BYTES));
     const a = await call("POST", "/media/upload-session/assemble", ME, sessionBody(bigJpeg));
     assert.equal(a.status, 201, JSON.stringify(a.body));
-    assert.match(a.body.url, new RegExp(`^post-media/${ME}/\\d+\\.`));
+    assert.match(a.body.url, new RegExp(`^post-media/${ME}/${UP}\\.`));
     assert.ok(a.body.thumbnailUrl, "the same derivatives /media/upload makes");
     const stored = [...w.objects.keys()].filter((k) => k.startsWith(`${ME}/`));
     assert.ok(stored.length >= 2, `object + derivatives under the caller's prefix: ${stored}`);
@@ -405,5 +405,74 @@ describe("V-TM A: the deletion tombstone, budgets and sweep edges", () => {
     assert.equal(r.status, 429);
     const other = await call("POST", "/media/upload-session", OTHER, sessionBody(gpsJpeg));
     assert.equal(other.status, 200);
+  });
+});
+
+describe("the same finish again, after its answer was lost", () => {
+  const mine = () => [...w.objects.keys()].filter((k) => k.startsWith(`${ME}/`)).sort();
+  async function sendParts(bytes: Buffer, mimeType = "image/jpeg") {
+    const s = await call("POST", "/media/upload-session", ME, sessionBody(bytes, mimeType));
+    for (const m of s.body.missingParts) putPart(m.uploadUrl, bytes.subarray(m.index * RESUMABLE_CHUNK_BYTES, m.index * RESUMABLE_CHUNK_BYTES + m.size));
+    return s.body;
+  }
+  const finish = (bytes: Buffer, mimeType = "image/jpeg") => call("POST", "/media/upload-session/assemble", ME, sessionBody(bytes, mimeType));
+
+  for (const [what, bytes, mime] of [["photo", () => gpsJpeg, "image/jpeg"], ["video", () => MP4, "video/mp4"]] as const) {
+    it(`a ${what} that was finished gives the same answer again, asks for no part again and is stored once`, async () => {
+      await sendParts(bytes(), mime);
+      const first = await finish(bytes(), mime);
+      assert.equal(first.status, 201, JSON.stringify(first.body));
+      const stored = mine();
+      for (let i = 0; i < 2; i += 1) assert.deepEqual(await finish(bytes(), mime), first);
+      const session = await call("POST", "/media/upload-session", ME, sessionBody(bytes(), mime));
+      assert.equal(session.body.complete, true);
+      assert.deepEqual(session.body.missingParts, []);
+      assert.equal(session.body.receivedBytes, bytes().length);
+      assert.deepEqual(mine(), stored);
+    });
+  }
+
+  it("a repeat counts like an upload, since it reads the whole file again", async () => {
+    await sendParts(gpsJpeg);
+    for (let i = 0; i < UPLOAD_RATE_LIMIT; i += 1) assert.equal((await finish(gpsJpeg)).status, 201);
+    assert.equal((await finish(gpsJpeg)).status, 429);
+  });
+
+  it("two finishes at once store it once and give one answer", async () => {
+    await sendParts(gpsJpeg);
+    const both = await Promise.all([finish(gpsJpeg), finish(gpsJpeg)]);
+    const answered = both.filter((r) => r.status === 201);
+    assert.ok(answered.length > 0, JSON.stringify(both));
+    for (const r of answered) assert.deepEqual(r.body, answered[0]!.body);
+    assert.equal(mine().filter((k) => !/\.(thumb|feed)\./.test(k)).length, 1, mine().join());
+    assert.deepEqual((await finish(gpsJpeg)).body, answered[0]!.body);
+  });
+
+  it("another file under the id of a stored one is stored too, and neither takes the other's place", async () => {
+    await sendParts(gpsJpeg);
+    const first = await finish(gpsJpeg);
+    const other = await sharp({ create: { width: 32, height: 48, channels: 3, background: { r: 0, g: 90, b: 200 } } }).jpeg().toBuffer();
+    putPart(`https://storage.test/upload/sign/message-upload-parts/${ME}/${UP}.parts/00000`, other);
+    const second = await finish(other);
+    assert.equal(second.status, 201, JSON.stringify(second.body));
+    assert.notEqual(second.body.path, first.body.path);
+    assert.deepEqual([second.body.width, second.body.height], [32, 48]);
+    assert.ok(w.objects.has(first.body.path) && w.objects.has(second.body.path));
+  });
+
+  it("a stored file that is gone since is not promised: its parts are asked for again", async () => {
+    await sendParts(gpsJpeg);
+    await finish(gpsJpeg);
+    for (const k of mine()) w.objects.delete(k);
+    assert.equal((await finish(gpsJpeg)).status, 409);
+    assert.equal((await call("POST", "/media/upload-session", ME, sessionBody(gpsJpeg))).body.missingParts.length, 1);
+  });
+
+  it("when Storage cannot be read, a repeat is told to try again, not that parts are missing", async () => {
+    await sendParts(gpsJpeg);
+    await finish(gpsJpeg);
+    w.listFails = true;
+    const r = await finish(gpsJpeg);
+    assert.ok(r.status >= 500, JSON.stringify(r));
   });
 });

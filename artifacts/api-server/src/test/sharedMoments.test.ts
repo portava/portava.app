@@ -335,8 +335,8 @@ describe("Shared Moments foundation", () => {
     assert.equal(state.shared_moment_audit_events.length, 1);
 
     const alreadyApproved = await approve(CONTRIBUTION_TWO);
-    assert.equal(alreadyApproved.status, 404);
-    assert.equal((await alreadyApproved.json() as any).error, "not_found");
+    assert.equal(alreadyApproved.status, 200, "the same decision again is done");
+    assert.deepEqual(await alreadyApproved.json(), { ok: true });
     assert.equal(state.shared_moment_audit_events.length, 1);
 
     const wrongMoment = await approve(CONTRIBUTION_THREE);

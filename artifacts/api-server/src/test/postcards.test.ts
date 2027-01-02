@@ -100,7 +100,7 @@ let allPrivacySettings: any[] = [];
 let allAccountStates: any[] = [];
 // One-shot failure injection for the next posts INSERT (simulates PostgREST
 // schema-cache errors like PGRST204). Consumed by builder.single().
-let failNextPostsInsert: { code: string; message: string } | null = null;
+let failNextPostsInsert: { code: string; message: string; concurrent?: Record<string, unknown> } | null = null;
 // One-shot failure injection for the next post_media UPDATE (simulates a
 // missing stamp_overlay column → PGRST204). Consumed by builder.then().
 let failNextMediaUpdate: { code: string; message: string } | null = null;
@@ -189,11 +189,15 @@ function buildFakeClient(tokenToId: Record<string, string>) {
       async single() {
         if (insertData !== null) {
           if (table === 'posts' && failNextPostsInsert) {
-            const error = failNextPostsInsert;
+            const { concurrent, ...error } = failNextPostsInsert;
+            if (concurrent) posts[POST_ID] = { ...insertData[0], id: POST_ID, ...concurrent };
             failNextPostsInsert = null; // one-shot: the retry succeeds
             return { data: null, error };
           }
           const row = { ...insertData[0], id: insertData[0].id ?? globalThis.crypto.randomUUID() };
+          if (table === 'post_media' && allPostMedia.some(m => m.id === row.id)) {
+            return { data: null, error: { code: '23505', message: 'duplicate media id' } };
+          }
           _storeInsert(table, row);
           return { data: row, error: null };
         }
@@ -272,6 +276,9 @@ function buildFakeClient(tokenToId: Record<string, string>) {
 
   return {
     async rpc(name: string, args: any) {
+      if (name === 'renew_postcard_upload') return {
+        data: allPostMedia.some(m => m.id === args.p_media && !m.deleted_at && m.processing_status === 'pending'), error: null,
+      };
       if (name === "account_recovery_status") return activeMediaAccountRead(name, args);
       if (name !== 'withdraw_postcard_media') return { data: null, error: { message: 'unhandled RPC' } };
       const row = allPostMedia.find(r => r.id === args.p_media && r.post_id === args.p_post);
@@ -406,6 +413,7 @@ after(async () => {
 });
 
 beforeEach(() => {
+  __flagRows = [];
   resetDb();
   __videoTotalBytes = 500_000;
   __videoHeadBytes = __testMp4Head();
@@ -416,6 +424,13 @@ beforeEach(() => {
 });
 
 // ── POST /api/postcards ───────────────────────────────────────────────────────
+
+it('the retired keyed address creates nothing (D27-2)', async () => {
+  const before = Object.keys(posts).length;
+  const r = await apiReq('POST', '/postcards/drafts/pu_same_12345', { visibility: 'private', caption: 'First post' }, TOKEN_OWNER);
+  assert.equal(r.status, 404);
+  assert.equal(Object.keys(posts).length, before);
+});
 
 describe('POST /api/postcards', () => {
   it('creates a post and returns its id', async () => {
@@ -595,6 +610,54 @@ describe('POST /api/postcards/:id/media/upload-url', () => {
       TOKEN_OWNER,
     );
     assert.equal(status, 400);
+  });
+
+  const reserve = (operationId: string, size = 500_000, token = TOKEN_OWNER) =>
+    apiReq('POST', `/postcards/${POST_ID}/media/upload-url`, { mimeType: 'image/jpeg', fileSizeBytes: size, operationId }, token);
+
+  it('replays a lost reservation at the cap and keeps a different asset out', async () => {
+    const op = globalThis.crypto.randomUUID();
+    const first = await reserve(op);
+    assert.equal(first.status, 200);
+    for (let i = 0; i < 9; i++) allPostMedia.push({ ...allPostMedia[0], id: globalThis.crypto.randomUUID() });
+    const replay = await reserve(op);
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.mediaId, first.body.mediaId);
+    assert.equal(replay.body.path, first.body.path);
+    assert.equal((await reserve(globalThis.crypto.randomUUID())).status, 400);
+    assert.equal(allPostMedia.length, 10);
+  });
+
+  it('concurrent reservations converge on one pending slot, with no cross-account reissue', async () => {
+    const op = globalThis.crypto.randomUUID();
+    const replies = await Promise.all([reserve(op), reserve(op)]);
+    assert.deepEqual(replies.map(r => r.status), [200, 200]);
+    assert.equal(replies[0].body.mediaId, replies[1].body.mediaId);
+    assert.equal(allPostMedia.length, 1);
+    assert.equal((await reserve(op, 500_000, TOKEN_OTHER)).status, 403);
+    assert.equal((await reserve(op, 999)).status, 409);
+    allPostMedia[0].processing_status = 'ready';
+    assert.equal((await reserve(op)).status, 409);
+    Object.assign(allPostMedia[0], { processing_status: 'pending', deleted_at: new Date().toISOString() });
+    assert.equal((await reserve(op)).status, 409);
+    assert.equal(allPostMedia.length, 1);
+  });
+
+  it('a slot that the clean-up is taking away is tried again later; one whose file was removed is not', async () => {
+    const op = globalThis.crypto.randomUUID(), idle = new Date(Date.now() - 3 * 3_600_000).toISOString(), now = new Date().toISOString();
+    assert.equal((await reserve(op)).status, 200);
+    const [slot] = allPostMedia, mediaId = slot.id;
+    Object.assign(slot, { updated_at: now, deleted_at: now });
+    assert.equal((await reserve(op)).status, 409, 'its owner or an administrator removed it');
+    slot.updated_at = idle; // the clean-up leaves the last activity as it was
+    const meanwhile = await reserve(op);
+    assert.deepEqual([meanwhile.status, meanwhile.body.uploadUrl], [500, undefined], 'no address into a slot that goes away');
+    assert.equal((await reserve(op, 999)).status, 409, 'another file never gets it');
+    slot.moderation_status = 'rejected';
+    assert.equal((await reserve(op)).status, 409);
+    allPostMedia.length = 0; // the clean-up is done
+    const again = await reserve(op);
+    assert.deepEqual([again.status, again.body.mediaId], [200, mediaId]);
   });
 
   it('returns a signed upload URL for a valid JPEG image', async () => {
@@ -794,6 +857,27 @@ describe('POST /api/postcards/:id/media/:mediaId/complete', () => {
     assert.equal(status, 200);
     assert.equal(allPostcards.length, 0, 'no postcard when add_to_passport=false');
   });
+
+  for (const held of [false, true]) {
+    it(`replaying a lost completion preserves media, counts, passport and moderation (held=${held})`, async () => {
+      if (held) __flagRows = [{ flag: 'media_moderation_classifier_enabled', enabled: true }];
+      seedPendingImage();
+      const path = `/postcards/${POST_ID}/media/${MEDIA_ID}/complete`;
+      const payload = { mimeType: 'image/jpeg', fileSizeBytes: 500_000 };
+      const first = await apiReq('POST', path, payload, TOKEN_OWNER);
+      assert.equal(first.status, 200);
+      assert.equal(allPostMedia[0].moderation_status, held ? 'flagged' : 'approved');
+      assert.equal(posts[POST_ID].media_count, held ? 0 : 1);
+      assert.equal(allPostcards.length, held ? 0 : 1);
+      const state = () => JSON.stringify([posts, allPostMedia, allPostcards, __storageUploads.length]);
+      const previous = state();
+      assert.equal((await apiReq('POST', path, payload, TOKEN_OTHER)).status, 403);
+      const replay = await apiReq('POST', path, payload, TOKEN_OWNER);
+      assert.equal(replay.status, 200);
+      assert.equal(replay.body.ok, true);
+      assert.equal(state(), previous);
+    });
+  }
 
   it('is idempotent — calling complete on an already-ready item returns 200', async () => {
     allPostMedia.push({
@@ -1384,9 +1468,10 @@ describe('GET /users/:username/passport/postcards — visibility gating', () => 
   }
 
   function seedPublicPostcard() {
+    Object.assign(posts[POST_ID], { content: 'Hello world', location_name: 'Shibuya' });
     allPostcards.push({
       id: POSTCARD_ID, post_id: POST_ID, user_id: TARGET_ID,
-      media_url: null, caption: 'Hello world', location_name: 'Shibuya',
+      media_url: null, caption: 'Hello, before the post was edited', location_name: 'Shibuya',
       location_city: 'Tokyo', location_country: 'Japan',
       location_verified: true, stamp_eligible: false, visibility: 'public',
       status: 'active', pinned_at: null, note: null,
@@ -1982,6 +2067,35 @@ describe('census-media §37.10 — the owner delete moves the cover, an uncounta
     return { client, release, reached: reachedP };
   }
 
+  for (const change of ['held', 'deleted', 'failed'] as const) {
+    it('a late completion cannot overwrite a concurrent ' + change + ' slot', async () => {
+      seedFile(A_ID, 0, 'pending', 'pending');
+      const path = `/postcards/${POST_ID}/media/${A_ID}/complete`;
+      const finish = () => apiReq('POST', path, { mimeType: 'image/jpeg', fileSizeBytes: 500_000 }, TOKEN_OWNER);
+      const g = gatedClient((table, verb, row) => table === 'post_media' && verb === 'update' && row.processing_status === 'ready');
+      _setTestClient(g.client, true);
+      const late = finish();
+      await g.reached;
+      try {
+        if (change === 'held') {
+          __flagRows = [{ flag: 'media_moderation_classifier_enabled', enabled: true }];
+          const winner = await finish();
+          assert.equal(winner.status, 200);
+          assert.equal(status(A_ID), 'flagged');
+        } else if (change === 'deleted') {
+          assert.equal((await ownerDelete(A_ID)).status, 200);
+        } else allPostMedia[0].processing_status = 'failed';
+      } finally { g.release(); }
+      const result = await late;
+      assert.equal(result.status, change === 'held' ? 200 : 409);
+      if (change === 'held') assert.equal(status(A_ID), 'flagged');
+      if (change === 'failed') assert.equal(allPostMedia[0].processing_status, 'failed');
+      if (change === 'deleted') { assert.equal(allPostMedia.length, 1); assert.ok(allPostMedia[0].deleted_at); } // withdrawal retains the row (4039)
+      assert.equal(posts[POST_ID].media_count,0);
+      assert.equal(allPostcards.length,0);
+    });
+  }
+
   // ── Item 1 ──
   it('ITEM 1 — the OWNER deleting the cover file moves the cover to the next file that counts; deleting the last clears it', async () => {
     seedFile(A_ID, 0); seedFile(B_ID, 1); seedPassport(url(A_ID), 2);
@@ -2289,5 +2403,59 @@ describe('DELETE /api/postcards/:id/media/:mediaId — 2098 moderation pin (409,
     assert.equal(allPostMedia.length, 1, 'the now-flagged row survives');
     assert.deepEqual(removed, []);
     assert.equal(posts[POST_ID].media_count, 1);
+  });
+});
+
+
+describe('4028 operation retries on POST /postcards', () => {
+  const request = { operationId: '10000000-0000-4000-8000-000000000123', visibility: 'public', deferPublication: true };
+  function race(concurrent: Record<string, unknown>) {
+    failNextPostsInsert = { code: '23505', message: 'duplicate operation', concurrent };
+    return apiReq('POST', '/postcards', request, TOKEN_OWNER);
+  }
+  it('returns the winner of simultaneous creates and preserves a published receipt', async () => {
+    const created = await race({});
+    assert.equal(created.status, 201);
+    assert.equal(created.body.id, POST_ID);
+    Object.assign(posts[POST_ID], { content: 'Edited later', postcard_draft_state: 'published', postcard_requested_visibility: null, visibility: 'public' });
+    const repeated = await apiReq('POST', '/postcards', request, TOKEN_OWNER);
+    assert.equal(repeated.status, 201);
+    assert.equal(repeated.body.id, POST_ID);
+    assert.equal(Object.keys(posts).length, 1);
+  });
+  it('accepts an identical draft and refuses changed content under the same operation', async () => {
+    const original = { ...request, caption: 'First', placeId: 'here', locationLat: 0, locationLng: 1 };
+    const send = (changes: Record<string, unknown>) => apiReq('POST', '/postcards', { ...original, ...changes }, TOKEN_OWNER);
+    const created = await send({});
+    assert.equal(created.status, 201);
+    const replay = await send({});
+    assert.equal(replay.status, 201);
+    assert.equal(replay.body.id, created.body.id);
+    for (const change of [{ caption: 'Second' }, { placeId: 'there' }, { locationLat: 1 }, { addToPassport: false },
+      { canonicalLocationId: '20000000-0000-4000-8000-000000000123' }, { locationName: 'Other' }, { locationCity: 'New' }, { locationCountry: 'US' }, { locationLng: 0 }]) {
+      const conflict = await send(change);
+      assert.equal(conflict.status, 409, JSON.stringify(change));
+      assert.equal(conflict.body.error, 'draft_conflict');
+    }
+  });
+  for (const mismatch of [{ trip_id: MEDIA_ID }, { postcard_requested_visibility: 'private' }, { postcard_publish_on_complete: true }]) {
+    it('refuses a different ' + Object.keys(mismatch)[0], async () => {
+      const result = await race(mismatch);
+      assert.equal(result.status, 409);
+      assert.equal(result.body.error, 'draft_conflict');
+    });
+  }
+  for (const closed of [{ postcard_draft_state: 'cancelled' }, { deleted_at: '2026-12-23' }, { status: 'removed' }]) {
+    it('does not resume a closed operation with ' + Object.keys(closed)[0], async () => {
+      const result = await race(closed);
+      assert.equal(result.status, 409);
+      assert.equal(result.body.error, 'draft_cancelled');
+    });
+  }
+  it('does not return a different author’s operation or repeat the insert', async () => {
+    const result = await race({ author_id: OTHER_ID });
+    assert.equal(result.status, 500);
+    assert.equal(result.body.id, undefined);
+    assert.equal(Object.keys(posts).length, 1);
   });
 });

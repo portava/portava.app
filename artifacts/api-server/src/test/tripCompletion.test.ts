@@ -7,7 +7,7 @@
  * Covers:
  *  V. PATCH with past dates → status computed as "completed" → first_trip_completed stamp awarded
  *  W. solo_traveler awarded when the trip has exactly one member
- *  X. international_voyager awarded when destination_country is set
+ *  X. international_voyager awarded for a destination outside the traveler’s home country
  *  Y. Idempotency: second PATCH on an already-completed trip does not double-insert stamps
  *  Z. stamp_system_v2_enabled=false → PATCH succeeds but no stamps are inserted
  *
@@ -88,7 +88,7 @@ function makeDB(overrides: Partial<FakeDB> = {}): FakeDB {
     stamp_progress:       [],
     notifications:        [],
     notification_devices: [],
-    profiles:             [{ id: OWNER_ID, role: "user" }],
+    profiles:             [{ id: OWNER_ID, role: "user", home_country: "US" }],
     blocks:               [],
     plan_editors:         [],
     // H4 (census-highlights-memories): a completion stamp needs occurrence
@@ -297,7 +297,7 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
       const res = await fetch(`${base()}/trips/${TRIP_ID}`, {
         method:  "PATCH",
         headers: authHeaders(),
-        body:    JSON.stringify({}),
+        body:    JSON.stringify({ status: "completed" }),
       });
       // Verify the HTTP call succeeded before proceeding
       assert.equal(res.status, 200, `PATCH failed: ${JSON.stringify(await res.json())}`);
@@ -321,7 +321,7 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
       assert.equal(stamps.length, 1, `Expected 1 solo_traveler stamp, got ${stamps.length}`);
     });
 
-    it("international_voyager stamp is awarded (destination_country is set)", () => {
+    it("international_voyager stamp is awarded (US home, French destination)", () => {
       const stamps = userStampsWithSlug(db, OWNER_ID, "international_voyager");
       assert.equal(stamps.length, 1, `Expected 1 international_voyager stamp, got ${stamps.length}`);
     });
@@ -365,14 +365,14 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
 
       // First PATCH
       await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       await new Promise((r) => setTimeout(r, SETTLE_MS));
       stampsAfterFirst = db.user_stamps.length;
 
       // Second PATCH
       await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       await new Promise((r) => setTimeout(r, SETTLE_MS));
     });
@@ -414,14 +414,14 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
       _setTestClient(makeFakeClient(db) as any, true);
 
       await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       await new Promise((r) => setTimeout(r, SETTLE_MS));
     });
 
     it("PATCH still returns 200", async () => {
       const res = await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       assert.equal(res.status, 200);
     });
@@ -458,7 +458,7 @@ describe("PATCH /api/trips/:tripId → stamp award integration", async () => {
 
     it("returns 403 when caller is not the trip owner", async () => {
       const res = await fetch(`${base()}/trips/${TRIP_ID}`, {
-        method: "PATCH", headers: authHeaders(), body: JSON.stringify({}),
+        method: "PATCH", headers: authHeaders(), body: JSON.stringify({ status: "completed" }),
       });
       assert.equal(res.status, 403, `Expected 403, got ${res.status}`);
     });

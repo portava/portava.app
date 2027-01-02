@@ -103,7 +103,7 @@ interface State {
   blocks: Array<{ blocker_id: string; blocked_id: string }>;
   launchControls: any[];
   cityRestrictions: any[];
-  restrictionsError: boolean;
+  restrictionsError: boolean; exceptionsError?: boolean;
   userLimits: Record<string, any>;
   availability: any[];
   availabilityExceptions: any[];
@@ -220,7 +220,7 @@ function makeClient() {
             }
             return { data: this._maybeSingle ? (rows[0] ?? null) : rows, error: null };
           }
-          return { data: null, error: null };
+          const pkg = t === "rent_buddy_packages" && this._maybeSingle ? state.packages[this._eq("id")] : null; return { data: pkg ? Object.assign(pkg, this._updateData) : null, error: null };
         }
 
         // ── Selects ─────────────────────────────────────────────────────────
@@ -333,7 +333,7 @@ function makeClient() {
         }
 
         if (t === "buddy_availability_exceptions") {
-          let rows = [...state.availabilityExceptions];
+          if (state.exceptionsError) return { data: null, error: { message: "boom" } }; let rows = [...state.availabilityExceptions];
           for (const [op, col, val] of this._filters) {
             if (op === "eq")  rows = rows.filter((r: any) => r[col] === val);
             if (op === "lte") rows = rows.filter((r: any) => r[col] <= val);
@@ -352,6 +352,13 @@ function makeClient() {
   }
 
   return {
+    async rpc(name:string,args:{p_offer:string;p_actor:string}){
+      if(name==="rab_radar_visible")return {data:[{id:"fixture-request"}],error:null};
+      if(name!=="rab_market_offer_terms")return {data:null,error:{message:"unknown RPC"}};
+      const o=state.offers[args.p_offer];
+      return {data:o && o.request?.traveler_id===args.p_actor ? {offer:o.id,buddy:o.buddy_profile_id,
+        country:o.request.country_code,city:o.request.city,totalMinor:Number(o.proposed_price_usd)*100,paymentMode:o.payment_mode} : null,error:null};
+    },
     from: (table: string) => fakeTable(table),
     auth: {
       getUser: async (token: string) => {
@@ -413,7 +420,7 @@ before(async () => {
   app.use(specAliasRewrite);
   app.use("/api", rentABuddyRouter);
   app.use("/api", rentABuddyMarketplaceRouter);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", err => err ? reject(err) : resolve()); });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}`;
 });
@@ -444,6 +451,7 @@ async function packageBook(): Promise<{ status: number; body: any }> {
 async function offerAccept(): Promise<{ status: number; body: any }> {
   const offer = seedOffer(currentCategory);
   return req("POST", `/api/rent-a-buddy/offers/${offer}/accept`, {
+    appointmentProtocol:1,
     // offer.payment_mode drives the cash/full-in-app restriction checks
   });
 }
@@ -470,7 +478,8 @@ describe("all creation paths seat a booking when every gate passes", () => {
       currentCategory = "city";
       const r = await p.run();
       assert.ok(r.status === 200 || r.status === 201, `expected success, got ${r.status}: ${JSON.stringify(r.body)}`);
-      assert.equal(state.insertedBookings.length, 1, "exactly one booking row should be created");
+      assert.equal(state.insertedBookings.length,p.name==="offer-accept"?0:1);
+      if(p.name==="offer-accept")assert.ok(r.body.version);
     });
   }
 });
@@ -565,7 +574,7 @@ describe("rent_buddy_city_restrictions changes booking-gate behaviour", () => {
       id: "cr-1", city: "Miami", category: null,
       require_public_meetup: true, disable_deposit_cash: false, require_full_in_app: false,
     }];
-    const blocked = await directBooking({ meetupLocation: "come to my room" });
+    const blocked = await directBooking({ meetupLocation: "my flat" });
     assert.equal(blocked.status, 400, JSON.stringify(blocked.body));
     assert.equal(blocked.body.error, "public_meetup_required");
     assert.equal(state.insertedBookings.length, 0, "no booking row should be created");
@@ -597,9 +606,10 @@ describe("rent_buddy_city_restrictions changes booking-gate behaviour", () => {
     // Baseline: an offer priced with deposit_plus_cash is accepted with no restriction.
     const okOffer = seedOffer("city");
     state.offers[okOffer].payment_mode = "deposit_plus_cash";
-    const ok = await req("POST", `/api/rent-a-buddy/offers/${okOffer}/accept`, {});
+    const ok = await req("POST", `/api/rent-a-buddy/offers/${okOffer}/accept`, {appointmentProtocol:1});
     assert.ok(ok.status === 200 || ok.status === 201, `baseline should succeed, got ${ok.status}: ${JSON.stringify(ok.body)}`);
-    assert.equal(state.insertedBookings.length, 1);
+    assert.equal(state.insertedBookings.length, 0);
+    assert.equal(ok.body.terms.paymentMode,"deposit_plus_cash");
 
     // With disable_deposit_cash, the same offer acceptance is rejected.
     state.insertedBookings = [];
@@ -734,7 +744,7 @@ function installPayments(payments: Record<string, "no_party" | "no_recipient" | 
     return new Proxy(inner, {
       get(target, prop) {
         if (prop === "insert" || prop === "update" || prop === "upsert") {
-          return (...args: unknown[]) => { publishWrites.push(`${String(prop)}:${table}`); return (target as any)[prop](...args); };
+          return (...args: unknown[]) => { publishWrites.push(`${String(prop)}:${table}`); publishRows.push(args[0]); return (target as any)[prop](...args); };
         }
         const v = Reflect.get(target, prop, target);
         return typeof v === "function" ? v.bind(target) : v;
@@ -744,7 +754,7 @@ function installPayments(payments: Record<string, "no_party" | "no_recipient" | 
   _setTestClient(c, true);
   _setTestServiceClient(c);
 }
-let publishWrites: string[] = [];
+let publishWrites: string[] = [], publishRows: any[] = [];
 
 describe("OD-PAY-10: no booking is created against a buddy whose payment-provider verification does not hold", () => {
   const all = [...paths, { name: "direct", run: () => directBooking() }];
@@ -879,7 +889,7 @@ describe("N-1: every booking door refuses while identity verification is not ope
       state.flags[RETIRED_KYC_OVERRIDE] = true;
       const r = await d.run();
       assert.ok(r.status === 200 || r.status === 201, `${r.status} ${JSON.stringify(r.body)}`);
-      assert.equal(state.insertedBookings.length, 1);
+      assert.equal(state.insertedBookings.length,d.name==="offer-accept"?0:1);
     });
   }
 });
@@ -976,7 +986,7 @@ describe("P-1: every door asks identity coverage for the booking's service count
       currentCategory = "city";
       const r = await underCoverage(["US"], [], () => d.run());
       assert.ok(r.status === 200 || r.status === 201, `${r.status} ${JSON.stringify(r.body)}`);
-      assert.equal(state.insertedBookings.length, 1);
+      assert.equal(state.insertedBookings.length,d.name==="offer-accept"?0:1);
     });
   }
   for (const d of [
@@ -993,4 +1003,165 @@ describe("P-1: every door asks identity coverage for the booking's service count
       assert.equal(state.insertedBookings.length, 0);
     });
   }
+});
+
+describe("RAB marketplace product entry points",()=>{
+  const root="/api/rent-a-buddy/products";
+  it("refuses non-staff access to moderation, recruiting and pilot counts",async()=>{
+    for(const path of ["/studio/moderation","/staffing?month=2040-10-01","/trial-report"]){
+      assert.equal((await req("GET",root+path)).status,403);
+    }
+  });
+  it("rejects asserted staff approval and private itinerary fields before saving a draft",async()=>{
+    const body={series:"45454545-4545-4454-8454-454545454545",edition:0,action:"approve",content:{ticketNumber:"private"}};
+    assert.equal((await req("POST",root+"/studio",body)).status,400);
+    const gap={enrollment:body.series,startsAt:"2040-10-01T10:00:00Z",returnBy:"2040-10-01T11:00:00Z",approved:true,shared:{ticketNumber:"private"}};
+    assert.equal((await req("POST",root+"/gaps",gap)).status,400);
+  });
+  it("refuses a referral payload that attempts to choose another traveler or include their private details",async()=>{
+    const body={id:"45454545-4545-4454-8454-454545454545",action:"approve",traveler:"other",shared:{name:"Traveler",goal:"Museum",language:"English",address:"private"}};
+    assert.equal((await req("POST",root+"/introductions",body)).status,400);
+  });
+  it("binds a Studio draft to the signed-in actor and returns the version from the database",async()=>{
+    const calls:Array<[string,{p_series:string;p_actor:string;p_body:unknown}]>=[];
+    const db={...makeClient(),rpc:async(name:string,args:{p_series:string;p_actor:string;p_body:unknown})=>{calls.push([name,args]);return {data:{series:args.p_series,edition:1,state:"draft"},error:null};}};
+    _setTestServiceClient(db as any);
+    const content={title:"Museum walk",audience:"Visitors",market:"Fixture",service:"culture",hours:1,feeMinor:4000,capacity:2,itinerary:["Museum"],meeting:"Square",includes:[],excludes:["Admission"],addons:[],transport:"Walk",accessibility:"Lift",fallback:"Gallery"};
+    const r=await req("POST",root+"/studio",{series:"45454545-4545-4454-8454-454545454545",edition:0,action:"save",content});
+    assert.equal(r.status,200);assert.equal(r.body.data.edition,1);assert.equal(calls[0][1].p_actor,TRAVELER_ID);assert.deepEqual(calls[0][1].p_body,content);
+  });
+});
+
+// ── Gate: the meeting place has to be public ───────────────────────────────────
+// `new_buddy_public_only` is true for every Buddy (DDL default, no writer), so an
+// ordinary booking may not name a private place. The route tested the CITY for it.
+// Each case ends with a public place being taken, so a gate that refuses
+// everything fails here too. The short request is in rentABuddySpecParity.test.ts.
+
+const PRIVATE_PLACES: unknown[] = [
+  "my apartment", "my flat", "My house", "a private apartment", "Come to my room", "The hotel room, floor 3", "my\n apartment", "my\0 apartment",
+  { type: "private" }, { type: "public", name: "my apartment" }, ["my apartment"],
+];
+
+describe("a private meeting place is refused, and nothing is stored", () => {
+  beforeEach(() => {
+    currentCategory = "city";
+    state.buddyProfiles[BUDDY_PROF].new_buddy_public_only = true;
+  });
+
+  const refused = (r: { status: number; body: any }, what: unknown) => {
+    assert.deepEqual([r.status, r.body.error], [400, "invalid_location"], `${JSON.stringify(what)}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.message, /public location/);
+    assert.equal(state.insertedBookings.length, 0, `${JSON.stringify(what)}: no booking row should be created`);
+  };
+  const taken = (r: { status: number; body: any }, rows: number) => {
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(state.insertedBookings.length, rows);
+  };
+
+  it("POST /bookings: refused for an ordinary booking; a public place, and none, are taken", async () => {
+    for (const place of PRIVATE_PLACES) refused(await directBooking({ meetupLocation: place }), place);
+    taken(await directBooking({ meetupLocation: "Hotel lobby" }), 1);
+    taken(await directBooking({ meetupLocation: { type: "public", name: "Museum entrance" } }), 2);
+    taken(await directBooking(), 3);
+  });
+
+  it("POST /bookings: it is the Buddy's rule that refuses, and nightlife has it without the Buddy's", async () => {
+    refused(await directBooking({ meetupLocation: "my apartment" }), "city");
+    state.buddyProfiles[BUDDY_PROF].new_buddy_public_only = false;
+    currentCategory = "nightlife";
+    refused(await directBooking({ meetupLocation: "my apartment" }), "nightlife");
+    currentCategory = "city";
+    taken(await directBooking({ meetupLocation: "my apartment" }), 1);
+  });
+
+  it("rebook: refused when the old booking has a private place; with a public one, or none stored, it is taken", async () => {
+    const again = (label?: string) => {
+      const original = seedCompletedBooking();
+      if (label) state.bookings[original].rab_meeting_label = label;
+      return req("POST", `/api/buddy-bookings/${original}/rebook`, { bookingDate: FUTURE_DATE, startTime: "10:00" });
+    };
+    for (const place of ["my apartment", "my flat"]) refused(await again(place), place);
+    taken(await again("Museum entrance, by the clock"), 1);
+    taken(await again(), 2);
+  });
+});
+
+// ── A day the Buddy has blocked ─────────────────────────────────────────────
+describe("no way of making a booking lands on a day its Buddy has blocked, or that could not be read", () => {
+  const PATHS = { "package-book": packageBook, rebook, "POST /bookings": () => directBooking() };
+  const blocked = (from: string, to: string | null, exception_type = "vacation") => ({ id: "ex-1", buddy_id: BUDDY_PROF, exception_date: from, end_date: to, exception_type });
+  const later = (days: number) => new Date(Date.now() + 86400000 * (14 + days)).toISOString().slice(0, 10);
+  beforeEach(() => { currentCategory = "city"; });
+
+  for (const [name, book] of Object.entries(PATHS)) {
+    it(name, async () => {
+      for (const row of [blocked(FUTURE_DATE, null, "blocked"), blocked(later(-3), later(2))]) {
+        state.availabilityExceptions = [row];
+        const refused = await book();
+        assert.deepEqual([refused.status, refused.body.error, state.insertedBookings.length], [409, "buddy_unavailable", 0]);
+      }
+      state.availabilityExceptions = [];
+      state.exceptionsError = true;
+      const unread = await book();
+      assert.deepEqual([unread.status, state.insertedBookings.length], [503, 0], JSON.stringify(unread.body));
+      state.exceptionsError = false;
+      state.availabilityExceptions = [blocked(later(-3), later(-1)), blocked(later(1), null)]; // the days around it
+      const free = await book();
+      assert.deepEqual([free.status, state.insertedBookings.length], [201, 1], JSON.stringify(free.body));
+    });
+  }
+
+  it("a package is not booked for something that is no date", async () => {
+    for (const bookingDate of ["next friday", 20270101, "2027-1-1"]) {
+      const { status } = await req("POST", `/api/rent-a-buddy/packages/${seedPackage("city")}/book`, { bookingDate, groupSize: 1 });
+      assert.deepEqual([status, state.insertedBookings.length], [400, 0], String(bookingDate));
+    }
+  });
+});
+
+// Owner, 2026-10-04: "The first release has no deposit." A new offer or package cannot ask for one, whoever sends it: an
+// app that is older than this rule still has the field. What is stored from before stays readable.
+describe("no new offer and no new package asks for a deposit", () => {
+  const send = (method: string, path: string, body: unknown) => req(method, `/api/rent-a-buddy${path}`, body, BUDDY_TOKEN);
+  const offer = (body: object) => send("POST", "/requests/rq-open/offers", { proposedPriceUsd: 80, ...body });
+  beforeEach(() => { installPayments({}); publishWrites = []; publishRows = []; });
+  const refused = (r: { status: number; body: any }) => {
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.equal(r.body.error, "invalid_payload");
+    assert.match(r.body.message, /can't ask for a deposit/);
+    assert.deepEqual(publishWrites, []);
+  };
+
+  for (const deposit of [20, "20", 0.5, -1, "a lot", true]) for (const paymentMode of ["deposit_plus_cash", "full_in_app"]) it(`an offer with the deposit ${JSON.stringify(deposit)} (${paymentMode}) is refused, and nothing is stored`, async () => {
+    refused(await offer({ depositAmountUsd: deposit, cashBalanceDue: 60, paymentMode }));
+  });
+
+  for (const deposit of [undefined, null, 0, "0"]) it(`without one (${JSON.stringify(deposit)}) the whole price is paid in cash or in the app, whatever cash was sent along`, async () => {
+    for (const [paymentMode, cash] of [["deposit_plus_cash", 80.3], ["full_in_app", 0], [undefined, 0]] as const) {
+      publishRows = [];
+      const r = await offer({ proposedPriceUsd: 80.3, depositAmountUsd: deposit, cashBalanceDue: 5, paymentMode });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.deepEqual([publishRows[0].deposit_amount_usd, publishRows[0].cash_balance_usd], [0, cash], String(paymentMode));
+    }
+  });
+
+  for (const ask of [{ depositRequired: true }, { depositPercent: 20 }]) it(`a package with ${JSON.stringify(ask)} is refused, new or changed`, async () => {
+    refused(await send("POST", "/me/packages/v2", { title: "Old town walk", category: "city", priceUsd: 40, ...ask }));
+    seedPackage();
+    refused(await send("PATCH", "/me/packages/v2/pkg-1", ask));
+  });
+
+  it("a new package is stored without one, also where the app does not mention it and the column's default is 20", async () => {
+    await send("POST", "/me/packages/v2", { title: "Old town walk", category: "city", priceUsd: 40, depositRequired: false, depositPercent: 0 });
+    await send("POST", "/dashboard/packages", { title: "Old town walk", category: "city", durationH: 2, priceUsd: 40 });
+    assert.deepEqual(publishRows.map((row) => [row.deposit_required, row.deposit_percent]), [[false, 0], [false, 0]]);
+  });
+
+  it("a package from before says no deposit, because none was ever taken, and can still be changed", async () => {
+    Object.assign(state.packages[seedPackage()], { deposit_required: true, deposit_percent: 20 });
+    const r = await send("PATCH", "/me/packages/v2/pkg-1", { title: "Renamed" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.pkg.depositRequired, r.body.pkg.depositPercent], [false, 0]);
+  });
 });

@@ -51,7 +51,7 @@ import {
 const B = "bbbb0000-0000-4000-8000-00000000000b";
 const TOK_B = "tok-b";
 const Q = "destination=Miami&lat=25.77&lng=-80.19&radiusKm=10";
-const CACHE_A_FOOD = "miami:food:10";
+const CACHE_A_FOOD = "miami:food:10:at(25.77,-80.19)";
 
 const realFetch = globalThis.fetch;
 let overpassCalls = 0;
@@ -187,7 +187,7 @@ describe("DV-03's leg: every per-viewer rule holds on the unranked cache-A path"
   });
 
   it("I4 DEFECT: the age gate withholds a REAL Overpass bar (category = the tab, type = 'bar') from a minor", async () => {
-    w.tables.profiles!.find((r) => r.id === A)!.date_of_birth = "2012-01-01";
+    w.tables.profiles!.find((r) => r.id === A)!.date_of_birth = `${new Date().getUTCFullYear() - 14}-01-01`;
     const minor = await get(`/discovery?${Q}&category=for_you&ageFilter=open_to_me`, TOK_A);
     assert.ok(!minor.ids.includes("node/3"),
       `a bar shaped exactly as mapOsmElementToPlace shapes it was served to a minor: ${JSON.stringify(minor.ids)}`);

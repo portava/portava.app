@@ -112,10 +112,10 @@ function makeAdminFakeClient(opts: {
       const b: any = {
         select:     (_cols?: string, _opts?: any) => makeB(_rows),
         insert:     (data: any) => { _rows = Array.isArray(data) ? data.map((d: any) => ({...d})) : [{ ...data }]; return makeB(_rows); },
-        update:     (data: any) => { _rows = _rows.map((r: any) => ({ ...r, ...data })); return makeB(_rows); },
+        update:     (data: any) => { _rows = _rows.map((r: any) => Object.defineProperty({ ...r, ...data }, "was", { value: r })); return makeB(_rows); }, // `was`: the filters of an UPDATE look at the row as it stood
         upsert:     (data: any, _opts?: any) => { _rows = Array.isArray(data) ? data.map((d: any) => ({...d})) : [{ ...data }]; return makeB(_rows); },
         delete:     () => makeB([]),
-        eq:         (col: string, val: any) => makeB(_rows.filter((r: any) => r[col] == val)),
+        eq:         (col: string, val: any) => makeB(_rows.filter((r: any) => (r.was ?? r)[col] == val)),
         neq:        (col: string, val: any) => makeB(_rows.filter((r: any) => r[col] != val)),
         is:         (col: string, val: any) => makeB(val === null ? _rows.filter((r: any) => r[col] == null) : _rows.filter((r: any) => r[col] == val)),
         ilike:      (col: string, pat: string) => {
@@ -641,8 +641,8 @@ describe("Admin reports: hide-content", () => {
     assert.equal(r.body?.contentHidden, true);
     assert.equal(r.body?.status, "in_review");
     assert.equal(postWrites.length, 1);
-    assert.equal(postWrites[0].status, 'hidden');
-    assert.equal(postWrites[0].post_status, undefined, 'moderation must not write a nonexistent removed delayed-release state');
+    assert.equal(postWrites[0].status, undefined, "status is the author's: they archive with it and take it back");
+    assert.equal(postWrites[0].post_status, 'private', 'a label the column has, and one its author cannot undo (lib/postRejection.ts)');
   });
 
   it("audits the moderation action against the post OWNER, not the admin", async () => {

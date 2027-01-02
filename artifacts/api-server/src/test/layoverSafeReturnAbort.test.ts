@@ -496,11 +496,11 @@ describe("§15.2 recompute, do NOT append delay minutes", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("§15 the return reminder — the two defects, not the delivery question", () => {
-  // The DELIVERY question (server push vs client-scheduled local notification)
-  // is an OPEN OWNER DECISION, `LAYOVER_RETURN_REMINDER_DELIVERY` in
-  // docs/architecture/blocker-ledger.md. Nothing here asserts anything about
-  // it: no push is sent by this code and none is asserted. What is asserted is
-  // that the two things that were WRONG are no longer wrong.
+  // The DELIVERY question (`LAYOVER_RETURN_REMINDER_DELIVERY` in
+  // docs/architecture/blocker-ledger.md) was decided on 27 December 2026: the
+  // server sends, see layoverReturnReminders.test.ts. Not by this function: no
+  // push is sent by this code and none is asserted. What is asserted is that
+  // the two things that were WRONG are no longer wrong.
 
   function reminderDb(opts: { token?: string | null; failures?: Record<string, { message: string }> } = {}) {
     const tables: Record<string, any[]> = {

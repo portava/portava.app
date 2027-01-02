@@ -31,6 +31,26 @@ describe('trip lifecycle actions', () => {
     assert.deepEqual(mod.lifecycleActions('upcoming', false), []);
   });
 
+  it('anybody else on the trip may leave it when the server says so, and the organizer never', async () => {
+    assert.deepEqual(mod.lifecycleActions('upcoming', false, true), ['leave']);
+    assert.deepEqual(mod.lifecycleActions('upcoming', false, false), []);
+    assert.ok(!mod.lifecycleActions('upcoming', true, true).includes('leave'));
+    respond = () => json({ status: 'left', tripId: 't1' });
+    assert.equal((await mod.runLifecycleAction('t1', 'leave', 'life:leave:k')).state, 'done');
+    assert.deepEqual([calls[0]!.url, calls[0]!.init?.method, (calls[0]!.init?.headers as Record<string, string>)['Idempotency-Key']], ['http://api.test/api/trips/t1/leave', 'POST', 'life:leave:k']);
+  });
+
+  it('reads the place on the trip, and an answer without both facts is not an answer', async () => {
+    respond = () => json({ member: true, canLeave: false });
+    assert.deepEqual(await mod.readTripPlace('t1'), { state: 'ok', data: { member: true, canLeave: false } });
+    for (const body of [{ member: true }, { canLeave: true }, {}]) {
+      respond = () => json(body);
+      assert.equal((await mod.readTripPlace('t1')).state, 'unavailable');
+    }
+    respond = () => json({ error: 'not_found' }, 404);
+    assert.equal((await mod.readTripPlace('t1')).state, 'unavailable', 'an older server');
+  });
+
   it('each action POSTs its own route with the intent\'s Idempotency-Key — the route issues CANCEL_TRIP / COMPLETE_TRIP / ARCHIVE_TRIP', async () => {
     for (const [action, path] of [['cancel', 'cancel'], ['complete', 'complete'], ['archive', 'archive']] as const) {
       calls = [];
@@ -51,6 +71,16 @@ describe('trip lifecycle actions', () => {
     assert.equal(calls[0]!.url, 'http://api.test/api/trips/t1');
   });
 
+  it('a Trail payment that the action did not end is carried with the answer, and only in the two words the server uses', async () => {
+    for (const [header, payment] of [['pending', 'pending'], ['unknown', 'unknown'], ['cancelled', undefined], [null, undefined]] as const) {
+      const headers: Record<string, string> = header ? { 'X-Trail-Payment': header } : {};
+      respond = () => new Response(JSON.stringify({ status: 'cancelled' }), { status: 200, headers });
+      assert.deepEqual(await mod.runLifecycleAction('t1', 'cancel', 'k'), { state: 'done', data: { status: 'cancelled' }, status: 200, ...(payment ? { payment } : {}) });
+      respond = () => new Response(null, { status: 204, headers });
+      assert.deepEqual(await mod.runLifecycleAction('t1', 'delete', 'k'), { state: 'done', data: null, status: 204, ...(payment ? { payment } : {}) });
+    }
+  });
+
   it('the kernel\'s refusal is carried by name; an unreachable server is unavailable, not refused', async () => {
     respond = () => json({ error: 'invalid_state_transition', message: 'A completed trip cannot become cancelled', reason: 'TRIP_LIFECYCLE_INVALID_TRANSITION' }, 409);
     const r = await mod.runLifecycleAction('t1', 'cancel', 'k');
@@ -65,7 +95,7 @@ describe('trip lifecycle actions', () => {
     assert.equal(r.state, 'ok');
     if (r.state === 'ok') {
       assert.equal(r.data.lifecycle, 'PLANNING');
-      assert.equal(mod.lifecycleLabel(r.data), 'Planning — 1 fact could not be read');
+      assert.equal(mod.lifecycleLabel(r.data), 'Planning. 1 fact could not be read');
     }
     respond = () => json({ tripId: 't1' });
     assert.equal((await mod.fetchTripLifecycle('t1')).state, 'unavailable');

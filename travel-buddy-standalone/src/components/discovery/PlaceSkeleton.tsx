@@ -1,102 +1,60 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Animated, StyleSheet } from 'react-native';
-import { color, space, radius } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { space } from '../../theme/tokens.ts';
+import { useReducedMotionSetting } from '../../features/wall/hooks/useReducedMotionSetting.ts';
 
-function SkeletonBox({ width, height, style }: { width: number | string; height: number; style?: object }) {
-  const opacity = useRef(new Animated.Value(0.4)).current;
+/** The shape of a PlaceCard: the photograph, the name, two lines and the buttons. */
+export function PlaceCardSkeleton() {
+  const [opacity] = useState(() => new Animated.Value(1));
+  const still = useReducedMotionSetting();
 
   useEffect(() => {
+    if (still) { opacity.setValue(1); return; }
     const anim = Animated.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.4, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.55, duration: 800, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 800, useNativeDriver: true }),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [opacity]);
+  }, [opacity, still]);
 
   return (
-    <Animated.View
-      style={[
-        { width, height, borderRadius: 6, backgroundColor: color.haze, opacity },
-        style,
-      ]}
-    />
+    <Animated.View style={[styles.card, { opacity }]} aria-hidden>
+      <View style={styles.photo} />
+      <View style={[styles.line, styles.name]} />
+      <View style={[styles.line, styles.long]} />
+      <View style={[styles.line, styles.short]} />
+      <View style={styles.buttons}><View style={[styles.button, styles.main]} /><View style={styles.button} /><View style={styles.button} /></View>
+    </Animated.View>
   );
 }
 
-export function PlaceCardSkeleton() {
+/** `top`: the height of what floats above the list, as for the list itself. */
+export function PlaceSkeletonList({ count = 6, top = 0, strips }: { count?: number; top?: number; strips?: React.ReactNode }) {
   return (
-    <View style={styles.card}>
-      <View style={styles.strip} />
-      <View style={styles.body}>
-        <SkeletonBox width="70%" height={14} />
-        <View style={styles.metaRow}>
-          <SkeletonBox width={60} height={18} style={{ borderRadius: radius.pill }} />
-          <SkeletonBox width={50} height={10} />
-        </View>
-        <SkeletonBox width="90%" height={11} />
-        <SkeletonBox width="60%" height={11} />
-        <View style={styles.tagRow}>
-          <SkeletonBox width={44} height={16} style={{ borderRadius: radius.pill }} />
-          <SkeletonBox width={56} height={16} style={{ borderRadius: radius.pill }} />
-        </View>
+    <View style={{ paddingTop: top + space.sm }}>
+      {strips}
+      <View style={styles.cards}>
+        {Array.from({ length: count }).map((_, i) => (
+          <PlaceCardSkeleton key={i} />
+        ))}
       </View>
-      <View style={styles.addArea}>
-        <SkeletonBox width={20} height={20} style={{ borderRadius: 10 }} />
-      </View>
-    </View>
-  );
-}
-
-export function PlaceSkeletonList({ count = 6 }: { count?: number }) {
-  return (
-    <View style={{ paddingTop: space.sm }}>
-      {Array.from({ length: count }).map((_, i) => (
-        <PlaceCardSkeleton key={i} />
-      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    marginHorizontal: space.lg,
-    marginBottom: space.md,
-    overflow: 'hidden',
-  },
-  strip: {
-    width: 4,
-    backgroundColor: color.haze,
-  },
-  body: {
-    flex: 1,
-    paddingVertical: space.md,
-    paddingHorizontal: space.md,
-    gap: space.sm,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  tagRow: {
-    flexDirection: 'row',
-    gap: space.xs,
-    marginTop: 2,
-  },
-  addArea: {
-    width: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderLeftWidth: 1,
-    borderLeftColor: color.haze,
-  },
+  cards: { paddingTop: 18 },
+  card: { marginHorizontal: 16, marginBottom: 38 },
+  photo: { height: 244, borderRadius: corner.card, backgroundColor: '#E6E7EB' },
+  line: { height: 15, borderRadius: 8, marginTop: 9, marginLeft: 4, backgroundColor: '#E6E7EB' },
+  name: { width: '62%', height: 24, borderRadius: 12, marginTop: 18 },
+  long: { width: '84%' },
+  short: { width: '48%' },
+  buttons: { flexDirection: 'row', gap: 8, marginTop: 18, marginHorizontal: 4 },
+  button: { flex: 1, height: 48, borderRadius: 24, backgroundColor: brand.soft },
+  main: { backgroundColor: '#D9DADF' },
 });

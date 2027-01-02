@@ -1,14 +1,23 @@
+import { EventMenuFlatList, EventMenuScrollView } from '../src/features/eventMenu/EventMenuScrollView.tsx';
+import {VisibleRecommendation} from '../src/components/discovery/VisibleRecommendation.tsx';
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
+import { RoamMediaMatches } from '../src/features/roam/RoamMediaMatches';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts'; import { useOnScreen } from '../src/hooks/useIsOnScreen.ts';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  View, Text, TextInput, FlatList, Pressable, StyleSheet,
-  ActivityIndicator, ScrollView,
+  View, Text, TextInput, Pressable, StyleSheet,
+  ActivityIndicator, Platform, ScrollView, type TextStyle,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../src/components/ui/KeyboardSafeView';
-import { useLocalSearchParams, router } from 'expo-router';
-import { Search, X, Clock, Zap, MapPin, AlertCircle, Sparkles, PlusCircle } from 'lucide-react-native';
-import { ScreenHeader } from '../src/components/ScreenHeader';
+import { useLocalSearchParams, router } from 'expo-router'; import { closeThenNavigate } from '../src/lib/deferredNavigate.ts';
+import { Search, X, Zap, MapPin, AlertCircle, Sparkles, CalendarPlus, MessageSquarePlus, Users } from 'lucide-react-native';
 import { SearchResultCard } from '../src/components/search/SearchResultCard';
+import { placeResults, type Paged } from '../src/components/search/resultGroups.ts';
+import { COLUMN, RecentSearches, SearchSkeleton, SearchTop, StartingPoints } from '../src/components/search/SearchParts.tsx';
+import { RoundAction } from '../src/components/profile/PersonRow.tsx';
+import { TicketShape } from '../src/components/ui/Ticket.tsx';
+import { brand, displayText, voice } from '../src/theme/brand.ts';
+import { avatar } from '../src/theme/tokens.ts';
 import {
   searchUnified,
   getSearchHistory,
@@ -32,7 +41,7 @@ import type { InputSuggestion } from '../src/platform/input-assistance/types/inp
 import { TripWishlistPicker, type AddToTripPayload } from '../src/components/discovery/TripWishlistPicker';
 import { usePlainBottomInset } from '../src/hooks/useBottomInset';
 import { resolveRoute, taxonomySearchTerm } from '../src/components/search/searchNav';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { errorCopy } from '../src/lib/errorCopy.ts'; import { webState } from '../src/lib/spokenOnWeb.ts'; import { primaryIdentityText, withoutHandleAsName } from '../src/lib/displayIdentity.ts';
 
 type TabKey = 'all' | 'travelers' | 'events' | 'trips' | 'places' | 'hashtags';
 
@@ -45,6 +54,10 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'hashtags', label: 'Hashtags' },
 ];
 
+function recentLabel(item: SearchHistoryEntry): string {
+  const filter = TABS.find(t => t.key === item.search_type);
+  return filter && filter.key !== 'all' ? `${item.query} · ${filter.label}` : item.query;
+}
 const VALID_TAB_KEYS = new Set<string>(TABS.map((tb) => tb.key));
 
 const RECOVERY_CHIPS_BASE = [
@@ -94,8 +107,22 @@ function buildIntentParams(
 }
 
 export default function SearchScreen() {
-  const plainInset = usePlainBottomInset();
+  const scope = usePrivateSurfaceKey();
+  const initialScope = useRef(scope);
   const params = useLocalSearchParams<{ q?: string; type?: string }>();
+  // A deep link belongs to its initial audience. Never re-submit a private
+  // search under the next account, including history and Compass signals.
+  const initial = initialScope.current === scope;
+  const previousScope = useRef(scope); const inFront = useOnScreen(); // router.setParams changes the page in front, so a covered one waits
+  useEffect(() => {
+    if (previousScope.current !== scope && params.q) { if (!inFront) return; router.setParams({ q: undefined, type: undefined }); }
+    previousScope.current = scope;
+  }, [scope, params.q, inFront]);
+  return <SearchForViewer key={scope} params={initial ? params : {}} />;
+}
+
+function SearchForViewer({ params }: { params: { q?: string; type?: string } }) {
+  const plainInset = usePlainBottomInset();
   const { locationState, requestLocation } = useActiveLocation();
 
   const [query, setQuery] = useState(params.q ?? '');
@@ -108,7 +135,7 @@ export default function SearchScreen() {
   // submit returns to suggest mode.
   const [submitted, setSubmitted] = useState(!!params.q);
 
-  const [results, setResults] = useState<UnifiedSearchResult[]>([]);
+  const [results, setResults] = useState<(UnifiedSearchResult & Paged)[]>([]);
   const searchMinute = useTripSearchMinute(results.some(row=>tripSearchType(row.type)));
   const checkedMinute = useRef(searchMinute);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -134,10 +161,11 @@ export default function SearchScreen() {
   const [activeChips, setActiveChips] = useState<Set<string>>(new Set());
 
   const [recentSearches, setRecentSearches] = useState<SearchHistoryEntry[]>([]);
-  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [history, setHistory] = useState<'reading' | 'read' | 'unread' | 'again'>('reading'); const [historyTry, setHistoryTry] = useState(0); const historyAsk = useRef(0), deleting = useRef(0); const [notDeleted, setNotDeleted] = useState(false);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<TextInput>(null);
+  const [focused, setFocused] = useState(false);
   const activeQueryRef = useRef('');
   const activeTabRef = useRef<TabKey>('all');
 
@@ -178,14 +206,14 @@ export default function SearchScreen() {
   });
 
   useEffect(() => {
-    let alive = true;
-    getSearchHistory(10).then((history) => {
-      if (!alive) return;
-      setRecentSearches(history);
-      setHistoryLoaded(true);
+    const ask = ++historyAsk.current;
+    getSearchHistory(10).catch(() => null).then((past) => {
+      if (ask !== historyAsk.current) return;
+      if (past) setRecentSearches((here) => [...here.filter((r) => !past.some((p) => p.query === r.query && p.search_type === r.search_type)), ...past].slice(0, 10));
+      setHistory(past ? 'read' : 'unread');
     });
-    return () => { alive = false; };
-  }, []);
+    return () => { historyAsk.current++; };
+  }, [historyTry]);
 
   /**
    * runSearch — fires the search and handles state updates.
@@ -233,7 +261,7 @@ export default function SearchScreen() {
       if (trimmed !== activeQueryRef.current || tab !== activeTabRef.current) return;
 
       if (!res.ok) {
-        if (isFirstPage) setError(res.error);
+        if (isFirstPage) setError(errorCopy(res.error, 'The search did not work. Please try again.'));
         return;
       }
 
@@ -254,7 +282,7 @@ export default function SearchScreen() {
       // carries are real, and showing them beats refusing them.
       if (res.data.refusal?.coverage === 'nothing') {
         if (isFirstPage) {
-          setError('Search is unavailable right now — nothing was searched, so this is not a statement about what exists.');
+          setError('Search is unavailable right now. Nothing was searched, so this is not a statement about what exists.');
         }
         return;
       }
@@ -301,7 +329,7 @@ export default function SearchScreen() {
           fetchCompassRecommendations({
             surface: 'search',
             q: trimmed,
-            city: intent.locationHint ?? userCoords?.city,
+            city: intent.locationHint ?? undefined, // Compass decides whether it may use the device city.
             limit: 6,
           }).then((cr) => {
             if (trimmed !== activeQueryRef.current) return;
@@ -313,7 +341,8 @@ export default function SearchScreen() {
       } else {
         setResults((prev) => {
           const seen = new Set(prev.map((r) => `${r.type}:${r.id}`));
-          return [...prev, ...newRows.filter((r) => !seen.has(`${r.type}:${r.id}`))];
+          const page = (prev.at(-1)?.page ?? 0) + 1; // so that its rows come below these, and not between them
+          return [...prev, ...newRows.filter((r) => !seen.has(`${r.type}:${r.id}`)).map((r) => ({ ...r, page }))];
         });
       }
       setNextCursor(newCursor);
@@ -534,25 +563,25 @@ export default function SearchScreen() {
     runSearch(query, activeTab, nextCursor, currentIntent);
   }
 
-  function handleActionStateChange(resultId: string, updates: Record<string, boolean>) {
+  function handleActionStateChange(source: UnifiedSearchResult, resultId: string, updates: Record<string, boolean>) {
     setResults((prev) =>
       prev.map((r) =>
-        r.id === resultId
+        r.id === resultId && r.type === source.type && r.recommendationId === source.recommendationId
           ? { ...r, actionState: { ...(r.actionState ?? {}), ...updates } }
           : r,
       ),
     );
   }
 
-  async function handleClearOneHistory(entryId: string) {
-    setRecentSearches((prev) => prev.filter((r) => r.id !== entryId));
-    await clearSearchHistory(entryId);
+  /** What was read before a deletion would bring it back, so it is read again after it. What could not be deleted is then there again. */
+  async function forget(stays: (entry: SearchHistoryEntry) => boolean, deletion: () => Promise<boolean | void>) {
+    historyAsk.current++; deleting.current++; setNotDeleted(false);
+    setRecentSearches((prev) => prev.filter(stays));
+    if ((await deletion().catch(() => false)) === false) setNotDeleted(true);
+    if (--deleting.current === 0) setHistoryTry((n) => n + 1);
   }
-
-  async function handleClearAllHistory() {
-    setRecentSearches([]);
-    await clearSearchHistory();
-  }
+  const handleClearOneHistory = (entryId: string) => forget((r) => r.id !== entryId, () => clearSearchHistory(entryId));
+  const handleClearAllHistory = () => forget(() => false, () => clearSearchHistory());
 
   function handleChipToggle(chip: FollowUpChip) {
     // Tab-switch chip — no intent params, just change the tab
@@ -579,6 +608,12 @@ export default function SearchScreen() {
   const showTabs   = query.trim().length >= 2;
   const showEmptyStart = !showTabs;
   const isEmpty    = searched && !loading && !error && results.length === 0;
+  const unreadNote = viewerId && (history === 'unread' || history === 'again') ? ( // without a login there is none to read
+    <View style={styles.historyUnread}>
+      <Text style={styles.historyWords}>Your earlier searches could not be loaded.</Text>
+      <RoundAction label="Try again" spoken="Try again to load your earlier searches" busy={history === 'again'} onPress={() => { setHistory('again'); setHistoryTry((n) => n + 1); }} />
+    </View>
+  ) : null;
 
   const needsLocationForNearby = timeLabel === 'Nearby (enable location)';
 
@@ -590,36 +625,44 @@ export default function SearchScreen() {
 
   const compassUnderstood = useMemo(() => intentSummary(detectedIntent), [detectedIntent]);
 
-  return (
-    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <ScreenHeader title="Search" back />
+  /** The first answer large, the rest by kind. A search of one kind stays in the order of the server. */
+  const placed = useMemo(() => placeResults(results, activeTab === 'all'), [results, activeTab]);
+  const mediaCity = detectedIntent?.locationHint || userCoords?.city;
+  const mediaMatches = submitted && viewerId && mediaCity && activeTab === 'all'
+    ? <RoamMediaMatches key={[viewerId, query, mediaCity].join('|')} city={mediaCity} query={query.trim()} /> : null;
 
-      {/* Search bar */}
-      <View style={styles.searchBar}>
-        <Search size={16} color={color.mute} />
-        <TextInput
-          ref={inputRef}
-          style={styles.searchInput}
-          value={query}
-          onChangeText={handleQueryChange}
-          onSubmitEditing={() => submitSearch(query)}
-          placeholder="Search travelers, trips, events, places…"
-          placeholderTextColor={color.faint}
-          autoFocus
-          returnKeyType="search"
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        {query.length > 0 && (
-          <Pressable onPress={clearQuery} hitSlop={8}>
-            <X size={16} color={color.mute} />
-          </Pressable>
-        )}
-      </View>
+  return (
+    <KeyboardSafeScrollView style={{ backgroundColor: brand.paper, width: '100%', maxWidth: COLUMN, alignSelf: 'center' }}>
+      <SearchTop start={showEmptyStart} city={userCoords?.city}>
+        <View style={[styles.field, !showEmptyStart && styles.fieldTyping, focused && FOCUS_ON_WEB && styles.fieldFocused]}>
+          <Search size={22} color={brand.ink} strokeWidth={2.3} />
+          <TextInput
+            ref={inputRef}
+            style={styles.searchInput}
+            value={query}
+            onChangeText={handleQueryChange}
+            onSubmitEditing={() => submitSearch(query)}
+            accessibilityLabel="Search travelers, trips, events and places"
+            placeholder="Search travelers, trips, events, places…"
+            placeholderTextColor={brand.secondary}
+            autoFocus
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {query.length > 0 && (
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search query" onPress={clearQuery} style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
+              <X size={20} color={brand.ink} strokeWidth={2.4} />
+            </Pressable>
+          )}
+        </View>
+      </SearchTop>
 
       {/* Filter tabs */}
       {showTabs && (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           style={styles.tabScrollView}
@@ -627,11 +670,13 @@ export default function SearchScreen() {
         >
           {TABS.map((tb) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(activeTab === tb.key) }} {...webState({ selected: activeTab === tb.key })}
               key={tb.key}
-              style={[styles.tab, activeTab === tb.key && styles.tabActive]}
+              style={({ pressed }) => [styles.pill, activeTab === tb.key && styles.pillOn, pressed && styles.pressed]}
               onPress={() => handleTabChange(tb.key)}
             >
-              <Text style={[styles.tabText, activeTab === tb.key && styles.tabTextActive]}>
+              <Text style={[styles.pillText, activeTab === tb.key && styles.pillTextOn]}>
                 {tb.label}
               </Text>
             </Pressable>
@@ -639,33 +684,29 @@ export default function SearchScreen() {
         </ScrollView>
       )}
 
-      {/* "Compass understood" summary pill */}
+      {/* "Compass understood" summary */}
       {showTabs && compassUnderstood && !loading && (
-        <View style={styles.intentRow}>
-          <View style={styles.intentPill}>
-            <Sparkles size={10} color={color.signal} />
-            <Text style={styles.intentText}>Compass understood: {compassUnderstood}</Text>
-          </View>
+        <View style={styles.note}>
+          <Sparkles size={18} color={brand.ink} strokeWidth={2.2} />
+          <Text style={styles.noteText}>Compass understood: {compassUnderstood}</Text>
         </View>
       )}
 
-      {/* Time/nearby label pill */}
+      {/* Time/nearby label */}
       {showTabs && timeLabel && !needsLocationForNearby && !compassUnderstood && (
-        <View style={styles.timeLabelRow}>
-          <View style={styles.timeLabelPill}>
-            <Text style={styles.timeLabelText}>Showing · {timeLabel}</Text>
-          </View>
+        <View style={styles.note}>
+          <Text style={styles.noteText}>Showing · {timeLabel}</Text>
         </View>
       )}
 
       {/* Location needed banner */}
       {showTabs && needsLocationForNearby && (
-        <Pressable style={styles.locationBanner} onPress={requestLocation}>
-          <AlertCircle size={14} color={color.warn} />
-          <Text style={styles.locationBannerText}>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.banner, pressed && styles.pressed]} onPress={requestLocation}>
+          <MapPin size={22} color={brand.ink} strokeWidth={2.2} />
+          <Text style={styles.bannerText}>
             Enable location to find nearby results
           </Text>
-          <Text style={styles.locationBannerAction}>Enable</Text>
+          <View style={styles.bannerAction}><Text style={styles.bannerActionText}>Enable</Text></View>
         </Pressable>
       )}
 
@@ -688,9 +729,9 @@ export default function SearchScreen() {
           stronger thing. The `!error` guard keeps the weaker sentence from
           softening it. */}
       {!suggestActive && !error && partialSources && (
-        <View style={styles.partialBanner}>
-          <AlertCircle size={14} color={color.warn} />
-          <Text style={styles.partialBannerText}>
+        <View style={styles.banner}>
+          <AlertCircle size={22} color={brand.ink} strokeWidth={2.2} />
+          <Text style={styles.bannerText}>
             {SEARCH_PARTIAL_NOTICE}
           </Text>
         </View>
@@ -698,236 +739,147 @@ export default function SearchScreen() {
 
       {/* Content area */}
       {suggestActive ? (
-        <SearchSuggestionsPanel
-          query={query}
-          groups={suggestGroups}
-          loading={suggestLoading}
-          recentSearches={recentSearches}
-          onSubmit={submitSearch}
-          onPickRecent={handlePickRecent}
-          onPickResult={handleSuggestionPick}
-          actionSuggestions={actionSuggestions}
-          onPickAction={handleSuggestionAction}
-          refused={suggestRefused} incomplete={suggestIncomplete}
-        />
+        <EventMenuScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
+          <SearchSuggestionsPanel
+            query={query}
+            groups={suggestGroups}
+            loading={suggestLoading}
+            recentSearches={recentSearches}
+            onSubmit={submitSearch}
+            onPickRecent={handlePickRecent}
+            onPickResult={handleSuggestionPick}
+            actionSuggestions={actionSuggestions}
+            onPickAction={handleSuggestionAction}
+            refused={suggestRefused} incomplete={suggestIncomplete}
+          />
+        </EventMenuScrollView>
       ) : loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={color.signal} />
-        </View>
+        <SearchSkeleton />
       ) : error ? (
-        <Pressable style={styles.center} onPress={() => runSearch(query, activeTab)}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Text style={styles.retryHint}>Tap to retry</Text>
-        </Pressable>
+        <>
+          {mediaMatches}
+          <Pressable accessibilityRole="button" style={styles.failed} onPress={() => runSearch(query, activeTab)}>
+            <View style={styles.failedMark}>
+              <View style={StyleSheet.absoluteFill}><TicketShape width={78} height={56} fill={brand.ink} tilted /></View>
+              <View><AlertCircle size={28} color={brand.accent} strokeWidth={2.1} /></View>
+            </View>
+            <Text style={styles.failedText}>{error}</Text>
+            <View style={styles.retry}><Text style={styles.retryText}>Tap to retry</Text></View>
+          </Pressable>
+        </>
       ) : isEmpty ? (
         /* No results — show Compass fallback + recovery chips */
         <ScrollView
-          contentContainerStyle={[styles.center, { justifyContent: 'flex-start', paddingTop: space.xl }]}
+          contentContainerStyle={{ paddingBottom: plainInset + 24 }}
           keyboardShouldPersistTaps="handled"
         >
-          {partialSources ? (
-            <>
-              <Text style={styles.emptyTitle}>Some of this search could not run.</Text>
-              <Text style={styles.emptySub}>
-                {`Part of the search failed, so this is not a statement about what exists. Try again in a moment.`}
-              </Text>
-            </>
-          ) : (
-            <>
-              <Text style={styles.emptyTitle}>No results found.</Text>
-              <Text style={styles.emptySub}>
-                {timeLabel && !needsLocationForNearby
-                  ? `Nothing matched "${query.trim()}" · ${timeLabel}. Try a different term or filter.`
-                  : `Nothing matched "${query.trim()}". Try a different search term or filter.`}
-              </Text>
-            </>
-          )}
+          {mediaMatches}
+          <View style={styles.nothing}>
+            {partialSources ? (
+              <>
+                <Text style={styles.nothingTitle} accessibilityRole="header">Some of this search could not run.</Text>
+                <Text style={styles.nothingText}>
+                  {`Part of the search failed, so this is not a statement about what exists. Try again in a moment.`}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.nothingTitle} accessibilityRole="header">No results found.</Text>
+                <Text style={styles.nothingText}>
+                  {timeLabel && !needsLocationForNearby
+                    ? `Nothing matched "${query.trim()}" · ${timeLabel}. Try a different term or filter.`
+                    : `Nothing matched "${query.trim()}". Try a different search term or filter.`}
+                </Text>
+              </>
+            )}
+
+            {/* Recovery buttons when no Compass fallback */}
+            {compassFallback.length === 0 && !compassFallbackLoading && (
+              <View style={styles.actions}>
+                {locationGranted
+                  ? <RoundAction tone="orange" label="Search nearby" onPress={() => submitSearch('travelers nearby')} icon={<MapPin size={19} color={brand.ink} strokeWidth={2.3} />} />
+                  : <RoundAction tone="orange" label="Enable location" onPress={requestLocation} icon={<MapPin size={19} color={brand.ink} strokeWidth={2.3} />} />}
+                <RoundAction label="Ask Compass" onPress={() => router.push('/(tabs)/ai' as any)} icon={<Zap size={19} color={brand.ink} strokeWidth={2.3} />} />
+              </View>
+            )}
+          </View>
 
           {/* Compass fallback section */}
           {(compassFallbackLoading || compassFallback.length > 0) && (
-            <View style={styles.compassFallbackSection}>
-              <View style={styles.compassFallbackHeader}>
-                <Sparkles size={13} color={color.signal} />
-                <Text style={styles.compassFallbackTitle}>Compass Suggestions</Text>
-              </View>
+            <View style={styles.instead}>
+              <Text style={styles.heading} accessibilityRole="header">Compass Suggestions</Text>
               {compassFallbackLoading ? (
-                <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.lg }} />
+                <ActivityIndicator size="small" color={brand.ink} style={styles.insteadLoading} />
               ) : (
                 compassFallback.map((rec) => (
-                  <View key={rec.id} style={styles.compassFallbackCard}>
-                    <View style={styles.compassFallbackTypeRow}>
-                      <Text style={styles.compassFallbackType}>{rec.category || rec.type}</Text>
-                    </View>
-                    <Text style={styles.compassFallbackCardTitle} numberOfLines={2}>
-                      {rec.title ?? rec.type}
+                  <View key={rec.id} style={styles.suggested}>
+                    <Text style={styles.suggestedKind}>{rec.category || rec.type}</Text>
+                    <Text style={styles.suggestedTitle} numberOfLines={2}>
+                      {rec.type === 'traveler' ? primaryIdentityText(withoutHandleAsName({ name: rec.title, handle: rec.data?.username as string | undefined })) : rec.title ?? rec.type}
                     </Text>
                     {rec.reason ? (
-                      <Text style={styles.compassFallbackReason} numberOfLines={2}>{rec.reason}</Text>
+                      <Text style={styles.suggestedReason} numberOfLines={2}>{rec.reason}</Text>
                     ) : null}
                   </View>
                 ))
               )}
 
-              {/* Create Instead chips */}
-              <Text style={styles.createInsteadLabel}>Create Instead</Text>
-              <View style={styles.chipsRow}>
-                <Pressable
-                  style={styles.chip}
-                  onPress={() => router.push('/create' as any)}
-                >
-                  <PlusCircle size={12} color={color.signal} />
-                  <Text style={styles.chipText}>Create Event</Text>
-                </Pressable>
-                <Pressable
-                  style={styles.chip}
-                  onPress={() => router.push('/(tabs)/ai' as any)}
-                >
-                  <Sparkles size={12} color={color.signal} />
-                  <Text style={styles.chipText}>Post in Pulse</Text>
-                </Pressable>
-                <Pressable
-                  style={styles.chip}
-                  onPress={() => handleTabChange('travelers')}
-                >
-                  <Zap size={12} color={color.signal} />
-                  <Text style={styles.chipText}>Find Buddies</Text>
-                </Pressable>
-                <Pressable
-                  style={styles.chip}
+              {/* Create Instead */}
+              <Text style={[styles.heading, styles.headingLater]} accessibilityRole="header">Create Instead</Text>
+              <View style={styles.actions}>
+                <RoundAction label="Create Event" onPress={() => router.push('/events/create')} icon={<CalendarPlus size={19} color={brand.ink} strokeWidth={2.3} />} />
+                <RoundAction label="Post in Pulse" onPress={() => router.push('/create')} icon={<MessageSquarePlus size={19} color={brand.ink} strokeWidth={2.3} />} />
+                <RoundAction label="Find Buddies" onPress={() => handleTabChange('travelers')} icon={<Users size={19} color={brand.ink} strokeWidth={2.3} />} />
+                <RoundAction label="Choose Another City" icon={<MapPin size={19} color={brand.ink} strokeWidth={2.3} />}
                   onPress={() => {
                     // Strip location hint from current query and let user type a new city
                     const stripped = query.replace(/\bin\s+[A-Z][a-z]+(\s+[A-Z][a-z]+)*/g, '').trim();
                     setQuery(stripped.length >= 2 ? stripped : query);
                     router.push('/(tabs)/discovery' as any);
-                  }}
-                >
-                  <MapPin size={12} color={color.signal} />
-                  <Text style={styles.chipText}>Choose Another City</Text>
-                </Pressable>
+                  }} />
               </View>
             </View>
           )}
 
-          {/* Recovery chips when no Compass fallback */}
           {compassFallback.length === 0 && !compassFallbackLoading && (
-            <View style={[styles.chipsRow, { marginTop: space.lg }]}>
-              {locationGranted && (
-                <Pressable
-                  style={[styles.chip, styles.chipPrimary]}
-                  onPress={() => submitSearch('travelers nearby')}
-                >
-                  <MapPin size={12} color={color.onInk} />
-                  <Text style={[styles.chipText, { color: color.onInk }]}>Search nearby</Text>
-                </Pressable>
-              )}
-              {!locationGranted && (
-                <Pressable
-                  style={[styles.chip, styles.chipPrimary]}
-                  onPress={requestLocation}
-                >
-                  <MapPin size={12} color={color.onInk} />
-                  <Text style={[styles.chipText, { color: color.onInk }]}>Enable location</Text>
-                </Pressable>
-              )}
-              <Pressable
-                style={styles.chip}
-                onPress={() => router.push('/(tabs)/ai' as any)}
-              >
-                <Zap size={12} color={color.signal} />
-                <Text style={styles.chipText}>Ask Compass</Text>
-              </Pressable>
-            </View>
-          )}
-
-          {compassFallback.length === 0 && !compassFallbackLoading && (
-            <>
-              <Text style={[styles.chipsLabel, { marginTop: space.xl }]}>Try searching for</Text>
-              <View style={styles.chipsRow}>
-                {recoveryChips.slice(0, 4).map((chip) => (
-                  <Pressable
-                    key={chip}
-                    style={styles.chip}
-                    onPress={() => submitSearch(chip)}
-                  >
-                    <Text style={styles.chipText}>{chip}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </>
+            <StartingPoints terms={recoveryChips.slice(0, 4)} onPick={submitSearch} />
           )}
         </ScrollView>
       ) : showEmptyStart ? (
-        /* Pre-search — recent history + quick suggestions */
+        /* Pre-search — recent history + starting points */
         <ScrollView
-          contentContainerStyle={{ paddingBottom: plainInset }}
+          contentContainerStyle={{ paddingBottom: plainInset + 24 }}
           keyboardShouldPersistTaps="handled"
         >
-          {historyLoaded && recentSearches.length > 0 && (
-            <View style={styles.historySection}>
-              <View style={styles.historyHeader}>
-                <Text style={styles.historyTitle}>Recent</Text>
-                <Pressable onPress={handleClearAllHistory} hitSlop={8}>
-                  <Text style={styles.clearAll}>Clear all</Text>
-                </Pressable>
-              </View>
-              {recentSearches.map((item) => (
-                <Pressable
-                  key={item.id}
-                  style={styles.historyRow}
-                  onPress={() => handlePickRecent(item)}
-                >
-                  <Clock size={14} color={color.mute} />
-                  <Text style={styles.historyRowText} numberOfLines={1}>{item.query}</Text>
-                  <Pressable hitSlop={8} onPress={() => handleClearOneHistory(item.id)}>
-                    <X size={14} color={color.faint} />
-                  </Pressable>
-                </Pressable>
-              ))}
-            </View>
+          {history !== 'reading' && recentSearches.length > 0 && (
+            <><RecentSearches items={recentSearches} labelOf={recentLabel} onPick={handlePickRecent} onRemove={handleClearOneHistory} onClear={handleClearAllHistory} />{notDeleted ? <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={[styles.historyWords, styles.notDeleted]}>Not deleted. Please try again.</Text> : null}{unreadNote /* else these few look like all there ever were */}</>
           )}
 
-          {historyLoaded && recentSearches.length === 0 && (
-            <View style={[styles.center, { paddingVertical: space.xl, gap: space.sm }]}>
-              <Search size={36} color={color.haze} />
-              <Text style={{ ...t.small, color: color.mute, textAlign: 'center' }}>
-                No search history yet — try searching for a traveler, trip, or place.
-              </Text>
-            </View>
-          )}
+          <StartingPoints terms={recoveryChips} onPick={submitSearch} />
 
-          {recentSearches.length > 0 && (
-            <View style={styles.historySection}>
-              <Text style={styles.historyTitle}>Try searching for</Text>
-              <View style={[styles.chipsRow, { marginTop: space.sm }]}>
-                {locationGranted && (
-                  <Pressable style={[styles.chip, styles.chipPrimary]} onPress={() => submitSearch('travelers nearby')}>
-                    <MapPin size={12} color={color.onInk} />
-                    <Text style={[styles.chipText, { color: color.onInk }]}>Travelers nearby</Text>
-                  </Pressable>
-                )}
-                {recoveryChips.map((chip) => (
-                  <Pressable key={chip} style={styles.chip} onPress={() => submitSearch(chip)}>
-                    <Zap size={12} color={color.signal} />
-                    <Text style={styles.chipText}>{chip}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          )}
+          {history !== 'reading' && recentSearches.length === 0 && (unreadNote ?? (
+            <Text style={styles.noHistory}>
+              No search history yet. Try searching for a traveler, trip, or place.
+            </Text>
+          ))}
 
           {/* Compass traveler matches — below search suggestions */}
-          <CompassTravelerRow city={userCoords?.city ?? null} limit={6} />
+          <View style={styles.people}><CompassTravelerRow city={userCoords?.city ?? null} limit={6} /></View>
         </ScrollView>
       ) : (
         /* Results list */
-        <FlatList
-          data={results}
-          keyExtractor={(item) => `${item.type}:${item.id}`}
-          renderItem={({ item }) => (
-            <SearchResultCard
-              result={item}
-              onActionStateChange={handleActionStateChange} onSearchTerm={submitSearch}
-            />
+        <EventMenuFlatList
+          data={placed}
+          keyExtractor={(item) => `${item.result.type}:${item.result.id}`}
+          renderItem={({ item: { result: item, heading, large } }) => (
+            <View>
+              {heading ? <Text style={[styles.heading, styles.groupHeading]} accessibilityRole="header">{heading}</Text> : null}
+              <VisibleRecommendation item={item.id} token={item.recommendationId}><SearchResultCard key={item.recommendationId}
+                result={item} large={large}
+                onActionStateChange={(id, change) => handleActionStateChange(item, id, change)} onSearchTerm={submitSearch}
+              /></VisibleRecommendation>
+              {large ? mediaMatches : null}
+            </View>
           )}
           contentContainerStyle={{ paddingBottom: plainInset }}
           keyboardShouldPersistTaps="handled"
@@ -936,32 +888,30 @@ export default function SearchScreen() {
           ListFooterComponent={
             loadingMore ? (
               <View style={styles.loadingMore}>
-                <ActivityIndicator size="small" color={color.signal} />
+                <ActivityIndicator size="small" color={brand.ink} />
               </View>
             ) : results.length > 0 ? (
               /* Follow-up filter chips — re-query backend when toggled */
-              <View style={styles.followUpSection}>
-                <Text style={styles.followUpLabel}>Refine results</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.followUpRow}
-                >
+              <View style={styles.refine}>
+                <Text style={styles.heading} accessibilityRole="header">Refine results</Text>
+                <View style={styles.actions}>
                   {FOLLOW_UP_CHIPS.map((chip) => {
                     const isActive = activeChips.has(chip.key);
                     return (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: Boolean(isActive) }} {...webState({ selected: isActive })}
                         key={chip.key}
-                        style={[styles.chip, isActive && styles.chipActive]}
+                        style={({ pressed }) => [styles.pill, isActive && styles.pillOn, pressed && styles.pressed]}
                         onPress={() => handleChipToggle(chip)}
                       >
-                        <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
+                        <Text style={[styles.pillText, isActive && styles.pillTextOn]}>
                           {chip.label}
                         </Text>
                       </Pressable>
                     );
                   })}
-                </ScrollView>
+                </View>
               </View>
             ) : null
           }
@@ -1000,337 +950,67 @@ export default function SearchScreen() {
         visible={tripAction?.action === 'reorder_plan'}
         onClose={() => setTripAction(null)}
         viewerUserId={viewerId ?? null}
-        onPick={(tripId) => { setTripAction(null); router.push({ pathname: '/trip/edit', params: { id: tripId } } as any); }}
+        onPick={(tripId) => closeThenNavigate(() => setTripAction(null), { pathname: '/trip/edit', params: { id: tripId } } as any)}
       />
     </KeyboardSafeScrollView>
   );
 }
 
+/** A browser draws a square around the field inside the round one. The round one says it instead. */
+const FOCUS_ON_WEB = Platform.OS === 'web';
+const NO_SQUARE = (FOCUS_ON_WEB ? { outlineStyle: 'none' } : null) as TextStyle | null;
+
+const words = { fontSize: 17, lineHeight: 23, letterSpacing: -0.3 } as const;
+
 const styles = StyleSheet.create({
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
-  },
-  searchInput: {
-    flex: 1,
-    ...t.body,
-    color: color.ink,
-    padding: 0,
-  },
-  tabScrollView: {
-    marginBottom: space.sm,
-    flexGrow: 0,
-  },
-  tabRow: {
-    paddingHorizontal: space.lg,
-    gap: space.xs,
-    flexDirection: 'row',
-  },
-  tab: {
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  tabActive: {
-    backgroundColor: color.ink,
-    borderColor: color.ink,
-  },
-  tabText: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 12,
-    fontWeight: '600' as const,
-  },
-  tabTextActive: {
-    color: color.onInk,
-  },
-  intentRow: {
-    paddingHorizontal: space.lg,
-    marginBottom: space.sm,
-  },
-  intentPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    alignSelf: 'flex-start',
-    backgroundColor: color.signal + '12',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: color.signal + '25',
-  },
-  intentText: {
-    ...t.small,
-    color: color.signal,
-    fontWeight: '600' as const,
-    fontSize: 11,
-  },
-  timeLabelRow: {
-    paddingHorizontal: space.lg,
-    marginBottom: space.sm,
-  },
-  timeLabelPill: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255,77,46,0.10)',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 4,
-  },
-  timeLabelText: {
-    ...t.small,
-    color: color.signal,
-    fontWeight: '600' as const,
-  },
-  locationBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
-    backgroundColor: 'rgba(200,133,26,0.10)',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(200,133,26,0.30)',
-  },
-  locationBannerText: {
-    flex: 1,
-    ...t.small,
-    color: color.warn,
-  },
-  locationBannerAction: {
-    ...t.small,
-    fontWeight: '700' as const,
-    color: color.warn,
-  },
-  // Same chrome as the location banner: this is the same kind of statement —
-  // something about this screen is not what it looks like — and it sits in the
-  // same slot above the content.
-  partialBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
-    backgroundColor: 'rgba(200,133,26,0.10)',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(200,133,26,0.30)',
-  },
-  partialBannerText: {
-    flex: 1,
-    ...t.small,
-    color: color.warn,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: space.xl,
-    gap: space.md,
-  },
-  errorText: {
-    ...t.body,
-    color: color.signal,
-    textAlign: 'center',
-  },
-  retryHint: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  emptyTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  emptySub: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  compassFallbackSection: {
-    width: '100%',
-    marginTop: space.xl,
-    alignItems: 'flex-start',
-  },
-  compassFallbackHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginBottom: space.md,
-  },
-  compassFallbackTitle: {
-    ...t.stamp,
-    color: color.ink,
-    fontSize: 12,
-    fontWeight: '700' as const,
-    letterSpacing: 0.3,
-    textTransform: 'uppercase' as const,
-  },
-  compassFallbackCard: {
-    width: '100%',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.xs,
-    marginBottom: space.sm,
-  },
-  compassFallbackTypeRow: {
-    flexDirection: 'row',
-  },
-  compassFallbackType: {
-    ...t.small,
-    color: color.signal,
-    fontSize: 9,
-    fontWeight: '700' as const,
-    textTransform: 'uppercase' as const,
-    letterSpacing: 0.4,
-    backgroundColor: color.signal + '15',
-    borderRadius: radius.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    overflow: 'hidden',
-  },
-  compassFallbackCardTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 13,
-  },
-  compassFallbackReason: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-    fontStyle: 'italic',
-  },
-  createInsteadLabel: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 11,
-    fontWeight: '700' as const,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase' as const,
-    marginTop: space.lg,
-    marginBottom: space.sm,
-  },
-  loadingMore: {
-    paddingVertical: space.xl,
-    alignItems: 'center',
-  },
-  historySection: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.lg,
-    paddingBottom: space.sm,
-  },
-  historyHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: space.sm,
-  },
-  historyTitle: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 11,
-    fontWeight: '700' as const,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase' as const,
-  },
-  clearAll: {
-    ...t.small,
-    color: color.signal,
-  },
-  historyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  historyRowText: {
-    flex: 1,
-    ...t.body,
-    color: color.ink,
-  },
-  chipsLabel: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 11,
-    fontWeight: '700' as const,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase' as const,
-    alignSelf: 'flex-start',
-    paddingHorizontal: space.lg,
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.md,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  chipPrimary: {
-    backgroundColor: color.signal,
-    borderColor: color.signal,
-  },
-  chipActive: {
-    backgroundColor: color.ink,
-    borderColor: color.ink,
-  },
-  chipText: {
-    ...t.small,
-    color: color.ink,
-    fontWeight: '500' as const,
-  },
-  chipTextActive: {
-    color: color.onInk,
-  },
-  followUpSection: {
-    paddingTop: space.lg,
-    paddingBottom: space.xl,
-  },
-  followUpLabel: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 11,
-    fontWeight: '700' as const,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase' as const,
-    paddingHorizontal: space.lg,
-    marginBottom: space.sm,
-  },
-  followUpRow: {
-    paddingHorizontal: space.lg,
-    gap: space.xs,
-  },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+
+  field: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 18, paddingRight: 6, borderRadius: 30, borderWidth: 2, borderColor: 'transparent', backgroundColor: brand.paper },
+  fieldFocused: { borderColor: brand.ink },
+  fieldTyping: { minHeight: 52, borderRadius: 26, backgroundColor: brand.soft },
+  searchInput: { flex: 1, minWidth: 0, minHeight: 44, padding: 0, fontSize: 16, fontWeight: '600', letterSpacing: -0.4, color: brand.ink, ...NO_SQUARE },
+  clear: { width: avatar.s44, height: avatar.s44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+
+  tabScrollView: { flexGrow: 0, flexShrink: 0 },
+  tabRow: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10, gap: 8 },
+  pill: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 19, paddingVertical: 10, borderRadius: 23, backgroundColor: brand.soft },
+  pillOn: { backgroundColor: brand.ink },
+  pillText: { ...voice.button, fontSize: 15, color: brand.ink },
+  pillTextOn: { color: brand.paper },
+
+  note: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10 },
+  noteText: { flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  banner: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginHorizontal: 16, marginBottom: 12, padding: 14, paddingLeft: 18, minHeight: 68, borderRadius: 24, backgroundColor: brand.soft },
+  bannerText: { flex: 1, minWidth: 140, fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.3, color: brand.ink },
+  bannerAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22, backgroundColor: brand.ink },
+  bannerActionText: { ...voice.button, fontSize: 15, color: brand.paper },
+
+  failed: { flex: 1, justifyContent: 'center', alignItems: 'flex-start', gap: 22, paddingHorizontal: 24, paddingBottom: 64 },
+  failedMark: { width: 78, height: 56, alignItems: 'center', justifyContent: 'center' },
+  failedText: { ...voice.section, fontSize: 25, lineHeight: 30, color: brand.ink },
+  retry: { minHeight: 56, justifyContent: 'center', paddingHorizontal: 28, borderRadius: 28, backgroundColor: brand.ink },
+  retryText: { ...voice.button, color: brand.paper },
+
+  heading: { ...voice.section, color: brand.ink },
+  headingLater: { paddingTop: 26 },
+  groupHeading: { paddingHorizontal: 20, paddingTop: 26, paddingBottom: 7 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: 16 },
+  refine: { paddingHorizontal: 20, paddingTop: 34, paddingBottom: 24 },
+  loadingMore: { paddingVertical: 28, alignItems: 'center' },
+
+  nothing: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 14, gap: 8 },
+  nothingTitle: { ...displayText(44), color: brand.ink },
+  nothingText: { ...words, color: brand.secondary },
+  instead: { paddingHorizontal: 20, paddingTop: 18 },
+  insteadLoading: { alignSelf: 'flex-start', marginVertical: 20 },
+  suggested: { paddingTop: 16, gap: 1 },
+  suggestedKind: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  suggestedTitle: { ...voice.card, color: brand.ink },
+  suggestedReason: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.ink },
+
+  noHistory: { ...words, color: brand.secondary, paddingHorizontal: 20, paddingTop: 18 },
+  historyUnread: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 10, paddingHorizontal: 20, paddingTop: 18 },
+  notDeleted: { paddingHorizontal: 20, paddingTop: 14, color: brand.strong },
+  historyWords: { ...words, flexGrow: 1, flexShrink: 1, flexBasis: 200, color: brand.secondary },
+  people: { paddingTop: 22 },
 });

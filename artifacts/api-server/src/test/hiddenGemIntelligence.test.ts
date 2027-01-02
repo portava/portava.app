@@ -305,7 +305,7 @@ describe("recordGemContribution — writes an observation, never a canonical fli
   }
 
   it("records the observation into hidden_gem_contributions and touches no other table", async () => {
-    const db = makeFakeDb({ id: GEM_ID, status: "active", submitted_by: "someone-else" });
+    const db = makeFakeDb({ id: GEM_ID, status: "active", visibility: "public", submitted_by: "someone-else" });
     const res = await recordGemContribution(db, GEM_ID, USER_ID, "closed");
     assert.equal(res.ok, true);
     assert.equal(res.contributionId, "obs-1");
@@ -320,7 +320,7 @@ describe("recordGemContribution — writes an observation, never a canonical fli
   });
 
   it("rejects an unknown contribution type without any write", async () => {
-    const db = makeFakeDb({ id: GEM_ID, status: "active", submitted_by: "x" });
+    const db = makeFakeDb({ id: GEM_ID, status: "active", visibility: "public", submitted_by: "x" });
     const res = await recordGemContribution(db, GEM_ID, USER_ID, "totally_bogus");
     assert.equal(res.ok, false);
     assert.equal(res.error, "invalid_contribution_type");

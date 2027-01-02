@@ -14,10 +14,10 @@
  * offered for an unchanged body, which would record a version identical to the
  * current text.
  */
-import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, Text, View, ActivityIndicator} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
-import { useMessageActionSheet } from './sheetStyles.ts';
+import { useMessageActionSheet } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 export const EDIT_MAX_CHARS = 4000;
 
@@ -37,10 +37,11 @@ export function canSaveEdit(draft: string, initialBody: string): boolean {
 export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: EditMessageSheetProps) { const { palette, sheet } = useMessageActionSheet();
   const [draft, setDraft] = useState(initialBody);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); const opening = useRef(0);
 
   useEffect(() => {
     if (visible) { setDraft(initialBody); setError(null); setSaving(false); }
+    return () => { opening.current += 1; };
   }, [visible, initialBody]);
 
   if (!visible) return null;
@@ -48,48 +49,50 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
 
   async function save() {
     if (!canSaveEdit(draft, initialBody) || saving) return;
-    setSaving(true);
+    setSaving(true); const mine = opening.current;
     setError(null);
-    const r = await onSubmit(draft.trim());
+    const r = await onSubmit(draft.trim()).catch(() => ({ ok: false as const, message: undefined }));
+    if (mine !== opening.current) return; // the sheet is about another message by now
     setSaving(false);
     if (r.ok) onClose();
-    else setError(r.message ?? 'Your edit was not saved. The message is unchanged.');
+    else setError(errorCopy(r.message, 'Your edit was not saved. The message is unchanged.'));
   }
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sheet.overlay} onPress={saving ? undefined : onClose} />
+    <Modal visible dirty={saving ? false : undefined} animationType="slide" transparent onRequestClose={() => { if (!saving) onClose(); }}><KeyboardSafeScrollView>
+      <DraftDismiss accessible={false} style={sheet.overlay} onPress={saving ? undefined : onClose} />
       <View style={sheet.sheet} testID="telegraph-edit-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Edit message</Text>
         <Text style={sheet.sub}>Everyone in the conversation sees that it was edited, and can see what it said before.</Text>
-        <TextInput
+        <DraftInput
           value={draft}
           onChangeText={setDraft}
           multiline
           autoFocus
           maxLength={EDIT_MAX_CHARS}
           editable={!saving}
-          style={sheet.input}
+          style={[sheet.input, { flexShrink: 1 }]} // a long message scrolls in here; the buttons stay above the keyboard
           accessibilityLabel="Message text"
           testID="telegraph-edit-input"
         />
         {error ? <Text style={sheet.error} testID="telegraph-edit-error">{error}</Text> : null}
         <Pressable
+          accessibilityLabel="Save edit"
           style={[sheet.primaryBtn, !allowed && sheet.btnDisabled]}
           disabled={!allowed}
           onPress={() => { void save(); }}
           accessibilityRole="button"
-          accessibilityState={{ disabled: !allowed }}
+          accessibilityState={{ busy: Boolean(saving), disabled: !allowed }}
           testID="telegraph-edit-save"
         >
-          {saving ? <ActivityIndicator color={palette.operationalOn} /> : <Text style={sheet.btnLabel}>Save edit</Text>}
+          {saving ? <ActivityIndicator color={palette.mainOn} /> : <Text style={sheet.btnLabel}>Save edit</Text>}
         </Pressable>
-        <Pressable style={sheet.secondaryBtn} onPress={onClose} disabled={saving} accessibilityRole="button">
+        <DraftDismiss style={sheet.secondaryBtn} onPress={onClose} disabled={saving} accessibilityRole="button">
           <Text style={sheet.secondaryLabel}>Cancel</Text>
-        </Pressable>
+        </DraftDismiss>
       </View>
-    </Modal>
+    </KeyboardSafeScrollView></Modal>
   );
 }
 

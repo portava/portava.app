@@ -37,9 +37,9 @@
  */
 
 import { randomUUID } from "crypto";
-import { getServiceClient } from "../supabase.js";
-import { placePostScore, isPublicPlaceRailPost } from "./placeCollections.js";
-
+import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
+import { placePostScore, isPublicPlaceRailPost } from "./placeCollections.js"; import { withPlaceWords } from "../postPlaceWordRead.js";
+import { apiShutdown } from "../apiShutdown.js";
 const WORKER_ID = `place-worker-${randomUUID()}`;
 
 // ── Timing constants ──────────────────────────────────────────────────────────
@@ -61,11 +61,29 @@ const LIMIT_EXPERIENCES = 10;
 // ── Contributor thresholds for place_contributor stamp ────────────────────────
 const STAMP_THRESHOLDS = [10, 50, 100] as const;
 
+/**
+ * The seeded definition each threshold awards (migration 4076). The worker used
+ * to award a single slug, `place_contributor`, that no migration seeds, so every
+ * award returned `definition_not_found` and was swallowed below. The tiers are
+ * separate definitions so reaching 50 posts is not "already earned" at 10.
+ */
+export const PLACE_CONTRIBUTOR_TIER_SLUG: Record<(typeof STAMP_THRESHOLDS)[number], string> = {
+  10: "place_contributor_bronze",
+  50: "place_contributor_silver",
+  100: "place_contributor_gold",
+};
+
 // ── Test injection hooks ──────────────────────────────────────────────────────
 
 type AwardStampFn = (
   sc: any,
-  input: { userId: string; definitionSlug: string; metadata?: Record<string, unknown> },
+  input: {
+    userId: string;
+    definitionSlug: string;
+    sourceType?: string;
+    sourceId?: string;
+    metadata?: Record<string, unknown>;
+  },
 ) => Promise<{ awarded: boolean; reason: string }>;
 
 let _testAwardStamp: AwardStampFn | null = null;
@@ -161,7 +179,7 @@ async function tryAwardStamp(
   sc: any,
   userId: string,
   placeId: string,
-  threshold: number,
+  threshold: (typeof STAMP_THRESHOLDS)[number],
 ): Promise<void> {
   try {
     const awardFn = _testAwardStamp
@@ -169,7 +187,11 @@ async function tryAwardStamp(
 
     await awardFn(sc, {
       userId,
-      definitionSlug: "place_contributor",
+      definitionSlug: PLACE_CONTRIBUTOR_TIER_SLUG[threshold],
+      // One stamp per (tier, place): the engine's idempotency key and its
+      // repeatable-definition rule both read the source.
+      sourceType: "place",
+      sourceId: placeId,
       metadata: { placeId, threshold },
     });
   } catch {
@@ -250,14 +272,14 @@ async function pruneContributors(
       console.warn(JSON.stringify({
         event:    "place_collections.contributor_prune_error",
         place_id: placeId,
-        error:    error.message,
+        error:    errorText(error),
       }));
     }
   } catch (err) {
     console.warn(JSON.stringify({
       event:    "place_collections.contributor_prune_error",
       place_id: placeId,
-      error:    err instanceof Error ? err.message : String(err),
+      error:    errorText(err),
     }));
   }
 }
@@ -290,7 +312,7 @@ async function computeContributors(
         event:    "place_collections.contributor_upsert_error",
         place_id: placeId,
         user_id:  userId,
-        error:    upsertErr.message,
+        error:    errorText(upsertErr),
       }));
     }
   }
@@ -332,7 +354,7 @@ async function reclaimStaleLocks(sc: any): Promise<void> {
   if (error) {
     console.warn(JSON.stringify({
       event: "place_collections.stale_lock_reclaim_error",
-      error: error.message,
+      error: errorText(error),
     }));
   }
 }
@@ -375,13 +397,13 @@ export async function runCollectionsTick(scOverride?: any): Promise<CollectionsT
   if (claimQueryErr) {
     console.error(JSON.stringify({
       event: "place_collections.claim_query_error",
-      error: claimQueryErr.message,
+      error: errorText(claimQueryErr),
     }));
     return { ...result, errors: 1 }; // a pass that could not read its queue failed (the overdue sweep's drain counts it)
   }
 
   const batch = ((rows ?? []) as Array<{ place_id: string; queued_at: string }>);
-  if (batch.length === 0) return result;
+  if (batch.length === 0 || apiShutdown.stopping()) return result;
 
   const placeIds = batch.map((r) => r.place_id);
   const nowLockedUntil = lockedUntilIso();
@@ -406,7 +428,7 @@ export async function runCollectionsTick(scOverride?: any): Promise<CollectionsT
   if (lockErr) {
     console.error(JSON.stringify({
       event: "place_collections.lock_error",
-      error: lockErr.message,
+      error: errorText(lockErr),
     }));
     return { ...result, errors: 1 }; // a pass that could not lock its batch failed, likewise
   }
@@ -430,7 +452,7 @@ export async function runCollectionsTick(scOverride?: any): Promise<CollectionsT
       console.error(JSON.stringify({
         event:    "place_collections.process_error",
         place_id: row.place_id,
-        error:    err instanceof Error ? err.message : String(err),
+        error:    errorText(err),
       }));
       // Leave the row in 'processing' — stale-lock sweeper will reclaim it.
     }
@@ -498,10 +520,10 @@ async function processPlace(sc: any, placeId: string, claimedQueuedAt: string): 
     .limit(5_000);
 
   if (postErr) {
-    throw new Error(`posts fetch failed: ${postErr.message}`);
+    throw new Error(`posts fetch failed: ${postErr.message}`, { cause: postErr });
   }
 
-  const posts = ((postRows ?? []) as any[]);
+  const posts = await withPlaceWords<any>(sc, (postRows ?? []) as any[], null, { orThrow: true }); // unreadable: the rails stay as they are, as when the posts cannot be read
 
   // A. Best-of computation → upsert place_best_of.
   //
@@ -523,7 +545,7 @@ async function processPlace(sc: any, placeId: string, claimedQueuedAt: string): 
     );
 
   if (bestOfErr) {
-    throw new Error(`place_best_of upsert failed: ${bestOfErr.message}`);
+    throw new Error(`place_best_of upsert failed: ${bestOfErr.message}`, { cause: bestOfErr });
   }
 
   // B. Contributor computation (best-effort; errors logged, not re-thrown).
@@ -533,7 +555,7 @@ async function processPlace(sc: any, placeId: string, claimedQueuedAt: string): 
     console.warn(JSON.stringify({
       event:    "place_collections.contributor_error",
       place_id: placeId,
-      error:    contribErr instanceof Error ? contribErr.message : String(contribErr),
+      error:    errorText(contribErr),
     }));
   }
 
@@ -555,7 +577,7 @@ async function processPlace(sc: any, placeId: string, claimedQueuedAt: string): 
         console.warn(JSON.stringify({
           event:    "place_collections.living_cache_write_error",
           place_id: placeId,
-          error:    cacheErr.message,
+          error:    errorText(cacheErr),
         }));
       }
     }
@@ -569,7 +591,7 @@ async function processPlace(sc: any, placeId: string, claimedQueuedAt: string): 
     console.warn(JSON.stringify({
       event:    "place_collections.living_page_assemble_error",
       place_id: placeId,
-      error:    err instanceof Error ? err.message : String(err),
+      error:    errorText(err),
     }));
   }
 
@@ -590,7 +612,7 @@ async function processPlace(sc: any, placeId: string, claimedQueuedAt: string): 
     console.warn(JSON.stringify({
       event:    "place_collections.mark_done_error",
       place_id: placeId,
-      error:    doneErr.message,
+      error:    errorText(doneErr),
     }));
   } else if (((doneRows ?? []) as any[]).length === 0) {
     // 0 rows updated: either a new invalidation changed queued_at (row is now
@@ -778,7 +800,7 @@ async function readOverduePage(
       .order("updated_at", { ascending: true })
       .order("place_id", { ascending: true })
       .limit(STALE_SWEEP_PAGE_SIZE);
-    if (error) return { rows: [], error: error.message };
+    if (error) return { rows: [], error: errorText(error) };
     return { rows: (data ?? []) as OverdueRow[], error: null };
   }
   const { data: ties, error: tieErr } = await sc
@@ -788,7 +810,7 @@ async function readOverduePage(
     .gt("place_id", after.place_id)
     .order("place_id", { ascending: true })
     .limit(STALE_SWEEP_PAGE_SIZE);
-  if (tieErr) return { rows: [], error: tieErr.message };
+  if (tieErr) return { rows: [], error: errorText(tieErr) };
   const tieRows = (ties ?? []) as OverdueRow[];
   if (tieRows.length >= STALE_SWEEP_PAGE_SIZE) return { rows: tieRows, error: null };
   const { data: later, error: laterErr } = await sc
@@ -799,7 +821,7 @@ async function readOverduePage(
     .order("updated_at", { ascending: true })
     .order("place_id", { ascending: true })
     .limit(STALE_SWEEP_PAGE_SIZE - tieRows.length);
-  if (laterErr) return { rows: [], error: laterErr.message };
+  if (laterErr) return { rows: [], error: errorText(laterErr) };
   return { rows: [...tieRows, ...((later ?? []) as OverdueRow[])], error: null };
 }
 
@@ -819,7 +841,7 @@ async function readActivity(sc: any, placeId: string): Promise<"busy" | "quiet" 
     console.warn(JSON.stringify({
       event:    "place_collections.stale_activity_read_error",
       place_id: placeId,
-      error:    activityErr.message,
+      error:    errorText(activityErr),
     }));
     return "unreadable";
   }
@@ -854,7 +876,7 @@ export async function runStaleSweep(scOverride?: any, opts: { now?: number } = {
     failures.backlogUnreadable++;
     console.warn(JSON.stringify({
       event: "place_collections.stale_backlog_count_error",
-      error: countErr ? countErr.message : "no count returned",
+      error: countErr ? errorText(countErr) : "no count returned",
     }));
   } else {
     result.backlog = count;
@@ -898,7 +920,7 @@ export async function runStaleSweep(scOverride?: any, opts: { now?: number } = {
     if (queueErr) {
       failures.queueStateUnreadable++;
       skippedUnknown += rows.length;
-      console.warn(JSON.stringify({ event: "place_collections.stale_queue_state_error", error: queueErr.message }));
+      console.warn(JSON.stringify({ event: "place_collections.stale_queue_state_error", error: errorText(queueErr) }));
     } else {
       const waiting = new Set(
         ((queueRows ?? []) as Array<{ place_id: string; status: string }>)
@@ -947,7 +969,7 @@ export async function runStaleSweep(scOverride?: any, opts: { now?: number } = {
       console.warn(JSON.stringify({
         event:  "place_collections.stale_requeue_error",
         places: chunk.length,
-        error:  upsertErr.message,
+        error:  errorText(upsertErr),
       }));
     } else {
       result.requeued += chunk.length;
@@ -981,7 +1003,7 @@ export function drainPassesFor(requeued: number): number {
  */
 export async function runCollectionsDrain(sc: any, maxPasses: number): Promise<CollectionsDrainResult> {
   const out: CollectionsDrainResult = { claimed: 0, processed: 0, errors: 0, passes: 0 };
-  while (out.passes < maxPasses) {
+  while (out.passes < maxPasses && !apiShutdown.stopping()) {
     const r = await runCollectionsTick(sc);
     out.passes++;
     out.claimed += r.claimed;
@@ -1187,12 +1209,12 @@ async function runScheduledSweep(trigger: "scheduled" | "follow_up"): Promise<vo
       _sweepStatus.followUpsInARow += 1;
       _followUpTimer = setTimeout(() => {
         _followUpTimer = null;
-        void runScheduledSweep("follow_up").catch((err) =>
+        apiShutdown.job(() => runScheduledSweep("follow_up").catch((err) =>
           console.warn(JSON.stringify({
             event: "place_collections.follow_up_sweep_error",
-            error: err instanceof Error ? err.message : String(err),
+            error: errorText(err),
           })),
-        );
+        ));
       }, delay);
       if (typeof _followUpTimer.unref === "function") _followUpTimer.unref();
     } else if (!remains) {
@@ -1227,38 +1249,38 @@ export function startPlaceCollectionsWorker(): {
   // Run initial tick + sweep after a short startup delay.
   const STARTUP_DELAY_MS = 2 * 60 * 1_000; // 2 min — let other init finish
   const startupTimer = setTimeout(() => {
-    void runCollectionsTick().catch((err) =>
+    apiShutdown.job(() => runCollectionsTick().catch((err) =>
       console.warn(JSON.stringify({
         event: "place_collections.initial_tick_error",
-        error: err instanceof Error ? err.message : String(err),
+        error: errorText(err),
       })),
-    );
-    void runScheduledSweep("scheduled").catch((err) =>
+    ));
+    apiShutdown.job(() => runScheduledSweep("scheduled").catch((err) =>
       console.warn(JSON.stringify({
         event: "place_collections.initial_sweep_error",
-        error: err instanceof Error ? err.message : String(err),
+        error: errorText(err),
       })),
-    );
+    ));
   }, STARTUP_DELAY_MS);
   if (typeof startupTimer.unref === "function") startupTimer.unref();
 
   const tickInterval = setInterval(() => {
-    void runCollectionsTick().catch((err) =>
+    apiShutdown.job(() => runCollectionsTick().catch((err) =>
       console.warn(JSON.stringify({
         event: "place_collections.tick_error",
-        error: err instanceof Error ? err.message : String(err),
+        error: errorText(err),
       })),
-    );
+    ));
   }, TICK_INTERVAL_MS);
   tickInterval.unref();
 
   const sweepInterval = setInterval(() => {
-    void runScheduledSweep("scheduled").catch((err) =>
+    apiShutdown.job(() => runScheduledSweep("scheduled").catch((err) =>
       console.warn(JSON.stringify({
         event: "place_collections.sweep_error",
-        error: err instanceof Error ? err.message : String(err),
+        error: errorText(err),
       })),
-    );
+    ));
   }, SWEEP_INTERVAL_MS);
   sweepInterval.unref();
 

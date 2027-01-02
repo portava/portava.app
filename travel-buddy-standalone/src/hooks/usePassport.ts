@@ -17,13 +17,13 @@ import type { OwnProfile, PassportPostcard, PassportStamp } from '../types/model
 import type { PassportMemory, PassportStampNew } from '../services/passportStamps.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSession } from '../context/SessionContext.tsx';
-import { useSnapshotCache } from './useSnapshotCache.ts';
+import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts';
 import { _clearSnapshot } from './snapshotCacheUtils.ts';
 import { getMyProfile, getMyPassportPostcards } from '../services/profile.ts';
 import { getMyPassportMemories, getMyPassportSuggestions, getMyPassportStamps } from '../services/passportStamps.ts';
 import { toLegacyStamp } from '../services/passportStampMappers.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { mockPassport } from '../data/passport.ts';
+import { mockPassport } from '../data/passport.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { inTime, staysOpen, unanswered } from '../services/ownPassportAsk.ts';
 
 /**
  * QA round 2, bug 8 — cross-screen profile staleness signal.
@@ -70,11 +70,17 @@ export interface PassportState {
   suggestions: PassportMemory[];
   loading: boolean;
   sectionLoading: { postcards: boolean; stamps: boolean; memories: boolean };
+  /** Set when the Passport cannot be shown: nothing was read for this account, or the server said no. */
   error: string | null;
+  /** What is here was read for this account, and a later read of it, or of a part of it, was not answered: it may be old. */
+  notRefreshed: boolean;
+  /** True while the server is being asked, also when that shows nowhere else. */
+  reading: boolean;
   /** Server-reported total stamp count — the pagination sentinel. */
   stampsTotal: number;
   /** True while a next-page stamps fetch is in flight. */
   loadingMoreStamps: boolean;
+  stampsError?: 'initial' | 'more' | null;
   /** Fetch the next page of stamps (no-op when all loaded or already fetching). */
   loadMoreStamps: () => void;
   /** Replace one stamp in the shared list (e.g. after a visibility change). */
@@ -95,8 +101,13 @@ type PassportSnapshot = {
   memories: PassportMemory[];
 };
 
+type Part = 'postcards' | 'stamps' | 'memories';
+const NO_PART = { postcards: false, stamps: false, memories: false };
+const EVERY_PART = { postcards: true, stamps: true, memories: true };
+
 export function usePassport(): PassportState {
-  const [sectionLoading, setSectionLoading] = useState({ postcards: true, stamps: true, memories: true });
+  const { userId } = useSession();
+  const [sectionLoading, setSectionLoading] = useState(EVERY_PART);
   const [profile, setProfile] = useState<OwnProfile | null>(null);
   const [postcards, setPostcards] = useState<PassportPostcard[]>([]);
   const [stamps, setStamps] = useState<PassportStamp[]>([]);
@@ -105,7 +116,13 @@ export function usePassport(): PassportState {
   const [memoriesUnreadable, setMemoriesUnreadable] = useState(false); const [postcardsUnreadable, setPostcardsUnreadable] = useState(false);
   const [suggestions, setSuggestions] = useState<PassportMemory[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; refused: boolean } | null>(null);
+  // Parts that stay from an earlier read because reading them again failed.
+  const [behind, setBehind] = useState(NO_PART); const [reading, setReading] = useState(true);
+  // Parts that were read for this account, now or in the saved copy. Only these can stay.
+  const readParts = useRef({ ...NO_PART });
+  // Parts whose last reading failed and left nothing. When the saved copy fills one of them, that is what it is: old.
+  const missedParts = useRef({ ...NO_PART });
   const [stampsTotal, setStampsTotal] = useState(0);
   const [loadingMoreStamps, setLoadingMoreStamps] = useState(false);
   // Refs mirror stamps/total so loadMoreStamps has no stale closures and can
@@ -113,7 +130,10 @@ export function usePassport(): PassportState {
   const stampsRef = useRef<PassportStampNew[]>([]);
   const stampsTotalRef = useRef(0);
   const loadingMoreRef = useRef(false);
-  const [tick, setTick] = useState(0);
+  const [stampsError, setStampsError] = useState<PassportState['stampsError']>(null);
+  // Only a successful first page establishes an offset for this generation.
+  const stampPage = useRef<symbol | null>(null);
+  const [tick, setTick] = useState(0); const openedAt = useRef(Date.now());
   // Ref tracks whether we already have data — always current, no stale closure.
   const hasDataRef = useRef(false);
   if (profile !== null) hasDataRef.current = true;
@@ -126,7 +146,21 @@ export function usePassport(): PassportState {
   // guards can't be silenced by a failed reload.
   const lastLoadedAt = useRef(0);
 
-  const reload = useCallback(() => setTick((t) => t + 1), []);
+  // Another account, or none: everything of the last one goes before anything is drawn again.
+  const [owner, setOwner] = useState(userId);
+  if (owner !== userId) {
+    setOwner(userId);
+    setProfile(null); setFailure(null); setLoading(true); setSectionLoading(EVERY_PART); setBehind(NO_PART);
+    setPostcards([]); setPostcardsUnreadable(false); setMemories([]); setMemoriesUnreadable(false); setSuggestions([]);
+    setStamps([]); setStampsNew([]); setStampsTotal(0); setStampsError(null); setLoadingMoreStamps(false);
+    stampsRef.current = []; stampsTotalRef.current = 0; stampPage.current = null; loadingMoreRef.current = false;
+    readParts.current = { ...NO_PART }; missedParts.current = { ...NO_PART }; hasDataRef.current = false; hadErrorRef.current = false; lastLoadedAt.current = 0;
+  }
+
+  const reload = useCallback(() => {
+    stampPage.current = null;
+    setTick((t) => t + 1);
+  }, []);
 
   /** Single place the stamp list is written — keeps the v2 list, the derived
    *  legacy list, and the pagination ref in lockstep. */
@@ -141,28 +175,40 @@ export function usePassport(): PassportState {
   }, [applyStamps]);
 
   const loadMoreStamps = useCallback(() => {
-    if (loadingMoreRef.current) return;
-    // Sentinel: server-reported total. When we already have everything, stop.
-    if (stampsRef.current.length >= stampsTotalRef.current) return;
+    const page = stampPage.current;
+    if (!page || loadingMoreRef.current) return;
+    const offset = stampsRef.current.length;
+    if (offset >= stampsTotalRef.current) return;
     loadingMoreRef.current = true;
     setLoadingMoreStamps(true);
-    getMyPassportStamps({ offset: stampsRef.current.length })
+    setStampsError(null);
+    inTime(() => getMyPassportStamps({ offset }))
       .then((res) => {
-        if (res.ok && res.data && res.data.length > 0) {
-          applyStamps([...stampsRef.current, ...res.data]);
+        if (stampPage.current !== page) return;
+        if (!res.ok) {
+          setStampsError('more');
+          return;
         }
-        if (typeof res.total === 'number') {
-          stampsTotalRef.current = res.total;
-          setStampsTotal(res.total);
-        } else if (!res.ok || !res.data || res.data.length === 0) {
-          // Defensive: an empty/failed page without a total would otherwise
-          // retry forever — clamp the sentinel to what we have.
-          stampsTotalRef.current = stampsRef.current.length;
-          setStampsTotal(stampsRef.current.length);
+        // The offset can overlap after an insertion. Keep any local edits on
+        // rows that were already loaded, including a newly private stamp.
+        const seen = new Set(stampsRef.current.map(stamp => stamp.id));
+        const added = res.data.filter(stamp => {
+          if (seen.has(stamp.id)) return false;
+          seen.add(stamp.id);
+          return true;
+        });
+        if (!added.length && (res.total ?? offset) > offset) {
+          setStampsError('more');
+          return;
         }
+        if (added.length) applyStamps([...stampsRef.current, ...added]);
+        const total = Math.max(stampsRef.current.length, res.total ?? 0);
+        stampsTotalRef.current = total;
+        setStampsTotal(total);
       })
-      .catch(() => {})
+      .catch(() => { if (stampPage.current === page) setStampsError('more'); })
       .finally(() => {
+        if (stampPage.current !== page) return;
         loadingMoreRef.current = false;
         setLoadingMoreStamps(false);
       });
@@ -177,7 +223,6 @@ export function usePassport(): PassportState {
   // One-time cleanup: delete the orphaned legacy `passport` snapshot for the
   // current user. It is never read anymore (key bumped to passport-v2) and
   // would otherwise sit in AsyncStorage forever (up to 128 KB per user).
-  const { userId } = useSession();
   useEffect(() => {
     if (!userId) return;
     _clearSnapshot(AsyncStorage, 'passport', userId);
@@ -186,24 +231,36 @@ export function usePassport(): PassportState {
   // Apply snapshot data the first time it arrives from AsyncStorage.
   // Skipped once real data has loaded (hasDataRef.current = true).
   useEffect(() => {
-    if (!passportSnapshot || hasDataRef.current) return;
+    if (!passportSnapshot || hasDataRef.current || failure?.refused) return;
     setProfile(passportSnapshot.profile);
-    setPostcards(passportSnapshot.postcards);
-    applyStamps(passportSnapshot.stamps);
-    stampsTotalRef.current = passportSnapshot.stamps.length;
-    setStampsTotal(passportSnapshot.stamps.length);
-    setMemories(passportSnapshot.memories);
+    // The saved copy can come after a part of the first read: what was read stays, and what was not read is in the copy.
+    const read = readParts.current;
+    if (!read.postcards) { setPostcards(passportSnapshot.postcards); setPostcardsUnreadable(false); }
+    if (!read.stamps) {
+      applyStamps(passportSnapshot.stamps);
+      stampsTotalRef.current = passportSnapshot.stamps.length;
+      setStampsTotal(passportSnapshot.stamps.length); setStampsError(null);
+    }
+    if (!read.memories) { setMemories(passportSnapshot.memories); setMemoriesUnreadable(false); }
+    readParts.current = { ...EVERY_PART };
+    setBehind({ ...missedParts.current }); missedParts.current = { ...NO_PART };
     setSectionLoading({ postcards: false, stamps: false, memories: false });
-    setLoading(false);
+    setLoading(false); recordScreen('Passport', 'cold', 'saved', openedAt.current);
   }, [passportSnapshot]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
+    stampPage.current = null;
+    loadingMoreRef.current = false;
+    setLoadingMoreStamps(false);
+    setStampsError(null);
+    if (!stampsRef.current.length) setSectionLoading(s => ({ ...s, stamps: true }));
     // Only show the full-screen spinner on the very first load attempt.
     // Subsequent reloads (focus events) and retries after an error refresh
     // silently in the background — PassportContent stays mounted throughout.
+    // A failure stands until the server has answered, so that asking again does not look like being signed out.
     if (!hasDataRef.current && !hadErrorRef.current) setLoading(true);
-    setError(null);
+    setReading(true);
 
     if (!isSupabaseConfigured) {
       // No backend: return mock data so UI still works.
@@ -272,56 +329,81 @@ export function usePassport(): PassportState {
           setSuggestions([]);
           setSectionLoading({ postcards: false, stamps: false, memories: false });
           lastLoadedAt.current = Date.now();
-          setLoading(false);
+          setLoading(false); setReading(false);
         }
       }, 0);
       return () => { alive = false; };
     }
 
+    let refused = false; const stayed = new Set<Part>();
+    const empty: Record<Part, () => void> = {
+      postcards: () => { setPostcards([]); setPostcardsUnreadable(true); },
+      memories: () => { setMemories([]); setMemoriesUnreadable(true); },
+      stamps: () => { applyStamps([]); stampsTotalRef.current = 0; setStampsTotal(0); setStampsError('initial'); stampPage.current = null; },
+    };
+    /** A part that failed stays when it was read before; without that, or after a no, it is one that did not load. */
+    const settle = (part: Part, ok: boolean) => {
+      const stays = !ok && !refused && readParts.current[part];
+      readParts.current[part] = ok || stays; missedParts.current[part] = !ok && !stays;
+      setBehind((b) => (b[part] === stays ? b : { ...b, [part]: stays }));
+      if (stays) stayed.add(part); else stayed.delete(part);
+      if (!ok && !stays) empty[part]();
+      setSectionLoading((s) => ({ ...s, [part]: false }));
+    };
+
     // The profile controls the first paint. Slow sections and recommendations
     // must not hold the whole page behind a spinner.
-    const profileRead = getMyProfile().catch(() => ({ ok: false, data: null, message: 'Failed to load passport' })).then((pRes) => {
+    const profileRead = getMyProfile().catch((): Awaited<ReturnType<typeof getMyProfile>> => ({ ok: false, data: null, message: 'Failed to load passport' })).then((pRes) => {
       if (!alive) return pRes;
       if (pRes.ok && pRes.data) {
         hadErrorRef.current = false;
         lastLoadedAt.current = Date.now();
-        setProfile(pRes.data as OwnProfile);
+        setProfile(pRes.data as OwnProfile); setFailure(null);
       } else {
         hadErrorRef.current = true;
-        setError(pRes.message ?? 'Could not load profile');
+        refused = !unanswered(pRes);
+        // Only a good answer takes a no back. Without that the connection could be cut to see the Passport again.
+        const message = errorCopy(pRes.message, 'Could not load profile');
+        setFailure((last) => ({ message, refused: refused || !!last?.refused }));
+        // After a no, nothing is kept that this reading did not bring, nor the saved copy: it would open the Passport again without a connection.
+        if (refused) { for (const part of [...stayed]) settle(part, false); if (userId) _clearSnapshot(AsyncStorage, 'passport-v2', userId); }
       }
       setLoading(false);
       return pRes;
     });
     const postcardsRead = getMyPassportPostcards().catch(() => ({ ok: false, data: null })).then((pcRes) => {
       if (!alive) return pcRes;
-      setPostcards(pcRes.ok ? (pcRes.data ?? []) : []); setPostcardsUnreadable(!pcRes.ok);
-      setSectionLoading((s) => ({ ...s, postcards: false }));
+      if (pcRes.ok) { setPostcards(pcRes.data ?? []); setPostcardsUnreadable(false); }
+      settle('postcards', pcRes.ok);
       return pcRes;
     });
-    const stampsRead = getMyPassportStamps().catch(() => ({ ok: false, data: null })).then((stRes) => {
+    const stampsRead = inTime(() => getMyPassportStamps()).catch(() => ({ ok: false, data: null })).then((stRes) => {
       if (!alive) return stRes;
-      const firstPage = stRes.ok ? (stRes.data ?? []) : [];
-      applyStamps(firstPage);
-      const total = stRes.ok && 'total' in stRes && typeof stRes.total === 'number' ? stRes.total : firstPage.length;
-      stampsTotalRef.current = total;
-      setStampsTotal(total);
-      setSectionLoading((s) => ({ ...s, stamps: false }));
+      // Stamps that stay are paged on from where they end.
+      stampPage.current = Symbol();
+      if (stRes.ok) {
+        const firstPage = stRes.data ?? [];
+        applyStamps(firstPage);
+        const total = 'total' in stRes && typeof stRes.total === 'number' ? stRes.total : firstPage.length;
+        stampsTotalRef.current = total;
+        setStampsTotal(total);
+      }
+      settle('stamps', stRes.ok);
       return stRes;
     });
-    const memoriesRead = getMyPassportMemories().catch(() => ({ ok: false, data: null })).then((memRes) => {
+    const memoriesRead = inTime(() => getMyPassportMemories()).catch(() => ({ ok: false, data: null })).then((memRes) => {
       if (!alive) return memRes;
-      setMemories(memRes.ok ? (memRes.data ?? []) : []);
-      setMemoriesUnreadable(!memRes.ok);
-      setSectionLoading((s) => ({ ...s, memories: false }));
+      if (memRes.ok) { setMemories(memRes.data ?? []); setMemoriesUnreadable(false); }
+      settle('memories', memRes.ok);
       return memRes;
     });
-    void getMyPassportSuggestions().then((sugRes) => {
-      if (alive) setSuggestions(sugRes.ok ? sugRes.data : []);
-    }).catch(() => { if (alive) setSuggestions([]); });
+    void inTime(() => getMyPassportSuggestions()).then((sugRes) => {
+      if (alive && sugRes.ok) setSuggestions(sugRes.data);
+    }).catch(() => { /* An extra: those that were read stay, and without any there is nothing to suggest. */ });
 
     Promise.all([profileRead, postcardsRead, stampsRead, memoriesRead]).then(([pRes, pcRes, stRes, memRes]) => {
       if (!alive) return;
+      setReading(false);
       // Persist snapshot for stale-while-revalidate on next open.
       //
       // §28.11: ONLY when every section it stores was actually read. A failed
@@ -345,8 +427,11 @@ export function usePassport(): PassportState {
       // Snapshot persistence is best-effort; the live sections already rendered.
     });
 
-    return () => { alive = false; };
-  }, [tick]);
+    return () => { alive = false; stampPage.current = null; };
+  }, [tick, userId]);
 
-  return { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, stampsTotal, loadingMoreStamps, loadMoreStamps, updateStamp, reload, lastLoadedAt };
+  const stays = staysOpen(profile, userId, failure), error = stays ? null : failure?.message ?? null;
+  const notRefreshed = !error && (stays || behind.postcards || behind.stamps || behind.memories);
+
+  return { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, notRefreshed, reading, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps, updateStamp, reload, lastLoadedAt };
 }

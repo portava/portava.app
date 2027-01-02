@@ -484,7 +484,7 @@ describe('overlays are orthogonal to mode and mutually exclusive', () => {
 
   test('an overlay round-trip preserves mode, camera and selection in every mode', () => {
     for (const mode of MAP_MODES) {
-      const entered =
+      const entered: MapMachineState =
         mode === 'PLACE_SELECTED'
           ? run(fresh(), SELECT_CAFE)
           : run(fresh(), { type: 'ENTER_MODE', mode, targetId: 'target-1' });
@@ -536,7 +536,7 @@ describe('overlays are orthogonal to mode and mutually exclusive', () => {
 describe('USER_PANNED preserves everything except the camera (§30)', () => {
   test('mode, selection, overlay, navigation and time all survive a pan', () => {
     for (const mode of MAP_MODES) {
-      const entered =
+      const entered: MapMachineState =
         mode === 'PLACE_SELECTED'
           ? run(fresh(), SELECT_CAFE)
           : run(fresh(), { type: 'ENTER_MODE', mode, targetId: 'target-1' });
@@ -566,7 +566,7 @@ describe('USER_PANNED preserves everything except the camera (§30)', () => {
 describe('RECENTER', () => {
   test('returns the camera to FOLLOW_USER from every mode without changing the mode', () => {
     for (const mode of MAP_MODES) {
-      const entered =
+      const entered: MapMachineState =
         mode === 'PLACE_SELECTED'
           ? run(fresh(), SELECT_CAFE)
           : run(fresh(), { type: 'ENTER_MODE', mode, targetId: 'target-1' });

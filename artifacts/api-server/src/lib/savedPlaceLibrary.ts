@@ -1,4 +1,5 @@
 import { afterKey, readWhole } from './feedReads.js';
+import { getServiceClient } from './supabase.js'; import { openSavedCopies } from '../services/hiddenGems/gemPlanItems.js';
 import { discoveryCanonicalKey, governDiscoveryPlaces, readDiscoveryPlaceFacts } from './discoveryPlaceGovernance.js';
 
 /** Stable, private UUID targets for collection_items when a provider has no registry UUID. */
@@ -22,7 +23,10 @@ async function allRows(build: () => any, key = 'id'): Promise<Row[]> {
 async function ownerEntries(sc: any, owner: string, source: Source): Promise<Entry[]> {
   if (source === 'wishlist') {
     const rows = await allRows(() => sc.from('wishlist_places').select('id,place_id,list_id,place_data,saved_at', {count:'exact'}).eq('user_id',owner));
-    return rows.filter(r => r.list_id !== PROVIDER_REF_LIST).map(r => ({source,id:r.place_id,listId:r.list_id,savedAt:r.saved_at,data:r.place_data}));
+    // Without the "My circle" gems the owner may no longer see. An unread circle makes this source unavailable.
+    const open = await openSavedCopies(getServiceClient() ?? sc, owner, rows);
+    if (open.unread) throw new Error('Saved gems unavailable');
+    return open.rows.filter(r => r.list_id !== PROVIDER_REF_LIST).map(r => ({source,id:r.place_id,listId:r.list_id,savedAt:r.saved_at,data:r.place_data}));
   }
   if (source === 'community') {
     const rows = await allRows(() => sc.from('discovery_place_saves').select('place_id,saved_at',{count:'exact'}).eq('user_id',owner), 'place_id');
@@ -37,13 +41,17 @@ async function ownerEntries(sc: any, owner: string, source: Source): Promise<Ent
   return resolveOwnerRefs(sc, owner, entries);
 }
 
+/** What a collection holds is a reference to a saved copy: one of a gem closed to the owner by now leaves the answer, as it leaves the wishlist. */
 async function resolveOwnerRefs(sc: any, owner: string, entries: Entry[]): Promise<Entry[]> {
   const refs = new Map<string, Row>();
   for (const ids of chunks([...new Set(entries.map(r => r.id))])) {
     const rows = await allRows(() => sc.from('wishlist_places').select('id,place_id,place_data',{count:'exact'}).eq('user_id',owner).eq('list_id',PROVIDER_REF_LIST).in('id',ids));
     for (const r of rows) refs.set(r.id, r);
   }
-  return entries.map(entry => {
+  const open = await openSavedCopies(getServiceClient() ?? sc, owner, [...refs.values()] as Array<Row & { place_id: string }>);
+  if (open.unread) throw new Error('Saved gems unavailable');
+  const shown = new Set<Row>(open.rows);
+  return entries.filter(entry => !refs.has(entry.id) || shown.has(refs.get(entry.id)!)).map(entry => {
     const ref = refs.get(entry.id);
     return ref ? {...entry, refId:entry.id, id:ref.place_id, data:ref.place_data} : entry;
   });

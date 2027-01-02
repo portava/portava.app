@@ -164,3 +164,41 @@ describe("PLAT-F33 — GET /me/stories lists the owner's own live stories", () =
     } finally { await app.close(); }
   });
 });
+
+describe("Story confirmation by the owner's upload", () => {
+  for (const name of ["1790000000123.jpg", "capture-stamps/22222222-4444-4222-8222-aaaaaaaaaaaa.mp4"]) {
+    it("finds an exact " + name.split(".").pop() + " beyond 100 without exposing another owner's row", async () => {
+      const state = baseState();
+      const media_url = "post-media/" + ME + "/" + name;
+      state.stories = Array.from({ length: 105 }, (_, i) => story("old" + i));
+      state.stories.push(story("foreign", { media_url, owner_id: OTHER }),
+        story("removed", { media_url, state: "deleted" }), story("past", { media_url, expires_at: PAST }),
+        story("latest", { media_url, created_at: "2026-12-30T00:20:00Z" }));
+      const app = await startApp(state);
+      const url = app.baseUrl + "/api/me/stories";
+      const read = async () => {
+        const r = await fetch(url, { headers: { Authorization: "Bearer me-tok", "X-Story-Upload": name } });
+        assert.equal(r.status, 200);
+        assert.match(r.headers.get("cache-control") ?? "", /no-store/);
+        return (await r.json() as { stories: Row[] }).stories;
+      };
+      try {
+        const initial = await get(app.baseUrl, "/api/me/stories", "me-tok");
+        assert.equal(initial.body.stories.length, 100);
+        assert.ok(!initial.body.stories.some((row: Row) => row.id === "latest"));
+        assert.deepEqual((await read()).map(s => s.id), ["latest"]);
+        state.stories.push(story("duplicate", { media_url }), story("another", { media_url }));
+        assert.equal((await read()).length, 2);
+      } finally { await app.close(); }
+    });
+  }
+  it("rejects a path outside the owner's upload format before returning any stories", async () => {
+    const app = await startApp(baseState());
+    try {
+      for (const name of ["../other/path.jpg", OTHER + "/item.jpg", "https://other.test/remote.jpg", "a.jpg,b.jpg"]) {
+        const r = await fetch(app.baseUrl + "/api/me/stories", { headers: { Authorization: "Bearer me-tok", "X-Story-Upload": name } });
+        assert.equal(r.status, 400);
+      }
+    } finally { await app.close(); }
+  });
+});

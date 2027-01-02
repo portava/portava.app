@@ -105,7 +105,7 @@ let base = "";
 function resetCaches(): void {
   _clearTestCompassCache();
   _clearTestCacheEntry(CACHE_A_FOR_YOU);
-  _clearTestCacheEntry("miami:food:10");
+  _clearTestCacheEntry("miami:food:10:at(25.77,-80.19)");
   invalidateDiscoveryEngineModeCache();
   invalidateFlagsCache();
   invalidateServeLogFlagCache();

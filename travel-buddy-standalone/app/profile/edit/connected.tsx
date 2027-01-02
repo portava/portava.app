@@ -9,10 +9,12 @@
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, Pressable, Modal, FlatList, ActivityIndicator, Alert, StyleSheet,
-} from 'react-native';
+  View, Text, FlatList, ActivityIndicator, Alert, StyleSheet,
+} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router } from 'expo-router';
-import { Check, TriangleAlert, X } from 'lucide-react-native';
+import { useSession } from '../../../src/context/SessionContext';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';
+import { TriangleAlert } from 'lucide-react-native';
 import { supabase } from '../../../src/lib/supabase';
 import { adminGet } from '../../../src/services/adminApi';
 import {
@@ -21,17 +23,17 @@ import {
   type SchemaDriftReport,
 } from '../../../src/screens/admin/schemaDrift.machine';
 import {
-  SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
+  PanelMessage, RadioMark, SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, SettingsSheetHeader, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t, icon, dot} from '../../../src/theme/tokens';
-import { updateTelegraphChatSettings, getTelegraphChatSettings } from '../../../src/services/telegraphChat';
+import { brand } from '../../../src/theme/brand.ts';
+import { space, radius } from '../../../src/theme/tokens';
+import { useTelegraphSettings } from '../../../src/components/settings/TelegraphSettings.tsx';
 import {
   getTagPermission, updateTagPermission,
   type TagPermission, tagPermissionOptions, fetchPendingTags, withoutPendingTag, type PendingTag,
 } from '../../../src/services/tagging'; import { PendingTagInbox } from '../../../src/components/PendingTagInbox';
 import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext';
-import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
+import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
 
 // Language options + label — copied verbatim from the legacy monolith.
 const LANGUAGE_OPTIONS: { code: string; label: string }[] = [
@@ -73,29 +75,24 @@ async function fetchCachedDriftReport(): Promise<SchemaDriftReport | null> {
 }
 
 export default function ConnectedFeaturesScreen() {
+  const { userId } = useSession();
+  const scope = usePrivateSurfaceKey();
+  return <ViewerConnected key={JSON.stringify([scope,userId])} userId={userId} />;
+}
+
+function ViewerConnected({userId}: {userId:string | null}) {
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
-  const { preferredLanguage, updateLanguage } = useLanguagePreference();
+  const { preferredLanguage, unread: languageUnread, reload: reloadLanguage, updateLanguage } = useLanguagePreference();
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [driftReport, setDriftReport] = useState<SchemaDriftReport | null>(null);
 
-  // Telegraph toggles — hydrated from the server so displayed state matches
-  // what's actually saved (previously they always rendered ON).
-  const [telegraphDM, setTelegraphDM] = useState(true);
-  const [telegraphTrip, setTelegraphTrip] = useState(true);
-  const [telegraphCircle, setTelegraphCircle] = useState(true);
-  const [telegraphBusy, setTelegraphBusy] = useState<string | null>(null);
-  useEffect(() => {
-    getTelegraphChatSettings().then((s) => {
-      if (!s) return;
-      if (typeof s.show_telegraph_dm === 'boolean') setTelegraphDM(s.show_telegraph_dm);
-      if (typeof s.show_telegraph_trip === 'boolean') setTelegraphTrip(s.show_telegraph_trip);
-      if (typeof s.show_telegraph_circle === 'boolean') setTelegraphCircle(s.show_telegraph_circle);
-    }).catch(() => {});
-  }, []);
+  const chat = useTelegraphSettings(userId);
 
   // Tag permission
   const [tagPermission, setTagPermission] = useState<TagPermission>('anyone');
+  const [tagUnread, setTagUnread] = useState(false);
+  const [tagAttempt, setTagAttempt] = useState(0);
   const [tagLoading, setTagLoading] = useState(true);
   const [tagBusy, setTagBusy] = useState(false);
   // census-discovery §95 (DV-76, §81.4 R3): "Ask me first" only when the server offers it.
@@ -129,9 +126,11 @@ export default function ConnectedFeaturesScreen() {
 
   useEffect(() => {
     let alive = true;
+    setTagLoading(true);
     getTagPermission().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) setTagPermission(res.data.tagPermission);
+      setTagUnread(!res.ok || !res.data);
       setTagLoading(false);
     });
     fetchPendingTags().then((r) => {
@@ -140,28 +139,7 @@ export default function ConnectedFeaturesScreen() {
       setPendingTags(r.tags);
     });
     return () => { alive = false; };
-  }, []);
-
-  // Telegraph toggle — save immediately, revert on failure (preserves legacy wiring).
-  const handleTelegraphToggle = useCallback(async (
-    key: 'show_telegraph_dm' | 'show_telegraph_trip' | 'show_telegraph_circle',
-    value: boolean,
-  ) => {
-    const setters: Record<typeof key, React.Dispatch<React.SetStateAction<boolean>>> = {
-      show_telegraph_dm: setTelegraphDM,
-      show_telegraph_trip: setTelegraphTrip,
-      show_telegraph_circle: setTelegraphCircle,
-    };
-    const setter = setters[key];
-    setter(value);
-    setTelegraphBusy(key);
-    const ok = await updateTelegraphChatSettings({ [key]: value }).catch(() => false);
-    setTelegraphBusy(null);
-    if (!ok) {
-      setter(!value);
-      Alert.alert('Error', 'Could not update Telegraph setting. Try again.');
-    }
-  }, []);
+  }, [tagAttempt]);
 
   const handleTagPermission = useCallback(async (next: TagPermission) => {
     if (next === tagPermission) return;
@@ -172,7 +150,7 @@ export default function ConnectedFeaturesScreen() {
     setTagBusy(false);
     if (!res.ok) {
       setTagPermission(prev);
-      Alert.alert('Error', res.error ?? 'Could not update tag permission. Try again.');
+      Alert.alert('There was a problem', errorCopy(res.error, 'Could not update tag permission. Try again.'));
     }
   }, [tagPermission]);
 
@@ -183,7 +161,7 @@ export default function ConnectedFeaturesScreen() {
     const res = await updateLanguage(code);
     setLangBusy(false);
     if (!res.ok) {
-      Alert.alert('Error', res.message ?? 'Could not update translation language. Try again.');
+      Alert.alert('There was a problem', errorCopy(res.message, 'Could not update translation language. Try again.'));
     }
   }, [preferredLanguage, updateLanguage]);
 
@@ -194,29 +172,32 @@ export default function ConnectedFeaturesScreen() {
         title="Telegraph"
         subtitle="Smart suggestions appear above the composer when Telegraph detects travel planning in your chats."
       >
-        <ToggleRow
-          title="Direct messages"
-          subtitle="Show suggestions in 1-on-1 chats"
-          value={telegraphDM}
-          disabled={telegraphBusy === 'show_telegraph_dm'}
-          onValueChange={(v) => handleTelegraphToggle('show_telegraph_dm', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
-          title="Trip chats"
-          subtitle="Show suggestions in trip group chats"
-          value={telegraphTrip}
-          disabled={telegraphBusy === 'show_telegraph_trip'}
-          onValueChange={(v) => handleTelegraphToggle('show_telegraph_trip', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
-          title="Circle chats"
-          subtitle="Show suggestions in circle group chats"
-          value={telegraphCircle}
-          disabled={telegraphBusy === 'show_telegraph_circle'}
-          onValueChange={(v) => handleTelegraphToggle('show_telegraph_circle', v)}
-        />
+        {chat.status}
+        {chat.settings && <>
+          <ToggleRow
+            title="Direct messages"
+            subtitle="Show suggestions in 1-on-1 chats"
+            value={chat.settings.show_telegraph_dm}
+            disabled={chat.disabled}
+            onValueChange={(v) => chat.change?.('show_telegraph_dm', v)}
+          />
+          <SettingsDivider />
+          <ToggleRow
+            title="Trip chats"
+            subtitle="Show suggestions in trip group chats"
+            value={chat.settings.show_telegraph_trip}
+            disabled={chat.disabled}
+            onValueChange={(v) => chat.change?.('show_telegraph_trip', v)}
+          />
+          <SettingsDivider />
+          <ToggleRow
+            title="Circle chats"
+            subtitle="Show suggestions in circle group chats"
+            value={chat.settings.show_telegraph_circle}
+            disabled={chat.disabled}
+            onValueChange={(v) => chat.change?.('show_telegraph_circle', v)}
+          />
+        </>}
       </SettingsSection>
 
       {/* Rent a Buddy — only when flag enabled */}
@@ -248,14 +229,14 @@ export default function ConnectedFeaturesScreen() {
             title="Schema Drift"
             subtitle={
               driftReport?.status === 'drift'
-                ? `Drift detected — ${driftCount(driftReport)} missing object${driftCount(driftReport) === 1 ? '' : 's'}`
+                ? `Drift detected: ${driftCount(driftReport)} missing object${driftCount(driftReport) === 1 ? '' : 's'}`
                 : 'Database health vs. migrations'
             }
             onPress={() => router.push('/admin/schema-drift' as any)}
             right={
               driftReport?.status === 'drift' ? (
                 <View style={styles.driftBadge} testID="schema-drift-warning">
-                  <TriangleAlert size={14} color={PP.paper} />
+                  <TriangleAlert size={16} color={brand.accent} strokeWidth={2.2} />
                   <Text style={styles.driftBadgeText}>{driftCount(driftReport)}</Text>
                 </View>
               ) : undefined
@@ -263,7 +244,7 @@ export default function ConnectedFeaturesScreen() {
           />
           <SettingsDivider />
           <SettingsRow
-            title="@Portava Posts"
+            title="Rumazi Posts"
             subtitle="Create and schedule curated travel content"
             onPress={() => router.push('/admin/portava-posts' as any)}
           />
@@ -359,29 +340,24 @@ export default function ConnectedFeaturesScreen() {
         subtitle="Choose who can @mention you in posts and messages."
       >
         {tagLoading ? (
-          <View style={styles.loadRow}><ActivityIndicator color={PP.ink} /></View>
+          <View style={styles.loadRow}><ActivityIndicator color={brand.ink} /></View>
+        ) : tagUnread ? (
+          <PanelMessage onRetry={() => setTagAttempt((n) => n + 1)}>Who can tag you could not be loaded, so no choice is shown here.</PanelMessage>
         ) : (
           tagPermissionOptions(approvalAvailable, tagPermission).map((opt, i) => (
             <View key={opt.key}>
               {i > 0 && <SettingsDivider />}
-              <Pressable
-                style={({ pressed }) => [styles.radioRow, pressed && { opacity: 0.7 }]}
+              <SettingsRow
+                title={opt.label}
+                subtitle={opt.desc}
                 onPress={() => handleTagPermission(opt.key)}
                 disabled={tagBusy}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: tagPermission === opt.key }}
-              >
-                <View style={[styles.radio, tagPermission === opt.key && styles.radioOn]}>
-                  {tagPermission === opt.key && <View style={styles.radioDot} />}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.radioLabel}>{opt.label}</Text>
-                  <Text style={styles.radioDesc}>{opt.desc}</Text>
-                </View>
-                {tagBusy && tagPermission === opt.key ? (
-                  <ActivityIndicator size="small" color={PP.inkMuted} />
-                ) : null}
-              </Pressable>
+                accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityHint={opt.desc}
+                accessibilityState={{ checked: tagPermission === opt.key, selected: tagPermission === opt.key, busy: tagBusy && tagPermission === opt.key }}
+                right={tagBusy && tagPermission === opt.key
+                  ? <ActivityIndicator size="small" color={brand.ink} />
+                  : <RadioMark on={tagPermission === opt.key} />}
+              />
             </View>
           ))
         )}
@@ -396,10 +372,10 @@ export default function ConnectedFeaturesScreen() {
         subtitle="Incoming messages will be translated into your chosen language."
       >
         <SettingsRow
-          title="Preferred language"
-          subtitle={languageLabel(preferredLanguage ?? null)}
-          onPress={() => setLangPickerVisible(true)}
-          right={langBusy ? <ActivityIndicator size="small" color={PP.inkMuted} /> : undefined}
+          title="Preferred language" accessibilityState={{ busy: langBusy }}
+          subtitle={languageUnread ? 'Could not be loaded. Tap to try again.' : languageLabel(preferredLanguage ?? null)}
+          onPress={() => { if (languageUnread) reloadLanguage(); else setLangPickerVisible(true); }}
+          right={langBusy ? <ActivityIndicator size="small" color={brand.ink} /> : undefined}
         />
       </SettingsSection>
 
@@ -408,30 +384,19 @@ export default function ConnectedFeaturesScreen() {
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={() => setLangPickerVisible(false)}
-      >
+      ><ClockRoom sheet />
         <View style={styles.modalRoot}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Translation language</Text>
-            <Pressable onPress={() => setLangPickerVisible(false)} hitSlop={8}>
-              <X size={22} color={PP.ink} />
-            </Pressable>
-          </View>
+          <SettingsSheetHeader title="Translation language" closeLabel="Close language picker" onClose={() => setLangPickerVisible(false)} />
           <FlatList
             data={[{ code: null as string | null, label: 'Same as message settings' }, ...LANGUAGE_OPTIONS]}
             keyExtractor={(item) => item.code ?? 'default'}
+            contentContainerStyle={styles.langList}
             renderItem={({ item }) => {
               const selected = (preferredLanguage ?? null) === item.code;
               return (
-                <Pressable
-                  style={({ pressed }) => [styles.langRow, pressed && { opacity: 0.7 }]}
-                  onPress={() => handleSelectLanguage(item.code)}
-                >
-                  <Text style={styles.langLabel}>{item.label}</Text>
-                  {selected && <Check size={18} color={PP.inkLight} />}
-                </Pressable>
+                <SettingsRow title={item.label} accessibilityRole="radio" accessibilityState={{ selected, checked: selected }} onPress={() => handleSelectLanguage(item.code)} right={<RadioMark on={selected} />} />
               );
             }}
-            ItemSeparatorComponent={() => <View style={styles.langSep} />}
           />
         </View>
       </Modal>
@@ -440,37 +405,14 @@ export default function ConnectedFeaturesScreen() {
 }
 
 const styles = StyleSheet.create({
-  loadRow: { padding: space.lg, alignItems: 'center' },
-  radioRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 52,
-  },
-  radio: {
-    width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, borderWidth: 2, borderColor: PP.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  radioOn: { borderColor: PP.inkLight },
-  radioDot: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: PP.inkLight },
-  radioLabel: { ...t.body, color: PP.ink, fontWeight: '600' },
-  radioDesc: { ...t.small, color: PP.inkMuted, fontSize: 12, marginTop: 1, lineHeight: 16 },
+  loadRow: { padding: space.xl, alignItems: 'center' },
 
   driftBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: '#C05621', borderRadius: radius.pill ?? 999,
-    paddingHorizontal: space.sm, paddingVertical: 3,
+    flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: brand.ink, borderRadius: radius.pill,
+    paddingHorizontal: space.md, paddingVertical: 6,
   },
-  driftBadgeText: { ...t.small, color: PP.paper, fontWeight: '700', fontSize: 12 },
+  driftBadgeText: { fontSize: 14, lineHeight: 18, fontWeight: '700', color: brand.paper },
 
-  modalRoot: { flex: 1, backgroundColor: PP.paper },
-  modalHeader: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    padding: space.lg, borderBottomWidth: 1, borderBottomColor: PP.borderLight,
-  },
-  modalTitle: { ...t.heading, color: PP.ink },
-  langRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 48,
-  },
-  langLabel: { ...t.body, color: PP.ink },
-  langSep: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight, marginLeft: space.lg },
+  modalRoot: { flex: 1, backgroundColor: brand.paper },
+  langList: { paddingHorizontal: space.sm, paddingBottom: 40, width: '100%', maxWidth: 720, alignSelf: 'center' },
 });

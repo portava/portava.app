@@ -36,13 +36,13 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
 after(() => { server.close(); _clearTestClient(); });
-async function call(method: string, path: string, as: string, body?: unknown): Promise<{ status: number; body: any }> {
+async function call(method: string, path: string, as: string, body?: unknown): Promise<{ status: number; body: any; cache: string | null }> {
   const res = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${as}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
+  return { status: res.status, body: text ? JSON.parse(text) : null, cache: res.headers.get("cache-control") };
 }
 
-function world(outcomes: Record<string, Row> = {}, extra: Record<string, Row[]> = {}) {
+function world(outcomes: Record<string, Row> = {}, extra: Record<string, Row[]> = {}, readFailure?: Record<string, { code: string; message: string }>) {
   const answer = (name: string) => () => ({ data: outcomes[name] ?? { outcome: "moved" }, error: null });
   return makeRulesDb({
     profiles: [{ id: ADMIN, role: "admin", account_status: "active" }, { id: USER, role: "user", account_status: "active" }],
@@ -52,7 +52,10 @@ function world(outcomes: Record<string, Row> = {}, extra: Record<string, Row[]> 
     rank_events: Array.from({ length: 8 }, (_, i) => ({ id: `r${i}`, surface: "discovery", item_id: `db/${PL}`, outcome: "save", served_at: new Date(Date.now() - 3_600_000 - i).toISOString(), outcome_at: new Date().toISOString() })),
     ...extra,
   }, {
+    readFailure,
     rpc: {
+      trail_admin_audit_assigned: () => ({ data: outcomes.trail_admin_audit_assigned?.allowed ?? true, error: null }),
+      read_trail_admin_audit: answer("read_trail_admin_audit"),
       trail_admin_move_lifecycle: answer("trail_admin_move_lifecycle"),
       trail_admin_merge: answer("trail_admin_merge"),
       trail_admin_review_edge: answer("trail_admin_review_edge"),
@@ -62,7 +65,6 @@ function world(outcomes: Record<string, Row> = {}, extra: Record<string, Row[]> 
   });
 }
 const rpcCalls = (db: ReturnType<typeof world>) => db.writes.filter((w) => w.op === "rpc");
-
 describe("DV-74 — the gate: requireAdmin, and nothing is called for anyone else", () => {
   it("a signed-in non-admin is 403 on every action, and no function is called", async () => {
     const db = world();
@@ -117,11 +119,11 @@ describe("DV-74 — each action reaches its one audited function", () => {
     assert.equal((await call("POST", `/admin/discovery/trails/${T}/archive`, ADMIN, { reason: "r" })).status, 503);
   });
   it("Trail merge: trail_admin_merge(from, into); a target that descends from the source is a 409 decision", async () => {
-    const db = world({ trail_admin_merge: { outcome: "merged", detail: { members_moved: 3 } } });
+    const db = world({ trail_admin_merge: { outcome: "merged", detail: { members_moved: 3, request: { evidence: "private" }, members_dropped_as_duplicates: "unknown" } } });
     _setTestClient(db as any, true);
     const r = await call("POST", `/admin/discovery/trails/${T}/merge`, ADMIN, { intoTrailId: T2, reason: "same theme", idempotencyKey: "m-1" });
     assert.equal(r.status, 201);
-    assert.equal(r.body.detail.members_moved, 3);
+    assert.deepEqual(r.body.detail, { members_moved: 3 });
     assert.deepEqual(rpcCalls(db)[0]!.rows, { p_from: T, p_into: T2, p_actor: ADMIN, p_reason: "same theme", p_idempotency_key: "client:m-1" });
     _setTestClient(world({ trail_admin_merge: { outcome: "refused", reason: "target_descends_from_source" } }) as any, true);
     assert.equal((await call("POST", `/admin/discovery/trails/${T}/merge`, ADMIN, { intoTrailId: T2, reason: "x" })).status, 409);
@@ -146,6 +148,7 @@ describe("DV-74 — each action reaches its one audited function", () => {
     assert.ok(typeof r.body.momentum === "number" && r.body.momentum > 0, "the number itself, for an admin only");
     assert.equal(r.body.reviews.length, 1);
     assert.equal(r.body.reviews[0].verdict, "suppressed");
+    assert.equal(r.body.reviews[0].evidence, undefined);
   });
 });
 
@@ -187,5 +190,96 @@ describe("§86.14 — a resolved rpc error is a failed admin action, never a suc
       assert.equal(r.status, 503, `${path}: ${JSON.stringify(r.body)}`);
       assert.equal(r.body.replayed, undefined, "nothing is reported as done");
     }
+  });
+});
+
+describe("Trail moderation review history", () => {
+  it("distinguishes an empty review history from an unavailable relation", async () => {
+    const path = `/admin/discovery/trend-integrity/trails/${T}`;
+    _setTestClient(world({}, { trend_integrity_reviews: [] }) as any, true);
+    const empty = await call("GET", path, ADMIN);
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.body.reviews, []);
+
+    for (const code of ["42P01", "PGRST205"]) {
+      const failure = { trend_integrity_reviews: { code, message: "Missing review relation" } };
+      _setTestClient(world({}, {}, failure) as any, true);
+      const unavailable = await call("GET", path, ADMIN);
+      assert.equal(unavailable.status, 503, code);
+      assert.equal(unavailable.body.reviews, undefined);
+    }
+  });
+});
+
+describe("Trail audit staff assignments", () => {
+  it("uses the authenticated staff identity, refuses unassigned reads and never falls back to a table read", async () => {
+    const db = world({ read_trail_admin_audit: { outcome: "forbidden" }, trail_admin_audit_assigned: { allowed: false } });
+    _setTestClient(db as any, true);
+    assert.equal((await call("GET", `/admin/discovery/trails/${T}/audit?staffId=${USER}`, ADMIN)).status, 403);
+    assert.deepEqual(rpcCalls(db)[0]!.rows, { p_staff: ADMIN, p_trail: T });
+    assert.equal((await call("GET", `/admin/discovery/trend-integrity/trails/${T}`, ADMIN)).status, 403);
+  });
+  it("returns only the six policy fields for a granted Trail, including both endpoints of a reviewed edge", async () => {
+    const event = { actor_user_id: ADMIN, action: "trail_edge_review", subject_kind: "trail_edge", subject_id: T, related_id: T2,
+      created_at: "2026-01-01T00:00:00Z", reason: "Reviewed", outcome: "accepted" };
+    _setTestClient(world({ read_trail_admin_audit: { outcome: "read", events: [{ ...event, detail: { evidence: "private" }, idempotency_key: "private-key" }] } }) as any, true);
+    const result = await call("GET", `/admin/discovery/trails/${T}/audit`, ADMIN);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, { subjectId: T, events: [event] });
+    assert.equal(result.cache, "private, no-store");
+    _setTestClient(world({ read_trail_admin_audit: {} }) as any, true);
+    assert.equal((await call("GET", `/admin/discovery/trails/${T}/audit`, ADMIN)).status, 503);
+  });
+});
+
+describe("Trail audit rollout boundaries", () => {
+  const path = `/admin/discovery/trails/${T}/audit`;
+  const original = { filename: "3486_trail_moderation_audit.sql", checksum: "87981591335f49ed4cb6e72c285bf2de98e009f4f06bcc3b450493c1a91eb8ce" };
+  const missing = (name: string) => ({ data: null, error: {
+    code: "PGRST202", message: "Could not find the function public." + name + "(p_staff, p_trail) in the schema cache",
+  } });
+  it("requires both absent RPCs and the verified original migration before an admin can read legacy rows", async () => {
+    for (const receipts of [[], [{ ...original, checksum: "backfill" }], ...[
+      "4048_discovery_history_retention.sql", "4053_trail_audit_minimization.sql", "4066_trail_retention_boundaries.sql",
+    ].map(filename => [original, { filename, checksum: "present" }])]) {
+      const db = world({}, { schema_migration_ledger: receipts });
+      db.rpc = async name => missing(name);
+      _setTestClient(db as any, true);
+      assert.equal((await call("GET", path, ADMIN)).status, 503);
+      assert.equal((await call("GET", `/admin/discovery/trend-integrity/trails/${T}`, ADMIN)).status, 503);
+      assert.ok(!db.reads.includes("discovery_admin_audit_events"));
+      assert.ok(!db.reads.includes("trend_integrity_reviews"));
+    }
+    for (const code of ["42501","PGRST202","57014"]) {
+      const db = world({}, { schema_migration_ledger: [original] });
+      db.rpc = async name => name === "read_trail_admin_audit" ? missing(name)
+        : { data: null, error: {code, message: "another operation"} };
+      _setTestClient(db as any, true);
+      assert.equal((await call("GET", path, ADMIN)).status, 503);
+      assert.ok(!db.reads.includes("discovery_admin_audit_events"));
+    }
+  });
+  it("refuses an unrelated subject, a place, a nested payload or too many events", async () => {
+    const event = { action:"trail_curate", subject_id:T, subject_kind:"trail", created_at:"2026-12-18T01:00:00Z", reason:"r", outcome:"curated" };
+    for (const events of [[{ ...event, subject_id:T2 }], [{ ...event, subject_kind:"place" }],
+      [{ ...event, reason:{ evidence:"private" } }], Array(201).fill(event)]) {
+      _setTestClient(world({ read_trail_admin_audit: {outcome:"read", events} }) as any, true);
+      const response = await call("GET", path, ADMIN);
+      assert.equal(response.status, 503);
+      assert.equal(response.body.events, undefined);
+    }
+  });
+  it("withholds a trend response when the assignment expires during the read", async () => {
+    const db = world();
+    const rpc = db.rpc.bind(db);
+    let checks = 0;
+    db.rpc = async (name, args) => name === "trail_admin_audit_assigned"
+      ? { data: ++checks === 1, error: null } : rpc(name, args);
+    _setTestClient(db as any, true);
+    const response = await call("GET", `/admin/discovery/trend-integrity/trails/${T}`, ADMIN);
+    assert.equal(checks, 2);
+    assert.equal(response.status, 403);
+    assert.equal(response.cache, "private, no-store");
+    assert.equal(response.body.reviews, undefined);
   });
 });

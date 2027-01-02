@@ -16,9 +16,8 @@
  *      the statement was built, so its schema check has already run.
  *   5. Every statement's calls are LOGGED (`statements`), so a suite can count,
  *      for instance, how many reads of a table asked for an exact count.
- * NOT modelled (the double's own limits, stated in schemaStrictSupabase.ts):
- * `.order()` keeps only the LAST key, so a two-key order (created_at, id) sorts
- * on id alone — fixtures give ids that sort as their times do.
+ *   6. New event activity uses the created_at default from the baseline.
+ *      A fixture clock starts after the seeded history. Explicit times win.
  */
 import { makeSchemaStrictClient, type Seed, type Row, type SchemaStrictOptions } from "./schemaStrictSupabase.js";
 import { liveColumns } from "./liveColumns.ts";
@@ -36,6 +35,8 @@ let idSeq = 0;
 
 export function installModerationDouble(seed: Seed, o: InstallOptions = {}) {
   const strict = makeSchemaStrictClient(seed, o.strict);
+  let activityTime = (seed.event_activity_log ?? []).reduce((latest, row) =>
+    Math.max(latest, Date.parse(String(row.created_at)) || 0), 0);
   const statements: Statement[] = [];
   const from = (table: string) => {
     const b = strict.from(table);
@@ -49,6 +50,12 @@ export function installModerationDouble(seed: Seed, o: InstallOptions = {}) {
     b.insert = (rows: Row | Row[]) => {
       calls.push(["insert", [rows]]);
       const arr = (Array.isArray(rows) ? rows : [rows]).map((r) => (liveColumns(table).has("id") && r.id === undefined ? { ...r, id: `f0000000-0000-4000-8000-${String(++idSeq).padStart(12, "0")}` } : r));
+      if (table === "event_activity_log") {
+        for (const row of arr) {
+          if (row.created_at === undefined) row.created_at = new Date(++activityTime).toISOString();
+          else activityTime = Math.max(activityTime, Date.parse(String(row.created_at)) || 0);
+        }
+      }
       return origInsert(Array.isArray(rows) ? arr : arr[0]);
     };
     const origLimit = b.limit;

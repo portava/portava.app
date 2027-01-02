@@ -147,7 +147,7 @@ function makeClient() {
         if (this._table === "profiles") {
           const id = this._filters.find(([c]) => c === "id")?.[1];
           return {
-            data: id ? { id, role: "user", date_of_birth: "1990-01-01", id_verified: true, phone_verified: true } : null,
+            data: id ? { id, role: "user", date_of_birth: "1990-01-01", id_verified: true, phone_verified: true } : this._single ? null : [], // a list is a list: the account of the Buddy
             error: null,
           };
         }

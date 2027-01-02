@@ -33,6 +33,7 @@ const B = "bbbbbbbb-0000-4000-8000-000000000002";
 const C = "cccccccc-0000-4000-8000-000000000003";
 const DM = "00000000-0000-4000-8000-00000000000d";
 const DM_E2EE = "00000000-0000-4000-8000-00000000000e";
+const TRIP = "00000000-0000-4000-8000-00000000000f";
 const GROUP = "00000000-0000-4000-8000-00000000000a";
 
 const member = (thread: string, user: string) => ({
@@ -51,7 +52,9 @@ function store(over: Partial<Record<string, any[]>> = {}): Record<string, any[]>
     profiles: [A, B, C].map((id) => ({ id, handle: id.slice(0, 1), name: id.slice(0, 1), preferred_language: "en" })),
     reports: [], user_message_settings: [], user_friendships: [], user_follows: [], circle_memberships: [],
     trust_profiles: [], trust_restrictions: [], message_requests: [], message_translations: [],
-    message_threads: [thread(DM, "direct"), thread(DM_E2EE, "direct", true), thread(GROUP, "trip")],
+    trips: [{ id: TRIP, owner_id: A }],
+    trip_members: [B].map((user_id) => ({ trip_id: TRIP, user_id, role: "member", status: "accepted" })),
+    message_threads: [thread(DM, "direct"), thread(DM_E2EE, "direct", true), { ...thread(GROUP, "trip"), trip_id: TRIP }],
     message_thread_members: [member(DM, A), member(DM, B), member(DM_E2EE, A), member(DM_E2EE, B), member(GROUP, A), member(GROUP, B)],
     messages: [],
     telegraph_events: [],

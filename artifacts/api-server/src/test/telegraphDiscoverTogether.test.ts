@@ -49,6 +49,8 @@ interface State {
   bobLeftTrip?: boolean;
   /** The VIEWER's own crew row is removed, while they stay on the thread roster. */
   aliceLeftTrip?: boolean;
+  /** Whose place came back only as the record of an ended trip. */
+  recordOnly?: string;
   availabilityError?: boolean;
   tripMembersError?: boolean;
   planStartsAt?: string;
@@ -57,6 +59,7 @@ interface State {
 }
 
 function makeClient(state: State = {}) {
+  const permissionsOf = (who: string) => (state.recordOnly === who ? { access: "retained_record_only" } : {});
   const db: Record<string, any[]> = {
     feature_flags: [{ flag: "open_to_plans_windows_enabled", enabled: false }],
     message_threads: [
@@ -70,8 +73,8 @@ function makeClient(state: State = {}) {
       { thread_id: DM_THREAD, user_id: BOB, left_at: null },
     ],
     trip_members: [
-      ...(state.aliceLeftTrip ? [] : [{ trip_id: TRIP, user_id: ALICE, role: "member", status: "accepted" }]),
-      ...(state.bobLeftTrip ? [] : [{ trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" }]),
+      ...(state.aliceLeftTrip ? [] : [{ trip_id: TRIP, user_id: ALICE, role: "member", status: "accepted", permissions: permissionsOf(ALICE) }]),
+      ...(state.bobLeftTrip ? [] : [{ trip_id: TRIP, user_id: BOB, role: "member", status: "accepted", permissions: permissionsOf(BOB) }]),
     ],
     trips: [{ id: TRIP, owner_id: "someone-else", title: "Lisbon", start_date: null, end_date: null }],
     quick_availability_status: [...(state.quick ?? [])],
@@ -268,14 +271,27 @@ describe("§20 Discover Together — a set from availability, time and context",
     });
     _setTestClient(c, true);
     const r = await get(`/threads/${TRIP_THREAD}/discover-together`, ALICE);
-    assert.equal(r.status, 200);
-    assert.equal(r.body.inputs.availability.entitled, false);
-    assert.deepEqual(r.body.inputs.availability.availableParticipantIds, []);
+    assert.deepEqual([r.status, r.body.inputs], [403, undefined]);
     assert.equal(
       c._readTables.includes("quick_availability_status"),
       false,
       "somebody who has left the trip must not be able to read the crew's availability through its thread",
     );
+  });
+
+  it("a place given back only as the RECORD of an ended trip counts for neither side", async () => {
+    const quick = [ALICE, BOB].map((user_id) => ({ user_id, status: "free_now", expires_at: hr(4) }));
+    const ask = async (recordOnly?: string) => {
+      _setTestClient(makeClient({ quick, recordOnly }), true);
+      const r = await get(`/threads/${TRIP_THREAD}/discover-together`, ALICE);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      return r.body.inputs.availability;
+    };
+    const own = await ask(ALICE);
+    assert.equal(own.entitled, false, "she holds only the record");
+    assert.deepEqual(own.availableParticipantIds, []);
+    assert.deepEqual((await ask(BOB)).availableParticipantIds, [ALICE], "he holds only the record");
+    assert.deepEqual((await ask()).availableParticipantIds, [ALICE, BOB], "control: both are on the trip");
   });
 
   it("an EXPIRED availability row is not somebody who is free", async () => {
@@ -309,16 +325,13 @@ describe("§20 Discover Together — a set from availability, time and context",
     assert.equal(r.body.incomplete, true);
   });
 
-  it("an UNREADABLE crew roster drops the availability half and keeps the rest", async () => {
+  it("an unreadable crew roster refuses the trip chat without revealing context", async () => {
     // `requireTripMember` THROWS here rather than returning false. §17.1 records
     // what happens when that throw becomes "not a member": a whole crew is
     // evicted. It becomes neither that nor a 500.
     _setTestClient(makeClient({ tripMembersError: true }), true);
     const r = await get(`/threads/${TRIP_THREAD}/discover-together`, ALICE);
-    assert.equal(r.status, 200);
-    assert.equal(r.body.inputs.availability.entitled, false);
-    assert.equal(r.body.incomplete, true);
-    assert.ok(Array.isArray(r.body.opportunities), "the context half is still an answer");
+    assert.deepEqual([r.status, r.body.inputs, r.body.opportunities], [503, undefined, undefined]);
   });
 
   it("a non-member is refused", async () => {

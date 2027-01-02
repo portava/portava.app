@@ -164,7 +164,8 @@ describe("a transient outage longer than the door's retries no longer loses the 
       assert.equal(c.eventType, SAFETY_ALERT_EVENT);
       assert.equal(c.causalEventId, `MESSAGE:${MSG}`);
       assert.deepEqual(c.params, { actor: "@alice", signal: "asked for help", threadId: THREAD }, "fixed words only");
-      assert.deepEqual(c.metadata, { cause: "SAFETY", signal: "need_help" });
+      assert.deepEqual(c.metadata, { cause: "SAFETY", signal: "need_help", originalEventAt: new Date(T0).toISOString() },
+        "a re-drive must retain the original request time so retries cannot extend the alert lifetime");
       assert.equal("senderId" in c, false);
     }
   });

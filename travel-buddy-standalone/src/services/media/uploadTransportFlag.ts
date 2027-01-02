@@ -1,19 +1,19 @@
 /**
- * uploadTransportFlag — local, synchronous switch for the §37 upload transport:
- * the persisted upload queue (background upload), resumable parts, and OS
- * background transfer for each part.
+ * SHIPS OFF: each postcard file is one signed PUT in the foreground, and the
+ * queue still recovers drafts. Switched on, it uses resumable parts and OS
+ * background transfers, with one PUT for servers without multipart support.
  *
- * SHIPS OFF, and that is the point of it. The queue, the resume protocol and
- * the retry policy are complete and tested (src/services/media/__tests__), but
- * they have never run on a device, and an upload transport that misbehaves on
- * a real network loses users' posts. The existing single-PUT composer path is
- * what production keeps until this is flipped.
+ * Read the flag synchronously at launch so restored jobs and newly created
+ * jobs use the same transport before the first network response.
  *
- * Deliberately NOT a server feature flag: the resume half has to decide what to
- * do at APP LAUNCH, before any network — the same reason
- * config/accountScopedStorageFlag.ts is local. Flip DEFAULT_ENABLED once a
- * device run has shown (1) a part surviving an app kill and resuming from the
- * server's listing, and (2) a part completing while the app was backgrounded.
+ * When on, Android uses the upload service if the native bridge is installed.
+ * iOS uses a background URLSession. Without a supported native transport
+ * the client can still transfer data while the app is in the foreground.
+ *
+ * When changing the default, verify both recovery paths on a device.
+ * Check that a part completes with the app backgrounded and that a new
+ * process resumes the job from the server's list of stored parts.
+ * Message attachments and trip covers use separate upload paths.
  */
 
 const DEFAULT_ENABLED = false;

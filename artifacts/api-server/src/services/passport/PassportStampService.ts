@@ -85,12 +85,20 @@ export async function createStamp(
         .eq("user_id", userId)
         .maybeSingle();
       if (prefError) {
-        logger.error({ table: "passport_visibility_preferences", op: "select", message: prefError.message }, "createStamp visibility-preference lookup failed — falling back to public");
+        // FAIL CLOSED. supabase-js resolves on a database error, so an unreadable
+        // preference arrives as `data: null` exactly like a user who never chose one;
+        // reading that as "public" wrote the stamp visible to everyone on the
+        // strength of a database hiccup, against an owner who may have chosen
+        // private. A private stamp the owner can later share costs nothing; a public
+        // one cannot be taken back from the people who already saw it.
+        logger.error({ table: "passport_visibility_preferences", op: "select", message: prefError.message }, "createStamp visibility-preference lookup failed — writing the stamp private");
+        visibility = "private";
+      } else {
+        visibility = ((prefRow as any)?.default_stamp_visibility as VisibilityTier) ?? "public";
       }
-      visibility = ((prefRow as any)?.default_stamp_visibility as VisibilityTier) ?? "public";
     } catch (err) {
-      logger.error({ table: "passport_visibility_preferences", op: "select", message: err instanceof Error ? err.message : String(err) }, "createStamp visibility-preference lookup threw — falling back to public");
-      visibility = "public";
+      logger.error({ table: "passport_visibility_preferences", op: "select", message: err instanceof Error ? err.message : String(err) }, "createStamp visibility-preference lookup threw — writing the stamp private");
+      visibility = "private";
     }
   }
 

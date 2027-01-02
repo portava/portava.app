@@ -13,9 +13,11 @@
  * any shared experience → nothing is shown. A read that FAILED → "Could not
  * load" with Try again — never an empty panel that reads as "nobody".
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
+import { useSharedDecision } from './useSharedDecision.ts';
+import { brand } from '../../theme/brand.ts'; import { album } from './albumLook.ts'; import { Avatar } from '../../components/ui/Avatar.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   endSharedExperience, getSharedExperience, inviteToRememberTogether, leaveSharedExperience, personLabel, withdrawInvitation,
   type SharedExperienceView,
@@ -23,49 +25,36 @@ import {
 
 type State = { s: 'loading' } | { s: 'hidden' } | { s: 'error'; message: string } | { s: 'ok'; view: SharedExperienceView };
 
-export function RememberTogetherPanel({ memoryId, viewerId }: { memoryId: string; viewerId: string }) {
-  const [state, setState] = useState<State>({ s: 'loading' });
-  const [notice, setNotice] = useState<string | null>(null);
-  // A ref, not state: two taps in one frame would both see an idle state.
-  const inFlight = useRef(false);
-
+export function RememberTogetherPanel({ memoryId, viewerId, access }: { memoryId: string; viewerId: string; access: MemoryDetailAccess }) {
+  'use no memo'; const [state, setState] = useState<State>({ s: 'loading' });
   const load = useCallback(async () => {
+    if (!access.isCurrent() || viewerId !== access.viewerId) return;
     setState({ s: 'loading' });
-    const r = await getSharedExperience(memoryId);
+    const r = await getSharedExperience(memoryId, access);
+    if (!access.isCurrent()) return;
     if (!r.ok) {
-      setState(r.kind === 'feature_disabled' ? { s: 'hidden' } : { s: 'error', message: r.message });
+      setState(r.kind === 'feature_disabled' ? { s: 'hidden' } : { s: 'error', message: errorCopy(r.message, 'This could not be loaded right now. Please try again.') });
       return;
     }
     const v = r.sharedExperience;
     const nothingToShow = !v || (v.viewerRole === 'host' && v.experienceId === null && v.pending.length === 0 && v.invitable.length === 0);
     setState(nothingToShow ? { s: 'hidden' } : { s: 'ok', view: v });
-  }, [memoryId]);
+  }, [memoryId, viewerId, access]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const run = useCallback(async (work: () => Promise<{ ok: boolean; message?: string }>, done: string) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setNotice(null);
-    try {
-      const r = await work();
-      setNotice(r.ok ? done : (r.message ?? 'That did not work. Please try again.'));
-      await load();
-    } finally {
-      inFlight.current = false;
-    }
-  }, [load]);
-
-  if (state.s === 'hidden') return null;
+  const { run, notice, pending } = useSharedDecision(access, load);
+  if (!access.isCurrent() || viewerId !== access.viewerId) return null;
+  if (state.s === 'hidden') return notice ? <Text style={album.quiet} accessibilityLiveRegion="polite">{notice}</Text> : null;
   if (state.s === 'loading') {
-    return <View style={s.box} testID="remember-together-loading"><ActivityIndicator color={color.deep} /></View>;
+    return <View style={[album.panel, s.loading]} testID="remember-together-loading"><ActivityIndicator color={brand.ink} /></View>;
   }
   if (state.s === 'error') {
     return (
-      <View style={s.box} testID="remember-together-error">
-        <Text style={s.body}>{state.message}</Text>
-        <Pressable testID="remember-together-retry" style={s.button} accessibilityRole="button" onPress={() => void load()}>
-          <Text style={s.buttonText}>Try again</Text>
+      <View style={album.panel} testID="remember-together-error">
+        <Text style={album.text}>{state.message}</Text>
+        <Pressable testID="remember-together-retry" style={({ pressed }) => [album.button, album.own, album.ink, pressed && album.pressed]} accessibilityRole="button" onPress={() => void load()}>
+          <Text style={[album.buttonText, album.onInk]}>Try again</Text>
         </Pressable>
       </View>
     );
@@ -77,59 +66,60 @@ export function RememberTogetherPanel({ memoryId, viewerId }: { memoryId: string
     Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: action, style: 'destructive', onPress: work }]);
 
   return (
-    <View style={s.box} testID="remember-together">
-      <Text style={s.title}>Remember this together</Text>
+    <View style={album.panel} testID="remember-together">
+      <Text accessibilityRole="header" style={album.title}>Remember this together</Text>
+      {pending ? <ActivityIndicator accessible color={brand.ink} accessibilityLabel="Saving decision" testID="remember-together-pending" /> : null}
       {v.viewerRole === 'host' ? (
-        <Text style={s.body}>Invite people tagged here. Each of you keeps your own Memory, and nothing is shared until someone accepts.</Text>
+        <Text style={album.text}>Invite people tagged here. Each of you keeps your own Memory, and nothing is shared until someone accepts.</Text>
       ) : null}
       {others.length > 0 ? (
-        <Text style={s.body} testID="remember-together-members">{`Remembered together with ${others.map(personLabel).join(', ')}`}</Text>
+        <View style={s.faces}>{others.slice(0, 6).map((m) => <Avatar key={m.userId} uri={m.avatarUrl} name={personLabel(m)} size={44} />)}</View>
+      ) : null}
+      {others.length > 0 ? (
+        <Text style={album.text} testID="remember-together-members">{`Remembered together with ${others.map(personLabel).join(', ')}`}</Text>
       ) : null}
       {v.pending.map((p) => (
         <View key={`pending-${p.userId}`} style={s.row} testID={`remember-together-pending-${p.userId}`}>
-          <Text style={s.body}>{`${personLabel(p)} — invited`}</Text>
-          <Pressable testID={`remember-together-withdraw-${p.userId}`} style={s.linkButton} accessibilityRole="button"
-            onPress={() => void run(() => withdrawInvitation(memoryId, p.userId), `Invitation to ${personLabel(p)} withdrawn.`)}>
-            <Text style={s.link}>Withdraw</Text>
+          <Avatar uri={p.avatarUrl} name={personLabel(p)} size={44} />
+          <View style={album.grow}><Text style={album.strong}>{personLabel(p)}</Text><Text style={album.quiet}>Invited</Text></View>
+          <Pressable disabled={pending} testID={`remember-together-withdraw-${p.userId}`} accessibilityLabel={`Withdraw the invitation to ${personLabel(p)}`} style={({ pressed }) => [album.button, album.small, album.paper, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
+            onPress={() => void run(() => withdrawInvitation(v.hostMemoryId, p.userId, access), `Invitation to ${personLabel(p)} withdrawn.`)}>
+            <Text style={album.buttonText}>Withdraw</Text>
           </Pressable>
         </View>
       ))}
       {v.invitable.map((p) => (
         <View key={`invitable-${p.userId}`} style={s.row} testID={`remember-together-invitable-${p.userId}`}>
-          <Text style={s.body}>{personLabel(p)}</Text>
-          <Pressable testID={`remember-together-invite-${p.userId}`} style={s.linkButton} accessibilityRole="button"
-            onPress={() => void run(() => inviteToRememberTogether(memoryId, p.userId), `${personLabel(p)} was invited. Nothing is shared unless they accept.`)}>
-            <Text style={s.link}>Invite</Text>
+          <Avatar uri={p.avatarUrl} name={personLabel(p)} size={44} />
+          <Text style={[album.strong, s.name]}>{personLabel(p)}</Text>
+          <Pressable disabled={pending} testID={`remember-together-invite-${p.userId}`} accessibilityLabel={`Invite ${personLabel(p)}`} style={({ pressed }) => [album.button, album.small, album.ink, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
+            onPress={() => void run(() => inviteToRememberTogether(v.hostMemoryId, p.userId, access), `${personLabel(p)} was invited. Nothing is shared unless they accept.`)}>
+            <Text style={[album.buttonText, album.onInk]}>Invite</Text>
           </Pressable>
         </View>
       ))}
       {v.viewerRole === 'host' && (v.experienceId !== null || v.pending.length > 0) ? (
-        <Pressable testID="remember-together-end" style={s.button} accessibilityRole="button"
+        <Pressable disabled={pending} testID="remember-together-end" style={({ pressed }) => [album.button, album.own, album.paper, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
           onPress={() => confirmThen('End for everyone?', 'Everyone keeps their own Memory. The shared link and every invitation are removed.', 'End',
-            () => void run(() => endSharedExperience(memoryId), 'Ended. Everyone keeps their own Memory.'))}>
-          <Text style={s.buttonText}>End for everyone</Text>
+            () => void run(() => endSharedExperience(v.hostMemoryId, access), 'Ended. Everyone keeps their own Memory.'))}>
+          <Text style={album.buttonText}>End for everyone</Text>
         </Pressable>
       ) : null}
       {v.viewerRole === 'participant' && v.experienceId ? (
-        <Pressable testID="remember-together-leave" style={s.button} accessibilityRole="button"
+        <Pressable disabled={pending} testID="remember-together-leave" style={({ pressed }) => [album.button, album.own, album.paper, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
           onPress={() => confirmThen('Leave?', 'You keep your own Memory. You will no longer be shown as remembering this together.', 'Leave',
-            () => void run(() => leaveSharedExperience(v.experienceId as string), 'You left. Your own Memory is unchanged.'))}>
-          <Text style={s.buttonText}>Leave</Text>
+            () => void run(() => leaveSharedExperience(v.experienceId as string, access), 'You left. Your own Memory is unchanged.'))}>
+          <Text style={album.buttonText}>Leave</Text>
         </Pressable>
       ) : null}
-      {notice ? <Text style={s.notice} accessibilityLiveRegion="polite" testID="remember-together-notice">{notice}</Text> : null}
+      {notice ? <Text style={album.quiet} accessibilityLiveRegion="polite" testID="remember-together-notice">{notice}</Text> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  box: { marginTop: space.lg, padding: space.lg, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, gap: space.sm },
-  title: { ...(t.bodyStrong as object), color: color.ink },
-  body: { ...(t.small as object), color: color.ink, flexShrink: 1 },
-  notice: { ...(t.small as object), color: color.mute },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  linkButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.sm },
-  link: { ...(t.small as object), color: color.deep, fontWeight: '600' },
-  button: { minHeight: 44, paddingHorizontal: space.lg, justifyContent: 'center', alignSelf: 'flex-start', backgroundColor: color.deep, borderRadius: radius.sm },
-  buttonText: { ...(t.bodyStrong as object), color: color.onInk },
+  loading: { minHeight: 96, alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
+  name: { flex: 1 },
+  faces: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

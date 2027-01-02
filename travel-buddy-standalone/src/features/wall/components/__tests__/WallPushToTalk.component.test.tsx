@@ -96,7 +96,7 @@ describe('W71 — the Wall microphone is push-to-talk, on the shared engine', ()
     await settle();
     expect(rec.sessions).toHaveLength(1);
     expect(rec.sessions[0].aborted).toBe(false);
-    expect(screen.getByTestId('wall-ptt-status').props.children).toMatch(/Listening — release to stop/);
+    expect(screen.getByTestId('wall-ptt-status').props.children).toMatch(/Listening, release to stop/);
 
     await act(async () => { await fireEvent(ptt(), 'pressOut'); });
     await settle();

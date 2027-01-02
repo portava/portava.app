@@ -18,7 +18,7 @@ test('every bucket the app uses for approximate distance has words', () => {
     assert.ok(distanceBandLabel(band), `no words for ${band}`);
   }
   assert.equal(distanceBandLabel('<0.5km'), 'Under 500 m');
-  assert.equal(distanceBandLabel('1-3km'), '1–3 km');
+  assert.equal(distanceBandLabel('1-3km'), '1 to 3 km');
 });
 
 test('a band this build cannot name renders nothing (fail-closed)', () => {
@@ -29,7 +29,7 @@ test('a band this build cannot name renders nothing (fail-closed)', () => {
 
 test('the band joins the subtitle, either alone, and an unknown band adds nothing', () => {
   assert.equal(rowSubtitle({ subtitle: 'Hoi An', distanceBand: '<0.5km' }), 'Hoi An · Under 500 m');
-  assert.equal(rowSubtitle({ subtitle: undefined, distanceBand: '3-10km' }), '3–10 km');
+  assert.equal(rowSubtitle({ subtitle: undefined, distanceBand: '3-10km' }), '3 to 10 km');
   assert.equal(rowSubtitle({ subtitle: 'Hoi An', distanceBand: undefined }), 'Hoi An');
   assert.equal(rowSubtitle({ subtitle: 'Hoi An', distanceBand: '0.42 km' }), 'Hoi An');
   assert.equal(rowSubtitle({ subtitle: '  ', distanceBand: undefined }), null);

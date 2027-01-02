@@ -445,3 +445,30 @@ describe("F5 pattern — each zero-state arm's failed read (error result AND thr
     assert.equal((await serve("place_picker", noTrips)).refusal, undefined, "no Trip is a measured empty");
   });
 });
+
+describe("mutes — the app does not offer a nearby place added by somebody the viewer muted", () => {
+  beforeEach(() => { invalidateSearchProtectionFlagCache(); clearProtectedZoneCache(); });
+  const muted = (by: string) => { const db = world(); db.user_mutes = [{ muter_id: by, muted_id: AUTHOR }]; return db; };
+
+  it("the nearby row is left out on every field that has one; another viewer's mute changes nothing", async () => {
+    for (const context of ["place_picker", "global_search", "hidden_gem_location"]) {
+      assert.deepEqual(ids((await serve(context, muted(MATE))).suggestions, "Nearby"), [NEAR], `${context}: control`);
+      const mine = await serve(context, muted(ME));
+      assert.deepEqual(ids(mine.suggestions, "Nearby"), [], context);
+      assert.equal(mine.refusal, undefined, `${context}: a rule that was applied is not a failure`);
+    }
+  });
+
+  it("the viewer's own recent and Trip places stay: a mute keeps what the viewer picked", async () => {
+    const env = await serve("place_picker", muted(ME));
+    assert.deepEqual(ids(env.suggestions, "Recent"), [RECENT]);
+    assert.deepEqual(ids(env.suggestions, "On your Trip"), [TRIP_PLACE]);
+  });
+
+  it("an UNREADABLE mute list withholds the nearby arm and names it; the other arms still serve", async () => {
+    const env = await serve("place_picker", world(), { failing: ["user_mutes"] });
+    assert.deepEqual(ids(env.suggestions, "Nearby"), []);
+    assert.deepEqual(env.refusal?.failedSources, ["nearby_places"], JSON.stringify(env.refusal));
+    assert.deepEqual(ids(env.suggestions, "Recent"), [RECENT]);
+  });
+});

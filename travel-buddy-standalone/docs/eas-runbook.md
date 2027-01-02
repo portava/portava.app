@@ -40,7 +40,7 @@ Run these commands from the app directory on the Mac:
 cd travel-buddy-standalone
 PORTAVA_PERSONAL_TEAM=1 npx expo prebuild --platform ios
 printf '\nexport PORTAVA_PERSONAL_TEAM=1\n' >> ios/.xcode.env.local
-open ios/Portava.xcworkspace
+open ios/Rumazi.xcworkspace
 ```
 
 The local `.xcode.env.local` file keeps the flag available when Xcode generates

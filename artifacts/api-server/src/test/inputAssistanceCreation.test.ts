@@ -137,7 +137,7 @@ function makeFakeClient(state: FakeState, tableErrors: Set<string> = new Set()) 
                 const re = new RegExp("^" + val.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*") + "$", "i");
                 return re.test(cellStr);
               }
-              if (op === "eq") return cellStr === val;
+              if (op === "eq") return cellStr === val; if (op === "is" && val === "null") return r[col] == null; if (op === "neq") return r[col] != null && cellStr !== val;
               return false;
             }),
           );
@@ -189,7 +189,7 @@ async function gen(
 function gemRow(id: string, name: string, extra: Record<string, unknown> = {}) {
   return {
     id, name, category: "cafe", city: "Da Nang", country: "Vietnam",
-    latitude: 16.0678, longitude: 108.221, sensitivity_level: "public",
+    latitude: 16.0678, longitude: 108.221, visibility: "public", sensitivity_level: "public",
     status: "active", submitted_by: "zz000000-0000-4000-a000-000000000099",
     report_count: 0, created_at: "2026-01-01T00:00:00Z", ...extra,
   };
@@ -300,6 +300,7 @@ describe("hidden_gem_name — existing Gem surfaced as disambiguation (§20/§55
     const dup = out.find((s) => s.type === "disambiguation" && s.entityId === "g1");
     assert.ok(dup, "the existing gem must be surfaced as a disambiguation");
     assert.equal(dup!.entityType, "hidden_gem");
+    assert.deepEqual(dup!.destination, { route: "/hidden-gem/g1", entityType: "hidden_gem", entityId: "g1" });
     assert.equal(dup!.policyVersion, POLICY_VERSION);
     // §20/§37: SUGGEST only — opens the existing entity, never a create/merge.
     assert.equal(dup!.action?.type, "open_entity");
@@ -631,7 +632,7 @@ describe("getDuplicateCandidates — real duplicate matching (stub replaced)", (
         gemRow("pendingUnique", "Lonely Rooftop", { status: "pending", latitude: 10.0, longitude: 20.0, city: "Manila" }),
       ],
     });
-    const out = await getDuplicateCandidates(sc as any);
+    const out = await getDuplicateCandidates(sc as any, "admin");
     const ids = out.map((g: any) => g.id);
     assert.ok(ids.includes("pendingDup"), "a real duplicate pending gem must be flagged");
     assert.ok(!ids.includes("pendingUnique"), "a unique pending gem must NOT be flagged");
@@ -643,7 +644,7 @@ describe("getDuplicateCandidates — real duplicate matching (stub replaced)", (
     const sc = makeFakeClient({
       hidden_gems: [gemRow("pendingOnly", "Sky Cafe", { status: "pending" })],
     });
-    const out = await getDuplicateCandidates(sc as any);
+    const out = await getDuplicateCandidates(sc as any, "admin");
     assert.deepEqual(out, []);
   });
 });

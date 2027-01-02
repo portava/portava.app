@@ -105,5 +105,15 @@ test("3981/3982 atomic generation cleanup includes actual 3320 implicit version 
         assert.deepEqual(await store.current([entry]), [false]);
       });
     }
+
+    // The check of a target cannot read this trigger from the database that it is made from, which has no pgvector: its value comes
+    // from the text of 3982 (make-catalog-check.mjs). Here the whole update ran with the extension, so here it is read, by the same query.
+    const check = await readFile(new URL("../../../../docs/qualification/migration-crosswalk-dec18/verify-target-catalog.sql", import.meta.url), "utf8");
+    const expected = [...check.matchAll(/^  \('vector','relation','public\.media_assets','trigger (\w+)','(.*)'\),?$/gm)].map(([, name, value]) => ({ name, value }));
+    const triggers = /\btrig AS \(\n([^]*?)\n\), acl\(/.exec(check)?.[1];
+    assert.ok(triggers); assert.equal(expected.length, 1);
+    await database.exec("RESET ROLE; SET search_path = pg_catalog");
+    assert.equal(await scalar("SELECT extname::text value FROM pg_extension WHERE extname = 'vector'"), "vector");
+    assert.deepEqual((await database.query(`SELECT t.tgname::text AS name, t.value FROM (${triggers}) t WHERE t.tgrelid = 'public.media_assets'::regclass AND t.tgname LIKE 'media\\_visual\\_%'`)).rows, expected);
   } finally { await database.close(); }
 });

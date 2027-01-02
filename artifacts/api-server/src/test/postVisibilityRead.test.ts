@@ -216,6 +216,7 @@ describe("BLOCKS-POSTS: post detail and comment-list authorization over HTTP", (
       request.log = { info() {}, warn() {}, error() {}, debug() {} };
       next();
     });
+    app.use(express.json());
     app.use(postsRouter);
     app.use(globalErrorHandler);
     await new Promise<void>((resolve) => {
@@ -254,6 +255,7 @@ describe("BLOCKS-POSTS: post detail and comment-list authorization over HTTP", (
         trip_members: [],
         trips: [{ id: tripId, owner_id: authorId }],
         user_follows: [],
+        post_shares: [],
       },
     });
     const originalFrom = database.client.from.bind(database.client);
@@ -302,6 +304,70 @@ describe("BLOCKS-POSTS: post detail and comment-list authorization over HTTP", (
     assert.deepEqual(response, await request(suffix, missingId));
     assert.equal(database.writes.length, 0);
   }
+
+  async function recordShare() {
+    return fetch(`${baseUrl}/posts/${postId}/share`, {
+      method: "POST",
+      headers: {authorization: "Bearer viewer", "Content-Type": "application/json"},
+      body: JSON.stringify({target:"external"}),
+    });
+  }
+
+  it("respects the author's sharing switch on detail without exposing the settings", async () => {
+    Object.assign(database.tables.posts[0], {sharing_disabled:true, reposting_disabled:true});
+    const detail = await request("");
+    assert.equal(detail.status,200);
+    const data = JSON.parse(detail.text);
+    assert.equal(data.canShare,false);
+    assert.equal("sharing_disabled" in data,false);
+    assert.equal("reposting_disabled" in data,false);
+    const own = await request("?check=share",postId,"author");
+    assert.deepEqual(JSON.parse(own.text),{id:postId,canShare:true,canRepost:true});
+    const other = await request("?check=share");
+    assert.deepEqual(JSON.parse(other.text),{id:postId,canShare:false,canRepost:false});
+  });
+
+  it("rechecks a changed setting without reading the media, counts or personal saves", async () => {
+    Object.assign(database.tables.posts[0], {sharing_disabled:false,reposting_disabled:true});
+    const first = await request("?check=share");
+    assert.deepEqual(JSON.parse(first.text),{id:postId,canShare:true,canRepost:false});
+    database.tables.posts[0].sharing_disabled = true;
+    const second = await request("?check=share");
+    assert.deepEqual(JSON.parse(second.text),{id:postId,canShare:false,canRepost:false});
+    assert.equal(database.reads.some(r => ["post_saves","posts_comments","post_media","content_stamps"].includes(r.table)),false);
+    assert.equal((await recordShare()).status,403);
+    assert.equal(database.writes.length,0);
+  });
+
+  it("an author can read a private post without gaining a share permission", async () => {
+    Object.assign(database.tables.posts[0], {visibility:"private",sharing_disabled:false,reposting_disabled:false});
+    const own = await request("?check=share",postId,"author");
+    assert.deepEqual(JSON.parse(own.text),{id:postId,canShare:false,canRepost:false});
+    await assertNotFound("?check=share");
+  });
+
+  for (const change of ["blocked", "deleted", "unpublished", "unfollowed", "unknown block state"] as const) {
+    it("refuses a late share receipt after the post is " + change, async () => {
+      Object.assign(database.tables.posts[0], {sharing_disabled:false, reposting_disabled:false});
+      if (change==="blocked") database.tables.blocks.push({blocker_id:authorId,blocked_id:viewerId});
+      if (change==="deleted") database.tables.posts[0].deleted_at = "2026-11-05T00:00:00Z";
+      if (change==="unpublished") database.tables.posts[0].post_status = "draft";
+      if (change==="unfollowed") database.tables.posts[0].visibility = "followers_only";
+      if (change==="unknown block state") readFault=(table,result) => table==="blocks" ? {data:null,error:{message:"unavailable"}} : result;
+      await assertNotFound("?check=share");
+      const res = await recordShare();
+      assert.equal(res.status,404);
+      assert.equal(database.writes.length,0);
+    });
+  }
+
+  it("preserves permitted share receipts", async () => {
+    Object.assign(database.tables.posts[0], {sharing_disabled:false, reposting_disabled:false});
+    const res = await recordShare();
+    assert.equal(res.status,200,await res.text());
+    assert.equal(database.tables.post_shares.length,1);
+    assert.equal(database.tables.post_shares[0].user_id,viewerId);
+  });
 
   const blockFaults: Array<[string, () => any]> = [
     ["returned error", () => ({ data: null, error: { message: "unreadable blocks" } })],
@@ -557,12 +623,13 @@ describe("BLOCKS-POSTS: post detail and comment-list authorization over HTTP", (
       assert.equal(database.reads.filter((read) => read.table === "trip_members").length, 1);
     });
 
-    it("preserves the existing trip-author engagement restriction", async () => {
+    // Writing there still needs a place on the trip: test/postDoorsAskAsThePost.test.ts.
+    it("shows an author what is under their own post, also after they left the trip", async () => {
       Object.assign(database.tables.posts[0], { visibility: "trip_only", trip_id: tripId });
       database.tables.trips[0].owner_id = commenterId;
-      assert.equal((await request("/comments", postId, "author")).status, 403);
-      assert.ok(!database.reads.some((read) => read.table === "posts_comments"));
+      assert.equal((await request("/comments", postId, "author")).status, 200);
     });
+
 
     it("refuses a trip-only post without a trip id", async () => {
       Object.assign(database.tables.posts[0], { visibility: "trip_only", trip_id: null });
@@ -588,11 +655,11 @@ describe("BLOCKS-POSTS: post detail and comment-list authorization over HTTP", (
     });
   }
 
-  it("keeps an author's private detail readable without a block lookup", async () => {
+  it("keeps an author's private detail, and the comments under it, readable without a block lookup", async () => {
     database.tables.posts[0].visibility = "private";
     throwFrom = "blocks";
     assert.equal((await request("", postId, "author")).status, 200);
-    assert.equal((await request("/comments", postId, "author")).status, 403);
+    assert.equal((await request("/comments", postId, "author")).status, 200); // 403 before: they could open the post and not what others had written under it
   });
 
   it("keeps unpublished detail author-only", async () => {

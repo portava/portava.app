@@ -65,7 +65,7 @@ function makeClient(rows: Rows = {}, errors: Errors = {}, throwsOn: Record<strin
     user_friendships: [], friend_requests: [], user_follows: [],
     user_message_settings: [], user_interaction_cooldowns: [], user_mutes: [],
     user_restrictions: [], trip_members: [], circle_memberships: [],
-    rent_buddy_bookings: [],
+    rent_buddy_bookings: [], rent_buddy_profiles: [{ id: "page-of-target", user_id: TARGET }],
     ...rows,
   };
 
@@ -271,8 +271,8 @@ describe("context queries: sharedTrip / sharedCircle / rabPreBooking", () => {
   it("PAIR — trip_members readable WITH a shared trip → sharedTrip true, NOT degraded", async () => {
     const p = ran(await resolve(baseRows({
       trip_members: [
-        { trip_id: TRIP_A, user_id: VIEWER, role: "owner" },
-        { trip_id: TRIP_A, user_id: TARGET, role: "member" },
+        { trip_id: TRIP_A, user_id: VIEWER, role: "owner", status: "accepted" },
+        { trip_id: TRIP_A, user_id: TARGET, role: "member", status: "accepted" },
       ],
     })));
     assert.equal(p.context.sharedTrip, true);
@@ -281,7 +281,7 @@ describe("context queries: sharedTrip / sharedCircle / rabPreBooking", () => {
 
   it("PAIR — trip_members readable with NO shared trip → false, NOT degraded", async () => {
     const p = ran(await resolve(baseRows({
-      trip_members: [{ trip_id: TRIP_A, user_id: VIEWER, role: "owner" }],
+      trip_members: [{ trip_id: TRIP_A, user_id: VIEWER, role: "owner", status: "accepted" }],
     })));
     assert.equal(p.context.sharedTrip, false);
     assert.notEqual(p.degraded, true);
@@ -293,6 +293,20 @@ describe("context queries: sharedTrip / sharedCircle / rabPreBooking", () => {
     assert.equal(p.degraded, true);
     assert.ok(p.degradedReads?.includes("circle_memberships"),
       `got ${JSON.stringify(p.degradedReads)}`);
+  });
+
+  it("the VIEWER's own circle counts only with the target's accepted invitation; unreadable invitations are declared", async () => {
+    // A membership row alone does not show that the person in it agreed.
+    const accepted = { owner_id: VIEWER, recipient_id: TARGET, status: "accepted" };
+    const mine = (circle_invites: any[]) => baseRows({ circle_memberships: [{ user_id: VIEWER, other_id: TARGET }], circle_invites });
+    for (const [invites, counts] of [[[accepted], true], [[], false], [[{ ...accepted, status: "pending" }], false]] as const) {
+      const p = ran(await resolve(mine([...invites])));
+      assert.equal(p.context.sharedCircle, counts, JSON.stringify(invites));
+      assert.ok(!p.degradedReads?.includes("circle_memberships"));
+    }
+    const unread = ran(await resolve(mine([accepted]), { circle_invites: DB_ERROR }));
+    assert.equal(unread.context.sharedCircle, false);
+    assert.ok(unread.degradedReads?.includes("circle_memberships"));
   });
 
   it("PAIR — circle_memberships readable WITH a row → sharedCircle true, NOT degraded", async () => {
@@ -313,6 +327,15 @@ describe("context queries: sharedTrip / sharedCircle / rabPreBooking", () => {
     assert.equal(p.degraded, true);
     assert.ok(p.degradedReads?.includes("rent_buddy_bookings"),
       `got ${JSON.stringify(p.degradedReads)}`);
+  });
+
+  it("the Buddy pages of the two UNREADABLE → the warning is RAISED too; without a page there is no booking to ask for", async () => {
+    const p = ran(await resolve(baseRows(), { rent_buddy_profiles: DB_ERROR }));
+    assert.equal(p.context.rabPreBooking, true);
+    assert.equal(p.degraded, true);
+    const none = ran(await resolve({ ...baseRows(), rent_buddy_profiles: [] }, { rent_buddy_bookings: DB_ERROR }));
+    assert.equal(none.context.rabPreBooking, false);
+    assert.notEqual(none.degraded, true);
   });
 
   it("PAIR — rent_buddy_bookings readable with NO booking → no warning, NOT degraded", async () => {

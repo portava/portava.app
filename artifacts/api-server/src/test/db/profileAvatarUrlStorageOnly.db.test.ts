@@ -239,3 +239,7 @@ describe("3942: a person's avatar is their own upload or nothing (database privi
     assert.match(r.stderr, /PRECONDITION FAILED \(3942\): authenticated hold\(s\) TABLE-level UPDATE on public\.profiles/, r.stderr);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("profiles");

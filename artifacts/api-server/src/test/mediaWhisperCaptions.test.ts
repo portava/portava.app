@@ -55,6 +55,20 @@ test("Whisper segment conversion produces strict timed WebVTT, rejects unsupport
   for (const invalid of [{ ...answer, language: "xx" }, { ...answer, languageProbability: 0.1 }, { ...answer, segments: [] }, { ...answer, segments: [{ start: 1, end: 0, text: "bad" }] }, { ...answer, segments: [{ start: 0, end: 8, text: "too long" }] }]) assert.throws(() => whisperSegmentsToVtt(invalid, 2000, ["en"]));
 });
 
+test("a source path that does not name exactly one file is never read", async () => {
+  let reads = 0;
+  const from = fake.client.storage.from;
+  fake.client.storage.from = () => { const api = from(); return { ...api, download: (path: string) => { reads++; return api.download(path); } }; };
+  const handler = createWhisperCaptionHandler(config, fixtureTool);
+  for (const path of [`${OWNER}/../other/video.mp4`, `${OWNER}/%2e%2e/other/video.mp4`, `${OWNER}/.\t./other/video.mp4`, `${OWNER}//video.mp4`]) {
+    fake.tables.media_assets[0].storage_path = path;
+    await assert.rejects(handler(fake.client, job, new AbortController().signal), JSON.stringify(path));
+  }
+  assert.deepEqual([reads, calls.length, objects.size], [0, 0, 0]);
+  fake.tables.media_assets[0].storage_path = `${OWNER}/my video (1).mp4`;
+  assert.equal((await handler(fake.client, job, new AbortController().signal)).state, "draft_ready");
+});
+
 test("bounded worker orchestration stores AI-labelled review draft, never promotes canonical generation", async () => {
   const handler = createWhisperCaptionHandler(config, fixtureTool);
   const result = await handler(fake.client, job, new AbortController().signal);

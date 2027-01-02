@@ -235,11 +235,11 @@ describe("allowTelegraphHeader — the conversation is the authorisation", () =>
 
 describe("allowSafetyContext — a safe-return link, either direction", () => {
   const subjectIsMyContact = {
-    safe_return_sessions: [{ id: SESSION_MINE, user_id: VIEWER }],
+    safe_return_sessions: [{ id: SESSION_MINE, user_id: VIEWER, status: "active", closed_at: null }],
     safe_return_contacts: [{ id: "c1", session_id: SESSION_MINE, contact_user_id: SUBJECT }],
   };
   const iAmTheirContact = {
-    safe_return_sessions: [{ id: SESSION_THEIRS, user_id: SUBJECT }],
+    safe_return_sessions: [{ id: SESSION_THEIRS, user_id: SUBJECT, status: "active", closed_at: null }],
     safe_return_contacts: [{ id: "c2", session_id: SESSION_THEIRS, contact_user_id: VIEWER }],
   };
 
@@ -249,6 +249,27 @@ describe("allowSafetyContext — a safe-return link, either direction", () => {
 
   it("allows when the viewer is a contact on the subject's session", async () => {
     assert.deepEqual(await allowSafetyContext(db(iAmTheirContact), VIEWER, SUBJECT), { allowed: true });
+  });
+
+  it("retained contacts on closed or unknown sessions do not authorize either direction", async () => {
+    for (const link of [subjectIsMyContact, iAmTheirContact]) {
+      for (const [status, closed_at] of [["safe", null], ["cancelled", null], ["unknown", null], ["active", "2026-01-01"]]) {
+        const client = db({ ...link, safe_return_sessions: [{ ...link.safe_return_sessions[0], status, closed_at }] });
+        assert.equal((await allowSafetyContext(client, VIEWER, SUBJECT)).allowed, false);
+      }
+    }
+  });
+
+  it("refuses a suspended contact; a suspended traveler stays known to their contact", async () => {
+    for (const [link, suspended, allowed] of [
+      [iAmTheirContact, VIEWER, false], [iAmTheirContact, SUBJECT, true],
+      [subjectIsMyContact, SUBJECT, false], [subjectIsMyContact, VIEWER, true],
+    ] as const) {
+      const client = db({ ...link, profiles: [VIEWER, SUBJECT].map(id => profileRow(id, {
+        user_account_states: id === suspended ? [{ state: "suspended", expires_at: null }] : [],
+      })) });
+      assert.equal((await allowSafetyContext(client, VIEWER, SUBJECT)).allowed, allowed);
+    }
   });
 
   it("denies two users with no safe-return link", async () => {
@@ -365,12 +386,13 @@ describe("Safety adopts the safety variant (§21 P101)", () => {
 
   it("GET /me/safe-return/contacts/:id/passport returns the restricted safety shape", async () => {
     srv = await startServer(makeApp(db({
-      safe_return_sessions: [{ id: SESSION_MINE, user_id: VIEWER }],
+      safe_return_sessions: [{ id: SESSION_MINE, user_id: VIEWER, status: "active", closed_at: null }],
       safe_return_contacts: [{ id: "c1", session_id: SESSION_MINE, contact_user_id: SUBJECT }],
     })));
     const r = await fetch(`${srv.url}/api/me/safe-return/contacts/${SUBJECT}/passport`, { headers: AUTH });
     assert.equal(r.status, 200);
     const body: any = await r.json();
+    assert.match(r.headers.get("cache-control") ?? "", /no-store/);
     assert.equal(body.passport.variant, "safety");
     assert.equal(body.passport.userId, SUBJECT);
     // "Restricted, purpose-specific context ONLY" — the narrowest shape there is.
@@ -379,6 +401,33 @@ describe("Safety adopts the safety variant (§21 P101)", () => {
     }
     assert.equal(typeof body.passport.blocked, "boolean");
   });
+});
+
+it("a traveler closing during mini-profile assembly refuses the answer and the reopen", async () => {
+  const session = { id: SESSION_THEIRS, user_id: SUBJECT, status: "active", closed_at: null as string | null };
+  const client = db({
+    safe_return_sessions: [session],
+    safe_return_contacts: [{ id: "c2", session_id: SESSION_THEIRS, contact_user_id: VIEWER }],
+  });
+  const from = client.from.bind(client);
+  let passedGate = false;
+  client.from = (table: string) => {
+    if (table === "safe_return_contacts") passedGate = true;
+    if (passedGate && table === "profiles") {
+      session.closed_at = new Date().toISOString();
+      session.status = "safe";
+    }
+    return from(table);
+  };
+  const server = await startServer(makeApp(client));
+  try {
+    for (let i = 0; i < 2; i++) {
+      const r = await fetch(`${server.url}/api/me/safe-return/contacts/${SUBJECT}/passport`, { headers: AUTH });
+      assert.equal(r.status, 403);
+      assert.equal((await r.json() as any).passport, undefined);
+    }
+    assert.ok(session.closed_at);
+  } finally { await server.close(); }
 });
 
 describe("Safety refuses a user with no safe-return relationship", () => {

@@ -113,3 +113,22 @@ describe("L74/L76/L176/L178 executable recommendation contracts", () => {
     assert.equal(served.available, false); assert.equal(served.status, "STALE"); assert.equal(served.statusReason, "snapshot_not_active");
   });
 });
+
+it("buffer arithmetic that rules out a measured activity yields an unavailable BLOCKED card", () => {
+  for (const inside of [true, false]) {
+    const i = input(inside);
+    const facts = { ...i.card, activityTimeMin: 24 * 60 };
+    const assessment = assess(airport, session, facts, NOW, record);
+    // The original short-airside warning remains advisory. The executable
+    // contract still has to refuse an activity that exceeds its cutoff.
+    assert.equal(assessment.rating, inside ? "possible_but_risky" : "not_recommended");
+    assert.ok(certifyRecommendation(session.id, { ...i, assessment, card: { ...facts, assessment } }).failureModes.includes("insufficient_time"));
+    const row = recommendationSpecColumns({ ...i, assessment, card: { ...facts, assessment } });
+    assert.equal(row.risk_band, "UNSAFE");
+    assert.equal(row.recommendation_status, "BLOCKED");
+    const served = servedStatusOf(row, {nowMs: NOW, activeSnapshotId:i.snapshotId});
+    assert.equal(served?.available, false);
+    assert.equal(served?.status, "BLOCKED");
+    assert.ok(served?.statusExplanation);
+  }
+});

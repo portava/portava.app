@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { makeLayoverDb } from "./helpers/fakeLayoverDb.js";
-import { activeCrewForUser, openCrewsInCity, joinCrew } from "../services/layover/LayoverCrewStore.js";
+import { activeCrewForUser, openCrewsInCity, joinCrew, leaveHiddenCrews } from "../services/layover/LayoverCrewStore.js";
 import { readOwnPresence, intentCounts } from "../services/layover/LayoverPresenceStore.js";
 
 const SRC = new URL("..", import.meta.url).pathname;
@@ -68,7 +68,7 @@ describe("§84 (1) every presence and crew READER filters on expires_at — pinn
   it("layover_crews: each read site carries .gt(\"expires_at\", …), and the set of read sites is exactly these", () => {
     const reads = sites("layover_crews").filter((s) => isRead(s.chain));
     for (const r of reads) assert.match(r.chain, /\.gt\("expires_at",/, `${r.file}:${r.line} reads layover_crews without hiding expired crews`);
-    assert.deepEqual(reads.map((r) => r.file).sort(), ["services/layover/LayoverCrewStore.ts", "services/layover/LayoverCrewStore.ts", "services/layover/LayoverCrewStore.ts"],
+    assert.deepEqual(reads.map((r) => r.file).sort(), ["services/layover/LayoverCrewStore.ts", "services/layover/LayoverCrewStore.ts", "services/layover/LayoverCrewStore.ts", "services/layover/LayoverCrewStore.ts" /* leaveHiddenCrews */],
       "a new layover_crews reader: review it for the expires_at filter, then pin it here");
   });
 
@@ -143,6 +143,8 @@ describe("§84 (2) with the sweeps OFF, expired rows stay in storage and every r
       // the rows themselves are still in storage: the sweeps are OFF
       assert.equal(t.layover_crews!.length, 1, "the crew row is still stored");
       assert.equal(t.layover_presence!.length, 1, "the presence row is still stored");
+      const left = await leaveHiddenCrews(db, "u-ana", now);
+      assert.deepEqual(left, { ok: true, value: seen ? [{ crewId: "c-1", disbanded: false }] : [] }, "leaveHiddenCrews");
     });
   }
 });

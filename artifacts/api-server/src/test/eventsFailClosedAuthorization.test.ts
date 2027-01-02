@@ -42,6 +42,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
+import { orPredicate } from "./helpers/postgrestOrFilter.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import eventsRouter, { checkEventEligibility } from "../routes/events.js";
 
@@ -111,8 +112,7 @@ function makeClient(rows: Rows, failTables: ReadonlySet<string>, updates?: Array
       update(patch: any) { updates?.push({ table, patch }); return b; },
       delete() { return b; },
       or(expr: string) {
-        const clauses = splitTop(expr).map(parseClause);
-        filters.push((r) => clauses.some((c) => c(r)));
+        filters.push(orPredicate(expr));
         return b;
       },
       maybeSingle() { return settle(true); },
@@ -131,33 +131,6 @@ function makeClient(rows: Rows, failTables: ReadonlySet<string>, updates?: Array
           : { data: { user: null }, error: { message: "bad token" } },
     },
   };
-}
-
-function splitTop(expr: string): string[] {
-  const out: string[] = [];
-  let depth = 0, cur = "";
-  for (const ch of expr) {
-    if (ch === "(") depth++;
-    if (ch === ")") depth--;
-    if (ch === "," && depth === 0) { out.push(cur); cur = ""; continue; }
-    cur += ch;
-  }
-  if (cur.trim()) out.push(cur);
-  return out.map((s) => s.trim()).filter(Boolean);
-}
-
-function parseClause(c: string): (r: any) => boolean {
-  const and = c.match(/^and\((.*)\)$/s);
-  if (and) {
-    const parts = splitTop(and[1]).map(parseClause);
-    return (r) => parts.every((p) => p(r));
-  }
-  const m = c.match(/^(\w+)\.(\w+)\.(.*)$/s);
-  if (!m) return () => false;
-  const [, col, op, raw] = m;
-  if (op === "eq") return (r) => String(r[col]) === raw;
-  if (op === "is") return (r) => (r[col] ?? null) === (raw === "null" ? null : raw);
-  return () => false;
 }
 
 // ── checkEventEligibility: the two authorization reads ────────────────────────
@@ -507,8 +480,9 @@ describe("POST /events/:id/add-to-trip — Trip Kernel gating", () => {
     assert.equal(cmd.trip_id, TRIP);
     assert.equal(cmd.actor_user_id, ME, "the actor is the caller, never the body");
     assert.equal(cmd.actor_role, "user", "adding an event to your own trip is not an admin act");
-    // Derived, not random: a double-tap must replay the receipt rather than add twice.
-    assert.equal(cmd.idempotency_key, `event-to-trip:${TRIP}:${EVENT}`);
+    // A new key for each request: one derived from trip and event replayed the receipt of an item that was taken out of
+    // the plan since. The unique index of the plan refuses the second of a double tap.
+    assert.match(cmd.idempotency_key, /^[0-9a-f-]{36}$/);
     assert.equal(cmd.payload.source_type, "event");
     assert.equal(cmd.payload.source_id, EVENT);
     // The aggregate version reaches the client so it can hold an If-Match token.
@@ -531,6 +505,18 @@ describe("POST /events/:id/add-to-trip — Trip Kernel gating", () => {
     assert.equal(body?.error, "forbidden");
   });
 
+  it("an hour that is already taken in the trip is said in words, not as an outage with a code in it", async () => {
+    const c: any = makeClient(kernelRows(true), new Set());
+    c.rpc = () => Promise.resolve({ data: { ok: false, reason: "TRIP_TEMPORAL_CONFLICT", contract_version: 2 }, error: null });
+    _setTestClient(c, true);
+    _setTestServiceClient(c);
+    const res = await addToTrip();
+    assert.equal(res.status, 409);
+    const body: any = await res.json();
+    assert.equal(body.error, "conflict");
+    assert.equal(body.message, "Something in this trip is already fixed at that time.");
+  });
+
   it("uses the legacy INSERT when trip_kernel_enabled is OFF", async () => {
     // The flag-off twin must still work, or turning the kernel off would break
     // the feature rather than restore the previous behaviour.
@@ -544,4 +530,41 @@ describe("POST /events/:id/add-to-trip — Trip Kernel gating", () => {
     assert.equal(calls.filter((f) => f === "trip_kernel_execute").length, 0,
       "with the flag off no kernel command may be issued");
   });
+});
+
+// ── D12-1: a stale event list is not a statement about the caller's membership ─
+const DEVICE = "abababab-2222-4000-a000-000000000012";
+const LIST = "acacacac-2222-4000-a000-000000000013";
+const SESSION_TOK = `h.${Buffer.from(JSON.stringify({ session_id: DEVICE })).toString("base64url")}.s`;
+
+describe("a served event list the database no longer accepts (42501)", () => {
+  for (const [name, path, kernelOn, rpc] of [
+    ["save", "save", false, "event_menu_owned_save"],
+    ["add to trip, kernel on", "add-to-trip", true, "event_menu_kernel_add"],
+    ["add to trip, kernel off", "add-to-trip", false, "event_menu_legacy_add"],
+  ] as const) {
+    it(`${name}: asks for a refresh and never says the member is not on the trip`, async () => {
+      const calls: string[] = [];
+      const c: any = makeClient(kernelRows(kernelOn), new Set());
+      const getUser = c.auth.getUser;
+      c.auth.getUser = async (tok: string) => getUser(tok === SESSION_TOK ? TOK : tok);
+      c.rpc = (fn: string) => {
+        calls.push(fn);
+        return Promise.resolve(fn === rpc ? { data: null, error: { code: "42501", message: "Event list is unavailable" } } : { data: null, error: null });
+      };
+      _setTestClient(c, true);
+      _setTestServiceClient(c);
+      const res = await fetch(`${base}/events/${EVENT}/${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${SESSION_TOK}`, "content-type": "application/json", "x-event-menu-response": LIST },
+        body: JSON.stringify({ tripId: TRIP }),
+      });
+      const body: any = await res.json();
+      assert.ok(calls.includes(rpc), JSON.stringify({ calls, body }));
+      assert.equal(res.status, 409, JSON.stringify(body));
+      assert.equal(body.error, "conflict");
+      assert.match(body.message, /[Rr]efresh/);
+      assert.doesNotMatch(body.message, /trip member/);
+    });
+  }
 });

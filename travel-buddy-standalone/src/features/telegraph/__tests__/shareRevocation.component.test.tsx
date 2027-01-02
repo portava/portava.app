@@ -248,3 +248,15 @@ describe('§5.3 — an unreadable source is not drawn as removed', () => {
     expect(screen.queryByText('This content was removed')).toBeNull();
   });
 });
+
+describe('a shared meetup that was cancelled', () => {
+  it('says so in its line and to a screen reader, and still opens', async () => {
+    const answer = available('MEETUP', GEM, 'Dinner') as any;
+    Object.assign(answer.data.projections[0], { status: 'cancelled', actions: [] });
+    answer.data.projections[0].projection.subtitle = 'Cancelled · Harbour';
+    mockedResolve.mockResolvedValue(answer);
+    await render(<PortavaObjectMessage body={JSON.stringify({ kind: 'PORTAVA_OBJECT', objectType: 'MEETUP', objectId: GEM, caption: null, shareProjectionVersion: '1' })} mine={false} threadId={THREAD} />);
+    expect(await screen.findByText('Cancelled · Harbour')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancelled: Meetup: Dinner' })).toBeTruthy();
+  });
+});

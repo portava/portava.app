@@ -20,8 +20,9 @@ jest.mock('react-native', () => {
   const R = require('react');
   const MockModal = ({ children, visible }: { children: React.ReactNode; visible: boolean }) =>
     visible ? R.createElement(actual.View, null, children) : null;
-  const MockKeyboardAvoidingView = ({ children, behavior, style }: { children: React.ReactNode; behavior?: string; style?: unknown }) =>
-    R.createElement(actual.View, { testID: 'keyboard-avoiding', behavior, style }, children);
+  class MockKeyboardAvoidingView extends R.Component {
+    render() { const { children, behavior, style } = (this as never as { props: Record<string, unknown> }).props; return R.createElement(actual.View, { testID: 'keyboard-avoiding', behavior, style }, children); }
+  }
   return new Proxy(actual, {
     get(target: typeof actual, prop: string, receiver: unknown) {
       if (prop === 'Modal') return MockModal;

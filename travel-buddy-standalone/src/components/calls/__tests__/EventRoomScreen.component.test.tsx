@@ -59,6 +59,17 @@ test('listener: raise-hand control shown, mic disabled, no End room', async () =
   expect(mic.props.accessibilityState?.disabled).toBe(true);
 });
 
+test('a pending hand stays unchanged and disabled until the owner confirms it', async () => {
+  const onToggleHand = jest.fn();
+  const view = await render(<EventRoomScreen {...baseProps} myRole="listener" myUserId="lst-1"
+    handRaised={false} micMuted roomPending onToggleHand={onToggleHand} />);
+  const button = view.getByLabelText('Raise hand');
+  expect(button.props.accessibilityState).toMatchObject({busy:true, disabled:true});
+  expect(view.getByText('Confirming room change…')).toBeTruthy();
+  await fireEvent.press(button);
+  expect(onToggleHand).not.toHaveBeenCalled();
+});
+
 test('listener with hand up sees Lower hand', async () => {
   const view = await render(
     <EventRoomScreen {...baseProps} myRole="listener" myUserId="lst-1" handRaised micMuted />,
@@ -89,6 +100,18 @@ test('non-moderator gets no moderation sheet on long-press', async () => {
   } finally {
     alertSpy.mockRestore();
   }
+});
+
+test('host: an unconfirmed removal can be repeated, and nobody else is offered it', async () => {
+  const moderation = { promote: jest.fn(), demote: jest.fn(), mute: jest.fn(), remove: jest.fn(), endRoom: jest.fn() };
+  const gone = participant('lst-9', 'listener');
+  const view = await render(<EventRoomScreen {...baseProps} myRole="host" myUserId="host-1" handRaised={false} moderation={moderation} removalsToRetry={[gone, participant('lst-8', 'listener')]} />);
+  await fireEvent.press(view.getByLabelText('Disconnect Name lst-9 again'));
+  expect(moderation.remove).toHaveBeenCalledWith('lst-9');
+  await fireEvent.press(view.getByLabelText('Disconnect Name lst-8 again'));
+  expect(moderation.remove).toHaveBeenCalledWith('lst-8');
+  await view.rerender(<EventRoomScreen {...baseProps} myRole="listener" myUserId="lst-2" handRaised={false} removalsToRetry={[gone, participant('lst-8', 'listener')]} />);
+  expect(view.queryByLabelText('Disconnect Name lst-9 again')).toBeNull();
 });
 
 // NOTE: kept last — the Alert-driven moderation flow corrupts later renders

@@ -2,7 +2,7 @@
  * PassportSectionReorderSheet — drag-to-reorder the owner's passport sections,
  * with per-section visibility toggles (eye / eye-off).
  *
- * Five fixed-height rows; long-press-free pan drag on the grip handle.
+ * Each row has move buttons and keeps the drag gesture on its grip.
  * Saves via PATCH /me/profile (passportSectionOrder + passportHiddenSections).
  * "Reset" restores canonical order and clears all hidden sections (persists null).
  *
@@ -10,18 +10,19 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet, Animated, PanResponder, ActivityIndicator, Alert,
-} from 'react-native';
-import { GripVertical, RotateCcw, Eye, EyeOff } from 'lucide-react-native';
+  View, Text, Pressable, StyleSheet, Animated, PanResponder, ActivityIndicator, Alert,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+import { useSession } from '../../context/SessionContext.tsx';
+import { PassportSectionControls } from './PassportSectionControls.tsx';
+import { RotateCcw } from 'lucide-react-native';
 import { updateMyProfile } from '../../services/profile.ts';
 import {
-  CANONICAL_SECTION_ORDER, SECTION_LABELS, isCanonicalOrder, resolveSectionOrder,
-  NON_HIDEABLE_SECTIONS, resolveHiddenSections,
+  CANONICAL_SECTION_ORDER, SECTION_LABELS, isCanonicalOrder, moveSection, resolveSectionOrder,
+  resolveHiddenSections,
   type PassportSectionKey,
 } from './passportSections.ts';
-import { PP } from '../../theme/passportTokens.ts';
-import { space, radius, type as t } from '../../theme/tokens.ts';
-import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 const ROW_HEIGHT = 56;
 
@@ -35,19 +36,29 @@ interface Props {
   onSaved: (order: PassportSectionKey[], hidden: PassportSectionKey[]) => void;
 }
 
-export function PassportSectionReorderSheet({ visible, initialOrder, initialHidden, onClose, onSaved }: Props) {
+export function PassportSectionReorderSheet(props: Props) {
+  const { userId } = useSession();
+  // A draft belongs to one opening and one traveler. Reconstructed arrays on a
+  // parent refresh must not silently erase the order while it is being edited.
+  if (!props.visible || !userId) return null;
+  return <SectionEditor key={userId} {...props} ownerId={userId} />;
+}
+
+function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved, ownerId }: Props & { ownerId: string }) {
   const [order, setOrder] = useState<PassportSectionKey[]>(() => resolveSectionOrder(initialOrder));
   const [hidden, setHidden] = useState<Set<PassportSectionKey>>(() => resolveHiddenSections(initialHidden));
   const [dragKey, setDragKey] = useState<PassportSectionKey | null>(null);
   const [saving, setSaving] = useState(false);
   const dragY = useRef(new Animated.Value(0)).current;
-
+  const submitting = useRef(false);
+  const active = useRef(true);
   useEffect(() => {
-    if (visible) {
-      setOrder(resolveSectionOrder(initialOrder));
-      setHidden(resolveHiddenSections(initialHidden));
-    }
-  }, [visible, initialOrder, initialHidden]);
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
+  const locked = saving;
+  const dismiss = () => { if (!submitting.current) onClose(); };
 
   // Refs so the PanResponder always sees fresh state.
   const orderRef = useRef(order);
@@ -116,37 +127,41 @@ export function PassportSectionReorderSheet({ visible, initialOrder, initialHidd
   }, []);
 
   const handleSave = useCallback(async () => {
+    if (locked || submitting.current) return;
+    submitting.current = true;
     setSaving(true);
     const canonical = isCanonicalOrder(order);
     const hiddenArr = Array.from(hidden) as PassportSectionKey[];
     const res = await updateMyProfile({
       passportSectionOrder: canonical ? null : order,
       passportHiddenSections: hiddenArr.length === 0 ? null : hiddenArr,
-    });
+    }, ownerId);
+    if (!active.current) return;
+    submitting.current = false;
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Could not save layout', res.message ?? 'Please try again.');
+      Alert.alert('Could not save layout', errorCopy(res.message, 'Please try again.'));
       return;
     }
     onSaved(order, hiddenArr);
     onClose();
-  }, [order, hidden, onSaved, onClose]);
+  }, [order, hidden, ownerId, onSaved, onClose, locked]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={rs.overlay} onPress={onClose} />
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={dismiss}>
+      <Pressable style={rs.overlay} onPress={dismiss} disabled={saving}
+        accessibilityLabel="Close passport layout" accessibilityRole="button" />
       <View style={rs.sheet}>
         <View style={rs.handle} />
         <Text style={rs.title}>Arrange your passport</Text>
         <Text style={rs.subtitle}>
-          Drag sections into the order that tells your travel story. Tap the eye to show or hide a section. Visitors always see the classic layout.
+          Use the arrows or drag to reorder. Tap the eye to show or hide a section. Visitors always see the classic layout.
         </Text>
 
-        <View style={{ height: ROW_HEIGHT * order.length, marginTop: space.md }}>
+        <View style={{ height: ROW_HEIGHT * order.length, marginTop: 14 }}>
           {order.map((key, index) => {
             const isDragging = dragKey === key;
             const isHidden = hidden.has(key);
-            const canHide = !NON_HIDEABLE_SECTIONS.includes(key);
             return (
               <Animated.View
                 key={key}
@@ -157,8 +172,8 @@ export function PassportSectionReorderSheet({ visible, initialOrder, initialHidd
                   isDragging && {
                     transform: [{ translateY: dragY }],
                     zIndex: 10, elevation: 6,
-                    shadowColor: PP.ink, shadowOpacity: 0.18, shadowRadius: 10,
-                    backgroundColor: PP.paper,
+                    shadowColor: brand.ink, shadowOpacity: 0.18, shadowRadius: 10,
+                    backgroundColor: brand.tint,
                   },
                 ]}
               >
@@ -166,36 +181,26 @@ export function PassportSectionReorderSheet({ visible, initialOrder, initialHidd
                 <Text style={[rs.rowLabel, isHidden && rs.rowLabelHidden]}>
                   {SECTION_LABELS[key]}{isHidden ? ' (Hidden)' : ''}
                 </Text>
-                {canHide ? (
-                  <Pressable
-                    style={rs.eyeBtn}
-                    onPress={() => toggleHidden(key)}
-                    accessibilityLabel={isHidden ? `Show ${SECTION_LABELS[key]}` : `Hide ${SECTION_LABELS[key]}`}
-                    accessibilityRole="button"
-                    hitSlop={8}
-                  >
-                    {isHidden
-                      ? <EyeOff size={18} color={PP.inkMuted} />
-                      : <Eye size={18} color={PP.inkMuted} />}
-                  </Pressable>
-                ) : (
-                  <View style={rs.eyeBtn} />
-                )}
-                <View
-                  {...makeResponder(key).panHandlers}
-                  style={rs.grip}
-                  accessibilityLabel={`Reorder ${SECTION_LABELS[key]}`}
-                >
-                  <GripVertical size={20} color={PP.inkMuted} />
-                </View>
+                <PassportSectionControls
+                  section={key}
+                  index={index}
+                  count={order.length}
+                  hidden={isHidden}
+                  locked={locked}
+                  dragging={dragKey !== null}
+                  onToggle={() => toggleHidden(key)}
+                  onMove={direction => setOrder(current => moveSection(current, key, direction))}
+                  panHandlers={makeResponder(key).panHandlers}
+                />
               </Animated.View>
             );
           })}
         </View>
 
         <View style={rs.footer}>
-          <Pressable style={rs.resetBtn} onPress={handleReset} disabled={saving}>
-            <RotateCcw size={14} color={PP.inkMuted} />
+          <Pressable style={rs.resetBtn} onPress={handleReset} disabled={saving}
+            accessibilityRole="button" accessibilityLabel="Reset to classic layout">
+            <RotateCcw size={17} strokeWidth={2.2} color={brand.ink} />
             <Text style={rs.resetText}>Reset</Text>
           </Pressable>
           <Pressable
@@ -204,9 +209,10 @@ export function PassportSectionReorderSheet({ visible, initialOrder, initialHidd
             disabled={saving}
             accessibilityRole="button"
             accessibilityLabel="Save section order"
+            accessibilityState={{ busy: saving, disabled: saving }}
           >
             {saving
-              ? <ActivityIndicator size="small" color={PP.paper} />
+              ? <ActivityIndicator size="small" color={brand.ink} />
               : <Text style={rs.saveText}>Save layout</Text>}
           </Pressable>
         </View>
@@ -216,46 +222,36 @@ export function PassportSectionReorderSheet({ visible, initialOrder, initialHidd
 }
 
 const rs = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
   sheet: {
-    backgroundColor: PP.paper,
-    borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 36,
+    backgroundColor: brand.paper,
+    borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card,
+    paddingHorizontal: 16, paddingTop: 10, paddingBottom: 36,
   },
-  handle: {
-    width: 40, height: 4, borderRadius: 2,
-    backgroundColor: PP.borderLight, alignSelf: 'center', marginBottom: space.md,
-  },
-  title: { ...t.bodyStrong, color: PP.ink, fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  subtitle: {
-    ...t.small, color: PP.inkMuted, textAlign: 'center',
-    marginTop: 4, lineHeight: 17, paddingHorizontal: space.md,
-  },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: brand.line, alignSelf: 'center', marginBottom: 18 },
+  title: { ...voice.section, color: brand.ink, marginHorizontal: 6 },
+  subtitle: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary, marginTop: 4, marginHorizontal: 6 },
   row: {
     position: 'absolute', left: 0, right: 0, height: ROW_HEIGHT,
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: PP.borderLight,
-    backgroundColor: PP.paper,
+    flexDirection: 'row', alignItems: 'center', gap: 2,
+    paddingHorizontal: 6,
+    borderBottomWidth: 1, borderBottomColor: brand.line,
+    backgroundColor: brand.paper,
   },
-  rowHidden: { opacity: 0.45 },
+  // The words and the crossed-out eye say that it is hidden; they still have to be read.
+  rowHidden: { backgroundColor: brand.soft },
 
-  rowLabel: { ...t.bodyStrong, color: PP.ink, fontSize: 15, flex: 1 },
-  rowLabelHidden: { color: PP.inkMuted },
-  eyeBtn: { paddingVertical: 10, paddingHorizontal: 6, width: 34, alignItems: 'center' },
-  grip: { paddingVertical: 14, paddingLeft: 8, paddingRight: 4 },
-  footer: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.lg,
-  },
+  rowLabel: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.ink, flex: 1, marginLeft: 8 },
+  rowLabelHidden: { color: brand.secondary },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 20 },
   resetBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: space.md, paddingVertical: 12,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: PP.borderLight,
+    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 54, paddingHorizontal: 20, paddingVertical: 14,
+    borderRadius: 27, backgroundColor: brand.soft,
   },
-  resetText: { ...t.small, color: PP.inkMuted, fontWeight: '600' },
+  resetText: { ...voice.button, color: brand.ink },
   saveBtn: {
-    flex: 1, backgroundColor: PP.ink, borderRadius: radius.pill,
-    paddingVertical: 13, alignItems: 'center',
+    flex: 1, minHeight: 54, backgroundColor: brand.orange, borderRadius: 27,
+    paddingHorizontal: 16, paddingVertical: 14, alignItems: 'center', justifyContent: 'center',
   },
-  saveText: { ...t.bodyStrong, color: PP.paper, fontWeight: '700' },
+  saveText: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.ink },
 });

@@ -12,7 +12,7 @@
  * purge. Every read or write that fails answers "nothing remembered" / `false`,
  * which makes the card compare nothing rather than compare against a guess.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import { readLayoverCopy } from './layoverOfflineStorage.ts';
 
 export const ANSWER_SEEN_PREFIX = 'layover.answerSeen.v1:';
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
@@ -24,7 +24,7 @@ export function answerSeenKey(sessionId: string): string {
 /** The snapshot id of the answer this traveller last acknowledged for this layover, or null. */
 export async function readAnswerSeen(sessionId: string): Promise<string | null> {
   try {
-    const raw = await AsyncStorage.getItem(answerSeenKey(sessionId));
+    const raw = await readLayoverCopy(answerSeenKey(sessionId));
     if (!raw) return null;
     const v = JSON.parse(raw) as { snapshotId?: unknown };
     return typeof v?.snapshotId === 'string' && SNAPSHOT_ID.test(v.snapshotId) ? v.snapshotId : null;

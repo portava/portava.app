@@ -45,7 +45,7 @@ jest.mock('react-native-safe-area-context', () => ({
 const mockPush = jest.fn();
 // NOTE: intentionally exhaustive — expo-router needs a NavigationContainer; the screen uses `router` only.
 jest.mock('expo-router', () => ({
-  router: { push: (...a: unknown[]) => mockPush(...a), back: jest.fn() },
+  router: { push: (...a: unknown[]) => mockPush(...a), back: jest.fn() }, useFocusEffect: jest.fn(),
 }));
 
 beforeEach(() => { mockRab.enabled = false; mockPush.mockClear(); });
@@ -54,9 +54,16 @@ describe('Compass preferences — rent_buddy_enabled gate', () => {
   it('R1: flag off → no Rent a Buddy section; the rest of the screen is there', async () => {
     await render(<CompassPreferencesScreen />);
     expect(screen.getByText('Notification Preferences')).toBeTruthy();
+    for (const name of ['New personalized recommendations', 'Travelers nearby with shared interests',
+      'Trending spots in your city', 'Buddies available in your city', 'Events that match your interests']) {
+      expect(screen.getByRole('switch', {name})).toBeTruthy();
+    }
+    const names = screen.getAllByRole('switch').map(row => row.props.accessibilityLabel);
+    expect(names.every(label => typeof label === 'string' && label.trim().length > 0)).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
     expect(screen.queryByText('Rent a Buddy')).toBeNull();
     expect(screen.queryByText('Show my Buddy profile in recommendations')).toBeNull();
-    expect(screen.queryByText('Edit Buddy profile & pricing →')).toBeNull();
+    expect(screen.queryByText('Edit Buddy profile & pricing')).toBeNull();
   });
 
   it('R2: flag on → the section, and its link opens the Buddy dashboard', async () => {
@@ -64,7 +71,7 @@ describe('Compass preferences — rent_buddy_enabled gate', () => {
     await render(<CompassPreferencesScreen />);
     expect(screen.getByText('Rent a Buddy')).toBeTruthy();
     expect(screen.getByText('Show my Buddy profile in recommendations')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Edit Buddy profile & pricing →'));
+    await fireEvent.press(screen.getByText('Edit Buddy profile & pricing'));
     expect(mockPush).toHaveBeenCalledWith('/(rent-a-buddy)/buddy-dashboard');
   });
 });

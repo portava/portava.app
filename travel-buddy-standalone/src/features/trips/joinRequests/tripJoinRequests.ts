@@ -75,3 +75,8 @@ export async function sendJoinRequest(tripId: string, message?: string | null): 
 export function cancelJoinRequest(tripId: string, requestId: string): Promise<ApiWrite<unknown>> {
   return sendTripWrite('POST', `/api/trips/${tripId}/join-requests/${requestId}/cancel`);
 }
+
+/** The request was answered or withdrawn before this answer to it, so nothing is left to press. Every server, also an older one, says it in these words. */
+export function answeredBefore(result: ApiWrite<unknown>): boolean {
+  return result.state === 'refused' && result.reason === 'invalid_state_transition' && /^Request is already (approved|declined|cancelled)$/.test(result.detail);
+}

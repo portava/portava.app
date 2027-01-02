@@ -30,7 +30,7 @@ let server: http.Server | undefined;
 let origin = "";
 
 before(async () => {
-  server = http.createServer(createRequestHandler(template, "Portava"));
+  server = http.createServer(createRequestHandler(template, "Rumazi"));
   await new Promise<void>((resolve, reject) => {
     server!.once("error", reject);
     server!.listen(0, "127.0.0.1", resolve);
@@ -52,8 +52,8 @@ describe("/privacy: the hosted privacy policy", () => {
       assert.equal(r.status, 200, route);
       assert.match(r.headers.get("content-type") ?? "", /^text\/html/, route);
       const html = await r.text();
-      assert.match(html, /<title>Portava Privacy Policy<\/title>/);
-      assert.match(html, /<h1>Portava Privacy Policy<\/h1>/);
+      assert.match(html, /<title>Rumazi Privacy Policy<\/title>/);
+      assert.match(html, /<h1>Rumazi Privacy Policy<\/h1>/);
       assert.match(html, /Delete your account in Settings/);
       assert.match(html, /We cannot read them\./, "the E2EE statement");
     }

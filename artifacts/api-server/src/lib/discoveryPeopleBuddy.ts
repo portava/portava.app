@@ -93,7 +93,7 @@ import { paymentsReadiness } from "../services/payments/readiness.js";
 import { resolvePaymentProvider } from "../services/payments/providerRegistry.js";
 import { selectChargeModel } from "../services/payments/PaymentProvider.js";
 import { readBuddyPaymentReadiness } from "../services/payments/bookingPayments/recipientReadiness.js";
-import { supabaseBookingPaymentStore } from "../services/payments/bookingPayments/supabaseStore.js";
+import { buddyRecipientReader } from "../services/payments/bookingPayments/supabaseStore.js";
 import { mapLimit } from "../services/telegraph/inboxReads.js";
 
 // ── The ask ──────────────────────────────────────────────────────────────────
@@ -414,7 +414,7 @@ export async function readBuddyEligibility(
     if (typeof entry?.country === "string") countryByUser.set(entry.user_id, entry.country.trim());
   }
 
-  const store = supabaseBookingPaymentStore(sc);
+  const store = buddyRecipientReader(sc);
   const verdicts = await mapLimit(candidates, 4, async (userId): Promise<BuddyIneligibleReason | Extract<BuddyEligibilityRead, { ok: false }> | null> => {
     const country = countryByUser.get(userId) ?? null;
     if (!(await checkBookingKycGate(sc, country)).allowed) {

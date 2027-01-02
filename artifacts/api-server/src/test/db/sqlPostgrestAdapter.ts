@@ -109,7 +109,13 @@ export function makeSqlClient(run: SqlRunner, opts: { userIdFromToken?: (t: stri
     const exec = async (): Promise<{ data: any; error: SqlError | null; count?: number | null }> => {
       try {
         const rows = await run(build());
-        if (countMode) return { data: countMode.head ? null : [], error: null, count: Number(rows[0]?.n ?? 0) };
+        if (countMode) {
+          const count = Number(rows[0]?.n ?? 0);
+          if (countMode.head) return { data: null, error: null, count };
+          // As PostgREST does: the rows come with the count (it used to answer no rows, which reads as an incomplete result).
+          const mode = countMode; countMode = null;
+          try { return { data: await run(build()), error: null, count }; } finally { countMode = mode; }
+        }
         if (single === "one") {
           if (rows.length !== 1) return { data: null, error: { code: "PGRST116", message: `expected one row, got ${rows.length}` } };
           return { data: rows[0], error: null };

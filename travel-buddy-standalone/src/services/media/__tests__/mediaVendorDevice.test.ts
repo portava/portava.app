@@ -222,6 +222,41 @@ describe('MD284 — putPartsInBackground STARTS every task before awaiting any',
     assert.equal('status' in out[0]! && out[0].status, 200);
   });
 
+  it('refreshes the same slot once when every background URL expires with HTTP 400', async () => {
+    const bytes = bytesOf(CHUNK * 2 + 7);
+    const srv = fakeServer(bytes.length);
+    const g = gatedFs(bytes);
+    const calls: string[] = [];
+    const uploads: string[] = [];
+    const staged: Uint8Array[] = [];
+    const indices = [0, 1, 2];
+    for (const index of indices) srv.batchScript.set(index, 400);
+    g.fs.createUploadTask = (url, uri, options) => ({
+      async uploadAsync() {
+        assert.equal(options.sessionType, g.fs.sessionBackground);
+        assert.equal(options.renewed, uploads.length >= indices.length);
+        const body = Uint8Array.from(Buffer.from(g.files.get(uri)!, 'base64'));
+        uploads.push(url);
+        staged.push(body);
+        return srv.transport.putPart(url, body, 'video/mp4');
+      },
+    });
+    const transport = backgroundPartTransport(async (method, path, body) => {
+      calls.push(path);
+      return srv.transport.api(method, path, body);
+    }, g.fs);
+    const file = await backgroundFile('file:///video.mp4', g.fs);
+    const result = await uploadSlotResumable({ postId: 'p', mediaId: 'm' }, file, 'video/mp4', transport, env);
+
+    const slot = '/api/postcards/p/media/m/upload-session';
+    assert.equal(result.ok, true);
+    assert.deepEqual(calls, [slot, slot, slot + '/assemble']);
+    assert.deepEqual(uploads, [1, 2].flatMap(gen => indices.map(i => `https://storage.test/part/${i}?gen=${gen}`)));
+    assert.deepEqual(staged.slice(0, 3), staged.slice(3));
+    assert.deepEqual(srv.assembled, bytes);
+    assert.equal(g.files.size, 0);
+  });
+
   it('the background transport offers the batch, so the queue uses it', async () => {
     const g = gatedFs(bytesOf(10));
     const t = backgroundPartTransport(async () => ({ status: 200, body: {}, retryAfter: null }), g.fs);

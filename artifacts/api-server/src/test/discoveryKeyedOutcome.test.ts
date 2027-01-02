@@ -40,6 +40,7 @@ import rankEventsRouter, {
 } from "../routes/rankEvents.js";
 import { NEGATIVE_SIGNAL_RPC } from "../services/ranking/DiscoveryRankingService.js";
 import { recommendationIdSchemaAbsent } from "../lib/rankEventsProvenance.js";
+import { encodeRecommendationToken } from "../compass/CompassExplanationEngine.js";
 import { makeTelemetryDb } from "./helpers/fakeDiscoveryTelemetryDb.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000062";
@@ -71,8 +72,8 @@ function seedTwoExposures(): { older: any; newer: any } {
   return { older, newer };
 }
 
-async function post(body: Record<string, unknown>): Promise<{ status: number; body: any }> {
-  const res = await fetch(`${base}/api/rank-events/outcome`, {
+async function post(body: Record<string, unknown>, endpoint="outcome"): Promise<{ status: number; body: any }> {
+  const res = await fetch(`${base}/api/rank-events/${endpoint}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer alice-token" },
     body: JSON.stringify(body),
@@ -276,4 +277,88 @@ describe("POST /rank-events/outcome — client_event_id (census-discovery §62, 
     assert.equal(isOutcomeReceiptCollision({ code: "23505", message: 'duplicate key value violates unique constraint "rank_events_recommendation_idempotency_idx"' }), false);
     assert.equal(isOutcomeReceiptCollision(null), false);
   });
+});
+
+it('dispatches genuine visible tokens to their issuing owner and refuses a mismatched viewer or item', async()=>{
+  const signed=encodeRecommendationToken({userId:ALICE,itemId:ITEM,itemType:'place',sectionName:'feed',explanationKey:'review'});
+  install({rpc:{compass_note_visible:args=>({data:args.token===signed&&args.actor===ALICE&&args.item===ITEM,error:null}),
+    discovery_note_visible:args=>({data:args.item===ITEM&&args.load_session===KEY_A,error:null})}});
+  const pick={item_id:ITEM,surface:'compass',recommendation_id:signed,session_id:null};
+  assert.equal((await post(pick,'visible')).status,204);
+  assert.equal((await post({...pick,item_id:'other'},'visible')).status,409);
+  const other=encodeRecommendationToken({userId:KEY_B,itemId:ITEM,itemType:'place',sectionName:'feed',explanationKey:'review'});
+  assert.equal((await post({...pick,recommendation_id:other},'visible')).status,409);
+  const original=JSON.parse(Buffer.from(signed,'base64url').toString('utf8'));
+  const tampered=Buffer.from(JSON.stringify({...original,sig:'incorrect'})).toString('base64url');
+  assert.equal((await post({...pick,recommendation_id:tampered},'visible')).status,409);
+  assert.equal(db.rpcCount('compass_note_visible'),1);
+  const card={item_id:ITEM,surface:'discovery',recommendation_id:'a'.repeat(22),session_id:KEY_A};
+  assert.equal((await post(card,'visible')).status,204);
+  assert.equal((await post({...card,session_id:KEY_B},'visible')).status,409);
+  assert.equal((await post({...card,recommendation_id:signed},'visible')).status,400);
+});
+
+it('binds Live Pulse views to the displayed id and session without disclosing a Buddy account', async () => {
+  const { buildLivePulseServeRows } = await import('../lib/rankLog.js');
+  const canonical = '7a334000-0000-4000-8000-000000000001';
+  const cards = [{ item_type: 'available_buddy', item_id: ITEM, _rankItemId: canonical }];
+  const [row] = buildLivePulseServeRows(cards, ALICE, KEY_A, '2026-09-27T10:01:00.000Z');
+  assert.ok(row);
+  const token = row.recommendation_id;
+  assert.match(token, /^[\w-]{22}$/);
+  const saved = { ...row, served_at:'2026-09-27T10:01:00+00:00', id:KEY_B, features:{} };
+  install({ rpc:{ discovery_note_visible: args => ({ data:
+    args.actor === ALICE && args.item === canonical && args.surface_name === 'live_pulse' &&
+    args.token === token && args.load_session === KEY_A, error:null }) } });
+  db.rankEvents().push(saved);
+  const claim = { surface:'live_pulse', item_id:ITEM, recommendation_id:token, session_id:KEY_A };
+  assert.equal((await post(claim, 'visible')).status, 204);
+  assert.equal((await post({ ...claim, session_id: null }, 'visible')).status, 400);
+  for (const change of [{ item_id:canonical }, { item_id:'different' }, { session_id:KEY_B }, { recommendation_id:'z'.repeat(22) }]) {
+    assert.equal((await post({ ...claim, ...change }, 'visible')).status, 409);
+  }
+  assert.equal(db.rpcCount('discovery_note_visible'), 1);
+  db.rankEvents().push({ ...saved, id:KEY_A, outcome:'tap', first_visible_at:'2026-09-27T10:03:00Z' });
+  assert.equal((await post(claim, 'visible')).status, 409);
+  assert.equal(db.rpcCount('discovery_note_visible'), 1);
+});
+
+it('requires the first real Live Pulse view before credit, including a second serve and a retry', async () => {
+  const { buildLivePulseServeRows } = await import('../lib/rankLog.js');
+  install();
+  const cards = [{ item_type: 'hidden_gem', item_id: ITEM }];
+  const served = (session: string, id: string) => ({
+    ...buildLivePulseServeRows(cards, ALICE, session, '2026-09-27T10:01:00.000Z')[0]!,
+    id, features: {}, first_visible_at: null as string | null,
+  });
+  const first = served(KEY_A,KEY_A);
+  const later = served(KEY_B,KEY_B);
+  db.rankEvents().push(first,later);
+  const claim = { surface:'live_pulse', item_id:ITEM, outcome:'save',
+    recommendation_id:first.recommendation_id, session_id:KEY_A, client_event_id:KEY_A };
+  assert.equal((await post(claim)).status, 409, 'a server serve is not evidence of visibility');
+  assert.equal(db.analytics().length, 0);
+  assert.equal(db.impressions()[0]?.outcome, 'impression');
+  for (const invalid of ['2026-09-27T10:00:00Z', '2099-01-01T00:00:00Z']) {
+    first.first_visible_at = invalid;
+    assert.equal((await post(claim)).status, 409);
+  }
+  first.first_visible_at = '2026-09-27T10:02:00Z';
+  for (const change of [{ session_id:KEY_B }, { session_id:undefined }, { recommendation_id:undefined },
+      { item_id:'other' }, { surface:'pulse' }]) {
+    assert.equal((await post({ ...claim, ...change })).status, 409);
+  }
+  assert.equal((await post(claim)).status, 200);
+  await quiesce();
+  assert.equal(db.impressions()[0]?.outcome, 'save');
+  assert.equal(db.impressions()[1]?.outcome, 'impression');
+  const stamp = db.impressions()[0]?.outcome_at;
+  assert.ok(stamp);
+  assert.equal((await post(claim)).body.duplicate, true);
+  assert.equal((await post({ ...claim, session_id:KEY_B })).status, 409);
+  assert.equal((await post({ ...claim, recommendation_id:later.recommendation_id })).status, 409);
+  await quiesce();
+  assert.equal(db.analytics().length, 1);
+  assert.equal(Date.parse(db.analytics()[0]?.served_at), Date.parse(stamp));
+  assert.equal(db.analytics()[0]?.session_id, KEY_A);
 });

@@ -310,7 +310,7 @@ const DESCRIPTORS: ShareActionDescriptor[] = [
     requiresRecipient: false,
     requiresUrl: false,
     source: 'production',
-    evidence: 'HighlightViewer.tsx:520 Sharing.shareAsync (audit §1a #18)',
+    evidence: 'HighlightViewer.tsx:808, highlightShareDevice.ts:93 Sharing.shareAsync (audit §1a #18)',
   },
 
   // ── Acts on the entity ─────────────────────────────────────────────────────

@@ -92,6 +92,16 @@ describe("resolveContentOwnerDetailed — simple (table, column) lookups", () =>
     assert.equal((r.error as any)?.code, "08006");
   });
 
+  for (const [kind, table] of [["story", "stories"], ["highlight", "highlights"], ["memory", "memories"], ["shared_moment", "shared_moments"]] as const) {
+    it(`a ${kind} belongs to its owner, and one that cannot be read is not called missing`, async () => {
+      scenarios++;
+      const rows = { [table]: [{ id: POST, owner_id: AUTHOR }] };
+      assert.deepEqual(await resolveContentOwnerDetailed(client({ rows }), kind, POST), { ownerUserId: AUTHOR, outcome: "resolved" });
+      assert.equal((await resolveContentOwnerDetailed(client({ rows }), kind, LISTING)).outcome, "not_found");
+      assert.deepEqual(await resolveContentOwnerDetailed(client({ rows, failTables: [table] }), kind, POST), { ownerUserId: null, outcome: "lookup_failed", error: READ_FAIL });
+    });
+  }
+
   it("the thin wrapper still answers null for BOTH — the direction is unchanged", async () => {
     scenarios++;
     const missing = await resolveContentOwner(client({ rows: { posts: [] } }), "post", POST);

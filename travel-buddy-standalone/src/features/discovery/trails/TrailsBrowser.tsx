@@ -6,14 +6,15 @@
  * for a search is "No Trails match", and the person is offered to start one.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, ActivityIndicator } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
-import { Route as RouteIcon } from 'lucide-react-native';
+import { Inbox, MapPin, Plus, Route as RouteIcon, Search, SearchX, WifiOff } from 'lucide-react-native';
 
-import { color, space } from '../../../theme/tokens.ts';
-import { ds } from '../shared/discoveryStyles.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts'; import { choice, FieldInput } from '../../../components/ui/formKit.tsx';
+import { COLUMN, EDGE, PillButton, TicketCard, Words } from '../../../components/place/PhotoPage.tsx'; import { ShimmerBox } from '../../../components/ui/ShimmerBox.tsx';
+import { Notice, onPhoto, TrailTile } from './look.tsx';
 import { listTrails, listMyTrails, type Trail } from './trailsApi.ts';
-import { lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts';
+import { reviewNote, isUnderReview } from './trailModel.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
 
 interface Props {
@@ -48,84 +49,78 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
 
   useEffect(() => { void run('', initialDestination ?? ''); return () => { generation.current++; }; }, [run, initialDestination]);
 
+  const go = () => { void run(q, destination); };
+  const photos = read?.state === 'ok' ? onPhoto(read.data) : [];
   return (
-    <KeyboardSafeView scrollViewProps={{ testID: 'trails-browser' }}>
-      <TextInput
-        style={ds.input} value={q} onChangeText={setQ} placeholder="Search Trails"
-        returnKeyType="search" onSubmitEditing={() => { void run(q, destination); }}
-        accessibilityLabel="Search Trails" testID="trails-search"
-      />
-      <TextInput
-        style={ds.input} value={destination} onChangeText={setDestination} placeholder="City (optional)"
-        returnKeyType="search" onSubmitEditing={() => { void run(q, destination); }}
-        accessibilityLabel="City to browse Trails in" testID="trails-destination"
-      />
-      <View style={ds.chips}>
-        <Pressable style={ds.ghost} onPress={() => { void run(q, destination); }} accessibilityRole="button" testID="trails-search-go">
-          <Text style={ds.ghostText}>Search</Text>
+    <KeyboardSafeView contentContainerStyle={s.page} scrollViewProps={{ testID: 'trails-browser' }}>
+      <View>
+        <FieldInput
+          style={s.field} value={q} onChangeText={setQ} placeholder="Search Trails"
+          returnKeyType="search" onSubmitEditing={go}
+          accessibilityLabel="Search Trails" testID="trails-search"
+        />
+        <View style={s.inField} pointerEvents="none"><Search size={20} strokeWidth={2.3} color={brand.ink} /></View>
+      </View>
+      <View style={s.where}>
+        <View style={s.grow}>
+          <FieldInput
+            style={s.field} value={destination} onChangeText={setDestination} placeholder="City (optional)"
+            returnKeyType="search" onSubmitEditing={go}
+            accessibilityLabel="City to browse Trails in" testID="trails-destination"
+          />
+          <View style={s.inField} pointerEvents="none"><MapPin size={20} strokeWidth={2.3} color={brand.ink} /></View>
+        </View>
+        <Pressable style={({ pressed }) => [s.go, pressed && choice.pressed]} onPress={go} accessibilityRole="button" testID="trails-search-go">
+          <Text style={s.goText}>Search</Text>
         </Pressable>
-        {creationOn ? <Pressable style={ds.ghost} onPress={() => onCreate(destination.trim() || null)} accessibilityRole="button" testID="trails-create">
-          <Text style={ds.ghostText}>Start a Trail</Text>
-        </Pressable> : null}
       </View>
 
-      {onReviewSuggestions ? <Pressable style={ds.button} accessibilityRole="button" testID="trails-review-suggestions" onPress={onReviewSuggestions}>
-        <Text style={ds.buttonText}>Review suggestions for your content</Text>
-      </Pressable> : null}
+      {creationOn ? <View style={s.start}><PillButton tone="main" icon={Plus} label="Start a Trail" onPress={() => onCreate(destination.trim() || null)} testID="trails-create" /></View> : null}
 
       {mine?.state === 'unavailable' ? (
-        <Text style={ds.notice} testID="trails-mine-unavailable">Your Trails waiting for review couldn't be loaded — {mine.detail}.</Text>
+        <View style={s.start}><Words quiet testID="trails-mine-unavailable">Your Trails waiting for review couldn't be loaded. {errorCopy(mine.detail, '')}</Words></View>
       ) : reviewing.length > 0 ? (
-        <View style={ds.card} testID="trails-mine-review">
-          <Text style={ds.heading}>Your Trails under review</Text>
-          {reviewing.map((trail, i) => (
-            <Pressable
-              key={trail.id} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onOpen(trail.id)}
-              accessibilityRole="button" accessibilityLabel={`Open your Trail ${trail.title}`} testID={`trail-mine-${trail.id}`}
-            >
-              <RouteIcon size={18} color={color.mute} />
-              <View style={{ flex: 1 }}>
-                <Text style={ds.title}>{trail.title}</Text>
-                <Text style={trail.review?.state === 'rejected' ? ds.warn : ds.detail}>{reviewNote(trail.review)}</Text>
-              </View>
-            </Pressable>
+        <View style={s.part} testID="trails-mine-review">
+          <Text accessibilityRole="header" style={s.heading}>Your Trails under review</Text>
+          {reviewing.map((trail) => (
+            <TrailTile key={trail.id} trail={trail} photo={false} note={reviewNote(trail.review)} open="Open your Trail" onPress={() => onOpen(trail.id)} testID={`trail-mine-${trail.id}`} />
           ))}
         </View>
       ) : null}
 
-      {read === undefined ? (
-        <ActivityIndicator style={{ margin: space.xl }} color={color.signal} testID="trails-loading" />
-      ) : read.state === 'off' ? (
-        <Text style={ds.notice} testID="trails-off">Trails aren't available yet.</Text>
-      ) : read.state === 'unavailable' ? (
-        <View testID="trails-unavailable">
-          <Text style={ds.notice}>Trails couldn't be loaded — {read.detail}.</Text>
-          <Pressable onPress={() => { void run(q, destination); }} accessibilityRole="button" testID="trails-retry">
-            <Text style={[ds.link, { textAlign: 'center' }]}>Try again</Text>
-          </Pressable>
-        </View>
-      ) : read.data.length === 0 ? (
-        <Text style={ds.notice} testID="trails-empty">
-          {(q.trim() || destination.trim() ? 'No Trails match.' : 'No Trails yet.') + (creationOn ? ' You can start one.' : '')}
-        </Text>
-      ) : (
-        <View style={ds.card}>
-          {read.data.map((trail, i) => (
-            <Pressable
-              key={trail.id} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onOpen(trail.id)}
-              accessibilityRole="button" accessibilityLabel={`Open Trail ${trail.title}`} testID={`trail-row-${trail.id}`}
-            >
-              <RouteIcon size={18} color={color.deep} />
-              <View style={{ flex: 1 }}>
-                <Text style={ds.title}>{trail.title}</Text>
-                {trail.destination ? <Text style={ds.detail}>{trail.destination}</Text> : null}
-                {trail.description ? <Text style={ds.detail} numberOfLines={2}>{trail.description}</Text> : null}
-                {lifecycleNote(trail.lifecycle) ? <Text style={ds.detail}>{lifecycleNote(trail.lifecycle)}</Text> : null}
-              </View>
-            </Pressable>
-          ))}
-        </View>
-      )}
+      <View style={s.part}>
+        {read === undefined ? (
+          <View testID="trails-loading" accessible accessibilityRole="progressbar" accessibilityLabel="Loading Trails" style={s.waiting}>
+            <ShimmerBox width="100%" height={290} borderRadius={corner.card} /><ShimmerBox width="100%" height={150} borderRadius={corner.card} />
+          </View>
+        ) : read.state === 'off' ? (
+          <Notice icon={RouteIcon} testID="trails-off" text="Trails aren't available yet." />
+        ) : read.state === 'unavailable' ? (
+          <View testID="trails-unavailable">
+            <Notice icon={WifiOff} text={`Trails couldn't be loaded. ${errorCopy(read.detail, '')}`.trim()} action={{ label: 'Try again', onPress: go, testID: 'trails-retry' }} />
+          </View>
+        ) : read.data.length === 0 ? (
+          <Notice icon={q.trim() || destination.trim() ? SearchX : RouteIcon} testID="trails-empty" text={(q.trim() || destination.trim() ? 'No Trails match.' : 'No Trails yet.') + (creationOn ? ' You can start one.' : '')} />
+        ) : read.data.map((trail, i) => (
+          <TrailTile key={trail.id} trail={trail} photo={photos[i]} open="Open Trail" onPress={() => onOpen(trail.id)} testID={`trail-row-${trail.id}`} />
+        ))}
+      </View>
+
+      {onReviewSuggestions ? <View style={s.part}><TicketCard icon={Inbox} title="Review suggestions for your content" testID="trails-review-suggestions" onPress={onReviewSuggestions} /></View> : null}
     </KeyboardSafeView>
   );
 }
+
+const s = StyleSheet.create({
+  page: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: EDGE, paddingTop: 8, paddingBottom: 64 },
+  grow: { flex: 1, minWidth: 0 },
+  field: { paddingLeft: 46 },
+  inField: { position: 'absolute', left: 16, top: 0, bottom: 0, justifyContent: 'center' },
+  where: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  go: { minHeight: 54, borderRadius: 27, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink },
+  goText: { ...voice.button, color: brand.paper },
+  start: { marginTop: 18, alignItems: 'flex-start' },
+  part: { marginTop: 24, gap: 12 },
+  heading: { ...voice.section, color: brand.ink, marginBottom: 4 },
+  waiting: { gap: 12 },
+});

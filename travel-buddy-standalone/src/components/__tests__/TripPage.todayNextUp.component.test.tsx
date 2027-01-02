@@ -37,3 +37,10 @@ describe('TodayNextUp — View Plan', () => {
     expect(screen.getByText('Ask Compass')).toBeTruthy();
   });
 });
+
+it('says that nothing is planned only of a plan that was read and is empty', async () => {
+  const { rerender } = await render(<TodayNextUp nextUp={null} planEmpty={false} tripId="trip-1" action={null} />);
+  expect(screen.queryByText(/Nothing planned yet/)).toBeNull();
+  await rerender(<TodayNextUp nextUp={null} planEmpty tripId="trip-1" action={null} />);
+  expect(screen.getByText(/Nothing planned yet/)).toBeTruthy();
+});

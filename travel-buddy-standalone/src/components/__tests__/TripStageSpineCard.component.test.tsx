@@ -51,7 +51,7 @@ describe('TripStageSpineCard', () => {
     );
     expect(await findByTestId('stage-s1')).toBeTruthy();
     expect(await findByText(/2 commitments/)).toBeTruthy();
-    expect(await findByText('train')).toBeTruthy();
+    expect(await findByText('Train')).toBeTruthy();
   });
 
   it('a stage with no dates says so rather than rendering a blank range', async () => {
@@ -141,9 +141,9 @@ describe('TripStageSpineCard', () => {
 
 describe('stageDates', () => {
   it('says which end is known when only one is', () => {
-    expect(stageDates('2026-10-01T00:00:00Z', '2026-10-05T00:00:00Z')).toBe('2026-10-01 → 2026-10-05');
-    expect(stageDates('2026-10-01T00:00:00Z', null)).toBe('from 2026-10-01');
-    expect(stageDates(null, '2026-10-05T00:00:00Z')).toBe('until 2026-10-05');
+    expect(stageDates('2026-10-01T00:00:00Z', '2026-10-05T00:00:00Z')).toBe('Oct 1 to Oct 5');
+    expect(stageDates('2026-10-01T00:00:00Z', null)).toBe('from Oct 1');
+    expect(stageDates(null, '2026-10-05T00:00:00Z')).toBe('until Oct 5');
   });
 
   it('never renders a blank range for a stage nobody has dated', () => {

@@ -21,9 +21,9 @@
  *
  * Run: node --import tsx/esm --test src/test/accountDeletionLayover.test.ts
  */
-import { describe, it } from "node:test";
+import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import { executeAccountDeletion, LAYOVER_AUDIT_RETENTION_DAYS } from "../services/accountDeletion/AccountDeletionService.js";
 
 const USER_ID = "33333333-3333-4333-8333-333333333333";
@@ -62,6 +62,8 @@ function makeStub(opts: { fail?: Record<string, Record<string, any>> } = {}) {
           if (err) return Promise.resolve({ data: null, error: err });
           return Promise.resolve({ data: null, error: null });
         }
+        const unread = opts.fail?.[`${table}:select`];
+        if (unread) return Promise.resolve({ data: null, error: unread });
         if (q._single) return Promise.resolve({ data: null, error: null });
         return Promise.resolve({ data: [], error: null });
       },
@@ -73,10 +75,31 @@ function makeStub(opts: { fail?: Record<string, Record<string, any>> } = {}) {
     _authDeleted: authDeleted,
     from: (t: string) => builder(t),
     rpc: async (fn: string, args: Record<string, unknown>) => authorize(fn, args) ?? ({ data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }),
-    storage: { from: () => ({ remove: async () => ({ data: [], error: null }) }) },
+    storage: withFolders({ from: () => ({ remove: async () => ({ data: [], error: null }) }) }),
     auth: { admin: { deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; } } },
   };
 }
+
+describe("account deletion and Telegraph introductions", () => {
+  it("clears only this sender's request text before purging their messages", async () => {
+    const c = makeStub();
+    const result = await executeAccountDeletion(c as any, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+    assert.equal(result.ok, true);
+    const preview = c._ops.find(o => o.table === "message_requests");
+    assert.ok(preview);
+    assert.equal(preview.op, "update");
+    assert.deepEqual(preview.payload, { preview_text: null });
+    assert.deepEqual(preview.filters, [["eq", "sender_id", USER_ID]]);
+    assert.ok(c._ops.indexOf(preview) < c._ops.findIndex(o => o.table === "messages" && o.op === "delete"));
+  });
+
+  it("reports an unconfirmed preview purge and still attempts the message purge", async () => {
+    const c = makeStub({ fail: { "message_requests:update": {code:"57014", message:"timeout"} } });
+    const result = await executeAccountDeletion(c as any, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+    assert.ok(result.warnings.includes("message request previews may remain"));
+    assert.ok(c._ops.some(o => o.table === "messages" && o.op === "delete"));
+  });
+});
 
 const LAYOVER = ["layover_events", "layover_crew_members", "layover_sessions"];
 const layoverOps = (c: ReturnType<typeof makeStub>) => c._ops.filter((o) => LAYOVER.includes(o.table));
@@ -165,6 +188,13 @@ describe("account deletion — layover (census-layover L163, OD-MAP-4)", () => {
     assert.ok(!layoverOps(c).some((o) => o.table === "layover_sessions"));
   });
 
+  it("without 4410 there are no cancelled Story shares to look up, and any other refusal is reported", async () => {
+    for (const [code, collected] of [["42P01", undefined], ["PGRST205", undefined], ["SCHEMA_MISSING", false], ["SCHEMA_UNKNOWN", false], ["42501", false]] as const) {
+      const c = makeStub({ fail: { "story_publication_receipts:select": { code, message: "synthetic" } } });
+      const out = await executeAccountDeletion(c as any, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
+      assert.equal(out.steps.find((s) => s.step === "collect_story_publication_receipts_file_paths")?.ok, collected, code);
+    }
+  });
   it("a database without 2984's crew tables (42P01) is nothing to erase there, not a failure", async () => {
     const c = makeStub({ fail: { "layover_crew_members:delete": { code: "42P01", message: "relation does not exist" } } });
     const out = await executeAccountDeletion(c as any, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);

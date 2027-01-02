@@ -121,7 +121,7 @@ event_start 0 · appeal 0 · restore_ 0
 - `MEDIA_CANONICAL_FLAG` is `2470` / `media_assets` — 2420 touches neither.
 - `SENSING_AUTH_POSTURE` is `2481`'s `issuance_class` CHECK — absent here.
 - `APPEAL_RESTORE_SEMANTICS` is about `trip_members` UPDATEs on appeal
-  resolution (`src/scripts/tripKernelWriterBaseline.ts:132`) — 2420 never names
+  resolution (`src/scripts/tripKernelWriterBaseline.ts:133`) — 2420 never names
   `trip_members`; its commands are plan-item commands only.
 - `EVENT_START_TRANSITION` is `2600` / `events.state` — absent here.
 
@@ -163,7 +163,7 @@ domain/trips/services/tripReadiness.ts:269              → explicit field reads
 routes/trips-expansion.ts:114,148,182,215 → .map(toAuthorizedTripView)
 routes/trips-expansion.ts:396         → explicit field reads only
 routes/trips-expansion.ts:474         → toAuthorizedTripView(updated)
-routes/trips-expansion.ts:2807        → explicit field reads only
+routes/trips-expansion.ts:2810        → explicit field reads only
 ```
 
 `lib/privacy/tripSerializers.ts:84 toAuthorizedTripView` copies **38 named

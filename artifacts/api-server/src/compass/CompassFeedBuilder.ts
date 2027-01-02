@@ -47,7 +47,7 @@ import { getFeedShares, getCreatorCaps } from "../services/ranking/rankingConfig
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { buildPlaceAffinities } from "../services/ranking/MediaFeedRankingService.js";
 import { logger } from "../lib/logger.js";
-import { getRestrictionState } from "../services/trust/TrustRestrictionService.js";
+import { getRestrictionState } from "../services/trust/TrustRestrictionService.js"; import { withoutLift } from "../lib/chosenVisibility.js"; import type { CompassChoices } from "../lib/compassChoices.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -181,7 +181,7 @@ async function applyAuthorBoosts(
   db: SupabaseClient | null | undefined,
   results: PipelineResult[],
   authorScores: Map<string, ActiveUserScoreResult>,
-  overrideWithheld: Set<string> | undefined,
+  overrideWithheld: Set<string> | undefined, unlifted: ReadonlySet<string>,
 ): Promise<PipelineResult[]> {
   const lift = new Map<string, number>();
   for (const r of results) {
@@ -192,7 +192,7 @@ async function applyAuthorBoosts(
   const candidates = [...lift].filter(([, b]) => b > 0).map(([a]) => a);
   const withheld = overrideWithheld ?? await loadBoostLiftWithheld(db, candidates);
   const boosted: PipelineResult[] = results.map((r) => {
-    if (!r.item.authorId) return r;
+    if (!r.item.authorId || unlifted.has(r.item.id)) return r;
     const boost = withheld.has(r.item.authorId) ? 0 : (lift.get(r.item.authorId) ?? 0);
     if (boost <= 0) return r;
     return { ...r, finalScore: r.finalScore + boost, item: { ...r.item, activeVisibilityBoost: boost } };
@@ -260,7 +260,7 @@ function assignSections(
 
     if (item.type === "user" || item.type === "buddy") {
       push("people_you_may_vibe_with", r);
-      if (item.type === "buddy") push("rent_a_buddy", r);
+      if (item.type === "buddy" && item.buddyStatus !== "active") push("rent_a_buddy", r); // an active one is in there already (above)
     }
 
     if (item.type === "suggestion") push("hidden_gems", r);
@@ -403,7 +403,7 @@ async function runFeedPipeline(
   profile:    CompassProfile,
   context:    CompassContext,
   db:         SupabaseClient | null,
-  _overrides: FeedBuilderTestOverrides,
+  _overrides: FeedBuilderTestOverrides, unread?: Set<string>,
 ): Promise<FeedPipelineOutput> {
   // ── Place-affinity enrichment ─────────────────────────────────────────────
   // Build place affinities once per feed/section build and inject them into
@@ -418,7 +418,7 @@ async function runFeedPipeline(
 
   // ── Phase 2 pipeline ────────────────────────────────────────────────────────
   const { results, inputCount, blockedCount, rejectedCount, passedCount, liveConstraints } =
-    await runPipeline(items, profile, enrichedContext, db, _overrides);
+    await runPipeline(items, profile, enrichedContext, db, _overrides, undefined, undefined, unread);
 
   // ── Active-user reward boosts ──────────────────────────────────────────────
   // Each author's own trust/safety data is fetched from DB — NEVER the viewer's.
@@ -442,7 +442,7 @@ async function runFeedPipeline(
   }
 
   // Apply boosts (minus any lift D-24c withholds) and re-sort
-  const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld);
+  const unlifted = await loadUnlifted(db, results); const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld, unlifted);
 
   // ── DiscoveryRankingService additional boost pass ─────────────────────────
   // Applies activity boost, new-contributor boost, underexposure boost, and
@@ -564,10 +564,10 @@ async function runFeedPipeline(
     // The engine returns [fairInsert1?, fairInsert2?] (up to 2 items total).
     // D-24c: fair exposure is a boost too — no lift for a messaging-restricted
     // or unreadable author (read only for the authors it could lift).
-    const fairWithheld = await loadFairExposureWithheld(db, boosted, profile, appearanceCounts, cooldownSet, _overrides.boostWithheld);
+    const liftable = boosted.filter((r) => !unlifted.has(r.item.id)); const fairWithheld = await loadFairExposureWithheld(db, liftable, profile, appearanceCounts, cooldownSet, _overrides.boostWithheld);
     const { items: fairInserts } = applyFairExposure(
       [],      // empty → returned array contains ONLY the new inserts
-      boosted,
+      liftable,
       profile,
       db,
       appearanceCounts,
@@ -613,7 +613,7 @@ async function runFeedPipeline(
       allocatedPool = allocateFeedSlots(finalPool, shares, {
         surface: "compass",
         underexposedItemIds,
-        liftWithheldAuthorIds: await loadSlotLiftWithheld(db, finalPool, underexposedItemIds),
+        liftWithheldAuthorIds: await loadSlotLiftWithheld(db, finalPool, underexposedItemIds), unliftedItemIds: unlifted,
       });
     } catch (err) {
       logger.warn({ err, userId: profile.userId }, "Compass feed: slot allocation/underexposure fetch failed — using unallocated pool");
@@ -660,11 +660,11 @@ export async function rankItemsForDiscovery(
   profile:    CompassProfile,
   context:    CompassContext,
   db:         SupabaseClient | null,
-  _overrides: FeedBuilderTestOverrides = {},
+  _overrides: FeedBuilderTestOverrides = {}, unread?: Set<string>, choices?: CompassChoices, // as for buildFeed
 ): Promise<PipelineResult[]> {
   // Reuse the internal feed pipeline — stops before section assignment
   const { results, inputCount: _i, blockedCount: _b, rejectedCount: _r, passedCount: _p } =
-    await runPipeline(items, profile, context, db, _overrides);
+    await runPipeline(items, profile, context, db, _overrides, undefined, choices, unread);
 
   // Active-user reward boosts
   const authorScores: Map<string, ActiveUserScoreResult> =
@@ -678,14 +678,14 @@ export async function rankItemsForDiscovery(
       }),
     );
   }
-  const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld);
+  const unlifted = await loadUnlifted(db, results); const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld, unlifted);
 
   // Fair exposure
   let finalPool = boosted;
   if (!_overrides.skipFairExposure && boosted.length > 0) {
     const preloaded = await preloadFairExposureData(db, boosted);
-    const fairWithheld = await loadFairExposureWithheld(db, boosted, profile, preloaded.counts, preloaded.cooldowns, _overrides.boostWithheld);  // D-24c
-    const { items: fairInserts } = applyFairExposure([], boosted, profile, db, preloaded.counts, preloaded.cooldowns, fairWithheld);
+    const liftable = boosted.filter((r) => !unlifted.has(r.item.id)); const fairWithheld = await loadFairExposureWithheld(db, liftable, profile, preloaded.counts, preloaded.cooldowns, _overrides.boostWithheld);  // D-24c
+    const { items: fairInserts } = applyFairExposure([], liftable, profile, db, preloaded.counts, preloaded.cooldowns, fairWithheld);
     if (fairInserts.length > 0) {
       const fairIds = new Set(fairInserts.map((r) => r.item.id));
       finalPool = [...fairInserts, ...boosted.filter((r) => !fairIds.has(r.item.id))];
@@ -711,7 +711,7 @@ export async function rankItemsForDiscovery(
     try {
       const shares = await getFeedShares(db);
       const underexposedItemIds = await loadUnderexposedItemIds(db, finalPool.map((r) => r.item.id));
-      finalPool = allocateFeedSlots(finalPool, shares, { surface: "discovery", underexposedItemIds, liftWithheldAuthorIds: await loadSlotLiftWithheld(db, finalPool, underexposedItemIds) }); // D-24c
+      finalPool = allocateFeedSlots(finalPool, shares, { surface: "discovery", underexposedItemIds, liftWithheldAuthorIds: await loadSlotLiftWithheld(db, finalPool, underexposedItemIds), unliftedItemIds: unlifted }); // D-24c
     } catch (err) {
       logger.warn({ err, userId: profile.userId }, "Discovery ranking: slot allocation/underexposure fetch failed — using unallocated pool");
     }
@@ -727,7 +727,7 @@ export async function rankItemsForDiscovery(
 
 /**
  * Build a paginated Compass feed for the calling user.
- * Returns all non-empty sections with a GLOBAL pagination cursor.
+ * Returns all non-empty sections with a GLOBAL pagination cursor. `unread` names what could not be read and so held items back.
  */
 export async function buildFeed(
   items:      CompassItem[],
@@ -735,7 +735,7 @@ export async function buildFeed(
   context:    CompassContext,
   db:         SupabaseClient | null = null,
   cursor:     string | null = null,
-  _overrides: FeedBuilderTestOverrides = {},
+  _overrides: FeedBuilderTestOverrides = {}, unread?: Set<string>,
 ): Promise<FeedPage> {
   // ── Feedback-preference pre-filtering ─────────────────────────────────────
   // Items the user explicitly dismissed are removed before the pipeline runs so
@@ -746,7 +746,7 @@ export async function buildFeed(
     : items;
 
   const { sectionMap, pipelineMeta } = await runFeedPipeline(
-    filteredItems, profile, context, db, _overrides,
+    filteredItems, profile, context, db, _overrides, unread,
   );
 
   // ── Category-weight post-adjustment ───────────────────────────────────────
@@ -820,14 +820,14 @@ export async function buildSection(
   context:     CompassContext,
   db:          SupabaseClient | null = null,
   cursor:      string | null = null,
-  _overrides:  FeedBuilderTestOverrides = {},
-): Promise<{ section: FeedSection; nextCursor: string | null; fallback: false }> {
+  _overrides:  FeedBuilderTestOverrides = {}, unread?: Set<string>, // as for buildFeed
+): Promise<{ section: FeedSection; nextCursor: string | null; fallback: false; liveReadAt?: string }> {
   const ignoredSet = new Set(profile.ignoredItemIds);
   const filteredItems = ignoredSet.size > 0
     ? items.filter((it) => !ignoredSet.has(String(it.id ?? "")))
     : items;
-  const { sectionMap } = await runFeedPipeline(
-    filteredItems, profile, context, db, _overrides,
+  const { sectionMap, pipelineMeta } = await runFeedPipeline(
+    filteredItems, profile, context, db, _overrides, unread,
   );
 
   // ── Category-weight post-adjustment (mirrors buildFeed) ───────────────────
@@ -874,7 +874,7 @@ export async function buildSection(
   return {
     section:    { name: sectionName, items: feedItems, total: allItems.length },
     nextCursor,
-    fallback:   false,
+    fallback:   false, liveReadAt: pipelineMeta.liveConstraints?.readAt,
   };
 }
 
@@ -949,4 +949,9 @@ export async function compassEligibleForDiscovery(
     rejectedCount:     summary.rejectedCount,
     liveExcludedCount: summary.liveExcludedCount,
   };
+}
+
+/** The posts and Buddy profiles whose people switched the lift off. Without a client nothing is lifted anyway (D-24c). */
+async function loadUnlifted(db: SupabaseClient | null, results: PipelineResult[]): Promise<Set<string>> {
+  return db ? withoutLift(db, results.map((r) => ({ id: r.item.id, type: r.item.type, personId: r.item.authorId }))) : new Set();
 }

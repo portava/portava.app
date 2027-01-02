@@ -17,11 +17,11 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { sendPushWithRetry } from "./pushWithRetry.js";
-import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; // same line: cited by line
+import { sendPushWithRetry } from "./pushWithRetry.js"; import { afterRelease } from "./postReleaseEffects.js";
+import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { syncPostPlace } from "./places/postPlace.js"; import { postPlaceWithheld } from "./postSchemas.js"; import { placeWordOf, wordHidesVenue } from "./postPlaceWord.js"; import { withPlaceWords } from "./postPlaceWordRead.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; import { ACCOUNT_DELETION_STARTED, erasureStarted } from "./accountErasureGate.js"; // same line: cited by line
 
 const logger = rootLogger.child({ job: "DelayedPostPublisher" });
-
+import { apiShutdown } from "./apiShutdown.js";
 // ── Config ────────────────────────────────────────────────────────────────────
 
 export function parsePublishIntervalMinutes(raw: string | undefined): number {
@@ -87,15 +87,15 @@ function buildNotificationBody(post: any): string {
  * (e.g. push notifications) to avoid notifying users for posts that did not
  * actually transition to published.
  */
-async function publishPost(db: any, post: any): Promise<boolean> {
-  const now = new Date().toISOString();
+async function publishPost(db: any, read: any): Promise<boolean> {
+  const now = new Date().toISOString(), [post] = await withPlaceWords<any>(db, [read], null, { orThrow: true }); // unreadable: the next tick tries again
 
-  // Reveal coordinates only when the user opted in to exact-location mode.
-  // For city_only / hidden modes, public_lat/lng remain null.
-  const revealCoords =
+  // Reveal coordinates only when the user opted in to exact-location mode, and
+  // their settings do not say less. Otherwise public_lat/lng remain null.
+  const revealCoords = !wordHidesVenue(placeWordOf(post)) && (
     post.location_privacy_mode === "none" ||
     post.location_privacy_mode === "delayed_until_exit" ||
-    post.location_privacy_mode === "delayed_until_time";
+    post.location_privacy_mode === "delayed_until_time");
 
   const patch: Record<string, unknown> = {
     post_status: "published",
@@ -106,16 +106,16 @@ async function publishPost(db: any, post: any): Promise<boolean> {
     patch.public_lng = post.original_lng;
   }
 
-  const { error } = await db
-    .from("posts")
-    .update(patch)
-    .eq("id", post.id);
+  // Only while the post is still as this tick read it, and still due: an author who cancelled it,
+  // released it, archived it, took its location off or put it off to a later time in the meantime wins.
+  const { data: moved, error } = await db.from("posts").update(patch).eq("id", post.id)
+    .eq("post_status", post.post_status).eq("status", "active").eq("location_privacy_mode", post.location_privacy_mode).lte("publish_eligible_at", now).select("id");
 
   if (error) {
     logger.warn({ err: error, postId: post.id }, "delayedPostPublisher: failed to publish post");
     return false;
   }
-
+  if (!moved?.length) { logger.info({ postId: post.id }, "delayedPostPublisher: changed by its author since this tick read it; left alone"); return false; }
   // Append published event (non-fatal)
   {
     const { error: evtError } = await db.from("delayed_post_location_events").insert({
@@ -130,13 +130,12 @@ async function publishPost(db: any, post: any): Promise<boolean> {
   }
 
   logger.info({ postId: post.id, mode: post.location_privacy_mode }, "delayedPostPublisher: post published");
-  // A delayed post may have been canonicalized while it was still private to
-  // the public feed. Materialize the canonical local day only after the
-  // publish transition commits, so pending activity never exposes a day.
-  if (post.canonical_place_id && isEligiblePlaceDayPost({ ...post, ...patch })) {
-    await ensurePlaceDay(db, post.canonical_place_id, new Date(post.created_at ?? now));
-  }
-  return true;
+  // A held post could only be MATCHED to a place; now that the publish transition has
+  // committed it adds its own, if it may (lib/places/postPlace), and only now does
+  // the canonical local day materialize, so pending activity never exposes a day.
+  const placeId = (await syncPostPlace(db, post.id)).placeId ?? post.canonical_place_id, released = { ...post, ...patch };
+  if (placeId && isEligiblePlaceDayPost(released) && !postPlaceWithheld(released)) await ensurePlaceDay(db, placeId, new Date(post.created_at ?? now));
+  await afterRelease(db, post.id, logger); return true;
 }
 
 /**
@@ -189,7 +188,7 @@ export async function runDelayedPostPublisher(opts?: { client?: any }): Promise<
   const { data: posts, error: queryErr } = await db
     .from("posts")
     .select("id, author_id, canonical_place_id, created_at, visibility, status, publish_at, location_privacy_mode, original_lat, original_lng, post_status, public_location_label, venue_name")
-    .in("post_status", ["pending_location_exit", "pending_delay"])
+    .eq("status", "active").is("deleted_at", null).in("post_status", ["pending_location_exit", "pending_delay"]) // one that was deleted or archived while it waited does not go out, and its author is not told so
     .lte("publish_eligible_at", now);
 
   if (queryErr) {
@@ -204,6 +203,7 @@ export async function runDelayedPostPublisher(opts?: { client?: any }): Promise<
   let errors = 0;
 
   for (const post of eligible) {
+    if (apiShutdown.stopping()) break;
     try {
       // HOLD a banned or suspended author's post. This job publishes on the
       // author's behalf, so a restriction must stop it exactly as the gate stops
@@ -214,9 +214,9 @@ export async function runDelayedPostPublisher(opts?: { client?: any }): Promise<
       // Logged, not written as an event row: a ban can last indefinitely and
       // this runs every tick.
       const authorState = await resolveAccountRestriction(db, post.author_id);
-      if (authorState.state === "unavailable" || authorState.restriction.kind !== "none") {
-        const reason = authorState.state === "unavailable" ? "account_state_unavailable" : `account_${authorState.restriction.kind}`;
-        logger.warn({ postId: post.id, reason }, "delayedPostPublisher: holding — author restricted, or account state unreadable");
+      if (authorState.state === "unavailable" || authorState.restriction.kind !== "none" || await erasureStarted(db, post.author_id, authorState.accountStatus)) { // nor once permanent deletion has started: an attempt that failed leaves the post there
+        const reason = authorState.state === "unavailable" ? "account_state_unavailable" : authorState.restriction.kind !== "none" ? `account_${authorState.restriction.kind}` : `${ACCOUNT_DELETION_STARTED}_or_unreadable`;
+        logger.warn({ postId: post.id, reason }, "delayedPostPublisher: holding — author restricted or being deleted, or account state unreadable");
         skipped++;
         continue;
       }
@@ -352,11 +352,11 @@ export async function queryPublisherHealth(): Promise<{
 
 export function startDelayedPostPublisher(): ReturnType<typeof setInterval> {
   const initial = setTimeout(() => {
-    runDelayedPostPublisher().catch(() => {});
+    apiShutdown.job(() => runDelayedPostPublisher().catch(() => {}));
   }, PUBLISH_STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    runDelayedPostPublisher().catch(() => {});
+    apiShutdown.job(() => runDelayedPostPublisher().catch(() => {}));
   }, PUBLISH_INTERVAL_MS);
 
   interval.unref();

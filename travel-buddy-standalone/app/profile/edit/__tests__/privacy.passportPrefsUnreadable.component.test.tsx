@@ -23,16 +23,20 @@
  * 3. Readable prefs -> the real values (city map OFF) still render normally and
  *    no absence state appears. This is the half that catches a fix which blanks
  *    a working feature.
+ * 4. A save the server refuses, or one that is never sent for want of a token,
+ *    is said to have failed. It used to say "Saved", so a person believed that
+ *    their city map was hidden while others still saw it.
  *
  * Run with: pnpm test:component
  */
 
 import React from 'react';
 import {
-  render, act, waitFor, cleanup, screen,
+  render, act, waitFor, cleanup, screen, fireEvent,
 } from '@testing-library/react-native';
 import PrivacyVisibilityScreen from '../privacy.tsx';
 import { getPrivacySettings, getMyProfile, updateMyProfile } from '../../../../src/services/profile.ts';
+import { freshToken } from '../../../../src/services/apiToken.ts';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 
@@ -233,5 +237,63 @@ describe('Privacy & Visibility — unreadable Passport preferences', () => {
 
     // And no absence state anywhere.
     expect(screen.queryByText('Failed to load settings.')).toBeNull();
+  });
+});
+
+describe('Privacy & Visibility: saving the Passport preferences', () => {
+  const PREFS = { defaultStampVisibility: 'private', defaultMemoryVisibility: 'private', showCityMap: true, showPlanStamps: true };
+  const cityMap = () => screen.getByLabelText('Show City Map');
+
+  /** Reads succeed; `onPatch` answers the write. */
+  async function openPage(onPatch: () => unknown) {
+    mockUpdateMyProfile.mockResolvedValue({ ok: true, data: {} });
+    const patches: any[] = [];
+    (globalThis as unknown as { fetch: unknown }).fetch = async (_url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method !== 'PATCH') return { ok: true, status: 200, json: async () => PREFS };
+      patches.push(JSON.parse(init.body!));
+      return onPatch();
+    };
+    await act(async () => { render(<PrivacyVisibilityScreen />); });
+    await waitFor(() => expect(screen.getByText('Show City Map')).toBeTruthy());
+    await act(async () => { fireEvent(cityMap(), 'valueChange', false); });
+    return patches;
+  }
+  const save = () => act(async () => { fireEvent.press(screen.getByLabelText('Save passport settings')); });
+
+  it('says so when it is saved', async () => {
+    const patches = await openPage(() => ({ ok: true, status: 200, json: async () => ({}) }));
+    await save();
+    expect(patches).toEqual([expect.objectContaining({ showCityMap: false })]);
+    expect(screen.getByLabelText('Saved')).toBeTruthy();
+  });
+
+  it('never says "Saved" when the server refused, and can be tried again', async () => {
+    const patches = await openPage(() => ({ ok: false, status: 503, json: async () => ({}) }));
+    await save();
+    expect(screen.queryByLabelText('Saved')).toBeNull();
+    expect(screen.getByText('Save failed')).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByLabelText('Retry')); });
+    expect(patches).toHaveLength(2);
+  });
+
+  it('never says "Saved" when nothing could be sent', async () => {
+    const patches = await openPage(() => ({ ok: true, status: 200, json: async () => ({}) }));
+    (freshToken as jest.Mock).mockResolvedValueOnce(null);
+    await save();
+    expect(patches).toEqual([]);
+    expect(screen.queryByLabelText('Saved')).toBeNull();
+    expect(screen.getByText('Save failed')).toBeTruthy();
+  });
+
+  it('a Passport that did become public can be closed again after the other half failed', async () => {
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: { passportVisibility: 'private' } });
+    await openPage(() => ({ ok: false, status: 503, json: async () => ({}) }));
+    await act(async () => { fireEvent(cityMap(), 'valueChange', true); });
+    await act(async () => { fireEvent(screen.getByLabelText('Public Passport'), 'valueChange', true); });
+    await save();
+    expect(mockUpdateMyProfile).toHaveBeenLastCalledWith({ passportVisibility: 'public' });
+    await act(async () => { fireEvent(screen.getByLabelText('Public Passport'), 'valueChange', false); });
+    await save();
+    expect(mockUpdateMyProfile).toHaveBeenLastCalledWith({ passportVisibility: 'private' });
   });
 });

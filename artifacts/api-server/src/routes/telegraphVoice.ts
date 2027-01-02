@@ -53,7 +53,7 @@ import { logger as rootLogger } from "../lib/logger.js";
 import { getServiceClient } from "../lib/supabase.js"; import { notifyNewMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256
 import { appStorageUrlInfo } from "../lib/mediaUrl.js";
 import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js";
-import { classifyMemoryMediaUrl } from "../services/memory/memoryMediaOrigin.js";
+import { classifyMemoryMediaUrl } from "../services/memory/memoryMediaOrigin.js"; import { namesAnotherPersonsFile, storedFileAddress } from "../lib/mediaPathOwnership.js";
 import { publishToThread } from "../lib/telegraphEvents.js"; import { publishMessageCreated } from "../lib/telegraphOutboxDrainScheduler.js"; // census-telegraph T154 (V-TR F1)
 import {
   ALLOWED_VOICE_MIME,
@@ -69,7 +69,7 @@ import {
   voiceMessageRow,
   VOICE_MAX_DURATION_SECONDS,
   WAVEFORM_MAX_PEAKS,
-} from "../services/telegraph/voice.js";
+} from "../services/telegraph/voice.js"; import { findEarlierVoice } from "../services/telegraph/voiceIdentity.js"; import { recordingOf } from "../services/telegraph/voiceRecordings.js"; import { dropVoiceUploadNote, noteVoiceUpload, recordingExpired, RECORDING_EXPIRED, RECORDING_EXPIRED_MESSAGE } from "../services/telegraph/voiceUploadNotes.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js";
 
 const log = rootLogger.child({ route: "telegraphVoice" });
 const router = Router();
@@ -174,7 +174,7 @@ router.post(
       log.info({ stripped, userId: user.id }, "voice note location metadata stripped");
     }
 
-    const path = `${user.id}/voice/${Date.now()}.${sniffed.ext}`;
+    const path = `${user.id}/voice/${Date.now()}.${sniffed.ext}`; await noteVoiceUpload(sc, user.id, path); // the file is noted before it is there, so that one whose message is never sent can be found again
     const { error: upErr } = await sc.storage
       .from(STORAGE_BUCKET)
       .upload(path, buffer, { contentType: sniffed.mime, upsert: false });
@@ -246,10 +246,10 @@ router.post(
     // `unattributable_storage` — one of our objects whose path names no owner —
     // is accepted and logged, because refusing on an inability to attribute
     // turns a naming convention into an outage.
-    const origin = classifyMemoryMediaUrl(payload.url, user.id);
-    if (origin.verdict === "foreign_storage") {
+    const origin = classifyMemoryMediaUrl(storedFileAddress(payload.url), user.id); // every address form of our storage, as one path
+    if (origin.verdict === "foreign_storage" || namesAnotherPersonsFile(payload.url, user.id)) { // also an image the server made for a trip, event or place
       log.error(
-        { threadId, actorUserId: user.id, bucket: origin.bucket, path: origin.path },
+        { threadId, actorUserId: user.id, ...(origin.verdict === "external" ? {} : { bucket: origin.bucket, path: origin.path }) },
         "voice: refused a note whose storage path belongs to another user",
       );
       // Names no other user's id: a refusal that echoed it would turn this
@@ -263,7 +263,7 @@ router.post(
         "voice: note points at one of our objects whose owner cannot be derived from its path — accepted, unattributed",
       );
     }
-
+    const recording = recordingOf(payload.url); if (recording) payload.url = recording.address; // stored as the upload gave it, however it was spelled here: voiceUploadNotes.ts looks for the message by it
     // The declared container must be one this server would have stored. A row
     // claiming `audio/ogg` could only have come from bytes this server never
     // accepted, so believing the field would make the row describe an object
@@ -277,12 +277,12 @@ router.post(
       return;
     }
 
-    const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { media: true } });
+    const clientId = typeof req.body?.clientId === "string" ? req.body.clientId.slice(0, 64) : null; const again = () => findEarlierVoice(client, { threadId, senderId: user.id, clientId, sent: payload, uploadedBefore: req.body?.uploadedBefore }); let looked: ReturnType<typeof again> | undefined; const look = () => (looked ??= again()); const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { media: true }, isRepeat: async () => (await look()).kind !== "none" });
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
     }
-
+    const earlier = await look(); if (earlier.kind === "found") { res.status(200).json(earlier.answer); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated voice message not answered"); sendError(res, earlier.code, earlier.message); return; } // the app repeats a recording whose answer was lost under the same clientId, and gets the message the first request wrote
     const replyToIdRaw = req.body?.replyToId;
     const replyToId = typeof replyToIdRaw === "string" && UUID.test(replyToIdRaw) ? replyToIdRaw : null;
 
@@ -324,17 +324,17 @@ router.post(
         return;
       }
     }
-    const clientId = typeof req.body?.clientId === "string" ? req.body.clientId.slice(0, 64) : null;
 
-    const now = new Date().toISOString();
+    // Last, right before the message is written: an earlier try that did arrive is answered above, whatever its age.
+    const now = new Date().toISOString(); if (recording && await recordingExpired(client, recording, Date.parse(now))) { res.status(410).json({ error: RECORDING_EXPIRED, message: RECORDING_EXPIRED_MESSAGE }); return; }
     const { data: msg, error: msgErr } = await client
       .from("messages")
-      .insert(voiceMessageRow({ threadId, senderId: user.id, payload, createdAt: now, replyToId }))
+      .insert(voiceMessageRow({ threadId, senderId: user.id, payload, createdAt: now, replyToId, key: earlier.key }))
       .select(
         "id, thread_id, sender_id, body, created_at, msg_type, subtype, reply_to_id, media_url, media_type, media_duration_seconds",
       )
       .single();
-
+    if (msgErr && earlier.key && isIdempotencyConflict(msgErr)) { const won = await again(); if (won.kind === "found") { res.status(200).json(won.answer); return; } if (won.kind === "refused" && won.code === "conflict") { sendError(res, won.code, won.message); return; } } // two at once; the index lets one win, and the other is answered with it. If that one cannot be read, the 500 below says "not known", since it is in the chat
     if (msgErr || !msg) {
       // ONE failure mode here is not a bug and must not read as one: migration
       // 2989 widens messages.media_type to admit 'audio', and until it is
@@ -375,7 +375,7 @@ router.post(
       mediaDurationSeconds: m.media_duration_seconds,
       clientId,
     });
-
+    if (recording) void dropVoiceUploadNote(getServiceClient() ?? client, recording);
     void notifyNewMessage(getServiceClient() ?? client, { threadId, senderId: user.id, messageId: m.id, msgType: "voice", nowMs: Date.parse(now) }, { log }); /* census-telegraph T256: the voice door */ void publishMessageCreated(client, threadId, { // T154 (V-TR F1): the drainer owns message.created when fan-out is in force
       type: "message.created",
       payload: {

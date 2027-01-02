@@ -504,13 +504,14 @@ describe("F-07 — participant removed mid-send", () => {
 // ── F-08 trip membership revoked while the thread is open ────────────────────
 
 describe("F-08 — trip membership revoked while the thread is open", () => {
-  it("after the real sync reconciles, the open thread denies both read and send", async () => {
+  it("the open thread denies read and send even before sync reconciles", async () => {
     const store = baseStore();
     store.trip_members = store.trip_members.filter((m: any) => m.user_id !== B);
     const c = use(store);
 
     const beforeRead = await call(harness.base, "GET", `/threads/${TRIP_THREAD}/messages`, B);
-    assert.equal(beforeRead.status, 200, "the client's open thread still works until the sync lands");
+    const beforeSend = await call(harness.base, "POST", "/threads/" + TRIP_THREAD + "/messages", B, { body: "before sync" });
+    assert.deepEqual([beforeRead.status, beforeSend.status], [403, 403]);
 
     await syncTripChatMembers(c as any, TRIP);
 
@@ -715,7 +716,7 @@ describe("F-12 — source object revoked while a cached share card is open (ENFO
     it(`${name} re-resolves its source for the viewer on mount and draws the revoked state from the answer`, () => {
       const src = component(name);
       assert.match(src, /useShareRevocation\(/, `${name} no longer re-resolves its source`);
-      assert.match(src, /if \(revocation\.state === 'unavailable'\) \{/, `${name} has no revoked branch`);
+      const drawn = /\n {2}if \(revocation\.state === 'unavailable'\) (?:\{\n {4})?return <TicketNote mine=\{mine\} dashed text=\{revokedLabel\(revocation\.reason\)\} testID="(?:post|discovery)-card-revoked" \/>;\n/.exec(src); assert.ok(drawn, `${name} has no revoked branch that says so and nothing else`); assert.doesNotMatch(src.slice(src.indexOf("useShareRevocation(", src.indexOf("export function")), drawn.index), /\breturn\b/, `${name} draws something before it asks whether the source was revoked`);
       assert.match(src, /legacyCardMode\(revocation,/, `${name} does not decide its mode from the answer`);
     });
   }
@@ -730,12 +731,23 @@ describe("F-12 — source object revoked while a cached share card is open (ENFO
 
   it("ENFORCED: a mounted card hears its source through the thread's bounded poll (census T359)", () => {
     const src = hook().replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-    assert.match(src, /\}, \[threadId, objectType, objectId, messageId, serverKey\]\);/, "the first resolve's dependencies changed — re-read this fixture");
-    assert.match(src, /shareRevocationPoller\.subscribe\(threadId, \{ objectType, objectId, messageId \}/, "a mounted card no longer subscribes to its thread's poll");
-    assert.match(src, /const heard = polled && polled\.after === serverKey \? polled\.value : null;/, "a poll answer no longer reaches the card, or outranks a newer thread read");
+    assert.match(src, /\}, \[threadId, objectType, objectId, messageId, serverCard\]\);/, "the source must change on a newer thread read");
+    assert.match(src, /const target = threadId && objectType && objectId \? \{ objectType, objectId, messageId \} : null;/);
+    assert.match(src, /shareRevocationPoller\.subscribe\(threadId, target, value =>/);
+    assert.match(src, /if \(cancelled \|\| heardPoll\) return;/, "a delayed legacy read must yield to a newer poll");
+    assert.match(src, /heardPoll = true;\s*setAnswer\(\{ source, value \}\);/);
+    assert.match(src, /cancelled = true; unsubscribe\(\);/);
+    assert.match(src, /if \(answer\?\.source === source\) return answer\.value;/, "a poll for an older page must never win");
     const poller = readFileSync(resolve(process.cwd(), "../../travel-buddy-standalone/src/features/telegraph/sharing/shareRevocationPoller.ts"), "utf8");
-    assert.match(poller, /export const POLL_BASE_MS = 60_000;/, "the poll is no longer bounded at 60 s");
-    assert.match(poller, /export const POLL_MAX_MS = 15 \* 60_000;/, "the back-off ceiling changed");
+    const base = poller.match(/export const POLL_BASE_MS = ([\d_]+);/);
+    const jitter = poller.match(/export const POLL_JITTER = ([\d.]+);/);
+    assert.ok(base && jitter, "the healthy poll interval and jitter must be explicit");
+    const baseMs = Number(base[1].replaceAll("_", ""));
+    const jitterRatio = Number(jitter[1]);
+    assert.equal(baseMs, 3_000);
+    assert.equal(jitterRatio, 0.1);
+    assert.ok(Math.ceil(baseMs * (1 + jitterRatio)) < 5_000, "leave time for the read within the 5 s withdrawal window");
+    assert.match(poller, /export const POLL_MAX_MS = 15 \* POLL_BASE_MS;/, "the retry ceiling changed");
     assert.match(poller, /resolve: \(threadId, refs\) => resolveShareProjections\(threadId, refs\)/, "the poll no longer asks the page's own batch route");
   });
 });

@@ -20,9 +20,11 @@
  * Fail-closed: if blocks cannot be fetched, return empty (never risk surfacing
  * content from blocked users).
  */
+import { retainedAccessOf } from "./tripRetainedRecordGuard.js"; import { errorText } from "./logger.js";
 import type { SupabaseClient } from "@supabase/supabase-js"; import { readWholeColumn } from "./feedReads.js"; import { readBlockDirection, readMuteExclusions } from "./exclusionSet.js"; // census-media §47: gate lists read whole, by key
 
-import { filterMediaByCurrentPlace } from "./media/mediaPlaceGovernance.js";
+import { isFlagEnabled } from "./featureFlags.js";
+import { filterMediaByCurrentPlace } from "./media/mediaPlaceGovernance.js"; import { askOwners } from "./contentOwnerAccounts.js";
 
 export type FeedType = "for_you" | "following";
 
@@ -86,8 +88,8 @@ export const NON_DISTRIBUTABLE_MEDIA_MODERATION_STATES: ReadonlySet<string> = ne
 ]);
 
 /**
- * Account statuses that are NOT `active` — the creators whose media must not be
- * distributed.
+ * Account statuses that are NOT `active`. No reader asks with it any more: the media
+ * gate below and TrailService ask lib/contentOwnerAccounts.ts, which also sees a suspension and a ban.
  *
  * This read used to say `.in("account_status", ["suspended", "banned"])`.
  * `profiles.account_status` is TEXT with a CHECK permitting exactly
@@ -114,6 +116,8 @@ export interface ViewerCtx {
   feedType: FeedType;
   /** IDs the viewer follows — required when feedType='following'. */
   followedCreatorIds: Set<string>;
+  /** Verified public community publications in this request. Never author-wide. */
+  followedPublicPostIds?: ReadonlySet<string>;
   /**
    * Viewer's ISO-3166-1 alpha-2 country code — used for geo-restriction
    * enforcement. Omit when unknown; items with geo_restriction will be
@@ -132,7 +136,7 @@ export interface ViewerCtx {
    * Omit or leave empty and every trip_only item is excluded, which is the
    * safe direction: following someone is not membership of their trip.
    */
-  viewerTripIds?: Set<string>;
+  viewerTripIds?: Set<string>; /** The viewer's Compass choices, on a feed that suggests. Absent on a feed of follows, saves or one opened item. */ choices?: CompassChoices;
 }
 
 export interface EligibilityResult {
@@ -152,7 +156,7 @@ export interface EligibilityResult {
    * touched to widen it. `gateFetchFailed` is the honest name; renaming it is
    * follow-up work, not a behaviour question.
    */
-  blockFetchFailed: boolean; /** census-media §47: WHICH hard-gate read failed when blockFetchFailed, so a caller can NAME it rather than serve a silent empty page. */ failedSource?: "blocks" | "profiles"; /** census-media §47: fail-soft reads that failed (their gate was OFF for this call): "user_mutes", "post_hides". */ softFailedSources?: string[];
+  blockFetchFailed: boolean; /** census-media §47: WHICH hard-gate read failed when blockFetchFailed, so a caller can NAME it rather than serve a silent empty page. */ failedSource?: "blocks" | "profiles" | "post_destination_references"; /** census-media §47: fail-soft reads that failed (their gate was OFF for this call): "user_mutes", "post_hides". */ softFailedSources?: string[];
 }
 
 /** Minimal shape of a candidate row from the DB. */
@@ -167,6 +171,7 @@ export interface MediaCandidate {
   expires_at?: string | null;
   /** Scheduled publish time — when set and in the future, item is suppressed. */
   publish_at?: string | null;
+  published_at?: string | null;
   created_at: string;
   /** post_media child rows (pre-fetched). */
   post_media?: any[];
@@ -228,7 +233,7 @@ export async function filterEligibleMediaCandidates(
   // All public Media readers (Watch, Grid, World, search and shared single
   // items) cross this gate. Stored location labels cannot revive a withheld
   // catalog place. Unreadable policy is a retryable refusal, not empty success.
-  candidates = await filterMediaByCurrentPlace(sc, candidates);
+  candidates = await filterMediaByCurrentPlace(sc, candidates); if (viewerCtx.choices) candidates = await keepRecommendations<MediaCandidate>(sc, viewerCtx.viewerUserId, candidates, recommendedPost, { choices: viewerCtx.choices });
   if (candidates.length === 0) return { eligible: [], blockFetchFailed: false };
 
   // ── Step 1: Blocks (fail-closed) ───────────────────────────────────────────
@@ -269,58 +274,58 @@ export async function filterEligibleMediaCandidates(
       if (muteErr) {
         console.warn(
           "filterEligibleMediaCandidates: user_mutes read failed — mute gate is OFF for this request",
-          { viewerUserId: viewerCtx.viewerUserId, code: (muteErr as any)?.code, message: (muteErr as any)?.message },
+          { viewerUserId: viewerCtx.viewerUserId, error: errorText(muteErr) },
         );
       }
       for (const r of (muteRows as any[]) ?? []) muteSet.add(r.muted_id as string);
     } catch (err) {
       softFailed.push("user_mutes"); console.warn(
         "filterEligibleMediaCandidates: user_mutes read rejected — mute gate is OFF for this request",
-        { viewerUserId: viewerCtx.viewerUserId, err },
+        { viewerUserId: viewerCtx.viewerUserId, err: errorText(err) },
       );
     }
   }
 
   // ── Step 3: Collect unique creator ids to check account status ────────────
   const creatorIds = [...new Set(candidates.map((c) => c.author_id))];
-  const suspendedCreatorIds = new Set<string>();
-  if (creatorIds.length > 0) {
-    try {
-      const { data: profileRows, error: statusErr } = await sc
-        .from("profiles")
-        .select("id, account_status")
-        .in("id", creatorIds)
-        .in("account_status", NON_ACTIVE_ACCOUNT_STATUSES);
-      // Same shape as the mute read above, with a heavier consequence: an empty
-      // result means "nobody on this page is suspended", and a rejected query
-      // means "we do not know" — indistinguishable here, so a schema/query
-      // error would silently serve suspended and banned creators' media.
-      //
-      // The 2026-08-31 audit made this failure visible but left it best-effort,
-      // and recorded the asymmetry it could not resolve from inside an audit:
-      // step 1 of THIS function treats an unknown block state as fail-closed and
-      // returns an empty feed, while this read served the page anyway. Both are
-      // integrity gates and serving a banned creator's media is the same
-      // category of harm, so the asymmetry was a gap rather than a decision.
-      // It is now closed in the direction step 1 already set.
-      if (statusErr) {
-        console.warn(
-          "filterEligibleMediaCandidates: profiles account_status read failed — suspended/banned gate could not be evaluated, failing closed to an empty feed",
-          { creatorCount: creatorIds.length, code: (statusErr as any)?.code, message: (statusErr as any)?.message },
-        );
-        return { eligible: [], blockFetchFailed: true, failedSource: "profiles" };
-      }
-      for (const r of (profileRows as any[]) ?? []) {
-        suspendedCreatorIds.add(r.id as string);
-      }
-    } catch (err) {
-      console.warn(
-        "filterEligibleMediaCandidates: profiles account_status read rejected — suspended/banned gate could not be evaluated, failing closed to an empty feed",
-        { creatorCount: creatorIds.length, err },
-      );
-      return { eligible: [], blockFetchFailed: true, failedSource: "profiles" };
-    }
+  //
+  // A suspension and a ban stand in `user_account_states` and NOWHERE in
+  // `profiles.account_status`, whose CHECK does not admit them
+  // (lib/accountStateGate.ts). This gate read the status alone, so every list
+  // of Media went on showing the pictures of a suspended or banned creator
+  // while the post's own page answered that there is nothing.
+  //
+  // It now asks lib/contentOwnerAccounts.ts, which holds both against the clock
+  // of NOW: a creator is back by itself when the suspension ends. One read for
+  // the page, one per 150 creators past that, never one per item.
+  //
+  // `null` as the viewer: nobody is left out of the question, so the viewer's
+  // own closed account closes their own items here, as it did before.
+  //
+  // The 2026-08-31 audit made a failure of this read visible but left it
+  // best-effort, and recorded the asymmetry it could not resolve from inside an
+  // audit: step 1 of THIS function treats an unknown block state as fail-closed
+  // and returns an empty feed, while this read served the page anyway. Both are
+  // integrity gates and serving a banned creator's media is the same category
+  // of harm, so the asymmetry was a gap rather than a decision. It is closed in
+  // the direction step 1 already set.
+  //
+  // One account that comes back broken (without its restrictions, or not at
+  // all) closes its own items only; the reader logs both cases.
+  //
+  // The private-account rule is not asked here. It needs the viewer's follows
+  // and is applied by the callers after this gate
+  // (lib/privacyFilter.excludePrivateAuthorPosts), to rows that joined the
+  // profile already.
+  const creators = await askOwners(sc, null, creatorIds, undefined, "media lists");
+  if (creators.unreadable) {
+    console.warn(
+      "filterEligibleMediaCandidates: profiles read failed — suspended/banned gate could not be evaluated, failing closed to an empty feed",
+      { creatorCount: creatorIds.length },
+    );
+    return { eligible: [], blockFetchFailed: true, failedSource: "profiles" };
   }
+  const suspendedCreatorIds = creators.refused; // suspended, banned, deactivated, being deleted, or not readable
 
   // ── Step 3b: Viewer hide list ──────────────────────────────────────────────
   //
@@ -354,14 +359,14 @@ export async function filterEligibleMediaCandidates(
     if (hideErr) {
       console.warn(
         "filterEligibleMediaCandidates: post_hides read failed — viewer hide gate is OFF for this request",
-        { viewerUserId: viewerCtx.viewerUserId, code: (hideErr as any)?.code, message: (hideErr as any)?.message },
+        { viewerUserId: viewerCtx.viewerUserId, error: errorText(hideErr) },
       );
     }
     for (const r of (hideRows as any[]) ?? []) hiddenPostIds.add(r.post_id as string);
   } catch (err) {
     softFailed.push("post_hides"); console.warn(
       "filterEligibleMediaCandidates: post_hides read rejected — viewer hide gate is OFF for this request",
-      { viewerUserId: viewerCtx.viewerUserId, err },
+      { viewerUserId: viewerCtx.viewerUserId, err: errorText(err) },
     );
   }
 
@@ -392,16 +397,16 @@ export async function filterEligibleMediaCandidates(
     if (postStatus && postStatus !== "published") return false;
 
     // publish_at gate: if set, must be <= now (delayed post not yet due)
-    if (c.publish_at) {
-      const publishAt = new Date(c.publish_at).getTime();
-      if (publishAt > now) return false;
+    for (const release of [c.publish_at, c.published_at]) {
+      if (release != null && !(Date.parse(release) <= now)) return false;
     }
 
     // Visibility gate
     const visibility = c.visibility ?? "public";
     if (viewerCtx.feedType === "following") {
       // Following feed: creator must be followed OR be the viewer themselves
-      if (authorId !== viewerCtx.viewerUserId && !viewerCtx.followedCreatorIds.has(authorId)) {
+      if (authorId !== viewerCtx.viewerUserId && !viewerCtx.followedCreatorIds.has(authorId) &&
+          !(visibility === "public" && viewerCtx.followedPublicPostIds?.has(c.id))) {
         return false;
       }
       // A follow is NOT consent to private posts and is NOT membership of the
@@ -485,7 +490,38 @@ export async function filterEligibleMediaCandidates(
     return true;
   });
 
-  return { eligible, blockFetchFailed: false, ...(softFailed.length > 0 ? { softFailedSources: softFailed } : {}) }; // census-media §47
+  if (
+    eligible.some((row) => row.post_reference_id) ||
+    (eligible.some((row) => row.post_reference_id === undefined) &&
+      (await isFlagEnabled(sc, "roam_v2_for_you_enabled")))
+  ) {
+    const { data, error } = await sc.rpc("roam_media_parents", {
+      viewer: viewerCtx.viewerUserId,
+      ids: eligible.map((row) => row.id),
+      country: viewerCtx.viewerCountry ?? null,
+      age_years: viewerCtx.viewerAge ?? null,
+    });
+    if (error || !Array.isArray(data))
+      return {
+        eligible: [],
+        blockFetchFailed: true,
+        failedSource: "post_destination_references",
+      };
+    const current = new Set(data);
+    return {
+      eligible: eligible.filter(
+        (row) => current.has(row.id) && !row.deleted_at && !row.tombstoned_at,
+      ),
+      blockFetchFailed: false,
+      softFailedSources: softFailed,
+    };
+  }
+  return {
+    eligible: eligible.filter((row) => !row.deleted_at && !row.tombstoned_at),
+    blockFetchFailed: false,
+    ...(softFailed.length > 0 ? { softFailedSources: softFailed } : {}),
+  }; // census-media §47
+
 }
 
 /** Trip roles that count as genuine membership. Mirrors circleAccessGuard. */
@@ -517,39 +553,48 @@ export async function loadViewerTripIds(
   sc: SupabaseClient,
   viewerUserId: string,
 ): Promise<Set<string>> {
+  if (await isFlagEnabled(sc, "roam_v2_for_you_enabled")) {
+    const { data, error } = await sc.rpc("roam_viewer_trips", {
+      actor: viewerUserId,
+    });
+    if (error || !Array.isArray(data))
+      throw Error("Trip membership unavailable.");
+    return new Set(data);
+  }
   const tripIds = new Set<string>();
+  const recordOnly = new Set<string>(); // given back the record of an ended trip only: no current place, also not through owning it
 
   const [memberOutcome, ownerOutcome] = await Promise.allSettled([
-    sc.from("trip_members").select("trip_id").eq("user_id", viewerUserId).in("role", ACCEPTED_TRIP_ROLES),
+    sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerUserId).eq("status","accepted").in("role", ACCEPTED_TRIP_ROLES),
     sc.from("trips").select("id").eq("owner_id", viewerUserId),
   ]);
 
   if (memberOutcome.status === "fulfilled") {
     const { data, error } = (memberOutcome.value ?? {}) as { data?: any[] | null; error?: unknown };
     if (error) {
-      console.warn("loadViewerTripIds: trip_members read failed (non-fatal):", error);
+      console.warn("loadViewerTripIds: trip_members read failed (non-fatal):", errorText(error));
     } else {
       for (const row of data ?? []) {
         const id = (row as any)?.trip_id;
-        if (id) tripIds.add(String(id));
+        if (id) (retainedAccessOf(row) === "retained_record_only" ? recordOnly : tripIds).add(String(id));
       }
     }
   } else {
-    console.warn("loadViewerTripIds: trip_members read rejected (non-fatal):", memberOutcome.reason);
+    console.warn("loadViewerTripIds: trip_members read rejected (non-fatal):", errorText(memberOutcome.reason));
   }
 
   if (ownerOutcome.status === "fulfilled") {
     const { data, error } = (ownerOutcome.value ?? {}) as { data?: any[] | null; error?: unknown };
     if (error) {
-      console.warn("loadViewerTripIds: trips ownership read failed (non-fatal):", error);
+      console.warn("loadViewerTripIds: trips ownership read failed (non-fatal):", errorText(error));
     } else {
       for (const row of data ?? []) {
         const id = (row as any)?.id;
-        if (id) tripIds.add(String(id));
+        if (id && !recordOnly.has(String(id))) tripIds.add(String(id)); // the row wins, as in requireTripMember
       }
     }
   } else {
-    console.warn("loadViewerTripIds: trips ownership read rejected (non-fatal):", ownerOutcome.reason);
+    console.warn("loadViewerTripIds: trips ownership read rejected (non-fatal):", errorText(ownerOutcome.reason));
   }
 
   return tripIds;
@@ -572,3 +617,6 @@ export const FOLLOWING_FEED_ADMITTED_VISIBILITIES: ReadonlySet<string> = new Set
   "followers_only",
   "followers",
 ]);
+
+import type { CompassChoices } from "./compassChoices.js";
+import { keepRecommendations, recommendedPost } from "./recommendationChoices.js";

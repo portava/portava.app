@@ -136,6 +136,16 @@ describe('DiscoveryMapView — empty-state rendering', () => {
     expect(ui.getByTestId('discovery-map-recenter')).toHaveStyle({bottom: 208});
   });
 
+  it('counts the places that are drawn when a read failed, and says that none loaded only when none is there', async () => {
+    const place = { id: 'osm:1', name: 'Cafe', lat: 48.8566, lng: 2.3522 } as DiscoveryPlace;
+    const map = (places: DiscoveryPlace[]) => <DiscoveryMapView places={places} onSelectPlace={noop} fallbackLat={48.8566} fallbackLng={2.3522} placesError="Offline" onRetryPlaces={noop} />;
+    const ui = await render(map([place]));
+    expect(ui.getByText('1 place · Some unavailable')).toBeTruthy();
+    expect(ui.getByText('Try again')).toBeTruthy();
+    await ui.rerender(map([]));
+    expect(ui.getByText('Places did not load')).toBeTruthy();
+  });
+
   it('(a-extra) empty-state also shows when places have no finite coordinates and no fallback', async () => {
     const badPlaces: DiscoveryPlace[] = [
       // lat/lng are null — these are not mappable

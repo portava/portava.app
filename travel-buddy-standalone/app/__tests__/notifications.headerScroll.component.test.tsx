@@ -94,6 +94,7 @@ jest.mock('../../src/components/interaction/UserNameButton', () => {
 // NOTE: displayIdentity may import native modules via the locale utils.
 jest.mock('../../src/lib/displayIdentity', () => ({
   secondaryIdentityText: () => null,
+  primaryIdentityText: (who: { name?: string | null; handle?: string | null }, fallback: string) => who.name ?? who.handle ?? fallback,
 }));
 
 // ── Typed mock refs ────────────────────────────────────────────────────────────
@@ -178,11 +179,26 @@ afterEach(async () => {
 // ── Suite ──────────────────────────────────────────────────────────────────────
 
 describe('ActivityCenter — sharedHeader scroll-with-content', () => {
+  it('keeps the earlier notices and retries only the failed continuation from the footer', async () => {
+    const loadMore = jest.fn();
+    const reload = jest.fn();
+    mockUseNotifications.mockReturnValue(defaultNotifReturn({
+      notifications: [makeNotification('kept')], moreFailed: true,
+      error: 'Could not load notifications. Try again.', loadMore, reload,
+    }));
+    await render(<ActivityCenter />);
+    expect(await screen.findByText('Notification kept')).toBeTruthy();
+    const retry = await screen.findByRole('button', {name: 'Retry loading more'});
+    await fireEvent.press(retry);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('renders the header exactly once on the All tab', async () => {
     await render(<ActivityCenter />);
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
   });
@@ -198,7 +214,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('Requests'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
   });
@@ -213,7 +229,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('Requests'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
 
@@ -231,7 +247,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('Requests'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
   });
@@ -249,7 +265,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('Requests'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
 
@@ -257,7 +273,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('All'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
   });

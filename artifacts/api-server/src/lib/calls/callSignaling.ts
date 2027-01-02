@@ -12,10 +12,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { publishToUsers } from "../telegraphEvents";
 import { logger } from "../logger";
-import { nameVisibleFor, presentedName } from "../publicIdentity";
+import { nameVisibleFor, presentedName } from "../publicIdentity"; import { whoMayHearOfEvent } from "../eventViewAccess.js";
+import { retainedAccessOf } from "../tripRetainedRecordGuard";
 import { getFullCallPreferences } from "./callGatewayAdapter";
 import { makeCallStore, type StoredCallSession } from "./callStoreAdapter";
-import { applyEvent, type RoomAdminPort } from "./callReconciler";
+import { applyEvent, endAcrossBlock, type CallStore, type EndedAcrossBlock, type RoomAdminPort } from "./callReconciler";
 import type { CallSession } from "./callTypes";
 
 export type CallSignalType =
@@ -95,6 +96,8 @@ export interface IncomingPushDeps {
     eventType: "call.incoming";
     sourceType: "call";
     sourceId: string;
+    /** The caller, so a late retry can see that the callee has since blocked them. */
+    actorId: string;
     params: Record<string, string>;
   }) => Promise<void>;
 }
@@ -134,6 +137,7 @@ export async function deliverIncomingCallPush(
     eventType: "call.incoming",
     sourceType: "call",
     sourceId: session.id,
+    actorId: session.startedBy,
     params: {
       actor: callerLabel,
       callKind: session.callType === "video" ? "video call" : "call",
@@ -160,16 +164,16 @@ export function sendIncomingCallPush(
 
 // ── Crew (trip_crew group room) signaling ────────────────────────────────────
 
-/** Accepted crew member ids for a trip (owner/co_host/member/viewer, accepted). */
+/** Who is on the trip now (owner/co_host/member/viewer, accepted). A place given back as the record of an ended trip is not. */
 export async function getCrewMemberIds(sc: SupabaseClient, tripId: string): Promise<string[]> {
   try {
     const { data } = await sc
       .from("trip_members")
-      .select("user_id, role, status")
+      .select("user_id, role, status, permissions")
       .eq("trip_id", tripId);
     const acceptedRoles = new Set(["owner", "co_host", "member", "viewer"]);
     return ((data as any[]) ?? [])
-      .filter((r) => acceptedRoles.has(r.role) && (r.status == null || r.status === "accepted"))
+      .filter((r) => acceptedRoles.has(r.role) && (r.status == null || r.status === "accepted") && retainedAccessOf(r) !== "retained_record_only")
       .map((r) => r.user_id as string);
   } catch {
     return [];
@@ -296,7 +300,7 @@ export async function getEventAudienceIds(sc: SupabaseClient, eventId: string): 
       .eq("event_id", eventId)
       .in("status", ["going", "maybe"]);
     for (const r of (rsvps as any[]) ?? []) ids.add(r.user_id);
-    return [...ids];
+    return [...await whoMayHearOfEvent(sc, eventId, [...ids])]; // an answer stays after a block with the host, and opens nothing then
   } catch {
     return [];
   }
@@ -417,8 +421,8 @@ export function emitCallAnalytics(
  * failure — but it no longer fails QUIETLY.
  *
  * ── WHY THE LOG LEVEL CHANGED ───────────────────────────────────────────────
- * "non-critical" was wrong. This is the only thing that ends a call in progress
- * when one participant blocks the other; if it does not run, the blocker stays
+ * "non-critical" was wrong. This is what ends a call in progress when one
+ * participant blocks the other; if it fails, the blocker stays until the next sweep
  * on a live audio/video connection with the person they just blocked. Until
  * `findOpenDirectSessionsBetween` began observing its `.error`, the commonest
  * failure could not even reach this catch: supabase-js resolves on a database
@@ -428,7 +432,7 @@ export function emitCallAnalytics(
  * ── WHY THE ANNOUNCEMENTS MOVED INSIDE THE `applied` CHECK ──────────────────
  * `applyEvent` no-ops when the transition is illegal or when it loses the CAS
  * race, and its result was being discarded. Both parties were then told
- * `call.ended, reason: "blocked"` — and analytics got a second `ended` row —
+ * `call.ended` — and analytics got a second `ended` row —
  * for a call this code did not end. Announce only what was actually applied.
  */
 export async function forceEndDirectCallsBetween(
@@ -444,14 +448,31 @@ export async function forceEndDirectCallsBetween(
     for (const session of sessions) {
       const applied = await applyEvent(store, admin, session, { type: "END" }, nowIso);
       if (!applied) continue;
-      const ended: StoredCallSession = { ...session, status: "ended", endedAt: nowIso };
-      publishCallEvent("call.ended", [userA, userB], ended, { reason: "blocked" });
-      emitCallAnalytics("ended", ended); // use post-transition object so endedAt is populated
+      announceEndAcrossBlock({ session: { ...session, status: session.status === "ringing" ? "canceled" : "ended", endedAt: nowIso }, userIds: [userA, userB] });
     }
   } catch (err) {
     logger.error(
       { err, userA, userB },
       "block hook could not end calls between these users — a blocked call may still be live",
     );
+  }
+}
+
+/** Both are told what a hang-up tells them, and no reason: a block is not told. */
+export function announceEndAcrossBlock({ session, userIds }: EndedAcrossBlock): void {
+  publishCallEvent(session.status === "canceled" ? "call.canceled" : "call.ended", userIds, session);
+  logger.info({ callId: session.id, reason: "blocked" }, "call ended by a block");
+  emitCallAnalytics("ended", session); // the session after its end, so endedAt is populated
+}
+
+/** The sweep's half of the block hook: ends the open calls across a block that the hook did not end. Never throws. */
+export async function endCallsAcrossBlocks(store: CallStore, admin: RoomAdminPort, open: StoredCallSession[], nowIso: string): Promise<void> {
+  for (const session of open) {
+    try {
+      const ended = await endAcrossBlock(store, admin, session, nowIso);
+      if (ended) announceEndAcrossBlock(ended);
+    } catch (err) {
+      logger.warn({ err, callId: session.id }, "a call was not checked for a block, or not ended; the next sweep tries again");
+    }
   }
 }

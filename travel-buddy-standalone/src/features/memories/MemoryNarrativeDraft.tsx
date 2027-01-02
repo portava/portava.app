@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as typography } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { album } from './albumLook.ts';
 import { getMemoryNarrative } from '../../services/memoryNarrative.ts';
 import type { MemoryOwnerRequest } from '../../services/memoryOwnerRequest.ts';
 
@@ -41,31 +42,31 @@ export function MemoryNarrativeDraft({ request, disabled, onUse }: {
   };
 
   return (
-    <View style={styles.section}>
-      <Text style={styles.label}>Draft from saved details</Text>
-      <Text style={styles.help}>A template-based draft, not AI. Review it for accuracy. It uses saved details, not unsaved edits.</Text>
-      <Text style={styles.help}>Use draft replaces your caption here. You can edit it before choosing Save. Nothing is saved automatically.</Text>
+    <View style={album.panel}>
+      <Text style={album.strong}>Draft from saved details</Text>
+      <Text style={album.quiet}>A template-based draft, not AI. Review it for accuracy. It uses saved details, not unsaved edits.</Text>
+      <Text style={album.quiet}>Use draft replaces your caption here. You can edit it before choosing Save. Nothing is saved automatically.</Text>
       {!loading && summary === null && (
-        <Pressable accessibilityRole="button" disabled={disabled} onPress={() => { void preview(); }} style={styles.action}>
-          <Text style={styles.actionText}>Preview draft</Text>
+        <Pressable accessibilityRole="button" disabled={disabled} onPress={() => { void preview(); }} style={({ pressed }) => [album.button, album.own, album.paper, disabled && album.off, pressed && album.pressed]}>
+          <Text style={album.buttonText}>Preview draft</Text>
         </Pressable>
       )}
-      {loading && <ActivityIndicator color={color.signal} accessibilityLabel="Loading draft" />}
-      {failed && <Text style={styles.help} accessibilityRole="alert">Could not load a draft. Your caption has not changed.</Text>}
+      {loading && <ActivityIndicator accessible color={brand.ink} style={styles.loading} accessibilityLabel="Loading draft" />}
+      {failed && <Text style={album.quiet} accessibilityRole="alert">Could not load a draft. Your caption has not changed.</Text>}
       {summary !== null && <Text style={styles.preview}>{summary}</Text>}
       {summary !== null && summary.length > 2000 && (
-        <Text style={styles.help}>This draft is too long for a caption. Keep editing your caption instead.</Text>
+        <Text style={album.quiet}>This draft is too long for a caption. Keep editing your caption instead.</Text>
       )}
       {summary !== null && summary.length <= 2000 && (
-        <Pressable accessibilityRole="button" disabled={disabled} style={styles.action} onPress={() => {
+        <Pressable accessibilityRole="button" disabled={disabled} style={({ pressed }) => [album.button, album.own, album.ink, disabled && album.off, pressed && album.pressed]} onPress={() => {
           if (!request.signal.aborted && request.isCurrent()) { onUse(summary); cancel(); }
         }}>
-          <Text style={styles.actionText}>Use draft</Text>
+          <Text style={[album.buttonText, album.onInk]}>Use draft</Text>
         </Pressable>
       )}
       {(loading || summary !== null) && (
-        <Pressable accessibilityRole="button" onPress={cancel} style={styles.action}>
-          <Text style={styles.actionText}>Cancel preview</Text>
+        <Pressable accessibilityRole="button" onPress={cancel} style={({ pressed }) => [album.button, album.own, album.paper, pressed && album.pressed]}>
+          <Text style={album.buttonText}>Cancel preview</Text>
         </Pressable>
       )}
     </View>
@@ -73,11 +74,6 @@ export function MemoryNarrativeDraft({ request, disabled, onUse }: {
 }
 
 const styles = StyleSheet.create({
-  section: { gap: space.sm },
-  label: { ...(typography.bodyStrong as object), color: color.ink },
-  help: { ...(typography.small as object), color: color.mute },
-  preview: { ...(typography.body as object), color: color.ink, backgroundColor: color.paperRaised,
-    padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze },
-  action: { alignSelf: 'flex-start', paddingVertical: space.sm },
-  actionText: { ...(typography.body as object), color: color.signal },
+  loading: { alignSelf: 'flex-start', marginVertical: 8 },
+  preview: { fontSize: 17, lineHeight: 25, letterSpacing: -0.3, color: brand.ink, backgroundColor: brand.paper, padding: 18, borderRadius: 20 },
 });

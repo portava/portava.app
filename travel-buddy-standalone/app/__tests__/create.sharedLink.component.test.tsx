@@ -22,7 +22,7 @@ it('opens the native repost editor with an opaque source id', async () => {
   const ui = await render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 440, height: 956 },
     insets: { top: 62, bottom: 34, left: 0, right: 0 } }}><Create /></SafeAreaProvider>);
   expect(mockDestination).toHaveBeenCalledWith(expect.objectContaining({ postId: id, destination: 'profile', showTitle: false }));
-  const title = ui.getByText('Share to my profile');
+  const title = ui.getByRole('header', { name: 'Share to my profile' }); // its last word hangs, so the name is in two texts
   let node = title.parent;
   let clearsStatusBar = false;
   while (node) {
@@ -39,4 +39,19 @@ it.each([{ value: '../../private' }, { value: ['11111111-1111-4111-8111-11111111
   mockParams = { sharePostId: value };
   await render(<Create />);
   expect(mockComposer).toHaveBeenCalledWith(expect.objectContaining({ initialText: '' }));
+});
+
+it('leaves the page once, and leaves nothing any more when the page has already gone', async () => {
+  const first = await render(<Create />);
+  const { onClose } = mockComposer.mock.lastCall![0] as { onClose: () => void };
+  onClose(); onClose();
+  expect(router.back).toHaveBeenCalledTimes(1);
+  await first.unmount(); jest.mocked(router.back).mockClear();
+
+  // The login ended while the page was open: the sign-in page stands there now, and only then the form says "close".
+  const second = await render(<Create />);
+  const late = mockComposer.mock.lastCall![0] as { onClose: () => void; onSuccess: () => void };
+  await second.unmount();
+  late.onClose(); late.onSuccess();
+  expect(router.back).not.toHaveBeenCalled();
 });

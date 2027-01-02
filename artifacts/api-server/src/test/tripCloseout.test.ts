@@ -126,7 +126,7 @@ describe("runTripCloseout — performs the one step it can, reports the rest", (
       trip_members: [{ trip_id: TRIP_ID, user_id: OWNER_ID, role: "owner", status: "accepted" }],
       trip_crew_location_sessions: [], trip_subgroups: [], trip_decision_tasks: [], trip_risks: [], trip_decisions: [], memories: [], user_stamps: [], trip_meeting_checkpoints: [],
       trip_plan_items: [
-        { id: "p1", trip_id: TRIP_ID, title: "Louvre", status: "done", day_date: "2026-09-13", starts_at: "2026-09-13T09:00:00Z", ends_at: "2026-09-13T12:00:00Z", location_name: "Louvre", removed_at: null, location_is_private: false, privacy_scope: "crew" },
+        { id: "p1", trip_id: TRIP_ID, title: "Louvre", source_type: "opportunity", status: "done", day_date: "2026-09-13", starts_at: "2026-09-13T09:00:00Z", ends_at: "2026-09-13T12:00:00Z", location_name: "Louvre", removed_at: null, location_is_private: false, privacy_scope: "crew" },
         { id: "p2", trip_id: TRIP_ID, title: "Picnic", status: "done", day_date: "2026-09-13", location_name: null, removed_at: null, location_is_private: false, privacy_scope: "crew" },
         { id: "p3", trip_id: TRIP_ID, title: "Maybe", status: "tentative", day_date: "2026-09-13", location_name: null, removed_at: null, location_is_private: false, privacy_scope: "crew" },
       ],
@@ -137,7 +137,7 @@ describe("runTripCloseout — performs the one step it can, reports the rest", (
     assert.equal(off.steps[5]!.status, "deferred", JSON.stringify(off.steps[5])); assert.match(off.steps[5]!.detail, /p1.*RECORD_OUTCOME is a kernel command and trip_kernel_enabled is false/);
     const dry = await runTripCloseout(fake(tables) as any, TRIP_ID, { now: NOW, dryRun: true, viewerUserId: OWNER_ID });
     assert.equal(dry.steps[5]!.status, "actionable"); assert.deepEqual((dry.steps[5] as any).ids, ["p1"], "p2 has its outcome row; p3 is uncertain and belongs to the questions");
-    assert.match(dry.steps[5]!.detail, /2 Memory candidate\(s\) and the Passport row \(1 country\/ies, 1 city\/ies, 0 stamp\(s\)\)/);
+    assert.match(dry.steps[5]!.detail, /2 Memory candidate\(s\) and the Passport row \(0 country\/ies, 0 city\/ies, 0 stamp\(s\)\)/, 'without a stamp the Passport adds no place'); const stamped = { ...tables, user_stamps: [{ id: 's1', user_id: OWNER_ID, stamp_definition_id: 'd1', source_type: 'trips', source_id: TRIP_ID, earned_at: '2026-09-15T09:00:00Z', city: 'Paris', country: 'France', is_revoked: false }], stamp_definitions: [{ id: 'd1', slug: 'first_trip_completed', name: 'First Trip' }], plan_checkins: [{ user_id: OWNER_ID, trip_id: TRIP_ID, status: 'arrived', checked_in_at: '2026-09-13T08:00:00Z' }], passport_stamps: [] }; assert.match((await runTripCloseout(fake(stamped) as any, TRIP_ID, { now: NOW, dryRun: true, viewerUserId: OWNER_ID })).steps[5]!.detail, /the Passport row \(1 country\/ies, 1 city\/ies, 1 stamp\(s\)\)/);
     assert.deepEqual(dry.questions.map((q) => q.planId), ["p3"]);
     const calls: Row[] = [];
     const k: any = fake({ ...tables, feature_flags: [...tables.feature_flags, { flag: "trip_kernel_enabled", enabled: true }] });
@@ -145,7 +145,7 @@ describe("runTripCloseout — performs the one step it can, reports the rest", (
     const on = await runTripCloseout(k, TRIP_ID, { now: NOW, actorUserId: OWNER_ID });
     assert.equal(on.steps[5]!.status, "performed", JSON.stringify(on.steps[5])); assert.deepEqual((on.steps[5] as any).ids, ["p1"]);
     assert.equal(calls.length, 1); assert.equal(calls[0].type, "RECORD_OUTCOME"); assert.equal(calls[0].idempotency_key, "closeout:outcome:p1");
-    assert.deepEqual(calls[0].payload, { outcome_type: "completed", plan_id: "p1", occurred_at: "2026-09-13T12:00:00Z", evidence_json: { source: "closeout", plan_status: "done", title: "Louvre" } });
+    assert.deepEqual(calls[0].payload, { outcome_type: "completed", plan_id: "p1", occurred_at: "2026-09-13T12:00:00.000Z", evidence_json: { source: "closeout", plan_status: "done", title: "Louvre" } });
     const nobody = await runTripCloseout(fake(tables) as any, TRIP_ID, { now: NOW });
     assert.equal(nobody.steps[5]!.status, "deferred"); assert.match(nobody.steps[5]!.detail, /not computed for a viewer/);
   });

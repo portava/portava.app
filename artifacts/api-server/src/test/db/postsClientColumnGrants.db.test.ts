@@ -47,6 +47,7 @@
  * G1-5 re-applies 3801 after 3362 to reach today's catalog. 3801's own suite is
  * postsReleaseTimingColumns.db.test.ts.
  */
+import { historicalMediaRights, MEDIA_4047 } from "./historicalPostMediaGrants.js";
 import { describe, it, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -302,19 +303,26 @@ describe("census-media §44 — 3362: the columns of posts a client role may rea
     // post_media_public_select subqueries posts (id, status, visibility, trip_id) AS anon.
     assert.deepEqual(asOk({ role: "anon" }, `SELECT id FROM public.post_media WHERE post_id = '${PUB}';`), [MEDIA]);
     assert.deepEqual(asOk({ role: "authenticated", uid: S }, `SELECT id FROM public.post_media WHERE post_id = '${PUB}';`), [MEDIA]);
-    // post_media_owner_insert's WITH CHECK subqueries posts (id, author_id) AS authenticated:
-    // the author may attach media to their own post; a stranger is refused by the POLICY, not by a privilege.
-    // (id is not among authenticated's INSERT columns since 2158, so the row is found by its path.)
-    const ownPath = `${A}/g1-own-${randomUUID()}.jpg`;
-    asOk({ role: "authenticated", uid: A },
-      `INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
-       VALUES ('${PUB}', '${A}', 'image', 'image/jpeg', '${ownPath}');`);
-    assert.equal(scalar(`SELECT count(*) FROM public.post_media WHERE storage_path = '${ownPath}'`), "1");
-    const r = runAs({ role: "authenticated", uid: S },
-      `INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
-       VALUES ('${PUB}', '${S}', 'image', 'image/jpeg', '${S}/g1-stranger.jpg');`);
-    assert.notEqual(r.status, 0, "a stranger must not attach media to another author's post");
-    assert.match(r.stderr, /row-level security/, `the refusal must be the policy's:\n${r.stderr}`);
+    if (MEDIA_4047) {
+      // The authenticated author can update a description through the existing row policy.
+      asOk({ role: "authenticated", uid: A }, `UPDATE public.post_media SET alt_text='author description' WHERE id='${MEDIA}'`);
+      asOk({ role: "authenticated", uid: S }, `UPDATE public.post_media SET alt_text='stranger description' WHERE id='${MEDIA}'`);
+      assert.equal(scalar(`SELECT alt_text FROM public.post_media WHERE id='${MEDIA}'`), "author description");
+    } else {
+      // post_media_owner_insert's WITH CHECK subqueries posts (id, author_id) AS authenticated:
+      // the author may attach media to their own post; a stranger is refused by the POLICY, not by a privilege.
+      // (id is not among authenticated's INSERT columns since 2158, so the row is found by its path.)
+      const ownPath = `${A}/g1-own-${randomUUID()}.jpg`;
+      asOk({ role: "authenticated", uid: A },
+        `INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
+         VALUES ('${PUB}', '${A}', 'image', 'image/jpeg', '${ownPath}');`);
+      assert.equal(scalar(`SELECT count(*) FROM public.post_media WHERE storage_path = '${ownPath}'`), "1");
+      const r = runAs({ role: "authenticated", uid: S },
+        `INSERT INTO public.post_media (post_id, user_id, media_type, mime_type, storage_path)
+         VALUES ('${PUB}', '${S}', 'image', 'image/jpeg', '${S}/g1-stranger.jpg');`);
+      assert.notEqual(r.status, 0, "a stranger must not attach media to another author's post");
+      assert.match(r.stderr, /row-level security/, `the refusal must be the policy's:\n${r.stderr}`);
+    }
   });
 
   it("G1-3 — the row policies are unchanged: who sees which post, and the policy catalog", () => {
@@ -398,3 +406,6 @@ describe("census-media §44 — 3362: the columns of posts a client role may rea
     assert.ok(led.includes("ledger-after=0"), "the rollback deletes 3362's ledger row");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+historicalMediaRights("posts");

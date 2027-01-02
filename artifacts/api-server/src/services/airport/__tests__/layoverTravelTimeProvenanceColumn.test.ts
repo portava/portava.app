@@ -217,7 +217,7 @@ describe("getRecommendations — the persisted read path carries the column, not
       row({ id: "r-legacy", travel_time_min: 25 }),
       row({ id: "r-absent", travel_time_min: 0, sort_order: 2 }),
     );
-    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1"));
+    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1", "user-1"));
     const by = (id: string) => recs.find((r) => r.id === id)!;
     assert.equal(by("r-air").travelTimeSource, "inside_airport");
     assert.equal(by("r-absent").travelTimeSource, "unmeasured");
@@ -234,7 +234,7 @@ describe("getRecommendations — the persisted read path carries the column, not
       row({ id: "r-said", travel_time_min: 55, travel_time_source: "traveller_stated", sort_order: 1 }),
       row({ id: "r-bound", travel_time_min: 12, travel_time_source: "straight_line_bound", sort_order: 2 }),
     );
-    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1"));
+    const recs = cards(await getRecommendations(makeLayoverDb(t), "session-1", "user-1"));
     const by = (id: string) => recs.find((r) => r.id === id)!;
     assert.equal(by("r-routed").travelTimeSource, "measured");
     assert.equal(by("r-said").travelTimeSource, "traveller_stated");
@@ -339,7 +339,7 @@ describe("the persist path carries a routed provenance through — proven with a
         assert.ok(!("travel_time_source" in r), `"${r.title}" wrote a column it did not need`);
       }
       // And the round trip agrees with itself: read back, it is still measured.
-      const back = cards(await getRecommendations(makeLayoverDb(t), "session-1"));
+      const back = cards(await getRecommendations(makeLayoverDb(t), "session-1", "user-1"));
       const measured = back.filter((r) => r.travelTimeSource === "measured");
       assert.equal(measured.length, written.length);
       assert.ok(recs.some((r) => r.travelTimeSource === "measured"),

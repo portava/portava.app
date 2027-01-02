@@ -102,8 +102,10 @@ describe('TripNLDraft — NL box in New Trip screen', () => {
   });
 
   it('pre-fill button is disabled when the NL text box is empty', async () => {
-    const { getByTestId } = await render(<NewTrip />);
-    const btn = getByTestId('nl-submit');
+    const { getByTestId, getByRole } = await render(<NewTrip />);
+    expect(getByRole('button', { name: 'Add cover photo' }).props.accessibilityState).toMatchObject({ busy: false });
+    const btn = getByRole('button', { name: 'Generate trip draft from description' });
+    expect(btn.props.testID).toBe('nl-submit');
     const disabled = btn.props.accessibilityState?.disabled ?? btn.props.disabled;
     expect(disabled).toBeTruthy();
   });

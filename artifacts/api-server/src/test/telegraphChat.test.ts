@@ -169,9 +169,13 @@ function makeFakeClient(overrides: {
         if (isUpdate) {
           if (tableName === "telegraph_chat_suggestions") {
             captured.updatedSuggestions.push(updateData);
+            for (const row of filtered) Object.assign(row, updateData);
+            if (isMaybe) return resolve({ data: filtered[0] ?? null, error: null });
           }
           if (tableName === "profiles") {
             captured.updatedProfiles.push(updateData);
+            for (const profile of filtered) Object.assign(profile, updateData);
+            if (isMaybe) return resolve({ data: filtered[0] ?? null, error: null });
           }
           return resolve({ data: null, error: null });
         }
@@ -285,18 +289,18 @@ function tripMember(userId: string, tripId: string) {
 function tripThread(id: string, tripId: string) {
   return {
     id,
-    thread_type: "trip",
+    thread_type: "trip", is_e2ee: false,
     trip_id: tripId,
     circle_owner_id: null,
   };
 }
 
 function directThread(id: string) {
-  return { id, thread_type: "direct", trip_id: null, circle_owner_id: null };
+  return { id, thread_type: "direct", is_e2ee: false, trip_id: null, circle_owner_id: null };
 }
 
 function circleThread(id: string, ownerId: string) {
-  return { id, thread_type: "circle", trip_id: null, circle_owner_id: ownerId };
+  return { id, thread_type: "circle", is_e2ee: false, trip_id: null, circle_owner_id: ownerId };
 }
 
 function suggestion(
@@ -675,6 +679,9 @@ describe("C. API endpoint permission + shape", () => {
   it("POST create-meetup — returns prefill data", async () => {
     const client = makeFakeClient({
       users: { [TOKEN_A]: USER_A },
+      threads: [tripThread(THREAD_ID, TRIP_ID)],
+      trips: [{id:TRIP_ID, owner_id: USER_A.id, destination_city:"Cebu"}],
+      tripMembers: [tripMember(USER_A.id, TRIP_ID)],
       threadMembers: [activeMember(USER_A.id, THREAD_ID)],
       suggestions: [
         {
@@ -703,6 +710,7 @@ describe("C. API endpoint permission + shape", () => {
   it("POST start-poll — 200, creates poll message", async () => {
     const client = makeFakeClient({
       users: { [TOKEN_A]: USER_A },
+      threads: [directThread(THREAD_ID)],
       threadMembers: [activeMember(USER_A.id, THREAD_ID)],
       suggestions: [suggestion(SUGG_ID, USER_A.id, THREAD_ID)],
     });
@@ -833,7 +841,7 @@ describe("E. Telegraph chat settings", () => {
   it("PATCH — 200 updates one setting", async () => {
     const client = makeFakeClient({
       users: { [TOKEN_A]: USER_A },
-      profiles: [{ id: USER_A.id, show_telegraph_dm: true }],
+      profiles: [{ id: USER_A.id, show_telegraph_dm: true, show_telegraph_trip: true, show_telegraph_circle: true }],
     });
     _setTestClient(client, true);
     const r = await req(server, "PATCH", "/api/me/telegraph-chat-settings", TOKEN_A, {

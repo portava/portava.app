@@ -21,13 +21,14 @@
  *       stamp_revoked = false`. routes/posts.ts awards city_explorer /
  *       world_citizen (and the criteria engine globe_trotter_5/10) only inside
  *       `if (verdict.stampEligible && locationCity)`, and that verdict is what
- *       `stamp_eligible` stores.
+ *       `stamp_eligible` stores. While that post waits, or if its author hid the place, it is no evidence.
  *
  * Any other source (admin, system, criteria, a backfill) names no evidence a
  * reader can re-check. Nothing here reads a calendar, a destination, a
  * membership, an RSVP or a save: those are intent.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { postsNotReleased } from "../../lib/postcardRelease.js";
 import { readTripPresenceEvidenceForPairs, EVIDENCE_CHUNK, EVIDENCE_PAGE_CEILING } from "./tripCompletionPresence.js";
 
 /** The two sources whose row id names re-checkable occurrence evidence. */
@@ -53,7 +54,8 @@ export function postcardIsStampEvidence(row: Row | null | undefined): boolean {
  * post has at most one postcard (unique post_id), so the read is by post id in
  * chunks of EVIDENCE_CHUNK and the person is matched here. An unreadable chunk
  * (an error, a throw, a page at the ceiling) is reported, never read as "no
- * postcard".
+ * postcard". The post is asked as well: one that was not released (lib/postcardRelease) or
+ * that hides its town (postsThatHideTheirTown, at the foot) is no evidence.
  */
 export async function readPostcardEvidenceForPairs(
   sc: SupabaseClient,
@@ -64,6 +66,7 @@ export async function readPostcardEvidenceForPairs(
   for (const p of pairs) if (p.userId && p.postId) wanted.add(`${p.userId}|${p.postId}`);
   if (wanted.size === 0) return { present, unreadable: [] };
   const posts = [...new Set([...wanted].map((k) => k.split("|")[1]))];
+  const evidenced: string[] = [];
   let unreadable = false;
   for (let i = 0; i < posts.length; i += EVIDENCE_CHUNK) {
     const chunk = posts.slice(i, i + EVIDENCE_CHUNK);
@@ -73,10 +76,13 @@ export async function readPostcardEvidenceForPairs(
     if (res.error || !Array.isArray(res.data) || res.data.length >= EVIDENCE_PAGE_CEILING) { unreadable = true; continue; }
     for (const r of res.data as Row[]) {
       const key = `${String(r.user_id)}|${String(r.post_id)}`;
-      if (wanted.has(key) && postcardIsStampEvidence(r)) present.add(key);
+      if (wanted.has(key) && postcardIsStampEvidence(r)) { present.add(key); evidenced.push(String(r.post_id)); }
     }
   }
-  return { present, unreadable: unreadable ? ["passport_postcards"] : [] };
+  // The copy is there from the start. A stamp must not name the town of a post that still waits for its author to leave it, or that hides it.
+  const [waiting, hidden] = await Promise.all([postsNotReleased(sc, evidenced), postsThatHideTheirTown(sc, evidenced)]);
+  for (const key of present) { const postId = key.split("|")[1]!; if (waiting.ids.has(postId) || hidden.ids.has(postId)) present.delete(key); }
+  return { present, unreadable: [...(unreadable ? ["passport_postcards"] : []), ...(waiting.unread || hidden.unread ? ["posts"] : [])] };
 }
 
 export interface OccurrenceEvidence {
@@ -89,7 +95,7 @@ export interface OccurrenceEvidence {
 }
 
 /**
- * Evidence for many pairs across both sources: at most three reads, and none
+ * Evidence for many pairs across both sources: at most five reads, and none
  * when no pair is asked for. A pair is `present`, `unverifiable` (its source
  * could not be read and nothing readable shows it), or neither (absent).
  */
@@ -125,3 +131,24 @@ export function evidencePairOf(row: { user_id?: unknown; source_type?: unknown; 
   if (source === "trips" || source === "posts") return { userId, source, sourceId };
   return null;
 }
+
+/**
+ * Those of these posts whose author hid the place (mode `hidden`). No stamp may
+ * rest on one: it would tell the town (owner decision 2026-12-26). New stamps are
+ * not given for such a post (lib/postReleaseEffects); this keeps the place of an
+ * older one back. What cannot be read is reported, and counts as hidden. Only the
+ * post's own mode counts: the author's settings, or a pause of their sharing, are
+ * about what OTHERS are told (stampPresenceView), and take no evidence away.
+ */
+export async function postsThatHideTheirTown(sc: SupabaseClient, postIds: readonly string[]): Promise<{ ids: ReadonlySet<string>; unread: boolean }> {
+  const ids = new Set<string>();
+  let unread = false;
+  for (let i = 0; i < postIds.length; i += EVIDENCE_CHUNK) {
+    const chunk = postIds.slice(i, i + EVIDENCE_CHUNK);
+    const res = await Promise.resolve(sc.from("posts").select("id, location_privacy_mode").in("id", chunk))
+      .catch((err: unknown) => ({ data: null, error: { message: String(err) } })); if (res.error || !Array.isArray(res.data)) { unread = true; for (const id of chunk) ids.add(id); continue; }
+    for (const post of res.data as Row[]) if (postTownWithheld(post)) ids.add(String(post.id));
+  }
+  return { ids, unread };
+}
+import { postTownWithheld } from "../../lib/postSchemas.js";

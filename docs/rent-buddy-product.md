@@ -72,9 +72,9 @@ Key transitions:
 ### Submission
 - Route: `POST /api/rent-a-buddy/bookings/:bookingId/review`
 - Who can review: both traveler and buddy, once per booking
-- Gate: booking must be in `completed` status
+- Gate: the meeting was confirmed and the service took place (`rab_review_right`), and the booking is completed, waits for the traveler's confirmation or is disputed
 - Duplicate guard: returns `409 already_reviewed` if reviewer already submitted
-- Fields: `rating` (required), `body`, `safetyScore`, `communicationScore`, `punctualityScore`, `photos[]`
+- Fields: `rating` (required), `body`, `safetyScore`, `communicationScore`, `punctualityScore`, `categoryRatings` (whole numbers from 1 to 5), `privateNote`. `body` holds 2,000 characters. Photos are refused with `400`
 
 ### Visibility
 Reviews start with `is_public: false` and `moderation_status: 'pending_moderation'`. A review only becomes publicly visible (`is_public: true`) after admin approval (see Moderation below). There is no automatic double-blind unblinding — `blind_until` is stored on the row but visibility is governed entirely by the moderation status, not by whether both sides have reviewed.
@@ -104,7 +104,7 @@ The rebook route copies `city`, `category`, and `notes` from the original bookin
 ## Safety Layer
 
 ### Policy keyword scanning
-All booking notes and traveler messages are scanned against `POLICY_RULES` which cover:
+All booking notes and traveler messages are scanned against `POLICY_RULES`, in English, Vietnamese and Arabic ([the words, and what a native speaker still has to check](rent-buddy-policy-words.md)). They cover:
 - Adult service solicitation (critical) — immediate booking block
 - Romantic/escort language (high) — policy flag + possible access limits
 - Off-app payment solicitation (high) — logged to `rent_buddy_policy_flags`
@@ -112,6 +112,14 @@ All booking notes and traveler messages are scanned against `POLICY_RULES` which
 
 ### Off-app solicitation detection
 Patterns like `off-app`, `pay outside`, `venmo me`, `PayPal me` are matched by the `off_app_payment` rule. Matches create a `rent_buddy_policy_flags` row for admin review. Severe matches (high/critical) block the booking immediately.
+
+In the chat of a booking the same kind of words ("pay me directly", "my whatsapp", …) are watched in English, Vietnamese and Arabic when the **Buddy** writes them. The message is sent as it is, and a warning that only administrators can read is recorded. With the third such message (`OFF_APP_ALERT_THRESHOLD`, default 3; all bookings of the Buddy count together) the administrators are alerted and one of them decides (owner, 2026-12-19). The server suspends nobody:
+- one open case for the Buddy in the safety queue (`rent_buddy_policy_flags`, category `off_app_solicitation`), and one notice for each active administrator. It is a normal notice: quiet hours and a switched-off push hold;
+- the case shows the Buddy, the bookings, the number and the last 20 messages. Later messages are counted in it and alert nobody again;
+- an administrator dismisses, confirms or escalates the case, and can suspend the Buddy. After a case was closed, the Buddy's next such message opens a new one and alerts again;
+- the Buddy and the traveller are told nothing. An administrator who is that Buddy, or who is on a booking with such a message, is not told and does not see the case.
+
+Until that day the server suspended the Buddy with the third message. Those Buddies were left as they are. To find them: Buddy Profiles, filter "suspended", "Admin: under_review" (a suspension by an administrator says "Admin: disabled"), or the booking events `buddy_auto_suspended`. "Reactivate" is in the profile's detail sheet.
 
 ### Nightlife safety
 Nightlife bookings require:

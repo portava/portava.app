@@ -46,6 +46,8 @@
  * Unreadable membership, or an unreadable restriction state, refuses with the
  * retryable 503 and no "restricted" wording (lib/discoveryTrustGate.ts).
  */
+import { readBlockExclusions, isExcluded } from "./exclusionSet.js";
+import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import type { Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -53,7 +55,7 @@ import { getRestrictionState } from "../services/trust/TrustRestrictionService.j
 import {
   decideTrustAction, RESTRICTION_SENTENCES, RESTRICTION_UNVERIFIABLE_MESSAGE, type GatedRestriction,
 } from "./discoveryTrustGate.js";
-import { sendError } from "./http.js";
+import { sendError } from "./http.js"; import { errorText } from "./logger.js";
 
 export type TripRestrictedAction = "change_shared_plan" | "create_proposal";
 
@@ -107,8 +109,8 @@ export async function readTripShape(sc: SupabaseClient | null | undefined, tripI
       sc.from("trip_members").select("user_id, status, role, permissions").eq("trip_id", tripId),
       sc.from("trips").select("id, owner_id").eq("id", tripId).maybeSingle(),
     ]);
-    if (members?.error) return { kind: "unreadable", reason: `trip_members: ${members.error.message ?? "read failed"}` };
-    if (trip?.error) return { kind: "unreadable", reason: `trips: ${trip.error.message ?? "read failed"}` };
+    if (members?.error) return { kind: "unreadable", reason: `trip_members: ${errorText(members.error)}` };
+    if (trip?.error) return { kind: "unreadable", reason: `trips: ${errorText(trip.error)}` };
     if (!trip?.data) return { kind: "unreadable", reason: "trip not found" };
     const accepted = new Set<string>();
     const withRow = new Set<string>();
@@ -126,7 +128,7 @@ export async function readTripShape(sc: SupabaseClient | null | undefined, tripI
     accepted.delete(actorId);
     return accepted.size === 0 ? { kind: "solo", actorAccess } : { kind: "group", otherAcceptedMembers: accepted.size, actorAccess };
   } catch (e) {
-    return { kind: "unreadable", reason: e instanceof Error ? e.message : "read threw" };
+    return { kind: "unreadable", reason: e instanceof Error ? errorText(e) : "read threw" };
   }
 }
 
@@ -235,4 +237,43 @@ export async function refuseIfInviterCannotHost(
   if (verdict.kind === "unverifiable") { sendError(res, "degraded_unavailable", INVITE_UNCHECKABLE_MESSAGE); return true; }
   res.status(403).json({ error: "invite_unavailable", message: INVITE_UNAVAILABLE_MESSAGE });
   return true;
+}
+
+/** Both individual invitation endpoints redeem the same membership. Resolve
+ * the organizer, service window and audience from one current trip read.
+ * Never disclose another person's block or restriction to the redeemer. */
+export async function readTripAcceptanceHost(
+  res: Response, client: SupabaseClient, tripId: string, viewerId: string,
+): Promise<string | null> {
+  const {data: trip, error} = await client.from("trips")
+    .select("owner_id, visibility, status, end_date, timezone").eq("id", tripId).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", INVITE_UNCHECKABLE_MESSAGE); return null; }
+  if (!trip || tripHasEnded(trip)) {
+    res.status(410).json({error:"gone",message:"This trip is no longer active"});
+    return null;
+  }
+  if (await refuseIfInviterCannotHost(res, client, trip.owner_id)) return null;
+  const excluded = await readBlockExclusions(client, viewerId, {among:[trip.owner_id]});
+  if (!excluded.ok) { sendError(res, "degraded_unavailable", INVITE_UNCHECKABLE_MESSAGE); return null; }
+  if (viewerId === trip.owner_id || isExcluded(excluded,trip.owner_id)) {
+    res.status(403).json({error:"invite_unavailable",message:INVITE_UNAVAILABLE_MESSAGE});
+    return null;
+  }
+  // Trust §31. Only a public trip is outside the private-plan restriction.
+  const isPrivatePlan = ["private", "invite"].includes(String(trip.visibility ?? "private"));
+  if (isPrivatePlan) {
+    const inviteTrust = await getRestrictionState(client, viewerId);
+    if (inviteTrust.degradedReason === "fail_closed") {
+      sendError(res, "degraded_unavailable", "We could not verify your permissions right now. Please try again shortly.");
+      return null;
+    }
+    if (!inviteTrust.canJoinPrivatePlans) {
+      res.status(403).json({
+        error: "trust_restriction",
+        message: "Your account is currently restricted from joining private trips.",
+      });
+      return null;
+    }
+  }
+  return trip.owner_id;
 }

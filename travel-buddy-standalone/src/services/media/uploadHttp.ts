@@ -12,7 +12,7 @@
 import type { ResumableTransport } from './resumableUpload.ts';
 import { extractVideoPoster } from './mediaProcessing.ts';
 import { captureObservedOwnerSnapshot } from '../observedOwnerSnapshot.ts';
-import { messagingOwnerToken } from '../messagingOwnerRequest.ts';
+import { messagingOwnerToken } from '../messagingOwnerRequest.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
 import type { UploadLifetime } from './uploadLifetime.ts';
 
 function uploadApiUrl(path: string): string {
@@ -55,7 +55,7 @@ async function boundedFetch(url: string, options: RequestInit, lifetime?: Upload
   lifetime?.signal.addEventListener('abort', abort);
   try {
     const response = await deadline(() => fetch(url, { ...options, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal }), controller.signal, milliseconds);
-    if (response.redirected || response.url && response.url !== url) throw new Error('Upload API redirected');
+    if (answeredElsewhere(response, url)) throw new Error('Upload API redirected');
     const body: unknown = await deadline(() => response.json(), controller.signal, milliseconds).catch((error: unknown) => {
       if (controller.signal.aborted || error instanceof Error && /interrupted|timed out/.test(error.message)) throw error;
       return null;
@@ -163,7 +163,22 @@ export async function uploadPoster(postId: string, mediaId: string, posterUri: s
  * failure; a video without a poster still posts, as every video did before.
  */
 export async function uploadVideoPoster(postId: string, mediaId: string, videoUri: string): Promise<string | null> {
+  const owner = captureObservedOwnerSnapshot();
+  if (!owner?.isCurrent()) return null;
   const frame = await extractVideoPoster(videoUri);
-  if (!frame) return null;
+  if (!frame || !owner.isCurrent()) return null;
   return uploadPoster(postId, mediaId, frame);
+}
+
+/** Both a fresh completion and the server's shorter already-ready receipt
+ * acknowledge the same owned slot. A pending, empty or contradictory reply
+ * cannot establish publication. */
+export function acknowledgedPostcard(status: number, body: unknown): boolean {
+  if (status !== 200 || !body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const b = body as Record<string, unknown>;
+  return b.ok === true && !b.error && !b.pending &&
+    (b.stampOverlayApplied === undefined || typeof b.stampOverlayApplied === 'boolean') &&
+    (b.stampOverlayError === undefined || typeof b.stampOverlayError === 'string') &&
+    ((b.mediaCount === undefined && b.hasVideo === undefined) ||
+      (Number.isSafeInteger(b.mediaCount) && Number(b.mediaCount) >= 0 && typeof b.hasVideo === 'boolean'));
 }

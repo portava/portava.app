@@ -738,3 +738,70 @@ describe('saved post previews follow current account privacy', () => {
     assert.equal((await previews(t, 'saver-token'))[0].title, 'A bar with no sign');
   });
 });
+
+// ── the batched Highlight verdict is the single verdict: the account of the owner ──
+
+describe("the batched Highlight verdict is the single verdict, whatever the account of the owner", () => {
+  it("the owner's account: banned, suspended, suspension over, deactivated, pending_deletion, unreadable, and beside every other refusal", async () => {
+    const owner = (n: number) => `99999999-9999-9999-9999-${String(n).padStart(12, "0")}`;
+    const id = (n: number) => `b0000000-0000-0000-0000-${String(5000 + n).padStart(12, "0")}`;
+    const accounts: Row[] = [
+      { id: owner(1), account_status: "active", user_account_states: [] },
+      { id: owner(2), account_status: "active", user_account_states: [{ state: "banned", expires_at: null }] },
+      { id: owner(3), account_status: "active", user_account_states: [{ state: "suspended", expires_at: FUTURE }] },
+      { id: owner(4), account_status: "active", user_account_states: [{ state: "suspended", expires_at: PAST }] },
+      { id: owner(5), account_status: "deactivated", user_account_states: [] },
+      { id: owner(6), account_status: "pending_deletion", user_account_states: [] },
+      { id: owner(7), account_status: "active", user_account_states: {} }, // not a row list
+      { id: SAVER, account_status: "deactivated", user_account_states: [] },
+    ];
+    const rows: Row[] = [
+      ...[1, 2, 3, 4, 5, 6, 7].map((n) => highlightRow({ id: id(n), owner_id: owner(n) })),
+      highlightRow({ id: id(8), owner_id: SAVER }),
+      highlightRow({ id: id(9), owner_id: owner(2), visibility: "private" }),
+      highlightRow({ id: id(10), owner_id: owner(2) }),
+      highlightRow({ id: id(11), owner_id: owner(8) }),
+    ];
+    const t = baseTables(SAVER, "highlight", H_ID);
+    t.highlights = { rows };
+    t.profiles = { rows: accounts };
+    t.blocks = { rows: [{ blocker_id: owner(8), blocked_id: SAVER }] };
+    accounts.push({ id: owner(8), account_status: "active", user_account_states: [{ state: "banned", expires_at: null }] });
+    t.highlight_projection_policies = { rows: [{ id: "p1", highlight_id: id(10), owner_id: owner(2), consent_share: false }] };
+
+    const summary = (v: Awaited<ReturnType<typeof decideHighlightViewAccess>> | undefined) =>
+      v === undefined ? "absent" : v.ok ? "ok" : `${v.code}:${v.reason}`;
+    const verdicts = async () => {
+      const sc = makeClient(t) as unknown as Parameters<typeof decideHighlightViewAccess>[0];
+      const quiet = { error() {} };
+      const many = await decideHighlightViewAccessMany(sc, SAVER, rows.map((r) => r.id as string), quiet);
+      const batch: string[] = [], single: string[] = [];
+      for (const r of rows) {
+        batch.push(summary(many.get(r.id as string)));
+        single.push(summary(await decideHighlightViewAccess(sc, SAVER, r.id as string, quiet)));
+      }
+      assert.deepEqual(batch, single);
+      return single;
+    };
+    assert.deepEqual(await verdicts(), [
+      "ok",
+      "not_found:owner_inactive",   // banned
+      "not_found:owner_inactive",   // suspended
+      "ok",                         // the suspension is over
+      "not_found:owner_inactive",   // deactivated
+      "not_found:owner_inactive",   // pending_deletion
+      "not_found:owner_unreadable",
+      "ok",                         // the saver's own, whatever their account
+      "not_found:invisible",        // banned, and private
+      "not_found:owner_inactive",   // banned, and not shared: never "withheld", which the share card asks again
+      "not_found:blocked",          // banned, and blocked
+    ]);
+
+    // The read itself fails: every row it decides is refused, and no other.
+    t.profiles = { rows: accounts, failSelect: true };
+    assert.deepEqual(await verdicts(), [
+      ...Array.from({ length: 7 }, () => "not_found:owner_unreadable"),
+      "ok", "not_found:invisible", "not_found:owner_unreadable", "not_found:blocked",
+    ]);
+  });
+});

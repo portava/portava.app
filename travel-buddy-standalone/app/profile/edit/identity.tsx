@@ -7,7 +7,7 @@
  * → taken, DOB errors → inline dobError).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ActivityIndicator, Pressable, Alert, Linking, StyleSheet } from 'react-native';
+import { View, Text, ActivityIndicator, Alert, Linking, Platform, StyleSheet } from 'react-native';
 import { Check, X } from 'lucide-react-native';
 import {
   getMyProfile, updateMyProfile, checkUsername,
@@ -19,6 +19,7 @@ import { ManualCityPicker } from '../../../src/components/ManualCityPicker';
 import { DatePickerField } from '../../../src/components/DatePickerField';
 import type { OwnProfile } from '../../../src/types/models';
 import { markProfileStale } from '../../../src/hooks/usePassport';
+import { brand } from '../../../src/theme/brand.ts';
 import { PP } from '../../../src/theme/passportTokens';
 import { space } from '../../../src/theme/tokens';
 import {
@@ -29,8 +30,10 @@ import {
 } from '../../../src/platform/input-assistance/social/usernameValidation';
 import {
   SettingsScreen, SettingsSection, SaveButton, useUnsavedGuard, useSavedThenBack,
-  FieldLabel, FieldHint, TextField, ChipGrid, type SaveState,
+  FieldLabel, FieldHint, TextField, ChipGrid, SettingsButton, fieldBox, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
+import { PlaceActions, PlaceBox } from '../../../src/components/settings/PlaceField.tsx';
 
 const BIO_MAX = 300;
 
@@ -71,6 +74,7 @@ export default function IdentityScreen() {
     spokenLanguages: [],
   });
   const [originalForm, setOriginalForm] = useState<FormState | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -86,6 +90,7 @@ export default function IdentityScreen() {
   // §23: free handles offered when the typed one is not available.
   const [usernameAlternatives, setUsernameAlternatives] = useState<string[]>([]);
   const usernameTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const asked = useRef('');
   const saveLockRef = useRef(false);
   const savedThenBack = useSavedThenBack(setSaveState);
 
@@ -104,6 +109,7 @@ export default function IdentityScreen() {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     getMyProfile().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) {
@@ -127,13 +133,14 @@ export default function IdentityScreen() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const handleUsernameChange = useCallback((text: string) => {
     // Shared canonical rules (§23) — the SAME sanitize + min-length +
     // availability interpretation the onboarding username field now reuses, so
     // the two entry points can never diverge.
     const cleaned = sanitizeUsername(text);
+    asked.current = cleaned;
     setForm((f) => ({ ...f, username: cleaned }));
     setUsernameStatus('idle');
     setUsernameMessage(null);
@@ -152,6 +159,7 @@ export default function IdentityScreen() {
     setUsernameStatus('checking');
     usernameTimer.current = setTimeout(async () => {
       const res = await checkUsername(cleaned);
+      if (asked.current !== cleaned) return; // Another name has been typed since: this answer is not about it.
       const interpreted = interpretAvailability(res);
       setUsernameStatus(interpreted.status);
       setUsernameMessage(interpreted.message);
@@ -169,7 +177,7 @@ export default function IdentityScreen() {
           'Location permission is off',
           'Enable it in settings or choose a city/place from search.',
           [
-            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
             { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
             { text: 'Cancel', style: 'cancel' },
           ],
@@ -202,7 +210,7 @@ export default function IdentityScreen() {
           'Location permission is off',
           'Enable it in settings or choose a city/place from search.',
           [
-            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
             { text: 'Choose from list', onPress: () => setShowCurrentPicker(true) },
             { text: 'Cancel', style: 'cancel' },
           ],
@@ -317,11 +325,13 @@ export default function IdentityScreen() {
     return (
       <SettingsScreen title="Identity">
         <View style={st.loadingWrap}>
-          <ActivityIndicator color={PP.ink} size="large" />
+          <ActivityIndicator accessible color={brand.ink} size="large" accessibilityLabel="Loading" />
         </View>
       </SettingsScreen>
     );
   }
+
+  if (!originalForm) return <SettingsLoadFailed title="Identity" onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <SettingsScreen
@@ -336,7 +346,7 @@ export default function IdentityScreen() {
           <TextField
             value={form.displayName}
             onChangeText={(text) => setForm((f) => ({ ...f, displayName: text.slice(0, 30) }))}
-            placeholder="Your name"
+            placeholder="Your name" accessibilityLabel="Display Name"
             maxLength={30}
             autoCapitalize="words"
             returnKeyType="next"
@@ -352,38 +362,37 @@ export default function IdentityScreen() {
               style={st.usernameInput}
               value={form.username}
               onChangeText={handleUsernameChange}
-              placeholder="username"
+              placeholder="username" accessibilityLabel="Username"
               maxLength={USERNAME_MAX_LENGTH}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="next"
             />
-            {usernameStatus === 'checking' && <ActivityIndicator size="small" color={PP.inkMuted} />}
-            {usernameStatus === 'available' && <Check size={16} color="#2E7D5B" />}
+            {usernameStatus === 'checking' && <ActivityIndicator size="small" color={brand.secondary} />}
+            {usernameStatus === 'available' && <Check size={20} color="#2E7D5B" strokeWidth={2.6} />}
             {(usernameStatus === 'taken' || usernameStatus === 'invalid' || usernameStatus === 'cooldown') && (
-              <X size={16} color={PP.seal} />
+              <X size={20} color={PP.seal} strokeWidth={2.6} />
             )}
           </View>
           {usernameMessage ? (
             <FieldHint tone={usernameStatus === 'available' ? 'success' : 'error'}>{usernameMessage}</FieldHint>
-          ) : null}
+          ) : usernameStatus === 'available' ? <FieldHint tone="success">Username available</FieldHint> : null}
           {usernameAlternatives.length > 0 ? (
             <View style={st.usernameAltRow} accessibilityRole="list">
               <Text style={st.usernameAltLead}>Try:</Text>
               {usernameAlternatives.map((alt) => (
-                <Pressable
+                <SettingsButton
                   key={alt}
+                  small
+                  tone="paper"
+                  label={`@${alt}`}
                   onPress={() => handleUsernameChange(alt)}
-                  style={st.usernameAltChip}
-                  accessibilityRole="button"
                   accessibilityLabel={`Use the username ${alt}`}
-                >
-                  <Text style={st.usernameAltChipText}>@{alt}</Text>
-                </Pressable>
+                />
               ))}
             </View>
           ) : null}
-          <FieldHint>3-24 chars, letters/numbers/underscores/periods</FieldHint>
+          <FieldHint>3 to 24 letters, numbers, underscores or periods</FieldHint>
         </View>
 
         <View style={st.field}>
@@ -392,7 +401,7 @@ export default function IdentityScreen() {
             style={st.bioInput}
             value={form.bio}
             onChangeText={(text) => setForm((f) => ({ ...f, bio: text.slice(0, BIO_MAX) }))}
-            placeholder="Tell travelers about yourself…"
+            placeholder="Tell travelers about yourself…" accessibilityLabel="Bio"
             multiline
             numberOfLines={4}
             textAlignVertical="top"
@@ -403,12 +412,12 @@ export default function IdentityScreen() {
         <View style={st.field}>
           <FieldLabel>Date of Birth</FieldLabel>
           <DatePickerField
-            value={form.dateOfBirth ?? ''}
+            value={form.dateOfBirth ?? ''} label="Date of birth"
             onChange={(dateStr) => {
               setDobError(null);
               setForm((f) => ({ ...f, dateOfBirth: dateStr || null }));
             }}
-            placeholder="Select your date of birth"
+            placeholder="Select your date of birth" style={fieldBox}
           />
           {dobError ? <FieldHint tone="error">{dobError}</FieldHint> : null}
           <FieldHint>Used to enforce age limits on meetups and circles. Not shown publicly.</FieldHint>
@@ -418,31 +427,14 @@ export default function IdentityScreen() {
       <SettingsSection title="Location">
         <View style={st.field}>
           <FieldLabel>Home City</FieldLabel>
-          <Pressable style={st.locationDisplay} onPress={() => setShowHomePicker(true)}>
-            <Text style={form.homeCity ? st.locationText : st.locationPlaceholder}>
-              {form.homeCity || 'Tap to select — or use GPS below'}
-            </Text>
-          </Pressable>
-          <View style={st.locationActions}>
-            <Pressable style={st.locationBtn} onPress={fillHomeFromGps} disabled={gpsLoadingHome}>
-              {gpsLoadingHome
-                ? <ActivityIndicator size="small" color={PP.ink} />
-                : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
-            </Pressable>
-            <Pressable style={st.locationBtn} onPress={() => setShowHomePicker(true)}>
-              <Text style={st.locationBtnText}>≡ Choose from list</Text>
-            </Pressable>
-          </View>
+          <PlaceBox value={form.homeCity} placeholder="Tap to select, or use GPS below" onPress={() => setShowHomePicker(true)} />
+          <PlaceActions locating={Boolean(gpsLoadingHome)} onLocate={fillHomeFromGps} onList={() => setShowHomePicker(true)} />
           <FieldHint>Your precise location is never shown publicly.</FieldHint>
         </View>
 
         <View style={st.field}>
           <FieldLabel>Home Country</FieldLabel>
-          <View style={st.locationDisplay}>
-            <Text style={form.homeCountry ? st.locationText : st.locationPlaceholder}>
-              {form.homeCountry || 'Auto-filled from city selection above'}
-            </Text>
-          </View>
+          <PlaceBox value={form.homeCountry} placeholder="Auto-filled from city selection above" />
           <FieldHint>Set automatically when you pick a home city.</FieldHint>
         </View>
 
@@ -451,21 +443,12 @@ export default function IdentityScreen() {
           <TextField
             value={form.currentCity}
             onChangeText={(text) => setForm((f) => ({ ...f, currentCity: text }))}
-            placeholder="Where are you right now?"
+            placeholder="Where are you right now?" accessibilityLabel="Current City"
             maxLength={100}
             autoCapitalize="words"
             returnKeyType="next"
           />
-          <View style={st.locationActions}>
-            <Pressable style={st.locationBtn} onPress={fillCurrentFromGps} disabled={gpsLoadingCurrent}>
-              {gpsLoadingCurrent
-                ? <ActivityIndicator size="small" color={PP.ink} />
-                : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
-            </Pressable>
-            <Pressable style={st.locationBtn} onPress={() => setShowCurrentPicker(true)}>
-              <Text style={st.locationBtnText}>≡ Choose from list</Text>
-            </Pressable>
-          </View>
+          <PlaceActions locating={Boolean(gpsLoadingCurrent)} onLocate={fillCurrentFromGps} onList={() => setShowCurrentPicker(true)} />
           <FieldHint>Shown on your profile when enabled in privacy settings.</FieldHint>
         </View>
       </SettingsSection>
@@ -506,35 +489,17 @@ export default function IdentityScreen() {
 }
 
 const st = StyleSheet.create({
-  loadingWrap: { paddingVertical: space.xxxl, alignItems: 'center' },
-  field: { padding: space.md, gap: space.xs },
-  charCount: { fontSize: 11, color: PP.inkMuted, fontWeight: '600' },
+  loadingWrap: { paddingVertical: 80, alignItems: 'center' },
+  field: { padding: space.lg, gap: space.sm },
+  charCount: { fontSize: 13, lineHeight: 18, color: brand.secondary, fontWeight: '600' },
   usernameRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs,
+    flexDirection: 'row', alignItems: 'center', gap: space.sm,
   },
-  atSign: { fontSize: 16, color: PP.inkMuted, fontWeight: '600' },
+  atSign: { fontSize: 18, color: brand.secondary, fontWeight: '700' },
   usernameAltRow: {
-    flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs,
+    flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm,
   },
-  usernameAltLead: { fontSize: 12, color: PP.inkMuted, fontWeight: '600' },
-  usernameAltChip: {
-    borderWidth: 1, borderColor: PP.border, borderRadius: 999,
-    paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: '#FFFDF7',
-  },
-  usernameAltChipText: { fontSize: 13, color: PP.ink, fontWeight: '600' },
-  usernameInput: { flex: 1 },
+  usernameAltLead: { fontSize: 14, lineHeight: 19, color: brand.secondary, fontWeight: '600' },
+  usernameInput: { flex: 1, minWidth: 0 },
   bioInput: { minHeight: 96, paddingTop: space.md },
-  locationDisplay: {
-    backgroundColor: '#FFFDF7',
-    borderWidth: 1, borderColor: PP.border, borderRadius: 8,
-    paddingHorizontal: space.md, paddingVertical: space.md, minHeight: 44, justifyContent: 'center',
-  },
-  locationText: { fontSize: 15, color: PP.ink },
-  locationPlaceholder: { fontSize: 15, color: PP.inkMuted + '99' },
-  locationActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
-  locationBtn: {
-    paddingHorizontal: space.md, paddingVertical: 8, borderRadius: 999,
-    borderWidth: 1, borderColor: PP.border, backgroundColor: '#FFFDF7', minHeight: 36, justifyContent: 'center',
-  },
-  locationBtnText: { fontSize: 13, color: PP.ink, fontWeight: '600' },
 });

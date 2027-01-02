@@ -56,7 +56,7 @@ export interface PlanTimeConfirmedInput {
   /** The person who confirmed. Never told about their own act. */
   actorId: string;
   /** How a lock screen may name the actor (already decided by the caller's name rule). */
-  actorLabel: string;
+  actorLabel: string; /** Recipients who must not read that name (a block): they read "The organizer". */ unnamedFor?: (userId: string) => boolean;
   recipientIds: readonly string[];
   meetupTitle: string;
   /** The human label of the confirmed time, as the push always showed it. */
@@ -98,7 +98,7 @@ export async function notifyPlanTimeConfirmed(
         senderId: input.actorId,
         sourceType: PLAN_NOTIFICATION_SOURCE,
         sourceId: input.meetupId,
-        params: { actor: input.actorLabel, meetupTitle: input.meetupTitle, when: input.when, meetupId: input.meetupId },
+        params: { actor: input.unnamedFor?.(userId) ? "The organizer" : input.actorLabel, meetupTitle: input.meetupTitle, when: input.when, meetupId: input.meetupId },
         ...(causalEventId ? { causalEventId } : {}),
       });
       if (!row) { outcome.notCreated.push(userId); return; }

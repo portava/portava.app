@@ -22,7 +22,7 @@ import {
   Compass,
   ChevronRight,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../../../theme/tokens.ts';
+import { color, space, icon } from '../../../theme/tokens.ts'; import { brand } from '../../../theme/brand.ts';
 import {
   trackContextThreadActed,
   trackContextThreadIgnored,
@@ -33,9 +33,9 @@ import { runWallAction } from './objects/wallItemShared.tsx';
 import type { ContextThread, ContextThreadKind } from '../types/contextThread.ts';
 import type { FreshnessState, WallProjection } from '../types/wallProjection.ts';
 import { truthQualifierLabel } from '../types/wallProjection.ts';
-import { useWallActionOptions } from './WallActionContext.tsx';
+import { useWallActionOptions } from './WallActionContext.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
-const KIND_ICON: Record<ContextThreadKind, React.ComponentType<{ size: number; color: string }>> = {
+const KIND_ICON: Record<ContextThreadKind, React.ComponentType<{ size: number; color: string; strokeWidth?: number }>> = {
   live_place: Radio,
   trip_relevance: Plane,
   hidden_gem: Gem,
@@ -66,9 +66,12 @@ function freshnessLabel(freshness?: FreshnessState): string | null {
 export function ContextThreadView({
   thread,
   projection,
+  onSoft = false,
 }: {
   thread: ContextThread;
   projection: WallProjection;
+  /** In an item that has a ground of its own. */
+  onSoft?: boolean;
 }) {
   const actionOptions = useWallActionOptions();
   // A Context Thread earns its space or it does not: track "shown" on mount, and
@@ -119,9 +122,9 @@ export function ContextThreadView({
 
   const body = (
     <View style={s.row}>
-      <Icon size={icon.s16} color={color.deep} />
+      <Icon size={icon.s22} strokeWidth={2.2} color={color.deep} />
       <View style={s.textCol}>
-        <Text style={s.label} numberOfLines={2}>
+        <Text style={s.label} numberOfLines={3}>
           {thread.label}
           {promotion ? (
             <Text style={s.promotion} testID={`wall-context-promotion-${thread.kind}`}>
@@ -138,18 +141,18 @@ export function ContextThreadView({
           ) : null}
         </Text>
         {thread.reason ? (
-          <Text style={s.reason} numberOfLines={1}>
+          <Text style={s.reason} numberOfLines={2}>
             {thread.reason}
           </Text>
         ) : null}
       </View>
-      {actionable ? <ChevronRight size={icon.s16} color={color.faint} /> : null}
+      {actionable ? <ChevronRight size={icon.s20} strokeWidth={2.2} color={color.mute} /> : null}
     </View>
   );
 
   if (!actionable) {
     return (
-      <View style={s.container} testID={`wall-context-${thread.kind}`}>
+      <View style={[s.container, onSoft && s.onSoft]} testID={`wall-context-${thread.kind}`}>
         {body}
       </View>
     );
@@ -157,13 +160,13 @@ export function ContextThreadView({
   const actionLabel = thread.action?.label ?? (isCompass ? 'Ask Compass' : '');
   return (
     <Pressable
-      style={s.container}
+      style={({ pressed }) => [s.container, onSoft && s.onSoft, pressed && s.pressed]}
       onPress={onAct}
       accessibilityRole="button"
       accessibilityLabel={`${thread.label}${promotion ? `, ${promotion}` : ''}${
         qualifier ? `, ${qualifier}` : ''
       }${actionLabel ? `, ${actionLabel}` : ''}`}
-      testID={`wall-context-${thread.kind}`}
+      testID={`wall-context-${thread.kind}`} accessibilityValue={spokenValue([fresh, thread.reason].filter(Boolean).join(', '))}
     >
       {body}
     </Pressable>
@@ -171,26 +174,20 @@ export function ContextThreadView({
 }
 
 const s = StyleSheet.create({
-  container: {
-    marginTop: space.sm,
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-  },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  container: { marginTop: space.sm, minHeight: 56, justifyContent: 'center', backgroundColor: brand.soft, borderRadius: space.lg, paddingVertical: space.md, paddingHorizontal: space.lg },
+  onSoft: { backgroundColor: color.paper },
+  pressed: { transform: [{ scale: 0.985 }], opacity: 0.85 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   textCol: { flex: 1, minWidth: 0 },
-  label: { ...t.small, color: color.ink, fontWeight: '600' },
-  freshness: { ...t.small, color: color.deep, fontWeight: '700' },
+  label: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: color.ink, fontWeight: '700' },
+  freshness: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: color.deep, fontWeight: '700' },
   // Deliberately the QUIET colour: a "Scheduled"/"Inferred" qualifier must be
   // legible, never louder than the fact it qualifies (spec §35).
-  qualifier: { ...t.small, color: color.mute, fontWeight: '700' },
+  qualifier: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: color.mute, fontWeight: '700' },
   // Same weight and colour as the truth qualifier: a disclosure that whispers is
   // not a disclosure. `mute` clears AA on both Wall surfaces (see the contrast
   // suite in WallAccessibility.component.test.tsx), and it is not the accent —
   // a sponsored row must not read as a promoted-looking highlight.
-  promotion: { ...t.small, color: color.mute, fontWeight: '700' },
-  reason: { ...t.small, color: color.mute },
+  promotion: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: color.mute, fontWeight: '700' },
+  reason: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: color.mute },
 });

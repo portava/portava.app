@@ -19,8 +19,8 @@ import { readCanonicalPlaceGroup, readCanonicalPlaceVisibility, readCanonicalPla
  *   • A background revalidation job is enqueued on every cache miss.
  */
 
-import { Router } from "express";
-import { readLiveCrowdLevel, readLiveClaimEnvelopes, liveLabelsServable } from "../lib/liveClaimRead.js";
+import { Router } from "express"; import { errorText } from "../lib/logger.js";
+import { forgetReleasedScopes, liveReleaseEndedSince, readLiveCrowdLevel, readLiveClaimEnvelopes, liveLabelsServable } from "../lib/liveClaimRead.js";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { optionalUser, sendError } from "../lib/http.js";
@@ -99,6 +99,16 @@ function suppressStaleLiveIntel(payload: any): any {
     out.timeline = { ...out.timeline, crowdLevel: null };
   }
   return out;
+}
+
+/** The stored card without the reports that have ended since: a report lives minutes, a card up to a day. `crowdLevel` is the best crowd report that is left. */
+function withoutEndedReports(payload: any, nowMs: number): any {
+  const stored: any[] = Array.isArray(payload.liveClaims) ? payload.liveClaims : [];
+  const liveClaims = stored.filter((c) => Date.parse(String(c?.validUntil)) > nowMs);
+  if (payload.crowdLevel == null && liveClaims.length === stored.length) return payload;
+  const crowd = liveClaims.find((c) => c.claimType === "crowd.level"), level = !crowd || crowd.conflictState === "material" ? null : crowd.value?.level ?? crowd.value;
+  const crowdLevel = payload.crowdLevel != null && typeof level === "string" ? level : null;
+  return { ...payload, crowdLevel, liveClaims, ...(payload.timeline && typeof payload.timeline === "object" ? { timeline: { ...payload.timeline, crowdLevel } } : {}) };
 }
 
 // ── Shared place + refs loader ─────────────────────────────────────────────────
@@ -205,21 +215,21 @@ async function assembleLivingPayload(sc: any, placeId: string): Promise<any> {
       if (error) return null;
       // Second gate, same predicate the Place Day feed uses — covers
       // post_status and publish_at, which no SQL predicate above enforces.
-      return ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));
+      return await withPlaceWords<any>(sc, ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p)), null); // built once for everybody: livingPostMark below remembers the author
     }),
 
     // WorthIt rating: aggregate from post engagement signals (best-effort)
     safe(async () => {
       const { data, error } = await sc
         .from("posts")
-        .select("like_count")
+        .select("id, author_id, like_count, location_privacy_mode, post_status")
         .eq("canonical_place_id", survivorId)
-        .eq("status", "active")
+        .eq("status", "active").eq("post_status", "published")
         // Aggregate only over posts this anonymous surface may actually count.
         // Private and trip_only engagement must not move a public rating.
         .eq("visibility", "public");
-      if (error) return null;
-      return (data as any[]) ?? [];
+      if (error) return null; // and only over posts that show this place: a count tells of the others too
+      return (await withPlaceWords<any>(sc, (data as any[]) ?? [], null, { orThrow: true })).filter((p: any) => !postPlaceWithheld(p));
     }),
   ]);
 
@@ -253,7 +263,7 @@ async function assembleLivingPayload(sc: any, placeId: string): Promise<any> {
   // function (and the /timeline endpoint) — the projection writes snapshots for the
   // canonical subject, so a request against a merged place id must resolve first or
   // it silently shows no live label while /timeline shows one.
-  const crowdLevel = await readLiveCrowdLevel(sc, survivorId);
+  forgetReleasedScopes(); const crowdLevel = await readLiveCrowdLevel(sc, survivorId); // this payload is stored for up to a day
   // Forward-compatible richer read: the full set of live claims as decision-
   // exposure envelopes (value + band + source class + observed/valid-until +
   // live state + provenance id), deterministically ordered best/current first.
@@ -395,7 +405,7 @@ async function assembleLivingPayload(sc: any, placeId: string): Promise<any> {
     });
     topContributor = {
       userId:            (topContributorRows as any).user_id,
-      displayName:       (profile as any)?.display_name ?? (profile as any)?.username ?? null,
+      displayName:       (profile as any)?.display_name ?? (profile as any)?.username ?? null, handle: (profile as any)?.username ?? null, // which of the two is served: projectLivingCommunity, for each answer
       avatarUrl:         (profile as any)?.avatar_url ?? null,
       contributionCount: (topContributorRows as any).contribution_count ?? 0,
     };
@@ -476,8 +486,8 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
     // portion the moment Live is no longer servable — a thrown kill switch must not
     // keep serving a Live label for hours. Everything else in the cache is served
     // untouched.
-    const payload = (await liveLabelsServable(sc))
-      ? (cached as any).payload
+    const payload = (await liveLabelsServable(sc)) && !(await releaseEndedAfter(sc, cached)) // nor may a scope that was withdrawn after the card was built
+      ? withoutEndedReports((cached as any).payload, nowMs) // nor a report that has ended
       : suppressStaleLiveIntel((cached as any).payload);
 
     if (ageMs < ttl) {
@@ -491,9 +501,9 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
     // Best-effort background revalidation (don't await)
     void (async () => {
       try {
+        const revalMs = Date.now(); // before the build: a withdrawal during it counts as later than the card
         const payload = await assembleLivingPayload(sc, id);
         if (!payload) return;
-        const revalMs = Date.now();
         await sc.from("place_living_cache").upsert(
           {
             place_id:  id,
@@ -528,7 +538,7 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
       { onConflict: "place_id" },
     )
     .then(({ error }: any) => {
-      if (error) console.warn("placeLiving: cache write failed:", error.message);
+      if (error) console.warn("placeLiving: cache write failed:", errorText(error));
     });
 
   // Enqueue for precompute worker (best-effort)
@@ -618,7 +628,7 @@ router.get("/places/:id/living/timeline", asyncHandler(async (req, res) => {
       .slice(0, 50);
   }
 
-  const formattedPosts = posts.filter((p: any) => !postPlaceWithheldFrom(p, timelineViewer?.user.id)).map((p: any) => ({ // census-media §43: after every slice and cut, a post whose owner withheld this place is not listed at it, except to its author
+  const formattedPosts = (await withPlaceWords<any>(sc, posts, timelineViewer?.user.id)).filter((p: any) => !postPlaceWithheldFrom(p, timelineViewer?.user.id)).map((p: any) => ({ // census-media §43: after every slice and cut, a post whose owner withheld this place is not listed at it, except to its author
     id:           p.id,
     mediaUrl:     Array.isArray(p.media_urls) ? p.media_urls[0] ?? null : null,
     thumbnailUrl: p.media_thumbnail_url ?? null,
@@ -661,7 +671,7 @@ export default router;
 // Appended at the tail so no cited line above moves; ESM hoists imports and
 // function declarations, and the constants are read only at request time.
 import { postPlaceWithheld } from "../lib/postSchemas.js";
-import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 
 /**
  * The living payload is assembled ONCE per place and cached in
@@ -714,4 +724,11 @@ export function livingPayloadForViewer(payload: any, viewerId: string | null | u
     );
   }
   return out;
+}
+
+/** Whether a live scope that this stored card may rest on was withdrawn, or lapsed, after the card was built or while it was. */
+function releaseEndedAfter(sc: any, cached: any): Promise<boolean> {
+  const claims: any[] = Array.isArray(cached.payload.liveClaims) ? cached.payload.liveClaims : [];
+  const types = new Set([...(cached.payload.crowdLevel == null ? [] : ["crowd.level"]), ...claims.map((c) => String(c?.claimType))]);
+  return types.size === 0 ? Promise.resolve(false) : liveReleaseEndedSince(sc, [...types], Date.parse(cached.cached_at));
 }

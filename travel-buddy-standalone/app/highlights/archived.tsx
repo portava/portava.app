@@ -40,14 +40,19 @@ import { PostReferenceCover } from '../../src/components/PostReferenceCard.tsx';
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator, Alert,
+  View, Text, Pressable, ScrollView, StyleSheet, Alert,
 } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Archive, RotateCcw } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
-import { DisplayMediaImage } from '../../src/components/ui/DisplayMediaImage';
-import { HighlightSourcesDisclosure } from '../../src/components/highlights/HighlightSourcesDisclosure';
+import { Archive, RotateCcw } from 'lucide-react-native';
+import { layout } from '../../src/theme/tokens';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { ArchiveButton, ArchiveEmpty, ArchiveHead, ArchiveTile, archiveWords } from '../../src/components/ArchiveWall.tsx';
+import { choice, sheet } from '../../src/components/ui/formKit.tsx';
+import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
+import { ShimmerBox } from '../../src/components/ui/ShimmerBox.tsx';
+import { DisplayMediaImage } from '../../src/components/ui/DisplayMediaImage'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
+import { HighlightSourcesDisclosure } from '../../src/components/highlights/HighlightSourcesDisclosure'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import {
   fetchArchivedHighlights,
   unarchiveHighlight,
@@ -72,7 +77,7 @@ function messageFor(kind: HighlightErrorKind | undefined, message?: string): str
     case 'config_error':
       return 'Your archive isn’t available on this build.';
     default:
-      return message ?? 'We couldn’t load your archived highlights.';
+      return errorCopy(message, 'We couldn’t load your archived highlights.');
   }
 }
 
@@ -116,105 +121,79 @@ export default function ArchivedHighlightsScreen() {
   }, []);
 
   return (
-    <View style={s.screen}>
-      <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Go back">
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.title}>Archived highlights</Text>
-        <View style={s.spacer} />
-      </View>
-
-      {loading ? (
-        <View style={s.pad} testID="archived-highlights-loading">
-          <ActivityIndicator size="small" color={color.signal} />
-        </View>
-      ) : error ? (
-        <View style={s.pad} testID="archived-highlights-unavailable">
-          <Text style={s.notice}>{error}</Text>
-          <Pressable onPress={() => void load()} style={s.retry} accessibilityRole="button" testID="archived-highlights-retry">
-            <Text style={s.retryText}>Try again</Text>
-          </Pressable>
-        </View>
-      ) : (highlights ?? []).length === 0 ? (
-        <View style={s.pad} testID="archived-highlights-empty">
-          <Archive size={22} color={color.mute} />
-          <Text style={s.notice}>Nothing archived. Archived highlights stay here until you restore them.</Text>
-        </View>
-      ) : (
-        <ScrollView contentContainerStyle={s.list} testID="archived-highlights-list">
-          {(highlights ?? []).map((h) => (
-            <View key={h.id} style={s.card}>
-              <View style={s.row} testID={`archived-highlight-${h.id}`}>
-                {h.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={s.thumb}><PostReferenceCover uri={h.mediaUrl} /></View> : <DisplayMediaImage
+    <View style={[s.screen, { paddingTop: insets.top }]}>
+      <ScrollView contentContainerStyle={[s.page, { paddingBottom: insets.bottom + 40 }]} testID={(highlights ?? []).length > 0 && !loading && !error ? 'archived-highlights-list' : undefined}>
+        <ArchiveHead lead="Archived" accent="highlights" onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
+        {loading ? (
+          <View style={s.list} testID="archived-highlights-loading" accessible accessibilityLabel="Loading your archived highlights" accessibilityState={{ busy: true }}>
+            <ShimmerBox height={280} borderRadius={corner.card} />
+            <ShimmerBox height={280} borderRadius={corner.card} />
+          </View>
+        ) : error ? (
+          <View style={s.problem} testID="archived-highlights-unavailable">
+            <Text style={s.problemText}>{error}</Text>
+            <Pressable onPress={() => void load()} style={({ pressed }) => [sheet.main, pressed && choice.pressed]} accessibilityRole="button" testID="archived-highlights-retry">
+              <Text style={sheet.mainText}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : (highlights ?? []).length === 0 ? (
+          <View testID="archived-highlights-empty">
+            <ArchiveEmpty><EmptyState icon={Archive} title="Nothing archived" description="Archived highlights stay here until you restore them." /></ArchiveEmpty>
+          </View>
+        ) : (
+          <View style={s.list}>
+            {(highlights ?? []).map((h) => (
+              <View key={h.id} style={s.card}>
+                <ArchiveTile
+                  style={s.tile}
+                  testID={`archived-highlight-${h.id}`}
+                  cover={h.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={s.cover}><PostReferenceCover uri={h.mediaUrl} /></View> : <MemoryCover uri={h.mediaUrl} mediaType={h.mediaType} posterUri={h.mediaThumbnailUrl} style={s.cover}><DisplayMediaImage
                   uri={h.mediaUrl}
-                  width={56}
-                  height={56}
-                  style={s.thumb}
+                  width="100%"
+                  height="100%" thumbnailWidth={900} resizeMode="cover"
+                  style={s.cover}
                   alt={h.caption ?? 'Archived highlight'}
-                />}
-                <View style={s.body}>
-                  <Text style={s.rowTitle} numberOfLines={1}>{h.caption ?? 'Highlight'}</Text>
-                  <Text style={s.rowNote} numberOfLines={1}>
-                    {[h.locationName, h.locationCity, h.locationCountry].filter(Boolean).join(', ') || 'No location'}
-                  </Text>
-                </View>
-                {busyId === h.id ? (
-                  <ActivityIndicator size="small" color={color.signal} />
-                ) : (
-                  <Pressable
-                    onPress={() => void restore(h.id)}
+                /></MemoryCover>}
+                  words={<>
+                    <Text style={archiveWords.titleLarge} numberOfLines={3}>{h.caption ?? 'Highlight'}</Text>
+                    <Text style={archiveWords.note} numberOfLines={1}>
+                      {[h.locationName, h.locationCity, h.locationCountry].filter(Boolean).join(', ') || 'No location'}
+                    </Text>
+                  </>}
+                >
+                  <ArchiveButton
+                    name={busyId === h.id ? 'Restoring this highlight' : 'Restore this highlight'}
+                    icon={RotateCcw}
+                    busy={busyId === h.id}
                     disabled={busyId !== null}
-                    style={s.restore}
+                    light
+                    onPress={() => void restore(h.id)}
                     testID={`archived-highlight-restore-${h.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel="Restore this highlight"
-                  >
-                    <RotateCcw size={16} color={color.ink} />
-                    <Text style={s.restoreText}>Restore</Text>
-                  </Pressable>
-                )}
+                    style={s.restore}
+                  ><Text style={archiveWords.button}>Restore</Text></ArchiveButton>
+                </ArchiveTile>
+                <HighlightSourcesDisclosure
+                  highlightId={h.id}
+                  expanded={sourcesOpenId === h.id}
+                  onToggle={() => setSourcesOpenId((cur) => (cur === h.id ? null : h.id))}
+                />
               </View>
-              <HighlightSourcesDisclosure
-                highlightId={h.id}
-                expanded={sourcesOpenId === h.id}
-                onToggle={() => setSourcesOpenId((cur) => (cur === h.id ? null : h.id))}
-              />
-            </View>
-          ))}
-        </ScrollView>
-      )}
+            ))}
+          </View>
+        )}
+      </ScrollView>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.paper },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-    gap: space.md,
-  },
-  title: { ...t.bodyStrong, color: color.ink },
-  spacer: { width: 22 },
-  pad: { padding: space.xl, alignItems: 'center', gap: space.md },
-  notice: { ...t.body, color: color.mute, textAlign: 'center' },
-  retry: { paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  retryText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  list: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.md },
-  card: { gap: space.xs },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  thumb: { width: 56, height: 56, borderRadius: radius.sm, backgroundColor: color.haze },
-  body: { flex: 1, gap: 2 },
-  rowTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  rowNote: { ...t.small, color: color.faint, fontSize: 11 },
-  restore: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs,
-    paddingHorizontal: space.md, paddingVertical: space.sm,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
-  },
-  restoreText: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
+  screen: { flex: 1, backgroundColor: brand.paper },
+  page: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 20, gap: 26 },
+  list: { gap: 22 },
+  card: { gap: 6 },
+  tile: { minHeight: 290, borderRadius: corner.card },
+  cover: { width: '100%', height: '100%' },
+  restore: { position: 'absolute', top: 14, right: 14, paddingHorizontal: 17 },
+  problem: { alignItems: 'flex-start', gap: 20 },
+  problemText: { ...voice.card, fontWeight: '700', color: brand.ink },
 });

@@ -34,9 +34,11 @@ const PUB_TRIP   = "ff000000-0000-4000-a000-000000000020";
 const EXTERNAL_EVENT = "ee000000-0000-4000-a000-000000000012";
 const BROKEN_EVENT   = "ee000000-0000-4000-a000-000000000013";
 
-/** The bare `<bucket>/<path>` shape the upload endpoints write today. */
-const COVER_REF = "post-media/covers/festival.jpg";
-const TRIP_COVER_REF = "post-media/covers/japan.jpg";
+/** The bare `<bucket>/<path>` shape the upload endpoints write today: the
+ *  uploader's id is in the path, and only the host's or owner's own file is
+ *  shown (lib/sharedCover.ts; mediaFileOwnership.test.ts has the other cases). */
+const COVER_REF = `post-media/covers/${ALICE_ID}/festival.jpg`;
+const TRIP_COVER_REF = `post-media/covers/${ALICE_ID}/japan.jpg`;
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -46,7 +48,7 @@ const EVENTS = [
   // cover_url is written from a client-supplied field and is NOT validated
   // against our buckets on write — an external host must never be fetched.
   { id: EXTERNAL_EVENT, title: "Linked Cover", description: "Elsewhere.", city: "Madrid", country: "Spain", visibility: "public", host_id: ALICE_ID, state: "published", cover_url: "https://cdn.example.com/events/remote.jpg" },
-  { id: BROKEN_EVENT, title: "Missing Object", description: "Gone.", city: "Rome", country: "Italy", visibility: "public", host_id: ALICE_ID, state: "published", cover_url: "post-media/covers/gone.jpg" },
+  { id: BROKEN_EVENT, title: "Missing Object", description: "Gone.", city: "Rome", country: "Italy", visibility: "public", host_id: ALICE_ID, state: "published", cover_url: `post-media/covers/${ALICE_ID}/gone.jpg` },
 ];
 
 const TRIPS = [
@@ -65,6 +67,7 @@ function makeClient() {
     const b: any = {
       select: () => b,
       eq: (col: string, val: any) => { filters.push((r) => r[col] === val); return b; },
+      in: (col: string, vals: any[]) => { filters.push((r) => vals.includes(r[col])); return b; },
       or: () => b,
       limit: () => b,
       maybeSingle: async () => ({ data: rows.find((r) => filters.every((f) => f(r))) ?? null, error: null }),
@@ -78,6 +81,7 @@ function makeClient() {
     from: (name: string) => {
       if (name === "events") return table(EVENTS);
       if (name === "trips") return table(TRIPS);
+      if (name === "profiles") return table([{ id: ALICE_ID, account_status: "active", is_private: false }]); // whose they are: an open account
       return table([]);
     },
     storage: {
@@ -163,7 +167,7 @@ describe("A: the endpoint serves image bytes, never a storage URL", () => {
 
     assert.deepEqual(
       downloadCalls,
-      [{ bucket: "post-media", path: "covers/festival.jpg" }],
+      [{ bucket: "post-media", path: `covers/${ALICE_ID}/festival.jpg` }],
       "the bare bucket/path cover must be downloaded server-side through the service client",
     );
   });
@@ -177,7 +181,7 @@ describe("A: the endpoint serves image bytes, never a storage URL", () => {
   it("the response body contains no storage reference of any kind", async () => {
     const r = await getBinary(server, `/og/event/${PUB_EVENT}/image.png`);
     const asText = r.body.toString("latin1");
-    for (const needle of ["post-media", "covers/festival.jpg", "/storage/v1/", "token="]) {
+    for (const needle of ["post-media", "festival.jpg", "/storage/v1/", "token="]) {
       assert.ok(!asText.includes(needle), `rendered PNG must not embed ${needle}`);
     }
   });
@@ -186,7 +190,7 @@ describe("A: the endpoint serves image bytes, never a storage URL", () => {
     downloadCalls = [];
     const r = await getBinary(server, `/og/trip/${PUB_TRIP}/image.png`);
     assert.equal(r.status, 200);
-    assert.deepEqual(downloadCalls, [{ bucket: "post-media", path: "covers/japan.jpg" }]);
+    assert.deepEqual(downloadCalls, [{ bucket: "post-media", path: `covers/${ALICE_ID}/japan.jpg` }]);
   });
 });
 

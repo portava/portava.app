@@ -12,7 +12,7 @@
 import { useState, useEffect, useCallback, useRef, type MutableRefObject } from 'react';
 import { getPulseData, pulsePostToFeedItem, placeCardToFeedItem } from '../services/pulse.ts';
 import type { PulseFeedItem } from '../types/models.ts';
-import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
+import { useBlockedIds } from '../context/BlockedIdsContext.tsx'; import { useSession } from '../context/SessionContext.tsx';
 
 const PAGE_SIZE = 20;
 
@@ -55,6 +55,7 @@ export function usePulseFeed(opts: {
   // rather than to check their connection.
   const [errorKind, setErrorKind] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const viewer = useRef<string | null>(null); viewer.current = useSession().userId ?? null; // whose own places stay on their cards
   const abortRef = useRef<AbortController | null>(null);
   const pageAbortRef = useRef<AbortController | null>(null);
   const lastRequestedAt = useRef(0);
@@ -104,7 +105,7 @@ export function usePulseFeed(opts: {
             cursorRef.current = raw[raw.length - 1]?.createdAt ?? null;
             setHasMore(true);
           }
-          setItems(raw.map(pulsePostToFeedItem).filter((p) => !deletedIds.current.has(p.id) && isNotBlocked(p)));
+          setItems(raw.map((p) => pulsePostToFeedItem(p, viewer.current)).filter((p) => !deletedIds.current.has(p.id) && isNotBlocked(p)));
           setPlaceCards(result.data.placeCards.map(placeCardToFeedItem));
           setSessionId(result.data.sessionId ?? null);
           setError(null);
@@ -136,7 +137,7 @@ export function usePulseFeed(opts: {
         // the old list, so discard them (no append, no cursor write).
         if (ac.signal.aborted || gen !== fetchGenRef.current) return;
         if (result.ok) {
-          const mapped = result.data.posts.map(pulsePostToFeedItem);
+          const mapped = result.data.posts.map((p) => pulsePostToFeedItem(p, viewer.current));
           // De-dupe by id and exclude locally-deleted posts and blocked authors
           setItems((prev) => {
             const seen = new Set(prev.map((p) => p.id));

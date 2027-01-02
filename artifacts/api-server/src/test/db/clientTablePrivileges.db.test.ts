@@ -39,9 +39,9 @@
  *        AND, and CT8's mutation case caught 3504 getting that wrong.)
  *   CT3  telegraph_outbox (2810), the table this lane was opened for: client
  *        DML granted before, none after, service_role untouched.
- *   CT4  a table created AFTER 3504 still carries the client grants — 3504
- *        does not alter the table default ACL, which is why it must run after
- *        2810 and why its header names that as out of reach.
+ *   CT4  3504 does not alter the table default ACL, which is why it must run
+ *        after 2810 and why its header names that as out of reach. 4399 closed
+ *        the default later, so today a new table starts closed.
  *   CT5  3504's postcondition raises over a client grant left behind, for each
  *        client grantee.
  *   CT6  3504's precondition refuses a target that has acquired a permissive
@@ -241,17 +241,21 @@ ${verb};`);
     assert.match(after.stdout, /ANON=false AUTH=false SVC=true/);
   });
 
-  it("CT4: a table created after 3504 still carries the client grants, which is why order matters", () => {
+  it("CT4: 3504 leaves the table default ACL alone; 4399 closed it later, which is why order mattered", () => {
     // 3504 deliberately does NOT alter the table default ACL (its header says so
-    // and why). This property pins that choice: if someone adds an
-    // ALTER DEFAULT PRIVILEGES … REVOKE … ON TABLES here, this goes red and the
-    // header has to be rewritten rather than quietly contradicted.
-    const out = inRolledBackTx(`${body()}
+    // and why). With the default it ran under, a table made after it opened to
+    // clients. 4399 made the separate decision that header asks for, so today a
+    // new table starts closed.
+    const probe = `${body()}
 CREATE TABLE public.zz_3504_probe (id int);
 SELECT 'ANON=' || has_table_privilege('anon', 'public.zz_3504_probe', 'SELECT,INSERT,UPDATE,DELETE')
-    || ' AUTH=' || has_table_privilege('authenticated', 'public.zz_3504_probe', 'SELECT,INSERT,UPDATE,DELETE');`);
-    assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, /ANON=true AUTH=true/, "the table default ACL no longer issues client DML: 3504's header must be updated");
+    || ' AUTH=' || has_table_privilege('authenticated', 'public.zz_3504_probe', 'SELECT,INSERT,UPDATE,DELETE');`;
+    const then = inRolledBackTx(`ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;\n${probe}`);
+    assert.equal(then.status, 0, then.stderr);
+    assert.match(then.stdout, /ANON=true AUTH=true/, "3504 now changes the table default ACL: its header must be updated");
+    const today = inRolledBackTx(probe);
+    assert.equal(today.status, 0, today.stderr);
+    assert.match(today.stdout, /ANON=false AUTH=false/, "a new table opens to clients again");
   });
 
   it("CT5: 3504's postcondition raises over a client grant left behind, for each client grantee", () => {

@@ -34,12 +34,24 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationService, type CreateNotificationInput } from "./NotificationService.js";
 import { NotificationRouter } from "./NotificationRouter.js";
-import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
+import { DIGEST_CATEGORIES, NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { isDigestible } from "../../domain/telegraph/policies/attentionLadder.js";
+import { readAcceptedTripIds } from "../../lib/http.js";
+import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js"; import { noticeTripId } from "./noticeAudience.js"; import { isNewCompassNotice, noticeKindOf, noticeSwitch } from "../../lib/compassNoticeSwitches.js";
+
+interface DigestSource {
+  title: string;
+  body: string;
+  event_type: string | null;
+  actor_id: string | null;
+  source_type: string | null;
+  source_id: string | null;
+  expires_at: string | null;
+}
 
 const logger = rootLogger.child({ service: "NotificationDigestService" });
 
-const DIGEST_CATEGORIES = ['trips', 'pulse', 'passport', 'hidden_gems', 'compass'] as const;
+// A category in this list is in the digest until the person switches it off.
 type DigestCategory = typeof DIGEST_CATEGORIES[number];
 
 const CATEGORY_LABELS: Record<DigestCategory, string> = {
@@ -55,7 +67,7 @@ export class NotificationDigestService {
   private readonly router: NotificationRouter;
   private readonly prefService: NotificationPreferenceService;
 
-  constructor(private readonly db: SupabaseClient) {
+  constructor(private readonly db: SupabaseClient, private readonly stopping: () => boolean = () => false) {
     this.notifService = new NotificationService(db);
     this.router = new NotificationRouter(db);
     this.prefService = new NotificationPreferenceService(db);
@@ -69,6 +81,7 @@ export class NotificationDigestService {
     const since = this.getStartOfYesterday();
 
     for (const category of DIGEST_CATEGORIES) {
+      if (this.stopping()) return;
       await this.sendCategoryDigest(userId, category, since);
     }
   }
@@ -155,12 +168,13 @@ export class NotificationDigestService {
       // in today's digest and again in tomorrow's.
       const { data: rows, error: rowsErr } = await this.db
         .from('notifications')
-        .select('id, title, body, priority, event_type')
+        .select('title, body, event_type, actor_id, source_type, source_id, expires_at')
         .eq('user_id', userId)
         .eq('category', category)
         .gt('created_at', since)
         .lt('created_at', this.getStartOfToday())
         .is('dismissed_at', null)
+        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
         .in('priority', ['normal', 'low']);
 
       // An unreadable source table is not an empty day. Returning here without
@@ -179,15 +193,21 @@ export class NotificationDigestService {
       // in tomorrow morning's summary. `isDigestible` answers per EVENT TYPE,
       // and `undefined` — the ladder does not claim this event — keeps the row,
       // so nothing that used to be digested stops being digested by accident.
-      const all = (rows ?? []) as Array<{ id: string; title: string; body: string; priority: string; event_type?: string | null }>;
-      const notifications = all.filter((n) => isDigestible(n.event_type) !== false);
-      if (notifications.length === 0) return;
+      const all = (rows ?? []) as DigestSource[];
+      // A reminder that a saved event starts within two hours is over by the next day, and it names an event that may be closed to the person since.
+      const notifications = all.filter((n) => isDigestible(n.event_type) !== false && !/\.saved_event_starting$/.test(n.event_type ?? ""));
+      const deliverable = await this.stillDeliverable(userId, notifications);
+      if (deliverable === null) {
+        logger.error({ userId, category }, 'DigestService: audience unreadable — declining the digest; no row written, so the next run may produce it');
+        return;
+      }
+      if (deliverable.length === 0) return;
 
       const label = CATEGORY_LABELS[category];
       const title = `Your ${label} digest`;
-      const body  = notifications.length === 1
-        ? notifications[0].body
-        : `${notifications.length} updates — ${notifications.map((n) => n.title).slice(0, 3).join(', ')}${notifications.length > 3 ? '…' : ''}`;
+      const body  = deliverable.length === 1
+        ? deliverable[0].body
+        : `${deliverable.length} updates — ${deliverable.map((n) => n.title).slice(0, 3).join(', ')}${deliverable.length > 3 ? '…' : ''}`;
 
       const input: CreateNotificationInput = {
         userId,
@@ -199,9 +219,10 @@ export class NotificationDigestService {
         channels:  ['in_app'],
         sourceType: 'digest',
         sourceId:   digestSourceId,
-        metadata:   { digestCategory: category, count: notifications.length },
+        metadata:   { digestCategory: category, count: deliverable.length },
       };
 
+      if (this.stopping()) return;
       const row = await this.notifService.create(input);
       if (row) {
         // Route via NotificationRouter so delivery attempts are logged and
@@ -210,10 +231,29 @@ export class NotificationDigestService {
           logger.warn({ err, userId, category }, 'DigestService: router delivery failed');
         });
       }
-      logger.info({ userId, category, count: notifications.length }, 'DigestService: digest created');
+      logger.info({ userId, category, count: deliverable.length }, 'DigestService: digest created');
     } catch (err) {
       logger.warn({ err, userId, category }, 'DigestService: category digest failed');
     }
+  }
+
+  /** Build the digest from the current audience. Unreadable facts defer the
+   * entire category so the once-a-day receipt cannot consume a partial result. */
+  private async stillDeliverable(userId: string, rows: DigestSource[]): Promise<DigestSource[] | null> {
+    if (!rows.length) return [];
+    const actors = rows.flatMap(row => row.actor_id ? [row.actor_id] : []);
+    const tripIds = rows.flatMap(row => noticeTripId(row.source_type, row.source_id) ?? []);
+    const [blocked, trips] = await Promise.all([
+      readBlockExclusions(this.db, userId, { among: [...new Set(actors)] }),
+      readAcceptedTripIds(this.db, tripIds, userId, { liveAudience: true }),
+    ]);
+    if (!blocked.ok || trips.unread.size) return null;
+    const now = Date.now(), off = new Set<unknown>(); for (const type of new Set(rows.map(row => row.event_type))) if (noticeKindOf(type)) { const allowed = isNewCompassNotice(type) ? "off" : await noticeSwitch(this.db, userId, type); if (allowed === "unreadable") return null; if (allowed === "off") off.add(type); } // a kind that was switched off since is not told again; the daily Compass suggestions are told once and never summed up
+    return rows.filter(row => !off.has(row.event_type) &&
+      (!row.actor_id || !isExcluded(blocked, row.actor_id))
+      && [noticeTripId(row.source_type, row.source_id)].every(trip => trip === undefined || (trip !== null && trips.accepted.has(trip)))
+      && (row.expires_at == null || Date.parse(row.expires_at) > now)
+    );
   }
 
   /**

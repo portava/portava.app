@@ -18,10 +18,10 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadMemories } from "./PassportMemoryService.js";
-import { filterMemories, type CallerContext } from "./PassportPrivacyGuard.js";
-import { fetchBlockedSet } from "../../lib/blocks.js";
+import { filterMemories, isVisibleV2, loadOwnerFieldVisibility, type CallerContext } from "./PassportPrivacyGuard.js"; import { loadCollectionVisibility } from "./PassportProjectionService.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { isRemovedMoment } from "../../lib/places/sharedMoments.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
+import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { openTrips } from "../../domain/trips/policies/tripView.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
 
 export interface JourneyMemory {
   id: string;
@@ -122,7 +122,7 @@ export interface JourneyProjection {
   stampCount: number;
   memories: JourneyMemory[];
   stamps: JourneyStamp[];
-  /** Coarse, block-filtered companions on this Trip (§14). */
+  /** Coarse, block-filtered companions on this Trip (§14), for whoever is on it: its page names its crew to nobody else. */
   people: JourneyPerson[];
   /** Events that happened on this Trip, at the viewer's permitted visibility (§14). */
   events: JourneyEvent[];
@@ -152,7 +152,7 @@ export interface JourneysProjection {
 export interface JourneyPermissions {
   isSelf: boolean;
   canSeeTrips: boolean;
-  /** Viewer may see friends-only trips (friend/crew-level relationship). */
+  /** A friend of this person or somebody on a trip with them: friends-only events, if their page opens as well. Not trips, which openTrips decides. */
   canSeeRestricted: boolean;
   /**
    * Per-item visibility context for the memories attached to a trip (§29 step 9).
@@ -236,25 +236,25 @@ export function journeyWeight(input: {
   );
 }
 
-/** Is a trip visible to this viewer? Owners see all; others honour visibility. */
-function tripVisibleToViewer(trip: any, perms: JourneyPermissions): boolean {
+/** Is a trip visible to this viewer? Owners see all. Others see what is kept on
+ *  the profile and what they may open themselves: `open` is openTrips' answer
+ *  (domain/trips/policies/tripView.ts), the rule of the trip's own page, which
+ *  is read once for the whole list. */
+function tripVisibleToViewer(trip: any, perms: JourneyPermissions, open: ReadonlyMap<string, unknown>): boolean {
   if (perms.isSelf) return true;
   if (trip.show_on_profile === false) return false;
-  const v = String(trip.visibility ?? "private");
-  if (v === "public") return true;
-  if ((v === "buddies" || v === "invite") && perms.canSeeRestricted) return true;
-  return false; // private, or restricted without relationship
+  return open.has(trip.id);
 }
 
 /** Load the canonical trips a user belongs to (owner OR accepted member). */
 async function loadUserTrips(sc: SupabaseClient, userId: string): Promise<any[]> {
-  const tripIds = new Set<string>();
+  const tripIds = new Set<string>(); const records = new Set<string>();
   try {
     const [members, owned] = await Promise.all([
-      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited"),
+      sc.from("trip_members").select("trip_id, permissions").eq("user_id", userId).neq("role", "invited").eq("status", "accepted"),
       sc.from("trips").select("id").eq("owner_id", userId),
     ]);
-    for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) tripIds.add(r.trip_id);
+    for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) { tripIds.add(r.trip_id); if (retainedAccessOf(r) === "retained_record_only") records.add(r.trip_id); }
     for (const r of ((owned as any).data ?? []) as any[]) if (r.id) tripIds.add(r.id);
   } catch {
     return [];
@@ -264,11 +264,11 @@ async function loadUserTrips(sc: SupabaseClient, userId: string): Promise<any[]>
     const { data } = await sc
       .from("trips")
       .select(
-        "id, owner_id, title, destination_city, destination_country, start_date, end_date, status, visibility, show_on_profile, show_exact_dates, travel_style, trip_type",
+        "id, owner_id, title, destination_city, destination_country, start_date, end_date, timezone, status, visibility, show_on_profile, show_exact_dates, show_destination_city, travel_style, trip_type",
       )
       .in("id", Array.from(tripIds))
       .not("status", "is", null);
-    return ((data as any[]) ?? []).filter((t) => t.status !== "draft" && t.status !== "cancelled");
+    return ((data as any[]) ?? []).filter((t) => t.status !== "draft" && t.status !== "cancelled" && !(records.has(t.id) && t.owner_id !== userId && !tripHasEnded(t))); // the record of a trip counts once the trip is over
   } catch {
     return [];
   }
@@ -295,16 +295,16 @@ function memoriesByTrip(memories: any[]): Map<string, JourneyMemory[]> {
 }
 
 /** Group stamps by trip via source_id (source_type='trips'). */
-async function stampsByTrip(sc: SupabaseClient, userId: string): Promise<Map<string, JourneyStamp[]>> {
+async function stampsByTrip(sc: SupabaseClient, userId: string, caller: CallerContext): Promise<Map<string, JourneyStamp[]>> {
   const map = new Map<string, JourneyStamp[]>();
   try {
     const { data } = await sc
       .from("user_stamps")
-      .select("user_id, source_type, source_id, city, country, earned_at, is_revoked, stamp_definitions(slug, name)")
+      .select("user_id, source_type, source_id, city, country, earned_at, is_revoked, visibility, stamp_definitions(slug, name)")
       .eq("user_id", userId)
       .eq("is_revoked", false);
     const view = await readStampPresenceView(sc, (data as any[]) ?? []); for (const r of withPresencePlaces(view, ((data as any[]) ?? []).filter((x) => view.presenceClaimHolds(x)), ["city", "country"])) { // H4 (stampPresenceView.ts): a journey names a stamp's place only with occurrence evidence, and drops a presence stamp whose evidence does not hold
-      if (norm(r.source_type) !== "trips" || !r.source_id) continue;
+      if (norm(r.source_type) !== "trips" || !r.source_id || !isVisibleV2(r.visibility, caller)) continue; // each stamp by the choice made for it
       const arr = map.get(r.source_id) ?? [];
       arr.push({
         name: r.stamp_definitions?.name ?? null,
@@ -351,13 +351,13 @@ function projectTrip(
   recommendations: JourneyRecommendation[],
   perms: JourneyPermissions,
 ): JourneyProjection {
-  const showDates = perms.isSelf || trip.show_exact_dates !== false;
+  const showDates = perms.isSelf || (trip.show_exact_dates !== false && trip.dates_withheld !== true);
   const start = showDates ? (trip.start_date ?? null) : null;
   const end = showDates ? (trip.end_date ?? null) : null;
   return {
     tripId: trip.id,
     title: trip.title ?? "Trip",
-    year: yearOf(trip.start_date ?? trip.end_date),
+    year: trip.dates_withheld ? null : yearOf(trip.start_date ?? trip.end_date), // in December the year alone would tell it
     country: trip.destination_country ?? null,
     city: trip.destination_city ?? null,
     startDate: start,
@@ -366,11 +366,11 @@ function projectTrip(
     status: String(trip.status),
     memoryCount: memories.length,
     stampCount: stamps.length,
-    memories,
-    stamps,
+    memories: showDates ? memories : memories.map((m) => ({ ...m, earnedAt: null })), // what hangs on it does not tell the days either
+    stamps: showDates ? stamps : stamps.map((s) => ({ ...s, earnedAt: null })),
     people,
-    events,
-    recommendations,
+    events: showDates ? events : events.map((e) => ({ ...e, startsAt: null, endsAt: null })),
+    recommendations: showDates ? recommendations : recommendations.map((r) => ({ ...r, createdAt: null })),
     featured: false,
   };
 }
@@ -389,7 +389,7 @@ function attachmentsFor(a: JourneyAttachments, tripId: string) {
 /** Project a trip with its bundled attachments — the ONE way a trip is projected. */
 function projectWith(trip: any, a: JourneyAttachments, perms: JourneyPermissions): JourneyProjection {
   const at = attachmentsFor(a, trip.id);
-  return projectTrip(trip, at.memories, at.stamps, at.people, at.events, at.recommendations, perms);
+  if (trip.city_withheld) return projectTrip(trip, withoutCity(at.memories), withoutCity(at.stamps), at.people, [], [], perms); return projectTrip(trip, at.memories, at.stamps, at.people, trip.dates_withheld ? [] : at.events, at.recommendations, perms);
 }
 
 /**
@@ -416,7 +416,7 @@ async function loadTripPeople(
   if (tripIds.length === 0) return empty;
 
   // tripId → set of candidate companion user ids.
-  const perTrip = new Map<string, Set<string>>();
+  const perTrip = new Map<string, Set<string>>(), throughMoment: Array<[string, string, string]> = []; // trip, person, maker of the moment
   const addCandidate = (tripId: string, uid: string) => {
     if (!tripId || !uid || uid === ownerId) return;
     const set = perTrip.get(tripId) ?? new Set<string>();
@@ -430,16 +430,16 @@ async function loadTripPeople(
       .from("trip_members")
       .select("trip_id, user_id, status")
       .in("trip_id", tripIds)
-      .eq("status", "accepted");
+      .eq("status", "accepted").neq("role", "invited"); // an invitation is stored as accepted too
     for (const r of ((members as any[]) ?? [])) addCandidate(r.trip_id, r.user_id);
 
     // Shared Moments rooted to these trips + their accepted members.
     const { data: moments } = await sc
       .from("shared_moments")
-      .select("id, trip_id")
+      .select("id, trip_id, owner_id, status")
       .in("trip_id", tripIds);
-    const momentToTrip = new Map<string, string>();
-    for (const m of ((moments as any[]) ?? [])) if (m.id && m.trip_id) momentToTrip.set(m.id, m.trip_id);
+    const momentToTrip = new Map<string, string>(); // only of makers who are on the trip: anybody could name its id
+    for (const m of ((moments as any[]) ?? [])) if (m.id && m.trip_id && !isRemovedMoment(m) && (m.owner_id === ownerId || perTrip.get(m.trip_id)?.has(m.owner_id))) momentToTrip.set(m.id, m.trip_id);
     if (momentToTrip.size > 0) {
       const { data: sm } = await sc
         .from("shared_moment_memberships")
@@ -448,16 +448,14 @@ async function loadTripPeople(
         .eq("status", "accepted");
       for (const r of ((sm as any[]) ?? [])) {
         const tripId = momentToTrip.get(r.moment_id);
-        if (tripId) addCandidate(tripId, r.user_id);
+        if (tripId) throughMoment.push([tripId, r.user_id, ((moments as any[]) ?? []).find((m) => m.id === r.moment_id).owner_id]);
       }
     }
   } catch {
     return empty;
   }
 
-  const allIds = new Set<string>();
-  for (const set of perTrip.values()) for (const id of set) allIds.add(id);
-  if (allIds.size === 0) return empty;
+  if (perTrip.size === 0 && throughMoment.length === 0) return empty;
 
   // §24 block propagation — fail-closed. Uncertain block state ⇒ show nobody.
   const [viewerBlocks, ownerBlocks] = await Promise.all([
@@ -468,6 +466,9 @@ async function loadTripPeople(
 
   const excluded = (uid: string): boolean =>
     uid === viewerId || viewerBlocks.has(uid) || ownerBlocks.has(uid);
+  // A moment is closed across a block with its maker, so nobody is told through it who was there.
+  for (const [tripId, uid, maker] of throughMoment) if (!viewerBlocks.has(maker) && !ownerBlocks.has(maker)) addCandidate(tripId, uid);
+  const allIds = new Set([...perTrip.values()].flatMap((set) => [...set]));
 
   const visibleIds = [...allIds].filter((id) => !excluded(id));
   if (visibleIds.length === 0) return empty;
@@ -542,12 +543,12 @@ const JOURNEY_ATTENDING_STATUSES = new Set(["going"]);
  * May this viewer be told this event was part of the owner's journey?
  *
  * `event_visibility` is public|friends_only|invite_only
- * (`baseline/20260819_baseline_structure.sql:189`). The ladder is the SAME one
- * `tripVisibleToViewer` already applies to the trip that contains it — public to
- * anyone permitted to see the trip, the restricted tier only to a viewer with the
- * relationship, and the closed tier to the owner alone — so an event can never be
- * a wider disclosure than the journey it hangs on. An unrecognised visibility
- * falls through to the owner-only arm (fail-closed).
+ * (`baseline/20260819_baseline_structure.sql:189`). It is asked of a trip that is
+ * already open to the viewer, and before the event's own page (eventsOnJourney):
+ * the restricted tier only to a friend of this person or somebody on a trip with
+ * them, since a journey also says that they were there, and the closed tier to
+ * the owner alone. An unrecognised visibility falls through to the owner-only
+ * arm (fail-closed).
  */
 function eventVisibleToViewer(visibility: unknown, perms: JourneyPermissions): boolean {
   if (perms.isSelf) return true;
@@ -599,7 +600,7 @@ async function loadTripEvents(
   const tripIds = trips.map((t) => t.id).filter(Boolean);
   if (tripIds.length === 0) return empty;
 
-  const COLUMNS = "id, trip_id, host_id, title, city, country, starts_at, ends_at, state, visibility";
+  const COLUMNS = "id, trip_id, circle_id, host_id, title, city, country, starts_at, ends_at, state, visibility, verified_only, trust_score_min, age_min, age_max";
   let rooted: any[] = [];
   let rsvped: any[] = [];
   try {
@@ -612,7 +613,7 @@ async function loadTripEvents(
     const attendedIds = (((rsvpRes as any).data as any[]) ?? [])
       .filter((r) => JOURNEY_ATTENDING_STATUSES.has(norm(r.status)))
       .map((r) => r.event_id)
-      .filter(Boolean);
+      .filter(Boolean); rooted = rooted.filter((e) => norm(e.host_id) === norm(ownerId) || attendedIds.includes(e.id)); // naming the trip does not make its owner an attendee
     if (attendedIds.length > 0) {
       const res = await sc.from("events").select(COLUMNS).in("id", attendedIds);
       if ((res as any).error) return empty;
@@ -622,12 +623,12 @@ async function loadTripEvents(
     return empty;
   }
 
-  const out = new Map<string, JourneyEvent[]>();
+  const out = new Map<string, JourneyEvent[]>(), told = await eventsOnJourney(sc, trips, rooted, rsvped, perms);
   const seen = new Map<string, Set<string>>(); // tripId → event ids already attached
   const attach = (tripId: string, row: any, role: JourneyEvent["role"]) => {
     if (!tripId || !row?.id) return;
     if (!JOURNEY_EVENT_STATES.has(norm(row.state))) return;
-    if (!eventVisibleToViewer(row.visibility, perms)) return;
+    if (!told.has(row.id)) return;
     const already = seen.get(tripId) ?? new Set<string>();
     if (already.has(row.id)) return;
     already.add(row.id);
@@ -706,7 +707,7 @@ async function loadTripRecommendations(
     const res = await sc
       .from("hidden_gems")
       .select(
-        "id, submitted_by, name, category, city, country, neighborhood, status, sensitivity_level, merged_into, created_at",
+        "id, submitted_by, name, category, city, country, neighborhood, status, sensitivity_level, visibility, moderation_status, merged_into, created_at",
       )
       .eq("submitted_by", ownerId);
     if ((res as any).error) return empty;
@@ -770,8 +771,8 @@ async function loadAttachments(
   stamps: Map<string, JourneyStamp[]>,
   perms: JourneyPermissions,
 ): Promise<JourneyAttachments> {
-  const [people, events, recommendations] = await Promise.all([
-    loadTripPeople(sc, ownerId, visible.map((t) => t.id), perms.viewerId ?? null),
+  const shelves = await loadCollectionVisibility(sc, ownerId, effectiveCallerCtx(perms)); const [people, events, recommendations] = await Promise.all([ // a shelf that is closed on the passport is closed here
+    loadTripPeople(sc, ownerId, visible.filter((t) => t.crew_withheld !== true).map((t) => t.id), perms.viewerId ?? null),
     loadTripEvents(sc, ownerId, visible, perms),
     loadTripRecommendations(sc, ownerId, visible, perms),
   ]);
@@ -779,8 +780,8 @@ async function loadAttachments(
     // §29 step 9: gate EACH memory by its own visibility before it is attached to
     // a trip — a public trip must not leak its private/circle_only/trip_crew
     // memories.
-    memories: memoriesByTrip(filterMemories(allMemories as any[], effectiveCallerCtx(perms)) as any[]),
-    stamps,
+    memories: shelves.memories ? memoriesByTrip(filterMemories(allMemories as any[], effectiveCallerCtx(perms)) as any[]) : new Map(),
+    stamps: shelves.stamps ? stamps : new Map(),
     people,
     events,
     recommendations,
@@ -801,10 +802,10 @@ export async function buildJourneys(
   const [trips, allMemories, stampMap] = await Promise.all([
     loadUserTrips(sc, userId),
     loadMemories(sc, userId).catch(() => [] as any[]),
-    stampsByTrip(sc, userId),
+    stampsByTrip(sc, userId, effectiveCallerCtx(perms)),
   ]);
 
-  const visible = trips.filter((t) => tripVisibleToViewer(t, perms));
+  const visible = await visibleTrips(sc, userId, trips, perms);
   if (visible.length === 0) return empty;
 
   const attachments = await loadAttachments(sc, userId, visible, allMemories as any[], stampMap, perms);
@@ -840,9 +841,9 @@ export async function buildFeaturedJourney(
   const [trips, allMemories, stampMap] = await Promise.all([
     loadUserTrips(sc, userId),
     loadMemories(sc, userId).catch(() => [] as any[]),
-    stampsByTrip(sc, userId),
+    stampsByTrip(sc, userId, effectiveCallerCtx(perms)),
   ]);
-  const visible = trips.filter((t) => tripVisibleToViewer(t, perms));
+  const visible = await visibleTrips(sc, userId, trips, perms);
   if (visible.length === 0) return null;
   // Same attachment gather as buildJourneys — same per-memory visibility gate,
   // same block-filtered people, same events and recommendations — so the
@@ -870,7 +871,7 @@ function pickFeatured(
     const weight = journeyWeight({
       memoryCount: at.memories.length,
       stampCount: at.stamps.length,
-      durationDays: durationDaysOf(t.start_date, t.end_date) ?? 0,
+      durationDays: t.dates_withheld ? 0 : durationDaysOf(t.start_date, t.end_date) ?? 0,
       completed: t.status === "completed",
     });
     if (weight <= 0) continue;
@@ -916,4 +917,44 @@ function groupJourneys(journeys: JourneyProjection[]): JourneysProjection["years
   // Sort years descending (newest first; unknown last).
   years.sort((a, b) => (b.year ?? -1) - (a.year ?? -1));
   return years;
+}
+
+/** The trips this viewer may see; without those that are not over, when the person does not show their coming trips. One whose dates they are not told is marked, and its events, which have dates, stay out. One they are not on is marked too: its people stay out, and its city when the page keeps that back. */
+async function visibleTrips(sc: SupabaseClient, userId: string, trips: any[], perms: JourneyPermissions): Promise<any[]> {
+  if (perms.isSelf) return trips;
+  const [open, { showUpcomingTrips, showPastTrips }] = await Promise.all([openTrips(sc, perms.viewerId, trips), loadOwnerFieldVisibility(sc, userId)]);
+  const visible = trips.filter((t) => tripVisibleToViewer(t, perms, open) && (tripHasEnded(t) ? showPastTrips : showUpcomingTrips));
+  const undated = await tripsWithoutDates(sc, perms.viewerId, visible);
+  return visible.map((t) => { const visitor = open.get(t.id) === "visitor", hidden = visitor && t.show_destination_city === false; return { ...t, destination_city: hidden ? null : t.destination_city, city_withheld: hidden, dates_withheld: undated.has(t.id), crew_withheld: visitor }; });
+}
+
+/** How many events are asked about at once: their ids travel in the address of the request. */
+const EVENTS_AT_ONCE = 100;
+
+/**
+ * Of the events that belong to these trips, the ids of those this viewer may be told: the tiers above, and then only what
+ * the event's own page opens to them (a block with its host, its audience, its limits). What cannot be read names nothing,
+ * and nothing is named to a reader who is not known: that page needs a sign-in.
+ */
+async function eventsOnJourney(sc: SupabaseClient, trips: any[], rooted: any[], attended: any[], perms: JourneyPermissions): Promise<ReadonlySet<string>> {
+  const during = attended.filter((e) => trips.some((t) => withinTripWindow(e.starts_at, tripWindow(t))));
+  const asked = new Map([...rooted, ...during].filter((e) => eventVisibleToViewer(e.visibility, perms)).map((e) => [e.id as string, e]));
+  if (perms.isSelf) return new Set(asked.keys());
+  if (!perms.viewerId || asked.size === 0) return new Set();
+  const { eventsStillOpenTo } = await import("../../compass/CompassEventAccess.js"); // here, because it loads the event routes
+  const told = new Set<string>(), rows = [...asked.values()];
+  for (let i = 0; i < rows.length; i += EVENTS_AT_ONCE) {
+    const open = await eventsStillOpenTo(sc, rows.slice(i, i + EVENTS_AT_ONCE), perms.viewerId);
+    if (open === null) return new Set();
+    for (const e of open) told.add(e.id);
+  }
+  return told;
+}
+
+/**
+ * What hangs on a trip whose page keeps its city back, for this journey: a memory and a stamp stay without the city.
+ * Events and recommendations, which are chosen by place or lead to one, stay out (projectWith).
+ */
+function withoutCity<T extends { city: string | null }>(items: T[]): T[] {
+  return items.map((item) => ({ ...item, city: null }));
 }

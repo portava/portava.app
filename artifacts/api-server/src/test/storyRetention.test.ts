@@ -112,7 +112,10 @@ function matches(row: Row, filters: Array<[string, string, any]>): boolean {
     const v = row[col];
     switch (op) {
       case "eq": return v === val;
+      case "neq": return v !== val;
       case "in": return (val as any[]).includes(v);
+      // No row of this file has a list or a text to look into: fileUses.test.ts asks those questions.
+      case "ov": case "ilike": return false;
       case "isNull": return v === null || v === undefined;
       case "notNull": return v !== null && v !== undefined;
       case "lt": return v !== null && v !== undefined && String(v) < String(val);
@@ -145,6 +148,8 @@ function makeClient(db: FakeDb): any {
     let orderCol: string | null = null;
     let orderAsc = true;
     let limitN: number | null = null;
+    let firstN = 0;
+    let withStory = false;
     let mode: "select" | "update" | "delete" | "upsert" = "select";
     let patch: Row | null = null;
     let upsertRows: Row[] = [];
@@ -153,7 +158,10 @@ function makeClient(db: FakeDb): any {
     let headMode = false;
 
     const selected = (): Row[] => {
-      let out = db.rows(table).filter((r) => matches(r, filters));
+      // `stories!inner(…)`: a row beside its story, whose columns can be filtered on.
+      const story = (r: Row) => db.rows("stories").find((s) => s.id === r.story_id);
+      const joined = db.rows(table).flatMap((r) => (!withStory ? [r] : story(r) ? [{ ...r, "stories.expires_at": story(r)!.expires_at }] : []));
+      let out = joined.filter((r) => matches(r, filters));
       if (orderCol) {
         out = [...out].sort((a, b) => {
           const av = String(a[orderCol!] ?? "");
@@ -161,7 +169,7 @@ function makeClient(db: FakeDb): any {
           return orderAsc ? av.localeCompare(bv) : bv.localeCompare(av);
         });
       }
-      if (limitN !== null) out = out.slice(0, limitN);
+      if (limitN !== null) out = out.slice(firstN, firstN + limitN);
       return out;
     };
 
@@ -223,7 +231,8 @@ function makeClient(db: FakeDb): any {
     };
 
     const builder: any = {
-      select(_cols?: string, opts?: any) {
+      select(cols?: string, opts?: any) {
+        if (cols?.includes("stories!inner(")) withStory = true;
         if (mode !== "update" && mode !== "delete" && mode !== "upsert") mode = "select";
         if (opts?.count) countMode = true;
         if (opts?.head) headMode = true;
@@ -239,6 +248,9 @@ function makeClient(db: FakeDb): any {
       },
       eq(c: string, v: any) { filters.push([c, "eq", v]); return builder; },
       in(c: string, v: any[]) { filters.push([c, "in", v]); return builder; },
+      neq(c: string, v: any) { filters.push([c, "neq", v]); return builder; },
+      overlaps(c: string, v: any) { filters.push([c, "ov", v]); return builder; },
+      ilike(c: string, v: any) { filters.push([c, "ilike", v]); return builder; },
       is(c: string, v: any) { filters.push([c, v === null ? "isNull" : "eq", v]); return builder; },
       not(c: string, op: string, v: any) {
         if (op === "is" && v === null) filters.push([c, "notNull", null]);
@@ -251,6 +263,7 @@ function makeClient(db: FakeDb): any {
       gt(c: string, v: any) { filters.push([c, "gt", v]); return builder; },
       order(c: string, o: any = {}) { orderCol = c; orderAsc = o.ascending !== false; return builder; },
       limit(n: number) { limitN = n; return builder; },
+      range(from: number, to: number) { firstN = from; limitN = to - from + 1; return builder; },
       maybeSingle() {
         const r = run();
         if (r.error) return Promise.resolve({ data: null, error: r.error });
@@ -806,6 +819,11 @@ describe("the reference guard", () => {
     assert.deepEqual(derivedStoragePaths("u/1.thumb.jpg"), []);
     assert.deepEqual(derivedStoragePaths("u/1.feed.jpg"), []);
     assert.deepEqual(derivedStoragePaths("u/1.jpg"), ["u/1.thumb.jpg", "u/1.feed.jpg"]);
+    // A video has a still picture beside it, whose name keeps the whole name of
+    // the video. The server makes none in a folder that an app could write to.
+    assert.deepEqual(derivedStoragePaths("u/1.mp4"), ["u/1.thumb.jpg", "u/1.feed.jpg", "u/1.mp4.poster.jpg"]);
+    assert.deepEqual(derivedStoragePaths("u/1.mp4.poster.jpg"), []);
+    assert.deepEqual(derivedStoragePaths("stories/u/1.mp4"), ["stories/u/1.thumb.jpg", "stories/u/1.feed.jpg"]);
     // No extension, and a dot that belongs to a directory, both give no base.
     assert.deepEqual(derivedStoragePaths("u/1"), []);
     assert.deepEqual(derivedStoragePaths("u.v/1"), []);
@@ -859,6 +877,62 @@ describe("the reference guard", () => {
 
     assert.equal(refs.get(storyUrl("x"))!.kind, "referenced");
     assert.match(refs.get(storyUrl("x"))!.detail, /memory_items\.media_url/);
+  });
+});
+
+describe("a file belongs to the person its path names", () => {
+  const SOMEONE_ELSE = "22222222-2222-2222-2222-222222222222";
+  let db: FakeDb; let sc: any;
+  beforeEach(() => { db = freshDb(); sc = makeClient(db); });
+
+  it("keeps a file whose path names another person, with its copies, and settles the entry for good", async () => {
+    for (const [id, bucket, path] of [
+      ["a", "post-media", `${SOMEONE_ELSE}/photo.jpg`],
+      ["b", "post-media", `stories/${SOMEONE_ELSE}/photo.jpg`],
+      ["c", "profile-media", `avatars/${SOMEONE_ELSE}/photo.jpg`],
+      ["d", "post-media", "covers/no-owner.jpg"],
+    ] as const) {
+      seedStory(db, id, { media_url: `${bucket}/${path}` });
+      db.objects(bucket).add(path);
+      db.objects(bucket).add(path.replace(".jpg", ".feed.jpg"));
+    }
+    await enqueueDueStories(sc, CFG as any, NOW, 100);
+
+    const out = await processPurgeQueue(sc, NOW, 100);
+
+    for (const [bucket, path] of [["post-media", `${SOMEONE_ELSE}/photo`], ["post-media", `stories/${SOMEONE_ELSE}/photo`], ["profile-media", `avatars/${SOMEONE_ELSE}/photo`], ["post-media", "covers/no-owner"]] as const) {
+      assert.ok(db.objects(bucket).has(`${path}.jpg`), `${path} must stay`);
+      assert.ok(db.objects(bucket).has(`${path}.feed.jpg`), `${path} feed copy must stay`);
+    }
+    assert.equal(out.objectsDeleted, 0);
+    assert.equal(out.retained, 4, "counted as kept, not as deleted");
+    assert.equal(out.completed, 4);
+    assert.deepEqual(out.failures, [], "keeping the file is the outcome, not a failure");
+    assert.equal(db.rows("stories").length, 0, "the Story itself still ends");
+    assert.equal(db.rows("story_purge_queue").length, 0, "and nothing is left to try again");
+    const again = await processPurgeQueue(sc, NOW + DAY, 100);
+    assert.equal(again.completed + again.deferred, 0);
+  });
+
+  it("settles that entry even while the reference tables cannot be read, because nothing is removed", async () => {
+    seedStory(db, "a", { media_url: `post-media/${SOMEONE_ELSE}/photo.jpg` });
+    db.objects("post-media").add(`${SOMEONE_ELSE}/photo.jpg`);
+    await enqueueDueStories(sc, CFG as any, NOW, 100);
+    db.readErrors.highlights = { code: "57014", message: "timeout" };
+    const out = await processPurgeQueue(sc, NOW, 100);
+    assert.equal(out.retained, 1);
+    assert.ok(db.objects("post-media").has(`${SOMEONE_ELSE}/photo.jpg`));
+    assert.equal(db.rows("story_purge_queue").length, 0);
+  });
+
+  it("removes the owner's own file in the flat form too", async () => {
+    seedStory(db, "a", { media_url: `post-media/${OWNER}/a.jpg` });
+    db.objects("post-media").add(`${OWNER}/a.jpg`);
+    await enqueueDueStories(sc, CFG as any, NOW, 100);
+    const out = await processPurgeQueue(sc, NOW, 100);
+    assert.equal(out.completed, 1);
+    assert.equal(out.retained, 0);
+    assert.ok(!db.objects("post-media").has(`${OWNER}/a.jpg`));
   });
 });
 

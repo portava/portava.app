@@ -5,7 +5,7 @@
 > **§11's first bullet is false at `f71cfb85f`.** It says of §§3–10: *"No migration, no table, no
 > route, no flag."* All four nouns exist. **Nine** migrations implement §§4–10's shapes — 2901, 2920,
 > 2921, 2922, 2930, 3385, 3386, 3387, 3510 — creating **five** tables plus a view; **two** mounted
-> routers serve **eight** endpoints (`artifacts/api-server/src/routes/index.ts:251#router.use(rentABuddyMarketplaceRouter);`);
+> routers serve **eight** endpoints (`artifacts/api-server/src/routes/index.ts:253#router.use(rentABuddyMarketplaceRouter);`);
 > and `creator_attribution_enabled` is a flag, seeded FALSE
 > (`artifacts/api-server/src/migrations/2922_creator_attribution_flag.sql:60#false,`). The body below
 > is unedited and describes 2026-09-07; these corrections take precedence. The full inventory, with
@@ -25,7 +25,7 @@
 > **Three §1 claims have also gone stale, all in the safe direction.** §1.3.3's three disagreeing
 > fee constants are gone (one resolver, no numeric fallback). §1.4's *"unguarded transitions"* is
 > fixed — payout hold and release are compare-and-swap
-> (`artifacts/api-server/src/routes/rentABuddySpec.ts:2403#PAYOUT_NOT_HOLDABLE_FROM`). The tip path
+> (`artifacts/api-server/src/routes/rentABuddySpec.ts:2249#PAYOUT_NOT_HOLDABLE_FROM`). The tip path
 > is one accumulating transaction, not three best-effort writes.
 >
 > **What §11 still gets right, and why.** Portava moves no money. No payment processor is installed
@@ -63,16 +63,16 @@ design.
 ### 1.1 Rent-A-Buddy: priced, never charged
 
 Rent-A-Buddy is the only surface in the tree that computes a price a human owes another human.
-Price is **server-computed**, never client-supplied: `routes/rentABuddy.ts:1591-1594` derives
+Price is **server-computed**, never client-supplied: `routes/rentABuddy.ts:1615-1618` derives
 `total_usd` from the buddy profile's `hourly_rate_usd × duration_h`, then splits it into
 `deposit_usd` / `cash_balance_usd` according to `payment_mode`.
 
 The two routes that would take the money are **honest stubs**. `POST
 /rent-a-buddy/bookings/:id/pay-deposit` and `.../pay-full` return **503** with
-`payment_stub: true` and no side effects (`routes/rentABuddy.ts:1700-1718`). The comment above
+`payment_stub: true` and no side effects (`routes/rentABuddy.ts:1724-1742`). The comment above
 them states the reason exactly: *"Return 503 so no booking is ever marked 'paid' and no false
 milestone notification is sent."* `GET /rent-a-buddy/bookings/:id/refund-eligibility` is a **501**
-with no body logic at all (`routes/rentABuddy.ts:3219-3224`).
+with no body logic at all (`routes/rentABuddy.ts:3243-3248`).
 
 **No payment processor is installed.** No `package.json` in the tree depends on Stripe or any
 other processor. The only Stripe reference in `artifacts/api-server/src` is **Stripe *Identity***
@@ -121,13 +121,13 @@ shape, and each one is a reason section 5 chooses double-entry instead:
 1. **It records money as collected that was never collected.** The upsert set
    `in_app_amount_collected: Number(booking.deposit_usd ?? 0)`. For
    `payment_mode = 'full_in_app'`, `deposit_usd` **is** the whole total
-   (`routes/rentABuddy.ts:1593`). So a full-in-app booking booked its entire value as in-app
+   (`services/rentBuddy/PricingService.ts:214#depositUsd: total`). So a full-in-app booking booked its entire value as in-app
    collected at the moment of booking, while `pay-full` returns 503 and no money exists.
    **CLOSED, 2026-10-04 — in FIVE places, not one.** The writer was repaired first and the
    aggregates over the same table were not, so for a while the ledger row said 0 while every
    dashboard built from `rent_buddy_bookings` still said a deposit had been taken. All five now
    answer through one producer,
-   `artifacts/api-server/src/lib/rentBuddyCollectedMoney.ts:71#export function collectedInAppUsd(`:
+   `artifacts/api-server/src/lib/rentBuddyCollectedMoney.ts:75#export function collectedInAppUsd(`:
    - the writer — `artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:247#    in_app_amount_collected: fromMinor(0),`,
      derived from entries `2901` CHECK-constrains to record no settlement;
    - `GET /rent-a-buddy/me/earnings/summary` — `completed.depositCollected` and
@@ -150,14 +150,14 @@ shape, and each one is a reason section 5 chooses double-entry instead:
    report a negative balance to every full-in-app buddy, which is a second wrong number rather than
    a repair. 11 of the 19 cases in
    `artifacts/api-server/src/test/rentBuddyCollectedMoney.test.ts:1#/**` fail against `f71cfb85f`.
-2. **It never settles.** `is_estimated: true` and `cash_balance_confirmed: false` are written at
-   creation (`lib/rentBuddyEarningsLedger.ts:98-99`) and no writer ever changes them —
-   `createEarningsLedgerEntry` is the only writer in the tree; every other reference is a SELECT
-   (`routes/rentABuddyMarketplace.ts:1892`, `:2143`, `:2302`). The `is_estimated` flag the read
-   path branches on (`routes/rentABuddyMarketplace.ts:2281`) can therefore never be false.
+2. **Estimates and credits.** New ledger rows start with `artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:252#is_estimated: true` and `artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:251#cash_balance_confirmed: false`.
+   The summary checks credited bookings (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2381#readCreditedBookings(svc, auth.user.id)`).
+   The ledger endpoint reads the buddy’s rows (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2617#.from("rent_buddy_earnings_ledger")`, `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2619#.eq("buddy_user_id", auth.user.id)`).
+   It matches credits by booking ID (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2627#toLedgerEntryView(row, credited.bookings.get(String(row.booking_id)))`).
+   A credit clears the estimate flag in the response (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2602#isEstimated: credited === null ? row.is_estimated : false`). Payout requires separate evidence.
 3. **Three call sites compute net earnings three different ways, from two different fee
    constants.** `lib/rentBuddyEarningsLedger.ts:37,67` reads `rent_buddy_fee_rules` with a default
-   of **22 %**; `routes/rentABuddyMarketplace.ts:2178-2182` takes `ledger[0].platform_fee_percent`
+   of **22 %**; `routes/rentABuddyMarketplace.ts:2165-2169` takes `ledger[0].platform_fee_percent`
    — an arbitrary row's rate — and applies it to *every* completed booking, defaulting to 22 %;
    the earnings summary hard-coded **0.15**. The last of these is exactly the defect
    `docs/rent-buddy-audit.md:401-405` filed against "Task #1701 / #1703". **CLOSED, verified 2026-09-22:**
@@ -165,12 +165,12 @@ shape, and each one is a reason section 5 chooses double-entry instead:
    (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async function resolveFeeSchedule(`),
    with no numeric fallback arm. See `08` §2.3's 2026-09-22 correction for the measurement.
 4. **Aggregates are computed in the API process over an unbounded select.**
-   `routes/rentABuddy.ts:6250-6289` and `routes/rentABuddyMarketplace.ts:2136-2183` pull booking
+   `routes/rentABuddy.ts:6311-6350` and `routes/rentABuddyMarketplace.ts:2123-2170` pull booking
    rows and sum them in JavaScript with no pagination — PostgREST's default row cap silently
    truncates the sum for any buddy past it. That is the read-side twin of the counter problem in
    `.agents/memory/counter-update-atomicity.md`.
 
-The tip path shows the same shape at write time: `routes/rentABuddyMarketplace.ts:1878-1899`
+The tip path shows the same shape at write time: `routes/rentABuddyMarketplace.ts:1865-1886`
 performs **three unrelated writes** — an upsert into `rent_buddy_tips` keyed on `booking_id`, an
 UPDATE of the ledger's `tip_usd`, and an UPDATE of the booking's `tip_usd` — with no transaction
 and with the last two explicitly best-effort. The upsert also **replaces** rather than accumulates,
@@ -178,8 +178,8 @@ so a second tip overwrites the first.
 
 ### 1.4 `rent_buddy_payouts`: a lifecycle nothing can enter
 
-Two admin routes move a payout: hold (`routes/rentABuddySpec.ts:2159-2192`) and release
-(`:2197-2229`). **Nothing in the repository ever inserts a `rent_buddy_payouts` row** — a
+Two admin routes move a payout: hold (`routes/rentABuddySpec.ts:1994-2027`) and release
+(`:2028-2060`). **Nothing in the repository ever inserts a `rent_buddy_payouts` row** — a
 repo-wide grep for the table finds only those two UPDATEs plus manifest/hash entries. The table
 can only ever be empty, so the hold/release routes operate on rows that no code creates. This is
 the same failure shape as the serve point with no caller in `00_STATUS.md` ("implemented,
@@ -520,7 +520,7 @@ values become derived reads over the entries, not a column someone remembers to 
 
 Cash bookings sit outside all of this, and the design must not pretend otherwise. `payment_mode =
 'deposit_plus_cash'` leaves `cash_balance_usd` to be settled hand-to-hand, confirmed only by two
-booleans on the booking (`routes/rentABuddy.ts:2617-2626`). `docs/rent-buddy-audit.md:397` names the
+booleans on the booking (`routes/rentABuddy.ts:2641-2650`). `docs/rent-buddy-audit.md:397` names the
 consequence: *"A buddy could confirm an inflated cash amount."* The confirm-cash route also reads
 the booking and then writes it in a separate statement (`:2584-2600`), so two simultaneous
 confirmations race. **Cash is not booked to the ledger as platform money.** At most it is recorded
@@ -559,7 +559,7 @@ view without ever claiming the platform holds it.
 **Audit.** Every transition is already-recorded by construction — the ledger is append-only (I2),
 `buddy_booking_events` records booking transitions with an actor (`baseline:3788-3797`), and
 `rent_buddy_admin_actions` records admin acts (`baseline:8875-8884`, written at
-`routes/rentABuddySpec.ts:2184-2190`). What is missing today and must not be missing here: an admin
+`routes/rentABuddySpec.ts:2019-2025`). What is missing today and must not be missing here: an admin
 money action's audit write is currently **fire-and-forget after** the state change, so a failed
 audit insert leaves an unlogged release. Under this design the audit row is inside the same
 transaction as the entries; if it cannot be written, the money does not move.
@@ -568,7 +568,7 @@ transaction as the entries; if it cannot be written, the money does not move.
 ledger resolved it easily: non-cash, so no tax obligation, so erase with the contributions that
 earned it (`2204:30-32`). **Real money cannot take that route.** Meanwhile the current money tables
 — `rent_buddy_bookings`, `rent_buddy_earnings_ledger`, `rent_buddy_payouts`, `rent_buddy_tips` —
-are all in `UNCLASSIFIED_BACKLOG` in `lib/deletionDispositions.ts:622-639`, which that file is
+are all in `UNCLASSIFIED_BACKLOG` in `lib/deletionDispositions.ts:623-640`, which that file is
 explicit is **"NOT a decision"**: the data survives account deletion and nobody has said whether it
 should (`lib/deletionDispositions.ts:20-27`). The design's position is that financial records are
 `RETAINED_WITH_REASON` with a stated statutory period and the **personal** columns pseudonymised at
@@ -582,14 +582,14 @@ this document may make. It is recorded here so it cannot be inherited as silence
 - **Everything in sections 3–10.** No migration, no table, no route, no flag. This document is
   design; the repo state is section 1.
 - **A payment processor.** Not chosen, not installed, not stubbed beyond the two 503s
-  (`routes/rentABuddy.ts:1700-1718`). Choosing one is an owner decision with KYC, tax and fraud
+  (`routes/rentABuddy.ts:1724-1742`). Choosing one is an owner decision with KYC, tax and fraud
   consequences, exactly as `2170:12-15` states.
 - **Payout creation.** The table and the two admin transitions exist; **nothing inserts a row**
   (§1.4). The lifecycle in §9.1 has no entry point until a funding source exists.
 - **`payment_status` transitions.** The enum exists live; no reader, no writer (§1.2).
-- **Refund eligibility.** 501 (`routes/rentABuddy.ts:3219-3224`).
+- **Refund eligibility.** 501 (`routes/rentABuddy.ts:3243-3248`).
 - **Tax documents.** The earnings route says so to the user's face: *"Tax documents are not
-  available yet"* (`routes/rentABuddy.ts:6310`). `tax_withheld` in §5.2 is a reserved account type
+  available yet"* (`routes/rentABuddy.ts:8801#const taxNote =`). `tax_withheld` in §5.2 is a reserved account type
   with no writer.
 - **Cash-flow settlement of the cash half.** Deliberately out of ledger scope (§9.2).
 - **Any cash path for contributor rewards.** `intel_qiu_cash_pool` is a declared flag with a
@@ -623,7 +623,7 @@ Recorded because both read as current otherwise.
 - **`docs/rent-buddy-audit.md:380-389`** describes `pay-deposit`/`pay-full` as returning a fake
   `paymentIntent` with *"Complete payment via the Stripe payment sheet"* and emitting a milestone
   notification. **That is no longer true**: both routes now return 503 with no side effects
-  (`routes/rentABuddy.ts:1700-1718`), which is strictly more honest. The audit's §4.1 is stale in
+  (`routes/rentABuddy.ts:1724-1742`), which is strictly more honest. The audit's §4.1 is stale in
   the safe direction.
 - **`docs/rent-buddy-audit.md:393`** recommends *adding* a `payment_status` column. It already
   exists live as a seven-value enum (`baseline:635-643`) — and has neither reader nor writer, which
@@ -631,21 +631,21 @@ Recorded because both read as current otherwise.
 - **`docs/rent-buddy-audit.md:401-405`** (hard-coded 15 % platform fee) was filed against Task
   #1701/#1703 and was open at the earnings summary alongside *two* other independent fee
   computations (§1.3.3). **CLOSED, verified 2026-09-22** — see §1.3.3 and `08` §2.3.
-- **`docs/rent-buddy-product.md:203-207`** maps migration `0048` to *"Marketplace: platform fee,
+- **`docs/rent-buddy-product.md:211-215`** maps migration `0048` to *"Marketplace: platform fee,
   payment modes"*. In the archived root tree, `migrations/0048_booking_stay_connected.sql` is a
   two-column ALTER about connection opt-ins; the marketplace file is
   `artifacts/api-server/migrations/0048_rent_buddy_marketplace.sql` in the **frozen legacy** tree.
   Two trees share migration numbers. Read `docs/migrations.md:12-22` before citing a number, and
   cite the baseline dump for what is actually live.
 - **`migrations/2074_rent_buddy_kyc_gate_flag.sql:32-33`** says payments are *"two 501 responses"*;
-  they are 503 (`routes/rentABuddy.ts:1703`, `:1713`). Harmless drift, corrected here.
+  the deposit and full-payment handlers here return 503 (`routes/rentABuddy.ts:2547#return res.status(503)`, `routes/rentABuddy.ts:2557#return res.status(503)`).
 - **`migrations/0047_rent_buddy.sql`** (root, archived) grants the traveller `FOR ALL USING
   (auth.uid() = traveler_id)` on bookings — which would let a client edit `total_price`. The
   **live** schema does not: `rb_booking_parties` is SELECT-only and `rb_booking_traveler_ins` is
   INSERT-only (`baseline:30737-30753`). The archived file is not what production runs. A traveller
   can still INSERT a booking row directly with a client key under that policy, which is why the
   rule that prices are server-computed must eventually be a database CHECK or a
-  `SECURITY DEFINER` entry point, not only a convention in `routes/rentABuddy.ts:1591-1594`.
+  `SECURITY DEFINER` entry point, not only a convention in `routes/rentABuddy.ts:1615-1618`.
 
 ---
 

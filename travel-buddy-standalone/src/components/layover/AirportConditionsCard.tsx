@@ -40,8 +40,8 @@
  */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
-import { Users, AlertTriangle, RefreshCw } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { AlertTriangle, RefreshCw } from 'lucide-react-native';
+import { brand, voice } from '../../theme/brand.ts'; import { lay, press, WARN } from './layoverKit.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   getAirportObservations,
   submitAirportObservation,
@@ -207,9 +207,9 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
     try {
       const outcome = await submitAirportObservation(sessionId, { factType, value, submissionToken: token });
       if (lifetime.current !== owner || activeReport.current !== request) return;
-      if (!outcome.ok) { setNotice(outcome.message); return; }
+      if (!outcome.ok) { setNotice(errorCopy(outcome.message, 'Your report could not be sent. Please try again.')); return; }
       tokens.current.delete(key);
-      setNotice(outcome.duplicate ? 'Already recorded — thank you.' : 'Thank you — your report is in.');
+      setNotice(outcome.duplicate ? 'Already recorded. Thank you.' : 'Thank you. Your report is in.');
       await load();
     } catch {
       if (lifetime.current === owner && activeReport.current === request) {
@@ -225,28 +225,28 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
 
   if (state.kind === 'loading') {
     return (
-      <View style={styles.card}>
-        <Text style={styles.heading}>Live from the terminal</Text>
-        <ActivityIndicator color={color.deep} style={{ marginTop: space.md }} />
+      <View style={lay.panel}>
+        <Text accessibilityRole="header" style={styles.heading}>Live from the terminal</Text>
+        <ActivityIndicator color={brand.ink} style={lay.start} />
       </View>
     );
   }
 
   if (state.kind === 'unavailable') {
     return (
-      <View style={styles.card}>
-        <Text style={styles.heading}>Live from the terminal</Text>
+      <View style={lay.panel}>
+        <Text accessibilityRole="header" style={styles.heading}>Live from the terminal</Text>
         {/* NOT "no reports". An outage is a thing we could not read, and saying
             otherwise would be a claim about the airport we have no basis for. */}
-        <Text style={styles.body}>Reports for this airport could not be loaded.</Text>
+        <Text style={lay.body}>Reports for this airport could not be loaded.</Text>
         <Pressable
           onPress={() => { void load(); }}
           accessibilityRole="button"
           accessibilityLabel="Retry loading airport reports"
-          style={styles.retry}
+          style={press(lay.button, lay.start)}
         >
-          <RefreshCw size={13} color={color.deep} />
-          <Text style={styles.retryText}>Try again</Text>
+          <RefreshCw size={18} strokeWidth={2.4} color={brand.paper} />
+          <Text style={lay.buttonText}>Try again</Text>
         </Pressable>
       </View>
     );
@@ -255,10 +255,10 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
   const byType = new Map<string, AirportObservedFact>(state.data.facts.map((f) => [f.factType, f]));
 
   return (
-    <View style={styles.card}>
-      <Text style={styles.heading}>Live from the terminal</Text>
-      <Text style={styles.subhead}>
-        What other travellers are reporting at {state.data.airportRef}, and your chance to add to it.
+    <View style={lay.panel}>
+      <Text accessibilityRole="header" style={styles.heading}>Live from the terminal</Text>
+      <Text style={lay.quiet}>
+        What other travelers are reporting at {state.data.airportRef}, and your chance to add to it.
       </Text>
 
       {FACT_ORDER.map((factType) => {
@@ -274,15 +274,14 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
 
         return (
           <View key={factType} style={styles.block}>
-            <Text style={styles.blockTitle}>{ui.title}</Text>
+            <Text style={lay.lead}>{ui.title}</Text>
 
             {truth ? (
               <View style={styles.readingRow}>
                 <Text style={styles.reading}>{readingLabel(factType, truth.value)}</Text>
                 <View style={styles.metaRow}>
-                  <Users size={11} color={color.mute} />
                   <Text style={styles.meta}>
-                    {voices === 1 ? '1 traveller' : `${voices} travellers`}
+                    {voices === 1 ? '1 traveler' : `${voices} travelers`}
                     {ago ? ` · ${ago}` : ''}
                     {` · ${truth.confidence.toLowerCase()} confidence`}
                   </Text>
@@ -292,9 +291,9 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
                   // averaged. The server took the CONSERVATIVE side; hiding the
                   // flag would present a contested number as a settled one.
                   <View style={styles.conflictRow}>
-                    <AlertTriangle size={12} color={color.warn} />
+                    <AlertTriangle size={20} strokeWidth={2.3} color={WARN} />
                     <Text style={styles.conflictText}>
-                      Reports disagree — the more cautious one is shown.
+                      Reports disagree. The more cautious one is shown.
                     </Text>
                   </View>
                 ) : null}
@@ -310,16 +309,16 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
               // just reported believe their report was dropped. It was not; it
               // is counted and waiting. This is the same distinction the card
               // draws between an outage and an empty airport, one level down.
-              <Text style={styles.pending}>
-                {voices === 1 ? '1 traveller has' : `${voices} travellers have`} reported —
-                waiting for one more before we show a figure.
+              <Text style={lay.body}>
+                {voices === 1 ? '1 traveler has' : `${voices} travelers have`} reported.
+                Waiting for one more before we show a figure.
               </Text>
             ) : (
-              <Text style={styles.noReading}>No reading yet.</Text>
+              <Text style={lay.body}>No reading yet.</Text>
             )}
 
-            <Text style={styles.blurb}>{ui.blurb}</Text>
-            <View style={styles.chips}>
+            <Text style={lay.quiet}>{ui.blurb}</Text>
+            <View style={lay.row}>
               {ui.choices.map((choice) => {
                 const key = `${factType}:${choice.value}`;
                 const isBusy = busy === key;
@@ -331,11 +330,11 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
                     accessibilityRole="button"
                     accessibilityLabel={`Report ${ui.title}: ${choice.label}`}
                     accessibilityState={{ disabled: busy !== null, busy: isBusy }}
-                    style={[styles.chip, busy !== null && !isBusy ? styles.chipDim : null]}
+                    style={press(lay.chip, busy !== null && !isBusy && lay.off)}
                   >
                     {isBusy
-                      ? <ActivityIndicator size="small" color={color.deep} />
-                      : <Text style={styles.chipText}>{choice.label}</Text>}
+                      ? <ActivityIndicator size="small" color={brand.ink} />
+                      : <Text style={lay.chipText}>{choice.label}</Text>}
                   </Pressable>
                 );
               })}
@@ -344,9 +343,9 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
         );
       })}
 
-      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+      {notice ? <Text style={lay.lead} accessibilityLiveRegion="polite">{notice}</Text> : null}
 
-      <Text style={styles.footnote}>
+      <Text style={lay.quiet}>
         Reports are anonymous and expire on their own. We accept{' '}
         {state.data.rateLimit.maxPerWindow} of each kind every{' '}
         {state.data.rateLimit.windowMinutes} minutes.
@@ -356,62 +355,12 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.lg,
-    gap: space.sm,
-  },
-  heading: { ...t.heading, color: color.ink },
-  subhead: { ...t.small, color: color.mute },
-  body: { ...t.small, color: color.ink, marginTop: space.xs },
-  block: {
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    paddingTop: space.md,
-    marginTop: space.xs,
-    gap: space.xs,
-  },
-  blockTitle: { ...t.bodyStrong, color: color.ink },
-  readingRow: { gap: 2 },
-  reading: { ...t.title, color: color.deep },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  meta: { ...t.small, color: color.mute, fontSize: 12 },
-  noReading: { ...t.body, color: color.faint },
-  pending: { ...t.small, color: color.mute, lineHeight: 18 },
-  conflictRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginTop: space.xs,
-  },
-  conflictText: { ...t.small, color: color.warn, flex: 1, fontSize: 12 },
-  blurb: { ...t.small, color: color.mute, marginTop: space.xs },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
-  chip: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.pill,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    minWidth: 64,
-    minHeight: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipDim: { opacity: 0.45 },
-  chipText: { ...t.small, color: color.ink, fontWeight: '600' },
-  notice: { ...t.small, color: color.success, marginTop: space.xs },
-  footnote: { ...t.small, color: color.faint, fontSize: 11, marginTop: space.xs },
-  retry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginTop: space.sm,
-    alignSelf: 'flex-start',
-    minHeight: 36,
-  },
-  retryText: { ...t.small, color: color.deep, fontWeight: '600' },
+  heading: { ...lay.title, flex: undefined },
+  block: { ...lay.entry, gap: 10, paddingTop: 18, marginTop: 8 },
+  readingRow: { gap: 5 },
+  reading: { ...voice.section, color: brand.ink, fontVariant: ['tabular-nums'] },
+  metaRow: { flexDirection: 'row', alignItems: 'center' },
+  meta: { ...lay.quiet, flexShrink: 1 },
+  conflictRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
+  conflictText: { ...lay.warn, flex: 1 },
 });

@@ -11,28 +11,20 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Logger } from "pino";
+import type { Logger } from "pino"; import { errorText } from "../../lib/logger.js";
 import { resolveOrEnqueue, resolveOrEnqueueForDefinition } from "../../lib/stamps/StampCatalogService.js";
-import { resolveCountry } from "../../lib/stamps/countryLookup.js";
+import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
+import { readTripPresenceEvidence } from "./tripCompletionPresence.js";
+import { countryCodeFromName, resolveCountry } from "../../lib/stamps/countryLookup.js";
 import { resolveCountryWithGeocoding } from "../../lib/stamps/countryGeocoder.js";
 import { criteriaGate } from "../../lib/stamps/criteria/index.js";
+import { pushWantedNow, PUSH_USEFUL_FOR_MS } from "../../lib/pushRetryQueue.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { recordPassportEvent } from "../../lib/passportTelemetry.js";
 import { recordStampVerifiedTrustEvent } from "../trust/TrustEventService.js";
 import { isPresenceStamp } from "./nonPresenceStampAwards.js";
 
-/**
- * §12/TABLE 16 provenance tier for a StampAwardEngine award. Everything the
- * engine awards is server-derived (trip/event/contribution/system/admin/…) and
- * therefore a VERIFIED travel fact — never a client self-reported decorative
- * badge, which flows through a different path. Only an explicitly self-reported
- * source is downgraded to 'reported'. Drives whether a `stamp_verified` §32
- * event fires alongside `stamp_issued`.
- */
-const SELF_REPORTED_SOURCES = new Set(["self_reported", "self", "decorative"]);
-function stampVerificationTier(sourceType: string): "verified" | "reported" {
-  return SELF_REPORTED_SOURCES.has(String(sourceType).trim().toLowerCase()) ? "reported" : "verified";
-}
+import { achievementSourceVerification } from "./stampPresenceView.js"; import { newStampVisibility } from "./stampDefaultVisibility.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -107,19 +99,47 @@ async function validateSource(
   sc: SupabaseClient,
   sourceType: string,
   sourceId: string,
+  definitionSlug: string,
+  userId: string,
+  claimedCountry?: string,
 ): Promise<{ valid: boolean; reason: string }> {
+  const international = definitionSlug === "international_voyager";
+  if (international && (sourceType !== "trips" || !sourceId || sourceId === "none")) {
+    return { valid: false, reason: "trip_required" };
+  }
   if (!sourceId || sourceId === "none") return { valid: true, reason: "no_source_required" };
 
   try {
     if (sourceType === "trips") {
-      const { data } = await sc.from("trips").select("status").eq("id", sourceId).maybeSingle();
+      const { data, error } = await sc.from("trips")
+        .select("status, end_date, timezone, destination_country")
+        .eq("id", sourceId).maybeSingle();
+      if (error) return { valid: false, reason: "source_unreadable" };
       if (!data) return { valid: false, reason: "source_not_found" };
-      if (INVALID_TRIP_STATUSES.has((data as any).status)) {
-        return { valid: false, reason: `source_invalid_status:${(data as any).status}` };
+      if (INVALID_TRIP_STATUSES.has(data.status)) {
+        return { valid: false, reason: `source_invalid_status:${data.status}` };
+      }
+      if (international) {
+        // Check the source itself, including for direct grants and eligibility previews.
+        const trip = data;
+        const destination = countryCodeFromName(trip.destination_country);
+        if (!tripHasEnded(trip) || !destination || (claimedCountry && countryCodeFromName(claimedCountry) !== destination)) {
+          return { valid: false, reason: "international_trip_required" };
+        }
+        const [profile, presence] = await Promise.all([
+          sc.from("profiles").select("home_country").eq("id", userId).maybeSingle(),
+          readTripPresenceEvidence(sc, sourceId, [userId]),
+        ]);
+        if (!presence.present.has(userId)) {
+          return { valid: false, reason: presence.unreadable.length ? "presence_unreadable" : "trip_checkin_required" };
+        }
+        if (profile.error) return { valid: false, reason: "home_country_unreadable" };
+        const home = countryCodeFromName(profile.data?.home_country);
+        if (!home || home === destination) return { valid: false, reason: "international_trip_required" };
       }
     } else if (sourceType === "posts") {
-      const { data } = await sc.from("posts").select("status").eq("id", sourceId).maybeSingle();
-      if (!data) return { valid: false, reason: "source_not_found" };
+      const { data } = await sc.from("posts").select("status, post_status").eq("id", sourceId).maybeSingle();
+      if (!data) return { valid: false, reason: "source_not_found" }; if (["private", "canceled"].includes((data as any).post_status)) return { valid: false, reason: `source_invalid_status:${(data as any).post_status}` }; // taken down by a moderator (lib/postRejection.ts), or called off by its author
       if (INVALID_POST_STATUSES.has((data as any).status)) {
         return { valid: false, reason: `source_invalid_status:${(data as any).status}` };
       }
@@ -153,10 +173,19 @@ function buildIdempotencyKey(
 
 // ── Core award ────────────────────────────────────────────────────────────────
 
+// `switch_unreadable` and `definition_unavailable` are the read-failure twins of
+// `feature_disabled` and `definition_not_found`: the same fail-closed refusal
+// (nothing is awarded), reported apart so a caller that monitors skips can tell
+// an outage from an intentional off switch or a slug that does not exist.
 const WARN_REASONS = new Set([
   "feature_disabled",
+  "switch_unreadable",
   "definition_not_found",
+  "definition_unavailable",
   "source_validation_failed",
+  "source_unreadable",
+  "home_country_unreadable",
+  "presence_unreadable",
 ]);
 
 async function _awardStampCore(
@@ -169,17 +198,20 @@ async function _awardStampCore(
   // stamps.ts so that direct engine calls (e.g. awardTripCompletionStamps) are
   // also protected and cannot silently skip stamps.
   try {
-    const { data: v2Flag } = await sc
+    const { data: v2Flag, error: v2Err } = await sc
       .from("feature_flags")
       .select("enabled")
       .eq("flag", "stamp_system_v2_enabled")
       .maybeSingle();
+    if (v2Err) {
+      return { awarded: false, reason: "switch_unreadable" };
+    }
     if (v2Flag?.enabled !== true) {
       return { awarded: false, reason: "feature_disabled" };
     }
   } catch {
     // DB unavailable — fail-closed: do not award
-    return { awarded: false, reason: "feature_disabled" };
+    return { awarded: false, reason: "switch_unreadable" };
   }
 
   // 0b. Global kill-switch: passport_stamps_enabled
@@ -198,8 +230,9 @@ async function _awardStampCore(
   // during an incident had awards resume, durably, for the length of the blip.
   //
   // So: absent row → award proceeds (unchanged). Read ERROR → fail closed with
-  // the same `feature_disabled` reason step 0a already uses, which callers
-  // treat as a warn-level skip rather than an error. Nothing is awarded on an
+  // `switch_unreadable` (step 0a reports its unreadable switch the same way),
+  // a warn-level skip like `feature_disabled` but distinguishable from an
+  // operator's deliberate `enabled = false`. Nothing is awarded on an
   // unknown switch; an award skipped is retried by the next trigger, an award
   // wrongly granted is a durable row in someone's passport.
   try {
@@ -209,14 +242,14 @@ async function _awardStampCore(
       .eq("flag", "passport_stamps_enabled")
       .maybeSingle();
     if (flagErr) {
-      return { awarded: false, reason: "feature_disabled" };
+      return { awarded: false, reason: "switch_unreadable" };
     }
     if (flagRow !== null && (flagRow as any).enabled === false) {
       return { awarded: false, reason: "feature_disabled" };
     }
   } catch {
     // Fail-closed: an unreadable kill switch is treated as thrown.
-    return { awarded: false, reason: "feature_disabled" };
+    return { awarded: false, reason: "switch_unreadable" };
   }
 
   const {
@@ -258,7 +291,11 @@ async function _awardStampCore(
     .eq("slug", definitionSlug)
     .maybeSingle();
 
-  if (defErr || !def) {
+  if (defErr) {
+    // The catalog could not be read: fail closed, but not as "no such slug".
+    return { awarded: false, reason: "definition_unavailable" };
+  }
+  if (!def) {
     return { awarded: false, reason: "definition_not_found" };
   }
 
@@ -269,7 +306,7 @@ async function _awardStampCore(
   }
 
   // 2. Validate source-object state (reject revoked/cancelled/draft sources)
-  const sourceCheck = await validateSource(sc, sourceType, sourceId);
+  const sourceCheck = await validateSource(sc, sourceType, sourceId, definitionSlug, userId, rawCountry);
   if (!sourceCheck.valid) {
     return { awarded: false, reason: sourceCheck.reason };
   }
@@ -417,7 +454,7 @@ async function _awardStampCore(
   // made before giving up. On the next call to awardStamp with the same input the
   // recovery path above (skipToStampInsert) will attempt the insert again, so no
   // stamp is permanently lost.
-  const STAMP_INSERT_MAX_ATTEMPTS = 3;
+  const STAMP_INSERT_MAX_ATTEMPTS = 3; const visibility = await newStampVisibility(sc, userId, definition);
   let stampRow: any = null;
   let stampErr: any = null;
   for (let attempt = 0; attempt < STAMP_INSERT_MAX_ATTEMPTS; attempt++) {
@@ -437,7 +474,7 @@ async function _awardStampCore(
         lat:                 lat ?? null,
         lng:                 lng ?? null,
         metadata:            metadata ?? null,
-        visibility:          definition.visibility_default ?? "public",
+        visibility,
         display_on_passport: true,
         is_revoked:          false,
         awarded_by_admin_id: adminId ?? null,
@@ -458,6 +495,36 @@ async function _awardStampCore(
     //  - In the fresh-award path it means a concurrent award of the same
     //    (user, definition, source) won the race — the stamp is already earned.
     if ((stampErr as any).code === "23505") {
+      // user_stamps_live_once (4381): the person already holds this
+      // non-repeatable stamp from ANOTHER source. This source's award event
+      // (written above, or by an earlier attempt the heal path is retrying)
+      // never became a stamp, so it is withdrawn rather than left claiming one.
+      // A failed withdrawal is retried by the next call's heal path, which
+      // lands here again.
+      const constraintText = `${(stampErr as any).message ?? ""} ${(stampErr as any).details ?? ""}`;
+      if (/user_stamps_live_once/.test(constraintText)) {
+        // The trigger refuses under this name also when the stamp that is held
+        // comes from THIS source: another process finished the same award
+        // first. Then the record belongs to that stamp and stays. When it
+        // cannot be read whose stamp it is, nothing is withdrawn.
+        const held = await holdsStampFrom(sc, userId, definition.id, sourceType, sourceId);
+        if (held === null) return { awarded: false, reason: "eligibility_unavailable" };
+        if (held) return { awarded: false, reason: "already_awarded" };
+        const { error: withdrawErr } = await sc
+          .from("stamp_award_events")
+          .delete()
+          .eq("idempotency_key", idemKey)
+          .eq("status", "awarded");
+        if (withdrawErr) {
+          console.error(JSON.stringify({
+            event: "stamp.award.superseded_event_withdraw_failed",
+            user_id: userId,
+            definition_slug: definitionSlug,
+            source_type: sourceType,
+          }));
+        }
+        return { awarded: false, reason: "already_earned" };
+      }
       return {
         awarded: false,
         reason: skipToStampInsert ? "already_awarded" : "already_earned",
@@ -543,7 +610,7 @@ async function _awardStampCore(
       console.error(JSON.stringify({
         event:    "stamp.award.catalog_link_failed",
         stamp_id: newStampId,
-        error:    e?.message ?? String(e),
+        error:    errorText(e),
       }));
     }
   }).catch(() => {});
@@ -569,7 +636,7 @@ async function _awardStampCore(
           user_id:       userId,
           definition_id: definition.id,
           code:          (rpcErr as any).code ?? null,
-          error:         (rpcErr as any).message ?? String(rpcErr),
+          error:         errorText(rpcErr),
         }));
         return;
       }
@@ -592,7 +659,7 @@ async function _awardStampCore(
           user_id:       userId,
           definition_id: definition.id,
           code:          (progErr as any).code ?? null,
-          error:         (progErr as any).message ?? String(progErr),
+          error:         errorText(progErr),
           note:          "increment skipped — an unreadable current count must not be rewritten as 1",
         }));
         return;
@@ -639,7 +706,7 @@ async function _awardStampCore(
           event:   "stamp.milestone.count_failed",
           user_id: userId,
           code:    (countErr as any).code ?? null,
-          error:   (countErr as any).message ?? String(countErr),
+          error:   errorText(countErr),
           note:    "milestone check skipped — an unreadable count must not be read as zero stamps",
         }));
         return;
@@ -669,7 +736,7 @@ async function _awardStampCore(
             user_id:         userId,
             milestone_level: level,
             code:            (existingErr as any).code ?? null,
-            error:           (existingErr as any).message ?? String(existingErr),
+            error:           errorText(existingErr),
             note:            "milestone check aborted — an unreadable table must not be read as 'not yet awarded'",
           }));
           break;
@@ -705,12 +772,10 @@ async function _awardStampCore(
           }
           const milestoneLabel =
             level >= 10000 ? "10,000" : level >= 1000 ? "1,000" : "100";
-          const { sendPushNotification } = await import("../../lib/push.js");
-          await sendPushNotification([token], {
-            title: `${milestoneLabel} Stamps! ✨`,
-            body: `You've earned ${milestoneLabel} Stamps on Portava. Keep exploring!`,
-            data: { type: "stamp_milestone", level: String(level) },
-          }).catch(() => {});
+          const { sendPushNotification } = await import("../../lib/push.js"); const stampPush = { title: `${milestoneLabel} Stamps! ✨`, body: `You've earned ${milestoneLabel} Stamps on Rumazi. Keep exploring!`, data: { type: "stamp_milestone", level: String(level) } };
+          // Notification review of 2026-12-19, repair 5: the person's own push switch and quiet hours, as every other push asks them. Unreadable preferences are not consent.
+          if (!(await pushWantedNow(sc, userId, stampPush).catch(() => false))) break; if ((await (await import("../../lib/pushSessionGate.js")).endedSessionAddressesOf(sc, userId)).has(token)) break; // D38-1: not to a phone whose sign-in has ended
+          await sendPushNotification([token], { ...stampPush, ttl: PUSH_USEFUL_FOR_MS.unbacked! / 1_000 }).catch(() => {});
         }
 
         break; // only process the highest newly-crossed milestone per award
@@ -722,7 +787,7 @@ async function _awardStampCore(
         event:           "stamp.award.milestone_failed",
         user_id:         userId,
         milestone_level: activeLevel ?? null,
-        error:           e?.message ?? String(e),
+        error:           errorText(e),
       }));
     }
   }).catch(() => {});
@@ -732,7 +797,9 @@ async function _awardStampCore(
   // OFF, payload allow-listed, and it can never block or fail the award. Emitted
   // only on a genuine fresh award (this return), never on the already-earned /
   // recovery no-op paths above. `void` so the award result is not awaited on it.
-  const tier = stampVerificationTier(sourceType);
+  // Trust accepts two tiers. Unknown and self-declared sources never
+  // earn verified credit, matching the treatment on the Passport.
+  const tier = achievementSourceVerification(sourceType) === "verified" ? "verified" : "reported";
   {
     const evtPayload = {
       source: sourceType,
@@ -809,7 +876,7 @@ async function _awardStampCore(
       event:    "stamp.award.trust_event_failed",
       user_id:  userId,
       stamp_id: newStampId,
-      error:    e?.message ?? String(e),
+      error:    errorText(e),
     }));
   });
 
@@ -1002,7 +1069,7 @@ export async function checkEligibility(
   if (!definition.is_active) return { eligible: false, reason: "definition_inactive", definition };
 
   // Validate source state
-  const sourceCheck = await validateSource(sc, sourceType, sourceId);
+  const sourceCheck = await validateSource(sc, sourceType, sourceId, definitionSlug, userId);
   if (!sourceCheck.valid) return { eligible: false, reason: sourceCheck.reason, definition };
 
   // Criteria engine gate (Wave 3) — additive, flag-gated, no-op when the
@@ -1174,7 +1241,7 @@ export async function recalculateForUser(
         console.error(JSON.stringify({
           event: "stamp.recalculate.catalog_link_failed",
           definition_id: event.stamp_definition_id,
-          error: e?.message ?? String(e),
+          error: errorText(e),
         }));
       }
     }
@@ -1187,7 +1254,7 @@ export async function recalculateForUser(
       source_id:           event.source_id,
       catalog_id:          catalogId,
       metadata:            null,
-      visibility:          definition.visibility_default ?? "public",
+      visibility:          await newStampVisibility(sc, userId, definition),
       display_on_passport: true,
       is_revoked:          false,
       awarded_by_admin_id: event.admin_id,
@@ -1203,4 +1270,14 @@ export async function recalculateForUser(
   }
 
   return { checked, awarded, skipped };
+}
+
+/** Whether the person holds a live stamp from exactly this source. Null: it could not be read. */
+async function holdsStampFrom(
+  sc: SupabaseClient, userId: string, definitionId: string, sourceType: string, sourceId: string,
+): Promise<boolean | null> {
+  const live = sc.from("user_stamps").select("id").eq("user_id", userId)
+    .eq("stamp_definition_id", definitionId).eq("source_type", sourceType).eq("is_revoked", false);
+  const { data, error } = await (sourceId === "none" ? live.is("source_id", null) : live.eq("source_id", sourceId)).maybeSingle();
+  return error ? null : data !== null;
 }

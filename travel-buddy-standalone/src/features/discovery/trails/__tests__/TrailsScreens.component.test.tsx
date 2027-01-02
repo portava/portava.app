@@ -10,6 +10,9 @@ import { TrailsBrowser } from '../TrailsBrowser.tsx';
 import { TrailDetailView } from '../TrailDetailView.tsx';
 import { TrailCreateForm } from '../TrailCreateForm.tsx';
 
+// The library's own stand-in, with every other export kept.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+
 const T = { id: 't1', slug: 's', title: 'Bangkok After Dark', description: 'Night markets and rooftops', destination: 'bangkok', parentTrailId: null, lifecycle: 'active', createdAt: '2026-09-01T00:00:00Z' };
 const ok = <D,>(data: D) => ({ state: 'ok' as const, data });
 const noneMine = jest.fn().mockResolvedValue({ state: 'ok', data: [] });
@@ -99,6 +102,7 @@ describe('TrailDetailView', () => {
     follow: jest.fn().mockResolvedValue({ state: 'done', status: 200, data: { following: true } }),
     report: jest.fn().mockResolvedValue({ state: 'done', status: 202, data: { reported: true } }),
     loadPlaceName: placeName,
+    loadItemTitle: jest.fn(async (kind: string) => (kind === 'post' ? 'Noodles at midnight' : null)),
     ...over,
   });
 
@@ -111,6 +115,18 @@ describe('TrailDetailView', () => {
     await fireEvent.press(screen.getByTestId('trail-item-c1'));
     expect(onNavigate).toHaveBeenCalledWith('/place/p1');
     expect(screen.getByText('Not viewable in the app')).toBeTruthy();
+  });
+
+  it('names a post by its first line, and says "Post" only when it cannot be read', async () => {
+    const items = [{ id: 'x1', sourceType: 'post', sourceId: 'a' }, { id: 'x2', sourceType: 'event', sourceId: 'b' }];
+    const onNavigate = jest.fn();
+    await render(<TrailDetailView trailId="t1" onNavigate={onNavigate} {...deps({
+      loadModules: jest.fn().mockResolvedValue(ok([{ key: 'just_arrived', objective: 'recency', horizonMs: null, items, moreFromThisPlace: {}, explorationSlots: [] }])),
+    })} />);
+    await waitFor(() => screen.getByText('Noodles at midnight'));
+    expect(screen.getByText('Event')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('trail-item-x1'));
+    expect(onNavigate).toHaveBeenCalledWith('/post/a');
   });
 
   it('Follow shows the server\'s state, flips only on its answer, and an unreadable state is said — never "Follow"', async () => {

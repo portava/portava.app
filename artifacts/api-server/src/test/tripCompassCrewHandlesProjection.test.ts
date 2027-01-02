@@ -25,7 +25,7 @@ function setup(rows = [member(0), member(1)], override?: Override) {
     if (!url.pathname.endsWith("/trip_members")) return undefined;
     const selected = rows.filter((row) => `eq.${row.trip_id}` === url.searchParams.get("trip_id")
       && `eq.${row.status}` === url.searchParams.get("status")).slice(0, Number(url.searchParams.get("limit")));
-    return json(selected.map((row) => ({ profiles: row.profiles == null ? row.profiles : { handle: (row.profiles as Row).handle },
+    return json(selected.map((row) => ({ user_id: row.user_id, profiles: row.profiles == null ? row.profiles : { handle: (row.profiles as Row).handle },
       role: row.role, status: row.status })));
   });
 }
@@ -40,11 +40,26 @@ describe("TripCompassCrewHandlesProjection bounded request contract", () => {
       generatedAt: new Date(NOW).toISOString(), sourceTripVersion: 7, projectionSchemaVersion: 1, freshness: "live",
     } });
     assert.equal(COMPASS_CREW_HANDLES_READ_LIMIT, 8);
-    assert.deepEqual(requests.map(({ url, method }) => [url.pathname, method]), [["/rest/v1/trips", "GET"], ["/rest/v1/trip_members", "GET"]]);
+    assert.deepEqual(requests.map(({ url, method }) => [url.pathname, method]), [["/rest/v1/trips", "GET"], ["/rest/v1/trip_members", "GET"], ["/rest/v1/blocks", "GET"], ["/rest/v1/blocks", "GET"]]);
     assert.deepEqual(Object.fromEntries(requests[0]!.url.searchParams), { select: "version", id: `eq.${TRIP}` });
     assert.deepEqual(Object.fromEntries(requests[1]!.url.searchParams), {
-      select: "profiles(handle),role,status", trip_id: `eq.${TRIP}`, status: "eq.accepted", limit: "8",
+      select: "user_id,profiles(handle),role,status", trip_id: `eq.${TRIP}`, status: "eq.accepted", limit: "8",
     });
+  });
+
+  for (const [who, row] of [["the viewer blocked them", { blocker_id: VIEWER, blocked_id: OTHER }], ["they blocked the viewer", { blocker_id: OTHER, blocked_id: VIEWER }]] as const) {
+    it(`no handle across a block (${who}); a third person and the viewer stay, and the gap is counted`, async () => {
+      const { client } = setup([member(0), member(1), member(2)], (url) => url.pathname.endsWith("/blocks") ? json([row]) : undefined);
+      const result = await buildTripCompassCrewHandlesProjection(client, TRIP, VIEWER);
+      assert.ok(result.ok);
+      assert.deepEqual([result.projection.handles, result.projection.withheldCount], [["handle-0", "handle-2"], 1]);
+      assert.doesNotMatch(JSON.stringify(result), /handle-1|10000000-0000-4000-8000-000000000002/);
+    });
+  }
+
+  it("while blocks cannot be read the crew is unavailable, not empty", async () => {
+    const { client } = setup(undefined, (url) => url.pathname.endsWith("/blocks") ? json({ code: "XX000", message: "blocks unread" }, 400) : undefined);
+    assert.deepEqual(await buildTripCompassCrewHandlesProjection(client, TRIP, VIEWER), UNAVAILABLE);
   });
 
   it("preserves trip/status predicates before the cap without adding role or viewer filters", async () => {

@@ -49,6 +49,7 @@ function makeFeedItem(
 ): FeedItem {
   return {
     item: { id, type: "event" } as FeedItem["item"],
+    compassMatch: 0, communityScore: 0, rankingFactors: [],
     finalScore:       50,
     safetyPassed:     true,
     eligiblePassed:   true,
@@ -101,12 +102,30 @@ describe("dedupeByRecommendationId", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("enrichFeedWithRecommendationIds — repeated feed item", () => {
+  // The routes' own cache hits are driven in compassCacheBuildRoutes.test.ts.
+  it("enriching the same page again, or an already enriched one, issues a new receipt each time", () => {
+    const place = { ...makeFeedItem("place-123", "for_you"), item: { id: "place-123", type: "place" }, compassMatch: 30 } as FeedItem;
+    const original = makeFeed([{ name: "for_you", items: [place, place] }]);
+    const first = enrichFeedWithRecommendationIds(USER_ID, original);
+    const cached = enrichFeedWithRecommendationIds(USER_ID, first.enrichedFeed as FeedPage);
+    const later = enrichFeedWithRecommendationIds(USER_ID,
+      makeFeed([{ name: "for_you", items: [{ ...place, compassMatch: 90 }] }]));
+    const served = [first, cached, later].map(({ registrationRows }) => {
+      assert.equal(registrationRows.length, 1);
+      return registrationRows[0]!;
+    });
+    assert.equal(new Set(served.map(r => r.recommendation_id)).size, 3);
+    assert.deepEqual(served.map(r => r.ranking_factors?.compassMatch), [30, 30, 90]);
+    assert.equal((first.enrichedFeed as any).sections[0].items[0].recommendationId, served[0]!.recommendation_id);
+    for (const row of served) assert.equal(decodeRecommendationToken(row.recommendation_id)?.itemId, place.item.id);
+  });
+
   it("same item twice in one page yields NO duplicate recommendation_ids in the registration batch", () => {
     // Same item + same section + same explanation key ⇒ deterministic token collides
-    const dup1 = makeFeedItem("event-123", "for_you_today");
-    const dup2 = makeFeedItem("event-123", "for_you_today");
-    const other = makeFeedItem("event-456", "for_you_today");
-    const feed = makeFeed([{ name: "for_you_today", items: [dup1, dup2, other] }]);
+    const dup1 = makeFeedItem("event-123", "for_you");
+    const dup2 = makeFeedItem("event-123", "for_you");
+    const other = makeFeedItem("event-456", "for_you");
+    const feed = makeFeed([{ name: "for_you", items: [dup1, dup2, other] }]);
 
     const { registrationRows } = enrichFeedWithRecommendationIds(USER_ID, feed);
 
@@ -117,11 +136,11 @@ describe("enrichFeedWithRecommendationIds — repeated feed item", () => {
   });
 
   it("same item repeated across sections in one page also produces a unique batch", () => {
-    const a = makeFeedItem("event-123", "for_you_today");
-    const b = makeFeedItem("event-123", "happening_nearby");
+    const a = makeFeedItem("event-123", "for_you");
+    const b = makeFeedItem("event-123", "near_your_area");
     const feed = makeFeed([
-      { name: "for_you_today",    items: [a, a] },
-      { name: "happening_nearby", items: [b, b] },
+      { name: "for_you",    items: [a, a] },
+      { name: "near_your_area", items: [b, b] },
     ]);
 
     const { registrationRows } = enrichFeedWithRecommendationIds(USER_ID, feed);
@@ -131,8 +150,8 @@ describe("enrichFeedWithRecommendationIds — repeated feed item", () => {
   });
 
   it("every enriched item still carries a recommendationId decodable to a registered row", () => {
-    const dup = makeFeedItem("event-123", "for_you_today");
-    const feed = makeFeed([{ name: "for_you_today", items: [dup, dup] }]);
+    const dup = makeFeedItem("event-123", "for_you");
+    const feed = makeFeed([{ name: "for_you", items: [dup, dup] }]);
 
     const { enrichedFeed, registrationRows } = enrichFeedWithRecommendationIds(USER_ID, feed);
 

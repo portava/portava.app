@@ -24,7 +24,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { randomUUID } from "node:crypto";
-import { HAVE_DB, exec, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, scalar, seedUser } from "./localDb.js";
 import { makeTrailBridge } from "./trailPostgrestBridge.js";
 import { _setTestClient, _clearTestClient } from "../../lib/http.js";
 import trailsRouter from "../../routes/trails.js";
@@ -225,6 +225,7 @@ describe("H4 — DC-03: the four checks run over the right catalogue, and hostil
   before(() => {
     creationWas = scalar("SELECT enabled::text FROM public.feature_flags WHERE flag = 'trail_creation_enabled';");
     assert.equal(creationWas, "false", "3977 seeds the creation flag FALSE");
+    keepFlags("trail_creation_enabled"); // should the hook below fail
     exec("UPDATE public.feature_flags SET enabled = TRUE WHERE flag = 'trail_creation_enabled';");
   });
   after(() => {

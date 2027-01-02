@@ -29,7 +29,7 @@ interface FakeState {
   isFriend?: boolean;
   senderFollowsRecipient?: boolean;
   recipientFollowsSender?: boolean;
-  sharedTrip?: boolean;
+  sharedTrip?: boolean; tripStatus?: { sender?: string; recipient?: string }; // trip_members.status is NOT NULL DEFAULT 'accepted'
   sharedCircle?: boolean;
 }
 
@@ -39,7 +39,7 @@ function makeFakeClient(state: FakeState) {
     isFriend = false,
     senderFollowsRecipient = false,
     recipientFollowsSender = false,
-    sharedTrip = false,
+    sharedTrip = false, tripStatus = {},
     sharedCircle = false,
   } = state;
 
@@ -61,8 +61,8 @@ function makeFakeClient(state: FakeState) {
   // If sharedTrip=true, both A and B are members of trip-shared-1.
   const tripRows = sharedTrip
     ? [
-        { trip_id: 'trip-shared-1', user_id: A, role: 'member' },
-        { trip_id: 'trip-shared-1', user_id: B, role: 'member' },
+        { trip_id: 'trip-shared-1', user_id: A, role: 'member', status: tripStatus.sender ?? 'accepted' },
+        { trip_id: 'trip-shared-1', user_id: B, role: 'member', status: tripStatus.recipient ?? 'accepted' },
       ]
     : [];
 
@@ -260,3 +260,21 @@ test('followers privacy, sender not following recipient → requires_request', a
   const r = await canMessage(sc, A, B);
   assert.equal(r.verdict, 'requires_request');
 });
+
+// ---------------------------------------------------------------------------
+// D18-2: a trip is shared only while both are accepted members of it
+// ---------------------------------------------------------------------------
+for (const status of ['left', 'removed', 'invited', 'declined']) {
+  for (const who of ['sender', 'recipient'] as const) {
+    test(`shared trip, but the ${who} is '${status}' → no override`, async () => {
+      const sc = makeFakeClient({
+        settings: { message_privacy: 'friends', allow_message_requests: false, allow_trip_member_messages: true, allow_circle_member_messages: false },
+        sharedTrip: true,
+        tripStatus: { [who]: status },
+      });
+      const r = await canMessage(sc, A, B);
+      assert.equal(r.verdict, 'denied');
+      assert.equal(r.relationship_context.sharedTrip, false);
+    });
+  }
+}

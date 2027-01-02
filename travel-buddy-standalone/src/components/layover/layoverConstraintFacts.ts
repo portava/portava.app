@@ -124,9 +124,9 @@ const QUESTION_WHY: Record<DeclarableConstraintField, string> = {
   baggageMode:
     'Your answer decides whether you have time to leave the airport, so we are holding back anything outside it until you tell us.',
   airportChangeRequired:
-    'If your next flight leaves from a different airport, getting there comes first — so we are holding back anything outside this one until you confirm.',
+    'If your next flight leaves from a different airport, getting there comes first. So we are holding back anything outside this one until you confirm.',
   recheckRequired:
-    'On separate tickets you check in again, which takes time — so we are holding back anything outside the airport until you tell us.',
+    'On separate tickets you check in again, which takes time. So we are holding back anything outside the airport until you tell us.',
 };
 
 export function questionWhy(field: string): string {
@@ -144,7 +144,7 @@ export function questionWhy(field: string): string {
 export function creationNote(constraints: LayoverCreationConstraints | null | undefined): string | null {
   if (!constraints) return null;
   if (constraints.stored === 'not_stored') {
-    return 'Your bag details were not saved when you started this layover. Set them here — until you do, we count the time to collect and re-check a bag.';
+    return 'Your bag details were not saved when you started this layover. Set them here. Until you do, we count the time to collect and re-check a bag.';
   }
   return unsavedNote(constraints.unsaved);
 }
@@ -211,7 +211,7 @@ const PLAN_BLOCKED_TEXT = 'This plan leaves the airport, and we are not suggesti
 /** A landside plan whose gate the server did not state — an older server, or a payload that lost the field. */
 const PLAN_GATE_NOT_REPORTED: { code: string; sentence: string } = {
   code: 'gate_not_reported',
-  sentence: 'we could not confirm whether leaving the airport is cleared — check the answer at the top of this page',
+  sentence: 'we could not confirm whether leaving the airport is cleared. Check the answer at the top of this page',
 };
 
 /**
@@ -261,21 +261,21 @@ export function describePlanFit(
       const leavesAirport = planFit.hasLandsideStop === true || stops.some((s) => s.insideAirport !== true);
       const status = planFit.landside?.status;
       if (!leavesAirport || status === 'open') {
-        return { tone: 'fits', text: `${planned} — fits with room`, reasons: [] };
+        return { tone: 'fits', text: `${planned}, fits with room`, reasons: [] };
       }
       if (status === 'closed') {
         return { tone: 'blocked', text: PLAN_BLOCKED_TEXT, reasons: describeClosures(planFit.landside?.closedBy ?? []) };
       }
       return {
         tone: 'unconfirmed',
-        text: `${planned} — it fits the clock, but that is not a yes yet`,
+        text: `${planned}. It fits the clock, but that is not a yes yet`,
         reasons: status === 'caution' ? describeCautions(planFit.landside?.cautions ?? []) : [PLAN_GATE_NOT_REPORTED],
       };
     }
     case 'over':
       return {
         tone: 'over',
-        text: `Over by ${fmt(planFit.overflowMin)} — trim ${stopCount > 1 ? 'a stop' : 'this stop'} or shorten it`,
+        text: `Over by ${fmt(planFit.overflowMin)}. Trim ${stopCount > 1 ? 'a stop' : 'this stop'} or shorten it`,
         reasons: [],
       };
     case 'blocked':
@@ -287,16 +287,16 @@ export function describePlanFit(
     case 'unconfirmed':
       return {
         tone: 'unconfirmed',
-        text: `${planned} — it fits the clock, but that is not a yes yet`,
+        text: `${planned}. It fits the clock, but that is not a yes yet`,
         reasons: describeCautions(planFit.landside?.cautions ?? []),
       };
     default:
       return {
         tone: 'unknown',
-        text: `At least ${fmt(planFit.neededMin)} of ${fmt(planFit.usableMinutes)} usable — ${
+        text: `At least ${fmt(planFit.neededMin)} of ${fmt(planFit.usableMinutes)} usable. ${
           planFit.unstatedTravelStops > 0
-            ? `${planFit.unstatedTravelStops === 1 ? 'one stop has' : `${planFit.unstatedTravelStops} stops have`} no travel time yet, so this is not a fit we can promise`
-            : 'part of this plan has no time on it yet, so this is not a fit we can promise'
+            ? `${planFit.unstatedTravelStops === 1 ? 'One stop has' : `${planFit.unstatedTravelStops} stops have`} no travel time yet, so this is not a fit we can promise`
+            : 'Part of this plan has no time on it yet, so this is not a fit we can promise'
         }`,
         reasons: [],
       };

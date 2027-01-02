@@ -10,6 +10,7 @@
  *  R2 a FAILED load says so — it is never shown as "no restrictions".
  *  R3 "Appeal this restriction" files an appeal whose target is that restriction.
  *  R4 an explicit empty list shows no restriction section at all.
+ *  R5 an appeal is called submitted only when the server took it; a refused link says why, and nothing typed is lost.
  *
  * Run: pnpm --dir travel-buddy-standalone exec jest --runTestsByPath app/__tests__/appeals.restrictions.component.test.tsx
  */
@@ -36,10 +37,11 @@ jest.mock('../../src/lib/supabase', () => ({
   },
 }));
 
+let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn() },
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams,
 }));
 
 // NOTE: intentionally exhaustive — the real handler calls Reanimated internals.
@@ -81,6 +83,7 @@ function toResponse(r: Reply) {
 beforeAll(() => { process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test'; });
 
 beforeEach(() => {
+  mockParams = {};
   posted = [];
   restrictionsReply = {
     status: 200,
@@ -149,10 +152,16 @@ describe('Appeals screen — the person\'s Trust restrictions (OD-TRUST-4)', () 
   });
 
   it('R2 a failed load says so, and is never shown as "no restrictions"', async () => {
+    const usual = restrictionsReply;
     restrictionsReply = { status: 503, body: { error: 'degraded_unavailable', message: 'try again' } };
     const ui = await render(<AppealsScreen />);
     await waitFor(() => expect(ui.getByText("We couldn't load your restrictions right now. Please try again shortly.")).toBeTruthy());
     expect(ui.queryByText('Appeal this restriction')).toBeNull();
+    // A restriction that is not on the screen cannot be appealed, so the page can ask for them again.
+    restrictionsReply = usual;
+    await act(async () => { await fireEvent.press(ui.getByLabelText('Retry your restrictions')); });
+    await waitFor(() => expect(ui.getAllByText('Appeal this restriction').length).toBe(2));
+    expect(ui.queryByText("We couldn't load your restrictions right now. Please try again shortly.")).toBeNull();
   });
 
   it('R3 "Appeal this restriction" files an appeal targeting that restriction', async () => {
@@ -170,10 +179,62 @@ describe('Appeals screen — the person\'s Trust restrictions (OD-TRUST-4)', () 
     expect(posted[0]).toMatchObject({ targetType: 'trust_restriction', targetId: 'r-host' });
   });
 
+  it.each([{}, { targetType: 'post' }, { targetId: 'missing' },
+    { targetType: 'post', targetId: 'invalid' },
+    { targetType: 'unknown', targetId: 'accd45a5-6197-4eb4-af94-3f802054a9de' },
+  ])('never offers a form without a usable decision: %p', async params => {
+    mockParams = { ...params } as Record<string, string>;
+    const ui = await render(<AppealsScreen />);
+    await ui.findByText(HOSTING);
+    expect(ui.queryByText('+ New Appeal')).toBeNull();
+    expect(ui.queryByLabelText('Submit Appeal')).toBeNull();
+    expect(ui.getAllByText('Appeal this restriction')).toHaveLength(2);
+  });
+
+  it('keeps the decision in the notification and never reuses a draft for a different restriction', async () => {
+    mockParams = { targetType: 'trust_score_event', targetId: 'accd45a5-6197-4eb4-af94-3f802054a9de' };
+    const ui = await render(<AppealsScreen />);
+    await ui.findByText(HOSTING);
+    const field = () => ui.getByPlaceholderText(/Explain why/);
+    await fireEvent.changeText(field(), 'Private notes on this trust score');
+    await fireEvent.press(ui.getAllByText('Appeal this restriction')[0]);
+    expect(field().props.value).toBe('');
+    await fireEvent.changeText(field(), 'Different restriction');
+    await fireEvent.press(ui.getByText('Cancel'));
+    await fireEvent.press(ui.getByText('+ New Appeal'));
+    expect(field().props.value).toBe('');
+    await fireEvent.changeText(field(), 'This score needs another look');
+    await fireEvent.press(ui.getByLabelText('Submit Appeal'));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ ...mockParams, reason: 'This score needs another look' });
+  });
+
   it('R4 an explicit empty list shows no restriction section', async () => {
     restrictionsReply = { status: 200, body: { restrictions: [] } };
     const ui = await render(<AppealsScreen />);
     await waitFor(() => expect(ui.getByText('No appeals yet')).toBeTruthy());
     expect(ui.queryByText('Your restrictions')).toBeNull();
+  });
+
+  // The first sentence is the server's own (artifacts/api-server/src/routes/appeals.ts).
+  it.each([
+    ['the server refuses the link', 400, { error: 'invalid_payload', message: 'The evidence link must be a full web address, beginning with https.' }, 'The evidence link must be a full web address, beginning with https.'],
+    ['the answer names no appeal', 200, {}, 'We could not confirm this. Check your connection, then look before you try again.'],
+  ])('R5 when %s, the appeal is not called submitted', async (_what, status, body, words) => {
+    const originalFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      await originalFetch(url, init);
+      return init?.method === 'POST' ? toResponse({ status, body }) : originalFetch(url, init);
+    });
+    const ui = await render(<AppealsScreen />);
+    await waitFor(() => expect(ui.getByText(HOSTING)).toBeTruthy());
+    await act(async () => { await fireEvent.press(ui.getAllByText('Appeal this restriction')[0]); });
+    const why = ui.getByPlaceholderText(/^Explain why you believe/), link = ui.getByPlaceholderText('https://…');
+    await act(async () => { await fireEvent.changeText(why, 'This restriction was applied in error.'); await fireEvent.changeText(link, 'example.com/album'); });
+    await act(async () => { await fireEvent.press(ui.getByText('Submit Appeal')); });
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('There was a problem', words));
+    expect(posted[0]).toMatchObject({ evidenceUrl: 'example.com/album' });
+    expect(alertSpy).not.toHaveBeenCalledWith('Appeal submitted', expect.anything());
+    expect(ui.getByPlaceholderText('https://…').props.value).toBe('example.com/album');
   });
 });

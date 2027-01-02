@@ -38,6 +38,7 @@
  * unit-testable without standing up the route, and so the route's line numbers
  * move as little as possible — a census elsewhere in this repo cites them.
  */
+import { fetchBlockedSet } from "./blocks.js"; import { pickRestriction } from "./accountStateGate.js"; import { askOwners } from "./contentOwnerAccounts.js";
 import { readMuteExclusions } from "./exclusionSet.js"; // census-telegraph T220c: withMutedAuthors reads the mute list through its definition of record (on this blank line, so no cited line moves)
 /**
  * Order-independent digest of a viewer's block set, used to decide whether a
@@ -358,15 +359,15 @@ export async function withMutedAuthors(
 }
 
 /**
- * Which of these submitters are NOT in good standing (`account_status` other
- * than `active`).
- *
- * The complement of an allowlist, not a denylist of named bad values:
- * `not.eq.active` returns every status that is not `active`, including any
- * added to the CHECK later — the objection lib/circleLocationsRead.ts records
- * against a `['suspended','banned']` list does not apply. A NULL status is not
- * returned and so reads as active, which is lib/http.ts's convention for the
- * pre-migration case; the column is NOT NULL.
+ * Which of these submitters are NOT in good standing: an account that is not
+ * `active`, or one that is suspended or banned now. Those two stand in
+ * `user_account_states` and never in `account_status`, which this read asked
+ * alone. The rule is lib/contentOwnerAccounts.ts; one read for a page. A NULL
+ * status reads as active, which is lib/http.ts's convention for the
+ * pre-migration case; the column is NOT NULL. An account that came back broken
+ * is in the set. `null` as the viewer: standing is a fact about the submitter,
+ * so it holds for every reader, and for the submitter themself as it did
+ * before.
  *
  * Returns an EMPTY set without reading when there is no submitter to ask about,
  * and `null` when the read fails — the caller must treat `null` as "standing
@@ -378,18 +379,18 @@ export async function inactiveSubmitterIds(
 ): Promise<Set<string> | null> {
   const ids = [...new Set([...submittedBy].filter((v): v is string => typeof v === "string" && v !== ""))];
   if (ids.length === 0) return new Set();
-  if (!sc) return null;
-  try {
-    const { data, error } = await sc
-      .from("profiles")
-      .select("id")
-      .in("id", ids)
-      .not("account_status", "eq", "active");
-    if (error || !Array.isArray(data)) return null;
-    return new Set((data as Array<{ id?: unknown }>).map((r) => r?.id).filter((v): v is string => typeof v === "string"));
-  } catch {
-    return null;
-  }
+  // This used to be a read of its own here: the ids of `profiles` among these
+  // whose `account_status` was not `active`. Nothing in it could see a ban.
+  //
+  // `unreadable` is a read that gave no answer at all, a thrown one and a missing
+  // client included; it is logged there, and stays `null` here. One account that
+  // came back without its restrictions, or not at all, closes only itself.
+  //
+  // `discovery_places.submitted_by` is ON DELETE SET NULL (0029), so on the real
+  // database a submitter always has a profile row to be judged by; a test double
+  // may leave the profile or its restrictions out.
+  const accounts = await askOwners(sc, null, ids, undefined, "discovery submitters");
+  return accounts.unreadable ? null : new Set(accounts.refused.keys());
 }
 
 /**
@@ -413,8 +414,8 @@ export function submitterInGoodStanding(submittedBy: unknown, inactive: Set<stri
  * inactive — withheld. `discovery_places.submitted_by` is `ON DELETE SET NULL`
  * (0029), so a live submitter id always has a profile row for the service
  * client to see; an absent embed is not a state the schema produces, and it is
- * not one to serve an author's byline under. An embed with no `account_status`
- * key reads as active, the same NULL convention as above.
+ * not one to serve an author's byline under. An embed with no `account_status` key
+ * reads as active, as above. A select that asks for the status asks for the restrictions too.
  */
 export function inactiveSubmittersFromEmbed(
   rows: ReadonlyArray<{ submitted_by?: unknown; profiles?: unknown }>,
@@ -426,7 +427,7 @@ export function inactiveSubmittersFromEmbed(
     const embed = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
     if (!embed || typeof embed !== "object") { out.add(author); continue; }
     const status = (embed as { account_status?: unknown }).account_status;
-    if (status !== undefined && status !== null && status !== "active") out.add(author);
+    if ((status !== undefined && status !== null && status !== "active") || restrictedInEmbed(embed)) out.add(author);
   }
   return out;
 }
@@ -461,4 +462,71 @@ export function isAdultOnlyVenue(
   adultTypes: ReadonlySet<string>,
 ): boolean {
   return adultTypes.has(venueKey(place.type)) || adultTypes.has(venueKey(place.category));
+}
+
+/** Early refusal for a retained card. Migration 4355 repeats the decision at the write.
+ * Use the joined profile from the place read, just as the community list does. */
+export async function communityPlaceAccess(
+  sc: any, viewer: string, id: string,
+): Promise<{ status: 'available' } | { status: 'withdrawn' | 'unreadable' }> {
+  try {
+    const { data, error } = await sc.from('discovery_places')
+      .select('status, submitted_by, profiles:submitted_by!left (account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at))')
+      .eq('id', id).maybeSingle();
+    if (error) return { status: 'unreadable' };
+    if (!data || data.status !== 'active') return { status: 'withdrawn' };
+    if (data.submitted_by !== null) {
+      if (typeof data.submitted_by !== 'string' || !data.submitted_by) return { status: 'unreadable' };
+      const excluded = await withMutedAuthors(sc, viewer, await fetchBlockedSet(sc, viewer));
+      if (!excluded) return { status: 'unreadable' };
+      if (excluded.has(data.submitted_by) ||
+          !submitterInGoodStanding(data.submitted_by, inactiveSubmittersFromEmbed([data]))) {
+        return { status: 'withdrawn' };
+      }
+    }
+    return { status: 'available' };
+  } catch {
+    return { status: 'unreadable' };
+  }
+}
+
+/** The app can send a phone fix as the destination. Use the same coarse
+ * centre for provider queries, cache keys and stored geocodes. The separate
+ * viewer coordinates used for nearest ordering never go through this cache. */
+export function discoverySearchCentre(lat: number | null, lng: number | null) {
+  if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)
+    || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100 };
+}
+
+/**
+ * The places of a list that this reader may be shown, by who added them: nobody
+ * in a block with the reader, and nobody whose account is closed. When the app
+ * picks the places (`suggested`), nobody the reader muted either; a place they
+ * look for by its name stays. A place nobody is named on, and their own, stay.
+ *
+ * `readable: false`: a question could not be asked. Then only the places that
+ * need no answer are left, and the list must not pass for the whole one.
+ */
+export async function placesOfOpenAuthors<T extends { submitted_by?: string | null }>(
+  sc: any, viewerId: string, rows: readonly T[], where: string, { suggested }: { suggested: boolean },
+): Promise<{ rows: T[]; readable: boolean }> {
+  const authorOf = (row: T) => (row.submitted_by && row.submitted_by !== viewerId ? row.submitted_by : null);
+  const authors = rows.flatMap((row) => authorOf(row) ?? []);
+  if (authors.length === 0) return { rows: [...rows], readable: true };
+  const [excluded, accounts] = await Promise.all([
+    fetchBlockedSet(sc, viewerId).then((blocked) => (suggested ? withMutedAuthors(sc, viewerId, blocked) : blocked)),
+    askOwners(sc, viewerId, authors, undefined, where),
+  ]);
+  return {
+    rows: rows.filter((row) => { const author = authorOf(row); return !author || (excluded !== null && !excluded.has(author) && accounts.isOpen(author)); }),
+    readable: excluded !== null && !accounts.unreadable,
+  };
+}
+
+/** Suspended or banned now, by the restrictions embedded beside the status. Broken ones are not "none"; absent ones were not asked for. */
+function restrictedInEmbed(profile: object): boolean {
+  const states = (profile as { user_account_states?: unknown }).user_account_states;
+  if (states === undefined) return false;
+  return !Array.isArray(states) || pickRestriction(states, Date.now()).kind !== "none";
 }

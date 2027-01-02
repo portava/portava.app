@@ -129,7 +129,7 @@ export function createWhisperCaptionHandler(config: WhisperCaptionConfig, runToo
     const temporary = await mkdtemp(join(tmpdir(), "portava-captions-"));
     let wroteDraft = false;
     try {
-      const media = await sc.storage.from(asset.storage_bucket).download(asset.storage_path);
+      if (!isExactObjectPath(asset.storage_bucket, asset.storage_path)) throw new CaptionJobError("source_path_refused", false); const media = await sc.storage.from(asset.storage_bucket).download(asset.storage_path);
       if (media.error || !media.data) throw new CaptionJobError("source_download_failed", true);
       if (!media.data.size || media.data.size > 100 * 1024 * 1024) throw new CaptionJobError("source_byte_budget", false);
       signal.throwIfAborted();
@@ -222,3 +222,5 @@ export function createWhisperMediaJobHandler(sc: SupabaseClient, config: Whisper
     },
   };
 }
+
+import { isExactObjectPath } from "../../mediaUrl.js";

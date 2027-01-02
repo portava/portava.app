@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { getServiceClient, isServiceClientReady, _setTestServiceClient } from "./supabase"; import { REVOKED_DEVICE_MESSAGE, endRevokedSession, isRevokedDeviceSession } from "./deviceSessionGate.js";
-export { _setTestServiceClient } from "./supabase"; import { optionalUserFromToken, sendTokenRefusal, resolveGateAccountRestriction, verifiedBearerUser, restrictionRefusal, withRefusalReason } from "./accountStateGate.js"; export { AccountStatusUnavailableError, AccountRestrictedError, optionalUserFromToken, requireUserFromToken, enforceAccountState, resolveAccountRestriction, getGatedUser, rethrowAccountGateRefusal, isAccountGateRefusal } from "./accountStateGate.js"; import { bindIdempotencyKey, type IdempotencyBinding } from "./idempotencyKey"; // one line: census docs cite this file by line (PAY-046, 09 §7, rides on it too)
+import { getServiceClient, isServiceClientReady, _setTestServiceClient } from "./supabase"; import { errorText } from "./logger.js"; import { REVOKED_DEVICE_MESSAGE, endRevokedSession, isRevokedDeviceSession } from "./deviceSessionGate.js";
+export { _setTestServiceClient } from "./supabase"; import { optionalUserFromToken, sendTokenRefusal, resolveGateAccountRestriction, verifiedBearerUser, restrictionRefusal, withRefusalReason, sendSignInUnchecked, signInDeadline, refusedToSave } from "./accountStateGate.js"; import { isSensitiveRoute } from "./sensitiveRoutes.js"; export { AccountStatusUnavailableError, AccountRestrictedError, optionalUserFromToken, requireUserFromToken, enforceAccountState, resolveAccountRestriction, getGatedUser, rethrowAccountGateRefusal, isAccountGateRefusal } from "./accountStateGate.js"; import { bindIdempotencyKey, type IdempotencyBinding } from "./idempotencyKey"; // one line: census docs cite this file by line (PAY-046, 09 §7, rides on it too)
 
 /**
  * Constant-time comparison for shared secrets (internal API keys, webhook
@@ -75,7 +75,7 @@ export type ApiErrorCode =
   | "e2ee_thread"
   | "no_key_package"
   | "upstream_error"
-  | "degraded_unavailable" | "consent_does_not_cover_photos" | "event_under_moderation"; // consent_…: a map photo/video refused because the recorded consent disclosure names no photos (lib/intelEvidenceCapture Gate 2b); event_under_moderation: a host write to a column a moderator's unreversed hide / remove / cancel holds (lib/eventModerationClaim.ts THE HOLD)
+  | "degraded_unavailable" | "consent_does_not_cover_photos" | "event_under_moderation" | "choice_not_available_yet" | "review_on_booking"; // consent_…: a map photo/video refused because the recorded consent disclosure names no photos (lib/intelEvidenceCapture Gate 2b); event_under_moderation: a host write to a column a moderator's unreversed hide / remove / cancel holds (lib/eventModerationClaim.ts THE HOLD)
 
 const STATUS: Record<ApiErrorCode, number> = {
   server_not_configured: 503,
@@ -105,7 +105,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   e2ee_thread: 422,
   no_key_package: 404,
   upstream_error: 502,
-  degraded_unavailable: 503, consent_does_not_cover_photos: 409, event_under_moderation: 409,
+  degraded_unavailable: 503, consent_does_not_cover_photos: 409, event_under_moderation: 409, choice_not_available_yet: 409, /* a setting this database has no room for yet; trying again changes nothing */ review_on_booking: 409, // a Buddy booking is reviewed on the booking (routes/reviews.ts)
 };
 
 /**
@@ -183,8 +183,8 @@ export function sendError(
 
 /**
  * Like requireUser but returns null (without writing a 401) when the request has no auth header, or for a
- * deleted account's token. A banned / suspended account is REFUSED (THROWS a 403, never anonymous) and an
- * unreadable account state THROWS a 503 — requireUser's gate, per state in lib/accountStateGate.ts.
+ * deleted account's token (also for a write once permanent deletion has started). A banned / suspended account is REFUSED
+ * (THROWS a 403, never anonymous), an unreadable account state THROWS a 503 — requireUser's gate, per state in lib/accountStateGate.ts.
  */
 export async function optionalUser(
   req: Request,
@@ -197,7 +197,7 @@ export async function optionalUser(
   const client = (_testClient ?? getServiceClient()) as SupabaseClient | null;
   if (!client) return null;
   // Token verification AND the account-state gate (lib/accountStateGate.ts).
-  const user = await optionalUserFromToken(client, token, { log: (req as any).log });
+  const user = await optionalUserFromToken(client, token, { log: (req as any).log, req });
   if (user) setLayoverAuditActor(user.id); return user ? { client: auditedLayoverClient(client), user } : null;
 }
 
@@ -240,7 +240,7 @@ export async function readAccountStatus(
     if (result.error) {
       return {
         state: "unavailable",
-        reason: String(result.error.message ?? result.error.code ?? "db_error"),
+        reason: errorText(result.error),
       };
     }
     const status = (result.data as any)?.account_status;
@@ -254,7 +254,7 @@ export async function readAccountStatus(
     // Transport-level rejection only (socket, DNS). PostgREST failures arrive
     // through `error` above, which is why the pre-existing code could never
     // reach a catch written to handle them.
-    return { state: "unavailable", reason: String((err as any)?.message ?? err) };
+    return { state: "unavailable", reason: errorText(err) };
   }
 }
 
@@ -271,9 +271,9 @@ export async function readAccountStatus(
  */
 export async function requireUser(
   req: Request,
-  res: Response,
+  res: Response, asked: "cached" | "current" = "cached",
 ): Promise<{ client: SupabaseClient; user: User } | null> {
-  const ready = _testReady !== null ? _testReady : isServiceClientReady;
+  const freshness = asked === "current" || isSensitiveRoute(req) ? "current" : "cached"; const ready = _testReady !== null ? _testReady : isServiceClientReady; // D32-1: a sensitive route never uses the remembered sign-in
   if (!ready) {
     sendError(res, "server_not_configured", "SUPABASE_SERVICE_ROLE_KEY is missing");
     return null;
@@ -291,11 +291,11 @@ export async function requireUser(
   }
 
   const client = (_testClient ?? getServiceClient()!) as SupabaseClient;
-  const { data, error } = await verifiedBearerUser(client, token); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
+  const deadline = signInDeadline(); const { data, error, remembered } = await verifiedBearerUser(client, token, freshness, true, deadline); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
   if (error || !data?.user) {
-    sendTokenRefusal(res, error); // 401 — or 403 `account_restricted` when the auth service refuses the token as banned
+    if (!sendSignInUnchecked(res, error)) sendTokenRefusal(res, error); // 503 when sign-in could not be checked; else 401 — or 403 `account_restricted` when the auth service refuses the token as banned
     return null;
-  } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device's session (lib/deviceSessionGate.ts)
+  } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token, deadline); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device's session (lib/deviceSessionGate.ts)
 
   // ── THE BAN GATE ─────────────────────────────────────────────────────────
   // A ban or suspension is a row in `user_account_states` (the one
@@ -348,7 +348,7 @@ export async function requireUser(
   // ban enforcement has been switched off system-wide, and `10` B-4 records
   // that this schema drifts in BOTH directions. Waiving the one error that
   // signals it is how it would go unnoticed.
-  const statusRead = await resolveGateAccountRestriction(client, data.user.id); // the ONE read path: profiles + user_account_states (only an unrestricted, active answer is remembered, <=30s: lib/hotPathCache.ts)
+  const statusRead = await resolveGateAccountRestriction(client, data.user.id, new Date(), freshness, deadline); // the ONE read path: profiles + user_account_states (only an unrestricted, active answer is remembered, <=30s: lib/hotPathCache.ts)
   if (statusRead.state === "unavailable") {
     (req as any).log?.error?.(
       { userId: data.user.id, reason: statusRead.reason },
@@ -364,9 +364,9 @@ export async function requireUser(
 
   // An IN-FORCE user_account_states row (expires_at NULL or future; an unban
   // revokes by setting it to now) refuses with 403, read per request (a ban written on ANOTHER instance: within 30s, lib/hotPathCache.ts) — so a token
-  // issued before the ban is refused too. deleted / deactivated / pending_deletion / no profile row are served.
+  // issued before the ban is refused too. deleted / deactivated / pending_deletion / no profile row are served, except a write once permanent deletion has started.
   const accountStatus = statusRead.restriction.kind; // the MODERATION restriction ("none" | "banned" | "suspended"), not profiles.account_status
-  if (accountStatus !== "none" && restrictedAccountMayUse(req)) { (req as any).accountRestriction = statusRead.restriction; setLayoverAuditActor(data.user.id); return { client: auditedLayoverClient(client), user: data.user as User }; } if (accountStatus !== "none") res = withRefusalReason(res, statusRead.restriction); // TV-4b allow-list first (lib/restrictedAccountAccess.ts); the 403 below also carries `reason` (lib/accountStateGate.ts)
+  if ((accountStatus === "none" || restrictedAccountMayUse(req)) && await refusedToSave(req, res, client, data.user.id, statusRead, remembered && token, deadline)) return null; /* a write once permanent deletion has started (lib/accountErasureGate.ts); an active account is asked nothing */ if (accountStatus !== "none" && restrictedAccountMayUse(req)) { (req as any).accountRestriction = statusRead.restriction; setLayoverAuditActor(data.user.id); return { client: auditedLayoverClient(client), user: data.user as User }; } if (accountStatus !== "none") res = withRefusalReason(res, statusRead.restriction); // TV-4b allow-list first (lib/restrictedAccountAccess.ts); the 403 below also carries `reason` (lib/accountStateGate.ts)
   if (accountStatus === "banned") {
     sendError(res, "forbidden", "Your account has been banned");
     return null;
@@ -442,7 +442,7 @@ function describeReadError(error: any): string {
  *
  * Options:
  *   status: "accepted" (default) — only owner/member rows qualify.
- *   status: "any"                — any role including "invited" qualifies.
+ *   status: "any"                — any role including "invited" qualifies; a place that ended (left, declined, removed, or only the record while the trip goes on) does not.
  *
  * Callers that only need a boolean can call `isAcceptedTripMember`, which
  * delegates here and is kept for back-compat.
@@ -451,13 +451,14 @@ export async function requireTripMember(
   client: SupabaseClient,
   tripId: string,
   userId: string,
-  options: { status?: "accepted" | "any" } = {},
+  options: { status?: "accepted" | "any"; liveAudience?: boolean } = {},
 ): Promise<{ role: string } | null> {
   const { status = "accepted" } = options;
 
+  // `permissions` says whether the place is a full one or only the record of an
+  // ended trip; both kinds of caller need to know (recordStands, end of file).
   const { data, error } = await client
-    .from("trip_members")
-    .select("role, status")
+    .from("trip_members").select("role, status, permissions")
     .eq("trip_id", tripId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -483,19 +484,57 @@ export async function requireTripMember(
     return null;
   }
 
-  const row = data as { role: string; status?: string | null };
+  const row = data as { role: string; status?: string | null; permissions?: {access?:string} | null };
+  if (row.permissions?.access === "retained_record_only" && (options.liveAudience || ((status === "accepted" || isAcceptedMembership(row)) && !(await recordStands(client, tripId))))) return null;
 
-  if (status === "accepted") {
-    // Exclude pending "invited" rows by role.
-    const acceptedRoles = ["owner", "co_host", "member", "viewer"];
-    if (!acceptedRoles.includes(row.role)) return null;
-    // Also exclude rows with an explicit non-accepted status.
-    // Rows with no status column (null/undefined) are treated as accepted
-    // for backwards compatibility with pre-migration data.
-    if (row.status != null && row.status !== "accepted") return null;
-  }
+  if (status === "accepted" && !isAcceptedMembership(row)) return null; if (["left", "declined", "removed"].includes(row.status ?? "")) return null;
 
   return { role: row.role };
+}
+
+export function isAcceptedMembership(row: { role: string; status?: string | null }): boolean {
+  return ["owner", "co_host", "member", "viewer"].includes(row.role)
+    && (row.status == null || row.status === "accepted");
+}
+
+/** The list equivalent of requireTripMember. Only a confirmed absent membership
+ * may fall back to the trip owner. A truncated page cannot establish absence. */
+export async function readAcceptedTripIds(client: SupabaseClient, tripIds: readonly string[], userId: string, options: { liveAudience?: boolean } = {}) {
+  const accepted = new Set<string>();
+  const unread = new Set<"trip_members" | "trips">();
+  const ids = [...new Set(tripIds)];
+  for (let offset = 0; offset < ids.length; offset += 64) {
+    const batch = ids.slice(offset, offset + 64);
+    try {
+      const query = options.liveAudience
+        ? client.from("trip_members").select("trip_id, role, status, permissions", { count: "exact" })
+        : client.from("trip_members").select("trip_id, role, status", { count: "exact" });
+      const members = await query.eq("user_id", userId).in("trip_id", batch).limit(batch.length);
+      if (members.error || !members.data || members.count !== members.data.length) {
+        unread.add("trip_members");
+        continue;
+      }
+      const present = new Set<string>();
+      for (const row of members.data) {
+        present.add(row.trip_id);
+        if (options.liveAudience && "permissions" in row && row.permissions?.access === "retained_record_only") continue;
+        if (isAcceptedMembership(row)) accepted.add(row.trip_id);
+      }
+      const missing = batch.filter(id => !present.has(id));
+      if (!missing.length) continue;
+      try {
+        const owned = await client.from("trips").select("id", { count: "exact" })
+          .eq("owner_id", userId).in("id", missing).limit(missing.length);
+        if (owned.error || !owned.data || owned.count !== owned.data.length) unread.add("trips");
+        else for (const row of owned.data) accepted.add(row.id);
+      } catch {
+        unread.add("trips");
+      }
+    } catch {
+      unread.add("trip_members");
+    }
+  }
+  return { accepted, unread };
 }
 
 /**
@@ -508,6 +547,12 @@ export async function isAcceptedTripMember(
   userId: string,
 ): Promise<boolean> {
   return (await requireTripMember(client, tripId, userId)) !== null;
+}
+
+/** A restored historical record grants no current crew audience. Other Trips
+ * callers keep access to the retained record through requireTripMember. */
+export async function isLiveTripMember(client: SupabaseClient, tripId: string, userId: string): Promise<boolean> {
+  return (await requireTripMember(client, tripId, userId, {liveAudience:true})) !== null;
 }
 
 /**
@@ -710,3 +755,68 @@ export function requireIdempotencyKey(
 import { restrictedAccountMayUse } from "./restrictedAccountAccess.js";
 
 import { auditedLayoverClient, setLayoverAuditActor } from './layoverServiceAudit.js';
+
+// ── What a place on a trip is worth now ──────────────────────────────────────
+// Appended at the foot so every cited line keeps its number.
+import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
+
+type TripEnd = Parameters<typeof tripHasEnded>[0];
+
+/**
+ * A place that is only the record of an ended trip (owner's ruling of
+ * 2026-10-04) stands while that trip is over. A trip that got new dates is not
+ * the one the record is about: until it ends, its holder has no place on it.
+ * With `status: "any"` it is the same: such a place is one that ended. The
+ * holder comes back when they accept a new invitation, not by asking or a link.
+ */
+async function recordStands(client: SupabaseClient, tripId: string): Promise<boolean> {
+  const { data, error } = await client.from("trips").select("status, end_date, timezone").eq("id", tripId).maybeSingle();
+  if (error) throw new TripAccessUnavailableError("trips", describeReadError(error));
+  return data !== null && tripHasEnded(data as TripEnd);
+}
+
+/**
+ * requireTripMember for a list of trips that somebody has already read: the
+ * accepted role of `userId` on each. A trip that is not in the answer has no row
+ * for them; that they organize it is for the caller to see in `owner_id`.
+ * `live` is false for the record of an ended trip. Null: it could not be read.
+ */
+export async function readPlacesOnTrips(
+  client: SupabaseClient, userId: string, trips: ReadonlyArray<TripEnd & { id: string }>, now = new Date(),
+): Promise<ReadonlyMap<string, { role: string; live: boolean }> | null> {
+  const byId = new Map(trips.map((t) => [t.id, t]));
+  const ids = [...byId.keys()];
+  const places = new Map<string, { role: string; live: boolean }>();
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await client.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", userId).in("trip_id", ids.slice(i, i + 100));
+      if (error || !Array.isArray(data)) return null;
+      for (const row of data as unknown as Array<{ trip_id: string; role: string; status?: string | null; permissions?: { access?: string } | null }>) {
+        const trip = byId.get(row.trip_id);
+        if (!trip || !isAcceptedMembership(row)) continue;
+        const live = row.permissions?.access !== "retained_record_only";
+        if (live || tripHasEnded(trip, now)) places.set(row.trip_id, { role: row.role, live });
+      }
+    }
+  } catch { return null; }
+  return places;
+}
+
+/**
+ * The trips of somebody's own list, from their accepted rows (`trip_id` and
+ * `permissions`): without a trip they only hold the record of and that has got
+ * new dates. The trips are read only when there is a record among the rows.
+ */
+export async function tripIdsThatStand(
+  client: SupabaseClient, rows: ReadonlyArray<{ trip_id: string; permissions?: unknown }>, now = new Date(),
+): Promise<string[]> {
+  const isRecord = (row: { permissions?: unknown }) => (row.permissions as { access?: string } | null | undefined)?.access === "retained_record_only";
+  const records = [...new Set(rows.filter(isRecord).map((row) => row.trip_id))];
+  const over = new Set<string>();
+  for (let i = 0; i < records.length; i += 100) {
+    const { data, error } = await client.from("trips").select("id, status, end_date, timezone").in("id", records.slice(i, i + 100));
+    if (error) throw new TripAccessUnavailableError("trips", describeReadError(error));
+    for (const trip of data ?? []) if (tripHasEnded(trip as TripEnd, now)) over.add(trip.id);
+  }
+  return rows.filter((row) => !isRecord(row) || over.has(row.trip_id)).map((row) => row.trip_id);
+}

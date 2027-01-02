@@ -7,13 +7,12 @@
  * Sections:
  *   Profile · Travel Identity · Content · Connections · Account
  *
- * Items with live routes navigate on press.
- * Items without live routes are rendered with muted style + "Soon" badge.
+ * Dismiss before opening another sheet or starting a new navigation.
  */
-import React from 'react';
+import React, { type RefObject } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet, Alert,
-} from 'react-native';
+  View, Text, Pressable, ScrollView, StyleSheet, Alert, Linking,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import {
   PenLine, Camera, Image, FileText, Columns, Star, Eye,
   Stamp, MapPin, Home, Globe, Heart, Calendar,
@@ -23,15 +22,19 @@ import {
   ChevronRight, X, MoreHorizontal, Edit2, Compass, PlusCircle,
   BarChart2, Archive,
 } from 'lucide-react-native';
-import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
-import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { space, radius, avatar } from '../../theme/tokens.ts';
+import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts'; import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { avatar } from '../../theme/tokens.ts';
+import { PassportSecurityPattern } from './PassportSecurityPattern.tsx';
+import { ACCOUNT_SUPPORT_EMAIL } from '../../lib/accountAppealContact.ts';
+import { PASSPORT_AVAILABILITY_ROUTE } from '../../features/passport/passportNav.ts';
+import type { PassportTabKey } from './passportTabs.ts';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface PassportOwnerMenuSheetProps {
   visible: boolean;
-  onClose: () => void;
+  onClose: () => void; /** Receives screen reader focus when the menu closes without an action. */ returnFocusRef?: RefObject<View | null>;
   username: string | null;
   /** Navigate to /profile/edit */
   onEditProfile: () => void;
@@ -49,7 +52,7 @@ export interface PassportOwnerMenuSheetProps {
   /** Open the section reorder sheet */
   onArrangeSections?: () => void;
   /** Switch the passport tab (for My Posts / My Memories / My Trips) */
-  onSwitchTab?: (tab: string) => void;
+  onSwitchTab?: (tab: PassportTabKey) => void;
   /** Open the Create Hub sheet */
   onCreatePress?: () => void;
   /** Sign the user out (shows confirmation prompt first) */
@@ -62,9 +65,6 @@ type ActionItem = {
   key: string;
   label: string;
   Icon: React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
-  iconColor: string;
-  /** false = coming soon / disabled */
-  live: boolean;
   action: (props: PassportOwnerMenuSheetProps) => void;
 };
 
@@ -72,6 +72,17 @@ type Section = {
   title: string;
   items: ActionItem[];
 };
+
+function showHelp() {
+  Alert.alert('Rumazi support', `For help with your account or the app, email ${ACCOUNT_SUPPORT_EMAIL}.`, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Open email', onPress: () => {
+      Linking.openURL(`mailto:${ACCOUNT_SUPPORT_EMAIL}`).catch(() => {
+        Alert.alert('Could not open email', `Write to ${ACCOUNT_SUPPORT_EMAIL} from your mail app.`);
+      });
+    } },
+  ]);
+}
 
 function close(props: PassportOwnerMenuSheetProps) {
   props.onClose();
@@ -85,49 +96,43 @@ const SECTIONS: Section[] = [
         key: 'edit-profile',
         label: 'Edit Profile',
         Icon: PenLine,
-        iconColor: '#3B7DED',
-        live: true,
-        action: (p) => { close(p); p.onEditProfile(); },
+        action: (p) => { closeThenRun(p.onClose, p.onEditProfile); },
       },
       {
         key: 'change-photo',
         label: 'Change Profile Photo',
         Icon: Camera,
-        iconColor: '#1A9CB0',
-        live: true,
-        action: (p) => { close(p); p.onChangeAvatar?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onChangeAvatar); },
       },
       {
         key: 'change-cover',
         label: 'Change Passport Cover',
         Icon: Image,
-        iconColor: '#7B5CE5',
-        live: true,
-        action: (p) => { close(p); p.onChangeCover?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onChangeCover); },
       },
       {
         key: 'edit-bio',
         label: 'Edit Bio',
         Icon: FileText,
-        iconColor: '#059669',
-        live: true,
-        action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/about'); },
+        action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/identity'); },
+      },
+      {
+        key: 'reorder-sections',
+        label: 'Arrange Passport Sections',
+        Icon: LayoutGrid,
+        action: (p) => { closeThenRun(p.onClose, p.onArrangeSections); },
       },
       {
         key: 'reorder-tabs',
         label: 'Reorder Passport Tabs',
         Icon: Columns,
-        iconColor: '#4F46E5',
-        live: true,
-        action: (p) => { close(p); p.onArrangeTabs?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onArrangeTabs); },
       },
       {
         key: 'highlights',
         label: 'Manage Highlights',
         Icon: Star,
-        iconColor: '#D97706',
-        live: true,
-        action: (p) => { close(p); p.onManageHighlights?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onManageHighlights); },
       },
       {
         // §21 Archive's "unless explicitly requested". Archiving retains the
@@ -137,24 +142,18 @@ const SECTIONS: Section[] = [
         key: 'archived-highlights',
         label: 'Archived Highlights',
         Icon: Archive,
-        iconColor: '#8A7E6E',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/highlights/archived'); },
       },
       {
         key: 'preview-public',
         label: 'Preview Public Profile',
         Icon: Eye,
-        iconColor: '#27AE71',
-        live: true,
-        action: (p) => { close(p); p.onViewAsPublic?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onViewAsPublic); },
       },
       {
         key: 'analytics',
         label: 'Profile Analytics',
         Icon: BarChart2,
-        iconColor: '#7B5CE5',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/analytics'); },
       },
     ],
@@ -166,64 +165,48 @@ const SECTIONS: Section[] = [
         key: 'my-stamps',
         label: 'My Stamps',
         Icon: Stamp,
-        iconColor: '#D97706',
-        live: true,
-        action: (p) => { close(p); p.onViewMyStamps?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onViewMyStamps); },
       },
       {
         key: 'travel-history',
         label: 'Travel History',
         Icon: MapPin,
-        iconColor: '#2563EB',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/travel-history'); },
       },
       {
         key: 'home-base',
         label: 'Home Base',
         Icon: Home,
-        iconColor: '#059669',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/home-base'); },
       },
       {
         key: 'languages',
         label: 'Languages',
         Icon: Globe,
-        iconColor: '#7C3AED',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/languages'); },
       },
       {
         key: 'interests',
         label: 'Interests',
         Icon: Heart,
-        iconColor: '#DB2777',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/interests'); },
       },
       {
         key: 'availability',
         label: 'Availability',
         Icon: Calendar,
-        iconColor: '#059669',
-        live: true,
-        action: (p) => { closeThenNavigate(p.onClose, '/availability'); },
+        action: (p) => { closeThenNavigate(p.onClose, PASSPORT_AVAILABILITY_ROUTE); },
       },
       {
         key: 'verification',
         label: 'Verification',
         Icon: ShieldCheck,
-        iconColor: '#2563EB',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/verification'); },
       },
       {
         key: 'trust-safety',
         label: 'Trust and Safety',
         Icon: Shield,
-        iconColor: '#D94040',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/safety'); },
       },
     ],
@@ -235,24 +218,18 @@ const SECTIONS: Section[] = [
         key: 'create',
         label: 'Create',
         Icon: PlusCircle,
-        iconColor: '#3B7DED',
-        live: true,
-        action: (p) => { close(p); p.onCreatePress?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onCreatePress); },
       },
       {
         key: 'my-posts',
         label: 'My Posts',
         Icon: LayoutGrid,
-        iconColor: '#3B7DED',
-        live: true,
         action: (p) => { close(p); p.onSwitchTab?.('postcards'); },
       },
       {
         key: 'my-stories',
         label: 'My Stories',
         Icon: Film,
-        iconColor: '#7B5CE5',
-        live: true,
         // /stories opens your own story (viewer, or the composer when you have none).
         action: (p) => { closeThenNavigate(p.onClose, '/stories'); },
       },
@@ -260,24 +237,18 @@ const SECTIONS: Section[] = [
         key: 'story-archive',
         label: 'Story Archive',
         Icon: Archive,
-        iconColor: '#7B5CE5',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/story-archive'); },
       },
       {
         key: 'my-memories',
         label: 'My Memories',
         Icon: BookOpen,
-        iconColor: '#27AE71',
-        live: true,
         action: (p) => { close(p); p.onSwitchTab?.('memories'); },
       },
       {
         key: 'my-events',
         label: 'My Events',
         Icon: Calendar,
-        iconColor: '#D97706',
-        live: true,
         // The Events hub (drafts, invites, hosting, going). /events/list is the
         // public browse list, so "My Events" there showed other people's events.
         action: (p) => { closeThenNavigate(p.onClose, '/(tabs)/events'); },
@@ -286,16 +257,12 @@ const SECTIONS: Section[] = [
         key: 'my-trips',
         label: 'My Trips',
         Icon: Briefcase,
-        iconColor: '#7C3AED',
-        live: true,
         action: (p) => { close(p); p.onSwitchTab?.('plans'); },
       },
       {
         key: 'saved-places',
         label: 'My Saved Places',
         Icon: Bookmark,
-        iconColor: '#D4A017',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/saved-places'); },
       },
     ],
@@ -307,32 +274,24 @@ const SECTIONS: Section[] = [
         key: 'followers',
         label: 'Followers',
         Icon: Users,
-        iconColor: '#DB2777',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/followers'); },
       },
       {
         key: 'following',
         label: 'Following',
         Icon: UserPlus,
-        iconColor: '#059669',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/following'); },
       },
       {
         key: 'follow-requests',
         label: 'Follow Requests',
         Icon: UserCheck,
-        iconColor: '#2563EB',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/follow-requests'); },
       },
       {
         key: 'blocked',
         label: 'Blocked Accounts',
         Icon: UserX,
-        iconColor: '#D94040',
-        live: true,
         // Demonstrates object-form Href: closeThenNavigate now accepts
         // { pathname, params } in addition to plain strings, so sheets
         // that need to pass route params can use the shared helper too.
@@ -342,8 +301,6 @@ const SECTIONS: Section[] = [
         key: 'muted',
         label: 'Muted Accounts',
         Icon: VolumeX,
-        iconColor: '#6B6862',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/muted-users'); },
       },
     ],
@@ -355,48 +312,36 @@ const SECTIONS: Section[] = [
         key: 'settings',
         label: 'Settings',
         Icon: Settings,
-        iconColor: '#4A4A48',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit'); },
       },
       {
         key: 'privacy',
         label: 'Privacy',
         Icon: Lock,
-        iconColor: '#3B7DED',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/privacy'); },
       },
       {
         key: 'notifications',
         label: 'Notifications',
         Icon: Bell,
-        iconColor: '#D97706',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/notifications'); },
       },
       {
         key: 'help',
         label: 'Help',
         Icon: HelpCircle,
-        iconColor: '#27AE71',
-        live: false,
-        action: (_p) => {},
+        action: (p) => { closeThenRun(p.onClose, showHelp); },
       },
       {
         key: 'explore-portava',
-        label: 'Explore Portava',
+        label: 'Explore Rumazi',
         Icon: Compass,
-        iconColor: '#3B7DED',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/explore-portava'); },
       },
       {
         key: 'sign-out',
         label: 'Sign Out',
         Icon: LogOut,
-        iconColor: '#D94040',
-        live: true,
         action: (p) => {
           Alert.alert(
             'Sign Out',
@@ -419,147 +364,79 @@ const SECTIONS: Section[] = [
 // ─── Section header ───────────────────────────────────────────────────────────
 
 function SectionHeader({ title }: { title: string }) {
-  return (
-    <View style={sh.sectionHeader}>
-      <Text style={sh.sectionTitle}>{title.toUpperCase()}</Text>
-      <View style={sh.sectionRule} />
-    </View>
-  );
+  return <Text style={sh.sectionTitle} accessibilityRole="header">{title}</Text>;
 }
 
 const sh = StyleSheet.create({
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: space.lg,
-    marginBottom: 4,
-    paddingHorizontal: space.lg,
-  },
-  sectionTitle: {
-    ...PP_LABEL,
-    fontSize: 10,
-    letterSpacing: 1.4,
-    color: PP.inkMuted,
-  },
-  sectionRule: {
-    flex: 1,
-    height: 1,
-    backgroundColor: PP.borderLight,
-  },
+  sectionTitle: { ...voice.section, fontSize: 24, lineHeight: 28, color: brand.ink, marginTop: 30, marginBottom: 6, paddingHorizontal: 22 },
 });
 
 // ─── Row ──────────────────────────────────────────────────────────────────────
 
+/** Leaving is the one row that is not like the others. */
+const LEAVES = new Set(['sign-out']);
+
 function MenuRow({
   item,
   onAction,
+  first,
 }: {
   item: ActionItem;
   onAction: () => void;
+  first: boolean;
 }) {
-  const { Icon, label, iconColor, live } = item;
+  const { Icon, label } = item;
+  const tone = LEAVES.has(item.key) ? '#B3261E' : brand.ink;
   return (
     <Pressable
-      style={({ pressed }) => [
-        mr.row,
-        !live && mr.rowDisabled,
-        pressed && live && mr.rowPressed,
-      ]}
-      onPress={live ? onAction : undefined}
+      style={({ pressed }) => [mr.row, pressed && mr.rowPressed]}
+      onPress={onAction}
       testID={`owner-menu-${item.key}`}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: !live }}
     >
-      <View style={[mr.iconWrap, { opacity: live ? 1 : 0.35 }]}>
-        <Icon size={20} color={iconColor} strokeWidth={1.8} />
+      <Icon size={23} color={tone} strokeWidth={2.1} />
+      <View style={[mr.line, !first && mr.divider]}>
+        <Text style={[mr.label, { color: tone }]}>{label}</Text>
+        <ChevronRight size={19} color={brand.secondary} strokeWidth={2.1} />
       </View>
-      <Text style={[mr.label, !live && mr.labelMuted]}>
-        {label}
-      </Text>
-      {!live ? (
-        <View style={mr.soonBadge}>
-          <Text style={mr.soonText}>Soon</Text>
-        </View>
-      ) : (
-        <ChevronRight size={16} color={PP.inkMuted} strokeWidth={1.5} />
-      )}
     </Pressable>
   );
 }
 
 const mr = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: 13,
-  },
-  rowDisabled: {
-    opacity: 0.5,
-  },
-  rowPressed: {
-    backgroundColor: PP.inkFaint,
-  },
-  iconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: PP.paperDeep,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  label: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '500',
-    color: PP.ink,
-    lineHeight: 20,
-  },
-  labelMuted: {
-    color: PP.inkMuted,
-  },
-  soonBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    backgroundColor: PP.paperShadow,
-    borderRadius: radius.pill,
-  },
-  soonText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: PP.inkMuted,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 22 },
+  rowPressed: { backgroundColor: brand.tint },
+  line: { flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingRight: 20, paddingVertical: 12 },
+  divider: { borderTopWidth: 1, borderTopColor: brand.line },
+  label: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -0.35 },
 });
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function PassportOwnerMenuSheet(props: PassportOwnerMenuSheetProps) {
-  const { visible, onClose } = props;
-
+  const { visible, onClose, returnFocusRef } = props; const focus = useMenuFocusReturn(visible); // Menu items call onClose themselves; their destination takes focus.
+  const dismiss = () => { focus.request(returnFocusRef); onClose(); };
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={dismiss} onDismiss={focus.onDismiss}
     >
-      <View style={s.root}>
-      <Pressable style={s.overlay} onPress={onClose} />
+      <View testID="owner-menu-root" style={s.root} accessibilityViewIsModal onAccessibilityEscape={dismiss}>
+      <Pressable testID="owner-menu-backdrop" accessible={false} style={s.overlay} onPress={dismiss} />
       <View style={s.sheet}>
         {/* Handle + title row */}
-        <View style={s.topBar}>
+        <View style={s.cover}>
+          <PassportSecurityPattern color="#4A4A52" size={300} style={s.rosette} />
           <View style={s.handle} />
-        </View>
-        <View style={s.titleRow}>
-          <Text style={s.title}>My Passport</Text>
-          <Pressable style={s.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close menu">
-            <X size={18} color={PP.inkMuted} strokeWidth={2} />
-          </Pressable>
+          <View style={s.titleRow}>
+            <Text style={s.title} accessibilityRole="header">My Passport</Text>
+            <Pressable style={({ pressed }) => [s.closeBtn, pressed && s.pressed]} onPress={dismiss} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close menu">
+              <X size={21} color={brand.ink} strokeWidth={2.4} />
+            </Pressable>
+          </View>
         </View>
 
         {/* Scrollable sections */}
@@ -571,16 +448,17 @@ export function PassportOwnerMenuSheet(props: PassportOwnerMenuSheetProps) {
           {SECTIONS.map((section) => (
             <View key={section.title}>
               <SectionHeader title={section.title} />
-              {section.items.map((item) => (
+              {section.items.map((item, at) => (
                 <MenuRow
                   key={item.key}
                   item={item}
+                  first={at === 0}
                   onAction={() => item.action(props)}
                 />
               ))}
             </View>
           ))}
-          <View style={{ height: space.xl }} />
+          <View style={{ height: 24 }} />
         </ScrollView>
       </View>
       </View>
@@ -597,12 +475,12 @@ const s = StyleSheet.create({
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.32)',
+    backgroundColor: 'rgba(20,20,22,0.55)',
   },
   sheet: {
-    backgroundColor: PP.paper,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: brand.paper,
+    borderTopLeftRadius: corner.card,
+    borderTopRightRadius: corner.card,
     // DEFINITE height, not maxHeight.
     //
     // maxHeight alone gives Yoga no definite height to resolve a child against,
@@ -614,39 +492,16 @@ const s = StyleSheet.create({
     height: '82%',
     overflow: 'hidden',
   },
-  topBar: {
-    alignItems: 'center',
-    paddingTop: space.md,
-    paddingBottom: 4,
-  },
-  handle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: PP.paperShadow,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: PP.borderLight,
-  },
-  title: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: PP.ink,
-    letterSpacing: 0.2,
-  },
+  cover: { backgroundColor: brand.ink, paddingTop: 10, paddingBottom: 20, overflow: 'hidden' },
+  rosette: { right: '-18%', bottom: undefined, top: -120 },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#74747C', alignSelf: 'center', marginBottom: 14 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 22, paddingRight: 16 },
+  title: { ...voice.code, fontSize: 34, lineHeight: 38, color: brand.paper, flex: 1 },
   closeBtn: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    backgroundColor: PP.paperDeep,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.paper,
+    alignItems: 'center', justifyContent: 'center',
   },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
   // flex:1 inside a sheet with a DEFINITE height (see `sheet` above).
   //
   // This menu rendered as a bare header with no items: the overlay above was
@@ -663,6 +518,6 @@ const s = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: space.xl,
+    paddingBottom: 24,
   },
 });

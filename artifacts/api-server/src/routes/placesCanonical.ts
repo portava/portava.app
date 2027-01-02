@@ -1,3 +1,4 @@
+import { observeNativeDetail } from '../lib/masterRanking/nativeDetail.js';
 /**
  * Canonical external-place routes (media audit Phase 6).
  *
@@ -39,6 +40,7 @@ router.get("/places/canonical/:id", asyncHandler(async (req, res) => {
   const group = await readCanonicalPlaceGroup(sc,id);
   if (!group.ok) { sendError(res,group.reason === 'not_found' ? 'not_found' : 'degraded_unavailable','Place unavailable'); return; }
   res.setHeader('Cache-Control','no-store');
+  if (group.place.id === id) observeNativeDetail(req, res, auth.user.id, {kind:'place', item:id, version:group.place.updated_at});
   res.json({ place: toCanonicalPlace(group.place,group.refs) });
 }));
 

@@ -152,7 +152,7 @@ describe('T431 — derived from the renderers, never "everything"', () => {
     const mount = conversationScreen.slice(conversationScreen.indexOf('<TypedMessageRenderer'), conversationScreen.indexOf('/>', conversationScreen.indexOf('<TypedMessageRenderer')));
     expect(mount).not.toMatch(/onPressAction/); // so the stream performs no ACTION, and declares none
     const groupChat = read('src/components/GroupChatScreen.tsx');
-    expect(groupChat).toMatch(/if \(m\.msgType === 'portava_object'\) \{/);
+    expect(groupChat).toMatch(/if \(m\.msgType === 'portava_object' && !m\.deleted\) \{/);
     expect(groupChat).not.toMatch(/TypedMessageRenderer|rendersTypedKind/);
     const hook = read('src/hooks/useGroupChat.ts');
     const calls = hook.match(/getThreadMessages\([^)]*\)/g) ?? [];

@@ -124,7 +124,10 @@ function install(tables: Record<string, any[]>, opts: Install = {}) {
   const wrapped = {
     ...db,
     rpc: async (name: string, args: Record<string, unknown>) => name === 'withdraw_postcard_media'
-      ? adminPostcardWithdrawalReceipt(tables, args) : db.rpc(name, args),
+      ? adminPostcardWithdrawalReceipt(tables, args)
+      // A database without migration 4484: restrict-visibility then copies the setting in steps of its own.
+      : name === 'copy_profile_visibility' ? { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name}` } }
+      : db.rpc(name, args),
     from(t: string) {
       const b = db.from(t);
       if (t === "moderation_reports") counter.reads++;
@@ -427,14 +430,14 @@ describe("checkActionReportLink — the rule, directly", () => {
   it("absent and null cite nothing and read nothing", async () => {
     let reads = 0;
     const sc = { from: () => { reads++; throw new Error("read"); } };
-    assert.deepEqual(await checkActionReportLink(sc, undefined, AUTHOR), { ok: true, reportId: null, metadata: undefined });
-    assert.deepEqual(await checkActionReportLink(sc, null, AUTHOR), { ok: true, reportId: null, metadata: undefined });
+    assert.deepEqual(await checkActionReportLink(sc, undefined, AUTHOR, ADMIN), { ok: true, reportId: null, metadata: undefined });
+    assert.deepEqual(await checkActionReportLink(sc, null, AUTHOR, ADMIN), { ok: true, reportId: null, metadata: undefined });
     assert.equal(reads, 0);
   });
 
   it("a client that throws is 503, not a crash and not 'no link'", async () => {
     const sc = { from: () => { throw new Error("socket hang up"); } };
-    const r = await checkActionReportLink(sc, REPORT, AUTHOR);
+    const r = await checkActionReportLink(sc, REPORT, AUTHOR, ADMIN);
     assert.equal(r.ok, false);
     assert.equal((r as any).code, "degraded_unavailable");
   });
@@ -442,7 +445,7 @@ describe("checkActionReportLink — the rule, directly", () => {
   it("an upper-case uuid is the same report, stored lower-case", async () => {
     const t = world();
     const db = makeLayoverDb(t, {});
-    const r = await checkActionReportLink(db, REPORT.toUpperCase(), AUTHOR.toUpperCase());
+    const r = await checkActionReportLink(db, REPORT.toUpperCase(), AUTHOR.toUpperCase(), ADMIN);
     assert.equal(r.ok, true);
     assert.equal((r as any).reportId, REPORT);
   });
@@ -485,7 +488,7 @@ describe("TV-4a — removing reported CONTENT (POST /admin/media/:id/moderate, P
     assert.equal(r.status, 200, r.text);
     assert.ok(!("report_id" in t.moderation_actions[0]));
     assert.equal(t.moderation_actions[0].metadata.report_id, REPORT);
-    assert.equal(t.posts[0].post_status, "removed");
+    assert.equal(t.posts[0].post_status, "private");
   });
 
   it("an owner lookup that cannot run is 503 and the post is untouched; a missing post is 404", async () => {
@@ -557,8 +560,8 @@ describe("TV-4a — removing reported CONTENT (POST /admin/media/:id/moderate, P
   it("checkContentReportLink: absent cites nothing and reads nothing; a non-uuid is 400 before any read", async () => {
     let reads = 0;
     const sc = { from: () => { reads++; throw new Error("read"); } };
-    assert.deepEqual(await checkContentReportLink(sc, undefined, "post", POST), { ok: true, reportId: null, metadata: undefined });
-    const bad = await checkContentReportLink(sc, "nope", "post", POST);
+    assert.deepEqual(await checkContentReportLink(sc, undefined, "post", POST, ADMIN), { ok: true, reportId: null, metadata: undefined });
+    const bad = await checkContentReportLink(sc, "nope", "post", POST, ADMIN);
     assert.equal((bad as any).code, "invalid_payload");
     assert.equal(reads, 0);
   });

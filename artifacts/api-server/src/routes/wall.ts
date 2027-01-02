@@ -30,15 +30,20 @@ import { readCanonicalPlaceVisibility } from '../lib/places/placeGovernance.js';
  * with the flag off every route short-circuits before any canonical read.
  */
 import { Router } from "express";
+import { createHash } from "node:crypto";
+import { orderLiveForYou } from "../services/roam/LiveForYou.js";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireUser, sendError } from "../lib/http.js";
+import { requireUser, sendError, isAcceptedMembership } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
+import { discoveryPage, watchSlate, type WatchScope } from "../services/roam/WatchPage.js";
+import { ageForFailClosedFilter, resolveGateAge } from "../lib/gateAge.js";
+import { resolveViewer as resolveMediaViewer, type ViewerResolved } from "../services/media/MediaProjectionService.js";
 import { isWallRabEnabled } from "../services/wall/wallRabGate.js";
 import { isPostPublished } from "../lib/postVisibility.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
-import { logger as rootLogger } from "../lib/logger.js";
+import { logger as rootLogger } from "../lib/logger.js"; import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { RankingEvent } from "../services/ranking/rankingAnalytics.js";
 import {
   projectObjects,
@@ -66,7 +71,7 @@ import {
   type DiscoveryViewerSignals,
 } from "../services/wall/WallDiscoveryInsertionService.js";
 import {
-  rankForYou,
+  rankForYou, WALL_RANK_VERSION,
   decodeForYouCursor,
   encodeForYouCursor,
   type WallRankSignals,
@@ -86,7 +91,7 @@ import {
   buildTripSignalLiveCandidates,
   MAX_LIVE_FOR_YOU,
   type LiveForYouCandidate,
-} from "../services/wall/LiveForYouService.js";
+} from "../services/wall/LiveForYouService.js"; import { mayDiscloseGemIdentity } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
 import {
   parseIntent,
   getStoredIntent,
@@ -135,7 +140,7 @@ const CANDIDATE_FETCH = 150;
 // status='active' + post_status='pending_*'. The Wall served those pending
 // posts to every follower while the author was still at the place (§23/§37).
 const POST_COLUMNS =
-  "id, author_id, trip_id, content, post_reference_id, visibility, status, post_status, created_at, published_at, " +
+  "id, author_id, trip_id, content, post_reference_id, visibility, status, post_status, created_at, published_at, original_language, " +
   "canonical_place_id, has_video, media_count, category, location_city, location_country, " +
   "like_count, comment_count, save_count, location_privacy_mode"; // census-media §43: the owner's mode, read with the row so a withheld place can be marked (lib/postPlaceDisclosure)
 
@@ -277,7 +282,7 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
   try {
     const { data, error } = await sc
       .from("trip_members")
-      .select("trip_id, status, role")
+      .select("trip_id, status, role, permissions")
       .eq("user_id", viewerId);
     // Fail-closed and harmless: an empty viewerTripIds WITHHOLDS trip-only
     // posts. The viewer sees less than they are entitled to, never more, and
@@ -289,8 +294,8 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
       );
     }
     for (const r of (data as any[]) ?? []) {
-      const status = (r as any).status;
-      if (status == null || status === "accepted") ctx.viewerTripIds.add(String((r as any).trip_id));
+      // The trip's current people only (lib/http.ts isLiveTripMember): the restored record of an ended trip opens no trip-only post.
+      if (isAcceptedMembership(r) && retainedAccessOf(r) !== "retained_record_only") ctx.viewerTripIds.add(String((r as any).trip_id));
     }
   } catch (err) {
     logger.warn({ err, viewerId }, "wall: trip membership read threw — trip-only posts withheld this request");
@@ -368,11 +373,11 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
   try {
     const seeds = [...ctx.followedCreatorIds].slice(0, 200);
     if (seeds.length > 0) {
-      const { data, error } = await sc
+      const { data, error } = await readByIds(seeds, (part) => sc
         .from("user_follows")
         .select("following_id")
-        .in("follower_id", seeds)
-        .limit(1000);
+        .in("follower_id", part)
+        .limit(1000));
       // Explanation signal only ("followed by people you follow"). An empty set
       // costs a discovery EXPLANATION, never an item and never a claim — so
       // unlike the primary read above this one does not touch followGraphKnown.
@@ -485,11 +490,11 @@ export async function loadViewerSaves(
   const ids = [...new Set(objectIds)].filter((id) => !!id).slice(0, 500);
   if (!sc || !viewerId || ids.length === 0) return out;
   try {
-    const { data, error } = await sc
+    const { data, error } = await readByIds(ids, (part) => sc
       .from("post_saves")
       .select("post_id")
       .eq("user_id", viewerId)
-      .in("post_id", ids);
+      .in("post_id", part));
     if (error) {
       logger.warn({ err: error }, "wall: post_saves read failed — save state unknown");
       return out;
@@ -570,7 +575,7 @@ export async function loadCandidates(
   sc: any,
   mode: "for_you" | "following",
   viewer: WallViewerContext,
-  opts: { snapshotAtIso?: string; discoveryEnabled: boolean; followingCursorPublishedAt?: string; viewerId?: string }, // viewerId: verifier F6 — absent ⇒ every row is read as another author's (fail closed)
+  opts: { snapshotAtIso?: string; discoveryEnabled: boolean; followingCursorPublishedAt?: string; wanted?: string[]; viewerId?: string }, // viewerId: verifier F6 — absent ⇒ every row is read as another author's (fail closed)
 ): Promise<LoadedCandidates> {
   const empty: LoadedCandidates = { candidates: [], signals: new Map(), placeByObject: new Map() };
   const followed = [...viewer.followedCreatorIds];
@@ -582,7 +587,7 @@ export async function loadCandidates(
   // about people the server never managed to look up. Unknown => the page is
   // still empty (honest degradation) but `followingReachedEnd` is explicitly
   // false, so buildFollowing reports caughtUp: false.
-  if (mode === "following" && followed.length === 0) {
+  if (!opts.wanted && mode === "following" && followed.length === 0) {
     // EXPLICIT false when unknown, never omission: buildFollowing reads
     // `opts.reachedEnd ?? true`, so leaving it undefined means "the caller
     // fetched the whole set" and lands right back on caughtUp: true. Absence is
@@ -596,7 +601,12 @@ export async function loadCandidates(
     // Primary set: followed authors (+ self is implicitly followable but the
     // author's own posts belong on their profile; the Wall's Following is other
     // people). For You starts from the same followed set.
-    if (followed.length > 0) {
+    if (opts.wanted) {
+      const scoped = opts.wanted.length ? rowsOrThrow(await sc.from("posts").select(POST_COLUMNS)
+        .eq("status","active").eq("post_status","published").in("id",opts.wanted)) : [];
+      rows = scoped.map(r => ({ ...r, __outside:mode === "for_you" && !viewer.followedCreatorIds.has(String(r.author_id)) }));
+      followingReachedEnd = true;
+    } else if (followed.length > 0) {
       const spineChunk = (authors: string[]) => { let q = sc
         .from("posts")
         .select(POST_COLUMNS)
@@ -604,9 +614,9 @@ export async function loadCandidates(
         // Delayed-publish gate — the same DB predicate the Following / global
         // feeds apply (routes/posts.ts). Re-checked in memory below.
         .eq("post_status", "published")
-        .in("author_id", authors)
-        .order("created_at", { ascending: false })
-        .limit(CANDIDATE_FETCH);
+        .in("author_id", authors);
+        // Newest first, and no more than CANDIDATE_FETCH of them: added for every
+        // chunk, and for the chunks together, by readFollowedSpine.
       if (opts.snapshotAtIso) q = q.lte("created_at", opts.snapshotAtIso);
       // Following pagination: slide the fetch window down to the cursor so older
       // followed posts past the first CANDIDATE_FETCH are actually reachable (the
@@ -624,7 +634,7 @@ export async function loadCandidates(
 
     // For You may reach outside the follow graph (discovery), but only when the
     // discovery-insertions phase flag is on (spec §13 / Phase 4).
-    if (mode === "for_you" && opts.discoveryEnabled) {
+    if (!opts.wanted && mode === "for_you" && opts.discoveryEnabled) {
       let q = sc
         .from("posts")
         .select(POST_COLUMNS)
@@ -652,7 +662,7 @@ export async function loadCandidates(
 
   // In-memory re-check of the delayed-publish gate (same predicate as the query
   // filter above): a row fed past the DB filter must still never be served.
-  rows = rows.filter((r) => isPostPublished(r));
+  rows = (await withPlaceWords<any>(sc, rows.filter((r) => isPostPublished(r)), opts.viewerId)).map((r) => postRowForViewer(r, opts.viewerId)); // a hidden place: no place from here on, so neither the ref, the reason ("Popular in ...") nor the order can tell its town
 
   // Dedupe by post id (a post could appear in both queries).
   const byId = new Map<string, any>();
@@ -671,12 +681,12 @@ export async function loadCandidates(
   try {
     if (authorIds.length > 0) {
       const rows = rowsOrThrow(
-        await sc
+        await readByIds(authorIds, (part) => sc
           .from("profiles")
           .select("id, display_name, username, avatar_url, account_status")
-          .in("id", authorIds.slice(0, 500)),
+          .in("id", part)),
       );
-      for (const p of rows) profileById.set(String(p.id), p);
+      const named = await nameVisibilitySet(sc, authorIds); for (const p of rows) profileById.set(String(p.id), sanitizeIdentity(p, named, opts.viewerId)); // a name only of somebody who shows it
     }
   } catch (err) {
     profileReadFailed = true;
@@ -685,7 +695,7 @@ export async function loadCandidates(
   try {
     if (placeIds.length > 0) {
       const rows = rowsOrThrow(
-        await sc.from("places").select("id, name, city, country_code").in("id", placeIds.slice(0, 500)),
+        await readByIds(placeIds, (part) => sc.from("places").select("id, name, city, country_code").in("id", part)),
       );
       for (const pl of rows) {
         placeById.set(String(pl.id), {
@@ -704,22 +714,22 @@ export async function loadCandidates(
   }
 
   // Permitted-gem lookup for discovery explanations (spec §13/§20): a place is a
-  // "permitted Hidden Gem" only when its disclosure policy is public/approximate.
-  // Protected / reveal-after-* gems are NEVER surfaced as a discovery reason.
+  // "permitted Hidden Gem" only when the gem is public in sensitivity and visibility.
+  // The reason stands beside the exact place, so every other gem is NEVER a reason.
   const permittedGemPlaceIds = new Set<string>();
   if (opts.discoveryEnabled && placeIds.length > 0) {
     try {
       const rows = rowsOrThrow(
-        await sc
+        await readByIds(placeIds, (part) => sc
           .from("hidden_gems")
-          .select("canonical_place_id, sensitivity_level, status")
-          .in("canonical_place_id", placeIds.slice(0, 500))
-          .eq("status", "active"),
+          .select("canonical_place_id, sensitivity_level, visibility, status")
+          .in("canonical_place_id", part)
+          .eq("status", "active").eq("visibility", "public").eq("sensitivity_level", "public")), // "Only me" / "My circle" is no reason to show a place to others
       );
       for (const g of rows) {
         const pid = g.canonical_place_id ? String(g.canonical_place_id) : null;
-        const sens = String(g.sensitivity_level ?? "public");
-        if (pid && (sens === "public" || sens === "approximate")) permittedGemPlaceIds.add(pid);
+        // Asked again on the row, where a missing value counts as not public.
+        if (pid && mayDiscloseGemIdentity(g, null)) permittedGemPlaceIds.add(pid);
       }
     } catch (err) {
       logger.warn({ err }, "wall: hidden gem batch read failed");
@@ -736,7 +746,7 @@ export async function loadCandidates(
 
   const candidates: WallCandidate[] = [];
   const signals = new Map<string, WallRankSignals>();
-  const placeByObject = new Map<string, PublicPlaceRef>();
+  const placeByObject = new Map<string, PublicPlaceRef>(); const nearGem = await gemPlaceTest(sc, placeIds); // one batch for the page
 
   for (const r of uniqueRows) {
     const id = String(r.id);
@@ -788,7 +798,7 @@ export async function loadCandidates(
       publishedAt: wallPublishedAtForViewer(r, opts.viewerId), // verifier F6: a "Publish after I leave" post's release instant dates its author's exit, so others see (and page by) its creation instant
       text: r.content ?? null,
       postReferenceId: r.post_reference_id ?? null,
-      place: withPostPlaceMark(placeRef, r), // census-media §43: the same ref, marked (never serialised) when mapPublicPost withholds this post's place; wallItemsForViewer strips it for a non-owner at the response
+      place: withPostPlaceMark(placeRef, r, nearGem(placeRef?.placeId)), // census-media §43: the same ref, marked (never serialised) when mapPublicPost withholds this post's place, or it is near a hidden gem; wallItemsForViewer strips it for a non-owner at the response
       actor,
       authorAccountStatus: prof.account_status,
       isDeleted: false,
@@ -799,10 +809,10 @@ export async function loadCandidates(
       category: r.category ?? null,
       city: r.location_city ?? null,
       country: r.location_country ?? null,
-      saveCount: Number(r.save_count ?? 0),
+      saveCount: Number(r.save_count ?? 0), originalLanguage: r.original_language ?? null,
       isFirstImpression: true,
     });
-    if (placeRef) placeByObject.set(id, withPostPlaceMark(placeRef, r)!); // census-media §43: marked as above, so the Live strip can tell a withheld post's place from a disclosed one
+    if (placeRef) placeByObject.set(id, withPostPlaceMark(placeRef, r, nearGem(placeRef.placeId))!); // census-media §43: marked as above, so the Live strip can tell a withheld post's place from a disclosed one
   }
 
   return { candidates, signals, placeByObject, followingReachedEnd: profileReadFailed ? false : followingReachedEnd,
@@ -884,7 +894,7 @@ async function buildLiveStrip(
  *                       own accepted trips, anchored on a saved stop)
  *   • event_state     — buildEventStateLiveCandidates (loadNearbyEvents, the
  *                       privacy-complete events reader the Map gateway uses)
- *   • hidden_gem      — buildGemLiveCandidates (public/approximate, fresh state)
+ *   • hidden_gem      — buildGemLiveCandidates (public gems only, fresh state)
  *   • social_presence — buildSocialPresenceLiveCandidates (k-anonymity floor)
  *   • buddy           — buildBuddyLiveCandidates (behind the RAB flag, city-area)
  * Each producer is fail-soft; a resolved candidate wins the per-subject slot over
@@ -901,7 +911,7 @@ async function assembleLiveCandidates(
   viewer: WallViewerContext,
   viewerId: string,
   placeRefs: PublicPlaceRef[],
-  rabEnabled: boolean,
+  rabEnabled: boolean, asked: AskedFor,
 ): Promise<LiveForYouCandidate[]> {
   const placeState: LiveForYouCandidate[] = placeRefs.map((p) => ({
     subjectId: p.placeId,
@@ -909,7 +919,7 @@ async function assembleLiveCandidates(
     subject: p,
   }));
   const [gems, social, buddies, events, tripSignals] = await Promise.all([
-    buildGemLiveCandidates(sc, placeRefs).catch((err) => {
+    buildGemLiveCandidates(sc, placeRefs, { asked }).catch((err) => {
       logger.warn({ err }, "wall: gem live producer failed");
       return [] as LiveForYouCandidate[];
     }),
@@ -917,11 +927,11 @@ async function assembleLiveCandidates(
       logger.warn({ err }, "wall: social presence live producer failed");
       return [] as LiveForYouCandidate[];
     }),
-    buildBuddyLiveCandidates(sc, placeRefs, { rabEnabled }).catch((err) => {
+    buildBuddyLiveCandidates(sc, placeRefs, { rabEnabled, asked }).catch((err) => {
       logger.warn({ err }, "wall: buddy live producer failed");
       return [] as LiveForYouCandidate[];
     }),
-    buildEventStateLiveCandidates(sc, viewerId, placeRefs).catch((err) => {
+    buildEventStateLiveCandidates(sc, viewerId, placeRefs, { asked }).catch((err) => {
       logger.warn({ err }, "wall: event state live producer failed");
       return [] as LiveForYouCandidate[];
     }),
@@ -974,12 +984,14 @@ router.get(
       return;
     }
 
+    res.setHeader("Cache-Control","private, no-store");
     const parsed = wallQuerySchema.safeParse(req.query);
     if (!parsed.success) {
       sendError(res, "invalid_payload", "Invalid Wall query");
       return;
     }
     const { mode, cursor, session_intent } = parsed.data;
+    const evaluatedAt = Date.now();
     const limit = parsed.data.limit ?? DEFAULT_LIMIT;
 
     const [inputIntelEnabled, discoveryEnabled, liveEnabled, compassHandoffEnabled, rabEnabled] =
@@ -992,7 +1004,13 @@ router.get(
         isWallRabEnabled(sc),
       ]);
 
-    const viewer = await loadViewerContext(sc, user.id);
+    const useRoamCatalog = await isFlagEnabled(sc, "roam_v2_for_you_enabled");
+    if (!useRoamCatalog && cursor?.startsWith("rw1.")) {
+      sendError(res, "invalid_payload", "This Home page has expired. Refresh the feed.");
+      return;
+    }
+
+    const viewer = await loadViewerContext(sc, user.id), asked = await askedBy(sc, user.id), choices = mode === "for_you" ? asked.choices : DEFAULT_CHOICES; // the Following list is the viewer's own; what is said around it is not
 
     // ── Session intent (spec §17). A per-request `session_intent` query param is
     //    a TEMPORARY steer (parsed fresh, not persisted); otherwise the stored
@@ -1025,137 +1043,369 @@ router.get(
     const forYouCursor = mode === "for_you" && cursor ? decodeForYouCursor(cursor) : null;
     const followingCursor = mode === "following" && cursor ? decodeFollowingCursor(cursor) : null;
 
-    const loaded = await loadCandidates(sc, mode, viewer, {
-      snapshotAtIso: forYouCursor?.snapshotAt,
-      discoveryEnabled,
-      // Following pagination slides its fetch window down to the cursor so the
-      // tail past CANDIDATE_FETCH is reachable (and `caughtUp` stays honest).
-      followingCursorPublishedAt: followingCursor?.publishedAt, viewerId: user.id,
-    });
+    const assemble = async (
+      wanted?: string[],
+      includeOpportunities = true,
+      scan?: { mediaViewer: ViewerResolved; suppressions: Set<string> },
+    ) => {
+      const loaded = await loadCandidates(sc, mode, viewer, {
+        wanted,
+        snapshotAtIso: forYouCursor?.snapshotAt,
+        discoveryEnabled,
+        // Following pagination slides its fetch window down to the cursor so the
+        // tail past CANDIDATE_FETCH is reachable (and `caughtUp` stays honest).
+        followingCursorPublishedAt: followingCursor?.publishedAt,
+        viewerId: user.id,
+      });
 
-    // ── Supplementary object types (spec §6): Postcards (§10), video/media (§11)
-    //    and Shared Moments (§12). Each loader is independent and fail-soft
-    //    (spec §34): it degrades to an empty set on any failure, so it costs the
-    //    feed one object TYPE, never the feed. They fetch OTHER canonical rows
-    //    (or the same posts with real media) and are merged + deduped into the
-    //    Post spine, which is left untouched. Every merged candidate still runs
-    //    through the SAME eligibility → block → visibility gate below.
-    const loaderViewer = { viewerId: user.id, followedCreatorIds: viewer.followedCreatorIds };
-    // Give the supplementary loaders the SAME created-at horizon as the Post spine
-    // (loadCandidates, above) so their pages line up with it (§28). For You freezes
-    // to the rank-session snapshot (nothing published mid-session enters the set);
-    // Following slides the window down to the cursor's publishedAt so postcards /
-    // moments OLDER than the newest LOADER_FETCH stay reachable on later pages and
-    // keep their distinct identity (rather than reappearing as plain posts via the
-    // spine). Exactly one of the two is set, per mode.
-    const loaderOpts =
-      mode === "for_you"
-        ? { snapshotAtIso: forYouCursor?.snapshotAt }
-        : { followingCursorPublishedAt: followingCursor?.publishedAt };
-    // RAB contextual opportunities (§19) are For You only: Following is the
-    // strict-chronology trust anchor of followed PEOPLE's content (TABLE 1) and
-    // an availability signal is not a post. The loader re-reads BOTH flags
-    // itself (fail-closed); the route's `rabEnabled` short-circuits the call.
-    const opportunityViewer = {
-      ...loaderViewer,
-      currentCity: viewer.currentCity,
-      upcomingTripCities: viewer.upcomingTripCities,
-      interests: viewer.interests,
-    };
-    const emptyLoad = (): LoadedWallCandidates => ({
-      candidates: [],
-      signals: new Map(),
-      placeByObject: new Map(),
-    });
-    // A loader that THREW is as failed as one that returned `failed: true`; both
-    // must reach `degraded` or the §34 empty set is again indistinguishable from
-    // a genuinely quiet lane.
-    const failedLoad = (): LoadedWallCandidates => ({ ...emptyLoad(), failed: true });
-    const [postcardsLoaded, mediaLoaded, momentsLoaded, opportunitiesLoaded] = await Promise.all([
-      loadPostcardCandidates(sc, mode, loaderViewer, loaderOpts).catch((err) => {
-        logger.warn({ err }, "wall: postcard loader threw — no postcards");
-        return failedLoad();
-      }),
-      loadVideoMediaCandidates(sc, user.id, loaderOpts).catch((err) => {
-        logger.warn({ err }, "wall: video/media loader threw — no media objects");
-        return failedLoad();
-      }),
-      loadSharedMomentCandidates(sc, user.id, loaderOpts).catch((err) => {
-        logger.warn({ err }, "wall: shared moment loader threw — no moments");
-        return failedLoad();
-      }),
-      mode === "for_you" && rabEnabled
-        ? loadContextualOpportunityCandidates(sc, opportunityViewer, loaderOpts).catch((err) => {
-            logger.warn({ err }, "wall: RAB opportunity loader threw — no buddy opportunities");
+      // ── Supplementary object types (spec §6): Postcards (§10), video/media (§11)
+      //    and Shared Moments (§12). Each loader is independent and fail-soft
+      //    (spec §34): it degrades to an empty set on any failure, so it costs the
+      //    feed one object TYPE, never the feed. They fetch OTHER canonical rows
+      //    (or the same posts with real media) and are merged + deduped into the
+      //    Post spine, which is left untouched. Every merged candidate still runs
+      //    through the SAME eligibility → block → visibility gate below.
+      const loaderViewer = {
+        viewerId: user.id,
+        followedCreatorIds: viewer.followedCreatorIds,
+      };
+      // Give the supplementary loaders the SAME created-at horizon as the Post spine
+      // (loadCandidates, above) so their pages line up with it (§28). For You freezes
+      // to the rank-session snapshot (nothing published mid-session enters the set);
+      // Following slides the window down to the cursor's publishedAt so postcards /
+      // moments OLDER than the newest LOADER_FETCH stay reachable on later pages and
+      // keep their distinct identity (rather than reappearing as plain posts via the
+      // spine). Exactly one of the two is set, per mode.
+      const loaderOpts =
+        mode === "for_you"
+          ? { snapshotAtIso: forYouCursor?.snapshotAt, wanted }
+          : {
+              followingCursorPublishedAt: followingCursor?.publishedAt,
+              wanted,
+            };
+      // RAB contextual opportunities (§19) are For You only: Following is the
+      // strict-chronology trust anchor of followed PEOPLE's content (TABLE 1) and
+      // an availability signal is not a post. The loader re-reads BOTH flags
+      // itself (fail-closed); the route's `rabEnabled` short-circuits the call.
+      const opportunityViewer = {
+        ...loaderViewer,
+        currentCity: viewer.currentCity,
+        upcomingTripCities: viewer.upcomingTripCities,
+        interests: viewer.interests,
+      };
+      const emptyLoad = (): LoadedWallCandidates => ({
+        candidates: [],
+        signals: new Map(),
+        placeByObject: new Map(),
+      });
+      // A loader that THREW is as failed as one that returned `failed: true`; both
+      // must reach `degraded` or the §34 empty set is again indistinguishable from
+      // a genuinely quiet lane.
+      const failedLoad = (): LoadedWallCandidates => ({
+        ...emptyLoad(),
+        failed: true,
+      });
+      const [postcardsLoaded, mediaLoaded, momentsLoaded, opportunitiesLoaded] =
+        await Promise.all([
+          loadPostcardCandidates(sc, mode, loaderViewer, loaderOpts).catch(
+            (err) => {
+              logger.warn(
+                { err },
+                "wall: postcard loader threw — no postcards",
+              );
+              return failedLoad();
+            },
+          ),
+          loadVideoMediaCandidates(sc, user.id, loaderOpts, scan?.mediaViewer).catch((err) => {
+            logger.warn(
+              { err },
+              "wall: video/media loader threw — no media objects",
+            );
             return failedLoad();
-          })
-        : Promise.resolve(emptyLoad()),
-    ]);
-    const merged = mergeLoadedCandidates(loaded, postcardsLoaded, mediaLoaded, momentsLoaded, opportunitiesLoaded);
+          }),
+          loadSharedMomentCandidates(sc, user.id, loaderOpts).catch((err) => {
+            logger.warn(
+              { err },
+              "wall: shared moment loader threw — no moments",
+            );
+            return failedLoad();
+          }),
+          mode === "for_you" && rabEnabled && includeOpportunities
+            ? loadContextualOpportunityCandidates(
+                sc,
+                opportunityViewer,
+                loaderOpts,
+              ).catch((err) => {
+                logger.warn(
+                  { err },
+                  "wall: RAB opportunity loader threw — no buddy opportunities",
+                );
+                return failedLoad();
+              })
+            : Promise.resolve(emptyLoad()),
+        ]);
+      const merged = mergeLoadedCandidates(
+        loaded,
+        postcardsLoaded,
+        mediaLoaded,
+        momentsLoaded,
+        opportunitiesLoaded,
+      );
 
-    // ── §34 degradation ledger. A lane lands here ONLY when its canonical read
-    //    FAILED; a lane that answered with no rows contributes nothing, so an
-    //    absent `degraded` is a positive statement that the feed is honestly
-    //    empty rather than broken.
-    const degradedLanes: WallLane[] = [];
-    if (!viewer.followGraphKnown) degradedLanes.push("follow_graph");
-    if (loaded.spineFailed) degradedLanes.push("spine");
-    if (postcardsLoaded.failed) degradedLanes.push("postcards");
-    if (mediaLoaded.failed) degradedLanes.push("media");
-    if (momentsLoaded.failed) degradedLanes.push("moments");
-    if (opportunitiesLoaded.failed) degradedLanes.push("opportunities");
+      // ── §34 degradation ledger. A lane lands here ONLY when its canonical read
+      //    FAILED; a lane that answered with no rows contributes nothing, so an
+      //    absent `degraded` is a positive statement that the feed is honestly
+      //    empty rather than broken.
+      const degradedLanes: WallLane[] = [];
+      if (!viewer.followGraphKnown) degradedLanes.push("follow_graph");
+      if (loaded.spineFailed) degradedLanes.push("spine");
+      if (postcardsLoaded.failed) degradedLanes.push("postcards");
+      if (mediaLoaded.failed) degradedLanes.push("media");
+      if (momentsLoaded.failed) degradedLanes.push("moments");
+      if (opportunitiesLoaded.failed) degradedLanes.push("opportunities");
 
-    // Steer For You only (spec §5). `sessionIntent` is already undefined outside
-    // For You (resolved above only in that mode); the explicit mode guard keeps
-    // the invariant local and obvious: Following candidates are never filtered by
-    // a relevance steer.
-    const steered =
-      mode === "for_you" ? applyIntentSteer(merged.candidates, sessionIntent) : merged.candidates;
+      // Steer For You only (spec §5). `sessionIntent` is already undefined outside
+      // For You (resolved above only in that mode); the explicit mode guard keeps
+      // the invariant local and obvious: Following candidates are never filtered by
+      // a relevance steer.
+      const steered =
+        mode === "for_you"
+          ? applyIntentSteer(await chosenForWall(user.id, merged, choices), sessionIntent)
+          : merged.candidates;
 
-    // ── Viewer engagement read-back (spec §2 save · §7/§32 hide · §41).
-    //    Both are fail-soft and both are read from DEPLOYED stores. `saved` makes
-    //    the bookmark server truth; `suppressed` is the loop's return leg — an
-    //    object the viewer said they were not interested in is dropped for them
-    //    by the visibility gate below, not merely demoted.
-    const [savedObjectIds, suppressedObjectIds] = await Promise.all([
-      // Only post-like candidates have a `post_saves` row; a shared moment and a
-      // Buddy profile live in other id spaces, so sending their ids would be a
-      // guaranteed miss on every request.
-      loadViewerSaves(
-        sc,
-        user.id,
-        steered
-          .filter((c) => SAVEABLE_OBJECT_TYPES.has(c.objectType))
-          .map((c) => c.canonicalObjectId),
-      ),
-      loadViewerSuppressions(sc, user.id),
-    ]);
+      // ── Viewer engagement read-back (spec §2 save · §7/§32 hide · §41).
+      //    Both are fail-soft and both are read from DEPLOYED stores. `saved` makes
+      //    the bookmark server truth; `suppressed` is the loop's return leg — an
+      //    object the viewer said they were not interested in is dropped for them
+      //    by the visibility gate below, not merely demoted.
+      const [savedObjectIds, suppressedObjectIds] = await Promise.all([
+        // Only post-like candidates have a `post_saves` row; a shared moment and a
+        // Buddy profile live in other id spaces, so sending their ids would be a
+        // guaranteed miss on every request.
+        loadViewerSaves(
+          sc,
+          user.id,
+          steered
+            .filter((c) => SAVEABLE_OBJECT_TYPES.has(c.objectType))
+            .map((c) => c.canonicalObjectId),
+        ),
+        scan?.suppressions ?? loadViewerSuppressions(sc, user.id),
+      ]);
 
-    // ── Gate + project (eligibility/block/visibility BEFORE ordering, §23/§24).
-    const projectViewer: ProjectViewerContext = {
-      viewerId: user.id,
-      viewerTripIds: viewer.viewerTripIds,
-      followedCreatorIds: viewer.followedCreatorIds,
-      currentCity: viewer.currentCity,
-      compassHandoffEnabled,
-      savedObjectIds,
-      suppressedObjectIds,
+      // ── Gate + project (eligibility/block/visibility BEFORE ordering, §23/§24).
+      const projectViewer: ProjectViewerContext = {
+        viewerId: user.id, asked,
+        viewerTripIds: viewer.viewerTripIds,
+        followedCreatorIds: viewer.followedCreatorIds,
+        currentCity: viewer.currentCity,
+        compassHandoffEnabled,
+        savedObjectIds,
+        suppressedObjectIds,
+      };
+      let projections: WallProjection[] = [];
+      try {
+        projections = await projectObjects(sc, steered, projectViewer);
+      } catch (err) {
+        logger.warn(
+          { err },
+          "wall: projection failed — empty social feed (safe)",
+        );
+        projections = [];
+        degradedLanes.push("projection");
+      }
+
+      return { loaded, merged, projections, projectViewer, degradedLanes };
     };
-    let projections: WallProjection[] = [];
-    try {
-      projections = await projectObjects(sc, steered, projectViewer);
-    } catch (err) {
-      logger.warn({ err }, "wall: projection failed — empty social feed (safe)");
-      projections = [];
-      degradedLanes.push("projection");
-    }
 
+    let rendered: Awaited<ReturnType<typeof assemble>> | undefined;
+    let catalogPage:
+      | {
+          ids: string[];
+          nextCursor: string | null;
+          resumeCursor?: string;
+          session?: string;
+          ranks?: Map<string, number>;
+        }
+      | undefined;
+    if (useRoamCatalog) {
+      const ranked = mode === "for_you";
+      const scope: WatchScope = ranked
+        ? {
+            surface: "home_for_you",
+            city: viewer.currentCity ?? null,
+            discovery: discoveryEnabled,
+            opportunities: rabEnabled,
+            intent: createHash("sha256")
+              .update(
+                JSON.stringify([
+                  sessionIntent?.filters,
+                  sessionIntent?.keywords,
+                ]),
+              )
+              .digest("hex"),
+          }
+        : { surface: "home_following", city: viewer.currentCity ?? null };
+      try {
+        let frozen = cursor
+          ? await watchSlate(sc, user.id, scope, cursor, null)
+          : null;
+        if (cursor && !frozen) {
+          sendError(
+            res,
+            "invalid_payload",
+            "This Home page has expired. Refresh the feed.",
+          );
+          return;
+        }
+        const age = ageForFailClosedFilter(await resolveGateAge(sc, user.id));
+        const profile = await sc
+          .from("profiles")
+          .select("location_country")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (profile.error) throw Error("Viewer context unavailable.");
+        const membership = async (
+          wanted: string[] | null,
+        ): Promise<string[]> => {
+          const { data, error } = await sc.rpc("roam_home_ids", {
+            actor: user.id,
+            wanted,
+            country: profile.data?.location_country ?? null,
+            age_years: age,
+            ranked,
+            include_public: ranked && discoveryEnabled,
+          });
+          if (error || !Array.isArray(data))
+            throw Error("Home catalog unavailable.");
+          return data;
+        };
+        const read = async (batch: string[]) => {
+          const allowed = await membership(batch);
+          const result = await assemble(
+            allowed,
+            ranked && rabEnabled && allowed.length < batch.length,
+          );
+          if (result.degradedLanes.length)
+            throw Error(
+              "Home source unavailable: " + result.degradedLanes.join(","),
+            );
+          return result.projections
+            .filter((p) => batch.includes(p.canonicalObjectId))
+            .map((p) => ({ id: p.canonicalObjectId }));
+        };
+        if (ranked && !frozen) {
+          const ids = await membership(null);
+          const projections: WallProjection[] = [];
+          const signals = new Map<string, WallRankSignals>();
+          const collect = (assembled: Awaited<ReturnType<typeof assemble>>) => {
+            if (assembled.degradedLanes.length)
+              throw Error(
+                "Home source unavailable: " + assembled.degradedLanes.join(","),
+              );
+            projections.push(...assembled.projections);
+            for (const [key, value] of assembled.merged.signals)
+              signals.set(key, value);
+          };
+          if (ids.length) {
+            // Resolve this viewer once for the catalog scan. Page reads below
+            // resolve current access again, including on the first response.
+            const [mediaViewer, suppressions] = await Promise.all([
+              resolveMediaViewer(sc, user.id, { needFollows: true }),
+              loadViewerSuppressions(sc, user.id),
+            ]);
+            for (let i = 0; i < ids.length; i += 48) {
+              collect(await assemble(ids.slice(i, i + 48), false, { mediaViewer, suppressions }));
+            }
+          }
+          if (rabEnabled) collect(await assemble([], true));
+          const baseline = await rankForYou(
+            sc,
+            projections,
+            buildForYouRankViewer(viewer, user.id),
+            { limit, signals, fullSlate: true },
+          );
+          // Apply the Wall's insertion budget before the Roam ordering. When
+          // every social post has current facts, its native order and grouping
+          // must survive the final response.
+          const mixed = applyFeedDiversity(baseline.items, DEFAULT_FEED_DIVERSITY_POLICY).items;
+          const social = mixed
+            .filter((p) => SAVEABLE_OBJECT_TYPES.has(p.objectType))
+            .map((p) => ({ id: p.canonicalObjectId, projection: p }));
+          const ordered = await orderLiveForYou(
+            sc,
+            user.id,
+            social,
+            evaluatedAt,
+          );
+          let index = 0;
+          const combined = mixed.flatMap((p) =>
+            SAVEABLE_OBJECT_TYPES.has(p.objectType)
+              ? (ordered[index++]?.projection ?? [])
+              : p,
+          ), lifted = liftLanguages(combined, (p) => signals.get(p.canonicalObjectId)?.originalLanguage, choices);
+          frozen = await watchSlate(
+            sc,
+            user.id,
+            scope,
+            null,
+            lifted.map((p) => p.canonicalObjectId),
+          );
+          if (!frozen) throw Error("Home snapshot unavailable.");
+        }
+        const result = await discoveryPage(
+          sc,
+          user.id,
+          scope,
+          frozen,
+          limit,
+          () => membership(null),
+          read,
+        );
+        const pageIds = result.page.map((p) => p.id);
+        const current = await membership(pageIds);
+        rendered = await assemble(
+          current,
+          ranked && rabEnabled && current.length < pageIds.length,
+        );
+        if (rendered.degradedLanes.length)
+          throw Error("Home page sources unavailable.");
+        catalogPage = {
+          ids: pageIds,
+          nextCursor: result.nextCursor,
+          resumeCursor: result.resumeCursor,
+          session: ranked ? frozen?.slate.id : undefined,
+          ranks:
+            ranked && frozen
+              ? new Map(frozen.slate.ids.map((id, index) => [id, index]))
+              : undefined,
+        };
+      } catch (err) {
+        logger.warn({ err }, "Home catalog unavailable");
+        sendError(
+          res,
+          "degraded_unavailable",
+          "Could not load Home. Please try again.",
+        );
+        return;
+      }
+    }
+    const { loaded, merged, projections, projectViewer, degradedLanes } =
+      rendered ?? (await assemble());
     // ── Order per mode.
     let items: WallProjection[] = [];
     let nextCursor: string | undefined;
     let caughtUp: boolean | undefined;
 
-    if (mode === "following") {
+    if (catalogPage) {
+      const available = new Map(projections.map(item => [item.canonicalObjectId,item]));
+      items = catalogPage.ids.flatMap(id => available.get(id) ?? []);
+      nextCursor = catalogPage.nextCursor ?? undefined;
+      if (mode === "following") caughtUp = !nextCursor && !degradedLanes.length;
+      if (catalogPage.session && catalogPage.ranks) {
+        const {session,ranks} = catalogPage;
+        items = items.map(p=>({...p,ranking:{session,version:WALL_RANK_VERSION,rank:ranks.get(p.canonicalObjectId)!}}));
+      }
+    } else if (mode === "following") {
       const built = buildFollowing(projections, {
         limit,
         cursor: followingCursor,
@@ -1193,7 +1443,7 @@ router.get(
       //    attachContextThreads owns it — it is handed
       //    maxContextThreadsInWindow and declines to build the excess thread.
       const diversified = applyFeedDiversity(items, DEFAULT_FEED_DIVERSITY_POLICY);
-      items = diversified.items;
+      items = liftLanguages(diversified.items, (p) => merged.signals.get(p.canonicalObjectId)?.originalLanguage, choices);
     }
 
     // ── Live For You strip: bounded, multi-kind, from the feed's places (§4).
@@ -1219,7 +1469,7 @@ router.get(
     const liveStrip = await buildLiveStrip(
       sc,
       liveEnabled,
-      () => assembleLiveCandidates(sc, viewer, user.id, feedPlaceRefs, rabEnabled),
+      () => assembleLiveCandidates(sc, viewer, user.id, feedPlaceRefs, rabEnabled, asked),
       { limit: MAX_LIVE_FOR_YOU },
     );
     const liveForYou = liveStrip.items;
@@ -1247,7 +1497,7 @@ router.get(
       });
     } catch (err) {
       logger.warn({ err }, "wall: context thread attach failed — items unannotated");
-    }
+    } items = withFeedback(items, mode, merged.signals, user.id);
 
     const body: WallResponse = {
       mode,
@@ -1255,10 +1505,11 @@ router.get(
       liveForYou: wallLiveStripForViewer(liveForYou, items.map((it) => it.place ?? merged.placeByObject.get(it.canonicalObjectId)), user.id), // census-media §43: built as before, then a strip item about a place ONLY withheld posts on this page point at is dropped
       items: wallItemsForViewer(items, user.id), // census-media §43: ranked, diversified and threaded as before; only then does a non-owner lose a withheld post's place, its place actions and its place-anchored thread
       nextCursor,
+      resumeCursor:catalogPage?.resumeCursor,
       caughtUp,
       // Omitted entirely when nothing failed — see WallResponse.degraded.
       degraded: degradedLanes.length > 0 ? degradedLanes : undefined,
-      generatedAt: new Date().toISOString(),
+      generatedAt: new Date(evaluatedAt).toISOString(),
     };
     res.status(200).json(body);
   }),
@@ -1317,7 +1568,7 @@ router.get(
           seen.add(placeRef.placeId);
           placeRefs.push(placeRef);
         }
-        return assembleLiveCandidates(sc, viewer, user.id, placeRefs, rabEnabled);
+        return assembleLiveCandidates(sc, viewer, user.id, placeRefs, rabEnabled, await askedBy(sc, user.id));
       },
       { limit },
     );
@@ -1697,7 +1948,7 @@ export default router;
 // ── census-media §43: a post's location mode, at the Wall's response ──────────
 // Appended at the tail so no cited line above moves; ESM hoists imports and
 // function declarations, and the constant below is read only at request time.
-import { withPostPlaceMark, postPlaceMarkedWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../lib/postLocationDisclosureLifetime.js";
+import { gemPlaceTest, postRowForViewer, withPostPlaceMark, postPlaceMarkedWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { wallPublishedAtForViewer } from "../lib/postLocationDisclosureLifetime.js";
 
 /**
  * The reason explainDiscovery gives when the ONLY thing that explains an
@@ -1774,49 +2025,59 @@ export function wallLiveStripForViewer(
 import { readWholeFollowGraph } from "../services/wall/wallFollowGraph.js";
 export { FOLLOW_GRAPH_MAX_ROWS } from "../services/wall/wallFollowGraph.js";
 
-/** Followed authors per spine query: keeps each `author_id=in.(…)` filter bounded. */
-export const SPINE_AUTHOR_CHUNK = 500;
+/** Followed authors per spine query: 500 of them, 20 KB of ids, were more than the address of a read may hold. */
+export const SPINE_AUTHOR_CHUNK = IDS_PER_READ;
 /**
  * The most followed authors the spine reads in one request — SPINE_MAX_AUTHORS /
- * SPINE_AUTHOR_CHUNK concurrent queries, so the page's serialized depth does not
- * grow with the graph. Past it, Following never claims the end.
+ * SPINE_AUTHOR_CHUNK queries, PARTS_AT_ONCE of them side by side, so the page's
+ * serialized depth is bounded. Past it, Following never claims the end.
  */
 export const SPINE_MAX_AUTHORS = 2000;
 
 /**
  * The followed spine over EVERY followed author, not the first 500. Each chunk
  * is the caller's own query (`chunkQuery`), so every chunk carries identical
- * filters; the chunks run concurrently and are merged newest-first. Because
- * each chunk returns its newest CANDIDATE_FETCH, the newest CANDIDATE_FETCH of
- * the union are always inside the merge. Any chunk failing throws — a spine
- * with a chunk missing is a failed spine, not a shorter one.
+ * filters; the chunks are merged newest-first (lib/idParts.ts). Because each
+ * chunk returns its newest CANDIDATE_FETCH, the newest CANDIDATE_FETCH of the
+ * union are always inside the merge. Any chunk failing throws — a spine with a
+ * chunk missing is a failed spine, not a shorter one.
  *
  * `reachedEnd` — the only basis for Following's `caughtUp` — holds only when
- * no chunk came back full, the merge cut nothing, and no author was left out.
- * With one chunk this is exactly the previous `rows.length < CANDIDATE_FETCH`.
+ * the window is not full and no author was left out: a full chunk, or a merge
+ * that was cut, fills it.
  */
 async function readFollowedSpine(
   followed: string[],
-  chunkQuery: (authors: string[]) => PromiseLike<unknown>,
+  chunkQuery: (authors: string[]) => unknown,
 ): Promise<{ rows: any[]; reachedEnd: boolean }> {
-  const authors = followed.slice(0, SPINE_MAX_AUTHORS);
-  const chunks: string[][] = [];
-  for (let i = 0; i < authors.length; i += SPINE_AUTHOR_CHUNK) chunks.push(authors.slice(i, i + SPINE_AUTHOR_CHUNK));
-  const pages = await Promise.all(
-    chunks.map(async (c) => rowsOrThrow((await chunkQuery(c)) as { data?: unknown; error?: unknown })),
-  );
-  const everyAuthorRead = followed.length <= SPINE_MAX_AUTHORS;
-  if (pages.length === 1) {
-    return { rows: pages[0], reachedEnd: everyAuthorRead && pages[0].length < CANDIDATE_FETCH };
-  }
-  const at = (r: any) => {
-    const t = Date.parse(String(r?.created_at ?? ""));
-    return Number.isFinite(t) ? t : 0;
-  };
-  const merged = pages.flat().sort((a, b) => at(b) - at(a) || (String(b.id) < String(a.id) ? -1 : String(b.id) > String(a.id) ? 1 : 0));
-  return {
-    rows: merged.slice(0, CANDIDATE_FETCH),
-    reachedEnd:
-      everyAuthorRead && pages.every((p) => p.length < CANDIDATE_FETCH) && merged.length <= CANDIDATE_FETCH,
-  };
+  const rows = rowsOrThrow(await readFirstByIds(followed.slice(0, SPINE_MAX_AUTHORS), chunkQuery, newestFirst(CANDIDATE_FETCH)));
+  return { rows, reachedEnd: followed.length <= SPINE_MAX_AUTHORS && rows.length < CANDIDATE_FETCH };
 }
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { getServiceClient } from "../lib/supabase.js";
+import { DEFAULT_CHOICES, type CompassChoices } from "../lib/compassChoices.js";
+import { choicesForRecommendations, feedbackOf, keepRecommendations, liftLanguages, type AskedFor } from "../lib/recommendationChoices.js";
+
+/** The viewer's Compass choices, and the client that may read who the authors are. */
+async function askedBy(sc: any, viewerId: string): Promise<AskedFor> {
+  const db = getServiceClient() ?? sc;
+  return { db, viewerId, choices: await choicesForRecommendations(db, viewerId) };
+}
+
+/** For You without what the viewer's Compass choices leave out. A moment they are part of is theirs. The Following list is not asked. */
+function chosenForWall(viewerId: string, loaded: Pick<LoadedWallCandidates, "candidates" | "signals">, choices: CompassChoices): Promise<WallCandidate[]> {
+  return keepRecommendations(getServiceClient(), viewerId, loaded.candidates, (one) => ({
+    kind: one.objectType === "contextual_opportunity" ? "buddy" : "post", authorId: one.authorId,
+    labels: [loaded.signals.get(one.canonicalObjectId)?.category], text: one.text, theirs: one.objectType === "shared_moment",
+  }), { choices });
+}
+
+/** What the viewer can hide from each post of For You. Following is never filtered, a moment and a Buddy are people, and one's own stays. */
+function withFeedback(items: WallProjection[], mode: string, signals: LoadedWallCandidates["signals"], viewerId: string): WallProjection[] {
+  if (mode !== "for_you") return items;
+  return items.map((one) => (one.actor?.userId === viewerId || !SAVEABLE_OBJECT_TYPES.has(one.objectType) ? one
+    : { ...one, feedback: feedbackOf(signals.get(one.canonicalObjectId)?.category, one.text) }));
+}
+
+import { IDS_PER_READ, newestFirst, readByIds, readFirstByIds } from "../lib/idParts.js";

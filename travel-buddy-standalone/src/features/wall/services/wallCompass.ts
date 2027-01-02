@@ -18,7 +18,7 @@
  */
 
 import { router } from 'expo-router';
-import { trackHandoff } from './wallAnalytics.ts';
+import { trackHandoff } from './wallAnalytics.ts'; import { wallActorText } from '../actorIdentity.ts';
 import type { WallProjection } from '../types/wallProjection.ts';
 
 /** The canonical Compass ask surface — the AI chat tab's prompt bar. */
@@ -50,7 +50,7 @@ export function buildWallCompassPrompt(projection: WallProjection): string {
     const where = place.city ? `${place.name} in ${place.city}` : place.name;
     return `I saw a ${noun} about ${where} on my Wall. What can you tell me about it, and would it be a good fit for me?`;
   }
-  const who = projection.actor?.displayName;
+  const who = wallActorText(projection.actor);
   if (who) {
     return `I saw a ${noun} from ${who} on my Wall. Can you help me understand the place or experience behind it?`;
   }

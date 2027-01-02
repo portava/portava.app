@@ -195,7 +195,7 @@ describe("payment ledger shape (09 §3.2, §5.3, §8, §10)", () => {
     });
   });
 
-  it("SH7. PaymentLedger.ts calls four functions by rpc and does nothing else: no table access, no provider, no arithmetic", () => {
+  it("SH7. PaymentLedger.ts calls five functions by rpc and does nothing else: no table access, no provider, no arithmetic", () => {
     const raw = read("artifacts/api-server/src/services/payments/PaymentLedger.ts");
     const code = tsCode(raw);
     assert.deepEqual(
@@ -205,7 +205,8 @@ describe("payment ledger shape (09 §3.2, §5.3, §8, §10)", () => {
     );
     assert.deepEqual(
       [...code.matchAll(/call\(sc, "(\w+)"/g)].map((x) => x[1]).sort(),
-      ["payment_account_ensure", "payment_party_ledger", "payment_party_remove_identity", "payment_post_transaction"],
+      // trail_post_fare_chargeback (4347) checks the loss under its trip's lock, then calls payment_post_transaction itself.
+      ["payment_account_ensure", "payment_party_ledger", "payment_party_remove_identity", "payment_post_transaction", "trail_post_fare_chargeback"],
     );
     assert.equal((code.match(/\.rpc\(/g) ?? []).length, 1, "one rpc call site");
     assert.doesNotMatch(code, /\.(from|insert|update|upsert|delete|select)\(/, "no table access: there is no read-modify-write path and no fallback");

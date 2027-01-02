@@ -4,8 +4,11 @@
  * Typed fetch helpers for all Hidden Gems endpoints.
  * Pattern: same as tripCrewLocation.ts / passportStamps.ts.
  */
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 import { supabase } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken } from './apiToken.ts'; import { requestDeadline } from '../lib/requestDeadline.ts'; import { READ_ANSWER_MS } from '../lib/answerWithin.ts'; import { gemSubmissionKey, type GemSubmissionKeys } from '../lib/gems/submissionKey.ts';
 import { normalizeGuideProfile, normalizeGemVisitOutcomes, type GemVisitOutcomes } from './hiddenGemsMappers.ts';
 import type {
   GemState,
@@ -36,6 +39,7 @@ export type GemVerificationLevel =
 export type GemStatus = 'pending' | 'active' | 'hidden' | 'merged';
 
 export interface HiddenGem {
+  recommendationId?: string;
   id: string;
   name: string;
   category: GemCategory;
@@ -75,7 +79,7 @@ export interface HiddenGem {
    * §16 bounded evidence confidence ({ score 0..1, band }). A calm indicator,
    * NOT a popularity metric. Optional / degrade-safe like gemState.
    */
-  gemConfidence: GemConfidence | null; /** §16.1 OUTCOME — verified visits linked to what visitors reported (floored). */ visitOutcomes?: GemVisitOutcomes | null;
+  gemConfidence: GemConfidence | null; /** §16.1 OUTCOME — verified visits linked to what visitors reported (floored). */ visitOutcomes?: GemVisitOutcomes | null; /** May the page offer what other people see: a card in a chat (canShare), a public stamp or vote (canReact)? Absent from an older server: yes. */ canShare?: boolean; canReact?: boolean;
 }
 
 export interface GuideProfile {
@@ -107,17 +111,21 @@ export interface GemVisitResult {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-async function freshToken(): Promise<string | null> {
-  return freshApiToken();
+/** A read without an answer ends as an error, so that its page can offer to try again. A change goes on waiting: it may have been made. */
+async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if ((options.method ?? 'GET') !== 'GET') return ask<T>(path, options);
+  const limit = requestDeadline(READ_ANSWER_MS);
+  try { return await limit.wait(() => ask<T>(path, { ...options, signal: limit.signal })); } finally { limit.dispose(); }
 }
 
-async function apiFetch<T>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
+async function ask<T>(path: string, options: RequestInit): Promise<T> {
+  const scope = currentDiscoveryScope();
   const token = await freshToken();
+  if (!isCurrentDiscoveryRequest(scope, token)) throw new Error('Gem access changed. Please refresh.');
+  const reading = (options.method ?? 'GET') === 'GET';
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    ...(reading ? { cache: 'no-store' as const } : {}),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -125,6 +133,7 @@ async function apiFetch<T>(
     },
   });
   const json = await res.json();
+  if (reading && !isCurrentDiscoveryScope(scope)) throw new Error('Gem access changed. Please refresh.');
   if (!res.ok) throw Object.assign(new Error((json as any).message ?? `HTTP ${res.status}`), { status: res.status, code: (json as any).error as string | undefined }); // status/code: TM-social PLAT-F37 (409 duplicate vs 403 vs outage)
   return json as T;
 }
@@ -134,6 +143,7 @@ async function apiFetch<T>(
 function mapGem(r: any): HiddenGem {
   return {
     id:                    r.id,
+    ...(typeof r.recommendationId === "string" ? { recommendationId: r.recommendationId } : {}),
     name:                  r.name,
     category:              r.category,
     city:                  r.city,
@@ -163,7 +173,7 @@ function mapGem(r: any): HiddenGem {
     // §16 Phase-8 projections. The backend attaches these camelCase on gem
     // detail + discovery-list responses; absent on older / non-enriched paths.
     gemState:              r.gemState ?? r.gem_state ?? null,
-    gemConfidence:         normalizeGemConfidence(r.gemConfidence ?? r.gem_confidence), visitOutcomes: normalizeGemVisitOutcomes(r.visitOutcomes),
+    gemConfidence:         normalizeGemConfidence(r.gemConfidence ?? r.gem_confidence), visitOutcomes: normalizeGemVisitOutcomes(r.visitOutcomes), ...(typeof r.canShare === 'boolean' ? { canShare: r.canShare } : {}), ...(typeof r.canReact === 'boolean' ? { canReact: r.canReact } : {}),
   };
 }
 
@@ -180,6 +190,8 @@ function normalizeGemConfidence(raw: any): GemConfidence | null {
 
 export interface ListGemsOptions {
   city?: string;
+  /** ISO-3166-1 alpha-2: opt-in country scope (destination guide). */
+  countryCode?: string;
   neighborhood?: string;
   category?: GemCategory;
   layoverSafe?: boolean;
@@ -194,6 +206,7 @@ export interface ListGemsOptions {
 export async function listGems(opts: ListGemsOptions = {}): Promise<HiddenGem[]> {
   const params = new URLSearchParams();
   if (opts.city)              params.set('city', opts.city);
+  if (opts.countryCode)       params.set('countryCode', opts.countryCode);
   if (opts.neighborhood)      params.set('neighborhood', opts.neighborhood);
   if (opts.category)          params.set('category', opts.category);
   if (opts.layoverSafe)       params.set('layoverSafe', '1');
@@ -225,7 +238,7 @@ export async function getGem(
   };
 }
 
-/** Submit a new gem. */
+/** Submit a new gem. Pass the form's `keys` so that sending the same gem again returns the one already created. */
 export async function submitGem(input: {
   name: string;
   category: GemCategory;
@@ -263,9 +276,9 @@ export async function submitGem(input: {
   crowdLevel?: string;
   /** UUID of the trip to attach this gem to at submission time (optional). */
   tripId?: string;
-}): Promise<HiddenGem> {
+}, keys?: GemSubmissionKeys): Promise<HiddenGem> {
   const data = await apiFetch<{ gem: any }>('/api/hidden-gems', {
-    method: 'POST',
+    method: 'POST', ...(keys ? { headers: { 'Idempotency-Key': gemSubmissionKey(keys, input) } } : {}),
     body: JSON.stringify(input),
   });
   return mapGem(data.gem);
@@ -322,8 +335,16 @@ export async function reportGem(
   gemId: string,
   reason: string,
   notes?: string,
+  session?: MessagingOwnerRequest,
 ): Promise<{ ok: boolean; alreadyReported: boolean }> {
-  return apiFetch(`/api/hidden-gems/${gemId}/report`, {
+  const path = `/api/hidden-gems/${encodeURIComponent(gemId)}/report`;
+  if (session) {
+    const response = await fetchOwnedApi(path, { owner: session, method: 'POST', body: { reason, notes } });
+    if (!response.ok) throw new Error('The gem report could not be confirmed.');
+    const receipt = await response.json();
+    return { ok: receipt?.ok === true && typeof receipt.alreadyReported === 'boolean', alreadyReported: receipt?.alreadyReported === true };
+  }
+  return apiFetch(path, {
     method: 'POST',
     body: JSON.stringify({ reason, notes }),
   });
@@ -412,8 +433,8 @@ export async function getGuideProfile(userId: string): Promise<GuideProfile | nu
   try {
     const data = await apiFetch<{ guide: any }>(`/api/hidden-gems/guides/${userId}`);
     return normalizeGuideProfile(data.guide);
-  } catch {
-    return null;
+  } catch (error) { // 404: no active guide, or the feature is off. Anything else was not found out.
+    if ((error as { status?: number } | null)?.status === 404) return null; throw error;
   }
 }
 
@@ -446,7 +467,7 @@ export function sensitivityLabel(level: GemSensitivity): string {
     case 'public':               return 'Public';
     case 'approximate':          return 'Approximate location';
     case 'reveal_after_save':    return 'Save to reveal location';
-    case 'reveal_after_acceptance': return 'Join trip to reveal';
+    case 'reveal_after_acceptance': return 'Location shown in a trip only';
     case 'protected':            return 'Protected';
   }
 }

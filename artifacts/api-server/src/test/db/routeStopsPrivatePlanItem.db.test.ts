@@ -173,3 +173,7 @@ describe("3978: private plan items on a route, through route_stops / route_legs"
     assert.equal(scalar(`SELECT location_is_private::text FROM public.trip_plan_items WHERE id = '${privateItem}';`), "true", "the flip was rolled back");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("route_legs", "route_stops", "route_plans");

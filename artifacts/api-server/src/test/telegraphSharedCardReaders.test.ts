@@ -40,6 +40,8 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 type Ledger = Record<string, { sites: number; status: "re-resolves" | "exempt"; why: string }>;
 
 export const CARD_BODY_READERS: Ledger = {
+  "routes/telegraphChat.ts": { sites: 2, status: "exempt",
+    why: "Intent detection consumes only the viewer's own recent plaintext in the same thread. Structured envelopes are refused before detection. No stored message text is served. The second read is the poll a repeated accept already posted: matched on the suggestion's own message id, the thread and the caller as sender, it returns that poll's options and never a card. See telegraphChatOutageHonesty.test.ts." },
   "services/telegraph/memorySource.ts": { sites: 1, status: "exempt", why: "Owner-only source preview rechecks membership, history window, author and schema. Only plain text or validated media is returned; card and other structured bodies remain in the conversation renderer." },
   "routes/messaging.ts": { sites: 7, status: "re-resolves",
     why: "GET /threads/:id/messages (2 selects: the page, with/without the sequence column) and its reply quote, GET edits and GET /me/saved-messages re-resolve; the translate-retry read and the PATCH edit read are the sender's/recipient's write path and serve no body." },
@@ -50,19 +52,19 @@ export const CARD_BODY_READERS: Ledger = {
     why: "A Memory draft's title is the card's live title; the recap counts objects and returns ids, never a card's text." },
   "services/telegraphSearch.ts": { sites: 2, status: "re-resolves", why: "§21 search: the body match and the card-row read (cardRowsInScope) both feed one re-resolution." },
   "compass/TelegraphConversationTools.ts": { sites: 1, status: "re-resolves", why: "Compass getSharedPlaces: each card re-resolved for the caller; a card that is not live is available:false." },
-  "services/telegraph/inboxReads.ts": { sites: 2, status: "exempt",
-    why: "Helpers: the column list is the CALLER's; the caller that selects body (GET /me/threads) serves the withheld card body (withheldCardBody)." },
+  "services/telegraph/inboxReads.ts": { sites: 1, status: "exempt",
+    why: "inboxMessages shares one fixed preview projection between the bulk and per-thread readers. GET /me/threads withholds card bodies (withheldCardBody). Badge counts never select body." },
   "routes/telegraphCoordination.ts": { sites: 12, status: "exempt",
     why: "Reads only §8/§6.2 envelopes through parseCoordinationEnvelope / parseKindEnvelope, keyed on msg_type — a legacy card never parses as one; the catch-up names a card by kind and id only (catchUp.ts titleOf reads envelope payloads)." },
   "routes/telegraphLifecycle.ts": { sites: 3, status: "exempt", why: "Receipts and the seen threshold: timestamps and ids; no body is returned." },
   "routes/telegraphForward.ts": { sites: 1, status: "exempt", why: "forwardShapeOf refuses a legacy card ('other'); nothing is copied or served." },
   "services/telegraph/coordinationSessions.ts": { sites: 1, status: "exempt", why: "Coordination-session envelopes only." },
   "services/telegraph/sharedRideWrites.ts": { sites: 1, status: "exempt", why: "Ride proposal envelopes only." },
-  "services/telegraph/lifecycleSweep.ts": { sites: 1, status: "exempt", why: "Server sweep over §6.2 envelopes; serves nothing." },
+  "services/telegraph/lifecycleSweep.ts": { sites: 1, status: "exempt", why: "Server sweep over §6.2 envelopes; serves nothing." }, "services/telegraph/runningShares.ts": { sites: 1, status: "exempt", why: "The answer to a timed location names the sender's OWN other timed locations that still run in the same chat. It reads msg_type 'location' rows of that sender only and returns their id, label and end to that sender; shared cards are not read." },
   "services/telegraph/shareables.ts": { sites: 1, status: "exempt", why: "loadLayoverPlan reads its own layover reference message to authorize; serves no card body." },
   "services/messageTranslation.ts": { sites: 1, status: "exempt",
-    why: "The translation pipeline's input: readTranslationSource (kernel/legacy ternary select) — and it refuses a card outright (isStructuredEnvelopeBody(message.body) returns null, services/messageTranslation.ts:526), so no card body is ever translated. Its OUTPUT for a card is never served: every re-resolving reader excludes card rows from the translation read. The stamp UPDATE…select at :401 is a write's returning row compared against the expected source, and is not counted." },
-  "services/telegraphReliability.ts": { sites: 1, status: "exempt", why: "Idempotent resend: replays the SENDER's own just-written row to the sender." },
+    why: "The translation pipeline's input: readTranslationSource (kernel/legacy ternary select) — and it refuses a card outright (isStructuredEnvelopeBody(message.body) returns null, services/messageTranslation.ts:526), so no card body is ever translated. Its OUTPUT for a card is never served: every re-resolving reader excludes card rows from the translation read. The stamp UPDATE…select at :401 is a write's returning row compared against the expected source, and is not counted." }, "services/accountDeletion/accountFiles.ts": { sites: 1, status: "exempt", why: "Permanent deletion reads the leaving person's own album and gif messages to find the uploads they name. Only storage paths are taken from them; no body is served, kept or copied." },
+  "services/telegraphReliability.ts": { sites: 1, status: "exempt", why: "Idempotent resend: replays the SENDER's own just-written row to the sender." }, "lib/pushRetrySafety.ts": { sites: 1, status: "exempt", why: "The push retry worker asks whether a help request or ALL CLEAR was posted in the notice's conversation after the notice's own message (owner decision I). It reads only msg_type safety and coordination rows of that one conversation and hands them to readSafetySignals, which needs the body to tell the signal's kind. The answer is a yes or no that ends or keeps a retry. No body is stored, logged, pushed or returned to any caller; shared cards (msg_type card) are not read." },
   "lib/liveReferenceMessages.ts": { sites: 1, status: "exempt",
     why: "Read through the MESSAGES_TABLE const (fix round 1, F2). GET /telegraph/live-references/:messageId (flag telegraph_live_references_enabled, seeded OFF) reads its OWN server-authored live-claim reference — msg_type card / subtype live_reference, refused for any other subtype — and compares it with the current claims; it is a reference by design, not a legacy card's snapshot." },
   "services/telegraphReportEvidence.ts": { sites: 2, status: "exempt",
@@ -257,7 +259,7 @@ function recordingFake() {
     hidden_gems: [{ id: "0a000000-0000-4000-8000-000000000002", name: "G", city: "C", neighborhood: null, category: "x", status: "active", sensitivity_level: "public", merged_into: null, updated_at: null }],
     posts: [{ id: "0a000000-0000-4000-8000-000000000003", author_id: "u2", content: "x", visibility: "public", status: "active", post_status: "published", deleted_at: null, media_urls: [], location_privacy_mode: "exact", created_at: "2026-01-01T00:00:00Z", updated_at: null }],
     profiles: [{ id: "u2", handle: "h", account_status: "active" }],
-    rent_buddy_bookings: [{ id: "0a000000-0000-4000-8000-000000000004", buddy_id: "u2", traveler_id: "u1", city: "C", category: "x", booking_date: "2026-01-01", status: "confirmed", updated_at: null }],
+    rent_buddy_profiles: [{ id: "0a000000-0000-4000-8000-000000000008", user_id: "u2" }], rent_buddy_bookings: [{ id: "0a000000-0000-4000-8000-000000000004", buddy_id: "0a000000-0000-4000-8000-000000000008", traveler_id: "u1", city: "C", category: "x", booking_date: "2026-01-01", status: "confirmed", updated_at: null }],
     meetups: [{ id: "0a000000-0000-4000-8000-000000000005", creator_id: "u2", title: "M", location_name: null, starts_at: null, status: "pending", visibility: "private", updated_at: null }],
     meetup_invites: [{ meetup_id: "0a000000-0000-4000-8000-000000000005", user_id: "u1", status: "going" }],
     trips: [{ id: "0a000000-0000-4000-8000-000000000006", owner_id: "u2", title: "T", destination_city: "C", start_date: null, end_date: null, status: "active", visibility: "public", cover_url: null, show_destination_city: true, show_exact_dates: true, show_header_publicly: false, updated_at: null }],
@@ -310,6 +312,9 @@ describe("T448 — the batching layer re-issues only column lists the guard alre
     ].map((r, i) => ({ row: { id: `m${i}`, thread_id: "th1", ...r } }));
     const truth = await resolveSharedCards(client, "u1", cards);
     assert.equal(truth.size, cards.length);
+    // The Buddy of the booking is found through the offer, a read that the traveler does not need.
+    assert.equal((await resolveSharedCards(client, "u2", cards.filter((c) => c.row.msg_type === "booking_card"))).get("m6")?.state, "live");
+    assert.ok(issued.some((q) => q.table === "rent_buddy_profiles"));
 
     const batched = issued.filter((q) => q.inCols.length > 0);
     assert.ok(batched.length >= 5, `expected the run to batch reads, saw ${batched.length}`);

@@ -272,7 +272,7 @@ describe("AV-C the chain leaves avatar_url server-written and trigger-guarded", 
     assert.deepEqual(clientUpdatesAvatar(chain(), baselineSql), []);
   });
   it("AV-C2 the replay sees the hole without 3942 (the test is not blind)", () => {
-    const open = clientUpdatesAvatar(chain([THE_FILE]), baselineSql);
+    const open = clientUpdatesAvatar(chain([THE_FILE, "4399_client_database_access.sql"]), baselineSql); // 4399 closes every client write as well
     assert.ok(open.includes("authenticated (production)") && open.includes("anon (production)"), JSON.stringify(open));
   });
   it("AV-C3 an enabled, unconditional BEFORE INSERT OR UPDATE row trigger guards avatar_url and consults the 2078 predicate", () => {

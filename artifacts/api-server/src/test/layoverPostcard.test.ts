@@ -174,7 +174,7 @@ describe("a completed layover of the caller becomes a postcard through the exist
     const p = app.store.posts[0];
     assert.equal(r.body.id, p.id);
     assert.equal(p.author_id, OWNER);
-    assert.equal(p.location_city, "Taipei");
+    assert.equal(p.location_city, "Taipei"); assert.equal(p.delayed_location_reason, "layover_ended"); // its author has left, so delayed posting does not hold it
     assert.equal(p.location_country, "Taiwan");
     assert.equal(p.visibility, "private", "the composer's visibility is the traveller's, not the layover's");
     assert.equal(p.content, "Night market between flights");

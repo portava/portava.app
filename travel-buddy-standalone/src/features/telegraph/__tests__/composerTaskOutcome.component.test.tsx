@@ -37,7 +37,9 @@ import {
 
 const mockReplace = jest.fn();
 // NOTE: intentionally exhaustive — expo-router's real module needs a navigation container.
+let mockRecipientParams = {};
 jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => mockRecipientParams,
   router: { replace: (...a: unknown[]) => mockReplace(...a), push: jest.fn(), back: jest.fn() },
 }));
 // NOTE: intentionally exhaustive — the screen reads insets; no native provider here.
@@ -80,6 +82,7 @@ beforeEach(() => {
   setOutcomePoster(async (b) => { posts.push(b); return true; });
   mockReplace.mockReset();
   mockOpenDirect.mockReset();
+  mockRecipientParams = {};
 });
 afterEach(() => {
   resetTelemetrySink();
@@ -150,6 +153,17 @@ describe('G320 — the composer\'s outcome rules', () => {
 });
 
 describe('G320 — the real New Telegraph screen', () => {
+  it.each(['u-ana', 'someone-else'])('prefills a plan and only offers the matching recipient %s', async recipientId => {
+    mockRecipientParams = { recipientId, recipientHandle: '@ana' };
+    const NewTelegraphScreen = require('../../../../app/telegraph/new.tsx').default;
+    await render(<NewTelegraphScreen />);
+    expect(screen.getByTestId('new-telegraph-search').props.value).toBe('ana');
+    expect(Boolean(screen.queryByLabelText('Message Ana'))).toBe(recipientId === 'u-ana');
+    expect(mockOpenDirect).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Clear recipient search'));
+    expect(screen.getByLabelText('Message Ana')).toBeTruthy();
+  });
+
   it('N1 picking a person holds the pick for the thread it opened; that thread\'s first send reports it', async () => {
     consent(true);
     mockOpenDirect.mockResolvedValue({ ok: true, data: { threadId: THREAD } });
@@ -178,7 +192,7 @@ describe('G320 — the thread screen reports on every send path', () => {
   it('W1 text, media and typed sends report a held pick; only a bar-pre-filled location sheet reports the "meet at" field', () => {
     expect(src).toMatch(/if \(!res\?\.ok\) setSendFailed\(true\); reportThreadSend\(id, !!res\?\.ok\);/); // text
     expect(src).toMatch(/reportThreadSend\(id, res\.ok\); if \(res\.ok\) \{/); // media
-    expect(src).toMatch(/const res = await sendTypedMessage\(id, kind, payload\); if \(servedByMeetAt\) reportMeetAtSend\(res\.ok\); reportThreadSend\(id, res\.ok\);/); // typed
+    expect(src).toMatch(/const res = await sendTypedFromChat\(id, kind, payload, chatEncrypted, cancelled\); const ok = res\.state === 'sent'; if \(servedByMeetAt\) reportMeetAtSend\(ok\); reportThreadSend\(id, ok\);/); // typed
     expect(src).toMatch(/const servedByMeetAt = locationDraft !== null;/);
     // locationDraft has exactly one non-null writer: the bar's pick.
     expect(src.match(/setLocationDraft\((?!null\))/g)).toEqual(['setLocationDraft(']);

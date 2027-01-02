@@ -51,7 +51,7 @@ describe('TripCloseoutCard — trip_kernel_enabled gate', () => {
     await fireEvent.press(await screen.findByTestId('trip-closeout-answer-p1-completed'));
     const line = await screen.findByTestId('trip-closeout-not-recorded-p1');
     const said = [line.props.children].flat().join('');
-    expect(said).toBe("Not recorded — answers can't be saved yet.");
+    expect(said).toBe("Not recorded: answers can't be saved yet.");
     expect(screen.queryByText(/TRIP_KERNEL_UNAVAILABLE|trip_kernel_enabled/)).toBeNull();
   });
 

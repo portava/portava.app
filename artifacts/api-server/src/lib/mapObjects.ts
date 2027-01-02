@@ -414,6 +414,8 @@ export interface MapProvenance {
 // ── The object (spec §18) ──────────────────────────────────────────────────────
 
 export interface MapObject<T = unknown> {
+  /** Original served row when a ranked listing is projected onto the map. */
+  recommendation?: { item: string; token: string };
   id: string;
   kind: MapObjectKind;
   geometry: MapGeometry;

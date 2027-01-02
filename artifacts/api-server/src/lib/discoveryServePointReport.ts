@@ -141,6 +141,8 @@ export const CACHE_A_POINTS: ReadonlySet<number> = new Set([
 /** Minimal shape this module needs from a `rank_events` row. */
 export interface ServeRow {
   features?: {
+    route?: unknown;
+    groupCount?: unknown;
     servePoint?: unknown;
     engineMode?: unknown;
     modeReason?: unknown;

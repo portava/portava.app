@@ -249,7 +249,7 @@ describe('StampCatalogDetail — API error banner', () => {
     expect(screen.getByTestId('catalog-detail-error')).toBeTruthy();
 
     // Trigger an action: activating a candidate calls load() again on success.
-    await act(async () => { fireEvent.press(screen.getByText('Set as Active')); });
+    await act(async () => { fireEvent.press(screen.getByText('Set as active')); });
 
     // The successful action-triggered reload must clear the error banner.
     await waitFor(() => expect(screen.queryByTestId('catalog-detail-error')).toBeNull());
@@ -278,7 +278,7 @@ describe('StampCatalogDetail — API error banner', () => {
 
     // …while the previously loaded entry content is still shown beneath it.
     expect(screen.getByText('Paris Eiffel')).toBeTruthy();
-    expect(screen.getByText('Catalog Metadata')).toBeTruthy();
+    expect(screen.getByText('Catalog metadata')).toBeTruthy();
   });
 
   it('stops the pull-to-refresh spinner after a failed refresh', async () => {
@@ -315,8 +315,8 @@ describe('StampCatalogDetail — cross-platform reject flow', () => {
     await act(async () => { render(<StampCatalogDetail />); });
     expect(mockGetEntry).toHaveBeenCalledTimes(1);
 
-    // Tapping Reject Entry opens the modal instead of calling Alert.prompt.
-    await act(async () => { fireEvent.press(screen.getByText('Reject Entry')); });
+    // Tapping Reject entry opens the modal instead of calling Alert.prompt.
+    await act(async () => { fireEvent.press(screen.getByText('Reject entry')); });
     expect(screen.getByTestId('reject-modal')).toBeTruthy();
 
     // Confirm is disabled until a non-blank reason is entered.
@@ -337,7 +337,7 @@ describe('StampCatalogDetail — cross-platform reject flow', () => {
     mockGetEntry.mockResolvedValue(detailOk());
 
     await act(async () => { render(<StampCatalogDetail />); });
-    await act(async () => { fireEvent.press(screen.getByText('Reject Entry')); });
+    await act(async () => { fireEvent.press(screen.getByText('Reject entry')); });
     await act(async () => { fireEvent.press(screen.getByTestId('reject-cancel-btn')); });
 
     expect(mockReject).not.toHaveBeenCalled();
@@ -445,15 +445,15 @@ describe('StampCatalogDetail — trimmed activate response', () => {
     await act(async () => { render(<StampCatalogDetail />); });
 
     // Candidate state visible.
-    expect(screen.getByText('Set as Active')).toBeTruthy();
+    expect(screen.getByText('Set as active')).toBeTruthy();
 
     // Approve the candidate.
-    await act(async () => { fireEvent.press(screen.getByText('Set as Active')); });
+    await act(async () => { fireEvent.press(screen.getByText('Set as active')); });
     expect(mockActivate).toHaveBeenCalledWith('cat-abc', 'ver-1', expect.any(String));
 
     // Screen reloads and renders the approved artwork section using the
     // refetched full detail — no crash, no error banner, candidate CTA gone.
-    await waitFor(() => expect(screen.queryByText('Set as Active')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Set as active')).toBeNull());
     expect(screen.queryByTestId('catalog-detail-error')).toBeNull();
     expect(screen.getByText('Provider: ai')).toBeTruthy();
   });

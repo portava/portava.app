@@ -49,12 +49,14 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView,
+  View, Text, Pressable, ScrollView,
   StyleSheet, ActivityIndicator, Alert,
-} from 'react-native';
-import { X, Check, AlertTriangle } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';
+} from 'react-native'; import { Modal } from '../../components/ui/Modal.tsx';
+import { AlertTriangle, WifiOff } from 'lucide-react-native';
+import { RadioMark } from '../../components/settings/SettingsUI.tsx';
+import { SHEET_PAD, SheetEnd, SheetHandle, SheetHeader, SheetMessage, SheetSkeleton, sheetLook } from '../../components/ui/SheetParts.tsx';
+import { brand, voice } from '../../theme/brand.ts';
+import { radius, space } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   fetchResurfacingControls,
   setResurfacingControl,
@@ -72,7 +74,7 @@ import {
   type LocationPrecisionRung,
   type PrivacyErrorKind,
   type ConsentValue,
-} from './privacyControlsApi.ts';
+} from './privacyControlsApi.ts'; import { webState } from '../../lib/spokenOnWeb.ts';
 
 /**
  * The four server calls, injectable.
@@ -126,7 +128,7 @@ interface Props {
 function messageFor(kind: PrivacyErrorKind | undefined, message?: string): string {
   switch (kind) {
     case 'feature_disabled':
-      return 'This privacy control is not available on this version of Portava yet.';
+      return 'This privacy control is not available on this version of Rumazi yet.';
     case 'degraded_unavailable':
       return 'We could not save that right now. Please try again in a moment.';
     case 'network_unreachable':
@@ -136,7 +138,7 @@ function messageFor(kind: PrivacyErrorKind | undefined, message?: string): strin
     case 'unauthenticated':
       return 'Please sign in again.';
     default:
-      return message ?? 'Something went wrong. Nothing was changed.';
+      return errorCopy(message, 'Something went wrong. Nothing was changed.');
   }
 }
 
@@ -179,7 +181,7 @@ function surfaceLabel(surface: string): string {
 const PRECISION_LABELS: Record<LocationPrecisionRung, string> = {
   EXACT: 'Exact spot',
   VENUE: 'The venue',
-  NEIGHBORHOOD: 'Neighbourhood',
+  NEIGHBORHOOD: 'Neighborhood',
   CITY: 'City only',
   COUNTRY: 'Country only',
   HIDDEN: 'No location',
@@ -191,10 +193,9 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
     Alert.alert(title, body, [
       { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
       { text: 'Turn off', style: 'destructive', onPress: () => resolve(true) },
-    ]);
+    ], { onDismiss: () => resolve(false) });
   }));
   const tell = notify ?? ((title: string, body: string) => Alert.alert(title, body));
-  const insets = useSafeAreaInsets();
   const [controls, setControls] = useState<ResurfacingControlsView | null>(null);
   const [policy, setPolicy] = useState<ProjectionPolicyView | null>(null);
   const [loading, setLoading] = useState(false);
@@ -294,29 +295,18 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close privacy controls" />
-      <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <View style={s.grab} />
-        <View style={s.head}>
-          <Text style={s.title}>Privacy</Text>
-          <View style={{ flex: 1 }} />
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
-            <X size={18} color={color.ink} />
-          </Pressable>
-        </View>
+      <Pressable style={sheetLook.scrim} onPress={onClose} accessible={false} />
+      <View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title="Privacy" onClose={onClose} />
 
         {loading ? (
-          <View style={s.loading} testID="highlight-privacy-loading"><ActivityIndicator size="small" color={color.signal} /></View>
+          <View testID="highlight-privacy-loading"><SheetSkeleton rows={4} face={24} /></View>
         ) : loadError ? (
-          <View style={s.empty} testID="highlight-privacy-unavailable">
-            <Text style={s.emptyText}>{loadError}</Text>
-            <Pressable onPress={() => void load()} style={s.retry} accessibilityRole="button">
-              <Text style={s.retryText}>Try again</Text>
-            </Pressable>
-          </View>
+          <SheetMessage icon={WifiOff} failed title={loadError} testID="highlight-privacy-unavailable" action={{ label: 'Try again', onPress: () => void load() }} />
         ) : (
-          <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false} testID="highlight-privacy-sheet">
-            <Text style={s.section}>Resurfacing</Text>
+          <ScrollView style={s.body} contentContainerStyle={s.list} showsVerticalScrollIndicator={false} testID="highlight-privacy-sheet">
+            <Text accessibilityRole="header" style={s.section}>Resurfacing</Text>
             {offered.map((entry) => {
               const on = isControlSet(controls, entry.control, highlightId);
               const unenforceable = (controls?.unenforceableOnFeed ?? []).includes(entry.control);
@@ -328,7 +318,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                   style={s.row}
                   testID={`highlight-privacy-control-${entry.control}`}
                   accessibilityRole="switch"
-                  accessibilityState={{ checked: on, disabled: saving !== null }}
+                  accessibilityState={{ checked: on, disabled: saving !== null, busy: saving === entry.control }} {...webState({ checked: on, busy: saving === entry.control }, 'switch')} accessibilityHint={[entry.note, unenforceable && 'This one can’t be applied to a single trip yet. Turning it on hides your whole resurfacing feed instead.'].filter(Boolean).join(' ')}
                   accessibilityLabel={CONTROL_LABELS[entry.control] ?? entry.control}
                 >
                   <View style={s.info}>
@@ -336,29 +326,27 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                     <Text style={s.rowNote} numberOfLines={3}>{entry.note}</Text>
                     {unenforceable && (
                       <View style={s.warnRow} testID={`highlight-privacy-unenforceable-${entry.control}`}>
-                        <AlertTriangle size={12} color={color.mute} />
+                        <AlertTriangle size={16} color={brand.ink} strokeWidth={2.2} />
                         <Text style={s.warn}>
-                          This one can’t be applied to a single trip yet — turning it on hides your
+                          This one can’t be applied to a single trip yet. Turning it on hides your
                           whole resurfacing feed instead.
                         </Text>
                       </View>
                     )}
                   </View>
                   {saving === entry.control ? (
-                    <ActivityIndicator size="small" color={color.signal} />
+                    <ActivityIndicator size="small" color={brand.ink} />
                   ) : (
-                    <View style={[s.check, on && s.checkOn]} testID={`highlight-privacy-control-state-${entry.control}-${on ? 'on' : 'off'}`}>
-                      {on && <Check size={14} color={color.paper} />}
-                    </View>
+                    <View testID={`highlight-privacy-control-state-${entry.control}-${on ? 'on' : 'off'}`}><RadioMark on={on} /></View>
                   )}
                 </Pressable>
               );
             })}
 
-            <Text style={s.section}>Location shown to others</Text>
+            <Text accessibilityRole="header" style={s.section}>Location shown to others</Text>
             <Text style={s.sectionNote}>
               Your choice can only make the location less precise than your audience already
-              allows — it never reveals more.
+              allows. It never reveals more.
             </Text>
             {(policy?.locationPrecisionLadder ?? []).map((rung) => {
               const on = policy?.locationPrecision === rung;
@@ -370,21 +358,19 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                   style={s.row}
                   testID={`highlight-privacy-precision-${rung}`}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: on, disabled: saving !== null }}
+                  accessibilityState={{ selected: on, disabled: saving !== null }} {...webState({ selected: on }, 'radio')}
                   accessibilityLabel={PRECISION_LABELS[rung] ?? rung}
                 >
                   <View style={s.info}>
                     <Text style={s.rowTitle}>{PRECISION_LABELS[rung] ?? rung}</Text>
                   </View>
-                  <View style={[s.check, on && s.checkOn]} testID={`highlight-privacy-precision-state-${rung}-${on ? 'on' : 'off'}`}>
-                    {on && <Check size={14} color={color.paper} />}
-                  </View>
+                  <View testID={`highlight-privacy-precision-state-${rung}-${on ? 'on' : 'off'}`}><RadioMark on={on} /></View>
                 </Pressable>
               );
             })}
             {policy?.locationPrecision == null && (
               <Text style={s.rowNote}>
-                No choice saved yet — the location follows who you shared this with.
+                No choice saved yet. The location follows who you shared this with.
               </Text>
             )}
 
@@ -396,10 +382,10 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
               * wire and has no fallback to `consentDimensions` for exactly
               * that reason.
               */}
-            <Text style={s.section}>What this highlight may be used for</Text>
+            <Text accessibilityRole="header" style={s.section}>What this highlight may be used for</Text>
             {consentDimensions.length === 0 ? (
               <Text style={s.rowNote} testID="highlight-privacy-consent-unavailable">
-                These choices aren’t available on this version of Portava yet.
+                These choices aren’t available on this version of Rumazi yet.
               </Text>
             ) : (
               consentDimensions.map((dimension) => {
@@ -426,12 +412,12 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                         {choice === 'granted'
                           ? 'You’ve allowed this.'
                           : choice === 'withheld'
-                            ? 'You’ve said no — this is withheld.'
+                            ? 'You’ve said no. This is withheld.'
                             : 'You haven’t answered yet, so nothing is withheld.'}
                       </Text>
                     </View>
                     {busy ? (
-                      <ActivityIndicator size="small" color={color.signal} />
+                      <ActivityIndicator accessible accessibilityLabel={`Saving your answer: ${label}`} size="small" color={brand.ink} />
                     ) : (
                       <View style={s.consentChoices}>
                         {/* Pressing the choice already stored CLEARS it — the
@@ -444,7 +430,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                           style={[s.consentBtn, choice === 'granted' && s.consentBtnOn]}
                           testID={`highlight-privacy-consent-allow-${dimension}`}
                           accessibilityRole="radio"
-                          accessibilityState={{ selected: choice === 'granted', disabled: saving !== null }}
+                          accessibilityState={{ selected: choice === 'granted', disabled: saving !== null }} {...webState({ selected: choice === 'granted' }, 'radio')}
                           accessibilityLabel={`Allow: ${label}`}
                         >
                           <Text style={[s.consentBtnText, choice === 'granted' && s.consentBtnTextOn]}>Yes</Text>
@@ -455,7 +441,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                           style={[s.consentBtn, choice === 'withheld' && s.consentBtnOn]}
                           testID={`highlight-privacy-consent-withhold-${dimension}`}
                           accessibilityRole="radio"
-                          accessibilityState={{ selected: choice === 'withheld', disabled: saving !== null }}
+                          accessibilityState={{ selected: choice === 'withheld', disabled: saving !== null }} {...webState({ selected: choice === 'withheld' }, 'radio')}
                           accessibilityLabel={`Don’t allow: ${label}`}
                         >
                           <Text style={[s.consentBtnText, choice === 'withheld' && s.consentBtnTextOn]}>No</Text>
@@ -468,52 +454,28 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
             )}
           </ScrollView>
         )}
+        <SheetEnd />
       </View>
     </Modal>
   );
 }
 
 const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,17,15,0.4)' },
-  sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    maxHeight: '80%',
-    ...shadow.float,
-  },
-  grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze, marginTop: 10, marginBottom: 4 },
-  head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md },
-  title: { ...t.heading, color: color.ink },
-  closeBtn: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
-  loading: { padding: space.xl, alignItems: 'center' },
-  empty: { padding: space.xl, alignItems: 'center', gap: space.md },
-  emptyText: { ...t.body, color: color.mute, textAlign: 'center' },
-  retry: { paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  retryText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  list: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.sm },
-  section: { ...t.bodyStrong, color: color.ink, marginTop: space.md },
-  sectionNote: { ...t.small, color: color.faint, marginBottom: space.xs },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
+  sheet: { maxHeight: '88%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+  list: { paddingHorizontal: SHEET_PAD, paddingBottom: space.lg, gap: space.xs },
+  section: { ...voice.card, color: brand.ink, marginTop: space.lg, marginBottom: 2 },
+  sectionNote: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary, marginBottom: space.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, minHeight: 54, paddingVertical: space.sm },
   info: { flex: 1, gap: 2 },
-  rowTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  rowNote: { ...t.small, color: color.faint, fontSize: 11 },
-  consentRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  consentChoices: { flexDirection: 'row', gap: space.xs },
-  consentBtn: {
-    paddingHorizontal: space.md, paddingVertical: space.xs,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
-    minWidth: 44, alignItems: 'center',
-  },
-  consentBtnOn: { backgroundColor: color.signal, borderColor: color.signal },
-  consentBtnText: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  consentBtnTextOn: { color: color.paper },
-  warnRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, marginTop: 2 },
-  warn: { ...t.small, color: color.mute, fontSize: 11, flex: 1 },
-  check: {
-    width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2,
-    borderWidth: 1, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  checkOn: { backgroundColor: color.signal, borderColor: color.signal },
+  rowTitle: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  rowNote: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary },
+  consentRow: { gap: space.md, paddingVertical: space.md },
+  consentChoices: { flexDirection: 'row', gap: space.sm },
+  consentBtn: { minHeight: 46, minWidth: 84, paddingHorizontal: space.xl, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  consentBtnOn: { backgroundColor: brand.ink },
+  consentBtnText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  consentBtnTextOn: { color: brand.paper },
+  warnRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, marginTop: space.xs },
+  warn: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.ink, flex: 1 },
 });

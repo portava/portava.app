@@ -281,7 +281,7 @@ async function startServer(
       const port = (srv.address() as any).port as number;
       resolve({
         url:   `http://127.0.0.1:${port}`,
-        close: () => new Promise((r) => srv.close(r)),
+        close: () => new Promise<void>((resolve, reject) => srv.close(err => err ? reject(err) : resolve())),
       });
     });
   });
@@ -624,6 +624,21 @@ describe("F. stampsEarned on the wire — null plus stampsEarnedUnavailable, nev
     assert.equal(status, 200);
     assert.equal(body.stampsEarned, 1500);
     assert.equal(body.stampsEarnedUnavailable, undefined);
+  });
+
+  it("the owner can reconcile the profile total without exposing the breakdown publicly", async () => {
+    const db = makeDB({
+      ...manyPosts(7),
+      user_stamps: [false, false, false, true].map((is_revoked, i) => ({ id: String(i), user_id: AUTHOR_ID, is_revoked })),
+    });
+    const owner = await myStats(db, {});
+    const profile = await publicPassport(db, {});
+    assert.equal(owner.body.stampsEarned, 10);
+    assert.equal(owner.body.passportAwards, 3);
+    assert.equal(owner.body.postStampsReceived, 7);
+    assert.equal(profile.body.stampsEarned, 10);
+    assert.equal(profile.body.passportAwards, undefined);
+    assert.equal(profile.body.postStampsReceived, undefined);
   });
 
   it("F4. healthy reads carry no flag on either route", async () => {

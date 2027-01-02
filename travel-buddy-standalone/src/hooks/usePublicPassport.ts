@@ -1,7 +1,10 @@
 /**
  * usePublicPassport — loads a public passport by username.
- * Returns { profile, postcards, loading, error, isPrivate, isFriend,
+ * Returns { profile, postcards, postcardsLoading, loading, reading, error, notRefreshed, isPrivate, isFriend,
  *           friendRequestPending, notFound, isBlocked, blockedTargetId }.
+ *
+ * Read again for the same viewer and the same person, what stands stays until the server has answered, and also when
+ * nobody answers: no connection says nothing about this person. Everything the server itself says counts at once.
  *
  * Sentinel shapes from GET /api/users/:username/passport:
  *   { unavailable: true }                → notFound: true  (deleted / deactivated / banned)
@@ -13,6 +16,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { PublicProfile, PassportPostcard } from '../types/models.ts';
 import { getPublicPassport, getPublicPostcards, type PostcardsWallNotice } from '../services/profile.ts';
+import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { captureOwnerWhileAnonymous, currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import { useSocialVersion } from './useSocialVersion.ts';
 
 /** Minimal safe fields returned by the private sentinel — enough for the locked header. */
@@ -25,9 +31,13 @@ export interface PrivatePreviewProfile {
 
 export interface PublicPassportState {
   profile: PublicProfile | null;
-  postcards: PassportPostcard[];
+  postcards: PassportPostcard[]; /** The passport is here and its postcards are still being read: an empty list does not mean "none" yet. */ postcardsLoading: boolean;
   loading: boolean;
+  /** True while the server is asked for the passport, also when what stands stays. */
+  reading: boolean;
   error: string | null;
+  /** What is here was read for this viewer, and reading it again got no answer: it may be old. */
+  notRefreshed: boolean;
   isPrivate: boolean;
   /**
    * Minimal profile stub from the private sentinel — avatar, handle, display
@@ -36,9 +46,9 @@ export interface PublicPassportState {
   previewProfile: PrivatePreviewProfile | null;
   /**
    * True when the server confirmed the viewer is already friends with the
-   * target.  In this case the private wall should not be shown even if
-   * isPrivate is true (defensive guard — server normally returns the full
-   * profile for friends).
+   * target: a friend gets the full profile of a private account, and with it
+   * this word of the server.  In this case the private wall should not be
+   * shown even if isPrivate is true (defensive guard).
    */
   isFriend: boolean;
   /**
@@ -63,15 +73,44 @@ export interface PublicPassportState {
 }
 
 const EMPTY_STATE: Omit<PublicPassportState, 'reload'> = {
-  profile: null, postcards: [], loading: true, error: null,
+  profile: null, postcards: [], postcardsLoading: false, loading: true, reading: true, error: null, notRefreshed: false,
   isPrivate: false, previewProfile: null, isFriend: false, friendRequestPending: false,
   privateProfileId: null, notFound: false, isBlocked: false, blockedTargetId: null,
   postcardSentinel: null,
 };
 
+/**
+ * Nobody answered: no connection, no answer in time, or no token to ask with while the login stays (fetchOwnedApi). The
+ * last three come without a kind of their own.
+ */
+function unanswered(read: { errorKind?: string; message?: string }): boolean {
+  return read.errorKind === 'network_unreachable'
+    || (read.errorKind === 'db_error' && /^(?:Request timed out|This request ended|Sign in again to continue)/.test(read.message ?? ''));
+}
+
+/**
+ * Whose answers may be shown. Without a connection a token cannot be renewed, and Discovery then turns anonymous although
+ * the same person is still logged in. That step alone takes nothing away. Every other one does, also when it comes after
+ * that one or together with it: a block, another account, a login that has ended, and the login that works again.
+ */
+function useViewerScope(): string {
+  'use no memo'; // reads what React does not know of
+  const scope = usePrivateSurfaceKey(), account = currentAccountKey();
+  const { viewer, epoch } = currentDiscoveryScope(), anonymous = viewer === ANONYMOUS_VIEWER;
+  const [held, setHeld] = useState({ scope, account, epoch, anonymous, stands: scope });
+  if (held.scope === scope && held.account === account) return held.stands;
+  const onlyNoToken = anonymous && account === held.account && epoch - held.epoch === (held.anonymous ? 0 : 1) && captureOwnerWhileAnonymous() !== null;
+  const now = { scope, account, epoch, anonymous, stands: onlyNoToken ? held.stands : scope };
+  setHeld(now);
+  return now.stands;
+}
+
 export function usePublicPassport(username: string): PublicPassportState {
   const [state, setState] = useState<PublicPassportState>({ ...EMPTY_STATE, reload: () => {} });
   const socialVersion = useSocialVersion();
+  const scope = useViewerScope();
+  const target = JSON.stringify([scope, socialVersion, username]);
+  const [shown, setShown] = useState<string | null>(null);
   // Bumped by reload() to re-run the fetch effect without resetting to the
   // blank loading state (pull-to-refresh keeps existing content visible).
   const [refreshKey, setRefreshKey] = useState(0);
@@ -87,26 +126,30 @@ export function usePublicPassport(username: string): PublicPassportState {
     let alive = true;
     const isRefresh = isRefreshRef.current;
     isRefreshRef.current = false;
-    if (!isRefresh) setState({ ...EMPTY_STATE, reload });
+    const again = isRefresh && shown === target;
+    if (!again) setState({ ...EMPTY_STATE, reload });
+    else setState((s) => (s.profile && s.postcardSentinel === 'load_failed' ? { ...s, reading: true, postcardSentinel: null, postcardsLoading: true } : { ...s, reading: true })); // asked for again: the wall says that it is being read
+    setShown(target);
+    const cleared = { ...EMPTY_STATE, reload, loading: false, reading: false };
 
     getPublicPassport(username).then(async (res) => {
       if (!alive) return;
       if (!res.ok) {
         if (res.errorKind === 'not_found') {
-          setState((s) => ({ ...s, loading: false, notFound: true }));
+          setState({ ...cleared, notFound: true });
         } else {
-          setState((s) => ({ ...s, loading: false, error: res.message ?? 'Failed to load passport' }));
+          const failed = { ...cleared, error: 'Failed to load passport' }, stays = again && unanswered(res);
+          // Without a connection nobody said no, so an open passport stays. A wall that was still being read says itself that it did not load.
+          setState((s) => (!stays || s.loading || s.error ? failed : { ...s, reading: false, ...(s.postcardsLoading ? { postcardsLoading: false, postcardSentinel: 'load_failed' as const } : { notRefreshed: true }) }));
         }
         return;
       }
-
-      setState((s) => ({ ...s, error: null }));
 
       const d = res.data as any;
 
       // Sentinel: deleted / deactivated / banned account.
       if (d && d.unavailable === true) {
-        setState((s) => ({ ...s, loading: false, notFound: true }));
+        setState({ ...cleared, notFound: true });
         return;
       }
 
@@ -115,12 +158,11 @@ export function usePublicPassport(username: string): PublicPassportState {
       // blockedTargetId is used by handleUnblock; the screen's loadSocial
       // also independently resolves the direction (iBlockedThem) via getBlockStatus.
       if (d && d.blocked === true) {
-        setState((s) => ({
-          ...s,
-          loading: false,
+        setState({
+          ...cleared,
           isBlocked: true,
           blockedTargetId: typeof d.targetId === 'string' ? d.targetId : null,
-        }));
+        });
         return;
       }
 
@@ -130,9 +172,8 @@ export function usePublicPassport(username: string): PublicPassportState {
       // can show the correct CTA without a second round-trip.
       if (d && (d.visibility === 'private' || d.private === true)) {
         const pid: string | null = typeof d.id === 'string' ? d.id : null;
-        setState((s) => ({
-          ...s,
-          loading: false,
+        setState({
+          ...cleared,
           isPrivate: true,
           previewProfile: pid ? {
             id: pid,
@@ -143,27 +184,33 @@ export function usePublicPassport(username: string): PublicPassportState {
           isFriend: d.is_friend === true,
           friendRequestPending: d.friend_request_pending === true,
           privateProfileId: pid,
-        }));
+        });
         return;
       }
 
       const profile = res.data as PublicProfile;
-      setState((s) => ({ ...s, profile, loading: false }));
+      if (!profile || typeof profile.id !== 'string' || !profile.id) {
+        setState({ ...cleared, error: 'Failed to load passport' });
+        return;
+      }
+      // The postcards that were read before stay until the wall has answered for itself.
+      const wallStands = (s: PublicPassportState) => again && s.profile?.id === profile.id && !s.postcardsLoading && s.postcardSentinel === null;
+      setState((s) => ({ ...cleared, profile, isFriend: d.viewer?.is_friend === true, ...(wallStands(s) ? { postcards: s.postcards } : { postcardsLoading: true }) }));
 
       const pcRes = await getPublicPostcards(username);
       if (alive) {
-        setState((s) => ({
-          ...s,
+        setState((s) => (!pcRes.ok && unanswered(pcRes) && wallStands(s) ? { ...s, notRefreshed: true } : {
+          ...s, postcardsLoading: false,
           postcards: pcRes.ok ? (pcRes.data ?? []) : [],
           postcardSentinel: pcRes.ok ? (pcRes.sentinel ?? null) : 'load_failed',
         }));
       }
     }).catch(() => {
-      if (alive) setState((s) => ({ ...s, loading: false, error: 'Failed to load passport' }));
+      if (alive) setState({ ...cleared, error: 'Failed to load passport' });
     });
 
     return () => { alive = false; };
-  }, [username, socialVersion, refreshKey]);
+  }, [username, target, refreshKey, reload]);
 
-  return state;
+  return shown === target ? state : { ...EMPTY_STATE, reload };
 }

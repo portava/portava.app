@@ -16,8 +16,8 @@
  * positions, so nothing here needs to blur further.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
 import { getMapTravelers, type MapTraveler } from '../services/mapTravelers.ts';
+import { watchReturns, type ReturnWatch } from './watchReturns.ts';
 
 const POLL_MS = 45_000;
 
@@ -54,7 +54,7 @@ export function useMapTravelers(opts: {
   const hasLoaded = useRef(false);
   const lastFetchAt = useRef(0);
   const lastCenter = useRef<{ lat: number; lng: number } | null>(null);
-  const appActive = useRef(AppState.currentState === 'active' || AppState.currentState === 'unknown');
+  const returns = useRef<ReturnWatch | null>(null);
 
   const doFetch = useCallback(async (fLat: number, fLng: number) => {
     if (inFlight.current) return;
@@ -76,22 +76,29 @@ export function useMapTravelers(opts: {
     setLoading(false);
   }, [radiusKm]);
 
-  const refresh = useCallback(() => {
-    if (lat != null && lng != null && enabled) void doFetch(lat, lng);
-  }, [lat, lng, enabled, doFetch]);
+  /** The centre may be the phone's own: right after a return it waits until it may be sent, and then counts as stale. */
+  const fetchWhenReady = useCallback((fLat: number, fLng: number) => {
+    if (returns.current?.ready() ?? true) void doFetch(fLat, fLng);
+    else lastFetchAt.current = 0;
+  }, [doFetch]);
 
-  // Track app foreground/background so we never poll in the background.
+  const refresh = useCallback(() => {
+    if (lat != null && lng != null && enabled) fetchWhenReady(lat, lng);
+  }, [lat, lng, enabled, fetchWhenReady]);
+
+  const asked = useRef({ enabled, lat, lng, doFetch });
+  useEffect(() => { asked.current = { enabled, lat, lng, doFetch }; }, [enabled, lat, lng, doFetch]);
+
+  // Never polls in the background, and comes back with fresh travelers, but not with a position just withdrawn.
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (s) => {
-      const wasActive = appActive.current;
-      appActive.current = s === 'active';
-      // Coming back to foreground with stale data → refresh immediately.
-      if (!wasActive && appActive.current && enabled && lat != null && lng != null) {
-        if (Date.now() - lastFetchAt.current > POLL_MS) void doFetch(lat, lng);
-      }
+    const watch = watchReturns(() => {
+      const { enabled: on, lat: aLat, lng: aLng, doFetch: fetchNow } = asked.current;
+      if (!on || aLat == null || aLng == null) return;
+      if (Date.now() - lastFetchAt.current > POLL_MS) void fetchNow(aLat, aLng);
     });
-    return () => sub.remove();
-  }, [enabled, lat, lng, doFetch]);
+    returns.current = watch;
+    return () => { watch.stop(); returns.current = null; };
+  }, []);
 
   // Main poll loop + significant-move refetch.
   useEffect(() => {
@@ -102,14 +109,14 @@ export function useMapTravelers(opts: {
       ? roughKm(lastCenter.current.lat, lastCenter.current.lng, lat, lng) > radiusKm / 3
       : true;
     if (movedFar || Date.now() - lastFetchAt.current > POLL_MS) {
-      void doFetch(lat, lng);
+      fetchWhenReady(lat, lng);
     }
 
     const timer = setInterval(() => {
-      if (appActive.current) void doFetch(lat, lng);
+      if (returns.current?.tick()) void doFetch(lat, lng);
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [enabled, lat, lng, radiusKm, doFetch]);
+  }, [enabled, lat, lng, radiusKm, doFetch, fetchWhenReady]);
 
   return { travelers, loading: loading && !hasLoaded.current, error, refresh };
 }

@@ -7,15 +7,17 @@
  * never projects.
  */
 import React, { useCallback } from 'react';
-import { StatusBar } from 'expo-status-bar';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 
 import { color } from '../../src/theme/tokens.ts';
 import { useActiveLocation } from '../../src/hooks/useActiveLocation.ts';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { MediaContributionScreen } from '../../src/features/media/screens/MediaContributionScreen.tsx';
+import { WorldBar } from '../../src/features/media/components/WorldBack.tsx';
 import { LensStateView } from '../../src/features/media/components/LensStateView.tsx';
 
 export default function MediaContributeRoute() {
@@ -43,11 +45,12 @@ export default function MediaContributeRoute() {
   }, [pickMedia]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar style="light" />
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <FrontStatusBar style="light" />
+      <WorldBar />
       <View style={styles.body}>
         {typeof placeId === 'string' && placeId ? (
-          <MediaContributionScreen placeId={placeId} deviceGps={deviceGps} pickMedia={pick} onDone={() => router.back()} />
+          <MediaContributionScreen placeId={placeId} deviceGps={deviceGps} pickMedia={pick} onDone={() => returnToPreviousScreen('/(tabs)/media')} />
         ) : (
           <LensStateView status="error" title="No place to add to" message="Open a place first, then add your view of it." />
         )}

@@ -3,43 +3,23 @@
  */
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
+import { FACE } from '../profile/PersonRow.tsx';
 import { ShimmerBox } from '../ui/ShimmerBox.tsx';
-import { color, space, radius } from '../../theme/tokens.ts';
 
 export function ProfileSkeleton() {
   return (
     <View style={styles.card}>
-      <ShimmerBox width={52} height={52} borderRadius={26} style={styles.avatar} />
+      <ShimmerBox width={FACE} height={FACE} borderRadius={FACE / 2} />
       <View style={styles.info}>
-        <ShimmerBox height={14} width="55%" />
-        <ShimmerBox height={11} width="40%" />
-        <ShimmerBox height={10} width="30%" />
+        <ShimmerBox height={17} width="62%" borderRadius={9} />
+        <ShimmerBox height={12} width="42%" borderRadius={6} />
       </View>
-      <ShimmerBox width={72} height={30} borderRadius={15} style={styles.btn} />
+      <ShimmerBox width={88} height={46} borderRadius={23} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    marginBottom: space.sm,
-    gap: space.md,
-  },
-  avatar: {
-    flexShrink: 0,
-  },
-  info: {
-    flex: 1,
-    gap: 6,
-  },
-  btn: {
-    flexShrink: 0,
-  },
+  card: { flexDirection: 'row', alignItems: 'center', minHeight: 88, gap: 14, paddingHorizontal: 20, paddingVertical: 12 },
+  info: { flex: 1, gap: 9 },
 });

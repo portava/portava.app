@@ -258,6 +258,129 @@ export function placeObject(over: Partial<MapObject> = {}): MapObject {
   };
 }
 
+/**
+ * A meeting point of a trip's plan and a saved venue, as the gateway serves them
+ * (lib/mapProducers/meetingPointProducer.ts and savedPlaceProducer.ts). Literals for the same reason as
+ * the place above, and pinned to those producers by serverMirror.test.ts as well.
+ */
+export const MEETING_TRIP_ID = '5c0e7a11-3b52-4d0e-8f43-9a6b1c2d3e4f';
+export const SAVED_CATALOGUE_ID = '7d1f8b22-4c63-4e1f-9a54-0b7c2d3e4f50';
+
+export function meetingPointObject(over: Partial<MapObject> = {}): MapObject {
+  return {
+    id: 'meeting_point:mp-1',
+    kind: 'meeting_point',
+    geometry: { type: 'Point', coordinates: [108.227, 16.061] },
+    title: 'Dragon Bridge, east side',
+    subtitle: 'Dragon Bridge · 2026-08-31 21:30',
+    expiresAt: '2026-08-31T23:30:00.000Z',
+    privacyClass: 'place_level',
+    renderingPriority: KIND_DEFAULT_PRIORITY.meeting_point,
+    interaction: {
+      actions: ['view', 'navigate', 'share'],
+      detailRoute: `/trip/${MEETING_TRIP_ID}`,
+      opensSheet: true,
+    },
+    payload: {
+      tripId: MEETING_TRIP_ID,
+      planItemId: 'mp-1',
+      sourceType: null,
+      meetupId: null,
+      startsAt: '2026-08-31T21:30:00.000Z',
+      endsAt: null,
+      status: 'confirmed',
+      locationName: 'Dragon Bridge',
+      lockType: null,
+    },
+    ...over,
+  };
+}
+
+export function savedPlaceObject(over: Partial<MapObject> = {}): MapObject {
+  return {
+    id: `saved:canon:${SAVED_CATALOGUE_ID}`,
+    kind: 'saved_place',
+    geometry: { type: 'Point', coordinates: [108.224, 16.068] },
+    title: 'Con Market',
+    subtitle: 'market · Hai Chau',
+    privacyClass: 'place_level',
+    renderingPriority: KIND_DEFAULT_PRIORITY.saved_place,
+    interaction: {
+      actions: ['view', 'navigate', 'add_to_trip', 'ask_compass', 'meet_here', 'share'],
+      detailRoute: '/place/db%2F2b9d6c33-5d74-4f20-8b65-1c8d3e4f5061',
+      opensSheet: true,
+      contributable: true,
+    },
+    payload: {
+      savedKey: `canon:${SAVED_CATALOGUE_ID}`,
+      placeId: 'db/2b9d6c33-5d74-4f20-8b65-1c8d3e4f5061',
+      canonicalPlaceId: SAVED_CATALOGUE_ID,
+      savedAt: '2026-08-30T10:00:00.000Z',
+      category: 'market',
+      city: 'Da Nang',
+      neighborhood: 'Hai Chau',
+      geometrySource: 'discovery_places',
+    },
+    ...over,
+  };
+}
+
+/** A notice and a memory as the gateway serves them (safetyNoticeProducer.ts, memoryProducer.ts), pinned in the same way. */
+export function safetyNoticeObject(over: Partial<MapObject> = {}): MapObject {
+  return {
+    id: 'safety:snap-1',
+    kind: 'safety_notice',
+    geometry: { type: 'Point', coordinates: [108.2215, 16.0605] },
+    title: 'Unsafe crowd density reported',
+    subtitle: 'Riverside Stage · Da Nang',
+    observedAt: '2026-08-31T20:50:00.000Z',
+    expiresAt: '2026-08-31T22:50:00.000Z',
+    freshness: 'recent',
+    confidence: 'live',
+    sourceRefs: ['snap-1'],
+    privacyClass: 'place_level',
+    renderingPriority: KIND_DEFAULT_PRIORITY.safety_notice,
+    interaction: { actions: ['view', 'ask_compass'], opensSheet: true },
+    payload: {
+      placeId: PLACE_ID,
+      claimType: 'crowd_level',
+      level: 'unsafe_density',
+      zoneId: null,
+      band: 'live',
+      conflictState: 'none',
+    },
+    ...over,
+  };
+}
+
+/** The position is the one the server made coarse (about 2 km), and `approximate` says so. */
+export function memoryObject(over: Partial<MapObject> = {}): MapObject {
+  return {
+    id: 'memory:proj-1',
+    kind: 'memory',
+    geometry: { type: 'Point', coordinates: [108.2391, 16.0477] },
+    title: 'My Khe Beach',
+    subtitle: 'You came back here three times',
+    privacyClass: 'approximate',
+    renderingPriority: KIND_DEFAULT_PRIORITY.memory,
+    interaction: { actions: ['view', 'ask_compass'], opensSheet: true },
+    payload: {
+      projectionId: 'proj-1',
+      memoryType: 'place',
+      subjectType: 'place',
+      subjectId: SAVED_CATALOGUE_ID,
+      canonicalPlaceId: null,
+      content: 'You came back here three times',
+      isInferred: false,
+      occurredAt: '2026-08-12T10:00:00.000Z',
+      city: 'Da Nang',
+      precision: 'area',
+      forgetEndpoint: '/api/passport/remembers/proj-1/forget',
+    },
+    ...over,
+  };
+}
+
 // ── Projected MapEntities (what a card actually receives) ─────────────────────
 
 /** The one downcast the app performs, applied to a projected object. */

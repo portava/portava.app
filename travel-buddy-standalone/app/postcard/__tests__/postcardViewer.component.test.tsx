@@ -7,7 +7,8 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -22,7 +23,7 @@ jest.mock('expo-router', () => {
     ...actual,
     useLocalSearchParams: () => ({ id: 'pc-1' }),
     useFocusEffect: (cb: () => void | (() => void)) => react.useEffect(cb, []),
-    router: { back: jest.fn(), push: jest.fn() },
+    router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => false },
   };
 });
 
@@ -30,7 +31,10 @@ jest.mock('expo-router', () => {
 // native chains; the postcard's text content is what we assert. Each stub below
 // is intentionally exhaustive for the single export the viewer imports.
 // NOTE: intentional stub — AppHeader chrome is not under test.
-jest.mock('../../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
+jest.mock('../../../src/components/ui/AppHeader', () => ({
+  AppHeader: ({ onBack }: { onBack: () => void }) =>
+    require('react').createElement(require('react-native').Pressable, { accessibilityLabel: 'Back', onPress: onBack }),
+}));
 // NOTE: intentional stub — CachedImage pulls the media-signing chain.
 jest.mock('../../../src/components/CachedImage', () => ({ CachedImage: () => null }));
 // NOTE: intentional stub — the native video player is not under test.
@@ -43,6 +47,11 @@ jest.mock('../../../src/components/ui/DisplayMediaImage.tsx', () => ({ AvatarIma
 // otherwise loads the supabase / apiToken chain at import.
 jest.mock('../../../src/services/posts', () => ({ getPostById: jest.fn() }));
 
+let mockSession: Record<string, unknown> = { configured: true, loading: false, isAuthed: true, userId: 'me' };
+// NOTE: intentionally exhaustive, whether somebody is signed in is all the viewer reads.
+jest.mock('../../../src/context/SessionContext.tsx', () => ({ useSession: () => mockSession }));
+
+import { getPostAuthRedirect } from '../../../src/lib/postAuthRedirect.ts';
 import { getPostById, type PostRow } from '../../../src/services/posts';
 import type { PostcardMediaItem } from '../../../src/types/models.ts';
 import PostcardViewer from '../[id].tsx';
@@ -114,8 +123,17 @@ it('renders the postcard place, experience date, caption and byline from its dat
   expect(screen.getByTestId('postcard-place')).toHaveTextContent('An Bang Beach');
   expect(screen.getByTestId('postcard-caption')).toHaveTextContent('Golden hour on the An Bang sand.');
   // Experience date is the printed stamp, from publishedAt.
-  expect(screen.getByTestId('postcard-date')).toHaveTextContent('AUGUST 31, 2026');
+  expect(screen.getByTestId('postcard-date')).toHaveTextContent('August 31, 2026');
   expect(screen.getByText(/Postcard · Maya/)).toBeTruthy();
+});
+
+it.each([
+  ['the @handle without a shown name', { id: 'author-1', handle: 'lab_ana', name: null, avatarUrl: null }, 'Postcard · @lab_ana'],
+  ['nobody when the author is not told', null, 'Postcard · A traveler'],
+])('the byline is %s', async (_what, author, byline) => {
+  getPostByIdMock.mockResolvedValue({ ok: true, data: postcard({ author } as Partial<PostRow>) });
+  await render(<PostcardViewer />);
+  expect(await screen.findByText(byline)).toBeTruthy();
 });
 
 it('shows a calm error (no crash) when the postcard is not found', async () => {
@@ -125,6 +143,8 @@ it('shows a calm error (no crash) when the postcard is not found', async () => {
 
   await waitFor(() => expect(screen.getByTestId('postcard-error')).toBeTruthy());
   expect(screen.getByTestId('postcard-error')).toHaveTextContent('Postcard not found.');
+  await fireEvent.press(screen.getByLabelText('Back'));
+  expect(router.replace).toHaveBeenCalledWith('/');
   expect(screen.queryByTestId('postcard-story')).toBeNull();
 });
 
@@ -138,4 +158,19 @@ it('falls back to a place placeholder when there is no ready media', async () =>
   await waitFor(() => expect(screen.getByTestId('postcard-story')).toBeTruthy());
   // The failed item is dropped; the story still renders the place text.
   expect(screen.getByTestId('postcard-place')).toHaveTextContent('An Bang Beach');
+});
+
+it('asks somebody signed out to sign in and leads back to this postcard; somebody signed in may try again', async () => {
+  getPostByIdMock.mockResolvedValue({ ok: false, data: null, errorKind: 'unauthorized' });
+  mockSession = { configured: true, loading: false, isAuthed: false, userId: null };
+  const view = await render(<PostcardViewer />);
+  expect(await screen.findByText('Sign in to see this postcard')).toBeTruthy();
+  expect(screen.queryByText('Try again')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+  expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in');
+  expect(getPostAuthRedirect()).toBe('/postcard/pc-1');
+  mockSession = { configured: true, loading: false, isAuthed: true, userId: 'me' };
+  await view.rerender(<PostcardViewer />);
+  expect(screen.queryByText('Sign in to see this postcard')).toBeNull();
+  expect(screen.getByText('Try again')).toBeTruthy();
 });

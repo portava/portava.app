@@ -110,7 +110,7 @@ router.get("/places/:id/place-days/:date/feed", asyncHandler(async (req, res) =>
     const chunk = (raw as any[]) ?? [];
     if (chunk.length === 0) { exhausted = true; break; }
     rawCursor = { createdAt: new Date(chunk[chunk.length - 1].created_at).toISOString(), id: chunk[chunk.length - 1].id };
-    let visible = chunk.filter((p) => !blocked.has(p.author_id) && isEligiblePlaceDayPost(p)); visible = visible.filter((p) => !postPlaceWithheldFrom(p, ctx.userId)); // census-media §43: this feed lists posts BECAUSE of their place, so a post whose owner withheld it is not listed here, except to its author (isEligiblePlaceDayPost stays as it is: it also decides place-day creation)
+    let visible = chunk.filter((p) => !blocked.has(p.author_id) && isEligiblePlaceDayPost(p)); visible = (await withPlaceWords<any>(ctx.sc, visible, ctx.userId)).filter((p) => !postPlaceWithheldFrom(p, ctx.userId)); // census-media §43: this feed lists posts BECAUSE of their place, so a post whose owner withheld it is not listed here, except to its author (isEligiblePlaceDayPost stays as it is: it also decides place-day creation)
     visible = await excludePrivateAuthorPosts(visible, ctx.userId, ctx.sc, { profilesKey: "profiles" });
     candidates.push(...visible);
     exhausted = chunk.length < chunkSize;
@@ -132,4 +132,4 @@ router.get("/places/:id/place-days/:date/feed", asyncHandler(async (req, res) =>
 export default router;
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";

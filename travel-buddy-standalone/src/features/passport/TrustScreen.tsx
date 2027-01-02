@@ -17,26 +17,16 @@
  *   • The client does NOT infer authorization from the score (§11): capability
  *     chips and domain applicability come from server-owned capability flags.
  *
- * Palette matches the light "paper" passport surfaces (MyWorldScreen /
- * passport/country): green (`color.success`) for verified/positive trust, teal
- * (`color.deep`) for accents, gold (`color.warn`) for earned reputation. Colour
- * is never the only status indicator — every state carries text + iconography
- * (§27).
+ * A page of the passport (book.tsx): the standing on the ink of the cover, the
+ * rest in strong rows on paper. Green (`color.success`) is only for what was
+ * verified. Colour is never the only status indicator — every state carries
+ * text + iconography (§27).
  */
 import React, { useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
-  StyleSheet,
-} from 'react-native';
-import { router } from 'expo-router';
+import { View, Text, StyleSheet } from 'react-native';
+import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
 import { trackTrustSummaryViewed } from './passportTelemetry.ts';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   ShieldCheck,
   ShieldHalf,
   Gauge,
@@ -47,16 +37,19 @@ import {
   Compass,
   Fingerprint,
   CalendarCheck,
+  Check,
+  RotateCcw,
   Star,
   BadgeCheck,
-  Info,
-  TrendingUp,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { color } from '../../theme/tokens.ts';
+import { PassportEmpty } from '../../components/passport/PassportEmpty.tsx';
+import { SettingsButton } from '../../components/settings/SettingsUI.tsx';
+import { BOOK_PAD, BookPage, BookRow, BookSection, BookWaiting } from './book.tsx';
 import {
   useTrustProjection,
   deriveTrustView,
-  NOT_APPLICABLE,
   type TrustProjectionEnvelope,
   type TrustView,
   type TrustDomainRow,
@@ -96,29 +89,23 @@ function credentialIcon(cred: CredentialProjection): IconCmp {
   return BadgeCheck;
 }
 
-// ── Score hero ───────────────────────────────────────────────────────────────
+// ── The standing, on the cover ───────────────────────────────────────────────
 
-function ScoreHero({ view }: { view: TrustView }) {
+function Standing({ view }: { view: TrustView }) {
   return (
-    <View style={s.hero} accessibilityLabel="Trust summary">
-      <View style={s.heroBadge}>
-        <ShieldCheck size={icon.s22} color={color.success} />
-      </View>
-
+    <View style={s.standing} accessibilityLabel="Trust summary">
       {view.hasScore ? (
-        <View style={s.scoreRow} accessibilityLabel={`Trust score ${view.score} out of 100`}>
-          <Text style={s.scoreValue}>{view.score}</Text>
-          <Text style={s.scoreDenom}>/ 100</Text>
+        <View style={s.scoreRow} accessible accessibilityLabel={`Trust score ${view.score} out of 100`}>
+          <Text style={s.score} maxFontSizeMultiplier={1.2}>{view.score}</Text>
+          <Text style={s.outOf}>/ 100</Text>
         </View>
       ) : null}
 
-      <Text style={s.heroLabel} numberOfLines={2}>
-        {view.label}
-      </Text>
+      <Text style={s.label}>{view.label}</Text>
 
       {/* Confidence awareness (§10): the evidence level, not just the number. */}
       <View style={s.confidence} accessibilityLabel={`Confidence: ${view.confidenceLabel}`}>
-        <Gauge size={icon.s14} color={color.deep} />
+        <Gauge size={19} color={brand.accent} strokeWidth={2.3} />
         <Text style={s.confidenceLabel}>{view.confidenceLabel}</Text>
       </View>
       <Text style={s.confidenceCopy}>{view.confidenceCopy}</Text>
@@ -128,9 +115,9 @@ function ScoreHero({ view }: { view: TrustView }) {
       {view.strengths.length > 0 ? (
         <View style={s.strengths} accessibilityLabel={`Strongest areas: ${view.strengths.join(', ')}`}>
           {view.strengths.map((strength) => (
-            <View key={strength} style={s.strengthChip}>
-              <Star size={icon.s14} color={color.deep} />
-              <Text style={s.strengthText} numberOfLines={1}>{strength}</Text>
+            <View key={strength} style={s.strength}>
+              <Star size={15} color={brand.accent} fill={brand.accent} />
+              <Text style={s.strengthText}>{strength}</Text>
             </View>
           ))}
         </View>
@@ -147,27 +134,23 @@ function DomainRow({ row }: { row: TrustDomainRow }) {
   // the word. A substituted neutral 50 and a genuinely measured standing
   // otherwise print identically, which is the conflation that kept P45 open.
   const note = row.basisNote;
+  // The strong pill is for a standing that was worked out. A word that stands in for one keeps the quiet pill.
+  const rated = row.applicable && row.basis !== 'substituted' && row.basis !== 'unavailable';
   return (
-    <View style={s.domainBlock}>
+    <View style={s.domain}>
       <View
         style={s.domainRow}
         accessibilityLabel={
           note ? `${row.domain}: ${row.standing}. ${note}` : `${row.domain}: ${row.standing}`
         }
       >
-        <Glyph size={icon.s16} color={row.applicable ? color.deep : color.faint} />
-        <Text style={[s.domainName, !row.applicable && s.domainNameMuted]} numberOfLines={1}>
-          {row.domain}
-        </Text>
-        <View
-          style={[s.standingPill, row.applicable ? s.standingPillOn : s.standingPillOff]}
-        >
-          <Text
-            style={[s.standingText, row.applicable ? s.standingTextOn : s.standingTextOff]}
-            numberOfLines={1}
-          >
-            {row.standing}
-          </Text>
+        <View style={s.glyph}><Glyph size={26} color={row.applicable ? brand.ink : brand.secondary} strokeWidth={2.1} /></View>
+        {/* Where the word no longer fits beside the name it stands under it, and not under the icon. */}
+        <View style={s.domainWords}>
+          <Text style={[s.domainName, !row.applicable && s.quiet]}>{row.domain}</Text>
+          <View style={[s.pill, rated && s.pillOn]}>
+            <Text style={[s.pillText, rated && s.pillTextOn]}>{row.standing}</Text>
+          </View>
         </View>
       </View>
       {note ? <Text style={s.basisNote}>{note}</Text> : null}
@@ -178,35 +161,26 @@ function DomainRow({ row }: { row: TrustDomainRow }) {
 // ── Credential (TABLE 13) ────────────────────────────────────────────────────
 
 function CredentialRow({ cred }: { cred: CredentialProjection }) {
-  const Glyph = credentialIcon(cred);
   const verified = cred.tier === 'verified';
   return (
-    <View style={s.credRow} accessibilityLabel={`${cred.label}${cred.detail ? ` — ${cred.detail}` : ''}`}>
-      <View style={[s.credIcon, verified ? s.credIconVerified : s.credIconPositive]}>
-        <Glyph size={icon.s16} color={verified ? color.success : color.deep} />
-      </View>
-      <View style={s.credText}>
-        <Text style={s.credLabel} numberOfLines={1}>{cred.label}</Text>
-        {cred.detail ? (
-          <Text style={s.credDetail} numberOfLines={1}>{cred.detail}</Text>
-        ) : null}
-      </View>
-      {verified ? (
-        <BadgeCheck size={icon.s16} color={color.success} accessibilityLabel="Verified" />
-      ) : null}
+    <View accessibilityLabel={`${cred.label}${cred.detail ? `, ${cred.detail}` : ''}`}>
+      <BookRow
+        icon={credentialIcon(cred)} title={cred.label} sub={cred.detail}
+        right={verified ? <BadgeCheck size={26} color={color.success} strokeWidth={2.2} accessible accessibilityLabel="Verified" /> : null}
+      />
     </View>
   );
 }
 
-// ── Capability chips (TABLE 14) ──────────────────────────────────────────────
+// ── Capabilities (TABLE 14) ──────────────────────────────────────────────────
 
-function CapabilityChips({ view }: { view: TrustView }) {
+function Capabilities({ view }: { view: TrustView }) {
   return (
-    <View style={s.chips}>
+    <View style={s.unlocks}>
       {view.capabilityChips.map((chip) => (
-        <View key={chip.key} style={s.chip} accessibilityLabel={chip.label}>
-          <BadgeCheck size={icon.s14} color={color.success} />
-          <Text style={s.chipText}>{chip.label}</Text>
+        <View key={chip.key} style={s.unlock} accessibilityLabel={chip.label}>
+          <Check size={22} color={brand.strong} strokeWidth={3} />
+          <Text style={s.unlockText}>{chip.label}</Text>
         </View>
       ))}
     </View>
@@ -224,41 +198,21 @@ function CapabilityChips({ view }: { view: TrustView }) {
  * strings verbatim, in server order — it never composes, translates or tops up
  * advice of its own, and shows nothing at all when the server sent nothing.
  */
-function RecoveryHintRow({ hint }: { hint: string }) {
+function RecoveryHintRow({ hint, place }: { hint: string; place: number }) {
   return (
-    <View style={s.hintRow} accessibilityLabel={hint}>
-      <TrendingUp size={icon.s16} color={color.deep} />
+    <View style={s.hint} accessibilityLabel={hint}>
+      <Text style={s.hintPlace} aria-hidden maxFontSizeMultiplier={1.3}>{place}</Text>
       <Text style={s.hintText}>{hint}</Text>
     </View>
   );
 }
 
-// ── Section header ───────────────────────────────────────────────────────────
-
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <Text style={s.sectionTitle}>{children}</Text>;
-}
-
 // ── State views ──────────────────────────────────────────────────────────────
-
-function LoadingView() {
-  return (
-    <View style={s.center}>
-      <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Loading your trust summary…</Text>
-    </View>
-  );
-}
 
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <View style={s.center}>
-      <ShieldHalf size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Couldn&apos;t load trust</Text>
-      <Text style={s.centerText}>{message}</Text>
-      <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
-      </Pressable>
+    <View style={s.state}>
+      <PassportEmpty icon={ShieldHalf} title="Couldn't load trust" body={message} action={{ label: 'Tap to retry', onPress: onRetry, icon: RotateCcw }} />
     </View>
   );
 }
@@ -275,17 +229,12 @@ function ErrorView({ message, onRetry }: { message: string; onRetry: () => void 
  */
 function DegradedBanner({ onRetry }: { onRetry: () => void }) {
   return (
-    <View style={s.degradedBanner} accessibilityLabel="Trust records are unavailable right now">
-      <ShieldHalf size={icon.s16} color={color.faint} />
-      <View style={s.degradedText}>
-        <Text style={s.degradedTitle}>Trust records are unavailable right now</Text>
-        <Text style={s.degradedCopy}>
-          Nothing below is a measurement of this traveler. Try again in a moment.
-        </Text>
-      </View>
-      <Pressable style={s.degradedRetry} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Retry</Text>
-      </Pressable>
+    <View style={s.degraded} accessibilityLabel="Trust records are unavailable right now">
+      <Text style={s.degradedTitle}>Trust records are unavailable right now</Text>
+      <Text style={s.degradedCopy}>
+        Nothing below is a measurement of this traveler. Try again in a moment.
+      </Text>
+      <SettingsButton small tone="ink" icon={RotateCcw} label="Retry" onPress={onRetry} />
     </View>
   );
 }
@@ -294,12 +243,8 @@ function DegradedBanner({ onRetry }: { onRetry: () => void }) {
  *  this viewer (e.g. trust not permitted in this context). */
 function UnavailableView() {
   return (
-    <View style={s.center}>
-      <ShieldHalf size={icon.s26} color={color.faint} />
-      <Text style={s.centerTitle}>Trust summary isn&apos;t available</Text>
-      <Text style={s.centerText}>
-        This traveler&apos;s trust details aren&apos;t shown in this view.
-      </Text>
+    <View style={s.state}>
+      <PassportEmpty icon={ShieldHalf} title="Trust summary isn't available" body="This traveler's trust details aren't shown in this view." />
     </View>
   );
 }
@@ -320,7 +265,6 @@ export default function TrustScreen({
   projectionOverride,
   contributionsOverride,
 }: TrustScreenProps = {}) {
-  const insets = useSafeAreaInsets();
   const hook = useTrustProjection(userId);
 
   const projection = projectionOverride ?? hook.projection;
@@ -332,492 +276,162 @@ export default function TrustScreen({
   // §32 trust_summary_viewed — fire once the trust summary is actually shown.
   // Ids/enums only: the viewed user's id (when not self) and whether a numeric
   // score was exposed — never the score itself or any report/moderation data.
-  const viewedRef = useRef(false);
+  const viewedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (viewedRef.current || !view || !view.hasTrust) return;
-    viewedRef.current = true;
-    trackTrustSummaryViewed({ ...(userId ? { subjectId: userId } : {}), hasScore: view.hasScore });
-  }, [view, userId]);
+    if (!projection || !view?.hasTrust || viewedRef.current === projection.userId) return;
+    viewedRef.current = projection.userId;
+    trackTrustSummaryViewed({
+      ...(projection.viewerContext !== 'self' ? { subjectId: projection.userId } : {}),
+      hasScore: view.hasScore,
+    });
+  }, [view, projection]);
 
   // §20 contribution reputation. Prefer the dedicated reputation route; fall
   // back to the contribution-relevant credentials the projection already
   // carries. The fetch is disabled whenever a test seam is supplied so
   // override-driven renders stay fully inert (no network, no async setState).
-  const contribHook = useContributions(userId, {
-    enabled: !projectionOverride && contributionsOverride === undefined,
+  const contribHook = useContributions(projection?.userId, {
+    enabled: !!view?.hasTrust && !projectionOverride && contributionsOverride === undefined,
+    projection,
   });
   const contributions: ContributionProjection | null =
     contributionsOverride !== undefined
       ? contributionsOverride
       : contribHook.contributions ?? contributionsFromCredentials(projection?.credentials);
 
+  const failed = error || contribHook.restricted;
+  const shown = !loading && !failed && view?.hasTrust ? view : null;
+
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable
-          style={s.backBtn}
-          onPress={() => router.back()}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <ArrowLeft size={icon.s20} color={color.ink} />
-        </Pressable>
-        <View style={s.titleRow}>
-          <ShieldCheck size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>
-            Trust & Credentials
-          </Text>
-        </View>
-        <View style={s.backBtn} />
-      </View>
+    <BookPage
+      name="Trust & Credentials" lead="Trust is" accent="earned"
+      onBack={() => returnToPreviousScreen('/(tabs)/passport')}
+      cover={shown && !shown.degraded ? <Standing view={shown} /> : null}
+    >
+      {loading ? (
+        <BookWaiting label="Loading your trust summary" tall={0} rows={5} />
+      ) : failed ? (
+        <ErrorView message={error ?? 'Access changed. Check this Passport again.'} onRetry={hook.reload} />
+      ) : !shown ? (
+        <UnavailableView />
+      ) : (
+        <>
+          {/* Above everything it speaks about: then the standing stands below it, and not on the cover. */}
+          {shown.degraded ? (
+            <>
+              <DegradedBanner onRetry={hook.reload} />
+              <View style={s.fallback}><Standing view={shown} /></View>
+            </>
+          ) : null}
 
-      <ScrollView
-        style={s.scroll}
-        contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}
-        showsVerticalScrollIndicator={false}
-      >
-        {loading ? (
-          <LoadingView />
-        ) : error ? (
-          <ErrorView message={error} onRetry={hook.reload} />
-        ) : !view || !view.hasTrust ? (
-          <UnavailableView />
-        ) : (
-          <>
-            {view.degraded ? <DegradedBanner onRetry={hook.reload} /> : null}
+          {/* Domain-specific trust (§9, TABLE 12) */}
+          <BookSection title="Trust by area">
+            {shown.domains.map((row) => (
+              <DomainRow key={row.key} row={row} />
+            ))}
+          </BookSection>
 
-            <ScoreHero view={view} />
+          {/* Ways to strengthen (§10) — owner-only recovery advice the server
+              projected for THIS viewer. Rendered only when the server sent
+              hints; nothing is inferred or defaulted when it did not. */}
+          {shown.recoveryHints.length > 0 ? (
+            <BookSection title="Ways to strengthen your standing">
+              <View style={s.hints}>
+                {shown.recoveryHints.map((hint, i) => (
+                  <RecoveryHintRow key={hint} hint={hint} place={i + 1} />
+                ))}
+              </View>
+            </BookSection>
+          ) : null}
 
-            {/* Domain-specific trust (§9, TABLE 12) */}
-            <SectionTitle>Trust by area</SectionTitle>
-            <View style={s.card}>
-              {view.domains.map((row) => (
-                <DomainRow key={row.key} row={row} />
+          {/* Positive credentials (TABLE 13) */}
+          {shown.credentials.length > 0 ? (
+            <BookSection title="Credentials">
+              {shown.credentials.map((cred) => (
+                <CredentialRow key={cred.key} cred={cred} />
               ))}
-            </View>
+            </BookSection>
+          ) : null}
 
-            {/* Ways to strengthen (§10) — owner-only recovery advice the server
-                projected for THIS viewer. Rendered only when the server sent
-                hints; nothing is inferred or defaulted when it did not. */}
-            {view.recoveryHints.length > 0 ? (
-              <>
-                <SectionTitle>Ways to strengthen your standing</SectionTitle>
-                <View style={s.card}>
-                  {view.recoveryHints.map((hint) => (
-                    <RecoveryHintRow key={hint} hint={hint} />
-                  ))}
-                </View>
-              </>
-            ) : null}
+          {/* Contribution reputation (§20, TABLE 21) — positive, organic only.
+              Paid contributions and private moderation data are never part of
+              the ContributionProjection shape, so they can't surface here. The
+              card is self-contained (its own heading), so no section title. */}
+          {hasContributionSignal(contributions) ? (
+            <ContributionCard data={contributions} />
+          ) : null}
 
-            {/* Positive credentials (TABLE 13) */}
-            {view.credentials.length > 0 ? (
-              <>
-                <SectionTitle>Credentials</SectionTitle>
-                <View style={s.card}>
-                  {view.credentials.map((cred) => (
-                    <CredentialRow key={cred.key} cred={cred} />
-                  ))}
-                </View>
-              </>
-            ) : null}
+          {contribHook.serviceReviews && (
+            <BookSection title="Verified Buddy service">
+              {([{role:'As Buddy',count:contribHook.serviceReviews.asBuddy,average:contribHook.serviceReviews.averageAsBuddy},
+                {role:'As traveler',count:contribHook.serviceReviews.asTraveler,average:contribHook.serviceReviews.averageAsTraveler}]).map(row=>(
+                  <Text key={row.role} style={s.service}>{row.role} · {row.count ? row.count+' released '+(row.count===1?'review':'reviews')+(row.average===null?'':' · '+row.average+'/5') : 'Insufficient review history'}</Text>
+                ))}
+            </BookSection>
+          )}
 
-            {/* Contribution reputation (§20, TABLE 21) — positive, organic only.
-                Paid contributions and private moderation data are never part of
-                the ContributionProjection shape, so they can't surface here. The
-                card is self-contained (its own heading), so no SectionTitle. */}
-            {hasContributionSignal(contributions) ? (
-              <ContributionCard data={contributions} />
-            ) : null}
+          {/* Positive capabilities (TABLE 14) */}
+          {shown.capabilityChips.length > 0 ? (
+            <BookSection title="What this unlocks">
+              <Capabilities view={shown} />
+            </BookSection>
+          ) : null}
 
-            {/* Positive capabilities (TABLE 14) */}
-            {view.capabilityChips.length > 0 ? (
-              <>
-                <SectionTitle>What this unlocks</SectionTitle>
-                <CapabilityChips view={view} />
-              </>
-            ) : null}
-
-            {/* §11: server owns authorization — the client never infers it. */}
-            <View style={s.note}>
-              <Info size={icon.s14} color={color.mute} />
-              <Text style={s.noteText}>
-                Portava decides what each capability unlocks. These reflect your
-                current standing — they aren&apos;t a score you can act on yourself.
-              </Text>
-            </View>
-          </>
-        )}
-      </ScrollView>
-    </View>
+          {/* §11: server owns authorization — the client never infers it. */}
+          <Text style={s.note}>
+            Rumazi decides what each capability unlocks. These reflect your
+            current standing. They aren&apos;t a score you can act on yourself.
+          </Text>
+        </>
+      )}
+    </BookPage>
   );
 }
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-  },
-  title: {
-    ...t.title,
-    fontSize: 17,
-    color: color.ink,
-  },
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: space.sm },
+  state: { paddingTop: 22 },
+  quiet: { color: brand.secondary },
 
-  // Hero
-  hero: {
-    alignItems: 'center',
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    paddingVertical: space.xl,
-    paddingHorizontal: space.lg,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    gap: space.xs,
-  },
-  heroBadge: {
-    width: avatar.s44,
-    height: avatar.s44,
-    borderRadius: avatar.s44 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(46,125,91,0.10)',
-    marginBottom: space.xs,
-  },
-  scoreRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: space.xs,
-  },
-  scoreValue: {
-    ...t.hero,
-    fontSize: 44,
-    lineHeight: 46,
-    color: color.ink,
-  },
-  scoreDenom: {
-    ...t.small,
-    color: color.faint,
-    fontFamily: 'Courier',
-    marginBottom: 6,
-  },
-  heroLabel: {
-    ...t.heading,
-    color: color.deep,
-    textAlign: 'center',
-  },
-  confidence: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginTop: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(10,61,74,0.08)',
-  },
-  confidenceLabel: {
-    ...t.small,
-    color: color.deep,
-    fontWeight: '700',
-    fontSize: 12,
-  },
-  confidenceCopy: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    marginTop: space.xs,
-    paddingHorizontal: space.sm,
-  },
-  strengths: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: space.xs,
-    marginTop: space.sm,
-  },
-  strengthChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: color.paper,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  strengthText: {
-    ...t.small,
-    color: color.deep,
-    fontWeight: '600',
-    fontSize: 12,
-  },
+  // The standing
+  standing: { paddingHorizontal: 24, paddingTop: 8 },
+  scoreRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
+  score: { ...displayText(132), color: brand.paper, marginLeft: -6, fontVariant: ['tabular-nums'] },
+  outOf: { ...voice.section, color: brand.onInk, fontVariant: ['tabular-nums'] },
+  label: { ...voice.section, fontSize: 30, lineHeight: 34, fontWeight: '900', color: brand.paper },
+  confidence: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
+  confidenceLabel: { ...voice.card, color: brand.paper, flexShrink: 1 },
+  confidenceCopy: { fontSize: 16, lineHeight: 23, fontWeight: '500', letterSpacing: -0.25, color: '#E4E4E8', marginTop: 4, maxWidth: 480 },
+  strengths: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 18 },
+  strength: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 19, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: brand.inkLine },
+  strengthText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper, flexShrink: 1 },
+  fallback: { marginHorizontal: 12, marginTop: 12, borderRadius: corner.card, backgroundColor: brand.ink, paddingTop: 10, paddingBottom: 22 },
 
-  // Section
-  sectionTitle: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    fontSize: 11,
-    marginTop: space.xl,
-    marginBottom: space.sm,
-    marginHorizontal: space.lg,
-  },
-  degradedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginBottom: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-  },
-  degradedText: {
-    flex: 1,
-  },
-  degradedTitle: {
-    ...t.bodyStrong,
-    color: color.deep,
-  },
-  degradedCopy: {
-    ...t.small,
-    color: color.mute,
-  },
-  degradedRetry: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
+  degraded: { marginHorizontal: 12, marginTop: 18, borderRadius: corner.card, padding: 20, gap: 8, alignItems: 'flex-start', backgroundColor: brand.tint },
+  degradedTitle: { ...voice.card, color: brand.ink },
+  degradedCopy: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink, marginBottom: 6 },
 
-  card: {
-    marginHorizontal: space.lg,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-  },
+  // By area
+  domain: { paddingVertical: 11 },
+  domainRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  domainWords: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 6 },
+  glyph: { width: 28, height: 34, alignItems: 'center', justifyContent: 'center' },
+  domainName: { ...voice.card, fontSize: 19, flexGrow: 1, flexShrink: 1, flexBasis: 110, color: brand.ink },
+  pill: { borderRadius: 17, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: brand.soft, maxWidth: '100%' },
+  pillOn: { backgroundColor: brand.ink },
+  pillText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.secondary },
+  pillTextOn: { color: brand.paper },
+  basisNote: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary, marginTop: 5, marginLeft: 42 },
 
-  // Domain rows
-  domainBlock: {
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  domainRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.md,
-  },
-  basisNote: {
-    ...t.small,
-    color: color.mute,
-    paddingLeft: space.lg,
-    paddingBottom: space.sm,
-  },
-  domainName: {
-    ...t.body,
-    flex: 1,
-    color: color.ink,
-    fontSize: 15,
-  },
-  domainNameMuted: {
-    color: color.faint,
-  },
-  standingPill: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  standingPillOn: {
-    backgroundColor: 'rgba(46,125,91,0.10)',
-  },
-  standingPillOff: {
-    backgroundColor: color.haze,
-  },
-  standingText: {
-    ...t.small,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  standingTextOn: {
-    color: color.success,
-  },
-  standingTextOff: {
-    color: color.faint,
-    fontWeight: '600',
-  },
+  hints: { gap: 16 },
+  hint: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  hintPlace: { ...voice.code, width: 34, color: brand.strong },
+  hintText: { flex: 1, fontSize: 17, lineHeight: 24, fontWeight: '600', letterSpacing: -0.3, color: brand.ink, paddingTop: 7 },
 
-  // Recovery hints (owner-only)
-  hintRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  hintText: {
-    ...t.body,
-    flex: 1,
-    color: color.ink,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-
-  // Credentials
-  credRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  credIcon: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  credIconVerified: {
-    backgroundColor: 'rgba(46,125,91,0.10)',
-  },
-  credIconPositive: {
-    backgroundColor: 'rgba(10,61,74,0.08)',
-  },
-  credText: {
-    flex: 1,
-    gap: 1,
-  },
-  credLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 15,
-  },
-  credDetail: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-  },
-
-  // Capability chips
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  chipText: {
-    ...t.small,
-    color: color.ink,
-    fontWeight: '600',
-    fontSize: 13,
-  },
-
-  // Footer note
-  note: {
-    flexDirection: 'row',
-    gap: space.xs,
-    marginHorizontal: space.lg,
-    marginTop: space.xl,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  noteText: {
-    ...t.small,
-    color: color.mute,
-    flexShrink: 1,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-
-  // States
-  center: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: space.xxxl,
-    paddingHorizontal: space.xl,
-    gap: space.sm,
-  },
-  centerTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    marginTop: space.xs,
-  },
-  centerText: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    marginTop: space.md,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.signal,
-    fontSize: 14,
-  },
+  service: { fontSize: 17, lineHeight: 24, fontWeight: '600', letterSpacing: -0.3, color: brand.ink, marginBottom: 6 },
+  unlocks: { gap: 14 },
+  unlock: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  unlockText: { ...voice.card, flex: 1, color: brand.ink },
+  note: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary, paddingHorizontal: BOOK_PAD, marginTop: 34 },
 });

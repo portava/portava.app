@@ -38,6 +38,8 @@ type Row = Record<string, unknown>;
 type Store = Record<string, Row[]>;
 
 interface FakeOpts {
+  /** Rows the database would send across the wire, before the graph's JS guards. */
+  behaviorPages?: Row[][];
   /** Tables whose SELECT resolves `{ data: null, error }`. */
   failSelect?: Set<string>;
   /** Tables whose DELETE resolves `{ data: null, error }` and removes nothing. */
@@ -120,6 +122,7 @@ class Q implements PromiseLike<Result> {
     }
     if (this.rng && !this.opts.ignoreRange?.has(t)) out = out.slice(this.rng[0], this.rng[1] + 1);
     if (this.lim !== null) out = out.slice(0, this.lim);
+    if (t === engine.GRAPH_BEHAVIOR_VIEW) this.opts.behaviorPages?.push(out);
     out = out.map((r) => ({ ...r }));
     if (this.cols) { const cols = this.cols; out = out.map((r) => Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]]))); }
     if (this.one) return { data: out[0] ?? null, error: null };
@@ -205,7 +208,7 @@ function hasEdge(store: Store, pred: (e: Row) => boolean): boolean {
 async function scratch(src: Store): Promise<Store> {
   const fresh: Store = {};
   // feature_flags too: §10's precision gate decides what a Memory contributes (census-compass §47).
-  for (const t of [...SOURCE_TABLES, "feature_flags", "plan_checkins", "passport_stamps", "passport_postcards"]) fresh[t] = (src[t] ?? []).map((r) => ({ ...r })); // H4, wave 5: and the occurrence evidence a visited edge needs (stampPresenceView.ts)
+  for (const t of [...SOURCE_TABLES, "trip_members", "feature_flags", "plan_checkins", "passport_stamps", "passport_postcards"]) fresh[t] = (src[t] ?? []).map((r) => ({ ...r })); // H4, wave 5: and the occurrence evidence a visited edge needs (stampPresenceView.ts)
   await engine.rebuildIntelligenceGraph(makeDb(fresh).db);
   return fresh;
 }
@@ -318,6 +321,37 @@ describe("DV-51 — a revoked or deleted source's edges do not survive a rebuild
     await assertEqualsScratch(store);
   });
 
+  it("resolves an event owner to a circle row, never to a synthetic person-shaped circle", async () => {
+    const store = sources();
+    store.events![0]!.circle_id = C;
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    const hosts = () => store.compass_graph_edges!.filter(e => e.edge_type === "hosted_by").map(e => e.dst_key);
+    assert.deepEqual(hosts(), ["ci-1"]);
+    assert.ok(!nodeSet(store, ["circle"]).includes("circle|" + C));
+    await engine.rebuildIntelligenceGraph(makeDb(store, { failSelect: new Set(["circles"]) }).db);
+    assert.deepEqual(hosts(), ["ci-1"], "a failed lookup is not evidence of withdrawal");
+    store.circles!.push({ ...store.circles![0]!, id: "ci-3" });
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.deepEqual(hosts(), [], "an owner with multiple circles is ambiguous");
+    await assertEqualsScratch(store);
+    store.events![0]!.circle_id = "ci-1";
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.deepEqual(hosts(), ["ci-1"], "an unambiguous legacy row id still works");
+    store.circles = store.circles!.filter(r => r.id !== "ci-1");
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.deepEqual(hosts(), []);
+    assert.ok(!nodeSet(store, ["circle"]).includes("circle|ci-1"));
+    await assertEqualsScratch(store);
+  });
+
+  it("does not choose one side of a collision between a legacy circle id and another owner", async () => {
+    const store = sources();
+    store.circles![1]!.owner_id = "ci-1";
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.ok(!hasEdge(store, e => e.edge_type === "hosted_by"));
+    assert.ok(hasEdge(store, e => e.edge_type === "in_city" && e.src_key === "ev-1"));
+  });
+
   it("G — a deleted circle: owns_circle, its in_city and its node are retired", async () => {
     const { store } = await revokeAndRebuild((s) => { s.circles = s.circles!.filter((r) => r.id !== "ci-2"); });
     assert.ok(!hasEdge(store, (e) => e.src_key === "ci-2" || e.dst_key === "ci-2"), "the deleted circle's edges survived");
@@ -342,6 +376,25 @@ describe("DV-51 — a revoked or deleted source's edges do not survive a rebuild
 /* ── H–N: what the reconcile must NOT do ──────────────────────────────────── */
 
 describe("DV-51 guards — bounded, positive, fail-visible, weight-neutral, idempotent", () => {
+  it("build and support queries exclude telemetry before paging while preserving clicks", async () => {
+    const store = sources();
+    const click = store.rank_events![0]!;
+    // Same viewer and item as the real click to exercise the scoped support read.
+    store.rank_events!.push(
+      { ...click, id: "slot", outcome: "analytics" },
+      { ...click, id: "shown", outcome: "impression" },
+    );
+    const behaviorPages: Row[][] = [];
+    const { db } = makeDb(store, { behaviorPages });
+    await engine.buildGraphFromSources(db);
+    const built = behaviorPages.splice(0).flat();
+    await engine.reconcileEdgeSupport(db, { decay: null });
+    for (const rows of [built, behaviorPages.flat()]) {
+      assert.ok(rows.some(r => r.user_id === A && r.item_id === "place-1" && r.outcome === "click"));
+      assert.ok(rows.every(r => r.outcome !== "analytics" && r.outcome !== "impression"));
+    }
+  });
+
   it("H — an edge whose source exists but lies beyond the build's capped read is KEPT", async () => {
     const store = sources();
     // 5000 non-presence stamps fill the build's read; Z's presence stamp is row 5001.
@@ -514,7 +567,7 @@ describe("§47 — a Memory reaches the world graph only as far as its owner's l
     const s = sources();
     if (gate !== null) s.feature_flags = [{ flag: GATE, enabled: gate }];
     const m1 = s.memories!.find((r) => r.id === "m-1")!;
-    m1.location_lat = 9.8481; m1.location_lng = 126.0458; m1.trip_id = "t-3"; m1.event_id = "ev-2"; // L6b F3: an event is a venue fact
+    m1.location_lat = 9.8481; m1.location_lng = 126.0458; m1.trip_id = "t-3"; m1.event_id = "ev-2"; s.trip_members = [{ trip_id: "t-3", user_id: C, role: "member", status: "accepted" }]; // L6b F3: an event is a venue fact; C travels on B's trip
     if (rung !== null) m1.location_precision = rung;
     for (const r of s.memories!) if (r.id !== "m-1") r.location_precision = "exact";
     return s;
@@ -597,5 +650,37 @@ describe("§47 — a Memory reaches the world graph only as far as its owner's l
     assert.ok(hasEdge(store, (e) => e.src_key === "m-2" && e.edge_type === "at_place"), "the control Memory's place was retired");
     assert.ok(supportReport(report).retired > 0);
     await assertEqualsScratch(store);
+  });
+});
+
+describe("an event's link to its circle", () => {
+  it("G2 — an event that names its circle by the OWNER's id keeps hosted_by on that circle; the earlier phantom node and edge are retired", async () => {
+    const store = sources();
+    store.events!.push({ ...store.events![0], id: "ev-3", circle_id: C }); // as routes/events.ts stores it; ev-1 is an older row
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    store.compass_graph_nodes!.push({ id: "phantom-node", node_type: "circle", node_key: C, city: null, attrs: {} });
+    store.compass_graph_edges!.push({ id: "phantom-edge", src_type: "event", src_key: "ev-3", dst_type: "circle", dst_key: C, edge_type: "hosted_by", weight: 1, observed_count: 1 });
+    const report = await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    const hosted = store.compass_graph_edges!.filter((e) => e.edge_type === "hosted_by").map((e) => `${e.src_key}>${e.dst_key}`).sort();
+    assert.deepEqual(hosted, ["ev-1>ci-1", "ev-3>ci-1"]);
+    assert.deepEqual(nodeSet(store, ["circle"]), ["circle|ci-1", "circle|ci-2"]);
+    assert.equal(supportReport(report).undecided, 0);
+    await assertEqualsScratch(store);
+  });
+
+  it("G2b — the owner's id alone is enough: no older row has to name the same circle by its own id", async () => {
+    const store = sources();
+    store.events!.push({ ...store.events![0], id: "ev-3", circle_id: C });
+    for (const e of store.events!) if (e.id !== "ev-3") e.circle_id = null;
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.deepEqual(store.compass_graph_edges!.filter((e) => e.edge_type === "hosted_by").map((e) => `${e.src_key}>${e.dst_key}`), ["ev-3>ci-1"]);
+  });
+
+  it("G3 — an unreadable circles table retires no hosted_by edge, and holds up no other edge of the event", async () => {
+    const { store, report } = await revokeAndRebuild((s) => { s.events!.find((e) => e.id === "ev-1")!.category = "Market"; }, { failSelect: new Set(["circles"]) });
+    assert.ok(hasEdge(store, (e) => e.src_key === "ev-1" && e.edge_type === "hosted_by"), "a failed read was taken as a deleted circle");
+    assert.ok(supportReport(report).undecidedFamilies.includes("event_link"));
+    assert.ok(!hasEdge(store, (e) => e.src_key === "ev-1" && e.dst_key === "festival"), "the event's old vibe stayed because the circles could not be read");
   });
 });

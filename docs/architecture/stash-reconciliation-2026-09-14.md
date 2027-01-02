@@ -64,8 +64,8 @@ loss. A `HEAD` containing the stash's work *plus later refinement* is not.
 alone cannot tell a refinement from a rewrite. Two things in the stash are absent
 from `HEAD` as text, and **both are present as behaviour**:
 
-1. `CANCELLED_BOOKING_STATUSES` — in `HEAD` at `artifacts/api-server/src/routes/rentABuddyRollout.ts:56#export const CANCELLED_BOOKING_STATUSES`, now EXPORTED rather than file-local, and consumed at `:873`. A test depends on it.
-2. A `getFlag()` wrapper and its doc comment. `HEAD` inlines the two readers and keeps the SAFETY PROPERTY the comment existed to explain: capability flags read through `isFlagEnabled`, restriction flags through `isKillSwitchEngaged` — `artifacts/api-server/src/routes/rentABuddyRollout.ts:247#isKillSwitchEngaged` and `:311`, with the reasoning preserved in the header at `:180`. The polarity bug the stash was guarding against (a failed read LIFTING admin-only, MVP and beta-only mode together) cannot occur in `HEAD`.
+1. `CANCELLED_BOOKING_STATUSES` — in `HEAD` at `artifacts/api-server/src/routes/rentABuddyRollout.ts:57#export const CANCELLED_BOOKING_STATUSES`, now EXPORTED rather than file-local, and consumed at `:878`. A test depends on it.
+2. A `getFlag()` wrapper and its doc comment. `HEAD` inlines the two readers and keeps the SAFETY PROPERTY the comment existed to explain: capability flags read through `isFlagEnabled`, restriction flags through `isKillSwitchEngaged` — `artifacts/api-server/src/routes/rentABuddyRollout.ts:248#isKillSwitchEngaged` and `:312`, with the reasoning preserved in the header at `:181`. The polarity bug the stash was guarding against (a failed read LIFTING admin-only, MVP and beta-only mode together) cannot occur in `HEAD`.
 
 ## Conclusion
 

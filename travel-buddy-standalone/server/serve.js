@@ -240,7 +240,7 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
 </head>
 <body>
 <div class="card">
-  <div class="kicker">TRAVEL BUDDY · PASSPORT</div>
+  <div class="kicker">RUMAZI · PASSPORT</div>
   <h1>${safeTitle}</h1>
   <p>${safeDesc}</p>
   <a class="btn" href="${escapeHtml(deepLink)}">Open in ${escapeHtml(appName)}</a>
@@ -268,12 +268,10 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
 // from the web origin baked into app.json (EXPO_PUBLIC_WEB_ORIGIN). They must
 // be served from this server because it owns that origin's root.
 //
-// Both documents need identifiers that live in the EAS credential store, not
-// in the repo, so they are supplied by deployment env vars:
+// Deployment settings identify the signed apps that may handle links:
 //
-//   APPLE_APP_ID_PREFIX   Apple Developer Team ID (e.g. "A1B2C3D4E5"). Prefixed
-//                         onto the bundle identifier to form the AASA appID.
-//   ANDROID_CERT_SHA256   Upload/signing certificate SHA-256 fingerprint(s),
+//   APPLE_APP_ID_PREFIX   Prefix from the signed application-identifier.
+//   ANDROID_CERT_SHA256   Installed app signing certificate SHA-256 fingerprint(s),
 //                         colon-separated hex. Comma-separate multiple certs
 //                         (Play App Signing gives you a distinct one).
 //
@@ -294,17 +292,20 @@ function readAppJson(getter) {
 }
 
 /** Deep-link path prefixes — keep in sync with app.json android.intentFilters. */
-const APP_LINK_PATHS = ["/passport", "/passport/*", "/u", "/u/*", "/invite/*"];
+const APP_LINK_PATHS = [
+  "/", "/update-password", "/u/*", "/passport/*", "/invite/*", "/stamp/*", "/posts/*", "/trip/*", "/trips/*",
+  "/plan/*", "/event/*", "/place/*", "/memory/*", "/gems/*", "/buddy/*", "/shared-moments/*",
+];
 
 function serveAppleAppSiteAssociation(res) {
-  const teamId = (process.env.APPLE_APP_ID_PREFIX || "").trim();
+  const prefix = (process.env.APPLE_APP_ID_PREFIX || "").trim();
   const bundleId = readAppJson((e) => e.ios && e.ios.bundleIdentifier);
 
-  if (!teamId || !bundleId) {
-    res.writeHead(503, { "content-type": "application/json" });
+  if (!/^[A-Z0-9]{10}$/.test(prefix) || !bundleId) {
+    res.writeHead(503, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({
       error: "not_configured",
-      message: "APPLE_APP_ID_PREFIX (Apple Team ID) is not set on this deployment.",
+      message: "APPLE_APP_ID_PREFIX is missing or invalid.",
     }));
     return;
   }
@@ -313,7 +314,7 @@ function serveAppleAppSiteAssociation(res) {
     applinks: {
       // `details` supersedes the legacy `apps` key, which must stay empty.
       apps: [],
-      details: [{ appID: `${teamId}.${bundleId}`, paths: APP_LINK_PATHS }],
+      details: [{ appID: `${prefix}.${bundleId}`, paths: APP_LINK_PATHS }],
     },
   };
 
@@ -330,15 +331,15 @@ function serveAppleAppSiteAssociation(res) {
 function serveAssetLinks(res) {
   const fingerprints = (process.env.ANDROID_CERT_SHA256 || "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
   const packageName = readAppJson((e) => e.android && e.android.package);
 
-  if (fingerprints.length === 0 || !packageName) {
-    res.writeHead(503, { "content-type": "application/json" });
+  if (!packageName || !fingerprints.length || fingerprints.some((fp) => !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(fp))) {
+    res.writeHead(503, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({
       error: "not_configured",
-      message: "ANDROID_CERT_SHA256 (signing certificate fingerprint) is not set on this deployment.",
+      message: "ANDROID_CERT_SHA256 is missing or invalid.",
     }));
     return;
   }
@@ -485,10 +486,10 @@ module.exports = {
 
 const LANDING_SCRIPT_PATH = path.resolve(__dirname, "templates", "landing-page.js");
 const INSTALL_LINKS = {
-  ios: { env: "PORTAVA_IOS_INSTALL_URL", hosts: { "testflight.apple.com": "Open the Portava invite in TestFlight", "apps.apple.com": "Get Portava on the App Store", "expo.dev": "Install the Portava iPhone build" },
+  ios: { env: "PORTAVA_IOS_INSTALL_URL", hosts: { "testflight.apple.com": "Open the Rumazi invite in TestFlight", "apps.apple.com": "Get Rumazi on the App Store", "expo.dev": "Install the Rumazi iPhone build" },
     pending: "The iPhone invite link isn't open yet. If you've been invited, the email from TestFlight has your link." },
-  android: { env: "PORTAVA_ANDROID_INSTALL_URL", hosts: { "play.google.com": "Get Portava on Google Play", "expo.dev": "Install the Portava Android build" },
-    pending: "Portava for Android isn't available to install yet." },
+  android: { env: "PORTAVA_ANDROID_INSTALL_URL", hosts: { "play.google.com": "Get Rumazi on Google Play", "expo.dev": "Install the Rumazi Android build" },
+    pending: "Rumazi for Android isn't available to install yet." },
 };
 
 /** The configured install link for `os`, or null when it is unset or not an https link on an allowed host. */
@@ -548,7 +549,10 @@ if (require.main === module) {
   const server = http.createServer(createRequestHandler(landingPageTemplate, appName));
 
   const port = parseInt(process.env.PORT || "20682", 10);
-  server.listen(port, "0.0.0.0", () => {
-    console.log(`Serving static Expo build on port ${port}`);
+  const loopback = process.argv.includes("--loopback");
+  server.listen(port, loopback ? "127.0.0.1" : "0.0.0.0", () => {
+    const boundPort = server.address().port;
+    if (loopback && process.send) process.send({ port: boundPort });
+    console.log(`Serving static Expo build on port ${boundPort}`);
   });
 }

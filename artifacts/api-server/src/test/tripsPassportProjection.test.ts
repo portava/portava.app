@@ -169,6 +169,7 @@ describe("GET /api/trips/:tripId/members/:userId/passport", () => {
     assert.deepEqual(p.travelStyle, []);
     assert.equal(p.hostGuestContext, "none");
     assert.equal(p.actions.can_message, false);
+    assert.deepEqual([p.identity.userId, p.identity.handle, p.identity.name, p.identity.avatarUrl], [BOB, null, null, null], "nobody across a block is named");
   });
 
   it("rejects a caller who is not on the trip", async () => {

@@ -36,9 +36,9 @@
  *
  * Run: node --import tsx/esm --test src/test/accountDeletionEvidenceMedia.test.ts
  */
-import { describe, it } from "node:test";
+import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import {
   executeAccountDeletion,
   POST_MEDIA_BUCKET,
@@ -83,11 +83,14 @@ function makeClient(opts: {
       upsert(v: any) { q._op = "upsert"; q._values = v; return q; },
       insert(v: any) { q._op = "insert"; q._values = v; return q; },
       eq(c: string, v: any) { q._filters.push(["eq", c, v]); return q; },
+      is(c: string, v: any) { q._filters.push(["is", c, v]); return q; },
       neq(c: string, v: any) { q._filters.push(["neq", c, v]); return q; },
       not(c: string, op: string, v: any) { q._filters.push(["not", c, op, v]); return q; },
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
       in(c: string, v: any[]) { q._filters.push(["in", c, v]); return q; },
       or(expr: string) { q._filters.push(["or", expr]); return q; },
+      ilike(c: string, v: string) { q._filters.push(["ilike", c, v]); return q; },
+      range(from: number, to: number) { q._range = [from, to]; return q; },
       order() { return q; },
       limit(n: number) { q._limit = n; return q; },
       maybeSingle() { q._single = true; return q._run(); },
@@ -124,7 +127,7 @@ function makeClient(opts: {
       ops.push({ table: `rpc:${fn}`, op: "rpc", values: args });
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: {
+    storage: withFolders({
       from: (bucket: string) => ({
         remove: async (paths: string[]) => {
           ops.push({ table: `storage:${bucket}`, op: "remove", paths });
@@ -132,7 +135,7 @@ function makeClient(opts: {
           return { data: paths.map((p) => ({ name: p })), error: null };
         },
       }),
-    },
+    }),
     auth: {
       admin: {
         deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; },
@@ -181,10 +184,16 @@ describe("account deletion — intel_evidence media objects", () => {
     );
 
     // The bucket comes from the reference, not from a default: these two went to
-    // post-media because that is what the key said.
+    // post-media because that is what the key said. The upload wrote copies that
+    // no reference names, and they go with it.
     assert.deepEqual(removedIn(c, POST_MEDIA_BUCKET).sort(), [
+      `${USER_ID}/1756600000000.feed.jpg`,
       `${USER_ID}/1756600000000.jpg`,
+      `${USER_ID}/1756600000000.thumb.jpg`,
+      `${USER_ID}/1756600000001.feed.jpg`,
       `${USER_ID}/1756600000001.mp4`,
+      `${USER_ID}/1756600000001.mp4.poster.jpg`,
+      `${USER_ID}/1756600000001.thumb.jpg`,
     ]);
 
     // And the step reports what it found, so a receipt can show it.
@@ -333,9 +342,10 @@ describe("account deletion — intel_evidence media objects", () => {
       out.warnings.some((w: string) => w.includes("intel evidence")),
       `the surviving-object risk must be surfaced: ${JSON.stringify(out.warnings)}`,
     );
-    // The rest of the deletion still runs — a stalled deletion is worse than a
-    // partial one — but the residual risk is on the receipt rather than silent.
-    assert.deepEqual(c._authDeleted, [USER_ID]);
+    // Once the rows are gone nobody could name the object (owner, 2026-12-22), so
+    // the deletion stops here, and the next attempt reads them again.
+    assert.equal(stepOf(out, "confirm_file_names")?.error, "file_names_unread:intel evidence media");
+    assert.deepEqual([out.ok, c._authDeleted], [false, []]);
   });
 
   // ── Same class of gap, same query: the 0208 feed variant ───────────────────

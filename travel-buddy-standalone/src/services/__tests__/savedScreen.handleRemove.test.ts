@@ -104,7 +104,7 @@ describe('withOptimisticRemoveBool — optimistic remove + rollback (boolean ret
 
   it('restores the full original list when deleteOp returns false', async () => {
     let items = makeItems('col-1', 'col-2');
-    let error: string | null = null;
+    const errors: string[] = [];
     const original = [...items];
 
     await withOptimisticRemoveBool({
@@ -113,17 +113,17 @@ describe('withOptimisticRemoveBool — optimistic remove + rollback (boolean ret
       setItems: (updated) => { items = updated; },
       match: byId,
       deleteOp: async (_t) => false,
-      onError: (msg) => { error = msg; },
+      onError: (msg) => { errors.push(msg); },
     });
 
     assert.deepEqual(items, original, 'list must be fully restored after failed delete');
-    assert.ok(error !== null, 'error message must be set');
-    assert.ok(error!.length > 0, 'error message must be non-empty');
+    assert.equal(errors.length, 1, 'error message must be set');
+    assert.ok(errors[0].length > 0, 'error message must be non-empty');
   });
 
   it('calls onError with the default message when deleteOp returns false', async () => {
     let items = makeItems('col-1');
-    let error: string | null = null;
+    const errors: string[] = [];
 
     await withOptimisticRemoveBool({
       target: { id: 'col-1', name: 'Place col-1' },
@@ -131,10 +131,10 @@ describe('withOptimisticRemoveBool — optimistic remove + rollback (boolean ret
       setItems: (updated) => { items = updated; },
       match: byId,
       deleteOp: async (_t) => false,
-      onError: (msg) => { error = msg; },
+      onError: (msg) => { errors.push(msg); },
     });
 
-    assert.ok(error !== null && error.length > 0, 'error toast message must be set on failure');
+    assert.ok(errors.length === 1 && errors[0].length > 0, 'error toast message must be set on failure');
   });
 
   it('calls onError with a custom errorMessage when provided', async () => {
@@ -254,7 +254,7 @@ describe('withOptimisticRemoveThrow — optimistic remove + rollback (throw on e
 
   it('calls onError when deleteOp throws a network error', async () => {
     let items = makeItems('place-1');
-    let error: string | null = null;
+    const errors: string[] = [];
 
     await withOptimisticRemoveThrow({
       target: { id: 'place-1', name: 'Place place-1' },
@@ -262,10 +262,10 @@ describe('withOptimisticRemoveThrow — optimistic remove + rollback (throw on e
       setItems: (updated) => { items = updated; },
       match: byId,
       deleteOp: async (_t) => { throw new Error('connection refused'); },
-      onError: (msg) => { error = msg; },
+      onError: (msg) => { errors.push(msg); },
     });
 
-    assert.ok(error !== null && error.length > 0, 'error toast must be set when deleteOp throws');
+    assert.ok(errors.length === 1 && errors[0].length > 0, 'error toast must be set when deleteOp throws');
   });
 
   it('item is absent from the list at the moment deleteOp throws (optimistic update fires first)', async () => {

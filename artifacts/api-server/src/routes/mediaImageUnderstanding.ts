@@ -15,8 +15,8 @@ function processingDisclosure(env: NodeJS.ProcessEnv, ownerId: string) {
   const managed = env.MEDIA_VISION_EXECUTION === "huggingface";
   return { enabled: Boolean(policyVersion), policyVersion, provider: managed ? "huggingface" : "local",
     disclosure: managed
-      ? "With your permission, Portava sends a resized photo or video poster to its dedicated Hugging Face endpoint to suggest general travel scenes. Results are unverified. No face identification or precise location inference is performed."
-      : "With your permission, Portava processes a resized photo or video poster on its own worker to suggest unverified general travel scenes. No face identification or precise location inference is performed." };
+      ? "With your permission, Rumazi sends a resized photo or video poster to its dedicated Hugging Face endpoint to suggest general travel scenes. Results are unverified. No face identification or precise location inference is performed."
+      : "With your permission, Rumazi processes a resized photo or video poster on its own worker to suggest unverified general travel scenes. No face identification or precise location inference is performed." };
 }
 
 async function availableProcessing(client: Parameters<typeof readFlagState>[0], env: NodeJS.ProcessEnv, ownerId: string) {

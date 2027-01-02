@@ -130,7 +130,7 @@ describe("§55 — the reports' read-only door", () => {
       writeFileSync(join(bin, "psql"), [
         "#!/usr/bin/env bash",
         "input=$(cat)",
-        `if printf '%s' "$input" | grep -q "to_regprocedure"; then printf '${retentionPresent}';`,
+        `if printf '%s' "$input" | grep -q "to_regprocedure('public.discovery_recommendations_retention_cutoff"; then printf '${retentionPresent}';`,
         `elif printf '%s' "$input" | grep -q "discovery_recommendations_retention_cutoff()"; then printf '${horizonAnswer}';`,
         "elif printf '%s' \"$input\" | grep -q to_regclass; then printf 't';",
         "elif printf '%s' \"$input\" | grep -q 'FROM public.recommendations'; then printf '[{\"id\":\"q1\"}]';",

@@ -184,6 +184,7 @@ function dashboardClient(): any {
   return {
     auth: { getUser: () => Promise.resolve({ data: { user: null }, error: null }) },
     rpc: async (fn: string, args: any) => {
+      if (fn === "payment_party_ledger") return { data: { has_party: false, accounts: [], entries: [], next_cursor: null }, error: null }; // nobody has paid in app
       dashRpcCalls.push({ fn, args });
       return dashRpc
         ? dashRpc(fn, args)

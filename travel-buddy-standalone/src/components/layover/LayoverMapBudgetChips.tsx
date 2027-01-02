@@ -25,9 +25,10 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts'; import { webState } from '../../lib/spokenOnWeb.ts';
+import { lay, press } from './layoverKit.tsx';
 import { simulateMapBudget, type MapBudgetChips, type PlanStop } from '../../services/layover.ts';
-import { fmtDur } from './layoverFormat.ts';
+import { fmtDur } from './layoverFormat.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface MapBudgetSimulation {
   /** The chips to offer, or null when the server offers none. */
@@ -109,8 +110,8 @@ export function LayoverMapBudgetChips({ sim }: { sim: MapBudgetSimulation }) {
   const allSelected = sim.activeBudget === null && sim.pendingBudget === null;
   return (
     <View style={styles.wrap} testID="layover-map-budget-chips">
-      <Text style={styles.label}>TIME OUT OF THE AIRPORT</Text>
-      <View style={styles.row}>
+      <Text style={lay.label}>Time out of the airport</Text>
+      <View style={lay.row}>
         {sim.chips.budgets.map((b) => {
           const selected = sim.activeBudget === b && sim.pendingBudget === null;
           const pending = sim.pendingBudget === b;
@@ -118,48 +119,41 @@ export function LayoverMapBudgetChips({ sim }: { sim: MapBudgetSimulation }) {
             <Pressable
               key={b}
               accessibilityRole="button"
-              accessibilityLabel={`Simulate ${fmtDur(b)} out of the airport`}
-              accessibilityState={{ selected, busy: pending }}
+              accessibilityLabel={`Show what fits into ${fmtDur(b)} outside the airport`}
+              accessibilityState={{ selected, busy: pending }} {...webState({ selected })}
               testID={`layover-map-budget-chip-${b}`}
-              style={[styles.chip, selected && styles.chipOn]}
+              style={press(lay.chip, lay.soft, selected && lay.chipOn)}
               onPress={() => sim.choose(b)}
             >
-              {pending ? <ActivityIndicator size="small" color={color.ink} /> : null}
-              <Text style={[styles.chipText, selected && styles.chipTextOn]}>{fmtDur(b)}</Text>
+              {pending ? <ActivityIndicator size="small" color={brand.ink} /> : null}
+              <Text style={[lay.chipText, styles.minutes, selected && lay.chipTextOn]}>{fmtDur(b)}</Text>
             </Pressable>
           );
         })}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Show your certified time"
-          accessibilityState={{ selected: allSelected }}
+          accessibilityLabel="Show your full time" accessibilityValue={spokenValue(certified !== null && fmtDur(certified))}
+          accessibilityState={{ selected: allSelected }} {...webState({ selected: allSelected })}
           testID="layover-map-budget-chip-all"
-          style={[styles.chip, allSelected && styles.chipOn]}
+          style={press(lay.chip, lay.soft, allSelected && lay.chipOn)}
           onPress={() => sim.choose(null)}
         >
-          <Text style={[styles.chipText, allSelected && styles.chipTextOn]}>
+          <Text style={[lay.chipText, styles.minutes, allSelected && lay.chipTextOn]}>
             {certified !== null ? `All ${fmtDur(certified)}` : 'All'}
           </Text>
         </Pressable>
       </View>
       {sim.statement && sim.activeBudget !== null ? (
-        <Text style={styles.statement} testID="layover-map-budget-statement">{sim.statement}</Text>
+        <Text style={lay.body} testID="layover-map-budget-statement">{sim.statement}</Text>
       ) : null}
       {sim.error ? (
-        <Text style={styles.error} testID="layover-map-budget-error">{sim.error}</Text>
+        <Text style={lay.warn} testID="layover-map-budget-error">{sim.error}</Text>
       ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap:      { gap: 6 },
-  label:     { ...t.stamp, color: color.mute },
-  row:       { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip:      { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper, paddingHorizontal: space.sm, paddingVertical: 4 },
-  chipOn:    { borderColor: color.ink, backgroundColor: color.ink },
-  chipText:  { ...t.small, color: color.ink },
-  chipTextOn: { color: color.onInk },
-  statement: { ...t.small, color: color.mute },
-  error:     { ...t.small, color: color.ink },
+  wrap: { gap: 10, marginVertical: 6 },
+  minutes: { fontVariant: ['tabular-nums'] },
 });

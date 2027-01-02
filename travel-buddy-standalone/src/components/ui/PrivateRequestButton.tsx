@@ -14,7 +14,8 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import { Clock, Lock } from 'lucide-react-native';
 import { followUser } from '../../services/follows.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { space, radius } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 interface Props {
   userId: string;
@@ -52,7 +53,7 @@ export function PrivateRequestButton({
         setPending(true);
         onRequestSent?.();
       } else {
-        Alert.alert('Could not send request', res.message ?? 'Please try again.');
+        Alert.alert('Could not send request', errorCopy(res.message, 'Please try again.'));
       }
     } catch {
       Alert.alert('Could not send request', 'Please try again.');
@@ -64,21 +65,21 @@ export function PrivateRequestButton({
   if (pending) {
     return (
       <View style={[s.btn, s.pendingBtn, style]}>
-        <Clock size={15} color={color.mute} />
+        <Clock size={18} color={brand.ink} strokeWidth={2.3} />
         <Text style={[s.btnText, s.pendingText]}>Request sent</Text>
       </View>
     );
   }
 
   return (
-    <Pressable
-      style={({ pressed }) => [s.btn, s.requestBtn, pressed && { opacity: 0.8 }, style]}
+    <Pressable accessibilityRole="button" accessibilityLabel={inFlight ? 'Sending…' : 'Send Request'} accessibilityState={{ busy: inFlight }}
+      style={({ pressed }) => [s.btn, s.requestBtn, pressed && s.pressed, style]}
       onPress={handlePress}
       disabled={inFlight}
     >
       {inFlight
-        ? <ActivityIndicator size="small" color="#fff" style={{ marginRight: 4 }} />
-        : <Lock size={15} color="#fff" />
+        ? <ActivityIndicator size="small" color={brand.paper} style={{ marginRight: 4 }} />
+        : <Lock size={18} color={brand.paper} strokeWidth={2.3} />
       }
       <Text style={[s.btnText, s.requestText]}>
         {inFlight ? 'Sending…' : 'Send Request'}
@@ -88,32 +89,20 @@ export function PrivateRequestButton({
 }
 
 const s = StyleSheet.create({
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
   btn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 11,
-    paddingHorizontal: space.lg,
+    gap: space.sm,
+    minHeight: 50,
+    paddingVertical: space.md,
+    paddingHorizontal: space.xl,
     borderRadius: radius.pill,
   },
-  requestBtn: {
-    backgroundColor: color.ink,
-  },
-  pendingBtn: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  btnText: {
-    ...t.small,
-    fontWeight: '700' as const,
-    fontSize: 14,
-  },
-  requestText: {
-    color: '#fff',
-  },
-  pendingText: {
-    color: color.mute,
-  },
+  requestBtn: { backgroundColor: brand.ink },
+  pendingBtn: { backgroundColor: brand.soft },
+  btnText: { ...voice.button, flexShrink: 1 },
+  requestText: { color: brand.paper },
+  pendingText: { color: brand.ink },
 });

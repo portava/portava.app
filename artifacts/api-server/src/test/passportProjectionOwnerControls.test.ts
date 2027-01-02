@@ -245,7 +245,7 @@ describe("P2 — show_home_country / show_current_city are honored for non-owner
       profile_privacy_settings: [{ user_id: OWNER, show_home_country: true, show_current_city: false }],
       trips: [{
         id: "trip-now", owner_id: OWNER, title: "Bangkok now", destination_city: "Bangkok", destination_country: "Thailand",
-        start_date: "2026-09-01", end_date: "2026-09-20", status: "active", visibility: "public", show_on_profile: true, show_exact_dates: true,
+        start_date: "2026-09-01", end_date: "2099-09-20", status: "active", visibility: "public", show_on_profile: true, show_exact_dates: true,
       }],
       trip_members: [{ trip_id: "trip-now", user_id: OWNER, role: "owner" }],
     });

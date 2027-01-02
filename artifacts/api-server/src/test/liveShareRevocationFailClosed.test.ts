@@ -24,7 +24,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { revokeAccessForMember } from "../domain/trips/services/TripCrewLiveShareService.js";
+import { revokeAccessForMember, startLiveShare } from "../domain/trips/services/TripCrewLiveShareService.js";
 
 const TRIP = "11111111-1111-4111-8111-111111111111";
 const REMOVED = "22222222-2222-4222-8222-222222222222";
@@ -32,7 +32,7 @@ const KEPT = "33333333-3333-4333-8333-333333333333";
 
 const DB_ERROR = { message: "connection reset by peer", code: "08006" };
 
-type Ev = { event_type: string; metadata: any };
+type Ev = { event_type: string; metadata: any }; /** trip_crew_location_events_event_type_check */ const ADMITTED = ["ghost_on", "ghost_off", "live_share_start", "live_share_end", "live_share_started", "live_share_stopped", "live_share_expired", "access_revoked"];
 
 /**
  * `sessionReadError` fails the SELECT on sessions; `sessionUpdateError` fails
@@ -57,10 +57,11 @@ function makeDb(opts: {
       update: (d: any) => { mode = "update"; patch = d; return b; },
       insert: (d: any) => {
         mode = "insert";
-        if (table === "trip_crew_location_events") events.push({ event_type: d.event_type, metadata: d.metadata });
+        if (table === "trip_crew_location_events") { assert.ok(ADMITTED.includes(d.event_type), `the table refuses "${d.event_type}"`); events.push({ event_type: d.event_type, metadata: d.metadata }); }
         return Promise.resolve({ data: null, error: null });
       },
       eq: (col: string, v: any) => { if (col === "id") idFilter = v; return b; },
+      or: () => b, // the shares that run or are on their way: every session of these fixtures
       then: (resolve: any) => {
         if (table === "trip_crew_location_sessions" && mode === "select") {
           return Promise.resolve(
@@ -88,7 +89,7 @@ describe("revokeAccessForMember fails closed", () => {
     });
     await revokeAccessForMember(db, TRIP, REMOVED);
     assert.deepEqual(rows[0]!.allowed_member_ids, [KEPT], "the removed member must be stripped");
-    assert.ok(events.some((e) => e.event_type === "access_revoked"), "a successful revocation is recorded");
+    assert.ok(events.some((e) => e.event_type === "access_revoked" && !("failed" in e.metadata)), "a successful revocation is recorded");
   });
 
   it("an unreadable sessions table THROWS and does not claim access_revoked", async () => {
@@ -99,11 +100,11 @@ describe("revokeAccessForMember fails closed", () => {
       "a failed read must surface, not be swallowed into a silent success",
     );
     assert.ok(
-      !events.some((e) => e.event_type === "access_revoked"),
+      !events.some((e) => e.event_type === "access_revoked" && e.metadata.failed !== true),
       "the audit trail must NOT assert access was revoked when nothing was read",
     );
     assert.ok(
-      events.some((e) => e.event_type === "access_revoke_failed"),
+      events.some((e) => e.event_type === "access_revoked" && e.metadata.failed === true),
       "and it must record the failed attempt — the member is already gone from trip_members, so nothing else would say their access may still stand",
     );
   });
@@ -119,8 +120,8 @@ describe("revokeAccessForMember fails closed", () => {
       "an update that failed left the member in allowed_member_ids",
     );
     assert.ok(rows[0]!.allowed_member_ids.includes(REMOVED), "the fixture proves the member really was not stripped");
-    assert.ok(!events.some((e) => e.event_type === "access_revoked"));
-    const failed = events.find((e) => e.event_type === "access_revoke_failed");
+    assert.ok(!events.some((e) => e.event_type === "access_revoked" && e.metadata.failed !== true));
+    const failed = events.find((e) => e.event_type === "access_revoked" && e.metadata.failed === true);
     assert.ok(failed, "the failure is recorded");
     assert.deepEqual(failed!.metadata.failedSessionIds, ["s1"], "and it names which session still grants access");
   });
@@ -129,7 +130,7 @@ describe("revokeAccessForMember fails closed", () => {
     const { db, events } = makeDb({ sessions: [] });
     await revokeAccessForMember(db, TRIP, REMOVED);
     assert.ok(
-      events.some((e) => e.event_type === "access_revoked"),
+      events.some((e) => e.event_type === "access_revoked" && !("failed" in e.metadata)),
       "no sessions to strip is a real, successful revocation and must not be turned into an error",
     );
   });
@@ -147,6 +148,17 @@ describe("revokeAccessForMember fails closed", () => {
     );
     assert.match(src, /error: readError/, "the sessions read must bind its error");
     assert.match(src, /error: updateError/, "the session update must bind its error");
-    assert.match(src, /access_revoke_failed/, "a failed revocation must be recordable in the audit trail");
+    assert.equal(src.match(/failed: true, reason: "member_removed"/g)?.length, 2, "a failed revocation must be recordable in the audit trail");
   });
+});
+
+it("refuses an unknown or elapsed plan end before stopping the previous share", async () => {
+  const db = { from() { throw new Error("invalid duration reached storage"); } };
+  for (const planEndAt of [null, undefined, "invalid", "2000-01-01T00:00:00Z"]) {
+    const result = await startLiveShare(db as never, {
+      userId: "me", tripId: "trip", allowedMemberIds: ["accepted"], duration: "plan_end", planEndAt,
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.error ?? "", /plan end/i);
+  }
 });

@@ -5,12 +5,12 @@
  * translate raw crew data into safe display labels.
  *
  * PRIVACY CONTRACT:
- *   - Exact lat/lng are ONLY included when the viewer has an active live-share
- *     grant from that member AND the member has not enabled hotel/home blur.
+ *   - All current live-share choices disclose at most an area. Disabling
+ *     hotel/home blur never grants permission to show an exact point.
  *     "Active" is enforced here, against the `now` passed in: a grant whose
  *     `expiresAt` has passed — or cannot be parsed — releases nothing. The
  *     caller filtering expired rows in SQL is defence in depth, not the check.
- *   - Ghost-mode members appear as status "location_hidden" with no area label.
+ *   - Ghost-mode members appear as status "location_hidden" with no area label, "Arrived only" says at most that somebody arrived.
  *   - Non-accepted members (pending, removed) must be rejected upstream; these
  *     helpers assume the caller has already verified membership.
  *   - Live share reveals at most "nearby" visibility (no higher level).
@@ -19,7 +19,7 @@
  */
 
 import { freshnessBucket } from "../../../lib/mapTravelers.js";
-import { canSeePresence } from "../policies/tripPresencePolicy.js";
+import { canSeePresence, ownArrivalCounts, type OwnArrival } from "../policies/tripPresencePolicy.js";
 import { classifyPresence, type PresenceFreshnessClass, type PresenceConfidence } from "../policies/tripPresenceFreshness.js";
 import { incrementTripMetric } from "./tripMetrics.js";
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ export interface RawMemberLocation {
     source?: string | null;
     /** `user_location_state.accuracy_meters`. §10.1 `confidence`, banded by domain/trips/policies/tripPresenceFreshness.ts. */
     accuracyMeters?: number | null;
-    /** Exact coordinates — only populated when caller has active live-share access */
+    /** Legacy inputs ignored by all current crew grants */
     lat?: number | null;
     lng?: number | null;
   } | null;
@@ -71,7 +71,7 @@ export interface RawMemberLocation {
    */
   hotelBlurEnabled?: boolean;
   /** From plan_checkins for this trip */
-  checkInStatus: string | null;
+  checkInStatus: string | null; /** The person's own newest check-in, for `arrived_only`. Left out, it counts as none. */ ownArrival?: OwnArrival | null;
   /** True if user has an active safe_return_session */
   hasSafeReturnActive: boolean;
   /** Active live share session (if any) the viewer is allowed to see */
@@ -104,6 +104,8 @@ export interface RawMemberLocation {
 export type CrewFreshness = "live" | "recent" | "stale";
 
 export interface CrewMemberCard {
+  /** Only the roster can confirm an eligible share recipient. */
+  canReceiveLiveShare?: boolean;
   userId: string;
   name: string | null;
   handle: string | null;
@@ -112,8 +114,7 @@ export interface CrewMemberCard {
   /** Human-readable area label e.g. "IT Park, Cebu City" — null when hidden */
   areaLabel: string | null;
   /**
-   * Exact coordinates — only present when viewer has active live-share access
-   * from this member and hotel/home blur is not enabled.
+   * Legacy wire field. None of the current crew choices permits an exact point.
    */
   exactCoords?: { lat: number; lng: number } | null;
   planCheckInStatus: string | null;
@@ -148,12 +149,8 @@ export interface CrewMemberCard {
 /**
  * Transforms raw member data into a privacy-safe CrewMemberCard.
  *
- * Exact coordinates (exactCoords) are ONLY included when:
- *   1. The viewer has an active live-share grant from this member (raw.liveShare != null), AND
- *   2. The member has not enabled hotel/home blur (raw.hotelBlurEnabled != true), AND
- *   3. raw.locationState.lat and .lng are populated (passed in by the service).
- *
- * In all other cases exactCoords is absent/null.
+ * The three live-share levels permit area labels only. Visibility, freshness
+ * and duration are independent. A current fix does not authorize a map pin.
  */
 export function buildCrewCard(
   raw: RawMemberLocation,
@@ -210,12 +207,12 @@ export function buildCrewCard(
   const decision = canSeePresence({
     ghostModeEnabled: raw.prefs?.ghostModeEnabled ?? false,
     defaultVisibility: raw.prefs?.defaultVisibility ?? null,
-    liveShareExpiresAt: raw.liveShare?.expiresAt ?? null,
+    liveShareExpiresAt: raw.liveShare?.expiresAt ?? null, ownArrival: raw.ownArrival ?? null, shareArrivalStatus: raw.prefs?.shareArrivalStatus ?? false,
   }, now);
 
   // Ghost mode — member is invisible
   if (!decision.allowed && decision.reason === "TRIP_PRESENCE_GHOST") {
-    return { ...base, ghostMode: true, presenceReason: "TRIP_PRESENCE_GHOST", statusLabel: "location_hidden", areaLabel: null, exactCoords: null };
+    return { ...withoutPosition(base), ghostMode: true, presenceReason: "TRIP_PRESENCE_GHOST", statusLabel: "location_hidden", areaLabel: null, exactCoords: null };
   }
 
   // TIME-BOXED MEANS THE BOX IS CHECKED HERE. This module's header promises
@@ -246,20 +243,13 @@ export function buildCrewCard(
   if (raw.liveShare && grantIsActive) {
     const areaLabel = resolveAreaLabel(raw.locationState, raw.liveShare.visibilityLevel);
 
-    // Include exact coords only when hotel blur is disabled, coords are
-    // available, AND the position is one we can vouch for as current. An exact
-    // coordinate is the strongest possible claim that someone is somewhere
-    // RIGHT NOW; publishing a three-day-old one as a live-share pin is the
-    // §10.2 violation in its most acute form. The live share itself stays
-    // active (liveShareActive: true) because the GRANT has not expired — checked
-    // above, not assumed — what is stale is the position, and those are
-    // different facts.
+    // Freshness still controls the status and stale-position metric.
     const exactCoords = positionIsCurrent ? resolveExactCoords(raw) : null;
     // §21.1 stale_presence_render_attempt_total: an active GRANT over a
     // LAST_KNOWN or expired position is exactly the case §10.2 forbids
     // drawing as current. Counted where it is refused, so the regression the
     // metric exists for is measurable (census-trips TR399).
-    if (!positionIsCurrent && presence.observedAt !== null && resolveExactCoords(raw) !== null) {
+    if (!positionIsCurrent && presence.observedAt !== null) {
       incrementTripMetric("stale_presence_render_attempt_total", { reason: "live_share_grant_over_last_known_position" });
     }
 
@@ -271,15 +261,15 @@ export function buildCrewCard(
       liveShareActive: true,
       liveShareExpiresAt: raw.liveShare.expiresAt,
       safeReturnActive: raw.hasSafeReturnActive && (raw.prefs?.shareSafeReturnStatus ?? false),
-      planCheckInStatus: raw.prefs?.shareArrivalStatus ? (raw.checkInStatus ?? null) : null,
+      planCheckInStatus: checkInShown(raw, now),
     };
   }
 
   // Prefs default — if no prefs row, treat as not_shared. The predicate has
   // already said so (TRIP_PRESENCE_HIDDEN); this is the card for that answer.
-  const visibility = raw.prefs?.defaultVisibility ?? "hidden";
+  const visibility = raw.prefs?.defaultVisibility ?? "hidden"; if (visibility === "arrived_only") return arrivedOnlyCard(withoutPosition(base), raw, decision.allowed);
   if (!decision.allowed) {
-    return { ...base, presenceReason: decision.reason, statusLabel: "not_shared", areaLabel: null, exactCoords: null };
+    return { ...withoutPosition(base), presenceReason: decision.reason, statusLabel: "not_shared", areaLabel: null, exactCoords: null };
   }
 
   // Safe Return takes visual priority (but only if the member opts in)
@@ -291,12 +281,12 @@ export function buildCrewCard(
       areaLabel,
       exactCoords: null,
       safeReturnActive: true,
-      planCheckInStatus: raw.prefs?.shareArrivalStatus ? (raw.checkInStatus ?? null) : null,
+      planCheckInStatus: checkInShown(raw, now),
     };
   }
 
   // Arrival / check-in status
-  const checkInStatus = raw.prefs?.shareArrivalStatus ? (raw.checkInStatus ?? null) : null;
+  const checkInStatus = checkInShown(raw, now);
   if (checkInStatus === "arrived" || checkInStatus === "late") {
     const areaLabel = resolveAreaLabel(raw.locationState, visibilityToLevel(visibility));
     return { ...base, statusLabel: "arrived", areaLabel, exactCoords: null, planCheckInStatus: checkInStatus };
@@ -312,27 +302,21 @@ export function buildCrewCard(
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /**
- * Returns exact coords for a live-share card — only when:
- *   - liveShare is active, AND
- *   - hotel blur is NOT enabled, AND
- *   - lat + lng are actually available in locationState.
+ * Compatibility entry point for canSeePreciseLocation. City, neighborhood
+ * and nearby share only an area. Never infer consent from disabled blur,
+ * an unrecognized level or a legacy grant.
  */
 export function resolveExactCoords(
-  raw: RawMemberLocation,
+  _raw: RawMemberLocation,
 ): { lat: number; lng: number } | null {
-  if (!raw.liveShare) return null;
-  if (raw.hotelBlurEnabled) return null;
-  const lat = raw.locationState?.lat;
-  const lng = raw.locationState?.lng;
-  if (lat == null || lng == null) return null;
-  return { lat, lng };
+  return null;
 }
 
 type BlurLevel = "city_only" | "neighborhood" | "nearby";
 
 function visibilityToLevel(v: CrewVisibility): BlurLevel {
   if (v === "neighborhood") return "neighborhood";
-  if (v === "nearby" || v === "arrived_only") return "nearby";
+  if (v === "nearby") return "nearby";
   return "city_only";
 }
 
@@ -347,7 +331,7 @@ function resolveAreaLabel(
   level: BlurLevel,
 ): string | null {
   if (!loc) return null;
-  if (level === "city_only") {
+  if (level !== "neighborhood" && level !== "nearby") {
     return loc.city ?? null;
   }
   if (level === "neighborhood") {
@@ -366,4 +350,34 @@ function resolveAreaLabel(
  */
 export function isAccepted(role: "owner" | "member" | null): boolean {
   return role === "owner" || role === "member";
+}
+
+type CardBase = Omit<CrewMemberCard, "statusLabel" | "areaLabel">;
+
+/** A card that gives no area gives no time, freshness, source or confidence of the position either. */
+function withoutPosition(base: CardBase): CardBase {
+  const { freshnessClass, observedAt, observedAtSource, source, confidence } =
+    classifyPresence({ lastKnownAt: null, updatedAt: null, expiresAt: null, source: null, accuracyMeters: null });
+  return { ...base, updatedAt: null, freshness: null, freshnessClass, observedAt, observedAtSource, source, confidence };
+}
+
+/**
+ * "Arrived only": the crew learns that the person arrived and nothing about where they are. The area on file is where the
+ * phone is NOW, so it would follow somebody who left again. A Safe Return is its own choice and says only that it runs.
+ */
+function arrivedOnlyCard(base: CardBase, raw: RawMemberLocation, arrived: boolean): CrewMemberCard {
+  const card = { ...base, areaLabel: null, exactCoords: null, planCheckInStatus: arrived ? "arrived" : null };
+  if (raw.hasSafeReturnActive && raw.prefs?.shareSafeReturnStatus) return { ...card, statusLabel: "safe_return_active", safeReturnActive: true };
+  return arrived ? { ...card, statusLabel: "arrived" } : { ...card, statusLabel: "not_shared", presenceReason: "TRIP_PRESENCE_HIDDEN" };
+}
+
+/**
+ * What a card says about the check-in, for every setting alike: "arrived" only while the person's OWN check-in counts
+ * (ownArrivalCounts). An old one, or a mark set by the trip owner, would tell the crew that nobody has to look for them.
+ */
+function checkInShown(raw: RawMemberLocation, now: number): string | null {
+  if (!raw.prefs?.shareArrivalStatus) return null;
+  if (ownArrivalCounts(raw.ownArrival, now)) return raw.prefs.defaultVisibility === "arrived_only" ? "arrived" : raw.ownArrival!.status;
+  const stored = raw.checkInStatus ?? null;
+  return raw.prefs.defaultVisibility === "arrived_only" || stored === "arrived" || stored === "late" ? null : stored;
 }

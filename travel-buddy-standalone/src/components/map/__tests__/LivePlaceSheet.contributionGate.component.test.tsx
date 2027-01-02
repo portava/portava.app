@@ -36,29 +36,13 @@ import { LivePlaceSheet } from '../LivePlaceSheet.tsx';
 import { point, type MapObject } from '../../../types/mapObjects.ts';
 
 /**
- * PRE-EXISTING, UNRELATED, AND DELIBERATELY NOT FIXED HERE.
- *
- * The sheet's scrim reads `translateY.interpolate({ inputRange: [offsetFor
- * ('half'), offsetFor('full')] })`, and `offsetFor(p) = sheetH - screenH *
- * FRACTION[p]`, so for ANY positive screen height that range is [0.42H, 0] —
- * decreasing. React Native validates interpolation ranges only under `__DEV__`
- * (AnimatedInterpolation's constructor), which is why nothing has caught it:
- * production skips the check, and every other test in this repo stubs
- * `LivePlaceSheet` out entirely.
- *
- * Pinning the window to zero height makes both ends of that range 0 — equal,
- * which the validator accepts — so the REAL component can be rendered. Layout
- * has no bearing on what this file asserts: React Native Testing Library builds
- * the element tree without a layout pass, so every child is present and
- * queryable at any size.
- *
- * The inverted range is a separate defect and is reported separately; fixing it
- * here would mean this change could no longer be mutation-proven on its own.
+ * A real screen height: a development build checks that the range of the
+ * scrim's opacity rises, and refuses to draw the sheet when it does not.
  */
 beforeAll(() => {
   jest
     .spyOn(Dimensions, 'get')
-    .mockReturnValue({ width: 390, height: 0, scale: 2, fontScale: 1 });
+    .mockReturnValue({ width: 390, height: 800, scale: 2, fontScale: 1 });
 });
 
 afterAll(() => {

@@ -187,7 +187,7 @@ async function travellerRefusal(
   userId: string,
   tripId: string | null | undefined,
 ): Promise<"sharing_not_allowed" | "sharing_preferences_unreadable" | null> {
-  const gate = discloseSharingGate(await evaluateSharingGate(db, { userId, tripId: tripId ?? null }));
+  const gate = discloseSharingGate(await evaluateSharingGate(db, { userId, tripId: tripId ?? null, seenBy: "chosen" }));
   if (gate.degraded) return "sharing_preferences_unreadable";
   if (!gate.allowed) return "sharing_not_allowed";
   return null;
@@ -217,7 +217,7 @@ export async function crewAbortNoticeCapability(
     if (own.others.length === 0) return { available: false, reason: "no_crewmate_to_tell" };
     return { available: true, reason: null };
   } catch (err) {
-    logger.warn({ err, sessionId }, "crew abort notice: capability read threw — not offered");
+    logger.warn("crew abort notice: capability read threw — not offered");
     return { available: false, reason: "crew_unreadable" };
   }
 }
@@ -229,13 +229,13 @@ async function senderLabel(db: SupabaseClient, userId: string): Promise<string> 
     if (!allowed.has(userId)) return CREW_ABORT_NOTICE_FALLBACK_NAME;
     const { data, error } = await db.from("profiles").select("id, name").eq("id", userId).maybeSingle();
     if (error) {
-      logger.warn({ err: error, userId }, "crew abort notice: name unreadable — the fallback is used");
+      logger.warn("crew abort notice: name unreadable — the fallback is used");
       return CREW_ABORT_NOTICE_FALLBACK_NAME;
     }
     const name = typeof (data as { name?: unknown } | null)?.name === "string" ? String((data as { name: string }).name).trim() : "";
     return name.length > 0 ? name : CREW_ABORT_NOTICE_FALLBACK_NAME;
   } catch (err) {
-    logger.warn({ err, userId }, "crew abort notice: name read threw — the fallback is used");
+    logger.warn("crew abort notice: name read threw — the fallback is used");
     return CREW_ABORT_NOTICE_FALLBACK_NAME;
   }
 }
@@ -306,7 +306,7 @@ export async function tellCrewOfAbort(
     // Every crewmate's sharing is read, blocked or not, so the two gates below
     // are independent: each one alone keeps a crewmate off the list. (The
     // traveller's own gate ran first, above, and includes Ghost Mode.)
-    const sharing = await publishableUserIds(db, otherIds);
+    const sharing = await publishableUserIds(db, otherIds, "chosen");
     if (sharing.kind === "degraded") return untold("sharing_preferences_unreadable");
     const allowed = new Set(sharing.value.allowed);
     const recipients = own.others.filter((m) => !blocked.ids.has(m.userId) && allowed.has(m.userId));
@@ -331,13 +331,13 @@ export async function tellCrewOfAbort(
         });
         if (row) {
           void new NotificationRouter(db).route(row).catch((err) => {
-            logger.warn({ err, crewId: own.crewId }, "crew abort notice: routing failed (the row exists)");
+            logger.warn("crew abort notice: routing failed (the row exists)");
           });
           return true;
         }
         return refusal === "duplicate" && prior !== null && prior.has(m.userId);
       } catch (err) {
-        logger.warn({ err, crewId: own.crewId }, "crew abort notice: create threw");
+        logger.warn("crew abort notice: create threw");
         return false;
       }
     }));
@@ -345,7 +345,7 @@ export async function tellCrewOfAbort(
     if (told === results.length) return { notifiedCount: told, reason: null };
     return { notifiedCount: told, reason: told === 0 ? "notify_failed" : "notify_partially_failed" };
   } catch (err) {
-    logger.warn({ err, sessionId }, "crew abort notice threw — nobody is reported told");
+    logger.warn("crew abort notice threw — nobody is reported told");
     return untold("notify_failed");
   }
 }
@@ -371,12 +371,12 @@ export async function tellCrewOfAbortWithin(
   const bound = new Promise<CrewAbortNoticeOutcome>((resolve) => {
     timer = setTimeout(() => {
       timedOut = true;
-      logger.warn({ sessionId: input.sessionId, deadlineMs }, "crew abort notice missed its bound — the abort answers without it");
+      logger.warn({ deadlineMs }, "crew abort notice missed its bound — the abort answers without it");
       resolve(untold("notify_timed_out"));
     }, deadlineMs);
   });
   try {
-    return await Promise.race([tellCrewOfAbortAuthorized(db, { ...input, cancelled: () => timedOut }).catch((err: unknown): CrewAbortNoticeOutcome => { logger.warn({ err, sessionId: input.sessionId }, "crew abort notice threw — nobody is reported told"); return untold("notify_failed"); }), bound]);
+    return await Promise.race([tellCrewOfAbortAuthorized(db, { ...input, cancelled: () => timedOut }).catch((err: unknown): CrewAbortNoticeOutcome => { logger.warn("crew abort notice threw — nobody is reported told"); return untold("notify_failed"); }), bound]);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -459,7 +459,7 @@ async function liveCrewShareOf(
     .eq("user_id", input.userId)
     .limit(1);
   if (error) {
-    logger.warn({ err: error.message, crewId: input.crew.id }, "crew abort notice: crew location share unreadable — no standing authorization assumed");
+    logger.warn("crew abort notice: crew location share unreadable — no standing authorization assumed");
     return false;
   }
   const g = ((data ?? []) as Array<Record<string, any>>)[0];
@@ -484,7 +484,7 @@ async function activeSafeReturnContactsAmong(db: SupabaseClient, userId: string,
     .eq("status", "active")
     .limit(5);
   if (error) {
-    logger.warn({ err: error.message }, "crew abort notice: Safe Return sessions unreadable — no emergency basis assumed");
+    logger.warn("crew abort notice: Safe Return sessions unreadable — no emergency basis assumed");
     return none;
   }
   const ids = ((sessions ?? []) as Array<{ id?: unknown }>).map((s) => String(s.id));
@@ -495,7 +495,7 @@ async function activeSafeReturnContactsAmong(db: SupabaseClient, userId: string,
     .in("session_id", ids)
     .in("contact_user_id", candidateIds);
   if (cErr) {
-    logger.warn({ err: cErr.message }, "crew abort notice: Safe Return contacts unreadable — no emergency basis assumed");
+    logger.warn("crew abort notice: Safe Return contacts unreadable — no emergency basis assumed");
     return none;
   }
   return new Set(((contacts ?? []) as Array<{ contact_user_id?: unknown }>).map((c) => String(c.contact_user_id)));
@@ -546,12 +546,12 @@ export async function tellCrewOfAbortAuthorized(
   let publishable = new Set<string>();
   let gateReason: CrewAbortNoticeReason | null = null;
   if (userBasis) {
-    const gate = discloseSharingGate(await evaluateSharingGate(db, { userId, tripId: input.tripId ?? null }));
+    const gate = discloseSharingGate(await evaluateSharingGate(db, { userId, tripId: input.tripId ?? null, seenBy: "chosen" }));
     if (gate.degraded) gateReason = "sharing_preferences_unreadable";
     else if (!gate.allowed) gateReason = "sharing_not_allowed";
     else travellerAllowed = true;
     if (travellerAllowed) {
-      const sharing = await publishableUserIds(db, otherIds);
+      const sharing = await publishableUserIds(db, otherIds, "chosen");
       if (sharing.kind === "degraded") { gateReason = "sharing_preferences_unreadable"; travellerAllowed = false; }
       else publishable = new Set(sharing.value.allowed);
     }
@@ -584,9 +584,9 @@ export async function tellCrewOfAbortAuthorized(
       actionUrl: `/layover/${m.sessionId}`,
       sourceType: CREW_ABORT_NOTICE_SOURCE_TYPE,
       sourceId,
-    }).catch((err: unknown) => { logger.warn({ err, crewId }, "crew abort notice: create threw"); return { row: null, refusal: "threw" as const }; });
+    }).catch((err: unknown) => { logger.warn("crew abort notice: create threw"); return { row: null, refusal: "threw" as const }; });
     if (row) {
-      void new NotificationRouter(db).route(row).catch((err) => { logger.warn({ err, crewId }, "crew abort notice: routing failed (the row exists)"); });
+      void new NotificationRouter(db).route(row).catch((err) => { logger.warn("crew abort notice: routing failed (the row exists)"); });
       return basis;
     }
     return refusal === "duplicate" && prior !== null && prior.has(m.userId) ? basis : null;
@@ -601,7 +601,7 @@ import { evaluateCrewLocationShare } from "../airport/LayoverCrewService.js"; //
 
 import { crewShareSignalsFor, type CrewGrantRow } from "./LayoverCrewLocation.js";
 import { readSharerSessions } from "./LayoverCrewLocationStore.js";
-import { landsideSuppressionFor } from "./LayoverCheckpointStore.js";
+import { firstReentrySince } from "./LayoverCheckpointStore.js";
 
 /** Standing authorization ends at the same boundaries as the live location card, even before its next purge. */
 async function abortCrewShareSignals(
@@ -610,8 +610,8 @@ async function abortCrewShareSignals(
   row: Record<string, any>,
 ) {
   const sessions = await readSharerSessions(db, [input.sessionId]);
-  const suppression = await landsideSuppressionFor(db, input.sessionId, input.nowMs);
-  const reentryAtMs = suppression.state === "unknown" ? input.nowMs : suppression.state === "suppressed" ? Date.parse(suppression.reportedAt) : null;
+  const reported = await firstReentrySince(db, input.sessionId, String(row.granted_at), input.nowMs);
+  const reentryAtMs = reported === "unknown" ? input.nowMs : reported; // what could not be checked authorizes nobody
   const grant: CrewGrantRow = {
     crewId: row.crew_id, userId: row.user_id, sessionId: row.session_id, purpose: row.purpose,
     precision: row.precision, label: row.label, lat: row.lat, lng: row.lng, grantedAt: row.granted_at, expiresAt: row.expires_at,
@@ -619,6 +619,6 @@ async function abortCrewShareSignals(
   return crewShareSignalsFor({
     grant, crew: input.crew, membershipLive: true, nowMs: input.nowMs,
     sharerSession: sessions.ok ? sessions.value.get(input.sessionId) ?? null : null,
-    reentryAtMs: reentryAtMs !== null && !Number.isFinite(reentryAtMs) ? input.nowMs : reentryAtMs,
+    reentryAtMs,
   });
 }

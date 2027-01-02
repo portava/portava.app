@@ -10,9 +10,14 @@
  *
  * Run with: pnpm test:component
  */
+// NOTE: intentionally exhaustive — the auth stub drives the real session observer.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+
 // NOTE: intentionally exhaustive — apiToken imports the Supabase client; only
 // freshToken is needed and a fixed token is all these tests require.
-jest.mock('../apiToken.ts', () => ({ freshToken: jest.fn(async () => 'test-token') }));
+jest.mock('../apiToken.ts', () => ({ freshToken: jest.fn(async () => require('../../services/__tests__/observedOwnerSessionFixture.ts').observedOwnerAccessToken('viewer-a', 'login-a')) }));
 
 import { recordOutcome } from '../rankEvents.ts';
 
@@ -24,9 +29,12 @@ const ORIGINAL_BASE = process.env.EXPO_PUBLIC_API_BASE_URL;
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   global.fetch = fetchMock as unknown as typeof fetch;
+  setDiscoveryViewerFromSession('viewer-a');
+  seedObservedOwnerSession('viewer-a', 'login-a');
   fetchMock.mockReset();
   fetchMock.mockImplementation(() => Promise.resolve({ ok: true, status: 200 } as Response));
 });
+afterEach(disposeObservedOwnerSession);
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
   process.env.EXPO_PUBLIC_API_BASE_URL = ORIGINAL_BASE;
@@ -63,4 +71,11 @@ describe('recordOutcome — §63 DV-37', () => {
     await expect(recordOutcome('evt-1', 'events', 'rsvp')).resolves.toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
+});
+
+it('withholds the fallback sender when the token belongs to another session', async () => {
+  const { freshToken } = jest.requireMock('../apiToken.ts');
+  freshToken.mockResolvedValueOnce(observedOwnerAccessToken('viewer-a', 'login-b'));
+  await recordOutcome('evt-1', 'events', 'rsvp');
+  expect(fetchMock).not.toHaveBeenCalled();
 });

@@ -1,22 +1,35 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TextInput, ScrollView, Pressable, StyleSheet,
-  ActivityIndicator, RefreshControl, Switch,
+  View, Text, ScrollView, Pressable, StyleSheet,
+  ActivityIndicator, RefreshControl, useWindowDimensions,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Search, Sparkles, MapPin, SlidersHorizontal } from 'lucide-react-native';
-import { color, space, radius, type as t, layout } from '../../src/theme/tokens';
-import { TravelErrorState, TravelLoadingState } from '../../src/components/primitives';
-import { BuddyCard } from '../../src/components/BuddyCard';
+import { ArrowLeft, CalendarX2, MapPin, PlaneTakeoff, Search, SlidersHorizontal, Sparkles, Ticket } from 'lucide-react-native';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { avatar } from '../../src/theme/tokens';
+import { CityPhoto } from '../../src/components/ui/CityPhoto.tsx';
+import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
+import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { PageClock } from '../../src/components/ui/DarkPage.tsx';
+import { TiltHeading } from '../../src/components/ui/TiltHeading.tsx';
+import { SettingsSwitch, TextField } from '../../src/components/settings/SettingsUI.tsx';
+import { Choices, Question } from '../../src/components/rentabuddy/BookingForm.tsx';
+import { PAD, column, lineSize } from '../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard';
+import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import type { Place } from '../../src/lib/location/placeTypes';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import {
   searchBuddies, type BuddyProfile, type BuddyCategory, type BuddySortBy, type CoordPair,
 } from '../../src/services/rentABuddy';
+import { isTemporaryFailure } from '../../src/lib/refreshFailure';
+import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy } from '../../src/services/rentABuddyBookingErrors';
+import { webState } from '../../src/lib/spokenOnWeb.ts';
 
-type SessionMode = 'any' | 'in_person' | 'remote';
 
 const CATEGORIES: { key: BuddyCategory | 'all'; label: string }[] = [
   { key: 'all',       label: 'All' },
@@ -32,48 +45,47 @@ const SORT_OPTIONS: { key: BuddySortBy; label: string }[] = [
   { key: 'best_match',    label: 'Best Match' },
   { key: 'highest_rated', label: 'Top Rated' },
   { key: 'available_soon', label: 'Available Soon' },
-  { key: 'price_low',     label: 'Price ↑' },
-  { key: 'price_high',    label: 'Price ↓' },
+  { key: 'price_low',     label: 'Price low to high' },
+  { key: 'price_high',    label: 'Price high to low' },
   { key: 'response_time', label: 'Fastest Reply' },
   { key: 'newest',        label: 'Newest' },
 ];
 
 const BUDGET_OPTS: { label: string; max: number | undefined }[] = [
   { label: 'Any',     max: undefined },
-  { label: '≤$20/hr', max: 20 },
-  { label: '≤$40/hr', max: 40 },
-  { label: '≤$70/hr', max: 70 },
+  { label: 'Up to $20/hr', max: 20 },
+  { label: 'Up to $40/hr', max: 40 },
+  { label: 'Up to $70/hr', max: 70 },
 ];
 
 const RATING_OPTS: { label: string; min: number | undefined }[] = [
   { label: 'Any rating', min: undefined },
-  { label: '4.0+ ⭐',    min: 4.0 },
-  { label: '4.5+ ⭐',    min: 4.5 },
+  { label: '4.0 and up', min: 4.0 },
+  { label: '4.5 and up', min: 4.5 },
 ];
 
-const SESSION_MODES: { key: SessionMode; label: string }[] = [
-  { key: 'any',       label: 'Any' },
-  { key: 'in_person', label: 'In-person' },
-  { key: 'remote',    label: 'Remote' },
-];
+/** As Buddies' languages are written: "english " is English. */
+const languageName = (typed: string) => typed.trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, (first) => first.toUpperCase());
 
 const PER_PAGE = 10;
 
 export default function Marketplace() {
   const plainInset = usePlainBottomInset();
   const insets = useSafeAreaInsets();
-  const { fromQuiz, city: cityParam } = useLocalSearchParams<{ fromQuiz?: string; city?: string }>();
+  const { width: screen, fontScale } = useWindowDimensions();
+  const [photoHeight, setPhotoHeight] = useState(300);
+  const [pastPhoto, setPastPhoto] = useState(false);
+  const { fromQuiz, city: cityParam, ...asked } = useLocalSearchParams<{ fromQuiz?: string; city?: string; category?: string; language?: string; budget?: string; verified?: string }>(); // the Match Quiz hands over its answers
 
   const [city, setCity]                       = useState(cityParam ?? '');
   const [cityLat, setCityLat]                 = useState<number | undefined>(undefined);
   const [cityLng, setCityLng]                 = useState<number | undefined>(undefined);
-  const [category, setCategory]               = useState<BuddyCategory | 'all'>('all');
+  const [category, setCategory]               = useState<BuddyCategory | 'all'>(() => CATEGORIES.find((c) => c.key === asked.category)?.key ?? 'all');
   const [sortBy, setSortBy]                   = useState<BuddySortBy>('best_match');
-  const [language, setLanguage]               = useState('');
-  const [verifiedOnly, setVerifiedOnly]       = useState(false);
-  const [budgetIdx, setBudgetIdx]             = useState(0);
+  const [language, setLanguage]               = useState(asked.language ?? '');
+  const [verifiedOnly, setVerifiedOnly]       = useState(asked.verified === '1');
+  const [budgetIdx, setBudgetIdx]             = useState(() => Math.max(0, BUDGET_OPTS.findIndex((b) => b.max === Number(asked.budget))));
   const [ratingIdx, setRatingIdx]             = useState(0);
-  const [sessionMode, setSessionMode]         = useState<SessionMode>('any');
   const [filtersOpen, setFiltersOpen]         = useState(false);
   const [cityPickerOpen, setCityPickerOpen]   = useState(false);
 
@@ -85,6 +97,8 @@ export default function Marketplace() {
   const [refreshing, setRefreshing]           = useState(false);
   const [error, setError]                     = useState<string | null>(null);
   const [cityNotLaunched, setCityNotLaunched] = useState(false);
+  const resultCount                           = useRef<Text>(null);
+  const [stale, setStale]                     = useState(false);
 
   const budget = BUDGET_OPTS[budgetIdx];
   const rating = RATING_OPTS[ratingIdx];
@@ -106,10 +120,9 @@ export default function Marketplace() {
       ...(category !== 'all' ? { category: category as BuddyCategory } : {}),
       sortBy,
       verifiedOnly: verifiedOnly || undefined,
-      ...(language.trim() ? { language: language.trim() } : {}),
+      ...(language.trim() ? { language: languageName(language) } : {}),
       ...(budget.max != null ? { maxBudgetUsd: budget.max } : {}),
       ...(rating.min != null ? { minRating: rating.min } : {}),
-      ...(sessionMode !== 'any' ? { sessionMode } : {}),
       page: pg,
       perPage: PER_PAGE,
     });
@@ -119,11 +132,14 @@ export default function Marketplace() {
     } else {
       setLoadingMore(false);
     }
+    const kept = (pg > 1 || silent) && isTemporaryFailure(res); // the Buddies on screen stay
+    setStale(kept);
+    if (kept) return;
     if (!res.ok) {
       if (res.error === 'city_not_available' || res.error === 'city_not_launched') {
         setCityNotLaunched(true);
       } else {
-        setError(res.error);
+        setError(bookingErrorCopy(res.error, 'Please try again.'));
       }
       if (pg === 1) setBuddies([]);
       return;
@@ -135,337 +151,226 @@ export default function Marketplace() {
     }
     setTotal(res.data.total);
     setPage(pg);
-  }, [city, cityLat, cityLng, category, sortBy, verifiedOnly, language, budget, rating, sessionMode]);
+  }, [city, cityLat, cityLng, category, sortBy, verifiedOnly, language, budget, rating]);
 
   useEffect(() => {
     if (city.trim().length > 1) load(1);
-  }, [category, sortBy, verifiedOnly, budget, rating, sessionMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [category, sortBy, verifiedOnly, budget, rating]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSearch   = () => load(1);
   const onLoadMore = () => load(page + 1);
   const onRefresh  = () => { setRefreshing(true); load(1, true); };
 
+  const found = city.trim() && !loading && !error && !cityNotLaunched && buddies.length > 0;
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <View style={s.titleRow}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
-            <ArrowLeft size={22} color={color.ink} />
-          </Pressable>
-          <Text style={s.title}>Find a Buddy</Text>
-          {fromQuiz === '1' && (
-            <View style={s.quizBadge}><Text style={s.quizBadgeText}>Quiz matched</Text></View>
-          )}
-        </View>
-
-        {/* City search */}
-        <View style={s.cityRow}>
-          <MapPin size={15} color={color.signal} />
-          <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
-            <Text style={[s.cityInput, !city && { color: color.mute }]} numberOfLines={1}>
-              {city || 'City (e.g. Cebu)'}
-            </Text>
-          </Pressable>
-          <Pressable style={s.searchBtn} onPress={onSearch}>
-            <Search size={15} color={color.onInk} />
-          </Pressable>
-        </View>
-
-        {/* Universal city picker — canonical Places with coords for proximity ranking */}
-        <GlobalPlacePicker
-          visible={cityPickerOpen}
-          onClose={() => setCityPickerOpen(false)}
-          onSelect={(place: Place) => {
-            setCityLat(place.lat ?? undefined);
-            setCityLng(place.lng ?? undefined);
-            setCity(place.city ?? place.name);
-          }}
-          mode="city"
-          title="Find Buddies in…"
-          usedFor="buddy_search"
-        />
-
-        {/* Category filter chips */}
-        <ScrollView
-          horizontal showsHorizontalScrollIndicator={false}
-          style={s.chipsScroll} contentContainerStyle={s.chipsContent}
-        >
-          {CATEGORIES.map(c => (
-            <Pressable
-              key={c.key}
-              style={[s.chip, category === c.key && s.chipActive]}
-              onPress={() => setCategory(c.key)}
-            >
-              <Text style={[s.chipText, category === c.key && s.chipTextActive]}>{c.label}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-
-        {/* Sort + filter row */}
-        <ScrollView
-          horizontal showsHorizontalScrollIndicator={false}
-          style={s.sortScroll} contentContainerStyle={s.sortContent}
-        >
-          {SORT_OPTIONS.map(opt => (
-            <Pressable
-              key={opt.key}
-              style={[s.sortChip, sortBy === opt.key && s.sortChipActive]}
-              onPress={() => setSortBy(opt.key)}
-            >
-              <Text style={[s.sortText, sortBy === opt.key && s.sortTextActive]}>{opt.label}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-
-        {/* Advanced filter toggle */}
-        <Pressable
-          style={s.filterToggleBtn}
-          onPress={() => setFiltersOpen(o => !o)}
-        >
-          <SlidersHorizontal size={13} color={filtersOpen ? color.signal : color.mute} />
-          <Text style={[s.filterToggleText, filtersOpen && { color: color.signal }]}>
-            {filtersOpen ? 'Hide filters' : 'More filters'}
-          </Text>
-        </Pressable>
-
-        {filtersOpen && (
-          <View style={s.filterPanel}>
-            {/* Language */}
-            <Text style={s.filterLabel}>Language needed</Text>
-            <TextInput
-              style={s.filterInput}
-              placeholder="e.g. English, Spanish…"
-              placeholderTextColor={color.mute}
-              value={language}
-              onChangeText={setLanguage}
-              returnKeyType="search"
-              onSubmitEditing={onSearch}
-            />
-
-            {/* Rating */}
-            <Text style={s.filterLabel}>Minimum rating</Text>
-            <View style={s.budgetRow}>
-              {RATING_OPTS.map((r, i) => (
-                <Pressable
-                  key={i}
-                  style={[s.budgetChip, ratingIdx === i && s.budgetChipActive]}
-                  onPress={() => setRatingIdx(i)}
-                >
-                  <Text style={[s.budgetText, ratingIdx === i && s.budgetTextActive]}>{r.label}</Text>
-                </Pressable>
-              ))}
+    <View style={s.root}>
+      {/* The clock is light on the photograph and dark once that has scrolled away */}
+      <PageClock past={pastPhoto} />
+      {/* The filters hold a text field, so the page makes room for the keyboard */}
+      <FormScrollView
+        automaticallyAdjustKeyboardInsets
+        scrollEventThrottle={100}
+        onScroll={(e) => setPastPhoto(e.nativeEvent.contentOffset.y > photoHeight - insets.top)}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        refreshControl={found ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} /> : undefined}
+        contentContainerStyle={{ paddingBottom: plainInset + 24 }}
+      >
+        {/* The city that is searched, up to the clock */}
+        <View style={[s.hero, { paddingTop: insets.top + 8 }]} onLayout={(e) => setPhotoHeight(e.nativeEvent.layout.height)}>
+          {city.trim() ? <CityPhoto city={city} shade="hero" style={StyleSheet.absoluteFill} /> : <CityPhoto scene="crowd" shade="hero" style={StyleSheet.absoluteFill} />}
+          <View style={[column, s.heroIn]}>
+            <View style={s.top}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/')} hitSlop={8} style={({ pressed }) => [s.back, pressed && s.pressed]}>
+                <ArrowLeft size={22} strokeWidth={2.4} color={brand.ink} />
+              </Pressable>
+              {fromQuiz === '1' && (
+                <View style={s.quiz}><Text style={s.quizText}>Quiz matched</Text></View>
+              )}
             </View>
+            <TiltHeading lead="Find a" accent="Buddy" size={lineSize(['Find a'], Math.min(screen, 720) - 2 * PAD, fontScale, 66, 40)} color={brand.paper} accentColor={brand.accent} />
 
-            {/* Session mode */}
-            <Text style={s.filterLabel}>Session type</Text>
-            <View style={s.budgetRow}>
-              {SESSION_MODES.map((m) => (
-                <Pressable
-                  key={m.key}
-                  style={[s.budgetChip, sessionMode === m.key && s.budgetChipActive]}
-                  onPress={() => setSessionMode(m.key)}
-                >
-                  <Text style={[s.budgetText, sessionMode === m.key && s.budgetTextActive]}>{m.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {/* Budget */}
-            <Text style={s.filterLabel}>Max budget</Text>
-            <View style={s.budgetRow}>
-              {BUDGET_OPTS.map((b, i) => (
-                <Pressable
-                  key={i}
-                  style={[s.budgetChip, budgetIdx === i && s.budgetChipActive]}
-                  onPress={() => setBudgetIdx(i)}
-                >
-                  <Text style={[s.budgetText, budgetIdx === i && s.budgetTextActive]}>{b.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {/* Verified only */}
-            <View style={s.verifiedRow}>
-              <Text style={s.filterLabel}>Verified buddies only</Text>
-              <Switch
-                value={verifiedOnly}
-                onValueChange={setVerifiedOnly}
-                trackColor={{ true: color.success, false: color.haze }}
-                thumbColor={color.paperRaised}
-              />
+            {/* City search */}
+            <View style={s.cityRow}>
+              <Pressable accessibilityRole="button" accessibilityLabel={city ? `${city}, change city` : undefined} style={({ pressed }) => [s.cityButton, pressed && s.pressed]} onPress={() => setCityPickerOpen(true)}>
+                <MapPin size={21} strokeWidth={2.4} color={brand.ink} />
+                <Text style={[s.city, !city && s.cityEmpty]}>{city || 'City (e.g. Cebu)'}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Search" style={({ pressed }) => [s.searchBtn, pressed && s.pressed]} hitSlop={6} onPress={onSearch}>
+                <Search size={21} strokeWidth={2.5} color={brand.ink} />
+              </Pressable>
             </View>
           </View>
-        )}
+        </View>
 
-        {/* Quick actions */}
-        <View style={s.quickActions}>
-          <Pressable style={s.qaBtn} onPress={() => router.push('/(rent-a-buddy)/match-quiz' as any)}>
-            <Sparkles size={14} color={color.deep} />
-            <Text style={s.qaLabel}>Match Quiz</Text>
-          </Pressable>
-          <Pressable style={s.qaBtn} onPress={() => router.push('/(rent-a-buddy)/request-buddy' as any)}>
-            <MapPin size={14} color={color.deep} />
-            <Text style={s.qaLabel}>Open Request</Text>
-          </Pressable>
-        </View>
-      </View>
+        <View style={column}>
+          {/* Category filter chips */}
+          <Chips options={CATEGORIES} chosen={category} onPick={setCategory} />
 
-      {/* Body */}
-      {!city.trim() ? (
-        <View style={s.empty}>
-          <Text style={s.emptyIcon}>🌍</Text>
-          <Text style={s.emptyText}>Enter a city to find available Buddies nearby.</Text>
-        </View>
-      ) : loading ? (
-        <TravelLoadingState label="Searching buddies…" />
-      ) : error ? (
-        <TravelErrorState title="Search failed" sub={error} onRetry={() => load(1)} />
-      ) : cityNotLaunched ? (
-        <View style={s.notLaunched}>
-          <Text style={s.notLaunchedIcon}>🛫</Text>
-          <Text style={s.notLaunchedTitle}>Not available in {city}</Text>
-          <Text style={s.notLaunchedSub}>
-            Rent a Buddy hasn't launched in this city yet. Post an open request and we'll notify you when Buddies become available.
-          </Text>
-          <Pressable style={s.waitlistBtn} onPress={() => router.push('/(rent-a-buddy)/request-buddy' as any)}>
-            <Text style={s.waitlistBtnText}>Post an Open Request</Text>
-          </Pressable>
-        </View>
-      ) : buddies.length === 0 ? (
-        <View style={s.empty}>
-          <Text style={s.emptyIcon}>😔</Text>
-          <Text style={s.emptyText}>No Buddies found. Try a different category or city.</Text>
-        </View>
-      ) : (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          contentContainerStyle={[s.list, { paddingBottom: plainInset }]}
-        >
-          <Text style={s.resultCount}>{total} Buddies in {city}</Text>
-          {buddies.map(buddy => (
-            <BuddyCard
-              key={buddy.id}
-              buddy={buddy}
-              availableNow={buddy.availableNow}
-              onPress={() => router.push({ pathname: '/(rent-a-buddy)/buddy/[id]', params: { id: buddy.id } } as any)}
-            />
-          ))}
-          {buddies.length < total && (
-            <Pressable style={s.loadMoreBtn} onPress={onLoadMore} disabled={loadingMore}>
-              {loadingMore
-                ? <ActivityIndicator size="small" color={color.signal} />
-                : <Text style={s.loadMoreText}>Load more</Text>}
+          {/* Sort */}
+          <Text style={s.sortBy}>Sort by</Text>
+          <Chips options={SORT_OPTIONS} chosen={sortBy} onPick={setSortBy} />
+
+          <View style={s.tools}>
+            {/* Advanced filter toggle */}
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: filtersOpen }} {...webState({ expanded: filtersOpen })} style={({ pressed }) => [s.tool, filtersOpen && s.toolOn, pressed && s.pressed]} onPress={() => setFiltersOpen(o => !o)}>
+              <SlidersHorizontal size={19} strokeWidth={2.3} color={filtersOpen ? brand.paper : brand.ink} />
+              <Text style={[s.toolText, filtersOpen && s.toolTextOn]}>{filtersOpen ? 'Hide filters' : 'More filters'}</Text>
             </Pressable>
+            {/* Quick actions */}
+            <Pressable accessibilityRole="button" style={({ pressed }) => [s.tool, pressed && s.pressed]} onPress={() => router.push('/(rent-a-buddy)/match-quiz' as any)}>
+              <Sparkles size={19} strokeWidth={2.3} color={brand.ink} />
+              <Text style={s.toolText}>Match Quiz</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [s.tool, pressed && s.pressed]} onPress={() => router.push('/(rent-a-buddy)/request-buddy' as any)}>
+              <Ticket size={19} strokeWidth={2.3} color={brand.ink} />
+              <Text style={s.toolText}>Open Request</Text>
+            </Pressable>
+          </View>
+
+          {filtersOpen && (
+            <View style={s.panel}>
+              {/* Language */}
+              <Question title="Language needed">
+                <TextField
+                  style={s.panelInput}
+                  placeholder="e.g. English, Spanish…" accessibilityLabel="Language needed"
+                  value={language}
+                  onChangeText={setLanguage}
+                  returnKeyType="search"
+                  onSubmitEditing={onSearch}
+                />
+              </Question>
+
+              {/* Rating */}
+              <Question title="Minimum rating">
+                <Choices paper options={RATING_OPTS.map((r, i) => ({ key: i, label: r.label }))} chosen={ratingIdx} onPick={setRatingIdx} />
+              </Question>
+
+              {/* Budget */}
+              <Question title="Max budget">
+                <Choices paper options={BUDGET_OPTS.map((b, i) => ({ key: i, label: b.label }))} chosen={budgetIdx} onPick={setBudgetIdx} />
+              </Question>
+
+              {/* Verified only */}
+              <View style={s.verified}>
+                <Text style={s.verifiedText}>Verified buddies only</Text>
+                <SettingsSwitch accessibilityLabel="Verified buddies only" value={verifiedOnly} onValueChange={setVerifiedOnly} />
+              </View>
+            </View>
           )}
-        </ScrollView>
-      )}
+
+          {/* Body */}
+          {!city.trim() ? (
+            <EmptyState icon={MapPin} title="Where to?" description="Enter a city to find available Buddies nearby." />
+          ) : loading ? (
+            <View accessible accessibilityLabel="Searching buddies…" accessibilityState={{ busy: true }} style={s.list}>
+              <Text style={s.count}>Searching buddies…</Text>
+              <BuddyCardSkeleton />
+              <BuddyCardSkeleton />
+            </View>
+          ) : error ? (
+            <ErrorState message={`Search failed. ${error}`} onRetry={() => load(1)} />
+          ) : cityNotLaunched ? (
+            <EmptyState
+              icon={PlaneTakeoff}
+              title={`Not available in ${city}`}
+              description="Rent a Buddy hasn't launched in this city yet. Post an open request and we'll notify you when Buddies become available."
+              primaryAction={{ label: 'Post an Open Request', onPress: () => router.push('/(rent-a-buddy)/request-buddy' as any) }}
+            />
+          ) : buddies.length === 0 ? (
+            <EmptyState icon={CalendarX2} title="No Buddies found" description="Try a different category or city." />
+          ) : (
+            <View style={s.list}>
+              <StaleNote show={stale} onRetry={onRefresh} />
+              <Text ref={resultCount} style={s.count}>{total} Buddies in {city}</Text>
+              <MenuFocusScope order={buddies.map(buddy => buddy.id)} fallback={resultCount}>
+              {buddies.map(buddy => (
+                <BuddyCard
+                  key={buddy.id}
+                  buddy={buddy}
+                  availableNow={buddy.availableNow}
+                  onPress={() => router.push({ pathname: '/(rent-a-buddy)/buddy/[id]', params: { id: buddy.id } } as any)}
+                />
+              ))}
+              </MenuFocusScope>
+              {buddies.length < total && (
+                <Pressable accessibilityRole="button" accessibilityLabel="Load more" accessibilityState={{ busy: loadingMore }} {...webState({ busy: loadingMore })} style={({ pressed }) => [s.more, pressed && s.pressed]} onPress={onLoadMore} disabled={loadingMore}>
+                  {loadingMore
+                    ? <ActivityIndicator size="small" color={brand.paper} />
+                    : <Text style={s.moreText}>Load more</Text>}
+                </Pressable>
+              )}
+            </View>
+          )}
+        </View>
+      </FormScrollView>
+
+      {/* Universal city picker — canonical Places with coords for proximity ranking */}
+      <GlobalPlacePicker
+        visible={cityPickerOpen}
+        onClose={() => setCityPickerOpen(false)}
+        onSelect={(place: Place) => {
+          setCityLat(place.lat ?? undefined);
+          setCityLng(place.lng ?? undefined);
+          setCity(place.city ?? place.name);
+        }}
+        mode="city"
+        title="Find Buddies in…"
+        usedFor="buddy_search"
+      />
     </View>
   );
 }
 
+/** Choices on one line that runs off the edge of the page. */
+function Chips<T extends string>({ options, chosen, onPick }: { options: readonly { key: T; label: string }[]; chosen: T; onPick: (key: T) => void }) {
+  return (
+    <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
+      {options.map(({ key, label }) => (
+        <Pressable accessibilityRole="button" accessibilityState={{ selected: chosen === key }} {...webState({ selected: chosen === key })} key={key} style={({ pressed }) => [s.chip, chosen === key && s.chipOn, pressed && s.pressed]} onPress={() => onPick(key)}>
+          <Text style={[s.chipText, chosen === key && s.chipTextOn]}>{label}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md },
-  title: { ...t.title, color: color.ink },
-  quizBadge: { backgroundColor: `${color.deep}20`, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 3 },
-  quizBadgeText: { ...t.small, color: color.deep, fontWeight: '600' },
+  root: { flex: 1, backgroundColor: brand.paper },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  hero: { minHeight: 380, overflow: 'hidden', backgroundColor: brand.ink },
+  heroIn: { flex: 1, paddingHorizontal: PAD, paddingBottom: 24, justifyContent: 'flex-end', gap: 18 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 'auto' },
+  back: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  quiz: { borderRadius: 18, paddingHorizontal: 15, paddingVertical: 9, backgroundColor: brand.orange },
+  quizText: { fontSize: 14, lineHeight: 18, fontWeight: '800', letterSpacing: -0.25, color: brand.ink },
+  cityRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 32, padding: 6, backgroundColor: brand.paper },
+  cityButton: { flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14 },
+  city: { fontSize: 18, lineHeight: 24, fontWeight: '800', letterSpacing: -0.4, color: brand.ink, flex: 1 },
+  cityEmpty: { fontWeight: '500', color: brand.secondary },
+  searchBtn: { width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
 
-  cityRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, marginBottom: space.sm,
-  },
-  cityInput: { ...t.body, color: color.ink, flex: 1, paddingVertical: 10 },
-  searchBtn: {
-    backgroundColor: color.ink, borderRadius: radius.sm,
-    padding: space.sm, alignItems: 'center', justifyContent: 'center',
-  },
+  chips: { paddingHorizontal: PAD, paddingTop: 18, gap: 8 },
+  chip: { minHeight: 46, justifyContent: 'center', borderRadius: 23, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: brand.soft },
+  chipOn: { backgroundColor: brand.ink },
+  chipText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  chipTextOn: { color: brand.paper },
+  sortBy: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3, color: brand.ink, paddingHorizontal: PAD, marginTop: 22, marginBottom: -8 },
 
-  chipsScroll: { marginBottom: space.sm },
-  chipsContent: { gap: space.sm, paddingRight: space.md },
-  chip: {
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
-    paddingHorizontal: space.md, paddingVertical: 6, backgroundColor: color.paperRaised,
-  },
-  chipActive: { backgroundColor: color.ink, borderColor: color.ink },
-  chipText: { ...t.small, color: color.mute, fontWeight: '600' },
-  chipTextActive: { color: color.onInk },
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: PAD, marginTop: 22 },
+  tool: { flexGrow: 1, minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 25, paddingHorizontal: 15, paddingVertical: 11, backgroundColor: brand.tint },
+  toolOn: { backgroundColor: brand.ink },
+  toolText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  toolTextOn: { color: brand.paper },
 
-  sortScroll: { marginBottom: space.xs },
-  sortContent: { gap: space.xs, paddingRight: space.md },
-  sortChip: {
-    borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze,
-    paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: color.paperRaised,
-  },
-  sortChipActive: { backgroundColor: color.signal, borderColor: color.signal },
-  sortText: { fontSize: 10, color: color.mute, fontWeight: '600', fontFamily: 'Courier' },
-  sortTextActive: { color: '#fff' },
+  panel: { marginHorizontal: PAD, marginTop: 14, borderRadius: corner.card, padding: PAD, gap: 24, backgroundColor: brand.soft },
+  panelInput: { backgroundColor: brand.paper },
+  verified: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 },
+  verifiedText: { ...voice.card, color: brand.ink, flex: 1 },
 
-  filterToggleBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs,
-    paddingVertical: space.xs, marginBottom: space.xs,
-  },
-  filterToggleText: { ...t.small, color: color.mute, fontWeight: '600' },
-
-  filterPanel: {
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    padding: space.md, marginBottom: space.sm,
-    borderWidth: 1, borderColor: color.haze,
-  },
-  filterLabel: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.xs, marginTop: space.sm },
-  filterInput: {
-    ...t.body, color: color.ink, backgroundColor: color.haze,
-    borderRadius: radius.sm, padding: space.sm,
-  },
-  budgetRow: { flexDirection: 'row', gap: space.xs },
-  budgetChip: {
-    borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze,
-    paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: color.paperRaised,
-  },
-  budgetChipActive: { backgroundColor: color.deep, borderColor: color.deep },
-  budgetText: { fontSize: 10, color: color.mute, fontWeight: '600' },
-  budgetTextActive: { color: '#fff' },
-  verifiedRow: {
-    flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'space-between', marginTop: space.sm,
-  },
-
-  quickActions: { flexDirection: 'row', gap: space.sm, marginTop: space.xs, marginBottom: space.xs },
-  qaBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: space.sm, padding: space.sm, backgroundColor: `${color.deep}12`,
-    borderRadius: radius.md, borderWidth: 1, borderColor: `${color.deep}30`,
-  },
-  qaLabel: { ...t.small, color: color.deep, fontWeight: '600' },
-
-  list: { padding: space.lg },
-  resultCount: { ...t.small, color: color.mute, marginBottom: space.md },
-  loadMoreBtn: {
-    alignItems: 'center', padding: space.lg,
-    borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
-    marginTop: space.md,
-  },
-  loadMoreText: { ...t.body, color: color.signal, fontWeight: '600' },
-
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxxl },
-  emptyIcon: { fontSize: 40, marginBottom: space.md },
-  emptyText: { ...t.body, color: color.mute, textAlign: 'center' },
-
-  notLaunched: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxxl },
-  notLaunchedIcon: { fontSize: 40, marginBottom: space.md },
-  notLaunchedTitle: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm, textAlign: 'center' },
-  notLaunchedSub: { ...t.body, color: color.mute, textAlign: 'center', marginBottom: space.xl },
-  waitlistBtn: {
-    backgroundColor: color.signal, borderRadius: radius.md,
-    paddingHorizontal: space.xl, paddingVertical: space.md,
-  },
-  waitlistBtnText: { ...t.bodyStrong, color: color.onInk },
+  list: { paddingHorizontal: PAD, paddingTop: 32 },
+  count: { ...voice.section, color: brand.ink, marginBottom: 18 },
+  more: { minHeight: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 28, paddingHorizontal: 22, paddingVertical: 14, backgroundColor: brand.ink },
+  moreText: { ...voice.button, color: brand.paper },
 });

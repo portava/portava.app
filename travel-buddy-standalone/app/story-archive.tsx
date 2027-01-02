@@ -29,22 +29,29 @@
  * rather than an empty list for exactly that reason, and both tabs render an
  * explicit unavailable state with a retry.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View,
+  useWindowDimensions,
 } from 'react-native';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Archive as ArchiveIcon, RotateCcw, Trash2, Undo2 } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../src/theme/tokens.ts';
-import { DisplayMediaImage } from '../src/components/ui/DisplayMediaImage.tsx';
+import { Archive as ArchiveIcon, Clock, RotateCcw, Trash2, Undo2 } from 'lucide-react-native';
+import { avatar, layout } from '../src/theme/tokens.ts';
+import { brand, corner, voice } from '../src/theme/brand.ts';
+import { ArchiveButton, ArchiveEmpty, ArchiveHead, ArchiveTile, archiveWords } from '../src/components/ArchiveWall.tsx';
+import { GLASS } from '../src/components/photoPage.tsx';
+import { choice, DANGER, DANGER_GROUND, sheet } from '../src/components/ui/formKit.tsx';
+import { EmptyState } from '../src/components/ui/EmptyState.tsx';
+import { ShimmerBox } from '../src/components/ui/ShimmerBox.tsx';
+import { DisplayMediaImage } from '../src/components/ui/DisplayMediaImage.tsx'; import { MemoryCover } from '../src/components/ui/MemoryCover.tsx';
 import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse.ts';
-import { deleteStory } from '../src/services/stories.ts';
+import { deleteStory } from '../src/services/stories.ts'; import { forThisAccount } from '../src/services/forThisAccount.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../src/lib/errorCopy.ts';
 import {
   getStoryArchive,
   getRecoverableStories,
   recoverStory,
-  repostStory,
+  repostStory, deleteStoryLine,
   archiveRowRetentionLabel,
   recoveryRowLabel,
   type ArchivedStory,
@@ -56,9 +63,9 @@ import {
   recoveryImminentPurgeLine,
   type StoryRetentionResult,
 } from '../src/services/storyRetentionPolicy.ts';
+import { webState } from '../src/lib/spokenOnWeb.ts';
 
 const PAGE_LIMIT = 50;
-const THUMB = 56;
 
 type Tab = 'archive' | 'deleted';
 
@@ -72,6 +79,26 @@ function expiredLabel(expiresAt: string | null): string {
   const hrs = Math.floor(ms / 3_600_000);
   if (hrs >= 1) return `Expired ${hrs}h ago`;
   return 'Expired just now';
+}
+
+/** The month a story was made in, which is the heading it stands under. */
+function monthOf(iso: string | null): string {
+  const made = iso ? new Date(iso) : null;
+  return made && Number.isFinite(made.getTime()) ? made.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'Earlier';
+}
+
+/** The wall, row by row: a month, then its stories two by two, in the order the server gave them. */
+type WallRow = { key: string; month: string } | { key: string; pair: ArchivedStory[] };
+function wallOf(stories: ArchivedStory[]): WallRow[] {
+  const wall: WallRow[] = [];
+  let month: string | null = null;
+  for (const story of stories) {
+    const of = monthOf(story.created_at), last = wall.at(-1);
+    if (of !== month) { month = of; wall.push({ key: `month-${of}-${story.id}`, month: of }, { key: story.id, pair: [story] }); }
+    else if (last && 'pair' in last && last.pair.length < 2) last.pair.push(story);
+    else wall.push({ key: story.id, pair: [story] });
+  }
+  return wall;
 }
 
 export default function StoryArchiveScreen() {
@@ -107,7 +134,7 @@ export default function StoryArchiveScreen() {
     // rows on screen under an error banner shows content that may no longer be
     // there and invites acting on it.
     setRows([]);
-    setError(res.message);
+    setError(errorCopy(res.message, 'Your stories could not be loaded. Please try again.'));
   }, []);
 
   useEffect(() => { load(tab); }, [load, tab]);
@@ -121,14 +148,14 @@ export default function StoryArchiveScreen() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Post again',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             setBusy(story.id);
             const res = await repostStory(story.id);
             setBusy(null);
-            if (!res.ok) { Alert.alert('Could not post it again', res.message); return; }
+            if (!res.ok) { Alert.alert('Could not post it again', errorCopy(res.message, 'Please try again.', UNCONFIRMED_CHANGE)); return; }
             // It is live again, so it is no longer archive content.
             setRows((list) => list.filter((r) => r.id !== story.id));
-          },
+          }),
         },
       ],
     );
@@ -137,7 +164,7 @@ export default function StoryArchiveScreen() {
   function handleDelete(story: ArchivedStory) {
     Alert.alert(
       'Delete this story?',
-      'It leaves your archive now. You can restore it from Recently deleted for a limited time, after which it is permanently deleted.',
+      deleteStoryLine(story),
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -151,7 +178,7 @@ export default function StoryArchiveScreen() {
               // deleteStory reports the state it actually achieved. Removing the
               // row from the list on a failure would tell the owner a deletion
               // happened that did not.
-              Alert.alert('Could not delete it', res.message ?? 'Please try again.');
+              Alert.alert('Could not delete it', errorCopy(res.message, 'Please try again.'));
               return;
             }
             setRows((list) => list.filter((r) => r.id !== story.id));
@@ -170,10 +197,10 @@ export default function StoryArchiveScreen() {
         // Nothing to retry. The row goes, because it is no longer recoverable
         // and leaving the button there would offer the same refusal again.
         setRows((list) => list.filter((r) => r.id !== story.id));
-        Alert.alert('Too late to restore', res.message);
+        Alert.alert('Too late to restore', errorCopy(res.message, 'The time to restore this story is over.'));
         return;
       }
-      Alert.alert('Could not restore it', res.message);
+      Alert.alert('Could not restore it', errorCopy(res.message, 'Please try again.', UNCONFIRMED_CHANGE));
       return;
     }
     setRows((list) => list.filter((r) => r.id !== story.id));
@@ -181,190 +208,172 @@ export default function StoryArchiveScreen() {
       'Restored',
       res.purgeImminent
         ? recoveryImminentPurgeLine()
-        : 'It is back in your archive. Only you can see it — restoring a story does not post it again.',
+        : 'It is back in your archive. Only you can see it. Restoring a story does not post it again.',
     );
   }
 
   const policyLine =
     policy?.status === 'ok' ? archiveRetentionLine(policy.policy) : null;
 
+  const wall = useMemo(() => wallOf(rows), [rows]);
+  // With large text the words of a story need the whole width, so the tiles stand under one another.
+  const oneByOne = useWindowDimensions().fontScale > 1.3;
+
+  function tile(item: ArchivedStory) {
+    const working = busy === item.id;
+    const retentionLabel = tab === 'archive'
+      ? archiveRowRetentionLabel(item.retention)
+      : recoveryRowLabel(item.retention);
+    return (
+      <View key={item.id} style={oneByOne ? s.storyWide : s.story}>
+        <ArchiveTile
+          style={oneByOne ? s.tileWide : s.tile}
+          cover={<MemoryCover uri={item.media_url} mediaType={item.media_type} style={s.cover}><DisplayMediaImage
+            uri={item.media_url}
+            width="100%"
+            height="100%"
+            thumbnailWidth={600}
+            resizeMode="cover"
+            style={s.cover}
+            fallbackLabel=""
+            alt={item.caption ?? 'Archived story'}
+          /></MemoryCover>}
+          words={<>
+            <Text style={archiveWords.title} numberOfLines={2}>{item.caption?.trim() || 'Story'}</Text>
+            <Text style={archiveWords.note}>{expiredLabel(item.expires_at)}</Text>
+            {/* Null means the server promised no purge date — a story whose
+                media belongs to a Highlight. The row stays silent rather
+                than inventing one. */}
+            {retentionLabel ? <Text style={archiveWords.note}>{retentionLabel}</Text> : null}
+          </>}
+        >
+          {tab === 'archive' ? (
+            <Pressable
+              style={({ pressed }) => [s.delete, working && s.dim, pressed && choice.pressed]}
+              onPress={() => handleDelete(item)}
+              disabled={working}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Delete this story"
+            >
+              <Trash2 size={20} strokeWidth={2.2} color={brand.paper} />
+            </Pressable>
+          ) : null}
+        </ArchiveTile>
+        {tab === 'archive' ? (
+          <ArchiveButton name="Post this story again for 24 hours" icon={RotateCcw} busy={working} disabled={working} onPress={() => handleRepost(item)}><Text style={archiveWords.button}>Post again</Text></ArchiveButton>
+        ) : (
+          <ArchiveButton name="Restore this story to your archive" icon={Undo2} busy={working} disabled={working} onPress={() => handleRecover(item)}><Text style={archiveWords.button}>Restore</Text></ArchiveButton>
+        )}
+      </View>
+    );
+  }
+
   return (
     <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-      <View style={s.headerRow}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Go back">
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.headerTitle}>Story Archive</Text>
-      </View>
-
-      <View style={s.hero}>
-        <ArchiveIcon size={28} color={color.mute} />
-        {policyLine ? (
-          <Text style={s.heroSub}>{policyLine}</Text>
-        ) : policy?.status === 'unavailable' ? (
-          <View style={s.policyUnavailable}>
-            <Text style={s.policyUnavailableText}>{retentionUnavailableLine(policy.reason)}</Text>
-            <Pressable
-              onPress={loadPolicy}
-              disabled={policyLoading}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Retry loading retention policy"
-            >
-              {policyLoading
-                ? <ActivityIndicator size="small" color={color.signal} />
-                : <Text style={s.policyRetryText}>Retry</Text>}
+      <FlatList
+        data={loading || error ? [] : wall}
+        keyExtractor={(item) => item.key}
+        renderItem={({ item }) => 'month' in item
+          ? <Text accessibilityRole="header" style={s.month}>{item.month}</Text>
+          : <View style={[s.pair, oneByOne && s.stack]}>{item.pair.map(tile)}{item.pair.length === 1 && !oneByOne ? <View style={s.story} /> : null}</View>}
+        contentContainerStyle={s.page}
+        onScroll={navBarScrollHandler}
+        scrollEventThrottle={16}
+        ListHeaderComponent={
+          <View style={s.top}>
+            <ArchiveHead lead="Story" accent="Archive" onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
+            {policy?.status === 'unavailable' && !policyLine ? (
+              <View style={s.policyUnavailable}>
+                <Text style={s.policyUnavailableText}>{retentionUnavailableLine(policy.reason)}</Text>
+                <Pressable
+                  style={({ pressed }) => [s.policyRetry, pressed && choice.pressed]}
+                  onPress={loadPolicy}
+                  disabled={policyLoading}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading retention policy" accessibilityState={{ busy: policyLoading }}
+                >
+                  {policyLoading
+                    ? <ActivityIndicator size="small" color={brand.ink} />
+                    : <Text style={s.policyRetryText}>Retry</Text>}
+                </Pressable>
+              </View>
+            ) : (
+              <View style={s.policy}>
+                <Clock size={20} strokeWidth={2.2} color={brand.ink} />
+                <Text style={s.policyText}>{policyLine ?? 'Checking how long your stories are kept…'}</Text>
+              </View>
+            )}
+            <View style={choice.row}>
+              {(['archive', 'deleted'] as Tab[]).map((value) => (
+                <Pressable
+                  key={value}
+                  style={({ pressed }) => [choice.chip, tab === value && choice.on, pressed && choice.pressed]}
+                  onPress={() => setTab(value)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: tab === value }} {...webState({ selected: tab === value })}
+                >
+                  <Text style={[choice.text, tab === value && choice.textOn]}>
+                    {value === 'archive' ? 'Archive' : 'Recently deleted'}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        }
+        ListEmptyComponent={loading ? (
+          <View style={s.waiting} accessible accessibilityLabel="Loading your stories" accessibilityState={{ busy: true }}>
+            <ShimmerBox height={30} width="48%" borderRadius={10} />
+            <View style={s.pair}><View style={s.story}><ShimmerBox height={250} borderRadius={corner.tile} /></View><View style={s.story}><ShimmerBox height={250} borderRadius={corner.tile} /></View></View>
+          </View>
+        ) : error ? (
+          <View style={s.problem}>
+            <Text style={s.problemTitle}>Archive unavailable</Text>
+            <Text style={s.problemText}>{error}</Text>
+            <Pressable style={({ pressed }) => [sheet.main, s.retryBtn, pressed && choice.pressed]} onPress={() => load(tab)} accessibilityRole="button">
+              <Text style={sheet.mainText}>Try again</Text>
             </Pressable>
           </View>
         ) : (
-          <Text style={s.heroSub}>Checking how long your stories are kept…</Text>
-        )}
-      </View>
-
-      <View style={s.tabRow}>
-        {(['archive', 'deleted'] as Tab[]).map((value) => (
-          <Pressable
-            key={value}
-            style={[s.tab, tab === value && s.tabOn]}
-            onPress={() => setTab(value)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: tab === value }}
-          >
-            <Text style={[s.tabText, tab === value && s.tabTextOn]}>
-              {value === 'archive' ? 'Archive' : 'Recently deleted'}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {loading ? (
-        <ActivityIndicator color={color.deep} style={{ flex: 1 }} />
-      ) : error ? (
-        <View style={s.empty}>
-          <Text style={s.emptyText}>Archive unavailable</Text>
-          <Text style={s.emptySub}>{error}</Text>
-          <Pressable style={s.retryBtn} onPress={() => load(tab)} accessibilityRole="button">
-            <Text style={s.retryText}>Try again</Text>
-          </Pressable>
-        </View>
-      ) : rows.length === 0 ? (
-        <View style={s.empty}>
-          <Text style={s.emptyText}>
-            {tab === 'archive' ? 'Nothing archived yet' : 'Nothing to restore'}
-          </Text>
-          <Text style={s.emptySub}>
-            {tab === 'archive'
+          <ArchiveEmpty><EmptyState
+            icon={tab === 'archive' ? ArchiveIcon : Undo2}
+            title={tab === 'archive' ? 'Nothing archived yet' : 'Nothing to restore'}
+            description={tab === 'archive'
               ? 'Stories move here 24 hours after you post them. Only you can see them.'
               : 'Stories you delete appear here while you can still get them back.'}
-          </Text>
-        </View>
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => {
-            const working = busy === item.id;
-            const retentionLabel = tab === 'archive'
-              ? archiveRowRetentionLabel(item.retention)
-              : recoveryRowLabel(item.retention);
-            return (
-              <View style={s.row}>
-                <DisplayMediaImage
-                  uri={item.media_url}
-                  width={THUMB}
-                  height={THUMB}
-                  style={s.thumb}
-                  fallbackLabel=""
-                  alt={item.caption ?? 'Archived story'}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.rowTitle} numberOfLines={1}>{item.caption?.trim() || 'Story'}</Text>
-                  <Text style={s.rowMeta}>{expiredLabel(item.expires_at)}</Text>
-                  {/* Null means the server promised no purge date — a story whose
-                      media belongs to a Highlight. The row stays silent rather
-                      than inventing one. */}
-                  {retentionLabel ? <Text style={s.rowRetention}>{retentionLabel}</Text> : null}
-                </View>
-                {tab === 'archive' ? (
-                  <View style={s.actions}>
-                    <Pressable
-                      style={[s.iconBtn, working && s.dim]}
-                      onPress={() => handleDelete(item)}
-                      disabled={working}
-                      hitSlop={6}
-                      accessibilityRole="button"
-                      accessibilityLabel="Delete this story"
-                    >
-                      <Trash2 size={16} color={color.signal} />
-                    </Pressable>
-                    <Pressable
-                      style={[s.primaryBtn, working && s.dim]}
-                      onPress={() => handleRepost(item)}
-                      disabled={working}
-                      accessibilityRole="button"
-                      accessibilityLabel="Post this story again for 24 hours"
-                    >
-                      {working
-                        ? <ActivityIndicator size="small" color={color.onInk} />
-                        : <><RotateCcw size={13} color={color.onInk} /><Text style={s.primaryText}>Post again</Text></>}
-                    </Pressable>
-                  </View>
-                ) : (
-                  <Pressable
-                    style={[s.primaryBtn, working && s.dim]}
-                    onPress={() => handleRecover(item)}
-                    disabled={working}
-                    accessibilityRole="button"
-                    accessibilityLabel="Restore this story to your archive"
-                  >
-                    {working
-                      ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <><Undo2 size={13} color={color.onInk} /><Text style={s.primaryText}>Restore</Text></>}
-                  </Pressable>
-                )}
-              </View>
-            );
-          }}
-          ItemSeparatorComponent={() => <View style={s.sep} />}
-          contentContainerStyle={{ paddingHorizontal: space.md }}
-          onScroll={navBarScrollHandler}
-          scrollEventThrottle={16}
-          ListFooterComponent={<NavBarFiller />}
-        />
-      )}
+          /></ArchiveEmpty>
+        )}
+        ListFooterComponent={<NavBarFiller />}
+      />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn: { padding: 4 },
-  headerTitle: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
-  hero: { alignItems: 'center', gap: space.sm, paddingVertical: space.lg, paddingHorizontal: space.lg },
-  heroSub: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 18, maxWidth: 320 },
-  policyUnavailable: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: '#FFF0EE', borderRadius: radius.md, padding: space.md, maxWidth: 340 },
-  policyUnavailableText: { flex: 1, ...t.small, color: color.signal, fontSize: 12 },
-  policyRetryText: { ...t.small, color: color.signal, fontWeight: '700' },
-  tabRow: { flexDirection: 'row', gap: 6, paddingHorizontal: space.md, paddingBottom: space.md },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  tabOn: { backgroundColor: color.signal, borderColor: color.signal },
-  tabText: { ...t.small, fontWeight: '700', color: color.ink, fontSize: 12 },
-  tabTextOn: { color: color.onInk },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.xl },
-  emptyText: { ...t.bodyStrong, color: color.ink },
-  emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
-  retryBtn: { marginTop: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.ink },
-  retryText: { ...t.small, fontWeight: '700', color: color.onInk },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
-  thumb: { width: THUMB, height: THUMB, borderRadius: radius.sm, backgroundColor: color.haze },
-  rowTitle: { ...t.bodyStrong, color: color.ink },
-  rowMeta: { ...t.small, color: color.mute },
-  rowRetention: { ...t.small, color: color.faint, fontSize: 11, marginTop: 1 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  iconBtn: { padding: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  primaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.ink, paddingHorizontal: space.md, paddingVertical: 8, borderRadius: radius.pill, minWidth: 92, justifyContent: 'center' },
-  primaryText: { ...t.small, fontWeight: '700', color: color.onInk, fontSize: 12 },
+  root: { flex: 1, backgroundColor: brand.paper },
+  page: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 24 },
+  top: { gap: 18, paddingBottom: 4 },
+  policy: { flexDirection: 'row', gap: 11 },
+  policyText: { flex: 1, fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  policyUnavailable: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 20, padding: 16, backgroundColor: DANGER_GROUND },
+  policyUnavailableText: { flex: 1, fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: DANGER },
+  policyRetry: { minWidth: 72, minHeight: 44, borderRadius: 22, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8 },
+  policyRetryText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  month: { ...voice.section, color: brand.ink, paddingTop: 30, paddingBottom: 14 },
+  pair: { flexDirection: 'row', gap: 10, marginBottom: 18 },
+  stack: { flexDirection: 'column', gap: 18 },
+  story: { flexGrow: 1, flexShrink: 1, flexBasis: 0, gap: 8 },
+  // As tall as a story, up to the point where two of them would fill the page of a computer.
+  tile: { aspectRatio: 0.66, maxHeight: 440, minHeight: 230 },
+  storyWide: { gap: 8 },
+  tileWide: { minHeight: 340 },
+  cover: { width: '100%', height: '100%' },
+  delete: { position: 'absolute', top: 10, right: 10, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: GLASS },
   dim: { opacity: 0.4 },
-  sep: { height: 1, backgroundColor: color.haze },
+  waiting: { gap: 14, paddingTop: 26 },
+  problem: { alignItems: 'flex-start', gap: 10, paddingTop: 34 },
+  problemTitle: { ...voice.section, color: brand.ink },
+  problemText: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
+  retryBtn: { marginTop: 8 },
 });

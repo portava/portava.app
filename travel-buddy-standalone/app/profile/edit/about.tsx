@@ -15,6 +15,7 @@ import {
   SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack,
   ChipGrid, FieldLabel, FieldHint, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 
 const TRAVEL_STYLE_OPTIONS = [
   'Adventure', 'Culture', 'Luxury', 'Backpacking', 'Slow travel',
@@ -41,6 +42,7 @@ export default function AboutScreen() {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState<FormState>({ interests: [], travelStyles: [], legacyStyle: null });
   const [originalForm, setOriginalForm] = useState<FormState | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -56,6 +58,7 @@ export default function AboutScreen() {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     getMyProfile().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) {
@@ -73,7 +76,7 @@ export default function AboutScreen() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const handleSave = async () => {
     if (saveLockRef.current || !isDirty) return;
@@ -119,11 +122,13 @@ export default function AboutScreen() {
     return (
       <SettingsScreen title="About Me">
         <View style={st.loadingWrap}>
-          <ActivityIndicator color={PP.ink} size="large" />
+          <ActivityIndicator accessible color={PP.ink} size="large" accessibilityLabel="Loading" />
         </View>
       </SettingsScreen>
     );
   }
+
+  if (!originalForm) return <SettingsLoadFailed title="About Me" onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <SettingsScreen title="About Me">
@@ -178,5 +183,5 @@ export default function AboutScreen() {
 
 const st = StyleSheet.create({
   loadingWrap: { paddingVertical: space.xxxl, alignItems: 'center' },
-  field: { padding: space.md },
+  field: { padding: space.lg, gap: space.sm },
 });

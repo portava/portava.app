@@ -48,11 +48,12 @@ describe("B2-RECS-A canonical snapshot real-schema proof", { skip: PRESSED_SKIP_
     t.diagnostic(`overview ${firstMs.toFixed(1)}ms; subsequent safety ${ (performance.now() - startRead).toFixed(1)}ms; one stored computation`);
   });
 
-  it("L20 service-role UPDATE cannot rewrite the parent; owner-only RLS still holds", async () => {
+  it("L20 service-role UPDATE cannot rewrite the parent; no client reads it (4399), and RLS stays owner-only behind that", async () => {
     const a = await active();
     const write = await db.client.from("layover_certified_computations").update({ usable_minutes: 99999 }).eq("snapshot_id", a.snapshotId);
     assert.equal(write.error?.code, "55000");
     assert.match(write.error?.message ?? "", /IMMUTABLE/);
+    await assert.rejects(db.asUser(owner.id, "SELECT snapshot_id FROM public.layover_certified_computations"), { code: "42501" }); await db.exec("GRANT SELECT ON public.layover_certified_computations TO authenticated"); // only to see the policy
     assert.equal((await db.asUser(owner.id, `SELECT snapshot_id FROM public.layover_certified_computations WHERE session_id='${sid}'`)).length, 1);
     assert.equal((await db.asUser(stranger.id, `SELECT snapshot_id FROM public.layover_certified_computations WHERE session_id='${sid}'`)).length, 0);
   });

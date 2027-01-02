@@ -150,20 +150,20 @@ describe('P128 — the Passport has one light theme, and that is a decision', ()
   });
 });
 
-// ── P129 · seal red, closed C on the ruling and pinned by nothing until now ───
-
-describe('P129 — seal red is the Passport identity accent (census §15.5 request)', () => {
-  it('keeps seal red #D32F2F in the Passport palette', () => {
-    const tokens = read('src/theme/passportTokens.ts');
-    if (!/seal:\s*'#D32F2F'/.test(tokens)) {
-      throw new Error(
-        `Passport "seal" is no longer #D32F2F.\n` +
-        `census-passport.md P129 was moved W -> C on exactly this value, ratified in ${DECISION}.\n` +
-        `§15.5 records that this row was pinned by NO test; this is that pin. Changing the hex\n` +
-        `silently falsifies a closed census row.`,
-      );
-    }
-    expect(tokens).toMatch(/seal:\s*'#D32F2F'/);
+// ── P129 · vermilion, decided by the owner on 2026-12-31 (§7 of the decision) ─
+// Seal red was the accent in this pin before. It stays in the palette, for danger and errors.
+describe('P129 — vermilion is the Passport identity accent (owner, 2026-12-31)', () => {
+  it('keeps vermilion #FF4D2E as the brand orange and on the identity card, and seal red in the palette', () => {
+    const required: Array<[string, string, RegExp]> = [
+      ['the shared vermilion', 'src/theme/tokens.ts', /signal:\s*'#FF4D2E'/],
+      ['the brand orange made from it', 'src/theme/brand.ts', /orange:\s*color\.signal,/],
+      ['the ticket of the identity card', 'src/components/passport/PassportIdentityCard.tsx', /^\s{2}ticket:\s*\{.*backgroundColor:\s*brand\.orange/m],
+      ['seal red', 'src/theme/passportTokens.ts', /seal:\s*'#D32F2F'/],
+    ];
+    const gone = required.filter(([, file, needle]) => !needle.test(read(file))).map(([what, file]) => `${what} (${file})`);
+    if (gone.length > 0)
+      throw new Error(`Changed: ${gone.join(', ')}.\nThe owner decided this color, and census-passport.md P129 rests on it: ${DECISION}, §1 and §7.`);
+    expect(gone).toEqual([]);
   });
 });
 

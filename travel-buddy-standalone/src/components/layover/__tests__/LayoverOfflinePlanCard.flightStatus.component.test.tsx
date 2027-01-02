@@ -99,19 +99,19 @@ describe('L153 — the offline card draws it, and says when it is old', () => {
   it('within the bound: gate, terminal, status with the stated departure, and who recorded it when — no stale line', async () => {
     await render(<LayoverOfflinePlanCard nowMs={Date.parse('2026-09-22T08:30:00.000Z')} plan={plan({ available: true, value: FLIGHT, reason: null })} />);
     expect(screen.getByTestId('layover-cached-plan-flight-0').props.children).toBe('TK1: gate F4, terminal I.');
-    expect(String(screen.getByTestId('layover-cached-plan-flight-1').props.children)).toMatch(/^Status: delayed — departs (15:40|0?3:40\s?PM)\.$/);
+    expect(String(screen.getByTestId('layover-cached-plan-flight-1').props.children)).toMatch(/^Status: delayed, departs (15:40|0?3:40\s?PM)\.$/);
     expect(String(screen.getByTestId('layover-cached-plan-flight-2').props.children)).toMatch(/^Recorded by you at (08:20|8:20)/);
     expect(screen.queryByTestId('layover-cached-plan-flight-stale')).toBeNull();
   });
 
   it('past the bound: the stale line says how old, from the OBSERVATION', async () => {
     await render(<LayoverOfflinePlanCard nowMs={Date.parse('2026-09-22T09:20:00.000Z')} plan={plan({ available: true, value: FLIGHT, reason: null })} />);
-    expect(screen.getByTestId('layover-cached-plan-flight-stale').props.children).toBe('Recorded 60 min ago — gates and times change; check the departure board.');
+    expect(screen.getByTestId('layover-cached-plan-flight-stale').props.children).toBe('Recorded 60 min ago. Gates and times change: check the departure board.');
   });
 
   it('a feed observation says the feed recorded it', async () => {
     await render(<LayoverOfflinePlanCard nowMs={Date.parse('2026-09-22T08:30:00.000Z')} plan={plan({ available: true, value: { ...FLIGHT, source: 'feed' }, reason: null })} />);
-    expect(String(screen.getByTestId('layover-cached-plan-flight-2').props.children)).toMatch(/^Recorded by the flight-status feed at/);
+    expect(String(screen.getByTestId('layover-cached-plan-flight-2').props.children)).toMatch(/^Recorded by a flight information service at/);
   });
 
   it('an unrecorded gate is said as not recorded, never left blank', async () => {

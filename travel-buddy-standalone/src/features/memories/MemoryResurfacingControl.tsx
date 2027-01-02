@@ -8,7 +8,8 @@ import {
   readMemoryDoNotResurface, writeMemoryDoNotResurface,
   type MemoryResurfacingRequest, type MemoryResurfacingResult,
 } from '../../services/memoryResurfacingControls.ts';
-import { color, radius, space, type as typography } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { album } from './albumLook.ts';
 
 interface Props { ownerId: string; memoryId: string }
 
@@ -23,7 +24,7 @@ export function MemoryResurfacingControl({ ownerId, memoryId }: Props) {
 }
 
 function OwnerControl({ ownerId, memoryId, isTargetCurrent }: Props & { isTargetCurrent: () => boolean }) {
-  const scopeRef = useRef<MemoryResurfacingRequest | null>(null);
+  'use no memo'; const scopeRef = useRef<MemoryResurfacingRequest | null>(null);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(true);
   const [result, setResult] = useState<MemoryResurfacingResult | null>(null);
@@ -93,24 +94,24 @@ function OwnerControl({ ownerId, memoryId, isTargetCurrent }: Props & { isTarget
       : 'The current setting could not be confirmed.';
   }
   return (
-    <View style={styles.container} testID="memory-resurfacing-control">
-      <Text style={styles.title}>Do not resurface</Text>
-      <Text style={styles.explanation}>Keep this Memory in your library; stop proactive resurfacing. Sharing and recap settings are unchanged.</Text>
+    <View style={album.panel} testID="memory-resurfacing-control">
+      <Text style={album.strong}>Do not bring this up again</Text>
+      <Text style={album.quiet}>It stays in your library, but Rumazi no longer shows it to you by itself. Sharing and recaps stay as they are.</Text>
       {known && !busy ? <Text style={styles.status}>{`Last checked: ${known.on ? 'On' : 'Off'}.`}</Text> : <Text style={styles.status} accessibilityLiveRegion="polite">{message}</Text>}
       {known?.intentMatched === false ? <Text style={styles.status}>The current setting differs from that change. Review it before changing it again.</Text> : null}
       {pending && !busy ? <Text style={styles.status}>{pending.acknowledged
         ? 'The change was acknowledged; its current setting is unconfirmed.'
         : 'The previous change is unconfirmed. Retry it before changing this setting again.'}</Text> : null}
       {known && !pending && !busy ? (
-        <Pressable style={styles.button} accessibilityRole="switch" accessibilityLabel="Do not resurface"
-          accessibilityState={{ checked: known.on, disabled: busy }}
+        <Pressable style={({ pressed }) => [album.button, album.own, known.on ? album.ink : album.paper, pressed && album.pressed]} accessibilityRole="switch" accessibilityLabel="Do not bring this up again"
+          accessibilityState={{ checked: known.on, disabled: busy }} aria-checked={known.on}
           onPress={() => { const scope = scopeRef.current; if (scope) void run(scope, !known.on); }}>
-          <Text style={styles.buttonText}>{known.on ? 'Turn off' : 'Turn on'}</Text>
+          <Text style={[album.buttonText, known.on && album.onInk]}>{known.on ? 'Turn off' : 'Turn on'}</Text>
         </Pressable>
       ) : null}
       {!busy && result && !terminal && (pending || !result.ok) ? (
-        <Pressable style={styles.button} accessibilityRole="button" onPress={retry}>
-          <Text style={styles.buttonText}>{pending ? pending.acknowledged ? 'Check setting' : 'Retry change' : 'Retry'}</Text>
+        <Pressable style={({ pressed }) => [album.button, album.own, album.paper, pressed && album.pressed]} accessibilityRole="button" onPress={retry}>
+          <Text style={album.buttonText}>{pending ? pending.acknowledged ? 'Check setting' : 'Retry change' : 'Retry'}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -118,10 +119,5 @@ function OwnerControl({ ownerId, memoryId, isTargetCurrent }: Props & { isTarget
 }
 
 const styles = StyleSheet.create({
-  container: { marginTop: space.lg, padding: space.lg, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, gap: space.sm },
-  title: { ...typography.bodyStrong, color: color.ink },
-  explanation: { ...typography.small, color: color.mute },
-  status: { ...typography.small, color: color.ink },
-  button: { minHeight: 44, paddingHorizontal: space.lg, justifyContent: 'center', alignSelf: 'flex-start', backgroundColor: color.deep, borderRadius: radius.sm },
-  buttonText: { ...typography.bodyStrong, color: color.onInk },
+  status: { fontSize: 15.5, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
 });

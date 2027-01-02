@@ -49,7 +49,7 @@ describe('TRIP-F19 TripRegroupCard', () => {
     serve((m, p) => (m === 'GET' && p === listPath ? LIST([CHECKPOINT]) : undefined));
     const { findByTestId } = await render(<TripRegroupCard tripId={TRIP} />);
     expect((await findByTestId(`trip-checkpoint-${CP}-states`)).props.children).toBe('1 arrived · 1 on the way · 1 not yet');
-    expect(arrivalSummary({ ...CHECKPOINT, participants: [] })).toBe('No one is listed for this checkpoint.');
+    expect(arrivalSummary({ ...CHECKPOINT, participants: [] })).toBe('Nobody is listed for this meeting yet.');
   });
 
   it('marking myself arrived is a kernel write; the list is re-read after the server confirms', async () => {
@@ -75,7 +75,7 @@ describe('TRIP-F19 TripRegroupCard', () => {
     });
     const { findByTestId, getByTestId } = await render(<TripRegroupCard tripId={TRIP} />);
     fireEvent.press(await findByTestId(`trip-checkpoint-${CP}-en_route`));
-    await waitFor(() => expect(getByTestId('trip-regroup-note').props.children).toMatch(/^Not written: regroups are recorded only through the trip kernel/));
+    await waitFor(() => expect(getByTestId('trip-regroup-note').props.children).toMatch(/^Nothing was changed\. Calling the crew together from here is not available yet\./));
     fireEvent.press(getByTestId(`trip-checkpoint-${CP}-en_route`));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST').length).toBe(2));
     const [a, b] = calls.filter((c) => c.method === 'POST');
@@ -106,6 +106,28 @@ describe('TRIP-F19 TripRegroupCard', () => {
     expect(await findByTestId('trip-regroup-none')).toBeTruthy();
   });
 
+  it('after a write, a re-read that gets no answer keeps the checkpoint and says it may have changed; a refusal takes it away', async () => {
+    let status = 200;
+    serve((m, p) => {
+      if (m === 'GET' && p === listPath) return status === 200 ? LIST([CHECKPOINT]) : { status, body: { error: 'x', message: 'x' } };
+      return { status: 200, body: { ok: true, checkpointId: CP, arrival: {}, kernel: { duplicate: false } } };
+    });
+    const { findByTestId, getByTestId, queryByTestId, getByText } = await render(<TripRegroupCard tripId={TRIP} />);
+    await findByTestId(`trip-checkpoint-${CP}`);
+    status = 503;
+    fireEvent.press(getByTestId(`trip-checkpoint-${CP}-en_route`));
+    expect(await findByTestId('trip-regroup-stale')).toBeTruthy();
+    expect(getByTestId(`trip-checkpoint-${CP}`)).toBeTruthy();
+    status = 200;
+    fireEvent.press(getByText('Try again'));
+    await waitFor(() => expect(queryByTestId('trip-regroup-stale')).toBeNull());
+    expect(getByTestId(`trip-checkpoint-${CP}`)).toBeTruthy();
+    status = 403;
+    fireEvent.press(getByTestId(`trip-checkpoint-${CP}-arrived`));
+    expect(await findByTestId('trip-regroup-failed')).toBeTruthy();
+    expect(queryByTestId(`trip-checkpoint-${CP}`)).toBeNull();
+  });
+
   it('"Where should we meet?" shows the §14.3 answer; "Regroup here" calls the regroup for that place', async () => {
     serve((m, p) => {
       if (m === 'GET' && p === listPath) return LIST([]);
@@ -119,10 +141,24 @@ describe('TRIP-F19 TripRegroupCard', () => {
     fireEvent.press(await findByTestId('trip-meeting-point-ask'));
     await findByTestId('trip-meeting-point');
     expect(getByText('Meet at Han Market')).toBeTruthy();
-    expect(getByText("1 of the crew couldn't be placed (no shared location).")).toBeTruthy();
+    expect(getByText('1 of the crew does not share a location, so their way was not counted.')).toBeTruthy();
     fireEvent.press(getByTestId('trip-regroup-here'));
     await waitFor(() => expect(getByTestId('trip-regroup-note').props.children).toBe('Regroup called at Han Market.'));
     expect(calls.find((c) => c.path === `/api/trips/${TRIP}/regroup`)!.body).toMatchObject({ candidateId: 'saved:9' });
+  });
+
+  it('says that saved places are left out when their crowds could not be checked, with and without a meeting point', async () => {
+    const LEFT_OUT = 'Some saved places are left out, because we could not check whether it is dangerously crowded there.';
+    const plan = { candidateId: 'plan:1', name: 'Fountain', primitive: 'x', groupBurdenMinutes: 9, longestJourneyMinutes: 5, journeys: [], refusals: [], explanation: [] };
+    for (const [recommended, unread, shown] of [[plan, ['intel_state_snapshots'], true], [null, ['intel_state_snapshots'], true], [plan, ['trip_plan_items'], false], [plan, undefined, false]] as const) {
+      serve((m, p) => (m === 'GET' && p === listPath ? LIST([]) : m === 'POST' && p === `/api/trips/${TRIP}/meeting-point` ? { status: 200, body: { tripId: TRIP, unread, meetingPoint: { recommended, alternatives: [], unplaced: [], explanation: [] } } } : undefined));
+      const { findByTestId, queryByText, getByTestId, unmount } = await render(<TripRegroupCard tripId={TRIP} />);
+      fireEvent.press(await findByTestId('trip-meeting-point-ask'));
+      await findByTestId('trip-meeting-point');
+      expect(queryByText(LEFT_OUT) !== null).toBe(shown);
+      if (!recommended) expect(getByTestId('trip-meeting-point-none')).toBeTruthy();
+      await unmount();
+    }
   });
 
   it('off in this build renders nothing', async () => {

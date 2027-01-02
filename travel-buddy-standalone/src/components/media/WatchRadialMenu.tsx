@@ -1,10 +1,10 @@
 /**
- * WatchRadialMenu — arc quick-menu triggered by long-pressing the video body.
+ * WatchRadialMenu — the quick menu over the video, opened by long-pressing its body.
  *
- * Four actions fanning in an arc:
+ * Four actions in a shallow arc, each a white circle with its name below it. With large text they stand in two rows:
  *   Save Gem · Add to Trip · Share to Telegraph · Find here
  *
- * Animates in with a scale + opacity spring. Auto-dismisses after 4 s.
+ * Animates in with a scale + opacity spring. Auto-dismisses after 4 s with the screen reader off.
  * Each action tap routes to the appropriate flow and dismisses the menu.
  */
 import React, { useEffect, useRef, useCallback } from 'react';
@@ -14,60 +14,33 @@ import {
   Pressable,
   Animated,
   StyleSheet,
-  Dimensions,
+  useWindowDimensions,
+  AccessibilityInfo, Platform,
 } from 'react-native';
-import { Gem, MapPinned, Megaphone, SearchCheck } from 'lucide-react-native';
-import { radius, type as t, avatar, dot} from '../../theme/tokens.ts';
+import { Gem, MapPinned, Megaphone, SearchCheck, type LucideIcon } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts';
+import { avatar } from '../../theme/tokens.ts';
+import { useReducedMotionSetting } from '../../features/wall/hooks/useReducedMotionSetting.ts'; import { useWatchMenuKeys } from './watchMenuKeys.ts';
 
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
-
-// Arc layout: 4 items spread over ~135° centred pointing up-left from screen centre
-// Positions relative to the anchor (screen centre)
-const ARC_RADIUS = 90;
 const ARC_ITEMS: Array<{
   key: string;
   label: string;
-  angleDeg: number;
-  bgColor: string;
-  icon: (size: number, col: string) => React.ReactNode;
+  /** How far it hangs below the middle of the arc. */
+  drop: number;
+  Icon: LucideIcon;
 }> = [
-  {
-    key: 'gem',
-    label: 'Save Gem',
-    angleDeg: 210,
-    bgColor: '#8558EC', // census-media §31.12: #8B5CF6 x 0.96, the lightest same-hue fill under which the white 8 px label reads 4.5:1
-    icon: (sz, col) => <Gem size={sz} color={col} />,
-  },
-  {
-    key: 'trip',
-    label: 'Add to Trip',
-    angleDeg: 255,
-    bgColor: '#D64127', // census-media §31.12: `signal` x 0.84, likewise (a Media-local colour; the token is unchanged)
-    icon: (sz, col) => <MapPinned size={sz} color={col} />,
-  },
-  {
-    key: 'telegraph',
-    label: 'Telegraph',
-    angleDeg: 300,
-    bgColor: '#0B7DB1', // census-media §31.12: #0EA5E9 x 0.76, likewise
-    icon: (sz, col) => <Megaphone size={sz} color={col} />,
-  },
-  {
-    key: 'find',
-    label: 'Find here',
-    angleDeg: 345,
-    bgColor: '#0C875E', // census-media §31.12: #10B981 x 0.73, likewise
-    icon: (sz, col) => <SearchCheck size={sz} color={col} />,
-  },
+  { key: 'gem', label: 'Save Gem', drop: 22, Icon: Gem },
+  { key: 'trip', label: 'Add to Trip', drop: 0, Icon: MapPinned },
+  { key: 'telegraph', label: 'Telegraph', drop: 0, Icon: Megaphone },
+  { key: 'find', label: 'Find here', drop: 22, Icon: SearchCheck },
 ];
-
-function degToRad(deg: number) {
-  return (deg * Math.PI) / 180;
-}
+/** The widest of the names at the usual text size, with a little air. */
+const ITEM_WIDTH = 82;
 
 export interface WatchRadialMenuProps {
   visible: boolean;
-  onDismiss: () => void;
+  /** True when the traveler closed the menu without choosing an action. */
+  onDismiss: (returnFocus: boolean) => void;
   onSaveGem: () => void;
   onAddToTrip: () => void;
   onShareTelegraph: () => void;
@@ -84,46 +57,78 @@ export function WatchRadialMenu({
 }: WatchRadialMenuProps) {
   const scaleAnim   = useRef(new Animated.Value(0)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
+  const { width, fontScale } = useWindowDimensions(), still = useReducedMotionSetting();
   const autoDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const dismiss = useCallback(() => {
+  // The buttons stay mounted while the menu animates out. Accept one choice.
+  const closing = useRef(false);
+
+  const dismiss = useCallback((returnFocus: boolean) => {
+    if (closing.current) return;
+    closing.current = true;
     if (autoDismissTimer.current) {
       clearTimeout(autoDismissTimer.current);
       autoDismissTimer.current = null;
     }
     Animated.parallel([
-      Animated.timing(scaleAnim, { toValue: 0, duration: 160, useNativeDriver: true }),
+      ...(still ? [] : [Animated.timing(scaleAnim, { toValue: 0, duration: 160, useNativeDriver: true })]),
       Animated.timing(opacityAnim, { toValue: 0, duration: 160, useNativeDriver: true }),
-    ]).start(() => onDismiss());
-  }, [scaleAnim, opacityAnim, onDismiss]);
+    ]).start(() => onDismiss(returnFocus));
+  }, [scaleAnim, opacityAnim, onDismiss, still]);
 
   useEffect(() => {
     if (visible) {
+      closing.current = false;
+      if (still) scaleAnim.setValue(1);
       Animated.parallel([
-        Animated.spring(scaleAnim, {
+        ...(still ? [] : [Animated.spring(scaleAnim, {
           toValue: 1,
           friction: 5,
           tension: 200,
           useNativeDriver: true,
-        }),
+        })]),
         Animated.timing(opacityAnim, {
           toValue: 1,
           duration: 180,
           useNativeDriver: true,
         }),
       ]).start();
-      // Auto-dismiss after 4 s
-      autoDismissTimer.current = setTimeout(() => {
-        dismiss();
-      }, 4000);
+      // Give assistive navigation as much time as it needs. A live change
+      // takes priority over a delayed initial response. Default to manual
+      // dismissal if the platform cannot report the setting.
+      let live = true;
+      let changed = false;
+      function schedule(reader: boolean) {
+        if (!live) return;
+        if (autoDismissTimer.current) clearTimeout(autoDismissTimer.current);
+        autoDismissTimer.current = reader ? null : setTimeout(() => dismiss(false), 4000);
+      }
+      const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', enabled => {
+        changed = true;
+        schedule(enabled);
+      });
+      void AccessibilityInfo.isScreenReaderEnabled().then(enabled => {
+        if (!changed) schedule(enabled);
+      }).catch(() => {});
+      return () => {
+        live = false;
+        subscription.remove();
+        if (autoDismissTimer.current) clearTimeout(autoDismissTimer.current);
+        autoDismissTimer.current = null;
+      };
     } else {
       scaleAnim.setValue(0);
       opacityAnim.setValue(0);
     }
-    return () => {
-      if (autoDismissTimer.current) clearTimeout(autoDismissTimer.current);
-    };
-  }, [visible, scaleAnim, opacityAnim, dismiss]);
+  }, [visible, scaleAnim, opacityAnim, dismiss, still]);
+
+  // In a browser, holding Enter on the video opens it. The keyboard then stays in the menu until it closes, and the video
+  // has the focus back before a chosen entry does its work. There the menu is a dialog with a name, so that a screen reader
+  // says where the focus went.
+  const menu = useRef<View>(null);
+  const close = useCallback(() => dismiss(true), [dismiss]);
+  const focusVideo = useWatchMenuKeys(visible, menu, close);
+  const inBrowser = Platform.OS === 'web' ? { role: 'dialog' as const, 'aria-label': 'Quick menu' } : null;
 
   if (!visible) return null;
 
@@ -134,105 +139,57 @@ export function WatchRadialMenu({
     find: onFindHere,
   };
 
-  // Anchor: slightly above vertical centre
-  const anchorX = SCREEN_W / 2;
-  const anchorY = SCREEN_H * 0.52;
+  const itemWidth = Math.round(ITEM_WIDTH * Math.max(1, Math.min(fontScale, 1.8)));
+  const oneRow = ARC_ITEMS.length * itemWidth <= width - 24;
 
   return (
     // Full-screen backdrop (tap to dismiss)
-    <Pressable
-      style={StyleSheet.absoluteFill}
-      onPress={dismiss}
-      accessibilityRole="button"
-      accessibilityLabel="Close menu"
-    >
+    <View ref={menu} testID="watch-radial-menu" {...inBrowser} style={StyleSheet.absoluteFill} accessibilityViewIsModal
+      onAccessibilityEscape={() => dismiss(true)}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={() => dismiss(true)} onAccessibilityTap={() => dismiss(true) /* VoiceOver: an item lies over the middle */}
+        accessibilityRole="button" accessibilityLabel="Close menu" />
       <Animated.View
-        style={[
-          s.container,
-          { opacity: opacityAnim, transform: [{ scale: scaleAnim }] },
-        ]}
+        style={[s.container, { opacity: opacityAnim }]}
         pointerEvents="box-none"
       >
-        {/* Centre hub */}
-        <View
-          style={[
-            s.hub,
-            { left: anchorX - 22, top: anchorY - 22 },
-          ]}
+        <Animated.View
+          pointerEvents="box-none"
+          style={[s.fan, { maxWidth: oneRow ? undefined : 2 * itemWidth + 8, transform: [{ scale: scaleAnim }] }]}
         >
-          <View style={s.hubInner} />
-        </View>
-
-        {/* Arc items */}
-        {ARC_ITEMS.map((item) => {
-          const rad = degToRad(item.angleDeg);
-          const x = anchorX + ARC_RADIUS * Math.cos(rad) - 28;
-          const y = anchorY + ARC_RADIUS * Math.sin(rad) - 28;
-          return (
+          {ARC_ITEMS.map(({ key, label, drop, Icon }) => (
             <Pressable
-              key={item.key}
-              style={[
-                s.arcBtn,
-                { left: x, top: y, backgroundColor: item.bgColor },
-              ]}
-              onPress={(e) => {
-                e.stopPropagation();
-                dismiss();
-                callbacks[item.key]?.();
+              key={key}
+              style={({ pressed }) => [s.item, { width: itemWidth, marginTop: oneRow ? drop : 0 }, pressed && s.pressed]}
+              onPress={() => {
+                if (closing.current) return;
+                dismiss(false); focusVideo();
+                callbacks[key]?.();
               }}
               accessibilityRole="button"
-              accessibilityLabel={item.label}
+              accessibilityLabel={label}
             >
-              {item.icon(18, '#fff')}
-              <Text style={s.arcLabel}>{item.label}</Text>
+              <View style={s.circle}><Icon size={24} color={brand.ink} strokeWidth={2.2} /></View>
+              <Text style={s.label}>{label}</Text>
             </Pressable>
-          );
-        })}
+          ))}
+        </Animated.View>
       </Animated.View>
-    </Pressable>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(20,20,22,0.66)', // census-media §31.12: the names stand on it; it clears 4.5:1 over a white frame
   },
-  hub: {
-    position: 'absolute',
-    width: avatar.s44, height: avatar.s44,
-    borderRadius: avatar.s44 / 2,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.5)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  fan: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'flex-start', rowGap: 18, columnGap: 0 },
+  item: { alignItems: 'center', gap: 7 },
+  pressed: { opacity: 0.86, transform: [{ scale: 0.975 }] },
+  circle: {
+    width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper,
   },
-  hubInner: {
-    width: dot.s10,
-    height: dot.s10,
-    borderRadius: dot.s10 / 2,
-    backgroundColor: '#fff',
-  },
-  arcBtn: {
-    position: 'absolute',
-    width: avatar.s56, height: avatar.s56,
-    borderRadius: avatar.s56 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 6,
-  },
-  arcLabel: {
-    ...t.stamp,
-    color: '#fff',
-    fontSize: 8,
-    fontWeight: '700',
-    textAlign: 'center',
-    lineHeight: 10,
-  },
+  label: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.3, textAlign: 'center', color: brand.paper },
 });

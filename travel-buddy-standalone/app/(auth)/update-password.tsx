@@ -1,21 +1,6 @@
-/**
- * update-password.tsx — Password-reset completion screen.
- *
- * Reached via the Supabase password-reset deep link:
- *   travelbuddy://update-password?access_token=...&type=recovery
- *
- * Supabase-js picks up the recovery token from the URL fragment /
- * query params and fires a PASSWORD_RECOVERY onAuthStateChange event,
- * which the root layout detects and navigates here.  This screen then
- * calls supabase.auth.updateUser to set the new password.
- *
- * On mount, the screen verifies that a recovery session is actually
- * present before showing the password form.  If the session is missing
- * after SESSION_TIMEOUT_MS, it shows a clear expiry error so the user
- * knows to request a new reset link.
- */
-
-import React, { useState, useEffect, useRef } from 'react';
+/** Recovery sessions are acknowledged by the root link handler. An ordinary
+ * sign-in never enables this form, even when it predates this screen. */
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   View,
   Text,
@@ -23,184 +8,155 @@ import {
   Pressable,
   ActivityIndicator,
   StyleSheet,
-  ScrollView,
+  useWindowDimensions,
 } from 'react-native';
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
-import { Lock, Eye, EyeOff, CheckCircle } from 'lucide-react-native';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
+import { ArrowRight, Check, Eye, EyeOff, Lock } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { supabase } from '../../src/lib/supabase';
-import { color, space, radius, typography } from '../../src/theme/tokens';
+import {
+  dismissRecovery, endRecovery, recoverySnapshot, submitRecovery, subscribeRecovery,
+} from '../../src/services/passwordRecovery.ts';
+import type { SceneName } from '../../src/lib/visuals/cityPhotos.ts';
+import { ARRIVAL_COLUMN, PhotoHero } from '../../src/components/auth/PhotoHero.tsx';
+import { RoundButton } from '../../src/components/auth/RoundButton.tsx';
+import { RoundField, roundField } from '../../src/components/auth/RoundField.tsx';
+import { PageClock } from '../../src/components/ui/DarkPage.tsx';
+import { useHeroClock } from '../../src/components/auth/useHeroClock.ts';
+import { brand } from '../../src/theme/brand.ts';
+import { avatar } from '../../src/theme/tokens.ts';
 
 const MIN_PASSWORD_LENGTH = 8;
 /** How long to wait for a recovery session before showing the expiry error. */
 const SESSION_TIMEOUT_MS = 5000;
 
-type SessionState = 'checking' | 'ready' | 'expired';
+/** Each step of a reset is the same page: a photograph with the headline, and below it what there is to do. */
+function RecoveryPage({ scene, title, tall, children }: { scene: SceneName; title: string; /** Little to do below, so more of the photograph. */ tall?: boolean; children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const clock = useHeroClock();
+  return (
+    <View style={styles.list}>
+    <PageClock past={clock.past} />
+    <FormScrollView
+      style={styles.list} onScroll={clock.onScroll} scrollEventThrottle={32}
+      contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 28 }}
+      keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets bounces={false}
+    >
+      <View onLayout={clock.onHero}>
+        <PhotoHero scene={scene} title={title} top={insets.top} minHeight={Math.max(280, Math.min(height * (tall ? 0.6 : 0.42), 600))} />
+      </View>
+      <View style={styles.body}>{children}</View>
+    </FormScrollView>
+    </View>
+  );
+}
 
 export default function UpdatePassword() {
-  const insets = useSafeAreaInsets();
-  const [sessionState, setSessionState] = useState<SessionState>('checking');
-  const [password, setPassword]       = useState('');
-  const [confirm, setConfirm]         = useState('');
-  const [showPw, setShowPw]           = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [busy, setBusy]               = useState(false);
-  const [error, setError]             = useState<string | null>(null);
-  const [success, setSuccess]         = useState(false);
-  const mountedRef = useRef(true);
-  // Tracks whether the session was already confirmed (by either checkSession
-  // or onAuthStateChange). Prevents the expiry timeout from firing after the
-  // auth event has already set state to 'ready' — the classic TOCTOU race
-  // where checkSession resolves with no session *after* the auth event fired.
-  const sessionConfirmedRef = useRef(false);
-
+  const state = useSyncExternalStore(subscribeRecovery, recoverySnapshot);
+  const { phase, grant } = state;
   useEffect(() => {
-    mountedRef.current = true;
-    sessionConfirmedRef.current = false;
-
-    let timeoutId: ReturnType<typeof setTimeout>;
-
-    function scheduleExpiry() {
-      if (sessionConfirmedRef.current) return; // auth event already won the race
-      timeoutId = setTimeout(() => {
-        if (mountedRef.current && !sessionConfirmedRef.current) {
-          setSessionState('expired');
-        }
-      }, SESSION_TIMEOUT_MS);
+    if (phase === 'waiting' || (phase === 'ready' && grant)) {
+      const wait = grant ? Math.max(0, grant.expiresAt - Date.now()) : SESSION_TIMEOUT_MS;
+      const timer = setTimeout(() => dismissRecovery(state), wait);
+      return () => clearTimeout(timer);
     }
-
-    async function checkSession() {
-      try {
-        const { data } = await supabase.auth.getSession();
-        if (!mountedRef.current) return;
-        if (data.session) {
-          sessionConfirmedRef.current = true;
-          setSessionState('ready');
-        } else {
-          // Session not yet present — wait for the timeout, then expire.
-          scheduleExpiry();
-        }
-      } catch {
-        if (mountedRef.current) scheduleExpiry();
-      }
+    if (phase === 'done') {
+      const timer = setTimeout(() => {
+        if (recoverySnapshot() === state) router.replace('/(auth)/sign-in');
+      }, 2500);
+      return () => clearTimeout(timer);
     }
+  }, [phase, grant, state]);
 
-    checkSession();
+  if (phase === 'ending' || phase === 'retrySignOut' || phase === 'done') {
+    return (
+      <RecoveryPage tall scene="wing" title="Password updated!">
+        {phase === 'retrySignOut' && grant ? (
+          <RoundButton title="Retry sign out" onPress={() => endRecovery(grant)} />
+        ) : (
+          <View style={styles.status}>
+            {phase === 'done' ? <View style={styles.done}><Check size={22} strokeWidth={3} color={brand.ink} /></View>
+              : <ActivityIndicator color={brand.ink} />}
+            <Text style={styles.lead}>{phase === 'done' ? 'Redirecting you to sign in…' : 'Signing out…'}</Text>
+          </View>
+        )}
+      </RecoveryPage>
+    );
+  }
 
-    // Also listen for the recovery auth event in case the session arrives
-    // slightly after mount (deep-link handler race).
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mountedRef.current) return;
-      if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') && session) {
-        clearTimeout(timeoutId);
-        sessionConfirmedRef.current = true;
-        setSessionState('ready');
-      }
-    });
+  if (phase === 'waiting') {
+    return (
+      <RecoveryPage scene="sunset" title="Set a new password">
+        <View style={styles.status}>
+          <ActivityIndicator color={brand.ink} />
+          <Text style={styles.lead}>Verifying your reset link…</Text>
+        </View>
+      </RecoveryPage>
+    );
+  }
 
-    return () => {
-      mountedRef.current = false;
-      clearTimeout(timeoutId);
-      subscription.unsubscribe();
-    };
-  }, []);
+  if (phase === 'expired' || !grant) {
+    return (
+      <RecoveryPage tall scene="road" title="Link expired">
+        <Text style={styles.lead}>
+          Your reset link has expired. Please request a new one.
+        </Text>
+        <RoundButton
+          title="Request a new link" icon={ArrowRight}
+          onPress={() => router.replace({ pathname: '/(auth)/sign-in', params: { mode: 'forgot-password' } })}
+          accessibilityLabel="Go to forgot password"
+        />
+        <RoundButton title="Back to sign in" look="soft" accessibilityLabel="Back to sign in" onPress={() => router.replace('/(auth)/sign-in')} />
+      </RecoveryPage>
+    );
+  }
+
+  return <PasswordForm key={grant.sessionId} state={state} />;
+}
+
+function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> }) {
+  const [active, setActive] = useState<'password' | 'confirm' | null>(null);
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [validation, setValidation] = useState<string | null>(null);
+  const busy = state.phase === 'submitting';
+  const error = validation ?? state.error;
+  const { attempt, beginAttempt } = useAuthAnnouncement(error);
 
   async function handleUpdate() {
-    setError(null);
-    if (!password || password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+    if (busy || !state.grant) return;
+    beginAttempt();
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setValidation(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
     if (password !== confirm) {
-      setError('Passwords do not match.');
+      setValidation('Passwords do not match.');
       return;
     }
-    setBusy(true);
-    try {
-      const { error: err } = await supabase.auth.updateUser({ password });
-      if (err) {
-        setError(err.message ?? 'Could not update password. Please try again.');
-        return;
-      }
-      setSuccess(true);
-      // Sign out so the user starts a fresh session with their new password.
-      await supabase.auth.signOut();
-      setTimeout(() => router.replace('/(auth)/sign-in'), 2500);
-    } catch (e: any) {
-      setError(e?.message ?? 'Something went wrong. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (success) {
-    return (
-      <View style={[styles.center, { paddingTop: insets.top }]}>
-        <CheckCircle size={56} color={color.success} />
-        <Text style={styles.successTitle}>Password updated!</Text>
-        <Text style={styles.successSub}>Redirecting you to sign in…</Text>
-      </View>
-    );
-  }
-
-  if (sessionState === 'checking') {
-    return (
-      <View style={[styles.center, { paddingTop: insets.top }]}>
-        <ActivityIndicator size="large" color={color.ink} />
-        <Text style={styles.checkingText}>Verifying your reset link…</Text>
-      </View>
-    );
-  }
-
-  if (sessionState === 'expired') {
-    return (
-      <View style={[styles.center, { paddingTop: insets.top, paddingHorizontal: space.xl }]}>
-        <Text style={styles.expiredTitle}>Link expired</Text>
-        <Text style={styles.expiredBody}>
-          Your reset link has expired. Please request a new one.
-        </Text>
-        <Pressable
-          style={styles.btn}
-          onPress={() => router.replace({ pathname: '/(auth)/sign-in', params: { mode: 'forgot-password' } })}
-          accessibilityRole="button"
-          accessibilityLabel="Go to forgot password"
-        >
-          <Text style={styles.btnText}>Request a new link</Text>
-        </Pressable>
-        <Pressable
-          style={styles.cancelBtn}
-          onPress={() => router.replace('/(auth)/sign-in')}
-          accessibilityRole="button"
-          accessibilityLabel="Back to sign in"
-        >
-          <Text style={styles.cancelText}>Back to sign in</Text>
-        </Pressable>
-      </View>
-    );
+    setValidation(null);
+    await submitRecovery(state.grant, password);
   }
 
   return (
-    <ScrollView
-      contentContainerStyle={[
-        styles.root,
-        { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xl },
-      ]}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Text style={styles.title}>Set a new password</Text>
-      <Text style={styles.subtitle}>
+    <RecoveryPage scene="sunset" title="Set a new password">
+      <Text style={styles.lead}>
         Choose a strong password of at least {MIN_PASSWORD_LENGTH} characters.
       </Text>
 
       {/* New password field */}
-      <View style={styles.field}>
-        <Lock size={16} color={color.faint} />
+      <RoundField label="New password" named icon={Lock} focused={active === 'password'}>
         <TextInput
-          style={styles.input}
+          style={roundField.input}
           placeholder="New password"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={brand.secondary}
           value={password}
           onChangeText={setPassword}
+          onFocus={() => setActive('password')} onBlur={() => setActive(null)}
           secureTextEntry={!showPw}
           autoCapitalize="none"
           autoCorrect={false}
@@ -208,25 +164,25 @@ export default function UpdatePassword() {
         />
         <Pressable
           onPress={() => setShowPw(v => !v)}
-          hitSlop={8}
+          style={styles.visibilityBtn}
           accessibilityRole="button"
           accessibilityLabel={showPw ? 'Hide password' : 'Show password'}
         >
           {showPw
-            ? <EyeOff size={16} color={color.faint} />
-            : <Eye    size={16} color={color.faint} />}
+            ? <EyeOff size={20} strokeWidth={2.1} color={brand.secondary} />
+            : <Eye    size={20} strokeWidth={2.1} color={brand.secondary} />}
         </Pressable>
-      </View>
+      </RoundField>
 
       {/* Confirm password field */}
-      <View style={styles.field}>
-        <Lock size={16} color={color.faint} />
+      <RoundField label="Confirm new password" named icon={Lock} focused={active === 'confirm'}>
         <TextInput
-          style={styles.input}
+          style={roundField.input}
           placeholder="Confirm new password"
-          placeholderTextColor={color.faint}
+          placeholderTextColor={brand.secondary}
           value={confirm}
           onChangeText={setConfirm}
+          onFocus={() => setActive('confirm')} onBlur={() => setActive(null)}
           secureTextEntry={!showConfirm}
           autoCapitalize="none"
           autoCorrect={false}
@@ -234,132 +190,48 @@ export default function UpdatePassword() {
         />
         <Pressable
           onPress={() => setShowConfirm(v => !v)}
-          hitSlop={8}
+          style={styles.visibilityBtn}
           accessibilityRole="button"
           accessibilityLabel={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
         >
           {showConfirm
-            ? <EyeOff size={16} color={color.faint} />
-            : <Eye    size={16} color={color.faint} />}
+            ? <EyeOff size={20} strokeWidth={2.1} color={brand.secondary} />
+            : <Eye    size={20} strokeWidth={2.1} color={brand.secondary} />}
         </Pressable>
-      </View>
+      </RoundField>
 
-      {error && <Text style={styles.errorText}>{error}</Text>}
+      {error && <Text key={attempt} style={styles.errorText}
+        accessibilityRole="alert" accessibilityLiveRegion="assertive">{error}</Text>}
 
-      <Pressable
-        style={[styles.btn, busy && { opacity: 0.7 }]}
+      <RoundButton
+        title="Update password" busy={busy}
         onPress={handleUpdate}
         disabled={busy}
-        accessibilityRole="button"
+        accessibilityState={{ busy, disabled: busy }}
         accessibilityLabel="Update password"
-      >
-        {busy
-          ? <ActivityIndicator color={color.onInk} />
-          : <Text style={styles.btnText}>Update password</Text>}
-      </Pressable>
+      />
 
-      <Pressable
-        style={styles.cancelBtn}
-        onPress={() => router.replace('/(auth)/sign-in')}
-        accessibilityRole="button"
+      <RoundButton
+        title="Back to sign in" look="soft"
+        disabled={busy}
+        onPress={() => { dismissRecovery(state); router.replace('/(auth)/sign-in'); }}
         accessibilityLabel="Back to sign in"
-      >
-        <Text style={styles.cancelText}>Back to sign in</Text>
-      </Pressable>
-    </ScrollView>
+      />
+    </RecoveryPage>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flexGrow: 1,
-    paddingHorizontal: space.xl,
-    backgroundColor: color.paper,
+  list: { flex: 1, backgroundColor: brand.paper },
+  body: { width: '100%', maxWidth: ARRIVAL_COLUMN, alignSelf: 'center', paddingHorizontal: 24, paddingTop: 26, gap: 16 },
+  lead: { fontSize: 18, lineHeight: 25, letterSpacing: -0.35, fontWeight: '500', color: brand.ink, flexShrink: 1 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 56 },
+  done: {
+    width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange,
   },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paper,
-    gap: space.md,
-  },
-  title: {
-    ...typography.pageTitle,
-    color: color.ink,
-    marginBottom: space.sm,
-  },
-  subtitle: {
-    ...typography.body,
-    color: color.mute,
-    marginBottom: space.xl,
-  },
-  field: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    marginBottom: space.md,
-    gap: space.sm,
-    backgroundColor: color.paperRaised,
-  },
-  input: {
-    flex: 1,
-    ...typography.body,
-    color: color.ink,
-  },
+  visibilityBtn: { width: avatar.s48, height: avatar.s48, alignItems: 'center', justifyContent: 'center', marginRight: -14 },
   errorText: {
-    ...typography.caption,
-    color: color.signal,
-    marginBottom: space.md,
-  },
-  btn: {
-    backgroundColor: color.ink,
-    borderRadius: radius.md,
-    paddingVertical: space.lg,
-    alignItems: 'center',
-    marginTop: space.sm,
-    marginBottom: space.md,
-    width: '100%',
-  },
-  btnText: {
-    ...typography.button,
-    color: color.onInk,
-  },
-  cancelBtn: {
-    alignItems: 'center',
-    paddingVertical: space.md,
-  },
-  cancelText: {
-    ...typography.body,
-    color: color.mute,
-  },
-  successTitle: {
-    ...typography.pageTitle,
-    color: color.ink,
-    marginTop: space.md,
-  },
-  successSub: {
-    ...typography.body,
-    color: color.mute,
-  },
-  checkingText: {
-    ...typography.body,
-    color: color.mute,
-    marginTop: space.sm,
-  },
-  expiredTitle: {
-    ...typography.pageTitle,
-    color: color.ink,
-    marginBottom: space.sm,
-    textAlign: 'center',
-  },
-  expiredBody: {
-    ...typography.body,
-    color: color.mute,
-    textAlign: 'center',
-    marginBottom: space.xl,
+    color: '#A33324', fontSize: 15, fontWeight: '600', lineHeight: 21, letterSpacing: -0.2,
+    backgroundColor: brand.tint, borderRadius: 18, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 14,
   },
 });

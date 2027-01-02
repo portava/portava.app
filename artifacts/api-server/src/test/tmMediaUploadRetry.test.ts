@@ -37,9 +37,9 @@ interface Opts { workerOn?: boolean; failRead?: boolean; failUpdate?: boolean }
 
 function makeClient(opts: Opts = {}) {
   const assets: any[] = [
-    { id: A1, owner_user_id: OWNER, media_type: "image", processing_status: "failed", processing_terminal: true, purge_status: "none", thumbnail_url: null, created_at: "2026-09-28T10:00:00Z" },
-    { id: A2, owner_user_id: OWNER, media_type: "video", processing_status: "ready", processing_terminal: false, purge_status: "none", thumbnail_url: null, created_at: "2026-09-28T11:00:00Z" },
-    { id: A3, owner_user_id: OTHER, media_type: "image", processing_status: "failed", processing_terminal: true, purge_status: "none", thumbnail_url: null, created_at: "2026-09-28T12:00:00Z" },
+    { id: A1, owner_user_id: OWNER, media_type: "image", processing_status: "failed", processing_terminal: true, purge_status: "not_requested", deleted_at: null, thumbnail_url: null, created_at: "2026-09-28T10:00:00Z" },
+    { id: A2, owner_user_id: OWNER, media_type: "video", processing_status: "ready", processing_terminal: false, purge_status: "not_requested", deleted_at: null, thumbnail_url: null, created_at: "2026-09-28T11:00:00Z" },
+    { id: A3, owner_user_id: OTHER, media_type: "image", processing_status: "failed", processing_terminal: true, purge_status: "not_requested", deleted_at: null, thumbnail_url: null, created_at: "2026-09-28T12:00:00Z" },
     { id: A4, owner_user_id: OWNER, media_type: "image", processing_status: "failed", processing_terminal: true, purge_status: "completed", thumbnail_url: null, created_at: "2026-09-28T13:00:00Z" },
   ];
   const from = (table: string) => {
@@ -58,6 +58,7 @@ function makeClient(opts: Opts = {}) {
       select: () => q, order: () => q, limit: () => q,
       update: (p: any) => { op = "update"; patch = p; return q; },
       eq: (c: string, v: any) => { preds.push((r) => r[c] === v); return q; },
+      is: (c: string, v: any) => { preds.push((r) => r[c] === v); return q; },
       neq: (c: string, v: any) => { preds.push((r) => r[c] !== v); return q; },
       maybeSingle: async () => { const r = run(); return r.error ? r : { data: (r.data as any[])[0] ?? null, error: null }; },
       then: (ok: any, bad: any) => Promise.resolve(run()).then(ok, bad),
@@ -89,7 +90,7 @@ async function call(client: any, method: string, path: string, token = OWNER) {
   _setTestClient(client, true);
   _setTestServiceClient(client);
   const r = await fetch(`${base}/api${path}`, { method, headers: { authorization: `Bearer ${token}` } });
-  return { status: r.status, body: (await r.json().catch(() => null)) as any };
+  return { status: r.status, cache: r.headers.get("cache-control"), body: (await r.json().catch(() => null)) as any };
 }
 
 describe("GET /media/me/failed-uploads", () => {
@@ -99,6 +100,29 @@ describe("GET /media/me/failed-uploads", () => {
     assert.deepEqual(r.body.items.map((i: any) => i.id), [A1]);
     assert.equal(r.body.items[0].mediaType, "image");
     assert.equal(r.body.retryAvailable, true);
+  });
+
+  it("withholds pending purge, failed purge and deleted assets from list and retry", async () => {
+    for (const change of [{ purge_status: "pending" }, { purge_status: "failed" }, { deleted_at: "2026-01-01T00:00:00Z" }]) {
+      const client = makeClient({ workerOn: true });
+      Object.assign(client.assets[0], change);
+      const list = await call(client, "GET", "/media/me/failed-uploads");
+      assert.deepEqual(list.body.items, []);
+      assert.equal((await call(client, "POST", `/media/${A1}/retry`)).status, 404);
+      assert.equal(client.assets[0].processing_status, "failed");
+    }
+  });
+
+  it("keeps private answers out of caches and acknowledges a replay without a second transition", async () => {
+    const client = makeClient({ workerOn: true });
+    const read = await call(client, "GET", "/media/me/failed-uploads");
+    assert.equal(read.cache, "private, no-store");
+    for (const alreadyQueued of [false, true]) {
+      const r = await call(client, "POST", `/media/${A1}/retry`);
+      assert.equal(r.status, 202);
+      assert.equal(r.cache, "private, no-store");
+      assert.deepEqual(r.body, { retryQueued: true, alreadyQueued });
+    }
   });
 
   it("with the worker off, the list still answers and says a retry is not available", async () => {

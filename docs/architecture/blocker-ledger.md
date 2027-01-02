@@ -1,7 +1,7 @@
 # Live blocker ledger
 
 **Updated 2026-09-14.** Every row measured, not inferred. Types: `CODE` ·
-`MANUAL_SQL` · `OPS_DATA` · `OWNER` · `EXTERNAL` · `HOLD`.
+`MANUAL_SQL` · `OPS_DATA` · `OWNER` · `EXTERNAL` · `HOLD`. Bare line numbers without quoted text are those of the day they were written (note of 2026-12-30).
 
 *2026-09-14: `WALL_ACCENT_COLOUR` is **RESOLVED** — the owner ruled SPEC IS STALE.
 The entry is kept in full below, because this repository keeps the reasoning and
@@ -40,7 +40,7 @@ production SQL, and without data that does not exist.
 
 | Surface | Blocker | Type | Owner | Buildable now? | Fix / action | Production impact |
 |---|---|---|---|---|---|---|
-| Events | `events.state` includes `started`, and **nothing in the tree ever writes it** — no `/start` route, no `update({state:"started"})` anywhere | CODE + OWNER | Events lane | **In flight** | derived transition, flag-gated FALSE; the derived-vs-host-initiated choice is the owner decision `EVENT_START_TRANSITION` | **Live now**, and larger than it looks |
+| Events | `events.state` includes `started`, and **nothing in the tree ever wrote it** — no `/start` route, no `update({state:"started"})` anywhere (corrected 2026-12-30: `lib/eventLifecycle.ts` now writes it, only behind `event_start_transition_enabled`) | CODE + OWNER | Events lane | **In flight** | derived transition, flag-gated FALSE; the derived-vs-host-initiated choice is the owner decision `EVENT_START_TRANSITION` | **Live now**, and larger than it looks |
 
 Measured on production 2026-09-07:
 
@@ -51,14 +51,14 @@ Measured on production 2026-09-07:
 | `started` | **0** | — |
 
 **Eight code paths depend on the state that is never reached**, and one of them
-is a hard block: `routes/events.ts:4563-4565` refuses `POST .../complete` unless
+is a hard block: `routes/events.ts:5156-5158` refuses `POST .../complete` unless
 `state === 'started'`, so **no event can be completed through the API at all**.
 Production nonetheless holds 7 completed events, which means a second,
 undocumented path put them there — itself worth establishing.
 
-The others: two gates at `events.ts:3491,:3552` permanently closed;
+The others: two gates at `events.ts:4049,:4110` permanently closed;
 `BROWSE_STATES`; `pulse.ts:1224,1271,1757`; Passport's `LIVE_EVENT_STATES` in
-two services; and `TrustEventService.ts:612 EVENT_HOST_CANCEL_TRIGGER_STATES`.
+two services; and `TrustEventService.ts:632 EVENT_HOST_CANCEL_TRIGGER_STATES`.
 Downstream, the Trust type `event_attendee_no_show` has an emitter that is
 unreachable for exactly this reason — so it is not "unwired", it is wired to a
 state the product never enters.
@@ -131,7 +131,7 @@ zone covering the viewport, Crowd Flow refuses rather than approximating.
 | `TRUST_OVERRIDE_PIN_OR_CAP` | *nothing* | **OWNER** | Nothing live turns on it | **NEW 2026-09-08.** The last open row in census-trust, and the only thing between Trust and 100 % — see below |
 | `MESSAGING_DEGRADED_READ_POSTURE` | *nothing* | **OWNER** | Yes, safely | **NEW 2026-09-08.** 43 enrichment reads across ~15 endpoints: 503 or degrade visibly — see below |
 | `TRIP_CREW_SIGNAL_ROLE_COVERAGE` | *nothing* | **OWNER** | Yes, but it WIDENS a gate | **NEW 2026-09-08.** `domain/trips/invariants/tripMembership.ts` omits `co_host` and `viewer` while claiming to mirror `getMemberRole` — see below |
-| `LAYOVER_RETURN_REMINDER_DELIVERY` | *nothing* | **OWNER** | Yes, safely | **NEW 2026-09-08.** The server-side push path for the return deadline is dead code — see below |
+| `LAYOVER_RETURN_REMINDER_DELIVERY` | *nothing* | **DECIDED 2026-12-27** | Yes, safely | The server sends, the phone's own alerts stay as the backup. Built behind a switch that is off; migration 4462 is not applied — see below |
 | `MODERATION_TARGET_NULLABILITY` | *needs a schema change* | **OWNER** | No | **NEW 2026-09-08.** `moderation_actions.target_user_id` is NOT NULL, which is what forces the skip-vs-fabricate dilemma — see below |
 | `INTERACTION_COOLDOWN_READ_DIRECTION` | *nothing* | **OWNER** | Yes, safely | **NEW 2026-09-08.** A measured fail-open; flipping it blocks legitimate pairs during an outage across 15+ routes — see below |
 | ~~`WALL_ACCENT_COLOUR`~~ | *nothing* | **OWNER** | — | **RESOLVED 2026-09-14: SPEC IS STALE.** `docs/architecture/brand-palette-decision.md`. Closed `census-wall.md` W166 and `census-passport.md` P129/P132 — see below, entry kept in full |
@@ -284,11 +284,11 @@ for that reason, not because the work is hard.
 
 ### `MAP_CANCELLED_TRIP_VISIBILITY` — two surfaces already disagree
 
-Measured 2026-09-08. `lib/mapProjectionTripRead.ts:195` filters trips only on
-`.not("status","is",null)`, so a CANCELLED trip is projected onto the map (scoped
-to trips the viewer is an accepted member of). `TRIP_DISCOVERY_EXCLUDED_STATUSES`
-in `domain/trips/contracts/tripDiscoveryProjection.ts:93` excludes `draft`, `cancelled` and
-`archived` from discovery.
+On 2026-09-08 the map showed cancelled trips within the viewer's accepted
+membership scope. The canonical map query still requires only a non-null status
+(`artifacts/api-server/src/lib/mapProjectionTripRead.ts:212#.not("status", "is", null)`).
+Discovery excludes `draft`, `completed`, `cancelled` and `archived`
+(`artifacts/api-server/src/domain/trips/contracts/tripDiscoveryProjection.ts:94#export const TRIP_DISCOVERY_EXCLUDED_STATUSES`).
 
 So the decision is not hypothetical and it is not "what should we do one day":
 the two surfaces take DIFFERENT answers today, from the same status column. Both
@@ -630,19 +630,19 @@ correctly. What must be decided is whether the crew signal covers `co_host` and
 `viewer`, or whether the header is wrong and should be narrowed to match the
 code.
 
-### `LAYOVER_RETURN_REMINDER_DELIVERY` — the "head back NOW" push has no sender
+### `LAYOVER_RETURN_REMINDER_DELIVERY` — who sends "head back now"
+
+**Decided by the owner on 27 December 2026: the server sends the two timed return
+reminders** ("soon", 30 minutes before the return time, and "now", at it). The
+phone keeps its own alerts as a backup, because a push cannot reach a phone
+without a connection. `LayoverReturnReminders.ts` is the sender, off until
+`layover_server_return_reminders_enabled` is switched on (migration 4462, not
+applied). An app that does not know it gets no timed push and warns by itself.
 
 `sendReturnDeadlineReminder` (`src/services/airport/LayoverNotificationService.ts`)
-has **zero references anywhere, including tests**. It is the function that
-composes *"🚨 Head back to the airport NOW"* and *"You must be back at the
-airport by X to board safely."* `POST /return-deadline` persists
-`return_reminder_at`, and the route comment says the client reschedules local
-notifications.
-
-So either the server-side push is meant to exist and is dead, or the reminder is
-client-only by design and the composer is vestigial. That is a product decision
-about a SAFETY notification — the one class where "we thought the other side was
-doing it" is least acceptable — and it is recorded rather than guessed.
+is not that sender: only its tests call it. Still open: proof on physical phones
+that a push and the phone's own alert of the same name replace each other. When
+the app is closed and online, both are heard, a minute or two apart.
 
 ### `MODERATION_TARGET_NULLABILITY` — the column shape is what forces the dilemma
 
@@ -774,7 +774,7 @@ on the answer, and no code change improves the situation before it.
 > | row | outcome | why |
 > |---|---|---|
 > | `census-wall.md` W166 | **W → C** | the colour half was the whole remainder; the structural half is enforced by a test that binds on token NAMES, not hexes, so it held either way. `census-wall.md` §10.1 |
-> | `census-passport.md` P129 | **W → C** | a pure colour-to-role clause; seal red `#D32F2F` is ratified and is what ships. `census-passport.md` §15.1 |
+> | `census-passport.md` P129 | **W → C** | a pure colour-to-role clause; seal red `#D32F2F` is ratified and is what ships. `census-passport.md` §15.1. Since 2026-12-31 the accent is vermilion (owner, `docs/architecture/brand-palette-decision.md` §7) |
 > | `census-passport.md` P132 | **W → C** | and the row's own evidence was FALSE — teal-ink already carried availability and social context; the ruling's contribution was ratifying that a Passport screen may draw from the shared palette. `census-passport.md` §15.4 |
 > | `census-passport.md` P128 | **stays W** | half-closed. Surfaces ratified; *"dark-mode first"* is a THEME criterion the ruling reserves in terms, and the Passport has no dark mode at all. Now `PASSPORT_DARK_MODE_FIRST`, below |
 > | `census-passport.md` P13 | **stays W** | a composition, not a colour — the ruling's own worked counter-example. *"The mockup approves the palette only — not a new layout"* |
@@ -888,7 +888,7 @@ them.
   `src/features/passport/` returns **0**. `PP` is a single frozen object with one
   value per role and no dark counterpart, read directly by 60+ call sites with no
   theme provider between them. The client's only two scheme readers are
-  `travel-buddy-standalone/src/features/telegraph/theme/telegraphTheme.ts:117#const scheme = useColorScheme();`
+  `travel-buddy-standalone/src/features/telegraph/theme/telegraphTheme.ts:147#const scheme = useColorScheme();`
   and the tab bar, neither of which is a Passport surface. **The Passport does not
   have a light-first dark mode. It has one theme.**
 
@@ -940,7 +940,7 @@ used everywhere and is not the problem. The RESOLUTION is copied.
 | `lib/mapTravelers.ts` | canonical | was inline, order correct | **fixed** — now requests `buildMapPresenceProjections` (P98) |
 | `services/passport/PassportConsumerProjections.ts` | canonical | **a FIFTH copy, added by the fix above** | **fixed** — see below |
 | `lib/inputAssistance/searchCandidates.ts:614` | canonical | `p.name` ALONE, and `display_name` was not even in the SELECT | **fixed** — adopts `presentedName`; a user with a display name was shown the other one |
-| `routes/compass.ts:3786` | canonical | `display_name ?? name ?? username` inline | **NOT fixed — see below** |
+| `routes/compass.ts:3820` | canonical | `display_name ?? name ?? username` inline | **NOT fixed — see below** |
 | `services/passport/PassportProjectionService.ts` | canonical | canonical | fine |
 
 ### The fifth copy, written by the commit that removed the first
@@ -992,7 +992,7 @@ NOT-BUILT row in that census (150 C / 17 W / 1 N / 1 ?).
 
 Passport spec §11 names seven capabilities derived from trust evidence + domain
 policy. Six exist and are derived server-side in
-`services/passport/PassportProjectionService.ts:759#export function buildOwnerCapabilities`:
+`services/passport/PassportProjectionService.ts:760#export function buildOwnerCapabilities`:
 
 ```
 canJoinPublicTrip · canHostTrip · canCreateLargePlan
@@ -1486,8 +1486,8 @@ unchanged from the day this entry was opened.
 ### Why no pull request can catch this, which is worth knowing before the next green is believed
 
 `db:apply-migrations` and `certify:migrations` are gated on
-`github.ref == 'refs/heads/main'` (`live-db.yml:814#migrations — apply to the sanctioned CI project` and
-`live-db.yml:839#migrations — certify the apply landed`). A PR's
+`github.ref == 'refs/heads/main'` (`live-db.yml:820#migrations — apply to the sanctioned CI project` and
+`live-db.yml:845#migrations — certify the apply landed`). A PR's
 `schema-drift` job runs the **dry run** and then skips both. So #481 was
 truthfully 27 of 27 green and that green **never covered this gate** — the first
 execution of `certify:migrations` against a change is the push build after it

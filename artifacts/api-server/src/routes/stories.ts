@@ -1,7 +1,7 @@
 /**
  * Stories routes
  *
- * POST   /stories                       — create story (auto-sets expires_at = +24h)
+ * POST   /stories                       — create story (auto-sets expires_at = +24h); a retry returns the original (4410). POST /stories/publication/cancel settles an unconfirmed one
  * GET    /stories/feed                  — active stories from followed/crew/circle (grouped by owner)
  * GET    /stories/:id                   — get story (privacy + block + expiry gated); records view
  * DELETE /stories/:id                   — owner soft-delete
@@ -16,13 +16,13 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js"; import { dispatchMemoryCommand } from "../services/memory/MemoryDomainService.js"; import { readMemoryCommandEnvelope, sendMemoryCommandRejection } from "../lib/memoryCommandBus.js"; // census H155/H156: save-to-highlight crosses the §17 boundary (one line, so no cited line moves)
+import { requireUser, sendError, isAcceptedMembership as isAcceptedMembershipRow } from "../lib/http.js"; import { dispatchMemoryCommand } from "../services/memory/MemoryDomainService.js"; import { readMemoryCommandEnvelope, sendMemoryCommandRejection } from "../lib/memoryCommandBus.js"; // census H155/H156: save-to-highlight crosses the §17 boundary (one line, so no cited line moves)
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
-import { appStorageUrlInfo } from "../lib/mediaUrl.js";
-import { ownerFromPath } from "../lib/mediaAccess.js";
-import { resolveHighlightVisibilityForStory, PROMOTABLE_STORY_VISIBILITIES } from "../lib/storyHighlightVisibility.js";
+import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { withoutPlaceWhileThere } from "../lib/delayedPosting.js";
+import { ownerFromPath } from "../lib/mediaAccess.js"; import { answerPublication, cancelStoryPublication, pickColumns } from "../services/stories/storyPublication.js";
+import { excludesStoryViewer, resolveHighlightVisibilityForStory, PROMOTABLE_STORY_VISIBILITIES } from "../lib/storyHighlightVisibility.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js";
 
@@ -71,23 +71,13 @@ async function storiesEnabled(sc: any): Promise<boolean> {
  * This is the same defect migration 2530 repaired in the RLS policy behind
  * highlights (highlights_select_active), and the same one routes/highlights.ts
  * fixed app-side in sharesAcceptedTrip. Stories carried it untouched. The rule
- * is duplicated here rather than imported because that is already this repo's
- * shape for it (lib/circleAccessGuard.ts, lib/mediaEligibility.ts,
- * routes/geofence.ts and routes/highlights.ts each hold their own copy); a
- * single home for all five is worth doing and is not this change.
+ * uses the same membership predicate as the Trips owner in lib/http.ts.
  *
  * FAIL CLOSED. supabase-js RESOLVES on a database error, so an unchecked
  * `.data` reads as an empty result. Every read below checks `.error` and
  * returns { ok: false }; callers withhold rather than serve on the strength of
  * a lookup that did not happen.
  * ============================================================================ */
-const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
-
-function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null }): boolean {
-  if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role)) return false;
-  return r.status == null || r.status === "accepted";
-}
-
 type CrewRead = { ok: true; ids: Set<string> } | { ok: false; error: unknown };
 
 /**
@@ -97,21 +87,8 @@ type CrewRead = { ok: true; ids: Set<string> } | { ok: false; error: unknown };
  * status='removed' is NOT crew).
  */
 async function acceptedCrewOfTrip(sc: any, tripId: string): Promise<CrewRead> {
-  const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
-    sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
-  ]);
-  if (rows.error) return { ok: false, error: rows.error };
-  if (trip.error) return { ok: false, error: trip.error };
-  const ids = new Set<string>();
-  const rowUsers = new Set<string>();
-  for (const r of (rows.data ?? []) as any[]) {
-    rowUsers.add(r.user_id as string);
-    if (isAcceptedMembershipRow(r)) ids.add(r.user_id as string);
-  }
-  const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
-  if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);
-  return { ok: true, ids };
+  const crews = await acceptedCrews(sc, [tripId]);
+  return crews.ok ? { ok: true, ids: crews.byTrip.get(tripId) ?? new Set() } : crews;
 }
 
 /** The trips `userId` is accepted crew of, owner fallback included. */
@@ -211,17 +188,18 @@ const undecidable = (error: unknown): StoryAccess => ({ allowed: false, reason: 
 export async function checkStoryAccess(sc: any, story: any, viewerId: string): Promise<StoryAccess> {
   if (viewerId === story.owner_id) return ALLOW;
 
-  if (await isBlocked(sc, story.owner_id, viewerId)) return DENY;
+  if (excludesStoryViewer(story, viewerId) || await isBlocked(sc, story.owner_id, viewerId)) return DENY;
+  const closed = (await refusedOwners(sc, viewerId, [story.owner_id], undefined, "story")).get(story.owner_id); if (closed) return closed === "owner_unreadable" ? undecidable({ code: closed, message: "the account of the owner could not be read" }) : DENY; // the owner's account
+  const vis: StoryVisibility = story.visibility;
 
-  const vis: StoryVisibility = story.visibility ?? "public";
-
-  if (vis === "public") return ALLOW;
-
+  // A legacy close-friends flag can narrow an audience, never widen it.
   if (vis === "close_friends" || story.close_friends_only) {
     const r = await isCloseFriend(sc, story.owner_id, viewerId);
     if (!r.ok) return undecidable(r.error);
-    return r.allowed ? ALLOW : DENY;
+    if (!r.allowed) return DENY;
+    if (vis === "close_friends") return ALLOW;
   }
+  if (vis === "public") return ALLOW;
 
   if (vis === "friends_only") {
     const [fwd, back] = await Promise.all([
@@ -256,11 +234,7 @@ export async function checkStoryAccess(sc: any, story: any, viewerId: string): P
   }
 
   if (vis === "custom") {
-    const hidden: string[] = story.hidden_user_ids ?? [];
-    const allowed: string[] = story.allowed_user_ids ?? [];
-    if (hidden.includes(viewerId)) return DENY;
-    if (allowed.includes(viewerId)) return ALLOW;
-    return DENY;
+    return Array.isArray(story.allowed_user_ids) && story.allowed_user_ids.includes(viewerId) ? ALLOW : DENY;
   }
 
   return DENY;
@@ -285,6 +259,14 @@ export const STORY_COLS = "id, owner_id, media_url, media_type, caption, visibil
 
 // ── POST /stories — create ────────────────────────────────────────────────────
 
+// The full audience is needed for authorization, but only the author can
+// inspect their allow and hide lists. Never include them on a viewer card.
+function storyForReader(row: Record<string, any>, viewer: string) {
+  if (row.owner_id === viewer) return row;
+  const { allowed_user_ids: _allowed, hidden_user_ids: _hidden, ...visible } = row;
+  return visible;
+}
+
 const createStorySchema = z.object({
   mediaUrl:       z.string().min(1, "mediaUrl is required"),
   mediaType:      z.string().min(1),
@@ -295,8 +277,8 @@ const createStorySchema = z.object({
   closeFriendsOnly: z.boolean().optional().default(false),
   tripId:         z.string().uuid().nullable().optional(),
   eventId:        z.string().uuid().nullable().optional(),
-  placeId:        z.string().max(200).nullable().optional(),
-  hideViewerList: z.boolean().optional().default(false),
+  placeId:        z.string().max(200).nullable().optional(), showPlaceNow: z.boolean().optional(), // lib/delayedPosting
+  hideViewerList: z.boolean().optional().default(false), operationId: z.string().uuid().optional(), // one share across retries; app versions before 4410 send none
 });
 
 router.post("/stories", asyncHandler(async (req, res) => {
@@ -314,7 +296,7 @@ router.post("/stories", asyncHandler(async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-  const d = parsed.data;
+  const d = await withoutPlaceWhileThere(sc, user.id, parsed.data);
 
   /**
    * mediaUrl must be OUR storage, and must be an object THIS user uploaded.
@@ -351,11 +333,19 @@ router.post("/stories", asyncHandler(async (req, res) => {
     return;
   }
 
+  if (d.visibility === "trip_crew" && !d.tripId) {
+    sendError(res, "invalid_payload", "Choose a trip before sharing with its crew.");
+    return;
+  }
+  if (d.tripId) {
+    const crew = await acceptedCrewOfTrip(sc, d.tripId);
+    if (!crew.ok) { sendError(res, "degraded_unavailable", "Trip membership could not be verified."); return; }
+    if (!crew.ids.has(user.id)) { sendError(res, "forbidden", "You must be a member of this trip."); return; }
+  }
+
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
-  const { data, error } = await client
-    .from("stories")
-    .insert({
+  const row = {
       owner_id:           user.id,
       media_url:          d.mediaUrl,
       media_type:         d.mediaType,
@@ -370,9 +360,11 @@ router.post("/stories", asyncHandler(async (req, res) => {
       hide_viewer_list:   d.hideViewerList,
       expires_at:         expiresAt,
       state:              "active",
-    })
-    .select(STORY_COLS)
-    .single();
+  };
+  // Install 4399 and then 4410 before this API. An unverified 4410 blocks all clients.
+  // Only a missing RPC after readiness passes permits the old insert for an app without an operation ID.
+  if (await answerPublication(res, sc, user.id, d.operationId ?? null, mediaRef, row, STORY_COLS)) return;
+  const { data, error } = await client.from("stories").insert(row).select(STORY_COLS).single();
 
   if (error) {
     req.log.error({ err: error }, "Failed to create story");
@@ -466,21 +458,16 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
   // Get trip member IDs for shared trips (for trip_crew visibility).
   // Accepted crew only, owner fallback included, and an unreadable crew refuses
   // for the same reason as the context reads above.
+  const crews = await acceptedCrews(sc, viewerTripIds);
+  if (!crews.ok) {
+    req.log.error({ err: crews.error, viewerId: user.id }, "stories/feed: trip crew unreadable");
+    sendError(res, "degraded_unavailable", "We could not load your stories feed. Please try again.");
+    return;
+  }
+  // The union only finds candidate authors. Each story still needs its own trip.
   const tripCrewIds = new Set<string>();
-  if (viewerTripIds.length > 0) {
-    const crews = await Promise.all(viewerTripIds.map((t) => acceptedCrewOfTrip(sc, t)));
-    const crewErr = crews.find((c) => !c.ok);
-    if (crewErr) {
-      req.log.error({ err: (crewErr as { error: unknown }).error, viewerId: user.id },
-        "stories/feed: trip crew unreadable — refusing rather than reporting an empty feed");
-      sendError(res, "degraded_unavailable", "We could not load your stories feed. Please try again.");
-      return;
-    }
-    for (const c of crews) {
-      for (const uid of (c as { ids: Set<string> }).ids) {
-        if (uid !== user.id) tripCrewIds.add(uid);
-      }
-    }
+  for (const ids of crews.byTrip.values()) {
+    if (ids.has(user.id)) for (const uid of ids) if (uid !== user.id) tripCrewIds.add(uid);
   }
 
   // Fetch active stories from relevant users — over-fetch then filter
@@ -490,14 +477,14 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { data: storyRows, error } = await sc
+  const { data: storyRows, error } = await readFirstByIds(candidateOwners, (part) => sc
     .from("stories")
     .select(STORY_COLS)
-    .in("owner_id", candidateOwners)
+    .in("owner_id", part)
     .eq("state", "active")
-    .gt("expires_at", now)
-    .order("created_at", { ascending: false })
-    .limit(limit * 5);
+    .gt("expires_at", now),
+    // The newest of all of them, however many reads it takes to name them.
+    { order: [{ column: "created_at", ascending: false }], limit: limit * 5 });
 
   if (error) {
     req.log.error({ err: error }, "Failed to load story feed");
@@ -506,25 +493,26 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
   }
 
   // Filter by blocks + visibility
-  const visible = (storyRows ?? []).filter((s: any) => {
+  const admitted = (storyRows ?? []).filter((s: any) => {
     if (isExcluded(blockedIds, s.owner_id as string)) return false;
     if (s.owner_id === user.id) return true;
+    if (excludesStoryViewer(s, user.id)) return false;
     const vis: StoryVisibility = s.visibility;
-    if (vis === "public") return true;
-    if (vis === "close_friends" || s.close_friends_only) return closeFriendOfOwnerIds.has(s.owner_id as string);
+    if ((vis === "close_friends" || s.close_friends_only) && !closeFriendOfOwnerIds.has(s.owner_id)) return false;
+    if (vis === "public" || vis === "close_friends") return true;
     // friends_only = mutual follow: viewer follows owner AND owner follows viewer back
     if (vis === "friends_only") return followingIds.has(s.owner_id as string) && followerIds.has(s.owner_id as string);
     if (vis === "circle_only") return circleOwnerIds.has(s.owner_id as string);
-    if (vis === "trip_crew") return tripCrewIds.has(s.owner_id as string);
+    if (vis === "trip_crew") {
+      const crew = crews.byTrip.get(s.trip_id);
+      return !!crew && crew.has(user.id) && crew.has(s.owner_id);
+    }
     if (vis === "custom") {
-      const hidden: string[] = s.hidden_user_ids ?? [];
-      const allowed: string[] = s.allowed_user_ids ?? [];
-      if (hidden.includes(user.id)) return false;
-      return allowed.includes(user.id);
+      return Array.isArray(s.allowed_user_ids) && s.allowed_user_ids.includes(user.id);
     }
     return false;
-  });
-
+  }); const owners = await askOwners(sc, user.id, admitted.map((s: any) => s.owner_id as string), req.log, "stories/feed"); // each owner's account, in one read
+  if (owners.unreadable) { sendError(res, "degraded_unavailable", "We could not load your stories feed. Please try again."); return; } const visible = admitted.filter((s: any) => owners.isOpen(s.owner_id));
   // Group by owner
   const ownerMap = new Map<string, any[]>();
   for (const s of visible) {
@@ -540,9 +528,9 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
   // Fetch view states + author profiles
   const allStoryIds = visible.map((s: any) => s.id as string);
   const [viewedRows, profileRows] = await Promise.all([
-    sc.from("story_views").select("story_id").eq("viewer_id", user.id).in("story_id", allStoryIds),
-    sc.from("profiles").select("id, handle, name, avatar_url, verified").in("id", ownerIds),
-  ]);
+    readByIds(allStoryIds, (part) => sc.from("story_views").select("story_id").eq("viewer_id", user.id).in("story_id", part)),
+    readByIds(ownerIds, (part) => sc.from("profiles").select("id, handle, name, avatar_url, verified").in("id", part)),
+  ]); if (profileRows.error) { req.log.error({ err: profileRows.error, viewerId: user.id }, "stories/feed: authors unreadable"); sendError(res, "degraded_unavailable", "We could not load your stories feed. Please try again."); return; } const failed = new FailedSources(req.log, "stories/feed"); if (viewedRows.error) failed.note("story_views", viewedRows.error); // then "seen" is not known, and the answer names what is missing
 
   const viewedSet = new Set<string>((viewedRows.data ?? []).map((r: any) => r.story_id as string));
   const allowedNames = await nameVisibilitySet(sc, ownerIds);
@@ -554,8 +542,8 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
 
   const users = ownerIds.slice(0, limit).map((ownerId) => {
     const stories = (ownerMap.get(ownerId) ?? []).map((s: any) => ({
-      ...s,
-      viewedByMe: viewedSet.has(s.id),
+      ...storyForReader(s, user.id),
+      viewedByMe: viewedRows.error ? null : viewedSet.has(s.id),
     }));
     return {
       userId: ownerId,
@@ -565,7 +553,7 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
     };
   });
 
-  res.status(200).json({ users });
+  res.status(200).json({ users, ...failed.body() });
 }));
 
 // ── GET /stories/:id — get single story ──────────────────────────────────────
@@ -585,30 +573,34 @@ router.get("/stories/:id", asyncHandler(async (req, res) => {
   // on a DB error, so `const { data: story }` bound null and every one of these
   // handlers answered a table outage with "Story not found" — a statement about
   // the owner's content made from a lookup that never happened. §28.11.
-  const { data: story, error: storyErr } = await sc
-    .from("stories")
-    .select(STORY_COLS)
-    .eq("id", id)
-    .maybeSingle();
+  //
+  // Who may open it is decided once, in readStoryFor (foot of file): a report of
+  // a story is taken on the same answer, so the two cannot come apart.
+  const view = await readStoryFor(sc, user.id, id);
 
-  if (storyErr) {
-    req.log.error({ err: storyErr, storyId: id }, "stories: story read failed");
-    sendError(res, "db_error", storyErr.message);
+  if (!view.ok && view.reason === "unreadable") {
+    req.log.error({ err: view.error, storyId: id }, "stories: story read failed");
+    sendError(res, "db_error", view.error.message);
     return;
   }
-  if (!story) { sendError(res, "not_found", "Story not found"); return; }
-  if ((story as any).state !== "active") { sendError(res, "not_found", "Story not found"); return; }
-  if (new Date((story as any).expires_at) <= new Date()) { sendError(res, "not_found", "Story not found"); return; }
+  if (!view.ok && view.reason === "refused") {
+    denyStory(req, res, view.access, id);
+    return;
+  }
+  // Missing, not active any more, or its time is over: one answer.
+  if (!view.ok) { sendError(res, "not_found", "Story not found"); return; }
+  const { story } = view;
 
-  const access = await checkStoryAccess(sc, story, user.id);
-  if (!access.allowed) { denyStory(req, res, access, id); return; }
-
-  // Record view (upsert, non-fatal) for non-owners
+  // A missing receipt must not mark this story seen. A failed view write
+  // still leaves the already-authorized content readable.
+  let viewedByMe = false;
   if (user.id !== (story as any).owner_id) {
-    await sc
-      .from("story_views")
-      .upsert({ story_id: id, viewer_id: user.id, viewed_at: new Date().toISOString() }, { onConflict: "story_id,viewer_id" })
-      .then(undefined, () => {});
+    try {
+      const result = await sc.from("story_views")
+        .upsert({ story_id: id, viewer_id: user.id, viewed_at: new Date().toISOString() }, { onConflict: "story_id,viewer_id" });
+      viewedByMe = result?.error === null;
+    } catch { viewedByMe = false; }
+    if (!viewedByMe) req.log.warn("story view write unconfirmed");
   }
 
   // Get view count for owner
@@ -618,9 +610,7 @@ router.get("/stories/:id", asyncHandler(async (req, res) => {
     viewCount = count ?? 0;
   }
 
-  const viewedByMe = user.id !== (story as any).owner_id;
-
-  res.status(200).json({ ...(story as any), viewCount, viewedByMe });
+  res.status(200).json({ ...storyForReader(story, user.id), viewCount, viewedByMe });
 }));
 
 // ── DELETE /stories/:id — soft-delete ────────────────────────────────────────
@@ -645,7 +635,7 @@ router.delete("/stories/:id", asyncHandler(async (req, res) => {
     return;
   }
   if (!story) { sendError(res, "not_found", "Story not found"); return; }
-  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can delete this story"); return; }
+  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can delete this story"); return; } if ((story as any).state === "removed") { sendError(res, "forbidden", "This story was removed and can no longer be changed", { exposeDetail: true }); return; } // a moderator's decision: as `deleted` it could be restored and posted again
 
   // `.select("id")` is what makes this a real answer.
   //
@@ -660,7 +650,7 @@ router.delete("/stories/:id", asyncHandler(async (req, res) => {
     .from("stories")
     .update({ state: "deleted" })
     .eq("id", id)
-    .eq("owner_id", user.id)
+    .eq("owner_id", user.id).in("state", ["active", "expired", "saved", "deleted"]) // not `removed`, also when that happens in between
     .select("id");
 
   if (error) { req.log.error({ err: error }, "Failed to delete story"); sendError(res, "db_error", error.message); return; }
@@ -750,13 +740,13 @@ router.post("/stories/:id/reply", asyncHandler(async (req, res) => {
 
   const { data, error } = await client
     .from("story_replies")
-    .insert({ story_id: id, user_id: user.id, message: parsed.data.message })
-    .select("id, story_id, user_id, message, created_at")
+    .insert({ story_id: id, user_id: user.id, message: "Private reply" }) // CB123: never the words. The chat has them, perhaps encrypted, and nothing reads them here.
+    .select("id, story_id, user_id, created_at")
     .single();
 
   if (error) { req.log.error({ err: error }, "Failed to insert story reply"); sendError(res, "db_error", error.message); return; }
 
-  res.status(201).json(data);
+  res.status(201).json({ ...data, message: parsed.data.message }); // installed apps go on to the chat only when their own text comes back
 }));
 
 // ── GET /stories/:id/viewers — owner-only viewer list ────────────────────────
@@ -863,7 +853,7 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-
+  const attempt = async (): Promise<boolean> => { // It has answered, or it says false: nothing of it is left, and the story has to be looked at again.
   const { data: story, error: storyErr } = await sc
     .from("stories")
     .select("id, owner_id, media_url, media_type, caption, state, expires_at, saved_to_highlight_id, visibility, close_friends_only, hidden_user_ids, allowed_user_ids, trip_id")
@@ -873,11 +863,11 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
   if (storyErr) {
     req.log.error({ err: storyErr, storyId: id }, "stories: save-to-highlight pre-read failed");
     sendError(res, "db_error", storyErr.message);
-    return;
+    return true;
   }
-  if (!story || (story as any).state === "deleted" || (story as any).state === "removed") { sendError(res, "not_found", "Story not found"); return; } // a deleted or moderator-removed Story never becomes a Highlight
-  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can save this story"); return; }
-  if ((story as any).saved_to_highlight_id) { res.status(200).json({ highlightId: (story as any).saved_to_highlight_id }); return; }
+  if (!story || (story as any).state === "deleted" || (story as any).state === "removed") { sendError(res, "not_found", "Story not found"); return true; } // a deleted or moderator-removed Story never becomes a Highlight
+  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can save this story"); return true; }
+  const link: string | null = (story as any).saved_to_highlight_id ?? null, made = await savedBefore(req, res, sc, story as any); if (!made) return true; // it is saved, or cannot be
 
   // The Highlight's audience must never be WIDER than the Story's. This used to
   // hard-code `visibility: "public"`, so a close-friends Story became a public
@@ -902,7 +892,7 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
       highlightVisibility: null,
       promotableStoryVisibilities: PROMOTABLE_STORY_VISIBILITIES,
     });
-    return;
+    return true;
   }
 
   // Create a highlight from this story (24h highlight — saved stories get a 24h highlight window from now)
@@ -911,13 +901,13 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
   // the kernel writes highlight.created + highlight.published in the creating
   // transaction. Kernel OFF (the seed): the direct insert, moved verbatim.
   const envelope = readMemoryCommandEnvelope(req); // judged only on the kernel path (verifier F2)
-  const created = await dispatchMemoryCommand<{ id: string }>({
+  const created = await dispatchMemoryCommand<{ id: string; linked?: boolean }>({
     sc: client,
     commandType: "CREATE_HIGHLIGHT",
     memoryId: null,
     highlightId: null,
     actorUserId: user.id,
-    idempotencyKey: envelope.ok ? envelope.idempotencyKey : "",
+    idempotencyKey: made.key, // the same tap has one key until the highlight it made is over; the app sends one that never changes
     kernelEnvelopeError: envelope.ok ? null : envelope.message,
     legacyUnaudited: true,
     payload: {
@@ -927,9 +917,9 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
       visibility: decision.visibility,
       expires_in_hours: 24,
       filter_id: "original",
-      filter_intensity: 100,
+      filter_intensity: 100, source_story_id: id, // 4475 makes it and links the story in one step
     },
-    fromKernelResult: (r: any) => ({ id: String(r?.id ?? "") }),
+    fromKernelResult: (r: any) => ({ id: String(r?.id ?? ""), linked: r?.linked === true }),
     legacy: async () => {
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
@@ -956,11 +946,11 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
     },
   });
   if (!created.ok) {
-    if ("rejection" in created) { sendMemoryCommandRejection(res, created.rejection, req.log); return; }
+    if ("rejection" in created && created.rejection.reason === "HIGHLIGHT_STORY_CHANGED") return false; if ("rejection" in created) { sendMemoryCommandRejection(res, created.rejection, req.log); return true; }
     sendError(res, created.http.code as any, created.http.message);
-    return;
+    return true;
   }
-  const highlight = { id: created.body.id };
+  const highlight = { id: created.body.id }; if (created.duplicate) { if (!(await isShown(sc, user.id, highlight.id))) return false; } /* a tap whose highlight is over by now */ else if (created.body.linked) { res.status(201).json({ highlightId: highlight.id, linked: true }); return true; }
 
   // Link story → highlight.
   //
@@ -978,14 +968,14 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
   // honestly instead: `linked: false` says the Story is not marked saved and a
   // second call will mint a second Highlight, which a client can surface and an
   // operator can see in the log.
-  const { data: linkedRows, error: linkErr } = await client
+  const linking = client
     .from("stories")
     .update({ saved_to_highlight_id: (highlight as any).id, state: "saved" })
     .eq("id", id)
-    .eq("owner_id", user.id)
-    .select("id");
+    .eq("owner_id", user.id).in("state", ["active", "expired", "saved"]); // not one that was taken down or deleted in between
+  const { data: linkedRows, error: linkErr } = await (link === null ? linking.is("saved_to_highlight_id", null) : linking.eq("saved_to_highlight_id", link)).select("id"); // nor one that another tap saved
 
-  const linked = !linkErr && Array.isArray(linkedRows) && linkedRows.length > 0;
+  const kept = !linkErr && Array.isArray(linkedRows) && linkedRows.length > 0 ? { linked: true } : await settleUnlinked(req, res, sc, { id, link }, { ...highlight, ownerId: user.id, own: !created.duplicate }); if ("done" in kept) return kept.done; const linked = kept.linked;
   if (!linked) {
     req.log.error(
       { err: linkErr, storyId: id, highlightId: (highlight as any).id, rows: (linkedRows as any[] | null)?.length ?? null },
@@ -993,7 +983,7 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
     );
   }
 
-  res.status(201).json({ highlightId: (highlight as any).id, linked });
+  res.status(201).json({ highlightId: (highlight as any).id, linked }); return true; }; for (let look = 0; look < 4; look += 1) if (await attempt()) return; sendError(res, "degraded_unavailable", COULD_NOT_SAVE);
 }));
 
 // ── Expiry sweeper (called by health/cleanup cron) ────────────────────────────
@@ -1060,17 +1050,27 @@ router.get("/me/stories", asyncHandler(async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
   if (!(await storiesEnabled(sc))) { sendError(res, "feature_disabled", "Stories are not enabled"); return; }
 
-  const { data: rows, error } = await sc
-    .from("stories")
-    .select(STORY_COLS)
-    .eq("owner_id", user.id)
-    .eq("state", "active")
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: true })
-    .limit(100);
+  res.set("Cache-Control", "private, no-store");
+  const upload = req.get("X-Story-Upload");
+  if (upload !== undefined && !/^(?:capture-stamps\/)?[A-Za-z0-9_-]{1,128}\.[A-Za-z0-9]{1,10}$/.test(upload)) {
+    sendError(res, "invalid_payload", "Invalid story upload reference.");
+    return;
+  }
+  // Confirmation narrows the same owner read before the ordinary list limit.
+  // Two matching rows prove ambiguity. Never accept an owner from the client.
+  let query = sc.from("stories").select(STORY_COLS)
+    .eq("owner_id", user.id).eq("state", "active")
+    .gt("expires_at", new Date().toISOString());
+  if (upload) query = query.eq("media_url", `post-media/${user.id}/${upload}`);
+  const { data: rows, error } = await query.order("created_at", { ascending: true }).limit(upload ? 2 : 100);
   if (error) {
     req.log.error({ err: error, ownerId: user.id }, "stories/me: own stories unreadable — refusing rather than reporting none");
     sendError(res, "degraded_unavailable", "We could not load your stories. Please try again.");
+    return;
+  }
+
+  if (upload) {
+    res.status(200).json({ author: { userId: user.id, handle: null, name: null, avatarUrl: null }, stories: rows ?? [] });
     return;
   }
 
@@ -1090,4 +1090,174 @@ router.get("/me/stories", asyncHandler(async (req, res) => {
   });
 }));
 
+// ── POST /stories/publication/cancel ──────────────────────────────────────────
+//
+// "Forget" in the composer. The answer is final either way: the story was shared, or
+// this operation and its upload can never publish. It stays open while Stories are
+// switched off, because someone may still need to settle an earlier share.
+const cancelPublicationSchema = z.object({
+  operationId: z.string().uuid(),
+  mediaUrl:    z.string().min(1).nullable().optional(),
+});
+
+router.post("/stories/publication/cancel", asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
+  const parsed = cancelPublicationSchema.safeParse(req.body);
+  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload"); return; }
+  const { operationId, mediaUrl } = parsed.data;
+  const ref = mediaUrl ? appStorageUrlInfo(mediaUrl) : null;
+  if (mediaUrl && (!ref || ownerFromPath(ref.path) !== auth.user.id)) {
+    sendError(res, "invalid_payload", "mediaUrl must be media you uploaded");
+    return;
+  }
+  const result = await cancelStoryPublication(sc, auth.user.id, operationId, ref);
+  if (result.outcome === "unavailable") { sendError(res, "degraded_unavailable", "This share could not be checked. Please try again later."); return; }
+  if (result.outcome === "rate_limited") { sendError(res, "rate_limited", "Too many requests. Please try again later."); return; }
+  res.set("Cache-Control", "private, no-store");
+  res.status(200).json(result.outcome === "published"
+    ? { outcome: "shared", story: result.story && pickColumns(result.story, STORY_COLS) }
+    : { outcome: "cancelled" });
+}));
+
 export default router;
+
+/** Keep each crew separate and use the same rule for one story, publishing
+ * and the feed. A partial read cannot prove that an owner has no explicit
+ * membership row. An explicit removal always wins over owner fallback. */
+async function acceptedCrews(sc: any, tripIds: string[]): Promise<
+  { ok: true; byTrip: Map<string, Set<string>> } | { ok: false; error: unknown }
+> {
+  const byTrip = new Map<string, Set<string>>();
+  for (let i = 0; i < tripIds.length; i += 32) {
+    const ids = tripIds.slice(i, i + 32);
+    const [members, trips] = await Promise.all([
+      sc.from("trip_members").select("trip_id, user_id, role, status, permissions", { count: "exact" }).in("trip_id", ids),
+      sc.from("trips").select("id, owner_id", { count: "exact" }).in("id", ids),
+    ]);
+    for (const result of [members, trips]) {
+      if (result.error || !Array.isArray(result.data) || result.count !== result.data.length) {
+        return { ok: false, error: result.error ?? new Error("Incomplete trip roster") };
+      }
+    }
+    const owners = new Map<string, string>();
+    for (const trip of trips.data) {
+      if (!ids.includes(trip.id)) continue;
+      byTrip.set(trip.id, new Set());
+      if (trip.owner_id) owners.set(trip.id, trip.owner_id);
+    }
+    for (const row of members.data) {
+      if (row.user_id === owners.get(row.trip_id)) owners.delete(row.trip_id);
+      if (isAcceptedMembershipRow(row) && row.permissions?.access !== "retained_record_only") byTrip.get(row.trip_id)?.add(row.user_id); // the record of an ended trip is no crew (isLiveTripMember)
+    }
+    for (const [id, owner] of owners) byTrip.get(id)!.add(owner);
+  }
+  return { ok: true, byTrip };
+}
+
+import { askOwners, refusedOwners } from "../lib/contentOwnerAccounts.js";
+
+/** What GET /stories/:id decides before it shows a story. */
+export type StoryView =
+  | { ok: true; story: any }
+  | { ok: false; reason: "unreadable"; error: any }
+  /** No such row, not active any more, or its time is over. */
+  | { ok: false; reason: "missing" }
+  | { ok: false; reason: "refused"; access: StoryAccess };
+
+/** One story for one viewer. lib/reportTargetAccess.ts asks it too: whoever may open a story may report it, and nobody else. */
+export async function readStoryFor(sc: any, viewerId: string, id: string): Promise<StoryView> {
+  const { data: story, error } = await sc.from("stories").select(STORY_COLS).eq("id", id).maybeSingle();
+  if (error) return { ok: false, reason: "unreadable", error };
+  if (!story || story.state !== "active" || new Date(story.expires_at) <= new Date()) return { ok: false, reason: "missing" };
+  const access = await checkStoryAccess(sc, story, viewerId);
+  return access.allowed ? { ok: true, story } : { ok: false, reason: "refused", access };
+}
+
+import { readByIds, readFirstByIds } from "../lib/idParts.js";
+import { FailedSources } from "../lib/feedReads.js";
+import { memoryKernelClient } from "../lib/memoryCommandBus.js";
+
+/**
+ * What was made of this story before: the highlights that are shown. `takenDown` when a moderator removed one: a removal is
+ * not undone by saving the story again.
+ */
+async function highlightsOf(sc: any, story: { owner_id: string; media_url: string; saved_to_highlight_id?: string | null }): Promise<{ ok: true; live: string[]; takenDown: boolean } | { ok: false; error: unknown }> {
+  const { data, error } = await sc.from("highlights").select("id, deleted_at, expires_at").eq("owner_id", story.owner_id).eq("media_url", story.media_url).order("created_at", { ascending: false }).limit(100);
+  if (error || !Array.isArray(data)) return { ok: false, error: error ?? "no list" };
+  const link = story.saved_to_highlight_id;
+  if (link && !data.some((h: any) => h.id === link)) { // the one it leads to counts too, wherever its file is by now
+    const linked = await sc.from("highlights").select("id, deleted_at, expires_at").eq("id", link).eq("owner_id", story.owner_id).maybeSingle();
+    if (linked.error) return { ok: false, error: linked.error };
+    if (linked.data) data.push(linked.data);
+  }
+  const live = data.filter(isLive).map((h: any) => String(h.id));
+  const deleted = new Map<string, number>(data.filter((h: any) => h.deleted_at).map((h: any) => [String(h.id), Date.parse(h.deleted_at)]));
+  if (deleted.size === 0) return { ok: true, live, takenDown: false };
+  // As in takenDownContent.ts: the record of a removal has the time of the deletion it made. Any other deletion is the owner's.
+  const removals = await sc.from("moderation_actions").select("metadata, created_at").eq("target_user_id", story.owner_id).eq("action_type", "content_removed").order("created_at", { ascending: false }).limit(1000);
+  if (removals.error || !Array.isArray(removals.data)) return { ok: false, error: removals.error ?? "no list" };
+  const takenDown = removals.data.some((a: any) => a.metadata?.target_type === "highlight" && deleted.get(String(a.metadata.target_id)) === Date.parse(a.created_at));
+  return { ok: true, live, takenDown };
+}
+
+const isLive = (h: any): boolean => !h.deleted_at && (!h.expires_at || Date.parse(h.expires_at) > Date.now());
+const A_MINUTE = 60_000; // two clocks: the server gives a story its time, the database a highlight
+/** Whether this highlight is shown, and will be for as long as `until`. Null when it cannot be read. */
+async function isShown(sc: any, ownerId: string, id: string, until?: string): Promise<boolean | null> {
+  const { data, error } = await sc.from("highlights").select("id, deleted_at, expires_at").eq("id", id).eq("owner_id", ownerId).maybeSingle();
+  return error ? null : Boolean(data) && isLive(data) && !(until && data.expires_at && Date.parse(data.expires_at) < Date.parse(until) - A_MINUTE);
+}
+
+/**
+ * The key of a save. The highlight that was made last of this very story keeps its key for as long as it is shown. Once it is
+ * over, or would be over before the story, which was posted again since, the next one is named after it. Null when the record
+ * of the kernel cannot be read; without the kernel no key is kept.
+ */
+async function saveKey(sc: any, story: { id: string; owner_id: string; expires_at: string }): Promise<string | null> {
+  const first = `story-highlight:${story.id}`;
+  if (!(await memoryKernelClient(sc))) return first;
+  const { data, error } = await sc.from("memory_command_receipts").select("idempotency_key, highlight_id").eq("actor_user_id", story.owner_id).eq("command_type", "CREATE_HIGHLIGHT").like("idempotency_key", `${first}%`).order("created_at", { ascending: false }).limit(1);
+  if (error || !Array.isArray(data)) return null;
+  if (data.length === 0) return first;
+  const shown = await isShown(sc, story.owner_id, data[0].highlight_id, story.expires_at);
+  return shown === null ? null : shown ? data[0].idempotency_key : `${first}:${data[0].highlight_id}`;
+}
+
+const COULD_NOT_SAVE = "This story could not be saved. Please try again.";
+
+/** Null when it has answered: the story is saved already, or it cannot be saved. */
+async function savedBefore(req: any, res: any, sc: any, story: { id: string; owner_id: string; media_url: string; expires_at: string; saved_to_highlight_id?: string | null }): Promise<{ key: string } | null> {
+  const made = await highlightsOf(sc, story), link = story.saved_to_highlight_id;
+  if (!made.ok) {
+    req.log.error({ err: made.error, storyId: story.id }, "stories: the highlights of this story are unreadable — nothing is written");
+    sendError(res, "degraded_unavailable", COULD_NOT_SAVE);
+  } else if (link && made.live.includes(link)) res.status(200).json({ highlightId: link }); // one that is over or deleted does not hold the story
+  else if (made.takenDown) sendError(res, "conflict", "This story can't be saved as a highlight.");
+  else {
+    const key = await saveKey(sc, story);
+    if (key) return { key };
+    req.log.error({ storyId: story.id }, "stories: the record of earlier saves is unreadable — nothing is written");
+    sendError(res, "degraded_unavailable", COULD_NOT_SAVE);
+  }
+  return null;
+}
+
+/**
+ * The highlight is there and the story was not marked. It stands for the story as it was read: of one that is gone by now it
+ * is taken back, and of one that was saved or posted again meanwhile as well; then (done: false) the story is looked at again.
+ */
+async function settleUnlinked(req: any, res: any, sc: any, story: { id: string; link: string | null }, highlight: { id: string; ownerId: string; own: boolean }): Promise<{ linked: boolean } | { done: boolean }> {
+  const { data: now, error } = await sc.from("stories").select("state, saved_to_highlight_id").eq("id", story.id).maybeSingle();
+  const gone = !error && (!now || now.state === "deleted" || now.state === "removed");
+  if (!error && !gone && now.saved_to_highlight_id === highlight.id) return { linked: true };
+  if (!error && !gone && (now.saved_to_highlight_id ?? null) === story.link) return { linked: false };
+  if (highlight.own) {
+    const { error: backErr } = await sc.from("highlights").update({ deleted_at: new Date(Date.now()).toISOString() }).eq("id", highlight.id).eq("owner_id", highlight.ownerId).is("deleted_at", null);
+    if (backErr) req.log.error({ err: backErr, storyId: story.id, highlightId: highlight.id }, "stories: a highlight of a story that changed could not be taken back — it is still shown");
+  }
+  if (error) sendError(res, "degraded_unavailable", COULD_NOT_SAVE); else if (gone) sendError(res, "not_found", "Story not found");
+  return { done: Boolean(error || gone) };
+}

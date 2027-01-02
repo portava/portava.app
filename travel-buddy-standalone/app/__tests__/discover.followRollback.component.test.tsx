@@ -65,7 +65,7 @@ jest.mock('../../src/components/ui/KeyboardSafeView', () => {
   const R = require('react');
   const RN = require('react-native');
   return {
-    KeyboardSafeScrollView: ({ children }: { children: R.ReactNode }) =>
+    KeyboardSafeScrollView: ({ children }: { children: import('react').ReactNode }) =>
       R.createElement(RN.View, null, children),
   };
 });

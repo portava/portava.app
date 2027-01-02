@@ -14,8 +14,8 @@ import {
   ScrollView,
   Pressable,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { Ionicons } from '@expo/vector-icons';
 import { Bookmark } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../src/theme/tokens';
@@ -147,11 +147,11 @@ export default function BookmarkPreviewScreen() {
   if (!__DEV__) return null;
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={() => returnToPreviousScreen('/gems')}
             style={styles.backButton}
             accessibilityRole="button"
             accessibilityLabel="Back to Gems"
@@ -194,7 +194,7 @@ export default function BookmarkPreviewScreen() {
           visual review.
         </Text>
       </ScrollView>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 

@@ -1,4 +1,4 @@
-import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { markSignInMissing, signInMissing } from './signInMissing.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts';
 
 export interface OwnedApiContext {
   owner?: MessagingOwnerRequest;
@@ -6,8 +6,22 @@ export interface OwnedApiContext {
   isCurrent?: () => boolean;
 }
 
+export function ownedApiEndpoint(path:string){
+  const raw = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+  if (!raw || /[\s\\?#@]/.test(raw)) throw new Error('A secure API origin is required.');
+  const base = new URL(raw);
+  if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || !path.startsWith('/api/')) throw new Error('Invalid API endpoint.');
+  const endpoint = new URL(path, base);
+  if (endpoint.origin !== base.origin || endpoint.hash || /[\\]/.test(path)) throw new Error('Invalid API endpoint.');
+  return endpoint;
+}
+
+/** Only local failures before fetch can prove that no request went out. */
+export class RequestNotSentError extends Error {}
+export const requestNotSent = (error: unknown) => error instanceof RequestNotSentError;
+
 /** One initiating session and deadline for token, headers and body decoding. */
-export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'> }> {
+export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string>; timeoutMs?: number; /** Asked once, right before it leaves the phone; an answer to one that has left is still read. */ mayLeave?: () => boolean } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'>; timeToHeadersMs?: number }> {
   const owner = options.owner ?? captureMessagingOwnerRequest();
   const controller = new AbortController();
   const deadline = Date.now() + (options.timeoutMs ?? 10_000);
@@ -36,24 +50,49 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
       options.signal?.removeEventListener('abort', cancel);
     }
   }
-  current();
-  const raw = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-  if (!raw || /[\s\\?#@]/.test(raw)) throw new Error('A secure API origin is required.');
-  const base = new URL(raw);
-  if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || !path.startsWith('/api/')) throw new Error('Invalid API endpoint.');
-  const endpoint = new URL(path, base);
-  if (endpoint.origin !== base.origin || endpoint.hash || /[\\]/.test(path)) throw new Error('Invalid API endpoint.');
-  const token = await bounded(() => messagingOwnerToken(owner!));
-  if (!token) throw new Error('Sign in again to continue.');
-  const response = await bounded(() => fetch(endpoint.href, {
-    method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
-    headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-  }));
-  // React Native's URL constructor appends '/' when parsing an absolute URL
-  // without a query. Re-parsing response.url rejects successful responses when
-  // that implementation is installed. Compare the transport's final URL directly
-  // with the exact URL we sent; a changed destination still fails closed.
-  if (response.redirected || response.url && response.url !== endpoint.href) throw new Error('API request redirected.');
-  return { ok: response.ok, status: response.status, headers: response.headers, json: () => bounded(() => response.json()) };
+  let dispatchedAt: number | undefined;
+  let endpoint: URL;
+  let response: Response;
+  try {
+    current();
+    endpoint = ownedApiEndpoint(path);
+    // Qualification only. Keep identifiers, URLs and token contents out of the trace.
+    let started: number | undefined;
+    if (typeof __DEV__ !== 'undefined' && __DEV__ && process.env.EXPO_PUBLIC_TRACE_TOKEN_WAIT === '1') {
+      try { started = performance.now(); } catch { /* timing is optional */ }
+    }
+    let token: Awaited<ReturnType<typeof messagingOwnerToken>> | undefined;
+    try {
+      token = await bounded(() => messagingOwnerToken(owner!, { keepWithoutToken: true }));
+    } finally {
+      if (started !== undefined) {
+        try {
+          performance.measure(token ? 'rumazi.token.ready' : 'rumazi.token.unavailable', {
+            start: started, end: performance.now(),
+          });
+        } catch { /* a missing or unsupported profiler cannot change dispatch */ }
+      }
+    }
+    if (!token) throw markSignInMissing(new Error('Sign in again to continue.')); if (options.mayLeave?.() === false) throw new Error('Request cancelled.');
+    const init: RequestInit = {
+      method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
+      headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    };
+    response = await bounded(() => {
+      dispatchedAt = Date.now();
+      return fetch(endpoint.href, init);
+    });
+  } catch (error) {
+    if (dispatchedAt !== undefined) throw error;
+    const unsent = new RequestNotSentError(error instanceof Error ? error.message : 'Request failed.');
+    throw signInMissing(error) ? markSignInMissing(unsent) : unsent;
+  }
+  // Compare the transport's final URL directly with the exact URL we sent; a
+  // changed destination still fails closed. What a phone does to that URL, and
+  // why response.url is never parsed again, stands with the shared check in
+  // lib/answerAddress.ts.
+  const timeToHeadersMs = Date.now() - dispatchedAt!;
+  if (answeredElsewhere(response, endpoint.href)) throw new Error('API request redirected.');
+  return { ok: response.ok, status: response.status, headers: response.headers, timeToHeadersMs, json: () => bounded(() => response.json()) };
 }

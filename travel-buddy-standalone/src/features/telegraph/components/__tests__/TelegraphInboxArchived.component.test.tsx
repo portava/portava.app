@@ -131,6 +131,29 @@ describe('Archived section — archived conversations leave the main list', () =
   beforeEach(() => { mockUnarchive.mockReset(); });
   afterEach(() => { mockThreads.current = []; });
 
+  it("a Buddy booking chat carries the other person's name, live and archived, and never reads as a Circle chat", async () => {
+    mockThreads.current = [
+      { ...thread('t-mira', 'mira', null), threadType: 'rent_buddy_booking', bookingId: 'b1' },
+      { ...thread('t-kai', 'kai', ARCHIVED_AT), threadType: 'rent_buddy_booking', bookingId: 'b2' },
+    ];
+    const r = await mount();
+    expect(order(r)).toEqual(['mira', 'Archived', 'kai']);
+    expect(r.queryByText(/^circle chat$/i)).toBeNull();
+    expect(r.getByTestId('telegraph-unarchive-t-kai').props.accessibilityLabel).toBe('Unarchive kai');
+  });
+
+  it.each([
+    ['group', 'Group chat'], ['circle', 'Circle chat'], ['trip', 'Trip Chat'],
+  ])('a %s chat without a title is called "%s", live and archived', async (threadType, called) => {
+    mockThreads.current = [
+      { ...thread('t-mira', 'mira', null), threadType },
+      { ...thread('t-kai', 'kai', ARCHIVED_AT), threadType },
+    ];
+    const r = await mount();
+    expect(r.getAllByText(/ chat$/i).map((n) => String(n.props.children))).toEqual([called, called]);
+    expect(r.getByTestId('telegraph-unarchive-t-kai').props.accessibilityLabel).toBe(`Unarchive ${called}`);
+  });
+
   it('THE POINT: an archived conversation is under Archived, after the main list, with an Unarchive action; a live one has none', async () => {
     mockThreads.current = [thread('t-kai', 'kai', ARCHIVED_AT), thread('t-mira', 'mira', null), thread('t-noor', 'noor', null)];
     const r = await mount();

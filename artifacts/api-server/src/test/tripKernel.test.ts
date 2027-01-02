@@ -23,13 +23,14 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripKernel.test.ts
  */
+import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import tripsRouter from "../routes/trips.js";
-import routePlanRouter from "../routes/routePlan.js";
+import routePlanRouter from "../routes/routePlan.js"; import { subscribe } from "../lib/telegraphEvents.js";
 import {
   planCommandTypeForPatch,
   readCommandEnvelope,
@@ -57,6 +58,7 @@ interface State {
   users: Record<string, { id: string } | null>;
   trips: any[];
   trip_members: any[];
+  user_interaction_cooldowns: Array<{user_id:string;target_user_id:string;cooldown_type:string;expires_at:string}>;
   trip_plan_items: any[];
   feature_flags: any[];
   trip_events: any[];
@@ -66,7 +68,7 @@ interface State {
   route_stops: any[];
   route_legs: any[];
   plan_editors: any[];
-  rpcCalls: Array<{ name: string; args: any }>;
+  rpcCalls: Array<{ name: string; args: any }>; /** Trips asked about a removed member's pending Trail payment (4395). A read, kept apart from the commands counted here. */ paymentReads: string[];
   rpcFail: boolean;
 }
 
@@ -97,16 +99,17 @@ function baseState(kernelOn: boolean): State {
       status: "upcoming", visibility: "private", timezone: "Europe/Lisbon", trip_notes: null, cover_url: null, cover_media_type: null,
       show_header_publicly: false, reminder_sent_at: null, internal_notes: "NEVER-TO-CLIENT",
       created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z" }],
+    user_interaction_cooldowns: [],
     trip_members: [
       { trip_id: TRIP_ID, user_id: BOB_ID, role: "member", status: "accepted" },
       // Legacy invite row shape: role 'invited', status left at its default.
       { trip_id: TRIP_ID, user_id: DAVE_ID, role: "invited", status: "accepted" },
     ],
     trip_plan_items: [
-      { id: ITEM_A, trip_id: TRIP_ID, creator_id: ALICE_ID, title: "Dinner", category: "dining", status: "tentative",
+      { id: ITEM_A, trip_id: TRIP_ID, creator_id: ALICE_ID, title: "Dinner", category: "dining", status: "tentative", lat: 10.31, lng: 123.89,
         source_type: "manual", source_id: null, day_date: null, starts_at: null, ends_at: null, location_name: null,
         notes: null, sort_order: 0, visibility: "members", removed_at: null, created_at: "2026-01-01T00:00:00.000Z",
-        updated_at: "2026-01-01T00:00:00.000Z" },
+        updated_at: "2026-01-01T00:00:00.000Z", location_is_private: false, privacy_scope: "crew" }, // an open stop: a route plan may name it
       { id: ITEM_B, trip_id: TRIP_ID, creator_id: BOB_ID, title: "Bar", category: "activity", status: "tentative",
         source_type: "manual", source_id: null, day_date: null, starts_at: null, ends_at: null, location_name: null,
         notes: null, sort_order: 1, visibility: "members", removed_at: null, created_at: "2026-01-01T00:00:00.000Z",
@@ -120,7 +123,7 @@ function baseState(kernelOn: boolean): State {
     route_stops: [],
     route_legs: [],
     plan_editors: [],
-    rpcCalls: [],
+    rpcCalls: [], paymentReads: [],
     rpcFail: false,
   };
 }
@@ -135,8 +138,14 @@ function makeFakeClient(state: State) {
     let _insertRow: any = null;
     let _updatePayload: any = null;
 
+    let returning = false;
     const b: any = {
-      select() { return b; },
+      select() { returning = _op !== "select"; return b; },
+      async upsert(row:any) {
+        const existing = getSource().find(r => r.user_id === row.user_id && r.target_user_id === row.target_user_id && r.cooldown_type === row.cooldown_type);
+        if (existing) Object.assign(existing,row); else getSource().push({...row});
+        return {data:null,error:null};
+      },
       insert(row: any) { _op = "insert"; _insertRow = row; return b; },
       update(patch: any) { _op = "update"; _updatePayload = patch; return b; },
       delete() { _op = "delete"; return b; },
@@ -202,21 +211,28 @@ function makeFakeClient(state: State) {
     }
     async function resolveList() { return { data: matchedRows(), error: null }; }
     async function resolveUpdate() {
+      const changed = matchedRows();
       for (const row of getSource()) if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
     async function resolveDelete() {
+      const changed = matchedRows();
       (state as any)[table] = getSource().filter((r: any) => !filters.every((f) => f(r)));
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
     return b;
   }
 
   // In-memory model of public.trip_kernel_execute (2420). See file header.
   async function rpc(name: string, args: any) {
+    if (name === "trail_fare_pending_payers") { state.paymentReads.push(args.target); return { data: [], error: null }; }
     state.rpcCalls.push({ name, args });
+    if (name === "notification_insert_unless_duplicate") {
+      return { data: { outcome: "created", row: { id: "invite-receipt", ...args.p_row } }, error: null };
+    }
+    if (name==="trip_legacy_invitation_response") return legacyInvitationFixture(state)(name,args);
     if (state.rpcFail) return { data: null, error: { message: "simulated database error" } };
-    if (name !== "trip_kernel_execute") return { data: null, error: { message: `unknown rpc ${name}` } };
+    if (name !== "trip_kernel_execute") return { data: null, error: { code: "PGRST202", message: `unknown rpc ${name}` } };
     const c = args.p_command;
     const reject = (reason: string, extra: Record<string, unknown> = {}) => ({ data: { ok: false, reason, ...extra, contract_version: 2 }, error: null });
 
@@ -401,10 +417,11 @@ function makeFakeClient(state: State) {
       }
       case "ACCEPT_INVITE": {
         const row = state.trip_members.find((m) => m.trip_id === c.trip_id && m.user_id === c.actor_user_id)!;
-        row.role = "member";
+        row.role = "member"; row.status = "accepted";
         eventType = "trip.participant_joined"; result = { trip_id: c.trip_id, user_id: c.actor_user_id, role: "member", status: row.status }; break;
       }
       case "DECLINE_INVITE": {
+        state.user_interaction_cooldowns.push({user_id:trip.owner_id,target_user_id:c.actor_user_id,cooldown_type:"trip_invite",expires_at:new Date(Date.now()+48*3600000).toISOString()});
         state.trip_members = state.trip_members.filter((m) => !(m.trip_id === c.trip_id && m.user_id === c.actor_user_id));
         eventType = "trip.participant_declined"; result = { trip_id: c.trip_id, user_id: c.actor_user_id }; break;
       }
@@ -705,6 +722,18 @@ describe("trip_kernel_enabled = true: plan-item writes are commands", () => {
     await srv.close();
   });
 
+  it("timeline sends the trip version even without an If-Match header", async () => {
+    const { port, state } = srv;
+    try {
+      state.trips[0].version = 7;
+      const result = await call(port, "POST", `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", {
+        orderedItemIds: [ITEM_B, ITEM_A], timeline: true,
+      });
+      assert.equal(result.status, 200);
+      assert.equal(state.rpcCalls[0].args.p_command.expected_trip_version, 7);
+    } finally { await srv.close(); }
+  });
+
   it("batch reorder is ONE command and ONE event; an all-in-place order issues no command", async () => {
     const { port, state } = srv;
     const swap = await call(port, "POST", `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", { orderedItemIds: [ITEM_B, ITEM_A] });
@@ -800,7 +829,7 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     assert.deepEqual(s.grew, []);
     assert.deepEqual(s.shrank.map((r) => [r.file, r.ungated]), [["routes/a.ts", 1]]);
   });
-  it("the committed baseline matches the tree: 45 direct, 40 kernel-gated, 5 declared non-aggregate, 0 ungated", () => {
+  it("the committed baseline matches the tree: 39 direct, 34 kernel-gated, 5 declared non-aggregate, 0 ungated", () => {
     const rows = surveyTree();
     const v = judge(rows, TRIP_KERNEL_DIRECT_WRITERS);
     assert.deepEqual(v.newWriters, [], "a new direct writer appeared");
@@ -808,12 +837,11 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     assert.deepEqual(v.falseMarkers, []);
     assert.deepEqual(v.refusedExemptions, [], "a trip-kernel:non-aggregate declaration does not match the columns its statement writes");
     assert.deepEqual(v.shrank, [], "the baseline is stale: a file now writes less than it records — lower the entry");
-    // 46, not 47, and 40 gated, not 41, since census-compass CT-01 DELETED
-    // compass/CompassAutopilotEngine.ts's legacy twin rather than merely gating
-    // it: that writer is the first to reach direct 0. With the flag off its
-    // confirm now refuses and leaves the proposal pending.
-    assert.equal(rows.reduce((n, r) => n + r.count, 0), 45); // 45 since census-trips §91 removed resolveAppeal's trip_membership UPDATE outright
-    assert.equal(rows.reduce((n, r) => n + (r.importsKernel ? r.gated : 0), 0), 40, "kernel-gated writes");
+    // 4326 moves five legacy invitation writes into one transaction.
+    // The endpoint tests pin its call and check that the kernel stays off.
+    // resolveAppeal's trip case writes nothing any more (40 -> 39, 35 -> 34).
+    assert.equal(rows.reduce((n, r) => n + r.count, 0), 39);
+    assert.equal(rows.reduce((n, r) => n + (r.importsKernel ? r.gated : 0), 0), 34, "kernel-gated writes");
     assert.equal(rows.reduce((n, r) => n + r.nonAggregate, 0), 5, "writes declared out of the aggregate, per column");
     // 4672f7ac routed routes/events.ts add-event-to-trip through ADD_PLAN, which
     // moved it from ungated to gated (2 -> 1, 40 -> 41). It updated
@@ -828,14 +856,13 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     // not "fixed by deleting the write").
     assert.equal(rows.reduce((n, r) => n + ungatedOf(r), 0), 0, "neither gated nor declared: none left");
     const trips = rows.find((r) => r.file === "routes/trips.ts")!;
-    assert.equal(trips.count, 14);
+    assert.equal(trips.count, 12);
     assert.equal(ungatedOf(trips), 0, "every direct write in routes/trips.ts has a kernel path");
     const expansion = rows.find((r) => r.file === "routes/trips-expansion.ts")!;
     assert.equal(expansion.count, 7, "the legacy twins are still there for the flag-off path");
     assert.equal(ungatedOf(expansion), 0, "every direct write in routes/trips-expansion.ts has a kernel path");
-    const requests = rows.find((r) => r.file === "routes/requests.ts")!;
-    assert.equal(requests.count, 3);
-    assert.equal(ungatedOf(requests), 0, "every direct write in routes/requests.ts has a kernel path");
+    assert.equal(rows.find((r) => r.file === "routes/requests.ts"), undefined,
+      "a direct invitation write bypassed the transaction in migration 4326");
     // Fourth pass: the satellite plan-item writers keep their legacy twin and gain a kernel path.
     for (const [file, direct] of [["routes/plan.ts", 2], ["routes/tripReservations.ts", 1], ["routes/telegraphChat.ts", 1], ["routes/hiddenGems.ts", 1], ["routes/compass.ts", 1], ["lib/visuals/service.ts", 1], ["routes/airport.ts", 3], ["services/hiddenGems/HiddenGemService.ts", 1]] as const) {
       const row = rows.find((r) => r.file === file)!;
@@ -867,11 +894,9 @@ describe("check:trip-kernel-writers (§24 Phase 1 ratchet)", () => {
     assert.equal(ungatedOf(events), 0, "routes/events.ts goes through ADD_PLAN as of 4672f7ac");
     assert.equal(events.gated, 1, "and it is GATED, not merely absent");
     assert.equal(events.nonAggregate, 0, "routes/events.ts must NOT be classified out of the aggregate");
-    const appeals = rows.find((r) => r.file === "services/appeals/resolveAppeal.ts")!;
-    assert.equal(appeals.gated, 1, "the trip restore goes through UPDATE_TRIP");
-    assert.equal(ungatedOf(appeals), 0, "trip_membership restores only through ADMIN_RESTORE_PARTICIPANT (census-trips §91)");
-    assert.equal(appeals.count, 1, "and its old direct trip_members UPDATE is gone, not merely annotated");
-    assert.equal(appeals.nonAggregate, 0, "trip_members.role is aggregate state and must NOT be exempted");
+    // No direct write is left there: an appeal about a trip changes nothing on it, and trip_membership restores only
+    // through ADMIN_RESTORE_PARTICIPANT (census-trips §91). appealTripRestoreKernel.test.ts holds the first.
+    assert.equal(rows.find((r) => r.file === "services/appeals/resolveAppeal.ts"), undefined, "an appeal writes a canonical trip table again");
   });
 });
 
@@ -960,6 +985,10 @@ describe("trip_kernel_enabled = false: the trip and participant writes are the d
     const dec = await call(port, "POST", `/api/trips/${TRIP_ID}/decline-invite`, "carol-tok");
     assert.equal(dec.status, 200);
     assert.deepEqual(dec.body, { status: "declined", tripId: TRIP_ID });
+    assert.equal((await call(port,"POST",`/api/trips/${TRIP_ID}/members`,"alice-tok",{userId:CAROL_ID,role:"invited"})).status,403);
+    assert.equal((await call(port,"POST",`/api/trips/${TRIP_ID}/members`,"alice-tok",{userId:CAROL_ID,role:"member"})).status,403);
+    assert.equal(state.user_interaction_cooldowns[0].target_user_id,CAROL_ID);
+    state.user_interaction_cooldowns[0].expires_at = new Date(0).toISOString();
 
     const add = await call(port, "POST", `/api/trips/${TRIP_ID}/members`, "alice-tok", { userId: CAROL_ID, role: "invited" });
     assert.equal(add.status, 201);
@@ -969,7 +998,11 @@ describe("trip_kernel_enabled = false: the trip and participant writes are the d
     const rm = await call(port, "DELETE", `/api/trips/${TRIP_ID}/members/${CAROL_ID}`, "alice-tok");
     assert.equal(rm.status, 200);
 
-    assert.equal(state.rpcCalls.length, 0, "the kernel function was never called");
+    assert.deepEqual(invitationCommands(state).map(c=>[c.name,c.args.p_action]), [
+      ["trip_legacy_invitation_response","accept"], ["trip_legacy_invitation_response","decline"],
+      ["trip_legacy_role_change",undefined], // 4473, which this database does not know: the row is written as before
+    ]);
+    assert.deepEqual(state.paymentReads, [TRIP_ID], "asked once, for the removal");
     assert.equal(state.trips.find((t) => t.id === TRIP_ID)!.version, 0, "trips.version untouched");
     assert.equal(state.trip_events.length, 0);
     assert.equal(state.trip_outbox.length, 0);
@@ -1028,6 +1061,18 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     await srv.close();
   });
 
+  it("a rename reaches the Trip Kernel with just the title: a state that it does not change is not sent", async () => {
+    const { port, state } = srv;
+    const path = `/api/trips/${TRIP_ID}`;
+    const answer = await call(port, "PATCH", path, "alice-tok", { title: "Lisboa" });
+    assert.equal(answer.status, 200);
+    const command = state.rpcCalls[0].args.p_command;
+    assert.equal(command.type, "UPDATE_TRIP");
+    assert.deepEqual(command.payload.patch, { title: "Lisboa" });
+    assert.equal(answer.body.title, "Lisboa");
+    await srv.close();
+  });
+
   it("UPDATE_TRIP: owner only; status computed by the route is validated by the kernel; If-Match conflict; terminal status sticky", async () => {
     const { port, state } = srv;
     const p = await call(port, "PATCH", `/api/trips/${TRIP_ID}`, "alice-tok", { title: "Lisboa", showInDiscovery: true }, { "if-match": "0" });
@@ -1037,7 +1082,7 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     assert.equal("internal_notes" in p.body, false);
     const cmd = state.rpcCalls[0].args.p_command;
     assert.equal(cmd.type, "UPDATE_TRIP");
-    assert.ok("status" in cmd.payload.patch, "the route's computed status rides in the patch");
+    assert.ok(!("status" in cmd.payload.patch), "a state that the edit does not change is not sent, or a late edit would open an ended trip again");
     assert.ok(!("updated_at" in cmd.payload.patch), "updated_at is envelope, not a column patch");
     assert.equal(state.trip_events.at(-1)!.type, "trip.updated");
 
@@ -1050,8 +1095,14 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     assert.equal(bob.status, 403, "route-level owner check runs before the command");
     assert.equal(state.rpcCalls.length, 2);
 
-    // A cancelled trip stays cancelled: the route hands the kernel status 'cancelled'
-    // (computeTripStatus never leaves a terminal state) and the kernel accepts the no-op.
+    // A state that the edit does change is sent, with the version it was worked out for.
+    const dated = await call(port, "PATCH", `/api/trips/${TRIP_ID}`, "alice-tok", { startDate: "2020-01-01", endDate: "2099-01-01" });
+    assert.equal(dated.status, 200, JSON.stringify(dated.body));
+    const judged = state.rpcCalls.at(-1)!.args.p_command;
+    assert.equal(judged.payload.patch.status, "active");
+    assert.equal(judged.expected_trip_version, 1);
+
+    // A cancelled trip stays cancelled: computeTripStatus never leaves a terminal state, and no state is sent.
     state.trips[0].status = "cancelled";
     const t = await call(port, "PATCH", `/api/trips/${TRIP_ID}`, "alice-tok", { title: "Cancelled trip" });
     assert.equal(t.status, 200);
@@ -1133,7 +1184,33 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
 
     const bob = await call(port, "POST", `/api/trips/${TRIP_ID}/invite`, "bob-tok", { userId: CAROL_ID });
     assert.equal(bob.status, 403, "a member is not the owner; refused before any command");
-    assert.equal(state.rpcCalls.length, 4);
+    assert.deepEqual(invitationCommands(state).map(c => c.args.p_command.type), [
+      "INVITE_PARTICIPANT", "SET_PARTICIPANT_ROLE", "REMOVE_PARTICIPANT", "ADD_PARTICIPANT",
+    ]);
+    assert.deepEqual(state.paymentReads, [TRIP_ID], "asked once, for the removal");
+    await srv.close();
+  });
+
+  it("REMOVE_PARTICIPANT: the open phones of the removed member and of the chat are told once; a refused command tells nobody", async () => {
+    const { port, state } = srv, heard: string[] = [];
+    Object.assign(state, {
+      message_threads: [{ id: "chat", thread_type: "trip", trip_id: TRIP_ID }],
+      message_thread_members: [[ALICE_ID, "admin"], [BOB_ID, "member"]].map(([user_id, role]) => ({ thread_id: "chat", user_id, role, joined_at: "2026-01-01T00:00:00Z", left_at: null })),
+    });
+    const stops = [["alice", ALICE_ID], ["bob", BOB_ID]].map(([name, id]) => subscribe(id!, (e) => { if (e.type === "member.left") heard.push(`${name} ${e.threadId} ${e.payload?.userId === BOB_ID}`); }));
+    const remove = async (headers: Record<string, string> = {}) => {
+      const { status } = await call(port, "DELETE", `/api/trips/${TRIP_ID}/members/${BOB_ID}`, "alice-tok", undefined, headers);
+      await new Promise((later) => setTimeout(later, 30));
+      return { status, heard: heard.splice(0).sort() };
+    };
+    state.rpcFail = true;
+    const refused = await remove();
+    assert.ok(refused.status >= 400 && refused.heard.length === 0, JSON.stringify(refused));
+    state.rpcFail = false;
+    assert.deepEqual(await remove(), { status: 200, heard: ["alice chat true", "bob chat true"] });
+    assert.equal(state.rpcCalls.at(-1)!.args.p_command.type, "REMOVE_PARTICIPANT");
+    assert.deepEqual(await remove(), { status: 404, heard: [] });
+    for (const stop of stops) stop();
     await srv.close();
   });
 
@@ -1156,6 +1233,17 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     const dec = await call(port, "POST", `/api/trips/${TRIP_ID}/decline-invite`, "carol-tok");
     assert.equal(dec.status, 200);
     assert.equal(dec.version, "3");
+    for (const path of ["invite","members"]) {
+      const denied = await call(port,"POST",`/api/trips/${TRIP_ID}/${path}`,"alice-tok",{userId:CAROL_ID,role:"invited"});
+      assert.equal(denied.status,403,path);
+    }
+    const commands = invitationCommands(state);
+    assert.deepEqual(commands.map(c => c.args.p_command.type), [
+      "ACCEPT_INVITE", "INVITE_PARTICIPANT", "DECLINE_INVITE",
+    ], "a refused repeat must not invoke a command");
+    assert.equal(state.user_interaction_cooldowns.length,1);
+    assert.equal(state.rpcCalls[0].args.p_command.payload.invitation.host,ALICE_ID);
+    assert.equal(commands[2].args.p_command.payload.invitation.host,ALICE_ID);
     assert.equal(state.trip_events.at(-1)!.type, "trip.participant_declined");
     assert.equal(state.trip_members.some((m) => m.user_id === CAROL_ID), false, "declined row is deleted, as legacy does");
     await srv.close();
@@ -1221,3 +1309,43 @@ describe("trip_kernel_enabled = true: trip and participant writes are commands (
     assert.equal(TRIP_KERNEL_CONTRACT_VERSION, 2);
   });
 });
+
+for (const enabled of [false, true]) {
+  it(`invite with kernel=${enabled} distinguishes active, pending and retired relationships`, async () => {
+    const state = baseState(enabled);
+    const srv = await startServer(state);
+    try {
+      const invite = (userId: string) => call(srv.port, "POST", `/api/trips/${TRIP_ID}/invite`, "alice-tok", {userId});
+      for (const [id, role] of [[BOB_ID,"member"],[DAVE_ID,"invited"]] as const) {
+        const reply = await invite(id);
+        assert.equal(reply.status, 200);
+        assert.deepEqual(reply.body, {status:"already_member",role,idempotent:true});
+      }
+      for (const status of ["left","removed","declined"]) {
+        state.trip_members[0].status = status;
+        const before = JSON.stringify(state.trip_members);
+        const reply = await invite(BOB_ID);
+        assert.equal(reply.status,409);
+        assert.notEqual(reply.body.status,"already_member");
+        assert.equal(JSON.stringify(state.trip_members),before);
+      }
+      assert.equal(state.rpcCalls.length,0);
+      assert.equal(state.trip_events.length,0);
+    } finally { await srv.close(); }
+  });
+}
+
+// Invitation delivery runs independently of the trip kernel. Verify it exactly
+// once without depending on its order relative to the commands.
+function invitationCommands(state: State) {
+  const delivery = "notification_insert_unless_duplicate";
+  const notifications = state.rpcCalls.filter(c => c.name === delivery);
+  assert.equal(notifications.length, 1);
+  const row = notifications[0]!.args.p_row;
+  assert.equal(row.user_id, CAROL_ID);
+  assert.equal(row.actor_id, ALICE_ID);
+  assert.equal(row.event_type, "trip.invite_received");
+  assert.equal(row.source_type, "trips");
+  assert.equal(row.source_id, TRIP_ID);
+  return state.rpcCalls.filter(c => c.name !== delivery);
+}

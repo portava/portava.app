@@ -19,6 +19,9 @@
  * The script is fully idempotent — re-running it UPDATES starts_at / ends_at
  * so the time window is always anchored to "now" at execution time.
  *
+ * Only for a Supabase stack on this machine, because everybody who opens the app
+ * sees these events. The first import refuses everything else, exit code 2.
+ *
  * Usage (from artifacts/api-server):
  *   node --env-file-if-exists=.env --import tsx/esm src/scripts/seed-demo-city-events.ts
  *
@@ -27,6 +30,7 @@
  *   SEED_DRY_RUN — set to "true" to log rows without writing to the DB
  */
 
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 

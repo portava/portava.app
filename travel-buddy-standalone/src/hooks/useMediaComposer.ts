@@ -21,7 +21,7 @@ import { Alert, Linking, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import type { ContentPolicyKey, ContentMediaPolicy } from '../lib/contentMediaPolicy.ts';
 import { getPolicy, policyAllowsVideo } from '../lib/contentMediaPolicy.ts';
-import { validateMedia, uploadMedia } from '../services/media.ts';
+import { validateMedia, uploadMedia } from '../services/media.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { MediaUploadResult } from '../services/media.ts';
 
 // ---------------------------------------------------------------------------
@@ -310,6 +310,13 @@ export function useMediaComposer(policyKey: ContentPolicyKey): UseMediaComposerR
         type: currentItem.type,
         duration: currentItem.duration,
       });
+    } catch (error) {
+      // A rejected transport must settle this item too, so the rest of the
+      // batch can finish and retryUpload can resume only this file.
+      result = {
+        ok: false, url: null, mediaType: null, errorKind: 'upload_failed',
+        message: errorCopy(error, 'Upload failed. Please try again.'),
+      };
     } finally {
       clearInterval(tick);
     }
@@ -317,7 +324,7 @@ export function useMediaComposer(policyKey: ContentPolicyKey): UseMediaComposerR
     if (cancelRef.cancelled) return null;
 
     if (!result.ok || !result.url) {
-      const msg = result.message ?? 'Upload failed. Please try again.';
+      const msg = errorCopy(result.message, 'Upload failed. Please try again.');
       setItems((prev) =>
         prev.map((it) =>
           it.id === id
@@ -336,7 +343,7 @@ export function useMediaComposer(policyKey: ContentPolicyKey): UseMediaComposerR
     // with no visible media.
     // Videos always return processed=false (no server transcode) — scope to images.
     if (result.processed === false && currentItem.type === 'image') {
-      const msg = "This photo format isn't supported — please remove and pick a JPEG or PNG";
+      const msg = "This photo format isn't supported. Please remove it and pick a JPEG or PNG";
       setItems((prev) =>
         prev.map((it) =>
           it.id === id

@@ -13,10 +13,8 @@
  * 2. Candidates: the crew's saved ideas (trip_saved_places), with a place
  *    type, coordinates, and — for the ones that name a canonical place —
  *    closure.state / queue.wait / access.reservation from
- *    intel_state_snapshots. Opening hours: this system stores none for a
- *    place (places has no hours column), so a candidate's hours are null and
- *    a venue-bound primitive is UNCERTAIN, never EXECUTABLE, until a source
- *    exists. That is §22.4's rule applied to what we do not know.
+ *    intel_state_snapshots, only claims that may be shown (TripLiveClaims). Dated hours can come only from a current
+ *    canonical place review. A bookable slot is not a schedule.
  * 3. Goals (trip_goals), participants (accepted members), the viewer's
  *    position — the pulse's, read under §10 — as the origin when the
  *    window's origin has no coordinates.
@@ -37,7 +35,8 @@
  * have, §19.4); `notify` on the projection says what that delivery would
  * decide. It does not search the city: candidates are what the crew saved.
  */
-import { randomUUID } from "node:crypto";
+import { readVenueReviews, type VenueReviews } from "../services/ReviewedVenueHours.js";
+import { randomUUID } from "node:crypto"; import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { placesWithDangerousCrowd, readTripLiveClaims } from "../services/TripLiveClaims.js";
 import { logger } from "../../../lib/logger.js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
@@ -57,7 +56,7 @@ import {
   diffOpportunities, shouldNotify, attentionKindFor, type OpportunityPortfolio, type OpportunityEvent, type OpportunityTrigger,
 } from "../services/TripOpportunityEngine.js";
 import { decideAttention, TRIP_PUSH_EVENT_PROFILES, type AttentionLevel } from "../policies/TripAttentionPolicy.js";
-import { recordTripDecision, persistTripDecision, listTripDecisions, TRIP_ENGINE_VERSIONS, type TripDecision } from "../services/TripDecisionLedger.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
+import { recordTripDecision, persistTripDecision, listTripDecisions, TRIP_ENGINE_VERSIONS, type TripDecision } from "../services/TripDecisionLedger.js"; import { takesPartInTrip } from "../invariants/tripMembership.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
 
 const log = logger.child({ mod: "tripOpportunityProjection" });
 
@@ -89,7 +88,7 @@ export interface TripOpportunityProjection extends TripProjectionEnvelope {
 }
 
 export type OpportunityProjectionResult =
-  | { ok: true; projection: TripOpportunityProjection }
+  | { ok: true; projection: TripOpportunityProjection; tripTimezone: string }
   | { ok: false; reason: "TRIP_NOT_FOUND" | "TRIP_PROJECTION_UNAVAILABLE" | "FEATURE_DISABLED" | "TRIP_PROJECTION_VERSION_AHEAD" | "TRIP_PROJECTION_SCHEMA_MISMATCH" | "TRIP_PROJECTION_STALE"; message: string };
 
 export const OPPORTUNITY_READING =
@@ -173,8 +172,8 @@ export function segmentAwareEstimator(
   };
 }
 
+/** Asked by `places.id`; TripPlaceCatalogIds says which one a saved idea names. */
 const OPPORTUNITY_CLAIM_TYPES = ["closure.state", "queue.wait", "crowd.level", "access.reservation"] as const;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function point(lat: unknown, lng: unknown): GeoPoint | null {
   return typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
@@ -248,12 +247,12 @@ export async function buildTripOpportunityProjection(
   sc: any,
   tripId: string,
   viewerId: string,
-  opts: { now?: Date; health?: TripHealthProjection; freedom?: TripFreedomProjection; pulse?: TripPulseProjection; trigger?: OpportunityTrigger } = {},
+  opts: { now?: Date; /** For what is live: reports and positions (liveTimeFor). */ liveNow?: Date; /** False: a question about another moment. It is not kept as the portfolio that the next change is told from. */ keep?: boolean; health?: TripHealthProjection; freedom?: TripFreedomProjection; pulse?: TripPulseProjection; trigger?: OpportunityTrigger } = {},
 ): Promise<OpportunityProjectionResult> {
-  const now = opts.now ?? new Date();
-  const nowMs = now.getTime();
-  const nowIso = now.toISOString();
-
+  const observedMs = Date.now();
+  const now = opts.now ?? new Date(observedMs), liveNow = opts.liveNow ?? now;
+  const nowMs = now.getTime(), nowIso = now.toISOString();
+  const keep = opts.keep ?? (nowMs <= observedMs); // A direct caller can preview a future time without going through /bored.
   const gate = await tripOperationalProjectionsGate(sc);
   if (!gate.enabled) return refusalForGate(gate);
 
@@ -282,44 +281,45 @@ export async function buildTripOpportunityProjection(
   const fa = accept(freedom, "TripFreedomProjection"); if (!fa.ok) return fa;
   let pulse = opts.pulse;
   if (!pulse) {
-    const b = await buildTripPulseProjection(sc, tripId, viewerId, { now, health });
+    const b = await buildTripPulseProjection(sc, tripId, viewerId, { now, liveNow, health });
     if (!b.ok) return b.reason === "TRIP_PROJECTION_UNAVAILABLE" ? { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: `Pulse: ${b.message}` } : b;
     pulse = b.projection;
   }
   const pa = accept(pulse, "TripPulseProjection"); if (!pa.ok) return pa;
 
   // 2. candidates
-  const { data: saved, error: sErr } = await sc.from("trip_saved_places").select("id, place_id, place_name, place_type, lat, lng").eq("trip_id", tripId);
+  const { data: saved, error: sErr } = await readCrewPlaces(sc, null, sc.from("trip_saved_places").select("id, place_id, user_id, place_name, place_type, lat, lng").eq("trip_id", tripId)); // public gems only: an accepted opportunity is named to the whole crew
   if (sErr) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_saved_places could not be read" };
   const savedRows = ((saved ?? []) as any[]);
-  const subjectIds = [...new Set(savedRows.map((s) => String(s.place_id ?? "")).filter((id) => UUID_RE.test(id)))];
+  const catalog = await readTripPlaceCatalogIds(sc, savedRows.map((s) => s.place_id)), subjectIds = [...new Set(catalog.ids.values())];
   const live = new Map<string, { closure?: string | null; queueWaitMinutes?: number | null; crowdLevel?: string | null; reservationRequired?: boolean | null; confidence?: number | null }>();
-  let intelStatus: "ok" | "unread" | "none" = "none";
+  let warningsUnread = false; let intelStatus: "ok" | "unread" | "none" = catalog.unread.size > 0 ? "unread" : "none";
   if (subjectIds.length > 0) {
-    const { data: snaps, error: iErr } = await sc.from("intel_state_snapshots").select("subject_id, claim_type, value, confidence, expires_at").in("subject_id", subjectIds).in("claim_type", [...OPPORTUNITY_CLAIM_TYPES]).gt("expires_at", nowIso);
-    if (iErr) intelStatus = "unread";
-    else {
-      intelStatus = "ok";
-      for (const r of ((snaps ?? []) as any[])) {
-        if (Date.parse(String(r.expires_at)) <= nowMs) continue;
-        const l = live.get(String(r.subject_id)) ?? {};
-        if (r.claim_type === "closure.state") l.closure = scalar(r.value, ["state", "status"]);
-        if (r.claim_type === "queue.wait") l.queueWaitMinutes = numberOf(r.value, ["minutes", "wait_minutes", "p90", "value"]);
-        if (r.claim_type === "crowd.level") l.crowdLevel = scalar(r.value, ["level"]);
-        if (r.claim_type === "access.reservation") { const s = scalar(r.value, ["state", "status", "policy"]); l.reservationRequired = s ? /required|only/.test(s) : null; }
-        l.confidence = typeof r.confidence === "number" ? r.confidence : l.confidence ?? null;
-        live.set(String(r.subject_id), l);
+    const reports = await readTripLiveClaims(sc, subjectIds, OPPORTUNITY_CLAIM_TYPES, liveNow); // only claims that may be shown: a reason names what the claim says
+    if (reports.status === "unread") intelStatus = "unread";
+    else if (reports.status === "ok") {
+      if (intelStatus === "none") intelStatus = "ok";
+      for (const r of reports.claims.reverse()) { // the best claim of a place comes last, and stays
+        if (Date.parse(r.expiresAt) <= nowMs) continue;
+        const l = live.get(r.subjectId) ?? {};
+        if (r.claimType === "closure.state") l.closure = scalar(r.value, ["state", "status"]) ?? l.closure; // a value that cannot be read takes nothing back
+        if (r.claimType === "queue.wait") l.queueWaitMinutes = numberOf(r.value, ["maxMinutes", "minMinutes", "minutes", "wait_minutes", "p90", "value"]) ?? l.queueWaitMinutes;
+        if (r.claimType === "crowd.level") l.crowdLevel = scalar(r.value, ["level"]) ?? l.crowdLevel;
+        if (r.claimType === "access.reservation") { const s = scalar(r.value, ["reservation", "state", "status", "policy"]); if (s) l.reservationRequired = /required|only/.test(s); }
+        l.confidence = r.confidence ?? l.confidence ?? null;
+        live.set(r.subjectId, l);
       }
     }
+    const dangerous = await placesWithDangerousCrowd(sc, subjectIds, liveNow); if (!dangerous) { intelStatus = "unread"; warningsUnread = true; }
+    for (const id of dangerous ?? []) live.set(id, { ...live.get(id), crowdLevel: "unsafe_density" }); // no calmer report cancels it
   }
   const candidates: ExperienceCandidate[] = savedRows.map((s) => {
-    const l = s.place_id ? live.get(String(s.place_id)) : undefined;
+    const placeId = s.place_id ? catalog.ids.get(s.place_id) ?? String(s.place_id) : null, l = placeId ? live.get(placeId) : undefined;
     return {
-      id: String(s.id), placeId: s.place_id ? String(s.place_id) : null, name: String(s.place_name ?? ""), placeType: s.place_type ?? null, point: point(s.lat, s.lng),
+      id: String(s.id), placeId, name: String(s.place_name ?? ""), placeType: s.place_type ?? null, point: point(s.lat, s.lng),
       properties: l?.reservationRequired === true ? { reservationRequired: true } : undefined,
-      openingWindows: null, // no hours source in this system — stated, not guessed
       liveConditions: l ? { closure: l.closure ?? null, queueWaitMinutes: l.queueWaitMinutes ?? null, crowdLevel: l.crowdLevel ?? null, confidence: l.confidence ?? null } : null,
-      source: "saved_idea",
+      source: "saved_idea", crowdUnread: warningsUnread && placeId !== null && subjectIds.includes(placeId),
     };
   });
 
@@ -327,9 +327,9 @@ export async function buildTripOpportunityProjection(
   const { data: goalRows, error: gErr } = await sc.from("trip_goals").select("id, type, scope, status, priority, weight, owner_user_id").eq("trip_id", tripId);
   if (gErr) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_goals could not be read" };
   const goals: CompileGoal[] = goalsVisibleTo((goalRows ?? []) as any[], viewerId).map((g) => ({ id: String(g.id), type: String(g.type ?? ""), scope: String(g.scope ?? "shared"), status: String(g.status ?? "open"), priority: g.priority ?? null, weight: typeof g.weight === "number" ? g.weight : null }));
-  const { data: members, error: mErr } = await sc.from("trip_members").select("user_id, status").eq("trip_id", tripId);
+  const { data: members, error: mErr } = await sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId);
   if (mErr) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_members could not be read" };
-  const participantIds = ((members ?? []) as any[]).filter((m) => m.status == null || m.status === "accepted").map((m) => String(m.user_id));
+  const participantIds = ((members ?? []) as any[]).filter(takesPartInTrip).map((m) => String(m.user_id));
 
   // §13.1 "+ transport" (TR229). The crew's committed legs, so a booked journey
   // is not replaced by a guess about it. REFUSES on a read error rather than
@@ -361,6 +361,40 @@ export async function buildTripOpportunityProjection(
   // read per request, and this file names no presence flag of its own.
   const viewerPoint: GeoPoint | null = pulse.context.locationBand?.from === "viewer_presence" ? pulse.context.locationBand.centre : null;
 
+  // The service-only view limits consent to the active membership and the original
+  // trip session. Read once per projection, never per candidate. Do not store names
+  // or requirements in the shared portfolio, decision ledger or diagnostics.
+  type Grant = { viewer:string; starts_s:number; ends_s:number; requirements:string[] };
+  let grants:Grant[]=[];
+  let reviews:VenueReviews={access:new Map(),schedules:new Map(),unread:new Set(),lapsed:new Set()};
+  if (candidates.length && freedom.windows.length) {
+    const result=await sc.from("trip_opportunity_access").select("viewer, starts_s, ends_s, requirements").eq("trip",tripId).limit(257);
+    if (result.error || !Array.isArray(result.data) || result.data.length>256)
+      return {ok:false,reason:"TRIP_PROJECTION_UNAVAILABLE",message:"Trip access preferences could not be verified"};
+    grants=result.data;
+    // One bounded snapshot per 128 places for both access and hours, from
+    // trip_opportunity_place_reviews (4335). Every saved place is read: a venue
+    // past the first batch keeps its reviewed closure like any other. During a
+    // staged rollout the older access-only view (4319) still answers for access
+    // and cannot establish hours.
+    //
+    // A read that FAILED is not a venue with no hours. Its places are marked
+    // unread and compile as EXPERIENCE_HOURS_UNKNOWN — the open-air primitives
+    // too, whose exception is for a place nobody reviewed. Otherwise one timeout
+    // would offer, and let a member accept, a park whose review says closed.
+    if (subjectIds.length) reviews=await readVenueReviews(sc,subjectIds,nowMs,grants.length>0);
+    if (reviews.unread.size) log.warn({ tripId, places: reviews.unread.size }, "opportunity: venue reviews unreadable — their hours stay unknown");
+  }
+
+  for (const candidate of candidates) {
+    if (!candidate.placeId) continue;
+    const id=candidate.placeId.toLowerCase();
+    candidate.reviewedAccess=reviews.access.get(id) ?? null;
+    const hours=reviews.schedules.get(id);
+    if (hours) candidate.reviewedHours=hours;
+    candidate.hoursUnread=reviews.unread.has(id) || catalog.unread.has(candidate.placeId); candidate.reviewLapsed=reviews.lapsed.has(id);
+  }
+
   // 4. compile per open window, current-or-next first
   const open = freedom.windows.filter((w) => Date.parse(w.endsAt) > nowMs).sort((a, b) => a.beginsAt.localeCompare(b.beginsAt));
   const views: WindowPortfolioView[] = [];
@@ -369,8 +403,16 @@ export async function buildTripOpportunityProjection(
     const origin = w.origin?.point ?? viewerPoint;
     if (origin) originKind = w.origin?.point ? "window" : "viewer_presence";
     const dest = w.requiredDestination;
+    const party = [...new Set(w.participants.length ? w.participants : participantIds)];
+    const participants = party.map(userId => ({
+      userId,
+      reviewedRequirements: grants.filter(g=>g.viewer===userId && g.starts_s*1000<Date.parse(w.endsAt) &&
+        g.ends_s*1000>Math.max(nowMs,Date.parse(w.beginsAt))),
+    }));
     const r = compileExperiences({
-      now: nowMs, window: w, origin, participants: participantIds.map((userId) => ({ userId })), candidates, liveSignals: pulse.signals, travel: travelEstimator,
+      now: nowMs, window: w, origin, participants,
+      candidates,
+      liveSignals: pulse.signals, travel: travelEstimator,
       goals, preferences: {}, nextCommitment: dest ? { id: dest.commitmentId, arriveBy: dest.arriveBy, point: dest.point, placeId: dest.placeId ?? null } : null, prepMinutes: w.reservedMinutes ?? 0,
     });
     views.push({
@@ -386,12 +428,12 @@ export async function buildTripOpportunityProjection(
   // 5. the event for the first window
   let event: OpportunityEvent | null = null;
   const recorded = { issued: false, duplicate: false, skipped: null as string | null, failed: null as string | null };
-  let notify: TripOpportunityProjection["notify"] = { wouldNotify: false, kind: null, level: null, reason: "no open window" };
-  if (views.length > 0) {
+  let notify: TripOpportunityProjection["notify"] = { wouldNotify: false, kind: null, level: null, reason: intelStatus === "unread" ? "what is reported at these places could not be read; the next answer that can read it tells what changed" : !keep ? "asked about another moment" : "no open window" };
+  if (views.length > 0 && intelStatus !== "unread" && keep) {
     const first = views[0];
     const nextP = toPortfolio(tripId, first, nowIso, canonicalVersion);
     const prevL = await readPreviousPortfolio(sc, tripId, first.windowId);
-    event = diffOpportunities(prevL ? fromLedgered(tripId, prevL) : null, nextP, opts.trigger ?? (prevL ? "recompute" : "initial"));
+    event = diffOpportunities(prevL ? fromLedgered(tripId, prevL) : null, nextP, opts.trigger ?? (prevL ? "recompute" : "initial")); /* the stored portfolio still names a place that has left the list, and that may be a gem that closed since */ event = { ...event, opportunitiesRemoved: event.opportunitiesRemoved.map((r) => (candidates.some((c) => c.id === r.candidateId) ? r : { ...r, name: GONE_OPPORTUNITY_NAME })) };
     for (const a of event.opportunitiesAdded) incrementTripMetric("opportunity_created_total", { trip: tripId, primitive: a.primitive ?? "unknown" });
     if (suppressed) {
       notify = { wouldNotify: false, kind: null, level: null, reason: `TRIP_DISRUPTION_SUPPRESSED: ${health.attention.suppression.detail}` };
@@ -443,7 +485,7 @@ export async function buildTripOpportunityProjection(
   void persistTripDecision(sc, decision);
 
   return {
-    ok: true,
+    ok: true, tripTimezone: freedom.tripBounds?.timezone ?? "UTC",
     projection: {
       ...envelope, tripId, decisionId: decision.decisionId, attention: health.attention,
       windows: suppressed ? views.map((v) => ({ ...v, executable: [] })) : views,
@@ -454,6 +496,9 @@ export async function buildTripOpportunityProjection(
     },
   };
 }
+
+/** What a removed opportunity is called once its place is not on the trip's list any more. */
+export const GONE_OPPORTUNITY_NAME = "A place that is no longer on the list";
 
 /**
  * RECORD_OPPORTUNITY_CHANGE for a significant §13.3 change, keyed by the diff (a second recompute that finds the same
@@ -482,4 +527,4 @@ export async function recordOpportunityChange(
   } catch (e: any) { recorded.failed = String(e?.message ?? e); log.warn({ tripId, err: recorded.failed }, "opportunity event threw"); }
   return recorded;
 }
-import { READ_PATH_NOT_ISSUED } from "../events/tripDerivedEvents.js"; // follow-up hotfix 2026-10-24; at the foot so no cited line moves
+import { READ_PATH_NOT_ISSUED } from "../events/tripDerivedEvents.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js"; // follow-up hotfix 2026-10-24; at the foot so no cited line moves

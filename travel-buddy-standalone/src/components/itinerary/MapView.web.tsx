@@ -6,9 +6,10 @@
  */
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
-import { MapPin, Navigation } from 'lucide-react-native';
-import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { MapPin, Smartphone } from 'lucide-react-native';
+import type { TripPlanItem } from '../../types/models.ts';
+import { filterByDay } from '../../utils/planUtils.ts';
+import { brand, corner, voice } from '../../theme/brand.ts'; import { SIDE, tripCard } from '../../features/trips/shared/tripLook.tsx'; import { router } from 'expo-router'; import { layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx'; import { CAT_STYLE } from './TimelineView.tsx';
 
 export interface MapViewProps {
   items: TripPlanItem[];
@@ -17,31 +18,20 @@ export interface MapViewProps {
   loading?: boolean;
 }
 
-const CAT_PIN: Record<TripPlanCategory, string> = {
-  accommodation: '#3A7CA5',
-  activity:      '#2A9D5C',
-  dining:        '#E76F51',
-  transport:     '#7A4DBF',
-  free_time:     '#8B6914',
-  meeting_point: '#E9C46A',
-  other:         '#888',
-};
-
 export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: MapViewProps) {
-  const filtered = selectedDay === 'all' ? items : items.filter((i) => i.dayDate === selectedDay);
+  const { stops: filtered, ...own } = usePlanMapLayovers(filterByDay(items, selectedDay)); // TR425: the viewer's own layovers, in words
 
   if (loading) {
     return (
       <View style={s.empty}>
-        <ActivityIndicator color={color.signal} />
+        <ActivityIndicator color={brand.ink} />
       </View>
     );
   }
 
-  if (filtered.length === 0) {
+  if (filtered.length === 0 && !own.any) {
     return (
       <View style={s.empty}>
-        <View style={s.emptyIcon}><Navigation size={28} color={color.faint} /></View>
         <Text style={s.emptyTitle}>No items for this day</Text>
         <Text style={s.emptyBody}>Add places or activities to see them here.</Text>
       </View>
@@ -51,20 +41,18 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
   return (
     <ScrollView contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
       <View style={s.banner}>
-        <Navigation size={14} color={color.mute} />
+        <Smartphone size={24} strokeWidth={2.1} color={brand.ink} />
         <Text style={s.bannerText}>Map view is available in the mobile app.</Text>
       </View>
-      {filtered.map((item) => {
-        const pinColor = CAT_PIN[item.category] ?? '#888';
+      <PlanMapLayoverLines own={own} open={(id) => router.push(layoverRoute(id) as never)} drawn={false} />{filtered.map((item) => {
+        const Kind = CAT_STYLE[item.category]?.icon ?? MapPin;
         return (
-          <Pressable key={item.id} style={s.card} onPress={() => onItemPress(item)}>
-            <View style={[s.pinDot, { backgroundColor: pinColor }]}>
-              <MapPin size={10} color="#fff" />
-            </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={[item.title, CAT_STYLE[item.category]?.label, item.locationName].filter(Boolean).join(', ')} key={item.id} style={({ pressed }) => [s.card, pressed && s.pressed]} onPress={() => onItemPress(item)}>
+            <Kind size={24} strokeWidth={2.1} color={brand.ink} />
             <View style={s.cardText}>
-              <Text style={s.cardTitle} numberOfLines={1}>{item.title}</Text>
+              <Text style={s.cardTitle} numberOfLines={2}>{item.title}</Text>
               {item.locationName && (
-                <Text style={s.cardLoc} numberOfLines={1}>{item.locationName}</Text>
+                <Text style={s.cardLoc} numberOfLines={2}>{item.locationName}</Text>
               )}
             </View>
           </Pressable>
@@ -75,16 +63,15 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
 }
 
 const s = StyleSheet.create({
-  list:      { gap: 8, paddingBottom: 24 },
-  empty:     { alignItems: 'center', paddingVertical: 48, gap: 8 },
-  emptyIcon: { width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  emptyTitle:{ ...t.title, fontSize: 16, color: color.mute },
-  emptyBody: { ...t.body, color: color.faint, textAlign: 'center', maxWidth: 260 },
-  banner:    { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.haze, borderRadius: radius.md, padding: 12, marginBottom: 4 },
-  bannerText:{ ...t.small, color: color.mute, flex: 1 },
-  card:      { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderRadius: radius.md, padding: 10, borderWidth: 1, borderColor: color.haze },
-  pinDot:    { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, alignItems: 'center', justifyContent: 'center' },
-  cardText:  { flex: 1, gap: 2 },
-  cardTitle: { ...t.body, color: color.ink, fontWeight: '600' },
-  cardLoc:   { ...t.small, color: color.mute },
+  list:      { paddingHorizontal: SIDE, paddingBottom: 24 },
+  empty:     { paddingHorizontal: SIDE, paddingVertical: 36, gap: 4 },
+  emptyTitle:{ ...voice.section, color: brand.ink },
+  emptyBody: { ...tripCard.body, color: brand.secondary },
+  banner:    { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 18, marginBottom: 10, borderRadius: corner.tile, backgroundColor: brand.soft },
+  bannerText:{ ...tripCard.body, flex: 1 },
+  card:      { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 64, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: brand.line },
+  pressed:   { opacity: 0.7 },
+  cardText:  { flex: 1 },
+  cardTitle: tripCard.title,
+  cardLoc:   tripCard.detail,
 });

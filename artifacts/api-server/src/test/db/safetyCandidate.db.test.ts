@@ -130,3 +130,7 @@ describe("2803 / moderation_reports — a safety candidate on a real database", 
     assert.match(r.stderr, /42501|row-level security|permission denied/i);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("moderation_reports");

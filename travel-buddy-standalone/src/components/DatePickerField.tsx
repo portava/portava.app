@@ -1,39 +1,42 @@
 import React, { useState } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Platform,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, Platform,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { Calendar, X } from 'lucide-react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { formatISODay, toISODate } from '../lib/dateTime/formatters.ts'; import { useKeyboardAway } from '../hooks/useKeyboardAway.ts';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { SheetHead, choice, field, sheet } from './ui/formKit.tsx';
 
 export interface DatePickerFieldProps {
-  value: string;
+  value: string; /** What the date is for, as the form writes it above the field. */ label: string;
   onChange: (dateStr: string) => void;
   placeholder?: string;
   style?: object;
+  disabled?: boolean;
 }
 
+/**
+ * A day has no zone, so it goes to the wheel and back as noon in UTC, and the wheel is told to go by UTC. On the
+ * phone's own clock it could change on the way: the engine counts with the zone as it is today, the wheel with what it
+ * was in that year, and midnight of a birth date can still be the day before. Without a day yet: the person's today.
+ */
 function toDate(dateStr: string): Date {
-  if (!dateStr) return new Date();
-  const d = new Date(dateStr + 'T00:00:00');
-  return isNaN(d.getTime()) ? new Date() : d;
+  const d = new Date((dateStr || toISODate(new Date())) + 'T12:00:00Z');
+  return isNaN(d.getTime()) ? toDate('') : d;
 }
 
 function fmtDate(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return formatISODay(dateStr, undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function toYMD(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return date.toISOString().slice(0, 10);
 }
 
-export function DatePickerField({ value, onChange, placeholder = 'Select date', style }: DatePickerFieldProps) {
-  const [showPicker, setShowPicker] = useState(false);
+export function DatePickerField({ value, label, onChange, placeholder = 'Select date', style, disabled }: DatePickerFieldProps) {
+  const [showPicker, setShowPicker] = useState(false); const shown = useKeyboardAway(showPicker);
   const [tempDate, setTempDate] = useState<Date>(toDate(value));
 
   const handleOpen = () => {
@@ -62,21 +65,22 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
 
   return (
     <>
-      <View style={[dp.field, style]}>
+      <View style={[field.box, field.row, disabled && field.off, style, showPicker && field.on]}>
         <Pressable
-          style={dp.inner}
+          style={[field.row, dp.inner]}
+          disabled={disabled}
           onPress={handleOpen}
           accessibilityRole="button"
-          accessibilityLabel={value ? fmtDate(value) : placeholder}
+          accessibilityLabel={!value && placeholder === label ? label : `${label}: ${value ? fmtDate(value) : placeholder}`}
         >
-          <Calendar size={15} color={value ? color.ink : color.faint} />
-          <Text style={[dp.fieldText, !value && dp.placeholder]} numberOfLines={1}>
+          <Calendar size={20} color={value ? brand.ink : brand.secondary} strokeWidth={2.2} />
+          <Text style={[field.text, dp.fieldText, !value && field.empty]} numberOfLines={1}>
             {value ? fmtDate(value) : placeholder}
           </Text>
         </Pressable>
         {value ? (
-          <Pressable hitSlop={8} onPress={() => onChange('')} accessibilityLabel="Clear date">
-            <X size={14} color={color.mute} />
+          <Pressable accessibilityRole="button" hitSlop={8} style={field.clear} disabled={disabled} onPress={() => onChange('')} accessibilityLabel={`Clear ${label}`}>
+            <X size={16} color={brand.ink} strokeWidth={2.4} />
           </Pressable>
         ) : null}
       </View>
@@ -84,31 +88,29 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
       {showPicker && Platform.OS === 'android' && (
         <DateTimePicker
           value={toDate(value)}
+          timeZoneName="UTC"
           mode="date"
           display="default"
           onChange={handleAndroidChange}
         />
       )}
 
-      {showPicker && Platform.OS === 'ios' && (
+      {shown && Platform.OS === 'ios' && (
         <Modal transparent animationType="slide" onRequestClose={handleIOSCancel}>
-          <Pressable style={dp.overlay} onPress={handleIOSCancel} />
-          <View style={dp.iosSheet}>
-            <View style={dp.iosBar}>
-              <Pressable onPress={handleIOSCancel} hitSlop={8}>
-                <Text style={dp.cancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable onPress={handleIOSConfirm} hitSlop={8}>
-                <Text style={dp.doneText}>Done</Text>
-              </Pressable>
-            </View>
+          <Pressable accessible={false} tabIndex={-1} style={dp.overlay} onPress={handleIOSCancel} />
+          <View style={[sheet.body, dp.iosSheet]}>
+            <SheetHead title={label} onClose={handleIOSCancel} closeLabel="Cancel" />
             <DateTimePicker
               value={tempDate}
+              timeZoneName="UTC"
               mode="date"
               display="spinner"
               onChange={handleIOSChange}
-              style={{ height: 200 }}
+              style={{ height: 210 }}
             />
+            <Pressable accessibilityRole="button" onPress={handleIOSConfirm} style={({ pressed }) => [sheet.main, dp.done, pressed && choice.pressed]}>
+              <Text style={sheet.mainText}>Done</Text>
+            </Pressable>
           </View>
         </Modal>
       )}
@@ -117,26 +119,9 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
 }
 
 const dp = StyleSheet.create({
-  field: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.sm,
-    backgroundColor: color.paperRaised,
-  },
-  inner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  fieldText: { ...t.body, color: color.ink, flex: 1 },
-  placeholder: { color: color.faint },
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  iosSheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20, borderTopRightRadius: 20,
-    paddingBottom: 34,
-  },
-  iosBar: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  cancelText: { ...t.body, color: color.mute },
-  doneText: { ...t.bodyStrong, color: color.signal },
+  inner: { flex: 1 },
+  fieldText: { flex: 1 },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
+  iosSheet: { paddingBottom: 34 },
+  done: { marginHorizontal: 20, marginTop: space.md },
 });

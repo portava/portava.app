@@ -54,13 +54,13 @@ jest.mock('../../services/stampShowcase', () => ({
 }));
 
 // NOTE: intentionally exhaustive — imports native scroll/SVG modules.
-jest.mock('../stamps/StampCategoryFilter', () => ({
-  StampCategoryFilter: () => null,
+jest.mock('../passport/PassportPills', () => ({
+  PassportPills: () => null,
 }));
 
 // NOTE: intentionally exhaustive — the real grid imports native image/SVG modules.
-jest.mock('../stamps/StampGrid', () => ({
-  StampGrid: ({ stamps }: { stamps: unknown[] }) => {
+jest.mock('../passport/PassportStampGrid', () => ({
+  PassportStampGrid: ({ stamps }: { stamps: unknown[] }) => {
     const { Text } = require('react-native');
     return <Text testID="grid-count">{stamps.length}</Text>;
   },
@@ -81,14 +81,14 @@ jest.mock('../stamps/StampDetailModal', () => ({
   StampDetailModal: () => null,
 }));
 
-// NOTE: intentionally exhaustive — StampShowcaseRow calls AccessibilityInfo and
-// Animated native modules; stub surfaces the SHOWCASE kicker and Edit button
+// NOTE: intentionally exhaustive — the showcase draws native image and SVG
+// modules; stub surfaces the SHOWCASE kicker and Edit button
 // so wiring tests remain shallow. Item names are NOT rendered here to avoid
 // ambiguity with the stamp grid below (see "multiple Alpha" pitfall).
-jest.mock('../stamps/StampShowcaseRow', () => {
+jest.mock('../passport/PassportStampShowcase', () => {
   const { Text, Pressable, View } = require('react-native');
   return {
-    StampShowcaseRow: ({ items, onEdit }: { items: any[]; onEdit?: () => void }) => (
+    PassportStampShowcase: ({ items, onEdit }: { items: any[]; onEdit?: () => void }) => (
       <View testID="showcase-row">
         <Text>SHOWCASE</Text>
         <Text testID="showcase-count">{items.length}</Text>
@@ -99,7 +99,7 @@ jest.mock('../stamps/StampShowcaseRow', () => {
         ) : null}
       </View>
     ),
-    StampShowcaseEmptyCard: ({ onEdit }: { onEdit: () => void }) => (
+    PassportStampShowcaseInvite: ({ onEdit }: { onEdit: () => void }) => (
       <Pressable
         onPress={onEdit}
         accessibilityRole="button"

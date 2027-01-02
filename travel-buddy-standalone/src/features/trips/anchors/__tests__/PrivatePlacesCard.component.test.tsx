@@ -29,6 +29,15 @@ it('shows the viewer\'s own and shared places, and nothing for an unscoped point
   expect(screen.queryByTestId('shared-place-h3')).toBeNull();
 });
 
+it('the switch speaks of a member without a shown name as the row does', async () => {
+  const people = jest.fn().mockResolvedValue({ ok: true, data: { members: [{ id: 'ana', handle: 'lab_ana', name: null, avatarUrl: null }] } });
+  const loadShares = jest.fn().mockResolvedValue({ state: 'ok', data: { sharingEnabled: true, memberIds: [] } });
+  await render(<PrivatePlacesCard tripId="t1" currentUserId="me" load={proj(layer([anchor('h1', 'own')]))} loadMembers={people} loadShares={loadShares} />);
+  await fireEvent.press(await screen.findByTestId('private-place-h1'));
+  expect(await screen.findByText('@lab_ana')).toBeTruthy();
+  expect(screen.getByLabelText('Show this place to @lab_ana')).toBeTruthy();
+});
+
 it('a grant shows as made only from the server\'s read-back; a refusal is said and changes nothing', async () => {
   const loadShares = jest.fn().mockResolvedValue({ state: 'ok', data: { sharingEnabled: true, memberIds: [] } });
   const grant = jest.fn()
@@ -98,4 +107,20 @@ it('census-trips §81.3: an UNREADABLE sharing setting is said as unreadable, no
   expect(screen.queryByTestId('anchor-share-off')).toBeNull();
   expect(screen.getByTestId('anchor-share-toggle-cleo').props.disabled).toBe(true);
   expect(screen.getByTestId('anchor-share-toggle-ben').props.disabled).not.toBe(true);
+});
+
+it('after a grant whose answer was lost the switch shows what the server says now, and the message stays', async () => {
+  const shares = (memberIds: string[]) => ({ state: 'ok', data: { sharingEnabled: true, memberIds } });
+  const loadShares = jest.fn().mockResolvedValueOnce(shares([])).mockResolvedValueOnce(shares(['ben'])).mockResolvedValue({ state: 'unavailable', detail: 'offline' });
+  const lost = jest.fn().mockResolvedValue({ state: 'unavailable', detail: 'offline' });
+  await render(<PrivatePlacesCard tripId="t1" currentUserId="me" load={proj(layer([anchor('h1', 'own')]))} loadMembers={members} loadShares={loadShares} grant={lost} revoke={lost} />);
+  await fireEvent.press(await screen.findByTestId('private-place-h1'));
+  await fireEvent(await screen.findByTestId('anchor-share-toggle-ben'), 'valueChange', true);
+  await waitFor(() => expect(screen.getByTestId('anchor-share-toggle-ben').props.value).toBe(true));
+  expect(screen.getByText(/could not confirm this change/)).toBeTruthy();
+  // A list that cannot be read again is not "nothing was changed".
+  await fireEvent(screen.getByTestId('anchor-share-toggle-ben'), 'valueChange', false);
+  await screen.findByTestId('anchor-share-unread');
+  expect(screen.queryByText(/Nothing was changed/)).toBeNull();
+  expect(screen.getByText(/could not confirm this change/)).toBeTruthy();
 });

@@ -19,9 +19,11 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, Pressable, StyleSheet } from 'react-native';
-import Svg, { Defs, LinearGradient, Stop, Circle, Polygon } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Stop, Circle, Polygon } from 'react-native-svg'; import { spokenValue } from '../lib/spokenValue.ts';
+import { brand } from '../theme/brand.ts';
+import { useReducedMotionSetting } from '../features/wall/hooks/useReducedMotionSetting.ts';
 
-const GRADIENT_COLORS = ['#F5A623', '#E91E8C', '#9C27B0'] as const;
+const GRADIENT_COLORS = [brand.accent, brand.orange, brand.orange] as const;
 const GRADIENT_VIEWED = ['#C0C0C0', '#A0A0A0'] as const;
 
 interface Props {
@@ -30,6 +32,7 @@ interface Props {
   isOwner?: boolean;
   size: number;
   onPress?: () => void;
+  accessibilityLabel?: string;
   ringWidth?: number;
   gap?: number;
   mediaType?: string;
@@ -41,6 +44,7 @@ export function HighlightRing({
   allViewed,
   size,
   onPress,
+  accessibilityLabel,
   ringWidth = 2.5,
   gap = 2,
   mediaType,
@@ -48,9 +52,10 @@ export function HighlightRing({
 }: Props) {
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const isVideo = (mediaType ?? '').startsWith('video/');
+  const reducedMotion = useReducedMotionSetting();
 
   useEffect(() => {
-    if (!hasActive || allViewed) {
+    if (!hasActive || allViewed || reducedMotion) {
       pulseAnim.stopAnimation();
       pulseAnim.setValue(1);
       return;
@@ -63,12 +68,28 @@ export function HighlightRing({
     );
     loop.start();
     return () => loop.stop();
-  }, [hasActive, allViewed, pulseAnim]);
+  }, [hasActive, allViewed, reducedMotion, pulseAnim]);
+
+  // The avatar can open a profile independently of the ring. Give the
+  // ring its own stop without grouping interactive children under it.
+  const ringAction = onPress ? (
+    <View
+      style={StyleSheet.absoluteFill}
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? (hasActive ? 'Open highlights' : 'Open profile')} accessibilityValue={spokenValue(hasActive && `${allViewed ? 'All viewed' : 'New highlights'}${isVideo ? ', Video' : ''}`)}
+      accessibilityActions={[{ name: 'activate' }]}
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (nativeEvent.actionName === 'activate') onPress();
+      }}
+    />
+  ) : null;
 
   if (!hasActive) {
     if (!onPress) return <>{children}</>;
     return (
-      <Pressable onPress={onPress} style={{ width: size, height: size }}>
+      <Pressable accessible={false} tabIndex={-1} onPress={onPress} style={{ width: size, height: size }}>
+        {ringAction}
         {children}
       </Pressable>
     );
@@ -86,8 +107,11 @@ export function HighlightRing({
   const badgeSize = Math.round(size * 0.28);
   const badgeOffset = ringWidth + gap - 1; // sits just outside the inner edge
 
+  // Without a press of its own the ring lets a tap on the picture through to the row or circle around it.
+  const Touch = onPress ? Pressable : View;
   return (
-    <Pressable onPress={onPress} hitSlop={4}>
+    <Touch {...(onPress ? { accessible: false, tabIndex: -1 as const, onPress, hitSlop: 4 } : {})}>
+      {ringAction}
       <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
         <View style={{ width: totalSize, height: totalSize, alignItems: 'center', justifyContent: 'center' }}>
           <Svg
@@ -152,7 +176,7 @@ export function HighlightRing({
           )}
         </View>
       </Animated.View>
-    </Pressable>
+    </Touch>
   );
 }
 

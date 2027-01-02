@@ -18,6 +18,7 @@ import { getServiceClient } from "../lib/supabase";
 import { getPopularCities } from "../lib/popularCities";
 import { resolveCanonicalLocation } from "../lib/canonicalLocations";
 import { logger as rootLogger } from "../lib/logger";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver";
 
 const router = Router();
 const logger = rootLogger.child({ route: "locations" });
@@ -112,6 +113,8 @@ router.post("/locations/resolve", async (req, res) => {
     for (const [k, v] of Object.entries(result.canonical)) {
       if (v != null) merged[k] = v;
     }
+    // Forms read a typed hour on the clock of the chosen place (an event, an appointment). No search provider names its zone.
+    merged.timezone ??= timezoneForCoords(merged.lat, merged.lng);
     res.json({ canonicalId: result.canonicalId, place: merged });
   } catch (err) {
     logger.warn({ err }, "resolve failed — returning unresolved place");

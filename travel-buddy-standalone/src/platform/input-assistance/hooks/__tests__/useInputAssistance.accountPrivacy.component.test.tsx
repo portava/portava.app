@@ -150,6 +150,12 @@ it.each(['HTTP 401', 'HTTP 403'])('a same-scope %s also clears previously author
   expect(hook.result.current.suggestions).toEqual([]);
   expect(hook.result.current.requestId).toBeNull();
   expect(hook.result.current.answeredText).toBeNull();
+  expect(hook.result.current.failed).toBe(true); // nobody looked, so nobody may say that nothing was found
+  await hook.rerender({ text: 'city newer' });
+  expect(hook.result.current.failed).toBe(false); // not said of the next text before it was asked
+  await tick();
+  await act(async () => { pending[2].resolve(answer('city')); });
+  expect(hook.result.current.failed).toBe(false);
 });
 
 it('healthy same-scope typing retains rows on a transient failure and token refresh does not invalidate them', async () => {
@@ -161,6 +167,7 @@ it('healthy same-scope typing retains rows on a transient failure and token refr
   await tick();
   await act(async () => { pending[1].resolve({ ok: false, aborted: false, unavailable: false, error: 'HTTP 500' }); });
   expect(hook.result.current.suggestions.map((row) => row.label)).toEqual(['city']);
+  expect(hook.result.current.failed).toBe(true);
   expect(mockRequest).toHaveBeenCalledTimes(2);
 });
 

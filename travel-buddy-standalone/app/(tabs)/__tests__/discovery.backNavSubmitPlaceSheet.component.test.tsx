@@ -300,7 +300,8 @@ describe('DiscoveryHub — back-nav closes Submit Place sheet (web guard)', () =
     await act(async () => {});
 
     // ── Precondition: Discovery screen rendered, submit-place sheet closed ─────
-    expect(view.getByText('Discover')).toBeTruthy();
+    // In a category the list is the page, so the headline makes room and the search bar stands for the screen.
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
     expect(capturedSubmitPlaceVisible).toBe(false);
     expect(view.queryByTestId('submit-place-sheet')).toBeNull();
 
@@ -343,7 +344,7 @@ describe('DiscoveryHub — back-nav closes Submit Place sheet (web guard)', () =
     expect(capturedSubmitPlaceVisible).toBe(false);
 
     // Discovery screen must still be rendered — the user was NOT navigated away.
-    expect(view.getByText('Discover')).toBeTruthy();
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
 
     // router.push must NOT have been called — no tab navigation occurred.
     const { router } = require('expo-router') as { router: { push: jest.Mock } };
@@ -360,7 +361,7 @@ describe('DiscoveryHub — back-nav closes Submit Place sheet (web guard)', () =
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).dispatchEvent({ type: 'popstate' });
     });
-    expect(view.getByText('Discover')).toBeTruthy();
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
     expect(view.queryByTestId('submit-place-sheet')).toBeNull();
   });
 });

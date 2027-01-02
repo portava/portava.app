@@ -7,6 +7,7 @@ export { ReportUserSheet } from './ReportUserSheet.tsx';
 export { MuteUserSheet } from './MuteUserSheet.tsx';
 export { RestrictUserSheet } from './RestrictUserSheet.tsx';
 export { UserOverflowMenu } from './UserOverflowMenu.tsx';
+export { MenuFocusScope } from './MenuFocusScope.tsx';
 export type { UserOverflowMenuProps } from './UserOverflowMenu.tsx';
 export { ProfileActionBar } from './ProfileActionBar.tsx';
 export { UserMiniProfileCard } from './UserMiniProfileCard.tsx';

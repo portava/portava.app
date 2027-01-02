@@ -2,24 +2,28 @@
  * EventCard — shared card for event discovery surfaces.
  * Cover image, title, date, location, RSVP count, primary CTA.
  *
- * Image priority: coverUrl → event-category fallback asset (concert, meetup,
- * festival, food-event, sports-event, generic-event, …).
- * The card is NEVER a blank grey rectangle.
+ * Image priority (EventPhoto): coverUrl → the bundled picture of its kind
+ * (concert, meetup, festival, food-event, sports-event, generic-event, …) →
+ * a travel scene. The card is NEVER a blank grey rectangle.
  */
-import React, { useState } from 'react';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx';
+import type { HideableCard } from '../../services/hiddenChoices.ts';
+import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { CalendarClock, MapPin, Users, Bookmark } from 'lucide-react-native';
-import { CachedImage, withStorageParams } from '../CachedImage.tsx';
-import { useEntityHeaderImage } from '../../hooks/useEntityHeaderImage.ts';
-import { useHydratedMedia } from '../../services/mediaUrl.ts';
+import { Bookmark } from 'lucide-react-native';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { PillButton } from '../events/EventKit.tsx';
+import { ANSWER_ICON, RowPhoto, RowState, rowText } from '../events/EventRow.tsx';
+import { eventWhen } from '../../lib/eventDateTime.ts';
 
 export interface EventCardProps {
   id: string;
   title: string;
   startsAt: string | null;
+  /** The zone of the event's place. */
+  timezone?: string | null;
   locationName?: string | null;
   city?: string | null;
   coverUrl?: string | null;
@@ -29,6 +33,8 @@ export interface EventCardProps {
   state?: string;
   myRsvp?: string | null;
   isSaved?: boolean;
+  /** The viewer hosts it: nobody answers their own invitation. */
+  hosting?: boolean;
   /** Whether the cover image requires a provenance disclaimer (AI/illustrative) */
   coverDisclaimerRequired?: boolean | null;
   /** Disclaimer copy to show when coverDisclaimerRequired is true */
@@ -36,180 +42,99 @@ export interface EventCardProps {
   onPress: () => void;
   onRsvp?: () => void;
   onToggleSave?: () => void;
+  /** For a suggested event: its ⋯ menu hides the category or mutes a topic. */
+  hideable?: HideableCard;
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return 'Date TBD';
-  const d = new Date(iso);
-  return (
-    d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) +
-    ' · ' +
-    d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  );
-}
-
-const STATE_COLOR: Record<string, string> = {
-  open:      '#16A34A',
-  full:      '#D97706',
-  waitlist:  '#2563EB',
-  started:   '#16A34A',
-  completed: '#6B6862',
-  cancelled: '#DC2626',
+/** In words: the colour of a mark tells nobody who cannot see it that the event is off. */
+const STATE_WORD: Record<string, string> = {
+  full:      'Full',
+  waitlist:  'Waitlist',
+  started:   'Happening now',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
 };
 
 export function EventCard({
-  title, startsAt, locationName, city, coverUrl, goingCount, maxAttendees,
-  category, state, myRsvp, isSaved, coverDisclaimerRequired, coverDisclaimerText,
-  onPress, onRsvp, onToggleSave,
+  title, startsAt, timezone, locationName, city, coverUrl, goingCount, maxAttendees,
+  category, state, myRsvp, isSaved, hosting, coverDisclaimerRequired, coverDisclaimerText,
+  onPress, onRsvp, onToggleSave, hideable,
 }: EventCardProps) {
-  const [imgFailed, setImgFailed] = useState(false);
-  const stateColor = (state && STATE_COLOR[state]) ?? color.signal;
+  const stateWord = state ? STATE_WORD[state] : undefined;
   const isOpen = state === 'open' || state === 'started';
   const location = locationName ?? city ?? null;
-
-  // Signed-URL hydration: ensures cover images still render when the
-  // media_private_buckets_enabled flag is toggled ON (SEC-02 gate).
-  const { resolved: coverResolved } = useHydratedMedia([coverUrl ?? null]);
-  const hydratedCoverUrl = (coverUrl && coverResolved[coverUrl]) ?? coverUrl ?? undefined;
-
-  // Resolves: hydratedCoverUrl → event-category fallback (concert, meetup, …)
-  // → generic-event. Never returns null.
-  const resolvedImageUrl = useEntityHeaderImage({
-    url: hydratedCoverUrl,
-    entityType: 'event',
-    category: category ?? undefined,
-  });
+  const AnswerIcon = myRsvp === 'going' ? ANSWER_ICON.going : ANSWER_ICON.maybe;
 
   // Provenance metadata — drives ImageSourceBadge and disclaimer display.
   const coverPlaceImage = usePlaceImage({
-    url: hydratedCoverUrl ?? null,
+    url: coverUrl ?? null,
     disclaimerRequired: coverDisclaimerRequired ?? null,
     disclaimerText: coverDisclaimerText ?? null,
   });
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}${location ? `, ${location}` : ''}`}
-    >
-      {/* Left accent stripe */}
-      <View style={[styles.stripe, { backgroundColor: stateColor }]} />
-
-      {/* Cover thumbnail — always shown; falls through to bundled fallback asset */}
-      {resolvedImageUrl && !imgFailed ? (
-        <View style={styles.thumbWrap}>
-          <CachedImage
-            source={{ uri: withStorageParams(resolvedImageUrl, 'width=600&quality=80') }}
-            style={styles.thumb}
-            resizeMode="cover"
-            onError={() => setImgFailed(true)}
-          />
-          <ImageSourceBadge
-            sourceLabel={coverPlaceImage.sourceLabel}
-            disclaimerRequired={coverPlaceImage.disclaimerRequired}
-            disclaimerText={coverPlaceImage.disclaimerText}
-          />
-        </View>
-      ) : (
-        <View style={[styles.thumb, styles.thumbFallback, { backgroundColor: stateColor + '22' }]}>
-          <CalendarClock size={18} color={stateColor} />
-        </View>
-      )}
+    <View style={styles.card}>
+      <RowPhoto coverUrl={coverUrl} category={category} startsAt={startsAt} timezone={timezone} live={state === 'started'} onPress={onPress} source={
+        <ImageSourceBadge
+          sourceLabel={coverPlaceImage.sourceLabel}
+          disclaimerRequired={coverPlaceImage.disclaimerRequired}
+          disclaimerText={coverPlaceImage.disclaimerText}
+          style={styles.source}
+        />
+      } />
 
       {/* Content */}
       <View style={styles.content}>
-        {category ? (
-          <Text style={styles.category} numberOfLines={1}>{category}</Text>
-        ) : null}
-        <Text style={styles.title} numberOfLines={2}>{title}</Text>
-
-        <View style={styles.metaRow}>
-          <CalendarClock size={11} color={color.mute} />
-          <Text style={styles.meta} numberOfLines={1}>{formatDate(startsAt)}</Text>
-        </View>
-
-        {location ? (
-          <View style={styles.metaRow}>
-            <MapPin size={11} color={color.mute} />
-            <Text style={styles.meta} numberOfLines={1}>{location}</Text>
-          </View>
-        ) : null}
-
+        <Pressable
+          style={({ pressed }) => [styles.words, pressed && styles.pressed]}
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={`${title}${location ? `, ${location}` : ''}`} accessibilityValue={{ text: [stateWord, category, eventWhen(startsAt, timezone), `${maxAttendees ? `${goingCount}/${maxAttendees}` : goingCount} going`].filter(Boolean).join(', ') }}
+        >
+          <RowState live={state === 'started'} state={stateWord} kind={category} />
+          <Text style={rowText.title} numberOfLines={3}>{title}</Text>
+          <Text style={rowText.when} numberOfLines={2}>{eventWhen(startsAt, timezone)}</Text>
+          {location ? <Text style={rowText.quiet} numberOfLines={2}>{location}</Text> : null}
+          <Text style={rowText.quiet}>{maxAttendees ? `${goingCount} of ${maxAttendees}` : goingCount} going</Text>
+        </Pressable>
         <View style={styles.footer}>
-          <View style={styles.metaRow}>
-            <Users size={11} color={color.mute} />
-            <Text style={styles.meta}>
-              {goingCount} going{maxAttendees ? `/${maxAttendees}` : ''}
-            </Text>
-          </View>
-          <View style={{ flex: 1 }} />
-          {onToggleSave ? (
-            <Pressable
-              style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.6 }]}
-              onPress={(e) => { e.stopPropagation?.(); onToggleSave(); }}
-              accessibilityRole="button"
-              accessibilityLabel={isSaved ? 'Unsave event' : 'Save event'}
-              hitSlop={8}
-            >
-              <Bookmark
-                size={16}
-                color={isSaved ? color.signal : color.mute}
-                fill={isSaved ? color.signal : 'transparent'}
-              />
-            </Pressable>
-          ) : null}
-          {isOpen && !myRsvp && onRsvp ? (
-            <Pressable
-              style={({ pressed }) => [styles.rsvpBtn, pressed && { opacity: 0.7 }]}
-              onPress={(e) => { e.stopPropagation?.(); onRsvp(); }}
-              accessibilityRole="button"
-              accessibilityLabel="RSVP to event"
-            >
-              <Text style={styles.rsvpBtnText}>RSVP</Text>
-            </Pressable>
+          {hosting ? (
+            <Text style={rowText.when}>You host this</Text>
+          ) : isOpen && !myRsvp && onRsvp ? (
+            <PillButton small tone="ink" label="RSVP" accessibilityLabel="RSVP to event" onPress={() => { onRsvp(); }} />
           ) : isOpen && myRsvp ? (
-            <Text style={[styles.meta, { color: stateColor, fontWeight: '700' }]}>
-              {myRsvp === 'going' ? 'Going ✅' : 'Maybe 🤔'}
-            </Text>
+            <View style={styles.answer}>
+              <AnswerIcon size={18} color={brand.ink} strokeWidth={2.6} />
+              <Text style={rowText.when}>{myRsvp === 'going' ? 'Going' : 'Maybe'}</Text>
+            </View>
           ) : null}
+          <View style={styles.tools}>
+            {hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${title}`} tint={brand.ink} /> : null}
+            {onToggleSave ? (
+              <Pressable
+                style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
+                onPress={() => { onToggleSave(); }}
+                accessibilityRole="button"
+                accessibilityLabel={isSaved ? 'Unsave event' : 'Save event'}
+              >
+                <Bookmark size={22} color={isSaved ? brand.orange : brand.ink} fill={isSaved ? brand.orange : 'transparent'} strokeWidth={2.2} />
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    ...shadow.card,
-    marginBottom: space.sm,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  stripe: { width: 4 },
-  thumbWrap: { width: 80, alignSelf: 'stretch', position: 'relative' },
-  thumb: { width: 80, flex: 1 },
-  thumbFallback: { alignItems: 'center', justifyContent: 'center' },
-  content: { flex: 1, padding: space.md, gap: 4 },
-  category: { ...typography.metadata, color: color.mute, textTransform: 'uppercase' },
-  title: { ...typography.cardTitle, color: color.ink },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  meta: { ...typography.caption, color: color.mute, flex: 1 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
-  saveBtn: {
-    padding: 2,
-    marginRight: 4,
-  },
-  rsvpBtn: {
-    backgroundColor: color.signal,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 4,
-  },
-  rsvpBtnText: { ...typography.button, color: color.onInk, fontSize: 12 },
+  card: { flexDirection: 'row', gap: 16 },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.985 }] },
+  source: { position: 'absolute', left: 6, bottom: 6 },
+  content: { flex: 1, justifyContent: 'space-between', gap: 6 },
+  words: { gap: 3 },
+  footer: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 },
+  answer: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tools: { flexDirection: 'row', marginLeft: 'auto', marginRight: -11 },
+  saveBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

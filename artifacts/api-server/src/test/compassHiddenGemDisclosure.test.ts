@@ -65,7 +65,7 @@ function gemRow(id: string, over: Record<string, any> = {}): Record<string, any>
     category:           "cafe",
     created_at:         "2026-09-01T10:00:00Z",
     status:             "active",
-    sensitivity_level:  "public",
+    visibility: "public", sensitivity_level:  "public",
     verification_level: "community",
     ...over,
   };

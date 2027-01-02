@@ -82,6 +82,7 @@
  * authorization remain the server's responsibility.
  */
 
+import { isMapIntentKind, type MapIntentKind } from '../intent/intentModel.ts';
 import type { MapMode } from '../vocabulary.ts';
 import type { MapContributionKind } from '../truth/liveTruth.ts';
 import {
@@ -506,8 +507,8 @@ export interface CompassRequestedPayload extends DecisionScoped {
   trigger: 'action_rail' | 'long_press' | 'empty_state' | 'place_sheet' | 'zone_sheet' | 'auto';
   /** Coarse cell the question was asked about. */
   contextCell?: string | null;
-  /** Free-form intent slug (e.g. 'food_now', 'nightlife'), never free text. */
-  intent?: string;
+  /** Current Map modes plus two historical Compass slugs. Never a typed request. */
+  intent?: MapIntentKind | 'food_now' | 'nightlife';
   mode: MapMode;
 }
 
@@ -709,9 +710,15 @@ const DISALLOWED_LOCATION_KEY_RE =
 const DISALLOWED_IDENTITY_KEY_RE =
   /(user_?id|userids|contributor|author|owner|profile_?id|member_?id|creator|host_?id|invitee_?id|actor|account_?id|handle|e_?mail|phone|avatar|display_?name|full_?name|username|device_?id|push_?token|ip_?addr|session_?token)/i;
 
+// No Map event carries these text fields. Match spelling variants without
+// catching legitimate fields such as contextCell or hasTripContext.
+const TEXT_KEYS = new Set(['intenttext', 'text', 'rawtext', 'freetext', 'query', 'search', 'searchquery', 'searchtext',
+  'querytext', 'input', 'message', 'note', 'notes', 'caption', 'comment', 'description', 'body']);
+
 /** True when a key must be removed from a payload wherever it appears. */
 export function isDisallowedKey(key: string): boolean {
-  return DISALLOWED_LOCATION_KEY_RE.test(key) || DISALLOWED_IDENTITY_KEY_RE.test(key);
+  return DISALLOWED_LOCATION_KEY_RE.test(key) || DISALLOWED_IDENTITY_KEY_RE.test(key)
+    || TEXT_KEYS.has(key.toLowerCase().replace(/[_-]/g, ''));
 }
 
 /** Structural caps — a runaway payload is a denial-of-service on the ingest. */
@@ -801,7 +808,9 @@ function scrubValue(value: unknown, depth: number): unknown {
   for (const key of Object.keys(value)) {
     if (kept >= MAX_KEYS) break;
     if (isDisallowedKey(key)) continue;
-    const scrubbed = scrubValue(value[key], depth + 1);
+    const item = value[key];
+    if (key.toLowerCase() === 'intent' && !isMapIntentKind(item) && item !== 'food_now' && item !== 'nightlife') continue;
+    const scrubbed = scrubValue(item, depth + 1);
     if (scrubbed === undefined) continue;
     out[key] = scrubbed;
     kept += 1;

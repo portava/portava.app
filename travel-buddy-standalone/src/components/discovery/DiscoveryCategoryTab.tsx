@@ -1,14 +1,20 @@
+import { FollowedFlatList, FollowedPage, type OnListScroll } from './FollowedList.tsx';
+import {VisibleRecommendation} from './VisibleRecommendation.tsx'; import { CardsInViewContext, useCardsInView } from '../../hooks/useCardRecheck.ts'; import { isWithdrawn, useGivenPlaceRecheck } from '../../hooks/useGivenPlaceRecheck.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, FlatList, Pressable, StyleSheet, RefreshControl, Switch, Animated,
-} from 'react-native';
-import { Search } from 'lucide-react-native';
+  View, Text, Pressable, StyleSheet, RefreshControl, Switch, Animated,
+} from 'react-native'; import { WebSwitchStyle, webSwitch } from '../ui/webSwitch.tsx';
+import { CloudOff, EyeOff, Flame, Lock, MapPin, SearchX, Star, type LucideIcon } from 'lucide-react-native';
+import { DestinationMosaic } from './DestinationMosaic.tsx';
+import { DiscoveryNotice } from './DiscoveryNotice.tsx';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import type { DiscoveryCategory, DiscoveryContextMode, DiscoveryFilters, DiscoveryPlace } from '../../services/discovery.ts';
 import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import PlaceCard from './PlaceCard.tsx';
+import { space } from '../../theme/tokens.ts';
+import PlaceCard from './PlaceCard.tsx'; import { fromPlace, isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
-import { DiscoveryMapView } from './DiscoveryMapView';
+import { DiscoveryMapView } from './DiscoveryMapView'; import { useContentTiming } from '../../lib/perf/deviceTiming.ts';
 
 // ── Nearest chip press handler ────────────────────────────────────────────────
 //
@@ -23,16 +29,19 @@ import {
   shouldRefreshNearestOnMovement,
 } from './discoveryCategoryTabNearest.ts';
 import { usePopularCities } from '../../hooks/usePopularCities.ts';
-import { POPULAR } from '../selectors/GlobalPlacePicker.tsx';
+import { POPULAR } from '../selectors/GlobalPlacePicker.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 // ── Sort labels ───────────────────────────────────────────────────────────────
 
 export const SORT_LABELS: Record<string, string> = {
-  rating: '★ Top rated',
-  nearest: '📍 Nearest',
-  popular: '🔥 Most popular',
+  rating: 'Top rated',
+  nearest: 'Nearest',
+  popular: 'Most popular',
 };
+
+const SORT_ICONS: Record<string, LucideIcon> = { rating: Star, nearest: MapPin, popular: Flame };
 
 // ── Radius chips ──────────────────────────────────────────────────────────────
 
@@ -87,44 +96,59 @@ export function FilterStrip({
   locationPermissionDenied = false,
   nearestLocating = false,
 }: FilterStripProps) {
+  let nearestLabel = SORT_LABELS.nearest!;
+  if (!hasUserLocation) {
+    if (nearestLocating) nearestLabel = 'Nearest, locating';
+    else if (locationPermissionDenied) nearestLabel = 'Nearest, location permission denied';
+    else nearestLabel = 'Nearest, location required';
+  }
+
   return (
     <View style={fs.wrap}>
-      {/* Radius chips */}
-      <View style={fs.row}>
-        {RADIUS_OPTIONS.map((opt) => {
-          const active = filters.radiusKm === opt.km;
-          return (
-            <Pressable
-              key={opt.km}
-              style={[fs.chip, active && fs.chipActive]}
-              onPress={() => onChange({ ...filters, radiusKm: opt.km })}
-            >
-              <Text style={[fs.chipText, active && fs.chipTextActive]}>{opt.label}</Text>
-            </Pressable>
-          );
-        })}
+      <View style={fs.group}>
+        <Text style={fs.title}>Distance</Text>
+        <View style={fs.row}>
+          {RADIUS_OPTIONS.map((opt) => {
+            const active = filters.radiusKm === opt.km;
+            return (
+              <Pressable
+                key={opt.km}
+                accessibilityRole="button"
+                accessibilityLabel={`Within ${opt.km} kilometers`}
+                accessibilityState={{ selected: active }} {...webState({ selected: active })}
+                style={[fs.chip, active && fs.chipActive]}
+                onPress={() => onChange({ ...filters, radiusKm: opt.km })}
+              >
+                <Text style={[fs.chipText, active && fs.chipTextActive]}>{opt.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
-      {/* Open Now toggle + Min rating */}
-      <View style={fs.row2}>
-        <View style={fs.toggleRow}>
-          <Switch
-            value={filters.openNow}
-            onValueChange={(v) => onChange({ ...filters, openNow: v })}
-            trackColor={{ false: color.haze, true: color.signal + '60' }}
-            thumbColor={filters.openNow ? color.signal : color.faint}
-            style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }] }}
-          />
-          <Text style={fs.toggleLabel}>Open now (est.)</Text>
-        </View>
+      <View style={fs.toggleRow}>
+        <Text style={fs.toggleLabel}>Open now <Text style={fs.note}>(est.)</Text></Text>
+        <WebSwitchStyle /><Switch {...webSwitch}
+          accessibilityLabel="Open now (estimated)"
+          value={filters.openNow}
+          onValueChange={(v) => onChange({ ...filters, openNow: v })}
+          trackColor={{ false: '#C9CACF', true: brand.orange }}
+          thumbColor={brand.paper}
+          ios_backgroundColor="#C9CACF"
+        />
+      </View>
 
-        <View style={fs.ratingRow}>
-          <Text style={fs.ratingLabel}>Rating (limited data):</Text>
+      <View style={fs.group}>
+        <Text style={fs.title}>Rating <Text style={fs.note}>(limited data)</Text></Text>
+        <View style={fs.row}>
           {MIN_RATING_OPTIONS.map((opt) => {
             const active = filters.minRating === opt.value;
             return (
               <Pressable
                 key={String(opt.value)}
+                accessibilityRole="button"
+                accessibilityLabel={opt.value === null ? 'Any rating' : `${opt.value} stars or higher`}
+                accessibilityState={{ selected: active }} {...webState({ selected: active })}
                 style={[fs.chip, active && fs.chipActive]}
                 onPress={() => onChange({ ...filters, minRating: opt.value })}
               >
@@ -135,143 +159,64 @@ export function FilterStrip({
         </View>
       </View>
 
-      {/* Sort order */}
-      <View style={fs.row2}>
-        <Text style={fs.ratingLabel}>Sort:</Text>
-        {Object.entries(SORT_LABELS).map(([key, label]) => {
-          const isActive = filters.sortBy === key;
-          const isNearest = key === 'nearest';
-          const nearestPending = isNearest && nearestLocating && !hasUserLocation;
-          const nearestLocked = isNearest && !hasUserLocation && !nearestLocating;
-          return (
-            <Pressable
-              key={key}
-              style={[
-                fs.chip,
-                isActive && fs.chipActive,
-                nearestPending && fs.chipPending,
-                nearestLocked && fs.chipLocked,
-              ]}
-              onPress={() => {
-                if (isNearest) {
-                  handleNearestChipPress(hasUserLocation, isActive, filters, onChange, onNearestUnavailable);
-                  return;
-                }
-                handleSortChipPress(key, isActive, filters, onChange);
-              }}
-            >
-              <Text style={[
-                fs.chipText,
-                isActive && fs.chipTextActive,
-                nearestPending && fs.chipTextPending,
-                nearestLocked && fs.chipTextLocked,
-              ]}>
-                {nearestPending ? '📍 Locating…' : label}
-              </Text>
-              {nearestLocked && (
-                <Text style={fs.chipLockIcon}> 🔒</Text>
-              )}
-            </Pressable>
-          );
-        })}
+      <View style={fs.group}>
+        <Text style={fs.title}>Sort by</Text>
+        <View style={fs.row}>
+          {Object.entries(SORT_LABELS).map(([key, label]) => {
+            const isActive = filters.sortBy === key;
+            const isNearest = key === 'nearest';
+            const nearestPending = isNearest && nearestLocating && !hasUserLocation;
+            const nearestLocked = isNearest && !hasUserLocation && !nearestLocating;
+            const Icon = SORT_ICONS[key]!;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                accessibilityLabel={isNearest ? nearestLabel : label}
+                accessibilityState={{ selected: isActive, busy: nearestPending }} {...webState({ selected: isActive, busy: nearestPending })}
+                style={[fs.chip, isActive && fs.chipActive, nearestPending && fs.chipPending]}
+                onPress={() => {
+                  if (isNearest) {
+                    handleNearestChipPress(hasUserLocation, isActive, filters, onChange, onNearestUnavailable);
+                    return;
+                  }
+                  handleSortChipPress(key, isActive, filters, onChange);
+                }}
+              >
+                <Icon size={16} strokeWidth={2.2} color={isActive ? brand.accent : brand.ink} />
+                <Text style={[fs.chipText, isActive && fs.chipTextActive]}>
+                  {nearestPending ? 'Locating…' : label}
+                </Text>
+                {nearestLocked && <Lock size={14} strokeWidth={2.2} color={brand.secondary} />}
+              </Pressable>
+            );
+          })}
+        </View>
+        {/* Inline hint shown when location permission is permanently denied */}
+        {locationPermissionDenied && (
+          <Text style={fs.locationDeniedHint}>
+            Location is off. Turn it on in your phone’s Settings to sort by nearest.
+          </Text>
+        )}
       </View>
-
-      {/* Inline hint shown when location permission is permanently denied */}
-      {locationPermissionDenied && (
-        <Text style={fs.locationDeniedHint}>
-          📍 Location is off — enable it in your device Settings to sort by nearest
-        </Text>
-      )}
     </View>
   );
 }
 
 const fs = StyleSheet.create({
-  wrap: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    gap: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: space.sm,
-  },
-  row2: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.lg,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  toggleLabel: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 11,
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    flex: 1,
-    flexWrap: 'wrap',
-  },
-  ratingLabel: {
-    ...t.stamp,
-    color: color.faint,
-    fontSize: 10,
-  },
-  chip: {
-    paddingHorizontal: space.sm + 2,
-    paddingVertical: space.xs + 1,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  chipActive: {
-    borderColor: color.signal,
-    backgroundColor: color.signal + '12',
-  },
-  chipText: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 11,
-  },
-  chipTextActive: {
-    color: color.signal,
-    fontWeight: '700',
-  },
-  chipPending: {
-    borderColor: color.signal + '60',
-    backgroundColor: color.signal + '0D',
-  },
-  chipTextPending: {
-    color: color.signal,
-    opacity: 0.75,
-  },
-  chipLocked: {
-    borderColor: color.faint,
-    opacity: 0.6,
-  },
-  chipTextLocked: {
-    color: color.faint,
-  },
-  chipLockIcon: {
-    fontSize: 9,
-    color: color.faint,
-  },
-  locationDeniedHint: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 11,
-    lineHeight: 15,
-    paddingTop: 2,
-  },
+  wrap: { paddingHorizontal: 20, paddingTop: 22, gap: 22 },
+  group: { gap: 10 },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  note: { fontSize: 14, fontWeight: '500', letterSpacing: -0.2, color: brand.secondary },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 44 },
+  toggleLabel: { flexShrink: 1, fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, borderRadius: 22, paddingHorizontal: 17, paddingVertical: 10, backgroundColor: brand.soft },
+  chipActive: { backgroundColor: brand.ink },
+  chipPending: { backgroundColor: brand.tint },
+  chipText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  chipTextActive: { color: brand.paper },
+  locationDeniedHint: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.secondary },
 });
 
 // ── Popular destinations fallback ─────────────────────────────────────────────
@@ -281,54 +226,52 @@ const fs = StyleSheet.create({
 // GlobalPlacePicker, which is Bangkok-first. Removed as dead code, not as a
 // fix: it rendered nothing, so it caused nothing.
 
-interface NoDestinationProps {
+/**
+ * What stands in for the list stands where the list would: below the rows that float above it, above the tab bar. Without
+ * that the "Featured" card and "Trails" lay on the cities to choose from. With little room left it scrolls.
+ */
+interface ListRoom {
+  top: number;
+  bottom: number;
+  onListScroll?: OnListScroll;
+  /** Rows of the page that scroll with the list. */ strips?: React.ReactNode;
+}
+
+/** `first`: in a city, what was asked for (or why it is not here) stands above the rows of the page. */
+function InPlaceOfList({ top, bottom, testID, children, onListScroll, strips, first = false }: ListRoom & { testID?: string; children: React.ReactNode; first?: boolean }) {
+  return (
+    <FollowedPage onListScroll={onListScroll} testID={testID} showsVerticalScrollIndicator={false}
+      contentContainerStyle={[styles.fill, { paddingTop: top + space.sm, paddingBottom: bottom + space.xl }]}>
+      {first ? null : strips}
+      <View style={styles.below}>{children}</View>
+      {first && strips ? <View style={styles.below}>{strips}</View> : null}
+    </FollowedPage>
+  );
+}
+
+interface NoDestinationProps extends ListRoom {
   onPickPlace: (place: Place) => void;
   userLat?: number;
   userLng?: number;
 }
 
-function NoDestinationView({ onPickPlace, userLat, userLng }: NoDestinationProps) {
+export function NoDestinationView({ top, bottom, onListScroll, strips, onPickPlace, userLat, userLng }: NoDestinationProps) {
   // Real activity ranking ("Popular on Portava"), proximity-biased when the
   // user's coords are known; falls back to the seed list offline.
   const { places } = usePopularCities({ lat: userLat, lng: userLng, limit: 10 });
-  const chips = places.length > 0 ? places : POPULAR.slice(0, 10);
+  const cities = places.length > 0 ? places : POPULAR.slice(0, 10);
   return (
-    <View style={nd.wrap}>
-      <Search size={32} color={color.faint} />
-      <Text style={nd.title}>Pick a destination</Text>
-      <Text style={nd.sub}>Tap the city bar above, or choose a popular one:</Text>
-      <View style={nd.chips}>
-        {chips.map((place) => (
-          <Pressable key={place.id} style={nd.chip} onPress={() => onPickPlace(place)}>
-            <Text style={nd.chipText}>{place.name}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
+    <InPlaceOfList top={top} bottom={bottom} onListScroll={onListScroll} strips={strips} testID="discovery-no-destination">
+      <View style={styles.mosaic}><DestinationMosaic places={cities} onPick={onPickPlace} /></View>
+    </InPlaceOfList>
   );
 }
 
-const nd = StyleSheet.create({
-  wrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xl,
-  },
-  title: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  sub: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 19 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },
-  chip: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  chipText: { ...t.small, color: color.ink, fontWeight: '600' },
-});
+/** A list of one kind starts at once: the rows of the page (Featured, Trails, highlights) stand after this many of its cards. */
+const ROWS_AFTER = 3;
+
+/** A read the server refused: it did not look, so it cannot say that there is nothing. */
+const REFUSED_COPY = "We couldn't load places just now. This is on our side, not your filters.";
 
 // Sensible default when the `filters` prop is omitted — unfiltered state,
 // mirroring the shape a controlled caller (discovery.tsx) would otherwise pass.
@@ -339,7 +282,7 @@ const DEFAULT_FILTERS: DiscoveryFilters = { radiusKm: 10, openNow: false, minRat
 interface DiscoveryCategoryTabProps {
   category: DiscoveryCategory;
   destination: string;
-  onSelectPlace: (place: DiscoveryPlace) => void;
+  onSelectPlace: (place: DiscoveryPlace) => void; /** The place whose detail sheet the screen shows. Its card asks for the saved state again when that closes. */ openPlaceId?: string | null;
   onAddToPlan: (place: DiscoveryPlace) => void;
   onAddToRoute?: (draft: import('../RouteBuilderSheet.tsx').RouteStopDraft) => void;
   onPickDestination?: (place: Place) => void;
@@ -368,9 +311,10 @@ interface DiscoveryCategoryTabProps {
   /** Kept for back-compat; no longer called by this component. */
   onFiltersChange?: (filters: DiscoveryFilters) => void;
   /** Called when the user pulls to refresh, after the re-fetch is initiated. */
-  onRefresh?: () => void;
+  onRefresh?: () => void; /** Told the category when its first page was refused: what was known of it is gone for For You too. Must not change. */ onShort?: (category: DiscoveryCategory) => void;
   /** Padding applied to the list top so first items clear the floating chrome overlay. 0 for map mode. */
-  listTopInset?: number;
+  listTopInset?: number; /** Told how far the list has moved, so that what Discover floats over it leaves with it. */ onListScroll?: OnListScroll;
+  /** Rows of the page that stand at the top of the list and scroll with it. */ strips?: React.ReactNode;
   bottomInset?: number;
   /** Bottom chrome clearance for map controls, including the Layover entry. */
   mapBottomInset?: number;
@@ -379,7 +323,7 @@ interface DiscoveryCategoryTabProps {
 export function DiscoveryCategoryTab({
   category,
   destination,
-  onSelectPlace,
+  onSelectPlace, openPlaceId,
   onAddToPlan,
   onAddToRoute,
   onPickDestination,
@@ -395,27 +339,49 @@ export function DiscoveryCategoryTab({
   userLng,
   fallbackZoom,
   filters = DEFAULT_FILTERS,
-  listTopInset = 0,
+  listTopInset = 0, onListScroll, strips,
   bottomInset,
   mapBottomInset,
-  onRefresh,
+  onRefresh, onShort,
 }: DiscoveryCategoryTabProps) {
+  const nearest = resolveNearestFetchCoords(filters.sortBy, userLat, userLng);
+  const pageOptions = { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng,
+    userLat: nearest.nearestUserLat, userLng: nearest.nearestUserLng };
   // SWR: seed from in-memory client cache so second opens paint instantly.
   const [places, setPlaces]         = useState<DiscoveryPlace[]>(() => {
     if (!destination) return [];
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode)?.places ?? [];
+    return getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, pageOptions)?.places ?? [];
   });
   const [loading, setLoading]       = useState<boolean>(() => {
     if (!destination) return false;
-    return getCachedDiscoveryPlaces(destination, category, 10, 1, intentMode) === null;
+    return getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, pageOptions) === null;
   });
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError]           = useState<string | null>(null);
   const [page, setPage]             = useState(1);
   const [total, setTotal]           = useState(0);  const [moreRefused, setMoreRefused] = useState(false); const [partial, setPartial] = useState(false);  // DV-83: page ≥ 2 was REFUSED — see load(); §80: a page came back PARTIAL
   const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
-  const loadingMore                 = useRef(false);
-  const loadIdRef = useRef(0);
+  const loadingMore                 = useRef(false); const [remembered, setRemembered] = useState(false); const endMet = useRef(false); // the list on the screen is from before: where it ends is not known until page 1 was read
+  const loadIdRef = useRef(0); const pageRequest = useRef<AbortController | null>(null);  // the one read this list waits for
+  const walk = useRef<string | null | undefined>(undefined);
+  const [scopeRevision, setScopeRevision] = useState(0);
+  useEffect(() => {
+    let previous = currentDiscoveryScope();
+    return onDiscoveryScopeChange(() => {
+      const wasUnknown = previous.viewer === undefined;
+      previous = currentDiscoveryScope();
+      // The first token resolves an as-yet unknown viewer for the first load.
+      if (wasUnknown && previous.viewer !== undefined && !walk.current) return;
+      loadIdRef.current++;
+      walk.current = undefined;
+      setPlaces([]);
+      setPage(1);
+      setTotal(0);
+      setPartial(false);
+      setLiveUnchecked(false);
+      setScopeRevision(previous.epoch);
+    });
+  }, []);
   const nudgeOpacity                = useRef(new Animated.Value(0)).current;
   const nudgeTimer                  = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Stores the coords that were active when the last fetch fired. */
@@ -458,9 +424,11 @@ export function DiscoveryCategoryTab({
     });
   }, [nudgeOpacity]);
 
-  const load = useCallback(async (nextPage: number, currentFilters: DiscoveryFilters, reset: boolean) => {
+  const load = useCallback(async function loadPage(nextPage: number, currentFilters: DiscoveryFilters, reset: boolean): Promise<void> {
     if (!destination) return;
-    const loadId = ++loadIdRef.current;
+    const loadId = ++loadIdRef.current; pageRequest.current?.abort();
+    const { signal } = pageRequest.current = new AbortController(); loadingMore.current = true;
+    if (nextPage === 1) walk.current = undefined;
     if (reset) setLoading(true);
     setError(null); setMoreRefused(false);
 
@@ -487,7 +455,11 @@ export function DiscoveryCategoryTab({
     }
 
     const requestFilters = intentMode ? { ...currentFilters, intentMode } : currentFilters;  // no mode ⇒ the filters object passed before §71
-    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, nearestUserLat, nearestUserLng);
+    // The nearest sort uses the page-one origin until a movement refresh.
+    const origin = nextPage > 1 && currentFilters.sortBy === 'nearest' ? lastFetchedCoords.current : null;
+    const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter,
+      customMinAge, customMaxAge, lat, lng, origin?.lat ?? nearestUserLat, origin?.lng ?? nearestUserLng,
+      false, nextPage === 1 ? 'start' : walk.current ?? undefined, { signal, onScreen: true });
     if (loadId !== loadIdRef.current) return;
 
     // Always clear — bootstrap guard is only needed during the async window.
@@ -498,7 +470,14 @@ export function DiscoveryCategoryTab({
     loadingMore.current = false;
 
     if (!res.ok) {
-      setError(res.error);
+      if (res.restart && nextPage > 1) {
+        setPlaces([]);
+        setTotal(0);
+        setPage(1);
+        return loadPage(1, currentFilters, true);
+      }
+      if (nextPage > 1) { setMoreRefused(true); return; }
+      setError(errorCopy(res.error, 'These places could not be loaded. Please try again.')); setRemembered(true); onShort?.(category);
       return;
     }
 
@@ -517,7 +496,7 @@ export function DiscoveryCategoryTab({
     // and is rendered. And this is page-1 only — a refused "load more" must not
     // replace a page of genuine results already on screen with a failure card.
     if (nextPage === 1 && res.data.refusal?.coverage === 'nothing') {
-      setError("We couldn't load places just now — this is on our side, not your filters.");
+      setError(REFUSED_COPY); onShort?.(category);
       setPlaces([]);
       setTotal(0); setPartial(false); setLiveUnchecked(false);
       return;
@@ -537,22 +516,24 @@ export function DiscoveryCategoryTab({
 
     // Record the coords at the time of this fetch so the location-change
     // effect can compare against them (not just against the previous render).
-    if (nearestUserLat != null && nearestUserLng != null) {
-      lastFetchedCoords.current = { lat: nearestUserLat, lng: nearestUserLng };
+    if (nextPage === 1) {
+      lastFetchedCoords.current = nearestUserLat != null && nearestUserLng != null
+        ? { lat: nearestUserLat, lng: nearestUserLng } : null;
     }
+    walk.current = res.data.pageWalk;
 
     const filtered = applyClientFilters(res.data.places); const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
-    setTotal(res.data.total); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
+    setTotal(res.data.total); setRemembered(false); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
     // Replace on page-1 (new query), append on subsequent pages (pagination).
-    setPlaces((prev) => nextPage === 1 ? filtered : [...prev, ...filtered]);
+    setPlaces((prev) => { const shown = new Set(nextPage === 1 ? [] : prev.map((p) => p.id)); const fresh = filtered.filter((p) => !shown.has(p.id) && shown.add(p.id)); return nextPage === 1 ? fresh : [...prev, ...fresh]; });  // one card, one exposure per place: the set can shift between pages
     setPage(nextPage);
-  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, contextMode, intentMode, lat, lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // SWR: immediately hydrate with the cache for the active destination/category
     // so city or tab switches never show stale content from the previous query.
     const cachedResult = destination
-      ? getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode)
+      ? getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, intentMode, pageOptions)
       : null;
     if (cachedResult) {
       setPlaces(cachedResult.places); setPartial(cachedResult.refusal?.coverage === 'partial');
@@ -560,10 +541,10 @@ export function DiscoveryCategoryTab({
     } else {
       setPlaces([]);
     }
-    setPage(1);
+    setPage(1); setRemembered(cachedResult !== null); endMet.current = false;
     load(1, filters, cachedResult === null); // reset=true (skeleton) only on miss
-    return () => { loadIdRef.current += 1; };
-  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { loadIdRef.current += 1; pageRequest.current?.abort(); };
+  }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Detect meaningful location changes while 'nearest' sort is active and
   // auto-refresh so the order stays accurate as the user moves around.
@@ -616,63 +597,64 @@ export function DiscoveryCategoryTab({
     setRefreshing(true);
     load(1, filters, false);
     onRefresh?.();
-  };
-
-  const handleLoadMore = () => {
-    if (loadingMore.current || places.length >= total) return;
+  }; const removeWithdrawn = (ids: ReadonlySet<string>) => setPlaces((prev) => { const next = prev.filter((p) => !isWithdrawn(p, ids)); if (next.length !== prev.length) setTotal((n) => Math.max(0, n - (prev.length - next.length))); return next; });
+  const cards = useCardsInView(); useGivenPlaceRecheck(cards, destination || null, places, removeWithdrawn);
+  const hidden = useHiddenChoices(); const shown = places.filter((place) => !isHiddenCard(hidden, fromPlace(place))); const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null; useContentTiming('Discovery', shown.length > 0);
+  const hidHere = places.length > 0 || hidden.category.has(category); const handleLoadMore = () => {
+    if (remembered) endMet.current = true; if (loadingMore.current || remembered || reachedEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
-  };
+  }; useEffect(() => { if (remembered || !endMet.current) return; endMet.current = false; handleLoadMore(); }, [remembered]); // eslint-disable-line react-hooks/exhaustive-deps -- the list tells only once that its end is met
 
+  const place = { top: listTopInset, bottom: mapBottomInset ?? bottomInset ?? 0, onListScroll, strips };
   if (!destination) {
     return (
-      <NoDestinationView onPickPlace={(place) => onPickDestination?.(place)} />
+      <NoDestinationView {...place} onPickPlace={(place) => onPickDestination?.(place)} />
     );
   }
 
+  const uncheckedNotice = liveUnchecked && places.length > 0 ? <Text style={styles.note} testID="discovery-live-unchecked">{LIVE_UNCHECKED_NOTICE}</Text> : null;
   return (
     <View style={{ flex: 1 }}>
-      {liveUnchecked && places.length > 0 ? <Text style={[styles.endText, { paddingHorizontal: 16, paddingTop: 8 }]} testID="discovery-live-unchecked">{LIVE_UNCHECKED_NOTICE}</Text> : null}
       {locationNudge && (
-        <Animated.View style={[nudge.bar, { opacity: nudgeOpacity }]} pointerEvents="none">
-          <Text style={nudge.text}>📍 Location updated — re-sorting nearest places</Text>
+        <Animated.View style={[nudge.bar, { top: listTopInset + space.sm, opacity: nudgeOpacity }]} pointerEvents="none">
+          <MapPin size={16} strokeWidth={2.3} color={brand.accent} />
+          <Text style={nudge.text}>You moved. Sorting the nearest places again.</Text>
         </Animated.View>
       )}
 
       {viewMode === 'map' ? (
-        <DiscoveryMapView key={destination} places={places} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} />
+        <CardsInViewContext.Provider value={cards}><DiscoveryMapView key={destination} places={shown} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} />{uncheckedNotice ? <View pointerEvents="none" style={[styles.onMap, { top: listTopInset + 146 }]}>{uncheckedNotice}</View> : null}</CardsInViewContext.Provider>
       ) : loading && places.length === 0 ? (
-        <PlaceSkeletonList count={6} />
+        <PlaceSkeletonList count={6} top={listTopInset} />
       ) : error && places.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.emptyTitle}>Couldn't load places</Text>
-          <Text style={styles.emptyDesc}>{error}</Text>
-          <Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}>
-            <Text style={styles.retryText}>Try again</Text>
-          </Pressable>
-        </View>
-      ) : places.length === 0 && partial ? (<View style={styles.center} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></View>) : places.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.emptyTitle}>No places found</Text>
-          <Text style={styles.emptyDesc}>
-            Try increasing the search radius or adjust the filters.
-          </Text>
-        </View>
+        <InPlaceOfList first {...place}>
+          <DiscoveryNotice Icon={CloudOff} title="Couldn't load places" body={error} action={{ label: 'Try again', onPress: () => load(1, filters, true) }} />
+        </InPlaceOfList>
+      ) : places.length === 0 && partial ? (<InPlaceOfList first {...place} testID="discovery-category-partial-empty"><DiscoveryNotice Icon={CloudOff} title={listPartialEmptyTitle('places')} body={LIST_PARTIAL_EMPTY_BODY} action={{ label: 'Try again', onPress: () => load(1, filters, true) }} /></InPlaceOfList>) : shown.length === 0 ? (
+        <InPlaceOfList first {...place}>
+          <DiscoveryNotice Icon={hidHere ? EyeOff : SearchX} title={hidHere ? 'You hid these places' : 'No places found'}
+            body={hidHere ? 'You can show them again in Compass Preferences, under Hidden Content.' : 'Try increasing the search radius or adjust the filters.'} />
+        </InPlaceOfList>
       ) : (
-        <FlatList
+        <CardsInViewContext.Provider value={cards}><FollowedFlatList
           testID="main-scroll"
-          data={places} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
+          data={shown} ListHeaderComponent={<View style={styles.head}>
+            <Text accessibilityRole="header" style={styles.title}>{`${category.charAt(0).toUpperCase()}${category.slice(1)} in ${destination}`}</Text>
+            {partial ? <Text style={styles.note} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
+            {uncheckedNotice}
+          {error ? <View style={styles.notUpdated}><DiscoveryNotice Icon={CloudOff} title="These places couldn't be updated" body={error} action={{ label: 'Try again', onPress: () => load(1, filters, true) }} /></View> : null}</View>}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <PlaceCard
-              place={item}
+          renderItem={({ item, index }) => (
+            <><VisibleRecommendation item={item.id} token={item.recommendationId}><PlaceCard
+              place={item} sheetOpen={item.id === openPlaceId}
               onPress={() => onSelectPlace(item)}
               onAddToPlan={() => onAddToPlan(item)}
               onAddToRoute={onAddToRoute}
               showDistance={filters.sortBy === 'nearest'}
               // Served by GET /discovery, whose impression rows are written
               // under surface 'discovery' (lib/rankLog.ts, lib/discoveryServeLog.ts).
-              rankSurface="discovery"
+              rankSurface="discovery" hideable={fromPlace(item)}
               // "Not interested". Reached only after the server ACCEPTED the
               // dismissal, so this removes a card that the next GET /discovery
               // will also leave out — `dismissGatedPlaces` applies the same
@@ -691,15 +673,15 @@ export function DiscoveryCategoryTab({
                   return next;
                 });
               }}
-            />
+            /></VisibleRecommendation>{index === Math.min(ROWS_AFTER, shown.length) - 1 ? <View style={styles.between}>{strips}</View> : null}</>
           )}
-          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset }] : styles.list}
+          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset + space.sm }] : styles.list} onListScroll={onListScroll}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={handleRefresh}
-              tintColor={color.signal}
+              tintColor={brand.ink}
             />
           }
           // While page ≥ 2 is refused, scrolling does not re-ask: during an outage that
@@ -709,88 +691,36 @@ export function DiscoveryCategoryTab({
           ListFooterComponent={
             moreRefused ? (
               <View style={styles.moreRefused} testID="discovery-category-more-refused">
-                <Text style={styles.emptyDesc}>We couldn't load places just now — this is on our side, not your filters.</Text>
-                <Pressable style={styles.retryBtn} onPress={handleLoadMore}>
-                  <Text style={styles.retryText}>Try again</Text>
-                </Pressable>
+                <DiscoveryNotice Icon={CloudOff} title="The rest did not load" body={REFUSED_COPY} action={{ label: 'Try again', onPress: handleLoadMore }} />
               </View>
-            ) : places.length >= total && places.length > 0 ? (
-              <Text style={styles.endText}>{places.length} places found</Text>
+            ) : reachedEnd && !remembered && places.length > 0 ? (
+              <Text style={styles.endText}>{shown.length === 1 ? '1 place found' : `${shown.length} places found`}</Text>
             ) : null
           }
-        />
+        /></CardsInViewContext.Provider>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xxl,
-  },
-  emptyTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  emptyDesc: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    lineHeight: 19,
-  },
-  retryBtn: {
-    marginTop: space.sm,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.md,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-  },
-  list: {
-    paddingTop: space.sm,
-    paddingBottom: 130,
-  },
-  endText: {
-    ...t.stamp,
-    color: color.faint,
-    fontSize: 11,
-    textAlign: 'center',
-    marginVertical: space.xl,
-  },
-  moreRefused: {
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xxl,
-    marginVertical: space.xl,
-  },
+  fill: { flexGrow: 1 },
+  mosaic: { paddingHorizontal: 16 },
+  below: { paddingTop: 26 },
+  between: { paddingTop: 6, paddingBottom: 34 },
+  head: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 14, gap: 6 },
+  title: { ...voice.section, color: brand.ink },
+  // Under the tabs and the buttons of the map, which both float.
+  onMap: { position: 'absolute', left: 16, right: 16, paddingHorizontal: 16, paddingVertical: 12, borderRadius: corner.ticket, backgroundColor: brand.paper },
+  note: { fontSize: 14, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary },
+  list: { paddingTop: space.sm, paddingBottom: 130 },
+  endText: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary, textAlign: 'center', marginVertical: space.xl },
+  moreRefused: { marginVertical: space.xl }, notUpdated: { marginTop: space.sm, marginHorizontal: -20 },
 });
 
 const nudge = StyleSheet.create({
-  bar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 10,
-    backgroundColor: color.signal,
-    paddingVertical: space.xs + 2,
-    paddingHorizontal: space.md,
-    alignItems: 'center',
-  },
-  text: {
-    ...t.stamp,
-    color: color.onInk,
-    fontSize: 12,
-    fontWeight: '600',
-  },
+  bar: { position: 'absolute', alignSelf: 'center', maxWidth: '92%', zIndex: 30, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 18, backgroundColor: brand.ink },
+  text: { flexShrink: 1, fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: brand.paper },
 });
 
 export default DiscoveryCategoryTab;

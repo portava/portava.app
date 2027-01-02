@@ -193,11 +193,12 @@ describe("B1-P 3513 family", { skip: PRESSED_SKIP_REASON }, () => {
     assert.equal(n[0].n, 1);
   });
 
-  it("P9 L276 (publish limb) — what is published is de-identified: no reporter's id or handle on the wire; the client reads handles only and cannot write", async () => {
+  it("P9 L276 (publish limb) — what is published is de-identified: no reporter's id or handle on the wire; a client row shows handles only, and no client writes", async () => {
     const g = await read("ben");
     assert.equal(g.status, 200, g.raw);
     for (const u of Object.values(users)) assert.ok(!g.raw.includes(u.id), "a reporter's user id was published");
     assert.ok(!/tv1-[0-9a-f]{40}/.test(g.raw), "an observer handle was published");
+    await db.exec("GRANT SELECT ON public.airport_fact_observations TO authenticated"); // the row policy behind the rights 4399 took
     const asClient = await db.asUser(users["ben"]!.id, "SELECT observer_id FROM public.airport_fact_observations WHERE airport_ref = 'SIN'");
     assert.ok(asClient.length > 0, "RLS: authenticated may read the published observations");
     for (const r of asClient as any[]) for (const u of Object.values(users)) assert.notEqual(r.observer_id, u.id);

@@ -16,29 +16,28 @@
  * scheme. expo-av cannot report a useful error for a URI it cannot even parse,
  * so this surface rendered a truly blank box — the worst of the four.
  *
- * Both `uri` and `poster` go through useHydratedMedia. A null resolve is
- * treated exactly like a playback error: the "Video unavailable" state, never
- * an empty frame.
+ * The video and poster resolve through useHydratedMedia in their respective
+ * owners. A refused video enters the existing "Video unavailable" state.
  */
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import {
-  View, ActivityIndicator, Platform, Modal,
+  View, ActivityIndicator, Platform,
   Pressable,
   StyleSheet,
   Text,
   type StyleProp,
   type ViewStyle,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './Modal.tsx';
 import Slider from '@react-native-community/slider';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { usePostPlaybackLayer } from '../../hooks/usePostPlaybackLayer.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
-import { Play, Volume2, VolumeX, Maximize2, X } from 'lucide-react-native';
+import { Volume2, VolumeX, Maximize2, X } from 'lucide-react-native';
 import { color, radius, avatar } from '../../theme/tokens.ts';
 import { useSmartVideoFit } from '../../hooks/useSmartVideoFit.ts';
-import { VideoBlurBackdrop } from './VideoBlurBackdrop.tsx';
+import { VideoBlurBackdrop } from './VideoBlurBackdrop.tsx'; import { playerFeet, PlaySign, useRoom } from './PlaySign.tsx';
 import { useHydratedMedia } from '../../services/mediaUrl.ts'; import { playbackUriState } from '../../services/playbackUri.ts';
 import { DisplayMediaImage } from './DisplayMediaImage.tsx';
 import { MediaCaptionControls } from '../media/MediaCaptionControls.tsx';
@@ -129,12 +128,12 @@ function SharedVideoSession({
   const [errorSource, setErrorSource] = useState<string | null>(null); // the SOURCE that failed: a new source (a late or refreshed signature) starts clean
   const [captionStatus, setCaptionStatus] = useState<{ version: number; status: AVPlaybackStatus } | null>(null);
   const captionsEnabled = useFeatureFlags().isEnabled('media_captions_enabled');
-  const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
+  const [containerSize, setContainerSize] = useState({ w: 0, h: 0 }); const room = useRoom(), { userId } = useSession();
 
   // Private-bucket references resolve to signed URLs here, and NO player is mounted until one is loadable
   // (2026-10-24: a bare ref handed to <Video> failed at once and latched "Video unavailable", so the signed URL
   // that arrived a moment later was never played). services/playbackUri.ts playbackUriState decides.
-  const { resolved: hydrated } = useHydratedMedia([uri, poster ?? null]);
+  const { resolved: hydrated } = useHydratedMedia([uri]);
   const sourceState = playbackUriState(uri, hydrated);
   const playbackUri = sourceState.state === 'ready' ? sourceState.uri : '';
   const playback = useAdaptivePlayback(captionSource ?? uri, playbackUri);
@@ -144,9 +143,8 @@ function SharedVideoSession({
   const playbackVersion = currentPlayback.current.version;
   const isCurrentPlayback = useCallback(() => mounted.current && layer.isCurrent() && activity.isCurrent() && currentPlayback.current.version === playbackVersion, [playbackVersion, activity.isCurrent, layer.isCurrent]);
   const hasError = errorSource !== null && errorSource === playbackKey;
-  const posterUri = poster
-    ? (typeof hydrated[poster] === 'string' ? (hydrated[poster] as string) : poster)
-    : undefined;
+  // The image owner needs the original ref to retain private cache and access rules.
+  const showPoster = !!poster && !isPlaying && position.current === 0;
   // Server said no: unreadable, same user-visible outcome as a decode failure.
   const unresolvable = sourceState.state === 'unavailable';
   const dubbing = useMediaDubbingSession({ source: captionSource ?? uri, active: layer.allowed && activity.active && !hasError && !unresolvable,
@@ -299,6 +297,7 @@ function SharedVideoSession({
     );
   }
 
+  const feet = playerFeet(fullscreen && progress.duration > 0 ? room.sizes.seek : undefined, dubbing.enabled);
   const content = (
     <View
       style={[s.container, fullscreen ? s.fullscreenPlayer : style]}
@@ -306,7 +305,7 @@ function SharedVideoSession({
         setContainerSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })
       }
     >
-      {needsLetterbox ? <VideoBlurBackdrop uri={posterUri} /> : null}
+      {needsLetterbox && !showPoster ? <VideoBlurBackdrop uri={poster} /> : null}
       {sourceState.state === 'ready' && activity.active && layer.allowed ? (<Video key={playbackKey}
         ref={captureVideo}
         source={playback.source}
@@ -327,11 +326,11 @@ function SharedVideoSession({
       {/* Poster shown while paused and poster uri is provided. DisplayMediaImage
           rather than a bare <Image>: the poster is a post-media object too, and
           a failed one must show the designed fallback, not an empty frame. */}
-      {!isPlaying && posterUri && position.current === 0 ? (
+      {showPoster ? (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <DisplayMediaImage
             testID="poster-image"
-            uri={posterUri}
+            uri={poster}
             width={containerSize.w}
             height={containerSize.h}
             resizeMode="cover"
@@ -344,18 +343,18 @@ function SharedVideoSession({
       {/* Tap anywhere to play/pause */}
       <Pressable style={StyleSheet.absoluteFill} onPress={togglePlay} disabled={waitingForWebResume} accessibilityState={{ disabled: waitingForWebResume }} accessibilityRole="button" accessibilityLabel={isPlaying ? 'Pause video' : 'Play video'} />
 
-      {/* Play overlay when paused; while the source is still being signed, a loading state over the poster */}{sourceState.state === 'resolving' ? (<View style={s.playOverlay} pointerEvents="none"><ActivityIndicator testID="video-resolving" accessibilityLabel="Loading video" color="#fff" /></View>) : null}
+      {/* Play overlay when paused; while the source is still being signed, a loading state over the poster */}{sourceState.state === 'resolving' ? (<View style={s.playOverlay} pointerEvents="none"><ActivityIndicator accessible testID="video-resolving" accessibilityLabel="Loading video" color="#fff" /></View>) : null}
+      {/* Nothing lies on the sign: it stands in the middle, or on the nearest place that captions, buttons and messages leave free */}
       {!isPlaying && sourceState.state === 'ready' && (
-        <View style={s.playOverlay} pointerEvents="none">
-          <View style={s.playBtn}>
-            <Play size={28} color="#fff" fill="#fff" />
-          </View>
-        </View>
+        <PlaySign
+          box={{ width: containerSize.w, height: containerSize.h }}
+          sizes={{ ...room.sizes, alert: viewError || audioError ? room.sizes.alert : undefined, retry: viewError ? room.sizes.retry : undefined }} fullscreen={fullscreen} signedIn={!!userId} dubbing={dubbing.enabled}
+        />
       )}
 
       {/* Mute toggle — bottom right */}
       <Pressable
-        style={[s.muteBtn, fullscreen && { bottom: 100 }]}
+        style={[s.muteBtn, fullscreen && { bottom: undefined, top: 10 }]}
         onPress={toggleMute}
         accessibilityRole="button"
         accessibilityLabel={isMuted ? 'Unmute' : 'Mute'}
@@ -368,15 +367,15 @@ function SharedVideoSession({
         )}
       </Pressable>
       {!fullscreen && <Pressable style={s.expandBtn} onPress={onRequestFullscreen ?? (() => void changeFullscreen(true))} accessibilityRole="button" accessibilityLabel="View video full screen"><Maximize2 size={22} color="#fff" /></Pressable>}
-      {fullscreen && progress.duration > 0 ? <View style={s.seekBar}>
+      {fullscreen && progress.duration > 0 ? <View style={s.seekBar} onLayout={e => room.tell('seek', e.nativeEvent.layout)}>
         <Text style={s.time}>{formatTime(progress.position)} / {formatTime(progress.duration)}</Text>
         <Slider testID="fullscreen-video-seek" accessibilityLabel="Video position" minimumValue={0} maximumValue={progress.duration} value={progress.position} onSlidingComplete={seek} minimumTrackTintColor="#fff" maximumTrackTintColor="#777" thumbTintColor="#fff" />
       </View> : null}
-      {viewError ? <Text accessibilityRole="alert" style={s.audioError}>{viewError}</Text> : null}
-      {viewError && pendingResume.current !== null ? <Pressable accessibilityRole="button" accessibilityLabel="Retry playback position" onPress={() => void restorePosition()} style={s.resumeRetry}><Text style={s.textRetry}>Retry playback position</Text></Pressable> : null}
-      {audioError ? <Text accessibilityRole="alert" style={s.audioError}>Sound could not be changed. Try again.</Text> : null}
-      <MediaCaptionControls source={captionSource ?? uri} status={captionStatus?.version === playbackVersion ? captionStatus.status : null} onSourceChanged={dubbing.invalidate} />
-      <MediaDubbingSession session={dubbing} />
+      {viewError ? <Text accessibilityRole="alert" style={[s.audioError, { bottom: feet.alert }]} onLayout={e => room.tell('alert', e.nativeEvent.layout)}>{viewError}</Text> : null}
+      {viewError && pendingResume.current !== null ? <Pressable accessibilityRole="button" accessibilityLabel="Retry playback position" onPress={() => void restorePosition()} style={[s.resumeRetry, { bottom: feet.retry }]} onLayout={e => room.tell('retry', e.nativeEvent.layout)}><Text style={s.textRetry}>Retry playback position</Text></Pressable> : null}
+      {audioError ? <Text accessibilityRole="alert" style={[s.audioError, { bottom: feet.alert }]} onLayout={e => room.tell('alert', e.nativeEvent.layout)}>Sound could not be changed. Try again.</Text> : null}
+      <MediaCaptionControls source={captionSource ?? uri} status={captionStatus?.version === playbackVersion ? captionStatus.status : null} onSourceChanged={dubbing.invalidate} tell={room.tell} foot={feet.cue} />
+      <MediaDubbingSession session={dubbing} foot={feet.audio} />
     </View>
   );
   return frame(content);
@@ -413,13 +412,6 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playBtn: {
-    width: avatar.s56, height: avatar.s56,
-    borderRadius: avatar.s56 / 2,
-    backgroundColor: 'rgba(17,17,15,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   muteBtn: {
     position: 'absolute',
     bottom: 10,
@@ -430,7 +422,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  audioError: { position: 'absolute', bottom: 50, left: 10, right: 10, backgroundColor: '#111', color: '#fff', padding: 8, fontSize: 13 },
-  resumeRetry: { position: 'absolute', bottom: 150, alignSelf: 'center', padding: 12, borderRadius: 12, backgroundColor: '#222' },
+  audioError: { position: 'absolute', left: 10, right: 10, backgroundColor: '#111', color: '#fff', padding: 8, fontSize: 13 },
+  resumeRetry: { position: 'absolute', alignSelf: 'center', padding: 12, borderRadius: 12, backgroundColor: '#222' },
   textRetry: { color: '#fff', fontSize: 14 },
 });

@@ -8,19 +8,21 @@
  *   • Avatars of everyone who joined via that link
  *   • Revoke button for active links (with confirmation)
  */
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react'; import { showAlert } from '../lib/showAlert.ts'; import { knownIdentityText } from '../lib/identityLine.ts';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
-  Image, Modal, Alert, ScrollView,
-} from 'react-native';
+  Image, Alert, ScrollView,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { Avatar as SharedAvatar } from './ui/Avatar.tsx';
-import { useRouter } from 'expo-router';
-import { X, Link2, Trash2, Users } from 'lucide-react-native';
+import { closeThenNavigate } from '../lib/deferredNavigate.ts';
+import { Link2, RefreshCw, Trash2 } from 'lucide-react-native';
 import {
   getInviteLinks, revokeInviteLink,
   type InviteLinkUsage, type InviteLinkJoiner,
 } from '../services/trips.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { avatar, radius, space } from '../theme/tokens.ts';
+import { brand, corner, displayText } from '../theme/brand.ts';
+import { DANGER, SheetHead, choice, field, people } from './ui/formKit.tsx';
 
 interface Props {
   tripId: string;
@@ -32,13 +34,13 @@ function Avatar({ user, size = 30, onPress }: { user: InviteLinkJoiner; size?: n
   const inner = (
     <SharedAvatar
       uri={user.avatarUrl}
-      name={user.name ?? user.handle}
+      name={knownIdentityText(user)}
       size={size}
       style={{ opacity: user.removed ? 0.4 : 1 }}
     />
   );
   if (onPress) {
-    return <Pressable onPress={onPress} hitSlop={4}>{inner}</Pressable>;
+    return <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4}>{inner}</Pressable>;
   }
   return inner;
 }
@@ -57,13 +59,6 @@ const STATUS_LABEL: Record<StatusKind, string> = {
   revoked:   'Revoked',
   expired:   'Expired',
   exhausted: 'Limit reached',
-};
-
-const STATUS_COLOR: Record<StatusKind, string> = {
-  active:    color.success,
-  revoked:   color.faint,
-  expired:   color.faint,
-  exhausted: color.warn,
 };
 
 function formatDate(iso: string): string {
@@ -90,31 +85,30 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
   return (
     <View style={s.linkCard}>
       <View style={s.linkHeader}>
-        <Link2 size={14} color={color.mute} />
-        <Text style={s.linkToken} numberOfLines={1}>
-          {link.token.slice(0, 8)}…
-        </Text>
-        <View style={[s.badge, { backgroundColor: STATUS_COLOR[status] + '22' }]}>
-          <Text style={[s.badgeText, { color: STATUS_COLOR[status] }]}>
+        <Text style={s.linkUse}>{useCount(link)}</Text>
+        <View style={[s.badge, status === 'active' && s.badgeLive]}>
+          <Text style={[people.tagText, status !== 'active' && s.badgeOver]}>
             {STATUS_LABEL[status]}
           </Text>
         </View>
         {status === 'active' && (
-          <Pressable
-            style={s.revokeBtn}
-            hitSlop={8}
+          <Pressable accessibilityRole="button" accessibilityLabel="Revoke invite link" accessibilityState={{ busy: revoking, disabled: revoking }}
+            style={({ pressed }) => [s.revokeBtn, pressed && choice.pressed]}
+            hitSlop={4}
             disabled={revoking}
             onPress={() => onRevoke(link)}
           >
             {revoking
-              ? <ActivityIndicator size={12} color={color.signal} />
-              : <Trash2 size={14} color={color.signal} />}
+              ? <ActivityIndicator size="small" color={DANGER} />
+              : <Trash2 size={20} strokeWidth={2.2} color={DANGER} />}
           </Pressable>
         )}
       </View>
 
       <View style={s.linkMeta}>
-        <Text style={s.metaText}>{useCount(link)}</Text>
+        <Text style={s.metaText} numberOfLines={1}>
+          {link.token.slice(0, 8)}…
+        </Text>
         <Text style={s.metaDot}>·</Text>
         <Text style={s.metaText}>Created {formatDate(link.createdAt)}</Text>
         {link.expiresAt && (
@@ -129,13 +123,12 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
 
       {link.joiners.length > 0 ? (
         <View style={s.joinersRow}>
-          <Users size={13} color={color.faint} />
           <View style={s.avatarStack}>
             {visible.map((j, i) => (
-              <View key={j.id} style={[s.avatarStackItem, { zIndex: visible.length - i, marginLeft: i === 0 ? 0 : -8 }]}>
+              <View key={j.id} style={[s.avatarStackItem, { zIndex: visible.length - i, marginLeft: i === 0 ? 0 : -12 }]}>
                 <Avatar
                   user={j}
-                  size={26}
+                  size={avatar.s40}
                   onPress={j.handle ? () => onPressJoiner(j) : undefined}
                 />
               </View>
@@ -143,14 +136,13 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
           </View>
           <View style={s.joinersLabelWrap}>
             {visible.map((j, i) => (
-              <React.Fragment key={j.id}>
-                {i > 0 && <Text style={s.joinersLabel}>, </Text>}
-                <Pressable
+              <View key={j.id} style={s.joiner}>
+                <Pressable accessibilityRole={j.handle ? 'button' : undefined}
                   onPress={j.handle ? () => onPressJoiner(j) : undefined}
                   disabled={!j.handle}
                 >
                   <Text style={[s.joinersLabel, j.handle ? s.joinersLabelTappable : null, j.removed ? s.joinersLabelRemoved : null]}>
-                    {j.name ?? j.handle ?? 'Someone'}
+                    {knownIdentityText(j) ?? 'Someone'}
                   </Text>
                 </Pressable>
                 {j.removed && (
@@ -158,7 +150,8 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
                     <Text style={s.removedBadgeText}>Removed</Text>
                   </View>
                 )}
-              </React.Fragment>
+                {i < visible.length - 1 && <Text style={s.joinersLabel}>, </Text>}
+              </View>
             ))}
             {overflow > 0 && <Text style={s.joinersLabel}> +{overflow} more</Text>}
           </View>
@@ -171,7 +164,6 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
 }
 
 export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [links, setLinks] = useState<InviteLinkUsage[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -213,7 +205,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
 
   function handlePressJoiner(joiner: InviteLinkJoiner) {
     if (joiner.handle) {
-      router.push(`/profile/${joiner.handle}` as any);
+      closeThenNavigate(onDismiss, `/profile/${encodeURIComponent(joiner.handle)}`);
     }
   }
 
@@ -239,7 +231,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
                 ),
               );
             } else {
-              Alert.alert('Could not revoke', 'Something went wrong. Please try again.');
+              showAlert('Could not revoke', 'Something went wrong. Please try again.');
             }
           },
         },
@@ -248,32 +240,28 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onDismiss}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onDismiss}><ClockRoom sheet />
       <View style={s.root}>
-        <View style={s.header}>
-          <Text style={s.title}>Invite Links</Text>
-          <Pressable hitSlop={10} onPress={onDismiss} style={s.closeBtn}>
-            <X size={20} color={color.ink} />
-          </Pressable>
-        </View>
+        <SheetHead title="Invite Links" onClose={onDismiss} closeLabel="Close invite links" />
 
         {loading && (
           <View style={s.center}>
-            <ActivityIndicator size="large" color={color.signal} />
+            <ActivityIndicator size="large" color={brand.ink} />
           </View>
         )}
 
         {!loading && loadError && (
-          <Pressable style={s.center} onPress={load}>
-            <Text style={s.errorText}>{loadError}</Text>
+          <Pressable accessibilityRole="button" style={s.center} onPress={load}>
+            <RefreshCw size={40} strokeWidth={2.1} color={brand.orange} />
+            <Text style={people.stateTitle}>{loadError}</Text>
           </Pressable>
         )}
 
         {!loading && !loadError && links.length === 0 && (
           <View style={s.center}>
-            <Link2 size={36} color={color.haze} />
-            <Text style={s.emptyTitle}>No invite links yet</Text>
-            <Text style={s.emptyBody}>
+            <Link2 size={44} strokeWidth={2} color={brand.orange} />
+            <Text style={people.stateTitle}>No invite links yet</Text>
+            <Text style={people.stateText}>
               Tap "Share Trip" on the trip page to create an invite link.
             </Text>
           </View>
@@ -302,150 +290,31 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.xl,
-    paddingTop: space.xl,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  title: {
-    ...(t.heading as object),
-    color: color.ink,
-  },
-  closeBtn: {
-    padding: space.xs,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xl,
-  },
-  errorText: {
-    ...(t.body as object),
-    color: color.signal,
-    textAlign: 'center',
-  },
-  emptyTitle: {
-    ...(t.heading as object),
-    color: color.ink,
-    textAlign: 'center',
-  },
-  emptyBody: {
-    ...(t.body as object),
-    color: color.mute,
-    textAlign: 'center',
-  },
-  subtitle: {
-    ...(t.small as object),
-    color: color.faint,
-    marginBottom: space.sm,
-  },
-  list: {
-    padding: space.xl,
-    gap: space.md,
-  },
-  linkCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    padding: space.lg,
-    gap: space.sm,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  linkHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  linkToken: {
-    ...(t.small as object),
-    color: color.mute,
-    fontFamily: 'Courier',
-    flex: 1,
-  },
-  badge: {
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-  },
-  badgeText: {
-    ...(t.stamp as object),
-  },
-  revokeBtn: {
-    padding: space.xs,
-  },
-  linkMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: space.xs,
-  },
-  metaText: {
-    ...(t.small as object),
-    color: color.mute,
-  },
-  metaDot: {
-    ...(t.small as object),
-    color: color.faint,
-  },
-  joinersRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginTop: space.xs,
-  },
-  avatarStack: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  avatarStackItem: {
-    borderWidth: 2,
-    borderColor: color.paperRaised,
-    borderRadius: 999,
-  },
-  joinersLabelWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    flex: 1,
-  },
-  joinersLabel: {
-    ...(t.small as object),
-    color: color.mute,
-  },
-  joinersLabelTappable: {
-    color: color.ink,
-    textDecorationLine: 'underline' as const,
-  },
-  joinersLabelRemoved: {
-    color: color.faint,
-    textDecorationLine: 'line-through' as const,
-  },
-  removedBadge: {
-    backgroundColor: color.signal + '18',
-    borderRadius: radius.pill,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    marginLeft: 3,
-  },
-  removedBadgeText: {
-    ...(t.stamp as object),
-    color: color.signal,
-  },
-  noJoinersText: {
-    ...(t.small as object),
-    color: color.faint,
-    fontStyle: 'italic',
-    marginTop: space.xs,
-  },
+  root: { flex: 1, backgroundColor: brand.paper, paddingTop: 20 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, paddingHorizontal: space.xl },
+  subtitle: { ...field.hint, fontSize: 15, lineHeight: 21 },
+  list: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: space.xxxl, gap: space.md },
+  linkCard: { backgroundColor: brand.soft, borderRadius: corner.tile, padding: 18, gap: space.md },
+  linkHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  // How many came in is what the owner opens this list for; the letters of the link only tell it from the next.
+  linkUse: { ...displayText(25), color: brand.ink, fontVariant: ['tabular-nums'], flex: 1 },
+  badge: { borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: brand.paper },
+  badgeLive: { backgroundColor: brand.orange },
+  badgeOver: { color: brand.secondary },
+  revokeBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  linkMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.xs },
+  metaText: { ...field.hint, fontVariant: ['tabular-nums'] },
+  metaDot: field.hint,
+  joinersRow: { gap: space.sm },
+  avatarStack: { flexDirection: 'row', alignItems: 'center' },
+  avatarStackItem: { borderWidth: 2, borderColor: brand.soft, borderRadius: 999 },
+  // A name and what follows it stay together, so that no line begins with a comma.
+  joiner: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%' },
+  joinersLabelWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  joinersLabel: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
+  joinersLabelTappable: { color: brand.ink, fontWeight: '700' },
+  joinersLabelRemoved: { color: brand.secondary, textDecorationLine: 'line-through' },
+  removedBadge: { backgroundColor: brand.paper, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3, marginLeft: 5 },
+  removedBadgeText: { fontSize: 13, lineHeight: 17, fontWeight: '700', color: brand.ink },
+  noJoinersText: field.hint,
 });

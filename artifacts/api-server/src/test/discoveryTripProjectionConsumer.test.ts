@@ -39,6 +39,7 @@ import type { Server } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _resetRateLimit } from "../lib/rateLimit.js";
+import { _markPostgrestBackedForTest } from "../lib/supabase.js";
 import discoverySearchRouter, { dispatchSearch } from "../routes/discoverySearch.js";
 import {
   DISCOVERY_TRIP_PROJECTION_FLAG,
@@ -694,6 +695,18 @@ describe("the policy consequence, pinned: the owner's non-member toggles reach a
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
+describe("an owner whose bans were not read", () => {
+  it("is found on a test double that has none, and not on the real database, where the answer always carries them", async () => {
+    const found = async (real: boolean) => {
+      const sc = makeFakeClient(baseState(true)) as any;
+      if (real) _markPostgrestBackedForTest(sc);
+      return (await dispatchSearch(sc, "lisbon", ME, new Set(), new Set(), "trips", 0, 10, {} as any)).length;
+    };
+    assert.ok(await found(false) > 0);
+    assert.equal(await found(true), 0);
+  });
+});
+
 describe("lib/discoveryTripProjectionConsumer — the units", () => {
   it("the flag name is the literal 2550 seeds, `*_enabled` (CAPABILITY, isFlagEnabled)", () => {
     assert.equal(DISCOVERY_TRIP_PROJECTION_FLAG, "discovery_trip_projection_enabled");

@@ -68,7 +68,7 @@ export interface InteractionPermissions {
   profileVisibility: "public" | "friends_only" | "private" | "unavailable";
 
   canViewProfile: boolean;
-  canViewFullProfile: boolean;
+  canViewFullProfile: boolean; // the profile itself; which trips are listed on it is decided per trip (domain/trips/policies/tripView.ts)
 
   canMessage: boolean;
   canSendMessageRequest: boolean;
@@ -378,14 +378,14 @@ export async function resolveInteractionPermissions(
   const viewerMessagingRestricted = !restrictionState.canMessage;
   if (viewerMessagingRestricted) safetyWarnings.push("viewer_messaging_restricted");
 
-  // ── PRIORITY 3b: Admin moderation actions against target ──────────────────
-  const modRows = await optList<{ action_type: string }>(
-    sc.from("moderation_actions")
-      .select("action_type")
-      .eq("target_user_id", targetUserId)
-      .limit(1) as unknown as Promise<{ data: { action_type: string }[] | null; error: any }>,
+  // ── PRIORITY 3b: A measure in force against target — not a row of the moderation log: one is written for a DISMISSED report too, and others must not see that there was a report
+  const measures = await optList<{ state: string; expires_at?: string | null }>(
+    sc.from("user_account_states")
+      .select("state, expires_at")
+      .eq("user_id", targetUserId)
+      .in("state", ["banned", "suspended", "restricted"]) as unknown as Promise<{ data: Array<{ state: string; expires_at?: string | null }> | null; error: any }>,
   );
-  if (modRows.length > 0) safetyWarnings.push("target_under_moderation");
+  if (measures.some((m) => isRestrictionRowInForce(m.expires_at, Date.now()))) safetyWarnings.push("target_under_moderation");
 
   // ── PRIORITY 4: Age restriction (Phase 2 table) ───────────────────────────
   const privSettings = await optQuery<{
@@ -642,13 +642,13 @@ export async function resolveInteractionPermissions(
   const [sharedTrip, sharedCircle, rabPreBooking] = await Promise.all([
     // shared trip: two-step (viewer's trips → check if target is also member)
     (async (): Promise<boolean> => {
-      const { data: vTrips, error: vTripsErr } = await sc.from("trip_members").select("trip_id").eq("user_id", viewerId).in("role", ["owner", "member"]);
+      const { data: vTrips, error: vTripsErr } = await sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerId).in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted");
       if (vTripsErr) { noteContextFailure("trip_members(viewer)", vTripsErr); return false; }
-      const ids = (vTrips ?? []).map((m: any) => m.trip_id as string);
+      const ids = (vTrips ?? []).filter((m) => retainedAccessOf(m) !== "retained_record_only").map((m: any) => m.trip_id as string); // both on it now: a restored record of an ended trip is no shared trip
       if (ids.length === 0) return false;
-      const { data: shared, error: sharedErr } = await sc.from("trip_members").select("trip_id").eq("user_id", targetUserId).in("role", ["owner", "member"]).in("trip_id", ids).limit(1).maybeSingle();
+      const { data: shared, error: sharedErr } = await sc.from("trip_members").select("trip_id, permissions").eq("user_id", targetUserId).in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted").in("trip_id", ids);
       if (sharedErr) { noteContextFailure("trip_members(target)", sharedErr); return false; }
-      return Boolean(shared);
+      return (shared ?? []).some((m) => retainedAccessOf(m) !== "retained_record_only");
     })().catch((err) => { noteContextFailure("trip_members", err, true); return false; }),
 
     // shared circle
@@ -657,7 +657,7 @@ export async function resolveInteractionPermissions(
         .select("user_id")
         .or(`and(user_id.eq.${targetUserId},other_id.eq.${viewerId}),and(user_id.eq.${viewerId},other_id.eq.${targetUserId})`)
         .limit(1)
-        .maybeSingle(),
+        .maybeSingle().then((r) => circleWithConsent(sc, viewerId, targetUserId, r)),
     ).then((r: any) => {
       if (r?.error) { noteContextFailure("circle_memberships", r.error); return false; }
       return Boolean(r?.data);
@@ -686,14 +686,16 @@ export async function resolveInteractionPermissions(
     // warning"; that ruling is now applied to the error path too. The cost of
     // erring wide is an off-app-payment caution shown to a pair who may have no
     // booking; the cost of erring narrow is withholding it from a pair who do.
-    Promise.resolve(
-      sc.from("rent_buddy_bookings")
+    buddyPages(sc, "user_id", [viewerId, targetUserId]).then(({ pages, error }): PromiseLike<any> | { data: null; error: any } => {
+      const theirs = [...pages.keys()];
+      if (error || !theirs.length) return { data: null, error }; // unread: the warning stays; neither is a Buddy: there is no booking
+      return sc.from("rent_buddy_bookings")
         .select("id")
-        .or(`and(traveler_id.eq.${viewerId},buddy_id.eq.${targetUserId}),and(traveler_id.eq.${targetUserId},buddy_id.eq.${viewerId})`)
+        .in("buddy_id", theirs).in("traveler_id", [viewerId, targetUserId]) // nobody books their own page
         .in("status", ["requested", "pending", "confirmed", "scheduled"])
         .limit(1)
-        .maybeSingle(),
-    ).then((r: any) => {
+        .maybeSingle();
+    }).then((r: any) => {
       if (r?.error) { noteContextFailure("rent_buddy_bookings", r.error); return true; }
       return Boolean(r?.data);
     }).catch((err) => { noteContextFailure("rent_buddy_bookings", err, true); return true; }),
@@ -768,7 +770,7 @@ export async function resolveInteractionPermissions(
       // Allow friend-request writes iff the viewer is not suspended, no cooldown,
       // and no request already exists in this direction.
       canAddFriend: !isFriend && !hasOutgoingFriendReq && !hasIncomingFriendReq && !viewerSuspended && !friendReqCooldownActive,
-      canAcceptFriendRequest: hasIncomingFriendReq && !viewerSuspended,
+      canAcceptFriendRequest: hasIncomingFriendReq && !viewerSuspended, canDeclineFriendRequest: hasIncomingFriendReq && !viewerSuspended, canCancelFriendRequest: hasOutgoingFriendReq, // as for a profile everyone sees: a request of or to a private one can be refused and withdrawn
       safetyWarnings,
       reasonCodes,
       context: ctx,
@@ -920,3 +922,5 @@ export function protectiveOnly(v: InteractionPermissions, degradedReads: readonl
   out["reasonCodes"] = [...v.reasonCodes, "restriction_state_unreadable"];
   return out as unknown as InteractionPermissions;
 }
+
+import { circleWithConsent } from "../lib/messagingPermissions.js"; import { buddyPages } from "../lib/buddyPages.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";

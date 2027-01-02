@@ -510,7 +510,7 @@ describe("POST /events/:id/complete — reachable once the pass has run", () => 
 
       const r2 = await complete(port);
       assert.equal(r2.status, 200);
-      assert.deepEqual(await r2.json(), { ok: true });
+      assert.deepEqual(await r2.json(), { ok: true, eventId: EVENT, state: "completed" });
       assert.equal(db._tables.events[0].state, "completed");
       const actions = db._tables.event_activity_log.map((a) => a.action);
       assert.deepEqual(actions, ["started", "completed"], "both transitions are audited, in order");

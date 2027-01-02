@@ -76,7 +76,7 @@ before(async () => {
       if (fsqResponder) return (await fsqResponder(u)) as any;
       return { ok: true, status: 200, json: async () => ({ results: [] }) } as any;
     }
-    return originalFetch(url as RequestInfo, init);
+    return originalFetch(url as Parameters<typeof fetch>[0], init);
   }) as typeof fetch;
 
   const app = express();

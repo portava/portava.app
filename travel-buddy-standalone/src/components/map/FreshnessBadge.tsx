@@ -40,7 +40,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { CircleQuestionMark, Hourglass } from 'lucide-react-native';
-import { color, dot, radius, typography } from '../../theme/tokens.ts';
+import { color, dot, radius } from '../../theme/tokens.ts';
 import { freshnessLabel, shouldPulse } from '../../features/map/truth/liveTruth.ts';
 import type { FreshnessState, MapObject } from '../../types/mapObjects.ts';
 
@@ -83,7 +83,7 @@ export interface FreshnessBadgeProps {
 }
 
 export function FreshnessBadge({ object, now, compact = false, style }: FreshnessBadgeProps) {
-  const band: FreshnessState = object.freshness ?? 'unknown';
+  'use no memo'; const band: FreshnessState = object.freshness ?? 'unknown';
   const label = freshnessLabel(object.freshness, object.observedAt, now);
   const tint = FRESHNESS_COLORS[band];
   const unknowable = UNKNOWABLE.includes(band);
@@ -138,9 +138,9 @@ export function FreshnessBadge({ object, now, compact = false, style }: Freshnes
     >
       {unknowable ? (
         band === 'historical' ? (
-          <Hourglass size={dot.s12} color={tint} />
+          <Hourglass size={14} color={tint} strokeWidth={2.3} />
         ) : (
-          <CircleQuestionMark size={dot.s12} color={tint} />
+          <CircleQuestionMark size={14} color={tint} strokeWidth={2.3} />
         )
       ) : (
         <View style={s.dotWrap}>
@@ -184,18 +184,18 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 6,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    gap: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: HAIRLINE,
     backgroundColor: SURFACE,
   },
   pillCompact: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    gap: 6,
   },
   // Historical / unknown: hollow and dashed, so it never reads as a live chip.
   pillUnknowable: {
@@ -203,28 +203,22 @@ const s = StyleSheet.create({
     borderStyle: 'dashed',
   },
   dotWrap: {
-    width: dot.s8,
-    height: dot.s8,
+    width: dot.s10,
+    height: dot.s10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dot: {
-    width: dot.s7,
-    height: dot.s7,
-    borderRadius: dot.s7 / 2,
+    width: dot.s8,
+    height: dot.s8,
+    borderRadius: dot.s8 / 2,
   },
   halo: {
     position: 'absolute',
-    width: dot.s7,
-    height: dot.s7,
-    borderRadius: dot.s7 / 2,
+    width: dot.s8,
+    height: dot.s8,
+    borderRadius: dot.s8 / 2,
   },
-  label: {
-    ...typography.metadata,
-    color: color.onInk,
-  },
-  labelCompact: {
-    fontSize: 10,
-    lineHeight: 13,
-  },
+  label: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: color.onInk, flexShrink: 1 },
+  labelCompact: { fontSize: 13, lineHeight: 17 },
 });

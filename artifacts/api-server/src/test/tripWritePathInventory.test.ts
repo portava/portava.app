@@ -42,6 +42,10 @@ describe("§24 Phase 0 — the inventory finds the tree", () => {
     assert.equal(patch!.writes, "both", "a kernel path behind the flag and a legacy path without it");
     const commands = inv.routes.find((r) => r.method === "POST" && r.path === "/trips/:tripId/commands");
     assert.equal(commands?.writes, "kernel");
+    for (const action of ["accept","decline"]) {
+      const path = "/trips/:tripId/" + action + "-invite";
+      assert.equal(inv.routes.find(r=>r.method==="POST" && r.path===path)?.writes,"both",path);
+    }
     assert.ok(inv.routes.every((r) => r.method !== "GET" || r.writes === "read"));
     assert.ok(inv.services.includes("src/domain/trips/invariants/TripFreedomEngine.ts") && inv.services.includes("src/domain/trips/commands/tripKernel.ts"));
   });

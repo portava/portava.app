@@ -35,13 +35,13 @@ const MSG = "11111111-0000-4000-8000-0000000000e2";
 
 type Block = { blocker_id: string; blocked_id: string };
 
-function world(blocks: Block[]): Record<string, unknown[]> {
+function world(blocks: Block[], owner: string | null = ALICE): Record<string, unknown[]> {
   const m = (thread_id: string, user_id: string, last_read_at: string | null = null) => ({ thread_id, user_id, role: "member", left_at: null, last_read_at, visible_from_at: null });
   return {
     feature_flags: [],
     blocks,
     message_threads: [
-      { id: GROUP, thread_type: "circle", status: "active", trip_id: null, circle_owner_id: ALICE, is_e2ee: false },
+      { id: GROUP, thread_type: owner ? "circle" : "group", status: "active", trip_id: null, circle_owner_id: owner, is_e2ee: false },
       { id: DM, thread_type: "direct", status: "active", trip_id: null, circle_owner_id: null, is_e2ee: false },
     ],
     message_thread_members: [
@@ -55,11 +55,11 @@ function world(blocks: Block[]): Record<string, unknown[]> {
 }
 
 /** Publish one event from ALICE into GROUP and report who received it. */
-async function fanout(blocks: Block[], type: TelegraphEvent["type"], opts: FakeDbOptions = {}): Promise<Set<string>> {
+async function fanout(blocks: Block[], type: TelegraphEvent["type"], opts: FakeDbOptions = {}, owner: string | null = ALICE): Promise<Set<string>> {
   const got = new Set<string>();
   const unsubs = [BOB, CARL].map((u) => subscribe(u, (e) => { if (e.type === type) got.add(u); }));
   try {
-    await publishToThread(makeFakeClient(world(blocks), opts) as any, GROUP, { type, payload: { userId: ALICE } }, { excludeUserId: ALICE });
+    await publishToThread(makeFakeClient(world(blocks, owner), opts) as any, GROUP, { type, payload: { userId: ALICE } }, { excludeUserId: ALICE });
   } finally {
     unsubs.forEach((u) => u());
   }
@@ -83,13 +83,15 @@ describe("P-T6 — presence never crosses a block on the realtime bus", () => {
   }
 
   it("a message is CONTENT, not presence: the bus does not filter it (the send path decides who may write)", async () => {
-    assert.deepEqual([...(await fanout([{ blocker_id: BOB, blocked_id: ALICE }], "message.created"))].sort(), [BOB, CARL].sort());
+    assert.deepEqual([...(await fanout([{ blocker_id: BOB, blocked_id: ALICE }], "message.created", {}, CARL))].sort(), [BOB, CARL].sort());
+    assert.deepEqual([...(await fanout([{ blocker_id: BOB, blocked_id: ALICE }], "message.created"))], [CARL], "but in ALICE's own circle a block with her is no membership (CB111, lib/circleSeat.ts)");
   });
 
   it("an unreadable block state DROPS the presence event for everyone; a message still goes", async () => {
     const down: FakeDbOptions = { errors: { blocks: { message: "blocks: timeout" } } };
     assert.deepEqual([...(await fanout([], "typing.started", down))], []);
-    assert.deepEqual([...(await fanout([], "message.created", down))].sort(), [BOB, CARL].sort());
+    assert.deepEqual([...(await fanout([], "message.created", down, null))].sort(), [BOB, CARL].sort());
+    assert.deepEqual([...(await fanout([], "message.created", down))], [], "a circle's chat: then nobody knows who may read it (CB111)");
   });
 });
 

@@ -19,3 +19,13 @@ export function mergePendingMessages(confirmed: Message[], previous: Message[]):
   const pending = previous.filter((message) => (message.deliveryStatus === 'sending' || message.deliveryStatus === 'failed') && !ids.has(message.id) && (!message.clientId || !clients.has(message.clientId)));
   return [...confirmed, ...pending];
 }
+const isPending = (message: Message) => message.deliveryStatus === 'sending' || message.deliveryStatus === 'failed';
+/** Adds what this device still holds. A row drawn while its request ran stops saying so once that request has ended. */
+export function recoverPendingMessages(previous: Message[], held: Message[]): Message[] {
+  const ended = new Set(held.filter((message) => message.deliveryStatus === 'failed').map((message) => message.clientId));
+  return mergePendingMessages(previous.map((message) => message.deliveryStatus === 'sending' && message.clientId && ended.has(message.clientId) ? { ...message, deliveryStatus: 'failed' as const } : message), held);
+}
+/** Drops rows this device no longer holds. A row the server confirmed stays. */
+export function withoutPendingMessages(previous: Message[], clientIds: string[]): Message[] {
+  return previous.filter((message) => !isPending(message) || !message.clientId || !clientIds.includes(message.clientId));
+}

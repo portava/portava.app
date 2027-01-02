@@ -18,9 +18,9 @@
  * "not available" line, not a fabricated answer.
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { ChevronDown, ChevronRight, Compass } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronDown, ChevronUp, Compass } from 'lucide-react-native';
+import { brand, corner } from '../../theme/brand.ts'; import { FieldInput } from '../ui/formKit.tsx'; import { lay, Notice, press } from './layoverKit.tsx'; import { webState } from '../../lib/spokenOnWeb.ts';
 import { askCompass, type CompassAnswer } from '../../services/layover.ts';
 import { summarizeCertification } from './layoverReturnFacts.ts';
 import { fmtClock } from './layoverFormat.ts';
@@ -44,14 +44,14 @@ const TOOL_LABELS: Record<string, string> = {
   getLayoverContext: 'your layover',
   getConnectionState: 'your connection',
   getTimeWallet: 'your time',
-  getSafeEnvelope: 'your safe window',
+  getSafeEnvelope: 'how far you can go',
   getReachableExperiences: 'what is reachable',
   simulatePlan: 'your plan',
   getReturnContract: 'your return deadline',
   getAirportState: 'this airport',
   getCrewCandidates: 'people nearby',
   requestConstraintClarification: 'what is still unknown',
-  replan: 'a replan',
+  replan: 'a new plan',
   explainDecision: 'how this was decided',
 };
 
@@ -104,15 +104,15 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
 
   return (
     <View style={styles.card} testID="layover-compass-card">
-      <Pressable
+      <Pressable accessibilityState={{ expanded: open }} {...webState({ expanded: open })}
         accessibilityRole="button"
         testID="compass-toggle"
-        style={styles.toggle}
+        style={press(styles.toggle)}
         onPress={() => setOpen((o) => !o)}
       >
-        <Compass size={16} color={color.deep} />
+        <Compass size={28} strokeWidth={2.1} color={brand.accent} />
         <Text style={styles.toggleText}>Ask Compass about this layover</Text>
-        {open ? <ChevronDown size={16} color={color.mute} /> : <ChevronRight size={16} color={color.mute} />}
+        {open ? <ChevronUp size={24} strokeWidth={2.3} color={brand.paper} /> : <ChevronDown size={24} strokeWidth={2.3} color={brand.paper} />}
       </Pressable>
 
       {open ? (
@@ -121,10 +121,10 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
             <View style={styles.answerBox} testID="compass-answer">
               <Text style={styles.answerText}>{answer.answer}</Text>{compassFallbackSentence(answer.assistant) ? <Text style={styles.tools} testID="compass-assistant-fallback">{compassFallbackSentence(answer.assistant)}</Text> : null}{/* census-layover §83 L100 */}
               {answer.safetyNote ? (
-                <Text style={styles.answerSafety} testID="compass-safety-note">{answer.safetyNote}</Text>
+                <Notice testID="compass-safety-note">{answer.safetyNote}</Notice>
               ) : null}
               {answer.clarifyingQuestion ? (
-                <Text style={styles.clarify} testID="compass-clarifying">
+                <Text style={lay.lead} testID="compass-clarifying">
                   {answer.clarifyingQuestion.question}
                 </Text>
               ) : null}
@@ -134,48 +134,47 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
                 </Text>
               ) : null}
               {answer.boundaryViolations.length > 0 ? (
-                <Text style={styles.violation} testID="compass-boundary-violation">
-                  This answer was corrected against your certified window.
+                <Text style={lay.warn} testID="compass-boundary-violation">
+                  This answer was corrected to fit the time that is confirmed for you.
                 </Text>
               ) : null}
               {cert ? (
-                <Text style={styles.cert} testID="compass-certification">
-                  Computed {fmtClock(cert.computedAt, timezone)} · {cert.versionLine}
+                <Text style={lay.quiet} testID="compass-certification">
+                  Worked out at {fmtClock(cert.computedAt, timezone)}. For support: {cert.versionLine}
                 </Text>
               ) : null}
               <LayoverCompassReplanAction key={`${sessionId}:${(answer as CompassAnswer & { replanAction?: { id?: string } }).replanAction?.id ?? ''}`} sessionId={sessionId} action={(answer as CompassAnswer & { replanAction?: unknown }).replanAction} onRechecked={(message) => { setAnswer(null); setReplanNotice(message); onReplanned?.(); }} />
             </View>
           ) : null}
 
-          {replanNotice ? <Text testID="compass-replan-notice" accessibilityRole="alert" style={styles.tools}>{replanNotice}</Text> : null}
+          {replanNotice ? <Text testID="compass-replan-notice" accessibilityRole="alert" style={styles.said}>{replanNotice}</Text> : null}
 
           {unavailable ? (
-            <Text style={styles.unavailable} testID="compass-unavailable">
+            <Text style={styles.said} testID="compass-unavailable">
               Compass isn't available for this layover right now.
             </Text>
           ) : null}
 
           <View style={styles.inputRow}>
-            <TextInput
+            <FieldInput
               testID="compass-input"
               style={styles.input}
-              placeholder="Can I make it to the old town and back?"
-              placeholderTextColor={color.faint}
+              placeholder="Can I make it to the old town and back?" accessibilityLabel="Your question for Compass"
               value={question}
               onChangeText={setQuestion}
               returnKeyType="send"
               onSubmitEditing={handleAsk}
             />
             <Pressable
-              accessibilityRole="button"
+              accessibilityRole="button" accessibilityLabel="Ask" accessibilityState={{ busy: asking }}
               testID="compass-ask-btn"
-              style={[styles.askBtn, (asking || !question.trim()) && styles.askBtnDim]}
+              style={press(styles.askBtn, !asking && !question.trim() && styles.askBtnOff)}
               onPress={handleAsk}
               disabled={asking || !question.trim()}
             >
               {asking
-                ? <ActivityIndicator size="small" color={color.onInk} />
-                : <Text style={styles.askBtnText}>Ask</Text>}
+                ? <ActivityIndicator size="small" color={brand.ink} />
+                : <Text style={[lay.mainText, !question.trim() && styles.askTextOff]}>Ask</Text>}
             </Pressable>
           </View>
         </View>
@@ -185,22 +184,18 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
 }
 
 const styles = StyleSheet.create({
-  card:       { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.lg, paddingVertical: space.md },
-  toggle:     { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  toggleText: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  panel:      { marginTop: space.md, gap: space.sm },
-  answerBox:  { backgroundColor: color.paper, borderRadius: radius.sm, padding: space.md, gap: 4 },
-  answerText: { ...t.body, color: color.ink },
-  answerSafety: { ...t.small, color: color.warn, fontWeight: '600' },
-  clarify:    { ...t.small, color: color.deep, fontWeight: '600' },
-  violation:  { ...t.small, color: color.signalDim, fontWeight: '600' },
-  tools:          { marginTop: space.xs, fontSize: 11, color: color.mute },
-  cert:       { ...t.stamp, color: color.faint, marginTop: 4 },
-  unavailable:{ ...t.small, color: color.mute },
-  inputRow:   { flexDirection: 'row', gap: space.sm },
-  input:      { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, color: color.ink },
-  askBtn:     { backgroundColor: color.ink, borderRadius: radius.sm, paddingHorizontal: space.lg, alignItems: 'center', justifyContent: 'center' },
-  askBtnDim:  { opacity: 0.4 },
-  askBtnText: { ...t.bodyStrong, color: color.onInk },
+  card:       { ...lay.ink, gap: 14 },
+  toggle:     { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 13 },
+  toggleText: { ...lay.title, color: brand.paper },
+  panel:      { gap: 14 },
+  answerBox:  { backgroundColor: brand.paper, borderRadius: corner.ticket, padding: 18, gap: 11 },
+  answerText: { ...lay.lead, fontWeight: '600' },
+  tools:      lay.quiet,
+  said:       { ...lay.body, color: brand.paper },
+  inputRow:   { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  input:      { flex: 1, minWidth: 0, backgroundColor: brand.paper },
+  askBtn:     { ...lay.main, minHeight: 54, borderRadius: 27, paddingHorizontal: 20 },
+  askBtnOff:  { backgroundColor: brand.inkLine },
+  askTextOff: { color: brand.onInk },
 });
 import { compassFallbackSentence } from './layoverServedContract.ts';

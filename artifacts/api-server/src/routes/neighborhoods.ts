@@ -26,8 +26,8 @@ import {
   type ComputedArea,
   type AreaPreferences,
 } from "../lib/neighborhoodMatch.js";
-import { canSeePlanItemLocation, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
+import { canSeePlanItemLocation, gemsUndecided, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { readCrewPlaces } from "../services/hiddenGems/gemPlanItems.js";
 
 const router = Router();
 const UUID_RE = /^[0-9a-f-]{36}$/i;
@@ -344,7 +344,7 @@ router.post("/trips/:tripId/location-check", asyncHandler(async (req, res) => {
   }
 
   // ── Gather located trip points ─────────────────────────────────────────────
-  const points: Array<{ lat: number; lng: number }> = [];
+  const points: Array<{ lat: number; lng: number }> = []; let incomplete = false; // a place that may be left out because the hidden gems could not be read
 
   // Plan items: DEFENSIVE — the canonical trip_plan_items schema stores no GPS
   // coordinates, but some deployments carry lat/lng columns. A failing select
@@ -356,7 +356,7 @@ router.post("/trips/:tripId/location-check", asyncHandler(async (req, res) => {
       .eq("trip_id", tripId);
     if (!planErr) {
       // census-trips §81: another member's private place is not part of this viewer's centre of gravity.
-      const access = await planItemAccessFor(sc, tripId, user.id);
+      const access = await planItemAccessFor(sc, tripId, user.id); if (gemsUndecided(access, planItems as any[])) incomplete = true;
       for (const it of (planItems as any[]) ?? []) {
         if (it.removed_at != null) continue;
         if (!canSeePlanItemLocation(access, it)) continue;
@@ -370,11 +370,11 @@ router.post("/trips/:tripId/location-check", asyncHandler(async (req, res) => {
   // Saved places (lat/lng are canonical columns here).
   let savedPlaces: Array<{ name: string; lat: number; lng: number }> = [];
   try {
-    const { data: placeRows, error: placeErr } = await sc
+    const { data: placeRows, error: placeErr } = await readCrewPlaces(sc, user.id, sc
       .from("trip_saved_places")
-      .select("place_name, lat, lng")
-      .eq("trip_id", tripId);
-    if (!placeErr) {
+      .select("place_id, user_id, place_name, lat, lng")
+      .eq("trip_id", tripId));
+    if (placeErr) incomplete = true; else {
       savedPlaces = ((placeRows as any[]) ?? [])
         .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
         .map((p) => ({ name: (p.place_name as string) ?? "Saved place", lat: p.lat, lng: p.lng }));
@@ -440,7 +440,7 @@ router.post("/trips/:tripId/location-check", asyncHandler(async (req, res) => {
     nearestSavedPlaces,
     areaFit,
     centerOfGravity: cog,
-    locatedPoints: points.length,
+    locatedPoints: points.length, ...(incomplete ? { incomplete, info: "Some places of your trip could not be read, so this answer is not complete." } : {}),
     verdict,
     thresholdNote:
       `good_fit ≤ ${GOOD_FIT_KM} km from the center of gravity of your ${points.length} located trip points; ` +

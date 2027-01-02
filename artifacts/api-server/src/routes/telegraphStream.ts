@@ -50,11 +50,11 @@
 
 import { Router } from "express";
 import { getServiceClient } from "../lib/supabase";
-import { requireUser, sendError, requireUserFromToken } from "../lib/http";
+import { requireUser, sendError, requireUserFromToken, getGatedUser, isAccountGateRefusal } from "../lib/http"; import { authServiceDidNotAnswer } from "../lib/accountStateGate.js"; import { tokenRunsOut } from "../lib/hotPathCache.js"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../lib/logger.js"; import { sessionIdFromAccessToken } from "../lib/deviceRevocation.js"; import { presentedDeviceId } from "../lib/preciseLocationDevice.js";
 import {
   subscribe,
-  registerTerminator,
+  registerTerminator, PendingStreamWrite, PRESENCE_CLASS_EVENTS,
   publishToThread,
   type TelegraphEvent,
 } from "../lib/telegraphEvents";
@@ -64,8 +64,8 @@ import {
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
 import { readSequenceResume, parseSequenceCursors, SEQUENCE_CURSOR_HEADER, type SequenceResume } from "../services/telegraphStreamSequenceResume.js"; // census-telegraph T233 (§71)
-import { sequenceResumeEnabled, dropBlockedSenders } from "../services/telegraphReliability.js";
-
+import { sequenceResumeEnabled, dropBlockedSenders } from "../services/telegraphReliability.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
+import { apiShutdown } from "../lib/apiShutdown.js"; import { streamDelivery, type StreamVerdict } from "../lib/streamDelivery.js";
 const router = Router();
 
 const log = rootLogger.child({ route: "telegraphStream" });
@@ -162,21 +162,15 @@ async function readResume(
   // own window. See the window comment below the message read.
   const boundOn = await historyBoundEnabled(sc);
 
-  // TWO LITERAL SELECT LISTS, NOT ONE COMPUTED ONE. While the bound is off this
-  // is still the byte-identical `select('thread_id')` it has always been, so a
-  // database without 2400 is never asked for the column — the gate is unchanged.
-  // What changed is that each branch now names its columns as a LITERAL, because
-  // `check:write-path-columns` resolves select lists statically and the computed
-  // form was counted as an UNRESOLVABLE SITE: a blind spot where the checker
-  // could not verify these columns against the live schema at all. Making the
-  // site resolvable is the remedy that check prefers over widening its allowlist.
+  // Literal projections keep both the general window and the required
+  // 4329 return floor visible to check:write-path-columns.
   const rosterQuery = boundOn
     ? sc.from("message_thread_members").select("thread_id, visible_from_at")
-    : sc.from("message_thread_members").select("thread_id");
-  const { data: memberRows, error: memberErr } = await rosterQuery
+    : sc.from("message_thread_members").select("thread_id, trip_return_from_at");
+  const { data: memberRows, error: memberErr } = await withoutBlockedSeats<{ data: any; error: any }>(sc, { userId }, rosterQuery
     .eq("user_id", userId)
     .is("left_at", null)
-    .limit(MAX_RESUME_THREADS + 1);
+    .limit(MAX_RESUME_THREADS + 1));
 
   if (memberErr) {
     log.error(
@@ -236,8 +230,8 @@ async function readResume(
   //
   // FILTERED PER THREAD, not by one global floor: each membership row has its
   // own `visible_from_at`, and a caller with ten threads has up to ten windows.
-  // A NULL window (pre-2400 row, or a §14.1 grant) admits everything, so while
-  // the flag is OFF every window is null and this loop is the identity.
+  // An ordinary member can have a NULL window. A returned trip member
+  // keeps a floor even when general history bounds are off.
   //
   // `truncated` is computed on the RAW read, not on the windowed set: the limit
   // was hit or it was not, and that fact decides whether the client is told to
@@ -273,7 +267,7 @@ async function readResume(
 }
 
 router.get("/telegraph/stream", async (req, res) => {
-  // Token from Authorization header (preferred) or ?token= query (EventSource).
+  res.setHeader("Cache-Control", "private, no-store"); // lib/privateByDefault.ts does not see a token in the address: from the header (preferred) or ?token= (EventSource)
   const authHeader = req.headers.authorization;
   let token: string | null = null;
   if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
@@ -296,14 +290,14 @@ router.get("/telegraph/stream", async (req, res) => {
   // An EventSource can only send `?token=`, so this cannot call requireUser. A bare `sc.auth.getUser` here
   // skipped the ban gate: a banned/suspended account kept a LIVE feed of its threads and history resume.
   // requireUserFromToken (lib/accountStateGate.ts) = requireUser's answers: 401 / 403 banned / 503 unreadable.
-  const authUser = await requireUserFromToken(req, res, sc, token);
-  if (!authUser) return;
+  const authUser = await requireUserFromToken(req, res, sc, token, "current"); // D32-1: a stream outlives the remembered sign-in
+  if (!authUser || req.aborted || res.destroyed || res.writableEnded) return;
   const userId = authUser.id;
 
   // Open the SSE stream.
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
-    "Cache-Control": "no-cache, no-transform",
+    "Cache-Control": "private, no-store, no-transform",
     Connection: "keep-alive",
     // Disable proxy buffering so events flush immediately.
     "X-Accel-Buffering": "no",
@@ -317,105 +311,26 @@ router.get("/telegraph/stream", async (req, res) => {
    * reconnect, so the cursor round-trips through the transport rather than
    * through application state a client has to remember to keep.
    */
-  const frame = (id: string | null, event: string, data: unknown) => {
-    try {
-      res.write(
-        `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
-      );
-    } catch {
-      // Socket is closing; cleanup handlers will run.
-    }
+  let cleanedUp = false;
+  const frame = (id: string | null, event: string, data: unknown, atOnce = false, signal = false): Promise<boolean> => {
+    const wire = `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    if (!atOnce) return delivery.enqueue(wire, signal); // true once it is on the socket
+    try { if (!closed()) res.write(wire); } catch { /* the socket is closing; the cleanup handlers will run */ }
+    return Promise.resolve(true);
   };
-
+  const closed = () => cleanedUp || res.writableEnded || res.destroyed;
+  // Whatever tells of a conversation waits for an answer about the session that was asked for after it: lib/streamDelivery.ts.
+  const delivery = streamDelivery({
+    closed, check: () => verifyStreamSession({ client: sc, token, userId, log: req.log }), write: (wire) => { res.write(wire); }, bufferedBytes: () => res.writableLength ?? 0,
+    end: (reason) => { if (reason === "refused") terminate(); else if (reason === "expired") reconnect("token_expired"); else res.end(); },
+  });
   const connectedAt = new Date().toISOString();
-  frame(connectedAt, "connected", { userId, ts: connectedAt });
-
-  const send = (evt: TelegraphEvent) => { frame(evt.ts ?? null, evt.type, evt); };
+  void frame(connectedAt, "connected", { userId, ts: connectedAt }, true); // admission was checked just now, and this tells of nothing
+  const send = (evt: TelegraphEvent) => new PendingStreamWrite(frame(evt.ts ?? null, evt.type, evt, false, PRESENCE_CLASS_EVENTS.has(evt.type)));
 
   const unsubscribe = subscribe(userId, send);
 
-  // ── §17.3 resume ────────────────────────────────────────────────────────────
-  // Runs BEFORE the live subscription is useful to the client but AFTER it is
-  // registered, so an event arriving mid-replay is delivered rather than lost.
-  // The client dedupes on messageId, which it must do anyway for the inclusive
-  // cursor boundary.
-  const cursor = parseCursor(
-    typeof req.headers["last-event-id"] === "string" && req.headers["last-event-id"]
-      ? req.headers["last-event-id"]
-      : req.query.since,
-  );
-
-  // §71 (T233): per-thread SEQUENCE cursors the client acknowledged, in a header (never the URL). With
-  // telegraph_sequence_resume_enabled + the kernel ON, those threads are replayed by sequence — exact, no
-  // boundary duplicate, never across a block — and the timestamp replay below skips them. OFF, or no header:
-  // nothing here runs and the stream is byte-identical to before.
-  const seqCursors = parseSequenceCursors(req.headers[SEQUENCE_CURSOR_HEADER]);
-  let seq: SequenceResume | null = null;
-  if (seqCursors.size > 0 && (await sequenceResumeEnabled(sc))) {
-    seq = await readSequenceResume(sc, userId, seqCursors);
-    if (seq.ok) {
-      for (const r of seq.frames) {
-        frame(String(r.created_at ?? ""), "message.created", {
-          type: "message.created",
-          threadId: r.thread_id ?? null,
-          ts: r.created_at,
-          payload: { messageId: r.id, senderId: r.sender_id, msgType: r.msg_type ?? "text", subtype: r.subtype ?? null, createdAt: r.created_at, sequence: r.sequence, replay: true },
-        });
-      }
-    }
-  }
-  // Threads the sequence path closed are skipped by the timestamp replay. If the sequence path REFUSED for
-  // unreadable block state, the named threads are skipped too (§73, V-TM B-F1): the fallback must not serve
-  // what the guard just refused. A plain read failure still falls back to the timestamp replay.
-  const seqClosed: ReadonlySet<string> = seq
-    ? seq.ok ? new Set(Object.keys(seq.threads)) : seq.reason === "blocks_unreadable" ? new Set(seqCursors.keys()) : new Set()
-    : new Set();
-
-  let outcome: ResumeOutcome;
-  if ("bad" in cursor) {
-    outcome = { resumed: false, reason: cursor.bad, since: null, replayed: 0, truncated: false };
-  } else {
-    const result = await readResume(sc, userId, cursor.iso, seqClosed);
-    if ("failed" in result) {
-      outcome = { resumed: false, reason: result.failed, since: cursor.iso, replayed: 0, truncated: false };
-    } else {
-      // `truncated` is decided by readResume on the RAW read, before the §14.3
-      // window filter, so a bound that removed rows cannot turn a truncated
-      // replay into a reported-complete one.
-      const truncated = result.truncated;
-      const rows = result.rows.slice(0, MAX_RESUME_MESSAGES);
-      for (const r of rows) {
-        frame(String(r.created_at ?? ""), "message.created", {
-          type: "message.created",
-          threadId: r.thread_id ?? null,
-          ts: r.created_at ?? cursor.iso,
-          payload: {
-            messageId: r.id,
-            senderId: r.sender_id,
-            msgType: r.msg_type ?? "text",
-            subtype: r.subtype ?? null,
-            createdAt: r.created_at,
-            // A replayed frame is labelled. A client that cannot tell a replay
-            // from a live arrival will re-notify for messages the person has
-            // already been notified about.
-            replay: true,
-          },
-        });
-      }
-      outcome = {
-        // A truncated replay is NOT a resume. Reporting success here would
-        // leave a hole the client has no reason to look for.
-        resumed: !truncated,
-        reason: truncated ? "truncated" : "ok",
-        since: cursor.iso,
-        replayed: rows.length,
-        truncated,
-      };
-    }
-  }
-
-  frame(null, "stream.resumed", { type: "stream.resumed", ...outcome, ...(seq ? { sequence: seq.ok ? { resumed: Object.values(seq.threads).every((t) => !t.hasMore), threads: seq.threads } : { resumed: false, reason: seq.reason } } : {}), ts: new Date().toISOString() });
-
+  // A disconnect or sign-out can happen while the replay is waiting for storage.
   const heartbeat = setInterval(() => {
     try {
       res.write(`: ping ${Date.now()}\n\n`);
@@ -425,11 +340,10 @@ router.get("/telegraph/stream", async (req, res) => {
   }, HEARTBEAT_MS);
   heartbeat.unref?.();
 
-  let cleanedUp = false;
   const cleanup = () => {
     if (cleanedUp) return;
-    cleanedUp = true;
-    clearInterval(heartbeat);
+    cleanedUp = true; delivery.cancel();
+    clearInterval(heartbeat); stopSessionWatch();
     clearTimeout(maxAgeTimer);
     unregisterTerminator();
     unsubscribe();
@@ -458,19 +372,111 @@ router.get("/telegraph/stream", async (req, res) => {
    * The data payload includes `type` so the client parser can react immediately
    * (reset failure count, reconnect with a fresh token).
    */
-  const maxAgeTimer = setTimeout(() => {
+  const reconnect = (reason: string) => {
     try {
       res.write(
-        `event: reconnect\ndata: ${JSON.stringify({ type: "reconnect", reason: "max_age", ts: new Date().toISOString() })}\n\n`,
+        `event: reconnect\ndata: ${JSON.stringify({ type: "reconnect", reason, ts: new Date().toISOString() })}\n\n`,
       );
     } catch { /* socket already gone */ }
     res.end();
-  }, MAX_CONNECTION_AGE_MS);
-  maxAgeTimer.unref?.();
-
+  }; const maxAgeTimer = setTimeout(() => reconnect("max_age"), MAX_CONNECTION_AGE_MS);
+  maxAgeTimer.unref?.(); const stopSessionWatch = watchStreamSession({ client: sc, token, userId, log: req.log, closed, deny: terminate, reconnect: () => reconnect("token_expired"), drop: () => { res.end(); } });
   req.on("close", cleanup);
   res.on("close", cleanup);
+  res.on("finish", cleanup);
   res.on("error", cleanup);
+  apiShutdown.subscription(res);
+  if (res.writableEnded) return;
+  try {
+    // ── §17.3 resume ────────────────────────────────────────────────────────────
+    // Runs BEFORE the live subscription is useful to the client but AFTER it is
+    // registered, so an event arriving mid-replay is delivered rather than lost.
+    // The client dedupes on messageId, which it must do anyway for the inclusive
+    // cursor boundary.
+    const cursor = parseCursor(
+      typeof req.headers["last-event-id"] === "string" && req.headers["last-event-id"]
+        ? req.headers["last-event-id"]
+        : req.query.since,
+    );
+
+    // §71 (T233): per-thread SEQUENCE cursors the client acknowledged, in a header (never the URL). With
+    // telegraph_sequence_resume_enabled + the kernel ON, those threads are replayed by sequence — exact, no
+    // boundary duplicate, never across a block — and the timestamp replay below skips them. OFF, or no header:
+    // nothing here runs and the stream is byte-identical to before.
+    const seqCursors = parseSequenceCursors(req.headers[SEQUENCE_CURSOR_HEADER]);
+    let seq: SequenceResume | null = null;
+    if (seqCursors.size > 0 && (await sequenceResumeEnabled(sc))) {
+      if (cleanedUp) return;
+      seq = await readSequenceResume(sc, userId, seqCursors);
+      if (cleanedUp) return;
+      if (seq.ok) {
+        for (const r of seq.frames) {
+          frame(String(r.created_at ?? ""), "message.created", {
+            type: "message.created",
+            threadId: r.thread_id ?? null,
+            ts: r.created_at,
+            payload: { messageId: r.id, senderId: r.sender_id, msgType: r.msg_type ?? "text", subtype: r.subtype ?? null, createdAt: r.created_at, sequence: r.sequence, replay: true },
+          });
+        }
+      }
+    }
+    // Threads the sequence path closed are skipped by the timestamp replay. If the sequence path REFUSED for
+    // unreadable block state, the named threads are skipped too (§73, V-TM B-F1): the fallback must not serve
+    // what the guard just refused. A plain read failure still falls back to the timestamp replay.
+    const seqClosed: ReadonlySet<string> = seq
+      ? seq.ok ? new Set(Object.keys(seq.threads)) : seq.reason === "blocks_unreadable" ? new Set(seqCursors.keys()) : new Set()
+      : new Set();
+
+    if (cleanedUp) return;
+    let outcome: ResumeOutcome;
+    if ("bad" in cursor) {
+      outcome = { resumed: false, reason: cursor.bad, since: null, replayed: 0, truncated: false };
+    } else {
+      const result = await readResume(sc, userId, cursor.iso, seqClosed);
+      if (cleanedUp) return;
+      if ("failed" in result) {
+        outcome = { resumed: false, reason: result.failed, since: cursor.iso, replayed: 0, truncated: false };
+      } else {
+        // `truncated` is decided by readResume on the RAW read, before the §14.3
+        // window filter, so a bound that removed rows cannot turn a truncated
+        // replay into a reported-complete one.
+        const truncated = result.truncated;
+        const rows = result.rows.slice(0, MAX_RESUME_MESSAGES);
+        for (const r of rows) {
+          frame(String(r.created_at ?? ""), "message.created", {
+            type: "message.created",
+            threadId: r.thread_id ?? null,
+            ts: r.created_at ?? cursor.iso,
+            payload: {
+              messageId: r.id,
+              senderId: r.sender_id,
+              msgType: r.msg_type ?? "text",
+              subtype: r.subtype ?? null,
+              createdAt: r.created_at,
+              // A replayed frame is labelled. A client that cannot tell a replay
+              // from a live arrival will re-notify for messages the person has
+              // already been notified about.
+              replay: true,
+            },
+          });
+        }
+        outcome = {
+          // A truncated replay is NOT a resume. Reporting success here would
+          // leave a hole the client has no reason to look for.
+          resumed: !truncated,
+          reason: truncated ? "truncated" : "ok",
+          since: cursor.iso,
+          replayed: rows.length,
+          truncated,
+        };
+      }
+    }
+
+    frame(null, "stream.resumed", { type: "stream.resumed", ...outcome, ...(seq ? { sequence: seq.ok ? { resumed: Object.values(seq.threads).every((t) => !t.hasMore), threads: seq.threads } : { resumed: false, reason: seq.reason } } : {}), ts: new Date().toISOString() }, "bad" in cursor && seqCursors.size === 0); // after a replay it queues behind the frames; without a cursor it tells of nothing
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 });
 
 /**
@@ -500,13 +506,13 @@ router.post("/threads/:threadId/typing", async (req, res) => {
   // non-member and this route answered "Not a member of this thread" — a claim
   // about the caller's own membership that no read supports, and a 403 the
   // client will not retry.
-  const { data: membership, error: membershipErr } = await client
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
     .from("message_thread_members")
     .select("user_id")
     .eq("thread_id", threadId)
     .eq("user_id", user.id)
     .is("left_at", null)
-    .maybeSingle();
+    .maybeSingle());
 
   if (membershipErr) {
     log.error(
@@ -541,3 +547,49 @@ router.post("/threads/:threadId/typing", async (req, res) => {
 });
 
 export default router;
+
+const SESSION_CHECK_MS = 25_000;
+
+/**
+ * D32-1: signing out ends an open stream within one check, instead of at its
+ * 30 minutes. The first check falls at a random point of the first period, so
+ * that streams opened together do not ask together.
+ *
+ *   refused, or restricted        `deny`: access.revoked, then closed
+ *   the token itself ran out      `reconnect`: the person is still signed in,
+ *                                 and the app comes back with a fresh token
+ *   no answer, twice in a row     `drop`: closed without a claim. One missed
+ *                                 answer is allowed: admission was checked,
+ *                                 and no frame passes without its own answer.
+ */
+export function watchStreamSession(o: {
+  client: SupabaseClient; token: string; userId: string; log?: any;
+  closed: () => boolean; deny: () => void; reconnect: () => void; drop: () => void;
+}): () => void {
+  let unanswered = 0;
+  let stopped = false;
+  let timer: NodeJS.Timeout;
+  const schedule = (ms: number) => { timer = setTimeout(() => void checkSession(), ms); timer.unref?.(); };
+  const checkSession = async () => {
+    const verdict = await verifyStreamSession(o);
+    if (stopped || o.closed()) return;
+    if (verdict === "expired") return o.reconnect();
+    if (verdict === "refused") return o.deny();
+    unanswered = verdict === "ok" ? 0 : unanswered + 1;
+    if (unanswered > 1) return o.drop();
+    schedule(SESSION_CHECK_MS);
+  };
+  schedule(Math.round(SESSION_CHECK_MS * (0.2 + 0.8 * Math.random())));
+  return () => { stopped = true; clearTimeout(timer); };
+}
+
+/** One question to the sign-in service and the account gate, for the watch above and for every batch of frames. */
+async function verifyStreamSession(o: { client: SupabaseClient; token: string; userId: string; log?: any }): Promise<StreamVerdict> {
+  if (tokenRunsOut(o.token)) return "expired";
+  try {
+    const { data, error } = await getGatedUser(o.client, o.token, { freshness: "current", log: o.log });
+    return authServiceDidNotAnswer(error) ? "unanswered" : !error && data.user?.id === o.userId ? "ok" : "refused";
+  } catch (err) {
+    return isAccountGateRefusal(err) && err.status === 403 ? "refused" : "unanswered";
+  }
+}

@@ -355,16 +355,18 @@ describe("dedupe and the privacy guard, through the real NotificationService", (
     assert.equal(again.refusal, "duplicate");
   });
 
-  it("Ghost Mode does not swallow a person's own help request — but does withhold their LOCATION share, as before", async () => {
-    const ghost = () => fake({ ...twoMembers(), location_preferences: [{ user_id: ALICE, location_mode: "ghost" }] });
-    const sc1 = ghost();
+  it("A deliberately sent help request or location reaches the chosen recipient even when automatic presence is hidden", async () => {
+    const withMode = (mode: "off" | "city") => fake({ ...twoMembers(), message_thread_members: [member(ALICE), member(BOB, { notification_level: "all", muted_until: null })], location_preferences: [{ user_id: ALICE, location_mode: mode }] });
+    const sc1 = withMode("off");
     const ns1 = new NotificationService(sc1);
     await notifySafetySignal(sc1, signal(), { deps: { create: (i) => ns1.create(i), route: async () => undefined } });
     assert.equal(sc1.db.notifications.length, 1);
-    const sc2 = ghost();
-    const ns2 = new NotificationService(sc2);
-    await notifyNewMessage(sc2, { threadId: THREAD, senderId: ALICE, messageId: MSG, msgType: "location", subtype: "area", nowMs: Date.now() }, { deps: { create: (i) => ns2.create(i), route: async () => undefined } });
-    assert.equal(sc2.db.notifications.length, 0, "the privacy guard's Ghost Mode rule still holds for a location");
+    for (const mode of ["off", "city"] as const) {
+      const sc2 = withMode(mode);
+      const ns2 = new NotificationService(sc2);
+      await notifyNewMessage(sc2, { threadId: THREAD, senderId: ALICE, messageId: MSG, msgType: "location", subtype: "area", nowMs: Date.now() }, { deps: { create: (i) => ns2.create(i), route: async () => undefined } });
+      assert.equal(sc2.db.notifications.length, 1, mode);
+    }
   });
 });
 
@@ -473,12 +475,16 @@ describe("LOCATION and ANNOUNCEMENT have their own causes; ACTION and a check-in
 
 function doorSeed(over: Record<string, unknown[]> = {}): Record<string, unknown[]> {
   const m = (thread_id: string, user_id: string, extra: Row = {}) => ({ thread_id, user_id, role: "member", joined_at: "2026-01-01T00:00:00.000Z", left_at: null, last_read_at: null, muted_at: null, archived_at: null, visible_from_at: null, ...extra });
-  const th = (id: string) => ({ id, thread_type: "trip", trip_id: null, circle_owner_id: null, title: "Crew", status: "active", is_e2ee: false, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-03-11T00:00:00.000Z", last_message_at: "2026-03-11T00:00:00.000Z" });
+  const th = (id: string) => ({ id, thread_type: "trip", trip_id: id, circle_owner_id: null, title: "Crew", status: "active", is_e2ee: false, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-03-11T00:00:00.000Z", last_message_at: "2026-03-11T00:00:00.000Z" });
   return {
     feature_flags: [], blocks: [{ blocker_id: CARL, blocked_id: ALICE }],
     profiles: [ALICE, BOB, CARL, DANA].map((id, i) => ({ id, handle: ["alice", "bob", "carl", "dana"][i], name: null, account_status: null, preferred_language: "en" })),
     user_message_settings: [], user_friendships: [], user_follows: [], circle_memberships: [], trust_profiles: [], trust_restrictions: [],
     message_requests: [], user_privacy_settings: [], profile_privacy_settings: [], reports: [], message_translations: [], telegraph_events: [],
+    trips: [THREAD, SRC_THREAD].map(id => ({ id, owner_id: ALICE })),
+    trip_members: [THREAD, SRC_THREAD].flatMap(trip_id => [BOB, CARL, DANA].map(user_id => ({
+      trip_id, user_id, role: "member", status: "accepted",
+    }))),
     message_threads: [th(THREAD), th(SRC_THREAD)],
     message_thread_members: [m(THREAD, ALICE), m(THREAD, BOB), m(THREAD, CARL), m(THREAD, DANA, { muted_at: "2026-10-01T00:00:00.000Z" }), m(SRC_THREAD, ALICE), m(SRC_THREAD, BOB)],
     messages: [{ id: "73000000-0000-4000-8000-0000000000f1", thread_id: SRC_THREAD, sender_id: BOB, body: SECRET_NOTE, msg_type: "text", subtype: null, media_url: null, deleted_at: null, created_at: "2026-10-01T10:00:00.000Z" }],
@@ -506,7 +512,7 @@ describe("the doors produce it", () => {
     const c = makeFakeClient(doorSeed(over) as Record<string, any[]>, { onRead: (table, store) => { if (table === "notifications") for (const r of store.notifications ?? []) { r["metadata->>causal_event_id"] = r.metadata?.causal_event_id; r.created_at ??= new Date().toISOString(); } } });
     // 3665's telegraph_record_forward, reduced to the forwarded outcome (telegraphForwarding.test.ts holds its refusals).
     c.rpc = async (name: string, a: any) => {
-      if (name !== "telegraph_record_forward") return { data: null, error: { message: "rpc not modelled" } };
+      if (name === "notification_insert_unless_duplicate") return { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } }; if (name !== "telegraph_record_forward") return { data: null, error: { message: "rpc not modelled" } };
       const id = "73000000-0000-4000-8000-0000000000f9";
       const createdAt = new Date().toISOString();
       c._store.messages!.push({ id, thread_id: a.p_target_thread_id, sender_id: a.p_forwarder_id, body: a.p_body, msg_type: a.p_msg_type, subtype: a.p_subtype, media_url: null, deleted_at: null, created_at: createdAt });
@@ -522,7 +528,7 @@ describe("the doors produce it", () => {
     return rows(c, eventType);
   }
   function noLeak(c: FakeClient) {
-    const all = JSON.stringify(c._store.notifications ?? []);
+    const all = JSON.stringify(c._store.notifications ?? []).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "an id"); // a random id can hold "4417" by chance
     for (const word of ["pier", "4417", "phone", "2209", "Pier 2", "Meet at the"]) assert.ok(!all.includes(word), `typed words reached a notification (${word})`);
   }
   const forMessage = (c: FakeClient, id: string) => (c._store.notifications ?? []).filter((n: Row) => n.metadata?.causal_event_id === `MESSAGE:${id}`);

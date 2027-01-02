@@ -41,7 +41,7 @@ export function InfoBar({
               <Text style={styles.n}>{it.n >= 1000 ? (it.n / 1000).toFixed(1) + 'k' : it.n}</Text>
               <Text style={styles.l}>{it.label}</Text>
             </View>
-            <ChevronRight size={14} color={color.faint} />
+            <ChevronRight size={14} color={color.mute} />
           </Pressable>
         </React.Fragment>
       ))}
@@ -77,7 +77,7 @@ export function PassportBackdrop({ height = 150 }: { height?: number }) {
       {/* MRZ-style strip at the bottom edge for passport feel */}
       <View style={styles.mrz}>
         <Text style={styles.mrzText} numberOfLines={1}>
-          {'P<PORTAVA<<PASSPORT<<IDENTITY<<<<<<<<<<<<<<<<'}
+          {'P<RUMAZI<<PASSPORT<<IDENTITY<<<<<<<<<<<<<<<<<'}
         </Text>
       </View>
     </View>
@@ -101,5 +101,5 @@ const styles = StyleSheet.create({
 
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden', backgroundColor: color.deep },
   mrz: { position: 'absolute', bottom: 4, left: 0, right: 0, paddingHorizontal: space.md },
-  mrzText: { fontFamily: 'Courier', fontSize: 9, color: color.onInk, opacity: 0.3, letterSpacing: 1 },
+  mrzText: { fontVariant: ['tabular-nums'], fontSize: 9, color: color.onInk, opacity: 0.3, letterSpacing: 1 },
 });

@@ -41,7 +41,7 @@ describe("TripCompassRosterProjection request-scoped contract", () => {
     assert.deepEqual(requests.map((url) => url.pathname), ["/rest/v1/trips", "/rest/v1/trip_members"]);
     const roster = requests[1]!;
     assert.equal(roster.searchParams.get("trip_id"), `eq.${TRIP}`);
-    assert.equal(roster.searchParams.get("select"), "user_id,role,status");
+    assert.equal(roster.searchParams.get("select"), "user_id,role,status,permissions");
     assert.equal(roster.searchParams.get("role"), "in.(owner,co_host,member,viewer)");
     assert.equal(roster.searchParams.has("status"), false);
     assert.equal(roster.searchParams.has("limit"), false);

@@ -76,14 +76,14 @@ const PORTO = "ffffffff-0000-4000-8000-00000000000f";
 const GEM = "99999999-0000-4000-8000-000000000099";
 const ANA_ROUTE = "dddddddd-0000-4000-8000-0000000000a0"; // Ana's route plan (§86)
 const TRIP_THREAD = "7e7e7e7e-0000-4000-8000-00000000007e"; // the trip's Telegraph thread (R1)
-const GEM_AUTHOR = "55555555-0000-4000-8000-000000000005"; // submitted the gem; not on the trip
+const GEM_AUTHOR = "55555555-0000-4000-8000-000000000005"; // submitted the gem; on the trip only where a case says so (CB102)
 
 const HOTEL_LAT = 38.70417;
 const DINNER_LAT = 38.71;
 /** Every value of Ana's private stay, and the gem it links. Any of them in a response is the place. */
 const SECRET = /Casa Segreta|Rua do Segredo|door code 4471|ChIJ-secret-place|38\.70417|-9\.13853|99999999-0000-4000-8000-000000000099|Segreta Gem|Vila Segreta|suite over the garden/; // D-65: the town and the description too
 
-const iso = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+const CLOCK = Date.now(); const iso = (h: number) => new Date(CLOCK + h * 3_600_000).toISOString(); // one clock: the hours of the plan are part of what a cached brief is kept for
 const dayOff = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
 
 type Rows = Array<Record<string, unknown>>;
@@ -112,7 +112,7 @@ function seed(viewer: string, scenario: Scenario, hotelOver: Record<string, unkn
     trip_private_anchor_shares: [{ plan_item_id: HOTEL, trip_id: TRIP, owner_id: ANA, member_id: BEN, created_at: "2026-10-05T00:00:00Z" }],
     trip_stages: [{ id: STAGE, trip_id: TRIP, starts_at: iso(-30), ends_at: iso(70), timezone: "Europe/Lisbon", place_id: PORTO, title: "Porto" }],
     places: [{ id: PORTO, name: "Porto", latitude: 41.15, longitude: -8.61, lat: 41.15, lng: -8.61 }],
-    hidden_gems: [{ id: GEM, status: "active", title: "Segreta Gem", created_at: "2026-10-01T00:00:00Z" }],
+    hidden_gems: [{ id: GEM, status: "active", visibility: "public", title: "Segreta Gem", created_at: "2026-10-01T00:00:00Z" }],
     // verifier L4: a stored snapshot (2773's fold names each plan by its title).
     trip_snapshots: [{ id: "5c000000-0000-4000-8000-0000000000c1", trip_id: TRIP, aggregate_version: 3, created_at: "2026-10-02T00:00:00Z",
       engine_versions_json: { snapshot_fold: 1 },
@@ -187,6 +187,8 @@ before(async () => {
   for (const r of [tripProjectionsRouter, tripOfflineRouter, routePlanRouter, tripsRouter, tripFeasibilityRouter,
     tripPostTripRouter, dailyBriefRouter, neighborhoodsRouter, hiddenGemsRouter, telegraphSharedContextRouter, tripCommandRouter]) all.use(r);
   harness = await startRouter(all);
+  // The synchronous source scan can outlast the server's keep-alive window.
+  harness.server.maxRequestsPerSocket = 1;
 });
 after(async () => {
   _setTestClient(null, false);
@@ -351,7 +353,7 @@ describe("§96 map projection: the selection reaches the plan LAYER, not only th
 describe("verifier L1 (1867c97df): GET /hidden-gems?tripId reads the link rows WITH their id", () => {
   it("the grant is keyed by the plan item's id, so the select must carry it (the harness returns whole rows, so this is read from the source)", () => {
     const src = readFileSync(new URL("../routes/hiddenGems.ts", import.meta.url), "utf8");
-    const i = src.indexOf('.eq("source_type", "hidden_gem"); if (planItemsErr)');
+    const i = src.indexOf('.in("source_type", [...GEM_PLAN_SOURCES]); if (planItemsErr)');
     assert.ok(i > 0, "the trip-gems link read moved; re-point this test");
     const select = src.slice(src.lastIndexOf(".select(", i), i);
     assert.match(select, /\.select\("id, source_id, removed_at, creator_id, location_is_private, privacy_scope" satisfies `\$\{string\}, \$\{typeof PLAN_ITEM_PRIVACY_COLUMNS\}`\)/);
@@ -430,18 +432,66 @@ describe("§81 daily-brief cache: a brief built while a grant held is not served
   });
 });
 
-describe("§81 path gem-coords (a gem linked by a private plan item unlocks nothing for others)", () => {
-  const gem = { id: GEM, sensitivity_level: "reveal_after_acceptance", latitude: 10.7769, longitude: 106.7009, approx_latitude: 10.78, approx_longitude: 106.7 } as any;
-  const precise = async (viewer: string, scenario: Scenario) => {
-    const c = makeFakeClient(seed(viewer, scenario), scenario === "unread" ? UNREAD_GRANTS : {});
-    return (await resolveGemCoords(gem, c as never, viewer, GEM_AUTHOR, TRIP)).coordsPrecision === "exact";
+describe("§81 path gem-coords (a private plan item names its gem to its author's own crew only when they submitted that gem)", () => {
+  const gem = { id: GEM, visibility: "public", sensitivity_level: "reveal_after_acceptance", latitude: 10.7769, longitude: 106.7009, approx_latitude: 10.78, approx_longitude: 106.7 } as any;
+  const ACCEPTED = { role: "member", status: "accepted" };
+  /**
+   * The link is Ana's private stay. `submitter`: who submitted the gem, Ana unless a case says otherwise.
+   * `author`: the seat of GEM_AUTHOR on this trip, or null when they have none.
+   */
+  const precise = async (viewer: string, scenario: Scenario, author: Record<string, unknown> | null = ACCEPTED, link: Record<string, unknown> = {}, submitter: string | null = ANA) => {
+    const rows = seed(viewer, scenario, link);
+    if (author) rows.trip_members.push({ trip_id: TRIP, user_id: GEM_AUTHOR, ...author });
+    const c = makeFakeClient(rows, scenario === "unread" ? UNREAD_GRANTS : {});
+    return (await resolveGemCoords(gem, c as never, viewer, submitter, TRIP)).coordsPrecision === "exact";
   };
-  it("gem-coords 0. CONTROL: the link's creator gets the exact point", async () => { assert.equal(await precise(ANA, "on"), true); });
-  it("gem-coords 1. a crew member with no grant does not", async () => { assert.equal(await precise(CLEO, "on"), false); });
-  it("gem-coords 2. the organizer does not", async () => { assert.equal(await precise(ORGANIZER, "on"), false); });
+  // Anybody can put a gem they only read about in a trip of their own, and add its author to that trip without
+  // asking them. So only a plan the gem's author made themself reveals it; their seat on the trip says nothing.
+  it("gem-coords 0. CONTROL: a crew member gets the exact point from a public plan its author made", async () => { assert.equal(await precise(CLEO, "on", null, { location_is_private: false }), true); });
+  it("gem-coords 0a. a gem of somebody else is revealed to nobody, whether its author is on the trip or not", async () => {
+    for (const seat of [null, ACCEPTED, { role: "co_host", status: "accepted" }]) for (const v of [ANA, BEN, ORGANIZER]) {
+      assert.equal(await precise(v, "on", seat, {}, GEM_AUTHOR), false, `${v} ${JSON.stringify(seat)}`);
+      assert.equal(await precise(v, "on", seat, { location_is_private: false }, GEM_AUTHOR), false, `public plan, ${v} ${JSON.stringify(seat)}`);
+    }
+  });
+  it("gem-coords 0b. nor by an author who is only invited, declined, was removed or has left", async () => {
+    for (const seat of [{ role: "invited", status: "invited" }, { role: "member", status: "invited" }, { role: "member", status: "declined" }, { role: "member", status: "removed" }, { role: "member", status: "left" }]) {
+      assert.equal(await precise(ANA, "on", seat, {}, GEM_AUTHOR), false, JSON.stringify(seat));
+    }
+  });
+  it("gem-coords 0c. a gem its author attached themself is revealed to who may see that plan, also after the author left", async () => {
+    const attached = { creator_id: GEM_AUTHOR, location_is_private: false };
+    assert.equal(await precise(CLEO, "on", ACCEPTED, attached, GEM_AUTHOR), true);
+    assert.equal(await precise(CLEO, "on", { role: "member", status: "left" }, attached, GEM_AUTHOR), true);
+    // Both gem writers store the private value, so it is no refusal here; a scope the author chose is one.
+    assert.equal(await precise(CLEO, "on", ACCEPTED, { creator_id: GEM_AUTHOR }, GEM_AUTHOR), true);
+    for (const privacy_scope of ["private", "selected_participants", "something new"]) {
+      assert.equal(await precise(CLEO, "on", ACCEPTED, { creator_id: GEM_AUTHOR, privacy_scope }, GEM_AUTHOR), false, privacy_scope);
+    }
+  });
+  it("gem-coords 0d. a plan taken out is no link: not a public one, not one that was shared", async () => {
+    const removed = { removed_at: "2026-10-05T00:00:00Z" };
+    assert.equal(await precise(BEN, "on", ACCEPTED, removed), false);
+    assert.equal(await precise(CLEO, "on", ACCEPTED, { ...removed, location_is_private: false }), false);
+    assert.equal(await precise(CLEO, "on", ACCEPTED, { location_is_private: false }), true, "CONTROL: the live public one is");
+  });
+  it("gem-coords 0e. a gem without an author is revealed by no trip", async () => {
+    assert.equal(await precise(ANA, "on", ACCEPTED, {}, null), false);
+    assert.equal(await precise(ANA, "on", ACCEPTED, { creator_id: null, location_is_private: false }, null), false);
+  });
+  // "Exact location only in trips where you add it to the plan yourself" goes to every accepted member. The anchor
+  // grants are about somebody's private address, so neither having one nor an unreadable list changes the answer.
+  it("gem-coords 1. the submitter's own stored-private item: a crew member with no grant does", async () => { assert.equal(await precise(CLEO, "on"), true); });
+  it("gem-coords 2. the organizer does", async () => { assert.equal(await precise(ORGANIZER, "on"), true); });
   it("gem-coords 3. a granted member, sharing on, does", async () => { assert.equal(await precise(BEN, "on"), true); });
-  it("gem-coords 4. sharing off: does not", async () => { assert.equal(await precise(BEN, "off"), false); });
-  it("gem-coords 5. grant list unreadable: does not", async () => { assert.equal(await precise(BEN, "unread"), false); });
+  it("gem-coords 4. sharing off: does as well", async () => { assert.equal(await precise(BEN, "off"), true); });
+  it("gem-coords 5. grant list unreadable: does as well", async () => { assert.equal(await precise(BEN, "unread"), true); });
+  it("gem-coords 6. a scope narrower than the crew: neither the crew nor the organizer does, granted or not", async () => {
+    for (const privacy_scope of ["private", "selected_participants"]) for (const v of [CLEO, ORGANIZER]) {
+      assert.equal(await precise(v, "on", ACCEPTED, { privacy_scope }), false, `${privacy_scope}, ${v}`);
+    }
+    assert.equal(await precise(BEN, "on", ACCEPTED, { privacy_scope: "private" }), false);
+  });
 });
 
 describe("§81 path plan-map (public coordinates only — no private place, for anyone)", () => {
@@ -596,5 +646,137 @@ describe("TR116 daily-brief visibility cache: a hidden plan loses its cached slo
     assert.equal(narrowed.status, 200);
     assert.equal((narrowed.body as any).fromCache, true);
     assert.match(JSON.stringify(narrowed.body), /Casa Segreta/);
+  });
+});
+
+// ── POST /route-plans STORES what the caller sends: title and coordinates of each stop ───────────────────────────
+//
+// The sheet keeps its own copy of the stops, so a request can still name a plan item that was withdrawn a moment ago.
+// The door asks the plan read's own rule again, right before the write.
+describe("POST /route-plans: a stop made from a plan item is stored only while the caller may see that item", () => {
+  const ALREADY = { plans: 2, stops: 2 };
+  const stop = (over: Record<string, unknown> = {}) => ({ title: "Casa Segreta", lat: HOTEL_LAT, lng: -9.13853, sourceType: "plan_item", sourceId: HOTEL, ...over });
+  const other = { title: "Bakery", lat: 38.72, lng: -9.15, sourceType: "discovery", sourceId: "bakery" };
+  async function create(viewer: string, o: { scenario?: Scenario; hotel?: Record<string, unknown>; stops?: unknown[]; tripId?: string | null; errors?: FakeDbOptions["errors"]; mutate?: (db: Record<string, Rows>) => void } = {}) {
+    const db = seed(viewer, o.scenario ?? "on", o.hotel);
+    o.mutate?.(db);
+    const c = makeFakeClient(db, { errors: { ...(o.scenario === "unread" ? UNREAD_GRANTS.errors : {}), ...o.errors } });
+    _setTestClient(c as never, true);
+    _setTestServiceClient(c as never);
+    const r = await call(harness.base, "POST", "/route-plans", viewer, { ...(o.tripId === null ? {} : { tripId: o.tripId ?? TRIP }), stops: o.stops ?? [stop(), other] });
+    return { status: r.status, body: r.body as any, plans: c._store.route_plans.length - ALREADY.plans, stops: c._store.route_stops.length - ALREADY.stops, stored: (c._store.route_stops as Rows).slice(ALREADY.stops) };
+  }
+  const refused = (r: Awaited<ReturnType<typeof create>>, why: string) => {
+    assert.deepEqual([r.status, r.body.reason, r.plans, r.stops], [409, "TRIP_IDENTITY_STOP_NOT_IN_PLAN", 0, 0], `${why}: ${JSON.stringify(r.body)}`);
+    assert.doesNotMatch(JSON.stringify(r.body), new RegExp(`${SECRET.source}|Bakery|${HOTEL}|private|hidden|shared|removed`, "i"), why);
+  };
+  const retry = (r: Awaited<ReturnType<typeof create>>, why: string) => {
+    assert.deepEqual([r.status, r.body.error, r.body.retryable, r.plans, r.stops], [503, "degraded_unavailable", true, 0, 0], `${why}: ${JSON.stringify(r.body)}`);
+    assert.doesNotMatch(JSON.stringify(r.body), new RegExp(`${SECRET.source}|Bakery|${HOTEL}`), why);
+  };
+  // The rule itself, without the operational-projections gate, which is closed wherever this runs today.
+  const gateOff = (db: Record<string, Rows>) => { db.feature_flags = db.feature_flags.filter((f) => f.flag !== "trip_operational_projections_enabled"); };
+
+  it("CONTROL: the creator, a person it is shared with, and any crew member of an open stop get their route", async () => {
+    assert.deepEqual(await create(ANA, { mutate: gateOff }).then((r) => [r.status, r.plans, r.stops]), [201, 1, 2]);
+    assert.deepEqual(await create(BEN, { mutate: gateOff }).then((r) => [r.status, r.plans, r.stops]), [201, 1, 2]);
+    assert.deepEqual(await create(CLEO, { mutate: gateOff, hotel: { location_is_private: false } }).then((r) => [r.status, r.plans, r.stops]), [201, 1, 2]);
+  });
+  it("a private place, a plan set to its author only, and a stop taken out of the plan are refused and nothing is stored", async () => {
+    refused(await create(CLEO, { mutate: gateOff }), "another member's private place");
+    refused(await create(ORGANIZER, { mutate: gateOff }), "the organizer");
+    refused(await create(BEN, { mutate: gateOff, scenario: "off" }), "sharing is off");
+    refused(await create(BEN, { mutate: gateOff, hotel: { location_is_private: false, privacy_scope: "private" } }), "only its author");
+    refused(await create(ANA, { mutate: gateOff, hotel: { removed_at: "2026-10-05T00:00:00Z" } }), "taken out");
+  });
+  it("the same answer with the operational gate open, which compares ids only", async () => {
+    const r = await create(CLEO, { stops: [stop(), { ...stop(), title: "Dinner", sourceId: DINNER }] });
+    refused(r, "gate open");
+  });
+  it("an item of another trip, or an id that is no item, is refused; leaving the trip out does not avoid the check", async () => {
+    const elsewhere = "aaaaaaaa-0000-4000-8000-00000000000e";
+    const alsoElsewhere = (db: Record<string, Rows>) => { gateOff(db); db.trips.push({ ...db.trips[0], id: elsewhere, owner_id: CLEO }); };
+    refused(await create(CLEO, { mutate: alsoElsewhere, tripId: elsewhere, hotel: { location_is_private: false } }), "another trip's item");
+    refused(await create(CLEO, { mutate: gateOff, stops: [stop({ sourceId: "no-such-item" }), other] }), "no item");
+    refused(await create(CLEO, { mutate: gateOff, stops: [stop({ sourceId: "no-such-item" }), other], tripId: null }), "no item, no trip");
+    refused(await create(CLEO, { mutate: gateOff, tripId: null }), "private, no trip");
+    refused(await create(GEM_AUTHOR, { mutate: gateOff, tripId: null, hotel: { location_is_private: false } }), "not on the item's trip");
+    assert.equal((await create(CLEO, { mutate: gateOff, tripId: null, hotel: { location_is_private: false } })).status, 201, "CONTROL: an open stop without a trip");
+  });
+  it("a check that cannot be read asks to try again and stores nothing", async () => {
+    const down = { message: "unavailable", code: "57P01", ops: ["select" as const] };
+    retry(await create(BEN, { mutate: gateOff, scenario: "unread" }), "the shares");
+    retry(await create(BEN, { mutate: gateOff, errors: { trip_plan_items: down } }), "the plan");
+    retry(await create(BEN, { mutate: gateOff, tripId: null, errors: { trip_plan_items: down } }), "the plan, no trip");
+    retry(await create(BEN, { errors: { trip_plan_item_audience: down }, hotel: { location_is_private: false, privacy_scope: "selected_participants" },
+      mutate: (db) => { gateOff(db); db.feature_flags.push({ flag: "trip_plan_selected_participants_enabled", enabled: true }); } }), "the selected people");
+  });
+  it("an item that was moved or renamed is stored as the plan has it, not as the request has it; other stops stay as sent", async () => {
+    const moved = { location_is_private: false, title: "Restaurant B", lat: 38.75, lng: -9.2 };
+    for (const tripId of [TRIP, null]) for (const sourceId of [HOTEL, HOTEL.toUpperCase()]) {
+      const r = await create(CLEO, { mutate: gateOff, tripId, hotel: moved, stops: [stop({ sourceId }), other] });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      const byType = (type: string) => r.stored.filter((row) => row.source_type === type).map((row) => [row.title, row.structured_location]);
+      assert.deepEqual(byType("plan_item"), [["Restaurant B", { label: "Restaurant B", lat: 38.75, lng: -9.2 }]]);
+      assert.deepEqual(byType("discovery"), [["Bakery", { label: "Bakery", lat: other.lat, lng: other.lng }]]);
+      assert.doesNotMatch(JSON.stringify([r.stored, r.body]), /Casa Segreta|38\.70417|-9\.13853/, "nothing of the older copy is kept");
+    }
+    const [leg] = (await create(CLEO, { mutate: gateOff, hotel: moved })).body.legs as Array<{ distanceMeters: number }>;
+    assert.ok(leg!.distanceMeters > 4000, `measured from the new place, not the old one (1.9 km): ${leg!.distanceMeters}`);
+  });
+  it("an item whose place was taken away is refused, and the place in the request is not stored", async () => {
+    refused(await create(CLEO, { mutate: gateOff, hotel: { location_is_private: false, lat: null, lng: null } }), "no place any more");
+    refused(await create(ANA, { mutate: gateOff, hotel: { lat: null, lng: null } }), "its own creator");
+  });
+  it("an app that sends no plan item id gets its route as before", async () => {
+    const older = await create(CLEO, { mutate: gateOff, stops: [stop({ title: "Museum", sourceId: undefined }), other], errors: { trip_plan_items: { message: "unavailable", code: "57P01", ops: ["select"] } } });
+    assert.deepEqual([older.status, older.plans, older.stops], [201, 1, 2]);
+  });
+});
+
+describe("GET plan, Today and the offline bundle say when it could not be checked what was shared with the reader", () => {
+  const down = (table: string): FakeDbOptions => ({ errors: { [table]: { message: "connection reset", code: "08006", ops: ["select"] } } });
+  const signs: Array<[string, (body: any) => unknown, unknown, unknown]> = [
+    ["plan-list", (b) => b.incomplete, true, undefined],
+    ["today", (b) => (b.projection ?? b).unreadSources, ["trip_private_anchor_shares"], []],
+    ["offline-bundle", (b) => typeof b.bundle.notCarried.plans, "string", "undefined"],
+  ];
+  async function answer(name: string, viewer: string, options: FakeDbOptions = {}, scenario: Scenario = "on", hotel: Record<string, unknown> = {}, edit: (rows: Record<string, Rows>) => void = () => {}) {
+    const rows = seed(viewer, scenario, hotel); edit(rows);
+    const c = makeFakeClient(rows, options);
+    _setTestClient(c as never, true); _setTestServiceClient(c as never);
+    const p = PATHS.find((x) => x.name === name)!;
+    const r = await call(harness.base, p.method, p.path, viewer);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body as any;
+  }
+  for (const [name, sign, unread, complete] of signs) {
+    for (const table of ["blocks", "trip_private_anchor_shares"]) {
+      it(`${name}: ${table} cannot be read: the plan is answered, the place is withheld, and the answer says so`, async () => {
+        const body = await answer(name, BEN, down(table));
+        assert.doesNotMatch(JSON.stringify(body), SECRET);
+        assert.match(JSON.stringify(body), /Dinner|unreadSources/, "the rest of the plan is there");
+        assert.deepEqual(sign(body), unread);
+      });
+    }
+    it(`${name}: nothing is said when it was read, when nothing was withheld, or when no share could open it`, async () => {
+      assert.match(JSON.stringify(await answer(name, BEN)), SECRET);
+      assert.deepEqual(sign(await answer(name, BEN)), complete, "shared and shown");
+      assert.deepEqual(sign(await answer(name, CLEO)), complete, "never shared: that is certain");
+      assert.deepEqual(sign(await answer(name, BEN, down("blocks"), "off")), complete, "sharing is off");
+      assert.deepEqual(sign(await answer(name, ANA, down("trip_private_anchor_shares"))), complete, "her own place");
+      assert.deepEqual(sign(await answer(name, BEN, down("trip_private_anchor_shares"), "on", { location_is_private: false })), complete, "no private place");
+      assert.deepEqual(sign(await answer(name, BEN, down("trip_private_anchor_shares"), "on", { privacy_scope: "private" })), complete, "a plan kept from Ben is not hinted at");
+    });
+  }
+  it("a selection that could not be read is said, whether or not there is one", async () => {
+    const on = (rows: Record<string, Rows>) => { rows.feature_flags!.push({ flag: "trip_plan_selected_participants_enabled", enabled: true }); };
+    for (const privacy_scope of ["crew", "selected_participants"]) {
+      const at = (name: string) => answer(name, CLEO, down("trip_plan_item_audience"), "on", { privacy_scope }, on);
+      assert.equal((await at("plan-list")).incomplete, true);
+      const today = await at("today");
+      assert.deepEqual((today.projection ?? today).unreadSources, ["trip_plan_item_audience"]);
+      assert.equal(typeof (await at("offline-bundle")).bundle.notCarried.plans, "string");
+    }
   });
 });

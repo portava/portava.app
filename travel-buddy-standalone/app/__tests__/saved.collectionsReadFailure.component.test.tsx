@@ -22,6 +22,7 @@ import { setDiscoveryViewerFromSession } from '../../src/services/discoveryViewe
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { BackHandler, Keyboard } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import type { Collection, CollectionItem, CollectionsRead } from '../../src/services/collections.ts';
@@ -35,6 +36,11 @@ jest.mock('expo-router', () => {
     router: { back: jest.fn(), push: jest.fn() },
   };
 });
+
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 47, bottom: 0, left: 0, right: 0 }),
+}));
 
 const mockRead = jest.fn();
 const mockItems = jest.fn();
@@ -75,6 +81,25 @@ type Page = { ok: true; items: CollectionItem[]; hasMore: boolean; nextCursor: s
 const item = (id: string): CollectionItem => ({ id, entityType: 'memory', entityId: id, title: `Memory ${id}`, coverUrl: null, savedAt: '' });
 
 describe('Collection management', () => {
+  it('keeps the inline list below the status bar and uses system Back to return to Saved', async () => {
+    mockRead.mockResolvedValue({ ok: true, data: [] });
+    const remove = jest.fn();
+    const listen = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove });
+    try {
+      await render(<SavedScreen />);
+      await fireEvent.press(await screen.findByText('Saved posts'));
+      expect(screen.getByTestId('saved-screen')).toHaveStyle({ paddingTop: 47 });
+      const [event, back] = listen.mock.calls[listen.mock.calls.length - 1];
+      expect(event).toBe('hardwareBackPress');
+      await act(async () => { expect(back()).toBe(true); });
+      expect(remove).toHaveBeenCalled();
+      expect(screen.getByTestId('saved-screen')).toHaveStyle({ paddingTop: 0 });
+      expect(screen.getByText('Saved gems')).toBeTruthy();
+    } finally {
+      listen.mockRestore();
+    }
+  });
+
   it('prefills a suggested collection, submits once, and lets a failed create be retried', async () => {
     mockRead.mockResolvedValue({ ok: true, data: [] });
     const request = deferred<Collection | null>();
@@ -107,6 +132,26 @@ describe('Collection management', () => {
     expect(mockItems).not.toHaveBeenCalled();
   });
 
+  it.each(['New collection', 'Rename collection'])('a tap beside "%s" closes it, and with the keyboard open first puts that away', async title => {
+    mockRead.mockResolvedValue({ ok: true, data: [COL] });
+    await render(<SavedScreen />);
+    await fireEvent.press(title === 'New collection' ? await screen.findByText('New collection') : await screen.findByLabelText('Rename Food'));
+    // Inside the list that holds the box: whatever lies behind that list gets no tap on a phone.
+    let above = screen.getByTestId('beside-the-box').parent;
+    while (above && above.type !== 'RCTScrollView') above = above.parent;
+    expect(above).toBeTruthy();
+    const keyboard = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+    const away = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    try {
+      await fireEvent.press(screen.getByTestId('beside-the-box'));
+      expect(away).toHaveBeenCalledTimes(1);
+      expect(screen.getByPlaceholderText('Collection name')).toBeTruthy();
+      keyboard.mockReturnValue(false);
+      await fireEvent.press(screen.getByTestId('beside-the-box'));
+      expect(screen.queryByPlaceholderText('Collection name')).toBeNull();
+    } finally { keyboard.mockRestore(); away.mockRestore(); }
+  });
+
   it('keeps a failed rename editable, locks rapid submissions and then replaces the saved name', async () => {
     mockRead.mockResolvedValue({ ok: true, data: [COL] });
     const request = deferred<Collection | null>();
@@ -124,8 +169,17 @@ describe('Collection management', () => {
     expect(screen.queryByText('Rename collection')).toBeNull();
   });
 
-  it('keeps a collection after a failed delete and removes it only on a successful retry', async () => {
+  it('says that only an empty collection can be deleted, which is what the server holds to', async () => {
     mockRead.mockResolvedValue({ ok: true, data: [COL] });
+    mockDelete.mockResolvedValueOnce(false);
+    await render(<SavedScreen />);
+    await fireEvent.press(await screen.findByLabelText('Delete Food'));
+    expect(await screen.findByText('Only an empty collection can be deleted. Move its items to another one first.')).toBeTruthy();
+    expect(screen.getByText('Food')).toBeTruthy();
+  });
+
+  it('keeps a collection after a failed delete and removes it only on a successful retry', async () => {
+    mockRead.mockResolvedValue({ ok: true, data: [{ ...COL, itemCount: 0 }] });
     const request = deferred<boolean>();
     mockDelete.mockReturnValueOnce(request.promise).mockResolvedValueOnce(true);
     await render(<SavedScreen />);
@@ -137,6 +191,60 @@ describe('Collection management', () => {
     expect(screen.getByText('Couldn’t delete this collection. Try again.')).toBeTruthy();
     await fireEvent.press(screen.getByLabelText('Delete Food'));
     expect(screen.getByText('No collections yet')).toBeTruthy();
+  });
+
+  it('uses current destinations and never opens an unavailable place, gem or event by an old collection ID', async () => {
+    const ref = 'dddddddd-1111-4444-8888-000000000001';
+    const canon = 'eeeeeeee-1111-4444-8888-000000000002';
+    const place = { ...item('p'), entityType: 'place', entityId: ref };
+    mockRead.mockResolvedValue({ ok: true, data: [COL] });
+    mockItems.mockResolvedValue({ ok: true, hasMore: false, nextCursor: null, items: [
+      { ...place, placeId: 'node/71', placeKey: canon, title: 'Market' },
+      { ...place, id: 'provider', placeId: 'legacy-favourite', placeKey: 'legacy-favourite', title: 'Private viewpoint' },
+      { ...place, id: 'map', placeId: 'node/72', title: 'Map save' },
+      { ...place, id: 'hidden', title: null, placeId: null, coverUrl: 'https://cdn.test/stale.jpg' },
+      { ...place, id: 'event', entityType: 'event', title: 'Dinner' },
+      { ...place, id: 'lost', entityType: 'event', title: null },
+      { ...place, id: 'gem', entityType: 'gem', title: 'Lantern steps' },
+      { ...place, id: 'blocked', entityType: 'gem', title: null },
+    ] });
+    await render(<SavedScreen />);
+    await fireEvent.press(await screen.findByText('Food'));
+    for (const label of ['Place unavailable', 'Event unavailable', 'Gem unavailable']) {
+      await fireEvent.press(await screen.findByText(label));
+    }
+    expect(screen.queryByText('dddddddd')).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.getAllByLabelText('Add item to collection')).toHaveLength(3);
+    for (const title of ['Market', 'Private viewpoint', 'Map save', 'Dinner', 'Lantern steps']) {
+      await fireEvent.press(screen.getByRole('link', { name: title }));
+    }
+    expect(jest.mocked(router.push).mock.calls.map(call => call[0])).toEqual([
+      '/place/' + canon, '/place/legacy-favourite?savedPlaceId=legacy-favourite',
+      '/place/node%2F72?savedPlaceId=node%2F72', '/event/' + ref, '/gems/' + ref,
+    ]);
+  });
+
+  it('routes only a current hashtag projection and never turns a missing preview into a slug', async () => {
+    mockRead.mockResolvedValue({ ok: true, data: [COL] });
+    const entityId = 'dddddddd-1111-4444-8888-000000000001';
+    const tag = { ...item('tag'), entityType: 'hashtag', entityId, title: '#stale' };
+    mockItems.mockResolvedValue({ ok: true, hasMore: false, nextCursor: null, items: [
+      { ...tag, hashtagSlug: 'foodwalk' },
+      { ...tag, id: 'withheld', hashtagSlug: null },
+      { ...tag, id: 'legacy', title: null },
+      { ...tag, id: 'bad', hashtagSlug: 'wrong/path' },
+    ] });
+    await render(<SavedScreen />);
+    await fireEvent.press(await screen.findByText('Food'));
+    const unavailable = await screen.findAllByText('Hashtag unavailable');
+    expect(unavailable).toHaveLength(3);
+    expect(screen.queryByText('#stale')).toBeNull();
+    for (const label of unavailable) await fireEvent.press(label);
+    expect(router.push).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('#foodwalk'));
+    expect(router.push).toHaveBeenCalledWith(`/hashtag/foodwalk?savedHashtagId=${entityId}`);
+    expect(screen.getAllByLabelText('Add item to collection')).toHaveLength(3);
   });
 
   it('locks the pagination cursor and merges overlapping pages without duplicate rows', async () => {
@@ -191,7 +299,7 @@ describe('Saved — a failed collections read', () => {
     expect(screen.queryByText('No collections yet')).toBeNull();
     expect(screen.queryByText('Starter ideas')).toBeNull();
 
-    await fireEvent.press(screen.getByLabelText('Retry'));
+    await fireEvent.press(screen.getByLabelText('Try again'));
     await screen.findByText('Food');
     expect(mockRead).toHaveBeenCalledTimes(2);
   });
@@ -214,7 +322,7 @@ describe('Saved — a failed collections read', () => {
     await fireEvent.press(await screen.findByText('Food'));
     expect(screen.getByText('This collection could not be loaded. Please try again.')).toBeTruthy();
     expect(screen.queryByText('Nothing saved here yet')).toBeNull();
-    await fireEvent.press(screen.getByLabelText('Retry'));
+    await fireEvent.press(screen.getByLabelText('Try again'));
     await fireEvent.press(await screen.findByLabelText('Add Night market to collection'));
     await fireEvent.press(await screen.findByLabelText('Save to Vietnam'));
     expect(mockSave).toHaveBeenCalledWith('place', 'p-1', 'c-2');

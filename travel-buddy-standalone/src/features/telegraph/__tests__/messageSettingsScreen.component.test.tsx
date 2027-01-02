@@ -40,6 +40,9 @@ jest.mock('../../../components/settings/SettingsUI.tsx', () => {
       R.createElement(RN.Pressable, { onPress, testID, disabled, accessibilityState },
         R.createElement(RN.Text, null, title), right ?? null),
     SettingsDivider: () => null,
+    SettingsNote: ({ children, testID }: any) => R.createElement(RN.Text, { testID }, children),
+    SettingsSwitch: (props: any) => R.createElement(RN.Switch, props),
+    RadioMark: () => null,
   };
 });
 
@@ -100,6 +103,20 @@ it('a refused save puts the previous value back and says so', async () => {
   await waitFor(() => expect(screen.getByTestId('message-settings-save-error')).toBeTruthy());
   expect(screen.getByTestId('message-privacy-everyone').props.accessibilityState).toMatchObject({ checked: true });
   expect(screen.getByTestId('message-privacy-friends').props.accessibilityState).toMatchObject({ checked: false });
+});
+
+it.each([
+  ['arrived all the same', { ...SETTINGS, message_privacy: 'no_one' }, 'no_one', null],
+  ['did not arrive', SETTINGS, 'everyone', 'That change is not saved. This is what is saved now. Please try again.'],
+])('a change without an answer: the page asks what is saved, and it %s', async (_how, held, stands, says) => {
+  mockGet.mockResolvedValueOnce({ ok: true, data: SETTINGS }).mockResolvedValueOnce({ ok: true, data: held });
+  mockUpdate.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true });
+  await render(<MessageSettingsScreen />);
+  await waitFor(() => expect(screen.getByTestId('message-privacy-no_one')).toBeTruthy());
+  await fireEvent.press(screen.getByTestId('message-privacy-no_one'));
+  await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByTestId(`message-privacy-${stands}`).props.accessibilityState).toMatchObject({ checked: true, disabled: false }));
+  expect(screen.queryByTestId('message-settings-save-error')?.props.children ?? null).toBe(says);
 });
 
 it('toggling message requests off sends allow_message_requests: false', async () => {

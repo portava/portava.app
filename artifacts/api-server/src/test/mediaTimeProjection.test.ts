@@ -122,6 +122,11 @@ function makePost(o: { createdAt?: string } = {}): any {
     // Precise coords on the fixture so the no-precise-location assertions mean something.
     location_lat: 16.0544,
     location_lng: 108.2497,
+    canonical_media: [{
+      id: id + "-asset", media_type: "image", public_url: "https://cdn.example/" + id,
+      processing_status: "ready", moderation_status: "approved",
+      captured_at: o.createdAt ?? isoAgo(10 * 60 * 1000),
+    }],
     post_media: [
       {
         id: `${id}-m1`,

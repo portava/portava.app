@@ -5,18 +5,22 @@
  * Pattern: same as tripCrewLocation.ts / hiddenGems.ts —
  * EXPO_PUBLIC_API_BASE_URL + Supabase Bearer token via authHeaders().
  */
+import { bookingFailureCode, noReply } from './rentABuddyBookingErrors.ts'; import type { SafetyBookingKind } from './rentABuddySafetyBooking.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { freshToken } from './adminApi.ts';
-import { cityCoordSpread } from '../lib/cityCoords.ts';
+import { cityCoordSpread } from '../lib/cityCoords.ts'; import { answerWithin, CHANGE_ANSWER_MS, PROVIDER_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts'; import { lackedToken, signedInAccount } from './missingToken.ts';
+import type { BuddyCancelledPayment, BuddyMoneyBack } from '../lib/buddyCancelledPayment.ts';
 
 // Booking-refusal classification + copy. Defined in their own import-free module
 // so they are unit-testable without pulling in react-native, and re-exported
 // here because rentABuddy.ts is where every caller imports from.
 export {
   BOOKING_UNAVAILABLE_CODES,
-  isBookingUnavailable,
+  isBookingUnavailable, needsAnotherPlace,
   bookingErrorCopy,
   bookingRefusalAction,
   classifyBookingRefusal,
+  noReply,
 } from './rentABuddyBookingErrors.ts';
 export type { BookingRefusalAction, BookingRefusal } from './rentABuddyBookingErrors.ts';
 
@@ -81,6 +85,7 @@ export interface BuddyProfile {
 }
 
 export interface BuddyPackage {
+  studioEdition?:number;studioContent?:Record<string,unknown>;
   id: string;
   buddyId: string;
   title: string;
@@ -94,6 +99,8 @@ export interface BuddyPackage {
   stops?: string[];
   /** Meetup instructions/rules shown after booking. */
   meetupRules?: string | null;
+  /** Travellers see only an approved one. */
+  adminReviewStatus?: 'pending' | 'approved' | 'disabled';
   createdAt: string;
   updatedAt: string;
 }
@@ -117,7 +124,40 @@ export interface BuddyAvailability {
   notes: string | null;
 }
 
+export interface ReviewedSettlement {
+  currency: 'USD';
+  buddyId: string;
+  serviceMinor: number;
+  tipMinor: number;
+  milestones: { id: string; label: string; amountMinor: number }[];
+}
+
 export interface BuddyBooking {
+  settlementTerms?: ReviewedSettlement;
+  paymentMode?: string;
+  depositUsd?: number;
+  meetingCardViewerId?:string;
+  pilotFeedbackEligible?:boolean;experienceReceipt?:{edition:number;content:Record<string,unknown>};gapReceipt?:Record<string,unknown>;
+  settlementHold?: boolean;
+  /** For the payer of every cancelled booking. */
+  cancelledPayment?: BuddyCancelledPayment;
+  cancelTerms?: { basis: 'unavailable' } | { basis: 'none'; changeId: null; step: null } | { basis: 'full' | 'review'; changeId: string; step: number };
+  /** Only when the Buddy cancelled and money that was taken is still here. */
+  moneyBack?: BuddyMoneyBack;
+  cashBalanceUsd?: number;
+  cashBalanceConfirmedByBuddy?: boolean;
+  cashBalanceConfirmedByTraveler?: boolean;
+  quoteVersion?: number;
+  generation?: number;
+  buddyAccepted?: boolean;
+  viewerIsTraveler?: boolean; /** Only for the traveller, in getBooking. Absent: it could not be read, or an older server. */ safeReturnCheckIn?: boolean; /** The reminder can still come, also a little after an early end. */ safeReturnToCome?: boolean;
+  quoteRetired?: boolean; /** Only in getDashboardRequests: this Buddy's share by the server's fee, an estimate. null: it could not be worked out. Absent: an older server. */ earningsEstimateUsd?: number | null;
+  quoteExpiresAt?:string; answerBy?: string | null; // server: when an answer stops being possible (deadline or service date); waiting requests only
+  requestId?: string;
+  meetingPlace?: string;
+  timeZone?: string;
+  startsAt?: string;
+  totalMinor?: number;
   id: string;
   buddyId: string;
   travelerId: string;
@@ -134,7 +174,7 @@ export interface BuddyBooking {
   status: BookingStatus;
   cancelledAt: string | null;
   confirmedAt: string | null;
-  completedAt: string | null;
+  completedAt: string | null; startedAt?: string | null; /** Only in getMyRequests, for a booking the Buddy accepted. */ travelerName?: string | null;
   createdAt: string;
   updatedAt: string;
   routePlan: Array<{ location: string; description?: string }>;
@@ -212,9 +252,8 @@ export type BuddySearchParams = {
   sortBy?: BuddySortBy;
   verifiedOnly?: boolean;
   minRating?: number;
-  sessionMode?: 'any' | 'in_person' | 'remote';
   page?: number;
-  perPage?: number;
+  perPage?: number; /** The page shows them although nobody asked for them: without those who do not want to be suggested, and what could not be read is an error. */ suggested?: true;
 } & CoordPair;
 
 export interface BuddySearchResult {
@@ -228,7 +267,7 @@ export interface BuddyDashboardSummary {
   profile: BuddyProfile | null;
   upcomingBookings: number;
   pendingRequests: number;
-  totalEarningsUsd: number;
+  totalEarningsUsd: number | null; // after commission, refunds and disputes; null when it could not be totalled
   averageRating: number | null;
   reviewCount: number;
 }
@@ -237,7 +276,7 @@ export interface BuddyEarnings {
   totalUsd: number;
   thisMonthUsd: number;
   completedBookings: number;
-  breakdown: Array<{ month: string; totalUsd: number; bookingCount: number }>;
+  breakdown: Array<{ month: string; totalUsd: number; bookingCount: number }>; bookings?: Array<{ bookingId: string; netUsd: number }>; // what the Buddy keeps from each
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -252,24 +291,44 @@ async function authHeaders(): Promise<Record<string, string>> {
   };
 }
 
-type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; /** The server's `gate` field: which gate refused (see rentABuddyGates.ts). */ gate?: string };
+type ApiResult<T> = { ok: true; data: T; /** The server's clock when it answered (its Date header), where it can be read. */ serverMs?: number } | { ok: false; error: string; transportFailed?:boolean; httpStatus?:number; /** The server's `gate` field: which gate refused (see rentABuddyGates.ts). */ gate?: string; /** Safety exit only: is the person's own report stored? */ reportStored?: boolean };
 
-async function apiFetch<T>(
-  path: string,
-  opts: RequestInit = {},
-): Promise<ApiResult<T>> {
+/** For the panels that ask every few seconds: a request may stay open without an answer, and Stop must not wait for it. */
+const ANSWER_LIMIT_MS = 10_000, NO_ANSWER = {ok:false as const,error:'network_error',transportFailed:true};
+
+/** Every request ends. `read`: a POST that changes nothing. `limitMs`: more time, for a payment. With a signal, the caller has set the limit. */
+async function apiFetch<T>(path: string, { read, limitMs, ...opts }: RequestInit & { read?: boolean; limitMs?: number } = {}): Promise<ApiResult<T>> {
+  if (opts.signal) return sendOnce<T>(path, opts);
+  const change = !read && !!opts.method && opts.method !== 'GET', r = await answerWithin<ApiResult<T>, ApiResult<T>>(limitMs ?? (change ? CHANGE_ANSWER_MS : READ_ANSWER_MS), signal => sendOnce<T>(path, { ...opts, signal }), NO_ANSWER);
+  return change && !r.ok && noReply(r) && (r.transportFailed || r.error.startsWith('HTTP ')) ? { ...r, error: 'no_answer' } : r; // the server may have done it
+}
+async function sendOnce<T>(path: string, opts: RequestInit): Promise<ApiResult<T>> {
   try {
-    const headers = await authHeaders();
-    const res = await fetch(`${apiBase()}${path}`, {
+    const safety = opts.method === 'POST' && /^\/api\/rent-a-buddy\/(safety\/alert|bookings\/[^/]+\/safety\/(feel-unsafe|end-early|emergency-phrase))$/.test(path);
+    const owner = safety ? captureMessagingOwnerRequest() : null;
+    const account = signedInAccount(), headers = await authHeaders(); if (opts.signal?.aborted) return NO_ANSWER; // never send a late request
+    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+    const send = () => fetch(`${apiBase()}${path}`, {
       ...opts,
       headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) },
     });
+    let res: Response;
+    try { res = await send(); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",transportFailed:true}; }
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return { ok: false, error: (body as any)?.error ?? `HTTP ${res.status}`, ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}) };
+      let body = await res.json().catch(() => ({}));
+      // Only the sign-in gate can say for certain that nothing ran. A lost reply or any other 503 is never sent again from here.
+      if (owner && headers.Authorization && res.status === 503 && body?.error === 'degraded_unavailable' && body.reason === 'sign_in_unchecked' && body.retryable === true) {
+        await new Promise((done) => setTimeout(done, 500));
+        if (!owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+        if (opts.signal?.aborted) return NO_ANSWER;
+        try { res = await send(); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",transportFailed:true}; }
+        if (res.ok) try { return { ok: true, data: await res.json() as T }; } catch { return { ok: false, error: 'network_error', transportFailed:true }; }
+        body = await res.json().catch(() => ({}));
+      }
+      return { ok: false, ...(lackedToken(res.status, headers, account) ? {transportFailed:true} : {httpStatus:res.status}), error: bookingFailureCode(body, res.status), ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
     }
-    const data = await res.json() as T;
-    return { ok: true, data };
+    try { const data = await res.json() as T, serverMs = Date.parse(res.headers?.get?.('date') ?? ''); return { ok: true, data, ...(Number.isNaN(serverMs) ? {} : { serverMs }) }; }
+    catch { return { ok: false, error: 'network_error', transportFailed:true }; } // accepted, but the reply was cut short
   } catch (err: any) {
     return { ok: false, error: err?.message ?? 'network_error' };
   }
@@ -279,14 +338,30 @@ async function apiFetch<T>(
 
 export async function searchBuddies(params: BuddySearchParams): Promise<ApiResult<BuddySearchResult>> {
   return apiFetch<BuddySearchResult>('/api/rent-a-buddy/search', {
-    method: 'POST',
+    method: 'POST', read: true,
     body: JSON.stringify(params),
   });
 }
 
+/**
+ * The public list of Buddies, of one city or of all of them. A page that holds nobody although the total says so is an
+ * end too: a Buddy may have been stopped, blocked or closed since the count.
+ *
+ * `available: 'now'` narrows it to those who are free. It is NOT the list of who may be offered to somebody: Buddies who
+ * asked not to be recommended are only left out of `getAvailableNow`.
+ */
+export async function listBuddies(params: {
+  city?: string; category?: BuddyCategory; available?: 'now'; page?: number; perPage?: number;
+} = {}): Promise<ApiResult<BuddySearchResult & { totalPages?: number }>> {
+  const qs = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) if (value != null && value !== '') qs.set(name, String(value));
+  const query = qs.toString();
+  return apiFetch(`/api/buddies${query ? `?${query}` : ''}`);
+}
+
 // ── Buddy profile ─────────────────────────────────────────────────────────────
 
-export async function getBuddyProfile(buddyId: string): Promise<ApiResult<{
+export async function getBuddyProfile(buddyId: string, limitMs = READ_ANSWER_MS): Promise<ApiResult<{
   buddy: BuddyProfile | null;
   packages: BuddyPackage[];
   addons: BuddyAddon[];
@@ -294,7 +369,7 @@ export async function getBuddyProfile(buddyId: string): Promise<ApiResult<{
   availability: BuddyAvailability[];
   savedByMe: boolean;
 }>> {
-  return apiFetch(`/api/rent-a-buddy/buddies/${buddyId}`);
+  return apiFetch(`/api/rent-a-buddy/buddies/${buddyId}`, { limitMs });
 }
 
 export async function getBuddyProfileByUserId(userId: string): Promise<ApiResult<{
@@ -339,9 +414,122 @@ export async function getBuddyReviews(
 
 // ── Bookings ──────────────────────────────────────────────────────────────────
 
+export interface ExactAppointment {
+  market: string;
+  service: string;
+  place_id: string;
+  start: number;
+  end: number;
+  party: number;
+  radius_m: number;
+  currency: string;
+  required: Record<string, number>;
+  preferred: Record<string, number>;
+  budget_minor: number | null;
+  require_eta: boolean;
+}
+export interface PublishedAppointment {
+  termsDigest: string;
+  appointment: ExactAppointment;
+  sourceVersion: number;
+}
+export type AppointmentSort = 'compatibility' | 'price_asc' | 'price_desc' | 'priority';
+export interface ExactBuddyMatch {
+  buddyId: string;
+  displayName: string | null;
+  scoreBp: number;
+  quoteMinor: number | null;
+  currency: string | null;
+  timeZone: string;
+  meetingPlace: string;
+  arrivalKnown: boolean;
+  features: Record<string, number>;
+}
+export function getPublishedAppointments(market: string, after = '') {
+  return apiFetch<{ appointments: PublishedAppointment[]; next: string | null }>(
+    `/api/rent-a-buddy/appointments?market=${encodeURIComponent(market)}${after ? '&after=' + after : ''}`,
+  );
+}
+export function findExactBuddies(
+  request: PublishedAppointment,
+  sort: AppointmentSort,
+  priorityKey?: string,
+  offset = 0,
+  snapshot?: string,
+) {
+  return apiFetch<{ results: ExactBuddyMatch[]; total: number; snapshot: string }>(
+    '/api/rent-a-buddy/match',
+    {
+      method: 'POST', read: true,
+      body: JSON.stringify({
+        appointment: request.appointment,
+        sourceVersion: request.sourceVersion,
+        sort,
+        priorityKey,
+        offset,
+        snapshot,
+      }),
+    },
+  );
+}
+export interface LaterBuddyTime {
+  request: PublishedAppointment;
+  match: ExactBuddyMatch;
+  validUntil: number;
+}
+export function getLaterBuddyTimes(buddyId: string, original: PublishedAppointment, after?: string) {
+  return apiFetch<{ options: LaterBuddyTime[]; next: string | null }>('/api/rent-a-buddy/appointments/later-times', {
+    method: 'POST', read: true, body: JSON.stringify({ buddyId, original: original.termsDigest, sourceVersion: original.sourceVersion, after }),
+  });
+}
+
+export interface AppointmentOption {
+  startsAt: string;
+  termsDigest: string;
+  sourceVersion: number;
+  placeId: string;
+  meetingPlace: string;
+  required: Record<string, number>;
+  preferred: Record<string, number>;
+  budgetMinor: number | null;
+  radiusM: number;
+  requireEta: boolean;
+}
+export function checkoutAppointmentOptions(intent: {
+  buddyId: string;
+  market: string;
+  service: string;
+  meetingPlace: string;
+  totalMinor: number;
+  bookingDate: string;
+  startTime: string;
+  timeZone: string;
+  fold?: 0 | 1;
+  durationH: number;
+  party: number;
+}) {
+  return apiFetch<{ options: AppointmentOption[] }>('/api/rent-a-buddy/appointment-options', {
+    method: 'POST', read: true,
+    body: JSON.stringify(intent),
+  });
+}
+
 export async function createBooking(payload: {
   buddyId: string;
   packageId?: string;
+  reviewedTotalMinor?: number;
+  settlementTerms?: ReviewedSettlement;
+  marketOffer?:{id:string;version:string};
+  paymentMode?:string;
+  lateRescue?: { offerId:string; revision:number };
+  replaces?: { offerId:string; quoteVersion:number; generation:number };
+  openKey?:string;
+  appointmentProtocol?: 1;
+  timeZone?: string;
+  fold?: 0 | 1;
+  termsDigest?: string;
+  sourceVersion?: number;
+  placeId?: string;
   tripId?: string;
   bookingDate: string;
   startTime?: string;
@@ -353,8 +541,8 @@ export async function createBooking(payload: {
   category: BuddyCategory;
   notes?: string;
   addonIds?: string[];
-  acceptSafety?: boolean; layoverSessionId?: string;
-}): Promise<ApiResult<{ booking: BuddyBooking | null }>> {
+  acceptSafety?: boolean; layoverSessionId?: string; /** The traveller's "Safe Return check-in". */ safeReturnEnabled?: boolean;
+}): Promise<ApiResult<{ booking: BuddyBooking | null; /** The choice above is kept. Absent: an older server, which keeps none. */ safeReturnStored?: boolean }>> {
   return apiFetch('/api/rent-a-buddy/bookings', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -365,6 +553,11 @@ export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooki
   return apiFetch('/api/rent-a-buddy/bookings');
 }
 
+/** The traveller's own requests to Buddies, newest first, whatever became of them. */
+export async function listMySentRequests(): Promise<ApiResult<{ requests: BuddyRequest[] }>> {
+  return apiFetch('/api/rent-a-buddy/me/sent-requests', { cache: 'no-store' });
+}
+
 export async function getBooking(bookingId: string): Promise<ApiResult<{ booking: BuddyBooking | null }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}`);
 }
@@ -372,10 +565,11 @@ export async function getBooking(bookingId: string): Promise<ApiResult<{ booking
 export async function cancelBooking(
   bookingId: string,
   reason?: string,
-): Promise<ApiResult<{ ok: boolean }>> {
+  cancelTerms?: BuddyBooking['cancelTerms'],
+): Promise<ApiResult<{ ok: boolean; payment?: BuddyCancelledPayment }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/cancel`, {
-    method: 'POST',
-    body: JSON.stringify({ reason }),
+    method: 'POST', limitMs: PROVIDER_ANSWER_MS, // the server also asks the payment provider to stop open payments
+    body: JSON.stringify({ cancellation_reason: reason?.trim() || undefined, cancelTerms }),
   });
 }
 
@@ -384,7 +578,7 @@ export async function cancelBooking(
 export async function submitReview(
   bookingId: string,
   payload: {
-    rating: number; body?: string; photos?: string[]; isPublic?: boolean;
+    rating: number; body?: string; photos?: string[];
     /** Per-category star ratings keyed by category id. */
     categoryRatings?: Record<string, number>;
     /** Admin-only safety note — never shown publicly. */
@@ -443,21 +637,20 @@ export async function submitProfileForReview(opts?: {
   acceptBoundaries?: boolean;
 }): Promise<ProfileSubmitResult> {
   try {
-    const headers = await authHeaders();
+    return await answerWithin(CHANGE_ANSWER_MS, async (signal): Promise<ProfileSubmitResult> => {
+    const headers = await authHeaders(); if (signal.aborted) return { ok: false, error: 'no_answer' };
     const res = await fetch(`${apiBase()}/api/me/buddy-profile/submit`, {
-      method: 'POST',
+      method: 'POST', signal,
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(opts ?? {}),
     });
-    const body = await res.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await res.json().catch(() => (res.status === 502 || res.status === 504 ? { error: 'no_answer' } : {})) as Record<string, unknown>;
     if (!res.ok) {
       // Preserve full body so callers can read missing[], verification_status, etc.
       return { ok: false, ...body } as ProfileSubmitResult;
     }
-    return { ok: true, ...body } as ProfileSubmitResult;
-  } catch (err: any) {
-    return { ok: false, error: err?.message ?? 'network_error' };
-  }
+    return { ok: true, ...body } as ProfileSubmitResult; }, { ok: false, error: 'no_answer' });
+  } catch { return { ok: false, error: 'no_answer' }; }
 }
 
 // ── Saved ─────────────────────────────────────────────────────────────────────
@@ -561,7 +754,7 @@ export async function createPackage(pkg: Omit<BuddyPackage, 'id' | 'buddyId' | '
   });
 }
 
-export async function updatePackage(packageId: string, patch: Partial<BuddyPackage>): Promise<ApiResult<{ ok: boolean }>> {
+export async function updatePackage(packageId: string, patch: Partial<BuddyPackage>): Promise<ApiResult<{ ok: boolean; adminReviewStatus?: BuddyPackage['adminReviewStatus'] }>> {
   return apiFetch(`/api/rent-a-buddy/dashboard/packages/${packageId}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
@@ -600,6 +793,196 @@ export async function getDashboardEarnings(): Promise<ApiResult<BuddyEarnings>> 
 
 // ── Booking lifecycle — Buddy side ────────────────────────────────────────────
 
+export interface RecoveryOption { buddyId:string; name:string; totalMinor:number; scoreBp:number }
+export interface RecoveryOptions {
+  currentOfferId: string;
+  termsDigest?: string;
+  quoteVersion?: number;
+  generation?: number;
+  mode?: 'preview' | 'review';
+  options: RecoveryOption[];
+}
+export interface ServiceOccurrence {
+  settlementTerms?: ReviewedSettlement;
+  origin?:string; teamRole?:string; essential?:boolean; roleAccepted?:boolean;
+  zone?: string;
+  replaces?: string | null;
+  id: string;
+  role: 'date' | 'outgoing' | 'incoming';
+  buddyId: string;
+  buddy: string | null;
+  service: string;
+  date: string;
+  start: string;
+  end: string;
+  place: string;
+  price: number;
+  status: string;
+  quote: number;
+  generation: number;
+  ready: boolean;
+  failed: boolean;
+  mine: boolean;
+  reason?: string;
+  servedFrom: string | null;
+  servedUntil: string | null;
+  agreedMinor: number | null;
+  financeHold: boolean;
+}
+export interface ServicePlan {
+  id: string;
+  kind: 'series' | 'handoff' | 'team';
+  state: 'review' | 'reserved' | 'applied' | 'void';
+  traveler: boolean;
+  token: string;
+  occurrences: ServiceOccurrence[];
+  originalMinor?: number | null;
+  outgoingMinor: number | null;
+  outgoingAgreed: boolean;
+  transferredAt: string | null;
+  history?: { selected: string[]; totalMinor: number; recordedAt: string }[] | null;
+  decision: { selected: string[]; totalMinor: number; currency: string; pendingSettlement?: string[] } | null;
+}
+export const bookingServicePlans = (id: string) =>
+  apiFetch<ServicePlan[]>(`/api/rent-a-buddy/bookings/${id}/service-plans`);
+export const createServicePlan = (
+  kind: ServicePlan['kind'],
+  anchor: string,
+  others: string[],
+  retainedMinor: number | null,
+  roles?:Record<string,{name:string;essential:boolean}>,
+) =>
+  apiFetch<string>('/api/rent-a-buddy/service-plans', {
+    method: 'POST',
+    body: JSON.stringify({ kind, anchor, others, retainedMinor,roles }),
+  });
+export const decideServicePlan = (
+  plan: ServicePlan,
+  action: 'agreeOutgoing' | 'acceptRemainder' | 'confirm' | 'discard' | 'acceptTeamRole',
+  keep?: string[],
+  totalMinor?: number,
+  partialConsent?:boolean, bookingId?:string,
+) =>
+  apiFetch<unknown>(`/api/rent-a-buddy/service-plans/${plan.id}/decisions`, {
+    method: 'POST',
+    body: JSON.stringify({ action, token: plan.token, keep, totalMinor,partialConsent,bookingId }),
+  });
+
+export interface LateRescue {
+  pilot?: boolean;
+  delayEta?: string | null;
+  trigger?: string | null;
+  arrivalBy?: string | null;
+  outcome: 'unreported' | 'waiting' | 'closing' | 'closed' | 'replaced' | 'met';
+  meetup?: {
+    available: boolean;
+    seconds?: number | null;
+    totalMinor: number;
+    expiresAt?: string | null;
+    verifiedAt?: string | null;
+  };
+  withdrawn?: boolean;
+  reason?: string;
+  revision: number;
+  generation: number;
+  reportedAt?: string;
+  openedAt?: string | null;
+  eta?: string | null;
+  cutoff?: string;
+  finish?: string;
+  originalDurationH?: number;
+  successor?: string | null;
+  cashReported?: boolean;
+  financeState?:
+    | 'released'
+    | 'refunded'
+    | 'reconcile'
+    | 'requested'
+    | 'cash_review'
+    | 'payment_review'
+    | null;
+  options: Array<
+    RecoveryOption & {
+      start: number;
+      end: number;
+      reviewBy: number;
+      termsDigest: string;
+      meetingPlace: string;
+      timeZone: string;
+    }
+  >;
+}
+export type CashRescueAlert = {offer:string;proof:string;service:string;market:string;meeting:string;party:number;start:string;end:string;expires:string;price:number;responded:boolean};
+export function cashRescueAlerts(response?:{offer:string;proof:string;accept:boolean}) {
+  return apiFetch<{alerts:CashRescueAlert[]}>('/api/rent-a-buddy/rescue-alerts',response?{method:'POST',body:JSON.stringify(response)}:undefined);
+}
+export function setCashRescueWait(id:string,generation:number,revision:number,minutes:number) {
+  return answerWithin(ANSWER_LIMIT_MS, signal => apiFetch<{ok:true}>('/api/rent-a-buddy/bookings/'+id+'/late-rescue',{method:'POST',body:JSON.stringify({action:'wait',generation,revision,minutes}),signal}), NO_ANSWER);
+}
+export function getLateRescue(id: string) {
+  return answerWithin(ANSWER_LIMIT_MS, signal => apiFetch<LateRescue>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {signal}), NO_ANSWER);
+}
+export function changeLateRescue(
+  id: string,
+  action: 'report' | 'close' | 'withdraw' | 'shorten' | 'elect',
+  generation: number,
+  revision: number,
+  instant?: string | null,
+) {
+  return answerWithin(ANSWER_LIMIT_MS, signal => apiFetch<{ ok: true }>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {
+    method: 'POST', signal,
+    body: JSON.stringify({
+      action,
+      generation,
+      revision,
+      ...(action === 'shorten' ? { returnBy: instant } : { eta: instant }),
+    }),
+  }), NO_ANSWER);
+}
+
+async function rabDeviceRequest<T>(path:string,body:unknown,signal:AbortSignal):Promise<ApiResult<T>> {
+  try {
+    const {rabDeviceHeaders}=await import('./rabDevice.ts');
+    return await apiFetch<T>(path,{method:'POST',headers:await rabDeviceHeaders(),body:JSON.stringify(body),signal});
+  } catch {return {ok:false,error:'registered_device_required'};}
+}
+export function verifyRescueMeetup(id:string,generation:number,revision:number,seconds:number,totalMinor:number,code:string|null,prepare=false){
+  return answerWithin(ANSWER_LIMIT_MS, signal => rabDeviceRequest<{code?:string;expiresAt?:string;verifiedAt?:string;error?:string;prepared?:boolean}>(
+    `/api/rent-a-buddy/bookings/${id}/rescue-meetup`,{generation,revision,seconds,totalMinor,code,prepare},signal), NO_ANSWER);
+}
+export interface ApproachGrant {
+  state:'off'|'closed'|'offered'|'current'|'stale'|'awaiting_position'|'new_device'|'stopped';
+  grant?:string; expiresAt?:string; /** Until expiresAt, from a newer server. */ secondsRemaining?:number; validUntil?:string; measuredAt?:string; latitude?:number|null; longitude?:number|null; accuracy?:number|null; eta?:string|null;
+}
+export function approachAction(id:string,action:'offer'|'accept'|'publish'|'read'|'stop',data:Record<string,unknown>={}){
+  const path=`/api/rent-a-buddy/bookings/${id}/approach`;
+  return answerWithin(ANSWER_LIMIT_MS, signal => action==='stop'?apiFetch<ApproachGrant>(path,{method:'POST',body:JSON.stringify({action,data}),signal}):rabDeviceRequest<ApproachGrant>(path,{action,data},signal), NO_ANSWER);
+}
+export function getRecoveryOptions(offerId:string) {
+  return apiFetch<RecoveryOptions>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);
+}
+
+export function appointmentAction(
+  booking: BuddyBooking,
+  action: 'accept' | 'confirm' | 'withdraw' | 'release',
+) {
+  // One logical decision on one generation reuses its identity across retries and restarts.
+  const actionKey = [booking.id, booking.buddyId, booking.quoteVersion, booking.generation, action].join('/');
+  return apiFetch<{ receipt: { action: string; generation: number }; replayed: boolean }>(
+    `/api/rent-a-buddy/bookings/${booking.id}/appointment-actions`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action,
+        actionKey,
+        buddyId: booking.buddyId,
+        quoteVersion: booking.quoteVersion,
+        generation: booking.generation,
+      }),
+    },
+  );
+}
+
 export async function acceptBooking(bookingId: string): Promise<ApiResult<{ ok: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/accept`, { method: 'POST' });
 }
@@ -615,7 +998,7 @@ export async function suggestChanges(bookingId: string, payload: {
   proposedDate?: string;
   proposedTime?: string;
   proposedDurationH?: number;
-  proposedLocation?: string;
+  /** Another meeting place. Only when it is another one: it is filed as a change of its own. */ proposedLocation?: string;
   message?: string;
 }): Promise<ApiResult<{ ok: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/suggest`, {
@@ -643,10 +1026,10 @@ export async function optInStayConnected(bookingId: string): Promise<ApiResult<{
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/stay-connected`, { method: 'POST' });
 }
 
-export async function addExtraTime(bookingId: string, hours: number): Promise<ApiResult<{ ok: boolean; newDurationH?: number }>> {
+/** `seenDurationH`: the length that is on the screen. When the booking has another one by now, nothing is added. */ export async function addExtraTime(bookingId: string, hours: number, seenDurationH?: number): Promise<ApiResult<{ ok: boolean; newDurationH?: number }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/add-time`, {
     method: 'POST',
-    body: JSON.stringify({ hours }),
+    body: JSON.stringify({ hours, seenDurationH }),
   });
 }
 
@@ -710,46 +1093,55 @@ export async function createBuddyOffer(
   requestId: string,
   payload: BuddyOfferPayload,
 ): Promise<ApiResult<{ offer: BuddyOffer }>> {
-  const proposedStart = payload.proposedDate
-    ? `${payload.proposedDate}T${payload.proposedTime ?? '00:00'}:00`
-    : undefined;
-  return apiFetch(`/api/rent-a-buddy/requests/${requestId}/offers`, {
-    method: 'POST',
-    body: JSON.stringify({
-      proposedPriceUsd: payload.priceUsd,
-      proposedStart,
-      meetupLocation: payload.meetupLocation,
-      includedServices: payload.includedServices,
-      message: payload.message,
-      addonsOffered: payload.addonIds,
-    }),
-  });
+  return submitOffer(requestId, buddyOfferBody(payload));
+}
+/** The same offer as the server takes it, also to look for it when the reply was lost. */
+export function buddyOfferBody(payload: BuddyOfferPayload): Parameters<typeof submitOffer>[1] {
+  return {
+    proposedPriceUsd: payload.priceUsd,
+    proposedStart: payload.proposedDate
+      ? `${payload.proposedDate}T${payload.proposedTime ?? '00:00'}:00`
+      : undefined,
+    meetupLocation: payload.meetupLocation,
+    includedServices: payload.includedServices,
+    message: payload.message,
+    addonsOffered: payload.addonIds,
+  };
 }
 
 // ── Safety routes ─────────────────────────────────────────────────────────────
 
-export async function safetyCheckin(
+/** The traveller's "Safe Return check-in" of a booking: the choice of the checkout, changed later. */
+export async function setSafeReturnCheckIn(
   bookingId: string,
-  payload: { checkinType: string; response?: string },
-): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/checkin`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
+  on: boolean,
+): Promise<ApiResult<{ ok: boolean; safeReturnCheckIn: boolean }>> {
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/safe-return`, {
+    method: 'PUT', body: JSON.stringify({ on }),
   });
 }
 
-export async function feelUnsafe(bookingId: string, details?: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/feel-unsafe`, {
-    method: 'POST',
-    body: JSON.stringify({ details }),
-  });
+/** Every alert goes to one route, with the booking it is about. `guessed`: the app picked it and no person did, so the server may name the meeting of now instead. */ export async function feelUnsafe(bookingId: string | null, details?: string, guessed = false): Promise<ApiResult<SafetyAlertStored>> {
+  const press = (path: string) => apiFetch<SafetyAlertStored>(path, { method: 'POST', limitMs: ANSWER_LIMIT_MS, body: JSON.stringify({ bookingId, details, guessed, tzOffsetMinutes: -new Date().getTimezoneOffset() }) }); // then the screen says to call for help
+  const account = signedInAccount(), res = await press('/api/rent-a-buddy/safety/alert'), unknownRoute = !res.ok && res.httpStatus === 404 && res.error === 'HTTP 404'; // an older server: no route, so no error of its own
+  return unknownRoute && bookingId && signedInAccount() === account ? press(`/api/rent-a-buddy/bookings/${bookingId}/safety/feel-unsafe`) : res;
 }
 
 export async function endBookingEarly(bookingId: string, reason?: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/end-early`, {
-    method: 'POST',
-    body: JSON.stringify({ reason }),
-  });
+  const owner = captureMessagingOwnerRequest();
+  const press = () => apiFetch<{ ok: boolean }>(`/api/rent-a-buddy/bookings/${bookingId}/safety/end-early`, { method: 'POST', body: JSON.stringify({ reason }), limitMs: READ_ANSWER_MS });
+  let r = await press(); // "report_not_stored" or `reportStored: false`: the session is over, but the report is not with the safety team
+  if (!r.ok && (r.error === 'report_not_stored' || r.reportStored === false) && owner) {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    if (owner.isCurrent()) {
+      r = await press();
+      // A failed report retry cannot undo the confirmed end of the session.
+      if (!r.ok && r.reportStored === undefined && r.error !== 'report_not_stored') {
+        return {ok:false, error:'exit_report_unconfirmed'};
+      }
+    }
+  }
+  return r.ok || r.reportStored === undefined ? r : r.reportStored ? { ok: true, data: { ok: true } } : { ok: false, error: 'report_not_stored' };
 }
 
 export type EmergencyPhraseOption = {
@@ -763,7 +1155,7 @@ export async function triggerEmergencyPhrase(bookingId: string): Promise<ApiResu
   options: EmergencyPhraseOption[];
 }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/emergency-phrase`, {
-    method: 'POST',
+    method: 'POST', limitMs: ANSWER_LIMIT_MS,
     body: JSON.stringify({}),
   });
 }
@@ -782,7 +1174,7 @@ export async function updateMyBuddyProfile(patch: Partial<BuddyProfile>): Promis
 }
 
 export async function getMyRequests(): Promise<ApiResult<{ requests: BuddyBooking[] }>> {
-  return apiFetch('/api/rent-a-buddy/me/requests');
+  return apiFetch('/api/rent-a-buddy/me/requests?old=1'); // with old sessions that were never closed: the rule of rentABuddySafetyBooking.ts knows them
 }
 
 // ── Availability settings ──────────────────────────────────────────────────────
@@ -798,7 +1190,7 @@ export interface AvailabilitySettings {
   blockedTo?: string;
 }
 
-export async function setAvailabilitySettings(settings: AvailabilitySettings): Promise<ApiResult<{ ok: boolean }>> {
+export async function setAvailabilitySettings(settings: AvailabilitySettings): Promise<ApiResult<{ ok: boolean; /** The switch as it is now, also when it was not sent. An older server does not say it. */ availableNow?: boolean }>> {
   return apiFetch('/api/rent-a-buddy/dashboard/availability/settings', {
     method: 'PATCH',
     body: JSON.stringify(settings),
@@ -840,6 +1232,7 @@ export interface MatchPreferences {
 }
 
 export interface BuddyOffer {
+  gapPlan?:Record<string,unknown>;
   id: string;
   requestId: string;
   buddyProfileId: string;
@@ -862,6 +1255,7 @@ export interface BuddyOffer {
 }
 
 export interface BuddyRequest {
+  gap?:{shared:Record<string,any>;opens_at:string;return_by:string};
   id: string;
   travelerId: string;
   city: string;
@@ -916,14 +1310,14 @@ export interface EarningsSummary {
     /** What the completed bookings say WOULD be charged in app. */
     depositScheduled: number;
     /**
-     * Collected in app. Always 0 — `pay-deposit` / `pay-full` are 503s, so no
-     * charge ever executes, and `rent_buddy_earnings_ledger` records 0 for the
-     * same bookings. These two fields used to carry the deposit SUM, which told
-     * a buddy a full_in_app booking's entire value had been taken.
+     * Credited to the Buddy for bookings paid in app, after commission, refunds
+     * and lost disputes, from the payment journal. 0 until a booking is paid in app.
      */
     depositCollected: number;
     cashBalanceDue: number; cashBalanceConfirmed: number; inAppAmountCollected: number;
   };
+  /** Credited and not yet paid out. Negative when a lost dispute took back more. */
+  awaitingPayoutUsd?: number;
   tips: { total: number; count: number };
   estimatedPlatformFeeUsd: number;
   estimatedBuddyEarningsUsd: number;
@@ -957,7 +1351,9 @@ export interface LedgerEntry {
   inAppAmountCollected: number;
   cashBalanceDue: number;
   cashBalanceConfirmed: boolean;
+  /** false once the booking was paid in app: the amount is then the credited one. */
   isEstimated: boolean;
+  warning?: string;
   createdAt: string;
 }
 
@@ -999,7 +1395,7 @@ export async function runMatch(city: string, preferences?: MatchPreferences, lim
   total: number;
 }>> {
   return apiFetch('/api/rent-a-buddy/match', {
-    method: 'POST',
+    method: 'POST', read: true,
     body: JSON.stringify({ city, preferences, limit }),
   });
 }
@@ -1029,9 +1425,9 @@ export interface FullAvailabilitySettings {
   weeklyBlocks?: unknown[];
   oneTimeBlocks?: unknown[];
   vacationDates?: unknown[];
-  minNoticeHours?: number;
-  bufferMinutes?: number;
-  maxBookingsPerDay?: number;
+  minNoticeHours?: number | null; // null: no answer
+  bufferMinutes?: number | null;
+  maxBookingsPerDay?: number | null;
   nightlifeAvailable?: boolean;
   arrivalAvailable?: boolean;
   groupAvailable?: boolean;
@@ -1079,13 +1475,13 @@ export async function getMatchingRequests(): Promise<ApiResult<{ requests: Buddy
   return apiFetch('/api/rent-a-buddy/me/matching-requests');
 }
 
-export async function getRequestOffers(requestId: string): Promise<ApiResult<{ offers: BuddyOffer[] }>> {
+export async function getRequestOffers(requestId: string): Promise<ApiResult<{ offers: BuddyOffer[]; unavailable?: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/requests/${requestId}/offers`);
 }
 
 export async function submitOffer(requestId: string, payload: {
   proposedPriceUsd: number; depositAmountUsd?: number; cashBalanceDue?: number;
-  proposedStart?: string; proposedEnd?: string; meetupLocation?: string; message?: string;
+  gapPlan?:Record<string,unknown>;proposedStart?: string; proposedEnd?: string; meetupLocation?: string; message?: string;
   includedServices?: string[]; addonsOffered?: unknown[]; paymentMode?: string; expiresInHours?: number;
 }): Promise<ApiResult<{ offer: BuddyOffer }>> {
   return apiFetch(`/api/rent-a-buddy/requests/${requestId}/offers`, { method: 'POST', body: JSON.stringify(payload) });
@@ -1095,8 +1491,15 @@ export async function getMyOffers(): Promise<ApiResult<{ offers: BuddyOffer[] }>
   return apiFetch('/api/rent-a-buddy/me/offers');
 }
 
-export async function acceptOffer(offerId: string): Promise<ApiResult<{ bookingId: string }>> {
-  return apiFetch(`/api/rent-a-buddy/offers/${offerId}/accept`, { method: 'POST' });
+export interface MarketCheckout {
+ previousOuting?:Record<string,unknown>;
+  version:string; zone:string|null;
+  terms:{offer:string;buddy:string;city:string;category:string;totalMinor:number;party:number|null;
+    desiredDate:string|null;desiredTime:string|null;durationMinutes:number|null;startsAt:string|null;endsAt:string|null;
+    gap?:{tripId:string;returnBy:string;brief:Record<string,unknown>;plan:Record<string,unknown>};meetingPlace:string|null;includedServices:string[];addonsOffered:unknown[];message:string|null;paymentMode:string};
+}
+export async function acceptOffer(offerId: string): Promise<ApiResult<MarketCheckout>> {
+  return apiFetch(`/api/rent-a-buddy/offers/${offerId}/accept`, { method: 'POST',body:JSON.stringify({appointmentProtocol:1}),read:true }); // answers with the terms and writes nothing
 }
 
 export async function declineOffer(offerId: string): Promise<ApiResult<{ ok: boolean }>> {
@@ -1135,7 +1538,7 @@ export async function getPackage(packageId: string): Promise<ApiResult<{ pkg: Ma
 }
 
 export async function bookPackage(packageId: string, payload: {
-  groupSize?: number; bookingDate?: string; notes?: string; paymentMode?: string;
+  groupSize?: number; bookingDate?: string; notes?: string; paymentMode?: string; /** The same for every try of one booking: it is made once. */ operationId?: string;
 }): Promise<ApiResult<{ bookingId: string; booking: BuddyBooking }>> {
   return apiFetch(`/api/rent-a-buddy/packages/${packageId}/book`, { method: 'POST', body: JSON.stringify(payload) });
 }
@@ -1162,8 +1565,8 @@ export async function attachAddonsToBooking(bookingId: string, addonIds: string[
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/addons`, { method: 'POST', body: JSON.stringify({ addonIds }) });
 }
 
-export async function leaveTip(bookingId: string, amountUsd: number, note?: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/tip`, { method: 'POST', body: JSON.stringify({ amountUsd, note }) });
+/** `operationId`: the same for every try of one tip, so that it is added once. */ export async function leaveTip(bookingId: string, amountUsd: number, note?: string, operationId?: string): Promise<ApiResult<{ ok: boolean }>> {
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/tip`, { method: 'POST', body: JSON.stringify({ amountUsd, note, operationId }) });
 }
 
 // ── Marketplace — Saved & Waitlist ────────────────────────────────────────────
@@ -1391,7 +1794,7 @@ export interface EarningsBreakdownSummary {
     month: string;
     totalUsd: number;
     bookingCount: number;
-    /** Collected in app that month. Always 0. */
+    /** Credited that month for bookings paid in app. */
     inApp: number;
     inAppScheduled: number;
     cash: number;
@@ -1772,7 +2175,10 @@ export interface BookingChangeRequest {
   currentValue: Record<string, unknown>;
   proposedValue: Record<string, unknown>;
   reason: string | null;
+  /** `pending` only while it can be answered: past `expiresAt` the server says `expired`. */
   status: string;
+  /** Not sent by an older server. */
+  expiresAt?: string | null;
   /** True when the viewer raised it — they wait; the other party answers. */
   requestedByMe: boolean;
   responseNote: string | null;
@@ -1784,7 +2190,7 @@ export interface BookingChangeRequest {
 export async function getBookingChangeRequests(
   bookingId: string,
 ): Promise<ApiResult<{ bookingStatus: string; changeRequests: BookingChangeRequest[] }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/change-requests`);
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/change-requests`, { cache: 'no-store' });
 }
 
 /** Accept or decline the other party's suggestion. Accepting applies it to the booking server-side. */
@@ -1820,7 +2226,7 @@ function mapBuddyBookingRow(r: Record<string, any>): BuddyBooking {
     startTime: r.start_time ?? null,
     durationH: Number(r.duration_h ?? 0),
     groupSize: Number(r.group_size ?? 1),
-    city: r.city,
+    city: r.city, meetingPlace: r.meeting_place ?? undefined,
     category: r.category,
     notes: r.notes ?? null,
     totalUsd: Number(r.total_usd ?? 0),
@@ -1860,4 +2266,226 @@ export async function listMyBuddySessions(): Promise<ApiResult<BuddyBooking[]>> 
   out.sort((a, b) =>
     `${a.bookingDate} ${a.startTime ?? ''}`.localeCompare(`${b.bookingDate} ${b.startTime ?? ''}`));
   return { ok: true, data: out };
+}
+
+export function appointmentCriteria() {
+  return apiFetch<{criteria:Array<{key:string;label:string}>}>('/api/rent-a-buddy/appointment-criteria');
+}
+export function requestAppointmentInventory(intent:{
+  appointment:Omit<ExactAppointment,'start'|'end'>; bookingDate:string; startTime:string;
+  timeZone:string; fold?:0|1; durationSeconds:number; meetingPlace:string; flexible?:{minutes:number;stepMinutes:number};
+}) {
+  return apiFetch<{termsDigest:string; occurrences?:string[]}>('/api/rent-a-buddy/appointment-requests',{method:'POST',body:JSON.stringify(intent)});
+}
+
+export interface ServiceReviewReceipt {
+  id:string; authored:boolean; rating:number; body:string|null; appeal_state:'pending'|'removed'|'upheld'|null;
+}
+export const getReviewRight=(id:string)=>apiFetch<{eligible:boolean;reviews:ServiceReviewReceipt[]}>(`/api/rent-a-buddy/bookings/${id}/review-right`);
+export const appealServiceReview=(id:string,reason:string)=>apiFetch<{id:string}>(`/api/rent-a-buddy/reviews/${id}/appeal`,{method:'POST',body:JSON.stringify({reason})});
+
+export interface SegmentStatement {nextUpdate?:string|null;confirmedCorrectionCount?:number;currentCardNetMinor?:number;currentPaymentState?:string;state:string; currency:string; originalMinor:number; dueMinor:number|null; cardNetMinor:number; cashNetMinor:number; refundDueMinor:number|null}
+export interface CashReport {revision:number;amountMinor:number;currency:string;direction:'to_buddy'|'to_traveler'}
+export interface CashTransfer {transferId:string;mine:CashReport|null}
+export const readSegmentSettlement=(id:string)=>apiFetch<{statement:SegmentStatement|null;transfers:CashTransfer[]}>(`/api/rent-a-buddy/bookings/${id}/segment-settlement`);
+export const reportSegmentCash=(booking:string,transferId:string,report:CashReport)=>apiFetch<null>(`/api/rent-a-buddy/bookings/${booking}/cash-reports`,{method:'POST',body:JSON.stringify({...report,transferId})});
+export interface ReviewAppealCase {id:string; review_id:string; reason:string; hold_basis?:string|null; opened_at:string}
+export interface SegmentCase {id:string; /** Neither person of the booking knows of this hold. */ internal_hold?:boolean; booking_date:string; reviewed_total_minor:number; rab_served_segments:{agreed_minor:number|null;currency:string;began_at:string;ended_at:string}}
+export const listServiceAppeals=()=>apiFetch<ReviewAppealCase[]>('/api/rent-a-buddy/admin/review-appeals');
+export const decideServiceAppeal=(id:string,uphold:boolean,reason:string)=>apiFetch<null>(`/api/rent-a-buddy/admin/review-appeals/${id}`,{method:'POST',body:JSON.stringify({uphold,reason})});
+export const listSegmentCases=()=>apiFetch<SegmentCase[]>('/api/rent-a-buddy/admin/segment-settlements'); /** Can anybody else decide the cases that are never listed for this administrator, those of their own bookings? */ export const readSegmentCaseReaders=()=>apiFetch<{otherAdministrator:boolean}>('/api/rent-a-buddy/admin/segment-settlements/readers');
+export type SegmentCorrection = { paymentId:string; deliveredMilestones:string[]; taxCreditMinor:number; taxReference:string|null };
+export const decideSegmentCase=(id:string,dueMinor:number,reference:string,correction?:SegmentCorrection)=>apiFetch<SegmentStatement>(`/api/rent-a-buddy/admin/segment-settlements/${id}`,{method:'POST',body:JSON.stringify({dueMinor,reference,correction}),limitMs:PROVIDER_ANSWER_MS});
+
+export type PayoutDisposition = 'unresolved' | 'platform_funded' | 'provider_responsibility';
+export type PayoutDecision = { paymentId: string; payoutId: string; revision: number; disposition: PayoutDisposition; reference: string };
+export const recordPayoutDecision = (bookingId: string, decision: PayoutDecision) =>
+  apiFetch<number>(`/api/rent-a-buddy/admin/segment-settlements/${bookingId}/payout-responsibility`, {method: 'POST', body: JSON.stringify(decision)});
+export interface PaymentCaseEvidence {
+  acceptedTerms?: ReviewedSettlement | null;
+  reviewedCorrection?: (SegmentCorrection & {dueMinor:number; reference:string}) | null;
+  taxReceipts?: {paymentId:string; taxMinor:number; references:string[]}[];
+  payoutDecisions?: PayoutDecision[];
+  allocation?: {state: 'finance_review'; reason: string} | {state: 'calculated'; currency: string; basis: string;
+    deliveredServiceMinor: number; undeliveredServiceMinor: number; commissionMinor: number; serviceEarningsMinor: number;
+    tipDesignatedMinor: number; tipRecipient: string; commissionCreditMinor?: number; taxCreditMinor?: number};
+  followup?:{owner:string;nextUpdate:string};corrections?:string[];
+  payments:Array<{paymentId:string;attempt:number;state:string;currency:string;capturedMinor:number;refundedMinor:number;payoutId:string|null;payoutState:string|null;refunds:Array<{id:string;state:string;amountMinor:number}>}>;
+  ledger:Array<{id:string;kind:string;amountMinor:number;currency:string}>;
+}
+export const getPaymentCaseEvidence=(id:string)=>apiFetch<PaymentCaseEvidence>(`/api/rent-a-buddy/admin/segment-settlements/${id}/evidence`);
+
+export function rabProduct<T>(path:string,body?:unknown):Promise<ApiResult<{data:T}>>{
+  return apiFetch('/api/rent-a-buddy/products/'+path,body===undefined?undefined:{method:'POST',body:JSON.stringify(body)});
+}
+
+export const updateFinanceFollowup=(id:string,body:{nextUpdate:string}|{transactionId:string})=>apiFetch('/api/rent-a-buddy/admin/segment-settlements/'+id+'/followup',{method:'POST',body:JSON.stringify(body)});
+
+export type AgendaStop = { name: string; notes?: string; eta?: string };
+export interface SessionAgenda {
+  revision: number;
+  generation: number;
+  stops: AgendaStop[];
+  canApprove: boolean;
+  proposals: Array<{ id: string; stops: AgendaStop[] }>;
+}
+type AgendaCommand =
+  | { action: 'read' }
+  | { action: 'propose'; revision: number; generation: number; stops: AgendaStop[] }
+  | { action: 'approve' | 'decline'; revision: number; generation: number; changeId: string };
+export function sessionAgenda(id: string, command: AgendaCommand) {
+  return apiFetch<SessionAgenda>(`/api/rent-a-buddy/bookings/${id}/agenda`, {
+    method: 'POST', read: command.action === 'read',
+    body: JSON.stringify(command),
+  });
+}
+
+export interface SlotWatch {
+  id: string;
+  buddy_id: string;
+  digest: string;
+  starts_at: string;
+  notified_at: string | null;
+}
+export function listSlotAlerts(after?: string) {
+  return apiFetch<{ watches: SlotWatch[]; next: string | null }>(
+    '/api/rent-a-buddy/appointments/slot-alerts' + (after ? '?after=' + encodeURIComponent(after) : ''),
+  );
+}
+export function changeSlotAlert(
+  action: 'watch' | 'cancel' | 'status',
+  buddyId: string,
+  digest: string,
+  sourceVersion?: number,
+) {
+  return apiFetch<{ watchId: string | null }>('/api/rent-a-buddy/appointments/slot-alert', {
+    method: 'POST', read: action === 'status',
+    body: JSON.stringify({ action, buddyId, digest, sourceVersion }),
+  });
+}
+export function openSlotAlert(id: string) {
+  return apiFetch<LaterBuddyTime>('/api/rent-a-buddy/appointments/slot-alert/' + encodeURIComponent(id));
+}
+
+// ── Refund requests ──────────────────────────────────────────────────────────
+
+export type RefundReason = 'cancelled' | 'no_show' | 'not_as_agreed' | 'wrong_charge' | 'other';
+/** What the server knows about a booking's payment and about the traveller's last refund request on it. */
+export interface RefundRequestView {
+  payment: BuddyCancelledPayment;
+  /** Only when the Buddy cancelled and money that was taken is still here. */
+  moneyBack?: BuddyMoneyBack;
+  bookingCancelled: boolean;
+  /** `waiting` for the payment provider, with `support`, or `finished`. */
+  request: { id: string; createdAt: string; details: string | null; progress: 'waiting' | 'support' | 'finished' } | null;
+  mayAsk: boolean;
+  windowHours: number;
+  /** In the answer to a request that was sent: whether what was written is in the request that is shown. */
+  received?: boolean;
+}
+const refundRequestPath = (bookingId: string) => `/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/refund-request`;
+export function getRefundRequest(bookingId: string) {
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId));
+}
+/** `after` is the finished request on the screen, or null. Sending the same thing again is the same request. */
+export function submitRefundRequest(bookingId: string, body: { reason: RefundReason; details: string; after: string | null }) {
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), { method: 'POST', body: JSON.stringify(body), limitMs: PROVIDER_ANSWER_MS });
+}
+
+/**
+ * What was sent and got no reply, looked for on the server: its id, null where the server has none, undefined where that
+ * could not be read. `like` is one that may be it or an earlier one: nobody may call that sent.
+ */
+export type SentFound = string | null | undefined | { like: string };
+/** The difference between the clocks of the API and the database, and the part of a second that a Date header leaves out. */
+const CLOCK_SLACK_MS = 2_000;
+/** Whether a row was made after `sentAt` on this phone, or undefined. By the server's clock: that of a phone can be wrong. */
+const madeSince = (sentAt: number, r: { serverMs?: number }, createdAt?: string | null) => { const made = Date.parse(createdAt ?? '');
+  return r.serverMs === undefined || Number.isNaN(made) ? undefined : made >= r.serverMs - (Date.now() - sentAt) - CLOCK_SLACK_MS; };
+/** Only a row that is new and equal was sent, whatever became of it since. An equal one that is over counts for nothing only if it is surely older. */
+function sentAmong<T extends { id: string; createdAt?: string | null }>(rows: T[], r: { serverMs?: number }, sentAt: number, open: (row: T) => boolean, equal: (row: T) => boolean): SentFound {
+  const since = (row: T) => madeSince(sentAt, r, row.createdAt), sure = rows.find((row) => equal(row) && since(row));
+  if (sure) return sure.id;
+  const like = rows.find((row) => since(row) || (equal(row) && (open(row) || since(row) === undefined)));
+  return like ? { like: like.id } : null;
+}
+/** Nothing sent is stored as null. */
+const alike = (sent: unknown, stored: unknown) => String(sent ?? '') === String(stored ?? '');
+const nearly = (sent?: number | null, stored?: number | null) => (sent == null || stored == null ? sent == stored : Math.abs(sent - Number(stored)) < 0.001);
+/** The server reads a time without an offset as UTC. */
+const instant = (v?: string | null) => (v ? Date.parse(/([zZ]|[+-]\d\d:?\d\d)$/.test(v) ? v : `${v}Z`) : null);
+
+/** A booking request whose reply was lost, for the requests that the server would file twice. What is not given is not compared. */
+export async function findSentBooking(sent: {
+  buddyId: string; bookingDate: string; startTime?: string | null; durationH?: number; groupSize?: number; category?: string; packageId?: string | null; tripId?: string | null; notes?: string | null;
+}, sentAt: number): Promise<SentFound> {
+  const r = await apiFetch<{ bookings: BuddyBooking[] }>('/api/rent-a-buddy/bookings', { cache: 'no-store' });
+  if (!r.ok || !Array.isArray(r.data?.bookings)) return undefined;
+  const open = (b: BuddyBooking) => !['declined', 'expired', 'cancelled', 'cancelled_by_buddy', 'cancelled_by_traveler'].includes(b.status);
+  const same = r.data.bookings.filter((b) => b.buddyId === sent.buddyId && String(b.bookingDate).slice(0, 10) === sent.bookingDate);
+  return sentAmong(same, r, sentAt, open, (b) => String(b.startTime ?? '').slice(0, 5) === (sent.startTime ?? '').slice(0, 5)
+    && (['durationH', 'groupSize', 'category', 'packageId', 'tripId', 'notes'] as const).every((k) => sent[k] === undefined || alike(sent[k], b[k])));
+}
+
+/** The same for a request to Buddies. An older server has no such list: then it could not be read. */
+export async function findSentRequest(sent: Parameters<typeof createRequest>[0], sentAt: number): Promise<SentFound> {
+  const r = await apiFetch<{ requests: BuddyRequest[] }>('/api/rent-a-buddy/me/sent-requests', { cache: 'no-store' });
+  if (!r.ok || !Array.isArray(r.data?.requests)) return undefined;
+  return sentAmong(r.data.requests.filter((q) => q.city === sent.city && q.category === sent.category), r, sentAt, (q) => q.status === 'open' && !(Date.parse(q.expiresAt ?? '') <= (r.serverMs ?? Date.now())), (q) => alike(sent.durationMinutes ?? 120, q.durationMinutes)
+    && alike(sent.groupSize ?? 1, q.groupSize) && nearly(sent.lat, q.lat) && nearly(sent.lng, q.lng)
+    && alike(sent.budgetMinUsd || null, q.budgetMinUsd || null) && alike(sent.budgetMaxUsd || null, q.budgetMaxUsd || null) // the server gives 0 back as null
+    && alike(sent.languageNeeded, q.languageNeeded) && alike(sent.notes, q.notes) && alike(sent.desiredDate, q.desiredDate) && alike(sent.energyType, q.energyType));
+}
+
+/** The same for a Buddy's offer: the server takes several on one request. */
+export async function findSentOffer(requestId: string, sent: Parameters<typeof submitOffer>[1], sentAt: number): Promise<SentFound> {
+  const r = await apiFetch<{ offers: BuddyOffer[] }>('/api/rent-a-buddy/me/offers', { cache: 'no-store' });
+  if (!r.ok || !Array.isArray(r.data?.offers)) return undefined;
+  return sentAmong(r.data.offers.filter((o) => o.requestId === requestId), r, sentAt, (o) => o.status === 'pending', (o) => nearly(sent.proposedPriceUsd, o.proposedPriceUsd)
+    && nearly(sent.depositAmountUsd ?? 0, o.depositAmountUsd ?? 0) && nearly(sent.cashBalanceDue ?? 0, o.cashBalanceUsd ?? 0)
+    && Object.is(instant(sent.proposedStart), instant(o.proposedStart)) && Object.is(instant(sent.proposedEnd), instant(o.proposedEnd))
+    && alike(sent.meetupLocation, o.meetupLocation) && alike(sent.message, o.message) && alike(sent.paymentMode ?? 'full_in_app', o.paymentMode ?? 'full_in_app')
+    && JSON.stringify(sent.includedServices ?? []) === JSON.stringify(o.includedServices ?? []));
+}
+
+/** The same for suggested changes, in the suggestions that were read. The server files one row for every changed field. */
+export function sentSuggestion(r: { data: { changeRequests: BookingChangeRequest[] }; serverMs?: number }, sent: Parameters<typeof suggestChanges>[1], sentAt: number): SentFound {
+  const mine = r.data.changeRequests.filter((c) => c.requestedByMe), since = (c: BookingChangeRequest) => madeSince(sentAt, r, c.createdAt);
+  const wanted: Array<[string, unknown]> = [];
+  if (sent.proposedDate) wanted.push(['date', sent.proposedDate]);
+  if (sent.proposedTime) wanted.push(['start_time', sent.proposedTime.slice(0, 5)]);
+  if (sent.proposedDurationH !== undefined) wanted.push(['duration_h', sent.proposedDurationH]); if (sent.proposedLocation) wanted.push(['meeting_place', sent.proposedLocation.trim().replace(/\s+/g, ' ')]);
+  const equal = wanted.map(([field, value]) => mine.filter((c) => c.changeField === field && alike(sent.message, c.reason)
+    && alike(value, field === 'start_time' ? String(c.proposedValue?.[field] ?? '').slice(0, 5) : c.proposedValue?.[field])));
+  if (wanted.length > 0 && equal.every((rows) => rows.some(since))) return equal[0]!.find(since)!.id;
+  const maybe = equal.map((rows) => rows.find((c) => c.status === 'pending' || since(c) !== false)); // an answered one that is surely older is not it
+  const like = wanted.length > 0 && maybe.every(Boolean) ? maybe[0] : mine.find(since);
+  return like ? { like: like.id } : null;
+}
+
+/** A booking as the server saw it when the alert was stored. `kind`: its place in the rule of rentABuddySafetyBooking.ts, or null. */
+export interface AlertBooking { bookingId: string; kind: SafetyBookingKind | null; status: string; date: string; startTime: string | null; endedAt: string | null; person: string | null }
+/** The booking an alert names (`bookingId` null: none), whether that is certain, and the others that are plausible. `unread`: the server could not read the bookings and looks again. */
+export type AlertAbout = (AlertBooking | { bookingId: null }) & { certain: boolean; unread?: boolean; others: AlertBooking[] };
+/** An alert the safety team has. An older server says nothing about the booking. */
+export interface SafetyAlertStored { ok: boolean; about?: AlertAbout }
+
+/**
+ * The bookings of the person as a Buddy, in these statuses, all of them. Not listMyBookings: those are the bookings the
+ * person made as a traveller. A page that could not be read fails the list, because a part of it would look like all of it.
+ */
+export async function listMyBuddyBookings(statuses: readonly BookingStatus[]): Promise<ApiResult<{ bookings: BuddyBooking[] }>> {
+  const lists = await Promise.all(statuses.map(async (status): Promise<ApiResult<BuddyBooking[]>> => {
+    const all = new Map<string, BuddyBooking>();
+    for (let page = 1; ; page += 1) {
+      const r = await apiFetch<{ requests: Array<Record<string, any>> }>(`/api/me/buddy-requests?status=${encodeURIComponent(status)}&limit=50&page=${page}`);
+      if (!r.ok) return r;
+      if (!Array.isArray(r.data?.requests)) return { ok: false, error: 'no_list' };
+      for (const row of r.data.requests) all.set(row.id, mapBuddyBookingRow(row));
+      if (r.data.requests.length < 50) return { ok: true, data: [...all.values()] };
+    }
+  }));
+  const failed = lists.find((r) => !r.ok);
+  if (failed && !failed.ok) return failed;
+  return { ok: true, data: { bookings: lists.flatMap((r) => (r.ok ? r.data : [])) } };
 }

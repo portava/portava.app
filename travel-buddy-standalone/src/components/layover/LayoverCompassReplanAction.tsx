@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { applyCompassReplan, compassReplanAction } from '../../services/layoverCompassReplan.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { lay, press } from './layoverKit.tsx';
 
 export function LayoverCompassReplanAction({ sessionId, action: value, onRechecked }: { sessionId: string; action: unknown; onRechecked: (message: string) => void }) {
-  const action = compassReplanAction(value);
+  'use no memo'; const action = compassReplanAction(value);
   const busyRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -23,11 +24,11 @@ export function LayoverCompassReplanAction({ sessionId, action: value, onRecheck
       if (result.state !== 'failed') onRechecked(result.message);
     }
   };
-  return <View style={{ gap: space.sm }} testID="compass-replan-action">
-    <Text style={{ ...t.small, color: color.mute }}>Refresh recommendations using your saved flight details and current verified conditions. Report changed flight details before rechecking.</Text>
-    <Pressable accessibilityRole="button" accessibilityLabel="Recheck plan with saved details" testID="compass-replan-apply" disabled={busy || finished || expired} onPress={apply}>
-      {busy ? <ActivityIndicator /> : <Text style={{ ...t.bodyStrong, color: color.deep }}>Recheck plan with saved details</Text>}
+  return <View style={{ gap: 10 }} testID="compass-replan-action">
+    <Text style={lay.quiet}>Refresh recommendations using your saved flight details and current verified conditions. Report changed flight details before rechecking.</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel="Recheck plan with saved details" accessibilityState={{ busy }} testID="compass-replan-apply" disabled={busy || finished || expired} onPress={apply} style={press(lay.button, (busy || finished || expired) && lay.off)}>
+      {busy ? <ActivityIndicator color={brand.paper} /> : <Text style={lay.buttonText}>Recheck plan with saved details</Text>}
     </Pressable>
-    {message || expired ? <Text accessibilityRole="alert" testID="compass-replan-result" style={{ ...t.small, color: color.mute }}>{message ?? 'This recheck offer expired. Ask Compass again.'}</Text> : null}
+    {message || expired ? <Text accessibilityRole="alert" testID="compass-replan-result" style={lay.quiet}>{message ?? 'This recheck offer expired. Ask Compass again.'}</Text> : null}
   </View>;
 }

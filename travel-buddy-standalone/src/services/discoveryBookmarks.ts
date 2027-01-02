@@ -19,11 +19,13 @@
  * storage continue to work unchanged via _setTestStorage().  Tests that want
  * to exercise the API path can call _setTestToken(token) to bypass supabase.
  */
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken } from './discoveryViewerScope.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { categoryStorageKey, resolveCategoryStorageKey, type StorageLike } from '../components/savedPlacesMapFilterStorage.ts';
+import { filterMappable, uniqueCategories } from '../components/savedPlacesMapHelpers.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { getCurrentAccountId } from './accountId.ts';
+import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts';
 
 const STORAGE_KEY = 'discovery_bookmarks_v1';
 
@@ -157,6 +159,7 @@ async function writeAll(items: BookmarkedPlace[]): Promise<void> {
     const key = await resolveKey();
     if (key === null) return; // flag on, no signed-in account — silently skip (matches this file's existing best-effort contract)
     await _storage.setItem(key, JSON.stringify(items));
+    badgeReads.delete(key);
   } catch {
     // silently fail — non-critical
   }
@@ -203,7 +206,7 @@ async function journal(owner: string): Promise<PendingPlaceChange[]> {
 }
 async function setJournal(owner: string, values: PendingPlaceChange[]) {
   if (values.length) await _storage.setItem(pendingKey(owner), JSON.stringify(values));
-  else await _storage.removeItem(pendingKey(owner));
+  else await _storage.removeItem(pendingKey(owner)); for (const hear of pendingListeners) try { hear(owner, values); } catch { /* a screen that fails must not stop the save */ }
 }
 const samePair = (a: BookmarkedPlace, b: BookmarkedPlace) => a.id === b.id && (a.listId ?? 'global') === (b.listId ?? 'global');
 function knownOwner() {
@@ -246,12 +249,23 @@ function overlay(rows: BookmarkedPlace[], changes: PendingPlaceChange[]): Bookma
 async function writePair(token: string, place: BookmarkedPlace, add: boolean): Promise<boolean> {
   const list = place.listId ?? 'global';
   const url = add ? `${apiBase()}/api/wishlist` : `${apiBase()}/api/wishlist/${encodeURIComponent(place.id)}?list=${encodeURIComponent(list)}`;
-  const res = await fetch(url, {
+  const res = await answerWithin(CHANGE_ANSWER_MS, (signal) => fetch(url, {
     method:add ? 'POST' : 'DELETE',
     headers:{Authorization:`Bearer ${token}`, ...(add ? {'Content-Type':'application/json'} : {})},
     ...(add ? {body:JSON.stringify({placeId:place.id,placeData:place,listId:list})} : {}),
-  });
+    signal,
+  }), null);
+  if (!res) throw new Error('The wishlist did not answer in time.');
   return res.ok;
+}
+
+/** Tells the wishlist server what this device has already removed. Best effort: a refusal or no answer reverts nothing here. False: no answer. */
+async function deleteFromWishlist(path: string): Promise<boolean> {
+  const token = await getAuthToken();
+  if (!token) return false;
+  return answerWithin(CHANGE_ANSWER_MS, (signal) => fetch(`${apiBase()}/api/wishlist${path}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal,
+  }).then(() => true), false).catch(() => false);
 }
 
 /** Pending changes survive process restarts. A matching owner and token are
@@ -290,15 +304,31 @@ export interface ToggleSaveResult {
   synced: boolean;
 }
 
+// A stale chip would silently become active again if a pin in the same
+// category were saved later. Only expire the removed pin's own category.
+async function expireRemovedFilter(listId: string, removed: BookmarkedPlace, remaining: BookmarkedPlace[]) {
+  const scope = currentDiscoveryScope();
+  const [category] = uniqueCategories(filterMappable([removed]));
+  if (remaining.length && (!category || uniqueCategories(filterMappable(remaining)).includes(category))) return;
+  try {
+    const key = await resolveCategoryStorageKey(_storage, listId);
+    if (!key || !isCurrentDiscoveryScope(scope)) return;
+    if (remaining.length && await _storage.getItem(key) !== category) return;
+    if (isCurrentDiscoveryScope(scope)) await _storage.removeItem(key);
+  } catch {
+    // Filter preferences are best effort. The bookmark write already succeeded.
+  }
+}
+
 /**
  * Toggle a place in/out of a specific list (trip id or 'global').
  * Existence is checked by (place.id, listId) so the same place can be saved
  * independently to multiple trips without interfering.
  *
  * Returns { added, synced } — callers can surface a "saved offline" indicator
- * when synced is false.
+ * when synced is false. With `saved` the caller names the state to reach, whatever this device's copy says.
  */
-export function toggleSave(place: BookmarkedPlace, listId = 'global'): Promise<ToggleSaveResult> {
+export function toggleSave(place: BookmarkedPlace, listId = 'global', saved?: boolean): Promise<ToggleSaveResult> {
   // Wrap the storage read+write in the write queue so concurrent calls (e.g. a
   // rapid save→unsave tap) are serialised.  Without this, both calls could read
   // the same stale list, both decide to remove the item, and both fire
@@ -310,24 +340,19 @@ export function toggleSave(place: BookmarkedPlace, listId = 'global'): Promise<T
     // 1. Update AsyncStorage first — fast, works offline
     const all = await readAll();
     const idx = all.findIndex((b) => b.id === place.id && (b.listId ?? 'global') === listId);
-    const removing = idx >= 0;
+    const removing = saved === undefined ? idx >= 0 : !saved;
     const changedPlace = {...place,listId,savedAt: Date.now()};
     await remember(owner, changedPlace, !removing);
     if (removing) {
       // remove just this (place, list) pair — other trips keep their copy
-      all.splice(idx, 1);
+      const removed = idx >= 0 ? all.splice(idx, 1)[0] : undefined;
       await writeAll(all);
-      // When the last place for this list is removed, the category-filter key
-      // becomes stale. Clear it as a fire-and-forget cleanup.
-      const remaining = all.filter((b) => (b.listId ?? 'global') === listId);
-      if (remaining.length === 0) {
-        resolveCategoryStorageKey(_storage, listId)
-          .then((filterKey) => { if (filterKey) return _storage.removeItem(filterKey); })
-          .catch(() => {});
+      if (removed && isCurrentDiscoveryScope(scope)) {
+        await expireRemovedFilter(listId, removed, all.filter(b => (b.listId ?? 'global') === listId));
       }
     } else {
       // add, tagging with listId so per-trip filtering works
-      all.unshift({ ...place, listId, savedAt: Date.now() });
+      if (idx >= 0) all.splice(idx, 1); all.unshift({ ...place, listId, savedAt: Date.now() });
       await writeAll(all);
     }
 
@@ -370,13 +395,12 @@ export async function listSaved(listId?: string): Promise<BookmarkedPlace[]> {
   // Try Supabase first — authoritative source when online & authenticated
   const token = await getAuthToken();
   if (token && (!owner || viewerKeyForToken(token) === scope.viewer) && isCurrentDiscoveryScope(scope)) {
-    const base = apiBase();
     try {
-      const res = await fetch(`${base}/api/wishlist`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const json = (await res.json()) as { places: BookmarkedPlace[] };
+      const json = await answerWithin(READ_ANSWER_MS, async (signal) => {
+        const res = await fetch(`${apiBase()}/api/wishlist`, { headers: { Authorization: `Bearer ${token}` }, signal });
+        return res.ok ? (await res.json()) as { places: BookmarkedPlace[] } : null;
+      }, null);
+      if (json) {
         if (!Array.isArray(json.places) || !isCurrentDiscoveryScope(scope)) throw new Error('Wishlist unavailable');
         const places = await withWriteLock(async () => {
           if (!isCurrentDiscoveryScope(scope)) return [];
@@ -411,44 +435,66 @@ export async function listSaved(listId?: string): Promise<BookmarkedPlace[]> {
  * Return the set of list IDs (trip ids or 'global') that already contain the
  * given place id. Used by TripWishlistPicker to pre-populate saved state.
  */
+// A mounted list requests several badges at once. Share just the in-flight
+// storage read and index, then discard both so a later refresh sees edits.
+const badgeReads = new Map<string, Promise<Map<string, Set<string>>>>();
+onDiscoveryScopeChange(() => badgeReads.clear());
+
 export async function getSavedListIds(placeId: string): Promise<Set<string>> {
-  const all = await readAll();
-  const ids = new Set<string>();
-  for (const b of all) {
-    if (b.id === placeId) {
-      ids.add(b.listId ?? 'global');
+  const scope = currentDiscoveryScope();
+  try {
+    const key = await resolveKey();
+    if (key === null || !isCurrentDiscoveryScope(scope)) return new Set();
+    let read = badgeReads.get(key);
+    if (!read) {
+      read = _storage.getItem(key).then(raw => {
+        const byPlace = new Map<string, Set<string>>();
+        const rows: BookmarkedPlace[] = raw ? JSON.parse(raw) : [];
+        for (const row of rows) {
+          let lists = byPlace.get(row.id);
+          if (!lists) byPlace.set(row.id, lists = new Set());
+          lists.add(row.listId ?? 'global');
+        }
+        return byPlace;
+      });
+      badgeReads.set(key, read);
     }
-  }
-  return ids;
+    try {
+      const index = await read;
+      return isCurrentDiscoveryScope(scope) ? new Set(index.get(placeId)) : new Set();
+    } finally {
+      if (badgeReads.get(key) === read) badgeReads.delete(key);
+    }
+  } catch { return new Set(); }
 }
 
-export async function clearAllSaved(): Promise<void> {
-  // Clear local storage
-  const key = await resolveKey();
-  const owner = knownOwner();
-  if (owner) for (const place of await readAll()) await withWriteLock(()=>remember(owner,place,false));
-  if (key !== null) await _storage.removeItem(key);
-  const globalFilterKey = await resolveCategoryStorageKey(_storage, 'global');
-  if (globalFilterKey !== null) await _storage.removeItem(globalFilterKey);
+/**
+ * Remove every saved place of one list (trip id or 'global'). The saves of other lists stay, also one that still
+ * waits to be sent. A storage failure reaches the caller, who can roll back and say so.
+ */
+export async function clearAllSaved(listId = 'global'): Promise<void> {
+  const inList = (b: BookmarkedPlace) => (b.listId ?? 'global') === listId;
+  const key = await resolveKey(), owner = knownOwner();
+  const removed = key === null ? [] : await withWriteLock(async () => {
+    const all = JSON.parse((await _storage.getItem(key)) ?? '[]') as BookmarkedPlace[];
+    const gone = all.filter(inList), rest = all.filter((b) => !inList(b));
+    for (const place of gone) await remember(owner, place, false);
+    if (rest.length) await _storage.setItem(key, JSON.stringify(rest));
+    else await _storage.removeItem(key);
+    badgeReads.delete(key);
+    return gone;
+  });
+  const filterKey = await resolveCategoryStorageKey(_storage, listId);
+  if (filterKey !== null) await _storage.removeItem(filterKey);
   // Also drop the legacy unscoped global filter key so it never lingers
   // once every account has migrated away from it.
-  if (globalFilterKey !== GLOBAL_FILTER_KEY) {
+  if (listId === 'global' && filterKey !== GLOBAL_FILTER_KEY) {
     await _storage.removeItem(GLOBAL_FILTER_KEY).catch(() => {});
   }
 
-  // Sync to Supabase (best-effort)
-  const token = await getAuthToken();
-  if (token) {
-    const base = apiBase();
-    try {
-      await fetch(`${base}/api/wishlist`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    } catch {
-      // Network error — local is already cleared
-    }
-  }
+  // The server is told place by place: its DELETE /wishlist without one clears every list.
+  if (owner) await retryPendingPlaces(owner).catch(() => {}); // What gets no answer goes with the next read.
+  else for (const { id } of removed) if (!(await deleteFromWishlist(`/${encodeURIComponent(id)}?list=${encodeURIComponent(listId)}`))) break;
 }
 
 /**
@@ -464,6 +510,7 @@ export async function clearAllSaved(): Promise<void> {
  * (id, otherList) entries intact.
  */
 export async function removeSavedFromList(id: string, listId: string): Promise<void> {
+  const scope = currentDiscoveryScope();
   const key = await resolveKey();
   if (key === null) {
     // Matches this function's existing "propagate failures to the caller"
@@ -480,29 +527,13 @@ export async function removeSavedFromList(id: string, listId: string): Promise<v
     (b) => !(b.id === id && (b.listId ?? 'global') === listId),
   );
   await _storage.setItem(key, JSON.stringify(remaining));
+  badgeReads.delete(key);
 
-  // When the last place for this list is removed the category-filter key
-  // becomes stale. Clear it as a fire-and-forget cleanup.
-  const listRemaining = remaining.filter((b) => (b.listId ?? 'global') === listId);
-  if (listRemaining.length === 0) {
-    resolveCategoryStorageKey(_storage, listId)
-      .then((filterKey) => { if (filterKey) return _storage.removeItem(filterKey); })
-      .catch(() => {});
+  if (removed && isCurrentDiscoveryScope(scope)) {
+    await expireRemovedFilter(listId, removed, remaining.filter(b => (b.listId ?? 'global') === listId));
   }
 
-  // Sync to Supabase (best-effort — failure does not revert the local remove)
-  const token = await getAuthToken();
-  if (token) {
-    const base = apiBase();
-    try {
-      await fetch(
-        `${base}/api/wishlist/${encodeURIComponent(id)}?list=${encodeURIComponent(listId)}`,
-        { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
-      );
-    } catch {
-      // Network error — local state is already removed
-    }
-  }
+  await deleteFromWishlist(`/${encodeURIComponent(id)}?list=${encodeURIComponent(listId)}`);
 }
 
 export async function removeSaved(id: string): Promise<void> {
@@ -519,6 +550,7 @@ export async function removeSaved(id: string): Promise<void> {
   for (const place of all.filter(b=>b.id===id)) await withWriteLock(()=>remember(knownOwner(),place,false));
   const remaining = all.filter((b) => b.id !== id);
   await _storage.setItem(key, JSON.stringify(remaining));
+  badgeReads.delete(key);
 
   // When the last place is removed, the category-filter key for the global
   // bookmark list becomes stale. Clear it as a fire-and-forget cleanup so
@@ -529,19 +561,7 @@ export async function removeSaved(id: string): Promise<void> {
       .catch(() => {});
   }
 
-  // Sync to Supabase (best-effort — failure does not revert the local remove)
-  const token = await getAuthToken();
-  if (token) {
-    const base = apiBase();
-    try {
-      await fetch(
-        `${base}/api/wishlist/${encodeURIComponent(id)}`,
-        { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
-      );
-    } catch {
-      // Network error — local state is already removed
-    }
-  }
+  await deleteFromWishlist(`/${encodeURIComponent(id)}`);
 }
 
 // ── WP-10 (census-trips §77, decision WP10-D1): local-only access for the
@@ -564,4 +584,13 @@ export function ensureSavedInList(place: BookmarkedPlace, listId: string): Promi
     all.unshift({ ...place, listId, savedAt: place.savedAt || Date.now() });
     await writeAll(all);
   });
+}
+
+type PendingListener = (owner: string, changes: readonly PendingPlaceChange[]) => void;
+const pendingListeners = new Set<PendingListener>();
+
+/** Hear what this device still has to tell the server, each time that changes. Returns an unsubscribe. */
+export function onPendingPlaceChanges(listener: PendingListener): () => void {
+  pendingListeners.add(listener);
+  return () => { pendingListeners.delete(listener); };
 }

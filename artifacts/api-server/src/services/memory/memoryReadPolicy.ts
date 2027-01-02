@@ -33,7 +33,7 @@
  *
  * `routes/memories.ts` imports every symbol here and re-derives none of them.
  */
-import { logger } from "../../lib/logger.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; import { readBlockExclusions } from "../../lib/exclusionSet.js";
+import { logger } from "../../lib/logger.js"; import { withoutBlockedMembers } from "../../lib/circleMembers.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; import { readBlockExclusions } from "../../lib/exclusionSet.js";
 
 // ── Visibility helpers ─────────────────────────────────────────────────────────
 
@@ -85,13 +85,15 @@ export type MemoryReadSurface = "single" | "profile" | "trip" | "public_feed" | 
  * Spec v1 §23 `canReadMemory(userId, memoryId, surface)`.
  *
  * Determines whether `viewerId` can read a memory row given raw DB data, ON THE
- * NAMED SURFACE. Always returns true for the owner.
+ * NAMED SURFACE. Always returns true for the owner. For everybody else the owner's account decides too (lib/contentOwnerAccounts.ts); a list asks for all its owners at once and passes the answer as `owners`.
  */
 export async function canReadMemory(
   sc: any,
   memory: any,
   viewerId: string | null,
   surface: MemoryReadSurface,
+  pageRelationships?: Map<string, Promise<boolean>>,
+  recapCrew?: { tripId: string; ids: ReadonlySet<string> }, owners?: Pick<AskedOwners, "isOpen">,
 ): Promise<boolean> {
   if (viewerId === memory.owner_id) return true;
   if (memory.state !== "published") return false;
@@ -99,7 +101,7 @@ export async function canReadMemory(
   const vis: MemoryVisibility = memory.visibility ?? "only_me";
 
   if (vis === "only_me") return false;
-
+  if (owners ? !owners.isOpen(memory.owner_id) : (await refusedOwners(sc, viewerId, [memory.owner_id], undefined, `memory, ${surface}`)).size > 0) return false; // banned, suspended, deactivated, leaving, or unreadable
   // The public surface admits exactly one visibility class, before any
   // relationship is consulted. Everything below this line is the addressed-read
   // ladder and must not run for the feed.
@@ -126,6 +128,23 @@ export async function canReadMemory(
     return false;
   }
 
+  // The row-specific state, explicit grants and hides above are always evaluated.
+  // Only common relationship facts are shared within one profile or recap request.
+  if ((surface === "profile" || surface === "trip") && pageRelationships) {
+    const key = JSON.stringify([viewerId, memory.owner_id, vis, vis === "trip_crew" ? memory.trip_id : null]);
+    const prior = pageRelationships.get(key);
+    if (prior) return prior;
+    const checked = readMemoryRelationship(sc, memory, viewerId, surface, vis, recapCrew);
+    pageRelationships.set(key, checked);
+    return checked;
+  }
+  return readMemoryRelationship(sc, memory, viewerId, surface, vis);
+}
+
+async function readMemoryRelationship(
+  sc: any, memory: any, viewerId: string, surface: MemoryReadSurface, vis: MemoryVisibility,
+  recapCrew?: { tripId: string; ids: ReadonlySet<string> },
+): Promise<boolean> {
   // EVERY GATE READ BELOW BINDS AND INSPECTS `.error`.
   //
   // supabase-js RESOLVES on a database error, so the old `Boolean(data)` /
@@ -179,18 +198,19 @@ export async function canReadMemory(
     // repaired the identical shape in the RLS policy behind highlights;
     // routes/highlights.ts and routes/stories.ts carry the app-side rule. This
     // is the third copy, and it was the loosest of the three.
-    const crew = await acceptedCrewOfTrip(sc, memory.trip_id);
+    const crew = surface === "trip" && recapCrew && recapCrew.tripId === memory.trip_id
+      ? { ok: true as const, ids: recapCrew.ids } : await acceptedCrewOfTrip(sc, memory.trip_id);
     if (!crew.ok) return denyUnreadable("trip_members", crew.error);
     return crew.ids.has(viewerId) && crew.ids.has(memory.owner_id as string);
   }
 
   if (vis === "circle_only") {
-    const { data, error } = await sc
+    const { data, error } = await withoutBlockedMembers<any>(sc, { ownerId: memory.owner_id as string, memberId: viewerId }, sc
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", memory.owner_id)
       .eq("other_id", viewerId)
-      .maybeSingle();
+      .maybeSingle());
     if (error) return denyUnreadable("circle_memberships", error);
     return Boolean(data);
   }
@@ -211,7 +231,7 @@ export async function canReadMemory(
  * ============================================================================ */
 const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
 
-function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null }): boolean {
+export function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null }): boolean {
   if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role)) return false;
   return r.status == null || r.status === "accepted";
 }
@@ -219,27 +239,27 @@ function isAcceptedMembershipRow(r: { role?: string | null; status?: string | nu
 /**
  * The accepted crew of `tripId` — accepted trip_members rows, plus the
  * trips.owner_id fallback when the owner holds no row (the row wins when one
- * exists, so an owner whose own row says status='removed' is NOT crew).
+ * exists, so an owner whose own row says status='removed' is NOT crew). Whoever only holds the record of an ended trip is no crew (isLiveTripMember); `withRecordHolders` counts them, for a caller that wants everybody who may know of the crew. `everOn`: who is on the trip or was, for asking whose Memories are of it; an invitation and a declined one are neither.
  */
 export async function acceptedCrewOfTrip(
   sc: any,
-  tripId: string,
-): Promise<{ ok: true; ids: Set<string> } | { ok: false; error: unknown }> {
+  tripId: string, options: { withRecordHolders?: boolean } = {},
+): Promise<{ ok: true; ids: Set<string>; everOn: Set<string> } | { ok: false; error: unknown }> {
   const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
   if (trip.error) return { ok: false, error: trip.error };
-  const ids = new Set<string>();
+  const ids = new Set<string>(), everOn = new Set<string>();
   const rowUsers = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
-    rowUsers.add(r.user_id as string);
-    if (isAcceptedMembershipRow(r)) ids.add(r.user_id as string);
+    rowUsers.add(r.user_id as string); if (wasEverOnTrip(r)) everOn.add(r.user_id as string); // somebody who left keeps the role they had
+    if (isAcceptedMembershipRow(r) && (options.withRecordHolders || retainedAccessOf(r) !== "retained_record_only")) ids.add(r.user_id as string);
   }
   const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
-  if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);
-  return { ok: true, ids };
+  if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId); if (ownerId) everOn.add(ownerId);
+  return { ok: true, ids, everOn };
 }
 
 /** Check blocks in both directions. Returns true if blocked. */
@@ -304,13 +324,13 @@ export async function blockedAmong(
 export async function canCompassReadMemory(
   sc: any,
   memory: any,
-  viewerId: string,
+  viewerId: string, owners?: AskedOwners,
 ): Promise<boolean> {
   const ownerId = memory?.owner_id as string | null | undefined;
   if (typeof ownerId === "string" && ownerId !== viewerId) {
     if (await isBlocked(sc, viewerId, ownerId)) return false;
   }
-  return canReadMemory(sc, memory, viewerId, "compass");
+  return canReadMemory(sc, memory, viewerId, "compass", undefined, undefined, owners);
 }
 
 /* ============================================================================
@@ -421,4 +441,67 @@ export async function canPublishMemory(
   }
 
   return { ok: true, audience: vis };
+}
+
+import { refusedOwners, type AskedOwners } from "../../lib/contentOwnerAccounts.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
+
+/**
+ * May this viewer open this memory? The whole answer of GET /memories/:id for a row that is there: a block in either
+ * direction, then the ladder. lib/reportTargetAccess.ts asks it too: whoever may open a memory may report it, and nobody else.
+ */
+export async function canOpenMemory(sc: any, memory: any, viewerId: string): Promise<boolean> {
+  if (memory.owner_id === viewerId) return true;
+  return !(await isBlocked(sc, viewerId, memory.owner_id)) && canReadMemory(sc, memory, viewerId, "single");
+}
+
+/** On the trip now, or once: whose Memories are of it. An invitation and a declined one never were. */
+function wasEverOnTrip(r: { role?: string | null; status?: string | null }): boolean {
+  return ACCEPTED_TRIP_ROLES.has(r.role ?? "") && ["accepted", "left", "removed"].includes(r.status ?? "accepted");
+}
+
+/** So many people on so many trips are at most 900 rows: one read holds them all (ROWS_PER_READ). */
+const SEATS_AT_ONCE = 30;
+
+/**
+ * These Memories, without the trip on those whose maker never was on it: anybody could once name any trip. The trip's own
+ * people tell it, and for whoever has no such row the trip's chat (hadPlaceInTripChat). `everOn` of acceptedCrewOfTrip
+ * asks only the first: the assistant no longer tells the trip of somebody the organizer took off it. Null when it could
+ * not be read.
+ */
+export async function withoutForeignTrips<T extends { owner_id?: string | null; trip_id?: string | null }>(sc: any, memories: readonly T[]): Promise<T[] | null> {
+  const seatOf = (m: T) => `${m.trip_id} ${m.owner_id}`;
+  const asked = [...new Map(memories.filter((m) => m.trip_id && m.owner_id).map((m) => [seatOf(m), m])).values()];
+  const theirs = new Set<string>();
+  for (let at = 0; at < asked.length; at += SEATS_AT_ONCE) {
+    const part = asked.slice(at, at + SEATS_AT_ONCE), trips = [...new Set(part.map((m) => m.trip_id))], people = [...new Set(part.map((m) => m.owner_id))];
+    const [organized, seats] = await Promise.all([
+      sc.from("trips").select("id, owner_id").in("id", trips),
+      sc.from("trip_members").select("trip_id, user_id, role, status").in("trip_id", trips).in("user_id", people),
+    ]);
+    const error = organized.error ?? seats.error;
+    if (error) { logger.warn({ err: error }, "memories: who is or was on their trips could not be read"); return null; }
+    for (const t of (organized.data ?? []) as any[]) theirs.add(`${t.id} ${t.owner_id}`);
+    for (const r of ((seats.data ?? []) as any[]).filter(wasEverOnTrip)) theirs.add(`${r.trip_id} ${r.user_id}`);
+    const left = part.filter((m) => !theirs.has(seatOf(m)));
+    const chat = await hadPlaceInTripChat(sc, left.map((m) => m.trip_id!), left.map((m) => m.owner_id!));
+    if (chat.error) { logger.warn({ err: chat.error }, "memories: who was in the chat of their trips could not be read"); return null; }
+    for (const seat of chat.seats) theirs.add(seat);
+  }
+  return memories.map((m) => (!m.trip_id || theirs.has(seatOf(m)) ? m : { ...m, trip_id: null }));
+}
+
+/**
+ * Who has or had a place in the chat of these trips, as "trip person". The organizer's removal deletes the row of the
+ * trip, and somebody who left and is asked back holds an invitation in its place. The place in the chat is closed and
+ * stays, and only somebody who was on the trip got one. A trip without a chat has no such trace.
+ */
+async function hadPlaceInTripChat(sc: any, tripIds: readonly string[], people: readonly string[]): Promise<{ seats: string[]; error?: unknown }> {
+  if (people.length === 0) return { seats: [] };
+  const chats = await sc.from("message_threads").select("id, trip_id").eq("thread_type", "trip").in("trip_id", [...new Set(tripIds)]);
+  if (chats.error) return { seats: [], error: chats.error };
+  const tripOf = new Map(((chats.data ?? []) as any[]).map((t) => [t.id as string, t.trip_id as string]));
+  if (tripOf.size === 0) return { seats: [] };
+  const places = await sc.from("message_thread_members").select("thread_id, user_id").in("thread_id", [...tripOf.keys()]).in("user_id", [...new Set(people)]);
+  if (places.error) return { seats: [], error: places.error };
+  return { seats: ((places.data ?? []) as any[]).map((p) => `${tripOf.get(p.thread_id)} ${p.user_id}`) };
 }

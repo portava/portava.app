@@ -121,10 +121,11 @@ const PROFILE = { id: OWNER, handle: "o", username: "o", verified: true };
  * @param tier            what the preference row SAYS (null = no row at all)
  * @param failPrefsRead   make ONLY the preference read resolve an error
  */
-function client(tier: string | null, failPrefsRead: boolean) {
+function client(tier: string | null, failPrefsRead: boolean, showStamps = true) {
   return makeFailClosedClient({
     rows: {
       profiles: [PROFILE],
+      profile_privacy_settings: [{ user_id: OWNER, show_stamps: showStamps }],
       user_stamps: [A_STAMP],
       passport_stamps: [],
       passport_memories: [A_MEMORY],
@@ -241,6 +242,16 @@ test("5. the yearbook says 'unavailable', not 'the owner hid it'", async () => {
     callerCtx: "public" as const,
     viewerId: STRANGER,
   };
+
+  const hidden = client("public", false, false);
+  const shelf = await buildPassportProjection(hidden, OWNER, STRANGER, projOpts(PUBLIC_RESOLUTION));
+  assert.deepEqual(shelf!.stamps, []);
+  assert.equal(shelf!.stats.stamps, 0);
+  assert.equal(shelf!.memories.length, 1);
+  const own = await buildPassportProjection(hidden, OWNER, OWNER, projOpts(SELF_RESOLUTION));
+  assert.equal(own!.stamps.length, 1);
+  const withheld = await buildYearbook(hidden, OWNER, perms);
+  assert.equal(withheld.exclusions.find((e: any) => e.collection === "stamps")?.reason, "visibility");
 
   // Control: healthy + public → the yearbook narrates the stamp.
   const healthy = await buildYearbook(client("public", false), OWNER, perms);

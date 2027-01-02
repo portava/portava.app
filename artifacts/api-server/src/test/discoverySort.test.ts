@@ -234,6 +234,8 @@ function makeCacheFakeClient(opts: {
       return chain([]);
     },
     rpc(fnName: string, args: Record<string, unknown>) {
+      // Exercise the compatibility path on a database predating bookmark reconciliation.
+      if (fnName === "sync_discovery_osm_bookmark") return Promise.resolve({ data: null, error: { code: "SCHEMA_MISSING" } });
       if (fnName === "decrement_discovery_place_saved_count") {
         const row = dp.find((r) => r.id === args["p_id"]) as any;
         if (row) {
@@ -241,6 +243,14 @@ function makeCacheFakeClient(opts: {
           row.saved_count = newCount;
           return Promise.resolve({ data: newCount, error: null });
         }
+      }
+      if (fnName === "discovery_save_community_place") { // 4355: the row and the count together
+        if (!dps.some((r) => r.user_id === args["actor"] && r.place_id === args["item"])) {
+          dps.push({ user_id: args["actor"], place_id: args["item"] });
+          const row = dp.find((r) => r.id === args["item"]) as any;
+          if (row) row.saved_count += 1;
+        }
+        return Promise.resolve({ data: true, error: null });
       }
       return Promise.resolve({ data: null, error: null });
     },
@@ -506,7 +516,7 @@ describe("GET /discovery?sortBy=popular", () => {
     // Inject a fresh OSM cache entry for the destination used in the request.
     // Cache key: "${destination.toLowerCase()}:${category}:${radiusKm}"
     // Request uses destination=MergeCity, category=for_you (default), radiusKm=10
-    const cacheKey = "mergecity:for_you:10";
+    const cacheKey = "mergecity:for_you:10:at(25.77,-80.19)";
     _injectTestCacheEntry(cacheKey, [osmPlace]);
     _setTestDbPlacesOverride(async () => [dbPlace]);
 

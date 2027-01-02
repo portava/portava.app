@@ -13,26 +13,23 @@ import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Stamp, Info, Zap, Car, Phone } from 'lucide-react-native';
+import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { Zap, Car, type LucideIcon } from 'lucide-react-native';
 import { getMyPassportStamps } from '../../../src/services/passportStamps.ts';
 import type { PassportStampNew } from '../../../src/services/passportStamps.ts';
+import { BookPage, BookRow, BookSection, BookWaiting } from '../../../src/features/passport/book.tsx';
 import { StampGrid } from '../../../src/components/stamps/StampGrid.tsx';
 import { StampDetailModal } from '../../../src/components/stamps/StampDetailModal.tsx';
 import { getCountryEssentials, type CountryEssentials } from '../../../src/services/countryEssentials.ts';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts';
+import { brand, corner, voice } from '../../../src/theme/brand.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
 
 // ── Country essentials card ────────────────────────────────────────────────────
 
 function plugHint(plugTypes: string[]): string {
   if (!plugTypes.length) return '';
-  return `Type ${plugTypes.join(', ')} — bring a universal adapter`;
+  return `Type ${plugTypes.join(', ')}. Bring a universal adapter`;
 }
 
 function driveLabel(side: string | null): string {
@@ -44,65 +41,39 @@ function CountryEssentialsCard({ essentials }: { essentials: CountryEssentials }
   const e = essentials;
   const hasEmergency = !!(e.emergency.all || e.emergency.police || e.emergency.ambulance || e.emergency.fire);
 
+  const power = [
+    e.voltage != null ? `${e.voltage}V` : null,
+    e.frequency != null ? `${e.frequency}Hz` : null,
+  ].filter(Boolean).join(' / ');
+  const hasPower = e.plugTypes.length > 0 || !!power;
+  // A country with emergency numbers alone has no heading over nothing.
+  const hasFacts = hasPower || !!e.driveSide;
+  const numbers = ([['All', e.emergency.all], ['Police', e.emergency.police], ['Ambulance', e.emergency.ambulance], ['Fire', e.emergency.fire]] as const).filter(([, number]) => number);
+
   return (
-    <View style={es.card} accessibilityLabel="Good to know">
-      <View style={es.cardHeader}>
-        <Info size={14} color={color.deep} />
-        <Text style={es.cardTitle}>Good to know</Text>
-      </View>
-
-      {/* Plug / power */}
-      {(e.plugTypes.length > 0 || e.voltage != null || e.frequency != null) && (
-        <View style={es.row}>
-          <Zap size={13} color={color.mute} />
-          <View style={es.rowText}>
-            {e.plugTypes.length > 0 && (
-              <Text style={es.rowPrimary}>{plugHint(e.plugTypes)}</Text>
-            )}
-            {(e.voltage != null || e.frequency != null) && (
-              <Text style={es.rowSecondary}>
-                {[
-                  e.voltage != null ? `${e.voltage}V` : null,
-                  e.frequency != null ? `${e.frequency}Hz` : null,
-                ].filter(Boolean).join(' / ')}
-              </Text>
-            )}
-          </View>
-        </View>
-      )}
-
-      {/* Drive side */}
-      {e.driveSide && (
-        <View style={es.row}>
-          <Car size={13} color={color.mute} />
-          <Text style={[es.rowPrimary, { marginLeft: space.xs }]}>
-            {driveLabel(e.driveSide)}
-          </Text>
-        </View>
-      )}
+    <View accessibilityLabel="Good to know">
+      {hasFacts ? (
+        <BookSection title="Good to know">
+          {/* Plug / power */}
+          {hasPower ? (
+            <Fact icon={Zap} title={e.plugTypes.length > 0 ? plugHint(e.plugTypes) : power} sub={e.plugTypes.length > 0 ? power : null} />
+          ) : null}
+          {/* Drive side */}
+          {e.driveSide ? <Fact icon={Car} title={driveLabel(e.driveSide)} /> : null}
+        </BookSection>
+      ) : null}
 
       {/* Emergency numbers */}
       {hasEmergency && (
-        <View style={es.emergencyBlock}>
-          <View style={es.row}>
-            <Phone size={13} color="#EF4444" />
-            <Text style={[es.rowPrimary, { marginLeft: space.xs, color: color.ink }]}>
-              Emergency numbers
-            </Text>
-          </View>
-          <View style={es.emergencyNumbers}>
-            {e.emergency.all && (
-              <Text style={es.emergencyNum}>All: <Text style={es.emergencyNumBold}>{e.emergency.all}</Text></Text>
-            )}
-            {e.emergency.police && (
-              <Text style={es.emergencyNum}>Police: <Text style={es.emergencyNumBold}>{e.emergency.police}</Text></Text>
-            )}
-            {e.emergency.ambulance && (
-              <Text style={es.emergencyNum}>Ambulance: <Text style={es.emergencyNumBold}>{e.emergency.ambulance}</Text></Text>
-            )}
-            {e.emergency.fire && (
-              <Text style={es.emergencyNum}>Fire: <Text style={es.emergencyNumBold}>{e.emergency.fire}</Text></Text>
-            )}
+        <View style={es.emergency}>
+          <Text accessibilityRole="header" style={es.emergencyTitle}>Emergency numbers</Text>
+          <View style={es.numbers}>
+            {numbers.map(([who, number]) => (
+              <View key={who} style={es.number} accessible accessibilityLabel={`${who}: ${number}`}>
+                <Text style={es.numberText}>{number}</Text>
+                <Text style={es.who}>{who}</Text>
+              </View>
+            ))}
           </View>
           {/* ALWAYS render disclaimer for emergency sections — safety requirement */}
           <Text style={es.disclaimer} accessibilityRole="text">
@@ -114,12 +85,13 @@ function CountryEssentialsCard({ essentials }: { essentials: CountryEssentials }
   );
 }
 
+const Fact = ({ icon, title, sub }: { icon: LucideIcon; title: string; sub?: string | null }) => <BookRow icon={icon} title={title} sub={sub} />;
+
 // ── Main screen ────────────────────────────────────────────────────────────────
 
 export default function CountryStampsScreen() {
   const { country: rawCountry } = useLocalSearchParams<{ country: string }>();
   const country = Array.isArray(rawCountry) ? rawCountry[0] : (rawCountry ?? '');
-  const insets = useSafeAreaInsets();
 
   const [stamps, setStamps] = useState<PassportStampNew[]>([]);
   const [loading, setLoading] = useState(true);
@@ -137,7 +109,7 @@ export default function CountryStampsScreen() {
     if (res.ok) {
       setStamps(res.data);
     } else {
-      setError(res.message ?? 'Could not load stamps');
+      setError(errorCopy(res.message, 'Could not load stamps'));
     }
   }, [country]);
 
@@ -160,38 +132,21 @@ export default function CountryStampsScreen() {
     setSelected((prev) => (prev?.id === updated.id ? updated : prev));
   }, []);
 
+  // A revoked stamp stays in the collection and is not counted as earned, as on every other page.
+  const earned = stamps.filter((st) => !st.isRevoked).length;
+  // The last word of the country hangs; a long name keeps the others in the line above.
+  const words = country.trim().split(/\s+/);
+
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <View style={s.titleRow}>
-          <Stamp size={16} color={color.signal} />
-          <Text style={s.title} numberOfLines={1}>{country}</Text>
-        </View>
-        {/* Spacer to balance the back button */}
-        <View style={s.backBtn} />
-      </View>
-
-      {/* Subtitle */}
-      {!loading && !error && (
-        <Text style={s.subtitle}>
-          {stamps.length} {stamps.length === 1 ? 'stamp' : 'stamps'} earned
-        </Text>
-      )}
-
-      {/* Content */}
-      <ScrollView
-        style={s.scroll}
-        contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xl }]}
-        showsVerticalScrollIndicator={false}
+    <View style={s.root}>
+      <BookPage
+        name={country}
+        lead={['Stamps from', ...words.slice(0, -1)].join(' ')} accent={words[words.length - 1] || 'here'}
+        note={!loading && !error ? `${earned} ${earned === 1 ? 'stamp' : 'stamps'} earned` : null}
+        onBack={() => returnToPreviousScreen('/(tabs)/passport')} backLabel="Back"
       >
         {loading && stamps.length === 0 ? (
-          <View style={s.center}>
-            <ActivityIndicator color={color.signal} />
-          </View>
+          <BookWaiting label="Loading stamps" rows={3} tall={0} />
         ) : (
           <StampGrid
             stamps={stamps}
@@ -206,12 +161,8 @@ export default function CountryStampsScreen() {
         )}
 
         {/* "Good to know" — country essentials block */}
-        {essentials != null && (
-          <View style={s.essentialsWrapper}>
-            <CountryEssentialsCard essentials={essentials} />
-          </View>
-        )}
-      </ScrollView>
+        {essentials != null && <CountryEssentialsCard essentials={essentials} />}
+      </BookPage>
 
       <StampDetailModal
         stamp={selected}
@@ -226,119 +177,18 @@ export default function CountryStampsScreen() {
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: {
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-  },
-  title: {
-    ...t.title,
-    fontSize: 17,
-    color: color.ink,
-  },
-  subtitle: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    paddingVertical: space.xs,
-    paddingHorizontal: space.lg,
-  },
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: space.sm },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: 80,
-  },
-  essentialsWrapper: {
-    marginTop: space.xl,
-    marginHorizontal: space.md,
-    marginBottom: space.md,
-  },
+  root: { flex: 1, backgroundColor: brand.paper },
 });
 
 // ── Essentials card styles ─────────────────────────────────────────────────────
 
 const es = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.sm,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginBottom: space.xs,
-  },
-  cardTitle: {
-    ...t.bodyStrong,
-    color: color.deep,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.xs,
-  },
-  rowText: {
-    flex: 1,
-    gap: 2,
-  },
-  rowPrimary: {
-    ...t.body,
-    color: color.ink,
-    fontSize: 13,
-  },
-  rowSecondary: {
-    ...t.small,
-    color: color.mute,
-  },
-  emergencyBlock: {
-    gap: space.xs,
-    marginTop: space.xs,
-  },
-  emergencyNumbers: {
-    paddingLeft: 21,
-    gap: 2,
-  },
-  emergencyNum: {
-    ...t.small,
-    color: color.mute,
-  },
-  emergencyNumBold: {
-    fontWeight: '700',
-    color: color.ink,
-  },
-  disclaimer: {
-    ...t.small,
-    color: color.faint,
-    fontStyle: 'italic',
-    marginTop: space.xs,
-    paddingLeft: 21,
-  },
+  /** The numbers one may need in a hurry: on ink, as large as they come. */
+  emergency: { marginHorizontal: 16, marginTop: 22, borderRadius: corner.card, backgroundColor: brand.ink, padding: 22, gap: 14 },
+  emergencyTitle: { ...voice.card, color: brand.paper },
+  numbers: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 28, rowGap: 14 },
+  number: { minWidth: 74 },
+  numberText: { ...voice.code, fontSize: 44, lineHeight: 47, color: brand.accent, fontVariant: ['tabular-nums'] },
+  who: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.paper },
+  disclaimer: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: '#D4D4DA' },
 });

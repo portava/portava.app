@@ -14,6 +14,7 @@
  * GET  /stamps/country/:country            — public stamps for a country
  * GET  /stamps/:stampId                    — single user_stamp (visibility-gated)
  * PATCH /stamps/:userStampId/visibility    — update stamp visibility (owner only)
+ * PATCH /stamps/:userStampId/style      — save or reset the owner’s stamp front
  * PATCH /stamps/:userStampId/display       — toggle display_on_passport (owner only)
  * POST /stamps/check-eligibility           — dry-run eligibility check
  * POST /stamps/recalculate/me              — safe idempotent recalculate for caller
@@ -23,12 +24,15 @@
  * trigger/service code). Admin HTTP award goes through /api/admin/stamps/award.
  */
 
+import { patchStyleSchema, readStampStyles, readableFronts, visibleFront } from "../services/passport/stampStyles.js";
 import { Router } from "express";
+import { buildStampCollections, withUnlockInstructions } from "../services/passport/stampCollections.js";
+import { TRIP_STAMP_TARGETS, tripStampProgress } from "../services/passport/tripStampProgress.js";
 import { z } from "zod";
-import { requireUser, sendError, safeSecretEquals, optionalUserFromToken } from "../lib/http.js";
+import { requireUser, sendError, safeSecretEquals, optionalUserFromToken } from "../lib/http.js"; import { isAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
 import type { CallerContext } from "../services/passport/PassportPrivacyGuard.js";
-import { filterStampsV2 } from "../services/passport/PassportPrivacyGuard.js";
+import { filterStampsV2 } from "../services/passport/PassportPrivacyGuard.js"; import { passportAudience } from "../services/passport/PassportAudience.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js";
 import {
   awardStamp,
   checkEligibility,
@@ -36,7 +40,8 @@ import {
 } from "../services/passport/StampAwardEngine.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
-import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js"; import { readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
+import { readStampsHiddenOwners } from "../services/passport/PassportPrivacyGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js"; import { achievementVerification, readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
 
 const router = Router();
 
@@ -145,12 +150,12 @@ async function filterFeedByOwnerPrivacy(
 
   const { data: profs, error: profErr } = await sc
     .from("profiles")
-    .select("id, passport_visibility")
+    .select("id, passport_visibility, is_private")
     .in("id", ownerIds);
   if (profErr) return []; // fail closed — cannot confirm privacy → expose nothing
-  const privateSet = new Set(
-    ((profs ?? []) as any[]).filter((p) => p.passport_visibility === "private").map((p) => p.id),
-  );
+  const privateSet = new Set([ // a private account keeps its stamps as a private passport does; so does one that is closed or banned
+    ...((profs ?? []) as any[]).filter((p) => p.passport_visibility === "private" || p.is_private === true).map((p) => p.id),
+    ...(await refusedOwners(sc, callerId, ownerIds, undefined, "stamp feeds")).keys()]);
 
   // census-telegraph T220: the shared reader, not a private copy of it. Both
   // directions over these owners — the same two `.in()` reads, chunked at
@@ -161,8 +166,12 @@ async function filterFeedByOwnerPrivacy(
   if (!blocks.ok) return []; // fail closed — an unreadable blocks table denies
   const blockedSet = blocks.ids;
 
+  const hiddenStamps = await readStampsHiddenOwners(sc, ownerIds);
+  if (!hiddenStamps) return []; // fail closed — an unread "Show stamps" opt-out exposes nothing
+
   return rows.filter(
-    (r) => r.user_id === callerId || (!privateSet.has(r.user_id) && !blockedSet.has(r.user_id)),
+    (r) => r.user_id === callerId
+      || (!privateSet.has(r.user_id) && !blockedSet.has(r.user_id) && !hiddenStamps.has(r.user_id)),
   );
 }
 
@@ -198,7 +207,7 @@ function requireInternalSecret(req: any, res: any): boolean {
 let _hasArtworkCol: boolean | null = null;
 let _artProbeAt = 0;
 
-async function artCol(sc: any): Promise<string> {
+async function artCol(sc: any): Promise<"" | ", universal_artwork_url"> {
   const now = Date.now();
   if (_hasArtworkCol === null || (_hasArtworkCol === false && now - _artProbeAt > 60_000)) {
     const { error } = await sc.from("stamp_definitions").select("universal_artwork_url").limit(1);
@@ -217,22 +226,24 @@ router.get("/stamps/definitions", async (req, res) => {
   const category = req.query.category as string | undefined;
   const stampType = req.query.type as string | undefined;
 
-  let query = sc
-    .from("stamp_definitions")
-    .select(
-      "id, slug, name, description, stamp_type, category, icon_url" + (await artCol(sc)) + ", rarity, " +
-      "is_repeatable, max_awards_per_user, visibility_default, city, country, starts_at, ends_at",
-    )
+  // Keep both selects statically typed, including on databases without
+  // the optional artwork column.
+  const catalog = sc.from("stamp_definitions");
+  const columns = "id, slug, name, description, stamp_type, category, icon_url, rarity, is_repeatable, max_awards_per_user, visibility_default, city, country, starts_at, ends_at";
+  const selected = await artCol(sc)
+    ? catalog.select(`${columns}, universal_artwork_url` as const)
+    : catalog.select(columns);
+  let query = selected
     .eq("is_active", true)
     .order("category")
     .order("rarity");
 
-  if (category) query = (query as any).eq("category", category);
-  if (stampType) query = (query as any).eq("stamp_type", stampType);
+  if (category) query = query.eq("category", category);
+  if (stampType) query = query.eq("stamp_type", stampType);
 
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ definitions: data ?? [] });
+  res.json({ definitions: (data ?? []).map(withUnlockInstructions) });
 });
 
 // ── GET /stamps/me ────────────────────────────────────────────────────────────
@@ -274,7 +285,7 @@ router.get("/stamps/me", async (req, res) => {
   // Owner sees all stamps including revoked and hidden — use full column set with metadata
   let query = sc
     .from("user_stamps")
-    .select(OWNER_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
+    .select(OWNER_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
     .eq("user_id", user.id)
     .order("earned_at", { ascending: false })
     .range(offsetVal, offsetVal + limitVal - 1);
@@ -302,7 +313,11 @@ router.get("/stamps/me", async (req, res) => {
     total = offsetVal + rows.length + (rows.length === limitVal ? 1 : 0);
   }
 
-  const placeKeyed = !!(city || country); const shown = await formatStamps(sc, rows, { placeKeyed }); if (placeKeyed) total = offsetVal + shown.length + (rows.length === limitVal ? 1 : 0); res.json({ stamps: shown, total }); // H4: a ?city=/?country= read lists only stamps whose place may be shown
+  // H4: a city/country filter may list only stamps whose place may be shown.
+  const placeKeyed = !!(city || country);
+  const shown = await formatStamps(sc, rows, { placeKeyed, ownerId: user.id });
+  if (placeKeyed) total = offsetVal + shown.length + (rows.length === limitVal ? 1 : 0);
+  res.json({ stamps: shown, total });
 });
 
 // ── GET /stamps/me/unified ────────────────────────────────────────────────────
@@ -324,7 +339,13 @@ router.get("/stamps/me/unified", async (req, res) => {
     buildUnifiedStamps(sc, user.id),
     unifiedViewEnabled(sc),
   ]);
-  res.json({ ...result, enabled });
+  // Decorate only the owner's final results. Counts and yearbook projections
+  // also use the unified service but have no need for personal labels.
+  const fronts = await readStampStyles(sc, result.stamps.flatMap(s =>
+    s.source === "v2_achievement" && s.userStampId ? [{ id: s.userStampId, city: s.city }] : []));
+  const stamps = result.stamps.map(s => s.userStampId
+    ? { ...s, ...visibleFront(fronts.get(s.userStampId), true) } : s);
+  res.json({ ...result, stamps, enabled });
 });
 
 // ── GET /stamps/me/progress ───────────────────────────────────────────────────
@@ -339,14 +360,48 @@ router.get("/stamps/me/progress", async (req, res) => {
 
   const { data, error } = await sc
     .from("stamp_progress")
-    .select("stamp_definition_id, progress_count, progress_target, updated_at, stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ")")
+    .select(`stamp_definition_id, progress_count, progress_target, updated_at, stamp_definitions(slug, name, description, is_active, icon_url${await artCol(sc)})` as const)
     .eq("user_id", user.id);
 
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ progress: data ?? [] });
+  if (!Array.isArray(data)) { sendError(res, "db_error", "Stamp progress is unavailable."); return; }
+  // Ignore stale counters for one-shot trip goals, even if the stamp is
+  // already held, revoked, or the current evidence could not be read.
+  const progress = data.filter(row => {
+    const embedded = row.stamp_definitions;
+    const def = Array.isArray(embedded) ? embedded[0] : embedded;
+    return !def || !Object.hasOwn(TRIP_STAMP_TARGETS, def.slug);
+  });
+  // The repeatable counter has no target by default. The two trip goals are
+  // non-repeatable, so measure the same completed trips as the award writer.
+  const goals = await tripStampProgress(sc, user.id);
+  res.json({ progress: [...progress, ...goals] });
 });
 
 // ── GET /stamps/me/collections ────────────────────────────────────────────────
+
+// Repeated awards can fill a page before we reach a new definition.
+// Read by the immutable primary key and never publish a partial count.
+async function readEarnedDefinitionIds(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string) {
+  const ids = new Set<string>();
+  const pageSize = 500;
+  let after: string | undefined;
+  for (;;) {
+    let query = sc.from("user_stamps")
+      .select("id, stamp_definition_id")
+      .eq("user_id", userId)
+      .eq("is_revoked", false)
+      .order("id").limit(pageSize);
+    if (after) query = query.gt("id", after);
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) return null;
+    for (const row of data) ids.add(row.stamp_definition_id);
+    if (data.length < pageSize) return ids;
+    const last = data[data.length - 1]?.id;
+    if (!last || (after && last <= after)) return null;
+    after = last;
+  }
+}
 
 router.get("/stamps/me/collections", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -356,38 +411,22 @@ router.get("/stamps/me/collections", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured"); return; }
 
-  const [collectionsRes, earnedRes] = await Promise.all([
+  const [collectionsRes, earnedDefIds, definitionsRes] = await Promise.all([
     sc.from("stamp_collections")
-      .select("id, slug, name, description, icon_url, stamp_collection_items(stamp_definition_id)")
+      .select("id, slug, name, description, icon_url, stamp_collection_items(stamp_definition_id, sort_order)")
       .eq("is_active", true),
-    sc.from("user_stamps")
-      .select("stamp_definition_id")
-      .eq("user_id", user.id)
-      .eq("is_revoked", false),
+    readEarnedDefinitionIds(sc, user.id),
+    sc.from("stamp_definitions")
+      .select("id, slug, name, description, category, rarity, city, country, starts_at, ends_at")
+      .eq("is_active", true).order("name"),
   ]);
 
-  if (collectionsRes.error || earnedRes.error) { sendError(res, "db_error", (collectionsRes.error ?? earnedRes.error)!.message); return; } // TM-social (PASS-F09): an unreadable user_stamps is not "0 earned"
-
-  const earnedDefIds = new Set(
-    ((earnedRes.data ?? []) as any[]).map((s: any) => s.stamp_definition_id),
-  );
-
-  const collections = ((collectionsRes.data ?? []) as any[]).map((col: any) => {
-    const items: any[] = col.stamp_collection_items ?? [];
-    const total = items.length;
-    const earned = items.filter((i: any) => earnedDefIds.has(i.stamp_definition_id)).length;
-    return {
-      id:          col.id,
-      slug:        col.slug,
-      name:        col.name,
-      description: col.description,
-      iconUrl:     col.icon_url,
-      total,
-      earned,
-      complete:    total > 0 && earned === total,
-    };
-  });
-
+  if (collectionsRes.error || !earnedDefIds || definitionsRes.error ||
+      !Array.isArray(collectionsRes.data) || !Array.isArray(definitionsRes.data)) {
+    sendError(res, "db_error", "Stamp collections are unavailable.");
+    return;
+  }
+  const collections = buildStampCollections(collectionsRes.data, definitionsRes.data, earnedDefIds);
   res.json({ collections });
 });
 
@@ -413,23 +452,27 @@ router.get("/stamps/user/:userId", async (req, res) => {
     const blocked = await isBlocked(sc, callerId, userId);
     if (blocked) { sendError(res, "forbidden", "User not available"); return; }
 
-    // Respect passport_visibility — the /stamps/profile/:username route hides a
-    // private passport, and this userId route must too, or it is a bypass.
-    const { data: prof } = await sc
-      .from("profiles").select("passport_visibility").eq("id", userId).maybeSingle();
-    if ((prof as any)?.passport_visibility === "private") { res.json({ stamps: [] }); return; }
+    // Respect the passport's own rule (PassportAudience) — the
+    // /stamps/profile/:username route hides a private passport, and this
+    // userId route must too, or it is a bypass. A private ACCOUNT is one too.
+    const { data: prof } = await sc.from("profiles").select("passport_visibility").eq("id", userId).maybeSingle();
+    if ((prof as any)?.passport_visibility === "private" || (await passportAudience(sc, userId, callerId)) !== "open") { res.json({ stamps: [] }); return; }
+
+    // "Show stamps" off in Privacy hides them from everyone but the owner.
+    const hiddenStamps = await readStampsHiddenOwners(sc, [userId]);
+    if (!hiddenStamps || hiddenStamps.has(userId)) { res.json({ stamps: [] }); return; }
   }
 
   if (isSelf) {
     // Owner path: sees all stamps including revoked and hidden, with metadata
     const { data, error } = await sc
       .from("user_stamps")
-      .select(OWNER_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
+      .select(OWNER_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
       .eq("user_id", userId)
       .order("earned_at", { ascending: false })
       .limit(200);
     if (error) { sendError(res, "db_error", error.message); return; }
-    res.json({ stamps: await formatStamps(sc, data ?? []) });
+    res.json({ stamps: await formatStamps(sc, data ?? [], { ownerId: userId }) });
     return;
   }
 
@@ -438,7 +481,7 @@ router.get("/stamps/user/:userId", async (req, res) => {
 
   let query = sc
     .from("user_stamps")
-    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
+    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
     .eq("user_id", userId)
     .eq("is_revoked", false)
     .eq("display_on_passport", true)
@@ -456,7 +499,7 @@ router.get("/stamps/user/:userId", async (req, res) => {
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  res.json({ stamps: await formatStamps(sc, data ?? [], { thirdParty: true }) }); // H4: another person's stamps never include an unevidenced presence claim
+  res.json({ stamps: await formatStamps(sc, data ?? [], { thirdParty: true, shownTo: callerId }) }); // H4: another person's stamps never include an unevidenced presence claim
 });
 
 // ── GET /stamps/profile/:username ─────────────────────────────────────────────
@@ -513,12 +556,19 @@ router.get("/stamps/profile/:username", async (req, res) => {
     }
   }
 
+  // "Show stamps" off in Privacy hides them from everyone but the owner (an
+  // unreadable setting hides them too: an unread opt-out is not "no opt-out").
+  if (callerCtx !== "owner") { if ((await passportAudience(sc, targetUserId, callerId)) !== "open") { res.json({ stamps: [] }); return; } // a private account, or one not in use
+    const hiddenStamps = await readStampsHiddenOwners(sc, [targetUserId]);
+    if (!hiddenStamps || hiddenStamps.has(targetUserId)) { res.json({ stamps: [] }); return; }
+  }
+
   // Load stamps — use OWNER_STAMP_COLS for owner (includes metadata), PUBLIC for others
   const colSet = callerCtx === "owner" ? OWNER_STAMP_COLS : PUBLIC_STAMP_COLS;
 
   let stampQuery = sc
     .from("user_stamps")
-    .select(colSet + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
+    .select(colSet + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
     .eq("user_id", targetUserId)
     .order("earned_at", { ascending: false })
     .limit(100);
@@ -537,7 +587,7 @@ router.get("/stamps/profile/:username", async (req, res) => {
     callerCtx,
   ) as any[];
 
-  const stamps = await formatStamps(sc, filtered, { thirdParty: callerCtx !== "owner" }); // H4: another person's stamps never include an unevidenced presence claim
+  const stamps = await formatStamps(sc, filtered, { thirdParty: callerCtx !== "owner", ownerId: callerId, shownTo: callerId }); // H4: another person's stamps never include an unevidenced presence claim
   res.json({ stamps });
 });
 
@@ -553,7 +603,7 @@ router.get("/stamps/recent", async (req, res) => {
 
   const { data, error } = await sc
     .from("user_stamps")
-    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
+    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
     .eq("is_revoked", false)
     .eq("visibility", "public")
     .eq("display_on_passport", true)
@@ -562,7 +612,7 @@ router.get("/stamps/recent", async (req, res) => {
 
   if (error) { sendError(res, "db_error", error.message); return; }
   const visible = await filterFeedByOwnerPrivacy(sc, auth.user.id, (data ?? []) as any[]);
-  res.json({ stamps: await formatStamps(sc, visible, { thirdParty: true }) }); // H4: the public feed never includes an unevidenced presence claim
+  res.json({ stamps: await formatStamps(sc, visible, { thirdParty: true, shownTo: auth.user.id }) }); // H4: the public feed never includes an unevidenced presence claim
 });
 
 // ── GET /stamps/city/:city ────────────────────────────────────────────────────
@@ -577,7 +627,7 @@ router.get("/stamps/city/:city", async (req, res) => {
 
   const { data, error } = await sc
     .from("user_stamps")
-    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
+    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
     .eq("city", req.params.city)
     .eq("is_revoked", false)
     .eq("visibility", "public")
@@ -586,7 +636,7 @@ router.get("/stamps/city/:city", async (req, res) => {
 
   if (error) { sendError(res, "db_error", error.message); return; }
   const visible = await filterFeedByOwnerPrivacy(sc, auth.user.id, (data ?? []) as any[]);
-  res.json({ stamps: await formatStamps(sc, visible, { placeKeyed: true }) }); // H4: "stamps in <city>" lists only evidenced presence stamps
+  res.json({ stamps: await formatStamps(sc, visible, { placeKeyed: true, shownTo: auth.user.id }) }); // H4: "stamps in <city>" lists only evidenced presence stamps
 });
 
 // ── GET /stamps/country/:country ──────────────────────────────────────────────
@@ -601,7 +651,7 @@ router.get("/stamps/country/:country", async (req, res) => {
 
   const { data, error } = await sc
     .from("user_stamps")
-    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
+    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
     .eq("country", req.params.country)
     .eq("is_revoked", false)
     .eq("visibility", "public")
@@ -610,7 +660,7 @@ router.get("/stamps/country/:country", async (req, res) => {
 
   if (error) { sendError(res, "db_error", error.message); return; }
   const visible = await filterFeedByOwnerPrivacy(sc, auth.user.id, (data ?? []) as any[]);
-  res.json({ stamps: await formatStamps(sc, visible, { placeKeyed: true }) }); // H4: "stamps in <country>" lists only evidenced presence stamps
+  res.json({ stamps: await formatStamps(sc, visible, { placeKeyed: true, shownTo: auth.user.id }) }); // H4: "stamps in <country>" lists only evidenced presence stamps
 });
 
 // ── GET /stamps/:stampId ──────────────────────────────────────────────────────
@@ -642,7 +692,7 @@ router.get("/stamps/:stampId", async (req, res) => {
 
   if (isOwner) {
     // Owner gets full metadata-included response
-    const [formatted] = await formatStamps(sc, [stamp]);
+    const [formatted] = await formatStamps(sc, [stamp], { ownerId: callerId });
     res.json({ stamp: formatted });
     return;
   }
@@ -655,7 +705,11 @@ router.get("/stamps/:stampId", async (req, res) => {
 
   // Block check
   const blocked = await isBlocked(sc, callerId, stamp.user_id);
-  if (blocked) { sendError(res, "not_found", "Stamp not found"); return; }
+  if (blocked || (await passportAudience(sc, stamp.user_id, callerId)) !== "open") { sendError(res, "not_found", "Stamp not found"); return; } // nor out of a passport that is closed to them
+
+  // "Show stamps" off in Privacy hides them from everyone but the owner.
+  const hiddenStamps = await readStampsHiddenOwners(sc, [stamp.user_id]);
+  if (!hiddenStamps || hiddenStamps.has(stamp.user_id)) { sendError(res, "not_found", "Stamp not found"); return; }
 
   // friends_only — require friendship
   if (stamp.visibility === "friends_only") {
@@ -665,7 +719,7 @@ router.get("/stamps/:stampId", async (req, res) => {
 
   // Non-owner: strip metadata from response (same as PUBLIC_STAMP_COLS exclusion)
   const { metadata: _stripped, ...publicStamp } = stamp;
-  const [formattedPublic] = await formatStamps(sc, [publicStamp], { thirdParty: true }); if (!formattedPublic) { sendError(res, "not_found", "Stamp not found"); return; } // H4: an unevidenced presence claim is not shown to someone else
+  const [formattedPublic] = await formatStamps(sc, [publicStamp], { thirdParty: true, shownTo: callerId }); if (!formattedPublic) { sendError(res, "not_found", "Stamp not found"); return; } // H4: an unevidenced presence claim is not shown to someone else
   res.json({ stamp: formattedPublic });
 });
 
@@ -741,6 +795,41 @@ router.patch("/stamps/:userStampId/display", async (req, res) => {
   if (!data) { sendError(res, "not_found", "Stamp not found or not yours"); return; }
 
   res.json({ id: userStampId, displayOnPassport: parsed.data.displayOnPassport });
+});
+
+// Decorations can follow the stamp's audience, but never supply evidence for a
+// place themselves. Re-check the source even when the client has an old stamp.
+router.patch("/stamps/:userStampId/style", async (req, res) => {
+  const { userStampId } = req.params;
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const parsed = patchStyleSchema.safeParse(req.body);
+  if (!isUuid(userStampId) || !parsed.success) { sendError(res, "invalid_payload", "Invalid stamp style"); return; }
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured"); return; }
+  const { personalStyle, expectedVersion } = parsed.data;
+  const { data: row, error } = await sc.from("user_stamps")
+    .select("id, user_id, is_revoked, city, source_type, source_id, stamp_definitions(slug)")
+    .eq("id", userStampId).eq("user_id", auth.user.id).eq("is_revoked", false).maybeSingle();
+  if (error) { sendError(res, "db_error"); return; }
+  if (!row?.city?.trim() || row.user_id !== auth.user.id || row.is_revoked) {
+    sendError(res, "not_found", "Stamp not found"); return;
+  }
+  const view = await readStampPresenceView(sc, [row]);
+  if (!view.mayShowPlace(row)) { sendError(res, "not_found", "Stamp not found"); return; }
+  const { data: revision, error: failed } = await sc.rpc("save_passport_stamp_style", {
+    p_user_stamp_id: row.id, p_owner_id: auth.user.id, p_expected_revision: expectedVersion, p_style: personalStyle,
+  });
+  // A newer editor may reach a server before the optional style RPC is installed.
+  if (failed?.code === "PGRST202" || failed?.code === "42883") {
+    res.status(503).json({ error: "feature_not_available", message: "Stamp editing is temporarily unavailable." });
+    return;
+  }
+  if (failed) { sendError(res, "db_error"); return; }
+  if (revision === -1) { sendError(res, "not_found", "Stamp not found"); return; }
+  if (revision === 0) { sendError(res, "conflict", "Stamp changed. Refresh before saving."); return; }
+  if (revision !== expectedVersion + 1) { sendError(res, "db_error"); return; }
+  res.set("Cache-Control", "private, no-store").json({ id: row.id, personalStyle, styleVersion: revision });
 });
 
 // ── POST /stamps/award (service-role internal only) ──────────────────────────
@@ -867,13 +956,13 @@ router.post("/stamps/recalculate/:userId", async (req, res) => {
   if (!auth) return;
   const { client, user } = auth;
 
-  const { data: profileData } = await client
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
+  // The role and the state of the account, read together by the shared
+  // predicate (lib/requireAdmin.ts): a deleted, deactivated or pending-deletion
+  // administrator is refused, and so is one whose account cannot be read.
+  // It sends nothing itself, so the refusal below is this route's own.
+  // Nothing is remembered: both are read for every request.
 
-  if (!profileData || (profileData as any).role !== "admin") {
+  if (!(await isAdmin(client, user.id))) {
     res.status(403).json({ error: "forbidden", message: "Admin role required" });
     return;
   }
@@ -1018,7 +1107,7 @@ function formatStamp(row: any, artworkMap?: Map<string, CatalogArtwork>) {
     id:                row.id,
     userId:            row.user_id,
     stampDefinitionId: row.stamp_definition_id,
-    definition:        row.stamp_definitions ?? undefined,
+    definition:        row.stamp_definitions ? withUnlockInstructions(row.stamp_definitions) : undefined,
     sourceType:        row.source_type,
     earnedAt:          row.earned_at,
     city:              row.city,
@@ -1058,16 +1147,27 @@ function formatStamp(row: any, artworkMap?: Map<string, CatalogArtwork>) {
 async function formatStamps(
   sc: ReturnType<typeof getServiceClient>,
   rows: any[],
-  opts: { placeKeyed?: boolean; thirdParty?: boolean } = {},
+  opts: { placeKeyed?: boolean; thirdParty?: boolean; ownerId?: string | null; shownTo?: string | null } = {}, // `shownTo`: whoever is not reading their own list (StampAudience)
 ): Promise<ReturnType<typeof formatStamp>[]> {
-  const view = await readStampPresenceView(sc as any, rows);
+  const view = await readStampPresenceView(sc as any, rows, undefined, opts.shownTo === undefined ? undefined : { shownTo: opts.shownTo });
   const kept = rows.filter((r) => (opts.placeKeyed ? view.mayShowPlace(r) : true) && (opts.thirdParty ? view.presenceClaimHolds(r) : true));
   const placed = withPresencePlaces(view, kept, ["city", "country"]);
-  const artworkMap = await buildCatalogArtworkMap(sc, placed);
+  const [artworkMap, styles] = await Promise.all([
+    buildCatalogArtworkMap(sc, placed),
+    readableFronts(sc, placed, opts.shownTo ?? opts.ownerId), // the personal design only for who may open the passport
+  ]);
   const shown = placed.map((r) =>
     !view.mayShowPlace(r) && typeof r.catalog_id === "string" && artworkMap.get(r.catalog_id)?.placeScoped ? { ...r, catalog_id: null } : r,
   );
-  return shown.map((r) => formatStamp(r, artworkMap));
+  return shown.map((r) => ({
+    ...formatStamp(r, artworkMap),
+    ...visibleFront(styles.get(r.id), !!opts.ownerId && r.user_id === opts.ownerId),
+    verificationLevel: achievementVerification(r, view),
+    // A public stamp is not permission to disclose a private trip identifier.
+    ...(opts.ownerId && opts.ownerId === r.user_id && !r.is_revoked &&
+        r.source_type === "trips" && isUuid(r.source_id) && view.mayShowPlace(r)
+      ? { tripId: r.source_id } : {}),
+  }));
 }
 
 export default router;

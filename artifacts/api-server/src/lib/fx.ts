@@ -147,7 +147,7 @@ export async function refreshFxRates(sc: any, fetchImpl?: FetchLike): Promise<Fx
     if (!resp.ok) return { ok: false, reason: `http_${resp.status}` };
     payload = await resp.json();
   } catch (e: any) {
-    return { ok: false, reason: `fetch_failed:${e?.message ?? "error"}` };
+    return { ok: false, reason: `fetch_failed:${errorText(e)}` };
   }
 
   const base = String(payload?.base ?? "EUR").toUpperCase();
@@ -171,10 +171,11 @@ export async function refreshFxRates(sc: any, fetchImpl?: FetchLike): Promise<Fx
     const { error } = await sc
       .from("fx_rates")
       .upsert(rows, { onConflict: "base_currency,currency,rate_date", ignoreDuplicates: false });
-    if (error) return { ok: false, reason: `upsert_failed:${error.message}` };
+    if (error) return { ok: false, reason: `upsert_failed:${errorText(error)}` };
   } catch (e: any) {
-    return { ok: false, reason: `upsert_threw:${e?.message ?? "error"}` };
+    return { ok: false, reason: `upsert_threw:${errorText(e)}` };
   }
 
   return { ok: true, rateDate, upserted: rows.length };
 }
+import { errorText } from "./logger.js"; // foot of file: this file is cited by line

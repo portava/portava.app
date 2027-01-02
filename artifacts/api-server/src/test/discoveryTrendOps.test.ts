@@ -217,7 +217,7 @@ describe("R — DV-31: cooled places are retested, periodically, in a bounded sl
           select() { return b; }, eq(_c: string, v: string) { flag = v; return b; }, neq() { return b; }, in() { return b; },
           gte() { return b; }, order() { return b; }, range() { return b; }, limit() { return b; },  // limit: §93 (H-W10T-1) reads trend_integrity_reviews — none recorded here
           maybeSingle() { return Promise.resolve({ data: flag in flags ? { enabled: flags[flag] } : null, error: null }); },
-          then(res: (v: unknown) => unknown) { return Promise.resolve({ data: table === "rank_events" ? events : [], error: null }).then(res); },
+          then(res: (v: unknown) => unknown) { return Promise.resolve({ data: table === "rank_events" ? events : [], error: null, count: table === "rank_events" ? events.length : 0 }).then(res); },
         };
         return b;
       },
@@ -438,3 +438,19 @@ describe("K — §133: the trend context keys the places Discovery serves (3920,
 import { loadTrendContext } from "../lib/discoveryLocalMomentum.js";
 import { buildPlaceTrendContext } from "../lib/discoveryTrendNormalised.js";
 import { canonicalContextPlaceRow, CANONICAL_CONTEXT_PLACES_SELECT } from "../lib/discoveryTrendCanonicalContext.js";
+
+describe("DV-80 monitor input integrity", () => {
+  it("distinguishes an explicit database zero from missing or inexact numeric text", () => {
+    for (const invalid of ["", "   ", "1e2", "9007199254740993", Number.MAX_SAFE_INTEGER + 1]) {
+      assert.equal(readNewCreatorSuccess(ok({ new_creators: invalid, served_new_creators: 0, successful_new_creators: 0 })).state, "unreadable");
+    }
+    assert.equal(readNewCreatorSuccess(ok({ new_creators: "0", served_new_creators: "0", successful_new_creators: "0" })).state, "insufficient_sample");
+  });
+
+  it("rejects stale and fresh item counts that the reported exposures cannot support", () => {
+    for (const [exposures, stale_exposures, served_items, stale_items] of [[4, 1, 3, 2], [4, 3, 3, 0], [4, 2, 2, 2], [2, 0, 0, 0]]) {
+      assert.equal(readStaleContent(ok({ exposures, stale_exposures, served_items, stale_items })).state, "unreadable");
+    }
+    assert.equal(readStaleContent(ok({ exposures: 4, stale_exposures: 2, served_items: 3, stale_items: 1 })).state, "measured");
+  });
+});

@@ -1,5 +1,5 @@
 # Portava Map — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 248 built and correct, 36 built but wrong, 4 not built, 5 cannot be verified, of 293; see the last section.**
 > ## CORRECTION HEADER — added 2026-09-07 after independent re-measurement
 >
 > This census states "**Database: Not queried**". A later pass DID query both
@@ -290,9 +290,9 @@ census scores 80.2 % correct rather than ~96 %:
 
 `artifacts/api-server/src/scripts/checkWriterlessReads.ts` declares its own
 writer attribution **INCOMPLETE** and says it errs toward silence: a dynamic
-`.from(expr)` anywhere makes the whole map unreliable, and `checkProductionDrift.ts:158-163`
+`.from(expr)` anywhere makes the whole map unreliable, and `checkProductionDrift.ts:162-167`
 records that the script *cannot see write-only tables at all*
-(`intel_presence_verifications` is written at `IntelCaptureService.ts:304` and
+(`intel_presence_verifications` is written at `IntelCaptureService.ts:354` and
 read by nothing, invisible to the checker). **A `from("table")` grep misses
 variable and RPC access.** Every "nothing produces X" verdict below was reached
 by reading the producer module, not by grepping a table name.
@@ -351,41 +351,41 @@ client paths to `travel-buddy-standalone/` unless stated.
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | M2 | ONE persistent Map Shell; the surfaces are coordinated states, not nine tabs | C | `src/features/map/state/mapMachine.ts:1-40` — one pure reducer over three orthogonal axes (mode, overlay, camera); D3 at `:57-64` forbids a secondary mode being silently exited by a selection. |
-| M3 | Live Map / Map Home | C | `mapMachine.ts:105` `HOME_MODE = 'LIVE'`; screen at `app/map/index.tsx`. |
+| M3 | Live Map / Map Home | C | `travel-buddy-standalone/src/features/map/state/mapMachine.ts:119#HOME_MODE: MapMode = 'LIVE'` `HOME_MODE = 'LIVE'`; screen at `app/map/index.tsx`. |
 | M4 | Live Place | C | `src/components/map/LivePlaceSheet.tsx`; model `src/features/map/place/livePlaceModel.ts:2`. |
 | M5 | Crowd Flow | **W** | Producer (`lib/crowdFlowProducer.ts`), gateway lane and client renderer all exist. The mode gate is `src/stores/mapStore.tsx:100#CROWD_FLOW:` — `CROWD_FLOW: inputs.crowdFlowObjectCount > 0` — and the gateway serves zero objects in production. TWO independent blockers, not one: `route_flow_contribution_consent` is absent (M67) **and** `geo_zones` holds no curated rows, which the gateway refuses on separately at `routes/mapProjection.ts:899#no_zone_model`. *(Re-read 2026-09-14: the old citation, line 98, was the §11 TRIP comment two lines above the gate, and the CORRECTION HEADER's line 836 for `no_zone_model` was 62 lines short. Both repointed and anchored; verdict unchanged.)* **Turns red when:** a production `GET /api/map/projection` response over a backfilled viewport carries at least one `objects[].kind === "crowd_flow"`. That needs an ops backfill of `geo_zones` (ops, not a migration) *and* 2218 + 2224 applied (integration owner). Either one alone leaves it W. |
 | M6 | Trip Map | C | `src/features/trips/map/tripMapSources.ts`, `tripMapModel.ts`; capability hard-true at `src/stores/mapStore.tsx:96`. |
 | M7 | Locate My Friends | **W** | Complete server (`lib/locateFriendsSession.ts`, 48 KB) and client (`src/services/locateFriends.ts`, `src/components/map/LocateFriendsPanel.tsx`). **SUPERSEDED 2026-09-26 BY §44 — measured live, all four are now PRESENT on production (0 rows each); the blocker is now the flag `locate_friends_enabled=false`, not the schema. Kept as the record of what was true at the 2026-09-07 baseline.** All four storage tables were absent from production: none of `locate_friends_sessions`, `_members`, `_positions`, `_audit` appears in `artifacts/api-server/baseline/20260907_production_tables.txt` (431 names), and all four are created by `` `artifacts/api-server/src/migrations/2219_locate_friends_sessions.sql:74#CREATE TABLE IF NOT EXISTS public.locate_friends_sessions (` ``. *(Re-read 2026-09-14: the old citation — `checkProductionDrift.ts`, lines 176-179 — was wrong twice over — those lines are `wall_telemetry_events` / `passport_telemetry_events`, and **that file does not track any `locate_friends_*` table at all**, so the ratchet is silent about this lane. The baseline table list is the artifact that actually carries the fact.)* **Turns red when:** a refreshed `baseline/*_production_tables.txt` contains the four names. Supplied by the operator with production read access, after the integration owner applies 2219. A CI-only apply does not move it — the baseline is production's. |
-| M8 | Intent Mode | C | `src/components/map/IntentSheet.tsx:2`; opened at `app/map/index.tsx:2745`. |
+| M8 | Intent Mode | C | `src/components/map/IntentSheet.tsx:2`; opened at `app/map/index.tsx:2814`. |
 | M9 | Compass Map Recommendations | C | `src/features/map/compass/compassMapModel.ts`; capability hard-true, `src/stores/mapStore.tsx:94`. |
 | M10 | Time Machine | **W** | Producer `lib/temporalProjection.ts`, route `routes/mapProjectionTemporal.ts`, control `src/components/map/TimeMachineControl.tsx`. The capability requires the producer be reachable (`src/stores/mapStore.tsx:108#TIME_MACHINE:`), and the temporal route rides `map_projection_enabled` (`routes/mapProjectionTemporal.ts:429#map_projection_enabled`) and dies on the same `protected_zones` branch (`:575#loadProtectedZones`, answering `:583#protection_unreadable`). *(Re-read 2026-09-14: lines 105-107 were the comment above the gate and 574 a blank line; both repointed and anchored. Verdict unchanged.)* **Turns red when:** 2217 is applied to production *and* `map_projection_enabled` is TRUE there, and `GET /api/map/projection/temporal?offset=+60m` answers `enabled: true` with a non-null `forecast`. Both are integration-owner/ops acts; neither is code. |
-| M11 | Layers / Legend | C | `src/components/map/LayersSheet.tsx:2`; opened at `app/map/index.tsx:3350#visible={overlayOpen('LAYERS')}`. |
+| M11 | Layers / Legend | C | `src/components/map/LayersSheet.tsx:2`; opened at `app/map/index.tsx:3415#visible={overlayOpen('LAYERS')}`. |
 
 ### §3 Live Map / Map Home (6)
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M12 | Header: menu, current city/area selector, search, layers | C | `src/components/map/MapHeader.tsx:4` quotes the bullet verbatim; `:147` menu, `:151` city selector, `:89` search, `:91` layers. |
+| M12 | Header: menu, current city/area selector, search, layers | C | `src/components/map/MapHeader.tsx:4` quotes the bullet verbatim; `:156` menu, `:165` city selector, `:161` search, `:193` layers. **Judged 2026-12-31: `W`, see the review of the changed files of that day.** The menu is drawn only when the screen passes `onMenuPress`, and the full map passes none since December 2026 (`travel-buddy-standalone/app/map/index.tsx:2692#besideBack // no menu here`). The button had gone back, as "Back" does, and "Back" now stands beside the field. |
 | M13 | Filter chips: For You, Live, People, Events, Gems | C | `src/components/map/MapFilterChips.tsx:4` verbatim; five single-select chips with badge counts, `src/features/map/home/homeFilters.ts` computes them. |
-| M14 | Map canvas dominates; cards never permanently consume half the viewport | C | `src/components/map/LivePlaceSheet.tsx:68-74` — peek 0.18, and the sheet is the only persistent card; `LivePulseCard.tsx:4-6` restates the constraint as its own design rule. |
-| M15 | Floating controls: recenter, navigation/orientation, zoom | C | `src/components/map/MapFloatingControls.tsx:7` verbatim; `:44-47` `ZOOM_STEP/MIN_ZOOM/MAX_ZOOM`; `:126` "Reset orientation to north". |
+| M14 | Map canvas dominates; cards never permanently consume half the viewport | C | `src/components/map/LivePlaceSheet.tsx:77-83` — peek 0.18, and the sheet is the only persistent card; `LivePulseCard.tsx:4-6` restates the constraint as its own design rule. |
+| M15 | Floating controls: recenter, navigation/orientation, zoom | C | `src/components/map/MapFloatingControls.tsx:7` verbatim; `:42-45` `ZOOM_STEP/MIN_ZOOM/MAX_ZOOM`; `:129` "Reset orientation to north". |
 | M16 | Bottom Live Pulse card summarising the most important nearby change | C | `src/components/map/LivePulseCard.tsx:2-13`; "most important" decided by `selectHeadlinePulseItem` (`src/features/map/pulse/pulseMapBridge.ts:349`). |
 | M17 | Persistent action rail: Ask Compass · Meet Here · Add to Trip · Navigate (also §25) | C | `src/components/map/MapBottomActions.tsx:2` — *"the persistent action rail (Map spec §3, §25)"*. |
 
 ### §4 Base Map Appearance (8)
 
-All eight are satisfied by a **purpose-built MapLibre style**, `src/constants/mapStyle.ts:121-505`
+All eight are satisfied by a **purpose-built MapLibre style**, `src/constants/mapStyle.ts:123-507`
 (`PORTAVA_DARK_MAP_STYLE`), tuned against `src/theme/mapChrome.ts`. The header
 at `mapStyle.ts:64-77` documents why OpenFreeMap's own dark style was rejected
 *against §4's text* — a genuinely rare thing to find in a repository.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M18 | Dark mode first | C | `mapStyle.ts:121` "the map spec §4 base style"; `DiscoveryMapView.tsx:309` initialises to it. |
+| M18 | Dark mode first | C | `mapStyle.ts:123` "the map spec §4 base style"; `DiscoveryMapView.tsx:341#const [mapStyle, setMapStyle]` initialises to it. |
 | M19 | Near-black/navy chrome, subdued base | C | `src/theme/mapChrome.ts:50-60` — `surface #0E1216`, `surfaceDeep #0B1017`; `:1-8` states the map is the one surface that inverts the app's light system. |
-| M20 | Low-saturation streets and buildings | C | `mapStyle.ts:230-231` — minor roads enter at z13 and stay near ground colour, *"§4's 'low-saturation streets'"*. |
-| M21 | Recognizable water and major road labels | C | `mapStyle.ts:192-210` water/waterway given the one allowed contrast step; `:365-373` labels limited to motorway refs and named primary/trunk. |
-| M22 | Minimal native POI clutter | C | `mapStyle.ts:141-145` — *"There is no `poi` layer, no `poi_label`, no `aerodrome_label`"*; label budget enumerated. |
+| M20 | Low-saturation streets and buildings | C | `mapStyle.ts:232-233` — minor roads enter at z13 and stay near ground colour, *"§4's 'low-saturation streets'"*. |
+| M21 | Recognizable water and major road labels | C | `mapStyle.ts:194-212` water/waterway given the one allowed contrast step; `:367-375` labels limited to motorway refs and named primary/trunk. |
+| M22 | Minimal native POI clutter | C | `mapStyle.ts:143-147` — *"There is no `poi` layer, no `poi_label`, no `aerodrome_label`"*; label budget enumerated. |
 | M23 | Bright semantic Portava overlays above geography | C | `src/features/map/render/zoneStyle.ts:123-150` `ACTIVITY_RAMP`/`SOCIAL_RAMP` over the subdued base; `mapChrome.ts:34-39` states the base/chrome split. |
 | M24 | Rounded translucent cards, large mobile touch targets | C | `mapChrome.ts:44-48` — *"§4 asks for 'rounded translucent cards', so separators and inset fills are alpha-on-white"*; `src/features/map/render/collision.ts:490` `DEFAULT_HIT_BOX 44×44`. |
 | M25 | Map motion and pulse are meaningful, not decorative | C | `zoneStyle.ts:209` `MEANINGFUL_CHANGE_TRENDS` — only a meaningful trend earns a pulsing outline; `:223` `DEFAULT_PULSE_PERIOD_MS`. |
@@ -406,17 +406,17 @@ at `mapStyle.ts:64-77` documents why OpenFreeMap's own dark style was rejected
 | M30 | Pulsing outline = meaningful recent change | C | `zoneStyle.ts:66` `OUTLINE_STYLES`, `:209` `MEANINGFUL_CHANGE_TRENDS`. |
 | M31 | Dashed boundary = predicted / forecast zone | C | `zoneStyle.ts:22-25` — `resolveOutlineStyle` returns `'dashed'` for a forecast kind *on its first branch*, "asserted exhaustively". |
 | M32 | Directional arrows = aggregate crowd flow | C | `zoneStyle.ts:74` `ARROW_DIRECTIONS`; `src/components/map/CrowdFlowLine.tsx`. |
-| M33 | Standard marker = Place | C | `lib/mapObjects.ts:93` kind `place`; `src/components/map/EntityMarkers.tsx:41`. |
+| M33 | Standard marker = Place | C | `lib/mapObjects.ts:93` kind `place`; `travel-buddy-standalone/src/components/map/EntityMarkers.tsx:54#objectOf(entity)?.kind === 'place'`. |
 | M34 | Star = Compass Pick | C | `src/features/map/compass/compassMapModel.ts:379` `COMPASS_STAR_TREATMENT`, `:404` every pick carries it. |
 | M35 | Gem = Hidden Gem | C | `lib/mapObjects.ts:98` kind `hidden_gem`. |
-| M36 | Event icon = time-bound event | C | `lib/mapObjects.ts:95` kind `event`; `lib/mapProjection.ts:228` `projectEvent`. |
-| M37 | Group icon = aggregate social opportunity | C | `lib/mapProjection.ts:117-121` — *"A traveler is projected as a `social_zone` — §6's 'Group icon = Aggregate social opportunity' — never as an identified person on a public map."* |
+| M36 | Event icon = time-bound event | C | `lib/mapObjects.ts:95` kind `event`; `lib/mapProjection.ts:229` `projectEvent`. |
+| M37 | Group icon = aggregate social opportunity | C | `lib/mapProjection.ts:118-122` — *"A traveler is projected as a `social_zone` — §6's 'Group icon = Aggregate social opportunity' — never as an identified person on a public map."* |
 | M38 | Avatar = permitted identified presence ONLY | C | `lib/mapObjects.ts:271-273` `mayRenderIdentity` requires rung ≥ `approximate`. |
 | M39 | Ring = approximate location | C | `src/features/map/presence/locateFriends.ts:435` `APPROXIMATE_DISTANCE_LADDER`; migration `2219_locate_friends_sessions.sql:246` — *"every coarser rung is served as a ring built from a snapped grid cell."* |
 | M40 | Checkpoint pin = meeting point | C | `lib/mapProducers/meetingPointProducer.ts:2`; `src/components/map/CheckpointPin.tsx`. |
 | M41 | Shield = safety context | C | `lib/mapProducers/safetyNoticeProducer.ts:2`; kind `safety_notice` at `lib/mapObjects.ts:103`. |
 | M42 | Gold marker = Saved / Passport / Memory | C | All three arms are correctly sourced, and the Memory arm is now proven in the environment where its defect could appear. **Saved** was already right: `lib/mapProducers/savedPlaceProducer.ts:388,396` reads the union of `wishlist_places` + `discovery_place_saves` after PR #446 moved it off writerless `saved_places` (`:18-23`). **Memory** was the defect: `lib/mapProducers/memoryProducer.ts:36` filters `memory_projections` to `subject_type = 'place'`, and the projector's PLACE lane read the writerless `saved_places`, so it had never had an eligible subject. `2963_memory_projector_place_lane_union.sql` repoints that lane at the union, bridged into the `discovery_places` id-space by `id`, `canonical_location_id` and `osm_id`; `2965_memory_projector_canon_saves_delete_guard.sql` then qualified the `DELETE FROM _canon_saves` that 2963 shipped unguarded. Both are applied on `portava-ci` and production. **THE BEHAVIOURAL HALF, MEASURED THROUGH THE GUARDED PATH.** `memoryProjectionLifecycleLive.test.ts` calls `project_user_memory_with_retraction` over PostgREST — the session `supautils`' safeupdate guard is armed in — and asserts: `saved_places` is EMPTY (anti-vacuity run rather than claimed, so the pre-2963 lane could not have produced a place projection for anyone); all THREE id-space bridges resolve; the events' `source_ref` names `wishlist_places+discovery_place_saves`; and a second pass adds no duplicates. GREEN on run `35585815607`, job `106292080806`, step 15 `test:memory-projection-lifecycle`. That green is load-bearing rather than decorative: `.github/scripts/run-live-suite.sh` fails the step on `skipped != 0`, `fail != 0`, `pass == 0` or any unaccounted test, so a passing step means every case in the file ran. *(Re-read 2026-09-21: this row was moved to C earlier the same day on a run against a local plain PostgreSQL, which has no safeupdate guard, and moved back to W when 2963's unqualified DELETE proved the projector raised on every real call. A proof run where the defect cannot appear is not evidence — that is why the bar above names the PostgREST path.)* **WHAT THIS ROW DOES NOT CLAIM:** no gold memory pin is drawn for a real user in production today. `memory_projection` is off there, and `checkFlagSchemaPrerequisites` reports `memory_are_new_to_user()` and `memory_remembers_for_user()` absent. Those belong to M123 and the Highlights & Memories lane, not here. |
-| M43 | Blue dot = current user | **W** | **Historical finding, superseded by §47.1; the position-read anchors identify current call sites only.** The legend glyph is real and drawn — `src/components/map/LayersSheet.tsx:167-170,198` render a `blue_dot` glyph — but **nothing renders the user's own position on the canvas.** `src/components/discovery/DiscoveryMapView.tsx` contains no `UserLocation`, no `showUserLocation` and no user marker; `app/map/index.tsx:876#userLat` / `travel-buddy-standalone/app/map/index.tsx:877#userLng` read them only to recentre the camera. The map legend documents a marker the map does not draw. *(Re-read 2026-09-14: still true. `UserLocation` IS exported by the installed MapLibre SDK, and the repo's own jest stub mirrors that export — so the renderer this row needs already exists in the dependency set and nothing mounts it.)* **Turns red when:** a component test mounts the real map canvas with a viewer position and finds a user-position node in the tree. The canvas is `src/components/discovery/DiscoveryMapView.tsx`, which belongs to the Discovery lane, and `EntityMapLayers` — the one map-owned renderer inside it — is mounted only when `entities.length > 0`, so it is the wrong home for a marker that must draw on an empty map. **Cross-lane request to Discovery**, not buildable from the Map lane's paths. |
+| M43 | Blue dot = current user | **W** | **Historical finding, superseded by §47.1; the position-read anchors identify current call sites only.** The legend glyph is real and drawn — `src/components/map/LayersSheet.tsx:167-170,198` render a `blue_dot` glyph — but **nothing renders the user's own position on the canvas.** `src/components/discovery/DiscoveryMapView.tsx` contains no `UserLocation`, no `showUserLocation` and no user marker; `app/map/index.tsx:856#userLat` / `travel-buddy-standalone/app/map/index.tsx:857#userLng` read them only to recentre the camera. The map legend documents a marker the map does not draw. *(Re-read 2026-09-14: still true. `UserLocation` IS exported by the installed MapLibre SDK, and the repo's own jest stub mirrors that export — so the renderer this row needs already exists in the dependency set and nothing mounts it.)* **Turns red when:** a component test mounts the real map canvas with a viewer position and finds a user-position node in the tree. The canvas is `src/components/discovery/DiscoveryMapView.tsx`, which belongs to the Discovery lane, and `EntityMapLayers` — the one map-owned renderer inside it — is mounted only when `entities.length > 0`, so it is the wrong home for a marker that must draw on an empty map. **Cross-lane request to Discovery**, not buildable from the Map lane's paths. |
 
 ### §7 Activity, Trend, Confidence and Freshness (5)
 
@@ -435,7 +435,7 @@ reproduces §8's mock verbatim as the module contract.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M49 | Bottom sheet expanding to a near-full detail view | C | `src/components/map/LivePlaceSheet.tsx:68-77` — peek 0.18 / half 0.50 / full 0.92. |
+| M49 | Bottom sheet expanding to a near-full detail view | C | `src/components/map/LivePlaceSheet.tsx:77-86` — peek 0.18 / half 0.50 / full 0.92. |
 | M50 | Hero photo / recent Moment | C | `livePlaceModel.ts:64-67` `heroPhotoUrl`, `heroIsMoment`. |
 | M51 | Place name · type · distance | C | `livePlaceModel.ts:180-184`, `:236` distance formatter ("Metres under a kilometre; never a fake precision"). |
 | M52 | LIVE STATE (activity · trend · updated) | C | `livePlaceModel.ts:123-135`; `:19` — *"A place with no live claim shows NO LIVE STATE."* |
@@ -449,8 +449,8 @@ reproduces §8's mock verbatim as the module contract.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M58 | Every meaningful live claim supports a Why? interaction | C | `lib/mapObjects.ts:408-412#MapProvenance` carries `lines`/`confidence`/`updatedAt`, hung on `MapObject` at `lib/mapObjects.ts:457#provenance`; `src/components/map/WhyShownSheet.tsx` renders it. *(Repointed 2026-09-14 from lines 347-357, which are 61 lines short of the interface; the fact is unchanged.)* |
-| M59 | Evidence lines, per claim | C | One line per claim at `lib/mapProjection.ts:729#describeClaim`, whose text is built by `lib/mapProjection.ts:884#describeClaim`; the two Table 7 contextual lines at `lib/mapProjection.ts:619#eventAdjacencyLine` and `lib/mapProjection.ts:627#qualifiedMediaLine` — copy is *"Table 7 VERBATIM"* (`lib/mapProjection.ts:598#VERBATIM`). *(All five repointed 2026-09-14; line 833 named no `describeClaim` at all, and lines 607 and 615 each sat 8 lines above their function.)* |
+| M58 | Every meaningful live claim supports a Why? interaction | C | `lib/mapObjects.ts:408-412#MapProvenance` carries `lines`/`confidence`/`updatedAt`, hung on `MapObject` at `lib/mapObjects.ts:459#provenance`; `src/components/map/WhyShownSheet.tsx` renders it. *(Repointed 2026-09-14 from lines 347-357, which are 61 lines short of the interface; the fact is unchanged.)* |
+| M59 | Evidence lines, per claim | C | One line per claim at `lib/mapProjection.ts:732#describeClaim`, whose text is built by `lib/mapProjection.ts:887#describeClaim`; the two Table 7 contextual lines at `lib/mapProjection.ts:622#eventAdjacencyLine` and `lib/mapProjection.ts:630#qualifiedMediaLine` — copy is *"Table 7 VERBATIM"* (`lib/mapProjection.ts:601#VERBATIM`). *(All five repointed 2026-09-14; line 833 named no `describeClaim` at all, and lines 607 and 615 each sat 8 lines above their function.)* |
 | M60 | "Updated N minutes ago" | C | `lib/mapObjects.ts:411#updatedAt` on `MapProvenance`. *(Repointed 2026-09-14 from line 355.)* |
 | M61 | Confidence stated on the panel | C | `lib/mapObjects.ts:410#ConfidenceState` — `confidence` is REQUIRED on the provenance bundle, so a panel without a stated confidence is unrepresentable. *(Repointed 2026-09-14 from line 354.)* |
 
@@ -463,7 +463,7 @@ reproduces §8's mock verbatim as the module contract.
 | M64 | Five flow states | C | `src/features/map/render/zoneStyle.ts:95` `FLOW_STATES = ['strong','moderate','emerging','dispersing','unusual']`. |
 | M65 | The seven declared input families | **W** | `lib/crowdFlowProducer.ts:294` `WIRED_SIGNAL_SOURCES` is **two** of seven; `:298-300` `DECLARED_BUT_UNFED_FAMILIES` and `:351` `UNFED_FAMILY_BLOCKERS` name, per family, the specific capture that must exist first. Honestly declared, but five families produce nothing. *(Re-read 2026-09-14: all four citations hold at this tree — `:294#WIRED_SIGNAL_SOURCES`, `:304#DECLARED_BUT_UNFED_FAMILIES`, `:351#UNFED_FAMILY_BLOCKERS`.)* **Turns red when:** `WIRED_SIGNAL_SOURCES` names all seven families **and** each newly-named family has a capture writing rows a producer run can observe. This is the one row in this census that no deployment unblocks: `UNFED_FAMILY_BLOCKERS` states, per family, the capture nobody has written (the entries are product work, not migrations). Moving a family into `WIRED_SIGNAL_SOURCES` without its capture would turn this row green while producing nothing — so the evidence required is a producer run observing that family, not a diff of the constant. |
 | M66 | Minimum cohort density | C | `lib/mapAggregation.ts:351` `MIN_ZONE_COHORT = PRIVACY_THRESHOLD_V1.minUniqueActors`. |
-| M67 | Multiple signal families required | **W** | The gate is right — `lib/crowdFlowProducer.ts:503-504` requires ≥ `MIN_SIGNAL_FAMILIES` *observed*, and refuses before it reads (`:935`). But the second family is the accepted-plan hop lane, whose consent record `route_flow_contribution_consent` (`lib/routeHopSignal.ts:116,588`) is **absent from production**: `` `artifacts/api-server/src/scripts/checkProductionDrift.ts:393#route_flow_contribution_consent` `` classifies it unapplied, and the name is not in `baseline/20260907_production_tables.txt`. *(Re-read 2026-09-14: lines 180-183 were `passport_telemetry_events`; repointed and anchored.)* One family in production ⇒ the producer permanently refuses. **Turns red when:** 2224 is applied to production and `observedSignalFamilies()` returns ≥ `MIN_SIGNAL_FAMILIES` for a real viewport. Integration owner applies; the operator's refreshed baseline is the evidence. |
+| M67 | Multiple signal families required | **W** | The gate is right — `lib/crowdFlowProducer.ts:503-504` requires ≥ `MIN_SIGNAL_FAMILIES` *observed*, and refuses before it reads (`:935`). But the second family is the accepted-plan hop lane, whose consent record `route_flow_contribution_consent` (`lib/routeHopSignal.ts:116,588`) is **absent from production**: `` `artifacts/api-server/src/scripts/checkProductionDrift.ts:419#route_flow_contribution_consent` `` classifies it unapplied, and the name is not in `baseline/20260907_production_tables.txt`. *(Re-read 2026-09-14: lines 180-183 were `passport_telemetry_events`; repointed and anchored.)* One family in production ⇒ the producer permanently refuses. **Turns red when:** 2224 is applied to production and `observedSignalFamilies()` returns ≥ `MIN_SIGNAL_FAMILIES` for a real viewport. Integration owner applies; the operator's refreshed baseline is the evidence. |
 | M68 | Freshness checks | C | `lib/crowdFlowProducer.ts:516` `SIGNAL_MAX_AGE_MINUTES`; `:659` applied per signal. |
 | M69 | Privacy gates | C | `lib/crowdFlowProducer.ts:102` per-family consent; migration `2218_crowd_flow.sql:59` states the four gates as the flag's own description. |
 | M70 | Observed movement and inferred cause separately represented | C | `lib/crowdFlowProducer.ts:273-277` `OBSERVED_SIGNAL_FAMILIES` vs `CAUSE_ONLY_SIGNAL_FAMILIES`; `:823` `MAX_INFERRED_CAUSE_CONFIDENCE = 'provisional'` — a cause can never be asserted as strongly as an observation. |
@@ -481,7 +481,7 @@ reproduces §8's mock verbatim as the module contract.
 | M77 | Routes | C | `tripMapSources.ts:251-253` — one LineString through the plan's stops, styled as a dashed guess rather than a routed path. |
 | M78 | Meeting points | C | `tripMapSources.ts:234#meetingPoints.push` is the `meeting_point` branch of `partitionPlanItems`; producer `lib/mapProducers/meetingPointProducer.ts:150#projectMeetingPoint`, read at `:274#readMeetingPoints`. *(Repointed 2026-09-14 from line 213, which sits between two other `meetingPoints` mentions and names none of them.)* |
 | M79 | Safe Return context | C | `tripMapSources.ts:282-293` — anchored to lodging because the session itself carries no coordinate (§24). |
-| M80 | Compass alternatives | C | `app/map/index.tsx:97` `fetchCompassRecommendations`; `src/features/map/compass/compassMapModel.ts`. |
+| M80 | Compass alternatives | C | `app/map/index.tsx:99` `fetchCompassRecommendations`; `src/features/map/compass/compassMapModel.ts`. |
 | M81 | Optimize Today weighs the eight named factors | C | `tripMapModel.ts:29-30` quotes them; `:312-319` `OPTIMIZE_FACTORS` enumerates all eight including `weather`. |
 | M82 | Proposed changes require user acceptance; never silently rewrite the Trip | C | `tripMapModel.ts:10` quotes the rule; `:19-26` — `optimizeToday()` returns a **proposal**; `acceptProposal()`/`dismissProposal()` return a change record, *"cannot read 'accepted' as 'saved'"*. |
 
@@ -490,7 +490,7 @@ reproduces §8's mock verbatim as the module contract.
 The code here is the most carefully written in the census — migration
 `2219_locate_friends_sessions.sql` makes an unbounded session *unrepresentable*
 (`:118`) and a movement history *unstorable* by primary key (`:246`). **None of
-it can run in production: all four tables are absent** (`scripts/checkProductionDrift.ts:176-179`).
+it can run in production: all four tables are absent** (`scripts/checkProductionDrift.ts:206-209`).
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
@@ -507,7 +507,7 @@ it can run in production: all four tables are absent** (`scripts/checkProduction
 | M93 | Group-scoped | **W** | Same migration `2219_locate_friends_sessions.sql:163#unrepresentable`; `src/stores/mapStore.tsx:101#LOCATE_FRIENDS:` refuses the mode without a scope *(repointed 2026-09-14 from lines 66-70, the prop's doc comment)*. Table absent — see M7. |
 | M94 | Temporary and auto-expiring | **W** | `2219_locate_friends_sessions.sql:83#expires_at` is NOT NULL with no default and `:105#interval` CHECK-bounds it to 12 h; expiry is re-enforced on every read so a stalled sweep cannot serve an expired session (`:118#CHECK-bounded`). `src/features/map/presence/locateFriends.ts:490#MAX_SESSION_MS`. Table absent — see M7. |
 | M95 | No public friend tracking | C ⌀ | `lib/locateFriendsSession.ts:111` — *"no `public` member, and adding one would be the §37 non-goal in a single [line]"*; migration `2219:310` "No public read path". Holds vacuously in production, where there is no path at all. |
-| M96 | UI states: Nearby ~40-80 m, Last seen 3m ago, Checkpoint: Food Court | C | `locateFriends.ts:103-116` `PROXIMITY_BUCKETS` + `PROXIMITY_BUCKET_RANGE`; `:435` `APPROXIMATE_DISTANCE_LADDER = [0,40,80,150,300,600,1200]` — the spec's own "~40-80m". Pure client formatting. |
+| M96 | UI states: Nearby ~40-80 m, Last seen 3m ago, Checkpoint: Food Court | C | `travel-buddy-standalone/src/features/map/presence/locateFriends.ts:103-116` `PROXIMITY_BUCKETS` + `PROXIMITY_BUCKET_RANGE`; `:435` `APPROXIMATE_DISTANCE_LADDER = [0,40,80,150,300,600,1200]` — the spec's own "~40-80m". Pure client formatting. |
 
 ### §13 Intent Mode (6)
 
@@ -517,7 +517,7 @@ it can run in production: all four tables are absent** (`scripts/checkProduction
 | M98 | The nine primary intents | C | `intentModel.ts:54-62` all nine ids; `:69-77` the spec's own labels ("I'm Bored", "Surprise Me"). |
 | M99 | Energy control Low ↔ High | C | `intentModel.ts:320,353` `energy`, clamped scale with no silent default (`:111`). |
 | M100 | Future novelty control Familiar ↔ Adventurous | C | `intentModel.ts:100,322,354` `novelty` — built although §13 marks it "Future". |
-| M101 | Intent carries a TTL or is cleared explicitly | C | `intentModel.ts:13` quotes the rule; `:168` — a long-lived intent "would keep injecting novelty"; `activeIntent()` used at `app/map/index.tsx:54`. |
+| M101 | Intent carries a TTL or is cleared explicitly | C | `intentModel.ts:13` quotes the rule; `:168` — a long-lived intent "would keep injecting novelty"; `activeIntent()` used at `app/map/index.tsx:56`. |
 | M102 | Intent flows Preferences+Context+Trip+LiveWorld → candidates → Compass ranking → Map projection | C | `compass/types.ts:74` `TemporaryIntent` is request-scoped; commit `4d83a353` *"§13 TemporaryIntent reaches Compass ranking end to end"*. |
 
 ### §14 Compass Map Mode (3)
@@ -547,7 +547,7 @@ it can run in production: all four tables are absent** (`scripts/checkProduction
 | --- | --- | --- | --- |
 | M112 | Explicit layers plus automatic relevance; do not turn every layer on at once | C | `src/features/map/layers/layerModel.ts:5-30` — a layer is not a boolean; `LAYER_DEFAULT_STATES` at `:143` is `on / off / contextual / always_on`, and a contextual layer has **no stored value**, resolving from context each time, with an explicit user choice outranking it and surviving every context change. |
 | M113 | Live Activity | C | `layerModel.ts:69#live_activity` declares the id; `layerModel.ts:159#live_activity` defaults it `on`. *(Both repointed 2026-09-14, each 1-3 lines low.)* |
-| M114 | People | C | `layerModel.ts:67`. |
+| M114 | People | C | `travel-buddy-standalone/src/features/map/layers/layerModel.ts:164#people: 'contextual'`. |
 | M115 | Events | C | `layerModel.ts:68`; default `on`. |
 | M116 | Trip | C | `layerModel.ts:69`. |
 | M117 | Buddies | C | `layerModel.ts:70`; `lib/buddyMapRead.ts:8`. |
@@ -581,10 +581,10 @@ it can run in production: all four tables are absent** (`scripts/checkProduction
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M133 | **Never place raw database rows directly on the map** | **W** | The rule is built and not in force. `routes/mapProjection.ts` is the gateway; `map_projection_enabled` seeds **FALSE** (`` `migrations/2201_map_projection_flag.sql:17#('map_projection_enabled', FALSE,` ``) and the flag ROW is absent from production entirely — see the CORRECTION HEADER. `src/hooks/useMapEntities.ts:22#ROLLBACK` describes the fallback; `:788#res.data.enabled` is the only branch that keeps the gateway's objects, and with the flag off `:799#usedGateway` is false and `:795#Roll` runs the per-layer fetches, normalised **on the device** by `src/features/map/projection/clientProjection.ts`. *(Re-read 2026-09-14: lines 702-704 pointed INSIDE the gateway-success branch, i.e. at the path this row says is not taken; repointed to the branch and the fallback.)* That is the forbidden shape, live in production. **Turns red when:** 2217 then 2201 are applied and `map_projection_enabled` is TRUE in production, so `usedGateway` is true on a real device. The order matters and is not negotiable: flipping 2201 before 2217 blanks the map (CORRECTION HEADER). Integration owner + ops; no code in this lane moves it. |
+| M133 | **Never place raw database rows directly on the map** | **W** | The rule is built and not in force. `routes/mapProjection.ts` is the gateway; `map_projection_enabled` seeds **FALSE** (`` `migrations/2201_map_projection_flag.sql:17#('map_projection_enabled', FALSE,` ``) and the flag ROW is absent from production entirely — see the CORRECTION HEADER. `src/hooks/useMapEntities.ts:22#ROLLBACK` describes the fallback; `:813#res.data.enabled` is the only branch that keeps the gateway's objects, and with the flag off `:825#usedGateway` is false and `:821#Roll` runs the per-layer fetches, normalised **on the device** by `src/features/map/projection/clientProjection.ts`. *(Re-read 2026-09-14: lines 702-704 pointed INSIDE the gateway-success branch, i.e. at the path this row says is not taken; repointed to the branch and the fallback.)* That is the forbidden shape, live in production. **Turns red when:** 2217 then 2201 are applied and `map_projection_enabled` is TRUE in production, so `usedGateway` is true on a real device. The order matters and is not negotiable: flipping 2201 before 2217 blanks the map (CORRECTION HEADER). Integration owner + ops; no code in this lane moves it. |
 | M134 | A dedicated Map Projection Service | C | `lib/mapProjection.ts:2` — *"the Map Intelligence Gateway's shaping layer (Map spec §19)"*; `:16-24` pure, no I/O, no privacy decisions. |
 | M135 | Map Objects as the wire type | C | `lib/mapObjects.ts`; mirrored client-side, drift-guarded. |
-| M136 | Map Ranking | C | `lib/mapProjection.ts:1221#rankObjects` — distance is a **tie-break**, not the sort key, because §5 makes safety and navigation precede popularity. *(Repointed 2026-09-14 from line 1166, 51 lines short.)* |
+| M136 | Map Ranking | C | `lib/mapProjection.ts:1224#rankObjects` — distance is a **tie-break**, not the sort key, because §5 makes safety and navigation precede popularity. *(Repointed 2026-09-14 from line 1166, 51 lines short.)* |
 | M137 | Privacy / Eligibility stage | C | `routes/mapProjection.ts:31-38` — the block set is resolved **once**, fail-closed, and handed to every people-bearing source so the request cannot hold two answers to "who is blocked"; `lib/mapObjects.ts:426-434` `isServable` drops `privacyClass:'none'` at the boundary whatever produced it. |
 | M138 | Viewport Aggregation | C | `lib/mapAggregation.ts:2`; `:216-238` only wide bands aggregate; `lib/mapAggregation.ts:430#export const NEVER_AGGREGATED_KINDS` `NEVER_AGGREGATED_KINDS`. |
 | M139 | The mobile client must not independently reconstruct Portava intelligence rules; the service is the "Map Intelligence Gateway" | **W** | The name and the guard are real — `src/test/gatewayBypassGuard.test.ts:32#READERS` enumerates each privacy-complete reader with every file allowed to call it and a stated reason, and the test fails on any caller absent from that list *(repointed 2026-09-14 from lines 28-33, the doc comment above it)*. But with the flag off, `clientProjection.ts` **is** a second, on-device reconstruction, and it is the one in service. **Turns red when:** M133 turns red — the same flag flip, in the same order. The guard is not the blocker and never was; it holds today. |
@@ -598,14 +598,14 @@ reader rather than querying: `routes/mapProjection.ts:14-27` and `:54-68`.
 | id | Owner → Owns | V | Evidence |
 | --- | --- | --- | --- |
 | M140 | Places → place identity and location | C | `lib/mapProjectPlace.ts:3`; `routes/mapProjection.ts` `places` lane. |
-| M141 | Live Intelligence → current claims and state | C | `lib/mapProjection.ts:1100#enrichWithLiveClaims` — read-only over `readLiveClaims` envelopes; the no-upgrade rule is stated at `lib/mapProjection.ts:679#Never upgrades` and enforced by `lib/mapProjection.ts:700#applyLiveClaims`. *(Repointed 2026-09-14 from lines 1049 and 667.)* |
+| M141 | Live Intelligence → current claims and state | C | `lib/mapProjection.ts:1103#enrichWithLiveClaims` — read-only over `readLiveClaims` envelopes; the no-upgrade rule is stated at `lib/mapProjection.ts:682#Never upgrades` and enforced by `lib/mapProjection.ts:703#applyLiveClaims`. *(Repointed 2026-09-14 from lines 1049 and 667.)* |
 | M142 | Discovery → candidate relevance | C | `src/services/discovery.ts` consumed, never re-ranked, by `src/features/map/search/searchAdapter.ts:4`. |
 | M143 | Compass → next-best action | C | `src/features/map/compass/compassMapModel.ts:8`. |
 | M144 | Presence → people/place presence | C | `lib/mapTravelers.ts` + `readCircleLocations`, both approved-caller-only in `gatewayBypassGuard.test.ts`. |
 | M145 | Trips → itinerary and crew context | C | `src/features/trips/map/tripMapSources.ts:16` (DTOs in, no re-derivation). |
-| M146 | Telegraph → communication | C | `travel-buddy-standalone/app/map/index.tsx:486#const res = await openDirectThread(userId);` delegates; no message state on the map. |
+| M146 | Telegraph → communication | C | `travel-buddy-standalone/app/map/index.tsx:497#const res = await openDirectThread(userId);` delegates; no message state on the map. |
 | M147 | Memory → personal projection and history | C | `lib/mapProducers/memoryProducer.ts:10` reads `memory_projections`, the Memory system's own read model. |
-| M148 | Passport → travel identity/history | C | `app/map/index.tsx:39` `getPassportMap`; `lib/mapProducers/personalCityProducer.ts` reads the viewer's own `passport_stamps` only. |
+| M148 | Passport → travel identity/history | C | `app/map/index.tsx:41` `getPassportMap`; `lib/mapProducers/personalCityProducer.ts` reads the viewer's own `passport_stamps` only. |
 | M149 | Trust → evidence/contributor trust | C | `routes/mapObservations.ts:19` delegates trust context to `services/intel/IntelCaptureService`. |
 | M150 | Safety → safety state | C | `lib/mapProducers/safetyNoticeProducer.ts:22` — explicitly states `protected_zones` **is not** a safety source and is not read as one. |
 | M151 | Buddy → service availability | C | `lib/buddyMapRead.ts:8`; extraction described at `routes/mapProjection.ts:49-68` precisely to avoid a second "which buddy fields are public". |
@@ -623,11 +623,11 @@ open**. These verdicts describe code that is correct and would run.
 | --- | --- | --- | --- |
 | M153 | Observation | C | `services/intel/IntelCaptureService.ts` `writeObservation`. |
 | M154 | Evidence | C | `lib/intelEvidenceCapture.ts`; `intel_evidence.observation_id NOT NULL`. |
-| M155 | Claim | C | `IntelCaptureService.proposeClaim`, `:510-523`. |
+| M155 | Claim | C | `IntelCaptureService.proposeClaim`, `:684`. |
 | M156 | Confidence | C | `lib/confidenceScore.ts`; banded by `lib/intelContracts.ts`. |
 | M157 | Freshness | C | `lib/freshnessPolicy.ts`, per claim_type TTL; consumed at `lib/mapObjects.ts:135-146`. |
-| M158 | Correction / Contradiction | C | `IntelCaptureService.ts:603-612` — a correction supersedes the prior claim and emits `intel.correction.invalidation.completed` for the keys it expired; `lib/intelConflict.ts`. |
-| M159 | Projected Map State | C | `lib/intelProjection.ts` → `lib/mapProjection.ts:700#applyLiveClaims`. *(Repointed 2026-09-14 from line 676; `lib/intelProjection.ts` is the Sensing lane's and is cited, not touched, here.)* |
+| M158 | Correction / Contradiction | C | `IntelCaptureService.ts:888-962` — a correction supersedes the prior claim and emits `intel.correction.invalidation.completed` for the keys it expired; `lib/intelConflict.ts`. |
+| M159 | Projected Map State | C | `lib/intelProjection.ts` → `lib/mapProjection.ts:703#applyLiveClaims`. *(Repointed 2026-09-14 from line 676; `lib/intelProjection.ts` is the Sensing lane's and is cited, not touched, here.)* |
 
 ### §22 Map Contributions (11)
 
@@ -643,7 +643,7 @@ open**. These verdicts describe code that is correct and would run.
 | M167 | Crowd direction | C | `liveTruth.ts:431`, `:519` `CROWD_DIRECTIONS`. |
 | M168 | Current photo / video | C | `liveTruth.ts:432` `media`, `:538` `MEDIA_KINDS`; `contributionFlow.ts:231` — a bare photo is not a §22 contribution "no matter how good the file is". |
 | M169 | Prompt → Observation → Identity/Trust → Qualification → Claim → Projection → Map | C *(not spec-attributable)* | `routes/mapObservations.ts:19-20` names each owning module; `:28` refuses a second ingest that would write `intel_observations` itself. |
-| M170 | Rewards must never increase factual confidence merely because paid | C | `routes/mapObservations.ts:70` — *"`intel_reward_ledger` and `intel_observations` do not join"*; `lib/mapProjection.ts:547` `sourceCountBucket` is nullable precisely so a paid claim cannot borrow a cohort. |
+| M170 | Rewards must never increase factual confidence merely because paid | C | `routes/mapObservations.ts:70` — *"`intel_reward_ledger` and `intel_observations` do not join"*; `lib/mapProjection.ts:550` `sourceCountBucket` is nullable precisely so a paid claim cannot borrow a cohort. |
 
 *Liveness: `intel_observations` exists in production and holds zero rows with
 `intel_capture_quick_signal` TRUE. The route is also flag-gated —
@@ -653,11 +653,11 @@ open**. These verdicts describe code that is correct and would run.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M171 | Default public rendering aggregates social presence | C | `lib/mapProjection.ts:41-49`; `:117-121` a traveler is a `social_zone`, never an identified person. |
+| M171 | Default public rendering aggregates social presence | C | `lib/mapProjection.ts:41-49`; `:118-122` a traveler is a `social_zone`, never an identified person. |
 | M172 | The five-rung `LocationVisibility` ladder | C | `lib/mapObjects.ts:309-316#PRIVACY_CLASSES`; `lib/mapObjects.ts:319#precisionRank`, `lib/mapObjects.ts:324#narrowestPrivacyClass` — combining can only ever tighten. *(All three repointed 2026-09-14, each ~50 lines low.)* |
-| M173 | Public stranger → aggregate only | C | `lib/mapProjection.ts:113` `travelerPrivacyClass` defaults to `aggregate_only`; mirrored `src/features/map/projection/clientProjection.ts:226`. |
+| M173 | Public stranger → aggregate only | C | `lib/mapProjection.ts:114` `travelerPrivacyClass` defaults to `aggregate_only`; mirrored `src/features/map/projection/clientProjection.ts:227`. |
 | M174 | Shared Moment → place-level or delayed | C | `src/features/map/interaction/longPress.ts:273` `SHARE_PRECISION_CEILING = 'place_level'`, `:276` `DEFAULT_SHARE_PURPOSE = 'shared_moment'`; delayed-publish gate at `lib/eventPostsDiscovery.ts:186`. |
-| M175 | Trip Crew → approximate, or permitted temporary precise | C | `lib/mapProjection.ts:266-281` — *"A consented circle member is ALWAYS `approximate` — never `place_level`"*, `CIRCLE_PRIVACY_CLASS`. |
+| M175 | Trip Crew → approximate, or permitted temporary precise | C | `lib/mapProjection.ts:269-284` — *"A consented circle member is ALWAYS `approximate` — never `place_level`"*, `CIRCLE_PRIVACY_CLASS`. |
 | M176 | Locate My Friends → temporary group-scoped approximate/precise | C *(not spec-attributable)* | `src/features/map/presence/presenceLadder.ts:113-145` — a MIRROR of the server's Presence-spec ladder. |
 | M177 | Safe Return → purpose-bound precise | C *(not spec-attributable)* | `presenceLadder.ts:330-392` `PRESENCE_PURPOSES` / `PURPOSE_CEILINGS` / `UNKNOWN_PURPOSE_CEILING`; `:452` "the most precise rung `purpose` may reach right now"; `:492` the narrowest-of-all rule. |
 | M178 | Temporary location decays Precise → Approximate → Last known → Expired | C | `presenceLadder.ts:529` `DECAY_STAGES` exactly those four, `:541` intervals, `:551` boundaries, `:562` per-stage ceiling. Migration `2219:246` re-applies the decay on **read**, "regardless of whether a sweep has run". |
@@ -666,9 +666,9 @@ open**. These verdicts describe code that is correct and would run.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M179 | Suppress sensitive locations **before** data reaches the client | **W** | The gate is written and cannot fire. `lib/protectedLocations.ts:2#protectedLocations`, `:860#applyProtection` is the last step before serialization, ordered correctly at `routes/mapProjection.ts` and (after PR #393's fix) in the temporal route. But `protected_zones` is **absent from production** (`` `artifacts/api-server/src/scripts/checkProductionDrift.ts:319#protected_zones` ``, and the name is not in `baseline/20260907_production_tables.txt`), so the read errors, `routes/mapProjection.ts:238#loadProtectedZones` returns null and the route answers the refusal envelope at `:1028#protection_unreadable`. *(Re-read 2026-09-14: three of these four citations were wrong — line 849 is a field inside an interface and `applyProtection` is 11 lines below it; drift's `protected_zones` entry is at line 157, not 110; and lines 964-979 are the §19 ordering block, not the envelope, which begins 60 lines later.)* The production behaviour is *refuse everything*, not *suppress sensitive locations* — safe, and not the requirement. **Turns red when:** 2217 is applied to production, a refreshed baseline lists `protected_zones`, and a projection response over a viewport containing a curated zone carries `protection` non-null with at least one object coarsened or withheld. Note the second half: applying the table is necessary and NOT sufficient — an empty `protected_zones` makes `applyProtection([], …)` an identity pass (`routes/mapProjection.ts:199#FAIL-CLOSED`), which suppresses nothing. A curated zone set is an ops act after the migration. |
-| M180 | The protected categories (residences, medical, shelters, sensitive government, policy-defined) | C | `lib/protectedLocations.ts:81-88` `PROTECTED_CATEGORIES`; migration `2217:66-72` CHECK-constrains the same five; `:102` `policy_ref NOT NULL` so *"a protected location with no recorded policy"* is unrepresentable; `:135` `'allow'` is deliberately not storable — "a protection row that permits is a hole". |
-| M181 | Safety and access warnings take precedence over activity ranking | C | `lib/mapObjects.ts:284` `safety: 120`; `lib/protectedLocations.ts:210` `PROTECTION_EXEMPT_KINDS = ['safety_notice']` — a hazard notice is never coarsened away. |
+| M179 | Suppress sensitive locations **before** data reaches the client | **W** | The gate is written and cannot fire. `lib/protectedLocations.ts:2#protectedLocations`, `:860#applyProtection` is the last step before serialization, ordered correctly at `routes/mapProjection.ts` and (after PR #393's fix) in the temporal route. But `protected_zones` is **absent from production** (`` `artifacts/api-server/src/scripts/checkProductionDrift.ts:345#protected_zones` ``, and the name is not in `baseline/20260907_production_tables.txt`), so the read errors, `routes/mapProjection.ts:238#loadProtectedZones` returns null and the route answers the refusal envelope at `:1028#protection_unreadable`. *(Re-read 2026-09-14: three of these four citations were wrong — line 849 is a field inside an interface and `applyProtection` is 11 lines below it; drift's `protected_zones` entry is at line 157, not 110; and lines 964-979 are the §19 ordering block, not the envelope, which begins 60 lines later.)* The production behaviour is *refuse everything*, not *suppress sensitive locations* — safe, and not the requirement. **Turns red when:** 2217 is applied to production, a refreshed baseline lists `protected_zones`, and a projection response over a viewport containing a curated zone carries `protection` non-null with at least one object coarsened or withheld. Note the second half: applying the table is necessary and NOT sufficient — an empty `protected_zones` makes `applyProtection([], …)` an identity pass (`routes/mapProjection.ts:199#FAIL-CLOSED`), which suppresses nothing. A curated zone set is an ops act after the migration. |
+| M180 | The protected categories (residences, medical, shelters, sensitive government, policy-defined) | C | `lib/protectedLocations.ts:81-88` `PROTECTED_CATEGORIES`; migration `2217:66-72` CHECK-constrains the same five; `artifacts/api-server/src/migrations/2217_protected_locations.sql:102#policy_ref     text NOT NULL` so *"a protected location with no recorded policy"* is unrepresentable; `:135` `'allow'` is deliberately not storable — "a protection row that permits is a hole". |
+| M181 | Safety and access warnings take precedence over activity ranking | C | `artifacts/api-server/src/lib/mapObjects.ts:335#safety: 120` `safety: 120`; `lib/protectedLocations.ts:210` `PROTECTION_EXEMPT_KINDS = ['safety_notice']` — a hazard notice is never coarsened away. |
 | M182 | The public map never receives more location detail than the viewer is authorized to see | C | `lib/protectedLocations.ts:720#coarsenForZone`, `lib/protectedLocations.ts:798#COARSENED_PAYLOAD_KEYS`; `lib/mapObjects.ts:221-226#verified_firsthand` documents that the strip must be able to delete `sourceClass` because it *"publishes that someone was here"*. *(These three repointed 2026-09-14: line 793 was 5 lines short, and lines 376-381 sat 155 lines past the passage they quote.)* Also `lib/protectedLocations.ts:301#COARSEN_UNSAFE_KINDS` and `:325#RELATIONSHIP_GATED_KINDS` — REPOINTED 2026-09-14 by `check:citation-symbols`: the LINE NUMBERS were right and the FILE was wrong. Both constants live in `protectedLocations.ts`, but `lib/mapObjects.ts:376-381` was cited between them and the opening citation, and a bare `:301` inherits the most recently named file. Anchored so the next shift fails loudly. |
 
 ### §25 Interaction System (7)
@@ -705,7 +705,7 @@ The persistent rail is M17. The seven long-press actions:
 | M198 | Hidden Gems | C | `mapSearchModel.ts:47`; `searchAdapter.ts:73`. |
 | M199 | Areas | C | `mapSearchModel.ts:48`; `searchAdapter.ts:79-80` (`cities`, `countries`). |
 | M200 | Hashtags | C | `mapSearchModel.ts:49`; `searchAdapter.ts:74`. |
-| M201 | Saved items | C | **Moved W→C 2026-09-13.** The row's finding was right: the client carried the whole branch (`mapSearchModel.ts:50`, `:144-148`, `:64`) and the server had no type that could reach it. It has one now — `` `artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:110#saved` `` is wire vocabulary, produced by `` `artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:1317#async function searchSaved(` `` over the two tables saves actually land in (`wishlist_places` + `discovery_place_saves`, as `savedPlaceProducer` reads them after #446), dispatched at `` `artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:2379#case "saved":` ``. The adapter's `saved` key moved out of the tolerated-alias block into the wire table (`` `travel-buddy-standalone/src/features/map/search/searchAdapter.ts:84#saved:` ``) and `savedKind` is now read from the wire rather than hard-coded (`` `travel-buddy-standalone/src/features/map/search/searchAdapter.ts:261#export function savedKindFromMetadata` ``). The map asks for it: `` `travel-buddy-standalone/src/components/map/MapSearchSheet.tsx:191#requestMapSearchPage(q,` (repointed by census-discovery §80.8: the sheet's two `searchUnified` calls became one gateway request) ``. Executed: `` `artifacts/api-server/src/test/mapSearchSavedItems.test.ts:168#it("dispatchSearch has a` `` (15 cases; deleting the dispatch case reddens 9, dropping either save table reddens 6). **Not in the `all` fan-out** — see the owner decision in §40. |
+| M201 | Saved items | C | **Moved W→C 2026-09-13.** The row's finding was right: the client carried the whole branch (`mapSearchModel.ts:50`, `:144-148`, `:64`) and the server had no type that could reach it. It has one now — `` `artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:110#saved` `` is wire vocabulary, produced by `` `artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:1317#async function searchSaved(` `` over the two tables saves actually land in (`wishlist_places` + `discovery_place_saves`, as `savedPlaceProducer` reads them after #446), dispatched at `` `artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:2379#case "saved":` ``. The adapter's `saved` key moved out of the tolerated-alias block into the wire table (`` `travel-buddy-standalone/src/features/map/search/searchAdapter.ts:85#saved:` ``) and `savedKind` is now read from the wire rather than hard-coded (`` `travel-buddy-standalone/src/features/map/search/searchAdapter.ts:262#export function savedKindFromMetadata` ``). The map asks for it: `` `travel-buddy-standalone/src/components/map/MapSearchSheet.tsx:200#requestMapSearchPage(q,` (repointed by census-discovery §80.8: the sheet's two `searchUnified` calls became one gateway request) ``. Executed: `` `artifacts/api-server/src/test/mapSearchSavedItems.test.ts:168#it("dispatchSearch has a` `` (15 cases; deleting the dispatch case reddens 9, dropping either save table reddens 6). **Not in the `all` fan-out** — see the owner decision in §40. |
 | M202 | Geographic results centre or frame the relevant map object | C | `mapSearchModel.ts:218` — bounds used where known; `:265-267` a saved area frames as `FOCUS_AREA`, a saved trip as `FOCUS_TRIP`; `:307-309` a saved item inherits the geography of what it saved. `searchAdapter.ts:19` refuses to fall back to the user's position because that "pretends the result is where they are". |
 
 ### §28 Offline and Degraded Mode (8)
@@ -717,12 +717,12 @@ observation is worthless in an hour, and safety information must survive"* (`:91
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M203 | Cache current base-map region | C | `mapCache.ts:132` `base_map_region`, `:128`; pack built by `src/features/map/cache/offlineBaseMap.ts` (commit `da842325`), pruned at `app/map/index.tsx:34`. |
+| M203 | Cache current base-map region | C | `mapCache.ts:132` `base_map_region`, `:128`; pack built by `src/features/map/cache/offlineBaseMap.ts` (commit `da842325`), pruned at `app/map/index.tsx:36`. |
 | M204 | Cache current Trip and stops | C | `mapCache.ts:97,136`. |
 | M205 | Cache event map and meeting points | C | `mapCache.ts:98,144-148` — 7 days, "venue geometry and meeting points outlive the event day, indoor signal is unreliable". |
 | M206 | Cache saved places | C | `mapCache.ts:99,152`. |
 | M207 | Cache Crew last-known state | C | `mapCache.ts:100,161` — the member survives even after their position expires. |
-| M208 | Cache recent relevant place intelligence | C | `mapCache.ts:101`. |
+| M208 | Cache recent relevant place intelligence | C | `travel-buddy-standalone/src/features/map/cache/mapCache.ts:207#place_intel: {`. |
 | M209 | Cache emergency/safety information | C | `mapCache.ts:102,111-116` — the one class allowed to outlive the rest, "still labelled stale like everything else". |
 | M210 | Clearly label stale cached intelligence with last-updated time | C | `mapCache.ts:11-26` quotes §28 and §37 together; a cached `live` object comes back **downgraded** to `recent`/`aging`/`stale` with a `staleness` descriptor so the UI can render "Last updated 14m ago". |
 
@@ -737,7 +737,7 @@ not exist under those names**; every responsibility they name has a home.
 | M212 | `/modes` — Live, CrowdFlow, Trip, LocateFriends, Compass, TimeMachine | C | No `/modes` directory. Modes are a single reducer (`src/features/map/state/mapMachine.ts`, §30) plus one model per mode: `compass/compassMapModel.ts`, `trip/tripMapModel.ts`, `time/timeMachine.ts`, `presence/locateFriends.ts`, `render/zoneStyle.ts` (flow). Six files ↔ six modes, better factored than six `*Mode.ts`. |
 | M213 | `/components` — the fifteen named components | C | Six exist by name (`ActivityZone`, `CrowdFlowLine`, `LivePulseCard`, `MapBottomActions`, `IntentSheet`, `LayersSheet`, `FreshnessBadge`, `ConfidenceIndicator`). The rest are consolidated: `MapCanvas` → `src/components/discovery/DiscoveryMapView.tsx`; `PlaceMarker`/`EventMarker`/`UserMarker`/`CrewMarker`/`SocialCluster` → `src/components/map/EntityMarkers.tsx` (one kind-dispatching layer); `MeetingPoint` → `CheckpointPin.tsx`. |
 | M214 | `/state` — mapStore, viewportStore, layerStore, intentStore | C | Only `src/stores/mapStore.tsx` exists by name. Viewport state is inside it (`cameraCenter`, `cameraZoom`); layer state is `src/features/map/layers/layerModel.ts` + `LayersSheet`'s persistence; intent state is `src/features/map/intent/intentModel.ts`. **The consolidation is deliberate and documented** — `mapMachine.ts:33-40` explains what it refuses to duplicate from `mapStore`. |
-| M215 | `/services` — mapProjection, mapCache, location | C | All three exist: `src/services/mapProjection.ts:3`, `src/features/map/cache/mapCache.ts`, `src/services/location.ts`. |
+| M215 | `/services` — mapProjection, mapCache, location | C | All three exist: `src/services/mapProjection.ts:4`, `src/features/map/cache/mapCache.ts`, `src/services/location.ts`. |
 | M216 | `/types` — mapObjects | C | `src/types/mapObjects.ts:2`, drift-guarded against the server mirror. |
 
 ### §30 Map State Machine (19)
@@ -749,17 +749,17 @@ not exist under those names**; every responsibility they name has a home.
 | M221 | Mode CROWD_FLOW | **W** | `src/features/map/vocabulary.ts:49#'CROWD_FLOW',` *(repointed 2026-09-14 from line 50, which is `'LOCATE_FRIENDS'` — the whole `MAP_MODES` block was cited one line low)*; unreachable in production, and turns red exactly when M5 does. |
 | M222 | Mode LOCATE_FRIENDS | **W** | `src/features/map/vocabulary.ts:50#'LOCATE_FRIENDS',` *(repointed from line 51)*; storage absent, and turns red exactly when M7 does. |
 | M223 | Mode TIME_MACHINE | **W** | `src/features/map/vocabulary.ts:51#'TIME_MACHINE',` *(repointed from line 52, which is the array's closing `] as const;`)*; gateway-dark, and turns red exactly when M10 does. |
-| M224 | Overlay INTENT | C | `mapMachine.ts:140`; dispatched `app/map/index.tsx:2745`. |
-| M225 | Overlay LAYERS | C | `mapMachine.ts:140`; dispatched `app/map/index.tsx:2599,2623`. |
-| M226 | Overlay FILTERS | C | **Moved W→C 2026-09-13.** The reducer was always right; nothing entered the state. Both "filters" affordances dispatch it now — the floating control at `` `travel-buddy-standalone/app/map/index.tsx:2671#onFiltersPress={()` `` (it used to dispatch `'LAYERS'`) and the carousel's empty-state button at `` `travel-buddy-standalone/app/map/index.tsx:2706#onFiltersPress={()` `` — and the sheet reads the machine: `` `travel-buddy-standalone/app/map/index.tsx:3366#visible={overlayOpen('FILTERS')}` ``. The bypassing `filterSheetOpen` `useState` is gone, so D1 mutual exclusion and `resolveBack` now actually govern it. `LayersSheet` keeps its own header entry point (`onLayersPress`), so this did not fix one sheet by breaking another. Executed: `` `travel-buddy-standalone/src/features/map/state/__tests__/filtersOverlay.test.ts:136#test('the` `` (12 cases; restoring the `useState` reddens 2, re-pointing the control at `'LAYERS'` reddens 3). |
-| M227 | Overlay SEARCH | C | `mapMachine.ts:140`; dispatched `app/map/index.tsx:2588-2589`, rendered `:3248`. |
+| M224 | Overlay INTENT | C | `mapMachine.ts:140`; dispatched `app/map/index.tsx:2814`. |
+| M225 | Overlay LAYERS | C | `mapMachine.ts:140`; dispatched `app/map/index.tsx:2659,2532`. |
+| M226 | Overlay FILTERS | C | **Moved W→C 2026-09-13.** The reducer was always right; nothing entered the state. Both "filters" affordances dispatch it now — the floating control at `` `travel-buddy-standalone/app/map/index.tsx:2718#onFiltersPress={()` `` (it used to dispatch `'LAYERS'`) and the carousel's empty-state button at `` `travel-buddy-standalone/app/map/index.tsx:2753#onFiltersPress={()` `` — and the sheet reads the machine: `` `travel-buddy-standalone/app/map/index.tsx:3431#visible={overlayOpen('FILTERS')}` ``. The bypassing `filterSheetOpen` `useState` is gone, so D1 mutual exclusion and `resolveBack` now actually govern it. `LayersSheet` keeps its own header entry point (`onLayersPress`), so this did not fix one sheet by breaking another. Executed: `` `travel-buddy-standalone/src/features/map/state/__tests__/filtersOverlay.test.ts:136#test('the` `` (12 cases; restoring the `useState` reddens 2, re-pointing the control at `'LAYERS'` reddens 3). |
+| M227 | Overlay SEARCH | C | `mapMachine.ts:140`; dispatched `app/map/index.tsx:2621-2622`, rendered `:3233`. |
 | M228–M235 | Camera FOLLOW_USER, FREE_EXPLORE, FOCUS_PLACE, FOCUS_AREA, FOCUS_ROUTE, FOCUS_TRIP, FOCUS_GROUP, COMPASS_RECOMMENDATIONS | C ×8 | `mapMachine.ts:149-160` all eight in §30's order. `:163-179` `MODE_CAMERA` couples each mode to a framing **as data**, with FOCUS_ROUTE deliberately absent from it because §5 makes navigation cross-cutting rather than a mode (`:178-180`). `:191-215` `OBJECT_KIND_CAMERA` refines by kind — zone-shaped kinds get FOCUS_AREA because "framing them as a pin would imply a precision §23 never granted", and `crew_member` gets FOCUS_GROUP for the same reason. D4 (`:66-73`): a user pan drops to FREE_EXPLORE and changes nothing else. |
 
 ### §31 Clustering and Rendering Priority (7)
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M236 | Viewport queries | C | `lib/mapProjection.ts:1179#parseBbox` — rejects malformed, out-of-range and antimeridian-crossing viewports rather than guessing; `lib/mapAggregation.ts:121#bboxContains`. *(`parseBbox` repointed 2026-09-14 from line 1124; `bboxContains` was already right and is now anchored.)* |
+| M236 | Viewport queries | C | `lib/mapProjection.ts:1182#parseBbox` — rejects malformed, out-of-range and antimeridian-crossing viewports rather than guessing; `lib/mapAggregation.ts:121#bboxContains`. *(`parseBbox` repointed 2026-09-14 from line 1124; `bboxContains` was already right and is now anchored.)* |
 | M237 | Server aggregation | C | `lib/mapAggregation.ts:2,216-238,272-335`. |
 | M238 | Client clustering | C | `src/features/map/render/collision.ts:474-645`. |
 | M239 | Render thresholds | C | `collision.ts:227-236` `ZOOM_BAND_MIN` → band; `:276-293` `VISIBLE_BY_BAND` built cumulatively so "a kind visible at a wider band is always visible closer in". |
@@ -771,8 +771,8 @@ not exist under those names**; every responsibility they name has a home.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M243 | Three snap points: Peek ~15-20 %, Half ~45-55 %, Full ~90-95 % | C | `src/components/map/LivePlaceSheet.tsx:68-77` — 0.18 / 0.50 / 0.92, all inside the spec's bands; `SNAP_ORDER` at `:80`, nearest-snap resolution `:92-96`. |
-| M244 | Map stays visible behind Peek and Half | C | `LivePlaceSheet.tsx:114` `scrim: 'rgba(4,6,8,0.55)'` — `mapChrome.ts:76-78` names it `scrimSoft`, "behind a peek/half sheet where the map must stay readable". |
+| M243 | Three snap points: Peek ~15-20 %, Half ~45-55 %, Full ~90-95 % | C | `src/components/map/LivePlaceSheet.tsx:77-86` — 0.18 / 0.50 / 0.92, all inside the spec's bands; `SNAP_ORDER` at `:89`, nearest-snap resolution `:101-105`. |
+| M244 | Map stays visible behind Peek and Half | C | `LivePlaceSheet.tsx:721#backgroundColor: mapChrome.scrimSoft` — `travel-buddy-standalone/src/theme/mapChrome.ts:79#scrimSoft: 'rgba(4,6,8,0.55)'`, "behind a peek/half sheet where the map must stay readable". |
 | M245 | Subtle activity pulse, zone expansion, flow motion, new-intelligence transitions, Compass selection, route animation | C | `zoneStyle.ts:209-223`, `:183` forecast dimming; `ActivityZone.tsx`, `CrowdFlowLine.tsx`, `TravelerFlowLine.tsx`. |
 | M246 | Avoid constant bouncing markers or animation without semantic meaning | C | `zoneStyle.ts:209` `MEANINGFUL_CHANGE_TRENDS` gates the pulse on a trend that actually changed; no unconditional marker animation exists in `src/components/map/`. |
 
@@ -787,10 +787,10 @@ not exist under those names**; every responsibility they name has a home.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M254 | Initial usable map under 2 s on a normal connection | **?** | No timing harness or budget assertion exists in the tree. **The measurement, named:** median over 10 COLD starts (app data cleared between runs) of the interval from the `/map` route's navigation commit to MapLibre's first fully-rendered frame, on a mid-tier Android handset running an EAS `preview` build (the standalone package declares that profile in its EAS config; the local dev path is its Android dev script), with the link shaped to a 4G profile — ~1.6 Mbit/s down, 300 ms RTT — because "a normal connection" is otherwise whatever the tester's wifi is. The §33 cache arm must be reported separately: `MapOpenedPayload` already carries the flag that distinguishes them (`src/features/map/telemetry/mapTelemetry.ts:466#servedFromCache`), and a warm-cache number answers a different requirement. **Who can supply it:** anyone who can run a `preview` build on hardware. Nothing in this repository can. |
+| M254 | Initial usable map under 2 s on a normal connection | **?** | No timing harness or budget assertion exists in the tree. **The measurement, named:** median over 10 COLD starts (app data cleared between runs) of the interval from the `/map` route's navigation commit to MapLibre's first fully-rendered frame, on a mid-tier Android handset running an EAS `preview` build (the standalone package declares that profile in its EAS config; the local dev path is its Android dev script), with the link shaped to a 4G profile — ~1.6 Mbit/s down, 300 ms RTT — because "a normal connection" is otherwise whatever the tester's wifi is. The §33 cache arm must be reported separately: `MapOpenedPayload` already carries the flag that distinguishes them (`src/features/map/telemetry/mapTelemetry.ts:467#servedFromCache`), and a warm-cache number answers a different requirement. **Who can supply it:** anyone who can run a `preview` build on hardware. Nothing in this repository can. |
 | M255 | Pan responsiveness ~60 fps | **?** | **The measurement, named:** 99th-percentile frame time ≤ 16.7 ms over a scripted 3-second continuous pan at city zoom, read from Android GPU frame timing (`adb shell dumpsys gfxinfo <pkg> framestats`) on the same mid-tier handset, **with the §6 zone-shaped layers actually drawn** — activity zones, crowd flow and traveler flow (`src/components/map/ActivityZone.tsx`, `CrowdFlowLine.tsx`, `TravelerFlowLine.tsx`). A pan over an empty base map is not this requirement and is the easy way to produce a green that means nothing, which is the whole risk here: the production map IS empty today (M133), so a device measurement taken against production would measure exactly that empty map. So the run must be against a seeded `portava-ci`, not production. **Who can supply it:** a device pass with the layers populated. |
 | M256 | Viewport intelligence first results within ~500-800 ms when cached/server-ready | **?** | **Two measurements, and only one of them needs a device — this X is partly a missing harness, which is worth separating.** (a) SERVER: p50 and p95 of request-receipt to response-flush for `GET /api/map/projection` over 50 warm-cache requests on a seeded `portava-ci`. Nothing blocks this but the fact that nobody has written it; it needs no production access and no handset, and it is the half that would catch a slow projection. (b) DEVICE: camera-settle (the debounce at `src/hooks/useMapEntities.ts`) to first object painted, same handset as M254. (b) additionally requires the gateway to be serving, so it is blocked behind M133; (a) is not. **Who can supply it:** (a) any lane that owns a CI perf harness — this lane can see no such harness anywhere under `artifacts/api-server/src/test/`; (b) a device pass. |
-| M257 | Debounce after the camera settles; never re-query on every pixel | C | `app/map/index.tsx:960-966` — *"a coarse centre grid and only re-queries after the §34 settle debounce"*; `:1028` "once the camera settles, the viewport intelligence is fetched"; `src/components/discovery/DiscoveryMapView.tsx:143` reports the camera only on settle. |
+| M257 | Debounce after the camera settles; never re-query on every pixel | C | `app/map/index.tsx:952#coarse centre grid` and `app/map/index.tsx:1047#camera: mode` connect the settled camera to the projection. `src/components/discovery/DiscoveryMapView.tsx:621#onRegionDidChange={handleRegionChange}` reports the settled region. |
 | M258 | Keep animation layers GPU-friendly | **?** | **The measurement, named:** GPU overdraw and per-frame layer-rebuild count for the three animated layers under Android's GPU rendering profiler, on the same handset, over the same scripted pan as M255 — the falsifiable form being that no animated layer causes a full style re-layout per frame. **One half of that was NOT a device question, and is now asserted in this tree.** `src/components/map/__tests__/ActivityZone.gpuFriendly.component.test.tsx` renders the real `ActivityZone`, captures the props MapLibre would receive, and pins the three things §34 is asking for on the animation path: sixty consecutive 16 ms frames inside a half-period cost **zero** repaints; each half-period costs exactly **one**; the source `data` keeps its IDENTITY across every pulse repaint, so a pulsing zone never re-uploads its polygon; and the dim→bright interpolation is handed to the GPU as `line-opacity-transition` spanning the gap between JS updates (`src/components/map/ActivityZone.tsx:191#'line-opacity-transition':`). Four mutations were confirmed to redden it: a 16 ms pulse interval, a per-render rebuild of the feature, a removed transition, and a static opacity. **The row stays `?` and the requirement is not weakened** — overdraw and real frame cost are still a handset measurement and this asserts neither. What changed is that the CADENCE half can no longer regress silently, which it could have on the day this row was written. **Who can supply the rest:** a device pass with the GPU profiler. |
 
 ### §35 Product Telemetry (17)
@@ -803,8 +803,8 @@ note reading *"Telemetry writer targets a table production does not have; the
 write fails there"*). The writer is `routes/mapTelemetry.ts:269` (drops) and
 `:225` (events), behind a second gate — `map_telemetry_enabled`, seeded OFF
 (`:161`, `migrations/2202_map_telemetry.sql`). The client transport is wired
-(`app/map/index.tsx:1307-1308` `setMapTelemetryTransport(createFetchTelemetryTransport(…))`
-→ `/api/map/telemetry`, `src/features/map/telemetry/mapTelemetry.ts:1368`).
+(`app/map/index.tsx:1316-1317` `setMapTelemetryTransport(createFetchTelemetryTransport(…))`
+→ `/api/map/telemetry`, `src/features/map/telemetry/mapTelemetry.ts:1377`).
 
 **This is the identical shape the Wall census found** — 13 of 15 Wall telemetry
 events landing nowhere — and it is the same root cause, one migration lane
@@ -812,22 +812,22 @@ short of production.
 
 | id | Event | V | Emitter |
 | --- | --- | --- | --- |
-| M259 | `map_opened` | **W** | `src/features/map/telemetry/mapTelemetry.ts:648#'map_opened',`; 1 emitter: `app/map/index.tsx:1382#emitMapEvent('map_opened',`. `src/features/map/telemetry/mapTelemetry.ts:23#mapSessionId` mints the session id here and nowhere else, so this emitter is also what stops every later event carrying a SYNTHETIC session (`travel-buddy-standalone/src/features/map/telemetry/mapTelemetry.ts:1064#ensureSession`). |
-| M260 | `zone_selected` | **W** | `src/features/map/telemetry/mapTelemetry.ts:649#'zone_selected',`; 3 emitters: `src/components/map/MapEntityPreviewCard.tsx:132#emitMapEvent('zone_selected',`, `src/components/map/MapCarousel.tsx:1240#emitMapEvent('zone_selected',`, `src/components/map/LivePlaceSheet.tsx:321#emitMapEvent('zone_selected',`. *(The third emitter, previously written "+1", is the `LivePlaceSheet` call site above.)* |
-| M261 | `place_opened` | **W** | `src/features/map/telemetry/mapTelemetry.ts:650#'place_opened',`; 3 emitters: `src/components/map/MapEntityPreviewCard.tsx:138#emitMapEvent('place_opened',`, `src/components/map/MapCarousel.tsx:1246#emitMapEvent('place_opened',`, `src/components/map/LivePlaceSheet.tsx:327#emitMapEvent('place_opened',`. |
-| M262 | `live_state_viewed` | **W** | `src/features/map/telemetry/mapTelemetry.ts:651#'live_state_viewed',`; 2 emitters: `src/components/map/LivePlaceSheet.tsx:361#emitMapEvent('live_state_viewed',`, `src/components/map/LivePlaceSheet.tsx:385#emitMapEvent('live_state_viewed',`. |
-| M263 | `why_shown_opened` | **W** | **Historical payload finding, superseded by §47.2; the emitter anchor now identifies the corrected call site.** `src/features/map/telemetry/mapTelemetry.ts:652#'why_shown_opened',`; 1 emitter: `app/map/index.tsx:2930#emitMapEvent('why_shown_opened',`. **The emitter exists and its payload is wrong.** `WhyShownOpenedPayload.lineCount` means "how many provenance lines the §9 panel showed", and the emitter computes `obj.provenance?.lines.length ?? 0` while `WhyShownSheet` renders `buildWhyPanel(object)`, whose `buildWhyLines` SYNTHESISES lines whenever the server sent none — so every synthesised panel reports 0. `provenanceRefs` diverges the other way: the emitter sends `obj.sourceRefs`, the panel shows `model.lines[].ref`. Built and proven this pass: `src/features/map/telemetry/whyShownOpened.ts:49#whyShownOpenedPayload` derives both from the same `buildWhyPanel` call the sheet renders, with `src/features/map/telemetry/__tests__/whyShownOpened.test.ts` failing when the helper is replaced by the production expression. WIRING IT IS A CROSS-LANE CHANGE — the emitter is in `app/map/index.tsx`, which the Map lane does not own — so the payload defect is open |
-| M264 | `compass_requested` | **W** | `src/features/map/telemetry/mapTelemetry.ts:653#'compass_requested',`; 1 emitter: `src/components/map/AskCompassBar.tsx:137#emitMapEvent('compass_requested',`. Mints `decisionId` (`src/features/map/telemetry/mapTelemetry.ts:25#decisionId`). |
-| M265 | `compass_option_selected` | **W** | `src/features/map/telemetry/mapTelemetry.ts:654#'compass_option_selected',`; 1 emitter: `src/components/map/MapCarousel.tsx:1256#emitMapEvent('compass_option_selected',`. |
-| M266 | `route_started` | **W** | `src/features/map/telemetry/mapTelemetry.ts:655#'route_started',`; 2 emitters: `src/components/map/MapEntityActionRow.tsx:579#emitMapEvent('route_started',`, `src/components/map/LivePlaceSheet.tsx:444#emitMapEvent('route_started',`. *(Re-counted 2026-09-14: **two**, not the three previously claimed. Every `route_started` reference in `travel-buddy-standalone/src` and `travel-buddy-standalone/app` was read; the other four are comments and the type declarations.)* |
-| M267 | `trip_stop_added` | **W** | `src/features/map/telemetry/mapTelemetry.ts:656#'trip_stop_added',`; 1 emitter: `src/components/map/MapEntityActionRow.tsx:535#emitMapEvent('trip_stop_added',`. |
-| M268 | `plan_joined` | **W** | `src/features/map/telemetry/mapTelemetry.ts:657#'plan_joined',`; 2 emitters: `src/components/map/MapEntityActionRow.tsx:476#emitMapEvent('plan_joined',`, `app/map/index.tsx:425#emitMapEvent('plan_joined',`. |
-| M269 | `meet_here_created` | **W** | `src/features/map/telemetry/mapTelemetry.ts:658#'meet_here_created',`; 1 emitter: `app/map/index.tsx:3262#emitMapEvent('meet_here_created',`. |
-| M270 | `crew_locate_started` | **W** | `src/features/map/telemetry/mapTelemetry.ts:659#'crew_locate_started',`; 1 emitter: `app/map/index.tsx:2263#emitMapEvent('crew_locate_started',`. |
-| M271 | `contribution_submitted` | **W** | `src/features/map/telemetry/mapTelemetry.ts:660#'contribution_submitted',`; 1 emitter: `app/map/index.tsx:2967#emitMapEvent('contribution_submitted',`. `src/features/map/telemetry/mapTelemetry.ts:590#sinceRouteStart` carries the banded time since `route_started`. |
-| M272 | `alternative_requested` | **W** | `src/features/map/telemetry/mapTelemetry.ts:661#'alternative_requested',`; 1 emitter: `app/map/index.tsx:3283#emitMapEvent('alternative_requested',`. |
-| M273 | `recommendation_accepted` | **W** | `src/features/map/telemetry/mapTelemetry.ts:662#'recommendation_accepted',`; 3 emitters: `src/components/map/MapEntityActionRow.tsx:390#emitMapEvent('recommendation_accepted',`, `src/components/map/MapCarousel.tsx:1266#emitMapEvent('recommendation_accepted',`, `src/components/map/LivePlaceSheet.tsx:438#emitMapEvent('recommendation_accepted',`. |
-| M274 | `recommendation_declined` | **W** | `src/features/map/telemetry/mapTelemetry.ts:663#'recommendation_declined',`; 2 emitters: `src/components/map/AskCompassBar.tsx:128#emitMapEvent('recommendation_declined',`, `src/components/map/LivePlaceSheet.tsx:407#emitMapEvent('recommendation_declined',`. |
+| M259 | `map_opened` | **W** | `src/features/map/telemetry/mapTelemetry.ts:649#'map_opened',`; 1 emitter: `app/map/index.tsx:1376#emitMapEvent('map_opened',`. `src/features/map/telemetry/mapTelemetry.ts:23#mapSessionId` mints the session id here and nowhere else, so this emitter is also what stops every later event carrying a SYNTHETIC session (`travel-buddy-standalone/src/features/map/telemetry/mapTelemetry.ts:1073#ensureSession`). |
+| M260 | `zone_selected` | **W** | `src/features/map/telemetry/mapTelemetry.ts:650#'zone_selected',`; 3 emitters: `src/components/map/MapEntityPreviewCard.tsx:138#emitMapEvent('zone_selected',`, `src/components/map/MapCarousel.tsx:1081#emitMapEvent('zone_selected',`, `src/components/map/LivePlaceSheet.tsx:332#emitMapEvent('zone_selected',`. *(The third emitter, previously written "+1", is the `LivePlaceSheet` call site above.)* |
+| M261 | `place_opened` | **W** | `src/features/map/telemetry/mapTelemetry.ts:651#'place_opened',`; 3 emitters: `src/components/map/MapEntityPreviewCard.tsx:144#emitMapEvent('place_opened',`, `src/components/map/MapCarousel.tsx:1087#emitMapEvent('place_opened',`, `src/components/map/LivePlaceSheet.tsx:338#emitMapEvent('place_opened',`. |
+| M262 | `live_state_viewed` | **W** | `src/features/map/telemetry/mapTelemetry.ts:652#'live_state_viewed',`; 2 emitters: `src/components/map/LivePlaceSheet.tsx:372#emitMapEvent('live_state_viewed',`, `src/components/map/LivePlaceSheet.tsx:396#emitMapEvent('live_state_viewed',`. |
+| M263 | `why_shown_opened` | **W** | **Historical payload finding, superseded by §47.2; the emitter anchor now identifies the corrected call site.** `src/features/map/telemetry/mapTelemetry.ts:653#'why_shown_opened',`; 1 emitter: `app/map/index.tsx:3041#emitMapEvent('why_shown_opened',`. **The emitter exists and its payload is wrong.** `WhyShownOpenedPayload.lineCount` means "how many provenance lines the §9 panel showed", and the emitter computes `obj.provenance?.lines.length ?? 0` while `WhyShownSheet` renders `buildWhyPanel(object)`, whose `buildWhyLines` SYNTHESISES lines whenever the server sent none — so every synthesised panel reports 0. `provenanceRefs` diverges the other way: the emitter sends `obj.sourceRefs`, the panel shows `model.lines[].ref`. Built and proven this pass: `src/features/map/telemetry/whyShownOpened.ts:49#whyShownOpenedPayload` derives both from the same `buildWhyPanel` call the sheet renders, with `src/features/map/telemetry/__tests__/whyShownOpened.test.ts` failing when the helper is replaced by the production expression. WIRING IT IS A CROSS-LANE CHANGE — the emitter is in `app/map/index.tsx`, which the Map lane does not own — so the payload defect is open |
+| M264 | `compass_requested` | **W** | `src/features/map/telemetry/mapTelemetry.ts:654#'compass_requested',`; 1 emitter: `src/components/map/AskCompassBar.tsx:142#emitMapEvent('compass_requested',`. Mints `decisionId` (`src/features/map/telemetry/mapTelemetry.ts:25#decisionId`). |
+| M265 | `compass_option_selected` | **W** | `src/features/map/telemetry/mapTelemetry.ts:655#'compass_option_selected',`; 1 emitter: `src/components/map/MapCarousel.tsx:1097#emitMapEvent('compass_option_selected',`. |
+| M266 | `route_started` | **W** | `src/features/map/telemetry/mapTelemetry.ts:656#'route_started',`; 2 emitters: `src/components/map/MapEntityActionRow.tsx:631#emitMapEvent('route_started',`, `src/components/map/LivePlaceSheet.tsx:455#emitMapEvent('route_started',`. *(Re-counted 2026-09-14: **two**, not the three previously claimed. Every `route_started` reference in `travel-buddy-standalone/src` and `travel-buddy-standalone/app` was read; the other four are comments and the type declarations.)* |
+| M267 | `trip_stop_added` | **W** | `src/features/map/telemetry/mapTelemetry.ts:657#'trip_stop_added',`; 1 emitter: `src/components/map/MapEntityActionRow.tsx:548#emitMapEvent('trip_stop_added',`. |
+| M268 | `plan_joined` | **W** | `src/features/map/telemetry/mapTelemetry.ts:658#'plan_joined',`; 2 emitters: `src/components/map/MapEntityActionRow.tsx:489#emitMapEvent('plan_joined',`, `app/map/index.tsx:436#emitMapEvent('plan_joined',`. |
+| M269 | `meet_here_created` | **W** | `src/features/map/telemetry/mapTelemetry.ts:659#'meet_here_created',`; 1 emitter: `app/map/index.tsx:3350#emitMapEvent('meet_here_created',`. |
+| M270 | `crew_locate_started` | **W** | `src/features/map/telemetry/mapTelemetry.ts:660#'crew_locate_started',`; 1 emitter: `app/map/index.tsx:2274#emitMapEvent('crew_locate_started',`. |
+| M271 | `contribution_submitted` | **W** | `src/features/map/telemetry/mapTelemetry.ts:661#'contribution_submitted',`; 1 emitter: `app/map/index.tsx:3078#emitMapEvent('contribution_submitted',`. `src/features/map/telemetry/mapTelemetry.ts:591#sinceRouteStart` carries the banded time since `route_started`. |
+| M272 | `alternative_requested` | **W** | `src/features/map/telemetry/mapTelemetry.ts:662#'alternative_requested',`; 1 emitter: `app/map/index.tsx:2914#emitMapEvent('alternative_requested',`. |
+| M273 | `recommendation_accepted` | **W** | `src/features/map/telemetry/mapTelemetry.ts:663#'recommendation_accepted',`; 3 emitters: `src/components/map/MapEntityActionRow.tsx:403#emitMapEvent('recommendation_accepted',`, `src/components/map/MapCarousel.tsx:1107#emitMapEvent('recommendation_accepted',`, `src/components/map/LivePlaceSheet.tsx:449#emitMapEvent('recommendation_accepted',`. |
+| M274 | `recommendation_declined` | **W** | `src/features/map/telemetry/mapTelemetry.ts:664#'recommendation_declined',`; 2 emitters: `src/components/map/AskCompassBar.tsx:133#emitMapEvent('recommendation_declined',`, `src/components/map/LivePlaceSheet.tsx:418#emitMapEvent('recommendation_declined',`. |
 | M275 | Evaluate real-world outcomes, not only screen engagement | **W** | The design is right and the measurement is impossible. `src/features/map/telemetry/mapTelemetry.ts:25#decisionId` threads one id through `compass_requested → compass_option_selected → recommendation_accepted → route_started → (arrival) → contribution_submitted` (`:34#route_started`), with declines and alternatives as "the negative arm of the same" id (`:37#alternative_requested`) — a genuine outcome loop. It writes to a table that is not there. |
 
 **What turns M259–M275 red, stated once for all seventeen.** The verdicts are
@@ -847,7 +847,7 @@ mis-computed `lineCount` would still be mis-computed the day 2202 lands, and it
 is the only defect in this block that a deployment does not fix.
 
 *Privacy backstop, worth recording because it is good: positions are coarsened
-to a ~4.9 km geohash cell client-side (`mapTelemetry.ts:104-107`), raw
+to a ~4.9 km geohash cell client-side (`src/features/map/telemetry/mapTelemetry.ts:113#export const TELEMETRY_CELL_APPROX_KM = 4.9`), raw
 coordinates are rejected by the route **and** by a DB CHECK function
 (`2202_map_telemetry.sql:101,115`), and `viewer_id` is stamped from the bearer
 token, never the body.*
@@ -871,14 +871,14 @@ violation unrepresentable or refuses it. All nine clear that bar.
 
 | id | Non-goal | V | Evidence |
 | --- | --- | --- | --- |
-| M283 | No generic Google Maps clone | C | `src/constants/mapStyle.ts:141-145` — no POI layer of any kind; the whole label budget is four symbol layers. |
+| M283 | No generic Google Maps clone | C | `src/constants/mapStyle.ts:143-147` — no POI layer of any kind; the whole label budget is four symbol layers. |
 | M284 | No public real-time people tracker | C | `lib/locateFriendsSession.ts:5,106` — *"§37 names two things this feature is one careless decision away from becoming"*; there is no `public` member and no public read path (`migrations/2219:310`). |
 | M285 | No permanent exact-location sharing | C | `longPress.ts:323` `SHARE_MAX_TTL_MS = 1 h`; `presenceLadder.ts:529-565` the four-stage decay; `2219:118` the 12-hour CHECK; `locateFriendsSession.ts:875,944` names the exact failure mode it is preventing. |
 | M286 | Not a place-rating directory | C | `lib/mapObjects.ts:363-400` — `MapObject` has **no rating axis at all**; §7's four axes are activity, trend, confidence and freshness. |
-| M287 | No screen full of unranked POI pins | C | `lib/mapProjection.ts:1221#rankObjects`; `collision.ts:634#resolveCollisions`; `lib/mapAggregation.ts:235#AGGREGATING_BANDS` — only `world` and `city` aggregate, so wide bands collapse to cells. *(`rankObjects` and `resolveCollisions` repointed 2026-09-14.)* |
-| M288 | Compass must not invent live conditions | C | `compassMapModel.ts:8,191`; `lib/mapProjection.ts:679#Never upgrades` — *"if the claims are empty the object is returned untouched"* — enforced in `lib/mapProjection.ts:700#applyLiveClaims`. *(Repointed 2026-09-14 from line 667.)* |
-| M289 | Predictions must not look like observations | C | `lib/mapObjects.ts:112` `FORECAST_KINDS` + `isForecastKind`; `timeMachine.ts:30-39` the discriminated union; `zoneStyle.ts:22-25,183` dashed **and** dimmed; `lib/mapProjectPlace.ts:203` cites §37 twice. |
-| M290 | Paid businesses must not buy factual confidence | C | `lib/mapProjection.ts:547` `sourceCountBucket` nullable and load-bearing; `lib/mapObjects.ts:199-217` publishes the source **class** as a value so a renderer never has to regex English to learn a claim was sponsored; `routes/mapObservations.ts:70` rewards and observations do not join. |
+| M287 | No screen full of unranked POI pins | C | `lib/mapProjection.ts:1224#rankObjects`; `collision.ts:634#resolveCollisions`; `lib/mapAggregation.ts:235#AGGREGATING_BANDS` — only `world` and `city` aggregate, so wide bands collapse to cells. *(`rankObjects` and `resolveCollisions` repointed 2026-09-14.)* |
+| M288 | Compass must not invent live conditions | C | `compassMapModel.ts:8,191`; `lib/mapProjection.ts:682#Never upgrades` — *"if the claims are empty the object is returned untouched"* — enforced in `lib/mapProjection.ts:703#applyLiveClaims`. *(Repointed 2026-09-14 from line 667.)* |
+| M289 | Predictions must not look like observations | C | `artifacts/api-server/src/lib/mapObjects.ts:114#export const FORECAST_KINDS` `FORECAST_KINDS` + `isForecastKind`; `timeMachine.ts:30-39` the discriminated union; `zoneStyle.ts:22-25,183` dashed **and** dimmed; `lib/mapProjectPlace.ts:203` cites §37 twice. |
+| M290 | Paid businesses must not buy factual confidence | C | `lib/mapProjection.ts:550` `sourceCountBucket` nullable and load-bearing; `lib/mapObjects.ts:199-217` publishes the source **class** as a value so a renderer never has to regex English to learn a claim was sponsored; `routes/mapObservations.ts:70` rewards and observations do not join. |
 | M291 | Stale claims must not remain visually live | C | `lib/mapObjects.ts:124-127` `mayRenderAsLive` admits only `live`/`recent`; `:158-172` expiry beats the age bucket and a future clock earns `unknown`, not the strongest label; `mapCache.ts:11-26` downgrades cached freshness on the way out; `crowdFlowProducer.ts:513` and `mapAggregation.ts:464,1164` cite the same line. |
 
 ### §38 Developer North-Star Scenario (1)
@@ -1080,7 +1080,7 @@ viewer is active, that carries finite `exactCoords`, and whose
 `freshnessClass` is LIVE / RECENT — the server's verdict, checked again — and
 gives it `precise_temporary`, §23's "permitted temporary precise", which
 `tripToMapObjects` can only tighten. The friend / crew marker
-(`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:331#function pinFreshnessTreatment(`)
+(`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:308#function pinFreshnessTreatment(`)
 now exposes the object's freshness in its ring (solid live, recent, dimmed
 and dashed for stale / unknown) and in an accessibility label its
 `Pressable` never had, in the §7 freshness column's own words.
@@ -1194,7 +1194,7 @@ the discrepancy hid inside an unreconciled-prose number. The tokeniser reads it
 now
 (`` `artifacts/api-server/src/scripts/checkCensusIntegrity.ts:212#function verdictOf(cell: string)` ``,
 executed by
-`` `artifacts/api-server/src/test/censusIntegrityQualifiedVerdicts.test.ts:66#describe("the tool reads census-map's qualified verdicts"` ``).
+`` `artifacts/api-server/src/test/censusIntegrityQualifiedVerdicts.test.ts:67#describe("the tool reads census-map's qualified verdicts"` ``).
 
 **This built nothing and closed no gap.** It moved the *recount* from
 95.2 % / 78.8 % to 96.6 % / 80.2 % — to the numbers this document had always
@@ -1369,7 +1369,7 @@ M259–M274 each asserted an emitter count that nothing checks. All sixteen were
 re-counted by reading every `emitMapEvent` call site in
 `travel-buddy-standalone/src` and `travel-buddy-standalone/app` — 25 sites.
 Fifteen counts were right. **M266 claimed three emitters for `route_started` and
-there are two** (`src/components/map/MapEntityActionRow.tsx:579#emitMapEvent('route_started',`, `src/components/map/LivePlaceSheet.tsx:444#emitMapEvent('route_started',`); the
+there are two** (`src/components/map/MapEntityActionRow.tsx:631#emitMapEvent('route_started',`, `src/components/map/LivePlaceSheet.tsx:455#emitMapEvent('route_started',`); the
 other four `route_started` occurrences are comments and the type declaration. The
 rows now name every call site individually and anchored, so the next re-count is
 a re-read rather than a re-derivation.
@@ -1465,7 +1465,7 @@ sub-property closed; the row's own measurement still needs a running server.
 
 ### §42.4 Cross-lane requests this pass raises
 
-1. **Historical request, fulfilled in §47.2.** **`app/map/index.tsx:2930#emitMapEvent('why_shown_opened',` → use `whyShownOpenedPayload`.** Replace the inline
+1. **Historical request, fulfilled in §47.2.** **`app/map/index.tsx:3041#emitMapEvent('why_shown_opened',` → use `whyShownOpenedPayload`.** Replace the inline
    `lineCount` / `provenanceRefs` expressions with one call. One line. §42.3 is
    the argument and the test already exists. (Map-screen owner.)
 2. **M43, the blue dot.** The canvas is `src/components/discovery/DiscoveryMapView.tsx`
@@ -1693,22 +1693,22 @@ for a rotten pointer: nobody re-opens a closed row.
 | row | was | is | drift |
 | --- | --- | --- | --- |
 | M58 | `mapObjects line 347-357` `MapProvenance` | `lib/mapObjects.ts:408-412#MapProvenance` | +61 |
-| M59 | `mapProjection line 833` `describeClaim` | `lib/mapProjection.ts:729#describeClaim` (per-claim) + `:884#describeClaim` (the formatter) | the cited line named neither |
-| M59 | `mapProjection line 607` `eventAdjacencyLine` | `lib/mapProjection.ts:619#eventAdjacencyLine` | +8 |
-| M59 | `mapProjection line 615` `qualifiedMediaLine` | `lib/mapProjection.ts:627#qualifiedMediaLine` | +8 |
-| M59 | `mapProjection line 586` "Table 7 VERBATIM" | `lib/mapProjection.ts:598#VERBATIM` | +8 |
+| M59 | `mapProjection line 833` `describeClaim` | `lib/mapProjection.ts:732#describeClaim` (per-claim) + `:887#describeClaim` (the formatter) | the cited line named neither |
+| M59 | `mapProjection line 607` `eventAdjacencyLine` | `lib/mapProjection.ts:622#eventAdjacencyLine` | +8 |
+| M59 | `mapProjection line 615` `qualifiedMediaLine` | `lib/mapProjection.ts:630#qualifiedMediaLine` | +8 |
+| M59 | `mapProjection line 586` "Table 7 VERBATIM" | `lib/mapProjection.ts:601#VERBATIM` | +8 |
 | M60 | `mapObjects line 355` `updatedAt` | `lib/mapObjects.ts:411#updatedAt` | +56 |
 | M61 | `mapObjects line 354` `ConfidenceState` | `lib/mapObjects.ts:410#ConfidenceState` | +56 |
 | M78 | `tripMapSources line 213` `meetingPoints` | `tripMapSources.ts:234#meetingPoints.push` | +21 |
 | M113 | `layerModel line 66` `live_activity`, line 158 for the default | `layerModel.ts:69#live_activity`, `:159#live_activity` | +3 / +1 |
-| M136, M287 | `mapProjection line 1166` `rankObjects` | `lib/mapProjection.ts:1221#rankObjects` | +51, twice |
-| M141 | `mapProjection line 1049` `enrichWithLiveClaims` | `lib/mapProjection.ts:1100#enrichWithLiveClaims` | +47 |
-| M141, M288 | `mapProjection line 667` "Never upgrades" | `lib/mapProjection.ts:679#Never upgrades` + `:700#applyLiveClaims` | +8, twice |
-| M159 | `mapProjection line 676` `applyLiveClaims` | `lib/mapProjection.ts:700#applyLiveClaims` | +20 |
+| M136, M287 | `mapProjection line 1166` `rankObjects` | `lib/mapProjection.ts:1224#rankObjects` | +51, twice |
+| M141 | `mapProjection line 1049` `enrichWithLiveClaims` | `lib/mapProjection.ts:1103#enrichWithLiveClaims` | +47 |
+| M141, M288 | `mapProjection line 667` "Never upgrades" | `lib/mapProjection.ts:682#Never upgrades` + `:703#applyLiveClaims` | +8, twice |
+| M159 | `mapProjection line 676` `applyLiveClaims` | `lib/mapProjection.ts:703#applyLiveClaims` | +20 |
 | M172 | `mapObjects line 258-266` `PRIVACY_CLASSES`, lines 269 and 274 | `lib/mapObjects.ts:309-316#PRIVACY_CLASSES`, `:319#precisionRank`, `:324#narrowestPrivacyClass` | ~+51 each |
 | M182 | `protectedLocations line 793` `COARSENED_PAYLOAD_KEYS` | `lib/protectedLocations.ts:798#COARSENED_PAYLOAD_KEYS` | +5 |
 | M182 | `mapObjects line 376-381` for the `verified_firsthand` quote | `lib/mapObjects.ts:221-226#verified_firsthand` | **-155** |
-| M236 | `mapProjection line 1124` `parseBbox` | `lib/mapProjection.ts:1179#parseBbox` | +51 |
+| M236 | `mapProjection line 1124` `parseBbox` | `lib/mapProjection.ts:1182#parseBbox` | +51 |
 | M287 | `collision line 617` `resolveCollisions` | `collision.ts:634#resolveCollisions` | +17 |
 
 Each replacement was verified by reading the target line before it was written,
@@ -1811,7 +1811,7 @@ that inherit it are C.
 They are not being graded C, because the criterion is incomplete. A third gate
 exists that no row in this census names: `locate_friends_enabled`
 (`artifacts/api-server/src/lib/locateFriendsSession.ts:113#LOCATE_FRIENDS_FLAG`,
-also read by `services/passport/PassportProjectionService.ts:1885#const LOCATE_FRIENDS_CAPABILITY_FLAG = "locate_friends_enabled"`). It is present
+also read by `services/passport/PassportProjectionService.ts:1892#const LOCATE_FRIENDS_CAPABILITY_FLAG = "locate_friends_enabled"`). It is present
 in production and **FALSE**.
 
 So the true state of §12 is **deployed and switched off** — which is a different
@@ -2007,7 +2007,7 @@ exists at capture time. It is refused on both counts:
   and only while `media_canonical_enabled` is on.
 - **It is not opaque.** `media_assets.owner_user_id` is one join away for any
   reader of this table. The byte gate itself reads it
-  (`` `artifacts/api-server/src/lib/mediaAccess.ts:455#if ((asset as any).owner_user_id) owner = (asset as any).owner_user_id;` ``).
+  (`` `artifacts/api-server/src/lib/mediaAccess.ts:456#if ((asset as any).owner_user_id) owner = (asset as any).owner_user_id;` ``).
   That is the same re-identification, derivable instead of direct.
 
 ### §45.3 What was built
@@ -2067,7 +2067,7 @@ still the moderation and visibility decision the module reserves, and lane I's
 MD65 Question 5.
 
 **C. Account deletion finds the bytes again.** The collection step now calls
-`` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:706#collectOwnEvidenceObjectKeys(sc, userId, readAll)` ``.
+`` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:742#collectOwnEvidenceObjectKeys(sc, userId, readAll)` ``.
 That function reads the rows under every identity the account's rows may carry
 (`` `artifacts/api-server/src/lib/intelEvidenceCapture.ts:642#for (const identity of identities.identities) {` ``)
 and opens each reference.
@@ -2078,7 +2078,7 @@ and opens each reference.
   orphaned.
 - A reference that does not open fails the step, and the receipt carries the
   warning:
-  `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:717#if (unopenable > 0) throw new Error(` ``.
+  `` `artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:753#if (unopenable > 0) throw new Error(` ``.
 
 The edit is line-neutral. Every citation into the file below line 682 still
 lands on its line.
@@ -2426,7 +2426,7 @@ every `src/test/db` suite).
 
 - **It applies each migration the way the runner does.** It uses the runner's
   own classifier and its own statement,
-  `` `scripts/src/apply-migrations.ts:1253#export function buildApplyStatement(args: {` ``,
+  `` `scripts/src/apply-migrations.ts:1362#export function buildApplyStatement(args: {` ``,
   so the body and its ledger row are one transaction:
   `` `artifacts/api-server/src/test/db/intelEvidenceSealedReference.db.test.ts:92#function runnerApply(filename: string, sql: string)` ``.
 - **The CHECK** refuses a new plaintext photo or video reference. It admits a
@@ -2640,9 +2640,9 @@ This supersedes §45.9 item 5 and the client clause in §45.5's option D.
   at all while it is off:
   `` `travel-buddy-standalone/src/hooks/usePhotoEvidenceCoverage.ts:24#if (!enabled) return;` ``.
 - **The map passes the picker to the sheet only on the server's yes:**
-  `` `travel-buddy-standalone/app/map/index.tsx:811#const requestContributionMedia = photoEvidenceCovered ? pickContributionMedia : undefined;` ``.
+  `` `travel-buddy-standalone/app/map/index.tsx:782#const requestContributionMedia = photoEvidenceCovered ? pickContributionMedia : undefined;` ``.
   Without a picker the sheet has no photo step
-  (`` `travel-buddy-standalone/src/components/map/MapContributionSheet.tsx:199#const mediaOffered = onRequestMedia != null` ``),
+  (`` `travel-buddy-standalone/src/components/map/MapContributionSheet.tsx:197#const mediaOffered = onRequestMedia != null` ``),
   so nothing is uploaded and no orphan object is created.
 - **The client type** gains the optional field:
   `` `travel-buddy-standalone/src/services/intelConsent.ts:29#coversPhotoEvidence?: boolean;` ``.
@@ -2824,8 +2824,8 @@ routes. The architecture answers each route separately:
   Flying somewhere confident and wrong is the failure the protocol exists to prevent, so the device
   geocoder is not used as a second guess.
 - Both Compass flies on the map go through it:
-  `travel-buddy-standalone/app/map/index.tsx:1547#void flyToCompassQuery(query, cameraRef, geocodeAndFly);`
-  and `travel-buddy-standalone/app/map/index.tsx:3287#void flyToCompassQuery(compassQuery, cameraRef, geocodeAndFly);`.
+  `travel-buddy-standalone/app/map/index.tsx:1541#flyToCompassQuery(query, cameraRef, geocodeAndFly)`
+  and `travel-buddy-standalone/app/map/index.tsx:2918#flyToCompassQuery(compassQuery, cameraRef, geocodeAndFly)`.
   Both edits are line-neutral.
 
 Tests: `travel-buddy-standalone/src/services/__tests__/mapCompassCommands.component.test.ts:121#it('flag on + nothing resolvable`
@@ -2836,26 +2836,27 @@ check loosened, one map call site reverted — each reddened the suite; all rest
 
 ### 46.3 MAP-F08 — the circle need-help button
 
-- The route: `artifacts/api-server/src/routes/circle.ts:1673#router.post("/circle/contexts/:type/:id/need-help"`.
+- The route: `artifacts/api-server/src/routes/circle.ts:1638#router.post("/circle/contexts/:type/:id/need-help"`.
   It marks the caller `needs_help`, logs a check-in and an audit event, and sends ONE push to the
-  context's HOST with no location (`artifacts/api-server/src/routes/circle.ts:1734#// Alert the context host only (fire-and-forget).`).
+  context's HOST with no location (`artifacts/api-server/src/routes/circle.ts:1706#// Alert the context host only (fire-and-forget).`).
 - **Decision: the button says what the route does, not what the catalogue's intent line says.**
   The flow catalogue describes "circle members get an alert with your location". The route
   deliberately does neither — host only, no GPS — and that is the privacy position its own comments
   state. Building a member broadcast with location would be a new safety/privacy feature, not a
   testing-mode wiring; the client therefore offers **Alert the host** and says the location was
   not shared.
-- Client: `travel-buddy-standalone/src/services/circle.ts:461#export async function postNeedHelp(`;
-  the button's handler `travel-buddy-standalone/src/components/circle/CheckInActions.tsx:72#async function alertHost() {`,
+- Client: `travel-buddy-standalone/src/services/circle.ts:476#export async function postNeedHelp(`;
+  the button's handler `travel-buddy-standalone/src/components/circle/CheckInActions.tsx:61#async function alertHost(login: MessagingOwnerRequest, account: string | undefined) {`,
   offered to a member beside **Open Safe Return**
-  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:129#{ text: 'Alert the host', onPress: () => { void alertHost(); }, style: 'destructive' },`).
-  A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:113#if (isHost) {`)
+  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:149#{ text: 'Alert the host', onPress: hostAction(login), style: 'destructive' },`).
+  If sign-in ends, confirmation and retry report an unsent alert. An uncertain delivery after sign-out offers Safe Return without retry. Another account receives no result.
+  A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:127#if (isHost) {`)
   — the alert would reach nobody but themselves. The screen passes the role in:
-  `travel-buddy-standalone/app/circle-presence.tsx:441#isHost={isHostParam}`.
-- A 429, a 403 or an outage is **Alert not sent** with the reason, never "sent".
+  `travel-buddy-standalone/app/circle-presence.tsx:479#isHost={isHostParam}`.
+- A confirmed refusal (including a recognized 429 or 403) shows **Alert not sent**. A timeout or uncertain outcome shows **Alert status unknown**. An acknowledgement shows **Alerting your host**.
 
-Tests: `travel-buddy-standalone/src/components/circle/__tests__/CheckInActions.needHelp.component.test.tsx:52#it('alerting the host calls the need-help route`
-and 5 siblings. Mutations — any response treated as sent, the host branch removed, the host
+Tests: `travel-buddy-standalone/src/components/circle/__tests__/CheckInActions.needHelp.component.test.tsx:59#it('alerting the host calls the need-help route`
+and the other host alert cases in that suite. Mutations — any response treated as sent, the host branch removed, the host
 option removed — each reddened the suite; all restored by sha256.
 
 ### 46.4 Why the map-screen change cannot move a verdict here
@@ -2911,22 +2912,22 @@ real map canvas with a viewer position and finds a user-position node in the
 tree*, with the stated trap being a marker that only mounts when other objects
 do. Read against the whole path, three links:
 
-1. **The screen gives the canvas the live fix.** The position is the device's
-   location, null without one (`travel-buddy-standalone/app/map/index.tsx:876#const userLat = locationState.coords?.lat ?? null;`),
-   the canvas the screen mounts is the one under test
-   (`travel-buddy-standalone/app/map/index.tsx:2610#const MapComponent = DiscoveryMapView!;`), and both
-   coordinates are passed to that element (`travel-buddy-standalone/app/map/index.tsx:2624#userLat={userLat}`).
+1. **The screen checks permission and the source of the position.** Only a granted device fix can supply the two coordinates. A city, previous session or approximate grid may guide browsing without marking the traveler as present
+   (`travel-buddy-standalone/app/map/index.tsx:856#const userLat = position?.lat ?? null;`).
+   The mounted canvas is the one under test
+   (`travel-buddy-standalone/app/map/index.tsx:2656#const MapComponent = DiscoveryMapView!;`), and both
+   coordinates are passed to that element (`travel-buddy-standalone/app/map/index.tsx:2670#userLat={userLat}`).
    **This link had no test.** It has one now:
-   `travel-buddy-standalone/src/components/map/__tests__/userPositionWiring.test.ts:88#test('both coordinates are passed to the canvas element itself'`.
+   `travel-buddy-standalone/src/components/map/__tests__/userPositionWiring.test.ts:92#test('both coordinates are passed to the canvas element itself'`.
 2. **The canvas mounts the marker unconditionally**
-   (`travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx:686#<UserPositionMarker lat={userLat} lng={userLng} />`),
+   (`travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx:739#<UserPositionMarker lat={userLat} lng={userLng} />`),
    outside every entity and place branch.
 3. **The marker draws, and fails closed** on a missing or degenerate position
    (`travel-buddy-standalone/src/components/map/UserPositionMarker.tsx:138#export function UserPositionMarker`).
 
 **Executed on this tree, not quoted from the build.** The canvas suite and the
 marker suite: 2 suites, 17 tests, all passing — including the row's own case,
-`travel-buddy-standalone/src/components/map/__tests__/DiscoveryMapView.userPosition.component.test.tsx:141#it('draws the viewer with no entities and no places on the map at all'`.
+`travel-buddy-standalone/src/components/map/__tests__/DiscoveryMapView.userPosition.component.test.tsx:158#it('draws the viewer with no entities and no places on the map at all'`.
 The new wiring suite: 4 of 4.
 
 **Mutations, each seen red, every file restored byte-identical:**
@@ -2949,7 +2950,7 @@ half of the same component.
 The row still says *"the emitter exists and its payload is wrong"* and that
 wiring the fix is *"a cross-lane change"*. It was wired on 2026-09-20: the
 emitter hands the panel-derived payload straight through
-(`travel-buddy-standalone/app/map/index.tsx:2930#emitMapEvent('why_shown_opened', whyShownOpenedPayload(obj));`),
+(`travel-buddy-standalone/app/map/index.tsx:3041#emitMapEvent('why_shown_opened', whyShownOpenedPayload(obj));`),
 and a test fails if the call site ever restates the rule instead
 (`travel-buddy-standalone/src/features/map/telemetry/__tests__/whyShownOpenedWiring.test.ts:65#test('the emit calls whyShownOpenedPayload'`;
 8 of 8 across the two suites on this tree).
@@ -3222,7 +3223,7 @@ acceptance.**
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| M122 | **N** | **C** | **D-36a: the Transport layer is base-map styling.** It adds no `MapObjectKind`, so §18's thirteen stay closed and `kindsForLayer('transport')` stays `[]`. The toggle drives the style. This is the first of the two forms this row's own settlement names, and it lands in the one file the row names (`travel-buddy-standalone/src/constants/mapStyle.ts`). **The source** is the base map's own OpenMapTiles `transportation` and `poi` layers (`travel-buddy-standalone/src/constants/mapStyle.ts:534#export const TRANSPORT_STYLE_LAYERS: LayerSpecification[] = [`): transit and rail of every service, ferries, and station dots. There is no text, so §4's label budget is unchanged. **The whole path:** `travel-buddy-standalone/src/constants/mapStyle.ts:589#export function portavaBaseMapStyle(opts: { transport: boolean }): StyleSpecification {` returns the base style itself when off. `travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx:556#mapStyle={mapStyle === PORTAVA_DARK_MAP_STYLE ? portavaBaseMapStyle(` renders through it. `travel-buddy-standalone/app/map/index.tsx:2629#transportLayerOn={resolveLayers(effectiveLayerPrefs, layerContext).transport.visible}` feeds it the same §16 resolution every layer uses. **TESTED:** `travel-buddy-standalone/src/constants/mapTransportStyle.test.ts:44#it('draws them below every label'` (6), `travel-buddy-standalone/src/components/discovery/__tests__/DiscoveryMapView.transportLayer.component.test.tsx:70#it('on: the same base map with the transit lines and stations drawn'` and `travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:350#switched on in the Layers sheet`. Four mutations are each red. **Not device-verified:** the station classes come from the OpenMapTiles schema, not from a rendered tile. |
+| M122 | **N** | **C** | **D-36a: the Transport layer is base-map styling.** It adds no `MapObjectKind`, so §18's thirteen stay closed and `kindsForLayer('transport')` stays `[]`. The toggle drives the style. This is the first of the two forms this row's own settlement names, and it lands in the one file the row names (`travel-buddy-standalone/src/constants/mapStyle.ts`). **The source** is the base map's own OpenMapTiles `transportation` and `poi` layers (`travel-buddy-standalone/src/constants/mapStyle.ts:536#export const TRANSPORT_STYLE_LAYERS: LayerSpecification[] = [`): transit and rail of every service, ferries, and station dots. There is no text, so §4's label budget is unchanged. **The whole path:** `travel-buddy-standalone/src/constants/mapStyle.ts:591#export function portavaBaseMapStyle(opts: { transport: boolean }): StyleSpecification {` returns the base style itself when off. `travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx:612#mapStyle={mapStyle === PORTAVA_DARK_MAP_STYLE ? portavaBaseMapStyle(` renders through it. `travel-buddy-standalone/app/map/index.tsx:2675#transportLayerOn={resolveLayers(effectiveLayerPrefs, layerContext).transport.visible}` feeds it the same §16 resolution every layer uses. **TESTED:** `travel-buddy-standalone/src/constants/mapTransportStyle.test.ts:44#it('draws them below every label'` (6), `travel-buddy-standalone/src/components/discovery/__tests__/DiscoveryMapView.transportLayer.component.test.tsx:70#it('on: the same base map with the transit lines and stations drawn'` and `travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:378#switched on in the Layers sheet`. Four mutations are each red. **Not device-verified:** the station classes come from the OpenMapTiles schema, not from a rendered tile. |
 
 ### 52.2 Restated, not moved
 
@@ -3268,22 +3269,22 @@ their live call-site anchors is not evidence that those old defects still exist.
 
 The telemetry queue now drains in batches of at most 100, matching the existing
 server cap
-(`travel-buddy-standalone/src/features/map/telemetry/mapTelemetry.ts:848#export const MAP_TELEMETRY_MAX_BATCH_EVENTS = 100;`).
+(`travel-buddy-standalone/src/features/map/telemetry/mapTelemetry.ts:857#export const MAP_TELEMETRY_MAX_BATCH_EVENTS = 100;`).
 An auth-owner epoch fences queue, retry, session and in-flight completion state.
 Owner changes clear local state and transport; token-subject comparison is an
 additional isolation check, not authentication or authorization. Same-owner
 unmount retries remain bounded; unowned boot events are discarded at binding.
 The mounted lifecycle subscribes to owner transitions
-(`travel-buddy-standalone/app/map/index.tsx:1395#const unsubscribe = subscribeMapTelemetryOwner(startSession);`),
+(`travel-buddy-standalone/app/map/index.tsx:1389#const unsubscribe = subscribeMapTelemetryOwner(startSession);`),
 including A → null → A transitions coalesced into the same rendered user id.
 
 The RSVP entry now prompts a signed-out viewer without sending a request, then
 fences completion against the captured owner
-(`travel-buddy-standalone/app/map/index.tsx:404#if (!telemetryOwner) {`,
-`travel-buddy-standalone/app/map/index.tsx:409#if (!telemetryOwner.isCurrent()) return;`).
+(`travel-buddy-standalone/app/map/index.tsx:415#if (!telemetryOwner) {`,
+`travel-buddy-standalone/app/map/index.tsx:420#if (!telemetryOwner.isCurrent()) return;`).
 Locate Friends also resets local session/loading state on owner changes and
 checks its request epoch before applying a result
-(`travel-buddy-standalone/app/map/index.tsx:2256#if (!telemetryOwner.isCurrent() || requestEpoch !== locateEpoch.current) return;`).
+(`travel-buddy-standalone/app/map/index.tsx:2267#if (!telemetryOwner.isCurrent() || requestEpoch !== locateEpoch.current) return;`).
 Contribution/meeting callbacks check their captured epoch. These scoped fences
 do not cancel an already-sent request or prove equivalent fencing in every
 producer.
@@ -3602,7 +3603,7 @@ from movement history. Suppress precise location and route contributions inside 
 - **Consequence 2:** if that row is then refused (demo source, blocked or suspended submitter, wrong tab), the canonical
   place is not served either.
 - Separately, the feed merge drops a canonical place whose normalised name matches a curated row's
-  (`artifacts/api-server/src/routes/discovery.ts:1276#places: [...curatedRows, ...canonicalRows.filter(`).
+  (`artifacts/api-server/src/routes/discovery.ts:1279#places: [...curatedRows, ...canonicalRows.filter(`).
 - PR #790's 3920 copies the materialiser's precedence for the trend context.
 
 **Production, read 2026-10-24.**
@@ -3665,3 +3666,216 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 ### November 9 release evidence
 
 The map readers use current trip eligibility, scoped cached view state and the shared Saved Places results. This resolves presentation/source consistency without measuring provider latency, live traffic accuracy or physical nearby-radio behavior. Existing map grades retain their historical meaning.
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 754. The button on the empty card opens the filters only when a place is known. Without one it reads 'Choose a city' and opens the city picker, and when the map could not be read an error card with a retry takes its place. In the other empty states it still opens the FILTERS overlay, so M226 stays C.
+- Line 755. In the map header only the search button now opens the SEARCH overlay; the city name opens a separate city picker. The overlay is still dispatched and rendered from the map screen, so M227 stays C.
+- Line 790. The tree now holds a cold-start module with the two-second budget and a pass/fail function, covered by unit tests, and a written device protocol. The map screen does not feed it yet and no run on a phone is recorded, so M254 stays unverified.
+- Line 904. A two-second budget for the first usable map now exists in the map's performance folder with unit tests, and the API server's tests contain a timing budget for the map projection (M256, sections 48.1 and 51.1). Neither measures a cold start on a phone, so M254 stays unverified.
+- Line 2820. The device-geocoder fallback still runs when the server channel is off or unreachable, but no longer unchanged: the whole lookup is given up after six seconds, is cancelled when the traveler asks for another place, and shows a country from further out. Both Compass flies still go through the same handler, and no row moves.
+- Line 2864. The sentence that the map behaves as before with the flag off described the change of that day. The note above on the device-geocoder fallback applies here as well.
+- Line 3031. The same holds for the earlier statements about M65: `navigation_start` is now wired as a third observed family next to `next_stop_contribution` and `accepted_plan`. It shares its consent with `accepted_plan` and counts with it as one. M65 stays W while the consent is switched off.
+- Line 3550. The code this row called missing now exists: a way to give and withdraw route-flow consent, a navigation-start contribution sent from the map, and a store of protected places that suppresses it. M65 stays W, because the consent flag is seeded off and nobody can opt in until a reviewed disclosure text is supplied.
+- Line 3551. Dependency (1) is met in code: a server route and a section in the location settings can now grant and withdraw this consent. M67 stays W, because granting is refused until the consent flag is on and a reviewed disclosure is supplied, and no curated zones were recorded in production at the last reading.
+- Line 3590. A store has since been built: a person can mark home, work or school as a protected area, kept as a rounded position with a radius of one to five kilometres, readable only by that person and the server, and can remove it again. No ruling on the open owner questions listed above was found.
+- Line 3630. The authority for a person's protected places is now the table map_personal_protected_places, managed through the map privacy routes. The navigation contribution, Telegraph's nearby-people query and Passport's place stamps all apply it.
+
+## Source review, 29 December 2026
+
+The Buddy map read includes the end time alongside the immediate availability switch. A consumer that needs current availability must account for both. Reading that field supplies no new position or permission to display a person. See `artifacts/api-server/src/lib/buddyMapRead.ts:82#available_now_until`.
+
+Category counts can arrive separately while a search is current. The callback reports valid totals, including the zero of a complete answer (corrected 2026-12-31: a zero from a partial answer is not reported any more). It supplies no marker coordinates and changes no map layer or location policy. See `travel-buddy-standalone/src/services/discovery.ts:960#if (wanted()) onCount`.
+
+
+## Source review, 30 December 2026
+
+**Trip stops (§9).** If shutdown begins while the worker waits for the feature flag, the worker returns `disabled` before calling `trip_map_projection_drain`. An enabled flag alone is therefore insufficient to start a batch. See `artifacts/api-server/src/lib/mapTripProjectionWorker.ts:89#apiShutdown.stopping()` and the call at `artifacts/api-server/src/lib/mapTripProjectionWorker.ts:93#db.rpc(TRIP_MAP_PROJECTION_DRAIN_RPC`.
+
+The new check can defer pending events to another run. It leaves the order of applied events, the reader’s fallback to canonical trips and the fields exposed by `trip_stop` unchanged. This review supplies no measurement of projection lag or evidence of enabled production flags. No grade changes.
+
+## Review of the changed files (2026-12-31): SIX ROWS MOVE — M12, M24, M34, M40, M41 and M42 `C` → `W`
+
+Sixty-seven counted files changed with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+
+### Rows that move
+
+Two rows move because of the redesign. The other four were already wrong before it. They rest on what the server sends, while section 6 of the specification says what the map draws. This census has used that standard before: M43 stayed `W` for as long as the legend showed a blue dot that the map did not draw, and became `C` when the map drew it. The legend shows all four marks today (`travel-buddy-standalone/src/features/map/layers/layerModel.ts:556#checkpoint_pin: 'Meeting point'`), and the map draws none of them.
+
+| id | was | now | why |
+|---|---|---|---|
+| M12 | C | **W** | The specification names four things in the header: menu, city, search and layers. The full map has no menu since the redesign (`travel-buddy-standalone/app/map/index.tsx:2692#besideBack // no menu here`), and the header draws one only for a screen that passes an action for it (`travel-buddy-standalone/src/components/map/MapHeader.tsx:156#{onMenuPress ? <IconButton label="Open menu"`). The old button opened no menu. It went back, as "Back" does, which now stands beside the field. **What turns it back:** a menu, or the owner accepts a header of three. |
+| M24 | C | **W** | The specification asks for "rounded translucent cards and large mobile touch targets". The cards are round and the targets are large. The grounds are not translucent any more: the header (`travel-buddy-standalone/src/components/map/MapHeader.tsx:218#backgroundColor: mapChrome.surface,`), the filter chips, the round buttons, the notices and the sheets (`travel-buddy-standalone/src/components/map/mapLook.ts:85#sheet: { backgroundColor: mapChrome.surface,`) stand on one opaque ground, the cards on white, ink or orange (`travel-buddy-standalone/src/components/map/MapCardParts.tsx:21#paper: { ground: brand.paper,`). Only the cards beside the chosen one fade, as a whole, to 80 % (`travel-buddy-standalone/src/components/map/MapCarousel.tsx:780#[0.8, 1, 0.8],`). Before the redesign the header, the chips and the round buttons were translucent. The translucent colour is still defined, and nothing uses it (`travel-buddy-standalone/src/theme/mapChrome.ts:60#surfaceTranslucent:`). **What turns it back:** translucent grounds, or the owner accepts the opaque ones. |
+| M34 | C | **W** | Every Compass pick carries the star as data (`travel-buddy-standalone/src/features/map/compass/compassMapModel.ts:433#treatment: COMPASS_STAR_TREATMENT,`), and nothing reads it, so a pick is drawn with the ordinary pin of its kind. The star that is on the map marks a place that travelers added (`travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx:679#<MapPinDisc icon={db ? Star`). **What turns it back:** a pick is drawn with the star, and traveler places get another sign. |
+| M40 | C | **W** | A meeting point belongs to the trip layer, and every trip object except a layover, which is a pill with its name (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:527#return layoverMarker(entity) ? <LayoverMarker`), is drawn with a plane (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:291#<MapPinDisc icon={Plane} tint={cfg.color} />`). The checkpoint pin exists (`travel-buddy-standalone/src/components/map/CheckpointPin.tsx:49#export function CheckpointPin({`), and no screen draws it; the panel of Locate Friends takes only the marker of a person from that file (`travel-buddy-standalone/src/components/map/LocateFriendsPanel.tsx:56#import { MemberPresenceMarker }`). A screen reader does hear that it is a meeting point. **What turns it back:** a `meeting_point` is drawn with the checkpoint pin. |
+| M41 | C | **W** | The server sends safety notices. On the map they are treated as places, and only an object of the kind `place` gets a pin (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:535#return isProjectedPlaceEntity(entity) ?`, `travel-buddy-standalone/src/components/map/EntityMarkers.tsx:54#objectOf(entity)?.kind === 'place'`); they are no zone either (`travel-buddy-standalone/src/features/map/render/zoneStyle.ts:87#export const ZONE_KINDS =`). A notice can only appear as a card. The shield stands in the legend and on the Live Pulse card. **What turns it back:** a `safety_notice` is drawn with the shield. |
+| M42 | C | **W** | The three sources are right, as the row proves. None of the three is drawn with a gold marker. Saved places and memories get no pin, for the same reason as M41. A Passport stamp is drawn as its stamp, or as a stamp sign in the red of its layer. Gold stands only in the legend (`travel-buddy-standalone/src/components/map/LayersSheet.tsx:171#return <MapPin size={19} color={pins.gold}`). **What turns it back:** saved places, stamps and memories are drawn with the gold marker, or the owner accepts the stamp artwork for Passport and the other two get theirs. |
+
+### Headline, restated from the rows
+
+| bucket | §55.8 | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 251 | **245** |
+| BUILT-BUT-WRONG | 33 | **39** |
+| NOT-BUILT | 4 | **4** |
+| CANNOT-VERIFY | 5 | **5** |
+
+245 + 39 + 4 + 5 = 293. CONSTRUCTED 284 / 293 = 96.9 %, unchanged. CORRECT 245 / 293 = 83.6 %.
+
+### Statements that are out of date, verdicts unmoved
+
+- Line 373. The rail with the four actions stands on the map only while something is selected (`travel-buddy-standalone/app/map/index.tsx:3003#{selectedObject ? (`). That was so before the redesign. The specification calls the rail "persistent" and does not say whether that means always. Ask Compass has a bar of its own when nothing is selected. M17 stays C until the owner says that the rail must always be there.
+- Line 736. The map screen is one file of about 3,600 lines. M211 stays C.
+- Line 738. The component for a meeting point exists, and no screen draws it (M40). M213 asks that the named components exist and stays C.
+- Lines 816 and 817. Two places in the app send `zone_selected` and `place_opened`: the cards and the place sheet. The third one, `MapEntityPreviewCard`, is drawn by no screen. M260 and M261 stay W.
+- Lines 559 and 3373. A memory needs more than data. The map draws no pin for an object of the kind `memory`, so the check in a signed-in app that line 3373 asks for would fail today. M123 stays W.
+- The pointers of eleven rows had moved, and the claims beside them are true. Overlay INTENT (lines 359 and 752): `travel-buddy-standalone/app/map/index.tsx:2817#dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'INTENT' })`. Overlay LAYERS (line 753), now in one place only: `travel-buddy-standalone/app/map/index.tsx:2695#onLayersPress={() => dispatchMapEvent(`. Overlay SEARCH (line 755): `travel-buddy-standalone/app/map/index.tsx:2694#onSearchPress={() => dispatchMapEvent(` and `travel-buddy-standalone/app/map/index.tsx:3367#visible={overlayOpen('SEARCH')}`. The Compass call (line 484): `travel-buddy-standalone/app/map/index.tsx:1225#fetchCompassRecommendations({ surface:`. The intent that the place sheet gets (line 520): `travel-buddy-standalone/app/map/index.tsx:3403#intent={activeIntent(intent)}`. The transport of the map's events (line 806): `travel-buddy-standalone/app/map/index.tsx:1367#setMapTelemetryTransport(`. The list of layers (lines 551 to 557) starts three lines lower: `travel-buddy-standalone/src/features/map/layers/layerModel.ts:71#'events',`. The reader of the Buddy pins (lines 553 and 611): `artifacts/api-server/src/lib/buddyMapRead.ts:193#export async function readBuddyMapPins(`.
+
+## The map draws the pins of its legend (2026-12-31): TWO ROWS MOVE — M40 and M41 `W` → `C`
+
+The review above found four signs in the legend that the map did not draw. Three of them have a pin now: the shield, the gold marker and the checkpoint pin. The fourth, the star of a Compass pick (M34), is not changed. Where the sentences below differ from the review, they replace it.
+
+Nothing new is asked of the server. Each pin stands at the position that the server sends. Where only an area is known, the pin has no point below it and no name.
+
+### Rows that move
+
+| id | was | now | why |
+|---|---|---|---|
+| M40 | W | **C** | A `meeting_point` is drawn with the checkpoint pin (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:719#<CheckpointPin testID="entity-pin-meeting-point"`), and the plane stays the sign of a trip (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:117#is the checkpoint pin and not the plane`). Its title stands below it from street level on. |
+| M41 | W | **C** | A `safety_notice` is drawn with the shield (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:679#safety_notice: { icon: Shield`), in the colour of the legend (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:67#the shield`). It is never one of a count (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:143#a safety notice is never one of a count`), and with the other layers off it stays (`travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:405#with the other layers off the safety notice stays`). |
+
+### Rows that stay, with a new reason
+
+| id | was | now | why |
+|---|---|---|---|
+| M42 | W | **W** | Saved places and memories are drawn with the gold marker (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:680#saved_place: { icon: MapPin`, `travel-buddy-standalone/src/components/map/EntityMarkers.tsx:681#memory: { icon: MapPin`), in the gold of the legend (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:73#the gold marker: %s`). A Passport stamp is still drawn as its stamp. Where a saved place and an ordinary place stand at one spot, the order of section 31 keeps the ordinary pin (`artifacts/api-server/src/lib/mapObjects.ts:343#relevant_place: 40`, `artifacts/api-server/src/lib/mapObjects.ts:345#saved_place: 20`), so that saved place is not gold on the map. **What turns it back:** the owner accepts the stamp artwork for Passport, or stamps are drawn with the gold marker. |
+| M123 | W | **W** | The map has a pin for a memory now, so the check in a signed-in app is no longer bound to fail. It still waits for data: a memory of a place that has coordinates (line 3373), and then that check. |
+
+### Headline, restated from the rows
+
+| bucket | review above | now |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 245 | **247** |
+| BUILT-BUT-WRONG | 39 | **37** |
+| NOT-BUILT | 4 | **4** |
+| CANNOT-VERIFY | 5 | **5** |
+
+247 + 37 + 4 + 5 = 293. CONSTRUCTED 284 / 293 = 96.9 %, unchanged. CORRECT 247 / 293 = 84.3 %.
+
+### What was read and what was run
+
+- The rows that rest on the changed files were compared with the code again. M33: an ordinary place keeps its white sign (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:54#objectOf(entity)?.kind === 'place'`). M78 and M129: the source of the meeting points and the zoom at which they appear did not change. M213: the checkpoint pin is now drawn by `EntityMarkers.tsx`, so the sentence "no screen draws it" is out of date. The ring that says how old a position is (section on crew positions, `travel-buddy-standalone/src/components/map/EntityMarkers.tsx:308#function pinFreshnessTreatment(`) and the Transport test are unchanged.
+- The tests draw the map and the legend together and compare sign and colour.
+- The pins, a chosen pin, the counts and the legend were looked at in the iOS simulator (iPhone 17e, iOS 26.5), in the real map component with sample objects. Not seen: a signed-in app with objects from a server, and a phone.
+- The web version of the map draws no pins. It asks the reader to open the app on a phone.
+
+## Owner decision (2026-12-31): a saved place stays gold beside an ordinary place. NO ROW MOVES
+
+Asked "Should a saved place stay gold where an ordinary place stands at the same spot?", the owner answered "Keep it gold" (2026-12-31).
+
+Section 31 of the specification suggests an order in which a relevant place stands above a saved place, and says that the lower one is hidden where two overlap. For these two kinds the decision goes before that order. It says nothing about other kinds, and they keep the order.
+
+The phone applies it (`travel-buddy-standalone/src/features/map/render/collision.ts:693#const ordered = savedAtItsSpot(`). The order itself is unchanged, on the phone and on the server. A saved place is judged right before the first ordinary place that it overlaps, so it stands where that pin would have stood. A place that is chosen, that Compass picked or that a route leads to is not an ordinary place, and its pin stays.
+
+| id | was | now | why |
+|---|---|---|---|
+| M42 | W | **W** | The sentence in the section above about a saved place and an ordinary place at one spot is out of date: the gold pin stays (`travel-buddy-standalone/src/features/map/render/__tests__/collision.test.ts:791#a saved place stays where an ordinary place stands at the same spot`, `travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:421#draws the gold pin, and both keep their card`). What is left is the Passport stamp. **What turns it back:** the owner accepts the stamp artwork for Passport, or stamps are drawn with the gold marker. |
+| M241 | C | **C** | The twelve tiers and their order are as before (`travel-buddy-standalone/src/features/map/render/__tests__/collision.test.ts:802#the ladder itself is as §31 suggests`). |
+| M242 | C | **C** | The lower one is still hidden where two overlap, with the one exception that the owner decided. Nothing is lost or doubled, and at one and the same spot no other pin changes (`travel-buddy-standalone/src/features/map/render/__tests__/collision.test.ts:818#no other pin changes`). |
+
+The headline stays 247 C, 37 W, 4 N and 5 CV of 293. Judged from the code and its tests; this change was not looked at on a device.
+
+## Owner decision (2026-12-31): the stamp artwork is enough for Passport. ONE ROW MOVES — M42 `W` → `C`
+
+Asked "Is the stamp artwork enough for Passport stamps on the map?", the owner answered "Stamps are fine" (2026-12-31). Section 6 of the specification names Passport beside the gold marker. For Passport the decision goes before that line.
+
+The legend said "Saved / Passport / Memory" beside the gold marker. It would have gone on promising a sign that the map does not draw, so it says "Saved / Memory" now.
+
+| id | was | now | why |
+|---|---|---|---|
+| M42 | W | **C** | Saved places and memories are drawn with the gold marker, also beside an ordinary place (the two sections above). A Passport stamp is drawn as its stamp (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:436#<StampArtwork size={avatar.s44}`), as the owner decided, and the legend promises gold for the other two only (`travel-buddy-standalone/src/features/map/layers/layerModel.ts:558#gold_marker: 'Saved / Memory'`). One test holds both (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:168#is drawn as its stamp, and the legend does not promise gold for it`). |
+
+| bucket | before | now |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 247 | **248** |
+| BUILT-BUT-WRONG | 37 | **36** |
+| NOT-BUILT | 4 | **4** |
+| CANNOT-VERIFY | 5 | **5** |
+
+248 + 36 + 4 + 5 = 293. CONSTRUCTED 284 / 293 = 96.9 %, unchanged. CORRECT 248 / 293 = 84.6 %. Judged from the code and its tests; the new words of the legend were not looked at on a device.
+
+## Of two pins that overlap one is drawn, under every chip (2027-01-01): NO ROW MOVES
+
+Two overlapping pins are resolved on the phone by the order of section 31, where safety comes first. That step judged only the objects that the chosen chip leaves, and on the map of a trip the objects of the trip, of which only the meeting points have a pin there. What it did not judge was drawn without being asked, and a buddy was not judged under any chip. So two pins could lie on each other, and an ordinary place could stand on the very spot of a safety notice and cover its shield. M242 was not true there, though it stood at `C`; the gap is older than this change.
+
+Now the step gets the pins that stand on the map, all of them and nothing else (`travel-buddy-standalone/app/map/index.tsx:2012#const pins = useMemo`). The marker layer asks the same question before it draws one (`travel-buddy-standalone/src/components/map/pinName.ts:75#export const hasPin =`), so an object without a pin takes no room and is not counted. What the chosen chip asks for has its turn just before a Compass pick, so that under Gems a gem does not give way to an event (`travel-buddy-standalone/src/features/map/render/collision.ts:783#export interface PinRules`). Safety, navigation, the crew, the chosen pin and the stops of a trip keep their place above it, and a saved place stays gold beside an ordinary one. A pin that gives way keeps its card and is counted in "more nearby". A long press opens on a pin that is drawn (`travel-buddy-standalone/app/map/__tests__/longPressDispatch.component.test.tsx:678#opens on the notice under a chip too`).
+
+The server rounds where a Buddy meets, so several can share one point that no zoom parts. Three or more of them stay one bubble with their number, as before: they do not give way to each other, only to something else (`travel-buddy-standalone/src/features/map/render/collision.ts:806#function wholeBubbles(`). Of two, one is drawn.
+
+The zoom bands of section 17 belong to the same step. They hold under every chip and on the map of a trip now: an ordinary place waits for the district zoom there too. The results of a Compass answer are drawn at every zoom. Where the viewer has switched Places on by hand, a saved place comes with them and stays gold.
+
+A tap opens the sheet of a pin that the chip or the trip leaves. Of an answer of Compass every pin that is drawn opens, under every chip, also a result after the fifth. A tap on any other pin only brings its card forward.
+
+Some markers are not asked: the viewer's own layover and position, the travelers, the stamps of the Passport, and the pins of the older Discovery request. A count bubble is asked through its pins, and it stands in the middle of them. The shield is drawn in front of all of them (`travel-buddy-standalone/src/components/map/SpokenMarker.tsx:49#const FRONT = { zIndex: 1000 }`). So it may lie on the words of a layover or on the viewer's own dot, and a tap there can still open the one behind it.
+
+| id | was | now | why |
+|---|---|---|---|
+| M27 | C | **C** | Safety comes first on the phone under every chip too, and not only in the order and in the layer that cannot be switched off. |
+| M41 | C | **C** | The shield is not covered by another pin, under each of the five chips and on the map of a trip (`travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:456#where a safety notice stands, it stands alone`). |
+| M126 to M129 | C, C, C, W | **C, C, C, W** | The same bands, and the pins that a chip leaves out follow them as well (`travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:591#('an ordinary place waits for the same zoom`). Entrances are still missing (M129). |
+| M181 | C | **C** | As M27. |
+| M242 | C | **C** | True for every pin of the list above, whatever the chip (`travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:531#of two pins that overlap one is drawn, whatever the chip`), and what the chip asks for is the one that stays (`travel-buddy-standalone/src/features/map/render/__tests__/collision.test.ts:844#what the chip asks for stands, and not`). Nothing is lost or doubled. |
+
+The counts stay as they were: 248 + 36 + 4 + 5 = 293. Judged from the code and its tests, and from the source of the map library for the order in which markers are stacked. Not looked at on a device.
+
+## An answer of Compass arrives on the map, and every pin of it opens (2027-01-01): NO ROW MOVES
+
+The question bar of the map asked for 30 results. The server gives at most 20 and refuses a question that asks for more, so every question from the map was refused, and the traveler read "Couldn't reach Compass. Check your connection". M80 and M103 stood at `C` in that time, from the code of both sides read apart. The bar asks for 20 now (`travel-buddy-standalone/src/components/map/AskCompassBar.tsx:176#limit: 20,`), and its field takes no longer question than the server does. A test reads both limits from the rule of the server (`travel-buddy-standalone/src/components/map/__tests__/AskCompassBar.keyboard.component.test.tsx:70#it('asks for no more than the server gives or takes`).
+
+A tap on an event of the answer, or on a result after the fifth, opened nothing. Every pin of the answer that is drawn opens now (`travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:725#it('opens every result whose pin is drawn`), and a result after the picks offers what a pick offers, without the star and the reasons (`travel-buddy-standalone/src/features/map/compass/compassMapModel.ts:487#export function offeredLikeAPick(`). An event is joined and not saved, because a saved event would be filed as a place that nobody can open. Under a long press the same holds (`travel-buddy-standalone/app/map/__tests__/longPressDispatch.component.test.tsx:721#it('offers on a result after the picks`).
+
+What was missing before as well. The first three are solved in the next section:
+
+- The server did not use the words of the question. `q` was checked and then not read, so every question from the map got the general list of the city.
+- The gems of that list came without a position, so none got a pin. Posts and Buddies had none either, and all of them took up places among the 20.
+- "Show me something else" counted a round and moved the camera. It did not bring other results.
+
+Still missing:
+
+- A layer that is switched off hides the picks of its kind and not the results after them.
+- "Save location" in the long-press menu is still offered on an event.
+
+| id | was | now | why |
+|---|---|---|---|
+| M34 | W | **W** | Still no star on the pin of a pick. |
+| M80 | C | **C** | The answer arrives. Other results on request came later the same day, see the next section. |
+| M103 | C | **C** | The three to five picks are made from an answer that arrives. |
+
+The counts stay as they were: 248 + 36 + 4 + 5 = 293. Judged from the code and its tests, and from the route of the server run with 30 and with 20. Not looked at on a device.
+
+## Compass on the map answers with the kinds and the words of the question (2027-01-01): NO ROW MOVES
+
+A question from the map got the general list of the city, whatever it said. Now `GET /compass/recommendations` reads it when it comes from the map (`artifacts/api-server/src/routes/compass.ts:4574#const question = surface === "map" && q?.trim()`). Every other list of Compass is made as before.
+
+**What is understood.** The kind (place, event, hidden gem), the words with their everyday relatives ("pub" finds a bar), what is not wanted, the time on the clock of the city that is asked about, and the city itself (`artifacts/api-server/src/compass/CompassQuestion.ts:208#export async function readQuestion(`). Kinds and relatives are known for English words. A word of another language has to stand in the row. When the map shows a place whose city the app does not know, the app says so, and the server does not take the home city of the traveler for it (`artifacts/api-server/src/test/compassMapQuestion.test.ts:163#it("a map that shows a place without a known city is not answered`).
+
+**What answers.** All rows of the city are looked at, up to 2,000 of each kind (`artifacts/api-server/src/compass/CompassItemHydrator.ts:453#async function rowsThatAnswer(`). A row answers only with what the answer shows or what its public page says (`artifacts/api-server/src/compass/CompassQuestionMatch.ts:38#function clearness(`). Without a row that has every word, the nearest ones come, and the line above the bar says "Closest in" with the name of the city (`artifacts/api-server/src/test/compassQuestion.test.ts:287#it("never claims what it could not read"`). Two things that are asked for take turns, so the first cards show both (`artifacts/api-server/src/test/compassQuestion.test.ts:165#it("two things that are asked for take turns`). An event that is full is still on the map, so it still answers (`artifacts/api-server/src/test/compassMapQuestion.test.ts:226#it("an event that is full is on the map`). Buddies, people and trips have no pins on this map, so a question for them gets a card that says so, and no other rows. When the traveler's own Compass choices or a Safe Return keep every result back, the card says that, and not that there is nothing (`artifacts/api-server/src/test/compassMapQuestion.test.ts:277#it("says that the traveler's own settings keep it back`).
+
+**Who and what stays hidden.** The same rules as in every other list: blocks, closed accounts, private events, gems that are not public, places that a moderator holds. What somebody waved away stays away. When the list of blocks cannot be read, the answer is an error and no results. A city that is known only through somebody who is not shown counts as unknown (`artifacts/api-server/src/test/compassMapQuestion.test.ts:232#it("a city or an area is as unknown as without them`). A public gem gets the pin that the map shows to everybody without a question, and no other place (`artifacts/api-server/src/test/compassMapQuestion.test.ts:197#it("a gem stands where the map shows it, and only a public one`). The text of a question is not logged or stored.
+
+**What the app does with it.** The map goes to the pins in the city that was understood (`travel-buddy-standalone/app/map/__tests__/areaOnScreen.component.test.tsx:552#it('in the city that was named: the map goes to the pins`), and never to a shop that is called like the question (`travel-buddy-standalone/app/map/__tests__/areaOnScreen.component.test.tsx:571#it('a name that Compass does not know: the map goes to an area`). When nothing was found, a card says what was looked for and where (`travel-buddy-standalone/app/map/__tests__/areaOnScreen.component.test.tsx:638#it('nothing found: the card says so, and leads back to the map'`). "Show me something else" goes to the next results of the same answer (`travel-buddy-standalone/app/map/__tests__/areaOnScreen.component.test.tsx:740#goes to the next ones of the answer, and asks nobody'`). With a server from before, the app works as it did.
+
+What is still missing: the two points of the list above, and the star of M34.
+
+| id | was | now | why |
+|---|---|---|---|
+| M34 | W | **W** | Still no star on the pin of a pick. |
+| M80 | C | **C** | The answer fits the question now, and "Show me something else" brings other results. |
+| M103 | C | **C** | The three to five picks are the clearest answers, in the order of the server. |
+
+The counts stay as they were: 248 + 36 + 4 + 5 = 293. Judged from the code and its tests, and from the real route run over an imitated database. The server was not deployed with this change, and it was not looked at on a device.

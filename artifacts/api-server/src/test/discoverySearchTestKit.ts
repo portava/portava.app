@@ -98,6 +98,7 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
     calls.tables.push(table);
     const filters: Array<(r: any) => boolean> = [];
     const named = new Set<string>();
+    let countExact = false;
     let rangeFrom = 0;
     let rangeTo = Infinity;
     let limitN = Infinity;
@@ -127,7 +128,8 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
       }));
 
     const b: any = {
-      select(cols?: string) {
+      select(cols?: string, options?: { count?: string }) {
+        countExact = options?.count === 'exact';
         if (mode === "write") return b; // RETURNING after a write
         calls.selects.push({ table, cols: typeof cols === "string" ? cols : "*" });
         if (typeof cols === "string" && cols.trim() !== "*") {
@@ -174,19 +176,38 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
       },
       or(expr: string) {
         calls.ors.push({ table, expr });
-        const parts = expr.split(",").map((p) => {
-          const m = p.trim().match(/^([\w]+)\.(ilike|eq|is|gt|gte)\.(.*)$/);
+        /** The clauses of one level: a comma inside a group's brackets does not part them. */
+        const clauses = (text: string): string[] => {
+          const out = [""];
+          let depth = 0;
+          for (const ch of text) {
+            if (ch === "(") depth++;
+            if (ch === ")") depth--;
+            if (ch === "," && depth === 0) out.push(""); else out[out.length - 1] += ch;
+          }
+          return out;
+        };
+        const read = (p: string): ((record: any) => boolean) => {
+          const group = p.trim().match(/^(and|or)\((.*)\)$/);
+          if (group) {
+            const inner = clauses(group[2]!).map(read);
+            return (record) => (group[1] === "and" ? inner.every((test) => test(record)) : inner.some((test) => test(record)));
+          }
+          const m = p.trim().match(/^([\w]+)\.(ilike|eq|neq|is|gt|gte)\.(.*)$/);
           if (!m) throw new Error(`kit: unmodelled .or() clause "${p}"`);
           if (m[2] === "is" && m[3] !== "null") throw new Error(`kit: unmodelled .or() clause "${p}"`);
-          named.add(m[1]!);
-          return { col: m[1]!, op: m[2]!, val: m[3]! };
-        });
-        filters.push((record) => parts.some(({ col, op, val }) => {
-          if (op === "is") return record[col] == null;
-          if (op === "gt") return record[col] != null && record[col] > val;
-          if (op === "gte") return record[col] != null && record[col] >= val;
-          return op === "eq" ? String(record[col] ?? "") === val : record[col] != null && likeToRegExp(val).test(String(record[col]));
-        }));
+          const [col, op, val] = [m[1]!, m[2]!, m[3]!];
+          named.add(col);
+          return (record) => {
+            if (op === "is") return record[col] == null;
+            if (op === "gt") return record[col] != null && record[col] > val;
+            if (op === "gte") return record[col] != null && record[col] >= val;
+            if (op === "neq") return record[col] != null && String(record[col]) !== val;
+            return op === "eq" ? String(record[col] ?? "") === val : record[col] != null && likeToRegExp(val).test(String(record[col]));
+          };
+        };
+        const parts = clauses(expr).map(read);
+        filters.push((record) => parts.some((test) => test(record)));
         return b;
       },
       order() { return b; },
@@ -216,7 +237,9 @@ export function makeKitClient(state: KitState, calls: KitCalls) {
           if (f) return f;
           if (mode === "write") return { data: null, error: null };
           const end = rangeTo < Infinity ? rangeTo + 1 : limitN < Infinity ? rangeFrom + limitN : undefined;
-          return { data: project(rowsNow().slice(rangeFrom, end)), error: null };
+          // PostgREST exact counts describe the filtered rows before pagination.
+          const matched = rowsNow();
+          return { data: project(matched.slice(rangeFrom, end)), error: null, ...(countExact ? { count: matched.length } : {}) };
         };
         return settle().then(onF, onR);
       },

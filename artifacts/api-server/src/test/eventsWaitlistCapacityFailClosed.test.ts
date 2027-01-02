@@ -26,6 +26,7 @@
  * answers, and the `H*` cases pin healthy response bodies byte-for-byte as
  * captured on the pre-fix tree.
  */
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -33,7 +34,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { runSweep, _resetStatus } from "../lib/eventWaitlistSweeper.js";
-import { makeFailClosedClient, type FakeClientSpec, type FakeReadContext } from "./helpers/failClosedSupabase.js";
+import { makeFailClosedClient, type FakeClientSpec, type FakeReadContext } from "./helpers/failClosedSupabase.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 const HOST   = "22222222-2222-4222-8222-222222222222";
 const VIEWER = "11111111-1111-4111-8111-111111111111";
@@ -62,14 +63,14 @@ interface WorldOpts {
 }
 
 interface WriteRec { table: string; kind: string; payload: any; filters: Array<[string, string, unknown]> }
-
+const STARTS_AT = new Date(Date.now() + 30 * 86_400_000).toISOString(); // the event is still a month away
 function eventRow(over: Record<string, any> = {}) {
   return {
     id: EVENT, host_id: HOST, title: "Rooftop quiz", state: "waitlist", rsvp_closed: false, visibility: "public", city: "Lisbon",
     verified_only: false, trust_score_min: null, age_min: null, age_max: null,
     capacity: 10, max_attendees: 10, going_count: 0, waitlist_enabled: true, waitlist_count: 0,
     chat_enabled: false, chat_thread_id: null,
-    starts_at: "2030-01-01T00:00:00.000Z", ends_at: null, created_at: "2026-09-01T00:00:00.000Z",
+    starts_at: STARTS_AT, ends_at: null, created_at: "2026-09-01T00:00:00.000Z",
     ...over,
   };
 }
@@ -127,6 +128,7 @@ function world(o: WorldOpts = {}): { spec: FakeClientSpec; client: any; writes: 
     }
     return b;
   };
+  installEventManagerRpc(client, HOST);
   _setTestClient(client, true); _setTestServiceClient(client);
   return { spec, client, writes };
 }
@@ -176,6 +178,26 @@ describe("census-trust §30.6–§30.9: waitlist seating, ban delete, capacity a
   };
   const accept = () => req("t-w1", "POST", `/events/${EVENT}/waitlist/accept`, {});
   const heldOffer = { waitlist: [offerRow(W1, 1, FUTURE)] };
+
+  it("guest leave does not claim a failed delete or run seat promotion", async () => {
+    const w = world({ ...heldOffer, failWritesOn: t => t === "event_waitlist" ? ERR : null });
+    const result = await req("t-w1", "DELETE", `/events/${EVENT}/waitlist`);
+    assert.equal(result.status, 503, result.text);
+    assert.equal(JSON.parse(result.text).error, "degraded_unavailable");
+    assert.deepEqual(w.writes.map(x => [x.table, x.kind]), [["event_waitlist", "delete"]]);
+    assert.ok(!result.text.includes(ERR.message));
+  });
+
+  it("guest leave keeps the successful receipt and scopes deletion to the caller and event", async () => {
+    const w = world({ waitlist: [offerRow(W1, 1, FUTURE), offerRow(W2, 2, null)] });
+    const result = await req("t-w1", "DELETE", `/events/${EVENT}/waitlist`);
+    assert.equal(result.status, 200, result.text);
+    assert.deepEqual(JSON.parse(result.text), { ok: true });
+    const deletes = w.writes.filter(x => x.table === "event_waitlist" && x.kind === "delete");
+    assert.equal(deletes.length, 1);
+    assert.ok(deletes[0]!.filters.some(f => f.includes("event_id") && f.includes(EVENT)));
+    assert.ok(deletes[0]!.filters.some(f => f.includes("user_id") && f.includes(W1)));
+  });
 
   // ── §30.6 POST /events/:id/waitlist/accept re-runs the eligibility gate ──────
   it("WA0 CONTROL/H: healthy accept, eligible adult → 200 body byte-identical to the pre-fix tree, RSVP written", async () => {
@@ -334,9 +356,9 @@ describe("census-trust §30.6–§30.9: waitlist seating, ban delete, capacity a
   });
   const legacyApprove = () => req("t-host", "PATCH", `/events/${EVENT}/requests/${W1}`, { action: "approve" });
   const jr = { event_join_requests: [{ id: JREQ, event_id: EVENT, user_id: W1, status: "pending" }] };
-  it("AP0 CONTROL/H: legacy approve with room → body byte-identical to the pre-fix tree, RSVP written", async () => {
+  it("AP0 CONTROL/H: legacy approve with room → body as before but for the event and person it names now, RSVP written", async () => {
     const w = world({ ...open, extra: jr }); const r = await legacyApprove();
-    assert.equal(`${r.status} ${r.text}`, '200 {"ok":true,"action":"approve"}'); assert.equal(rsvpWrites(w.writes).length, 1);
+    assert.equal(`${r.status} ${r.text}`, `200 {"ok":true,"eventId":"${EVENT}","userId":"${W1}","action":"approve"}`); assert.equal(rsvpWrites(w.writes).length, 1);
   });
   it("AP1 legacy approve, the going-count read FAILS → 503 degraded_unavailable, no RSVP", async () => {
     const w = world({ ...open, extra: jr, failOn: goingCountFails }); const r = await legacyApprove();
@@ -383,7 +405,7 @@ describe("census-trust §30.6–§30.9: waitlist seating, ban delete, capacity a
     ["ban",         { rsvps: [{ event_id: EVENT, user_id: W1, status: "going" }] }, () => ban()],
     ["status",      { ev: { state: "open" } },                                       () => req("t-host", "PATCH", `/events/${EVENT}/attendees/${W1}/status`, { status: "going" })],
     ["remove",      { ev: { state: "open" }, rsvps: [{ event_id: EVENT, user_id: W1, status: "going" }] }, () => req("t-host", "DELETE", `/events/${EVENT}/attendees/${W1}`)],
-    ["invite",      { ev: { state: "open" }, extra: { event_invites: [{ id: INVITE, event_id: EVENT, invitee_id: W1, inviter_id: HOST, status: "pending" }] } },
+    ["invite",      { ev: { state: "open" }, extra: { event_invites: [{ id: INVITE, event_id: EVENT, invitee_id: W1, inviter_id: HOST, status: "pending" }], event_activity_log: [invitationRecord({ id: INVITE, event_id: EVENT, inviter_id: HOST, invitee_id: W1 })] } },
                     () => req("t-w1", "POST", `/events/${EVENT}/invites/${INVITE}/accept`, {})],
     ["block-user",  { rsvps: [{ event_id: EVENT, user_id: W1, status: "going" }] }, () => blockUser()],
   ];

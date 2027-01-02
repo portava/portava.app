@@ -150,6 +150,15 @@ describe('WatchItemOverlay navigation', () => {
     expect(pushMock).toHaveBeenCalledWith('/u/janedoe');
   });
 
+  it.each(['', 'lab_ana'])('a creator without a shown name is the @handle, once, and opens the profile (the name field holds "%s")', async displayName => {
+    const item = makeItem();
+    await render(<WatchItemOverlay item={{ ...item, creator: { ...item.creator, username: 'lab_ana', displayName } }} {...BASE_PROPS} />);
+    expect(screen.getAllByText('@lab_ana')).toHaveLength(1);
+    expect(screen.queryByText('lab_ana')).toBeNull();
+    fireEvent.press(screen.getByText('@lab_ana'));
+    expect(pushMock).toHaveBeenCalledWith('/u/lab_ana');
+  });
+
   it('navigates to /place/<id> when the place chip has a canonical place ID', async () => {
     // Distinct name + city so the rendered chip text is unambiguous.
     const item = makeItem({
@@ -157,8 +166,9 @@ describe('WatchItemOverlay navigation', () => {
     });
     await render(<WatchItemOverlay item={item} {...BASE_PROPS} />);
 
-    // The chip renders as: "<name> · <city>" — find by the place name text.
-    fireEvent.press(screen.getByText('Shibuya Crossing · Tokyo'));
+    // The name stands in large print with the city under it, in one link.
+    expect(screen.getByText('Tokyo')).toBeTruthy();
+    fireEvent.press(screen.getByText('Shibuya Crossing'));
 
     expect(pushMock).toHaveBeenCalledWith('/place/place-abc');
     expect(pushMock).not.toHaveBeenCalledWith(expect.stringContaining('undefined'));
@@ -171,10 +181,8 @@ describe('WatchItemOverlay navigation', () => {
 
     // The label-only chip is rendered as a non-interactive View, so pressing
     // its text should not invoke router.push.
-    const chipText = screen.queryByText('Kuta Beach · Denpasar');
-    if (chipText) {
-      try { fireEvent.press(chipText); } catch { /* non-interactive — expected */ }
-    }
+    try { fireEvent.press(screen.getByText('Kuta Beach')); } catch { /* non-interactive — expected */ }
+    expect(screen.queryByRole('link', { name: 'Go to Kuta Beach' })).toBeNull();
     // router.push must never fire — including with /place/undefined.
     expect(pushMock).not.toHaveBeenCalled();
   });

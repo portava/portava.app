@@ -8,6 +8,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { reviewedVenueHours } from "../domain/trips/services/ReviewedVenueHours.js";
 
 import {
   compileExperiences, primitiveFor, candidateProperties,
@@ -83,6 +84,22 @@ describe("§13.1 compileExperiences — the eight inputs, one verdict each", () 
     assert.ok(Date.parse(e.arriveAt!) > NOW && Date.parse(e.leaveBy!) < Date.parse(T("16:00")));
     assert.deepEqual(e.participants, ["me", "ana"]); assert.ok(e.score > 0);
     assert.ok(!e.reasonCodes.includes("EXPERIENCE_COMPRESSED"));
+  });
+  it("keeps the queue and entire visit inside one continuous opening interval", () => {
+    const review = (hours: NonNullable<ExperienceCandidate["openingWindows"]>) => compileExperiences(inputs({
+      travel: { minutes: () => ({minutes:0, mode:"walk"}) },
+      candidates: [cand("museum", { openingWindows:hours, liveConditions:{queueWaitMinutes:15}, properties:{minimumMinutes:30,idealMinutes:75} })],
+    })).experiences[0];
+    const first = {opensAt:T("11:00"),closesAt:T("12:25")};
+    const continuous = review([{opensAt:T("12:25"),closesAt:T("12:45")}, first]);
+    assert.equal(continuous.verdict,"EXECUTABLE");
+    assert.equal(continuous.stayMinutes,30);
+    assert.equal(continuous.leaveBy,T("12:45"));
+    assert.ok(continuous.reasonCodes.includes("EXPERIENCE_COMPRESSED"));
+    for (const hours of [[first,{opensAt:T("12:26"),closesAt:T("14:00")}],
+      [{opensAt:T("11:00"),closesAt:"2026-09-13T12:44:59.999Z"}]]) {
+      assert.ok(review(hours).reasonCodes.includes("EXPERIENCE_CLOSES_DURING_STAY"));
+    }
   });
   it("§22.4: closed before arrival is NOT_EXECUTABLE, never promoted; closing during the minimum stay too; unknown hours are UNCERTAIN unless open-air", () => {
     const closed = compileExperiences(inputs({ candidates: [cand("late", { openingWindows: [{ opensAt: T("17:00"), closesAt: T("23:00") }] })] })).experiences[0];
@@ -326,4 +343,43 @@ describe("§13.1 + transport — a committed transport segment is consulted befo
     assert.ok(e.reasonCodes.includes("TRIP_TEMPORAL_UNKNOWN"));
     assert.equal(e.verdict, "UNCERTAIN");
   });
+});
+
+it("honors overnight venue hours across local midnight and the repeated fall hour", () => {
+  // A New York visit starts at 23:45 EDT. A queue plus a two-hour stay
+  // ends at the second 01:00, now EST. The first 01:00 is an hour too soon.
+  const beginsAt="2026-11-01T03:45:00.000Z", endsAt="2026-11-01T08:00:00.000Z";
+  const review=(closesAt:string)=>compileExperiences(inputs({
+    now:Date.parse(beginsAt),
+    window:window({beginsAt,endsAt,durationMinutes:255,requiredDestination:null}),
+    nextCommitment:null, travel:{minutes:()=>({minutes:0,mode:"walk"})},
+    candidates:[cand("late", {openingWindows:[{opensAt:"2026-10-31T23:00:00-04:00",closesAt}],
+      liveConditions:{queueWaitMinutes:15},properties:{minimumMinutes:120,idealMinutes:120}})],
+  })).experiences[0];
+  const admitted=review("2026-11-01T01:00:00-05:00");
+  assert.equal(admitted.verdict,"EXECUTABLE");
+  assert.equal(admitted.leaveBy,"2026-11-01T06:00:00.000Z");
+  assert.equal(review("2026-11-01T01:00:00-04:00").verdict,"NOT_EXECUTABLE");
+});
+
+it("validates local offsets and distinguishes a missing coverage tail from a confirmed closing", () => {
+  const from="2026-10-31T23:00:00-04:00", until="2026-11-01T04:00:00-05:00";
+  const zone="America/New_York";
+  const late=(closesAt:string)=>({zone,from,until,windows:[{opensAt:from,closesAt}]});
+  const start="2026-11-01T03:45:00.000Z";
+  const decide=(value:unknown)=>compileExperiences(inputs({
+    now:Date.parse(start), nextCommitment:null,
+    window:window({beginsAt:start,endsAt:"2026-11-01T08:00:00.000Z",durationMinutes:255,requiredDestination:null}),
+    travel:{minutes:()=>({minutes:0,mode:"walk"})},
+    candidates:[cand("late",{reviewedHours:reviewedVenueHours.parse(value),
+      liveConditions:{queueWaitMinutes:15},properties:{minimumMinutes:120,idealMinutes:120}})],
+  })).experiences[0].verdict;
+  assert.equal(decide(late("2026-11-01T01:00:00-05:00")),"EXECUTABLE");
+  const first="2026-11-01T01:00:00-04:00";
+  assert.equal(decide(late(first)),"NOT_EXECUTABLE");
+  assert.equal(decide({...late(first),until:first}),"UNCERTAIN");
+  assert.equal(reviewedVenueHours.safeParse(late("2026-11-01T01:00:00-06:00")).success,false);
+  const spring={zone,from:"2026-03-08T00:00:00-05:00",until:"2026-03-08T06:00:00-04:00",
+    windows:[{opensAt:"2026-03-08T02:30:00-05:00",closesAt:"2026-03-08T04:00:00-04:00"}]};
+  assert.equal(reviewedVenueHours.safeParse(spring).success,false);
 });

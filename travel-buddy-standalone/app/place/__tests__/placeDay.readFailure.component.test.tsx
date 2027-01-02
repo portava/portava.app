@@ -27,7 +27,8 @@ jest.mock('expo-router', () => {
 });
 jest.mock('react-native-safe-area-context', () => {
   const { View: V } = jest.requireActual('react-native');
-  return { ...jest.requireActual('react-native-safe-area-context'), SafeAreaView: V };
+  // The page draws its own header and asks how tall the clock is.
+  return { ...jest.requireActual('react-native-safe-area-context/jest/mock').default, SafeAreaView: V };
 });
 // NOTE: intentionally exhaustive — the real provider fetches flags on mount.
 jest.mock('../../../src/context/FeatureFlagsContext.tsx', () => ({

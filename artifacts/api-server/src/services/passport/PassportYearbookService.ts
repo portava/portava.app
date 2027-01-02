@@ -399,7 +399,7 @@ function journeyLines(bucket: YearBucket): YearbookLine[] {
       // `people` is already §24 block-filtered in BOTH directions and carries
       // coarse identity only — reproduced here, never re-derived.
       evidence.push(
-        `Travelled with ${listEvidence(j.people.map((p) => p.name ?? p.handle ?? "a fellow traveller"), 6).join(", ")}`,
+        `Travelled with ${listEvidence(j.people.map((p) => p.name ?? (p.handle ? `@${p.handle}` : "a fellow traveller")), 6).join(", ")}`,
       );
     }
     const place = placeLabel(j.city, j.country);
@@ -684,7 +684,7 @@ export async function buildYearbook(
       failed.add("journeys");
       return { userId, years: [], featured: null, totalJourneys: 0 } as JourneysProjection;
     }),
-    buildUnifiedStamps(sc, userId).catch(() => {
+    buildUnifiedStamps(sc, userId, { shownTo: perms.isSelf ? userId : perms.viewerId, includeArtwork: false }).catch(() => {
       failed.add("stamps");
       return { stamps: [] as UnifiedStamp[], count: 0, breakdown: { v1: 0, v2: 0, deduped: 0 } };
     }),

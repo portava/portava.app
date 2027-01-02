@@ -481,8 +481,8 @@ describe('intentToRankingContext', () => {
 
     // Not the input, and not aliasing any object the input holds.
     assert.notEqual(ctx as unknown, i as unknown);
-    const inputValues = new Set<unknown>(Object.values(i as Record<string, unknown>));
-    for (const [key, value] of Object.entries(ctx as Record<string, unknown>)) {
+    const inputValues = new Set<unknown>(Object.values(i));
+    for (const [key, value] of Object.entries(ctx)) {
       if (value !== null && typeof value === 'object') {
         assert.fail(`ranking context field "${key}" is an object — it must be serializable`);
       }

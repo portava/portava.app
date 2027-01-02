@@ -1003,3 +1003,127 @@ describe("extractGrants — GRANT-shaped text that is not a statement is not a g
     assert.ok(extractGrants("DO $$ BEGIN EXECUTE 'GRANT SELECT ON public.secret TO anon'; END $$;").tableGrants.has("secret.anon"));
   });
 });
+
+describe("historical client denial loops", () => {
+  const sources = [
+    "3390_discovery_rls_explicit_policies.sql",
+    "3416_trail_relations_projection.sql",
+    "3466_layover_place_dwell.sql",
+    "3476_discovery_trend_v2_store.sql",
+    "3486_trail_moderation_audit.sql",
+    "3487_trail_member_exposures.sql",
+    "3488_trail_content_suggestions.sql",
+    "3495_place_cooccurrence_trail_projection.sql",
+  ].map(mgMig);
+  const modelFor = (canonicalSqls: string[]) => buildModel({
+    baselineSql: "", baselineTables: new Map(), canonicalSqls, ledger: [], parseMig: noParse,
+  });
+  const model = modelFor(sources);
+  const key = "public.trails.trails_deny_select_anon";
+  const exact = { cmd: "select", mode: "restrictive", roles: ["anon"], using: "false", withCheck: null };
+  it("derives the 95 denials while retaining every keep in 3390", () => {
+    assert.equal([...model.policies.values()].filter((p) => p.restriction).length, 95);
+    assert.equal(model.policies.has("public.discovery_places.discovery_places_deny_select_clients"), false);
+    assert.deepEqual(model.policies.get(key)?.roles, ["anon"]);
+    assert.deepEqual(model.policies.get("public.discovery_place_saves.discovery_place_saves_deny_insert_anon"), {
+      using: null, withCheck: "false", roles: ["anon"], restriction: { cmd: "insert", mode: "restrictive" },
+    });
+    assert.deepEqual(model.policies.get("public.trend_integrity_reviews.trend_integrity_reviews_deny_update_clients"), {
+      using: "false", withCheck: "false", roles: ["anon", "authenticated"], restriction: { cmd: "update", mode: "restrictive" },
+    });
+  });
+  it("recognizes only reviewed bytes, preserves later replacements and leaves lookalikes unexplained", () => {
+    const edits = modelFor(sources.map((sql) => sql.replaceAll("AS RESTRICTIVE", "AS PERMISSIVE")));
+    assert.equal([...edits.policies.values()].filter((p) => p.restriction).length, 0);
+    const live = makeLive({ policies: new Map([[key, exact]]) });
+    assert.ok(keysFor(run({ live, model: edits, dispositions: {} }), "UNEXPLAINED_LIVE").includes(key));
+    const newer = modelFor([...sources, "CREATE POLICY trails_deny_select_anon ON public.trails FOR SELECT TO anon USING (true);"]);
+    assert.equal(newer.policies.get(key)?.using, "true");
+    assert.equal(newer.policies.get(key)?.restriction, undefined);
+  });
+  it("fails on a changed command, mode, role, predicate or missing mode", () => {
+    const drifts = (patch: Partial<{ mode: string | undefined; cmd: string; roles: string[]; using: string | null; withCheck: string | null }>) => {
+      const policy = { ...exact, ...patch };
+      const live = makeLive({ policies: new Map([[key, policy]]) });
+      return keysFor(run({ live, model, dispositions: {} }), "POLICY_PREDICATE_DRIFT");
+    };
+    assert.deepEqual(drifts({}), []);
+    for (const patch of [
+      { mode: "permissive" }, { mode: undefined }, { cmd: "all" }, { roles: ["Anon"] },
+      { roles: ["authenticated"] }, { roles: ["anon", "authenticated"] },
+      { using: null }, { using: "true" }, { withCheck: "false" },
+    ]) assert.deepEqual(drifts(patch), [key]);
+  });
+});
+
+import {
+  usesCiProof, checkCiEvidence, checkDigests, policyFingerprint, readCiSnapshot,
+  sourceFingerprint, type Snapshot,
+} from "../scripts/lib/ciCatalogProof.js";
+
+describe("Supplemental evidence for the shared CI project", () => {
+  const ciRef = "hwokxgbmezheskbzskfr";
+  const receipts = JSON.parse(mgRead(mgJoin(MG_API, "src/scripts/lib/ciCatalogProof.json"), "utf8"));
+  const empty: Snapshot = { components: [], definitions: [], access: [], receipts: [] };
+  const pg17 = makeLive({ pgVersionNum: 170006 });
+
+  it("requires every input to the pinned replay, including the baseline and file names", () => {
+    const baseline = mgRead(mgJoin(MG_API, "baseline/20260819_baseline_structure.sql"), "utf8");
+    const migrations = new Map(mgReaddir(MG_MIGRATIONS).filter(f => f.endsWith(".sql")).map(f => [f,mgMig(f)]));
+    assert.equal(sourceFingerprint(baseline, migrations), receipts.sources);
+    const a = new Map([["one.sql","select 1"],["two.sql","select 2"]]);
+    const exact = sourceFingerprint("schema",a);
+    assert.equal(sourceFingerprint("schema",new Map([...a].reverse())), exact);
+    assert.notEqual(sourceFingerprint("changed",a),exact);
+    a.set("two.sql","select 3");
+    assert.notEqual(sourceFingerprint("schema",a),exact);
+    a.delete("two.sql"); a.set("other.sql","select 2");
+    assert.notEqual(sourceFingerprint("schema",a),exact);
+  });
+  it("cannot transfer evidence to another project, release or engine", () => {
+    assert.equal(usesCiProof(ciRef),true);
+    assert.equal(usesCiProof(ciRef + ".invalid"),false);
+    assert.throws(() => checkCiEvidence("",receipts.sources,pg17,empty),/project/);
+    assert.throws(() => checkCiEvidence(ciRef,"stale",pg17,empty),/baseline/);
+    assert.throws(() => checkCiEvidence(ciRef,receipts.sources,makeLive(),empty),/major/);
+    const other = makeLive({pgVersionNum:170006,extensions:new Set(["unaccent"])});
+    assert.throws(() => checkCiEvidence(ciRef,receipts.sources,other,empty),/unaccent/);
+    assert.ok(EXPLAINED_LIVE_OBJECTS.some(e => e.key === "extension:unaccent"));
+  });
+  it("refuses missing, changed, extra and duplicate catalog evidence", () => {
+    const expected = { one:"a", two:"b" };
+    checkDigests(expected,[["two","b"],["one","a"]]);
+    assert.throws(() => checkDigests(expected,[["one","a"]]),/two/);
+    assert.throws(() => checkDigests(expected,[["two","b"],["one","A"]]),/one/);
+    assert.throws(() => checkDigests(expected,[["one","a"],["other","a"]]),/other/);
+    assert.throws(() => checkDigests(expected,[["one","a"],["one","a"]]),/one/);
+    assert.throws(() => checkCiEvidence(ciRef,receipts.sources,pg17,empty),/20260907024317/);
+    const history = Object.entries<string>(receipts.migrations).map(([version,fingerprint]) => ({ version,fingerprint }));
+    assert.throws(() => checkCiEvidence(ciRef,receipts.sources,pg17,{...empty, receipts:history}),/constraint:/);
+    const definitions = Object.entries<string>({...receipts.replay,...receipts.vector,...receipts.legacy}).map(([id,fingerprint]) => {
+      const [kind,identity] = id.split(":");
+      return {kind:kind as ExplainedEntry["kind"], identity, fingerprint};
+    });
+    const access = ["purge_sensing_expired","sensing_anon_projection","sensing_anon_publications","sensing_publication_cas"].map(name => ({name,protected:true}));
+    const sample = {...empty,receipts:history,definitions,access};
+    assert.throws(() => checkCiEvidence(ciRef,receipts.sources,pg17,sample),/platform/);
+    access[1].protected = false;
+    assert.throws(() => checkCiEvidence(ciRef,receipts.sources,pg17,sample),/access sensing_anon_projection/);
+  });
+  it("distinguishes a role or literal changing case, the command, both clauses and the policy mode", () => {
+    const p = {roles:["Staff","viewer"],using:"tag = 'A'",withCheck:"owner = auth.uid()",cmd:"update",mode:"permissive"};
+    assert.equal(policyFingerprint(p),policyFingerprint({...p,roles:["viewer","Staff"]}));
+    for (const change of [{roles:["staff","viewer"]},{using:"tag = 'a'"},{withCheck:null},{cmd:"all"},{mode:"restrictive"}]) {
+      assert.notEqual(policyFingerprint(p),policyFingerprint({...p,...change}));
+    }
+  });
+  it("performs only catalog SELECTs with fixed inputs", async () => {
+    const sql: string[] = [];
+    await readCiSnapshot(async <T>(q: string): Promise<T[]> => { sql.push(q); return []; });
+    assert.equal(sql.length,4);
+    for (const q of sql) {
+      assert.match(q,/^(?:select|with)\s/i);
+      assert.doesNotMatch(q,/;|__REQUESTED__|(?:^|\n)\s*(?:insert|update|delete|alter|grant|revoke|set|do|drop)\s/im);
+    }
+  });
+});

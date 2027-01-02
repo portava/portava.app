@@ -138,12 +138,29 @@ describe('MediaSearchScreen', () => {
   it('a failed search says it could not run — it does not say "nothing matched"', async () => {
     (global as { fetch: typeof fetch }).fetch = jest.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })) as unknown as typeof fetch;
     await render(<MediaSearchScreen initialQuery="beach" />);
-    await waitFor(() => expect(screen.getByText('Search could not run')).toBeTruthy());
-    expect(screen.queryByText('Nothing matched')).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('Search could not run')).toBeTruthy());
+    expect(screen.queryByLabelText('Nothing matched')).toBeNull();
   });
 });
 
 describe('My World — "Search my world" (§30, MD228)', () => {
+  it('a gem, an experience and a person that were found open', async () => {
+    respond = (url) => (url.includes('/api/media/me')
+      ? { generatedAt: '2026-09-26T00:00:00Z', buckets: [{ key: 'all', label: 'All', ownerOnly: false, count: 1, media: [{ id: 'mine', mediaType: 'image', observationClass: 'observed' }] }] }
+      : { ...FULL_RESULTS,
+        hiddenGems: [{ gemId: 'g1', placeId: U1, name: 'Quiet stairs' }],
+        experiences: [{ id: 'x1', kind: 'event', title: 'Lantern night', placeIds: [], perspectiveCount: 2 }], undetermined: [] });
+    const gem = jest.fn(), experience = jest.fn(), person = jest.fn();
+    await render(<MyWorldMediaScreen mode="grid" onOpenGem={gem} onOpenExperience={experience} onOpenPerson={person} />);
+    await fireEvent.press(await screen.findByTestId('my-world-search-open'));
+    await fireEvent.press(await screen.findByTestId('media-search-gem-g1'));
+    await fireEvent.press(screen.getByTestId('media-search-experience-x1'));
+    await fireEvent.press(screen.getByTestId('media-search-person-u1'));
+    expect(gem).toHaveBeenCalledWith('g1');
+    expect(experience).toHaveBeenCalledWith(expect.objectContaining({ id: 'x1' }));
+    expect(person).toHaveBeenCalledWith(expect.objectContaining({ username: 'maya' }));
+  });
+
   it('opens a search that is scope=me, cannot be widened, and closes back to the library', async () => {
     respond = (url) =>
       url.includes('/api/media/me')

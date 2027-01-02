@@ -291,6 +291,8 @@ const handleApproveClaim = asyncHandler(async (req: Request, res: Response) => {
   const claimId = z.string().uuid().safeParse((req.body ?? {}).claimId);
   if (!claimId.success) return sendError(res, "invalid_payload", "claimId (uuid) required");
   const out = await approveClaim(getServiceClient()!, claimId.data);
+  if (out.now === "not_found") return sendError(res, "not_found", "This claim does not exist.");
+  if (out.now) return sendError(res, "conflict", out.now === "already_live" ? "The same claim is live already, so nothing was changed." : "This claim is no longer waiting for approval, so nothing was changed.", { reason: out.now });
   if (!out.ok) return sendError(res, out.reason === "disabled" ? "feature_disabled" : "db_error", out.reason ?? "approve failed");
   res.json({ ok: true });
 });
@@ -333,6 +335,9 @@ router.post("/v1/intel/claims/:id/confirm", asyncHandler(async (req, res) => {
   const parsed = confirmSchema.safeParse(req.body ?? {});
   if (!parsed.success) return sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "invalid confirmation");
   const out = await confirmClaim(getServiceClient()!, req.params.id, auth.user.id, parsed.data.stance, parsed.data.observedAt, parsed.data.presenceLevel);
+  if (out.reason === "claim_over") return sendError(res, "conflict", "This report is no longer current, so it takes no more answers.", { reason: "claim_over" });
+  if (out.reason === "other_answer_stands") return void res.status(409).json({ error: "conflict", message: "You already answered this, and your first answer stands.", reason: out.reason, stance: out.stance });
+  if (out.reason === "unreadable") return sendError(res, "db_error", "Your answer could not be checked just now. Please try again.");
   if (!out.ok) return sendError(res, out.reason === "disabled" ? "feature_disabled" : "invalid_payload", out.reason ?? "confirm failed");
   res.json({ ok: true, deduped: out.deduped ?? false });
 }));

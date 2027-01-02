@@ -13,8 +13,8 @@ import { stampPlaceLiveInformation } from './placeLiveInformation.ts';
  * network blip.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
+import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts'; import { whySignedOut } from '../../../services/whySignedOut.ts';
 import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431
 
 type TelegraphObjectType = ContextObjectType | 'MEDIA';
@@ -68,29 +68,32 @@ export interface ResolveResponse {
   unsupported: Array<{ objectType: string; objectId: string }>;
 }
 
-export type ShareResult<T> = { ok: true; data: T } | { ok: false; error: string };
+export type ShareResult<T> = { ok: true; data: T } | { ok: false; error: string; /** The server's own words for a refusal. */ message?: string; /** The request may have been carried out: its answer was lost, or says nothing about that. */ unconfirmed?: true; /** It arrived before, and the chat does not hold it any more. */ removed?: true };
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-}
+} /** A decided no: its sentence is the reason. An ended login is not about the item. */ const saysWhy = (status: number) => status >= 400 && status < 500 && status !== 401 && status !== 408;
 
-async function post<T>(path: string, body: object, owner: MessagingOwnerRequest, extraHeaders?: Record<string, string>): Promise<ShareResult<T>> {
+async function post<T>(path: string, body: object, owner: MessagingOwnerRequest, extraHeaders?: Record<string, string>, context?: OwnedApiContext): Promise<ShareResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
-  if (!owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+  if (!owner.isCurrent()) return { ok: false, error: await whySignedOut(owner) }; const lost = path.endsWith('/share') ? { unconfirmed: true as const } : {}; // a read has nothing to confirm
+  const login = path.endsWith('/share-projections') ? captureObservedOwnerSnapshot({ loginOnly: true }) : null; // the read is waited for as long as the login lasts
   try {
-    const res = await fetchOwnedApi(path, { owner, method: 'POST', body, headers: extraHeaders });
-    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+    const res = await fetchOwnedApi(path, { owner: login ?? owner, method: 'POST', body, headers: extraHeaders, signal: context?.signal, isCurrent: context?.isCurrent });
+    const saysNo = () => (res.status === 403 || res.status === 404) && login?.isCurrent() === true; // the server's no to this very login counts, also when Discovery has moved on since. Not a 401: without a token that only says the token ran out
+    if (owner && !owner.isCurrent() && !saysNo()) return { ok: false, error: await whySignedOut(owner), ...lost };
     if (!res.ok) {
       const parsed = await res.json().catch(() => ({}) as any);
-      if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
-      return { ok: false, error: String(parsed?.error ?? res.status) };
+      if (owner && !owner.isCurrent() && !saysNo()) return { ok: false, error: await whySignedOut(owner), ...lost };
+      const denied = res.status === 401 || res.status === 403;
+      return { ok: false, error: denied && path.endsWith('/share-projections') ? 'forbidden' : String(parsed?.error ?? res.status), ...(saysWhy(res.status) && typeof parsed?.message === 'string' && parsed.message && parsed.message.length <= 500 ? { message: parsed.message } : {}), ...(mayHaveRun(res.status, parsed?.error) ? lost : {}) };
     }
     const data = (await res.json()) as T;
-    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+    if (owner && !owner.isCurrent()) return { ok: false, error: await whySignedOut(owner), ...lost };
     return { ok: true, data };
-  } catch (e) {
-    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
-    return { ok: false, error: e instanceof Error ? e.message : 'network' };
+  } catch (e) { if (requestNotSent(e)) return { ok: false, error: signInMissing(e) || owner && !owner.isCurrent() ? await whySignedOut(owner, signInMissing(e)) : e instanceof Error ? e.message : 'network' };
+    if (owner && !owner.isCurrent()) return { ok: false, error: await whySignedOut(owner), ...lost };
+    return { ok: false, error: e instanceof Error ? e.message : 'network', ...lost };
   }
 }
 
@@ -103,12 +106,12 @@ export async function resolveShareProjections(
   }
   const startedAt = Date.now();
   const owner = captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, error: 'unauthenticated' };
+  if (!owner) return { ok: false, error: await whySignedOut() };
   const result = await post<ResolveResponse>(`/api/threads/${encodeURIComponent(threadId)}/share-projections`, { refs }, owner, shareProjectionHeaders()); // §30A.16 (T431): the card's schemas and the actions it can offer
   if (result.ok && (result.data?.threadId !== threadId || !Array.isArray(result.data?.projections))) return { ok: false, error: 'invalid_response' };
   if (result.ok) {
     for (const item of result.data.projections) {
-      if (item.available && item.projection.liveIntelligence) item.projection.liveIntelligence = stampPlaceLiveInformation(item.projection.liveIntelligence, startedAt);
+      if (item?.available && item.projection?.liveIntelligence) item.projection.liveIntelligence = stampPlaceLiveInformation(item.projection.liveIntelligence, startedAt);
     }
   }
   return result;
@@ -119,11 +122,22 @@ export async function shareObjectIntoThread(
   objectType: TelegraphObjectType,
   objectId: string,
   caption?: string | null,
+  context?: OwnedApiContext & { /** The same for every try of one share, so the server can answer a repeated one with the first (shareAttempts.ts). */ clientId?: string },
 ): Promise<ShareResult<{ id: string; msgType: string; subtype: string }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
-  const owner = captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, error: 'unauthenticated' };
-  return post(`/api/threads/${encodeURIComponent(threadId)}/share`, { objectType, objectId, caption: caption ?? null }, owner);
+  const owner = context?.owner ?? captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, error: await whySignedOut() };
+  const sent = await post<{ id: string; msgType: string; subtype: string; threadId: string; senderId: string; share: PortavaObjectBody }>(
+    `/api/threads/${encodeURIComponent(threadId)}/share`, { objectType, objectId, caption: caption ?? null, ...(context?.clientId ? { clientId: context.clientId } : {}) }, owner, undefined, context);
+  if (sent.ok && (sent.data as { deleted?: unknown } | null)?.deleted === true) return { ok: false, error: 'removed', removed: true }; if (sent.ok && (objectType === 'MEMORY' || objectType === 'TRIP')) {
+    const row = sent.data;
+    const ref = row?.share;
+    if (!row || typeof row.id !== 'string' || !row.id.trim() || row.senderId !== owner.ownerId || row.threadId !== threadId
+      || row.msgType !== 'portava_object' || row.subtype !== objectType.toLowerCase() || ref?.kind !== 'PORTAVA_OBJECT'
+      || ref.shareProjectionVersion !== '1' || ref.objectType !== objectType || ref.objectId !== objectId
+      || ref.caption !== (caption?.trim().slice(0, 500) || null)) return { ok: false, error: 'invalid_response', unconfirmed: true };
+  }
+  return sent;
 }
 
 /**
@@ -258,4 +272,26 @@ export function normalizeLegacySourceId(raw: unknown): string | null {
   const t = raw.trim();
   const id = t.startsWith('db/') ? t.slice(3) : t;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
+}
+
+/**
+ * D35-2 — the object a chat can open for a shared Discovery item, or null: then
+ * the app does not offer the share. An id alone does not say which table it is
+ * from, so the caller must name the source type truthfully.
+ */
+export function chatShareRef(
+  item: { sourceType?: unknown; sourceId?: unknown } | null | undefined,
+): { objectType: TelegraphObjectType; objectId: string } | null {
+  const objectType = legacySourceTypeToObjectType(item?.sourceType);
+  const objectId = normalizeLegacySourceId(item?.sourceId);
+  return objectType && objectId ? { objectType, objectId } : null;
+}
+
+/** The same question for an Ask Compass card, as served (`id` + `type`). */
+export function compassShareRef(
+  card: { id?: unknown; type?: unknown } | null | undefined,
+): { objectType: TelegraphObjectType; objectId: string } | null {
+  const ref = compassCardRef(card && { id: card.id, cardType: card.type });
+  const objectId = normalizeLegacySourceId(ref?.objectId);
+  return ref && objectId ? { objectType: ref.objectType, objectId } : null;
 }

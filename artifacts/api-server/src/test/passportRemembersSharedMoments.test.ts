@@ -86,6 +86,7 @@ function strictDb(tables: Record<string, Row[]>) {
         in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return builder; },
         limit(n: number) { limitN = n; return builder; },
         order() { return builder; },
+        or() { return builder; }, // the block list, which is empty here
         then(onF: any, onR: any) {
           if (bad) {
             return Promise.resolve({

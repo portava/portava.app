@@ -1,5 +1,5 @@
 # Portava Layover — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 91 built and correct, 191 built but wrong, 14 not built, 0 cannot be verified, of 296; see the last section.** **Line numbers (2026-12-30):** a bare line number without a quoted text in the first requirement tables is the number of the day the row was written, and many of them fit no longer; the later rows and the numbers that carry a quoted text are the ones that are kept up to date.
 > ## CORRECTION HEADER — added 2026-09-07 after production measurement and two build passes
 >
 > The body below is unedited and describes HEAD `68ed59d9`. Two later commits
@@ -22,7 +22,7 @@
 > aggregates only). Three of the body's "could not check" notes resolve, and
 > one framing is wrong:
 > - **Note 1 (flags):** all five layover flags are TRUE; so is
->   `passport_entry_intelligence_enabled`. `rent_buddy_enabled` is **FALSE**.
+>   `passport_entry_intelligence_enabled`. `rent_buddy_enabled` is **FALSE** (Corrected 2026-12-30: on that day; read it again).
 > - **Note 2 (airport_profiles):** 3,206 rows, **0 verified, 0 with any
 >   non-default buffer, 0 with terminal_info** — every production session runs
 >   on the generic 60/120/30/15/20 constants regardless of airport. The L243
@@ -48,7 +48,7 @@
 >
 > **A live defect the body missed, on the path the body scored as working
 > (L74, L183):** the client renders "Add to plan" only when `rec.id` is set
-> (`LayoverRecsSection.tsx:63,92`), and with `layover_safety_engine_enabled`
+> (`LayoverRecsSection.tsx:65,94`), and with `layover_safety_engine_enabled`
 > TRUE every `GET /:id/recommendations` regenerated the cards by delete+insert
 > without reading ids back (`LayoverRecommendationService.ts` pre-2410). **No
 > production traveller has ever seen that control** — consistent with 0 plan
@@ -99,7 +99,7 @@
 > Three `C` verdicts are vacuous (`⌀`): **L51** (no security-wait input exists),
 > **L136** and **L138** (real fail-closed guards over a crew feature that has no
 > storage and no route). **L52 loses its `⌀`** — a certified envelope now exists
-> and the property is swept over it (`src/test/layoverFeasibilityInvariants.test.ts:180`).
+> and the property is swept over it (`artifacts/api-server/src/test/layoverFeasibilityInvariants.test.ts:206#a longer travel leg never expands the safe envelope`).
 >
 > ### Read the CONSTRUCTED jump correctly
 >
@@ -130,7 +130,7 @@
 > ### One thing this file previously got wrong
 >
 > **L163's evidence was false.** It said `layover_events` and `layover_sessions`
-> are "at least covered by the erasure cascade (`lib/deletionDispositions.ts:582-583`)".
+> are "at least covered by the erasure cascade (`lib/deletionDispositions.ts:583-584`)".
 > Those lines are inside **`UNCLASSIFIED_BACKLOG`** (`artifacts/api-server/src/lib/deletionDispositions.ts:508#export const UNCLASSIFIED_BACKLOG`,
 > entries at `:378-379`), whose own header says "the data survives deletion and no
 > one has said whether it should" (`:35-38`). `layover_plan_stops` and
@@ -396,10 +396,10 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 | L3 | Hard safety constraints are deterministic and cannot be overridden by Compass/LLM output | W | The deterministic engine is genuinely LLM-free and the *fields* returned to the client are server-computed (`LayoverCompassService.ts:256-269`). But the **prose** is the answer surface, and it is constrained only by prompt instructions (`:73-81`) and post-processed only for coordinate patterns (`LayoverPrivacyGuard.ts:100-106`). Nothing checks the prose against the deterministic verdict, so "you have plenty of time" ships next to a `not_recommended` note without contradiction being detected. |
 | L4 | Unknown critical facts reduce confidence and may fail closed for landside recommendations | N | There is no confidence concept anywhere in `services/airport/`. Unknown entry is a sentence in `unknowns[]` attached to `verdict: "yes"` (`LayoverSafetyEngine.ts:302-304, 323-327`); unknown baggage is unrepresentable (L35). **[463]** |
 | L5 | Every consequential recommendation is versioned, explainable and replayable | N | `layover_recommendations` has no version, snapshot, engine-version or input-hash column (`0127:106-138`), and rows are deleted wholesale and re-inserted on read (`LayoverRecommendationService.ts:793-798#layover_recommendations").delete()`, triggered from `routes/airport.ts:1021#isSafetyEnabled`). Nothing can be replayed. |
-| L6 | All surfaces consume the same certified `LayoverSnapshot`/`RecommendationContract`; **no duplicate time-budget logic** | W | One shared library exists (`computeBuffer`), which is real progress — but there are three independent *uses* of it with different inputs (`LayoverSafetyEngine.ts:90` departure-based, `:247` cutoff-based, `LayoverCompassService.ts:51` departure-based) plus the client's own thresholds (`LayoverReturnPanel.tsx` line 114, **deleted at `a718beb5`**). No snapshot exists for surfaces to share. |
+| L6 | All surfaces consume the same certified `LayoverSnapshot`/`RecommendationContract`; **no duplicate time-budget logic** | W | One shared library exists (`computeBuffer`), which is real progress — but there are three independent *uses* of it with different inputs (`LayoverSafetyEngine.ts:90` departure-based, `artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:684#computeBuffer(airport, session, new Date(cutoffMs)` cutoff-based, `LayoverCompassService.ts:51` departure-based) plus the client's own thresholds (`LayoverReturnPanel.tsx` line 114, **deleted at `a718beb5`**). No snapshot exists for surfaces to share. |
 | L7 | Commercial ranking only after eligibility, safety and time feasibility (≡ §9.1, ≡ App C7) | N ∅ | No commercial input reaches the recommendation path at all — a grep of `services/airport/` and `routes/airport.ts` for `sponsored`/`promoted`/`is_paid`/`boost` returns nothing. But there is no gate either: ordering is `verified`-first plus time-of-day (`LayoverRecommendationService.ts:511-513#verified places lead`), and the one safety-first comparator that exists, `rankActivities` (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:927-941#function rankActivities`), is dead code. Unguarded absence. |
 | L8 | Precise social location is opt-in, temporary and automatically expires | C | Concrete artifact: layover presence structurally cannot carry a coordinate. `cityPresence` selects `user_id, manual_city, airport_profiles(city)` and nothing else (`routes/airport.ts:2024#manual_city`); `SafeRecommendation` has no lat/lng field at all (`LayoverPrivacyGuard.ts:31-52`). Opt-in: `share_city_status BOOLEAN NOT NULL DEFAULT FALSE` (`0127:82`). Temporary: presence is filtered on `status='active' AND departure_time > now()` (`routes/airport.ts:2028#departure_time`) and `expireOldSessions` flips the status (`LayoverSessionService.ts:370-388`). |
-| L9 | Missing live intelligence degrades **visibly** to historical/conservative fallback; never fabricate freshness | W | The fallback ladder is real (DB row → `STATIC_AIRPORTS` → `buildFallbackProfile`, `services/airport/AirportProfileService.ts:37-68`), but it is invisible: `publicAirport` (`routes/airport.ts:843-856`) exposes only a `verified` boolean, rendered as a badge (`components/layover/LayoverHero.tsx:48#verified`), and a generic-buffer session is indistinguishable from a curated one. Worse, freshness is *fabricated*: `estimateTravelTime(placeType)` returns 15 or 25 minutes without reading a coordinate (`LayoverRecommendationService.ts:212-216`) and that number becomes a "safe" rating. **[463]** |
+| L9 | Missing live intelligence degrades **visibly** to historical/conservative fallback; never fabricate freshness | W | The fallback ladder is real (DB row → `STATIC_AIRPORTS` → `buildFallbackProfile`, `services/airport/AirportProfileService.ts:37-68`), but it is invisible: `publicAirport` (`routes/airport.ts:843-856`) exposes only a `verified` boolean, rendered as a badge (`components/layover/LayoverHero.tsx:61#verified`), and a generic-buffer session is indistinguishable from a curated one. Worse, freshness is *fabricated*: `estimateTravelTime(placeType)` returns 15 or 25 minutes without reading a coordinate (`LayoverRecommendationService.ts:212-216`) and that number becomes a "safe" rating. **[463]** |
 | L10 | The system optimises successful real-world action and safe completion, not screen time | N | Nothing measures completion. `layover_outcomes` does not exist, `status='completed'` is never written (`routes/airport.ts:2091#travelers = ((profiles ?? []) as any[]).map((p) => ({` is the only close and passes `"cancelled"`), and no metric of any kind is emitted (§20 below). The system cannot distinguish a safe return from an abandonment. |
 
 ### §3 System context and domain boundaries
@@ -470,7 +470,7 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 | L47 | `recommendation.expected_airport_return_at <= return_plan.hard_return_by` | W | The shape is enforced — `assess` refuses when `usableMin < tripTime + activity` (`LayoverSafetyEngine.ts:120-121`). But the numbers it enforces against are constants (L9), and the plan-level check launders unknowns into the optimistic value: `computePlanFit` sums `(s.durationMin ?? 0) + (s.travelMin ?? 0)` (`routes/airport.ts:905-903`), so a stop with no travel time reports `fitsWindow: true`. **[463]** |
 | L48 | `if entry_permission_state != CONFIRMED_ALLOWED: forbid_landside_recommendations()` | N | Nothing under `routes/airport.ts` or `services/airport/` reads `entry_requirements` or `traveler_passports` (both present since migration 0169). `adviseLeaving` returns `verdict: "yes"` while listing *"Visa or transit-permit requirements for your nationality"* in `unknowns[]` (`LayoverSafetyEngine.ts:303-304, 323-327`). A caveat attached to an affirmative answer. **[463]** |
 | L49 | Critical unknown ⇒ `confidence = INSUFFICIENT` **and** forbid landside | N | No confidence (L37); unknown baggage unrepresentable (L35); no landside prohibition of any kind. |
-| L50 | `risk_band == UNSAFE ⇒ recommendation.status = BLOCKED` | N | No `UNSAFE` band (L36). More concretely: `generateRecommendations` writes and returns **every** candidate regardless of rating (`LayoverRecommendationService.ts:286-307` — the loop pushes each assessed row with no filter), and the client renders `not_recommended` cards in full, hiding only the "Add to plan" button (`components/layover/LayoverRecsSection.tsx:61-84`). A blocked recommendation is a differently-coloured card. |
+| L50 | `risk_band == UNSAFE ⇒ recommendation.status = BLOCKED` | N | No `UNSAFE` band (L36). More concretely: `generateRecommendations` writes and returns **every** candidate regardless of rating (`LayoverRecommendationService.ts:286-307` — the loop pushes each assessed row with no filter), and the client renders `not_recommended` cards in full, hiding only the "Add to plan" button (`components/layover/LayoverRecsSection.tsx:63-86`). A blocked recommendation is a differently-coloured card. |
 | L51 | `security_wait ↑` must never increase `usable_time` | C ⌀ | Monotone by construction: `usableMinutes = availableMin − totalBuffer` and every buffer term is additive (`LayoverSafetyEngine.ts:57-72, 251`). Vacuous — there is no security-wait input to increase. No test asserts it. |
 | L52 | `return_travel_time ↑` must never expand the safe envelope | C ⌀ | `requiredMin = tripTimeMin + activityTimeMin + bufferMin` is monotone increasing in travel time (`:97-99`), and `rankActivities` orders shorter travel first (`:148-168`). Vacuous twice over: there is no envelope, and travel time is a category constant. |
 | L53 | `departure_time` earlier must never expand the safe envelope | **W** | **Violated by arithmetic.** `timeOfDayExtra` is a step function on the local hour (LayoverSafetyEngine.ts, then-lines 50-53) and `hardReturnTime = cutoff − totalBuffer`, which still holds at `artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:688#hardReturnTime: new Date(cutoffMs - breakdown.totalBuffer`. Moving a 20:00 departure to 19:59 drops the extra from 10 to 0 while the cutoff drops by 1 minute, so the deadline moves **9 minutes later** and `usableMinutes` grows by 9. Identical at the 22:00 boundary (20 → 10). Untested on main and on PR #463. |
@@ -577,7 +577,7 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 | --- | --- | --- | --- |
 | L100 | Compass is an orchestrator and explainer: asks the minimum useful clarifying question, compares certified plans, personalises wording, invokes deterministic tools | W | It explains and personalises — one chat completion over a structured deterministic context (`LayoverCompassService.ts:57-97`), with a deterministic fallback answer when the model fails (`:101-112`). It asks no clarifying question, compares no plans, and invokes no tool: the call has no tool schema (`:92-99`). |
 | L101 | Compass **cannot invent or widen** the certified safe envelope, return deadline, visa/entry status, operational state or risk band | W | The structured fields are safe by construction (L16). The prose is not: the only enforcement is prompt text (`:71-79`) plus a coordinate regex (`LayoverPrivacyGuard.ts:100-106`). Visa/entry is not a field at all on main, so a model assertion about it is unconstrained by anything. And the whole endpoint is unreachable from the app (headline defect 4), so the contract governs a surface no user can reach. |
-| L102 | Tool `getLayoverContext(sessionId)` | N | No layover tool exists. `compass/CompassTools.ts:82-226` declares eleven tools (`get_user_profile`, `get_current_trip`, `search_places`, `search_events`, `get_place_details`, `get_circle_activity`, `check_trip_conflicts`, `add_to_trip`, `get_whos_around`, `get_travel_compatibility`, `get_group_recommendation`) — none layover. |
+| L102 | Tool `getLayoverContext(sessionId)` | N | No layover tool exists. `compass/CompassTools.ts:83-227` declares eleven tools (`get_user_profile`, `get_current_trip`, `search_places`, `search_events`, `get_place_details`, `get_circle_activity`, `check_trip_conflicts`, `add_to_trip`, `get_whos_around`, `get_travel_compatibility`, `get_group_recommendation`) — none layover. |
 | L103 | `getConnectionState(sessionId)` | N | " |
 | L104 | `getTimeWallet(sessionId)` | N | " |
 | L105 | `getSafeEnvelope(sessionId)` | N | " |
@@ -603,7 +603,7 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 | L115 | Map consumes the active snapshot and envelope geometry; does not recalculate feasibility | W | The non-recalculation half holds — `LayoverMapCard.tsx:28-31` takes `airport` and `stops` as props only. There is no snapshot or geometry to consume. |
 | L116 | Show safe/tight/blocked geography from certified envelope versions | N | (L67) |
 | L117 | Pins outside the certified action universe are hidden or visibly blocked | N | Every stop with coordinates is rendered identically (`LayoverMapCard.tsx:52-61`); feasibility never reaches the pin. |
-| L118 | Changing time-budget chips triggers simulation/replanning, not local visual filtering alone | N | No chips. The recommendation filter chips that do exist (`LayoverRecsSection.tsx:41-49`) are pure client-side `Array.filter` on `insideAirport` — precisely the local visual filtering the requirement forbids as a substitute. |
+| L118 | Changing time-budget chips triggers simulation/replanning, not local visual filtering alone | N | No chips. The recommendation filter chips that do exist (`LayoverRecsSection.tsx:46-52`) are pure client-side `Array.filter` on `insideAirport` — precisely the local visual filtering the requirement forbids as a substitute. |
 | L119 | The primary route always includes the return leg and the return deadline | N | No route is drawn at all. |
 | L120 | When `RETURN_NOW` is active, suppress exploration-first affordances and prioritise airport route/gate | N | No such state (L42). |
 | L121 | Map element **Safe envelope** — dynamic isochrone/polygon that contracts as conditions worsen | N | (L66) |
@@ -611,7 +611,7 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 | L123 | Map element **Airport** — always visible; return CTA anchor | W | The airport pin is rendered (`LayoverMapCard.tsx:44-51`) but it is not always visible — the entire card returns `null` when the airport has no coordinates or coordinates of `(0,0)` (`:29-31, 66`), which is the default for a `buildFallbackProfile` airport. It is not a CTA anchor; tapping it opens a generic `PlaceDetailSheet` (`:86-91`). |
 | L124 | Map element **Crew member** — only with explicit temporary location permission | N | No crew (L28). |
 | L125 | Map element **Blocked area** — explain the reason, never imply safe fit | N | No blocked areas. |
-| L126 | Map element **Offline state** — show last-certified envelope timestamp + stale badge | N | No offline rendering; the screen shows a generic failure line (`app/layover/[id].tsx:256`). |
+| L126 | Map element **Offline state** — show last-certified envelope timestamp + stale badge | N | Original audit found only a generic error. The updated dashboard labels the cached deadline (`app/layover/[id].tsx:765#returnHourName(cachedTruth.standing`: "Last confirmed return time" once it is no longer live). See the L126 correction below. |
 
 ### §14 Social, Layover Crew and Presence
 
@@ -665,12 +665,12 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 
 | id | Requirement | V | Evidence / divergence |
 | --- | --- | --- | --- |
-| L150 | **Return deadline** — persist the latest certified value + snapshot timestamp | W | Half-built, and the built half is real: the reminder instant is persisted server-side (`0127:84`; writer `LayoverSessionService.ts:350-366`) and the client schedules an OS-level local notification that fires without the app (`app/layover/[id].tsx:179-185`, `lib/safeNotifications.ts:115-136`). But nothing is cached for *display* — there is no `AsyncStorage` write anywhere in `services/layover.ts`, `context/LayoverSessionContext.tsx` or `app/layover/[id].tsx` — and there is no snapshot timestamp to persist. |
+| L150 | **Return deadline** — persist the latest certified value + snapshot timestamp | W | Half-built, and the built half is real: the reminder instant is persisted server-side (`0127:84`; writer `LayoverSessionService.ts:350-366`) and the client schedules an OS-level local notification that fires without the app (`app/layover/[id].tsx:179-185`, `lib/safeNotifications.ts:120-141`). But nothing is cached for *display* — there is no `AsyncStorage` write anywhere in `services/layover.ts`, `context/LayoverSessionContext.tsx` or `app/layover/[id].tsx` — and there is no snapshot timestamp to persist. |
 | L151 | **Map** — cache airport + selected route/area | N | No tile or geometry cache. |
 | L152 | **Route** — cache outbound/return instructions and the airport address | N | No route exists to cache. |
 | L153 | **Flight/gate** — cache last confirmed values with a stale indicator | N | No flight or gate data. |
 | L154 | **Crew** — cache meeting point; optional peer proximity | N | No crew. |
-| L155 | **Translation** — cache context phrases required by the active plan | N | `AirportEssentialsCard.tsx:21-49` bundles static per-country currency/language/tipping strings, which is offline-available by accident of being in the bundle, but it is keyed on country, not on the active plan, and contains no phrases. |
+| L155 | **Translation** — cache context phrases required by the active plan | N | `AirportEssentialsCard.tsx:22-50` bundles static per-country currency/language/tipping strings, which is offline-available by accident of being in the bundle, but it is keyed on country, not on the active plan, and contains no phrases. |
 | L156 | **Replanning** — local conservative fallback only if deterministic inputs suffice; otherwise show unavailable/stale | N | Offline, `getLayoverOverview` returns null and the screen renders a generic failure (`app/layover/[id].tsx:250-260`) with no distinction between "removed" and "offline" — the copy says both. |
 | L157 | Adaptive sensing: low frequency when safe/stationary, moderate near decision boundaries, navigation-appropriate during `RETURNING`; avoid continuous GPS | N | The layover surface performs no location sensing at all: no `expo-location` import under `src/components/layover/`, `app/layover/` or `src/services/layover.ts`. The only cadence is a fixed 60-second overview refetch and a 30-second local clock (`app/layover/[id].tsx:72-88`), neither state-dependent. |
 
@@ -683,14 +683,14 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 | L160 | **Raw flight operational cache** — expires after usefulness/diagnostic window | N | No flight cache. |
 | L161 | **Aggregate airport timing** — may persist after de-identification/aggregation | N | No aggregate timing is ever produced. |
 | L162 | **Completed places/stamps** — durable only when the user elects Passport/Memory behaviour | W | A stamp is written automatically at session **creation**, gated only on `passport_stamps_enabled` (`routes/airport.ts:468-481`), before the traveller has completed anything and without electing anything. The stamp itself is correctly minimal (city + `sourceType: "layover_session"`, `:469-473`). |
-| L163 | **Decision ledger** — retained per safety/diagnostic policy; minimise direct personal data | W | `layover_events` is the nearest ledger and carries `user_id UUID NOT NULL REFERENCES profiles(id)` on every row (`0127:197`) — direct personal data, not minimised — with no retention policy or TTL anywhere. It is at least covered by the erasure cascade (`lib/deletionDispositions.ts:574-575` lists `layover_events` and `layover_sessions`). |
+| L163 | **Decision ledger** — retained per safety/diagnostic policy; minimise direct personal data | W | `layover_events` is the nearest ledger and carries `user_id UUID NOT NULL REFERENCES profiles(id)` on every row (`0127:197`) — direct personal data, not minimised — with no retention policy or TTL anywhere. It is at least covered by the erasure cascade (`lib/deletionDispositions.ts:575-576` lists `layover_events` and `layover_sessions`). |
 
 ### §17.1 Permission prompting
 
 | id | Requirement | V | Evidence / divergence |
 | --- | --- | --- | --- |
 | L164 | **Location** — request when enabling live return assistance / map context, not solely because Layover exists | N ∅ | Layover requests no location permission anywhere; `components/discovery/DiscoveryMapView.tsx` (mounted by `LayoverMapCard`) has no `expo-location` reference. The prohibition holds by absence. The nearest real artifact is the purpose registry, which classifies `layover_plan_stops` and `airport_profiles` as venue reference data rather than personal location (`lib/locationPurposes.ts:315-321`) under the standing `checkLocationPurposes` guard — but that governs storage, not prompting. |
-| L165 | **Notifications** — explain that they are needed to warn when the safe return window changes | W | The request is correctly *contextual*: `scheduleLocalNotificationAt` only prompts inside the "Remind me" tap (`lib/safeNotifications.ts:122-126`, reached from `app/layover/[id].tsx:176-185`). No explanation precedes the OS prompt — there is no rationale sheet or copy anywhere in the layover flow. |
+| L165 | **Notifications** — explain that they are needed to warn when the safe return window changes | W | The request is correctly *contextual*: `scheduleLocalNotificationAt` only prompts inside the "Remind me" tap (`lib/safeNotifications.ts:127-131`, reached from `app/layover/[id].tsx:176-185`). No explanation precedes the OS prompt — there is no rationale sheet or copy anywhere in the layover flow. |
 | L166 | **Precise crew sharing** — separate explicit control, off by default | N | No precise sharing exists to control. The city-level `share_city_status` toggle is a separate control and is off by default (`0127:82`; UI `LayoverPeopleSection.tsx`), but it governs a different, coarser thing. |
 | L167 | **Calendar/flight import** — only if used for detection; **manual session creation must remain possible** | C | Manual creation is the only creation path and is fully built: `POST /api/airport/sessions` (`routes/airport.ts:319-491`) with an airport picker, wall-time entry and validation, driven by `components/layover/LayoverModeSheet.tsx`. There is no calendar or flight import anywhere, so the conditional half cannot be violated. |
 | L168 | **Photos/contacts** — not required for core safety operation | N ∅ | No layover path touches photo or contact permissions. Unguarded absence. |
@@ -702,10 +702,10 @@ Three methods are merged into their §12 tool twins and not scored here (`simula
 
 | id | Requirement | V | Evidence / divergence |
 | --- | --- | --- | --- |
-| L169 | `LayoverSessionService.detectFromTrip(userId, tripId)` | N | Nothing detects a connection. The trip screen shows a manual banner that opens the creation sheet (`app/trip/[id].tsx:646-652, 774`). |
+| L169 | `LayoverSessionService.detectFromTrip(userId, tripId)` | N | Nothing detects a connection. The trip screen shows a manual banner that opens the creation sheet (`app/trip/[id].tsx:676-682, 774`). |
 | L170 | `LayoverSessionService.createManual(input)` | C | `createSession` (`services/airport/LayoverSessionService.ts:154-191`) behind `POST /api/airport/sessions` (`routes/airport.ts:315-491`), with airport resolution, airport-local wall-time conversion, a refusal when the timezone is unknown (`:355-361`), ordering/duration/past-departure validation (`:382-406`) and a `session_created` event. |
 | L171 | `LayoverSessionService.getActive(userId)` | C | `getActiveSession` (`LayoverSessionService.ts:283-298`) behind `GET /api/airport/sessions/active` (`routes/airport.ts:2160#router.get("/airport/sessions/active", async (req, res) => {`), which expires stale sessions first (`routes/airport.ts:2175#const swept = await expireOldSessions(sc);`). |
-| L172 | `LayoverSessionService.updateConstraint(sessionId, patch)` | W | `updateSession` (`LayoverSessionService.ts:197-236`) patches session fields under an `.eq("status","active")` guard (`:226`) — but there is no constraint entity to patch (L22), so terminals, baggage mode, entry state, mobility profile and buffer profile are unreachable by construction. |
+| L172 | `LayoverSessionService.updateConstraint(sessionId, patch)` | W | `updateSession` (`LayoverSessionService.ts:197-236`) patches the fields of a session only while it is `active`, or also `returning` when a disruption report calls it with `live: true` (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:281#.in("status", how.live`; corrected 2026-12-28) — but there is no constraint entity to patch (L22), so terminals, baggage mode, entry state, mobility profile and buffer profile are unreachable by construction. |
 | L173 | `LayoverSessionService.recordCheckpoint(sessionId, checkpoint)` | N | (L30) |
 | L174 | `LayoverSessionService.close(sessionId, **outcome**)` | W | `endSession` exists (`LayoverSessionService.ts:239-262`) but the outcome argument has nowhere to go — `layover_outcomes` is absent (L32) — and the only caller passes the literal `"cancelled"` (`routes/airport.ts:2091#travelers = ((profiles ?? []) as any[]).map((p) => ({`), so a successfully completed layover is recorded as a cancellation. |
 | L175 | `LayoverFeasibilityService.evaluate(sessionId)` | W | The computation exists (`computeWindow` + `adviseLeaving`) and is invoked per session at `routes/airport.ts:1054-1055`, but there is no service, no session-scoped `evaluate`, and the result is a response body rather than a certified, stored evaluation. |
@@ -722,7 +722,7 @@ Three methods are merged into their §12 tool twins and not scored here (`simula
 | L186 | `LayoverCrewService.create(sessionId, input)` | N | " |
 | L187 | `LayoverCrewService.updatePresence(sessionId, input)` | W | `PATCH /airport/sessions/:id/share` (`routes/airport.ts:1330-1337`) → `setShareStatus` (`LayoverSessionService.ts:325-348`). It updates one boolean; the spec's presence record (window, intents, max travel minutes, precise-location flag, expiry) does not exist. |
 | L188 | `LayoverCrewService.leave(sessionId, crewId)` | N | No crew. |
-| L189 | `LayoverDecisionService.explain(snapshotId)` | W | Explanation is genuinely built and is the best-designed thing on this surface — `adviseLeaving` returns structured `reasons[]`, `unknowns[]` and a disclaimer (`LayoverSafetyEngine.ts:297-339`), rendered as an always-visible "What we can't know" box plus a "How we got these numbers" breakdown (`components/layover/CanILeaveCard.tsx:66-95`). But it explains a live computation, not a snapshot, and there is no `explain(snapshotId)` entry point. |
+| L189 | `LayoverDecisionService.explain(snapshotId)` | W | Explanation is genuinely built and is the best-designed thing on this surface — `adviseLeaving` returns structured `reasons[]`, `unknowns[]` and a disclaimer (`LayoverSafetyEngine.ts:297-339`), rendered as a "What we can't know" box that stands wherever the answer does (`components/layover/CanILeaveCard.tsx:146#What we can't know`) plus a "How we got these numbers" breakdown (`:205`). But it explains a live computation, not a snapshot, and there is no `explain(snapshotId)` entry point. |
 | L190 | `LayoverDecisionService.diff(previousSnapshotId, nextSnapshotId)` | N | No snapshots. |
 | L191 | `LayoverDecisionService.replay(sessionId, engineVersion)` | N | No engine version is recorded anywhere. |
 
@@ -737,7 +737,7 @@ Three methods are merged into their §12 tool twins and not scored here (`simula
 | L196 | 5. Create presence/crew tables with restrictive policies and **expiration jobs** | N | No presence or crew tables, and no expiration job — `expireOldSessions` (`LayoverSessionService.ts:370-388`) is called inline from two GET handlers (`routes/airport.ts:2141#const swept = status === "active" ? await expireOldSessions(sc) : 0;` and `routes/airport.ts:2175#const swept = await expireOldSessions(sc);` — were lines 992 and 1010, the first of which is now a blank line), not scheduled. |
 | L197 | 6. Create airport intelligence observation/truth tables if the existing intelligence schema cannot represent the required TTL/provenance cleanly | W | A new table was created (`airport_profiles`, `0127:17-41`) *and* it carries neither TTL nor provenance — so the clause's condition was neither evaluated nor satisfied by the outcome. The existing `intel_*` schema, which does carry both, is not consulted from `services/airport/`. |
 | L198 | 7. Indexes for active-session lookup, session event ordering, unexpired presence, snapshot versioning and impacted-session event fanout | W | Three of five have an index: active-session (`layover_sessions_user_status_idx`, `0127:91`), event ordering (`layover_events_user_idx … created_at DESC`, `:214`), and a partial share index that serves the presence read (`layover_sessions_share_idx … WHERE share_city_status = TRUE`, `:94-95`). Snapshot versioning and impacted-session fanout have no subject. |
-| L199 | 8. **Migration postconditions and authorization-contract tests for every client-writable table** | N | `0127` contains no postcondition block, in a tree where 118 of 420 migrations carry one (e.g. `2130_intel_storage.sql`). And none of the four client-writable layover tables appears in `src/security/authorization-contract.json`, which lists seventeen tables, none of them layover — so `checkAuthorizationContract.ts:52` never queries them and RLS drift on them is invisible to CI. **[463]** |
+| L199 | 8. **Migration postconditions and authorization-contract tests for every client-writable table** | N | `0127` contains no postcondition block, in a tree where 118 of 420 migrations carry one (e.g. `2130_intel_storage.sql`). And none of the four client-writable layover tables appears in `src/security/authorization-contract.json`, which lists seventeen tables, none of them layover — so `checkAuthorizationContract.ts:53` never queries them and RLS drift on them is invisible to CI. **[463]** |
 
 ### §19.1 RLS expectations
 
@@ -817,8 +817,8 @@ Three methods are merged into their §12 tool twins and not scored here (`simula
 | L246 | **L3 Portava observed** — recent Portava operational observations available | N | (L82) |
 | L247 | **L4 Calibrated** — prediction errors measured, model calibrated by airport/time band | N | Nothing measures its own error (L217). |
 | L248 | **L5 Dense live intelligence** — high-confidence dynamic replanning | N | (§11.1) |
-| L249 | Enable features per airport maturity | N | The only tier-like signal is `airport_profiles.verified` (`0127:37`), and it gates nothing: it changes a badge (`LayoverHero.tsx:48`) and adds a "possible_but_risky" nudge for unverified far places (`LayoverSafetyEngine.ts:157#*                     safety route's 20 — are deleted, not relabelled. A`). No feature is enabled or withheld by maturity. |
-| L250 | Do not imply equivalent intelligence globally; "limited intelligence" is a valid product state | W | The honesty artifact exists and is the best thing on this surface: `adviseLeaving` returns an `unknowns[]` list that always includes the visa caveat (`LayoverSafetyEngine.ts:303-304`) plus a standing disclaimer (`:291-293`), rendered in an always-visible box that is explicitly *"never buried"* (`components/layover/CanILeaveCard.tsx:90-93`). But it is uniform: the airport's own data maturity is never disclosed, so a curated airport and a generic-fallback one present identical confidence. |
+| L249 | Enable features per airport maturity | N | The only tier-like signal is `airport_profiles.verified` (`0127:37`), and it gates nothing: it changes a badge (`LayoverHero.tsx:61`) and adds a "possible_but_risky" nudge for unverified far places (`LayoverSafetyEngine.ts:157#*                     safety route's 20 — are deleted, not relabelled. A`). No feature is enabled or withheld by maturity. |
+| L250 | Do not imply equivalent intelligence globally; "limited intelligence" is a valid product state | W | The honesty artifact exists and is the best thing on this surface: `adviseLeaving` returns an `unknowns[]` list that always includes the visa caveat (`LayoverSafetyEngine.ts:303-304`) plus a standing disclaimer (`:291-293`), rendered in an always-visible box that is explicitly *"never buried"* (`components/layover/CanILeaveCard.tsx:142#never buried`). But it is uniform: the airport's own data maturity is never disclosed, so a curated airport and a generic-fallback one present identical confidence. |
 
 ### §23 Security and abuse controls
 
@@ -842,21 +842,21 @@ Three methods are merged into their §12 tool twins and not scored here (`simula
 | L261 | **Snapshot growth** — immutable snapshots with bounded retention/compaction | N | (L25) |
 | L262 | **Live feed outages** — explicit fallback ladder + confidence reduction | W | The ladder is explicit and three-deep (DB row → static dataset → generic profile, `AirportProfileService.ts:70-90` and `routes/airport.ts:99-152`). There is no confidence reduction, and on main a *failed read* is indistinguishable from a missing row — `routes/airport.ts:101-139` destructures `{ data }` and drops `error`, then falls through to generic buffers. **[463]** |
 | L263 | **Duplicate events** — unique dedup key / source event id | N | (L194) |
-| L264 | **Race conditions** — version/compare-and-swap the active snapshot; reject stale writes | W | A CAS-flavoured guard exists and is applied consistently: `updateSession`, `endSession`, `setShareStatus` and `setReturnReminder` all filter `.eq("status","active")` (`LayoverSessionService.ts:226, 208, 294, 319`), so a write to a closed session is rejected rather than resurrecting it. But there is no snapshot to version and no stale-engine-result rejection. |
-| L265 | **Notification storm** — material-change threshold + suppression/debounce | W | Debounce is real: the client cancels the previously scheduled notification before scheduling a new one, explicitly *"never stack them"* (`app/layover/[id].tsx:171-173`). There is no material-change threshold, because nothing detects change. |
+| L264 | **Race conditions** — version/compare-and-swap the active snapshot; reject stale writes | W | A CAS-flavoured guard exists, but it is not one filter any more (corrected 2026-12-28): ending (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:306`), the return reminder (`:558`) and turning sharing off (`:533`) accept `active` and `returning`, turning sharing on accepts `active` only, and `updateSession` (`:281`) accepts `active`, and `returning` too for a disruption report. An edit of times is stored only while the session still has the times it was checked against. So a write to a closed session is rejected rather than resurrecting it. But there is no snapshot to version and no stale-engine-result rejection. |
+| L265 | **Notification storm** — material-change threshold + suppression/debounce | W | Debounce is real: the client cancels the previously scheduled notification before scheduling a new one, explicitly *"never stack them"* (`app/layover/[id].tsx:555#never stack them`). There is no material-change threshold, because nothing detects change. |
 | L266 | **AI outage** — core flight/return/map/route remains functional without Compass | C | Three independent layers: `answerLayoverQuestion` catches the model failure and returns a deterministic answer built from the engine's own numbers (`LayoverCompassService.ts:92-112`); Compass sits behind its own separate flag (`layover_compass_enabled`, `routes/airport.ts:650-649`); and the dashboard's whole window/advice/plan/map path never calls Compass at all (`:1039-1108`). |
 
 ### §25 Portava integration points
 
 | id | Requirement | V | Evidence / divergence |
 | --- | --- | --- | --- |
-| L267 | **Trips** — detect connection; show Layover card/status; pass flight segments into session creation | W | The card and status are built: a banner on the trip screen (`app/trip/[id].tsx:646-652`), an active-session pill with shared context (`context/LayoverSessionContext.tsx:31-45`, `components/layover/ActiveLayoverPill.tsx`), and a `trip_plan_items` mirror row so the layover appears in the trip timeline, deduped on `(source_type, source_id)` and permission-checked (`routes/airport.ts` line 159-191 — a citation into code that lead ruling L-CL02d removed after `2deef829a`). Nothing detects a connection; no flight segment is passed because none exists. |
+| L267 | **Trips** — detect connection; show Layover card/status; pass flight segments into session creation | W | The card and status are built: a banner on the trip screen (`app/trip/[id].tsx:676-682`), an active-session pill with shared context (`context/LayoverSessionContext.tsx:31-45`, `components/layover/ActiveLayoverPill.tsx`), and a `trip_plan_items` mirror row so the layover appears in the trip timeline, deduped on `(source_type, source_id)` and permission-checked (`routes/airport.ts` line 159-191 — a citation into code that lead ruling L-CL02d removed after `2deef829a`). Nothing detects a connection; no flight segment is passed because none exists. |
 | L268 | **Compass** — tool access to certified context; proactive OpportunityEvents; explanation/clarification | W | Explanation only, and the endpoint is unreachable from the client (headline defect 4). No tools (L102–L113), no OpportunityEvents (L98), no clarification (L114). |
-| L269 | **Discovery** — only show experiences from the certified action universe in Layover mode | W | A real gated integration exists: `GET /hidden-gems/layover-safe` filters on `layover_safe` and `minimum_layover_minutes <= availableMinutes` behind two flags (`routes/hiddenGems.ts:606-636`). But it takes `availableMinutes` from the query string rather than the session's computed window, **the layover dashboard never calls it** (`services/hiddenGems.ts:281#export async function getLayoverGems(` has no caller under `app/layover/` or `components/layover/`), and the path the dashboard *does* use applies no feasibility filter at all (`LayoverRecommendationService.ts:174-183`). |
+| L269 | **Discovery** — only show experiences from the certified action universe in Layover mode | W | A real gated integration exists: `GET /hidden-gems/layover-safe` filters on `layover_safe` and `minimum_layover_minutes <= availableMinutes` behind two flags (`routes/hiddenGems.ts:606-636`). But it takes `availableMinutes` from the query string rather than the session's computed window, **the layover dashboard never calls it** (`services/hiddenGems.ts:294#export async function getLayoverGems(` has no caller under `app/layover/` or `components/layover/`), and the path the dashboard *does* use applies no feasibility filter at all (`LayoverRecommendationService.ts:174-183`). |
 | L270 | **Map** — safe envelope, plan route, return state, airport digital-twin layers | W | Pins only (L17, L121–L123). |
 | L271 | **Telegraph** — crew chat, return coordination, buddy communication | W | **The message is discarded.** `POST /airport/sessions/:id/telegraph` classifies the intent (`services/telegraphIntent.ts:160-192`), resolves the trip's thread id when the caller is an accepted member (`routes/airport.ts:805-818`) and writes a `telegraph_suggestion_sent` event carrying `{ intent, city, threadId }` (`:825-831`) — but it never writes the message to any thread. The client composes real text (`app/layover/[id].tsx:194-198`), posts it, and is then navigated to the trip chat where the text does not appear. |
 | L272 | **Safe Return** — reuse escalation/return UX; Layover provides certified deadlines and state | W | `shouldSuggestSafeReturn` produces reasons at creation and records them (`routes/airport.ts:457-460`), which is a real seam. No escalation UX is reused — the "Safe Return" control lives in the unmounted `LayoverReturnPanel`, and no state is provided because none exists. |
-| L273 | **Rent a Buddy** — layover-specialist services **after the safety/time gate**; strict boundaries | W | A time filter exists — availability is checked against the layover's airport-local day span (`routes/airport.ts:1410-1424`) — and blocks are filtered bidirectionally (`:1391-1402`). There is no safety gate, no layover-specialist category filter, and the master `rent_buddy_enabled` flag is not consulted (L255). |
+| L273 | **Rent a Buddy** — layover-specialist services **after the safety/time gate**; strict boundaries | W | (corrected 2026-12-29) The master switch and the layover switch are asked first (`artifacts/api-server/src/routes/airport.ts:3623#layover_buddy_specialist_enabled`), then the safety gate, before any profile is read (`artifacts/api-server/src/routes/airport.ts:3642#trustRequirement } = layoverBuddyDecision(`). Blocks are filtered in both directions (`artifacts/api-server/src/routes/airport.ts:3701#!excluded.has(b.user_id)`), availability is checked against the layover's airport-local days (`artifacts/api-server/src/routes/airport.ts:3744#availableSet.add(a.buddy_id)`), only profiles that declare a layover service stay (`artifacts/api-server/src/routes/airport.ts:3754#filterLayoverCompatible(rows);`), and the trust requirement is applied (`artifacts/api-server/src/routes/airport.ts:3755#applyBuddyTrustRequirement(rows,`). The verdict is not changed by this note. |
 | L274 | **Visa Buddy** — human assistance path for complex visa/entry questions | N | No such path from the layover surface. |
 | L275 | **Passport / Memories** — convert a **completed** session into an optional stamp/postcard/memory | W | The seam is wired (`routes/airport.ts:466-483`) but fires at creation, not completion, and is not optional (L19, L162). No postcard or memory path. |
 | L276 | **Live Intelligence** — consume crowd/queue/mobility signals; publish de-identified airport observations | N | `grep -rn liveClaimRead services/airport/` returns nothing; the same absence is recorded from the Sensing side at `docs/architecture/census-sensing.md:319`. Nothing is published either. |
@@ -1079,7 +1079,7 @@ already made; the one visible-behaviour repair is behind a flag seeded FALSE.
 | L53 | W | **C** | `9c26efba`: `computeReturnDeadline` (`LayoverSafetyEngine.ts:213`) is the single anchor; 1-Lipschitz ramp; 1,520,640-case sweep in `test/layoverDeadlineMonotonicity.test.ts`. Also closes headline defect 2 (one buffer per response). Not spec-attributable (cites the census, not the spec). |
 | L201 | ? | **C** (tree) | `2335_layover_recommendation_write_boundary.sql`: `layover_recs_owner` FOR SELECT, `authenticated` = SELECT only, measured on CI (`pg_policies`, `role_table_grants`, `column_privileges` INSERT/UPDATE = 0). **Production still open.** |
 | L199 | N | W | 2410 carries four postconditions (`2410_layover_recommendation_identity.sql:82-103`); `security/authorization-contract.json:217` now pins `layover_recommendations` (grants, no client-writable columns, one SELECT policy). `layover_sessions` / `layover_plan_stops` remain uncontracted — the contract's invariant 1 requires SELECT-only client grants and those tables are owner-writable by design. 0127 still has no postconditions. |
-| L41 | N | W | `computeReturnState` (`LayoverSafetyEngine.ts:383`) derives RETURN_SOON at `hardReturn − 30 min` (`RETURN_SOON_LEAD_MIN`, `:84`), wired into every window (`:463`) and serialised to the client by `serializeWindow`. No notification fires and discovery is not de-emphasised — those effects are client/Safe Return work. |
+| L41 | N | W | `computeReturnState` (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1055#export function computeReturnState`) derives RETURN_SOON at `hardReturn − 30 min` (`RETURN_SOON_LEAD_MIN`, `:84`), wired into every window (`:463`) and serialised to the client by `serializeWindow`. No notification fires and discovery is not de-emphasised — those effects are client/Safe Return work. |
 | L42 | N | W | RETURN_NOW at `hardReturn`; CONNECTION_AT_RISK once the traffic + time-of-day cushion is consumed (`:382-392`). No CTA switches. |
 | L140 | N | **C** | The ladder NORMAL → RETURN_SOON → RETURN_NOW → CONNECTION_AT_RISK exists as a deterministic, certified derivation with two proved properties — monotone in time and in the cutoff — over 3 timezones incl. two DST falls-back (`test/layoverReturnState.test.ts`, 20k+ and 10k+ point sweeps). L141–L145 (what happens AT the state) stay N. Spec-attributable. |
 | L278, L280, L290, L292 | N | **C** | `LAYOVER_REASON_CODES` declares Appendix A's fifteen (`:48`); `adviseLeaving` emits `ENTRY_NOT_CONFIRMED` always (`:499` — entry is never confirmed on main, so the code is always true), `AIRPORT_MATURITY_LIMITED` when `!airport.verified` (`:500` — every production airport), `RETURN_THRESHOLD_REACHED` at RETURN_NOW+ (`:502`), `INSUFFICIENT_USABLE_TIME` on verdict `no` (`:538`). The other eleven are declared and **never emitted** because their triggering fact does not exist (baggage-unknown is unrepresentable, L35); they stay N. Spec-attributable. |
@@ -1092,7 +1092,7 @@ already made; the one visible-behaviour repair is behind a flag seeded FALSE.
 | L33 | W | W (improved) | `completed` is reachable: `DELETE /sessions/:id` takes `outcome` in body or query (`routes/airport.ts:1645-1643`), default `cancelled` unchanged. Thirteen spec states still absent. |
 | L174 | W | W (improved) | `close(sessionId, outcome)` now has an outcome that lands (status + `session_completed` event). No `layover_outcomes` record (L32 stays N). |
 | L172 | W | W (improved) | `PATCH` validates the merged window — departure after arrival, ≤ 48 h, boarding inside the window, not already departed — and converts the `*Local` wall-time fields it always accepted but silently dropped (`routes/airport.ts:513-570`). Still no constraint entity. |
-| L97, L296 | W / N | W (improved) / N | Behind `layover_stable_recommendation_ids_enabled` (2410, seeded FALSE): regeneration upserts on `(session_id, rec_key)` (`LayoverRecommendationService.ts:359-396`, key at `:223`) and deletes only cards that no longer apply, so ids survive, `layover_plan_stops.recommendation_id` survives, and the client's "Add to plan" becomes reachable. Flag off = the legacy path byte-for-byte (`:398`), pinned by `test/layoverRecommendationIdentity.test.ts`. Still client-GET-driven, still no snapshot. |
+| L97, L296 | W / N | W (improved) / N | Behind `layover_stable_recommendation_ids_enabled` (2410, seeded FALSE): regeneration upserts on `(session_id, rec_key)` (`LayoverRecommendationService.ts:359-396`, key at `:223`) and deletes only cards that no longer apply, so ids survive, `layover_plan_stops.recommendation_id` survives, and the client's "Add to plan" becomes reachable. Flag off = the legacy path byte-for-byte (`artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:791#Legacy path (flag off)`), pinned by `test/layoverRecommendationIdentity.test.ts`. Still client-GET-driven, still no snapshot. |
 | L294 | W | W (improved) | `fetchDiscoveryPlaces` checks and logs the read error (`:191`). Log-only: the path was already fail-closed via `if (!data)`; the hand-revert of the check alone passes its test and the test says so. Nine bare catches in `LayoverSessionService.ts` and the swallowed airport read (`resolveAirportForSession`) remain. |
 
 ### Corrected §6 summary (rows that changed only)
@@ -1325,7 +1325,7 @@ the end of this section.
 
 | Claim in the brief | Verified? | Where |
 | --- | --- | --- |
-| A certified feasibility record with engineVersion, feasibilityVersion, inputHash, verdict, envelope, buffer breakdown, reasons, reason codes, confidence | **Yes** | `services/airport/LayoverFeasibility.ts:352-388` (record), `:69` `LAYOVER_FEASIBILITY_VERSION`, `:325` `feasibilityInputHash`, `:451` `certifyFeasibility` |
+| A certified feasibility record with engineVersion, feasibilityVersion, inputHash, verdict, envelope, buffer breakdown, reasons, reason codes, confidence | **Yes** | `services/airport/LayoverFeasibility.ts:352-388` (record), `artifacts/api-server/src/services/airport/LayoverFeasibility.ts:84#LAYOVER_FEASIBILITY_VERSION` `LAYOVER_FEASIBILITY_VERSION`, `artifacts/api-server/src/services/airport/LayoverFeasibility.ts:423#export function feasibilityInputHash` `feasibilityInputHash`, `artifacts/api-server/src/services/airport/LayoverFeasibility.ts:614#certifyFeasibility` `certifyFeasibility` |
 | `replayFeasibility` reproduces a record deep-equal | **Yes** | `LayoverFeasibility.ts:553` (`= certifyFeasibility`, no clock, no I/O — `:449-450`), pinned by `test/layoverFeasibilityRecord.test.ts` |
 | Five derivations collapsed onto one | **Yes** | The only remaining callers of `computeWindow`/`adviseLeaving`/`computeReturnDeadline` outside the engine are inside `LayoverFeasibility.ts:488-472`. `LayoverRecommendationService.ts:374` still calls `assess` per candidate, but against `certified.deadline` — the same certified deadline, not a second derivation |
 | `routes/airport.ts` no longer imports `assess`, `computeWindow`, `adviseLeaving` | **Yes** | `routes/airport.ts:74-86` — the import block carries `certifySessionFeasibility` / `certificationHeader` only, with the reason in comment |
@@ -1360,7 +1360,7 @@ the end of this section.
 | L5 | W | W | `LAYOVER_FEASIBILITY_VERSION` (`:69`), `inputHash` (`:325`) and a real `replayFeasibility` (`:520`) exist. Nothing is stored to version or replay (2700 unapplied). |
 | L6 | W | W | The duplicate-time-budget half is genuinely closed (see the table above). "All surfaces consume the same certified snapshot" is not: there is no snapshot, and the per-request record is not shared between requests. |
 | L37 | N | W | The spec's exact four members exist as `ESTIMATE_CONFIDENCES` (`LayoverFeasibility.ts:103`), are computed (`:182`) and published (`:541`). Nothing consumes the value and no `confidence_band` column exists (L21), so no decision turns on it. Reachability is the missing half. |
-| L52 | C | C | **Loses its `⌀`.** A certified envelope now exists and the property is swept over it: `test/layoverFeasibilityInvariants.test.ts:180` — "a longer travel leg never expands the safe envelope", over activity times and both `verified` values. |
+| L52 | C | C | **Loses its `⌀`.** A certified envelope now exists and the property is swept over it: `artifacts/api-server/src/test/layoverFeasibilityInvariants.test.ts:206#a longer travel leg never expands the safe envelope` — "a longer travel leg never expands the safe envelope", over activity times and both `verified` values. |
 | L54 | N | W | `Estimate` carries every field §6.2 names (`LayoverFeasibility.ts:125-138`) for seven terms, published as `estimates` on `/safety` and `/overview` (`routes/airport.ts:850, 1541`). It **describes** the buffer rather than computing it — the file says so at `:208-213` — so the number a traveller acts on is still a bare scalar out of `computeBuffer`. |
 | L55 | N | W | `SAFETY_CRITICAL_PERCENTILE = "p90"` (`:151`), overridable per call (`FeasibilityInputs.bufferPercentile`), applied by `conservativeBufferMinutes` (`:222`) and published as `bufferMinutesAtPercentile` (`:494`). A no-op on the numbers today by the file's own admission — every distribution is degenerate (`:112-121`). |
 | L102 | N | W | `runLayoverTool("getLayoverContext")` (`LayoverCompassService.ts` line 849 — a citation into code that lead ruling L-CL02d removed after `2deef829a`), swept by `test/layoverPrivacyCompassContract.test.ts` line 199-225 — a citation into code that lead ruling L-CL02d removed after `2deef829a`. **SUPERSEDED at §22**: the schemas are now passed (`LayoverCompassService.ts` line 583 (`tools: LAYOVER_TOOL_SCHEMAS`) — a citation into code that lead ruling L-CL02d removed after `2deef829a`) and what the model chooses is executed (`LayoverCompassService.ts` line 595 (`const result = runNamedLayoverTool(c?.function?.name, ctx, c?.function?.arguments);`) — a citation into code that lead ruling L-CL02d removed after `2deef829a`), reached from `POST /api/airport/sessions/:id/compass`. The anchor this cell used to carry — the comment reading "DECLARED, NOT YET PASSED TO THE MODEL" — was DELETED by that change, so this is a rewrite and not a repoint. |
@@ -1377,8 +1377,8 @@ the end of this section.
 | L113 | N | W | `explainDecision` — same file; `:269` "hands back the replayable identity, not a story". |
 | L114 | N | W | §12.1 is a computation, not a prompt instruction: `valueOfInformation` (`LayoverCompassService.ts` line 732 — a citation into code that lead ruling L-CL02d removed after `2deef829a`) re-certifies with each candidate answer flipped and compares verdict, rating and usable minutes; `nextClarifyingQuestion` (line 765 — a citation into code that lead ruling L-CL02d removed after `2deef829a`) asks only the highest-value one, and `answerLayoverQuestion` carries at most one (`test/layoverPrivacyCompassContract.test.ts:65`). The endpoint it lives on is still dark from the app. |
 | L120 | N | W | `primaryAction` and `explorationCollapsed` are derived from the certified return state and published (`LayoverSafeReturnService.ts:107-118`; `routes/airport.ts:852, 1547`). The dashboard still renders the same sections; the client type has no `safeReturn` field. |
-| L133 | N | W | `sharedReturnBy` takes the minimum and names the binding members (`LayoverCrewService.ts:169`), and **refuses rather than taking a minimum over a readable subset** (`test/layoverCrewConstraints.test.ts:102`). No crew storage (L28/L29), no route. |
-| L134 | N | W | Explicit split plans: `CrewBranch` (`LayoverCrewService.ts:79`), asserted at `test/layoverCrewConstraints.test.ts:217`. Same reachability limit. |
+| L133 | N | W | `sharedReturnBy` takes the minimum and names the binding members (`artifacts/api-server/src/services/airport/LayoverCrewService.ts:170#export function sharedReturnBy`), and **refuses rather than taking a minimum over a readable subset** (`test/layoverCrewConstraints.test.ts:102`). No crew storage (L28/L29), no route. |
+| L134 | N | W | Explicit split plans: `CrewBranch` (`artifacts/api-server/src/services/airport/LayoverCrewService.ts:80#export interface CrewBranch`), asserted at `test/layoverCrewConstraints.test.ts:217`. Same reachability limit. |
 | L135 | N | W | `certifyCrewPlan` (`LayoverCrewService.ts:219#certifyCrewPlan`) evaluates every branch against every member's own certified record; an uncertified member is INFEASIBLE, not assumed fine (`test:294`). Same limit. |
 | L136 | N | **C** | `⌀` **vacuous.** `locationPrecisionFor` (`LayoverCrewService.ts:418`) returns `none` for a stranger and can reach `precise` only through a live, target-granted, crew-scoped grant (`:433-441`); swept, not sampled (`test/layoverCrewConstraints.test.ts:389-403`). The guard is real and fail-closed; the path it guards is empty. Scored under §1's prohibition rule. |
 | L137 | N | W | `CrewShareEndReason` (`LayoverCrewService.ts:331`) names all five terminators plus a TTL and `evaluateCrewLocationShare` (`:373`) reports the FIRST cause (`test:338-376`). Nothing stores a grant. |
@@ -1573,10 +1573,10 @@ cannot supply.
 
 | Surface | §9 (`cdfff599`) | Now (`743ae78f`) | Evidence |
 | --- | --- | --- | --- |
-| `certification` on `/overview` | Published, **not read** | **Read and rendered** | `LayoverOverview.certification` (`src/services/layover.ts:355`), `summarizeCertification` (`src/components/layover/layoverReturnFacts.ts:159#summarizeCertification`), rendered `LayoverSafeReturnCard.tsx:89` and `travel-buddy-standalone/src/components/layover/LayoverCompassCard.tsx:62#export function LayoverCompassCard(` |
-| `safeReturn` posture | Published, **not read** | **Read and rendered** | `LayoverOverview.safeReturn` (`layover.ts:357`), `postureHeadline` (`layoverReturnFacts.ts:186#postureHeadline`), used `LayoverSafeReturnCard.tsx:81`; `returnRoutePrimary` hoists the card above the hero (`app/layover/[id].tsx:754#returnRoutePrimary`) |
-| `offlineBundle` | Published, **not read** | **Read and displayed; still not cached** | `LayoverOverview.offlineBundle` (`layover.ts:359`), `bundleFreshness`/`describeDeadline` (`layoverReturnFacts.ts:54, 92`). **`AsyncStorage` appears nowhere** under `app/layover/`, `src/components/layover/`, `src/services/layover.ts` or `src/context/LayoverSessionContext.tsx` — grep, not recollection |
-| `POST /:id/return-now` | Wired, **no client function** | **Reachable by gesture** | `returnToAirportNow` (`layover.ts:1134#returnToAirportNow`) → `LayoverSafeReturnCard.tsx:96`, mounted at `app/layover/[id].tsx:732#<LayoverSafeReturnCard` |
+| `certification` on `/overview` | Published, **not read** | **Read and rendered** | `LayoverOverview.certification` (`src/services/layover.ts:355`), `summarizeCertification` (`src/components/layover/layoverReturnFacts.ts:278#summarizeCertification`), rendered `LayoverSafeReturnCard.tsx:93` and `travel-buddy-standalone/src/components/layover/LayoverCompassCard.tsx:62#export function LayoverCompassCard(` |
+| `safeReturn` posture | Published, **not read** | **Read and rendered** | `LayoverOverview.safeReturn` (`travel-buddy-standalone/src/services/layover.ts:587#safeReturn: SafeReturnPosture`), `postureHeadline` (`layoverReturnFacts.ts:311#postureHeadline`), used `LayoverSafeReturnCard.tsx:80#postureHeadline(posture`; `returnRoutePrimary` hoists the card above the hero (`app/layover/[id].tsx:816#returnRoutePrimary`) |
+| `offlineBundle` | Published, **not read** | **Read and displayed; still not cached** | `LayoverOverview.offlineBundle` (`travel-buddy-standalone/src/services/layover.ts:589#offlineBundle: LayoverOfflineBundle`), `bundleFreshness`/`describeDeadline` (`layoverReturnFacts.ts:54, 92`). **`AsyncStorage` appears nowhere** under `app/layover/`, `src/components/layover/`, `src/services/layover.ts` or `src/context/LayoverSessionContext.tsx` — grep, not recollection |
+| `POST /:id/return-now` | Wired, **no client function** | **Reachable by gesture** | `returnToAirportNow` (`layover.ts:1134#returnToAirportNow`) → `LayoverSafeReturnCard.tsx:100`, mounted at `app/layover/[id].tsx:819#<LayoverSafeReturnCard` |
 | `POST /:id/compass` | **Dark** — `askCompass` had no importer | **Reachable by gesture** | `LayoverCompassCard.tsx:24, 48`, mounted at `app/layover/[id].tsx:346` |
 | `runLayoverTool` (12 §12 tools) | Callable, **not passed to the model** | **Unchanged** | `LayoverCompassService.ts` line 1015-1015 — a citation into code that lead ruling L-CL02d removed after `2deef829a` still says DECLARED, NOT YET PASSED TO THE MODEL. A reachable endpoint is not a reachable tool |
 | `GET /:id/safety` | Dark — `LayoverRecommendationScreen.tsx` imported by nothing | **Still dark** | `grep -rn LayoverRecommendationScreen app/ src/` outside its own file: no hits. `getSessionSafety` still has that one importer and it is unmounted |
@@ -1586,8 +1586,8 @@ cannot supply.
 
 | id | Was | Now | Evidence at `743ae78f` |
 | --- | --- | --- | --- |
-| L2 | W | **C** | Both halves that kept it `W` are closed. The header is consumed — `summarizeCertification` (`layoverReturnFacts.ts:159#summarizeCertification`) renders the server's own `engineVersion`/`confidence`/`bufferPercentile` rather than a client restatement of them — and the client's DUPLICATE thresholds are gone with the file that held them: `LayoverReturnPanel.tsx` no longer exists (`git rm`, commit `a718beb5`). Grepped for surviving threshold constants in the replacement: none. |
-| L146 | W | **C** | §9 said "Reachability is the missing half" in those words. It is closed: `returnToAirportNow` (`layover.ts:1134#returnToAirportNow`) calls `POST /:id/return-now`, `LayoverSafeReturnCard.tsx:96` calls it on a **RETURN TO AIRPORT** press, and the card is mounted (`app/layover/[id].tsx:732#<LayoverSafeReturnCard`). A double press is refused by a ref written synchronously (`:77, 92-93`) — state alone loses two presses in one frame. The abort's own `statusCapability` is reported to the traveller rather than swallowed (`:240-241`, `statusCapabilityNote`), so `flag_off` reads as "your layover stays open so you keep the countdown", not as a failure. |
+| L2 | W | **C** | Both halves that kept it `W` are closed. The header is consumed — `summarizeCertification` (`layoverReturnFacts.ts:278#summarizeCertification`) renders the server's own `engineVersion`/`confidence`/`bufferPercentile` rather than a client restatement of them — and the client's DUPLICATE thresholds are gone with the file that held them: `LayoverReturnPanel.tsx` no longer exists (`git rm`, commit `a718beb5`). Grepped for surviving threshold constants in the replacement: none. |
+| L146 | W | **C** | §9 said "Reachability is the missing half" in those words. It is closed: `returnToAirportNow` (`layover.ts:1134#returnToAirportNow`) calls `POST /:id/return-now`, `LayoverSafeReturnCard.tsx:100` calls it on a **RETURN TO AIRPORT** press, and the card is mounted (`app/layover/[id].tsx:819#<LayoverSafeReturnCard`). A double press is refused by a ref written synchronously (`:77, 92-93`) — state alone loses two presses in one frame. The abort's own `statusCapability` is reported to the traveller rather than swallowed (`:240-241`, `statusCapabilityNote`), so `flag_off` reads as "your layover stays open so you keep the countdown", not as a failure. |
 | L114 | W | **C** | §9 ended "The endpoint it lives on is still dark from the app." It is not: `askCompass` (`layover.ts:1086#askCompass`) has an importer (`LayoverCompassCard.tsx:24, 48`), the card is mounted (`app/layover/[id].tsx:346`), and the single highest-value clarifying question is the thing actually rendered (`LayoverCompassCard.tsx:83-86`). The computation (`valueOfInformation`, `LayoverCompassService.ts` line 732 — a citation into code that lead ruling L-CL02d removed after `2deef829a`) was already built and pinned; a traveller can now be asked. |
 
 ### Rows I looked at and deliberately did NOT move
@@ -1595,7 +1595,7 @@ cannot supply.
 | id | Stays | Why |
 | --- | --- | --- |
 | L150 | W | The client half is **displayed, not cached**. `describeDeadline` (`layoverReturnFacts.ts:108#describeDeadline`) renders "Last certified N min ago" from `offlineBundle.certifiedAt`/`staleAfter`, which is honest labelling of an answer's age — but §16's claim is that a client can *serve* a stale answer offline, and nothing writes the bundle to storage. `AsyncStorage` does not appear anywhere under the layover client. A label about staleness on a screen that cannot open offline is half of L150, and half is `W`. |
-| L141 | W | `explorationCollapsed` is derived and published, and after this pass it is still read by nothing: grep across `app/layover/` and `src/components/layover/` finds `returnRoutePrimary` (`[id].tsx:284`) and no `explorationCollapsed`. The card is HOISTED; exploration is not COLLAPSED. Those are different claims and only one is built. |
+| L141 | W | `explorationCollapsed` is derived and published, and after this pass it is still read by nothing: grep across `app/layover/` and `src/components/layover/` finds `returnRoutePrimary` (`travel-buddy-standalone/app/layover/[id].tsx:805`) and no `explorationCollapsed`. The card is HOISTED; exploration is not COLLAPSED. Those are different claims and only one is built. |
 | L102–L113 | W | Twelve §12 tools, reachable from a route that a traveller can now reach — and still not passed to the model (`LayoverCompassService.ts` line 1015-1015 — a citation into code that lead ruling L-CL02d removed after `2deef829a`). The endpoint becoming live does not make the tools live; wiring the model to choose among them is a change made behind a flag, which the service file itself says. |
 | L142 | N | `returnRoutePrimary` is now consumed by the client, which is exactly why this row does **not** move: it is a boolean asking for a ROUTE to be made primary, and there is still no route (`ReturnContract.route` is `null` with `routeUnavailableReason: "no_routing_provider"`). What the client hoists is the return CARD. Rendering a flag about an absent thing is not the thing. |
 | L33, L147 | W | `layover_safe_return_status_enabled` is still FALSE and 2741's widened domain is still unused in production (0 rows in `returning`, measured 2026-09-08). The client now *reports* that state instead of hiding it, which is why L146 moves and these do not: the capability is honest, and off. |
@@ -2020,7 +2020,7 @@ where they should land turned up something worse than a shift: **they were alrea
 
 | row | cites | what is actually at that range | where the claim's code really is |
 |---|---|---|---|
-| L5 | `LayoverRecommendationService.ts:309-318` for the wholesale delete-and-reinsert | the `generateRecommendations` signature | `.delete()` at `:473` and `.insert()` at `:477` **at `af1864a7` and at `014a25d5` alike**; `:596` / `:600` on the merged head |
+| L5 | `LayoverRecommendationService.ts:309-318` for the wholesale delete-and-reinsert | the `generateRecommendations` signature | `.delete()` at `:473` and `.insert()` at `:477` **at `af1864a7` and at `014a25d5` alike**; `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:793#.delete().eq("session_id", session.id)` / `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:797#.insert(rows)` in the current source |
 | L78 | `:251-257` for "`verified` first, then a time-of-day nudge" | a `placeType` → `recType` map | elsewhere in the ranking block |
 | L182 | `:23-47` for "`timeOfDayContext` samples every 30 minutes" | import statements | elsewhere |
 | L258 | `:320-328` for "logs only `{ count: rows.length }`" | a section comment | elsewhere |
@@ -2200,7 +2200,7 @@ sentences derived from the server's own diff
 (`travel-buddy-standalone/src/components/layover/LayoverFlightChangeCard.tsx:82#export function replanLines`), never re-derived on the client, and every
 refusal in the traveller's language (`travel-buddy-standalone/src/components/layover/LayoverFlightChangeCard.tsx:49#const REFUSAL_TEXT`) so a press is
 never left unanswered. It is mounted on the dashboard between the can-I-leave
-card and the plan (`travel-buddy-standalone/app/layover/[id].tsx:861#<LayoverFlightChangeCard`),
+card and the plan (`travel-buddy-standalone/app/layover/[id].tsx:854#<LayoverFlightChangeCard`),
 and `updateLayoverSession`
 (`travel-buddy-standalone/src/services/layover.ts:1006#export async function updateLayoverSession`)
 — which until this pass **had no caller anywhere in the app** — now returns the
@@ -2251,7 +2251,7 @@ records them with counts. Three are worth lifting out:
   cites for it was weaker than it read.
 - **The whole reachability claim rests on one assertion.** Removing
   `<LayoverFlightChangeCard>` from the dashboard turned exactly ONE test red
-  (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:272#the dashboard mounts the flight-change card`)
+  (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:273#the dashboard mounts the flight-change card`)
   and nothing else in the repository. An unmounted component reaches no
   traveller and every other suite is happy about it — which is how
   `LayoverReturnPanel` survived 240 lines and two censuses.
@@ -2377,7 +2377,7 @@ not make.
    line 1341 to `routes/airport.ts:2024#manual_city` and `departure_time` from
    line 1345 to `routes/airport.ts:2028#departure_time`; `returnRoutePrimary`
    moved from line 284 to
-   `travel-buddy-standalone/app/layover/[id].tsx:754#returnRoutePrimary`; two
+   `travel-buddy-standalone/app/layover/[id].tsx:816#returnRoutePrimary`; two
    `returnToAirportNow` citations moved from line 608 to
    `travel-buddy-standalone/src/services/layover.ts:1134#returnToAirportNow`,
    and `askCompass` from line 560 to
@@ -2619,9 +2619,9 @@ safe-return pass, is in the client's own `SafeReturnPosture` type, and was read
 by **nothing**, while `returnRoutePrimary` — the field beside it in the same
 object, set from the same boolean — was read. The dashboard now collapses the
 three exploration surfaces (recommendations, map, people) into one notice
-(`travel-buddy-standalone/app/layover/[id].tsx:769#explorationCollapsed === true`,
+(`travel-buddy-standalone/app/layover/[id].tsx:839#explorationCollapsed === true`,
 rendered at
-`travel-buddy-standalone/app/layover/[id].tsx:896#layover-exploration-collapsed`).
+`travel-buddy-standalone/app/layover/[id].tsx:986#layover-exploration-collapsed`).
 
 **Collapsed, not hidden**, and the distinction is the requirement: §13 asks for
 exploration-first affordances to be suppressed when the traveller is due back,
@@ -2634,9 +2634,9 @@ mounted in every posture — which keeps L114's `C` true.
 already contextual and that half was never the gap; the gap was that nothing
 said WHY, and the OS dialog cannot — the sentence it shows is the app's name and
 the word "notifications". A rationale sheet now precedes it
-(`travel-buddy-standalone/app/layover/[id].tsx:531#notificationPromptWouldAppear`),
+(`travel-buddy-standalone/app/layover/[id].tsx:589#notificationPromptWouldAppear`),
 and only when a dialog would actually appear
-(`travel-buddy-standalone/src/lib/safeNotifications.ts:93#export async function notificationPromptWouldAppear`).
+(`travel-buddy-standalone/src/lib/safeNotifications.ts:98#export async function notificationPromptWouldAppear`).
 That probe fails towards NO sheet: an unreadable permission state is treated as
 "no prompt", because an explanation on every tap is how people learn to dismiss
 the one that matters. "Not now" dismisses the explanation and asks the OS for
@@ -2659,8 +2659,8 @@ not already exist in some form.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L141 | W | C | "At `CONNECTION_AT_RISK`: exploration surfaces collapse." §10's `W` reason, verbatim: *"`explorationCollapsed` is derived and published, and after this pass it is still read by nothing."* It is read now, and the three exploration surfaces are replaced by a notice — at RETURN_NOW as well as CONNECTION_AT_RISK, which is one rung stricter than the requirement and never looser. Red-first: keying the collapse off `returnRoutePrimary` instead — the field beside it, set from the same boolean — fails 4 (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:363#the collapse is keyed on explorationCollapsed`); forcing the derivation to `false` fails 3; wiring "Show them anyway" to a no-op fails 1. |
-| L165 | W | C | "**Notifications** — explain that they are needed to warn when the safe return window changes." The body's `W` reason, verbatim: *"No explanation precedes the OS prompt — there is no rationale sheet or copy anywhere in the layover flow."* There is one, it names the specific risk the permission covers rather than asking for "alerts", and it appears only when a prompt would (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:404#a traveller whose phone is about to ask is told why first`). Red-first: removing the sheet fails 3; showing it unconditionally fails 1 (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:435#a traveller who already granted permission`). |
+| L141 | W | C | "At `CONNECTION_AT_RISK`: exploration surfaces collapse." §10's `W` reason, verbatim: *"`explorationCollapsed` is derived and published, and after this pass it is still read by nothing."* It is read now, and the three exploration surfaces are replaced by a notice — at RETURN_NOW as well as CONNECTION_AT_RISK, which is one rung stricter than the requirement and never looser. Red-first: keying the collapse off `returnRoutePrimary` instead — the field beside it, set from the same boolean — fails 4 (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:364#the collapse is keyed on explorationCollapsed`); forcing the derivation to `false` fails 3; wiring "Show them anyway" to a no-op fails 1. |
+| L165 | W | C | "**Notifications** — explain that they are needed to warn when the safe return window changes." The body's `W` reason, verbatim: *"No explanation precedes the OS prompt — there is no rationale sheet or copy anywhere in the layover flow."* There is one, it names the specific risk the permission covers rather than asking for "alerts", and it appears only when a prompt would (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:405#a traveller whose phone is about to ask is told why first`). Red-first: removing the sheet fails 3; showing it unconditionally fails 1 (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:436#a traveller who already granted permission`). |
 | L184 | W | C | `LayoverExperienceService.rank(sessionId, contracts)`. The body's `W` reason, verbatim and in full: *"Ordering exists but by `verified` and time-of-day only; the safety-first comparator `rankActivities` is dead code."* It is not dead code; it is the primary sort on the route the dashboard calls. Scored `C` on §12's own precedent for L179 — "the operation exists and is reached", not a byte-identical signature. **The counter-precedent is named rather than hidden**: L177 is `W` for a signature divergence and stays `W`, because its stated divergence is unclosed — `computeWindow` still takes an airport rather than a context. L184's stated divergence is closed exactly. Red-first: `test/layoverRecommendationGate.test.ts:186#no card outranks a safer card`. |
 
 ### 13.4 Rows opened, read, and deliberately NOT moved
@@ -2866,7 +2866,7 @@ Three things now exist:
 | --- | --- |
 | one plain-text thread writer, with the E2EE refusal that makes it safe to call from a second route | `artifacts/api-server/src/lib/threadMessage.ts:75#export async function postPlainThreadMessage` |
 | the route writing the traveller's own text, before the event that reports on it | `artifacts/api-server/src/routes/airport.ts:1774#const sent = await postPlainThreadMessage(sc, {` |
-| the screen navigating on `posted`, and saying something true when it is false | `travel-buddy-standalone/app/layover/[id].tsx:554#} else if (res.posted && overview.session.tripId) {` |
+| the screen navigating on `posted`, and saying something true when it is false | `travel-buddy-standalone/app/layover/[id].tsx:612#} else if (res.posted && overview.session.tripId) {` |
 
 **Why a helper rather than an inline insert.** One of the rules is a privacy
 rule, not a convenience: an end-to-end encrypted thread REFUSES a plaintext
@@ -2921,9 +2921,9 @@ mutation it fails 2.
 - **The message carries no trip context object.** It is the client's composed
   sentence, stored as `msg_type: "text"` with `subtype: "layover_suggestion"`.
   Anything richer is a Telegraph message-contract question, not a layover one.
-- **There is no idempotency key.** Two taps in quick succession post twice. The
-  screen has no double-press ref on this control the way the Safe Return card
-  does (L146), and adding one belongs with that control, not here.
+- **There is an idempotency key now (corrected 2026-12-28).** The app sends one with each question, and while the switch for repeat-safe sending is on, a question sent again with the same key is in the chat once; an older app sends none. The
+  screen now has a double-press ref on this control, as the Safe Return card
+  does (L146): a press while the first is still unanswered does nothing.
 - **A DIVERGENCE FOUND AND NOT FIXED, recorded so it is not lost**: inside
   `artifacts/api-server/src/routes/messaging.ts` the TEXT send path publishes
   `message.created` with `messageId` and no body, while the MEDIA path publishes
@@ -3042,8 +3042,8 @@ coordinates or coordinates of exactly `(0,0)` — which is what
 (`artifacts/api-server/src/services/airport/AirportProfileService.ts:478#opts.lat`).
 There is no MAP without coordinates, but the airport ELEMENT does not need one,
 so the card always renders it and puts an explanation where the map would be
-(`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:300#layover-map-no-coordinates`,
-`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:314#layover-map-airport`).
+(`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:297#layover-map-no-coordinates`,
+`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:311#layover-map-airport`).
 That is §2.1's "degrade visibly" instead of a blank.
 
 *Return CTA anchor.* Tapping the airport opened `PlaceDetailSheet` — the sheet a
@@ -3058,7 +3058,7 @@ one-tap return.
 abort is lifted
 (`travel-buddy-standalone/src/components/layover/useSafeReturnAbort.ts:47#useSafeReturnAbort`,
 created once per screen at
-`travel-buddy-standalone/app/layover/[id].tsx:363#useSafeReturnAbort`). There is
+`travel-buddy-standalone/app/layover/[id].tsx:412#useSafeReturnAbort`). There is
 still exactly one `POST /return-now` on the surface, one double-press ref guard,
 and one place the RETURN CONTRACT is rendered — `LayoverSafeReturnCard` — which
 is precisely what §13.4 said a second control must not cost.
@@ -3068,7 +3068,7 @@ is precisely what §13.4 said a second control must not cost.
 The footer read *Remind me / Ask locals / End* in every posture. At RETURN_NOW a
 reminder is a promise about a future that has arrived. The primary slot now
 becomes **Return to airport**
-(`travel-buddy-standalone/app/layover/[id].tsx:1029#layover-footer-return-now`),
+(`travel-buddy-standalone/app/layover/[id].tsx:1149#layover-footer-return-now`),
 keyed on the server's `returnRoutePrimary` — the same certified boolean that
 hoists the abort card, so the footer and the layout cannot disagree and nothing
 re-derives a return state from a clock. It fires the lifted controller, so the
@@ -3087,8 +3087,8 @@ traveller experiences, on a path the app mounts.
 | id | was | now | why |
 | --- | --- | --- | --- |
 | L47 | W | C | §6.1's `expected_airport_return_at <= hard_return_by`, at plan level. The row's last statement, verbatim — *"`computePlanFit` still sums `(durationMin ?? 0) + (travelMin ?? 0)`"* — is false at this commit: an unstated leg is excluded from the total and the total is labelled a lower bound, so a plan containing one can be refused (`over`) but never certified (`fits`). The three writers that turned the unknown into a stored zero refuse it instead. Red-first: 17 cases, **13 failed before the fix**. Mutations: restoring the `?? 0` fails 3 (`artifacts/api-server/src/test/layoverPlanFitUnknownLegs.test.ts:172#A1`); certifying on a lower bound fails 3; opening the write boundary fails 5 (`artifacts/api-server/src/test/layoverPlanFitUnknownLegs.test.ts:272#B1`); and the over-refusal guard — airside 0 must stay a fact — fails 2 (`artifacts/api-server/src/test/layoverPlanFitUnknownLegs.test.ts:188#A2`). |
-| L123 | W | C | "Map element **Airport** — always visible; return CTA anchor." Both halves of the row's stated divergence are closed: the card no longer returns `null` for a `buildFallbackProfile` airport, and the airport tap no longer opens the generic `PlaceDetailSheet`. Red-first is unusually literal here — **this row's own test file asserted the defect and passed**; see §15.5. Mutations: restoring `if (!hasAirportCoords) return null` fails 7 (`travel-buddy-standalone/src/components/layover/__tests__/LayoverMapCard.placeTap.component.test.tsx:230#buildFallbackProfile`); routing the airport tap back to `PlaceDetailSheet` fails 1 (`travel-buddy-standalone/src/components/layover/__tests__/LayoverMapCard.placeTap.component.test.tsx:167#AIRPORT`); mounting the card with no return facts fails 1 (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:546#L123`). |
-| L42 | W | C | "`RETURN_SOON → RETURN_NOW` … side effect = switch primary CTA to *Return to Airport*." §13.4's `W` reason, verbatim: *"The sticky footer still reads Remind me / Ask locals / End in every posture … Closing this honestly means lifting the abort handler into the screen."* It is lifted and the footer switches. Scored `C` on the same precedent §13 used for L141: the effect is keyed on the server's certified posture, is one rung stricter than the requirement and never looser. Red-first: `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:477#RETURN_NOW`. Mutations: removing the switch fails 3; removing the shared double-press guard fails 3 (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:511#L42`). |
+| L123 | W | C | "Map element **Airport** — always visible; return CTA anchor." Both halves of the row's stated divergence are closed: the card no longer returns `null` for a `buildFallbackProfile` airport, and the airport tap no longer opens the generic `PlaceDetailSheet`. Red-first is unusually literal here — **this row's own test file asserted the defect and passed**; see §15.5. Mutations: restoring `if (!hasAirportCoords) return null` fails 7 (`travel-buddy-standalone/src/components/layover/__tests__/LayoverMapCard.placeTap.component.test.tsx:230#buildFallbackProfile`); routing the airport tap back to `PlaceDetailSheet` fails 1 (`travel-buddy-standalone/src/components/layover/__tests__/LayoverMapCard.placeTap.component.test.tsx:167#AIRPORT`); mounting the card with no return facts fails 1 (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:547#L123`). |
+| L42 | W | C | "`RETURN_SOON → RETURN_NOW` … side effect = switch primary CTA to *Return to Airport*." §13.4's `W` reason, verbatim: *"The sticky footer still reads Remind me / Ask locals / End in every posture … Closing this honestly means lifting the abort handler into the screen."* It is lifted and the footer switches. Scored `C` on the same precedent §13 used for L141: the effect is keyed on the server's certified posture, is one rung stricter than the requirement and never looser. Red-first: `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:478#RETURN_NOW`. Mutations: removing the switch fails 3; removing the shared double-press guard fails 3 (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:512#L42`). |
 
 ### 15.5 Rows opened, read, and deliberately NOT moved
 
@@ -3623,10 +3623,10 @@ describes can disagree with them, which is the duplicate-derivation defect this
 module exists to prevent. `GET /:id/safety` and `GET /overview` publish it
 (`artifacts/api-server/src/routes/airport.ts:1164#airportIntelligence: airportIntelligence(record)`),
 `summarizeAirportIntelligence`
-(`travel-buddy-standalone/src/components/layover/layoverReturnFacts.ts:465#export function summarizeAirportIntelligence`)
+(`travel-buddy-standalone/src/components/layover/layoverReturnFacts.ts:651#export function summarizeAirportIntelligence`)
 turns the rung into words, and `CanILeaveCard` renders them INSIDE the
 always-visible unknowns box
-(`travel-buddy-standalone/src/components/layover/CanILeaveCard.tsx:197#layover-airport-intelligence`)
+(`travel-buddy-standalone/src/components/layover/CanILeaveCard.tsx:154#layover-airport-intelligence`)
 rather than behind the "How we got these numbers" accordion. A disclosure a
 reader has to open is a disclosure most readers never see, and the box L250's
 own evidence calls *"never buried"* is where this belongs.
@@ -3743,10 +3743,10 @@ accepted `outcome: "completed"` since §7, `endSession` has taken a `reason`
 argument since the service was written, and `layover_sessions.status`'s CHECK
 has allowed the value since 0127. It had no caller. It has one now: the End control opens a sheet with
 the two outcomes and an election that is **off until it is pressed**
-(`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:40#const [keepStamp, setKeepStamp]`,
-`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:55#layover-end-stamp-election`),
+(`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:44#const [keepStamp, setKeepStamp]`,
+`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:61#layover-end-stamp-election`),
 mounted at
-`travel-buddy-standalone/app/layover/[id].tsx:1113#<LayoverEndSheet`.
+`travel-buddy-standalone/app/layover/[id].tsx:1231#<LayoverEndSheet`.
 
 **ONE SHEET ON BOTH PLATFORMS, WHICH BREAKS THIS SCREEN'S OWN RULE AND SAYS SO.**
 `app/layover/[id].tsx` kept `Alert.alert` on native because an OS alert is the
@@ -3894,7 +3894,7 @@ either reads or is asked, on a path the app mounts.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L9 | W | C | §2.1 *"Missing live intelligence degrades **visibly** to historical/conservative fallback; never fabricate freshness."* Both halves are now closed and the second closed in §16. The ladder was always real; what was missing is the word VISIBLY, and the remaining half of the row's last statement — §16.6's *"`publicAirport` still exposes only a `verified` boolean and a generic-buffer session is still indistinguishable from a curated one at the client"* — is false at this commit. The rung is derived from the record's own estimates, published on both certified endpoints and rendered in words in the always-visible box (`travel-buddy-standalone/src/components/layover/CanILeaveCard.tsx:200#layover-airport-intelligence-`). The absence of live intelligence is STATED on every rung that lacks it rather than implied by silence. Red-first: the whole suite could not load. Mutations: flattening the tier fails 6 of 10, dropping the client render fails 5 of 6, folding in the time-of-day constant fails 6 of 10. |
+| L9 | W | C | §2.1 *"Missing live intelligence degrades **visibly** to historical/conservative fallback; never fabricate freshness."* Both halves are now closed and the second closed in §16. The ladder was always real; what was missing is the word VISIBLY, and the remaining half of the row's last statement — §16.6's *"`publicAirport` still exposes only a `verified` boolean and a generic-buffer session is still indistinguishable from a curated one at the client"* — is false at this commit. The rung is derived from the record's own estimates, published on both certified endpoints and rendered in words in the always-visible box (`travel-buddy-standalone/src/components/layover/CanILeaveCard.tsx:157#layover-airport-intelligence-`). The absence of live intelligence is STATED on every rung that lacks it rather than implied by silence. Red-first: the whole suite could not load. Mutations: flattening the tier fails 6 of 10, dropping the client render fails 5 of 6, folding in the time-of-day constant fails 6 of 10. |
 | L250 | W | C | §22 *"Do not imply equivalent intelligence globally; 'limited intelligence' is a valid product state."* The row's own `W` sentence, verbatim: *"it is uniform: the airport's own data maturity is never disclosed, so a curated airport and a generic-fallback one present identical confidence."* They do not: three renders of the same advice, window and airport against three server disclosures produce three different cards, asserted as an INEQUALITY rather than as three string matches (`travel-buddy-standalone/src/components/layover/__tests__/CanILeaveCard.component.test.tsx:175#the three rungs do not present identically`, and at the service in `artifacts/api-server/src/test/layoverAirportIntelligence.test.ts:209#a curated airport and a generic-fallback one no longer`). "Limited intelligence" is now a state the product can be IN and say so. Mutation: one sentence for every rung fails 3. |
 | L19 | W | C | §3 *"**Passport / Memory** owns post-session durable artifacts **if the user chooses**; must not own temporary operational location data."* The must-not-own half has always held — the stamp carries a city name only. The other two are closed exactly: it is POST-session (the seam fires only on a session closed `completed`) and the user CHOOSES (an election that is off until pressed, and a `cancelled` close never carries one). Red-first: 6 of 7. Mutations: reinstating the creation seam fails 1 (`artifacts/api-server/src/test/layoverCompletionStamp.test.ts:126#POST /airport/sessions mints NO stamp`), dropping either term fails 1 each, pre-ticking the box fails 3. |
 | L162 | W | C | §17 *"**Completed places/stamps** — durable only when the user elects Passport/Memory behaviour."* Same close, read as the data-lifecycle rule it is: nothing durable is written for a layover unless the traveller says the layover completed AND asks for the artifact. The stamp itself was already correctly minimal (city + `sourceType: "layover_session"`) and is unchanged; what changed is when it is written and who decides. Red-first and mutations as above, plus the client half (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.endSession.component.test.tsx:251#the Passport election is OFF until the traveller ticks it`). |
@@ -4053,7 +4053,7 @@ either reads or is asked, on a path the app mounts.
    pass measured against `6d4fd1a06`. The integrating branch had already closed
    the same real-clock defect in `53615fd72`, by freezing the clock for that
    describe block
-   (`artifacts/api-server/src/test/tripOpportunityProjection.test.ts:192#before(() => { mock.timers.enable({ apis: ["Date"], now: NOW.getTime() }); });`).
+   (`artifacts/api-server/src/test/tripOpportunityProjection.test.ts:255#before(() => { mock.timers.enable({ apis: ["Date"], now: NOW.getTime() }); });`).
    The merged tree runs **20,216 tests, 20,216 passed, 0 failed, 0 cancelled, 0
    skipped, 0 todo**, exit 0. So item 7's figures are right for the commit they
    were taken at and are NOT the merged numbers; this pass's attribution — four
@@ -4255,7 +4255,7 @@ layover surface never asked. It does now
 it is on the wire
 (`travel-buddy-standalone/src/services/layover.ts:134#shortfallMinutes: number | null`)
 and it is rendered
-(`travel-buddy-standalone/src/components/layover/CanILeaveCard.tsx:140#styles.shortfall`).
+(`travel-buddy-standalone/src/components/layover/CanILeaveCard.tsx:123#too short to leave and return`).
 §7.2: *"a conflict is not silently rendered as a normal itinerary."*
 
 This is not a rare branch. A two-hour international connection with immigration
@@ -4823,16 +4823,16 @@ the certified record and nothing else" true, which is what that ratchet
 protects. **The named list does not mention `/buddies`; whoever owns that file
 may want it to.**
 
-**WHY L273 DOES NOT MOVE.** Its second gap is *"no layover-specialist category
-filter"*, and there is no `layover` member in `rent_buddy_profiles.categories`
-anywhere in this repository — the vocabulary is city / language / arrival /
-shopping / content, plus nightlife / group / concierge / packages
-(`artifacts/api-server/src/routes/rentABuddyRollout.ts:41#MVP_ALLOWED_CATEGORIES`).
-What shipped is a COMPATIBILITY filter over the vocabulary that exists: a
-profile that positively declares an unrelated service is removed, a profile that
-declares nothing is kept and marked `layoverCompatible: false`. Filtering on a
-value no profile can hold and no admin surface can grant would be an empty list
-wearing the name of a boundary.
+**WHY L273 DOES NOT MOVE.** Its second gap was *"no layover-specialist category
+filter"*. Corrected 2026-12-28: the Buddy category `layover` exists now
+(`artifacts/api-server/src/routes/rentABuddyRollout.ts:42#MVP_ALLOWED_CATEGORIES`), and a booking in it
+needs the traveller's active layover (`artifacts/api-server/src/routes/rentABuddy.ts:1806#layover_checkout_required`).
+A missing category is therefore no longer a reason that holds this row; its verdict is not changed by this note.
+What shipped in this pass was a COMPATIBILITY filter over the vocabulary of that time: a
+profile that positively declared an unrelated service was removed, a profile that
+declared nothing was kept and marked `layoverCompatible: false`. Today the list keeps
+only a profile that declares `layover`
+(`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:259#export function filterLayoverCompatible`).
 
 **WHY L254 DOES NOT MOVE.** Only one of its two arms shipped. High risk is read
 off the engine's own words, and the deterministic arm is `verdict === "tight"`.
@@ -5331,7 +5331,7 @@ that fails OPEN is the one failure on this surface a traveller cannot see and
 cannot undo.
 
 `expireShareSettled` and `stopShareSettled`
-(`artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts:227#expireShareSettled`)
+(`artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts:252#expireShareSettled`)
 draw the three-way distinction `SafeReturnService.settleMutation` already draws
 in the same product for the same PostgREST behaviour — these two predate it.
 `expireShare` and `stopShare` keep their exact `LiveShare | null` signatures,
@@ -5724,7 +5724,7 @@ statement is this one.
 | **ID** | **was** | **now** | why |
 | --- | --- | --- | --- |
 | L294 | W | W | Two more swallow sites closed on `/buddies` (23.1). The fourth half of C2 — degraded confidence that a handler cannot skip — is unchanged, and this pass is the evidence that §21.6's site-by-site proof does not hold itself up. |
-| L273 | W | W | Evidence disproved (23.4 item 2), verdict unchanged for §19.4's stated reason: `rent_buddy_profiles.categories` still has no `layover` member, so the shipped filter is a COMPATIBILITY filter and not a specialist credential. |
+| L273 | W | W | Evidence disproved (23.4 item 2), verdict unchanged. The reason stated here and in §19.4, that the Buddy categories have no `layover` member, no longer holds: the category exists now (`artifacts/api-server/src/routes/rentABuddyRollout.ts:42#MVP_ALLOWED_CATEGORIES`; corrected 2026-12-28). |
 | L254 | W | W | Evidence disproved (23.4 item 3), verdict unchanged for §19.4's stated reason: only the `tight`-verdict arm shipped; the night-layover arm is still blocked on a fixture in another lane's file. |
 | L9 | C | C | Re-read because this pass measures the disclosure it certified. It holds as §17.4 stated it — and 23.5 measures what it resolves to in production, which is a different question and is not a verdict. |
 | L243 | W | W | Unchanged. 23.5 supplies the measurement, and deliberately does NOT take the owner decision the row rests on. |
@@ -5790,10 +5790,10 @@ on a store, a provider or a feed that no amount of work in
    `artifacts/api-server/src/routes/airport.ts:3642#const { safetyGate, trustRequirement } = layoverBuddyDecision(airport, session`.
    A compatibility filter also runs
    (`artifacts/api-server/src/routes/airport.ts:3754#rows = filterLayoverCompatible(rows);`).
-   The third clause — a *specialist* category filter — is still true, which is
-   why the verdict does not move. §19.4 argued all three in prose; the parseable
-   row never carried the correction, so the dump has been serving the stale
-   sentence since.
+   The third clause — a *specialist* category filter — was still true at that HEAD, which is
+   why the verdict did not move; it is no longer true (corrected 2026-12-28: the filter keeps only a profile that declares `layover`, §19.4). §19.4 argued all three in prose; the parseable
+   row did not carry the correction until 2026-12-29, so the dump served the stale
+   sentence until then.
 
 3. **L254's body row**, likewise the last parseable statement:
    > *"`verified` and `buddy_level` are read and returned … but nothing
@@ -5984,7 +5984,7 @@ the exact opposite of 'not symmetric'."* What the census had NOT recorded is
 where that doubling is now reached from. It is no longer only the safety
 engine's per-card rating: since the Layover snapshot contract was published,
 it is the gate another architecture calls on six serve paths
-(`artifacts/api-server/src/routes/discovery.ts:3982#layoverGatedPlaces`).
+(`artifacts/api-server/src/routes/discovery.ts:3979#layoverGatedPlaces`).
 
 **The geometry half of this tree had already stopped assuming symmetry.**
 `bandCandidate` asks the port for the ride back TWICE — once at the departure
@@ -6100,7 +6100,7 @@ Read against HEAD, not carried forward. None of these was moved.
 | L196 | `N` | presence/crew tables with expiration JOBS | Neither table exists (2700/2740/2860 unapplied), and `expireOldSessions` is called inline from two GET handlers rather than scheduled. |
 | L215 | `N` | metric `stale_fallback_rate` | The metric IS defined and computed (`artifacts/api-server/src/services/airport/layoverObservability.ts:121#LAYOVER_METRICS`), over `DecisionRecord`s from `layover_certified_computations` — a table **with no writer**. And there is no metrics exporter in this repository to emit it to. |
 | L247 | `W` | calibration / p90 coverage | Measures only. No model is calibrated and there are no outcomes. |
-| L264 | `W` | CAS the active snapshot, reject stale writes | The `.eq("status","active")` guard is applied consistently. There is **no snapshot to version** — `layover_snapshots` does not exist. |
+| L264 | `W` | CAS the active snapshot, reject stale writes | A write to a closed session is still refused, but the guard is not one filter any more (corrected 2026-12-28): ending, the return reminder and turning sharing off accept `active` and `returning`, turning sharing on accepts `active` only, and an edit of times is stored only while the session still has the times it was checked against. There is **no snapshot to version** — `layover_snapshots` does not exist. |
 | L199 | `W` | migration postconditions + authorization-contract coverage | Closing it means editing `0127_layover_system.sql`. Migrations are the coordinator's. |
 | L236 / L295 | `W` | database tests against a real CI schema | **No CI database carries a layover schema.** Migrations 2893–2970 are unapplied to portava-ci. |
 | L239 | `N` | E2E detection → … → completion | Four of the six stages have no implementation to test. |
@@ -6446,10 +6446,10 @@ The comparison runs through `canonCity` on both sides. The stored city is
 already canonical (`createCrew` writes it that way); the caller's is not.
 
 **No client change is required, and that is checked rather than assumed.**
-`crewAction` in `travel-buddy-standalone/src/services/layover.ts:1863#message: typeof parsed.message === 'string' ? parsed.message : 'That did not work. Please try again.',`
+`crewAction` in `travel-buddy-standalone/src/services/layover.ts:1869#message: typeof parsed.message === 'string' ? parsed.message : 'That did not work. Please try again.',`
 surfaces the server's own `message` on any non-ok response, so the new refusal
 renders as written. The surface is mounted, not dark:
-`travel-buddy-standalone/app/layover/[id].tsx:997#<LayoverCrewSection`. **No file
+`travel-buddy-standalone/app/layover/[id].tsx:1087#<LayoverCrewSection`. **No file
 under `travel-buddy-standalone/` was changed by this pass.**
 
 ### 27.3 The mutations
@@ -6486,9 +6486,9 @@ while the route keeps refusing rather than coercing.
 
 | id | was | now | Evidence |
 | --- | --- | --- | --- |
-| L185 | N | **C** | `LayoverCrewService.join`. Route `POST /airport/sessions/:id/crew/:crewId/join` → `joinCrew` (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:445#export async function joinCrew`). Storage applied to two databases (§26.1). Requires a live session, is scoped to the joiner's city (27.1, new), enforces `max_members` from a read and REFUSES on an unreadable member list rather than joining past an unenforced limit, is idempotent on a double tap (23505 reported as success), and audits `crew_joined` through the 2985 vocabulary. Client wired and mounted (27.2). |
-| L186 | N | **C** | `LayoverCrewService.create`. Route `POST /airport/sessions/:id/crew` → `createCrew` (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:336#export async function createCrew`). Payload validated by `crewCreateSchema`; requires a live session AND a known city; expiry is bounded by the founder's own certified record rather than a bare TTL (`crewExpiryFor`), so no crew outlives the layover that made it; the non-transactional two-step is handled, not hoped away — a failed owner-membership insert DISBANDS the crew rather than leaving an ownerless one open and joinable. Audits `crew_created`. |
-| L188 | N | **C** | `LayoverCrewService.leave`. Route `POST /airport/sessions/:id/crew/leave` → `leaveCrew` (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:536#export async function leaveCrew`). Sets `left_at`; the owner leaving DISBANDS rather than promoting a successor, because `created_session_id` and `expires_at` are the founder's and a re-derivation is a decision about whose deadline binds. A disband that fails after the owner is already out is reported as a FAILURE even though half of it worked. Audits `crew_left` with `disbanded`. |
+| L185 | N | **C** | `LayoverCrewService.join`. Route `POST /airport/sessions/:id/crew/:crewId/join` → `joinCrew` (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:445#export async function joinCrew`). Storage applied to two databases (§26.1). Requires a live session, is scoped to the joiner's city (27.1, new), enforces `max_members` from a read and REFUSES on an unreadable member list rather than joining past an unenforced limit, is idempotent on a double tap (the second tap changes nothing; a stored row can also be that of somebody who had left, and then they are taken back; update 4478 decides this and the places in one step, corrected 2026-12-30), and audits `crew_joined` through the 2985 vocabulary. Client wired and mounted (27.2). |
+| L186 | N | **C** | `LayoverCrewService.create`. Route `POST /airport/sessions/:id/crew` → `createCrew` (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:336#export async function createCrew`). Payload validated by `crewCreateSchema`; requires a live session AND a known city; expiry is bounded by the founder's own certified record rather than a bare TTL (`crewExpiryFor`), so no crew outlives the layover that made it; update 4478 writes the crew and its owner in one transaction, and on a database without it the two-step is handled, not hoped away — a failed owner-membership insert DISBANDS the crew rather than leaving an ownerless one open and joinable (corrected 2026-12-30). Audits `crew_created`. |
+| L188 | N | **C** | `LayoverCrewService.leave`. Route `POST /airport/sessions/:id/crew/leave` → `leaveCrew` (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:536#export async function leaveCrew`). Sets `left_at`; the owner leaving DISBANDS rather than promoting a successor, because `created_session_id` and `expires_at` are the founder's and a re-derivation is a decision about whose deadline binds. The crew is closed first and the founder's row is marked after that: a close that fails is reported as a failure with nothing changed, and a mark that fails after the close is still answered as disbanded, because a closed crew has no members for any reader (corrected 2026-12-30). Audits `crew_left` with `disbanded`. |
 
 **ACCEPTANCE EVIDENCE.** `src/services/layover/__tests__/layoverCrewSurface.test.ts`
 (9 cases, pre-existing) and the new
@@ -6581,7 +6581,7 @@ supply.**
 
 * **A second write path into `layover_crew_members` that does not take a city.**
   The guard is inside `joinCrew`, so anything routing around that function is
-  unguarded. There is one write site today and the suite covers it; nothing
+  unguarded. There is one path today, `joinCrew`, and the suite covers it (corrected 2026-12-30: behind its check it writes in one of three ways, by the insert, by taking back somebody who had left, or by update 4478's function, which checks the city again); nothing
   structural stops a second.
 * **A crew whose city changes after creation.** Nothing can do that today —
   there is no update path for `layover_crews.city` — and if one is added, the
@@ -7051,7 +7051,7 @@ structural stands in the way any more:
 |---|---|
 | server gate | built, on `main`, reads the literal flag name, fail-closed |
 | flag row | seeded FALSE on production by 2971 |
-| client consumer | built and mounted — `LayoverDiscoveryCard` at `travel-buddy-standalone/app/layover/[id].tsx:986#<LayoverDiscoveryCard` |
+| client consumer | built and mounted — `LayoverDiscoveryCard` at `travel-buddy-standalone/app/layover/[id].tsx:1076#<LayoverDiscoveryCard` |
 | client tests | 10 across two suites, gate-off asserted as its own member rather than an empty list |
 | what remains | an owner decision to enable, after the deployed consumer is verified |
 
@@ -7072,7 +7072,7 @@ Two verdicts move. Denominator unchanged at 296.
 
 | id | was | now | why |
 |---|---|---|---|
-| L150 | W | **C** | The row's blocker was precise and is closed at exactly that point: *"nothing writes the bundle to storage. `AsyncStorage` does not appear anywhere"*. It does now — `travel-buddy-standalone/src/components/layover/layoverDeadlineCache.ts:119#await AsyncStorage.setItem(cachedDeadlineKey(sessionId), JSON.stringify(record));`, the first AsyncStorage write in the layover client. It is CONNECTED, not merely present: the screen reads it on load and again on a failed refresh (`travel-buddy-standalone/app/layover/[id].tsx:333#setCachedDeadline(await readCachedDeadline(id));`). §16's claim — a client can SERVE a stale answer offline — now holds. |
+| L150 | W | **C** | The row's blocker was precise and is closed at exactly that point: *"nothing writes the bundle to storage. `AsyncStorage` does not appear anywhere"*. It does now — `travel-buddy-standalone/src/components/layover/layoverDeadlineCache.ts:119#await AsyncStorage.setItem(cachedDeadlineKey(sessionId), JSON.stringify(record));`, the first AsyncStorage write in the layover client. It is CONNECTED, not merely present: the screen reads it on load and again on a failed refresh (`travel-buddy-standalone/app/layover/[id].tsx:331#const [deadline, plan] = await Promise.all([readCachedDeadline(id), readCachedPlan(id)]);`). §16's claim — a client can SERVE a stale answer offline — now holds. |
 | L196 | N | **W** | Not built is no longer true of half of it, and the row's stated reason is FALSE about the other half. See below. |
 
 ### L196, in full, because its reason was wrong rather than stale
@@ -7092,7 +7092,7 @@ member table.
 **The expiration job now exists and IS scheduled.**
 `artifacts/api-server/src/lib/layoverCrewExpiryScheduler.ts` sweeps crews whose
 `expires_at` has passed, in bounded batches, with an injected clock, and it is
-started from `artifacts/api-server/src/index.ts:176#startLayoverCrewExpiryScheduler();`
+started from `artifacts/api-server/src/index.ts:179#startLayoverCrewExpiryScheduler();`
 — beside the other schema-gated retention sweep. Before this it was an exported
 function nothing called, which is the state `schedulerRegistration.test.ts`
 exists to refuse, and that test was red until the call was added.
@@ -7193,17 +7193,12 @@ something about this repository that is not true.
 **§32 says, in as many words:** *"this session has no API base URL or credential
 with which to probe the deployed build"*.
 
-**The API base URL is in the repository.** All three EAS build profiles set it,
-to the same host:
+**The API base depends on the build profile.** The client now distinguishes staging
+(`travel-buddy-standalone/eas.json:12#https://rumazi-staging.onrender.com`) and production
+(`travel-buddy-standalone/eas.json:25#https://rumazi-production-api.onrender.com`).
+The configured URL alone does not establish that a particular build is deployed or reachable.
 
-`travel-buddy-standalone/eas.json:10#"EXPO_PUBLIC_API_BASE_URL": "https://portava.replit.app",`
-
-That is the base the shipped client is built against, so it is the deployed API
-by the client's own configuration. §32 did not look, and wrote the absence of a
-search as the absence of a fact — the same defect this census has now recorded
-three times (§25 against §24.6, §32 against §24.6 again, §34 against six N rows).
-
-**The verification is still blocked, for a DIFFERENT and honest reason.** A
+**Historical probe of the superseded host.** A
 read-only `GET https://portava.replit.app/healthz` from this session is refused
 before it leaves the machine:
 
@@ -7222,7 +7217,7 @@ policy.
 not "nobody knows the URL" (false) and not "the code is not written" (also
 false — the server gate is built and on `main`, the flag row is seeded FALSE by
 2971, and `LayoverDiscoveryCard` is mounted at
-`travel-buddy-standalone/app/layover/[id].tsx:986#<LayoverDiscoveryCard`). It is
+`travel-buddy-standalone/app/layover/[id].tsx:1076#<LayoverDiscoveryCard`). It is
 that **no probe of the deployed build is reachable from this session**, so
 whether the running API carries the gate is UNKNOWN here.
 
@@ -7751,15 +7746,15 @@ half ambiguous.
 | --- | --- | --- | --- |
 | L239 | N | W | All six stages walk one session over the REAL router in `artifacts/api-server/src/test/layoverApiLifecycle.test.ts:135#L239` — detection `POST /:id/disruption`, evaluation `GET /:id/safety`, plan `POST /:id/stops`, execution `PATCH /:id/stops/:stopId`, return `POST /:id/return-now`, completion `DELETE /:id`. The body's *"four of the six stages have no implementation to test"* is false; five have a route and detection has no PRODUCER, which is what holds this at W. |
 | L221 | N | W | The 6h international case runs over the real router and the abort hands back the return CONTRACT the body says does not exist — `artifacts/api-server/src/services/airport/LayoverSafeReturnService.ts:144#ReturnContract`, driven at `artifacts/api-server/src/test/layoverApiLifecycle.test.ts:260#L221`. The body cited L24, which is about a `layover_return_plans` TABLE; that table really is absent, and a contract is a different artifact. `route` is hard-`null` on `no_routing_provider`, so the traveller is told WHEN and never HOW — W, not C. |
-| L116 | N | W | Geography IS drawn from the certified envelope: two edges at a printed metres-per-pixel scale (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:336#layover-map-safe-envelope`, `:381#layover-map-envelope-scale`). W because only two of the four bands have a producer — `BLOCKED` and `UNCERTIFIED` are the only values any server path assigns (`artifacts/api-server/src/services/airport/layoverRankingFeasibility.ts:94#UNCERTIFIED`), against the four the vocabulary declares (`artifacts/api-server/src/services/airport/LayoverEnvelope.ts:92#ENVELOPE_BANDS`). `SAFE`/`TIGHT` are spelled and never produced. |
-| L117 | N | W | Blocked pins are kept off the map and listed with the server's own reason (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:426#layover-map-blocked-`). W and not C for a reason this census had not recorded: the band is joined onto a pin by `rec.id` (`travel-buddy-standalone/app/layover/[id].tsx:397#candidateFeasibility`), and a recommendation carries an `id` only when `layover_stable_recommendation_ids_enabled` is ON. It is **False** in the 2026-09-22 production snapshot. Built, and it renders no band in production. |
-| L119 | N | W | The return leg and its deadline render whether or not a plan exists, with an explicit uncertified case (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:463#layover-map-route-return-leg`, `:466#layover-map-route-return-deadline`). No LINE is drawn, because there is no routed provider to draw one from — the same purchase decision that holds L142 and L152. |
-| L121 | N | W | Both radii are drawn, to a printed fixed scale, so a contracting window is a visibly smaller ring (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:336#layover-map-safe-envelope`). It is a diagram beside the map rather than an isochrone on a basemap, which is why it is W: the requirement says *isochrone/polygon*, and a two-ring plot is the honest subset of that. |
+| L116 | N | W | Geography IS drawn from the certified envelope: two edges at a printed metres-per-pixel scale (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:333#layover-map-safe-envelope`, `:378#layover-map-envelope-scale`). W because only two of the four bands have a producer — `BLOCKED` and `UNCERTIFIED` are the only values any server path assigns (`artifacts/api-server/src/services/airport/layoverRankingFeasibility.ts:94#UNCERTIFIED`), against the four the vocabulary declares (`artifacts/api-server/src/services/airport/LayoverEnvelope.ts:92#ENVELOPE_BANDS`). `SAFE`/`TIGHT` are spelled and never produced. |
+| L117 | N | W | Blocked pins are kept off the map and listed with the server's own reason (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:420#layover-map-blocked-`). W and not C for a reason this census had not recorded: the band is joined onto a pin by `rec.id` (`travel-buddy-standalone/app/layover/[id].tsx:455#candidateFeasibility`), and a recommendation carries an `id` only when `layover_stable_recommendation_ids_enabled` is ON. It is **False** in the 2026-09-22 production snapshot. Built, and it renders no band in production. |
+| L119 | N | W | The return leg and its deadline render whether or not a plan exists, with an explicit uncertified case (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:457#layover-map-route-return-leg`, `:460#layover-map-route-return-deadline`). No LINE is drawn, because there is no routed provider to draw one from — the same purchase decision that holds L142 and L152. |
+| L121 | N | W | Both radii are drawn, to a printed fixed scale, so a contracting window is a visibly smaller ring (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:333#layover-map-safe-envelope`). It is a diagram beside the map rather than an isochrone on a basemap, which is why it is W: the requirement says *isochrone/polygon*, and a two-ring plot is the honest subset of that. |
 | L122 | N | W | Same code and the same ceiling as L117: the pin carries feasibility state, and the join that puts it there is keyed on an id production does not issue. |
-| L125 | N | W | A blocked area carries the server's own reason and nothing inside the ring renders as safe — the card says so in the copy rather than by omission (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:387#layover-map-envelope-inward-caveat`). Reachable only once a pin is banded, so it inherits L117's ceiling. |
-| L126 | N | W | The body reads *"there is no map offline rendering and no envelope geometry"*. Both clauses are now false. Online: certified-at plus a stale badge on the map card (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:392#layover-map-envelope-certified-at`, `:399#layover-map-envelope-stale`). Offline: last-certified, its age and the envelope radii on the failure screen (`travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:137#layover-cached-plan-envelope`). No MAP is drawn offline, which is the remaining half. |
-| L151 | N | W | The body reads *"`mapGeometry: unavailable(...)`. An honest refusal is not a cache."* There is a cache now, and it is written and read on its own path rather than off the refusing bundle (`travel-buddy-standalone/src/lib/layoverPlanCache.ts:234#cacheCertifiedPlan`, `:299#readCachedPlan`), rendering the airport and the certified area offline (`travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:107#layover-cached-plan-airport`). No route half: there is no routed provider to cache from. |
-| L233 | N | W | The cached plan is on the failure screen with its age and a stale indicator (`travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:198#layover-cached-plan-staleness`). Not C: the row sits in the snapshot family gated on an unapplied 2700, and a client cache does not clear that. |
+| L125 | N | W | A blocked area carries the server's own reason and nothing inside the ring renders as safe — the card says so in the copy rather than by omission (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:384#layover-map-envelope-inward-caveat`). Reachable only once a pin is banded, so it inherits L117's ceiling. |
+| L126 | N | W | The body reads *"there is no map offline rendering and no envelope geometry"*. Both clauses are now false. Online: certified-at plus a stale badge on the map card (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:389#layover-map-envelope-certified-at`, `:396#layover-map-envelope-stale`). Offline: last-certified, its age and the envelope radii on the failure screen (`travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:142#layover-cached-plan-envelope`). No MAP is drawn offline, which is the remaining half. |
+| L151 | N | W | The body reads *"`mapGeometry: unavailable(...)`. An honest refusal is not a cache."* There is a cache now, and it is written and read on its own path rather than off the refusing bundle (`travel-buddy-standalone/src/lib/layoverPlanCache.ts:234#cacheCertifiedPlan`, `:299#readCachedPlan`), rendering the airport and the certified area offline (`travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:112#layover-cached-plan-airport`). No route half: there is no routed provider to cache from. |
+| L233 | N | W | The cached plan is on the failure screen with its age and a stale indicator (`travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:107#layover-cached-plan-staleness`). Not C: the row sits in the snapshot family gated on an unapplied 2700, and a client cache does not clear that. |
 | L204 | N | W | Was an UNGUARDED absence — *"no aggregated airport intelligence exists to leak from"*. The aggregate now exists and carries its own prohibition: a shape with no member able to hold an identity, a walk that throws on a handle, a bare UUID or a row id under any key (`artifacts/api-server/src/services/layover/LayoverObservationAggregate.ts:166#assertNoObserverIdentifiers`), and a distinct-observer floor above the sample floor (`:98#MIN_DISTINCT_OBSERVERS_PER_BAND`). W because its only feature-surface consumer is the maturity gate, and that gate's flag is not merely FALSE in production — it is ABSENT, because 2977 is unapplied. |
 | L246 | N | W | §22's second clause — *"zero Portava observations"* — is no longer about definition. The count is produced (`artifacts/api-server/src/services/layover/LayoverObservationAggregate.ts:138#maturityObservationCount`, set at `:301#maturityObservationCount`), reaches the ladder through `artifacts/api-server/src/services/airport/layoverMaturityGate.ts:139#maturitySignalsFor`, and the L3 rung is now `reachable` on measured grounds (`artifacts/api-server/src/services/airport/layoverMaturity.ts:176#L3_PORTAVA_OBSERVED`). W: the consumption is behind the absent flag, and how many rows production actually holds was not measurable from here. The first clause — external live signals — is untouched and still zero. |
 | L249 | N | W | `featureAllowedAt` has its first consumer (`artifacts/api-server/src/services/airport/layoverMaturityGate.ts:231#landsideMaturityDecision`), applied to both landside gates in `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:495#landsideMaturityDecision` and recorded in the audit event with the flag's value beside it, so a stored card says which regime produced it (`:849#gateEnforced`). W and not C by L128's convention: the flag `artifacts/api-server/src/services/airport/layoverMaturityGate.ts:77#LAYOVER_MATURITY_GATE_FLAG` is seeded FALSE by 2977, and 2977 is not applied to production. |
@@ -7809,8 +7804,8 @@ that this is their last statement, and the marker is gone from it:
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L164 | N | N | NOT-BUILT, and no longer unguarded. No file on the layover client surface imports `expo-location` and none calls a location permission or watch API — asserted by a source walk, not by a reviewer's reading (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:124#expo-location`, `:136#out.push`). The prohibition still holds by absence; the difference is that ending the absence now turns a test over. |
-| L168 | N | N | Same walk, second case: no `expo-image-picker`, `expo-contacts`, `expo-camera` or `expo-media-library` import anywhere on the surface and no picker or contacts call (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:128#expo-(image-picker|contacts|camera|media-library)`, `:136#out.push`). Guarded absence, same verdict. |
+| L164 | N | N | NOT-BUILT, and no longer unguarded. No file on the layover client surface imports `expo-location` and none calls a location permission or watch API — asserted by a source walk, not by a reviewer's reading (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:133#expo-location`, `:145#out.push`). The prohibition still holds by absence; the difference is that ending the absence now turns a test over. |
+| L168 | N | N | Same walk, second case: no `expo-image-picker`, `expo-contacts`, `expo-camera` or `expo-media-library` import anywhere on the surface and no picker or contacts call (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:137#expo-(image-picker|contacts|camera|media-library)`, `:145#out.push`). Guarded absence, same verdict. |
 
 The guard was watched RED before it was trusted: adding a file that imports one
 of the named modules turns it over, which is the only reason an absence test is
@@ -8411,18 +8406,18 @@ behind `requireAdmin`. They are unchanged by this lane.
 
 ### 47.2 What was built
 
-`travel-buddy-standalone/app/admin/airports.tsx:73#export default function AdminAirportsScreen(`:
+`travel-buddy-standalone/app/admin/airports.tsx:67#export default function AdminAirportsScreen(`:
 search the profiles by IATA code, name or city (30 shown at a time; the list has 3,206 rows in
 production); add or edit one (the route upserts on the IATA code); select one to list and add its
 caution zones. Both forms are validated against the route schemas before a request by
-`travel-buddy-standalone/src/services/adminConsole.ts:276#export function buildAirportProfileBody(`
-and `travel-buddy-standalone/src/services/adminConsole.ts:305#export function buildCautionZoneBody(`.
+`travel-buddy-standalone/src/services/adminConsole.ts:297#export function buildAirportProfileBody(`
+and `travel-buddy-standalone/src/services/adminConsole.ts:326#export function buildCautionZoneBody(`.
 The route already refuses (503) rather than serving an empty list when profiles cannot be read; the
 screen shows that refusal as an error with a retry.
 
 ### 47.3 Tests and mutations
 
-`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:233#describe('Airports (LAY-F16)'`
+`travel-buddy-standalone/app/admin/__tests__/AdminConsoleScreens.component.test.tsx:271#describe('Airports (LAY-F16)'`
 (3 cases) and the airport-builder cases in
 `travel-buddy-standalone/src/services/__tests__/adminConsole.services.component.test.ts`. Mutation: a
 failed profile read rendered as "no airport profile exists yet" (1 red), restored by sha256.
@@ -8462,9 +8457,9 @@ was written to any hosted database. Paths are repository-relative, as in §41.
 2. **The buddies list arrived as `[]`** (L254, L273, L294; §23.8's open client half). The client dropped
    the server's `safetyGate`, `reason` and `degraded` fields, threw on an offline fetch and stored `[]`.
    So an outage, the gate's refusal and a switched-off marketplace all rendered as no section at all.
-   `travel-buddy-standalone/src/services/layover.ts:1521#export async function getLayoverBuddies(` now
+   `travel-buddy-standalone/src/services/layover.ts:1527#export async function getLayoverBuddies(` now
    resolves the whole answer, and
-   `travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:240#function BuddiesNotice(`
+   `travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:239#function BuddiesNotice(`
    says which case it is. `availableDuringLayover: null` reads as "not checked", not as false.
 3. **Starting a layover hid the server's sentence** (L294). Every refusal, including "already departed",
    read "Please try again". A failed airport search read "no airport matches", and a slow answer to "TP"
@@ -8472,9 +8467,9 @@ was written to any hosted database. Paths are repository-relative, as in §41.
    `travel-buddy-standalone/src/services/layover.ts:907#export async function createLayoverSession(` and
    `travel-buddy-standalone/src/services/layover.ts:855#export async function searchAirports(` now resolve
    outcomes, and the sheet tickets its searches
-   (`travel-buddy-standalone/src/components/layover/LayoverModeSheet.tsx:142#if (ticket !== searchTicket.current) return;`).
+   (`travel-buddy-standalone/src/components/layover/LayoverModeSheet.tsx:146#if (ticket !== searchTicket.current) return;`).
 4. **A layover started from a trip was not linked to it** (L267).
-   `travel-buddy-standalone/app/trip/[id].tsx:877#tripId={trip.id}`. Detection from the trip's segments
+   `travel-buddy-standalone/app/trip/[id].tsx:1000#tripId={trip.id}`. Detection from the trip's segments
    (L169) is still unbuilt.
 5. **The crew card spun forever offline** (L294). `getLayoverCrew` had no `try`, so the rejection escaped
    a floated `refresh()`. The card now says "could not be loaded" with a retry, and only the newest of
@@ -8494,7 +8489,7 @@ was written to any hosted database. Paths are repository-relative, as in §41.
    The device keeps it
    (`travel-buddy-standalone/src/lib/layoverPlanCache.ts:167#function normaliseCrewPoint(`), and the
    offline card says it
-   (`travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:151#layover-cached-plan-crew-point`).
+   (`travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:156#layover-cached-plan-crew-point`).
    `crew_unreadable` is said as a failed read, never as "you are not in a crew".
 8. **The abort said the wrong reason** (L144).
    `artifacts/api-server/src/services/layover/LayoverCrewAbortNotice.ts:292#if (!request.enabled) return untold("crew_notify_not_enabled");` (**SUPERSEDED by §73**: this cited the hard-coded reason in `LayoverSafeReturnService.ts`; it is now the flag-OFF answer of `tellCrewOfAbort`. Anchor re-pointed).
@@ -8518,7 +8513,7 @@ was written to any hosted database. Paths are repository-relative, as in §41.
 - **L203 stays N.** The membership half is enforced in application code. The location half still has no
   grant store (§28.2), and that is an owner consent decision.
 - **L254, L273 and L294 stay W.** The client half of §23.8 is closed (48.1 items 2, 3 and 5). §19.4's
-  night arm, the `layover` category credential and C2's handler-unskippable degraded confidence are
+  night arm, the `layover` category credential (missing at that time; the category exists now, corrected 2026-12-28, §19.4) and C2's handler-unskippable degraded confidence are
   untouched.
 - **L267 stays W.** The trip link is real (48.1 item 4). Passing flight segments into session creation
   is L169's detection, which is unbuilt.
@@ -8623,9 +8618,9 @@ touched, no migration was added or applied, and nothing was written to or read f
    (`artifacts/api-server/src/scripts/checkLayoverDecisionDiff.ts:64#const report = compareToGolden(`) and is
    wired into `check:all` (`artifacts/api-server/scripts/run-all-checks.sh:266#check:layover-decision-diff`).
    Deadlines that moved LATER are printed first — the direction that strands a traveller.
-3. **A Memory of the layover** (L275). `artifacts/api-server/src/routes/memories.ts:3568#router.post("/memories/from-layover/:sessionId"`
+3. **A Memory of the layover** (L275). `artifacts/api-server/src/routes/memories.ts:3694#router.post("/memories/from-layover/:sessionId"`
    turns a COMPLETED layover, on the traveller's request from the end sheet
-   (`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:79#layover-end-memory-election`),
+   (`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:85#layover-end-memory-election`),
    into one private, unpublished Memory carrying city, country and the layover window — never a
    coordinate, place id or operational input (§3 L19).
 4. **The outcome writer** (L32, and L10/L174/L195/L214 through it).
@@ -8643,8 +8638,8 @@ touched, no migration was added or applied, and nothing was written to or read f
 | L101 | W | C | §19.5 wrote the condition for this move in its own words: *"Four of L101's five nouns are enforced. The fifth, operational state, is not."* The fifth is enforced now (49.1 item 1), on the production path: `artifacts/api-server/src/services/airport/__tests__/layoverCompassOperationalBoundary.test.ts` line 168 (`a 'your flight is delayed' answer is not published`) — a citation into code that lead ruling L-CL02d removed after `2deef829a` drives `answerLayoverQuestion` with an injected model answer and asserts the refused sentence is not what is published. 31 cases; 10/10 mutants killed. §19.7 had already falsified the row's "unreachable from the app" clause. **Caveat, stated rather than buried:** all five checks are sentence-scoped PATTERNS. A paraphrase outside them — "you have loads of time" is not in `SAFE_TO_LEAVE` — still passes. The same caveat applied to the four nouns §19.5 counted as enforced; this pass applies that standard, it does not raise it. Verified against a model double, not a live provider (§22.4's caveat). |
 | L3 | W | C | The row's evidence — *"Nothing checks the prose against the deterministic verdict"* — has been false since §19.5 added `risk_band_widened`, and was never re-graded. The prose is now checked against the certified record on all five axes the structured answer carries (deadline, usable window, entry, risk band, operational state), and a violating answer is replaced by the deterministic one (`artifacts/api-server/src/services/airport/LayoverCompassService.ts` line 824 (`violations.push(...operationalStateViolations(answer))`) — a citation into code that lead ruling L-CL02d removed after `2deef829a`). Same caveat as L101 — a pattern filter, not a proof — and the most contestable move in this section. |
 | L241 | N | W | *"Decision-diff CI comparing old/new engine behaviour over historical/synthetic corpora."* The SYNTHETIC half is built and runs in `check:all` (49.1 item 2). `artifacts/api-server/src/test/layoverDecisionDiffCheck.test.ts` (its block "the comparison goes red on every change a reviewer must see") proves red on a later deadline, an earlier one, a verdict flip, a scenario added or removed and a vacuous comparison; 19 cases; 4 engine mutants (RETURN_SOON_LEAD_MIN, SAFETY_CRITICAL_PERCENTILE, both exit-delay terms) and 8 differ mutants, 12/12 killed, and the script itself exits 1 under the RETURN_SOON mutant. **W, not C**: the HISTORICAL half needs stored decisions (`layover_certified_computations`, 2700, unapplied). §27.7 filed this row under (b) for the whole sentence; only the historical half belongs there. |
-| L156 | W | C | **Stale since 2026-09-22.** The row reads *"Not wired into any route or client"* and §29.1 named exactly what would close it: *"(b) have the client implement the same rule and pin it to this one with a shared fixture"*. Commit `5dbd364bf` did (b) the same day and nobody re-graded the row: `travel-buddy-standalone/app/layover/[id].tsx:675#localReplan(cachedDeadlineAsBundle(cached), {` asks the pinned mirror when the overview cannot be loaded, and `travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:182#layover-cached-plan-replan` shows the conservative figure when the inputs suffice and the refusal plus the last certified deadline when they do not — §16's "otherwise show unavailable/stale". Tests: `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.cachedPlan.component.test.tsx:330#layover-cached-plan-replan` (both arms) and `travel-buddy-standalone/src/components/layover/__tests__/layoverLocalReplan.test.ts`, whose fixture was generated by executing the server's `localReplan`. Re-proved here: removing the call kills 2 cases, forcing `allowed = true` kills 1. |
-| L73 | N | W | **Stale.** The row reads *"Nothing is cached (§16)."* The certified deadline and the certified plan/area are cached on every successful overview read (`travel-buddy-standalone/app/layover/[id].tsx:294#void cacheCertifiedDeadline(id, ovRead.overview.offlineBundle);`, `travel-buddy-standalone/src/lib/layoverPlanCache.ts:234#export async function cacheCertifiedPlan(`), i.e. before the traveller leaves. **W**: the ROUTE half cannot be cached because there is no routing provider (L152), and the app caches rather than REQUIRING the cache before a landside departure. |
+| L156 | W | C | **Stale since 2026-09-22.** The row reads *"Not wired into any route or client"* and §29.1 named exactly what would close it: *"(b) have the client implement the same rule and pin it to this one with a shared fixture"*. Commit `5dbd364bf` did (b) the same day and nobody re-graded the row: `travel-buddy-standalone/app/layover/[id].tsx:734#localReplan(cachedDeadlineAsBundle(cached), {` asks the pinned mirror when the overview cannot be loaded, and `travel-buddy-standalone/src/components/layover/LayoverOfflinePlanCard.tsx:187#layover-cached-plan-replan` shows the conservative figure when the inputs suffice and the refusal plus the last certified deadline when they do not — §16's "otherwise show unavailable/stale". Tests: `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.cachedPlan.component.test.tsx:330#layover-cached-plan-replan` (both arms) and `travel-buddy-standalone/src/components/layover/__tests__/layoverLocalReplan.test.ts`, whose fixture was generated by executing the server's `localReplan`. Re-proved here: removing the call kills 2 cases, forcing `allowed = true` kills 1. |
+| L73 | N | W | **Stale.** The row reads *"Nothing is cached (§16)."* The certified deadline and the certified plan/area are cached on every successful overview read (`travel-buddy-standalone/app/layover/[id].tsx:370#void cacheCertifiedDeadline(id, answer.offlineBundle);`, `travel-buddy-standalone/src/lib/layoverPlanCache.ts:234#export async function cacheCertifiedPlan(`), i.e. before the traveller leaves. **W**: the ROUTE half cannot be cached because there is no routing provider (L152), and the app caches rather than REQUIRING the cache before a landside departure. |
 
 ### 49.3 Re-measured, verdict held
 
@@ -8693,7 +8688,7 @@ at the tail; nothing cited moved). The outcome row takes `left_airport` and the 
 (`artifacts/api-server/src/services/layover/LayoverCheckpointStore.ts:130#export function observedReturnFrom(`),
 NULL — never false — when nothing was reported or nothing could be read. The client control renders only
 when the overview's `persisted` field says the gate is on
-(`travel-buddy-standalone/src/components/layover/LayoverSafeReturnCard.tsx:263#checkpointCapability(overview) === 'on'`),
+(`travel-buddy-standalone/src/components/layover/LayoverSafeReturnCard.tsx:275#checkpointCapability(overview) === 'on'`),
 says on screen that a report does not change the return time, and a report provably does not: the suite
 reads the overview before and after one. Tests: `artifacts/api-server/src/test/layoverCheckpoints.test.ts`
 (17 cases; 13/13 mutants killed), seven cases appended to `LayoverSafeReturnCard.component.test.tsx` and
@@ -8820,7 +8815,7 @@ through `artifacts/api-server/src/routes/airport.ts:4835#router.put("/airport/se
 counts, per intent, only the ids `cityPresence` already cleared (same city, opted in, not blocked either way,
 sharing not paused) and only while each window is open — never an id, a name or a window on the wire. The
 client control renders only when the overview's `share.intentsEnabled` says the surface exists
-(`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:164#intentsEnabled && shareEnabled && sessionId`).
+(`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:163#intentsEnabled && shareEnabled && sessionId`).
 Tests: `artifacts/api-server/src/test/layoverPresenceIntents.test.ts` (31 cases, 23/23 mutants killed — eleven
 survived earlier drafts and were pinned, among them each GET read failing alone and the viewer's own record) and
 two jest suites (12 + 3 dashboard pass-through cases).
@@ -8873,8 +8868,8 @@ moves, no flag was touched, and no database was contacted.
 §51.1 says the intents surface serves counts and "never an id, a name or a window on the wire". That holds for
 the intents read itself, and it is not enough. While `layover_presence_ladder_enabled` is OFF (its seed, from
 migration 2740), the presence read answers with the cleared roster: `disclosePresence` returns
-`artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts:542#level: "L2_DISCOVERY"` carrying
-`artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts:546#travelers: input.travelers` through
+`artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts:541#level: "L2_DISCOVERY"` carrying
+`artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts:545#travelers: input.travelers` through
 `artifacts/api-server/src/routes/airport.ts:3560#router.get("/airport/sessions/:id/presence"`. A viewer who reads
 that roster and then `artifacts/api-server/src/routes/airport.ts:4782#router.get("/airport/sessions/:id/presence/intents"`
 learns, whenever the cleared crew is ONE traveller, exactly what that named person is open to — the verifier's
@@ -8987,7 +8982,7 @@ flipped no flag.
   `artifacts/api-server/src/domain/trips/policies/privateAnchorAccess.ts:225#if (access.status !== "ok") return false;`
   now refuses before the grants map is consulted, so `{ status: "unread" }` carrying a grant no longer admits the
   grantee (probe P8b). Case:
-  `artifacts/api-server/src/test/safeReturnPrivatePlanItems.test.ts:269#an UNREAD access is owner-only even when its grants map holds the creator's grant`.
+  `artifacts/api-server/src/test/safeReturnPrivatePlanItems.test.ts:293#an UNREAD access is owner-only even when its grants map holds the creator's grant`.
   The mutant that deletes the line is killed. The seam is still lane C's to rebind; this guard travels with it.
 - **The presence `.neq("user_id")` is load-bearing.** A second, manual-city session of the viewer's in the same city
   is excluded only by that line, and
@@ -9063,12 +9058,12 @@ The answer reports what was done (`modelProse.mode`, `droppedSentences`). §50.1
 
 What the alerts do:
 - **Scheduling.** Local notifications are scheduled on the phone at RETURN_SOON (deadline − 30 min) and RETURN_NOW (the deadline), from the server's certified hard return time only (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:184#export function planReturnAlerts(`).
-- **Permission.** `syncReturnAlerts` never asks for permission. A denial is shown as a denial, and "nobody has asked" is offered "Turn on" (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:311#export async function syncReturnAlerts(`).
+- **Permission.** `syncReturnAlerts` never asks for permission. A denial is shown as a denial, and "nobody has asked" is offered "Turn on" (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:510#export function syncReturnAlerts(`).
 - **Rescheduling.** The alerts are rescheduled only when the deadline moves by 5 minutes or more, the same figure as the server's `REMINDER_MATERIAL_DRIFT_MIN`.
 - **Cancelling.** The ids are stored per session, so a later mount, or the end of the layover, cancels what an earlier mount scheduled.
 - **Device refusal.** A schedule the device refuses is undone and reported `unavailable`, never half on.
 
-Held by `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:76#with permission granted, both alerts are scheduled at the certified instants and stored`, `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:117#a MATERIAL move cancels both old alerts`, `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:137#a schedule the device refuses is UNAVAILABLE`, and the dashboard's `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:186#with notifications allowed, RETURN_SOON and RETURN_NOW are scheduled`. Mutants R1–R9 are killed.
+Held by `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:76#with permission granted, both alerts are scheduled at the certified instants and stored`, `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:128#a MATERIAL move cancels both old alerts`, `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.component.test.ts:148#a schedule the device refuses is UNAVAILABLE`, and the dashboard's `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:186#with notifications allowed, RETURN_SOON and RETURN_NOW are scheduled`. Mutants R1–R9 are killed.
 
 **No row moves on it, and each says why:**
 - L41 still asks for a HIGH-PRIORITY notification. The alert fires at RETURN_SOON at default priority; Android channel importance and iOS time-sensitive delivery are not set, and the latter needs an entitlement.
@@ -9111,8 +9106,8 @@ Three rows move up.
 The verifier accepted the wave with required fixes. Each fix below is on the wave-2 branch, after the merge of `main` `3f5ca6a60` (#637). Every new case was mutation-proved: the fix was reverted, the case went red, and the fix was restored.
 
 - **F1: an ended layover re-armed its return alerts.** The verifier confirmed it with a jest probe. The overview serves the bundle's deadline for any owned session. Opening a completed layover from history scheduled "Head back to TPE now" for a flight that had gone. Now:
-  - the dashboard cancels and clears the alerts for any status outside the server's live set (`travel-buddy-standalone/app/layover/[id].tsx:475#if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:302#export const RETURN_ALERT_LIVE_STATUSES`);
-  - three dashboard cases cover completed, cancelled and expired (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:268#an ENDED layover`);
+  - the dashboard cancels and clears the alerts for any status outside the server's live set (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:449#if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:303#export const RETURN_ALERT_LIVE_STATUSES`);
+  - three dashboard cases cover completed, cancelled and expired (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:287#an ENDED layover`);
   - minor 10 is closed too: alerts the device cannot record are undone, so a later mount cannot stack a second pair.
 - **F2: L3 and L101 were graded C on a vocabulary.** Five of the verifier's eight paraphrases walked past the five-topic list on a YES session. Two examples: "ample margin to venture beyond the terminal" and "the cathedral is a short cab away".
   - By the lead's ruling, a question about LEAVING now shows the certified server text only (`LayoverCompassService.ts` line 189 as it stood at `8ca845896` (`if (input.involvesLeaving) {`; removed by lead ruling L3-FC-3, §54.11)). That rests on the question, never on the model's words, and the verifier's eight sentences are cases.
@@ -9189,8 +9184,8 @@ There are planted-violation cases for both scans (`artifacts/api-server/src/test
 **L200 and L199 stay `W`**, for §54.4's reason: 3620 is applied nowhere.
 
 **F5 — two test gaps on §54.8's F1, closed:**
-- N14: a `returning` session keeps both alerts (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:228#a RETURNING layover keeps its alerts`).
-- N12: an active session that a re-read reports ended cancels its alerts AND clears the "Return alerts on" sentence (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:250#an ACTIVE layover that the server then reports ENDED`).
+- N14: a `returning` session keeps both alerts (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:247#a RETURNING layover keeps its alerts`).
+- N12: an active session that a re-read reports ended cancels its alerts AND clears the "Return alerts on" sentence (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:269#an ACTIVE layover that the server then reports ENDED`).
 
 Both mutants are killed. The client's status type now includes `returning` (`travel-buddy-standalone/src/services/layover.ts:75#'returning' (migration 2741)`). L41, L18, L99 and L272 keep their grades.
 
@@ -9236,7 +9231,7 @@ The verifier found a disagreement on unknown minutes. The L3-FC-3 gate required 
 Both the "you can leave" sentence and the "Safe" note are now reached only through `layoverModelMayAnswer`, one predicate (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:188#if (!layoverModelMayAnswer(record, usableMin)) {`, `artifacts/api-server/src/services/airport/LayoverCompassService.ts:226#if (!layoverModelMayAnswer(record, usableMin) || usableMin < 60)`).
 - An unknown window reads "Your usable time on this layover could not be confirmed", and its note is not recommended.
 - The airport facts never print a non-finite count.
-- Cases: `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:372#F2: an UNKNOWN usable window` and `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:403#F2 end to end`.
+- Cases: `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:376#F2: an UNKNOWN usable window` and `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:407#F2 end to end`.
 - Mutants F2-M1 to F2-M3 are killed.
 
 L3 and L101 stay `W`, for §54.11's reason (the `/compass/ask` sibling).
@@ -9244,7 +9239,7 @@ L3 and L101 stay `W`, for §54.11's reason (the `/compass/ask` sibling).
 ### §54.13 The fourth verification (`07b3023b4`), F-W2: a non-finite window is no window. NO ROW MOVES
 
 The verifier found that `Infinity` and an overflowed `1e308 * 10` passed the gate's `>= 30`, so the text printed "about Infinity minutes … You can leave". The minutes come from date arithmetic, so no input that reaches the route could produce this. The gate now also requires a finite number (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:125#Number.isFinite(usableMinutes) && usableMinutes >= 30`), and so does the note's refusal branch: a non-finite window is not recommended, as NaN is.
-- Case: `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:382#F-W2: a NON-FINITE window`.
+- Case: `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:386#F-W2: a NON-FINITE window`.
 - Mutants FW1 and FW2 are killed.
 
 **Lane L's verifier: the fallback.** Lane L's verifier read `main`'s copy of this door. There, a model failure or a refused answer fell back to `deterministicAnswer`, gated only on `verdict === "no"`, which said "You can leave the airport" on `stay_airside`, `tight` and `entry_unverified`; and the model was called on every verdict. On this branch both have been gone since `a93777ee5` (§54.11). One `You can leave the airport` sentence remains, and it sits past the gate. The model has one call site, and it sits past the L3-FC-3 early return. Two pins make this explicit:
@@ -9279,7 +9274,7 @@ Tests:
 
 ### §55.2 L7 and L256: the Layover engine is inside `check:no-money-in-ranking`
 
-Both rows were `N ∅`, an unguarded absence: nothing paid reached the layover path, and nothing refused one being added. The guard scanned one Layover file. Its scope now names `services/airport` and `services/layover` (`artifacts/api-server/src/scripts/checkNoMoneyInRanking.ts:195#{ path: "services/airport", group: "ranker",`, `artifacts/api-server/src/scripts/checkNoMoneyInRanking.ts:196#{ path: "services/layover", group: "ranker",`).
+Both rows were `N ∅`, an unguarded absence: nothing paid reached the layover path, and nothing refused one being added. The guard scanned one Layover file. Its scope now names `services/airport` and `services/layover` (`artifacts/api-server/src/scripts/checkNoMoneyInRanking.ts:197#{ path: "services/airport", group: "ranker",`, `artifacts/api-server/src/scripts/checkNoMoneyInRanking.ts:198#{ path: "services/layover", group: "ranker",`).
 
 - **L7:** that covers the recommendation ordering.
 - **L256:** that covers every file that computes the window, the verdict, the buffers or the return deadline.
@@ -9331,7 +9326,7 @@ Tests:
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L7 | N | N | NOT-BUILT, and no longer unguarded. Commercial ranking cannot enter the layover recommendation ordering without failing the build: `check:no-money-in-ranking` scans `services/airport` (`artifacts/api-server/src/scripts/checkNoMoneyInRanking.ts:195#{ path: "services/airport", group: "ranker",`), and `artifacts/api-server/src/test/noMoneyInRankingCheck.test.ts:538#K13. the Layover engine is in scope` fails a sponsored term in it. Guarded absence, held at `N` as L164 is, pending the lead's ruling (§55.2). |
+| L7 | N | N | NOT-BUILT, and no longer unguarded. Commercial ranking cannot enter the layover recommendation ordering without failing the build: `check:no-money-in-ranking` scans `services/airport` (`artifacts/api-server/src/scripts/checkNoMoneyInRanking.ts:197#{ path: "services/airport", group: "ranker",`), and `artifacts/api-server/src/test/noMoneyInRankingCheck.test.ts:538#K13. the Layover engine is in scope` fails a sponsored term in it. Guarded absence, held at `N` as L164 is, pending the lead's ruling (§55.2). |
 | L256 | N | N | Same guard. Its scope covers every file that computes a safety constraint (LayoverSafetyEngine, LayoverFeasibility, LayoverEnvelope, LayoverConstraints, LayoverReturnCorridor, AirportProfileService) and `services/layover`, and K13 fails a merchant term in the safety engine. Guarded absence, held at `N` pending the same ruling. |
 | L155 | N | W | Return phrases in the airport's language are cached with the bundle and on the device when the plan leaves the airport (`artifacts/api-server/src/services/airport/layoverPhrases.ts:222#export function layoverPhrasesFor(`; `artifacts/api-server/src/test/layoverDegradedOffline.test.ts:293#§16 L155 — the return phrases the plan requires`). `W`: 13 single-language countries only, and keyed to the return rather than to each stop. |
 
@@ -9348,20 +9343,20 @@ Tests:
 ### §55.7 The lead's rulings applied (2026-10-07): four prohibitions move to `C ⌀`, and L163's erasure is built
 
 **Guarded prohibitions.** The lead ruled that §1's prohibition rule already decides the question. `C` is right when "a concrete artifact … refuses it". A CI guard qualifies when it meets three conditions: it covers the FULL scope, it runs in the always-run tier, and a test fails on a planted violation. `⌀` marks a `C` whose guarded path is empty. §55.2's hold is withdrawn:
-- **L7 and L256.** `check:no-money-in-ranking` runs in the static tier and scans the whole Layover engine (`artifacts/api-server/src/scripts/checkNoMoneyInRanking.ts:195#{ path: "services/airport", group: "ranker",`). K13 plants a sponsored term and a merchant term (`artifacts/api-server/src/test/noMoneyInRankingCheck.test.ts:538#K13. the Layover engine is in scope`).
-- **L164 and L168.** The source walk now derives its scope from every non-test `.ts`/`.tsx` path under `src/` and `app/` that names "layover" or "airport": 38 files, including the session context and the admin airports screen that the old list missed (`layoverSensingCadence.test.ts` case "the scope is the whole surface" (as it stood at `ab67f861b`; replaced by the import-graph scope, §55.12)). Two planted violations, a location prompt and a contacts read, are caught (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:512#PLANTED violations are caught`). The file runs in the mobile node:test runner, which CI's standalone check:all runs. Mutants G1–G4 are killed: the scope narrowed back to two directories, the import rule broken, the contacts rule dropped, and a real import planted in the session context.
+- **L7 and L256.** `check:no-money-in-ranking` runs in the static tier and scans the whole Layover engine (`artifacts/api-server/src/scripts/checkNoMoneyInRanking.ts:197#{ path: "services/airport", group: "ranker",`). K13 plants a sponsored term and a merchant term (`artifacts/api-server/src/test/noMoneyInRankingCheck.test.ts:538#K13. the Layover engine is in scope`).
+- **L164 and L168.** The source walk now derives its scope from every non-test `.ts`/`.tsx` path under `src/` and `app/` that names "layover" or "airport": 38 files, including the session context and the admin airports screen that the old list missed (`layoverSensingCadence.test.ts` case "the scope is the whole surface" (as it stood at `ab67f861b`; replaced by the import-graph scope, §55.12)). Two planted violations, a location prompt and a contacts read, are caught (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:531#PLANTED violations are caught`). The file runs in the mobile node:test runner, which CI's standalone check:all runs. Mutants G1–G4 are killed: the scope narrowed back to two directories, the import rule broken, the contacts rule dropped, and a real import planted in the session context.
 
 **L163, built under the lead's ruling adopting OD-MAP-4** (`docs/ops/owner-decisions-20261004.md`, OD-MAP-4: a pseudonymised, access-restricted audit record kept for up to 12 months, then deleted).
 
-Account deletion now runs a FATAL layover block (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1428#const layoverEventsOk = await step(steps, "pseudonymise_layover_events"`). It does three things, in this order:
+Account deletion now runs a FATAL layover block (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1496#const layoverEventsOk = await step(steps, "pseudonymise_layover_events"`). It does three things, in this order:
 1. **Pseudonymises the events.** Each loses its user and session, gets one random pseudonym for this deletion, has its metadata emptied, and gets a `retain_until` 365 days out.
 2. **Deletes the traveller's crew memberships.**
-3. **Deletes the sessions** (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1450#const layoverSessionsOk`). Every other layover table goes with them through the session cascade.
+3. **Deletes the sessions** (`artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts:1518#const layoverSessionsOk`). Every other layover table goes with them through the session cascade.
 
 Migration 3621 makes that representable: a nullable user and session, the session FK set to SET NULL, and the `layover_events_identity_or_pseudonym` CHECK (`artifacts/api-server/src/migrations/3621_layover_erasure_audit_pseudonym.sql:87#layover_events_identity_or_pseudonym CHECK`). That CHECK refuses a pseudonym next to a user id, and any retention past 12 months. `artifacts/api-server/src/lib/layoverAuditRetentionScheduler.ts:302#export function runLayoverAuditRetentionSweep(` deletes each row at `retain_until`. The dispositions manifest records `layover_events` as RETAINED_WITH_REASON (`artifacts/api-server/src/lib/deletionDispositions.ts:306#table: "layover_events",`) and the rest as erased.
 
 Tests:
-- `artifacts/api-server/src/test/accountDeletionLayover.test.ts:101#pseudonymises the events, then deletes the crew memberships, then the sessions` and `artifacts/api-server/src/test/accountDeletionLayover.test.ts:142#a FAILED pseudonymisation deletes no session`, eight cases;
+- `artifacts/api-server/src/test/accountDeletionLayover.test.ts:124#pseudonymises the events, then deletes the crew memberships, then the sessions` and `artifacts/api-server/src/test/accountDeletionLayover.test.ts:165#a FAILED pseudonymisation deletes no session`, eight cases;
 - `artifacts/api-server/src/test/layoverAuditRetention.test.ts:74#deletes pseudonymised rows past retain_until, and only those`, ten cases including 3621's static shape;
 - the real-database suite's B7, which runs only on CI's harness.
 
@@ -9373,8 +9368,8 @@ Mutants D1–D8, S1–S4, M1, M2 and P1 are all killed (15 of 15).
 | --- | --- | --- | --- |
 | L7 | N | C | `C ⌀` (lead ruling, 2026-10-07): a full-scope, static-tier guard whose K13 fails a planted sponsored term in the layover recommendation ordering (`artifacts/api-server/src/test/noMoneyInRankingCheck.test.ts:538#K13. the Layover engine is in scope`). No commercial input exists, so the guarded path is empty. |
 | L256 | N | C | `C ⌀`: the same guard covers every file that computes a safety constraint, and K13 fails a planted merchant term in the safety engine. |
-| L164 | N | C | `C ⌀`: no layover/airport client file imports or calls a location permission or watch API. The scope is derived and complete (`layoverSensingCadence.test.ts` case "the layover surface imports no location API at all" (as it stood at `ab67f861b`; the path-named scope §55.12 withdraws)), and a planted prompt fails (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:512#PLANTED violations are caught`). |
-| L168 | N | C | `C ⌀`: the same walk forbids photo, camera, media-library and contacts modules and calls (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:420#nothing the layover surface reaches asks for photos or contacts`), and a planted contacts read fails. |
+| L164 | N | C | `C ⌀`: no layover/airport client file imports or calls a location permission or watch API. The scope is derived and complete (`layoverSensingCadence.test.ts` case "the layover surface imports no location API at all" (as it stood at `ab67f861b`; the path-named scope §55.12 withdraws)), and a planted prompt fails (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:531#PLANTED violations are caught`). |
+| L168 | N | C | `C ⌀`: the same walk forbids photo, camera, media-library and contacts modules and calls (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:439#nothing the layover surface reaches asks for photos or contacts`), and a planted contacts read fails. |
 
 ### §55.8 Headline
 
@@ -9390,8 +9385,8 @@ Mutants D1–D8, S1–S4, M1, M2 and P1 are all killed (15 of 15).
 
 - **L120: the route half is built, the gate half has no data.**
   - **The requirement:** "When RETURN_NOW is active, suppress exploration-first affordances and prioritise airport route/gate."
-  - **The new piece.** The suppression half was L141's collapse, and the CTA was L42's switch. In the certified return posture, the footer's exploration slot ("Ask locals") now gives way to **Directions** to this airport's coordinate (`travel-buddy-standalone/app/layover/[id].tsx:1064#returnCardFirst && airportPoint ? (`). The route comes from the phone's own maps app: Apple Maps `daddr` on iOS, Google Maps directions elsewhere (`travel-buddy-standalone/src/lib/maps.ts:74#export function directionsUrl(`). The app reads no location to do it. An airport at 0,0, which is the column's default, keeps the old slot rather than guess.
-  - **Tests:** the dashboard gains three cases (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:664#L120 — at RETURN_NOW the footer offers directions`), and a URL suite has two. Mutants R1–R5 are killed.
+  - **The new piece.** The suppression half was L141's collapse, and the CTA was L42's switch. In the certified return posture, the footer's exploration slot ("Ask locals") now gives way to **Directions** to this airport's coordinate (`travel-buddy-standalone/app/layover/[id].tsx:1190#dock.side === 'directions' && airportPoint ? (`, chosen by `travel-buddy-standalone/src/components/layover/layoverReturnFacts.ts:226#at.returnFirst && at.directions ? 'directions' : 'locals'`). The route comes from the phone's own maps app: Apple Maps `daddr` on iOS, Google Maps directions elsewhere (`travel-buddy-standalone/src/lib/maps.ts:74#export function directionsUrl(`). The app reads no location to do it. An airport at 0,0, which is the column's default, keeps the old slot rather than guess.
+  - **Tests:** the dashboard gains three cases (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.safeReturn.component.test.tsx:666#L120 — at RETURN_NOW the footer offers directions`), and a URL suite has two. Mutants R1–R5 are killed.
   - **Still `W`:** there is no gate or terminal context to prioritise, because `terminal_info` is null on every production airport (L143). That needs data, not code.
 - **L205: re-read, still `W`, not built here.** Every layover route reads through the service-role client. Making owner reads go through RLS needs three things the platform does not have:
   - a user-scoped PostgREST client, built with the anon key and the caller's JWT; `lib/supabase.ts` builds one client, the service client;
@@ -9452,18 +9447,18 @@ The count is withheld WHOLE (`roster_visible`) whenever the viewer can name anyo
 Rules 1 (k = 5) and 2 (the ladder) are unchanged.
 
 Tests:
-- The verifier's join-then-compare probe now runs through the real join route (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:648#the probe through the REAL join route`): before the join, a number; after it, none; no intent reads a different number; leaving the crew restores the same number.
-- Two viewers read identical numbers, one of them blocked by a counted traveller (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:673#two viewers`).
+- The verifier's join-then-compare probe now runs through the real join route (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:651#the probe through the REAL join route`): before the join, a number; after it, none; no intent reads a different number; leaving the crew restores the same number.
+- Two viewers read identical numbers, one of them blocked by a counted traveller (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:676#two viewers`).
 - Mutants PK1 to PK6 are killed.
 
 L27 and L129 stay `N`, and L187 stays `W`: 3900 is applied nowhere and both flags are FALSE.
 
 **F3: the L164/L168 guard's scope was path-named. It now walks the import graph.**
 
-The scope is the transitive closure of relative and `@/` imports from the layover/airport-named files: 207 files where there were 38. It now includes `src/lib/maps.ts` and `DiscoveryMapView.tsx` (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:427#the scope is the import graph`). Planted violations in both are caught (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:512#PLANTED violations are caught`).
+The scope is the transitive closure of relative and `@/` imports from the layover/airport-named files: 207 files where there were 38. It now includes `src/lib/maps.ts` and `DiscoveryMapView.tsx` (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:446#the scope is the import graph`). Planted violations in both are caught (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:531#PLANTED violations are caught`).
 
 The wider scope found that the layover surface REACHES the app-wide location stack: `LayoverMapCard` → `PlaceDetailSheet` → `LocationContext` → `useActiveLocation` → `services/location` (`requestForegroundPermissionsAsync`). `LocationProvider` is mounted once, at the app root, so whatever it requests it requests because the app runs, not because Layover exists. But a scan cannot prove whose prompt it is.
-- **L168 stays `C ⌀`.** The whole closure is guarded with no exception (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:420#nothing the layover surface reaches asks for photos or contacts`).
+- **L168 stays `C ⌀`.** The whole closure is guarded with no exception (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:439#nothing the layover surface reaches asks for photos or contacts`).
 - **L164 moves back to `N`.** Its guard covers the closure minus that named stack (`layoverSensingCadence.test.ts` case "nothing the layover surface reaches asks for location, outside the app-wide location stack" (as it stood at `9e60178be`; replaced by the location-door guard, §70)). The stack is pinned EXACT, and the place picker in it is pinned to prompt for nothing (`layoverSensingCadence.test.ts` case "the app-wide location stack is EXACT" (as it stood at `9e60178be`; replaced by the location-door guard, §70)). The excepted files are exactly where a prompt lives, so this is not a full-scope guard.
 
 Mutants G1 to G5 are killed.
@@ -9514,7 +9509,7 @@ Tests:
 L27 and L129 stay `N`, and L187 stays `W`: 3900 is unapplied and both flags are FALSE.
 
 **F2: the guard now reads what a phone bundles.** The resolver returns EVERY existing Metro platform sibling: `.ios`, `.android`, `.native` and `.web`, across `.ts`, `.tsx`, `.js` and `.jsx`, with `index` forms included. `.js` and `.jsx` are walked as well. The closure is now 209 files; the two `.web.tsx` siblings join, and neither touches location or contacts.
-- A `maps.native.ts` prompt, a `.js` prompt, a `.native.tsx` contacts read and a layover-named `.js` root are all caught (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:438#PLANTED violations in the files a PHONE bundles`).
+- A `maps.native.ts` prompt, a `.js` prompt, a `.native.tsx` contacts read and a layover-named `.js` root are all caught (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:457#PLANTED violations in the files a PHONE bundles`).
 - Mutants N1 to N4 are killed.
 - **L168 stays `C ⌀`** on that scope. **L164 stays `N`**, for §55.12's reason.
 
@@ -9529,13 +9524,13 @@ The headline stays §55.13's: **C=88 W=145 N=63 X=0** over 296.
 - any of the viewer's rosters for the city non-empty (crew card, trip crew, buddy roster): withheld whole (`roster_visible`);
 - otherwise the hourly snapshot of the viewer-invariant `cityIntentPopulation`, with k = 5 applied before it is stored (`presenceCountSnapshot` at `2c32a1f55`; one snapshot for both kinds since D-PRESENCE-K-5, `artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:456#export async function cityPopulationSnapshot(`, §55.16); fewer than 5, zero included, is `below_k`;
 - an unreadable roster, population or snapshot is no number (`unreadable`, `degraded`).
-`disclosePresence` re-applies k on the aggregate rung. `cityPresence` now feeds only the L2 roster, and an inventory case pins that it is called once, under `ladderEnabled ? null :` (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:722#D-PRESENCE-K-4 — every presence COUNT door obeys K-3`). The client shows the L2 roster without a number and says why an aggregate count is withheld; a withheld count never reads as "you're the first" (`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:92#const rosterShown`, `travel-buddy-standalone/src/components/layover/__tests__/LayoverPeopleSection.presenceLadder.component.test.tsx:140#5. L2 with the count withheld`).
+`disclosePresence` re-applies k on the aggregate rung. `cityPresence` now feeds only the L2 roster, and an inventory case pins that it is called once, under `ladderEnabled ? null :` (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:725#D-PRESENCE-K-4 — every presence COUNT door obeys K-3`). The client shows the L2 roster without a number and says why an aggregate count is withheld; a withheld count never reads as "you're the first" (`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:93#const rosterShown`, `travel-buddy-standalone/src/components/layover/__tests__/LayoverPeopleSection.presenceLadder.component.test.tsx:140#5. L2 with the count withheld`).
 
-**F1: the cap never clears a live snapshot.** At the cap, entries from an earlier hour are evicted; if that frees nothing, a NEW key is refused (`snapshot_capacity`, 503) without computing (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:391#function roomFor(`). A flood of free-text cities can only darken new cities for the rest of the hour, never refresh an existing one (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:945#V-R5 F1 — the snapshot cap never clears a live snapshot`).
+**F1: the cap never clears a live snapshot.** At the cap, entries from an earlier hour are evicted; if that frees nothing, a NEW key is refused (`snapshot_capacity`, 503) without computing (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:391#function roomFor(`). A flood of free-text cities can only darken new cities for the rest of the hour, never refresh an existing one (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:948#V-R5 F1 — the snapshot cap never clears a live snapshot`).
 
-**F3: the L164/L168 guard resolves and walks `.mjs` and `.cjs`**, which Expo's Metro bundles (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:479#PLANTED violations in .mjs and .cjs modules`). L168's `C ⌀` now holds on the full Metro extension set.
+**F3: the L164/L168 guard resolves and walks `.mjs` and `.cjs`**, which Expo's Metro bundles (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:498#PLANTED violations in .mjs and .cjs modules`). L168's `C ⌀` now holds on the full Metro extension set.
 
-**F4: the three snapshot invariants are pinned through the router**: a failed computation is neither cached nor kept in flight (the counts read fails, then succeeds in the same hour), and the snapshot is shared, not per viewer (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:923#K-C: the snapshot is SHARED`); k before storage is pinned at the store (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:997#at the store: k is applied BEFORE`).
+**F4: the three snapshot invariants are pinned through the router**: a failed computation is neither cached nor kept in flight (the counts read fails, then succeeds in the same hour), and the snapshot is shared, not per viewer (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:926#K-C: the snapshot is SHARED`); k before storage is pinned at the store (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:1000#at the store: k is applied BEFORE`).
 
 Mutants (verifier's K-A, K-B, K-C; the clear-all cap; no cap; no stale eviction; roster check, ladder-off compute, k in the guard, k in the store, L2 count served; two client branches). CORRECTED 2026-10-09 (V-R6 R6-4): the first run killed 12 of 13; "k in the store" survived until the store-level k case was added, and its re-run was not logged. The logged, current run is in §55.16.
 
@@ -9543,12 +9538,12 @@ L27 and L129 stay `N`, L127 and L187 stay `W`: both presence flags are FALSE. Th
 
 ### §55.16 The sixth verification (`2c32a1f55`) and lead ruling D-PRESENCE-K-5. NO ROW MOVES
 
-**D-PRESENCE-K-5 (from V-R6 R6-3): ONE population snapshot per city-hour.** The intent counts and the presence count were two snapshots (`intents:` and `presence:` keys), each computed by its own door's first request in the hour, so the total and the per-intent counts could describe two instants. Now one computation measures the city's population and its per-intent counts at one instant (`artifacts/api-server/src/routes/airport.ts:4768#async function cityCountsSnapshot(`), stored once per city-hour under `population:<city>` with k = 5 applied to both before storage (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:456#export async function cityPopulationSnapshot(`). `GET /:id/presence`, the overview and `GET /:id/presence/intents` all read it. If intents were off at that instant the snapshot holds `intents: null` and the intents door fails closed. Either door first, a traveller arriving inside the hour moves neither number, the population is read once, and both doors name the same hour (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:1085#D-PRESENCE-K-5 — the presence count and the intent counts are ONE snapshot, one instant`).
+**D-PRESENCE-K-5 (from V-R6 R6-3): ONE population snapshot per city-hour.** The intent counts and the presence count were two snapshots (`intents:` and `presence:` keys), each computed by its own door's first request in the hour, so the total and the per-intent counts could describe two instants. Now one computation measures the city's population and its per-intent counts at one instant (`artifacts/api-server/src/routes/airport.ts:4768#async function cityCountsSnapshot(`), stored once per city-hour under `population:<city>` with k = 5 applied to both before storage (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:456#export async function cityPopulationSnapshot(`). `GET /:id/presence`, the overview and `GET /:id/presence/intents` all read it. If intents were off at that instant the snapshot holds `intents: null` and the intents door fails closed. Either door first, a traveller arriving inside the hour moves neither number, the population is read once, and both doors name the same hour (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:1088#D-PRESENCE-K-5 — the presence count and the intent counts are ONE snapshot, one instant`).
 **Residual, accepted by the ruling:** the first request of an hour can be sent at :00:00 right after a read at :59:59, so two consecutive snapshots may be a second apart. Counts are hour-bucketed by design, and nobody can choose whose change falls inside that second.
 
-**R6-1: the viewer's own row is counted.** The test double never resolved the `airport_profiles(city)` embed, so no airport-resolved session, including the viewer's, was ever in a tested population, and a count of "everyone but me" passed. `fakeLayoverDb` now resolves that one embed from `airport_id` (`artifacts/api-server/src/test/helpers/fakeLayoverDb.ts:11#airport_profiles(...)`). The 80 other suites on the double are unchanged (1,307 of 1,307). The base presence count is 11 with the viewer, and a case pins that whoever computes first, a second account reads the same number, and removing the viewer's session lowers it by exactly one (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:1042#R6-1: the viewer's own airport-resolved session is counted`).
+**R6-1: the viewer's own row is counted.** The test double never resolved the `airport_profiles(city)` embed, so no airport-resolved session, including the viewer's, was ever in a tested population, and a count of "everyone but me" passed. `fakeLayoverDb` now resolves that one embed from `airport_id` (`artifacts/api-server/src/test/helpers/fakeLayoverDb.ts:11#airport_profiles(...)`). The 80 other suites on the double are unchanged (1,307 of 1,307). The base presence count is 11 with the viewer, and a case pins that whoever computes first, a second account reads the same number, and removing the viewer's session lowers it by exactly one (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:1045#R6-1: the viewer's own airport-resolved session is counted`).
 
-**R6-2: the city match is exact.** After trim and lowercase, `' taoyuan '` joins Taoyuan and `'Taoyuan City'` is a separate population with its own snapshot (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:1064#R6-2: the city match is EXACT`).
+**R6-2: the city match is exact.** After trim and lowercase, `' taoyuan '` joins Taoyuan and `'Taoyuan City'` is a separate population with its own snapshot (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:1067#R6-2: the city match is EXACT`).
 
 **R6-4:** §55.15's mutant line is corrected above.
 
@@ -9636,7 +9631,7 @@ The headline is unchanged by §56 itself; §56.1 moves twelve rows.
 
 ### §56.3 Lead rulings L-CL02c and L-CL02d: liveness by status OR clock, and the model removed from this door. TWELVE ROWS RESTATED, NO ROW MOVES
 
-**L-CL02c (from V-R8 F3).** A session is LIVE if its status is not a known ended state, OR its departure is still ahead, OR that departure is missing or unreadable (fail closed, strict `>`). A traveller who taps cancel is still mid-layover until the flight leaves. The rule is lane L's shared `layoverSessionIsLiveAt` (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:74#export function layoverSessionIsLiveAt(`), copied verbatim so both Compass doors read the same definition. Its truth table is pinned here (`artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:315#L-CL02c — layoverSessionIsLiveAt`): cancelled with departure ahead is live; ended with departure passed is ended; departure equal to now is ended; missing or unparseable is live; an unknown status is live. This door records liveness on its event (`artifacts/api-server/src/routes/airport.ts:1229#liveLayover: layoverSessionIsLiveAt(session, certifiedAtMs),`).
+**L-CL02c (from V-R8 F3).** A session is LIVE if its status is not a known ended state, OR its departure is still ahead, OR that departure is missing or unreadable (fail closed, strict `>`). A traveller who taps cancel is still mid-layover until the flight leaves. The rule is lane L's shared `layoverSessionIsLiveAt` (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:74#export function layoverSessionIsLiveAt(`), copied verbatim so both Compass doors read the same definition. Its truth table is pinned here (`artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:319#L-CL02c — layoverSessionIsLiveAt`): cancelled with departure ahead is live; ended with departure passed is ended; departure equal to now is ended; missing or unparseable is live; an unknown status is live. This door records liveness on its event (`artifacts/api-server/src/routes/airport.ts:1229#liveLayover: layoverSessionIsLiveAt(session, certifiedAtMs),`).
 
 **L-CL02d.** Under L-CL02c every certified explicit `yes` is live, because `yes` needs usable time before the departure. So the model branch of `answerLayoverQuestion` was unreachable, and it is deleted.
 - **Removed from `LayoverCompassService`:**
@@ -9650,7 +9645,7 @@ The headline is unchanged by §56 itself; §56.1 moves twelve rows.
   - the certified text and its explicit-yes predicate;
   - the airport facts;
   - the `involvesLeaving` label;
-  - §12.1 value-of-information, returned on every answer (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:263#clarifyingQuestion: nextClarifyingQuestion(`; pinned at `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:305#§12.1 / L114 still holds`).
+  - §12.1 value-of-information, returned on every answer (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:263#clarifyingQuestion: nextClarifyingQuestion(`; pinned at `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:309#§12.1 / L114 still holds`).
 - **Kept for other callers:** `compassCrewCandidates`, crew/meet, L43 re-entry and `certifiedPlanFit`.
 - **Structural pin:** no model client, no tool loop and no removed export may return to the file (`artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:222#structurally (L-CL02d)`).
 - **Tests:** the model-path tests are converted, scenario by scenario, into "never asks a model, never runs a tool" pins (`artifacts/api-server/src/services/airport/__tests__/layoverCompassToolLoop.test.ts:171#L-CL02d — the layover door asks no model and runs no tool`).
@@ -9690,13 +9685,13 @@ The headline is unchanged from §56.2: **C=76 W=157 N=63 X=0** over 296.
 
 §56 and §56.3 held L3 and L101 at `W` for one reason: the other Compass door, `/compass/ask`, was on #643 and not on main. Both doors are now on main and certified-only on a live layover, by construction:
 - **This census's door** (`POST /airport/sessions/:id/compass`, lead ruling L-CL02d): no model client, no tool round, no prose filter; every question on every session is answered with certified text plus deterministic airport facts (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:12#LEAD RULING L-CL02d (2026-10-09): CERTIFIED-ONLY BY CONSTRUCTION`). Pinned structurally (`artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:222#structurally (L-CL02d)`) and for every status and clock (`artifacts/api-server/src/services/airport/__tests__/layoverCompassToolLoop.test.ts:171#L-CL02d — the layover door asks no model and runs no tool`).
-- **The general chat** (`/compass/ask`, lead rulings L-CL02a + L-CL02c): on a live layover — status-live OR departure still ahead OR departure unreadable — every question, the explicit yes included, gets the certified text and the facts with no model and no classifier call (`artifacts/api-server/src/routes/compass.ts:1612#if (liveLayover !== null) {`; pinned at `artifacts/api-server/src/test/compassAskLayoverConfinement.test.ts:395#it("JSON and SSE: every question gets certifiedLayoverAnswerWithFacts` and `artifacts/api-server/src/test/compassAskLayoverConfinement.test.ts:709#describe("L-CL02c`). Both doors read liveness from the one helper (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:74#export function layoverSessionIsLiveAt(`).
+- **The general chat** (`/compass/ask`, lead rulings L-CL02a + L-CL02c): on a live layover — status-live OR departure still ahead OR departure unreadable — every question, the explicit yes included, gets the certified text and the facts with no model and no classifier call (`artifacts/api-server/src/routes/compass.ts:1698#if (liveLayover !== null) {`; pinned at `artifacts/api-server/src/test/compassAskLayoverConfinement.test.ts:395#it("JSON and SSE: every question gets certifiedLayoverAnswerWithFacts` and `artifacts/api-server/src/test/compassAskLayoverConfinement.test.ts:709#describe("L-CL02c`). Both doors read liveness from the one helper (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:74#export function layoverSessionIsLiveAt(`).
 
 §50.1's own condition for L101 ("an answer composed from certified fields with model text confined to non-safety content") is exceeded: there is no model text on a live layover at all. The residual, stated in census-compass §57.1: when the session STORE cannot be read, `/compass/ask` lets an allowlisted one-clause airside question reach the model (a vocabulary door, English-only); that is not a live layover the door knows about.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L3 | W | C | No Compass prose exists beside the deterministic fields on a live layover, on either door: the layover door by L-CL02d (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:12#LEAD RULING L-CL02d (2026-10-09): CERTIFIED-ONLY BY CONSTRUCTION`), `/compass/ask` by L-CL02a + L-CL02c (`artifacts/api-server/src/routes/compass.ts:1612#if (liveLayover !== null) {`). Cannot be overridden by construction, not by a check. |
+| L3 | W | C | No Compass prose exists beside the deterministic fields on a live layover, on either door: the layover door by L-CL02d (`artifacts/api-server/src/services/airport/LayoverCompassService.ts:12#LEAD RULING L-CL02d (2026-10-09): CERTIFIED-ONLY BY CONSTRUCTION`), `/compass/ask` by L-CL02a + L-CL02c (`artifacts/api-server/src/routes/compass.ts:1698#if (liveLayover !== null) {`). Cannot be overridden by construction, not by a check. |
 | L101 | W | C | Compass cannot invent or widen the envelope, deadline, entry status, operational state or risk band because it says nothing but the certified text and the facts on a live layover, on both doors (same two citations; pinned at `artifacts/api-server/src/services/airport/__tests__/layoverCompassCertifiedText.test.ts:222#structurally (L-CL02d)` and `artifacts/api-server/src/test/compassAskLayoverConfinement.test.ts:395#it("JSON and SSE: every question gets certifiedLayoverAnswerWithFacts`). |
 
 ### §57.1 Headline
@@ -9776,7 +9771,7 @@ Published on every stop of the overview and the stop routes (`artifacts/api-serv
 
 ### §59.2 L210 / L211 / L213 / L215 — §20's metrics over persisted data
 
-`computeLayoverMetrics` had definitions and no caller. `artifacts/api-server/src/routes/adminLayoverMetrics.ts:11#router.get('/admin/layover/metrics'` (admin-only) is the caller: counters from `layover_events` over a 1–90 day window, and the four rates from `layover_certified_computations` through `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:699#export async function decisionsInWindow(`, read only while `layover_decision_persistence_enabled` is ON. Off, every rate is UNPRODUCIBLE with that reason — never 0 (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:102#persistence OFF`); on, the rates come from the rows the production writer stored (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:116#persistence ON`). An unreadable source is a 503; truncation is reported; aggregates only.
+`computeLayoverMetrics` had definitions and no caller. `artifacts/api-server/src/routes/adminLayoverMetrics.ts:11#router.get('/admin/layover/metrics'` (admin-only) is the caller: counters from `layover_events` over a 1–90 day window, and the four rates from `layover_certified_computations` through `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:701#export async function decisionsInWindow(`, read only while `layover_decision_persistence_enabled` is ON. Off, every rate is UNPRODUCIBLE with that reason — never 0 (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:102#persistence OFF`); on, the rates come from the rows the production writer stored (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:116#persistence ON`). An unreadable source is a 503; truncation is reported; aggregates only.
 
 L215's other half — *"the fallback ladder emits nothing when it fires"* — is closed: every static-dataset and generic-profile fallback writes one structured `layover_stale_fallback` line and bumps a counter by rung, site and reason (`artifacts/api-server/src/services/airport/AirportProfileService.ts:541#function emitStaleFallback(`), `no_airport_row` kept apart from `airport_profiles_unreadable` and the typed search kept apart from a session's airport; the admin route reports it (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:155#L215 — the fallback ladder emits when it fires`). There is still no exporter in this repository: the log line is the emission. Mutants A1–A7 killed.
 
@@ -9827,7 +9822,7 @@ between those rows and storage in production is the 2700 → 2992 press, which i
   (`artifacts/api-server/src/migrations/3623_layover_snapshot_version_and_recommendation_snapshot.sql:106#BEFORE INSERT ON public.layover_certified_computations`),
   unique per session; rows written before 3623 stay NULL rather than being numbered after the fact. Determinism is pinned:
   `artifacts/api-server/src/test/layoverSnapshotPersistence.test.ts:94#the same inputs give the same input_hash and the same snapshot id`.
-- **L64 — every recommendation cites its snapshot.** `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:768#export async function recommendationSnapshotStamp(`
+- **L64 — every recommendation cites its snapshot.** `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:773#export async function recommendationSnapshotStamp(`
   stores the one record the request rated the cards against (through `persistDecision`, so it is the same §20 write `/overview`
   makes) and returns `{ snapshot_id }` only when the parent row exists; any refusal returns `{}`. It is spread into every row at
   `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:713#...stamp.column`. 3623 adds the column with an FK
@@ -9922,22 +9917,22 @@ Headline unchanged: **C=78 W=159 N=59 X=0** over 296.
 
 ### §62.2 What changed
 
-- **Server: one additive field.** `returnAlertPolicy` on GET `/airport/sessions/:id/overview` (`artifacts/api-server/src/routes/airport.ts:2306#returnAlertPolicy: returnAlertPolicy()`). It publishes the ladder's RETURN_SOON and RETURN_NOW rungs and `REMINDER_MATERIAL_DRIFT_MIN`, read from the ladder, never copied (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:419#export function returnAlertPolicy(): ReturnAlertPolicy {`). It still sends nothing. No other server behaviour changes.
+- **Server: one additive field.** `returnAlertPolicy` on GET `/airport/sessions/:id/overview` (`artifacts/api-server/src/routes/airport.ts:2306#returnAlertPolicy: returnAlertPolicy(await serverSendsReturnReminders(sc))`). It publishes the ladder's RETURN_SOON and RETURN_NOW rungs and `REMINDER_MATERIAL_DRIFT_MIN`, read from the ladder, never copied (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:419#export function returnAlertPolicy(serverSends = false): ReturnAlertPolicy {`). It still sends nothing by itself. No other server behaviour changes.
 - **Loudness per rung, from the server.** `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:106#export function alertLoudness(`:
   - a rung whose published priority is `urgent` is urgent, and every other known priority stays at the platform default;
   - the published ladder makes RETURN_NOW urgent and RETURN_SOON default;
   - with no policy, or a priority the client cannot read, RETURN_NOW is urgent and RETURN_SOON is default. That is the direction the server's own `returnEscalationRung` fails in.
 - **What an urgent alert asks for** (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:152#export function alertDelivery(`):
-  - the `layover_return` Android channel at expo's `AndroidImportance.HIGH`, with the default sound: the channel has NO `sound` key, because expo reads a boolean `sound` as null and null makes a channel SILENT (verification V-LAL, R1) (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:134#export const LAYOVER_RETURN_CHANNEL = {`), created before the first alert that names it (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:348#if (plan.alerts.some((a) => a.loudness !== 'default') && deps.ensureUrgentChannel) {` (since §66, before the first alert of either actionable loudness));
+  - the `layover_return` Android channel at expo's `AndroidImportance.HIGH`, with the default sound: the channel has NO `sound` key, because expo reads a boolean `sound` as null and null makes a channel SILENT (verification V-LAL, R1) (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:134#export const LAYOVER_RETURN_CHANNEL = {`), created before the first alert that names it (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:351#if (plan.alerts.some((a) => a.loudness !== 'default') && deps.ensureUrgentChannel) {` (since §66, before the first alert of either actionable loudness));
   - max priority, for Android 7 and below;
-  - iOS `timeSensitive`, but only when the build carries the entitlement (`travel-buddy-standalone/src/lib/safeNotifications.ts:245#export function iosTimeSensitiveAvailable(): boolean {`). Today it does not, so nothing asks for it.
-  - A default alert asks for nothing, which is the request the app always sent. A channel the OS refuses is not named, and the alert still goes out at max priority.
+  - iOS `timeSensitive`, but only when the build carries the entitlement (`travel-buddy-standalone/src/lib/safeNotifications.ts:309#export function iosTimeSensitiveAvailable(): boolean {`). Today it does not, so nothing asks for it.
+  - A default alert asks for the default sound and nothing else (corrected 2026-12-24, §87: it asked for nothing, and iOS shows an alert without a sound silently). A channel the OS refuses is not named, and the alert still goes out at max priority.
   - Do Not Disturb is not bypassed, and lock-screen visibility is left to the system. Both are the traveller's settings.
-- **Rescheduling on the server's threshold** (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:338#driftMin < plan.materialDriftMin && sameRungs && sameLoudness`):
+- **Rescheduling on the server's threshold** (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:341#driftMin < plan.materialDriftMin && sameRungs && sameLoudness`):
   - the threshold is the policy's `materialDriftMinutes`, compared the way `reminderDisposition` compares it (whole minutes, material at or above it);
   - `ALERT_MATERIAL_DRIFT_MIN` is now a fallback, used only when the server sends no policy;
   - a stored alert whose loudness differs from what the ladder now says is replaced at any drift. That includes every alert stored before this change, which is replaced once.
-- **The dashboard** passes the overview's policy to `planReturnAlerts` (`travel-buddy-standalone/app/layover/[id].tsx:486#policy: overview.returnAlertPolicy ?? null`).
+- **The dashboard** passes the overview's policy to `planReturnAlerts` (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:459#policy: overview.returnAlertPolicy ?? null`).
 
 Why a threshold and not a per-device verdict: the lead's 2026-10-06 delivery ruling keeps the schedule on the phone ("Nothing goes server-side"). The server never learns which deadline a device scheduled against, so it cannot rule on that device's alert. It publishes its rule's one parameter instead, and the client applies the comparison the server applies.
 
@@ -9947,8 +9942,8 @@ Tests:
 - `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.loudness.component.test.ts:211#a server threshold of 10: a 7-minute move is NOT material`;
 - `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.loudness.component.test.ts:229#a server threshold of 2: a 3-minute move IS material`;
 - `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.loudness.component.test.ts:268#alerts stored before alerts carried a loudness are replaced once`;
-- `travel-buddy-standalone/src/lib/__tests__/safeNotifications.delivery.component.test.ts:59#the channel goes on the TRIGGER, priority and interruption level on the CONTENT`;
-- `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:312#the published ladder: "head back now" goes on the layover_return channel at max priority`;
+- `travel-buddy-standalone/src/lib/__tests__/safeNotifications.delivery.component.test.ts:61#the channel goes on the TRIGGER, priority and interruption level on the CONTENT`;
+- `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:331#the published ladder: "head back now" goes on the layover_return channel at max priority`;
 - `artifacts/api-server/src/services/airport/__tests__/layoverReturnEscalation.test.ts:228#returnAlertPolicy carries the ladder's RETURN_SOON and RETURN_NOW rungs`.
 
 Thirteen mutants are killed (M1–M13), and none survives. Among them: the urgent mapping, the RETURN_NOW fallback, the channel id, max priority, time-sensitive always on, the hard-coded threshold, `<` → `<=`, the loudness comparison, importance 6 → 5, and the screen dropping the policy.
@@ -10025,10 +10020,10 @@ L275 has been held at `W` since §49.3 on one clause: *"The POSTCARD is Passport
 
 ### §64.2 What was built
 
-- **The existing route, one more optional field.** `artifacts/api-server/src/routes/postcards.ts:254#layoverSessionId: z.string().uuid().optional()` — `POST /postcards` accepts the id of the caller's layover. When it is present, the place is resolved BEFORE any write (`artifacts/api-server/src/routes/postcards.ts:279#const layover = p.layoverSessionId === undefined ? null`) by `artifacts/api-server/src/routes/postcards.ts:1865#async function resolveLayoverPostcardPlace(`, which reuses the Memory path's own rule (`layoverMemoryEligibility`, `layoverMemoryPlace`): only a `completed` layover (409 `layover_not_completed` for active, cancelled, expired), only the caller's (another traveller's answers exactly like a missing one, 404), and an unreadable table is 503, never "not found" and never a write. The shell, the upload flow and the lazy passport postcard are the ones every postcard gets; no new table, column or route.
-- **What the layover lets the postcard say.** The layover proved the traveller recorded making their flight from that airport, not where they went. So the postcard carries the airport's city and country only (`artifacts/api-server/src/routes/postcards.ts:325#location_city:      (layover ? layover.city : p.locationCity) ?? null`) — the granularity the elected stamp and the layover Memory already carry — and no coordinate, place id, canonical id or location name. A client location sent alongside a layover id is refused, not merged. The airport row's lat/lng are not selected.
-- **Presence.** Nothing claims it. The passport postcard the first ready file creates is written `location_verified: false` / `stamp_eligible: false` / `verification_method: 'unavailable'` (`artifacts/api-server/src/routes/postcards.ts:1169#location_verified:  false,`), exactly as for any postcard, and the route awards no stamp, so #680's placeless-award rule has nothing to apply to here.
-- **The client — handed to Passport by route (lead ruling LP-2).** The end-of-layover sheet has a fourth election, off by default and sent only on the completed branch (`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:101#layover-end-postcard-election`). The layover screen does NOT host the composer: the composer reaches the photo picker, and L168's guard (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:420#nothing the layover surface reaches asks for photos or contacts`) forbids that from anything the layover surface reaches. Instead, once the SERVER has recorded the close as `completed`, the screen replaces itself with the Passport tab carrying the layover id only (`travel-buddy-standalone/app/layover/[id].tsx:590#if (choice.makePostcard === true && result.outcome === 'completed') router.replace(layoverPostcardHref(id)`); the snapshot of a completed layover pushes the same route (`travel-buddy-standalone/app/layover/[id].tsx:796#layoverPostcardOffered(session.status)`), and a cancelled, expired or active one offers nothing. The route builder imports nothing (`travel-buddy-standalone/src/components/layover/layoverPostcard.ts:33#export function layoverPostcardHref(`). Passport — which owns postcards (§49.3) — reads the param, accepts one uuid only, and opens its own composer for that layover (`travel-buddy-standalone/app/(tabs)/passport.tsx:79#layoverPostcardParam(layoverPostcardRaw)`). In the composer a layover postcard shows the layover as its place with the picker off, sends only the layover id (`travel-buddy-standalone/src/components/postcardLocation.ts:14#export function postcardLocationFields(`) on both upload paths, and starts as "Only me", also after a reset.
+- **The existing route, one more optional field.** `artifacts/api-server/src/routes/postcards.ts:271#layoverSessionId: z.string().uuid().optional()` — `POST /postcards` accepts the id of the caller's layover. When it is present, the place is resolved BEFORE any write (`artifacts/api-server/src/routes/postcards.ts:304#const layover = p.layoverSessionId === undefined ? null`) by `artifacts/api-server/src/routes/postcards.ts:1957#async function resolveLayoverPostcardPlace(`, which reuses the Memory path's own rule (`layoverMemoryEligibility`, `layoverMemoryPlace`): only a `completed` layover (409 `layover_not_completed` for active, cancelled, expired), only the caller's (another traveller's answers exactly like a missing one, 404), and an unreadable table is 503, never "not found" and never a write. The shell, the upload flow and the lazy passport postcard are the ones every postcard gets; no new table, column or route.
+- **What the layover lets the postcard say.** The layover proved the traveller recorded making their flight from that airport, not where they went. So the postcard carries the airport's city and country only (`artifacts/api-server/src/routes/postcards.ts:341#location_city:      (layover ? layover.city : p.locationCity) ?? null`) — the granularity the elected stamp and the layover Memory already carry — and no coordinate, place id, canonical id or location name. A client location sent alongside a layover id is refused, not merged. The airport row's lat/lng are not selected.
+- **Presence.** Nothing claims it. The passport postcard the first ready file creates is written `location_verified: false` / `stamp_eligible: false` / `verification_method: 'unavailable'` (`artifacts/api-server/src/routes/postcards.ts:1260#location_verified:  false,`), exactly as for any postcard, and the route awards no stamp, so #680's placeless-award rule has nothing to apply to here.
+- **The client — handed to Passport by route (lead ruling LP-2).** The end-of-layover sheet has a fourth election, off by default and sent only on the completed branch (`travel-buddy-standalone/src/components/layover/LayoverEndSheet.tsx:107#layover-end-postcard-election`). The layover screen does NOT host the composer: the composer reaches the photo picker, and L168's guard (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:439#nothing the layover surface reaches asks for photos or contacts`) forbids that from anything the layover surface reaches. Instead, once the SERVER has recorded the close as `completed`, the screen replaces itself with the Passport tab carrying the layover id only (`travel-buddy-standalone/app/layover/[id].tsx:648#if (choice.makePostcard === true && result.outcome === 'completed') router.replace(layoverPostcardHref(id)`); the snapshot of a completed layover pushes the same route (`travel-buddy-standalone/app/layover/[id].tsx:890#layoverPostcardOffered(session.status)`), and a cancelled, expired or active one offers nothing. The route builder imports nothing (`travel-buddy-standalone/src/components/layover/layoverPostcard.ts:33#export function layoverPostcardHref(`). Passport — which owns postcards (§49.3) — reads the param, accepts one uuid only, and opens its own composer for that layover (`travel-buddy-standalone/app/(tabs)/passport.tsx:90#layoverPostcardParam(layoverPostcardRaw)`). In the composer a layover postcard shows the layover as its place with the picker off, sends only the layover id (`travel-buddy-standalone/src/components/postcardLocation.ts:14#export function postcardLocationFields(`) on both upload paths, and starts as "Only me", also after a reset.
 - **Whose layover.** The dashboard only ever renders the viewer's own layover (the overview is owner-only, `ownedSessionOr`), the route carries only an id, and the server refuses anyone else's layover exactly like a missing one. **L168 stays `C`**: its guard is green with no exception (13/13; in the standalone `check:all`, 7923/7923).
 
 ### §64.3 Tests and mutants
@@ -10041,7 +10036,7 @@ L275 has been held at `W` since §49.3 on one clause: *"The POSTCARD is Passport
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L275 | W | C | All three of §25's artifacts now exist for a COMPLETED session, each optional and each only on the server's `completed`: the stamp (§14), the Memory (§49.1 item 3) and now the postcard, through the existing `POST /postcards` (`artifacts/api-server/src/routes/postcards.ts:1865#async function resolveLayoverPostcardPlace(`), proved red-on-main by `artifacts/api-server/src/test/layoverPostcard.test.ts:169#writes ONE shell whose place is the layover's city and country` and reachable from the app through Passport (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.postcard.component.test.tsx:241#ticked, the screen hands THIS layover to Passport by route`; `travel-buddy-standalone/app/(tabs)/__tests__/passport.layoverPostcard.component.test.tsx:97#layoverPostcard=<id> opens Passport`). L168 is unaffected: the layover surface reaches no photo picker. Storage is `posts` / `passport_postcards`, applied in production; no flag gates it beyond the layover surface's own. |
+| L275 | W | C | All three of §25's artifacts now exist for a COMPLETED session, each optional and each only on the server's `completed`: the stamp (§14), the Memory (§49.1 item 3) and now the postcard, through the existing `POST /postcards` (`artifacts/api-server/src/routes/postcards.ts:1957#async function resolveLayoverPostcardPlace(`), proved red-on-main by `artifacts/api-server/src/test/layoverPostcard.test.ts:169#writes ONE shell whose place is the layover's city and country` and reachable from the app through Passport (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.postcard.component.test.tsx:241#ticked, the screen hands THIS layover to Passport by route`; `travel-buddy-standalone/app/(tabs)/__tests__/passport.layoverPostcard.component.test.tsx:97#layoverPostcard=<id> opens Passport`). L168 is unaffected: the layover surface reaches no photo picker. Storage is `posts` / `passport_postcards`, applied in production; no flag gates it beyond the layover surface's own. |
 
 ### §64.5 Recorded, not decided
 
@@ -10063,13 +10058,13 @@ L275 has been held at `W` since §49.3 on one clause: *"The POSTCARD is Passport
 
 ## §65 — 2026-10-11 (wave W, lane lay-gate): the night arm of L254 ships on a pinned clock, and the layover doubles refuse joins no foreign key backs. ONE ROW MOVES
 
-No migration and no flag. The buddy route stays behind `rent_buddy_enabled` (FALSE in production) and `airport_mode_enabled`; with either OFF the answer is byte-identical by night and by day (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:382#flag OFF (`).
+No migration and no flag. The buddy route stays behind `rent_buddy_enabled` (FALSE in production then; Corrected 2026-12-30) and `airport_mode_enabled`; with either OFF the answer is byte-identical by night and by day (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:382#flag OFF (`).
 
 ### §65.1 L254 — the night arm (§19.4's stated blocker)
 
 §19.4 held the arm back for one reason: `sessionRow` staged sessions from `Date.now()`, so a clock-dependent arm would flake. The fixture now takes a pinned clock (`artifacts/api-server/src/test/helpers/fakeLayoverDb.ts:263#export function sessionRow(over: Row = {}, opts: { nowMs?: number } = {}): Row {`), and the two buddies route suites pin `Date` with node:test's mock timers. The 126 suites that use the double, the engine or the gate pass (2,594 tests); the one suite whose control was a midnight window (`blockGateFailClosedRoutes.test.ts`) was moved to a daytime window, with the reason written beside it.
 
-The arm is a function of the certified record alone (`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:233#export function isNightLayoverRecord(`): the landside window the record certifies, `[max(inputs.nowMs, earliestOutTime), hardReturnTime)`, read in the airport's timezone against the engine's own night band, which is now named once (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1570#export function isNightBandHour(`) and read by the engine's buffer, the Safe Return suggestion at session create, and this gate. When it fires, the trust requirement applies exactly as the tight arm's does (`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:177#const night = isNightLayoverRecord(record);`). `reasons` names every arm, tight first, and `reason` keeps its old meaning. An unusable zone or an unreadable instant counts as night. The client caption names the arm that fired (`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:280#export function verifiedOnlyCaption(`).
+The arm is a function of the certified record alone (`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:233#export function isNightLayoverRecord(`): the landside window the record certifies, `[max(inputs.nowMs, earliestOutTime), hardReturnTime)`, read in the airport's timezone against the engine's own night band, which is now named once (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1570#export function isNightBandHour(`) and read by the engine's buffer, the Safe Return suggestion at session create, and this gate. When it fires, the trust requirement applies exactly as the tight arm's does (`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:177#const night = isNightLayoverRecord(record);`). `reasons` names every arm, tight first, and `reason` keeps its old meaning. An unusable zone or an unreadable instant counts as night. The client caption names the arm that fired (`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:279#export function verifiedOnlyCaption(`).
 
 Tests cover both sides of each edge: 22:00 and 06:00 local, half-open (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:282#the 22:00 edge`). The same instants are day in Taipei and night in New York (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:293#the SAME instants are day at one airport and night at another`). The suite also covers a +05:30 zone, a DST fall-back, fail-closed inputs, the route at 23:00 local (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:324#a night layover requires a verified`), tight and night combined (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:358#tight AND night`), and a night already behind the traveller. Red on main: the suite does not load (no night export), and no request applied a requirement at 23:00. Mutants: 11 on the arm, all killed (arm off; each edge flipped; end made inclusive; zone ignored; invalid zone and NaN opened; long-span shortcut opened; reason order swapped; requirement keyed to tight only; window start taken from landing instead of now).
 
@@ -10090,7 +10085,7 @@ Tests cover both sides of each edge: 22:00 and 06:00 local, half-open (`artifact
 ### §65.4 Recorded, not moved
 
 - **L295 stays `W`.** The fixture half is closed for the two doubles the row names. The other half asks for a layover test on a real CI schema, and that turns on the U-1 grading call about `layoverClientBoundary.db.test.ts`, which is the lead's to make. `failClosedSupabase`, `schemaStrictSupabase` and `fakeMapDb` are not yet behind the embed guard.
-- **L273 is untouched.** It still lacks a `layover` category credential.
+- **L273 is untouched.** The `layover` category that it lacked exists now (corrected 2026-12-28, §19.4), so the missing category no longer holds the row.
 
 ### §65.5 Headline
 
@@ -10132,18 +10127,18 @@ LAY-4a (owner, 2026-10-12, on this PR; verbatim): *"Yes, approve PUSH_IOS_TIME_S
   - Its event type is `layover.return.<action>`, in category `airport`, at the ladder's priority: `important` to start back, `urgent` to leave now or get help (`artifacts/api-server/src/services/airport/LayoverOpportunityNotifier.ts:130#export function layoverReturnWarningPayload(`).
   - **Duplicates** share one identity, session plus action, with no time in it (`layover_return` / `<session>:<action>`), so the ledger's existing 30-minute rule suppresses a repeat however far the deadline moved.
   - **Essential warnings:** for an essential warning, an UNREADABLE ledger is no longer a duplicate; the warning is ATTEMPTED within a bound (`artifacts/api-server/src/services/notifications/NotificationDeduplicationService.ts:153#onUnreadable: 'duplicate' | (() => boolean) = 'duplicate'`; the bound is §66.6). Every other caller keeps the fail-closed answer.
-- **The router treats a return warning as the traveller's own flight, not a world change** (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:58#const returnAction = returnWarningActionOf(n.eventType);`).
+- **The router treats a return warning as the traveller's own flight, not a world change** (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:59#const returnAction = returnWarningActionOf(n.eventType);`).
   - `leave_now` and `get_help` map to `emergency_safety`, and `start_heading_back` to `trip_critical`. The Attention Engine's budget cannot touch either.
   - **User settings are unchanged and still decide first.** `filterChannels` lets the urgent rung through quiet hours or push-off only when the traveller's own `safety_override` is on. The `important` rung respects quiet hours.
-- **Push delivery (LAY-4, reworked for LAY-4a in §66.6)** (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:570#export function returnWarningPushDelivery(`, used at `artifacts/api-server/src/services/notifications/NotificationRouter.ts:334#const returnDelivery = returnWarningPushDelivery(`).
+- **Push delivery (LAY-4, reworked for LAY-4a in §66.6)** (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:570#export function returnWarningPushDelivery(`, used at `artifacts/api-server/src/services/notifications/NotificationRouter.ts:423#const returnDelivery = returnWarningPushDelivery(`).
   - An actionable warning gets FCM high priority / APNs 10 and the `layover_return` channel. A device without that channel gets expo's fallback channel.
   - iOS `interruptionLevel: "time-sensitive"` needs BOTH the rollout switch `PUSH_IOS_TIME_SENSITIVE_ENTITLED=true` (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:534#export function iosTimeSensitiveRolloutEnabled(`) AND the device's own report (§66.6). Anything else means the normal level. `critical` is never requested.
   - iOS applies the traveller's own Time Sensitive and Focus settings to the request.
-  - `sendPushNotification` sets the level only on the tokens the router lists (`artifacts/api-server/src/lib/push.ts:50#timeSensitiveTokens?: string[];`, `artifacts/api-server/src/lib/push.ts:122#payload.timeSensitiveTokens?.includes(to)`).
+  - `sendPushNotification` sets the level only on the tokens the router lists (`artifacts/api-server/src/lib/push.ts:55#timeSensitiveTokens?: string[];`, `artifacts/api-server/src/lib/push.ts:134#payload.timeSensitiveTokens?.includes(to)`).
 - **Must ATTEMPT delivery, never "delivered".** A push handed to Expo is logged `sent` (or `pending` for a retry), never `delivered`, and the suites pin it. Nothing reads a push outcome as receipt. The notification row (the in-app Activity Center) exists before any push and whatever the push does. The phone's local alerts are scheduled independently and are not cancelled by a push.
 - **Phone: a kept schedule must still be held by the OS.**
-  - The keep branch now also requires `stillHeldByOs` (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:338#&& await stillHeldByOs(deps, stored)`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:401#async function stillHeldByOs(`).
-  - The device reads the OS's pending list (`travel-buddy-standalone/src/lib/safeNotifications.ts:276#export async function getScheduledNotificationIds(`).
+  - The keep branch now also requires `stillHeldByOs` (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:341#&& await stillHeldByOs(deps, stored)`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:404#async function stillHeldByOs(`).
+  - The device reads the OS's pending list (`travel-buddy-standalone/src/lib/safeNotifications.ts:340#export async function getScheduledNotificationIds(`).
   - A missing id, or a device that cannot say, means the alerts are scheduled again at unchanged times. Scheduling cancels first, so this never doubles an alert.
 - **Phone: actionable alerts are prioritized.** RETURN_SOON (`important`) is `actionable`: the `layover_return` channel at high priority (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:106#export function alertLoudness(`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:159#priority: loudness === 'urgent' ? 'max' : 'high',`). RETURN_NOW stays `urgent`, at max priority.
   - Both are time-sensitive only when the build has the entitlement. This is the existing gate, and it is false today.
@@ -10217,12 +10212,12 @@ No row moves.
 ### §66.6 Rework for OD-1012-LAY-4a
 
 - **The switch is a rollout switch; the DEVICE says what it can do.**
-  - The app reports its own entitlement gate with its push-token registration: `capabilities.iosTimeSensitive` (`travel-buddy-standalone/src/hooks/usePushToken.ts:54#savePushToken(pushToken, { iosTimeSensitive: iosTimeSensitiveAvailable() })`; body at `travel-buddy-standalone/src/services/pushTokenService.ts:142#capabilities: { iosTimeSensitive: opts.iosTimeSensitive }`). Older builds send nothing.
-  - The server stores it on that token's row, `notification_devices.ios_time_sensitive_capable` (migration 3771, additive, nullable, no default; `artifacts/api-server/src/migrations/3771_notification_devices_ios_time_sensitive_capable.sql:43#ADD COLUMN IF NOT EXISTS ios_time_sensitive_capable boolean NULL`), always rewriting it on registration so NULL means "this build reported nothing" (`artifacts/api-server/src/lib/pushDeviceCapability.ts:43#export async function recordPushDeviceCapabilities(`; route at `artifacts/api-server/src/routes/notifications.ts:253#capabilities: z.object({ iosTimeSensitive: z.boolean().optional() }).optional()`). Clients hold no write path to the table (0062: one SELECT-own policy).
+  - The app reports its own entitlement gate with its push-token registration: `capabilities.iosTimeSensitive` (`travel-buddy-standalone/src/hooks/usePushToken.ts:78#savePushToken(pushToken, { iosTimeSensitive: iosTimeSensitiveAvailable(), layoverReturnReminders: true })`; body at `travel-buddy-standalone/src/services/pushTokenService.ts:154#capabilities: { iosTimeSensitive: opts.iosTimeSensitive, layoverReturnReminders: opts.layoverReturnReminders }`). Older builds send nothing.
+  - The server stores it on that token's row, `notification_devices.ios_time_sensitive_capable` (migration 3771, additive, nullable, no default; `artifacts/api-server/src/migrations/3771_notification_devices_ios_time_sensitive_capable.sql:43#ADD COLUMN IF NOT EXISTS ios_time_sensitive_capable boolean NULL`), always rewriting it on registration so NULL means "this build reported nothing" (`artifacts/api-server/src/lib/pushDeviceCapability.ts:43#export async function recordPushDeviceCapabilities(`; route at `artifacts/api-server/src/routes/notifications.ts:316#capabilities: z.object({ iosTimeSensitive: z.boolean().optional(), layoverReturnReminders: z.boolean().optional() }).optional()`). Clients hold no write path to the table (0062: one SELECT-own policy).
   - The router asks for time-sensitive only when the switch is on AND the warning is actionable AND the token's row says `true` (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:590#export function timeSensitivePushTokens(`; read at `artifacts/api-server/src/lib/pushDeviceCapability.ts:76#export async function timeSensitiveCapableTokens(`). NULL, false, the legacy profile token, an unreadable or absent column: ordinary. Unapplied, 3771 degrades to "every device ordinary" and registration never fails.
 - **Missing history: attempted, bounded.** An essential warning on an unreadable ledger is attempted at most **2 times per user + category + event type + source (one session + one action) in any rolling 30 minutes**, in process memory that does not depend on the unavailable ledger (`artifacts/api-server/src/services/notifications/essentialAttemptBudget.ts:66#export function takeEssentialAttempt(`). A third inside the window is suppressed as `essential_attempt_cap`. Memory is capped at 10,000 keys. A readable ledger never consumes the budget. Across process restarts the budget starts empty, so the bound is 2 per window per process start; nothing on this path restarts a process, and each attempt still needs a new replan.
 - **Unchanged deadline.** A replan whose action did not change still attempts an ESSENTIAL warning (leave now / get help) when no warning row for that session + action exists at any age — the only thing the server can know about "not received" (`artifacts/api-server/src/services/airport/LayoverOpportunityNotifier.ts:217#async function unsentEssentialWarning(`). A row on record: nothing re-sent. History unreadable: attempted, under the same bound. Start heading back is never re-raised this way.
-- **Regression review of the shared router.** Every TEMPLATE (default priority and urgent) and synthetic rows for every category the router maps x every branch of its type map x four priorities — 352 category/event-type pairs, 9,320 routings under four settings and both switch positions — were routed on `origin/main` `77aac9e50` and on this branch, and every observable decision (each Expo message field, each delivery-attempt row) compared. Only `layover.return.start_heading_back / leave_now / get_help` differ (`artifacts/api-server/src/services/notifications/__tests__/routerRegression.test.ts:66#…and the three actionable layover return warnings are the ONLY types that changed`); the switch changes nothing for any other type (`artifacts/api-server/src/services/notifications/__tests__/routerRegression.test.ts:72#the rollout switch changes nothing for any non-layover type`).
+- **Regression review of the shared router.** Every TEMPLATE (default priority and urgent) and synthetic rows for every category the router maps x every branch of its type map x four priorities — 352 category/event-type pairs, 9,320 routings under four settings and both switch positions — were routed on `origin/main` `77aac9e50` and on this branch, and every observable decision (each Expo message field, each delivery-attempt row) compared. Only `layover.return.start_heading_back / leave_now / get_help` differ (`artifacts/api-server/src/services/notifications/__tests__/routerRegression.test.ts:79#…and the three actionable layover return warnings are the ONLY types that changed`); the switch changes nothing for any other type (`artifacts/api-server/src/services/notifications/__tests__/routerRegression.test.ts:106#the rollout switch changes nothing for any non-layover type`).
 
 Tests (`artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts`, 30): capability reported + switch on (`artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts:181#switch ON + capability reported: ONLY that device is time-sensitive`), unknown → ordinary (`artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts:193#switch ON + capability unknown (older build, nothing reported): ordinary`), switch off (`artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts:173#switch OFF: no device gets time-sensitive`), storm (`artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts:263#storm: 20 replans escalating to leave now inside 30 minutes write at most 2 warnings`), unchanged deadline (`artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts:344#still leave now, deadline unchanged, NO warning on record: the warning is attempted`), duplicates (`artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts:362#the warning IS on record: nothing is re-sent`), in-app row regardless of push (`artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts:386#Expo down (5xx): the warning row exists`), quiet hours with and without the safety override (`artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts:412#quiet hours, safety override ON: pierces (urgent rung)`, `artifacts/api-server/src/services/airport/__tests__/layoverReturnDeliveryBound.test.ts:417#quiet hours, safety override OFF: not pierced, logged suppressed`). Dropped scheduled alerts are re-raised on the phone (`travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.essential.component.test.ts:75#a schedule the OS LOST is put back even though its time is unchanged`). Client: `travel-buddy-standalone/src/services/__tests__/pushTokenService.capabilities.test.ts` (4).
 
@@ -10364,9 +10359,9 @@ built and reachable from a production entry point.
   (`artifacts/api-server/src/services/notifications/NotificationDeduplicationService.ts:153#onUnreadable: 'duplicate' | (() => boolean) = 'duplicate'`;
   `artifacts/api-server/src/services/notifications/essentialAttemptBudget.ts:66#export function takeEssentialAttempt(`).
 - **Router.** `leave_now` and `get_help` route as emergency safety, and `start_heading_back` as trip-critical
-  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:58#const returnAction = returnWarningActionOf(n.eventType);`).
+  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:59#const returnAction = returnWarningActionOf(n.eventType);`).
   Delivery attempts are logged, never "delivered"
-  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:334#const returnDelivery = returnWarningPushDelivery(`).
+  (`artifacts/api-server/src/services/notifications/NotificationRouter.ts:423#const returnDelivery = returnWarningPushDelivery(`).
 
 Every case LAY-1 names is pinned. All were green on `9e60178be`: `layoverReturnWarning` 23/23,
 `layoverReturnDeliveryBound` 30/30, `routerRegression` 5/5, and 208 tests across 10 router and dedup suites. The pinned
@@ -10444,8 +10439,8 @@ ledger that filters by the columns each read names
 
 ### §69.3 Recorded limits (they do not block L99 under its wording; they are stated, not moved)
 
-- **The PATCH window edit is the only path to step 8.** `POST /airport/sessions/:id/disruption` moves the departure
-  (`artifacts/api-server/src/routes/airport.ts:1567#const edited = await updateSession(sc, session.id, user.id, {`) with
+- **Two edits of the traveller reach step 8 and its notice (corrected 2026-12-28):** the PATCH window edit, and linking a layover to its flights when that moves its times (`artifacts/api-server/src/routes/layoverJourney.ts:171#return { replan: await replanAfterSessionEdit(`). A reported disruption still does not: `POST /airport/sessions/:id/disruption` moves the departure
+  (`artifacts/api-server/src/routes/airport.ts:1567#await moveDepartureAndRecord(sc, session,`) with
   no replan and no step 8. A disruption the traveller reports can change the required action with no warning and no
   ledger row.
 - **External events do not notify.** `layover_event_ingest_enabled` (2981) is seeded FALSE and is absent from the
@@ -10491,18 +10486,18 @@ Lead ruling L164 (2026-10-07): *"stays N — the import-graph guard's exceptions
 ### §70.2 What changed
 
 - **A read-only half of the location context.** `src/context/locationContextValue.ts` holds `ResolvedLocation`, a context whose value is that object and nothing else (`travel-buddy-standalone/src/context/locationContextValue.ts:54#export const ResolvedLocationContext = createContext`), and `useResolvedLocation()` (`travel-buddy-standalone/src/context/locationContextValue.ts:63#export function useResolvedLocation(): ResolvedLocation {`). The module imports `react` and types only.
-  - The root provider supplies it with the same object `useLocationContext().resolvedLocation` returns (`travel-buddy-standalone/src/context/LocationContext.tsx:167#<ResolvedLocationContext.Provider value={resolvedLocation}>`).
-  - `PlaceDetailSheet` reads it (`travel-buddy-standalone/src/components/discovery/PlaceDetailSheet.tsx:84#const resolvedLocation = useResolvedLocation();`).
+  - The root provider supplies it with the same object `useLocationContext().resolvedLocation` returns (`travel-buddy-standalone/src/context/LocationContext.tsx:215#<ResolvedLocationContext.Provider value={resolvedLocation}>`).
+  - `PlaceDetailSheet` reads it (`travel-buddy-standalone/src/components/discovery/PlaceDetailSheet.tsx:85#const resolvedLocation = useResolvedLocation();`).
   - The full context and every other screen are unchanged.
   - Three plain types moved, line for line, into `src/hooks/activeLocation.types.ts` (`travel-buddy-standalone/src/hooks/activeLocation.types.ts:22#export type LocationSource =`). The hook re-exports them, so the read-only module names them without importing the hook. The line numbers cited below them in `useActiveLocation.ts` do not move.
 - **One door.** `src/lib/location/locationRequestDoor.ts` takes a request that must name a press and a known purpose. Today that purpose is `map_context` only. Anything else is refused before the OS is touched, with the result shape a denied permission gets (`travel-buddy-standalone/src/lib/location/locationRequestDoor.ts:78#if (!isUserLocationRequest(request)) return { ...NO_USER_ACTION_RESULT };`). An accepted request is exactly `getCurrentGps()`.
-  - The picker's row asks through the door (`travel-buddy-standalone/src/components/selectors/GlobalPlacePicker.tsx:406#const gps = await requestLocationForUserAction(USER_PRESS_MAP_CONTEXT);`). The edit is line-neutral and changes nothing a user can see.
-- **The guard is the whole graph, with no file excepted by name** (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:404#test('L164: every location request the layover surface reaches goes through ONE door`).
-  - The rules now also cover: dynamic `expo-location` loads; the sensing, heading, background and geofencing calls; the map SDK's own location surfaces (`UserLocation`, `NativeUserLocation`, `useCurrentPosition`, `LocationManager`, `trackUserLocation`, `showsUserLocation` …); platform geolocation; the app's request functions; and `followDeviceFix` (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:237#const LOCATION_REQUEST_RULES`).
-  - Four location-capable files remain on the graph. Each is pinned, exactly both ways, to the rules it matches and to a condition checked mechanically (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:254#const LOCATION_DOORS`, `travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:298#function locationDoorFindings(`):
+  - The picker's row asks through the door (`travel-buddy-standalone/src/components/selectors/GlobalPlacePicker.tsx:393#const gps = await requestLocationForUserAction(USER_PRESS_MAP_CONTEXT);`). The edit is line-neutral and changes nothing a user can see.
+- **The guard is the whole graph, with no file excepted by name** (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:423#test('L164: every location request the layover surface reaches goes through ONE door`).
+  - The rules now also cover: dynamic `expo-location` loads; the sensing, heading, background and geofencing calls; the map SDK's own location surfaces (`UserLocation`, `NativeUserLocation`, `useCurrentPosition`, `LocationManager`, `trackUserLocation`, `showsUserLocation` …); platform geolocation; the app's request functions; and `followDeviceFix` (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:246#const LOCATION_REQUEST_RULES`).
+  - Four location-capable files remain on the graph. Each is pinned, exactly both ways, to the rules it matches and to a condition checked mechanically (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:264#const LOCATION_DOORS`, `travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:309#function locationDoorFindings(`):
     - the OS adapter is imported on the graph only by the door, and prompts only inside its GPS function;
     - the door refuses first, then calls the GPS function exactly once;
-    - the door is imported only by the enumerated caller, and only inside its press handler. That handler is referenced only by its `<Pressable … onPress>` binding (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:262#const DOOR_CALLERS`);
+    - the door is imported only by the enumerated caller, and only inside its press handler. That handler is referenced only by its `<Pressable … onPress>` binding (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:273#const DOOR_CALLERS`);
     - the picker touches expo-location only through `getForegroundPermissionsAsync` and `getLastKnownPositionAsync`, neither of which asks for anything;
     - the marker renders the puck only inside its `followDeviceFix` gate (`travel-buddy-standalone/src/components/map/UserPositionMarker.tsx:149#if (followDeviceFix && UserLocation) {`). That flag defaults to false and no other file on the graph names it.
   - The app-root hook and provider are asserted absent.
@@ -10510,7 +10505,7 @@ Lead ruling L164 (2026-10-07): *"stays N — the import-graph guard's exceptions
 ### §70.3 Tests and mutants
 
 - **Red on `main`, green here.** The new L164 case was run with `main`'s product files and this branch's test. It failed, naming the provider and the hook on the graph (via `PlaceDetailSheet`), their request functions, the picker's direct GPS call, and the door missing.
-- **The guard file runs 40 cases.** A planted baseline tree reproduces the real graph's shape and yields no finding: that is the control (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:695#test('L164 PLANTED: the baseline door tree passes`). Each of 27 planted cases then adds ONE other way of asking, and each yields its named finding (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:623#const DOOR_CASES`). The cases include:
+- **The guard file runs 40 cases.** A planted baseline tree reproduces the real graph's shape and yields no finding: that is the control (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:717#test('L164 PLANTED: the baseline door tree passes`). Each of 27 planted cases then adds ONE other way of asking, and each yields its named finding (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:643#const DOOR_CASES`). The cases include:
   - the root hook imported;
   - the sheet reading the provider again;
   - a request function reached through context;
@@ -10537,8 +10532,8 @@ Lead ruling L164 (2026-10-07): *"stays N — the import-graph guard's exceptions
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L164 | N | C | §55.12's reason is gone. The guard covers the whole import closure of the layover surface, type imports included, with no file excepted by name. Every location-capable file on it is pinned to a condition that makes its request user-initiated or impossible, and the app-root provider and hook are off the graph. Planted violations fail it and it runs in the mobile node:test tier CI's standalone `check:all` runs (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:404#test('L164: every location request the layover surface reaches goes through ONE door`). `C ⌀` (verifier V-712, 2026-10-14): the graph's one request path, the picker's press-gated "Use my current location" (map context), is on it ONLY through a type import (`travel-buddy-standalone/src/components/discovery/PlaceCard.tsx:19#import type { RouteStopDraft }`). The value-only closure, what Metro bundles, holds neither the picker, the door nor `services/location.ts`, so at runtime no layover screen reaches a location request: the guard is real and the path it guards is empty (§1), the same footing as L168. |
-| L168 | C | C | `C ⌀` restated, unmoved. Same file and same whole-closure walk (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:420#nothing the layover surface reaches asks for photos or contacts`). The closure lost the root location stack, and no file on it touches photos or contacts. |
+| L164 | N | C | §55.12's reason is gone. The guard covers the whole import closure of the layover surface, type imports included, with no file excepted by name. Every location-capable file on it is pinned to a condition that makes its request user-initiated or impossible, and the app-root provider and hook are off the graph. Planted violations fail it and it runs in the mobile node:test tier CI's standalone `check:all` runs (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:423#test('L164: every location request the layover surface reaches goes through ONE door`). `C ⌀` (verifier V-712, 2026-10-14): the graph's one request path, the picker's press-gated "Use my current location" (map context), is on it ONLY through a type import (`travel-buddy-standalone/src/components/discovery/PlaceCard.tsx:23#import type { RouteStopDraft }`). The value-only closure, what Metro bundles, holds neither the picker, the door nor `services/location.ts`, so at runtime no layover screen reaches a location request: the guard is real and the path it guards is empty (§1), the same footing as L168. |
+| L168 | C | C | `C ⌀` restated, unmoved. Same file and same whole-closure walk (`travel-buddy-standalone/src/lib/__tests__/layoverSensingCadence.test.ts:439#nothing the layover surface reaches asks for photos or contacts`). The closure lost the root location stack, and no file on it touches photos or contacts. |
 
 ### §70.5 Recorded, not moved
 
@@ -10576,10 +10571,10 @@ it N: "`rec_type` is a nine-value CHECK (`0127:109-115`) with none of the ten be
 - A layover card carried `rec_type` and none of the ten members. A served card was the sanitised card plus its §13
   band (`artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:451#export type CertifiedRecommendation = SafeRecommendation`).
 - The same primitive was already built, in Trips:
-  - the thirteen types (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:37#export const ACTIVITY_PRIMITIVES = [`);
-  - a default for every member, per type (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:101#export const PRIMITIVE_DEFAULTS`);
-  - the place-type table (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:58#export function primitiveFor(`);
-  - the rain rule (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:417#rainToday && OPEN_AIR_PRIMITIVES.includes(primitive)`).
+  - the thirteen types (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:38#export const ACTIVITY_PRIMITIVES = [`);
+  - a default for every member, per type (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:102#export const PRIMITIVE_DEFAULTS`);
+  - the place-type table (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:59#export function primitiveFor(`);
+  - the rain rule (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:456#rainToday && OPEN_AIR_PRIMITIVES.includes(primitive)`).
   census-trips §43 grades them C (TR233, TR234–TR243). Spec §2.1 forbids a second copy of a rule.
 - §27.7 put L75 in the bucket "blocked on a migration no database has". That is true only of a STORED primitive. A
   descriptor computed from the served card needs no storage, so H24 does not reach it.
@@ -10633,7 +10628,7 @@ it N: "`rec_type` is a nine-value CHECK (`0127:109-115`) with none of the ten be
   - Its duration formatter, `fmtDur`, moved unchanged from `layoverFormat.ts` (which re-exports it) to the pure
     `layoverDuration.ts`, so the server suite can load this renderer without react-native's types.
 - The card shows it on its own line
-  (`travel-buddy-standalone/src/components/layover/LayoverRecsSection.tsx:112#const typical = typicalExperienceLine(rec.experience);`),
+  (`travel-buddy-standalone/src/components/layover/LayoverRecsSection.tsx:114#const typical = typicalExperienceLine(rec.experience);`),
   and a screen reader also hears "not measured for this one". The card's own "Xm there" stamp, its "travel time not
   measured" line and its warning are unchanged.
 
@@ -10696,7 +10691,7 @@ airport. The descriptor holds the same kind of number, so it is pinned out of th
   (`artifacts/api-server/src/routes/airport.ts:999#router.get("/airport/sessions/:id/recommendations"`) sits behind
   `airport_mode_enabled`, which is TRUE in production. `layover_safety_engine_enabled` is also TRUE there, so the route
   regenerates on every load; that is the path the route test drives. The card is mounted on the layover screen
-  (`travel-buddy-standalone/app/layover/[id].tsx:916#<LayoverRecsSection`).
+  (`travel-buddy-standalone/app/layover/[id].tsx:1006#<LayoverRecsSection`).
 - **Unflagged under LR-B58-2.** The descriptor is a pure function of three fields the traveller's card already carries
   (recType, insideAirport, title) and of Trips' constants. It exposes no new data, it adds no network call (it rides in
   the existing response), and it writes nothing.
@@ -10829,7 +10824,7 @@ That event lives in `layover_events`, which is 0127's table and exists on every 
   - `estimates`, `input_facts` and `source_refs` are provenance detail, not the decision.
 - The version check runs first, as in `replayDecision`. A row from other arithmetic or another record shape is REFUSED:
   it leaves the denominator and is never counted as a mismatch.
-- The reader `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:804#export async function storedComputationsInWindow(`
+- The reader `artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:809#export async function storedComputationsInWindow(`
   returns the columns as written, unreplayed, and refuses on a failed read.
 - The route replays the window's stored rows only while `layover_decision_persistence_enabled` is ON
   (`artifacts/api-server/src/services/airport/LayoverMetricsReport.ts:91#replay = replayStoredComputations(stored.value.rows);`).
@@ -11024,7 +11019,7 @@ Merged `main` `95935612d` (#715) first. The acknowledgement file was merged with
      only the check and the card key (`artifacts/api-server/src/test/layoverRecommendationContract.test.ts:340#logs ONE line per violating generation`). The monitor's child logger is
      exported for this test only, on its own line.
    - **Truncation (V9).** One row over each read's bound makes that read report `truncated`; exactly at the bound,
-     neither does (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:368#one generation event and one stored row over each bound`, `artifacts/api-server/src/test/adminLayoverMetrics.test.ts:384#CONTROL: exactly at each bound is not truncated`).
+     neither does (`artifacts/api-server/src/test/adminLayoverMetrics.test.ts:377#one generation event and one stored row over each bound`, `artifacts/api-server/src/test/adminLayoverMetrics.test.ts:406#CONTROL: exactly at each bound is not truncated`).
    - **The guard proof (V10).**
      - `storedComputationsInWindow` now bounds with its own `STORED_COMPUTATION_READ_LIMIT`.
      - Its `check:scheduler-relative-windows` entry requires `.limit(STORED_COMPUTATION_READ_LIMIT)`.
@@ -11118,7 +11113,7 @@ A sixth verdict in the engine is red there until a migration admits it (mutant T
 
 `artifacts/api-server/src/test/db/layoverCertifiedVerdict.db.test.ts` (11 cases, CI local-db job) runs the store's own
 statements on the replayed chain:
-- `artifacts/api-server/src/test/db/layoverCertifiedVerdict.db.test.ts:227#it("a roomy layover with an unconfirmed corridor is STORED, with its time budget and return plan (refused by 2700's CHECK alone)", async () => {`;
+- `artifacts/api-server/src/test/db/layoverCertifiedVerdict.db.test.ts:228#it("a roomy layover with an unconfirmed corridor is STORED, with its time budget and return plan (refused by 2700's CHECK alone)", async () => {`;
 - every verdict in the union is stored, with the fixture set checked against the checker's union;
 - 3792's `$post$` passes alone and refuses five loosenings; its body re-applies as a no-op;
 - the rollback's two refusals, its exact inverse, and its own postcondition, each in a rolled-back transaction.
@@ -11255,16 +11250,16 @@ per-abort choice?* Nothing here answers it. The plan's fail-closed default is bu
   both anchors are re-pointed to the flag-OFF branch above, with a SUPERSEDED note.
 - **App:** `travel-buddy-standalone/src/components/layover/LayoverCrewAbortToggle.tsx` (rendered only for an
   explicit server yes:
-  `travel-buddy-standalone/src/components/layover/LayoverCrewAbortToggle.tsx:37#return overview.crewAbortNotice?.available === true;`;
+  `travel-buddy-standalone/src/components/layover/LayoverCrewAbortToggle.tsx:38#return overview.crewAbortNotice?.available === true;`;
   a checkbox stating the whole disclosure), on the card beside the abort control
-  (`travel-buddy-standalone/src/components/layover/LayoverSafeReturnCard.tsx:148#<LayoverCrewAbortToggle overview={overview} controller={controller} />`).
+  (`travel-buddy-standalone/src/components/layover/LayoverSafeReturnCard.tsx:156#<LayoverCrewAbortToggle overview={overview} controller={controller} />`).
   `useSafeReturnAbort` reads the choice at the press and resets it
   (`travel-buddy-standalone/src/components/layover/useSafeReturnAbort.ts:73#const tellCrewNow = tellCrewRef.current === true;`),
   so the footer CTA and the map anchor honour the same choice. An unticked press is exactly the old call.
   `returnToAirportNow` sends the body only when ticked
   (`travel-buddy-standalone/src/services/layover.ts:1137#opts.tellCrew === true`).
   `describeCrewNotification` reads the server's count
-  (`travel-buddy-standalone/src/components/layover/layoverReturnFacts.ts:419#const notified = typeof input.crewNotifiedCount === 'number'`),
+  (`travel-buddy-standalone/src/components/layover/layoverReturnFacts.ts:605#const notified = typeof input.crewNotifiedCount === 'number'`),
   says a partial send as both, and says every reason without naming a block or a crewmate's settings.
 - **Seeds and registries:** 3786 + `db/rollback/2026-10-14-3786-layover-crew-abort-notify-flag-rollback.sql`
   (refuses while the flag is TRUE); `scripts/src/beta-flag-policy.json` gains the flag OFF (sync tool);
@@ -11402,10 +11397,10 @@ first).
     — the bound passes during the prior-notice read, no notice starts, and nothing is ever written.
     Two mutants are killed: the check removed, and the creates run one after another with no check between them.
   - That is why the app says it as unconfirmed, never as "not told"
-    (`travel-buddy-standalone/src/components/layover/layoverReturnFacts.ts:426#if (reason === 'notify_timed_out')`).
+    (`travel-buddy-standalone/src/components/layover/layoverReturnFacts.ts:612#if (reason === 'notify_timed_out')`).
 - **F4 and F5 are recorded for OQ-3, not changed.**
-  - F4: a crewmate whose own session ended but who never left the crew is still told. This is the crew card's own
-    membership rule (`left_at IS NULL`).
+  - F4: a crewmate whose own session ended but who never left the crew was still told then. Corrected 2026-12-28: only a
+    member who is still on their layover is told, and the crew card uses the same rule (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:211#export async function crewMembers(`).
   - F5: in a crew of two, "A crew member" still identifies the traveller. The owner should decide OQ-3 knowing it.
 - **Merge.** `main` `aeae27499` (#716, #717) is merged. Main's §72 (#717) took that number, and §74 was the next free
   number on main, so this section is §74 (was §74). The headline is restated after §72: **C=85 W=156 N=55 X=0**
@@ -11644,7 +11639,7 @@ merging `a8712e707` (#721). Migration 3785 (flag seed only), applied to no datab
 
 L118 is spec:456, §13: *"Changing time-budget chips triggers simulation/replanning, not local visual filtering alone."*
 The body grades it N: there were no chips, and the recommendation filter chips that do exist are pure client-side
-`Array.filter` on `insideAirport` (`travel-buddy-standalone/src/components/layover/LayoverRecsSection.tsx:41#if (filter === 'inside')`). §41.3 held it there: *"`POST /api/airport/sessions/:id/simulate` does not
+`Array.filter` on `insideAirport` (`travel-buddy-standalone/src/components/layover/LayoverRecsSection.tsx:46#if (filter === 'inside')`). §41.3 held it there: *"`POST /api/airport/sessions/:id/simulate` does not
 exist."*
 
 ### §76.1 What was true on `aeae27499`
@@ -11706,20 +11701,20 @@ chips, with the reason, when:
 - the map bands are OFF (`map_bands_off`).
 
 **The map.** The chips render only on the server's `available`
-(`travel-buddy-standalone/src/components/layover/LayoverMapBudgetChips.tsx:54#export function useMapBudgetSimulation(`).
-- A press calls the server (`travel-buddy-standalone/src/components/layover/LayoverMapBudgetChips.tsx:78#void simulateMapBudget(sessionId, budget).then(`).
+(`travel-buddy-standalone/src/components/layover/LayoverMapBudgetChips.tsx:55#export function useMapBudgetSimulation(`).
+- A press calls the server (`travel-buddy-standalone/src/components/layover/LayoverMapBudgetChips.tsx:79#void simulateMapBudget(sessionId, budget).then(`).
 - Under an active chip, every part of the card (pins, the blocked list, the route strip) draws the server's simulated
   stops as sent (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:211#const stops = budgetSim.stops ?? certifiedStops;`).
   The chip row sits above the band list on a line that was blank
-  (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:417#<LayoverMapBudgetChips sim={budgetSim} />`).
+  (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:411#<LayoverMapBudgetChips sim={budgetSim} />`).
 - While a request is in flight, after a refusal, and offline, the certified bands stay on the map, with the server's
   sentence. Nothing is filtered on the device.
 - The latest press wins. A changed plan under an active chip is simulated again on the server. A budget the server stops
   offering clears the chip. "All" is the certified time and makes no call.
 - The client refuses a 200 for another budget, or with a stop that does not carry the server's band
-  (`travel-buddy-standalone/src/services/layover.ts:2688#export async function simulateMapBudget(`).
+  (`travel-buddy-standalone/src/services/layover.ts:2694#export async function simulateMapBudget(`).
 - The screen hands the card the overview's offer and the session, on an existing line
-  (`travel-buddy-standalone/app/layover/[id].tsx:947#budgetChips={overview.mapBudgetChips ?? null}`).
+  (`travel-buddy-standalone/app/layover/[id].tsx:1037#budgetChips={overview.mapBudgetChips ?? null}`).
 
 Every edit to a line-cited file (`routes/airport.ts`, `routes/index.ts`, `LayoverMapCard.tsx`, `app/layover/[id].tsx`,
 client `services/layover.ts`) is line-neutral. The one new import in `routes/airport.ts` is at the tail, after its last line.
@@ -12093,7 +12088,7 @@ The event and stored-computation windows now request exact counts, validate
 the returned list/count/selected-field shape and disclose truncation even when
 a server cap returns fewer rows than the requested local limit. An unreadable
 window is refused, not reported as empty or complete
-(`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:824#export function countedLayoverWindow(`).
+(`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:829#export function countedLayoverWindow(`).
 The subsequent review correction also refuses null, primitive and array
 generation metadata rather than treating them as clean legacy generations
 (`artifacts/api-server/src/services/airport/LayoverMetricsReport.ts:59#if (!generationWindow || generationWindow.rows.some((row) => row.metadata === null`).
@@ -12117,7 +12112,7 @@ artifact verification. The parent owns its fingerprint and final build evidence.
 ## §79 — 2026-10-16: constraints-card operation ownership. NO ROW MOVES
 
 Each session now owns a distinct mounted constraints card
-(`travel-buddy-standalone/src/components/layover/LayoverConstraintsCard.tsx:111#return <SessionConstraintsCard key={props.sessionId}`).
+(`travel-buddy-standalone/src/components/layover/LayoverConstraintsCard.tsx:119#return <SessionConstraintsCard key={props.sessionId}`).
 Mount and edit-scope fences reject obsolete reads, gestures and write completions.
 A synchronous pending-declaration guard prevents two taps from starting two
 writes before a render. A later applied read is not replaced by an earlier
@@ -12190,7 +12185,7 @@ Measured on branch `claude/census-regrade-20261017` (stacked on PR #762) on 2026
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L57 `Commitment` | W | **C** | **The stated gap is closed.** §18 held L57 at W on one sentence: *"`hardConstraints` and `confidence` live on the WINDOW in this engine rather than on the commitment, and widening `EngineCommitment` is the Trips lane's decision"*. The generalised engine's commitment now carries both (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:207#hardConstraints: readonly CommitmentHardConstraint[];`, `artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:209#confidence: TravelConfidence | null;`), in a generic vocabulary that names no airport (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:181#export const COMMITMENT_HARD_CONSTRAINT_KINDS = [`). The engine READS both. A commitment's confidence caps every window it bounds (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:360#commitmentBoundConfidence(hop.confidence, prev, next)`, `artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:417#commitmentBoundConfidence("LOW", last)`). NO_LATE_ARRIVAL keeps a lateness tolerance from ever being spent: in the window's end (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:339#spendableToleranceMinutes(next)`), in the before-first window (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:311#spendableToleranceMinutes(first)`) and in when the traveller is released (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:271#spendableToleranceMinutes(c)`). Both layover commitments carry all eight of spec §7's members on every certification (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:181#hardConstraints: [INBOUND_DOES_NOT_WAIT], confidence: ctx.confidence,`, `artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:192#hardConstraints: [OUTBOUND_DOES_NOT_WAIT], confidence: ctx.confidence,`). The airport reason stays in the adapter (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:323#const OUTBOUND_DOES_NOT_WAIT: CommitmentHardConstraint = {`). The window's confidence now comes from the commitments, not from the same-airport hop, which is a fact and is HIGH (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:221#hops: [samePlaceHop("HIGH")],`). The commitment envelope reads the departure commitment's confidence (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:282#confidence: commitmentBoundConfidence(hop.confidence, departure!),`). **No number a traveller sees moved:** the window equals `hardReturnTime` to the millisecond across the existing sweep, and the Trips decision-diff golden is byte-identical. The Trips adapter states no constraint and no confidence for its rows (`trip_commitments` stores a 0..1 number, not a band), and the engine then computes exactly as before. Tests: `artifacts/api-server/src/test/layoverTemporalFreedom.test.ts:422#census-layover L57 — the layover's commitments carry spec §7's eight members`, `artifacts/api-server/src/test/tripFreedomEngine.test.ts:269#census-layover L57 — a commitment's own hardConstraints and confidence`. |
+| L57 `Commitment` | W | **C** | **The stated gap is closed.** §18 held L57 at W on one sentence: *"`hardConstraints` and `confidence` live on the WINDOW in this engine rather than on the commitment, and widening `EngineCommitment` is the Trips lane's decision"*. The generalised engine's commitment now carries both (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:207#hardConstraints: readonly CommitmentHardConstraint[];`, `artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:209#confidence: TravelConfidence | null;`), in a generic vocabulary that names no airport (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:181#export const COMMITMENT_HARD_CONSTRAINT_KINDS = [`). The engine READS both. A commitment's confidence caps every window it bounds (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:374#commitmentBoundConfidence(hop.confidence, prev, next)`, `artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:436#commitmentBoundConfidence("LOW", last)`). NO_LATE_ARRIVAL keeps a lateness tolerance from ever being spent: in the window's end (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:353#spendableToleranceMinutes(next)`), in the before-first window (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:324#spendableToleranceMinutes(first)`) and in when the traveller is released (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts:271#spendableToleranceMinutes(c)`). Both layover commitments carry all eight of spec §7's members on every certification (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:181#hardConstraints: [INBOUND_DOES_NOT_WAIT], confidence: ctx.confidence,`, `artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:192#hardConstraints: [OUTBOUND_DOES_NOT_WAIT], confidence: ctx.confidence,`). The airport reason stays in the adapter (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:323#const OUTBOUND_DOES_NOT_WAIT: CommitmentHardConstraint = {`). The window's confidence now comes from the commitments, not from the same-airport hop, which is a fact and is HIGH (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:221#hops: [samePlaceHop("HIGH")],`). The commitment envelope reads the departure commitment's confidence (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:282#confidence: commitmentBoundConfidence(hop.confidence, departure!),`). **No number a traveller sees moved:** the window equals `hardReturnTime` to the millisecond across the existing sweep, and the Trips decision-diff golden is byte-identical. The Trips adapter states no constraint and no confidence for its rows (`trip_commitments` stores a 0..1 number, not a band), and the engine then computes exactly as before. Tests: `artifacts/api-server/src/test/layoverTemporalFreedom.test.ts:422#census-layover L57 — the layover's commitments carry spec §7's eight members`, `artifacts/api-server/src/test/tripFreedomEngine.test.ts:287#census-layover L57 — a commitment's own hardConstraints and confidence`. |
 
 ### Tests and mutation proofs, run for this section on 2026-10-17
 
@@ -12233,8 +12228,8 @@ Measured on branch `claude/wave4-build-20261017` against the working tree, 2026-
   - the read, `artifacts/api-server/src/routes/layoverCrewLocation.ts:204#router.get("/airport/sessions/:id/crew/location"`;
   - the share, `artifacts/api-server/src/routes/layoverCrewLocation.ts:220#router.post("/airport/sessions/:id/crew/location"`;
   - the stop, never flag-gated, `artifacts/api-server/src/routes/layoverCrewLocation.ts:274#router.delete("/airport/sessions/:id/crew/location"`;
-  - the precise control, `artifacts/api-server/src/routes/layoverCrewLocation.ts:285#router.put("/airport/sessions/:id/crew/location/precise-control"`. A share past its scope is purged when it is read (`artifacts/api-server/src/routes/layoverCrewLocation.ts:169#if (projected.ended.length > 0) await deleteCrewGrants(`).
-- **Client.** `LayoverCrewLocationCard` offers Exact only while the separate switch is on (`travel-buddy-standalone/src/components/layover/LayoverCrewLocationCard.tsx:137#const offered: CrewSharePrecision[] = precise ? ['area', 'venue', 'exact'] : ['area', 'venue'];`). It lists crewmates with a proximity bucket and offers a one-tap stop. `LayoverMapCard` gains `crewLocations`: exact draws at its point, venue at its cell centre, area draws no pin, and a crew pin never opens the add-to-plan sheet (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:262#for (const c of crewLocations ?? []) {`).
+  - the precise control, `artifacts/api-server/src/routes/layoverCrewLocation.ts:285#router.put("/airport/sessions/:id/crew/location/precise-control"`. A share past its scope is purged when it is read (`artifacts/api-server/src/routes/layoverCrewLocation.ts:169#await Promise.all(projected.ended.map((g) => deleteCrewGrants(`).
+- **Client.** `LayoverCrewLocationCard` offers Exact only while the separate switch is on (`travel-buddy-standalone/src/components/layover/LayoverCrewLocationCard.tsx:148#const offered: CrewSharePrecision[] = precise ? ['area', 'venue', 'exact'] : ['area', 'venue'];`). It lists crewmates with a proximity bucket and offers a one-tap stop. `LayoverMapCard` gains `crewLocations`: exact draws at its point, venue at its cell centre, area draws no pin, and a crew pin never opens the add-to-plan sheet (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:262#for (const c of crewLocations ?? []) {`).
 
 ### The six rows
 
@@ -12244,8 +12239,8 @@ Measured on branch `claude/wave4-build-20261017` against the working tree, 2026-
 | L124 map element crew member | N | **N** | The map element exists behind an explicit live share (`travel-buddy-standalone/src/components/layover/__tests__/LayoverMapCard.crewMembers.component.test.tsx:82#it('exact draws at its point, venue at its cell centre, area draws no pin'`). The screen does not pass `crewLocations` yet, and the storage is 3996 (H24). |
 | L158 precise crew/live location, session scoped | N | **N** | Exact shares end with the session (boarding, session end, crew end) and are deleted, not kept (`artifacts/api-server/src/test/layoverCrewLocationMigration.test.ts:162#await t.test("L166: exact needs the separate control ON, and turning it off deletes the exact share"`). H24. |
 | L166 precise crew sharing, separate control off by default | N | **N** | The control is its own table, default FALSE, its own route and its own switch. Turning it off deletes the exact share (`artifacts/api-server/src/services/layover/__tests__/layoverCrewLocationRules.test.ts:192#describe("L166 — precise crew sharing is a SEPARATE control, off by default"`). H24. |
-| L203 crew membership/location rows require membership and explicit permission | N | **N** | The location half §28.2 found missing now exists. A grant row cannot exist without a membership row (composite FK), and the guard trigger refuses one for a member who left (`artifacts/api-server/src/test/layoverCrewLocationMigration.test.ts:132#await t.test("L203: a share needs a LIVE membership on the same session"`). The route shows nothing across crews (`artifacts/api-server/src/services/layover/__tests__/layoverCrewLocationRoute.test.ts:326#it("someone in another crew sees nothing of this crew's shares"`). H24. |
-| L277 Locate My Friends crew proximity | N | **N** | Server and UI half only: a proximity bucket, never a distance, only when the viewer shares a point too (`artifacts/api-server/src/services/layover/__tests__/layoverCrewLocationRoute.test.ts:372#it("a bucket, only when both share a point"`). The native/offline half is not built and is not this lane's. This is not a Locate My Friends (2219) session: `group_scope_kind` has no layover crew value. Even after the press this row is W, not C. |
+| L203 crew membership/location rows require membership and explicit permission | N | **N** | The location half §28.2 found missing now exists. A grant row cannot exist without a membership row (composite FK), and the guard trigger refuses one for a member who left (`artifacts/api-server/src/test/layoverCrewLocationMigration.test.ts:132#await t.test("L203: a share needs a LIVE membership on the same session"`). The route shows nothing across crews (`artifacts/api-server/src/services/layover/__tests__/layoverCrewLocationRoute.test.ts:329#it("someone in another crew sees nothing of this crew's shares"`). H24. |
+| L277 Locate My Friends crew proximity | N | **N** | Server and UI half only: a proximity bucket, never a distance, only when the viewer shares a point too (`artifacts/api-server/src/services/layover/__tests__/layoverCrewLocationRoute.test.ts:375#it("a bucket, only when both share a point"`). The native/offline half is not built and is not this lane's. This is not a Locate My Friends (2219) session: `group_scope_kind` has no layover crew value. Even after the press this row is W, not C. |
 
 ### Rows examined and not built
 
@@ -12395,10 +12390,10 @@ basis. Appendix B.3's "affected sessions" fan-out is not a row of this census; i
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L148 | W | **C** | The state machine is now driven from the layover screen. The new card (`travel-buddy-standalone/src/components/layover/LayoverDisruptionCard.tsx`, mounted at `travel-buddy-standalone/app/layover/[id].tsx:866#<LayoverDisruptionCard sessionId={session.id}`) reports a delay, a cancellation, a rebooking offered or confirmed, or back on time. It shows only the server's state, previous state and source. The server route walks the transitions and records them on `layover_events` (applied). A reload shows this phone's copy of the server's last recorded answer, labelled as such, because no GET returns the ledger state (a gap noted for lane 1's files). R22. |
+| L148 | W | **C** | The state machine is now driven from the layover screen. The new card (`travel-buddy-standalone/src/components/layover/LayoverDisruptionCard.tsx`, mounted at `travel-buddy-standalone/app/layover/[id].tsx:860#<LayoverDisruptionCard sessionId={session.id}`) reports a delay, a cancellation, a rebooking offered or confirmed, or back on time. It shows only the server's state, previous state and source. The server route walks the transitions and records them on `layover_events` (applied). A reload shows this phone's copy of the server's last recorded answer, labelled as such, because no GET returns the ledger state (a gap noted for lane 1's files). R22. |
 | L149 | W | **C** | The card shows the server's recompute before and after (usable minutes, hard return, return state, delta) and `recomputedNotAppended`; the dashboard re-reads the overview after each report, so every surface uses the new certification. R22. |
 | L231 | W | **C** | A reported cancellation moves the session to CANCELLED with recoveryNeeded and offers REBOOKING / RECOVERY next. Rebooking, airline contact and airport help each read "unavailable" with the server's reason; no help is invented (L145 is N). R22. |
-| L126 | W | **C** | When the overview cannot be read and a plan is cached, the MAP card itself renders from the cache (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx`, cached mode appended; mounted on the failed-read screen at `travel-buddy-standalone/app/layover/[id].tsx:716#<LayoverOfflinePlanCard plan={plan}`). It shows the last-certified time, the stale badge from the single staleness rule, and an OFFLINE badge, and never calls the envelope safe. |
+| L126 | W | **C** | When the overview cannot be read and a plan is cached, the MAP card itself renders from the cache (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx`, cached mode appended; mounted on the failed-read screen at `travel-buddy-standalone/app/layover/[id].tsx:791#<LayoverOfflinePlanCard plan={plan}`). It shows the last-certified time, the stale badge from the single staleness rule, and an OFFLINE badge, and never calls the envelope safe. |
 | L232 | W | **C** | The stated limit, "no session can form a crew", has been false since 2984 was applied (production ledger, 2026-09-16). GET /airport/sessions/:id/crew (`artifacts/api-server/src/routes/airport.ts:3327#router.get("/airport/sessions/:id/crew"`) refuses only on `airport_mode_enabled`, which is TRUE in the 2026-09-22 snapshot, and publishes the earliest member's certified return. Pinned over the router under production flags (`artifacts/api-server/src/test/layoverCensusPins.test.ts`), and in the scenario's own words across all six member orderings and the explicit-split arm (`artifacts/api-server/src/test/layoverCrewConstraints.test.ts`). |
 | L13 | W | **C** | The Temporal Freedom Engine is its own domain package (`artifacts/api-server/src/domain/temporal/TemporalFreedomEngine.ts`). Both adapters import it: Trips through `domain/trips/invariants/TripFreedomEngine.ts`, now a thin adapter, and Layover directly. It owns the window, the next commitment and the free gap. Its only import is `lib/travelEstimate`: no model, no prose. The move itself is byte-identical (a 7.7 MB snapshot of every output before and after the move, sha256 f39540ee…); the committed tree then renamed the layover wire's conflict label (L59, P1), so against the parent commit the same snapshot differs ONLY in that string (855 occurrences on the layover wire; the Trips sections are identical), and the Trips and Layover decision goldens are unchanged. |
 | L59 | W | **C** | The engine names no context: its reason is `TEMPORAL_CONFLICT`, its horizon is `horizonStart` / `horizonEnd`, and it has its own point type and no table. The airport reasons stay in the layover adapter. The layover wire's conflict label is now `TEMPORAL_CONFLICT` (`artifacts/api-server/src/services/airport/LayoverTemporalFreedom.ts:345#export const LAYOVER_WIRE_CONFLICT_REASON = "TEMPORAL_CONFLICT"`; type-only import at `artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:46#} from "../../domain/temporal/TemporalFreedomEngine.js";`), so a layover traveller is no longer handed a trip-shaped conflict. No client reads the field. |
@@ -12474,7 +12469,7 @@ precedent. A FALSE flag that closes the whole surface does not make a prohibitio
 | id | was | now | why |
 | --- | --- | --- | --- |
 | L296 | N | **W** | Built. GET /:id/recommendations always returns `snapshotId`. On the stored path that is the newest generation's snapshot, and only if that generation certified the rows as they now stand (otherwise it regenerates; an unreadable event is 503). The generation event records the pairing: the snapshot, plus a recKey → digest for each card (`artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:826#stableIds: Boolean(opts.stableIds), ...ranking.event`). POST /stops/from-recommendation checks the pairing before the write (`artifacts/api-server/src/routes/airport.ts:2513#if (!await recommendationPairingOr409(sc, res, session.id`) and refuses 409 `RECOMMENDATION_EXPIRED`, "Recommendation certified under stale snapshot". An unreadable event is 503, never a pass. The per-card digest also refuses an add from an OLDER snapshot whose stable-id rows a lost generation rewrote in place. The client sends the snapshot of the card the traveller pressed, and on a 409 hides the Add buttons, shows "refreshed" and reloads the ideas once; it never retries. **Not C:** in production `layover_stable_recommendation_ids_enabled` is FALSE, so cards carry no id, "Add to plan" never renders, and no traveller reaches the guard. C when that flag is turned on; no migration is needed. |
-| L274 | N | **C** | `⌀` vacuous today (§1): the screen is real and proven with rent_buddy_enabled ON, and with it FALSE in production the layover buddies list is empty for everyone, so the guarded path is empty — the L136/L138 shape. R11. The acceptance test found a real path and it is closed. PATCH /rent-a-buddy/dashboard/offer stored categories, tagline and bio unvalidated, so a buddy declaring `visa_assistance`, or writing "guaranteed visa", was listed on the layover buddies list. The list now withholds any buddy whose category, name, tagline or bio offers visa or entry help, or trips the `VISA_HELP` scam family (`artifacts/api-server/src/routes/airport.ts:3754#rows = rows.filter((b) => !buddyOffersVisaOrEntryHelp(b));`, `artifacts/api-server/src/routes/airport.ts:5195#export function buddyOffersVisaOrEntryHelp(`). `bio` is read for the screen and never served. Pinned by `artifacts/api-server/src/test/layoverVisaBuddyWithdrawn.test.ts` (15 cases, 8 red on the old code). With `rent_buddy_enabled` FALSE in production, the list is empty for everyone today. |
+| L274 | N | **C** | `⌀` vacuous today (§1): the screen is real and proven with rent_buddy_enabled ON, and with it FALSE in production the layover buddies list is empty for everyone, so the guarded path is empty — the L136/L138 shape. R11. The acceptance test found a real path and it is closed. PATCH /rent-a-buddy/dashboard/offer stored categories, tagline and bio unvalidated, so a buddy declaring `visa_assistance`, or writing "guaranteed visa", was listed on the layover buddies list. The list now withholds any buddy whose category, name, tagline or bio offers visa or entry help, or trips the `VISA_HELP` scam family (`artifacts/api-server/src/routes/airport.ts:3754#rows = rows.filter((b) => !buddyOffersVisaOrEntryHelp(b));`, `artifacts/api-server/src/routes/airport.ts:5195#export function buddyOffersVisaOrEntryHelp(`). `bio` is read for the screen and never served. Pinned by `artifacts/api-server/src/test/layoverVisaBuddyWithdrawn.test.ts` (15 cases, 8 red on the old code). With `rent_buddy_enabled` FALSE in production, the list is empty for everyone today. Corrected 2026-12-30: do not rely on that switch; the list also needs `layover_buddy_specialist_enabled`. |
 
 **The Routes budget (finding F1), no row moves.** No layover reader opened a `withRoutesRequestBudget` scope, so even
 after Routes is enabled every layover routing call would have been refused as "unscoped".
@@ -12560,7 +12555,7 @@ Window edits write that same event type, so about 25 edits after a report pushed
 said "nothing reported": CONNECTION, from a page boundary. Since independent verification pass 12 (C6), it reads only
 the rows that carry a disruption, using a server-side filter (PostgREST `metadata->disruption=not.is.null`), newest
 first, in ONE read of at most 50 report rows. No number of later edits can hide a report, and there is no page boundary.
-A full page none of whose rows carries a disruption record is stated unknown, never CONNECTION (unreachable from the one
+A full page none of whose rows carries a disruption record is stated unknown, never CONNECTION (unreachable from either
 writer). The cited line 276 is byte-identical. Tests: `artifacts/api-server/src/test/layoverDisruptionLedgerPaging.test.ts`,
 8 cases, 3 red on the old code. This made L148, L149 and L231 more true; it moves no grade.
 
@@ -12875,7 +12870,7 @@ scratchpad and are **not committed**; see §81.6.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L199 | W | **C** | §19 step 8: *"Migration postconditions and authorization-contract tests for every client-writable table."* **The stated blocker is gone.** The tracker held this row on *"applying 3620 is owner decision L199-b, applied nowhere"*, and 3620 has been applied since 17:23:46Z. **Postconditions:** 3620's block (`artifacts/api-server/src/migrations/3620_layover_client_write_boundary.sql:106-157#DO $post$`) was re-run read-only on production, with every `RAISE` condition rewritten as a boolean, over the four tables 0127 had left client-writable. 86 of 86 held. **Contract tests:** the repository's evaluator (`artifacts/api-server/src/security/authorizationContract.ts:47#export function evaluateContract(`) was fed production's table grants, column grants and policies for the seven contracted layover tables, and it reports 0 violations. A copy with one live UPDATE grant added and one policy dropped reports 2, one naming each change, so the comparison is not vacuous. CI enforces the same contract through `check:authorization-contract`. **Every client-writable table:** on production, `authenticated` holds SELECT only and `anon` holds nothing on every layover table, so no layover table is client-writable now. Each table that was carries 3620's postconditions and a contract entry. 0127 still has no postcondition block of its own; 3620 is the postcondition for its tables. **Reachability:** the requirement IS the boundary, PostgREST enforces it, and it has no flag. |
+| L199 | W | **C** | §19 step 8: *"Migration postconditions and authorization-contract tests for every client-writable table."* **The stated blocker is gone.** The tracker held this row on *"applying 3620 is owner decision L199-b, applied nowhere"*, and 3620 has been applied since 17:23:46Z. **Postconditions:** 3620's block (`artifacts/api-server/src/migrations/3620_layover_client_write_boundary.sql:106-157#DO $post$`) was re-run read-only on production, with every `RAISE` condition rewritten as a boolean, over the four tables 0127 had left client-writable. 86 of 86 held. **Contract tests:** the repository's evaluator (`artifacts/api-server/src/security/authorizationContract.ts:75#export function evaluateContract(`) was fed production's table grants, column grants and policies for the seven contracted layover tables, and it reports 0 violations. A copy with one live UPDATE grant added and one policy dropped reports 2, one naming each change, so the comparison is not vacuous. CI enforces the same contract through `check:authorization-contract`. **Every client-writable table:** on production, `authenticated` holds SELECT only and `anon` holds nothing on every layover table, so no layover table is client-writable now. Each table that was carries 3620's postconditions and a contract entry. 0127 still has no postcondition block of its own; 3620 is the postcondition for its tables. **Reachability:** the requirement IS the boundary, PostgREST enforces it, and it has no flag. |
 | L20 | W | **C** | **The one reason B1-P gave is closed.** It said *"the parent `layover_certified_computations` row has no UPDATE trigger. Needs one migration."* 3896 is that migration, applied 17:48:19Z. Its trigger (`artifacts/api-server/src/migrations/3896_layover_certified_computations_immutable.sql:90#CREATE TRIGGER layover_certified_computations_immutable`) raises 55000 on every UPDATE. **Immutable children:** 2992's triggers are on the three child tables (`artifacts/api-server/src/migrations/2992_layover_decision_record_and_operational_tables.sql:537#CREATE TRIGGER layover_time_budgets_immutable`, `artifacts/api-server/src/migrations/2992_layover_decision_record_and_operational_tables.sql:613#CREATE TRIGGER layover_return_plans_immutable`, `artifacts/api-server/src/migrations/2992_layover_decision_record_and_operational_tables.sql:453#CREATE TRIGGER layover_constraints_immutable`). **Versioned:** each snapshot's version comes from 3623's BEFORE INSERT trigger (`artifacts/api-server/src/migrations/3623_layover_snapshot_version_and_recommendation_snapshot.sql:105#CREATE TRIGGER layover_certcomp_snapshot_version`), with `(session_id, snapshot_version)` unique. All four triggers are enabled on production. **Normalised:** the outputs are typed columns with CHECKs. The jsonb columns hold the inputs and their provenance. **Writer:** GET /overview and GET /safety both certify through `evaluate()` (`artifacts/api-server/src/routes/airport.ts:2242#evaluateLayoverFeasibility(sc, user.id, session.id, { nowMs`, `artifacts/api-server/src/routes/airport.ts:1089#const ev = await evaluateLayoverFeasibility(`). `evaluate()` stores through `persistDecision` (`artifacts/api-server/src/services/airport/LayoverFeasibilityService.ts:149#const persisted = await persistDecision(db, userId, sessionId, record);`), gated only by `layover_decision_persistence_enabled`, which is ON. Both routes are mounted (401). **The verifier's caveat, kept:** the decision read path replays `inputs` to check the typed columns. This census reads that as provenance used for verification, not as a JSON source of truth. |
 | L195 | W | **C** | *"4. Create recommendations + outcome tables."* **The stated blocker, "outcomes no", is gone.** `layover_outcomes` is 2992, applied 17:08:08Z. **Writers:** `layover_recommendations` is written by GET /recommendations (`artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:797#const { error: insError } = await db.from("layover_recommendations").insert(rows);`). That writer is live under `layover_safety_engine_enabled` (TRUE; 30 rows, written before the deploy). `layover_outcomes` is written by `recordLayoverOutcome` (`artifacts/api-server/src/services/layover/LayoverOutcomeStore.ts:116#export async function recordLayoverOutcome(`) on DELETE /airport/sessions/:id (`artifacts/api-server/src/routes/airport.ts:4048#const outcomeRecord = await recordLayoverOutcome(`). That route is mounted (401), and its only gate is persistence (`artifacts/api-server/src/services/layover/LayoverOutcomeStore.ts:121#if (!(await isFlagEnabled(db, "layover_decision_persistence_enabled"))) {`), which is ON. The row names two tables and no columns (§26.2). The outcome table's unproduced members are L32's finding below, not this row's. |
 | L197 | W | **C** | **This row's own words were "C on the press of 3513", and 3513 is applied** (17:22:52Z; `layover_crowd_reports_enabled` TRUE). **Table:** `airport_fact_observations` (2860) represents TTL and provenance. It carries `observed_at` and `expires_at` (with an expiry index and an `expires_at > observed_at` CHECK), an observer kind, id, trust and source reference, a unique submission token and a CHECK over §10's five fact classes. **Writer:** POST /airport/sessions/:id/observations is now mounted (401). It refuses only when the crowd gate is closed (`artifacts/api-server/src/routes/airport.ts:2830#if (await crowdReportsClosed(sc, res)) return;`), and that gate is open. L197's table ruling (*"needs a product surface that populates the table"*) is met. **0 rows: no report has been submitted.** |
@@ -13040,7 +13035,7 @@ and drives the real router on the full migrated chain. Run on a local PostgreSQL
 | id | was | now | why |
 | --- | --- | --- | --- |
 | L193 | N | **C** | §19 step 2: *"Create constraints, snapshots, time budgets and return plans."* The row names four tables and no columns, so it scores existence plus a reachable writer (§26.2; L195's precedent in §81). **All four are applied:** `layover_constraints` (`artifacts/api-server/src/migrations/2992_layover_decision_record_and_operational_tables.sql:384#CREATE TABLE IF NOT EXISTS layover_constraints (`), `layover_time_budgets` (`artifacts/api-server/src/migrations/2992_layover_decision_record_and_operational_tables.sql:486#CREATE TABLE IF NOT EXISTS layover_time_budgets (`), `layover_return_plans` (`artifacts/api-server/src/migrations/2992_layover_decision_record_and_operational_tables.sql:550#CREATE TABLE IF NOT EXISTS layover_return_plans (`) and the tree's snapshot table (`artifacts/api-server/src/migrations/2700_layover_certified_feasibility.sql:120#CREATE TABLE IF NOT EXISTS layover_certified_computations (`). **Writers:** `persistDecision` writes the snapshot and both children (`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:482#.insert(timeBudgetRowFor(snapshotId, sessionId, record));`), and **on production it did**: 150 snapshots, 150 time budgets and 150 return plans from a real session on 2026-10-22. The constraints writer is the traveller's PUT (`artifacts/api-server/src/routes/layoverConstraints.ts:122#router.put("/airport/sessions/:id/constraints"`) through `insertConstraintVersion` (`artifacts/api-server/src/services/layover/LayoverConstraintStore.ts:312#export async function insertConstraintVersion(`), mounted (401) and open since `layover_constraints_enabled` went ON. The stated reason (*"none of their tables exists in production"*) is false. Pinned: the flag-state suite's L35/L193 case writes all four tables from the traveller's own calls. Mutant M3 (no time-budget insert) is killed. The members of each table are other rows' findings (L22, L23, L24, L25), not this one's. |
-| L203 | N | **C** | §19.1: *"Crew membership/location rows require membership and explicit permission."* A boundary, graded under §1's prohibition rule: a concrete artifact makes the violation unrepresentable. **Membership:** the grant table's composite FK to the membership (`artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:137#CONSTRAINT layover_crew_location_grants_membership_fk`) plus the guard that refuses a member who has left, a share from another session, a dead crew and an exact share without the control (`artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:184#RAISE EXCEPTION '3996: a crew location share needs a LIVE crew membership`). Both are in production, with the guard's body byte-identical to the tree's (md5 `172095ef…`). **Explicit permission:** no client role holds any privilege on the store (`artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:296#REVOKE ALL ON public.layover_crew_location_grants FROM PUBLIC, anon, authenticated;`; production: none), so the only writer is the owner's own POST (`artifacts/api-server/src/routes/layoverCrewLocation.ts:261#const written = await upsertCrewGrant(sc, { crewId: crew.value.crew.id, userId, sessionId: session.id }, plan.grant);`), mounted (401) and ungated since `layover_crew_location_enabled` went ON. Membership itself is the traveller's own join (L185, `C`). The stated reason (H24, 3996 unapplied) is false. Pinned: `artifacts/api-server/src/test/layoverCrewLocationMigration.test.ts:132#await t.test("L203: a share needs a LIVE membership on the same session"` (PGlite, 17/17) and the flag-state suite's L203 case on PostgreSQL. Mutant M2 (guard disabled) is killed. Mutant M1 (FK dropped) breaks 3996's own postcondition, so the chain does not build. |
+| L203 | N | **C** | §19.1: *"Crew membership/location rows require membership and explicit permission."* A boundary, graded under §1's prohibition rule: a concrete artifact makes the violation unrepresentable. **Membership:** the grant table's composite FK to the membership (`artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:137#CONSTRAINT layover_crew_location_grants_membership_fk`) plus the guard that refuses a member who has left, a share from another session, a dead crew and an exact share without the control (`artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:184#RAISE EXCEPTION '3996: a crew location share needs a LIVE crew membership`). Both are in production, with the guard's body byte-identical to the tree's (md5 `172095ef…`). **Explicit permission:** no client role holds any privilege on the store (`artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:296#REVOKE ALL ON public.layover_crew_location_grants FROM PUBLIC, anon, authenticated;`; production: none), so the only writer is the owner's own POST (`artifacts/api-server/src/routes/layoverCrewLocation.ts:261#const written = await upsertCrewGrant(sc, { crewId: crew.value.crew.id, userId, sessionId: session.id }, plan.grant, came.inTime);`), mounted (401) and ungated since `layover_crew_location_enabled` went ON. Membership itself is the traveller's own join (L185, `C`). The stated reason (H24, 3996 unapplied) is false. Pinned: `artifacts/api-server/src/test/layoverCrewLocationMigration.test.ts:132#await t.test("L203: a share needs a LIVE membership on the same session"` (PGlite, 17/17) and the flag-state suite's L203 case on PostgreSQL. Mutant M2 (guard disabled) is killed. Mutant M1 (FK dropped) breaks 3996's own postcondition, so the chain does not build. |
 | L35 | W | **C** | `BaggageMode = CHECKED_THROUGH \| COLLECT_RECHECK \| CARRY_ON_ONLY \| UNKNOWN`. A named enum, graded as L36 and L37 were in §81: does the vocabulary exist, and is every member produced? **Vocabulary:** exactly the four, with UNKNOWN the default, on production (`artifacts/api-server/src/migrations/2992_layover_decision_record_and_operational_tables.sql:411#CHECK (baggage_mode IN ('CHECKED_THROUGH','COLLECT_RECHECK','CARRY_ON_ONLY','UNKNOWN')),`, the column `NOT NULL DEFAULT 'UNKNOWN'`). **Every member produced:** each is what a traveller declares (`artifacts/api-server/src/routes/layoverConstraints.ts:59#baggageMode: z.enum(BAGGAGE_MODES).optional(),`, `artifacts/api-server/src/services/airport/LayoverConstraints.ts:96#export const BAGGAGE_MODES = ["CHECKED_THROUGH", "COLLECT_RECHECK", "CARRY_ON_ONLY", "UNKNOWN"] as const;`), stored as declared (`artifacts/api-server/src/services/layover/LayoverConstraintStore.ts:328#baggage_mode: row.set.baggageMode,`), and offered as four chips in the app (`travel-buddy-standalone/src/components/layover/layoverConstraintFacts.ts:39#export const BAGGAGE_MODE_ORDER: BaggageMode[] = ['CARRY_ON_ONLY', 'CHECKED_THROUGH', 'COLLECT_RECHECK', 'UNKNOWN'];`), which the live iOS bundle carries. UNKNOWN is never the optimistic reading (`artifacts/api-server/src/test/layoverConstraintGate.test.ts:275#it("UNKNOWN is never the optimistic reading: it costs what collect-and-recheck costs"`). The W reason (a boolean destroys UNKNOWN) is gone: the declared mode replaces the boolean in the arithmetic. Pinned: the flag-state suite stores each of the four as declared, and UNKNOWN for a traveller who did not say. Mutant M4 (a constant stored) is killed. |
 | L26 | W | **C** | `layover_recommendations` (snapshot_id, candidate_type, status, plan_json, utility_score, risk_band, confidence, expires_at). The row enumerates members, so every member must be produced (§26.2). **All eight exist on production:** 3871's columns (`artifacts/api-server/src/migrations/3871_layover_recommendation_status_and_supersession.sql:129#ADD COLUMN plan_json`), `snapshot_id` with its FK to a stored snapshot (3623), and `rec_type` as candidate_type. **All eight are written by the generator** on every card (`artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:713#...travelTimeProvenanceColumn(source), ...stamp.column, ...stamp.spec(`; `artifacts/api-server/src/services/layover/LayoverRecommendationStatus.ts:173#export function recommendationSpecColumns(input: SpecColumnsInput): Record<string, unknown> {`). `layover_recommendation_status_enabled` and `layover_recommendation_snapshot_enabled` are both ON, and GET /recommendations is mounted (401). Production's 4 cards generated since 2026-10-22, before the status flag, already carry `snapshot_id`. Pinned: the flag-state suite's L26 case requires all eight on every generated row, with the snapshot a stored one. Mutants M5b (utility NULL), M8 (expiry NULL) and M9 (risk NULL) are killed. The first draft of that case let a NULL utility pass, because `Number(null)` is finite; mutant M5 survived it, and the assertion was tightened. |
 | L21 | W | **C** | `layover_sessions` (id, user_id, trip_id, airport_place_id, arrival/departure_segment_id, state, connection_type, detected_source, started_at, expires_at, active_snapshot_id, confidence_band). Every member is on production (3827, 3828) and has a producer on a live path. The server stamps state, source and expiry on every session (`artifacts/api-server/src/migrations/3827_layover_sessions_flight_connection.sql:188#NEW.state := 'DETECTED';`, `artifacts/api-server/src/migrations/3827_layover_sessions_flight_connection.sql:193#NEW.detected_source := 'manual';`, `artifacts/api-server/src/migrations/3827_layover_sessions_flight_connection.sql:198#NEW.expires_at := NEW.departure_time;`). A session created from a trip connection carries both segments, the connection type and `trip_itinerary` (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:721#function connectionInsertColumns(c: LayoverConnectionInput`), now that `trip_flight_segments_enabled` and `layover_flight_connections_enabled` are ON. The active snapshot and its band follow the newest stored computation (`artifacts/api-server/src/migrations/3828_layover_sessions_active_snapshot.sql:100#SET active_snapshot_id = NEW.snapshot_id,`). Production's 2026-10-22 session already carries `state`, `detected_source`, `expires_at`, `active_snapshot_id` and `confidence_band`. `started_at` is `created_at` and `airport_place_id` is `airport_id` (0127), as recorded. Pinned: `artifacts/api-server/src/test/db/layoverFlightConnections.db.test.ts:233#it("P4 L21 L267 — the segments are passed into session creation: a DETECTED session linked to both, idempotent per connection"` and the flag-state suite's L21 case. Mutants M6 (expiry not stamped) and M10 (band not tracked) are killed. That `confidence_band` only ever holds LOW or INSUFFICIENT is L37's finding, not this row's. |
@@ -13049,7 +13044,7 @@ and drives the real router on the full migrated chain. Run on a local PostgreSQL
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| L196 | W | W | §19 step 5: *"Create presence/crew tables with restrictive policies and expiration jobs."* Graded `C` in the first draft of this section, and **withdrawn**: the 2026-10-18 statement made its press *"3900 plus `layover_presence_intents_enabled`, so the table is populated"*, and that flag went back OFF at 21:55:57Z. Everything else holds and is recorded so the next pass does not re-measure it. **Tables:** `layover_presence` (`artifacts/api-server/src/migrations/3900_layover_presence.sql:70#CREATE TABLE IF NOT EXISTS public.layover_presence (`), the crew tables (2984) and the crew-location store (3996), all applied. **Restrictive policies:** RLS on with no client grant (`artifacts/api-server/src/migrations/3900_layover_presence.sql:91#ALTER TABLE public.layover_presence ENABLE ROW LEVEL SECURITY;`); production holds no `anon`/`authenticated` privilege on any of the five tables, and the crew-location store's only policy is service-role. **Expiration jobs:** the presence and crew sweeps start at boot (`artifacts/api-server/src/index.ts:176#startLayoverCrewExpiryScheduler(); startLayoverAuditRetentionScheduler(); startLayoverPresenceExpiryScheduler();`). Pinned: the flag-state suite's L196 case asserts that the writer refuses and nothing is written while the flag is OFF; also `artifacts/api-server/src/test/layoverPresenceExpirySweep.test.ts` and `artifacts/api-server/src/test/db/layoverPressedPresence.db.test.ts`. Mutant M11 (the sweep deletes nothing) is killed. Mutant M7 (a SELECT grant) breaks 3900's own postcondition. `C` on the owner's decision on k (§52.1) and the flag turned back ON. The sweeps leave no trace (`lib/schedulerCoverage.ts`), so that grade will rest on the job the deployed process starts, not on its uptime. |
+| L196 | W | W | §19 step 5: *"Create presence/crew tables with restrictive policies and expiration jobs."* Graded `C` in the first draft of this section, and **withdrawn**: the 2026-10-18 statement made its press *"3900 plus `layover_presence_intents_enabled`, so the table is populated"*, and that flag went back OFF at 21:55:57Z. Everything else holds and is recorded so the next pass does not re-measure it. **Tables:** `layover_presence` (`artifacts/api-server/src/migrations/3900_layover_presence.sql:70#CREATE TABLE IF NOT EXISTS public.layover_presence (`), the crew tables (2984) and the crew-location store (3996), all applied. **Restrictive policies:** RLS on with no client grant (`artifacts/api-server/src/migrations/3900_layover_presence.sql:91#ALTER TABLE public.layover_presence ENABLE ROW LEVEL SECURITY;`); production holds no `anon`/`authenticated` privilege on any of the five tables, and the crew-location store's only policy is service-role. **Expiration jobs:** the presence and crew sweeps start at boot (`artifacts/api-server/src/index.ts:179#startLayoverCrewExpiryScheduler(); startLayoverAuditRetentionScheduler(); startLayoverPresenceExpiryScheduler();`). Pinned: the flag-state suite's L196 case asserts that the writer refuses and nothing is written while the flag is OFF; also `artifacts/api-server/src/test/layoverPresenceExpirySweep.test.ts` and `artifacts/api-server/src/test/db/layoverPressedPresence.db.test.ts`. Mutant M11 (the sweep deletes nothing) is killed. Mutant M7 (a SELECT grant) breaks 3900's own postcondition. `C` on the owner's decision on k (§52.1) and the flag turned back ON. The sweeps leave no trace (`lib/schedulerCoverage.ts`), so that grade will rest on the job the deployed process starts, not on its uptime. |
 
 ### 82.3 Rows that move N → W: built and reachable, `C` still owed
 
@@ -13060,16 +13055,16 @@ reason given in the row.
 | --- | --- | --- | --- |
 | L22 | N | **W** | The table is applied with every member (`artifacts/api-server/src/migrations/2992_layover_decision_record_and_operational_tables.sql:384#CREATE TABLE IF NOT EXISTS layover_constraints (`), and its writer is open (L193). Member rule: the writer stores baggage mode, recheck, airport change, entry state and critical unknowns (`artifacts/api-server/src/services/layover/LayoverConstraintStore.ts:312#export async function insertConstraintVersion(`). It never writes terminals, immigration/customs, mobility profile, buffer profile or minimum boarding buffer: the route declares three fields (`artifacts/api-server/src/routes/layoverConstraints.ts:59#baggageMode: z.enum(BAGGAGE_MODES).optional(),`) and refuses the rest. `C` on producers for those members. The two profiles first need an owner ruling on what they change in the arithmetic. |
 | L27 | N | **W** | The table is applied with all six members, and its writer is the traveller's PUT /presence/intents, which is closed again since `layover_presence_intents_enabled` went back OFF at 21:55:57Z (the owner's decision on k, §52.1). Member rule: `precise_location_enabled` is pinned FALSE by CHECK (`artifacts/api-server/src/migrations/3900_layover_presence.sql:80#CHECK (precise_location_enabled = FALSE)`). The precise control lives on 3996's crew layer instead (L166). `C` needs the owner's decision on k with the flag back ON, and an owner ruling that the crew-layer control satisfies §4's presence member (or a producer here). |
-| L64 | N | **W** | Every generated card is stamped with the stored snapshot it was certified under (`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:768#export async function recommendationSnapshotStamp(`), behind `layover_recommendation_snapshot_enabled` (ON since 2026-10-22). Production's 4 cards since then all cite a stored snapshot. The 30 older cards predate the stamp. The generation path changed on 10-23 (status flag and supersession). `C` on the owner's signed-in retest. |
+| L64 | N | **W** | Every generated card is stamped with the stored snapshot it was certified under (`artifacts/api-server/src/services/layover/LayoverDecisionStore.ts:773#export async function recommendationSnapshotStamp(`), behind `layover_recommendation_snapshot_enabled` (ON since 2026-10-22). Production's 4 cards since then all cite a stored snapshot. The 30 older cards predate the stamp. The generation path changed on 10-23 (status flag and supersession). `C` on the owner's signed-in retest. |
 | L95 | N | **W** | The replanner stores the replan's record as a new immutable snapshot (`artifacts/api-server/src/services/airport/LayoverReplanService.ts:505#await settleReplanSnapshot(db, userId, publication, decision);`). 2992/3896's immutability triggers are on production, and persistence is ON. `C` on the owner's signed-in retest (a traveller's edit). |
-| L124 | N | **W** | The map draws a crew member only from a live explicit share. The dashboard now passes them (`travel-buddy-standalone/app/layover/[id].tsx:946#crewLocations={crewLoc && crewLoc.ok && crewLoc.available && crewLoc.inCrew ? crewLoc.crewmates : null}`), and 3996 is applied with its flag ON. `C` on the owner's signed-in retest with a crew. |
+| L124 | N | **W** | The map draws a crew member only from a live explicit share. The dashboard now passes them (`travel-buddy-standalone/app/layover/[id].tsx:1036#crewLocations={crewLoc && crewLoc.ok && crewLoc.available && crewLoc.inCrew ? crewLoc.crewmates : null}`), and 3996 is applied with its flag ON. `C` on the owner's signed-in retest with a crew. |
 | L129 | N | **W** | "5 open to food": intent counts are disclosed only at five or more (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:251#export const PRESENCE_INTENT_MIN_K = 5;`, lead ruling D-PRESENCE-K), over 3900's table. The flag went back OFF at 21:55:57Z because k is the owner's decision (§52.1). `C` on that decision, the flag back ON, and the owner's signed-in retest with five travellers present. |
 | L132 | N | **W** | Explicit (the owner's own POST), scoped (crew, purpose, precision) and auto-expiring (at most 4 h: `artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:148#CHECK (expires_at > granted_at AND expires_at <= granted_at + interval '4 hours'),`). Applied, with the route mounted and the flag ON. `C` on the owner's signed-in retest. |
 | L158 | N | **W** | Exact shares are session-scoped and deleted when the member leaves, the crew disbands or the control goes off (`artifacts/api-server/src/test/layoverCrewLocationMigration.test.ts:178#await t.test("L158: leaving the crew deletes the share and forgets the control"`). Applied, flag ON. `C` on the owner's signed-in retest. |
 | L159 | N | **W** | Built in this section (§82.4). Check-ins were hidden at `expires_at` and never deleted. Once the owner presses retention, they leave storage at that same instant. `expires_at` is a read horizon that no ruling sets as a retention period, so deletion sits behind `layover_checkpoint_expiry_enabled` (3950, seeded FALSE; `artifacts/api-server/src/lib/layoverCheckpointExpirySweep.ts:139#if (!(await isFlagEnabled(db, "layover_checkpoint_expiry_enabled"))) return refused("disabled");`). `C` needs three things: the release; 3950 applied; and the owner's retention decision (OD-1012-LAY-3) with the flag ON. Then verify read-only by `count(*) FROM layover_checkpoints WHERE expires_at < now() - interval '1 hour'` staying 0 once check-ins exist. |
 | L166 | N | **W** | Its own table, with no row meaning off (`artifacts/api-server/src/migrations/3996_layover_crew_location_grants.sql:111#CREATE TABLE IF NOT EXISTS public.layover_crew_location_controls (`), its own route (`artifacts/api-server/src/routes/layoverCrewLocation.ts:285#router.put("/airport/sessions/:id/crew/location/precise-control"`), mounted (401), and turning it off deletes the exact share. The live iOS bundle carries the control. `C` on the owner's signed-in retest. |
 | L173 | N | **W** | `recordCheckpoint` is POST /checkpoints (`artifacts/api-server/src/routes/airport.ts:4592#router.post("/airport/sessions/:id/checkpoints"`) through `artifacts/api-server/src/services/layover/LayoverCheckpointStore.ts:144#export async function recordTravellerCheckpoint(`. L30 is `C` on the same writer. This row is the operation, so it is the verifiers' bucket A. `C` on the owner's signed-in retest. |
-| L190 | N | **W** | The diff route (`artifacts/api-server/src/routes/airport.ts:5099#router.get("/airport/sessions/:id/decisions/diff"`) reads stored decisions, which production now holds, and it has a client caller (`travel-buddy-standalone/app/layover/[id].tsx:857#<LayoverAnswerChangesCard sessionId={session.id}`). Lead ruling GRADING's two conditions (storage, a caller) are met. `C` on the owner's signed-in retest. |
+| L190 | N | **W** | The diff route (`artifacts/api-server/src/routes/airport.ts:5099#router.get("/airport/sessions/:id/decisions/diff"`) reads stored decisions, which production now holds, and it has a client caller (`travel-buddy-standalone/app/layover/[id].tsx:942#<LayoverAnswerChangesCard sessionId={session.id}`). Lead ruling GRADING's two conditions (storage, a caller) are met. `C` on the owner's signed-in retest. |
 | L209 | N | **W** | `layover_sessions_evaluated` is computed from stored decisions (`artifacts/api-server/src/services/airport/layoverObservability.ts:129#name: "layover_sessions_evaluated",`), and production holds 150. It is not exported: this is the rule that scores L208, L212 and L214 `W`. `C` on the export destination (OQ-8). |
 | L210 | N | **W** | As L209 (`artifacts/api-server/src/services/airport/layoverObservability.ts:135#name: "critical_unknown_rate",`). |
 | L211 | N | **W** | As L209 (`artifacts/api-server/src/services/airport/layoverObservability.ts:141#name: "landside_eligible_rate",`). |
@@ -13224,7 +13219,7 @@ check, or the dependency named in the row.
   - `layover_recommendation_status_enabled` (L38, L50, L97): §82 fixed the recommendations list. The map and "Check an
     experience from here" still ignored `available`. A stop whose card is now unavailable is kept off the map and listed
     with the server's sentence (`travel-buddy-standalone/src/components/layover/layoverServedContract.ts:15#export function candidateFeasibilityByRecId(`),
-    and an unavailable card is never offered as a check (`travel-buddy-standalone/src/components/layover/LayoverCurrentPositionCard.tsx:11#r.available!==false`).
+    and an unavailable card is never offered as a check (`travel-buddy-standalone/src/components/layover/LayoverCurrentPositionCard.tsx:13#r.available!==false`).
   - `layover_compass_assistant_enabled` (L100): a fallback answer (the certified answer alone, for a named reason) looked
     the same as an assisted one, so the owner's retest of L100 could not tell whether the model ran. The card now says so
     (`travel-buddy-standalone/src/components/layover/layoverServedContract.ts:29#export function compassFallbackSentence(`).
@@ -13336,7 +13331,7 @@ authorised. So:
 - **Every reader already hides an expired row**, so OFF changes no answer. Every read of `layover_crews` carries `.gt("expires_at", …)` (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:183#.gt("expires_at", nowIso)`,
   `artifacts/api-server/src/services/layover/LayoverCrewStore.ts:279#.gt("expires_at", nowIso)`, `artifacts/api-server/src/services/layover/LayoverCrewStore.ts:461#.gt("expires_at", nowIso)`), and so does every read of `layover_presence`
   (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:170#.gt("expires_at", new Date(nowMs).toISOString())`, `artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:203#.gt("expires_at", nowIso)`).
-  `layover_crew_members` has no expiry; each of its ten call sites takes its crew id from one of those filtered reads,
+  `layover_crew_members` has no expiry; each of the ten calls that read who is in a crew takes its crew id from one of those filtered reads (corrected 2026-12-30: a traveller's own rows are also read by account, to leave the crews they are marked in, and a fourth read of `layover_crews` with the same filter picks those that still run),
   and 3872's plan guard and 3996's grant guard refuse an expired crew. All of it is pinned, so a new reader fails until
   reviewed (`artifacts/api-server/src/test/layoverExpiryReadersHideExpired.test.ts:61#layover_presence: each read site carries`,
   `artifacts/api-server/src/test/layoverExpiryReadersHideExpired.test.ts:68#layover_crews: each read site carries`, `artifacts/api-server/src/test/layoverExpiryReadersHideExpired.test.ts:75#layover_crew_members carries no expiry`), and driven: with the
@@ -13360,7 +13355,7 @@ authorised. So:
 | id | was | now | why |
 | --- | --- | --- | --- |
 | L196 | W | W | Re-derived after §84.1. The tables and restrictive policies are on production, and both "expiration jobs" are built and run: production deletes at expiry today, and 3952 (unapplied; both flags seeded TRUE) keeps that, with only the owner's explicit OFF able to stop it. W, on §82.2a's hold: `layover_presence_intents_enabled` went back OFF on 2026-10-23, so the presence table is never populated, and on the owner's decision on k. The retention period itself is OD-1012-LAY-3 (BLOCKED — OWNER DECISION). |
-| L153 | W | W | The gate now has a producer a traveller can reach: the Trips layover card's control records the departure gate through the existing route (`travel-buddy-standalone/src/features/trips/layover/tripLayoverConnections.ts:185#export function recordTripFlightGate(`; `travel-buddy-standalone/src/features/trips/layover/TripLayoverConnectionsCard.tsx:151#TripFlightGateControl`), and the value shown is the server's (`travel-buddy-standalone/src/features/trips/layover/__tests__/TripFlightGateControl.component.test.tsx:84#saving a gate re-reads the connections`). W, waiting on release (next device build), then the owner's signed-in check. |
+| L153 | W | W | The gate now has a producer a traveller can reach: the Trips layover card's control records the departure gate through the existing route (`travel-buddy-standalone/src/features/trips/layover/tripLayoverConnections.ts:185#export function recordTripFlightGate(`; `travel-buddy-standalone/src/features/trips/layover/TripLayoverConnectionsCard.tsx:180#TripFlightGateControl`), and the value shown is the server's (`travel-buddy-standalone/src/features/trips/layover/__tests__/TripFlightGateControl.component.test.tsx:100#saving a gate re-reads the connections`). W, waiting on release (next device build), then the owner's signed-in check. |
 | L38 | W | W | Waiting on release (next device build): the list's handling of served status (#781) is on main, but not in the installed build (the lead's 2026-10-24 ruling: client code counts only in a build installed against production). |
 | L50 | W | W | As L38. |
 | L97 | W | W | As L38, plus the map half from #785, which is not yet merged. |
@@ -13410,7 +13405,7 @@ production's 2026-10-23 flag state (`artifacts/api-server/src/test/db/layoverLif
 | CHECKPOINT | the owner, live session only | I1 (a stranger's check-in is 404 and writes nothing) | — | unreadable re-entry: recommendations still serve landside and say they could not check (the pinned design), while the crew-location door withholds: **two answers, BLOCKED (B7)** | `layover_checkpoints` (service only); **never deleted on production** (3950 FALSE; B4) | L43, L44, L95, L159 (W) |
 | COMMUNICATION | the owner; trip thread only for an accepted trip member; abort notices `tellCrewOfAbortAuthorized` | owner-only (I1) | abort notice: blocks always win; trip chat follows trip-thread rules | — | `layover_events` (pseudonymised after 30 days only where the flag is ON — it is OFF, held; B5) | L100, L102, L271 (C) (W; signed-in check) |
 | LOCATION / SAFETY | the sharer, from the crew's own live session; viewing: live members of the crew, through the session they joined from (A1) | A1, I2 | shares withheld across a block and for a banned / deactivated sharer (A5) | sharer prefs or re-entry unknown → withheld | `layover_crew_location_grants` (lat/lng; service only; purged on leave, disband, expiry) | L132, L137, L153, L272 (W) |
-| EXIT | the owner (`DELETE /:id`, live only) | I1 | — | — | ending does not leave the crew; since A1 an ended session reads no crew and no share | L275 (C), L44 (W) |
+| EXIT | the owner (`DELETE /:id`; a live layover, or the same end sent again, which is accepted and finishes what was left; corrected 2026-12-28) | I1 | — | — | ending also leaves the crew that was joined from this layover, and closes the crew that the traveller founded with it (corrected 2026-12-28); if that write fails the end still stands, and since A1 an ended session reads no crew and no share | L275 (C), L44 (W) |
 | ARCHIVE / RETENTION | the sweeps (presence and crew: 3952 TRUE, only the owner's OFF stops them; check-ins: 3950 FALSE) and account deletion | — | moderation does not delete; A5 stops publication | presence/crew: unknown flag deletes (retention not expanded); check-ins: unknown never deletes | `layover_sessions` have **no retention sweep** (B4) | L159, L196, L24, L261 (N) (W; OD-1012-LAY-3) |
 
 ### 85.3 Defects fixed here (server; each with a negative PostgreSQL case and a mutant)
@@ -13436,8 +13431,8 @@ production's 2026-10-23 flag state (`artifacts/api-server/src/test/db/layoverLif
   mutual roster, presence-roster cards and crew location. Every door that NAMES or LOCATES a person now requires good
   standing (`profiles.account_status = 'active'` and no in-force `user_account_states` restriction), and unreadable
   standing withholds those people, never the count:
-  - the gate: `artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts:573#export async function publishableInGoodStanding(`
-    and `artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts:579#export async function withAccountStanding(`;
+  - the gate: `artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts:572#export async function publishableInGoodStanding(`
+    and `artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts:578#export async function withAccountStanding(`;
   - crew cards: `artifacts/api-server/src/routes/airport.ts:3193#a crew card names a person, so the account must be in good standing`;
   - presence-roster cards: `artifacts/api-server/src/routes/airport.ts:2077#a card names a person, so only an account in good standing gets one`;
   - crew location shares: `artifacts/api-server/src/routes/layoverCrewLocation.ts:147#a location share locates a person`;
@@ -13524,3 +13519,197 @@ No row moves bucket. 296 = 91 C / 191 W / 14 N / 0 X, as §84.
 ActiveLayoverPill now clears the scaled floating tab bar using its shared extra-height metric. The change is display geometry only; it changes no timing inputs, safety budget, leave-airport decision, reservation or provider result. Its remaining Layover requirements therefore retain their previous grades.
 
 No row, total, scope-coverage floor or citation threshold is promoted by this reconciliation. The original head_commit remains the measured baseline. Source citations were relocated using unchanged source identity or exact anchors; changed claims are explicitly qualified where reconciled. The named-file acknowledgement ledger records this bounded review. Read the linked release evidence for current implementation and its remaining boundaries.
+
+## §86 — 2026-12-24 (TR425 of census-trips): the layover and the part of the trip it belongs to. L11, L169, L239, L259 and L267 restated; NO ROW MOVES
+
+*Branch `claude/layover-trip-leg-20261224`. `head_commit` is not re-declared. No migration, no flag change; nothing is applied, flipped or
+deployed by it.*
+
+**Read this first.** L11, L239 and L267 still name a press as what they wait on. That press is done: 3826, 3827 and 3828
+are on production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:1755#3826_trip_kernel_flight_segments`,
+`artifacts/api-server/src/lib/capability/production-applied-migrations.json:1759#3827_layover_sessions_flight_connection`,
+`artifacts/api-server/src/lib/capability/production-applied-migrations.json:1763#3828_layover_sessions_active_snapshot`),
+and `trip_flight_segments_enabled` and `layover_flight_connections_enabled` are ON there
+(`artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:387#trip_flight_segments_enabled": true`,
+`artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:234#layover_flight_connections_enabled": true`; the newest
+capture in the repository, of 2026-11-14, says the same). What each row waits on now is said in 86.3. The full account of
+the change is in census-trips, "Correction (2026-12-24, TR425)".
+
+### 86.1 What Layover gained
+
+- **It knows its place in the trip.** `GET /airport/sessions/:id/journey` answers for the traveller whose layover it is,
+  and for nobody else (404): the trip, the leg or the two legs it lies between, the flight before and after, and whether
+  the layover still counts with those flights' times (`artifacts/api-server/src/routes/layoverJourney.ts:104#router.get("/airport/sessions/:id/journey"`).
+  Proved: `artifacts/api-server/src/test/db/layoverJourney.db.test.ts:152#J1 each placement, from the legs the flights carry`,
+  `artifacts/api-server/src/test/db/layoverJourney.db.test.ts:352#J9 a layover is one person's: a fellow traveller and a stranger are told it does not exist`.
+- **A layover typed by hand can be tied to its flights,** and one whose flight moved can take the new times over. The
+  server reads everything again and refuses another airport, another trip's flight, two flights that do not connect and a
+  cancelled one (`artifacts/api-server/src/services/airport/LayoverJourney.ts:764#export async function attachSessionToFlights(`;
+  `artifacts/api-server/src/test/db/layoverJourney.db.test.ts:324#J8 refused, and nothing is written: another airport`). `detected_source` stays what it was.
+- **Its row in the trip's plan ends with it.** It is one person's row: private, scoped to them, done or cancelled when the
+  layover is, and gone from a trip the layover leaves (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:186#M1 the row is one person's, private, confirmed`,
+  `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:253#M7 a layover that is over is over in the plan`).
+- **A flight that changes moves the right layover.** A change made by a person moves that person's own layover; an approved
+  feed moves every layover on the flight, each as its own traveller's (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:509#E1 the flight is rescheduled`,
+  `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:304#M11 an approved feed that moves every layover on a flight`). A flight that is taken out of
+  the trip leaves the layover running and says so (`artifacts/api-server/src/services/airport/LayoverFlightLinkSync.ts:188#export async function noteFlightRemoved(`).
+
+No safety number is computed on the trip's side: the trip shows where a layover sits and when it ends, never whether there
+is time to leave the airport (L11's second half).
+
+### 86.2 Tests, run on 2026-12-24
+
+The suites and their counts are in census-trips, "Correction (2026-12-24, TR425)". Beside them the layover suites that existed before pass unchanged on the same database: `layoverFlightConnections` 18 / 18, `layoverFlightTerminalContext` 2 / 2, `layoverServiceAuthorization` 1 / 1. Not run: a phone, production, a licensed flight feed.
+
+### 86.3 Rows
+
+| id | was | now | why |
+| --- | --- | --- | --- |
+| L11 | W | W | **Its "C on" is met:** the press and both flags. *"A terminal change is recorded and shown but feeds no engine term yet"* is false since 2026-10-21: the linked flights' terminals enter the session the engine reads (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:1025#export async function attachFlightTerminalContext(`). Trips now also places, re-times and removes a flight, and the person's own layover follows it (`artifacts/api-server/src/server/trips/flightSegmentRoute.ts:318#router.put("/trips/:tripId/flight-segments/:segmentId/leg"`). W: waiting on release (server deploy, next device build) for the new part, then the owner's signed-in check (step 1 of the retest). Automatic updates still need a licensed feed. |
+| L169 | W | W | The detection of §83 is unchanged; it now also says which part of the trip each connection is (`artifacts/api-server/src/routes/layoverConnections.ts:99#const nested = await readTripNesting(`). W: the owner's signed-in check, as §83 says. |
+| L239 | W | W | **"The same press" is met.** The one walk over all six stages stands, and its hand-over to the trip and back is walked now too (`artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:502#A7 finishing it ends the hand-over everywhere and leaves the way back to the trip`). W: the owner's signed-in check (steps 1 to 16 of the retest). |
+| L259 | W | W | **Stated reason corrected; this change does not touch the row.** *"the ROUTE axis is not [built], because a session has no route column"* is false since 2026-10-21: 3895 stores the routes a session's recommendations and stops use, and 3908 fans an event out over them (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:1819#3895_layover_route_subject_index`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:1843#3908_layover_route_fanout`). W: both are switched off in production (`artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:251#layover_route_subjects_enabled": false`, `artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:250#layover_route_fanout_enabled": false`). |
+| L267 | W | W | **"As L11" is met.** The trip detects the connection, shows its status and passes both flights into the session; now it also shows the traveller's running layover at the top and says which leg it belongs to (`travel-buddy-standalone/src/features/trips/layover/TripRunningLayover.tsx:88#export function TripRunningLayover(`). W: waiting on release (server deploy, next device build) for the new part, then the owner's signed-in check (step 1 of the retest). |
+
+L21 stays `C` as §82 left it; nothing it says is changed by this section.
+
+### Headline
+
+No row moves. 296 = 91 C / 191 W / 14 N / 0 X, as §85.
+
+---
+
+## §87 — 2026-12-24: the phone's own alerts were dead in every built app; repaired. L18 and L165 restated; NO ROW MOVES
+
+*Found by pressing every button of a built app on a phone. No migration, no flag change, nothing deployed.*
+
+### 87.1 What was false
+
+Every statement above that the phone schedules, keeps or replaces its own alerts was proved in suites, and a suite supplies the
+notification module itself. In a built app the check in front of that module asked React Native for a name the package does not
+have, found nothing, and answered "not available" to every call: no alert was ever set, by the layover page or by anything else.
+The dashboard's "Reminder set" could stand above a phone that would not ring.
+
+### 87.2 What holds now
+
+- The check asks Expo's own registry (`travel-buddy-standalone/src/lib/safeNotifications.ts:40#requireOptionalNativeModule(NOTIFICATIONS_NATIVE_MODULE)`), and a test holds the
+  name to the installed package.
+- An alert asks for the default sound (`travel-buddy-standalone/src/lib/safeNotifications.ts:180#sound: true,`); without it iOS showed RETURN_SOON and RETURN_NOW silently.
+- The layover page says when the phone will not warn, and offers the phone's Settings where permission was refused.
+- Alerts end with the login that set them (`travel-buddy-standalone/src/lib/safeNotifications.ts:148#export async function cancelAlertsOf(`).
+- The header no longer invites anybody out above an answer that keeps them in
+  (`travel-buddy-standalone/src/components/layover/layoverVerdictFacts.ts:100#export function describeTier(`), and Buddies and crews give the closed landside gate as the reason, not the hours.
+
+### 87.3 Rows
+
+| id | was | now | why |
+| --- | --- | --- | --- |
+| L18 | C | C | *"The phone now schedules the alerts"* was not true of any built app before this change. It is now: in a built app on a simulated iPhone the module answers and a personal reminder, set through the same call, rang with a sound. Not seen on a physical phone, nor in a store build. |
+| L165 | C | C | The explanation before the system's question is unchanged; the question itself is reached in a built app for the first time. |
+
+### Headline
+
+No row moves. 296 = 91 C / 191 W / 14 N / 0 X, as §86.
+
+---
+
+## §88 — 2026-12-27: the server sends the two timed return reminders, behind a switch that is off; NO ROW MOVES
+
+*By the owner's decision of this day, which replaces "nothing goes server-side" of §54.3. Migration 4462 is not applied, the
+switch is off, and no push was sent.*
+
+- **The sender** looks once a minute at every running layover, certifies its return time again, and says "soon" 30 minutes before it
+  and "now" at it (`artifacts/api-server/src/services/airport/LayoverReturnReminders.ts:134#export async function sendDueReturnReminder(`). Never for a flight that has left, never for
+  an instant that had passed when the server began to send, never a third one, and once over any number of servers.
+- **The phone keeps its own two alerts**, for when it is offline, and takes one back when it learns that the server's has arrived
+  (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:541#export async function serverReminderArrived(`).
+- **Both are heard** when the push comes while the app is not open: then no code of the app runs. They are a minute or two apart and
+  carry one name, by which the phone shows the later in place of the earlier. The page says that one may be heard twice.
+- **An older app** never reported that it knows these reminders, so it gets none and warns by itself, as before.
+
+### Headline
+
+No row moves. 296 = 91 C / 191 W / 14 N / 0 X, as §87. Open: apply 4462, the releases, the switch, and physical phones.
+
+## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
+
+Every file this report counts and that changed since its last review was read against the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 8842. A traveler's own report of being back at the airport now also stops the server's timed return reminders and the warnings to head back after a changed flight, not only landside suggestions. The return time, the verdict and the return state still do not change, and a report that cannot be read stops no warning.
+- Line 10131. For a traveler who reported being back at the airport, the warning to start back or to leave now is left out, and the ordinary notice of the change goes out in its place where there is one. A connection at risk is still told, without the words that send the person to the airport; L99 stays C.
+- Line 10224. Two exceptions now apply: no "leave now" is attempted for a traveler who reported being back at the airport, and none when the server's timed reminder has already told every phone the same for the return time that still holds. The second exception has no effect while the switch of the timed reminders is off.
+- Line 10259. The kept return time and the kept plan are now erased when somebody signs out or another account signs in, and the layover page waits for that before it reads a copy. The record of the return alerts is removed after the login has ended, once the phone no longer holds any of those alerts; L261 stays N, because it is about snapshots on the server.
+- Line 13626. The sender also sends nothing to a traveler whose newest report says they are back at the airport, and it asks this again just before the push. A reminder goes out once for a return time, and again only when that time has moved later by five minutes or more.
+- Line 10502. Six location-capable files are on the graph, each pinned in `LOCATION_DOORS`: the live return sampler and the reader of the present permission, which can ask for nothing, came later.
+- Line 10513. The list holds 28 planted cases.
+- Line 10540. "Holds neither the picker, the door nor `services/location.ts`" is not true of the graph today: three layover cards import the door, and each opens it by a press. L164 stays C on its first ground: every request goes through the one door, only listed press handlers may open it, and the guard names every file that could ask.
+- Line 13645, which corrects line 8842. The report of being back at the airport also cancels the phone's own two return alerts and the page's "Remind me" alert, and the page then sets no new one. Reporting that one has left again sets the two alerts again. This does not depend on the server's switch.
+
+## Source review, 29 December 2026
+
+A repeated start can recover the earlier session and preserve a later constraint declaration. A flight change can still update a session on the return journey. When disruption reports race, the service decides again against the newer record. Migration 4477 supplies the comparison. The proposed 4490 also saves the departure change and its report together. When the newer procedure is unavailable the route falls back to separate updates. See `artifacts/api-server/src/services/airport/LayoverSessionService.ts:1334#function createSessionWrite`, `artifacts/api-server/src/services/airport/LayoverFlightLinkSync.ts:82#row.status === "returning"` and `artifacts/api-server/src/services/airport/layoverSafeReturnDisruption.ts:337#function recordDisruptionState`.
+
+A newer snapshot can support a selected plan if its conditions and deadline still hold. While returning, the traveller can stop an existing share. They cannot start a new share from that control. Another outing requires evidence of airport reentry followed by a return landside. See `artifacts/api-server/src/services/airport/LayoverExperiencePlans.ts:180#function holdsInNewerSnapshot`, `travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:93#canStop && shareEnabled` and `artifacts/api-server/src/services/airport/LayoverSafeReturnService.ts:789#function inTheCityAgain`.
+
+Where keyed sends are enabled, retrying a question after a lost response can recover the message sent to the same thread. A key reused for different content can be refused. See `artifacts/api-server/src/lib/threadMessage.ts:79#await idempotentSendEnabled`.
+
+## Buddy decision review, 30 December 2026
+
+L255 and L273 retain their verdicts. Deferring an administrator’s change to an existing Buddy decision leaves the specialist declaration and the checkout rule in place. A new layover booking still requires a layover context. See `artifacts/api-server/src/routes/rentABuddy.ts:6420#requireLayoverSpecialistDeclaration`, `artifacts/api-server/src/routes/rentABuddy.ts:1806#layover_checkout_required` and `artifacts/api-server/src/routes/rentABuddy.ts:10659#if (needsNoticeUpgrade`.
+
+## Live claim review, 30 December 2026
+
+L276 and L294 retain their verdicts. This corrects the sequence at lines 7246–7252. When live intersection is enabled, the service checks the global gates and clears the cached release list before the loop. It then reads claims for each eligible candidate with a subject ID.
+
+New cards use the refreshed list. A marked failure degrades the result, while a successful empty read supplies no live evidence. Clearing the cache prevents a read already in progress from putting the old list back. This check covers card generation and gives no evidence of retroactive changes to stored cards. See `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()`, `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:109#if (liveClaimReadFailed(envelopes))` and `artifacts/api-server/src/lib/liveClaimRead.ts:273#if (begun === _timesForgotten)`.
+
+## Joined source review, 30 December 2026
+
+L102, L276 and L294 retain their scope. The Compass tool selection is unchanged. The service refreshes releases once before building candidate cards, and a read failure can degrade that result. The Trips compiler changes leave the shared place types, defaults and rain rules used here intact.
+
+The certified verdict fixture restores its prior switch. The authorization contract leaves the Layover entries used by L199 and L201 intact. Comparisons with saved catalogs establish only the state captured in those copies. See `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.
+
+The guard permits one earlier restrictive Buddy review policy only with its exact command, roles and expressions. The tests check both its absence and rejection of a changed rule. Layover still uses the same required policies, table grants and column checks. See `artifacts/api-server/src/security/authorizationContract.ts:66#const isOptional`.
+
+
+### Buddy eligibility and availability · December 30
+
+- Lines 5703 to 5711 (2026-12-30). The list of Buddies for a layover names one more read that can fail: when the choices, the limits or the ages of the Buddies could not be read, nobody is shown, and the answer now says `buddy_eligibility_unavailable`, so the page tells that it could not check. Before this, that empty list looked like a city without Buddies. L294 stays where it is.
+
+## Source review, 30 December 2026
+
+**Recommendations.** Before reading live claims for a set of stored cards, `readLayoverLive` clears the cached release list at `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()`. An earlier read finishing late cannot restore that cache. Compass does the same for stored conversations and tools. An unreadable live source can still degrade a recommendation. A fresh release check supplies neither a certified deadline nor a new safety verdict.
+
+**Expiry and replanning (L159, L196, L259).** During shutdown the API stops starting audit retention, crew expiry, presence and checkpoint expiry, and event processing jobs. The event scheduler and route worker check again after reading their switches. The consumer stops between events at `artifacts/api-server/src/services/layover/layoverExternalEventConsumer.ts:149#if (apiShutdown.stopping()) break`. Pending work can wait for another run. Retention cutoffs and the rules for matching affected sessions are unchanged.
+
+**Safe Return and Buddy (L272, L255, L273).** The scheduler checks for shutdown before marking each missed session at `artifacts/api-server/src/lib/safeReturnScheduler.ts:109#if (apiShutdown.stopping()) return`. The notification stream can close for reconnection. Neither change alters the return deadline or proves alert delivery. Deferring a Buddy administrator’s note or repair during an upgrade leaves the specialist and booking checks in place.
+
+**L199.** The authorization contract accepts one exact, optional restrictive read policy on Buddy reviews. Its guard tests reject changed predicates, roles and permissions. Layover grants and required policies are unchanged. The certified-verdict database test now saves its flag for cleanup if setup fails at `artifacts/api-server/src/test/db/layoverCertifiedVerdict.db.test.ts:203#keepFlags(DECISION_PERSISTENCE_FLAG)`. No grade changes.
+
+## Review of the changed files (2026-12-31): statements that are out of date — NO ROW MOVES
+
+A hundred and thirty-three counted files changed, most of them with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+
+### Headline, unchanged
+
+296 = 91 C / 191 W / 14 N / 0 X. CORRECT% is 91 / 296 = 30.7 %. CONSTRUCTED% is 282 / 296 = 95.3 %.
+
+### Three rows whose stated reason is gone, and which stay W
+
+The ruling of 2026-10-24 (line 13359) counts app code only in a build that is installed against production. All three are app code, built before the redesign. Each can be graded again when such a build exists.
+
+- L157 (lines 1394 and 10541). "The layover surface still performs no location sensing at all" and "Live return assistance is not built" are no longer true. The page has a card for live return assistance (`travel-buddy-standalone/app/layover/[id].tsx:824#<LayoverLiveReturnCard sessionStatus={session.status}`). After a press it takes single positions: every 10 minutes or less often while there is time, every 3 minutes near a decision, and every 30 seconds on the way back, never continuously (`travel-buddy-standalone/src/components/layover/LayoverLiveReturnCard.tsx:64#layoverLiveSensing({ enabled, permission, sessionStatus, returnState`; the steps themselves stand in `layoverSensingCadence`). It needs a check on a real phone as well. L164 stays C: the request still follows a press and goes through the one door for it.
+- L17 and L270 (lines 415 and 856). The map card is no longer "pins only". It draws the two rings of the envelope, a band for each stop, the route of the plan with the way back (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:447#layover-map-route`), measured lines where a routed map is served, and the layout of the airport where one is published. Suggested places that are not in the plan are still not on it, which is a second reason for L17.
+- L115 (line 3099). The map card receives the envelope of the overview and the id of the current snapshot (`travel-buddy-standalone/app/layover/[id].tsx:1034#envelope={overview.safeEnvelope ?? null}`, `travel-buddy-standalone/app/layover/[id].tsx:1035#currentSnapshotId={comparableOverviewSnapshotId(overview)}`). Whether production serves an id that can be compared was not checked.
+
+### Statements that are out of date, verdicts unmoved
+
+- Line 1589. "Surviving threshold constants … none" is no longer true. Since the redesign the return card raises the return state by the clock of the phone: "soon" at 30 minutes before the hour to be back, "now" at the hour (`travel-buddy-standalone/src/components/layover/layoverReturnFacts.ts:711#const due = left <= 0 ? 'RETURN_NOW' : left <= 30 ? 'RETURN_SOON' : 'NORMAL';`). These are the server's own two marks (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:140#export const RETURN_SOON_LEAD_MIN = 30;`), counted from the hour that the server confirmed, and the card can only become more urgent by them. They give no answer of their own to "can I leave", so L2 stays C. Whether a screen may raise the state at all is for the owner to confirm.
+- Line 3074. The bottom bar and the order of the page still follow only the server (`travel-buddy-standalone/app/layover/[id].tsx:816#const returnCardFirst = overview.safeReturn?.returnRoutePrimary === true`). The words of the return card can become urgent before the page has read the server again. L42 stays C.
+- Line 2202. The card for a changed flight stands in the chapter "Your flight" near the end of the page, and above the plan when a cancelled flight was known as the page opened (`travel-buddy-standalone/app/layover/[id].tsx:861#const flightChapter = <Chapter title="Your flight"`).
+- Line 2629. Compass stands directly below the block for exploring, still outside it, so it stays when that block is folded. L114 and L141 keep their verdicts.
+- Lines 7749 and 7752. The card prints how wide the outer ring is, not metres for each pixel (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:379#Drawn to scale: the outer ring is`). A ring that does not fit is made smaller, and the card says so; then a smaller window does not draw a smaller ring. L116 and L121 stay W.
+- Pointers that had moved, with true claims beside them. Lines 831 and 1091: `artifacts/api-server/src/lib/buddyMapRead.ts:203#if (!(await isFlagEnabled(sc, "rent_buddy_enabled")))`. Line 1576: `travel-buddy-standalone/src/components/layover/LayoverSafeReturnCard.tsx:85#summarizeCertification(overview.certification)`. Line 1576: `travel-buddy-standalone/src/services/layover.ts:583#certification: LayoverCertification;`. Lines 1579 and 1590: `travel-buddy-standalone/src/components/layover/useSafeReturnAbort.ts:79#await returnToAirportNow(sessionId`. Lines 1580 and 1591: `travel-buddy-standalone/src/components/layover/LayoverCompassCard.tsx:83#await askCompass(sessionId, q)`. Lines 1580 and 1591: `travel-buddy-standalone/app/layover/[id].tsx:1097#<LayoverCompassCard sessionId={session.id}`. Line 1590: `travel-buddy-standalone/src/components/layover/useSafeReturnAbort.ts:70#if (inFlight.current) return;`. Line 1590: `travel-buddy-standalone/src/components/layover/LayoverSafeReturnCard.tsx:243#statusCapabilityNote(outcome.result.statusCapability`. Line 1591: `travel-buddy-standalone/src/components/layover/LayoverCompassCard.tsx:126#answer.clarifyingQuestion`. Line 1837: `travel-buddy-standalone/app/layover/[id].tsx:587#const handleReminder = useCallback(async () => {`.

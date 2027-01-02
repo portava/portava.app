@@ -31,8 +31,8 @@ import {
   readLiveClaimEnvelopes,
   type LiveClaimEnvelope,
 } from "../../lib/liveClaimRead.js";
-import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js";
-import { fetchBlockedSet } from "../../lib/blocks.js";
+import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js"; import { keepFor, recommendedBuddy, recommendedEvent, recommendedGem, taggedFeedback, type AskedFor, type CardFeedback } from "../../lib/recommendationChoices.js";
 // The ONE privacy-complete events reader (visibility + friendship + eligibility
 // + block set + show_exact_location redaction). routes/mapProjection.ts and
 // routes/mapProjectionTemporal.ts already consume it the same way; the Wall
@@ -51,7 +51,7 @@ import {
 } from "../../lib/mapProducers/eventContextProducer.js";
 // The canonical trip-plan-item expiry (ends_at, else starts_at + grace), shared
 // with the Map's meeting-point producer for the same reason.
-import { meetingPointExpiryMs } from "../../lib/mapProducers/meetingPointProducer.js";
+
 import { haversineMeters } from "../../lib/protectedLocations.js";
 // The RAB master gate (`rent_buddy_enabled`), re-read inside the buddy producer
 // so a globally disabled product can never be advertised by the strip.
@@ -86,9 +86,9 @@ const MAX_PRODUCER_PLACES = 12;
  *  never surface a single followed person's movement (spec §23). */
 const SOCIAL_PRESENCE_MIN = 2;
 const SOCIAL_PRESENCE_DAYS = 30;
-/** Gem sensitivity levels whose current state must NOT appear in the strip for an
- *  ordinary viewer (spec §20/§23) — only public/approximate gems may. */
-const PROTECTED_GEM_SENSITIVITY: ReadonlySet<string> = new Set(["protected", "reveal_after_acceptance"]);
+// A gem is shown here only when it is public in sensitivity AND visibility: a strip
+// item names the gem's exact place and carries the gem's id, so for an approximate
+// or reveal-after-* gem it would give the place its own page withholds (§20/§23).
 /** Coarse freshness windows for the resolved (non-intel) kinds. */
 const GEM_FRESH_MS = 3 * 24 * 60 * 60 * 1000; // a confirmed gem stays "fresh" ~3d
 const BUDDY_AVAILABILITY_MS = 30 * 60 * 1000; // `available_now` is a right-now flag
@@ -148,7 +148,7 @@ export interface LiveForYouCandidate {
    * a `join` into the canonical event surface (spec §2), where the event's OWN
    * eligibility/capacity gate runs. The Wall never re-implements that gate.
    */
-  action?: WallAction;
+  action?: WallAction; /** What its card offers to hide. Only for what the choices can leave out: a gem and an event of somebody else. */ feedback?: CardFeedback;
 }
 
 export interface BuildLiveForYouOptions {
@@ -277,7 +277,7 @@ export async function buildLiveForYou(
         // never silently "observed".
         truthClass: r.truthClass ?? "unknown",
         coverage: r.coverage ?? "unknown",
-        action: actionFor(cand),
+        action: actionFor(cand), ...(cand.feedback ? { feedback: cand.feedback } : {}),
       });
       continue;
     }
@@ -363,15 +363,15 @@ function boundedPlaces(placeRefs: PublicPlaceRef[]): PublicPlaceRef[] {
 
 /**
  * hidden_gem strip items (spec §20 / TABLE 0). A place among the feed's places
- * that is a qualified, public/approximate Hidden Gem in a fresh state. Protected
- * / reveal-after-acceptance gems are never surfaced; state + confidence come from
+ * that is a qualified, PUBLIC Hidden Gem in a fresh state. Every other gem, and
+ * one whose level cannot be read, is never surfaced; state + confidence come from
  * the canonical hiddenGemState derivation (deriveGemProjection), not re-derived
  * here, and exposure is never optimized for virality.
  */
 export async function buildGemLiveCandidates(
   sc: any,
   placeRefs: PublicPlaceRef[],
-  opts: { now?: Date } = {},
+  opts: { now?: Date; asked?: AskedFor } = {},
 ): Promise<LiveForYouCandidate[]> {
   const places = boundedPlaces(placeRefs);
   if (!sc || places.length === 0) return [];
@@ -381,18 +381,18 @@ export async function buildGemLiveCandidates(
     const { data, error } = await sc
       .from("hidden_gems")
       .select(
-        "id, canonical_place_id, sensitivity_level, verification_level, status, crowd_level, " +
+        "id, name, category, vibe_tags, price_range, submitted_by, moderation_status, canonical_place_id, sensitivity_level, visibility, verification_level, status, crowd_level, " +
           "save_count, visit_count, updated_at, latitude, longitude, approx_latitude, approx_longitude, image_url",
       )
       .in("canonical_place_id", [...byPlace.keys()])
-      .eq("status", "active");
+      .eq("status", "active").eq("visibility", "public").eq("sensitivity_level", "public");
     if (error || !Array.isArray(data)) return []; // D11: ruled — see LIVE_STRIP_EMPTINESS_RULING at the foot of this file
     const out: LiveForYouCandidate[] = [];
-    for (const row of data as any[]) {
+    for (const row of await keepFor(opts.asked, data as any[], recommendedGem)) {
       const placeId = row.canonical_place_id ? String(row.canonical_place_id) : null;
       const subject = placeId ? byPlace.get(placeId) : undefined;
       if (!placeId || !subject) continue;
-      if (PROTECTED_GEM_SENSITIVITY.has(String(row.sensitivity_level ?? "public"))) continue; // §20
+      if (!mayDiscloseGemIdentity(row, null)) continue; // §20, again on the row: a missing value is not "public"
       const projection = await deriveGemProjection(sc, row, now.getTime());
       const phrase = GEM_STATE_PHRASE[projection.gemState];
       // §20: current gem state appears ONLY when fresh + qualified — the strip
@@ -403,7 +403,7 @@ export async function buildGemLiveCandidates(
       out.push({
         subjectId: placeId,
         liveObjectType: "hidden_gem",
-        subject,
+        subject, ...(row.submitted_by && row.submitted_by === opts.asked?.viewerId ? {} : { feedback: taggedFeedback(row.category, row.vibe_tags) }),
         resolved: {
           id: `gem-${row.id}`,
           label: subject.name ? `${subject.name} · ${phrase}` : phrase,
@@ -445,21 +445,21 @@ export async function buildSocialPresenceLiveCandidates(
   const byPlace = new Map(places.map((p) => [p.placeId, p]));
   try {
     const cutoff = new Date(now.getTime() - SOCIAL_PRESENCE_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    const { data, error } = await sc
+    const { data, error } = await readByPairs(byPlace.keys(), [...followedCreatorIds].slice(0, 500), (placeIds, authors) => sc
       .from("posts")
-      .select("author_id, canonical_place_id, created_at, location_privacy_mode, post_status, published_at") // census-media MD79: published_at, the released place window; census-media §43: as ContextThreadService's social_presence
-      .in("canonical_place_id", [...byPlace.keys()])
+      .select("id, author_id, canonical_place_id, created_at, location_privacy_mode, post_status, published_at") // census-media MD79: published_at, the released place window; census-media §43: as ContextThreadService's social_presence
+      .in("canonical_place_id", placeIds)
       .eq("visibility", "public")
       .eq("status", "active")
       .eq("post_status", "published")
-      .in("author_id", [...followedCreatorIds].slice(0, 500))
+      .in("author_id", authors)
       .gte("created_at", cutoff)
-      .limit(500);
+      .limit(500));
     if (error || !Array.isArray(data)) return []; // D11: ruled — see LIVE_STRIP_EMPTINESS_RULING at the foot of this file
     // distinct followed authors per place + newest post per place.
     const distinctByPlace = new Map<string, Set<string>>();
     const newestByPlace = new Map<string, number>();
-    for (const row of data as any[]) {
+    for (const row of await withPlaceWords<any>(sc, data as any[], viewerId)) {
       const placeId = row.canonical_place_id ? String(row.canonical_place_id) : null;
       const author = row.author_id ? String(row.author_id) : "";
       if (!placeId || !author || author === viewerId || !byPlace.has(placeId) || postPlaceWithheld(row)) continue; // census-media §43: a post whose owner withheld its place does not count at it
@@ -517,7 +517,7 @@ export async function buildSocialPresenceLiveCandidates(
 export async function buildBuddyLiveCandidates(
   sc: any,
   placeRefs: PublicPlaceRef[],
-  opts: { rabEnabled: boolean; now?: Date },
+  opts: { rabEnabled: boolean; now?: Date; asked?: AskedFor },
 ): Promise<LiveForYouCandidate[]> {
   if (!opts.rabEnabled) return [];
   const places = boundedPlaces(placeRefs);
@@ -529,24 +529,24 @@ export async function buildBuddyLiveCandidates(
   if (cities.size === 0) return [];
   if (!(await isRentBuddyMasterEnabled(sc))) return [];
   try {
-    const { data, error } = await sc
+    const { data, error } = await whereAvailableNow(sc
       .from("rent_buddy_profiles")
-      .select("id, city, categories")
+      .select("id, user_id, city, categories, available_now_until")
       .eq("status", "active")
-      .eq("admin_status", "active")
-      .eq("available_now", true)
+      .eq("admin_status", "active"), now.getTime())
+      // while the time that the Buddy chose runs
       .in("city", [...cities.keys()])
       .limit(50);
     if (error || !Array.isArray(data)) return []; // D11: ruled — see LIVE_STRIP_EMPTINESS_RULING at the foot of this file
     const nightlifeByCity = new Map<string, boolean>();
-    const seenCity = new Set<string>();
-    for (const row of data as any[]) {
+    const seenCity = new Set<string>(), rows: any[] = await onlySuggestable(sc, "", await keepFor(opts.asked, data as any[], recommendedBuddy), (one: any) => ({ type: "buddy", personId: one.user_id })), forNightlife = (row: any): boolean => Array.isArray(row.categories) && row.categories.includes("nightlife");
+    for (const row of rows) {
       const city = row.city ? String(row.city) : "";
       if (!city || !cities.has(city)) continue;
       seenCity.add(city);
-      const cats: string[] = Array.isArray(row.categories) ? row.categories : [];
-      if (cats.includes("nightlife")) nightlifeByCity.set(city, true);
-    }
+      if (forNightlife(row)) nightlifeByCity.set(city, true);
+    } /* The last moment at which one of the Buddies that the label speaks of is still available. */
+    const lastEnd = (city: string): number => Math.max(...rows.filter((row) => String(row.city) === city && (!nightlifeByCity.get(city) || forNightlife(row))).map((row) => (row.available_now_until == null ? Infinity : Date.parse(row.available_now_until))));
     const out: LiveForYouCandidate[] = [];
     for (const city of seenCity) {
       const subject = cities.get(city)!;
@@ -560,7 +560,7 @@ export async function buildBuddyLiveCandidates(
           state: "emerging",
           confidence: 0.7,
           observedAt: now.toISOString(),
-          validUntil: new Date(now.getTime() + BUDDY_AVAILABILITY_MS).toISOString(),
+          validUntil: new Date(Math.min(now.getTime() + BUDDY_AVAILABILITY_MS, lastEnd(city))).toISOString(),
           // §108: a Buddy's own `available_now` flag is a firsthand declaration
           // about themselves — a real observation, but a single non-independent
           // party, so it can never read as corroborated.
@@ -674,7 +674,7 @@ export async function buildEventStateLiveCandidates(
   sc: any,
   viewerId: string,
   placeRefs: PublicPlaceRef[],
-  opts: { now?: Date } = {},
+  opts: { now?: Date; asked?: AskedFor } = {},
 ): Promise<LiveForYouCandidate[]> {
   if (!sc || !viewerId) return [];
   const probe = boundedPlaces(placeRefs).slice(0, MAX_EVENT_PROBE_PLACES);
@@ -717,7 +717,7 @@ export async function buildEventStateLiveCandidates(
           EVENT_PROBE_RADIUS_KM,
           blockedSet,
           { window, limit: EVENT_PROBE_LIMIT },
-        ).catch(() => null);
+        ).then(async (found) => found && onlySuggestable(sc, viewerId, await keepFor(opts.asked, found, recommendedEvent), (e) => ({ type: "event", personId: e.host_id }))).catch(() => null);
       }),
     );
     const out: LiveForYouCandidate[] = [];
@@ -763,7 +763,7 @@ export async function buildEventStateLiveCandidates(
       out.push({
         subjectId: place.placeId,
         liveObjectType: "event_state",
-        subject: place,
+        subject: place, ...((best.ev as any).host_id === viewerId ? {} : { feedback: taggedFeedback((best.ev as any).category, (best.ev as any).tags) }),
         resolved: {
           id: `event-${best.ev.id}`,
           label,
@@ -810,7 +810,7 @@ export async function buildEventStateLiveCandidates(
  *  gets a bounded read (spec §4: personalized strip, never a scan). */
 export const MAX_TRIP_SIGNAL_TRIPS = 20;
 /** Plan items read at once across those trips. */
-const MAX_TRIP_PLAN_ITEMS = 100;
+const MAX_TRIP_PLAN_ITEMS = 400;
 /** How far a milestone may be from the saved stop and still be "near" it. */
 export const TRIP_SIGNAL_NEAR_METERS = 2000;
 /** How far ahead a milestone counts as a live signal. */
@@ -832,7 +832,7 @@ interface TripPlanItemRow {
   source_type?: string | null;
   source_id?: string | null;
   starts_at?: string | null;
-  ends_at?: string | null;
+  ends_at?: string | null; plan_time?: ItemTime;
   lat?: number | null;
   lng?: number | null;
   location_is_private?: boolean | null;
@@ -850,8 +850,8 @@ interface TripPlanItemRow {
  *
  * TRIP-SCOPED AUTHORIZATION
  * =========================
- * `viewerTripIds` is the caller's accepted-membership set (routes/wall.ts reads
- * trip_members with `status == null || status === 'accepted'`). Both reads below
+ * `viewerTripIds` is the set of trips the caller is on now (routes/wall.ts
+ * loadViewerContext: not a restored record of an ended trip). Both reads below
  * are keyed on those trip ids, so this producer can only ever surface a trip the
  * viewer is already a member of. It never reads another user's trip, and it
  * never names a PERSON: "crew gathering" is the trip's own plan, not anybody's
@@ -891,22 +891,22 @@ export async function buildTripSignalLiveCandidates(
     const currentIds = windowRead.data.filter((trip: any) => !tripHasEnded(trip, now)).map((trip: any) => trip.id);
     if (!currentIds.length) return [];
     // 1) Which of the feed's places are SAVED STOPS on those trips.
-    //    trip_saved_places.place_id is client-supplied text (routes/trips-expansion
-    //    POST /trips/:id/saved-places), so this is an exact-id match: a stop saved
-    //    under a canonical place id joins, one saved under a provider id simply
-    //    does not — fewer signals, never a wrong one.
+    //    trip_saved_places.place_id is client-supplied text, so this matches every id
+    //    that names a feed place (TripPlaceCatalogIds: bare, `db/`, `place:`). A stop
+    //    saved under a provider id does not join — fewer signals, never a wrong one.
+    const placeNamed = await tripPlaceIdsNaming(sc, [...byPlace.keys()]);
     const { data: savedRows, error: savedErr } = await sc
       .from("trip_saved_places")
       .select("trip_id, place_id, lat, lng")
       .in("trip_id", currentIds)
-      .in("place_id", [...byPlace.keys()])
+      .in("place_id", [...placeNamed.keys()])
       .limit(200);
     if (savedErr || !Array.isArray(savedRows)) return [];
     const savedPlaceIds = [
       ...new Set(
         (savedRows as any[])
-          .map((r) => (r?.place_id ? String(r.place_id) : ""))
-          .filter((id) => id !== "" && byPlace.has(id)),
+          .map((r) => placeNamed.get(r?.place_id) ?? "")
+          .filter((id) => id !== ""),
       ),
     ];
     if (savedPlaceIds.length === 0) return [];
@@ -918,7 +918,7 @@ export async function buildTripSignalLiveCandidates(
     const stopsByTrip = new Map<string, { place: PublicPlaceRef; lat: number | null; lng: number | null }[]>();
     for (const row of savedRows as any[]) {
       const tripId = row.trip_id ? String(row.trip_id) : "";
-      const placeId = row.place_id ? String(row.place_id) : "";
+      const placeId = placeNamed.get(row.place_id) ?? "";
       const place = byPlace.get(placeId);
       if (!tripId || !place) continue;
       const anchor = anchors.get(placeId);
@@ -931,13 +931,13 @@ export async function buildTripSignalLiveCandidates(
 
     // 2) Time-current milestones on exactly those trips.
     const windowStart = new Date(
-      nowMs - EVENT_CAUSE_DEFAULT_DURATION_MINUTES * 60_000,
-    ).toISOString();
-    const windowEnd = new Date(nowMs + TRIP_SIGNAL_UPCOMING_MINUTES * 60_000).toISOString();
+      nowMs - EVENT_CAUSE_DEFAULT_DURATION_MINUTES * 60_000 - 12 * 3_600_000, // a written hour is stored as it was written: up to
+    ).toISOString(); //                                                          12 hours before the moment it means, or 14 after it
+    const windowEnd = new Date(nowMs + TRIP_SIGNAL_UPCOMING_MINUTES * 60_000 + 14 * 3_600_000).toISOString();
     const { data: itemRows, error: itemErr } = await sc
       .from("trip_plan_items")
       .select(
-        "id, trip_id, title, category, status, source_type, source_id, starts_at, ends_at, " +
+        "id, trip_id, title, category, status, source_type, source_id, day_date, starts_at, ends_at, " +
           "lat, lng, location_is_private, removed_at, visibility, privacy_scope",
       )
       .in("trip_id", [...stopsByTrip.keys()])
@@ -950,7 +950,7 @@ export async function buildTripSignalLiveCandidates(
     if (itemErr || !Array.isArray(itemRows)) return [];
 
     const eligible: { row: TripPlanItemRow; phase: EventPhase; minutes: number; expiresMs: number }[] = [];
-    for (const row of itemRows as TripPlanItemRow[]) {
+    for (const row of (await withPlanTimesOfTrips(sc, (itemRows as TripPlanItemRow[]).filter(Boolean))) as TripPlanItemRow[]) {
       if (!row || typeof row.id !== "string" || row.id === "") continue;
       if (row.removed_at != null) continue;
       if (row.status === "cancelled") continue;
@@ -961,11 +961,11 @@ export async function buildTripSignalLiveCandidates(
       // census-trips §90 (TR116): `visibility` is the two-value shadow ("members" for a PRIVATE plan too);
       // the §6.3 scope decides. A plan scoped to its creator, or whose scope was not read, is not a crew signal.
       if (!planScopeAdmitsCrew(row)) continue;
-      const startMs = Date.parse(String(row.starts_at ?? ""));
-      if (Number.isNaN(startMs)) continue;
-      const expiresMs = meetingPointExpiryMs(row);
-      if (expiresMs === null || expiresMs <= nowMs) continue;
+      const startMs = exactly(row.plan_time?.start ?? null);
+      if (startMs === null) continue; // nobody knows when: neither "now" nor "in 20 min"
       const phase: EventPhase = startMs <= nowMs ? "ongoing" : "upcoming";
+      if (phase === "ongoing" && !isUnderWay(row, nowMs)) continue; // over, or nobody knows
+      const expiresMs = onUntil(row) ?? startMs; // without a known end it is said until it begins
       const minutes =
         phase === "ongoing"
           ? Math.round((nowMs - startMs) / 60_000)
@@ -973,7 +973,7 @@ export async function buildTripSignalLiveCandidates(
       if (phase === "upcoming" && startMs - nowMs > TRIP_SIGNAL_UPCOMING_MINUTES * 60_000) continue;
       eligible.push({ row, phase, minutes, expiresMs });
     }
-    if (eligible.length === 0) return [];
+    if (eligible.length === 0) return []; const { closed: circleGems } = await closedGemCopies(sc, null, eligible.map(({ row }) => row)); // the Wall names no "My circle" gem
 
     // 3) A cancelled meetup leaves its plan item standing — cross-check, and
     //    withhold every meetup-sourced item if the check cannot be read.
@@ -1003,7 +1003,7 @@ export async function buildTripSignalLiveCandidates(
 
     // 4) Anchor each surviving milestone on the saved stop(s) of its own trip.
     const best = new Map<string, { e: (typeof eligible)[number]; near: boolean }>();
-    for (const e of eligible) {
+    for (const e of eligible) { if (circleGems.has(e.row.id)) continue;
       if (e.row.source_type === "meetup" && e.row.source_id) {
         if (liveMeetupIds === null) continue; // unreadable ⇒ withheld
         if (!liveMeetupIds.has(String(e.row.source_id))) continue; // cancelled meetup
@@ -1115,5 +1115,10 @@ export async function buildTripSignalLiveCandidates(
 export const LIVE_STRIP_EMPTINESS_RULING = "spec §34 / TABLE 5: an unavailable producer degrades the strip; an absent strip item asserts nothing" as const;
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceWithheld } from "../../lib/postSchemas.js";
-import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js";
+import { postPlaceWithheld } from "../../lib/postSchemas.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js";
+import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js"; import { closedGemCopies } from "../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimesOfTrips } from "../../server/trips/planItemTimes.js"; import { exactly, isUnderWay, onUntil, type ItemTime } from "../../domain/trips/services/PlanItemTime.js";
+import { tripPlaceIdsNaming } from "../../domain/trips/services/TripPlaceCatalogIds.js";
+
+import { readByPairs } from "../../lib/idParts.js";
+
+import { whereAvailableNow } from "../../lib/buddyAvailableNow.js";

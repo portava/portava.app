@@ -6,7 +6,7 @@
  *
  * Run: node --import tsx/esm --test src/test/safeReturn.test.ts
  */
-import { describe, it, before, after } from "node:test";
+import { describe, it, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
@@ -20,7 +20,8 @@ import {
   type PlanItemContext,
 } from "../services/safeReturn/SafeReturnTriggerService.js";
 import { stripGPS, toPublicSession } from "../services/safeReturn/SafeReturnPrivacyGuard.js";
-import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js";
+import { closeLayoverSafeReturnAtAirport } from "../services/airport/LayoverSafeReturnService.js";
+import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js"; import { cancelSession, confirmSafe, extendTimer, findExpiredActiveSessions, markMissed } from "../services/safeReturn/SafeReturnService.js"; import { createClient } from "@supabase/supabase-js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -89,6 +90,23 @@ interface FakeState {
   subgroupMembers?: Record<string, any>[];
   follows?: Record<string, any>[];
   locationState?: Record<string, any>[];
+  layoverLinks?: Record<string, any>[];
+  layovers?: Record<string, any>[];
+  checkpoints?: Record<string, any>[];
+  /** Reads of these tables answer with an error, never answer, or throw. */
+  readFaults?: Record<string, "error" | "hangs" | "throws">;
+  beforeTimerUpdate?: () => void;
+}
+
+/** One term of an or-filter. A form that is not understood fails the test, it never matches. */
+function orTerm(term: string): (r: any) => boolean {
+  const [, col, op, val] = /^(\w+)\.(is|eq|gt|lte)\.(.+)$/.exec(term) ?? [];
+  assert.ok(col && op && val, `fixture supports the filter ${term}`);
+  if (op === "eq") return (r) => String(r[col]) === val;
+  if (op === "is") { assert.equal(val, "null"); return (r) => r[col] == null; }
+  const at = Date.parse(val);
+  assert.ok(Number.isFinite(at), `fixture compares times: ${term}`);
+  return (r) => r[col] != null && (op === "gt" ? Date.parse(r[col]) > at : Date.parse(r[col]) <= at);
 }
 
 function makeFakeClient(state: FakeState = {}) {
@@ -112,6 +130,9 @@ function makeFakeClient(state: FakeState = {}) {
     if (table === "trip_subgroup_members") return state.subgroupMembers ?? [];
     if (table === "follows") return state.follows ?? [];
     if (table === "user_location_state") return state.locationState ?? [];
+    if (table === "layover_safe_return_links") return state.layoverLinks ?? [];
+    if (table === "layover_sessions") return state.layovers ?? [];
+    if (table === "layover_checkpoints") return state.checkpoints ?? [];
     return [];
   }
 
@@ -137,11 +158,13 @@ function makeFakeClient(state: FakeState = {}) {
       upsert(row: any) { pendingInsert = row; return b; },
       delete() { return b; },
       eq(col: string, val: any) { filters.push((r) => r[col] === val); return b; },
-      neq(col: string, val: any) { filters.push((r) => r[col] !== val); return b; }, or(expression: string) { const cutoff=expression.split("timer_end_at.lte.")[1]; assert.ok(cutoff,"fixture supports the due-or-manual timer predicate"); filters.push(r=>r.timer_end_at==null || Date.parse(r.timer_end_at)<=Date.parse(cutoff)); return b; },
+      neq(col: string, val: any) { filters.push((r) => r[col] !== val); return b; }, or(expression: string) { if (table === "blocks") return b; const terms = expression.split(",").map(orTerm); filters.push((r) => terms.some((t) => t(r))); return b; },
       in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
       is(col: string, val: any) { filters.push((r) => val === null ? r[col] == null : r[col] === val); return b; },
       lt(col: string, val: any) { filters.push((r) => r[col] < val); return b; },
+      lte(col: string, val: any) { filters.push((r) => r[col] <= val); return b; },
       gt(col: string, val: any) { filters.push((r) => r[col] > val); return b; },
+      not(col: string, op: string, val: any) { assert.ok(op === "is" && val === null, "fixture supports not-is-null"); filters.push((r) => r[col] != null); return b; },
       order() { return b; },
       limit(n: number) { _limit = n; return b; },
       maybeSingle() { _maybe = true; _single = true; return resolve(); },
@@ -149,7 +172,16 @@ function makeFakeClient(state: FakeState = {}) {
       then(onF: any, onR: any) { return resolveList().then(onF, onR); },
     };
 
+    async function fault(): Promise<{ data: null; error: { message: string } } | null> {
+      const kind = pendingInsert || pendingUpdate ? undefined : state.readFaults?.[table];
+      if (kind === "throws") throw new Error(`${table} threw`);
+      if (kind === "hangs") return new Promise(() => {});
+      return kind === "error" ? { data: null, error: { message: `${table} unreadable` } } : null;
+    }
+
     async function resolve() {
+      const failed = await fault();
+      if (failed) return failed;
       if (pendingInsert) {
         const row = Array.isArray(pendingInsert)
           ? { id: `gen-${Math.random()}`, ...pendingInsert[0] }
@@ -157,6 +189,7 @@ function makeFakeClient(state: FakeState = {}) {
         return { data: row, error: null };
       }
       if (pendingUpdate) {
+        if (table === "safe_return_sessions" && pendingUpdate.timer_end_at) state.beforeTimerUpdate?.();
         const matched = rows.filter((r) => filters.every((f) => f(r)));
         const row = matched[0] ? { ...matched[0], ...pendingUpdate } : null;
         updated[table].push({ ...row });
@@ -168,6 +201,8 @@ function makeFakeClient(state: FakeState = {}) {
     }
 
     async function resolveList() {
+      const failed = await fault();
+      if (failed) return failed;
       if (pendingInsert) {
         const row = Array.isArray(pendingInsert)
           ? { id: `gen-${Math.random()}`, ...pendingInsert[0] }
@@ -414,6 +449,41 @@ describe("Session lifecycle", () => {
     assert.ok(r.body.ok);
   });
 
+  it("Pulse decisions compare the reviewed timer, owner and status before writing", async () => {
+    const end = new Date(Date.now()+600000).toISOString();
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "active", timer_end_at: end };
+    const reviewedTimer = { status: "active", endsAt: end };
+    for (const op of ["confirm","extend"]) {
+      const path = `/api/me/safe-return/sessions/${SESSION_ID}/${op}`;
+      const payload = { minutes: 15, reviewedTimer };
+      const stale = new Date(Date.parse(end)+900000).toISOString();
+      for (const change of [{timer_end_at:stale}, {user_id:OTHER_USER_ID}, {status:"missed"}, {status:"pending"}]) {
+        setClients(makeFakeClient(enabledState({sessions:[{...row,...change}]})));
+        assert.equal((await req("POST",path,payload)).status,404,JSON.stringify({op,change}));
+      }
+      setClients(makeFakeClient(enabledState({sessions:[row]})));
+      assert.equal((await req("POST",path,{...payload,reviewedTimer:{...reviewedTimer,endsAt:"bad"}})).status,400);
+      const reply = await req("POST",path,payload);
+      assert.equal(reply.status,200,JSON.stringify(reply.body));
+      assert.equal(reply.body.session.id,SESSION_ID);
+      assert.equal(reply.body.session.status,op==="confirm" ? "safe" : "active");
+      if(op==="extend") assert.equal(reply.body.session.timerEndAt,stale);
+      setClients(makeFakeClient(enabledState({sessions:[{...row,status:reply.body.session.status,timer_end_at:reply.body.session.timerEndAt}]})));
+      assert.equal((await req("POST",path,payload)).status,404,"same review cannot be applied twice");
+      const expired = new Date(Date.now()-60000).toISOString();
+      setClients(makeFakeClient(enabledState({sessions:[{...row,timer_end_at:expired}]})));
+      assert.equal((await req("POST",path,{...payload,reviewedTimer:{...reviewedTimer,endsAt:expired}})).status,404);
+    }
+  });
+
+  it("an extension cannot revive a closed session or overwrite a concurrent deadline", async () => {
+    for(const change of [{status:"safe"}, {status:"cancelled"}, {timer_end_at:new Date(Date.now()+990000).toISOString()}]) {
+      const row={id:SESSION_ID,user_id:USER_ID,status:"active",timer_end_at:new Date(Date.now()+60000).toISOString()};
+      setClients(makeFakeClient(enabledState({sessions:[row],beforeTimerUpdate:()=>Object.assign(row,change)})));
+      assert.equal((await req("POST",`/api/me/safe-return/sessions/${SESSION_ID}/extend`,{minutes:15})).status,404);
+    }
+  });
+
   it("4d. cancel prevents further escalation (status → cancelled)", async () => {
     const session = {
       id: SESSION_ID, user_id: USER_ID, status: "active", escalation_level: 2,
@@ -429,6 +499,80 @@ describe("Session lifecycle", () => {
     const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/cancel`);
     assert.equal(r.status, 200);
     assert.ok(r.body.ok);
+  });
+
+  // ── The exact deadline counts as missed ─────────────────────────────────────
+
+  /** Runs `at` with the clock standing still, `offset` ms after the deadline of one timer. */
+  async function atDeadline(offset: number, over: Record<string, unknown>, at: (client: any, end: string) => Promise<void>) {
+    const end = new Date(Date.now() + 60_000).toISOString();
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "active", escalation_level: 0, timer_start_at: null, timer_end_at: end, ...over };
+    const client = makeFakeClient(enabledState({ sessions: [row] }));
+    setClients(client);
+    mock.timers.enable({ apis: ["Date"], now: Date.parse(end) + offset });
+    try { await at(client, end); } finally { mock.timers.reset(); }
+  }
+  const eventsOf = (client: any) => (client.__inserted.safe_return_events ?? []).map((e: any) => e.event_type);
+
+  it("the scan picks up a timer at its exact deadline, and not a millisecond earlier", async () => {
+    for (const [offset, found] of [[-1, 0], [0, 1], [1, 1]] as const) {
+      await atDeadline(offset, {}, async (client) => {
+        const read = await findExpiredActiveSessions(client);
+        assert.ok(read.ok);
+        assert.equal(read.value.length, found, `${offset} ms after the deadline`);
+      });
+    }
+  });
+
+  it("an overdue timer is never started, also without a review, which is how the setup sheet starts one", async () => {
+    for (const offset of [0, 60_000]) {
+      await atDeadline(offset, { status: "pending" }, async (client) => {
+        const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/start`);
+        assert.equal(r.status, 404, `${offset} ms after the deadline: ${JSON.stringify(r.body)}`);
+        assert.deepEqual(eventsOf(client), []);
+      });
+    }
+  });
+
+  it("a timer with time left, or with no end time, starts; a running one replays its receipt after the deadline", async () => {
+    for (const [offset, over] of [[-1, {}], [0, { timer_end_at: null }]] as const) {
+      await atDeadline(offset, { status: "pending", ...over }, async (client) => {
+        const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/start`);
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.deepEqual(eventsOf(client), ["session_started"]);
+      });
+    }
+    await atDeadline(1000, { timer_start_at: "2026-01-01T00:00:00.000Z" }, async (client) => {
+      const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/start`);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.replayed, true);
+      assert.deepEqual(eventsOf(client), []);
+    });
+  });
+
+  it("a running timer cannot be cancelled from its deadline on; a pending one always can", async () => {
+    for (const [offset, status, over] of [
+      [-1, 200, {}], [0, 404, {}], [60_000, 404, {}],
+      [60_000, 200, { status: "pending" }], [0, 200, { timer_end_at: null }],
+    ] as const) {
+      await atDeadline(offset, over, async (client) => {
+        const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/cancel`);
+        assert.equal(r.status, status, JSON.stringify({ offset, over, body: r.body }));
+        assert.deepEqual(eventsOf(client), status === 200 ? ["session_cancelled"] : []);
+      });
+    }
+  });
+
+  it("the person's own +15 min and \"I'm safe\" stay open after the deadline, before and after the scan", async () => {
+    for (const status of ["active", "missed"]) {
+      for (const [action, body] of [["extend", { minutes: 15 }], ["confirm", undefined]] as const) {
+        await atDeadline(1000, { status }, async (_client, end) => {
+          const r = await req("POST", `/api/me/safe-return/sessions/${SESSION_ID}/${action}`, body);
+          assert.equal(r.status, 200, JSON.stringify({ status, action, body: r.body }));
+          if (action === "extend") assert.equal(Date.parse(r.body.session.timerEndAt), Date.parse(end) + 1000 + 15 * 60_000);
+        });
+      }
+    }
   });
 
   it("4e. trigger-missed endpoint marks session as missed and returns escalation level", async () => {
@@ -549,6 +693,22 @@ describe("Privacy: no GPS in API responses", () => {
 // ── 6. Trusted Circle: only notify if trusted_circle_enabled = true ───────────
 
 describe("TC alert privacy", () => {
+  for (const contact of [
+    { contactMethod: "in_app", contactName: "Unlinked" },
+    { contactMethod: "sms", contactPhone: "synthetic" },
+    { contactMethod: "email", contactEmail: "test@example.com" },
+    { contactMethod: "sms", contactUserId: OTHER_USER_ID },
+  ]) it("refuses unsupported recipient before creating a timer: " + JSON.stringify(contact), async () => {
+    const client = makeFakeClient({ featureFlags: { safe_return_enabled: true }, sessions: [], contacts: [], events: [] });
+    setClients(client);
+    const result = await req("POST", "/api/me/safe-return/sessions", {
+      timerMinutes: 30, trustedCircleEnabled: true, escalationLevel: 1, contacts: [contact],
+    });
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error, "invalid_payload");
+    assert.deepEqual(client.__inserted["safe_return_sessions"] ?? [], []);
+    assert.deepEqual(client.__inserted["safe_return_contacts"] ?? [], []);
+  });
   it("6a. TC not notified when trusted_circle_enabled = false (session create)", async () => {
     const client = makeFakeClient({
       featureFlags: { safe_return_enabled: true },
@@ -679,10 +839,10 @@ describe("Live share authorization", () => {
       sessions: [{ id: SESSION_ID, user_id: USER_ID, city: "Tokyo", district: null, country: "Japan" }],
       profiles: [{ id: USER_ID, display_name: "Alice" }],
     }));
-    // OTHER_USER_ID is NOT the authorized recipient
+    // OTHER_USER_ID is NOT the authorized recipient. "forbidden" told them that the share exists: it reads as none.
     const r = await req("GET", `/api/safe-return/live-share/${SHARE_ID}`, undefined, "other-tok");
-    assert.equal(r.status, 403);
-    assert.equal(r.body.error, "forbidden");
+    assert.equal(r.status, 404);
+    assert.deepEqual([r.body.error, r.body.message], ["not_found", "Live share not found"]);
   });
 
   it("7d. expired live share access is denied (hard expiry cutoff)", async () => {
@@ -722,14 +882,20 @@ describe("Safety history", () => {
 
     setClients(makeFakeClient({
       featureFlags: { safe_return_enabled: true },
-      sessions: [mySession, otherSession],
+      sessions: [otherSession, mySession],
+      events: [
+        { session_id: SESSION_ID, event_type: "host_notified" },
+        { session_id: otherSession.id, event_type: "check_in_missed" },
+      ],
     }));
     const r = await req("GET", "/api/me/safe-return/history");
     assert.equal(r.status, 200);
     assert.ok(Array.isArray(r.body.sessions));
-    // All returned sessions must belong to the caller
+    // The public projection omits the user ID. Check both inclusion and exclusion.
+    assert.deepEqual(r.body.sessions.map((s: { id: string }) => s.id), [SESSION_ID]);
+    assert.equal(r.body.sessions[0].events.alertsSent, 1);
+    assert.equal(r.body.sessions[0].events.missedCount, 0);
     for (const s of r.body.sessions) {
-      // userId is stripped from public shape — just verify no OTHER_USER_ID fields
       assert.ok(!("userId" in s), "userId should be stripped from public shape");
     }
   });
@@ -763,7 +929,7 @@ describe("Suggest endpoint", () => {
         starts_at: "2026-07-01T23:00:00.000Z", day_date: "2026-07-01",
         location_name: "Bar District", lat: null, lng: null, trip_id: TRIP_ID, privacy_scope: "crew", // census-trips §96: a crew-scoped fixture plan (a scope-excluded plan is now dropped, slot included)
       }],
-      tripMembers: [{ user_id: USER_ID, trip_id: TRIP_ID, role: "member" }],
+      tripMembers: [{ user_id: USER_ID, trip_id: TRIP_ID, role: "member", status: "accepted" }],
       profiles: [{ id: USER_ID, home_city: "London" }],
       locationState: [{ user_id: USER_ID, city: "Bangkok" }],
     }));
@@ -782,7 +948,7 @@ describe("Suggest endpoint", () => {
         starts_at: "2026-07-01T12:00:00.000Z", day_date: "2026-07-01",
         location_name: "Cafe", lat: null, lng: null, trip_id: TRIP_ID, privacy_scope: "crew", // census-trips §96: a crew-scoped fixture plan (a scope-excluded plan is now dropped, slot included)
       }],
-      tripMembers: [{ user_id: USER_ID, trip_id: TRIP_ID, role: "member" }],
+      tripMembers: [{ user_id: USER_ID, trip_id: TRIP_ID, role: "member", status: "accepted" }, { user_id: OTHER_USER_ID, trip_id: TRIP_ID, role: "owner", status: "accepted" }], // with company: a plan that one does alone is suggested
       profiles: [{ id: USER_ID, home_city: "London" }],
       locationState: [{ user_id: USER_ID, city: "London" }],
     }));
@@ -954,11 +1120,49 @@ describe("§17.4 Safe Return attached to a subgroup (2794, TR329)", () => {
   });
 
   it("the crew alert goes to the subgroup's CURRENT members only; without a subgroup, to the whole crew", async () => {
-    const client = makeFakeClient({ featureFlags: { safe_return_enabled: true, safe_return_trusted_circle_alerts_enabled: true }, tripMembers: crew, subgroupMembers });
+    const client = makeFakeClient({ featureFlags: { safe_return_enabled: true, safe_return_trusted_circle_alerts_enabled: true }, tripMembers: crew, subgroups: [{ id: G, trip_id: TRIP_UUID, state: "active" }], subgroupMembers });
     const scoped = await notifyTripCrew(client as any, session({ subgroupId: G }) as any);
     assert.equal(scoped.attempted, 1, "bob: alice is the traveller, carol left the subgroup, the owner and dave are not in it");
     const whole = await notifyTripCrew(client as any, session({ subgroupId: null }) as any);
     assert.equal(whole.attempted, 4, "the whole crew minus the traveller");
+  });
+
+  // Who was told, and what about the place. `down` makes one table answer an error.
+  const told = async (over: { group?: Record<string, any>; down?: string }) => {
+    const client = makeFakeClient({ tripMembers: crew, subgroups: [over.group ?? { id: G, trip_id: TRIP_UUID, state: "active" }],
+      subgroupMembers: [...subgroupMembers, { subgroup_id: G, user_id: "user-of-another-trip", left_at: null }], locationState: [{ user_id: USER_ID, city: "Porto", country: null }] });
+    const from = client.from.bind(client);
+    const answers = (value: { data: unknown; error: unknown; count?: number }): any => { // every chain ends in this answer
+      const chain: any = new Proxy({}, { get: (_t, p) => p === "then" ? (ok: any, no: any) => Promise.resolve(value).then(ok, no) : p === "maybeSingle" || p === "single" ? async () => value : () => chain });
+      return chain;
+    };
+    (client as any).from = (table: string) => table === over.down ? answers({ data: null, error: { message: "down" } })
+      : table === "blocks" ? answers({ data: [], error: null, count: 0 }) : from(table);
+    const outcome = await notifyTripCrew(client as any, session({ subgroupId: G }) as any);
+    const notices = (client.__inserted["notifications"] ?? []) as any[];
+    return { outcome, who: notices.map((n) => n.user_id).sort(), place: notices.filter((n) => JSON.stringify(n).includes("Porto")).length,
+      events: ((client.__inserted["safe_return_events"] ?? []) as any[]).map((e) => e.event_type) };
+  };
+  const WHOLE_CREW = [BOB, CAROL, DAVE, OTHER_USER_ID].sort();
+
+  it("a subgroup of another trip is ignored: the trip's own crew is told, nobody from there is", async () => {
+    const r = await told({ group: { id: G, trip_id: "aaaaaaaa-0000-4000-8000-0000000000a2", state: "active" } });
+    assert.deepEqual(r.who, WHOLE_CREW);
+    assert.equal(r.place, 4, "this is the crew's ordinary alert, place and all");
+    assert.equal(r.outcome.incomplete, false);
+    assert.deepEqual(r.events, ["crew_notified"]);
+  });
+
+  it("a subgroup that cannot be read does not silence the alert: the trip's crew is told, without the place", async () => {
+    for (const down of ["trip_subgroups", "trip_subgroup_members"]) {
+      const r = await told({ down });
+      assert.deepEqual(r.who, WHOLE_CREW, down);
+      assert.equal(r.place, 0, `${down}: whether they were meant to know the place was not read`);
+      assert.equal(r.outcome.incomplete, true, "the record says that the group could not be read");
+      assert.deepEqual(r.events, ["crew_notified", "crew_alert_incomplete"]);
+    }
+    const r = await told({ down: "trip_members" });
+    assert.deepEqual(r.who, [BOB, "user-of-another-trip"], "CONTROL: a readable group needs no crew list");
   });
 
   it("POST create with subgroupId: needs the operational gate; a non-member is refused; a member's session carries subgroup_id", async () => {
@@ -987,4 +1191,279 @@ describe("§17.4 Safe Return attached to a subgroup (2794, TR329)", () => {
     await req("POST", "/api/me/safe-return/sessions", { timerMinutes: 30, tripId: TRIP_UUID });
     assert.equal("subgroup_id" in (client.__inserted["safe_return_sessions"] ?? [])[0], false, "no subgroup named: the column is not written at all");
   });
+});
+
+// ── A timer that belongs to a layover ─────────────────────────────────────────
+
+describe("a timer that belongs to a layover", () => {
+  const LAYOVER_ID = "layover-uuid-1";
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const path = `/api/me/safe-return/sessions/${SESSION_ID}`;
+  const ACTIVE = "/api/me/safe-return/sessions/active";
+
+  function linked(extra: Partial<FakeState> = {}): FakeState {
+    return {
+      featureFlags: {
+        safe_return_enabled: true, layover_safe_return_product_enabled: true, layover_decision_persistence_enabled: true,
+      },
+      sessions: [{ id: SESSION_ID, user_id: USER_ID, status: "missed", escalation_level: 0, timer_end_at: at(-90), created_at: at(-300), updated_at: at(-90) }],
+      layoverLinks: [{ layover_session_id: LAYOVER_ID, safe_return_session_id: SESSION_ID, user_id: USER_ID }],
+      layovers: [{ id: LAYOVER_ID, user_id: USER_ID, status: "returning", departure_time: at(60) }],
+      checkpoints: [{ id: "c1", session_id: LAYOVER_ID, checkpoint_type: "LANDSIDE_EXIT", observed_at: at(-300), expires_at: at(400) }],
+      profiles: [{ id: USER_ID, expo_push_token: null, display_name: "Alice" }],
+      ...extra,
+    };
+  }
+  const layover = (change: Record<string, any>) => [{ id: LAYOVER_ID, user_id: USER_ID, status: "returning", departure_time: at(60), ...change }];
+
+  const ended: [string, Partial<FakeState>][] = [
+    ["expired", { layovers: layover({ status: "expired", departure_time: at(-30) }) }],
+    ["ended by hand before the departure", { layovers: layover({ status: "cancelled" }) }],
+    ["completed", { layovers: layover({ status: "completed" }) }],
+    ["departed, but not yet stored as expired", { layovers: layover({ departure_time: at(-30) }) }],
+    ["gone", { layovers: [] }],
+  ];
+  for (const [name, state] of ended) it(`I'm safe closes a missed timer whose layover is ${name}`, async () => {
+    setClients(makeFakeClient(linked(state)));
+    const reply = await req("POST", `${path}/confirm`);
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    assert.equal(reply.body.session.status, "safe");
+    assert.ok(reply.body.session.closedAt);
+  });
+
+  it("I'm safe closes the timer of an ended layover also when the airport reports cannot be read", async () => {
+    setClients(makeFakeClient(linked({ layovers: layover({ status: "expired" }), readFaults: { layover_checkpoints: "error" } })));
+    assert.equal((await req("POST", `${path}/confirm`)).status, 200);
+  });
+
+  it("while the layover runs, I'm safe waits for the reported arrival and says so", async () => {
+    const client = makeFakeClient(linked());
+    setClients(client);
+    const reply = await req("POST", `${path}/confirm`);
+    assert.equal(reply.status, 403);
+    assert.equal(reply.body.error, "record_airport_arrival_on_layover", "the code that older apps get");
+    assert.equal(reply.body.reason, "record_airport_arrival_on_layover");
+    assert.match(reply.body.message, /back at the airport/);
+    assert.equal(client.__updated.safe_return_sessions, undefined);
+
+    const back = { id: "c2", session_id: LAYOVER_ID, checkpoint_type: "AIRPORT_REENTRY", observed_at: at(-1), expires_at: at(400) };
+    setClients(makeFakeClient(linked({ checkpoints: [...linked().checkpoints!, back] })));
+    assert.equal((await req("POST", `${path}/confirm`)).status, 200);
+  });
+
+  it("a layover that cannot be read refuses I'm safe for now, and a reported arrival still closes the timer", async () => {
+    for (const kind of ["error", "throws", "hangs"] as const) {
+      const client = makeFakeClient(linked({ readFaults: { layover_sessions: kind } }));
+      setClients(client);
+      const reply = await req("POST", `${path}/confirm`);
+      assert.equal(reply.status, 503, kind);
+      assert.equal(reply.body.reason, "layover_unavailable");
+      assert.equal(reply.body.retryable, true);
+      assert.equal(client.__updated.safe_return_sessions, undefined, "the timer stays open and still alerts");
+    }
+    const back = { id: "c2", session_id: LAYOVER_ID, checkpoint_type: "AIRPORT_REENTRY", observed_at: at(-1), expires_at: at(400) };
+    setClients(makeFakeClient(linked({ checkpoints: [back], readFaults: { layover_sessions: "error" } })));
+    assert.equal((await req("POST", `${path}/confirm`)).status, 200);
+  });
+
+  it("I'm safe gets a retryable refusal, not silence, when the airport reports do not answer either", { timeout: 9_000 }, async () => {
+    for (const kind of ["hangs", "throws"] as const) {
+      for (const [faults, reason] of [
+        [{ layover_checkpoints: kind }, "airport_presence_unavailable"],
+        [{ layover_checkpoints: kind, layover_sessions: kind }, "layover_unavailable"],
+      ] as const) {
+        const client = makeFakeClient(linked({ readFaults: faults }));
+        setClients(client);
+        const reply = await req("POST", `${path}/confirm`);
+        assert.equal(reply.status, 503, `${reason} ${kind}`);
+        assert.equal(reply.body.reason, reason);
+        assert.equal(reply.body.retryable, true);
+        assert.equal(client.__updated.safe_return_sessions, undefined);
+      }
+    }
+  });
+
+  it("an extension stays refused, running layover or not, and the answer says why", async () => {
+    for (const status of ["returning", "expired"]) {
+      const client = makeFakeClient(linked({ layovers: layover({ status }) }));
+      setClients(client);
+      const reply = await req("POST", `${path}/extend`, { minutes: 15 });
+      assert.equal(reply.status, 403);
+      assert.equal(reply.body.error, "layover_deadline_cannot_extend", "the code that older apps get");
+      assert.equal(reply.body.reason, "layover_deadline_cannot_extend");
+      assert.match(reply.body.message, /cannot be extended/);
+      assert.equal(client.__updated.safe_return_sessions, undefined);
+    }
+  });
+
+  it("a report of the arrival closes the timer only when it is the latest report, also after the departure", async () => {
+    const departed = layover({ departure_time: at(-30) });
+    const back = (minutes: number) => ({ id: "c2", session_id: LAYOVER_ID, checkpoint_type: "AIRPORT_REENTRY", observed_at: at(minutes), expires_at: at(400) });
+    const older = makeFakeClient(linked({ layovers: departed, checkpoints: [...linked().checkpoints!, back(-400)] }));
+    assert.deepEqual(await closeLayoverSafeReturnAtAirport(older, USER_ID, LAYOVER_ID), { ok: false, reason: "record_airport_arrival_on_layover" });
+    assert.equal(older.__updated.safe_return_sessions, undefined);
+    const latest = makeFakeClient(linked({ layovers: departed, checkpoints: [...linked().checkpoints!, back(-1)] }));
+    assert.deepEqual(await closeLayoverSafeReturnAtAirport(latest, USER_ID, LAYOVER_ID), { ok: true, closed: true });
+  });
+
+  it("the end of the layover closes no timer: it still becomes missed", async () => {
+    const running = { ...linked().sessions![0], status: "active" };
+    setClients(makeFakeClient(linked({ sessions: [running], layovers: layover({ status: "expired" }) })));
+    const reply = await req("POST", `${path}/trigger-missed`);
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    assert.equal(reply.body.session.status, "missed");
+  });
+
+  it("the owner's own reading names the layover and whether it runs", async () => {
+    setClients(makeFakeClient(linked()));
+    assert.deepEqual((await req("GET", ACTIVE)).body.session.layover, { id: LAYOVER_ID, live: true });
+    for (const [name, state] of ended) {
+      setClients(makeFakeClient(linked(state)));
+      const { session } = (await req("GET", ACTIVE)).body;
+      assert.deepEqual(session.layover, { id: LAYOVER_ID, live: false }, name);
+      assert.ok(!("layoverUnread" in session));
+    }
+  });
+
+  it("a timer of no layover says null, also beside a running layover nobody has left the airport on", async () => {
+    setClients(makeFakeClient(linked({ layoverLinks: [], checkpoints: [], layovers: layover({ status: "active" }) })));
+    const { session } = (await req("GET", ACTIVE)).body;
+    assert.equal(session.layover, null);
+    assert.ok(!("layoverUnread" in session));
+    assert.equal((await req("POST", `${path}/extend`, { minutes: 15 })).status, 200);
+  });
+
+  it("a link or layover that cannot be read is told as unread and never hides the timer", async () => {
+    for (const table of ["layover_safe_return_links", "layover_sessions"]) {
+      for (const kind of ["error", "throws", "hangs"] as const) {
+        setClients(makeFakeClient(linked({ readFaults: { [table]: kind } })));
+        const reply = await req("GET", ACTIVE);
+        assert.equal(reply.status, 200, `${table} ${kind}`);
+        assert.equal(reply.body.session.id, SESSION_ID);
+        assert.equal(reply.body.session.status, "missed");
+        assert.equal(reply.body.session.layoverUnread, true, `${table} ${kind}`);
+        assert.ok(!("layover" in reply.body.session));
+      }
+    }
+  });
+
+  it("nobody but the owner reads the layover: not the shared shape, not another account, not a contact", async () => {
+    const shape = toPublicSession({ id: SESSION_ID, status: "active", layover: { id: LAYOVER_ID, live: true }, layoverUnread: true });
+    assert.ok(!("layover" in shape) && !("layoverUnread" in shape));
+
+    setClients(makeFakeClient(linked()));
+    assert.equal((await req("GET", ACTIVE, undefined, "other-tok")).body.session, null);
+
+    const now = new Date().toISOString();
+    const session = { ...linked().sessions![0], status: "active", live_share_enabled: true };
+    const recipient = { id: CONTACT_ID, session_id: SESSION_ID, contact_user_id: OTHER_USER_ID, contact_method: "in_app", can_receive_live_location: true };
+    setClients(makeFakeClient(linked({
+      featureFlags: { ...linked().featureFlags, safe_return_live_share_enabled: true },
+      sessions: [session],
+      contacts: [recipient],
+      liveShares: [{ id: SHARE_ID, session_id: SESSION_ID, user_id: USER_ID, recipient_user_id: OTHER_USER_ID, recipient_contact_id: CONTACT_ID,
+        status: "active", started_at: now, expires_at: at(60), stopped_at: null, session, contact: recipient }],
+    })));
+    const contact = await req("GET", `/api/safe-return/live-share/${SHARE_ID}`, undefined, "other-tok");
+    assert.equal(contact.status, 200, JSON.stringify(contact.body));
+    assert.ok(!JSON.stringify(contact.body).toLowerCase().includes("layover"));
+  });
+});
+
+// ── I'm safe at the deadline: one clock reading decides and is stored ─────────
+describe("I'm safe confirmed as the timer runs out", () => {
+  /** confirmSafe under a clock whose first reading is `first` and every later one `later`. */
+  async function confirmWithClock(first: number, later: number, endsAt: string) {
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "active", timer_end_at: endsAt };
+    const client = makeFakeClient({ sessions: [row] });
+    const RealDate = globalThis.Date;
+    let readings = 0;
+    class MovingDate extends RealDate {
+      constructor(...args: any[]) { if (args.length) super(...(args as [any])); else super(MovingDate.now()); }
+      static now() { return readings++ === 0 ? first : later; }
+    }
+    globalThis.Date = MovingDate as DateConstructor;
+    try {
+      const result = await confirmSafe(client, SESSION_ID, USER_ID, { status: "active", endsAt });
+      return { result, written: (client.__updated.safe_return_sessions ?? []) as Record<string, any>[] };
+    } finally { globalThis.Date = RealDate; }
+  }
+  const end = Date.parse("2030-01-01T00:00:00.000Z"), endsAt = new Date(end).toISOString();
+
+  it("a clock that passes the deadline between two readings: the reading that found the timer running is the stored time", async () => {
+    const { result, written } = await confirmWithClock(end - 1, end + 5_000, endsAt);
+    assert.equal(result.outcome, "ok", "the timer was running when the confirmation was decided");
+    assert.equal(written.length, 1);
+    const decided = new Date(end - 1).toISOString();
+    assert.deepEqual([written[0]!.status, written[0]!.last_safe_confirmation_at, written[0]!.closed_at, written[0]!.updated_at], ["safe", decided, decided, decided],
+      "no stored time is later than the deadline the confirmation was accepted under");
+  });
+
+  it("a first reading at the deadline refuses, and nothing is written", async () => {
+    const { result, written } = await confirmWithClock(end, end - 60_000, endsAt);
+    assert.equal(result.outcome, "no_match");
+    assert.deepEqual(written, []);
+  });
+});
+
+// ── What reaches the database: the conditions stand in the UPDATE itself ──────
+describe("Safe Return: the conditions of a cancel, a miss and an extension travel with the write", () => {
+  const end = Date.parse("2031-01-01T09:25:00.000Z"), endsAt = new Date(end).toISOString();
+  /** The real client; each request is answered with the next row. `null` is the answer of the database when no row matched. */
+  function requests(...answers: (object | null)[]) {
+    const seen: { method: string; table: string; query: URLSearchParams; body: any }[] = [];
+    const db = createClient("http://127.0.0.1:9", "unused", {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: async (input, init) => {
+        const url = new URL(String(input)), answer = answers.shift();
+        assert.equal(url.origin, "http://127.0.0.1:9", "nothing leaves this test");
+        seen.push({ method: init!.method!, table: url.pathname.split("/").at(-1)!, query: url.searchParams, body: init?.body ? JSON.parse(String(init.body)) : null });
+        return answer === null ? Response.json({ code: "PGRST116", details: "The result contains 0 rows" }, { status: 406 }) : Response.json(answer ?? {});
+      } },
+    });
+    const events = () => seen.filter((r) => r.table === "safe_return_events").map((r) => r.body.event_type);
+    return { db, seen, events };
+  }
+  /** Runs `run` with the clock standing still. */
+  async function at(ms: number, run: () => Promise<void>) {
+    mock.timers.enable({ apis: ["Date"], now: ms });
+    try { await run(); } finally { mock.timers.reset(); }
+  }
+
+  it("a cancel names its owner and takes only a pending timer, one without an end, or one that ends strictly later", () => at(end, async () => {
+    for (const [pendingOnly, statuses] of [[false, "in.(pending,active)"], [true, "in.(pending)"]] as const) {
+      const { db, seen, events } = requests(null);
+      assert.deepEqual(await cancelSession(db, SESSION_ID, USER_ID, pendingOnly), { outcome: "no_match" });
+      assert.equal(seen.length, 1, "a refused cancel is not tried again and leaves no event");
+      const { method, query, body } = seen[0]!;
+      assert.deepEqual([method, body.status, body.closed_at], ["PATCH", "cancelled", endsAt]);
+      assert.deepEqual(["id", "user_id", "status", "or"].map((k) => query.get(k)),
+        [`eq.${SESSION_ID}`, `eq.${USER_ID}`, statuses, `(status.eq.pending,timer_end_at.is.null,timer_end_at.gt.${endsAt})`]);
+      assert.deepEqual(events(), []);
+    }
+  }));
+
+  it("the scan reads a timer at its exact end, and only the worker whose write hit the row records the miss", () => at(end, async () => {
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "missed", timer_end_at: endsAt, last_prompt_at: endsAt };
+    const { db, seen, events } = requests([], row, {}, null);
+    assert.ok((await findExpiredActiveSessions(db)).ok);
+    assert.deepEqual([seen[0]!.query.get("status"), seen[0]!.query.getAll("timer_end_at")], ["eq.active", ["not.is.null", `lte.${endsAt}`]]);
+    assert.equal((await markMissed(db, SESSION_ID, USER_ID)).outcome, "ok");
+    assert.equal((await markMissed(db, SESSION_ID, USER_ID)).outcome, "no_match");
+    for (const write of seen.filter((r) => r.method === "PATCH")) {
+      assert.deepEqual([write.query.get("status"), write.query.get("or")], ["eq.active", `(timer_end_at.is.null,timer_end_at.lte.${endsAt})`]);
+    }
+    assert.deepEqual(events(), ["check_in_missed"]);
+  }));
+
+  it("a missed timer gets its new end from now on, and never over what somebody else wrote meanwhile", () => at(end + 60_000, async () => {
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "missed", timer_end_at: endsAt }, newEnd = new Date(end + 16 * 60_000).toISOString();
+    for (const won of [true, false]) {
+      const { db, seen, events } = requests(row, won ? { ...row, status: "active", timer_end_at: newEnd } : null);
+      assert.equal((await extendTimer(db, SESSION_ID, USER_ID, 15)).outcome, won ? "ok" : "no_match");
+      const { query, body } = seen[1]!;
+      assert.deepEqual([query.get("status"), query.get("timer_end_at"), body.status, body.timer_end_at], ["eq.missed", `eq.${endsAt}`, "active", newEnd]);
+      assert.deepEqual(events(), won ? ["timer_extended"] : []);
+    }
+  }));
 });

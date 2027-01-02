@@ -1,4 +1,5 @@
-import { messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 /**
  * Posts service — typed client over the API SERVER (not supabase tables).
  *
@@ -62,7 +63,7 @@ export interface PostRow {
   locationCountry?: string | null;
   // Delayed geotag fields (public-safe — never exposes original_lat/lng)
   locationPrivacyMode?: LocationPrivacyMode | null;
-  postStatus?: DelayedPostStatus | null;
+  postStatus?: DelayedPostStatus | null; /** Only in the answer to a new post: why others do not see its exact place. */ exactPlaceHidden?: string | null;
   publicLat?: number | null;
   publicLng?: number | null;
   publicLocationLabel?: string | null;
@@ -91,8 +92,9 @@ export interface PostRow {
   mediaDurationSeconds?: number | null; /** The post's own declared MIME (`posts.media_type`) and has_video — what the detail screen falls back to when `media` is empty. */ mediaType?: string | null; hasVideo?: boolean;
   /** Editorial category (food, beach, nightlife, etc.) — null if untagged. */
   category?: string | null;
+  entityMentionsSaved?: boolean;
   /** @mention span annotations from the server whitelist. */
-  tags: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  tags: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** #hashtag span annotations from the server whitelist. */
   hashtagUsages: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
 }
@@ -149,10 +151,11 @@ function mapPost(r: any): PostRow {
     mediaDurationSeconds: r.media_duration_seconds ?? null, mediaType: r.media_type ?? null, hasVideo: r.has_video === true,
     category: r.category ?? null,
     tags: r.tags ?? [],
+    ...(typeof r.entityMentionsSaved === "boolean" ? { entityMentionsSaved: r.entityMentionsSaved } : {}),
     hashtagUsages: r.hashtagUsages ?? [],
     // Delayed geotag fields
     locationPrivacyMode: r.location_privacy_mode ?? null,
-    postStatus: r.post_status ?? null,
+    postStatus: r.post_status ?? null, ...(typeof r.exactPlaceHidden === 'string' ? { exactPlaceHidden: r.exactPlaceHidden } : {}),
     publicLat: r.public_lat ?? null,
     publicLng: r.public_lng ?? null,
     publicLocationLabel: r.public_location_label ?? null,
@@ -169,7 +172,7 @@ function mapPost(r: any): PostRow {
 /** Subset of PostRow returned by GET /api/posts/pending. */
 export interface PendingPostRow {
   id: string;
-  content: string;
+  content: string; /** Who may see it once it is out. */ visibility?: PostVisibility;
   locationName?: string | null;
   locationCity?: string | null;
   locationCountry?: string | null;
@@ -177,7 +180,7 @@ export interface PendingPostRow {
   locationLng?: number | null;
   postStatus: DelayedPostStatus;
   locationPrivacyMode: LocationPrivacyMode;
-  publishEligibleAt?: string | null;
+  publishEligibleAt?: string | null; /** Its place is watched. False: it waits for a time instead. */ publishAfterExit?: boolean; /** Nothing will ever publish it: its place cannot be watched, or it has no time to go out. */ decisionNeeded?: 'place' | 'time' | null;
   publishAfterTime?: string | null;
   geofenceRadiusMeters?: number | null;
 }
@@ -185,7 +188,7 @@ export interface PendingPostRow {
 function mapPendingPost(r: any): PendingPostRow {
   return {
     id: r.id,
-    content: r.content ?? '',
+    content: r.content ?? '', visibility: r.visibility,
     locationName: r.location_name ?? null,
     locationCity: r.location_city ?? null,
     locationCountry: r.location_country ?? null,
@@ -193,7 +196,7 @@ function mapPendingPost(r: any): PendingPostRow {
     locationLng: r.location_lng ?? null,
     postStatus: r.post_status,
     locationPrivacyMode: r.location_privacy_mode ?? 'none',
-    publishEligibleAt: r.publish_eligible_at ?? null,
+    publishEligibleAt: r.publish_eligible_at ?? null, publishAfterExit: r.publish_after_exit === true, decisionNeeded: r.decision_needed ?? null,
     publishAfterTime: r.publish_after_time ?? null,
     geofenceRadiusMeters: r.geofence_radius_meters ?? null,
   };
@@ -232,6 +235,7 @@ function isNetworkError(e: unknown): boolean {
 interface CreatePostInput {
   composerUploadOperationId?: string;
   composerPublicationOperationId?: string;
+  entityMentions?: import('../components/mentionPositions.ts').EntityMention[];
   content?: string;
   mediaUrls?: string[];
   tripId?: string | null;
@@ -244,7 +248,7 @@ interface CreatePostInput {
   locationPlaceId?: string | null;
   locationCity?: string | null;
   locationCountry?: string | null;
-  locationLat?: number | null;
+  locationLat?: number | null; /** What sort of place it is (city, airport …). */ locationKind?: string;
   locationLng?: number | null;
   // current GPS at posting time (private; backend verifies)
   userGpsLat?: number | null;
@@ -256,7 +260,7 @@ interface CreatePostInput {
   mediaThumbnailUrl?: string | null;
   mediaDurationSeconds?: number | null;
   // delayed geotag options
-  locationPrivacyMode?: LocationPrivacyMode;
+  locationPrivacyMode?: LocationPrivacyMode; /** The person tapped "now" for this one post, over their own default. */ showPlaceNow?: boolean;
   publishAfterTime?: string | null;
   geofenceRadiusMeters?: number | null;
   venueName?: string | null;
@@ -283,6 +287,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
         composerUploadOperationId: input.composerUploadOperationId,
         composerPublicationOperationId: input.composerPublicationOperationId,
         content: input.content ?? '',
+        ...(input.entityMentions?.length ? { entityMentions: input.entityMentions } : {}),
         mediaUrls: input.mediaUrls ?? [],
         tripId: input.tripId ?? null,
         visibility: input.visibility ?? 'public',
@@ -294,7 +299,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
         locationPlaceId: input.locationPlaceId ?? null,
         locationCity: input.locationCity ?? null,
         locationCountry: input.locationCountry ?? null,
-        locationLat: input.locationLat ?? null,
+        locationLat: input.locationLat ?? null, ...(input.locationKind ? { locationKind: input.locationKind } : {}),
         locationLng: input.locationLng ?? null,
         // private GPS for server-side verification only
         userGpsLat: input.userGpsLat ?? null,
@@ -306,7 +311,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
         mediaThumbnailUrl: input.mediaThumbnailUrl ?? null,
         mediaDurationSeconds: input.mediaDurationSeconds ?? null,
         // delayed geotag options
-        locationPrivacyMode: input.locationPrivacyMode ?? undefined,
+        locationPrivacyMode: input.locationPrivacyMode ?? undefined, ...(input.showPlaceNow ? { showPlaceNow: true } : {}),
         publishAfterTime: input.publishAfterTime ?? null,
         geofenceRadiusMeters: input.geofenceRadiusMeters ?? null,
         venueName: input.venueName ?? null,
@@ -406,22 +411,53 @@ export async function listTripPosts(tripId: string): Promise<PostResult<PostRow[
 /** Fetch a single post by ID. Returns not_found when the post does not exist or is hidden from the caller. */
 export async function getPostById(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
-
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
   try {
-    const res = await fetch(`${apiBase()}/api/posts/${encodeURIComponent(postId)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await fetchOwnedApi(`/api/posts/${encodeURIComponent(postId)}`, { owner });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
+      if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
       return mapApiError<PostRow>(res.status, body);
     }
-    return { ok: true, data: mapPost(await res.json()) };
+    const row = await res.json();
+    if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    // The detail route selects a single active row by id. Never attach another
+    // post's content, account controls or author to the requested route.
+    if (!row || typeof row.id !== 'string' || row.id.toLowerCase() !== postId.toLowerCase()
+      || !row.author_id || (row.author && row.author.id !== row.author_id)
+      || (row.status != null && row.status !== 'active') || row.deleted_at != null) {
+      return { ok: false, data: null, errorKind: 'not_found' };
+    }
+    return { ok: true, data: mapPost(row) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
+}
+
+/**
+ * Capture the initiating login before dismissal or recipient lookup. Each
+ * handoff reads a fresh decision. A regular detail reply from an older API
+ * lacks canRepost and cannot be mistaken for this contract.
+ */
+export function capturePostShare(postId: string) {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !postId || postId === '.' || postId === '..') return null;
+  return {
+    isCurrent: owner.isCurrent,
+    async check(repost: boolean): Promise<boolean> {
+      try {
+        const res = await fetchOwnedApi(`/api/posts/${encodeURIComponent(postId)}?check=share`, {owner});
+        if (!res.ok) return false;
+        const result = await res.json();
+        return owner.isCurrent() && result?.id === postId && result.canShare === true
+          && typeof result.canRepost === 'boolean' && (!repost || result.canRepost);
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 interface UpdatePostInput {
@@ -475,8 +511,8 @@ export async function deletePost(postId: string): Promise<PostResult<null>> {
 
 // ── Delayed geotag API functions ──────────────────────────────────────────────
 
-/** Fetch the caller's pending posts (pending_location_exit / pending_delay / pending_safety_review). */
-export async function getPendingPosts(): Promise<PostResult<PendingPostRow[]>> {
+/** The caller's posts that are not out yet and, apart, those they cancelled and may post again (`canceled`; null: they could not be read). */
+export async function getPendingPosts(): Promise<PostResult<PendingPostRow[]> & { canceled?: PendingPostRow[] | null }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
@@ -490,14 +526,14 @@ export async function getPendingPosts(): Promise<PostResult<PendingPostRow[]>> {
       return mapApiError<PendingPostRow[]>(res.status, body);
     }
     const body = await res.json();
-    return { ok: true, data: (body.posts ?? []).map(mapPendingPost) };
+    return { ok: true, data: (body.posts ?? []).map(mapPendingPost), canceled: body.canceled === null ? null : (body.canceled ?? []).map(mapPendingPost) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
 
-/** Publish a pending post immediately, stripping all location fields. */
+/** Publish a waiting or cancelled post immediately, without its place, its town and its country. */
 export async function publishWithoutLocation(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
@@ -519,7 +555,7 @@ export async function publishWithoutLocation(postId: string): Promise<PostResult
   }
 }
 
-/** Cancel a pending delayed-publish post. */
+/** Cancel a post that waits. Its author finds it in getPendingPosts().canceled and may post it again. */
 export async function cancelDelayedPublish(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
@@ -541,26 +577,26 @@ export async function cancelDelayedPublish(postId: string): Promise<PostResult<P
   }
 }
 
-/** Change the location privacy mode on a pending post. */
-export async function changeLocationPrivacy(
-  postId: string,
-  mode: LocationPrivacyMode,
-  publishAfterTime?: string | null,
-): Promise<PostResult<PostRow>> {
+/**
+ * "Make private" on a waiting post: it is saved on its author's profile and shown to nobody else.
+ * Who may see it and its release are one write on the server. The request names the intent, so that
+ * a server that does not know it refuses it, and the post keeps waiting.
+ */
+export const makePostPrivate = (postId: string) => changeLocationPrivacy(postId, { makePrivate: true });
+/** Post a cancelled post again so that it waits until its author has left its place. */
+export const postAgainAfterLeaving = (postId: string) => changeLocationPrivacy(postId, { locationPrivacyMode: 'delayed_until_exit' });
+
+async function changeLocationPrivacy(postId: string, change: object): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
     const res = await fetch(`${apiBase()}/api/posts/${postId}/location-privacy`, {
-      method: 'PATCH',
+      method: 'PATCH', body: JSON.stringify(change),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ locationPrivacyMode: mode, publishAfterTime: publishAfterTime ?? null }),
     });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return mapApiError<PostRow>(res.status, body);
-    }
+    if (!res.ok) return mapApiError<PostRow>(res.status, await res.json().catch(() => ({})));
     return { ok: true, data: mapPost(await res.json()) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
@@ -654,7 +690,7 @@ export async function reportWrongPlace(
     }
     return { ok: true };
   } catch {
-    return { ok: false, message: 'Network error — please try again' };
+    return { ok: false, message: 'Network error. Please try again' };
   }
 }
 

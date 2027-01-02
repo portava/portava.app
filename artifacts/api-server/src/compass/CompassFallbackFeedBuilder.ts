@@ -34,7 +34,7 @@ import { runSafetyFilterBatch }                              from "./CompassSafe
 import { sanitizeItem }                                      from "./CompassPrivacyGuard.js";
 import { getFlags }                                          from "./flags.js";
 import { isPostPublished }                                   from "../lib/postVisibility.js"; import { readBlockDirections, readMuteExclusions } from "../lib/exclusionSet.js"; // census-telegraph T220 (+T220c: mutes); on this line so no cited line moves
-import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
+import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { readEveryRow } from "../lib/moderationCounts.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -54,7 +54,7 @@ export interface FallbackItem {
     | "basic_discovery";
   title:    string;
   authorId: string | undefined;
-  data:     Record<string, unknown>;
+  data:     Record<string, unknown>; /** For the choices of the viewer only; never served. */ asked?: Pick<Recommended, "labels" | "text">;
 }
 
 export interface FallbackSection {
@@ -418,21 +418,21 @@ async function fetchTelegraphThreads(
   db:         SupabaseClient,
   userId:     string,
   blockedIds: Set<string>,
-): Promise<FallbackItem[]> {
+): Promise<TripSection> {
   try {
-    // Fetch the user's threads along with all participant user IDs.
+    // The person's own open places, the newest first, then everybody in those threads now. One
+    // that was closed, or that a block with the circle's owner closes, is none of theirs.
     // We must exclude any thread that contains a blocked participant so
     // blocked users cannot surface via telegraph even in fallback mode.
-    const { data } = await db
-      .from("message_thread_members")
-      .select("thread_id, user_id")
-      .order("thread_id", { ascending: false })
-      .limit(50); // fetch broadly; we'll filter and deduplicate in JS
-
-    const rows: any[] = (data as any[]) ?? [];
+    const own = await withoutBlockedSeats<any>(db, { userId }, db.from("message_thread_members")
+      .select("thread_id").eq("user_id", userId).is("left_at", null).order("joined_at", { ascending: false }).limit(50));
+    if (own.error || !Array.isArray(own.data)) return { items: [], unread: true };
+    const mine = own.data.map((r: any) => r.thread_id as string).filter(Boolean); const all = mine.length === 0 ? own : await withoutBlockedSeats<any>(db, {}, readEveryRow((from, to, count) => db.from("message_thread_members")
+      .select("thread_id, user_id", { count }).in("thread_id", mine).is("left_at", null).order("thread_id").order("user_id").range(from, to)));
+    if (all.error || !Array.isArray(all.data)) return { items: [], unread: true }; const rows: any[] = all.data;
 
     // Group by thread_id to know all participants
-    const threadParticipants = new Map<string, Set<string>>();
+    const threadParticipants = new Map<string, Set<string>>(mine.map((tid: string) => [tid, new Set<string>()]));
     for (const r of rows) {
       const tid = r.thread_id as string;
       const uid = r.user_id   as string;
@@ -457,19 +457,19 @@ async function fetchTelegraphThreads(
       if (eligibleThreads.length >= 5) break;
     }
 
-    return eligibleThreads.map(({ tid, otherUserId }): FallbackItem => ({
+    return { unread: false, items: eligibleThreads.map(({ tid, otherUserId }): FallbackItem => ({
       id:       tid,
       type:     "message",
       category: "telegraph",
       title:    "Telegraph Thread",
       authorId: otherUserId,
       data:     { threadId: tid },
-    }));
-  } catch { return []; }
+    })) };
+  } catch { return { items: [], unread: true }; }
 }
 
 async function fetchVerifiedEvents(
-  db:         SupabaseClient,
+  db:         SupabaseClient, viewerId: string,
   city:       string | null,
   blockedIds: Set<string>,
 ): Promise<FallbackItem[]> {
@@ -493,22 +493,22 @@ async function fetchVerifiedEvents(
     // city right now" — precisely what a delayed geotag withholds.
     const { data } = await db
       .from("posts")
-      .select("id, author_id, content, created_at, location_city, post_status")
+      .select("id, author_id, content, created_at, location_city, post_status, category, location_privacy_mode")
       // posts.category (not post_type); location_verified is the verified
       // signal on posts (is_verified does not exist). posts carry no
       // event_starts_at column, so no upcoming filter is possible here.
       .eq("category", "event")
       .eq("location_verified", true)
       .eq("location_city", city)
-      .eq("post_status", "published")
+      .eq("post_status", "published").eq("visibility", "public").eq("status", "active")
       .limit(5);
-    return ((data as any[]) ?? [])
+    return (await onlySuggestable(db, viewerId, await filterCurrentPostAuthors(db, viewerId, await withPlaceWords<any>(db, (data as any[]) ?? [], viewerId)),(r: any) => ({ type: "event", personId: r.author_id })))
       // In-memory re-check of the same canonical predicate, as every other
       // serving surface does: a row fed past the query filter must still never
       // be served. Unlike fetchPopularPosts these items are typed "event", so
       // CompassSafetyFilter's delayed-post gate (which only inspects posts)
       // is not a second layer here — this filter is the last one.
-      .filter((r: any) => isPostPublished(r))
+      .filter((r: any) => isPostPublished(r) && !postTownWithheldFrom(r, viewerId)) // nor one that hides its town: this lane names it
       .filter((r: any) => !blockedIds.has(r.author_id as string))
       .map((r: any): FallbackItem => ({
         id:       r.id as string,
@@ -516,7 +516,7 @@ async function fetchVerifiedEvents(
         category: "verified_event",
         title:    String(r.content ?? "Verified Event").slice(0, 100),
         authorId: r.author_id as string,
-        data:     { city, createdAt: r.created_at },
+        data:     { city, createdAt: r.created_at }, asked: { labels: [], text: r.content },
       }));
   } catch { return []; }
 }
@@ -530,7 +530,7 @@ async function fetchCityGuide(
   try {
     const { data } = await db
       .from("discovery_places")
-      .select("id, submitted_by, name, place_type, blurb")
+      .select("id, submitted_by, name, place_type, category, blurb")
       .eq("city", city)
       .eq("status", "verified")
       .limit(5);
@@ -542,13 +542,13 @@ async function fetchCityGuide(
         category: "city_guide",
         title:    (r.name as string) ?? "City Guide",
         authorId: r.submitted_by as string,
-        data:     { placeType: r.place_type, blurb: r.blurb, city },
+        data:     { placeType: r.place_type, blurb: r.blurb, city }, asked: { labels: [r.category, r.place_type] },
       }));
   } catch { return []; }
 }
 
 async function fetchPopularPosts(
-  db:         SupabaseClient,
+  db:         SupabaseClient, viewerId: string,
   blockedIds: Set<string>,
 ): Promise<FallbackItem[]> {
   try {
@@ -568,13 +568,13 @@ async function fetchPopularPosts(
     // publish_eligible_at, which that clause would have wrongly excluded.
     const { data } = await db
       .from("posts")
-      .select("id, author_id, content, like_count, comment_count, post_status, publish_eligible_at")
+      .select("id, author_id, content, like_count, comment_count, post_status, publish_eligible_at, category")
       .eq("visibility", "public")
       .eq("status", "active")
       .eq("post_status", "published")
       .order("like_count", { ascending: false })
       .limit(8);
-    return ((data as any[]) ?? [])
+    return (await filterCurrentPostAuthors(db, viewerId, (data as any[]) ?? []))
       // No in-memory publish filter here on purpose: this module's second layer
       // IS the safety filter, and `isDelayedPost` below is what feeds it. A row
       // fed past the query predicate is refused there, so duplicating the check
@@ -594,7 +594,7 @@ async function fetchPopularPosts(
           // against `delayed_post`, which no row can hold, so the downstream
           // delayed-post gate in CompassSafetyFilter never saw a true value.
           isDelayedPost: !isPostPublished(r),
-        },
+        }, asked: { labels: [r.category], text: r.content },
       }));
   } catch { return []; }
 }
@@ -622,7 +622,7 @@ async function fetchPassportSummary(
 }
 
 async function fetchBasicDiscovery(
-  db:         SupabaseClient,
+  db:         SupabaseClient, viewerId: string,
   city:       string | null,
   blockedIds: Set<string>,
 ): Promise<FallbackItem[]> {
@@ -634,7 +634,7 @@ async function fetchBasicDiscovery(
       .eq("boost_eligible", true)
       .order("active_user_score", { ascending: false })
       .limit(5);
-    const rows = ((data as any[]) ?? []).filter((r: any) => !blockedIds.has(r.user_id as string));
+    const rows = await onlySuggestable(db, viewerId, ((data as any[]) ?? []).filter((r: any) => !blockedIds.has(r.user_id as string)), (r: any) => ({ type: "traveler", personId: r.user_id }));
     // Lead ruling D-24c (2026-10-06): these people are surfaced BECAUSE their
     // boost is on (`boost_eligible` needs the boost preference). Under an active
     // messaging restriction — or when that state cannot be read — that lift is
@@ -689,16 +689,7 @@ export async function buildFallbackFeed(
   try {
     [blockedIds, mutedIds] = await Promise.all([loadBlockedIds(db, userId), loadMutedIds(db, userId)]);
   } catch (hiddenErr) {
-    return {
-      sections: (() => {
-        const tools = buildSafetyTools();
-        return [{ name: "safety_tools", items: tools, total: tools.length }];
-      })(),
-      nextCursor: null,
-      fallback: true,
-      fallbackReason: `${reason}+${hiddenErr instanceof MuteListUnavailableError ? "mute_list_unavailable" : "block_list_unavailable"}`,  // census-compass §35: says WHICH list could not be read
-      safeItems: [],
-    };
+    return safetyOnlyFallback(reason, hiddenErr instanceof MuteListUnavailableError ? "mute_list_unavailable" : "block_list_unavailable");
   }
 
   const safeProf = buildSafeProfile(userId, blockedIds, city, mutedIds);
@@ -719,16 +710,16 @@ export async function buildFallbackFeed(
       fetchSavedTrips(db, userId, blockedIds),
       fetchActiveBookings(db, userId),
       fetchTelegraphThreads(db, userId, blockedIds),
-      fetchVerifiedEvents(db, city, blockedIds),
+      fetchVerifiedEvents(db, userId, city, blockedIds),
       fetchCityGuide(db, city, blockedIds),
-      fetchPopularPosts(db, blockedIds),
+      fetchPopularPosts(db, userId, blockedIds),
       fetchPassportSummary(db, userId),
-      fetchBasicDiscovery(db, city, blockedIds),
+      fetchBasicDiscovery(db, userId, city, blockedIds),
     ]);
 
   // Apply safety filter + privacy guard to all dynamic content
   const filtered = applySafetyAndPrivacy(
-    [...activeTrips.items, ...savedTrips.items, ...bookings, ...threads, ...events, ...cityGuide, ...posts, ...passport, ...discovery],
+    await withoutUnchosen(db, userId, [...activeTrips.items, ...savedTrips.items, ...bookings, ...threads.items, ...events, ...cityGuide, ...posts, ...passport, ...discovery]),
     safeProf,
     db,
     flags,
@@ -769,7 +760,7 @@ export async function buildFallbackFeed(
     sections,
     nextCursor:     null,
     fallback:       true,
-    fallbackReason: tripsUnread ? `${reason}+trip_sources_unavailable` : reason,
+    fallbackReason: `${reason}${tripsUnread ? "+trip_sources_unavailable" : ""}${threads.unread ? "+conversations_unavailable" : ""}`,
     safeItems,
   };
 }
@@ -801,4 +792,29 @@ async function loadMutedIds(db: SupabaseClient, userId: string): Promise<Set<str
     throw new MuteListUnavailableError("CompassFallbackFeedBuilder: mute-list load failed — failing closed: " + read.reason);
   }
   return new Set(read.ids); // (`data ?? []` read a non-list answer as "nobody muted"; a thrown read was named block_list_unavailable)
+}
+
+
+/** Only static tools are safe when any exclusion read failed. Do not retry
+ * the same read through a different path and accidentally return content. */
+export function safetyOnlyFallback(
+  reason: string, failure: "block_list_unavailable" | "mute_list_unavailable",
+): FallbackFeedResult {
+  const tools = buildSafetyTools();
+  return {
+    sections: [{ name: "safety_tools", items: tools, total: tools.length }],
+    nextCursor: null, fallback: true, fallbackReason: `${reason}+${failure}`, safeItems: [],
+  };
+}
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { keepRecommendations, type Recommended } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
+
+/** What is suggested is asked of the person's choices. Trips, bookings, threads and stamps are their own. */
+async function withoutUnchosen(db: SupabaseClient, userId: string, items: FallbackItem[]): Promise<FallbackItem[]> {
+  const own = ["active_trip", "saved_trip", "booking", "telegraph", "passport_summary"];
+  const kept = await keepRecommendations(db, userId, items, (item) => ({
+    kind: item.category === "basic_discovery" ? "user" : item.type, authorId: item.authorId, title: item.title, theirs: own.includes(item.category), ...item.asked,
+  }));
+  return kept.map(({ asked: _asked, ...item }) => item);
 }

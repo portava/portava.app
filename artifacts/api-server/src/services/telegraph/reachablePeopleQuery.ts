@@ -43,8 +43,8 @@
  * subject to physically cross a bucket edge.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchBlockedSet } from "../../lib/blocks.js";
-import { isKillSwitchEngaged } from "../../lib/featureFlags.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { activityOf } from "../../lib/locationActivity.js"; import { readManyCompassChoices } from "../../lib/compassChoices.js";
+import { isKillSwitchEngaged } from "../../lib/featureFlags.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 import {
   canMessage,
   type MessagePermissionVerdict,
@@ -54,9 +54,9 @@ import {
   freshnessBucket,
   type LocationPrefsRow,
 } from "../../lib/mapTravelers.js";
-import { coarsePointFor, type CoarsePoint } from "../../lib/proximityBuckets.js"; import type { UnpublishedReason } from "./proximityObservationBudget.js"; // T26 (§62)
+import { coarsePointFor, type CoarsePoint } from "../../lib/proximityBuckets.js"; import type { ObservedPrecision, UnpublishedReason } from "./proximityObservationBudget.js"; // T26 (§62)
 import { classifyAgainstProtected, type ProtectedZone } from "../../lib/protectedLocations.js";
-import { loadActiveProtectedZones } from "../../lib/protectedZoneStore.js";
+import { loadActiveProtectedZones } from "../../lib/protectedZoneStore.js"; import { loadPersonalProtectedZones } from "../../lib/mapPersonalProtection.js";
 import {
   resolveInvisibleMode,
   suppressesSurface,
@@ -105,7 +105,7 @@ export interface ReachableLoadOk {
   readonly telemetry: ReachableTelemetry;
   readonly viewerInvisible: InvisibleModeState;
   /** A non-consent read degraded; the list is a floor and says so. */
-  readonly degraded: boolean; /** census-telegraph T26 (§62): WHY each candidate's proximity is not published, for the observation budget only — never serialised. */ readonly unpublished?: ReadonlyMap<string, UnpublishedReason>; /** T26 (§63): a skeleton for each person refused ONLY for a person-side, non-consent reason, so the budget can let their last observation stand. Server-only. */ readonly heldBack?: ReadonlyMap<string, ReachablePersonProjection>;
+  readonly degraded: boolean; /** census-telegraph T26 (§62): WHY each candidate's proximity is not published, for the observation budget only — never serialised. */ readonly unpublished?: ReadonlyMap<string, UnpublishedReason>; /** T26 (§63): a skeleton for each person refused ONLY for a person-side, non-consent reason, so the budget can let their last observation stand. Server-only. */ readonly heldBack?: ReadonlyMap<string, ReachablePersonProjection>; /** How exactly each candidate who shares may be measured now, so the budget serves no finer record. Server-only. */ readonly precisionNow?: ReadonlyMap<string, ObservedPrecision>;
 }
 
 export interface ReachableLoadRefused {
@@ -311,18 +311,18 @@ export async function loadReachablePeople(
 
   // 2. The viewer's own location consent. An unreadable row makes the VIEWER
   //    invisible, which costs them proximity — the safe direction.
-  const viewerPrefsQ = await db
+  const viewerPrefsQ = await withPrivateCopy(db, viewerId, db
     .from("location_preferences")
     .select("user_id, location_mode, sharing_paused, discovery_visibility")
     .eq("user_id", viewerId)
-    .maybeSingle();
+    .maybeSingle());
   const viewerInvisible = resolveInvisibleMode({
     prefs: (viewerPrefsQ.data ?? null) as LocationPrefsRow | null,
     prefsError: viewerPrefsQ.error,
   });
   const viewerVisibility = viewerPrefsQ.error
     ? null
-    : effectiveDiscoveryVisibility((viewerPrefsQ.data ?? null) as LocationPrefsRow | null);
+    : effectiveDiscoveryVisibility((viewerPrefsQ.data ?? null) as LocationPrefsRow | null, { activityNow: (await activityOf(db, [viewerPrefsQ.data])).has(viewerId) });
 
   // 3. Candidates: circle members + accepted trip crew. No viewport.
   const circlesQ = await db
@@ -332,42 +332,42 @@ export async function loadReachablePeople(
   if (circlesQ.error) {
     return { ok: false, stage: "circles", message: circlesQ.error.message };
   }
-  const circleIds = new Set<string>(
-    (circlesQ.data ?? []).map((r: any) => r.other_id as string).filter(Boolean),
-  );
+  const circleConsent = await confirmedCircleMembers(db, viewerId, (circlesQ.data ?? []).map((r: any) => r.other_id as string).filter(Boolean));
+  if (!circleConsent.ok) return { ok: false, stage: "circles", message: circleConsent.message };
+  const circleIds = circleConsent.ids;
 
   const tripsQ = await db
     .from("trip_members")
-    .select("trip_id")
+    .select("trip_id, permissions")
     .eq("user_id", viewerId)
-    .eq("status", "accepted")
+    .eq("status", "accepted").neq("role", "invited") // an invitation nobody has answered is stored as accepted too
     .limit(TRIP_SCAN_CAP);
   if (tripsQ.error) {
     return { ok: false, stage: "trips", message: tripsQ.error.message };
   }
-  const tripIds = [...new Set((tripsQ.data ?? []).map((r: any) => r.trip_id as string))].filter(
-    Boolean,
+  const tripIds = [...new Set((tripsQ.data ?? []).filter((r) => retainedAccessOf(r) !== "retained_record_only").map((r: any) => r.trip_id as string))].filter(
+    Boolean, // who is on a trip now: a restored record of an ended one is no current place, here and for the peers below
   );
 
   const tripPeerCount = new Map<string, number>();
   if (tripIds.length > 0) {
     const peersQ = await db
       .from("trip_members")
-      .select("user_id, trip_id")
+      .select("user_id, trip_id, permissions")
       .in("trip_id", tripIds)
-      .eq("status", "accepted");
+      .eq("status", "accepted").neq("role", "invited");
     if (peersQ.error) {
       return { ok: false, stage: "trip_peers", message: peersQ.error.message };
     }
     for (const row of (peersQ.data ?? []) as any[]) {
       const id = row.user_id as string;
-      if (!id || id === viewerId) continue;
+      if (!id || id === viewerId || retainedAccessOf(row) === "retained_record_only") continue;
       tripPeerCount.set(id, (tripPeerCount.get(id) ?? 0) + 1);
     }
   }
 
-  const candidateIds = [...new Set([...circleIds, ...tripPeerCount.keys()])]
-    .filter((id) => id !== viewerId && !blockedSet.has(id))
+  const accounts = await askOwners(db, viewerId, [...circleIds, ...tripPeerCount.keys()], undefined, "people nearby"); if (accounts.unreadable) return { ok: false, stage: "candidate_privacy", message: "the accounts of the candidates could not be read" }; const candidateIds = [...new Set([...circleIds, ...tripPeerCount.keys()])]
+    .filter((id) => id !== viewerId && !blockedSet.has(id)).filter(accounts.isOpen)
     .sort()
     .slice(0, cap);
 
@@ -385,11 +385,11 @@ export async function loadReachablePeople(
   }
 
   // 4. Consent and presence for the candidates, batched. Every error refuses.
-  const [prefsQ, upsQ, ppsQ, stateQ, availQ, quickQ] = await Promise.all([
-    db
+  const chosen = readManyCompassChoices(db, candidateIds); const [prefsQ, upsQ, ppsQ, stateQ, availQ, quickQ] = await Promise.all([
+    withPrivateCopy(db, candidateIds, db
       .from("location_preferences")
       .select("user_id, location_mode, sharing_paused, discovery_visibility")
-      .in("user_id", candidateIds),
+      .in("user_id", candidateIds), chosen),
     db
       .from("user_privacy_settings")
       .select("user_id, allow_location_sharing")
@@ -448,10 +448,10 @@ export async function loadReachablePeople(
   if (zones === null) {
     return { ok: false, stage: "protected_zones", message: "protected-zone policy could not be read" };
   }
-
+  const personal = await loadPersonalProtectedZones(db, [viewerId, ...candidateIds]); if (personal === null) return { ok: false, stage: "protected_zones", message: "personal protected places could not be read" }; const zonesFor = (id: string): readonly ProtectedZone[] => [...zones, ...(personal.get(id) ?? [])]; // the places somebody protected themself (home, work, school) count for that person alone, by the same rule
   const prefsById = new Map<string, LocationPrefsRow>(
     (prefsQ.data ?? []).map((r: any) => [r.user_id as string, r as LocationPrefsRow]),
-  );
+  ); const inActivity = await activityOf(db, prefsById.values());
   const locationSharingOff = new Set<string>(
     (upsQ.data ?? [])
       .filter((r: any) => r.allow_location_sharing === false)
@@ -462,7 +462,7 @@ export async function loadReachablePeople(
       .filter((r: any) => r.allow_profile_discovery === false)
       .map((r: any) => r.user_id as string),
   );
-  const stateById = new Map<string, any>(
+  /* "Show me in Nearby Travelers" is off: not on this list at all; unread was refused above */ const notNearby = new Set([...((await chosen) ?? [])].filter(([, one]) => !one.visibility.show_in_nearby).map(([id]) => id)); const stateById = new Map<string, any>(
     (stateQ.data ?? []).map((r: any) => [r.user_id as string, r]),
   );
   const openToMeet = new Set<string>(
@@ -493,7 +493,7 @@ export async function loadReachablePeople(
     positionInProtectedZone(
       (viewerState.data as { lat?: unknown } | null)?.lat,
       (viewerState.data as { lng?: unknown } | null)?.lng,
-      zones,
+      zonesFor(viewerId),
     );
   const viewerPoint: CoarsePoint | null =
     viewerState.error || !viewerVisibility || viewerFresh === "stale" || viewerInZone
@@ -524,7 +524,7 @@ export async function loadReachablePeople(
 
   // 6. Project each candidate.
   const people: ReachablePersonProjection[] = [];
-  const refusals: RefusalReason[] = []; const unpublished = new Map<string, UnpublishedReason>(); const heldBack = new Map<string, ReachablePersonProjection>(); // T26 (§62, §63)
+  const refusals: RefusalReason[] = []; const unpublished = new Map<string, UnpublishedReason>(); const heldBack = new Map<string, ReachablePersonProjection>(); const precisionNow = new Map<string, ObservedPrecision>(); // T26 (§62, §63)
   let degraded = viewerInvisible.degraded || Boolean(viewerState.error) || Boolean(viewerQuick.error);
 
   for (const personId of candidateIds) {
@@ -536,13 +536,13 @@ export async function loadReachablePeople(
     // mapTravelers already treats as consent; a row we could not READ is not,
     // and step 4 has already refused that case for the whole request.
     const personInvisible = resolveInvisibleMode({ prefs, prefsError: null });
-    const visibility = effectiveDiscoveryVisibility(prefs);
+    const visibility = effectiveDiscoveryVisibility(prefs, { activityNow: inActivity.has(personId) }); if (visibility) precisionNow.set(personId, visibility === "city_only" ? "city" : "area");
     // An ABSENT row is the product default (city precision), the same reading
     // mapTravelers already gives it; a row that could not be READ is a refusal
     // and step 4 has already returned one for the whole request, so there is no
     // third case to guard here.
     const presenceConsent =
-      Boolean(visibility) && !locationSharingOff.has(personId) && !discoveryOff.has(personId);
+      Boolean(visibility) && !locationSharingOff.has(personId) && !discoveryOff.has(personId) && !notNearby.has(personId);
 
     const st = stateById.get(personId);
     const personFresh = freshnessOf((st?.last_known_at as string | null) ?? null, nowMs);
@@ -577,10 +577,10 @@ export async function loadReachablePeople(
       personInProtectedZone:
         personPoint !== null &&
         !suppressesSurface(personInvisible, "nearby") &&
-        positionInProtectedZone(st?.lat, st?.lng, zones),
+        positionInProtectedZone(st?.lat, st?.lng, zonesFor(personId)),
       viewerInvisible,
       personPresenceConsent: presenceConsent,
-      availabilityPublished: availability.published,
+      availabilityPublished: availability.published && !notNearby.has(personId),
       availabilityState: availability.state,
       availabilityIntents: availability.intents,
       availabilityWindow: availability.window,
@@ -609,7 +609,7 @@ export async function loadReachablePeople(
         !verdict.relationship_context || Boolean(verdict.degraded);
       // The viewer measuring from nowhere is the VIEWER's state (verification F3): never a reason to delete.
       const viewerSide = viewerPoint === null || suppressesSurface(viewerInvisible, "nearby");
-      const inZone = personPoint !== null && positionInProtectedZone(st?.lat, st?.lng, zones);
+      const inZone = personPoint !== null && positionInProtectedZone(st?.lat, st?.lng, zonesFor(personId));
       const why: UnpublishedReason =
         personWithdrew ? "person_withdrew" : unexplained ? "unknown" : viewerSide ? "viewer_side" : inZone ? "protected_zone" : personFresh === "stale" ? "stale" : "unknown";
       unpublished.set(personId, why);
@@ -649,6 +649,8 @@ export async function loadReachablePeople(
     viewerInvisible,
     degraded,
     unpublished,
-    heldBack,
+    heldBack, precisionNow,
   };
 }
+
+import { confirmedCircleMembers } from "../../lib/circleConsent.js"; import { askOwners } from "../../lib/contentOwnerAccounts.js";

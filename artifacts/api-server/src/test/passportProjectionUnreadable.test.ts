@@ -35,7 +35,7 @@ import assert from "node:assert/strict";
 import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 import { buildStats } from "../services/passport/PassportMapService.js";
 import { buildUnifiedStamps } from "../services/passport/UnifiedStampService.js";
-import { loadMemoriesRead } from "../services/passport/PassportMemoryService.js";
+import { createMemory, loadMemoriesRead } from "../services/passport/PassportMemoryService.js";
 import {
   buildPassportProjection,
   buildProjectionCachePolicy,
@@ -238,4 +238,20 @@ test("6. a degraded projection is not cached at the STATIC hour", () => {
   assert.equal(degraded.sections.stats, PASSPORT_DYNAMIC_MAX_AGE);
   assert.equal(degraded.maxAge, PASSPORT_DYNAMIC_MAX_AGE);
   assert.notEqual(PASSPORT_STATIC_MAX_AGE, PASSPORT_DYNAMIC_MAX_AGE, "the two tiers must differ or this test proves nothing");
+});
+
+test("a memory that is sent again counts as saved only when the earlier one was read", async () => {
+  const again = async (earlier: (id: string) => { data: any; error: any }) => {
+    const form: { key: string; stored?: boolean } = { key: "one-form" };
+    let id = "";
+    const chain: any = {
+      insert: (row: any) => { id = row.id; return { select: () => ({ single: async () => ({ data: null, error: { code: "23505", message: "duplicate key" } }) }) }; },
+      select: () => chain, eq: () => chain, maybeSingle: async () => earlier(id),
+    };
+    const answer = await createMemory({ from: () => chain } as any, { userId: OWNER, title: "A day in Cebu" }, form);
+    return { saved: answer !== null && answer === id, stored: form.stored === true, answer };
+  };
+  assert.deepEqual(await again((id) => ({ data: { id }, error: null })).then(({ saved, stored }) => ({ saved, stored })), { saved: true, stored: true });
+  assert.deepEqual(await again(() => ({ data: null, error: null })), { saved: false, stored: false, answer: null });
+  assert.deepEqual(await again(() => ({ data: null, error: { code: "57014", message: "statement timeout" } })), { saved: false, stored: false, answer: null });
 });

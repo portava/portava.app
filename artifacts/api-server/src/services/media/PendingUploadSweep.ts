@@ -43,6 +43,8 @@ import { cleanupCancelledComposerUploads } from './CancelledComposerUploadCleanu
  *
  *   • ORDER. The read had no order, so under a backlog larger than one batch
  *     the same rows could be re-read while the oldest raw original waited.
+ *     Rows that have to be kept do not hold the first places either: the pass
+ *     reads on after them.
  *   • A ROW WITH NO RECORDED PATH. `upload-url` inserts the row with
  *     `storage_path = ''` and backfills it in a second statement whose error
  *     was never read (supabase-js RESOLVES on failure), yet minted the signed
@@ -63,7 +65,8 @@ import { cleanupCancelledComposerUploads } from './CancelledComposerUploadCleanu
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ALLOWED_MEDIA_MIME } from "../../lib/mediaPipeline.js";
-import { removeTransportArtifacts, partsFolderFor, MAX_RESUMABLE_PARTS } from "../../lib/postcardMediaTransport.js";
+import { removeObjects } from "../../lib/media/objectRemoval.js";
+import { listParts, posterPathFor, partsFolderFor, MAX_RESUMABLE_PARTS } from "../../lib/postcardMediaTransport.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 
 const moduleLogger = rootLogger.child({ service: "PendingUploadSweep" });
@@ -84,6 +87,9 @@ export const SIGNED_UPLOAD_URL_TTL_MS = 2 * 60 * 60 * 1000; export const PENDING
 /** Rows per pass — the route's "cap at 200 per sweep to bound latency". Kept by D-W10S2-6: it bounds a pass's latency, not what is deleted. */
 export const PENDING_UPLOAD_SWEEP_BATCH = 200;
 
+/** How long a pass may go on reading further pages past rows it had to keep. The first page is always finished. */
+export const PENDING_UPLOAD_SWEEP_BUDGET_MS = 2 * 60 * 1000;
+
 interface LogLike {
   warn?: (obj: unknown, msg?: string) => void;
   error?: (obj: unknown, msg?: string) => void;
@@ -96,11 +102,11 @@ export type PendingUploadSweepResult =
       swept: number;
       /** Rows kept for a later pass: a removal or a delete failed, or no path could be derived. */
       errors: number;
-      /** Rows the pass read. */
+      /** Rows the pass looked at, on all its pages. */
       examined: number;
       /** Rows skipped because they were no longer `pending` when re-read. */
       completedMeanwhile: number; /** Rows skipped because their owner is still sending (a renewal or a part newer than the cutoff) — §81. */ stillSending: number;
-      /** TRUE when the batch was full: more orphans may be waiting. */
+      /** TRUE when the pass stopped at its batch, its time or a page it could not read: more orphans may be waiting. */
       more: boolean;
     }
   /** `post_media` could not be read. NOT zero work: nothing is known. */
@@ -128,41 +134,88 @@ export function pendingSlotPath(row: PendingRow): string | null {
 }
 
 /**
+ * Where the last pass of this process stopped before the end, so that slow rows it has to keep cannot use up the time
+ * of every pass. It only says where to start reading: each row is read again and claimed in the database before anything
+ * is removed. So another server, with a position of its own, or a restart, which begins with the oldest, changes nothing.
+ */
+let resumeAfter: PagePosition | null = null;
+type PagePosition = Pick<PendingRow, "id" | "created_at">;
+
+/** @internal Only call from tests. */
+export function _resetPendingUploadSweepPosition(): void { resumeAfter = null; }
+
+/**
  * One pass. Never throws: every failure is either counted (and the row kept)
  * or, for the one read the pass cannot proceed without, returned.
+ *
+ * `limit` bounds what a pass removes. A row it has to keep stays the oldest, so
+ * it must not use up a place: the pass reads on after it, by (created_at, id),
+ * until the batch is removed, no row is left or `budgetMs` is over. A pass that
+ * stops before the end is continued by the next one, which returns to the oldest
+ * after the end and looks at no row twice.
  */
 export async function sweepAbandonedPendingUploads(
   sc: SupabaseClient,
-  opts: { nowMs?: number; cutoffMs?: number; limit?: number; log?: LogLike } = {},
+  opts: { nowMs?: number; cutoffMs?: number; limit?: number; budgetMs?: number; log?: LogLike } = {},
 ): Promise<PendingUploadSweepResult> {
   const log = opts.log ?? moduleLogger;
   const limit = opts.limit ?? PENDING_UPLOAD_SWEEP_BATCH;
   const cutoff = new Date((opts.nowMs ?? Date.now()) - (opts.cutoffMs ?? PENDING_UPLOAD_ORPHAN_CUTOFF_MS)).toISOString(); const cutoffAt = Date.parse(cutoff);
 
-  let rows: PendingRow[];
-  try {
-    const { data, error } = await sc
-      .from("post_media")
-      .select("id, user_id, post_id, storage_path, storage_bucket, mime_type, created_at, updated_at")
-      .eq("processing_status", "pending").is("recovery_snapshot", null)
-      .lt("created_at", cutoff)
-      .order("created_at", { ascending: true })
-      .limit(limit);
-    if (error) {
-      log.error?.({ err: error }, "pending-upload sweep: post_media unreadable — nothing swept, nothing claimed");
-      return { ok: false, reason: "post_media_unreadable", message: String(error.message ?? "post_media unreadable") };
+  const readPage = async (after: PagePosition | null): Promise<PendingRow[] | { message: string }> => {
+    try {
+      let query = sc
+        .from("post_media")
+        .select("id, user_id, post_id, storage_path, storage_bucket, mime_type, created_at, updated_at")
+        .eq("processing_status", "pending").is("recovery_snapshot", null).in("moderation_status", ["pending", "approved"])
+        .lt("created_at", cutoff);
+      if (after) query = query.or(`created_at.gt."${after.created_at}",and(created_at.eq."${after.created_at}",id.gt."${after.id}")`);
+      const { data, error } = await query
+        .order("created_at", { ascending: true }).order("id", { ascending: true })
+        .limit(limit);
+      if (error) {
+        log.error?.({ err: error }, "pending-upload sweep: post_media unreadable — nothing swept or claimed from this page");
+        return { message: String(error.message ?? "post_media unreadable") };
+      }
+      return (data ?? []) as PendingRow[];
+    } catch (err) {
+      log.error?.({ err }, "pending-upload sweep: post_media read threw");
+      return { message: err instanceof Error ? err.message : "post_media read threw" };
     }
-    rows = (data ?? []) as PendingRow[];
-  } catch (err) {
-    log.error?.({ err }, "pending-upload sweep: post_media read threw");
-    return { ok: false, reason: "post_media_unreadable", message: err instanceof Error ? err.message : "post_media read threw" };
-  }
+  };
+  const until = performance.now() + (opts.budgetMs ?? PENDING_UPLOAD_SWEEP_BUDGET_MS);
+  const startAfter = resumeAfter;
+  const firstPage = await readPage(startAfter);
+  if (!Array.isArray(firstPage)) return { ok: false, reason: "post_media_unreadable", message: firstPage.message };
 
+  let examined = 0; let more = false;
   let swept = 0;
   let errors = 0;
   let completedMeanwhile = 0; let stillSending = 0;
 
-  for (const row of rows) {
+  const seen = new Set<string>();
+  let last: PagePosition | null = startAfter; // the next page, or the next pass, starts after it; null: with the oldest
+  async function* expired() {
+    let fromOldest = startAfter === null;
+    for (let page: PendingRow[] = firstPage as PendingRow[]; ;) {
+      for (const row of page) {
+        if (seen.has(row.id)) return; // back where this pass began
+        yield row;
+      }
+      if (page.length < limit) {
+        if (fromOldest) return;
+        fromOldest = true; last = null;
+      }
+      if (seen.size > 0 && (swept >= limit || performance.now() >= until)) { more = true; return; }
+      const next = await readPage(last);
+      if (!Array.isArray(next)) { errors++; more = true; return; }
+      page = next;
+    }
+  }
+
+  for await (const row of expired()) {
+    if (swept >= limit) { more = true; break; }
+    examined++; seen.add(row.id); last = { id: row.id, created_at: row.created_at };
     try {
       const path = pendingSlotPath(row);
       if (!path) {
@@ -180,7 +233,7 @@ export async function sweepAbandonedPendingUploads(
         .from("post_media")
         .select("id, updated_at")
         .eq("id", row.id)
-        .eq("processing_status", "pending").is("recovery_snapshot", null)
+        .eq("processing_status", "pending").is("recovery_snapshot", null).in("moderation_status", ["pending", "approved"])
         .maybeSingle();
       if (stillErr) {
         log.warn?.({ err: stillErr, mediaId: row.id }, "pending-upload sweep: re-read failed — row kept for retry");
@@ -198,18 +251,41 @@ export async function sweepAbandonedPendingUploads(
       });
       if (claimErr) { errors++; log.warn?.({ err: claimErr, mediaId: row.id }, "pending-upload sweep: withdrawal failed — bytes retained"); continue; }
       if (claimed !== true) { completedMeanwhile++; continue; }
-      // `remove` REPORTS failure in `{ error }`; a missing object is not one.
-      const { error: rmErr } = await bucket.remove([path, `${path}.feed.jpg`]);
-      if (rmErr) {
-        log.warn?.({ err: rmErr, mediaId: row.id, storagePath: path }, "pending-upload sweep: storage removal failed — row kept for retry");
+      // The expiry RPC checks age and recovery, but moderation can change
+      // while the slot is being listed. Read the withdrawn row before deleting
+      // bytes. The database freezes it on withdrawal (4039).
+      const { data: frozen, error: frozenErr } = await sc.from("post_media")
+        .select("deleted_at")
+        .eq("id", row.id).eq("processing_status", "pending")
+        .is("recovery_snapshot", null).in("moderation_status", ["pending", "approved"])
+        .maybeSingle();
+      if (frozenErr || !frozen?.deleted_at) {
+        errors++;
+        log.warn?.({ mediaId: row.id }, "pending-upload sweep: clean withdrawal unconfirmed — bytes retained");
+        continue;
+      }
+      // A successful removal can still skip an object. Keep the slot until
+      // every requested name has a receipt or a verified absence.
+      // The folder belongs to this slot alone, but its owner can write other
+      // names there. So everything listed goes, whatever it is called.
+      const listed = await listParts(bucket, path);
+      if (!listed.ok) {
+        log.warn?.({ mediaId: row.id }, "pending-upload sweep: parts listing unreadable — row kept");
         errors++;
         continue;
       }
-      // An abandoned resumable upload leaves its parts (and possibly a poster)
-      // beside the slot. Same rule: a failure keeps the row.
-      const { error: artErr } = await removeTransportArtifacts(bucket as any, path);
-      if (artErr) {
-        log.warn?.({ err: artErr, mediaId: row.id, storagePath: path }, "pending-upload sweep: transport artifact removal failed — row kept for retry");
+      const paths = [path, `${path}.feed.jpg`, posterPathFor(path),
+        ...listed.parts.map(part => `${partsFolderFor(path)}/${part.name}`)];
+      const removed = await removeObjects(sc, row.storage_bucket || PENDING_UPLOAD_BUCKET, paths);
+      if (removed.refused || removed.inDoubt.length) {
+        log.warn?.({ mediaId: row.id, outstanding: removed.inDoubt.length }, "pending-upload sweep: removal unconfirmed — row kept for retry");
+        errors++;
+        continue;
+      }
+      // A subfolder, or names past the end of the first list, are still there.
+      const left = listed.parts.length ? await listParts(bucket, path) : listed;
+      if (!left.ok || left.parts.length) {
+        log.warn?.({ mediaId: row.id }, "pending-upload sweep: the parts folder is not empty yet — row kept for retry");
         errors++;
         continue;
       }
@@ -227,9 +303,11 @@ export async function sweepAbandonedPendingUploads(
     }
   }
 
+  resumeAfter = more ? last : null;
+
   const drafts = await cleanupCancelledComposerUploads(sc, cutoff, limit);
   errors += drafts.errors;
-  return { ok: true, swept, errors, examined: rows.length, completedMeanwhile, stillSending, more: rows.length >= limit };
+  return { ok: true, swept, errors, examined, completedMeanwhile, stillSending, more };
 }
 
 // ── census-discovery §81 (DV-77; register D-W10S2-6) — latest activity ──────

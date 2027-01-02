@@ -136,4 +136,31 @@ describe('useGemCheckin()', () => {
 
     expect(result.current.loading).toBe(false);
   });
+
+  it('keeps the reason of a refused check-in, answers null, and drops the reason on the next attempt', async () => {
+    mockVerifyGemVisit.mockRejectedValueOnce(Object.assign(new Error("This gem's exact place is hidden from you."), { status: 400 }));
+    const { result } = await renderHook(() => useGemCheckin());
+    let answer: unknown;
+    await act(async () => { answer = await result.current.checkin(GEM_ID, LAT, LNG); });
+    expect(answer).toBeNull();
+    expect(result.current.error).toBe("This gem's exact place is hidden from you.");
+    expect(result.current.loading).toBe(false);
+    expect(result.current.result).toBeNull();
+
+    mockVerifyGemVisit.mockResolvedValueOnce({ withinRange: true, isSuspicious: false, distanceM: 1, verificationUpgraded: false } as any);
+    await act(async () => { await result.current.checkin(GEM_ID, LAT, LNG); });
+    expect(result.current.error).toBeNull();
+  });
+
+  it('shows the server\'s words for a block list it could not read, and none of the text of an outage', async () => {
+    const { result } = await renderHook(() => useGemCheckin());
+    const errorAfter = async (e: Error) => {
+      mockVerifyGemVisit.mockRejectedValueOnce(e);
+      await act(async () => { await result.current.checkin(GEM_ID, LAT, LNG); });
+      return result.current.error;
+    };
+    expect(await errorAfter(Object.assign(new Error('Please try again shortly.'), { status: 503, code: 'degraded_unavailable' }))).toBe('Please try again shortly.');
+    expect(await errorAfter(Object.assign(new Error('relation missing'), { status: 500 }))).toMatch(/could not check you in/);
+    expect(await errorAfter(new TypeError('Network request failed'))).toMatch(/could not check you in/);
+  });
 });

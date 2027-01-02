@@ -80,10 +80,36 @@ describe("§23 — a rule in local wall-clock time survives a DST transition", (
     }
   });
 
+  it("refuses misleading clock text and retains PostgreSQL end-of-day and exact whole seconds", () => {
+    for (const localTime of ["09:60","24:01","25:00","09:00bad","09:00:00.000001"]) {
+      const result=expandRecurrences([{...WEEKDAY_CLASS, localTime}], STAY_START, STAY_END);
+      assert.equal(result.rejected[0]?.reason,"MALFORMED_LOCAL_TIME",localTime);
+    }
+    assert.equal(zonedLocalToInstant("2026-11-02","24:00:00","UTC").instant.toISOString(),"2026-11-03T00:00:00.000Z");
+    assert.equal(zonedLocalToInstant("2026-11-02","09:15:07.000000","UTC").instant.toISOString(),"2026-11-02T09:15:07.000Z");
+  });
+
+  it("identifies both folds when the offset change is a half-hour or the initial guess is the earlier instant", () => {
+    for (const [zone, date, wall, expected] of [
+      ["Australia/Lord_Howe","2026-04-05","01:45","2026-04-04T14:45:00.000Z"],
+      ["America/New_York","2026-11-01","01:30","2026-11-01T05:30:00.000Z"],
+      ["Antarctica/Troll","2026-10-25","02:15","2026-10-25T00:15:00.000Z"],
+    ] as const) {
+      const value=zonedLocalToInstant(date,wall,zone);
+      assert.equal(value.dst,"ambiguous",zone);
+      assert.equal(value.instant.toISOString(),expected,zone);
+    }
+    const gap=zonedLocalToInstant("2026-10-04","02:15","Australia/Lord_Howe");
+    assert.equal(gap.dst,"skipped_forward");
+    assert.equal(gap.instant.toISOString(),"2026-10-03T15:45:00.000Z");
+  });
+
   it("a zone the platform does not know is refusable, and an offset is not a zone", () => {
     assert.equal(isKnownTimeZone("Asia/Ho_Chi_Minh"), true);
     assert.equal(isKnownTimeZone("Europe/Lisbob"), false);
     assert.equal(isKnownTimeZone("+07"), false);
+    assert.equal(isKnownTimeZone("-05:00"), false);
+    assert.equal(isKnownTimeZone("Etc/GMT+5"), true);
     assert.equal(isKnownTimeZone(""), false);
   });
 });
@@ -234,6 +260,17 @@ describe("§23 — routine-aware context is derived from the RULES, not their ex
     assert.equal(habitualFreeHours(summary, 6).length, 24, "a Saturday with no rule is entirely free");
   });
 
+  it("carries protected hours across the week boundary and releases the exact ending hour", () => {
+    const summary=summariseRoutine([
+      {...WEEKDAY_CLASS,byWeekday:[7],localTime:"23:30",durationMinutes:150,prepMinutes:0,arrivalLeadMinutes:0},
+      {...WEEKDAY_CLASS,id:"early",byWeekday:[1],localTime:"00:15",durationMinutes:0,prepMinutes:90,arrivalLeadMinutes:5},
+    ], new Date("2026-10-12T12:00:00Z"));
+    assert.deepEqual(summary.claimedHoursByWeekday[7],[22,23]);
+    assert.deepEqual(summary.claimedHoursByWeekday[1],[0,1]);
+    assert.ok(habitualFreeHours(summary,1).includes(2));
+    assert.equal(expandRecurrences([{...WEEKDAY_CLASS,byWeekday:[8]}],STAY_START,STAY_END).rejected[0]?.reason,"INVALID_WEEKDAY");
+  });
+
   it("a rule outside its own dates is listed and marked inactive, not dropped", () => {
     const s = summariseRoutine([WEEKDAY_CLASS], new Date("2026-12-20T12:00:00Z"));
     assert.equal(s.entries[0]!.active, false);
@@ -322,6 +359,32 @@ describe("the read is THREE-VALUED: no routine, no table and a failed read diffe
   it("a thrown read is caught and classified the same way", async () => {
     const thrower = { from: () => ({ select: () => ({ eq: async () => { throw Object.assign(new Error("relation \"trip_commitment_recurrences\" does not exist"), { code: "42P01" }); } }) }) };
     assert.equal((await readTripRecurrences(thrower, "t1")).status, "no_source");
+  });
+
+  it("keeps overnight routines, earlier preparation and original local identities in a private window", async () => {
+    const routine = (id: string, date: string, local_time: string, overrides = {}) => ({
+      id, type: "event", timezone: "America/New_York", freq: "daily", interval_count: 1,
+      local_time, effective_from: date, effective_until: date, ...overrides,
+    });
+    const rows = [
+      routine("overnight", "2026-03-07", "23:00:00", { duration: "05:00:00" }),
+      routine("multiday", "2026-03-05", "23:00:00", { duration: "54:00:00" }),
+      routine("ends-at-start", "2026-03-07", "23:00:00", { duration: "03:00:00" }),
+      routine("upcoming", "2026-03-08", "05:00:00", { arrival_lead: "00:25:00", prep_duration: "00:40:00" }),
+      routine("prep-at-end", "2026-03-08", "05:00:00", { arrival_lead: "00:20:00", prep_duration: "00:40:00" }),
+      routine("skipped", "2026-03-07", "23:00:00", { duration: "05:00:00", skip_dates: ["2026-03-07"] }),
+      routine("point", "2026-03-08", "03:00:00"),
+      routine("end-point", "2026-03-08", "04:00:00"),
+    ];
+    const start = new Date("2026-03-08T07:00:00Z");
+    const end = new Date("2026-03-08T08:00:00Z");
+    const ctx = await buildTripRoutineContext(client({ data: rows }), "t1", start, end);
+    assert.deepEqual(ctx.occurrences.map(o => o.id), [
+      "rec:multiday:2026-03-05", "rec:overnight:2026-03-07", "rec:point:2026-03-08", "rec:upcoming:2026-03-08",
+    ]);
+    const rules = rows.map(rowToRule);
+    assert.deepEqual(expandRecurrences(rules, start, end).occurrences.map(o => o.recurrenceId), ["point", "end-point"]);
+    assert.deepEqual(expandRecurrences(rules, start, start, "protected").occurrences, []);
   });
 
   it("a horizon the expander refuses leaves the SUMMARY intact and says what was lost", async () => {

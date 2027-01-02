@@ -25,7 +25,7 @@ import { getWeatherContext, type DailyWeather } from "../lib/weatherCache.js";
 import { tripKernelClient, executeTripCommand, planCommandTypeForPatch } from "../domain/trips/commands/tripKernel.js";
 import { COMPASS_AUTOPILOT_ALGORITHM_VERSION } from "./CompassAlgorithmVersion.js";
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
-import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
+import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { planTimesForShift } from "../server/trips/planItemTimes.js"; import { privateItemEditRefusal } from "../server/trips/privateAnchorShares.js"; import { isSomebodyElsesPrivatePlan } from "../domain/trips/policies/privateAnchorAccess.js"; import { comparable, comparesAsStored, exactly, type ItemTime } from "../domain/trips/services/PlanItemTime.js"; import { LAYOVER_PLAN_SOURCE, liesInside, type Span } from "../domain/trips/policies/layoverInPlan.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -47,13 +47,13 @@ export interface PlanItem {
   lockType: LockType;
   dayDate: string | null;
   startsAt: string | null;
-  endsAt: string | null;
+  endsAt: string | null; /** What the two mean; null when nobody can compare them with others. */ time?: ItemTime | null; /** What would tell it could not be read just now. */ timeUnread?: true;
   locationName: string | null;
   lat: number | null;
   lng: number | null;
   sourceType: string;
   sourceId: string | null;
-  sortOrder: number;
+  sortOrder: number; /** Somebody else's private plan: nobody but its creator changes it. */ notTheirs?: true;
 }
 
 export interface TripIssue {
@@ -149,9 +149,9 @@ export function toPlanItem(r: Record<string, any>): PlanItem {
     category: String(r.category ?? "activity"),
     status: String(r.status ?? "tentative"),
     lockType: (["fixed", "flexible", "optional"].includes(r.lock_type) ? r.lock_type : "flexible") as LockType,
-    dayDate: (r.day_date as string | null) ?? null,
+    dayDate: ((r.plan_time?.day ?? r.day_date) as string | null) ?? null,
     startsAt: (r.starts_at as string | null) ?? null,
-    endsAt: (r.ends_at as string | null) ?? null,
+    endsAt: (r.ends_at as string | null) ?? null, ...(r.plan_time ? { time: comparesAsStored(r) ? r.plan_time : null, ...(r.plan_time.unread && { timeUnread: true as const }) } : {}),
     locationName: (r.location_name as string | null) ?? null,
     lat: typeof r.lat === "number" ? r.lat : null,
     lng: typeof r.lng === "number" ? r.lng : null,
@@ -182,13 +182,13 @@ export function estimatedTransitMinutes(a: PlanItem, b: PlanItem): number {
 
 function hhmm(iso: string | null): string {
   if (!iso) return "?";
-  const d = new Date(iso);
+  const d = new Date(/T\d\d:\d\d:\d\d$/.test(iso) ? `${iso}Z` : iso); // an hour as it is shown has no offset
   if (Number.isNaN(d.getTime())) return "?";
   return d.toISOString().slice(11, 16);
 }
 
 function isMovable(item: PlanItem, settings: AutopilotSettings): boolean {
-  if (item.lockType === "fixed") return false; // never, regardless of settings
+  if (item.lockType === "fixed" || item.sourceType === LAYOVER_PLAN_SOURCE || item.notTheirs) return false; // never, regardless of settings; a layover moves with its flights (server/trips/layoverPlanRow.ts), and a private plan is its creator's
   if (item.lockType === "flexible") return settings.allowMoveFlexible;
   return settings.allowMoveOptional;
 }
@@ -269,12 +269,12 @@ export async function upsertAutopilotSettings(
 ): Promise<AutopilotSettingsRead> {
   // A FAILED READ MUST NOT BECOME A WRITE.
   //
-  // This read-merge-upsert writes all four columns, and the read it merges onto
-  // used to answer an unreadable row with `defaultAutopilotSettings()`. So a
-  // user toggling ONE switch while the read failed had the other three
-  // overwritten with defaults — their revoked `allowMoveFlexible` restored to
-  // `true`, by the act of changing something else. The transient failure became
-  // a durable grant, and nothing anywhere said so.
+  // This wrote all four columns, and the read it merged onto used to answer an
+  // unreadable row with `defaultAutopilotSettings()`: toggling ONE switch gave
+  // back a revoked `allowMoveFlexible`, and nothing anywhere said so. Only the
+  // switches that were sent are written now. So a permission that is taken back
+  // between this read and the write stays taken back as well. A new row gets
+  // the rest from the column defaults, the same as `defaultAutopilotSettings()`.
   const current = await getAutopilotSettings(sc, tripId, userId);
   if (current.status === "unread") return current;
   const next: AutopilotSettings = { ...current.settings, ...patch };
@@ -282,10 +282,10 @@ export async function upsertAutopilotSettings(
     {
       trip_id: tripId,
       user_id: userId,
-      enabled: next.enabled,
-      allow_move_flexible: next.allowMoveFlexible,
-      allow_move_optional: next.allowMoveOptional,
-      allow_remove_optional: next.allowRemoveOptional,
+      ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
+      ...(patch.allowMoveFlexible === undefined ? {} : { allow_move_flexible: patch.allowMoveFlexible }),
+      ...(patch.allowMoveOptional === undefined ? {} : { allow_move_optional: patch.allowMoveOptional }),
+      ...(patch.allowRemoveOptional === undefined ? {} : { allow_remove_optional: patch.allowRemoveOptional }),
       updated_at: new Date().toISOString(),
     },
     { onConflict: "trip_id,user_id" },
@@ -322,8 +322,8 @@ export async function fetchPlanItems(sc: SupabaseClient, tripId: string, viewerI
     acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassPlanProjection",
   }).accepted) {
     return { status: "unread", reason: "trip_plan_items could not be read" };
-  }
-  return { status: "ok", items: built.projection.rows.map(toPlanItem) };
+  } if (built.projection.accessStatus !== "ok") return { status: "unread", reason: "who may see this plan could not be read" };
+  return { status: "ok", items: built.projection.rows.map((row) => ({ ...toPlanItem(row), ...(isSomebodyElsesPrivatePlan(row, viewerId) && { notTheirs: true as const }) })) };
   // (No try/catch: the projection settles its own read failures into `ok: false`,
   // which the branch above reports as unread.)
 }
@@ -333,33 +333,33 @@ export async function fetchPlanItems(sc: SupabaseClient, tripId: string, viewerI
 /**
  * Detect timing conflicts: for each day, sort timed items and flag pairs where
  * the gap between one item's end and the next item's start is less than the
- * estimated transit time between them (or where they plainly overlap).
+ * estimated transit time between them (or where they plainly overlap). What lies inside a layover of theirs is no conflict with it: neighbours().
  */
 export function detectTimingConflicts(items: PlanItem[]): TripIssue[] {
   const issues: TripIssue[] = [];
   const byDay = new Map<string, PlanItem[]>();
   for (const it of items) {
-    if (!it.startsAt) continue;
-    const day = it.dayDate ?? it.startsAt.slice(0, 10);
+    if (!it.startsAt || it.time === null) continue;
+    const day = it.time?.day ?? it.dayDate ?? it.startsAt.slice(0, 10);
     if (!byDay.has(day)) byDay.set(day, []);
     byDay.get(day)!.push(it);
   }
-  for (const [, dayItems] of byDay) {
-    const sorted = [...dayItems].sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)));
+  for (const dayItems of [...byDay.values()].flatMap(neighbours)) {
+    const sorted = [...dayItems].sort((a, b) => (a.time?.order ?? Date.parse(a.startsAt!)) - (b.time?.order ?? Date.parse(b.startsAt!)));
     for (let i = 0; i < sorted.length - 1; i++) {
       const a = sorted[i];
       const b = sorted[i + 1];
-      const aEnd = a.endsAt ?? a.startsAt;
-      const aEndMs = Date.parse(String(aEnd));
-      const bStartMs = Date.parse(String(b.startsAt));
-      if (!Number.isFinite(aEndMs) || !Number.isFinite(bStartMs)) continue;
+      const aStart = a.time?.shownStart ?? a.startsAt, bStart = b.time?.shownStart ?? b.startsAt, aEnd = a.endsAt ? a.time?.shownEnd ?? a.endsAt : aStart;
+      const spans = spansOf(a, b);
+      const aEndMs = spans?.[0].end ?? spans?.[0].start, bStartMs = spans?.[1].start;
+      if (aEndMs === undefined || bStartMs === undefined || (a.endsAt && aEndMs === spans![0].start + 60_000 && bStartMs >= aEndMs)) continue; // no hour, not on one scale, or an end nobody can place
       const gapMin = Math.round((bStartMs - aEndMs) / 60_000);
       const neededMin = estimatedTransitMinutes(a, b);
       if (gapMin < neededMin) {
         const overlap = gapMin < 0;
         const reason = overlap
-          ? `"${a.title}" (${hhmm(a.startsAt)}–${hhmm(aEnd)}) overlaps "${b.title}" at ${hhmm(b.startsAt)}.`
-          : `"${a.title}" ends ${hhmm(aEnd)}, "${b.title}" starts ${hhmm(b.startsAt)} — only ${gapMin} min gap but getting there takes about ${neededMin} min.`;
+          ? `"${a.title}" (${hhmm(aStart)}–${hhmm(aEnd)}) overlaps "${b.title}" at ${hhmm(bStart)}.`
+          : `"${a.title}" ends ${hhmm(aEnd)}, "${b.title}" starts ${hhmm(bStart)} — only ${gapMin} min gap but getting there takes about ${neededMin} min.`;
         issues.push({
           type: "timing_conflict",
           severity: overlap ? "high" : "attention",
@@ -391,7 +391,7 @@ export async function detectWeatherClashes(
   );
   const issues: TripIssue[] = [];
   for (const it of items) {
-    const day = it.dayDate ?? (it.startsAt ? it.startsAt.slice(0, 10) : null);
+    const day = dayOfItem(it);
     if (!day || !rainyDays.has(day) || !OUTDOOR_CATEGORIES.has(it.category)) continue;
     const f = forecasts.find((x) => x.date === day);
     issues.push({
@@ -407,13 +407,13 @@ export async function detectWeatherClashes(
 }
 
 /** Social change: meetup-sourced items whose meetup was cancelled. */
-export async function detectSocialChanges(sc: SupabaseClient, items: PlanItem[]): Promise<TripIssue[]> {
+export async function detectSocialChanges(sc: SupabaseClient, items: PlanItem[], unreadSources: string[]): Promise<TripIssue[]> {
   const meetupItems = items.filter((i) => i.sourceType === "meetup" && i.sourceId);
   if (meetupItems.length === 0) return [];
-  const { data: meetups } = await sc
+  const { data: meetups, error } = await sc
     .from("meetups")
     .select("id, status")
-    .in("id", meetupItems.map((i) => String(i.sourceId)));
+    .in("id", meetupItems.map((i) => String(i.sourceId))); if (error) unreadSources.push("meetups");
   const cancelled = new Set(
     ((meetups ?? []) as any[]).filter((m) => m.status === "cancelled").map((m) => String(m.id)),
   );
@@ -555,7 +555,7 @@ export function buildRepairProposals(
       // pull the same day's next movable item earlier into the freed slot.
       // Everything else on the trip is untouched (partial re-plan, never full).
       const broken = byId.get(String(issue.meta?.itemId ?? issue.itemIds[0] ?? ""));
-      if (!broken) continue;
+      if (!broken || broken.notTheirs) continue;
       const changes: ItemChange[] = [{
         itemId: broken.id,
         title: broken.title,
@@ -565,14 +565,14 @@ export function buildRepairProposals(
       }];
       if (broken.startsAt && broken.dayDate) {
         const sameDay = items
-          .filter((i) => i.id !== broken.id && i.dayDate === broken.dayDate && i.startsAt
-            && Date.parse(String(i.startsAt)) > Date.parse(String(broken.startsAt)))
-          .sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)));
-        const successor = sameDay.find((i) => isMovable(i, settings));
+          .filter((i) => i.id !== broken.id && i.dayDate === broken.dayDate && i.startsAt)
+          .map((i) => { const spans = broken.time === null || i.time === null ? null : spansOf(broken, i); return { item: i, gapMs: spans && spans[1].start - spans[0].start }; }) // null: nobody can say how far apart they are
+          .filter((i) => i.gapMs !== null && i.gapMs > 0)
+          .sort((a, b) => a.gapMs! - b.gapMs!);
+        const next = sameDay.find((i) => isMovable(i.item, settings));
+        const successor = next?.item;
         if (successor) {
-          const pullMin = Math.round(
-            (Date.parse(String(successor.startsAt)) - Date.parse(String(broken.startsAt))) / 60_000,
-          );
+          const pullMin = Math.round(next!.gapMs! / 60_000);
           if (pullMin > 15) {
             changes.push({
               itemId: successor.id,
@@ -687,11 +687,11 @@ export async function runAutopilotCheck(
   if (itemsRead.status === "unread") {
     return { issues: [], proposalsCreated: [], proposalsSkipped: 0, unreadSources: [...unreadSources, "trip_plan_items"] };
   }
-  const items = itemsRead.items;
+  const items = itemsRead.items; nameUnreadTimes(items, unreadSources);
 
   const issues: TripIssue[] = [
     ...detectTimingConflicts(items),
-    ...(await detectSocialChanges(sc, items)),
+    ...(await detectSocialChanges(sc, items, unreadSources)),
     ...detectSimulatedDisruptions(items, opts.simulate ?? []),
   ];
   const weather = await detectWeatherClashes(
@@ -776,8 +776,8 @@ const APPLYABLE_FIELDS: Record<string, string> = {
  */
 export type ProposalEvidence = "holds" | "expired" | "not_revalidated";
 
-/** The issue types whose evidence has a live source this engine can re-read. */
-const REVALIDATABLE_ISSUE_TYPES = new Set<string>(["timing_conflict", "weather_clash", "social_change"]);
+/** The issues whose evidence has a live source this engine can re-read, by the first word of their key. */
+const REVALIDATABLE_ISSUES = new Map<string, TripIssue["type"]>([["timing", "timing_conflict"], ["weather", "weather_clash"], ["social", "social_change"]]);
 
 /**
  * Recompute the issue a proposal repairs, from the same detectors that raised
@@ -785,55 +785,55 @@ const REVALIDATABLE_ISSUE_TYPES = new Set<string>(["timing_conflict", "weather_c
  * the identity of the issue (`timing:A:B`, `weather:item:day`,
  * `social:item:cancelled`), so presence is a set lookup and not a judgement.
  *
- * A weather clash whose forecast cannot be re-read is `expired`, not
- * `holds`: `detectWeatherClashes` answers an unreadable forecast with an empty
- * issue list, and executing a repair because the evidence for it could not be
- * checked is the exact thing this rule forbids.
+ * What cannot be re-read (the trip, the meetup, the forecast) never `holds`:
+ * executing a repair because the evidence for it could not be checked is the
+ * exact thing this rule forbids. Nor has it gone: `unread` says so, nothing
+ * executes, and the proposal can be confirmed later.
  */
 export async function revalidateProposalEvidence(
   sc: SupabaseClient,
   proposal: { trip_id: string; issue_type?: string | null; dedupe_key?: string | null },
   items: PlanItem[],
-): Promise<{ evidence: ProposalEvidence; reason: string | null }> {
-  const type = proposal.issue_type ?? null;
+): Promise<{ evidence: ProposalEvidence; reason: string | null; unread?: true }> {
   // `buildRepairProposals` keys a proposal as `fix:<issue key>`; the issue's
-  // own key is what the detectors emit, so the prefix is dropped here.
+  // own key is what the detectors emit, so the prefix is dropped here. The key
+  // says what to look at again, and not the type of the repair: that of a
+  // cancelled meetup is stored as `disruption_recovery`, like a simulated one.
   const raw = proposal.dedupe_key ?? null;
   const key = raw && raw.startsWith("fix:") ? raw.slice(4) : raw;
-  if (!type || !key || !REVALIDATABLE_ISSUE_TYPES.has(type)) {
-    return { evidence: "not_revalidated", reason: type && key ? `${type} has no live source to re-read` : "proposal carries no issue key" };
+  const [issue, id, other] = (key ?? "").split(":"), type = REVALIDATABLE_ISSUES.get(issue!);
+  if (!key || !type) {
+    return { evidence: "not_revalidated", reason: key ? `${proposal.issue_type ?? "it"} has no live source to re-read` : "proposal carries no issue key" };
   }
+  const unread = (what: string, evidence: string) => ({
+    evidence: "not_revalidated" as const, unread: true as const, reason: `${what} could not be read, so ${evidence} could not be re-checked — nothing was changed`,
+  });
+  const item = items.find((i) => i.id === id);
   let present = false;
   if (type === "timing_conflict") {
     present = detectTimingConflicts(items).some((i) => i.dedupeKey === key);
+    // Two hours can only be compared when it is known what both of them mean.
+    const pair = [item, items.find((i) => i.id === other)];
+    if (!present && pair.every((i) => i?.startsAt) && pair.some((i) => i!.timeUnread)) return unread("what tells the hours of these plans", "the clash this proposal repairs");
   } else if (type === "social_change") {
-    present = (await detectSocialChanges(sc, items)).some((i) => i.dedupeKey === key);
-  } else {
+    // Gone from the plan already, perhaps by an earlier try that did only a part: what is left can still be done.
+    if (!item) return { evidence: "not_revalidated", reason: "the plan of the cancelled meetup is gone already" };
+    const sources: string[] = [];
+    present = (await detectSocialChanges(sc, items, sources)).some((i) => i.dedupeKey === key);
+    if (sources.length > 0) return unread("the meetup", "its cancellation");
+  } else if (item && OUTDOOR_CATEGORIES.has(item.category) && (dayOfItem(item) === other || item.timeUnread)) {
+    // Only for a plan that still stands on that day: without it no forecast is needed, and none may ever come.
+    if (dayOfItem(item) !== other) return unread("what tells the day of this plan", "the weather clash this proposal repairs");
     // CT-02: Trips' typed trip projection, as at the other two trip reads here;
-    // unavailable or refused is `tripErr`, the "could not be read" branch below.
+    // unavailable or refused is `tripErr`. A trip that does not exist is `trip: null`: no
+    // destination, no forecast, so the clash cannot hold — as before. A source that could
+    // not be read is said to be that and never that the clash "no longer holds": the reason
+    // reaches a screen, and a false one teaches the user the wrong thing about their trip.
     const { trip, tripErr } = await readAutopilotTrip(sc, proposal.trip_id);
-    // A trip that does not exist is `trip: null`: no destination, no forecast,
-    // so the clash cannot hold — as before.
-    // The OUTCOME was already fail-closed and stays so — nothing is applied on
-    // evidence that could not be re-read. What was wrong was the SENTENCE: an
-    // unbound error made this indistinguishable from a forecast that had
-    // cleared, and the user was told the clash "no longer holds at confirm
-    // time" when the trip row had not been read at all. The reason reaches a
-    // screen; a refusal that gives a false reason teaches the user the wrong
-    // thing about their trip.
-    if (tripErr) {
-      return {
-        evidence: "expired",
-        reason: "the trip could not be read, so the weather clash this proposal repairs could not be re-checked — nothing was changed",
-      };
-    }
-    const weather = await detectWeatherClashes(
-      items,
-      trip?.destinationCity ?? null,
-      trip?.startDate ?? null,
-      trip?.endDate ?? null,
-    );
+    if (tripErr) return unread("the trip", "the weather clash this proposal repairs");
+    const weather = await detectWeatherClashes(items, trip?.destinationCity ?? null, trip?.startDate ?? null, trip?.endDate ?? null);
     present = weather.issues.some((i) => i.dedupeKey === key);
+    if (trip?.destinationCity && weather.forecasts.length === 0) return unread("the forecast", "the weather clash this proposal repairs");
   }
   return present
     ? { evidence: "holds", reason: null }
@@ -857,7 +857,7 @@ export interface ApplyProposalResult {
    * change was refused for that reason alone and NOTHING was written anywhere;
    * the caller must not record the confirm as having happened.
    */
-  kernelAvailable: boolean;
+  kernelAvailable: boolean; /** Something could not be read just now, or the kernel gave no answer: `blocked` says what was left undone for it. The same confirm can still do that later, and what is done is not done twice. */ unread?: true;
 }
 
 export async function applyProposal(
@@ -880,7 +880,7 @@ export async function applyProposal(
       applied: 0,
       blocked: ["your autopilot permissions could not be read, so nothing was changed — this is temporary"],
       evidence: "not_revalidated",
-      kernelAvailable: true,
+      kernelAvailable: true, unread: true,
     };
   }
   const settings = settingsRead.settings;
@@ -895,7 +895,7 @@ export async function applyProposal(
       applied: 0,
       blocked: ["the trip's plan could not be read, so nothing was changed — this is temporary, and the items still exist"],
       evidence: "not_revalidated",
-      kernelAvailable: true,
+      kernelAvailable: true, unread: true,
     };
   }
   const items = itemsRead.items;
@@ -904,7 +904,7 @@ export async function applyProposal(
   // CCL-13 — the EVIDENCE is re-verified too, before any change is looked at.
   // Re-checking permissions and lock types answers "may this still be done";
   // it never asked "is the reason for doing it still true".
-  const revalidated = await revalidateProposalEvidence(sc, proposal, items);
+  const revalidated = await revalidateProposalEvidence(sc, proposal, items); if (revalidated.unread) return { applied: 0, blocked: [String(revalidated.reason)], evidence: "not_revalidated", kernelAvailable: true, unread: true };
   if (revalidated.evidence === "expired") {
     return { applied: 0, blocked: [`evidence no longer holds: ${revalidated.reason}`], evidence: "expired", kernelAvailable: true };
   }
@@ -933,13 +933,13 @@ export async function applyProposal(
   // confirm that works today begins to fail.
   const kernel = await tripKernelClient(sc);
 
-  let applied = 0;
+  let applied = 0, unread = false;
   const blocked: string[] = [];
   for (const c of changes) {
-    const live = byId.get(c.itemId);
-    if (!live) { blocked.push(`${c.title}: item no longer exists`); continue; }
-    if (live.lockType === "fixed") { blocked.push(`${c.title}: item is Fixed — never auto-moved`); continue; }
-    if (!isMovable(live, settings)) { blocked.push(`${c.title}: not permitted by your autopilot settings`); continue; }
+    const live = byId.get(c.itemId), { refusal } = await privateItemEditRefusal(sc, proposal.trip_id, c.itemId, proposal.user_id, Object.keys(c.after ?? {}).map((k) => APPLYABLE_FIELDS[k] ?? k)); if (refusal) { blocked.push(`${c.title}: ${refusal.message}`); unread ||= refusal.code !== "forbidden"; continue; }
+    if (!live) { if (c.after?.status !== "cancelled") blocked.push(`${c.title}: item no longer exists`); continue; } // one that was to be cancelled is gone already, perhaps by an earlier try
+    if (live.lockType === "fixed") { blocked.push(`${c.title}: item is Fixed — never auto-moved`); continue; } if (live.sourceType === LAYOVER_PLAN_SOURCE) { blocked.push(`${c.title}: it follows your layover. Open the layover to change it.`); continue; }
+    if (!isMovable({ ...live, notTheirs: undefined }, settings)) { blocked.push(`${c.title}: not permitted by your autopilot settings`); continue; }
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
     for (const [k, col] of Object.entries(APPLYABLE_FIELDS)) {
       if (c.after && Object.prototype.hasOwnProperty.call(c.after, k)) patch[col] = (c.after as any)[k];
@@ -951,7 +951,7 @@ export async function applyProposal(
     // — the path CI runs. A kernel gate that short-circuited those checks would
     // make them untestable on the only path anyone exercises.
     if (!kernel) { blocked.push(`${c.title}: ${KERNEL_UNAVAILABLE_REASON}`); continue; }
-
+    const seen = await asProposed(kernel, proposal, c, live); if (seen.refusal) { blocked.push(`${c.title}: ${seen.refusal}`); unread ||= seen.unread === true; continue; } if (typeof c.after?.startsAt === "string") { const time = await planTimesForShift(kernel, proposal.trip_id, c.itemId, (Date.parse(c.after.startsAt) - Date.parse(String(c.before?.startsAt ?? live.startsAt))) / 60_000); if (!time.ok) { blocked.push(`${c.title}: ${time.message}`); unread ||= time.code === "degraded_unavailable"; continue; } for (const k of ["startsAt", "endsAt", "dayDate"] as const) { delete patch[APPLYABLE_FIELDS[k]!]; if (k in time.patch) patch[APPLYABLE_FIELDS[k]!] = time.patch[k]; } } // by how much it moves: the stored value moved alone would lose what the hour means
     // Trip Kernel path: one command per changed item — MOVE_PLAN for a time /
     // day change, CONFIRM_PLAN / CANCEL_PLAN / COMPLETE_ACTIVITY / UPDATE_PLAN
     // for a status change (§3.3 names). The actor is the proposal's owner (the
@@ -977,12 +977,12 @@ export async function applyProposal(
       // protection is the kernel's one scheme and not a second, weaker twin.
       idempotencyKey: `autopilot:${proposal.id}:${c.itemId}`,
       type: commandType,
-      payload: { item_id: c.itemId, patch: columns, updated_at },
+      payload: { item_id: c.itemId, patch: columns, updated_at, ...(seen.version !== undefined && { expected_plan_version: seen.version }) },
     });
     if (r.ok) { applied++; recordOpportunityCompletion(commandType, r.result, proposal.trip_id, r.duplicate); }
-    else blocked.push(`${c.title}: ${r.reason}`);
+    else { blocked.push(`${c.title}: ${r.reason === "TRIP_PLAN_VERSION_CONFLICT" ? CHANGED_SINCE : r.reason}`); unread ||= r.reason === "TRIP_KERNEL_UNAVAILABLE"; }
   }
-  return { applied, blocked, evidence, kernelAvailable: kernel !== null };
+  return { applied, blocked, evidence, kernelAvailable: kernel !== null, ...(unread && { unread }) };
 }
 
 // ── Trip Heartbeat ────────────────────────────────────────────────────────────
@@ -1019,11 +1019,11 @@ export async function computeHeartbeat(
       unreadSources: [...unreadSources, "trip_plan_items"],
     };
   }
-  const items = itemsRead.items;
+  const items = itemsRead.items; nameUnreadTimes(items, unreadSources);
 
   const issues: TripIssue[] = [
     ...detectTimingConflicts(items),
-    ...(await detectSocialChanges(sc, items)),
+    ...(await detectSocialChanges(sc, items, unreadSources)),
   ];
   const weather = await detectWeatherClashes(
     items,
@@ -1060,9 +1060,9 @@ export async function computeHeartbeat(
     total: items.length,
   };
 
-  const upcoming = items
-    .filter((i) => i.startsAt && Date.parse(String(i.startsAt)) > nowMs)
-    .sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)))[0] ?? null;
+  const startOf = (i: PlanItem) => exactly(i.time?.start ?? null); // stored digits are no moment: they can be hours away
+  const upcoming = items.filter((i) => (startOf(i) ?? 0) > nowMs)
+    .sort((a, b) => startOf(a)! - startOf(b)!)[0] ?? null;
 
   // "healthy" is only ever claimed over a COMPLETE reading. With a source
   // missing the honest answer is `unknown`, even when everything that WAS read
@@ -1107,3 +1107,61 @@ async function readAutopilotTrip(
   }).accepted) return { trip: null, tripErr: true };
   return { trip: built.projection.trip, tripErr: false };
 }
+
+/** The two items on one scale (PlanItemTime.ts), or null: then nothing is said of the minutes between them. */
+const spansOf = (a: PlanItem, b: PlanItem) => comparable({ starts_at: a.startsAt, ends_at: a.endsAt, plan_time: a.time ?? undefined }, { starts_at: b.startsAt, ends_at: b.endsAt, plan_time: b.time ?? undefined });
+
+/** The day it stands on, or that of its hour as it is stored. */
+const dayOfItem = (item: PlanItem): string | null => item.dayDate ?? item.startsAt?.slice(0, 10) ?? null;
+
+/** Without this a plan whose hours cannot be compared just now would count as one without a clash. */
+function nameUnreadTimes(items: PlanItem[], unreadSources: string[]): void {
+  if (items.some((i) => i.startsAt && i.timeUnread)) unreadSources.push("trip_plan_item_times");
+}
+
+/**
+ * The lists of one day in which each item is compared with the next. A layover of the person's own holds the plans inside
+ * it (domain/trips/policies/layoverInPlan.ts), and a long one stands between two others. So the plans are compared without
+ * it, and then it is compared with the last one that begins before it and the first one after that, of those that do not
+ * lie inside. A second layover of theirs is one of these, unless one of the two holds the other. A layover of somebody
+ * else is not among the items (TripCompassPlanProjection).
+ */
+function neighbours(items: PlanItem[]): PlanItem[][] {
+  const plans = items.filter((i) => i.sourceType !== LAYOVER_PLAN_SOURCE), layovers = items.filter((i) => i.sourceType === LAYOVER_PLAN_SOURCE);
+  const span = ({ start, end }: { start: number; end: number | null }): Span => ({ startMs: start, endMs: end ?? start });
+  return [plans, ...layovers.map((layover, n) => {
+    const beside = [...plans, ...layovers.slice(n + 1)].flatMap((item) => {
+      const [own, its] = (spansOf(layover, item) ?? []).map(span);
+      return !own || !its || liesInside(its, own) || (item.sourceType === LAYOVER_PLAN_SOURCE && liesInside(own, its)) ? [] : [{ item, after: its.startMs - own.startMs }];
+    }).sort((a, b) => a.after - b.after);
+    const [before, after] = [beside.filter((b) => b.after < 0).slice(-1), beside.filter((b) => b.after >= 0).slice(0, 1)];
+    return [...before.map((b) => b.item), layover, ...after.map((b) => b.item)]; // in this order: of two that begin together the layover comes first
+  })];
+}
+
+const CHANGED_SINCE = "it was changed after this was suggested, so it stays as it is";
+const OVER: Readonly<Record<string, string>> = { done: "it is done already", skipped: "it was skipped", cancelled: "it was cancelled" };
+
+/**
+ * Is the plan still as the suggestion found it? A time or a status that somebody has given it since is the newer decision,
+ * and a plan that is over is not moved. Times are compared as moments, because they are written down in more than one form.
+ *
+ * `version` goes with the command: a change that comes after this look makes the kernel refuse. A change that an earlier
+ * confirmation has carried out is not compared, because its own effect would be in the way: its receipt answers.
+ */
+async function asProposed(sc: any, proposal: Record<string, any>, c: ItemChange, live: PlanItem): Promise<{ version?: number; refusal?: string; unread?: true }> {
+  const unread = { refusal: "whether it was changed since could not be read just now", unread: true } as const;
+  const carriedOut = await acceptedCommands(sc, proposal.trip_id, [`autopilot:${proposal.id}:${c.itemId}`]);
+  if (carriedOut === null) return unread;
+  if (carriedOut > 0) return {};
+  const { data: row, error } = await planItemAsItStands(sc, proposal.trip_id, c.itemId);
+  if (error) return unread;
+  if (!row) return { refusal: "item no longer exists" };
+  if (OVER[row.status]) return { refusal: OVER[row.status] };
+  const was = c.before ?? {}, moment = (value: unknown) => (value == null ? null : Date.parse(String(value)));
+  const moves = ["startsAt", "endsAt", "dayDate"].some((k) => k in (c.after ?? {})); // who cancels a plan does not mind its hour
+  const same = (!("status" in was) || was.status === row.status) && (!moves || ((!("startsAt" in was) || moment(was.startsAt) === moment(row.starts_at))
+    && (!("endsAt" in was) || moment(was.endsAt) === moment(row.ends_at)) && (!("dayDate" in was) || was.dayDate === live.dayDate)));
+  return same ? { version: typeof row.version === "number" ? row.version : undefined } : { refusal: CHANGED_SINCE };
+}
+import { acceptedCommands } from "../domain/trips/commands/tripKernel.js"; import { planItemAsItStands } from "../server/trips/decisionReads.js";

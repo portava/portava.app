@@ -21,7 +21,7 @@ import {
   fetchFollowingHighlightsFeed,
   type HighlightFeedUser,
   type HighlightErrorKind,
-} from '../services/highlights.ts';
+} from '../services/highlights.ts'; import { askUntilRead } from '../lib/askUntilRead.ts';
 import { viewedHighlightIds, markViewed } from './useHighlightRingState.ts';
 
 /**
@@ -78,6 +78,9 @@ export interface FollowingHighlightsState {
   unreadable: HighlightErrorKind | null;
 }
 
+/** What another try can cure: the server was not there, or could not read. */
+const UNANSWERED: ReadonlySet<HighlightErrorKind> = new Set<HighlightErrorKind>(['network_unreachable', 'degraded_unavailable', 'db_error']);
+
 export function useFollowingHighlights(): FollowingHighlightsState {
   const [users, setUsers] = useState<HighlightFeedUser[]>([]);
   const [unreadable, setUnreadable] = useState<HighlightErrorKind | null>(null);
@@ -88,11 +91,13 @@ export function useFollowingHighlights(): FollowingHighlightsState {
   );
 
   useEffect(() => {
-    // One walk per refresh. `cancelled` is this walk's own: a page that lands
+    // One walk per refresh. `mine` is this walk's own: a page that lands
     // after a refresh (or unmount) started another walk is dropped, never merged.
-    let cancelled = false;
+    // A walk that found no server is repeated until one answers. Answers whether asking again would help.
+    let latest = 0, over = false;
     setLoading(true);
-    (async () => {
+    const walk = async (): Promise<boolean> => {
+      const mine = ++latest;
       let merged: HighlightFeedUser[] = [];
       let cursor: string | null = null;
       const visited = new Set<string>();
@@ -101,41 +106,38 @@ export function useFollowingHighlights(): FollowingHighlightsState {
         try {
           r = await fetchFollowingHighlightsFeed(cursor);
         } catch {
-          if (cancelled) return;
+          if (over || mine !== latest) return true;
           setUsers(merged);
           setUnreadable('network_unreachable');
-          return;
+          return false;
         }
-        if (cancelled) return;
+        if (over || mine !== latest) return true;
         if (!(r.ok && r.data)) {
           // §28.11. The read did not happen. Keep the server's reason and do NOT
           // hand the UI a list it cannot tell apart from the truth: on the first
           // page that is the empty list, on a later page it is the pages read.
           setUsers(merged);
           setUnreadable(r.errorKind ?? 'db_error');
-          return;
+          return !UNANSWERED.has(r.errorKind ?? 'db_error');
         }
         merged = mergeFollowingFeedPages(merged, r.data);
         setUsers(merged);
         const next = r.nextCursor ?? null;
         if (next === null) {
           setUnreadable(null);
-          return;
+          return true;
         }
         if (next === cursor || visited.has(next)) {
           // A cursor that does not move would walk forever and never finish.
           setUnreadable('db_error');
-          return;
+          return true;
         }
         visited.add(next);
         cursor = next;
       }
-    })().finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-    return () => {
-      cancelled = true;
     };
+    const stop = askUntilRead(() => walk().finally(() => { if (!over) setLoading(false); }));
+    return () => { over = true; stop(); };
   }, [refreshKey]);
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);

@@ -16,17 +16,21 @@
  * "nothing was changed" with a retry of THE SAME command and key. A plan list
  * or attendance read that failed is said, never drawn as a trip with no plans
  * or as nobody going. Finished, cancelled and skipped plans are not offered.
+ *
+ * A long trip shows the four answers only for the first plan still waiting for
+ * one; every other plan is a line with "Answer" or "Change". A plan that was
+ * answered here stays open, so nothing moves under the finger.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { CheckCircle2, Users } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { CardWaiting } from '../shared/tripLook.tsx'; import { Outcome, PlanButton, PlanOutage, planCard } from '../planning/planKit.tsx';
 import { useLatestRead } from '../shared/latestRead.ts';
 import { fetchTripPlan, type TripPlanResult } from '../planning/tripPlan.ts';
 import { fetchTripStructure, type StructureRead } from '../planning/tripDecisions.ts';
 import { OFFERED_ATTENDANCE, myAttendance, goingCount, type AttendanceState, type OfferedAttendance } from './tripAttendancePayloads.ts';
-import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts';
+import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
   tripId: string;
@@ -55,11 +59,23 @@ async function readPlans(load: (tripId: string) => Promise<TripPlanResult>, trip
   }
 }
 
-export function TripPlanAttendanceCard({ tripId, currentUserId, loadPlans = fetchTripPlan, loadStructure = fetchTripStructure, answer = setAttendance }: Props) {
+export function TripPlanAttendanceCard(props: Props) {
+  return <ViewerAttendance key={JSON.stringify([props.tripId, props.currentUserId])} {...props} />;
+}
+
+function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, loadStructure = fetchTripStructure, answer = setAttendance }: Props) {
   const [plans, setPlans] = useState<PlansRead | undefined>(undefined);
   const [structure, setStructure] = useState<StructureRead | undefined>(undefined);
   const [attempts, setAttempts] = useState<Record<string, Attempt>>({});
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
 
+  // A write can settle after this viewer has left. Do not start a new
+  // structure read for the former viewer when that happens.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const beginPlans = useLatestRead();
   const beginStructure = useLatestRead();
   /** Both reads; each answer is applied only if it is still the latest. */
@@ -83,91 +99,90 @@ export function TripPlanAttendanceCard({ tripId, currentUserId, loadPlans = fetc
   const send = useCallback(async (planId: string, current: AttendanceState | null, target: Target, key: string) => {
     setAttempts((a) => ({ ...a, [planId]: { current, target, key, result: 'pending' } }));
     const result = await answer(tripId, planId, current, target, key);
+    if (!mounted.current) return;
     setAttempts((a) => ({ ...a, [planId]: { current, target, key, result } }));
     // Recorded or refused, the answer drawn may not be the server's: read it again.
     if (result.state !== 'unavailable') void rereadAttendance();
   }, [tripId, answer, rereadAttendance]);
 
   if (plans === undefined || structure === undefined) {
-    return <View style={s.wrap} testID="plan-attendance-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel="Reading who's going" /></View>;
+    return <CardWaiting testID="plan-attendance-loading" label="Reading who's going" />;
   }
   if (structure.state === 'off') return null;
   if (plans.state !== 'ok' || structure.state !== 'ok') {
     const detail = plans.state !== 'ok' ? plans.detail : structure.state === 'unavailable' ? structure.detail : '';
     return (
-      <View style={s.wrap} testID="plan-attendance-read-failed">
-        <View style={s.row}>
-          <Users size={14} color={color.mute} />
-          <View style={{ flex: 1 }}>
-            <Text style={s.title}>Who&apos;s going</Text>
-            <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t read this trip&apos;s plans and who&apos;s going — {detail}. That isn&apos;t the same as nobody going.</Text>
-            <Pressable onPress={readAll} style={s.button} testID="plan-attendance-reread" accessibilityRole="button" accessibilityLabel="Read who's going again">
-              <Text style={s.buttonText}>Try again</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
+      <PlanOutage testID="plan-attendance-read-failed" title="Who's going" onRetry={readAll} retryTestID="plan-attendance-reread" retryA11y="Read who's going again"
+        detail={`Couldn't read this trip's plans and who's going. That isn't the same as nobody going. ${errorCopy(detail, '')}`.trim()} />
     );
   }
   // Both reads answered and the trip has no open plans: nothing to attend.
   if (plans.plans.length === 0) return null;
 
   const attendance = structure.structure.planAttendance;
+  const waiting = plans.plans.find((p) => myAttendance(attendance, p.id, currentUserId) === null)?.id;
   return (
-    <View style={s.wrap} testID="plan-attendance-card">
-      <Text style={s.heading}>Who&apos;s going</Text>
-      {plans.plans.map((plan) => {
+    <View style={planCard.panel} testID="plan-attendance-card">
+      <Text accessibilityRole="header" style={planCard.lead}>Who&apos;s going</Text>
+      {plans.plans.map((plan, i) => {
         const mine = myAttendance(attendance, plan.id, currentUserId);
         const going = goingCount(attendance, plan.id);
         const a = attempts[plan.id];
         const busy = a?.result === 'pending';
         const res = a && a.result !== 'pending' ? a.result : null;
+        const open = plans.plans.length <= 2 || plan.id === waiting || !!a || !!opened[plan.id];
         return (
-          <View key={plan.id} style={s.row} testID={`plan-attendance-${plan.id}`}>
-            <Users size={14} color={color.deep} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.title}>{plan.title}</Text>
-              <Text style={s.detail} testID={`plan-attendance-summary-${plan.id}`}>
-                {going === null ? 'No one has answered yet' : `${going} going`} · {mine ? `You: ${LABEL[mine]}` : "You haven't answered"}
-              </Text>
-              <View style={s.buttons}>
-                {OFFERED_ATTENDANCE.map((target) => (
-                  <Pressable
-                    key={target} disabled={busy || mine === target}
-                    onPress={() => void send(plan.id, mine, target, attendanceKey(plan.id, target))}
-                    style={[s.button, mine === target && s.buttonOn, busy && { opacity: 0.5 }]} testID={`plan-attendance-${plan.id}-${target}`}
-                    accessibilityRole="button" accessibilityLabel={`${LABEL[target]} — ${plan.title}`} accessibilityState={{ selected: mine === target, disabled: busy || mine === target }}
-                  >
-                    <Text style={[s.buttonText, mine === target && s.buttonTextOn]}>{LABEL[target]}</Text>
-                  </Pressable>
-                ))}
-                {mine !== null && mine !== 'left' ? (
-                  <Pressable
-                    disabled={busy} onPress={() => void send(plan.id, mine, 'leave', attendanceKey(plan.id, 'leave'))}
-                    style={[s.button, busy && { opacity: 0.5 }]} testID={`plan-attendance-${plan.id}-leave`}
-                    accessibilityRole="button" accessibilityLabel={`Leave — ${plan.title}`} accessibilityState={{ disabled: busy }}
-                  >
-                    <Text style={s.buttonText}>Leave</Text>
-                  </Pressable>
-                ) : null}
+          <View key={plan.id} style={[s.plan, i > 0 && s.next]} testID={`plan-attendance-${plan.id}`}>
+            <View style={s.head}>
+              <View style={s.words}>
+                <Text style={planCard.title}>{plan.title}</Text>
+                <Text style={planCard.detail} testID={`plan-attendance-summary-${plan.id}`}>
+                  {going === null ? 'No one has answered yet' : `${going} going`} · {mine ? `You: ${LABEL[mine]}` : "You haven't answered"}
+                </Text>
               </View>
-              {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-attendance-busy-${plan.id}`} accessibilityLabel="Saving your answer" /> : null}
-              {res?.state === 'recorded' ? (
-                <View style={s.inline} testID={`plan-attendance-recorded-${plan.id}`}>
-                  <CheckCircle2 size={12} color={color.success} />
-                  <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{a!.target === 'leave' ? 'You left this plan' : 'Answer saved'}{res.duplicate ? ' (already was)' : ''}</Text>
-                </View>
-              ) : res?.state === 'refused' ? (
-                <Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-attendance-refused-${plan.id}`}>Not changed — {res.detail}</Text>
-              ) : res?.state === 'unavailable' ? (
-                <View testID={`plan-attendance-unavailable-${plan.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was changed.</Text>
-                  <Pressable onPress={() => void send(plan.id, a!.current, a!.target, a!.key)} style={s.button} testID={`plan-attendance-retry-${plan.id}`} accessibilityRole="button" accessibilityLabel={`Try your answer on ${plan.title} again`}>
-                    <Text style={s.buttonText}>Try again</Text>
-                  </Pressable>
-                </View>
+              {!open ? (
+                <Pressable
+                  onPress={() => setOpened((o) => ({ ...o, [plan.id]: true }))}
+                  style={({ pressed }) => [s.open, pressed && s.pressed]} testID={`plan-attendance-${plan.id}-open`}
+                  accessibilityRole="button" accessibilityLabel={`${mine === null ? 'Answer' : 'Change your answer'}: ${plan.title}`} accessibilityState={{ expanded: false }} aria-expanded={false}
+                >
+                  <Text style={s.answerText}>{mine === null ? 'Answer' : 'Change'}</Text>
+                </Pressable>
+              ) : mine !== null && mine !== 'left' ? (
+                <Pressable
+                  disabled={busy} onPress={() => void send(plan.id, mine, 'leave', attendanceKey(plan.id, 'leave'))}
+                  style={({ pressed }) => [s.leave, busy && s.off, pressed && s.pressed]} testID={`plan-attendance-${plan.id}-leave`}
+                  accessibilityRole="button" accessibilityLabel={`Leave: ${plan.title}`} accessibilityState={{ disabled: busy }}
+                >
+                  <Text style={s.leaveText}>Leave</Text>
+                </Pressable>
               ) : null}
             </View>
+            {open ? <View style={s.answers}>
+              {OFFERED_ATTENDANCE.map((target) => (
+                <Pressable
+                  key={target} disabled={busy || mine === target}
+                  onPress={() => void send(plan.id, mine, target, attendanceKey(plan.id, target))}
+                  style={({ pressed }) => [s.answer, mine === target && s.answerOn, busy && s.off, pressed && s.pressed]} testID={`plan-attendance-${plan.id}-${target}`}
+                  accessibilityRole="button" accessibilityLabel={`${LABEL[target]}: ${plan.title}`} accessibilityState={{ selected: mine === target, disabled: busy || mine === target }} aria-pressed={mine === target}
+                >
+                  <Text style={[s.answerText, mine === target && s.answerTextOn]}>{LABEL[target]}</Text>
+                </Pressable>
+              ))}
+            </View> : null}
+            {busy ? <ActivityIndicator accessible size="small" color={brand.ink} style={s.busy} testID={`plan-attendance-busy-${plan.id}`} accessibilityLabel="Saving your answer" /> : null}
+            {res?.state === 'recorded' ? (
+              <View testID={`plan-attendance-recorded-${plan.id}`}>
+                <Outcome kept>{a!.target === 'leave' ? 'You left this plan' : 'Answer saved'}{res.duplicate ? ' (already was)' : ''}</Outcome>
+              </View>
+            ) : res?.state === 'refused' ? (
+              <Outcome alert testID={`plan-attendance-refused-${plan.id}`}>Not changed: {res.detail}</Outcome>
+            ) : res?.state === 'unavailable' ? (
+              <View testID={`plan-attendance-unavailable-${plan.id}`}>
+                <Outcome alert>We could not confirm this change. Trying again is safe: it is never made twice. {errorCopy(res.detail, '')}</Outcome>
+                <PlanButton label="Try again" onPress={() => void send(plan.id, a!.current, a!.target, a!.key)} testID={`plan-attendance-retry-${plan.id}`} accessibilityLabel={`Try your answer on ${plan.title} again`} style={s.again} />
+              </View>
+            ) : null}
           </View>
         );
       })}
@@ -176,15 +191,20 @@ export function TripPlanAttendanceCard({ tripId, currentUserId, loadPlans = fetc
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden', paddingVertical: space.xs },
-  heading: { ...t.small, fontWeight: '700', color: color.ink, paddingHorizontal: space.lg, paddingTop: space.sm },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: space.xs },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
-  buttonText: { ...t.small, color: color.ink },
-  buttonTextOn: { color: '#fff' },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
+  plan: { paddingTop: 14 },
+  next: { ...planCard.rule, marginTop: 20, paddingTop: 20 },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  words: { flex: 1 },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  answer: { flexGrow: 1, flexBasis: '46%', minHeight: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 12, backgroundColor: brand.paper },
+  answerOn: { backgroundColor: brand.ink },
+  answerText: { ...voice.button, color: brand.ink },
+  answerTextOn: { color: brand.paper },
+  open: { minHeight: 44, borderRadius: 22, justifyContent: 'center', paddingHorizontal: 18, backgroundColor: brand.paper },
+  leave: { minHeight: 44, justifyContent: 'center', paddingLeft: 12 },
+  leaveText: { ...voice.button, fontSize: 15, color: brand.ink, textDecorationLine: 'underline' },
+  off: { opacity: 0.5 },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.975 }] },
+  busy: { alignSelf: 'flex-start', marginTop: 12 },
+  again: { marginTop: 12 },
 });

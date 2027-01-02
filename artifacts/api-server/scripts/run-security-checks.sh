@@ -448,7 +448,7 @@ default_checks() {
     --guard "src/scripts/checkDeletionCoverage.ts" \
     --codes "0 = every user-linked table in the baseline has a stated deletion fate; 1 = one does not" \
     --require '^[[:space:]]*DENOMINATOR[[:space:]]+[1-9][0-9]* table\(s\) that must have a stated deletion fate' \
-    --require '^✓ every user-linked table in the baseline has a stated deletion fate\.' \
+    --require '^✓ every user-linked table in the baseline has a stated deletion fate, and so has every column of the migrations that names a person without a key\.$' \
     --report-ere '^[[:space:]]*[0-9]+ UNCLASSIFIED — survive deletion' \
     --report-ere '^[[:space:]]*DENOMINATOR[[:space:]]+([0-9]+) table\(s\) that must have a stated deletion fate' \
     -- pnpm run check:deletion-coverage

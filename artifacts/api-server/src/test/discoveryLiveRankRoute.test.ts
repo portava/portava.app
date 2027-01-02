@@ -36,7 +36,7 @@ import { makeFakeMapDb, type FakeState } from "./helpers/fakeMapDb.js";
 
 const USER  = "bbbb2222-0000-0000-0000-000000000002";
 const TOKEN = "live-rank-tok";
-const KEY   = "miami:for_you:10"; // cacheKey(destination, category, radiusKm)
+const KEY   = "miami:for_you:10:at(25.77,-80.19)"; // cacheKey(destination, category, radiusKm)
 
 const P1 = "11111111-aaaa-4aaa-8aaa-111111111111";
 const P2 = "22222222-bbbb-4bbb-8bbb-222222222222";

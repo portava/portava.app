@@ -86,11 +86,17 @@ after(async () => {
 });
 
 /** schemaStrictSupabase with embeds materialised; `.or()` (not modelled there) narrows nothing — every seeded profile is "me", excluded by `.neq`. */
-function install(seed: Seed) {
+function install(seed: Seed, unavailable?: string) {
   const strict = makeSchemaStrictClient(seed, { joinEmbeds: true });
   const memberSelects: string[] = [];
+  const reads: string[] = [];
   const from = (t: string) => {
     const b = strict.from(t);
+    reads.push(t);
+    if (t === unavailable) {
+      // Keep the strict query builder. Only this test overrides the final transport result.
+      b.then = (resolve: (reply: unknown) => void) => resolve({ data: seed[t] ?? [], error: { message: 'unavailable' } });
+    }
     b.or = () => b;
     const select = b.select;
     b.select = (c?: string, o?: any) => { if (t === "trip_members") memberSelects.push(c ?? ""); return select(c, o); };
@@ -99,7 +105,7 @@ function install(seed: Seed) {
   const client = { from, auth };
   _setTestClient(client as any, true);
   _setTestServiceClient(client as any);
-  return { strict, memberSelects };
+  return { strict, memberSelects, reads };
 }
 
 async function suggestions(q: string): Promise<{ status: number; body: any; raw: string }> {
@@ -107,6 +113,7 @@ async function suggestions(q: string): Promise<{ status: number; body: any; raw:
   const raw = await res.text();
   let body: any;
   try { body = JSON.parse(raw); } catch { body = raw; }
+  assert.equal(res.headers.get("cache-control"), "private, no-store");
   return { status: res.status, body, raw };
 }
 
@@ -132,5 +139,74 @@ describe("schema-strict: GET /api/tags/suggestions offers the caller's accepted 
     await suggestions("lisbon");
     assert.ok(memberSelects.some((c) => c.includes("trips(")), "the trip read ran");
     assert.deepEqual(strict.deadColumnErrors.filter((e) => e.table === "trips" || e.table === "trip_members"), []);
+  });
+});
+
+describe("event mention suggestions use the current Events audience", () => {
+  const host = "b1b1b1b1-0000-4000-a000-0000000000b1";
+  const event = (n: number, patch: Record<string, unknown> = {}) => ({
+    id: `e1e1e1e1-0000-4000-a000-${String(n).padStart(12, "0")}`,
+    host_id: host, title: `Harbor ${n}`, visibility: "public", state: "open",
+    location_name: "Pier", starts_at: "2027-01-01T10:00:00Z", ...patch,
+  });
+  it("projects only current, accessible events and preserves the Events ID and start time", async () => {
+    const good = event(1);
+    const banned = event(6);
+    const seed = world();
+    seed.events = [good, event(2, { state: "draft" }), event(3, { visibility: "invite_only" }),
+      event(4, { state: "cancelled" }), event(5, { visibility: "trip", trip_id: T_LEFT }), banned];
+    seed.event_roles = [{ event_id: banned.id, user_id: ME, role: "banned" }];
+    const { strict } = install(seed);
+    const r = await suggestions("harbor");
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.suggestions.filter((s: {type: string}) => s.type === "event"), [
+      { id: good.id, type: "event", name: good.title, location: "Pier", startAt: good.starts_at },
+    ]);
+    assert.deepEqual(strict.deadColumnErrors.filter(e => e.table.startsWith("event")), []);
+  });
+
+  it("honors the trip membership on a mention and withdraws the event after departure", async () => {
+    const scoped = event(7, { visibility: "trip", trip_id: T_JOINED });
+    const seed = world();
+    seed.events = [scoped];
+    install(seed);
+    assert.match((await suggestions("harbor")).raw, /Harbor 7/);
+    install({ ...seed, trip_members: [member(T_JOINED, "left")] });
+    assert.doesNotMatch((await suggestions("harbor")).raw, /Harbor 7/);
+  });
+
+  it("reads viewer roles and RSVPs once per shortlist, including an authorized invite", async () => {
+    const invite = event(1, { visibility: "invite_only" });
+    const { reads } = install({
+      ...world(), events: [invite, event(2), event(3)],
+      event_rsvps: [{ event_id: invite.id, user_id: ME, status: "going" }],
+    });
+    const r = await suggestions("harbor");
+    assert.equal(r.status, 200);
+    assert.match(r.raw, /Harbor 1/);
+    assert.match(r.raw, /Harbor 2/);
+    for (const table of ["events", "event_rsvps", "event_roles"]) {
+      assert.equal(reads.filter(name => name === table).length, 1, table);
+    }
+  });
+
+  for (const table of ["events", "event_roles", "event_rsvps", "blocks"]) {
+    it(`keeps independent matches while a failed ${table} read withholds the event`, async () => {
+      const { reads } = install({ ...world(), events: [event(8, { title: "Lisbon Night Market" })] }, table);
+      const r = await suggestions("lisbon");
+      assert.equal(r.status, 200);
+      assert.ok(reads.includes(table));
+      assert.match(r.raw, /Lisbon Escape/);
+      assert.doesNotMatch(r.raw, /Lisbon Night Market/);
+    });
+  }
+
+  it("withholds a blocked host in each direction", async () => {
+    for (const [blocker_id, blocked_id] of [[ME, host], [host, ME]]) {
+      install({ ...world(), events: [event(8)], blocks: [{ blocker_id, blocked_id }] });
+      const r = await suggestions("harbor");
+      assert.equal(r.status, 200);
+      assert.doesNotMatch(r.raw, /Harbor 8/);
+    }
   });
 });

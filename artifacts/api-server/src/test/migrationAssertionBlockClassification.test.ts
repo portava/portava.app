@@ -41,8 +41,10 @@ import { fileURLToPath } from "node:url";
 import {
   isAssertionOnlyDoBlock,
   isPreconditionDoBlock,
+  planPostconditionAmendments,
   topLevelStatements,
 } from "../scripts/lib/migrationSqlBlocks.js";
+import { POSTCONDITION_AMENDMENTS } from "../scripts/lib/postconditionAmendments.js";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 
@@ -163,6 +165,22 @@ describe("the rule across every migration on disk", () => {
       `expected the second-apply guard to be house style, saw ${refusers.length}`,
     );
     assert.ok(refusers.includes(THE_REGRESSION));
+  });
+});
+
+describe("a guard under another tag than $pre$", () => {
+  // On December 27 eight files from 4405 on failed the check that follows an apply although nothing was wrong:
+  // their guards refuse a second apply and are tagged $guard$, $check$ or $expected$. No database is needed to see one.
+  it("no check sent for an installed file still refuses because that file is installed", () => {
+    const files = sqlFiles();
+    const plan = planPostconditionAmendments({ files, applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf: read });
+    assert.deepEqual(plan.refused, []);
+    const refuses = /RAISE EXCEPTION '[^\n]*(already installed|already required|there already|is not the \d{4} body|requires the original \d{4} )/;
+    const sent = plan.blocks.filter((b) => b.file >= "4200" && refuses.test(b.text) && !/POSTCONDITION FAILED/.test(b.text));
+    assert.deepEqual(sent.map((b) => `${b.file}:${b.line} ${refuses.exec(b.text)![0]}`), [
+      // Asked for exactly what 4418 leaves, and turned round in lib/migrationSqlBlocks.ts.
+      "4418_event_manager_erasure.sql:11 RAISE EXCEPTION 'event_guard_manager_decision is not the 4418 body",
+    ]);
   });
 });
 

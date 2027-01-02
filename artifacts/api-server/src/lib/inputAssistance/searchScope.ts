@@ -194,8 +194,8 @@ export async function readFollowScope(
   }
 }
 
-const CREW_ROLES = ['owner', 'member'];
-const accepted = (r: any) => r.status == null || r.status === 'accepted';
+const CREW_ROLES = ['owner', 'co_host', 'member', 'viewer']; // everybody on the trip; an unanswered invitation is stored as accepted and is none
+const accepted = (r: any) => (r.status == null || r.status === 'accepted') && r.permissions?.access !== 'retained_record_only';
 
 /**
  * The viewer's Trip crew. `tripId` narrows to one Trip, and then only when the
@@ -210,7 +210,7 @@ export async function readCrewScope(
 ): Promise<PersonScopeRead | null> {
   try {
     const [mine, owned] = await Promise.all([
-      sc.from('trip_members').select('trip_id, role, status').eq('user_id', viewerId).in('role', CREW_ROLES),
+      sc.from('trip_members').select('trip_id, role, status, permissions').eq('user_id', viewerId).in('role', CREW_ROLES),
       sc.from('trips').select('id').eq('owner_id', viewerId),
     ]);
     if (mine.error || owned.error || !Array.isArray(mine.data) || !Array.isArray(owned.data)) return null;
@@ -221,7 +221,7 @@ export async function readCrewScope(
     if (tripIds.length === 0) return { ids: [], truncated: false };
 
     const [members, owners] = await Promise.all([
-      sc.from('trip_members').select('user_id, trip_id, role, status').in('trip_id', tripIds).in('role', CREW_ROLES),
+      sc.from('trip_members').select('user_id, trip_id, role, status, permissions').in('trip_id', tripIds).in('role', CREW_ROLES),
       sc.from('trips').select('id, owner_id').in('id', tripIds),
     ]);
     if (members.error || owners.error || !Array.isArray(members.data) || !Array.isArray(owners.data)) return null;

@@ -16,12 +16,11 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
-  StyleSheet,
-  Switch,
+  ScrollView,
   Alert,
   ActivityIndicator,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx'; import { SavingSwitch } from './ui/SavingSwitch.tsx';
 import {
   Bot,
   VolumeX,
@@ -30,10 +29,17 @@ import {
   Flag,
   LogOut,
   Trash2,
-  X,
   ShieldCheck,
+  UserPlus,
+  Users,
 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { usePlainBottomInset } from '../hooks/useBottomInset.ts';
+import { useTelegraphTheme } from '../features/telegraph/theme/telegraphTheme.ts';
+import { makeSheetLook } from '../features/telegraph/ui/look.ts';
+import { SheetHead, SheetRow } from '../features/telegraph/ui/SheetParts.tsx';
+import { InkSwitch, webKnob } from '../features/telegraph/ui/PageParts.tsx';
+import type { HeaderTool } from '../features/telegraph/header/headerTools.ts';
+import { forThisAccount } from '../services/forThisAccount.ts';
 import { SafetyNumberScreen } from '../screens/SafetyNumberScreen.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
 import { E2EE_VERIFICATION_UI_ENABLED } from '../lib/e2ee/verificationGate.ts';
@@ -41,7 +47,7 @@ import { E2EE_VERIFICATION_UI_ENABLED } from '../lib/e2ee/verificationGate.ts';
 interface Props {
   visible: boolean;
   onClose: () => void;
-  threadType: 'direct' | 'trip' | 'circle' | 'group' | 'rent_buddy_booking';
+  threadType: undefined | 'event' | 'direct' | 'trip' | 'circle' | 'group' | 'rent_buddy_booking';
   otherUserId?: string | null;
   otherUserName?: string | null;
   isMuted: boolean;
@@ -64,6 +70,8 @@ interface Props {
    * Was the peer's identity public key, which the MLS session never used.
    */
   threadId?: string;
+  /** Buttons of the bar above the conversation that a narrow phone has no room for. They stand first here. */
+  tools?: readonly HeaderTool[];
 }
 
 export function ThreadSafetySheet({
@@ -85,7 +93,12 @@ export function ThreadSafetySheet({
   isE2ee,
   peerName,
   threadId,
+  tools,
 }: Props) {
+  const { palette, styles: sh } = useTelegraphTheme(makeSheetLook);
+  const bottom = usePlainBottomInset();
+  const track = { false: palette.scheme === 'dark' ? '#4A4A52' : '#D3D4DA', true: palette.main };
+  const knob = isMuted ? palette.mainOn : '#FFFFFF';
   const [mutingBusy, setMutingBusy] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [showSafetyNumber, setShowSafetyNumber] = useState(false);
@@ -103,7 +116,7 @@ export function ThreadSafetySheet({
       "They won't be able to message you or see your profile.",
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Block', style: 'destructive', onPress: onBlock },
+        { text: 'Block', style: 'destructive', onPress: forThisAccount(onBlock) },
       ],
     );
   }
@@ -115,7 +128,7 @@ export function ThreadSafetySheet({
       'You will no longer have access to this chat.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Leave', style: 'destructive', onPress: onLeave },
+        { text: 'Leave', style: 'destructive', onPress: forThisAccount(onLeave) },
       ],
     );
   }
@@ -127,7 +140,7 @@ export function ThreadSafetySheet({
       'This conversation will be removed from your inbox. This only affects your view.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: onDeleteForMe },
+        { text: 'Delete', style: 'destructive', onPress: forThisAccount(onDeleteForMe) },
       ],
     );
   }
@@ -145,173 +158,108 @@ export function ThreadSafetySheet({
     );
   }
 
-  // For DM threads with a known user: report via unified ReportSheet
-  const canUseReportSheet = threadType === 'direct' && !!otherUserId;
+  // Two people (a DM, or the chat of a Buddy booking): report or block that person
+  const canUseReportSheet = (threadType === 'direct' || threadType === 'rent_buddy_booking') && !!otherUserId;
 
   return (
     <>
       <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-        <Pressable style={sh.overlay} onPress={onClose} />
+        <Pressable accessible={false} style={sh.overlay} onPress={onClose} />
         <View style={sh.sheet}>
-          <View style={sh.handle} />
-          <View style={sh.headerRow}>
-            <Text style={sh.title}>Chat settings</Text>
-            <Pressable onPress={onClose} hitSlop={8}><X size={18} color={color.mute} /></Pressable>
-          </View>
-
-          {onAddPeople && <Pressable accessibilityRole="button" style={sh.row} onPress={onAddPeople}><Text style={sh.rowLabel}>Start a group with more people</Text></Pressable>}
-          {onManageGroup && <Pressable accessibilityRole="button" style={sh.row} onPress={onManageGroup}><Text style={sh.rowLabel}>Group settings and members</Text></Pressable>}
-          {/* Hide AI suggestions toggle */}
-          <View style={sh.toggleRow}>
-            <View style={sh.toggleLeft}>
-              <Bot size={18} color={color.ink} />
-              <View>
-                <Text style={sh.rowLabel}>Hide AI suggestions</Text>
-                <Text style={sh.rowSub}>Don't show Compass AI cards above composer</Text>
-              </View>
+          <SheetHead title="Chat settings" onClose={onClose} closeLabel="Close chat settings" />
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: bottom }}>
+          {/* What the bar above the conversation has no room for */}
+          {tools && tools.length > 0 && (
+            <View style={sh.group}>
+              {tools.map((tool) => <SheetRow key={tool.key} Icon={tool.Icon} label={tool.label} testID={tool.testID} onPress={tool.onPress} />)}
             </View>
-            <Switch
-              value={hideAiSuggestions}
-              onValueChange={onToggleHideAi}
-              trackColor={{ false: color.haze, true: color.signal }}
-              thumbColor={color.onInk}
-            />
-          </View>
+          )}
 
-          {/* Mute notifications */}
-          <View style={sh.toggleRow}>
-            <View style={sh.toggleLeft}>
-              {isMuted
-                ? <Volume2 size={18} color={color.ink} />
-                : <VolumeX size={18} color={color.ink} />}
-              <View>
-                <Text style={sh.rowLabel}>{isMuted ? 'Unmute notifications' : 'Mute notifications'}</Text>
-                <Text style={sh.rowSub}>{isMuted ? 'Re-enable push alerts for this chat' : 'Silence push alerts for this chat'}</Text>
-              </View>
+          {(onAddPeople || onManageGroup) && (
+            <View style={sh.group}>
+              {onAddPeople && <SheetRow Icon={UserPlus} label="Start a group with more people" onPress={onAddPeople} />}
+              {onManageGroup && <SheetRow Icon={Users} label="Group settings and members" onPress={onManageGroup} />}
             </View>
-            {mutingBusy ? (
-              <ActivityIndicator size="small" color={color.signal} />
-            ) : (
-              <Switch
-                value={isMuted}
-                onValueChange={handleToggleMute}
-                trackColor={{ false: color.haze, true: color.signal }}
-                thumbColor={color.onInk}
+          )}
+
+          <View style={sh.group}>
+            {/* Hide AI suggestions toggle */}
+            <SheetRow Icon={Bot} label="Hide AI suggestions" sub="No Compass suggestions above the message field">
+              <InkSwitch
+                accessibilityLabel="Hide AI suggestions"
+                value={hideAiSuggestions}
+                onValueChange={onToggleHideAi}
               />
-            )}
+            </SheetRow>
+
+            {/* Mute notifications: the words stay, the switch and the icon say how it is. The server lets a safety alert through a muted chat. */}
+            <SheetRow Icon={isMuted ? VolumeX : Volume2} label="Mute notifications"
+              sub="Silences alerts from this chat, except safety alerts">
+              {mutingBusy && (
+                <ActivityIndicator size="small" color={palette.mute} />
+              )}
+              <SavingSwitch
+                accessibilityLabel="Mute notifications"
+                value={isMuted}
+                disabled={mutingBusy} busy={mutingBusy}
+                onValueChange={handleToggleMute}
+                trackColor={track} ios_backgroundColor={track.false}
+                thumbColor={knob} {...webKnob(knob)}
+              />
+            </SheetRow>
           </View>
 
           {/* Verify safety number — E2EE 1:1 DM only */}
           {E2EE_VERIFICATION_UI_ENABLED && isE2ee && threadType === 'direct' && threadId && (
-            <Pressable style={sh.row} onPress={() => setShowSafetyNumber(true)}>
-              <ShieldCheck size={18} color="#2A7A4B" />
-              <View style={sh.rowTextBlock}>
-                <Text style={[sh.rowLabel, { color: '#2A7A4B' }]}>Verify safety number</Text>
-                <Text style={sh.rowSub}>Confirm this conversation is end-to-end encrypted</Text>
-              </View>
-            </Pressable>
+            <View style={sh.group}>
+              <SheetRow Icon={ShieldCheck} label="Verify safety number" sub="Confirm this conversation is end-to-end encrypted" onPress={() => setShowSafetyNumber(true)} chevron />
+            </View>
           )}
 
-          <View style={sh.divider} />
+          <View style={sh.group}>
+            {/* Report */}
+            <SheetRow Icon={Flag} label="Report conversation" onPress={() => {
+              if (canUseReportSheet) {
+                setShowReport(true);
+              } else if (onReport) {
+                // Group thread fallback — keep existing behavior
+                onClose();
+                Alert.alert('Report conversation', 'Flag this conversation for review?', [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Report', style: 'destructive',
+                    onPress: forThisAccount(() => onReport('Inappropriate conversation').catch(() => {})),
+                  },
+                ]);
+              }
+            }} />
 
-          {/* Report */}
-          <Pressable style={sh.row} onPress={() => {
-            if (canUseReportSheet) {
-              setShowReport(true);
-            } else if (onReport) {
-              // Group thread fallback — keep existing behavior
-              onClose();
-              Alert.alert('Report conversation', 'Flag this conversation for review?', [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Report', style: 'destructive',
-                  onPress: () => onReport('Inappropriate conversation').catch(() => {}),
-                },
-              ]);
-            }
-          }}>
-            <Flag size={18} color={color.ink} />
-            <Text style={sh.rowLabel}>Report conversation</Text>
-          </Pressable>
+            {/* Block — DM or Buddy booking */}
+            {canUseReportSheet && <SheetRow danger Icon={UserX} label="Block user" onPress={handleBlock} />}
 
-          {/* Block — DM only */}
-          {threadType === 'direct' && otherUserId && (
-            <Pressable style={sh.row} onPress={handleBlock}>
-              <UserX size={18} color="#EF4444" />
-              <Text style={[sh.rowLabel, sh.destructive]}>Block user</Text>
-            </Pressable>
-          )}
+            {/* Leave — group only */}
+            {(threadType === 'trip' || threadType === 'circle' || threadType === 'group' || threadType === 'event') && onLeave && (
+              <SheetRow danger Icon={LogOut} label="Leave group" onPress={handleLeave} />
+            )}
 
-          {/* Leave — group only */}
-          {(threadType === 'trip' || threadType === 'circle' || threadType === 'group') && onLeave && (
-            <Pressable style={sh.row} onPress={handleLeave}>
-              <LogOut size={18} color="#EF4444" />
-              <Text style={[sh.rowLabel, sh.destructive]}>Leave group</Text>
-            </Pressable>
-          )}
-
-          {/* Delete for me */}
-          {onDeleteForMe && (
-            <Pressable style={sh.row} onPress={handleDeleteForMe}>
-              <Trash2 size={18} color="#EF4444" />
-              <Text style={[sh.rowLabel, sh.destructive]}>Delete for me</Text>
-            </Pressable>
-          )}
+            {/* Delete for me */}
+            {onDeleteForMe && <SheetRow danger Icon={Trash2} label="Delete for me" onPress={handleDeleteForMe} />}
+          </View>
+          </ScrollView>
         </View>
+        {/* Unified ReportSheet — DM threads: report the other user. Inside, and gone when this sheet
+            closes: iOS shows no sheet beside an open one, and closing this one under it stops all touches. */}
+        {canUseReportSheet && visible && showReport && (
+          <ReportSheet
+            visible
+            onClose={() => { setShowReport(false); onClose(); }}
+            subjectType="user"
+            subjectId={otherUserId!}
+            subjectUserId={otherUserId!}
+            subjectName={otherUserName ?? peerName}
+          />
+        )}
       </Modal>
-
-      {/* Unified ReportSheet — DM threads: report the other user */}
-      {canUseReportSheet && (
-        <ReportSheet
-          visible={showReport}
-          onClose={() => { setShowReport(false); onClose(); }}
-          subjectType="user"
-          subjectId={otherUserId!}
-          subjectUserId={otherUserId!}
-          subjectName={otherUserName ?? peerName}
-          onReported={() => { setShowReport(false); onClose(); }}
-        />
-      )}
     </>
   );
 }
-
-const sh = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingBottom: 40,
-    paddingTop: space.sm,
-  },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.md },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 16 },
-
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.haze,
-  },
-  toggleLeft: { flexDirection: 'row', alignItems: 'center', gap: space.md, flex: 1, paddingRight: space.md },
-
-  divider: { height: 8, marginHorizontal: -space.lg, backgroundColor: color.paper, marginVertical: space.sm },
-
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.haze,
-  },
-  rowTextBlock: { flex: 1 },
-  rowLabel: { ...t.body, color: color.ink },
-  rowSub: { ...t.small, color: color.mute, fontSize: 11, marginTop: 1 },
-  destructive: { color: '#EF4444' },
-});

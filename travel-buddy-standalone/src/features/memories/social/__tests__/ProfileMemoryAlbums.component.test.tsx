@@ -13,11 +13,30 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react-native';
+import { setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../../services/__tests__/observedOwnerSessionFixture.ts';
+// NOTE: intentionally exhaustive — the SDK transport is the observed session fixture.
+jest.mock('../../../../lib/supabase.ts', () => require('../../../../services/__tests__/observedAuthStub.ts'));
+// NOTE: intentionally exhaustive — the UI and the observer agree on the viewer.
+jest.mock('../../../../context/SessionContext.tsx', () => ({ useSession: () => ({ userId: 'me' }) }));
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'one');
+});
+afterEach(async () => {
+  await cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
+import { cleanup, render, screen, fireEvent, act } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
 // NOTE: intentionally exhaustive — expo-router's real module needs a navigator.
-jest.mock('expo-router', () => ({ router: { push: (...a: unknown[]) => mockPush(...a) } }));
+jest.mock('expo-router', () => ({
+  router: { back: jest.fn(), push: (...a: unknown[]) => mockPush(...a) },
+  useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb]),
+}));
 // NOTE: intentionally exhaustive — CachedImage resolves through expo-image.
 jest.mock('../../../../components/CachedImage.tsx', () => ({ CachedImage: () => null }));
 
@@ -38,7 +57,7 @@ it('lists the memories the server returned for this profile and opens one', asyn
   mockGetUserMemories.mockResolvedValue({ ok: true, memories: [m('m1', 'Lisbon light')], nextCursor: null });
   await render(<ProfileMemoryAlbums userId={USER} />);
   expect(await screen.findByText('Lisbon light')).toBeTruthy();
-  expect(mockGetUserMemories).toHaveBeenCalledWith(USER, null);
+  expect(mockGetUserMemories).toHaveBeenCalledWith(USER, null, expect.objectContaining({ viewerId: 'me', signal: expect.anything() }));
   await act(async () => { fireEvent.press(screen.getByTestId('profile-memory-m1')); });
   expect(mockPush).toHaveBeenCalledWith('/memory/m1');
 });
@@ -51,7 +70,7 @@ it('pages with the server cursor', async () => {
   await screen.findByText('One');
   await act(async () => { fireEvent.press(screen.getByTestId('profile-memories-more')); });
   expect(await screen.findByText('Two')).toBeTruthy();
-  expect(mockGetUserMemories).toHaveBeenLastCalledWith(USER, 'c1');
+  expect(mockGetUserMemories).toHaveBeenLastCalledWith(USER, 'c1', expect.objectContaining({ viewerId: 'me', signal: expect.anything() }));
   expect(screen.queryByTestId('profile-memories-more')).toBeNull();
 });
 

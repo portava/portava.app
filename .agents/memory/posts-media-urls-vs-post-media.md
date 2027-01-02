@@ -56,7 +56,7 @@ Shape notes that survive the churn:
   as a distinct branch from its `post_media` branch.
 
 `post_media` is read by media moderation (`routes/adminMedia.ts`), the postcards
-upload path (`routes/postcards.ts:191,426`), and the pHash dedup worker. It carries
+upload path (`routes/postcards.ts:191,428`), and the pHash dedup worker. It carries
 per-item metadata `media_urls` cannot (`0103_post_media.sql` header lists exactly
 which gaps it was added to close) — it did **not** replace the array column.
 

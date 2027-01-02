@@ -1,6 +1,6 @@
 /**
  * beta-configure.ts — configure the portava-beta project AFTER beta-db.yml has
- * built its schema: close sign-up in Supabase Auth, set the redirect URLs, set
+ * built its schema: apply the signup policy in Supabase Auth, set the redirect URLs, set
  * every feature flag to scripts/src/beta-flag-policy.json, and read both back.
  *
  * Run ONLY through .github/workflows/beta-config.yml (workflow_dispatch, typed
@@ -117,6 +117,12 @@ export async function runBetaConfigure(deps: ConfigureDeps): Promise<0 | 1 | 2> 
   const population = deps.population ?? seededFlagPopulation();
   const policyProblems = flagPolicyProblems(policy, population);
   if (policyProblems.length > 0) return refuse(`the flag policy does not match the migrations:\n  ${policyProblems.join("\n  ")}`);
+  const signupOnly = deps.argv.includes("--signup-only");
+  const signupFlags = new Set(["disable_signups", "invite_only_beta"]);
+  const openSignup = [...signupFlags].every(name => policy.flags.some(f => f.flag === name && f.enabled === false));
+  if (signupOnly && !openSignup) return refuse("The reviewed policy must enable self-service signup.");
+  if (signupOnly) policy = { ...policy, flags: policy.flags.filter(f => signupFlags.has(f.flag)) };
+  const authTarget = signupOnly ? { disable_signup: false } : { ...BETA_AUTH_CONFIG, disable_signup: !openSignup };
   const onFlags = policy.flags.filter((e) => e.enabled).map((e) => e.flag).sort();
   log(`  target ${BETA_PROJECT_REF} (portava-beta); policy: ${policy.flags.length} flags, ${onFlags.length} ON (${onFlags.join(", ")})${dryRun ? "; DRY RUN" : ""}`);
 
@@ -126,9 +132,14 @@ export async function runBetaConfigure(deps: ConfigureDeps): Promise<0 | 1 | 2> 
     // A refusal here (a policy flag missing from the database) leaves Auth and
     // every flag exactly as they were: the plan is decided before the first write.
     log("── b · feature flags (read and plan; nothing written yet)");
-    let before = parseFlagRows(await api.query(FLAG_STATE_SQL));
+    const readFlags = async () => {
+      const rows = parseFlagRows(await api.query(FLAG_STATE_SQL));
+      return signupOnly ? rows.filter(row => signupFlags.has(row.flag)) : rows;
+    };
+    let before = await readFlags();
     let plan = planFlagApply(before, policy);
     let repairs: ReturnType<typeof planPreBaselineFlagRepair>["create"] = [];
+    if (signupOnly && plan.missing.length) return fail("Required signup flag rows are missing. Nothing was changed.");
     if (plan.missing.length > 0) {
       // ── b2. pre-baseline rows: create them from their definitions, or refuse ──
       const repair = planPreBaselineFlagRepair(plan.missing, policy, deps.definitions ?? preBaselineFlagDefinitions());
@@ -143,7 +154,7 @@ export async function runBetaConfigure(deps: ConfigureDeps): Promise<0 | 1 | 2> 
       repairs = repair.create;
       log(`── b2 · ${repairs.length} pre-baseline flag row(s) absent (planned from their migration definitions; no rows created yet)`);
       for (const definition of repairs) log(`  ${definition.flag} := ${definition.enabled}${definition.enabled ? " (STOP, engaged)" : ""} — defined at ${definition.seededIn} (seeded ${definition.seededValue})`);
-      log(`  ${dryRun ? "DRY RUN: " : ""}would create ${repairs.length} row(s) after Auth is closed and verified; planning on top of them`);
+      log(`  ${dryRun ? "DRY RUN: " : ""}would create ${repairs.length} row(s) after the preflight checks; planning on top of them`);
       before = [...before, ...repairs.map((definition) => ({ flag: definition.flag, enabled: definition.enabled }))].sort((left, right) => left.flag.localeCompare(right.flag));
       plan = planFlagApply(before, policy);
     }
@@ -156,43 +167,49 @@ export async function runBetaConfigure(deps: ConfigureDeps): Promise<0 | 1 | 2> 
     log("── c · auth config");
     const currentAuth = await api.getAuthConfig();
     if (dryRun) {
-      const now = authConfigProblems(currentAuth);
+      const now = authConfigProblems(currentAuth, authTarget);
       log(now.length ? `  would change: ${now.join("; ")}` : "  already as required");
       const grant = profilesGrantProblems(await api.query(PROFILES_CLIENT_GRANT_SQL));
       log(grant.length ? `::warning::step f would FAIL — profiles boundary (3740 + 3742): ${grant.join("; ")}` : "  profiles boundary: as 3740 and 3742 leave it");
       log("\nbeta-configure DRY RUN — nothing written.");
       return 0;
     }
-    await api.patchAuthConfig(BETA_AUTH_CONFIG);
-    const authProblems = authConfigProblems(await api.getAuthConfig());
-    if (authProblems.length > 0) {
-      return fail(
-        `the auth config read-back differs from what was written (no flag has been written yet):\n  ${authProblems.join("\n  ")}`,
-      );
+    if (openSignup) {
+      const boundary = profilesGrantProblems(await api.query(PROFILES_CLIENT_GRANT_SQL));
+      if (boundary.length) return fail("Registration requires the existing profile privacy protections: " + boundary.join("; "));
+    } else {
+      await api.patchAuthConfig(authTarget);
+      const authProblems = authConfigProblems(await api.getAuthConfig(), authTarget);
+      if (authProblems.length > 0) {
+        return fail(
+          `the auth config read-back differs from what was written (no flag has been written yet):\n  ${authProblems.join("\n  ")}`,
+        );
+      }
+      log(`  disable_signup=true, site_url=${BETA_AUTH_CONFIG.site_url}, uri_allow_list=${BETA_AUTH_CONFIG.uri_allow_list} — read back and equal`);
+
     }
-    log(`  disable_signup=true, site_url=${BETA_AUTH_CONFIG.site_url}, uri_allow_list=${BETA_AUTH_CONFIG.uri_allow_list} — read back and equal`);
 
     // ── d. flags: apply ──────────────────────────────────────────────────────
     log("── d · feature flags (apply)");
     if (repairs.length > 0) {
       const created = parseFlagRows(await api.query(buildFlagRepairSql(repairs)));
       log(`  created ${created.length} pre-baseline row(s) in one statement; no existing row touched`);
-      before = parseFlagRows(await api.query(FLAG_STATE_SQL));
+      before = await readFlags();
       plan = planFlagApply(before, policy);
       if (plan.missing.length > 0) {
         return fail(
           `${plan.missing.length} policy flag(s) are still not in public.feature_flags after the pre-baseline repair ` +
-            `(${plan.missing.join(", ")}). Auth was closed and verified; only the repair's inserts were written ` +
+            `(${plan.missing.join(", ")}). Only the planned repair inserts were written ` +
             "(STOPs engaged, the rest OFF), and no existing flag was changed.",
         );
       }
     }
-    const flipped = (await api.query(buildFlagApplySql(onFlags))).map((r) => String(r.flag));
+    const flipped = (await api.query(buildFlagApplySql(onFlags, signupOnly))).map((r) => String(r.flag));
     log(`  applied in one transaction; ${flipped.length} audited flip(s)`);
 
     // ── e. read-back ─────────────────────────────────────────────────────────
     log("── e · read-back");
-    const after = parseFlagRows(await api.query(FLAG_STATE_SQL));
+    const after = await readFlags();
     const problems = flagStateProblems(after, plan.target);
     if (problems.length > 0) return fail(`the flag read-back differs from the policy:\n  ${problems.join("\n  ")}`);
     log(`  ${after.length} rows equal the policy; ON: ${after.filter((r) => r.enabled).map((r) => r.flag).join(", ")}`);
@@ -202,17 +219,23 @@ export async function runBetaConfigure(deps: ConfigureDeps): Promise<0 | 1 | 2> 
     const grant = profilesGrantProblems(await api.query(PROFILES_CLIENT_GRANT_SQL));
     if (grant.length > 0) {
       return fail(
-        "configured (sign-up closed, flags at policy), but the database is NOT ready for tester accounts — " +
+        "The database is NOT ready for tester accounts — " +
           `a client role can read personal columns of public.profiles or write its authority columns:\n  ${grant.join("\n  ")}\n` +
           "Migrations 3740 (PR #647) and 3742 (PR #653) must be applied and their postconditions verified before runbook step 8. " +
           "Once they are on main, apply them without a reset (beta-db.yml confirm=APPLY-PENDING-BETA apply=yes, or pnpm -C scripts beta:provision), then re-dispatch this step.",
       );
     }
+    if (openSignup) {
+      await api.patchAuthConfig(authTarget);
+      const observed = await api.getAuthConfig();
+      const problems = authConfigProblems(observed, authTarget);
+      if (problems.length) return fail("Signup Auth read-back failed: " + problems.join("; "));
+    }
     log("  no TABLE-level SELECT/UPDATE for anon or authenticated, no SELECT on a personal column (3740), no UPDATE on an authority column, and 3742's unconditional trigger, its refusal and the 2078 predicate in place — the boundary holds");
   } catch (err) {
     return fail((err as Error).message);
   }
-  log("\nbeta-configure PASSED — sign-up closed in Supabase Auth, redirects set, flags at policy, all read back; profiles' boundary (3740 + 3742) holds.");
+  log(`\nbeta-configure PASSED — signup ${openSignup ? "open" : "closed"} in Supabase Auth; requested flags read back; profiles boundary holds.`);
   return 0;
 }
 

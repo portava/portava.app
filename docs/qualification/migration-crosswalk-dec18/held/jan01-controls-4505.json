@@ -1,0 +1,118 @@
+[
+ {
+  "pg": "16.15 (Homebrew)",
+  "stages": [
+   {
+    "stage": "1-release",
+    "applied": 118,
+    "trialFeeRule": "not there yet"
+   },
+   {
+    "stage": "2-pr827",
+    "applied": 53,
+    "trialFeeRule": "off"
+   },
+   {
+    "stage": "3-release",
+    "applied": 162,
+    "trialFeeRule": "off"
+   }
+  ],
+  "withheld": "4383_restore_service_grants.sql",
+  "fixtureRefused": [],
+  "followupCount": 79,
+  "problems": [],
+  "controls": {
+   "4466": [
+    "STOP | function missing | public.store_discovery_osm_tiles(jsonb) (expected from release 4407-4505)",
+    "STOP | object missing | grant-function public.store_discovery_osm_tiles(batch jsonb) TO service_role (4466_discovery_osm_catalog.sql)"
+   ],
+   "4505": [
+    "STOP | function missing | public.guard_safe_return_cancellation() (expected from release 4407-4505)"
+   ]
+  },
+  "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+  "restored": "RESULT | REVIEW | 0 stop, 2 review",
+  "restore": {
+   "facts": 0,
+   "factsCompared": 25517,
+   "tables": 0,
+   "tablesCompared": 36,
+   "receiptsSame": true,
+   "receipts": 1072,
+   "reapply": {
+    "pending": 162,
+    "applied": 162,
+    "stoppedAt": null,
+    "facts": [],
+    "factsCompared": 26503,
+    "tables": [],
+    "receiptsSame": true
+   }
+  },
+  "rollback": {
+   "ran": 157,
+   "refused": 4,
+   "noScript": 0,
+   "receiptsLeft": 8
+  }
+ },
+ {
+  "pg": "17.11 (Homebrew)",
+  "stages": [
+   {
+    "stage": "1-release",
+    "applied": 118,
+    "trialFeeRule": "not there yet"
+   },
+   {
+    "stage": "2-pr827",
+    "applied": 53,
+    "trialFeeRule": "off"
+   },
+   {
+    "stage": "3-release",
+    "applied": 162,
+    "trialFeeRule": "off"
+   }
+  ],
+  "withheld": "4383_restore_service_grants.sql",
+  "fixtureRefused": [],
+  "followupCount": 79,
+  "problems": [],
+  "controls": {
+   "4466": [
+    "STOP | function missing | public.store_discovery_osm_tiles(jsonb) (expected from release 4407-4505)",
+    "STOP | object missing | grant-function public.store_discovery_osm_tiles(batch jsonb) TO service_role (4466_discovery_osm_catalog.sql)"
+   ],
+   "4505": [
+    "STOP | function missing | public.guard_safe_return_cancellation() (expected from release 4407-4505)"
+   ]
+  },
+  "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+  "restored": "RESULT | REVIEW | 0 stop, 2 review",
+  "restore": {
+   "facts": 0,
+   "factsCompared": 25515,
+   "tables": 0,
+   "tablesCompared": 36,
+   "receiptsSame": true,
+   "receipts": 1072,
+   "reapply": {
+    "pending": 162,
+    "applied": 162,
+    "stoppedAt": null,
+    "facts": [],
+    "factsCompared": 26503,
+    "tables": [],
+    "receiptsSame": true
+   }
+  },
+  "rollback": {
+   "ran": 157,
+   "refused": 4,
+   "noScript": 0,
+   "receiptsLeft": 8
+  }
+ }
+]

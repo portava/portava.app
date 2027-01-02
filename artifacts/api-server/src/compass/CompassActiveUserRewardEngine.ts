@@ -217,18 +217,18 @@ async function hasActiveTrustCap(db: SupabaseClient, userId: string): Promise<bo
  * That table is the canonical, persisted source for this preference
  * (added in migration 0053).  `profiles` never had this column.
  * Defaults to `true` (opt-in by default) if no row exists yet.
- * Never throws.
+ * Null when it could not be read: that is neither on nor off. Never throws.
  */
-async function loadBoostPreference(db: SupabaseClient, userId: string): Promise<boolean> {
+export async function readBoostPreference(db: SupabaseClient, userId: string): Promise<boolean | null> {
   try {
-    const { data } = await db
+    const { data, error } = await db
       .from("compass_active_user_scores")
       .select("boost_visibility_enabled")
       .eq("user_id", userId)
       .maybeSingle();
-    return (data as any)?.boost_visibility_enabled !== false;
+    return error ? null : (data as any)?.boost_visibility_enabled !== false;
   } catch {
-    return true;
+    return null;
   }
 }
 
@@ -304,7 +304,7 @@ export async function computeActiveUserScore(
     const [events, trustCapActive, boostPref, authorTrust] = await Promise.all([
       loadEvents(db, userId),
       hasActiveTrustCap(db, userId),
-      loadBoostPreference(db, userId),
+      readBoostPreference(db, userId).then((on) => on === true), // unread counts as off for this run: no lift that somebody may have refused
       loadAuthorTrustData(db, userId),
     ]);
 
@@ -364,7 +364,7 @@ export async function computeActiveUserScore(
           trust_multiplier:         trustMultiplier,
           tier,
           boost_eligible:           boostEligible,
-          boost_visibility_enabled: boostPref,
+          // Not boost_visibility_enabled: that is the person's own switch, and only their own request writes it.
           last_computed_at:         new Date().toISOString(),
         },
         { onConflict: "user_id" },
@@ -453,4 +453,9 @@ export function recordActivityEvent(
       category:   meta.category ?? null,
     })
     .then(() => {}, () => {});
+}
+
+/** The person's own switch, stored where the ranking reads it and nowhere else. */
+export async function saveBoostPreference(db: SupabaseClient, userId: string, enabled: boolean) {
+  return db.from("compass_active_user_scores").upsert({ user_id: userId, boost_visibility_enabled: enabled }, { onConflict: "user_id" });
 }

@@ -249,13 +249,18 @@ export async function batchSignUrls(
             if (cacheTtlMs > 0) _cacheSet(url + transformSuffix, { url: signedUrl, expiresAt: now + cacheTtlMs });
             result.set(url, signedUrl);
           } else {
-            noteSignOutcome(url, signedUrl === null ? 'denied' : 'unavailable');
+            // A refusal also revokes every cached size of this reference.
+            if (signedUrl === null) _evictBatchSignEntry(url);
+            noteSignOutcome(url, signedUrl === null ? 'denied' : 'unavailable', signedUrl === null);
             result.set(url, url);
           }
         }
       } catch {
         if (!current()) return fallback();
-        for (const url of batch) { result.set(url, url); noteSignOutcome(url, failure); }
+        for (const url of batch) {
+          if (failure === 'denied') _evictBatchSignEntry(url);
+          result.set(url, url); noteSignOutcome(url, failure);
+        }
       }
     }
     return current() ? result : fallback();
@@ -276,20 +281,25 @@ export async function batchSignUrls(
 // the server DENIES it. This records which of the two the last attempt was.
 // Appended at the tail so no line above moves.
 type SignOutcome = 'signed' | 'denied' | 'unreachable' | 'unavailable';
-const _lastOutcome = new Map<string, SignOutcome>();
+const _lastOutcome = new Map<string, { outcome: SignOutcome; ofPicture: boolean }>();
 const MAX_OUTCOMES = 2000;
 
-function noteSignOutcome(url: string, outcome: SignOutcome): void {
+function noteSignOutcome(url: string, outcome: SignOutcome, ofPicture = false): void {
   _lastOutcome.delete(url);
   if (_lastOutcome.size >= MAX_OUTCOMES) {
     const oldest = _lastOutcome.keys().next().value;
     if (oldest !== undefined) _lastOutcome.delete(oldest);
   }
-  _lastOutcome.set(url, outcome);
+  _lastOutcome.set(url, { outcome, ofPicture });
 }
 
 /** The outcome of the last sign attempt for `url`, or null if it was never attempted (or was served from cache). */
 export function lastSignOutcome(url: string): SignOutcome | null {
-  return _lastOutcome.get(url) ?? null;
+  return _lastOutcome.get(url)?.outcome ?? null;
+}
+
+/** True when the signer answered and said no to this very picture. A refusal of the whole request (401, 403, …) says nothing about one picture. */
+export function signerRefused(url: string): boolean {
+  return _lastOutcome.get(url)?.ofPicture === true;
 }
 import { isVideoRef } from './media/videoPosterRef.ts';

@@ -28,6 +28,8 @@
  *   flag rows         key    (selected columns, flag name).
  *                     value  the row `maybeSingle()` answered, or "no row".
  *                     TTL    15s.
+ * Every TTL counts from the moment the question was asked, not from when its
+ * answer arrived: what was true may have changed while the answer was on its way.
  * Each map is bounded (MAX_* below) and evicts its OLDEST entry first.
  *
  * ── WHAT IS NEVER REMEMBERED ─────────────────────────────────────────────────
@@ -35,7 +37,7 @@
  * service's banned refusal (GoTrue `user_banned`), an Auth call that threw, a
  * token of a revoked device session; an unreadable account state, a ban or
  * suspension in force, any `account_status` other than `active` (deleted,
- * deactivated, pending_deletion are read every time); a flag read that errored
+ * deactivated, pending_deletion, no profile at all: read every time); a flag read that errored
  * or threw. So every fail-closed branch in lib/http.ts, lib/accountStateGate.ts
  * and lib/featureFlags.ts still runs on every failure: an unreadable state is
  * still a 503, and `isKillSwitchEngaged` still ENGAGES on a failed read, because
@@ -49,8 +51,8 @@
  *     that ends that session in GoTrue); a ban or suspension write
  *     (lib/accountModeration.ts applyAccountRestriction, the one writer every
  *     admin moderation route goes through); account deletion
- *     (AccountDeletionService, after the tombstone and after the auth user is
- *     deleted).
+ *     (before its first removal: accountClosing.ts; after the tombstone and after
+ *     the auth user is deleted: AccountDeletionService).
  *   invalidateFeatureFlagCache()  drops every remembered flag row. Called after
  *     every flag write the API makes (routes/admin.ts PATCH
  *     /admin/feature-flags/:flag, .../:flag/metadata and /admin/safe-return/config;
@@ -70,8 +72,8 @@
  * console, a migration): a ban, suspension, device revocation, sign-out or
  * account deletion takes effect here within 30s; a flag change within 15s. On
  * the instance that made the change through the API, it takes effect on the
- * next request. A request served from memory in that window is served exactly
- * as it would have been served the moment before the change.
+ * next request. The owner accepted that window for ordinary routes only (D32-1):
+ * those in lib/sensitiveRoutes.ts, and every DELETE, ask at once.
  *
  * ── WHICH CLIENTS ────────────────────────────────────────────────────────────
  * Only answers from a client lib/supabase.ts built (the one service client,
@@ -128,12 +130,12 @@ let authGeneration = 0;
 let flagGeneration = 0;
 let flagWriteEpoch = 0;
 
-/** Read BEFORE a verification or account-state read; pass to the matching remember* call. */
+/** Read BEFORE a verification or account-state read, with the time; pass both to the matching remember* call. */
 export function authCacheGeneration(): number {
   return authGeneration;
 }
 
-/** Read BEFORE a flag read; pass to rememberFlagRow. */
+/** Read BEFORE a flag read, with the time; pass both to rememberFlagRow. */
 export function flagCacheGeneration(): number {
   return flagGeneration;
 }
@@ -170,7 +172,7 @@ export function tokenCacheKey(token: string): string {
  * The token's `exp` claim in ms, or null. Read only to BOUND how long a token
  * GoTrue has just verified may be remembered; it never admits anything.
  */
-function tokenExpiryMs(token: string): number | null {
+export function tokenExpiryMs(token: string): number | null {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
@@ -179,6 +181,16 @@ function tokenExpiryMs(token: string): number | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether this token is over, or so close to it that the sign-in service may already refuse it when the question arrives.
+ * For a stream that is open: the person is still signed in, so it ends without a refusal and the app comes back with a
+ * fresh token. A token whose `exp` cannot be read is left to the sign-in service.
+ */
+export function tokenRunsOut(token: string, nowMs: number = Date.now()): boolean {
+  const end = tokenExpiryMs(token);
+  return end !== null && end - nowMs <= VERIFIED_TOKEN_EXPIRY_MARGIN_MS;
 }
 
 /** How long this token may be remembered from `nowMs`: 0 means never. */
@@ -208,7 +220,7 @@ export function rememberedVerifiedUser(token: string, nowMs: number = Date.now()
  * it was stored.
  */
 export function rememberVerifiedUser(token: string, user: User, generation: number, nowMs: number = Date.now()): boolean {
-  if (generation !== authGeneration) return false; // an invalidation ran while this was in flight
+  if (generation !== authGeneration || refusedLately(token, nowMs)) return false; // an invalidation or a refusal of this token ran while this was in flight
   if (!user || typeof user !== "object" || typeof user.id !== "string" || user.id === "") return false;
   const ttl = verifiedTokenTtlMs(token, nowMs);
   if (ttl <= 0) return false;
@@ -273,8 +285,8 @@ export function rememberFlagRow(key: string, row: unknown, generation: number, n
 
 /** Forget everything remembered about this user's admission. Call AFTER the write that changed it. */
 export function invalidateUserAuthCache(userId: string | null | undefined): void {
+  if (typeof userId !== "string" || userId === "") return; // nobody is known: the checks of everybody else go on
   authGeneration += 1;
-  if (typeof userId !== "string" || userId === "") return;
   activeAccounts.delete(userId);
   for (const [key, entry] of verifiedTokens) {
     if (entry.userId === userId) verifiedTokens.delete(key);
@@ -296,10 +308,52 @@ export function _resetHotPathCachesForTest(): void {
   flagGeneration += 1;
   verifiedTokens.clear();
   activeAccounts.clear();
-  flagRows.clear();
+  flagRows.clear(); refusedUntil.clear();
 }
 
 /** Test-only: what is held, so a suite can prove the raw token is not a key and the bounds hold. */
 export function _hotPathCacheContentsForTest(): { tokenKeys: string[]; accountUserIds: string[]; flagKeys: string[] } {
   return { tokenKeys: [...verifiedTokens.keys()], accountUserIds: [...activeAccounts.keys()], flagKeys: [...flagRows.keys()] };
+}
+
+// ── Refused tokens ───────────────────────────────────────────────────────────
+
+import { sessionIdFromAccessToken } from "./deviceSessionGate.js";
+import { SIGN_IN_CHECK_LIMIT_MS } from "./signInCheckLimit.js";
+
+/** Longer than any check can take, so one that began before a refusal has ended. */
+const REFUSED_FOR_MS = SIGN_IN_CHECK_LIMIT_MS + 1_000;
+const refusedUntil = new Map<string, { until: number }>(); // token key, or "session:" + id → one refusal
+
+function refusalKeys(token: string): string[] {
+  const session = sessionIdFromAccessToken(token);
+  return session ? [tokenCacheKey(token), `session:${session}`] : [tokenCacheKey(token)];
+}
+
+function refusedLately(token: string, nowMs: number): boolean {
+  return refusedUntil.size > 0 && refusalKeys(token).some((key) => nowMs < (refusedUntil.get(key)?.until ?? 0));
+}
+
+/**
+ * The sign-in service refused this token. A check of it that is still in
+ * progress may carry an answer from before the refusal, and is not remembered.
+ *
+ * A token verified here names its user, who is then forgotten altogether. Any
+ * other token may be invented: its claims are believed only to remember LESS,
+ * for that token and the session it names, and nobody else notices.
+ */
+export function forgetRefusedToken(token: string, nowMs: number = Date.now()): void {
+  invalidateUserAuthCache(rememberedVerifiedUser(token, nowMs)?.id);
+  for (const key of refusalKeys(token)) setBounded(refusedUntil, key, { until: nowMs + REFUSED_FOR_MS }, MAX_VERIFIED_TOKENS);
+}
+
+/**
+ * Call when a check of this token begins. What it returns says whether the
+ * token was refused since then: an older check that is answered last may carry
+ * what was true before the sign-out, and the refusal wins. Matched by this exact
+ * token. A claim nobody has verified never gets another token refused.
+ */
+export function watchTokenRefusal(token: string): () => boolean {
+  const key = tokenCacheKey(token), before = refusedUntil.get(key);
+  return () => { const now = refusedUntil.get(key); return now !== undefined && now !== before; };
 }

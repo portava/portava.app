@@ -301,7 +301,7 @@ describe('§35 / W167 — the badge cap the Wall states is the badge cap it appl
 
 // ── W168 (structural half): the Wall speaks product, not architecture ────────
 
-describe("§35 / W168 — no Portava architecture vocabulary reaches the viewer", () => {
+describe("§35 / W168 — no Rumazi architecture vocabulary reaches the viewer", () => {
   /**
    * Terms that name a piece of the Wall's MACHINERY. None of them is a thing a
    * traveler has; each is a thing an engineer has. The clause asks that the user
@@ -366,7 +366,7 @@ describe("§35 / W168 — no Portava architecture vocabulary reaches the viewer"
     const texts = viewerFacingStrings().map((s) => s.text);
     expect(texts.length).toBeGreaterThan(20);
     // Strings a reader of the running app definitely sees.
-    expect(texts).toEqual(expect.arrayContaining(['Not interested', 'Portava', 'See Live']));
+    expect(texts).toEqual(expect.arrayContaining(['Not interested', 'Rumazi', 'See Live']));
   });
 
   it('no viewer-facing string names a piece of the Wall machinery', () => {

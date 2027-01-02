@@ -6,6 +6,8 @@ import { MediaCaptionControls } from '../MediaCaptionControls.tsx';
 import * as translation from '../../../services/media/captionTranslation.ts';
 import * as captions from '../../../services/media/captions.ts';
 
+// NOTE: intentional stub — the sheet keeps clear of the clock, and no provider stands around it here.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }) }));
 jest.mock('../../../services/media/captionTranslation.ts', () => ({ ...jest.requireActual('../../../services/media/captionTranslation.ts'), getCaptionTranslationStatus: jest.fn(), requestCaptionTranslation: jest.fn(), revokeCaptionTranslation: jest.fn(), readCaptionTranslationDraft: jest.fn(), publishCaptionTranslation: jest.fn() }));
 jest.mock('../../../services/media/captions.ts', () => ({ ...jest.requireActual('../../../services/media/captions.ts'), resolveCaptionSource: jest.fn(), publishCaptionDraft: jest.fn() }));
 jest.mock('../../../context/FeatureFlagsContext.tsx', () => ({ ...jest.requireActual('../../../context/FeatureFlagsContext.tsx'), useFeatureFlags: () => ({ isEnabled: () => true }) }));

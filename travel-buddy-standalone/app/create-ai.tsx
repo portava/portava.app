@@ -1,14 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { router } from 'expo-router';
+import { AppState, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../src/components/ui/AppHeader.tsx';
 import { DisplayMediaImage } from '../src/components/ui/DisplayMediaImage.tsx';
 import { SharedVideoPlayer } from '../src/components/ui/SharedVideoPlayer.tsx';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest.ts';
-import { color } from '../src/theme/tokens.ts';
-import { createGenerationDraft, deleteGenerationDraft, generationRequestId, getGenerationDrafts, previewGenerationDraft, subscribeGenerationDrafts, type GeneratedDraft, type GenerationAvailability, type GenerationRequest } from '../src/services/media/generation.ts';
+import { layout } from '../src/theme/tokens.ts';
+import { brand, corner, voice } from '../src/theme/brand.ts';
+import { TiltHeading } from '../src/components/ui/TiltHeading.tsx';
+import { choice, FieldInput, sheet } from '../src/components/ui/formKit.tsx';
+import { Check, Clapperboard, ImageIcon, RefreshCw } from 'lucide-react-native';
+import { createGenerationDraft, deleteGenerationDraft, generationRequestId, getGenerationDrafts, previewGenerationDraft, subscribeGenerationDrafts, type GeneratedDraft, type GenerationAvailability, type GenerationRequest } from '../src/services/media/generation.ts'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { webState } from '../src/lib/spokenOnWeb'; import { dayOnly } from '../src/lib/dateTime/dayTime.ts';
+
+/** What became of a draft, in words. */
+const DRAFT_STATE: Record<string, string> = {
+  queued: 'waiting', running: 'being made', ready: 'ready', failed: 'could not be made', blocked: 'not allowed',
+  deleting: 'being deleted', deleted: 'deleted',
+};
 
 export default function CreateAiPage() {
   const scope = usePrivateSurfaceKey();
@@ -69,7 +79,7 @@ function CreationStudio() {
       if (valid()) {
         if (action === 'create') setUncertain(true);
         if (action === 'refresh') setAvailability(null);
-        setMessage(error instanceof Error ? error.message : 'Could not confirm the action. Refresh to check your drafts.');
+        setMessage(errorCopy(error, 'Could not confirm the action. Refresh to check your drafts.'));
       }
     } finally { if (pending.current === controller) {
       pending.current = null; if (mounted.current) setBusy(false);
@@ -96,40 +106,64 @@ function CreationStudio() {
   }, [preview]);
   const locked = busy || uncertain;
   const canCreate = !busy && consent && availability?.[kind] === true && prompt.trim().length >= 3;
+  const consentOff = busy || !availability?.[kind];
   return <SafeAreaView edges={['bottom']} style={styles.screen}>
-    <AppHeader variant="detail" title="AI creation" onBack={() => router.back()} />
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Imagine something new</Text>
+    <AppHeader quiet variant="detail" title="AI creation" onBack={() => returnToPreviousScreen('/')} />
+    <FormScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <TiltHeading lead="Imagine something" accent="new" size={42} accentColor={brand.strong} />
       <Text style={styles.copy}>Create an image or a silent 5-second video. Preview it privately, then save it when you’re happy with it.</Text>
-      <View style={styles.row}>{(['image', 'video'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: kind === value, disabled: locked }} disabled={locked} onPress={() => { setKind(value); setConsent(false); }} style={[styles.choice, kind === value && styles.selected]}><Text style={styles.copy}>{value === 'image' ? 'Image' : 'Video · 5s'}</Text></Pressable>)}</View>
-      <TextInput accessibilityLabel="Describe your AI creation" style={styles.input} placeholder="A playful illustrated beach picnic at sunset…" placeholderTextColor={color.mute} multiline maxLength={2000} value={prompt} editable={!locked} onChangeText={text => { setPrompt(text); setConsent(false); }} />
-      <View style={styles.row}>{(['16:9', '9:16', '1:1'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: ratio === value, disabled: locked }} disabled={locked} style={[styles.choice, ratio === value && styles.selected]} onPress={() => setRatio(value)}><Text style={styles.copy}>{value}</Text></Pressable>)}</View>
-      <Text style={styles.copy}>{availability?.disclosure ?? 'Your prompt will be processed by Higgsfield. Generated media is illustrative and does not verify a real place or visit.'}</Text>
-      {availability && <Text style={styles.copy}>{availability.models[kind].label} · estimated provider cost ${availability.models[kind].estimateUsd.toFixed(4)} per draft, within Portava’s creation allowance.</Text>}
-      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent, disabled: busy || !availability?.[kind] }} disabled={busy || !availability?.[kind]} style={styles.choice} onPress={() => setConsent(v => !v)}><Text style={styles.copy}>{consent ? '✓ ' : '○ '}I agree to send this prompt for AI generation.</Text></Pressable>
-      <Pressable accessibilityRole="button" disabled={!canCreate} accessibilityState={{ disabled: !canCreate }} style={[styles.primary, !canCreate && styles.disabled]} onPress={() => void run('create')}><Text style={styles.primaryText}>{uncertain ? 'Retry same request' : 'Create private draft'}</Text></Pressable>
-      {!!message && <Text accessibilityLiveRegion="polite" style={styles.copy}>{message}</Text>}
-      <View style={styles.row}><Text style={styles.title}>Your drafts</Text><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('refresh')}><Text style={styles.copy}>Refresh</Text></Pressable></View>
+      <View style={choice.row}>{(['image', 'video'] as const).map(value => { const Icon = value === 'image' ? ImageIcon : Clapperboard; return (
+        <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: kind === value, disabled: locked }} {...webState({ checked: kind === value }, 'radio')} disabled={locked} onPress={() => { setKind(value); setConsent(false); }} style={({ pressed }) => [choice.chip, kind === value && choice.on, locked && styles.locked, pressed && choice.pressed]}>
+          <Icon size={18} strokeWidth={2.3} color={kind === value ? brand.paper : brand.ink} /><Text style={[choice.text, kind === value && choice.textOn]}>{value === 'image' ? 'Image' : 'Video · 5s'}</Text>
+        </Pressable>); })}</View>
+      <FieldInput accessibilityLabel="Describe your AI creation" style={styles.input} placeholder="A playful illustrated beach picnic at sunset…" multiline maxLength={2000} value={prompt} editable={!locked} onChangeText={text => { setPrompt(text); setConsent(false); }} />
+      <View style={choice.row}>{(['16:9', '9:16', '1:1'] as const).map(value => (
+        <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: ratio === value, disabled: locked }} {...webState({ checked: ratio === value }, 'radio')} disabled={locked} style={({ pressed }) => [choice.chip, ratio === value && choice.on, locked && styles.locked, pressed && choice.pressed]} onPress={() => setRatio(value)}>
+          <View style={[styles.frame, FRAME[value], { borderColor: ratio === value ? brand.accent : brand.ink }]} /><Text style={[choice.text, styles.number, ratio === value && choice.textOn]}>{value}</Text>
+        </Pressable>))}</View>
+      <View style={styles.terms}>
+        <Text style={styles.copy}>{availability?.disclosure ?? 'Your prompt will be processed by Higgsfield. Generated media is illustrative and does not verify a real place or visit.'}</Text>
+        {availability && <Text style={styles.copy}>{availability.models[kind].label} · estimated provider cost ${availability.models[kind].estimateUsd.toFixed(4)} per draft, within Rumazi’s creation allowance.</Text>}
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent, disabled: consentOff }} {...webState({ checked: consent }, 'checkbox')} disabled={consentOff} style={({ pressed }) => [styles.consent, consentOff && styles.locked, pressed && choice.pressed]} onPress={() => setConsent(v => !v)}>
+          <View style={[styles.box, consent && styles.boxOn]}>{consent ? <Check size={18} strokeWidth={3} color={brand.paper} /> : null}</View>
+          <Text style={styles.consentText}>I agree to send this prompt for AI generation.</Text>
+        </Pressable>
+      </View>
+      <Pressable accessibilityRole="button" disabled={!canCreate} accessibilityState={{ disabled: !canCreate }} style={({ pressed }) => [sheet.main, !canCreate && sheet.mainOff, pressed && choice.pressed]} onPress={() => void run('create')}><Text style={[sheet.mainText, !canCreate && sheet.mainTextOff]}>{uncertain ? 'Retry same request' : 'Create private draft'}</Text></Pressable>
+      {!!message && <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
+      <View style={styles.draftsHead}><Text accessibilityRole="header" style={styles.title}>Your drafts</Text><Pressable accessibilityRole="button" disabled={busy} style={({ pressed }) => [choice.chip, busy && styles.locked, pressed && choice.pressed]} onPress={() => void run('refresh')}><RefreshCw size={17} strokeWidth={2.3} color={brand.ink} /><Text style={choice.text}>Refresh</Text></Pressable></View>
       {availability?.jobs.length === 0 && <Text style={styles.copy}>Your generated drafts will appear here.</Text>}
       {availability?.jobs.map(job => <View key={job.id} style={styles.card}>
-        <Text style={styles.copy}>AI {job.kind} · {job.state}</Text>
-        <Text style={styles.copy}>Expires {new Date(job.expiresAt).toLocaleDateString()}</Text>
-        {preview?.id === job.id && (job.kind === 'image' ? <DisplayMediaImage uri={preview.url} width={Math.max(1, width - 74)} height={280} style={styles.preview} resizeMode="contain" alt="AI-generated image preview" /> : <SharedVideoPlayer uri={preview.url} autoplay={false} style={styles.preview} />)}
-        <View style={styles.row}>
-          {job.state === 'ready' && <><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('preview', job.id)}><Text style={styles.copy}>Preview</Text></Pressable><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('save', job.id)}><Text style={styles.copy}>Open to save</Text></Pressable></>}
-          {job.state !== 'deleting' && <Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('delete', job.id)}><Text style={styles.copy}>Delete</Text></Pressable>}
+        {preview?.id === job.id && (job.kind === 'image' ? <DisplayMediaImage uri={preview.url} width={Math.max(1, Math.min(width, layout.maxWidth) - 72)} height={300} style={styles.preview} resizeMode="contain" alt="AI-generated image preview" /> : <SharedVideoPlayer uri={preview.url} autoplay={false} style={styles.preview} />)}
+        <View>
+          <Text style={styles.job}>AI {job.kind} · {DRAFT_STATE[job.state] ?? job.state}</Text>
+          <Text style={styles.expires}>Expires {dayOnly(job.expiresAt)}</Text>
+        </View>
+        <View style={choice.row}>
+          {job.state === 'ready' && <>
+            <Pressable accessibilityRole="button" disabled={busy} style={({ pressed }) => [choice.chip, styles.act, styles.actMain, pressed && choice.pressed]} onPress={() => void run('preview', job.id)}><Text style={[choice.text, styles.actMainText]}>Preview</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy} style={({ pressed }) => [choice.chip, styles.act, pressed && choice.pressed]} onPress={() => void run('save', job.id)}><Text style={[choice.text, choice.textOn]}>Open to save</Text></Pressable>
+          </>}
+          {job.state !== 'deleting' && <Pressable accessibilityRole="button" disabled={busy} style={({ pressed }) => [choice.chip, styles.act, pressed && choice.pressed]} onPress={() => void run('delete', job.id)}><Text style={[choice.text, choice.textOn]}>Delete</Text></Pressable>}
         </View>
       </View>)}
-    </ScrollView>
+    </FormScrollView>
   </SafeAreaView>;
 }
+/** The shape of the picture, drawn on its button. */
+const FRAME = { '16:9': { width: 23, height: 13 }, '9:16': { width: 12, height: 21 }, '1:1': { width: 17, height: 17 } } as const;
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.paper }, content: { padding: 20, gap: 16, paddingBottom: 48 },
-  title: { color: color.ink, fontSize: 23, fontWeight: '700' }, copy: { color: color.ink, fontSize: 15, lineHeight: 22 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
-  input: { color: color.ink, backgroundColor: '#fff', borderColor: color.haze, borderWidth: 1, borderRadius: 16, minHeight: 130, padding: 16, textAlignVertical: 'top', fontSize: 17 },
-  choice: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 11, borderWidth: 1, borderColor: color.haze, borderRadius: 14 },
-  selected: { borderColor: color.ink, backgroundColor: color.haze }, primary: { backgroundColor: color.ink, borderRadius: 18, padding: 16, alignItems: 'center' },
-  primaryText: { color: color.onInk, fontSize: 17, fontWeight: '700' }, disabled: { opacity: 0.45 },
-  card: { borderColor: color.haze, borderWidth: 1, borderRadius: 18, padding: 16, gap: 12 }, preview: { width: '100%', height: 280 },
+  screen: { flex: 1, backgroundColor: brand.paper }, content: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 8, gap: 18, paddingBottom: 48 },
+  title: { ...voice.section, color: brand.ink, flex: 1 }, copy: { color: brand.ink, fontSize: 16, lineHeight: 23, letterSpacing: -0.2 },
+  input: { backgroundColor: brand.paper, borderWidth: 0, borderRadius: 0, borderBottomWidth: 2, borderColor: brand.ink, paddingHorizontal: 0, paddingTop: 6, paddingBottom: 14, minHeight: 120, fontSize: 21, lineHeight: 28, fontWeight: '700', letterSpacing: -0.5 },
+  locked: { opacity: 0.5 }, frame: { borderWidth: 2.2, borderRadius: 4 }, number: { fontVariant: ['tabular-nums'] },
+  terms: { gap: 12, borderRadius: corner.tile, backgroundColor: brand.soft, padding: 18 },
+  consent: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 48, paddingVertical: 4 },
+  box: { width: 30, height: 30, borderRadius: 9, borderWidth: 2.5, borderColor: brand.ink, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' }, boxOn: { backgroundColor: brand.ink },
+  consentText: { flex: 1, color: brand.ink, fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25 },
+  message: { color: brand.ink, fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25 },
+  draftsHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 },
+  card: { borderRadius: corner.card, backgroundColor: brand.ink, padding: 16, gap: 16 }, preview: { width: '100%', height: 300, borderRadius: 16, overflow: 'hidden' },
+  job: { ...voice.card, color: brand.paper }, expires: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.onInk, marginTop: 3, fontVariant: ['tabular-nums'] },
+  act: { backgroundColor: brand.inkLine }, actMain: { backgroundColor: brand.orange }, actMainText: { color: brand.ink },
 });

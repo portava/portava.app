@@ -47,7 +47,7 @@ export const PRESENCE_FRESHNESS = ['live', 'recent', 'last_known', 'offline'] as
 export type PresenceFreshness = (typeof PRESENCE_FRESHNESS)[number];
 
 export interface PresenceEntry {
-  userId: string;
+  userId: string; name?: string | null; handle?: string | null; // `name` is null unless they show their real name; an older server sends neither
   state: string;
   visibility: string;
   /** How it was observed. NULL means we do not know — not "self reported". */
@@ -68,7 +68,7 @@ export interface PresenceBoard {
   asOf: string;
   presence: PresenceEntry[];
   /** Accepted crew never observed at all. Not an 'unknown' state. */
-  noPresence: string[];
+  noPresence: string[]; /** Settings hide this person, so the crew does not see what they report. Absent: an older server. */ sharingPaused?: boolean;
 }
 
 export type PresenceRead =

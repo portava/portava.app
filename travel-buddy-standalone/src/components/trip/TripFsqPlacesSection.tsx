@@ -12,15 +12,14 @@
  * of any FSQ-sourced list. This is a license requirement — non-negotiable.
  */
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { MapPin } from 'lucide-react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import {
   getCityPlaces,
   type FsqPlace,
   type FsqCategory,
   type FsqPlacesResult,
 } from '../../services/fsqPlaces.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts'; import { SIDE, tripCard } from '../../features/trips/shared/tripLook.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // Category display order — accommodation leads
 const CATEGORY_ORDER: FsqCategory[] = [
@@ -48,12 +47,11 @@ interface Props {
 function PlaceRow({ place, onPress }: { place: FsqPlace; onPress?: () => void }) {
   const inner = (
     <View style={styles.placeRow}>
-      <MapPin size={12} color={color.faint} style={{ marginTop: 2 }} />
       <View style={styles.placeText}>
-        <Text style={styles.placeName} numberOfLines={1}>{place.name}</Text>
+        <Text style={styles.placeName} numberOfLines={2}>{place.name}</Text>
         {(place.label || place.locality) && (
           <Text style={styles.placeMeta} numberOfLines={1}>
-            {[place.label, place.locality].filter(Boolean).join(' · ')}
+            {[place.label, place.locality].filter(Boolean).join(', ')}
           </Text>
         )}
       </View>
@@ -61,7 +59,7 @@ function PlaceRow({ place, onPress }: { place: FsqPlace; onPress?: () => void })
   );
 
   return onPress ? (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={place.name}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={place.name} accessibilityValue={spokenValue([place.label, place.locality].filter(Boolean).join(', '))}>
       {inner}
     </Pressable>
   ) : inner;
@@ -95,7 +93,7 @@ export function TripFsqPlacesSection({ cityKey, onPlacePress }: Props) {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Places nearby</Text>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Places nearby</Text>
 
       {groups.map(({ category, places }) => (
         <View key={category} style={styles.group}>
@@ -121,53 +119,13 @@ export function TripFsqPlacesSection({ cityKey, onPlacePress }: Props) {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  section: {
-    marginHorizontal: space.lg,
-    marginTop: space.xl,
-    marginBottom: space.md,
-  },
-  sectionTitle: {
-    ...t.heading,
-    color: color.ink,
-    marginBottom: space.md,
-  },
-  group: {
-    marginBottom: space.md,
-  },
-  groupLabel: {
-    ...t.small,
-    fontWeight: '700',
-    color: color.mute,
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    marginBottom: space.xs,
-  },
-  placeRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.xs,
-    paddingVertical: 5,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  placeText: {
-    flex: 1,
-    gap: 1,
-  },
-  placeName: {
-    ...t.body,
-    color: color.ink,
-    fontSize: 13,
-  },
-  placeMeta: {
-    ...t.small,
-    color: color.mute,
-  },
-  attribution: {
-    ...t.small,
-    color: color.faint,
-    fontStyle: 'italic',
-    marginTop: space.xs,
-    textAlign: 'center',
-  },
+  section: { marginHorizontal: SIDE, marginTop: 36 },
+  sectionTitle: { ...voice.section, color: brand.ink },
+  group: { marginTop: 18 },
+  groupLabel: { ...voice.card, color: brand.strong, marginBottom: 2 },
+  placeRow: { flexDirection: 'row', alignItems: 'flex-start', minHeight: 56, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: brand.line },
+  placeText: { flex: 1 },
+  placeName: tripCard.title,
+  placeMeta: { ...tripCard.detail, marginTop: 1 },
+  attribution: { ...tripCard.detail, marginTop: 14 },
 });

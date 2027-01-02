@@ -74,4 +74,4 @@ export function avatarRefAcceptedFor(ref: string | null | undefined, userId: str
 }
 
 /** The refusal PATCH /me/profile answers for any other avatar value. */
-export const AVATAR_REF_REFUSAL = "Your profile photo must be one you uploaded to Portava. Upload the photo, then save.";
+export const AVATAR_REF_REFUSAL = "Your profile photo must be one you uploaded to Rumazi. Upload the photo, then save.";

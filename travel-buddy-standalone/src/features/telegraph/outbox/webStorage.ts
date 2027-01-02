@@ -22,7 +22,7 @@ function webDb(): Promise<IDBDatabase> {
       resolve(request.result);
     };
     request.onerror = () => { webDbPromise = null; reject(request.error); };
-    request.onblocked = () => { refused = true; webDbPromise = null; reject(new Error('Close older Portava tabs and try again.')); };
+    request.onblocked = () => { refused = true; webDbPromise = null; reject(new Error('Close older Rumazi tabs and try again.')); };
   });
   return webDbPromise;
 }

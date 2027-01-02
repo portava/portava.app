@@ -137,3 +137,10 @@ describe('§2.2 — the axes that do speak', () => {
     expect(headerSubtitle(participant(), ['Da Nang'])).toBe('Da Nang');
   });
 });
+
+it('omits a newly expired or unreadable circle place from a chat header', () => {
+  for (const expiresAt of [new Date(Date.now()).toISOString(), 'invalid']) {
+    const peer = participant({ safePresence: { label: 'Harbor', venue: 'Pier 2', checkedIn: true, stale: false, expiresAt } });
+    expect(headerAxes(peer)).toEqual([]);
+  }
+});

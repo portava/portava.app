@@ -97,6 +97,7 @@ describe("notification privacy guard suppresses when it cannot tell", () => {
     } as any);
     assert.equal(out.blocked, true, "unknown ghost state must suppress, not deliver");
     assert.equal(out.blockReason, "ghost_mode");
+    assert.equal(out.unreadable, true, "and says that it is no decision (N20)");
   });
 
   it("a readable preference that is not ghost still delivers", async () => {

@@ -16,7 +16,11 @@
  *   2. An EMPTY promise-`.catch(() => {})` on the same chains is the same
  *      bug in method-chain clothing.
  *
- * This guard flags both shapes. It does NOT demand the call be fatal — it
+ *   3. A call to insertInAppNotice whose resolved `error` nobody reads. The
+ *      helper hands the error back instead of logging it, so its callers are
+ *      where a lost notice becomes silent (20a200819 hid one this way).
+ *
+ * This guard flags all three shapes. It does NOT demand the call be fatal — it
  * demands the failure be OBSERVABLE: put a log call (or any real handling) in
  * the catch, destructure and check `{ error }`, or — for a genuinely
  * intentional silent path — say so explicitly with an escape hatch:
@@ -29,6 +33,9 @@
  *   * Text-level, not type-level: it keys on `.from(` / `.rpc(` calls under
  *     `await` inside the try body. A supabase call reached through a helper
  *     function is invisible here (the helper's own body is scanned instead).
+ *     The one exception is insertInAppNotice, matched by that name. A call that
+ *     returns or stores the whole result is flagged too: read `error` where the
+ *     call is made, or use the escape hatch.
  *   * It does not verify that a non-empty catch is CORRECT — only that the
  *     catch is not empty. A catch containing only comments is still empty
  *     unless the comment carries the escape hatch.
@@ -46,6 +53,7 @@ import {
   matchBrace,
   stripNestedTry,
   lineOf,
+  matchParen,
   compareToBaseline,
 } from "./lib/supabaseCallScan.js";
 
@@ -73,8 +81,7 @@ export interface SilentWrite {
   file: string;
   /** 1-indexed line of the offending catch. */
   line: number;
-  /** "try-catch" or "promise-catch". */
-  shape: "try-catch" | "promise-catch";
+  shape: "try-catch" | "promise-catch" | "dropped-notice";
   /** Short excerpt of the supabase call the catch shadows. */
   call: string;
 }
@@ -139,7 +146,57 @@ export function findSilentSupabaseWrites(src: string, file: string): SilentWrite
     });
   }
 
+  // Shape 3: a call to insertInAppNotice whose resolved error is not read.
+  const noticeRe = /(?<!\bfunction\s+)\binsertInAppNotice\s*\(/g;
+  let nm: RegExpExecArray | null;
+  while ((nm = noticeRe.exec(code)) !== null) {
+    const close = matchParen(code, nm.index + nm[0].length - 1);
+    if (close === -1 || readsNoticeError(code, nm.index, close + 1)) continue;
+    const lineStart = src.lastIndexOf("\n", src.lastIndexOf("\n", nm.index) - 1) + 1;
+    if (src.slice(lineStart, close + 1).includes(ESCAPE_HATCH)) continue;
+    found.push({
+      file,
+      line: lineOf(src, nm.index),
+      shape: "dropped-notice",
+      call: code.slice(nm.index, close + 1).replace(/\s+/g, " ").slice(0, 80),
+    });
+  }
+
   return found;
+}
+
+/** The text from `from` to the end of the block it sits in, where a `const` made there is visible. */
+function restOfBlock(code: string, from: number): string {
+  let depth = 0;
+  for (let i = from; i < code.length; i++) {
+    if (code[i] === "{") depth++;
+    else if (code[i] === "}" && --depth < 0) return code.slice(from, i);
+  }
+  return code.slice(from);
+}
+
+/**
+ * Does the call at [start, end) have its `error` bound AND used? Two forms count:
+ * `const { error } = await call(…)` with the name used later in that block, and
+ * `call(…).then(({ error }) => …)` with the name used in that handler.
+ */
+function readsNoticeError(code: string, start: number, end: number): boolean {
+  const bound = (pattern: string) => /\berror\b(?:\s*:\s*([\w$]+))?/.exec(pattern);
+  const uses = (body: string, name: string) =>
+    new RegExp(`(?<![\\w$.])(?!(?<=[{,]\\s*)[\\w$]+\\s*:)${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(body);
+
+  const assigned = /\b(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*await\s*$/.exec(code.slice(0, start));
+  if (assigned) {
+    const e = bound(assigned[1]!);
+    return e !== null && uses(restOfBlock(code, end), e[1] ?? "error");
+  }
+  const then = /^\s*\.\s*then\s*\(/.exec(code.slice(end));
+  if (!then) return false;
+  const open = end + then[0].length - 1;
+  const handler = code.slice(open + 1, matchParen(code, open));
+  const param = /^\s*(?:async\s*)?\(\s*\{([^{}]*)\}[^)]*\)\s*=>/.exec(handler);
+  const e = param && bound(param[1]!);
+  return !!e && uses(handler.slice(param![0].length), e[1] ?? "error");
 }
 
 // ── Tree walk + CLI ─────────────────────────────────────────────────────────
@@ -196,7 +253,8 @@ if (isMain) {
       `\n✘ check-silent-supabase-writes: ${newViolations.length} NEW silent supabase write(s).\n\n` +
         "supabase-js RESOLVES (does not throw) on a DB error, so an empty catch\n" +
         "around an awaited write (.insert/.update/.upsert/.delete) or .rpc() call\n" +
-        "silently discards the failure.\n" +
+        "silently discards the failure. [dropped-notice] means the error that\n" +
+        "insertInAppNotice returned is never read.\n" +
         "Fix: destructure { error } and handle/log it, put a log call in the catch,\n" +
         `or mark genuinely intentional silence with a "// ${ESCAPE_HATCH}: <reason>" comment.\n`,
     );

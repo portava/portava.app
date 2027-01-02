@@ -20,7 +20,7 @@
 import React from 'react';
 import { act, render, screen, fireEvent } from '@testing-library/react-native';
 import { MemoriesTab } from '../MemoriesTab.tsx';
-import type { PassportMemory } from '../../services/passportStamps.ts';
+import type { PassportMemory } from '../../services/passportStamps.ts'; jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
 

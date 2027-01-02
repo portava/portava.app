@@ -293,7 +293,7 @@ function buildSeal(o: ComposeOptions, uid: string): { body: string; hero: "ai" |
     <g mask="url(#perf-${uid})">
       <circle cx="${CX}" cy="${CY}" r="${R_EDGE}" fill="${ringFill}"/>
       <circle cx="${CX}" cy="${CY}" r="470" fill="none" stroke="${microInk}" stroke-width="1.5" opacity="0.5" stroke-dasharray="2 6"/>
-      ${arcLetters("• PORTAVA AUTHENTIC •", { cx: CX, cy: CY, r: R_MICRO, centerDeg: -90, fontSize: 19, fill: microInk, weight: 600, opacity: 0.92 })}
+      ${arcLetters("• RUMAZI AUTHENTIC •", { cx: CX, cy: CY, r: R_MICRO, centerDeg: -90, fontSize: 19, fill: microInk, weight: 600, opacity: 0.92 })}
       ${arcLetters(editionLine(o, t), { cx: CX, cy: CY, r: R_MICRO, centerDeg: 90, fontSize: 19, fill: microInk, weight: 600, opacity: 0.92, invert: true })}
       <circle cx="${CX}" cy="${CY}" r="${R_RING_IN}" fill="${P.paper}"/>
       <circle cx="${CX}" cy="${CY}" r="${R_BAND_OUT}" fill="${P.primary}"/>
@@ -328,7 +328,7 @@ function buildRect(o: ComposeOptions, uid: string, W: number, H: number): { body
 
   const edges = [[[0, 0], [W, 0]], [[W, 0], [W, H]], [[W, H], [0, H]], [[0, H], [0, 0]]];
   const titleFs = fitFont(o.title, cw - 60, 56);
-  const microLine = `PORTAVA AUTHENTIC  •  ${editionLine(o, t)}`;
+  const microLine = `RUMAZI AUTHENTIC  •  ${editionLine(o, t)}`;
 
   const hero = heroLayer(o.heroImageDataUrl ?? null, o.identity, IN, artY0, cw, artH, focusY);
   const glow = t.glow > 0

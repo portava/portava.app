@@ -212,6 +212,21 @@ describe("CT-12 — presence becomes a meetup OPPORTUNITY, carrying why and when
     assert.ok(!/\bat\s+the\b/i.test(String(o.occasion)) || !String(o.occasion).includes("Lahug"));
   });
 
+  it("a call for help is the host's alone: the reasons say that the person is around and nothing of the call", async () => {
+    const reasons = async (extra: Record<string, unknown>) => {
+      const db = makeDb({
+        circle_visibility_settings: [sharingOn(ALICE_ID), sharingOn(BOB_ID, "status_only")],
+        circle_presence: [presenceRow(ALICE_ID), presenceRow(BOB_ID, extra)],
+      });
+      const r = await getMeetupOpportunities(makeClient(db), ALICE_ID, new Set<string>());
+      assert.equal(r.opportunities.length, 1);
+      assert.doesNotMatch(JSON.stringify(r), /needs_?help|\bnull\) and/i);
+      return (r.opportunities[0] as any).why as string[];
+    };
+    assert.ok((await reasons({ status: "needs_help", needs_help: true })).includes("they are sharing that they are around, and not a location"));
+    assert.ok((await reasons({})).includes("they are sharing a status (arrived) and not a location"), "every other status is told as before");
+  });
+
   it("ADVERSARIAL — a target who cannot be VIEWED yields no opportunity AT ALL, not a redacted one", async () => {
     // Bob shares; Cara does not (no circle_visibility_settings row at all).
     const db = makeDb({
@@ -298,7 +313,7 @@ describe("CTG-08 — the canonical relationship model, consumed not re-invented"
   it("a shared circle is the canonical `same_circle`", async () => {
     const db = makeDb({
       trip_members: [],
-      circle_memberships: [{ user_id: ALICE_ID, other_id: BOB_ID, status: "accepted" }],
+      circle_memberships: [{ user_id: ALICE_ID, other_id: BOB_ID, status: "accepted" }], circle_invites: [{ owner_id: ALICE_ID, recipient_id: BOB_ID, status: "accepted" }],
     });
     const v: any = await sharesSocialContext(makeClient(db), ALICE_ID, BOB_ID);
     assert.equal(v.shares, true, JSON.stringify(v));

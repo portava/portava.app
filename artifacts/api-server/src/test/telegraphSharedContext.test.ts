@@ -38,7 +38,9 @@ import { readFileSync } from "node:fs";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import telegraphSharedContextRouter from "../routes/telegraphSharedContext.js";
+import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 import {
+  resolveSharedBookings,
   admitCandidate,
   classifyBand,
   compareItems,
@@ -408,6 +410,24 @@ describe("§3.2 — mutuality may never be inferred from chat", () => {
     }
   });
 
+  it("a booking is shared by its traveler and the person behind its Buddy page, seen from either side", async () => {
+    const page = "99999999-0000-4000-8000-000000000001", row = { id: "bk", buddy_id: page, traveler_id: ALICE, city: "Hue", category: "Food", status: "scheduled" };
+    const ask = (viewer: string, people: string[], over: object = {}) => resolveSharedBookings(makeFailClosedClient({
+      rows: { rent_buddy_profiles: [{ id: page, user_id: BOB }], rent_buddy_bookings: [row] }, ...over }), viewer, people);
+    for (const [viewer, other] of [[ALICE, BOB], [BOB, ALICE]] as const) {
+      const { candidates, problems } = await ask(viewer, [ALICE, BOB]);
+      assert.deepEqual(problems, []);
+      assert.deepEqual(candidates.map((c) => [c.objectId, c.counterpartIds, c.viewerStillAuthorized]), [["bk", [other], true]], viewer);
+      assert.equal(admitCandidate(candidates[0]!, NOW_MS).admitted, true, viewer);
+    }
+    assert.deepEqual(await ask(CAROL, [ALICE, BOB, CAROL]), { candidates: [], problems: [] }, "somebody else in the group is not told");
+    assert.deepEqual(await ask(ALICE, [ALICE, CAROL]), { candidates: [], problems: [] }, "the Buddy is not in this chat");
+    for (const table of ["rent_buddy_profiles", "rent_buddy_bookings"]) {
+      const { problems } = await ask(BOB, [ALICE, BOB], { failOn: (c: { table: string }) => c.table === table ? { message: "gone", code: "57P01" } : null });
+      assert.deepEqual(problems.map((p) => p.resolver), ["bookings"], table);
+    }
+  });
+
   it("refuses an object nobody else in the conversation is on (§3: BOTH sides)", () => {
     const r = admitCandidate({ ...base_, counterpartIds: [] }, NOW_MS);
     assert.equal(r.admitted === false && r.refusal, "no_counterpart");
@@ -622,16 +642,73 @@ describe("GET /threads/:threadId/conversation-header", () => {
     assert.equal(r.body.participants[0].availability.state, null);
   });
 
+  const sharing = (mode: string) => {
+    const db = useState({ windowsFlag: false, bobPresenceConsent: true })._db;
+    (db.circle_visibility_settings![0] as any).visibility_mode = mode;
+    return db.circle_presence![0]! as any;
+  };
+
   it("safe presence appears only with consent, and NEVER carries needs_help", async () => {
-    useState({ windowsFlag: false, bobPresenceConsent: true });
+    sharing("venue_checkin");
     const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
     assert.equal(r.status, 200);
     const p = r.body.participants[0];
     assert.equal(p.safePresence.label, "At the bar");
     assert.equal(p.safePresence.venue, "Bar Bien");
     assert.equal(p.safePresence.checkedIn, true);
+    assert.equal(p.safePresence.expiresAt, new Date(Date.parse(minutes(-5)) + 86_400_000).toISOString());
     assert.equal(JSON.stringify(r.body).includes("needs_help"), false);
     assert.equal(JSON.stringify(r.body).includes("needsHelp"), false);
+  });
+
+  // What the settings screen says: "Status only … no location", "Approximate area … label you set", "Venue check-in … when you actively check in".
+  for (const [mode, over, shown, hidden] of [
+    ["status_only", {}, { label: "At the bar", venue: null, checkedIn: false }, /Bar Bien|An Thuong/],
+    ["status_only", { status_label: null }, { label: null, venue: null, checkedIn: false }, /Bar Bien|An Thuong/],
+    ["approximate_area", { status_label: null }, { label: "An Thuong", venue: null, checkedIn: false }, /Bar Bien/],
+    ["venue_checkin", { checked_in: false }, { label: "At the bar", venue: null, checkedIn: false }, /Bar Bien|An Thuong/],
+  ] as const) it(`the header shows what the person chose to share, as the circle's own list does: ${mode} ${JSON.stringify(over)}`, async () => {
+    Object.assign(sharing(mode), over);
+    const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.equal(r.status, 200);
+    const { label, venue, checkedIn } = r.body.participants[0].safePresence;
+    assert.deepEqual({ label, venue, checkedIn }, shown);
+    assert.doesNotMatch(JSON.stringify(r.body), hidden);
+  });
+
+  it("an old place is old here too, also beside a call for help", async () => {
+    Object.assign(sharing("venue_checkin"), { status: "needs_help", is_stale: false, stale_after_secs: 1800, expires_at: null, last_seen_at: minutes(-20 * 60), updated_at: minutes(-1) });
+    const old = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.deepEqual([old.status, old.body.participants[0].safePresence.stale], [200, true]);
+    Object.assign(sharing("venue_checkin"), { status: "needs_help", is_stale: false, stale_after_secs: 1800, expires_at: null, last_seen_at: minutes(-5), updated_at: minutes(-1) });
+    const fresh = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.deepEqual([fresh.status, fresh.body.participants[0].safePresence.stale], [200, false]);
+  });
+
+  it("the place beside a call for help leaves the header a day after it was shared", async () => {
+    const row = Object.assign(sharing("venue_checkin"), { status: "needs_help", expires_at: null, last_seen_at: minutes(-60), updated_at: minutes(-1) });
+    const place = async () => { const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE); assert.equal(r.status, 200); return JSON.stringify(r.body).match(/Bar Bien|At the bar|An Thuong/g); };
+    assert.deepEqual(await place(), ["At the bar", "Bar Bien"]);
+    row.last_seen_at = days(-2);
+    assert.equal(await place(), null);
+  });
+
+  it("a legacy status older than a day leaves no place in a header even after an unrelated update", async () => {
+    const row = sharing("venue_checkin");
+    row.last_seen_at = days(-2);
+    row.updated_at = minutes(-1);
+    const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.participants[0].safePresence, null);
+    assert.equal(JSON.stringify(r.body).includes("Bar Bien"), false);
+  });
+
+  it("somebody who is paused has stopped sharing: no presence, no place", async () => {
+    sharing("venue_checkin").status = "paused";
+    const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.participants[0].safePresence, null);
+    assert.equal(JSON.stringify(r.body).includes("Bar Bien"), false);
   });
 
   it("without consent there is no presence, and availability is still answered", async () => {
@@ -902,5 +979,26 @@ describe("T132 / T263 — a cancelled meetup reaches the rail as cancelled", () 
     assert.ok(item);
     assert.equal(item!.status, "cancelled");
     assert.deepEqual(item!.availableActions, []);
+  });
+});
+
+describe("what comes next in a crew thread", () => {
+  it("orders what comes next by the moments of the plan, and does not lose one whose hour is uncertain", async () => {
+    const next = async (timezone: string | null, ...planItems: any[]) => {
+      const c = useState({ planItems }); c._db.trips.find((t: any) => t.id === TRIP_ACTIVE).timezone = timezone;
+      const r = await get(`/threads/${THREAD_T}/trip-context`, ALICE); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.next;
+    };
+    const on = `${dayString(2)}T`;
+    const show = planItem("p-event", { source_type: "event", source_id: "e1", day_date: dayString(2), starts_at: `${on}12:00:00+00:00` }); // 19:00 in Bangkok
+    const dinner = planItem("p-dinner", { source_type: "meetup", day_date: dayString(2), starts_at: `${on}18:00:00+00:00` }); // the hour that somebody wrote
+    const first = await next("Asia/Bangkok", show, dinner);
+    assert.deepEqual([first?.id, first?.startsAt], ["p-dinner", dinner.starts_at]);
+    assert.equal("time" in first || "plan_time" in first, false, "only the plan item itself is sent");
+    const today = [{ ...show, day_date: dayString(0), starts_at: `${dayString(0)}T12:00:00+00:00` }, { ...dinner, day_date: dayString(0), starts_at: `${dayString(0)}T18:00:00+00:00` }];
+    await next("Asia/Bangkok", ...today); assert.deepEqual((await get(`/threads/${THREAD_T}/trip-context`, ALICE)).body.today.map((i: any) => i.id), ["p-dinner", "p-event"], "and so is today");
+    const open = planItem("p-open", { source_type: "something_new", day_date: dayString(-1), starts_at: hours(-10) });
+    assert.equal((await next(null, open))?.id, "p-open", "nobody knows whether it has begun");
+    assert.equal((await next(null, open, show))?.id, "p-event", "one that is ahead by its shown hour comes first");
+    assert.equal(await next(null, { ...open, starts_at: hours(-40), day_date: dayString(-2) }), null, "CONTROL: over on every clock");
   });
 });

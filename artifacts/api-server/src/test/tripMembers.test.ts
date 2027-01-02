@@ -19,6 +19,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripMembers.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -60,6 +61,9 @@ function baseState(): State {
 
 // ── Fake Supabase client ──────────────────────────────────────────────────────
 
+/** A database without 4473: no function is known, as PostgREST says it. */
+const withoutFunctions = async (name: string) => ({ data: null, error: { code: "PGRST202", message: `unknown rpc ${name}` } });
+
 function makeFakeClient(state: State) {
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
@@ -73,6 +77,7 @@ function makeFakeClient(state: State) {
       update(patch: any) { _op = "update"; _updatePayload = patch; return b; },
       delete() { _op = "delete"; return b; },
       eq(col: string, val: any) { filters.push((r: any) => r[col] === val); return b; },
+      in(col: string, values: any[]) { filters.push((r: any) => values.includes(r[col])); return b; },
       // The adder's hosting check (verifier R2 on 1867c97df) reads trust_restrictions with .is() and .or();
       // no state here holds a restriction row, so .or() narrows nothing that exists.
       is(col: string, val: any) { filters.push((r: any) => (val === null ? r[col] == null : r[col] === val)); return b; },
@@ -124,7 +129,7 @@ function makeFakeClient(state: State) {
   }
 
   return {
-    from,
+    from, rpc: withoutFunctions,
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -177,7 +182,7 @@ async function post(port: number, path: string, token?: string, body?: unknown) 
     method: "POST", headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function del(port: number, path: string, token?: string) {
@@ -423,6 +428,7 @@ function makeFakeClientExt(state: ExtState) {
     const b: any = {
       select(_cols?: string)       { return b; },
       insert(row: any)             { _op = "insert"; _insertRow = Array.isArray(row) ? row[0] : row; return b; },
+      upsert(row: any, opts: any)  { assert.equal(opts?.ignoreDuplicates, true); const keys = String(opts.onConflict).split(","); const there = getSource().some((r: any) => keys.every((k) => r[k] === row[k])); return { select: async () => { if (!there) getSource().push({ ...row }); return { data: there ? [] : [{ ...row }], error: null }; } }; }, // on conflict do nothing: only a new row comes back
       update(patch: any)           { _op = "update"; _updatePayload = patch; return b; },
       delete()                     { _op = "delete"; return b; },
       eq(col: string, val: any)    { filters.push((r: any) => r[col] === val); return b; },
@@ -483,7 +489,7 @@ function makeFakeClientExt(state: ExtState) {
   }
 
   return {
-    from,
+    from, rpc: withoutFunctions,
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -587,35 +593,26 @@ describe("syncTripChatMembers wiring — POST /members and DELETE /members/:user
     await close();
   });
 
-  it("16. sync called after POST role-update: updated member's thread left_at cleared", async () => {
-    const s = extBaseState();
-    s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
-    s.message_thread_members.push({
-      thread_id: THREAD_ID,
-      user_id: BOB_ID,
-      role: "invited",
-      left_at: "2024-01-01T00:00:00.000Z",
+  // Only admin/member are valid thread roles. A stale admin role on an
+  // active interval follows the trip change. A closed interval does not.
+  for (const leftAt of [null, "2024-01-01T00:00:00.000Z"]) {
+    it("16. POST role update " + (leftAt ? "preserves a prior chat exit" : "synchronizes an active role"), async () => {
+      const s = extBaseState();
+      s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+      s.message_thread_members.push({thread_id: THREAD_ID, user_id: BOB_ID, role: "admin", left_at: leftAt});
+      const { port, close } = await startServerExt(s, makeFakeClientExt);
+      try {
+        const r = await post(port, `/api/trips/${TRIP_ID}/members`, "alice-tok", { userId: BOB_ID, role: "member" });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal(r.body.status, "updated");
+        await flushMicrotasks();
+        const rows=s.message_thread_members.filter(m => m.thread_id===THREAD_ID && m.user_id===BOB_ID);
+        assert.equal(rows.length,1);
+        assert.equal(rows[0]?.left_at,leftAt);
+        assert.equal(rows[0]?.role,leftAt ? "admin" : "member");
+      } finally { await close(); }
     });
-    const { port, close } = await startServerExt(s, makeFakeClientExt);
-
-    const r = await post(port, `/api/trips/${TRIP_ID}/members`, "alice-tok", { userId: BOB_ID, role: "member" });
-    assert.equal(r.status, 200, `expected 200 updated, got ${r.status}: ${JSON.stringify(r.body)}`);
-    assert.equal(r.body.status, "updated");
-
-    await flushMicrotasks();
-
-    const bobThread = s.message_thread_members.find(
-      (m) => m.thread_id === THREAD_ID && m.user_id === BOB_ID,
-    );
-    assert.ok(bobThread, "Bob's message_thread_members row should still exist");
-    assert.equal(
-      bobThread!.left_at,
-      null,
-      "syncTripChatMembers should have cleared Bob's left_at after he became an accepted member",
-    );
-
-    await close();
-  });
+  }
 
   it("17. sync called after DELETE remove: removed member gets left_at set in thread", async () => {
     const s = extBaseState();

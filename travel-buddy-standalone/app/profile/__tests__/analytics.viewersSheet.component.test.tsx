@@ -106,14 +106,14 @@ describe('ProfileAnalyticsScreen — viewers sheet open / close', () => {
     );
 
     // The sheet should not be visible yet.
-    expect(view.queryByText('Profile viewers · 7 days')).toBeNull();
+    expect(view.queryByText('Profile viewers')).toBeNull();
 
     // ── Open: tap the Profile Views card ─────────────────────────────────────
     fireEvent.press(view.getByLabelText('Open profile viewers list'));
 
     // The sheet title is the unique signal that it became visible.
     await waitFor(() =>
-      expect(view.getByText('Profile viewers · 7 days')).toBeTruthy(),
+      expect(view.getByText('Profile viewers')).toBeTruthy(),
     );
 
     // ── Close: tap the X button inside the sheet ──────────────────────────────
@@ -121,7 +121,7 @@ describe('ProfileAnalyticsScreen — viewers sheet open / close', () => {
 
     // The sheet title must be gone once viewersSheetVisible is false.
     await waitFor(() =>
-      expect(view.queryByText('Profile viewers · 7 days')).toBeNull(),
+      expect(view.queryByText('Profile viewers')).toBeNull(),
     );
   });
 });

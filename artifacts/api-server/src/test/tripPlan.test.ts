@@ -21,6 +21,7 @@
  * Runtime: node:test + node:assert/strict
  * Run: node --import tsx/esm --test src/test/tripPlan.test.ts
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -52,13 +53,15 @@ interface Item { id: string; trip_id: string; creator_id: string; title: string;
                  removed_at: string | null; location_is_private?: boolean | null; privacy_scope?: string | null;
                  created_at: string; updated_at: string;
                  approximate_lat?: number; approximate_lng?: number }
-interface Meetup { id: string; title: string; starts_at: string | null; location_name: string | null }
+interface Meetup { id: string; creator_id: string; title: string; starts_at: string | null; location_name: string | null }
 interface Place  { id: string; name: string; category: string; location_name: string | null;
                    approximate_lat?: number; approximate_lng?: number }
 interface Trip   { id: string; owner_id: string; plan_edit_permission?: string;
                    start_date?: string | null; end_date?: string | null }
 
 interface State {
+  afterPlanUpdate?: () => void;
+  beforePlanUpdate?: () => string | undefined;
   users:           Record<string, { id: string } | null>;
   trips:           Trip[];
   trip_members:    TM[];
@@ -66,7 +69,7 @@ interface State {
   meetups:         Meetup[];
   places:          Place[];
   /** The flag-off twin's audit rows (§55). */
-  trip_activity_log?: any[];
+  trip_activity_log?: any[]; /** A table that cannot be read. */ broken?: string;
 }
 
 function baseState(): State {
@@ -83,7 +86,7 @@ function baseState(): State {
     trip_members:    [],
     trip_plan_items: [],
     meetups: [
-      { id: MEETUP_ID, title: "Beach Meetup", starts_at: "2026-07-10T18:00:00Z", location_name: "Mactan Shore" },
+      { id: MEETUP_ID, creator_id: ALICE_ID, title: "Beach Meetup", starts_at: "2026-07-10T18:00:00Z", location_name: "Mactan Shore" },
     ],
     places: [
       { id: PLACE_ID, name: "Anzani Restaurant", category: "dining", location_name: "Banilad, Cebu",
@@ -185,8 +188,8 @@ function makeFakeClient(state: State) {
       return { data: m[0] ?? null, error: null };
     }
 
-    async function resolveList() {
-      return { data: matchedRows(), error: null };
+    async function resolveList() { if (state.broken === table) return { data: null, error: { message: `${table} unreachable` } };
+      const cols = /^[\w, ]+$/.test(_selectCols ?? "") ? _selectCols!.split(",").map((c) => c.trim()) : null; return { data: cols ? matchedRows().map((r) => Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]]))) : matchedRows(), error: null }; // only what was asked for
     }
 
     /** An insert awaited without .select().single() — the audit-row shape. */
@@ -197,10 +200,12 @@ function makeFakeClient(state: State) {
     }
 
     async function resolveUpdate() {
-      for (const row of getSource()) {
-        if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
-      }
-      return { data: null, error: null };
+      const failure = table === "trip_plan_items" && state.beforePlanUpdate?.();
+      if (failure) return { data: null, error: { message: failure } };
+      const changed = getSource().filter((row: any) => filters.every(f => f(row)));
+      for (const row of changed) Object.assign(row, _updatePayload);
+      if (table === "trip_plan_items") state.afterPlanUpdate?.();
+      return { data: _selectCols ? changed : null, error: null };
     }
 
     async function resolveDelete() {
@@ -257,7 +262,7 @@ async function get(port: number, path: string, token?: string) {
   const headers: Record<string, string> = { connection: "close" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function post(port: number, path: string, token?: string, body?: unknown) {
@@ -267,7 +272,7 @@ async function post(port: number, path: string, token?: string, body?: unknown) 
     method: "POST", headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function patch(port: number, path: string, token?: string, body?: unknown) {
@@ -277,7 +282,7 @@ async function patch(port: number, path: string, token?: string, body?: unknown)
     method: "PATCH", headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function del(port: number, path: string, token?: string) {
@@ -464,7 +469,7 @@ describe("PATCH /remove — soft-delete", () => {
     const { port, close } = await startServer(s);
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     assert.equal(r.status, 200);
-    assert.equal(r.body.items.length, 0, "removed item should not appear");
+    assert.equal(jsonRows(r.body.items).length, 0, "removed item should not appear");
     await close();
   });
 });
@@ -506,8 +511,8 @@ describe("GET /plan — GPS privacy", () => {
     const { port, close } = await startServer(s);
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     assert.equal(r.status, 200);
-    assert.equal(r.body.items.length, 1);
-    const item = r.body.items[0];
+    assert.equal(jsonRows(r.body.items).length, 1);
+    const item = jsonRows(r.body.items)[0];
     assert.equal(item.approximate_lat, undefined, "approximate_lat must not be exposed");
     assert.equal(item.approximate_lng, undefined, "approximate_lng must not be exposed");
     await close();
@@ -985,5 +990,78 @@ describe("the plan-item PATCH's flag-off twin is held to §3.3: refused arrows, 
     const bad = await patchWith(port, `/api/trips/${TRIP_ID}/plan/items/${ITEM_ID_1}`, "alice-tok", { title: "x" }, { "Idempotency-Key": "" });
     assert.equal(bad.status, 200, "an empty header is no key at all");
     await close();
+  });
+});
+
+describe("Timeline manual order", () => {
+  for (const scenario of ["failure", "throw", "lost reply", "conflict", "restore race"]) {
+    it("timeline compensates earlier writes on " + scenario, async () => {
+      const s = stateWithThreeItems({ [ALICE_ID]: "owner" });
+      s.trip_plan_items.forEach((row, i) => { row.sort_order = i; });
+      let writes = 0;
+      s.afterPlanUpdate = () => {
+        if (scenario === "lost reply" && writes === 2) throw new Error("committed but reply lost");
+      };
+      s.beforePlanUpdate = () => {
+        if (++writes !== 2 || scenario === "lost reply") return;
+        if (scenario === "throw") throw new Error("interrupted");
+        if (scenario === "conflict") { s.trip_plan_items[0].sort_order = 8; return; }
+        if (scenario === "restore race") s.trip_plan_items[2].updated_at = "2026-12-20T01:00:00Z";
+        return "write failed";
+      };
+      const { port, close } = await startServer(s);
+      try {
+        const result = await post(port, `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", {
+          orderedItemIds: [ITEM_ID_3, ITEM_ID_1, ITEM_ID_2], timeline: true,
+        });
+        assert.equal(result.status, scenario === "conflict" ? 409 : 503);
+        assert.equal(writes, scenario === "conflict" ? 3 : 4);
+        assert.deepEqual(s.trip_plan_items.map(row => row.sort_order),
+          [scenario === "conflict" ? 8 : 0, 1, scenario === "restore race" ? 0 : 2]);
+      } finally { await close(); }
+    });
+  }
+
+  it("timeline splits ties, keeps unlisted positions and refuses a time change", async () => {
+    const s = stateWithThreeItems({ [ALICE_ID]: "owner" });
+    const [first, second, third] = s.trip_plan_items;
+    first.sort_order = second.sort_order = 0;
+    const { port, close } = await startServer(s);
+    const move = (orderedItemIds: string[]) => post(port, `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", { orderedItemIds, timeline: true });
+    try {
+      const ok = await move([ITEM_ID_2, ITEM_ID_1]);
+      assert.equal(ok.status, 200);
+      assert.deepEqual((ok.body as {slots: number[]}).slots, [0, 1]);
+      const positions = () => s.trip_plan_items.map(i => i.sort_order);
+      assert.deepEqual(positions(), [1, 0, 7]);
+      third.starts_at = "2026-07-10T18:00:00Z";
+      assert.equal((await move([ITEM_ID_3, ITEM_ID_1])).status, 400);
+      assert.deepEqual(positions(), [1, 0, 7]);
+    } finally { await close(); }
+  });
+
+  it("timeline goes by the place in the plan, not by the stored digits", async () => {
+    const s = stateWithThreeItems({ [ALICE_ID]: "owner" });
+    Object.assign(s.trips[0]!, { timezone: "Asia/Tokyo" });
+    const [dinner, show, copied] = s.trip_plan_items;
+    Object.assign(dinner!, { day_date: "2026-07-10", starts_at: "2026-07-10T19:00:00+00:00" });
+    Object.assign(show!, { source_type: "event", day_date: "2026-07-10", starts_at: "2026-07-10T19:00:00+00:00" });
+    Object.assign(copied!, { source_type: "meetup", source_id: MEETUP_ID, day_date: null, starts_at: "2026-07-10T19:00:00+00:00" });
+    const { port, close } = await startServer(s);
+    const move = async (...orderedItemIds: string[]) => (await post(port, `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", { orderedItemIds, timeline: true })).status;
+    try {
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 400, "19:00 UTC is the night after a dinner at 19:00 in Tokyo");
+      assert.equal(await move(ITEM_ID_3, ITEM_ID_1), 200, "a meetup is stored without a day and stands on it all the same");
+      show!.starts_at = "2026-07-10T10:00:00+00:00";
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 200, "the same moment, stored with other digits");
+      for (const [item, day] of [[dinner, "2026-07-10"], [show, "2026-07-11"]] as const) Object.assign(item!, { source_type: "place", day_date: day, starts_at: null });
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 400, "without an hour, on two days");
+      show!.day_date = "2026-07-10";
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 200, "without an hour, on one day");
+      Object.assign(show!, { source_type: "manual", source_id: "00000000-0000-4000-8000-0000000000aa", starts_at: "2026-07-10T19:00:00+00:00" });
+      const before = s.trip_plan_items.map((i) => i.sort_order); s.broken = "trip_reservations";
+      assert.equal(await move(ITEM_ID_2, ITEM_ID_1), 503, "nobody can tell how the hour of a booking is written while the booking cannot be read");
+      assert.deepEqual(s.trip_plan_items.map((i) => i.sort_order), before, "and nothing is moved");
+    } finally { await close(); }
   });
 });

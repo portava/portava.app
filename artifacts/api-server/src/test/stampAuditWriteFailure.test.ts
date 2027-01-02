@@ -144,7 +144,7 @@ function makeClient({ auditInsertFails }: { auditInsertFails: boolean }) {
       },
       then: (resolve: any, reject: any) => {
         applyUpdate();
-        const error = insertFailed ? { message: AUDIT_ERROR_MSG } : null;
+        const error = insertFailed ? { code: "57014", message: AUDIT_ERROR_MSG } : null;
         return Promise.resolve({ data: insertFailed ? null : filtered, error, count: filtered.length }).then(resolve, reject);
       },
     };
@@ -204,7 +204,7 @@ describe("writeAuditLog failure surfacing", () => {
     assert.ok(joined.includes("clear_cleanup_error"), "log must include the action");
     assert.ok(joined.includes(CATALOG_ID), "log must include the catalog_id");
     assert.ok(joined.includes(ADMIN_USER_ID), "log must include the admin_id");
-    assert.ok(joined.includes(AUDIT_ERROR_MSG), "log must include the underlying DB error");
+    assert.ok(joined.includes("57014") && !joined.includes(AUDIT_ERROR_MSG), "log must include the code of the DB error, and not its text, which can repeat a refused row");
   });
 
   it("does not log an audit-failure error when the audit insert succeeds", async () => {

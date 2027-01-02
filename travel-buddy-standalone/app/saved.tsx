@@ -1,23 +1,30 @@
 /**
  * Saved — Collections hub screen.
  *
- * Shows all of the user's collections as a grid of cards.
+ * What is kept outside a collection is a wall of tiles, one for each kind. Below it the collections, as stacks of prints.
  * Tapping a collection opens its items list within the same screen.
  * The Saved places entry includes Discovery and map wishlist bookmarks.
  */
 import React, { useState, useCallback, useRef } from 'react';
+import { savedPlacePath } from '../src/lib/savedPlaceDestination.ts';
+import { savedHashtagTarget } from '../src/services/hashtag';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, FlatList, StyleSheet,
-  ActivityIndicator, Pressable, Animated, TextInput, Modal,
-} from 'react-native';
-import { CachedImage } from '../src/components/CachedImage';
+  ActivityIndicator, Pressable, Animated, Keyboard, BackHandler, useWindowDimensions,
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput, useDraftDismiss } from '../src/components/ui/Modal.tsx';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
-import { getPlaceCategoryFallback } from '../src/utils/placeCategoryFallback';
-import { useFocusEffect, router } from 'expo-router';
+import { useFocusEffect, router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../src/components/ui/AppHeader';
-import { color, space, radius, shadow, type as t } from '../src/theme/tokens';
+import { color, space, avatar, layout } from '../src/theme/tokens';
+import { brand, corner, voice } from '../src/theme/brand.ts';
+import { choice, DANGER, field, sheet } from '../src/components/ui/formKit.tsx';
+import { ShimmerBox } from '../src/components/ui/ShimmerBox.tsx'; import { ImagePressable } from '../src/components/ui/ImagePressable.tsx';
+import { GLASS, MediaTile } from '../src/components/photoPage.tsx';
+import { SavedListHead } from '../src/components/SavedListHead.tsx';
+import { wall, WayTile } from '../src/components/WayTile.tsx';
 import {
   readCollections, createCollection, deleteCollection, updateCollection,
   getCollectionItems,
@@ -30,43 +37,42 @@ import { KeyboardSafeView } from '../src/components/ui/KeyboardSafeView.tsx';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 import {
-  Bookmark, FolderPlus, Folder, Trash2, X, ChevronRight,
-  ChevronLeft, MapPin, User, Image as ImageIcon, Hash, CalendarDays,
-  Pencil, ChevronRight as NavArrow, BookmarkX,
+  Bookmark, BookmarkX, CalendarDays, EyeOff, Folder, FolderPlus, Gem, Hash, Image as ImageIcon, MapPin, Pencil, Plane, Trash2, User, X, type LucideIcon,
 } from 'lucide-react-native';
 
 // ── Suggested starter collections ────────────────────────────────────────────
 const STARTER_SUGGESTIONS = ['Food', 'Nightlife', 'Beaches', 'Hidden Gems', 'Future Trips'];
 
 // ── Entity type icon ──────────────────────────────────────────────────────────
-function EntityIcon({ type, size = 14 }: { type: string; size?: number }) {
-  const c = color.mute;
-  switch (type) {
-    case 'place':   return <MapPin size={size} color={c} />;
-    case 'profile': return <User size={size} color={c} />;
-    case 'hashtag': return <Hash size={size} color={c} />;
-    case 'event':   return <CalendarDays size={size} color={c} />;
-    default:        return <ImageIcon size={size} color={c} />;
-  }
-}
+const KIND_ICONS: Record<string, LucideIcon> = { place: MapPin, profile: User, hashtag: Hash, event: CalendarDays, trip: Plane, gem: Gem };
 
 // ── Entity routing ───────────────────────────────────────────────────────────
 function routeForItem(item: CollectionItem): string | null {
   switch (item.entityType) {
     case 'post':      return `/post/${item.entityId}`;
-    case 'event':     return `/event/${item.entityId}`;
+    case 'event':     return item.title?.trim() ? `/event/${encodeURIComponent(item.entityId)}` : null;
     case 'trip':      return `/trip/${item.entityId}`;
     // entityId is the profile's user id (uuid) — the /u/ route resolves
     // uuid params to the canonical handle via its UuidHandleRedirect fallback.
     case 'profile':   return `/u/${item.entityId}`;
-    case 'place':     return `/place/${encodeURIComponent(item.placeId ?? item.entityId)}`;
-    case 'hashtag':   return `/hashtag/${item.title?.startsWith('#') ? item.title.slice(1) : item.entityId}`;
+    case 'place': {
+      const { placeId, placeKey } = item;
+      if (!item.title?.trim() || !placeId) return null;
+      return savedPlacePath(placeId, 'place', { placeId, key: placeKey ?? placeId });
+    }
+    case 'hashtag': {
+      const tag = savedHashtagTarget(item.hashtagSlug, item.entityId);
+      return tag ? `/hashtag/${tag.slug}?savedHashtagId=${tag.id}` : null;
+    }
     case 'memory':    return `/memory/${encodeURIComponent(item.entityId)}`;
-    case 'gem':       return `/gems/${encodeURIComponent(item.entityId)}`;
+    case 'gem':       return item.title?.trim() ? `/gems/${encodeURIComponent(item.entityId)}` : null;
     case 'highlight': return `/highlights/${encodeURIComponent(item.entityId)}`;
     default:          return null;
   }
 }
+
+/** With large letters half a line holds no words: the tiles then stand one below the other. */
+const useOneByOne = () => useWindowDimensions().fontScale > 1.3;
 
 // ── Collection grid card ──────────────────────────────────────────────────────
 interface CollectionCardProps {
@@ -77,108 +83,94 @@ interface CollectionCardProps {
   deleting?: boolean;
 }
 
+/** A stack of prints: the cover on top, the edges of two more behind it. */
 function CollectionCard({ col, onPress, onDelete, onRename, deleting }: CollectionCardProps) {
+  const oneByOne = useOneByOne();
   return (
-    <Pressable
-      style={({ pressed }) => [s.colCard, pressed && { opacity: 0.8 }]}
-      onPress={onPress}
-      disabled={deleting}
-    >
-      <View style={s.colCoverPlaceholder}>
-        <Folder size={28} color={color.signal} />
-      </View>
-      <View style={s.colCardBody}>
-        <Text style={s.colName} numberOfLines={1}>{col.name}</Text>
+    <View style={[oneByOne ? s.colAlone : s.colCard, deleting && s.leaving]}>
+      <ImagePressable accessibilityRole="button"
+        style={({ pressed }) => [pressed && choice.pressed]}
+        onPress={onPress}
+        disabled={deleting}
+      >
+        <View style={s.stack}>
+          <View style={[s.print, s.printLast]} />
+          <View style={[s.print, s.printSecond]} />
+          <MediaTile uri={col.coverUrl} icon={col.isDefault ? Bookmark : Folder} orange={!col.isDefault && col.position % 2 === 1} shade="none" style={s.printFirst} />
+        </View>
+        <Text style={s.colName} numberOfLines={2}>{col.name}</Text>
         <Text style={s.colMeta}>
           {col.itemCount} {col.itemCount === 1 ? 'item' : 'items'}
         </Text>
-      </View>
-      <View style={s.colCardActions}>
-        {!col.isDefault && onRename && (
+      </ImagePressable>
+      {col.isDefault ? null : <View style={s.colCardActions}>
+        {onRename && (
           <Pressable
-            hitSlop={8}
-            onPress={(e) => { (e as any).stopPropagation?.(); onRename(); }}
-            style={s.actionBtn}
+            hitSlop={4}
+            onPress={onRename} accessibilityRole="button"
+            style={({ pressed }) => [s.actionBtn, pressed && choice.pressed]}
             disabled={deleting}
             accessibilityLabel={`Rename ${col.name}`}
           >
-            <Pencil size={14} color={color.mute} />
+            <Pencil size={17} strokeWidth={2.2} color={brand.ink} />
           </Pressable>
         )}
-        {!col.isDefault && onDelete && (
+        {onDelete && (
           <Pressable
-            hitSlop={8}
-            onPress={(e) => { (e as any).stopPropagation?.(); onDelete(); }}
-            style={s.actionBtn}
+            hitSlop={4}
+            onPress={() => { onDelete(); }} accessibilityRole="button"
+            style={({ pressed }) => [s.actionBtn, pressed && choice.pressed]}
             disabled={deleting}
-            accessibilityLabel={`Delete ${col.name}`}
+            accessibilityLabel={`Delete ${col.name}`} accessibilityState={{ busy: deleting }}
           >
-            {deleting ? <ActivityIndicator size="small" color={color.mute} /> : <Trash2 size={14} color={color.mute} />}
+            {deleting ? <ActivityIndicator size="small" color={brand.ink} /> : <Trash2 size={17} strokeWidth={2.2} color={brand.ink} />}
           </Pressable>
         )}
-        <ChevronRight size={16} color={color.faint} />
-      </View>
-    </Pressable>
-  );
-}
-
-// ── Collection item row ────────────────────────────────────────────────────────
-function PlaceThumb({ coverUrl }: { coverUrl: string | null }) {
-  const fallback = getPlaceCategoryFallback('places');
-  const [failed, setFailed] = React.useState(false);
-  if (coverUrl && !failed) {
-    return (
-      <View style={s.placeThumb} testID="place-collection-thumb">
-        <CachedImage
-          source={{ uri: coverUrl }}
-          style={s.placeThumbImg}
-          resizeMode="cover"
-          onError={() => setFailed(true)}
-        />
-      </View>
-    );
-  }
-  return (
-    <View
-      style={[s.placeThumb, s.placeThumbFallback, { backgroundColor: fallback.color + '20' }]}
-      testID="place-collection-thumb"
-    >
-      <Text style={s.placeThumbEmoji}>{fallback.emoji}</Text>
+      </View>}
     </View>
   );
 }
 
+// ── Collection item tile ───────────────────────────────────────────────────────
 function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrganize: (item: CollectionItem) => void }) {
-  const dest = routeForItem(item);
+  const dest = routeForItem(item), oneByOne = useOneByOne();
   const isPlace = item.entityType === 'place';
-  const inner = (
-    <View style={s.itemRow}>
-      {isPlace ? (
-        <PlaceThumb coverUrl={item.coverUrl} />
-      ) : (
-        <View style={s.itemIcon}>
-          <EntityIcon type={item.entityType} size={15} />
+  const title = item.entityType === 'hashtag' ? (dest ? `#${item.hashtagSlug}` : null) : item.title?.trim() || null;
+  const missingLabel = item.entityType === 'event' ? 'Event unavailable' : isPlace ? 'Place unavailable'
+    : item.entityType === 'gem' ? 'Gem unavailable' : item.entityType === 'hashtag' ? 'Hashtag unavailable'
+    : item.entityType === 'profile' ? 'Profile unavailable' : `${item.entityType.charAt(0).toUpperCase()}${item.entityType.slice(1)} unavailable`;
+  const Icon = KIND_ICONS[item.entityType] ?? ImageIcon;
+  const kind = `${item.entityType.charAt(0).toUpperCase()}${item.entityType.slice(1)}`;
+  const cover = dest ? item.coverUrl : null, onOrange = !cover && ['hashtag', 'trip', 'place'].includes(item.entityType);
+  const inner = dest ? (
+    <MediaTile uri={cover} bare orange={onOrange} shade="words" style={s.item}>
+      <View style={s.itemBody} testID={isPlace ? 'place-collection-thumb' : undefined}>
+        <Icon size={23} strokeWidth={2.2} color={onOrange ? brand.ink : cover ? brand.paper : brand.accent} />
+        <View>
+          <Text style={[s.itemTitle, onOrange && s.onOrange]} numberOfLines={3}>{title ?? missingLabel}</Text>
+          <Text style={[s.itemMeta, onOrange && s.onOrange]}>{kind}</Text>
         </View>
-      )}
-      <View style={s.itemBody}>
-        <Text style={s.itemTitle} numberOfLines={1}>
-          {item.title ?? item.entityId.slice(0, 8)}
-        </Text>
-        <Text style={s.itemMeta}>{isPlace ? 'Place' : item.entityType}</Text>
       </View>
-      {dest ? <NavArrow size={14} color={color.faint} /> : null}
+    </MediaTile>
+  ) : (
+    <View style={[s.item, s.itemLost]}>
+      <EyeOff size={23} strokeWidth={2.2} color={brand.ink} />
+      <View>
+        <Text style={[s.itemTitle, s.onOrange]} numberOfLines={3}>{title ?? missingLabel}</Text>
+        <Text style={[s.itemMeta, s.itemMetaLost]}>{kind}</Text>
+      </View>
     </View>
   );
 
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+    <View style={oneByOne ? s.whole : s.cell}>
       {dest ? (
-        <Pressable onPress={() => router.push(dest as any)} style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.7 }]}>
+        <ImagePressable accessibilityRole="link" accessibilityLabel={title ?? missingLabel} accessibilityValue={{ text: isPlace ? 'Place' : item.entityType }} onPress={() => router.push(dest as any)} style={({ pressed }) => pressed && choice.pressed}>
           {inner}
-        </Pressable>
-      ) : <View style={{ flex: 1 }}>{inner}</View>}
-      <Pressable onPress={() => onOrganize(item)} style={s.actionBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${item.title ?? 'item'} to collection`}>
-        <FolderPlus size={20} color={color.deep} />
+        </ImagePressable>
+      ) : inner}
+      <Pressable onPress={() => onOrganize(item)} style={({ pressed }) => [s.organize, pressed && choice.pressed]} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Add ${title ?? 'item'} to collection`}>
+        <FolderPlus size={20} strokeWidth={2.2} color={brand.paper} />
       </Pressable>
     </View>
   );
@@ -193,7 +185,7 @@ interface CollectionItemsViewProps {
 }
 
 function CollectionItemsView({ collection, onBack, onOrganize, revision }: CollectionItemsViewProps) {
-  const navBarScrollHandler = useNavBarScrollHandler();
+  'use no memo'; const navBarScrollHandler = useNavBarScrollHandler(), oneByOne = useOneByOne();
   const [items, setItems]     = useState<CollectionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);
@@ -244,32 +236,24 @@ function CollectionItemsView({ collection, onBack, onOrganize, revision }: Colle
   };
 
   const subHeader = (
-    <View style={s.subHeader}>
-      <Pressable onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel="Back to collections">
-        <ChevronLeft size={22} color={color.ink} />
-      </Pressable>
-      <Text style={s.subHeaderTitle} numberOfLines={1}>{collection.name}</Text>
-      <Text style={s.subHeaderMeta}>
-        {collection.itemCount} {collection.itemCount === 1 ? 'item' : 'items'}
-      </Text>
-    </View>
+    <SavedListHead name={collection.name} backLabel="Back to collections" onBack={onBack} count={`${collection.itemCount} ${collection.itemCount === 1 ? 'item' : 'items'}`} />
   );
 
   return (
     <View style={{ flex: 1 }}>
       {loading ? (
         <View style={{ flex: 1 }}>
-          {subHeader}
-          <View style={s.center}><ActivityIndicator color={color.signal} /></View>
+          <View style={s.headAlone}>{subHeader}</View>
+          <Waiting label="Loading this collection" />
         </View>
       ) : loadFailed ? (
         <View style={{ flex: 1 }}>
-          {subHeader}
+          <View style={s.headAlone}>{subHeader}</View>
           <ErrorState message="This collection could not be loaded. Please try again." onRetry={() => void load()} />
         </View>
       ) : items.length === 0 ? (
         <View style={{ flex: 1 }}>
-          {subHeader}
+          <View style={s.headAlone}>{subHeader}</View>
           <EmptyState
             icon={BookmarkX}
             title="Nothing saved here yet"
@@ -278,10 +262,13 @@ function CollectionItemsView({ collection, onBack, onOrganize, revision }: Colle
         </View>
       ) : (
         <FlatList
+          key={oneByOne ? 'one' : 'two'}
           testID="saved-collection-items"
           data={items}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={{ padding: space.lg, gap: space.sm }}
+          numColumns={oneByOne ? 1 : 2}
+          columnWrapperStyle={oneByOne ? undefined : s.pair}
+          contentContainerStyle={s.list}
           renderItem={({ item }) => <CollectionItemRow item={item} onOrganize={onOrganize} />}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
@@ -293,7 +280,7 @@ function CollectionItemsView({ collection, onBack, onOrganize, revision }: Colle
               {moreFailed ? <ErrorState message="More saved items could not be loaded." onRetry={() => void loadMore()} /> : null}
               {loadingMore ? (
                 <View style={{ paddingVertical: space.lg, alignItems: 'center' }}>
-                  <ActivityIndicator color={color.signal} />
+                  <ActivityIndicator color={brand.ink} />
                 </View>
               ) : null}
               <NavBarFiller />
@@ -301,6 +288,15 @@ function CollectionItemsView({ collection, onBack, onOrganize, revision }: Colle
           }
         />
       )}
+    </View>
+  );
+}
+
+/** The shape of what is on its way: two tiles in a row. */
+function Waiting({ label, height = 190 }: { label: string; height?: number }) {
+  return (
+    <View style={s.waiting} accessible accessibilityLabel={label} accessibilityState={{ busy: true }}>
+      {[0, 1].map(row => <View key={row} style={s.waitingPair}>{[0, 1].map(n => <View key={n} style={s.cell}><ShimmerBox height={height} borderRadius={corner.tile} /></View>)}</View>)}
     </View>
   );
 }
@@ -341,22 +337,23 @@ function CreateCollectionModal({
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={s.modalBackdrop} onPress={onClose} />
+      <View style={s.modalBackdrop} />
       <KeyboardSafeView contentContainerStyle={s.modalContainer}>
+      <BesideTheBox onClose={onClose} />
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
-          <Text style={s.modalTitle}>New collection</Text>
-          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close new collection">
-            <X size={20} color={color.ink} />
-          </Pressable>
+          <Text accessibilityRole="header" style={s.modalTitle}>New collection</Text>
+          <DraftDismiss style={sheet.close} accessibilityRole="button" onPress={onClose} hitSlop={8} accessibilityLabel="Close new collection">
+            <X size={21} strokeWidth={2.3} color={brand.ink} />
+          </DraftDismiss>
         </View>
-        <TextInput
-          style={s.modalInput}
+        <DraftInput
+          style={[field.box, field.typed, field.on, s.modalInput]}
           value={name}
           editable={!loading}
           onChangeText={setName}
-          placeholder="Collection name"
-          placeholderTextColor={color.faint}
+          placeholder="Collection name" accessibilityLabel="Collection name"
+          placeholderTextColor={brand.secondary}
           autoFocus
           maxLength={120}
           returnKeyType="done"
@@ -365,27 +362,38 @@ function CreateCollectionModal({
         {suggestions.length > 0 && (
           <View style={s.suggestRow}>
             {suggestions.map((sug) => (
-              <Pressable key={sug} style={chips.chip} onPress={() => setName(sug)} disabled={loading}>
-                <Text style={chips.chipLabel}>{sug}</Text>
+              <Pressable accessibilityRole="button" key={sug} style={({ pressed }) => [choice.chip, pressed && choice.pressed]} onPress={() => setName(sug)} disabled={loading}>
+                <Text style={choice.text}>{sug}</Text>
               </Pressable>
             ))}
           </View>
         )}
-        {error ? <Text accessibilityRole="alert" style={{ color: color.signal }}>{error}</Text> : null}
+        {error ? <Text accessibilityRole="alert" style={field.error}>{error}</Text> : null}
         <Pressable
-          style={[s.modalConfirm, (!name.trim() || loading) && s.btnDisabled]}
+          accessibilityRole="button"
+          accessibilityLabel="Create"
+          accessibilityState={{ busy: Boolean(loading) }}
+          style={({ pressed }) => [sheet.main, !name.trim() && sheet.mainOff, pressed && choice.pressed]}
           onPress={handleCreate}
           disabled={!name.trim() || loading}
         >
           {loading
-            ? <ActivityIndicator size="small" color={color.onInk} />
-            : <Text style={s.modalConfirmText}>Create</Text>
+            ? <ActivityIndicator size="small" color={brand.ink} />
+            : <Text style={[sheet.mainText, !name.trim() && sheet.mainTextOff]}>Create</Text>
           }
         </Pressable>
       </View>
       </KeyboardSafeView>
     </Modal>
   );
+}
+
+/**
+ * What a tap beside the box meets: the list that holds the box fills the screen, so nothing behind it can be tapped.
+ * With the keyboard open the first tap only puts that away, or a name half typed would be gone.
+ */
+function BesideTheBox({ onClose }: { onClose: () => void }) { const dismiss = useDraftDismiss();
+  return <Pressable accessible={false} testID="beside-the-box" style={StyleSheet.absoluteFill} onPress={() => { if (Keyboard.isVisible()) Keyboard.dismiss(); else dismiss(onClose); }} />;
 }
 
 // ── Rename collection modal ───────────────────────────────────────────────────
@@ -419,37 +427,41 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
 
   return (
     <Modal visible={!!collection} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={s.modalBackdrop} onPress={onClose} />
+      <View style={s.modalBackdrop} />
       <KeyboardSafeView contentContainerStyle={s.modalContainer}>
+      <BesideTheBox onClose={onClose} />
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
-          <Text style={s.modalTitle}>Rename collection</Text>
-          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close rename collection">
-            <X size={20} color={color.ink} />
-          </Pressable>
+          <Text accessibilityRole="header" style={s.modalTitle}>Rename collection</Text>
+          <DraftDismiss style={sheet.close} accessibilityRole="button" onPress={onClose} hitSlop={8} accessibilityLabel="Close rename collection">
+            <X size={21} strokeWidth={2.3} color={brand.ink} />
+          </DraftDismiss>
         </View>
-        <TextInput
-          style={s.modalInput}
+        <DraftInput
+          style={[field.box, field.typed, field.on, s.modalInput]}
           value={name}
           editable={!loading}
           onChangeText={setName}
-          placeholder="Collection name"
-          placeholderTextColor={color.faint}
+          placeholder="Collection name" accessibilityLabel="Collection name"
+          placeholderTextColor={brand.secondary}
           autoFocus
           maxLength={120}
           returnKeyType="done"
           onSubmitEditing={handleRename}
           selectTextOnFocus
         />
-        {error ? <Text accessibilityRole="alert" style={{ color: color.signal }}>{error}</Text> : null}
+        {error ? <Text accessibilityRole="alert" style={field.error}>{error}</Text> : null}
         <Pressable
-          style={[s.modalConfirm, (!name.trim() || loading || name.trim() === collection?.name) && s.btnDisabled]}
+          accessibilityRole="button"
+          accessibilityLabel="Save"
+          accessibilityState={{ busy: Boolean(loading) }}
+          style={({ pressed }) => [sheet.main, (!name.trim() || name.trim() === collection?.name) && sheet.mainOff, pressed && choice.pressed]}
           onPress={handleRename}
           disabled={!name.trim() || loading || name.trim() === collection?.name}
         >
           {loading
-            ? <ActivityIndicator size="small" color={color.onInk} />
-            : <Text style={s.modalConfirmText}>Save</Text>
+            ? <ActivityIndicator size="small" color={brand.ink} />
+            : <Text style={[sheet.mainText, (!name.trim() || name.trim() === collection?.name) && sheet.mainTextOff]}>Save</Text>
           }
         </Pressable>
       </View>
@@ -458,44 +470,22 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
   );
 }
 
-// ── Saved people entry — TM-social PLAT-F16 ──────────────────────────────────
-// Saved PROFILES live in user_saves, not in a collection, so they get their
-// own row here rather than a fake collection card with a guessed count.
-function SavedPeopleEntry() {
+// ── What is saved outside a collection ───────────────────────────────────────
+/** Saved people live in user_saves (TM-social PLAT-F16) and followed hashtags are listed nowhere else: each has a tile, not a card with a guessed count. */
+function SavedEntries({ onPosts, onGems }: { onPosts: () => void; onGems: () => void }) {
   return (
-    <Pressable
-      style={s.newCollectionRow}
-      onPress={() => router.push('/saved-people' as never)}
-      accessibilityRole="button"
-      accessibilityLabel="Saved people"
-      testID="saved-people-entry"
-    >
-      <User size={18} color={color.deep} />
-      <Text style={s.newCollectionText}>Saved people</Text>
-      <View style={{ flex: 1 }} />
-      <ChevronRight size={16} color={color.mute} />
-    </Pressable>
-  );
-}
-
-// ── Saved posts ───────────────────────────────────────────────────────────────
-// A post bookmark writes post_saves, which no collection lists, so a post the
-// user saved appeared nowhere on this screen. This row opens that list
-// (src/components/SavedPostsList).
-function SavedPostsEntry({ onPress }: { onPress: () => void }) {
-  return (
-    <Pressable
-      style={s.newCollectionRow}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel="Saved posts"
-      testID="saved-posts-entry"
-    >
-      <ImageIcon size={18} color={color.deep} />
-      <Text style={s.newCollectionText}>Saved posts</Text>
-      <View style={{ flex: 1 }} />
-      <ChevronRight size={16} color={color.mute} />
-    </Pressable>
+    <View style={[wall.wall, s.kinds]}>
+      <WayTile main label="Saved places" icon={MapPin} scene="coast" style={s.places} onPress={() => router.push('/saved-places' as never)} />
+      <View style={wall.row}>
+        {/* A post bookmark writes post_saves, which no collection lists. */}
+        <WayTile label="Saved posts" icon={ImageIcon} ground="ink" testID="saved-posts-entry" style={[wall.wide, s.kind]} onPress={onPosts} />
+        <WayTile label="Saved people" icon={User} scene="crowd" testID="saved-people-entry" style={[wall.narrow, s.kind]} onPress={() => router.push('/saved-people' as never)} />
+      </View>
+      <View style={wall.row}>
+        <WayTile label="Saved gems" icon={Gem} scene="boat" style={[wall.narrow, s.kind]} onPress={onGems} />
+        <WayTile label="Hashtags you follow" icon={Hash} ground="orange" testID="followed-hashtags-entry" style={[wall.wide, s.kind]} onPress={() => router.push('/followed-hashtags' as never)} />
+      </View>
+    </View>
   );
 }
 
@@ -507,7 +497,7 @@ export default function SavedScreen() {
 }
 
 function SavedForViewer() {
-  const navBarScrollHandler = useNavBarScrollHandler();
+  const navBarScrollHandler = useNavBarScrollHandler(), oneByOne = useOneByOne();
   const [collections, setCollections]           = useState<Collection[]>([]);
   const [loading, setLoading]                   = useState(true);
   const [loadFailed, setLoadFailed]             = useState(false);
@@ -576,7 +566,8 @@ function SavedForViewer() {
     pendingDeletes.current.delete(col.id);
     setDeleting(new Set(pendingDeletes.current));
     if (ok) setCollections(previous => previous.filter(item => item.id !== col.id));
-    else showError('Couldn’t delete this collection. Try again.');
+    // The server only deletes an empty collection: nobody loses what they saved. Trying again would not help then.
+    else showError(col.itemCount > 0 ? 'Only an empty collection can be deleted. Move its items to another one first.' : 'Couldn’t delete this collection. Try again.');
   }, [showError]);
 
   const handleRenamed = useCallback((updated: Collection) => {
@@ -586,74 +577,84 @@ function SavedForViewer() {
     setRenameTarget(null);
   }, []);
 
+  // These lists replace the hub inline, including its inset-aware AppHeader.
+  const { top } = useSafeAreaInsets();
+  const inList = savedGemsOpen || savedPostsOpen || activeCollection !== null;
+  const backToCollections = useCallback(() => {
+    setSavedGemsOpen(false);
+    setSavedPostsOpen(false);
+    setActiveCollection(null);
+  }, []);
+  useFocusEffect(useCallback(() => {
+    if (!inList) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      backToCollections();
+      return true;
+    });
+    return () => sub.remove();
+  }, [inList, backToCollections]));
+
   const existingNames = collections.map((c) => c.name);
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <View testID="saved-screen" style={{ flex: 1, backgroundColor: color.paper, paddingTop: inList ? top : 0 }}>
       {savedGemsOpen ? (
-        <SavedGemsList revision={contentsRevision} onBack={() => setSavedGemsOpen(false)} onOrganize={gemId => setOrganizeItem({ entityType: 'gem', entityId: gemId })} />
+        <SavedGemsList revision={contentsRevision} onBack={backToCollections} onOrganize={gemId => setOrganizeItem({ entityType: 'gem', entityId: gemId })} />
       ) : savedPostsOpen ? (
-        <SavedPostsList revision={contentsRevision} onBack={() => setSavedPostsOpen(false)} onOrganize={(postId) => setOrganizeItem({ entityType: 'post', entityId: postId })} />
+        <SavedPostsList revision={contentsRevision} onBack={backToCollections} onOrganize={(postId) => setOrganizeItem({ entityType: 'post', entityId: postId })} />
       ) : activeCollection ? (
         <CollectionItemsView
           key={activeCollection.id}
           collection={collections.find(item => item.id === activeCollection.id) ?? activeCollection}
           revision={contentsRevision}
-          onBack={() => setActiveCollection(null)}
+          onBack={backToCollections}
           onOrganize={setOrganizeItem}
         />
       ) : (
         <>
-          <AppHeader variant="detail" title="Saved" onBack={router.back} />
-          {loading ? (
-            <View style={{ flex: 1 }}>
-              <View style={s.center}><ActivityIndicator color={color.signal} /></View>
-            </View>
+          <AppHeader variant="detail" title="Saved" onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
+          {/* The kinds are always there. Collections that were read before stay while they are read again. */}
+          {loading && collections.length === 0 ? (
+            <ScrollView contentContainerStyle={s.hub} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+              <SavedEntries onPosts={() => setSavedPostsOpen(true)} onGems={() => setSavedGemsOpen(true)} />
+              <View style={s.waitingRoom}><Waiting label="Loading your collections" height={150} /></View>
+              <NavBarFiller />
+            </ScrollView>
           ) : loadFailed && collections.length === 0 ? (
             <ScrollView
-              contentContainerStyle={s.emptyState}
+              contentContainerStyle={s.hub}
               onScroll={navBarScrollHandler}
               scrollEventThrottle={16}
             >
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved places" onPress={() => router.push('/saved-places' as never)}>
-                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved places</Text>
-              </Pressable>
-              <SavedPeopleEntry />
-              <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved gems" onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved gems</Text></Pressable>
+              <SavedEntries onPosts={() => setSavedPostsOpen(true)} onGems={() => setSavedGemsOpen(true)} />
               {/* Not the empty state: its starter chips would make duplicates of collections that exist. */}
-              <View testID="collections-load-error">
+              <View testID="collections-load-error" style={s.state}>
                 <ErrorState message="Your collections could not be loaded. They are still saved." onRetry={() => void load()} />
               </View>
               <NavBarFiller />
             </ScrollView>
           ) : collections.length === 0 ? (
             <ScrollView
-              contentContainerStyle={s.emptyState}
+              contentContainerStyle={s.hub}
               onScroll={navBarScrollHandler}
               scrollEventThrottle={16}
             >
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved places" onPress={() => router.push('/saved-places' as never)}>
-                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved places</Text>
-              </Pressable>
-              <SavedPeopleEntry />
-              <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved gems" onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved gems</Text></Pressable>
-              <EmptyState
+              <SavedEntries onPosts={() => setSavedPostsOpen(true)} onGems={() => setSavedGemsOpen(true)} />
+              <View style={s.state}><EmptyState
                 icon={Bookmark}
                 title="No collections yet"
-                description="Saved places, posts, gems and people are listed above. Save places, events, and more into collections — they'll appear here."
+                description="Saved places, posts, gems and people are listed above. Save places, events, and more into collections, and they'll appear here."
                 primaryAction={{ label: 'Create a collection', onPress: () => { setCreateName(''); setCreateOpen(true); } }}
-              />
+              /></View>
               <Text style={s.suggestLabel}>Starter ideas</Text>
               <View style={s.suggestRow}>
                 {STARTER_SUGGESTIONS.map((name) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={name}
-                    style={chips.chip}
+                    style={({ pressed }) => [choice.chip, pressed && choice.pressed]}
                     onPress={() => { setCreateName(name); setCreateOpen(true); }}
                   >
-                    <Text style={chips.chipLabel}>{name}</Text>
+                    <Text style={choice.text}>{name}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -661,23 +662,24 @@ function SavedForViewer() {
             </ScrollView>
           ) : (
             <FlatList
+              key={oneByOne ? 'one' : 'two'}
               data={collections}
               keyExtractor={(c) => c.id}
-              contentContainerStyle={{ padding: space.lg, gap: space.md }}
+              numColumns={oneByOne ? 1 : 2}
+              columnWrapperStyle={oneByOne ? undefined : s.stackPair}
+              contentContainerStyle={s.hub}
               onScroll={navBarScrollHandler}
               scrollEventThrottle={16}
               ListHeaderComponent={
                 <>
-                      <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved places" onPress={() => router.push('/saved-places' as never)}>
-                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved places</Text>
-              </Pressable>
-              <SavedPeopleEntry />
-                  <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved gems" onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved gems</Text></Pressable>
-                  <Pressable style={s.newCollectionRow} onPress={() => { setCreateName(''); setCreateOpen(true); }}>
-                    <FolderPlus size={18} color={color.deep} />
-                    <Text style={s.newCollectionText}>New collection</Text>
-                  </Pressable>
+                  <SavedEntries onPosts={() => setSavedPostsOpen(true)} onGems={() => setSavedGemsOpen(true)} />
+                  <View style={s.colsHead}>
+                    <Text accessibilityRole="header" style={s.colsTitle}>Collections</Text>
+                    <Pressable accessibilityRole="button" style={({ pressed }) => [s.newCollection, pressed && choice.pressed]} onPress={() => { setCreateName(''); setCreateOpen(true); }}>
+                      <FolderPlus size={18} strokeWidth={2.3} color={brand.paper} />
+                      <Text style={s.newCollectionText}>New collection</Text>
+                    </Pressable>
+                  </View>
                 </>
               }
               renderItem={({ item: col }) => (
@@ -741,137 +743,61 @@ function SavedForViewer() {
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
+const COLUMN = { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center' } as const;
+const HALF = { flexGrow: 1, flexShrink: 1, flexBasis: 0, maxWidth: '49%' } as const; // two in a row, and the last one alone keeps its half
+
 const s = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md },
+  hub: { ...COLUMN, paddingHorizontal: 20, paddingTop: 6, paddingBottom: space.lg },
+  kinds: { marginBottom: 30 },
+  places: { minHeight: 196 },
+  kind: { minHeight: 132 },
+  /** EmptyState and ErrorState keep their own distance from the edge of the screen. */
+  state: { marginHorizontal: -20, marginTop: -20 },
+  suggestLabel: { ...voice.card, color: brand.ink, marginBottom: space.md },
+  suggestRow: { ...choice.row },
 
-  emptyState: {
-    alignItems: 'center',
-    padding: space.lg,
-    gap: space.md,
-  },
-  emptyTitle: { ...t.heading, color: color.ink, fontSize: 17 },
-  emptySub: {
-    ...t.body, color: color.mute, textAlign: 'center',
-    paddingHorizontal: space.xl, lineHeight: 20,
-  },
+  colsHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 },
+  colsTitle: { ...voice.section, color: brand.ink },
+  newCollection: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, borderRadius: 23, backgroundColor: brand.ink, paddingHorizontal: 18, paddingVertical: 10 },
+  newCollectionText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
+  stackPair: { gap: 16, marginTop: 14 },
+  colCard: { ...HALF, maxWidth: '48%' },
+  colAlone: { width: '100%', marginTop: 14 },
+  leaving: { opacity: 0.5 },
+  stack: { paddingTop: 14, marginBottom: 10 },
+  print: { position: 'absolute', height: 80, borderRadius: 20 },
+  printLast: { top: 0, left: 22, right: 22, backgroundColor: '#DCDDE3' },
+  printSecond: { top: 7, left: 11, right: 11, backgroundColor: '#BFC0C9' },
+  printFirst: { height: 138, borderWidth: 2, borderColor: brand.paper },
+  colName: { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.45, color: brand.ink },
+  colMeta: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary, marginTop: 2, fontVariant: ['tabular-nums'] },
+  colCardActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  actionBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center' },
 
-  createFirstBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.signal,
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderRadius: radius.pill, marginTop: space.sm,
-  },
-  createFirstText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
+  list: { ...COLUMN, paddingHorizontal: 20, paddingBottom: space.xl, gap: 10 },
+  headAlone: { paddingHorizontal: 20 },
+  pair: { gap: 10 },
+  cell: { ...HALF },
+  whole: { width: '100%' },
+  waiting: { ...COLUMN, paddingHorizontal: 20, gap: 10 },
+  waitingPair: { flexDirection: 'row', gap: 10 },
+  waitingRoom: { marginHorizontal: -20 },
+  item: { minHeight: 190 },
+  itemBody: { flex: 1, justifyContent: 'space-between', gap: 20, padding: 16 },
+  itemLost: { borderRadius: corner.tile, backgroundColor: brand.soft, justifyContent: 'space-between', padding: 16 },
+  itemTitle: { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.45, color: brand.paper },
+  itemMeta: { fontSize: 14, lineHeight: 18, fontWeight: '600', letterSpacing: -0.15, color: brand.paper, marginTop: 3 },
+  itemMetaLost: { color: brand.secondary },
+  onOrange: { color: brand.ink },
+  organize: { position: 'absolute', top: 8, right: 8, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: GLASS, alignItems: 'center', justifyContent: 'center' },
 
-  suggestLabel: {
-    ...t.stamp, color: color.faint, fontSize: 11,
-    textTransform: 'uppercase', letterSpacing: 0.8,
-  },
-  suggestRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },
-
-  newCollectionRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-    marginBottom: space.sm,
-  },
-  newCollectionText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
-
-  colCard: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
-    padding: space.md, gap: space.md,
-    ...shadow.card,
-  },
-  colCoverPlaceholder: {
-    width: 52, height: 52, borderRadius: radius.sm,
-    backgroundColor: `${color.signal}12`,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  colCardBody: { flex: 1, gap: 4 },
-  colName:   { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  colMeta:   { ...t.small, color: color.mute, fontSize: 12 },
-  colCardActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  actionBtn: {
-    width: 28, height: 28, borderRadius: 8,
-    backgroundColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-
-  subHeader: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  backBtn: { padding: 4 },
-  subHeaderTitle: { ...t.heading, color: color.ink, flex: 1, fontSize: 15 },
-  subHeaderMeta:  { ...t.small, color: color.mute, fontSize: 12 },
-
-  itemRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1, borderBottomColor: `${color.haze}60`,
-  },
-  itemIcon: {
-    width: 32, height: 32, borderRadius: 8,
-    backgroundColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  itemBody:  { flex: 1, gap: 2 },
-  itemTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  itemMeta:  { ...t.small, color: color.mute, fontSize: 11, textTransform: 'capitalize' },
-
-  // Place-specific thumbnail
-  placeThumb:         { width: 40, height: 40, borderRadius: radius.sm, overflow: 'hidden' },
-  placeThumbImg:      { width: 40, height: 40 },
-  placeThumbFallback: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: color.haze },
-  placeThumbEmoji:    { fontSize: 18 },
-
-  modalBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-  },
-  modalBox: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg, padding: space.lg, gap: space.md,
-    ...shadow.float,
-  },
+  modalBackdrop: { ...sheet.shade },
+  modalBox: { width: '100%', maxWidth: 480, alignSelf: 'center', backgroundColor: brand.paper, borderRadius: corner.card, padding: 20, gap: 16 },
   modalContainer: { flexGrow: 1, justifyContent: 'center', padding: space.lg },
-  modalHeader: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-  },
-  modalTitle:       { ...t.heading, color: color.ink, fontSize: 16 },
-  modalInput: {
-    borderWidth: 1.5, borderColor: color.signal,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.md,
-    fontSize: 14, color: color.ink,
-  },
-  modalConfirm: {
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-    alignItems: 'center',
-  },
-  modalConfirmText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
-  btnDisabled:      { opacity: 0.5 },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  modalTitle: { ...voice.section, flex: 1, color: brand.ink },
+  modalInput: { fontSize: 18, fontWeight: '700' },
 
-  errorToast: {
-    position: 'absolute', bottom: 24, left: space.lg, right: space.lg,
-    backgroundColor: '#DC2626',
-    borderRadius: radius.sm,
-    paddingHorizontal: space.md, paddingVertical: 10,
-    alignItems: 'center',
-  },
-  errorToastText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-});
-
-const chips = StyleSheet.create({
-  chip: {
-    paddingHorizontal: space.md, paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1, borderColor: color.haze,
-  },
-  chipLabel: { ...t.small, color: color.mute, fontSize: 12 },
+  errorToast: { position: 'absolute', bottom: 24, left: 20, right: 20, marginHorizontal: 'auto', maxWidth: 480, backgroundColor: DANGER, borderRadius: 18, paddingHorizontal: 18, paddingVertical: 14 },
+  errorToastText: { color: brand.paper, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2 },
 });

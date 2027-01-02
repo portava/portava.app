@@ -38,7 +38,7 @@ export const IMAGE_LABEL_STRINGS = {
   reference_ai_full:
     'Created using verified images of this location. Some presentation details may have been adjusted.',
   illustrative_full:
-    'Illustrative image — this does not show the actual location.',
+    'Illustrative image. This does not show the actual location.',
 
   /** Info sheet */
   info_sheet_title:         'About this image',
@@ -46,7 +46,7 @@ export const IMAGE_LABEL_STRINGS = {
   /** Report flow */
   report_action_label:      'Report image',
   report_reason_label:      'This image does not match the place',
-  report_confirm_title:     "Thanks — we'll review this",
+  report_confirm_title:     "Thanks. We'll review this",
   report_confirm_body:
     "We'll look into whether this image accurately shows the place and take action if needed.",
   report_cancel:            'Cancel',

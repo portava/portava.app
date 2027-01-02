@@ -65,7 +65,7 @@ it('appends another page and does not erase existing results on a page failure',
     .mockResolvedValueOnce({ trails: [{ ...first, id: 'second', title: 'Harbor walk' }], next: null });
   const ui = await render(<TrailReviewsScreen />);
   await fireEvent.press(await ui.findByLabelText('Load more Trails'));
-  await ui.findByText('Offline');
+  await ui.findByText('The queue could not be loaded. Check your connection.');
   expect(ui.getByText('Quiet gardens')).toBeTruthy();
   await fireEvent.press(ui.getByLabelText('Load more Trails'));
   await ui.findByText('Harbor walk');

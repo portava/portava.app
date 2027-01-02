@@ -5,38 +5,43 @@
  * the projections; writes nothing. Creating the proposals a replan calls
  * for is the route's decision, made only when asked.
  */
-import { loadImpactState } from "./TripImpactState.js";
+import { crewView, loadImpactState } from "./TripImpactState.js";
 import { replanDay, type ReplanConstraints, type ReplanDiff } from "./TripReplan.js";
 import { buildTripFreedomProjection } from "../projections/TripFreedomProjection.js";
 import { buildTripPulseProjection } from "../projections/TripPulseProjection.js";
 import { buildTripOpportunityProjection, straightLineEstimator } from "../projections/TripOpportunityProjection.js";
 import { evaluateRiskTriggers } from "./TripRiskTriggers.js";
 import { looksWeatherSensitive } from "./TripSignals.js";
-import { findMeetingPoint, type MeetingPointResult, type MeetingCandidate } from "./TripMeetingPoint.js";
+import { findMeetingPoint, type MeetingPointResult, type MeetingCandidate } from "./TripMeetingPoint.js"; import { liveTimeFor, placesWithDangerousCrowd } from "./TripLiveClaims.js"; import { readTripPlaceCatalogIds } from "./TripPlaceCatalogIds.js";
 import { getCrewMap, CrewMapUnavailableError } from "./TripCrewLocationService.js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { closedGemCopies, readCrewPlaces, withoutGems } from "../../../services/hiddenGems/gemPlanItems.js";
+
+import { localDayString } from "../../../services/airport/AirportTime.js";
 
 export type ReplanResult =
-  | { ok: true; day: string; diff: ReplanDiff; sourceTripVersion: number | null; unread: string[] }
+  | { ok: true; day: string; timezone: string; diff: ReplanDiff; sourceTripVersion: number | null; unread: string[] }
   | { ok: false; reason: string; message: string };
 
-export async function computeReplan(sc: any, tripId: string, userId: string, opts: { day?: string | null; constraints?: ReplanConstraints; now?: Date } = {}): Promise<ReplanResult> {
+export async function computeReplan(sc: any, tripId: string, userId: string, opts: { day?: string | null; constraints?: ReplanConstraints; now?: Date; /** The answer is passed on to the crew. */ forCrew?: boolean } = {}): Promise<ReplanResult> {
   const now = opts.now ?? new Date();
-  const day = opts.day && /^\d{4}-\d{2}-\d{2}$/.test(opts.day) ? opts.day : now.toISOString().slice(0, 10);
   const loaded = await loadImpactState(sc, tripId, { now, viewerId: userId });
   if (!loaded.ok) return { ok: false, reason: loaded.reason, message: loaded.message };
   const freedom = await buildTripFreedomProjection(sc, tripId, { now, viewerId: userId });
   if (!freedom.ok) return { ok: false, reason: freedom.reason, message: freedom.message };
+  const timezone = freedom.projection.tripBounds?.timezone ?? "UTC";
+  const day = opts.day && /^\d{4}-\d{2}-\d{2}$/.test(opts.day) ? opts.day : localDayString(timezone, now);
   const pulse = await buildTripPulseProjection(sc, tripId, userId, { now });
   const signals = pulse.ok ? pulse.projection.signals : [];
   const opp = await buildTripOpportunityProjection(sc, tripId, userId, { now, freedom: freedom.projection, pulse: pulse.ok ? pulse.projection : undefined });
-  const opportunities = opp.ok ? opp.projection.windows.flatMap((w) => w.executable) : [];
-  const st = loaded.state;
+  const opportunities = await withoutGems(sc, opp.ok ? opp.projection.windows.flatMap((w) => w.executable) : []); // the plan item the kernel makes of an accepted "add" has no source, and could not close with its gem
+  const st = opts.forCrew ? crewView(loaded.state) : loaded.state;
+  const arrivals = new Map(freedom.projection.arrivalEstimates.map(hop => [hop.commitmentId, hop.estimatedArrivalAt]));
   const triggers = evaluateRiskTriggers({
     now: now.getTime(), crewSize: st.crewIds.length || 1, signals,
-    commitments: st.commitments.map((c) => ({ id: c.id, type: c.type, startsAt: c.startsAt, requiredArrivalAt: c.requiredArrivalAt })),
+    commitments: st.commitments.map((c) => ({ id: c.id, type: c.type, startsAt: c.startsAt, requiredArrivalAt: c.requiredArrivalAt,
+      estimatedArrivalAt: arrivals.get(c.id) ?? null, participantIds: c.participantIds })),
     // `participantIds` is 2771's attendance, already derived by
     // loadImpactState (census-trips TR150). Passed as well as counted: the
     // replan's weather trigger names the same people the Today projection's
@@ -45,8 +50,8 @@ export async function computeReplan(sc: any, tripId: string, userId: string, opt
     plans: st.plans.map((p) => ({ id: p.id, title: p.title, startsAt: p.startsAt, endsAt: p.endsAt, weatherSensitive: looksWeatherSensitive(p.title), partySize: p.participantIds.length || null, participantIds: p.participantIds })),
     transport: st.transport.map((t) => ({ id: t.id, mode: t.mode, state: t.state, plannedDepartureAt: t.plannedDepartureAt, partySize: t.partySize, capacity: null })),
   });
-  const diff = replanDay({ now: now.getTime(), day, plans: st.plans, state: st, conflicts: freedom.projection.conflicts, signals, triggers, windows: freedom.projection.windows, opportunities, actorUserId: userId, constraints: opts.constraints });
-  return { ok: true, day, diff, sourceTripVersion: loaded.sourceTripVersion, unread: loaded.unread };
+  const diff = replanDay({ now: now.getTime(), day, timezone, plans: st.plans, state: st, conflicts: freedom.projection.conflicts, signals, triggers, windows: freedom.projection.windows, opportunities: opportunities ?? [], actorUserId: userId, constraints: opts.constraints });
+  return { ok: true, day, timezone, diff, sourceTripVersion: loaded.sourceTripVersion, unread: opportunities ? loaded.unread : [...loaded.unread, "hidden_gems"] };
 }
 
 export type MeetingPointComputation =
@@ -103,15 +108,20 @@ export async function computeMeetingPoint(sc: any, tripId: string, userId: strin
   // named unread rather than a refusal, and it joins the list loadImpactState
   // already started.
   const unread = [...loaded.unread];
-  const { data: savedRows, error: savedErr } = await sc.from("trip_saved_places").select("id, place_name, place_type, lat, lng").eq("trip_id", tripId);
+  const { data: savedRows, error: savedErr } = await readCrewPlaces(sc, null, sc.from("trip_saved_places").select("id, place_id, user_id, place_name, place_type, lat, lng").eq("trip_id", tripId));
   if (savedErr) unread.push("trip_saved_places");
-  const { data: rawPlanRows, error: planErr } = await sc.from("trip_plan_items").select("id, title, category, lat, lng, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).is("removed_at", null);
+  const { data: rawPlanRows, error: planErr } = await sc.from("trip_plan_items").select("id, title, category, lat, lng, source_type, source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).is("removed_at", null);
   // census-trips §81: another member's private place is no candidate, and is never named in the result.
-  const planRows = planErr ? null : withholdPrivatePlanItems((rawPlanRows ?? []) as any[], await planItemAccessFor(sc, tripId, userId));
-  if (planErr) unread.push("trip_plan_items");
-  const candidates: MeetingCandidate[] = [
-    ...((savedRows ?? []) as any[]).filter((s) => typeof s.lat === "number" && typeof s.lng === "number").map((s) => ({ id: `saved:${s.id}`, name: String(s.place_name ?? ""), point: { lat: s.lat, lng: s.lng }, placeType: s.place_type ?? null })),
-    ...((planRows ?? []) as any[]).filter((p) => typeof p.lat === "number" && typeof p.lng === "number").map((p) => ({ id: `plan:${p.id}`, name: String(p.title ?? ""), point: { lat: p.lat, lng: p.lng }, placeType: p.category === "meeting_point" ? "meeting_point" : p.category ?? null, privateAnchor: p.location_is_private === true })),
+  const planRows = planErr ? null : withholdDecidedPlanItems((rawPlanRows ?? []) as any[], await planItemAccessFor(sc, tripId, userId));
+  if (!planRows) unread.push("trip_plan_items"); const circleGems = (await closedGemCopies(sc, null, (rawPlanRows ?? []) as any[])).closed; // a meeting point is shown to the whole crew, so a gem that is not public is never one, not for its submitter either
+  // A crew is not sent to a place with a reviewed warning of a dangerous crowd, nor to one whose warnings could not be
+  // read: that is named like the other reads, and the point is worked out from the rest. Whatever else stands at the same spot is that place too.
+  const catalog = await readTripPlaceCatalogIds(sc, ((savedRows ?? []) as any[]).map((s) => s.place_id)), placeOf = (s: any) => catalog.ids.get(s.place_id) ?? "";
+  const dangerous = await placesWithDangerousCrowd(sc, [...new Set(catalog.ids.values())], liveTimeFor(now));
+  if (!dangerous || catalog.unread.size > 0) unread.push("intel_state_snapshots");
+  const crowdOf = (s: any) => ({ crowdLevel: dangerous?.has(placeOf(s)) ? "unsafe_density" : null, crowdUnread: catalog.unread.has(s.place_id) || (!dangerous && catalog.ids.has(s.place_id)) }), spot = (r: any) => `${r.lat},${r.lng}`; const doubted = new Map(((savedRows ?? []) as any[]).map((s) => [spot(s), crowdOf(s)] as const).filter(([, c]) => c.crowdLevel || c.crowdUnread)); const candidates: MeetingCandidate[] = [
+    ...((savedRows ?? []) as any[]).filter((s) => typeof s.lat === "number" && typeof s.lng === "number").map((s) => ({ id: `saved:${s.id}`, name: String(s.place_name ?? ""), point: { lat: s.lat, lng: s.lng }, placeType: s.place_type ?? null, ...(doubted.get(spot(s)) ?? crowdOf(s)) })),
+    ...((planRows ?? []) as any[]).filter((p) => typeof p.lat === "number" && typeof p.lng === "number").map((p) => ({ id: `plan:${p.id}`, name: String(p.title ?? ""), point: { lat: p.lat, lng: p.lng }, placeType: p.category === "meeting_point" ? "meeting_point" : p.category ?? null, privateAnchor: p.location_is_private === true || circleGems.has(String(p.id)), ...doubted.get(spot(p)) })),
   ];
   const chosen = opts.candidateIds && opts.candidateIds.length > 0 ? candidates.filter((c) => opts.candidateIds!.includes(c.id)) : candidates;
   const result = findMeetingPoint({

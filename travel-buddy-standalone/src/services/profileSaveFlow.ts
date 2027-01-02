@@ -13,7 +13,7 @@
  * to their field-level banners without ever swallowing partial_save.
  */
 import type { ProfileResult } from './profile.ts';
-
+import { errorCopy } from '../lib/errorCopy.ts';
 export type ProfileSaveOutcome =
   | { kind: 'saved' }
   | { kind: 'error'; message: string };
@@ -28,7 +28,7 @@ export function resolveProfileSaveOutcome<T>(
   fallbackMessage = 'Failed to save profile',
 ): ProfileSaveOutcome {
   if (res.ok) return { kind: 'saved' };
-  return { kind: 'error', message: res.message ?? fallbackMessage };
+  return { kind: 'error', message: errorCopy(res.message, fallbackMessage) };
 }
 
 /** Alert copy for the onboarding finish step. */
@@ -45,8 +45,8 @@ export const ONBOARDING_SAVE_FALLBACK_MESSAGE =
 export function buildOnboardingSaveAlert(
   res: Pick<ProfileResult<unknown>, 'ok' | 'message'>,
 ): { title: string; message: string } {
-  const message = res.message
-    ? `${res.message}\n\nYou can update your profile in Settings.`
+  const said = errorCopy(res.message, ''), message = said
+    ? `${said}\n\nYou can update your profile in Settings.`
     : ONBOARDING_SAVE_FALLBACK_MESSAGE;
   return { title: ONBOARDING_SAVE_ALERT_TITLE, message };
 }
@@ -70,16 +70,16 @@ export function classifyIdentitySaveFailure(
   const msg = res.message ?? '';
   const msgLower = msg.toLowerCase();
   if (kind === 'rate_limited') {
-    return { field: 'username', status: 'cooldown', message: msg || 'Username cannot be changed yet' };
+    return { field: 'username', status: 'cooldown', message: errorCopy(msg, 'Username cannot be changed yet') };
   }
   if ((kind === 'invalid_payload' || kind === 'conflict') && msgLower.includes('username')) {
-    return { field: 'username', status: 'taken', message: msg || 'Username not available' };
+    return { field: 'username', status: 'taken', message: errorCopy(msg, 'Username not available') };
   }
   if (
     kind === 'invalid_payload' &&
     (msgLower.includes('dateofbirth') || msgLower.includes('13 years') || msgLower.includes('date of birth'))
   ) {
-    return { field: 'dob', message: msg || 'Invalid date of birth' };
+    return { field: 'dob', message: errorCopy(msg, 'Invalid date of birth') };
   }
-  return { field: 'form', message: msg || 'Failed to save profile' };
+  return { field: 'form', message: errorCopy(msg, 'Failed to save profile') };
 }

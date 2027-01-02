@@ -119,11 +119,15 @@ describe("2315 / 2340 / 2480 — the anonymous sensing store on a real database"
   });
   after(() => {
     svc(`DELETE FROM public.${SENSING_TABLE} WHERE zone_id LIKE '${ZONE_PREFIX}%';`);
-    svc(`DELETE FROM public.${SESSIONS} WHERE issued_to_profile_id = '${issuer}';`);
-    if (issuer) deleteUser(issuer);
+    if (issuer) deleteUser(issuer); // its sessions go with the profile (2481)
     if (savedPepper === undefined) delete process.env["SENSING_CONTRIBUTOR_PEPPER"];
     else process.env["SENSING_CONTRIBUTOR_PEPPER"] = savedPepper;
   });
+
+  /** Only 2481 lets a session name its issuing profile, and these cases store such sessions. */
+  const needsIssuingProfile = () => assert.equal(
+    scalar(`SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '${SESSIONS}' AND column_name = 'issued_to_profile_id'`),
+    "1", `this database has no ${SESSIONS}.issued_to_profile_id: update 2481 is not installed`);
 
   // ── 2315: the structure the ruling requires, on the catalog ────────────────
 
@@ -354,6 +358,7 @@ describe("2315 / 2340 / 2480 — the anonymous sensing store on a real database"
   // ── 2480: sessions — the budget is consumed in SQL, the bearer stored nowhere ─
 
   it("a session stores only the bearer's HMAC; its budget is consumed atomically and refused at zero; unknown, expired and revoked are told apart; the purge removes both", () => {
+    needsIssuingProfile();
     const credential = generateSensingCredential();
     const session = buildSensingSessionRow({ credential, issuanceClass: "authenticated_profile", nowMs: NOW, budget: 2, lifetimeSeconds: 3600 });
     assert.equal(session.ok, true);
@@ -401,6 +406,7 @@ describe("2315 / 2340 / 2480 — the anonymous sensing store on a real database"
   });
 
   it("a session row cannot name a purpose outside §3's seven verbs, cannot outlive 72 h, and the contribution store carries no session column", () => {
+    needsIssuingProfile();
     const hash = deriveSensingCredentialHash(generateSensingCredential());
     const badScope = svcTry(
       `INSERT INTO public.${SESSIONS} (credential_hash, policy_version, purpose_scopes, reduction_version, issuance_class, budget_cohorts_remaining, starts_at, expires_at, issued_to_profile_id) VALUES ('${hash}', 1, ARRAY['collect','track']::text[], 1, 'authenticated_profile', 1, '${iso(NOW)}', '${iso(NOW + 3600_000)}', '${issuer}');`,

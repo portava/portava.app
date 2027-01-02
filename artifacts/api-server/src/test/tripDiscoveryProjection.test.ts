@@ -169,7 +169,7 @@ describe("TripDiscoveryProjection — the readers issue the rule in SQL and fail
     assert.equal(r.projections.length, 2);
     assert.equal(r.projections[0].generatedAt, r.generatedAt, "one generatedAt per read");
     assert.equal(r.projections[1].sourceTripVersion, 0);
-    const q = sc.recorded[0];
+    const q = sc.recorded.find((x: any) => x.table === "trips")!;
     assert.equal(q.table, "trips");
     assert.equal(q.select, TRIP_DISCOVERY_SOURCE_COLUMNS);
     assert.ok(TRIP_DISCOVERY_SOURCE_COLUMNS.includes("version"), "the source list carries trips.version (2420)");

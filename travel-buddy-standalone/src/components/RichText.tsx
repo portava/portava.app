@@ -22,8 +22,8 @@
  * Navigation routes:
  *   user   → /u/:matchToken  (by handle)
  *   trip   → /trip/:id
- *   place  → /gems/:id
- *   event  → /meetup/:id  (events are modelled as meetups in this app)
+ *   place  → /place/:id?mention=1
+ *   event  → /event/:id  (the picker reads events, not meetups)
  *   circle → long-press preview only (circles are per-user singletons, no /circle/:id route)
  *
  * TagPreviewSheet contract:
@@ -32,13 +32,15 @@
  */
 import React, { useState } from 'react';
 import { Text, StyleSheet, Alert, type TextStyle, type StyleProp } from 'react-native';
-import { router } from 'expo-router';
-import { color } from '../theme/tokens.ts';
+import { router, type Href } from 'expo-router';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
+import { closeThenRun } from '../lib/deferredNavigate.ts';
+import { brand } from '../theme/brand.ts';
 import { navigateToProfile } from '../lib/navigateToProfile.ts';
 import { TagPreviewSheet, type PreviewEntityType } from './TagPreviewSheet.tsx';
 import { removeSelfTag } from '../services/tagging.ts';
 import {
-  buildSegments,
+  buildSegments, mentionNavigationRoute,
   type RichTextEntityType,
   type RichTextTag,
   type RichTextHashtag,
@@ -74,38 +76,17 @@ export interface RichTextProps {
 
 /** Short-press navigation — routes that actually exist in the app. */
 function navigateTag(tag: RichTextTag, currentUserId?: string) {
-  switch (tag.type) {
-    case 'user':
-      // Navigate by handle (matchToken), not UUID. Self-taps → own Passport tab.
-      navigateToProfile(tag.matchToken, tag.id, currentUserId);
-      break;
-    case 'trip':
-      router.push(`/trip/${tag.id}` as any);
-      break;
-    case 'place':
-      // Hidden-gems / discovery place detail screen
-      router.push(`/gems/${tag.id}` as any);
-      break;
-    case 'event':
-      // Events are modelled as meetups in this app — app/meetup/[id].tsx
-      router.push(`/meetup/${tag.id}` as any);
-      break;
-    // 'circle' — app/circle.tsx is the viewer's own circle; there is no parameterised
-    //            /circle/:id route (circles are per-user singletons).  Long-press
-    //            preview sheet is available instead.
-    default:
-      break;
+  if (tag.type === 'user') {
+    // The profile owner handles the current viewer's own Passport.
+    navigateToProfile(tag.matchToken, tag.id, currentUserId);
+    return;
   }
+  const route = mentionNavigationRoute(tag);
+  if (route) router.push(route as Href);
 }
 
-/** Returns true only for entity types that have a real detail route. */
 function canNavigateShortPress(tag: RichTextTag): boolean {
-  return (
-    tag.type === 'user' ||
-    tag.type === 'trip' ||
-    tag.type === 'place' ||
-    tag.type === 'event'
-  );
+  return mentionNavigationRoute(tag) !== null;
 }
 
 function navigateHashtag(slug: string) {
@@ -131,11 +112,34 @@ export function RichText({
   hashtagColor,
   currentUserId,
 }: RichTextProps) {
-  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [selectedPreview, setPreview] = useState<PreviewState | null>(null);
   const [removedTagRowIds, setRemovedTagRowIds] = useState<Set<string>>(new Set());
 
   const hasTags     = (tags?.length ?? 0) > 0;
   const hasHashtags = (hashtagUsages?.length ?? 0) > 0;
+
+  const segments = hasTags || hasHashtags ? buildSegments(content, tags ?? [], hashtagUsages ?? []) : [];
+  // A refreshed post can withdraw access while the sheet is still open.
+  const available = (selection: PreviewState) => segments.some(seg => {
+    if (selection.kind === 'hashtag') {
+      return seg.kind === 'hashtag' && seg.interactive && seg.hashtag.slug === selection.hashtag.slug;
+    }
+    const target = selection.tag;
+    return seg.kind === 'mention' && seg.interactive && seg.tag.type === target.type
+      && seg.tag.id === target.id && seg.tag.matchToken === target.matchToken
+      && seg.tag.tagRowId === target.tagRowId
+      && !(target.tagRowId && removedTagRowIds.has(target.tagRowId));
+  });
+  const preview = selectedPreview && available(selectedPreview) ? selectedPreview : null;
+  const pending = React.useRef<PreviewState | null>(null);
+  React.useLayoutEffect(() => {
+    if (selectedPreview && !preview) setPreview(null);
+    if (pending.current && (preview || !available(pending.current))) pending.current = null;
+  });
+  React.useLayoutEffect(() => {
+    if (preview) return onDiscoveryScopeChange(() => setPreview(null));
+  }, [preview]);
+  React.useLayoutEffect(() => () => { pending.current = null; }, [currentUserId]);
 
   // ── Plain-text fast-path — no saved metadata → no interactivity ──────────
   if (!hasTags && !hasHashtags) {
@@ -143,7 +147,10 @@ export function RichText({
   }
 
   // ── Position-based rendering ──────────────────────────────────────────────
-  const segments = buildSegments(content, tags ?? [], hashtagUsages ?? []);
+
+  // Nested text may be read as a single accessibility element. Make the
+  // same previews and self-tag options available from its action menu.
+  const actions = new Map<string, { label: string; run: () => void }>();
 
   function renderSegment(seg: Segment, i: number): React.ReactNode {
     if (seg.kind === 'plain') {
@@ -194,10 +201,15 @@ export function RichText({
           }
         : () => setPreview({ kind: 'tag', tag: seg.tag });
 
+      actions.set('mention-' + i, {
+        label: isSelfTag ? `Tag options for ${seg.displayText}` : `Preview ${seg.displayText}`,
+        run: handleLongPress,
+      });
       return (
         <Text
           key={i}
           style={[_s.mention, mentionColor ? { color: mentionColor } : null]}
+          accessibilityRole={canNav ? 'link' : 'text'}
           onPress={canNav ? () => navigateTag(seg.tag, currentUserId) : undefined}
           onLongPress={handleLongPress}
           suppressHighlighting={canNav}
@@ -211,10 +223,15 @@ export function RichText({
     if (!seg.interactive) {
       return <Text key={i}>{seg.displayText}</Text>;
     }
+    actions.set('hashtag-' + i, {
+      label: `Preview ${seg.displayText}`,
+      run: () => setPreview({ kind: 'hashtag', hashtag: seg.hashtag }),
+    });
     return (
       <Text
         key={i}
         style={[_s.hashtag, hashtagColor ? { color: hashtagColor } : null]}
+        accessibilityRole={disableNavigation ? 'text' : 'link'}
         onPress={!disableNavigation ? () => navigateHashtag(seg.hashtag.slug) : undefined}
         onLongPress={() => setPreview({ kind: 'hashtag', hashtag: seg.hashtag })}
         suppressHighlighting={!disableNavigation}
@@ -224,15 +241,21 @@ export function RichText({
     );
   }
 
-  function handleSheetNavigate() {
+  function handleSheetNavigate(hashtagId?: string) {
     const p = preview;
-    setPreview(null);
-    if (!p) return;
-    if (p.kind === 'tag') {
-      if (canNavigateShortPress(p.tag)) navigateTag(p.tag, currentUserId);
-    } else {
-      navigateHashtag(p.hashtag.slug);
-    }
+    if (!p || pending.current) return;
+    const scope = currentDiscoveryScope();
+    pending.current = p;
+    closeThenRun(() => setPreview(null), () => {
+      if (pending.current !== p) return;
+      pending.current = null;
+      if (!isCurrentDiscoveryScope(scope)) return;
+      if (p.kind === 'hashtag') {
+        if (hashtagId) router.push(`/hashtag/${p.hashtag.slug}?savedHashtagId=${hashtagId}` as Href);
+      } else if (canNavigateShortPress(p.tag)) {
+        navigateTag(p.tag, currentUserId);
+      }
+    });
   }
 
   const sheetType: PreviewEntityType = preview
@@ -255,15 +278,21 @@ export function RichText({
       : `#${preview.hashtag.slug}`
     : '';
 
+  const spans = segments.map(renderSegment);
   return (
     <>
-      <Text style={style} numberOfLines={numberOfLines}>
-        {segments.map(renderSegment)}
+      <Text
+        style={style} numberOfLines={numberOfLines}
+        accessibilityActions={actions.size ? Array.from(actions, ([name, { label }]) => ({ name, label })) : undefined}
+        onAccessibilityAction={actions.size ? e => actions.get(e.nativeEvent.actionName)?.run() : undefined}
+      >
+        {spans}
       </Text>
       <TagPreviewSheet
         visible={!!preview}
         type={sheetType}
         id={sheetId}
+        userId={preview?.kind === 'tag' && preview.tag.type === 'user' ? preview.tag.id : undefined}
         label={sheetLabel}
         onClose={() => setPreview(null)}
         onNavigate={handleSheetNavigate}
@@ -273,6 +302,6 @@ export function RichText({
 }
 
 const _s = StyleSheet.create({
-  mention: { color: color.signal, fontWeight: '600' },
-  hashtag: { color: color.deep,   fontWeight: '600' },
+  mention: { color: brand.strong, fontWeight: '700' },
+  hashtag: { color: brand.strong, fontWeight: '700' },
 });

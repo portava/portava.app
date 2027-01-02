@@ -55,11 +55,14 @@ type FakeState = {
   trip_members?:            any[];
   circle_memberships?:      any[];
   rent_buddy_bookings?:     any[];
+  feature_flags?:     any[];
   rent_buddy_profiles?:     any[];
   rent_buddy_availability?: any[];
   user_deletion_requests?:  any[];
   posts?:                   any[];
   passport_stamps?:         any[];
+  user_stamps?:             any[];
+  content_stamps?:          any[];
   trips?:                   any[];
 };
 
@@ -75,18 +78,30 @@ function makeClient(state: FakeState) {
 
   function makeBuilder(table: string) {
     const filters: Array<(r: any) => boolean> = [];
+    let countOnly = false;
     let pendingInsert: any = null;
     let pendingUpdate: any = null;
     let upsertRow: any = null;
     let isUpsert = false;
 
+    // A subsequent GET must read the same filtered rows the PATCH changed.
+    function applyUpdate() {
+      const rows = tableRows(table).filter((r) => filters.every((f) => f(r)));
+      for (const row of rows) Object.assign(row, pendingUpdate);
+      return rows.map(row => ({ ...row }));
+    }
+
     const builder: any = {
-      select()                    { return builder; },
+      select(_columns?: string, options?: { count?: string; head?: boolean }) {
+        countOnly = options?.head === true && options.count === "exact";
+        return builder;
+      },
       eq(col: string, val: any)   { filters.push((r) => String(r[col]) === String(val)); return builder; },
       neq(col: string, val: any)  { filters.push((r) => r[col] !== val); return builder; },
       in(col: string, vals: any[]) { filters.push((r) => vals.map(String).includes(String(r[col]))); return builder; },
       is(col: string, val: any)   { filters.push((r) => val === null ? r[col] == null : r[col] === val); return builder; },
       lt(col: string, val: any)   { filters.push((r) => r[col] < val); return builder; },
+      gt(col: string, val: any)   { filters.push((r) => r[col] > val); return builder; },
       gte(col: string, val: any)  { filters.push((r) => r[col] >= val); return builder; },
       not(col: string, op: string, val: any) {
         if (op === "eq") filters.push((r) => r[col] !== val);
@@ -130,8 +145,7 @@ function makeClient(state: FakeState) {
           return Promise.resolve({ data: upsertRow ?? pendingInsert ?? null, error: null });
         }
         if (pendingUpdate) {
-          const rows = tableRows(table).filter((r) => filters.every((f) => f(r)));
-          return Promise.resolve({ data: rows[0] ? { ...rows[0], ...pendingUpdate } : null, error: null });
+          return Promise.resolve({ data: applyUpdate()[0] ?? null, error: null });
         }
         const rows = tableRows(table).filter((r) => filters.every((f) => f(r)));
         return Promise.resolve({ data: rows[0] ?? null, error: null });
@@ -141,8 +155,7 @@ function makeClient(state: FakeState) {
           return Promise.resolve({ data: upsertRow ?? pendingInsert ?? null, error: null });
         }
         if (pendingUpdate) {
-          const rows = tableRows(table).filter((r) => filters.every((f) => f(r)));
-          return Promise.resolve({ data: rows[0] ? { ...rows[0], ...pendingUpdate } : null, error: null });
+          return Promise.resolve({ data: applyUpdate()[0] ?? null, error: null });
         }
         const rows = tableRows(table).filter((r) => filters.every((f) => f(r)));
         return Promise.resolve({ data: rows[0] ?? null, error: null });
@@ -152,10 +165,10 @@ function makeClient(state: FakeState) {
           return Promise.resolve({ data: [upsertRow ?? pendingInsert], error: null }).then(onF, onR);
         }
         if (pendingUpdate) {
-          const rows = tableRows(table).filter((r) => filters.every((f) => f(r)));
-          return Promise.resolve({ data: rows, error: null }).then(onF, onR);
+          return Promise.resolve({ data: applyUpdate(), error: null }).then(onF, onR);
         }
         const rows = tableRows(table).filter((r) => filters.every((f) => f(r)));
+        if (countOnly) return Promise.resolve({ data: null, count: rows.length, error: null }).then(onF, onR);
         return Promise.resolve({ data: rows, error: null }).then(onF, onR);
       },
       catch() { return builder; },
@@ -172,6 +185,8 @@ function makeClient(state: FakeState) {
       },
     },
     from: (table: string) => makeBuilder(table),
+    // An RPC with no configured response answers PGRST202, which also simulates an
+    // installation without the optional count_content_stamps_received counter.
     rpc: async (name: string, args: unknown) => { rpcCalls.push({name,args}); return state.rpcResponses?.[name] ?? {data:null,error:{code:"PGRST202",message:"RPC transport response not configured"}}; },
     __rpcCalls: rpcCalls,
     storage: { createBucket: async () => ({ error: null }), from: () => ({ upload: async () => ({ error: null }), getPublicUrl: () => ({ data: { publicUrl: "" } }) }) },
@@ -203,12 +218,18 @@ before(async () => {
   app.use("/api", profileRouter);
   app.use("/api", profileTabsRouter);
   server = createServer(app);
-  await new Promise<void>((res) => server.listen(0, "127.0.0.1", res));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
   const addr = server.address() as { port: number };
   base = `http://127.0.0.1:${addr.port}/api`;
 });
 
-after(() => server.close());
+after(() => { if (server?.listening) server.close(); });
 
 function req(path: string, opts: { tok?: string | null; method?: string; body?: any } = {}) {
   const { tok = ME_TOK, method = "GET", body } = opts;
@@ -406,6 +427,7 @@ describe("GET /api/users/:username/passport — viewer state", () => {
 
   it("buddy provider card present when active rent_buddy_profile exists", async () => {
     const state = baseState();
+    state.feature_flags = [...(state.feature_flags ?? []), { flag: "rent_buddy_enabled", enabled: true }];
     state.rent_buddy_profiles = [{
       id: "bp-001", user_id: EVE, status: "active", admin_status: "active",
       categories: ["city_guide"], languages: ["en"], average_rating: 4.8,
@@ -618,6 +640,50 @@ describe("PATCH /api/me/profile — homeCity / homeCountry persistence", () => {
     assert.equal(r.status, 200, "valid section order must be accepted");
     const body = await r.json() as any;
     assert.deepEqual(body.passportSectionOrder, order, "passportSectionOrder must round-trip");
+  });
+
+  it("acknowledges the owner, section order and visibility together, including reset", async () => {
+    const state = baseState();
+    state.user_stamps = [
+      { user_id: ME, is_revoked: false }, { user_id: ME, is_revoked: true }, { user_id: ALICE, is_revoked: false },
+    ];
+    state.posts = [{ id: "mine", author_id: ME }, { id: "theirs", author_id: ALICE }];
+    state.content_stamps = [{ entity_id: "mine", entity_type: "post" }, { entity_id: "theirs", entity_type: "post" }];
+    const otherProfiles = () => state.profiles.filter(profile => profile.id !== ME);
+    const unchanged = structuredClone(otherProfiles());
+    setup(state);
+    const order = ["identity", "highlights", "stamps", "tabs", "dossier"];
+    for (const body of [
+      { passportSectionOrder: order, passportHiddenSections: ["stamps", "dossier"] },
+      { passportSectionOrder: null, passportHiddenSections: null },
+    ]) {
+      const changed = await req("/me/profile", { method: "PATCH", body });
+      assert.equal(changed.status, 200);
+      assert.deepEqual(otherProfiles(), unchanged);
+      for (const response of [changed, await req("/me/profile")]) {
+        const profile = await response.json() as any;
+        assert.equal(profile.id, ME);
+        assert.deepEqual(profile.passportSectionOrder, body.passportSectionOrder);
+        assert.deepEqual(profile.passportHiddenSections, body.passportHiddenSections);
+        if (response !== changed) assert.equal(profile.stampsEarned, 2);
+      }
+    }
+  });
+
+  it("does not partially reorder the profile when a request tries to hide identity", async () => {
+    setup(baseState());
+    const original = await (await req("/me/profile")).json() as any;
+    const changed = await req("/me/profile", {
+      method: "PATCH",
+      body: {
+        passportSectionOrder: ["dossier", "stamps", "highlights", "tabs", "identity"],
+        passportHiddenSections: ["identity"],
+      },
+    });
+    assert.equal(changed.status, 400);
+    const profile = await (await req("/me/profile")).json() as any;
+    assert.deepEqual(profile.passportSectionOrder, original.passportSectionOrder);
+    assert.deepEqual(profile.passportHiddenSections, original.passportHiddenSections);
   });
 
   it("accepts passportSectionOrder null (reset to canonical)", async () => {
@@ -884,10 +950,10 @@ describe("GET /api/users/:username/stamps — profile tab", () => {
 
   it("returns stamps for a public profile", async () => {
     const state = baseState();
-    // Live passport_stamps shape: stamp_type / country / city / awarded_at
+    // Live passport_stamps shape: stamp_type / country / city / awarded_at / visibility (never null)
     state.passport_stamps = [
-      { id: "s1", user_id: ALICE, stamp_type: "country", country: "France", city: null,    awarded_at: "2025-01-01T00:00:00Z" },
-      { id: "s2", user_id: ALICE, stamp_type: "city",    country: "France", city: "Paris", awarded_at: "2025-01-02T00:00:00Z" },
+      { id: "s1", user_id: ALICE, stamp_type: "country", country: "France", city: null,    visibility: "public", awarded_at: "2025-01-01T00:00:00Z" },
+      { id: "s2", user_id: ALICE, stamp_type: "city",    country: "France", city: "Paris", visibility: "public", awarded_at: "2025-01-02T00:00:00Z" },
     ];
     setup(state);
     const r = await req("/users/alice_user/stamps");
@@ -924,8 +990,8 @@ describe("GET /api/users/:username/trips — profile tab", () => {
   it("returns trips for a public profile", async () => {
     const state = baseState();
     state.trips = [
-      { id: "t1", owner_id: ALICE, title: "Paris Trip", start_date: "2025-01-01", end_date: "2025-01-07", status: "past" },
-      { id: "t2", owner_id: ALICE, title: "Rome Trip",  start_date: "2025-02-01", end_date: "2025-02-07", status: "upcoming" },
+      { id: "t1", owner_id: ALICE, title: "Paris Trip", start_date: "2025-01-01", end_date: "2025-01-07", status: "completed", visibility: "public", show_on_profile: true },
+      { id: "t2", owner_id: ALICE, title: "Rome Trip",  start_date: "2025-02-01", end_date: "2025-02-07", status: "upcoming", visibility: "public", show_on_profile: true },
     ];
     setup(state);
     const r = await req("/users/alice_user/trips");
@@ -977,7 +1043,7 @@ describe("GET /api/users/:username/events — profile tab", () => {
         // dot-notation filters (r["event.visibility"]) without traversing nested objects.
         "event.visibility": "public",
         event: { id: "ev-1", title: "Travel Meetup", starts_at: "2025-03-01T18:00:00Z", ends_at: null,
-                 city: "Paris", country: "France", cover_url: null, visibility: "public" },
+                 city: "Paris", country: "France", cover_url: null, visibility: "public", host_id: DAN, state: "open" },
       },
     ];
     setup(state);

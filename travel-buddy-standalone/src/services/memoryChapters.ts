@@ -1,3 +1,5 @@
+import { detailSession, type MemoryDetailAccess } from './memoryOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { freshToken } from './apiToken.ts';
 
 export interface LifeChapter {
@@ -15,16 +17,19 @@ export type LifeChaptersResult =
 const unavailable = (): LifeChaptersResult => ({ ok: false, message: 'Life Chapters could not be loaded. Please try again.' });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function getLifeChapters(signal?: AbortSignal): Promise<LifeChaptersResult> {
+export async function getLifeChapters(signal?: AbortSignal, access?: MemoryDetailAccess): Promise<LifeChaptersResult> {
   try {
-    const token = await freshToken();
-    if (!token) return { ok: false, message: 'Please sign in to see your Life Chapters.' };
+    const token = access ? null : await freshToken();
+    if (!access && !token) return { ok: false, message: 'Please sign in to see your Life Chapters.' };
     if (signal?.aborted) return unavailable();
-    const response = await fetch(`${process.env.EXPO_PUBLIC_API_BASE_URL ?? ''}/api/memories/graph`, {
-      headers: { Authorization: `Bearer ${token}` }, signal,
-    });
+    const response = access
+      ? await fetchOwnedApi('/api/memories/graph', { owner:detailSession(access), signal:access.signal, isCurrent:access.isCurrent })
+      : await fetch(`${process.env.EXPO_PUBLIC_API_BASE_URL ?? ''}/api/memories/graph`, {
+          headers: { Authorization: `Bearer ${token}` }, signal, cache:'no-store',
+        });
     if (!response.ok) return unavailable();
     const body = await response.json();
+    if (signal?.aborted || access?.isCurrent() === false) return unavailable();
     const graph = body?.graph;
     const nodes = graph?.levels?.LIFE_CHAPTER;
     if (!Array.isArray(nodes) || typeof graph.truncated !== 'boolean'

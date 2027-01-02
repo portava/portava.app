@@ -17,7 +17,7 @@
  * -----------------------
  * "Covered" means executed by something `pnpm check:all` invokes, because that
  * is what CI gates on. A file reachable only through a package script that no
- * workflow calls (e.g. `test:stamps`) is NOT covered — the script existing is
+ * workflow calls is NOT covered — the script existing is
  * not the same as the script running.
  *
  * The three runners are derived from their real configuration rather than

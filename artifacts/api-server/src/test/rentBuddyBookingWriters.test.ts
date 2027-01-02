@@ -73,7 +73,7 @@ describe("PAY-002 — every booking write is the API's service client", () => {
       "requireUser no longer returns the service client as `client`; `sc() ?? auth.client` could then be a user-scoped client");
   });
 
-  it("B. exactly five places INSERT a booking, each on the service client", () => {
+  it("B. exactly four places INSERT a booking, each on the service client", () => {
     const sites: string[] = [];
     for (const file of walk(SRC, [".ts"])) {
       if (file.includes(`${join("src", "test")}`) || file.endsWith(".test.ts")) continue;
@@ -86,7 +86,6 @@ describe("PAY-002 — every booking write is the API's service client", () => {
     assert.deepEqual(sites.sort(), [
       "routes/rentABuddy.ts serviceClient.insert(rent_buddy_bookings)",
       "routes/rentABuddy.ts serviceClient.insert(rent_buddy_bookings)",
-      "routes/rentABuddyMarketplace.ts svc.insert(rent_buddy_bookings)",
       "routes/rentABuddyMarketplace.ts svc.insert(rent_buddy_bookings)",
       "routes/rentABuddySpec.ts serviceClient.insert(rent_buddy_bookings)",
     ], "the set of booking INSERT sites changed. A new one must write through the service client and pass the gates the route applies (requireBookingKyc, the kill switches, the launch controls).");
@@ -127,5 +126,63 @@ describe("PAY-002 — every booking write is the API's service client", () => {
     assert.ok(direct.has("profiles"), "the scan found no `.from('profiles')` in the app, which it is known to contain: the scan is not reading the code");
     assert.deepEqual(named, [], "the app names a relation 3820 removed client privileges from; that screen must go through the API");
     for (const name of BOUNDED) assert.ok(!direct.has(name), `the app reaches ${name} through supabase-js`);
+  });
+});
+
+import { cancellationPreview, cancelReviewedBooking } from '../services/payments/bookingPayments/reviewedCancellation.js';
+describe('reviewed traveler cancellation', () => {
+  const terms = {basis:'review',changeId:'dd420ec4-0f59-42ed-a52a-71cb856096aa',step:3};
+  type Client = Parameters<typeof cancellationPreview>[0];
+  it('passes the displayed change and step to one atomic operation', async () => {
+    const calls: unknown[] = [];
+    const db = {rpc: async (name: string, args: unknown) => {
+      calls.push([name,args]); return {data: name.endsWith('_preview') ? terms : 'cancelled', error:null};
+    }} as unknown as Client;
+    const view = await cancellationPreview(db,'booking','actor');
+    assert.deepEqual(view,terms);
+    assert.equal(await cancelReviewedBooking(db,'booking','actor',view,'plans'),'cancelled');
+    assert.deepEqual(calls, [
+      ['rab_material_change_cancel_preview',{p_booking:'booking',p_traveler:'actor'}],
+      ['rab_material_change_cancel_booking',{p_booking:'booking',p_traveler:'actor',p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:'plans',p_queue_notice:true}],
+    ]);
+  });
+  it('distinguishes a rolled-back refusal from a missing reply without exposing database messages', async () => {
+    for (const [code, message, expected] of [
+      ['P0001', 'rescue_review_required', 'rescue_review_required'],
+      ['P0001', 'internal details', 'cancel_refused'],
+      [undefined, 'rescue_review_required', 'cancel_unconfirmed'],
+    ] as const) {
+      const db = {rpc: async () => ({error: {code, message}})} as unknown as Client;
+      assert.equal(await cancelReviewedBooking(db,'booking','actor',terms,null), expected);
+    }
+  });
+  it('confirms only a matching traveler cancellation with a single scoped read', async () => {
+    for (const [status, reason, expected] of [
+      ['cancelled_by_traveler', 'plans', 'cancelled'],
+      ['cancelled_by_traveler', 'another request', 'cancel_unconfirmed'],
+      ['cancelled_by_buddy', 'plans', 'cancel_unconfirmed'],
+      ['scheduled', null, 'cancel_unconfirmed'],
+    ] as const) {
+      const calls: string[] = [];
+      const db = {
+        rpc() { calls.push('write'); return { error: { message: 'reply lost' } }; },
+        from(table: string) { calls.push(table); return this; },
+        select() { return this; },
+        eq(key: string, value: string) { calls.push(key + '=' + value); return this; },
+        maybeSingle() { return { data: { status, cancellation_reason: reason }, error: null }; },
+      } as unknown as Client;
+      assert.equal(await cancelReviewedBooking(db,'booking','actor',terms,'plans'), expected);
+      assert.deepEqual(calls, ['write','rent_buddy_bookings','id=booking','traveler_id=actor']);
+    }
+  });
+  it('never retries an unconfirmed write or submits incomplete terms', async () => {
+    let writes = 0;
+    const db = {rpc: async () => { writes++; throw new Error('reply lost'); }} as unknown as Client;
+    for (const input of [undefined, {basis:'unavailable'}, {...terms,step:0}, {...terms,changeId:null}]) {
+      assert.equal(await cancelReviewedBooking(db,'booking','actor',input,null),'terms_changed');
+    }
+    assert.equal(writes,0);
+    assert.equal(await cancelReviewedBooking(db,'booking','actor',terms,null),'cancel_unconfirmed');
+    assert.equal(writes,1);
   });
 });

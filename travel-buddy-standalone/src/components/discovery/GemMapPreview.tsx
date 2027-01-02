@@ -18,8 +18,8 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
-import { MapPin, Lock, Map as MapIcon } from 'lucide-react-native';
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
+import { MapPin, Lock, Map as MapIcon } from 'lucide-react-native'; import { SpotNote } from '../gems/SpotNote.tsx'; import { brand, corner, voice } from '../../theme/brand.ts';
 
 export interface GemMapPreviewProps {
   lat: number | null;
@@ -28,43 +28,24 @@ export interface GemMapPreviewProps {
   locationLabel?: string | null;
 }
 
-import { MAP_STYLE_URL } from '../../constants/mapStyle.ts';
+import { MAP_STYLE_URL, MAP_CREDIT } from '../../constants/mapStyle.ts';
 import { openInMaps } from '../../lib/openInMaps.ts';
 import { avatar } from '../../theme/tokens.ts';
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
 const MAP_STYLE = MAP_STYLE_URL;
 
 export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemMapPreviewProps) {
   if (coordsPrecision === 'hidden') {
-    return (
-      <View style={s.placeholder}>
-        <View style={[s.iconCircle, s.iconProtected]}>
-          <Lock size={22} color="#FF6B6B" />
-        </View>
-        <Text style={s.placeholderTitle}>Location protected</Text>
-        <Text style={s.placeholderBody}>
-          This hidden gem's exact location is hidden until it is approved or shared by the host.
-        </Text>
-      </View>
-    );
+    return <SpotNote icon={Lock} title="Location protected" body="This hidden gem's exact location is hidden until it is approved or shared by the host." />;
   }
 
   if (lat == null || lng == null) {
-    return (
-      <View style={s.placeholder}>
-        <View style={[s.iconCircle, s.iconMissing]}>
-          <MapIcon size={22} color="#8A9BB5" />
-        </View>
-        <Text style={s.placeholderTitle}>Map unavailable</Text>
-        <Text style={s.placeholderBody}>
-          We don't have enough location data for this gem yet.
-        </Text>
-      </View>
-    );
+    return <SpotNote icon={MapIcon} title="Map unavailable" body="We don't have enough location data for this gem yet." />;
   }
 
   const isApprox = coordsPrecision === 'approximate';
   const zoom = isApprox ? 12 : 14;
-  const pinColor = isApprox ? '#FF8F00' : '#4C8BF5';
+  const pinName = isApprox ? 'Hidden gem, approximate location' : 'Hidden gem'; // the words of a gem's pin on the big map
 
   return (
     <View>
@@ -87,11 +68,11 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
             <Camera
               initialViewState={{ center: [lng, lat], zoom }}
             />
-            <Marker lngLat={[lng, lat]}>
-              <View style={[s.pin, { backgroundColor: pinColor }]}>
-                <MapPin size={14} color="#fff" />
+            <SpokenMarker name={pinName} lngLat={[lng, lat]}>
+              <View accessible accessibilityLabel={pinName} style={[s.pin, isApprox && s.pinNear]}>
+                <MapPin size={20} strokeWidth={2.4} color={brand.ink} />
               </View>
-            </Marker>
+            </SpokenMarker>
           </Map>
         </View>
       </View>
@@ -102,16 +83,14 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
             <Text style={s.locationLabel} numberOfLines={1}>{locationLabel}</Text>
           ) : null}
           {isApprox ? (
-            <Text style={s.approxNotice}>Approximate area — exact location protected</Text>
+            <Text style={s.approxNotice}>Approximate area, exact location protected</Text>
           ) : null}
-          <Text style={s.attribution}>© OpenFreeMap contributors</Text>
+          <Text style={s.attribution}>{MAP_CREDIT}</Text>
         </View>
-        <Pressable
-          style={s.openMapsBtn}
+        <Pressable accessibilityRole="link"
+          style={({ pressed }) => [s.openMapsBtn, pressed && { opacity: 0.85 }]}
           onPress={() => openInMaps(lat, lng)}
-          hitSlop={8}
         >
-          <MapPin size={12} color="#4C8BF5" />
           <Text style={s.openMapsText}>Open in Maps</Text>
         </Pressable>
       </View>
@@ -120,94 +99,15 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
 }
 
 const s = StyleSheet.create({
-  placeholder: {
-    backgroundColor: '#13213A',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#1E2D45',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 28,
-    paddingHorizontal: 20,
-    gap: 8,
-  },
-  iconCircle: {
-    width: avatar.s48, height: avatar.s48,
-    borderRadius: avatar.s48 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  iconProtected: { backgroundColor: 'rgba(255,107,107,0.12)' },
-  iconMissing:   { backgroundColor: 'rgba(138,155,181,0.12)' },
-  placeholderTitle: {
-    color: '#E8F0FE',
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  placeholderBody: {
-    color: '#8A9BB5',
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: 'center',
-    maxWidth: 280,
-  },
-  mapContainer: {
-    height: 200,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: '#13213A',
-  },
-  pin: {
-    width: avatar.s30, height: avatar.s30,
-    borderRadius: avatar.s30 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#fff',
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
-    gap: 8,
-  },
+  mapContainer: { height: 260, borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.soft },
+  pin: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange, borderWidth: 3, borderColor: brand.paper },
+  // Somewhere around here: a wide soft ring in place of the sharp edge.
+  pinNear: { borderWidth: 0, boxShadow: '0 0 0 26px rgba(255,77,46,0.22)' },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 14 },
   footerLeft: { flex: 1, gap: 2 },
-  locationLabel: {
-    color: '#E8F0FE',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  approxNotice: {
-    color: '#FF8F00',
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  openMapsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#1E2D45',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  openMapsText: {
-    color: '#4C8BF5',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  attribution: {
-    color: '#8A9BB5',
-    fontSize: 10,
-    lineHeight: 14,
-    marginTop: 2,
-  },
+  locationLabel: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  approxNotice: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.ink },
+  openMapsBtn: { minHeight: 48, justifyContent: 'center', borderRadius: 24, paddingHorizontal: 20, backgroundColor: brand.soft },
+  openMapsText: { ...voice.button, color: brand.ink },
+  attribution: { fontSize: 12, lineHeight: 16, color: brand.secondary },
 });

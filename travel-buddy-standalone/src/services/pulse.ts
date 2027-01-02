@@ -3,7 +3,7 @@
  * This is the primary data source for the Pulse Wall; the static mock feed is not used.
  */
 import { supabase } from '../lib/supabase.ts';
-import type { PulseFeedItem } from '../types/models.ts';
+import type { PulseFeedItem } from '../types/models.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -68,7 +68,7 @@ export interface PulsePost {
   canLike: boolean;
   canComment: boolean;
   canShare: boolean;
-  spanTags: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number }>;
+  spanTags: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number }>;
   spanHashtags: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number }>;
   /** Whether the authenticated viewer has bookmarked this post. */
   savedByMe: boolean;
@@ -90,6 +90,9 @@ export interface PulseResponse {
  */
 export async function getPulseData(opts: {
   city?: string;
+  /** 'destination' makes city and/or countryCode required filters on the posts. */
+  scope?: 'destination';
+  countryCode?: string;
   lat?: number | null;
   lng?: number | null;
   limit?: number;
@@ -114,6 +117,8 @@ export async function getPulseData(opts: {
     limit: String(opts.limit ?? 20),
   });
   if (opts.city) params.set('city', opts.city);
+  if (opts.scope) params.set('scope', opts.scope);
+  if (opts.countryCode) params.set('countryCode', opts.countryCode);
   if (opts.lat != null) params.set('lat', String(opts.lat));
   if (opts.lng != null) params.set('lng', String(opts.lng));
   if (opts.before) params.set('before', opts.before);
@@ -138,16 +143,16 @@ export async function getPulseData(opts: {
 }
 
 /**
- * Convert a PulsePost from the backend into a PulseFeedItem for rendering.
+ * Convert a PulsePost from the backend into a PulseFeedItem, with what its word allows this viewer to see of its place.
  */
-export function pulsePostToFeedItem(p: PulsePost): PulseFeedItem {
-  return {
+export function pulsePostToFeedItem(post: PulsePost, viewerId?: string | null): PulseFeedItem {
+  const p = placeAsItsWordSays(post, viewerId); return {
     id: p.id,
     type: 'post',
     city: p.locationCity ?? 'Traveler Post',
     author: {
       id: p.authorId,
-      name: p.author?.name ?? 'Traveler',
+      name: primaryIdentityText({ name: p.author?.name === p.author?.username ? null : p.author?.name, username: p.author?.username }), // the server repeats the bare handle as the name of somebody who shows none
       avatarUrl: p.author?.avatarUrl ?? '',
       username: p.author?.username ?? null,
       isOfficial: p.author?.isOfficial ?? false,
@@ -174,7 +179,23 @@ export function pulsePostToFeedItem(p: PulsePost): PulseFeedItem {
     spanHashtags: p.spanHashtags ?? [],
     savedByMe: p.savedByMe ?? false,
     featuredByPortava: (p as any).featuredByPortava ?? null,
+    locationVisibility: p.locationVisibility as PulseFeedItem['locationVisibility'],
   };
+}
+
+/**
+ * The server sends only what "Pulse posts" (location settings) lets this viewer
+ * see; an older one sent the word and the whole place beside it. A word that
+ * this app does not know shows no place. The author sees their own place.
+ */
+function placeAsItsWordSays(p: PulsePost, viewerId?: string | null): PulsePost {
+  if (viewerId && p.authorId === viewerId) return p;
+  switch (p.locationVisibility) {
+    case 'venue_tagged': return p;
+    case 'neighborhood': return { ...p, locationName: p.locationDistrict, venueName: null };
+    case 'city_only': return { ...p, locationName: null, locationDistrict: null, venueName: null };
+    default: return { ...p, locationName: null, locationDistrict: null, venueName: null, locationCity: null, locationCountry: null };
+  }
 }
 
 /**

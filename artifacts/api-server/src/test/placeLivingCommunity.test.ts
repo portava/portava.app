@@ -10,7 +10,7 @@ const POST = '40000000-0000-4000-8000-000000000001';
 const MEDIA = '50000000-0000-4000-8000-000000000001';
 const ORIGINAL = `post-media/${AUTHOR}/original.jpg`;
 const sourcePost = { id: POST, author_id: AUTHOR, canonical_place_id: PLACE, visibility: 'public', status: 'active', post_status: 'published',
-  location_privacy_mode: 'none', media_urls: ['https://cdn.example/current.jpg'], content: 'Current caption', updated_at: '2026-01-01T00:00:00Z' };
+  location_privacy_mode: 'none', media_urls: ['https://cdn.example/current.jpg'], content: 'Current caption', updated_at: '2026-01-01T00:00:00Z', pulse_geo_tags: [] /* joined to the post in the same read */ };
 const stalePost = { id: POST, mediaUrl: 'https://cdn.example/stale.jpg', thumbnailUrl: 'https://cdn.example/stale-thumb.jpg', caption: 'Private old caption' };
 const payload = { placeId: PLACE, _officialHeroImageUrl: 'https://provider.example/place.jpg',
   hero: { imageUrl: stalePost.mediaUrl, videoUrl: stalePost.mediaUrl },

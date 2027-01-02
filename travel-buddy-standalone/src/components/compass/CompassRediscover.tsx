@@ -21,16 +21,17 @@
  *     placeholder while the flag is off.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { History, MapPin, Bookmark, Users, Sparkles } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { MapPin, Bookmark, Users, Sparkles } from 'lucide-react-native';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { PartTitle, Pill } from './compassLook.tsx';
 import { fetchRediscover, type RediscoverMemory, type RediscoverReason } from '../../services/compass.ts';
 
 // Display order + label + icon for each reason bucket. `relevant` is the
 // catch-all the server falls back to and sorts last.
 const REASON_ORDER: RediscoverReason[] = ['been_here_before', 'you_saved', 'you_know', 'relevant'];
 
-const REASON_META: Record<RediscoverReason, { label: string; Icon: React.ComponentType<{ size: number; color: string }> }> = {
+const REASON_META: Record<RediscoverReason, { label: string; Icon: React.ComponentType<{ size: number; color: string; strokeWidth?: number }> }> = {
   been_here_before: { label: "You've been here before", Icon: MapPin },
   you_saved:        { label: 'You saved these',          Icon: Bookmark },
   you_know:         { label: 'People you know here',     Icon: Users },
@@ -90,39 +91,34 @@ export function CompassRediscover({ city, collapseWhenEmpty = false }: CompassRe
   if (extras.length) groups.push({ reason: 'relevant', items: extras });
 
   return (
-    <View style={s.card} testID="compass-rediscover">
-      <View style={s.head}>
-        <History size={14} color={color.signal} />
-        <Text style={s.headText}>Rediscover {city}</Text>
-      </View>
+    <View style={s.wrap} testID="compass-rediscover">
+      <PartTitle>{`Rediscover ${city}`}</PartTitle>
 
       {loading && !hasData ? (
-        <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.md }} testID="rediscover-loading" />
+        <ActivityIndicator size="small" color={brand.ink} style={{ marginVertical: 16 }} testID="rediscover-loading" />
       ) : error ? (
         <View style={s.stateBlock} testID="rediscover-error">
           <Text style={s.stateText}>Couldn't load your memories just now.</Text>
-          <Pressable onPress={() => void load()} testID="rediscover-retry" hitSlop={8}>
-            <Text style={s.retry}>Try again</Text>
-          </Pressable>
+          <Pill label="Try again" tone="ink" onPress={() => void load()} testID="rediscover-retry" />
         </View>
       ) : !hasData ? (
         <Text style={s.stateText} testID="rediscover-empty">
-          Nothing to resurface yet — as you explore {city}, the moments and places
+          Nothing to resurface yet. As you explore {city}, the moments and places
           worth remembering will show up here.
         </Text>
       ) : (
-        <View style={{ gap: space.md }}>
+        <View style={{ gap: 12 }}>
           {groups.map((g) => {
             const meta = REASON_META[g.reason];
             const Icon = meta.Icon;
             return (
-              <View key={g.reason} style={{ gap: 6 }} testID={`rediscover-group-${g.reason}`}>
+              <View key={g.reason} style={s.group} testID={`rediscover-group-${g.reason}`}>
                 <View style={s.groupHead}>
-                  <Icon size={12} color={color.deep} />
+                  <Icon size={18} strokeWidth={2.3} color={brand.ink} />
                   <Text style={s.groupLabel}>{meta.label}</Text>
                 </View>
                 {g.items.map((m) => (
-                  <View key={m.id} style={s.memRow} testID={`rediscover-item-${m.id}`}>
+                  <View key={m.id} testID={`rediscover-item-${m.id}`}>
                     <Text style={s.memContent}>{m.content}</Text>
                   </View>
                 ))}
@@ -136,14 +132,11 @@ export function CompassRediscover({ city, collapseWhenEmpty = false }: CompassRe
 }
 
 const s = StyleSheet.create({
-  card:       { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  head:       { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  headText:   { ...t.stamp, fontFamily: 'Courier', color: color.signal },
-  groupHead:  { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  groupLabel: { ...t.small, fontWeight: '700', color: color.deep },
-  memRow:     { paddingVertical: 4, paddingLeft: space.md, borderLeftWidth: 2, borderLeftColor: color.haze },
-  memContent: { ...t.body, color: color.ink },
-  stateBlock: { gap: 4 },
-  stateText:  { ...t.small, color: color.mute, lineHeight: 19 },
-  retry:      { ...t.small, fontWeight: '700', color: color.signal },
+  wrap:       { gap: 14 },
+  group:      { backgroundColor: brand.soft, borderRadius: corner.tile, paddingVertical: 18, paddingHorizontal: 18, gap: 10 },
+  groupHead:  { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  groupLabel: { ...voice.button, fontSize: 15, color: brand.ink, flexShrink: 1 },
+  memContent: { ...voice.card, fontSize: 20, lineHeight: 26, fontWeight: '700', color: brand.ink },
+  stateBlock: { gap: 14, alignItems: 'flex-start' },
+  stateText:  { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
 });

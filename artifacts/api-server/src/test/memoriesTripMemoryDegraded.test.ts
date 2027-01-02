@@ -36,6 +36,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import memoriesRouter from "../routes/memories.js";
+import { todayInTimezone } from "../domain/trips/invariants/tripStatus.js";
 
 const OWNER = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const CREW = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
@@ -71,9 +72,9 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>) {
     const filters: Array<(r: any) => boolean> = [];
     let single = false, head = false, isWrite = false, selectedAfterWrite = false;
     let mode: "insert" | "update" | "delete" | null = null;
-    let payload: any = null;
+    let payload: any = null, columns: string[] | null = null;
     const obj: any = {
-      select(_c?: string, o?: any) { if (o?.head) head = true; if (isWrite) selectedAfterWrite = true; return obj; },
+      select(c?: string, o?: any) { columns = (table === "trips" || table === "trip_members") && c ? c.split(",").map((x) => x.trim()) : null; if (o?.head) head = true; if (isWrite) selectedAfterWrite = true; return obj; },
       insert(d: any) { isWrite = true; mode = "insert"; payload = d; return obj; },
       update(d: any) { isWrite = true; mode = "update"; payload = d; return obj; },
       upsert(d: any) { isWrite = true; mode = "insert"; payload = d; return obj; },
@@ -117,6 +118,7 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>) {
           ? { data: single ? (matched[0] ?? null) : matched, error: null, count: matched.length }
           : { data: null, error: null, count: null };
       }
+      if (columns) matched = matched.map((r) => Object.fromEntries(columns!.map((c) => [c, r[c]]))); // a trip and its members answer with what was asked for
       if (single) return { data: matched[0] ?? null, error: null, count: null };
       return { data: matched, error: null, count: head ? matched.length : null };
     }
@@ -124,7 +126,7 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>) {
   }
   return {
     from(table: string) { return chain(table); },
-    rpc: async () => ({ data: null, error: { message: "no rpc" } }),
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "no rpc" } }),
     storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
     auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) },
   };
@@ -183,7 +185,7 @@ async function call(
   const text = await res.text();
   let parsed: any = null;
   try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
-  return { status: res.status, body: parsed };
+  return { status: res.status, body: parsed, headers: res.headers };
 }
 
 let app: App | null = null;
@@ -211,6 +213,42 @@ describe("POST /trips/:tripId/memory — §28.11 structured error state", () => 
     assert.equal(app.store.memories.length, 0,
       "a canonical Memory was written from a participant set the server could not read");
     assert.equal(app.store.memory_tags.length, 0, "no tag may be written either");
+  });
+});
+
+// ── 1b. Over by its dates is over: the app offers the Memory then ────────────
+
+describe("POST /trips/:tripId/memory — a trip that is over by its dates", () => {
+  const create = async (over: Record<string, unknown>, who = OWNER) => {
+    app = await startApp();
+    Object.assign(app.store.trips[0]!, { status: "active" }, over);
+    const r = await call(app, "POST", `/api/trips/${TRIP}/memory`, who);
+    const written = app.store.memories.length, status = app.store.trips[0]!.status;
+    await app.close(); app = null;
+    return { status: r.status, written, stored: status, message: r.body?.message };
+  };
+  const today = todayInTimezone("Pacific/Pago_Pago"); // the last place where a day ends; in Kiritimati it is over by then
+
+  it("its owner can make the Memory though 'completed' is not stored, and nothing is stored", async () => {
+    for (const status of ["planning", "upcoming", "active"]) {
+      const { message: _message, ...r } = await create({ status });
+      assert.deepEqual(r, { status: 201, written: 1, stored: status });
+    }
+    assert.equal((await create({ end_date: today, timezone: "Pacific/Kiritimati" })).status, 201);
+  });
+
+  it("before the last day is over in its zone, and for a cancelled, archived or unfinished trip, it is refused with the reason", async () => {
+    for (const over of [{ end_date: today, timezone: "Pacific/Pago_Pago" }, { end_date: null }, { status: "cancelled" }, { status: "archived" }, { status: "draft" }]) {
+      const r = await create(over);
+      assert.deepEqual([r.status, r.written], [403, 0], JSON.stringify(over));
+      assert.match(r.message, /only when the trip is over, and not when it was cancelled or archived/);
+    }
+  });
+
+  it("a member who is not the owner is still refused", async () => {
+    const r = await create({}, CREW);
+    assert.deepEqual([r.status, r.written], [403, 0]);
+    assert.match(r.message, /Only the trip owner/);
   });
 });
 
@@ -299,5 +337,90 @@ describe("POST /trips/:tripId/memory — one live trip Memory per trip", () => {
     assert.equal(r.body?.error, "degraded_unavailable");
     assert.equal(app.store.memories.length, 0, "no Memory may be written when the existing one could not be looked for");
     assert.equal(app.store.memory_tags.length, 0);
+  });
+});
+
+describe("Trip Memory — current tag eligibility and moderation", () => {
+  const path = `/api/trips/${TRIP}/memory`;
+  for (const status of ['invited','declined','removed']) {
+    it(`does not tag a member with status ${status}`, async () => {
+      app=await startApp();
+      app.store.trip_members[1].status=status;
+      const result=await call(app,'POST',path,OWNER);
+      assert.equal(result.status,201);
+      assert.equal(result.body.taggedCount,0);
+      assert.deepEqual(app.store.memory_tags,[]);
+    });
+  }
+  it('does not tag a member whose place is only a restored record: they could not open it', async () => {
+    app=await startApp();
+    app.store.trip_members[1].permissions={access:'retained_record_only'};
+    const result=await call(app,'POST',path,OWNER);
+    assert.equal(result.status,201);
+    assert.equal(result.body.taggedCount,0);
+    assert.deepEqual(app.store.memory_tags,[]);
+    assert.deepEqual(app.store.notifications,[]);
+  });
+  for (const [blocker_id, blocked_id] of [[OWNER,CREW],[CREW,OWNER]]) {
+    it(`does not retag when ${blocker_id} has blocked the other traveler`, async () => {
+      app=await startApp();
+      app.store.blocks.push({blocker_id,blocked_id});
+      const result=await call(app,'POST',path,OWNER);
+      assert.equal(result.status,201);
+      assert.equal(result.body.taggedCount,0);
+      assert.deepEqual(app.store.memory_tags,[]);
+    });
+  }
+  it('retains the existing member-only tag audience with legacy accepted membership', async () => {
+    app=await startApp();
+    app.store.trip_members[1].status=null;
+    for(const role of ['viewer','co_host']) app.store.trip_members.push({
+      trip_id: TRIP, role, status:'accepted', user_id:'11111111-1111-4111-8111-111111111111',
+    });
+    const result=await call(app,'POST',path,OWNER);
+    assert.equal(result.status,201);
+    assert.deepEqual(app.store.memory_tags.map(row=>row.tagged_user_id),[CREW]);
+  });
+  it('refuses before creating if block status cannot be established', async () => {
+    app=await startApp(new Set(['blocks']));
+    const result=await call(app,'POST',path,OWNER);
+    assert.equal(result.status,503);
+    assert.equal(app.store.memories.length,0);
+    assert.equal(app.store.memory_tags.length,0);
+  });
+  it('does not return or replace a moderator-removed Memory on a retry', async () => {
+    app=await startApp();
+    app.store.memories.push({id:'11111111-1111-4111-8111-111111111111',title:'Unavailable',owner_id:OWNER,trip_id:TRIP,state:'removed'});
+    const result=await call(app,'POST',path,OWNER);
+    assert.equal(result.status,403);
+    assert.equal(result.body.memory,undefined);
+    assert.equal(app.store.memories.length,1);
+    assert.equal(app.store.memory_tags.length,0);
+  });
+});
+
+describe("Trip Memory creation permission", () => {
+  const path = `/api/trips/${TRIP}/memory`;
+  it("only signals a genuinely empty trip to the current owner", async () => {
+    app = await startApp();
+    const owner = await call(app, "GET", path, OWNER);
+    assert.equal(owner.status, 404);
+    assert.equal(owner.body.reason, "trip_memory_absent");
+    const crew = await call(app, "GET", path, CREW);
+    assert.equal(crew.status, 404);
+    assert.equal(crew.body.reason, undefined);
+    app.store.trips[0].owner_id = CREW;
+    const former = await call(app, "GET", path, OWNER);
+    assert.equal(former.status, 404);
+    assert.equal(former.body.reason, undefined);
+    const denied = await call(app, "POST", path, OWNER);
+    assert.equal(denied.status, 403);
+    assert.equal(app.store.memories.length, 0);
+    const created = await call(app, "POST", path, CREW);
+    assert.equal(created.status, 201);
+    for (const response of [owner, crew, former, denied, created]) {
+      assert.match(response.headers.get("cache-control") ?? "", /private, no-store/);
+      assert.match(response.headers.get("vary") ?? "", /Authorization/i);
+    }
   });
 });

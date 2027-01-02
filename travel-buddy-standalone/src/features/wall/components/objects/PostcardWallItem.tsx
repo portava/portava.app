@@ -2,16 +2,17 @@
  * PostcardWallItem — a first-class Postcard (Wall spec §10).
  *
  * A Postcard is NOT a Post with a badge. It gets a distinct travel-story
- * presentation: a paper frame with a prominent place + experience date (the
- * two-clock "happened" time, spec §16), decorative-but-readable typography
- * (spec §36), and a collectible feel that periodically breaks feed rhythm.
+ * presentation: a paper frame around the picture, the place in the largest
+ * print, and the experience date (the two-clock "happened" time, spec §16) as
+ * a stamp that hangs at the angle of the logo. Readable typography (spec §36),
+ * and a collectible feel that periodically breaks feed rhythm.
  * Opening it enters the canonical Postcard viewer.
  */
 
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t, icon, aspect, shadow } from '../../../../theme/tokens.ts';
+import { color, space, radius, icon, aspect, shadow } from '../../../../theme/tokens.ts'; import { TILT_DEG } from '../../../../theme/brand.ts';
 import {
   ContextualActionChips,
   WallImage,
@@ -19,33 +20,35 @@ import {
   runWallAction,
 } from './wallItemShared.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import type { PostcardProjection } from '../../types/wallProjection.ts';
+import type { PostcardProjection } from '../../types/wallProjection.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts'; import { spokenValue } from '../../../../lib/spokenValue.ts'; import { wallActorText } from '../../actorIdentity.ts';
 
 export function PostcardWallItem({ projection }: { projection: PostcardProjection }) {
   const media = projection.media?.[0];
   const place = projection.place;
   const experience = projection.experienceAt ?? projection.publishedAt;
-  const authorName = projection.actor?.displayName ?? 'A traveler';
+  const authorName = wallActorText(projection.actor) ?? 'A traveler';
   const open = () => runWallAction({ type: 'open_object', label: 'Open Postcard' }, projection);
 
   return (
     <View style={s.outer} testID={`wall-item-${projection.objectType}`}>
-      <Pressable
-        onPress={open}
-        accessibilityRole="button"
-        accessibilityLabel={`Postcard from ${place?.name ?? place?.city ?? 'somewhere'}`}
-        style={s.card}
-      >
-        <View style={s.mediaWrap}>
+      {/* Keep taps on the paper and empty previews working without grouping
+          the full-screen action into the control that opens the Postcard. */}
+      <View style={s.card}>
+        <Pressable accessible={false} onPress={open} style={s.mediaWrap}>
           <WallImage media={media} ratio={aspect.card} rounded={false} />
           <View style={s.dateStamp}>
             <Text style={s.dateStampText}>{formatDate(experience).toUpperCase()}</Text>
           </View>
-        </View>
-        <View style={s.footer}>
+        </Pressable>
+        <Pressable
+          onPress={open}
+          accessibilityRole="button"
+          accessibilityLabel={`Postcard from ${place?.name ?? place?.city ?? 'somewhere'}`} accessibilityValue={spokenValue([authorName, projection.text].filter(Boolean).join(', '))}
+          style={s.footer}
+        >
           <View style={s.locRow}>
-            <MapPin size={icon.s14} color={color.deep} />
-            <Text style={s.place} numberOfLines={1}>
+            <MapPin size={icon.s22} strokeWidth={2.3} color={color.deep} style={s.pin} />
+            <Text style={s.place} numberOfLines={2}>
               {place?.name ?? place?.city ?? 'Somewhere'}
             </Text>
           </View>
@@ -57,9 +60,9 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
           <Text style={s.byline} numberOfLines={1}>
             Postcard · {authorName}
           </Text>
-        </View>
-      </Pressable>
-      <ContextualActionChips projection={projection} />
+        </Pressable>
+      </View>
+      <View style={s.below}><View style={s.chips}><ContextualActionChips projection={projection} /></View><HideCardMenu card={fromFeedback(projection.feedback)} style={s.menu} /></View>
       {projection.contextThread ? (
         <ContextThreadView thread={projection.contextThread} projection={projection} />
       ) : null}
@@ -68,35 +71,33 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
 }
 
 const s = StyleSheet.create({
-  // A slight rotation + paper border makes Postcards break feed rhythm (§10).
-  outer: { transform: [{ rotate: '-0.6deg' }] },
+  outer: {},
   card: {
     backgroundColor: '#FFFDF7',
     borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: color.haze,
-    overflow: 'hidden',
+    padding: space.md, // the paper around the picture
     ...shadow.float,
   },
-  mediaWrap: { width: '100%' },
+  mediaWrap: { width: '100%' }, below: { flexDirection: 'row', alignItems: 'flex-start', marginTop: space.md }, chips: { flex: 1 }, menu: { marginTop: space.sm }, // the menu level with the chips
   dateStamp: {
     position: 'absolute',
-    top: space.sm,
-    right: space.sm,
+    top: space.lg,
+    left: space.sm, // on the right it covered the button that opens the picture in full
     backgroundColor: color.paperRaised,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderWidth: 1,
-    borderColor: color.haze,
+    borderRadius: 3,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    transform: [{ rotate: TILT_DEG }],
+    ...shadow.card,
   },
-  dateStampText: { ...t.stamp, color: color.deep },
-  footer: { padding: space.lg, gap: space.xs },
-  locRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  place: { ...t.heading, color: color.ink, flexShrink: 1 },
-  caption: { ...t.body, color: color.mute, fontStyle: 'italic' },
+  dateStampText: { fontSize: 20, lineHeight: 24, fontWeight: '900', letterSpacing: -0.4, fontVariant: ['tabular-nums'], color: color.deep },
+  footer: { paddingHorizontal: space.sm, paddingTop: space.lg, paddingBottom: space.md, gap: space.sm },
+  locRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  pin: { marginTop: space.sm },
+  place: { fontSize: 30, lineHeight: 35, fontWeight: '800', letterSpacing: -1.1, color: color.ink, flexShrink: 1 },
+  caption: { fontSize: 19, lineHeight: 27, fontWeight: '500', letterSpacing: -0.3, color: color.ink },
   // §36 contrast: `faint` (#9C988F) is 2.73:1 on paper — below WCAG AA for
   // normal text (4.5:1) and below even the 3:1 large-text floor. `mute` is
   // 5.27:1 and is the quietest token that actually passes.
-  byline: { ...t.stamp, color: color.mute, marginTop: space.xs },
+  byline: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.15, color: color.mute, marginTop: space.xs },
 });

@@ -32,12 +32,13 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { ChevronDown, ChevronRight, Layers } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   useHighlightSources,
   type HighlightSourcesState,
 } from '../../hooks/useHighlightSources.ts';
 import type { HighlightErrorKind, HighlightSourceProvenance } from '../../services/highlights.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 /**
  * §4's five, in words a person reads, with the distinction kept.
@@ -48,7 +49,7 @@ import type { HighlightErrorKind, HighlightSourceProvenance } from '../../servic
  */
 const PROVENANCE_LABEL: Record<HighlightSourceProvenance, string> = {
   USER_ASSERTED: 'You said so',
-  SYSTEM_OBSERVED: 'Observed by Portava',
+  SYSTEM_OBSERVED: 'Observed by Rumazi',
   MUTUALLY_CONFIRMED: 'Confirmed by everyone involved',
   INFERRED: 'Inferred',
   UNKNOWN: 'Source recorded without a provenance',
@@ -74,7 +75,7 @@ function refusalText(kind: HighlightErrorKind | null, message: string | null): s
     case 'config_error':
       return 'Highlight sources aren’t available on this build.';
     default:
-      return message ?? 'We couldn’t check what this was built from.';
+      return errorCopy(message, 'We couldn’t check what this was built from.');
   }
 }
 
@@ -104,22 +105,22 @@ export function HighlightSourcesDisclosure({
     <View style={s.wrap} testID={`highlight-sources-${highlightId}`}>
       <Pressable
         onPress={onToggle}
-        style={s.header}
+        style={({ pressed }) => [s.header, pressed && s.pressed]}
         accessibilityRole="button"
-        accessibilityState={{ expanded }}
+        accessibilityState={{ expanded }} {...webState({ expanded })}
         accessibilityLabel="What this highlight is built from"
         testID={`highlight-sources-toggle-${highlightId}`}
       >
         {expanded
-          ? <ChevronDown size={14} color={color.mute} />
-          : <ChevronRight size={14} color={color.mute} />}
-        <Layers size={13} color={color.mute} />
+          ? <ChevronDown size={18} strokeWidth={2.4} color={brand.ink} />
+          : <ChevronRight size={18} strokeWidth={2.4} color={brand.ink} />}
+        <Layers size={18} strokeWidth={2.2} color={brand.ink} />
         <Text style={s.headerText}>What this is built from</Text>
       </Pressable>
 
       {!expanded ? null : state.status === 'loading' ? (
         <View style={s.body} testID={`highlight-sources-loading-${highlightId}`}>
-          <ActivityIndicator size="small" color={color.signal} />
+          <ActivityIndicator size="small" color={brand.ink} style={s.waiting} />
         </View>
       ) : state.status === 'refused' ? (
         <View style={s.body} testID={`highlight-sources-refused-${highlightId}`}>
@@ -127,7 +128,7 @@ export function HighlightSourcesDisclosure({
           {isRetryable(state.errorKind) ? (
             <Pressable
               onPress={state.load}
-              style={s.retry}
+              style={({ pressed }) => [s.retry, pressed && s.pressed]}
               accessibilityRole="button"
               testID={`highlight-sources-retry-${highlightId}`}
             >
@@ -166,21 +167,16 @@ export function HighlightSourcesDisclosure({
 }
 
 const s = StyleSheet.create({
-  wrap: { gap: space.xs },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
-  headerText: { ...t.small, color: color.mute, fontSize: 11 },
-  body: { paddingLeft: space.lg, gap: space.xs },
-  note: { ...t.small, color: color.faint, fontSize: 11 },
-  sourceRow: { gap: 1 },
-  sourceTitle: { ...t.bodyStrong, color: color.ink, fontSize: 12 },
-  sourceNote: { ...t.small, color: color.faint, fontSize: 11 },
-  retry: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  retryText: { ...t.bodyStrong, color: color.ink, fontSize: 12 },
+  wrap: { gap: 4 },
+  pressed: { opacity: 0.6 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingHorizontal: 4 },
+  headerText: { flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  body: { gap: 12, borderRadius: 20, backgroundColor: brand.soft, padding: 16 },
+  waiting: { alignSelf: 'flex-start' },
+  note: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.ink },
+  sourceRow: { gap: 2 },
+  sourceTitle: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.35, color: brand.ink },
+  sourceNote: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary },
+  retry: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderRadius: 22, backgroundColor: brand.paper, paddingHorizontal: 18, paddingVertical: 10 },
+  retryText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
 });

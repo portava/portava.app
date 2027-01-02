@@ -16,6 +16,7 @@ import { Alert } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { TripSavedPlacesSection } from '../../components/TripPage.tsx';
 import { useTripSavedPlaces } from '../useTripSavedPlaces.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import type { BookmarkedPlace } from '../../services/discoveryBookmarks.ts';
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
@@ -111,6 +112,7 @@ function setupHook(overrides: Partial<ReturnType<typeof useTripSavedPlaces>> = {
     toggle,
     clearAll,
     remove,
+    isRemoving: () => false,
     refresh: jest.fn(),
     ...overrides,
   });
@@ -138,6 +140,7 @@ describe('TripSavedPlacesSection — handleClearAll Alert gate', () => {
 
     expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(alertSpy.mock.calls[0][0]).toBe('Clear all saved places?');
+    expect(alertSpy.mock.calls[0][1]).toBe('This removes every place you saved for this trip. Your other saved places and those of your crewmates stay. This cannot be undone.');
   });
 
   it('Alert has a Cancel button and a destructive Clear all button', async () => {
@@ -183,6 +186,22 @@ describe('TripSavedPlacesSection — handleClearAll Alert gate', () => {
     destructiveBtn!.onPress?.();
 
     expect(clearAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears nothing for somebody who signed in while the question was open', async () => {
+    const { clearAll } = setupHook();
+    setDiscoveryViewerFromSession('ana');
+    const { getByText } = await render(<TripSavedPlacesSection tripId="trip-1" />);
+    await fireEvent.press(getByText('Clear all'));
+    const buttons = alertSpy.mock.calls[0][2] as Array<{ style?: string; onPress?: () => void }>;
+    const answer = () => buttons.find((b) => b.style === 'destructive')!.onPress!();
+    setDiscoveryViewerFromSession('ben');
+    answer();
+    expect(clearAll).not.toHaveBeenCalled();
+    setDiscoveryViewerFromSession('ana');
+    answer();
+    expect(clearAll).toHaveBeenCalledTimes(1);
+    setDiscoveryViewerFromSession(null);
   });
 
   it('shows an error Alert when clearAll rejects after the user confirms', async () => {
@@ -272,7 +291,7 @@ describe('TripSavedPlacesSection — X button (individual place remove)', () => 
 // → item reappears in UI → error Alert shown — all in one connected path.
 
 describe('TripSavedPlacesSection — integrated remove flow (real hook + mocked storage)', () => {
-  type DiscoveryMocks = { listSaved: jest.Mock; toggleSave: jest.Mock; clearAllSaved: jest.Mock };
+  type DiscoveryMocks = { removeSavedFromList: jest.Mock; listSaved: jest.Mock; toggleSave: jest.Mock; clearAllSaved: jest.Mock };
 
   beforeEach(() => {
     // Outer beforeEach already cleared mocks. Now set up integration-specific state.
@@ -294,7 +313,7 @@ describe('TripSavedPlacesSection — integrated remove flow (real hook + mocked 
 
     // Wait for the initial load to complete — both X buttons must be present
     await waitFor(() => {
-      expect(getByTestId('saved-place-remove-p1')).toBeTruthy();
+      expect(getByTestId('saved-place-remove-p1').props.accessibilityRole).toBe('button');
       expect(getByTestId('saved-place-remove-p2')).toBeTruthy();
     });
 

@@ -11,7 +11,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import express from "express";
+import express from "express"; import { startTime } from "pino-http";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import tripCrewLocationRouter from "../routes/tripCrewLocation.js";
@@ -21,7 +21,7 @@ import { sweepExpiredLiveShares, revokeAccessForMember } from "../domain/trips/s
 // ── Test server ───────────────────────────────────────────────────────────────
 
 let server: http.Server;
-let base: string;
+let base: string; /** How long ago the request arrived, as the request log has it. */ let waited = 0;
 
 const FAKE_TOKEN   = "crew-test-token";
 const OTHER_TOKEN  = "other-user-token";
@@ -82,13 +82,16 @@ function makeFakeClient(state: FakeState = {}) {
   const inserted: Record<string, any[]> = {};
   const updated: Record<string, any[]> = {};
 
-  function getRows(table: string): any[] {
+  /** What was written is there for the next read. */
+  const store: Record<string, any[]> = {};
+  function getRows(table: string): any[] { return (store[table] ??= [...given(table)]); }
+  function given(table: string): any[] {
     if (table === "feature_flags") {
       return Object.entries(state.featureFlags ?? {}).map(([flag, enabled]) => ({ flag, enabled }));
     }
     if (table === "trips") return state.trips ?? [];
     if (table === "trip_members") return state.tripMembers ?? [];
-    if (table === "profiles") return state.profiles ?? [];
+    if (table === "profiles") return state.profiles ?? [USER_ID, OTHER_USER, MEMBER_ID].map((id) => ({ id }));
     if (table === "trip_crew_location_preferences") return state.crewPrefs ?? [];
     if (table === "user_location_state") return state.locationState ?? [];
     if (table === "location_preferences") return state.locationPreferences ?? [];
@@ -103,6 +106,7 @@ function makeFakeClient(state: FakeState = {}) {
     let rows = getRows(table);
     let pendingInsert: any = null;
     let pendingUpdate: any = null;
+    let held: any = null;
     const filters: Array<(r: any) => boolean> = [];
     let _limit: number | null = null;
     let _single = false;
@@ -122,9 +126,13 @@ function makeFakeClient(state: FakeState = {}) {
         if (!updated[table]) updated[table] = [];
         return b;
       },
-      upsert(row: any) { pendingInsert = row; return b; },
+      upsert(row: any, opts?: { ignoreDuplicates?: boolean }) {
+        pendingInsert = row; held = rows.find((r) => r.trip_id === row.trip_id && r.user_id === row.user_id);
+        if (held && !opts?.ignoreDuplicates) Object.assign(held, row);
+        return b;
+      },
       delete() { return b; },
-      eq(col: string, val: any) { filters.push((r) => r[col] === val); return b; },
+      eq(col: string, val: any) { filters.push((r) => (Array.isArray(r[col]) ? `{${r[col].join(",")}}` : r[col]) === val); return b; }, // a list is compared as PostgREST writes it
       neq(col: string, val: any) { filters.push((r) => r[col] !== val); return b; },
       in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
       is(col: string, val: any) {
@@ -143,6 +151,7 @@ function makeFakeClient(state: FakeState = {}) {
           const [col, op, ...rest] = parts;
           const val = rest.join(".");
           if (op === "eq") return String(r[col]) === val;
+          if (op === "is" && val === "null") return r[col] == null;
           return false;
         }));
         return b;
@@ -159,6 +168,7 @@ function makeFakeClient(state: FakeState = {}) {
         const row = Array.isArray(pendingInsert)
           ? { id: `gen-${Math.random()}`, ...pendingInsert[0] }
           : { id: `gen-${Math.random()}`, ...pendingInsert };
+        if (!held) rows.push(row);
         return { data: row, error: null };
       }
       if (pendingUpdate) {
@@ -178,16 +188,18 @@ function makeFakeClient(state: FakeState = {}) {
         const row = Array.isArray(pendingInsert)
           ? { id: `gen-${Math.random()}`, ...pendingInsert[0] }
           : { id: `gen-${Math.random()}`, ...pendingInsert };
+        if (!held) rows.push(row);
         return { data: [row], error: null };
       }
       if (pendingUpdate) {
         const matched = rows.filter((r) => filters.every((f) => f(r)));
         if (!updated[table]) updated[table] = [];
-        updated[table].push(...matched.map((r: any) => ({ ...r, ...pendingUpdate })));
-        return { data: matched.map((r: any) => ({ ...r, ...pendingUpdate })), error: null };
+        for (const r of matched) Object.assign(r, pendingUpdate);
+        updated[table].push(...matched.map((r: any) => ({ ...r })));
+        return { data: matched.map((r: any) => ({ ...r })), error: null };
       }
       const matched = rows.filter((r) => filters.every((f) => f(r)));
-      return { data: _limit ? matched.slice(0, _limit) : matched, error: null };
+      return { data: _limit ? matched.slice(0, _limit) : matched, error: null, count: matched.length };
     }
 
     return b;
@@ -243,7 +255,7 @@ const PENDING_BY_STATUS = [{ trip_id: TRIP_ID, user_id: OTHER_USER, role: "membe
 before(() => {
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res: any, next: any) => {
+  app.use((req: any, _res: any, next: any) => { if (waited) _res[startTime] = Date.now() - waited;
     req.log = { error: () => {}, info: () => {}, warn: () => {}, debug: () => {} };
     next();
   });
@@ -551,6 +563,17 @@ describe("Trip Crew Location — live share", () => {
     assert.equal(r.body.ok, true);
   });
 
+  it("15b. a running share says how many seconds are left, for a phone whose clock is wrong", async () => {
+    setClients(makeFakeClient({
+      featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers: [], crewEvents: [],
+      crewSessions: [{ id: SESSION_ID, trip_id: TRIP_ID, user_id: USER_ID, status: "active", allowed_member_ids: [MEMBER_ID], purpose: "live_session_sharing", expires_at: new Date(Date.now() + 900_000).toISOString() }],
+    }));
+    const r = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`);
+    assert.equal(r.status, 200);
+    const left = r.body.liveShares[0].secondsRemaining;
+    assert.ok(Number.isInteger(left) && left > 890 && left <= 900, JSON.stringify(r.body));
+  });
+
   it("16. Live share feature flag off → 404 on start", async () => {
     setClients(makeFakeClient({
       featureFlags: { trip_crew_map_enabled: true, trip_crew_live_share_enabled: false, trip_crew_ghost_mode_enabled: true },
@@ -577,7 +600,7 @@ describe("Trip Crew Location — preferences", () => {
     }));
     const r = await req("GET", `/api/trips/${TRIP_ID}/crew/location-preferences`);
     assert.equal(r.status, 200);
-    assert.equal(r.body.defaultVisibility, "city_only");
+    assert.equal(r.body.defaultVisibility, "hidden");
     assert.equal(r.body.ghostModeEnabled, false);
     assert.equal(r.body.shareArrivalStatus, true);
   });
@@ -723,7 +746,7 @@ describe("Trip Crew Location — lib unit tests (buildCrewCard)", () => {
       avatarUrl: null,
       prefs: { defaultVisibility: "neighborhood", ghostModeEnabled: false, shareArrivalStatus: true, shareSafeReturnStatus: false },
       locationState: { city: "Cebu City", district: "IT Park", country: "PH", updatedAt: null },
-      checkInStatus: "arrived",
+      checkInStatus: "arrived", ownArrival: { status: "arrived", checkedInAt: new Date(Date.now() - 3_600_000).toISOString(), updatedAt: new Date(Date.now() - 3_600_000).toISOString(), opensAt: null },
       hasSafeReturnActive: false,
       liveShare: null,
     });
@@ -731,7 +754,7 @@ describe("Trip Crew Location — lib unit tests (buildCrewCard)", () => {
     assert.equal(card.planCheckInStatus, "arrived");
   });
 
-  it("33. Live-share + lat/lng + no hotel blur → exactCoords returned", () => {
+  it("33. live share with blur off still limits disclosure to the chosen area", () => {
     const expiresAt = new Date(Date.now() + 900_000).toISOString();
     // A FRESH position. This test previously passed updatedAt: null and still
     // expected coordinates — which is precisely the §10.2 defect: an exact
@@ -751,9 +774,8 @@ describe("Trip Crew Location — lib unit tests (buildCrewCard)", () => {
     });
     assert.equal(card.statusLabel, "live_sharing_active");
     assert.equal(card.freshness, "live");
-    assert.ok(card.exactCoords, "exactCoords must be present during live-share");
-    assert.equal(card.exactCoords!.lat, 10.3157);
-    assert.equal(card.exactCoords!.lng, 123.8854);
+    assert.equal(card.liveShareActive, true);
+    assert.equal(card.exactCoords, null);
   });
 
   // ── §10.2 freshness — "The Trip Map must never draw a stale location as if
@@ -806,10 +828,10 @@ describe("Trip Crew Location — lib unit tests (buildCrewCard)", () => {
     assert.equal(card.exactCoords, null, "currency cannot be claimed for an unknown age");
   });
 
-  it("33d. §10.2 a RECENT position still publishes coordinates (the rule does not over-reach)", () => {
+  it("33d. §10.2 a RECENT position keeps freshness without publishing coordinates", () => {
     const card = liveShareCard(45 * 60_000);
     assert.equal(card.freshness, "recent");
-    assert.ok(card.exactCoords, "within the 60-minute bound coords remain live truth");
+    assert.equal(card.exactCoords, null);
   });
 
   it("34. Live-share + hotel blur enabled → exactCoords is null", () => {
@@ -868,6 +890,9 @@ describe("Trip Crew Location — allowedMemberIds validation", () => {
     });
     assert.equal(r.status, 400);
     assert.equal(r.body.error, "invalid_payload");
+    // Regression control for the mobile diagnostics test. Keep the response
+    // and the log distinct even when a caller's own input appears in the reply.
+    assert.ok(r.body.message.includes(NON_MEMBER_ID));
   });
 
   it("29. Live-share start rejects pending-invite user in allowedMemberIds → 400", async () => {
@@ -967,4 +992,126 @@ describe("Trip Crew Location — live-share expiry sweep", () => {
     assert.ok(count >= 0, "sweep should return a non-negative count");
   });
 
+});
+
+describe("Trip Crew Location — everybody may stop their OWN live share", () => {
+  const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
+  const session = (user_id: string) => ({ id: `of-${user_id}`, trip_id: TRIP_ID, user_id, status: "active", allowed_member_ids: [MEMBER_ID], purpose: "live_session_sharing", expires_at: inAnHour() });
+  const WHO: Array<[string, any[]]> = [
+    ["a stranger", []],
+    ["an invited person", PENDING_MEMBERS],
+    ["a person invited under the newer encoding", PENDING_BY_STATUS],
+    ["a removed member", [{ trip_id: TRIP_ID, user_id: OTHER_USER, role: "member", status: "removed" }]],
+    ["somebody who left", [{ trip_id: TRIP_ID, user_id: OTHER_USER, role: "member", status: "left" }]],
+  ];
+
+  for (const [who, tripMembers] of WHO) {
+    it(`28. ${who} stops their own share and nobody else's; reading the crew and starting stay closed`, async () => {
+      const client = makeFakeClient({ featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers, crewSessions: [session(OTHER_USER), session(USER_ID)], crewEvents: [] });
+      setClients(client);
+      const list = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`, undefined, OTHER_TOKEN);
+      assert.equal(list.status, 403);
+      assert.equal(list.body.error, "not_member");
+      assert.equal(list.body.ownShare.sessionId, `of-${OTHER_USER}`);
+      assert.ok(list.body.ownShare.secondsRemaining > 3_590 && list.body.ownShare.secondsRemaining <= 3_600);
+      assert.ok(!JSON.stringify(list.body).includes(USER_ID), "nothing about anybody else");
+      const stop = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/stop`, undefined, OTHER_TOKEN);
+      assert.deepEqual([stop.status, stop.body], [200, { ok: true }]);
+      const ended = client.__updated.trip_crew_location_sessions;
+      assert.deepEqual(ended.map((row: any) => [row.id, row.status]), [[`of-${OTHER_USER}`, "stopped"]]);
+      assert.equal(client.__inserted.trip_crew_location_events.length, 1);
+      for (const [method, path, body] of [
+        ["POST", "live-share/start", { duration: "15m", allowedMemberIds: [USER_ID] }],
+        ["GET", "location-preferences", undefined], ["PUT", "location-preferences", { ghostModeEnabled: false }], ["POST", "ghost-mode/disable", undefined],
+      ] as const) {
+        const r = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body, OTHER_TOKEN);
+        assert.deepEqual([r.status, r.body.error], [403, "not_member"], `${method} ${path}`);
+      }
+    });
+  }
+
+  it("29. without a share of their own the refusal says so, and a Stop that ended nothing leaves no trace", async () => {
+    const client = makeFakeClient({ featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers: [], crewSessions: [session(USER_ID)], crewEvents: [] });
+    setClients(client);
+    const list = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`, undefined, OTHER_TOKEN);
+    assert.equal(list.status, 403);
+    assert.equal(list.body.ownShare, null);
+    assert.ok(!("ownShareUnread" in list.body));
+    const stop = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/stop`, undefined, OTHER_TOKEN);
+    assert.equal(stop.status, 200);
+    assert.equal(client.__inserted.trip_crew_location_events, undefined);
+  });
+
+  it("30. when their own share cannot be read, the refusal says so, and not that none runs", async () => {
+    const client = makeFakeClient({ featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers: [] });
+    const from = client.from;
+    const failing: any = new Proxy({}, { get: (_t, key) => key === "then" ? (yes: any) => yes({ data: null, error: { message: "down" } }) : () => failing });
+    client.from = (table: string) => (table === "trip_crew_location_sessions" ? failing : from(table));
+    setClients(client);
+    const list = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`, undefined, OTHER_TOKEN);
+    assert.equal(list.status, 403);
+    assert.ok(!("ownShare" in list.body), JSON.stringify(list.body));
+    assert.equal(list.body.ownShareUnread, true);
+  });
+});
+
+describe("Trip Crew Location — a change the app has given up on", () => {
+  const CHANGES = [
+    ["POST", "live-share/start", { duration: "15m", allowedMemberIds: [MEMBER_ID] }],
+    ["PUT", "location-preferences", { defaultVisibility: "nearby" }], ["POST", "ghost-mode/enable", undefined], ["POST", "ghost-mode/disable", undefined],
+  ] as const;
+  /** `slow`: the read of the trip takes that long. `writes`: what reached the database. */
+  function stage(slow: number, t: any) {
+    const client = makeFakeClient({ featureFlags: BASE_FLAGS, trips: OWNER_TRIP, tripMembers: ACCEPTED_MEMBERS, crewSessions: [], crewPrefs: [], crewEvents: [] });
+    const writes: string[] = [], from = client.from, now = Date.now;
+    let passed = 0;
+    t.mock.method(Date, "now", () => now() + passed);
+    client.from = (table: string) => {
+      if (table === "trips") passed += slow;
+      const b = from(table);
+      for (const write of ["insert", "update", "upsert"]) { const real = b[write]; b[write] = (...a: any[]) => { writes.push(table); return real(...a); }; }
+      return b;
+    };
+    setClients(client);
+    return writes;
+  }
+
+  it("31. is not written after the limit that both reads name, and is written before it", async (t) => {
+    stage(0, t);
+    const prefs = await req("GET", `/api/trips/${TRIP_ID}/crew/location-preferences`), shares = await req("GET", `/api/trips/${TRIP_ID}/crew/live-shares`);
+    const limit = shares.body.lateWriteSeconds;
+    assert.equal(prefs.body.lateWriteSeconds, limit);
+    for (const [method, path, body] of CHANGES) {
+      const writes = stage(limit * 1000 - 20_000, t);
+      const late = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body);
+      assert.ok(late.status >= 500, `${path}: ${late.status}`);
+      assert.deepEqual(writes, [], path);
+      const inTime = stage(path === "live-share/start" ? 6_000 : 16_000, t); // the start reads the trip three times
+      const ok = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body);
+      assert.ok(ok.status < 300 && inTime.length > 0, `${path}: longer than the app waits, ${ok.status}`);
+    }
+  });
+
+  it("32. counts from the arrival of the request, not from its handler", async (t) => {
+    const writes = stage(0, t);
+    waited = 21_000;
+    try {
+      const late = await req("POST", `/api/trips/${TRIP_ID}/crew/ghost-mode/disable`);
+      assert.ok(late.status >= 500, String(late.status));
+      assert.deepEqual(writes, []);
+    } finally { waited = 0; }
+  });
+
+  it("33. is not finished either when the time is over between its two writes", async (t) => {
+    for (const [method, path, body] of [CHANGES[0], CHANGES[3]] as const) {
+      const writes = stage(0, t), at = Date.now;
+      let passed = 0;
+      t.mock.method(Date, "now", () => at() + passed);
+      const push = writes.push.bind(writes);
+      writes.push = (...tables) => { passed = 25_000; return push(...tables); };
+      const late = await req(method, `/api/trips/${TRIP_ID}/crew/${path}`, body);
+      assert.ok(late.status >= 500, `${path}: ${late.status}`);
+      assert.equal(writes.length, 1, path);
+    }
+  });
 });

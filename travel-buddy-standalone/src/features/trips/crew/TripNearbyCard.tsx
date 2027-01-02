@@ -1,15 +1,20 @@
 import React,{useCallback,useEffect,useRef,useState}from'react';
 import{AppState,Pressable,Text,View,StyleSheet,ActivityIndicator}from'react-native';
 import{useFocusEffect}from'expo-router';
-import{color,space,radius,type as t}from'../../../theme/tokens.ts';
+import{brand,voice}from'../../../theme/brand.ts';
+import{tripCard}from'../shared/tripLook.tsx';
 import{captureMessagingOwnerRequest}from'../../../services/messagingOwnerRequest.ts';
 import{newPostDestinationOperation}from'../../../services/postDestinations.ts';
 import{nearbyAvailable,type NearbyPeer}from'../../../services/tripNearby.ts';
 import{tripNearbyNative}from'../../../services/tripNearbyNative.ts';
 import{createTripNearbyRun,type NearbyRunState}from'../../../services/tripNearbyRun.ts';
 import{usePrivateSurfaceKey}from'../../../hooks/usePrivateSurfaceKey.ts';
-export function TripNearbyCard({tripId,hidden=false}:{tripId:string;hidden?:boolean}){const key=usePrivateSurfaceKey();return <TripNearbyInner key={key+':'+tripId+':'+hidden} tripId={tripId} hidden={hidden}/>;}
-function TripNearbyInner({tripId,hidden}:{tripId:string;hidden:boolean}){
+/**
+ * `unread`: whether the person is hidden is not known, so nearby stays off and Ghost Mode is not called on.
+ * `joined`: false for somebody who is only invited. Their settings are never read, so there is nothing to wait for.
+ */
+export function TripNearbyCard({tripId,hidden=false,unread=false,joined=true}:{tripId:string;hidden?:boolean;unread?:boolean;joined?:boolean}){const key=usePrivateSurfaceKey();return <TripNearbyInner key={key+':'+tripId+':'+hidden} tripId={tripId} hidden={hidden} unread={unread} joined={joined}/>;}
+function TripNearbyInner({tripId,hidden,unread,joined}:{tripId:string;hidden:boolean;unread:boolean;joined:boolean}){
  const owner=useRef(captureMessagingOwnerRequest()).current;const mounted=useRef(true);const focused=useRef(false);
  const run=useRef<ReturnType<typeof createTripNearbyRun>|null>(null);
  const[available,setAvailable]=useState<boolean|null>(null);const[state,setState]=useState<NearbyRunState>('stopped');
@@ -36,12 +41,12 @@ function TripNearbyInner({tripId,hidden}:{tripId:string;hidden:boolean}){
  }
  const running=state==='active'||state==='starting';
  return <View style={s.card} testID="trip-nearby-card">
-  <Text style={s.title}>Nearby trip members</Text>
+  <Text accessibilityRole="header" style={s.title}>Nearby trip members</Text>
   <Text style={s.body}>For five minutes, exchange rotating Bluetooth checkpoints with trip members who also opt in. Nearby members can see your handle. This uses the phone’s Bluetooth and nearby/location permission; it does not collect coordinates. Results expire within a minute. It stops when you leave this screen or the app.</Text>
-  {available===null&&!message?<ActivityIndicator accessibilityLabel="Checking nearby availability"/>:null}
-  {available===false?<Text style={s.body}>{hidden?'Nearby sharing is off while Ghost Mode is on.':'Nearby Bluetooth is not available for this trip or app build.'}</Text>:null}
+  {available===null&&!message?<ActivityIndicator accessible accessibilityLabel="Checking nearby availability" color={brand.ink} style={s.waiting}/>:null}
+  {available===false?<Text style={s.body}>{hidden?(!joined?'Nearby sharing is for people who have joined this trip.':unread?'Nearby sharing is off until your location settings are read.':'Nearby sharing is off while Ghost Mode is on.'):'Nearby Bluetooth is not available for this trip or app build.'}</Text>:null}
   {message?<Text accessibilityRole="alert" style={s.body}>{message}</Text>:null}
-  {available===null&&message?<Pressable accessibilityRole="button" onPress={()=>setRetry(v=>v+1)}><Text style={s.action}>Retry</Text></Pressable>:null}
+  {available===null&&message?<Pressable accessibilityRole="button" onPress={()=>setRetry(v=>v+1)} style={s.button}><Text style={s.action}>Retry</Text></Pressable>:null}
   {available?<Pressable accessibilityRole="button" onPress={()=>running?void run.current?.stop():void start()} style={s.button}><Text style={s.action}>{state==='starting'?'Cancel starting':running?'Stop nearby sharing':'Opt in for 5 minutes'}</Text></Pressable>:null}
   {running?<Text accessibilityLiveRegion="polite" style={s.body}>{state==='starting'?'Preparing temporary nearby sharing…':'Nearby sharing is active. Bluetooth strength is approximate.'}</Text>:null}
   {state==='active'&&peers.length===0?<Text style={s.body}>No current nearby checkpoints.</Text>:null}
@@ -49,9 +54,10 @@ function TripNearbyInner({tripId,hidden}:{tripId:string;hidden:boolean}){
  </View>;
 }
 const s=StyleSheet.create({
-  card:{padding:space.md,gap:space.sm,borderRadius:radius.lg,borderWidth:1,borderColor:color.haze,backgroundColor:color.paperRaised},
-  title:{...t.bodyStrong,color:color.ink},
-  body:{...t.small,color:color.mute},
-  button:{padding:space.md,borderWidth:1,borderColor:color.signal,borderRadius:radius.md},
-  action:{...t.bodyStrong,color:color.signalStrong},
+  card:{...tripCard.wrap,marginHorizontal:0,paddingVertical:20,paddingHorizontal:20},
+  title:{...voice.card,color:brand.ink},
+  body:{...tripCard.body,marginTop:8},
+  waiting:{alignSelf:'flex-start',marginTop:14},
+  button:{...tripCard.button,minHeight:48,borderRadius:24,marginTop:16},
+  action:tripCard.buttonText,
 });

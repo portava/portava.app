@@ -402,7 +402,7 @@ describe("arrival forecast — flips exactly at the TTL boundary, labelled a pre
     assert.equal(forecastArrival(live, 60, NOW_MS, null)?.label, "may_have_changed");
   });
 
-  it("forecast text is labelled a Portava prediction and names the ETA", () => {
+  it("forecast text is labelled a Rumazi prediction and names the ETA", () => {
     const f = forecastArrival(live, 12, NOW_MS, ttl)!;
     assert.ok(f.text.startsWith(SOURCE_CLASS_LABELS.portava_prediction + ":"), f.text);
     assert.match(f.text, /likely still busy right now at arrival \(~12 min away\)/);
@@ -429,7 +429,7 @@ describe("arrival forecast — flips exactly at the TTL boundary, labelled a pre
     assert.equal(a.liveIntel?.forecasts.length, 1);
     assert.equal(a.liveIntel?.forecasts[0]!.label, "likely_still"); // 1 km ⇒ 12 min < 35
     const factor = a.rankingFactors.find((f) => f.key === "live_intel:crowd.level")!;
-    assert.match(factor.detail ?? "", /Portava prediction: likely still/);
+    assert.match(factor.detail ?? "", /Rumazi prediction: likely still/);
   });
 });
 

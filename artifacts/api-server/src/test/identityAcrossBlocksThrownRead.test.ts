@@ -229,6 +229,7 @@ function crewWorld(): Record<string, any[]> {
     trips: [{ id: TRIP, owner_id: ALICE, start_date: DAY, end_date: DAY }],
     trip_members: people.map((u, i) => ({ trip_id: TRIP, user_id: u, role: i === 0 ? "owner" : "member", status: "accepted" })),
     circle_memberships: [BOB, CARL].map((o) => ({ user_id: ALICE, other_id: o })),
+    circle_invites: [BOB, CARL].map((o) => ({ owner_id: ALICE, recipient_id: o, status: "accepted" })),
     profiles: people.map((u) => ({ id: u, handle: PROFILES[u].handle, name: PROFILES[u].name, avatar_url: `https://cdn.example/${PROFILES[u].handle}.jpg` })),
     profile_privacy_settings: [],
     trip_availability: people.map((u) => ({ trip_id: TRIP, user_id: u, open_days: { [DAY]: ["evening"] } })),
@@ -255,9 +256,13 @@ for (const [label, path] of [["trip", `/trips/${TRIP}/availability`], ["circle",
     });
 
     for (const [why, fault] of FAULTS) {
-      it(`a block read that ${why}: every other member is hidden — no identity, no availability`, async () => {
+      it(label === "circle" ? `a block read that ${why}: a 503 that may be repeated, and nobody is listed` : `a block read that ${why}: every other member is hidden — no identity, no availability`, async () => {
         install(crewWorld(), fault);
         const r = await call(h.base, "GET", path, ALICE);
+        if (label === "circle") { // who is in a circle is itself unknown then (lib/circleMembers.ts): nobody is listed, not even by id
+          assert.deepEqual([r.status, r.body.error, r.body.retryable, r.body.members], [503, "degraded_unavailable", true, undefined]);
+          return;
+        }
         assert.equal(r.status, 200, JSON.stringify(r.body));
         for (const id of [BOB, CARL]) {
           const m = (r.body.members as any[]).find((x) => x.userId === id);

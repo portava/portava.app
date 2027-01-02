@@ -1,10 +1,9 @@
 import { RecordingStampBadge } from '../features/capture-stamps/RecordingStamp.tsx';
 import { Maximize2 } from 'lucide-react-native';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, Pressable, StyleSheet, Alert, Share, useWindowDimensions } from 'react-native';
-import { CachedImage, withStorageParams } from './CachedImage.tsx';
+import React, { useState, useEffect, useCallback, useRef, type RefObject } from 'react';
+import { ActivityIndicator, View, Text, Pressable, StyleSheet, Alert, useWindowDimensions } from 'react-native';
+import { CachedImage } from './CachedImage.tsx';
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
-import { batchSignUrls } from '../lib/batchSignMedia.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import {
@@ -13,7 +12,7 @@ import {
 } from 'lucide-react-native';
 import type { PulseFeedItem } from '../types/models.ts';
 import { TranslatedContent } from './TranslatedContent.tsx';
-import { color, space, radius, type as t, shadow, layout, avatar, icon } from '../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, avatar, icon } from '../theme/tokens.ts';
 import { usePlanPicker } from './PlanPickerController.tsx';
 import { RichText } from './RichText.tsx';
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
@@ -32,6 +31,7 @@ import { ReportSheet } from './ReportSheet.tsx';
 import { SaveButton } from './SaveButton.tsx';
 import { deletePost } from '../services/postEngagement.ts';
 import { hidePost } from '../services/posts.ts';
+import { forThisAccount } from '../services/forThisAccount.ts';
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { OfficialBadge } from './OfficialBadge.tsx';
@@ -39,7 +39,7 @@ import { MediaStampOverlay } from './StampOverlayBadge.tsx';
 import { VideoThumbnail } from './ui/VideoThumbnail.tsx'; import { FeedAutoplayVideo, type FeedAutoplayVideoHandle } from './media/FeedAutoplayVideo.tsx';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { navigateToProfile } from '../lib/navigateToProfile.ts';
-import { PostTakeover } from './PostTakeover.tsx';
+import { PostTakeover } from './PostTakeover.tsx'; import { OpenPostStop } from './cards/OpenPostStop.tsx';
 import { PostSharePreview, postShareTarget } from './PostReferenceCard.tsx';
 import { PostCard as SharedPostCard } from './cards/PostCard.tsx';
 import { FeaturedBadge } from './FeaturedBadge.tsx';
@@ -47,23 +47,24 @@ import { PlaceQuickActions } from './PlaceQuickActions.tsx';
 import { PostWrongPlaceSheet } from './PostWrongPlaceSheet.tsx';
 import { useStamp } from '../hooks/useStamp.ts';
 import { useDoubleTapToStamp } from '../hooks/useDoubleTapToStamp.ts';
-import { PostCardStampBurst, type PostCardStampBurstHandle } from './stamps/PostCardStampBurst.tsx';
-import { canonicalUrl } from '../constants/canonicalUrl.ts';
+import { PostCardStampBurst } from './stamps/PostCardStampBurst.tsx';
+import { useCardStamp } from '../hooks/useCardStamp.ts';
+import { sharePostLink, usePostLinkCheck } from '../lib/sharePostLink.ts';
 import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 /**
  * Map pulse_geo_tags.location_visibility to the LocationChip variant.
- * Falls back to city-level when no visibility info is available.
+ * Falls back to city-level when no visibility info is available. No names: no chip.
  */
 function resolveLocationChipVariant(
   visibility: PulseFeedItem['locationVisibility'],
-  neighborhood?: string,
+  neighborhood?: string, town?: string,
 ): LocationChipVariant {
-  switch (visibility) {
+  if (visibility !== 'exact_hidden' && !neighborhood && !town) return 'no_location'; switch (visibility) {
     case 'venue_tagged': return neighborhood ? 'neighborhood' : 'current_city';
-    case 'neighborhood': return 'neighborhood';
+    case 'neighborhood': return neighborhood ? 'neighborhood' : 'current_city';
     case 'city_only':    return 'current_city';
     case 'exact_hidden': return 'exact_private';
     case 'no_location':  return 'no_location';
@@ -97,14 +98,8 @@ function AuthorRow({
     ? primaryIdentityText({ name: item.author.name, username: item.author.username })
     : '';
 
-  async function sharePost() {
-    const permalink = canonicalUrl(`/posts/${item.id}`);
-    try {
-      await Share.share({ message: `Check out this post!\n${permalink}`, url: permalink });
-    } catch {
-      // user cancelled or share unavailable — silent
-    }
-  }
+  const sharePost = () => sharePostLink(item.id, 'Check out this post!');
+  const checkingShare = usePostLinkCheck(item.id); // the menu is closed by then: its button shows the wait
 
   function openOverflow() {
     if (isOwner) {
@@ -127,7 +122,7 @@ function AuthorRow({
                   if (ok) {
                     onDeleteSuccess?.();
                   } else {
-                    Alert.alert('Error', 'Could not delete post. Please try again.');
+                    Alert.alert('There was a problem', 'Could not delete post. Please try again.');
                   }
                 },
               },
@@ -142,14 +137,14 @@ function AuthorRow({
         { text: 'Report', onPress: () => setReportOpen(true) },
         {
           text: 'Hide from feed',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             onHide?.(); // optimistic dismiss
             const ok = await hidePost(item.id);
             if (!ok) {
               onUnhide?.(); // restore card
-              Alert.alert('Error', 'Could not hide this post. Please try again.');
+              Alert.alert('There was a problem', 'Could not hide this post. Please try again.');
             }
-          },
+          }),
         },
         { text: 'Cancel', style: 'cancel' },
       ]);
@@ -165,7 +160,7 @@ function AuthorRow({
           size={AVATAR_SIZE}
           ringWidth={2}
           gap={2}
-          onPress={ringState?.hasActive ? () => setViewerOpen(true) : handleAuthorPress}
+          onPress={ringState?.hasActive ? () => setViewerOpen(true) : handleAuthorPress} accessibilityLabel={`${ringState?.hasActive ? 'Open highlights for' : 'Open profile of'} ${authorText}`}
         >
           <AvatarImage
             uri={item.author.avatarUrl ?? undefined}
@@ -178,15 +173,17 @@ function AuthorRow({
       <View style={{ flex: 1 }}>
         {badge ? <View style={[s.kindBadge, { backgroundColor: badge.bg }]}><Text style={[s.kindText, { color: badge.fg }]}>{badge.label}</Text></View> : null}
         {item.author ? (
-          <Pressable onPress={handleAuthorPress} style={s.authorNameRow}>
+          <Pressable accessibilityRole={handleAuthorPress ? 'button' : undefined} onPress={handleAuthorPress} style={s.authorNameRow}>
             <Text style={[s.author, light ? { color: color.onInk } : undefined]}>{authorText}</Text>
             {item.author.isOfficial ? <OfficialBadge size="sm" /> : item.author.verified ? <VerifiedStamp size="sm" dark={light} /> : null}
           </Pressable>
         ) : null}
         <Text style={[s.meta, light ? { color: color.onInkMute } : undefined]}>{item.timeAgo}{item.neighborhood ? ` · ${item.neighborhood}` : item.city ? ` · ${item.city}` : ''}</Text>
       </View>
-      <Pressable hitSlop={layout.hitSlop} onPress={openOverflow} testID="overflow-menu-btn">
-        <MoreHorizontal size={18} color={light ? color.onInkMute : color.faint} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Post options" accessibilityState={{ busy: checkingShare }} style={{ paddingLeft: 2 }} hitSlop={{ top: 13, bottom: 13, left: 8, right: 16 }} onPress={openOverflow} testID="overflow-menu-btn">
+        {checkingShare
+          ? <ActivityIndicator size="small" color={light ? color.onInkMute : color.mute} style={s.moreSpinner} />
+          : <MoreHorizontal size={18} color={light ? color.onInkMute : color.mute} />}
       </Pressable>
 
       {ringState?.highlights && (
@@ -228,13 +225,13 @@ function FitBadge() {
 }
 
 /* ── Traveler Post ── */
-function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo = false }: { item: PulseFeedItem; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void; sessionId?: string | null; /** The feed picked this card to play its video (lib/media/feedAutoplay.ts). */ autoplayVideo?: boolean }) {
-  const { width } = useWindowDimensions();
-  const chipVariant = resolveLocationChipVariant(item.locationVisibility, item.neighborhood);
+function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo = false }: { item: PulseFeedItem; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void; sessionId?: string | null; /** The feed picked this card to play its video (lib/media/feedAutoplay.ts). */ autoplayVideo?: boolean }) {
+  const { width } = useWindowDimensions(), { userId: viewerId } = useSession(), isOwn = !!viewerId && viewerId === item.author?.id, town = item.city === 'Traveler Post' ? undefined : item.city; // the feed's words for "no town"
+  const chipVariant = resolveLocationChipVariant(item.locationVisibility && isOwn ? 'venue_tagged' : item.locationVisibility, item.neighborhood, town);
   const chipLabel   = item.venueName ?? item.neighborhood ?? item.city;
-  const chipSublabel = item.locationDistrict ?? (item.neighborhood ? item.city : undefined);
+  const chipSublabel = item.locationDistrict ?? (item.neighborhood ? town : undefined);
   const [dismissed, setDismissed] = useState(false);
-  const [mediaFailed, setMediaFailed] = useState(false);
+  const [failedMediaUrl, setFailedMediaUrl] = useState<string | undefined>(); // the photo that is gone; another one gets its own chance
   const [wrongPlaceOpen, setWrongPlaceOpen] = useState(false);
   const share = postShareTarget(item.postReferenceId, item.caption);
   const [videoOpen, setVideoOpen] = useState(false);
@@ -264,8 +261,29 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
   const dismiss = () => setDismissed(true);
   const undismiss = () => setDismissed(false);
   const handleDeleted = () => { dismiss(); onDeleteSuccess?.(); };
-  const { userId: currentUserIdForPlace } = useSession();
+  const [chipMain, chipDetail] = chipVariant === 'neighborhood' && chipSublabel ? [chipSublabel, chipLabel] : [chipLabel, chipSublabel]; // the chip writes "detail, main": the venue, then its town
 
+  // A post whose only media is a video FILE (no media row says so) is still a video: drawing its .mov in an <Image>
+  // failed, and the card fell back to text — the owner's camera videos showed no picture (2026-10-23).
+  const firstMediaUrl = item.media?.[0]?.url ?? item.mediaUrl ?? undefined;
+  const showsVideo = item.media?.[0]?.media_type === 'video' || (!item.media?.[0] && isVideoRef(firstMediaUrl));
+  const videoPoster = item.media?.[0]?.thumbnail_url ?? derivedVideoPosterRef(firstMediaUrl);
+  const rawMediaUrl: string | undefined = showsVideo
+    ? undefined
+    : (item.media?.[0]?.thumbnail_url ?? firstMediaUrl);
+
+  // A text-only post has no media at all, and a post whose only media URL
+  // 404s (e.g. a stale/synthetic seed URL) ends up in the same place from the
+  // reader's perspective — no viewable image. Both cases must skip the
+  // immersive photo frame (and its dark "no image" placeholder) entirely and
+  // fall back to the plain text layout, rather than showing a full-height
+  // placeholder block for a post that was never really about an image.
+  const hasMedia = Boolean(item.media?.[0]?.thumbnail_url ?? item.media?.[0]?.url ?? item.mediaUrl);
+  const mediaFailed = !!rawMediaUrl && failedMediaUrl === rawMediaUrl; const showMediaFrame = hasMedia && !mediaFailed;
+
+  // 4:5 portrait media frame; capped at 600 for tablet/web
+  const effectiveWidth = Math.min(width, 600);
+  const mediaHeight = Math.round(effectiveWidth * (5 / 4));
   // ── Stamp state, shared between the engagement bar's StampButton and the
   // card's double-tap gesture (single source of truth — see useStamp). ─────
   const canStamp = item.canLike !== false;
@@ -275,14 +293,14 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
     initialCount: item.likeCount ?? 0,
     initialIsStamped: item.likedByMe ?? false,
   });
-  const burstRef = useRef<PostCardStampBurstHandle>(null);
-  const handleDoubleTapStamp = useCallback(() => {
-    if (!canStamp) return;
-    // Instagram-style: double-tap always shows the burst, but only stamps
-    // (never un-stamps) so a second double-tap can't accidentally remove it.
-    if (!postStamp.isStamped) void postStamp.toggle();
-    burstRef.current?.play();
-  }, [canStamp, postStamp]);
+  // One mark per accepted add, inside this card: at the finger for a double
+  // tap, in the middle of the picture for the button (see useCardStamp). A
+  // double tap only ever adds, so a second one can't remove the stamp.
+  const { cardRef, burstRef, onDoubleTap: handleDoubleTapStamp, onButtonStamped } = useCardStamp({
+    stamp: postStamp,
+    canStamp,
+    mediaHeight: showMediaFrame ? mediaHeight : null,
+  });
   const handleTextCardPress = useDoubleTapToStamp(
     () => setPhotoOpen(true),
     handleDoubleTapStamp,
@@ -292,45 +310,8 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
     handleDoubleTapStamp,
   );
 
-  // Batch-sign the main media URL so list renders share a single POST
-  // /api/media/sign call (45-min cache) rather than one redirect per image.
-  // When the private-bucket flag is OFF this resolves immediately with the
-  // original URL (zero network overhead).
-  // A post whose only media is a video FILE (no media row says so) is still a video: drawing its .mov in an <Image>
-  // failed, and the card fell back to text — the owner's camera videos showed no picture (2026-10-23).
-  const firstMediaUrl = item.media?.[0]?.url ?? item.mediaUrl ?? undefined;
-  const showsVideo = item.media?.[0]?.media_type === 'video' || (!item.media?.[0] && isVideoRef(firstMediaUrl));
-  const videoPoster = item.media?.[0]?.thumbnail_url ?? derivedVideoPosterRef(firstMediaUrl);
-  const rawMediaUrl: string | undefined = showsVideo
-    ? undefined
-    : (item.media?.[0]?.thumbnail_url ?? firstMediaUrl);
-  const [signedMediaUrl, setSignedMediaUrl] = useState<string | undefined>(rawMediaUrl);
-
-  useEffect(() => {
-    if (!rawMediaUrl) return;
-    let cancelled = false;
-    // Pass transform so the server issues a /render/image/sign/ URL resized to
-    // 400 px wide — the only resize path that works for private-bucket media.
-    batchSignUrls([rawMediaUrl], { width: 400, quality: 80 }).then((signed) => {
-      if (!cancelled) setSignedMediaUrl(signed.get(rawMediaUrl) ?? rawMediaUrl);
-    });
-    return () => { cancelled = true; };
-  }, [rawMediaUrl]); // eslint-disable-line react-hooks/exhaustive-deps
-
   if (dismissed) return null;
 
-  // A text-only post has no media at all, and a post whose only media URL
-  // 404s (e.g. a stale/synthetic seed URL) ends up in the same place from the
-  // reader's perspective — no viewable image. Both cases must skip the
-  // immersive photo frame (and its dark "no image" placeholder) entirely and
-  // fall back to the plain text layout, rather than showing a full-height
-  // placeholder block for a post that was never really about an image.
-  const hasMedia = Boolean(item.media?.[0]?.thumbnail_url ?? item.media?.[0]?.url ?? item.mediaUrl);
-  const showMediaFrame = hasMedia && !mediaFailed;
-
-  // 4:5 portrait media frame; capped at 600 for tablet/web
-  const effectiveWidth = Math.min(width, 600);
-  const mediaHeight = Math.round(effectiveWidth * (5 / 4));
   const tripLabel = item.tripLabel ?? undefined;
 
   const takeover = (videoOpen || photoOpen) ? <PostTakeover postId={item.id}
@@ -342,20 +323,26 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
         style={({ pressed }) => [s.postCard, s.postCardTextOnly, width > 600 ? s.postCardWide : undefined, pressed && { opacity: 0.93 }]}
         onPress={handleTextCardPress}
         accessible={false}
+        ref={cardRef}
       >
-        {/* Card-local stamp burst — clipped to this card via s.postCard's
-            overflow: hidden, positioned relative to the card, not the screen. */}
-        <PostCardStampBurst ref={burstRef} />
+        {/* Card-local stamp mark — clipped to this card via s.postCard's
+            overflow: hidden, positioned relative to the card, not the screen.
+            Vermilion here: the white mark cannot be seen on the paper ground. */}
+        <PostCardStampBurst ref={burstRef} tone="onPaper" />
         <View style={s.postTextOnlyHeader}>
           <AuthorRow item={item} onHide={dismiss} onUnhide={undismiss} onDeleteSuccess={handleDeleted} />
         </View>
 
         <View style={s.postFooter}>
+          {!item.caption || share?.legacyPostId ? <OpenPostStop label="Open post" onOpen={() => setPhotoOpen(true)} /> : null}
           {share && <PostSharePreview target={share} />}
           {item.caption && !share?.legacyPostId ? (
-            <TranslatedContent entityType="post" entityId={item.id} field="content" original={item.caption} style={s.caption} numberOfLines={8}>
-              <RichText content={item.caption} tags={item.spanTags} hashtagUsages={item.spanHashtags} style={s.caption} numberOfLines={8} />
-            </TranslatedContent>
+            <View>
+              <OpenPostStop label={item.caption} onOpen={() => setPhotoOpen(true)} />
+              <TranslatedContent entityType="post" entityId={item.id} field="content" original={item.caption} style={s.caption} numberOfLines={8}>
+                <RichText content={item.caption} tags={item.spanTags} hashtagUsages={item.spanHashtags} style={s.caption} numberOfLines={8} />
+              </TranslatedContent>
+            </View>
           ) : null}
           {item.updatedAt && item.updatedAt > item.createdAt ? (
             <Text style={s.editedLabel}>Edited</Text>
@@ -365,13 +352,13 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             <View style={s.locationChipRow}>
               <LocationChip
                 variant={chipVariant}
-                label={chipLabel}
-                sublabel={chipSublabel}
+                label={chipMain}
+                sublabel={chipDetail}
                 size="sm"
                 muted
               />
-              {currentUserIdForPlace && currentUserIdForPlace !== item.author?.id && (
-                <Pressable
+              {viewerId && !isOwn && chipVariant !== 'exact_private' && (
+                <Pressable accessibilityRole="button"
                   style={s.wrongPlaceBtn}
                   onPress={() => setWrongPlaceOpen(true)}
                   hitSlop={8}
@@ -390,7 +377,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             canShare={item.canShare !== false}
             controlledStamp={postStamp}
             localBurst
-            onLocalBurst={() => burstRef.current?.play()}
+            onLocalBurst={onButtonStamped}
             right={[
               {
                 key: 'save',
@@ -413,7 +400,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                     recommendationId={item.id}
                     itemType={item.type}
                     category={item.type}
-                    onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+                    onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
                     onDismiss={dismiss}
                   />
                 ),
@@ -437,8 +424,9 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
       style={({ pressed }) => [s.postCard, width > 600 ? s.postCardWide : undefined, pressed && { opacity: 0.93 }]}
       onPress={handleMediaCardPress}
       accessible={false}
+      ref={cardRef}
     >
-      {/* Card-local stamp burst — clipped to this card via s.postCard's
+      {/* Card-local stamp mark — clipped to this card via s.postCard's
           overflow: hidden, positioned relative to the card, not the screen. */}
       <PostCardStampBurst ref={burstRef} />
       {/* ── Immersive media frame ── */}
@@ -454,14 +442,13 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
             {autoplayVideo && firstMediaUrl && !videoOpen ? <FeedAutoplayVideo ref={inlineVideo} uri={firstMediaUrl} initialPositionMillis={videoPosition.current} onPositionChange={noteVideoPosition} /> : null}
           </>
         ) : (
-          // signedMediaUrl is pre-resolved via batchSignUrls (relay URL when flag
-          // is ON, original URL when OFF). withStorageParams passes relay URLs
-          // through unchanged and adds Supabase transform params to original URLs.
+          // CachedImage signs a private photo once, at this width.
           <CachedImage
-            source={{ uri: withStorageParams(signedMediaUrl, 'width=400&quality=80') }}
+            source={{ uri: rawMediaUrl }}
+            thumbnailWidth={400}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
-            onError={() => setMediaFailed(true)}
+            onError={() => setFailedMediaUrl(rawMediaUrl)}
           />
         )}
         <Pressable style={{ position: 'absolute', top: 12, right: 12, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center', zIndex: 2 }} accessibilityRole="button" accessibilityLabel={showsVideo ? 'View video full screen' : 'View photo full screen'} onPress={event => { event.stopPropagation?.(); if (showsVideo) void openVideo(); else setPhotoOpen(true); }}><Maximize2 size={22} color="#fff" /></Pressable>
@@ -484,7 +471,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
           {/* Passport-stamp label — city name */}
           <View style={s.postcardLabel} testID="postcard-label">
             <MapPin size={9} color={color.onInk} />
-            <Text style={s.postcardLabelText}>{item.city?.toUpperCase() ?? 'POSTCARD'}</Text>
+            <Text style={s.postcardLabelText}>{town?.toUpperCase() ?? 'POSTCARD'}</Text>
           </View>
         </View>
         {/* Date mark top-right */}
@@ -516,14 +503,14 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
           <View style={s.locationChipRow}>
             <LocationChip
               variant={chipVariant}
-              label={chipLabel}
-              sublabel={chipSublabel}
+              label={chipMain}
+              sublabel={chipDetail}
               size="sm"
               muted
             />
             {/* "Wrong place?" — only shown to non-authors when post has a location */}
-            {currentUserIdForPlace && currentUserIdForPlace !== item.author?.id && (
-              <Pressable
+            {viewerId && !isOwn && chipVariant !== 'exact_private' && (
+              <Pressable accessibilityRole="button"
                 style={s.wrongPlaceBtn}
                 onPress={() => setWrongPlaceOpen(true)}
                 hitSlop={8}
@@ -542,7 +529,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
           canShare={item.canShare !== false}
           controlledStamp={postStamp}
           localBurst
-          onLocalBurst={() => burstRef.current?.play()}
+          onLocalBurst={onButtonStamped}
           right={[
             {
               key: 'save',
@@ -565,7 +552,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                   recommendationId={item.id}
                   itemType={item.type}
                   category={item.type}
-                  onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+                  onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
                   onDismiss={dismiss}
                 />
               ),
@@ -587,7 +574,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
 
 
 /* ── Question — delegates to SharedPostCard ── */
-function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void }) {
+function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void }) {
   const [dismissed, setDismissed] = useState(false);
   // dismiss = local-only hide (Compass feedback / hide-from-feed)
   const dismiss = () => setDismissed(true);
@@ -613,12 +600,12 @@ function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item:
           <View style={s.actions}>
             <View style={s.action}><HelpCircle size={POST_ACTION_ICON_SIZE} color={color.mute} /><Text style={s.actionText}>{formatCompactCount(item.replyCount ?? 0)} answers</Text></View>
             <View style={{ flex: 1 }} />
-            <Pressable style={s.outlineBtn} hitSlop={8} onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>Answer</Text></Pressable>
+            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>Answer</Text></Pressable>
             <CompassFeedbackMenu
               recommendationId={item.id}
               itemType={item.type}
               category={item.type}
-              onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+              onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
               onDismiss={dismiss}
             />
           </View>
@@ -640,7 +627,7 @@ function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item:
 }
 
 /* ── Open Plan — delegates to SharedPostCard ── */
-function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void }) {
+function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void }) {
   const planPicker = usePlanPicker();
   const [dismissed, setDismissed] = useState(false);
   const dismiss = () => setDismissed(true);
@@ -669,7 +656,7 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
           <View style={s.actions}>
             <Text style={s.going}>{formatCompactCount(item.attendeeCount ?? 0)} going</Text>
             <View style={{ flex: 1 }} />
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={({ pressed }) => [s.outlineBtn, pressed && { opacity: 0.7 }]}
               hitSlop={8}
               testID="plan-card-add-to-plan-btn"
@@ -677,14 +664,14 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
             >
               <Text style={s.outlineText}>Add to Plan</Text>
             </Pressable>
-            <Pressable style={s.solidBtn} hitSlop={8} testID="plan-card-join-plan-btn" onPress={() => router.push((item.relatedTripId ? `/trip/${item.relatedTripId}` : '/(tabs)/trips') as any)}>
+            <Pressable accessibilityRole="button" style={s.solidBtn} hitSlop={8} testID="plan-card-join-plan-btn" onPress={() => router.push((item.relatedTripId ? `/trip/${item.relatedTripId}` : '/(tabs)/trips') as any)}>
               <Text style={s.solidText}>Join Plan</Text>
             </Pressable>
             <CompassFeedbackMenu
               recommendationId={item.id}
               itemType={item.type}
               category={item.type}
-              onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+              onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
               onDismiss={dismiss}
             />
           </View>
@@ -695,7 +682,7 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
 }
 
 /* ── Hidden Gem Share — delegates to SharedPostCard ── */
-function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void; sessionId?: string | null }) {
+function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void; sessionId?: string | null }) {
   const planPicker = usePlanPicker();
   const [dismissed, setDismissed] = useState(false);
   const dismiss = () => setDismissed(true);
@@ -740,7 +727,7 @@ function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: {
             recommendationId={item.id}
             itemType={item.type}
             category={item.type}
-            onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+            onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
             onDismiss={dismiss}
           />
         </View>
@@ -750,7 +737,7 @@ function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: {
 }
 
 /* ── Itinerary / Plan Idea — delegates to SharedPostCard ── */
-function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: (id: string) => void; onDeleteSuccess?: () => void; sessionId?: string | null }) {
+function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: { item: PulseFeedItem; onOpenPost: () => void; onWhyPress?: OnWhyPress; onDeleteSuccess?: () => void; sessionId?: string | null }) {
   const planPicker = usePlanPicker();
   const [dismissed, setDismissed] = useState(false);
   const dismiss = () => setDismissed(true);
@@ -784,7 +771,7 @@ function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionI
             </View>
           ) : null}
           <View style={s.actions}>
-            <Pressable style={s.outlineBtn} hitSlop={8} testID="itinerary-card-use-this-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'experience', title: item.title ?? 'Itinerary', city: item.city, category: 'Itinerary' })}>
+            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="itinerary-card-use-this-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'experience', title: item.title ?? 'Itinerary', city: item.city, category: 'Itinerary' })}>
               <Text style={s.outlineText}>Use this plan</Text>
             </Pressable>
             <View style={{ flex: 1 }} />
@@ -793,7 +780,7 @@ function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionI
               recommendationId={item.id}
               itemType={item.type}
               category={item.type}
-              onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+              onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
               onDismiss={dismiss}
             />
           </View>
@@ -816,7 +803,7 @@ function CircleCard({ item }: { item: PulseFeedItem }) {
       <View style={s.circleRow}>
         <View style={{ flexDirection: 'row' }}>
           {(item.participants ?? []).slice(0, 4).map((p, i) => (
-            <UserIdentityLink
+            <UserIdentityLink accessibilityLabel={primaryIdentityText({ username: p.username })}
               key={p.id}
               userId={p.id}
               handle={p.username ?? null}
@@ -833,15 +820,15 @@ function CircleCard({ item }: { item: PulseFeedItem }) {
           ))}
         </View>
         <View style={{ flex: 1 }} />
-        <Pressable style={s.outlineBtn} hitSlop={8} testID="circle-card-see-circle-btn" onPress={() => router.push('/circle')}><Text style={s.outlineText}>See Circle</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="circle-card-see-circle-btn" onPress={() => router.push('/circle')}><Text style={s.outlineText}>See Circle</Text></Pressable>
       </View>
     </View>
   );
 }
 
 /* ── Compass Suggestion (stub-real: only with explicit reason) ── */
-function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: (id: string) => void }) {
-  const planPicker = usePlanPicker();
+function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: OnWhyPress }) {
+  'use no memo'; const planPicker = usePlanPicker();
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
   return (
@@ -856,16 +843,16 @@ function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: (
         return subtitle ? <Text style={s.meta} numberOfLines={1}>{subtitle}</Text> : null;
       })()}
       {item.reason ? <View style={s.reasonRow}><Info size={13} color={color.deep} /><Text style={s.reason}>{item.reason}</Text></View> : null}
-      {item.isProvisional ? <Text style={s.prov}>Based on starter city notes — provisional</Text> : null}
+      {item.isProvisional ? <Text style={s.prov}>Based on starter city notes, provisional</Text> : null}
       <View style={s.actions}>
-        <Pressable style={s.outlineBtn} hitSlop={8} testID="compass-card-view-details-btn" onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>View Details</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="compass-card-view-details-btn" onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>View Details</Text></Pressable>
         <View style={{ flex: 1 }} />
-        <Pressable style={s.solidBtn} hitSlop={8} testID="compass-card-add-to-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'compass_suggestion', title: resolveCompassTitle(item), city: item.city, category: 'Compass' })}><Plus size={POST_ACTION_ICON_SIZE} color={color.onInk} /><Text style={s.solidText}>Add to Plan</Text></Pressable>
+        <Pressable accessibilityRole="button" style={s.solidBtn} hitSlop={8} testID="compass-card-add-to-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'compass_suggestion', title: resolveCompassTitle(item), city: item.city, category: 'Compass' })}><Plus size={POST_ACTION_ICON_SIZE} color={color.onInk} /><Text style={s.solidText}>Add to Plan</Text></Pressable>
         <CompassFeedbackMenu
           recommendationId={item.id}
           itemType={item.type}
           category={item.type}
-          onWhyPress={item.recommendationId ? () => onWhyPress?.(item.recommendationId!) : undefined}
+          onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
           onDismiss={() => setDismissed(true)}
         />
       </View>
@@ -881,7 +868,7 @@ function CityNoteCard({ item }: { item: PulseFeedItem }) {
       <View style={s.noteHead}><Text style={s.noteLabel}>STARTER CITY NOTE</Text></View>
       <Text style={s.title}>{item.title}</Text>
       {item.blurb ? <RichText content={item.blurb} tags={item.spanTags} hashtagUsages={item.spanHashtags} currentUserId={currentUserId ?? undefined} style={s.blurb} /> : null}
-      <View style={s.provRow}><Info size={11} color={color.mute} /><Text style={s.provInline}>Provisional — not verified</Text></View>
+      <View style={s.provRow}><Info size={11} color={color.mute} /><Text style={s.provInline}>Provisional, not verified</Text></View>
     </View>
   );
 }
@@ -906,11 +893,11 @@ function RentABuddyCard({ item }: { item: PulseFeedItem }) {
         <Text style={rab.sub}>Arrival help, city tours, nightlife, language support & more in {item.city}.</Text>
       </View>
       <View style={rab.ctaRow}>
-        <Pressable style={rab.ctaSolid} onPress={() => router.push('/(rent-a-buddy)/search' as any)}>
+        <Pressable accessibilityRole="button" style={rab.ctaSolid} onPress={() => router.push('/(rent-a-buddy)/search' as any)}>
           <Users size={13} color="#fff" />
           <Text style={rab.ctaSolidText}>Find a Buddy</Text>
         </Pressable>
-        <Pressable style={rab.ctaOutline} onPress={() => router.push('/(rent-a-buddy)/become' as any)}>
+        <Pressable accessibilityRole="button" style={rab.ctaOutline} onPress={() => router.push('/(rent-a-buddy)/become' as any)}>
           <Text style={rab.ctaOutlineText}>Become a Buddy</Text>
         </Pressable>
       </View>
@@ -940,7 +927,7 @@ function PlaceRecommendationCard({ item }: { item: PulseFeedItem }) {
           ))}
         </View>
       ) : null}
-      <Pressable
+      <Pressable accessibilityRole="button"
         style={plc.exploreBtn}
         onPress={() => router.push({
           pathname: '/(tabs)/discovery' as any,
@@ -958,13 +945,16 @@ function PlaceRecommendationCard({ item }: { item: PulseFeedItem }) {
   );
 }
 
+type OnWhyPress = (id: string, opener: RefObject<View | null>) => void;
+
 /* ── Unified renderer: switch on type ── */
 export function PulseFeedCard({ item, onDeleteSuccess, sessionId, autoplayVideo = false }: { item: PulseFeedItem; onDeleteSuccess?: () => void; sessionId?: string | null; /** Play this card's video in place, muted (only a post card with a video has one). */ autoplayVideo?: boolean }) {
   const [openedPost, setOpenedPost] = useState<string | null>(null);
   const [whyId, setWhyId] = useState<string | null>(null);
   const [whyOpen, setWhyOpen] = useState(false);
 
-  const handleWhyPress = (id: string) => { setWhyId(id); setWhyOpen(true); };
+  const whyOpener = useRef<RefObject<View | null> | null>(null);
+  const handleWhyPress: OnWhyPress = (id, opener) => { whyOpener.current = opener; setWhyId(id); setWhyOpen(true); };
   // Clear both flags together on close — leaving a stale whyId behind (even
   // though the next press overwrites it) risks a brief flash of the previous
   // recommendation's content if the sheet is ever remounted with visible=true
@@ -1003,6 +993,7 @@ export function PulseFeedCard({ item, onDeleteSuccess, sessionId, autoplayVideo 
         visible={whyOpen}
         recommendationId={whyId}
         onClose={handleWhyClose}
+        returnFocusRef={whyOpener.current}
       />
     </>
   );
@@ -1011,32 +1002,33 @@ export function PulseFeedCard({ item, onDeleteSuccess, sessionId, autoplayVideo 
 const s = StyleSheet.create({
   card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm, ...shadow.card },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  moreSpinner: { width: 18, height: 18 },
   authorNameRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   avatar: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: color.haze },
   avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.deep },
   avatarFallbackText: { color: color.onInk, fontSize: 16, fontWeight: '700' },
   author: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  meta: { ...t.small, color: color.faint, fontSize: 12, lineHeight: 16 },
+  meta: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 16 },
   kindBadge: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm, marginBottom: 3 },
-  kindText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
+  kindText: { fontVariant: ['tabular-nums'], fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
 
   media: { height: 150, borderRadius: radius.sm, backgroundColor: color.deep, overflow: 'hidden', justifyContent: 'flex-start', padding: space.sm },
   mediaTag: { alignSelf: 'flex-start', backgroundColor: 'rgba(17,17,15,0.5)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
-  mediaTagText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
+  mediaTagText: { ...t.stamp, color: color.onInk, fontVariant: ['tabular-nums'] },
   gemIcon: { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: color.success, alignItems: 'center', justifyContent: 'center' },
 
   caption: { ...t.body, color: color.ink, lineHeight: 22 },
   question: { ...t.heading, color: color.ink, fontSize: 17 },
   title: { ...t.heading, color: color.ink, fontSize: 16 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  estimate: { ...t.small, color: color.mute, fontFamily: 'Courier' },
+  estimate: { ...t.small, color: color.mute, fontVariant: ['tabular-nums'] },
   blurb: { ...t.small, color: color.mute },
   line: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   lineText: { ...t.small, color: color.mute },
   locationRow: { flexDirection: 'row', alignItems: 'center', marginTop: -2 },
   locationChipRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   wrongPlaceBtn: { paddingVertical: 2 },
-  wrongPlaceBtnText: { ...t.small, color: color.faint, fontSize: 11, textDecorationLine: 'underline' },
+  wrongPlaceBtnText: { ...t.small, color: color.mute, fontSize: 11, textDecorationLine: 'underline' },
 
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tag: { backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 },
@@ -1056,13 +1048,13 @@ const s = StyleSheet.create({
   solidText: { ...t.small, fontWeight: '800', color: color.onInk, fontSize: 12 },
 
   step: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  stepN: { fontFamily: 'Courier', fontSize: 11, fontWeight: '700', color: color.deep, width: 16 },
+  stepN: { fontVariant: ['tabular-nums'], fontSize: 11, fontWeight: '700', color: color.deep, width: 16 },
   stepText: { ...t.small, color: color.ink, flex: 1 },
 
   circleCard: { backgroundColor: '#F3F0FB', borderColor: '#E0D6F5' },
   circleHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   circleBadge: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: '#7A4DBF', alignItems: 'center', justifyContent: 'center' },
-  circleLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: '#7A4DBF', letterSpacing: 1 },
+  circleLabel: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: '#7A4DBF', letterSpacing: 1 },
   circleText: { ...t.bodyStrong, color: color.ink },
   circleRow: { flexDirection: 'row', alignItems: 'center' },
   circleAvatar: { width: avatar.s30, height: avatar.s30, borderRadius: avatar.s30 / 2, borderWidth: 2, borderColor: '#F3F0FB', backgroundColor: color.haze },
@@ -1070,20 +1062,20 @@ const s = StyleSheet.create({
   compassCard: { borderColor: color.deep, borderWidth: 1.5 },
   compassHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   compassBadge: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
-  compassLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.deep, letterSpacing: 1 },
+  compassLabel: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: color.deep, letterSpacing: 1 },
   reasonRow: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E2EDF0', alignSelf: 'flex-start', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
   reason: { ...t.small, color: color.deep, fontSize: 11 },
-  prov: { ...t.small, color: color.faint, fontStyle: 'italic', fontSize: 11 },
+  prov: { ...t.small, color: color.mute, fontStyle: 'italic', fontSize: 11 },
 
   noteCard: { backgroundColor: color.paper, borderStyle: 'dashed' },
   noteHead: {},
-  noteLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1 },
+  noteLabel: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1 },
   provRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   provInline: { ...t.small, color: color.mute, fontSize: 10, fontStyle: 'italic' },
 
   safetyCard: { backgroundColor: '#FBF6EC', borderColor: '#EAD9B5' },
   safetyHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  safetyLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.warn, letterSpacing: 1 },
+  safetyLabel: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: color.warn, letterSpacing: 1 },
 
   // ── Immersive PostCard (type='post') — full-bleed, edge-to-edge on mobile ─────
   postCard: { backgroundColor: color.paperRaised, overflow: 'hidden' },
@@ -1108,18 +1100,18 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(17,17,15,0.48)',
     paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20,
   },
-  postcardLabelText: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: 'rgba(250,249,246,0.95)', letterSpacing: 1.2 },
-  postcardDate: { position: 'absolute', top: 16, right: 14, fontFamily: 'Courier', fontSize: 10, fontWeight: '600', color: 'rgba(250,249,246,0.70)', letterSpacing: 0.5 },
+  postcardLabelText: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: 'rgba(250,249,246,0.95)', letterSpacing: 1.2 },
+  postcardDate: { position: 'absolute', top: 16, right: 14, fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '600', color: 'rgba(250,249,246,0.70)', letterSpacing: 0.5 },
   tripLabelBadge: { position: 'absolute', bottom: 76, left: 14, backgroundColor: color.signal, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12 },
-  tripLabelBadgeText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: color.onInk, letterSpacing: 0.5 },
-  editedLabel: { fontSize: 11, color: color.faint, fontStyle: 'italic' },
+  tripLabelBadgeText: { fontVariant: ['tabular-nums'], fontSize: 9, fontWeight: '700', color: color.onInk, letterSpacing: 0.5 },
+  editedLabel: { fontSize: 11, color: color.mute, fontStyle: 'italic' },
   postFooter: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16, gap: 10, backgroundColor: color.paperRaised },
 });
 
 const plc = StyleSheet.create({
   card:           { backgroundColor: '#F0FBF4', borderColor: '#A8DFB8' },
   badge:          { alignSelf: 'flex-start', backgroundColor: '#D1F0DC', paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm },
-  badgeText:      { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: '#276C43', letterSpacing: 0.5 },
+  badgeText:      { fontVariant: ['tabular-nums'], fontSize: 9, fontWeight: '700', color: '#276C43', letterSpacing: 0.5 },
   name:           { ...t.heading, color: color.ink, fontSize: 16 },
   blurb:          { ...t.small, color: color.mute },
   exploreBtn:     { marginTop: 2, alignSelf: 'flex-start', backgroundColor: '#276C43', borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 7 },
@@ -1130,7 +1122,7 @@ const rab = StyleSheet.create({
   card: { backgroundColor: '#FFF5F5', borderColor: '#E53935' + '30' },
   head: { gap: 4 },
   stamp: { alignSelf: 'flex-start', backgroundColor: '#E53935', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4, transform: [{ rotate: '-1deg' }], marginBottom: 4 },
-  stampText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: '#fff', letterSpacing: 1.5 },
+  stampText: { fontVariant: ['tabular-nums'], fontSize: 9, fontWeight: '700', color: '#fff', letterSpacing: 1.5 },
   title: { ...t.bodyStrong, color: color.ink, fontSize: 16 },
   sub: { ...t.small, color: color.mute, fontSize: 12 },
   ctaRow: { flexDirection: 'row', gap: space.sm, marginTop: 2 },

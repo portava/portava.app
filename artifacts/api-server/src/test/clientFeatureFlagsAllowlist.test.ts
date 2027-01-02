@@ -75,6 +75,13 @@ const DECLARED_UNRESOLVED: Array<{ file: string; expr: string; reason: string }>
     reason: "FeatureFlagsContext's own parent check, `flags[parent] === true`, over its requirements map, which R4 reads.",
   },
   {
+    file: "src/services/compass.ts",
+    expr: "0",
+    reason:
+      "Not the public flag bundle: fetchCompassFrontload filters /api/compass/frontload's tier-0 ARRAY into a local named " +
+      "`flags` and reads its one entry's COMPASS_ENABLED, which the frontload endpoint serves to the signed-in caller.",
+  },
+  {
     file: "src/services/authProviders.ts",
     expr: "key",
     reason:

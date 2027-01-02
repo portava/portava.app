@@ -147,7 +147,7 @@ describe("rank_events writes per candidate", () => {
     assert.equal(t[RankingEvent.ITEM_SCORED], 10, "one ITEM_SCORED per candidate");
     assert.equal(t[RankingEvent.ITEM_ELIGIBLE], undefined, "ITEM_ELIGIBLE must no longer be written");
 
-    const total = db.inserts.filter((i) => i.table === "rank_events").length;
+    const total = db.inserts.filter((i: Recorded) => i.table === "rank_events").length;
     assert.equal(total, 10, `10 candidates must cost 10 rows, got ${total}`);
     assert.notEqual(total, 20, "the pre-fix cost was 2 rows per candidate");
   });
@@ -161,7 +161,7 @@ describe("rank_events writes per candidate", () => {
         { activityScores: new Map(), fatiguedCreators: new Set(), flags: ACTIVE_FLAGS } as any,
       );
       await settle();
-      const total = db.inserts.filter((i) => i.table === "rank_events").length;
+      const total = db.inserts.filter((i: Recorded) => i.table === "rank_events").length;
       assert.equal(total, n, `${n} candidates must cost ${n} rows, got ${total}`);
     }
   });
@@ -197,7 +197,7 @@ describe("the gate's rejection is now observable", () => {
     const t = tally(db.inserts);
     assert.equal(t[RankingEvent.ITEM_SCORED], 2);
     assert.equal(t[RankingEvent.ITEM_INELIGIBLE], 1);
-    assert.equal(db.inserts.filter((i) => i.table === "rank_events").length, 3);
+    assert.equal(db.inserts.filter((i: Recorded) => i.table === "rank_events").length, 3);
   });
 });
 

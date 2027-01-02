@@ -69,12 +69,11 @@ after(async () => {
 });
 
 describe("profiles verification columns are not self-writable", { skip: !CREDS_AVAILABLE }, () => {
-  it("a user CAN still edit permitted profile fields", async () => {
-    const marker = `verif-guard bio ${Date.now()}`;
-    const { error } = await userClient(attackerToken).from("profiles").update({ bio: marker, name: "Renamed" }).eq("id", attackerId);
-    assert.ifError(error);
-    const { data } = await adminClient().from("profiles").select("bio").eq("id", attackerId).single();
-    assert.equal((data as any).bio, marker, "permitted column must still be writable (fix must not over-reach)");
+  it("a user cannot edit any profile field directly: the API does (4399)", async () => {
+    const { error } = await userClient(attackerToken).from("profiles").update({ bio: "direct", name: "Direct" }).eq("id", attackerId);
+    assert.equal(error?.code, "42501", error?.message);
+    const { data } = await adminClient().from("profiles").select("bio, name").eq("id", attackerId).single();
+    assert.notEqual((data as any).bio, "direct"); assert.notEqual((data as any).name, "Direct");
   });
   it("a user CANNOT self-set verification_status", async () => {
     const { error } = await userClient(attackerToken).from("profiles").update({ verification_status: "verified" }).eq("id", attackerId);
@@ -109,7 +108,7 @@ describe("profiles verification columns are not self-writable", { skip: !CREDS_A
     await userClient(attackerToken).from("profiles").update({ verification_status: "verified" }).eq("id", victimId);
     assert.equal((await readVerification(victimId)).status, "unverified", "victim's verification must be unchanged");
   });
-  it("a fresh signup inserting default verification is allowed; forged verification at insert is refused", async () => {
+  it("a fresh signup cannot insert its own profile row, verified or not: the API does (4399)", async () => {
     const admin = adminClient();
     const { data: fresh, error: cErr } = await admin.auth.admin.createUser({ email: fixtureEmail(`${PREFIX}fresh@example.com`), password: PASSWORD, email_confirm: true });
     if (cErr) throw new Error(`fresh: ${cErr.message}`);
@@ -118,16 +117,12 @@ describe("profiles verification columns are not self-writable", { skip: !CREDS_A
       await admin.from("profiles").delete().eq("id", freshId); // handle_new_user made the row; make this a true INSERT
       const { data: s } = await anonClient().auth.signInWithPassword({ email: fixtureEmail(`${PREFIX}fresh@example.com`), password: PASSWORD });
       const freshToken = s!.session!.access_token;
-      // default insert (no verification columns) must succeed
-      const { error: okErr } = await userClient(freshToken).from("profiles").insert({ id: freshId, handle: fixtureLabel(`${PREFIX}fresh`), name: "Fresh" });
-      assert.ifError(okErr);
-      // now a forged-verification insert on a second fresh id must be refused
-      await admin.from("profiles").delete().eq("id", freshId);
-      const { error: forgeErr } = await userClient(freshToken).from("profiles")
-        .insert({ id: freshId, handle: fixtureLabel(`${PREFIX}fresh`), name: "Fresh", verification_status: "verified", verification_level: "trusted_traveler" });
-      assert.ok(forgeErr, "insert carrying verified status must be refused");
-      const { data: after } = await admin.from("profiles").select("verification_status").eq("id", freshId).maybeSingle();
-      if (after) assert.notEqual((after as any).verification_status, "verified", "a self-inserted row must not be verified");
+      for (const forged of [{}, { verification_status: "verified", verification_level: "trusted_traveler" }]) {
+        const { error } = await userClient(freshToken).from("profiles").insert({ id: freshId, handle: fixtureLabel(`${PREFIX}fresh`), name: "Fresh", ...forged });
+        assert.equal(error?.code, "42501", error?.message);
+      }
+      const { data: after } = await admin.from("profiles").select("id").eq("id", freshId).maybeSingle();
+      assert.equal(after, null, "no client-created profile may exist");
     } finally {
       await admin.auth.admin.deleteUser(freshId);
     }

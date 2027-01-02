@@ -184,3 +184,7 @@ describe("the trip screen's structure composer on the real chain (TR78, TR79, TR
     assert.equal(Number(asUser(stranger, `SELECT count(*) FROM public.trip_commitments WHERE trip_id = '${tripId}';`)[0]), 0);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trip_goals", "trip_stages", "trip_legs", "trip_commitments");

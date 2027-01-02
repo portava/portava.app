@@ -129,6 +129,17 @@ jest.mock('../../../src/components/StampOverlayBadge', () => {
   };
 });
 
+// The clock of the phone, drawn so that its colour can be read.
+jest.mock('expo-status-bar', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return { StatusBar: ({ style }: { style: string }) => <View testID={`clock-${style}`} /> };
+});
+// The post that a shared post shows is not under test.
+jest.mock('../../../src/components/PostReferenceCard.tsx', () => ({
+  ...jest.requireActual('../../../src/components/PostReferenceCard.tsx'), PostSharePreview: () => null,
+}));
+
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 
 import { getPostById } from '../../../src/services/posts';
@@ -245,7 +256,7 @@ describe('PostDetailCard media rendering', () => {
 
     // The placeholder branch renders the city label as uppercased text.
     await waitFor(() =>
-      expect(screen.getByText('TOKYO')).toBeTruthy(),
+      expect(screen.getByText('Tokyo')).toBeTruthy(),
     );
 
     // The MapPin icon is rendered inside the placeholder view.
@@ -256,6 +267,25 @@ describe('PostDetailCard media rendering', () => {
     // Neither video nor image media components should be present.
     expect(screen.queryByTestId('shared-video-player')).toBeNull();
     expect(screen.queryByTestId('stamp-overlay')).toBeNull();
+  });
+
+  it('the clock is light over a picture, and dark over a shared post, which begins on the white page', async () => {
+    mockGetPostById.mockResolvedValue(postOk(makePost({ media: [], mediaUrls: [] })));
+    const first = await render(<PostDetail />);
+    await waitFor(() => expect(screen.getByTestId('clock-light')).toBeTruthy());
+    await first.unmount();
+
+    mockGetPostById.mockResolvedValue(postOk(makePost({ media: [], mediaUrls: [], postReferenceId: '3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d' })));
+    await render(<PostDetail />);
+    await waitFor(() => expect(screen.getByTestId('clock-dark')).toBeTruthy());
+    expect(screen.queryByTestId('clock-light')).toBeNull();
+  });
+
+  it('says what the numbers beside the place count', async () => {
+    mockGetPostById.mockResolvedValue(postOk(makePost({ media: [], mediaUrls: [] })));
+    await render(<PostDetail />);
+    expect(await screen.findByLabelText('3 stamps')).toBeTruthy();
+    expect(screen.getByLabelText('1 comment')).toBeTruthy();
   });
 
   it('stamp overlay is absent for a video post', async () => {
@@ -306,7 +336,7 @@ describe('PostDetailCard — Edited label on re-focus', () => {
     fireFocus = () => {};
     // Override useFocusEffect on the mocked expo-router module so we can
     // capture and re-trigger the fetch callback without a real navigator.
-    const routerMod = require('expo-router');
+    const routerMod = require('expo-router') as typeof import('expo-router');
     // EVERY focus callback on the screen is kept (the video's focus gate
     // registers one too, 2026-11-04), so a second focus re-runs them all.
     const registered = new Set<() => void>();

@@ -6,7 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { recordTrustEvent, TRUST_EVENT_TYPES } from "../trust/TrustEventService.js";
-import { recomputeGuideAccuracy } from "./LocalGuideService.js";
+import { recomputeGuideAccuracy } from "./LocalGuideService.js"; import { storeApproximatePoint } from "./gemApproximatePoint.js"; import { recordAdminLevel } from "./gemAdminLevel.js"; import { updateGem } from "./HiddenGemService.js"; import { gemWithdrawn, NOT_WITHDRAWN_FILTER } from "./gemWithdrawal.js";
 import {
   scoreGemDuplicate,
   DUPLICATE_THRESHOLD,
@@ -54,7 +54,7 @@ export async function reportGem(
       notes: notes ?? null,
     });
 
-  if (error) throw error;
+  if (error) { if (error.code === "23505") return { ok: true, alreadyReported: true }; throw error; } // sent twice at the same moment: one report, one count
 
   // Increment report_count — direct UPDATE, no RPC dependency (non-fatal)
   {
@@ -110,13 +110,13 @@ export async function resolveGemReport(
     .eq("id", gemId)
     .maybeSingle();
   if (gemErr) throw gemErr;
-  if (!gem) return { ok: false, gemId, outcome, authorId: null, penalised: false };
+  if (!gem || (gem as any).submitted_by === adminId) return { ok: false, gemId, outcome, authorId: null, penalised: false }; // their own gem: the same answer
 
   const authorId = (gem as any).submitted_by ?? null;
   const now = new Date().toISOString();
 
   // 1. The gem's own fate.
-  const { error: updErr } = await db
+  const decision = db
     .from("hidden_gems")
     .update({
       status: outcome === "upheld" ? "hidden" : "active",
@@ -125,14 +125,14 @@ export async function resolveGemReport(
       ...(outcome === "dismissed" ? { report_count: 0 } : {}),
       updated_at: now,
     })
-    .eq("id", gemId);
-  if (updErr) throw updErr;
+    .eq("id", gemId); const { data: decided, error: updErr } = await (outcome === "dismissed" ? decision.neq("status", "merged") : decision).select("id");
+  if (updErr) throw updErr; if (outcome === "dismissed" && !decided?.length) await clearReportsOfMerged(db, gemId, now); // it lives on in another gem: a report about it that was wrong does not bring it back
 
   // 2. Close the reports themselves (non-fatal — the decision above is what matters).
   try {
     const { error: repErr } = await db
       .from("hidden_gem_reports")
-      .update({ status: outcome === "upheld" ? "upheld" : "dismissed" })
+      .update({ status: outcome === "upheld" ? "resolved" : "dismissed" })
       .eq("gem_id", gemId)
       .eq("status", "pending");
     if (repErr) logger.warn({ err: repErr, gemId }, "closing gem reports failed (non-fatal)");
@@ -142,7 +142,7 @@ export async function resolveGemReport(
 
   // 3. Charge the author — ONLY on an upheld report, and never for their own action.
   let penalised = false;
-  if (outcome === "upheld" && authorId && authorId !== adminId) {
+  if (outcome === "upheld" && authorId) {
     const t = TRUST_EVENT_TYPES.GEM_DISPUTED;
     void recordTrustEvent(db, {
       userId: authorId,
@@ -172,16 +172,16 @@ export async function resolveGemReport(
   return { ok: true, gemId, outcome, authorId, penalised };
 }
 
-/** Mark a gem as sensitive (admin only). */
+/** Mark a gem as sensitive (admin only). On their own gem an administrator is its submitter: stricter is possible, showing more than a colleague allowed is a GemLevelError. */
 export async function markSensitive(
   db: SupabaseClient,
   gemId: string,
-  sensitivityLevel: string,
+  sensitivityLevel: string, adminId: string,
 ): Promise<boolean> {  // true = updated; false = no gem has this id; throws on a refused write (tm-followups A2)
-  const { data: updated, error } = await db
+  const { data: known, error: readErr } = await db.from("hidden_gems").select("id, submitted_by, moderation_status").eq("id", gemId).maybeSingle(); if (readErr) throw readErr; if (!known || gemWithdrawn(known)) return false; if (known.submitted_by === adminId) { await updateGem(db, known.id, adminId, { sensitivityLevel }); return true; } await recordAdminLevel(db, known, adminId, sensitivityLevel); const { data: updated, error } = await db
     .from("hidden_gems")
     .update({ sensitivity_level: sensitivityLevel, updated_at: new Date().toISOString() })
-    .eq("id", gemId).select("id").maybeSingle(); if (error) throw error; return Boolean(updated);
+    .eq("id", gemId).select("id, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude").maybeSingle(); if (error) throw error; await storeApproximatePoint(db, updated); return Boolean(updated);
 }
 
 /** Hide a gem (admin action). */
@@ -198,25 +198,25 @@ export async function mergeDuplicate(
   duplicateGemId: string,
   canonicalGemId: string,
 ): Promise<"merged" | "not_found" | "canonical_not_found"> {  // tm-followups A2: checked; throws on a refused read or write
-  const { data: canonical, error: canonErr } = await db.from("hidden_gems").select("id").eq("id", canonicalGemId).maybeSingle(); if (canonErr) throw canonErr; if (!canonical) return "canonical_not_found";
+  const { data: canonical, error: canonErr } = await db.from("hidden_gems").select("id, moderation_status").eq("id", canonicalGemId).maybeSingle(); if (canonErr) throw canonErr; if (!canonical || gemWithdrawn(canonical)) return "canonical_not_found";
   const { data: merged, error } = await db
     .from("hidden_gems")
     .update({ status: "merged", merged_into: canonicalGemId, updated_at: new Date().toISOString() })
-    .eq("id", duplicateGemId)
+    .eq("id", duplicateGemId).or(NOT_WITHDRAWN_FILTER)
     .select("id")
     .maybeSingle();
   if (error) throw error; return merged ? "merged" : "not_found";
 }
 
-/** Admin queue: pending gems awaiting review. */
+/** Admin queue: pending gems awaiting review. One its submitter removed needs none, and a colleague decides about the reader's own. */
 export async function getPendingQueue(
-  db: SupabaseClient,
+  db: SupabaseClient, adminId: string,
   limit = 50,
 ): Promise<any[]> {
   const { data, error } = await db
     .from("hidden_gems")
     .select("id, name, category, city, country, sensitivity_level, submitted_by, created_at")
-    .eq("status", "pending")
+    .eq("status", "pending").or(NOT_WITHDRAWN_FILTER).or(`submitted_by.is.null,submitted_by.neq.${adminId}`)
     .order("created_at", { ascending: true })
     .limit(limit);
 
@@ -224,16 +224,16 @@ export async function getPendingQueue(
   return data ?? [];
 }
 
-/** Admin queue: reported gems. */
+/** Admin queue: reported gems. One its submitter removed stays in it: removing a gem does not end the reports about it. */
 export async function getReportedGems(
-  db: SupabaseClient,
+  db: SupabaseClient, adminId: string,
   limit = 50,
 ): Promise<any[]> {
   const { data, error } = await db
     .from("hidden_gems")
     .select("id, name, category, city, country, report_count, status, updated_at")
     .gt("report_count", 0)
-    .neq("status", "hidden")
+    .neq("status", "hidden").or(`submitted_by.is.null,submitted_by.neq.${adminId}`) // an administrator never learns that a gem of their own was reported: it is a colleague's to review
     .order("report_count", { ascending: false })
     .limit(limit);
 
@@ -259,14 +259,14 @@ export async function getGuideApplications(
 
 /** Admin queue: active gems with high sensitivity that may need re-review. */
 export async function getSensitiveGems(
-  db: SupabaseClient,
+  db: SupabaseClient, adminId: string,
   limit = 50,
 ): Promise<any[]> {
   const { data, error } = await db
     .from("hidden_gems")
     .select("id, name, category, city, country, sensitivity_level, report_count, created_at")
-    .eq("status", "active")
-    .in("sensitivity_level", ["protected", "reveal_after_save", "reveal_after_acceptance"])
+    .eq("status", "active").or(NOT_WITHDRAWN_FILTER)
+    .in("sensitivity_level", ["protected", "reveal_after_save", "reveal_after_acceptance"]).or(`submitted_by.is.null,submitted_by.neq.${adminId}`) // as above
     .order("report_count", { ascending: false })
     .limit(limit);
 
@@ -286,19 +286,19 @@ export async function getSensitiveGems(
  * means. Only pending gems that clear the surfacing threshold are returned.
  */
 export async function getDuplicateCandidates(
-  db: SupabaseClient,
+  db: SupabaseClient, adminId: string,
   limit = 50,
 ): Promise<any[]> {
-  const cols = "id, name, category, city, country, latitude, longitude, sensitivity_level, status, report_count, created_at";
+  const cols = "id, name, category, city, country, latitude, longitude, sensitivity_level, status, report_count, submitted_by, created_at";
 
   const [{ data: pending, error: pErr }, { data: active, error: aErr }] = await Promise.all([
-    db.from("hidden_gems").select(cols).eq("status", "pending").order("created_at", { ascending: true }),
+    db.from("hidden_gems").select(cols).eq("status", "pending").or(NOT_WITHDRAWN_FILTER).order("created_at", { ascending: true }),
     // "approved" is not a `hidden_gem_status` label (pending | active | hidden |
     // merged). PostgREST rejected it 22P02 and, unlike the two swallowing
     // callers of the same defect, this one `throw`s on aErr — so
     // GET /admin/hidden-gems/duplicate-candidates returned db_error on EVERY
     // call. `["active"]` is discoverySearch's GEM_SEARCHABLE_STATUSES.
-    db.from("hidden_gems").select(cols).in("status", ["active"]).limit(2000),
+    db.from("hidden_gems").select(cols).in("status", ["active"]).or(NOT_WITHDRAWN_FILTER).limit(2000),
   ]);
   if (pErr) throw pErr;
   if (aErr) throw aErr;
@@ -331,11 +331,17 @@ export async function getDuplicateCandidates(
     }
     if (best) {
       out.push({
-        ...p,
+        ...p, submitted_by: undefined, report_count: p.submitted_by === adminId ? null : p.report_count,
         duplicateOf: { id: best.gem.id, name: best.gem.name, city: best.gem.city, score: Math.round(best.score * 100) / 100 },
       });
     }
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/** What a dismissed report leaves of a gem that was merged: it is out of the queue, and still merged. */
+async function clearReportsOfMerged(db: SupabaseClient, gemId: string, now: string): Promise<void> {
+  const { error } = await db.from("hidden_gems").update({ report_count: 0, updated_at: now }).eq("id", gemId).eq("status", "merged");
+  if (error) throw error;
 }

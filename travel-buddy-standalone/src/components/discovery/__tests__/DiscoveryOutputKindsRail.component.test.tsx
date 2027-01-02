@@ -121,3 +121,13 @@ describe('DiscoveryOutputKindsRail (§94)', () => {
     expect(mockGet.mock.calls.length).toBeGreaterThan(afterFirst);
   });
 });
+
+it('removes the old page immediately while its refresh is pending', async () => {
+  mockFlags = { discovery_output_kinds_enabled: true };
+  mockGet.mockResolvedValueOnce({ ok: true, kind: 'trails', items: trails })
+    .mockReturnValueOnce(new Promise(() => {}));
+  const view = await render(<DiscoveryOutputKindsRail kind="trails" destination="Miami" enabled />);
+  expect(await view.findByText('Rooftops of Miami')).toBeTruthy();
+  await view.rerender(<DiscoveryOutputKindsRail kind="trails" destination="Miami" enabled refreshKey={1} />);
+  expect(view.queryByText('Rooftops of Miami')).toBeNull();
+});

@@ -24,14 +24,16 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet, Linking, ScrollView, ActivityIndicator,
-} from 'react-native';
-import { X, Phone, MessageCircle, MapPin, Map as MapIcon, Users, Shield } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+  View, Text, Pressable, StyleSheet, Linking, ScrollView, ActivityIndicator, useWindowDimensions,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+import { X, Phone, PhoneOff, MessageCircle, MapPin, Map as MapIcon, Users, ChevronRight } from 'lucide-react-native';
+import { brand, corner, displayText, sizeThatFits, voice } from '../../theme/brand.ts';
+import { avatar } from '../../theme/tokens.ts';
+import { EMERGENCY, SafetyButton, safety } from './safetyKit.tsx';
+import { COUNTRY_DICTIONARY } from '../../platform/input-assistance/data/countries.ts';
 import { getCountryEssentials, getTripEssentials, type CountryEssentials } from '../../services/countryEssentials.ts';
 
-interface Props {
-  visible: boolean;
+interface HelpProps {
   onClose: () => void;
   /** The trip whose destination countries supply the emergency numbers. */
   tripId?: string | null;
@@ -51,6 +53,9 @@ const DIALLABLE = /^[0-9]{2,6}$/;
 
 export interface DialNumber { number: string; reaches: string[] }
 export interface CountryNumbers { country: string; numbers: DialNumber[]; disclaimer: string }
+
+/** The essentials name a country by its code. */
+const countryName = (code: string) => COUNTRY_DICTIONARY.find((c) => c.code === code)?.label ?? code;
 
 /** One country's numbers, grouped by the number dialled ("119 — ambulance, fire"). */
 export function dialNumbersFor(e: CountryEssentials): DialNumber[] {
@@ -85,151 +90,140 @@ interface HandlerOption {
   icon: typeof Phone;
   label: string;
   sub: string;
-  color: string;
-  bg: string;
   onPress: (() => void) | undefined;
 }
 
-export function EmergencyHelpSheet({ visible, onClose, tripId, countryCode, onMessageTrustedCircle, onShareLocation, onContactHost, onContactTripCrew }: Props) {
+export function EmergencyHelpSheet({ visible, ...help }: HelpProps & { visible: boolean }) {
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={help.onClose}>
+      <EmergencyHelp {...help} />
+    </Modal>
+  );
+}
+
+/** The same without a sheet of its own, for a sheet that is open already: iOS shows no second one beside it. */
+export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCircle, onShareLocation, onContactHost, onContactTripCrew }: HelpProps) {
   const [numbers, setNumbers] = useState<NumbersState>({ state: 'loading' });
+  // Beside its telephone. A number of five digits must never break in the middle, also with large text.
+  const { width, fontScale } = useWindowDimensions(), room = Math.min(width, 560) - 136;
 
   useEffect(() => {
-    if (!visible) return;
     let live = true;
     setNumbers({ state: 'loading' });
     loadNumbers(countryCode, tripId)
       .then((r) => { if (live) setNumbers(r); })
       .catch(() => { if (live) setNumbers({ state: 'unknown' }); });
     return () => { live = false; };
-  }, [visible, countryCode, tripId]);
+  }, [countryCode, tripId]);
 
   const options: HandlerOption[] = [
-    { id: 'message_tc', icon: MessageCircle, label: 'Message Trusted Circle', sub: 'Opens your messages.', color: color.deep, bg: '#EAF2F4', onPress: onMessageTrustedCircle },
-    { id: 'share_location', icon: MapPin, label: 'Share your location', sub: 'Shares your approximate area with a Safe Return contact.', color: '#7A4DBF', bg: '#F0EBF9', onPress: onShareLocation },
-    { id: 'open_maps', icon: MapIcon, label: 'Open Maps', sub: 'Opens Google Maps.', color: '#2D7D46', bg: '#E6F4EA', onPress: () => { Linking.openURL('https://maps.google.com').catch(() => {}); } },
-    { id: 'contact_host', icon: Users, label: 'Contact trip host', sub: 'Message your trip host.', color: '#8B6914', bg: '#FBF5E6', onPress: onContactHost },
-    { id: 'contact_crew', icon: Users, label: 'Contact trip crew', sub: 'Reach out to your fellow travellers.', color: '#1A6B5C', bg: '#E4F2EF', onPress: onContactTripCrew },
+    { id: 'message_tc', icon: MessageCircle, label: 'Message Trusted Circle', sub: 'Opens your messages.', onPress: onMessageTrustedCircle },
+    { id: 'share_location', icon: MapPin, label: 'Share your location', sub: 'Shares your approximate area with a Safe Return contact.', onPress: onShareLocation },
+    { id: 'open_maps', icon: MapIcon, label: 'Open Maps', sub: 'Opens Google Maps.', onPress: () => { Linking.openURL('https://maps.google.com').catch(() => {}); } },
+    { id: 'contact_host', icon: Users, label: 'Contact trip host', sub: 'Message your trip host.', onPress: onContactHost },
+    { id: 'contact_crew', icon: Users, label: 'Contact trip crew', sub: 'Reach out to your fellow travelers.', onPress: onContactTripCrew },
   ];
   const usable = options.filter((o) => typeof o.onPress === 'function');
-  const multiCountry = numbers.state === 'known' && numbers.countries.length > 1;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <Shield size={20} color={color.signal} />
-              <Text style={styles.title}>Emergency Help</Text>
-            </View>
-            <Pressable onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
-          </View>
-
-          <Text style={styles.sub}>
-            You're in control. Nothing happens automatically — every action below requires your tap.
-          </Text>
-
-          <ScrollView showsVerticalScrollIndicator={false}>
-            {numbers.state === 'loading' && (
-              <View style={[styles.option, styles.callBox]} testID="emergency-number-loading">
-                <ActivityIndicator color={color.signal} />
-                <Text style={styles.optionSub}>Looking up the local emergency number…</Text>
-              </View>
-            )}
-
-            {numbers.state === 'unknown' && (
-              <View style={[styles.option, styles.callBox]} testID="emergency-number-unknown">
-                <View style={[styles.optionIcon, { backgroundColor: color.signal + '20' }]}>
-                  <Phone size={20} color={color.signal} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.optionLabel, { color: color.signal }]}>We don't have the emergency number for where you are</Text>
-                  <Text style={styles.optionSub}>Ask local staff, or use your phone's Emergency SOS.</Text>
-                </View>
-              </View>
-            )}
-
-            {numbers.state === 'known' && numbers.countries.map((c) => (
-              <View key={c.country} testID={`emergency-numbers-${c.country}`}>
-                {multiCountry && <Text style={styles.countryLabel}>{c.country}</Text>}
-                {c.numbers.map((n) => (
-                  <Pressable
-                    key={n.number}
-                    style={[styles.option, styles.callBox]}
-                    onPress={() => { Linking.openURL(`tel:${n.number}`).catch(() => {}); }}
-                    accessibilityRole="button"
-                  >
-                    <View style={[styles.optionIcon, { backgroundColor: color.signal + '20' }]}>
-                      <Phone size={20} color={color.signal} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.optionLabel, { color: color.signal }]}>{`Call ${n.number} — ${n.reaches.join(', ')}`}</Text>
-                      <Text style={styles.optionSub}>Opens your dialer — you make the call.</Text>
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
-            ))}
-            {numbers.state === 'known' && (
-              <Text style={styles.disclaimer}>{numbers.countries[0]!.disclaimer}</Text>
-            )}
-
-            {usable.map((opt) => {
-              const Icon = opt.icon;
-              return (
-                <Pressable
-                  key={opt.id}
-                  style={[styles.option, { backgroundColor: opt.bg, borderColor: opt.color + '40' }]}
-                  onPress={opt.onPress}
-                  accessibilityRole="button"
-                >
-                  <View style={[styles.optionIcon, { backgroundColor: opt.color + '20' }]}>
-                    <Icon size={20} color={opt.color} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.optionLabel, { color: opt.color }]}>{opt.label}</Text>
-                    <Text style={styles.optionSub}>{opt.sub}</Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <Pressable style={styles.closeBtn} onPress={onClose}>
-            <Text style={styles.closeBtnText}>I'm okay — close</Text>
+    <View style={styles.overlay}>
+      <View style={styles.sheet}>
+        <View style={styles.header}>
+          <Text accessibilityRole="header" style={styles.title}>Emergency Help</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close Emergency Help" onPress={onClose} hitSlop={12} style={({ pressed }) => [styles.close, pressed && safety.pressed]}>
+            <X size={22} strokeWidth={2.4} color={brand.ink} />
           </Pressable>
         </View>
+
+        <Text style={styles.sub}>
+          You're in control. Nothing happens automatically: every action below requires your tap.
+        </Text>
+
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+          {numbers.state === 'loading' && (
+            <View style={[safety.panel, styles.looking]} testID="emergency-number-loading">
+              <ActivityIndicator color={brand.ink} />
+              <Text style={[safety.strong, styles.words]}>Looking up the local emergency number…</Text>
+            </View>
+          )}
+
+          {numbers.state === 'unknown' && (
+            <View style={[safety.panel, styles.unknown]} testID="emergency-number-unknown">
+              <PhoneOff size={30} strokeWidth={2.2} color={brand.ink} />
+              <Text style={styles.unknownTitle}>We don't have the emergency number for where you are</Text>
+              <Text style={safety.strong}>Ask local staff, or use your phone's Emergency SOS.</Text>
+            </View>
+          )}
+
+          {numbers.state === 'known' && numbers.countries.map((c) => (
+            <View key={c.country} style={styles.country} testID={`emergency-numbers-${c.country}`}>
+              {/* Always named, also when it is the only one: a number for the trip's country dials nothing useful elsewhere. */}
+              <Text accessibilityRole="header" style={safety.title}>{countryName(c.country)}</Text>
+              {c.numbers.map((n) => (
+                <Pressable
+                  key={n.number}
+                  style={({ pressed }) => [styles.call, pressed && safety.pressed]}
+                  onPress={() => { Linking.openURL(`tel:${n.number}`).catch(() => {}); }}
+                  accessibilityRole="button"
+                >
+                  <Phone size={34} strokeWidth={2.3} color={brand.paper} />
+                  <View style={styles.words}>
+                    <Text style={styles.reaches}><Text style={[styles.number, displayText(sizeThatFits(`Call ${n.number}`, room, fontScale, 42, 22))]}>{`Call ${n.number}`}</Text>{`\n${n.reaches.join(', ')}`}</Text>
+                    <Text style={styles.dialer}>Opens your dialer: you make the call.</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          ))}
+          {numbers.state === 'known' && (
+            <Text style={safety.quiet}>{numbers.countries[0]!.disclaimer}</Text>
+          )}
+
+          {usable.map((opt) => {
+            const Icon = opt.icon;
+            return (
+              <Pressable
+                key={opt.id}
+                style={({ pressed }) => [styles.option, pressed && safety.pressed]}
+                onPress={opt.onPress}
+                accessibilityRole="button"
+              >
+                <Icon size={25} strokeWidth={2.2} color={brand.ink} />
+                <View style={styles.words}>
+                  <Text style={safety.title}>{opt.label}</Text>
+                  <Text style={safety.quiet}>{opt.sub}</Text>
+                </View>
+                <ChevronRight size={22} strokeWidth={2.3} color={brand.ink} />
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        <SafetyButton tone="ink" label="I'm okay, close" onPress={onClose} />
       </View>
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.7)', justifyContent: 'flex-end', alignItems: 'center' },
   sheet: {
-    backgroundColor: color.paper, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-    padding: space.xl, paddingBottom: 40, maxHeight: '85%',
+    width: '100%', maxWidth: 560, maxHeight: '92%', backgroundColor: brand.paper, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card,
+    paddingHorizontal: 20, paddingTop: 20, paddingBottom: 34,
   },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    marginBottom: space.md,
-  },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
-  sub: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 18, marginBottom: space.lg },
-  option: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    borderRadius: radius.md, borderWidth: 1, padding: space.md, marginBottom: space.sm,
-  },
-  optionIcon: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, alignItems: 'center', justifyContent: 'center' },
-  optionLabel: { ...t.bodyStrong, fontSize: 14 },
-  optionSub: { ...t.small, color: color.mute, fontSize: 11 },
-  callBox: { backgroundColor: '#FFF0EE', borderColor: color.signal + '40' },
-  countryLabel: { ...t.small, color: color.ink, fontWeight: '600', marginBottom: space.xs, marginTop: space.xs },
-  disclaimer: { ...t.small, color: color.mute, fontSize: 11, marginBottom: space.md },
-  closeBtn: {
-    backgroundColor: color.paperRaised, borderRadius: radius.md, padding: space.md,
-    alignItems: 'center', marginTop: space.md, borderWidth: 1, borderColor: color.haze,
-  },
-  closeBtnText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingBottom: 14 },
+  title: { ...displayText(34), flex: 1, color: brand.ink },
+  close: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  sub: { ...StyleSheet.flatten(safety.body), fontSize: 16, lineHeight: 22, paddingBottom: 16 },
+  content: { gap: 12, paddingBottom: 16 },
+  words: { flex: 1, gap: 2 },
+  looking: { flexDirection: 'row', alignItems: 'center' },
+  unknown: { backgroundColor: brand.tint },
+  unknownTitle: { ...voice.section, color: brand.ink },
+  country: { gap: 10 },
+  call: { flexDirection: 'row', alignItems: 'center', gap: 18, minHeight: 112, borderRadius: corner.card, paddingHorizontal: 22, paddingVertical: 18, backgroundColor: EMERGENCY },
+  reaches: { fontSize: 19, lineHeight: 25, fontWeight: '700', letterSpacing: -0.4, color: brand.paper },
+  number: { color: brand.paper },
+  dialer: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: brand.paper },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 15, minHeight: 76, borderRadius: corner.ticket, paddingHorizontal: 18, paddingVertical: 14, backgroundColor: brand.soft },
 });

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 type Row = Record<string, any>;
+/** A record's own two paths, and what its posts and its journal add (`listed_too`). */
+const listedFor = (asset: Row): unknown[] => [asset.storage_path, asset.thumbnail_path, ...(asset.listed_too ?? [])];
 
 /** Transport fixture only. Authority, locking and atomicity are proved against
  * PostgreSQL in postcardCanonicalLifecycle.db.test.ts. Keep receipts in each
@@ -10,7 +12,7 @@ export function mediaObjectPurgeFixture(assetForId: (id: string) => Row | undefi
     const asset = assetForId(args.p_asset);
     const fail = (error: string) => ({ data: { ok: false, error }, error: null });
     if (!asset || asset.version !== args.p_version || !['pending', 'failed', 'completed'].includes(asset.purge_status)) return fail('purge_source_changed');
-    const paths = [...new Set([asset.storage_path, asset.thumbnail_path].filter(Boolean))].sort();
+    const paths = [...new Set(listedFor(asset).filter(Boolean) as string[])].sort();
     const find = (type: string, path?: string) => events.find(e => e.media_asset_id === asset.id && e.event_type === type && (path === undefined || e.details.path === path));
     const add = (type: string, details: Row) => {
       const event = { id: randomUUID(), media_asset_id: asset.id, actor_user_id: asset.owner_user_id, event_type: type, details };
@@ -37,4 +39,11 @@ export function mediaObjectPurgeFixture(assetForId: (id: string) => Row | undefi
     if (!started || started.details.token !== args.p_token) return fail('purge_authority_changed');
     return output(find('purge_object_absent', args.p_path) ?? add('purge_object_absent', { ...started.details, absent: true }));
   };
+}
+
+/** What media_permanent_purge_paths lists for a record. The joins and the journal are
+ * proved against PostgreSQL in accountDeletionInterruption.db.test.ts. */
+export function purgePathsFixture(assets: Row[] | undefined, args: Row): { data: any; error: unknown } {
+  const asset = assets?.find(row => row.id === args.p_asset);
+  return { data: asset ? listedFor(asset).filter(path => path != null) : [], error: null };
 }

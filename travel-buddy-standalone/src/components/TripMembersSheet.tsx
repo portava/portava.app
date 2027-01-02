@@ -12,21 +12,25 @@
  */
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator, Image, Modal,
+  View, Text, Pressable, StyleSheet, ActivityIndicator, Image,
   TextInput, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { UserPlus, X, Search, Check, Crown } from 'lucide-react-native';
 import { useSession } from '../context/SessionContext.tsx';
 import {
-  getTripMembers, getCircleMembers, getTripInvitableUsers, sendTripInvite,
+  getCircleMembers, getTripInvitableUsers,
   type FriendUser,
 } from '../services/friends.ts';
-import { getTrip } from '../services/trips.ts';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { useNotificationScope, type NotificationScope } from '../hooks/useNotificationScope.ts';
+import { useTripGuestList } from '../features/trips/shared/useTripGuestList.ts';
+import { avatar, space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { choice, field, people, sheet } from './ui/formKit.tsx';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { closeThenNavigate } from '../lib/deferredNavigate.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 interface Props {
   type: 'trip' | 'circle';
@@ -35,7 +39,7 @@ interface Props {
   onDismiss: () => void;
 }
 
-function PersonAvatar({ user, size = 36 }: { user: FriendUser; size?: number }) {
+function PersonAvatar({ user, size = avatar.s48 }: { user: FriendUser; size?: number }) {
   return (
     <Avatar
       uri={user.avatarUrl}
@@ -53,45 +57,61 @@ function memberReason(user: FriendUser): string | null {
 }
 
 function MemberRow({
-  user, badge, badgeKind,
-}: { user: FriendUser; badge?: string; badgeKind?: 'owner' | 'pending' }) {
+  user, badge, badgeKind, onOpen,
+}: { user: FriendUser; badge?: string; badgeKind?: 'owner' | 'pending'; onOpen: () => void }) {
   const reason = memberReason(user);
   return (
-    <View style={s.row}>
+    <Pressable style={({ pressed }) => [people.row, pressed && choice.pressed]} disabled={!user.handle} onPress={onOpen}
+      accessibilityRole="button" accessibilityState={{ disabled: !user.handle }}
+      accessibilityHint={user.handle ? 'Opens the profile' : undefined}>
       <PersonAvatar user={user} />
-      <View style={s.rowMeta}>
+      <View style={people.words}>
         <View style={s.rowNameRow}>
-          <Text style={s.rowName} numberOfLines={1}>{primaryIdentityText({ name: user.name, handle: user.handle })}</Text>
+          <Text style={people.name} numberOfLines={1}>{primaryIdentityText({ name: user.name, handle: user.handle })}</Text>
           {user.verified ? <VerifiedStamp size="sm" /> : null}
         </View>
-        {secondaryIdentityText({ name: user.name, handle: user.handle }) ? <Text style={s.rowHandle} numberOfLines={1}>{secondaryIdentityText({ name: user.name, handle: user.handle })}</Text> : null}
-        {reason ? <Text style={s.rowReason} numberOfLines={1}>{reason}</Text> : null}
+        {secondaryIdentityText({ name: user.name, handle: user.handle }) ? <Text style={people.more} numberOfLines={1}>{secondaryIdentityText({ name: user.name, handle: user.handle })}</Text> : null}
+        {reason ? <Text style={people.more} numberOfLines={1}>{reason}</Text> : null}
       </View>
       {badge ? (
-        <View style={[
-          s.badge,
-          badgeKind === 'owner' && s.badgeOwner,
-          badgeKind === 'pending' && s.badgePending,
-        ]}>
-          {badgeKind === 'owner' && <Crown size={10} color={color.signal} />}
-          <Text style={[
-            s.badgeText,
-            badgeKind === 'owner' && s.badgeTextOwner,
-            badgeKind === 'pending' && s.badgeTextPending,
-          ]}>{badge}</Text>
+        <View style={[people.tag, badgeKind === 'owner' && choice.on]}>
+          {badgeKind === 'owner' && <Crown size={15} strokeWidth={2.3} color={brand.orange} />}
+          <Text style={[people.tagText, badgeKind === 'owner' && choice.textOn]}>{badge}</Text>
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
-export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
-  const { userId } = useSession();
+export function TripMembersSheet(props: Props) {
+  'use no memo'; const { userId } = useSession();
+  const scope = useNotificationScope(JSON.stringify([props.type, props.id, userId]));
+  if (!scope.isCurrent() || scope.owner?.ownerId !== userId) return null;
+  return <Members key={scope.key} {...props} scope={scope} />;
+}
 
-  const [loading, setLoading] = useState(true);
-  const [members, setMembers] = useState<FriendUser[]>([]);
-  const [ownerId, setOwnerId] = useState<string | null>(null);
-  const [canInvite, setCanInvite] = useState(false);
+function Members({ type, id, title, onDismiss, scope }: Props & { scope: NotificationScope }) {
+  const guests = useTripGuestList(type === 'trip' ? id : undefined, scope);
+  const [circleLoading, setCircleLoading] = useState(true);
+  const [circle, setCircle] = useState<FriendUser[] | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const loading = type === 'trip' ? guests.loading : circleLoading;
+  const members = type === 'trip' ? guests.members : circle ?? [];
+  const membersError = type === 'trip' ? guests.failed : !circle;
+  const ownerId = guests.trip?.ownerId;
+  const { canInvite, invited, sending: invitingId } = guests;
+  useEffect(() => {
+    if (type !== 'circle') return;
+    let cancelled = false;
+    setCircleLoading(true);
+    const isCurrent = () => !cancelled && scope.isCurrent();
+    void getCircleMembers(id, {isCurrent}).then(result => {
+      if (!isCurrent()) return;
+      setCircle(result.ok && Array.isArray(result.data?.members) ? result.data.members : null);
+      setCircleLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [type, id, scope, reloadKey]);
 
   // Invite picker state
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -99,109 +119,48 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
   const [candidatesLoading, setCandidatesLoading] = useState(false);
   const [candidatesLoaded, setCandidatesLoaded] = useState(false);
   const [search, setSearch] = useState('');
-  const [invitingId, setInvitingId] = useState<string | null>(null);
-  const invitingRef = useRef(false);
-  const [invited, setInvited] = useState<FriendUser[]>([]);
-  const [inviteError, setInviteError] = useState<string | null>(null);
-  // A read that did not answer is not an empty roster (census-trips §79): the
-  // sheet used to say "1 member · No members yet." and "No friends left to
-  // invite." out of failed requests. `reloadKey` drives "Try again".
-  const [membersError, setMembersError] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
   const [candidatesError, setCandidatesError] = useState(false);
-
-  // ── Load members (+ ownership for trips) ──
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      // Reset all context-sensitive state so a circle context can never
-      // inherit a stale trip's members, pending invites, or permissions.
-      setLoading(true);
-      setMembers([]);
-      setInvited([]);
-      setOwnerId(null);
-      setCanInvite(false);
-      setPickerOpen(false);
-      setCandidates([]);
-      setCandidatesLoaded(false);
-      setInviteError(null);
-      setSearch('');
-      setInvitingId(null);
-      setCandidatesLoading(false);
-      setCandidatesError(false);
-      setMembersError(false);
-
-      try {
-        if (type === 'trip') {
-          const res = await getTripMembers(id);
-          if (cancelled) return;
-          if (res.ok && res.data) {
-            setMembers(res.data.members);
-            setInvited(res.data.invited ?? []);
-          } else {
-            setMembersError(true);
-          }
-          // getTrip throws on a failed read (null = no trip this viewer sees).
-          const trip = await getTrip(id);
-          if (cancelled) return;
-          if (trip) {
-            setOwnerId(trip.ownerId);
-            setCanInvite(!!userId && trip.ownerId === userId);
-          }
-        } else {
-          const res = await getCircleMembers(id);
-          if (cancelled) return;
-          if (res.ok && res.data) setMembers(res.data.members);
-          else setMembersError(true);
-        }
-      } catch {
-        if (!cancelled) { setMembersError(true); setCanInvite(false); }
-      }
-      if (!cancelled) setLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, [type, id, userId, reloadKey]);
+  const generation = useRef(0);
+  const ticket = generation.current;
+  function closePicker() {
+    generation.current++;
+    setPickerOpen(false);
+    setCandidates([]);
+    setCandidatesLoaded(false);
+    setCandidatesLoading(false);
+    setCandidatesError(false);
+    setSearch('');
+  }
 
   // ── Load invite candidates (trip owners only) ──
   const loadCandidates = useCallback(async () => {
-    if (candidatesLoaded || candidatesLoading) return;
+    if (!canInvite || !scope.isCurrent() || candidatesLoaded || candidatesLoading) return;
     setCandidatesLoading(true);
-    const res = await getTripInvitableUsers(id);
-    if (res.ok && res.data) setCandidates(res.data.otherFollowers);
+    const isCurrent = () => scope.isCurrent() && ticket === generation.current;
+    const res = await getTripInvitableUsers(id, {isCurrent});
+    if (!isCurrent()) return;
+    if (res.ok && Array.isArray(res.data?.otherFollowers) && Array.isArray(res.data.groupMembers)) {
+      const crew = new Set(res.data.groupMembers.map(person => person.id));
+      const fresh = res.data.otherFollowers.filter(person => person?.id && !crew.has(person.id));
+      setCandidates([...new Map(fresh.map(person => [person.id, person])).values()]);
+    }
     else setCandidatesError(true);
     setCandidatesLoading(false);
     setCandidatesLoaded(true);
-  }, [candidatesLoaded, candidatesLoading, id]);
+  }, [candidatesLoaded, candidatesLoading, id, canInvite, scope, ticket]);
 
   useEffect(() => {
     if (pickerOpen) loadCandidates();
   }, [pickerOpen, loadCandidates]);
 
-  async function handleInvite(user: FriendUser) {
-    if (invitingRef.current) return;
-    invitingRef.current = true;
-    setInvitingId(user.id);
-    setInviteError(null);
-    try {
-      const res = await sendTripInvite(id, user.id);
-      if (!res.ok) {
-        setInviteError(res.message ?? 'Could not send invite. Try again.');
-        return;
-      }
-      // Move from picker into the Invited section
-      setCandidates((prev) => prev.filter((c) => c.id !== user.id));
-      setInvited((prev) => (prev.some((u) => u.id === user.id) ? prev : [...prev, user]));
-    } finally {
-      invitingRef.current = false;
-      setInvitingId(null);
-    }
-  }
-
+  const available = candidates.filter(c => guests.canSelect(c.id));
   const q = search.trim().toLowerCase();
   const filteredCandidates = q
-    ? candidates.filter((c) =>
+    ? available.filter((c) =>
         (c.name?.toLowerCase().includes(q) || c.handle?.toLowerCase().includes(q)) ?? false)
-    : candidates;
+    : available;
+
+  const openProfile = (user: FriendUser) => closeThenNavigate(onDismiss, `/u/${encodeURIComponent(user.handle!)}`);
 
   const sheetTitle = title ?? (type === 'trip' ? 'Trip members' : 'Circle members');
   // Backend excludes the caller from `members`, so add 1 for the current user.
@@ -210,26 +169,26 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onDismiss}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} />
-      <View style={s.sheet}>
-        <View style={s.handle} />
+      <Pressable accessible={false} tabIndex={-1} style={sheet.shade} onPress={onDismiss} />
+      <View style={[sheet.body, s.sheet]}>
 
-        <View style={s.head}>
-          <Text style={s.title}>{sheetTitle}</Text>
-          {!loading && !membersError && (
-            <Text style={s.count}>{totalCount} {totalCount === 1 ? 'member' : 'members'}</Text>
-          )}
-          <View style={{ flex: 1 }} />
-          <Pressable onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
+        <View style={sheet.head}>
+          <View style={s.headWords}>
+            <Text accessibilityRole="header" style={s.title}>{sheetTitle}</Text>
+            {!loading && !membersError && (
+              <Text style={people.more}>{totalCount} {totalCount === 1 ? 'member' : 'members'}</Text>
+            )}
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close trip members" onPress={onDismiss} style={({ pressed }) => [sheet.close, pressed && choice.pressed]} hitSlop={8}><X size={21} strokeWidth={2.3} color={brand.ink} /></Pressable>
         </View>
 
         {loading ? (
-          <View style={s.center}><ActivityIndicator color={color.signal} /></View>
+          <View style={people.state}><ActivityIndicator color={brand.ink} /></View>
         ) : membersError ? (
-          <View style={s.center}>
-            <Text style={s.errorText}>Couldn't load the members.</Text>
-            <Pressable style={s.inviteBtn} onPress={() => setReloadKey((k) => k + 1)} accessibilityRole="button">
-              <Text style={s.inviteBtnText}>Try again</Text>
+          <View style={people.state}>
+            <Text style={people.stateText}>Couldn't load the members.</Text>
+            <Pressable style={({ pressed }) => [people.act, pressed && choice.pressed]} onPress={() => type === 'trip' ? void guests.reload() : setReloadKey(k => k + 1)} accessibilityRole="button">
+              <Text style={people.actText}>Try again</Text>
             </Pressable>
           </View>
         ) : (
@@ -240,14 +199,15 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
                 user={m}
                 badge={ownerId && m.id === ownerId ? 'Owner' : undefined}
                 badgeKind="owner"
+                onOpen={() => openProfile(m)}
               />
             ))}
 
             {type === 'trip' && invited.length > 0 && (
               <>
-                <Text style={s.sectionLabel}>Invited</Text>
+                <Text accessibilityRole="header" style={people.section}>Invited</Text>
                 {invited.map((u) => (
-                  <MemberRow key={u.id} user={u} badge="Pending" badgeKind="pending" />
+                  <MemberRow key={u.id} user={u} badge="Pending" badgeKind="pending" onOpen={() => openProfile(u)} />
                 ))}
               </>
             )}
@@ -257,39 +217,45 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
             )}
 
             {/* ── Invite action (trip owners only) ── */}
-            {canInvite && !pickerOpen && (
-              <Pressable style={s.inviteBtn} onPress={() => setPickerOpen(true)}>
-                <UserPlus size={16} color={color.onInk} />
-                <Text style={s.inviteBtnText}>Invite a friend</Text>
+            {guests.uncertain && (
+              <View style={s.unsure}>
+                <Text accessibilityRole="alert" style={field.error}>Invitation not confirmed.</Text>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.second, pressed && choice.pressed]} onPress={() => { closePicker(); void guests.reload(); }}>
+                  <Text style={sheet.secondText}>Check guest list</Text>
+                </Pressable>
+              </View>
+            )}
+            {canInvite && !pickerOpen && !guests.uncertain && (
+              <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.main, s.invite, pressed && choice.pressed]} onPress={() => setPickerOpen(true)}>
+                <UserPlus size={20} strokeWidth={2.3} color={brand.ink} />
+                <Text style={sheet.mainText}>Invite a friend</Text>
               </Pressable>
             )}
 
-            {canInvite && pickerOpen && (
+            {canInvite && pickerOpen && !guests.uncertain && (
               <View style={s.picker}>
-                <View style={s.searchRow}>
-                  <Search size={14} color={color.mute} />
+                <View style={[field.box, field.row, people.search]}>
+                  <Search size={20} strokeWidth={2.4} color={brand.ink} />
                   <TextInput
-                    style={s.searchInput}
-                    placeholder="Search friends"
-                    placeholderTextColor={color.faint}
+                    style={[field.typed, people.searchText]}
+                    placeholder="Search friends" accessibilityLabel="Search friends"
+                    placeholderTextColor={brand.secondary}
                     value={search}
                     onChangeText={setSearch}
                     autoCorrect={false}
                   />
-                  <Pressable onPress={() => { setPickerOpen(false); setSearch(''); }} hitSlop={8}>
-                    <X size={16} color={color.mute} />
+                  <Pressable accessibilityRole="button" onPress={closePicker} disabled={!!invitingId} accessibilityLabel="Close invite picker" accessibilityState={{ disabled: !!invitingId }} style={field.clear} hitSlop={{ top: 13, right: 14, bottom: 13, left: 8 }}>
+                    <X size={16} strokeWidth={2.5} color={brand.ink} />
                   </Pressable>
                 </View>
 
-                {inviteError ? <Text style={s.errorText}>{inviteError}</Text> : null}
-
                 {candidatesLoading ? (
-                  <View style={s.center}><ActivityIndicator color={color.signal} /></View>
+                  <View style={people.state}><ActivityIndicator color={brand.ink} /></View>
                 ) : candidatesError ? (
-                  <View>
-                    <Text style={s.errorText}>Couldn't load your friends.</Text>
-                    <Pressable onPress={() => { setCandidatesError(false); setCandidatesLoaded(false); }} accessibilityRole="button" hitSlop={8}>
-                      <Text style={s.rowReason}>Try again</Text>
+                  <View style={people.state}>
+                    <Text style={people.stateText}>Couldn't load your friends.</Text>
+                    <Pressable style={({ pressed }) => [people.act, pressed && choice.pressed]} onPress={() => { setCandidatesError(false); setCandidatesLoaded(false); }} accessibilityRole="button" hitSlop={8}>
+                      <Text style={people.actText}>Try again</Text>
                     </Pressable>
                   </View>
                 ) : filteredCandidates.length === 0 ? (
@@ -302,20 +268,21 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
                   filteredCandidates.map((c) => (
                     <Pressable
                       key={c.id}
-                      style={s.candidateRow}
-                      onPress={() => handleInvite(c)}
+                      style={({ pressed }) => [people.row, pressed && choice.pressed]}
+                      onPress={() => void guests.invite(c, () => ticket === generation.current)}
+                      accessibilityRole="button" accessibilityLabel={`Invite ${primaryIdentityText({ name: c.name, handle: c.handle })}`} accessibilityValue={spokenValue(secondaryIdentityText({ name: c.name, handle: c.handle }))} accessibilityState={{ busy: invitingId === c.id, disabled: !!invitingId }}
                       disabled={!!invitingId}
                     >
-                      <PersonAvatar user={c} size={32} />
-                      <View style={s.rowMeta}>
-                        <Text style={s.rowName} numberOfLines={1}>{primaryIdentityText({ name: c.name, handle: c.handle })}</Text>
-                        {secondaryIdentityText({ name: c.name, handle: c.handle }) ? <Text style={s.rowHandle} numberOfLines={1}>{secondaryIdentityText({ name: c.name, handle: c.handle })}</Text> : null}
+                      <PersonAvatar user={c} />
+                      <View style={people.words}>
+                        <Text style={people.name} numberOfLines={1}>{primaryIdentityText({ name: c.name, handle: c.handle })}</Text>
+                        {secondaryIdentityText({ name: c.name, handle: c.handle }) ? <Text style={people.more} numberOfLines={1}>{secondaryIdentityText({ name: c.name, handle: c.handle })}</Text> : null}
                       </View>
                       {invitingId === c.id ? (
-                        <ActivityIndicator size="small" color={color.signal} />
+                        <ActivityIndicator size="small" color={brand.ink} />
                       ) : (
                         <View style={s.candidateAdd}>
-                          <UserPlus size={14} color={color.signal} />
+                          <UserPlus size={19} strokeWidth={2.3} color={brand.paper} />
                         </View>
                       )}
                     </Pressable>
@@ -332,59 +299,15 @@ export function TripMembersSheet({ type, id, title, onDismiss }: Props) {
 }
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingBottom: 34,
-    paddingTop: space.sm,
-    maxHeight: '80%',
-  },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.md },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
-  count: { ...t.stamp, fontFamily: 'Courier', color: color.mute, fontSize: 11 },
-  center: { paddingVertical: space.xl, alignItems: 'center' },
+  sheet: { paddingBottom: 34, maxHeight: '86%' },
+  headWords: { flex: 1 },
+  title: { ...sheet.title, flex: undefined },
   scroll: { flexGrow: 0 },
-  scrollBody: { paddingBottom: space.md },
-
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 10 },
-  rowMeta: { flex: 1, minWidth: 0 },
-  rowNameRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 3 },
-  rowName: { ...t.body, color: color.ink, fontWeight: '600', flexShrink: 1 },
-  rowHandle: { ...t.small, color: color.mute, fontSize: 12 },
-  rowReason: { fontSize: 11, color: color.signal, marginTop: 1 },
-
-
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1 },
-  badgeOwner: { borderColor: color.signal, backgroundColor: color.paper },
-  badgePending: { borderColor: color.haze, backgroundColor: color.paper },
-  badgeText: { ...t.small, fontWeight: '700', fontSize: 10 },
-  badgeTextOwner: { color: color.signal },
-  badgeTextPending: { color: color.mute },
-
-  sectionLabel: { ...t.stamp, fontFamily: 'Courier', color: color.mute, fontSize: 11, letterSpacing: 0.5, marginTop: space.md, marginBottom: 2, textTransform: 'uppercase' },
-  emptyNote: { ...t.small, color: color.mute, fontStyle: 'italic', paddingVertical: space.md },
-
-  inviteBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm,
-    backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: 12, marginTop: space.md,
-  },
-  inviteBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
-
-  picker: { marginTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze, paddingTop: space.md },
-  searchRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
-    paddingHorizontal: space.md, paddingVertical: 8, marginBottom: space.sm,
-  },
-  searchInput: { flex: 1, ...t.body, color: color.ink, padding: 0 },
-  errorText: { ...t.small, color: '#DC2626', marginBottom: space.sm },
-  candidateRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 8 },
-  candidateAdd: {
-    width: avatar.s30, height: avatar.s30, borderRadius: avatar.s30 / 2, borderWidth: 1, borderColor: color.signal,
-    alignItems: 'center', justifyContent: 'center',
-  },
+  scrollBody: { paddingHorizontal: 20, paddingBottom: space.md },
+  rowNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  emptyNote: { ...people.stateText, textAlign: 'left', paddingVertical: space.md },
+  unsure: { gap: space.md, marginTop: space.md },
+  invite: { marginTop: space.md },
+  picker: { marginTop: space.lg },
+  candidateAdd: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
 });

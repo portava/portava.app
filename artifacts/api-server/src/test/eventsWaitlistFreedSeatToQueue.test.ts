@@ -30,6 +30,7 @@
  * FAIL cases were RED on the pre-fix tree (ab482a1c6, events.ts 7253 lines);
  * CONTROL cases pin answers that must not move.
  */
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -73,14 +74,14 @@ interface WorldOpts {
 }
 
 interface WriteRec { table: string; kind: string; payload: any; filters: Array<[string, string, unknown]> }
-
+const [STARTS_AT, A_MONTH_LATER] = [30, 60].map((days) => new Date(Date.now() + days * 86_400_000).toISOString()) as [string, string]; // the event is still a month away
 function eventRow(over: Record<string, any> = {}) {
   return {
     id: EVENT, host_id: HOST, title: "Rooftop quiz", state: "waitlist", rsvp_closed: false, visibility: "public", city: "Lisbon",
     verified_only: false, trust_score_min: null, age_min: null, age_max: null,
     capacity: 10, max_attendees: 10, going_count: 1, waitlist_enabled: true, waitlist_count: 2,
     chat_enabled: false, chat_thread_id: null, price_type: "free", price_url: null, ticket_url: null,
-    starts_at: "2030-01-01T00:00:00.000Z", ends_at: null, created_at: "2026-09-01T00:00:00.000Z", updated_at: "2026-09-01T00:00:00.000Z",
+    starts_at: STARTS_AT, ends_at: null, created_at: "2026-09-01T00:00:00.000Z", updated_at: "2026-09-01T00:00:00.000Z",
     ...over,
   };
 }
@@ -138,6 +139,7 @@ function world(o: WorldOpts = {}): { client: any; writes: WriteRec[]; setFlag: (
     }
     return b;
   };
+  installEventManagerRpc(client, HOST);
   _setTestClient(client, true); _setTestServiceClient(client);
   return { client, writes, setFlag };
 }
@@ -377,5 +379,72 @@ describe("wave 5 follow-up B2 — a freed seat goes to the queue, never to a wal
   it("FS0 CONTROL: flag ON, nobody else queued → stranded, nobody told", async () => {
     const { w, out } = await sweep({ flag: "on", waitlist: [queueRow(GONE, 1, PAST)] });
     assert.equal(out.stranded, 1); assert.deepEqual(inAppRows(w.writes), []);
+  });
+
+  // ── D12-1 / D10-2: a queue change is not a change to the event itself ────────
+  // The event list a traveler opened and a source review are bound to events.updated_at. Moving it for a queue
+  // count refused Save, Add and Hide on an open card, and dropped the reviewed event's evidence.
+  const countWrites = (writes: WriteRec[]) => writes.filter((x) => x.table === "events" && x.kind === "update" && x.payload?.waitlist_count !== undefined).map((x) => x.payload);
+  const fullHouse = Array.from({ length: 10 }, (_, i) => ({ event_id: EVENT, user_id: `a${i}`, status: "going" }));
+  const QUEUE_CHANGES: Array<[string, WorldOpts, () => Promise<{ status: number; text: string }>, number]> = [
+    ["POST /rsvp on a full event", { rsvps: fullHouse }, () => req("t-viewer", "POST", `/events/${EVENT}/rsvp`, { status: "going" }), 202],
+    ["POST /join on a full event", { rsvps: fullHouse }, () => req("t-viewer", "POST", `/events/${EVENT}/join`, {}), 202],
+    ["POST /join that finds the last seat taken", { rsvps: fullHouse, ev: { state: "open" } }, () => req("t-viewer", "POST", `/events/${EVENT}/join`, {}), 202],
+    ["POST /waitlist", { rsvps: fullHouse }, () => req("t-viewer", "POST", `/events/${EVENT}/waitlist`, {}), 201],
+    ["DELETE /waitlist", { rsvps: fullHouse }, () => req("t-w1", "DELETE", `/events/${EVENT}/waitlist`), 200],
+  ];
+  for (const [path, opts, call, expected] of QUEUE_CHANGES) {
+    it(`QC ${path}: the queue count is written and events.updated_at is left alone`, async () => {
+      const w = world({ flag: "on", ...opts }); const r = await call();
+      assert.equal(r.status, expected, r.text);
+      const written = countWrites(w.writes);
+      assert.equal(written.length, 1, JSON.stringify(written));
+      assert.ok(!("updated_at" in written[0]), `a queue count moved the event's version: ${JSON.stringify(written[0])}`);
+    });
+  }
+
+  // The event's own state moves too when it fills up or frees a seat, and a host may change only the limit.
+  /** What the database receives: a key with no value is not sent. */
+  const sent = (p: unknown) => JSON.parse(JSON.stringify(p));
+  const eventWrites = (writes: WriteRec[], key: string) => writes.filter((x) => x.table === "events" && x.kind === "update").map((x) => sent(x.payload)).filter((p) => key in p);
+  for (const [what, opts, state] of [
+    ["the last seat, with a waitlist", { flag: "on", ev: { state: "open" }, rsvps: fullHouse }, "waitlist"],
+    ["the last seat, without one", { flag: "on", ev: { state: "open", waitlist_enabled: false }, rsvps: fullHouse }, "full"],
+    ["a freed seat", { flag: "off" }, "open"],
+  ] as Array<[string, WorldOpts, string]>) {
+    it(`QC ${what}: the state becomes ${state} and events.updated_at is left alone`, async () => {
+      const w = world(opts), r = await req("t-viewer", "POST", `/events/${EVENT}/rsvp`, { status: "maybe" });
+      assert.equal(r.status, 200, r.text);
+      assert.deepEqual(eventWrites(w.writes, "state"), [{ state }]);
+    });
+  }
+
+  it("QC a host who changes only the limit leaves events.updated_at alone, and the queue is still offered the seat", async () => {
+    const w = world({ flag: "on" }), r = await req("t-host", "PATCH", `/events/${EVENT}`, { maxAttendees: 10 });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(eventWrites(w.writes, "max_attendees"), [{ max_attendees: 10 }]);
+    assert.deepEqual(offeredTo(w.writes), [W1]);
+  });
+
+  for (const [field, body] of [
+    ["title", { title: "Rooftop quiz night" }], ["starts_at", { startsAt: A_MONTH_LATER }], ["location_name", { locationName: "The roof" }],
+    ["visibility", { visibility: "friends_only" }], ["waitlist_enabled", { waitlistEnabled: false }], ["max_attendees", { maxAttendees: 12, startsAt: A_MONTH_LATER }],
+  ] as const) it(`QC CONTROL a host who sends ${Object.keys(body).join(" and ")} makes open cards stale`, async () => {
+    const w = world({ flag: "on" }), r = await req("t-host", "PATCH", `/events/${EVENT}`, body);
+    assert.equal(r.status, 200, r.text);
+    assert.equal(typeof eventWrites(w.writes, field)[0]?.updated_at, "string");
+  });
+
+  for (const state of ["open", "full"]) it(`QC CONTROL cancelling a ${state} event makes open cards stale`, async () => {
+    const w = world({ flag: "on", ev: { state } }), r = await req("t-host", "POST", `/events/${EVENT}/cancel`, {});
+    assert.equal(r.status, 200, r.text);
+    const written = eventWrites(w.writes, "state").filter((p) => p.state === "cancelled");
+    assert.deepEqual(written.map((p) => typeof p.updated_at), ["string"]);
+  });
+
+  it("QC CONTROL a host who reopens a full event makes open cards stale", async () => {
+    const w = world({ flag: "on", ev: { state: "full" } }), r = await req("t-host", "PATCH", `/events/${EVENT}`, { state: "open", maxAttendees: 20 });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(typeof eventWrites(w.writes, "max_attendees")[0]?.updated_at, "string");
   });
 });

@@ -3,7 +3,7 @@
  * Mirrors the featureFlags.machine pattern: keep fetch-result → state
  * transitions pure and testable outside React.
  */
-
+import { staffErrorCopy } from '../../lib/errorCopy.ts';
 export interface MissingColumn {
   table: string;
   column: string;
@@ -40,7 +40,7 @@ export function applyDriftLoadResult(res: {
   error?: string;
 }): LoadResult {
   if (!res.ok) {
-    return { report: null, error: res.error ?? 'Failed to load schema status' };
+    return { report: null, error: staffErrorCopy(res.error, 'Failed to load schema status') };
   }
   const d = res.data as Partial<SchemaDriftReport> | undefined;
   if (

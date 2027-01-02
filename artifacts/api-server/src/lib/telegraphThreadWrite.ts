@@ -32,7 +32,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"; import { sendLimite
 import { getServiceClient } from "./supabase.js"; import { checkSendRateLimit, SEND_LIMITS, SEND_WINDOW_MS } from "../domain/telegraph/policies/sendRateLimit.js";
 import { isKillSwitchEngaged } from "./featureFlags.js"; import { checkRateLimit } from "./rateLimit.js";
 import { isBlockedBetween } from "./blockGuard.js"; import { sendError } from "./http.js"; import { readRetainedAccess, RETAINED_ACCESS_UNCHECKABLE_MESSAGE } from "./tripRetainedRecordGuard.js"; import { RETAINED_RECORD_ONLY_MESSAGE } from "./tripTrustGate.js";
-import { decideRestrictedSend, readRestrictionSendFacts, RESTRICTION_SEND_SCOPE, RESTRICTION_UNKNOWN_MESSAGE } from "../domain/telegraph/policies/restrictionSendPolicy.js"; import { decideGroupSendInThread, type GroupSendShape } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { getRestrictionState } from "../services/trust/TrustRestrictionService.js"; import type { TelegraphReason } from "../domain/telegraph/contracts/telegraphReasonCodes.js";
+import { decideRestrictedSend, readRestrictionSendFacts, RESTRICTION_SEND_SCOPE, RESTRICTION_UNKNOWN_MESSAGE } from "../domain/telegraph/policies/restrictionSendPolicy.js"; import { decideGroupSendInThread, type GroupSendShape } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { getRestrictionState } from "../services/trust/TrustRestrictionService.js"; import type { TelegraphReason } from "../domain/telegraph/contracts/telegraphReasonCodes.js"; import { withoutBlockedSeats } from "./circleSeat.js";
 
 export type ThreadWriteRefusal =
   | "feature_disabled"
@@ -94,6 +94,8 @@ export async function guardTelegraphThreadWrite(
   userId: string,
   opts: {
     sendBucket?: SendBucket;
+    /** A reply addressed to one person must still reach exactly that person. */
+    directRecipient?: string;
     /**
      * A send safety needs (the §6.2 SAFETY kind, the NEED_HELP quick state). The
      * restriction gate never refuses it and does not even read the restriction.
@@ -101,7 +103,7 @@ export async function guardTelegraphThreadWrite(
      */
     safety?: boolean;
     /** §30A.12 gate 5b: what this send IS, for a host's group controls. Absent = an ordinary POST with no media and no text to scan. */
-    groupSend?: Omit<GroupSendShape, "safety">;
+    groupSend?: Omit<GroupSendShape, "safety">; /** Asked after every gate but slow mode and the burst limit: the caller has this message already (or cannot tell) and writes nothing new, so neither of those two applies. */ isRepeat?: () => Promise<boolean>; /** The words of a message that is there already are corrected: an archived chat, which takes no new message, allows that. */ edit?: boolean;
   } = {},
 ): Promise<ThreadWriteGuard> {
   const flagSc = getServiceClient();
@@ -111,13 +113,13 @@ export async function guardTelegraphThreadWrite(
     return { ok: false, code: "feature_disabled", message: "Messaging is temporarily disabled" };
   }
 
-  const { data: membership, error: mErr } = await client
+  const { data: membership, error: mErr } = await withoutBlockedSeats(client, { threadId, userId }, client
     .from("message_thread_members")
     .select("user_id, left_at")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .is("left_at", null)
-    .maybeSingle();
+    .maybeSingle());
   if (mErr) {
     return {
       ok: false,
@@ -127,12 +129,12 @@ export async function guardTelegraphThreadWrite(
   }
   if (!membership) return { ok: false, code: "forbidden", message: "Not a member of this thread" };
 
-  const { data: others, error: oErr } = await client
+  const { data: others, error: oErr } = await withoutBlockedSeats(client, { threadId }, client
     .from("message_thread_members")
     .select("user_id")
     .eq("thread_id", threadId)
     .is("left_at", null)
-    .neq("user_id", userId);
+    .neq("user_id", userId));
   if (oErr) {
     return {
       ok: false,
@@ -141,6 +143,9 @@ export async function guardTelegraphThreadWrite(
     };
   }
   const otherMemberIds = ((others as any[]) ?? []).map((m) => m.user_id as string).filter(Boolean);
+  if (opts.directRecipient && (otherMemberIds.length !== 1 || otherMemberIds[0] !== opts.directRecipient)) {
+    return { ok: false, code: "forbidden", message: "This conversation is no longer available" };
+  }
   if (otherMemberIds.length === 1 && otherMemberIds[0]) {
     const blockSc = getServiceClient() ?? client;
     if (await isBlockedBetween(blockSc, userId, otherMemberIds[0])) {
@@ -159,7 +164,7 @@ export async function guardTelegraphThreadWrite(
   // same predicate (messageDoorPolicy.threadAcceptsWrites). Safety included:
   // an archived thread is closed as a whole, like E2EE or non-membership. Read
   // after the block gate, so a blocked sender's refusal is unchanged.
-  if (!threadAcceptsWrites(meta as { status?: unknown } | null)) return { ok: false, code: "forbidden", message: THREAD_ARCHIVED_MESSAGE, reason: "TELEGRAPH_POLICY_THREAD_ARCHIVED" };
+  if (!opts.edit && !threadAcceptsWrites(meta as { status?: unknown } | null)) return { ok: false, code: "forbidden", message: THREAD_ARCHIVED_MESSAGE, reason: "TELEGRAPH_POLICY_THREAD_ARCHIVED" };
   if ((meta as any)?.is_e2ee === true) {
     return {
       ok: false,
@@ -203,13 +208,13 @@ export async function guardTelegraphThreadWrite(
     threadId, senderId: userId,
     thread: meta ? { id: threadId, ...(meta as { thread_type?: string | null; trip_id?: string | null; circle_owner_id?: string | null }) } : null,
     shape: { ...(opts.groupSend ?? {}), safety: opts.safety ?? opts.sendBucket === "safety" },
-  });
-  if (!groupVerdict.allowed) {
+  }); const repeated = (groupVerdict.allowed || groupVerdict.refusal === "slow_mode") && (await opts.isRepeat?.()) === true; // slow mode is the last group rule: a mute or a host's restriction has refused before it
+  if (!groupVerdict.allowed && !repeated) {
     if (groupVerdict.refusal === "unknown") return { ok: false, code: "degraded_unavailable", message: groupVerdict.message };
     if (groupVerdict.refusal === "slow_mode") return { ok: false, code: "rate_limited", message: groupVerdict.message, retryAfterMs: groupVerdict.retryAfterMs ?? 1000 };
     return { ok: false, code: "forbidden", message: groupVerdict.message, reason: "TELEGRAPH_POLICY_GROUP_CONTROL" };
   }
-
+  if (repeated) return { ok: true, otherMemberIds };
   // 6. The burst limit, last. Everything above is a reason this sender may not
   // write HERE; this is a reason they may not write YET, and a send that was
   // never going to be admitted must not cost them one they are entitled to.
@@ -430,13 +435,13 @@ export async function refuseByGroupControls(
   flagSc: SupabaseClient,
   threadId: string,
   senderId: string,
-  shape: Omit<GroupSendShape, "safety">,
+  shape: Omit<GroupSendShape, "safety">, isRepeat?: () => Promise<boolean>, // as in the shared guard: only slow mode asks it
 ): Promise<boolean> {
   const verdict = await decideGroupSendInThread(sc, flagSc, { threadId, senderId, thread: null, shape: { ...shape, safety: false } });
   if (verdict.allowed) return false;
   if (verdict.refusal === "unknown") {
     sendError(res, "degraded_unavailable", verdict.message);
-  } else if (verdict.refusal === "slow_mode") {
+  } else if (verdict.refusal === "slow_mode") { if (await isRepeat?.()) return false;
     sendThreadWriteRefusal(res, { code: "rate_limited", message: verdict.message, retryAfterMs: verdict.retryAfterMs ?? 1000 });
   } else {
     sendError(res, "forbidden", verdict.message, { reason: "TELEGRAPH_POLICY_GROUP_CONTROL" });

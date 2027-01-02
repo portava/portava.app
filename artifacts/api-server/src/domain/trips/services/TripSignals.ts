@@ -168,7 +168,7 @@ export type SignalKind = (typeof SIGNAL_KINDS)[number];
 
 export interface CrowdRisingValue { placeId: string; level: string; trajectory: string }
 export interface RainArrivingValue { date: string; precipMm: number; weatherCode: number; summary?: string | null }
-export interface TaxiDemandValue { zone: string; condition: string }
+export interface TaxiDemandValue { /** As people call it: the text says it. */ zone: string; condition: string }
 export interface EventDelayedValue { eventId: string; status: string; delayMinutes: number | null; newStartsAt: string | null }
 export interface FriendNearbyValue { userId: string; distanceBand: "same_venue" | "walking" | "nearby"; bothSharing: boolean }
 
@@ -231,9 +231,9 @@ export interface DroppedSignal {
 export interface GeoPoint { lat: number; lng: number }
 
 export interface PulseStage { id: string; startsAt: string | null; endsAt: string | null; anchor: GeoPoint | null }
-export interface PulseSavedIdea { id: string; placeId: string | null; placeType: string | null; name: string; point: GeoPoint | null }
+export interface PulseSavedIdea { id: string; placeId: string | null; placeType: string | null; name: string; point: GeoPoint | null; /** A reviewed warning says that the crowd there is dangerous. */ dangerousCrowd?: boolean }
 export interface PulseCommitment { id: string; type: string; startsAt: string | null; requiredArrivalAt: string | null; placeId: string | null; eventId: string | null }
-export interface PulsePlan { id: string; title: string | null; category: string | null; startsAt: string | null; endsAt: string | null; weatherSensitive: boolean; point: GeoPoint | null }
+export interface PulsePlan { id: string; title: string | null; category: string | null; startsAt: string | null; endsAt: string | null; weatherSensitive: boolean; point: GeoPoint | null; /** The days it stands on in the plan; without them those of the two times. */ days?: readonly string[] }
 export interface PulseTransport { id: string; mode: string; state: string; plannedDepartureAt: string | null }
 export interface PulseGoal { type: string; scope: string; status: string }
 
@@ -272,7 +272,7 @@ export const NIGHTLIFE_PLACE_TYPES: readonly string[] = ["bar", "club", "nightcl
 export const TAXI_LIKE_MODES: readonly string[] = ["taxi", "rideshare", "ride_hail", "car_hire", "car"];
 
 const RISING_TRAJECTORIES = new Set(["emerging", "building", "peaking"]);
-const BUSY_LEVELS = new Set(["busy", "packed", "unsafe_density"]);
+const BUSY_LEVELS = new Set(["busy", "packed"]);
 const DELAY_STATUSES = new Set(["delayed", "not_started", "starting_soon", "cancelled"]);
 const HIGH_DEMAND = new Set(["delayed", "disrupted", "closed", "high_demand", "surge"]);
 
@@ -322,6 +322,7 @@ export function interpretSignal(signal: TripSignal, ctx: PulseContext): { kept: 
   switch (signal.kind) {
     case "crowd_rising": {
       const v = signal.estimate.value as CrowdRisingValue;
+      if (v.level === "unsafe_density") return drop("a reviewed warning of a dangerous crowd is no reason to go there");
       const rising = RISING_TRAJECTORIES.has(v.trajectory) || BUSY_LEVELS.has(v.level);
       if (!rising) return drop(`crowd is ${v.level}/${v.trajectory}, not rising`);
       const ideas = ctx.savedIdeas.filter((s) => s.placeId === v.placeId);
@@ -342,12 +343,12 @@ export function interpretSignal(signal: TripSignal, ctx: PulseContext): { kept: 
       const v = signal.estimate.value as RainArrivingValue;
       const rainy = v.precipMm > 2 || v.weatherCode >= 51;
       if (!rainy) return drop(`forecast for ${v.date} is not rain (${v.precipMm} mm, code ${v.weatherCode})`);
-      const onDate = (at: string | null) => !!at && at.slice(0, 10) === v.date;
-      const plans = ctx.plans.filter((p) => p.weatherSensitive && (onDate(p.startsAt) || onDate(p.endsAt)));
+      const onDate = (p: PulsePlan) => (p.days ?? [p.startsAt?.slice(0, 10), p.endsAt?.slice(0, 10)]).includes(v.date);
+      const plans = ctx.plans.filter((p) => p.weatherSensitive && onDate(p));
       if (plans.length === 0) return drop(`no weather-sensitive plan on ${v.date}`);
       const relevance: PulseRelevance[] = ["stage"];
       if (plans.some((p) => inStage(ctx, p.startsAt))) relevance.push("stage");
-      const indoorIdeas = ctx.savedIdeas.filter((s) => !looksWeatherSensitive(s.name, s.placeType));
+      const indoorIdeas = ctx.savedIdeas.filter((s) => !s.dangerousCrowd && !looksWeatherSensitive(s.name, s.placeType));
       if (indoorIdeas.length > 0) relevance.push("saved_ideas");
       return keep([
         { kind: "plan_invalidated", subjectIds: plans.map((p) => p.id), detail: `rain on ${v.date} (${v.precipMm} mm) invalidates ${plans.length} weather-sensitive plan(s)` },
@@ -368,7 +369,7 @@ export function interpretSignal(signal: TripSignal, ctx: PulseContext): { kept: 
       const relevance: PulseRelevance[] = segments.length > 0 ? ["commitments", "stage"] : ["commitments"];
       if (ctx.locationBand) relevance.push("location");
       return keep([
-        { kind: "transport_uncertainty", subjectIds: [...segments.map((s) => s.id), ...unplaced.map((c) => c.id)], detail: `${v.condition} taxi demand in ${v.zone}: transport uncertainty and cost rise for ${segments.length} segment(s) and ${unplaced.length} upcoming commitment(s)` },
+        { kind: "transport_uncertainty", subjectIds: [...segments.map((s) => s.id), ...unplaced.map((c) => c.id)], detail: `${v.condition} taxi demand near ${v.zone}: transport uncertainty and cost rise for ${segments.length} segment(s) and ${unplaced.length} upcoming commitment(s)` },
       ], relevance);
     }
     case "event_delayed": {

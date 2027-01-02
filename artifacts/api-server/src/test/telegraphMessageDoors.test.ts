@@ -283,7 +283,7 @@ describe("C. every writer into `messages` is declared, and a user door holds its
       // The two doors closed in the OD-TRUST-5 wave name their clients differently; each is held
       // to its OWN call text, and their behaviour is driven in telegraphRestrictionSendGate.test.ts.
       const CALL_TEXT: Record<string, RegExp> = {
-        "routes/highlights.ts": /const guard = await guardTelegraphThreadWrite\(sc, threadId, user\.id(, \{ groupSend: \{ text: message \} \})?\); if \(!guard\.ok\) \{/, // the options argument hands the §30A.12 link gate the reply text (lane T-GRP)
+        "routes/highlights.ts": /const guard = await guardTelegraphThreadWrite\(sc, threadId, user\.id, \{ directRecipient: ownerId, groupSend: \{ text: message \} \}\); if \(!guard\.ok\) \{/, // the options argument hands the §30A.12 link gate the reply text (lane T-GRP)
         "lib/threadMessage.ts": /const guard = await guardTelegraphThreadWrite\(sc, threadId, senderId(, \{ groupSend: \{ text: body \} \})?\);\n  if \(!guard\.ok\) \{/,
         // §14.3 carry-forward (lane T-GRP): the guard runs on the NEW group before each carried message.
         "services/telegraph/groupFormation.ts": /const guard = await guardTelegraphThreadWrite\(sc, threadId, req\.actorId\);\n    if \(!guard\.ok\) \{/,

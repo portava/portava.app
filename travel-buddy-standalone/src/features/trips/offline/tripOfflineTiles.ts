@@ -28,7 +28,7 @@ import {
   getBaseMapRegionStatus,
   type BaseMapRegionBounds,
   type OfflineBaseMapDeps,
-} from '../../map/cache/offlineBaseMap.ts';
+} from '../../map/cache/offlineBaseMap.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 /** A trip's pack is one region, replaced on every refresh. */
 export function tripTileScope(tripId: string): string {
@@ -132,7 +132,7 @@ export function describeTripTiles(outcome: TripTileOutcome | null, status: TripT
       case 'offline_unavailable': return 'Map not saved offline: offline maps are not available on this device.';
     }
   }
-  if (outcome?.state === 'failed') return `Map not saved offline: ${outcome.detail}.`;
+  if (outcome?.state === 'failed') return `Map not saved offline. ${errorCopy(outcome.detail, 'The map could not be downloaded.')}`;
   if (status?.state === 'complete') return 'Map of the trip area saved for offline use.';
   if (status?.state === 'downloading') return `Saving the map of the trip area for offline use: ${status.percentage}%.`;
   if (outcome?.state === 'cached') return 'Saving the map of the trip area for offline use.';

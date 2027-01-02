@@ -97,7 +97,7 @@ function fixture(state: State): Record<string, any[]> {
       { thread_id: THREAD, user_id: ALICE, left_at: null, visible_from_at: null },
       { thread_id: THREAD, user_id: BOB, left_at: null, visible_from_at: null },
       { thread_id: THREAD_NONE, user_id: CAROL, left_at: null, visible_from_at: null },
-    ],
+    ], trips: [{ id: "70000000-0000-4000-8000-000000000001", owner_id: ALICE }], trip_members: [ALICE, BOB, CAROL, "eeeeeeee-0000-4000-8000-000000000004", "eeeeeeee-0000-4000-8000-000000000005", "eeeeeeee-0000-4000-8000-000000000006"].map((user_id) => ({ trip_id: "70000000-0000-4000-8000-000000000001", user_id, role: "member", status: "accepted" })), // the crew dinner as the app makes it: open to everybody on the trip, invited or not
     meetups: state.noPlan
       ? []
       : [{
@@ -107,7 +107,7 @@ function fixture(state: State): Record<string, any[]> {
           ends_at: state.planEndsAt ?? hrs(-2),
           status: state.planStatus ?? "confirmed",
           chat_thread_id: THREAD,
-          creator_id: BOB,
+          creator_id: BOB, trip_id: "70000000-0000-4000-8000-000000000001", visibility: "trip",
         }],
     meetup_invites: [
       { meetup_id: MEETUP, user_id: ALICE, status: "going" },
@@ -137,21 +137,21 @@ function makeClient(state: State) {
 
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
-    let _limit: number | null = null;
-    let _order: { col: string; asc: boolean } | null = null;
+    let _limit: number | null = null, offset = 0;
+    const orders: { col: string; asc: boolean }[] = [];
     let pendingInsert: any = null; let _proj: Array<[string, string]> | null = null; // RECAP-HOST: the select list, honoured
 
     const rowsNow = () => {
       let rows = (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
-      if (_order) {
-        const { col, asc } = _order;
+      for (const { col, asc } of [...orders].reverse()) {
         rows = [...rows].sort((a, b) => {
+          if (col === "id") return (asc ? 1 : -1) * String(a.id).localeCompare(String(b.id));
           const x = Date.parse(a[col]) || 0;
           const y = Date.parse(b[col]) || 0;
           return asc ? x - y : y - x;
         });
       }
-      return applyProjection(_limit !== null ? rows.slice(0, _limit) : rows, _proj) as any[]; // RECAP-HOST: filter on the full row, project on the way out
+      return applyProjection(_limit !== null ? rows.slice(offset, offset + _limit) : rows, _proj) as any[]; // RECAP-HOST: filter on the full row, project on the way out
     };
     const err = () =>
       state.errorTable === table ? { message: `injected failure on ${table}`, code: "XX000" } : null;
@@ -171,7 +171,8 @@ function makeClient(state: State) {
       lte(col: string, val: any) { filters.push((r) => Date.parse(r[col]) <= Date.parse(val)); return proxy; },
       or(clause: string) { if (clause.startsWith("ends_at.is.null,ends_at.lte.")) { const limit=Date.parse(clause.slice("ends_at.is.null,ends_at.lte.".length)); filters.push(r=>r.ends_at==null||Date.parse(r.ends_at)<=limit); } return proxy; },
       gte(col: string, val: any) { filters.push((r) => Date.parse(r[col]) >= Date.parse(val)); return proxy; },
-      order(col: string, opts?: any) { _order = { col, asc: opts?.ascending !== false }; return proxy; },
+      order(col: string, opts?: any) { orders.push({ col, asc: opts?.ascending !== false }); return proxy; },
+      range(from: number, to: number) { offset = from; _limit = to - from + 1; return proxy; },
       limit(n: number) { _limit = n; return proxy; },
       maybeSingle() {
         const e = err();
@@ -620,5 +621,53 @@ describe("RECAP-HOST — the host is counted from the plan row the route actuall
     const c = hostWithoutInvite();
     c._db.meetups = c._db.meetups.map((p: any) => ({ ...p, creator_id: CAROL }));
     assert.equal((await get(`/threads/${THREAD}/recap`, CAROL)).status, 403, "Carol hosts but is not a member of the thread");
+  });
+});
+
+// ── An album asset is counted as what its OWN type says ──
+//
+// `albumAssets` called every album asset that was not `mediaType: "video"` a photo, so an asset of any other
+// or missing type reached the headline as "N photos". The album writer (MediaAlbumPayload) only stores
+// "image" and "video" today, so this was latent; it now reads the type the way the single-media branch of the
+// same loop does, and an asset of any other type is no photo and no video.
+describe("the recap counts album assets by their own type", () => {
+  type RecapRow = Parameters<typeof buildRecap>[0]["rows"][number];
+  const album = (id: string, assets: unknown[]): RecapRow => ({
+    id, sender_id: BOB, created_at: hrs(-3), msg_type: "media_album",
+    body: JSON.stringify({ kind: "MEDIA_ALBUM", envelopeVersion: "1", payload: { assets } }),
+  });
+  const recapOf = (rows: RecapRow[]) => buildRecap({
+    threadId: THREAD, planId: MEETUP, windowStartsAt: hrs(-6), windowEndsAt: hrs(-2), participantIds: [], rows,
+  });
+
+  it("a mixed album: two photos and a video, and the headline says both", () => {
+    const r = recapOf([album("mx", [{ url: "a", mediaType: "image" }, { url: "b", mediaType: "video" }, { url: "c", mediaType: "image" }])]);
+    assert.deepEqual([r.counts.photos, r.counts.videos], [2, 1]);
+    assert.equal(recapHeadline(r.counts), "2 photos · 1 video");
+  });
+
+  it("an all-photo album still says photos", () => {
+    const r = recapOf([album("ph", [{ url: "a", mediaType: "image" }, { url: "b", mediaType: "image" }])]);
+    assert.deepEqual([r.counts.photos, r.counts.videos], [2, 0]);
+    assert.equal(recapHeadline(r.counts), "2 photos");
+  });
+
+  it("an all-video album says videos, never photos", () => {
+    const r = recapOf([album("vi", [{ url: "a", mediaType: "video" }, { url: "b", mediaType: "video" }])]);
+    assert.deepEqual([r.counts.photos, r.counts.videos], [0, 2]);
+    assert.equal(recapHeadline(r.counts), "2 videos");
+  });
+
+  it("an asset of another or missing type is not called a photo", () => {
+    const r = recapOf([album("un", [{ url: "a", mediaType: "image" }, { url: "b", mediaType: "audio" }, { url: "c" }, { url: "d", mediaType: null }])]);
+    assert.deepEqual([r.counts.photos, r.counts.videos], [1, 0], "one image; audio, a missing type and null are no photo");
+    assert.equal(recapHeadline(r.counts), "1 photo");
+  });
+
+  it("an album with no asset of a known type adds nothing: no photo, no source message, an empty recap", () => {
+    const r = recapOf([album("nk", [{ url: "a", mediaType: "audio" }, { url: "b" }])]);
+    assert.deepEqual([r.counts.photos, r.counts.videos], [0, 0]);
+    assert.deepEqual(r.sourceMessageIds, []);
+    assert.equal(r.empty, true);
   });
 });

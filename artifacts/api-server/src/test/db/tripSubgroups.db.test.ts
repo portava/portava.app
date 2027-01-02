@@ -114,3 +114,7 @@ describe("2780 temporary subgroups", { skip: SKIP }, () => {
     assert.match(threw, /permission denied/);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("trip_subgroups", "trip_subgroup_members");

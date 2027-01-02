@@ -8,14 +8,17 @@
  * All policy behaviour (story-video crop, effectiveAllowsEditing, video max
  * duration, aspect ratio) is forwarded to MediaSourceSheet unchanged.
  *
- * For full-size "pick area" layouts (memory/create), use `variant="area"`.
+ * For full-size "pick area" layouts (memory/create), use `variant="area"`. The other one is a tile
+ * as large as the photos beside it in MediaAttachmentTray.
  */
 import React, { useState } from 'react';
 import {
-  View, Text, Pressable, StyleSheet,
+  Text, Pressable, StyleSheet,
 } from 'react-native';
-import { Camera, ImageIcon } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { ImagePlus } from 'lucide-react-native';
+import { space } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { choice } from './formKit.tsx';
 import { MediaSourceSheet } from './MediaSourceSheet.tsx';
 import type { UseMediaComposerReturn } from '../../hooks/useMediaComposer.ts';
 import { policyAllowsVideo } from '../../lib/contentMediaPolicy.ts';
@@ -35,9 +38,9 @@ export interface MediaPickerButtonProps {
     UseMediaComposerReturn,
     'policy' | 'onPickResult' | 'canAddMore'
   >;
-  /** Visual variant. 'icon' = compact row of icons. 'area' = dashed pick zone. */
+  /** Visual variant. 'icon' = one tile. 'area' = the whole width of the page. */
   variant?: 'icon' | 'area';
-  /** Label shown in 'area' variant. */
+  /** Its words. Without them the tile shows its picture only. */
   label?: string;
   /** Optional sheet title override. */
   sheetTitle?: string;
@@ -70,34 +73,30 @@ export function MediaPickerButton({
     <>
       {variant === 'area' ? (
         <Pressable
-          style={[s.area, isDisabled && s.disabled]}
+          style={({ pressed }) => [s.area, isDisabled && s.disabled, pressed && choice.pressed]}
+          onPress={() => setSheetVisible(true)}
+          disabled={isDisabled}
+          testID={testID ?? 'media-picker-button'}
+          accessibilityRole="button"
+          accessibilityLabel={label ?? (allowsVideo ? 'Add photos or videos' : 'Add photos')}
+        >
+          <ImagePlus size={46} strokeWidth={2} color={brand.orange} />
+          <Text style={s.areaLabel}>
+            {label ?? (allowsVideo ? 'Add photos or videos' : 'Add photos')}
+          </Text>
+        </Pressable>
+      ) : (
+        <Pressable hitSlop={2}
+          style={({ pressed }) => [s.tile, isDisabled && s.disabled, pressed && choice.pressed]}
           onPress={() => setSheetVisible(true)}
           disabled={isDisabled}
           testID={testID ?? 'media-picker-button'}
           accessibilityRole="button"
           accessibilityLabel={label ?? 'Add media'}
         >
-          <View style={s.areaIconRow}>
-            <ImageIcon size={20} color={isDisabled ? color.faint : color.signal} />
-            <Camera size={20} color={isDisabled ? color.faint : color.signal} />
-          </View>
-          <Text style={[s.areaLabel, isDisabled && s.areaLabelDisabled]}>
-            {label ?? (allowsVideo ? 'Add photos or videos' : 'Add photos')}
-          </Text>
+          <ImagePlus size={32} strokeWidth={2.1} color={brand.orange} />
+          {label ? <Text style={s.tileLabel}>{label}</Text> : null}
         </Pressable>
-      ) : (
-        <View style={s.iconRow}>
-          <Pressable
-            style={[s.iconBtn, isDisabled && s.disabled]}
-            onPress={() => setSheetVisible(true)}
-            disabled={isDisabled}
-            testID={testID ?? 'media-picker-button'}
-            accessibilityRole="button"
-            accessibilityLabel={label ?? 'Add media'}
-          >
-            <ImageIcon size={22} color={isDisabled ? color.faint : color.ink} />
-          </Pressable>
-        </View>
       )}
 
       <MediaSourceSheet
@@ -124,43 +123,15 @@ export function MediaPickerButton({
 // ---------------------------------------------------------------------------
 
 const s = StyleSheet.create({
-  iconRow: {
-    flexDirection: 'row',
-    gap: space.sm,
+  tile: {
+    minWidth: 128, minHeight: 128, alignSelf: 'flex-start', borderRadius: 20, backgroundColor: brand.soft,
+    alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.md,
   },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
+  tileLabel: { ...choice.text, textAlign: 'center' },
   area: {
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: color.haze,
-    borderRadius: radius.lg,
-    paddingVertical: space.xl,
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: color.paperRaised,
+    minHeight: 236, borderRadius: corner.card, backgroundColor: brand.soft,
+    alignItems: 'center', justifyContent: 'center', gap: space.lg, paddingHorizontal: space.xl, paddingVertical: space.xxl,
   },
-  areaIconRow: {
-    flexDirection: 'row',
-    gap: space.md,
-  },
-  areaLabel: {
-    ...t.body,
-    color: color.signal,
-    fontWeight: '600',
-  },
-  areaLabelDisabled: {
-    color: color.faint,
-  },
-  disabled: {
-    opacity: 0.4,
-  },
+  areaLabel: { ...voice.section, color: brand.ink, textAlign: 'center' },
+  disabled: { opacity: 0.4 },
 });

@@ -19,7 +19,7 @@
  * `{ ok: false, error: 'not_configured' }`.
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { answeredRequest, type AnsweredRequest } from './answeredRequest.ts'; import { mayHaveRun } from './mayHaveRun.ts'; import { requestNotSent } from './ownedApiRequest.ts'; import { currentAccountKey } from './observedOwnerSnapshot.ts';
 import type { Visibility, ConfirmStance } from '../lib/intel/contracts.ts';
 import {
   buildObservationBody,
@@ -38,17 +38,17 @@ export type { ObservationInput } from './intelCaptureShape.ts';
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 const INTEL_BASE = '/api/v1/intel';
 
-async function authedFetch(path: string, opts: RequestInit = {}): Promise<Response> {
-  const token = await freshApiToken();
-  return fetch(`${apiBase()}${path}`, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts.headers ?? {}),
-    },
-  });
-}
+/** Ten seconds for the sign-in, the request and its answer together. */
+const authedFetch = (path: string, opts?: RequestInit): Promise<AnsweredRequest> =>
+  answeredRequest(freshApiToken, `${apiBase()}${path}`, opts);
+
+/**
+ * The result of a request without a usable answer. Only what never left the phone surely did not arrive; anything else may
+ * have. Trying again is safe all the same, because the server knows a repetition: an observation and a correction by their
+ * Idempotency-Key, a claim by its observation, an answer by its person, and an approval by its claim.
+ */
+const unanswered = (e: any): { ok: false; error: string; unconfirmed?: true } =>
+  ({ ok: false, error: e?.message ?? 'network_error', ...(requestNotSent(e) ? {} : { unconfirmed: true as const }) });
 
 /**
  * A collision-resistant idempotency key that matches the server's accepted
@@ -85,15 +85,15 @@ export interface CaptureResult {
   deduped?: boolean;
   /** Stable server error code (e.g. 'feature_disabled', 'invalid_payload'). */
   code?: string;
-  error?: string;
+  error?: string; /** The request left the phone and nobody knows whether it was carried out. */ unconfirmed?: true;
 }
 
-async function readError(res: Response): Promise<{ code?: string; error?: string }> {
+async function readError(res: AnsweredRequest): Promise<{ code?: string; error?: string; reason?: string; stance?: ConfirmStance; unconfirmed?: true }> {
   try {
-    const data = await res.json();
-    return { code: data?.error, error: data?.message ?? data?.error };
+    const data = await res.json(), perhaps = mayHaveRun(res.status, data?.error) ? { unconfirmed: true as const } : {};
+    return { code: data?.error, error: data?.message ?? data?.error, ...(data?.reason ? { reason: data.reason } : {}), ...(data?.stance ? { stance: data.stance } : {}), ...perhaps };
   } catch {
-    return { error: `http_${res.status}` };
+    return { error: `http_${res.status}`, ...(mayHaveRun(res.status, undefined) ? { unconfirmed: true as const } : {}) };
   }
 }
 
@@ -111,7 +111,7 @@ export async function submitObservation(input: ObservationInput): Promise<Captur
     const data = await res.json();
     return { ok: true, observation: data?.observation, deduped: !!data?.deduped };
   } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'network_error' };
+    return unanswered(e);
   }
 }
 
@@ -153,7 +153,7 @@ export interface ProposeResult {
    *  and for an older server that does not send it. */
   canApprove?: boolean;
   code?: string;
-  error?: string;
+  error?: string; unconfirmed?: true;
 }
 
 /** POST /observations/:id/claims:propose — observation → candidate claim. */
@@ -165,12 +165,12 @@ export async function proposeClaim(observationId: string): Promise<ProposeResult
     const data = await res.json();
     return { ok: true, claim: data?.claim, canApprove: data?.canApprove === true };
   } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'network_error' };
+    return unanswered(e);
   }
 }
 
 /** POST /observations/:id/claims:approve — candidate → active. */
-export async function approveClaim(observationId: string, claimId: string): Promise<{ ok: boolean; code?: string; error?: string }> {
+export async function approveClaim(observationId: string, claimId: string): Promise<{ ok: boolean; code?: string; error?: string; reason?: string; unconfirmed?: true }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
   try {
     const res = await authedFetch(`${INTEL_BASE}/observations/${encodeURIComponent(observationId)}/claims/approve`, {
@@ -180,7 +180,7 @@ export async function approveClaim(observationId: string, claimId: string): Prom
     if (!res.ok) return { ok: false, ...(await readError(res)) };
     return { ok: true };
   } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'network_error' };
+    return unanswered(e);
   }
 }
 
@@ -189,7 +189,7 @@ export async function confirmClaim(
   claimId: string,
   stance: ConfirmStance,
   opts: { observedAt?: string; presenceLevel?: string } = {},
-): Promise<{ ok: boolean; deduped?: boolean; code?: string; error?: string }> {
+): Promise<{ ok: boolean; deduped?: boolean; code?: string; error?: string; reason?: string; unconfirmed?: true; /** The answer that stands, when it is not this one. */ stance?: ConfirmStance }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
   try {
     const res = await authedFetch(`${INTEL_BASE}/claims/${claimId}/confirm`, {
@@ -204,7 +204,7 @@ export async function confirmClaim(
     const data = await res.json();
     return { ok: true, deduped: !!data?.deduped };
   } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'network_error' };
+    return unanswered(e);
   }
 }
 
@@ -214,7 +214,7 @@ export async function correctClaim(
   args: { subjectId: string; claimType: string; value: Record<string, unknown>; visibility?: Visibility; observedAt?: string; idempotencyKey?: string },
 ): Promise<CaptureResult> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
-  const key = args.idempotencyKey ?? makeIdempotencyKey('corr');
+  const claim = JSON.stringify([currentAccountKey(), claimId]), key = args.idempotencyKey ?? correctionKey(claim, JSON.stringify([args.subjectId, args.claimType, args.value, args.visibility]));
   try {
     const res = await authedFetch(`${INTEL_BASE}/claims/${claimId}/correct`, {
       method: 'POST',
@@ -228,9 +228,26 @@ export async function correctClaim(
       }),
     });
     if (!res.ok) return { ok: false, ...(await readError(res)) };
-    const data = await res.json();
+    const data = await res.json(); if (lastCorrections.get(claim)?.key === key) lastCorrections.delete(claim);
     return { ok: true, observation: data?.observation, deduped: !!data?.deduped };
   } catch (e: any) {
-    return { ok: false, error: e?.message ?? 'network_error' };
+    return unanswered(e);
   }
+}
+
+/**
+ * The last correction of each claim that the server has not confirmed. The screen asks for one with each press and brings no
+ * key, so the same correction pressed again after a lost answer would be a second one to the server; with its first key it is not.
+ *
+ * Only the last one, and only for a while: to a key that it knows, the server gives back what it stored then and stores
+ * nothing. After another answer in between, or much later, the same words are a new report, and would get lost.
+ */
+const lastCorrections = new Map<string, { said: string; key: string; at: number }>();
+const SAME_CORRECTION_MS = 10 * 60_000;
+function correctionKey(claim: string, said: string): string {
+  const last = lastCorrections.get(claim), age = last ? Date.now() - last.at : 0;
+  if (last?.said === said && age >= 0 && age < SAME_CORRECTION_MS) return last.key;
+  const key = makeIdempotencyKey('corr');
+  lastCorrections.set(claim, { said, key, at: Date.now() });
+  return key;
 }

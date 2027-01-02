@@ -72,6 +72,7 @@ test("publishToThread resolves active members and excludes the actor", async () 
         select() { return builder; },
         eq() { return builder; },
         is() { return builder; },
+        maybeSingle: async () => ({ data: { thread_type: "direct" }, error: null }), // whose circle's chat this is (lib/circleSeat.ts): nobody's
         then(onF: any, onR: any) {
           return Promise.resolve({
             data: [{ user_id: "actor" }, { user_id: "other-1" }, { user_id: "other-2" }],

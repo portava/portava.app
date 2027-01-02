@@ -32,7 +32,7 @@
  * Pre-launch there is no data; every read degrades to an empty, well-formed
  * grouping rather than throwing. A single failing read never sinks the surface.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { tripIdsThatStand } from "../../lib/http.js"; import { gemVisibleFilter, gemVisibleTo } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { NOT_WITHDRAWN_FILTER } from "../hiddenGems/gemWithdrawal.js"; import { itemIdForms } from "../../compass/CompassOutcomeEngine.js";
 import {
   buildDerivedMemory,
   loadSuppressions,
@@ -251,13 +251,13 @@ async function loadCrewTrips(sc: SupabaseClient, ownerId: string): Promise<CrewT
   const myTripIds = await safe(async () => {
     const { data } = await (sc as any)
       .from("trip_members")
-      .select("trip_id, status")
+      .select("trip_id, status, role, permissions")
       .eq("user_id", ownerId);
-    const ids = new Set<string>();
-    for (const r of safeArr(data)) {
-      if (String(r.status ?? "accepted") === "accepted" && r.trip_id != null) ids.add(String(r.trip_id));
-    }
-    return ids;
+    // The record of a trip that ended counts while that trip is over: they were
+    // on it together. A trip that got new dates is not the one the record is
+    // about, and its holder is not on it (lib/http.ts tripIdsThatStand).
+    const standing = await tripIdsThatStand(sc, acceptedPlaces(data));
+    return new Set(standing);
   }, new Set<string>());
 
   if (myTripIds.size === 0) return { crewTripCities, crewCities };
@@ -266,12 +266,12 @@ async function loadCrewTrips(sc: SupabaseClient, ownerId: string): Promise<CrewT
   const acceptedCount = await safe(async () => {
     const { data } = await (sc as any)
       .from("trip_members")
-      .select("trip_id, status")
+      .select("trip_id, status, role, permissions")
       .in("trip_id", Array.from(myTripIds));
     const counts = new Map<string, number>();
-    for (const r of safeArr(data)) {
-      if (String(r.status ?? "accepted") !== "accepted" || r.trip_id == null) continue;
-      const k = String(r.trip_id);
+    // One id for every person whose place counts, by the same rule as above.
+    const standing = await tripIdsThatStand(sc, acceptedPlaces(data));
+    for (const k of standing) {
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }
     return counts;
@@ -366,7 +366,7 @@ async function buildSavedInspiration(sc: SupabaseClient, ownerId: string): Promi
 // the experience matched the expectation. 'viewed'/'saved' are not follow-through.
 const MATCHED_STAGES = new Set(["went", "stayed", "made_memory", "returned"]);
 
-async function buildExperienceMatched(sc: SupabaseClient, ownerId: string): Promise<MyWorldMemoryEntry[]> {
+async function buildExperienceMatched(sc: SupabaseClient, ownerId: string): Promise<MatchedExperiences> {
   return safe(async () => {
     const { data } = await (sc as any)
       .from("compass_outcome_events")
@@ -375,27 +375,27 @@ async function buildExperienceMatched(sc: SupabaseClient, ownerId: string): Prom
       .order("occurred_at", { ascending: false })
       .limit(LIST_LIMIT);
     const out: MyWorldMemoryEntry[] = [];
-    const seen = new Set<string>();
+    const receipts = new Map<string, string[]>();
     for (const r of safeArr(data)) {
       const stage = String(r.stage ?? "");
-      if (!MATCHED_STAGES.has(stage)) continue;
-      const rec = String(r.recommendation_id ?? r.id ?? "");
-      if (rec === "" || seen.has(rec)) continue; // one entry per recommendation
-      seen.add(rec);
+      if (!MATCHED_STAGES.has(stage) || r.item_id == null) continue;
+      const type = String(r.item_type ?? ""), item = `${type}::${itemIdForms({ item_type: type, item_id: String(r.item_id) })[0]}`, id = `myworld:matched::${item}`, receipt = String(r.recommendation_id);
+      if (receipts.get(id)?.push(receipt)) continue; // one entry per experience, from its latest outcome: an item gets a new receipt each time it is served
+      receipts.set(id, [receipt]);
       out.push({
-        id: `myworld:matched::${rec}`,
+        id,
         group: "experience_matched_expectation",
         title: GROUP_LABELS.experience_matched_expectation,
         detail: r.item_type ? String(r.item_type) : undefined,
         subjectType: "myworld:matched",
-        subjectId: rec,
+        subjectId: item,
         occurredAt: isoOrUndefined(r.occurred_at),
         source: { kind: "outcome", derivation: `compass_outcome_events:${stage}`, originTable: "compass_outcome_events" },
         visibility: "owner_only",
       });
     }
-    return out;
-  }, []);
+    return { entries: out, receipts };
+  }, { entries: [], receipts: new Map() });
 }
 
 // ── Gem signals (Visited / Discovered gem + §31.1 lines) ─────────────────────
@@ -415,7 +415,7 @@ async function buildGemSignals(
     const { data } = await (sc as any)
       .from("hidden_gems")
       .select("id, name, city, status, submitted_by, created_at")
-      .eq("submitted_by", ownerId)
+      .eq("submitted_by", ownerId).or(NOT_WITHDRAWN_FILTER)
       .order("created_at", { ascending: false })
       .limit(LIST_LIMIT);
     // A "discovery" is a live gem — exclude rejected/removed/merged submissions
@@ -481,9 +481,9 @@ async function buildGemSignals(
     await safe(async () => {
       const { data } = await (sc as any)
         .from("hidden_gems")
-        .select("id, name, city, submitted_by")
+        .select("id, name, city, submitted_by, visibility, moderation_status").or(gemVisibleFilter(ownerId)) // a visit grants no read access: a gem that is not public keeps its line without its name
         .in("id", unknownIds);
-      for (const r of safeArr(data)) {
+      for (const r of safeArr(data)) { if (!gemVisibleTo(r as any, ownerId)) continue;
         gemMeta.set(String(r.id), {
           name: (r.name as string) ?? null,
           city: (r.city as string) ?? null,
@@ -676,7 +676,7 @@ export async function buildMyWorldMemory(
       ...derivedEntries, // returned_to_place + favorite_atmosphere
       ...nightOut,
       ...inspiration,
-      ...matched,
+      ...matched.entries,
     ];
 
     // ── The uniform §12 suppression gate over EVERY entry ──────────────────────
@@ -694,7 +694,7 @@ export async function buildMyWorldMemory(
       experience_matched_expectation: [],
     };
     for (const entry of all) {
-      if (isSuppressedEntry(entry, sup)) {
+      if (isSuppressedEntry(entry, sup) || matched.receipts.get(entry.id)?.some((r) => isSuppressedKey(entry.subjectType, r, sup))) {
         suppressed += 1;
         continue;
       }
@@ -742,4 +742,15 @@ function isSuppressedKey(subjectType: string, subjectId: string, sup: Suppressio
     { subjectType, subjectId, group: "saved_content", id: `${subjectType}:${subjectId}` } as unknown as RememberItem,
     sup,
   );
+}
+
+interface MatchedExperiences {
+  entries: MyWorldMemoryEntry[];
+  /** By entry id: every recommendation of that experience. An earlier Forget may name one of them. */
+  receipts: Map<string, string[]>;
+}
+
+/** The rows of whoever accepted. An unanswered invitation is stored as accepted too, with the role `invited`. */
+function acceptedPlaces(rows: unknown): Array<{ trip_id: string; permissions?: unknown }> {
+  return safeArr(rows).filter((r) => String(r.status ?? "accepted") === "accepted" && r.role !== "invited" && r.trip_id != null) as Array<{ trip_id: string }>;
 }

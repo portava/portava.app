@@ -5,12 +5,16 @@
  * location-tracking notification. Participants are shown only at the coarse
  * granularity the viewer is authorized for (never precise co-location), and the
  * framing is gentle and reminiscent rather than a "who's near you" alert.
+ *
+ * Its shape: the names of the people, as large as they fit, on the picture they
+ * share. Without a picture they stand on ink.
  */
 
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Sparkles } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../../../../theme/tokens.ts';
+import { LinearGradient } from 'expo-linear-gradient';
+import { color, space, aspect } from '../../../../theme/tokens.ts';
+import { SHADES } from '../../../../components/ui/CityPhoto.tsx';
 import {
   ContextualActionChips,
   PlaceLine,
@@ -22,7 +26,7 @@ import { ContextThreadView } from '../ContextThreadView.tsx';
 import type { SharedMomentProjection } from '../../types/wallProjection.ts';
 
 export function SharedMomentWallItem({ projection }: { projection: SharedMomentProjection }) {
-  const media = projection.media?.[0];
+  'use no memo'; const media = projection.media?.[0];
   const people = projection.participants ?? [];
   const names = people.map((p) => p.displayName);
   const who =
@@ -33,23 +37,29 @@ export function SharedMomentWallItem({ projection }: { projection: SharedMomentP
         : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
   const when = projection.experienceAt ?? projection.publishedAt;
 
-  return (
-    <View style={s.card} testID={`wall-item-${projection.objectType}`}>
-      <View style={s.tagRow}>
-        <Sparkles size={icon.s14} color={color.deep} />
-        <Text style={s.tag}>Shared moment</Text>
-      </View>
-      <Text style={s.headline} numberOfLines={2}>
+  const words = (
+    <View style={[s.words, media ? s.wordsOnPicture : null]} pointerEvents="none">
+      <Text style={s.tag}>Shared moment</Text>
+      <Text style={s.headline} numberOfLines={3}>
         {who}
       </Text>
       <Text style={s.sub} numberOfLines={1}>
         {`Crossed paths ${formatRelative(when)}`}
       </Text>
-      {media ? (
-        <View style={s.media}>
-          <WallImage media={media} />
-        </View>
-      ) : null}
+    </View>
+  );
+
+  return (
+    <View testID={`wall-item-${projection.objectType}`}>
+      <View style={s.moment}>
+        {media ? (
+          <>
+            <WallImage media={media} ratio={aspect.portrait} rounded={false} />
+            <LinearGradient colors={SHADES.foot.colors} locations={SHADES.foot.locations} style={StyleSheet.absoluteFill} pointerEvents="none" />
+          </>
+        ) : null}
+        {words}
+      </View>
       <PlaceLine projection={projection} />
       <ContextualActionChips projection={projection} />
       <SocialActionRow projection={projection} />
@@ -61,17 +71,10 @@ export function SharedMomentWallItem({ projection }: { projection: SharedMomentP
 }
 
 const s = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    padding: space.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  tagRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  tag: { ...t.stamp, color: color.deep },
-  headline: { ...t.heading, color: color.ink, marginTop: space.sm },
-  // §36 contrast: see PostcardWallItem — `faint` is 2.73:1 on paper, `mute` 5.27:1.
-  sub: { ...t.small, color: color.mute, marginTop: 2 },
-  media: { marginTop: space.md },
+  moment: { backgroundColor: color.ink, borderRadius: space.xxl, overflow: 'hidden', marginBottom: space.sm },
+  words: { padding: space.xl, paddingTop: 56, gap: space.xs },
+  wordsOnPicture: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  tag: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: color.onInk },
+  headline: { fontSize: 36, lineHeight: 39, fontWeight: '800', letterSpacing: -1.4, color: color.onInk },
+  sub: { fontSize: 17, lineHeight: 23, fontWeight: '600', letterSpacing: -0.25, color: color.onInk, marginTop: space.xs },
 });

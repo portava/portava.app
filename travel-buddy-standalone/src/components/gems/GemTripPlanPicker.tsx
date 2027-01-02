@@ -21,11 +21,12 @@
  * (resolveGemCoords), so a protected gem is never revealed by this sheet.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
-import { X, Check, CalendarPlus, AlertCircle } from 'lucide-react-native';
+import { View, Pressable, ScrollView, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+import { Check, CircleAlert, Luggage, WifiOff } from 'lucide-react-native';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import { addGemToPlan } from '../../services/hiddenGems.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, SheetMessage, SheetRow, SheetSkeleton, sheetLook } from '../ui/SheetParts.tsx';
+import { brand } from '../../theme/brand.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export type GemPlanOutcome = 'added' | 'duplicate' | 'forbidden' | 'not_found' | 'failed';
 
@@ -43,7 +44,7 @@ const OUTCOME_COPY: Record<GemPlanOutcome, string> = {
   duplicate: 'Already in plan',
   forbidden: "You can't edit this trip's plan",
   not_found: 'This trip or gem is no longer available',
-  failed: "Couldn't add — tap to try again",
+  failed: "Couldn't add. Tap to try again",
 };
 
 interface Props {
@@ -93,91 +94,56 @@ export function GemTripPlanPicker({ gemId, gemName, visible, onClose, onOpenWish
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <View style={s.sheet} testID="gem-plan-picker">
-        <View style={s.head}>
-          <CalendarPlus size={18} color={color.ink} />
-          <Text style={s.title} numberOfLines={1}>Add {gemName} to a trip plan</Text>
-          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8}>
-            <X size={18} color={color.mute} />
-          </Pressable>
+      <View style={sheetLook.scrimAround}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} tabIndex={-1} />
+        <View style={sheetLook.page} testID="gem-plan-picker">
+          <SheetHandle />
+          <SheetHeader title="Add to a trip plan" subtitle={gemName} onClose={onClose} />
+
+          {trips.state === 'loading' ? (
+            <View testID="gem-plan-loading"><SheetSkeleton rows={3} round={false} label="Loading your trips" /></View>
+          ) : trips.state === 'error' ? (
+            <>
+              <SheetMessage icon={WifiOff} failed title="Couldn't load your trips." />
+              <SheetFoot><SheetButton tone="ink" label="Try again" onPress={() => { void load(); }} testID="gem-plan-retry" /></SheetFoot>
+            </>
+          ) : trips.trips.length === 0 ? (
+            <SheetMessage icon={Luggage} title="You have no upcoming trips to plan into." />
+          ) : (
+            <ScrollView style={s.list}>
+              {trips.trips.map((trip) => {
+                const outcome = outcomes[trip.id];
+                const done = outcome === 'added' || outcome === 'duplicate';
+                const name = trip.title || trip.destinationCity, where = [trip.destinationCity, trip.destinationCountry].filter(Boolean).join(', ');
+                return (
+                  <SheetRow
+                    key={trip.id}
+                    icon={Luggage}
+                    label={name} labelLines={2}
+                    sub={outcome ? OUTCOME_COPY[outcome] : where}
+                    onPress={() => { void pick(trip); }}
+                    disabled={busy !== null} busy={busy === trip.id}
+                    accessibilityLabel={`Add to ${name}`} accessibilityValue={spokenValue(outcome ? OUTCOME_COPY[outcome] : where)} accessibilityState={{ busy: busy === trip.id, disabled: busy !== null }}
+                    testID={`gem-plan-trip-${trip.id}`}
+                    trailing={outcome ? (
+                      <View testID={`gem-plan-outcome-${trip.id}`}>
+                        {done ? <Check size={24} color={brand.ink} strokeWidth={2.6} /> : <CircleAlert size={24} color={brand.orange} strokeWidth={2.3} />}
+                      </View>
+                    ) : null}
+                  />
+                );
+              })}
+            </ScrollView>
+          )}
+
+          {onOpenWishlist ? (
+            <SheetFoot><SheetButton tone="quiet" label="Save to a trip wishlist instead" onPress={onOpenWishlist} testID="gem-plan-wishlist" /></SheetFoot>
+          ) : null}
+          <SheetEnd />
         </View>
-
-        {trips.state === 'loading' ? (
-          <ActivityIndicator color={color.signal} style={{ marginVertical: space.lg }} testID="gem-plan-loading" />
-        ) : trips.state === 'error' ? (
-          <View style={s.stateBox}>
-            <Text style={s.stateText}>Couldn't load your trips.</Text>
-            <Pressable onPress={() => { void load(); }} accessibilityRole="button" testID="gem-plan-retry">
-              <Text style={s.link}>Try again</Text>
-            </Pressable>
-          </View>
-        ) : trips.trips.length === 0 ? (
-          <Text style={s.stateText}>You have no upcoming trips to plan into.</Text>
-        ) : (
-          <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
-            {trips.trips.map((trip) => {
-              const outcome = outcomes[trip.id];
-              const done = outcome === 'added' || outcome === 'duplicate';
-              const bad = outcome === 'forbidden' || outcome === 'not_found' || outcome === 'failed';
-              return (
-                <Pressable
-                  key={trip.id}
-                  style={s.row}
-                  onPress={() => { void pick(trip); }}
-                  disabled={busy !== null}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Add to ${trip.title || trip.destinationCity}`}
-                  testID={`gem-plan-trip-${trip.id}`}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.tripTitle} numberOfLines={1}>{trip.title || trip.destinationCity}</Text>
-                    {outcome ? (
-                      <Text style={[s.outcome, bad && s.outcomeBad]} testID={`gem-plan-outcome-${trip.id}`}>
-                        {OUTCOME_COPY[outcome]}
-                      </Text>
-                    ) : (
-                      <Text style={s.sub} numberOfLines={1}>{[trip.destinationCity, trip.destinationCountry].filter(Boolean).join(', ')}</Text>
-                    )}
-                  </View>
-                  {busy === trip.id ? <ActivityIndicator size="small" color={color.signal} />
-                    : done ? <Check size={18} color={color.deep} />
-                    : bad ? <AlertCircle size={18} color={color.signal} />
-                    : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        )}
-
-        {onOpenWishlist ? (
-          <Pressable style={s.footer} onPress={onOpenWishlist} accessibilityRole="button" testID="gem-plan-wishlist">
-            <Text style={s.link}>Save to a trip wishlist instead</Text>
-          </Pressable>
-        ) : null}
       </View>
     </Modal>
   );
 }
 
-const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: {
-    backgroundColor: color.paper, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-    padding: space.lg, gap: space.md, paddingBottom: space.xl,
-  },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md,
-    borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
-  },
-  tripTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  sub: { ...t.small, color: color.mute },
-  outcome: { ...t.small, color: color.deep, fontWeight: '600' },
-  outcomeBad: { color: color.signal },
-  stateBox: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  stateText: { ...t.small, color: color.mute, paddingVertical: space.sm },
-  link: { ...t.small, color: color.signal, fontWeight: '700' },
-  footer: { alignItems: 'center', paddingTop: space.sm },
-});
+const s = StyleSheet.create({ list: { maxHeight: 360 } });

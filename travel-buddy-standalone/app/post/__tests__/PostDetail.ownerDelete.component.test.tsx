@@ -30,8 +30,26 @@ jest.mock('react-native', () => require('../../../src/__fixtures__/modalDismissa
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useLocalSearchParams: () => ({ id: 'post-abc' }),
+  useFocusEffect: (fn: () => void) => require('react').useEffect(fn,[fn]),
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
 }));
+
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
+import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerSession, emitObservedAuthEvent } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { AppState } from 'react-native';
+beforeEach(() => {
+  setDiscoveryViewerFromSession('user-1');
+  seedObservedOwnerSession('user-1','login');
+  jest.clearAllMocks();
+  mockDeletePost.mockReset();
+  mockGetPostById.mockReset().mockResolvedValue({ok:true,data:OWN_POST});
+});
+afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+  jest.restoreAllMocks();
+});
 
 // Mock SessionContext — the screen only needs userId.
 // NOTE: intentional stub — not under test here.
@@ -174,13 +192,88 @@ it('owner: Delete asks first, reports a failed delete, and goes back after a del
   mockDeletePost.mockResolvedValueOnce(false);
   await act(async () => { await confirm.onPress!(); });
   expect(mockDeletePost).toHaveBeenCalledWith('post-abc');
-  expect(alertSpy).toHaveBeenLastCalledWith('Error', 'Could not delete post. Please try again.');
+  expect(alertSpy).toHaveBeenLastCalledWith('There was a problem', 'Could not delete post. Please try again.');
   expect(router.back).not.toHaveBeenCalled();
 
   mockDeletePost.mockResolvedValueOnce(true);
   await act(async () => { await confirm.onPress!(); });
   expect(router.back).toHaveBeenCalledTimes(1);
   alertSpy.mockRestore();
+});
+
+it('keeps the author and individual actions reachable through the keyboard dismissal area', async () => {
+  await render(<PostDetail />);
+  await screen.findByLabelText('More options');
+  const author = screen.getByRole('button', {name:/Alice/i});
+  for (let parent = author.parent; parent; parent = parent.parent) {
+    expect(parent.props.accessible).not.toBe(true);
+  }
+  await fireEvent.press(screen.getByLabelText('More options'));
+  for (const name of ['Edit post','Share post','Delete post','Close post options']) {
+    expect(screen.getByRole('button', {name})).toBeTruthy();
+  }
+  await fireEvent.press(screen.getByRole('button',{name:'Close post options'}));
+  expect(screen.queryByTestId('overflow-delete-post')).toBeNull();
+  expect(mockDeletePost).not.toHaveBeenCalled();
+});
+
+it('offers a retry after a failed read and clears retired content before rechecking on return', async () => {
+  const listeners = new Set<(value:'active'|'background') => void>();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((type, callback) => {
+    if (type === 'change') listeners.add(callback);
+    return { remove: () => { listeners.delete(callback); } };
+  });
+  const sendState = async (value:'active'|'background') => {
+    await act(async () => { for (const callback of [...listeners]) callback(value); });
+  };
+  mockGetPostById.mockRejectedValueOnce(new Error('offline'));
+  await render(<PostDetail />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this post.');
+  await fireEvent.press(screen.getByRole('button',{name:'Try Again'}));
+  await screen.findByLabelText('More options');
+  expect(mockGetPostById).toHaveBeenCalledTimes(2);
+  await sendState('background');
+  expect(screen.queryByLabelText('More options')).toBeNull();
+  mockGetPostById.mockResolvedValueOnce({ok:false,errorKind:'not_found',data:null});
+  await sendState('active');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Post not found.');
+  expect(screen.queryByLabelText('More options')).toBeNull();
+  expect(mockGetPostById).toHaveBeenCalledTimes(3);
+});
+
+async function openConfirmation() {
+  const spy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<PostDetail />);
+  await fireEvent.press(await screen.findByLabelText('More options'));
+  await fireEvent.press(await screen.findByTestId('overflow-delete-post'));
+  await waitFor(() => expect(spy).toHaveBeenCalledWith('Delete post?',expect.any(String),expect.any(Array)), {timeout:2000});
+  const buttons = spy.mock.calls[0]![2] as Array<{ text:string; onPress?: () => Promise<void> }>;
+  return { confirm: buttons.find(b => b.text==='Delete')!.onPress!, view, spy };
+}
+
+it('an old system confirmation cannot delete after the same person signs back in', async () => {
+  const {confirm} = await openConfirmation();
+  await act(async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('user-1','different-login'));
+    await confirm();
+  });
+  expect(mockDeletePost).not.toHaveBeenCalled();
+  expect(router.back).not.toHaveBeenCalled();
+});
+
+it('a double press submits once and an old acknowledgement cannot close another screen', async () => {
+  let resolve!: (ok:boolean) => void;
+  const result = new Promise<boolean>(done => { resolve = done; });
+  mockDeletePost.mockReturnValue(result);
+  const {confirm,view,spy} = await openConfirmation();
+  let first!: Promise<void>;
+  let second!: Promise<void>;
+  await act(async () => { first=confirm(); second=confirm(); });
+  await view.unmount();
+  await act(async () => { resolve(true); await Promise.all([first,second]); });
+  expect(mockDeletePost).toHaveBeenCalledTimes(1);
+  expect(router.back).not.toHaveBeenCalled();
+  expect(spy).toHaveBeenCalledTimes(1);
 });
 
 it('owner: opens image understanding from the post media menu', async () => {
@@ -200,4 +293,30 @@ it('another author: does not expose image understanding consent', async () => {
   await render(<PostDetail />);
   await fireEvent.press(await screen.findByLabelText('More options'));
   expect(screen.queryByTestId('overflow-image-understanding')).toBeNull();
+});
+
+it("tells its author that a moderator took the post down, and leads to the appeal; nobody else reads that", async () => {
+  const line = 'A moderator took this post down. Only you can see it.', somebody = { ...OWN_POST, authorId: 'user-2', author: { ...OWN_POST.author, id: 'user-2' } };
+  for (const [post, says] of [[OWN_POST, false], [{ ...OWN_POST, postStatus: 'pending_delay' }, false], [{ ...somebody, postStatus: 'private' }, false], [{ ...OWN_POST, postStatus: 'private' }, true]] as const) {
+    mockGetPostById.mockResolvedValue({ ok: true, data: post });
+    const view = await render(<PostDetail />);
+    await screen.findByLabelText('More options');
+    expect(!!screen.queryByText(line)).toBe(says);
+    if (!says) await view.unmount();
+  }
+  await fireEvent.press(screen.getByRole('link', { name: 'Appeal this decision' }));
+  expect(router.push).toHaveBeenCalledWith('/appeals?targetType=post&targetId=post-abc');
+});
+
+it('remembers a signed-out post for sign-in and clears that destination after a successful read', async () => {
+  const { getPostAuthRedirect } = require('../../../src/lib/postAuthRedirect.ts');
+  mockGetPostById.mockResolvedValueOnce({ ok: false, errorKind: 'unauthenticated', data: null });
+  const detail = await render(<PostDetail />);
+  await fireEvent.press(await screen.findByText('Sign In'));
+  expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in');
+  expect(getPostAuthRedirect()).toBe('/post/post-abc');
+  await detail.unmount();
+  await render(<PostDetail />);
+  await screen.findByLabelText('More options');
+  expect(getPostAuthRedirect()).toBeNull();
 });

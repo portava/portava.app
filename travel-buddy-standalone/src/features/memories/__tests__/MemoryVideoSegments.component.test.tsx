@@ -59,8 +59,8 @@ jest.mock('expo-av', () => {
 
 function latestPlayer() { return mockPlayers[mockPlayers.length - 1]; }
 async function ready() { await waitFor(() => expect(screen.queryByLabelText('Loading video segments')).toBeNull()); }
-async function draft() {
-  await fireEvent.changeText(screen.getByLabelText('Segment start in seconds'), '1.125');
+async function draft(start = '1.125') {
+  await fireEvent.changeText(screen.getByLabelText('Segment start in seconds'), start);
   await fireEvent.changeText(screen.getByLabelText('Segment end in seconds'), '4');
   await fireEvent.changeText(screen.getByLabelText('Segment label'), 'Arrival');
 }
@@ -78,18 +78,18 @@ beforeEach(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
-it('lists, validates manual bounds, saves and removes only references', async () => {
+it.each([['1.125'], ['1,125']])('lists, validates manual bounds, saves and removes only references (a start typed as %s)', async (start) => {
   await render(<MemoryVideoSegments {...props} />); await ready();
   expect(screen.getByText('No segments yet.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Save video segment'));
   expect(mockCreate).not.toHaveBeenCalled();
-  await draft();
+  await draft(start);
   mockList.mockResolvedValue({ ok: true, source, segments: [segment] });
   await fireEvent.press(screen.getByLabelText('Save video segment')); await ready();
   expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ ownerId, itemId: props.itemId }), source,
     expect.objectContaining({ assetId: source.assetId, assetVersion: 3, startMs: 1125, endMs: 4000, label: 'Arrival' }), expect.any(AbortSignal));
   expect(screen.getByLabelText('Segment start in seconds').props.value).toBe('');
-  await fireEvent.press(screen.getByLabelText('Remove segment Arrival 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Remove segment Arrival 1 to 4')); await ready();
   expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ ownerId }), segment.id, expect.any(AbortSignal));
   expect(screen.queryByText('Arrival')).toBeNull();
   expect(mockResolve).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ it('seeks and plays the segment on the one original player, stopping at the end'
   mockList.mockResolvedValue({ ok: true, source, segments: [segment] });
   await render(<MemoryVideoSegments {...props} />); await ready();
   const video = latestPlayer();
-  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1 to 4')); await ready();
   expect(screen.getAllByTestId('original-video')).toHaveLength(1);
   expect(latestPlayer()).toBe(video);
   expect(video.props.source).toBeUndefined();
@@ -130,7 +130,7 @@ it('refuses stale source versions before playback and clears the old draft', asy
   mockList.mockResolvedValue({ ok: true, source, segments: [segment] });
   await render(<MemoryVideoSegments {...props} />); await ready(); await draft();
   mockList.mockResolvedValue({ ok: true, source: { ...source, assetVersion: 4 }, segments: [] });
-  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1 to 4')); await ready();
   expect(mockResolve).not.toHaveBeenCalled();
   expect(mockPlayers.every(video => video.playAsync.mock.calls.length === 0)).toBe(true);
   expect(screen.queryByText('Arrival')).toBeNull();
@@ -142,7 +142,7 @@ it('refuses withdrawal or source replacement that occurs while authorizing playb
     .mockResolvedValueOnce({ ok: true, source, segments: [segment] })
     .mockResolvedValue({ ok: false, kind: 'not_found' });
   await render(<MemoryVideoSegments {...props} />); await ready();
-  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1 to 4')); await ready();
   expect(screen.queryByTestId('original-video')).toBeNull();
   expect(mockPlayers.every(video => video.playAsync.mock.calls.length === 0)).toBe(true);
   expect(screen.getByText('This video is no longer available.')).toBeTruthy();
@@ -229,7 +229,7 @@ it('rechecks an active preview and stops when the reference is withdrawn', async
   jest.useFakeTimers();
   mockList.mockResolvedValue({ ok: true, source, segments: [segment] });
   await render(<MemoryVideoSegments {...props} />); await ready();
-  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1 to 4')); await ready();
   const video = latestPlayer();
   mockList.mockResolvedValue({ ok: false, kind: 'not_found' });
   await act(async () => { jest.advanceTimersByTime(5000); });
@@ -242,7 +242,7 @@ it('does not keep a preview playing indefinitely when its authorization recheck 
   jest.useFakeTimers();
   mockList.mockResolvedValue({ ok: true, source, segments: [segment] });
   await render(<MemoryVideoSegments {...props} />); await ready();
-  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1 to 4')); await ready();
   const video = latestPlayer();
   video.pauseAsync.mockClear();
   mockList.mockImplementation(() => new Promise(() => {}));
@@ -304,7 +304,7 @@ it.each(['segment', 'original', 'disabled original'])('stops a late native %s st
   const video = latestPlayer();
   let finish!: () => void;
   video.playAsync.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
-  await fireEvent.press(screen.getByLabelText(mode === 'segment' ? 'Play segment Arrival 1–4' : 'Play original video'));
+  await fireEvent.press(screen.getByLabelText(mode === 'segment' ? 'Play segment Arrival 1 to 4' : 'Play original video'));
   await waitFor(() => expect(video.playAsync).toHaveBeenCalled());
   const lateStatus = video.props.onPlaybackStatusUpdate;
   await act(async () => { jest.advanceTimersByTime(15000); });
@@ -366,7 +366,7 @@ it('does not renew a stopped generation from a delayed authorization response or
 it('moves a playing segment into fullscreen and back at its current position with only one mounted player', async () => {
   mockList.mockResolvedValue({ ok: true, source, segments: [segment] });
   await render(<MemoryVideoSegments {...props} />); await ready();
-  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1 to 4')); await ready();
   const inline = latestPlayer();
   expect(inline.props.videoStyle).toEqual({ width: '100%', height: '100%' });
   await act(async () => inline.props.onPlaybackStatusUpdate({ isLoaded: true, positionMillis: 2250, isPlaying: true }));
@@ -391,7 +391,7 @@ it('moves a playing segment into fullscreen and back at its current position wit
 it('keeps paused fullscreen transitions paused and resumes the same segment', async () => {
   mockList.mockResolvedValue({ ok: true, source, segments: [segment] });
   await render(<MemoryVideoSegments {...props} />); await ready();
-  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1 to 4')); await ready();
   await act(async () => latestPlayer().props.onPlaybackStatusUpdate({ isLoaded: true, positionMillis: 2000, isPlaying: true }));
   await fireEvent.press(screen.getByLabelText('Pause video'));
   await fireEvent.press(screen.getByLabelText('Open video fullscreen')); await ready();
@@ -414,7 +414,7 @@ it('fullscreen can open before playback and only the explicit Play action starts
 it('retired inline callbacks cannot pause or advance the replacement fullscreen player', async () => {
   mockList.mockResolvedValue({ ok: true, source, segments: [segment] });
   await render(<MemoryVideoSegments {...props} />); await ready();
-  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Play segment Arrival 1 to 4')); await ready();
   const inlineCallback = latestPlayer().props.onPlaybackStatusUpdate;
   await fireEvent.press(screen.getByLabelText('Open video fullscreen')); await ready();
   const full = latestPlayer(); full.pauseAsync.mockClear(); full.setStatusAsync.mockClear();

@@ -103,7 +103,7 @@ async function readOnce(db: SupabaseClient, session: SessionRef): Promise<Depart
   if (!segmentId || !session.tripId) return { state: "not_linked" };
   const read = await readFlightSegmentsByIds(db, [segmentId]);
   if (!read.ok) {
-    logger.warn({ sessionId: session.id, reason: read.message }, "onward flight unreadable — refusing rather than reporting no flight");
+    logger.warn({ sessionId: session.id, detail: read.message }, "onward flight unreadable — refusing rather than reporting no flight");
     return { state: "unreadable", reason: "flight_unreadable" };
   }
   // Another traveller's or another trip's segment is reported exactly as no link: it is not this session's flight.

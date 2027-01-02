@@ -9,7 +9,8 @@
  * user's passport can show a single coherent stamp count/list. It is strictly
  * READ-ONLY and additive:
  *   - No writes. No data migration. Both write paths stay exactly as they are.
- *   - Dedup key: catalog_id when present (reconcile backfills it on BOTH
+ *   - Distinct achievements can share a destination and its artwork.
+ *   - Cross-system key: catalog_id when present (reconcile backfills it on BOTH
  *     tables), else normalized (stamp_type | country | city). When a place
  *     exists in both systems, the richer v2 row wins (it carries rarity + art).
  *   - Defensive: either table missing / column drift → that source contributes
@@ -25,7 +26,7 @@ import {
   type CallerContext,
   type VisibilityTier,
   type StampV2VisibilityTier,
-} from "./PassportPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
+} from "./PassportPrivacyGuard.js"; import { achievementVerification, readStampPresenceView, withPresencePlaces, type StampAudience } from "./stampPresenceView.js";
 
 export const UNIFIED_FLAG = "stamp_unified_view_enabled";
 
@@ -108,6 +109,7 @@ export function mapStampSource(raw: string | null | undefined): StampSource {
     case "partner_verified": return "partner_verified";
     case "self":
     case "self_reported":
+    case "profile":
     case "manual":
     case "manual_memory":
     case "user":        return "self_reported";
@@ -187,7 +189,7 @@ interface HalfRead {
 }
 
 /** Read v2 achievement stamps (non-revoked), with definition + composited art. */
-async function readV2(sc: any, userId: string): Promise<HalfRead> {
+async function readV2(sc: any, userId: string, includeArtwork: boolean, audience?: StampAudience): Promise<HalfRead> {
   try {
     const { data, error } = await sc
       .from("user_stamps")
@@ -199,17 +201,17 @@ async function readV2(sc: any, userId: string): Promise<HalfRead> {
       .eq("is_revoked", false);
     if (error || !Array.isArray(data)) return { stamps: [], readFailed: true };
 
-    const view = await readStampPresenceView(sc, data as any[]); const rows = withPresencePlaces(view, data as any[], ["city", "country"]); // H4: a v2 stamp's place only with occurrence evidence
+    const view = await readStampPresenceView(sc, data as any[], undefined, audience); const rows = withPresencePlaces(view, data as any[], ["city", "country"]); // H4: a v2 stamp's place only with occurrence evidence
     // Resolve composited artwork for the catalog ids in one batch.
     const catalogIds = [...new Set(rows.map((r) => r.catalog_id).filter((x): x is string => typeof x === "string"))];
-    const artMap = await readArtwork(sc, catalogIds); for (const r of rows) if (!view.mayShowPlace(r) && typeof r.catalog_id === "string" && artMap.placeScoped?.has(r.catalog_id)) r.catalog_id = null; // H4: no place-scoped art for a withheld place
+    // A count or yearbook still needs the place scope for privacy and deduplication.
+    const artMap = await readArtwork(sc, catalogIds, includeArtwork);
+    for (const r of rows) if (!view.mayShowPlace(r) && typeof r.catalog_id === "string" && artMap.placeScoped?.has(r.catalog_id)) r.catalog_id = null; // H4: no place-scoped art for a withheld place
 
     return { readFailed: false, withheld: new Set(rows.filter((r) => !view.mayShowPlace(r)).map((r) => String(r.id))), stamps: rows.map((r) => ({
       source: "v2_achievement" as const,
-      // v2 achievements are awarded only by StampAwardEngine via the service
-      // role (never self-inserted), so they are canonical facts → verified (§12).
       stampSource: mapStampSource(r.source_type),
-      verification: "verified" as const,
+      verification: achievementVerification(r, view),
       // v2 tier vocabulary (public|friends_only|private). Absent → null, which
       // every consumer treats as not-public.
       visibility: typeof r.visibility === "string" ? r.visibility : null,
@@ -269,7 +271,7 @@ async function readV1(sc: any, userId: string): Promise<HalfRead> {
 }
 
 /** Batch-resolve composited artwork (active version public_url) by catalog id. */
-async function readArtwork(sc: any, catalogIds: string[]): Promise<Map<string, string | null> & { placeScoped?: Set<string> }> {
+async function readArtwork(sc: any, catalogIds: string[], includeArtwork: boolean): Promise<Map<string, string | null> & { placeScoped?: Set<string> }> {
   const map: Map<string, string | null> & { placeScoped?: Set<string> } = Object.assign(new Map<string, string | null>(), { placeScoped: new Set<string>() });
   if (catalogIds.length === 0) return map;
   try {
@@ -283,12 +285,15 @@ async function readArtwork(sc: any, catalogIds: string[]): Promise<Map<string, s
       // routes/stamps.ts:911 and routes/passport.ts:1019 already carry the same
       // fix and the same warning; this was the last site still on the dead hint.
       // Guarded by stampArtworkFkHint.test.ts.
-      .select("id, city, country, stamp_artwork_versions!fk_catalog_active_version(public_url)")
+      .select(includeArtwork
+        ? "id, city, country, stamp_artwork_versions!fk_catalog_active_version(public_url)"
+        : "id, city, country")
       .in("id", catalogIds)
       .eq("status", "approved");
     if (error || !Array.isArray(data)) return map;
     for (const row of data as any[]) {
-      map.set(row.id, row.stamp_artwork_versions?.public_url ?? null); if (row.city || row.country) map.placeScoped!.add(row.id);
+      if (includeArtwork) map.set(row.id, row.stamp_artwork_versions?.public_url ?? null);
+      if (row.city || row.country) map.placeScoped!.add(row.id);
     }
   } catch {
     // ignore — art is optional
@@ -315,19 +320,33 @@ export interface UnifiedStampResult {
 
 /**
  * Merge v1 + v2 into one deduplicated collection. v2 (richer) wins ties.
- * Sorted newest-first by earnedAt.
+ * Sorted newest-first by earnedAt. `audience`: for whom, when not for the owner.
  */
-export async function buildUnifiedStamps(sc: any, userId: string): Promise<UnifiedStampResult> {
-  const [v2r, v1r] = await Promise.all([readV2(sc, userId), readV1(sc, userId)]);
+export async function buildUnifiedStamps(
+  sc: any, userId: string, { includeArtwork = true, shownTo }: Partial<StampAudience> & { includeArtwork?: boolean } = {},
+): Promise<UnifiedStampResult> {
+  const audience = shownTo === undefined ? undefined : { shownTo };
+  const [v2r, v1r] = await Promise.all([readV2(sc, userId, includeArtwork, audience), readV1(sc, userId)]);
   const v2 = v2r.stamps;
   const v1 = v1r.stamps;
 
   const byKey = new Map<string, UnifiedStamp>();
-  for (const s of v2) byKey.set(v2r.withheld?.has(String(s.userStampId)) && !s.catalogId ? `v2:${s.userStampId}` : dedupKey(s), s);   // v2 first — wins ties; H4: a withheld place is no place to dedupe on
+  // One trip can award several achievements that use the same artwork.
+  // Use the place key to suppress a duplicate legacy GPS stamp, but keep
+  // distinct definitions on that trip. A withheld place matches no GPS row.
+  const covered = new Set<string>();
+  for (const s of v2) {
+    const key = v2r.withheld?.has(String(s.userStampId)) && !s.catalogId
+      ? `v2:${s.userStampId}` : dedupKey(s);
+    covered.add(key);
+    const achievement = JSON.stringify([key, s.definitionId ?? s.userStampId]);
+    const previous = byKey.get(achievement);
+    if (!previous || (s.earnedAt ?? "") > (previous.earnedAt ?? "")) byKey.set(achievement, s);
+  }
   let dedupedFromV1 = 0;
   for (const s of v1) {
     const k = dedupKey(s);
-    if (byKey.has(k)) { dedupedFromV1++; continue; } // already covered by a v2 stamp
+    if (covered.has(k) || byKey.has(k)) { dedupedFromV1++; continue; }
     byKey.set(k, s);
   }
 
@@ -372,7 +391,7 @@ export function filterUnifiedStamps(stamps: UnifiedStamp[], callerCtx: CallerCon
 
 /** Convenience: just the unified count (for passport stat). */
 export async function getUnifiedStampCount(sc: any, userId: string): Promise<number> {
-  const { count } = await buildUnifiedStamps(sc, userId);
+  const { count } = await buildUnifiedStamps(sc, userId, { includeArtwork: false });
   return count;
 }
 

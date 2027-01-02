@@ -4,20 +4,20 @@
  *   POST /api/meetups/:meetupId/add-to-trip-plan  { tripId }
  *   POST /api/places/:placeId/add-to-trip-plan    { tripId, dayDate?, startsAt? }
  */
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireUser, isAcceptedTripMember, canEditPlan, sendError } from "../lib/http.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { getServiceClient as tripGateClient } from "../lib/supabase.js";
-import { asyncHandler } from "../lib/asyncHandler.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
-import { readDiscoveryPlaceFacts } from "../lib/discoveryPlaceGovernance.js";
+import { asyncHandler } from "../lib/asyncHandler.js"; import { addedMeanwhile, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
+import { isMissingColumnError } from "../lib/capability/schemaCapability.js"; import { meetupEntry, readMeetupTripPeople } from "../lib/meetupTripAccess.js";
+import { readDiscoveryPlaceFacts } from "../lib/discoveryPlaceGovernance.js"; import { planInOrder, planTimesForCreate, withPlanTime } from "../server/trips/planItemTimes.js"; import { timeFields } from "../domain/trips/services/PlanItemTime.js";
 import {
   tripKernelClient,
   readCommandEnvelope,
   executeTripCommand,
   sendKernelRejection,
   setTripVersionHeader,
-} from "../domain/trips/commands/tripKernel.js";
+} from "../domain/trips/commands/tripKernel.js"; import { sentCopyId } from "../services/hiddenGems/gemPlanItems.js";
 
 const router = Router();
 
@@ -50,13 +50,13 @@ router.post("/meetups/:meetupId/add-to-trip-plan", asyncHandler(async (req, res)
   if (!permitted) { sendError(res, "forbidden", "You don't have permission to add items to this plan"); return; } if (await refuseTripActionIfRestricted(res, tripGateClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading)
 
   // Fetch meetup row — we use a meetups table stub (title, starts_at, location_name)
-  const { data: meetup } = await client
+  const { data: meetup, error: meetupErr } = await client
     .from("meetups")
-    .select("id, title, starts_at, location_name, trip_id")
+    .select("id, title, status, starts_at, location_name, trip_id, creator_id, visibility, circle_owner_id")
     .eq("id", meetupId)
-    .maybeSingle();
-  if (!meetup) { sendError(res, "not_found", "Meetup not found"); return; }
-
+    .maybeSingle(); if (meetupErr) { sendError(res, "degraded_unavailable", MEETUP_NOT_ADDED); return; }
+  if (!meetup || !(await mayCopyMeetup(res, client, meetup, user.id))) { if (!res.headersSent) sendError(res, "not_found", "Meetup not found"); return; }
+  if ((meetup as any).status === "cancelled") { sendError(res, "forbidden", "Cannot add a cancelled meetup to a trip"); return; }
   // Enforce meetup-trip identity: a trip-scoped meetup may only be added to its own trip
   // (guard ported from the now-removed duplicate handler in meetups.ts).
   if ((meetup as any).trip_id && (meetup as any).trip_id !== tripId) {
@@ -109,9 +109,9 @@ router.post("/meetups/:meetupId/add-to-trip-plan", asyncHandler(async (req, res)
         lock_type: lockType,
       },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (await addedMeanwhile(client, r.code, tripId, user.id, "meetup", meetupId)) { res.status(409).json({ error: "duplicate", message: "This meetup is already in your trip plan" }); return; } sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    res.status(201).json(toCamel(r.result));
+    res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, r.result as Record<string, any>)));
     return;
   }
 
@@ -135,9 +135,9 @@ router.post("/meetups/:meetupId/add-to-trip-plan", asyncHandler(async (req, res)
     .select("*")
     .single();
 
-  if (error) { req.log.error({ err: error }, "add meetup to plan"); sendError(res, "db_error", error.message); return; }
+  if (error && await addedMeanwhile(client, error.code, tripId, user.id, "meetup", meetupId)) { res.status(409).json({ error: "duplicate", message: "This meetup is already in your trip plan" }); return; } if (error) { req.log.error({ err: error }, "add meetup to plan"); sendError(res, "db_error", error.message); return; }
 
-  res.status(201).json(toCamel(item));
+  res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, item)));
 }));
 
 // ── POST /places/:placeId/add-to-trip-plan ───────────────────────────────────
@@ -158,7 +158,7 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
 
   const parsed = AddPlaceSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
-  const { tripId, dayDate, startsAt, lockType } = parsed.data;
+  const { tripId, dayDate, lockType } = parsed.data;
 
   const member = await isAcceptedTripMember(client, tripId, user.id);
   if (!member) { sendError(res, "not_member", "You must be an accepted trip member to add items"); return; }
@@ -183,7 +183,7 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
     sendError(res, "db_error", existingErr.message);
     return;
   }
-  if (existing) { res.status(409).json({ error: "duplicate", message: "This place is already in your trip plan" }); return; }
+  if (existing) { res.status(409).json({ error: "duplicate", message: "This place is already in your trip plan" }); return; } const time = await planTimesForCreate(tripGateClient() ?? client, tripId, { sourceType: "place", sourceId: placeId, dayDate, startsAt: parsed.data.startsAt }); if (!time.ok) { sendError(res, time.code, time.message); return; } const { startsAt } = time.patch;
 
   // Trip Kernel path (§4.1 ADD_PLAN, capability crew) — see the meetup route.
   const kernel = await tripKernelClient();
@@ -212,9 +212,9 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
         lock_type: lockType,
       },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (await addedMeanwhile(client, r.code, tripId, user.id, "place", placeId)) { res.status(409).json({ error: "duplicate", message: "This place is already in your trip plan" }); return; } sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    res.status(201).json(toCamel(r.result));
+    res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, r.result as Record<string, any>)));
     return;
   }
 
@@ -239,9 +239,9 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
     .select("*")
     .single();
 
-  if (error) { req.log.error({ err: error }, "add place to plan"); sendError(res, "db_error", error.message); return; }
+  if (error && await addedMeanwhile(client, error.code, tripId, user.id, "place", placeId)) { res.status(409).json({ error: "duplicate", message: "This place is already in your trip plan" }); return; } if (error) { req.log.error({ err: error }, "add place to plan"); sendError(res, "db_error", error.message); return; }
 
-  res.status(201).json(toCamel(item));
+  res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, item)));
 }));
 
 // ── The plan-item column list, in ONE place ──────────────────────────────────
@@ -315,7 +315,7 @@ export async function readPlanItemsInOrder(
       client.from("trip_plan_items").select(PLAN_ITEM_COLUMNS_BASE),
     ));
   }
-  return { data: (data as any[]) ?? null, error };
+  return { data: data && !error ? await planInOrder(tripGateClient() ?? client, tripId, data as any[]) : null, error }; // the order by moment and what each time means (plan_time), on the rows as stored
 }
 
 // ── Viewer-based privacy filter ───────────────────────────────────────────────
@@ -347,8 +347,8 @@ function toCamel(row: Record<string, any>, opts: { stripCoords?: boolean; warnin
     category: row.category,
     status: row.status,
     sourceType: row.source_type,
-    sourceId: row.source_id ?? null,
-    dayDate: row.day_date ?? null,
+    sourceId: sentCopyId(row.source_id ?? null),
+    dayDate: (row.location_withheld === true && row.plan_time ? row.plan_time.day : row.day_date) ?? null, // of a withheld item the day shown: the stored one can tell that it is a booking
     startsAt: row.starts_at ?? null,
     endsAt: row.ends_at ?? null,
     locationName: row.location_name ?? null,
@@ -369,7 +369,7 @@ function toCamel(row: Record<string, any>, opts: { stripCoords?: boolean; warnin
     privacyScope: row.privacy_scope ?? null,
     lockType: row.lock_type ?? "flexible",
     // census-trips §81: another member's private place, served as a slot (title, place and notes withheld).
-    ...(row.location_withheld === true ? { locationWithheld: true } : {}),
+    ...(row.location_withheld === true ? { locationWithheld: true } : {}), ...(row.plan_time ? timeFields(row.plan_time, row.location_withheld === true) : {}), // how startsAt and endsAt are to be read: domain/trips/services/PlanItemTime.ts
     ...coords,
     warnings: opts.warnings ?? [],
     createdAt: row.created_at,
@@ -379,3 +379,12 @@ function toCamel(row: Record<string, any>, opts: { stripCoords?: boolean; warnin
 
 export { toCamel };
 export default router;
+
+/** The plan item copies the title and the place, so it is for people who may open the meetup. Writes the 503 itself. */
+async function mayCopyMeetup(res: Response, client: any, meetup: any, userId: string): Promise<boolean> {
+  const people = await readMeetupTripPeople(client, [meetup.trip_id], [userId]);
+  const entry = await meetupEntry(client, meetup, userId, people);
+  if (entry === "unread") sendError(res, "degraded_unavailable", MEETUP_NOT_ADDED);
+  return entry === "open";
+}
+const MEETUP_NOT_ADDED = "We could not read this meetup right now, so it was not added. Please try again shortly.";

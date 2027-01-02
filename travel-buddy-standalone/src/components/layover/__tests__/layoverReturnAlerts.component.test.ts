@@ -27,7 +27,7 @@ const DEADLINE = new Date(NOW + 3 * 60 * MIN).toISOString(); // 13:00Z
 
 function fakeDeps(perms: { granted?: boolean; status?: string }, opts: { failOn?: number; failWrite?: boolean } = {}) {
   const store = new Map<string, string>();
-  const scheduled = new Map<string, { at: string; title: string; body: string }>();
+  const scheduled = new Map<string, { at: string; title: string; body: string; data: Record<string, unknown> }>();
   const cancelled: string[] = [];
   let n = 0;
   const deps: ReturnAlertDeps = {
@@ -36,7 +36,7 @@ function fakeDeps(perms: { granted?: boolean; status?: string }, opts: { failOn?
       n += 1;
       if (opts.failOn === n) return null;
       const id = `notif-${n}`;
-      scheduled.set(id, { at: at.toISOString(), title: content.title, body: content.body });
+      scheduled.set(id, { at: at.toISOString(), title: content.title, body: content.body, data: content.data });
       return id;
     },
     cancel: async (id) => { cancelled.push(id); scheduled.delete(id); },
@@ -58,7 +58,7 @@ describe('planReturnAlerts — the two §15 instants, from the certified deadlin
     expect(p.alerts[0]!.at).toBe(new Date(Date.parse(DEADLINE) - RETURN_SOON_LEAD_MIN * MIN).toISOString());
     expect(p.alerts[1]!.at).toBe(DEADLINE);
     expect(p.alerts[1]!.title).toBe('Head back to TPE now');
-    expect(p.alerts[0]!.body).toContain('by 21:00');
+    expect(p.alerts[0]!.body).toMatch(/by 9:00.PM/);
   });
 
   it('an instant already past is not planned', () => {
@@ -79,6 +79,9 @@ describe('syncReturnAlerts — what the phone ends up holding', () => {
     expect(status).toEqual({ state: 'scheduled', alerts: plan().alerts.map((a) => ({ rung: a.rung, at: a.at })), rescheduled: false });
     expect([...f.scheduled.values()].map((s) => s.at)).toEqual(plan().alerts.map((a) => a.at));
     const stored = JSON.parse(f.store.get(returnAlertsKey('s1'))!);
+    expect([...f.scheduled.values()].map(s => s.data)).toEqual(plan().alerts.map(({ rung }) => ({
+      actionUrl: '/layover/s1', url: '/layover/s1', rung,
+    })));
     expect(stored.ids).toEqual(['notif-1', 'notif-2']);
     expect(stored.hardReturnTime).toBe(DEADLINE);
   });
@@ -99,7 +102,15 @@ describe('syncReturnAlerts — what the phone ends up holding', () => {
   it('a permission read that throws is treated as not given — never as granted', async () => {
     const f = fakeDeps({ granted: true });
     f.deps.getPermissions = async () => { throw new Error('native module missing'); };
-    expect(await syncReturnAlerts(plan(), f.deps)).toEqual({ state: 'permission_not_asked' });
+    expect(await syncReturnAlerts(plan(), f.deps)).toEqual({ state: 'unavailable' });
+    expect(f.scheduled.size).toBe(0);
+  });
+
+  it('a phone without the native half cannot be asked: it says so, and offers no control that would do nothing', async () => {
+    const f = fakeDeps({} as never);
+    const status = await syncReturnAlerts(plan(), f.deps);
+    expect(status).toEqual({ state: 'unavailable' });
+    expect(describeReturnAlerts(status, (iso) => iso)).toMatch(/could not be set on this device/);
     expect(f.scheduled.size).toBe(0);
   });
 
@@ -129,7 +140,7 @@ describe('syncReturnAlerts — what the phone ends up holding', () => {
     const f = fakeDeps({ granted: true });
     await syncReturnAlerts(plan(), f.deps);
     await cancelReturnAlerts('s1', f.deps);
-    expect(f.cancelled).toEqual(['notif-1', 'notif-2']);
+    expect(f.cancelled).toEqual(['notif-1', 'notif-2', 'layover:s1:remind_me']); // the last: the page's own "Remind me"
     expect(f.scheduled.size).toBe(0);
     expect(f.store.has(returnAlertsKey('s1'))).toBe(false);
   });

@@ -47,8 +47,8 @@ const USERS = { "alice-token": ALICE, "bob-token": BOB };
 const CEID  = "0f0f0f0f-1111-4222-8333-444444444444";
 const CEID2 = "0f0f0f0f-1111-4222-8333-555555555555";
 
-const FLAGS_ON  = { discovery_serve_log_enabled: { enabled: true }, [DISCOVERY_DWELL_FLAG]: { enabled: true } };
-const FLAGS_OFF = { discovery_serve_log_enabled: { enabled: true }, [DISCOVERY_DWELL_FLAG]: { enabled: false } };
+const FLAGS_ON  = { discovery_place_dwell_privacy_approved: { enabled: true }, discovery_serve_log_enabled: { enabled: true }, [DISCOVERY_DWELL_FLAG]: { enabled: true } };
+const FLAGS_OFF = { discovery_place_dwell_privacy_approved: { enabled: true }, discovery_serve_log_enabled: { enabled: true }, [DISCOVERY_DWELL_FLAG]: { enabled: false } };
 
 let server: Server;
 let base = "";
@@ -130,6 +130,22 @@ describe("DV-41 — dwell acceptance on POST /rank-events/dwell", () => {
       flags[DISCOVERY_DWELL_FLAG] = { enabled: true };
       assert.equal((await post("/rank-events/dwell", "alice-token", dwellBody(rid!, "db/p1"))).status, 200, state);
     }
+  });
+
+  it("requires independent place-dwell approval even if both Trail switches are enabled", async () => {
+    install({ flags: {
+      ...FLAGS_ON,
+      discovery_place_dwell_privacy_approved: { enabled:false },
+      discovery_trail_open_privacy_approved: { enabled:true },
+      discovery_trail_open_telemetry_enabled: { enabled:true },
+    } });
+    const [rid] = await serve(ALICE, ["db/p1"]);
+    const before = db.rankEvents().length;
+    rankEventReads = 0;
+    const response = await post("/rank-events/dwell", "alice-token", dwellBody(rid!, "db/p1"));
+    assert.equal(response.status, 404);
+    assert.equal(rankEventReads, 0);
+    assert.equal(db.rankEvents().length, before);
   });
 
   it("D2. signed out ⇒ 401 and nothing written", async () => {
@@ -236,8 +252,14 @@ describe("DV-41 — dwell acceptance on POST /rank-events/dwell", () => {
     const exposure = exposureRows().find((r) => r.item_id === "db/p1")!;
     assert.equal(exposure.outcome, "tap", "the outcome landed on the EXPOSURE");
     for (const row of attentionRows()) assert.equal(row.outcome, "analytics", "no attention row was upgraded");
-    // Without an id the item lookup finds the exposure too, never an attention row.
-    const save = await post("/rank-events/outcome", "alice-token", { item_id: "db/p1", surface: "discovery", outcome: "save" });
+    // Neither dwell nor tap is a visible receipt.
+    const action = { item_id: "db/p1", surface: "discovery", outcome: "save" };
+    assert.equal((await post("/rank-events/outcome", "alice-token", action)).status, 409);
+    const claim = { ...action, recommendation_id: rid };
+    assert.equal((await post("/rank-events/outcome", "alice-token", claim)).status, 409);
+    assert.equal(exposure.outcome, "tap");
+    exposure.first_visible_at = exposure.served_at;
+    const save = await post("/rank-events/outcome", "alice-token", claim);
     assert.equal(save.status, 200);
     assert.equal(exposure.outcome, "save");
     assert.equal(attentionRows().length, 3);

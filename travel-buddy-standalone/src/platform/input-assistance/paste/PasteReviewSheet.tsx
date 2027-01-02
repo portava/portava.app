@@ -17,10 +17,13 @@
  * stays on screen with Retry.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Check, AlertTriangle, MapPin } from 'lucide-react-native';
-import { color, icon as iconToken, radius, space, type as t } from '../../../theme/tokens.ts';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
+import { Check, AlertTriangle, X } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { DANGER, choice, field, sheet } from '../../../components/ui/formKit.tsx';
+import { icon as iconToken, space } from '../../../theme/tokens.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts';
 import type { InputContext } from '../types/inputContext.ts'; import type { InputSuggestion } from '../types/inputSuggestion.ts';
+import { webState } from '../../../lib/spokenOnWeb.ts';
 import { extractPastedEntities } from './pasteExtraction.ts'; import { usePrefersReducedMotion } from '../components/reducedMotion.ts';
 import {
   acceptedDestinations,
@@ -62,6 +65,7 @@ export function PasteReviewSheet({
   renderInputAccessory, onPick, composeTitle, composeHelp,
 }: PasteReviewSheetProps) {
   const [text, setText] = useState('');
+  const [typing, setTyping] = useState(false);
   const [phase, setPhase] = useState<Phase>('compose');
   const [error, setError] = useState<{ message: string; retryable: boolean } | null>(null);
   const [extraction, setExtraction] = useState<PasteExtraction | null>(null);
@@ -82,6 +86,7 @@ export function PasteReviewSheet({
       setApplyFailed(0);
     }
   }, [visible]);
+  useEffect(() => () => abortRef.current?.abort(), []); // also when it is no longer drawn at all
 
   const extract = useCallback(async () => {
     const pasted = text.trim();
@@ -136,37 +141,41 @@ export function PasteReviewSheet({
 
   const plural = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
+  const confirmLabel = applyFailed > 0 ? 'Try again' : chosen.length === 0 ? 'Tick what to add' : `Add ${plural(chosen.length)}`;
+
   return (
     <Modal
-      visible={visible}
+      visible={visible} dirty={text.trim() !== ''}
       animationType={reduceMotion ? 'none' : 'slide'}
       onRequestClose={onClose}
       statusBarTranslucent
       testID="paste-review-modal"
     >
-      <View style={styles.screen} testID="paste-review-sheet" accessibilityViewIsModal>
+      <ClockRoom /><View style={styles.screen} testID="paste-review-sheet" accessibilityViewIsModal>
         <View style={styles.header}>
           <Text style={styles.title} accessibilityRole="header">
             {phase === 'review' || phase === 'applying' ? 'Review before adding' : (composeTitle ?? 'Paste a list, link or coordinates')}
           </Text>
-          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="paste-close">
-            <Text style={styles.link}>Close</Text>
-          </Pressable>
+          <DraftDismiss onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={sheet.close} hitSlop={8} testID="paste-close">
+            <X size={22} strokeWidth={2.3} color={brand.ink} />
+          </DraftDismiss>
         </View>
 
         {phase === 'compose' || phase === 'error' ? (
-          <View style={styles.body}>
-            <Text style={styles.help}>
+          <KeyboardSafeView contentContainerStyle={styles.body}>
+            <Text style={field.hint}>
               {composeHelp ?? 'One stop per line, a Google Maps, Apple Maps or OpenStreetMap link, or coordinates. Nothing is added until you review it.'}
             </Text>
             <View style={styles.inputRow}>
-              <TextInput
+              <DraftInput
                 value={text}
                 onChangeText={setText}
                 multiline
                 placeholder={'Da Nang\nHoi An\nhttps://maps.google.com/…'}
-                placeholderTextColor={color.faint}
-                style={styles.input}
+                placeholderTextColor={brand.secondary}
+                onFocus={() => setTyping(true)}
+                onBlur={() => setTyping(false)}
+                style={[field.box, field.many, field.typed, styles.input, typing && field.on]}
                 accessibilityLabel="Pasted list, link or coordinates"
                 testID="paste-input"
                 autoCorrect={false}
@@ -175,8 +184,8 @@ export function PasteReviewSheet({
             </View>
             {phase === 'error' && error ? (
               <View style={styles.errorBox} accessibilityRole="alert" testID="paste-error">
-                <AlertTriangle size={iconToken.s16} color={color.signal} />
-                <Text style={styles.errorText}>{error.message}</Text>
+                <AlertTriangle size={iconToken.s20} strokeWidth={2.3} color={DANGER} />
+                <Text style={[field.error, styles.errorText]}>{error.message}</Text>
               </View>
             ) : null}
             <Pressable
@@ -184,37 +193,37 @@ export function PasteReviewSheet({
               disabled={!text.trim()}
               accessibilityRole="button"
               accessibilityState={{ disabled: !text.trim() }}
-              style={[styles.primary, !text.trim() && styles.disabled]}
+              style={({ pressed }) => [sheet.main, !text.trim() && sheet.mainOff, pressed && choice.pressed]}
               testID={phase === 'error' ? 'paste-retry' : 'paste-extract'}
             >
-              <Text style={styles.primaryText}>{phase === 'error' && error?.retryable ? 'Try again' : 'Find places'}</Text>
+              <Text style={[sheet.mainText, !text.trim() && sheet.mainTextOff]}>{phase === 'error' && error?.retryable ? 'Try again' : 'Find places'}</Text>
             </Pressable>
-          </View>
+          </KeyboardSafeView>
         ) : null}
 
         {phase === 'extracting' ? (
           <View style={styles.center} testID="paste-loading">
-            <ActivityIndicator color={color.signal} />
-            <Text style={styles.help}>Reading your paste…</Text>
+            <ActivityIndicator color={brand.ink} />
+            <Text style={field.hint}>Reading your paste…</Text>
           </View>
         ) : null}
 
         {(phase === 'review' || phase === 'applying') && extraction && summary ? (
           <>
-            <ScrollView style={styles.list} contentContainerStyle={{ gap: space.sm, paddingBottom: space.lg }}>
-              <Text style={styles.help} testID="paste-summary">
+            <ScrollView style={styles.list} contentContainerStyle={styles.listBody}>
+              <Text style={field.hint} testID="paste-summary">
                 {summary.resolved} found
                 {summary.noMatch ? ` · ${summary.noMatch} not matched` : ''}
                 {summary.failed ? ` · ${summary.failed} couldn’t be checked` : ''}
                 {summary.unsupported ? ` · ${summary.unsupported} unreadable link${summary.unsupported === 1 ? '' : 's'}` : ''}
               </Text>
               {extraction.truncated ? (
-                <Text style={styles.warnText} testID="paste-truncated">Only the first {extraction.items.length} items were read.</Text>
+                <Text style={[field.hint, styles.warn]} testID="paste-truncated">Only the first {extraction.items.length} items were read.</Text>
               ) : null}
               {applyFailed > 0 ? (
                 <View style={styles.errorBox} accessibilityRole="alert" testID="paste-apply-error">
-                  <AlertTriangle size={iconToken.s16} color={color.signal} />
-                  <Text style={styles.errorText}>
+                  <AlertTriangle size={iconToken.s20} strokeWidth={2.3} color={DANGER} />
+                  <Text style={[field.error, styles.errorText]}>
                     {onPick ? 'That place couldn’t be used. Try again.' : `${plural(applyFailed)} couldn’t be added. The others were saved. Try again for these.`}
                   </Text>
                 </View>
@@ -227,7 +236,7 @@ export function PasteReviewSheet({
                     <View style={styles.itemHead}>
                       <Text style={styles.itemText} numberOfLines={2}>{item.query ?? item.raw}</Text>
                       {item.dayLabel || item.timeHint ? (
-                        <Text style={styles.meta}>{[item.dayLabel, item.timeHint].filter(Boolean).join(' · ')}</Text>
+                        <Text style={field.hint}>{[item.dayLabel, item.timeHint].filter(Boolean).join(' · ')}</Text>
                       ) : null}
                     </View>
                     {item.candidates.map((c, ci) => {
@@ -238,24 +247,23 @@ export function PasteReviewSheet({
                           key={c.id}
                           onPress={() => setSelection((prev) => (onPick ? pickOnly : toggleSelection)(prev, item.index, ci))}
                           accessibilityRole={onPick ? 'radio' : 'checkbox'}
-                          accessibilityState={{ checked }}
+                          accessibilityState={{ checked }} {...webState({ checked }, 'checkbox')}
                           accessibilityLabel={`${c.label}${c.subtitle ? `, ${c.subtitle}` : ''}`}
-                          style={[styles.candidate, checked && styles.candidateOn]}
+                          style={({ pressed }) => [styles.candidate, checked && choice.on, pressed && choice.pressed]}
                           testID={`paste-candidate-${item.index}-${ci}`}
                         >
                           <View style={[styles.box, checked && styles.boxOn]}>
-                            {checked ? <Check size={iconToken.s14} color={color.onInk} /> : null}
+                            {checked ? <Check size={iconToken.s18} strokeWidth={3} color={brand.ink} /> : null}
                           </View>
-                          <MapPin size={iconToken.s16} color={color.mute} />
                           <View style={{ flex: 1 }}>
-                            <Text style={styles.candidateLabel}>{c.label}</Text>
-                            {c.subtitle ? <Text style={styles.meta}>{c.subtitle}</Text> : null}
+                            <Text style={[styles.candidateLabel, checked && choice.textOn]}>{c.label}</Text>
+                            {c.subtitle ? <Text style={[field.hint, checked && choice.smallOn]}>{c.subtitle}</Text> : null}
                           </View>
                         </Pressable>
                       );
                     })}
                     {note ? (
-                      <Text style={bad ? styles.errorText : styles.meta} testID={`paste-item-status-${item.index}`}>
+                      <Text style={bad ? field.error : field.hint} testID={`paste-item-status-${item.index}`}>
                         {note}
                       </Text>
                     ) : null}
@@ -264,22 +272,23 @@ export function PasteReviewSheet({
               })}
             </ScrollView>
             <View style={styles.footer}>
-              <Pressable onPress={() => setPhase('compose')} accessibilityRole="button" style={styles.secondary} testID="paste-edit">
-                <Text style={styles.link}>Edit paste</Text>
+              <Pressable onPress={() => setPhase('compose')} accessibilityRole="button" style={({ pressed }) => [sheet.second, pressed && choice.pressed]} testID="paste-edit">
+                <Text style={sheet.secondText}>Edit paste</Text>
               </Pressable>
               <Pressable
+                accessibilityLabel={phase === 'applying' ? 'Adding items' : confirmLabel}
                 onPress={confirm}
                 disabled={chosen.length === 0 || phase === 'applying'}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: chosen.length === 0 || phase === 'applying' }}
-                style={[styles.primary, styles.grow, (chosen.length === 0 || phase === 'applying') && styles.disabled]}
+                accessibilityState={{ busy: Boolean(phase === 'applying'), disabled: chosen.length === 0 || phase === 'applying' }}
+                style={({ pressed }) => [sheet.main, styles.grow, chosen.length === 0 && sheet.mainOff, pressed && choice.pressed]}
                 testID="paste-confirm"
               >
                 {phase === 'applying' ? (
-                  <ActivityIndicator color={color.onInk} />
+                  <ActivityIndicator color={brand.ink} />
                 ) : (
-                  <Text style={styles.primaryText}>
-                    {applyFailed > 0 ? 'Try again' : chosen.length === 0 ? 'Tick what to add' : `Add ${plural(chosen.length)}`}
+                  <Text style={[sheet.mainText, chosen.length === 0 && sheet.mainTextOff]}>
+                    {confirmLabel}
                   </Text>
                 )}
               </Pressable>
@@ -292,73 +301,27 @@ export function PasteReviewSheet({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.paper, paddingTop: space.xxl, paddingHorizontal: space.md },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.md },
-  title: { ...t.heading, color: color.ink, flex: 1 },
-  body: { gap: space.md },
-  help: { ...t.small, color: color.mute },
-  warnText: { ...t.small, color: color.mute },
+  screen: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center', backgroundColor: brand.paper, paddingTop: space.xl, paddingHorizontal: 20 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md, paddingBottom: space.lg },
+  title: { ...voice.section, color: brand.ink, flex: 1, paddingTop: 5 },
+  body: { gap: space.lg, paddingBottom: space.lg },
+  warn: { color: brand.ink, fontWeight: '600' },
   inputRow: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
-  input: {
-    flex: 1,
-    minHeight: 140,
-    ...t.body,
-    color: color.ink,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-    textAlignVertical: 'top',
-  },
+  input: { flex: 1, minHeight: 180 },
   errorBox: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
-  errorText: { ...t.small, color: color.ink, flexShrink: 1 },
-  primary: {
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-    paddingHorizontal: space.lg,
-    alignItems: 'center',
-  },
-  primaryText: { ...t.bodyStrong, color: color.onInk },
-  disabled: { opacity: 0.45 },
+  errorText: { flexShrink: 1 },
   grow: { flex: 1 },
-  secondary: { paddingVertical: space.md, paddingHorizontal: space.md },
-  link: { ...t.bodyStrong, color: color.deep },
-  center: { alignItems: 'center', gap: space.sm, paddingTop: space.xl },
+  center: { alignItems: 'center', gap: space.md, paddingTop: space.xxxl },
   list: { flex: 1 },
-  item: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.xs,
-  },
-  itemHead: { flexDirection: 'row', justifyContent: 'space-between', gap: space.sm },
-  itemText: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
-  meta: { ...t.small, color: color.mute },
-  candidate: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.sm,
-  },
-  candidateOn: { backgroundColor: `${color.signal}14` },
-  candidateLabel: { ...t.body, color: color.ink },
-  box: {
-    width: 20,
-    height: 20,
-    borderRadius: radius.sm,
-    borderWidth: 1.5,
-    borderColor: color.mute,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  boxOn: { backgroundColor: color.signal, borderColor: color.signal },
-  footer: { flexDirection: 'row', gap: space.sm, paddingVertical: space.md, alignItems: 'center' },
+  listBody: { gap: space.md, paddingBottom: space.lg },
+  item: { backgroundColor: brand.soft, borderRadius: corner.tile, padding: 14, gap: space.sm },
+  itemHead: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: space.xs },
+  itemText: { ...voice.card, color: brand.ink, flexShrink: 1 },
+  candidate: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 18, backgroundColor: brand.paper },
+  candidateLabel: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  box: { width: 26, height: 26, borderRadius: 9, borderWidth: 2, borderColor: '#7D7D84', alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: brand.orange, borderColor: brand.orange },
+  footer: { flexDirection: 'row', gap: space.sm, paddingVertical: space.lg, alignItems: 'center' },
 });
 
 /**

@@ -22,9 +22,16 @@ import assert from 'node:assert/strict';
 
 process.env.EXPO_PUBLIC_SUPABASE_URL ??= 'https://test.supabase.co';
 process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ??= 'test-anon-key';
-process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
 
-const { getPublicPostcards, getMyPassportPostcards, _setTestAuthToken } = require('../profile.ts') as typeof import('../profile.ts');
+// NOTE: intentionally exhaustive — SDK transport only, the client validates real observer events.
+jest.mock('../../lib/supabase.ts', () => require('./observedAuthStub.ts'));
+jest.mock('../apiToken.ts', () => ({ ...jest.requireActual('../apiToken.ts'), freshToken: jest.fn() }));
+import { freshToken } from '../apiToken.ts';
+import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken } from './observedOwnerSessionFixture.ts';
+
+const { getPublicPassport, getPublicPostcards, getMyPassportPostcards, _setTestAuthToken } = require('../profile.ts') as typeof import('../profile.ts');
 
 type Call = { url: string; init?: RequestInit };
 let calls: Call[] = [];
@@ -37,29 +44,39 @@ function respond(status: number, body: unknown) {
   }) as typeof fetch;
 }
 
-beforeEach(() => { calls = []; });
+const viewerToken = observedOwnerAccessToken('first', 'session');
+beforeEach(() => {
+  calls = [];
+  setDiscoveryViewerFromSession('first');
+  seedObservedOwnerSession('first', 'session');
+  (freshToken as jest.Mock).mockReset().mockResolvedValue(viewerToken);
+});
+afterEach(() => { disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); });
 afterEach(() => { globalThis.fetch = realFetch; _setTestAuthToken(null); });
 
 describe('getPublicPostcards — viewer session and failures', () => {
   it('V1: a session token is sent as a Bearer header', async () => {
-    _setTestAuthToken('viewer-tok');
     respond(200, { postcards: [] });
     const r = await getPublicPostcards('someone');
     assert.equal(r.ok, true);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, 'http://api.test/api/users/someone/passport/postcards');
-    assert.deepEqual(calls[0].init?.headers, { Authorization: 'Bearer viewer-tok' });
+    assert.equal(calls[0].url, 'https://api.test/api/users/someone/passport/postcards');
+    assert.deepEqual(calls[0].init?.headers, { Authorization: 'Bearer ' + viewerToken });
+    assert.equal(calls[0].init?.cache, 'no-store');
   });
 
   it('V2: with no session, no Authorization header is sent', async () => {
-    _setTestAuthToken(''); // the test seam's "no token" — '' is falsy, null means "ask Supabase"
+    disposeObservedOwnerSession();
+    setDiscoveryViewerFromSession(null);
+    (freshToken as jest.Mock).mockResolvedValue(null);
     respond(200, { postcards: [] });
     await getPublicPostcards('someone');
-    assert.equal(calls[0].init, undefined);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init?.headers, undefined);
+    assert.equal(calls[0].init?.credentials, 'omit');
   });
 
   it('V3: an HTTP error is a failed read, not an empty wall', async () => {
-    _setTestAuthToken('viewer-tok');
     respond(500, { error: 'db_error' });
     const r = await getPublicPostcards('someone');
     assert.equal(r.ok, false);
@@ -68,7 +85,6 @@ describe('getPublicPostcards — viewer session and failures', () => {
   });
 
   it('V4: a network failure is a failed read', async () => {
-    _setTestAuthToken('viewer-tok');
     globalThis.fetch = (async () => { throw new TypeError('Network request failed'); }) as typeof fetch;
     const r = await getPublicPostcards('someone');
     assert.equal(r.ok, false);
@@ -77,7 +93,6 @@ describe('getPublicPostcards — viewer session and failures', () => {
   });
 
   it("V5: the server's private sentinel still comes through", async () => {
-    _setTestAuthToken('viewer-tok');
     respond(200, { private: true, postcards: [] });
     const r = await getPublicPostcards('someone');
     assert.equal(r.ok, true);
@@ -102,5 +117,26 @@ describe("getMyPassportPostcards — the owner's own wall", () => {
     const empty = await getMyPassportPostcards();
     assert.equal(empty.ok, true);
     assert.deepEqual(empty.data, []);
+  });
+});
+
+describe.each([getPublicPassport, getPublicPostcards])('%p reader isolation', read => {
+  it('sends no request if token refresh crosses sessions', async () => {
+    (freshToken as jest.Mock).mockImplementationOnce(async () => {
+      seedObservedOwnerSession('first', 'replacement');
+      return observedOwnerAccessToken('first', 'replacement');
+    });
+    respond(200, { postcards: [] });
+    expect((await read('someone')).ok).toBe(false);
+    expect(calls.length).toBe(0);
+  });
+  it('does not report a successful response across a session change during decode', async () => {
+    globalThis.fetch = jest.fn(async () => ({
+      status: 200, ok: true, json: async () => {
+        seedObservedOwnerSession('first', 'replacement');
+        return { id: 'private', postcards: [] };
+      },
+    })) as unknown as typeof fetch;
+    expect((await read('someone')).ok).toBe(false);
   });
 });

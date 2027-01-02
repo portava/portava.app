@@ -15,6 +15,7 @@
  * 11.  Non-member cannot create plan item (403)
  * 12.  Member cannot edit another member's item (403)
  */
+import { jsonArray, jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -211,7 +212,7 @@ async function get(port: number, path: string, token?: string) {
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function post(port: number, path: string, token?: string, body?: unknown) {
@@ -220,7 +221,7 @@ async function post(port: number, path: string, token?: string, body?: unknown) 
   const res = await fetch(`http://127.0.0.1:${port}${path}`, {
     method: "POST", headers, body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function patchReq(port: number, path: string, token?: string, body?: unknown) {
@@ -229,7 +230,7 @@ async function patchReq(port: number, path: string, token?: string, body?: unkno
   const res = await fetch(`http://127.0.0.1:${port}${path}`, {
     method: "PATCH", headers, body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 function makeItem(overrides: Partial<Item> & { id: string }): Item {
@@ -271,8 +272,8 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     await close();
     assert.equal(r.status, 200);
     assert.ok(Array.isArray(r.body.items), "items must be an array");
-    assert.equal(r.body.items.length, 1);
-    const item = r.body.items[0];
+    assert.equal(jsonRows(r.body.items).length, 1);
+    const item = jsonRows(r.body.items)[0];
     assert.ok(Array.isArray(item.warnings), "each item must have a warnings array");
   });
 
@@ -286,7 +287,7 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     await close();
     assert.equal(r.status, 200);
-    const items: any[] = r.body.items;
+    const items: any[] = jsonRows(r.body.items);
     assert.ok(items.every((i: any) => i.warnings.includes("time_overlap")),
       "both overlapping items must have time_overlap warning");
   });
@@ -301,7 +302,7 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     await close();
     assert.equal(r.status, 200);
-    const items: any[] = r.body.items;
+    const items: any[] = jsonRows(r.body.items);
     assert.ok(items.every((i: any) => i.warnings.includes("duplicate")),
       "both items with same source_id must have duplicate warning");
   });
@@ -315,8 +316,8 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     await close();
     assert.equal(r.status, 200);
-    const item = r.body.items[0];
-    assert.ok(item.warnings.includes("outside_trip_dates"),
+    const item = jsonRows(r.body.items)[0];
+    assert.ok(jsonArray(item.warnings).includes("outside_trip_dates"),
       "item with day_date before trip start must have outside_trip_dates warning");
   });
 
@@ -330,7 +331,7 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     await close();
     assert.equal(r.status, 200);
-    const items: any[] = r.body.items;
+    const items: any[] = jsonRows(r.body.items);
     assert.ok(items.every((i: any) => i.warnings.length === 0),
       "well-spaced items must have no warnings");
   });
@@ -346,7 +347,7 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const r = await get(port, `/api/trips/${TRIP_ID}/plan/map`, "alice-tok");
     await close();
     assert.equal(r.status, 200);
-    const items: any[] = r.body.items;
+    const items: any[] = jsonRows(r.body.items);
     assert.equal(items.length, 1, "map endpoint must return only items with public coordinates");
     assert.equal(items[0].title, "Public coords");
     assert.ok(items[0].lat != null, "lat must be present for public items");
@@ -362,7 +363,7 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     await close();
     assert.equal(r.status, 200);
-    const item = r.body.items[0];
+    const item = jsonRows(r.body.items)[0];
     assert.equal(item.lat, null, "lat must be null when location_is_private=true");
     assert.equal(item.lng, null, "lng must be null when location_is_private=true");
     assert.equal(item.locationIsPrivate, true);
@@ -377,7 +378,7 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     await close();
     assert.equal(r.status, 200);
-    const item = r.body.items[0];
+    const item = jsonRows(r.body.items)[0];
     assert.equal(item.lat, 10.32, "lat must be present when location_is_private=false");
     assert.equal(item.lng, 123.89, "lng must be present when location_is_private=false");
     assert.equal(item.locationIsPrivate, false);
@@ -396,9 +397,9 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
       get(port, `/api/trips/${TRIP_ID}/plan/map`, "alice-tok"),
     ]);
     await close();
-    assert.equal(plan.body.items.length, 1);
-    assert.equal(plan.body.items[0].title, "Active");
-    assert.equal(map.body.items.length, 0, "removed item must not appear in map endpoint");
+    assert.equal(jsonRows(plan.body.items).length, 1);
+    assert.equal(jsonRows(plan.body.items)[0].title, "Active");
+    assert.equal(jsonRows(map.body.items).length, 0, "removed item must not appear in map endpoint");
   });
 
   it("11. Non-member cannot create plan item (403)", async () => {
@@ -431,7 +432,7 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     await close();
     assert.equal(r.status, 200);
-    const items: any[] = r.body.items;
+    const items: any[] = jsonRows(r.body.items);
     const noCoord = items.find((i: any) => i.title === "Eiffel Tower");
     const withCoord = items.find((i: any) => i.title === "Louvre");
     assert.ok(noCoord.warnings.includes("unmapped_location"),
@@ -453,7 +454,7 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const r = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     await close();
     assert.equal(r.status, 200);
-    const items: any[] = r.body.items;
+    const items: any[] = jsonRows(r.body.items);
     const sourced = items.find((i: any) => i.title === "Cancelled meetup event");
     const regular = items.find((i: any) => i.title === "Regular item");
     assert.ok(sourced.warnings.includes("cancelled_source"),
@@ -472,7 +473,7 @@ describe("Itinerary timeline + map — 15 scenarios", () => {
     const plan = await get(port, `/api/trips/${TRIP_ID}/plan`, "alice-tok");
     await close();
     assert.equal(del.status, 204, "DELETE must return 204");
-    assert.equal(plan.body.items.length, 0, "deleted item must not appear in plan");
+    assert.equal(jsonRows(plan.body.items).length, 0, "deleted item must not appear in plan");
   });
 
 });

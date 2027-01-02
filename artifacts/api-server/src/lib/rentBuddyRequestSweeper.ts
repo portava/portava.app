@@ -46,13 +46,15 @@
  *   RAB_REQUEST_SWEEP_STARTUP_DELAY_MS  — delay before first run (default: 60 000)
  */
 
+import { deliverSlotAlerts, lateRescueView } from "../services/rentBuddy/AppointmentInventory.js";
+import { deliverAppointmentNotices } from "../services/rentBuddy/AppointmentNotices.js";
 import { getServiceClient } from "./supabase.js";
-import { logger as rootLogger } from "./logger.js";
+import { errorText, logger as rootLogger } from "./logger.js";
 import { notifyBookingParty } from "./bookingNotify.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { AWAITING_BUDDY_STATUSES } from "./rentBuddyBookingStatus.js";
 import { affectedIds, affectedRows } from "./affectedRows.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 /** Master feature flag that gates the whole Rent-a-Buddy surface. */
 const RAB_MASTER_FLAG = "rent_buddy_enabled";
 
@@ -117,6 +119,9 @@ export interface SweepStatus {
   lastOffersExpired: number;
   lastRequestsExpired: number;
   consecutiveFailures: number;
+  /** Released-review credits still owed, and the oldest one's age; null until read. */
+  reviewEffectsOwed: number | null;
+  oldestReviewEffectAgeSeconds: number | null;
 }
 
 const _status: SweepStatus = {
@@ -127,6 +132,8 @@ const _status: SweepStatus = {
   lastOffersExpired: 0,
   lastRequestsExpired: 0,
   consecutiveFailures: 0,
+  reviewEffectsOwed: null,
+  oldestReviewEffectAgeSeconds: null,
 };
 
 export function getSweepStatus(): Readonly<SweepStatus> { return { ..._status }; }
@@ -140,6 +147,8 @@ export function _resetStatus(): void {
   _status.lastOffersExpired = 0;
   _status.lastRequestsExpired = 0;
   _status.consecutiveFailures = 0;
+  _status.reviewEffectsOwed = null;
+  _status.oldestReviewEffectAgeSeconds = null;
 }
 
 // ── Core pass ─────────────────────────────────────────────────────────────────
@@ -240,7 +249,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
   try {
   const { data: pendingConfirm } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id")
+    .select("id, traveler_id")
     .eq("status", "completed_pending_traveler_confirmation")
     .lt("dispute_window_expires_at", now);
 
@@ -257,35 +266,18 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
       .select("id");
 
     if (!autoCompleteErr) {
-      // Resolve buddy user IDs in one batch for completion notifications.
-      // Wrapped in try/catch (rather than just checking `error`) so that an
-      // actual thrown/rejected lookup — not just a returned DB error — can
-      // never abort the loop below and silence the TRAVELER's notification.
-      const buddyProfileIds = [...new Set(pendingConfirm.map((r: any) => r.buddy_id as string))];
-      const buddyUserIdMap: Record<string, string> = {};
-      try {
-        const { data: buddyProfiles, error: buddyLookupErr } = await serviceClient
-          .from("rent_buddy_profiles")
-          .select("id, user_id")
-          .in("id", buddyProfileIds);
-        if (buddyLookupErr) {
-          logger.error({ err: buddyLookupErr }, "buddy-profile lookup failed during auto-completion — traveler notifications still proceed");
-        } else {
-          for (const bp of buddyProfiles ?? []) {
-            buddyUserIdMap[(bp as any).id] = (bp as any).user_id;
-          }
-        }
-      } catch (err) {
-        logger.error({ err }, "buddy-profile lookup threw during auto-completion — traveler notifications still proceed");
-      }
-
-      // Same rule as phase 1: both parties are told a booking COMPLETED, and
-      // that claim may only be made about bookings this update actually moved.
+      // Both people are told 15 minutes later, like after every other ending. The
+      // update above wrote a row in rab_ending_notices for each booking it moved, in
+      // the same transaction (4406), and lib/rentBuddyEndingNotices.ts sends from it.
+      // Sending from here would make the moment depend on how the booking ended.
+      //
+      // Same rule as phase 1: the event log may only say COMPLETED about bookings
+      // this update actually moved.
       const completedIds = affectedIds(completedRows);
       if (completedIds.size < pendingConfirm.length) {
         logger.warn(
           { selected: pendingConfirm.length, completed: completedIds.size },
-          "auto-completion matched fewer rows than it selected — notifying only the bookings that really completed",
+          "auto-completion matched fewer rows than it selected — recording only the bookings that really completed",
         );
       }
       for (const bk of pendingConfirm) {
@@ -295,11 +287,6 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
           from_status: "completed_pending_traveler_confirmation", to_status: "completed",
           metadata: { reason: "dispute_window_expired" },
         });
-        await notifyBookingParty(serviceClient, bk.traveler_id as string, "rent_buddy.booking_completed", bk.id as string);
-        const buddyUserId = buddyUserIdMap[bk.buddy_id as string];
-        if (buddyUserId) {
-          await notifyBookingParty(serviceClient, buddyUserId, "rent_buddy.booking_completed", bk.id as string);
-        }
       }
       autoCompletedCount = completedIds.size;
     }
@@ -340,7 +327,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
       // sweep corrects because the booking is already 'disputed'. Skip the
       // booking; it stays no_show_pending and the next pass retries it.
       if (noShowEventErr) {
-        console.error("[sweep] no_show_reported event lookup failed for booking", bk.id, noShowEventErr);
+        console.error("[sweep] no_show_reported event lookup failed for booking", bk.id, errorText(noShowEventErr));
         continue;
       }
 
@@ -371,7 +358,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
         // Same rule as the primary read: an unreadable table is not evidence of
         // anything, so skip rather than attribute. The next pass retries.
         if (safetyEventErr) {
-          console.error("[sweep] rent_buddy_safety_events no-show lookup failed for booking", bk.id, safetyEventErr);
+          console.error("[sweep] rent_buddy_safety_events no-show lookup failed for booking", bk.id, errorText(safetyEventErr));
           continue;
         }
         reporterUserId = (safetyEvent as any)?.actor_user_id ?? null;
@@ -407,7 +394,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
       // independently and in opposite directions. Skip, exactly as the insert
       // failure a few lines down does.
       if (existingDisputeErr) {
-        console.error("[sweep] existing-dispute lookup failed for booking", bk.id, existingDisputeErr);
+        console.error("[sweep] existing-dispute lookup failed for booking", bk.id, errorText(existingDisputeErr));
         continue;
       }
 
@@ -420,7 +407,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
           .select("id")
           .maybeSingle();
         if (disputeInsertError) {
-          console.error("[sweep] failed to insert no_show dispute row for booking", bk.id, disputeInsertError);
+          console.error("[sweep] failed to insert no_show dispute row for booking", bk.id, errorText(disputeInsertError));
           continue;
         }
         disputeId = (newDispute as any)?.id ?? null;
@@ -435,7 +422,7 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
         .select("id");
 
       if (updateError) {
-        console.error("[sweep] failed to promote booking to disputed after dispute insert", bk.id, updateError);
+        console.error("[sweep] failed to promote booking to disputed after dispute insert", bk.id, errorText(updateError));
         continue;
       }
       // Zero matched rows: the booking left no_show_pending (resolved, cancelled
@@ -457,10 +444,10 @@ export async function runBuddyRequestSweep(client?: any): Promise<BuddyRequestSw
           metadata: { reason: "grace_period_expired", dispute_id: disputeId, raised_by_assumed: reporterAssumed },
         });
         if (eventInsertError) {
-          console.error("[sweep] failed to write no_show_escalated event for booking", bk.id, eventInsertError);
+          console.error("[sweep] failed to write no_show_escalated event for booking", bk.id, errorText(eventInsertError));
         }
       } catch (eventErr) {
-        console.error("[sweep] unexpected error writing no_show_escalated event for booking", bk.id, eventErr);
+        console.error("[sweep] unexpected error writing no_show_escalated event for booking", bk.id, errorText(eventErr));
       }
     }
   }
@@ -558,7 +545,31 @@ let _timer: ReturnType<typeof setTimeout> | null = null; let _generation = 0; //
 async function tickOnce(): Promise<void> {
   try {
     const r = await runBuddyRequestSweep();
-    if (r.unavailable) return; // no service client yet — try again next tick
+    if (r.unavailable || apiShutdown.stopping()) return; // no service client yet — try again next tick
+    const db = getServiceClient();
+    if (db) {
+      try {
+        const purge=await db.rpc("rab_purge_approach");
+        if(purge.error) logger.warn({err:purge.error},"RAB approach cleanup awaits retry");
+        await publishDueReviews(db).catch(()=>logger.warn("RAB review effects await retry"));
+        const missedHandoffs = await db.rpc("rab_expire_service_plans");
+        if (missedHandoffs.error) logger.warn({err:missedHandoffs.error},"RAB handoff expiry awaits retry");
+        const expired = await db.rpc("rab_expire_late_rescues");
+        if (expired.error) throw expired.error;
+        const searches = await db.rpc("rab_cash_search_queue");
+        if (searches.error) logger.warn({err:searches.error},"Cash rescue inbox refresh awaits retry");
+        for (const search of searches.data ?? []) {
+          try { await lateRescueView(db,search.traveler,search.offer); }
+          catch (err) { logger.warn({err,offer:search.offer},"Cash rescue search awaits retry"); }
+        }
+        await reconcileRescueFinance(db);
+      } catch (err) {
+        logger.warn({ err }, "RAB late rescue awaits retry");
+      }
+    }
+    if(db && await isFlagEnabled(db,RAB_MASTER_FLAG) && !apiShutdown.stopping()) { await deliverSlotAlerts(db).catch(err=>logger.warn({err},"RAB slot alerts await retry")); await clearEndedAvailability(db).catch(err=>logger.warn({err},"RAB ended availability awaits retry")); }
+    if(db && !apiShutdown.stopping()) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry")); if(db && !apiShutdown.stopping()) await retryTravellerRefundRequests(db).catch(err=>logger.warn({err},"RAB refund requests await retry")); if(db && !apiShutdown.stopping()) await stopPaymentsOfCancelledBookings(db).catch(err=>logger.warn({err},"RAB payments of cancelled bookings await retry"));
+    if(db) await repairTripProjections(db);
     _status.lastRunAt = new Date().toISOString();
     _status.lastExpired = r.expired;
     _status.lastAutoCompleted = r.autoCompleted;
@@ -593,12 +604,120 @@ export function startBuddyRequestSweeper(): void {
   );
 
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void tickOnce().finally(() => {
+    apiShutdown.job(() => tickOnce().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, SWEEP_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 
 export function stopBuddyRequestSweeper(): void {
   _generation += 1; if (_timer !== null) { clearTimeout(_timer); _timer = null; }
 }
+
+/**
+ * Bring the itineraries in step with the Buddy bookings, one booking at a time. "retry" says that one could not be
+ * repaired. The database puts it back by a minute, so the next call takes another one. Once its traveller or its trip is
+ * gone it can never be repaired, and it must not hold up the others. After an error nothing was put back: the pass ends.
+ */
+export async function repairTripProjections(db: NonNullable<ReturnType<typeof getServiceClient>>): Promise<void> {
+  let waiting = 0;
+  for (let i = 0; i < 50 && !apiShutdown.stopping(); i++) {
+    const repair = await db.rpc("rab_repair_trip_projection", { p_request: null });
+    if (repair.error) logger.warn({ err: repair.error }, "RAB itinerary repair pending");
+    if (repair.data === "refused") logger.warn("Trips refused a RAB appointment; rab_trip_projections.last_error says why");
+    if (repair.error || !["applied", "released_before_projection", "retry", "refused"].includes(repair.data)) break; // one refused is not due again now
+    if (repair.data === "retry") waiting++;
+  }
+  if (waiting > 0) logger.warn({ waiting }, "RAB itinerary repair pending");
+}
+
+/**
+ * Publish reviews whose blind period ended, then deliver the trust and Passport
+ * effects of every disclosed review still owed them (timer, pair, hold or appeal
+ * disclosure alike). Delivery is receipt-driven and resumes on the next tick.
+ */
+export async function publishDueReviews(db: NonNullable<ReturnType<typeof getServiceClient>>): Promise<void> {
+  const releases = await db.rpc("rab_release_due_reviews");
+  if (releases.error) logger.warn({ err: releases.error }, "RAB review publication awaits retry");
+  const { applyReleasedBuddyReviews } = await import("../routes/rentABuddy.js");
+  try {
+    await applyReleasedBuddyReviews(db, null);
+  } finally {
+    await recordReviewEffectsBacklog(db);
+  }
+}
+
+/** Owed credits keep retrying, so a long disablement must not become an invisible backlog. */
+export const REVIEW_EFFECTS_BACKLOG_ALERT_SECONDS =
+  parseEnvFloat(process.env["RAB_REVIEW_EFFECTS_BACKLOG_ALERT_SECONDS"], 6 * 3600);
+
+async function recordReviewEffectsBacklog(db: NonNullable<ReturnType<typeof getServiceClient>>): Promise<void> {
+  const backlog = await db.rpc("rab_review_effects_backlog");
+  if (backlog.error || !backlog.data) {
+    _status.reviewEffectsOwed = null;
+    _status.oldestReviewEffectAgeSeconds = null;
+    logger.warn("RAB review effects backlog unreadable");
+    return;
+  }
+  const owed = Number(backlog.data.owed ?? 0);
+  const oldest = backlog.data.oldestSeconds == null ? null : Number(backlog.data.oldestSeconds);
+  _status.reviewEffectsOwed = owed;
+  _status.oldestReviewEffectAgeSeconds = oldest;
+  // Counts and outcome classifications only: never review content or identifiers.
+  if (oldest !== null && oldest >= REVIEW_EFFECTS_BACKLOG_ALERT_SECONDS) {
+    logger.warn({ owed, oldestSeconds: oldest, outcomes: backlog.data.outcomes }, "RAB review credits are owed past the alert age");
+  }
+}
+
+export async function reconcileRescueFinance(
+  db: NonNullable<ReturnType<typeof getServiceClient>>,
+  deps?: import("../services/payments/bookingPayments/deps.js").PaymentSliceDeps,
+): Promise<void> {
+  for (let i = 0; i < 50 && !apiShutdown.stopping(); i++) {
+    const claim = await db.rpc("rab_claim_rescue_finance");
+    if (claim.error) throw claim.error;
+    if (!claim.data) break;
+    if (!["reconcile", "requested"].includes(claim.data.state)) continue;
+    deps ??= (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
+    const { requestBookingRefund } = await import("../services/payments/bookingPayments/refunds.js");
+    const result = await requestBookingRefund(deps, {
+      bookingId: claim.data.offerId,
+      actorUserId: claim.data.traveler,
+      actorIsAdmin: true,
+      trigger: "service_unavailable",
+      requestKey: "rab-rescue/" + claim.data.offerId, worker: true,
+    });
+    // Finance persists its request before contacting the provider. The next claim
+    // reads that record and the reconciled payment, including an owed cancellation.
+    if (result.httpStatus !== 200 && result.httpStatus !== 202)
+      logger.warn(
+        { status: result.httpStatus },
+        "RAB rescue payment awaits reconciliation",
+      );
+  }
+}
+
+/** Refund requests that wait for the payment provider, or that were stored and then interrupted (owner decision, 2026-12-18). */
+export async function retryTravellerRefundRequests(
+  db: NonNullable<ReturnType<typeof getServiceClient>>,
+  deps?: import("../services/payments/bookingPayments/deps.js").PaymentSliceDeps,
+): Promise<number> {
+  const { retryRefundRequests, supabaseRefundRequestStore } = await import("../services/payments/bookingPayments/refundRequests.js");
+  deps ??= (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
+  return retryRefundRequests(deps, supabaseRefundRequestStore(db));
+}
+
+/**
+ * What is still open with the payment provider for a cancelled booking, whoever cancelled it (owner decision, 2026-12-18).
+ * After the refund requests, which end the same payments and answer the traveller who asked.
+ */
+export async function stopPaymentsOfCancelledBookings(
+  db: NonNullable<ReturnType<typeof getServiceClient>>,
+  deps?: import("../services/payments/bookingPayments/deps.js").PaymentSliceDeps,
+): Promise<number> {
+  const [{ stopCancelledPayments, supabaseCancelledPayments }, { handToSupport, supabaseRefundRequestStore }] = await Promise.all([import("../services/payments/bookingPayments/cancelledBookingStop.js"), import("../services/payments/bookingPayments/refundRequests.js")]);
+  const d = deps ?? (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
+  return stopCancelledPayments(d, supabaseCancelledPayments(db), (found) => handToSupport(d, supabaseRefundRequestStore(db), found));
+}
+
+import { clearEndedAvailability } from "./buddyAvailableNow.js";

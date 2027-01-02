@@ -22,6 +22,12 @@ describe('authenticated media request sources', () => {
     assert.deepEqual(mediaDeliveryLocator(`${API}${path}&width=640&quality=75`), { uri: `${API}${path}&width=640&quality=75`, viewerId: OWNER });
   });
 
+  it('takes the address of a review photo, which names the review and not the file, and no other new name', () => {
+    const photo = `/api/media/file/review-photos/${OTHER}/0?viewer=${OWNER}`;
+    assert.deepEqual(mediaRequestSource(`${photo}&width=288`, token(OWNER), currentDiscoveryScope()), { uri: `${API}${photo}&width=288`, headers: { Authorization: `Bearer ${token(OWNER)}` } });
+    assert.equal(mediaRequestSource(photo.replace('review-photos', 'review-photo'), token(OWNER), currentDiscoveryScope()), null);
+  });
+
   it('requires the source viewer, current account and token subject to agree', () => {
     const scope = currentDiscoveryScope();
     assert.equal(mediaRequestSource(path, null, scope), null);

@@ -55,6 +55,7 @@ import {
   buildPortavaObjectBody,
   deepLinkFor,
   isShareable,
+  maySendOn,
   resolveShareProjections,
   shareableFor,
   FAMILIES_WITH_NO_CLIENT_SCREEN,
@@ -107,7 +108,7 @@ const MEDIA_REMOVED = "99770000-0000-4000-8000-000000000007";
 
 const SVC_LIVE = "aa880000-0000-4000-8000-000000000001";
 const SVC_UNAPPROVED = "aa880000-0000-4000-8000-000000000002";
-const SVC_PAUSED = "aa880000-0000-4000-8000-000000000003";
+const SVC_PAUSED = "aa880000-0000-4000-8000-000000000003"; const OFFER = "aa88bbbb-0000-4000-8000-000000000001"; // buddy_services.buddy_id names BOB's row in rent_buddy_profiles, not BOB
 
 const TRIP_SHARED = "88880000-0000-4000-8000-000000000001";
 const TRIP_OTHER = "88880000-0000-4000-8000-000000000002";
@@ -117,7 +118,8 @@ const soon = () => new Date(Date.now() + 6 * HOUR).toISOString();
 const past = () => new Date(Date.now() - 6 * HOUR).toISOString();
 
 interface State {
-  errorTable?: string;
+  hideStamps?: boolean;
+  errorTable?: string; /** Rows that stand in place of the fixture's, by table. */ tables?: Record<string, any[]>;
 }
 
 function fixture(): Record<string, any[]> {
@@ -174,21 +176,22 @@ function fixture(): Record<string, any[]> {
       { id: MEDIA_PROCESSING, owner_user_id: ALICE, caption: "Still uploading", alt_text: null, media_type: "video", thumbnail_url: null, public_url: null, visibility: "public", moderation_status: "approved", processing_status: "uploading", updated_at: "2026-05-06T00:00:00.000Z" },
       { id: MEDIA_REMOVED, owner_user_id: ALICE, caption: "Gone from storage", alt_text: null, media_type: "image", thumbnail_url: null, public_url: null, visibility: "public", moderation_status: "approved", processing_status: "removed", updated_at: "2026-05-07T00:00:00.000Z" },
     ],
-    buddy_services: [
-      { id: SVC_LIVE, buddy_id: BOB, category: "food", title: "Street-food crawl", description: null, hourly_rate_usd: 18, is_active: true, approved: true, updated_at: "2026-05-01T00:00:00.000Z" },
-      { id: SVC_UNAPPROVED, buddy_id: BOB, category: "food", title: "Not reviewed yet", description: null, hourly_rate_usd: 18, is_active: true, approved: false, updated_at: "2026-05-02T00:00:00.000Z" },
-      { id: SVC_PAUSED, buddy_id: BOB, category: "food", title: "Paused listing", description: null, hourly_rate_usd: 18, is_active: false, approved: true, updated_at: "2026-05-03T00:00:00.000Z" },
+    feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }], rent_buddy_profiles: [{ id: OFFER, user_id: BOB, status: "active", admin_status: "active", risk_hold: false }], buddy_services: [
+      { id: SVC_LIVE, buddy_id: OFFER, category: "food", title: "Street-food crawl", description: null, hourly_rate_usd: 18, is_active: true, approved: true, updated_at: "2026-05-01T00:00:00.000Z" },
+      { id: SVC_UNAPPROVED, buddy_id: OFFER, category: "food", title: "Not reviewed yet", description: null, hourly_rate_usd: 18, is_active: true, approved: false, updated_at: "2026-05-02T00:00:00.000Z" },
+      { id: SVC_PAUSED, buddy_id: OFFER, category: "food", title: "Paused listing", description: null, hourly_rate_usd: 18, is_active: false, approved: true, updated_at: "2026-05-03T00:00:00.000Z" },
     ],
     rent_buddy_bookings: [],
     // BOB shared LAY_TRIP (and only LAY_TRIP) into THREAD — lead ruling
     // D-LAYOVER-SHARE-CREW: that share, not the trip, is what opens it.
+    message_thread_members: [{ thread_id: THREAD, user_id: ALICE, left_at: null, trip_return_from_at: null }],
     messages: [
       { id: "m-share-1", thread_id: THREAD, sender_id: BOB, msg_type: "portava_object", subtype: "layover_plan", deleted_at: null, body: JSON.stringify(buildPortavaObjectBody("LAYOVER_PLAN", LAY_TRIP, null)) },
     ],
     trip_members: [
-      { trip_id: TRIP_SHARED, user_id: ALICE, status: "accepted" },
-      { trip_id: TRIP_SHARED, user_id: BOB, status: "accepted" },
-      { trip_id: TRIP_OTHER, user_id: BOB, status: "accepted" },
+      { trip_id: TRIP_SHARED, user_id: ALICE, role: "member", status: "accepted" },
+      { trip_id: TRIP_SHARED, user_id: BOB, role: "member", status: "accepted" },
+      { trip_id: TRIP_OTHER, user_id: BOB, role: "member", status: "accepted" },
     ],
   };
 }
@@ -200,7 +203,8 @@ function fixture(): Record<string, any[]> {
  * when one of the two files is edited.
  */
 function makeClient(state: State) {
-  const db = fixture();
+  const db = { ...fixture(), ...state.tables };
+  if (state.hideStamps) db.profile_privacy_settings = [{ user_id: BOB, show_stamps: false }];
 
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
@@ -390,6 +394,15 @@ describe("§5 Stamp — an award that can be taken back", () => {
     assert.equal(r.available, false);
     assert.equal(r.available === false && r.reason, "deleted");
     assert.equal(r.projection, null);
+  });
+
+  it("withholds a public stamp card after opt-out or an unreadable setting and retains the owner view", async () => {
+    for (const state of [{ hideStamps: true }, { errorTable: "profile_privacy_settings" }]) {
+      const other = await resolveOne(state, "STAMP", STAMP_PUBLIC, ALICE);
+      assert.equal(other.available, false);
+      assert.equal(other.projection, null);
+      assert.equal((await resolveOne(state, "STAMP", STAMP_PUBLIC, BOB)).available, true);
+    }
   });
 
   it("a stamp its owner hid from their passport is not handed to anybody else", async () => {
@@ -748,5 +761,114 @@ describe("T265 (wave 5) — the place card carries Discovery's live intelligence
 
   it("the grade reads no claim type the intel contracts bar from a live label", () => {
     for (const t of RANK_CLAIM_TYPES) assert.notEqual(claimTypeLiveLabelRuling(t), "never", `${t} is ruled never-live and reaches the place card`);
+  });
+});
+
+// ── the person behind the card ───────────────────────────────────────────────
+
+const owner = (more: object = {}) => [{ id: BOB, handle: "bob", account_status: "active", user_account_states: [], ...more }];
+const CLOSED_ACCOUNTS: Array<[string, object]> = [
+  ["banned", { user_account_states: [{ state: "banned", expires_at: null }] }],
+  ["suspended", { user_account_states: [{ state: "suspended", expires_at: soon() }] }],
+  ["deactivated", { account_status: "deactivated" }],
+];
+
+/** What a closed account shared is shown to nobody else, and not why. What a trip's crew has together is not here: it stays with the crew. */
+describe("a card whose owner's account is closed carries nothing", () => {
+  for (const [type, id] of [["BUDDY_SERVICE", SVC_LIVE], ["STAMP", STAMP_PUBLIC], ["MEDIA", MEDIA_PUBLIC], ["LAYOVER_PLAN", LAY_TRIP], ["HIGHLIGHT", HL_LIVE]] as const) {
+    it(`${type}: open again when the restriction is over, closed while it lasts`, async () => {
+      const over = await resolveOne({ tables: { profiles: owner({ user_account_states: [{ state: "suspended", expires_at: past() }] }) } }, type, id, ALICE);
+      assert.equal(over.available, true, JSON.stringify(over));
+      for (const [what, account] of CLOSED_ACCOUNTS) {
+        const r = await resolveOne({ tables: { profiles: owner(account) } }, type, id, ALICE);
+        assert.deepEqual([r.available, r.available === false && r.reason, r.projection, r.actions], [false, "not_found", null, []], what);
+      }
+    });
+
+    it(`${type}: an account that cannot be read is 'unknown', never shown`, async () => {
+      const r = await resolveOne({ errorTable: "profiles", tables: { profiles: owner() } }, type, id, ALICE);
+      assert.deepEqual([r.available, r.available === false && r.reason, r.projection], [false, "unknown", null]);
+    });
+  }
+
+  it("the owner keeps seeing their own", async () => {
+    const mine = { tables: { profiles: owner({ account_status: "deactivated" }) } };
+    for (const [type, id] of [["BUDDY_SERVICE", SVC_LIVE], ["STAMP", STAMP_PUBLIC], ["MEDIA", MEDIA_PUBLIC], ["LAYOVER_PLAN", LAY_TRIP]] as const)
+      assert.equal((await resolveOne(mine, type, id, BOB)).available, true, type);
+  });
+});
+
+describe("a Buddy's service in a chat follows the offer it belongs to", () => {
+  const offer = (more: object) => ({ tables: { rent_buddy_profiles: [{ id: OFFER, user_id: BOB, status: "active", admin_status: "active", risk_hold: false, ...more }] } });
+  for (const [what, state] of [
+    ["the offer is paused", offer({ status: "paused" })],
+    ["staff stopped the offer", offer({ admin_status: "disabled" })],
+    ["the offer is held for safety", offer({ risk_hold: true })],
+    ["the offer is gone", { tables: { rent_buddy_profiles: [] } }],
+    ["the Buddy blocked the viewer", { tables: { blocks: [{ blocker_id: BOB, blocked_id: ALICE }] } }],
+    ["the viewer blocked the Buddy", { tables: { blocks: [{ blocker_id: ALICE, blocked_id: BOB }] } }],
+  ] as Array<[string, State]>) it(`${what}: no card, and not why`, async () => {
+    const r = await resolveOne(state, "BUDDY_SERVICE", SVC_LIVE, ALICE);
+    assert.deepEqual([r.available, r.available === false && r.reason, r.projection, r.actions], [false, "not_found", null, []]);
+  });
+
+  for (const table of ["rent_buddy_profiles", "blocks"]) it(`${table} cannot be read: 'unknown', never shown`, async () => {
+    const r = await resolveOne({ errorTable: table }, "BUDDY_SERVICE", SVC_LIVE, ALICE);
+    assert.deepEqual([r.available, r.available === false && r.reason], [false, "unknown"]);
+  });
+
+  const STAFF = "a0000000-0000-4000-8000-0000000000ad";
+  const stopped: Array<[string, Record<string, any[]>]> = [
+    ["the offer is paused", offer({ status: "paused" }).tables],
+    ["staff stopped the offer", offer({ admin_status: "disabled", risk_hold: true }).tables],
+    ...CLOSED_ACCOUNTS.map(([what, account]) => [`the Buddy is ${what}`, { profiles: owner(account) }] as [string, Record<string, any[]>]),
+  ];
+  const seenBy = async (viewer: string, tables: Record<string, any[]>, id = SVC_LIVE) => {
+    const r = await resolveOne({ tables: { ...tables,
+      profiles: [...(tables.profiles ?? owner()), { id: STAFF, role: "admin", account_status: "active", user_account_states: [] }],
+      rent_buddy_bookings: [{ id: "bk-1", buddy_id: OFFER, traveler_id: ALICE, status: "cancelled" }] } }, "BUDDY_SERVICE", id, viewer);
+    return [r.available, r.status, r.projection?.title, r.actions, r.projection?.subtitle, maySendOn("BUDDY_SERVICE", r as any)];
+  };
+  for (const [who, viewer] of [["somebody who once booked the Buddy", ALICE], ["an administrator", STAFF]] as const) {
+    it(`${who} still sees with whom, but no card says "active" or offers an action, while the offer is stopped or the account closed`, async () => {
+      for (const [what, tables] of stopped) assert.deepEqual(await seenBy(viewer, tables), [true, "closed", "Street-food crawl", [], "Not available now · food", false], what);
+    });
+
+    it(`${who} sees an open offer as anybody does`, async () => {
+      assert.deepEqual(await seenBy(viewer, {}), [true, "active", "Street-food crawl", ["MEET_HERE", "SHARE_LOCATION", "CHECK_IN_SAFE"], "food · $18/hr", true]);
+    });
+  }
+
+  it("the Buddy reads on their own card, too, that the offer was stopped, and opens an open one as before", async () => {
+    for (const [what, tables] of stopped.slice(0, 2)) assert.deepEqual(await seenBy(BOB, tables), [true, "closed", "Street-food crawl", [], "Not available now · food", false], what);
+    assert.deepEqual((await seenBy(BOB, {})).slice(0, 2), [true, "active"]);
+  });
+
+  it("an account that cannot be read is 'unknown' for a past guest as well, and not 'closed'", async () => {
+    const r = await resolveOne({ errorTable: "profiles", tables: { profiles: owner(), rent_buddy_bookings: [{ id: "bk-1", buddy_id: OFFER, traveler_id: ALICE, status: "cancelled" }] } }, "BUDDY_SERVICE", SVC_LIVE, ALICE);
+    assert.deepEqual([r.available, r.available === false && r.reason], [false, "unknown"]);
+  });
+
+  it("a booking opens neither a service that is switched off nor one that was never approved", async () => {
+    for (const id of [SVC_PAUSED, SVC_UNAPPROVED]) assert.equal((await seenBy(ALICE, offer({ status: "paused" }).tables, id))[0], false);
+  });
+});
+
+describe("the hour of a shared reservation", () => {
+  it("says when it begins as the plan shows it, without a zone that nobody named, and is not hidden by an arrival before its departure", async () => {
+    const c = makeClient({});
+    const at = async (o: Record<string, unknown>, timezone: string | null = "Asia/Bangkok") => {
+      c._db.trips = [{ id: TRIP_OTHER, owner_id: ALICE, timezone }];
+      Object.assign(c._db.trip_reservations.find((x: any) => x.id === RES_MINE), { created_from: "paste", starts_at: "2031-05-10T17:00:00+00:00", ends_at: "2031-05-10T11:00:00+00:00", extraction: { type: "flight", startsAt: "2031-05-10T17:00", endsAt: "2031-05-10T11:00" }, ...o });
+      const [r] = await resolveShareProjections(c as any, ALICE, THREAD, [{ objectType: "RESERVATION", objectId: RES_MINE } as any]);
+      return r!.available === true ? r!.projection.subtitle : r!.reason;
+    };
+    // Tokyo 17:00, Los Angeles 11:00 of the same day: the hours are on two clocks, and neither is UTC.
+    assert.equal(await at({}), "flight · Tan Son Nhat · 10 May 2031, 17:00");
+    const exact = { starts_at: "2031-05-10T08:00:00+00:00", ends_at: "2031-05-10T18:00:00+00:00", extraction: { type: "flight", startsAt: "2031-05-10T17:00+09:00", endsAt: "2031-05-10T11:00-07:00" } };
+    assert.equal(await at(exact), "flight · Tan Son Nhat · 10 May 2031, 15:00", "on the clock of the trip, as in the plan");
+    assert.equal(await at(exact, null), "flight · Tan Son Nhat · 10 May 2031, 08:00 UTC", "no zone is known: the moment says that it is UTC");
+    assert.equal(await at({ starts_at: "2031-05-10T00:00:00+00:00", ends_at: null, extraction: { type: "stay", startsAt: "2031-05-10" } }), "flight · Tan Son Nhat · 10 May 2031", "a date has no midnight");
+    assert.equal(await at({ starts_at: null, ends_at: null }), "flight · Tan Son Nhat");
   });
 });

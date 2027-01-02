@@ -19,11 +19,12 @@
  *   - the request failed: the reason and Try again.
  */
 import React, { useState } from 'react';
-import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native';
+import { Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
-import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts';
+import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';
-import { useMessageActionSheet } from '../messageActions/sheetStyles.ts';
+import { useMessageActionSheet } from '../messageActions/sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 export interface AskConversationSheetProps {
   visible: boolean;
@@ -39,7 +40,7 @@ export function askErrorCopy(e: TelegraphSearchError | undefined): string {
   switch (e) {
     case 'query_too_short': return 'Ask with at least two characters.';
     case 'network_unreachable': return 'You appear to be offline. Nothing was searched.';
-    case 'unauthenticated': return 'Please sign in again to ask.';
+    case 'unauthenticated': return 'Please sign in again to ask.'; case SIGN_IN_UNCHECKED: return signInUncheckedCopy('searched');
     case 'not_configured': return 'Asking is not available in this build.';
     default: return 'We could not answer that right now.';
   }
@@ -47,11 +48,11 @@ export function askErrorCopy(e: TelegraphSearchError | undefined): string {
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? '' : dayTime(d);
 }
 
 export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage }: AskConversationSheetProps) { const { palette, sheet } = useMessageActionSheet();
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(''), [asked, setAsked] = useState('');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,11 +68,11 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
     const r = await askConversation(threadId, question);
     setBusy(false);
     if (!r.ok) { setError(askErrorCopy(r.error)); return; }
-    setAnswer({ structured: r.structured, prose: r.prose, degraded: r.degraded });
+    setAnswer({ structured: r.structured, prose: r.prose, degraded: r.degraded }); setAsked(question);
   }
 
   const renderHit = (h: SearchHit, kind: 's' | 'p') => (
-    <Pressable
+    <Pressable accessibilityRole={onOpenMessage ? 'button' : undefined}
       key={`${kind}-${h.messageId}`}
       style={sheet.card}
       onPress={onOpenMessage ? () => onOpenMessage(h) : undefined}
@@ -86,18 +87,18 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
   const empty = answer && answer.structured.length === 0 && answer.prose.length === 0;
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sheet.overlay} onPress={onClose} />
+    <Modal visible dirty={question === asked ? false : undefined /* answered: nothing is lost */} animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
+      <DraftDismiss accessible={false} style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-ask-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Ask this conversation</Text>
         <Text style={sheet.sub}>Answers come only from messages you can see here.</Text>
-        <TextInput
+        <DraftInput
           value={question}
           onChangeText={setQuestion}
           onSubmitEditing={() => { void ask(); }}
           placeholder="When did we agree to meet?"
-          placeholderTextColor={palette.faint}
+          placeholderTextColor={palette.mute}
           returnKeyType="search"
           editable={!busy}
           style={sheet.input}
@@ -105,13 +106,15 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           testID="telegraph-ask-input"
         />
         <Pressable
+          accessibilityLabel="Ask"
+          accessibilityState={{ busy: Boolean(busy) }}
           style={[sheet.primaryBtn, !canAsk && sheet.btnDisabled]}
           disabled={!canAsk}
           onPress={() => { void ask(); }}
           accessibilityRole="button"
           testID="telegraph-ask-submit"
         >
-          {busy ? <ActivityIndicator color={palette.operationalOn} /> : <Text style={sheet.btnLabel}>Ask</Text>}
+          {busy ? <ActivityIndicator color={palette.mainOn} /> : <Text style={sheet.btnLabel}>Ask</Text>}
         </Pressable>
 
         {error ? (
@@ -124,7 +127,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
         ) : null}
 
         {answer ? (
-          <ScrollView style={{ marginTop: 8 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ marginTop: 8 }}>
             {answer.degraded ? (
               <Text style={sheet.error} testID="telegraph-ask-degraded">
                 We could not search all of this conversation, so this answer may be incomplete.
@@ -152,11 +155,11 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           </ScrollView>
         ) : null}
 
-        <Pressable style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
+        <DraftDismiss style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
           <Text style={sheet.secondaryLabel}>Close</Text>
-        </Pressable>
+        </DraftDismiss>
       </View>
-    </Modal>
+    </KeyboardSafeScrollView></Modal>
   );
 }
 

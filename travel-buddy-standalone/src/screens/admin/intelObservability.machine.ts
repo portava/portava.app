@@ -22,7 +22,7 @@
  *   UPPER_BOUND    → the figure, flagged, because it over-counts the truth.
  *   MEASURED       → the figure.
  */
-
+import { staffErrorCopy } from '../../lib/errorCopy.ts';
 export type InstrumentationStatus = 'MEASURED' | 'UPPER_BOUND' | 'UNINSTRUMENTED';
 
 export type ObservabilitySectionKey = 'truth_health' | 'calibration' | 'decision' | 'economy';
@@ -188,7 +188,7 @@ export function applyObservabilityLoadResult(res: {
   error?: string;
 }): ObservabilityLoadResult {
   if (!res.ok) {
-    return { report: null, error: res.error ?? 'Failed to load intel observability' };
+    return { report: null, error: staffErrorCopy(res.error, 'Failed to load intel observability') };
   }
   const d = res.data as Record<string, unknown> | undefined;
   if (!d || typeof d !== 'object' || !Array.isArray(d.sections)) {
@@ -265,10 +265,10 @@ export function statusLabel(status: InstrumentationStatus): string {
 export function densityGateSummary(gate: DensityGate): string {
   if (gate.certifiable) return 'Density gate: certifiable';
   if (gate.met) {
-    return `Density gate: thresholds met but NOT certifiable — ${gate.uninstrumented.length + gate.upperBound.length} input(s) unmeasured or unproven`;
+    return `Density gate: thresholds met but NOT certifiable: ${gate.uninstrumented.length + gate.upperBound.length} input(s) unmeasured or unproven`;
   }
   const n = gate.failures.length;
-  return `Density gate: not met — ${n} threshold${n === 1 ? '' : 's'} outstanding`;
+  return `Density gate: not met, ${n} threshold${n === 1 ? '' : 's'} outstanding`;
 }
 
 /** How many of a section's figures are not measured at all. */

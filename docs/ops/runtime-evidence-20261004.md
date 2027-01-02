@@ -50,7 +50,7 @@ Claude Code session because egress was refused.
 > API version is therefore unknown to me, and no Trips flag should be enabled
 > until it is known.**"
 
-`docs/architecture/census-compass.md:3393-3397`:
+`docs/architecture/census-compass.md:3392-3396`:
 
 > "**The deployed API is unreachable from here.** `https://portava.replit.app` answers
 > `curl (56) CONNECT tunnel failed, response 403` […] Consequence: the running build
@@ -75,7 +75,7 @@ Replit's edge for every path on a hostname that has no live deployment behind it
 It is not a route-level 404 from the application: a route-level miss would come
 from Express, and the application's only health route is
 `artifacts/api-server/src/routes/health.ts:38`, mounted under `/api`
-(`artifacts/api-server/src/routes/index.ts:168`, `artifacts/api-server/src/app.ts:189`).
+(`artifacts/api-server/src/routes/index.ts:168`, `artifacts/api-server/src/app.ts:191`).
 
 **So the answer to "what build is running at the configured production origin" is
 that no build is running there.** This is stronger than an Autoscale cold-start
@@ -87,7 +87,7 @@ That `portava.replit.app` is the configured production origin is not in doubt �
 it is the only live origin the repository names, in three independent places:
 
 - `.replit:159` — `ALLOWED_ORIGINS = "https://portava.replit.app"`, under `[userenv.production]`, with `.replit:157-158` recording that the travel-buddy.io domains were "retired 2026-08-05 (Portava rebrand) — only the live origin remains"
-- `artifacts/api-server/src/app.ts:38` — `"https://portava.replit.app"` in the CORS fallback list
+- `artifacts/api-server/src/app.ts:39` — `"https://portava.replit.app"` in the CORS fallback list
 - `travel-buddy-standalone/eas.json` — all three build profiles set `EXPO_PUBLIC_API_BASE_URL` to that host, which `docs/architecture/census-layover.md:7201-7202` calls "the base the shipped client is built against, so it is the deployed API by the client's own configuration"
 
 ### §1.1.1 A decoy that must be recorded, because it reads as healthy
@@ -114,10 +114,10 @@ would report this host green while reaching no API at all.** Nothing may treat a
 | 1 | `GET /healthz` on the deployed host | **Yes** (egress open as of today) | Nothing is serving — `404 This app isn't live yet`. And even on a live host it could not identify a build: see row 2 |
 | 2 | A version field in the health response | n/a — **does not exist** | `artifacts/api-server/src/routes/health.ts:38` returns `HealthCheckResponse.parse({ status: "ok" })`. The schema at `lib/api-zod/src/generated/api.ts:15` declares exactly one field, `status`, and `zod.object` strips unknown keys — so a build field added to the handler would be dropped before it reached the wire |
 | 3 | A dedicated `/version`, `/__version`, `/build`, `/readyz` or `/status` route | n/a — **no such route exists** | The only health-family routes in the repository are the four in `artifacts/api-server/src/routes/health.ts` (`/healthz`, `/healthz/cleanup`, `/healthz/delayed-publish`, `/healthz/schedulers`); none carries a build identifier |
-| 4 | A response header carrying a version | n/a — **none** | The only version headers in the server are per-row data versions (`X-Trip-Version` at `artifacts/api-server/src/domain/trips/commands/tripKernel.ts:566`; an `ETag` of a row version at `artifacts/api-server/src/routes/tripReservations.ts:484`). `artifacts/api-server/src/app.ts:28` applies `helmet()`, which removes even `X-Powered-By` |
-| 5 | A commit sha in the build or environment | n/a — **never injected** | No `GIT_SHA`/`COMMIT_SHA`/`BUILD_ID`/`SOURCE_VERSION`/`SENTRY_RELEASE` is read anywhere. `artifacts/api-server/build.mjs` passes no esbuild `define`. `artifacts/api-server/src/sentry-preload.ts:21-36` sets `environment` and `serverName` but no `release`. `scripts/build-production.sh` writes no stamp |
+| 4 | A response header carrying a version | n/a — **none** | The only version headers in the server are per-row data versions (`X-Trip-Version` at `artifacts/api-server/src/domain/trips/commands/tripKernel.ts:566`; an `ETag` of a row version at `artifacts/api-server/src/routes/tripReservations.ts:484`). `artifacts/api-server/src/app.ts:29` applies `helmet()`, which removes even `X-Powered-By` |
+| 5 | A commit sha in the build or environment | n/a — **never injected** | No `GIT_SHA`/`COMMIT_SHA`/`BUILD_ID`/`SOURCE_VERSION`/`SENTRY_RELEASE` is read anywhere. `artifacts/api-server/build.mjs` passes no esbuild `define`. `artifacts/api-server/src/sentry-preload.ts:22-37` sets `environment` and `serverName` but no `release`. `scripts/build-production.sh` writes no stamp |
 | 6 | `package.json` version | n/a — **static** | `artifacts/api-server/package.json:3` is `"version": "0.0.0"`, and `git log -L` on that line returns one commit, `Initial commit`, across 5537 commits. It is also never read at runtime |
-| 7 | A startup log line | **No** — requires Replit log access | No startup line prints a build identifier. The closest are `artifacts/api-server/src/index.ts:113` (`"Server listening"`, port only) and `artifacts/api-server/src/app.ts:218` (frontend catch-all registered, a boolean). Reading them needs the Replit Deployments log pane: **owner only** |
+| 7 | A startup log line | **No** — requires Replit log access | No startup line prints a build identifier. The closest are `artifacts/api-server/src/index.ts:113` (`"Server listening"`, port only) and `artifacts/api-server/src/app.ts:220` (frontend catch-all registered, a boolean). Reading them needs the Replit Deployments log pane: **owner only** |
 | 8 | The Expo OTA manifest — the **only** build-identifying surface that exists | **Yes, attempted** | `travel-buddy-standalone/server/serve.js:404-408` serves `static-build/<platform>/manifest.json`, which `travel-buddy-standalone/scripts/build.js:473-477` stamps with `createdAt` and `launchAsset.key = bundle-<epochMs>-<pid>`. Probed 2026-10-04T12:16:38Z: `HTTP 404`. **Would yield a build *time*, never a commit sha** |
 | 9 | `GET /api/telegraph/diagnostics` | **No** — admin auth required, and we must not authenticate | `artifacts/api-server/src/routes/telegraphDiagnostics.ts:144-153` returns `processUptimeMs`. That dates the *process incarnation*, not the build |
 | 10 | A committed capture of production | **Yes** — 11 of them | `artifacts/api-server/src/lib/capability/snapshots/*-production-schema.json`, newest `20260922-production-schema.json` (`projectRef: ajrurzioarfkagpuxfnb`, `capturedAt: 2026-09-22T16:07:23Z`). Its top-level keys are `$comment, capturedAt, checksums, enums, flags, functions, method, productionMigrationWatermark, projectName, projectRef, tables`. **No commit, no build, no deployed version** — it captures schema and 201 flag values. `productionMigrationWatermark: 20260922155706` is a migration timestamp, i.e. schema state, not code |
@@ -238,7 +238,7 @@ from which deployment — remains unknown (§5.2).
 1. `0fa752ece` is **150 commits** behind `f71cfb85f` (10 by first-parent), not 42.
    It is also not described anywhere in the repository as a "staged deploy
    target": every reference to it — `docs/architecture/census-sensing.md:6228`,
-   `census-layover.md:8441`, `census-media.md:16072`, `census-trust.md:3318`,
+   `census-layover.md:8441`, `census-media.md:16074`, `census-trust.md:3318`,
    `artifacts/api-server/src/test/guardReachability.test.ts:444` — uses it as a
    **census measurement baseline** ("cut from `main` at `0fa752ece`", "MEASURED
    on main at `0fa752ece`"). The "staged deploy target" framing is not supported
@@ -288,7 +288,7 @@ runtime — `.github/workflows/story-retention.yml:12-18`:
 
 The same timestamp is carried at `artifacts/api-server/src/lib/storyRetentionScheduler.ts:42`
 and `:174`, `artifacts/api-server/src/routes/health.ts:196`, and
-`artifacts/api-server/src/test/healthSchedulers.test.ts:342`. **This is a dated,
+`artifacts/api-server/src/test/healthSchedulers.test.ts:343`. **This is a dated,
 committed, measured observation that a production process was alive and serving
 until 2026-09-30T15:30:36Z and stopped at that moment.** It is consistent with
 today's measurement that nothing is serving at the configured origin, and it is
@@ -355,7 +355,7 @@ premise** that converts a repo fact into a production claim, and it is the one
 part of the paragraph that is asserted rather than measured.
 
 The same census is explicit elsewhere that this class of claim is not available
-to it. `docs/architecture/census-compass.md:3396-3397` states the opposite
+to it. `docs/architecture/census-compass.md:3395-3396` states the opposite
 conclusion as a consequence of the egress block:
 
 > "Consequence: the running build cannot be identified, so no flag whose
@@ -547,7 +547,7 @@ than one row matched, so the code is written on the assumption of exactly one
 global row per flag.
 
 The audited writer takes no environment argument either —
-`artifacts/api-server/src/routes/admin.ts:798-802` calls
+`artifacts/api-server/src/routes/admin.ts:799-803` calls
 `toggle_feature_flag_with_audit` with `p_flag`, `p_new_enabled`,
 `p_changed_by_id`, and that function's update is
 `artifacts/api-server/src/migrations/0119_toggle_flag_atomic.sql:38-40`:
@@ -568,7 +568,7 @@ apps are in fact the same database.
 
 Storage is the same project's storage **by construction**, because its origin is
 derived from the same single `SUPABASE_URL` —
-`artifacts/api-server/src/lib/mediaAccess.ts:68-72`:
+`artifacts/api-server/src/lib/mediaAccess.ts:70-74`:
 
 ```ts
 export function publicUrlFor(bucket: string, path: string): string | null {
@@ -737,7 +737,7 @@ it comes from.
 
 15. **"Egress to the deployment is blocked" is no longer true.** Three documents
     name it as the standing blocker
-    (`TRIPS-PRODUCTION-ACTIVATION.md:102-106`, `census-compass.md:3393-3397`,
+    (`TRIPS-PRODUCTION-ACTIVATION.md:102-106`, `census-compass.md:3392-3396`,
     `census-layover.md:7206-7212`), and
     `docs/ops/deployment-backlog-20261004.md:1110` on branch
     `claude/deployment-backlog-map-20261004` repeats it as of 2026-10-04. The
@@ -754,7 +754,7 @@ it comes from.
 | 5.2 | **Which commit was last deployed to production.** Not recoverable from the application at all (§1.3) | The Replit Deployments UI deploy history, which records the commit per deploy | Owner |
 | 5.3 | Whether the six publish commits of 2026-09-04→2026-09-16 (§1.4) targeted the production deployment or another target | The Replit Deployments UI deploy history, cross-referenced against those six shas | Owner |
 | 5.4 | What the Replit Deployments UI actually holds for build and run commands — and in particular **which of the two conflicting committed run commands applies** (`.replit:15` vs `artifacts/api-server/.replit-artifact/artifact.toml:30`, which omits the Sentry preload). `.replit:11-13` says the UI overrides the file; `docs/deployment-readiness.md:34-37` says nothing in the repo can read it | The Replit Deployments UI settings pane | Owner |
-| 5.5 | What `SUPABASE_URL` the live deployment's environment panel holds. Every committed artifact says production (§3.1), but the runtime value is an unread surface | The Replit Deployments environment-variable panel; or, on a live host, any media payload, since `mediaAccess.ts:68-72` builds storage URLs from the live `SUPABASE_URL` origin | Owner |
+| 5.5 | What `SUPABASE_URL` the live deployment's environment panel holds. Every committed artifact says production (§3.1), but the runtime value is an unread surface | The Replit Deployments environment-variable panel; or, on a live host, any media payload, since `mediaAccess.ts:70-74` builds storage URLs from the live `SUPABASE_URL` origin | Owner |
 | 5.6 | Whether `SUPABASE_SERVICE_ROLE_KEY` and `SESSION_SECRET` are set in Replit Secrets. `docs/deployment-readiness.md:143-149` records that both exist only there and that "the only way to find out is a boot that either serves or exits 1" | A boot, observed in the Replit Deployments log pane | Owner |
 | 5.7 | The current live flag state. The newest committed capture is 2026-09-22 (§1.2 row 10); it is not re-read here because reading `ajrurzioarfkagpuxfnb` was out of scope | A read-only `SELECT flag, enabled FROM feature_flags` on the production ref | Owner, or a session authorised to read production |
 | 5.8 | Whether anything was deployed between 2026-09-16 (last recorded publish) and 2026-09-30T15:30:36Z (last evidenced production liveness, §1.5) | The Replit Deployments UI deploy history | Owner |

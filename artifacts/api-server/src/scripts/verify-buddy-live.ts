@@ -1,10 +1,14 @@
 /**
- * One-off live verification of the buddy surface against the live schema
+ * One-off verification of the buddy surface against a real database and API
  * (Task: availability_blocks column fix). Creates an ephemeral Supabase user,
  * exercises apply → me/profile → browse/search, then deletes the user.
  *
- * Run: node --env-file-if-exists=.env --import tsx/esm src/scripts/verify-buddy-live.ts <baseUrl>
+ * Runs only against this machine: a local Supabase stack and an API server
+ * connected to it. The first import refuses everything else with exit code 2.
+ *
+ * Run: node --env-file-if-exists=.env --import tsx/esm src/scripts/verify-buddy-live.ts [baseUrl]
  */
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL!;

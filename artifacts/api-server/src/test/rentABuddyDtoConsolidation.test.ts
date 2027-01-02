@@ -108,7 +108,7 @@ function buddyRow(id: string, userId: string, over: Record<string, unknown> = {}
     categories: ["food"],
     hourly_rate_usd: "20",
     status: "active",
-    admin_status: "active",
+    admin_status: "active", risk_hold: false,
     verified: true,
     verified_at: "2026-01-02T00:00:00.000Z",
     verification_status: "approved",
@@ -151,7 +151,6 @@ function buddyRow(id: string, userId: string, over: Record<string, unknown> = {}
     nightlife_approved: true,
     arrival_approved: true,
     energy_type: "calm",
-    risk_hold: false,
     ...PRIVATE_SENTINELS,
     ...over,
   };
@@ -250,7 +249,7 @@ function offerRow(id: string, buddyUserId: string) {
     included_services: [],
     addons_offered: [],
     payment_mode: "full_in_app",
-    expires_at: "2026-09-01T00:00:00.000Z",
+    expires_at: "2099-09-01T00:00:00.000Z",
     status: "pending",
     accepted_booking_id: null,
     created_at: "2026-08-01T00:00:00.000Z",
@@ -262,7 +261,7 @@ function offerRow(id: string, buddyUserId: string) {
       average_rating: "4.5",
       verified: true,
       buddy_level: "seasoned",
-      cover_photo_url: "https://example.test/cover.jpg",
+      cover_photo_url: "https://example.test/cover.jpg", status: "active", admin_status: "active", risk_hold: false,
       // Present in the fixture on purpose: the fake client ignores the select
       // list, so if the SERVING code ever stopped stripping AND started mapping
       // these, they would show up.
@@ -306,7 +305,11 @@ function buildQuery(spec: TableSpec) {
     select() { return q; },
     insert() { return q; },
     upsert() { return q; },
-    order() { return q; },
+    order(column: string, options: { ascending?: boolean } = {}) {
+      if (column === "id") rows.sort((a, b) => a.id.localeCompare(b.id) * (options.ascending === false ? -1 : 1));
+      return q;
+    },
+    gt(column: string, value: string) { rows = rows.filter(row => row[column] > value); return q; },
     not() { return q; },
     limit(n: number) { rows = rows.slice(0, n); return q; },
     eq(col: string, val: any) { rows = rows.filter((r) => r[col] === val); return q; },
@@ -624,6 +627,15 @@ describe("GET /rent-a-buddy/requests/:requestId/offers — the embedded buddy ca
     assert.equal(a.buddy.averageRating, 4.5);
   });
 
+  it("an offer written with a deposit says what is paid now: the whole price, in the app or in cash", async () => {
+    const paid = async (payment_mode: string) => {
+      const { list } = await offers(state({ rent_buddy_offers: [{ ...offerRow("a", U_A), payment_mode }] }));
+      return [list[0].paymentMode, list[0].depositAmountUsd, list[0].cashBalanceUsd];
+    };
+    assert.deepEqual(await paid("deposit_plus_cash"), ["deposit_plus_cash", 0, 100]);
+    assert.deepEqual(await paid("full_in_app"), ["full_in_app", 0, 0]);
+  });
+
   it("leaves the offer envelope alone", async () => {
     const { list } = await offers(state());
     assert.equal(list[0].proposedPriceUsd, 100);
@@ -697,6 +709,17 @@ describe("blocked people are not served by any of these endpoints", () => {
 // ── The deliberate non-narrowing on POST /match ──────────────────────────────
 
 describe("POST /rent-a-buddy/match keeps reading the columns its ranker gates on", () => {
+  it("ranks an eligible Buddy beyond the old 200-profile cutoff", async () => {
+    const profiles = Array.from({ length: 205 }, (_, index) => {
+      const id = String(index).padStart(3, "0");
+      return buddyRow(id, `user-${id}`, { risk_hold: index < 204 });
+    });
+    const { res, ids } = await run("match", state({ rent_buddy_profiles: profiles }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(ids, ["204"]);
+    assert.equal(res.body.total, 1);
+  });
+
   it("still excludes a risk-held buddy", async () => {
     // risk_hold and admin_status are NOT in BUDDY_PUBLIC_COLUMNS — they are on
     // stripBuddyPrivateFields' own list. CompatibilityScoreService excludes a

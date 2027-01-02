@@ -85,11 +85,11 @@ export async function excludePrivateAuthorPosts<T extends Record<string, any>>(
     // prove any author is public, so every non-viewer author is withheld.
     let privacyReadFailed = false;
     try {
-      const { data, error } = await sc
+      const { data, error } = await readByIds(uniqueOtherAuthorIds, (part) => sc
         .from("profiles")
         .select("id")
-        .in("id", uniqueOtherAuthorIds)
-        .eq("is_private", true);
+        .in("id", part)
+        .eq("is_private", true));
       if (error || !Array.isArray(data)) {
         privacyReadFailed = true;
         privateAuthorIds = [];
@@ -114,11 +114,11 @@ export async function excludePrivateAuthorPosts<T extends Record<string, any>>(
   // ── Step 2: Find which private authors the viewer follows ────────────────
   let approvedSet = new Set<string>();
   try {
-    const { data, error } = await sc
+    const { data, error } = await readByIds(privateAuthorIds, (part) => sc
       .from("user_follows")
       .select("following_id")
       .eq("follower_id", viewerId)
-      .in("following_id", privateAuthorIds);
+      .in("following_id", part));
     // Explicit: a resolved `{data: null, error}` must not read as "follows none
     // of them" by accident — it is the same fail-closed answer, stated on purpose.
     if (error || !Array.isArray(data)) approvedSet = new Set();
@@ -137,3 +137,5 @@ export async function excludePrivateAuthorPosts<T extends Record<string, any>>(
     return !authorId || authorId === viewerId || !excludeSet.has(authorId);
   });
 }
+
+import { readByIds } from "./idParts.js";

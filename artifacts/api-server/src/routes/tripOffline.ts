@@ -37,7 +37,7 @@ import { z } from "zod";
 
 import { requireUser, requireTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { openBookings } from "../server/trips/bookingAnswer.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { executeTripCommand, isTripKernelEnabled, TRIP_KERNEL_FLAG, type TripCommandType } from "../domain/trips/commands/tripKernel.js";
@@ -53,8 +53,8 @@ import {
 } from "../domain/trips/services/TripOfflineBundle.js";
 import { buildTripRouteChainProjection } from "../domain/trips/projections/TripRouteChainProjection.js";
 import { buildTripFreedomProjection } from "../domain/trips/projections/TripFreedomProjection.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withRoutesRequestBudget } from "../domain/trips/contracts/RoutesRequestBudget.js";
+import { withholdDecidedPlanItems, unreadPlanSources, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
+import { mayChangeOthersPlans, planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withRoutesRequestBudget } from "../domain/trips/contracts/RoutesRequestBudget.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripOffline" });
@@ -82,12 +82,12 @@ router.get("/trips/:tripId/offline-bundle", asyncHandler(async (req, res) => {
   if (version === null) { sendTripRefusal(res, "degraded_unavailable", "TRIP_VERSION_UNREADABLE", "The trip carries no version; a bundle without one cannot be told stale"); return; }
 
   const { data: planRows, error: planErr } = await sc.from("trip_plan_items")
-    .select("id, title, status, day_date, starts_at, ends_at, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, status, day_date, starts_at, ends_at, location_name, source_type, source_id, category, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("trip_id", tripId).is("removed_at", null)
     .order("day_date", { ascending: true, nullsFirst: false }).order("starts_at", { ascending: true, nullsFirst: false });
   if (planErr) { log.warn({ err: planErr.message, tripId }, "offline bundle: plan unreadable — refusing"); sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read; a bundle without it would be a lie about the trip"); return; }
   const { data: resRows, error: resErr } = await sc.from("trip_reservations")
-    .select("id, title, location_name, starts_at, status")
+    .select("id, title, location_name, starts_at, status, user_id")
     .eq("trip_id", tripId);
   if (resErr) { log.warn({ err: resErr.message, tripId }, "offline bundle: reservations unreadable — refusing"); sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The reservations could not be read; the critical addresses come from them"); return; }
 
@@ -101,10 +101,10 @@ router.get("/trips/:tripId/offline-bundle", asyncHandler(async (req, res) => {
     commitmentsReading = `${commitments.length} commitment(s) from trip_commitments (2761)`;
   } else {
     commitmentsReading = "trip_operational_projections_enabled is off: commitments are not in this bundle";
-  }
+  } const planTimes = await planTimesById(sc, tripId, planRows as any[]);
   // §81: another member's private place travels in the bundle as a slot.
-  const plans: BundlePlan[] = withholdPrivatePlanItems((planRows ?? []) as any[], await planItemAccessFor(sc, tripId, user.id)).map((p) => ({ id: String(p.id), title: String(p.title ?? ""), status: String(p.status ?? ""), dayDate: p.day_date ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null }));
-  const reservations = ((resRows ?? []) as any[]).filter((r) => r.status !== "cancelled" && r.status !== "dismissed")
+  const planAccess = await planItemAccessFor(sc, tripId, user.id); const shownPlans = withholdDecidedPlanItems((planRows ?? []) as any[], planAccess); if (!shownPlans) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read; a bundle without it would be a lie about the trip"); return; } const may = await mayChangeOthersPlans(sc, tripId, user.id, (planRows ?? []) as any[]); const plans: BundlePlan[] = shownPlans.map((p) => ({ id: String(p.id), title: String(p.title ?? ""), status: String(p.status ?? ""), dayDate: p.day_date ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null, ...may(p.id) }));
+  const bookings = await openBookings(sc, user.id, (resRows ?? []) as any[]); const reservations = bookings.open.filter((r) => r.status !== "cancelled" && r.status !== "dismissed")
     .map((r) => ({ id: String(r.id), title: String(r.title ?? ""), locationName: r.location_name ?? null, startsAt: r.starts_at ?? null }));
 
   // 2794 / §18.1: open meeting checkpoints ride the bundle when the gate is on.
@@ -113,8 +113,8 @@ router.get("/trips/:tripId/offline-bundle", asyncHandler(async (req, res) => {
   // TR337, TR341): §62's route chain and the §7.3 windows, both read under the
   // same gate, each as its own §21.2 decision; either failing to read is said,
   // not refused — the plan and the addresses still travel.
-  const routeAndContext = await withRoutesRequestBudget({ userId: user.id, tripId }, () => readRouteAndContextForBundle(sc, tripId, gate.enabled, user.id)); // §82: the chain and the windows share one routing budget
-  const bundle = buildOfflineBundle({ tripId, sourceTripVersion: version, commitments, plans, reservations, meetingPoints, ...routeAndContext }, Date.now());
+  const routeAndContext = { planTimes, ...(await withRoutesRequestBudget({ userId: user.id, tripId }, () => readRouteAndContextForBundle(sc, tripId, gate.enabled, user.id))) }; // §82: the chain and the windows share one routing budget
+  const bundle = { ...buildOfflineBundle({ tripId, sourceTripVersion: version, commitments, plans, plansUnread: unreadPlanSources(planAccess, (planRows ?? []) as any[]).length > 0, reservations, bookingsNotShown: bookings.notShown, meetingPoints, viewerId: user.id, storedPlans: (planRows ?? []) as any[], ...routeAndContext }, Date.now()), viewerId: user.id };
   const signed = signOfflineBundle(bundle, secret);
   res.json({ ...signed, readings: { commitments: commitmentsReading, selectedRoute: bundle.notCarried.selectedRoute, certifiedContext: bundle.contents.certifiedContext.windowsReading, staleness: bundleStaleness(bundle, Date.now(), version).detail } });
 }));
@@ -164,13 +164,13 @@ async function readOpenMeetingPointsForBundle(sc: any, tripId: string, userId: s
   if (!(await tripOperationalProjectionsGate(sc)).enabled) return [];
   const { data: rows, error } = await sc.from("trip_meeting_checkpoints").select("id, label, lat, lng, meet_at, purpose").eq("trip_id", tripId).eq("status", "open");
   if (error) { log.warn({ err: error.message, tripId }, "offline bundle: trip_meeting_checkpoints unreadable — carrying none"); return []; }
-  const ids = ((rows ?? []) as any[]).map((r) => String(r.id));
+  const ids = ((rows ?? []) as any[]).map((r) => String(r.id)); const told = await openPointsToldTo(sc, tripId, userId, ids); if (!told) { log.warn({ tripId }, "offline bundle: who is on the trip now unreadable — carrying no meeting point"); return []; }
   const mine = new Map<string, string>();
   if (ids.length > 0) {
     const { data: parts } = await sc.from("trip_meeting_checkpoint_participants").select("checkpoint_id, arrival_state").in("checkpoint_id", ids).eq("user_id", userId);
     for (const p of ((parts ?? []) as any[])) mine.set(String(p.checkpoint_id), String(p.arrival_state));
   }
-  return ((rows ?? []) as any[]).map((r) => ({
+  return ((rows ?? []) as any[]).filter((r) => told.has(String(r.id))).map((r) => ({
     id: String(r.id), label: String(r.label ?? ""), lat: Number(r.lat), lng: Number(r.lng), meetAt: r.meet_at ?? null,
     purpose: (r.purpose ?? "regroup") as BundleMeetingPoint["purpose"], myArrivalState: mine.get(String(r.id)) ?? null,
   }));
@@ -217,6 +217,8 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
     const verified = secret ? verifyOfflineBundle(b, parsed.data.bundle.signature, secret) : false;
     if (!verified) {
       bundleReport = { verified: false, stale: null, reasonCode: "TRIP_OFFLINE_BUNDLE_STALE", detail: secret ? "the bundle's signature does not verify; it is not a bundle this server issued" : "no signing secret is configured; the bundle cannot be verified" };
+    } else if (b.tripId !== tripId || b.viewerId !== user.id) {
+      bundleReport = { verified:false, stale:null, reasonCode:"TRIP_OFFLINE_BUNDLE_STALE", detail:"Refresh the offline copy for this traveler and trip." };
     } else {
       const st = bundleStaleness(b, now, currentVersion);
       bundleReport = { verified: true, stale: st.stale, reasonCode: st.reasonCode, because: st.because, detail: st.detail };
@@ -230,7 +232,7 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
   // silently did nothing.
   const kernelOn = await isTripKernelEnabled(sc);
   const results: Array<Record<string, unknown>> = [];
-  let version = currentVersion;
+  let version = currentVersion; const own = new Map<number, number>(); // from which version to which one the person's own operations have led
   for (const c of classified) {
     const op = c.operation;
     if (c.decision !== "replay") {
@@ -249,12 +251,12 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
       results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: "TRIP_KERNEL_UNAVAILABLE", detail: `${TRIP_KERNEL_FLAG} is off: the queue is held and nothing was applied`, currentVersion: version });
       continue;
     }
-    const result = await executeTripCommand(sc, {
+    const refused = await planItemRefusalOfCommand(sc, { tripId, userId: user.id, type: op.type, payload: op.payload }); if (refused) { results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: refused.reason, detail: refused.message, currentVersion: version }); continue; } let expected = op.expectedTripVersion ?? null; while (expected !== null && own.has(expected)) expected = own.get(expected)!; const result = await executeTripCommand(sc, {
       commandId: randomUUID(),
       tripId,
       actorUserId: user.id,
       actorRole: "user",
-      expectedTripVersion: op.expectedTripVersion ?? null,
+      expectedTripVersion: expected, // a change of somebody else in between leaves a gap, and is still a conflict
       idempotencyKey: op.idempotencyKey,
       type: op.type as TripCommandType,
       payload: op.payload,
@@ -262,10 +264,10 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
       correlationId: asTripCorrelationId(op.operationId), // the queue's operationId is schema-checked as a uuid
     });
     if (result.ok) {
-      version = Math.max(version, result.version);
+      version = Math.max(version, result.version); if (expected !== null && result.version === expected + 1) own.set(expected, result.version);
       results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: true, duplicate: result.duplicate, version: result.version, eventId: result.eventId, detail: result.duplicate ? "already applied: the receipt for this idempotency key was returned and no second transition happened (§22.4)" : c.detail });
     } else {
-      results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: result.reason, detail: result.detail ?? null, currentVersion: result.currentVersion ?? version, expectedVersion: result.expectedVersion ?? op.expectedTripVersion ?? null });
+      results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: result.reason, detail: result.detail ?? null, currentVersion: result.currentVersion ?? version, expectedVersion: result.expectedVersion ?? expected });
     }
   }
   res.json({
@@ -292,12 +294,12 @@ async function applySetOperation(
 ): Promise<{ ok: true; effect: "added" | "already_present" | "removed" | "already_absent"; detail: string } | { ok: false; detail: string }> {
   const placeId = String(payload.placeId ?? "");
   const { data: existing, error: readErr } = await sc
-    .from("trip_saved_places").select("id").eq("trip_id", tripId).eq("user_id", userId).eq("place_id", placeId).maybeSingle();
+    .from("trip_saved_places").select("id").eq("trip_id", tripId).eq("user_id", userId).in("place_id", storedCopyIds(placeId)).maybeSingle();
   if (readErr) return { ok: false, detail: `the saved set could not be read: ${readErr.message}` };
   if (type === "SAVE_IDEA") {
-    if (existing) return { ok: true, effect: "already_present", detail: "already in the set: nothing to add" };
+    if (existing) return { ok: true, effect: "already_present", detail: "already in the set: nothing to add" }; const answer = await mayListForCrew(sc, userId, placeId); if (answer.listed !== "yes") return { ok: false, detail: answer.listed === "no" ? "this place can't be added to a list other people see" : "whether this place may be on a shared list could not be read" };
     const { error } = await sc.from("trip_saved_places").insert({
-      trip_id: tripId, user_id: userId, place_id: placeId, place_name: String(payload.placeName ?? ""), place_type: (payload.placeType as string | undefined) ?? null,
+      trip_id: tripId, user_id: userId, place_id: answer.storedId, place_name: String(payload.placeName ?? ""), place_type: (payload.placeType as string | undefined) ?? null,
       lat: (payload.lat as number | null | undefined) ?? null, lng: (payload.lng as number | null | undefined) ?? null, notes: (payload.notes as string | undefined) ?? null,
     });
     if (error) {
@@ -315,4 +317,4 @@ async function applySetOperation(
 }
 
 export default router;
-import { asTripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+import { mayListForCrew, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js"; import { openPointsToldTo } from "../domain/trips/services/TripOpenMeetingPoints.js"; import { planItemRefusalOfCommand } from "../server/trips/planItemCommands.js"; import { asTripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves

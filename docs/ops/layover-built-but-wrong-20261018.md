@@ -69,7 +69,7 @@ Source: the census-integrity parser's current grades (`CENSUS_INTEGRITY_DUMP=W`)
 | L242 | Shadow mode in real environments before high-confidence rollout | Rollout modes built; 3784 unapplied, seeded legacy; shadow cohort is the owner's flip (OQ-L242-1, OQ-7). |
 | L251 | Rate-limit and trust-weight community operational observations | Observation-channel rate limit and trust weighting: the channel is closed until 3513. |
 | L252 | Outlier detection for implausible queue/transport claims | Outlier rejection inside `reconcile`: as L84 (3513). |
-| L254 | Verified/trusted requirements for high-risk Buddy/marketplace interactions | The buddies list sits behind rent_buddy_enabled, which is FALSE in production. |
+| L254 | Verified/trusted requirements for high-risk Buddy/marketplace interactions | The buddies list sits behind rent_buddy_enabled, which was FALSE in production then (Corrected 2026-12-30: read it again; the list also has its own switch for specialists). |
 | L257 | Validate all external event payloads and deduplicate by stable source keys | As L92: 2981 + ingest flag + producer secret. |
 | L263 | Duplicate events — unique dedup key / source event id | Dedup index applied and proven; W on the ingest flag (2981 unapplied). |
 | L269 | Discovery — only show experiences from the certified action universe in Layover mode | Certified action universe gates Discovery; layover_discovery_mode_enabled FALSE (2971 applied) pending deployment verification. |
@@ -150,7 +150,7 @@ Source: the census-integrity parser's current grades (`CENSUS_INTEGRITY_DUMP=W`)
 | L267 | Trips — detect connection; show Layover card/status; pass flight segments into session creation | Card, pill and trip link built; nothing detects a connection and no flight segment exists to pass (Trips legs unpopulated). |
 | L268 | Compass — tool access to certified context; proactive OpportunityEvents; explanation/clarification | Tools removed from the layover door by L-CL02d; OpportunityEvents (L98) and clarification (L114) are C. |
 | L270 | Map — safe envelope, plan route, return state, airport digital-twin layers | Map has envelope ring and return state; plan route needs routing; digital-twin layers need airport topology data. |
-| L273 | Rent a Buddy — layover-specialist services after the safety/time gate; strict boundaries | Gate built; no `layover` category in Rent-a-Buddy's vocabulary (text[] column, no migration needed) - adding/granting one is the Rent-a-Buddy owner's call; rent_buddy_enabled FALSE. |
+| L273 | Rent a Buddy — layover-specialist services after the safety/time gate; strict boundaries | Gate built; no `layover` category in Rent-a-Buddy's vocabulary (text[] column, no migration needed) - adding/granting one is the Rent-a-Buddy owner's call; rent_buddy_enabled FALSE (Corrected 2026-12-30: then; the category exists since). |
 | L281 | SECURITY_WAIT_HIGH | SECURITY_WAIT_HIGH is emitted only by liveConditionsFrom, which no production producer feeds. |
 | L282 | RETURN_ROUTE_UNRELIABLE | RETURN_ROUTE_UNRELIABLE wired; no provider/probe enabled. |
 | L285 | DATA_STALE | DATA_STALE emitted only from liveConditionsFrom (LayoverAirportTruth.ts:681); no producer. |

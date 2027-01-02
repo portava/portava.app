@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+// Ask the API to settle an unconfirmed refund from the provider's own records. It never sends a refund. Portava's part of the fee
+// may go back with one that was made by hand, and what is still due of it for a lost dispute of the same charge with any.
+const [id, ...args] = process.argv.slice(2);
+const { RAB_API_URL, RAB_ADMIN_TOKEN } = process.env;
+function usage() {
+  console.error("Set RAB_API_URL and RAB_ADMIN_TOKEN. Usage: reconcile-refund <refund-uuid> --reason <why> [--reference <provider refund id>]");
+  process.exit(2);
+}
+if (!RAB_ADMIN_TOKEN?.trim() || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id ?? "") || ![2, 4].includes(args.length)) usage();
+const options = new Map();
+for (let i = 0; i < args.length; i += 2) options.set(args[i], args[i + 1].trim());
+const reason = options.get("--reason"), reference = options.get("--reference");
+if (options.size !== args.length / 2 || [...options.keys()].some(k => !["--reason", "--reference"].includes(k)) ||
+    !reason || reason.length < 5 || reason.length > 2000 || (reference !== undefined && !/^[\w.:-]{1,255}$/.test(reference))) usage();
+
+let url;
+try { url = new URL(RAB_API_URL); } catch { usage(); }
+if (url.username || url.password || url.search || url.hash ||
+    !(url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))) usage();
+url.pathname = url.pathname.replace(/\/+$/, "") + "/admin/rent-a-buddy/refunds/" + id + "/reconcile";
+fetch(url, {
+  method: "POST", redirect: "error", signal: AbortSignal.timeout(120_000),
+  headers: { Authorization: "Bearer " + RAB_ADMIN_TOKEN, "Content-Type": "application/json" },
+  body: JSON.stringify({ reason, ...(reference === undefined ? {} : { reference }) }),
+}).then(async response => {
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    console.error("Not settled (HTTP " + response.status + (result?.error ? ", " + result.error : "") + "). " + (result?.message ?? "Run it again to find out."));
+    process.exitCode = 1;
+    return;
+  }
+  if (result?.refundId !== id.toLowerCase() || !["made", "pending", "failed", "not_made"].includes(result?.outcome)) throw Error("Unconfirmed result");
+  const { refundId, outcome, state, refundRef, reconciliationId, replayed } = result;
+  console.log(JSON.stringify({ refundId, outcome, state, refundRef, reconciliationId, replayed }));
+  // Settled means a final answer. One the provider has not finished is recorded, and stays blocked.
+  if (outcome === "pending") { console.error("The provider has not finished this refund. It stays blocked. Run this again later."); process.exitCode = 1; }
+}).catch(() => {
+  console.error("No confirmation. Whether anything was recorded, or Portava's part of the fee went back, is not known. No refund was sent. Run this again to find out.");
+  process.exitCode = 1;
+});

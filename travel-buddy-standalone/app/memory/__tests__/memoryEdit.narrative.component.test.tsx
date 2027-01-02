@@ -1,4 +1,6 @@
 import React from 'react';
+import { expectSeparateAction } from "../../../src/__fixtures__/accessibilityGroup.ts";
+
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import EditMemoryScreen from '../edit.tsx';
 import { _resetMemoryOperationIds } from '../../../src/services/memories.ts';
@@ -13,7 +15,7 @@ const mockToken = jest.fn();
 const mockAuthListeners = new Set<(event: string, session: unknown) => void>();
 
 jest.mock('expo-router', () => { return {
-  router: { back: (...args: unknown[]) => mockBack(...args) },
+  router: { canGoBack: () => true, back: (...args: unknown[]) => mockBack(...args) },
   useLocalSearchParams: () => ({ id: mockMemoryId }), Redirect: () => null,
 }; });
 jest.mock('react-native-safe-area-context', () => { return {
@@ -189,7 +191,7 @@ describe('Memory owner editor — deterministic draft adoption', () => {
     await openEditor(); await preview(); await fireEvent.press(screen.getByText('Use draft'));
     saveReply = async () => { throw new TypeError('Offline'); };
     await fireEvent.press(screen.getByTestId('memory-edit-save-btn'));
-    await screen.findByText('Offline');
+    await screen.findByText('Your changes could not be confirmed. Check your connection and try again.');
     const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 120000);
     try {
       saveReply = async () => reply({ memory: memory() });
@@ -203,7 +205,11 @@ describe('Memory owner editor — deterministic draft adoption', () => {
 
   it('preserves existing location clearing and a manual save without requesting a draft', async () => {
     await openEditor();
-    await fireEvent.press(screen.getByTestId('memory-edit-location-clear'), { stopPropagation: jest.fn() });
+    expectSeparateAction(screen.getByTestId('memory-edit-location-row'));
+    const clear = screen.getByRole('button', { name: 'Clear location' });
+    expectSeparateAction(clear);
+    await fireEvent.press(clear);
+    expect(screen.queryByTestId('memory-edit-location-clear')).toBeNull();
     await fireEvent.press(screen.getByTestId('memory-edit-save-btn'));
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
     expect(patches()[0].body).toMatchObject({ locationCity: null, locationCountry: null, locationLat: null, locationLng: null, placeId: null });

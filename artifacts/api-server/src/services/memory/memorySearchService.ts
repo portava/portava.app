@@ -116,13 +116,13 @@ export const MEMORY_SEARCH_INTENTS = ["mine", "mine_place", "public", "crew_trip
  * Two thirds of that question turned out to be already answered in the schema,
  * and the remaining third is answered here by construction:
  *
- *  - "somebody who has since left the trip" is not a state this system has.
- *    `trip_members.status` permits 'removed'/'left' (migration 0078) and
- *    NOTHING writes them: REMOVE_PARTICIPANT and DECLINE_INVITE both
- *    `DELETE FROM public.trip_members`, and the only UPDATEs anywhere are role
- *    changes. A departed member is simply not crew, and the durable record of
- *    the departure is the `trip.participant_removed` event row, not a tombstone
- *    on the membership. So the union is over `acceptedCrewOfTrip` and inherits
+ *  - "somebody who has since left the trip" is not crew any more.
+ *    REMOVE_PARTICIPANT and DECLINE_INVITE both `DELETE FROM
+ *    public.trip_members`. A person who leaves themself keeps a row with status
+ *    'left' (LEAVE_TRIP, D18-2), which a reviewed return needs and which is not
+ *    crew. The durable record of a removal is the `trip.participant_removed`
+ *    event row, of a departure the `trip.participant_left` one.
+ *    So the union is over `acceptedCrewOfTrip` and inherits
  *    that rule rather than restating it — the same rule the §23 visibility
  *    ladder (`memoryReadPolicy.ts`) and `GET /trips/:tripId/memories/recap`
  *    already apply.
@@ -466,10 +466,10 @@ export async function runMemorySearch(
         return refuse("audience_unavailable", `the audience ladder could not read memories: ${(error as any)?.message ?? "no row array"}`, true);
       }
       for (const row of data as any[]) canonical.set(row.id as string, row);
-    }
+    } const owners = await askOwners(sc, viewerId, [...canonical.values()].map((r) => r.owner_id as string), undefined, "memory search"); if (owners.unreadable) return refuse("audience_unavailable", "the audience ladder could not read the account of an owner", true);
     const verdicts = await Promise.all(result.value.hits.map((hit) => {
       const row = canonical.get(hit.memory_id);
-      return row ? canReadMemory(sc, row, viewerId, "public_feed") : Promise.resolve(false);
+      return row ? canReadMemory(sc, row, viewerId, "public_feed", undefined, undefined, owners) : Promise.resolve(false);
     }));
     const cleared = result.value.hits.filter((_h, i) => verdicts[i]);
     return { ok: true, value: { ...result.value, hits: cleared, target, audience_withheld_count: result.value.hits.length - cleared.length, people_complete: !blockState.unreadable } };
@@ -765,8 +765,8 @@ export async function runCrewMemorySearch(
         };
       }
       for (const row of data as any[]) canonical.set(row.id as string, row);
-    }
-
+    } const owners = await askOwners(sc, viewerId, [...canonical.values()].map((r) => r.owner_id as string), undefined, "memory search in a trip");
+    if (owners.unreadable) return { ok: false, reason: "audience_unavailable", retryable: true, detail: `the audience ladder could not read the account of an owner for trip ${tripId}` };
     const verdicts = await Promise.all(merged.map(async (hit) => {
       const row = canonical.get(hit.memory_id);
       // A row we cannot find is a row we cannot clear. The derivative said it
@@ -775,7 +775,7 @@ export async function runCrewMemorySearch(
       if (!row) return false;
       const owner = ownerOfHit.get(hit.memory_id);
       if (owner !== undefined && owner === viewerId) return true;
-      return canReadMemory(sc, row, viewerId, "trip");
+      return canReadMemory(sc, row, viewerId, "trip", undefined, undefined, owners);
     }));
     cleared = merged.filter((_h, i) => verdicts[i]);
     audienceWithheld = merged.length - cleared.length;
@@ -977,3 +977,5 @@ export async function refuseUnresolvedEntities(
   }
   return null;
 }
+
+import { askOwners } from "../../lib/contentOwnerAccounts.js";

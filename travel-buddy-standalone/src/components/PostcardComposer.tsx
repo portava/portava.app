@@ -1,4 +1,4 @@
-import { getPostcardUploadQueue } from '../services/media/postcardUploadQueue.ts';
+import { getPostcardUploadQueue, type PostcardUploadQueue, type QueueEvent } from '../services/media/postcardUploadQueue.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
 import { composerDraftKey } from '../services/localComposerDraft.ts';
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
@@ -20,9 +20,9 @@ import { isPostcardDraft, postcardDraftNonempty, type PostcardDraft } from '../s
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet,
-  ActivityIndicator, Alert, Image, ScrollView, PanResponder,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet,
+  Alert, Image, ScrollView, PanResponder,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import { WritingAssistControl } from '../platform/input-assistance/compass/WritingAssistControl.tsx';
@@ -30,7 +30,7 @@ import { AI_WRITING_FIELD_IDS } from '../platform/input-assistance/compass/compa
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { X, Camera, ImageIcon, PlayCircle, ChevronDown, MapPin, Minus, Plus, Stamp as StampIcon } from 'lucide-react-native';
+import { X, Camera, Check, ImageIcon, PlayCircle, ChevronDown, Eye, MapPin, Minus, Plus, Stamp as StampIcon } from 'lucide-react-native';
 import {
   validatePostcardMedia,
   type PostcardVisibility,
@@ -39,12 +39,12 @@ import { validateMedia } from '../services/media.ts';
 import { readFileBlob } from '../services/media/uploadHttp.ts';
 import { normalizePickedAsset, prepareImageForUpload } from '../services/media/mediaProcessing.ts';
 import { isResumableMediaUploadEnabled } from '../services/media/uploadTransportFlag.ts';
-import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
+import { aspect, avatar, color, layout } from '../theme/tokens.ts'; import { brand, displayText, voice } from '../theme/brand.ts'; import { choice, DANGER, DANGER_GROUND, sheet } from './ui/formKit.tsx'; import { TiltHeading } from './ui/TiltHeading.tsx'; import { IconTicket } from './WayTile.tsx';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
-import { postcardLocationFields } from './postcardLocation.ts'; import { layoverPostcardPlaceLabel, type LayoverPostcardSource } from './layover/layoverPostcard.ts'; // census-layover L275 — placeToLocationFields is reached through postcardLocationFields
+import { notifyHeldPost, notifyPlaceHidden, placeHiddenWords } from './heldPostNotice.ts'; import { postcardLocationFields } from './postcardLocation.ts'; import { layoverPostcardPlaceLabel, type LayoverPostcardSource } from './layover/layoverPostcard.ts'; // census-layover L275 — placeToLocationFields is reached through postcardLocationFields
 import { StampPickerSheet } from './StampPickerSheet.tsx';
 import { StampOverlayBadge } from './StampOverlayBadge.tsx';
 import {
@@ -132,42 +132,35 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
   const [showVis, setShowVis] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const abortedRef = useRef(false);
+  const uploadAttempt = useRef(0);
+  const screenActive = useRef(visible);
   // §37 background upload (uploadTransportFlag; ships OFF): the job id this
   // composer is watching, and its queue subscription. Closing the composer
   // unsubscribes — it does NOT cancel: the queue owns the upload.
   const queuedJobRef = useRef<string | null>(null);
   const queueUnsubRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => queueUnsubRef.current?.(), []);
+  useEffect(() => {
+    screenActive.current = visible;
+    return () => { screenActive.current = false; stopWatchingQueue(); };
+  }, [visible]);
   const { pickMedia } = useMediaPicker();
-  const recoveryChecked = useRef(false);
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0);
   const [recoveringUpload, setRecoveringUpload] = useState(true);
   useEffect(() => {
-    if (!visible) { recoveryChecked.current = false; return; }
-    if (!draft.ready || recoveryChecked.current) return;
-    recoveryChecked.current = true;
+    if (!visible) { setRecoveringUpload(true); setPhase('pick'); return; }
+    if (!draft.ready) return;
     const jobId = draft.value.uploadJobId;
     if (!jobId) { setRecoveringUpload(false); return; }
     let active = true;
-    void getPostcardUploadQueue().then(async queue => {
-      const job = (await queue.list()).find(value => value.id === jobId);
-      if (!active || !owner?.isCurrent()) return;
-      if (!job || ['failed','cancelled'].includes(job.stage)) { setRecoveringUpload(false); return; }
-      if (job.stage === 'done') { await draft.clear(initial, draft.value); setRecoveringUpload(false); return; }
-      publicationRequested.current = true; setPhase('uploading'); queuedJobRef.current = jobId; setRecoveringUpload(false);
-      queueUnsubRef.current = queue.subscribe(event => {
-        if (!active || !owner.isCurrent() || event.job.id !== jobId) return;
-        if (typeof event.progress === 'number') setProgress(event.progress);
-        if (event.job.stage === 'done') { void draft.clear(initial, draft.value); stopWatchingQueue(); resetUpload(); onSuccess(); }
-        else if (['failed','cancelled'].includes(event.job.stage)) { publicationRequested.current = false; stopWatchingQueue(); resetUpload(); }
-        else if (event.job.retryable) setError('Upload paused. Close and reopen to retry.');
-      });
-      await queue.resumePending();
-    }).catch(() => { if (active) { setError('Saved upload could not be read. Reopen this draft to retry.'); } });
+    setError(null);
+    publicationRequested.current = true;
+    void getPostcardUploadQueue().then(queue => {
+      if (active && owner?.isCurrent()) return watchUpload(queue, draft.value, jobId, true);
+    }).catch(() => { if (active && owner?.isCurrent()) pauseRecovery(); });
     return () => { active = false; stopWatchingQueue(); };
-    // Reconcile once per visible visit; editing the recovered draft must not restart its upload.
+    // Reconcile on opening or explicit retry. Draft edits never restart a job.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft.ready, visible]);
+  }, [draft.ready, visible, recoveryAttempt]);
 
   const restoredPreview = useRef<string | null>(null);
   const assetRecoveryActive = useRef(true);
@@ -176,14 +169,17 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
   const restored = useRef(false);
   useEffect(() => { if (!visible) { selectionVersion.current++; restored.current = false; releaseDraftPreview(restoredPreview.current); restoredPreview.current = null; } }, [visible]);
   useEffect(() => {
-    if (!visible || !draft.ready || restored.current) return; restored.current = true;
+    if (!visible || !draft.ready || recoveringUpload || phase !== 'pick' || restored.current) return; restored.current = true;
     const saved = draft.value.asset;
     if (saved && userId) void restoreDraftAsset(saved.recoveryUri ?? saved.uri, userId).then(uri => {
       if (!assetRecoveryActive.current || !owner?.isCurrent()) { releaseDraftPreview(uri); return; }
       restoredPreview.current = uri;
-      draft.setValue(previous => previous.asset === saved ? { ...previous, asset: { ...saved, uri } } : previous);
+      // A native draft may have moved after an iOS update. Browser previews
+      // are temporary object URLs and keep the original durable reference.
+      const asset = uri.startsWith('file://') ? { ...saved, uri, recoveryUri: uri } : { ...saved, uri };
+      draft.setValue(previous => previous.asset === saved ? { ...previous, asset } : previous);
     }).catch(() => setError('Saved media could not be restored. Your caption is kept; select the media again.'));
-  }, [draft.ready, draft.value.asset, draft.setValue, userId, owner, visible]);
+  }, [draft.ready, draft.value.asset, draft.setValue, userId, owner, visible, recoveringUpload, phase]);
 
   async function pickPostcardMedia() {
     const version = ++selectionVersion.current;
@@ -234,7 +230,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
         ? {
             ...ov,
             scale: clamp(
-              ov.scale + dir * STAMP_OVERLAY_SCALE_STEP,
+              Number((ov.scale + dir * STAMP_OVERLAY_SCALE_STEP).toFixed(6)),
               STAMP_OVERLAY_MIN_SCALE,
               STAMP_OVERLAY_MAX_SCALE,
             ),
@@ -245,10 +241,12 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
 
   function resetUpload() {
     setPhase('pick'); setProgress(0); setError(null);
-    // Do not reset cancellation while an async continuation may still run.
+    setMentionSuggestions([]); setMentionVisible(false); setMentionLoading(false);
   }
   async function cancelUpload() {
-    publicationRequested.current = false; abortedRef.current = true;
+    // A later Post tap cannot revive a cancelled encoder or enqueue.
+    uploadAttempt.current++;
+    publicationRequested.current = false;
     const jobId = queuedJobRef.current;
     if (jobId) await cancelQueuedJob(jobId);
     resetUpload();
@@ -355,24 +353,31 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
   }
 
   async function handlePost() {
-    if (!asset || !draft.ready || recoveringUpload || !owner?.isCurrent() || owner.ownerId !== userId || phase === 'uploading') return;
-    publicationRequested.current = true; setError(null); setPhase('uploading'); setProgress(0); abortedRef.current = false;
+    if (publicationRequested.current || !asset || !draft.ready || recoveringUpload || !owner?.isCurrent() || owner.ownerId !== userId || phase === 'uploading') return;
+    const attempt = ++uploadAttempt.current;
+    publicationRequested.current = true; setError(null); setPhase('uploading'); setProgress(0);
     try {
-      const upload = await withinServerEnvelope(asset);
-      if (!upload || abortedRef.current || !owner.isCurrent()) { publicationRequested.current = false; return; }
+      const upload = await withinServerEnvelope(asset, attempt);
+      if (attempt !== uploadAttempt.current || !owner.isCurrent()) return;
+      if (!upload) { publicationRequested.current = false; return; }
       // Encoders return cache files; queue recovery needs its own durable copy.
       const uploadUri = await preserveDraftAsset(upload.uri, owner);
-      if (abortedRef.current || !owner.isCurrent()) {
+      if (attempt !== uploadAttempt.current || !owner.isCurrent()) {
         if (uploadUri !== (asset.recoveryUri ?? asset.uri)) await discardDraftAsset(uploadUri, owner.ownerId);
         return;
       }
-      await postThroughQueue({ ...upload, uri: uploadUri });
+      await postThroughQueue({ ...upload, uri: uploadUri }, attempt);
+    } catch {
+      if (attempt !== uploadAttempt.current || !owner.isCurrent()) return;
+      publicationRequested.current = false;
+      record('upload_failed', 'storage');
+      setError('Could not save this upload on your device. Check available storage and try again.');
+      setPhase('pick');
     }
-    catch { publicationRequested.current = false; record('upload_failed', 'storage'); setError('Your upload could not be saved on this device. Check available storage and try again.'); setPhase('pick'); }
   }
 
   /** The picked asset, brought inside the server's envelope — or null (error already shown). */
-  async function withinServerEnvelope(picked: PickedAsset): Promise<PickedAsset | null> {
+  async function withinServerEnvelope(picked: PickedAsset, attempt: number): Promise<PickedAsset | null> {
     if (picked.isVideo) return (await compressVideoForUpload(picked)).video; // §37 MD282: the SAME asset unless a compressor module is in the binary AND its switch is on (both absent today)
     const prepared = await prepareImageForUpload(
       normalizePickedAsset({
@@ -386,6 +391,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
         type: 'image',
       }),
     );
+    if (attempt !== uploadAttempt.current || !owner?.isCurrent()) return null;
     if (!prepared.ok) {
       setError(prepared.message);
       setPhase('pick');
@@ -421,8 +427,9 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
    * persists it before the first request and resumes it after a closed screen,
    * a backgrounded app or a relaunch. This composer only WATCHES the job.
    */
-  async function postThroughQueue(upload: PickedAsset) {
+  async function postThroughQueue(upload: PickedAsset, attempt: number) {
     const queue = await getPostcardUploadQueue();
+    if (attempt !== uploadAttempt.current || !owner?.isCurrent()) return;
     const submitted = draft.value;
     const job = await queue.enqueue({
       draftKey: userId ? composerDraftKey(userId, `postcard:${tripId ?? ''}:${layover?.sessionId ?? ''}`) : undefined,
@@ -444,44 +451,104 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       location: { ...postcardLocationFields(place, layover), ...tripFields },
       addToPassport: true,
       stampOverlay: stampOverlay && !upload.isVideo ? completePayloadFromDraft(stampOverlay) : undefined,
-    }, { start: false });
+    }, { start: false, owner });
     if (!job) {
+      if (attempt !== uploadAttempt.current || !owner.isCurrent()) return;
+      publicationRequested.current = false;
       setError('Please sign in to continue');
       setPhase('pick');
       return;
     }
-    if (abortedRef.current || !owner?.isCurrent()) { await queue.cancel(job.id); return; }
+    if (attempt !== uploadAttempt.current || !owner.isCurrent()) { await queue.cancel(job.id); return; }
     draft.setValue(previous => ({ ...previous, uploadJobId: job.id }));
     if (!await draft.persist()) { await queue.cancel(job.id); throw new Error('Draft save failed'); }
-    queuedJobRef.current = job.id;
-    queueUnsubRef.current?.();
-    const receive = (e: import('../services/media/postcardUploadQueue.ts').QueueEvent) => {
-      if (e.job.id !== job.id) return;
-      if (typeof e.progress === 'number') setProgress(e.progress);
-      if (e.job.stage === 'done') {
-        stopWatchingQueue();
-        const warning =
-          e.job.result?.stampOverlayApplied === false ? stampOverlayErrorMessage(e.job.result.stampOverlayError) : null;
-        void draft.clear(initial, { ...submitted, uploadJobId: job.id }).then(cleared => { if (cleared && owner) void discardDraftAsset(submitted.asset?.recoveryUri ?? submitted.asset?.uri, owner.ownerId); });
-        resetUpload();
-        onSuccess();
-        if (warning) Alert.alert('Posted without stamp', warning);
-      } else if (e.job.stage === 'failed' || e.job.stage === 'cancelled') {
-        publicationRequested.current = false; stopWatchingQueue();
-        setError(e.job.lastError ?? 'Upload failed');
-        setPhase('pick');
-      } else if (e.job.retryable) {
-        setError(e.job.lastError ?? 'Waiting for a connection — your upload will continue.');
-      }
-    };
-    queueUnsubRef.current = queue.subscribe(receive);
-    // A fast job may have finished between enqueue's durable acknowledgement and subscription.
-    const latest = (await queue.list()).find(row => row.id === job.id);
-    if (latest) receive({ job: latest });
-    void queue.resumePending().catch(() => { if (owner?.isCurrent()) setError('Upload paused. Reopen this draft to retry.'); });
+    if (attempt !== uploadAttempt.current || !owner.isCurrent()) { await queue.cancel(job.id); return; }
+    if (!screenActive.current) {
+      // The app owns this queued job. Only a visible visit can consume its result.
+      void queue.resumePending().catch(() => { /* The durable job retries on foreground. */ });
+      return;
+    }
+    await watchUpload(queue, { ...submitted, uploadJobId: job.id }, job.id, false);
   }
 
+  // Subscribe first so the read of the durable job cannot miss a foreground
+  // completion. Only this watcher may settle it, even if both paths report it.
+  async function watchUpload(queue: PostcardUploadQueue, submitted: PostcardDraft,
+    jobId: string, reopening: boolean) {
+    stopWatchingQueue();
+    queuedJobRef.current = jobId;
+    let eventSeen = false;
+    let settled = false;
+    const current = () => queueUnsubRef.current === unsubscribe && owner?.isCurrent();
+    const receive = (e: QueueEvent, snapshot = false) => {
+      if (!current() || settled || e.job.id !== jobId || e.job.accountId !== owner?.ownerId) return;
+      if (!snapshot) eventSeen = true;
+      if (e.job.stage === 'done' && !e.job.cancelRequested) {
+        settled = true;
+        setRecoveringUpload(true);
+        setPhase('pick');
+        const warning = e.job.result?.stampOverlayApplied === false ? stampOverlayErrorMessage(e.job.result.stampOverlayError) : null;
+        void draft.clear(initial, submitted).then(cleared => {
+          if (!current()) return;
+          if (!cleared) { pauseRecovery(); return; }
+          stopWatchingQueue();
+          publicationRequested.current = false;
+          setRecoveringUpload(false);
+          resetUpload();
+          if (owner) void discardDraftAsset(submitted.asset?.recoveryUri ?? submitted.asset?.uri, owner.ownerId);
+          // Reconcile an already finished job without replaying a previous visit's success.
+          if (!reopening || !snapshot) {
+            onSuccess();
+            const held = e.job.result?.postStatus, hidden = placeHiddenWords(e.job.result?.exactPlaceHidden);
+            if (held?.startsWith('pending_')) notifyHeldPost(held, [warning && `Posted without stamp. ${warning}`, hidden].filter(Boolean).join('\n\n'));
+            else if (warning) Alert.alert('Posted without stamp', [warning, hidden].filter(Boolean).join('\n\n')); else if (hidden) notifyPlaceHidden(hidden);
+          }
+        });
+        return;
+      }
+      setRecoveringUpload(false);
+      if (e.job.stage === 'failed' || e.job.stage === 'cancelled') {
+        settled = true;
+        stopWatchingQueue();
+        publicationRequested.current = false;
+        resetUpload();
+        setError(e.job.lastError ?? 'Upload failed');
+        return;
+      }
+      publicationRequested.current = true;
+      setPhase('uploading');
+      if (typeof e.progress === 'number') setProgress(e.progress);
+      if (e.paused || e.job.retryable) setError(e.job.lastError ?? 'Upload paused. Reopen this draft to retry.');
+    };
+    const unsubscribe = queue.subscribe(receive);
+    queueUnsubRef.current = unsubscribe;
+    try {
+      const latest = (await queue.list()).find(row => row.id === jobId && row.accountId === owner?.ownerId);
+      if (!current() || settled) return;
+      if (!eventSeen) {
+        if (!latest) { pauseRecovery(); return; }
+        receive({ job: latest }, true);
+      }
+    } catch {
+      if (current() && !settled && !eventSeen) pauseRecovery();
+      if (!eventSeen) return;
+    }
+    if (!current() || settled) return;
+    void queue.resumePending().catch(() => {
+      if (current() && !settled) setError('Upload paused. Reopen this draft to retry.');
+    });
+  }
+
+  function pauseRecovery() {
+    stopWatchingQueue();
+    setPhase('pick');
+    setRecoveringUpload(true);
+    setError('Saved upload could not be read. Check it again before editing.');
+  }
+
+  const checkingJob = phase === 'pick' && recoveringUpload && !!draft.value.uploadJobId;
   const visLabel = VISIBILITIES.find((v) => v.key === visibility)?.label ?? 'Public';
+  const cityLabel = place?.country ? `${place.name}, ${place.country}` : place?.name ?? 'Search for a city';
   const progressPct = Math.round(progress * 100);
   const editorLayout =
     stampOverlay && previewSize
@@ -489,37 +556,38 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       : null;
 
   return (
-    <Modal
+    <Modal keepsText
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
-    >
-      <View style={[s.root, { paddingTop: insets.top }]}>
+    ><ClockRoom sheet />
+      <View style={s.root}>
         {/* Header */}
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close postcard composer" style={s.headerBtn} onPress={handleClose} hitSlop={8}>
-            <X size={22} color={color.ink} />
+          <TiltHeading style={s.headerTitle} lead="New" accent="Postcard" size={42} accentColor={brand.strong} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Close postcard composer" style={({ pressed }) => [sheet.close, pressed && choice.pressed]} onPress={handleClose} hitSlop={8}>
+            <X size={22} strokeWidth={2.3} color={brand.ink} />
           </Pressable>
-          <Text style={s.headerTitle}>New Postcard</Text>
-          {phase === 'pick' && asset ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Publish postcard"
-              style={s.postBtn}
-              onPress={handlePost}
-              disabled={!asset || !draft.ready || recoveringUpload}
-            >
-              <Text style={s.postBtnText}>Post</Text>
-            </Pressable>
-          ) : (
-            <View style={{ width: 60 }} />
-          )}
         </View>
 
-        {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-        {phase === 'pick' && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" onPress={() => void discardDraft()}><Text>Discard draft</Text></Pressable> : null}
-        {phase === 'pick' && (
+        {draft.error ? <Text accessibilityRole="alert" style={[s.errorText, s.line]}>{draft.error}</Text> : null}
+        {checkingJob && (
+          <View style={s.uploadingWrap}>
+            {error ? (
+              <>
+                <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.main, pressed && choice.pressed]} onPress={() => {
+                  setError(null);
+                  setRecoveryAttempt(attempt => attempt + 1);
+                }}>
+                  <Text style={sheet.mainText}>Check saved upload again</Text>
+                </Pressable>
+              </>
+            ) : <Text accessibilityLiveRegion="polite" style={s.uploadingTitle}>Checking saved upload…</Text>}
+          </View>
+        )}
+        {phase === 'pick' && !checkingJob && (
           <KeyboardSafeView
             offset={insets.top}
             scrollViewProps={{ style: { flex: 1 } }}
@@ -527,13 +595,13 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           >
             {/* Error */}
             {error && (
-              <View style={s.errorBanner}>
-                <Text style={s.errorText}>{error}</Text>
-              </View>
+              <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>
             )}
 
             {/* Preview or picker */}
             {asset ? (
+              // The card as it will be: a picture with a white edge.
+              <View style={s.card}>
               <View
                 style={s.previewWrap}
                 onLayout={(e) => {
@@ -552,7 +620,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                 />
                 {asset.isVideo && (
                   <View style={s.playOverlay}>
-                    <PlayCircle size={48} color="#fff" />
+                    <PlayCircle size={54} strokeWidth={2} color={brand.paper} />
                   </View>
                 )}
                 {/* Placed stamp + invisible drag target (photos only) */}
@@ -577,20 +645,24 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                     )}
                   </>
                 )}
-                <Pressable style={s.changeBtn} onPress={pickPostcardMedia} hitSlop={8}>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [s.changeBtn, pressed && choice.pressed]} onPress={pickPostcardMedia} hitSlop={8}>
                   <Text style={s.changeBtnText}>Change</Text>
                 </Pressable>
               </View>
+              </View>
             ) : (
-              <View style={s.pickerArea}>
-                <Text style={s.pickerHint}>Photo or video (up to 100 MB)</Text>
+              <View style={s.card}>
+                <View style={s.pickerArea}>
+                  <IconTicket icon={ImageIcon} width={96} />
+                  <Text style={s.pickerHint}>Photo or video (up to 100 MB)</Text>
+                </View>
                 <View style={s.pickerBtns}>
-                  <Pressable style={s.pickerBtn} onPress={pickPostcardMedia}>
-                    <Camera size={28} color={color.signal} />
+                  <Pressable accessibilityRole="button" style={({ pressed }) => [s.pickerBtn, s.pickerMain, pressed && choice.pressed]} onPress={pickPostcardMedia}>
+                    <Camera size={22} strokeWidth={2.3} color={brand.ink} />
                     <Text style={s.pickerBtnText}>Camera</Text>
                   </Pressable>
-                  <Pressable style={s.pickerBtn} onPress={pickPostcardMedia}>
-                    <ImageIcon size={28} color={color.signal} />
+                  <Pressable accessibilityRole="button" style={({ pressed }) => [s.pickerBtn, pressed && choice.pressed]} onPress={pickPostcardMedia}>
+                    <ImageIcon size={22} strokeWidth={2.3} color={brand.ink} />
                     <Text style={s.pickerBtnText}>Library</Text>
                   </Pressable>
                 </View>
@@ -614,7 +686,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   value={caption}
                   onChangeText={setCaption}
                   placeholder="Where did you go? What did you do?"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={brand.secondary}
                   multiline
                   maxLength={2000}
                   surface="post"
@@ -630,80 +702,118 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
 
                 {/* City — universal canonical location picker */}
                 <Text style={s.label}>City</Text>
-                <Pressable style={s.visSelector} onPress={() => { if (!layover) setCityPickerOpen(true); }} testID={layover ? 'postcard-layover-place' : undefined}>
-                  <View style={s.cityValue}>
-                    <MapPin size={16} color={place ? color.signal : color.mute} />
-                    <Text
-                      style={[s.visSelectorText, s.cityValueText, !place && !layover && s.cityPlaceholder]}
-                      numberOfLines={1}
-                    >
-                      {layover ? layoverPostcardPlaceLabel(layover) : place
-                        ? place.country ? `${place.name}, ${place.country}` : place.name
-                        : 'Search for a city'}
-                    </Text>
+                {layover ? (
+                  <View style={s.row} testID="postcard-layover-place" accessible accessibilityRole="text">
+                    <MapPin size={22} strokeWidth={2.3} color={brand.ink} />
+                    <Text style={s.rowText}>{layoverPostcardPlaceLabel(layover)}</Text>
                   </View>
-                  {layover ? null : place ? (
+                ) : (
+                  <View style={[s.row, place && s.rowSet]}>
                     <Pressable
-                      onPress={(e) => {
-                        // RN-web bubbles nested presses to the parent Pressable —
-                        // without this, clearing would immediately reopen the picker.
-                        e.stopPropagation();
-                        setPlace(null);
-                      }}
-                      hitSlop={10}
+                      style={({ pressed }) => [s.cityPicker, pressed && choice.pressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={place ? `Change city, ${cityLabel}` : cityLabel}
+                      onPress={() => setCityPickerOpen(true)}
                     >
-                      <X size={16} color={color.mute} />
+                      <MapPin size={22} strokeWidth={2.3} color={place ? brand.accent : brand.ink} />
+                      <Text style={[s.rowText, place && s.rowTextSet]}>{cityLabel}</Text>
+                      {!place && <ChevronDown size={22} strokeWidth={2.3} color={brand.ink} />}
                     </Pressable>
-                  ) : (
-                    <ChevronDown size={16} color={color.mute} />
-                  )}
-                </Pressable>
+                    {place && (
+                      <Pressable style={({ pressed }) => [s.cityClear, pressed && choice.pressed]} accessibilityRole="button" accessibilityLabel="Clear city" onPress={() => setPlace(null)}>
+                        <X size={20} strokeWidth={2.3} color={brand.paper} />
+                      </Pressable>
+                    )}
+                  </View>
+                )}
 
                 {/* Passport stamp — optional overlay placed on the photo */}
                 {!asset.isVideo && (
                   <>
                     <Text style={s.label}>Passport stamp</Text>
                     {!stampOverlay ? (
-                      <Pressable style={s.stampAddBtn} onPress={() => setStampPickerOpen(true)}>
-                        <StampIcon size={16} color={color.signal} />
-                        <Text style={s.stampAddText}>Add a stamp (optional)</Text>
+                      <Pressable style={({ pressed }) => [s.row, pressed && choice.pressed]} accessibilityRole="button" onPress={() => setStampPickerOpen(true)}>
+                        <StampIcon size={22} strokeWidth={2.3} color={brand.ink} />
+                        <Text style={s.rowText}>Add a stamp (optional)</Text>
                       </Pressable>
                     ) : (
                       <View style={s.stampControls}>
                         <View style={s.stampMetaRow}>
-                          <Text style={s.stampName} numberOfLines={1}>{stampOverlay.label}</Text>
-                          <Pressable onPress={() => setStampPickerOpen(true)} hitSlop={6}>
+                          <Text
+                            style={s.stampName}
+                            numberOfLines={1}
+                            accessible
+                            accessibilityLabel={`${stampOverlay.label}, stamp position`}
+                            accessibilityValue={{ text: `${Math.round(stampOverlay.x * 100)}% from left, ${Math.round(stampOverlay.y * 100)}% from top` }}
+                            accessibilityActions={[
+                              { name: 'left', label: 'Move stamp left' },
+                              { name: 'right', label: 'Move stamp right' },
+                              { name: 'up', label: 'Move stamp up' },
+                              { name: 'down', label: 'Move stamp down' },
+                            ]}
+                            onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                              const dx = actionName === 'left' ? -1 : actionName === 'right' ? 1 : 0;
+                              const dy = actionName === 'up' ? -1 : actionName === 'down' ? 1 : 0;
+                              if (dx || dy) setStampOverlay(ov => ov && ({
+                                ...ov,
+                                ...clampOverlayPosition(Number((ov.x + dx * 0.02).toFixed(6)), Number((ov.y + dy * 0.02).toFixed(6))),
+                              }));
+                            }}
+                          >{stampOverlay.label}</Text>
+                          <Pressable accessibilityRole="button" accessibilityLabel="Replace stamp" onPress={() => setStampPickerOpen(true)} style={s.stampActionBtn} hitSlop={6}>
                             <Text style={s.stampAction}>Replace</Text>
                           </Pressable>
-                          <Pressable onPress={() => setStampOverlay(null)} hitSlop={6}>
-                            <Text style={[s.stampAction, { color: color.mute }]}>Remove</Text>
+                          <Pressable accessibilityRole="button" accessibilityLabel="Remove stamp" onPress={() => setStampOverlay(null)} style={s.stampActionBtn} hitSlop={6}>
+                            <Text style={s.stampAction}>Remove</Text>
                           </Pressable>
                         </View>
+                        {stampOverlay.printId && <Text style={s.stampHint}>This links to your public design, including its inscription. Editing it or making it private removes this print.</Text>}
                         <View style={s.stampChipRow}>
-                          {STAMP_OVERLAY_STYLES.map((st) => (
+                          {STAMP_OVERLAY_STYLES.filter(st => !stampOverlay.printId || st.key === 'original').map((st) => (
                             <Pressable
                               key={st.key}
-                              style={[s.stampChip, stampOverlay.style === st.key && s.stampChipActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: stampOverlay.style === st.key }} {...webState({ selected: stampOverlay.style === st.key })}
+                              style={[s.stampChip, stampOverlay.style === st.key && choice.on]}
                               onPress={() => setStampOverlay({ ...stampOverlay, style: st.key })}
                             >
-                              <Text style={[s.stampChipText, stampOverlay.style === st.key && s.stampChipTextActive]}>
+                              <Text style={[choice.text, stampOverlay.style === st.key && choice.textOn]}>
                                 {st.label}
                               </Text>
                             </Pressable>
                           ))}
                         </View>
                         <View style={s.stampToolRow}>
-                          <Pressable style={s.stampTool} onPress={() => resizeStamp(-1)} hitSlop={6}>
-                            <Minus size={14} color={color.ink} />
+                          <Pressable
+                            style={s.stampTool}
+                            accessibilityRole="button"
+                            accessibilityLabel="Decrease stamp size"
+                            accessibilityValue={{ text: `${Math.round(stampOverlay.scale * 100)}%` }}
+                            disabled={stampOverlay.scale <= STAMP_OVERLAY_MIN_SCALE}
+                            onPress={() => resizeStamp(-1)}
+                            hitSlop={6}
+                          >
+                            <Minus size={20} strokeWidth={2.4} color={brand.ink} />
                           </Pressable>
-                          <Pressable style={s.stampTool} onPress={() => resizeStamp(1)} hitSlop={6}>
-                            <Plus size={14} color={color.ink} />
+                          <Pressable
+                            style={s.stampTool}
+                            accessibilityRole="button"
+                            accessibilityLabel="Increase stamp size"
+                            accessibilityValue={{ text: `${Math.round(stampOverlay.scale * 100)}%` }}
+                            disabled={stampOverlay.scale >= STAMP_OVERLAY_MAX_SCALE}
+                            onPress={() => resizeStamp(1)}
+                            hitSlop={6}
+                          >
+                            <Plus size={20} strokeWidth={2.4} color={brand.ink} />
                           </Pressable>
                           <View style={{ flex: 1 }} />
                           {STAMP_OVERLAY_CORNERS.map((c) => (
                             <Pressable
                               key={c.key}
-                              style={s.stampCorner}
+                              style={[s.stampCorner, stampOverlay.x === c.x && stampOverlay.y === c.y && s.stampCornerOn]}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Move stamp, ${c.label}`}
+                              accessibilityState={{ selected: stampOverlay.x === c.x && stampOverlay.y === c.y }} {...webState({ selected: stampOverlay.x === c.x && stampOverlay.y === c.y })}
                               onPress={() => setStampOverlay({ ...stampOverlay, x: c.x, y: c.y })}
                               hitSlop={4}
                             >
@@ -711,7 +821,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                             </Pressable>
                           ))}
                         </View>
-                        <Text style={s.stampHint}>Drag the stamp on the photo to position it.</Text>
+                        <Text style={s.stampHint}>Drag the stamp on the photo or choose a corner.</Text>
                       </View>
                     )}
                   </>
@@ -719,36 +829,53 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
 
                 {/* Visibility */}
                 <Text style={s.label}>Visibility</Text>
-                <Pressable
-                  style={s.visSelector}
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: showVis }} {...webState({ expanded: showVis })}
+                  style={({ pressed }) => [s.row, pressed && choice.pressed]}
                   onPress={() => setShowVis((v) => !v)}
                 >
-                  <Text style={s.visSelectorText}>{visLabel}</Text>
-                  <ChevronDown size={16} color={color.mute} />
+                  <Eye size={22} strokeWidth={2.3} color={brand.ink} />
+                  <Text style={s.rowText}>{visLabel}</Text>
+                  <ChevronDown size={22} strokeWidth={2.3} color={brand.ink} />
                 </Pressable>
                 {showVis && (
-                  <View style={s.visDropdown}>
+                  <View style={s.visOptions}>
                     {visibilities.map((v) => (
                       <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: Boolean(visibility === v.key) }} {...webState({ selected: Boolean(visibility === v.key) })}
                         key={v.key}
-                        style={[s.visOption, visibility === v.key && s.visOptionActive]}
+                        style={({ pressed }) => [s.visOption, visibility === v.key && s.visOptionActive, pressed && choice.pressed]}
                         onPress={() => { setVisibility(v.key); setShowVis(false); }}
                       >
-                        <Text style={[s.visOptionText, visibility === v.key && s.visOptionTextActive]}>
+                        <Text style={[s.rowText, visibility === v.key && s.rowTextSet]}>
                           {v.label}
                         </Text>
+                        {visibility === v.key && <Check size={20} strokeWidth={2.4} color={brand.accent} />}
                       </Pressable>
                     ))}
                   </View>
                 )}
               </View>
             )}
+            {draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" style={({ pressed }) => [s.discard, pressed && choice.pressed]} onPress={() => void discardDraft()}><Text style={s.discardText}>Discard draft</Text></Pressable> : null}
           </KeyboardSafeView>
         )}
+        {phase === 'pick' && !checkingJob && asset ? (
+          <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Publish postcard"
+              style={({ pressed }) => [sheet.main, (!draft.ready || recoveringUpload) && sheet.mainOff, pressed && choice.pressed]}
+              onPress={handlePost}
+              disabled={!asset || !draft.ready || recoveringUpload}
+            >
+              <Text style={[sheet.mainText, (!draft.ready || recoveringUpload) && sheet.mainTextOff]}>Post</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {phase === 'uploading' && (
           <View style={s.uploadingWrap}>
-            <ActivityIndicator size="large" color={color.signal} />
             <Text style={s.uploadingTitle}>
               {progressPct < 5 ? 'Preparing upload…' : `Uploading ${progressPct}%`}
             </Text>
@@ -757,12 +884,13 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
             <View style={s.progressTrack}>
               <View style={[s.progressFill, { width: `${progressPct}%` }]} />
             </View>
+            {error && <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>}
 
-            <Pressable
-              style={s.cancelUploadBtn}
+            <Pressable accessibilityRole="button"
+              style={({ pressed }) => [sheet.second, pressed && choice.pressed]}
               onPress={() => { void cancelUpload(); }}
             >
-              <Text style={s.cancelUploadText}>Cancel</Text>
+              <Text style={sheet.secondText}>Cancel</Text>
             </Pressable>
           </View>
         )}
@@ -786,7 +914,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           onSelect={(opt) => {
             setStampOverlay((prev) =>
               prev
-                ? { ...draftFromOption(opt), style: prev.style, x: prev.x, y: prev.y, scale: prev.scale }
+                ? { ...draftFromOption(opt), style: opt.printId ? 'original' : prev.style, x: prev.x, y: prev.y, scale: prev.scale }
                 : draftFromOption(opt),
             );
             setStampPickerOpen(false);
@@ -802,10 +930,10 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
 /** Dot position inside the little corner-preset buttons. */
 function cornerDotPos(key: string): { top?: number; bottom?: number; left?: number; right?: number } {
   switch (key) {
-    case 'tl': return { top: 3, left: 3 };
-    case 'tr': return { top: 3, right: 3 };
-    case 'bl': return { bottom: 3, left: 3 };
-    default: return { bottom: 3, right: 3 };
+    case 'tl': return { top: 7, left: 7 };
+    case 'tr': return { top: 7, right: 7 };
+    case 'bl': return { bottom: 7, left: 7 };
+    default: return { bottom: 7, right: 7 };
   }
 }
 
@@ -824,135 +952,72 @@ function stampOverlayErrorMessage(code?: string): string {
   }
 }
 
+const COLUMN = { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center' } as const;
+
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
+  header: { ...COLUMN, flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14 },
+  headerTitle: { flex: 1 },
+  scrollContent: { ...COLUMN, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 32, gap: 22 },
+  footer: { ...COLUMN, paddingHorizontal: 20, paddingTop: 10, backgroundColor: brand.paper },
+  line: { marginHorizontal: 20, marginBottom: 12 },
+  errorText: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: DANGER, backgroundColor: DANGER_GROUND, borderRadius: 20, padding: 16, overflow: 'hidden' },
+
+  // The same card as in PostcardsTab and on the page of a postcard.
+  card: {
+    backgroundColor: brand.paper, borderRadius: 10, padding: 12,
+    shadowColor: brand.ink, shadowOpacity: 0.2, shadowRadius: 20, shadowOffset: { width: 0, height: 9 }, elevation: 8,
   },
-  headerBtn: { width: 60, alignItems: 'flex-start' },
-  headerTitle: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
-  postBtn: {
-    width: 60, backgroundColor: color.signal,
-    borderRadius: radius.pill, paddingVertical: 8, alignItems: 'center',
-  },
-  postBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
-  scrollContent: { paddingBottom: 40 },
-  errorBanner: {
-    backgroundColor: '#FEE2E2', marginHorizontal: space.lg, marginTop: space.md,
-    borderRadius: radius.md, padding: space.md,
-  },
-  errorText: { ...t.small, color: '#B91C1C' },
-  previewWrap: {
-    marginHorizontal: space.lg, marginTop: space.md,
-    borderRadius: radius.lg, overflow: 'hidden',
-    height: 280, backgroundColor: color.haze,
-  },
+  previewWrap: { width: '100%', aspectRatio: aspect.card, borderRadius: 4, overflow: 'hidden', backgroundColor: brand.ink },
   preview: { ...StyleSheet.absoluteFillObject },
-  playOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.25)',
-  },
-  changeBtn: {
-    position: 'absolute', top: 10, right: 10,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6,
-  },
-  changeBtnText: { ...t.small, color: '#fff', fontWeight: '600' },
-  pickerArea: {
-    marginHorizontal: space.lg, marginTop: space.lg,
-    borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.haze,
-    borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center',
-    paddingVertical: 48, gap: space.xl,
-  },
-  pickerHint: { ...t.small, color: color.mute },
-  pickerBtns: { flexDirection: 'row', gap: space.xl },
-  pickerBtn: { alignItems: 'center', gap: space.sm, paddingHorizontal: space.xl, paddingVertical: space.md },
-  pickerBtnText: { ...t.bodyStrong, color: color.ink },
-  form: { paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.md },
-  label: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 2 },
-  captionInput: {
-    ...t.body, color: color.ink,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, minHeight: 96, textAlignVertical: 'top',
-  },
-  textInput: {
-    ...t.body, color: color.ink,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, height: 48,
-  },
-  visSelector: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, height: 48,
-  },
-  visSelectorText: { ...t.body, color: color.ink },
-  cityValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1, marginRight: space.sm },
-  cityValueText: { flexShrink: 1 },
-  cityPlaceholder: { color: color.faint },
-  visDropdown: {
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    overflow: 'hidden', ...shadow.card,
-  },
-  visOption: { paddingVertical: 14, paddingHorizontal: space.md, backgroundColor: color.paper },
-  visOptionActive: { backgroundColor: color.haze },
-  visOptionText: { ...t.body, color: color.ink },
-  visOptionTextActive: { fontWeight: '700', color: color.signal },
-  uploadingWrap: {
-    flex: 1, alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: space.xl, gap: space.xl,
-  },
-  uploadingTitle: { ...t.heading, color: color.ink, textAlign: 'center' },
-  progressTrack: {
-    width: '100%', height: 6, backgroundColor: color.haze,
-    borderRadius: 3, overflow: 'hidden',
-  },
-  progressFill: { height: '100%', backgroundColor: color.signal, borderRadius: 3 },
-  cancelUploadBtn: {
-    paddingHorizontal: space.xl, paddingVertical: space.md,
-    borderRadius: radius.pill, borderWidth: 1.5, borderColor: color.mute,
-  },
-  cancelUploadText: { ...t.bodyStrong, color: color.ink },
+  playOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.3)' },
+  changeBtn: { position: 'absolute', top: 10, right: 10, minHeight: 44, justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.72)', borderRadius: 22, paddingHorizontal: 18, paddingVertical: 10 },
+  changeBtnText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
+  pickerArea: { minHeight: 320, borderRadius: 4, backgroundColor: brand.ink, alignItems: 'flex-start', justifyContent: 'space-between', gap: 40, padding: 20 },
+  pickerHint: { ...displayText(30), color: brand.paper },
+  pickerBtns: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: 14, paddingBottom: 2 },
+  pickerBtn: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, minHeight: 56, borderRadius: 28, backgroundColor: brand.soft, paddingHorizontal: 20, paddingVertical: 14 },
+  pickerMain: { backgroundColor: brand.orange },
+  pickerBtnText: { ...voice.button, color: brand.ink },
+
+  form: { gap: 10 },
+  label: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.5, color: brand.ink, marginTop: 10 },
+  // Written on the page itself, as large as it is read on the card.
+  captionInput: { fontSize: 23, lineHeight: 30, fontWeight: '700', letterSpacing: -0.6, color: brand.ink, borderBottomWidth: 2, borderColor: brand.ink, paddingHorizontal: 0, paddingTop: 6, paddingBottom: 14, minHeight: 104, textAlignVertical: 'top' },
+
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, borderRadius: 22, backgroundColor: brand.soft, paddingHorizontal: 18, paddingVertical: 15 },
+  rowSet: { backgroundColor: brand.ink },
+  rowText: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  rowTextSet: { color: brand.paper },
+  cityPicker: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, margin: -15, marginHorizontal: -18, paddingHorizontal: 18, paddingVertical: 15, minHeight: 58 },
+  cityClear: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', marginVertical: -8, marginRight: -8, backgroundColor: brand.inkLine },
+  visOptions: { gap: 8 },
+  visOption: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: 20, backgroundColor: brand.soft, paddingHorizontal: 18, paddingVertical: 14 },
+  visOptionActive: { backgroundColor: brand.ink },
+
+  uploadingWrap: { ...COLUMN, flex: 1, justifyContent: 'center', paddingHorizontal: 24, gap: 22 },
+  uploadingTitle: { ...displayText(40), color: brand.ink, fontVariant: ['tabular-nums'] },
+  progressTrack: { width: '100%', height: 10, backgroundColor: brand.soft, borderRadius: 5, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: brand.orange, borderRadius: 5 },
 
   // ── Stamp overlay controls ────────────────────────────────────────────────
-  stampAddBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.haze,
-    borderRadius: radius.md, padding: space.md, height: 48,
-  },
-  stampAddText: { ...t.body, color: color.signal, fontWeight: '600' },
-  stampControls: {
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, gap: space.sm,
-  },
-  stampMetaRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  stampName: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  stampAction: { ...t.small, color: color.signal, fontWeight: '700' },
-  stampChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  stampChip: {
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill,
-    paddingHorizontal: 12, paddingVertical: 6,
-  },
-  stampChipActive: { borderColor: color.signal, backgroundColor: 'rgba(255,77,46,0.08)' },
-  stampChipText: { ...t.small, color: color.ink },
-  stampChipTextActive: { color: color.signal, fontWeight: '700' },
-  stampToolRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  stampTool: {
-    width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, borderWidth: 1, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  stampCorner: {
-    width: 26, height: 26, borderRadius: 6, borderWidth: 1, borderColor: color.haze,
-  },
-  stampCornerDot: {
-    position: 'absolute', width: 7, height: 7, borderRadius: 2,
-    backgroundColor: color.signal,
-  },
-  stampHint: { ...t.small, color: color.faint },
+  stampControls: { borderRadius: 24, backgroundColor: brand.soft, padding: 18, gap: 14 },
+  stampMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 },
+  stampName: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.45, color: brand.ink, flexGrow: 1, flexShrink: 1, flexBasis: 120 },
+  stampActionBtn: { minHeight: 44, justifyContent: 'center' },
+  stampAction: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink, textDecorationLine: 'underline' },
+  stampChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  stampChip: { minHeight: 44, justifyContent: 'center', borderRadius: 22, backgroundColor: brand.paper, paddingHorizontal: 17, paddingVertical: 10 },
+  stampToolRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  stampTool: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  stampCorner: { width: 40, height: 40, borderRadius: 12, backgroundColor: brand.paper },
+  stampCornerOn: { backgroundColor: brand.ink },
+  stampCornerDot: { position: 'absolute', width: 12, height: 12, borderRadius: 4, backgroundColor: brand.orange },
+  stampHint: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  discard: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  discardText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: brand.secondary, textDecorationLine: 'underline' },
 });
 
 // §37 MD282 (census-media §37): device video compression seam. Imported at the TAIL so the
 // lines census-media cites in this file do not move; ESM hoists imports.
-import { compressVideoForUpload } from '../services/media/videoCompression.ts';
+import { compressVideoForUpload } from '../services/media/videoCompression.ts'; import { webState } from '../lib/spokenOnWeb.ts';

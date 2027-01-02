@@ -33,13 +33,14 @@ export async function imageVariantsFixture() {
   const sc: any = {
     from(table: string) {
       const filters: Array<(row: any) => boolean> = [];
-      let cap = Infinity;
+      let cap = Infinity, sorted = (_a: any, _b: any) => 0;
       const result = () => failures.has(table) ? { data: null, error: { code: "synthetic_read_failed" } } : {
-        data: structuredClone((tables[table] ?? []).filter(row => filters.every(filter => filter(row))).slice(0, cap)), error: null };
+        data: structuredClone((tables[table] ?? []).filter(row => filters.every(filter => filter(row))).sort(sorted).slice(0, cap)), error: null };
       const builder: any = thenable(result);
       Object.assign(builder, { select: () => builder, eq(column: string, value: unknown) { filters.push(row => row[column] === value); return builder; },
         in(column: string, values: unknown[]) { filters.push(row => values.includes(row[column])); return builder; },
         contains(column: string, value: Record<string, unknown>) { filters.push(row => Object.entries(value).every(([key, expected]) => row[column]?.[key] === expected)); return builder; },
+        order(column: string, how: { ascending?: boolean } = {}) { sorted = (a, b) => String(a[column]).localeCompare(String(b[column])) * (how.ascending === false ? -1 : 1); return builder; },
         limit(value: number) { cap = value; return builder; },
         async maybeSingle() { const reply = result(); return { data: reply.data?.[0] ?? null, error: reply.error }; },
         or() { return builder; } });

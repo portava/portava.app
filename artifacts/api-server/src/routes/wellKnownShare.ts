@@ -13,19 +13,19 @@
  *   GET /.well-known/assetlinks.json
  *   GET /u/:username
  *   GET /passport/:username
- *   GET /posts/:id  /trips/:id  /event/:id  /place/:id  /memory/:id  /stamp/:id
+ *   GET /posts/:id  /trips/:id (and /trip/:id)  /event/:id  /place/:id  /memory/:id  /stamp/:id
  *   GET /gems/:id   /buddy/:id  /shared-moments/:id  /plan/:id
  *
  * Association files
  * ─────────────────
  * Apple and Google verify deep links by fetching these two files over HTTPS
- * from the web origin baked into app.json. The identifiers live in the EAS
- * credential store, not the repo, so they come from deployment env vars:
+ * from the web origin baked into app.json. Deployment settings identify
+ * the signed apps that may handle links:
  *
- *   APPLE_APP_ID_PREFIX   Apple Developer Team ID (e.g. "A1B2C3D4E5"),
+ *   APPLE_APP_ID_PREFIX   App ID prefix from the signed application-identifier,
  *                         prefixed onto the bundle id to form the AASA appID.
- *   ANDROID_CERT_SHA256   Signing-cert SHA-256 fingerprint(s), colon-separated
- *                         hex; comma-separate multiple certs.
+ *   ANDROID_CERT_SHA256   SHA-256 of each installed APK signer, comma separated.
+ *                         Check Play App Signing separately from direct APKs.
  *
  * When a value is missing we return 503 rather than a syntactically valid
  * file with placeholder IDs: a wrong appID/fingerprint makes Apple and Google
@@ -49,23 +49,27 @@
  * generic card at 200 instead.
  */
 
+import { mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { resolveProfileVisibility } from "../lib/profileVisibility.js"; import { readStampPresenceView } from "../services/passport/stampPresenceView.js";
-import { nameVisibleFor } from "../lib/publicIdentity.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../lib/memoryLocationPrecision.js"; // §10 on the Memory preview (lane R, 2026-10-07)
+import { nameVisibleFor } from "../lib/publicIdentity.js"; import { loadAudienceCeilings, rowAtNonOwnerRung } from "../services/memory/memoryVisibilityPolicies.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../lib/memoryLocationPrecision.js"; // §10 on the Memory preview (lane R, 2026-10-07)
 
 const router = Router();
 
 // ── App identity (keep in sync with travel-buddy-standalone/app.json) ────────
 // serve.js reads these out of app.json at runtime; the api-server deployment
 // does not ship that file, so the identifiers are pinned here.
-const APP_NAME = "Portava";
+const APP_NAME = "Rumazi";
 const IOS_BUNDLE_ID = "com.passporttravelbuddy.app";
 const ANDROID_PACKAGE = "com.passporttravelbuddy.app";
 const APP_SCHEME = "travelbuddy";
 /** Deep-link path prefixes — keep in sync with app.json android.intentFilters. */
-const APP_LINK_PATHS = ["/passport", "/passport/*", "/u", "/u/*", "/invite/*"];
+const APP_LINK_PATHS = [
+  "/", "/update-password", "/u/*", "/passport/*", "/invite/*", "/stamp/*", "/posts/*", "/trip/*", "/trips/*",
+  "/plan/*", "/event/*", "/place/*", "/memory/*", "/gems/*", "/buddy/*", "/shared-moments/*",
+];
 
 /** Shared-cache lifetime for share pages (~5 min). */
 const SHARE_PAGE_CACHE = "public, max-age=300";
@@ -94,16 +98,21 @@ function requestOrigin(req: any): string {
 
 // ── /.well-known/apple-app-site-association ──────────────────────────────────
 
-router.get("/.well-known/apple-app-site-association", (_req, res) => {
-  const teamId = (process.env.APPLE_APP_ID_PREFIX || "").trim();
+export function hasAppleAppIdPrefix(prefix = (process.env.APPLE_APP_ID_PREFIX || "").trim()) {
+  return /^[A-Z0-9]{10}$/.test(prefix);
+}
 
-  if (!teamId) {
+router.get("/.well-known/apple-app-site-association", (_req, res) => {
+  const prefix = (process.env.APPLE_APP_ID_PREFIX || "").trim();
+
+  if (!hasAppleAppIdPrefix(prefix)) {
     res
       .status(503)
+      .set("Cache-Control", "no-store")
       .type("application/json")
       .json({
         error: "not_configured",
-        message: "APPLE_APP_ID_PREFIX (Apple Team ID) is not set on this deployment.",
+        message: "APPLE_APP_ID_PREFIX is missing or invalid.",
       });
     return;
   }
@@ -112,7 +121,7 @@ router.get("/.well-known/apple-app-site-association", (_req, res) => {
     applinks: {
       // `details` supersedes the legacy `apps` key, which must stay empty.
       apps: [],
-      details: [{ appID: `${teamId}.${IOS_BUNDLE_ID}`, paths: APP_LINK_PATHS }],
+      details: [{ appID: `${prefix}.${IOS_BUNDLE_ID}`, paths: APP_LINK_PATHS }],
     },
   };
 
@@ -130,16 +139,17 @@ router.get("/.well-known/apple-app-site-association", (_req, res) => {
 router.get("/.well-known/assetlinks.json", (_req, res) => {
   const fingerprints = (process.env.ANDROID_CERT_SHA256 || "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
 
-  if (fingerprints.length === 0) {
+  if (!fingerprints.length || fingerprints.some((fp) => !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(fp))) {
     res
       .status(503)
+      .set("Cache-Control", "no-store")
       .type("application/json")
       .json({
         error: "not_configured",
-        message: "ANDROID_CERT_SHA256 (signing certificate fingerprint) is not set on this deployment.",
+        message: "ANDROID_CERT_SHA256 is missing or invalid.",
       });
     return;
   }
@@ -177,6 +187,26 @@ interface SharePageData {
   kicker?: string;
 }
 
+// Temporary bridge for iOS personal-team builds. Keep it same-origin for Helmet's
+// script policy. The server already validated and encoded the button destination.
+// Never reconstruct an app URL from the page query or store invitation tokens.
+const IOS_OPEN_SCRIPT = `(() => {
+  if (location.hostname !== "rumazi.com" || window.top !== window || document.visibilityState !== "visible") return;
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!ios) return;
+  const nav = performance.getEntriesByType?.("navigation")[0];
+  if (nav && nav.type !== "navigate") return;
+  const link = document.querySelector("a[data-open-rumazi]");
+  if (!link || !link.href.startsWith("travelbuddy://")) return;
+  try { location.assign(link.href); } catch {}
+})();`;
+
+router.get("/open-rumazi.js", (_req, res) => {
+  res.type("application/javascript").set("Cache-Control", "no-store")
+    .send(hasAppleAppIdPrefix() ? "" : IOS_OPEN_SCRIPT);
+});
+
 function buildSharePageHtml(d: SharePageData): string {
   const safeTitle = escapeHtml(d.title);
   const safeDesc = escapeHtml(d.description);
@@ -190,6 +220,7 @@ function buildSharePageHtml(d: SharePageData): string {
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>${safeTitle}</title>
+${hasAppleAppIdPrefix() ? "" : '<script defer src="/open-rumazi.js" referrerpolicy="no-referrer"></script>'}
 <meta name="description" content="${safeDesc}"/>
 ${robots}
 <meta property="og:type" content="${escapeHtml(d.ogType ?? "profile")}"/>
@@ -217,10 +248,11 @@ ${robots}
 <body>
 <div class="card">
   <div class="kicker">${escapeHtml(d.kicker ?? `${APP_NAME.toUpperCase()} · PASSPORT`)}</div>
+  ${!d.noindex && !d.ogType ? '<img style="width:100%;height:auto;margin-top:18px" width="1200" height="630" src="' + safeImage + '" alt="Shared Passport artwork"/>' : ""}
   <h1>${safeTitle}</h1>
   <p>${safeDesc}</p>
-  <a class="btn" href="${safeDeepLink}">Open in ${escapeHtml(APP_NAME)}</a>
-  <p class="store">Don&#39;t have the app yet? Get ${escapeHtml(APP_NAME)} from the App Store or Google Play, then open this link again.</p>
+  <a class="btn" data-open-rumazi href="${safeDeepLink}">Open in ${escapeHtml(APP_NAME)}</a>
+  <p class="store">Open this link on a device with ${escapeHtml(APP_NAME)} installed.</p>
 </div>
 </body>
 </html>`;
@@ -272,8 +304,8 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
   }
 
   const origin = requestOrigin(req);
-  const pageUrl = `${origin}/u/${encodeURIComponent(username)}`;
-  const deepLink = `${APP_SCHEME}://passport/@${encodeURIComponent(username)}`;
+  const stampId = queryValue(req.query.stamp, isUuid); const stampQuery = stampId ? `?stamp=${stampId}` : ""; const pageUrl = `${origin}/u/${encodeURIComponent(username)}${stampQuery}`;
+  const deepLink = `${APP_SCHEME}://passport/@${encodeURIComponent(username)}${stampQuery}`;
 
   const { data: profile } = await sc
     .from("profiles")
@@ -314,7 +346,7 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
     title = `${name} · ${APP_NAME} Passport`;
     const bio = (((profile as any).bio as string | null) ?? "").trim();
     description = bio ? bio.slice(0, 200) : `Check out @${handle}'s travel passport on ${APP_NAME}.`;
-    imageUrl = `${origin}/api/users/${encodeURIComponent(username)}/og-image.png`;
+    imageUrl = `${origin}/api/users/${encodeURIComponent(username)}/og-image.png${stampQuery}`;
   }
 
   res
@@ -352,12 +384,12 @@ router.get("/passport/:username", shareHandler);
 // existence *is* the secret. (The profile pages above may 404 because handles
 // are a public, enumerable namespace — a different trade-off, made earlier.)
 //
-// og:image is the same generic branded render for every entity. Per-entity OG
-// images are explicitly out of scope; /api/users/_/og-image.png resolves no
-// profile and so returns renderOgPng(null), the brand card, cached 600s.
+// A public stamp can link to its own preview. All other entities use the
+// generic brand image, which resolves no profile.
 
 /** Anonymous-visible facts about an entity. Absent ⇒ render the generic card. */
 interface ResolvedEntity {
+  stampOwner?: string;
   title: string;
   description: string;
 }
@@ -404,14 +436,14 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("posts")
-        .select("content, visibility, status, post_status, deleted_at")
+        .select("content, visibility, status, post_status, deleted_at, author_id")
         .eq("id", id)
         .maybeSingle();
       if (!data) return null;
       if (data.deleted_at) return null;
       if (data.visibility !== "public") return null;
       if (data.status !== "active") return null;
-      if (data.post_status !== "published") return null;
+      if (data.post_status !== "published" || !(await filterCurrentPostAuthors(sc, ANYBODY, [data])).length) return null; // nobody is signed in here: a private or closed account shows nothing
       const body = clamp(data.content, 200);
       return {
         title: body ? `${clamp(body, 60)} · ${APP_NAME}` : `Post · ${APP_NAME}`,
@@ -428,11 +460,11 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("trips")
-        .select("title, visibility, status, destination_city, destination_country, show_destination_city")
+        .select("title, visibility, status, destination_city, destination_country, show_destination_city, owner_id")
         .eq("id", id)
         .maybeSingle();
       if (!data) return null;
-      if (data.visibility !== "public") return null;
+      if (data.visibility !== "public" || await ownerRefused(sc, data.owner_id, "trip link")) return null;
       if (["draft", "cancelled", "archived"].includes(String(data.status))) return null;
       // show_destination_city is the owner's own toggle for revealing where they
       // are going; honour it here rather than routing around it.
@@ -461,11 +493,11 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("trips")
-        .select("title, visibility, status")
+        .select("title, visibility, status, owner_id")
         .eq("id", id)
         .maybeSingle();
       if (!data) return null;
-      if (data.visibility !== "public") return null;
+      if (data.visibility !== "public" || await ownerRefused(sc, data.owner_id, "plan link")) return null;
       if (["draft", "cancelled", "archived"].includes(String(data.status))) return null;
       const title = clamp(data.title, 60);
       return {
@@ -483,12 +515,19 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("events")
-        .select("title, description, visibility, state, city, country, starts_at")
+        .select("title, description, visibility, state, city, country, starts_at, age_min, age_max, trust_score_min, verified_only, host_id")
         .eq("id", id)
         .maybeSingle();
-      if (!data) return null;
-      if (data.visibility !== "public") return null;
+      if (!data || data.host_id === null) return null; // without a host it is open to nobody new
+      if (data.visibility !== "public" || await ownerRefused(sc, data.host_id, "event link")) return null;
       if (["draft", "cancelled", "archived"].includes(String(data.state))) return null;
+      // A preview has no signed-in viewer to check against the host's restrictions.
+      if (data.verified_only || data.age_min != null || data.age_max != null || Number(data.trust_score_min) > 0) {
+        return {
+          title: `Event · ${APP_NAME}`,
+          description: `Open ${APP_NAME} to check whether this event is available to your account.`,
+        };
+      }
       const where = joinPlace(data.city, data.country);
       const blurb = clamp(data.description, 200);
       return {
@@ -533,12 +572,12 @@ const ENTITY_SPECS: EntitySpec[] = [
       // read is the generic card, as an absent one is.
       const precisionGate = await readMemoryPrecisionGate(sc);
       const { data, error } = precisionColumnSelectable(precisionGate)
-        ? await sc.from("memories").select("id, title, caption, visibility, state, location_city, location_country, location_precision").eq("id", id).maybeSingle()
-        : await sc.from("memories").select("id, title, caption, visibility, state, location_city, location_country").eq("id", id).maybeSingle();
+        ? await sc.from("memories").select("id, owner_id, title, caption, visibility, state, location_city, location_country, location_precision").eq("id", id).maybeSingle()
+        : await sc.from("memories").select("id, owner_id, title, caption, visibility, state, location_city, location_country").eq("id", id).maybeSingle();
       if (error || !data) return null;
-      if (data.state !== "published") return null;
-      if (data.visibility !== "public") return null;
-      const place = memoryPlaceLabelsForNonOwner(data, precisionClampApplies(precisionGate));
+      if (data.state !== "published" || data.visibility !== "public") return null;
+      if ((await refusedOwners(sc, null, [data.owner_id], undefined, "memory link")).size > 0) return null; // the owner's account
+      const place = memoryPlaceLabelsForNonOwner(rowAtNonOwnerRung(data, precisionClampApplies(precisionGate), await loadAudienceCeilings(sc, [data])), true); // never finer than the owner's ceiling for `public` (H33)
       const where = joinPlace(place.city, place.country);
       const name = clamp(data.title, 60) || clamp(data.caption, 60);
       return {
@@ -563,7 +602,13 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.is_revoked) return null;
       if (data.visibility !== "public") return null;
 
+      if (!await mayShowCollectedStamps(sc, data.user_id) || await passportAudience(sc, data.user_id, null) !== "open") return null; // nor out of a passport that is closed to visitors, as GET /stamps/:stampId
       let name = clamp(data.title_override, 60);
+      const { data: owner, error: ownerError } = await sc.from("profiles")
+        .select("id, handle, passport_visibility, is_private, account_status").eq("id", data.user_id).maybeSingle();
+      if (ownerError || !owner) return null;
+      const audience = await resolveProfileVisibility(sc, null, data.user_id, owner);
+      if (audience.visibility !== "full" || audience.privacySettings?.show_stamps === false) return null;
       if (!name && data.stamp_definition_id) {
         // One extra primary-key lookup, only for stamps already proven public.
         const { data: def } = await sc
@@ -573,9 +618,10 @@ const ENTITY_SPECS: EntitySpec[] = [
           .maybeSingle();
         name = clamp(def?.name, 60);
       }
-      const view = await readStampPresenceView(sc, [data as any]); if (!view.presenceClaimHolds(data as any)) return null; const placed = view.place(data as any); const where = joinPlace(placed.city, placed.country); // H4: "a stamp earned in <place>" only with occurrence evidence, and no public page for an unevidenced presence claim (stampPresenceView.ts)
+      const view = await readStampPresenceView(sc, [data as any], undefined, { shownTo: null }); if (!view.presenceClaimHolds(data as any)) return null; const placed = view.place(data as any); const where = joinPlace(placed.city, placed.country); // H4: "a stamp earned in <place>" only with occurrence evidence, and no public page for an unevidenced presence claim (stampPresenceView.ts)
       if (!name) name = where;
       return {
+        stampOwner: typeof owner?.handle === "string" && /^[a-z0-9_]+$/i.test(owner.handle) ? owner.handle : undefined,
         title: `${name || "Stamp"} · ${APP_NAME} Passport`,
         description: where
           ? `A passport stamp earned in ${where} on ${APP_NAME}.`
@@ -596,7 +642,7 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("hidden_gems")
-        .select("name, description, city, country, neighborhood, status, visibility, moderation_status, sensitivity_level, merged_into")
+        .select("name, description, city, country, neighborhood, status, visibility, moderation_status, sensitivity_level, merged_into, submitted_by")
         .eq("id", id)
         .maybeSingle();
       if (!data) return null;
@@ -604,7 +650,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.status !== "active") return null;
       if (data.visibility !== "public") return null;
       if (data.moderation_status !== "approved") return null;
-      if (data.sensitivity_level === "protected") return null;
+      if (data.sensitivity_level === "protected" || (data.submitted_by && await ownerRefused(sc, data.submitted_by, "gem link"))) return null; // whoever is named as its submitter: closed with their account, as in the app
       const where = joinPlace(data.neighborhood, data.city, data.country);
       return {
         title: `${clamp(data.name, 60) || "Hidden gem"} · ${APP_NAME}`,
@@ -631,7 +677,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (!data) return null;
       if (data.status !== "active") return null;
       if (data.admin_status !== "active") return null;
-      if (data.risk_hold === true) return null;
+      if (data.risk_hold === true || !await isFlagEnabled(sc, "rent_buddy_enabled") || await ownerRefused(sc, data.user_id, "buddy link") || !(await withoutLimited(sc, null, [data], () => data.user_id))?.length) return null; // Rent a Buddy is switched off, the account behind the offer, or an administrator
 
       const where = joinPlace(data.city, data.country);
       let name = "";
@@ -676,8 +722,8 @@ function makeEntityShareHandler(spec: EntitySpec) {
     // Both links keep the raw id: the web path so the URL round-trips, the deep
     // link so the app can resolve it with the viewer's own credentials — the app
     // may legitimately show what this anonymous page must not.
-    const pageUrl = `${origin}/${spec.webSegment}/${encodeURIComponent(id)}`;
-    const deepLink = `${APP_SCHEME}://${spec.appSegment}/${encodeURIComponent(id)}`;
+    const share = spec.webSegment === "event" ? readShareToken(req.query.share) : NO_SHARE; const pageUrl = `${origin}/${spec.webSegment}/${encodeURIComponent(id)}${share.query}`;
+    const deepLink = `${APP_SCHEME}://${spec.appSegment}/${encodeURIComponent(id)}${share.query}`;
 
     let resolved: ResolvedEntity | null = null;
     if (isUuid(id)) {
@@ -694,7 +740,7 @@ function makeEntityShareHandler(spec: EntitySpec) {
 
     res
       .status(200)
-      .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": SHARE_PAGE_CACHE })
+      .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": share.sent ? "private, no-store" : SHARE_PAGE_CACHE })
       .send(
         buildSharePageHtml({
           title: resolved?.title ?? APP_NAME,
@@ -702,9 +748,11 @@ function makeEntityShareHandler(spec: EntitySpec) {
             resolved?.description ??
             `Open this link in ${APP_NAME} to see it. Trips, stamps, events and postcards from travelers around the world.`,
           pageUrl,
-          imageUrl: `${origin}/api/users/_/og-image.png`,
+          imageUrl: resolved?.stampOwner
+            ? `${origin}/api/users/${encodeURIComponent(resolved.stampOwner)}/og-image.png?stamp=${encodeURIComponent(id)}`
+            : `${origin}/api/users/_/og-image.png`,
           deepLink,
-          noindex: resolved === null,
+          noindex: resolved === null || share.sent,
           ogType: "website",
           kicker: resolved ? spec.kicker : APP_NAME.toUpperCase(),
         }),
@@ -717,7 +765,7 @@ function makeEntityShareHandler(spec: EntitySpec) {
 for (const spec of ENTITY_SPECS) {
   router.get(`/${spec.webSegment}/:id`, makeEntityShareHandler(spec));
 }
-
+router.get("/trip/:id", makeEntityShareHandler(ENTITY_SPECS.find((spec) => spec.webSegment === "trips")!)); // the app's own path for a trip: links with it are in people's chats
 // ── Trip invite landing page ─────────────────────────────────────────────────
 //
 // A trip owner's "Share Trip" used to send travelbuddy://invite/<token>, which
@@ -751,4 +799,58 @@ router.get("/invite/:token", (req: any, res: any) => {
     );
 });
 
+// ── Event Passport landing page ──────────────────────────────────────────────
+//
+// `<origin>/passport/event/<token>` is the web form of an event Passport's link
+// and QR code. With the app installed the link opens the app (APP_LINK_PATHS has
+// /passport/*). Without it, this page answers with the button that opens it.
+//
+// Like an invite's, the token is a bearer secret. It is never looked up here:
+// every token gets the same card, and the app decides who may see the Passport.
+router.get("/passport/event/:token", (req: any, res: any) => {
+  const token = encodeURIComponent(String(req.params.token ?? ""));
+  const origin = requestOrigin(req);
+  res
+    .status(200)
+    .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" })
+    .send(
+      buildSharePageHtml({
+        title: `Event Passport · ${APP_NAME}`,
+        description: `Open this Event Passport in ${APP_NAME} to see it.`,
+        pageUrl: `${origin}/passport/event/${token}`,
+        imageUrl: `${origin}/api/users/_/og-image.png`,
+        deepLink: `${APP_SCHEME}://passport/event/${token}`,
+        noindex: true,
+        ogType: "website",
+        kicker: `${APP_NAME.toUpperCase()} · EVENT PASSPORT`,
+      }),
+    );
+});
+
 export default router;
+
+// ── Query values carried into the app button ─────────────────────────────────
+
+/** A single query value that passes `valid`; repeated or malformed values are dropped. */
+function queryValue(raw: unknown, valid: (s: string) => boolean): string | null {
+  return typeof raw === "string" && valid(raw) ? raw : null;
+}
+
+/** `sent`: the request carried a share value, so its page must not be stored or indexed. */
+interface ShareToken { sent: boolean; query: string }
+const NO_SHARE: ShareToken = { sent: false, query: "" };
+
+/**
+ * An event's share token (event_share_links.token: 16 random bytes as hex) is a
+ * bearer secret. It only passes through to the app: never looked up, never logged.
+ */
+function readShareToken(raw: unknown): ShareToken {
+  const token = queryValue(raw, (s) => /^[0-9a-f]{32}$/i.test(s));
+  return { sent: raw !== undefined, query: token ? `?share=${token}` : "" };
+}
+
+/** Whether the account behind a trip, an event, a gem or an offer is gone, closed or cannot be read: then its page is open to no visitor, and a link says nothing. */
+async function ownerRefused(sc: any, ownerId: string | null, where: string): Promise<boolean> {
+  return !ownerId || (await refusedOwners(sc, null, [ownerId], undefined, where)).size > 0;
+}
+import { passportAudience } from "../services/passport/PassportAudience.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js"; import { withoutLimited } from "../lib/buddyOfferAudience.js"; import { isFlagEnabled } from "../lib/featureFlags.js"; import { ANYBODY, filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";

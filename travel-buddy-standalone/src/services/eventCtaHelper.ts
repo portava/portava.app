@@ -1,5 +1,6 @@
+import { splitIso } from '../lib/eventDateTime.ts';
 /**
- * Pure CTA helper — no external imports.
+ * Pure CTA helper — imports only pure date code.
  *
  * Isolated so it can be imported in node:test without triggering the
  * supabase / native-module resolution that events.ts carries at the
@@ -27,7 +28,7 @@ export interface RentBuddyCtaEvent {
   visibility: EventVisibility;
   city: string | null;
   category: string | null;
-  startsAt: string | null;
+  startsAt: string | null; timezone?: string | null;
   myRsvp?: EventRsvpStatus | null;
 }
 
@@ -55,7 +56,7 @@ export function buildRentBuddyParamsFromEvent(
   return {
     city:        event.city,
     category:    mapEventCategoryToBuddyCategory(event.category),
-    bookingDate: event.startsAt ? event.startsAt.slice(0, 10) : null,
+    bookingDate: event.startsAt ? splitIso(event.startsAt, event.timezone).dateStr || null : null,
   };
 }
 

@@ -22,6 +22,7 @@
  */
 
 import React from 'react';
+import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
 import { StyleSheet } from 'react-native';
 import { render, screen, within } from '@testing-library/react-native';
 
@@ -104,6 +105,8 @@ describe('GridTile — stamp disc and view count in separate slots', () => {
     await render(<GridTile item={makeItem(overrides)} index={0} cellWidth={190} cellHeight={250} onPress={() => {}} />);
     const row = screen.getByTestId('grid-tile-meta-row');
     const disc = screen.getByTestId('grid-tile-stamp-disc');
+    expectSeparateAction(screen.getByRole('button', { name: /^(Photo|Video)/ }));
+    expectSeparateAction(within(disc).getByLabelText('Stamp'));
     const rs = StyleSheet.flatten(row.props.style);
     const ds = StyleSheet.flatten(disc.props.style);
 
@@ -121,7 +124,10 @@ describe('GridTile — stamp disc and view count in separate slots', () => {
     expect(within(row).queryByTestId('grid-tile-stamp-disc')).toBeNull();
     expect(within(disc).queryByText('12.4K')).toBeNull();
 
-    // 4. §31.13's backing is kept.
-    expect(ds.backgroundColor).toBe('rgba(17,17,15,0.80)');
+    // 4. §31.13's backing is kept, on a glass that lies inside the button's box and behind its icon.
+    const glass = StyleSheet.flatten(within(disc).getByTestId('grid-tile-stamp-glass').props.style);
+    expect(glass.backgroundColor).toBe('rgba(17,17,15,0.80)');
+    expect(ds.minWidth).toBe(44);
+    expect(44 - glass.left - glass.right).toBeGreaterThanOrEqual(20 * Math.SQRT2);
   });
 });

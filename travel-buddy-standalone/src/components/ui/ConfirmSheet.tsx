@@ -13,8 +13,11 @@
  * this exists so web has an equivalent that looks like the rest of Portava.
  */
 import React from 'react';
-import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from './Modal.tsx';
+import { space } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetHandle, sheetLook } from './SheetParts.tsx';
+import { useSheetMotion } from './useSheetMotion.ts';
 
 export interface ConfirmSheetProps {
   visible: boolean;
@@ -22,7 +25,7 @@ export interface ConfirmSheetProps {
   body?: string;
   confirmLabel?: string;
   cancelLabel?: string;
-  /** Renders the confirm action in the destructive (red) treatment. */
+  /** Renders the confirm action in the destructive (dark orange) treatment. */
   destructive?: boolean;
   /** Disables the confirm button and swaps in `loadingLabel`. */
   loading?: boolean;
@@ -43,25 +46,22 @@ export function ConfirmSheet({
   onConfirm,
   onCancel,
 }: ConfirmSheetProps) {
+  const motion = useSheetMotion();
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel} accessibilityLabel={cancelLabel}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Text style={styles.title}>{title}</Text>
+    <Modal visible={visible} transparent animationType={motion} onRequestClose={onCancel}>
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrimAround} onPress={onCancel}>
+        <Pressable accessible={false} style={[sheetLook.page, styles.sheet]} onPress={(e) => e.stopPropagation()}>
+          <SheetHandle />
+          <Text accessibilityRole="header" style={styles.title}>{title}</Text>
           {body ? <Text style={styles.body}>{body}</Text> : null}
-          <Pressable
-            style={[styles.btn, destructive && styles.destructive, loading && styles.btnDisabled]}
+          <SheetButton
+            tone={destructive ? 'danger' : 'main'}
+            label={loading ? (loadingLabel ?? `${confirmLabel}…`) : confirmLabel}
             onPress={onConfirm}
             disabled={loading}
-            accessibilityRole="button"
-          >
-            <Text style={destructive ? styles.destructiveText : styles.confirmText}>
-              {loading ? (loadingLabel ?? `${confirmLabel}…`) : confirmLabel}
-            </Text>
-          </Pressable>
-          <Pressable style={styles.btn} onPress={onCancel} accessibilityRole="button">
-            <Text style={styles.cancelText}>{cancelLabel}</Text>
-          </Pressable>
+          />
+          <SheetButton tone="quiet" label={cancelLabel} onPress={onCancel} />
+          <SheetEnd />
         </Pressable>
       </Pressable>
     </Modal>
@@ -69,39 +69,7 @@ export function ConfirmSheet({
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: space.xl,
-    gap: space.md,
-  },
-  title: {
-    ...t.heading,
-    fontSize: 17,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  body: {
-    fontSize: 14,
-    color: color.mute,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  btn: {
-    alignItems: 'center',
-    padding: space.md,
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
-  },
-  btnDisabled: { opacity: 0.5 },
-  destructive: { backgroundColor: '#FEE2E2' },
-  destructiveText: { ...t.bodyStrong, color: '#DC2626', fontSize: 15 },
-  confirmText: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  cancelText: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
+  sheet: { paddingHorizontal: SHEET_PAD, gap: 10 },
+  title: { ...voice.section, color: brand.ink, paddingTop: space.xs },
+  body: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary, marginBottom: space.md },
 });

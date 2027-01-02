@@ -3,8 +3,10 @@
  * Metro automatically selects DiscoveryMapView.web.tsx on web, so this file
  * is only compiled for native (iOS / Android).
  *
- * DB places (id prefixed "db/" or "comm/") are rendered as gold star pins so
+ * DB places (id prefixed "db/" or "comm/") are rendered as star pins with a gold ring so
  * travelers can distinguish them from OSM-sourced venues at a glance.
+ *
+ * What lies over the map is dark, round and of one size (mapLook.ts), here as on the full-screen map.
  *
  * A three-way segmented filter (All / Traveler Picks / Venues) floats at the
  * top of the map and re-renders visible pins without any network request.
@@ -12,14 +14,16 @@
  * and restored on the next mount, so power users don't have to re-tap every
  * session. Unrecognised stored values fall back to 'all' gracefully.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { EventViewport } from '../../features/eventMenu/EventMenuScrollView.tsx';
+import { VisibleRecommendation } from './VisibleRecommendation.tsx';
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
-import { Layers, MapPin, Navigation, Star, Users } from 'lucide-react-native';
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
+import { CalendarDays, Compass, Info, Landmark, LocateFixed, MapPin, Martini, Mountain, RotateCcw, Star, TrainFront, Users, Utensils, Waves, X, type LucideIcon } from 'lucide-react-native';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
 import {
   MAP_STYLE_URL,
@@ -27,15 +31,20 @@ import {
   DARK_MAP_STYLE_URL,
   PORTAVA_DARK_MAP_STYLE, portavaBaseMapStyle,
 } from '../../constants/mapStyle.ts';
-import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec'; import type { CameraRef } from '@maplibre/maplibre-react-native';
 import { EntityMapLayers } from '../map/EntityMarkers.tsx';
 import { ActivityZoneLayer } from '../map/ActivityZone.tsx';
 import { CrowdFlowLayer } from '../map/CrowdFlowLine.tsx';
 import { TravelerFlowLayer } from '../map/TravelerFlowLine.tsx';
-import { UserPositionMarker, hasViewerPosition } from '../map/UserPositionMarker.tsx';
-import type { MapObject } from '../../types/mapObjects.ts';
+import { UserPositionMarker, hasViewerPosition } from '../map/UserPositionMarker.tsx'; import { MapCredit } from '../map/MapCredit.tsx'; import { SpokenMarker } from '../map/SpokenMarker.tsx';
+import type { MapObject } from '../../types/mapObjects.ts'; import { useOptionalMapStore } from '../../stores/mapStore.tsx'; import { cameraThatEndsFollowing, useMapLive, type MapLive } from '../../features/map/live/mapLivePosition.ts';
 import type { MapEntity, ToggleableEntityType } from '../../types/mapTypes.ts';
-import { color, space, radius, type as t, avatar, icon, dot } from '../../theme/tokens.ts';
+import { color, radius, avatar, maxTextScale } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { MAP_BUTTON, MAP_EDGE, MAP_GAP, mapInk, mapLook } from '../map/mapLook.ts';
+import { MapPinDisc, PinFoot } from '../map/MapPinDisc.tsx';
+import { TicketShape } from '../ui/Ticket.tsx';
 import {
   loadMapFilter,
   saveMapFilter,
@@ -43,10 +52,11 @@ import {
   getCachedFilter,
   type MapFilter,
 } from './discoverMapFilterStorage.ts';
-import { useMapTravelers } from '../../hooks/useMapTravelers.ts';
+import { useMapTravelers } from '../../hooks/useMapTravelers.ts'; import { useTravelersCenter } from '../../hooks/useTravelersCenter.ts';
 import { TravelerClusterMarkers } from './TravelerMapLayer.tsx';
 import { TravelerPreviewCard } from './TravelerPreviewCard.tsx';
-import type { MapTraveler } from '../../services/mapTravelers.ts';
+import type { MapTraveler } from '../../services/mapTravelers.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { webState } from '../../lib/spokenOnWeb.ts'; import { mapPlacesLine } from './mapPlacesLine.ts';
 export type { MapFilter } from './discoverMapFilterStorage.ts';
 
 /** AsyncStorage key for the travelers-layer toggle ('1' on / '0' off). */
@@ -77,11 +87,13 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
   fallbackLat?: number | null;
   fallbackLng?: number | null;
   fallbackZoom?: number;
-  places: DiscoveryPlace[];
+  /** Full-screen browsing can begin without a destination, GPS or pins. */
+  allowWorldView?: boolean;
+  places: DiscoveryPlace[]; /** Places that arrive as `entities` instead; the count at the bottom includes them. */ projectedPlaces?: number;
   /** The basemap mounts independently of the place request. */
   placesLoading?: boolean;
-  placesError?: string | null;
-  placesPartial?: boolean;
+  placesError?: string | null; /** False where the map did not ask for places: then it has no line about them. */ placesAsked?: boolean;
+  placesPartial?: boolean; /** Little room at the bottom: the line about places is one or two words. */ narrow?: boolean;
   onRetryPlaces?: () => void;
   onSelectPlace: (place: DiscoveryPlace) => void;
   /** Pixels to shift map-overlay UI down so it clears a floating header/tab bar. */
@@ -90,11 +102,11 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
   bottomInset?: number;
   /**
    * Optional camera ref forwarded from a parent screen (e.g. the full-screen
-   * /map route) so an external Recenter button can call setCamera directly.
+   * /map route) so an external Recenter button can call easeTo directly.
    * When omitted, DiscoveryMapView manages its own internal camera ref.
+   * Typed by the library: as `any` it hid calls to a method that v11 dropped.
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  externalCameraRef?: React.RefObject<any>;
+  externalCameraRef?: React.RefObject<CameraRef | null>;
 
   // ── Entity layers ───────────────────────────────────────────────────────────
   //
@@ -156,7 +168,11 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
    * `center` is in {lat, lng}, not MapLibre's [lng, lat], because every
    * consumer of this callback is Portava code that speaks the former.
    */
-  onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }) => void;
+  /** Exactly where the map came to rest, every time; onCameraChange is rounded to about a kilometre and throttled. */
+  onRest?: (at: { lat: number; lng: number; zoom: number }) => void;
+  onCameraChange?: (camera: { zoom: number; center: { lat: number; lng: number } }, /** Only where the map is expected to open; nothing has come to rest yet. */ opening?: boolean) => void;
+  /** An explicit center picker must invalidate an old target as soon as motion starts. */
+  onCameraUnsettled?: () => void;
   /**
    * §30 USER_PANNED. Fired when the region change was a USER gesture, so the
    * shell can hand manual control of the camera to the state machine
@@ -174,7 +190,7 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
    * Omitted ⇒ no pan dispatch, which every non-shell surface (ForYouTab,
    * DiscoveryCategoryTab, LayoverMapCard) wants — they have no state machine.
    */
-  onUserPan?: () => void;
+  onUserPan?: () => void; /** "Centre on me" was tapped here; called before the map moves. */ onRecenter?: () => void;
   /**
    * §25 long-press. Fired for a press-and-hold anywhere on the base map.
    *
@@ -204,8 +220,8 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
   onLongPressMap?: (press: {
     lat: number;
     lng: number;
-    screenX: number;
-    screenY: number;
+    screenX?: number; // both absent when no finger touched the map: the menu is then centred
+    screenY?: number;
   }) => void;
 }
 
@@ -230,6 +246,12 @@ function isDbPlace(id: string): boolean {
   return id.startsWith('db/') || id.startsWith('comm/');
 }
 
+/** The sign in the pin of a category, white on ink with a ring in the colour above. */
+const CAT_ICON: Record<string, LucideIcon> = {
+  food: Utensils, nightlife: Martini, places: Landmark, activities: Mountain,
+  events: CalendarDays, beaches: Waves, transport: TrainFront, for_you: Compass,
+};
+
 // ── Legend entries — order determines display order in the panel ───────────────
 
 const LEGEND_ENTRIES: { key: string; color: string; label: string }[] = [
@@ -245,11 +267,15 @@ const LEGEND_ENTRIES: { key: string; color: string; label: string }[] = [
 
 // ── Filter options + persistence ───────────────────────────────────────────────
 
-const FILTER_OPTIONS: { key: MapFilter; label: string }[] = [
+const FILTER_OPTIONS: { key: MapFilter; label: string; icon?: LucideIcon }[] = [
   { key: 'all',      label: 'All' },
-  { key: 'traveler', label: '⭐ Picks' },
-  { key: 'osm',      label: '📍 Venues' },
+  { key: 'traveler', label: 'Picks', icon: Star },
+  { key: 'osm',      label: 'Venues', icon: MapPin },
 ];
+
+/** From `topInset` to the row of filters and the first button at the right, and from that button to the next one. */
+const CONTROLS_TOP = MAP_GAP;
+const BUTTON_STEP = MAP_BUTTON + MAP_GAP;
 
 // ── Viewport helper ───────────────────────────────────────────────────────────
 
@@ -273,11 +299,12 @@ function computeViewport(places: DiscoveryPlace[]) {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function DiscoveryMapView({
-  places, children, placesLoading = false, placesError, placesPartial = false, onRetryPlaces,
+  places, projectedPlaces = 0, children, placesLoading = false, placesError, placesAsked = true, placesPartial = false, narrow = false, onRetryPlaces,
   onSelectPlace,
   fallbackLat,
   fallbackLng,
   fallbackZoom,
+  allowWorldView = false,
   userLat,
   userLng,
   topInset = 0,
@@ -290,8 +317,9 @@ export function DiscoveryMapView({
   onSelectEntity,
   selectedEntityId, transportLayerOn,
   filterRowOffset,
-  onCameraChange,
-  onUserPan,
+  onCameraChange, onRest,
+  onCameraUnsettled,
+  onUserPan, onRecenter,
   onLongPressMap,
 }: DiscoveryMapViewProps) {
   // Lazy initialiser reads the module-level memory cache synchronously so
@@ -368,7 +396,7 @@ export function DiscoveryMapView({
     if (filter === 'osm')      return mappable.filter((p) => !isDbPlace(p.id));
     return mappable;
   }, [mappable, filter]);
-
+  const drawnPlaces = visiblePlaces.length + projectedPlaces; const placesLine = (short: boolean) => mapPlacesLine({ count: drawnPlaces, failed: !!placesError && drawnPlaces === 0, loading: placesLoading, partial: placesPartial || !!placesError, narrow: short }); // what is drawn is counted, whichever read failed
   const viewport = useMemo(() => computeViewport(mappable), [mappable]);
 
   const fallback = (fallbackLat != null && fallbackLng != null)
@@ -384,11 +412,15 @@ export function DiscoveryMapView({
     ? { center: [userLng as number, userLat as number] as [number, number], zoom: 14 }
     : null;
   const vp = viewport ?? fallback ?? selfViewport;
+  // Give only the native camera a world overview. No artificial search origin,
+  // traveler query, protected point or camera report until a real move.
+  const initialView = vp ?? (allowWorldView ? { center: [0, 0] as [number, number], zoom: 1 } : null);
 
   const travelerCount = useMemo(() => mappable.filter((p) => isDbPlace(p.id)).length, [mappable]);
-  const internalCameraRef = useRef<any>(null);
+  const mapFrame = useRef<View>(null); const mapStore = useOptionalMapStore(), live = mapStore?.live ?? null; // null wherever this is not the full-screen map
+  const internalCameraRef = useRef<CameraRef | null>(null);
   // Prefer the external ref forwarded from the parent screen (e.g. FullScreenMapScreen)
-  // so MapTopControls can call setCamera on it. Fall back to the internal ref when
+  // so MapTopControls can call easeTo on it. Fall back to the internal ref when
   // DiscoveryMapView is embedded without an external ref (e.g. in the Discover tab).
   const cameraRef = externalCameraRef ?? internalCameraRef;
   const hasUser = userLat != null && userLng != null;
@@ -411,11 +443,11 @@ export function DiscoveryMapView({
     return () => { if (emptyHintTimer.current) clearTimeout(emptyHintTimer.current); };
   }, []);
 
+  const searchCenter = useTravelersCenter(mapCenter, vp?.center ?? null, userLat, userLng); // never where the phone was, once that is withdrawn
   const { travelers, loading: travelersLoading } = useMapTravelers({
-    lat: mapCenter ? mapCenter[1] : vp ? vp.center[1] : null,
-    lng: mapCenter ? mapCenter[0] : vp ? vp.center[0] : null,
+    lat: searchCenter?.[1] ?? null, lng: searchCenter?.[0] ?? null,
     radiusKm: 50,
-    enabled: travelersOn,
+    enabled: travelersOn && !!searchCenter,
   });
 
   const setTravelersOn = (on: boolean) => {
@@ -441,25 +473,45 @@ export function DiscoveryMapView({
   // dependency list alone would re-fire it and clobber a live zoom with the
   // mount-time one.
   const reportedInitialCamera = useRef(false);
-  useEffect(() => {
+  useEffect(() => { if (!vp && allowWorldView) reportedInitialCamera.current = true; // it opened on the world: a place known only later is not where the camera is
     if (reportedInitialCamera.current || !vp || !onCameraChange) return;
     reportedInitialCamera.current = true;
-    onCameraChange({ zoom: vp.zoom, center: { lat: vp.center[1], lng: vp.center[0] } });
-  }, [vp, onCameraChange]);
+    onCameraChange({ zoom: vp.zoom, center: { lat: vp.center[1], lng: vp.center[0] } }, true);
+  }, [vp, onCameraChange, allowWorldView]);
 
   // Throttled camera tracking (250ms): zoom feeds cluster bucketing, centre
   // feeds the travelers fetch so panning to a new city loads its travelers, and
   // onCameraChange hands both to the parent's render pipeline.
-  const handleRegionChange = (e: any) => {
+  const handleRegionChange = (e: any) => { if (typeof e?.nativeEvent?.bearing === 'number') live?.setBearing(e.nativeEvent.bearing);
     // §30 USER_PANNED — reported before (and independently of) the throttled
     // camera report: a gesture must hand the camera to the machine promptly,
     // and the machine's USER_PANNED is idempotent (a second one is a no-op), so
     // it is not worth throttling. Only a real user gesture qualifies; a
     // programmatic move carries userInteraction: false and is ignored.
-    if (e?.nativeEvent?.userInteraction === true) onUserPan?.();
+    if (e?.nativeEvent?.userInteraction === true) onUserPan?.(); else if (Math.abs(e?.nativeEvent?.center?.[0]) < 0.005 && Math.abs(e.nativeEvent.center[1]) < 0.005) return; // the native map, before it stands where it was told to open
+    if (!vp && !mapCenter && allowWorldView) {
+      const center = e?.nativeEvent?.center;
+      if (!Array.isArray(center) || !Number.isFinite(center[0]) || !Number.isFinite(center[1])
+          || Math.abs(center[0]) > 180 || Math.abs(center[1]) > 90
+          || !Number.isFinite(e.nativeEvent.zoom)
+          || (Math.abs(center[0]) < 0.005 && Math.abs(center[1]) < 0.005)) return;
+    }
+
+    const rest = e?.nativeEvent?.center;
+    if (Number.isFinite(rest?.[0]) && Number.isFinite(rest?.[1]) && Number.isFinite(e?.nativeEvent?.zoom)) onRest?.({ lat: rest[1], lng: rest[0], zoom: e.nativeEvent.zoom });
 
     const now = Date.now();
-    if (now - zoomAt.current <= 250) return;
+    // A throttled final event could leave a picker pointing at the prior area.
+    // Preserve the ordinary browse throttle when no picker is open.
+    if (onCameraUnsettled) {
+      const center = e?.nativeEvent?.center;
+      if (!Number.isFinite(e?.nativeEvent?.zoom) || !Array.isArray(center) ||
+          !Number.isFinite(center[0]) || !Number.isFinite(center[1]) ||
+          Math.abs(center[0]) > 180 || Math.abs(center[1]) > 90) {
+        onCameraUnsettled();
+        return;
+      }
+    } else if (now - zoomAt.current <= 250) return;
     zoomAt.current = now;
     const z = e?.nativeEvent?.zoom;
     if (typeof z === 'number') setZoom(z);
@@ -493,14 +545,14 @@ export function DiscoveryMapView({
    * and reporting the finger's exact position would put it outside its own
    * touch radius at high zoom.
    */
-  const reportLongPress = (lat: number, lng: number, x: unknown, y: unknown) => {
+  const reportLongPress = (lat: number, lng: number, x?: unknown, y?: unknown) => {
     if (!onLongPressMap) return;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    // Half a point, or none, is left out: the menu centres itself, and a 0 would put it in the corner.
+    const point = typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y);
     onLongPressMap({
-      lat,
-      lng,
-      screenX: typeof x === 'number' && Number.isFinite(x) ? x : 0,
-      screenY: typeof y === 'number' && Number.isFinite(y) ? y : 0,
+      lat, lng,
+      ...(point ? { screenX: x, screenY: y } : {}),
     });
   };
 
@@ -529,20 +581,23 @@ export function DiscoveryMapView({
     reportLongPress(lat, lng, screenX, screenY);
   };
 
-  const recenterOnMe = () => {
-    if (hasUser && cameraRef.current) {
-      cameraRef.current.setCamera({
-        centerCoordinate: [userLng as number, userLat as number],
-        zoomLevel: 14,
-        animationDuration: 600,
-      });
+  const recenterOnMe = () => { onRecenter?.(); mapStore?.dispatchMapEvent({ type: 'RECENTER' }); // §30, as in MapTopControls: the pan is over, the camera is the machine's again
+    if (hasUser && cameraRef.current) { const now = live?.get().fix;
+      cameraRef.current.easeTo({
+        center: now ? [now.lng, now.lat] : [userLng as number, userLat as number],
+        zoom: 14,
+        duration: 600,
+      }); live?.follow(600); // after the move, which ends any following
     }
   };
 
-  if (!vp) {
+  if (!initialView) {
     return (
       <View style={s.empty}>
-        <View style={s.emptyIcon}><MapPin size={28} color={color.faint} /></View>
+        <View style={s.emptyIcon}>
+          <View style={StyleSheet.absoluteFill}><TicketShape width={76} height={54} tilted /></View>
+          <View><MapPin size={27} color={brand.ink} strokeWidth={2.2} /></View>
+        </View>
         <Text style={s.emptyTitle}>No location set</Text>
         <Text style={s.emptyBody}>Pick a city to see it on the map.</Text>
       </View>
@@ -550,7 +605,8 @@ export function DiscoveryMapView({
   }
 
   return (
-    <View style={s.root}>
+    <View style={s.root} ref={mapFrame} collapsable={false}>
+      <EventViewport viewportRef={mapFrame}>
       <Map
         style={StyleSheet.absoluteFill}
         mapStyle={mapStyle === PORTAVA_DARK_MAP_STYLE ? portavaBaseMapStyle({ transport: transportLayerOn === true }) : mapStyle} // M122: the Transport layer is base-map styling; the failure ladder below still keys on the state, so a failing transport style steps down exactly as the plain one does
@@ -560,16 +616,14 @@ export function DiscoveryMapView({
           else if (mapStyle !== FALLBACK_MAP_STYLE_URL) setMapStyle(FALLBACK_MAP_STYLE_URL);
         }}
         logo={false}
-        attribution={false}
+        attribution={false} compass={!externalCameraRef} compassPosition={{ top: 14 + topInset, left: 14 }} // MapCredit names the maker; who steers the map has a button for north
+        onRegionWillChange={(e) => { if (e?.nativeEvent?.userInteraction) live?.place(); onCameraUnsettled?.(); }}
         onRegionDidChange={handleRegionChange}
         onLongPress={onLongPressMap ? handleLongPress : undefined}
       >
-        <Camera
+        <MapCamera live={live} keepsToPerson={!onCameraUnsettled}
           ref={cameraRef}
-          initialViewState={{
-            center: vp.center,
-            zoom: vp.zoom,
-          }}
+          initialViewState={initialView}
         />
         {/* §6 zones and §10 flows — drawn BEFORE the markers so geography and
             aggregate state recede behind the individual objects (§5's level
@@ -589,14 +643,16 @@ export function DiscoveryMapView({
         ) : null}{children}
         {visiblePlaces.map((place) => {
           const db = isDbPlace(place.id);
-          const pinBg = db ? DB_PIN_COLOR : (CAT_COLOR[place.category] ?? color.signal);
+          const pinBg = db ? DB_PIN_COLOR : (CAT_COLOR[place.category] ?? color.signal); const name = place.name?.trim() || 'Open place', kind = db ? 'Traveler pick' : LEGEND_ENTRIES.find((e) => e.key === place.category)?.label;
           return (
-            <Marker
+            <SpokenMarker name={name} value={kind}
               key={place.id}
               lngLat={[place.lng!, place.lat!]}
             >
+              <VisibleRecommendation item={place.recommendationItemId ?? place.id.replace(/^comm\//, '')}
+                token={place.recommendationId}>
               <Pressable
-                testID={`place-pin-${place.id}`}
+                accessibilityRole="button" accessibilityLabel={name} accessibilityValue={spokenValue(kind)} testID={`place-pin-${place.id}`} accessibilityActions={onLongPressMap ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') reportLongPress(place.lat!, place.lng!); }}
                 onPress={() => {
                   // Suppress the onPress React Native fires after onLongPress —
                   // the same guard the filter row below already carries.
@@ -620,14 +676,11 @@ export function DiscoveryMapView({
                     : undefined
                 }
               >
-                <View style={[s.pin, db && s.dbPin, { backgroundColor: pinBg }]}>
-                  {db
-                    ? <Star size={10} color="#fff" fill="#fff" />
-                    : <MapPin size={10} color="#fff" />
-                  }
-                </View>
+                <MapPinDisc icon={db ? Star : CAT_ICON[place.category] ?? MapPin} filled={db} tint={pinBg} />
+                <PinFoot tint={pinBg} />
               </Pressable>
-            </Marker>
+              </VisibleRecommendation>
+            </SpokenMarker>
           );
         })}
         {/* Entity layers — buddies, events, gems, trips, friends, passport
@@ -648,19 +701,19 @@ export function DiscoveryMapView({
           <EntityMapLayers
             entities={entities}
             enabledLayers={enabledEntityLayers ?? []}
-            zoom={zoom ?? vp.zoom}
+            zoom={zoom ?? initialView.zoom}
             onSelectEntity={onSelectEntity}
             selectedEntityId={selectedEntityId}
             onLongPressEntity={
               onLongPressMap
-                ? (entity, page) => reportLongPress(entity.lat, entity.lng, page.x, page.y)
+                ? (entity, page) => reportLongPress(entity.lat, entity.lng, page?.x, page?.y)
                 : undefined
             }
             onPressCluster={(lat, lng, currentZoom) => {
-              cameraRef.current?.setCamera({
-                centerCoordinate: [lng, lat],
-                zoomLevel: Math.min(currentZoom + 1.8, 17),
-                animationDuration: 450,
+              cameraRef.current?.easeTo({
+                center: [lng, lat],
+                zoom: Math.min(currentZoom + 1.8, 17),
+                duration: 450,
               });
             }}
           />
@@ -668,13 +721,13 @@ export function DiscoveryMapView({
         {travelersOn && travelers.length > 0 && (
           <TravelerClusterMarkers
             travelers={travelers}
-            zoom={zoom ?? vp.zoom}
+            zoom={zoom ?? initialView.zoom}
             onPressTraveler={setSelectedTraveler}
             onPressCluster={(c) => {
-              cameraRef.current?.setCamera({
-                centerCoordinate: [c.lng, c.lat],
-                zoomLevel: Math.min((zoom ?? vp.zoom) + 1.8, 17),
-                animationDuration: 450,
+              cameraRef.current?.easeTo({
+                center: [c.lng, c.lat],
+                zoom: Math.min((zoom ?? initialView.zoom) + 1.8, 17),
+                duration: 450,
               });
             }}
           />
@@ -685,15 +738,18 @@ export function DiscoveryMapView({
             or degenerate position. (census-map M43.) */}
         <UserPositionMarker lat={userLat} lng={userLng} />
       </Map>
+      </EventViewport>
 
       {/* ── Filter toggle ──────────────────────────────────────────────────── */}
-      <View style={[s.filterRow, { top: 14 + (filterRowOffset ?? topInset) }]}>
+      <View style={[s.filterRow, { top: CONTROLS_TOP + (filterRowOffset ?? topInset) }]}>
         {FILTER_OPTIONS.map((opt) => {
-          const active = filter === opt.key;
+          const active = filter === opt.key, Icon = opt.icon;
           return (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(active) }} {...webState({ selected: Boolean(active) })}
               key={opt.key}
-              style={[s.filterBtn, active && s.filterBtnActive]}
+              style={({ pressed }) => [s.filterBtn, active && s.filterBtnActive, pressed && mapLook.pressed]}
               onPress={() => {
                 // Suppress the onPress that React Native fires after onLongPress.
                 if (didLongPress.current) { didLongPress.current = false; return; }
@@ -702,7 +758,8 @@ export function DiscoveryMapView({
               onLongPress={active ? () => { didLongPress.current = true; handleFilterReset(); } : undefined}
               hitSlop={4}
             >
-              <Text style={[s.filterBtnText, active && s.filterBtnTextActive]}>
+              {Icon ? <Icon size={15} color={active ? brand.ink : mapInk.words} fill={Icon === Star ? (active ? brand.ink : mapInk.words) : 'none'} strokeWidth={2.4} /> : null}
+              <Text style={[s.filterBtnText, active && s.filterBtnTextActive]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.tight}>
                 {opt.label}
               </Text>
             </Pressable>
@@ -712,28 +769,29 @@ export function DiscoveryMapView({
 
       {/* ── Reset toast ────────────────────────────────────────────────────── */}
       {resetToast && (
-        <View style={[s.resetToast, { top: 62 + topInset }]} pointerEvents="none">
-          <Text style={s.resetToastText}>Filter reset</Text>
+        <View style={[mapLook.notice, s.resetToast, { top: CONTROLS_TOP + BUTTON_STEP + (filterRowOffset ?? topInset) }]} pointerEvents="none">
+          <RotateCcw size={16} color={mapInk.accent} strokeWidth={2.4} />
+          <Text style={mapLook.noticeText}>Filter reset</Text>
         </View>
       )}
 
       {/* ── Badge row ──────────────────────────────────────────────────────── */}
       <View testID="discovery-map-status" style={[s.badgeRow, { bottom: bottomInset + 20 }]}>
-        <View style={s.badge}>
-          <MapPin size={10} color="#fff" />
-          <Text style={s.badgeText}>
-            {placesError ? 'Places did not load' : placesLoading ? 'Loading places…'
-              : `${visiblePlaces.length} ${visiblePlaces.length === 1 ? 'place' : 'places'}${placesPartial ? ' · Some unavailable' : ''}`}
+        {onCameraUnsettled ? null : <>{/* while a point is chosen, the panel for it lies over these numbers, and they showed through */}
+        {placesAsked && <View style={s.badge}>
+          <MapPin size={13} color={mapInk.words} strokeWidth={2.4} />
+          <Text style={s.badgeText} accessibilityLabel={narrow ? placesLine(false) : undefined}>
+            {placesLine(narrow)}
           </Text>
-        </View>
+        </View>}
         {placesError && onRetryPlaces && (
-          <Pressable style={s.badge} onPress={onRetryPlaces} accessibilityRole="button" accessibilityLabel="Retry loading places">
-            <Text style={s.badgeText}>Try again</Text>
+          <Pressable style={({ pressed }) => [s.badge, s.retry, pressed && mapLook.pressed]} onPress={onRetryPlaces} hitSlop={9} accessibilityRole="button" accessibilityLabel="Retry loading places">
+            <Text style={[s.badgeText, s.retryText]}>Try again</Text>
           </Pressable>
         )}
         {travelerCount > 0 && filter !== 'osm' && (
-          <View style={[s.badge, s.dbBadge]}>
-            <Star size={10} color="#fff" fill="#fff" />
+          <View style={s.badge}>
+            <Star size={13} color={DB_PIN_COLOR} fill={DB_PIN_COLOR} />
             <Text style={s.badgeText}>
               {filter === 'traveler' ? visiblePlaces.length : travelerCount}{' '}
               traveler {(filter === 'traveler' ? visiblePlaces.length : travelerCount) === 1 ? 'pick' : 'picks'}
@@ -742,13 +800,13 @@ export function DiscoveryMapView({
         )}
         {travelersOn && travelersLoading && (
           <View style={s.badge}>
-            <Users size={10} color="#fff" />
+            <Users size={13} color={mapInk.words} strokeWidth={2.4} />
             <Text style={s.badgeText}>Finding travelers…</Text>
           </View>
         )}
         {travelersOn && !travelersLoading && travelers.length > 0 && (
           <View style={s.badge}>
-            <Users size={10} color="#fff" />
+            <Users size={13} color={mapInk.words} strokeWidth={2.4} />
             <Text style={s.badgeText}>
               {travelers.length} {travelers.length === 1 ? 'traveler' : 'travelers'}
             </Text>
@@ -756,69 +814,64 @@ export function DiscoveryMapView({
         )}
         {travelersOn && !travelersLoading && travelers.length === 0 && emptyHint && (
           <View style={s.badge}>
-            <Users size={10} color="#fff" />
+            <Users size={13} color={mapInk.words} strokeWidth={2.4} />
             <Text style={s.badgeText}>No travelers sharing here yet</Text>
           </View>
         )}
+        </>}
+        <MapCredit />
       </View>
 
       {hasUser && (
-        <Pressable testID="discovery-map-recenter" style={[s.recenterBtn, { bottom: bottomInset + 14 }]} onPress={recenterOnMe} hitSlop={8}>
-          <Navigation size={18} color={color.signal} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Center map on my location" testID="discovery-map-recenter" style={[s.recenterBtn, { bottom: bottomInset + 14 }]} onPress={recenterOnMe} hitSlop={8}>
+          <LocateFixed size={21} color={mapInk.words} strokeWidth={2.3} />
         </Pressable>
       )}
 
       {/* ── Legend button ───────────────────────────────────────────────────── */}
-      <Pressable
-        style={[s.legendBtn, { top: 14 + topInset }]}
+      {onCameraUnsettled ? null : <Pressable accessibilityRole="button" accessibilityLabel="Map legend" accessibilityState={{ expanded: legendOpen }} {...webState({ expanded: legendOpen })}
+        style={({ pressed }) => [mapLook.round, s.atRight, legendOpen && mapLook.roundOn, { top: CONTROLS_TOP + topInset }, pressed && mapLook.pressed]}
         onPress={() => setLegendOpen((o) => !o)}
-        hitSlop={8}
+        hitSlop={MAP_GAP / 2}
       >
-        <Layers size={18} color={legendOpen ? color.signal : color.mute} />
-      </Pressable>
+        <Info size={21} color={legendOpen ? brand.ink : mapInk.words} strokeWidth={2.3} />
+      </Pressable>}
 
       {/* ── Travelers layer toggle ──────────────────────────────────────────── */}
-      <Pressable
-        style={[s.travelersBtn, { top: 58 + topInset }]}
+      <Pressable accessibilityRole="button" accessibilityState={{ selected: travelersOn }}
+        style={({ pressed }) => [mapLook.round, s.atRight, travelersOn && mapLook.roundOn, { top: CONTROLS_TOP + BUTTON_STEP + topInset }, pressed && mapLook.pressed]}
         onPress={() => setTravelersOn(!travelersOn)}
-        hitSlop={8}
+        hitSlop={MAP_GAP / 2}
         accessibilityLabel={travelersOn ? 'Hide travelers on map' : 'Show travelers on map'}
       >
-        <Users size={18} color={travelersOn ? color.signal : color.faint} />
+        <Users size={20} color={travelersOn ? brand.ink : mapInk.words} strokeWidth={2.3} />
       </Pressable>
 
       {/* ── Legend dismiss overlay + panel ──────────────────────────────────── */}
-      {legendOpen && (
+      {legendOpen && !onCameraUnsettled /* it would lie over that point */ && (
         <>
           {/* Transparent overlay — tap anywhere outside the panel to close */}
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setLegendOpen(false)} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={() => setLegendOpen(false)} onAccessibilityTap={() => setLegendOpen(false)} />
 
-          <View style={[s.legendPanel, { top: 102 + topInset }]}>
-            {/* Traveler picks entry listed first per spec */}
-            <View style={s.legendRow}>
-              <View style={[s.legendDot, { backgroundColor: DB_PIN_COLOR }]}>
-                <Star size={8} color="#fff" fill="#fff" />
-              </View>
-              <Text style={s.legendLabel}>⭐ Traveler picks</Text>
+          <View style={[s.legendPanel, { top: CONTROLS_TOP + (filterRowOffset ?? topInset) }]}>
+            <View style={s.legendHead}>
+              <Text accessibilityRole="header" style={s.legendTitle} maxFontSizeMultiplier={maxTextScale.control}>What the pins mean</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close legend" onPress={() => setLegendOpen(false)} hitSlop={6} style={({ pressed }) => [s.legendClose, pressed && mapLook.pressed]}>
+                <X size={19} color={mapInk.words} strokeWidth={2.4} />
+              </Pressable>
             </View>
-            <View style={s.legendRow}>
-              <View style={[s.legendDot, { backgroundColor: color.deep }]}>
-                <Users size={8} color="#fff" />
-              </View>
-              <Text style={s.legendLabel}>Travelers sharing location</Text>
-            </View>
-            {LEGEND_ENTRIES.map((entry) => (
-              <View key={entry.key} style={s.legendRow}>
-                <View style={[s.legendDot, { backgroundColor: entry.color }]} />
-                <Text style={s.legendLabel}>{entry.label}</Text>
-              </View>
-            ))}
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.legendRows} showsVerticalScrollIndicator={false}>
+              {/* Traveler picks entry listed first per spec */}
+              <LegendRow icon={Star} filled wide tint={DB_PIN_COLOR} label="Traveler picks" />
+              <LegendRow icon={Users} wide tint={brand.paper} body={color.deep} label="Travelers sharing location" />
+              {LEGEND_ENTRIES.map((entry) => <LegendRow key={entry.key} icon={CAT_ICON[entry.key] ?? MapPin} tint={entry.color} label={entry.label} />)}
+            </ScrollView>
           </View>
         </>
       )}
 
       {/* ── Traveler preview card ───────────────────────────────────────────── */}
-      {travelersOn && selectedTraveler && (
+      {travelersOn && selectedTraveler && !onCameraUnsettled /* that point has to be seen */ && (
         <TravelerPreviewCard
           traveler={selectedTraveler}
           onClose={() => setSelectedTraveler(null)}
@@ -828,226 +881,156 @@ export function DiscoveryMapView({
   );
 }
 
+/** A small pin and what it stands for. */
+function LegendRow({ icon: Icon, tint, body, filled, wide, label }: { icon: LucideIcon; tint: string; body?: string; filled?: boolean; wide?: boolean; label: string }) {
+  return (
+    <View style={[s.legendRow, wide && s.legendWide]}>
+      <View style={[s.legendDot, { borderColor: tint }, body ? { backgroundColor: body } : null]}>
+        <Icon size={14} color={mapInk.words} fill={filled ? mapInk.words : 'none'} strokeWidth={2.4} />
+      </View>
+      <Text style={s.legendLabel}>{label}</Text>
+    </View>
+  );
+}
+
 // ── Styles ────────────────────────────────────────────────────────────────────
 
+/**
+ * The camera. On the full-screen map the screen gets it in a form that ends the following when the screen
+ * sends the map elsewhere, and after "centre on me" it goes along with the person. `keepsToPerson` is
+ * false while an area is picked by the centre of the map.
+ */
+function MapCamera({ live, keepsToPerson, ref, initialViewState }: {
+  live: MapLive | null; keepsToPerson: boolean;
+  ref: React.Ref<CameraRef | null>; initialViewState: React.ComponentProps<typeof Camera>['initialViewState'];
+}) {
+  const own = useRef<CameraRef | null>(null);
+  useImperativeHandle<CameraRef | null, CameraRef | null>(ref, () => (own.current && live ? cameraThatEndsFollowing(own.current, live) : own.current), [live]);
+  const { fix, following } = useMapLive(live);
+  const lat = fix?.lat, lng = fix?.lng;
+  useEffect(() => {
+    if (!live || !keepsToPerson || !following || lat === undefined || lng === undefined) return;
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const go = () => {
+      const wait = live.heldFor();
+      if (live.isReached(lat, lng)) return;
+      if (wait > 0) later = setTimeout(go, wait);
+      else { const zoom = live.takeFirstZoom(); if (zoom !== undefined) live.hold(500); own.current?.easeTo({ center: [lng, lat], ...(zoom !== undefined && { zoom }), duration: 500 }); }
+    };
+    go();
+    return () => clearTimeout(later);
+  }, [live, keepsToPerson, following, lat, lng]);
+  return <Camera ref={own} initialViewState={initialViewState} />;
+}
+
 const s = StyleSheet.create({
-  meDotOuter: {
-    width: icon.s22, height: icon.s22,
-    borderRadius: icon.s22 / 2,
-    backgroundColor: 'rgba(45,127,249,0.25)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  meDot: {
-    width: dot.s12,
-    height: dot.s12,
-    borderRadius: dot.s12 / 2,
-    backgroundColor: '#2D7FF9',
-    borderWidth: 2,
-    borderColor: '#fff',
-  },
   recenterBtn: {
+    ...mapLook.round,
     position: 'absolute',
-    right: 14,
+    right: MAP_EDGE,
     bottom: 14,
     width: avatar.s44, height: avatar.s44,
-    borderRadius: avatar.s44 / 2,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
   },
   root: {
     flex: 1,
     position: 'relative',
+    backgroundColor: mapChrome.surfaceDeep, // while the map is still being drawn: the ground of its own style
   },
-  pin: {
-    width: avatar.s30, height: avatar.s30,
-    borderRadius: avatar.s30 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#fff',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 3,
-  },
-  dbPin: {
-    width: avatar.s34, height: avatar.s34,
-    borderRadius: avatar.s34 / 2,
-    borderWidth: 2.5,
-    borderColor: '#fffbeb',
-    shadowOpacity: 0.3,
-    shadowRadius: 5,
-    elevation: 5,
-  },
+
+  // ── No place to open on ─────────────────────────────────────────
   empty: {
-    flex: 1,
+    flex: 1, backgroundColor: brand.paper,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.xxl,
-    paddingVertical: space.xxxl,
+    gap: 8,
+    paddingHorizontal: 32,
+    paddingVertical: 48,
   },
-  emptyIcon: {
-    width: avatar.s56, height: avatar.s56,
-    borderRadius: avatar.s56 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyTitle: {
-    ...t.title,
-    fontSize: 16,
-    color: color.mute,
-  },
-  emptyBody: {
-    ...t.body,
-    color: color.faint,
-    textAlign: 'center',
-    maxWidth: 260,
-  },
+  emptyIcon: { width: 76, height: 54, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+  emptyTitle: { ...voice.section, color: brand.ink, textAlign: 'center' },
+  emptyBody: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary, textAlign: 'center', maxWidth: 280 },
+
+  // ── All / Picks / Venues ────────────────────────────────────────
   filterRow: {
     position: 'absolute',
-    top: 14,
-    alignSelf: 'center',
+    left: MAP_EDGE,
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.95)',
+    minHeight: MAP_BUTTON,
+    backgroundColor: mapChrome.surface,
+    borderWidth: 1,
+    borderColor: mapChrome.hairlineStrong,
     borderRadius: radius.pill,
     padding: 3,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 5,
     gap: 2,
+    ...mapChrome.float,
   },
   filterBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 36,
+    minWidth: 48,
+    paddingHorizontal: 13,
     borderRadius: radius.pill,
   },
-  filterBtnActive: {
-    backgroundColor: color.signal,
-  },
-  filterBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: color.mute,
-  },
-  filterBtnTextActive: {
-    color: '#fff',
-  },
+  filterBtnActive: { backgroundColor: mapInk.words },
+  filterBtnText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.25, color: mapInk.words },
+  filterBtnTextActive: { color: brand.ink },
+  resetToast: { position: 'absolute', left: MAP_EDGE },
+
+  // ── What the map shows, in one quiet line at its foot ───────────
   badgeRow: {
     position: 'absolute',
-    left: 14,
-    right: 70,
+    left: MAP_EDGE,
+    right: MAP_EDGE + MAP_BUTTON + MAP_GAP,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
     alignItems: 'center',
   },
   badge: {
     maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    gap: 6,
+    backgroundColor: mapChrome.surface,
     borderRadius: radius.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
   },
-  dbBadge: {
-    backgroundColor: 'rgba(180,120,0,0.85)',
-  },
-  badgeText: {
-    flexShrink: 1,
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  legendBtn: {
-    position: 'absolute',
-    top: 14,
-    right: 14,
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
-  },
-  travelersBtn: {
-    position: 'absolute',
-    top: 58,
-    right: 14,
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
-  },
+  badgeText: { flexShrink: 1, color: mapInk.words, fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.15 },
+  retry: { backgroundColor: mapInk.words },
+  retryText: { color: brand.ink },
+
+  // ── The column at the right, and what the first button opens ────
+  atRight: { position: 'absolute', right: MAP_EDGE },
   legendPanel: {
+    // Beside the column of buttons, which stays in reach, and flat enough to end above the card of nearby places.
     position: 'absolute',
-    top: 58,
-    right: 14,
-    backgroundColor: 'rgba(255,255,255,0.97)',
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    gap: 8,
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 6,
-    minWidth: 164,
+    left: MAP_EDGE,
+    right: MAP_EDGE + MAP_BUTTON + MAP_GAP,
+    maxHeight: '56%',
+    backgroundColor: mapChrome.surface,
+    borderRadius: corner.card,
+    borderWidth: 1,
+    borderColor: mapChrome.hairlineStrong,
+    paddingTop: 12,
+    ...mapChrome.float,
   },
-  legendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
+  legendHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingLeft: 18, paddingRight: 12, paddingBottom: 10 },
+  legendClose: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: mapChrome.surfaceInset },
+  legendTitle: { ...voice.card, fontSize: 19, lineHeight: 23, color: mapInk.words, flexShrink: 1 },
+  legendRows: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 10, paddingHorizontal: 18, paddingBottom: 18 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: 9, flexGrow: 1, flexBasis: '50%', minWidth: 124, paddingRight: 6 },
+  legendWide: { flexBasis: '100%' },
   legendDot: {
-    width: icon.s18, height: icon.s18,
-    borderRadius: icon.s18 / 2,
+    width: avatar.s28, height: avatar.s28,
+    borderRadius: avatar.s28 / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.7)',
+    borderWidth: 2.5,
+    backgroundColor: mapChrome.surfaceDeep,
   },
-  legendLabel: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#111827',
-  },
-  resetToast: {
-    position: 'absolute',
-    top: 62,
-    alignSelf: 'center',
-    backgroundColor: 'rgba(0,0,0,0.72)',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 7,
-  },
-  resetToastText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '600',
-  },
+  legendLabel: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: mapInk.words },
 });

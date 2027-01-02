@@ -143,6 +143,17 @@ describe('no invented intelligence (spec §37)', () => {
   }
 });
 
+describe('Share on a gem', () => {
+  const shares = (over: object) => projectGemLocal({ ...GEM, ...over })?.interaction?.actions.includes('share');
+  test('is left out when the server says the gem cannot be shared', () => {
+    assert.equal(shares({ canShare: false }), false);
+  });
+  test('stays when it can be, and when an older server does not say', () => {
+    assert.equal(shares({ canShare: true }), true);
+    assert.equal(shares({}), true);
+  });
+});
+
 describe('coordinates are echoed, never derived', () => {
   test('geometry matches the source coordinates exactly', () => {
     assert.deepEqual(projectBuddy(BUDDY)!.geometry, {
@@ -730,4 +741,25 @@ describe('place-intelligence cache privacy', () => {
       assert.ok(MAP_OBJECT_KINDS.includes(kind), `${kind} is not a real MapObjectKind`);
     }
   });
+});
+
+test('Compass map cards use destination IDs while preserving the original selection key', () => {
+  const id = '12345678-1234-4234-8234-123456789abc';
+  const data = { lat: 1, lng: 2, id };
+  for (const [type, key, route] of [
+    ['place', 'place:' + id, '/(tabs)/discovery?compassPlaceId=' + id],
+    ['hidden_gem', 'gem:' + id, '/gems/' + id],
+    ['gem', id, '/gems/' + id],
+    ['event', id, '/event/' + id],
+    ['trip', id, '/trip/' + id],
+    ['buddy', id, '/u/' + id],
+  ]) {
+    const card = projectCompassResult({ type, id: key, data })!;
+    assert.equal(card.id, key);
+    assert.equal(card.interaction?.detailRoute, route);
+    assert.equal(projectCompassResult({ type, id: key, data: { ...data, id: 'other' } })!.interaction?.detailRoute, undefined);
+  }
+  for (const type of ['user', 'traveler', 'friend']) {
+    assert.equal(projectCompassResult({ type, id, data })!.interaction?.detailRoute, undefined);
+  }
 });

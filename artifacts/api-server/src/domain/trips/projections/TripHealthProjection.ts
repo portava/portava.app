@@ -22,9 +22,9 @@ import { computeTripStatus } from "../invariants/tripStatus.js";
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
 import { buildTripFreedomProjection, type TripFreedomProjection } from "./TripFreedomProjection.js";
-import { operationalState, type SafetySessionRow } from "./TripSafetyProjection.js";
+import { betweenThem, callsForHelp, operationalState, type SafetySessionRow } from "./TripSafetyProjection.js"; import { isAcceptedStatus } from "../invariants/tripMembership.js"; import { readRecordHolders } from "../services/TripCrewSharingStanding.js"; import { arrivalsToldTo } from "../services/TripOpenMeetingPoints.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { deriveTripHealth, surfacePriority, prioritySwitch, type PrioritySwitch, type DisruptionForHealth, type TripHealth, type RiskForHealth, type RegroupForHealth } from "../services/TripHealth.js";
-import { deriveOperationalPhase, localClock, type PhaseDecision, type PhasePlanItem } from "../services/TripOperationalPhase.js"; import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { deriveOperationalPhase, localClock, planForPhaseOf, type PhaseDecision, type PhasePlanItem } from "../services/TripOperationalPhase.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { knownMoments } from "../services/PlanItemTime.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 
 const log = logger.child({ mod: "tripHealthProjection" });
@@ -116,15 +116,15 @@ export async function buildTripHealthProjection(
   }
   const share = new Map<string, boolean>();
   for (const p of ((prefs ?? []) as any[])) share.set(String(p.user_id), p.share_safe_return_status === true);
-  const crew = new Set<string>(f.participants);
-  const needsHelp: string[] = [];
+  const recordOnly = await readRecordHolders(sc, tripId); if (!recordOnly) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The crew could not be read" }; const held = recordOnly.size > 0 ? await sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", [...recordOnly]) : { data: [], error: null }; if (held.error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The crew could not be read" }; const crew = new Set<string>([...f.participants, ...((held.data ?? []) as any[]).filter((m) => isAcceptedStatus(m) && m.role !== "invited").map((m) => String(m.user_id))]); // whose Safe Return counts: also of who holds the record; betweenThem says who may hear of it
+  const needsHelp: string[] = []; const onTheWay = ((sessions ?? []) as SafetySessionRow[]).filter((s) => s.user_id !== viewerId && operationalState(s, now.getTime()) === "NEEDS_HELP" && !callsForHelp(s, now.getTime())); const letOthersSee = await whoLetsOthersSee(sc, onTheWay.map((s) => s.user_id)); if (!letOthersSee) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "Sharing preferences could not be read" };
   let viewerSafeReturnActive = false;
   for (const s of ((sessions ?? []) as SafetySessionRow[])) {
     if (!crew.has(s.user_id)) continue;
     const state = operationalState(s, now.getTime());
     if (s.user_id === viewerId && (state === "RETURNING" || state === "NEEDS_HELP")) viewerSafeReturnActive = true;
-    const visible = s.user_id === viewerId || share.get(s.user_id) === true || s.notify_trip_crew_enabled === true;
-    if (state === "NEEDS_HELP" && visible) needsHelp.push(s.user_id);
+    const visible = betweenThem(s, viewerId, recordOnly, now.getTime()) && (s.user_id === viewerId || share.get(s.user_id) === true || s.notify_trip_crew_enabled === true); // as on the trip's safety page
+    if (state === "NEEDS_HELP" && visible && (!onTheWay.includes(s) || letOthersSee.has(s.user_id))) needsHelp.push(s.user_id); // hidden in Settings: only a missed check-in is told
   }
 
   // §17.2 (2785): the disruption register. Under the gate the table exists;
@@ -165,7 +165,7 @@ export async function buildTripHealthProjection(
       return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The checkpoint participants could not be read" };
     }
     for (const c of ((cpRows ?? []) as any[])) {
-      const parts = ((partRows ?? []) as any[]).filter((p) => String(p.checkpoint_id) === String(c.id));
+      const parts = arrivalsToldTo(((partRows ?? []) as any[]).filter((p) => String(p.checkpoint_id) === String(c.id)), viewerId, recordOnly); if (!parts) continue; // as on the list of meeting points
       openRegroups.push({
         id: String(c.id), label: String(c.label ?? ""), purpose: (c.purpose ?? "regroup") as RegroupForHealth["purpose"],
         pendingIds: parts.filter((p) => p.arrival_state === "pending" || p.arrival_state === "en_route" || p.arrival_state === "late").map((p) => String(p.user_id)),
@@ -176,16 +176,16 @@ export async function buildTripHealthProjection(
 
   const { data: items, error: iErr } = await sc
     .from("trip_plan_items")
-    .select("id, category, status, starts_at, ends_at, day_date, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, category, status, source_type, source_id, starts_at, ends_at, day_date, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("trip_id", tripId)
     .is("removed_at", null);
   if (iErr) {
     log.warn({ err: iErr.message, tripId }, "health: trip_plan_items unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   }
-  const planItems: PhasePlanItem[] = withholdPrivatePlanItems((items ?? []) as any[], await planItemAccessFor(sc, tripId, viewerId)).map((p) => ({ // census-trips §96 (OD-1012-PRIV-5): a plan its scope keeps from the viewer is not their phase's ACTIVE_PLAN — its time slot is the plan's
+  const shownItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), await planItemAccessFor(sc, tripId, viewerId)); if (!shownItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; const planItems: PhasePlanItem[] = shownItems.map((p) => ({ // census-trips §96 (OD-1012-PRIV-5): a plan its scope keeps from the viewer is not their phase's ACTIVE_PLAN — its time slot is the plan's
     id: String(p.id), category: p.category ?? null, status: p.status ?? null,
-    startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, dayDate: p.day_date ?? null,
+    ...knownMoments(p.plan_time), dayDate: p.day_date ?? null,
   }));
 
   // Hop verdicts: the freedom projection's windows/conflicts already encode
@@ -201,7 +201,7 @@ export async function buildTripHealthProjection(
 
   const phase = deriveOperationalPhase({
     now, timezone: t.timezone ?? null, tripStartDate: t.start_date ?? null, tripEndDate: t.end_date ?? null, tripStatus,
-    planItems, windows: f.windows, disrupted: health.health === "DISRUPTED", safeReturnActive: viewerSafeReturnActive,
+    planItems: planForPhaseOf(viewerId, planItems, (items ?? []) as any[], now.getTime()), windows: f.windows, disrupted: health.health === "DISRUPTED", safeReturnActive: viewerSafeReturnActive, // TR425: a layover is one person's, judged on the rows as stored
   });
 
   const decision = recordTripDecision({

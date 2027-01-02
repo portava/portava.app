@@ -22,16 +22,11 @@
  *              privacy gate is failing closed, which is invisible in any success
  *              metric and is the shape a leak begins as.
  *   violation  the gate ADMITTED a live-location share it cannot bound in time.
- *
- * THE VIOLATION ARM IS REACHABLE, AND THAT IS A FINDING, NOT A HYPOTHETICAL.
- * `safe_return_live_shares.expires_at` is NULLABLE in the live schema
- * (`baseline/20260819_baseline_structure.sql:9747#expires_at timestamp with time zone,`),
- * and the gate's expiry test is `if (s.expires_at && …)` — so an active share
- * with no `expires_at` passes the gate and keeps serving a recipient view
- * indefinitely. §30A.20 and T356 require every location share to carry an
- * expiry; this table does not enforce one, and until now nothing anywhere
- * noticed. The counter does not fix that (a NOT NULL is a migration, and this
- * lane applies none); it makes it visible, which is exactly what T349 asks for.
+ *              No path does so any more. A share without an end time used to be
+ *              admitted for ever, because the column is nullable and the gate asked
+ *              `if (s.expires_at && …)`. Since the owner's decision of 27 December
+ *              2026 the gate refuses it, and migration 4450 ends such shares and
+ *              keeps new ones out.
  *
  * Run:
  *   SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
@@ -170,16 +165,17 @@ describe("T349 — the expiry gate is counted, not merely enforced", () => {
     });
   });
 
-  it("a share with NO expiry admitted is a VIOLATION — an unbounded live location", async () => {
-    // `expires_at` is nullable in the live schema and the gate's test is
-    // `if (s.expires_at && …)`, so this share is served forever. The target is
-    // violations ≤ 0, so one of these makes the SLO read as failing, which is
-    // the point: today nothing anywhere says this state exists.
+  it("a share with NO expiry is refused, and counts as ok: zero coordinates left", async () => {
+    // Until 27 December 2026 the gate's test was `if (s.expires_at && …)`, so this share was
+    // admitted for ever and counted as a violation. The owner decided that every location share
+    // has an end time. One without an end is no grant, so the gate refuses it.
     await withShareApp([{ ...live, expires_at: null }], undefined, async (base) => {
       const r = await call(base, "GET", `/share/${SHARE}`, RECIPIENT);
-      assert.equal(r.status, 200, "behaviour is unchanged — this lane measures, it does not gate");
-      assert.equal(reading().violations, 1);
-      assert.equal(reading().meetsTarget, false);
+      assert.equal(r.status, 404);
+      assert.ok(!r.body.reached);
+      assert.equal(reading().ok, 1);
+      assert.equal(reading().violations, 0);
+      assert.equal(reading().meetsTarget, true);
     });
   });
 
@@ -190,7 +186,7 @@ describe("T349 — the expiry gate is counted, not merely enforced", () => {
     // never reached the expiry test at all.
     await withShareApp([live], undefined, async (base) => {
       const r = await call(base, "GET", `/share/${SHARE}`, STRANGER);
-      assert.equal(r.status, 403);
+      assert.equal(r.status, 404); // and reads as a share that does not exist: 403 told them that it does
       assert.equal(reading().ok + reading().violations + reading().unknown, 0);
     });
   });

@@ -198,8 +198,8 @@ test("the server's own diff is what is rendered, not a client re-derivation", as
 
   fireEvent.press(screen.getByTestId('flight-shift-60'));
   await waitFor(() => screen.getByTestId('replan-outcome'));
-  expect(screen.getByText('You have 60 more minutes before you must head back.')).toBeTruthy();
-  expect(screen.getByText('Usable time went up by 60 min.')).toBeTruthy();
+  expect(screen.getByText('You have 60 more minutes before you must be back.')).toBeTruthy();
+  expect(screen.getByText('Your time outside the airport is 60 min longer.')).toBeTruthy();
   expect(screen.getByTestId('replan-notify')).toBeTruthy();
 });
 
@@ -244,8 +244,8 @@ test('a lost planned stop is named and RECOMMENDATION_EXPIRED is surfaced', asyn
 
   fireEvent.press(screen.getByTestId('flight-shift--15'));
   await waitFor(() => screen.getByTestId('replan-recommendation-expired'));
-  expect(screen.getByText('1 planned stop(s) no longer fit your window.')).toBeTruthy();
-  expect(screen.getByText('You must head back 60 minutes earlier.')).toBeTruthy();
+  expect(screen.getByText('1 planned stop no longer fits into your time.')).toBeTruthy();
+  expect(screen.getByText('You must be back 60 minutes earlier.')).toBeTruthy();
 });
 
 test('a refusal is shown in words instead of leaving the press unanswered', async () => {
@@ -272,7 +272,7 @@ test('an older server that publishes no replan is reported as such, not as "noth
 
   fireEvent.press(screen.getByTestId('flight-shift-15'));
   await waitFor(() => screen.getByTestId('replan-refusal'));
-  expect(screen.getByText('This server does not report replans yet.')).toBeTruthy();
+  expect(screen.getByText('We do not know what the new time means for your plan. Check it yourself.')).toBeTruthy();
 });
 
 test('a closed layover offers no flight-change control at all', async () => {
@@ -305,4 +305,16 @@ test('replanLines never returns an empty list — a press always gets an answer'
     },
   }) as Extract<ReplanOutcome, { ran: true }>;
   expect(replanLines(flat)).toEqual(['Nothing you can act on moved.']);
+});
+
+test('the pressed shift keeps its name while it is sent, and alone says that it is busy', async () => {
+  fetchSpy.mockImplementation(() => new Promise(() => {}));
+  await render(<LayoverFlightChangeCard session={sessionFixture()} canEdit onChanged={() => {}} onError={() => {}} />);
+  const names = () => screen.getAllByRole('button').map((b) => b.props.accessibilityLabel ?? null);
+  const before = names();
+  expect(before).not.toContain(null);
+  void fireEvent.press(screen.getByTestId('flight-shift-60'));
+  await waitFor(() => expect(patchCalls()).toHaveLength(1));
+  expect(names()).toEqual(before);
+  expect(screen.getAllByRole('button', { busy: true }).map((b) => b.props.testID)).toEqual(['flight-shift-60']);
 });

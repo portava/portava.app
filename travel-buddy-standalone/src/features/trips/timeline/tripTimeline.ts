@@ -10,6 +10,7 @@
  * timeline that could not be read is not a clean one, and the card says so.
  */
 import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
+import { conflictWords } from '../shared/tripWords.ts';
 import { acceptProjection, type TripProjectionEnvelope } from '../../../services/tripProjectionEnvelope.ts';
 
 export interface TimelineConflict {
@@ -42,7 +43,13 @@ export type TimelineRead =
 function looksLikeTimeline(b: unknown): b is TripTimelineRead {
   const t = b as Partial<TripTimelineRead> | null;
   return !!t && typeof t === 'object' && typeof t.tripId === 'string' && Array.isArray(t.days) && Array.isArray(t.conflicts) && Array.isArray(t.atRiskPlanIds)
-    && t.days.every((d) => d && typeof d.iso === 'string' && Array.isArray(d.items) && Array.isArray(d.conflictIds));
+    && t.days.every(d => d && typeof d.iso === 'string' && typeof d.dateLabel === 'string'
+      && (d.dateSub == null || typeof d.dateSub === 'string')
+      && Array.isArray(d.items) && d.items.every(item => item && typeof item.id === 'string'
+        && (item.title == null || typeof item.title === 'string'))
+      && Array.isArray(d.conflictIds) && d.conflictIds.every(id => typeof id === 'string'))
+    && t.conflicts.every(c => c && typeof c.kind === 'string' && Array.isArray(c.planIds)
+      && c.planIds.every(id => typeof id === 'string'));
 }
 
 export async function fetchTripTimeline(tripId: string, opts: { now?: number } = {}): Promise<TimelineRead> {
@@ -59,7 +66,7 @@ export async function fetchTripTimeline(tripId: string, opts: { now?: number } =
     const body: unknown = await res.json().catch(() => null);
     const accepted = acceptProjection(body, { now: opts.now });
     if (!accepted.accepted) return { state: 'unavailable', detail: accepted.message, reason: accepted.reason };
-    if (!looksLikeTimeline(body)) return { state: 'unavailable', detail: 'unreadable response' };
+    if (!looksLikeTimeline(body) || body.tripId !== tripId) return { state: 'unavailable', detail: 'unreadable response' };
     return { state: 'ok', timeline: body };
   } catch (e: any) {
     return { state: 'unavailable', detail: String(e?.message ?? 'network error') };
@@ -72,13 +79,31 @@ export interface ConflictedDay { iso: string; dateLabel: string; dateSub: string
 
 /** The days that carry a conflict, each with the plans in it and the §7.3 kinds, in timeline order. Empty when the timeline is clean. */
 export function conflictedDays(t: TripTimelineRead): ConflictedDay[] {
-  const kindByPlan = new Map<string, Set<string>>();
-  for (const c of t.conflicts) for (const id of c.planIds) { const s = kindByPlan.get(id) ?? new Set<string>(); s.add(c.kind); kindByPlan.set(id, s); }
+  // A plan is listed on its start day only. Resolve the other side of a
+  // conflict from this reader's timeline, never from raw IDs or server detail.
+  const items = new Map(t.days.flatMap(day => day.items.map(item => [item.id, item] as const)));
+  const byPlan = new Map<string, TimelineConflict[]>();
+  for (const conflict of t.conflicts) {
+    for (const id of conflict.planIds) {
+      const list = byPlan.get(id) ?? [];
+      list.push(conflict);
+      byPlan.set(id, list);
+    }
+  }
   const out: ConflictedDay[] = [];
   for (const d of t.days) {
     if (d.conflictIds.length === 0) continue;
-    const plans = d.items.filter((i) => d.conflictIds.includes(i.id)).map((i) => ({ id: i.id, title: (i.title as string | null | undefined) ?? 'Untitled plan' }));
-    const kinds = [...new Set(d.conflictIds.flatMap((id) => [...(kindByPlan.get(id) ?? [])]))].sort();
+    const onDay = new Set(d.conflictIds);
+    const ids = new Set(d.items.filter(item => onDay.has(item.id)).map(item => item.id));
+    const dayKinds = new Set<string>();
+    for (const id of onDay) {
+      for (const conflict of byPlan.get(id) ?? []) {
+        dayKinds.add(conflict.kind);
+        for (const other of conflict.planIds) if (items.has(other)) ids.add(other);
+      }
+    }
+    const plans = [...ids].map(id => ({ id, title: items.get(id)?.title ?? 'Untitled plan' }));
+    const kinds = [...dayKinds].sort();
     out.push({ iso: d.iso, dateLabel: d.dateLabel, dateSub: d.dateSub, plans, kinds });
   }
   return out;
@@ -86,10 +111,5 @@ export function conflictedDays(t: TripTimelineRead): ConflictedDay[] {
 
 /** One sentence per conflict kind, in words a traveller can act on. */
 export function conflictKindLabel(kind: string): string {
-  switch (kind) {
-    case 'PLAN_OVERLAP': return 'Two plans overlap in time';
-    case 'OVERLAP': return 'The next deadline falls before you are free to leave';
-    case 'NO_TIME_TO_TRAVEL': return 'Not enough time to travel between them';
-    default: return kind.replace(/_/g, ' ').toLowerCase();
-  }
+  return conflictWords(kind) ?? kind.replace(/_/g, ' ').toLowerCase();
 }

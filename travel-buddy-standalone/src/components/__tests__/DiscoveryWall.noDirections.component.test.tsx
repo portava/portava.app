@@ -21,7 +21,9 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { saveCommunityPlace } from '../../services/discovery.ts';
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 // ── Service / navigation mocks ──────────────────────────────────────────────
 
@@ -85,8 +87,8 @@ jest.mock('../CachedImage.tsx', () => ({
 
 // ── Imports (after mocks) ────────────────────────────────────────────────────
 
-import { HiddenGemCard, TravelerPickCard } from '../DiscoveryWall.tsx';
-import type { DiscoveryItem, TravelerPick } from '../../data/discovery.ts';
+import { FeaturedCard, HiddenGemCard, TravelerPickCard } from '../DiscoveryWall.tsx';
+import { featuredExperiences, type DiscoveryItem, type TravelerPick } from '../../data/discovery.ts';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -148,4 +150,32 @@ describe('TravelerPickCard — no Navigate chip when coordinates are absent', ()
     expect(screen.queryByText('Directions')).toBeNull();
     expect(screen.queryByLabelText('Navigate to this place')).toBeNull();
   });
+});
+
+it.each(['gem', 'pick'])('names a %s bookmark and disables it after the save is confirmed', async kind => {
+  const name = kind === 'gem' ? gem.name : pick.place;
+  jest.mocked(saveCommunityPlace).mockClear();
+  await render(kind === 'gem' ? <HiddenGemCard gem={gem} /> : <TravelerPickCard pick={pick} />);
+  const save = screen.getByRole('button', { name: `Save ${name}` });
+  expectSeparateAction(save);
+  await fireEvent.press(save);
+  const saved = await screen.findByRole('button', { name: `Saved ${name}`, selected: true });
+  expect(saved).toBeDisabled();
+  await fireEvent.press(saved);
+  expect(saveCommunityPlace).toHaveBeenCalledTimes(1);
+});
+
+it('shows no bookmark on a featured experience, which cannot be saved; Add to Plan stays', async () => {
+  const onAdd = jest.fn();
+  await render(<FeaturedCard item={featuredExperiences[0]!} onAdd={onAdd} />);
+  expect(screen.queryByTestId('icon-Bookmark')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Add to Plan' }));
+  expect(onAdd).toHaveBeenCalledTimes(1);
+});
+
+it('does not offer a community gem to a chat, which cannot open it; the other actions stay (D35-2)', async () => {
+  await render(<HiddenGemCard gem={{ ...gem, id: '00000000-0000-4000-8000-000000000001' }} />);
+  expect(screen.queryByLabelText(`Share ${gem.name}`)).toBeNull();
+  expect(screen.getByRole('button', { name: `Save ${gem.name}` })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Report gem' })).toBeTruthy();
 });

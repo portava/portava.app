@@ -20,6 +20,10 @@ const TOKEN_A   = "report-hist-token-a";
 const TOKEN_B   = "report-hist-token-b";
 const USER_A    = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const USER_B    = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+const TOKEN_C   = "report-hist-token-c";
+const USER_C    = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+/** Five reports of USER_C that were filed in one moment. */
+const SAME_MOMENT = [1, 2, 3, 4, 5].map((n) => `${n}0000000-0000-4000-8000-000000000000`);
 const REPORT_1  = "11111111-1111-1111-1111-111111111111";
 const REPORT_2  = "22222222-2222-2222-2222-222222222222";
 const TARGET_1  = "44444444-4444-4444-4444-444444444444";
@@ -30,6 +34,7 @@ function buildFakeClient() {
     reports: [
       { id: REPORT_1, reporter_id: USER_A, target_type: "user",    target_id: TARGET_1, reason_code: "spam",        reason_detail: null,         severity: "low",    status: "pending",  created_at: "2025-05-01T10:00:00Z" },
       { id: REPORT_2, reporter_id: USER_A, target_type: "message", target_id: TARGET_2, reason_code: "harassment", reason_detail: "was rude",   severity: "medium", status: "reviewed", created_at: "2025-04-15T08:00:00Z" },
+      ...SAME_MOMENT.map((id) => ({ id, reporter_id: USER_C, target_type: "user", target_id: TARGET_1, reason_code: "spam", reason_detail: null, severity: "low", status: "open", created_at: "2026-03-01T00:00:00Z" })),
     ] as any[],
     profiles: [
       { id: USER_A, role: "user" },
@@ -43,6 +48,7 @@ function buildFakeClient() {
     let _countMode = false;
     let _offset = 0;
     let _limit: number | null = null;
+    const _orders: Array<[string, 1 | -1]> = [];
 
     const b: any = {
       select(_cols?: string, opts?: any) {
@@ -54,7 +60,7 @@ function buildFakeClient() {
       delete() { return b; },
       eq(col: string, val: any)    { filters.push((r) => r[col] === val); return b; },
       neq(col: string, val: any)   { filters.push((r) => r[col] !== val); return b; },
-      order()  { return b; },
+      order(col: string, opts?: any) { _orders.push([col, opts?.ascending === false ? -1 : 1]); return b; },
       range(from: number, to: number) { _offset = from; _limit = to - from + 1; return b; },
       limit(n: number) { _limit = n; return b; },
       maybeSingle() { return resolveOne(true); },
@@ -67,7 +73,9 @@ function buildFakeClient() {
     }
 
     async function resolveList() {
-      let data = filtered();
+      // What the order leaves open, the database may answer differently for each window: here another row first for each offset.
+      const all = filtered(), turned = [...all.slice(_offset % (all.length || 1)), ...all.slice(0, _offset % (all.length || 1))];
+      let data = turned.sort((x, y) => { for (const [col, way] of _orders) if (x[col] !== y[col]) return x[col] < y[col] ? -way : way; return 0; });
       if (_limit !== null) data = data.slice(_offset, _offset + _limit);
       const count = filtered().length;
       if (_countMode) return { data, error: null, count };
@@ -88,6 +96,7 @@ function buildFakeClient() {
       getUser: async (token: string) => {
         if (token === TOKEN_A) return { data: { user: { id: USER_A } }, error: null };
         if (token === TOKEN_B) return { data: { user: { id: USER_B } }, error: null };
+        if (token === TOKEN_C) return { data: { user: { id: USER_C } }, error: null };
         return { data: { user: null }, error: { message: "invalid" } };
       },
     },
@@ -167,6 +176,17 @@ describe("GET /api/me/reports", () => {
     const r = await req("GET", "/api/me/reports?limit=1");
     assert.equal(r.status, 200);
     assert.ok(r.body.reports.length <= 1, "should respect limit=1");
+  });
+
+  it("pages of reports filed in one moment hold each of them once", async () => {
+    const seen: string[] = [];
+    for (const offset of [0, 2, 4]) {
+      const r = await req("GET", `/api/me/reports?limit=2&offset=${offset}`, TOKEN_C);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.total, SAME_MOMENT.length);
+      seen.push(...r.body.reports.map((rep: any) => rep.id));
+    }
+    assert.deepEqual(seen, [...SAME_MOMENT].reverse());
   });
 
   it("report rows have expected fields", async () => {

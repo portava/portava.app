@@ -3,11 +3,12 @@
  *
  * Same regression guard as friendRequestUpdateFailure.test.ts: schema drift
  * (e.g. PGRST204 on a missing column) must surface db_error instead of a
- * success payload, and dependent side effects (circle_memberships upsert)
- * must not run.
+ * success payload, and the invitation stays usable.
  *
  * Run: node --import tsx/esm --test src/test/inviteUpdateFailure.test.ts
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
+import { legacyInvitationFixture } from "./legacyInvitationFixture.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -22,7 +23,7 @@ interface State {
   circle_invites: any[];
   circle_memberships: any[];
   trip_members: any[];
-  trips: Array<{ id: string; status: string; end_date: string | null; timezone: string }>;
+  trips: Array<{ id: string; owner_id: string; status: string; end_date: string | null; timezone: string }>;
   circle_age_settings: any[];
   profiles: any[];
   user_interaction_cooldowns: any[];
@@ -49,7 +50,7 @@ function baseState(): State {
     circle_invites: [],
     circle_memberships: [],
     trip_members: [],
-    trips: [{ id: TRIP_ID, status: "active", end_date: null, timezone: "UTC" }],
+    trips: [{ id: TRIP_ID, owner_id: OWNER_ID, status: "active", end_date: null, timezone: "UTC" }],
     circle_age_settings: [],
     profiles: [
       { id: OWNER_ID, handle: "owner", name: "Owner", avatar_url: null, date_of_birth: null },
@@ -75,8 +76,9 @@ function makeFakeClient(state: State) {
     let _op: "select" | "update" | "delete" = "select";
     let _updatePayload: any = null;
 
+    let returning = false;
     const b: any = {
-      select(_sel?: string) { return b; },
+      select(_sel?: string) { returning = _op !== "select"; return b; },
       update(changes: any) { _op = "update"; _updatePayload = changes; return b; },
       delete() { _op = "delete"; return b; },
       upsert(row: any) {
@@ -113,20 +115,22 @@ function makeFakeClient(state: State) {
     async function resolveOne()  { return { data: matchedRows()[0] ?? null, error: null }; }
     async function resolveList() { return { data: matchedRows(), error: null }; }
     async function resolveUpdate() {
+      const changed = matchedRows();
       if (state.failUpdateTables.has(table)) {
         return { data: null, error: DRIFT_ERROR };
       }
       for (const row of getSource()) {
         if (filters.every((f) => f(row))) Object.assign(row, _updatePayload);
       }
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
     async function resolveDelete() {
+      const changed = matchedRows();
       if (state.failDeleteTables.has(table)) {
         return { data: null, error: DRIFT_ERROR };
       }
       (state as any)[table] = getSource().filter((r: any) => !filters.every((f) => f(r)));
-      return { data: null, error: null };
+      return { data: returning ? changed : null, error: null };
     }
 
     return b;
@@ -134,6 +138,7 @@ function makeFakeClient(state: State) {
 
   return {
     from,
+    rpc: legacyInvitationFixture(state),
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -171,7 +176,7 @@ async function post(port: number, path: string, token?: string) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token) headers["Authorization"] = `Bearer ${token}`;
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers });
-  return { status: res.status, body: await res.json().catch(() => null) };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 function pendingInvite() {
@@ -185,7 +190,7 @@ function invitedTripMember() {
 // ── circle_invites routes ─────────────────────────────────────────────────────
 
 describe("circle_invite update failure surfaces db_error", () => {
-  it("accept returns db_error and does not create a membership", async () => {
+  it("accept returns db_error and leaves the invitation pending; the next attempt completes it", async () => {
     const state = baseState();
     state.circle_invites.push(pendingInvite());
     state.failUpdateTables.add("circle_invites");
@@ -195,7 +200,12 @@ describe("circle_invite update failure surfaces db_error", () => {
       assert.equal(r.status, 500, `expected 500, got ${r.status}: ${JSON.stringify(r.body)}`);
       assert.equal(r.body?.error, "db_error");
       assert.equal(state.circle_invites[0].status, "pending", "row must remain pending on failed update");
-      assert.equal(state.circle_memberships.length, 0, "no membership row on failed accept");
+      // The membership is written first, as in routes/friends.ts. Without an accepted invitation it gives the owner nothing
+      // (lib/circleConsent.ts), and trying again completes it. The other order left an invitation nobody could use (CB119).
+      state.failUpdateTables.delete("circle_invites");
+      assert.equal((await post(srv.port, `/api/me/requests/circle_invite/${CI_ID}/accept`, "recip-tok")).status, 200);
+      assert.equal(state.circle_invites[0].status, "accepted");
+      assert.ok(state.circle_memberships.length > 0 && state.circle_memberships.every((m) => m.user_id === OWNER_ID && m.other_id === RECIP_ID));
     } finally { await srv.close(); }
   });
 
@@ -304,6 +314,22 @@ describe("trip_invite update failure surfaces db_error", () => {
       assert.equal(state.trip_members.length, 1, "trip_members row must survive failed delete");
       assert.equal(state.trip_members[0].role, "invited");
       assert.equal(state.user_interaction_cooldowns.length, 0, "no cooldown row on failed decline");
+    } finally { await srv.close(); }
+  });
+
+  it("leaves the invitation pending if the legacy cooldown fails", async () => {
+    const state = baseState();
+    state.trip_members.push(invitedTripMember());
+    state.failUpsertTables.add("user_interaction_cooldowns");
+    const srv = await startServer(state);
+    try {
+      const r = await post(srv.port, `/api/me/requests/trip_invite/${TRIP_ID}/decline`, "recip-tok");
+      assert.equal(r.status, 503);
+      assert.ok(r.body && typeof r.body === "object" && "error" in r.body);
+      assert.equal(r.body.error, "degraded_unavailable");
+      assert.match(JSON.stringify(r.body), /could not save your decline/);
+      assert.deepEqual(state.trip_members, [invitedTripMember()]);
+      assert.equal(state.user_interaction_cooldowns.length, 0);
     } finally { await srv.close(); }
   });
 

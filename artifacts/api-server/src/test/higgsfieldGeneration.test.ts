@@ -87,8 +87,8 @@ function fixture(overrides: Record<string, unknown> = {}) {
   const seen: string[] = [];
   const sc: any = { from(table: string) {
     let values: any; const filters: any[] = [];
-    const b: any = { update(v: any) { values = v; return b; }, select() { return b; }, eq(k: string, v: any) { filters.push([k, v]); return b; },
-      maybeSingle() { return Promise.resolve(table === "feature_flags" ? { data: { enabled: true } } : table === "profiles" ? { data: { account_status: job.account_status ?? "active", user_account_states: [] } } : { data: filters.every(([k, v]) => job[k] === v) ? { ...job } : null }); },
+    const b: any = { update(v: any) { values = v; return b; }, select() { return b; }, limit() { return b; }, eq(k: string, v: any) { filters.push([k, v]); return b; },
+      maybeSingle() { return Promise.resolve(table === "feature_flags" ? { data: { enabled: true } } : table === "profiles" ? { data: job.no_profile ? null : { account_status: job.account_status ?? "active", user_account_states: [] } } : { data: filters.every(([k, v]) => job[k] === v) ? { ...job } : null }); },
       then(resolve: any) { const matches = filters.every(([k, v]) => job[k] === v); if (matches) { if (values?.provider_receipt) seen.push("receipt_saved"); Object.assign(job, values); } return Promise.resolve({ data: matches ? [{ id }] : [] }).then(resolve); } }; return b;
   }, storage: { getBucket: async () => ({ data: { public: false } }), from: () => ({ upload: async () => { seen.push("upload"); return {}; }, remove: async () => { seen.push("remove_storage"); return {}; }, createSignedUrl: async () => ({ data: { signedUrl: "https://private.example/preview" } }) }) } };
   const provider: any = { submit: async () => { seen.push("submit"); return receipt; }, status: async () => { seen.push("status"); return { state: "completed", outputUrl: "https://media.example.com/a" }; }, download: async () => ({ bytes: Buffer.from("test"), mime: "image/png" }), remove: async () => { seen.push("remove_provider"); } };
@@ -196,4 +196,79 @@ test("real Postgres reservation deduplicates, enforces budgets and denies client
     await db.exec("RESET ROLE; SELECT set_config('test.uid','',false); SET ROLE anon");
     assert.equal((await db.query("SELECT topic FROM realtime.messages")).rows.length, 0);
   } finally { await db.close(); }
+});
+
+// ── What is written down about a request, for whoever has to know later whether the
+//    provider may still have a copy: this worker, and the deletion of the account ──────
+const SENT = new Date(Date.now() - 3600000).toISOString(), WEEK_AGO = new Date(Date.now() - 8 * 86400000).toISOString();
+const says = (answer: () => Response) => new HiggsfieldProvider(env, async () => answer());
+const run = (f: ReturnType<typeof fixture>, provider: any = f.provider, normalize?: any) => processGenerationJob(f.sc, { ...f.job }, env, provider, normalize);
+
+test("only the provider's own words for a deleted copy are a yes, and any other answer is none", async () => {
+  await says(() => json({ request_id: id, status: "deleted" })).remove(receipt);
+  for (const [answer, code] of [
+    [() => json({ detail: "Not found" }, 404), "provider_http_404"], [() => json({ detail: "running" }, 409), "provider_http_409"], [() => json({}, 401), "provider_http_401"],
+    [() => json({ request_id: id }), "provider_deletion_unconfirmed"], [() => json({ request_id: id, status: "queued" }), "provider_deletion_unconfirmed"], [() => json({ request_id: owner, status: "deleted" }), "provider_deletion_unconfirmed"],
+    [() => json({ status: "deleted" }), "provider_deletion_unconfirmed"], [() => json(null), "provider_deletion_unconfirmed"], [() => new Response(null, { status: 204 }), "provider_empty_response"], [() => new Response("<html>", { headers: { "content-type": "text/html" } }), "provider_invalid_json"],
+  ] as const) await assert.rejects(says(answer).remove(receipt), { code, retryable: false }, code);
+  await assert.rejects(says(() => json({}, 503)).remove(receipt), { code: "provider_http_503", retryable: true }, "an outage is tried again");
+});
+test("a copy that the provider does not confirm stays open, and the delivery ends all the same", async () => {
+  const done = { completion: { state: "completed", outputUrl: "https://media.example.com/a" } }, picture = async () => ({ bytes: Buffer.from("test"), mime: "image/webp" }), broken = async () => { throw new GenerationError("provider_invalid_output"); };
+  for (const [where, values, state, normalize] of [
+    ["a draft that is taken back", { delete_requested: true, state: "ready" }, "deleted"], ["one that is older than a week", { created_at: WEEK_AGO, state: "failed" }, "deleted"], ["one that is finished", { state: "ready" }, "ready"],
+    ["one that failed there", { state: "running", completion: { state: "failed" } }, "failed"], ["one that is stored now", { state: "running", ...done }, "ready", picture], ["one that cannot be used", { state: "running", ...done }, "failed", broken],
+  ] as const) for (const [answer, cleaned] of [["provider_http_404", false], ["provider_deletion_unconfirmed", false], ["provider_empty_response", false], ["provider_http_401", false], [null, true]] as const) {
+    const f = fixture({ provider_receipt: receipt, submission_started_at: SENT, ...values }); let asked = 0;
+    f.provider.remove = async () => { asked++; if (answer) throw new GenerationError(answer); };
+    await run(f, f.provider, normalize);
+    assert.deepEqual([f.job.state, f.job.provider_cleaned, asked, f.job.lease_token, f.job.provider_input], [state, cleaned, 1, null, {}], `${where}, ${answer}`);
+  }
+  const f = fixture({ provider_receipt: receipt, state: "ready" }); f.provider.remove = async () => { throw new GenerationError("provider_timeout", true); };
+  await assert.rejects(run(f), { code: "provider_timeout" }, "an outage comes back with the delivery"); assert.equal(f.job.provider_cleaned, false);
+});
+test("a draft that is only to be removed is never sent, not even one whose answer was lost, and it keeps when it was sent", async () => {
+  for (const why of [{ delete_requested: true }, { created_at: WEEK_AGO }]) for (const state of ["queued", "running", "failed"]) for (const sent of [null, SENT]) {
+    const f = fixture({ ...why, state, submission_started_at: sent, provider_cleaned: state === "failed" });
+    await run(f);
+    assert.deepEqual([f.seen, f.job.state, f.job.submission_started_at, f.job.provider_cleaned, f.job.provider_input, f.job.delete_requested], [[], "deleted", sent, !sent, {}, false], JSON.stringify([why, state, sent]));
+  }
+});
+test("a request that was refused as it stood was never sent, and one that may have arrived was", async () => {
+  for (const before of [null, SENT]) {
+    for (const status of [400, 401, 402, 403, 413, 415, 422]) {
+      const f = fixture({ submission_started_at: before }); await run(f, says(() => json({}, status)));
+      assert.deepEqual([f.job.submission_started_at, f.job.state, f.job.failure_code], [before, "failed", `provider_http_${status}`]);
+    }
+    const switchedOff = fixture({ submission_started_at: before }); await run(switchedOff, new HiggsfieldProvider({ ...env, HIGGSFIELD_CREDENTIALS: "" }, async () => assert.fail("it sends nothing")));
+    assert.deepEqual([switchedOff.job.submission_started_at, switchedOff.job.failure_code], [before, "provider_not_configured"]);
+    for (const answer of [404, 408, 409, 423, 429, 500, 503].map(status => () => json({}, status)).concat([() => json({ request_id: "x" }), () => new Response("<html>"), () => { throw new TypeError("fetch failed"); }])) {
+      const f = fixture({ submission_started_at: before }), began = Date.now(); await run(f, says(answer)).catch(() => {});
+      assert.ok(Date.parse(f.job.submission_started_at) >= began, f.job.failure_code);
+    }
+  }
+});
+test("a receipt opens the question of the copy, whatever was written before", async () => {
+  const f = fixture({ provider_cleaned: true }); await run(f);
+  assert.deepEqual([f.seen, f.job.provider_receipt, f.job.provider_cleaned], [["submit", "receipt_saved"], receipt, false]);
+});
+test("nothing is made and nothing is stored for an account that is gone", async () => {
+  const first = fixture({ no_profile: true }); await run(first); assert.deepEqual([first.seen, first.job.state, first.job.submission_started_at], [[], "failed", null]);
+  // The account went while the picture was being made.
+  const f = fixture({ state: "running", provider_receipt: receipt, completion: { state: "completed", outputUrl: "https://media.example.com/a" } });
+  await run(f, f.provider, async () => { f.job.no_profile = true; return { bytes: Buffer.from("test"), mime: "image/webp" }; });
+  assert.deepEqual([f.seen, f.job.state, f.job.storage_path], [["remove_provider"], "failed", null]);
+});
+test("a file that was stored while its row went is removed again, and one whose row is there stays", async () => {
+  const path = `${owner}/${id}/output.webp`, picture = async () => ({ bytes: Buffer.from("test"), mime: "image/webp" });
+  for (const [goes, refusals, lost] of [[true, 0, false], [true, 2, false], [true, 9, false], [true, 0, true], [false, 0, false]] as const) {
+    const f = fixture({ state: "running", provider_receipt: receipt, completion: { state: "completed", outputUrl: "https://media.example.com/a" } }), files = new Set<string>(), said: string[] = []; let asked = 0;
+    f.sc.storage.getBucket = async (name: string) => ({ data: { id: name, public: false } });
+    f.sc.storage.from = () => ({ upload: async (name: string) => { files.add(name); if (goes) f.job.id = "gone"; return lost ? { error: { message: "timeout" } } : {}; },
+      remove: async (names: string[]) => (asked++ < refusals ? { error: { status: 503 } } : { data: names.filter(name => files.delete(name)).map(name => ({ name })) }), info: async (name: string) => (files.has(name) ? { data: { id } } : { error: { status: 400, statusCode: "404", message: "Object not found" } }) });
+    const { error } = console; console.error = (line: string) => { said.push(line); };
+    try { await run(f, f.provider, picture); } finally { console.error = error; }
+    assert.deepEqual([[...files], f.seen, said.length], [goes && refusals < 3 ? [] : [path], goes ? [] : ["remove_provider"], refusals < 3 ? 0 : 1], JSON.stringify([goes, refusals, lost]));
+    for (const line of said) assert.doesNotMatch(line, new RegExp(`${owner}|${id}`), "the log does not say whose file it is");
+  }
 });

@@ -8,18 +8,20 @@
  */
 import React, { useCallback, useState } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator, Switch,
-  Modal, TextInput,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
+} from 'react-native'; import { AlertCircle, ChevronDown, ChevronUp } from 'lucide-react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t } from '../../../src/theme/tokens';
+import { brand, corner, voice } from '../../../src/theme/brand.ts';
+import { space, radius } from '../../../src/theme/tokens';
 import { useNotificationPreferences } from '../../../src/hooks/useNotifications';
 import type { NotificationCategory } from '../../../src/services/notifications';
 import {
-  SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
+  SettingsButton, SettingsNote, SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, SettingsState, SettingsSwitch, ToggleRow, fieldBox,
 } from '../../../src/components/settings/SettingsUI';
 import { getDeviceTimezone } from '../../../src/services/pushTokenService';
+import { ErrorState } from '../../../src/components/ui/ErrorState.tsx';
+import { PhoneNotificationsNotice } from '../../../src/components/settings/PhoneNotificationsNotice.tsx';
+import { showClock, zoneWords } from '../../../src/lib/meetupTime.ts';
 
 const CATEGORY_LABELS: Record<NotificationCategory, { label: string; description: string }> = {
   plans:       { label: 'Plans',        description: 'Plan items, approvals, check-ins' },
@@ -37,6 +39,9 @@ const CATEGORY_LABELS: Record<NotificationCategory, { label: string; description
   admin:       { label: 'Admin',        description: 'Account notices and moderation actions' },
   rent_buddy:  { label: 'Buddy Requests', description: 'New traveler requests matching your buddy profile' },
 };
+
+/** The categories with a daily digest (NotificationPreferenceService on the server). Until the person switches it off, it is sent. */
+const DIGESTED: readonly NotificationCategory[] = ['trips', 'pulse', 'passport', 'hidden_gems', 'compass'];
 
 /**
  * Plain-language groupings of the existing notification categories. Every
@@ -56,9 +61,8 @@ const CATEGORY_GROUPS: { title: string; categories: NotificationCategory[] }[] =
 // ── QuietTimePicker (preserved from legacy) ─────────────────────────────────
 
 function QuietTimePicker({
-  visible, label, value, onClose, onSave,
+  label, value, onClose, onSave,
 }: {
-  visible: boolean;
   label: string;
   value: string;
   onClose: () => void;
@@ -67,77 +71,80 @@ function QuietTimePicker({
   const [hh, setHh] = useState(value.split(':')[0] ?? '22');
   const [mm, setMm] = useState(value.split(':')[1] ?? '00');
 
+  const h = Math.min(23, Math.max(0, parseInt(hh, 10) || 0));
+  const m = Math.min(59, Math.max(0, parseInt(mm, 10) || 0));
+  const typed = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   const handleSave = useCallback(() => {
-    const h = Math.min(23, Math.max(0, parseInt(hh, 10) || 0));
-    const m = Math.min(59, Math.max(0, parseInt(mm, 10) || 0));
-    onSave(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+    onSave(typed);
     onClose();
-  }, [hh, mm, onSave, onClose]);
+  }, [typed, onSave, onClose]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardSafeScrollView>
-        <Pressable style={pk.overlay} onPress={onClose}>
-          <Pressable style={pk.sheet} onPress={() => {}}>
-            <Text style={pk.label}>{label}</Text>
+        <DraftDismiss accessible={false} style={pk.overlay} onPress={onClose}>
+          <Pressable accessible={false} accessibilityViewIsModal style={pk.sheet} onPress={() => {}}>
+            <Text accessibilityRole="header" style={pk.label}>{label}</Text>
             <View style={pk.inputs}>
-              <TextInput
-                style={pk.input}
+              <DraftInput
+                style={[fieldBox, pk.input]}
+                accessibilityLabel={`${label}, hours`}
                 value={hh}
                 onChangeText={setHh}
                 keyboardType="number-pad"
                 maxLength={2}
                 placeholder="22"
-                placeholderTextColor={PP.inkMuted}
+                placeholderTextColor={brand.secondary}
               />
               <Text style={pk.colon}>:</Text>
-              <TextInput
-                style={pk.input}
+              <DraftInput
+                style={[fieldBox, pk.input]}
+                accessibilityLabel={`${label}, minutes`}
                 value={mm}
                 onChangeText={setMm}
                 keyboardType="number-pad"
                 maxLength={2}
                 placeholder="00"
-                placeholderTextColor={PP.inkMuted}
+                placeholderTextColor={brand.secondary}
               />
             </View>
+            {/* The boxes take 24 hours. What they mean is said on the phone's own clock, so that "10" is not saved for 10 PM. */}
+            <Text style={pk.reads} testID="quiet-time-reads">{hh.trim() ? showClock(typed, 'numeric') : ' '}</Text>
             <View style={pk.actions}>
-              <Pressable onPress={onClose} style={pk.cancelBtn}>
-                <Text style={pk.cancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable onPress={handleSave} style={pk.saveBtn}>
-                <Text style={pk.saveText}>Save</Text>
+              <DraftDismiss accessibilityRole="button" onPress={onClose} style={({ pressed }) => [pk.btn, pk.cancelBtn, pressed && pk.pressed]}>
+                <Text style={pk.btnText}>Cancel</Text>
+              </DraftDismiss>
+              <Pressable accessibilityRole="button" onPress={handleSave} style={({ pressed }) => [pk.btn, pk.saveBtn, pressed && pk.pressed]}>
+                <Text style={pk.btnText}>Save</Text>
               </Pressable>
             </View>
           </Pressable>
-        </Pressable>
+        </DraftDismiss>
       </KeyboardSafeScrollView>
     </Modal>
   );
 }
 
 const pk = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' },
-  sheet: { backgroundColor: '#FFFDF7', borderRadius: radius.md, padding: space.xl, width: 260, gap: space.lg },
-  label: { ...t.bodyStrong, color: PP.ink, textAlign: 'center' },
-  inputs: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  input: {
-    ...t.heading, color: PP.ink,
-    borderWidth: 1, borderColor: PP.border, borderRadius: radius.sm,
-    width: 64, textAlign: 'center', paddingVertical: space.sm, backgroundColor: PP.paper,
-  },
-  colon: { ...t.heading, color: PP.ink },
-  actions: { flexDirection: 'row', gap: space.md, justifyContent: 'center' },
-  cancelBtn: { paddingVertical: space.sm, paddingHorizontal: space.lg },
-  cancelText: { ...t.body, color: PP.inkMuted },
-  saveBtn: { backgroundColor: PP.ink, borderRadius: radius.sm, paddingVertical: space.sm, paddingHorizontal: space.lg },
-  saveText: { ...t.bodyStrong, color: PP.paper },
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: space.xl },
+  sheet: { backgroundColor: brand.paper, borderRadius: corner.card, padding: space.xl, width: '100%', maxWidth: 340, gap: space.lg },
+  label: { ...voice.card, color: brand.ink },
+  inputs: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  input: { flex: 1, minHeight: 64, fontSize: 28, fontWeight: '800', letterSpacing: -0.8, textAlign: 'center' },
+  colon: { fontSize: 28, lineHeight: 34, fontWeight: '800', color: brand.ink },
+  reads: { fontSize: 15, lineHeight: 20, color: brand.secondary },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  btn: { flexGrow: 1, flexBasis: 110, minHeight: 52, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.md, alignItems: 'center', justifyContent: 'center' },
+  cancelBtn: { backgroundColor: brand.soft },
+  saveBtn: { backgroundColor: brand.orange },
+  btnText: { ...voice.button, color: brand.ink },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
 });
 
 // ── CategoryRow (expandable per-category channel toggles) ───────────────────
 
 function CategoryRow({
-  cat, catPref, expanded, onToggleExpand, onChannelToggle, pushEnabled, digestsEnabled,
+  cat, catPref, expanded, onToggleExpand, onChannelToggle, pushEnabled, digestsEnabled, saving,
 }: {
   cat: NotificationCategory;
   catPref?: { inAppEnabled: boolean; pushEnabled: boolean; digestEnabled: boolean };
@@ -146,45 +153,50 @@ function CategoryRow({
   onChannelToggle: (key: string, value: boolean) => void;
   pushEnabled: boolean;
   digestsEnabled: boolean;
+  saving: boolean;
 }) {
-  const info = CATEGORY_LABELS[cat];
+  const info = CATEGORY_LABELS[cat], digest = catPref?.digestEnabled ?? DIGESTED.includes(cat); // A kind the server did not send has no stored choice, and is on: a read that failed is refused as a whole (GET /me/notification-preferences).
   return (
     <>
       <SettingsRow
         title={info.label}
         subtitle={info.description}
         onPress={onToggleExpand}
-        right={<Text style={st.chev}>{expanded ? '▲' : '▼'}</Text>}
+        accessibilityState={{ expanded }}
+        right={expanded
+          ? <ChevronUp size={20} color={brand.secondary} strokeWidth={2.2} />
+          : <ChevronDown size={20} color={brand.secondary} strokeWidth={2.2} />}
       />
       {expanded && (
         <View style={st.channels}>
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>In-app</Text>
-            <Switch
+            <SettingsSwitch
+              accessibilityState={{ checked: catPref?.inAppEnabled ?? true, disabled: saving }}
+              accessibilityLabel={`${info.label}, in-app`}
+              disabled={saving}
               value={catPref?.inAppEnabled ?? true}
               onValueChange={(v) => onChannelToggle('inAppEnabled', v)}
-              trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
-              thumbColor="#FFFFFF"
             />
           </View>
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>Push</Text>
-            <Switch
+            <SettingsSwitch
+              accessibilityState={{ checked: catPref?.pushEnabled ?? true, disabled: saving || !pushEnabled }}
+              accessibilityLabel={`${info.label}, push`}
               value={catPref?.pushEnabled ?? true}
               onValueChange={(v) => onChannelToggle('pushEnabled', v)}
-              trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
-              thumbColor="#FFFFFF"
-              disabled={!pushEnabled}
+              disabled={saving || !pushEnabled}
             />
           </View>
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>Digest</Text>
-            <Switch
-              value={catPref?.digestEnabled ?? false}
+            <SettingsSwitch
+              accessibilityState={{ checked: digest, disabled: saving || !digestsEnabled }}
+              accessibilityLabel={`${info.label}, digest`}
+              value={digest}
               onValueChange={(v) => onChannelToggle('digestEnabled', v)}
-              trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
-              thumbColor="#FFFFFF"
-              disabled={!digestsEnabled}
+              disabled={saving || !digestsEnabled}
             />
           </View>
         </View>
@@ -196,7 +208,13 @@ function CategoryRow({
 // ── Main screen ─────────────────────────────────────────────────────────────
 
 export default function NotificationsScreen() {
-  const { preferences, categoryPreferences, loading, saving, save } = useNotificationPreferences();
+  const settings = useNotificationPreferences();
+  // The hook retires preferences on scope loss. Retire private form state with them.
+  return <NotificationSettings key={settings.preferences?.userId} settings={settings} />;
+}
+
+function NotificationSettings({ settings }: { settings: ReturnType<typeof useNotificationPreferences> }) {
+  const { preferences, categoryPreferences, loading, saving, save, error, reload } = settings;
   const [expandedCategory, setExpandedCategory] = useState<NotificationCategory | null>(null);
   const [editingTime, setEditingTime] = useState<'start' | 'end' | null>(null);
 
@@ -216,40 +234,44 @@ export default function NotificationsScreen() {
     key: string,
     value: boolean,
   ) => {
-    const current = getCatPref(cat);
-    await save({
-      categoryPreferences: [{
-        category: cat,
-        inAppEnabled:  current?.inAppEnabled  ?? true,
-        pushEnabled:   current?.pushEnabled   ?? true,
-        emailEnabled:  current?.emailEnabled  ?? false,
-        digestEnabled: current?.digestEnabled ?? false,
-        [key]: value,
-      }],
-    });
-  }, [getCatPref, save]);
+    // Only this switch: the others may have been changed on another device since the page was read.
+    await save({ categoryPreferences: [{ category: cat, [key]: value }] });
+  }, [save]);
 
   if (loading) {
     return (
       <SettingsScreen title="Notifications">
         <View style={st.center}>
-          <ActivityIndicator size="large" color={PP.inkLight} />
+          <ActivityIndicator accessible size="large" color={brand.ink} accessibilityLabel="Loading" />
         </View>
       </SettingsScreen>
     );
   }
 
   const prefs = preferences;
-  if (!prefs) return <SettingsScreen title="Notifications"><View /></SettingsScreen>;
+  const quietZone = prefs?.timezone ?? getDeviceTimezone();
+  if (!prefs) return (
+    <SettingsScreen title="Notifications">
+      {error ? <SettingsState><ErrorState alert message={error} onRetry={reload} /></SettingsState> : null}
+    </SettingsScreen>
+  );
 
   return (
     <SettingsScreen
       title="Notifications"
-      right={saving ? <ActivityIndicator size="small" color={PP.inkLight} /> : undefined}
+      right={saving ? <ActivityIndicator accessible accessibilityLabel="Saving notification settings" size="small" color={brand.ink} /> : undefined}
     >
+      {error ? (
+        <View style={st.failed}>
+          <SettingsNote tone="danger" icon={AlertCircle} alert>{error}</SettingsNote>
+          <SettingsButton small label="Retry" onPress={reload} />
+        </View>
+      ) : null}
+      <PhoneNotificationsNotice />
       {/* Delivery */}
       <SettingsSection title="Delivery" subtitle="Where notifications reach you.">
         <ToggleRow
+          disabled={saving}
           title="Push notifications"
           subtitle="Receive alerts on your device"
           value={prefs.pushEnabled}
@@ -257,13 +279,7 @@ export default function NotificationsScreen() {
         />
         <SettingsDivider />
         <ToggleRow
-          title="Email notifications"
-          subtitle="Receive alerts via email"
-          value={prefs.emailEnabled}
-          onValueChange={(v) => handleGlobalToggle('emailEnabled', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
+          disabled={saving}
           title="In-app notifications"
           subtitle="Show in the Activity Center"
           value={prefs.inAppEnabled}
@@ -271,8 +287,9 @@ export default function NotificationsScreen() {
         />
         <SettingsDivider />
         <ToggleRow
+          disabled={saving}
           title="Daily digests"
-          subtitle="A once-daily summary instead of individual alerts"
+          subtitle="Once a day, a summary of the day before"
           value={prefs.digestsEnabled}
           onValueChange={(v) => handleGlobalToggle('digestsEnabled', v)}
         />
@@ -281,9 +298,10 @@ export default function NotificationsScreen() {
       {/* Safety override */}
       <SettingsSection
         title="Safety override"
-        subtitle="Urgent notifications — like Safe Return alerts and account notices — are always delivered, even when push is off. This keeps you reachable in situations that matter."
+        subtitle="Urgent notifications, like Safe Return alerts and account notices, are always delivered, even when push is off. This keeps you reachable in situations that matter."
       >
         <ToggleRow
+          disabled={saving}
           title="Safety override enabled"
           value={prefs.safetyOverride}
           onValueChange={(v) => handleGlobalToggle('safetyOverride', v)}
@@ -291,16 +309,17 @@ export default function NotificationsScreen() {
       </SettingsSection>
 
       {/* Quiet hours */}
-      <SettingsSection title="Quiet hours" subtitle="Suppress push during your quiet window.">
+      <SettingsSection title="Quiet hours" subtitle="No notifications during these hours.">
         <View style={st.tzRow}>
           <Text style={st.tzText}>
-            {`Quiet hours use ${prefs.timezone ? 'your saved timezone' : 'your device timezone'}: ${prefs.timezone ?? getDeviceTimezone() ?? 'unknown'}`}
+            {quietZone ? `Quiet hours follow ${zoneWords(quietZone)}.` : 'Quiet hours follow the clock of this phone.'}
           </Text>
         </View>
         <SettingsDivider />
         <ToggleRow
+          disabled={saving}
           title="Enable quiet hours"
-          subtitle="Suppress push during your quiet window"
+          subtitle="No notifications during these hours"
           value={prefs.quietHoursEnabled}
           onValueChange={(v) => handleGlobalToggle('quietHoursEnabled', v)}
         />
@@ -308,22 +327,24 @@ export default function NotificationsScreen() {
           <>
             <SettingsDivider />
             <SettingsRow
-              title="Start"
+              title="Start" valueText={showClock(prefs.quietStart, 'numeric')}
+              disabled={saving}
               onPress={() => setEditingTime('start')}
               right={
                 <View style={st.timeBtn}>
-                  <Text style={st.timeDisplay}>{prefs.quietStart}</Text>
+                  <Text style={st.timeDisplay}>{showClock(prefs.quietStart, 'numeric')}</Text>
                   <Text style={st.timeEdit}>Edit</Text>
                 </View>
               }
             />
             <SettingsDivider />
             <SettingsRow
-              title="End"
+              title="End" valueText={showClock(prefs.quietEnd, 'numeric')}
+              disabled={saving}
               onPress={() => setEditingTime('end')}
               right={
                 <View style={st.timeBtn}>
-                  <Text style={st.timeDisplay}>{prefs.quietEnd}</Text>
+                  <Text style={st.timeDisplay}>{showClock(prefs.quietEnd, 'numeric')}</Text>
                   <Text style={st.timeEdit}>Edit</Text>
                 </View>
               }
@@ -335,17 +356,11 @@ export default function NotificationsScreen() {
       {/* Previews */}
       <SettingsSection title="Previews" subtitle="What shows inside notification banners.">
         <ToggleRow
+          disabled={saving}
           title="Message previews"
-          subtitle="Show sender name and preview text in push"
+          subtitle="Alerts say who wrote to you. What they wrote is never shown."
           value={prefs.messagePreviews}
           onValueChange={(v) => handleGlobalToggle('messagePreviews', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
-          title="Location-sensitive previews"
-          subtitle="Include location context in notifications"
-          value={prefs.locationPreviews}
-          onValueChange={(v) => handleGlobalToggle('locationPreviews', v)}
         />
       </SettingsSection>
 
@@ -363,47 +378,43 @@ export default function NotificationsScreen() {
                 onChannelToggle={(key, value) => handleCategoryToggle(cat, key, value)}
                 pushEnabled={prefs.pushEnabled}
                 digestsEnabled={prefs.digestsEnabled}
+                saving={saving}
               />
             </React.Fragment>
           ))}
         </SettingsSection>
       ))}
 
-      {/* Quiet-hours time pickers */}
-      <QuietTimePicker
-        visible={editingTime === 'start'}
-        label="Quiet hours start"
-        value={prefs.quietStart}
-        onClose={() => setEditingTime(null)}
-        onSave={(tm) => handleQuietTimeSave('start', tm)}
-      />
-      <QuietTimePicker
-        visible={editingTime === 'end'}
-        label="Quiet hours end"
-        value={prefs.quietEnd}
-        onClose={() => setEditingTime(null)}
-        onSave={(tm) => handleQuietTimeSave('end', tm)}
-      />
+      {/* Each edit starts with the last confirmed value, never a cancelled draft. */}
+      {editingTime && prefs.quietHoursEnabled && (
+        <QuietTimePicker
+          key={editingTime}
+          label={editingTime === 'start' ? 'Quiet hours start' : 'Quiet hours end'}
+          value={editingTime === 'start' ? prefs.quietStart : prefs.quietEnd}
+          onClose={() => setEditingTime(null)}
+          onSave={(tm) => handleQuietTimeSave(editingTime, tm)}
+        />
+      )}
     </SettingsScreen>
   );
 }
 
 const st = StyleSheet.create({
-  center: { paddingVertical: space.xxl, alignItems: 'center', justifyContent: 'center' },
-  chev: { ...t.small, color: PP.inkMuted, fontSize: 11 },
+  center: { paddingVertical: 80, alignItems: 'center', justifyContent: 'center' },
+  failed: { gap: space.md },
+  // Set in below the name of the category, on the same panel.
   channels: {
-    backgroundColor: PP.paper,
-    paddingHorizontal: space.lg, paddingVertical: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: PP.borderLight,
+    marginHorizontal: space.lg, marginBottom: space.lg, borderRadius: 16,
+    backgroundColor: brand.paper, paddingHorizontal: space.lg, paddingVertical: space.xs,
   },
   channelRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: space.xs, minHeight: 44,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md,
+    paddingVertical: space.xs, minHeight: 48,
   },
-  channelLabel: { ...t.small, color: PP.inkMuted, fontWeight: '500' },
-  timeBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  timeDisplay: { ...t.bodyStrong, color: PP.inkLight, fontFamily: 'Courier' },
-  timeEdit: { ...t.small, color: PP.inkLight, fontWeight: '600' },
-  tzRow: { paddingHorizontal: space.lg, paddingVertical: space.sm },
-  tzText: { ...t.small, color: PP.inkMuted },
+  channelLabel: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '600', color: brand.ink },
+  timeBtn: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'baseline', gap: space.sm, flexShrink: 1 },
+  timeDisplay: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  timeEdit: { fontSize: 14, lineHeight: 19, fontWeight: '600', color: brand.secondary },
+  tzRow: { paddingHorizontal: space.lg, paddingVertical: 14 },
+  tzText: { fontSize: 14, lineHeight: 19, color: brand.secondary },
 });

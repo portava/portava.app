@@ -18,8 +18,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { provenanceStamp } from "../placeProvenance.js";
 import { normalizeLocationName } from "../canonicalLocations.js";
-import { isFlagEnabled } from "../featureFlags.js";
-
+import { isFlagEnabled } from "../featureFlags.js"; import { logger as rootLogger } from "../logger.js"; // one line: docs cite this file by line
+const logger = rootLogger.child({ lib: "placeResolve" });
 // ── Category families (the don't-merge-across-family guard) ───────────────────
 export type PlaceCategory =
   | "accommodation" | "food" | "nightlife" | "culture" | "shopping" | "attraction"
@@ -547,13 +547,19 @@ export interface ExternalPlaceRecord {
 
 /**
  * Resolve one external record to a canonical place id, creating/linking as
- * needed. Returns { placeId, created } or null when the feature is off.
+ * needed (`matchOnly`: finding, writing nothing). Null when the feature is off.
  */
 export async function resolveExternalPlace(
   db: SupabaseClient,
-  rec: ExternalPlaceRecord,
+  rec: ExternalPlaceRecord, opts: { matchOnly?: boolean } = {},
 ): Promise<{ placeId: string; created: boolean } | null> {
   if (!(await isFlagEnabled(db, "external_places_enabled"))) return null;
+  // Both tables below are shared with everybody. A record that may not be listed is
+  // compared with what is there, and leaves no row and no reference behind.
+  if (opts.matchOnly) {
+    const placeId = await findSamePlace(db, rec);
+    return placeId ? { placeId, created: false } : null;
+  }
   const now = new Date().toISOString();
 
   // 1. Already linked by (provider, provider_place_id)?
@@ -592,31 +598,9 @@ export async function resolveExternalPlace(
     return { placeId: survivor, created: false };
   }
 
-  // 2. Dedup against nearby places (bbox ~ 2× merge distance for safety), then
-  //    apply the isSamePlace guard in JS.
-  //    Use the landmark radius for landmark categories so the wider 300 m
-  //    threshold has candidates to compare against.
-  let matchId: string | null = null;
-  if (rec.latitude != null && rec.longitude != null) {
-    const bboxRadius = isLandmark(rec.primaryCategory) ? LANDMARK_MERGE_DISTANCE_KM : MERGE_DISTANCE_KM;
-    const d = (bboxRadius * 2) / 111.32;
-    const { data: near } = await db
-      .from("places")
-      .select("id, name, latitude, longitude, primary_category, merged_into_place_id")
-      .gte("latitude", rec.latitude - d).lte("latitude", rec.latitude + d)
-      .gte("longitude", rec.longitude - d).lte("longitude", rec.longitude + d)
-      .is("merged_into_place_id", null)
-      .limit(50);
-    for (const p of (near as any[]) ?? []) {
-      if (isSamePlace(
-        { name: rec.name, latitude: rec.latitude, longitude: rec.longitude, primary_category: rec.primaryCategory },
-        p,
-      )) { matchId = p.id; break; }
-    }
-  }
-
+  // 2. Dedup against nearby places.
   // 3. Create the canonical place if no match.
-  let placeId = matchId;
+  let placeId = await findSamePlace(db, rec);
   let created = false;
   if (!placeId) {
     const { data: place, error } = await db
@@ -642,8 +626,50 @@ export async function resolveExternalPlace(
     created = true;
   }
 
-  // 4. Attach the provider reference (idempotent on the unique key).
-  await db.from("external_place_references").upsert(
+  // 4. Attach the provider reference. A place without one has nobody standing
+  //    behind it, so nothing could ever take it away again: undo a creation when
+  //    the reference could not be written, and when somebody resolving the same
+  //    record at the same time was first (their reference stands, their place wins).
+  if (!created) return (await attachReference(db, rec, placeId as string)) ? { placeId: placeId as string, created } : null;
+  const attached = await attachReference(db, rec, placeId as string, { keepExisting: true });
+  const { data: standing, error: standingErr } = attached
+    ? await db.from("external_place_references").select("place_id").eq("provider", rec.provider).eq("provider_place_id", rec.providerPlaceId).maybeSingle()
+    : { data: null, error: null };
+  const winner = (standing as { place_id: string } | null)?.place_id ?? null;
+  if (winner === placeId) return { placeId: placeId as string, created };
+  if (!attached || winner) { // never on an unread answer: the reference may be ours
+    const { error: undoErr } = await db.from("places").delete().eq("id", placeId as string);
+    if (undoErr) logger.error({ err: undoErr, placeId }, "a place was added without a reference and could not be removed");
+  }
+  if (standingErr) logger.warn({ err: standingErr, placeId }, "a new place's reference could not be read back");
+  return winner ? { placeId: winner, created: false } : null;
+}
+
+/**
+ * The existing place this record already is, or null. Reads a bbox of ~2× the
+ * merge distance for safety, then applies the isSamePlace guard in JS; landmark
+ * categories use the landmark radius so the wider 300 m threshold has candidates
+ * to compare against.
+ */
+async function findSamePlace(db: SupabaseClient, rec: ExternalPlaceRecord): Promise<string | null> {
+  if (rec.latitude == null || rec.longitude == null) return null;
+  const bboxRadius = isLandmark(rec.primaryCategory) ? LANDMARK_MERGE_DISTANCE_KM : MERGE_DISTANCE_KM;
+  const d = (bboxRadius * 2) / 111.32;
+  const { data: near } = await db
+    .from("places")
+    .select("id, name, latitude, longitude, primary_category, merged_into_place_id")
+    .gte("latitude", rec.latitude - d).lte("latitude", rec.latitude + d)
+    .gte("longitude", rec.longitude - d).lte("longitude", rec.longitude + d)
+    .is("merged_into_place_id", null)
+    .limit(50);
+  const candidate = { name: rec.name, latitude: rec.latitude, longitude: rec.longitude, primary_category: rec.primaryCategory };
+  return ((near as any[]) ?? []).find((p) => isSamePlace(candidate, p))?.id ?? null;
+}
+
+/** Record that this provider record stands behind the place (idempotent on the unique key). False when it could not be written. */
+export async function attachReference(db: SupabaseClient, rec: ExternalPlaceRecord, placeId: string, opts: { keepExisting?: boolean } = {}): Promise<boolean> {
+  const now = new Date().toISOString();
+  const { error } = await db.from("external_place_references").upsert(
     {
       place_id: placeId,
       provider: rec.provider,
@@ -656,44 +682,10 @@ export async function resolveExternalPlace(
       last_verified_at: now,
       confidence: rec.provider === "user" ? "community" : "provider",
     },
-    { onConflict: "provider,provider_place_id" },
+    { onConflict: "provider,provider_place_id", ...(opts.keepExisting ? { ignoreDuplicates: true } : {}) },
   );
-
-  return { placeId: placeId as string, created };
+  if (error) logger.warn({ err: error, provider: rec.provider, placeId }, "place reference could not be written");
+  return !error;
 }
 
-// ── Post-place thin wrapper ───────────────────────────────────────────────────
-
-export interface PostPlaceInput {
-  postId: string;
-  locationName: string;
-  latitude: number | null;
-  longitude: number | null;
-  city?: string | null;
-  countryCode?: string | null;
-}
-
-/**
- * Thin wrapper over resolveExternalPlace for a user-created post.
- * Uses provider='user' and providerPlaceId=postId so each post's
- * location attempt is unique and idempotent.
- *
- * Fail-soft: returns null when the feature flag is off or resolution fails.
- */
-export async function resolvePostPlace(
-  db: SupabaseClient,
-  input: PostPlaceInput,
-): Promise<{ placeId: string; created: boolean } | null> {
-  if (!input.locationName || input.latitude == null || input.longitude == null) {
-    return null;
-  }
-  return resolveExternalPlace(db, {
-    provider: "user",
-    providerPlaceId: `post:${input.postId}`,
-    name: input.locationName,
-    latitude: input.latitude,
-    longitude: input.longitude,
-    city: input.city ?? null,
-    countryCode: input.countryCode ?? null,
-  });
-}
+// A post's place goes through ./postPlace, which decides what the post may add.

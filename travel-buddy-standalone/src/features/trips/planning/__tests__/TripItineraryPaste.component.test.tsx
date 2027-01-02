@@ -16,7 +16,8 @@
  * RNTL v14: always await render() and fireEvent.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react-native';
 
 import { TripStructureComposer } from '../TripStructureComposer.tsx';
 import { _setTestIssuer } from '../tripStructureEntries.ts';
@@ -27,7 +28,7 @@ import { _seedPolicyForTests, sharedPolicyStore } from '../../../../platform/inp
 // NOTE: exhaustive — the real token helper reaches the Supabase client.
 jest.mock('../../../../services/apiToken.ts', () => ({ freshToken: async () => 'tok' }));
 // NOTE: exhaustive — the trip read reaches the Supabase client; only its dates are used here.
-jest.mock('../../../../services/trips.ts', () => ({ getTrip: jest.fn() }));
+jest.mock('../../../../services/trips.ts', () => ({ getTrip: jest.fn() })); jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const tripsMock = require('../../../../services/trips.ts') as { getTrip: jest.Mock };
 
@@ -152,9 +153,21 @@ it('C2 the proposal is shown with the instant each line was read as — and NOTH
   expect(screen.getByText('Add 3 stops')).toBeTruthy();
   expect(issued).toEqual([]);
 
-  await fireEvent.press(screen.getByTestId('itinerary-paste-close'));
-  expect(screen.queryByTestId('itinerary-paste-sheet')).toBeNull();
-  expect(issued).toEqual([]);
+  const prompt = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    const close = () => fireEvent.press(screen.getByTestId('itinerary-paste-close'));
+    await close();
+    expect(prompt.mock.calls[0]![0]).toBe('Stop writing?');
+    await act(async () => { prompt.mock.calls[0]![2]!.find(b => b.text === 'Keep writing')!.onPress!(); });
+    expect(screen.getByText('Add 3 stops')).toBeTruthy();
+    expect(issued).toEqual([]);
+    await close();
+    await act(async () => { prompt.mock.calls[1]![2]!.find(b => b.text === 'Stop')!.onPress!(); });
+    expect(screen.queryByTestId('itinerary-paste-sheet')).toBeNull();
+    expect(issued).toEqual([]);
+  } finally {
+    prompt.mockRestore();
+  }
 });
 
 it('C3 confirm issues EXACTLY one ADD_COMMITMENT per ticked stop, through the composer\'s builder, with starts_at and a fresh key each', async () => {
@@ -183,6 +196,9 @@ it('C3 confirm issues EXACTLY one ADD_COMMITMENT per ticked stop, through the co
   // an added stop cannot be sent again from this review
   expect(screen.getByTestId('itinerary-stop-tick-0').props.accessibilityState.disabled).toBe(true);
   expect(screen.getByText('Nothing left to add')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('itinerary-paste-close'));
+  expect(screen.queryByTestId('itinerary-paste-sheet')).toBeNull();
+  expect(issued).toHaveLength(2);
 });
 
 it('C4 partial failure is STATED, per stop; a retry re-sends the SAME command for the unreachable one only', async () => {
@@ -193,10 +209,10 @@ it('C4 partial failure is STATED, per stop; a retry re-sends the SAME command fo
   await waitFor(() => screen.getByTestId('itinerary-outcome'));
 
   expect(issued).toHaveLength(3);
-  expect(screen.getByTestId('itinerary-outcome').props.children.join('')).toBe('1 of 3 added. 2 not added — see below.');
+  expect(screen.getByTestId('itinerary-outcome').props.children.join('')).toBe('1 of 3 added. 2 not added, see below.');
   expect(screen.getByTestId('itinerary-stop-added-0')).toBeTruthy();
   expect(screen.getByTestId('itinerary-stop-unavailable-1')).toBeTruthy();
-  expect(screen.getByTestId('itinerary-stop-refused-2').props.children.join('')).toBe('Not added — only the trip crew can add to this trip');
+  expect(screen.getByTestId('itinerary-stop-refused-2').props.children.join('')).toBe('Not added: only the trip crew can add to this trip');
   expect(onAdded).toHaveBeenCalledTimes(1);
 
   // only the unreachable one is retried; the type can no longer change under it
@@ -204,7 +220,7 @@ it('C4 partial failure is STATED, per stop; a retry re-sends the SAME command fo
   expect(screen.getByTestId('itinerary-type-meeting').props.accessibilityState.disabled).toBe(true);
   const first = issued[1]!.cmd;
   await fireEvent.press(confirmLabel());
-  await waitFor(() => expect(screen.getByTestId('itinerary-outcome').props.children.join('')).toBe('2 of 3 added. 1 not added — see below.'));
+  await waitFor(() => expect(screen.getByTestId('itinerary-outcome').props.children.join('')).toBe('2 of 3 added. 1 not added, see below.'));
   expect(issued).toHaveLength(4);
   expect(issued[3]!.cmd).toEqual(first); // same key, same payload — it can never land twice
   expect(screen.getByTestId('itinerary-stop-added-1')).toBeTruthy();
@@ -224,7 +240,7 @@ it('C5 an ambiguous time, an unknown zone and an unpinned day are HELD for the p
   expect(screen.getByText('Is “7” in the morning or the evening?')).toBeTruthy();
   expect(screen.getByTestId('itinerary-fix-am-0').props.accessibilityLabel).toBe('7:00 am');
   expect(screen.getByText('No time zone is known for this place or this trip.')).toBeTruthy();
-  expect(screen.getByLabelText("Use this phone's time zone, Europe/Berlin")).toBeTruthy();
+  expect(screen.getByLabelText("Use this device's time zone, Europe/Berlin")).toBeTruthy();
   expect(screen.getByText('This trip has more than one Tuesday. Which one?')).toBeTruthy();
   expect(screen.getByTestId('itinerary-stop-blocked-3').props.children).toBe('No time in this line. This adds timed stops only.');
   for (const i of [0, 1, 2, 3]) expect(screen.queryByTestId(`itinerary-stop-tick-${i}`)).toBeNull();
@@ -240,7 +256,7 @@ it('C5 an ambiguous time, an unknown zone and an unpinned day are HELD for the p
   await fireEvent.press(screen.getByTestId('itinerary-fix-pm-0'));
   expect(when(0)).toBe('Fri 23 Oct · 19:00 · Asia/Ho_Chi_Minh');
   await fireEvent.press(screen.getByTestId('itinerary-fix-zone-1'));
-  expect(when(1)).toBe("Fri 23 Oct · 21:00 · Europe/Berlin (this phone's)");
+  expect(when(1)).toBe("Fri 23 Oct · 21:00 · Europe/Berlin (this device's)");
   await fireEvent.press(screen.getByTestId('itinerary-fix-date-2-2026-10-27'));
   expect(when(2)).toBe('Tue 27 Oct · 23:00 · Asia/Ho_Chi_Minh');
   expect(screen.getByText('Add 3 stops')).toBeTruthy();

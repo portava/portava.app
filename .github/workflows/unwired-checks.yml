@@ -198,33 +198,9 @@ jobs:
         shell: bash
         run: bash .github/scripts/pnpm-run.sh . travel-buddy-workspace typecheck
 
-      # REMOVED: 'root: typecheck:libs' (`tsc --build`).
-      #
-      # It could only ever fail, and never for a reason a PR author could act
-      # on. `tsc --build` with no argument resolves ./tsconfig.json, whose first
-      # line is `"extends": "expo/tsconfig.base"` — and `expo` is not a
-      # dependency of the ROOT workspace (root package.json devDependencies:
-      # @types/node, eslint, eslint-plugin-react-hooks, typescript,
-      # typescript-eslint, zod-validation-error). The extends cannot resolve, so
-      # tsc aborts before typechecking anything. Shipping that step would have
-      # meant a permanently red check that reports a tooling defect, and a
-      # permanently red check is one discarded exit code away from being no
-      # check at all — the exact decay this workflow exists to prevent.
-      #
-      # Two further facts, so nobody restores it by adding `expo` and assumes it
-      # then does what its name says:
-      #   * root tsconfig.json declares NO "references", so `tsc --build` there
-      #     builds no lib/* project. The name "typecheck:libs" is wrong.
-      #     lib/api-client-react, lib/api-zod and lib/db each have their own
-      #     composite tsconfig.json, and none is referenced from the root.
-      #   * root tsconfig.json's include is ["**/*.ts", "**/*.tsx", ...] with no
-      #     exclude, so it would pull in every tree in the repo at once,
-      #     including travel-buddy-standalone.
-      #
-      # Making it runnable means editing root package.json or tsconfig.json,
-      # which this CI work is not permitted to do. It is recorded as a repo
-      # defect in docs/ci/README.md instead of being shipped as a step that
-      # cannot pass.
+      # The local typecheck:libs solution now covers the three composite
+      # libraries. A separate library build remains outside this job.
+      # See docs/ci/README.md for the local command and coverage.
 
       # eslint 10 + typescript-eslint 8 + eslint-plugin-react-hooks 7 are all
       # root devDependencies and eslint.config.mjs exists — but `lint` is in no

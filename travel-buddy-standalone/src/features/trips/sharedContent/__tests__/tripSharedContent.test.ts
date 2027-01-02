@@ -20,7 +20,7 @@ after(() => { globalThis.fetch = realFetch; });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 const sent = (i: number) => JSON.parse(String(calls[i]!.init?.body));
 
-let scheduled: { at: string; title: string }[] = [];
+let scheduled: { at: string; title: string; data?: Record<string, unknown> }[] = [];
 let cancelled: string[] = [];
 const store = new Map<string, string>();
 
@@ -30,7 +30,7 @@ describe('trip shared contents', () => {
     const { _setTestToken } = await import('../../shared/auth.ts');
     _setTestToken(async () => 'tok');
     mod._setTestAlerts({
-      scheduleAt: async (d, c) => { scheduled.push({ at: d.toISOString(), title: c.title }); return `n-${scheduled.length}`; },
+      scheduleAt: async (d, c) => { scheduled.push({ at: d.toISOString(), title: c.title, data: c.data }); return `n-${scheduled.length}`; },
       cancel: async (id) => { if (id) cancelled.push(id); },
       getItem: async (k) => store.get(k) ?? null,
       setItem: async (k, v) => { store.set(k, v); },
@@ -95,7 +95,10 @@ describe('trip shared contents', () => {
     const c = await mod.createTripReminder('t1', 'Check in online', '2030-01-01T08:00:00.000Z');
     assert.equal(c.state, 'done');
     assert.deepEqual(sent(0), { title: 'Check in online', remindAt: '2030-01-01T08:00:00.000Z' });
-    assert.deepEqual(scheduled, [{ at: '2030-01-01T08:00:00.000Z', title: 'Check in online' }]);
+    assert.deepEqual(scheduled, [{
+      at: '2030-01-01T08:00:00.000Z', title: 'Check in online',
+      data: { tripId: 't1', tripReminderId: 'r1', actionUrl: '/trip/t1' },
+    }]);
     respond = () => new Response(null, { status: 204 });
     const d = await mod.deleteTripReminder('t1', 'r1');
     assert.equal(d.state, 'done');

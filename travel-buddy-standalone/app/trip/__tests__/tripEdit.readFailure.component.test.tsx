@@ -11,7 +11,7 @@
  * Run with: pnpm --dir travel-buddy-standalone run test:component
  */
 import React from 'react';
-import { render, act, screen } from '@testing-library/react-native';
+import { render, act, fireEvent, screen } from '@testing-library/react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -21,6 +21,10 @@ jest.mock('react-native-safe-area-context', () => ({
 // NOTE: intentional stub — not under test here.
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
+  useNavigation: () => ({
+    isFocused: () => true,
+    getState: () => ({ index: 0, routes: [{ name: 'trip/edit' }] }),
+  }),
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
   useLocalSearchParams: () => ({ id: 'trip-1' }),
 }));
@@ -37,6 +41,11 @@ jest.mock('../../../src/services/trips', () => ({
   getTrip: (...a: unknown[]) => mockGetTrip(...a),
   getTripMemberRole: (...a: unknown[]) => mockGetTripMemberRole(...a),
   updateTrip: jest.fn(),
+}));
+
+const mockListDestinations = jest.fn();
+jest.mock('../../../src/services/tripDestinations', () => ({
+  ...jest.requireActual('../../../src/services/tripDestinations'), listDestinations: (...a: unknown[]) => mockListDestinations(...a),
 }));
 
 import EditTrip from '../edit.tsx';
@@ -68,11 +77,32 @@ describe('Edit trip — failed reads', () => {
     expect(screen.queryByText('Trip not found.')).toBeNull();
   });
 
+  it('a trip that could not be loaded can be asked for again, and one that is not there cannot', async () => {
+    mockGetTrip.mockRejectedValueOnce(new TripsReadUnavailableError('This trip', null)).mockResolvedValue(null);
+    await render(<EditTrip />);
+    await fireEvent.press(await screen.findByLabelText('Try again'));
+    expect(await screen.findByText('Trip not found.')).toBeTruthy();
+    expect(mockGetTrip).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText('Try again')).toBeNull();
+  });
+
   it('control: a READ that says "member" still refuses a non-host', async () => {
     mockGetTrip.mockResolvedValue(TRIP);
     mockGetTripMemberRole.mockResolvedValue('member');
     await render(<EditTrip />);
     await act(async () => {});
     expect(screen.getByText('Only the trip owner can edit this trip.')).toBeTruthy();
+  });
+
+  it('stops that could not be read can be asked for again', async () => {
+    mockGetTrip.mockResolvedValue(TRIP);
+    mockGetTripMemberRole.mockResolvedValue('co_host');
+    mockListDestinations.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([]);
+    await render(<EditTrip />);
+    await fireEvent(await screen.findByLabelText('Toggle multi-city mode'), 'valueChange', true);
+    expect(await screen.findByText(/^Couldn't load this trip's stops/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(screen.queryByText(/^Couldn't load this trip's stops/)).toBeNull();
+    expect(mockListDestinations).toHaveBeenCalledTimes(2);
   });
 });

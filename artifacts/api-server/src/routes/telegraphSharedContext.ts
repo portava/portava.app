@@ -28,11 +28,12 @@
  * never selected and never returned — `routes/circle.ts:1-14` states that rule
  * and this route obeys it.
  */
+import { circlePresenceExpired, circlePresenceExpiresAt, withoutEndedPlace } from "../lib/circlePresenceExpiry.js"; import { shapePresence } from "../lib/circleResponseShaper.js";
 import { Router } from "express";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAcceptedTripMember, requireUser, sendError } from "../lib/http.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { threadBelongsTo } from "../services/telegraph/threadBelongsTo.js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
+import { isAcceptedTripMember, isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js"; // §4.3: invisible mode withholds the header's availability
-import { logger as rootLogger } from "../lib/logger.js"; import { readBlockExclusions } from "../lib/exclusionSet.js";
+import { logger as rootLogger } from "../lib/logger.js"; import { isExcluded, readBlockExclusions } from "../lib/exclusionSet.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   buildSharedContextProjection,
   railModeFor,
@@ -42,7 +43,7 @@ import {
   projectPublicWindows, windowRelationshipFromEdges,
   type ViewerRelationship,
 } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; // the header's window relationship (§45f)
-import { isFlagEnabled } from "../lib/featureFlags.js"; import { getServiceClient } from "../lib/supabase.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withholdPrivatePlanItems } from "../domain/trips/policies/privateAnchorAccess.js"; // census-trips §85 (R1): the trip-context door
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { getServiceClient } from "../lib/supabase.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withholdDecidedPlanItems } from "../domain/trips/policies/privateAnchorAccess.js"; import { isLayoverRow, isSomebodyElsesLayover } from "../domain/trips/policies/layoverInPlan.js"; // census-trips §85 (R1): the trip-context door
 import { canViewCirclePresenceBatch } from "../lib/circleAccessGuard.js"; import { nameVisibilitySet, presentedName, resolveHandle } from "../lib/publicIdentity.js"; // census-telegraph T295 §45c: the header identity
 
 const log = rootLogger.child({ route: "telegraphSharedContext" });
@@ -58,7 +59,7 @@ interface ThreadContext {
   threadId: string;
   threadType: string;
   tripId: string | null;
-  circleOwnerId: string | null;
+  circleOwnerId: string | null; title: string | null;
   /** Every currently-active member, viewer included. */
   participantIds: string[];
 }
@@ -67,7 +68,7 @@ type LoadResult =
   | { ok: true; ctx: ThreadContext }
   | {
       ok: false;
-      code: "not_found" | "forbidden" | "db_error";
+      code: "not_found" | "forbidden" | "db_error" | "degraded_unavailable";
       message: string;
     };
 
@@ -81,16 +82,16 @@ async function loadThreadContext(
   threadId: string,
   viewerId: string,
 ): Promise<LoadResult> {
-  const { data: membership, error: mErr } = await client
+  const { data: membership, error: mErr } = await withoutBlockedSeats(client, { threadId, userId: viewerId }, client
     .from("message_thread_members")
     .select("user_id, left_at")
     .eq("thread_id", threadId)
     .eq("user_id", viewerId)
-    .maybeSingle();
+    .maybeSingle());
   if (mErr)
     return {
       ok: false,
-      code: "db_error",
+      code: seatErrorCode(mErr),
       message: mErr.message ?? "membership read failed",
     };
   if (!membership || (membership as any).left_at !== null) {
@@ -103,7 +104,7 @@ async function loadThreadContext(
 
   const { data: thread, error: tErr } = await client
     .from("message_threads")
-    .select("id, thread_type, trip_id, circle_owner_id")
+    .select("id, thread_type, trip_id, circle_owner_id, title")
     .eq("id", threadId)
     .maybeSingle();
   if (tErr)
@@ -143,7 +144,7 @@ async function loadThreadContext(
       threadId,
       threadType: (thread as any).thread_type ?? "direct",
       tripId: (thread as any).trip_id ?? null,
-      circleOwnerId: (thread as any).circle_owner_id ?? null,
+      circleOwnerId: (thread as any).circle_owner_id ?? null, title: (thread as any).title ?? null,
       participantIds,
     },
   };
@@ -216,6 +217,7 @@ interface HeaderParticipant {
     venue: string | null;
     checkedIn: boolean;
     stale: boolean;
+    expiresAt: string | null;
   } | null;
   /**
    * WHO this is, as the server presents a person to someone else (census-telegraph
@@ -284,7 +286,7 @@ router.get(
     // ── availability (§4, the AVAILABLE axis) ──────────────────────────────────
     const windowsEnabled = await isFlagEnabled(client, OPEN_TO_PLANS_FLAG); const invisibleOwners = windowsEnabled ? await availabilityWithheldOwners(others) : new Set<string>(); // §4.3 invisible mode; null = unreadable, and every window is withheld
 
-    const participants: HeaderParticipant[] = [];
+    const participants: HeaderParticipant[] = []; const viewerOnTrip = windowsEnabled && ctx.threadType === "trip" && await confirmedOnTripNow(client, ctx.tripId, user.id);
     for (const other of others) {
       let state: string | null = null;
       let intents: string[] = [];
@@ -295,7 +297,7 @@ router.get(
         // Discovery and Compass" — expiry is re-evaluated HERE, on the read, by
         // the same predicate Passport uses. A stalled sweep cannot leave a stale
         // window rendering as current on this surface.
-        const relationship = await windowRelationshipFor(client, ctx.threadType, user.id, other);
+        const relationship = await windowRelationshipFor(client, ctx.threadType === "circle" || (viewerOnTrip && await confirmedOnTripNow(client, ctx.tripId, other)), user.id, other);
         const windows = await projectPublicWindows(client, other, relationship);
         const active = windows[0] ?? null;
         if (active) {
@@ -372,7 +374,7 @@ router.get(
         const { data: presence, error: pErr } = await client
           .from("circle_presence")
           .select(
-            "user_id, status_label, approximate_label, venue_label, checked_in, is_stale",
+            "user_id, status, status_label, approximate_label, venue_label, checked_in, is_stale, expires_at, last_seen_at, updated_at",
           )
           .eq("context_type", contextType)
           .eq("context_id", contextId)
@@ -388,12 +390,16 @@ router.get(
             byUser.set(row.user_id as string, row);
           for (const p of participants) {
             const row = byUser.get(p.userId);
-            if (!row) continue;
+            if (!row || row.status === "paused" || circlePresenceExpired(row)) continue; // whoever is paused has stopped sharing
+            // As in the circle's own list: what the person chose to show there, and no place whose time is over.
+            const shaped = shapePresence({ userId: p.userId, avatarUrl: null, displayName: "", username: "" }, withoutEndedPlace(row),
+              access.get(p.userId)?.visibilityMode ?? "status_only", Boolean(row.is_stale || access.get(p.userId)?.isStale), { type: contextType, id: contextId });
             p.safePresence = {
-              label: row.status_label ?? row.approximate_label ?? null,
-              venue: row.venue_label ?? null,
-              checkedIn: Boolean(row.checked_in),
-              stale: Boolean(row.is_stale),
+              label: shaped.statusLabel ?? shaped.approximateLabel,
+              venue: shaped.venueLabel,
+              checkedIn: shaped.venueLabel !== null, // the app writes "At …" before the words
+              stale: shaped.isStale,
+              expiresAt: circlePresenceExpiresAt(row),
             };
           }
         }
@@ -404,7 +410,7 @@ router.get(
       threadId,
       threadType: ctx.threadType,
       participants,
-      availabilityEnabled: windowsEnabled,
+      availabilityEnabled: windowsEnabled, ...await threadBelongsTo(client, ctx, user.id), // its name, and the trip, circle or event it belongs to
     });
   }),
 );
@@ -416,7 +422,7 @@ router.get(
  * counterpart, so a followers-only window reached someone who does not follow
  * its owner.
  *
- *   trip / circle  `crew` — the roster is the source domain's decision.
+ *   trip / circle  `crew`: in a trip's chat only while both are on the trip now.
  *   direct         `follower` only when the viewer FOLLOWS the window's owner:
  *                  the edge `canMessage` reads for a recipient's own "followers"
  *                  setting (`senderFollowsRecipient` — "a follower of the
@@ -431,11 +437,11 @@ router.get(
  */
 async function windowRelationshipFor(
   client: SupabaseClient,
-  threadType: string,
+  sameCrew: boolean,
   viewerId: string,
   ownerId: string,
 ): Promise<ViewerRelationship> {
-  if (threadType === "trip" || threadType === "circle") return "crew";
+  if (sameCrew) return "crew";
   const verdict = await canMessage(client, viewerId, ownerId);
   if (verdict.degraded === true || verdict.reason === "unavailable") {
     log.warn({ ownerId, reason: verdict.reason ?? null }, "follow edge not established; availability read as public only");
@@ -490,7 +496,7 @@ interface Opportunity {
  * ── AVAILABILITY IS READ ONLY WHERE SOMETHING ALREADY ENTITLES IT ──────────
  * A person's availability is theirs. This route invents no new entitlement: it
  * reads other members' quick availability only on a TRIP thread, and only after
- * re-verifying ACCEPTED trip membership for the viewer AND for each other
+ * re-verifying a CURRENT place on the trip for the viewer AND for each other
  * member — which is exactly the gate `GET /api/trips/:tripId/availability`
  * already runs for the same data. The double check is the point, and it is
  * T262's: the thread roster and the trip roster are not written in one
@@ -562,16 +568,16 @@ router.get(
 
     if (ctx.tripId && others.length > 0 && others.length <= MAX_RAIL_PARTICIPANTS) {
       try {
-      const viewerIsCrew = await isAcceptedTripMember(client, ctx.tripId, user.id);
+      const viewerIsCrew = await isLiveTripMember(client, ctx.tripId, user.id);
       if (viewerIsCrew) {
         const crew: string[] = [];
         for (const other of others) {
           // Re-verified per member. See the header: the thread roster is not
           // the trip roster, and the difference is somebody who has left.
-          if (await isAcceptedTripMember(client, ctx.tripId, other)) crew.push(other);
+          if (await isLiveTripMember(client, ctx.tripId, other)) crew.push(other);
         }
-        availabilityEntitled = true;
-        const subjects = [user.id, ...crew];
+        const [blocks, hidden] = await Promise.all([readBlockExclusions(client, user.id, { among: crew }), availabilityWithheldOwners(crew)]); if (!blocks.ok || hidden === null) throw new Error("blocks or paused sharing could not be read"); availabilityEntitled = true; // nobody across a block and nobody who paused sharing is named as free
+        const subjects = [user.id, ...crew.filter((id) => !isExcluded(blocks, id) && !hidden.has(id))];
         const { data: quick, error: qErr } = await client
           .from("quick_availability_status")
           .select("user_id, status, expires_at")
@@ -687,7 +693,7 @@ export const TRIP_CONTEXT_SCAN_LIMIT = 400;
  * branch that could stop stripping.
  */
 const TRIP_CONTEXT_COLUMNS =
-  "id, trip_id, title, category, status, day_date, starts_at, ends_at, location_name, city, country, sort_order, removed_at, creator_id, location_is_private, privacy_scope"; // census-trips §81/§85 (verifier R1, 1867c97df) and §90 (TR116): the columns the owner-only rule decides on
+  "id, trip_id, title, category, status, day_date, starts_at, ends_at, location_name, city, country, sort_order, removed_at, source_type, source_id, creator_id, location_is_private, privacy_scope"; // census-trips §81/§85 (verifier R1, 1867c97df) and §90 (TR116): the columns the owner-only rule decides on
 
 interface TripContextItem {
   id: string;
@@ -717,10 +723,10 @@ function toContextItem(r: any): TripContextItem {
   };
 }
 
-/** The instant an item is ordered by: its start, else the start of its day. */
-function itemInstant(r: any): number | null {
-  const starts = typeof r.starts_at === "string" ? Date.parse(r.starts_at) : NaN;
-  if (!Number.isNaN(starts)) return starts;
+/** What an item is ordered by: its start among the shown hours, which is its moment where that is known, else the start of its day. */
+function itemInstant(r: any, time?: ItemTime): number | null {
+  const starts: number | null = time?.order ?? storedMs(r.starts_at);
+  if (starts !== null) return starts;
   if (typeof r.day_date === "string" && r.day_date.length >= 10) {
     const d = Date.parse(`${r.day_date.slice(0, 10)}T00:00:00.000Z`);
     return Number.isNaN(d) ? null : d;
@@ -790,18 +796,18 @@ router.get(
     }
 
     // The second gate — see the header.
-    const { data: membership, error: mErr } = await client
-      .from("trip_members")
-      .select("user_id, status")
-      .eq("trip_id", tripId)
-      .eq("user_id", user.id)
-      .maybeSingle();
-    if (mErr) {
-      log.error({ threadId, tripId, message: mErr.message }, "trip membership read failed");
+    // An invitation that nobody answered is stored as accepted too, with the
+    // role `invited`, and the record of an ended trip counts while it is over.
+    let onTrip: boolean;
+    try {
+      onTrip = await isAcceptedTripMember(client, tripId, user.id);
+    } catch (err) {
+      log.error({ threadId, tripId, err }, "trip membership read failed");
       sendError(res, "db_error", "Could not verify your membership of this trip");
       return;
     }
-    if (!membership || (membership as any).status !== "accepted") {
+
+    if (!onTrip) {
       sendError(res, "forbidden", "You are not an accepted member of this trip");
       return;
     }
@@ -819,31 +825,31 @@ router.get(
       sendError(res, "db_error", "Could not read this trip's plan");
       return;
     }
-
+    const times = await planTimesById(getServiceClient() ?? client, tripId, data as any[]);
     // Lead ruling D-65: another member's private item is a slot here — no title,
     // location name, town or country (verifier R1 on 1867c97df: this door served
     // them). An unreadable grant list withholds every private item but the viewer's own.
     const access = await planItemAccessFor(getServiceClient() ?? client, tripId, user.id);
-    const rows = withholdPrivatePlanItems(((data as any[]) ?? []).filter((r) => r.removed_at == null), access);
+    const rows = withholdDecidedPlanItems(((data as any[]) ?? []).filter((r) => r.removed_at == null && !isSomebodyElsesLayover(r, user.id)), access); if (!rows) { sendError(res, "degraded_unavailable", "Could not read this trip's plan"); return; }
     const now = new Date();
     const todayKey = now.toISOString().slice(0, 10);
 
     const withInstant = rows
-      .map((r) => ({ row: r, at: itemInstant(r) }))
+      .map((r) => ({ row: r, time: times.get(String(r.id)), at: itemInstant(r, times.get(String(r.id))) }))
       .sort((a, b) => (a.at ?? Number.MAX_SAFE_INTEGER) - (b.at ?? Number.MAX_SAFE_INTEGER));
 
-    const isToday = (e: { row: any; at: number | null }) => {
-      if (typeof e.row.day_date === "string" && e.row.day_date.length >= 10) {
-        return e.row.day_date.slice(0, 10) === todayKey;
+    const isToday = (e: { row: any; time?: ItemTime; at: number | null }) => {
+      const day = e.row.day_date || e.time?.kind !== "moment" ? e.time?.day : null; if (day) { // an hour that is no moment stands on the day it names
+        return day === todayKey;
       }
       return e.at !== null && new Date(e.at).toISOString().slice(0, 10) === todayKey;
     };
 
     const today = withInstant.filter(isToday).map((e) => toContextItem(e.row));
-    const next =
-      withInstant
-        .filter((e) => !isToday(e) && e.at !== null && e.at > now.getTime())
-        .map((e) => toContextItem(e.row))[0] ?? null;
+    // A plan without an hour begins with its day. One whose hour nobody can place is not left out while it may still begin.
+    const later = withInstant.filter((e) => !isToday(e)).map((e) => ({ ...e, starts_at: e.row.starts_at ?? (e.at === null ? null : new Date(e.at).toISOString()), plan_time: e.row.starts_at && !isLayoverRow(e.row) ? e.time : undefined })); // the times of a layover are true instants, as stored
+    const found = nextShown(later, now.getTime());
+    const next = found && toContextItem(found.row);
 
     res.status(200).json({
       threadId,

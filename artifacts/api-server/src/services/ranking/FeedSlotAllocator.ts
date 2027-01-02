@@ -26,6 +26,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SurfaceName, RankingInput, RankingOutput } from "./DiscoveryRankingService.js";
 import type { PipelineResult } from "../../compass/CompassPipeline.js";
 import type { FeedShares } from "./rankingConfig.js";
+import { logger } from "../../lib/logger.js";
 import { RankingEvent } from "./rankingAnalytics.js";
 import { loadBoostLiftWithheld } from "./boostLiftWithheld.js";
 
@@ -54,36 +55,43 @@ export interface AllocatedFeedItem {
   slotKind:  SlotKind;
 }
 
-/**
- * Write a single assembly-phase analytics event to rank_events.
- * Fire-and-forget — never throws or blocks the caller.
- */
-function writeSlotAnalytic(
-  db:        SupabaseClient | null,
-  eventType: string,
-  itemId:    string,
-  itemType:  string,
-  surface:   SurfaceName,
-  viewerId:  string,
-  sessionId: string | null,
-): void {
-  if (!db) return;
-  try {
-    void db
-      .from("rank_events")
-      .insert({
-        event_type:   eventType,
-        item_id:      itemId,
-        content_type: itemType,
-        surface,
-        user_id:      viewerId,
-        session_id:   sessionId ?? null,
-        served_at:    new Date().toISOString(),
-        // "analytics" keeps these rows out of impression / outcome queries
-        outcome:      "analytics",
-      })
-      .then(() => {}, () => {});
-  } catch { /* non-fatal: analytics must never affect feed latency or correctness */ }
+type SlotEvent = {
+  event_type: string;
+  item_id: string;
+  content_type: string;
+  surface: SurfaceName;
+  user_id: string;
+  session_id: string | null;
+  served_at: string;
+  outcome: "analytics";
+};
+
+// A Discovery page used to start one concurrent HTTP request for every slot.
+// Keep analytics off the response path and send bounded, sequential batches.
+async function writeSlotAnalytics(db: SupabaseClient, rows: SlotEvent[]): Promise<void> {
+  async function insert(batch: SlotEvent[]): Promise<void> {
+    try {
+      const { error } = await db.from("rank_events").insert(batch.map((row): SlotEvent => ({
+        event_type: row.event_type, item_id: row.item_id, content_type: row.content_type,
+        surface: row.surface,
+        user_id: row.user_id, session_id: row.session_id,
+        served_at: row.served_at, outcome: row.outcome,
+      })));
+      // Only split after a definite constraint or data rejection. Never replay an uncertain write.
+      if (error && batch.length > 1 && /^(22|23)/.test(error.code)) {
+        const mid = Math.floor(batch.length / 2);
+        await insert(batch.slice(0, mid));
+        await insert(batch.slice(mid));
+      } else if (error) {
+        logger.warn("Discovery slot analytics insert failed");
+      }
+    } catch {
+      logger.warn("Discovery slot analytics insert outcome unknown");
+    }
+  }
+  for (let start = 0; start < rows.length; start += 128) {
+    await insert(rows.slice(start, start + 128));
+  }
 }
 
 function classifySlot(
@@ -131,6 +139,8 @@ export function emitFeedSlotAnalytics(
   }
 
   const feed: AllocatedFeedItem[] = [];
+  const rows: SlotEvent[] = [];
+  const servedAt = new Date().toISOString();
 
   for (const output of rankedOutputs) {
     if (!output.eligibilityPassed) continue;
@@ -140,9 +150,14 @@ export function emitFeedSlotAnalytics(
     const itemType = itemTypeByItemId.get(output.itemId) ?? "unknown";
 
     feed.push({ itemId: output.itemId, itemType, slotIndex, slotKind });
-    writeSlotAnalytic(db, eventType, output.itemId, itemType, surface, viewerId, sessionId);
+    if (db) rows.push({
+      event_type: eventType, item_id: output.itemId, content_type: itemType,
+      surface, user_id: viewerId, session_id: sessionId ?? null,
+      served_at: servedAt, outcome: "analytics",
+    });
   }
 
+  if (db && rows.length) void writeSlotAnalytics(db, rows);
   return feed;
 }
 
@@ -235,7 +250,7 @@ export interface SlotAllocatorOptions {
    * the restriction state was not read, and then NO authored item takes a reserved
    * bucket (fail closed for reach amplification); authorless items are unaffected.
    */
-  liftWithheldAuthorIds?: ReadonlySet<string>;
+  liftWithheldAuthorIds?: ReadonlySet<string>; /** Items whose people switched the lift off (lib/chosenVisibility.ts). They compete on relevance alone. */ unliftedItemIds?: ReadonlySet<string>;
 }
 
 /**
@@ -278,7 +293,7 @@ export function allocateFeedSlots(
   };
 
   for (const item of items) {
-    const bucket = classifyItem(item, underexposedIds, opts.liftWithheldAuthorIds) ?? "relevance";
+    const bucket = (opts.unliftedItemIds?.has(item.item.id) ? null : classifyItem(item, underexposedIds, opts.liftWithheldAuthorIds)) ?? "relevance";
     buckets[bucket].push(item);
   }
 

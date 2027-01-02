@@ -15,7 +15,7 @@ import {
   scrubVolatile,
   type CachedProjection,
 } from '../passportProjectionCache.ts';
-import type { PassportProjectionView } from '../../services/passportProjection.ts';
+import { mapProjection, type PassportProjectionView } from '../../services/passportProjection.ts';
 
 function view(): PassportProjectionView {
   return {
@@ -94,4 +94,25 @@ describe('resolveCached tiers', () => {
     expect(r.fresh).toBe(false);
     expect(r.data.availability).toBeNull();
   });
+});
+
+it.each(['availability', 'currentWindow', 'travelerState', 'sharedContext'])('retires %s at its earlier cutoff, including on a warm read', field => {
+  const at = Date.parse('2026-12-16T03:00:00Z');
+  const expiresAt = new Date(at).toISOString();
+  const cached = entry(at - 1000);
+  const data = cached.data;
+  if (field === 'currentWindow') data.availability!.currentWindow = { status: 'open', expiresAt };
+  if (field === 'availability') data.availability!.expiresAt = expiresAt;
+  if (field === 'travelerState') data.travelerState!.expiresAt = expiresAt;
+  if (field === 'sharedContext') data.sharedContext = mapProjection({ sharedContext: {
+    compassHandoff: { eligible: true, overlapWindow: { status: 'open', expiresAt } },
+  } }).sharedContext;
+  expect(resolveCached(cached, at - 1)?.fresh).toBe(true);
+  for (const now of [at, at + 1]) {
+    const resolved = resolveCached(cached, now)!;
+    expect(resolved.fresh).toBe(false);
+    expect(resolved.data.actions.can_make_plan).toBe(false);
+    expect(resolved.data.sharedContext).toBeNull();
+    expect(resolved.data.availability).toBeNull();
+  }
 });

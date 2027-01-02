@@ -3,11 +3,11 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { _reset as resetSecureStore } from 'expo-secure-store';
 import { runE0Migration } from '../e0Migration.ts';
 import { getSecure, SecureStoreAdapter, SECURE_KEYS } from '../secureStore.ts';
 
 jest.mock('expo-secure-store');
+const { _reset: resetSecureStore } = jest.requireMock<typeof import('../../../__mocks__/expo-secure-store.ts')>('expo-secure-store');
 // NOTE: Exhaustive by design — e0Migration only calls getItem/setItem/removeItem/clear.
 // Spreading requireActual would import the native module and crash in Jest.
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -50,6 +50,17 @@ describe('runE0Migration', () => {
     expect(mockAsyncStorage.removeItem).toHaveBeenCalledWith(
       'sb-ajrurzioarfkagpuxfnb-auth-token',
     );
+  });
+
+  it('never replaces a login already in SecureStore, and removes the plaintext copy all the same', async () => {
+    const key = 'sb-ajrurzioarfkagpuxfnb-auth-token';
+    await SecureStoreAdapter.setItem(key, 'newer-login');
+    mockAsyncStorage.getItem.mockResolvedValueOnce('older-login');
+
+    await runE0Migration();
+
+    expect(await SecureStoreAdapter.getItem(key)).toBe('newer-login');
+    expect(mockAsyncStorage.removeItem).toHaveBeenCalledWith(key);
   });
 
   it('marks migration done in SecureStore', async () => {

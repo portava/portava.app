@@ -3,7 +3,7 @@
 *Derived from the repository at `claude/portava-continuation-uqta94`, 2026-09-07. Authoritative
 for control flow only where it cites a file.*
 
-Paths are relative to `artifacts/api-server/` unless prefixed `travel-buddy-standalone/`.
+Paths are relative to `artifacts/api-server/` unless prefixed `travel-buddy-standalone/`. Bare line numbers without quoted text are those of the day they were written (note of 2026-12-30).
 
 ---
 
@@ -73,7 +73,7 @@ the tree and stand unchanged. Only its claims about live flag values are superse
 
 Every structural excuse for a dead lane is absent here. Every one of the eight intel schedulers
 is registered at a real line in the server's startup path (`src/index.ts:135-167`), every intel
-router is mounted (`src/routes/index.ts:293-302`), the capture endpoint has a live client caller
+router is mounted (`src/routes/index.ts:295-304`), the capture endpoint has a live client caller
 with a real navigation path into it, and nine of the ten tables have a writer that some
 registered route or scheduler can actually invoke. This is **not** the `activity_events` shape —
 a producer nothing calls — and it is not the `public.circles` shape — readers with no producer
@@ -119,8 +119,8 @@ follow-up in this document, and it is a one-row read, not a count.
 The same H6 finding also asserts a *live caller* pressing "Approve & make it live" in
 `app/intel/moment.tsx` and generating duplicate `status='candidate'` rows. That is an assertion
 about user behaviour in production. If it was true, `intel_claims` was non-empty in August. The
-routing defect it describes is fixed (`src/routes/intel.ts:299-300` now uses slash segments, with
-the 2026-08-29 post-mortem inline at `:275-298`), but the fix does not tell us whether rows
+routing defect it describes is fixed (`src/routes/intel.ts:301-302` now uses slash segments, with
+the 2026-08-29 post-mortem inline at `:275-300`), but the fix does not tell us whether rows
 landed first. **Could not establish from code.**
 
 ---
@@ -142,9 +142,9 @@ trigger bodies. It also carries a caveat this document inherits verbatim:
 `src/lib/intelAttributionScheduler.ts:84`. I read all three bodies. Each builds only
 `db.from(table).select(columns).in(column, slice)` — **read-only, no write verb reachable
 through any of them**. So for the ten intel tables specifically, the dynamic-`from` blind spot
-hides no writer. Other dynamic sites exist elsewhere in the tree
-(`src/lib/rentBuddyRequestSweeper.ts:368`, `src/lib/canonicalLocations.ts:416`) and touch no
-intel table.
+hides no writer. The request sweeper limits `table` to Buddy offers or requests (`artifacts/api-server/src/lib/rentBuddyRequestSweeper.ts:497#table: "rent_buddy_offers"`, `artifacts/api-server/src/lib/rentBuddyRequestSweeper.ts:502#.from(table)`).
+The canonical location lookup uses `artifacts/api-server/src/lib/canonicalLocations.ts:323#const TABLE = "canonical_locations"`
+for `artifacts/api-server/src/lib/canonicalLocations.ts:551#db.from(TABLE).select("*").eq("normalized_name", norm)`. Neither touches an intel table.
 
 I also cross-checked every table against SQL function bodies and against the client workspace, on
 the explicit warning that a `from("table")` grep alone misses variable and RPC access. That
@@ -182,7 +182,7 @@ that seeds a link in it seeds `false`:
 | `media_request_a_view_enabled` | false | `2257_media_view_requests.sql:15` | Request-a-View mission rows |
 | **`intel_rewards`** | seeded false `2170_intel_reward_ledger.sql:60-64` — **TRUE in production** (given) | — | reward ledger booking |
 
-`isFlagEnabled` is fail-closed on an absent row and on a read error; `src/routes/intel.ts:350-353`
+`isFlagEnabled` is fail-closed on an absent row and on a read error; `src/routes/intel.ts:355-358`
 records the house rule that a flag arrives with its reader and an absent row reads as off.
 
 The chain declared at `intelContracts.ts:765-770` is real, not decorative:
@@ -198,15 +198,15 @@ Each row answers: is there a writer, and can a registered route/scheduler actual
 
 | Table | Writer (file:line) | Reachable from | Gate | Reachable? |
 |---|---|---|---|---|
-| `intel_observations` | `services/intel/IntelCaptureService.ts:569` (`insert`) | `POST /v1/intel/observations` — `routes/intel.ts:189`, router mounted `routes/index.ts:293`; **client caller** `travel-buddy-standalone/src/services/intelCapture.ts:100`, reached from `app/intel/quick-signal.tsx:254` (`PromptBlock`), which is navigated to from `src/components/place/living/LivingDestinationPage.tsx:316,428` and deep-link `src/navigation/portavaRoutes.ts:2083#path: 'intel/quick-signal',`. Second caller: `POST /api/map/observations` (`routes/mapObservations.ts:111`, mounted `routes/index.ts:267`). | `intel_capture_quick_signal` (`IntelCaptureService.ts:325`) **then** D4 consent row (`:332`) | **YES — full UI-to-table path** |
-| `intel_contribution_consent` | `lib/intelConsent.ts:117` (`upsert`) | `PUT /v1/intel/consent` — `routes/intel.ts:176`; **client** `travel-buddy-standalone/src/services/intelConsent.ts:14`, called from `app/settings/intel-prompts.tsx:90#setIntelConsent(` and `src/components/intel/IntelConsentGate.tsx:15`; entered from `app/settings/index.tsx:279` and `app/profile/edit/index.tsx:96` | **NONE — no feature flag.** Auth only. | **YES — ungated. The one intel table any logged-in user can write today.** |
-| `intel_claims` | (a) `IntelCaptureService.ts:530` (`insert`, propose); (b) `IntelCaptureService.ts:555` (`update` → active, approve); (c) RPC `system_promote_admissible_intel_claims` `2174_intel_system_claim_promotion.sql:85` | (a)/(b): `POST …/claims/propose` and `…/claims/approve`, `routes/intel.ts:299-300`; client `app/intel/moment.tsx:26`. (c): `lib/intelPromotionScheduler.ts:55` (`db.rpc`), started `index.ts:136` | (a)/(b) `intel_capture_quick_signal`; (c) `intel_claim_projection_crowd` | **YES** (two independent paths) |
-| `intel_confirmations` | `IntelCaptureService.ts:745` (`insert`) | `POST /v1/intel/claims/:id/confirm`, `routes/intel.ts:330#router.post("/v1/intel/claims/:id/confirm"`; client `app/intel/moment.tsx:26` | `captureSystemEnabled` (either capture flag, `IntelCaptureService.ts:101-106`) + consent | **YES** |
+| `intel_observations` | `services/intel/IntelCaptureService.ts:569` (`insert`) | `POST /v1/intel/observations` — `routes/intel.ts:189`, router mounted `routes/index.ts:297`; **client caller** `travel-buddy-standalone/src/services/intelCapture.ts:100`, reached from `app/intel/quick-signal.tsx:267#<PromptBlock` (`PromptBlock`), which is navigated to from `src/components/place/living/LivingDestinationPage.tsx:181,236` and deep-link `src/navigation/portavaRoutes.ts:2243#path: 'intel/quick-signal',`. Second caller: `POST /api/map/observations` (`routes/mapObservations.ts:111`, mounted `routes/index.ts:271`). | `intel_capture_quick_signal` (`IntelCaptureService.ts:325`) **then** D4 consent row (`:332`) | **YES — full UI-to-table path** |
+| `intel_contribution_consent` | `lib/intelConsent.ts:117` (`upsert`) | `PUT /v1/intel/consent` — `routes/intel.ts:176`; **client** `travel-buddy-standalone/src/services/intelConsent.ts:14`, called from `app/settings/intel-prompts.tsx:90#setIntelConsent(` and `src/components/intel/IntelConsentGate.tsx:16`; entered from `app/settings/index.tsx:298` and `app/profile/edit/index.tsx:96` | **NONE — no feature flag.** Auth only. | **YES — ungated. The one intel table any logged-in user can write today.** |
+| `intel_claims` | (a) `IntelCaptureService.ts:530` (`insert`, propose); (b) `IntelCaptureService.ts:555` (`update` → active, approve); (c) RPC `system_promote_admissible_intel_claims` `2174_intel_system_claim_promotion.sql:85` | (a)/(b): `POST …/claims/propose` and `…/claims/approve`, `routes/intel.ts:299-300`; client `app/intel/moment.tsx:76#await proposeClaim(`. (c): `lib/intelPromotionScheduler.ts:55` (`db.rpc`), started `index.ts:136` | (a)/(b) `intel_capture_quick_signal`; (c) `intel_claim_projection_crowd` | **YES** (two independent paths) |
+| `intel_confirmations` | `IntelCaptureService.ts:745` (`insert`) | `POST /v1/intel/claims/:id/confirm`, `routes/intel.ts:332#router.post("/v1/intel/claims/:id/confirm"`; client `app/intel/moment.tsx:191#await confirmClaim(` | `captureSystemEnabled` (either capture flag, `IntelCaptureService.ts:101-106`) + consent | **YES** |
 | `intel_state_snapshots` | `lib/intelProjection.ts:410` (`upsert`); `lib/intelProjectionScheduler.ts:167` (`update`, go-dark) | `lib/intelProjectionScheduler.ts:97` → `projectAndStore`, started `index.ts:137` | `intel_claim_projection_crowd` | **YES — scheduler runs; input starved** |
 | `intel_reward_ledger` | `services/intel/RewardService.ts:72` (`insert`) | `lib/intelRewardScheduler.ts:240` → `recordEarnedReward`, started `index.ts:158` | `intel_rewards` — **TRUE in production** | **YES — and the gate is OPEN. Starved only by empty `intel_state_snapshots` (`intelRewardScheduler.ts:143`).** |
 | `intel_coverage_snapshots` | `lib/intelCoverageScheduler.ts:198` (`insert`), `:112` (`delete` prune) | started `index.ts:145` | `intel_coverage` | **YES — scheduler runs; gate closed** |
-| `intel_mission_candidates` | (a) `services/intel/CoverageService.ts:77` (`insert`); (b) `services/media/MediaViewRequestService.ts:182` (`insert`) | (a) `lib/intelCoverageScheduler.ts:206` and admin `POST /v1/internal/intel/missions` (`routes/intelCoverage.ts:112`, mounted `routes/index.ts:295`); (b) `routes/mediaViewRequest.ts:24`, mounted `routes/index.ts:281` | (a) `intel_missions` (`CoverageService.ts:59`); (b) `media_request_a_view_enabled` (`MediaViewRequestService.ts:96`) | **YES** (two paths, both gated) |
-| `intel_evidence` | (a) `lib/intelEvidenceCapture.ts:262` (`insert`); (b) `lib/media/mediaEvidenceLink.ts:158` (`insert`) | (a) `routes/mapObservations.ts:773` → `attachMediaEvidence`, mounted `routes/index.ts:267`. (b) **NO PRODUCTION CALLER** — `linkMediaEvidence` is imported nowhere outside `src/test/mediaEvidenceSeam.test.ts`; the module says so itself at `mediaEvidenceLink.ts:33-49`. | (a) `map_contributions_enabled` (`mapObservations.ts:741`) **then** `intel_capture_quick_signal` (`intelEvidenceCapture.ts:205`) **then** consent **then** an existing owned `intel_observations` row (`:227-238`) | **PARTIAL — (a) reachable and quadruple-gated; (b) is a writer in a module nothing imports, i.e. not a write path** |
+| `intel_mission_candidates` | (a) `services/intel/CoverageService.ts:77` (`insert`); (b) `services/media/MediaViewRequestService.ts:182` (`insert`) | (a) `lib/intelCoverageScheduler.ts:206` and admin `POST /v1/internal/intel/missions` (`routes/intelCoverage.ts:112`, mounted `routes/index.ts:297`); (b) `routes/mediaViewRequest.ts:24`, mounted `routes/index.ts:283` | (a) `intel_missions` (`CoverageService.ts:59`); (b) `media_request_a_view_enabled` (`MediaViewRequestService.ts:96`) | **YES** (two paths, both gated) |
+| `intel_evidence` | (a) `lib/intelEvidenceCapture.ts:262` (`insert`); (b) `lib/media/mediaEvidenceLink.ts:158` (`insert`) | (a) `routes/mapObservations.ts:773` → `attachMediaEvidence`, mounted `routes/index.ts:269`. (b) **NO PRODUCTION CALLER** — `linkMediaEvidence` is imported nowhere outside `src/test/mediaEvidenceSeam.test.ts`; the module says so itself at `mediaEvidenceLink.ts:33-49`. | (a) `map_contributions_enabled` (`mapObservations.ts:741`) **then** `intel_capture_quick_signal` (`intelEvidenceCapture.ts:205`) **then** consent **then** an existing owned `intel_observations` row (`:227-238`) | **PARTIAL — (a) reachable and quadruple-gated; (b) is a writer in a module nothing imports, i.e. not a write path** |
 | `intel_live_promoted_scopes` | **NONE.** No `.insert/.upsert/.update/.delete` in server TS, client TS, or any SQL file. Only grant is `GRANT SELECT, INSERT, UPDATE, DELETE … TO service_role` (`2179_intel_live_promoted_scopes.sql:38`). Sole reader: `lib/liveClaimRead.ts:229`. | — | — | **NO — by design. See below.** |
 
 ### `intel_live_promoted_scopes` is not a defect
@@ -233,11 +233,11 @@ the finding that most changes the shape of the question, so each is cited indivi
 
 | Scheduler | `start…()` defined | Registered at | Flag it reads |
 |---|---|---|---|
-| `intelRetentionScheduler` | `lib/intelRetentionScheduler.ts:599#export function startIntelRetentionScheduler` | **`src/index.ts:149#startIntelRetentionScheduler()`** | `intel_retention_sweep_enabled`, `intel_contribution_retention_enabled` (`:358`) |
+| `intelRetentionScheduler` | `lib/intelRetentionScheduler.ts:599#export function startIntelRetentionScheduler` | **`src/index.ts:152#startIntelRetentionScheduler()`** | `intel_retention_sweep_enabled`, `intel_contribution_retention_enabled` (`:361`) |
 | `intelPromotionScheduler` | `lib/intelPromotionScheduler.ts:80` | **`src/index.ts:136`** | `intel_claim_projection_crowd` (`:83`) |
 | `intelProjectionScheduler` | `lib/intelProjectionScheduler.ts:216` | **`src/index.ts:137`** | `intel_claim_projection_crowd` (`:219`) |
 | `intelCoverageScheduler` | `lib/intelCoverageScheduler.ts:262` | **`src/index.ts:145`** | `intel_coverage` (`:29`) |
-| `intelPatternScheduler` | `lib/intelPatternScheduler.ts:196` | **`src/index.ts:150`** | `intel_pattern_learning` (`:37`) |
+| `intelPatternScheduler` | `lib/intelPatternScheduler.ts:236` | **`src/index.ts:227`** | `intel_pattern_learning` (`:49`) |
 | `intelCalibrationScheduler` | `lib/intelCalibrationScheduler.ts:131` | **`src/index.ts:154`** | `intel_calibration_report` (`:36`) |
 | `intelRewardScheduler` | `lib/intelRewardScheduler.ts:271` | **`src/index.ts:158`** | `intel_rewards` (`:56`) — **TRUE live** |
 | `intelAttributionScheduler` | `lib/intelAttributionScheduler.ts:242` | **`src/index.ts:167`** | `intel_outcome_attribution_enabled` (`:38`) |
@@ -247,11 +247,11 @@ the finding that most changes the shape of the question, so each is cited indivi
 There are no other `src/lib/intel*` schedulers; the enumeration above is complete for that glob.
 
 **The registration is real, not nominal.** All ten sit inside the `app.listen` callback
-(`src/index.ts:98`), which is the production entrypoint: `package.json:9` runs
+(`src/index.ts:114`), which is the production entrypoint: `package.json:12` runs
 `./dist/index.mjs`, built by `build.mjs` from `src/index.ts`. Each `start…()` is a plain
 `setTimeout` self-rescheduling loop with no `NODE_ENV`, no env-var guard, and no conditional
-around the call site — compare `STAMP_WORKER_ENABLED` at `src/index.ts:184` and
-`FX_REFRESH_ENABLED` at `:199`, which *are* env-guarded. Concretely, for the projection
+around the call site — compare `STAMP_WORKER_ENABLED` at `src/index.ts:270` and
+`FX_REFRESH_ENABLED` at `:285`, which *are* env-guarded. Concretely, for the projection
 scheduler: `startIntelProjectionScheduler` at `intelProjectionScheduler.ts:216-227` logs
 "scheduled (no-op until the flag is enabled)" and arms the timer unconditionally.
 
@@ -262,7 +262,7 @@ without a read or a write. The eighth — reward — gets `true`, performs a rea
 `src/lib/intelRewardScheduler.ts:143`. That is the entire observed behaviour of the spine.
 
 **Routers, for completeness.** All six intel routers are mounted:
-`intelRouter` `routes/index.ts:353#router.use(intelRouter)`, `intelCoverageRouter` `:355#router.use(intelCoverageRouter)`, `intelApiRouter` `:356#router.use(intelApiRouter)`,
+`intelRouter` `routes/index.ts:355#router.use(intelRouter)`, `intelCoverageRouter` `:357#router.use(intelCoverageRouter)`, `intelApiRouter` `:358#router.use(intelApiRouter)`,
 `intelReadModelsRouter` `:338#router.use(intelReadModelsRouter)`, `intelOutcomesRouter` `:341#router.use(intelOutcomesRouter)`, `intelObservabilityRouter` `:343#router.use(intelObservabilityRouter)`.
 `src/test/intelRouterRegistrationGuard.test.ts` exists to keep them mounted. The three internal
 ones (`intelCoverage`, `intelObservability`, and the missions routes) are `requireAdmin`-gated
@@ -362,7 +362,7 @@ profiles.
   (`routes/intel.ts:267`) is `requireAdmin` (`:268`); the only non-admin promotion is
   `system_promote_admissible_intel_claims`, gated on `intel_claim_projection_crowd`.
 - `reportIntelFunnel.ts` / `reportIntelLineageAudit.ts` are manual npm scripts
-  (`package.json:39,169`) with **no CI or scheduler invocation** — no workflow under
+  (`package.json:53,260`) with **no CI or scheduler invocation** — no workflow under
   `.github/workflows/` references them. The funnel instrument exists but nothing runs it on a
   cadence.
 

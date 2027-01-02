@@ -253,7 +253,7 @@ server.listen(PORT, () => {
   console.log("");
   console.log("  Start Metro with EXPO_PUBLIC_API_BASE_URL EMPTY so the app issues");
   console.log("  same-origin relative /api requests that land here.");
-  if (apiUrl.hostname.includes("portava.replit.app")) {
+  if (["portava.replit.app", "rumazi.com", "rumazi-production-api.onrender.com"].some((host) => apiUrl.hostname.includes(host))) {
     console.log("");
     console.log("  ⚠ API target is PRODUCTION. Requests will hit the production");
     console.log("    database and write real rows. That is intended for the B3 probe.");

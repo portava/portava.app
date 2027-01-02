@@ -65,6 +65,7 @@ import {
 } from "../services/media/MediaProjectionService.js";
 import { resolveExperience } from "../services/media/MediaExperienceResolver.js";
 import { resolveMediaActions, resolveMediaEntities } from "../services/media/MediaActionResolver.js";
+import { orPredicate } from "./helpers/postgrestOrFilter.js";
 import { buildCompassMediaContext, formatMediaContextLines } from "../compass/CompassMediaContext.js";
 
 // ── A capable, filtering fake Supabase client ────────────────────────────────
@@ -83,7 +84,8 @@ function makeSc(data: Dataset, errorTables: string[] = []) {
       else if (f.op === "ilike") {
         const needle = String(f.val).replace(/%/g, "").toLowerCase();
         rows = rows.filter((r) => String(r[f.col] ?? "").toLowerCase().includes(needle));
-      } else if (f.op === "gt") rows = rows.filter((r) => r[f.col] != null && r[f.col] > f.val);
+      } else if (f.op === "or") rows = rows.filter((r) => orPredicate(f.text)(r));
+      else if (f.op === "gt") rows = rows.filter((r) => r[f.col] != null && r[f.col] > f.val);
     }
     return rows;
   };
@@ -104,7 +106,8 @@ function makeSc(data: Dataset, errorTables: string[] = []) {
       ilike(col: string, val: any) { filters.push({ op: "ilike", col, val }); return b; },
       gt(col: string, val: any) { filters.push({ op: "gt", col, val }); return b; },
       not() { return b; },
-      or() { return b; },
+      // The one `.or()` whose answer these tests depend on: gems around a position (lib/mediaLocationVisibility).
+      or(text: string) { if (table === "hidden_gems") filters.push({ op: "or", text }); return b; },
       order() { return b; },
       limit() { return b; },
       range() { return b; },
@@ -192,7 +195,7 @@ function makePost(o: Record<string, any> = {}): any {
 
 function baseData(extra: Dataset = {}): Dataset {
   return {
-    places: [{ id: PLACE_1 }],
+    places: [{ id: PLACE_1, latitude: 16.0544, longitude: 108.2497 }], // where the gem is
     profiles: [{ id: VIEWER, location_country: "VN", date_of_birth: "1990-01-01", account_status: "active" }],
     blocks: [],
     user_mutes: [],
@@ -213,7 +216,7 @@ function gem(sensitivity: string, over: Record<string, any> = {}): any {
     id: GEM_1,
     name: "Quiet cove",
     status: "active",
-    sensitivity_level: sensitivity,
+    visibility: "public", sensitivity_level: sensitivity,
     canonical_place_id: PLACE_1,
     city: CITY,
     latitude: 16.0544,
@@ -259,7 +262,7 @@ describe("mayDiscloseGemIdentity — the gem NAME/ID gate (mirrors hidden_gems_p
   it("FAILS CLOSED on an absent / unrecognised sensitivity or status", () => {
     assert.equal(mayDiscloseGemIdentity({ id: GEM_1, status: "active" }, VIEWER), false, "undetermined sensitivity");
     assert.equal(mayDiscloseGemIdentity(gem("weird_new_level"), VIEWER), false, "unknown sensitivity");
-    assert.equal(mayDiscloseGemIdentity({ id: GEM_1, sensitivity_level: "public" }, VIEWER), false, "undetermined status");
+    assert.equal(mayDiscloseGemIdentity({ id: GEM_1, visibility: "public", sensitivity_level: "public" }, VIEWER), false, "undetermined status");
     assert.equal(mayDiscloseGemIdentity(null, VIEWER), false, "no gem row");
   });
 
@@ -296,11 +299,11 @@ describe("locationPrivacyModeToCeiling — one policy with mapPublicPost", () =>
     assert.equal(locationPrivacyModeToCeiling("some_future_mode", "published"), "city", "the tier table fails closed");
   });
 
-  it("'none' / absent constrains nothing; every redacting mode caps at city", () => {
+  it("'none' / absent constrains nothing; `hidden` shows nothing; every other redacting mode caps at city", () => {
     assert.equal(locationPrivacyModeToCeiling("none"), null);
     assert.equal(locationPrivacyModeToCeiling(null), null);
     assert.equal(locationPrivacyModeToCeiling("city_only"), "city");
-    assert.equal(locationPrivacyModeToCeiling("hidden"), "city");
+    assert.equal(locationPrivacyModeToCeiling("hidden"), "hidden"); // owner decision 2026-12-26
     assert.equal(locationPrivacyModeToCeiling("trusted_circle_only"), "city");
     // Delayed modes stay suppressed until the publisher releases the post.
     assert.equal(locationPrivacyModeToCeiling("delayed_until_exit", "pending_location_exit"), "city");

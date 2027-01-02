@@ -135,7 +135,7 @@ export interface Post {
   filterIntensity?: number;
   mediaType?: string;
   /** Saved @mention annotations from the `tags` table — positioned spans for RichText. */
-  tags?: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  tags?: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** Saved #hashtag annotations from `hashtag_usage` — positioned spans for RichText. */
   hashtagUsages?: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
 }
@@ -419,12 +419,19 @@ export interface PassportStamp {
   verification?: StampVerification;
   /** AI-generated universal stamp artwork image URL (from the stamp definition). */
   universalArtworkUrl?: string;
+  /** Same-version catalog rendition, valid only while full matches the definition. */
+  chipArtwork?: { full: string; thumb: string };
   /**
    * Source city name for city-kind stamps (from the v2 pipeline).
    * Destination grouping matches on this when present, so display labels
    * (definition names / title overrides) can diverge from the city name.
    */
   city?: string | null;
+  /** Validated account decoration. The owner also receives the revision. */
+  personalStyle?: import('../lib/cityStamps/personal.ts').StampStyle | null;
+  styleVersion?: number;
+  /** Public location accompanying the city, used to disambiguate namesakes. */
+  country?: string | null;
   /**
    * Authoritative rarity from the stamp definition, when known. When set,
    * this must be used instead of deriving rarity from `kind` — the kind-based
@@ -576,7 +583,7 @@ export interface PublicProfile {
   stamps?: PassportStamp[];
   trustScore?: number | null;
   trustLabel?: string | null;
-  verificationLevel?: 'none' | 'basic_verified' | 'trusted_traveler' | 'host_verified' | 'buddy_verified' | null;
+  verificationLevel?: 'none' | 'id_verified' | 'id_selfie_verified' | 'basic_verified' | 'trusted_traveler' | 'host_verified' | 'buddy_verified' | null;
   /** Owner's preferred passport tab order; null/absent = canonical order. */
   passportTabOrder?: string[] | null;
   /**
@@ -667,7 +674,7 @@ export interface OwnProfile {
   trustLabel?: string | null;
   /** Itemized breakdown of trust score factors — only present on the owner's own passport view. */
   trustScoreBreakdown?: TrustScoreBreakdown | null;
-  verificationLevel?: 'none' | 'basic_verified' | 'trusted_traveler' | 'host_verified' | 'buddy_verified' | null;
+  verificationLevel?: 'none' | 'id_verified' | 'id_selfie_verified' | 'basic_verified' | 'trusted_traveler' | 'host_verified' | 'buddy_verified' | null;
   idVerifiedAt?: ISODate | null;
   selfieVerifiedAt?: ISODate | null;
   homeCountryVerifiedAt?: ISODate | null;
@@ -742,14 +749,15 @@ export type EventKind = 'plan' | 'event' | 'meetup';
 
 /** A city happening / open plan. Shared by Pulse and Discovery. */
 export interface CityEvent {
+  evidenceResponse?: string;
   id: ID;
   kind: EventKind;
   title: string;
   citySlug: string;
   city: string;
-  startAt: ISODate;
-  block: TimeBlock;        // which time block it falls in
-  category: Interest;
+  startAt: ISODate; /** The zone of its place, named by the server. Without one the phone's zone stands in. */ timezone?: string | null; /** Null when the host named no end. */ endAt?: ISODate | null;
+  block: TimeBlock;        // which time block it falls in, on the clock of its place
+  category: Interest; /** What its card offers to hide or mute. `category` is made up for an event without one. */ hideable?: import('./hideableCard.ts').HideableCard;
   host?: User;
   attendeeCount?: number;
   capacity?: number;
@@ -946,7 +954,7 @@ export interface PulseFeedItem {
   /** Country name for display. */
   locationCountry?: string | null;
   /** Saved @mention annotations from `tags` table — positioned spans for RichText. */
-  spanTags?: Array<{ type: 'user'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
+  spanTags?: Array<{ type: 'user' | 'event' | 'place'; id: string; matchToken: string; startChar: number; endChar: number; isBlocked?: boolean; isDeleted?: boolean }>;
   /** Saved #hashtag annotations from `hashtag_usage` — positioned spans for RichText. */
   spanHashtags?: Array<{ slug: string; hashtagId: string; startChar: number; endChar: number; isBlocked?: boolean }>;
   /**
@@ -1029,14 +1037,14 @@ export type TripPlanCategory =
   | 'dining'
   | 'transport'
   | 'free_time'
-  | 'meeting_point'
+  | 'meeting_point' | 'layover' // written by the server alone, for a layover that is part of the trip
   | 'other';
 
 export type TripPlanItemStatus =
   | 'confirmed'
   | 'tentative'
   | 'done'
-  | 'cancelled';
+  | 'cancelled' | 'moved'; // written by the server alone: a confirmed plan was given a new time, or its event was moved (movedTo)
 
 export type TripPlanSourceType =
   | 'manual'
@@ -1062,16 +1070,25 @@ export interface TripPlanItem {
   creatorId: ID;
   title: string;
   category: TripPlanCategory;
-  status: TripPlanItemStatus;
-  sourceType: TripPlanSourceType;
+  status: TripPlanItemStatus; /** Only when 'moved' comes from the event behind the item: its hour now, null when it has none or this person may not know it. */ movedTo?: { startsAt: ISODate; endsAt: ISODate | null } | null;
+  /** The two hidden_gem sources are written by the server alone (POST /hidden-gems/:id/plan). */
+  sourceType: TripPlanSourceType | 'hidden_gem' | 'hidden_gem_by_submitter';
   sourceId: string | null;
   dayDate: ISODate | null;
+  /** Never read these two with new Date(): lib/planTime.ts knows what they mean. */
   startsAt: ISODate | null;
   endsAt: ISODate | null;
+  /** 'moment' | 'written' | 'day' | 'unsettled', the zone of the hour, the day it stands on, and when it ends where that is settled. An older server sends none of them. */
+  timeKind?: string;
+  timeZone?: string | null;
+  effectiveDay?: string | null;
+  endInstant?: string | null;
+  /** Another member's private item: title, place and source are withheld. */
+  locationWithheld?: boolean;
   locationName: string | null;
   notes: string | null;
   sortOrder: number;
-  visibility: 'members' | 'public';
+  visibility: 'members' | 'public'; /** Who may see the plan (tripPlanPrivacy.ts has the values). Null: not read. An older server does not send it. */ privacyScope?: string | null; /** Only of somebody else's private plan: whether this person may finish or remove it (lib/privatePlan.ts). */ mayChange?: boolean;
   /** Public-safe latitude. null when locationIsPrivate=true or not set. */
   lat: number | null;
   /** Public-safe longitude. null when locationIsPrivate=true or not set. */
@@ -1080,7 +1097,7 @@ export interface TripPlanItem {
   /** How Autopilot may treat this item. Server default is 'flexible'. */
   lockType?: TripPlanLockType;
   /** Advisory warnings computed server-side. Does not block mutations. */
-  warnings: PlanItemWarning[];
+  warnings: PlanItemWarning[]; /** Only in the answer to a save that arrived again: something it had written was changed after it. */ changedSince?: boolean;
   createdAt: ISODate;
   updatedAt: ISODate;
 }

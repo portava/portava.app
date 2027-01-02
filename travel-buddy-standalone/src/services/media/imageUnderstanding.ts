@@ -1,5 +1,5 @@
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
-import { requestDeadline } from '../../lib/requestDeadline.ts';
+import { requestDeadline } from '../../lib/requestDeadline.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
 
 export interface ImageUnderstandingStatus {
   postMediaId: string; sourceVersion: number; mediaType: 'image' | 'video';
@@ -28,7 +28,7 @@ async function call(id: string, suffix: string, method: string, body?: unknown, 
     if (!token) throw new Error('Sign in to manage image understanding.');
     const response = await wait(() => fetch(url, { method, signal: budget.signal, redirect: 'error', credentials: 'omit', cache: 'no-store',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
-    if (response.redirected || response.url && response.url !== url) throw new Error('Image understanding request redirected.');
+    if (answeredElsewhere(response, url)) throw new Error('Image understanding request redirected.');
     if (response.status === 204 && method === 'DELETE') return null;
     if (!response.ok) throw new Error(response.status === 404 ? 'No result is available. Refresh to check availability and consent.' : 'Image understanding could not be confirmed. Refresh to try again.');
     return await wait(() => response.json());

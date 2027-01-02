@@ -22,7 +22,7 @@ import { configuredStorageOrigin } from "../lib/mediaUrl.js";
 
 const ORIGIN = "https://proj.supabase.co";
 
-describe("T446 — a projection image is Portava storage or nothing", () => {
+describe("T446 — a projection image is Rumazi storage or nothing", () => {
   it("I1 storage on the CONFIGURED origin is kept, any bucket, public or signed", () => {
     for (const ok of [
       "https://proj.supabase.co/storage/v1/object/public/stamp-artwork/s.png",

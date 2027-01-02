@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { muteUser, unmuteUser } from '../services/mutes.ts';
+import { muteUser, unmuteUser } from '../services/mutes.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 export function useMuteUser() {
   const [loading, setLoading] = useState(false);
@@ -10,7 +10,7 @@ export function useMuteUser() {
     const res = await muteUser(userId);
     setLoading(false);
     if (res.ok) return true;
-    setError(res.error ?? 'Failed to mute');
+    setError(errorCopy(res.error, 'Failed to mute'));
     return false;
   }
 
@@ -19,7 +19,7 @@ export function useMuteUser() {
     const res = await unmuteUser(userId);
     setLoading(false);
     if (res.ok) return true;
-    setError(res.error ?? 'Failed to unmute');
+    setError(errorCopy(res.error, 'Failed to unmute'));
     return false;
   }
 

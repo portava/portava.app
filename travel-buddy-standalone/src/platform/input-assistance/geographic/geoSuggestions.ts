@@ -222,7 +222,7 @@ export function assembleGeoZeroState(
   push(inputs.currentPlace, 'local', 'Current location', 'personalized');
   for (const r of inputs.recents ?? []) push(r, 'recent', 'Recent', 'recent');
   for (const t of inputs.tripPlaces ?? []) push(t.place, 'memory', t.label ?? 'Your trips', 'personalized');
-  for (const p of inputs.popular ?? []) push(p, 'canonical', 'Popular on Portava', 'entity');
+  for (const p of inputs.popular ?? []) push(p, 'canonical', 'Popular on Rumazi', 'entity');
 
   const limit = inputs.limit ?? 12;
   return out.slice(0, limit);

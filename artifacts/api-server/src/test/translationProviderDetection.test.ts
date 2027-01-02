@@ -47,7 +47,10 @@ async function translate(senderPreferenceUnreadable = false) {
       created_at: '2026-10-01T00:00:00.000Z', edited_at: null, deleted_at: null, ciphertext: null,
       original_language: null, language_detection_source: null }],
     message_threads: [{ id: THREAD_ID, is_e2ee: false }],
-    message_thread_members: [{ thread_id: THREAD_ID, user_id: RECIPIENT_ID, left_at: null }],
+    // Use the history boundary available in the captured schema. The missing
+    // 4329 column and returning members are covered by messageTranslationInitialLifecycle.
+    feature_flags: [{ flag: 'telegraph_history_bound_enabled', enabled: true }],
+    message_thread_members: [{ thread_id: THREAD_ID, user_id: RECIPIENT_ID, left_at: null, visible_from_at: null }],
     profiles: [{ id: RECIPIENT_ID, preferred_language: 'en', auto_translate_messages: true }],
   }, { unchecked: ['message_translations'] });
   const originalFrom = database.from.bind(database);

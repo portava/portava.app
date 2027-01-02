@@ -258,7 +258,10 @@ describe("POST /message-requests/:id/decline — a failed write is not a decline
 describe("POST /message-requests/:id/cancel — a failed write is not a cancellation", () => {
   it("refuses with db_error when the status UPDATE fails, instead of answering 200 'cancelled'", async () => {
     state.failRequestUpdate = { message: "canceling statement due to statement timeout" };
-    const r = await cancel();
+    const events: string[] = [];
+    const stop = subscribe(SENDER_ID, e => events.push(e.type));
+    const r = await cancel().finally(stop);
+    assert.deepEqual(events, [], "a failed withdrawal must stay silent");
 
     assert.equal(state.updatesAttempted, 1, "fixture check: the handler must have attempted the UPDATE");
     assert.equal(r.status, 500, `expected the db_error status, got ${r.status}: ${JSON.stringify(r.body)}`);

@@ -75,8 +75,8 @@
  * records it as an ON flag whose missing schema 2219 supplied. Five HOLD states
  * there would have been a tidy, checkable, false report. Rent-a-Buddy is the
  * mirror image: `rent_buddy_enabled` is seeded FALSE by 2210 AND measured FALSE
- * in the same snapshot, so its user paths really are held. Where the two
- * disagree, the measurement wins, and the entry says which measurement.
+ * in the same snapshot, so its user paths were held then (corrected 2026-12-30:
+ * an operator can turn it on). Where the two disagree, the measurement wins, and the entry says which measurement.
  *
  * SECOND, some rows are created in a state by the SCHEMA. `createSession`
  * inserts a `safe_return_sessions` row without mentioning `status`; the row is
@@ -665,7 +665,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
           file: "lib/intelPromotionScheduler.ts",
           evidence: ['db.rpc("system_promote_admissible_intel_claims")'],
           via: "system_promote_admissible_intel_claims",
-          sqlFile: "src/migrations/2174_intel_system_claim_promotion.sql",
+          sqlFile: "src/migrations/4426_intel_promotion_contributor_consent.sql",
         },
         scheduler: { starts: "startIntelPromotionScheduler", from: "index.ts" },
       },
@@ -1089,7 +1089,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
     },
     note:
       "Fourteen states, and the thing that makes them classifiable is a MEASUREMENT rather than a reading " +
-      "of the code: `rent_buddy_enabled` is FALSE in production " +
+      "of the code: `rent_buddy_enabled` was FALSE in production then " +
       "(lib/capability/snapshots/20260908-production-schema.json, captured 2026-09-08, watermark " +
       "20260908073559). Migration 2210 forces it FALSE and says why — 0090 had forced it TRUE, so every " +
       "clean run and every restore left the master switch ON for a feature that is not launch-ready. So " +
@@ -1312,13 +1312,15 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
         classification: "HOLD",
         writer: {
           file: "routes/rentABuddyMarketplace.ts",
-          evidence: ['.from("rent_buddy_bookings")', 'status: "pending",\n      offer_id: offerId,'],
+          evidence: [
+            'router.post("/rent-a-buddy/packages/:packageId/book"',
+            '.from("rent_buddy_bookings")\n    .insert({\n      buddy_id: buddy.id,\n      traveler_id: user.id,\n      package_id: p.id,',
+            'expires_at: expiresAt.toISOString(),\n      status: "pending",',
+          ],
         },
         reason:
-          "POST /rent-a-buddy/offers/:offerId/accept creates the booking from an accepted offer. It takes " +
-          "the master switch through checkRentBuddyAccess step 1 rather than requireRentBuddyEnabled " +
-          "directly, which is the same gate on the same flag — the comment at rentABuddyMarketplace.ts:" +
-          "1184-1191 records that this path previously had NO gates at all.",
+          "Package checkout creates pending bookings behind checkRentBuddyAccess. The offer accept route " +
+          "only returns terms for appointment review. It no longer inserts a pending booking.",
       },
       {
         from: ["requested", "pending"],
@@ -1326,11 +1328,13 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
         classification: "HOLD",
         writer: {
           file: "routes/rentABuddy.ts",
-          evidence: ['.update({ status: "scheduled", confirmed_at: now, updated_at: now })'],
+          evidence: ['serviceClient.rpc("rab_answer_open_request", {', 'p_action: "accept"'],
+          via: "rab_answer_open_request",
+          sqlFile: "src/migrations/4374_rab_outer_write_deadline.sql",
         },
         reason:
           "The buddy's accept, behind requireRentBuddyEnabled. Refuses anything but requested/pending and " +
-          "refuses a request past its 48-hour expires_at, so it cannot resurrect an expired one.",
+          "rechecks the answer deadline and service limit under the booking lock in PostgreSQL.",
       },
       {
         from: ["requested", "pending"],
@@ -1338,7 +1342,9 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
         classification: "HOLD",
         writer: {
           file: "routes/rentABuddy.ts",
-          evidence: ['.update({ status: "declined", decline_reason: decline_reason ?? null, updated_at: now })'],
+          evidence: ['serviceClient.rpc("rab_answer_open_request", {', 'p_action: "decline"'],
+          via: "rab_answer_open_request",
+          sqlFile: "src/migrations/4374_rab_outer_write_deadline.sql",
         },
         reason:
           "The buddy's refusal, behind requireRentBuddyEnabled, from requested/pending only. Also records " +
@@ -1492,7 +1498,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
           file: "routes/rentABuddySpec.ts",
           evidence: [
             'const newBookingStatus = favorTraveler === true ? "cancelled" : "completed";',
-            ".update({ status: newBookingStatus, updated_at: new Date().toISOString() })",
+            ".update({ status: newBookingStatus, updated_at: new Date().toISOString(), ...(newBookingStatus === \"cancelled\" ? { cancelled_at: new Date().toISOString() } : {}) })",
           ],
         },
         reason:
@@ -1509,7 +1515,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
           file: "routes/rentABuddySpec.ts",
           evidence: [
             'const newBookingStatus = favorTraveler === true ? "cancelled" : "completed";',
-            ".update({ status: newBookingStatus, updated_at: new Date().toISOString() })",
+            ".update({ status: newBookingStatus, updated_at: new Date().toISOString(), ...(newBookingStatus === \"cancelled\" ? { cancelled_at: new Date().toISOString() } : {}) })",
           ],
         },
         reason:

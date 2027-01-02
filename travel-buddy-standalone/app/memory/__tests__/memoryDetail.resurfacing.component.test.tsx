@@ -87,7 +87,7 @@ test.each(['only_me', 'public'])('owner %s detail reaches set/read/clear without
   mockVisibility = visibility;
   const alert = jest.spyOn(Alert, 'alert');
   await render(<MemoryDetailScreen />);
-  await screen.findByRole('switch', { name: 'Do not resurface' });
+  await screen.findByRole('switch', { name: 'Do not bring this up again' });
   expect(screen.getByTestId('unchanged-photo')).toBeTruthy();
   expect(screen.getByTestId('unchanged-video')).toBeTruthy();
   expect(screen.getByText('Existing browse links')).toBeTruthy();
@@ -102,7 +102,11 @@ test.each(['only_me', 'public'])('owner %s detail reaches set/read/clear without
 
 test.each(['anonymous', 'non-owner'])('%s detail has no owner control transport', async actor => {
   mockUserId = actor === 'anonymous' ? null : '33333333-3333-4333-8333-333333333333';
-  await render(<MemoryDetailScreen />); await screen.findAllByText('Retained owner Memory');
+  await render(<MemoryDetailScreen />);
+  if (actor === 'anonymous') {
+    expect(screen.queryAllByText('Retained owner Memory')).toHaveLength(0);
+    expect(mockGetMemory).not.toHaveBeenCalled();
+  } else await screen.findAllByText('Retained owner Memory');
   expect(screen.queryByRole('switch')).toBeNull(); expect(fetchMock).not.toHaveBeenCalled();
 });
 
@@ -114,7 +118,8 @@ test('a late old detail load cannot attach its controls to a different route', a
   mockRouteId = '77777777-7777-4777-8777-777777777777';
   await view.rerender(<MemoryDetailScreen />); await screen.findByRole('switch');
   await act(() => { resolveOld(memory(oldId)); });
-  await waitFor(() => expect(screen.queryByRole('switch')).toBeNull());
+  // The old read cannot replace the new Memory or take its authorized switch away.
+  await waitFor(() => expect(screen.getByRole('switch')).toBeTruthy());
   expect(fetchMock.mock.calls.every(entry => !entry[0].includes(oldId))).toBe(true);
 });
 

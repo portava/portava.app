@@ -28,9 +28,9 @@ describe('saveDeviceTimezone', () => {
   it('PUTs { timezone } to /api/me/notification-preferences with auth header', async () => {
     _setTestTokenProvider(async () => 'test-access-token');
 
-    let captured: { url: string; init: RequestInit } | null = null;
+    const calls: { url: string; init: RequestInit }[] = [];
     const mockFetch: typeof fetch = async (url, init) => {
-      captured = { url: String(url), init: init! };
+      calls.push({ url: String(url), init: init ?? {} });
       return new Response('{"ok":true}', { status: 200 });
     };
 
@@ -40,13 +40,14 @@ describe('saveDeviceTimezone', () => {
       timezone: 'Europe/Paris',
     });
 
-    assert.ok(captured, 'fetch must be called');
-    assert.equal(captured!.url, 'https://api.example.com/api/me/notification-preferences');
-    assert.equal(captured!.init.method, 'PUT');
-    const headers = captured!.init.headers as Record<string, string>;
+    assert.equal(calls.length, 1, 'fetch must be called once');
+    const [captured] = calls;
+    assert.equal(captured.url, 'https://api.example.com/api/me/notification-preferences');
+    assert.equal(captured.init.method, 'PUT');
+    const headers = captured.init.headers as Record<string, string>;
     assert.equal(headers['Authorization'], 'Bearer test-access-token');
     assert.equal(headers['Content-Type'], 'application/json');
-    assert.deepEqual(JSON.parse(String(captured!.init.body)), { timezone: 'Europe/Paris' });
+    assert.deepEqual(JSON.parse(String(captured.init.body)), { timezone: 'Europe/Paris' });
   });
 
   it('uses the real device timezone when no override is provided', async () => {

@@ -62,8 +62,9 @@ function projectionWithPlace(placeId = "place-1", city = "Bangkok"): WallProject
  * production.
  */
 const LIVE_HIDDEN_GEM_COLUMNS = [
-  "id",
+  "id", "name", "category", "vibe_tags", "price_range", "submitted_by", "moderation_status",
   "sensitivity_level",
+  "visibility",
   "verification_level",
   "status",
   "crowd_level",
@@ -240,6 +241,7 @@ describe("readHiddenGemCandidate — disclosure policy (spec §20)", () => {
           {
             id: "g1",
             sensitivity_level: "public",
+            visibility: "public",
             verification_level: "community",
             status: "active",
             crowd_level: "low",
@@ -266,6 +268,7 @@ describe("readHiddenGemCandidate — disclosure policy (spec §20)", () => {
           {
             id: "g2",
             sensitivity_level: "protected",
+            visibility: "public",
             verification_level: "guide",
             status: "active",
             crowd_level: "low",
@@ -297,6 +300,7 @@ describe("readHiddenGemCandidate — disclosure policy (spec §20)", () => {
     const row = {
       id: "g3",
       sensitivity_level: "public",
+      visibility: "public",
       verification_level: "community",
       status: "active",
       crowd_level: "low",
@@ -371,9 +375,9 @@ describe("readSocialPresenceCandidate — k-anonymity floor, public-content only
   it("surfaces 'N people you follow were here' at/above the floor", async () => {
     const sc = tableClient({
       posts: [
-        { author_id: "f1", created_at: "2026-08-30T00:00:00.000Z" },
-        { author_id: "f2", created_at: "2026-08-31T00:00:00.000Z" },
-        { author_id: "f2", created_at: "2026-08-29T00:00:00.000Z" }, // duplicate author
+        { id: "s1", author_id: "f1", created_at: "2026-08-30T00:00:00.000Z" },
+        { id: "s2", author_id: "f2", created_at: "2026-08-31T00:00:00.000Z" },
+        { id: "s3", author_id: "f2", created_at: "2026-08-29T00:00:00.000Z" }, // duplicate author
       ],
     });
     const cand = await _internal.readSocialPresenceCandidate(sc, projectionWithPlace(), viewerWithFollows);
@@ -384,7 +388,7 @@ describe("readSocialPresenceCandidate — k-anonymity floor, public-content only
   });
 
   it("suppressed below the k-anonymity floor (a single person's movement)", async () => {
-    const sc = tableClient({ posts: [{ author_id: "f1", created_at: "2026-08-31T00:00:00.000Z" }] });
+    const sc = tableClient({ posts: [{ id: "s1", author_id: "f1", created_at: "2026-08-31T00:00:00.000Z" }] });
     const cand = await _internal.readSocialPresenceCandidate(sc, projectionWithPlace(), viewerWithFollows);
     assert.equal(cand, null);
   });
@@ -405,7 +409,7 @@ describe("readSocialPresenceCandidate — k-anonymity floor, public-content only
         const b: any = {
           select: () => b,
           eq: (c: string, v: any) => { eqs[c] = v; return b; },
-          in: () => b, gte: () => b, lte: () => b, gt: () => b, order: () => b, limit: () => b,
+          in: () => b, gte: () => b, lte: () => b, gt: () => b, or: () => b, order: () => b, limit: () => b,
           then: (onF: any, onR: any) =>
             Promise.resolve({
               data: [
@@ -551,7 +555,7 @@ describe("buddy context thread — requires BOTH the Wall flag and the RAB maste
       from(table: string) {
         const eqs: Record<string, unknown> = {};
         const b: any = {
-          select: () => b, in: () => b, limit: () => b, order: () => b, gt: () => b, gte: () => b, lte: () => b,
+          select: () => b, in: () => b, limit: () => b, order: () => b, gt: () => b, or: () => b, gte: () => b, lte: () => b,
           eq: (col: string, val: unknown) => { eqs[col] = val; return b; },
           maybeSingle: () => Promise.resolve(
             table === "feature_flags"
@@ -591,5 +595,24 @@ describe("buddy context thread — requires BOTH the Wall flag and the RAB maste
     const out = await _internal.readBuddyCandidate(sc, projectionWithPlace(), rabViewer);
     assert.ok(out, "both flags on and an available buddy in the city ⇒ a buddy thread");
     assert.equal(out!.thread.kind, "buddy");
+  });
+
+  it("no candidate from a buddy who does not want to be recommended", async () => {
+    const sc = buddyClient({ rent_buddy_enabled: true }, [{ id: "b1", user_id: "u1", categories: [] }]) as any, from = sc.from;
+    let discoverable = false;
+    sc.from = (table: string) => (table === "compass_user_preferences"
+      ? { select: () => ({ in: async () => ({ data: [{ user_id: "u1", rent_buddy_discoverable: discoverable }], error: null }) }) } : from(table));
+    assert.equal(await _internal.readBuddyCandidate(sc, projectionWithPlace(), rabViewer), null);
+    discoverable = true;
+    assert.ok(await _internal.readBuddyCandidate(sc, projectionWithPlace(), rabViewer));
+    // Twelve who are left out come first: a limit that is read before they are out would find nobody.
+    const all = [...Array.from({ length: 12 }, (_, n) => ({ id: `off${n}`, user_id: `off${n}`, categories: [] })), { id: "b2", user_id: "u2", categories: [] }];
+    sc.from = (table: string) => {
+      if (table === "compass_user_preferences") return { select: () => ({ in: async (_c: string, ids: string[]) => ({ data: ids.filter((id) => id !== "u2").map((user_id) => ({ user_id, rent_buddy_discoverable: false })), error: null }) }) };
+      const b = from(table);
+      if (table === "rent_buddy_profiles") b.limit = async (n: number) => ({ data: all.slice(0, n), error: null });
+      return b;
+    };
+    assert.ok(await _internal.readBuddyCandidate(sc, projectionWithPlace(), rabViewer));
   });
 });

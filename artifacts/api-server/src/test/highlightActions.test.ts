@@ -100,7 +100,7 @@ function seed(): Record<string, any[]> {
     user_follows: [],
     circle_memberships: [],
     trip_members: [],
-    highlight_views: [], highlight_likes: [], highlight_replies: [], highlight_reports: [],
+    highlight_views: [], highlight_likes: [], highlight_replies: [], moderation_reports: [],
     [RESURFACING_TABLE]: [],
     [PROJECTION_POLICY_TABLE]: [],
   };
@@ -170,7 +170,7 @@ describe("GET /highlights/:id/actions — §12's verbs on the Memory the Highlig
     assert.equal(r.body.menu.sourceMemoryId, MEM_ONLY_ME);
   });
 
-  it("a sourceless Highlight says so to its owner — Portava does not guess a place from its location text", async () => {
+  it("a sourceless Highlight says so to its owner — Rumazi does not guess a place from its location text", async () => {
     const base = await start();
     const own = await menu(base, H_SOURCELESS, OWNER);
     for (const a of ["DO_THIS", "ADD_TO_TRIP", "VIEW_PLACE", "SAVE"]) assert.equal(own.by[a].reason, "NO_SOURCE_MEMORY", a);

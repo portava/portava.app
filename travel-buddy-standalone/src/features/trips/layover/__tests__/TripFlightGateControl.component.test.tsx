@@ -58,6 +58,22 @@ describe('TripFlightGateControl', () => {
   });
 });
 
+it('a gate that was saved while the Safe Return timer could not be checked is saved, says so, and can be sent again', async () => {
+  const warning = 'This flight is saved. Your Safe Return timer could not be checked against it. Send this again in a moment.';
+  const record = jest.fn().mockResolvedValue({ state: 'done', status: 503, data: { ok: false, outcome: { recorded: true } }, warning });
+  const onRecorded = jest.fn();
+  await render(<TripFlightGateControl tripId="t1" flight={FLIGHT} record={record} onRecorded={onRecorded} />);
+  await fireEvent.changeText(screen.getByTestId('trip-flight-gate-input-seg-out'), 'B4');
+  await fireEvent.press(screen.getByTestId('trip-flight-gate-save-seg-out'));
+  await waitFor(() => screen.getByText(warning));
+  expect(screen.getByTestId('trip-flight-gate-saved-seg-out')).toBeTruthy();
+  expect(screen.queryByTestId('trip-flight-gate-not-saved-seg-out')).toBeNull();
+  expect(onRecorded).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByTestId('trip-flight-gate-save-seg-out'));
+  await waitFor(() => expect(record).toHaveBeenLastCalledWith('t1', 'seg-out', { departureGate: 'B4' }));
+  expect(record).toHaveBeenCalledTimes(2);
+});
+
 describe('gateEntryProblem / recordTripFlightGate', () => {
   it('validates as the server does (1..32 after trimming)', () => {
     expect(gateEntryProblem({ departureGate: '   ' })).toMatch(/Enter the gate/);

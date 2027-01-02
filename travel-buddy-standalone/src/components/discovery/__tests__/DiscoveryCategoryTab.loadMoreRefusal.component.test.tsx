@@ -55,6 +55,7 @@ jest.mock('../../selectors/GlobalPlacePicker', () => ({
 }));
 
 import { DiscoveryCategoryTab } from '../DiscoveryCategoryTab.tsx';
+import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 const placeN = (n: number) => ({
   id: `p${n}`, name: `Place ${n}`, category: 'places', type: null, description: null,
@@ -77,7 +78,7 @@ const PAGE_2_REFUSED = {
     refusal: { class: 'transient_db', code: 'discovery_assembly_failed', route: 'GET /discovery', coverage: 'nothing' as const },
   },
 };
-const REFUSED_COPY = "We couldn't load places just now — this is on our side, not your filters.";
+const REFUSED_COPY = "We couldn't load places just now. This is on our side, not your filters.";
 
 async function renderWithPage1() {
   mockGetDiscoveryPlaces.mockResolvedValueOnce(PAGE_1);
@@ -167,5 +168,122 @@ describe('DiscoveryCategoryTab — a refused page 2 is not the last page', () =>
     await scrollToEnd();
     expect(await screen.findByText('Place 10')).toBeTruthy();
     expect(screen.queryByText(REFUSED_COPY)).toBeNull();
+  });
+});
+
+describe('continuing a category across order and visibility changes', () => {
+  const first = { ...PAGE_1, data: { ...PAGE_1.data, pageWalk: 'walkA' } };
+  const second = { ...PAGE_2, data: { ...PAGE_2.data, pageWalk: null } };
+  const changed = { ...PAGE_1, data: { ...PAGE_1.data, places: range(11, 15), pageWalk: 'walkB' } };
+  async function start() {
+    mockGetDiscoveryPlaces.mockResolvedValueOnce(first);
+    await render(<DiscoveryCategoryTab category="places" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    expect(await screen.findByText('Place 5')).toBeTruthy();
+  }
+
+  it('retries a refused page with its original continuation, then stops at the last page', async () => {
+    await start();
+    mockGetDiscoveryPlaces.mockResolvedValueOnce(PAGE_2_REFUSED).mockResolvedValueOnce(second);
+    await scrollToEnd();
+    await fireEvent.press(await screen.findByText('Try again'));
+    expect(await screen.findByText('Place 10')).toBeTruthy();
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces.mock.calls.map((c: unknown[]) => [c[3], c[13]])).toEqual([[1,'start'], [2,'walkA'], [2,'walkA']]);
+  });
+
+  it('discards the old list and fetches a new first page after the eligible set changes', async () => {
+    await start();
+    mockGetDiscoveryPlaces.mockResolvedValueOnce({ ok: false, restart: true, error: 'changed' }).mockResolvedValueOnce(changed);
+    await scrollToEnd();
+    expect(await screen.findByText('Place 11')).toBeTruthy();
+    expect(screen.queryByText('Place 5')).toBeNull();
+    expect(mockGetDiscoveryPlaces.mock.calls[2][13]).toBe('start');
+  });
+
+  it.each(['permissions','viewer','logout'])('discards a late continuation on %s change', async change => {
+    setDiscoveryViewerFromSession('first');
+    await start();
+    let finish!: (v: typeof second) => void;
+    mockGetDiscoveryPlaces.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(changed);
+    await scrollToEnd();
+    await act(async () => {
+      if (change === 'permissions') invalidateDiscoveryCaches();
+      else setDiscoveryViewerFromSession(change === 'logout' ? null : 'second');
+    });
+    await act(async () => { finish(second); });
+    expect(await screen.findByText('Place 11')).toBeTruthy();
+    expect(screen.queryByText('Place 5')).toBeNull();
+    expect(screen.queryByText('Place 10')).toBeNull();
+    expect(mockGetDiscoveryPlaces.mock.calls[2][13]).toBe('start');
+  });
+});
+
+describe('DiscoveryCategoryTab — a page painted from the memory is not an answer', () => {
+  const TITLE = "These places couldn't be updated";
+  it('claims no end and asks for no second page before the answer, and says when none came', async () => {
+    mockGetCachedDiscoveryPlaces.mockReturnValue(PAGE_1.data);
+    let finish!: (value: object) => void;
+    mockGetDiscoveryPlaces.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await render(<DiscoveryCategoryTab category="places" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    expect(screen.getByText('Place 5')).toBeTruthy();
+    expect(screen.queryByText(/places? found/)).toBeNull(); // 5 of 10
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(1); // a second page would break off the first
+    await act(async () => { finish({ ok: false, error: 'Offline' }); });
+    expect(screen.getByText('Place 5')).toBeTruthy();
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    expect(screen.queryByText(/places? found/)).toBeNull();
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(1);
+
+    mockGetDiscoveryPlaces.mockResolvedValueOnce(PAGE_1).mockResolvedValueOnce(PAGE_2);
+    await act(async () => { await fireEvent.press(screen.getByText('Try again')); });
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces.mock.calls.map(pageArg)).toEqual([1, 1, 2]);
+    expect(await screen.findByText('10 places found')).toBeTruthy();
+  });
+
+  it('reads on by itself after the answer when the end was met before it: the list tells that only once', async () => {
+    mockGetCachedDiscoveryPlaces.mockReturnValue(PAGE_1.data);
+    let finish!: (value: object) => void;
+    mockGetDiscoveryPlaces.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValueOnce(PAGE_2);
+    await render(<DiscoveryCategoryTab category="places" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    await scrollToEnd();
+    await act(async () => { finish(PAGE_1); });
+    expect(await screen.findByText('10 places found')).toBeTruthy();
+    expect(mockGetDiscoveryPlaces.mock.calls.map(pageArg)).toEqual([1, 2]);
+  });
+
+  it('but asks for no second page when nobody was at the end, or only in the list before', async () => {
+    mockGetCachedDiscoveryPlaces.mockReturnValue(PAGE_1.data);
+    mockGetDiscoveryPlaces.mockResolvedValue({ ok: false, error: 'Offline' });
+    await render(<DiscoveryCategoryTab category="places" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    await scrollToEnd();
+    mockGetDiscoveryPlaces.mockResolvedValue(PAGE_1);
+    await screen.rerender(<DiscoveryCategoryTab category="food" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    await act(async () => {});
+    expect(mockGetDiscoveryPlaces.mock.calls.map((call) => [call[1], pageArg(call)])).toEqual([['places', 1], ['food', 1]]);
+  });
+
+  it('the same when the tab changes from a longer list to a remembered one', async () => {
+    await renderWithPage1();
+    mockGetCachedDiscoveryPlaces.mockReturnValue({ ...PAGE_1.data, places: range(6, 8), total: 3 });
+    mockGetDiscoveryPlaces.mockResolvedValueOnce({ ok: false, error: 'Offline' });
+    await screen.rerender(<DiscoveryCategoryTab category="food" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    expect(screen.getByText('Place 8')).toBeTruthy();
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces.mock.calls.map((call) => [call[1], pageArg(call)])).toEqual([['places', 1], ['food', 1]]);
+  });
+
+  it('says above a list that was read before when a pull could not read it again', async () => {
+    await renderWithPage1();
+    mockGetDiscoveryPlaces.mockResolvedValueOnce({ ok: false, error: 'Offline' });
+    await act(async () => { screen.getByTestId('main-scroll').props.refreshControl.props.onRefresh(); });
+    expect(screen.getByText('Place 5')).toBeTruthy();
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces.mock.calls.map(pageArg)).toEqual([1, 1]); // the second page belongs to the first one that was read
+    expect(screen.getByText(TITLE)).toBeTruthy();
   });
 });

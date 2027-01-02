@@ -51,7 +51,7 @@ The serve paths are the ones §47.2 of the census maps. "Rows examined" is the h
 
 ### QP-05 Saved counts for served OSM ids
 
-`routes/discovery.ts:1322`: `osm_id IN (…)`. **Index:** `idx_discovery_places_osm_id` (partial, `osm_id IS NOT NULL`). Harness: Index Scan, 5 rows. The unique twin `discovery_places_osm_id_idx` exists as well (§3).
+`artifacts/api-server/src/routes/discovery.ts:1309#.in("osm_id", osmIds)`: `osm_id IN (…)`. **Index:** `idx_discovery_places_osm_id` (partial, `osm_id IS NOT NULL`). Harness: Index Scan, 5 rows. The unique twin `discovery_places_osm_id_idx` exists as well (§3).
 
 ### QP-06 Resolved photo for a card
 
@@ -59,7 +59,7 @@ The serve paths are the ones §47.2 of the census maps. "Rows examined" is the h
 
 ### QP-07 The viewer's "Not interested" set
 
-`lib/discoveryDismissed.ts`: `rank_events` for this viewer's `discovery` dismisses, newest 500. **Index:** `rank_events_discovery_dismissed` (2995, partial). Harness: Index Only Scan, 125 rows.
+`lib/discoveryDismissed.ts`: `rank_events` for this viewer's `discovery` dismisses, newest 500. **Index:** `rank_events_discovery_dismissed` (2995, partial). Harness: Index Only Scan, 125 rows. Since 2027-01-01 the same step also reads what this viewer sent away in Compass: one row of `compass_user_preferences` by `user_id`. **Index:** its primary key (0051). Not measured on the harness. What was sent away is then followed to the other rows of the same place (`lib/discoverySentAway.ts`), a hundred ids at a time: `discovery_places` by `id`, `canonical_location_id` (2053), `osm_id` (0086) and, for seeded rows, `tag`, which has no index; `places` by `id`; `external_place_references` by `place_id` and by provider and id (both 2028). Nothing is asked when nothing was sent away. What was found is kept in the process for four minutes, for a hundred lists at most, and a read that takes more than four seconds is given up. Not measured on the harness either. The lists of trends and the map ask for the same through `lib/lastingDismissals.ts`, once per request of the map and once or twice per list of trends.
 
 ### QP-08 The viewer's recently-seen set (the PDE seen penalty)
 
@@ -67,7 +67,7 @@ The serve paths are the ones §47.2 of the census maps. "Rows examined" is the h
 
 ### QP-09 Local momentum over candidate ids
 
-`lib/discoveryLocalMomentum.ts` (behind 2289): `discovery` rows for a candidate id set in a time window, paged. **Index:** `rank_events_discovery_served_at` (3391). Harness: Index Scan Backward over the Discovery rows in the window, filtered by id. **Without 3391's index the same query was a Parallel Seq Scan over all 250,000 rows** (QP-09-before-3391 in the script). 3391 was written for QP-19, and it changes this existing path's plan too. The change is stated here because a new index moving an existing plan is exactly what §4 asks to be verified.
+`lib/discoveryLocalMomentum.ts` (behind 2289): `discovery` rows for a candidate id set in a time window, paged. Migration 4495 adds an item-first index for candidate sets that exclude analytics. Its size is bounded by the number of non-analytics Discovery rows. Queries without that exclusion can still use `rank_events_discovery_served_at` (3391). The earlier harness measured 3391. Index Scan Backward over the Discovery rows in the window, filtered by id. **Without 3391's index the same query was a Parallel Seq Scan over all 250,000 rows** (QP-09-before-3391 in the script). 3391 was written for QP-19, and it changes this existing path's plan too. The change is stated here because a new index moving an existing plan is exactly what §4 asks to be verified.
 
 ### QP-10 An outcome bound to its exposure by recommendation id
 
@@ -79,7 +79,7 @@ The serve paths are the ones §47.2 of the census maps. "Rows examined" is the h
 
 ### QP-12 Search: places by free text
 
-`routes/discoverySearch.ts`: `name / city / blurb ILIKE %q%`, `status = 'active'`. **Index: none usable.** A leading-wildcard `ILIKE` needs a trigram index (`pg_trgm` is installed on the harness and on Supabase), and none exists. Harness: Seq Scan, 1,000 kept of 20,000. Production: 184 rows, where a trigram index would cost more than it saves. The same applies to the two sibling queries in that file (`lib/inputAssistance/searchCandidates.ts:1435`, `:1888`).
+`routes/discoverySearch.ts`: `name / city / blurb ILIKE %q%`, `status = 'active'`. **Index: none usable.** A leading-wildcard `ILIKE` needs a trigram index (`pg_trgm` is installed on the harness and on Supabase), and none exists. Harness: Seq Scan, 1,000 kept of 20,000. Production: 184 rows, where a trigram index would cost more than it saves. The same applies to the two sibling queries in that file (`lib/inputAssistance/searchCandidates.ts:1400`, `:1853`).
 
 ### QP-13 Trails for a destination
 
@@ -159,6 +159,38 @@ DESC` (at most 50). **Index:** `idx_trails_review_pending` (partial on pending, 
 `idx_trails_created_by_review` (`(created_by, review_state)`, partial on a known creator). Cardinality: pending is
 bounded by 3975's three proposals per person per day; a person's own Trails are few.
 
+### QP-31 Reviewed menu visits and Trail selections
+
+Retrieval reads reviewed source facts by source identity or place. A selected layout has 2–16 visits and up to 16 attendees. Each request is tied to its session and trip. Reads follow the current quote and allocation revision, then load each person's contribution and routine decisions. Historical decision rows grow with explicit changes. Local evidence covers source withdrawal, paging and stale approvals.
+
+### QP-32 Trail funding, recovery and departure
+
+Payment review follows the exact native booking and payer. One quote line can have several payer shares. Personal history is paged by payer, trip, creation time and instruction ID. Group budget checks must account for all current obligations, including older unclosed instructions. Recovery looks up an existing instruction, credit, owner receipt or posted movement. The private fare history and budget snapshot read dispute states by instruction. Webhook replay checks processor, dispute and observed state. The local mounted examples verify uniqueness and replay. Production cardinality and query plans require measurements on a populated target.
+
+Retired replacements retain one private registration for each unused pair that both owners have fenced. Registration checks the three unique identities. An organizer reading one request sees only the latest retired review for each predecessor without an active successor. The worker never scans this history to pick a job.
+
+### QP-33 Private Trail-open history and expiry
+
+Migration 4055 locks one preference per signed-in traveler and writes at most one history row per
+intentional visit and retry key. A settings read checks for one unexpired open. A recommendation
+read can return the traveler’s visible opens from the past 720 hours only while both release gates
+and consent are active. The viewer/time index serves the account and cutoff. The separate time index
+serves the periodic purge across accounts. The synthetic plans in `query-paths-explain.sql` cover
+the two index predicates with 5,000 opens across 50 travelers. PostgreSQL used a bitmap index
+scan for 99 current opens from one traveler and an index scan for the 50 expired rows.
+
+### QP-34 A shared recommendation through booking confirmation
+
+Share issuance looks up the signed actor’s single Discovery impression by recommendation ID, then checks active approvals for that recipient and listing. One impression and approval produce at most one share link. A booking selects the latest qualifying tap for its traveler and listing in the preceding 168 hours. The traveler, time and sequence index bounds this read. The booking’s own traveler must affirm completion. The audit lookup uses the existing booking index. A captured processor intent and that evidence can arrive in either order. Repeating either operation preserves the original verified timestamp.
+
+### QP-35 Graph observations by viewer, item and outcome
+
+The Compass graph job reads the observation view in pages ordered by observation key. Each group represents one viewer, item and outcome. Both graph reads exclude impressions and analytics. Index 4493 covers the remaining events in group order and breaks ties on time and event ID. Its upper bound is the number of qualifying event rows. A rebuild may read the entire qualifying subset. The index adds one entry per qualifying insert.
+
+### QP-36 Shared map tiles of the place backup
+
+The table comes with 4466, which is [held outside the migration chain](../qualification/migration-crosswalk-dec18/held/README.md), so §4 does not register it. Only the Supabase function `discovery-photon` uses `discovery_osm_catalog`, and only for a search that Overpass did not answer or for the background preparation of an area. It reads up to five tiles by primary key with a 14-day cutoff. A write upserts up to five tiles, removes the expired ones and everything beyond the newest 4,096, in one short transaction under an advisory lock. The age index serves the removal. Cardinality: at most 4,096 rows. No plan was captured on the harness of this document.
+
 ## 3. Findings this document does not fix
 
 - **Duplicate indexes in the baseline**, which no migration in this tree creates, so §4 does not register them. The 2026-08-19 baseline carries `discovery_cache_expires_idx` and `idx_discovery_cache_expires_at` (the same column), `discovery_geocode_cache_expires_idx` and `idx_discovery_geocode_cache_expires_at`, `discovery_places_type_idx` and `discovery_places_place_type_idx`, and `discovery_places_osm_id_idx` (unique) beside `idx_discovery_places_osm_id`. Each pair doubles the write cost for no read. Dropping an index in production is an operator decision, and this lane made none.
@@ -212,6 +244,7 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | table | `discovery_shadow_serves` | `discovery_shadow_serves` | 2092 | QP-23 | one row per shadow observation; 0 in production (never in shadow) |
 | index | `discovery_shadow_serves_key_observed_at` | `discovery_shadow_serves` | 2092 | not a hot path: per-request-key divergence drill-down in the report script | (destination, category, radius, time) |
 | index | `discovery_shadow_serves_serve_point_observed_at` | `discovery_shadow_serves` | 2092 | QP-23 | the divergence report's window |
+| index | `discovery_shadow_retention_clock` | `discovery_shadow_serves` | 4075 | QP-23 | one index entry per shadow observation; selects the next bounded batch by original-time provenance, event time and ID |
 | index | `discovery_shadow_serves_user_id` | `discovery_shadow_serves` | 2092 | not a hot path: account erasure (ON DELETE CASCADE from auth.users) | FK-side index |
 | table | `discovery_place_photos` | `discovery_place_photos` | 2095 | QP-06 | 15 rows in production |
 | index | `discovery_place_photos_expires_at_idx` | `discovery_place_photos` | 2095 | not a hot path: the expired / invalid sweep | range scan on `expires_at` |
@@ -260,6 +293,79 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | index | `uq_tcs_pending_label` | `trail_content_suggestions` | 3488 | not a hot path: the one-open-suggestion-per-label arbiter, probed on insert (23505 is a retry) | partial on `state = 'pending'` |
 | index | `idx_tcs_owner_pending` | `trail_content_suggestions` | 3488 | not a hot path: GET /v1/discovery/trail-suggestions/pending, one owner's open rows newest first | partial on `state = 'pending'` |
 | index | `recommendations_created_at` | `recommendations` | 3501 | not a hot path: the hourly serve-log retention purge (`purge_expired_discovery_recommendations`), `WHERE created_at < now() - keep_days ORDER BY created_at LIMIT n` plus the "more remain?" probe, at most 25 statements an hour | census-discovery §120: the owner's 30-day TESTING retention clock; one entry per row (the table's cardinality). Harness, `enable_seqscan=off`: Bitmap Index Scan on it, `Index Cond: (created_at < (now() - '30 days'))` |
+| table | `discovery_daily_trend_counts` | `discovery_daily_trend_counts` | 4048 | not a hot path: daily place and neighborhood refresh | one aggregate per eligible subject and closed UTC day, retained for 30 days |
+| table | `discovery_daily_trend_days` | `discovery_daily_trend_days` | 4048 | not a hot path: daily trend rebuild progress | one row per closed day, including days with no qualifying subject |
+| table | `discovery_admin_audit_holds` | `discovery_admin_audit_holds` | 4048 | not a hot path: hold lookup during audit expiry | at most one documented hold per audit record |
+| index | `trail_member_exposures_retention_day` | `trail_member_exposures` | 4048 | not a hot path: scheduled expiry by display date | bounds the scan to exposures outside the 31-day window |
+| index | `trail_content_suggestions_retention_date` | `trail_content_suggestions` | 4048 | not a hot path: scheduled expiry by decision time | only resolved suggestions enter the 90-day expiry scan |
+| index | `discovery_admin_audit_retention_time` | `discovery_admin_audit_events` | 4048 | not a hot path: audit expiry by action time | finds candidate events older than 12 months before the legal-hold check |
+| table | `discovery_admin_replay_receipts` | `discovery_admin_replay_receipts` | 4053 | not a hot path: moderation retry and conflicting-key lookup | one request digest per normalized audit event, removed with its event |
+| table | `trail_audit_staff_assignments` | `trail_audit_staff_assignments` | 4053 | not a hot path: scoped staff audit authorization | one assignment per staff member and Trail, subject to expiry |
+| index | `idx_daae_trail_audit_window` | `discovery_admin_audit_events` | 4053 | not a hot path: authorized staff audit history | reads recent Trail audit actions without including place-only records |
+| index | `discovery_admin_replay_receipts_audit_id_key` | `discovery_admin_replay_receipts` | 4053 | not a hot path: ties a moderation retry receipt to its original action | one receipt per audit event |
+| table | `discovery_trail_open_preferences` | `discovery_trail_open_preferences` | 4055 | QP-33 | one preference and consent version per traveler, locked by primary key when recording or clearing |
+| table | `discovery_trail_open_history` | `discovery_trail_open_history` | 4055 | QP-33 | one row per intentional visit, with retry deduplication by primary key and a 720-hour read cutoff |
+| index | `idx_trail_open_viewer_time` | `discovery_trail_open_history` | 4055 | QP-33 | account and time cutoff for the private read, settings check and account-scoped deletion |
+| index | `idx_trail_open_expiry` | `discovery_trail_open_history` | 4055 | QP-33 | finds expired history across all accounts for physical pruning |
+| table | `discovery_booking_referral_approvals` | `discovery_booking_referral_approvals` | 4072 | QP-34 | one time-limited enrollment per approved recipient, listing and optional Trail |
+| table | `discovery_booking_referral_links` | `discovery_booking_referral_links` | 4072 | QP-34 | one opaque link per enrollment and actual served recommendation |
+| table | `discovery_booking_referral_taps` | `discovery_booking_referral_taps` | 4072 | QP-34 | one timestamped booking action per signed traveler and click receipt |
+| table | `discovery_booking_referral_attributions` | `discovery_booking_referral_attributions` | 4072 | QP-34 | one immutable recipient selection per booking, with one optional completion and capture timestamp |
+| index | `discovery_referral_approved_recipient` | `discovery_booking_referral_approvals` | 4072 | QP-34 | matches active invited recipients and listings when a link is issued |
+| index | `discovery_referral_approval_exposure` | `discovery_booking_referral_links` | 4072 | QP-34 | keeps repeated shares of the same served recommendation idempotent |
+| index | `discovery_referral_exposure` | `discovery_booking_referral_links` | 4072 | QP-34 | finds links removed when their served impression expires or is erased |
+| index | `discovery_referral_click_idempotency` | `discovery_booking_referral_taps` | 4072 | QP-34 | deduplicates a retried click for the same traveler |
+| index | `discovery_referral_links_expiry` | `discovery_booking_referral_links` | 4077 | QP-34 | bounds the cleanup of links at their original impression deadline |
+| index | `discovery_referral_attribution_expiry` | `discovery_booking_referral_attributions` | 4077 | QP-34 | drains expired pilot receipts independently of service or the pilot switch |
+| index | `discovery_referral_tap_link` | `discovery_booking_referral_taps` | 4077 | QP-34 | drains a popular expired link in bounded tap batches |
+| index | `discovery_referral_latest_tap` | `discovery_booking_referral_taps` | 4072 | QP-34 | reads the newest tap in the seven-day booking window with a deterministic tie breaker |
+
+| table | `discovery_menu_visits` | `discovery_menu_visits` | 4265 | QP-31 | One current reviewed entry per source kind and item. The source revision and scope are rechecked during menu retrieval. |
+| index | `discovery_menu_visits_place` | `discovery_menu_visits` | 4265 | QP-31 | Looks up published candidates by place when reviewing an itinerary stop. |
+| table | `trail_itinerary_layouts` | `trail_itinerary_layouts` | 4269 | QP-31 | One row per authored layout revision with an ordered list of 2–16 places. |
+| table | `trail_itinerary_requests` | `trail_itinerary_requests` | 4269 | QP-31 | One row per submitted group request links layout, trip, party and session. |
+| table | `trail_itinerary_quotes` | `trail_itinerary_quotes` | 4269 | QP-31 | One row per route quote revision on a group request. |
+| table | `trail_itinerary_versions` | `trail_itinerary_versions` | 4269 | QP-31 | One row per allocation revision on a route quote. |
+| table | `trail_itinerary_contributions` | `trail_itinerary_contributions` | 4269 | QP-31 | One personal response per allocation version and participant. |
+| table | `trail_itinerary_decisions` | `trail_itinerary_decisions` | 4269 | QP-31 | One immutable decision per participant revision and allocation version. |
+| index | `trail_current_layout` | `trail_itinerary_layouts` | 4269 | QP-31 | The partial unique index permits one current layout per Trail. |
+| index | `trail_requests_scope` | `trail_itinerary_requests` | 4269 | QP-31 | Finds active requests for a session and layout during retrieval. |
+| index | `trail_current_quote` | `trail_itinerary_quotes` | 4269 | QP-31 | The partial unique index permits one current quote per request. |
+| index | `trail_current_split` | `trail_itinerary_versions` | 4269 | QP-31 | The partial unique index permits one current allocation revision per quote. |
+| table | `trail_fare_bookings` | `trail_fare_bookings` | 4278 | QP-32 | One native booking per issuer and booking identity. The source receipt survives revisions. |
+| table | `trail_fare_instructions` | `trail_fare_instructions` | 4278 | QP-32 | One collection authority per native booking and payer. |
+| table | `trail_fare_intent_links` | `trail_fare_intent_links` | 4278 | QP-32 | Links each payment instruction to its processor intent. |
+| table | `trail_fare_observations` | `trail_fare_observations` | 4278 | QP-32 | Retains distinct observed processor snapshots so redelivery preserves the original amounts. |
+| index | `trail_fare_bookings_by_trip` | `trail_fare_bookings` | 4278 | QP-32 | Finds existing native obligations when calculating a trip budget. |
+| index | `trail_fare_payer_history` | `trail_fare_instructions` | 4278 | QP-32 | Pages one payer’s trip history by descending creation time and instruction ID. |
+| index | `trail_fare_single_intent` | `trail_fare_intent_links` | 4278 | QP-32 | Prevents one processor and recipient intent from being attached to multiple instructions. |
+| index | `trail_fare_bookings_quote_id_line_index_key` | `trail_fare_bookings` | 4278 | QP-32 | Enforces one native booking for a particular quote line. |
+| index | `trail_fare_instructions_issuer_booking_payer_key` | `trail_fare_instructions` | 4278 | QP-32 | Prevents repeated registration of the same native booking for the same payer. |
+| table | `trail_party_funding` | `trail_party_funding` | 4281 | QP-32 | One group reservation share per trip, allocation revision, generation and payer. |
+| table | `trail_party_funding_releases` | `trail_party_funding_releases` | 4281 | QP-32 | Records each release of a previously reserved share. |
+| index | `trail_party_funding_payer` | `trail_party_funding` | 4281 | QP-32 | Locates the payer’s existing trip holds in the requested currency. |
+| table | `trail_personal_routine_decisions` | `trail_personal_routine_decisions` | 4282 | QP-31 | One private participation decision per trip, person and recurring rule. |
+| table | `trail_mixed_recoveries` | `trail_mixed_recoveries` | 4283 | QP-32 | One replacement workflow for a reviewed stop binds the original and both replacement owners. |
+| index | `trail_mixed_recoveries_rab_key` | `trail_mixed_recoveries` | 4283 | QP-32 | Each RAB recovery operation can belong to one mixed replacement. |
+| index | `trail_mixed_recoveries_roam_key` | `trail_mixed_recoveries` | 4283 | QP-32 | Each Roam recovery operation can belong to one mixed replacement. |
+| index | `trail_mixed_recoveries_previous_key` | `trail_mixed_recoveries` | 4283 | QP-32 | A predecessor can have only one successor in the recovery chain. |
+| index | `trail_fare_credit_requests_command_key_key` | `trail_fare_credit_requests` | 4285 | QP-32 | Retrying the same command resolves the original fare credit. |
+| index | `trail_mixed_recoveries_version_generation_stop_key` | `trail_mixed_recoveries` | 4283 | QP-32 | Serializes replacement registration for one stop in one approved generation. |
+| table | `trail_posted_fare_movements` | `trail_posted_fare_movements` | 4284 | QP-32 | One posted movement per instruction and native operation. |
+| table | `trail_fare_credit_requests` | `trail_fare_credit_requests` | 4285 | QP-32 | One refund request per instruction and authorized credit. |
+| index | `trail_fare_credit_requests_instruction_operation_key` | `trail_fare_credit_requests` | 4285 | QP-32 | Prevents recording one processor refund operation as distinct credits on one instruction. |
+| table | `trail_service_observations` | `trail_service_observations` | 4296 | QP-32 | One confirmed service receipt per itinerary version and stop. |
+| table | `trail_fare_disputes` | `trail_fare_disputes` | 4320 | QP-32 | Records the processor dispute observations that affect the fare budget. |
+| index | `trail_fare_disputes_instruction` | `trail_fare_disputes` | 4320 | QP-32 | Finds the dispute history for one payment instruction. |
+| index | `trail_fare_instructions_by_trip` | `trail_fare_instructions` | 4395 | QP-32 | Finds the payments of one trip: other payments for the same activity, and payers to tell once a trip was cancelled. |
+| table | `trail_fare_outside_returns` | `trail_fare_outside_returns` | 4395 | QP-32 | Money that an operator returned outside the processor. An entry is corrected, never removed. |
+| index | `trail_fare_outside_returns_once` | `trail_fare_outside_returns` | 4395 | QP-32 | Counts the same money once for a case of a payment, and finds what was returned for one payment. |
+| table | `trail_retired_replacements` | `trail_retired_replacements` | 4369 | QP-32 | Stores each unsubmitted registration by its original pair ID when Roam permanently retires its consent. |
+| index | `trail_retired_replacements_rab_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Buddy operation during registration. |
+| index | `trail_retired_replacements_roam_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Roam operation during registration. |
+| index | `trail_retired_replacements_request` | `trail_retired_replacements` | 4369 | QP-32 | Locates reviews by request, trip and organizer in predecessor and retirement order. |
+| index | `rank_events_behavior_observations_idx` | `rank_events` | 4493 | QP-35 | Groups observations by viewer, item and outcome. Excludes impressions and analytics. |
+| index | `rank_events_discovery_item_served_idx` | `rank_events` | 4495 | QP-09 | Seeks each requested Discovery item by time, newest first. Includes one entry per Discovery event except analytics. |
 
 ## 5. What would turn this red
 

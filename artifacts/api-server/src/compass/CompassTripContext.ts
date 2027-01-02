@@ -73,27 +73,6 @@ function addDays(ymd: string, days: number): string | null {
   return new Date(ms + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** HH:MM for a plan item's starts_at, in the trip timezone when resolvable. */
-function hhmm(startsAt: unknown, timezone: unknown): string | null {
-  const s = String(startsAt ?? "");
-  if (!s) return null;
-  if (typeof timezone === "string" && timezone) {
-    try {
-      const d = new Date(s);
-      if (!Number.isNaN(d.getTime())) {
-        return new Intl.DateTimeFormat("en-GB", {
-          timeZone: timezone,
-          hour:     "2-digit",
-          minute:   "2-digit",
-          hour12:   false,
-        }).format(d);
-      }
-    } catch { /* fall back to the raw ISO slice */ }
-  }
-  const sliced = s.slice(11, 16);
-  return /^\d{2}:\d{2}$/.test(sliced) ? sliced : null;
-}
-
 /**
  * Build the [Trip context] lines for /compass/ask.
  * Plain strings, no markdown, capped at ~1200 chars.
@@ -169,8 +148,8 @@ export async function buildTripContextLines(sc: any, userId: string): Promise<st
       } else if (planned.projection.items.length > 0) {
         const parts = planned.projection.items.map((item) => {
           const itemTitle = wrapUgc(item.title);
-          const at = hhmm(item.startsAt, tz);
-          return at ? `${itemTitle} (${at})` : itemTitle;
+          // The hour as its plan shows it, never the stored digits on another clock.
+          return item.hour ? `${itemTitle} (${item.hour})` : itemTitle;
         });
         lines.push(`Today's plan: ${parts.join("; ")}`);
       } else {
@@ -333,7 +312,7 @@ export interface TripWorldContext {
   opportunities: SurfaceProjection[] | undefined;
   disruptions: TripDisruption[];
   sessions: TripSessionState[];
-  crew: string[];
+  crew: string[]; /** Members whose handle is withheld from this viewer (a block). Only set when there is one. */ crewUnnamed?: number;
   /** Parts whose source could not answer. Said out loud, never dropped. */
   unavailable: TripWorldPart[];
 }
@@ -467,14 +446,14 @@ export async function buildTripWorldContext(
     // ── 5. crew context ──────────────────────────────────────────────────────
     // Handles only. No location, no status, no last-seen: who is on the trip,
     // which is what "crew context" means here and all it may mean.
-    let crew: string[] = [];
+    let crew: string[] = [], crewUnnamed = 0;
     const handles = await buildTripCompassCrewHandlesProjection(sc, trip.id, userId, { now });
     if (!handles.ok || !acceptTripProjection(handles.projection, {
       acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassCrewHandlesProjection",
     }).accepted) {
       unavailable.push("crew");
     } else {
-      crew = handles.projection.handles.map((handle) => `@${handle}`);
+      crew = handles.projection.handles.map((handle) => `@${handle}`); crewUnnamed = handles.projection.withheldCount ?? 0;
     }
 
     return {
@@ -485,7 +464,7 @@ export async function buildTripWorldContext(
       opportunities,
       disruptions,
       sessions,
-      crew,
+      crew, ...(crewUnnamed > 0 ? { crewUnnamed } : {}),
       unavailable,
     };
   } catch {
@@ -550,8 +529,8 @@ export function formatTripWorldContextLines(ctx: TripWorldContext): string[] {
   }
 
   if (unavailable.has("crew")) lines.push("Crew: could not be read");
-  else if (ctx.crew.length === 0) lines.push("Crew: travelling solo, or no accepted members");
-  else lines.push(`Crew: ${ctx.crew.join(", ")}`);
+  else if (ctx.crew.length === 0 && !ctx.crewUnnamed) lines.push("Crew: travelling solo, or no accepted members");
+  else lines.push(`Crew: ${[...ctx.crew, ...(ctx.crewUnnamed ? [`${ctx.crewUnnamed}${ctx.crew.length > 0 ? " more" : ""} without a name to show`] : [])].join(", ")}`);
 
   return lines;
 }

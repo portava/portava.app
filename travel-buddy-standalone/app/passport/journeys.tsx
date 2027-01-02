@@ -15,7 +15,8 @@ import JourneysScreen from '../../src/features/passport/JourneysScreen.tsx';
 import { readViewerUserParam } from '../../src/features/passport/passportNav.ts';
 
 export default function JourneysRoute() {
-  const params = useLocalSearchParams<{ userId?: string; username?: string }>();
+  const params = useLocalSearchParams<{ userId?: string; username?: string; tripId?: string }>();
   const targetUserId = readViewerUserParam(params.userId ?? params.username);
-  return <JourneysScreen targetUserId={targetUserId} />;
+  const tripId = typeof params.tripId === 'string' ? params.tripId.trim() : '';
+  return <JourneysScreen targetUserId={targetUserId} focusTripId={tripId || null} />;
 }

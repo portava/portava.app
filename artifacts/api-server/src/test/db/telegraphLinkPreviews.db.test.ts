@@ -85,7 +85,10 @@ describe("3825 — link previews on a real database", { skip: SKIP }, () => {
     alice = seedUser("lp_alice");
     bob = seedUser("lp_bob");
     thread = newThread(alice, [alice, bob]);
-    e2eeThread = newThread(alice, [alice, bob], true);
+    // A pair has a single direct conversation, regardless of encryption.
+    const recipient = seedUser("lp_encrypted");
+    extraUsers.push(recipient);
+    e2eeThread = newThread(alice, [alice, recipient], true);
   });
 
   after(() => {

@@ -73,14 +73,18 @@ describe('M43 — the map screen hands the viewer position to the canvas', () =>
   });
 
   test('the position is the device live fix, not the camera or a fallback', () => {
+    // A grant alone is insufficient. The measured pair must come from the
+    // device, never a home city, coarse grid or previous session.
+    assert.match(src, /const granted = locationState\.permissionStatus === 'granted';/);
+    assert.match(src, /const position = granted && \['gps', 'gps_fresh', 'gps_cached'\]\.includes\(locationState\.source\)\s*&& locationState\.coordsPrecision !== 'approximate'\s*\? mapPoint\(locationState\.coords\?\.lat, locationState\.coords\?\.lng\) : null;/);
     assert.match(
       src,
-      /const\s+userLat\s*=\s*locationState\.coords\?\.lat\s*\?\?\s*null\s*;/,
+      /const\s+userLat\s*=\s*position\?\.lat\s*\?\?\s*null\s*;/,
       'userLat must come from the live location fix and be null without one',
     );
     assert.match(
       src,
-      /const\s+userLng\s*=\s*locationState\.coords\?\.lng\s*\?\?\s*null\s*;/,
+      /const\s+userLng\s*=\s*position\?\.lng\s*\?\?\s*null\s*;/,
       'userLng must come from the live location fix and be null without one',
     );
   });

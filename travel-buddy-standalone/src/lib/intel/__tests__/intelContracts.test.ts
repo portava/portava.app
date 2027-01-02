@@ -193,7 +193,7 @@ describe('value formatting', () => {
     assert.equal(formatClaimValue('crowd.level', { level: 'unsafe_density' }), '—');
   });
   it('formats a queue range and an open-ended wait', () => {
-    assert.equal(formatClaimValue('queue.wait', { minMinutes: 10, maxMinutes: 20 }), '10–20 min');
+    assert.equal(formatClaimValue('queue.wait', { minMinutes: 10, maxMinutes: 20 }), '10 to 20 min');
     assert.equal(formatClaimValue('queue.wait', { minMinutes: 40, maxMinutes: null }), '40+ min');
     assert.equal(formatClaimValue('queue.wait', { minMinutes: 0, maxMinutes: 0 }), 'No wait');
   });
@@ -252,7 +252,7 @@ describe('independent-group party-size signal', () => {
   it('carries the ruling copy (solo reads as "Just me")', () => {
     assert.equal(PARTY_SIZE_LABELS.just_me, 'Just me');
     assert.equal(PARTY_SIZE_LABELS.one_other, '1 other person');
-    assert.equal(PARTY_SIZE_LABELS.two_to_four, '2–4 others');
+    assert.equal(PARTY_SIZE_LABELS.two_to_four, '2 to 4 others');
     assert.equal(PARTY_SIZE_LABELS.five_plus, '5+ others');
   });
 });

@@ -1,3 +1,5 @@
+import { dayBound } from "../../../domain/trips/invariants/TripRecurrence.js";
+import { localDayString } from "../../../services/airport/AirportTime.js";
 /**
  * Trips spec §19.2 — the internal API's read surface, as projections.
  *
@@ -47,7 +49,7 @@
  * header explains why an invitee may see who else is coming). Refusals carry
  * Appendix B reasons (domain/trips/contracts/tripReasonCodes.ts).
  */
-import { Router } from "express";
+import { Router, type Response } from "express";
 
 import { requireUser, requireTripMember, sendError, canEditPlan } from "../../../lib/http.js";
 import { getServiceClient } from "../../../lib/supabase.js"; import { refuseTripActionIfRestricted } from "../../../lib/tripTrustGate.js";
@@ -55,14 +57,14 @@ import { isFlagEnabled } from "../../../lib/featureFlags.js";
 import { logger } from "../../../lib/logger.js";
 import { asyncHandler } from "../../../lib/asyncHandler.js";
 import { sendTripRefusal } from "../../../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "../../../routes/plan.js";
+import { toCamel, readPlanItemsInOrder } from "../../../routes/plan.js"; import { eventsBehindPlan, movedSign } from "../planSources.js";
 import { isMissingColumnError } from "../../../lib/capability/schemaCapability.js";
 import { computeWarnings } from "../../../routes/trips.js";
-import { serveMapProjection } from "./tripMapProjection.js";
+import { serveMapProjection } from "./tripMapProjection.js"; import { fetchBlockedSet } from "../../../lib/blocks.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js"; import { callsForHelp } from "../../../domain/trips/projections/TripSafetyProjection.js";
 import { liveEnvelope, readTripVersion } from "../../../domain/trips/contracts/TripProjectionEnvelope.js";
 import { proposalContractPayload } from "../../../domain/trips/contracts/TripProposalContract.js";
-import { buildTripTimeline, withStageLocalTimes, orderByInstant, type TimelineStage } from "../../../domain/trips/projections/TripTimelineProjection.js";
-import { projectTripSafety, type SafetySessionRow } from "../../../domain/trips/projections/TripSafetyProjection.js";
+import { comparesAsStored, exactly, momentIn, overlapScales, storedMs } from "../../../domain/trips/services/PlanItemTime.js"; import { buildTripTimeline, withStageLocalTimes, type TimelineStage } from "../../../domain/trips/projections/TripTimelineProjection.js";
+import { projectTripSafety, type SafetySessionRow } from "../../../domain/trips/projections/TripSafetyProjection.js"; import { isOnlyTheRecord } from "../../../domain/trips/services/TripCrewSharingStanding.js";
 import { buildTripCompassProjection } from "../../../domain/trips/projections/TripCompassProjection.js";
 import { buildTripTelegraphProjection, TELEGRAPH_PARTICIPANT_CAP } from "../../../domain/trips/projections/TripTelegraphProjection.js";
 import { buildTripFreedomProjection } from "../../../domain/trips/projections/TripFreedomProjection.js";
@@ -70,25 +72,25 @@ import { buildTripRouteChainProjection } from "../../../domain/trips/projections
 import { buildTripHealthProjection } from "../../../domain/trips/projections/TripHealthProjection.js";
 import { buildTripPulseProjection } from "../../../domain/trips/projections/TripPulseProjection.js";
 import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js";
-import { loadImpactState } from "../../../domain/trips/services/TripImpactState.js";
+import { loadImpactState } from "../../../domain/trips/services/TripImpactState.js"; import { sideEffectsForCrew } from "../bookingAnswer.js";
 import { previewImpact, CHANGE_KINDS, type ProposedChange } from "../../../domain/trips/services/TripImpactPreview.js";
-import { simulateChange, type ReplanConstraints } from "../../../domain/trips/services/TripReplan.js";
+import { replanRationale, simulateChange, type ReplanConstraints } from "../../../domain/trips/services/TripReplan.js";
 import { computeReplan, computeMeetingPoint } from "../../../domain/trips/services/TripReplanService.js";
 import { planRescue, RESCUE_PROBLEMS, type RescueProblem } from "../../../domain/trips/services/TripRescue.js";
 import { getCrewMap, CrewMapUnavailableError } from "../../../domain/trips/services/TripCrewLocationService.js";
 import { executeTripCommand } from "../../../domain/trips/commands/tripKernel.js";
 import { incrementTripMetric } from "../../../domain/trips/services/tripMetrics.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { recordNotificationActed } from "../../../domain/trips/policies/tripPush.js";
 import { verifyTripReplay } from "../../../domain/trips/replay/tripReplayVerify.js";
 import { tripOperationalProjectionsGate, describeOperationalGate } from "../../../domain/trips/policies/tripOperationalProjections.js";
 import { TRIP_PUSH_EVENT_PROFILES } from "../../../domain/trips/policies/TripAttentionPolicy.js";
 import { buildTripTodayProjection } from "../../../domain/trips/projections/TripTodayProjection.js";
-import { explainTripDecisionFrom, DECISION_RETENTION } from "../../../domain/trips/services/TripDecisionLedger.js";
+import { explainTripDecisionFrom, DECISION_RETENTION } from "../../../domain/trips/services/TripDecisionLedger.js"; import { liveTimeFor } from "../../../domain/trips/services/TripLiveClaims.js";
 import { runTripCloseout } from "../../../domain/trips/services/TripCloseoutService.js";
 import { detectPlanOverlaps } from "../../../domain/trips/invariants/TripFreedomEngine.js";
-import { withholdPrivatePlanItems } from "../../../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../privateAnchorShares.js";
+import { withholdDecidedPlanItems } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { layoversAmong, overlapsToTell } from "../../../domain/trips/policies/layoverInPlan.js";
+import { planItemAccessFor } from "../privateAnchorShares.js"; import { crewCopyOf, opportunityCopyId, sentCopyId } from "../../../services/hiddenGems/gemPlanItems.js"; /** The plan row as the kernel gave it, with the id the app knows. */ const withSentId = (row: unknown): unknown => (row && typeof row === "object" && "source_id" in row ? { ...row, source_id: sentCopyId((row as { source_id: unknown }).source_id) } : row);
 
 const router = Router();
 const log = logger.child({ mod: "tripProjections" });
@@ -174,7 +176,7 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
     sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read right now. Please try again shortly.");
     return;
   }
-  const rows = withholdPrivatePlanItems((data ?? []) as any[], await planItemAccessFor(sc, tripId, user.id)); // census-trips §81: a slot, not a place
+  const rows = withholdDecidedPlanItems((data ?? []) as any[], await planItemAccessFor(sc, tripId, user.id)); if (!rows) { log.warn({ tripId }, "timeline: the gems of the plan are unreadable — refusing"); sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read right now. Please try again shortly."); return; } // census-trips §81: a slot, not a place
 
   // Cancelled source meetups, exactly as /plan: an unreadable `meetups` read
   // would leave this set empty, which is what "nothing was cancelled" looks
@@ -190,20 +192,20 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
     }
     for (const m of ((meetups ?? []) as any[])) if (m.status === "cancelled") cancelledMeetupIds.add(m.id);
   }
-
-  const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds);
-  const items = withStageLocalTimes(rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })), stages, tripTimezone);
-  const timeline = buildTripTimeline(items, { tripStartDate, tripEndDate });
+  const events = await eventsBehindPlan(sc, rows, user.id); if (!events) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "We could not check whether the events behind this plan are still on. Please try again shortly."); return; }
+  const layovers = layoversAmong((data ?? []) as any[], user.id); const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, new Set([...cancelledMeetupIds, ...events.calledOff]), layovers); // asked of the rows as stored: a withheld one does not say what it is
+  const endAt = ({ plan_time: t }: any): string | null => { const at = exactly(t.end) ?? (t.end && t.zone && !t.journey ? momentIn(t.zone, storedMs(t.shownEnd)!) : null); return at === null ? null : new Date(at).toISOString(); }; const shownAt = (row: any): string | null => (row.plan_time.order === null ? null : new Date(row.plan_time.order).toISOString()); const sent = rows.map((row) => ({ ...toCamel(row, { warnings: warnMap.get(row.id) ?? [] }), ...movedSign(events, row.id) })); const clocks = withStageLocalTimes(rows.map((row, i) => (sent[i].timeZone === null ? { startsAt: null, endsAt: null } : { startsAt: shownAt(row), endsAt: endAt(row) })), stages, tripTimezone); const items = sent.map((item, i) => ({ ...item, local: item.timeZone === null || clocks[i].local.timezone === item.timeZone || shownAt(rows[i]) === null ? clocks[i].local : { ...withStageLocalTimes([{ startsAt: shownAt(rows[i]), endsAt: endAt(rows[i]) }], [], item.timeZone as string)[0].local, reading: "the zone in which the plan shows this item" } })); // a written hour is turned into its moment first; one nobody can place has no local time, and no item has another clock here than in the plan
+  const timeline = buildTripTimeline(rows.map((row, i) => ({ id: row.id as string, dayDate: row.plan_time.day as string | null, item: items[i] })), { tripStartDate, tripEndDate });
 
   // §7.2: a conflict is not silently rendered as a normal itinerary. Plan
   // items that overlap on a day are returned as conflicts AND named on their
   // day, so a renderer that only reads days still sees the mark.
-  const conflicts = detectPlanOverlaps(items.map((i) => ({ id: i.id, dayDate: i.dayDate, startsAt: i.startsAt, endsAt: i.endsAt })));
+  const scales = overlapScales(rows.filter(comparesAsStored) as any[]); const known = new Set(scales.moments.map((i) => i.id)); const told = new Set<string>(); const conflicts = [...overlapsToTell(scales.moments, layovers), ...detectPlanOverlaps(scales.digits).filter((c) => !c.planIds.every((id) => known.has(id)))].filter(({ planIds }) => !told.has(planIds.join()) && told.add(planIds.join())); // moments where both are known, digits only between two written hours, on each day that one is shown on or runs into; two that share several days are one conflict; a layover, always a moment, by its own rule
   for (const c of conflicts) incrementTripMetric("temporal_conflict_total", { kind: c.kind });
   const conflicted = new Set(conflicts.flatMap((c) => c.planIds));
-  // Instant order within a day, stated by the projection (TR424): two items
-  // entered in two zones sort by when they happen, not by how they were typed.
-  const days = timeline.days.map((d) => ({ ...d, items: orderByInstant(d.items), conflictIds: d.items.map((i) => i.id).filter((id) => conflicted.has(id)) }));
+  // Instant order within a day (TR424): readPlanItemsInOrder sorted the rows by
+  // when they happen, not by how they were typed, and the grouping keeps it.
+  const days = timeline.days.map((d) => ({ ...d, items: d.items.map((i) => i.item), conflictIds: d.items.map((i) => i.id).filter((id) => conflicted.has(id)) }));
   // §3.3 AT_RISK, DERIVED rather than stored (§3.1: lifecycle is computed from
   // facts): a plan in a conflict is at risk. §21.1 plan_at_risk_total counts it.
   const atRiskPlanIds = [...conflicted];
@@ -217,7 +219,7 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
     canEdit: editAllowed === true,
     itemCount: rows.length,
     days,
-    undated: timeline.undated,
+    undated: timeline.undated.map((i) => i.item),
     tripDayCount: timeline.tripDayCount,
     tripTimezone,
     stages,
@@ -373,7 +375,7 @@ router.get("/trips/:tripId/bored", asyncHandler(async (req, res) => {
   let candidates: { windowId: string; executable: unknown[]; uncertain: unknown[]; notExecutable: number; suppressed: boolean } | null = null;
   let candidatesReading = "no free window contains now; nothing was compiled";
   if (window) {
-    const opp = await buildTripOpportunityProjection(sc, tripId, user.id, { now, freedom: freedom.projection });
+    const opp = await buildTripOpportunityProjection(sc, tripId, user.id, { now, liveNow: liveTimeFor(now), keep: !Number.isFinite(atRaw), freedom: freedom.projection });
     if (!opp.ok) candidatesReading = `candidates unavailable: ${opp.message}`;
     else {
       const view = opp.projection.windows.find((v) => v.windowId === window.id) ?? null;
@@ -385,7 +387,7 @@ router.get("/trips/:tripId/bored", asyncHandler(async (req, res) => {
     }
   }
   res.json({
-    tripId, now: now.toISOString(),
+    tripId, now: now.toISOString(), timezone: freedom.projection.tripBounds?.timezone ?? null,
     window: window ? { id: window.id, beginsAt: window.beginsAt, endsAt: window.endsAt, durationMinutes: window.durationMinutes, minutesLeft: Math.max(0, Math.round((Date.parse(window.endsAt) - nowMs) / 60_000)), position: window.position, requiredDestination: window.requiredDestination, certified: window.certified, confidence: window.confidence } : null,
     nextWindow: next ? { id: next.id, beginsAt: next.beginsAt, endsAt: next.endsAt, durationMinutes: next.durationMinutes } : null,
     candidates,
@@ -422,8 +424,8 @@ router.get("/trips/:tripId/opportunities", asyncHandler(async (req, res) => {
 //
 // An accepted opportunity is a plan item in the window it was compiled for,
 // written the only way a plan item is written (§4.1): ADD_PLAN, with
-// source_type 'opportunity' and source_id the experience id, under an
-// idempotency key made of the experience id so a double tap is one plan.
+// source_type 'opportunity' and source_id the experience id (and the gem it copies, to close with it: opportunityCopyId). A
+// double tap is one plan, and an idea that was taken off can be added again: addIdea.
 // §21.1 opportunity_accepted_total counts the first acceptance.
 
 router.post("/trips/:tripId/opportunities/:experienceId/accept", asyncHandler(async (req, res) => {
@@ -448,20 +450,20 @@ router.post("/trips/:tripId/opportunities/:experienceId/accept", asyncHandler(as
     if (known) { res.status(409).json({ ok: false, error: "not_executable", reason: known.verdict, reasonCodes: known.reasonCodes, detail: known.explanation.join("; ") }); return; }
     sendError(res, "not_found", "No such opportunity in the current portfolio"); return;
   }
-  const dayDate = experience.arriveAt ? experience.arriveAt.slice(0, 10) : null;
-  const result = await executeTripCommand(sc, {
-    commandId: randomUUID(), tripId, actorUserId: user.id, actorRole: "user",
-    idempotencyKey: `opportunity:accept:${experienceId}`, type: "ADD_PLAN",
-    payload: {
+  const copy = await copyToAdd(res, sc, experience.placeId); if (!copy) return; const dayDate = experience.arriveAt ? localDayString(built.tripTimezone, new Date(experience.arriveAt)) : null;
+  const added = await addIdea(sc, {
+    tripId, userId: user.id, experienceId, source: opportunityCopyId(experienceId, copy.copyOf), besides: opportunityCopyId(ideaBesides(experienceId, user.id), copy.copyOf),
+    plan: {
       title: experience.name, category: "activity", status: "tentative", day_date: dayDate,
       starts_at: experience.arriveAt, ends_at: experience.leaveBy, location_name: experience.name,
-      source_type: "opportunity", source_id: experienceId, notes: `From a §13 opportunity: ${experience.explanation.join("; ")}`.slice(0, 500),
+      source_type: "opportunity", notes: "Added from the ideas for your free time.",
     },
-    clientObservedAt: new Date().toISOString(),
-  });
+  }, (command) => executeTripCommand(sc, { ...command, type: "ADD_PLAN" }));
+  if (added === "unread") { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read"); return; }
+  if ("there" in added) { res.json({ ok: true, duplicate: true, version: built.projection.sourceTripVersion, eventId: null, planItem: withSentId(added.there), experienceId }); return; } const { result } = added;
   if (!result.ok) { res.status(result.reason === "TRIP_KERNEL_UNAVAILABLE" ? 503 : 409).json({ ok: false, reason: result.reason, detail: (result as any).detail ?? null }); return; }
   if (!result.duplicate) incrementTripMetric("opportunity_accepted_total", { trip: tripId, primitive: experience.primitive });
-  res.status(result.duplicate ? 200 : 201).json({ ok: true, duplicate: result.duplicate, version: result.version, eventId: result.eventId, planItem: result.result, experienceId });
+  res.status(result.duplicate ? 200 : 201).json({ ok: true, duplicate: result.duplicate, version: result.version, eventId: result.eventId, planItem: withSentId(result.result), experienceId });
 }));
 
 // ── Batch C: §9.4 preview, §12.1 simulate, §11.3 replan, §14.3 meeting point, §17.3 rescue ──
@@ -519,7 +521,14 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
   const ctx = await memberContext(req, res); if (!ctx) return;
   const body = (req.body ?? {}) as any; if (body.createProposals === true && await refuseTripActionIfRestricted(res, ctx.sc, ctx.tripId, ctx.userId, "create_proposal")) return; // census-trips §84 / TRV2-08 (lane C reading): refused before anything is computed or recorded
   const now = new Date();
+  const validDate=(value:unknown)=>typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
+  if((body.day!==undefined && !validDate(body.day)) || (body.alternate!==undefined &&
+    (!validDate(body.alternate?.day) || typeof body.alternate?.planId!=='string' || !body.alternate.planId))){
+    sendError(res,"invalid_payload","Choose a valid trip date and plan.");return;
+  }
   const constraints: ReplanConstraints = {
+    alternate:body.alternate?{planId:body.alternate.planId,day:body.alternate.day}:undefined,
     lockedPlanIds: Array.isArray(body.lockedPlanIds) ? body.lockedPlanIds.filter((x: unknown) => typeof x === "string") : [],
     dropPlanIds: Array.isArray(body.dropPlanIds) ? body.dropPlanIds.filter((x: unknown) => typeof x === "string") : [],
     maxMoves: Number.isInteger(body.maxMoves) && body.maxMoves >= 0 ? body.maxMoves : undefined,
@@ -528,19 +537,23 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
   const r = await computeReplan(ctx.sc, ctx.tripId, ctx.userId, { day: typeof body.day === "string" ? body.day : null, constraints, now });
   if (!r.ok) { refuseBuild(res, r as any); return; }
   const { day, diff } = r;
+  const reviewToken=createHash("sha256").update(JSON.stringify([ctx.tripId,ctx.userId,day,r.timezone,r.sourceTripVersion,r.unread,diff.proposals],forCrewToken)).digest("hex");
 
   const created: { entryIndex: number; proposalId: string | null; duplicate: boolean; reason: string | null }[] = [];
   let proposalsSkipped: string | null = null;
   if (body.createProposals === true) {
     if (!(await isFlagEnabled(ctx.sc, "trip_kernel_enabled"))) proposalsSkipped = "trip_kernel_enabled is false";
-    else {
+    else if (body.reviewToken!==reviewToken || r.unread.length) {
+      sendError(res,"conflict","Review the current trip and its booking impacts before proposing changes."); return;
+    } else {
+      let expectedVersion=r.sourceTripVersion;
       for (const e of diff.proposals) {
         const idx = diff.entries.indexOf(e);
         const cmd = await executeTripCommand(ctx.sc, {
           commandId: randomUUID(), tripId: ctx.tripId, actorUserId: ctx.userId, actorRole: "user",
-          idempotencyKey: `replan:${day}:${e.op}:${e.planId ?? e.experienceId ?? idx}:${e.to?.startsAt ?? ""}`, type: "CREATE_PROPOSAL",
+          expectedTripVersion:expectedVersion, idempotencyKey: `replan:${day}:${e.op}:${e.planId ?? e.experienceId ?? idx}:${reviewToken}`, type: "CREATE_PROPOSAL",
           payload: {
-            proposal_type: `replan_${e.op}`, decision_rule: e.impact?.governance.suggestedDecisionRule ?? "host", expires_at: `${day}T23:59:59.000Z`,
+            proposal_type: `${e.op}_plan`, decision_rule: "unanimous", affected_version:r.sourceTripVersion, expires_at: dayBound(day,"end",r.timezone)!.toISOString(),
             // §9.3's three payload-borne contract fields, under the keys
             // TripProposalContract defines (census-trips TR153). The replan
             // already computes all three and was throwing two of them away:
@@ -549,31 +562,34 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
             // the affected object. Writing them means a crew member can see
             // why a machine proposed this and what it costs before voting.
             payload_json: proposalContractPayload(
-              { op: e.op, planId: e.planId, title: e.title, from: e.from, to: e.to, reason: e.reason, detail: e.detail, experienceId: e.experienceId, bookingSideEffects: e.impact?.bookingSideEffects ?? null, source: "replan" },
+              { ...(e.op==="add" ? {replacement_for:e.replacementFor,travelers:e.travelers,plan:{title:e.title,starts_at:e.to?.startsAt,ends_at:e.to?.endsAt}}
+                : {plan_id:e.planId,...(e.op==="move"?{starts_at:e.to?.startsAt,ends_at:e.to?.endsAt,day_date:e.to?.startsAt ? localDayString(r.timezone,new Date(e.to.startsAt)) : null}:{})}),
+                reviewToken,op: e.op, planId: e.planId, title: e.title, from: e.from, to: e.to, reason: e.reason, detail: e.detail, experienceId: e.experienceId, bookingSideEffects: e.impact ? sideEffectsForCrew(e.impact.bookingSideEffects) : null, source: "replan" },
               {
                 // §9.4's affected objects, not just the plan: a crew voting on
                 // a move needs to see the booking and the ride that move with
                 // it. The plan is first because it is the subject.
                 affectedObjects: [
-                  ...(e.planId ? [e.planId] : []),
+                  ...(e.planId ? [e.planId] : e.replacementFor ? [e.replacementFor] : []),
                   ...(e.impact?.affectedReservations ?? []).map((r) => r.id),
                   ...(e.impact?.affectedTransport ?? []).map((t) => t.id),
                 ],
-                // `detail` is the sentence; `reason` is the code behind it and
-                // stands in only when there is no sentence. A rationale a
-                // human cannot read is not one.
-                rationale: e.detail || e.reason || null,
-                impactSummary: e.impact?.summary ?? null,
+                // The crew reads this before voting. `detail` holds plan ids and
+                // codes, so the reason is put into a sentence of its own; the
+                // payload above keeps both. A rationale a human cannot read is not one.
+                rationale: replanRationale(e),
+                impactSummary: e.impact?.crewSummary ?? null,
               },
             ),
           },
           clientObservedAt: now.toISOString(),
         });
+        if(cmd.ok) expectedVersion=cmd.version;
         created.push({ entryIndex: idx, proposalId: cmd.ok ? String((cmd.result as any)?.id ?? cmd.eventId) : null, duplicate: cmd.ok ? cmd.duplicate : false, reason: cmd.ok ? null : cmd.reason });
       }
     }
   }
-  res.json({ tripId: ctx.tripId, sourceTripVersion: r.sourceTripVersion, unread: r.unread, diff, proposals: { created, skipped: proposalsSkipped } });
+  res.json({ tripId: ctx.tripId, timezone: r.timezone, sourceTripVersion: r.sourceTripVersion, reviewToken, unread: r.unread, diff, proposals: { created, skipped: proposalsSkipped } });
 }));
 
 // §14.3: the smart meeting point. Positions come through the crew map (every §10 rule first); candidates are the crew's saved ideas and the day's plans with a public point.
@@ -608,7 +624,7 @@ router.post("/trips/:tripId/rescue", asyncHandler(async (req, res) => {
   // SWALLOWED READ, RULED HARMLESS — with the reasoning, because "harmless" is
   // a claim and the next reader must be able to check it rather than trust it.
   // `destination_country` reaches `planRescue` and is read in exactly two
-  // places (TripRescue.ts:109 and :127), and BOTH are guarded by a different
+  // places (TripRescue.ts:117 and :135), and BOTH are guarded by a different
   // field: `ctx.homeCountry ? ... : ...` and `ctx.emergencyNumber ? ... : ...`.
   // This call site passes `homeCountry: null` and `emergencyNumber: null`
   // literally, on every request, so both guards take their false branch and the
@@ -630,13 +646,13 @@ router.post("/trips/:tripId/rescue", asyncHandler(async (req, res) => {
   let declared: { ok: boolean; disruptionId: string | null; duplicate: boolean; reason: string | null; skipped: string | null } = { ok: false, disruptionId: null, duplicate: false, reason: null, skipped: null };
   if (!(await isFlagEnabled(ctx.sc, "trip_kernel_enabled"))) declared.skipped = "trip_kernel_enabled is false";
   else {
-    const r = await executeTripCommand(ctx.sc, {
-      commandId: randomUUID(), tripId: ctx.tripId, actorUserId: ctx.userId, actorRole: "user",
-      idempotencyKey: `rescue:${problem}:${now.toISOString().slice(0, 13)}`, type: "DECLARE_DISRUPTION",
+    const r = await noteProblem(ctx.sc, {
+      tripId: ctx.tripId, userId: ctx.userId, problem, now,
       payload: { kind: plan.declare.kind, severity: plan.declare.severity, note: plan.declare.note, affected: [next?.c.id, lodging?.id, transport?.id].filter(Boolean) },
-      clientObservedAt: now.toISOString(),
-    });
-    declared = r.ok ? { ok: true, disruptionId: String((r.result as any)?.id ?? ""), duplicate: r.duplicate, reason: null, skipped: null } : { ok: false, disruptionId: null, duplicate: false, reason: r.reason, skipped: null };
+    }, (command) => executeTripCommand(ctx.sc, { ...command, type: "DECLARE_DISRUPTION" }));
+    // `duplicate`: this person or another one has noted it already, and it is not solved yet.
+    declared = r.ok ? { ok: true, disruptionId: r.id, duplicate: r.duplicate, reason: null, skipped: null }
+      : { ok: false, disruptionId: null, duplicate: false, reason: r.reason, skipped: null };
   }
   res.status(201).json({ tripId: ctx.tripId, unread: loaded.unread, plan, declared });
 }));
@@ -770,8 +786,8 @@ router.get("/trips/:tripId/crew", asyncHandler(async (req, res) => {
     return;
   }
 
-  // Invited members may see who else is coming (routes/tripCrewLocation.ts header).
-  const membership = await requireTripMember(sc, tripId, user.id, { status: "any" });
+  // Invited members may see who else is coming, not where anybody is (routes/tripCrewLocation.ts header). Who has only the trip's record may not.
+  const membership = await requireTripMember(sc, tripId, user.id, { status: "any", liveAudience: true });
   if (!membership) { sendTripRefusal(res, "not_member", "TRIP_AUTH_NOT_CREW", "Only trip members (including invited) can view the crew projection"); return; }
 
   const sourceTripVersion = await readTripVersion(sc, tripId);
@@ -881,7 +897,7 @@ router.get("/trips/:tripId/safety", asyncHandler(async (req, res) => {
   // read — a roster of "the owner and nobody else" is a claim, not a fallback.
   const { data: members, error: membersErr } = await sc
     .from("trip_members")
-    .select("user_id, status")
+    .select("user_id, status, permissions")
     .eq("trip_id", tripId)
     .in("role", ["owner", "co_host", "member", "viewer"]);
   if (membersErr) {
@@ -922,10 +938,112 @@ router.get("/trips/:tripId/safety", asyncHandler(async (req, res) => {
   const sharePrefs = new Map<string, boolean>();
   for (const p of ((prefs ?? []) as any[])) sharePrefs.set(String(p.user_id), p.share_safe_return_status === true);
 
+  // Who hides in Settings. Asked for the others whose session is not a call for
+  // help, so that a call for help alone never waits for this read.
+  const blocked = ((sessions ?? []) as SafetySessionRow[]).some((s) => s.user_id !== user.id) ? await fetchBlockedSet(sc, user.id) : new Set<string>(); if (blocked === null) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "Safe Return status could not be read right now. Please try again shortly."); return; } const rows = ((sessions ?? []) as SafetySessionRow[]).filter((s) => !blocked.has(s.user_id)); // across a block nobody is named or counted, as on the crew map
+  const letOthersSee = await whoLetsOthersSee(sc, rows.filter((s) => s.user_id !== user.id && !callsForHelp(s)).map((s) => s.user_id));
+  if (letOthersSee === null) {
+    sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "Sharing preferences could not be read right now. Please try again shortly.");
+    return;
+  }
+
   res.json(projectTripSafety(
-    { tripId, viewerId: user.id, crewIds, sessions: ((sessions ?? []) as SafetySessionRow[]), sharePrefs },
+    { tripId, viewerId: user.id, crewIds, sessions: rows, sharePrefs, letOthersSee, recordOnly: new Set((members ?? []).filter(isOnlyTheRecord).map((m) => String(m.user_id))) },
     liveEnvelope(sourceTripVersion),
   ));
 }));
 
 export default router;
+
+/**
+ * The review token is stored with a proposal that the whole crew reads, so it
+ * must not change with a Safe Return only the caller knows of. What the caller
+ * alone is told stays out of it; `crewSummary` still counts the shared ones.
+ */
+function forCrewToken(key: string, value: unknown): unknown {
+  return key === "summary" || key === "safetyImplications" ? undefined : value;
+}
+
+/** What the plan of the crew keeps of an opportunity's place. Null: nothing may be added, and the answer has said so. */
+async function copyToAdd(res: Response, sc: Parameters<typeof crewCopyOf>[0], placeId: string | null) {
+  const copy = await crewCopyOf(sc, placeId);
+  if (copy === "closed") sendError(res, "not_found", "No such opportunity in the current portfolio");
+  else if (copy === "unread") sendError(res, "degraded_unavailable", "We could not check this place right now. Nothing was added; please try again shortly.");
+  else return copy;
+  return null;
+}
+import { canSeePlanItemLocation, gemsUndecided } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { ideaBesides } from "../../../services/hiddenGems/gemPlanItems.js";
+
+/** How often a command that met another one is looked into again. */
+const LOOKS = 3;
+type SendCommand = (command: Omit<Parameters<typeof executeTripCommand>[1], "type">) => ReturnType<typeof executeTripCommand>;
+
+/**
+ * Adds an idea for free time to the plan, once. Whether it is on the plan is asked of the plan, not of the receipts: one
+ * that was taken off again is offered again, and can be added again.
+ *
+ * `there`: the item that is on the plan already and that this person may see. What somebody else holds as a private place
+ * is not named to them (lead ruling D-65), and does not keep them from an item of their own beside it (`besides`): a trip
+ * holds one live item per source. The key names the last item that was taken off, so a repetition counts once.
+ */
+async function addIdea(sc: any, idea: { tripId: string; userId: string; experienceId: string; source: string; besides: string; plan: Record<string, unknown> }, send: SendCommand): Promise<
+  { there: Record<string, unknown> } | { result: Awaited<ReturnType<SendCommand>> } | "unread"
+> {
+  const { tripId, userId, experienceId } = idea;
+  let result!: Awaited<ReturnType<SendCommand>>;
+  for (let look = 0; look < LOOKS; look++) {
+    const { data, error } = await sc.from("trip_plan_items").select("*").eq("trip_id", tripId).eq("source_type", "opportunity")
+      .in("source_id", [experienceId, idea.source, idea.besides]).order("created_at", { ascending: false }).limit(200);
+    if (error) return "unread";
+    const items = (data ?? []) as Array<Record<string, any>>, live = items.filter((item) => !item.removed_at);
+    if (live.length > 0) {
+      const access = await planItemAccessFor(sc, tripId, userId), there = live.find((item) => canSeePlanItemLocation(access, item));
+      if (there) return { there };
+      if (gemsUndecided(access, live)) return "unread"; // it may be theirs to see
+    }
+    const source_id = live.some((item) => item.source_id !== idea.besides) ? idea.besides : idea.source, removed = items.find((item) => item.removed_at)?.id;
+    const key = `opportunity:accept:${experienceId}${source_id === idea.besides ? `:${userId}` : ""}${removed ? `:after:${removed}` : ""}`;
+    result = await send({
+      commandId: randomUUID(), tripId, actorUserId: userId, actorRole: "user", payload: { ...idea.plan, source_id },
+      idempotencyKey: key.length > 200 ? `opportunity:accept:${createHash("sha256").update(key).digest("hex")}` : key, clientObservedAt: new Date().toISOString(),
+    });
+    // Another request has put it there meanwhile, or the receipt is of an item that was taken off since: it is looked at once more.
+    const met = result.ok ? result.duplicate && (await takenOff(sc, tripId, (result.result as any)?.id)) : result.reason === "TRIP_AUTH_IDEMPOTENCY_KEY_FOREIGN" || result.code === "23505";
+    if (!met) break;
+  }
+  return { result };
+}
+/** Is this item, of which the kernel gave the receipt, off the plan again? */
+async function takenOff(sc: any, tripId: string, id: unknown): Promise<boolean> {
+  if (typeof id !== "string") return false;
+  const { data } = await sc.from("trip_plan_items").select("removed_at").eq("id", id).eq("trip_id", tripId).maybeSingle();
+  return !!data?.removed_at;
+}
+
+/** A problem that was noted this long ago is not taken for the one that somebody reports now. */
+const SAME_PROBLEM_MS = 60 * 60_000;
+
+/**
+ * Notes a problem on the trip, once while it is there. The same one that somebody has noted a short time ago and nobody
+ * has solved is that one; `kind` alone would take an emergency for somebody who lost the crew, so its words are compared
+ * too. The key names the last one like it: two reports at the same moment are one, and one after it was solved is new.
+ * One that is critical is noted for each person who reports it: two people can be in need, and help for one may be under way.
+ */
+async function noteProblem(sc: any, report: { tripId: string; userId: string; problem: string; now: Date; payload: { kind: string; severity: string; note: string; affected: unknown[] } }, send: SendCommand): Promise<{ ok: true; id: string; duplicate: boolean } | { ok: false; reason: string }> {
+  const { tripId, payload } = report, each = payload.severity === "critical";
+  for (let look = 1; ; look++) {
+    const alike = sc.from("trip_disruptions").select("id, state, declared_at").eq("trip_id", tripId).eq("kind", payload.kind).eq("severity", payload.severity).eq("note", payload.note);
+    const { data, error } = await (each ? alike.eq("declared_by", report.userId) : alike)
+      .order("declared_at", { ascending: false }).limit(1);
+    const latest = error ? null : ((data ?? [])[0] ?? null);
+    if (latest?.state === "active" && report.now.getTime() - Date.parse(latest.declared_at) < SAME_PROBLEM_MS) return { ok: true, id: String(latest.id), duplicate: true };
+    const own = error || look === LOOKS; // what cannot be read or settled is rather noted twice than not at all
+    const r = await send({
+      commandId: randomUUID(), tripId, actorUserId: report.userId, actorRole: "user", payload, clientObservedAt: report.now.toISOString(),
+      idempotencyKey: `rescue:${report.problem}:${each ? `${report.userId}:` : ""}${own ? randomUUID() : latest?.id ?? "first"}`,
+    });
+    if (r.ok && !r.duplicate) return { ok: true, id: String((r.result as any)?.id ?? ""), duplicate: false };
+    if (!r.ok && r.reason !== "TRIP_AUTH_IDEMPOTENCY_KEY_FOREIGN") return { ok: false, reason: r.reason };
+    if (look === LOOKS) return r.ok ? { ok: true, id: String((r.result as any)?.id ?? ""), duplicate: true } : { ok: false, reason: r.reason };
+  }
+}

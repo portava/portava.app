@@ -25,6 +25,7 @@
  *
  * Run with: pnpm test:component
  */
+import { expectSeparateAction } from "../../../src/__fixtures__/accessibilityGroup.ts";
 import React from 'react';
 import { render, fireEvent, waitFor, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
@@ -173,6 +174,8 @@ async function fillAndCreate() {
   await screen.findByTestId('memory-create-photo-1');
   await fireEvent.press(screen.getByTestId('memory-create-location-row'));
   await fireEvent.press(screen.getByTestId('mock-place-hoi-an'));
+  expectSeparateAction(screen.getByTestId('memory-create-location-row'));
+  expectSeparateAction(screen.getByRole('button', { name: 'Clear location' }));
   await fireEvent.press(await screen.findByTestId('memory-create-precision-city'));
   await fireEvent.press(screen.getByTestId('memory-create-submit'));
 }

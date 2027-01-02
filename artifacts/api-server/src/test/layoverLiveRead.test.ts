@@ -41,4 +41,14 @@ describe("L294 live recommendation evidence carries failed reads explicitly", ()
     const r = await readLayoverLive(db({ ...tables(), feature_flags: [{ flag: "layover_live_intersection_enabled", enabled: true }] }), session, candidates, now);
     assert.equal(r.kind, "degraded"); if (r.kind === "degraded") assert.deepEqual(r.reasons, ["live_gates_closed_or_unreadable"]);
   });
+  it("a withdrawn scope no longer shapes the cards that are stored, although this server remembers its release", async () => {
+    const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+    const queue = { id: "q", subject_id: "subject-a", zone_id: null, claim_type: "queue.wait", value: { minutes: 45 }, confidence: 0.9, source_count: 30, observed_at: at(-3), expires_at: at(27), privacy_eligible: true, conflict_state: "none", source_class: "firsthand_unverified", computed_at: at(-3) };
+    const evidence = async (scope: object) => {
+      const r = await readLayoverLive(db({ ...tables(), intel_state_snapshots: [queue], intel_live_promoted_scopes: [scope] } as unknown as ReturnType<typeof tables>), session, candidates, now);
+      return r.kind === "read" ? r.value.byKey.get("place:a")?.evidence : r.reasons;
+    };
+    assert.notEqual(await evidence({ scope_key: "|queue.wait" }), "none", "the queue counts while its scope is released");
+    assert.equal(await evidence({ scope_key: "|queue.wait", withdrawn_at: at(0) }), "none");
+  });
 });

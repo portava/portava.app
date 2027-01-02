@@ -13,10 +13,11 @@
  *   S5  503 → unavailable: a failed read is never an empty list
  *   S6  a thrown fetch → network; an unparseable or shapeless body → unavailable
  *   S7  the labels a card prints, per kind
+ *   S8  an answer that never comes ends after 15 s, so an old page does not stay for good
  *
  * Run: node --import tsx --test src/services/__tests__/discoveryRecommendations.test.ts
  */
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getOutputKindRecommendations,
@@ -24,6 +25,10 @@ import {
   outputKindItemId,
   _setOutputKindsTokenSourceForTests,
 } from '../discoveryRecommendations.ts';
+
+import {
+  _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches, noteDiscoveryViewer, viewerKeyForToken,
+} from '../discoveryViewerScope.ts';
 
 const API = 'http://api.test';
 const realFetch = globalThis.fetch;
@@ -42,6 +47,7 @@ beforeEach(() => {
   _setOutputKindsTokenSourceForTests(async () => 'tok-1');
 });
 afterEach(() => {
+  _resetDiscoveryViewerScopeForTests();
   globalThis.fetch = realFetch;
   _setOutputKindsTokenSourceForTests(null);
 });
@@ -93,6 +99,27 @@ describe('getOutputKindRecommendations (§94)', () => {
     assert.deepEqual(await getOutputKindRecommendations('trails'), { ok: false, reason: 'unavailable' });
   });
 
+  it('S8 an answer that never comes ends after 15 s', async () => {
+    // The transport here does not honour the abort signal, as native code sometimes does not.
+    for (const [stage, reason, stall] of [
+      ['the request', 'network', async () => new Promise<Response>(() => {})],
+      ['its body', 'unavailable', async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }) as unknown as Response],
+    ] as const) {
+      mock.timers.enable({ apis: ['setTimeout'] });
+      try {
+        globalThis.fetch = stall as typeof fetch;
+        let result: unknown = 'still waiting';
+        void getOutputKindRecommendations('trails').then((r) => { result = r; });
+        const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+        await settle();
+        mock.timers.tick(14_999); await settle();
+        assert.equal(result, 'still waiting', stage);
+        mock.timers.tick(1); await settle();
+        assert.deepEqual(result, { ok: false, reason }, stage);
+      } finally { mock.timers.reset(); }
+    }
+  });
+
   it('S7 what a card prints, per kind', () => {
     assert.equal(outputKindItemLabel('trails', { id: 't', title: 'Rooftops', destination: null }), 'Rooftops');
     assert.equal(outputKindItemLabel('shared_moments', { id: 'm', title: 'Sunset', city: null }), 'Sunset');
@@ -100,4 +127,41 @@ describe('getOutputKindRecommendations (§94)', () => {
     assert.equal(outputKindItemId('emerging_discoveries', { place: { id: 'db/1', name: 'x' }, trendState: 'emerging' }), 'db/1');
     assert.equal(outputKindItemId('trails', { id: 't9', title: null, destination: null }), 't9');
   });
+});
+
+describe('recommendation response identity', () => {
+  const row = { id: 'trail-1', title: 'Hill walk', recommendationId: 'r1' };
+  for (const [reason, reply] of [
+    ['wrong kind', { kind: 'shared_moments', items: [row] }],
+    ['missing place', { kind: 'emerging_discoveries', items: [row] }],
+    ['duplicate source', { kind: 'trails', items: [row, { ...row, recommendationId: 'r2' }] }],
+    ['reused exposure', { kind: 'trails', items: [row, { ...row, id: 'trail-2' }] }],
+    ['missing identity', { kind: 'trails', items: [{ ...row, id: null }] }],
+  ] as const) {
+    it('withholds a page with ' + reason, async () => {
+      answer(200, reply);
+      const result = await getOutputKindRecommendations(reason === 'missing place' ? 'emerging_discoveries' : 'trails');
+      assert.deepEqual(result, { ok: false, reason: 'unavailable' });
+    });
+  }
+  it('does not send a previous viewer token after switching accounts', async () => {
+    noteDiscoveryViewer(viewerKeyForToken('tok-2'));
+    answer(200, { kind: 'trails', items: [row] });
+    assert.equal((await getOutputKindRecommendations('trails')).ok, false);
+    assert.equal(calls.length, 0);
+  });
+  for (const change of ['withdrawal', 'switch and return']) {
+    it('rejects a late page after ' + change, async () => {
+      noteDiscoveryViewer(viewerKeyForToken('tok-1'));
+      globalThis.fetch = async () => {
+        if (change === 'withdrawal') invalidateDiscoveryCaches();
+        else {
+          noteDiscoveryViewer(viewerKeyForToken('tok-2'));
+          noteDiscoveryViewer(viewerKeyForToken('tok-1'));
+        }
+        return Response.json({ kind: 'trails', items: [row] });
+      };
+      assert.equal((await getOutputKindRecommendations('trails')).ok, false);
+    });
+  }
 });

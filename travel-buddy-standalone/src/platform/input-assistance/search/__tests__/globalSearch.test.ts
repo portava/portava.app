@@ -5,6 +5,7 @@
  * discovery types are `type`-only imports, so nothing here loads Supabase.
  */
 import { test } from 'node:test';
+import { resolveRoute } from '../../../../components/search/searchRoute.ts';
 import assert from 'node:assert/strict';
 
 import {
@@ -335,4 +336,52 @@ test('PR-D2-11: an experience row is a submit row under "Experiences", never "Se
   // Without the marker the same row is an ordinary "Search for" completion.
   const plain = sug({ ...exp, structuredValue: { category: 'rooftop_bar' } });
   assert.deepEqual(mapSuggestionsToGroups([plain], 'x').map((g) => g.type), [QUERY_GROUP_TYPE]);
+});
+
+// ── Country guides from Search: input assistance keeps the country kind ───────
+test('a country suggestion carries the server code through to the guide route; a city of the same name does not', () => {
+  const mk = (id: string, entityType: 'country' | 'city', route: string, countryCode?: string): InputSuggestion => ({
+    id, type: 'entity', context: 'global_search', label: 'Singapore', entityType, entityId: id,
+    action: { type: 'open_entity', entityType, entityId: id },
+    destination: { route, entityType, entityId: id, ...(countryCode ? { countryCode } : {}) },
+  } as InputSuggestion);
+  const groups = mapSuggestionsToGroups([
+    mk('country:singapore', 'country', '/country/singapore', 'SG'),
+    mk('city:singapore', 'city', '/city/singapore'),
+  ], 'sing');
+  const items = groups.flatMap((g) => g.items);
+  const c = items.find((i) => i.type === 'countries')!;
+  const city = items.find((i) => i.type === 'cities')!;
+  assert.deepEqual(c.metadata, { source: 'registry', countryCode: 'SG' });
+  assert.equal(resolveRoute(c), '/destination/singapore?kind=country&cc=SG&country=Singapore');
+  assert.equal(resolveRoute(city), '/destination/singapore');
+});
+
+test('a country suggestion with a missing or malformed code gets no code key (never a guess)', () => {
+  for (const code of [undefined, 'Singapore', 'S', '12']) {
+    const groups = mapSuggestionsToGroups([{
+      id: 'country:singapore', type: 'entity', context: 'global_search', label: 'Singapore', entityType: 'country', entityId: 'singapore',
+      action: { type: 'open_entity', entityType: 'country', entityId: 'singapore' },
+      destination: { route: '/country/singapore', entityType: 'country', ...(code ? { countryCode: code } : {}) },
+    } as InputSuggestion], 'sing');
+    const c = groups.flatMap((g) => g.items)[0];
+    assert.equal(c.metadata, null, String(code));
+    assert.equal(resolveRoute(c), '/destination/singapore?kind=country&country=Singapore');
+  }
+});
+
+test('a plan needs its parent trip route, the item ID alone cannot open the trip', () => {
+  const plan = sug({ label: 'Sky trip', entityType: 'plan', entityId: 'item-1' });
+  assert.equal(allRows(mapSuggestionsToGroups([plan], 'sky')).length, 0);
+  const [row] = allRows(mapSuggestionsToGroups([
+    { ...plan, destination: { route: '/trip/trip-1/plan', entityType: 'plan', entityId: 'item-1' } },
+  ], 'sky'));
+  assert.equal(resolveRoute(row), '/plan/trip-1');
+});
+
+test('a buddy suggestion without a handle resolves through the user profile', () => {
+  const [row] = allRows(mapSuggestionsToGroups([
+    sug({ label: 'Sky', entityType: 'buddy', entityId: 'user-1' }),
+  ], 'sky'));
+  assert.equal(resolveRoute(row), '/u/user-1');
 });

@@ -216,6 +216,16 @@ export const DEFECT_LABELS = ["LOSES-DATA:", "UNCLASSIFIED:"] as const;
 export const ALLOWLIST: readonly AllowEntry[] = [
   // ── governed: the window is not the hazard here ───────────────────────────
   {
+    key: 'services/safeReturn/SafeReturnStartAward.ts::finishSafeReturnStartAwards::safe_return_sessions.gte("timer_start_at")',
+    kind: "governed",
+    requires: ["const WINDOW_MS = 24 * 60 * 60", "awardSafeReturnStart(db, {"],
+    reason:
+      "A repair pass, not the path that awards: the request that starts a timer awards first, and this read looks for a " +
+      "start whose stamp or notice is missing. Nothing is marked as done: a tick reads the whole last day again, or, after " +
+      "one that ran out of time, the rest of it first. So a gap between two ticks skips no start unless no server runs for a day. The limit is deliberate: a notice about a " +
+      "timer of last week would confuse, and stamps of earlier starts are not handed out afterwards.",
+  },
+  {
     key: 'services/layover/LayoverDecisionStore.ts::decisionsInWindow::layover_certified_computations.gte("computed_at")',
     kind: "governed",
     requires: [".limit(DECISION_WINDOW_LIMIT + 1)", "export async function decisionsInWindow("], // the bound is THIS read's own text (unique in the file since B58 LAY-2): delete it and the entry goes stale
@@ -238,6 +248,16 @@ export const ALLOWLIST: readonly AllowEntry[] = [
       "services/airport/LayoverMetricsReport.ts; [fromIso, toIso) is a reporting window, nothing is consumed or " +
       "marked per window, so a gap between requests skips no row — the next request over the same window replays " +
       "the same rows. Scheduled monitoring replaces current-window gauges; it does not claim a cumulative event ledger or historical alert catch-up.",
+  },
+  {
+    key: 'lib/pushRetryWorker.ts::queryPushRetryHealth::notification_delivery_attempts.gte("created_at")',
+    kind: "governed",
+    requires: ["accepted_unconfirmed_24h: unconfirmedCount", '{ count: "exact", head: true }'],
+    reason:
+      "A health gauge, not a selection of work (owner decision F, 2026-12-18: count pushes the provider answered " +
+      "with success and no ticket). queryPushRetryHealth returns counts for the health log; this read is a head " +
+      "count of accepted_unconfirmed push attempts in the last 24 hours. No row is processed, marked or consumed " +
+      "per window, so a gap between calls skips no work: the next call counts the rows that are in its window.",
   },
   {
     key: 'services/airport/LayoverMetricsReport.ts::readLayoverMetricsReport::layover_events.gte("created_at")',
@@ -327,15 +347,6 @@ export const ALLOWLIST: readonly AllowEntry[] = [
       "one-hour timer, so every suspended hour used to be lost outright.",
   },
   {
-    key: 'compass/CompassAbuseDefenseEngine.ts::detectAvailableNowAbuse::compass_active_user_events.gte("created_at")',
-    kind: "governed",
-    requires: ["windows.set(key, scanWindow({", 'resolveWindow(win, "available_now_abuse")', "compass_abuse_available_now_abuse"],
-    reason:
-      "ALREADY WATERMARKED, same route as detectHashtagSpam above: `scanWindow` against the durable mark " +
-      "`compass_abuse_available_now_abuse`, delivered through the DETECTORS dispatch table that the parameter " +
-      "trace cannot follow.",
-  },
-  {
     key: 'compass/CompassOutcomeEngine.ts::computeValueDelivered::compass_outcome_events.gte("occurred_at")',
     kind: "governed",
     requires: ["days?: number", "basis: \"outcome_chain\""],
@@ -351,9 +362,10 @@ export const ALLOWLIST: readonly AllowEntry[] = [
     kind: "governed",
     requires: ["days?: number", "basis: \"outcome_chain\""],
     reason:
-      "The denominator of the same caller-parameterised report as the entry above (a head/count read over the " +
-      "same `cutoff`). Same argument: recomputed per call, nothing consumed, so the window selects what the " +
-      "report is ABOUT and not what work gets done.",
+      "The denominator of the same caller-parameterised report as the entry above, and the set its outcomes must " +
+      "belong to (a paged read of the rows over the same `cutoff`, refused above a row limit). Same argument: " +
+      "recomputed per call, nothing consumed, so the window selects what the report is ABOUT and not what work " +
+      "gets done.",
   },
   {
     key: 'lib/zombieTokenSweeper.ts::sweepZombieTokens::notification_delivery_attempts.gte("created_at")',
@@ -378,6 +390,28 @@ export const ALLOWLIST: readonly AllowEntry[] = [
       "collapsed into one). A gap LONGER than the window forfeits the attempts that fell inside it and the " +
       "give-up ERROR (no pass saw the last point); the rows themselves stay in public.messages, and the first " +
       "attempt is the door's own, in the request. Stated in safetyNotifications.ts's re-drive block and the handback.",
+  },
+  {
+    key: 'services/passport/tripEndAwards.ts::runTripEndAwards::trips.gte("end_date")',
+    kind: "governed",
+    requires: ["TRIP_END_LOOK_BACK_MS = 72 * HOUR_MS", "nowMs - TRIP_END_LOOK_BACK_MS - 48 * HOUR_MS", "triesOf(t) !== DONE"],
+    reason:
+      "The look-back is a DEADLINE by decision (2026-12-23): a trip that ended longer ago gives nothing, so that " +
+      "switching the run on asks nobody about old trips. Nothing is consumed per window: every pass reads every trip " +
+      "of the last 72 hours again, and what was given is known from unique keys and stored notices, so a gap shorter " +
+      "than that loses nothing. A gap LONGER than 61 hours (09:00 after the last day to 22:00 two days later) can forfeit " +
+      "the stamps, the credit and the question of trips that ended inside it. The trace stops at `now`, a parameter.",
+  },
+  {
+    key: 'services/airport/LayoverReturnReminders.ts::sendDueReturnReminders::layover_sessions.gt("departure_time")',
+    kind: "governed",
+    requires: ["export const REMINDER_WINDOW_MIN = 10", "return r.at > sinceMs ? r : null"],
+    reason:
+      "Not a look-back: the bound leaves out layovers whose flight has left, who by the owner's decision (2026-12-27) " +
+      "must never be told to head back. Nothing is consumed per window: every pass reads every running layover whose " +
+      "flight is still to leave, and what was said is known from stored notices, so a short gap loses nothing. A " +
+      "reminder more than ten minutes late is not sent, also by decision: the phone's own alert at the same instant " +
+      "is the backup for a server that was suspended. The trace stops at the injected clock.",
   },
 
   // ── known defects: a real relative window nobody has fixed ────────────────
@@ -465,6 +499,16 @@ export const ALLOWLIST: readonly AllowEntry[] = [
       "UNCLASSIFIED: the 26-hour floor (MAX_RECOVERY_AGE_MS) on how old a claim may be and still be recovered. " +
       "Same judgement as the entry above and the same open question: a claim that aged past the floor inside a " +
       "stall is abandoned silently, with no row recording that a reminder was promised and never sent.",
+  },
+  {
+    key: 'lib/intelPatternScheduler.ts::runPatternLearningPass::intel_historical_patterns.gte("computed_at")',
+    kind: "governed",
+    requires: ["MAX_WINDOW_DAYS = Math.max(", "currentlyServedPatterns(curRead.rows"],
+    reason:
+      "The pass looks for patterns that are still being served, to withdraw those that no longer qualify. The bound " +
+      "is the widest window a pattern can have (180 days), and both readers leave out a row whose own window has " +
+      "passed (lib/intelPatternLearning patternWindowPassed). A row outside the bound is therefore served by nobody " +
+      "and needs no withdrawal, however long the host was suspended.",
   },
 ];
 

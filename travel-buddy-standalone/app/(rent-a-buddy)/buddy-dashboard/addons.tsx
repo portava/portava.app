@@ -1,20 +1,26 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  View, Text, FlatList, StyleSheet, Pressable, Alert, Modal,
-  TextInput, Switch, ScrollView,
-} from 'react-native';
-import { router } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, FlatList, StyleSheet, Pressable, Alert } from 'react-native';
+import { Modal, DraftChoices } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Plus, Edit2, Trash2, X, Save } from 'lucide-react-native';
-import {
-  TravelButton, TravelCard, TravelLoadingState,
-  TravelErrorState, TravelEmptyState,
-} from '../../../src/components/primitives';
+import { Plus, Sparkles } from 'lucide-react-native';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { EmptyState } from '../../../src/components/ui/EmptyState.tsx';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
+import { brand } from '../../../src/theme/brand.ts';
+import { SettingsButton, SettingsSheetHeader, ToggleRow, fieldBox } from '../../../src/components/settings/SettingsUI.tsx';
+import { FootButton } from '../../../src/components/rentabuddy/BookingForm.tsx';
+import { PAD, column } from '../../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
+import { OfferCard } from '../../../src/components/buddyWork/OfferCard.tsx';
+import { Ask, AskLabel, SheetFoot } from '../../../src/components/buddyWork/WorkForm.tsx';
+import { Slab, WorkLoading } from '../../../src/components/buddyWork/WorkKit.tsx';
+import { PriceInput } from '../../../src/components/rentabuddy/PriceInput.tsx';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyAddon } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
+import { webState } from '../../../src/lib/spokenOnWeb.ts';
 
 const PRESET_ADDONS: Array<{ title: string; description: string; defaultPrice: number }> = [
   { title: 'Extra Hour', description: 'Extend the booking by one additional hour', defaultPrice: 25 },
@@ -40,10 +46,13 @@ function emptyForm(): AddonForm {
 
 function EditSheet({
   form: initial,
+  busy,
   onClose,
   onSave,
 }: {
   form: AddonForm;
+  /** What is happening to the last save, or null. */
+  busy: string | null;
   onClose: () => void;
   onSave: (f: AddonForm) => void;
 }) {
@@ -53,98 +62,53 @@ function EditSheet({
   function canSave() { return form.title.trim().length > 0 && form.priceUsd > 0; }
 
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible>
-      <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <View style={[sh.header, { paddingTop: insets.top + space.md }]}>
-          <Text style={sh.title}>Add-on details</Text>
-          <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <X size={20} color={color.mute} />
-          </Pressable>
-        </View>
-        <KeyboardSafeView
-          offset={insets.top}
-          contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 120 }}
-        >
+    <Modal dirty={busy ? false : undefined} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible><ClockRoom sheet /><DraftChoices now={[form]} />
+      <View style={s.page}>
+        <SettingsSheetHeader title="Add-on details" onClose={onClose} />
+        <KeyboardSafeView offset={insets.top} contentContainerStyle={[column, s.sheet]}>
           {/* Preset picker (only for new items) */}
           {!form.isCustom && (
-            <View style={{ marginBottom: space.xl }}>
-              <Text style={sh.presetLabel}>Pick a preset</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row', gap: space.sm }}>
-                  {PRESET_ADDONS.map((p) => (
-                    <Pressable
+            <View style={s.field}>
+              <AskLabel>Pick a preset</AskLabel>
+              <View style={s.presets}>
+                {PRESET_ADDONS.map((p) => {
+                  const on = form.title === p.title;
+                  return (
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} {...webState({ selected: on })}
                       key={p.title}
-                      style={[preset.card, form.title === p.title && preset.cardActive]}
+                      style={({ pressed }) => [s.preset, on && s.presetOn, pressed && s.pressed]}
                       onPress={() => update({ title: p.title, description: p.description, priceUsd: p.defaultPrice })}
                     >
-                      <Text style={[preset.text, form.title === p.title && preset.textActive]}>{p.title}</Text>
-                      <Text style={preset.price}>${p.defaultPrice}</Text>
+                      <Text style={[s.presetPrice, on && { color: brand.paper }]}>${p.defaultPrice}</Text>
+                      <Text style={[s.presetText, on && { color: brand.paper }]}>{p.title}</Text>
                     </Pressable>
-                  ))}
-                </View>
-              </ScrollView>
-              <Pressable style={addBtn.row} onPress={() => update({ isCustom: true, title: '', description: '' })}>
-                <Plus size={13} color={color.signal} />
-                <Text style={addBtn.text}>Create custom add-on</Text>
-              </Pressable>
+                  );
+                })}
+              </View>
+              <SettingsButton icon={Plus} label="Create custom add-on" onPress={() => update({ isCustom: true, title: '', description: '' })} />
             </View>
           )}
 
-          {/* Title */}
-          <Text style={sh.fieldLabel}>Title</Text>
-          <TextInput
-            style={[fi.input, { marginBottom: space.lg }]}
-            value={form.title}
-            onChangeText={(v) => update({ title: v })}
-            placeholder="e.g. VIP Club Access"
-            placeholderTextColor={color.haze}
-          />
-
-          {/* Description */}
-          <Text style={sh.fieldLabel}>Description <Text style={{ color: color.haze, fontWeight: '400' }}>(optional)</Text></Text>
-          <TextInput
-            style={[fi.input, fi.multi, { marginBottom: space.lg }]}
-            value={form.description}
-            onChangeText={(v) => update({ description: v })}
-            placeholder="What does this add-on include?"
-            placeholderTextColor={color.haze}
-            multiline
-          />
-
-          {/* Price */}
-          <Text style={sh.fieldLabel}>Price (USD)</Text>
-          <TextInput
-            style={[fi.input, { marginBottom: space.lg }]}
-            value={form.priceUsd > 0 ? String(form.priceUsd) : ''}
-            onChangeText={(v) => update({ priceUsd: parseFloat(v) || 0 })}
-            placeholder="e.g. 20"
-            placeholderTextColor={color.haze}
-            keyboardType="numeric"
-          />
-
-          {/* Active */}
-          <View style={sh.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={sh.toggleLabel}>Active</Text>
-              <Text style={sh.toggleSub}>Travellers can add this to their booking</Text>
-            </View>
-            <Switch
-              value={form.isActive}
-              onValueChange={(v) => update({ isActive: v })}
-              trackColor={{ false: color.haze, true: color.success }}
-              thumbColor={color.onInk}
+          <Ask label="Title" value={form.title} onChangeText={(v) => update({ title: v })} placeholder="e.g. VIP Club Access" />
+          <View style={s.field}>
+            <AskLabel>Price (USD)</AskLabel>
+            <PriceInput
+              style={[fieldBox, s.price]}
+              usd={form.priceUsd}
+              onChange={(priceUsd) => update({ priceUsd })}
+              placeholder="e.g. 20" accessibilityLabel="Price (USD)"
+              placeholderTextColor={brand.secondary}
             />
           </View>
+          <Ask label="Description" optional value={form.description} onChangeText={(v) => update({ description: v })} accessibilityLabel="Description (optional)" placeholder="What does this add-on include?" multiline style={s.tall} />
+
+          <Slab style={s.switch}>
+            <ToggleRow title="Active" subtitle="Travelers can add this to their booking" value={form.isActive} onValueChange={(v) => update({ isActive: v })} />
+          </Slab>
         </KeyboardSafeView>
-        <View style={[sh.footer, { paddingBottom: insets.bottom + space.md }]}>
-          <TravelButton
-            label="Save add-on"
-            onPress={() => onSave(form)}
-            variant={canSave() ? 'primary' : 'ghost'}
-            full
-            icon={<Save size={14} color={canSave() ? color.onInk : color.mute} />}
-          />
-        </View>
+        <SheetFoot hint={canSave() || busy ? null : 'A title and a price are needed to save.'}>
+          <FootButton label={busy ?? 'Save add-on'} ready={canSave() && !busy} busy={!!busy} onPress={() => onSave(form)} />
+        </SheetFoot>
       </View>
     </Modal>
   );
@@ -152,64 +116,64 @@ function EditSheet({
 
 function AddonCard({ addon, onEdit, onDelete }: { addon: BuddyAddon; onEdit: () => void; onDelete: () => void }) {
   return (
-    <TravelCard style={{ padding: space.lg }}>
-      <View style={ac.row}>
-        <View style={{ flex: 1 }}>
-          <Text style={ac.title}>{addon.title}</Text>
-          {addon.description ? <Text style={ac.desc}>{addon.description}</Text> : null}
-        </View>
-        <Text style={ac.price}>${addon.priceUsd}</Text>
-      </View>
-      <View style={ac.footer}>
-        <View style={[ac.status, { backgroundColor: addon.isActive ? '#E6F4ED' : color.haze }]}>
-          <Text style={[ac.statusText, { color: addon.isActive ? color.success : color.mute }]}>
-            {addon.isActive ? 'ACTIVE' : 'INACTIVE'}
-          </Text>
-        </View>
-        <View style={{ flexDirection: 'row', gap: space.md }}>
-          <Pressable onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Edit2 size={15} color={color.deep} />
-          </Pressable>
-          <Pressable onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Trash2 size={15} color={color.signal} />
-          </Pressable>
-        </View>
-      </View>
-    </TravelCard>
+    <OfferCard title={addon.title} price={dollarsText(addon.priceUsd)} live={addon.isActive} status={addon.isActive ? 'Active' : 'Inactive'} onEdit={onEdit} onDelete={onDelete}>
+      {addon.description || null}
+    </OfferCard>
   );
 }
 
 export default function BuddyAddons() {
-  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [addons, setAddons] = useState<BuddyAddon[]>([]);
   const [editing, setEditing] = useState<{ addon: BuddyAddon | null; form: AddonForm } | null>(null);
+  const saveLockRef = useRef(false), [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     const res = await rentABuddy.getDashboardAddons();
     setLoading(false);
+    setError(res.ok ? null : bookingErrorCopy(res.error, 'Please try again.'));
     if (res.ok) setAddons(res.data.addons);
-    else setError(res.error);
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
+  /** One save at a time. `mine`: what comes back closes only the form it was sent from. */
   async function handleSave(form: AddonForm) {
-    if (!editing) return;
+    if (!editing || saveLockRef.current) return;
+    saveLockRef.current = true;
+    setBusy('Saving…');
+    try { await save(form, editing); } finally { saveLockRef.current = false; setBusy(null); }
+  }
+
+  async function save(form: AddonForm, mine: NonNullable<typeof editing>) {
+    const done = () => setEditing((shown) => (shown === mine ? null : shown));
     const payload = { title: form.title, description: form.description || null, priceUsd: form.priceUsd, isActive: form.isActive };
-    if (editing.addon) {
-      const res = await rentABuddy.updateAddon(editing.addon.id, payload);
-      if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
-      setAddons((prev) => prev.map((a) => a.id === editing.addon!.id ? { ...a, ...payload } : a));
+    if (mine.addon) {
+      const res = await rentABuddy.updateAddon(mine.addon.id, payload);
+      if (!res.ok) { Alert.alert(...changeNotice(res, 'There was a problem', undefined, REPEAT_IS_SAFE)); return; }
+      setAddons((prev) => prev.map((a) => a.id === mine.addon!.id ? { ...a, ...payload } : a));
     } else {
       const res = await rentABuddy.createAddon({ title: form.title, description: form.description || null, priceUsd: form.priceUsd });
-      if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
-      if (!res.data.addon) { Alert.alert('Error', 'Could not create add-on'); return; }
+      if (noReply(res)) {
+        // The server adds one each time: look for it before it can be saved again.
+        setBusy('Checking whether it was saved…');
+        const added = await findLate(async () => {
+          const now = await rentABuddy.getDashboardAddons();
+          if (!now.ok) return undefined;
+          setAddons(now.data.addons);
+          return now.data.addons.find((a) => a.title === form.title && !addons.some((was) => was.id === a.id)) ?? null;
+        }, Date.now());
+        if (!added) { Alert.alert('No reply yet', added === null ? 'Rumazi does not have this add-on. You can save it again.' : 'This add-on may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
+        done();
+        return;
+      }
+      if (!res.ok) { Alert.alert('There was a problem', bookingErrorCopy(res.error)); return; }
+      if (!res.data.addon) { Alert.alert('There was a problem', 'Could not create add-on'); return; }
       setAddons((prev) => [...prev, res.data.addon!]);
     }
-    setEditing(null);
+    done();
   }
 
   async function handleDelete(id: string) {
@@ -220,28 +184,21 @@ export default function BuddyAddons() {
         onPress: async () => {
           const res = await rentABuddy.deleteAddon(id);
           if (res.ok) setAddons((prev) => prev.filter((a) => a.id !== id));
-          else Alert.alert('Error', bookingErrorCopy(res.error));
+          else { Alert.alert(...changeNotice(res, 'There was a problem')); if (noReply(res)) void load(); }
         },
       },
     ]);
   }
 
-  if (loading) return <TravelLoadingState label="Loading add-ons…" />;
-  if (error) return <TravelErrorState title="Couldn't load add-ons" sub={error} onRetry={load} />;
-
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-          <ArrowLeft size={20} color={color.onInk} />
-        </Pressable>
-        <Text style={s.headerTitle}>Add-ons</Text>
-        <Pressable style={s.addBtn} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
-          <Plus size={18} color={color.onInk} />
-        </Pressable>
-      </View>
+    <View style={s.page}>
+      <BuddyPageHeader inColumn title="Add-ons" onBack={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} />
 
+      {loading ? <WorkLoading label="Loading add-ons…" tall={200} rows={2} />
+        : error ? <View style={[column, { paddingTop: 16 }]}><TravelErrorState title="Couldn't load add-ons" sub={error} onRetry={load} /></View>
+        : <>
       <FlatList
+        style={{ flex: 1 }}
         data={addons}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
@@ -260,87 +217,31 @@ export default function BuddyAddons() {
             onDelete={() => handleDelete(item.id)}
           />
         )}
-        contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 48, gap: space.md }}
+        contentContainerStyle={[column, s.list]}
         showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <TravelEmptyState
-            title="No add-ons yet"
-            sub="Add extras that travellers can include in any booking — like extra hours or a photo package."
-            action="Add first add-on"
-            onAction={() => setEditing({ addon: null, form: emptyForm() })}
-          />
-        }
+        ListEmptyComponent={<EmptyState icon={Sparkles} title="No add-ons yet" description="Add extras that travelers can include in any booking, like extra hours or a photo package." />}
       />
+      <SheetFoot><SettingsButton tone="main" icon={Plus} label="Add an add-on" onPress={() => setEditing({ addon: null, form: emptyForm() })} /></SheetFoot></>}
 
       {editing && (
-        <EditSheet form={editing.form} onClose={() => setEditing(null)} onSave={handleSave} />
+        <EditSheet form={editing.form} busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />
       )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  header: {
-    backgroundColor: color.ink, flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.lg,
-  },
-  headerTitle: { ...t.heading, color: color.onInk, flex: 1 },
-  addBtn: {
-    width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2,
-    backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center',
-  },
-});
-
-const ac = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.xs },
-  title: { ...t.bodyStrong, color: color.ink },
-  desc: { ...t.small, color: color.mute, marginTop: 2, lineHeight: 17 },
-  price: { ...t.heading, color: color.success, fontSize: 18 },
-  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.sm },
-  status: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
-  statusText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
-});
-
-const sh = StyleSheet.create({
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingBottom: space.lg,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  title: { ...t.heading, color: color.ink },
-  presetLabel: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm },
-  fieldLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginBottom: space.xs },
-  footer: {
-    paddingHorizontal: space.lg, paddingTop: space.md,
-    borderTopWidth: 1, borderTopColor: color.haze, backgroundColor: color.paper,
-  },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
-  toggleLabel: { ...t.bodyStrong, color: color.ink },
-  toggleSub: { ...t.small, color: color.mute, marginTop: 2 },
-});
-
-const preset = StyleSheet.create({
-  card: {
-    padding: space.md, borderRadius: radius.md, borderWidth: 1.5,
-    borderColor: color.haze, backgroundColor: color.paperRaised,
-    minWidth: 130, gap: 4,
-  },
-  cardActive: { borderColor: color.signal, backgroundColor: '#FFF3F0' },
-  text: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  textActive: { color: color.signal },
-  price: { ...t.small, color: color.mute },
-});
-
-const fi = StyleSheet.create({
-  input: {
-    borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
-  },
-  multi: { height: 80, textAlignVertical: 'top' },
-});
-
-const addBtn = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.md },
-  text: { ...t.small, color: color.signal, fontWeight: '700' },
+  page: { flex: 1, backgroundColor: brand.paper },
+  list: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 28, gap: 14 },
+  sheet: { paddingHorizontal: PAD, paddingBottom: 32, gap: 26 },
+  field: { gap: 9 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  presets: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  preset: { flexGrow: 1, flexBasis: '45%', minHeight: 92, borderRadius: 20, padding: 15, justifyContent: 'space-between', gap: 8, backgroundColor: brand.soft },
+  presetOn: { backgroundColor: brand.ink },
+  presetPrice: { fontSize: 25, lineHeight: 29, fontWeight: '900', letterSpacing: -1, fontVariant: ['tabular-nums'], color: brand.ink },
+  presetText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  tall: { minHeight: 112, textAlignVertical: 'top' },
+  price: { minHeight: 72, fontSize: 30, fontWeight: '900', letterSpacing: -1 },
+  switch: { paddingVertical: 8, paddingHorizontal: 4 },
 });

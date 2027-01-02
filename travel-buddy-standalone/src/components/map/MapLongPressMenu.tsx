@@ -21,13 +21,13 @@
  * the header line comes from `describeTarget`, which coarsens a coordinate and
  * refuses to name anyone at a §23 rung that forbids identity.
  *
- * NOTHING IS HIDDEN, AND THE HEIGHT IS FIXED
- * ==========================================
- * All seven rows always render, in §25's order, at a fixed row height, so the
- * menu is the same size and shape for every press. An unavailable row is dimmed
- * and states its reason on its second line instead of vanishing — the reason
- * belongs next to the control, and a menu that changed height per press would
- * move the row the user was reaching for.
+ * NOTHING IS HIDDEN
+ * =================
+ * All seven rows always render, in §25's order. An unavailable row is dimmed
+ * and states its reason below its name instead of vanishing — the reason
+ * belongs next to the control. How tall that makes the menu depends on the
+ * reasons and on the size of the text, so it is placed by its measured height,
+ * and it scrolls where the screen is not tall enough for it.
  *
  * The second line of the SHARE row is the §37 bound the share would open with
  * ("Place-level · expires in 60 min"). That is not decoration: §37 forbids
@@ -40,8 +40,9 @@
  * file reads it rather than restating it, and iterates it directly so the
  * rendered order is that list's order.
  */
-import React, { useCallback, useMemo } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Bookmark,
   CalendarPlus,
@@ -49,10 +50,13 @@ import {
   Flag,
   Milestone,
   Share2,
-  Users,
+  Users, type LucideIcon,
 } from 'lucide-react-native';
 
-import { color, icon, radius, space, type as t } from '../../theme/tokens.ts';
+import { avatar } from '../../theme/tokens.ts';
+import { corner } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapInk } from './mapLook.ts';
 import type { MapAction } from '../../types/mapObjects.ts';
 import {
   describeTarget,
@@ -67,19 +71,21 @@ import { LONG_PRESS_ACTIONS } from './MapBottomActions.tsx';
 
 // ── Geometry ──────────────────────────────────────────────────────────────────
 
-const MENU_WIDTH = 252;
-/** Two lines fit in every row, so the menu's height never depends on the target. */
-const ROW_MIN_HEIGHT = 50;
-const HEADER_HEIGHT = 40;
-const MENU_PADDING = 6;
+const MENU_WIDTH = 288;
+const ROW_MIN_HEIGHT = 52;
+/** A row with a reason on two lines. */
+const ROW_WITH_REASON = 72;
+const HEADER_HEIGHT = 54;
+const MENU_PADDING = 8;
 /** Keep the card off the screen edges and clear of the finger. */
 const EDGE_MARGIN = 12;
 const ANCHOR_GAP = 14;
 /** Matches `SHEET_CLOSE_MS` in lib/deferredNavigate.ts — see `handlePress`. */
 const MENU_CLOSE_MS = 320;
 
+/** Until it has been measured. */
 const ESTIMATED_HEIGHT =
-  HEADER_HEIGHT + ROW_MIN_HEIGHT * LONG_PRESS_ACTIONS.length + MENU_PADDING * 2;
+  HEADER_HEIGHT + ROW_WITH_REASON * LONG_PRESS_ACTIONS.length + MENU_PADDING * 2;
 
 function clamp(value: number, min: number, max: number): number {
   if (max < min) return min;
@@ -95,15 +101,19 @@ export interface LongPressAnchor {
 function placeMenu(
   anchor: LongPressAnchor | null | undefined,
   win: { width: number; height: number },
-): { left: number; top: number } {
+  safe: { top: number; bottom: number },
+  measured: number,
+): { left: number; top: number; maxHeight: number } {
+  const first = safe.top + EDGE_MARGIN, last = win.height - safe.bottom - EDGE_MARGIN;
+  const maxHeight = Math.max(ROW_MIN_HEIGHT, last - first), height = Math.min(measured, maxHeight);
   const maxLeft = Math.max(EDGE_MARGIN, win.width - MENU_WIDTH - EDGE_MARGIN);
-  const maxTop = Math.max(EDGE_MARGIN, win.height - ESTIMATED_HEIGHT - EDGE_MARGIN);
 
   if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) {
     // No anchor supplied — centre it rather than guessing at a press point.
     return {
       left: clamp((win.width - MENU_WIDTH) / 2, EDGE_MARGIN, maxLeft),
-      top: clamp((win.height - ESTIMATED_HEIGHT) / 2, EDGE_MARGIN, maxTop),
+      top: clamp((win.height - height) / 2, first, last - height),
+      maxHeight,
     };
   }
 
@@ -111,15 +121,15 @@ function placeMenu(
   const below = anchor.y + ANCHOR_GAP;
   // Prefer below the finger; flip above when it would run off the bottom.
   const top =
-    below + ESTIMATED_HEIGHT <= win.height - EDGE_MARGIN
+    below + height <= last
       ? below
-      : anchor.y - ANCHOR_GAP - ESTIMATED_HEIGHT;
-  return { left, top: clamp(top, EDGE_MARGIN, maxTop) };
+      : anchor.y - ANCHOR_GAP - height;
+  return { left, top: clamp(top, first, last - height), maxHeight };
 }
 
 // ── Row presentation ──────────────────────────────────────────────────────────
 
-const ACTION_ICONS: Record<string, React.ComponentType<{ size?: number; color?: string }>> = {
+const ACTION_ICONS: Record<string, LucideIcon> = {
   meet_here: Users,
   save: Bookmark,
   add_to_trip: CalendarPlus,
@@ -195,6 +205,8 @@ export function MapLongPressMenu({
   onUnavailable,
 }: MapLongPressMenuProps) {
   const win = useWindowDimensions();
+  const { top: safeTop, bottom: safeBottom } = useSafeAreaInsets();
+  const [height, setHeight] = useState(ESTIMATED_HEIGHT);
 
   const items = useMemo(
     () => (visible ? resolveLongPressActions(target, context) : []),
@@ -202,8 +214,8 @@ export function MapLongPressMenu({
   );
 
   const position = useMemo(
-    () => placeMenu(anchor, { width: win.width, height: win.height }),
-    [anchor, win.width, win.height],
+    () => placeMenu(anchor, { width: win.width, height: win.height }, { top: safeTop, bottom: safeBottom }, height),
+    [anchor, win.width, win.height, safeTop, safeBottom, height],
   );
 
   const handlePress = useCallback(
@@ -238,24 +250,26 @@ export function MapLongPressMenu({
     >
       <Pressable
         style={s.backdrop}
-        onPress={onClose}
+        onPress={onClose} onAccessibilityTap={onClose /* VoiceOver: the menu can lie over the middle */}
         accessibilityLabel="Dismiss menu"
         accessibilityRole="button"
         testID="map-long-press-backdrop"
       />
 
       <View
-        style={[s.menu, { left: position.left, top: position.top }]}
+        style={[s.menu, position]}
+        onLayout={(e) => setHeight(Math.ceil(e.nativeEvent.layout.height))}
         accessibilityRole="menu"
         accessibilityLabel={`Actions for ${heading}`}
         testID="map-long-press-menu"
       >
         <View style={s.header}>
-          <Text style={s.heading} numberOfLines={1} testID="map-long-press-title">
+          <Text style={s.heading} numberOfLines={2} testID="map-long-press-title">
             {heading}
           </Text>
         </View>
 
+        <ScrollView testID="map-long-press-rows" style={s.rows} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
         {LONG_PRESS_ACTIONS.map((spec) => {
           const item = longPressItemFor(items, spec.action);
           const enabled = item?.enabled === true;
@@ -276,14 +290,14 @@ export function MapLongPressMenu({
               accessibilityHint={subtitle ?? undefined}
             >
               <View style={[s.rowIcon, !enabled && s.dim]}>
-                <Icon size={icon.s18} color={enabled ? ON_DARK : ON_DARK_FAINT} />
+                <Icon size={19} color={enabled ? mapInk.words : mapInk.quiet} strokeWidth={2.2} />
               </View>
               <View style={s.rowText}>
-                <Text style={[s.rowLabel, !enabled && s.rowLabelDisabled]} numberOfLines={1}>
+                <Text style={[s.rowLabel, !enabled && s.rowLabelDisabled]}>
                   {spec.label}
                 </Text>
                 {subtitle ? (
-                  <Text style={s.rowSubtitle} numberOfLines={2}>
+                  <Text style={s.rowSubtitle}>
                     {subtitle}
                   </Text>
                 ) : null}
@@ -291,6 +305,7 @@ export function MapLongPressMenu({
             </Pressable>
           );
         })}
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -300,83 +315,47 @@ export default MapLongPressMenu;
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-// Dark map chrome (§4), matching MapBottomActions' treatment so the two read as
-// one control surface.
-const MENU_BG = color.deep;
-const MENU_BORDER = 'rgba(255,255,255,0.14)';
-const ON_DARK = color.onInk;
-const ON_DARK_FAINT = 'rgba(250,249,246,0.42)';
-
+// The dark ground of everything over the map (mapLook.ts): round, bold rows, the signs in wells of their own.
 const s = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17,17,15,0.32)',
+    backgroundColor: 'rgba(4,6,8,0.40)',
   },
   menu: {
     position: 'absolute',
     width: MENU_WIDTH,
-    backgroundColor: MENU_BG,
-    borderRadius: radius.lg,
+    backgroundColor: mapChrome.surface,
+    borderRadius: corner.card,
     borderWidth: 1,
-    borderColor: MENU_BORDER,
-    paddingVertical: MENU_PADDING,
-    paddingHorizontal: MENU_PADDING,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.4,
-    shadowRadius: 18,
+    borderColor: mapChrome.hairlineStrong,
+    padding: MENU_PADDING,
+    ...mapChrome.float,
     elevation: 12,
   },
   header: {
     minHeight: HEADER_HEIGHT,
     justifyContent: 'center',
-    paddingHorizontal: space.sm,
-    paddingBottom: space.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: MENU_BORDER,
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 4,
   },
-  heading: {
-    ...t.stamp,
-    color: color.onInkMute,
-    textTransform: 'uppercase',
-  },
+  /** As tall as its rows, or less where the menu has reached its greatest height. */
+  rows: { flexGrow: 0, flexShrink: 1 },
+  heading: { fontSize: 20, lineHeight: 24, fontWeight: '800', letterSpacing: -0.7, color: mapInk.words },
   row: {
     minHeight: ROW_MIN_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
+    gap: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 18,
   },
-  rowPressed: {
-    backgroundColor: 'rgba(255,255,255,0.10)',
-  },
-  rowIcon: {
-    width: icon.s24,
-    alignItems: 'center',
-  },
-  dim: {
-    opacity: 0.55,
-  },
-  rowText: {
-    flex: 1,
-    gap: 2,
-  },
-  rowLabel: {
-    ...t.small,
-    fontSize: 14,
-    fontWeight: '700',
-    color: ON_DARK,
-  },
-  rowLabelDisabled: {
-    color: ON_DARK_FAINT,
-    fontWeight: '600',
-  },
-  rowSubtitle: {
-    ...t.small,
-    fontSize: 11,
-    lineHeight: 14,
-    color: color.onInkMute,
-  },
+  rowPressed: { backgroundColor: mapChrome.surfaceInset },
+  rowIcon: { width: avatar.s38, height: avatar.s38, borderRadius: avatar.s38 / 2, backgroundColor: mapChrome.surfaceInset, alignItems: 'center', justifyContent: 'center' },
+  dim: { backgroundColor: 'transparent' },
+  rowText: { flex: 1 },
+  rowLabel: { fontSize: 17, lineHeight: 21, fontWeight: '700', letterSpacing: -0.35, color: mapInk.words },
+  rowLabelDisabled: { color: mapInk.quiet, fontWeight: '600' },
+  rowSubtitle: { fontSize: 14, lineHeight: 18, letterSpacing: -0.1, color: mapInk.quiet },
 });

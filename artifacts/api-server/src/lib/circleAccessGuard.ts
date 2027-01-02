@@ -7,11 +7,11 @@
  * Guard order (fail-fast):
  *   1. Admin kill switch (fail-CLOSED on DB error → an unreadable stop engages)
  *   2. Viewer is an accepted trip/event member (trip_members or event_rsvps)
- *   3. Target is an accepted trip/event member
+ *   3. Target is an accepted trip/event member (2 and 3: and not across a block with its host, see whoIsStillInCircle)
  *   4. Target has global_enabled + valid consent
  *   5. Target context settings: not off, not paused
  *   6. Mutual block check
- *   7. Target not banned / suspended / deleted
+ *   7. Target's account is open: not banned, suspended, deactivated (deletion asked for) or deleted
  *   8. Presence row: expired → blocked; stale → allowed but flagged
  *
  * Telegraph-only membership does NOT satisfy the check — only rows in
@@ -29,9 +29,10 @@
  * again" instead of "you are not on this trip" now has something to read.
  */
 
+import { circlePresenceExpired, withoutEndedPlace } from "./circlePresenceExpiry.js";
 import { isKillSwitchEngaged } from "./featureFlags.js";
-import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js";
-import { logger as rootLogger } from "./logger.js";
+import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { retainedAccessOf } from "./tripRetainedRecordGuard.js"; import { askOwners } from "./contentOwnerAccounts.js";
+import { errorText, logger as rootLogger } from "./logger.js";
 
 const log = rootLogger.child({ lib: "circleAccessGuard" });
 
@@ -73,7 +74,7 @@ const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
 type MembershipVerdict = "member" | "not_member" | "unavailable";
 
 function describeReadError(error: any): string {
-  return String(error?.message ?? error?.code ?? "db_error");
+  return errorText(error ?? "db_error");
 }
 
 async function isAcceptedContextMember(
@@ -100,7 +101,7 @@ async function isAcceptedContextMember(
     const row = data as { role: string; status?: string | null };
     if (!ACCEPTED_TRIP_ROLES.has(row.role)) return "not_member";
     if (row.status != null && row.status !== "accepted") return "not_member";
-    return "member";
+    return stillInCircle(sc, userId, contextType, contextId);
   }
 
   // Event: require both RSVP going AND a confirmed event_attendees row.
@@ -134,25 +135,25 @@ async function isAcceptedContextMember(
     );
     return "unavailable";
   }
-  return attendeeResult.data ? "member" : "not_member";
+  return attendeeResult.data ? stillInCircle(sc, userId, contextType, contextId) : "not_member";
 }
 
-async function isUserBannedOrSuspended(sc: any, userId: string): Promise<boolean> {
+async function bannedOrSuspended(sc: any, userId: string): Promise<"target_restricted" | "unavailable" | null> {
   try {
     const { data, error } = await sc
       .from("user_account_states")
       .select("state, expires_at")
       .eq("user_id", userId)
       .in("state", ["banned", "suspended", "deleted"]);
-    // Fail-CLOSED: an unreadable account-state table treats the target as
-    // restricted, consistent with the rest of this guard (a DB error denies
-    // presence rather than leaking a possibly-banned user's location).
-    if (error) return true;
-    const rows = (data ?? []) as Array<{ state: string; expires_at: string | null }>;
+    // Fail-CLOSED: an unreadable account-state table denies presence, like the rest of this
+    // guard, and says "unavailable": nothing was read that could call the target restricted.
+    if (error || !Array.isArray(data)) throw error ?? new Error("the account states came back as something other than a row list");
     const now = new Date();
-    return rows.some((r) => r.expires_at == null || new Date(r.expires_at) > now);
-  } catch {
-    return true;
+    const inForce = (data as Array<{ expires_at: string | null }>).some((r) => r.expires_at == null || new Date(r.expires_at) > now);
+    return inForce ? "target_restricted" : null;
+  } catch (err) {
+    log.error({ table: "user_account_states", err: describeReadError(err) }, "account state read failed; answering unavailable rather than target_restricted");
+    return "unavailable";
   }
 }
 
@@ -295,10 +296,10 @@ export async function canViewCirclePresence(
     return { allowed: false, reason: "blocked" };
   }
 
-  // 7. Target not banned / suspended / deleted
-  const targetRestricted = await isUserBannedOrSuspended(sc, targetUserId);
+  // 7. Target not banned / suspended / deleted, and not on the way out: that stands on the profile (closedByAccount)
+  const targetRestricted = (await bannedOrSuspended(sc, targetUserId)) ?? (await closedByAccount(sc, [targetUserId])).get(targetUserId);
   if (targetRestricted) {
-    return { allowed: false, reason: "target_restricted" };
+    return { allowed: false, reason: targetRestricted };
   }
 
   // 8. Load presence row and check expiry / staleness.
@@ -335,7 +336,7 @@ export async function canViewCirclePresence(
     };
 
     // Hard expiry
-    if (row.expires_at && new Date(row.expires_at) < new Date()) {
+    if (circlePresenceExpired(row)) {
       return { allowed: false, reason: "presence_expired" };
     }
 
@@ -348,7 +349,7 @@ export async function canViewCirclePresence(
     return {
       allowed: true,
       isStale,
-      presenceRow: presenceRow as Record<string, any>,
+      presenceRow: withoutEndedPlace(presenceRow as Record<string, any>),
       visibilityMode: effectiveVisibilityMode,
     };
   }
@@ -464,7 +465,7 @@ export async function canBeSeenByViewersBatch(
 
   // 3. Target must be an accepted member (checked ONCE for the whole batch).
   const targetMembership = await isAcceptedContextMember(sc, targetUserId, contextType, contextId);
-  if (targetMembership === "unavailable") return denyAll("unavailable");
+  if (targetMembership === "unavailable" || !(await keepWhoIsStillInCircle(sc, memberViewers, contextType, contextId))) return denyAll("unavailable");
   if (targetMembership !== "member") {
     for (const id of viewers) {
       out.set(id, {
@@ -476,7 +477,7 @@ export async function canBeSeenByViewersBatch(
   }
 
   // 4–8. Target-side rows (fetched once) + viewer-side blocks (one query).
-  const [settingsRes, ctxRes, blocksRes, statesRes, presenceRes] = await Promise.all([
+  const [settingsRes, ctxRes, blocksRes, statesRes, presenceRes, closed] = await Promise.all([
     sc
       .from("circle_visibility_settings")
       .select("global_enabled, visibility_mode, trip_sharing_default, event_sharing_default, is_paused, consent_version, consented_at")
@@ -506,7 +507,7 @@ export async function canBeSeenByViewersBatch(
       .eq("user_id", targetUserId)
       .eq("context_type", contextType)
       .eq("context_id", contextId)
-      .maybeSingle(),
+      .maybeSingle(), closedByAccount(sc, [targetUserId]),
   ]);
 
   // Fail-CLOSED on ANY of the five target-side reads, matching the rule order
@@ -617,9 +618,9 @@ export async function canBeSeenByViewersBatch(
   // caller as a fact about a relationship nobody established.
   const blocksUnreadable = !blocksRes.ok;
   if (blocksUnreadable) {
-    console.warn(
+    log.warn(
+      { detail: blocksRes.ok ? null : blocksRes.reason },
       "canBeSeenByViewersBatch: blocks read FAILED — denying every viewer as unavailable",
-      describeReadError(blocksRes.ok ? null : blocksRes.reason),
     );
   }
   // Every counter-party of a block row touching the target, either way: the
@@ -629,11 +630,11 @@ export async function canBeSeenByViewersBatch(
   // (which denies first, as "unavailable").
   const blockedWithTarget = blocksRes;
 
-  let targetRestricted = false;
+  let targetRestricted: string | undefined;
   {
     const rows = (statesRes.data ?? []) as Array<{ state: string; expires_at: string | null }>;
     const now = new Date();
-    targetRestricted = rows.some((r) => r.expires_at == null || new Date(r.expires_at) > now);
+    targetRestricted = rows.some((r) => r.expires_at == null || new Date(r.expires_at) > now) ? "target_restricted" : closed.get(targetUserId);
   }
 
   // Presence expiry / staleness — evaluated once for the single target row.
@@ -646,7 +647,7 @@ export async function canBeSeenByViewersBatch(
       last_seen_at: string;
       stale_after_secs: number;
     };
-    if (row.expires_at && new Date(row.expires_at) < new Date()) {
+    if (circlePresenceExpired(row)) {
       presenceExpired = true;
     } else {
       const staleThreshold = new Date(
@@ -676,7 +677,7 @@ export async function canBeSeenByViewersBatch(
       continue;
     }
     if (targetRestricted) {
-      out.set(viewerId, { allowed: false, reason: "target_restricted" });
+      out.set(viewerId, { allowed: false, reason: targetRestricted });
       continue;
     }
     if (presenceExpired) {
@@ -686,7 +687,7 @@ export async function canBeSeenByViewersBatch(
     out.set(viewerId, {
       allowed: true,
       isStale,
-      presenceRow,
+      presenceRow: presenceRow && withoutEndedPlace(presenceRow),
       visibilityMode: effectiveVisibilityMode,
     });
   }
@@ -772,8 +773,8 @@ export async function canViewCirclePresenceBatch(
   }
 
   // 4–8. Batched prefetch of every remaining table (one query each).
-  const memberTargets = targets.filter((id) => acceptedTargets.has(id));
-  const [settingsRes, ctxRes, blocksRes, statesRes, presenceRes] = await Promise.all([
+  if (!(await keepWhoIsStillInCircle(sc, acceptedTargets, contextType, contextId))) return denyAll("unavailable"); const memberTargets = targets.filter((id) => acceptedTargets.has(id));
+  const [settingsRes, ctxRes, blocksRes, statesRes, presenceRes, closed] = await Promise.all([
     memberTargets.length > 0
       ? sc
           .from("circle_visibility_settings")
@@ -810,8 +811,11 @@ export async function canViewCirclePresenceBatch(
           .eq("context_type", contextType)
           .eq("context_id", contextId)
           .in("user_id", memberTargets)
-      : Promise.resolve({ data: [] }),
+      : Promise.resolve({ data: [] }), closedByAccount(sc, memberTargets),
   ]);
+  // As in canBeSeenByViewersBatch: whoever paused this trip, is banned or shares nothing says so in one of these reads. Unread is not "nobody did".
+  const unread = Object.entries({ circle_visibility_settings: settingsRes, circle_context_settings: ctxRes, user_account_states: statesRes, circle_presence: presenceRes }).filter(([, r]) => (r as any).error).map(([table]) => table);
+  if (unread.length > 0) { log.error({ failed: unread, contextType, contextId }, "canViewCirclePresenceBatch: target-side read failed; denying every target as unavailable"); return denyAll("unavailable"); }
 
   const settingsById = new Map<string, any>();
   for (const s of (settingsRes.data ?? []) as any[]) settingsById.set(s.user_id as string, s);
@@ -823,9 +827,9 @@ export async function canViewCirclePresenceBatch(
   // denial says "unavailable" rather than naming a block that was never read.
   const blocksUnreadable = !blocksRes.ok;
   if (blocksUnreadable) {
-    console.warn(
+    log.warn(
+      { detail: blocksRes.ok ? null : blocksRes.reason },
       "canViewCirclePresenceBatch: blocks read FAILED — denying every target as unavailable",
-      describeReadError(blocksRes.ok ? null : blocksRes.reason),
     );
   }
   const blocks = blocksRes; // the viewer's counter-parties, either way (an ExclusionSet)
@@ -920,8 +924,8 @@ export async function canViewCirclePresenceBatch(
       continue;
     }
 
-    if (restricted.has(targetUserId)) {
-      out.set(targetUserId, { allowed: false, reason: "target_restricted" });
+    if (restricted.has(targetUserId) || closed.has(targetUserId)) {
+      out.set(targetUserId, { allowed: false, reason: restricted.has(targetUserId) ? "target_restricted" : closed.get(targetUserId) });
       continue;
     }
 
@@ -932,7 +936,7 @@ export async function canViewCirclePresenceBatch(
         last_seen_at: string;
         stale_after_secs: number;
       };
-      if (row.expires_at && new Date(row.expires_at) < new Date()) {
+      if (circlePresenceExpired(row)) {
         out.set(targetUserId, { allowed: false, reason: "presence_expired" });
         continue;
       }
@@ -942,7 +946,7 @@ export async function canViewCirclePresenceBatch(
       out.set(targetUserId, {
         allowed: true,
         isStale: staleThreshold < new Date(),
-        presenceRow,
+        presenceRow: withoutEndedPlace(presenceRow),
         visibilityMode: effectiveVisibilityMode,
       });
       continue;
@@ -957,4 +961,68 @@ export async function canViewCirclePresenceBatch(
   }
 
   return out;
+}
+
+/**
+ * Who of these people is still in the circle of this trip or event. The row that says "member" or "going" does not end
+ * with a block, so it does not decide alone: across a block with the trip's owner or the event's host, in either
+ * direction, the trip or the event is closed to the person (canViewTrip, readEventViewAccess), and its circle with it.
+ * An event of a trusted circle or of a trip is open only to who is in that now, and to those who manage the event.
+ * Nor does the row alone decide after an appeal about a trip that has ended: it gives back the record of the trip, and
+ * a circle is live. Every reader of a trip's circle asks here, so it is said once, and before the organizer is looked at.
+ * Throws with status 503 when it cannot be read: then nothing is answered and nobody is told.
+ */
+export async function whoIsStillInCircle(sc: any, contextType: ContextType, contextId: string, userIds: readonly string[]): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  if (contextType === "event") return whoMayHearOfEvent(sc, contextId, userIds);
+  const [{ data: trip, error: tripError }, { data: seats, error: seatsError }] = await Promise.all([
+    sc.from("trips").select("owner_id").eq("id", contextId).maybeSingle(),
+    sc.from("trip_members").select("user_id, permissions").eq("trip_id", contextId).in("user_id", [...userIds]),
+  ]);
+  const error = tripError ?? seatsError;
+  const recordOnly = new Set(((seats ?? []) as Array<{ user_id: string; permissions?: unknown }>).filter((seat) => retainedAccessOf(seat) === "retained_record_only").map((seat) => seat.user_id));
+  const onTrip = userIds.filter((id) => !recordOnly.has(id));
+  if (!error && trip?.owner_id === null) return new Set(onTrip); // the organizer deleted the account: there is nobody to have a block with
+  const ownerId: string | undefined = trip?.owner_id;
+  const blocked = error || !ownerId ? null : await readBlockExclusions(sc, ownerId, { among: onTrip.filter((id) => id !== ownerId) });
+  if (!blocked?.ok) throw Object.assign(new Error(`whether somebody is still in the circle of a trip could not be read: ${describeReadError(error ?? blocked?.reason ?? "no trip")}`), { status: 503, code: "degraded_unavailable" });
+  return new Set(onTrip.filter((id) => !isExcluded(blocked, id)));
+}
+
+/** Takes out of `members` whoever is not in the circle any more. False when that cannot be read. */
+async function keepWhoIsStillInCircle(sc: any, members: Set<string>, contextType: ContextType, contextId: string): Promise<boolean> {
+  try {
+    const still = await whoIsStillInCircle(sc, contextType, contextId, [...members]);
+    for (const id of [...members]) if (!still.has(id)) members.delete(id);
+    return true;
+  } catch (err) {
+    log.error({ contextType, contextId, err: describeReadError(err) }, "who is still in the circle could not be read; answering unavailable");
+    return false;
+  }
+}
+
+/**
+ * Of these people, those that the viewer may see there and who are there now, for a number that is shown without the list:
+ * not whoever paused, and not whoever has been silent for too long. What cannot be read counts nobody.
+ */
+export async function whoIsSeenThere(sc: any, viewerId: string, userIds: string[], contextType: ContextType, contextId: string): Promise<string[]> {
+  const seen = await canViewCirclePresenceBatch(sc, viewerId, userIds, contextType, contextId);
+  return [...seen].flatMap(([id, there]) => {
+    const row = there.allowed ? there.presenceRow as { status?: string; is_stale?: boolean } | null | undefined : null;
+    return row && !(there as { isStale?: boolean }).isStale && !row.is_stale && row.status !== "paused" ? [id] : [];
+  });
+}
+
+async function stillInCircle(sc: any, userId: string, contextType: ContextType, contextId: string): Promise<MembershipVerdict> {
+  const one = new Set([userId]);
+  return !(await keepWhoIsStillInCircle(sc, one, contextType, contextId)) ? "unavailable" : one.has(userId) ? "member" : "not_member";
+}
+
+/**
+ * Of these people, those whose account closes their status to everybody else, with the reason that a guard answers with.
+ * A ban stands in `user_account_states`; that somebody is deactivated or asked for deletion stands on the profile alone.
+ */
+async function closedByAccount(sc: any, userIds: string[]): Promise<Map<string, "target_restricted" | "unavailable">> {
+  const { refused } = await askOwners(sc, null, userIds, log, "a circle status");
+  return new Map([...refused].map(([id, why]) => [id, why === "owner_unreadable" ? "unavailable" : "target_restricted"]));
 }

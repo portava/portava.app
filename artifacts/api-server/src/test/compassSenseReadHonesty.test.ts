@@ -202,7 +202,7 @@ function baseStore(level = "active"): Record<string, Row[]> {
 
 function seedSavedEvent(s: Record<string, Row[]>): void {
   s.event_saves = [{ event_id: "evt-1", user_id: USER_ID }];
-  s.events = [{ id: "evt-1", title: "Night market", starts_at: iso(60 * 60_000), state: "published" }];
+  s.events = [{ id: "evt-1", title: "Night market", starts_at: iso(60 * 60_000), state: "published", host_id: "a-host", visibility: "public" }];
 }
 
 function seedLeaveEarlier(s: Record<string, Row[]>): void {
@@ -226,11 +226,11 @@ function seedCircleChange(s: Record<string, Row[]>): void {
  * 45 + 1mm is fog (neither rainy nor clear — silent).
  */
 function seedTripDay(s: Record<string, Row[]>, city: string, weatherCode = 45, precip = 1): void {
-  s.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active" }];
+  s.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active", timezone: "UTC" }];
   s.trip_members = [];
   s.trip_plan_items = [{
     id: "pi-1", trip_id: "trip-1", title: "Dinner", day_date: TODAY,
-    starts_at: iso(4 * 60 * 60_000), status: "planned", removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-visible fixture plan
+    starts_at: iso(4 * 60 * 60_000), source_type: "manual", category: "activity", status: "planned", removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-visible fixture plan
   }];
   s.weather_cache = [{
     destination: city.toLowerCase(),
@@ -517,10 +517,11 @@ describe("B2. GET /compass/sense/nudges never answers [] over a failed read", ()
   beforeEach(() => { ANCHOR = Date.now(); });
 
   it("healthy twin: the shipped body, byte for byte", async () => {
-    const s = baseStore();
+    const s = baseStore(), EVENT = "e0000000-0000-4000-8000-000000000001";
+    s.events = [{ id: EVENT, host_id: USER_ID, state: "open", visibility: "public" }]; // the text is shown while the event is open to the person
     s.compass_sense_nudges = [{
       id: "n-1", user_id: USER_ID, nudge_type: "saved_event_starting", category: "events",
-      title: "Saved event starting soon", body: "Night market starts soon.", action_url: "/event/evt-1",
+      title: "Saved event starting soon", body: "Night market starts soon.", action_url: `/event/${EVENT}`,
       confidence: null, created_at: iso(-60_000),
     }];
     _setTestClient(makeFakeClient(s), true);
@@ -530,7 +531,7 @@ describe("B2. GET /compass/sense/nudges never answers [] over a failed read", ()
       r.text,
       JSON.stringify({ compassEnabled: true, nudges: [{
         id: "n-1", type: "saved_event_starting", category: "events", title: "Saved event starting soon",
-        body: "Night market starts soon.", actionUrl: "/event/evt-1", confidence: null, createdAt: iso(-60_000),
+        body: "Night market starts soon.", actionUrl: `/event/${EVENT}`, confidence: null, createdAt: iso(-60_000),
       }] }),
     );
   });

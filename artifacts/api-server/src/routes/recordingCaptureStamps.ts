@@ -2,7 +2,7 @@ import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { isUuid } from '../lib/followDecisions.js';
-import { requireUser, sendError, isAcceptedTripMember } from '../lib/http.js';
+import { requireUser, sendError, isLiveTripMember } from '../lib/http.js';
 import { canReadPost, needsFollowerCheck, needsTripMembershipCheck } from '../lib/postVisibility.js';
 import { excludePrivateAuthorPosts } from '../lib/privacyFilter.js';
 import { readPairDirections } from '../lib/exclusionSet.js';
@@ -40,7 +40,7 @@ async function publicationReadable(sc: any, viewer: string, type: RecordingTarge
   const author=await resolveAccountRestriction(sc,post.author_id);
   if (author.state!=='ok') throw new Error('author_unavailable');
   if (author.accountStatus!=='active' || author.restriction.kind!=='none') return false;
-  const member=needsTripMembershipCheck(post,viewer) && await isAcceptedTripMember(sc,post.trip_id,viewer);
+  const member=needsTripMembershipCheck(post,viewer) && await isLiveTripMember(sc,post.trip_id,viewer);
   let follows=false;
   if (needsFollowerCheck(post,viewer)) {
     const readFollow=await sc.from('user_follows').select('following_id').eq('following_id',post.author_id).eq('follower_id',viewer).maybeSingle();

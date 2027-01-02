@@ -17,20 +17,18 @@
  */
 import React, { useState, useCallback } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Check, CircleX, DoorOpen, Earth, Footprints, KeyRound, Lock, MapPinCheck, Sun, ThumbsUp, Users, type LucideIcon } from 'lucide-react-native';
 import {
   GEM_CONTRIBUTION_ACTIONS,
   type GemContributionType,
-  type GemContributionTone,
   type GemState,
   type GemConfidence,
 } from '../../lib/gems/gemStateDisplay.ts';
-import { contributeToGem } from '../../services/hiddenGems.ts';
+import { contributeToGem } from '../../services/hiddenGems.ts'; import { brand, corner, voice } from '../../theme/brand.ts';
 
-const TONE_FG: Record<GemContributionTone, string> = {
-  positive: '#6FD39A',
-  neutral: '#9DB8E8',
-  caution: '#E8B24D',
+const MARKS: Record<GemContributionType, LucideIcon> = {
+  still_here: MapPinCheck, still_worth_it: ThumbsUp, access_changed: KeyRound, closed: CircleX, too_crowded: Users,
+  seasonal: Sun, harder_to_reach: Footprints, better_entrance: DoorOpen, no_longer_hidden: Earth,
 };
 
 export interface GemContributeSectionProps {
@@ -65,16 +63,16 @@ export function GemContributeSection({ gemId, isAuthed, onContributed, originMed
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>Been here recently?</Text>
+      <Text accessibilityRole="header" style={styles.title}>Been here recently?</Text>
       <Text style={styles.subtitle}>
-        Share what you found — it helps keep this gem accurate. One update is an
+        Share what you found. It helps keep this gem accurate. One update is an
         observation, not the final word.
       </Text>
 
       {!isAuthed ? (
         <View style={styles.signedOut}>
-          <Ionicons name="lock-closed-outline" size={15} color="#8A9BB5" />
-          <Text style={styles.signedOutText}>Sign in to share an update.</Text>
+          <Lock size={18} strokeWidth={2.3} color={brand.paper} />
+          <Text style={styles.feedback}>Sign in to share an update.</Text>
         </View>
       ) : (
         <>
@@ -82,30 +80,17 @@ export function GemContributeSection({ gemId, isAuthed, onContributed, originMed
             {GEM_CONTRIBUTION_ACTIONS.map((action) => {
               const isThis = submit.kind === 'submitting' && submit.type === action.type;
               const isDoneThis = submit.kind === 'done' && submit.type === action.type;
-              const fg = TONE_FG[action.tone];
+              const Mark = isDoneThis ? Check : MARKS[action.type], fg = isDoneThis ? brand.ink : brand.paper;
               return (
                 <Pressable
                   key={action.type}
-                  style={({ pressed }) => [
-                    styles.chip,
-                    { borderColor: `${fg}55` },
-                    isDoneThis && { backgroundColor: `${fg}22`, borderColor: `${fg}99` },
-                    pressed && styles.chipPressed,
-                  ]}
+                  style={({ pressed }) => [styles.chip, isDoneThis && styles.chipDone, pressed && styles.chipPressed]}
                   onPress={() => handlePress(action.type)}
                   disabled={submit.kind === 'submitting'}
                   accessibilityRole="button"
-                  accessibilityLabel={action.description}
+                  accessibilityLabel={action.description} accessibilityState={{ busy: isThis }}
                 >
-                  {isThis ? (
-                    <ActivityIndicator size="small" color={fg} />
-                  ) : (
-                    <Ionicons
-                      name={(isDoneThis ? 'checkmark-circle' : action.icon) as any}
-                      size={14}
-                      color={fg}
-                    />
-                  )}
+                  {isThis ? <ActivityIndicator size="small" color={fg} /> : <Mark size={18} strokeWidth={2.3} color={fg} />}
                   <Text style={[styles.chipText, { color: fg }]}>{action.label}</Text>
                 </Pressable>
               );
@@ -115,12 +100,12 @@ export function GemContributeSection({ gemId, isAuthed, onContributed, originMed
           {submit.kind === 'done' ? (
             <Text style={styles.feedback}>
               {submit.already
-                ? "You'd already shared this — thanks for confirming."
-                : 'Thanks — your observation was noted.'}
+                ? "You'd already shared this. Thanks for confirming."
+                : 'Thanks, your observation was noted.'}
             </Text>
           ) : null}
           {submit.kind === 'error' ? (
-            <Text style={styles.feedbackError}>Could not save that just now. Try again.</Text>
+            <Text accessibilityRole="alert" style={[styles.feedback, styles.feedbackError]}>Could not save that just now. Try again.</Text>
           ) : null}
         </>
       )}
@@ -129,65 +114,16 @@ export function GemContributeSection({ gemId, isAuthed, onContributed, originMed
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: '#13213A',
-    borderRadius: 16,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    padding: 16,
-    gap: 6,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#E8F0FE',
-  },
-  subtitle: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#8A9BB5',
-    marginBottom: 6,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 36,
-  },
-  chipPressed: {
-    opacity: 0.7,
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  feedback: {
-    fontSize: 13,
-    color: '#6FD39A',
-    marginTop: 8,
-  },
-  feedbackError: {
-    fontSize: 13,
-    color: '#FF6B6B',
-    marginTop: 8,
-  },
-  signedOut: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  signedOutText: {
-    fontSize: 13,
-    color: '#8A9BB5',
-  },
+  // An ink card of its own: it stands on the white gem page and in the dark panel of Roam alike.
+  card: { backgroundColor: brand.ink, borderRadius: corner.card, marginHorizontal: 16, padding: 22, gap: 8 },
+  title: { ...voice.section, color: brand.paper },
+  subtitle: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.onInk, marginBottom: 10 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, borderRadius: 23, paddingHorizontal: 16, backgroundColor: brand.inkLine },
+  chipDone: { backgroundColor: brand.orange },
+  chipPressed: { opacity: 0.8, transform: [{ scale: 0.975 }] },
+  chipText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25 },
+  feedback: { flexShrink: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.paper, marginTop: 6 },
+  feedbackError: { color: brand.accent },
+  signedOut: { flexDirection: 'row', alignItems: 'center', gap: 9 },
 });

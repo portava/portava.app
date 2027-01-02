@@ -39,6 +39,7 @@
  * FAIL cases were RED on the pre-fix tree (events.ts 7322 lines, sha256
  * 9b50543af0e81aef…); CONTROL cases pin answers that must not move.
  */
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -54,7 +55,7 @@ import { runSweep, _resetStatus } from "../lib/eventWaitlistSweeper.js";
 import eventsRouter from "../routes/events.js";
 import { makeSchemaStrictClient, type Seed, type Row } from "./helpers/schemaStrictSupabase.js";
 import { orPredicate } from "./helpers/postgrestOrFilter.js";
-import { projectionKeys, projectRow } from "./helpers/selectProjection.js";
+import { projectionKeys, projectRow } from "./helpers/selectProjection.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 // ── people, event, tokens ─────────────────────────────────────────────────────
 const HOST = "d1111111-1111-4111-8111-111111111101";
@@ -71,7 +72,7 @@ const FAIL = { message: "simulated failure", code: "57014" };
 const FUTURE = "2099-01-01T00:00:00.000Z"; // a live offer
 const PAST   = "2001-01-01T00:00:00.000Z"; // a lapsed offer
 const at = (n: number) => new Date(Date.UTC(2026, 9, 4, 0, 0, n)).toISOString();
-
+const STARTS_AT = new Date(Date.now() + 30 * 86_400_000).toISOString(); // the event is still a month away
 type Flag = "on" | "off" | "absent" | "unreadable";
 interface WorldOpts {
   flag?: Flag;
@@ -98,7 +99,7 @@ function world(o: WorldOpts = {}): { seed: Seed; flag: Flag } {
     feature_flags: flags,
     events: [{
       id: EV, host_id: HOST, title: "Rooftop quiz", description: null, state: o.state ?? "waitlist", visibility: o.visibility ?? "public", city: "Lisbon", country: "PT",
-      location_name: "Miradouro", location_lat: 38.7, location_lng: -9.1, starts_at: "2030-01-01T00:00:00.000Z", ends_at: null, chat_enabled: false, chat_thread_id: null,
+      location_name: "Miradouro", location_lat: 38.7, location_lng: -9.1, starts_at: STARTS_AT, ends_at: null, chat_enabled: false, chat_thread_id: null,
       waitlist_enabled: o.waitlistEnabled ?? true, max_attendees: o.max ?? 2, going_count: (o.going ?? [A1]).length, waitlist_count: (o.queue ?? []).length, avg_rating: null, review_count: 0,
       rsvp_closed: false, verified_only: false, trust_score_min: null, age_min: null, age_max: null, circle_id: null, trip_id: null, attendee_comments_enabled: true,
       show_exact_location: true, price_type: "free", price_url: null, ticket_url: null, featured: false, created_at: at(1), updated_at: at(1),
@@ -172,9 +173,10 @@ function install(w: { seed: Seed; flag: Flag }, o: { overrides?: Record<string, 
   };
   const client = {
     from,
-    rpc: () => Promise.resolve({ data: null, error: { message: "no rpc in this double" } }),
+    rpc: (fn?: string) => Promise.resolve(fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: { message: "no rpc in this double" } }),
     auth: { getUser: async (token: string) => (TOKENS[token] ? { data: { user: { id: TOKENS[token] } }, error: null } : { data: { user: null }, error: { message: "bad token", status: 401 } }) },
   };
+  installEventManagerRpc(client, HOST);
   _setTestClient(client, true);
   _setTestServiceClient(client as any);
   return { seed, strict, statements, client };
@@ -317,6 +319,28 @@ describe("B3.2 — the accept route's expired and visibility-refused branches re
   // One seat free (A1 of 2), reserved by W1's offer; W2, W3 queued.
   const lapsed = { going: [A1], queue: [[W1, 1, PAST], [W2, 2, null], [W3, 3, null]] as Array<[string, number, string | null]> };
 
+  it("refuses a still-pending fallback acceptance if the offer expires during eligibility checks", async () => {
+    const originalClock = Date.now;
+    const cutoffMs = Date.parse(FUTURE);
+    let elapsed = false;
+    const seeded = world({ going: [A1] });
+    Object.assign(seeded.seed.events![0]!, { starts_at: "2100-01-01T00:00:00.000Z" }); // the event is still ahead when the offer ends
+    const d = install(seeded, { overrides: {
+      events: () => { elapsed = true; return null; },
+    } });
+    Date.now = () => elapsed ? cutoffMs : cutoffMs - 1;
+    try {
+      const response = await accept();
+      assert.equal(elapsed, true, "the route checked the event after reading the live offer");
+      assert.equal(response.status, 403, response.raw);
+      assert.equal(response.body.message, "Your spot offer has expired");
+      assert.deepEqual(goingIds(d.seed), [A1]);
+      assert.equal(pushes.length, 0);
+    } finally {
+      Date.now = originalClock;
+    }
+  });
+
   it("EX-on CONTROL: W1's offer lapsed → 403 expired, W1 removed, W2 offered and told, no reopen", async () => {
     const d = install(world({ ...lapsed, flag: "on" })); const r = await accept(); await settle();
     assert.equal(r.status, 403, r.raw); assert.equal(r.body.message, "Your spot offer has expired");
@@ -395,7 +419,7 @@ describe("B3.3 — a host's approval does not take a seat the event holds for it
   const legacy = () => call("PATCH", `/events/${EV}/requests/${REQ}`, "host", { action: "approve" });
   const modern = () => call("POST", `/events/${EV}/join-requests/${JR}/approve`, "host", {});
   const ROUTES: Array<[string, () => Promise<{ status: number; body: any; raw: string }>, string, string]> = [
-    ["PATCH /requests/:userId", legacy, '{"ok":true,"action":"approve","status":"waitlisted"}', '{"ok":true,"action":"approve","status":"approved_pending_capacity"}'],
+    ["PATCH /requests/:userId", legacy, `{"ok":true,"eventId":"${EV}","userId":"${REQ}","action":"approve","status":"waitlisted"}`, `{"ok":true,"eventId":"${EV}","userId":"${REQ}","action":"approve","status":"approved_pending_capacity"}`],
     ["POST /join-requests/:id/approve", modern, '{"ok":true,"status":"waitlisted"}', '{"ok":true,"status":"approved_pending_capacity"}'],
   ];
   for (const [name, approve, waitlisted, pending] of ROUTES) {
@@ -418,9 +442,9 @@ describe("B3.3 — a host's approval does not take a seat the event holds for it
       assert.equal(`${r.status} ${r.raw}`, `200 ${pending}`);
       assert.deepEqual(goingIds(d.seed), [A1]); assert.equal(queueRow(d.seed, REQ), null);
     });
-    it(`HA0 ${name} CONTROL: an OPEN event with room → the requester is seated, the body byte-identical to the pre-fix tree`, async () => {
+    it(`HA0 ${name} CONTROL: an OPEN event with room → the requester is seated, the body as before but for the event and person it names now`, async () => {
       const d = install(world({ going: [A1], joinRequest: true, state: "open", queue: [] })); const r = await approve(); await settle();
-      assert.equal(`${r.status} ${r.raw}`, name.startsWith("PATCH") ? '200 {"ok":true,"action":"approve"}' : '200 {"ok":true,"status":"approved"}');
+      assert.equal(`${r.status} ${r.raw}`, name.startsWith("PATCH") ? `200 {"ok":true,"eventId":"${EV}","userId":"${REQ}","action":"approve"}` : '200 {"ok":true,"status":"approved"}');
       assert.deepEqual(goingIds(d.seed).sort(), [A1, REQ].sort());
     });
     it(`HA4 ${name} CONTROL: full by count (A1, A2 of 2) → waitlisted, as before`, async () => {
@@ -439,4 +463,93 @@ describe("B3.3 — a host's approval does not take a seat the event holds for it
     assert.equal(a.status, 403, a.raw); assert.equal(a.body.message, SPOT_FILLED);
     assert.deepEqual(liveOffers(d.seed), []); assert.deepEqual(noticesTo(d), []);
   });
+});
+
+describe("Admission must be acknowledged before attendee, trust, queue and notification effects", () => {
+  const open = () => {
+    const w = world({ state: "open", going: [A1], queue: [], joinRequest: true });
+    w.seed.event_invites.push({ id: JR, event_id: EV, inviter_id: HOST, invitee_id: W1, status: "pending" }); w.seed.event_activity_log.push(invitationRecord({ id: JR, event_id: EV, inviter_id: HOST, invitee_id: W1 }));
+    return w;
+  };
+  const fail = (code: string): Override => calls => isWrite(calls) ? { data: null, error: { code, message: "private failure" } } : null;
+  function noEffects(d: Rig) {
+    assert.deepEqual(d.statements.filter(({table, calls}) => isWrite(calls) &&
+      ["event_attendees","notifications","trust_events","events","event_waitlist","event_activity_log","chat_members"].includes(table)), []);
+  }
+  for (const [path, method, who, body] of [
+    ["rsvp", "POST", "w1", { status: "going" }],
+    ["join", "POST", "w1", {}],
+    [`attendees/${REQ}/status`, "PATCH", "host", { status: "going" }],
+    [`requests/${REQ}`, "PATCH", "host", { action: "approve" }],
+    [`join-requests/${JR}/approve`, "POST", "host", {}],
+    [`invites/${JR}/accept`, "POST", "w1", {}],
+  ] as const) {
+    for (const [code, expected] of [["P4337", 409], ["57014", 500]] as const) {
+      it(`${path} refuses ${code} on the seat write`, async () => {
+        const d = install(open(), { overrides: { event_rsvps: fail(code) } });
+        const r = await call(method, `/events/${EV}/${path}`, who, body); await settle();
+        assert.equal(r.status, expected, r.raw);
+        assert.doesNotMatch(r.raw, /private failure/);
+        assert.deepEqual(goingIds(d.seed), [A1]);
+        noEffects(d);
+      });
+    }
+  }
+  for (const [table, path, who] of [
+    ["event_invites", `invites/${JR}/accept`, "w1"],
+    ["event_join_requests", `join-requests/${JR}/approve`, "host"],
+  ]) {
+    for (const lost of [false,true]) it(`${table} requires a pending row to actually change (error=${lost})`, async () => {
+      const d = install(open(), { overrides: { [table]: lost ? fail("57014") : (calls: Call[]) =>
+        isWrite(calls) ? { data: [], error: null } : null } });
+      const r = await call("POST", `/events/${EV}/${path}`, who, {});
+      assert.equal(r.status, lost ? 500 : 409, r.raw);
+      assert.deepEqual(goingIds(d.seed), [A1]);
+      noEffects(d);
+    });
+  }
+  for (const [method, path, who] of [["DELETE", "rsvp", "w1"],["POST", "leave", "w1"],["DELETE", `attendees/${W1}`, "host"]]) {
+    it(`${path} cannot release a seat on failed removal`, async () => {
+      const d = install(world({ going: [W1, A1], queue: [[W2, 1, null]] }), { overrides: { event_rsvps: fail("57014") } });
+      const r = await call(method, `/events/${EV}/${path}`, who);
+      assert.equal(r.status, 500, r.raw);
+      noEffects(d);
+    });
+  }
+  for (const path of ["checkin", `attendance/${W1}`, `noshow/${W1}`]) {
+    it(`${path} refuses a withdrawn Going RSVP at write time`, async () => {
+      const w = world({ going: [W1], queue: [] });
+      Object.assign(w.seed.events[0], { state: "started", starts_at: new Date(Date.now()-60_000).toISOString() });
+      const d = install(w, { overrides: { event_attendee_states: fail("P4338") } });
+      const r = await call("POST", `/events/${EV}/${path}`, path === "checkin" ? "w1" : "host", {});
+      await settle();
+      assert.equal(r.status, 409, r.raw);
+      noEffects(d);
+    });
+  }
+});
+
+describe("A lost admission reply cannot move an attendee back into the queue", () => {
+  for (const path of ["rsvp","join"]) {
+    it(`${path} after the event filled`, async () => {
+      const w = world({ state: "full", going: [A1,W1], queue: [[W2,1,null]] });
+      w.seed.event_attendees!.push({ event_id: EV, user_id: W1 }); // the first request finished: nothing is missing
+      const d = install(w);
+      const r = await call("POST", `/events/${EV}/${path}`, "w1", { status: "going" });
+      assert.equal(r.status,200,r.raw);
+      assert.deepEqual(r.body,path === "rsvp" ? { status:"going", eventId:EV } : { ok:true });
+      assert.equal(d.statements.some(s => isWrite(s.calls)),false);
+    });
+  }
+  for (const path of ["roles", `block-user/${W1}`]) {
+    it(`${path} preserves the ban but reports an unconfirmed seat removal`, async () => {
+      const d = install(world({ going:[W1], queue:[] }), { overrides: {
+        event_rsvps: calls => has(calls,"delete") ? { data:null, error:FAIL } : null,
+      } });
+      const r = await call("POST", `/events/${EV}/${path}`, "host", { userId:W1, role:"banned" });
+      assert.equal(r.status,503,r.raw);
+      assert.ok(d.seed.event_roles.some(row => row.user_id === W1 && row.role === "banned"));
+      assert.deepEqual(goingIds(d.seed),[W1]);
+    });
+  }
 });

@@ -1309,7 +1309,7 @@ describe("background correction sweep", () => {
           eq()          { return chain; },
           maybeSingle() { maybeSingleCalls += 1; return chain; },
           async upsert(_row: any) {
-            return { error: { message: "transient DB write failure" } };
+            return { error: { code: "57014", message: "transient DB write failure" } };
           },
           then(resolve: (v: any) => void) {
             // Both the correction probe and readDbCache paths see a deleted row.
@@ -1377,7 +1377,7 @@ describe("background correction sweep", () => {
           eq()          { return chain; },
           maybeSingle() { maybeSingleCalls += 1; return chain; },
           async upsert(_row: any) {
-            return { error: { message: "transient DB write failure" } };
+            return { error: { code: "57014", message: "transient DB write failure" } };
           },
           then(resolve: (v: any) => void) {
             resolve({ data: null, error: null });
@@ -1433,12 +1433,12 @@ describe("background correction sweep", () => {
     );
     assert.equal(
       persistFailedLines[0].error,
-      "transient DB write failure",
-      "persist_failed must carry the readable error message from the failed upsert",
+      "57014",
+      "persist_failed must carry the code of the failed upsert, and not its text, which can repeat the row",
     );
   });
 
-  it("persist_failed carries the thrown error's message when the writeDbCache upsert throws", async () => {
+  it("persist_failed carries the thrown error's code when the writeDbCache upsert throws", async () => {
     // Step 1: seed in-memory cache with an initial positive result.
     _setGeocodeFetchForTests(fakeNominatim({
       "banff": { country_code: "ca", country: "Canada" },
@@ -1458,7 +1458,7 @@ describe("background correction sweep", () => {
           eq()          { return chain; },
           maybeSingle() { return chain; },
           async upsert(_row: any) {
-            throw new Error("connection reset during upsert");
+            throw Object.assign(new Error("connection reset during upsert"), { code: "ECONNRESET" });
           },
           then(resolve: (v: any) => void) {
             resolve({ data: null, error: null });
@@ -1513,8 +1513,8 @@ describe("background correction sweep", () => {
     );
     assert.equal(
       persistFailedLines[0].error,
-      "connection reset during upsert",
-      "persist_failed must carry the thrown error's message so operators can diagnose the outage",
+      "ECONNRESET",
+      "persist_failed must carry the thrown error's code so operators can diagnose the outage",
     );
   });
 

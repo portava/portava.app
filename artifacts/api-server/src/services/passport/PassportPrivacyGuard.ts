@@ -10,12 +10,14 @@
  *   - Visibility tiers: public > circle_only > trip_crew > private
  */
 
+import { isTableAbsentError } from "../../lib/tableAbsence.js";
+
 export type VisibilityTier = "public" | "circle_only" | "trip_crew" | "private";
 
 // ── TABLE 24 owner field opt-outs (§22) ──────────────────────────────────────
 
 /**
- * The owner's TABLE 24 location opt-outs (§22) from `profile_privacy_settings`.
+ * The owner's TABLE 24 opt-outs (§22) from `profile_privacy_settings`: location, stamps, coming trips.
  * Only the columns that actually exist there are read — nothing is invented.
  *
  * This lives in the guard (not in one consumer) because MORE THAN ONE passport
@@ -29,9 +31,11 @@ export interface OwnerFieldVisibility {
   showHomeCountry: boolean;
   /** profile_privacy_settings.show_current_city — gates any disclosure of the owner's current city. */
   showCurrentCity: boolean;
+  /** Null distinguishes an unreadable setting from an explicit opt-out. */
+  showStamps: boolean | null; /** show_upcoming_trips — gates, for others, the plans and what else tells of a trip that is not over. */ showUpcomingTrips: boolean; /** show_past_trips — the same for trips that are over. */ showPastTrips: boolean;
 }
 
-const OWNER_FIELDS_HIDDEN: OwnerFieldVisibility = { showHomeCountry: false, showCurrentCity: false };
+const OWNER_FIELDS_HIDDEN: OwnerFieldVisibility = { showHomeCountry: false, showCurrentCity: false, showStamps: null, showUpcomingTrips: false, showPastTrips: false };
 
 /**
  * Load the owner's location opt-outs. The model is show-by-default, so an
@@ -47,14 +51,15 @@ export async function loadOwnerFieldVisibility(
   try {
     const { data, error } = await sc
       .from("profile_privacy_settings")
-      .select("show_home_country, show_current_city")
+      .select("show_home_country, show_current_city, show_stamps, show_upcoming_trips, show_past_trips")
       .eq("user_id", userId)
       .maybeSingle();
-    if (error) return OWNER_FIELDS_HIDDEN;
+    if (error) return isTableAbsentError(error) ? { ...OWNER_FIELDS_HIDDEN, showStamps: true } : OWNER_FIELDS_HIDDEN;
     const row = (data as any) ?? null;
     return {
       showHomeCountry: row?.show_home_country !== false,
       showCurrentCity: row?.show_current_city !== false,
+      showStamps: row?.show_stamps !== false, showUpcomingTrips: row?.show_upcoming_trips !== false, showPastTrips: row?.show_past_trips !== false,
     };
   } catch {
     return OWNER_FIELDS_HIDDEN;
@@ -65,7 +70,7 @@ export async function loadOwnerFieldVisibility(
 export type CallerContext =
   | "owner"         // viewing own passport
   | "circle"        // in owner's trusted circle
-  | "trip_crew"     // on a trip together with owner
+  | "trip_crew" | "circle_and_trip_crew" // on a trip together with owner; the second is in the circle as well
   | "public";       // no special relationship
 
 /**
@@ -78,8 +83,8 @@ export function isVisible(
 ): boolean {
   if (callerCtx === "owner") return true;
   if (visibility === "public") return true;
-  if (visibility === "circle_only") return callerCtx === "circle";
-  if (visibility === "trip_crew") return callerCtx === "trip_crew";
+  if (visibility === "circle_only") return isInCircle(callerCtx);
+  if (visibility === "trip_crew") return isOnTripTogether(callerCtx);
   return false; // private
 }
 
@@ -242,7 +247,7 @@ export function isVisibleV2(
 ): boolean {
   if (callerCtx === "owner") return true;
   if (visibility === "public") return true;
-  if (visibility === "friends_only") return callerCtx === "circle" || callerCtx === "trip_crew";
+  if (visibility === "friends_only") return isInCircle(callerCtx) || isOnTripTogether(callerCtx);
   return false; // private
 }
 
@@ -258,4 +263,46 @@ export function filterStampsV2<T extends { visibility: string }>(
   return stamps.filter((s) =>
     isVisibleV2(s.visibility as StampV2VisibilityTier, callerCtx),
   );
+}
+
+
+// Same default as profileVisibility. An absent settings row (or a legacy
+// installation without the table) uses the default. An unreadable result
+// withholds other people's collections. Feeds use one lookup per page.
+export async function readStampsHiddenOwners(
+  sc: { from: (table: string) => any },
+  ownerIds: readonly string[],
+): Promise<Set<string> | null> {
+  if (ownerIds.length === 0) return new Set();
+  try {
+    const { data, error } = await sc
+      .from("profile_privacy_settings")
+      .select("user_id, show_stamps")
+      .in("user_id", ownerIds)
+      .eq("show_stamps", false);
+    if (error) return isTableAbsentError(error) ? new Set() : null;
+    if (!Array.isArray(data) || data.some(row => typeof row?.user_id !== "string" || row.show_stamps !== false)) return null;
+    return new Set(data.map(row => row.user_id));
+  } catch {
+    return null;
+  }
+}
+
+export async function mayShowCollectedStamps(sc: { from: (table: string) => any }, ownerId: unknown): Promise<boolean> {
+  if (typeof ownerId !== "string" || !ownerId) return false;
+  const hidden = await readStampsHiddenOwners(sc, [ownerId]);
+  return hidden !== null && !hidden.has(ownerId);
+}
+
+/**
+ * A caller can be in the owner's circle, on a trip together with them, or both.
+ * An item for the one or the other asks these two and never compares the
+ * context itself, so that being both takes nothing away.
+ */
+export function isInCircle(callerCtx: CallerContext): boolean {
+  return callerCtx === "circle" || callerCtx === "circle_and_trip_crew";
+}
+
+export function isOnTripTogether(callerCtx: CallerContext): boolean {
+  return callerCtx === "trip_crew" || callerCtx === "circle_and_trip_crew";
 }

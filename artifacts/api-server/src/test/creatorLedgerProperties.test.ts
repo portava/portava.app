@@ -263,7 +263,7 @@ describe("the pre-money boundary", () => {
     const r = buildBookingEntries({ ...BOOKING, collectedMinor: 2000 });
     assert.equal(r.status, "refused");
     assert.equal((r as any).reason, "collection_not_recordable",
-      "`09` §1: Portava moves no money — a collection has no funding source to book against");
+      "`09` §1: Rumazi moves no money — a collection has no funding source to book against");
   });
 
   it("accepts an explicit zero collection (the honest statement of the same fact)", () => {

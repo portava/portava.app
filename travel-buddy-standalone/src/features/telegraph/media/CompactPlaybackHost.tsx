@@ -40,9 +40,9 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, AppState, BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { useGlobalSearchParams, usePathname } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { avatar } from '../../../theme/tokens.ts';
 import { Maximize2, Minimize2, X } from 'lucide-react-native';
-import { SharedVideoPlayer } from '../../../components/ui/SharedVideoPlayer.tsx';
+import { SharedVideoPlayer } from '../../../components/ui/SharedVideoPlayer.tsx'; import { FrontStatusBar } from '../../../components/ui/FrontStatusBar.tsx';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { useBlockedIds } from '../../../context/BlockedIdsContext.tsx';
 import { forgetPlaybackSignature, recheckPlaybackAuthorization } from './playbackAuthorization.ts';
@@ -194,13 +194,14 @@ export function CompactPlaybackHost() {
             onEnd={() => stopPlayback('ended', sessionKey)}
           />
         ) : (
-          <ActivityIndicator
+          <ActivityIndicator accessible
             key={`pending-${sessionKey}`}
             testID="compact-playback-authorizing"
             color="#fff"
             accessibilityLabel="Checking you can still play this video"
           />
         )}
+        {expanded ? <FrontStatusBar key="expanded-clock" style="light" /> : null}
         {expanded ? (
           <View key="expanded-controls" style={[s.expandedControls, { top: insets.top + 12 }]}>
             <Pressable
@@ -210,7 +211,7 @@ export function CompactPlaybackHost() {
               accessibilityLabel="Minimize video"
               hitSlop={12}
             >
-              <Minimize2 size={20} color="#fff" />
+              <Minimize2 size={20} strokeWidth={2.3} color="#fff" />
             </Pressable>
             <Pressable
               style={s.roundButton}
@@ -219,7 +220,7 @@ export function CompactPlaybackHost() {
               accessibilityLabel="Stop video"
               hitSlop={12}
             >
-              <X size={22} color="#fff" />
+              <X size={22} strokeWidth={2.3} color="#fff" />
             </Pressable>
           </View>
         ) : (
@@ -231,7 +232,7 @@ export function CompactPlaybackHost() {
               accessibilityLabel="Expand video"
             >
               <View style={s.expandBadge} pointerEvents="none">
-                <Maximize2 size={14} color="#fff" />
+                <Maximize2 size={15} strokeWidth={2.4} color="#fff" />
               </View>
             </Pressable>
             <Pressable
@@ -239,9 +240,9 @@ export function CompactPlaybackHost() {
               onPress={() => stopPlayback('user', sessionKey)}
               accessibilityRole="button"
               accessibilityLabel="Stop video"
-              hitSlop={10}
+              hitSlop={{ top: 6, right: 6, bottom: 16, left: 16 }}
             >
-              <X size={14} color="#fff" />
+              <X size={16} strokeWidth={2.4} color="#fff" />
             </Pressable>
           </View>
         )}
@@ -268,16 +269,19 @@ const s = StyleSheet.create({
     zIndex: 10,
   },
   roundButton: {
-    padding: 8,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    borderRadius: 20,
+    width: avatar.s44,
+    height: avatar.s44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(20,20,22,0.62)',
+    borderRadius: avatar.s44 / 2,
   },
   dockedFrame: {
     position: 'absolute',
     right: 12,
     width: COMPACT_WIDTH,
     height: COMPACT_HEIGHT,
-    borderRadius: 12,
+    borderRadius: 20,
     overflow: 'hidden',
     backgroundColor: '#000',
     zIndex: 1000,
@@ -292,16 +296,22 @@ const s = StyleSheet.create({
     position: 'absolute',
     left: 6,
     top: 6,
-    padding: 4,
-    borderRadius: 10,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    width: avatar.s30,
+    height: avatar.s30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: avatar.s30 / 2,
+    backgroundColor: 'rgba(20,20,22,0.62)',
   },
   dockedStop: {
     position: 'absolute',
     right: 6,
     top: 6,
-    padding: 4,
-    borderRadius: 10,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    width: avatar.s30,
+    height: avatar.s30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: avatar.s30 / 2,
+    backgroundColor: 'rgba(20,20,22,0.62)',
   },
 });

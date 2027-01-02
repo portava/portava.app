@@ -154,11 +154,8 @@ export const TELEGRAPH_ADVERSARIAL_FIXTURES: readonly AdversarialFixture[] = [
     status: "enforced",
     enforcedBy: ["src/services/groupChatSync.ts", "src/routes/messaging.ts"],
     note:
-      "Once the sync has marked left_at, the next read AND the next send both " +
-      "deny — there is no cached capability object to go stale, which is the " +
-      "thing that makes this fixture pass. It is deliberately paired with RLS-09, " +
-      "which records the other half: the sync is invoked fire-and-forget, so the " +
-      "fixture proves the gate rather than the propagation delay.",
+      "A stale open chat row cannot authorize reads or sends after trip removal. " +
+      "The fixture checks both before and after sync, paired with RLS-09.",
   },
   {
     id: "F-09",

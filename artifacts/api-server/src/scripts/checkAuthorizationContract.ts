@@ -5,7 +5,8 @@
  * (src/security/authorization-contract.json) on a protected table:
  *   1. anon/authenticated regain broad table-level mutation privileges;
  *   2. a server-derived verification/provenance column becomes client-writable;
- *   3. an RLS policy appears/changes without a matching contract entry.
+ *   3. an RLS policy appears/changes without a matching contract entry. A restrictive policy that a
+ *      database may carry is accepted only in the exact form of its entry, its expression included.
  *
  * Turns the 2144-2154 cleanup into a standing invariant: a migration that reopens
  * one of these must update the contract IN THE SAME PR or CI goes red.
@@ -71,7 +72,8 @@ async function main(): Promise<void> {
     `select c.relname as table_name, p.polname as name,
             case p.polcmd when 'r' then 'SELECT' when 'a' then 'INSERT' when 'w' then 'UPDATE' when 'd' then 'DELETE' when '*' then 'ALL' end as cmd,
             p.polpermissive as permissive,
-            coalesce((select string_agg(rolname, ',' order by rolname) from pg_roles where oid = any(p.polroles)), 'public') as roles
+            coalesce((select string_agg(rolname, ',' order by rolname) from pg_roles where oid = any(p.polroles)), 'public') as roles,
+            pg_get_expr(p.polqual, p.polrelid) as "using", pg_get_expr(p.polwithcheck, p.polrelid) as "check"
        from pg_policy p join pg_class c on c.oid=p.polrelid join pg_namespace n on n.oid=c.relnamespace
       where n.nspname='public' and c.relname in (${tableList})`,
   );

@@ -113,7 +113,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
-import { fetchBlockedSet } from "../lib/blocks.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { gemsOfOpenSubmitters } from "../services/hiddenGems/gemDoor.js";
 import { listMapTravelers } from "../lib/mapTravelers.js";
 import { readCircleLocations } from "../lib/circleLocationsRead.js";
 import { readBuddyMapPins } from "../lib/buddyMapRead.js";
@@ -122,9 +122,9 @@ import { readTripStopLayer, type TripLayerReport } from "../lib/mapProjectionTri
 import { DISCOVERY_CANDIDATE_PROJECTION_FLAG, readDiscoveryCandidatesForViewer } from "../lib/discoveryCandidate.js";
 import { foldDiscoveryCandidates, refusedDiscoveryCandidates, selectDiscoveryCandidateRows, type DiscoveryCandidateReport } from "../lib/mapDiscoveryCandidates.js";
 import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
-import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
+import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemViewerFor } from "../services/hiddenGems/gemViewer.js";
 import { readLiveClaims, toLiveClaimEnvelope } from "../lib/liveClaimRead.js";
-import { loadNearbyEvents } from "./mapSearch.js";
+import { visibleGemDistanceKm } from "../lib/mapSearch.js"; import { loadNearbyEvents } from "./mapSearch.js"; import { mapSuggestionsFor, type MapSuggestions } from "../lib/mapSuggestions.js";
 import { aggregateForViewport, bboxContains, deriveCrowdFlow, type BBox } from "../lib/mapAggregation.js";
 import { applyProtection, classifyAgainstProtected, type ProtectedZone } from "../lib/protectedLocations.js";
 import { recordProtectionPass } from "../lib/mapProtectionTelemetry.js";
@@ -134,7 +134,7 @@ import { readMeetingPoints } from "../lib/mapProducers/meetingPointProducer.js";
 import { readMemoryPins } from "../lib/mapProducers/memoryProducer.js";
 import { readSafetyNotices } from "../lib/mapProducers/safetyNoticeProducer.js";
 import { readSavedPlacePins } from "../lib/mapProducers/savedPlaceProducer.js";
-import { deriveEventCauseHypotheses } from "../lib/mapProducers/eventContextProducer.js";
+import { deriveEventCauseHypotheses, EVENT_CAUSE_ENDED_MINUTES } from "../lib/mapProducers/eventContextProducer.js"; import { eventIsOver } from "../lib/eventListWindow.js";
 import { loadViewportPlaceRows, projectPlace } from "../lib/mapProjectPlace.js";
 import {
   WORLD_INTELLIGENCE_FLAG,
@@ -588,7 +588,7 @@ router.get(
     const collected: (MapObject | null)[] = [];
     const sources: string[] = [];
 
-    const wantKind = (k: MapObjectKind) => !kinds || kinds.includes(k);
+    const wantKind = (k: MapObjectKind) => !kinds || kinds.includes(k); /* The person's hidden categories, muted topics, budget and avoid lists, for the layers that suggest. Read once, and only for those. A layer whose choices could not be read is served by the closed ones and is not claimed in `sources`: the app says that it is incomplete. */ let chosen: Promise<MapSuggestions> | null = null; const suggestions = () => (chosen ??= mapSuggestionsFor(sc, user.id, req.query)); const whole = async () => (await suggestions()).readable;
 
     const tasks: Promise<void>[] = [];
 
@@ -623,21 +623,21 @@ router.get(
           // yield [] and still push "gems", so a viewer whose gem privacy could
           // not be resolved was told, authoritatively, that there are no gems
           // here — and the client then did not fall back.
-          const ranked = await findNearbyGems(sc, lat, lng, radiusKm, { limit: 100 }).catch(() => null);
+          const viewer = await gemViewerFor(sc, user.id); if (!viewer) return; const only = await suggestions(); const near = await findNearbyGems(sc, lat, lng, radiusKm, { limit: only.narrows ? 300 : 100, viewer, blockedIds: blockedSet }).catch(() => null); const ranked = near && (await only.gems(near)).slice(0, 100); // the viewer's circles, read for this answer: unreadable leaves the layer unclaimed too
           if (ranked === null) return;
-          const notBlocked = ranked.filter(
+          const notBlocked = await gemsOfOpenSubmitters(sc, user.id, ranked.filter(
             (r: any) => !r.gem?.submitted_by || !blockedSet.has(r.gem.submitted_by),
-          );
+          ), "map"); if (!notBlocked) return; // accounts unreadable: unclaimed as well
           const safe = await applyGemPrivacyBatch(
             notBlocked.map((r: any) => r.gem),
             sc,
-            user.id,
+            viewer,
           ).catch(() => null);
           if (safe === null) return;
-          safe.forEach((g: any, i: number) =>
-            collected.push(projectGem(g, notBlocked[i]?.distanceKm ?? null)),
+          safe.forEach((g: any) =>
+            collected.push(projectGem(g, visibleGemDistanceKm(g, lat, lng))),
           );
-          sources.push("gems");
+          if (await whole()) sources.push("gems");
         })(),
       );
     }
@@ -652,7 +652,7 @@ router.get(
     let eventsOnce: Promise<any[] | null> | null = null;
     const loadEventsOnce = (): Promise<any[] | null> => {
       if (!eventsOnce) {
-        eventsOnce = loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet).catch(() => null);
+        eventsOnce = suggestions().then((only) => loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet, { notOverAt: nowMs - EVENT_CAUSE_ENDED_MINUTES * 60_000, ...(only.narrows ? { keep: only.events } : {}) })).catch(() => null); // the causes also name what has just ended
       }
       return eventsOnce;
     };
@@ -668,8 +668,8 @@ router.get(
           // viewport is empty.
           const events = await loadEventsOnce();
           if (events === null) return;
-          for (const ev of events) collected.push(projectEvent(ev, nowMs));
-          sources.push("events");
+          for (const ev of events) if (!eventIsOver(ev, nowMs)) collected.push(projectEvent(ev, nowMs));
+          if (await whole()) sources.push("events");
         })(),
       );
     }
@@ -784,8 +784,8 @@ router.get(
           // of `sources` is how the client learns the difference between "no
           // buddies here" and "we could not tell".
           if (!read || !read.ok) return;
-          for (const b of read.pins) collected.push(projectBuddy(b));
-          sources.push("buddies");
+          for (const b of await (await suggestions()).buddies(read.pins)) collected.push(projectBuddy(b));
+          if (await whole()) sources.push("buddies");
         })(),
       );
     }
@@ -832,13 +832,13 @@ router.get(
           const read = await loadViewportPlaceRows(sc, bbox).catch(() => null);
           if (read === null) return;
           let projected = 0;
-          for (const row of read.rows) {
+          for (const row of await (await suggestions()).places(read.rows)) {
             const obj = projectPlace(row);
             if (obj) projected += 1;
             collected.push(obj);
           }
           placesReport.report = { rows: read.rows.length, projected, truncated: read.truncated };
-          sources.push("places");
+          if ((await whole()) && (await (await suggestions()).dismissalsRead())) sources.push("places");
         })(),
       );
     }
@@ -1436,7 +1436,7 @@ router.get(
     res.json({
       enabled: true,
       objects: served,
-      placeGovernance: { readable: governance.readable && finalGovernance.readable },
+      placeGovernance: { readable: governance.readable && finalGovernance.readable }, ...(chosen && !(await whole()) ? { suggestionChoices: { readable: false } } : {}),
       viewport: { bbox, zoom, center: { lat, lng }, radiusKm },
       total: servable.length,
       nextCursor,
@@ -1516,7 +1516,7 @@ void DISCOVERY_CANDIDATE_FLAG_PIN;
 // ── census-media MD162, lead ruling D-26d: naming a published flow's ends ────
 // Declared below `export default router` for the reason given above: nothing
 // inserted here moves an anchored citation in the handler.
-import { gemCeilingForItem, loadRestrictiveGems } from "../lib/mediaLocationVisibility.js";
+import { gemCeilingAtPlace, loadGemPlaceContext } from "../lib/mediaLocationVisibility.js";
 
 /**
  * Attach `payload.endpoints` to flows deriveCrowdFlow has ALREADY published, so
@@ -1528,8 +1528,8 @@ import { gemCeilingForItem, loadRestrictiveGems } from "../lib/mediaLocationVisi
  *      unmerged, a coordinate, servable);
  *   2. the §24 gate ALLOWS it outright — coarsened is not allowed, because an id
  *      is exact whatever the geometry says;
- *   3. no restrictive Hidden Gem constrains it (gemCeilingForItem, by place id
- *      and by proximity) — the rule Media's disclosure choke point applies;
+ *   3. no restrictive Hidden Gem constrains it (gemCeilingAtPlace, by where
+ *      the place is) — the rule Media's disclosure choke point applies;
  *   4. its zone holds at least MIN_FLOW_ENDPOINT_PLACES such places, so a list
  *      can never single out the place a cohort stood at (attachFlowEndpoints).
  * A failed place, protected-zone or gem read names NO place for any endpoint
@@ -1557,18 +1557,17 @@ async function nameFlowEndpoints(
     return obj !== null && classifyAgainstProtected(obj, protectedZones).action === "allow";
   });
 
-  let gems: Awaited<ReturnType<typeof loadRestrictiveGems>>;
+  let gems: Awaited<ReturnType<typeof loadGemPlaceContext>>;
   try {
-    gems = await loadRestrictiveGems(sc, {
-      placeIds: disclosed.map((r) => r.id),
-      cities: disclosed.map((r) => (typeof r.city === "string" ? r.city : null)),
-    });
+    gems = await loadGemPlaceContext(sc, disclosed.map((r) => (
+      { placeId: String(r.id), lat: Number(r.latitude), lng: Number(r.longitude) }
+    )));
   } catch {
     return attachFlowEndpoints(flows, zones, null, null);
   }
   const withheld = new Set<string>();
   for (const r of disclosed) {
-    if (gemCeilingForItem(gems, { placeId: r.id, lat: Number(r.latitude), lng: Number(r.longitude) }) !== null) {
+    if (gemCeilingAtPlace(gems, { placeId: r.id, lat: Number(r.latitude), lng: Number(r.longitude) }) !== null) {
       withheld.add(r.id);
     }
   }

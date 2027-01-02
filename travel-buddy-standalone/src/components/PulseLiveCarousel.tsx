@@ -10,6 +10,7 @@
  * "Ongoing" = startAt <= now < startAt + DEFAULT_DURATION (2-hour proxy).
  */
 
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -28,7 +29,8 @@ import Animated, {
 import { router, useFocusEffect } from 'expo-router';
 import type { CityEvent } from '../types/models.ts';
 import { pv } from '../theme/pulseTheme.ts';
-import { type as t, dot} from '../theme/tokens.ts';
+import { type as t, dot} from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts';
+import { webState } from '../lib/spokenOnWeb.ts';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -64,7 +66,7 @@ export interface PulseLiveCarouselProps {
 // ── Component ────────────────────────────────────────────────────────────────
 
 export function PulseLiveCarousel({ events, now: nowProp }: PulseLiveCarouselProps) {
-  const now = nowProp ?? Date.now();
+  'use no memo'; const now = nowProp ?? Date.now();
   const reduceMotion = useReducedMotion();
 
   // Filter to ongoing events only
@@ -220,7 +222,7 @@ function CarouselInner({
   const startMs = new Date(ev.startAt).getTime();
   const endsAt = startMs + DEFAULT_DURATION;
   const timeRemaining = formatRemaining(endsAt, now);
-  const accessLabel = `${ev.title} — LIVE, ends in ${timeRemaining}`;
+  const accessLabel = `${ev.title}, live, ends in ${timeRemaining}`;
 
   return (
     <View style={styles.carouselWrap} {...panResponder.panHandlers}>
@@ -229,7 +231,7 @@ function CarouselInner({
           style={styles.card}
           onPress={() => router.push(`/event/${ev.id}` as any)}
           accessibilityRole="button"
-          accessibilityLabel={accessLabel}
+          accessibilityLabel={accessLabel} accessibilityValue={spokenValue([codeWords(ev.category), ev.attendeeCount != null && `${ev.attendeeCount} going`].filter(Boolean).join(', '))}
         >
           {/* Left: badge + title + category */}
           <View style={styles.cardLeft}>
@@ -238,7 +240,7 @@ function CarouselInner({
               <Text style={styles.liveText}>LIVE</Text>
             </View>
             <Text style={styles.eventTitle} numberOfLines={2}>{ev.title}</Text>
-            <Text style={styles.categoryText} numberOfLines={1}>{ev.category}</Text>
+            <Text style={styles.categoryText} numberOfLines={1}>{codeWords(ev.category)}</Text>
           </View>
 
           {/* Right: ends-in + attendees */}
@@ -256,7 +258,7 @@ function CarouselInner({
       {count > 1 && (
         <View style={styles.dots}>
           {ongoingEvents.map((_, i) => (
-            <Pressable
+            <Pressable accessibilityState={{ selected: i === activeIndex }} {...webState({ selected: i === activeIndex })}
               key={i}
               onPress={() => { switchTo(i); startInterval(); }}
               accessibilityRole="button"
@@ -319,7 +321,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 1.5,
     color: pv.coral,
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
   },
   eventTitle: {
     fontSize: 13,

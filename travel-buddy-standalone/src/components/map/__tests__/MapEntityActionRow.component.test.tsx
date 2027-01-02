@@ -80,8 +80,8 @@ jest.mock('../../discovery/TripWishlistPicker.tsx', () => {
   const React = require('react');
   const { View } = require('react-native');
   return {
-    TripWishlistPicker: ({ visible }: { visible: boolean }) =>
-      visible ? <View testID="wishlist-picker" /> : null,
+    TripWishlistPicker: ({ visible, place }: { visible: boolean; place: unknown }) =>
+      visible ? <View testID="wishlist-picker" accessibilityLabel={JSON.stringify(place)} /> : null,
     default: ({ visible }: { visible: boolean }) =>
       visible ? <View testID="wishlist-picker" /> : null,
   };
@@ -99,13 +99,18 @@ jest.mock('../../ReportSheet.tsx', () => {
 
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 
+import { router } from 'expo-router';
 import { MapEntityActionRow } from '../MapEntityActionRow.tsx';
 import { useFollow } from '../../../hooks/useFollow.ts';
 import { useBlockUser } from '../../../hooks/useBlockUser.ts';
 import { openInMaps } from '../../../lib/openInMaps.ts';
 import { openDirectThread } from '../../../services/messaging.ts';
-import type { MapEntity } from '../../../types/mapTypes.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { mapObjectToEntity, type MapEntity } from '../../../types/mapTypes.ts';
+import { tripToMapObjects } from '../../../features/trips/map/tripMapModel.ts';
+import { projectCompassResult } from '../../../features/map/projection/clientProjection.ts';
 import {
+  gemObject,
   buddyEntity,
   eventEntity,
   friendEntity,
@@ -174,6 +179,7 @@ function makePlaceEntity(overrides: Partial<MapEntity> = {}): MapEntity {
     lat: 10,
     lng: 20,
     payload: { id: 'p1', name: 'Museu do Azulejo', city: 'Lisbon' },
+    detailRoute: '/place/p1',
     actionCapabilities: ['save', 'share', 'directions'],
     ...overrides,
   };
@@ -245,9 +251,17 @@ describe('MapEntityActionRow', () => {
     expect(screen.getByTestId('map-action-follow')).toBeTruthy();
   });
 
-  it('shows Book button when book capability present', async () => {
-    await render(<MapEntityActionRow entity={makeBuddyEntity()} />);
-    expect(screen.getByTestId('map-action-book')).toBeTruthy();
+  it('opens the Buddy listing from Book using the listing ID, separate from the user and map IDs', async () => {
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    const close = jest.fn();
+    try {
+      await render(<MapEntityActionRow entity={makeBuddyEntity()} onBeforeNavigate={close} />);
+      await fireEvent.press(screen.getByTestId('map-action-book'));
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(push).toHaveBeenCalledWith('/(rent-a-buddy)/buddy/buddy-1');
+    } finally {
+      push.mockRestore();
+    }
   });
 
   it('shows Message button when message capability present', async () => {
@@ -295,6 +309,21 @@ describe('MapEntityActionRow', () => {
 
   // ── Action handlers ─────────────────────────────────────────────────────────
 
+  it('saves a gem as a gem, as its own page does, and another entity as before', async () => {
+    const saved = async (entity: MapEntity) => {
+      const view = await render(<MapEntityActionRow entity={entity} />);
+      await fireEvent.press(screen.getByTestId('map-action-save'));
+      const place = JSON.parse(screen.getByTestId('wishlist-picker').props.accessibilityLabel);
+      await view.unmount();
+      return [place.category, place.type];
+    };
+    expect(await saved(makeGemEntity())).toEqual(['hidden_gem', 'hidden_gem']);
+    expect(await saved({ ...eventEntity({ id: 'e1' }), actionCapabilities: ['save'] })).toEqual(['events', undefined]);
+    // The map screen builds the same payload for its carousel; the function is not exported.
+    const screenSource = fs.readFileSync(path.resolve(__dirname, '../../../../app/map/index.tsx'), 'utf8');
+    expect(screenSource).toMatch(/obj\.kind === 'hidden_gem' \? \{ type: 'hidden_gem' \} : \{\}/);
+  });
+
   it('opens TripWishlistPicker when Save is tapped', async () => {
     await render(<MapEntityActionRow entity={makeGemEntity()} />);
     expect(screen.queryByTestId('wishlist-picker')).toBeNull();
@@ -302,6 +331,38 @@ describe('MapEntityActionRow', () => {
     await waitFor(() => {
       expect(screen.getByTestId('wishlist-picker')).toBeTruthy();
     });
+  });
+
+  it('saves a Compass place under the id every other card uses for it', async () => {
+    const uuid = 'aaaaaaaa-0000-4000-8000-000000000001';
+    for (const [served, type, savedAs] of [
+      [`place:${uuid}`, 'place', `db/${uuid}`], ['place:editorial-1', 'place', 'editorial-1'], [`gem:${uuid}`, 'hidden_gem', uuid],
+    ]) {
+      const pick = mapObjectToEntity(projectCompassResult({ id: served, type, title: 'Pick', data: { lat: 14.5, lng: 120.9 } })!)!;
+      const view = await render(<MapEntityActionRow entity={{ ...pick, actionCapabilities: ['save'] }} />);
+      await fireEvent.press(screen.getByTestId('map-action-save'));
+      expect(JSON.parse(screen.getByTestId('wishlist-picker').props.accessibilityLabel).id).toBe(savedAs);
+      await view.unmount();
+    }
+  });
+
+  it('keeps the id a saved idea has on the trip map, which may be an event or a gem', async () => {
+    const event = 'eeeeeeee-0000-4000-8000-000000000002';
+    const place = 'db/aaaaaaaa-0000-4000-8000-000000000001';
+    const at = { lat: 14.5, lng: 120.9 };
+    const ideas = tripToMapObjects({
+      tripId: 't1',
+      savedIdeas: [{ id: event, title: 'Night show', ...at }, { id: place, title: 'Noodles', ...at }],
+      compassAlternatives: [{ id: event, title: 'Late show', ...at }],
+    });
+    const savedAs: string[] = [];
+    for (const idea of ideas) {
+      const view = await render(<MapEntityActionRow entity={{ ...mapObjectToEntity(idea)!, actionCapabilities: ['save'] }} />);
+      await fireEvent.press(screen.getByTestId('map-action-save'));
+      savedAs.push(JSON.parse(screen.getByTestId('wishlist-picker').props.accessibilityLabel).id);
+      await view.unmount();
+    }
+    expect(savedAs).toEqual([event, place, event]);
   });
 
   it('opens ReportSheet when Report is tapped', async () => {
@@ -347,6 +408,20 @@ describe('MapEntityActionRow', () => {
     expect(doBlock).toHaveBeenCalledWith('user-1');
   });
 
+  it('does not block for somebody who signed in while the question was open', async () => {
+    const doBlock = jest.fn().mockResolvedValue(true);
+    (useBlockUser as jest.Mock).mockReturnValue({ doBlock, doUnblock: jest.fn(), loading: false, error: null });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    alert.mockClear();
+    setDiscoveryViewerFromSession('me');
+    await render(<MapEntityActionRow entity={makeFriendEntity()} />);
+    fireEvent.press(screen.getByTestId('map-action-block'));
+    setDiscoveryViewerFromSession('other');
+    alert.mock.calls[0]![2]!.find((b) => b.text === 'Block')!.onPress!();
+    setDiscoveryViewerFromSession(null);
+    expect(doBlock).not.toHaveBeenCalled();
+  });
+
   it('calls openInMaps with entity lat/lng when Directions is tapped', async () => {
     // Read off the entity rather than hard-coded: the coordinates come from the
     // projector via the DTO, and a literal here would just re-assert the fixture.
@@ -362,6 +437,15 @@ describe('MapEntityActionRow', () => {
     await waitFor(() => {
       expect(openDirectThread).toHaveBeenCalledWith('user-1');
     });
+  });
+
+  it('explains a chat that could not be opened in the words of the app, not of the server', async () => {
+    (openDirectThread as jest.Mock).mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<MapEntityActionRow entity={makeFriendEntity()} />);
+    fireEvent.press(screen.getByTestId('map-action-message'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not open conversation', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.'));
+    alert.mockRestore();
   });
 
   // ── Join → Going flip ───────────────────────────────────────────────────────
@@ -501,4 +585,14 @@ describe('MapEntityActionRow', () => {
     }
     expect(violations).toHaveLength(0);
   });
+});
+
+it('a gem whose place is protected offers no directions on its card, as the bar and the sheet do not', async () => {
+  const gem = (over: object) => mapObjectToEntity({ ...gemObject(), ...over })!;
+  const row = (entity: ReturnType<typeof gem>) => <MapEntityActionRow entity={entity} />;
+  const view = await render(row(gem({ privacyClass: 'place_level' })));
+  expect(screen.getByTestId('map-action-directions')).toBeTruthy();
+  await view.rerender(row(gem({ privacyClass: 'approximate' })));
+  expect(screen.queryByTestId('map-action-directions')).toBeNull();
+  expect(screen.getByTestId('map-action-save')).toBeTruthy();
 });

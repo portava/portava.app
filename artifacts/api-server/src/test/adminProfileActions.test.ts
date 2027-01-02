@@ -1,4 +1,4 @@
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
 /**
  * Admin profile action tests — Phase 3 additions
  *
@@ -28,6 +28,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import adminRouter from "../routes/admin.js";
+import { DELETION_WORKER_VERSION } from "../services/accountDeletion/AccountDeletionService.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -41,6 +42,7 @@ const DELETION_REQ_ID = "dddddddd-0000-0000-0000-000000000004";
 
 let server: http.Server;
 let base: string;
+const errorFields: unknown[] = [];
 
 function req(
   method: string,
@@ -80,6 +82,8 @@ function req(
 
 // ── Fake client builder ───────────────────────────────────────────────────────
 
+/** A deletion does not start in the first minute after it was asked for. */
+const ASKED = new Date(Date.now() - 3_600_000).toISOString();
 function makeFakeClient(opts: {
   role?: string;
   captureInserts?: any[];
@@ -88,6 +92,9 @@ function makeFakeClient(opts: {
   reports?: Record<string, unknown>[];
   deletionRequests?: Record<string, unknown>[];
   accountStates?: Record<string, unknown>[];
+  verifications?: Record<string, unknown>[]; drafts?: Record<string, unknown>[];
+  failRpc?: string;
+  failInsertsOn?: string | null;
 }) {
   const {
     role = "admin",
@@ -95,15 +102,17 @@ function makeFakeClient(opts: {
     captureUpdates = [],
     profiles = [
       { id: ADMIN_USER_ID, role: "admin" },
-      { id: TARGET_USER_ID, handle: "target", name: "Target User", avatar_url: null, cover_photo_url: null, role: "user", verified: false, verification_status: "unverified", account_status: "active", created_at: new Date().toISOString() },
+      { id: TARGET_USER_ID, handle: "target", name: "Target User", avatar_url: null, cover_photo_url: null, role: "user", verified: false, verification_status: "unverified", account_status: "deactivated" /* they asked for the deletion below */, created_at: new Date().toISOString() },
     ],
     reports = [
       { id: REPORT_ID, reporter_id: "e1e1e1e1-0000-0000-0000-000000000001", target_type: "user", target_id: TARGET_USER_ID, reason_code: "spam", severity: "low", status: "open", created_at: new Date().toISOString(), reviewed_at: null, reviewed_by: null, moderation_notes: null },
     ],
     deletionRequests = [
-      { id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: new Date().toISOString(), scheduled_at: new Date().toISOString(), status: "pending" },
+      { id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: ASKED, scheduled_at: new Date().toISOString(), status: "pending" },
     ],
     accountStates = [],
+    verifications = [], drafts = [],
+    failRpc = "",
     failInsertsOn = null as string | null,
   } = opts;
 
@@ -124,17 +133,20 @@ function makeFakeClient(opts: {
       update:      (data: any) => { captureUpdates.push({ table, data }); _rows = _rows.map((r: any) => ({ ...r, ...data })); return b; },
       upsert:      (data: any, opts?: any) => { captureUpdates.push({ table, data, op: "upsert", opts }); _rows = Array.isArray(data) ? data : [data]; return b; },
       delete:      () => { _rows = []; return b; },
-      eq:          (_col: string, _val: any) => b,
+      eq:          (col: string, val: unknown) => {
+        if (table === "profiles" && col === "id") _rows = _rows.filter(row => (row as { id?: unknown }).id === val);
+        return b;
+      },
       neq:         () => b,
       is:          () => b,
       ilike:       () => b,
       not:         () => b,
       in:          () => b,
       or:          () => b,
-      gt:          () => b,
+      gt:          (col: string, val: any) => { if (table === "media_generation_jobs") _rows = _rows.filter((row: any) => row[col] > val); return b; },
       gte:         () => b,
       order:       () => b,
-      limit:       () => b,
+      limit:       (n: number) => { if (table === "user_account_states") _rows = _rows.slice(0, n); return b; },
       range:       () => b,
       then:        (resolve: any) => Promise.resolve(_failed ? { data: null, error: DB_ERR, count: 0 } : { data: _rows, error: null, count: _rows.length }).then(resolve),
       maybeSingle: () => Promise.resolve(_failed ? { data: null, error: DB_ERR } : { data: _rows[0] ?? null, error: null }),
@@ -143,9 +155,9 @@ function makeFakeClient(opts: {
     return b;
   }
 
-  const storage: any = {
+  const storage: any = withFolders({
     from: () => ({ remove: () => Promise.resolve({ error: null }) }),
-  };
+  });
 
   return {
     from: (table: string) => {
@@ -154,6 +166,7 @@ function makeFakeClient(opts: {
       if (table === "user_deletion_requests") return builder(table, deletionRequests);
       if (table === "user_account_states")    return builder(table, accountStates);
       if (table === "moderation_actions")     return builder(table, []);
+      if (table === "identity_verifications") return builder(table, verifications); if (table === "media_generation_jobs") return builder(table, drafts);
       if (table === "trust_restrictions")     return builder(table, []);
       return builder(table, []);
     },
@@ -166,7 +179,7 @@ function makeFakeClient(opts: {
     // failure — so without this stub the execute endpoint would (correctly)
     // refuse to mark the request completed.
     rpc: (fn: string, args: Record<string, unknown>) =>
-      Promise.resolve(authorization(fn,args) ?? { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }),
+      Promise.resolve(fn === failRpc ? { data: null, error: { message: "synthetic" } } : authorization(fn,args) ?? { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }),
     auth: {
       getUser: () => Promise.resolve({ data: { user: { id: ADMIN_USER_ID } }, error: null }),
       // The deletion cascade removes the Supabase Auth user as a FATAL step —
@@ -193,7 +206,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((r: any, _res: any, next: any) => {
-    r.log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+    r.log = { info: () => {}, warn: () => {}, error: (fields: unknown) => errorFields.push(fields), debug: () => {} };
     next();
   });
   app.use(adminRouter);
@@ -208,6 +221,35 @@ after(() => server.close());
 // ── Tests: user summary ───────────────────────────────────────────────────────
 
 describe("GET /admin/users/:userId/summary", () => {
+  it("uses enforcement state beyond the ten-row display history without changing profile status", async () => {
+    const recent = Array.from({ length: 10 }, (_, i) => ({ state: "other-" + i, expires_at: null }));
+    setClient([], [], { accountStates: [...recent, { state: "banned", expires_at: null }, { state: "suspended", expires_at: null }] });
+    const { status, body } = await req("GET", `/admin/users/${TARGET_USER_ID}/summary`);
+    assert.equal(status, 200);
+    assert.equal(body.profile.account_status, "deactivated");
+    assert.deepEqual(body.accountStates, recent);
+    assert.equal(body.accessSnapshot.restriction.kind, "banned");
+    assert.ok(Number.isFinite(Date.parse(body.accessSnapshot.checkedAt)));
+  });
+
+  it("distinguishes revoked history, active interactions-only limits and a malformed suspension end", async () => {
+    const ended = { state: "banned", expires_at: "2020-01-01T00:00:00Z" };
+    setClient([], [], { accountStates: [ended, { state: "restricted", expires_at: null }] });
+    const path = `/admin/users/${TARGET_USER_ID}/summary`;
+    const first = await req("GET", path);
+    assert.equal(first.body.accessSnapshot.restriction.kind, "none");
+    assert.equal(first.body.accessSnapshot.interactionsRestricted, true);
+    setClient([], [], { accountStates: [ended, { state: "suspended", expires_at: "bad date" }] });
+    assert.equal((await req("GET", path)).body.accessSnapshot.restriction.kind, "suspended");
+  });
+
+  it("never presents a truncated enforcement read as an unrestricted account", async () => {
+    setClient([], [], { accountStates: Array.from({ length: 60 }, (_, i) => ({ state: i === 59 ? "banned" : "other-" + i })) });
+    const { status, body } = await req("GET", `/admin/users/${TARGET_USER_ID}/summary`);
+    assert.ok(status >= 500);
+    assert.equal(body.profile, undefined);
+  });
+
   it("returns profile + moderation context for admin", async () => {
     setClient();
     const { status, body } = await req("GET", `/admin/users/${TARGET_USER_ID}/summary`);
@@ -336,6 +378,22 @@ describe("POST /admin/users/:userId/restore", () => {
 // ── Tests: admin media deletion ───────────────────────────────────────────────
 
 describe("DELETE /admin/users/:userId/avatar", () => {
+  it("keeps the broken reference without copying its contents to logs or the response", async () => {
+    const updates: any[] = [];
+    const broken = "broken/PRIVATE_STORED_VALUE?token=secret";
+    errorFields.length = 0;
+    setClient([], updates, {profiles:[
+      {id:ADMIN_USER_ID, role:"admin"},
+      {id:TARGET_USER_ID, role:"user", avatar_url:broken},
+    ]});
+    const { status, body } = await req("DELETE", `/admin/users/${TARGET_USER_ID}/avatar`);
+    assert.equal(status,500);
+    assert.equal(updates.some(u => u.table === "profiles"),false);
+    assert.match(JSON.stringify(body), /Refusing to clear/);
+    assert.match(JSON.stringify(errorFields), /"field":"avatar"/);
+    assert.doesNotMatch(JSON.stringify({errorFields,body}), /PRIVATE_STORED_VALUE|token=secret/);
+  });
+
   it("nulls avatar_url and returns ok", async () => {
     const updates: any[] = [];
     setClient([], updates);
@@ -422,17 +480,84 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
       assert.equal(result.status,400); assert.deepEqual(updates,[]);
     }
   });
+  it("returns a conflict for a valid request during a deletion pause without writing", async () => {
+    const updates: any[] = [];
+    setClient([], updates);
+    delete process.env.ACCOUNT_DELETION_ENABLED;
+    try {
+      const { generation, reason } = PERMANENT_DELETION_TEST_OPTIONS;
+      const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation, reason });
+      assert.deepEqual([status, body.error, updates], [409, "conflict", []]);
+      assert.match(body.message, /Permanent account deletion is paused/);
+    } finally { process.env.ACCOUNT_DELETION_ENABLED = "true"; }
+  });
   it("anonymises user data and marks request completed", async () => {
     const updates: any[] = [];
     setClient([], updates);
     const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
     assert.equal(status, 200);
     assert.equal(body.ok, true);
-    assert.ok(body.executedAt, "should return executedAt timestamp");
+    assert.ok(body.executedAt, "should return executedAt timestamp"); assert.deepEqual(body.marks, [], "nothing was left open");
     const profileUpdate = updates.find((u) => u.table === "profiles");
     assert.ok(profileUpdate, "should update profiles");
     assert.equal(profileUpdate.data.account_status, "deleted");
     assert.strictEqual(profileUpdate.data.avatar_url, null);
+  });
+  it("says why a deletion stopped before the sign-in identity, and keeps the provider's reference out of the reply", async () => {
+    setClient([], [], { verifications: [{ id: "v", provider: "stripe", provider_session_id: "vs_synthetic", provider_verification_ref: null }] });
+    const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
+    assert.deepEqual([status, body.error, body.ok], [409, "conflict", undefined]);
+    assert.match(body.message, /was not asked to erase its copy, or refused.*can no longer be recovered/);
+    assert.ok(body.warnings.some((text: string) => text.includes("did not confirm that it erased 1 copy")), JSON.stringify(body.warnings)); assert.doesNotMatch(JSON.stringify(body), /vs_synthetic/);
+  });
+  it("says why AI drafts keep a deletion from going on, and not that it could not be confirmed", async () => {
+    setClient([], [], { drafts: [{ id: "synthetic-draft" }] }); // the stand-in answers no claim, so somebody else has it
+    const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
+    assert.deepEqual([status, body.error], [409, "conflict"]); assert.match(body.message, /^The server is working on one of these drafts.*Start the next attempt in a few minutes\. This attempt already erased content.*can no longer be recovered/);
+    assert.ok(body.warnings.some((text: string) => text.startsWith("AI drafts of this person, pictures or videos, are left")), JSON.stringify(body.warnings)); assert.doesNotMatch(JSON.stringify(body), /synthetic-draft/);
+  });
+  it("keeps the warnings on a failure it has no words for, and says that recovery is closed", async () => {
+    for (const failRpc of ["erase_memory_for_user", "erase_media_events_for_actor"]) {
+      setClient([], [], { verifications: [{ id: "v", provider: "stripe", provider_session_id: "vs_synthetic", provider_verification_ref: null }], failRpc });
+      const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
+      assert.deepEqual([status, body.error], [500, "db_error"], failRpc);
+      assert.match(body.message, /could not be confirmed\. It had already claimed the request, so the account can no longer be recovered\. Refresh/);
+      assert.ok(body.warnings.length > 0 && !body.warnings.some((text: string) => text.includes("pending")), JSON.stringify(body.warnings));
+      if (failRpc === "erase_memory_for_user") assert.ok(body.warnings.some((text: string) => text.includes("did not confirm that it erased 1 copy")), JSON.stringify(body.warnings)); assert.doesNotMatch(JSON.stringify(body), /vs_synthetic/);
+    }
+  });
+  it("tells the app what the finished receipt could not vouch for, after a deletion and after a check", async () => {
+    const stamped = (caveats: string) => ({ id: DELETION_REQ_ID, deletion_request_id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: ASKED, status: "failed", retry_count: 1, worker_version: `${DELETION_WORKER_VERSION}${caveats}` });
+    const review = { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason };
+    for (const [caveats, marks] of [["", []], ["+storage-unconfirmed", ["storage-unconfirmed"]], ["+generated-copy-unconfirmed", ["generated-copy-unconfirmed"]], ["+earlier-counts-unknown.storage-unconfirmed", ["earlier-counts-unknown", "storage-unconfirmed"]]] as const) {
+      setClient([], [], { deletionRequests: [stamped(caveats)] });
+      const run = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, review);
+      assert.deepEqual([run.status, run.body.ok, run.body.marks], [200, true, marks], JSON.stringify(run.body).slice(0, 400));
+      setClient([], [], { deletionRequests: [{ ...stamped(caveats), status: "executing", execution_token: "synthetic", execution_subject_id: TARGET_USER_ID }] });
+      const check = await req("POST", `/admin/deletion-requests/${DELETION_REQ_ID}/reconcile`, review);
+      assert.deepEqual([check.status, check.body.completed, check.body.marks], [200, true, marks], JSON.stringify(check.body));
+    }
+  });
+  it("does not say that recovery is closed when nothing claimed the request", async () => {
+    setClient([], [], { deletionRequests: [] });
+    const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason });
+    assert.deepEqual([status, body.error, body.warnings], [500, "db_error", []]); assert.doesNotMatch(body.message, /no longer be recovered/);
+  });
+  it("is refused with the reason while the off switch is off, and changes nothing", async () => {
+    const updates: any[] = [], requests: Record<string, unknown>[] = [{ id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: ASKED, status: "pending" }];
+    setClient([], updates, { deletionRequests: requests });
+    const before = structuredClone(requests), review = { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason };
+    try {
+      for (const value of ["", "false", "TRUE"]) {
+        process.env.ACCOUNT_DELETION_ENABLED = value;
+        const { status, body } = await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, review);
+        assert.deepEqual([status, body.error, body.warnings, updates, requests], [409, "conflict", [], [], before], value);
+        assert.match(body.message, /switched off on this server.*ACCOUNT_DELETION_ENABLED.*This attempt erased nothing/); assert.doesNotMatch(body.message, /no longer be recovered/);
+        const list = await req("GET", "/admin/deletion-requests"); assert.deepEqual([list.status, list.body.total, list.body.deletion_enabled], [200, 1, false], "the list still opens, and says so");
+      }
+    } finally { process.env.ACCOUNT_DELETION_ENABLED = "true"; }
+    assert.equal((await req("GET", "/admin/deletion-requests")).body.deletion_enabled, true);
+    assert.equal((await req("POST", `/admin/deletion-requests/${TARGET_USER_ID}/execute`, review)).status, 200, "the same request goes through once it is on");
   });
 });
 

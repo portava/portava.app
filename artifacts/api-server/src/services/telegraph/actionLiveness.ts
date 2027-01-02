@@ -12,7 +12,7 @@
  * safe, and a cancelled event's host card still offered Join. This narrows that list by the
  * object's own status, on every read, at the two places actions are produced:
  *
- *   - anything CANCELLED offers nothing;
+ *   - anything CANCELLED offers nothing, nor does a Buddy's service whose offer is CLOSED (stopped, or the account is);
  *   - a BOOKING offers its booking-only actions only while it is OPERATIONAL — exactly the statuses
  *     the booking domain itself admits an operational change in (routes/rentABuddy.ts add-time
  *     allow-list `addTimeAllowedStatuses`; pinned equal by telegraphSharedCardTruth.test.ts).
@@ -30,7 +30,7 @@ export function actionsWhileLive(
   actions: readonly TelegraphAction[],
 ): TelegraphAction[] {
   const s = typeof status === "string" ? status.toLowerCase() : "";
-  if (s === "cancelled") return [];
+  if (s === "cancelled" || (objectType === "BUDDY_SERVICE" && s === "closed")) return [];
   if (objectType === "BOOKING" && !(BOOKING_OPERATIONAL_STATUSES as readonly string[]).includes(s)) return [];
   return [...actions];
 }

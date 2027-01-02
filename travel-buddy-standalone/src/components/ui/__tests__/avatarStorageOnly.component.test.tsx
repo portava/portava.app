@@ -25,7 +25,6 @@ import { Avatar as LegacyAvatar } from '../../ui.tsx';
 import { UserAvatarButton } from '../../interaction/UserAvatarButton.tsx';
 import { TelegraphAvatar } from '../../telegraph/TelegraphPrimitives.tsx';
 import { useReaderAvatars } from '../../../features/telegraph/lifecycle/useReaderAvatars.ts';
-import { publishReaderFaces, _resetReaderFaces } from '../../../features/telegraph/lifecycle/readerFaces.ts';
 
 // ── mediaUrl mock: hydration passes every URL through, as the real layer does for a non-storage URL ──
 // NOTE: intentionally exhaustive — mediaUrl.ts imports React hooks and batchSignMedia at module level;
@@ -108,7 +107,7 @@ describe('§97 an avatar primitive never hands an outside host to the image load
       assert(/M/.test(t) || name === 'ui/Avatar', `${name} drew no initials: ${t}`);
       if (name === 'ui/Avatar') expect(tr.root.findAll((x) => x.props?.accessibilityLabel === 'Maya Chen, person').length).toBeGreaterThan(0);
     });
-    it(`${name}: CONTROL — a Portava storage reference is still drawn`, () => {
+    it(`${name}: CONTROL — a Rumazi storage reference is still drawn`, () => {
       const tr = create(el(STORED));
       const sources = mountedSources(tr);
       assert(sources.some((s) => s.includes(STORED)), `${name} did not draw a storage avatar: ${JSON.stringify(sources)}`);
@@ -116,14 +115,12 @@ describe('§97 an avatar primitive never hands an outside host to the image load
   }
 });
 
-describe('§97 the reader chips: a face the server answered is drawn only when it is Portava storage', () => {
+describe('§97 the reader chips: a face the server answered is drawn only when it is Rumazi storage', () => {
   function Faces({ ids }: { ids: string[] }) {
-    const face = useReaderAvatars(ids);
+    const face = useReaderAvatars(new Map([['a', FOREIGN], ['b', STORED]]));
     return <>{ids.map((id) => <Text key={id}>{`${id}=${face(id) ?? 'none'}`}</Text>)}</>;
   }
-  afterEach(() => { act(() => _resetReaderFaces()); });
   it('an outside face is withheld, a storage face is kept', () => {
-    act(() => publishReaderFaces({ a: FOREIGN, b: STORED }));
     const tr = create(<Faces ids={['a', 'b']} />);
     expect(texts(tr)).toEqual(['a=none', `b=${STORED}`]);
   });

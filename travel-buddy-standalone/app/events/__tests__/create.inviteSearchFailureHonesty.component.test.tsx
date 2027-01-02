@@ -80,8 +80,8 @@ function user(id: string, name: string) {
   return { id, displayName: name, username: name.toLowerCase(), avatarUrl: null, followerCount: 0, isFollowing: false, isPrivate: false, friendRequestPending: false, reason: null, verified: false, isOfficial: false };
 }
 const FAILED: Reply = { status: 500, body: { error: 'db_error', message: 'A database error occurred. Please try again.' } };
-const SEARCH_FAILED = /couldn.t search travellers/i;
-const NONE_FOUND = 'No travellers found';
+const SEARCH_FAILED = /couldn.t search travelers/i;
+const NONE_FOUND = 'No travelers found';
 const pending = (q: string) => deferred.find((d) => d.q === q);
 
 beforeAll(() => { process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test'; });
@@ -115,10 +115,10 @@ async function openInviteStep() {
   await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/api/events/drafts/d-1'))).toBe(true));
   await act(async () => {});
   await act(async () => { fireEvent.press(ui.getByText('Next')); });
-  await waitFor(() => expect(ui.getByPlaceholderText('Search travellers…')).toBeTruthy());
+  await waitFor(() => expect(ui.getByPlaceholderText('Search travelers…')).toBeTruthy());
 }
 async function type(q: string) {
-  await act(async () => { fireEvent.changeText(ui.getByPlaceholderText('Search travellers…'), q); });
+  await act(async () => { fireEvent.changeText(ui.getByPlaceholderText('Search travelers…'), q); });
 }
 
 describe('Create Event invite step — a failed search is said', () => {
@@ -140,6 +140,16 @@ describe('Create Event invite step — a failed search is said', () => {
     await waitFor(() => expect(ui.getByText(NONE_FOUND)).toBeTruthy());
     expect(ui.queryByText(SEARCH_FAILED)).toBeNull();
   });
+});
+
+it('somebody who shows no name is "@handle", once, in the row, on its button and in the list of invited people', async () => {
+  await openInviteStep();
+  searchReplies.set('lab', { status: 200, body: { users: [{ ...user('u-ana', 'x'), displayName: null, username: 'lab_ana' }] } });
+  await type('lab');
+  await waitFor(() => expect(ui.getAllByText('@lab_ana')).toHaveLength(1));
+  await act(async () => { fireEvent.press(ui.getByLabelText('Invite @lab_ana')); });
+  expect(ui.getByLabelText('Remove @lab_ana from invites')).toBeTruthy();
+  expect(ui.getByText('1 person will be invited when you publish: @lab_ana')).toBeTruthy();
 });
 
 describe('Create Event invite step — only the latest request writes', () => {

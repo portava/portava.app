@@ -8,33 +8,36 @@ import {
   StyleProp,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { webState } from '../lib/spokenOnWeb.ts';
+import { choice } from './ui/formKit.tsx';
 
-/** Passport-stamp tag: monospace, uppercased, slightly rotated. The signature device. */
+/** A short fact on a pill: solid orange for the one that counts, quiet otherwise. `onInk`: for a dark ground. */
+const STAMP = {
+  ink: { ground: brand.soft, words: brand.ink },
+  deep: { ground: brand.ink, words: brand.paper },
+  signal: { ground: brand.orange, words: brand.ink },
+  onInk: { ground: brand.inkLine, words: brand.paper },
+} as const;
+
 export function Stamp({
   label,
   tone = 'ink',
-  rotate = -3,
+  rotate = 0,
   style,
 }: {
   label: string;
-  tone?: 'ink' | 'signal' | 'deep' | 'onInk';
+  tone?: keyof typeof STAMP;
+  /** Several of them stand in a row, and only one thing on a page may lean: a few degrees asked for here are not drawn. */
   rotate?: number;
   style?: StyleProp<ViewStyle>;
 }) {
-  const border =
-    tone === 'signal' ? color.signal : tone === 'deep' ? color.deep : tone === 'onInk' ? color.onInk : color.ink;
-  const ink = border;
+  const lean = Math.abs(rotate) > 5 ? { transform: [{ rotate: `${rotate}deg` }] } : null;
   return (
-    <View
-      style={[
-        styles.stamp,
-        { borderColor: border, transform: [{ rotate: `${rotate}deg` }] },
-        style,
-      ]}
-    >
-      <Text style={[styles.stampText, { color: ink }]} numberOfLines={1}>
-        {label.toUpperCase()}
+    <View style={[styles.stamp, { backgroundColor: STAMP[tone].ground }, lean, style]}>
+      <Text style={[styles.stampText, { color: STAMP[tone].words }]} numberOfLines={1}>
+        {label.charAt(0).toUpperCase() + label.slice(1)}
       </Text>
     </View>
   );
@@ -58,10 +61,12 @@ export function Chip({
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.chip, active && styles.chipActive, isEmpty && styles.chipEmpty]}
+      style={({ pressed }) => [choice.chip, active && choice.on, pressed && choice.pressed]}
+      hitSlop={{ top: 3, bottom: 3 }}
+      accessibilityState={{ selected: active }} {...webState({ selected: active })}
       accessibilityRole="button"
     >
-      <Text style={[styles.chipText, active && styles.chipTextActive, isEmpty && styles.chipTextEmpty]}>
+      <Text style={[choice.text, isEmpty && styles.chipTextEmpty, active && choice.textOn]}>
         {displayLabel}
       </Text>
     </Pressable>
@@ -91,7 +96,7 @@ export function Avatar({
       uri={resolvedUri ?? undefined}
       user={user}
       size={size}
-      bg={undefined}
+      bg={brand.ink}
     />
   );
 }
@@ -114,26 +119,8 @@ export function needsContrastFallback(brightness?: number) {
 }
 
 const styles = StyleSheet.create({
-  stamp: {
-    borderWidth: 1.5,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    alignSelf: 'flex-start',
-    backgroundColor: 'transparent',
-  },
-  stampText: { ...t.stamp, fontFamily: 'Courier' },
-  chip: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  chipActive: { backgroundColor: color.ink, borderColor: color.ink },
-  chipEmpty: { opacity: 0.45 },
-  chipText: { ...t.small, fontWeight: '600', color: color.ink },
-  chipTextActive: { color: color.onInk },
-  chipTextEmpty: { color: color.mute },
+  stamp: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, alignSelf: 'flex-start' },
+  stampText: { fontSize: 13, lineHeight: 17, fontWeight: '800', letterSpacing: -0.2, fontVariant: ['tabular-nums'] },
+  // Nothing behind it: said more quietly, still easy to read.
+  chipTextEmpty: { color: brand.secondary, fontWeight: '500' },
 });

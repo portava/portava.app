@@ -54,7 +54,7 @@ import { expireOldRestrictions, RESTRICTION_EXPIRY_BATCH } from "../services/tru
 import { runGamingDetectionScan, type GamingScanInputs } from "../services/trust/TrustGamingDetectionService.js";
 import { isTrustEnabled } from "../services/trust/TrustEventService.js";
 import { purgeExpiredVerificationRecords } from "../services/identityVerification/retention.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ service: "TrustMaintenanceScheduler" });
 
 // ── Configuration ─────────────────────────────────────────────────────────────
@@ -916,9 +916,9 @@ export function startTrustMaintenanceScheduler(): void {
   );
 
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void tickOnce().finally(() => {
+    apiShutdown.job(() => tickOnce().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, MAINTENANCE_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

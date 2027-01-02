@@ -42,7 +42,7 @@ function makePost(overrides: Record<string, any> = {}): Record<string, any> {
   return {
     id,
     author_id:        overrides.author_id ?? PORTAVA_ID,
-    content:          overrides.content ?? "@Portava official post",
+    content:          overrides.content ?? "Rumazi official post",
     created_at:       overrides.created_at ?? new Date().toISOString(),
     visibility:       "public",
     status:           "active",
@@ -66,12 +66,12 @@ function makePost(overrides: Record<string, any> = {}): Record<string, any> {
     profiles: overrides.profiles ?? {
       id:             overrides.author_id ?? PORTAVA_ID,
       username:       "portava",
-      full_name:      "Portava",
+      full_name:      "Rumazi",
       avatar_url:     null,
       verified:       true,
       is_official:    true,
       is_private:     false,
-      bio:            "The official Portava account",
+      bio:            "The official Rumazi account",
       account_status: "active",
     },
     ...overrides,
@@ -246,11 +246,11 @@ function makeApp(): Express {
 // A: Pulse crew tab — only follows @Portava → @Portava posts appear
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe("GET /api/pulse?tab=crew — new user only follows @Portava", async () => {
+describe("GET /api/pulse?tab=crew — new user only follows Rumazi", async () => {
   let url: string;
   let close: () => Promise<void>;
 
-  const portavaPost = makePost({ author_id: PORTAVA_ID, content: "Official Portava post" });
+  const portavaPost = makePost({ author_id: PORTAVA_ID, content: "Official Rumazi post" });
 
   before(async () => {
     invalidateFlagsCache();
@@ -273,7 +273,7 @@ describe("GET /api/pulse?tab=crew — new user only follows @Portava", async () 
     _setTestClient(null as any, false);
   });
 
-  it("returns at least one @Portava post for a user who only follows @Portava", async () => {
+  it("returns at least one Rumazi post for a user who only follows Rumazi", async () => {
     const r = await fetch(`${url}/api/pulse?tab=crew`, {
       headers: { Authorization: "Bearer caller-token" },
     });
@@ -283,7 +283,7 @@ describe("GET /api/pulse?tab=crew — new user only follows @Portava", async () 
     const portavaPosts = (body.posts as any[]).filter((p: any) => p.authorId === PORTAVA_ID);
     assert.ok(
       portavaPosts.length >= 1,
-      `Expected at least 1 @Portava post, got ${portavaPosts.length}. authorIds=${JSON.stringify((body.posts as any[]).map((p: any) => p.authorId))}`,
+      `Expected at least 1 Rumazi post, got ${portavaPosts.length}. authorIds=${JSON.stringify((body.posts as any[]).map((p: any) => p.authorId))}`,
     );
   });
 });
@@ -336,7 +336,7 @@ describe("GET /api/pulse?tab=crew — PORTAVA_PUBLISHER_BOOST_ENABLED=true", asy
   let url: string;
   let close: () => Promise<void>;
 
-  const portavaPostBoost = makePost({ author_id: PORTAVA_ID, content: "Boosted Portava post" });
+  const portavaPostBoost = makePost({ author_id: PORTAVA_ID, content: "Boosted Rumazi post" });
 
   before(async () => {
     invalidateFlagsCache();
@@ -361,12 +361,12 @@ describe("GET /api/pulse?tab=crew — PORTAVA_PUBLISHER_BOOST_ENABLED=true", asy
           {
             id:             PORTAVA_ID,
             username:       "portava",
-            full_name:      "Portava",
+            full_name:      "Rumazi",
             avatar_url:     null,
             verified:       true,
             is_official:    true,
             is_private:     false,
-            bio:            "The official Portava account",
+            bio:            "The official Rumazi account",
             account_status: "active",
           },
         ],
@@ -380,7 +380,7 @@ describe("GET /api/pulse?tab=crew — PORTAVA_PUBLISHER_BOOST_ENABLED=true", asy
     _setTestClient(null as any, false);
   });
 
-  it("returns at least one @Portava post even when the publisher-boost flag is enabled", async () => {
+  it("returns at least one Rumazi post even when the publisher-boost flag is enabled", async () => {
     const r = await fetch(`${url}/api/pulse?tab=crew`, {
       headers: { Authorization: "Bearer caller-token" },
     });
@@ -390,7 +390,7 @@ describe("GET /api/pulse?tab=crew — PORTAVA_PUBLISHER_BOOST_ENABLED=true", asy
     const portavaPosts = (body.posts as any[]).filter((p: any) => p.authorId === PORTAVA_ID);
     assert.ok(
       portavaPosts.length >= 1,
-      `Expected at least 1 @Portava post with boost ON, got ${portavaPosts.length}. authorIds=${JSON.stringify((body.posts as any[]).map((p: any) => p.authorId))}`,
+      `Expected at least 1 Rumazi post with boost ON, got ${portavaPosts.length}. authorIds=${JSON.stringify((body.posts as any[]).map((p: any) => p.authorId))}`,
     );
   });
 });
@@ -399,13 +399,13 @@ describe("GET /api/pulse?tab=crew — PORTAVA_PUBLISHER_BOOST_ENABLED=true", asy
 // C: Watch/Roam feed (feedType=following) — only follows @Portava → items appear
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe("GET /api/media/feed?feedType=following — new user only follows @Portava", async () => {
+describe("GET /api/media/feed?feedType=following — new user only follows Rumazi", async () => {
   let url: string;
   let close: () => Promise<void>;
 
   const portavaVideoPost = makePost({
     author_id: PORTAVA_ID,
-    content:   "Official Portava video",
+    content:   "Official Rumazi video",
     has_video: true,
     post_media: [makeVideoMedia()],
   });
@@ -431,7 +431,7 @@ describe("GET /api/media/feed?feedType=following — new user only follows @Port
     _setTestClient(null as any, false);
   });
 
-  it("returns at least one @Portava item for a user who only follows @Portava", async () => {
+  it("returns at least one Rumazi item for a user who only follows Rumazi", async () => {
     const r = await fetch(`${url}/api/media/feed?mode=fullscreen&feedType=following`, {
       headers: { Authorization: "Bearer caller-token" },
     });
@@ -444,7 +444,7 @@ describe("GET /api/media/feed?feedType=following — new user only follows @Port
     );
     assert.ok(
       portavaItems.length >= 1,
-      `Expected at least 1 @Portava item, got ${portavaItems.length}. creatorIds=${JSON.stringify((body.items as any[]).map((i: any) => i.creatorId ?? i.creator?.id))}`,
+      `Expected at least 1 Rumazi item, got ${portavaItems.length}. creatorIds=${JSON.stringify((body.items as any[]).map((i: any) => i.creatorId ?? i.creator?.id))}`,
     );
   });
 });

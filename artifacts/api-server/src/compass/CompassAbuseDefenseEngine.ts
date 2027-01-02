@@ -13,10 +13,13 @@
  *   4. comment_pod           — groups of users always commenting on each other's posts
  *   5. hashtag_spam          — >20 identical hashtag uses from one account in 24 h
  *   6. geotag_farming        — >15 location stamps from one account in 1 hour
- *   7. available_now_abuse   — status toggled on/off >20 times in 24 h with no bookings
- *   8. refund_abuse          — >3 booking cancellations/refunds in 30 days
+ *   7. refund_abuse          — >3 booking cancellations/refunds in 30 days
  *
- * Scans 5, 6 and 7 are NARROWER than the gap this process can go without
+ * A scan for switching "available now" on and off all the time was removed: it counted
+ * rows that nothing writes and that compass_active_user_events refuses. Only the present
+ * value is stored, so such a scan needs a record of the changes first.
+ *
+ * Scans 5 and 6 are NARROWER than the gap this process can go without
  * running, so they resume from a durable per-detector watermark rather than
  * from `now - lookback`. See NARROW_SCANS below for the whole argument: which
  * window each one scans, why the keys are separate, why the watermark only
@@ -33,7 +36,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../lib/logger.js";
+import { logger as rootLogger } from "../lib/logger.js"; import { buddyPages } from "../lib/buddyPages.js";
 import { computeActiveUserScore } from "./CompassActiveUserRewardEngine.js";
 import {
   scanWindow,
@@ -53,7 +56,6 @@ export type AbusePatternType =
   | "comment_pod"
   | "hashtag_spam"
   | "geotag_farming"
-  | "available_now_abuse"
   | "refund_abuse";
 
 export type AbuseSeverity = "low" | "medium" | "high" | "severe";
@@ -159,7 +161,6 @@ const COMMENT_POD_MIN_MUTUAL    = 6;    // ≥6 genuinely mutual pairs in 72 h s
 const COMMENT_POD_MIN_DIRECTED  = 2;    // each side must comment on the other ≥2× (bidirectional check)
 const HASHTAG_SPAM_MIN          = 20;   // same hashtag >20 times in 24 h
 const GEOTAG_FARM_MIN           = 15;   // >15 stamps in 1 hour
-const AVAILABLE_TOGGLE_MIN      = 20;   // >20 toggles in 24 h
 const REFUND_ABUSE_MIN          = 3;    // >3 cancellations/refunds in 30 days
 
 // ── Narrow scan windows, watermarks and catch-up caps ─────────────────────────
@@ -167,21 +168,21 @@ const REFUND_ABUSE_MIN          = 3;    // >3 cancellations/refunds in 30 days
 const HOUR_MS = 60 * 60 * 1_000;
 
 /**
- * Three of the eight detectors scan a window NARROWER than the gap this
+ * Two of the seven detectors scan a window NARROWER than the gap this
  * process can go without ticking, so abuse committed inside a missed tick was
  * never evaluated at all: no flag, no reach reduction, no
  * compass_suspension_requests row, and no trace that anything was skipped.
  * compassAbuseScanScheduler runs hourly on Replit autoscale, which suspends
  * after 15 idle minutes — so an hour with no tick is an ordinary quiet night,
- * not an incident. geotag_farming was the worst of the three: a ONE-HOUR
+ * not an incident. geotag_farming was the worse of the two: a ONE-HOUR
  * window scanned on a ONE-HOUR timer, i.e. every suspended hour was a
  * permanent blind spot with no overlap to recover it.
  *
- * Each of the three now resumes from its own durable watermark — the `through`
+ * Each of the two now resumes from its own durable watermark — the `through`
  * of the last pass that genuinely completed — instead of from `now - lookback`.
  *
  * ── WHY ONE JOB KEY PER DETECTOR, NOT ONE FOR THE SCAN ──────────────────────
- * The three have different calibrated windows and they fail INDEPENDENTLY:
+ * The two have different calibrated windows and they fail INDEPENDENTLY:
  * runScan dispatches detectors under Promise.allSettled, so one unreadable
  * table does not stop the others. A single shared key would therefore advance
  * on a pass in which passport_stamps was unreadable — which is this very bug
@@ -211,7 +212,7 @@ const HOUR_MS = 60 * 60 * 1_000;
  *
  *   1. The per-detector cap below bounds how much TIME one pass may evaluate.
  *   2. The detectors' own shape bounds how many FLAGS that time can produce.
- *      All three aggregate per user (per user+hashtag for hashtag_spam) and
+ *      Both aggregate per user (per user+hashtag for hashtag_spam) and
  *      emit at most one flag per offender per pass, and the count that feeds
  *      the threshold and the severity is the peak inside the detector's
  *      CALIBRATED window (see peakInWindow), not the catch-up total. So a
@@ -236,12 +237,12 @@ interface NarrowScanSpec {
 }
 
 const NARROW_SCANS: Record<
-  "hashtag_spam" | "geotag_farming" | "available_now_abuse",
+  "hashtag_spam" | "geotag_farming",
   NarrowScanSpec
 > = {
   // 24-hour window. 7 days = 7 calibrated windows, and it matches
   // RING_WINDOW_DAYS — the widest horizon this engine already treats as
-  // "current". The wider cap is justified here and not for the other two
+  // "current". The wider cap is justified here and not for the other one
   // because spam posts stay PUBLISHED and keep earning reach for as long as
   // they are up, so late detection still removes a live harm rather than
   // punishing a finished one.
@@ -252,22 +253,15 @@ const NARROW_SCANS: Record<
   // pass but still at most one flag per farming account. Stamps older than
   // that are stale evidence for a `severe` action that starts now.
   geotag_farming:      { job: "compass_abuse_geotag_farming",      lookbackMs: 1 * HOUR_MS,  maxCatchupMs: 72 * HOUR_MS },
-  // 24-hour window, capped at 72 h rather than hashtag_spam's 7 days because
-  // the harm is TRANSIENT: the misleading "available now" impressions are long
-  // gone days later, so a reach reduction applied now protects nobody. The
-  // exonerating read (completed bookings) is also only meaningful against the
-  // window the toggles actually happened in.
-  available_now_abuse: { job: "compass_abuse_available_now_abuse", lookbackMs: 24 * HOUR_MS, maxCatchupMs: 72 * HOUR_MS },
 };
 
 type NarrowScan = keyof typeof NARROW_SCANS;
 
 /**
  * The largest number of timestamps falling inside ANY window of `widthMs` —
- * peak density, not the total across the scanned span — plus that window's
- * start.
+ * peak density, not the total across the scanned span.
  *
- * This exists because all three narrow thresholds are RATES wearing the
+ * This exists because both narrow thresholds are RATES wearing the
  * clothes of counts: ">15 stamps" means ">15 stamps IN ONE HOUR", and `severe`
  * at >30 means 30 in one hour. Feeding a 72-hour catch-up total into a
  * threshold calibrated on one hour would flag a merely busy traveller as a
@@ -282,10 +276,6 @@ type NarrowScan = keyof typeof NARROW_SCANS;
  * keeps the no-watermark path bit-for-bit what it was, including for rows with
  * an unparseable `created_at`, which the peak path cannot place in time.
  *
- * The window start is returned so a caller can scope a follow-up read to the
- * same window: available_now_abuse's exonerating bookings read has to ask
- * about the 24 hours the toggles happened in, not about all 72.
- *
  * `unplaceable` is the number of rows the caller read and counted but could NOT
  * place in time — a `created_at` that would not parse. They are ADDED to the
  * peak rather than dropped from it. Dropping them would make the catch-up pass
@@ -296,20 +286,14 @@ type NarrowScan = keyof typeof NARROW_SCANS;
  * it (CONTRIBUTING.md:33-66 — a check that cannot establish its result must not
  * quietly assume the convenient answer). In practice `created_at` is NOT NULL
  * timestamptz, so this is a floor under the arithmetic, not a live case.
- *
- * `placed` is the peak excluding those rows, which is what tells a caller
- * whether `startMs` means anything: with nothing placeable there is no window
- * to scope a follow-up read to.
  */
 function peakInWindow(
   timestampsMs: number[],
   widthMs: number,
   unplaceable = 0,
-): { count: number; startMs: number; placed: number } {
-  if (timestampsMs.length === 0) return { count: unplaceable, startMs: 0, placed: 0 };
+): number {
   const t = [...timestampsMs].sort((a, b) => a - b);
   let best = 0;
-  let bestStart = t[0]!;
   let j = 0;
   for (let i = 0; i < t.length; i++) {
     if (j < i) j = i; // j never walks backwards — the sweep stays O(n)
@@ -318,10 +302,9 @@ function peakInWindow(
     // heuristic. The edges are inclusive, matching the `.gte(since)` read with
     // no upper bound that produced these rows.
     while (j + 1 < t.length && t[j + 1]! - t[i]! <= widthMs) j++;
-    const count = j - i + 1;
-    if (count > best) { best = count; bestStart = t[i]!; }
+    best = Math.max(best, j - i + 1);
   }
-  return { count: best + unplaceable, startMs: bestStart, placed: best };
+  return best + unplaceable;
 }
 
 /**
@@ -503,11 +486,15 @@ async function detectMutualReviewRings(
 ): Promise<DetectorOutcome> {
   const flags: AbuseFlag[] = [];
   try {
-    const since = new Date(Date.now() - RING_WINDOW_DAYS * 24 * 60 * 60 * 1_000).toISOString();
+    const evaluatedAt = Date.now();
+    const since = new Date(evaluatedAt - RING_WINDOW_DAYS * 24 * 60 * 60 * 1_000).toISOString();
     const q = db
       .from("rent_buddy_reviews")
       .select("reviewer_id, reviewee_id, rating, created_at")
       .eq("rating", 5)
+      .eq("is_public", true)
+      .in("moderation_status", ["approved", "auto_approved"])
+      .lte("blind_until", new Date(evaluatedAt).toISOString())
       .gte("created_at", since);
 
     if (userId) q.or(`reviewer_id.eq.${userId},reviewee_id.eq.${userId}`);
@@ -566,7 +553,8 @@ async function detectBookingLoops(
 ): Promise<DetectorOutcome> {
   const flags: AbuseFlag[] = [];
   try {
-    const since = new Date(Date.now() - BOOKING_LOOP_WINDOW_DAYS * 24 * 60 * 60 * 1_000).toISOString();
+    const evaluatedAt = Date.now();
+    const since = new Date(evaluatedAt - BOOKING_LOOP_WINDOW_DAYS * 24 * 60 * 60 * 1_000).toISOString();
     // rent_buddy_bookings has no rating column — ratings live on
     // rent_buddy_reviews (keyed by booking_id). Fetch bookings and 5★
     // reviews separately, then count only bookings with a 5★ review.
@@ -576,7 +564,11 @@ async function detectBookingLoops(
       .in("status", ["completed", "confirmed"])
       .gte("created_at", since);
 
-    if (userId) q.or(`traveler_id.eq.${userId},buddy_id.eq.${userId}`);
+    if (userId) {
+      const own = await buddyPages(db, "user_id", [userId]);
+      if (own.error) return failed("booking_loop", own.error.message);
+      const pages = [...own.pages.keys()]; if (pages.length) q.or(`traveler_id.eq.${userId},buddy_id.in.(${pages.join(",")})`); else q.eq("traveler_id", userId);
+    }
 
     const { data, error } = await q;
     if (error) return failed("booking_loop", error.message);
@@ -589,6 +581,9 @@ async function detectBookingLoops(
       .from("rent_buddy_reviews")
       .select("booking_id, rating")
       .eq("rating", 5)
+      .eq("is_public", true)
+      .in("moderation_status", ["approved", "auto_approved"])
+      .lte("blind_until", new Date(evaluatedAt).toISOString())
       .gte("created_at", since);
     if (reviewErr) return failed("booking_loop", reviewErr.message);
     const fiveStarBookingIds = new Set(
@@ -598,17 +593,21 @@ async function detectBookingLoops(
     // Count 5★ bookings per pair
     const pairCounts = new Map<string, number>();
     for (const r of rows) {
-      if (!fiveStarBookingIds.has(r.id as string)) continue; // ensure 5★
-      const key = [r.traveler_id, r.buddy_id].sort().join("|");
+      if (!r.traveler_id || !fiveStarBookingIds.has(r.id as string)) continue; // ensure 5★; travellers who left are not one person
+      const key = `${r.traveler_id}|${r.buddy_id}`;
       pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
     }
 
-    for (const [pair, count] of pairCounts) {
-      if (count > BOOKING_LOOP_MIN) {
-        const [a, b] = pair.split("|");
+    // A flag, its cooldown and its penalty name people, so the Buddy's page is turned into the account behind it.
+    const loops = [...pairCounts].filter(([, count]) => count > BOOKING_LOOP_MIN);
+    const { pages, error: pageErr } = await buddyPages(db, "id", loops.map(([pair]) => pair.split("|")[1]!));
+    if (pageErr) return failed("booking_loop", pageErr.message);
+    for (const [pair, count] of loops) {
+      const [traveler, page] = pair.split("|"), buddy = pages.get(page!);
+      if (buddy) {
         flags.push({
           patternType:   "booking_loop",
-          involvedUsers: [a!, b!],
+          involvedUsers: [traveler!, buddy],
           severity:      count > 10 ? "severe" : "high",
           evidence:      { booking_count: count, window_days: BOOKING_LOOP_WINDOW_DAYS, all_five_star: true },
         });
@@ -878,7 +877,7 @@ async function detectHashtagSpam(
       // 24 h and the total is used unchanged.
       const times = userHashtagTimes.get(key) ?? [];
       const count = catchingUp
-        ? peakInWindow(times, widthMs, total - times.length).count
+        ? peakInWindow(times, widthMs, total - times.length)
         : total;
       if (count > HASHTAG_SPAM_MIN) {
         const uid = key.split(":")[0]!;
@@ -953,7 +952,7 @@ async function detectGeotagFarming(
       // farmer. On a normal pass the span is the hour and the total is used.
       const stampTimes = stampsByUser.get(uid) ?? [];
       const count = catchingUp
-        ? peakInWindow(stampTimes, widthMs, total - stampTimes.length).count
+        ? peakInWindow(stampTimes, widthMs, total - stampTimes.length)
         : total;
       if (count > GEOTAG_FARM_MIN) {
         flags.push({
@@ -977,105 +976,7 @@ async function detectGeotagFarming(
   return ok("geotag_farming", flags);
 }
 
-/** 7. Available-now abuse — status toggled >20 times in 24 h with no completed bookings */
-async function detectAvailableNowAbuse(
-  db:     SupabaseClient,
-  userId: string | null,
-  win:    ScanWindow | null = null,
-): Promise<DetectorOutcome> {
-  const flags: AbuseFlag[] = [];
-  try {
-    const w       = resolveWindow(win, "available_now_abuse");
-    const widthMs = NARROW_SCANS.available_now_abuse.lookbackMs;
-    const spanMs  = w.through.getTime() - w.since.getTime();
-    const catchingUp = spanMs > widthMs;
-    const since = w.since.toISOString();
-    // Upper bound omitted on purpose — see detectHashtagSpam.
-    const q = db
-      .from("compass_active_user_events")
-      .select("user_id, event_type, created_at")
-      .eq("event_type", "availability_toggle")
-      .gte("created_at", since);
-
-    if (userId) q.eq("user_id", userId);
-
-    const { data, error } = await q;
-    if (error) return failed("available_now_abuse", error.message);
-    const rows = (data as any[]) ?? [];
-
-    const countByUser   = new Map<string, number>();
-    const togglesByUser = new Map<string, number[]>();
-    for (const r of rows) {
-      countByUser.set(r.user_id, (countByUser.get(r.user_id) ?? 0) + 1);
-      const ts = Date.parse(r.created_at as string);
-      if (!Number.isNaN(ts)) {
-        if (!togglesByUser.has(r.user_id)) togglesByUser.set(r.user_id, []);
-        togglesByUser.get(r.user_id)!.push(ts);
-      }
-    }
-
-    for (const [uid, total] of countByUser) {
-      // AVAILABLE_TOGGLE_MIN and the >40 line are per-24 h rates; on a
-      // catch-up pass the densest 24 h decides. On a normal pass the span IS
-      // 24 h, so `peak` is skipped and the total is used unchanged.
-      const toggleTimes = togglesByUser.get(uid) ?? [];
-      const peak = catchingUp
-        ? peakInWindow(toggleTimes, widthMs, total - toggleTimes.length)
-        : null;
-      const toggleCount = peak ? peak.count : total;
-      // `startMs` only means something when at least one toggle could be
-      // placed in time. With none placeable there is no densest window to
-      // scope the exonerating read to, so it keeps the whole span — wider, so
-      // more likely to find a booking, which is the direction that favours the
-      // buddy rather than the flag.
-      const window24 = peak && peak.placed > 0 ? peak : null;
-      if (toggleCount <= AVAILABLE_TOGGLE_MIN) continue;
-
-      // Check if this user has any completed bookings in the same window.
-      // On a catch-up pass "the same window" is the 24 h the toggles were
-      // counted in, NOT the whole catch-up span: exonerating a buddy who
-      // toggled 30 times on Friday because they completed a booking on Monday
-      // would make this detector weaker than the timely scan it is standing in
-      // for, and the claim the flag makes is specifically "no bookings in the
-      // 24 h they were toggling".
-      const bq = db
-        .from("rent_buddy_bookings")
-        .select("id")
-        .eq("buddy_id", uid)
-        .eq("status", "completed")
-        .gte("created_at", window24 ? new Date(window24.startMs).toISOString() : since);
-      if (window24) bq.lte("created_at", new Date(window24.startMs + widthMs).toISOString());
-      const { data: bookings, error: bookingsErr } = await bq;
-      // This read EXONERATES. Coalescing a failure to `[]` reads as "no
-      // bookings", which is the flagging branch — so an unreadable table would
-      // punish a busy buddy for toggling their availability.
-      if (bookingsErr) return failed("available_now_abuse", bookingsErr.message, flags);
-
-      const hasBookings = ((bookings as any[]) ?? []).length > 0;
-      if (!hasBookings) {
-        flags.push({
-          patternType:   "available_now_abuse",
-          involvedUsers: [uid],
-          severity:      toggleCount > 40 ? "high" : "medium",
-          evidence:      {
-            toggle_count:       toggleCount,
-            window_hours:       widthMs / HOUR_MS,
-            bookings_completed: 0,
-            scanned_from:    since,
-            scanned_through: w.through.toISOString(),
-            ...(catchingUp ? { catchup_scan: true, scanned_hours: Math.round(spanMs / HOUR_MS) } : {}),
-            ...(w.capped ? { catchup_capped: true } : {}),
-          },
-        });
-      }
-    }
-  } catch (e) {
-    return failed("available_now_abuse", (e as Error).message, flags);
-  }
-  return ok("available_now_abuse", flags);
-}
-
-/** 8. Refund abuse — >3 booking cancellations/refunds in 30 days */
+/** 7. Refund abuse — >3 booking cancellations/refunds in 30 days */
 async function detectRefundAbuse(
   db:     SupabaseClient,
   userId: string | null,
@@ -1109,7 +1010,7 @@ async function detectRefundAbuse(
 
     const countByUser = new Map<string, number>();
     for (const r of rows) {
-      countByUser.set(r.traveler_id, (countByUser.get(r.traveler_id) ?? 0) + 1);
+      if (r.traveler_id) countByUser.set(r.traveler_id, (countByUser.get(r.traveler_id) ?? 0) + 1); // travellers who left are not one person
     }
 
     for (const [uid, count] of countByUser) {
@@ -1249,7 +1150,6 @@ export async function runScan(
     ["comment_pod",         detectCommentPods],
     ["hashtag_spam",        detectHashtagSpam],
     ["geotag_farming",      detectGeotagFarming],
-    ["available_now_abuse", detectAvailableNowAbuse],
     ["refund_abuse",        detectRefundAbuse],
   ];
 

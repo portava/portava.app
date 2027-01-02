@@ -11,6 +11,7 @@
  *   4. active trip      → 200 with isFull:false, no isTerminal field
  *   5. already a member → 200 with alreadyMember:true (active trip only)
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -57,6 +58,8 @@ function makeClient(opts: {
 
       const obj: any = {
         select()          { return obj; },
+        or()              { return obj; },
+        limit()           { return Promise.resolve({ data: [], error: null }); }, // blocks: none (isBlockedBetween chains .or().limit(1))
         eq(col: string, val: any) {
           filters.push((r: any) => r[col] === val);
           return obj;
@@ -562,12 +565,14 @@ describe("POST /api/trips/invite-link/:token/accept — concurrent slot race wit
     const winner  = r1.status === 201 ? r1 : r2;
     const loser   = r1.status === 410 ? r1 : r2;
 
-    assert.equal(winner.body.status, "joined",  "winning response must have status=joined");
-    assert.equal(winner.body.tripId, RACE_TRIP_ID, "winning response must include tripId");
+    const joined = jsonObject(winner.body);
+    const gone = jsonObject(loser.body);
+    assert.equal(joined.status, "joined",  "winning response must have status=joined");
+    assert.equal(joined.tripId, RACE_TRIP_ID, "winning response must include tripId");
 
-    assert.equal(loser.body.error, "gone", "losing response must have error=gone");
+    assert.equal(gone.error, "gone", "losing response must have error=gone");
     assert.ok(
-      typeof loser.body.message === "string" && loser.body.message.length > 0,
+      typeof gone.message === "string" && gone.message.length > 0,
       "losing 410 must include a human-readable message",
     );
   });

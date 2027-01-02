@@ -6,16 +6,18 @@
  * draws NO band and no "nothing here" line; one band's outage leaves the other
  * three; the nearby band speaks only when the surface is ENABLED (the flag is
  * not an empty neighbourhood); a band item opens its conversation.
+ *
+ * @jest-environment ./src/jest.timeZoneEnv.js
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // NOTE: intentionally exhaustive — lib/supabase builds a client at import time.
 jest.mock('../../../lib/supabase.ts', () => ({ supabase: {}, isSupabaseConfigured: true }));
 // NOTE: intentionally exhaustive — the reads take one function from it.
 jest.mock('../../../services/apiToken.ts', () => ({ freshToken: async () => 'tok-1' }));
 
-import { InboxContextBands, statusLine } from '../inbox/InboxContextBands.tsx';
+import { readTripZones } from '../../../services/calendar.ts'; import { InboxContextBands, statusLine } from '../inbox/InboxContextBands.tsx'; import { _resetConnectionMonitor, currentConnection, noteTelegraphRequest } from '../connection/connectionMonitor.ts';
 import {
   fetchInboxBands,
   openSessions,
@@ -26,6 +28,8 @@ import {
 
 const NOW = Date.parse('2026-10-05T18:00:00.000Z');
 const later = (h: number) => new Date(NOW + h * 3_600_000).toISOString();
+/** That moment as /me/meetups answers it: the hour on this phone's clock, marked as UTC (lib/meetupTime.ts). */
+const chosen = (h: number) => { const t = NOW + h * 3_600_000; return new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString(); };
 
 function full(over: Partial<InboxBandsData> = {}): InboxBandsData {
   return {
@@ -59,10 +63,10 @@ describe('the band parsers say null for a failed read and a value for an answer'
 
   it('upcoming: future and not cancelled, soonest first', () => {
     const r = upcomingPlans({ meetups: [
-      { id: 'late', title: 'Beach', startsAt: later(48), status: 'active', chatThreadId: null },
-      { id: 'past', title: 'Old', startsAt: later(-2), status: 'active' },
-      { id: 'off', title: 'Off', startsAt: later(5), status: 'cancelled' },
-      { id: 'soon', title: 'Hoi An', startsAt: later(20), status: 'confirmed', chatThreadId: 'th-2' },
+      { id: 'late', title: 'Beach', startsAt: chosen(48), status: 'active', chatThreadId: null },
+      { id: 'past', title: 'Old', startsAt: chosen(-2), status: 'active' },
+      { id: 'off', title: 'Off', startsAt: chosen(5), status: 'cancelled' },
+      { id: 'soon', title: 'Hoi An', startsAt: chosen(20), status: 'confirmed', chatThreadId: 'th-2' },
     ] }, NOW);
     expect(r?.map((m) => m.id)).toEqual(['soon', 'late']);
     expect(upcomingPlans('garbage', NOW)).toBeNull();
@@ -75,8 +79,15 @@ describe('the band parsers say null for a failed read and a value for an answer'
   });
 
   it('VERIFIER F5: UPCOMING excludes a plan the viewer DECLINED', () => {
-    expect(upcomingPlans({ meetups: [{ id: 'm1', title: 'Beach', startsAt: later(5), status: 'active', chatThreadId: 't', myRsvp: 'declined' }] }, NOW)).toEqual([]);
-    expect(upcomingPlans({ meetups: [{ id: 'm2', title: 'Beach', startsAt: later(5), status: 'active', chatThreadId: 't', myRsvp: 'going' }] }, NOW)?.length).toBe(1);
+    expect(upcomingPlans({ meetups: [{ id: 'm1', title: 'Beach', startsAt: chosen(5), status: 'active', chatThreadId: 't', myRsvp: 'declined' }] }, NOW)).toEqual([]);
+    expect(upcomingPlans({ meetups: [{ id: 'm2', title: 'Beach', startsAt: chosen(5), status: 'active', chatThreadId: 't', myRsvp: 'going' }] }, NOW)?.length).toBe(1);
+  });
+
+  it('UPCOMING ends when the hour the people chose comes on this phone', () => {
+    const body = { meetups: [{ id: 'm1', title: 'Dinner', startsAt: '2031-05-10T19:30:00+00:00', status: 'confirmed', chatThreadId: null }] };
+    const start = new Date(2031, 4, 10, 19, 30).getTime();
+    expect(upcomingPlans(body, start - 60_000)?.map((m) => Date.parse(m.startsAt!))).toEqual([start]);
+    expect(upcomingPlans(body, start)).toEqual([]);
   });
 
   it('a status line is said only for a live status', () => {
@@ -177,7 +188,7 @@ describe('the four reads are independent', () => {
           ? { enabled: false, people: [] }
           : u.includes('/me/coordination-sessions')
             ? { sessions: [] } // a well-formed body on a 503: the STATUS must decide, not the shape
-            : { meetups: [{ id: 'm1', title: 'Hoi An', startsAt: later(3), status: 'active', chatThreadId: 'th-2' }] };
+            : { meetups: [{ id: 'm1', title: 'Hoi An', startsAt: chosen(3), status: 'active', chatThreadId: 'th-2' }] };
       const failed = u.includes('/me/coordination-sessions');
       return { ok: !failed, status: failed ? 503 : 200, json: async () => body } as Response;
     }) as typeof fetch;
@@ -224,5 +235,84 @@ describe('the inbox mounts the bands', () => {
     const line = inbox.split('\n').find((l) => l.includes('<InboxContextBands ')) ?? '';
     expect(line).toContain('onOpenThread={(threadId) => router.push(`/messages/${threadId}`)}');
     expect(inbox.indexOf('<InboxContextBands ')).toBeLessThan(inbox.indexOf('style={s.searchWrap}'));
+  });
+});
+
+jest.mock('../../../services/calendar.ts', () => ({ ...jest.requireActual('../../../services/calendar.ts'), readTripZones: jest.fn() }));
+// This phone is in Los Angeles; the trip is in Tokyo, 16 hours ahead.
+describe('a plan of a trip in another zone', () => {
+  const dinner = { id: 'm1', title: 'Dinner', startsAt: '2031-05-10T19:30:00+00:00', status: 'confirmed', chatThreadId: null, tripId: 'trip-1' };
+  const start = Date.parse('2031-05-10T10:30:00Z'); // 19:30 in Tokyo; 19:30 on this phone is 16 hours later
+  const tokyo = new Map([['trip-1', { zone: 'Asia/Tokyo', stages: [] }]]);
+
+  it('is upcoming until its hour comes there, not here', () => {
+    expect(upcomingPlans({ meetups: [dinner] }, start - 60_000, tokyo)?.map((m) => Date.parse(m.startsAt!))).toEqual([start]);
+    expect(upcomingPlans({ meetups: [dinner] }, start, tokyo)).toEqual([]);
+  });
+
+  it('while the zone is not known, it stays until its hour has gone by everywhere, and no moment is claimed', () => {
+    const everywhere = Date.parse('2031-05-11T07:30:00Z'); // 19:30 at UTC-12
+    for (const trips of [undefined, new Map([['trip-1', { zone: 'Asia/Tokyo', stages: null }]])]) {
+      expect(upcomingPlans({ meetups: [dinner] }, everywhere - 60_000, trips)).toEqual([
+        { id: 'm1', title: 'Dinner', startsAt: null, chosen: '2031-05-10T19:30:00', chatThreadId: null },
+      ]);
+      expect(upcomingPlans({ meetups: [dinner] }, everywhere, trips)).toEqual([]);
+    }
+  });
+
+  it('the band shows the hour that was chosen, and counts down once the zone of the trip was read', async () => {
+    const realFetch = global.fetch; const realBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+    process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => ({ ok: true, status: 200, json: async () => (
+      String(url).includes('/me/meetups') ? { meetups: [dinner, { ...dinner, id: 'm2', title: 'Later', startsAt: '2031-05-20T19:30:00+00:00', tripId: 'trip-2' }] } : {}) } as Response)) as typeof fetch;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start - 2 * 3_600_000);
+    let answer!: (v: unknown) => void;
+    (readTripZones as jest.Mock).mockReturnValue(new Promise((done) => { answer = done; }));
+    try {
+      await render(<InboxContextBands />);
+      expect(await screen.findByText(/^Dinner · .*10.* 0?7:30/)).toBeTruthy();
+      await act(async () => answer({ zone: 'Asia/Tokyo', stages: [] }));
+      expect(screen.getByText('Dinner · in 2 h')).toBeTruthy();
+      expect(screen.getByText(/^Later · .*20.* 0?7:30/)).toBeTruthy();
+      // Only the trip whose zone decides right now is asked for.
+      expect((readTripZones as jest.Mock).mock.calls).toEqual([['trip-1']]);
+    } finally {
+      clock.mockRestore(); global.fetch = realFetch;
+      if (realBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = realBase;
+    }
+  });
+});
+
+describe('a status that could not be loaded', () => {
+  const realFetch = global.fetch;
+  let down = true;
+  beforeEach(() => {
+    down = true;
+    _resetConnectionMonitor();
+    global.fetch = jest.fn(async (url: unknown) => {
+      if (down) throw new TypeError('Network request failed');
+      const body = String(url).includes('quick-availability') ? { status: 'free_now', expiresAt: null } : {};
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+  });
+  afterEach(() => { global.fetch = realFetch; _resetConnectionMonitor(); });
+
+  it('is read again when "Retry" is pressed', async () => {
+    await render(<InboxContextBands />);
+    await screen.findByText("Couldn't load your status");
+    down = false;
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry loading your status' }));
+    await screen.findByText('Free now');
+    expect(screen.queryByText("Couldn't load your status")).toBeNull();
+  });
+
+  it('is read again by itself when requests are answered after an outage', async () => {
+    await render(<InboxContextBands />);
+    await screen.findByText("Couldn't load your status");
+    await act(async () => { for (let i = 0; i < 5; i++) noteTelegraphRequest('network'); });
+    expect(currentConnection().state).toBe('OFFLINE');
+    down = false;
+    await act(async () => { noteTelegraphRequest('ok'); });
+    await screen.findByText('Free now');
   });
 });

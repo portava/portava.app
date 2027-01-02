@@ -22,7 +22,7 @@ describe('Wall supplementary sources read beyond 500 follows', () => {
     } });
     const result = await loadPostcardCandidates(sc, 'following', { viewerId: 'viewer', followedCreatorIds: new Set(follows.map((f) => f.following_id)) });
     assert.deepEqual(result.candidates.map((c) => c.canonicalObjectId), [post.id]);
-    assert.deepEqual(chunks, [500, 500, 234]);
+    assert.deepEqual(chunks, [150, 150, 150, 150, 150, 150, 150, 150, 34]);
     assert.notEqual(result.failed, true);
   });
 

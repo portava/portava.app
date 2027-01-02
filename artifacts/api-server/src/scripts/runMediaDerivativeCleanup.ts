@@ -28,8 +28,10 @@ export async function runConfiguredMediaCleanup(env: NodeJS.ProcessEnv = process
       let failed = false;
       try {
         const purge = await retryFailedMediaPurges(client, { signal: controller.signal, limit: 10, env });
-        process.stdout.write(JSON.stringify({ state: purge.failed ? "degraded" : "ready", feature: "media_purge_retry", ...purge }) + "\n");
-        failed ||= purge.failed > 0;
+        // Refused: a failed account deletion left the record, and only its next attempt may go on with it.
+        const debt = purge.failed > 0 || purge.refused > 0;
+        process.stdout.write(JSON.stringify({ state: debt ? "degraded" : purge.pageExhausted ? "ready" : "pending", feature: "media_purge_retry", ...purge }) + "\n");
+        failed ||= debt;
       } catch {
         if (controller.signal.aborted) break;
         failed = true;

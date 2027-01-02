@@ -1,17 +1,20 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../lib/asyncHandler.js';
-import { requireAdmin } from '../lib/requireAdmin.js';
+import { requireAdmin } from '../lib/requireAdmin.js'; import { refusedAsOwnReport } from '../lib/adminOwnCases.js';
 import { sendError } from '../lib/http.js';
+import { revokeMemoryAudienceCaches } from '../services/memory/memoryAudienceRevocation.js';
+import { DELETION_REVOCATION_REASON, reprojectDerivativesAfterNarrowing } from '../services/memoryProjections/narrowingReprojection.js';
 import { checkRateLimit } from '../lib/rateLimit.js';
 import { invalidate as invalidateCompassCache } from '../compass/CompassCacheEngine.js';
 import { syncPostcardAfterMediaChange } from './postcards.js';
-import { decideEventTransition } from '../lib/eventLifecycle.js';
+import { syncPostPlace } from '../lib/places/postPlace.js';
+import { decideEventTransition } from '../lib/eventLifecycle.js'; import { tellAuthorPostTakenDown } from '../lib/postRejection.js';
 
 const router = Router();
 const id = z.string().uuid().transform(value => value.toLowerCase());
 const token = z.string().regex(/^[0-9a-f]{64}$/);
-const kind = z.enum(['post', 'comment', 'message', 'buddy_listing', 'media', 'event']);
+const kind = z.enum(['post', 'comment', 'message', 'buddy_listing', 'media', 'event', 'story', 'highlight', 'memory', 'shared_moment']);
 const target = z.object({ type: kind, id, reportId: id });
 const effect = z.enum(['remove_content', 'suspend_listing']);
 const contextSchema = z.object({ contractVersion: z.literal(1), subjectType: kind, subjectId: id, reportId: id,
@@ -40,7 +43,7 @@ router.get(path, asyncHandler(async (req, res) => {
   if (!checkRateLimit('reported-content-context', admin.userId, 60, 60000).allowed) {
     sendError(res, 'rate_limited', 'Too many moderation requests'); return;
   }
-  const input = parsed.data;
+  const input = parsed.data; if (await refusedAsOwnReport(req, res, admin.sc, admin.userId, 'moderation_reports', input.reportId, 'Reported content is no longer available')) return;
   try {
     const { data, error } = await admin.sc.rpc('get_reported_content_removal_context', {
       p_admin_id: admin.userId, p_type: input.type, p_id: input.id, p_report_id: input.reportId,
@@ -67,7 +70,7 @@ router.post(path, asyncHandler(async (req, res) => {
   if (!checkRateLimit('reported-content-removal', admin.userId, 60, 60000).allowed) {
     sendError(res, 'rate_limited', 'Too many moderation requests'); return;
   }
-  const input = parsed.data;
+  const input = parsed.data; if (await refusedAsOwnReport(req, res, admin.sc, admin.userId, 'moderation_reports', input.reportId, 'Reported content is no longer available')) return;
   try {
     if (input.type === 'event') {
       const before = await admin.sc.rpc('get_reported_content_removal_context', {
@@ -104,12 +107,33 @@ router.post(path, asyncHandler(async (req, res) => {
         if (sync.unread || sync.cover === 'failed') { refusal(res); return; }
       }
     }
+    // The same for a removed post: the exact place that only it had added is on a
+    // list everybody sees. Never claim completion while it is still there.
+    if (input.type === 'post' && !(await syncPostPlace(admin.sc, input.id)).ok) { refusal(res); return; }
+    if (input.type === 'memory' && !(await withdrawMemory(admin.sc, input.id, ownerId, req.log))) { refusal(res); return; }
+    if (input.type === 'highlight') await invalidateCompassCache(admin.sc, ownerId, 'reported_content_removal');
     if (input.type === 'post' || input.type === 'buddy_listing' || input.type === 'event' || input.type === 'media') {
       await invalidateCompassCache(admin.sc, ownerId, 'reported_content_removal');
     }
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(receipt);
+    const notified = input.type === 'post' ? await tellAuthorPostTakenDown(admin.sc, { id: input.id, authorId: ownerId }, body.data.reason, req.log, receipt.auditId) : undefined; res.setHeader('Cache-Control', 'no-store');
+    res.json({ ...receipt, ...(notified === undefined ? {} : { notified }) });
   } catch { refusal(res); }
 }));
 
 export default router;
+
+/**
+ * A removed memory is still in the ready-made lists of the people who could open it, and in what was put together from
+ * it. Both go as when its owner deletes it (DELETE /memories/:id). False: something may still show it. A second attempt
+ * at the same removal comes here again; by then an appeal can have given the memory back, and then nothing is withdrawn.
+ */
+async function withdrawMemory(sc: any, memoryId: string, ownerId: string, log: any): Promise<boolean> {
+  const { data: memory, error } = await sc.from('memories').select('visibility, allowed_user_ids, hidden_user_ids, trip_id, state').eq('id', memoryId).maybeSingle();
+  if (error) { log.error({ err: error, memoryId }, 'reported content removal: the memory could not be read again, so its copies were not withdrawn'); return false; }
+  if (memory?.state !== 'removed') return true;
+  await revokeMemoryAudienceCaches(sc, { memoryId, ownerId, previous: { ...memory, state: 'published' }, next: memory, reason: 'memory_deleted', log });
+  // The reason of a deletion: only with that one can the owner have their own search built again (reviveDeletionRevokedDerivative).
+  const copies = await reprojectDerivativesAfterNarrowing(sc, { memoryId, now: new Date(), reason: DELETION_REVOCATION_REASON, mustExclude: true });
+  if (!copies.ok) log.error({ memoryId, unresolved: copies.unresolved }, 'reported content removal: something put together from the memory may still show it');
+  return copies.ok;
+}

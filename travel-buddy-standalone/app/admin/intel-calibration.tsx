@@ -13,5 +13,5 @@ import React from 'react';
 import IntelObservabilityDashboard from '../../src/components/IntelObservabilityDashboard';
 
 export default function IntelCalibrationScreen() {
-  return <IntelObservabilityDashboard section="calibration" title="Intel Calibration" />;
+  return <IntelObservabilityDashboard section="calibration" title="Intel calibration" />;
 }

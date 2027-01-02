@@ -30,7 +30,8 @@
  *   All restored: 12/12.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
+import { Alert, Text } from 'react-native';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react-native';
 
 // NOTE: intentional stub — coordinationApi reaches lib/supabase, which builds a
 // client at import time and fails outside an Expo runtime. The panel's own
@@ -45,6 +46,18 @@ jest.mock('../coordination/coordinationApi.ts', () => {
   };
 });
 
+// NOTE: intentional stub — expo-router's navigator is not mounted under jest; the panel only asks whether its screen is in front.
+let mockBlur: (() => void) | undefined;
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (focus: () => () => void) => require('react').useEffect(() => { mockBlur = focus(); return mockBlur; }, [focus]),
+}));
+
+// NOTE: intentional stub — the sheet reads country data over the network; the stub shows whether the panel opened it.
+jest.mock('../../../components/safeReturn/EmergencyHelpSheet.tsx', () => ({
+  EmergencyHelpSheet: (p: { visible: boolean }) => (p.visible ? require('react').createElement(require('react-native').View, { testID: 'emergency-help-sheet' }) : null),
+}));
+
 // NOTE: intentional stub — kindsApi reaches lib/supabase, which builds a client
 // at import time and fails outside an Expo runtime. The panel's own composer
 // logic is the real one; only the network call is replaced.
@@ -54,6 +67,8 @@ jest.mock('../kinds/kindsApi.ts', () => ({
 
 import { CoordinationPanel } from '../coordination/CoordinationPanel.tsx';
 import { sendTypedMessage } from '../kinds/kindsApi.ts';
+import { StripPlace } from '../ui/StripPlace.tsx';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import {
   fetchCoordination,
   postQuickState,
@@ -225,6 +240,33 @@ describe('the panel and the network', () => {
     expect((onDrawn.mock.calls.at(-1)![0] as Set<string>).size).toBe(0);
   });
 
+  it('a failed read keeps the statuses of the last answer, "Need help" among them, and can be tried again', async () => {
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) }).mockResolvedValue({ ok: false, error: 'network' } as any);
+    const view = await render(<CoordinationPanel threadId="t1" refreshKey="m1" />);
+    expect(await screen.findByTestId('telegraph-coordination-panel')).toBeTruthy(); expect(screen.queryByTestId('telegraph-coordination-retry')).toBeNull();
+    await view.rerender(<CoordinationPanel threadId="t1" refreshKey="m2" />);
+    expect(await screen.findByTestId('telegraph-coordination-failed')).toBeTruthy(); expect(screen.queryByTestId('telegraph-coordination-panel')).toBeNull();
+    await fireEvent.press(screen.getByTestId('telegraph-quick-state-NEED_HELP'));
+    expect(mockedQuick).toHaveBeenCalledWith('t1', 'NEED_HELP');
+    await act(async () => {}); // the panel reads again after the call, and fails again
+    expect(screen.getByTestId('telegraph-quick-state-NEED_HELP')).toBeTruthy();
+
+    let finish!: (value: any) => void; mockedFetch.mockClear(); mockedFetch.mockReturnValueOnce(new Promise(done => { finish = done; }));
+    await fireEvent.press(screen.getByTestId('telegraph-coordination-retry')); await fireEvent.press(screen.getByTestId('telegraph-coordination-retry'));
+    expect(mockedFetch).toHaveBeenCalledTimes(1); expect(screen.getByTestId('telegraph-coordination-retry').props.accessibilityState).toEqual({ disabled: true, busy: true });
+    expect(screen.getByTestId('telegraph-quick-state-NEED_HELP')).toBeTruthy();
+    await act(async () => { finish({ ok: true, data: response({ state: 'RETURNING' }) }); });
+    expect(screen.queryByTestId('telegraph-coordination-failed')).toBeNull(); expect(screen.getByTestId('telegraph-coordination-returning')).toBeTruthy();
+  });
+
+  it('a first read that failed knows no status to offer, and can be tried again', async () => {
+    mockedFetch.mockResolvedValueOnce({ ok: false, error: 'network' } as any).mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) });
+    await render(<CoordinationPanel threadId="t1" />);
+    expect(await screen.findByTestId('telegraph-coordination-failed')).toBeTruthy(); expect(screen.queryByTestId(/telegraph-quick-state-/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('telegraph-coordination-retry'));
+    expect(await screen.findByTestId('telegraph-quick-state-NEED_HELP')).toBeTruthy(); expect(screen.queryByTestId('telegraph-coordination-failed')).toBeNull();
+  });
+
   it('R1: the panel tells the screen exactly the open decisions and commitments it draws', async () => {
     const onDrawn = jest.fn();
     const decision = (id: string, resolved: boolean) => ({
@@ -304,7 +346,7 @@ describe('the panel and the network', () => {
       />,
     );
     expect(screen.getByTestId('telegraph-coordination-rendezvous')).toBeTruthy();
-    expect(screen.getByText('Dragon bridge — second lamp')).toBeTruthy();
+    expect(screen.getByText('Dragon bridge, second lamp')).toBeTruthy();
     expect(screen.getByText('Fallback: the corner cafe')).toBeTruthy();
   });
 });
@@ -316,6 +358,12 @@ describe('§30A.5 — the announcement, given a producer', () => {
       fireEvent.press(screen.getByTestId('telegraph-announcement-open'));
     });
   }
+
+  it('is not offered where the words would reach the server unencrypted, and the panel stays', async () => {
+    await render(<CoordinationPanel threadId="t1" initialResponse={response()} mayPostNotice={false} />);
+    expect(screen.getByTestId('telegraph-coordination-panel')).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-announcement-open')).toBeNull();
+  });
 
   it('posts an ANNOUNCEMENT that asks to be acknowledged', async () => {
     // Before this control existed the ANNOUNCEMENT kind had a schema, a route,
@@ -359,6 +407,26 @@ describe('§30A.5 — the announcement, given a producer', () => {
     );
   });
 
+  it('two quick presses post one notice, and the next form does not start with an old sentence', async () => {
+    let end!: (value: unknown) => void;
+    mockedSendTyped.mockClear();
+    mockedSendTyped.mockImplementationOnce(() => new Promise((resolve) => { end = resolve as never; }) as never);
+    await openComposer();
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-announcement-send')); });
+    expect(screen.getByTestId('telegraph-announcement-error')).toBeTruthy(); // nothing was written yet
+    await act(async () => { fireEvent.changeText(screen.getByTestId('telegraph-announcement-title'), 'Leaving at eight'); });
+    const button = screen.getByTestId('telegraph-announcement-send');
+    await act(async () => { fireEvent.press(button); fireEvent.press(button); });
+    expect(screen.getByTestId('telegraph-announcement-send').props.accessibilityState).toEqual({ disabled: true, busy: true });
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-announcement-send')); });
+    expect(mockedSendTyped).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('telegraph-announcement-error')).toBeNull();
+    await act(async () => { end({ ok: true, data: { id: 'a1' } }); });
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-announcement-open')); });
+    expect(screen.queryByTestId('telegraph-announcement-error')).toBeNull();
+    expect(screen.getByTestId('telegraph-announcement-send').props.accessibilityState).toEqual({ disabled: false, busy: false });
+  });
+
   it('an empty notice is refused here rather than posted and refused there', async () => {
     mockedSendTyped.mockClear();
     await openComposer();
@@ -381,5 +449,283 @@ describe('§30A.5 — the announcement, given a producer', () => {
     });
     await waitFor(() => expect(screen.getByText('Not a member')).toBeTruthy());
     expect(screen.getByTestId('telegraph-announcement-title').props.value).toBe('Leaving at eight');
+  });
+
+  it('a lost answer is not called not sent, keeps the words, and the chat is read again', async () => {
+    mockedSendTyped.mockResolvedValueOnce({ ok: false, error: 'network', message: 'Not sent.', unconfirmed: true } as any);
+    const onUnconfirmed = jest.fn();
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({})} mayPostNotice onUnconfirmed={onUnconfirmed} />);
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-open'));
+    await fireEvent.changeText(screen.getByTestId('telegraph-announcement-title'), 'Leaving at eight');
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-send'));
+    expect(await screen.findByText(/could not confirm that the notice was sent/)).toBeTruthy();
+    expect(screen.queryByText('Not sent.')).toBeNull();
+    expect(screen.getByTestId('telegraph-announcement-title').props.value).toBe('Leaving at eight');
+    expect(onUnconfirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it('a notice whose first try had arrived: that is said, and the words stay for a new one', async () => {
+    mockedSendTyped.mockResolvedValueOnce({ ok: true, data: { id: 'a1', idempotentReplay: true, createdAt: '2026-12-23T10:00:00Z' } } as any);
+    const onUnconfirmed = jest.fn();
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({})} mayPostNotice onUnconfirmed={onUnconfirmed} />);
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-open'));
+    await fireEvent.changeText(screen.getByTestId('telegraph-announcement-title'), 'Back to the bus now');
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-send'));
+    expect(await screen.findByText(/^The first one had arrived at .+ so nothing new was sent now\. To send it once more, press Post again\.$/)).toBeTruthy();
+    expect(screen.getByTestId('telegraph-announcement-title').props.value).toBe('Back to the bus now');
+    expect(onUnconfirmed).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-send'));
+    await waitFor(() => expect(screen.queryByTestId('telegraph-announcement-title')).toBeNull()); // CONTROL: a new one is simply sent
+  });
+});
+
+describe('plans the server could not read are not "no plan"', () => {
+  const none = { plan: null, state: null, coordinating: false, legalNext: [] };
+  const says = () => screen.queryByText("Couldn't load plans for this conversation.");
+
+  it('says so when nothing else is drawn', async () => {
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({ ...none, planKnown: false })} />);
+    expect(says()).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-coordination-panel')).toBeNull();
+  });
+
+  it('says so beside a commitment, which stays readable', async () => {
+    const commitments = [{ messageId: 'c1', commitmentId: 'c1', askedBy: 'u1', what: 'Bring the tickets', byWhen: null, agreedBy: [], declinedBy: [], completedBy: null, completedAt: null, overdue: false }];
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({ ...none, planKnown: false, commitments })} />);
+    expect(says()).toBeTruthy();
+    expect(screen.getByText(/Bring the tickets/)).toBeTruthy();
+  });
+
+  it.each([['the plans were read', { planKnown: true }], ['an older server does not say', {}]])('stays quiet when %s', async (_when, over) => {
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({ ...none, ...over })} />);
+    expect(says()).toBeNull();
+    expect(screen.toJSON()).toBeNull();
+  });
+});
+
+describe('a quick state tells what became of it', () => {
+  type Answer = Awaited<ReturnType<typeof postQuickState>>;
+  const SENT = /Your request for help was sent to the conversation/;
+  const UNCONFIRMED = /We could not confirm your request for help/;
+  const outcome = () => screen.queryByTestId('telegraph-help-request-outcome');
+  let alert: jest.SpyInstance;
+  const show = (over: Partial<React.ComponentProps<typeof CoordinationPanel>> = {}) =>
+    render(<CoordinationPanel threadId="t1" initialResponse={response({ state: 'ACTIVE' })} {...over} />);
+  const chip = (state: string) => screen.getByTestId(`telegraph-quick-state-${state}`);
+  function hold() {
+    let answer!: (value: Answer) => Promise<void>;
+    mockedQuick.mockImplementationOnce(() => new Promise<Answer>((resolve) => { answer = (value) => act(async () => { resolve(value); }); }));
+    return (value: Answer) => answer(value);
+  }
+
+  beforeEach(() => {
+    setDiscoveryViewerFromSession('owner-a');
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(async () => { alert.mockRestore(); await act(async () => { setDiscoveryViewerFromSession(null); }); });
+
+  it('a call for help that was not sent says so, with the reason and emergency help beside it', async () => {
+    mockedQuick.mockResolvedValueOnce({ ok: false, error: 'forbidden', message: 'Your request for help was not sent. Not a member.' });
+    const onUnconfirmed = jest.fn();
+    await show({ onUnconfirmed });
+    await fireEvent.press(chip('NEED_HELP'));
+    expect(await screen.findByText(/Your request for help was not sent\. Not a member\.[^]*contact local emergency services/)).toBeTruthy();
+    // Also in a dialog: a sheet of the chat, which the panel does not know, can lie over the text.
+    expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Request for help', expect.stringMatching(/was not sent\. Not a member\.[^]*emergency services/)]]);
+    expect(onUnconfirmed).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('telegraph-help-request-emergency'));
+    expect(screen.getByTestId('emergency-help-sheet')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('telegraph-help-request-dismiss'));
+    expect(outcome()).toBeNull();
+  });
+
+  it('an unclear answer is not called sent or not sent, and the chat is read again', async () => {
+    mockedQuick.mockResolvedValueOnce({ ok: false, error: 'unconfirmed', unconfirmed: true });
+    const onUnconfirmed = jest.fn(), onChanged = jest.fn();
+    await show({ onUnconfirmed, onChanged });
+    await fireEvent.press(chip('NEED_HELP'));
+    expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
+    expect(screen.queryByText(/was not sent/)).toBeNull();
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith('Request for help', expect.stringMatching(UNCONFIRMED), undefined, { account: 'u:owner-a' });
+    expect(onUnconfirmed).toHaveBeenCalledTimes(1);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('two presses make one call, the button shows that it is on its way, and "sent" is told', async () => {
+    const answer = hold();
+    const onChanged = jest.fn();
+    await show({ onChanged });
+    await fireEvent.press(chip('NEED_HELP'));
+    await fireEvent.press(chip('NEED_HELP'));
+    expect(mockedQuick).toHaveBeenCalledTimes(1);
+    expect(chip('NEED_HELP').props.accessibilityState).toEqual({ disabled: true, busy: true });
+    expect(screen.getByText('Asking for help…')).toBeTruthy();
+    await answer({ ok: true, data: { id: 'm1' } });
+    expect(screen.getByText(SENT)).toBeTruthy();
+    expect(alert).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(chip('NEED_HELP').props.accessibilityState).toEqual({ disabled: false, busy: false });
+  });
+
+  it('an earlier call that had arrived after all is called that, with its time, and not a new one', async () => {
+    const createdAt = '2026-12-23T10:00:00Z';
+    mockedQuick.mockResolvedValueOnce({ ok: true, data: { id: 'm1', idempotentReplay: true, createdAt } });
+    await show();
+    await fireEvent.press(chip('NEED_HELP'));
+    const told = await screen.findByText(/was already in the conversation\. The first one had arrived.*nothing new was sent now.*press “Need help” again[^]*emergency services/);
+    expect(JSON.stringify(told.props.children)).toContain(new Date(createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+    expect(screen.queryByText(SENT)).toBeNull();
+  });
+
+  it('the outcome stays when the plan ends and the panel goes', async () => {
+    mockedQuick.mockResolvedValueOnce({ ok: false, error: 'unconfirmed', unconfirmed: true });
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) }).mockResolvedValueOnce({ ok: false, error: 'network' });
+    const { rerender } = await render(<CoordinationPanel threadId="t1" refreshKey="m1" />);
+    await fireEvent.press(await screen.findByTestId('telegraph-quick-state-NEED_HELP'));
+    expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
+    await rerender(<CoordinationPanel threadId="t1" refreshKey="m2" />);
+    expect(await screen.findByTestId('telegraph-coordination-failed')).toBeTruthy();
+    expect(outcome()).toBeTruthy();
+  });
+
+  it.each([
+    ['the conversation is closed', async (view: Awaited<ReturnType<typeof render>>) => { await view.unmount(); }],
+    ['another conversation is open', async (view: Awaited<ReturnType<typeof render>>) => { await view.rerender(<CoordinationPanel threadId="t2" initialResponse={response({ state: 'ACTIVE' })} />); }],
+    ['another screen is in front', async () => { mockBlur?.(); }],
+    ['the person signed out', async () => { await act(async () => { setDiscoveryViewerFromSession(null); }); }],
+  ])('is told by a dialog when %s, without the reason of the earlier conversation', async (_when, leave) => {
+    const answer = hold();
+    const view = await show();
+    await fireEvent.press(chip('NEED_HELP'));
+    await leave(view);
+    await answer({ ok: false, error: 'forbidden', message: 'Your request for help was not sent. Private reason.' });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0].slice(0, 2)).toEqual(['Request for help', expect.stringMatching(/was not sent[^]*emergency services/)]);
+    expect(JSON.stringify(alert.mock.calls)).not.toContain('Private reason');
+  });
+
+  it('another account is told nothing', async () => {
+    const answer = hold();
+    await show();
+    await fireEvent.press(chip('NEED_HELP'));
+    await act(async () => { setDiscoveryViewerFromSession('owner-b'); });
+    await answer({ ok: true, data: { id: 'm1' } });
+    expect(alert).not.toHaveBeenCalled();
+    expect(outcome()).toBeNull();
+  });
+
+  it.each([
+    [{ ok: false, error: 'forbidden', message: '“Arrived” was not sent. Not a member.' }, '“Arrived” was not sent. Not a member.'],
+    [{ ok: false, error: 'unconfirmed', unconfirmed: true }, 'We could not confirm that “Arrived” was sent. Look in the chat before sending it again.'],
+  ] as Array<[Answer, string]>)('another status that fails says so in the panel', async (answer, text) => {
+    mockedQuick.mockResolvedValueOnce(answer);
+    await show();
+    await fireEvent.press(chip('ARRIVED'));
+    expect(await screen.findByText(text)).toBeTruthy();
+    await fireEvent.press(chip('ARRIVED'));
+    await waitFor(() => expect(screen.queryByTestId('telegraph-quick-state-error')).toBeNull());
+  });
+
+  it.each([
+    ['has ended', {}],
+    ['could not be read', { planKnown: false }],
+  ])('another status that fails says so also when the plan %s meanwhile', async (_what, over) => {
+    const answer = hold();
+    const gone = { ok: true as const, data: response({ state: null, coordinating: false, plan: null, ...over } as Parameters<typeof response>[0]) };
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) }).mockResolvedValueOnce(gone);
+    const { rerender } = await render(<CoordinationPanel threadId="t1" refreshKey="m1" />);
+    await fireEvent.press(await screen.findByTestId('telegraph-quick-state-ARRIVED'));
+    await rerender(<CoordinationPanel threadId="t1" refreshKey="m2" />);
+    await waitFor(() => expect(screen.queryByTestId('telegraph-coordination-panel')).toBeNull());
+    await answer({ ok: false, error: 'forbidden', message: '“Arrived” was not sent. Not a member.' });
+    expect(screen.getByText('“Arrived” was not sent. Not a member.')).toBeTruthy();
+  });
+
+  it('another status is locked while on its way, and never holds up a call for help', async () => {
+    const answer = hold();
+    await show();
+    await fireEvent.press(chip('ARRIVED'));
+    await fireEvent.press(chip('ARRIVED'));
+    expect(mockedQuick).toHaveBeenCalledTimes(1);
+    expect(chip('ARRIVED').props.accessibilityState).toEqual({ disabled: true, busy: true });
+    await fireEvent.press(chip('NEED_HELP'));
+    expect(mockedQuick).toHaveBeenLastCalledWith('t1', 'NEED_HELP');
+    await answer({ ok: true, data: { id: 'm1' } });
+    expect(chip('ARRIVED').props.accessibilityState).toEqual({ disabled: false, busy: false });
+  });
+});
+
+describe('a page that draws the strips around the panel keeps the call for help apart from what scrolls', () => {
+  // As app/messages/[id].tsx does it. The strips scroll on a phone, and the plan is the last of them.
+  const strips = (outcome: React.ReactNode, ask: React.ReactNode, plan: React.ReactNode) => (
+    <StripPlace safety={<>{outcome}<Text>Safety bar</Text>{ask}</>}><Text>2 shared plans</Text>{plan}</StripPlace>
+  );
+  const show = (over: Partial<React.ComponentProps<typeof CoordinationPanel>> = {}) => (
+    <CoordinationPanel threadId="t1" initialResponse={response({ state: 'ACTIVE' })} {...over}>{strips}</CoordinationPanel>
+  );
+  const pinned = () => within(screen.getByTestId('telegraph-safety-place'));
+  const scrolled = () => within(screen.getByTestId('telegraph-strips'));
+  const HELP = 'telegraph-quick-state-NEED_HELP';
+
+  beforeEach(() => setDiscoveryViewerFromSession('owner-a'));
+  afterEach(async () => { await act(async () => { setDiscoveryViewerFromSession(null); }); });
+
+  it.each(['ACTIVE', 'RETURNING', 'DISRUPTED'] as const)('%s: "Need help" stands beside the safety bar, once, and the plan stays with the strips', async (state) => {
+    await render(show({ initialResponse: response({ state }) }));
+    expect(pinned().getByTestId(HELP)).toBeTruthy();
+    expect(screen.getAllByTestId(HELP)).toHaveLength(1);
+    expect(scrolled().getByTestId('telegraph-coordination-panel')).toBeTruthy();
+    expect(pinned().queryByTestId('telegraph-coordination-panel')).toBeNull();
+  });
+
+  it('it stays there while somebody writes, and the plan makes room', async () => {
+    await render(show({ writing: true }));
+    expect(pinned().getByTestId(HELP)).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-coordination-panel')).toBeNull();
+    expect(scrolled().getByText('2 shared plans')).toBeTruthy();
+  });
+
+  it('it stays there when a later read of the plan fails', async () => {
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) }).mockResolvedValueOnce({ ok: false, error: 'network' } as any);
+    const view = await render(show({ initialResponse: null, refreshKey: 'm1' }));
+    expect(await screen.findByTestId(HELP)).toBeTruthy();
+    await view.rerender(show({ initialResponse: null, refreshKey: 'm2' }));
+    expect(await scrolled().findByTestId('telegraph-coordination-failed')).toBeTruthy();
+    expect(pinned().getByTestId(HELP)).toBeTruthy();
+  });
+
+  it('what became of the call is told there too, before everything else', async () => {
+    mockedQuick.mockResolvedValueOnce({ ok: true, data: { id: 'm1' } });
+    await render(show());
+    await fireEvent.press(screen.getByTestId(HELP));
+    expect(await pinned().findByTestId('telegraph-help-request-outcome')).toBeTruthy();
+    expect(screen.getAllByTestId('telegraph-help-request')).toHaveLength(1);
+    expect(pinned().getByTestId('telegraph-help-request-emergency')).toBeTruthy();
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('telegraph-help-request-outcome')).toBeLessThan(tree.indexOf('Safety bar'));
+  });
+
+  it('under a raised safety bar, which asks "I need help" itself, it stands with the plan', async () => {
+    await render(show({ safetyRaised: true }));
+    expect(scrolled().getByTestId(HELP)).toBeTruthy();
+    expect(pinned().queryByTestId(HELP)).toBeNull();
+  });
+
+  it('a plan that asks for no help, and none at all, still draw the strips', async () => {
+    const view = await render(show({ initialResponse: response({ state: 'ASSEMBLING' }) }));
+    expect(screen.queryByTestId(HELP)).toBeNull();
+    expect(scrolled().getByText('2 shared plans')).toBeTruthy();
+    await view.rerender(show({ threadId: 't2', initialResponse: response({ state: null, coordinating: false, plan: null }) }));
+    expect(scrolled().getByText('2 shared plans')).toBeTruthy();
+    expect(pinned().getByText('Safety bar')).toBeTruthy();
+  });
+
+  it('the conversation hands both to the part that does not scroll', () => {
+    const { readFileSync } = require('node:fs');
+    const { join } = require('node:path');
+    const page: string = readFileSync(join(__dirname, '../../../../app/messages/[id].tsx'), 'utf8');
+    expect(page).toMatch(/safety=\{id \? <>\{outcome\}<SafetyModeBar [^\n]*\/>\{ask\}<\/> : null\}>/);
+    expect(page).toMatch(/<CoordinationPanel [^\n]*safetyRaised=\{safetyQuiet\}>\{strips\}<\/CoordinationPanel>/);
   });
 });

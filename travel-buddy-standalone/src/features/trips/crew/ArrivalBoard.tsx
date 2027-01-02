@@ -11,8 +11,11 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { Avatar } from '../../../components/ui/Avatar.tsx';
-import { Clock, CheckCircle2, CalendarClock } from 'lucide-react-native';
-import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
+import { CalendarClock } from 'lucide-react-native';
+import { color, dot } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
+import { showClock } from '../../../lib/meetupTime.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 import { fetchArrivalBoard } from '../../../services/tripIntel.ts';
 import { UserIdentityLink } from '../../../components/interaction/UserIdentityLink.tsx';
 import type { CrewMemberCard } from './tripCrewLocation.ts';
@@ -35,20 +38,18 @@ type BoardResponse = {
 
 /**
  * Humanise an ISO arrival time string relative to now.
- * Returns "Today at H:mm am/pm", "In N day(s)", or "Arrived" for past times.
+ * Returns "Today at H:mm am/pm", "In N day(s)", or "Was due …" for past times: it is the time of a booking, and nobody
+ * has seen anybody land. That somebody has arrived is said on their crew card, from their own check-in.
  */
 function humaniseArrival(isoTime: string): string {
   const arrival = new Date(isoTime);
   const now = new Date();
+  if (!isInstant(isoTime)) return `${formatWritten(isoTime)}, as booked`;
 
   // Truncate both to midnight for day comparison
   const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const arrivalMidnight = new Date(arrival.getFullYear(), arrival.getMonth(), arrival.getDate());
   const dayDiff = Math.round((arrivalMidnight.getTime() - todayMidnight.getTime()) / 86_400_000);
-
-  if (arrival < now) {
-    return 'Arrived';
-  }
 
   const hours = arrival.getHours();
   const minutes = arrival.getMinutes();
@@ -56,24 +57,33 @@ function humaniseArrival(isoTime: string): string {
   const h12 = hours % 12 || 12;
   const timeStr = minutes === 0 ? `${h12}${ampm}` : `${h12}:${String(minutes).padStart(2, '0')}${ampm}`;
 
+  if (arrival < now) {
+    if (dayDiff === 0) return `Was due at ${timeStr}`;
+    if (dayDiff === -1) return `Was due yesterday at ${timeStr}`;
+    return `Was due on ${arrival.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+  }
   if (dayDiff === 0) return `Today at ${timeStr}`;
   if (dayDiff === 1) return `Tomorrow at ${timeStr}`;
-  if (dayDiff > 1) return `In ${dayDiff} days`;
-  return 'Arrived';
+  return `In ${dayDiff} days`;
 }
 
-function isArrived(isoTime: string): boolean {
-  return new Date(isoTime) < new Date();
+/** An hour that only came as it was written has no offset: which moment it means is not known. */
+const isInstant = (time: string): boolean => /T.*(Z|[+-]\d\d:?\d\d)$/.test(time);
+
+/** "10 May at 18:05", or only the day: the digits themselves, whatever the zone of the phone. */
+function formatWritten(time: string): string {
+  const day = new Date(`${time.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return time.length > 10 ? `${day} at ${showClock(time.slice(11, 16), 'numeric')}` : day;
 }
 
 // ── Status dot ────────────────────────────────────────────────────────────────
 
-function StatusDot({ arrived }: { arrived: boolean }) {
+function StatusDot() {
   return (
     <View
       style={[
         s.statusDot,
-        { backgroundColor: arrived ? color.success : color.faint },
+        { backgroundColor: color.faint },
       ]}
     />
   );
@@ -83,64 +93,56 @@ function StatusDot({ arrived }: { arrived: boolean }) {
 
 function MemberAvatar({ member }: { member: CrewMemberCard }) {
   return (
-    <Avatar uri={member.avatarUrl} name={member.name ?? member.handle} size={28} />
+    <Avatar uri={member.avatarUrl} name={primaryIdentityText(member, '')} size={44} />
   );
 }
 
 // ── Single arrival row ────────────────────────────────────────────────────────
 
 function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard }) {
-  if (!row.arrival) return null;
+  'use no memo'; if (!row.arrival) return null;
 
-  const arrived = isArrived(row.arrival.time);
   const timeLabel = humaniseArrival(row.arrival.time);
-  const memberLabel = member?.name ?? member?.handle ?? row.arrival.label ?? 'Member';
+  const memberLabel = primaryIdentityText(member ?? row, row.arrival.label ?? 'Member');
 
   return (
     <View style={s.row}>
       <View style={s.rowLeft}>
         {member ? (
-          <UserIdentityLink
+          <UserIdentityLink groupIdentityText
             userId={member.userId}
             handle={member.handle ?? null}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flex: 1 }}
           >
             <MemberAvatar member={member} />
             <View style={s.rowBody}>
-              <Text style={s.memberName} numberOfLines={1}>{memberLabel}</Text>
-              <View style={s.timeRow}>
-                {arrived ? (
-                  <CheckCircle2 size={11} color={color.success} />
-                ) : (
-                  <Clock size={11} color={color.mute} />
-                )}
-                <Text style={[s.timeText, arrived && s.timeTextArrived]}>{timeLabel}</Text>
-              </View>
+              <Text style={s.memberName} numberOfLines={2}>{memberLabel}</Text>
+              <Text style={s.timeText}>{timeLabel}</Text>
             </View>
           </UserIdentityLink>
         ) : (
-          <UserIdentityLink
+          <UserIdentityLink groupIdentityText
             userId={row.userId}
             handle={row.handle ?? null}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flex: 1 }}
           >
-            <StatusDot arrived={arrived} />
+            <StatusDot />
             <View style={s.rowBody}>
-              <Text style={s.memberName} numberOfLines={1}>{memberLabel}</Text>
-              <View style={s.timeRow}>
-                {arrived ? (
-                  <CheckCircle2 size={11} color={color.success} />
-                ) : (
-                  <Clock size={11} color={color.mute} />
-                )}
-                <Text style={[s.timeText, arrived && s.timeTextArrived]}>{timeLabel}</Text>
-              </View>
+              <Text style={s.memberName} numberOfLines={2}>{memberLabel}</Text>
+              <Text style={s.timeText}>{timeLabel}</Text>
             </View>
           </UserIdentityLink>
         )}
       </View>
     </View>
   );
+}
+
+/** The board only sends the moment, not the zone of the airport, so an hour that was worked out here says whose clock it is on. */
+function WhoseClock({ rows }: { rows: ArrivalRow[] }) {
+  'use no memo';
+  const hours = rows.some((r) => r.arrival && isInstant(r.arrival.time) && / at \d/.test(humaniseArrival(r.arrival.time)));
+  return hours ? <Text style={s.clockNote}>Hours are on your phone&apos;s clock.</Text> : null;
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -170,7 +172,7 @@ export function ArrivalBoard({ tripId, members }: Props) {
   if (board === undefined) {
     return (
       <View style={s.loadingWrap}>
-        <ActivityIndicator size="small" color={color.mute} />
+        <ActivityIndicator size="small" color={brand.ink} />
       </View>
     );
   }
@@ -183,7 +185,7 @@ export function ArrivalBoard({ tripId, members }: Props) {
     if (!board.note) return null;
     return (
       <View style={s.noteWrap} testID="arrival-board-note">
-        <CalendarClock size={14} color={color.mute} />
+        <CalendarClock size={24} strokeWidth={2.1} color={brand.ink} />
         <Text style={s.noteText}>{board.note}</Text>
       </View>
     );
@@ -191,13 +193,11 @@ export function ArrivalBoard({ tripId, members }: Props) {
 
   return (
     <View style={s.card} testID="arrival-board">
-      <View style={s.header}>
-        <CalendarClock size={14} color={color.ink} />
-        <Text style={s.headerText}>Arrivals</Text>
-      </View>
+      <Text accessibilityRole="header" style={s.headerText}>Arrivals</Text>
       {rowsWithArrival.map((row) => (
         <ArrivalRow key={row.userId} row={row} member={memberMap.get(row.userId)} />
       ))}
+      <WhoseClock rows={rowsWithArrival} />
     </View>
   );
 }
@@ -205,81 +205,16 @@ export function ArrivalBoard({ tripId, members }: Props) {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  loadingWrap: {
-    paddingVertical: space.sm,
-    alignItems: 'center',
-  },
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: 0,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginBottom: space.md,
-  },
-  headerText: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  row: {
-    paddingVertical: 9,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  rowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  statusDot: {
-    width: dot.s8,
-    height: dot.s8,
-    borderRadius: dot.s8 / 2,
-  },
-  rowBody: {
-    flex: 1,
-    gap: 2,
-  },
-  memberName: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 13,
-  },
-  timeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  timeText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-  },
-  timeTextArrived: {
-    color: color.success,
-    fontWeight: '700',
-  },
-  noteWrap: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-  },
-  noteText: {
-    ...t.small,
-    color: color.mute,
-    flex: 1,
-    lineHeight: 18,
-  },
+  loadingWrap: { paddingVertical: 10, alignItems: 'flex-start' },
+  card: { ...tripCard.wrap, marginHorizontal: 0, paddingVertical: 20, paddingHorizontal: 20, paddingBottom: 14 },
+  headerText: { ...voice.section, color: brand.ink, marginBottom: 6 },
+  row: { paddingVertical: 8 },
+  rowLeft: { flexDirection: 'row', alignItems: 'center' },
+  statusDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2 },
+  rowBody: { flex: 1 },
+  memberName: tripCard.title,
+  timeText: { ...tripCard.detail, marginTop: 1 },
+  clockNote: { ...tripCard.detail, marginTop: 4, marginBottom: 6 },
+  noteWrap: { ...tripCard.wrap, ...tripCard.row, marginHorizontal: 0, paddingVertical: 18 },
+  noteText: { ...tripCard.body, flex: 1 },
 });

@@ -15,7 +15,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Image, ActivityIndicator, Pressable, Alert, StyleSheet } from 'react-native'; import { avatarImageUri } from '../../../src/lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { Camera, ImagePlus } from 'lucide-react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { markProfileStale } from '../../../src/hooks/usePassport';
+import { Camera, ImagePlus, UserRound } from 'lucide-react-native';
 import { renderAvatarImage, renderCoverImage, MAX_ORIGINAL_BYTES, ImageStripFailedError } from '../../../src/lib/imageRender';
 import {
   getMyProfile, updateMyProfile, uploadAvatar, uploadCover,
@@ -23,22 +25,26 @@ import {
 } from '../../../src/services/profile';
 import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow';
 import type { OwnProfile } from '../../../src/types/models';
-import { PP } from '../../../src/theme/passportTokens';
+import { brand } from '../../../src/theme/brand.ts';
 import { space, avatar } from '../../../src/theme/tokens';
 import {
   SettingsScreen, SettingsSection, SaveButton, useUnsavedGuard, useSavedThenBack,
   FieldHint, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
+import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer.ts';
-import { MediaSourceSheet } from '../../../src/components/ui/MediaSourceSheet.tsx';
+import { MediaSourceSheet } from '../../../src/components/ui/MediaSourceSheet.tsx'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
 
 type PhotoPhase = 'idle' | 'optimizing' | 'uploading';
 
 export default function PhotosScreen() {
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
-  const [avatarSheetVisible, setAvatarSheetVisible] = useState(false);
-  const [coverSheetVisible, setCoverSheetVisible] = useState(false);
+  const { pick } = useLocalSearchParams<{ pick?: string }>();
+  const [avatarSheetVisible, setAvatarSheetVisible] = useState(pick === 'avatar');
+  const [coverSheetVisible, setCoverSheetVisible] = useState(pick === 'cover');
 
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const [coverUri, setCoverUri] = useState<string | null>(null);
@@ -91,6 +97,7 @@ export default function PhotosScreen() {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     getMyProfile().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) {
@@ -98,12 +105,13 @@ export default function PhotosScreen() {
         setAvatarUrl(p.avatarUrl);
         setCoverUrl(p.coverPhotoUrl);
       }
+      setLoadFailed(!res.ok || !res.data);
       setLoading(false);
-    }).catch(() => { if (alive) setLoading(false); });
+    }).catch(() => { if (alive) { setLoadFailed(true); setLoading(false); } });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const handleSave = useCallback(async () => {
     if (saveLockRef.current || !isDirty) return;
@@ -121,7 +129,7 @@ export default function PhotosScreen() {
         try {
           rendered = await renderAvatarImage(avatarUri);
         } catch (err) {
-          setSaveError(err instanceof ImageStripFailedError ? err.message : 'Photo upload failed. Try again.');
+          setSaveError(err instanceof ImageStripFailedError ? errorCopy(err, 'Photo upload failed. Try again.') : 'Photo upload failed. Try again.');
           setSaveState('error');
           saveLockRef.current = false;
           return;
@@ -130,7 +138,7 @@ export default function PhotosScreen() {
         const upRes = await uploadAvatar(rendered.uri, rendered.mimeType);
         setPhotoPhase('idle');
         if (!upRes.ok) {
-          setSaveError(upRes.message ?? 'Photo upload failed. Try again.');
+          setSaveError(errorCopy(upRes.message, 'Photo upload failed. Try again.'));
           setSaveState('error');
           saveLockRef.current = false;
           return;
@@ -147,7 +155,7 @@ export default function PhotosScreen() {
         try {
           rendered = await renderCoverImage(coverUri, coverOriginalWidthRef.current);
         } catch (err) {
-          setSaveError(err instanceof ImageStripFailedError ? err.message : 'Photo upload failed. Try again.');
+          setSaveError(err instanceof ImageStripFailedError ? errorCopy(err, 'Photo upload failed. Try again.') : 'Photo upload failed. Try again.');
           setSaveState('error');
           saveLockRef.current = false;
           return;
@@ -156,7 +164,7 @@ export default function PhotosScreen() {
         const upRes = await uploadCover(rendered.uri, rendered.mimeType);
         setPhotoPhase('idle');
         if (!upRes.ok) {
-          setSaveError(upRes.message ?? 'Photo upload failed. Try again.');
+          setSaveError(errorCopy(upRes.message, 'Photo upload failed. Try again.'));
           setSaveState('error');
           saveLockRef.current = false;
           return;
@@ -195,6 +203,7 @@ export default function PhotosScreen() {
       // Reset composer state after successful save
       avatarComposer.clearAll();
       coverComposer.clearAll();
+      markProfileStale();
       savedThenBack();
     } finally {
       setPhotoPhase('idle');
@@ -210,11 +219,13 @@ export default function PhotosScreen() {
     return (
       <SettingsScreen title="Photos & Appearance">
         <View style={st.loadingWrap}>
-          <ActivityIndicator color={PP.ink} size="large" />
+          <ActivityIndicator accessible color={brand.ink} size="large" accessibilityLabel="Loading" />
         </View>
       </SettingsScreen>
     );
   }
+
+  if (loadFailed) return <SettingsLoadFailed title="Photos & Appearance" onRetry={() => setAttempt((n) => n + 1)} />;
 
   return (
     <SettingsScreen
@@ -224,30 +235,30 @@ export default function PhotosScreen() {
       {saveError ? <FieldHint tone="error">{saveError}</FieldHint> : null}
 
       <SettingsSection title="Cover Photo">
-        <Pressable style={st.coverWrap} onPress={() => setCoverSheetVisible(true)} disabled={busy}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Change cover photo" accessibilityState={{ busy, disabled: busy }} style={st.coverWrap} onPress={() => setCoverSheetVisible(true)} disabled={busy}>
           {coverSource ? (
             <Image source={{ uri: coverSource }} style={st.coverImage} />
           ) : (
             <View style={st.coverPlaceholder}>
-              <ImagePlus size={28} color={PP.inkMuted} />
+              <ImagePlus size={30} color={brand.ink} strokeWidth={2.1} />
               <Text style={st.placeholderText}>Add cover photo</Text>
             </View>
           )}
-          <View style={st.editBadge}><Camera size={16} color={PP.paper} /></View>
+          <View style={st.editBadge}><Camera size={19} color={brand.ink} strokeWidth={2.3} /></View>
         </Pressable>
       </SettingsSection>
 
       <SettingsSection title="Profile Photo">
         <View style={st.avatarSection}>
-          <Pressable style={st.avatarWrap} onPress={() => setAvatarSheetVisible(true)} disabled={busy}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Change profile photo" accessibilityState={{ busy, disabled: busy }} style={st.avatarWrap} onPress={() => setAvatarSheetVisible(true)} disabled={busy}>
             {avatarSource ? (
               <Image source={{ uri: avatarSource }} style={st.avatar} />
             ) : (
               <View style={st.avatarEmpty}>
-                <ImagePlus size={24} color={PP.inkMuted} />
+                <UserRound size={48} color={brand.secondary} strokeWidth={1.8} />
               </View>
             )}
-            <View style={st.avatarEditBadge}><Camera size={14} color={PP.paper} /></View>
+            <View style={st.avatarEditBadge}><Camera size={18} color={brand.ink} strokeWidth={2.3} /></View>
           </Pressable>
           <Text style={st.avatarHint}>Tap to change photo</Text>
         </View>
@@ -255,7 +266,7 @@ export default function PhotosScreen() {
 
       {busy ? (
         <View style={st.overlay}>
-          <ActivityIndicator color={PP.ink} size="large" />
+          <ActivityIndicator accessible color={brand.ink} size="large" accessibilityLabel="Loading" />
           <Text style={st.overlayText}>
             {photoPhase === 'optimizing' ? 'Optimizing…' : photoPhase === 'uploading' ? 'Uploading…' : 'Saving…'}
           </Text>
@@ -288,35 +299,36 @@ export default function PhotosScreen() {
   );
 }
 
+/** The profile photo, as large as the page is about it. */
+const PHOTO = 136;
+
 const st = StyleSheet.create({
-  loadingWrap: { paddingVertical: space.xxxl, alignItems: 'center' },
-  coverWrap: {
-    height: 160, backgroundColor: PP.paperDeep, justifyContent: 'center', alignItems: 'center',
-  },
+  loadingWrap: { paddingVertical: 80, alignItems: 'center' },
+  coverWrap: { height: 200, justifyContent: 'center', alignItems: 'center' },
   coverImage: { width: '100%', height: '100%' },
-  coverPlaceholder: { alignItems: 'center', gap: space.xs },
-  placeholderText: { fontSize: 13, color: PP.inkMuted, fontWeight: '600' },
+  coverPlaceholder: { alignItems: 'center', gap: space.sm },
+  placeholderText: { fontSize: 16, lineHeight: 21, color: brand.ink, fontWeight: '700', letterSpacing: -0.3 },
   editBadge: {
-    position: 'absolute', bottom: space.sm, right: space.sm,
-    width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: PP.ink,
+    position: 'absolute', bottom: space.md, right: space.md,
+    width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.orange,
     justifyContent: 'center', alignItems: 'center',
   },
-  avatarSection: { alignItems: 'center', padding: space.lg, gap: space.sm },
-  avatarWrap: { width: 96, height: 96 },
-  avatar: { width: avatar.s96, height: avatar.s96, borderRadius: avatar.s96 / 2, backgroundColor: PP.paperDeep },
+  avatarSection: { alignItems: 'center', padding: space.xl, gap: space.md },
+  avatarWrap: { width: PHOTO, height: PHOTO },
+  avatar: { width: PHOTO, height: PHOTO, borderRadius: PHOTO / 2, backgroundColor: brand.paper },
   avatarEmpty: {
-    width: avatar.s96, height: avatar.s96, borderRadius: avatar.s96 / 2, backgroundColor: PP.paperDeep,
+    width: PHOTO, height: PHOTO, borderRadius: PHOTO / 2, backgroundColor: brand.paper,
     justifyContent: 'center', alignItems: 'center',
   },
   avatarEditBadge: {
     position: 'absolute', bottom: 0, right: 0,
-    width: avatar.s30, height: avatar.s30, borderRadius: avatar.s30 / 2, backgroundColor: PP.ink,
-    justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: PP.paper,
+    width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.orange,
+    justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: brand.soft,
   },
-  avatarHint: { fontSize: 13, color: PP.inkMuted },
+  avatarHint: { fontSize: 14, lineHeight: 19, color: brand.secondary },
   overlay: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: PP.paper + 'E6', justifyContent: 'center', alignItems: 'center', gap: space.md,
+    backgroundColor: brand.paper + 'E6', justifyContent: 'center', alignItems: 'center', gap: space.md,
   },
-  overlayText: { fontSize: 14, color: PP.ink, fontWeight: '600' },
+  overlayText: { fontSize: 16, lineHeight: 21, color: brand.ink, fontWeight: '700' },
 });

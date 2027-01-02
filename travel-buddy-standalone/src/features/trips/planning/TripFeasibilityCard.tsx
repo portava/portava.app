@@ -32,10 +32,12 @@
  * shouted, which is a different thing from hiding it.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { AlertTriangle, HelpCircle, CheckCircle2, CloudOff } from 'lucide-react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { AlertTriangle, HelpCircle, CheckCircle2 } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { color } from '../../../theme/tokens.ts';
+import { CardWaiting } from '../shared/tripLook.tsx'; import { PanelLead, PlanOutage, planCard } from './planKit.tsx';
 import {
   fetchTripFeasibility,
   feasibilityHeadline,
@@ -67,13 +69,7 @@ export function TripFeasibilityCard({ tripId, load = fetchTripFeasibility }: Pro
 
   useEffect(() => { void run(); }, [run]);
 
-  if (read === undefined) {
-    return (
-      <View style={s.wrap} testID="trip-feasibility-loading">
-        <ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} />
-      </View>
-    );
-  }
+  if (read === undefined) return <CardWaiting testID="trip-feasibility-loading" />;
 
   // The ONLY case that renders nothing: the feature is not available here, so
   // nothing was measured and nothing is being withheld.
@@ -81,17 +77,8 @@ export function TripFeasibilityCard({ tripId, load = fetchTripFeasibility }: Pro
 
   if (read.state === 'unavailable') {
     return (
-      <View style={s.wrap} testID="trip-feasibility-unavailable">
-        <View style={s.row}>
-          <CloudOff size={16} color={color.mute} />
-          <View style={{ flex: 1 }}>
-            <Text style={s.title}>Schedule check unavailable</Text>
-            <Text style={s.detail}>
-              We couldn&apos;t check whether this trip&apos;s timings work. This is not a sign that they do.
-            </Text>
-          </View>
-        </View>
-      </View>
+      <PlanOutage testID="trip-feasibility-unavailable" title="Schedule check unavailable"
+        detail="We couldn't check whether this trip's timings work. This is not a sign that they do." />
     );
   }
 
@@ -100,82 +87,56 @@ export function TripFeasibilityCard({ tripId, load = fetchTripFeasibility }: Pro
   const inconsistent = consistencyProblems(report).length > 0;
   const unknown = report.verdict === 'UNKNOWN';
   const Icon = infeasible ? AlertTriangle : unknown ? HelpCircle : CheckCircle2;
-  const iconColor = infeasible ? color.signal : unknown ? color.faint : color.success;
+  const iconColor = infeasible ? brand.strong : unknown ? brand.ink : color.success;
 
   return (
-    <View style={[s.wrap, (infeasible || inconsistent) && s.wrapAlarm]} testID="trip-feasibility-card">
-      <View style={s.row}>
-        <Icon size={16} color={iconColor} />
-        <View style={{ flex: 1 }}>
-          <Text style={[s.title, infeasible && { color: color.signalStrong }]}>
-            {feasibilityHeadline(report)}
-          </Text>
+    <View style={[planCard.panel, (infeasible || inconsistent) && planCard.wrapAlarm]} testID="trip-feasibility-card">
+      <PanelLead icon={Icon} tone={iconColor} title={feasibilityHeadline(report)} header={false} />
 
-          {unknown ? (
-            <Text style={s.detail}>{feasibilityUnknownDetail(report)}</Text>
-          ) : (
-            // Not optional. FEASIBLE_UNVERIFIED without this sentence reads as
-            // "checked and fine", which is a measurement nobody made.
-            <Text style={s.detail}>{report.disclosure}</Text>
-          )}
+      {unknown ? (
+        <Text style={s.detail}>{feasibilityUnknownDetail(report)}</Text>
+      ) : (
+        // Not optional. FEASIBLE_UNVERIFIED without this sentence reads as
+        // "checked and fine", which is a measurement nobody made.
+        <Text style={s.detail}>{report.disclosure}</Text>
+      )}
 
-          {infeasible && report.offendingHopIndex !== null && (
-            <Text style={s.detail}>
-              The tightest hop is #{report.offendingHopIndex + 1} of {report.evaluatedHops}.
-            </Text>
-          )}
+      {infeasible && report.offendingHopIndex !== null && (
+        <Text style={s.detail}>
+          The tightest hop is #{report.offendingHopIndex + 1} of {report.evaluatedHops}.
+        </Text>
+      )}
 
-          {/* §7.4 stage locality and place identity — the checks that found a
-              real disagreement, in words. */}
-          {consistencyProblems(report).map((f) => (
-            <Text key={`${f.check}:${f.planIds.join(',')}`} style={s.detail} testID={`consistency-${f.reason}`}>
-              {f.detail}
-            </Text>
-          ))}
+      {/* §7.4 stage locality and place identity — the checks that found a
+          real disagreement, in words. */}
+      {consistencyProblems(report).map((f) => (
+        <Text key={`${f.check}:${f.planIds.join(',')}`} style={s.detail} testID={`consistency-${f.reason}`}>
+          {f.detail}
+        </Text>
+      ))}
 
-          {consistencyUnchecked(report) > 0 && (
-            // Stated, not shouted. A green tick here would be claiming that
-            // three of §7.4's four checks are all four of them.
-            <Text style={s.detail} testID="consistency-unchecked">
-              {consistencyUnchecked(report)} consistency check
-              {consistencyUnchecked(report) === 1 ? '' : 's'} could not be run.
-            </Text>
-          )}
+      {consistencyUnchecked(report) > 0 && (
+        // Stated, not shouted. A green tick here would be claiming that
+        // three of §7.4's four checks are all four of them.
+        <Text style={s.detail} testID="consistency-unchecked">
+          {consistencyUnchecked(report)} consistency check
+          {consistencyUnchecked(report) === 1 ? '' : 's'} could not be run.
+        </Text>
+      )}
 
-          {report.unresolvedPlaceIds.length > 0 && (
-            // A dangling place id is a data defect, and it changes what the
-            // verdict is worth: those hops were not checked at all.
-            <Text style={s.detail}>
-              {report.unresolvedPlaceIds.length} commitment
-              {report.unresolvedPlaceIds.length === 1 ? '' : 's'} point at a place we can&apos;t find, so
-              {report.unresolvedPlaceIds.length === 1 ? ' it was' : ' they were'} not checked.
-            </Text>
-          )}
-        </View>
-      </View>
+      {report.unresolvedPlaceIds.length > 0 && (
+        // A dangling place id is a data defect, and it changes what the
+        // verdict is worth: those hops were not checked at all.
+        <Text style={s.detail}>
+          {report.unresolvedPlaceIds.length} commitment
+          {report.unresolvedPlaceIds.length === 1 ? '' : 's'} point at a place we can&apos;t find, so
+          {report.unresolvedPlaceIds.length === 1 ? ' it was' : ' they were'} not checked.
+        </Text>
+      )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    ...shadow.card,
-    overflow: 'hidden',
-  },
-  wrapAlarm: { borderColor: color.signal },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
+  detail: { ...planCard.detail, marginTop: 8 },
 });

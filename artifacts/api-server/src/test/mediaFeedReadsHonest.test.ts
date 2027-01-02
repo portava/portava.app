@@ -48,7 +48,7 @@
  *   MA3  POST /media/:id/view: the posts read fails → db_error, never 404
  *   MA4  PATCH /media/:id: the posts read fails → db_error, never 404
  *   MA5  POST /media/:id/save: the block read fails → 503, never 404
- *   MA6  DELETE /media/:id: the posts read fails → db_error, never 404
+ *   MA6  DELETE /media/:id: the posts read fails → 503, never 404
  * Gates and ranking
  *   MW8  user_mutes unread → the page is served and the mute gate is NAMED as off
  *   MW9  portava_featured unread → named (the badge is omitted, and that is said)
@@ -61,9 +61,9 @@
  * Further arms
  *   MA7  POST /media/:gem/save keeps hidden_gems.save_count in step and answers the count
  *   MA8  POST /media/:gem/save with the count unread: saveCount null, named, cache KEPT
- *   MA9  a private post with the follow read failing: 503, never 404
+ *   MA9  a post for followers with the follow read failing: 503, never 404
  *   MA10 a gem id with the hidden_gems read failing: 503, never 404
- *   MA11 DELETE /media/:id on a gem with the hidden_gems read failing: db_error
+ *   MA11 DELETE /media/:id on a gem with the hidden_gems read failing: 503, never 404
  *   MD4  grid: blocks unread → an empty grid that NAMES blocks
  *   MD5  grid: user_mutes unread → served, and named
  *   MG7  Gems: submitter profiles unread → named
@@ -153,9 +153,10 @@ function seed(over: Partial<FakeFeedDbSpec> = {}): FakeFeedDbSpec {
       ],
       media_stamp_reactions: Array.from({ length: 1_200 }, (_, i) => ({ id: `msr-${n12(i)}`, post_id: P1, user_id: `dddddddd-0000-4000-a000-${n12(i)}` })),
       friend_requests: [{ id: "fr-1", requester_id: VIEWER, recipient_id: PRIVATE_CREATOR, status: "pending" }],
+      places: [{ id: "eeeeeeee-0000-4000-a000-000000000001", moderation_status:"visible", merged_into_place_id:null }],
       hidden_gems: [{
         id: GEM, name: "Quiet Cove", category: "beach", city: "Lisbon", country: "Portugal", status: "active",
-        moderation_status: "approved", submitted_by: CREATOR, canonical_place_id: "place-1", source_type: null,
+        moderation_status: "approved", submitted_by: CREATOR, visibility: "public", canonical_place_id: "eeeeeeee-0000-4000-a000-000000000001", source_type: null,
         save_count: 50, visit_count: 3, sensitivity_level: "public", verification_level: "unverified",
         latitude: 38.7, longitude: -9.1, created_at: "2026-09-01T00:00:00Z", image_url: null, vibe_tags: [],
       }],
@@ -279,7 +280,10 @@ describe("Watch feed — counts exact, the viewer's state named when unread (cen
   });
 
   it("MW7 — ranking inputs unread: the page is served and each input is named", async () => {
-    use(seed({ failReads: { compass_user_preferences: true, rank_events: true } }));
+    // Whom the viewer wants to be shown is unread too: then only verified people are, so these are.
+    const spec = seed({ failReads: { compass_user_preferences: true, rank_events: true } });
+    for (const person of spec.tables.profiles!) person.verified = true;
+    use(spec);
     const r = await get(WATCH);
     assert.equal(r.status, 200);
     assert.equal(r.body.items.length, 2);
@@ -367,6 +371,16 @@ describe("Gems feed (census-media §47)", () => {
     assert.equal(g.stats.saveCount, 1, "one hidden_gem_saves row, whatever save_count (50) says");
     assert.equal(g.viewerState.hasSaved, true);
     assert.equal(r.body.failedSources, undefined);
+  });
+
+  it("my_trip withholds a destination from a record-only member", async () => {
+    const data = seed();
+    data.tables.trip_members = [{trip_id:TRIP,user_id:VIEWER,status:"accepted",role:"member",
+      permissions:{access:"retained_record_only"}}];
+    use(data);
+    const r = await get(`/media/gems-feed?areaMode=my_trip&tripId=${TRIP}`);
+    assert.equal(r.status,403);
+    assert.ok(!JSON.stringify(r.body).includes("Lisbon"));
   });
 
   it("MG4 — my_trip: an unread trip is db_error, never 'Trip not found'", async () => {
@@ -476,11 +490,11 @@ describe("Gates, more actions, and ranking (census-media §47)", () => {
     assert.equal(r.status, 503, JSON.stringify(r.body));
   });
 
-  it("MA6 — DELETE /media/:id with the posts read failing: db_error, never 404", async () => {
+  it("MA6 — DELETE /media/:id with the posts read failing: 503, never 404", async () => {
     use(seed({ failReads: { posts: true } }));
     const r = await call("DELETE", `/media/${P1}`);
-    assert.equal(r.status, 500, JSON.stringify(r.body));
-    assert.equal(r.body.error, "db_error");
+    assert.equal(r.status, 503, JSON.stringify(r.body));
+    assert.equal(r.body.error, "degraded_unavailable");
   });
 
   it("MW8 — user_mutes unread: the page is served and the mute gate is named as off", async () => {
@@ -555,7 +569,7 @@ describe("Gates, more actions, and ranking (census-media §47)", () => {
   });
 
   it("EL2 — the suspended/banned gate unread → an empty page that names profiles", async () => {
-    use(seed({ failReads: { profiles: (q: any) => q.filters.some((f: string) => f.startsWith("account_status=in.")) } }));
+    use(seed({ failReads: { profiles: readsCreators } }));
     const r = await get(WATCH);
     assert.equal(r.status, 200);
     assert.deepEqual(r.body.items, []);
@@ -632,9 +646,9 @@ describe("further arms (census-media §47)", () => {
     assert.equal(db.tables.hidden_gems.find((g) => g.id === GEM)!.save_count, 50);
   });
 
-  it("MA9 — a private post with the follow read failing: 503, never 404", async () => {
+  it("MA9 — a post for followers with the follow read failing: 503, never 404", async () => {
     const spec = seed({ failReads: { user_follows: true } });
-    spec.tables.posts = [videoPost(P1, { visibility: "private" })];
+    spec.tables.posts = [videoPost(P1, { visibility: "followers_only" })]; // it was "private", which opened for followers here and nowhere else
     use(spec);
     const r = await call("POST", `/media/${P1}/save`);
     assert.equal(r.status, 503, JSON.stringify(r.body));
@@ -646,11 +660,11 @@ describe("further arms (census-media §47)", () => {
     assert.equal(r.status, 503, JSON.stringify(r.body));
   });
 
-  it("MA11 — DELETE /media/:id on a gem with the hidden_gems read failing: db_error", async () => {
+  it("MA11 — DELETE /media/:id on a gem with the hidden_gems read failing: 503, never 404", async () => {
     use(seed({ failReads: { hidden_gems: true } }));
     const r = await call("DELETE", `/media/${GEM}`);
-    assert.equal(r.status, 500, JSON.stringify(r.body));
-    assert.equal(r.body.error, "db_error");
+    assert.equal(r.status, 503, JSON.stringify(r.body));
+    assert.equal(r.body.error, "degraded_unavailable");
   });
 
   it("MD4 — grid: blocks unread → an empty grid that names blocks", async () => {
@@ -751,7 +765,7 @@ describe("lib/mediaEligibility names what it could not check (census-media §47)
     assert.equal(blocks.failedSource, "blocks");
     const status = await filterEligibleMediaCandidates(
       candidates(), ctx,
-      makeFeedDb(seed({ failReads: { profiles: (q: any) => q.filters.some((f: string) => f.startsWith("account_status=in.")) } })).client,
+      makeFeedDb(seed({ failReads: { profiles: readsCreators } })).client,
       null,
     );
     assert.equal(status.blockFetchFailed, true);
@@ -765,3 +779,13 @@ describe("lib/mediaEligibility names what it could not check (census-media §47)
     assert.equal(healthy.softFailedSources, undefined, "a healthy result is unchanged");
   });
 });
+
+/**
+ * The media gate's read of the creators' accounts. It asks for the status and, in
+ * the same row, for a suspension or a ban, so it no longer filters on
+ * `account_status`; it is known by that select over a list of ids. The signed-in
+ * account's own check reads one id and the submitters' read has other columns.
+ */
+function readsCreators(q: any): boolean {
+  return q.select.includes("user_account_states") && q.filters.some((f: string) => f.startsWith("id=in."));
+}

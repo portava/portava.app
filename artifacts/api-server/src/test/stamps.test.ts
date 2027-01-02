@@ -15,6 +15,7 @@
  * Run: node --import tsx/esm --test src/test/stamps.test.ts
  */
 
+import { jsonObject, jsonRows, jsonString } from "./helpers/jsonResponse.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -49,10 +50,13 @@ interface FakeState {
   featureFlags?: any[];
   userFriendships?: any[];
   trips?: any[];
+  planCheckins?: any[];
   posts?: any[];
   events?: any[];
   /** H4, wave 5: GPS-postcard evidence for presence stamps (stampPresenceView.ts). */
   passportPostcards?: any[];
+  /** profile_privacy_settings rows ("Show stamps" lives here). */
+  profilePrivacySettings?: any[];
   /** When true, stamp_award_events inserts will always fail with a generic error */
   failAuditInserts?: boolean;
 }
@@ -73,9 +77,11 @@ function makeClient(state: FakeState = {}) {
     ],
     user_friendships:       state.userFriendships ?? [],
     trips:                  state.trips ?? [],
+    plan_checkins:          state.planCheckins ?? [],
     posts:                  state.posts ?? [],
     events:                 state.events ?? [],
     passport_postcards:     state.passportPostcards ?? [],
+    profile_privacy_settings: state.profilePrivacySettings ?? [],
   };
 
   const userId = state.currentUserId ?? ALICE_ID;
@@ -144,7 +150,7 @@ function makeClient(state: FakeState = {}) {
       },
       gte() { return chain; },
       lte() { return chain; },
-      gt() { return chain; },
+      gt(col: string, val: string) { _filters.push((row) => row[col] > val); return chain; },
       ilike() { return chain; },
       order() { return chain; },
       range() { return chain; },
@@ -295,7 +301,7 @@ describe("Stamp system v2 — smoke tests", async () => {
           reason: "Completed first trip",
         }),
       });
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(res.status, 201, `expected 201, got ${res.status}: ${JSON.stringify(body)}`);
       assert.equal(body.awarded, true);
       assert.ok(body.userStampId);
@@ -314,7 +320,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         }),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.awarded, false);
     });
   });
@@ -338,7 +344,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         headers: authHeaders(),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.ok(typeof body.checked === "number");
       assert.ok(typeof body.skipped === "number");
       assert.ok(typeof body.awarded === "number");
@@ -347,7 +353,7 @@ describe("Stamp system v2 — smoke tests", async () => {
     it("recalculate/me twice produces same awarded count (idempotent)", async () => {
       const r1 = await fetch(`${base()}/stamps/recalculate/me`, { method: "POST", headers: authHeaders() });
       const r2 = await fetch(`${base()}/stamps/recalculate/me`, { method: "POST", headers: authHeaders() });
-      const [b1, b2] = await Promise.all([r1.json(), r2.json()]);
+      const [b1, b2] = (await Promise.all([r1.json(), r2.json()])).map(jsonObject);
       assert.equal(b1.awarded, b2.awarded);
     });
   });
@@ -376,8 +382,8 @@ describe("Stamp system v2 — smoke tests", async () => {
         headers: authHeaders(ALICE_ID),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
-      const revoked = (body.stamps ?? []).filter((s: any) => s.isRevoked);
+      const body = jsonObject(await res.json());
+      const revoked = jsonRows(body.stamps).filter((s: any) => s.isRevoked);
       assert.equal(revoked.length, 0, "No revoked stamps should appear in public view");
     });
   });
@@ -408,7 +414,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         }),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.eligible, true);
     });
   });
@@ -466,8 +472,8 @@ describe("Stamp system v2 — smoke tests", async () => {
         headers: authHeaders(CAROL_ID),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
-      assert.equal(body.stamps.length, 0, "Non-friend should not see friends_only stamp");
+      const body = jsonObject(await res.json());
+      assert.equal(jsonRows(body.stamps).length, 0, "Non-friend should not see friends_only stamp");
     });
 
     it("accepted friend can see friends_only stamp", async () => {
@@ -488,8 +494,8 @@ describe("Stamp system v2 — smoke tests", async () => {
         headers: authHeaders(ALICE_ID),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
-      assert.equal(body.stamps.length, 1, "Friend should see friends_only stamp");
+      const body = jsonObject(await res.json());
+      assert.equal(jsonRows(body.stamps).length, 1, "Friend should see friends_only stamp");
     });
   });
 
@@ -521,10 +527,10 @@ describe("Stamp system v2 — smoke tests", async () => {
       });
       // 200 because not awarded, with reason about invalid source
       assert.equal(res.status, 200);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.awarded, false);
       assert.ok(
-        body.reason.includes("cancelled") || body.reason.includes("source_invalid"),
+        jsonString(body.reason).includes("cancelled") || jsonString(body.reason).includes("source_invalid"),
         `Expected source_invalid reason, got: ${body.reason}`,
       );
     });
@@ -555,7 +561,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         }),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.awarded, false);
       assert.equal(body.reason, "definition_not_found");
     });
@@ -595,7 +601,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         res.status === 500 || res.status === 503,
         `Expected 500 or 503, got ${res.status}`,
       );
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.ok(body.error, "Response must include an error field");
     });
   });
@@ -656,7 +662,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         headers: authHeaders(),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.checked, 0, `Expected checked=0, got ${body.checked}`);
       assert.equal(body.awarded, 0, `Expected awarded=0, got ${body.awarded}`);
       assert.equal(body.skipped, 0, `Expected skipped=0, got ${body.skipped}`);
@@ -701,7 +707,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         }),
       });
       assert.equal(res.status, 201);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.awarded, true, "Expected awarded:true on first_trip_created");
     });
 
@@ -718,7 +724,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         }),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.awarded, false, "Expected awarded:false on duplicate call");
     });
   });
@@ -762,7 +768,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         }),
       });
       assert.equal(res.status, 201);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.awarded, true, "Expected awarded:true for first_postcard");
     });
   });
@@ -802,7 +808,7 @@ describe("Stamp system v2 — smoke tests", async () => {
           }),
         });
         assert.equal(res.status, 200, `Expected 200 for unknown slug, got ${res.status}`);
-        const body = await res.json();
+        const body = jsonObject(await res.json());
         assert.equal(body.awarded, false, `Expected awarded:false for ${slug}`);
         assert.equal(body.reason, "definition_not_found", `Expected definition_not_found for ${slug}, got ${body.reason}`);
       });
@@ -815,6 +821,7 @@ describe("Stamp system v2 — smoke tests", async () => {
   // inserted they must degrade gracefully — never 500, never throw.
 
   describe("P. Trip completion v2 slugs return definition_not_found gracefully", () => {
+    const completedTrip = "f1f1f1f1-0000-4000-8000-000000000001";
     const completionSlugs = [
       "first_trip_completed",
       "solo_traveler",
@@ -830,6 +837,8 @@ describe("Stamp system v2 — smoke tests", async () => {
       _setTestClient(makeClient({
         currentUserId: ADMIN_ID,
         profiles: [{ id: ADMIN_ID, role: "admin" }],
+        trips: [{ id: completedTrip, status: "completed", destination_country: "FR" }],
+        planCheckins: [{ trip_id: completedTrip, user_id: ALICE_ID, status: "arrived", checked_in_at: "2026-01-02T12:00:00Z" }],
         stampDefinitions: [],  // empty — definitions not yet seeded in DB
         userStamps: [],
         stampAwardEvents: [],
@@ -845,11 +854,12 @@ describe("Stamp system v2 — smoke tests", async () => {
             userId: ALICE_ID,
             definitionSlug: slug,
             sourceType: "trips",
+            evidence: { kind: "trip_checkin", tripId: completedTrip },
             reason: "completion test",
           }),
         });
         assert.equal(res.status, 200, `Expected 200 for unknown slug ${slug}, got ${res.status}`);
-        const body = await res.json();
+        const body = jsonObject(await res.json());
         assert.equal(body.awarded, false, `Expected awarded:false for ${slug}`);
         assert.equal(body.reason, "definition_not_found", `Expected definition_not_found for ${slug}, got ${body.reason}`);
       });
@@ -887,7 +897,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         }),
       });
       assert.equal(res.status, 201);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.awarded, true, "First call must award the stamp");
     });
 
@@ -904,7 +914,7 @@ describe("Stamp system v2 — smoke tests", async () => {
         }),
       });
       assert.equal(res.status, 200, "Duplicate must be HTTP 200 (not 201 or 4xx)");
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.awarded, false, "Duplicate must return awarded:false");
       assert.equal(body.reason, "already_awarded", `Expected already_awarded, got ${body.reason}`);
     });
@@ -943,11 +953,50 @@ describe("Stamp system v2 — smoke tests", async () => {
         headers: authHeaders(),
       });
       assert.equal(res.status, 200);
-      const body = await res.json();
+      const body = jsonObject(await res.json());
       assert.equal(body.checked, 1,  `Expected checked=1, got ${body.checked}`);
       assert.equal(body.awarded, 0,  `Expected awarded=0, got ${body.awarded}`);
       assert.equal(body.skipped, 1,  `Expected skipped=1, got ${body.skipped}`);
     });
+  });
+
+  it("counts a distinct stamp earned after more than a thousand repeat awards", async () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => ({
+      id: String(i).padStart(4, "0"), user_id: ALICE_ID, is_revoked: false, stamp_definition_id: i === 1000 ? "last" : "first",
+    }));
+    _setTestClient(makeClient({
+      currentUserId: ALICE_ID, userStamps: rows,
+      stampCollections: [{ id: "many", slug: "custom", is_active: true, name: "Custom",
+        stamp_collection_items: ["first", "last"].map((stamp_definition_id, sort_order) => ({ stamp_definition_id, sort_order })) }],
+    }), true);
+    const res = await fetch(`${base()}/stamps/me/collections`, { headers: authHeaders() });
+    assert.equal(res.status, 200);
+    const [set] = (await res.json() as any).collections;
+    assert.deepEqual([set.total, set.earned, set.complete], [2, 2, true]);
+  });
+
+  it("builds destination, limited and rare sets from active definitions, counts each award once and honors curated sets", async () => {
+    const definition = (id: string, slug: string, country: string, ends_at: string) => ({
+      id, slug, name: slug, country, ends_at, is_active: true, category: "trip", rarity: "rare",
+    });
+    _setTestClient(makeClient({
+      currentUserId: ALICE_ID,
+      stampCollections: [{ id: "c1", slug: "explorer", is_active: true, name: "Explore",
+        stamp_collection_items: [{stamp_definition_id: "a", sort_order: 0}] }],
+      stampDefinitions: [definition("a", "international_voyager", "PT", "2099-12-31"),
+        definition("b", "long_haul", "Portugal", "2099-12-31"),
+        definition("c", "expired", "PT", "2020-12-31")],
+      userStamps: ["a", "a", "b"].map(id => ({ user_id: ALICE_ID, stamp_definition_id: id, is_revoked: id === "b" })),
+    }), true);
+    const res = await fetch(`${base()}/stamps/me/collections`, {headers: authHeaders()});
+    assert.equal(res.status, 200);
+    const sets = (await res.json() as any).collections;
+    assert.equal(sets.find((c: any) => c.slug === "explorer").complete, true);
+    for (const slug of ["country-pt", "journeys", "rare-finds", "limited-editions"]) {
+      const set = sets.find((c: any) => c.slug === slug);
+      assert.deepEqual([set.total, set.earned, set.complete], [2, 1, false]);
+      assert.match(set.items.find((item: any) => item.id === "a").description, /home country/);
+    }
   });
 
   // ── M. GET /stamps/me pagination contract ─────────────────────────────────────
@@ -997,11 +1046,11 @@ describe("Stamp system v2 — smoke tests", async () => {
 
       const res = await fetch(`${base()}/stamps/me`, { headers: authHeaders(ALICE_ID) });
       assert.equal(res.status, 200);
-      const body = await res.json();
-      assert.equal(body.stamps.length, 1);
+      const body = jsonObject(await res.json());
+      assert.equal(jsonRows(body.stamps).length, 1);
       assert.ok(
-        typeof body.total === "number" && body.total >= body.stamps.length,
-        `total (${body.total}) must be >= stamps.length (${body.stamps.length})`,
+        typeof body.total === "number" && body.total >= jsonRows(body.stamps).length,
+        `total (${body.total}) must be >= stamps.length (${jsonRows(body.stamps).length})`,
       );
     });
 
@@ -1014,8 +1063,8 @@ describe("Stamp system v2 — smoke tests", async () => {
 
       const res = await fetch(`${base()}/stamps/me`, { headers: authHeaders(ALICE_ID) });
       assert.equal(res.status, 200);
-      const body = await res.json();
-      assert.equal(body.stamps.length, 1);
+      const body = jsonObject(await res.json());
+      assert.equal(jsonRows(body.stamps).length, 1);
       assert.equal(body.total, 1);
     });
   });
@@ -1097,15 +1146,15 @@ describe("Stamp feed read-path privacy", () => {
   it("/stamps/user/:userId returns empty for a private-passport target", async () => {
     const res = await get(`/stamps/user/${BOB_ID}`);
     assert.equal(res.status, 200);
-    const body = await res.json();
+    const body = jsonObject(await res.json());
     assert.deepEqual(body.stamps, [], "private passport must not be readable via the userId route");
   });
 
   it("/stamps/user/:userId still serves a public-passport target (positive control)", async () => {
     const res = await get(`/stamps/user/${CAROL_ID}`);
     assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal((body.stamps ?? []).length, 1, "public passport still served");
+    const body = jsonObject(await res.json());
+    assert.equal(jsonRows(body.stamps).length, 1, "public passport still served");
   });
 
   // census-telegraph T220 (wave 5): the feeds' block filter moved onto the shared
@@ -1126,6 +1175,115 @@ describe("Stamp feed read-path privacy", () => {
         const ids = ownerIds(await res.json());
         assert.ok(!ids.has(CAROL_ID), `${path}: an unreadable block list must not serve even a public owner`);
         assert.ok(!ids.has(DAVE_ID), `${path}: an unreadable block list must not serve the blocked owner`);
+      }
+    } finally {
+      _setTestClient(makeClient(state), true);
+    }
+  });
+});
+
+// ── "Show stamps" privacy toggle (measured audit 2026-12-08, Passport lane) ───
+// Privacy -> "Show stamps" off was honoured only by GET /users/:username/stamps,
+// which no client calls. Every route the app uses to show another person's stamps
+// ignored it, so a user who switched it off still had their public stamps served.
+describe("Show stamps privacy toggle", () => {
+  let server: ReturnType<typeof createServer>;
+  let port: number;
+  const HIDER_ID = "11111111-0000-4000-8000-0000000000a1"; // show_stamps = false
+  const SHOWER_ID = "11111111-0000-4000-8000-0000000000a2"; // show_stamps = true
+  const DEFAULT_ID = "11111111-0000-4000-8000-0000000000a3"; // no settings row
+  const HIDER_STAMP = "22222222-0000-4000-8000-0000000000b1";
+  const SHOWER_STAMP = "22222222-0000-4000-8000-0000000000b2";
+  const DEFAULT_STAMP = "22222222-0000-4000-8000-0000000000b3";
+  const users = [[HIDER_ID, "hider", HIDER_STAMP], [SHOWER_ID, "shower", SHOWER_STAMP], [DEFAULT_ID, "defaulted", DEFAULT_STAMP]] as const;
+  const stamp = (uid: string, id: string) => ({
+    id, user_id: uid, stamp_definition_id: DEF_ID, source_type: "posts", source_id: `post-${id}`,
+    earned_at: "2026-07-01T00:00:00Z", city: "Da Nang", country: "Vietnam",
+    title_override: null, visibility: "public", display_on_passport: true,
+    is_revoked: false, created_at: "2026-07-01T00:00:00Z", catalog_id: null,
+    stamp_definitions: { slug: "city_explorer", name: "City Explorer" },
+  });
+  const state: FakeState = {
+    currentUserId: ALICE_ID,
+    profiles: [
+      { id: ALICE_ID, username: "alice", passport_visibility: "public" },
+      ...users.map(([id, username]) => ({ id, username, passport_visibility: "public" })),
+    ],
+    userStamps: users.map(([id, , stampId]) => stamp(id, stampId)),
+    profilePrivacySettings: [
+      { user_id: HIDER_ID, show_stamps: false },
+      { user_id: SHOWER_ID, show_stamps: true },
+    ],
+    passportPostcards: users.map(([id, , stampId]) => ({ user_id: id, post_id: `post-${stampId}`, stamp_eligible: true, stamp_revoked: false })),
+  };
+
+  before(async () => {
+    _setTestClient(makeClient(state), true);
+    server = createServer(await makeApp());
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    port = (server.address() as any).port;
+  });
+  after(() => { server.close(); _setTestClient(makeClient({}), true); });
+
+  const get = (path: string, as = ALICE_ID) =>
+    fetch(`http://127.0.0.1:${port}/api${path}`, { headers: { Authorization: `Bearer token-${as}` } });
+  const served = async (path: string, as = ALICE_ID) => {
+    const res = await get(path, as);
+    return { status: res.status, body: res.status === 200 ? await res.json() as any : null };
+  };
+
+  it("/stamps/user/:userId hides a Show-stamps-off owner and serves the others", async () => {
+    assert.deepEqual((await served(`/stamps/user/${HIDER_ID}`)).body.stamps, []);
+    assert.equal((await served(`/stamps/user/${SHOWER_ID}`)).body.stamps.length, 1, "opted-in owner is served");
+    assert.equal((await served(`/stamps/user/${DEFAULT_ID}`)).body.stamps.length, 1, "no settings row means the default, which is to show");
+  });
+
+  it("/stamps/profile/:username hides a Show-stamps-off owner and serves the others", async () => {
+    assert.deepEqual((await served("/stamps/profile/hider")).body.stamps, []);
+    assert.equal((await served("/stamps/profile/shower")).body.stamps.length, 1);
+    assert.equal((await served("/stamps/profile/defaulted")).body.stamps.length, 1);
+  });
+
+  it("/stamps/:stampId is not found for a Show-stamps-off owner's stamp and served for the others", async () => {
+    assert.equal((await served(`/stamps/${HIDER_STAMP}`)).status, 404);
+    assert.equal((await served(`/stamps/${SHOWER_STAMP}`)).status, 200);
+    assert.equal((await served(`/stamps/${DEFAULT_STAMP}`)).status, 200);
+  });
+
+  it("the aggregate feeds drop a Show-stamps-off owner and keep the others", async () => {
+    for (const path of ["/stamps/recent", "/stamps/city/Da%20Nang", "/stamps/country/Vietnam"]) {
+      const ids = new Set(((await served(path)).body.stamps ?? []).map((s: any) => s.userId ?? s.user_id));
+      assert.ok(!ids.has(HIDER_ID), `${path}: a Show-stamps-off owner must not appear`);
+      assert.ok(ids.has(SHOWER_ID) && ids.has(DEFAULT_ID), `${path}: the others stay (positive control)`);
+    }
+  });
+
+  it("the owner still sees their own stamps with Show stamps off", async () => {
+    // The fake auth resolves every token to state.currentUserId, so sign in as the owner.
+    _setTestClient(makeClient({ ...state, currentUserId: HIDER_ID }), true);
+    try {
+      assert.equal((await served(`/stamps/user/${HIDER_ID}`, HIDER_ID)).body.stamps.length, 1);
+      assert.equal((await served("/stamps/profile/hider", HIDER_ID)).body.stamps.length, 1);
+      assert.equal((await served(`/stamps/${HIDER_STAMP}`, HIDER_ID)).status, 200);
+    } finally {
+      _setTestClient(makeClient(state), true);
+    }
+  });
+
+  it("an unreadable privacy setting serves nobody's stamps to others, never the unfiltered page", async () => {
+    const unreadable: any = new Proxy({}, {
+      get: (_t, k) => k === "then"
+        ? (resolve: any) => resolve({ data: null, error: { message: "profile_privacy_settings unreadable (planted)", code: "XX000" } })
+        : () => unreadable,
+    });
+    const healthy = makeClient(state);
+    _setTestClient({ ...healthy, from: (t: string) => (t === "profile_privacy_settings" ? unreadable : healthy.from(t)) }, true);
+    try {
+      assert.deepEqual((await served(`/stamps/user/${SHOWER_ID}`)).body.stamps, []);
+      assert.deepEqual((await served("/stamps/profile/shower")).body.stamps, []);
+      assert.equal((await served(`/stamps/${SHOWER_STAMP}`)).status, 404);
+      for (const path of ["/stamps/recent", "/stamps/city/Da%20Nang", "/stamps/country/Vietnam"]) {
+        assert.deepEqual((await served(path)).body.stamps, [], `${path}: an unread opt-out exposes nothing`);
       }
     } finally {
       _setTestClient(makeClient(state), true);

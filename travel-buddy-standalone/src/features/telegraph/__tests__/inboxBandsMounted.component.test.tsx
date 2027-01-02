@@ -41,7 +41,8 @@ function serve(answers: Answers) {
   return global.fetch as jest.Mock;
 }
 const session = (startedMsFromStart: number) => ({ sessionId: 's1', threadId: 'th1', title: 'Dinner', state: 'ACTIVE', endedAt: null, startedAt: iso(startedMsFromStart), transitions: [] });
-const plan = (startsMsFromStart: number) => ({ id: 'm1', title: 'Hoi An', startsAt: iso(startsMsFromStart), status: 'active', chatThreadId: 'th2', myRsvp: 'going' });
+// /me/meetups answers the hour on this phone's clock, marked as UTC (lib/meetupTime.ts).
+const plan = (startsMsFromStart: number) => ({ id: 'm1', title: 'Hoi An', startsAt: iso(startsMsFromStart - new Date(START + startsMsFromStart).getTimezoneOffset() * 60_000), status: 'active', chatThreadId: 'th2', myRsvp: 'going' });
 
 beforeAll(() => { process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test'; });
 afterAll(() => { global.fetch = realFetch; });

@@ -15,8 +15,9 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { requireAdmin, isAdmin } from "../lib/requireAdmin.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { notifyCityOpened } from "../services/notifications/buddyNotices.js";
+import { requireAdmin, isAdmin } from "../lib/requireAdmin.js"; import { ownBookingIds, withoutOwnOffAppCases, refusedOwnAccount, refusedOwnBetaAccess } from "../lib/adminOwnCases.js";
+import { getServiceClient } from "../lib/supabase.js"; import { onlySuggestable } from "../lib/chosenVisibility.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js";
 
@@ -251,9 +252,9 @@ export async function checkRentBuddyAccess(opts: {
     }
     // Same role question, same answer, one implementation: `isAdmin` is the
     // predicate form of the shared guard — it sends nothing, so this function
-    // keeps ownership of its own AccessDecision. Fails closed on a query error
-    // exactly as the inline read did (supabase-js resolves `{data:null,error}`).
-    if (!(await isAdmin(sc, userId, ROLLOUT_ADMIN_ROLES))) {
+    // keeps ownership of its own AccessDecision. Fails closed on a query error.
+    const admitted = await isAdmin(sc, userId, ROLLOUT_ADMIN_ROLES).catch(() => null); if (admitted === null) return { allowed: false, code: "db_error", message: "Could not verify admin role", httpStatus: 503 };
+    if (!admitted) {
       return { allowed: false, code: "admin_only", message: "Rent a Buddy is currently in admin-only mode.", httpStatus: 403 };
     }
   }
@@ -510,7 +511,7 @@ export async function checkRentBuddyAccess(opts: {
 
 // ── Audit log helper ───────────────────────────────────────────────────────────
 
-async function writeAuditLog(sc: any, opts: {
+export async function writeAuditLog(sc: any, opts: {
   adminId: string;
   action: string;
   cityRolloutId?: string | null;
@@ -674,23 +675,25 @@ router.post("/admin/rent-buddy/rollout/cities/:id/advance-status", asyncHandler(
   const admin = await requireAdmin(req, res, { roles: ROLLOUT_ADMIN_ROLES });
   if (!admin) return;
 
-  const { overrideReason } = req.body ?? {};
-
-  const { data: rollout } = await admin.sc
+  // fromStatus: what the administrator saw. An earlier app does not send it.
+  const { overrideReason, fromStatus } = req.body ?? {};
+  const { data: rollout, error: unread } = await admin.sc
     .from("rent_buddy_city_rollouts")
     .select("*")
     .eq("id", req.params.id)
     .maybeSingle();
-
+  if (unread) return sendError(res, "db_error", unread.message);
   if (!rollout) return sendError(res, "not_found", "City rollout not found");
-
   const current: CityRolloutStatus = (rollout as any).status;
+
+  if (fromStatus != null && fromStatus !== current)
+    return nextStatus(fromStatus) === current ? res.json({ ok: true, fromStatus, toStatus: current }) : cityMovedOn(res, current); // the same press again, or an old screen
   const next = nextStatus(current);
   if (!next) {
     return res.status(409).json({ error: "no_next_status", message: `City is already at ${current} — cannot advance further.` });
   }
 
-  // Advancing to public_mvp requires QA checklist passed (or admin override with reason)
+  let overridden = false; // Advancing to public_mvp requires QA checklist passed (or admin override with reason)
   if (next === "public_mvp") {
     const { data: checklist } = await admin.sc
       .from("rent_buddy_launch_checklists")
@@ -726,22 +729,21 @@ router.post("/admin/rent-buddy/rollout/cities/:id/advance-status", asyncHandler(
       // failed checklist was impossible before and is now possible for an admin who
       // supplies an overrideReason. That is the intended escape hatch finally
       // working, and it remains audit-logged below.
-      await writeAuditLog(admin.sc, {
-        adminId:       admin.userId,
-        action:        "qa_override",
-        cityRolloutId: req.params.id,
-        fromStatus:    current,
-        toStatus:      next,
-        overrideReason,
-      });
+      overridden = true;
     }
   }
 
   const now = new Date().toISOString();
-  await admin.sc
+  const { data: advanced, error: advanceError } = await admin.sc
     .from("rent_buddy_city_rollouts")
     .update({ status: next, status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
-    .eq("id", req.params.id);
+    .eq("id", req.params.id).eq("status", current).select("id"); // only from the status the decision was made about
+  if (advanceError) return sendError(res, "db_error", advanceError.message);
+  if (affectedRows(advanced) === 0) {
+    const by = await cityStatusNow(admin.sc, req.params.id); if (by.error) return sendError(res, "db_error", by.error.message);
+    return fromStatus === current && by.status === next ? res.json({ ok: true, fromStatus, toStatus: next }) : cityMovedOn(res, by.status);
+  }
+  if (overridden) await writeAuditLog(admin.sc, { adminId: admin.userId, action: "qa_override", cityRolloutId: req.params.id, fromStatus: current, toStatus: next, overrideReason });
 
   await writeAuditLog(admin.sc, {
     adminId:       admin.userId,
@@ -751,6 +753,7 @@ router.post("/admin/rent-buddy/rollout/cities/:id/advance-status", asyncHandler(
     toStatus:      next,
     overrideReason: overrideReason ?? null,
   });
+  if (next === "public_mvp") void notifyCityOpened(admin.sc, (rollout as any).city);
 
   return res.json({ ok: true, fromStatus: current, toStatus: next });
 }));
@@ -762,20 +765,20 @@ router.post("/admin/rent-buddy/rollout/cities/:id/pause", asyncHandler(async (re
 
   const { reason } = req.body ?? {};
 
-  const { data: rollout } = await admin.sc
-    .from("rent_buddy_city_rollouts")
-    .select("status")
-    .eq("id", req.params.id)
-    .maybeSingle();
-
-  if (!rollout) return sendError(res, "not_found", "City rollout not found");
-  const current: CityRolloutStatus = (rollout as any).status;
-
-  const now = new Date().toISOString();
-  await admin.sc
-    .from("rent_buddy_city_rollouts")
-    .update({ status: "paused", status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
-    .eq("id", req.params.id);
+  // A pause holds against whatever comes in between, except a stricter state: it is stored over the status that was read, and read again when that changed.
+  let current: CityRolloutStatus, now: string;
+  for (let tries = 1; ; tries += 1) {
+    const by = await cityStatusNow(admin.sc, req.params.id);
+    if (by.error) return sendError(res, "db_error", by.error.message);
+    if (!by.status) return sendError(res, "not_found", "City rollout not found");
+    if (by.status === "paused") return res.json({ ok: true, fromStatus: "paused", toStatus: "paused" });
+    if (by.status === "suspended" || by.status === "disabled") return cityMovedOn(res, by.status); // Resume would open it
+    current = by.status; now = new Date().toISOString();
+    const { data: stored, error: refused } = await admin.sc.from("rent_buddy_city_rollouts").update({ status: "paused", status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
+      .eq("id", req.params.id).eq("status", current).select("id");
+    if (refused) return sendError(res, "db_error", refused.message);
+    if (affectedRows(stored) > 0) break;
+    if (tries === 5) return cityMovedOn(res, (await cityStatusNow(admin.sc, req.params.id)).status); }
 
   await writeAuditLog(admin.sc, {
     adminId:       admin.userId,
@@ -783,7 +786,7 @@ router.post("/admin/rent-buddy/rollout/cities/:id/pause", asyncHandler(async (re
     cityRolloutId: req.params.id,
     fromStatus:    current,
     toStatus:      "paused",
-    metadata:      { reason: reason ?? null },
+    metadata:      { reason: reason ?? null, statusChangedAt: now }, // Resume finds this pause by it
   });
 
   return res.json({ ok: true, fromStatus: current, toStatus: "paused" });
@@ -794,35 +797,37 @@ router.post("/admin/rent-buddy/rollout/cities/:id/resume", asyncHandler(async (r
   const admin = await requireAdmin(req, res, { roles: ROLLOUT_ADMIN_ROLES });
   if (!admin) return;
 
-  const { resumeStatus } = req.body ?? {};
-
-  const { data: rollout } = await admin.sc
+  const { resumeStatus, overrideReason, chosen } = req.body ?? {}; // chosen: the administrator was asked where to
+  if (resumeStatus != null && !STATUS_ORDER.includes(resumeStatus)) return sendError(res, "invalid_payload", "There is no such status to resume to.");
+  const { data: rollout, error: unread } = await admin.sc
     .from("rent_buddy_city_rollouts")
-    .select("status")
+    .select("status, city, status_changed_at")
     .eq("id", req.params.id)
     .maybeSingle();
-
+  if (unread) return sendError(res, "db_error", unread.message);
   if (!rollout) return sendError(res, "not_found", "City rollout not found");
-  const current: CityRolloutStatus = (rollout as any).status;
-
+  const current: CityRolloutStatus = (rollout as any).status, lastStep = await lastStatusStep(admin.sc, req.params.id, (rollout as any).status_changed_at); if (lastStep.error) return sendError(res, "db_error", lastStep.error.message);
   if (current !== "paused") {
+    if (lastStep.step?.action === "city_resumed" && lastStep.step.to_status === current) return res.json({ ok: true, fromStatus: "paused", toStatus: current }); // the same press again
     return res.status(409).json({ error: "not_paused", message: `City is not paused (current: ${current})` });
   }
-
-  const target: CityRolloutStatus = resumeStatus ?? "public_mvp";
-  const now = new Date().toISOString();
-  await admin.sc
-    .from("rent_buddy_city_rollouts")
-    .update({ status: target, status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
-    .eq("id", req.params.id);
+  const to = await whereToResume(admin.sc, res, req.params.id, lastStep.step, resumeStatus, overrideReason, chosen === true); if (!to) return;
+  const { target } = to, now = new Date().toISOString();
+  let write = admin.sc.from("rent_buddy_city_rollouts").update({ status: target, status_changed_at: now, status_changed_by: admin.userId, updated_at: now }).eq("id", req.params.id).eq("status", "paused");
+  if ((rollout as any).status_changed_at) write = write.eq("status_changed_at", (rollout as any).status_changed_at); // this pause, not a later one
+  const { data: resumed, error: resumeError } = await write.select("id");
+  if (resumeError) return sendError(res, "db_error", resumeError.message); if (affectedRows(resumed) === 0) { const by = await cityStatusNow(admin.sc, req.params.id); if (by.error) return sendError(res, "db_error", by.error.message);
+    return by.status === target ? res.json({ ok: true, fromStatus: "paused", toStatus: target }) : cityMovedOn(res, by.status); }
+  if (to.override) await writeAuditLog(admin.sc, { adminId: admin.userId, action: "qa_override", cityRolloutId: req.params.id, fromStatus: current, toStatus: target, overrideReason: to.override });
 
   await writeAuditLog(admin.sc, {
     adminId:       admin.userId,
     action:        "city_resumed",
     cityRolloutId: req.params.id,
     fromStatus:    current,
-    toStatus:      target,
+    toStatus:      target, metadata: { statusChangedAt: now },
   });
+  if (target === "public_mvp") void notifyCityOpened(admin.sc, (rollout as any).city); // for those who joined while it was paused
 
   return res.json({ ok: true, fromStatus: current, toStatus: target });
 }));
@@ -853,18 +858,18 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
   const buddies  = buddiesRes.data ?? [];
   const bookings = bookingsRes.data ?? [];
   const waitlist = waitlistRes.data ?? [];
-  const cityBookingIds: string[] = bookings.map((b: any) => b.id);
-
+  const cityBookingIds: string[] = bookings.map((b: any) => b.id); const own = await ownBookingIds(req, admin.sc, admin.userId); // null: unreadable, so every booking may be theirs
+  const ownHere = cityBookingIds.filter((id) => !own || own.has(id)), othersHere = cityBookingIds.filter((id) => !ownHere.includes(id)); // what was reported on this administrator's own bookings is not theirs to count
   // Scope reviews, flags, disputes, and checkins to city's own bookings only
   const [reviewsRes, flagsRes, disputesRes, checkinsRes] = cityBookingIds.length > 0
     ? await Promise.all([
-        admin.sc.from("rent_buddy_reviews").select("rating").in("booking_id", cityBookingIds),
-        admin.sc.from("rent_buddy_policy_flags").select("id, status").in("booking_id", cityBookingIds),
-        admin.sc.from("rent_buddy_disputes").select("id, status").in("booking_id", cityBookingIds),
-        admin.sc.from("rent_buddy_safety_checkins").select("id").in("booking_id", cityBookingIds),
+        admin.sc.from("rent_buddy_reviews").select("rating").in("booking_id", cityBookingIds).eq("is_public", true), // only released ones: the others are waiting, held or rejected
+        withoutOwnOffAppCases(req, admin.sc, admin.userId, admin.sc.from("rent_buddy_policy_flags").select("id, status, category").in("booking_id", othersHere)),
+        admin.sc.from("rent_buddy_disputes").select("id, status").in("booking_id", othersHere),
+        onlyByItsPeople(admin.sc.from("rent_buddy_safety_checkins").select(CHECKIN_WITH_PARTIES).in("booking_id", othersHere)),
       ])
-    : ([{ data: [] }, { data: [] }, { data: [] }, { data: [] }] as const);
-
+    : ([{ data: [] }, { data: [], error: bookingsRes.error }, { data: [], error: bookingsRes.error }, { data: [] }] as const); // no bookings, or bookings that could not be read
+  const openSafetyReports = own && await countOpenSafetyReports(admin.sc, city, ownHere);
   const reviews = reviewsRes.data ?? [];
 
   const realBookings = bookings.filter((b: any) => !b.is_test_booking);
@@ -873,17 +878,17 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
   const cancelledReal = realBookings.filter((b: any) => CANCELLED_BOOKING_STATUSES.has(b.status));
   const revenueTotal  = completedReal.reduce((s: number, b: any) => s + Number(b.total_usd ?? 0), 0);
 
-  const avgRating = reviews.length
+  const avgRating = reviews.length // of the released public reviews; null while there is none
     ? (reviews.reduce((s: number, r: any) => s + Number(r.rating ?? 0), 0) / reviews.length)
     : null;
 
-  // Repeat rate: travelers who have more than one completed real booking
+  // Repeat rate: travelers who have more than one completed real booking. Those who deleted their account are left out: they are not one traveler
   const travelerBookingCounts: Record<string, number> = {};
-  for (const b of completedReal) {
+  for (const b of completedReal.filter((b: any) => b.traveler_id)) {
     travelerBookingCounts[(b as any).traveler_id] = (travelerBookingCounts[(b as any).traveler_id] ?? 0) + 1;
   }
   const repeatTravelers = Object.values(travelerBookingCounts).filter((c) => c > 1).length;
-  const repeatRate = completedReal.length > 0 ? (repeatTravelers / Object.keys(travelerBookingCounts).length) : 0;
+  const repeatRate = repeatTravelers > 0 ? (repeatTravelers / Object.keys(travelerBookingCounts).length) : 0;
 
   // MVP graduation checklist (read-only recommendation)
   const graduationChecklist = {
@@ -893,8 +898,8 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
     cancelRateUnder20:     realBookings.length > 0
       ? (cancelledReal.length / realBookings.length) < 0.20
       : true,
-    noOpenCriticalFlags:   (flagsRes.data ?? []).filter((f: any) => f.status === "open").length === 0,
-    noOpenDisputes:        (disputesRes.data ?? []).filter((f: any) => f.status === "open").length === 0,
+    noOpenCriticalFlags:   ownHere.length === 0 && !flagsRes.error && !(flagsRes as any).leftOut && (flagsRes.data ?? []).filter((f: any) => f.status === "open").length === 0,
+    noOpenDisputes:        ownHere.length === 0 && !disputesRes.error && (disputesRes.data ?? []).filter((f: any) => f.status === "open").length === 0 && openSafetyReports === 0, // also support reports and safety events; null (unreadable) is not 0, and reports left out because the administrator is on the booking are not "none"
     repeatRateAbove10:     repeatRate >= 0.1,
   };
   const graduationReady = Object.values(graduationChecklist).every(Boolean);
@@ -930,11 +935,11 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
     },
     safety: {
       openPolicyFlags: (flagsRes.data ?? []).filter((f: any) => f.status === "open").length,
-      openDisputes:    (disputesRes.data ?? []).filter((f: any) => f.status === "open").length,
+      openDisputes:    (disputesRes.data ?? []).filter((f: any) => f.status === "open").length, openSafetyReports,
       safetyCheckins:  (checkinsRes.data ?? []).length,
     },
     graduationChecklist,
-    graduationReady,
+    graduationReady, ...(!own || ownHere.length > 0 ? { ownBookingsLeftOut: true } : {}), // the same whether or not anything was reported on them
   });
 }));
 
@@ -968,7 +973,7 @@ router.post("/admin/rent-buddy/beta-access", asyncHandler(async (req, res) => {
   if (!admin) return;
 
   const { userId, city, accessType = "invited", notes } = req.body ?? {};
-  if (!userId || !city) return sendError(res, "invalid_payload", "userId and city are required");
+  if (!userId || !city) return sendError(res, "invalid_payload", "userId and city are required"); if (refusedOwnAccount(res, admin.userId, userId)) return;
 
   const now = new Date().toISOString();
   const { data, error } = await admin.sc
@@ -1004,7 +1009,7 @@ router.patch("/admin/rent-buddy/beta-access/:id", asyncHandler(async (req, res) 
   const admin = await requireAdmin(req, res, { roles: ROLLOUT_ADMIN_ROLES });
   if (!admin) return;
 
-  const { accessType, notes } = req.body ?? {};
+  if (await refusedOwnBetaAccess(req, res, admin.sc, admin.userId, String(req.params.id))) return; const { accessType, notes } = req.body ?? {};
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (accessType !== undefined) patch.access_type = accessType;
   if (notes      !== undefined) patch.notes = notes;
@@ -1024,18 +1029,18 @@ router.post("/admin/rent-buddy/beta-access/:id/revoke", asyncHandler(async (req,
   if (!admin) return;
 
   const now = new Date().toISOString();
-  const { data: row } = await admin.sc
+  const { data: row, error: readError } = await admin.sc
     .from("rent_buddy_beta_access")
     .select("user_id, city")
     .eq("id", req.params.id)
     .maybeSingle();
 
-  if (!row) return sendError(res, "not_found", "Beta access record not found");
+  if (readError) return sendError(res, "db_error", readError.message); if (!row) return sendError(res, "not_found", "Beta access record not found");
 
-  await admin.sc
+  const { error } = await admin.sc
     .from("rent_buddy_beta_access")
     .update({ status: "revoked", revoked_at: now, revoked_by: admin.userId, updated_at: now })
-    .eq("id", req.params.id);
+    .eq("id", req.params.id); if (error) return sendError(res, "db_error", error.message);
 
   await writeAuditLog(admin.sc, {
     adminId: admin.userId,
@@ -1207,6 +1212,7 @@ router.patch("/admin/rent-buddy/global-controls", asyncHandler(async (req, res) 
   for (const field of allowed) {
     if ((req.body ?? {})[field] !== undefined) patch[field] = (req.body as any)[field];
   }
+  if (!allowed.some((field) => field in patch)) { sendError(res, "invalid_payload", "There is no such control, so nothing was changed."); return; }
 
   // `all_bookings_paused` and its siblings are the platform-wide kill switches
   // for Rent-A-Buddy. This UPDATE targets the singleton row id = 1, and if that
@@ -1327,13 +1333,13 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
   // out to the public," not "someone is online right now" — those are
   // different facts and must never be merged into a single claim in the UI.
   const trimmedCity = city.trim();
-  const { count: availableNowCount } = await sc
+  const { data: availableNow } = await whereAvailableNow(sc
     .from("rent_buddy_profiles")
-    .select("id", { count: "exact", head: true })
+    .select("user_id")
     .eq("status", "active")
-    .eq("admin_status", "active")
-    .eq("available_now", true)
-    .ilike("city", trimmedCity);
+    .eq("admin_status", "active"))
+    // while the time that the Buddy chose runs (lib/buddyAvailableNow.ts)
+    .ilike("city", trimmedCity).limit(1000); const availableNowCount = await howManyAreShown(sc, availableNow);
 
   // When the viewer's city is live but has nobody online right now, find the
   // best alternative public_mvp city — the one with the highest
@@ -1343,7 +1349,7 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
   let suggestedCity: string | null = null;
   let suggestedCityAvailableCount = 0;
 
-  if (status === "public_mvp" && (availableNowCount ?? 0) === 0) {
+  if (status === "public_mvp" && availableNowCount === 0) {
     const now = Date.now();
     let ranked: RankedCityEntry[];
 
@@ -1362,14 +1368,14 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
       if (publicCities && (publicCities as any[]).length > 0) {
         const counts = await Promise.all(
           (publicCities as any[]).map(async (row: any) => {
-            const { count } = await sc
+            const { data } = await whereAvailableNow(sc
               .from("rent_buddy_profiles")
-              .select("id", { count: "exact", head: true })
+              .select("user_id")
               .eq("status", "active")
-              .eq("admin_status", "active")
-              .eq("available_now", true)
-              .ilike("city", row.city);
-            return { city: row.city as string, count: count ?? 0 };
+              .eq("admin_status", "active"))
+              // as above
+              .ilike("city", row.city).limit(1000);
+            return { city: row.city as string, count: await howManyAreShown(sc, data) };
           }),
         );
         counts.sort((a, b) => b.count - a.count);
@@ -1398,7 +1404,7 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
     message,
     targetLaunchDate: rollout ? (rollout as any).target_launch_date : null,
     available: status === "public_mvp",
-    availableNowCount: availableNowCount ?? 0,
+    availableNowCount: availableNowCount,
     betaAvailable: status === "beta_testing",
     waitlistOpen: status !== "disabled" && status !== "suspended",
     applicationsOpen: status === "buddy_applications_open" || status === "internal_testing" || status === "beta_testing" || status === "public_mvp",
@@ -1446,9 +1452,10 @@ router.post("/rent-buddy/waitlist", asyncHandler(async (req, res) => {
     return res.status(access.httpStatus).json({ error: access.code, message: access.message });
   }
 
-  await sc
+  const { error: joinError } = await sc
     .from("rent_buddy_waitlist")
-    .upsert({ user_id: auth.user.id, city, category: category ?? null }, { onConflict: "user_id,city" });
+    .upsert({ user_id: auth.user.id, city, category: category ?? null, status: "active", notified_at: null, expires_at: null }, { onConflict: "user_id,city" });
+  if (joinError) return sendError(res, "db_error", joinError.message);
 
   return res.status(201).json({ ok: true, city, inWaitlist: true });
 }));
@@ -1477,4 +1484,99 @@ router.get("/rent-buddy/me/beta-status", asyncHandler(async (req, res) => {
   });
 }));
 
+/**
+ * How many support reports and safety events on a city's bookings are not closed
+ * yet, or null when either could not be read: an unreadable report must never
+ * count as "no report". A number only, never who reported or what. The city is
+ * matched through the booking, so the answer does not depend on how many
+ * bookings fit into one read.
+ */
+async function countOpenSafetyReports(client: any, city: string, leaveOut: string[]): Promise<number | null> { const others = (q: any) => (leaveOut.length ? q.or(`booking_id.is.null,booking_id.not.in.(${leaveOut.join(",")})`) : q);
+  const [reports, events] = await Promise.all([
+    others(client
+      .from("rent_buddy_support_reports")
+      .select("id, booking:rent_buddy_bookings!inner(city)", { count: "exact" }))
+      .in("status", ["open", "in_review"])
+      .ilike("booking.city", city)
+      .limit(1),
+    others(client
+      .from("rent_buddy_safety_events")
+      .select("id, booking:rent_buddy_bookings!inner(city)", { count: "exact" }))
+      .in("event_status", ["open", "reviewing"])
+      .ilike("booking.city", city)
+      .limit(1),
+  ]);
+  if (reports.error || events.error || reports.count == null || events.count == null) return null;
+  return reports.count + events.count;
+}
+
 export default router;
+
+// Only a check-in by a person on the booking counts.
+const CHECKIN_WITH_PARTIES = "id, user_id, booking:rent_buddy_bookings!inner(traveler_id, buddy:rent_buddy_profiles(user_id))";
+async function onlyByItsPeople(query: PromiseLike<any>): Promise<any> {
+  const read = await query;
+  return { ...read, data: (read.data ?? []).filter((c: any) => c.user_id && [c.booking?.traveler_id, c.booking?.buddy?.user_id].includes(c.user_id)) };
+}
+
+/** /rent-a-buddy/available-now leaves out who does not want to be recommended, so a count that announces it does too. */
+async function howManyAreShown(sc: NonNullable<ReturnType<typeof getServiceClient>>, rows: any[] | null): Promise<number> {
+  return (await onlySuggestable(sc, "", rows ?? [], (row) => ({ type: "buddy", personId: row.user_id }))).length;
+}
+
+import { affectedRows } from "../lib/affectedRows.js"; // at the foot: every cited line above keeps its number
+
+/** All Rent a Buddy bookings are stopped, or it cannot be read whether they are. For places that say whether somebody can book. */
+export async function allBookingsPaused(sc: any): Promise<boolean> {
+  return (await getGlobalControls(sc)).all_bookings_paused === true;
+}
+
+async function cityStatusNow(sc: any, id: string): Promise<{ status: CityRolloutStatus | null; error: { message: string } | null }> {
+  const { data, error } = await sc.from("rent_buddy_city_rollouts").select("status").eq("id", id).maybeSingle();
+  return { status: data?.status ?? null, error };
+}
+
+/** Nothing was stored: the city is not in the status this decision was made about. */
+function cityMovedOn(res: any, status: string | null) {
+  if (!status) return sendError(res, "not_found", "City rollout not found");
+  const word = status === "public_mvp" ? "open to everybody" : status.replace(/_/g, " ");
+  return sendError(res, "conflict", `This city is ${word}, so nothing was changed. Look at it again before you decide.`);
+}
+
+/** The recorded step that brought the city into its present status, or null: it came there in another way, or the record is missing. */
+async function lastStatusStep(sc: any, id: string, changedAt: string | null): Promise<{ step: any | null; error: { message: string } | null }> {
+  const { data, error } = await sc.from("rent_buddy_launch_audit_logs").select("action, from_status, to_status, metadata, created_at")
+    .eq("city_rollout_id", id).in("action", ["city_paused", "city_resumed", "city_status_advanced"]).order("created_at", { ascending: false }).limit(1);
+  const step = Array.isArray(data) ? data[0] : null, at = Date.parse(changedAt ?? "");
+  if (error || !step) return { step: null, error };
+  // A record from before the moment was kept in it follows its change within a minute.
+  const same = step.metadata?.statusChangedAt ? Date.parse(step.metadata.statusChangedAt) === at : Math.abs(Date.parse(step.created_at) - at) < 60_000;
+  return { step: same ? step : null, error: null };
+}
+
+/**
+ * Back to where the city was before this pause, never further: an earlier app always asks for public_mvp. Opening it to
+ * everybody takes the checklist or a reason, as Advance does. Null: refused, and answered.
+ */
+async function whereToResume(sc: any, res: any, id: string, step: any, asked: CityRolloutStatus | null | undefined, overrideReason: unknown, chosen: boolean): Promise<{ target: CityRolloutStatus; override: string | null } | null> {
+  const before: CityRolloutStatus | null = step?.action === "city_paused" && STATUS_ORDER.includes(step.from_status) ? step.from_status : null;
+  const target = before && (asked == null || STATUS_ORDER.indexOf(asked) > STATUS_ORDER.indexOf(before)) ? before : asked;
+  const reason = typeof overrideReason === "string" ? overrideReason.trim() : "";
+  if (!target || (!before && target === "public_mvp" && !chosen && !reason)) {
+    res.status(409).json({ error: "resume_status_needed", message: "It is not recorded where this city was before the pause, so nothing was changed. Choose the status it goes back to." });
+    return null;
+  }
+  if (target !== "public_mvp") return { target, override: null };
+  const qa = await checklistOf(sc, id);
+  if (qa.error) { sendError(res, "db_error", qa.error.message); return null; }
+  if (qa.passed || reason) return { target, override: qa.passed ? null : reason };
+  res.status(409).json({ error: "qa_not_passed", message: "The QA checklist of this city is not passed, so it was not opened to everybody again. Give a reason to open it anyway. The reason is recorded.", checklistStatus: qa.status });
+  return null;
+}
+
+/** Whether the city's checklist lets it open to everybody. */
+async function checklistOf(sc: any, id: string): Promise<{ passed: boolean; status: string; error: { message: string } | null }> {
+  const { data, error } = await sc.from("rent_buddy_launch_checklists").select("*").eq("city_rollout_id", id).maybeSingle();
+  return { passed: !error && !!data && allChecklistItemsPassed(data) && data.checklist_status === "passed", status: data?.checklist_status ?? "missing", error };
+}
+import { whereAvailableNow } from "../lib/buddyAvailableNow.js";

@@ -39,13 +39,16 @@ jest.mock('react-native', () => {
   return new Proxy(actual, {
     get(target: typeof actual, prop: string, receiver: unknown) {
       if (prop === 'Modal') return MockModal;
+      if (prop === 'useWindowDimensions') return () => mockWindow;
       return Reflect.get(target, prop, receiver);
     },
   });
 });
 
+let mockWindow = { width: 390, height: 844, scale: 3, fontScale: 1 };
+
 import React from 'react';
-import { Linking } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
 import { render, act, waitFor, fireEvent, cleanup, screen } from '@testing-library/react-native';
 import { EmergencyHelpSheet } from '../safeReturn/EmergencyHelpSheet.tsx';
 import { getCountryEssentials, getTripEssentials, type CountryEssentials } from '../../services/countryEssentials.ts';
@@ -72,6 +75,7 @@ beforeEach(() => {
   openSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
 });
 afterEach(() => {
+  mockWindow = { width: 390, height: 844, scale: 3, fontScale: 1 };
   openSpy.mockRestore();
   cleanup();
   jest.clearAllMocks();
@@ -93,26 +97,37 @@ describe('EmergencyHelpSheet — the number comes from the country, never a cons
     await open({ tripId: 'trip-jp' });
     await waitFor(() => expect(screen.getByText(/Call 110/)).toBeTruthy());
     expect(mockTrip).toHaveBeenCalledWith('trip-jp');
-    expect(screen.getByText('Call 110 — police')).toBeTruthy();
-    expect(screen.getByText('Call 119 — ambulance, fire')).toBeTruthy();
+    expect(screen.getByText('Japan')).toBeTruthy(); // the country is named beside its numbers, also when it is the only one
+    expect(screen.getByText('Call 110 police')).toBeTruthy();
+    expect(screen.getByText('Call 119 ambulance, fire')).toBeTruthy();
     expect(screen.getByText(DISCLAIMER)).toBeTruthy();
-    await press('Call 119 — ambulance, fire');
+    await press('Call 119 ambulance, fire');
     expect(dialled()).toEqual(['tel:119']);
     expect(screen.queryByText(/112/)).toBeNull();
+  });
+
+  it('a number of five digits keeps to one line on the narrowest phone with large text', async () => {
+    mockWindow = { width: 320, height: 640, scale: 2, fontScale: 2 };
+    mockCountry.mockResolvedValue(essentials('ZA', { police: '10111' }));
+    await open({ countryCode: 'ZA' });
+    const { fontSize } = StyleSheet.flatten((await screen.findByText('Call 10111')).props.style);
+    const digit = 0.73; // of the size, as displayWidth counts it
+    expect(Math.round(fontSize * mockWindow.fontScale * digit * 5)).toBeLessThanOrEqual(320 - 136); // sheet, card, telephone and gap
+    expect(fontSize * mockWindow.fontScale).toBeGreaterThan(42); // and still larger than without the larger text
   });
 
   it('a trip in the US offers 911', async () => {
     mockTrip.mockResolvedValue([{ country: 'US', essentials: essentials('US', { all: '911' }) }]);
     await open({ tripId: 'trip-us' });
-    await waitFor(() => expect(screen.getByText('Call 911 — emergency')).toBeTruthy());
-    await press('Call 911 — emergency');
+    await waitFor(() => expect(screen.getByText('Call 911 emergency')).toBeTruthy());
+    await press('Call 911 emergency');
     expect(dialled()).toEqual(['tel:911']);
   });
 
   it("an explicit country (a layover's airport) wins over the trip", async () => {
     mockCountry.mockResolvedValue(essentials('GB', { all: '999', police: '999', ambulance: '999', fire: '999' }));
     await open({ countryCode: 'GB', tripId: 'trip-jp' });
-    await waitFor(() => expect(screen.getByText('Call 999 — emergency, police, ambulance, fire')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Call 999 emergency, police, ambulance, fire')).toBeTruthy());
     expect(mockCountry).toHaveBeenCalledWith('GB');
     expect(mockTrip).not.toHaveBeenCalled();
   });
@@ -123,10 +138,10 @@ describe('EmergencyHelpSheet — the number comes from the country, never a cons
       { country: 'US', essentials: essentials('US', { all: '911' }) },
     ]);
     await open({ tripId: 'trip-2' });
-    await waitFor(() => expect(screen.getByText('JP')).toBeTruthy());
-    expect(screen.getByText('US')).toBeTruthy();
-    expect(screen.getByText('Call 110 — police')).toBeTruthy();
-    expect(screen.getByText('Call 911 — emergency')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Japan')).toBeTruthy());
+    expect(screen.getByText('United States')).toBeTruthy();
+    expect(screen.getByText('Call 110 police')).toBeTruthy();
+    expect(screen.getByText('Call 911 emergency')).toBeTruthy();
   });
 
   for (const [label, setup] of [
@@ -159,7 +174,7 @@ describe('EmergencyHelpSheet — the number comes from the country, never a cons
     expect(screen.getByTestId('emergency-number-loading')).toBeTruthy();
     expect(screen.queryByText(/^Call /)).toBeNull();
     await act(async () => { resolve([{ country: 'JP', essentials: essentials('JP', { police: '110' }) }]); });
-    await waitFor(() => expect(screen.getByText('Call 110 — police')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Call 110 police')).toBeTruthy());
     expect(screen.queryByTestId('emergency-number-loading')).toBeNull();
   });
 
@@ -176,7 +191,7 @@ describe('EmergencyHelpSheet — an option renders only when it does what it say
 
   it('with no handlers: no Trusted Circle, host, crew or share-location option', async () => {
     await open({ tripId: 'trip-us' });
-    await waitFor(() => expect(screen.getByText('Call 911 — emergency')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Call 911 emergency')).toBeTruthy());
     for (const t of ['Message Trusted Circle', 'Contact trip host', 'Contact trip crew', 'Share your location']) {
       expect(screen.queryByText(t)).toBeNull();
     }
@@ -187,7 +202,7 @@ describe('EmergencyHelpSheet — an option renders only when it does what it say
   it('with handlers: each option renders and calls its own handler', async () => {
     const onMessageTrustedCircle = jest.fn(), onShareLocation = jest.fn(), onContactHost = jest.fn(), onContactTripCrew = jest.fn();
     await open({ tripId: 'trip-us', onMessageTrustedCircle, onShareLocation, onContactHost, onContactTripCrew });
-    await waitFor(() => expect(screen.getByText('Call 911 — emergency')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Call 911 emergency')).toBeTruthy());
     await press('Message Trusted Circle');
     await press('Share your location');
     await press('Contact trip host');

@@ -9,21 +9,26 @@
  *   Report anything the server did not accept: a report is "sent" only on 202.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, ActivityIndicator } from 'react-native';
-import { MapPin, FileText, Calendar, Route as RouteIcon, Flag } from 'lucide-react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Check, Flag, Plus, Route as RouteIcon, WifiOff } from 'lucide-react-native';
 
-import { color, space } from '../../../theme/tokens.ts';
-import { ds } from '../shared/discoveryStyles.ts';
+import { brand, corner } from '../../../theme/brand.ts'; import { Modal } from '../../../components/ui/Modal.tsx';
+import { EDGE, COLUMN, FootButton, PhotoButton, PhotoPage, PhotoPageLoading, PillButton, Section, TicketCard, Words } from '../../../components/place/PhotoPage.tsx'; import { PageProblem } from '../../../components/place/PageProblem.tsx';
+import { FormScrollView } from '../../../components/ui/FormScrollView.tsx'; import { ShimmerBox } from '../../../components/ui/ShimmerBox.tsx'; import { returnToPreviousScreen } from '../../../components/ui/RouteBackButton.tsx';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, SheetMessage, SheetRow, sheetLook } from '../../../components/ui/SheetParts.tsx';
+import { ANY_TRAIL, Notice, StopLine } from './look.tsx'; import { cityPhotoUri } from '../../../lib/visuals/cityPhotos.ts'; import { fetchStop } from './stop.ts';
+import { TrailLayoutEditor } from './TrailLayoutEditor.tsx';
+import { WholeTrailSelection } from './WholeTrailSelection.tsx';
 import { writeFailureText, type ApiRead } from '../shared/discoveryApi.ts';
-import { usePlaceName, placeLabel, fetchPlaceName } from '../shared/placeNames.ts';
+import { fetchPlaceName, fetchItemTitle } from '../shared/placeNames.ts';
 import {
   getTrail, getTrailModules, getRelatedTrails, getTrailFollow, setTrailFollow, followAfter, reportTrail, getMoreTrailContent,
   TRAIL_REPORT_REASONS, type TrailDetail, type TrailModule, type RelatedTrail, type TrailModuleItem, type TrailReportReason,
 } from './trailsApi.ts';
-import { moduleLabel, hrefForItem, SOURCE_LABEL, REPORT_REASON_LABEL, lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts';
+import { moduleLabel, REPORT_REASON_LABEL, lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts';
 import { useDiscoveryTrailOpen } from '../../../hooks/useDiscoveryTrailOpen.ts';
-import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
-import { TrailContributionForm } from './TrailContributionForm.tsx';
+import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { TrailContributionForm } from './TrailContributionForm.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 export interface TrailDetailDeps {
   loadTrail?: typeof getTrail;
@@ -33,6 +38,7 @@ export interface TrailDetailDeps {
   follow?: typeof setTrailFollow;
   report?: typeof reportTrail;
   loadPlaceName?: typeof fetchPlaceName;
+  loadItemTitle?: typeof fetchItemTitle;
   loadMore?: typeof getMoreTrailContent;
 }
 
@@ -40,6 +46,7 @@ interface Props extends TrailDetailDeps {
   trailId: string;
   onNavigate: (href: string) => void;
   visible?: boolean;
+  onBack?: () => void;
 }
 
 export function TrailDetailView(props: Props) {
@@ -47,9 +54,9 @@ export function TrailDetailView(props: Props) {
 }
 
 function TrailDetailContent({
-  trailId, onNavigate, visible = false,
+  trailId, onNavigate, visible = false, onBack = () => returnToPreviousScreen('/trails'),
   loadTrail = getTrail, loadModules = getTrailModules, loadRelated = getRelatedTrails,
-  loadFollow = getTrailFollow, follow = setTrailFollow, report = reportTrail, loadPlaceName = fetchPlaceName,
+  loadFollow = getTrailFollow, follow = setTrailFollow, report = reportTrail, loadPlaceName = fetchStop, loadItemTitle = fetchItemTitle,
   loadMore = getMoreTrailContent,
 }: Props) {
   const [detail, setDetail] = useState<ApiRead<TrailDetail> | undefined>(undefined);
@@ -69,6 +76,7 @@ function TrailDetailContent({
   const [moreCursor, setMoreCursor] = useState<string | null | undefined>(undefined);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
+  const [layoutRead, setLayoutRead] = useState(0);
   useDiscoveryTrailOpen(trailId, detail?.state === 'ok', visible);
 
   const run = useCallback(async () => {
@@ -83,26 +91,23 @@ function TrailDetailContent({
     };
     // A slow related/follow read must not hold the Trail and its places off screen.
     await Promise.all([
-      read(() => loadTrail(trailId), setDetail),
+      read(() => loadTrail(trailId, visible), setDetail),
       read(() => loadModules(trailId), setModules),
       read(() => loadRelated(trailId), setRelated),
       read(() => loadFollow(trailId), (f) => setFollowing(f.state === 'ok' ? f.data : 'unknown')),
     ]);
-  }, [trailId, loadTrail, loadModules, loadRelated, loadFollow]);
+  }, [trailId, visible, loadTrail, loadModules, loadRelated, loadFollow]);
 
   useEffect(() => { void run(); return () => { generation.current++; }; }, [run]);
 
-  if (detail === undefined) return <ActivityIndicator style={{ margin: space.xl }} color={color.signal} testID="trail-loading" />;
+  if (detail === undefined) return <PhotoPageLoading testID="trail-loading" onBack={onBack} name="Trail" />;
   if (detail.state !== 'ok') {
     return (
-      <View testID="trail-unavailable">
-        <Text style={ds.notice}>{detail.state === 'off' ? "Trails aren't available yet." : `This Trail couldn't be loaded — ${detail.detail}.`}</Text>
-        {detail.state === 'unavailable' ? (
-          <Pressable onPress={() => { void run(); }} accessibilityRole="button" testID="trail-retry">
-            <Text style={[ds.link, { textAlign: 'center' }]}>Try again</Text>
-          </Pressable>
-        ) : null}
-      </View>
+      <PageProblem
+        name="Trail" testID="trail-unavailable" icon={detail.state === 'off' ? RouteIcon : WifiOff} onBack={onBack}
+        words={detail.state === 'off' ? "Trails aren't available yet." : `This Trail couldn't be loaded. ${errorCopy(detail.detail, '')}`.trim()}
+        onRetry={detail.state === 'unavailable' ? () => { void run(); } : undefined} retryTestID="trail-retry"
+      />
     );
   }
   const { trail, status } = detail.data;
@@ -163,125 +168,147 @@ function TrailDetailContent({
     }
   };
 
+  const life = underReview ? null : lifecycleNote(trail.lifecycle);
+  const closeReport = () => setReporting(false), closeContribution = () => { setContributing(false); void run(); };
+  const line = (items: TrailModuleItem[]) => <StopLine items={items} onNavigate={onNavigate} loadPlaceName={loadPlaceName} loadItemTitle={loadItemTitle} />;
   return (
-    <KeyboardSafeView scrollViewProps={{ testID: 'trail-detail' }}>
-      <View style={[ds.card, { padding: space.lg }]}>
-        <Text style={[ds.title, { fontSize: 20 }]}>{trail.title}</Text>
-        {trail.destination ? <Text style={ds.detail}>{trail.destination}</Text> : null}
-        {trail.description ? <Text style={[ds.body, { marginTop: space.sm }]}>{trail.description}</Text> : null}
-        {status ? <Text style={ds.detail} testID="trail-status">{status.charAt(0).toUpperCase() + status.slice(1)}</Text> : null}
-        {lifecycleNote(trail.lifecycle) && !underReview ? <Text style={ds.detail}>{lifecycleNote(trail.lifecycle)}</Text> : null}
-        {underReview ? (
-          <Text style={trail.review?.state === 'rejected' ? ds.warn : ds.detail} testID={`trail-review-${trail.review?.state ?? 'unknown'}`}>{reviewNote(trail.review)}</Text>
-        ) : null}
-        {underReview ? null : <View style={[ds.chips, { paddingHorizontal: 0 }]}>
-          {following === undefined ? (
-            <ActivityIndicator size="small" color={color.signal} />
-          ) : following === 'unknown' ? (
-            <Text style={ds.detail} testID="trail-follow-unknown">Whether you follow this Trail couldn't be checked.</Text>
-          ) : (
-            <Pressable
-              style={[ds.ghost, following && ds.ghostOn]} onPress={() => { void toggleFollow(); }} disabled={followBusy}
-              accessibilityRole="button" accessibilityState={{ selected: following, busy: followBusy }}
-              accessibilityLabel={following ? 'Unfollow this Trail' : 'Follow this Trail'} testID="trail-follow"
-            >
-              <Text style={[ds.ghostText, following && ds.ghostTextOn]}>{following ? 'Following' : 'Follow'}</Text>
-            </Pressable>
+    <>
+      <KeyboardSafeScrollView>
+        <PhotoPage
+          name={trail.title} city={trail.destination} scene="trail" onBack={onBack}
+          above={trail.destination ? <Text style={s.onPhoto}>{trail.destination.charAt(0).toUpperCase() + trail.destination.slice(1)}</Text> : null}
+          below={<>
+            {status ? <Text style={s.onPhoto} testID="trail-status">{status.charAt(0).toUpperCase() + status.slice(1)}</Text> : null}
+            {cityPhotoUri(trail.destination) ? null : <Text style={s.aboutPhoto}>{ANY_TRAIL}</Text>}
+          </>}
+          buttons={underReview ? null : <PhotoButton icon={Flag} label="Report a problem with this Trail" onPress={() => setReporting(true)} testID="trail-report-open" />}
+          Scroller={FormScrollView} scroll={{ testID: 'trail-detail', showsVerticalScrollIndicator: false }}
+          foot={underReview ? undefined : (
+            <View style={s.foot}>
+              {followError ? <Text accessibilityRole="alert" style={s.footWords} testID="trail-follow-error">{followError}</Text> : null}
+              {following === 'unknown' ? <Text style={s.footQuiet} testID="trail-follow-unknown">Whether you follow this Trail couldn't be checked.</Text> : null}
+              <View style={s.footRow}>
+                {following === undefined ? (
+                  <View style={s.checking}><ActivityIndicator accessible accessibilityLabel="Checking whether you follow this Trail" size="small" color={brand.ink} /></View>
+                ) : following === 'unknown' ? null : (
+                  <FootButton
+                    tone={following ? 'soft' : 'main'} icon={following ? Check : Plus} label={following ? 'Following' : 'Follow'}
+                    accessibilityLabel={following ? 'Unfollow this Trail' : 'Follow this Trail'} selected={following} busy={followBusy} disabled={followBusy}
+                    onPress={() => { void toggleFollow(); }} testID="trail-follow"
+                  />
+                )}
+                <FootButton tone="ink" label="Add to Trail" onPress={() => setContributing(true)} testID="trail-contribute" />
+              </View>
+            </View>
           )}
-          <Pressable style={ds.ghost} onPress={() => setReporting((v) => !v)} accessibilityRole="button" accessibilityLabel="Report a problem with this Trail" testID="trail-report-open">
-            <Flag size={14} color={color.ink} />
-          </Pressable>
-        </View>}
-        {!underReview ? <Pressable style={ds.button} accessibilityRole="button" testID="trail-contribute" onPress={() => setContributing((value) => !value)}>
-          <Text style={ds.buttonText}>Add to Trail</Text>
-        </Pressable> : null}
-        {followError ? <Text style={ds.warn} testID="trail-follow-error">{followError}</Text> : null}
-        {reporting ? (
-          <View testID="trail-report-menu" style={{ marginTop: space.sm }}>
+        >
+          <View style={s.about}>
+            {trail.description ? <Words>{trail.description}</Words> : null}
+            {life ? <Words quiet>{life}</Words> : null}
+            {underReview ? <View style={s.review}><Text style={s.reviewText} testID={`trail-review-${trail.review?.state ?? 'unknown'}`}>{reviewNote(trail.review)}</Text></View> : null}
+          </View>
+
+          {modules === undefined ? (
+            <View testID="trail-modules-loading" accessible accessibilityRole="progressbar" accessibilityLabel="Loading the stops" style={s.waiting}>
+              <ShimmerBox width="100%" height={200} borderRadius={corner.tile} /><ShimmerBox width="62%" height={24} borderRadius={10} />
+            </View>
+          ) : modules.state !== 'ok' ? (
+            <Section>
+              <Notice
+                icon={modules.state === 'off' ? RouteIcon : WifiOff} testID="trail-modules-unavailable"
+                text={modules.state === 'off' ? "This Trail's sections aren't available yet." : `This Trail's places and posts couldn't be loaded. ${errorCopy(modules.detail, '')}`.trim()}
+                action={modules.state === 'unavailable' ? { label: 'Try again', onPress: () => { void run(); }, testID: 'trail-modules-retry' } : undefined}
+              />
+            </Section>
+          ) : modules.data.every((m) => m.items.length === 0) ? (
+            <Section><Notice icon={RouteIcon} testID="trail-modules-empty" text="Nothing has been added to this Trail yet." /></Section>
+          ) : (
+            modules.data.filter((m) => m.items.length > 0).map((m) => <Section key={m.key} title={moduleLabel(m.key)} testID={`trail-module-${m.key}`}>{line(m.items)}</Section>)
+          )}
+
+          {moreItems.length > 0 ? <Section title="More from this Trail" testID="trail-more-content">{line(moreItems)}</Section> : null}
+          {modules?.state === 'ok' && moreCursor !== null || moreError ? (
+            <View style={s.more}>
+              {moreError ? <Text accessibilityRole="alert" style={s.footWords} testID="trail-more-error">{moreError}</Text> : null}
+              {modules?.state === 'ok' && moreCursor !== null ? (
+                <PillButton label={moreBusy ? 'Loading…' : moreError ? 'Try again' : 'More from this Trail'} busy={moreBusy} disabled={moreBusy} testID="trail-more" onPress={() => { void showMore(); }} />
+              ) : null}
+            </View>
+          ) : null}
+
+          {visible && !underReview ? (
+            <View style={s.plan}>
+              <WholeTrailSelection key={trailId + '/' + layoutRead} trailId={trailId} />
+              <TrailLayoutEditor trailId={trailId} onPublished={() => setLayoutRead(n => n + 1)}/>
+            </View>
+          ) : null}
+
+          {!underReview && related?.state === 'unavailable' ? (
+            <Section title="Related Trails" testID="trail-related-unavailable">
+              <View style={s.start}>
+                <Words quiet>Related Trails couldn't be loaded.</Words>
+                <PillButton label="Try again" testID="trail-related-retry" onPress={() => { void run(); }} />
+              </View>
+            </Section>
+          ) : null}
+          {!underReview && related?.state === 'ok' && related.data.length > 0 ? (
+            <Section title="Related Trails" testID="trail-related">
+              <View style={s.related}>
+                {related.data.map((r) => (
+                  <TicketCard key={`${r.trail.id}:${r.edgeType}`} icon={RouteIcon} title={r.trail.title} onPress={() => onNavigate(`/trails/${encodeURIComponent(r.trail.id)}`)} testID={`trail-related-${r.trail.id}`} />
+                ))}
+              </View>
+            </Section>
+          ) : null}
+        </PhotoPage>
+      </KeyboardSafeScrollView>
+
+      <Modal visible={contributing && !underReview} transparent animationType="slide" onRequestClose={closeContribution}>
+        <KeyboardSafeScrollView style={sheetLook.scrimAround}>
+          <View style={sheetLook.page}><SheetHandle /><TrailContributionForm trailId={trailId} onDone={closeContribution} /><SheetEnd /></View>
+        </KeyboardSafeScrollView>
+      </Modal>
+
+      <Modal visible={reporting} transparent animationType="slide" onRequestClose={closeReport}>
+        <View style={sheetLook.scrimAround}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeReport} accessible={false} />
+          <View style={sheetLook.page} testID="trail-report-menu">
+            <SheetHandle />
             {reportState === 'sent' ? (
-              <Text style={ds.detail} testID="trail-report-sent">Thanks — your report was sent.</Text>
+              <>
+                <SheetMessage icon={Check} title="Thanks, your report was sent." testID="trail-report-sent" />
+                <SheetFoot><SheetButton tone="ink" label="Close" onPress={closeReport} /></SheetFoot>
+              </>
             ) : (
-              TRAIL_REPORT_REASONS.map((r) => (
-                <Pressable key={r} onPress={() => { void sendReport(r); }} disabled={reportState === 'busy'} accessibilityRole="button" testID={`trail-report-${r}`} style={{ paddingVertical: space.sm }}>
-                  <Text style={ds.body}>{REPORT_REASON_LABEL[r]}</Text>
-                </Pressable>
-              ))
+              <>
+                <SheetHeader title="What is wrong?" onClose={closeReport} closeLabel="Close report" />
+                {reportState !== 'idle' && reportState !== 'busy' ? <Text accessibilityRole="alert" style={s.sheetWords} testID="trail-report-error">{reportState}</Text> : null}
+                {TRAIL_REPORT_REASONS.map((r) => <SheetRow key={r} label={REPORT_REASON_LABEL[r]} onPress={() => { void sendReport(r); }} disabled={reportState === 'busy'} testID={`trail-report-${r}`} />)}
+              </>
             )}
-            {reportState !== 'idle' && reportState !== 'busy' && reportState !== 'sent' ? <Text style={ds.warn} testID="trail-report-error">{reportState}</Text> : null}
+            <SheetEnd />
           </View>
-        ) : null}
-      </View>
-
-      {contributing && !underReview ? <TrailContributionForm trailId={trailId} onDone={() => { setContributing(false); void run(); }} /> : null}
-
-      {modules === undefined ? <ActivityIndicator color={color.signal} testID="trail-modules-loading" /> : modules.state !== 'ok' ? (
-        <View>
-        <Text style={ds.notice} testID="trail-modules-unavailable">
-          {modules.state === 'off' ? "This Trail's sections aren't available yet." : `This Trail's places and posts couldn't be loaded — ${modules.detail}.`}
-        </Text>
-        {modules.state === 'unavailable' ? <Pressable accessibilityRole="button" testID="trail-modules-retry" onPress={() => { void run(); }}><Text style={ds.link}>Try again</Text></Pressable> : null}
         </View>
-      ) : modules.data.every((m) => m.items.length === 0) ? (
-        <Text style={ds.notice} testID="trail-modules-empty">Nothing has been added to this Trail yet.</Text>
-      ) : (
-        modules.data.filter((m) => m.items.length > 0).map((m) => (
-          <View key={m.key} style={ds.card} testID={`trail-module-${m.key}`}>
-            <Text style={ds.heading}>{moduleLabel(m.key)}</Text>
-            {m.items.map((item, i) => (
-              <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={onNavigate} loadPlaceName={loadPlaceName} />
-            ))}
-          </View>
-        ))
-      )}
-
-      {moreItems.length > 0 ? <View style={ds.card} testID="trail-more-content">
-        <Text style={ds.heading}>More from this Trail</Text>
-        {moreItems.map((item, i) => <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={onNavigate} loadPlaceName={loadPlaceName} />)}
-      </View> : null}
-      {moreError ? <Text style={ds.warn} testID="trail-more-error">{moreError}</Text> : null}
-      {modules?.state === 'ok' && moreCursor !== null ? <Pressable style={ds.ghost} accessibilityRole="button" disabled={moreBusy}
-        accessibilityState={{ busy: moreBusy }} testID="trail-more" onPress={() => { void showMore(); }}>
-        <Text style={ds.ghostText}>{moreBusy ? 'Loading…' : moreError ? 'Try again' : 'More from this Trail'}</Text>
-      </Pressable> : null}
-      {!underReview && related?.state === 'unavailable' ? <View testID="trail-related-unavailable">
-        <Text style={ds.notice}>Related Trails couldn't be loaded.</Text>
-        <Pressable accessibilityRole="button" testID="trail-related-retry" onPress={() => { void run(); }}><Text style={ds.link}>Try again</Text></Pressable>
-      </View> : null}
-      {!underReview && related?.state === 'ok' && related.data.length > 0 ? (
-        <View style={ds.card} testID="trail-related">
-          <Text style={ds.heading}>Related Trails</Text>
-          {related.data.map((r, i) => (
-            <Pressable key={`${r.trail.id}:${r.edgeType}`} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onNavigate(`/trails/${encodeURIComponent(r.trail.id)}`)} accessibilityRole="button" testID={`trail-related-${r.trail.id}`}>
-              <RouteIcon size={16} color={color.deep} />
-              <Text style={[ds.title, { flex: 1 }]}>{r.trail.title}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-      <View style={{ height: space.xxl }} />
-    </KeyboardSafeView>
+      </Modal>
+    </>
   );
 }
 
-function TrailItemRow({ item, first, onNavigate, loadPlaceName }: {
-  item: TrailModuleItem; first: boolean; onNavigate: (href: string) => void; loadPlaceName: typeof fetchPlaceName;
-}) {
-  const href = hrefForItem(item);
-  const Icon = item.sourceType === 'place' ? MapPin : item.sourceType === 'event' ? Calendar : item.sourceType === 'route' ? RouteIcon : FileText;
-  const label = item.sourceType === 'place' ? <PlaceLabel id={item.sourceId} load={loadPlaceName} /> : <Text style={ds.title}>{SOURCE_LABEL[item.sourceType] ?? 'Item'}</Text>;
-  return (
-    <Pressable
-      style={[ds.row, !first && ds.rowDivider]} onPress={href ? () => onNavigate(href) : undefined} disabled={!href}
-      accessibilityRole={href ? 'button' : undefined} testID={`trail-item-${item.id}`}
-    >
-      <Icon size={16} color={color.mute} />
-      <View style={{ flex: 1 }}>{label}</View>
-      {!href ? <Text style={ds.detail}>Not viewable in the app</Text> : null}
-    </Pressable>
-  );
-}
-
-function PlaceLabel({ id, load }: { id: string; load: typeof fetchPlaceName }) {
-  const s = usePlaceName(id, load);
-  return <Text style={s.state === 'ok' ? ds.title : ds.detail}>{placeLabel(s)}</Text>;
-}
+const s = StyleSheet.create({
+  onPhoto: { fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: brand.paper },
+  aboutPhoto: { fontSize: 14, lineHeight: 19, fontWeight: '600', color: brand.paper },
+  about: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: EDGE, paddingTop: 24, gap: 10 },
+  plan: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: EDGE },
+  review: { borderRadius: corner.ticket, padding: 18, backgroundColor: brand.tint },
+  reviewText: { fontSize: 17, lineHeight: 24, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  waiting: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: EDGE, marginTop: 36, gap: 14 },
+  more: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: EDGE, marginTop: 10, alignItems: 'flex-start', gap: 12 },
+  start: { alignItems: 'flex-start', gap: 12 },
+  related: { gap: 10 },
+  foot: { flex: 1, gap: 8 },
+  footRow: { flexDirection: 'row', gap: 10 },
+  footWords: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink, paddingHorizontal: 6 },
+  footQuiet: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, paddingHorizontal: 6 },
+  checking: { flexGrow: 1.5, flexBasis: 0, minHeight: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  sheetWords: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, paddingHorizontal: SHEET_PAD, paddingBottom: 10 },
+});

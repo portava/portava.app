@@ -121,7 +121,7 @@ jest.mock('../../../src/hooks/useHighlightRingState', () => ({
 // ── Context ───────────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — imports Supabase + native-incompatible modules.
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ userId: 'user-test-1', isAuthed: true }),
+  useSession: () => ({ userId: 'user-test-1', isAuthed: true, signOut: () => mockSignOut() }),
 }));
 // NOTE: intentionally exhaustive — initialises Zustand at module level.
 jest.mock('../../../src/context/AvailabilityStore', () => ({
@@ -146,6 +146,7 @@ jest.mock('../../../src/components/passport/passportSections', () => ({
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/passportTabs', () => ({
+  ...jest.requireActual('../../../src/components/passport/passportTabs'),
   resolveTabOrder: () => ['postcards'],
   TAB_LABELS: { postcards: 'Postcards' },
 }));
@@ -189,8 +190,9 @@ jest.mock('../../../src/components/create/CreateHubSheet', () => ({ CreateHubShe
 // without pulling in the card's heavyweight SVG / native-image dependencies.
 jest.mock('../../../src/components/passport/PassportIdentityCard', () => {
   const { Pressable } = require('react-native');
-  const MenuButtonStub = ({ onMenuPress }: { onMenuPress?: () => void }) => (
+  const MenuButtonStub = ({ onMenuPress, menuButtonRef }: { onMenuPress?: () => void; menuButtonRef?: React.Ref<never> }) => (
     <Pressable
+      ref={menuButtonRef}
       testID="passport-menu-btn"
       accessibilityLabel="Passport menu"
       onPress={onMenuPress}
@@ -207,8 +209,8 @@ jest.mock('../../../src/components/passport/PassportIdentityCard', () => {
 // can assert the sheet appeared without rendering the real sheet's Modal deps.
 jest.mock('../../../src/components/passport/PassportOwnerMenuSheet', () => {
   const { View } = require('react-native');
-  const ObservableSheet = ({ visible }: { visible: boolean }) =>
-    visible ? <View testID="owner-menu-sheet" /> : null;
+  const ObservableSheet = ({ visible, returnFocusRef, onSignOut }: { visible: boolean; returnFocusRef?: unknown; onSignOut?: () => Promise<void> }) =>
+    visible ? <View testID="owner-menu-sheet" returnFocusRef={returnFocusRef} onSignOut={onSignOut} /> : null;
   return { PassportOwnerMenuSheet: ObservableSheet };
 });
 
@@ -285,5 +287,26 @@ describe('Passport — ⋯ menu button (fresh-load state)', () => {
 
     // Pressing ⋯ must make the owner menu sheet visible.
     expect(screen.getByTestId('owner-menu-sheet')).toBeTruthy();
+    // The sheet returns focus to this mounted ⋯ button when it is dismissed.
+    expect(screen.getByTestId('owner-menu-sheet').props.returnFocusRef.current).toBeTruthy();
   });
+});
+
+const mockSignOut = jest.fn(async () => {});
+const mockMayLogOut = jest.fn(async () => true);
+// NOTE: intentionally exhaustive. The question itself is covered by app/settings/__tests__/logOut.crewShares.
+jest.mock('../../../src/features/trips/crew/ownShares.ts', () => ({ mayLogOut: () => mockMayLogOut() }));
+it('"Sign Out" asks about a running location share first, and signs out only on a yes', async () => {
+  mockSignOut.mockClear();
+  mockUsePassport.mockReturnValue(makePassportMock({ profile: MINIMAL_OWN_PROFILE, lastLoadedAt: mockLastLoadedAt }));
+  mockUseCollapsingHeader.mockReturnValue({ largeHeaderStyle: {}, compactBarStyle: {}, compactBarInteractive: false });
+  await render(<PassportScreen />);
+  await act(async () => { fireEvent.press(screen.getByTestId('passport-menu-btn')); });
+  const signOut = async () => { await act(async () => { await screen.getByTestId('owner-menu-sheet').props.onSignOut(); }); };
+  mockMayLogOut.mockResolvedValueOnce(false);
+  await signOut();
+  expect(mockMayLogOut).toHaveBeenCalledTimes(1);
+  expect(mockSignOut).not.toHaveBeenCalled();
+  await signOut();
+  expect(mockSignOut).toHaveBeenCalledTimes(1);
 });

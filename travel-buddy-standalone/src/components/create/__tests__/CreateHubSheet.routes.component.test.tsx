@@ -30,6 +30,11 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 describe('CreateHubSheet — route navigation', () => {
+  it('an entry says the line under its name', async () => {
+    await render(<CreateHubSheet visible onClose={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Story', value: { text: 'Disappearing photo or short video' } })).toBeTruthy();
+  });
+
   it('navigates each entry to its route after closing, and shows no "Soon" rows', async () => {
     jest.useFakeTimers();
     try {

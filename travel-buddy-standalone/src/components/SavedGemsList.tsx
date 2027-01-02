@@ -1,10 +1,15 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, ActivityIndicator } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { ChevronLeft, FolderPlus } from 'lucide-react-native';
+import { EyeOff, FolderPlus, Gem } from 'lucide-react-native';
 import { getMySavedGems, type SavedGem } from '../services/collections.ts';
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
-import { color, space, type as t } from '../theme/tokens.ts';
+import { avatar } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { PillButton } from './place/PhotoPage.tsx';
+import { SavedListHead } from './SavedListHead.tsx';
+import { EmptyState } from './ui/EmptyState.tsx'; import { ErrorState } from './ui/ErrorState.tsx';
+import { ShimmerBox } from './ui/ShimmerBox.tsx';
 
 type Props = { onBack: () => void; onOrganize?: (gemId: string) => void; revision?: number };
 export function SavedGemsList(props: Props) {
@@ -12,7 +17,7 @@ export function SavedGemsList(props: Props) {
   return <SavedGemsForViewer key={scope} {...props} />;
 }
 function SavedGemsForViewer({ onBack, onOrganize, revision = 0 }: Props) {
-  const [gems, setGems] = useState<SavedGem[]>([]);
+  'use no memo'; const [gems, setGems] = useState<SavedGem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -34,25 +39,45 @@ function SavedGemsForViewer({ onBack, onOrganize, revision = 0 }: Props) {
     void load();
     return () => { generation.current += 1; busy.current = false; };
   }, [load, revision]));
-  return <View style={{ flex: 1 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg }}>
-      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel="Back"><ChevronLeft color={color.ink} /></Pressable>
-      <Text style={t.heading}>Saved gems</Text>
-    </View>
-    <FlatList data={gems} keyExtractor={g => g.id} contentContainerStyle={{ padding: space.lg, gap: space.md }}
-      renderItem={({ item }) => <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-        <Pressable disabled={!item.title} onPress={() => router.push(`/gems/${item.id}` as any)}
-          accessibilityRole="button" style={{ flex: 1, paddingVertical: space.md }}>
-          <Text style={t.bodyStrong}>{item.title ?? 'Gem unavailable'}</Text>
-          {!item.title ? <Text style={t.small}>Deleted or no longer visible to you</Text> : null}
-        </Pressable>
-        {onOrganize ? <Pressable onPress={() => onOrganize(item.id)} accessibilityRole="button" accessibilityLabel={`Manage ${item.title ?? 'gem'} collections`} hitSlop={10}>
-          <FolderPlus color={color.deep} size={22} />
-        </Pressable> : null}
-      </View>}
-      ListEmptyComponent={!loading && !error ? <Text style={t.body}>No saved gems yet. Bookmark a gem to keep it here.</Text> : null}
-      ListFooterComponent={loading ? <ActivityIndicator color={color.signal} /> : error
-        ? <Pressable accessibilityRole="button" onPress={() => { void load(gems.length ? cursor ?? undefined : undefined); }}><Text style={t.bodyStrong}>Couldn't load saved gems. Tap to retry.</Text></Pressable>
-        : cursor ? <Pressable accessibilityRole="button" onPress={() => { void load(cursor); }}><Text style={t.bodyStrong}>Load more gems</Text></Pressable> : null} />
-  </View>;
+  // Said once all of them are read: before that nobody knows how many there are.
+  const count = !loading && !error && !cursor && gems.length > 0 ? `${gems.length} ${gems.length === 1 ? 'gem' : 'gems'}` : null;
+  return <FlatList data={gems} keyExtractor={g => g.id} contentContainerStyle={s.list} showsVerticalScrollIndicator={false}
+    ListHeaderComponent={<SavedListHead name="Saved gems" backLabel="Back" onBack={onBack} count={count} />}
+    renderItem={({ item }) => <View style={[s.tile, !item.title && s.gone]}>
+      <Pressable disabled={!item.title} onPress={() => router.push(`/gems/${item.id}` as any)}
+        accessibilityRole="button" style={({ pressed }) => [s.open, pressed && s.pressed]}>
+        {item.title ? <Gem size={26} strokeWidth={2.1} color={brand.accent} /> : <EyeOff size={24} strokeWidth={2.2} color={brand.ink} />}
+        <View style={s.words}>
+          <Text style={[s.title, !item.title && s.goneTitle]}>{item.title ?? 'Gem unavailable'}</Text>
+          {!item.title ? <Text style={s.small}>Deleted or no longer visible to you</Text> : null}
+        </View>
+      </Pressable>
+      {onOrganize ? <Pressable onPress={() => onOrganize(item.id)} accessibilityRole="button" accessibilityLabel={`Manage ${item.title ?? 'gem'} collections`} style={({ pressed }) => [s.file, !item.title && s.fileGone, pressed && s.pressed]} hitSlop={4}>
+        <FolderPlus color={item.title ? brand.paper : brand.ink} size={21} strokeWidth={2.2} />
+      </Pressable> : null}
+    </View>}
+    ListEmptyComponent={!loading && !error ? <EmptyState icon={Gem} title="No saved gems yet" description="Bookmark a gem to keep it here." /> : null}
+    ListFooterComponent={loading ? <View style={s.waiting} accessible accessibilityRole="progressbar" accessibilityLabel="Loading your saved gems">
+        {(gems.length ? [0] : [0, 1, 2]).map(n => <ShimmerBox key={n} width="100%" height={88} borderRadius={corner.card} />)}
+      </View>
+      : error ? <View style={s.failed}><ErrorState message={gems.length ? 'More saved gems could not be loaded.' : 'Your saved gems could not be loaded. They are still saved.'} onRetry={() => { void load(gems.length ? cursor ?? undefined : undefined); }} /></View>
+      : cursor ? <View style={s.end}><PillButton label="Load more gems" onPress={() => { void load(cursor); }} /></View> : null} />;
 }
+
+const s = StyleSheet.create({
+  list: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 48, gap: 10 },
+  tile: { flexDirection: 'row', alignItems: 'center', minHeight: 88, borderRadius: corner.card, paddingLeft: 20, paddingRight: 14, backgroundColor: brand.ink },
+  gone: { backgroundColor: brand.soft },
+  open: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 88, paddingVertical: 16 },
+  pressed: { opacity: 0.75, transform: [{ scale: 0.985 }] },
+  words: { flex: 1, minWidth: 0, gap: 2 },
+  title: { ...voice.card, color: brand.paper },
+  goneTitle: { color: brand.ink },
+  small: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  file: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', marginLeft: 6, backgroundColor: brand.inkLine },
+  fileGone: { backgroundColor: brand.paper },
+  waiting: { gap: 10 },
+  end: { alignItems: 'flex-start', marginTop: 8 },
+  /** ErrorState keeps its own distance from the edge of the screen. */
+  failed: { marginHorizontal: -20 },
+});

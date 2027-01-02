@@ -49,7 +49,7 @@ export {
   WITHHELD_PLAN_TITLE,
   WITHHELD_LOCATION_FIELDS,
   ownerOnlyAccess,
-  canSeePlanItemLocation,
+  canSeePlanItemLocation, gemsUndecided,
   redactWithheldPlanItem,
   withholdPrivatePlanItems,
   type PlanItemAccess,

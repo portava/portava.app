@@ -31,10 +31,10 @@ import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
 
 const briefLogger = rootLogger.child({ route: "dailyBrief" });
-import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js";
+import { requireUser, sendError, isAcceptedTripMember, tripIdsThatStand, TripAccessUnavailableError } from "../lib/http.js"; import { openMeetups, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import { resolveContext } from "../lib/privacyResolver.js";
 import {
-  buildDailyBrief,
+  buildDailyBrief, possibleDays, unplannedDaysAhead,
   type RawRecommendation,
   type UpcomingMeetup24h,
   type BriefType,
@@ -43,9 +43,9 @@ import { defaultExplicit, defaultInferred } from "../lib/preferenceLearning.js";
 import { getWeatherContext, type WeatherContext, type DailyWeather } from "../lib/weatherCache.js";
 import { getLocalContext, type LocalContext } from "../lib/localContext.js";
 import { getEventsNearDestination, type EventsContext } from "../lib/eventsCache.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, planItemVisibility } from "../domain/trips/policies/privateAnchorAccess.js";
+import { withholdPrivatePlanItems, withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, planItemVisibility } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { inPlanOrder } from "../domain/trips/services/PlanItemTime.js"; import { isSomebodyElsesLayover } from "../domain/trips/policies/layoverInPlan.js";
 import { createHash } from "node:crypto";
 
 /**
@@ -69,15 +69,15 @@ async function privatePlanAccessKey(tripId: string | null, userId: string): Prom
   // brief may carry — an item its creator turns from public to private changes
   // it too, and no grant moves. So the digest also covers WHICH of the trip's
   // items this viewer may not see, read now.
-  const { data, error } = await sc.from("trip_plan_items").select("id, creator_id, location_is_private, removed_at, privacy_scope").eq("trip_id", tripId); // §90: a plan scoped private changes what the brief may carry too
-  if (error || !Array.isArray(data)) return UNREAD_ACCESS_KEY;
+  const [{ data, error }, closedMeetups] = await Promise.all([sc.from("trip_plan_items").select("id, creator_id, location_is_private, removed_at, privacy_scope, source_type, source_id, category, day_date, starts_at, ends_at").eq("trip_id", tripId), meetupsClosedTo(sc, tripId, userId)]); // §90: a plan scoped private changes what the brief may carry too, and so does a meetup that closed to this viewer
+  if (error || !Array.isArray(data) || !closedMeetups) return UNREAD_ACCESS_KEY;
   const withheld = (data as Array<{ id: string; creator_id: string | null; location_is_private: boolean | null; removed_at: string | null; privacy_scope?: string | null }>)
     .flatMap((row) => {
       const visibility = planItemVisibility(a, row);
       return visibility === "full" ? [] : [`${row.id}:${visibility}`];
     })
-    .sort();
-  return createHash("sha256").update(`plan-visibility-v2|${[...a.grants.keys()].sort().join(",")}|${withheld.join(",")}`).digest("hex").slice(0, 16);
+    .sort(); const times = (await withPlanTimes(sc, tripId, data.filter((row) => row.removed_at == null))).map((row) => `${row.id}:${JSON.stringify(row.plan_time)}`).sort(); // a zone, a booking or an accepted move that was changed, or could not be read, changes the hours a stored brief shows
+  return createHash("sha256").update(`plan-visibility-v4|${times.join(",")}|${[...a.grants.keys()].sort().join(",")}|${withheld.join(",")}|${closedMeetups.join(",")}`).digest("hex").slice(0, 16);
 }
 
 /** An access digest that could not be computed. It never matches a cached brief, so nothing cached is served on it. */
@@ -191,7 +191,7 @@ async function invalidateStoredBrief(
 /* ── Preference profile ─────────────────────────────────────────────────── */
 
 async function getPreferenceProfile(client: any, userId: string) {
-  const [prefRes, profileRes] = await Promise.all([
+  const [prefRes, profileRes, choices] = await Promise.all([
     client
       .from("user_preference_profiles")
       .select("explicit_preferences_json,inferred_preferences_json,updated_at")
@@ -201,7 +201,7 @@ async function getPreferenceProfile(client: any, userId: string) {
       .from("profiles")
       .select("spoken_languages,default_language,travel_styles,travel_pace,budget_style,travel_group_style,looking_for,comfort_level,availability_tags,planning_style")
       .eq("id", userId)
-      .maybeSingle(),
+      .maybeSingle(), choicesForRecommendations(getServiceClient() ?? client, userId),
   ]);
 
   const explicit = (() => {
@@ -216,7 +216,7 @@ async function getPreferenceProfile(client: any, userId: string) {
   const p = profileRes.data;
   if (p) {
     if (p.travel_pace) explicit.pace = p.travel_pace;
-    if (p.travel_styles?.length) explicit.travelStyles = p.travel_styles;
+    const styles = travelStylesInUse(p.travel_styles, choices); if (styles.length) explicit.travelStyles = styles;
     if (p.budget_style) explicit.budgetStyle = p.budget_style;
     if (p.travel_group_style?.length) explicit.groupStyle = p.travel_group_style.join(", ");
     if (p.looking_for?.length) explicit.lookingFor = p.looking_for;
@@ -231,7 +231,7 @@ async function getPreferenceProfile(client: any, userId: string) {
 }
 
 /* ── Active trip resolution ─────────────────────────────────────────────────
- * Checks trip_members for accepted membership (owner|member role), covering
+ * Checks trip_members for accepted membership (any role but invited), covering
  * both trips the user owns and trips they have been invited to and accepted.
  * Priority: in_progress > upcoming-within-3-days.
  */
@@ -249,15 +249,15 @@ async function fetchActiveTripForUser(
   today: string,
 ): Promise<ActiveTripInfo | null> {
   try {
-    // Gather all trip IDs where the user is an accepted member (owner OR member role).
+    // Gather all trip IDs where the user is on the trip, in any role but `invited`.
     // The trip_members table includes owners with role='owner', so this covers both.
     const { data: memberRows } = await client
       .from("trip_members")
-      .select("trip_id")
+      .select("trip_id, permissions")
       .eq("user_id", userId)
-      .in("role", ["owner", "member"]);
+      .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted");
 
-    const tripIds = (memberRows ?? []).map((r: any) => r.trip_id as string);
+    const tripIds = await tripIdsThatStand(client, memberRows ?? []);
     if (tripIds.length === 0) return null;
 
     // 1. In-progress trips (highest priority — user is there right now)
@@ -359,16 +359,16 @@ async function fetchUpcomingMeetups24h(
 ): Promise<UpcomingMeetup24h[]> {
   const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1_000);
 
-  const { data: rsvpRows } = await client
+  const { data: rsvpRows, error: rsvpErr } = await client
     .from("meetup_invites")
     .select("meetup_id")
     .eq("user_id", userId)
-    .in("status", ["going", "maybe"]);
+    .in("status", ["going", "maybe"]); if (rsvpErr) throw meetupsUnreadable(rsvpErr);
 
   const rsvpMeetupIds = (rsvpRows ?? []).map((r: any) => r.meetup_id as string);
   if (rsvpMeetupIds.length === 0) return [];
 
-  const { data: meetupRows } = await client
+  const { data: meetupRows, error: meetupsErr } = await client
     .from("meetups")
     .select("id,title,starts_at,location_name")
     .eq("trip_id", tripId)
@@ -376,7 +376,7 @@ async function fetchUpcomingMeetups24h(
     .eq("status", "confirmed")
     .gte("starts_at", now.toISOString())
     .lte("starts_at", in24h.toISOString())
-    .order("starts_at", { ascending: true });
+    .order("starts_at", { ascending: true }); if (meetupsErr) throw meetupsUnreadable(meetupsErr);
 
   return (meetupRows ?? []).map((m: any) => ({
     id: m.id as string,
@@ -656,60 +656,41 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
   const [planResult, meetupsResult] = await Promise.all([
     client
       .from("trip_plan_items")
-      .select("id,title,starts_at,ends_at,category,status,location_name,day_date, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id,title,starts_at,ends_at,category,status,location_name,day_date,sort_order,source_type,source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .is("removed_at", null),
     client
       .from("meetups")
-      .select("id,title,starts_at,status")
+      .select("id,title,starts_at,status,trip_id,creator_id,visibility,circle_owner_id")
       .eq("trip_id", tripId)
-      .then((r: any) => r, () => ({ data: [] })),
+      .then((r: any) => r, (error: unknown) => ({ data: null, error: error ?? "rejected" })),
   ]);
+  if (planResult.error) throw new TripAccessUnavailableError("trip_plan_items", "the plan of the brief is unreadable"); if (meetupsResult.error) throw meetupsUnreadable(meetupsResult.error); // the brief is kept for the day: "no meetups" must be a finding
+  const meetups = await meetupsOpenTo(client, viewerId, meetupsResult.data ?? []);
 
-  const meetups = meetupsResult.data ?? [];
-
-  // Derive per-meetup attendee counts from meetup_invites (status "going") —
+  // Derive per-meetup attendee counts from meetup_invites (status "going", people still on the trip) —
   // the meetups table has no attendee_count column.
   const meetupIds = meetups.map((m: any) => m.id as string).filter(Boolean);
   const countByMeetup = new Map<string, number>();
   if (meetupIds.length > 0) {
-    const { data: inviteRows } = await client
+    const [{ data: inviteRows, error: invitesErr }, people] = await Promise.all([client
       .from("meetup_invites")
-      .select("meetup_id")
+      .select("meetup_id, user_id")
       .in("meetup_id", meetupIds)
-      .eq("status", "going");
+      .eq("status", "going"), readMeetupTripPeople(client, [tripId])]); if (invitesErr || !people.readable) throw new TripAccessUnavailableError("trip_members", "meetup attendance unreadable");
     for (const row of inviteRows ?? []) {
-      const id = row.meetup_id as string;
+      const id = row.meetup_id as string; if (!people.admits(tripId, row.user_id)) continue;
       countByMeetup.set(id, (countByMeetup.get(id) ?? 0) + 1);
     }
   }
-
+  const stored = ((planResult.data ?? []) as any[]).filter((row) => !isSomebodyElsesLayover(row, viewerId ?? "")); /* census-trips TR425: it is no part of this person's day */ const planItems = withholdDecidedPlanItems(inPlanOrder(await withPlanTimes(getServiceClient() ?? client, tripId, stored)), viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")); if (!planItems) throw new TripAccessUnavailableError("trip_plan_items", "the hidden gems of the plan are unreadable"); // census-trips §81
   return {
-    planItems: withholdPrivatePlanItems(planResult.data ?? [], viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")), // census-trips §81
+    planItems,
     meetups: meetups.map((m: any) => ({ ...m, attendee_count: countByMeetup.get(m.id) ?? 0 })),
   };
 }
 
 /* ── Gap-day computation ─────────────────────────────────────────────────── */
-
-function computeTripGapDays(
-  tripStartDate: string | null,
-  tripEndDate: string | null,
-  daysWithItems: Set<string>,
-  today: string,
-): string[] {
-  if (!tripStartDate || !tripEndDate) return [];
-  const start  = new Date(tripStartDate + "T00:00:00Z");
-  const end    = new Date(tripEndDate   + "T00:00:00Z");
-  const gaps: string[] = [];
-  const cursor = new Date(start);
-  while (cursor <= end && gaps.length < 5) {
-    const isoDate = cursor.toISOString().slice(0, 10);
-    if (isoDate !== today && !daysWithItems.has(isoDate)) gaps.push(isoDate);
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return gaps;
-}
 
 /* ── Build brief context ─────────────────────────────────────────────────── */
 
@@ -788,9 +769,9 @@ async function buildBriefContext(
 
   const daysWithItems = new Set<string>();
   for (const item of planItems) {
-    if (item.day_date) daysWithItems.add(item.day_date as string);
+    for (const day of possibleDays(item)) daysWithItems.add(day);
   }
-  const gapDays = computeTripGapDays(activeTrip.startDate, activeTrip.endDate, daysWithItems, date);
+  const gapDays = unplannedDaysAhead(daysWithItems, activeTrip.startDate, activeTrip.endDate, date);
   const recommendations = generateTripContextRecommendations(
     preferenceProfile, destination, gapDays, weatherContext, localContext, eventsContext,
   );
@@ -815,24 +796,24 @@ async function buildBriefContext(
 /* ── Staleness check for smart invalidation ──────────────────────────────── */
 
 async function getLastModifiedTs(client: any, tripId: string, viewerId: string): Promise<number> { // census-trips §96: `isStale` is served to the viewer, so only plans they may see can move it
-  const { data: tripMeetupRows } = await client
+  const { data: allMeetupRows, error: meetupRowsErr } = await client
     .from("meetups")
-    .select("id,updated_at")
+    .select("id,updated_at,trip_id,creator_id,visibility,circle_owner_id")
     .eq("trip_id", tripId)
-    .order("updated_at", { ascending: false });
-
-  const meetupIds = (tripMeetupRows ?? []).map((m: any) => m.id as string);
-  const latestMeetupUpdatedAt: string | null = tripMeetupRows?.[0]?.updated_at ?? null;
+    .order("updated_at", { ascending: false }); if (meetupRowsErr) briefLogger.warn({ err: meetupRowsErr, tripId }, "brief staleness: the trip's meetups are unreadable, so none of them counts");
+  const tripMeetupRows = await meetupsThatMayAgeTheBrief(client, viewerId, allMeetupRows ?? []);
+  const meetupIds = tripMeetupRows.map((m: any) => m.id as string);
+  const latestMeetupUpdatedAt: string | null = tripMeetupRows[0]?.updated_at ?? null;
 
   const [planItemRow, rsvpRow] = await Promise.all([
     client
       .from("trip_plan_items")
-      .select("id, updated_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id, updated_at, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .is("removed_at", null)
       .order("updated_at", { ascending: false })
       .limit(200)
-      .then(async (r: any) => withholdPrivatePlanItems((r.data ?? []) as any[], getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"))[0] ?? null),
+      .then(async (r: any) => withholdPrivatePlanItems(((r.data ?? []) as any[]).filter((row) => !isSomebodyElsesLayover(row, viewerId)), getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"))[0] ?? null),
     meetupIds.length > 0
       ? client
           .from("meetup_invites")
@@ -943,7 +924,7 @@ router.get("/trips/:tripId/daily-brief", async (req, res) => {
   });
 
   // Attach activeTripId to the brief so cache invalidation knows which trip to check
-  const briefWithMeta = { ...brief, activeTripId: ctx.activeTripId, privatePlanAccessKey: accessKey };
+  const briefWithMeta = { ...brief, activeTripId: ctx.activeTripId, privatePlanAccessKey: ctx.planItems.some((i) => i.plan_time?.unread) ? UNREAD_ACCESS_KEY : accessKey }; // built on a failed read: not kept for the day
 
   setCachedBrief(user.id, date, briefWithMeta);
   await storeBriefInDB(client, user.id, tripId, date, ctx.briefType, briefWithMeta);
@@ -965,7 +946,8 @@ router.post("/trips/:tripId/daily-brief/refresh", async (req, res) => {
 
   const verdict = await resolveContext(client, user.id, tripId);
   if (verdict.access !== "full") {
-    res.status(200).json({ access: verdict.access, brief: null });
+    // Keep refresh consistent with GET so a failed read can be retried without claiming membership ended.
+    res.status(200).json({ access: verdict.access, denialReason: verdict.denialReason ?? "not_member", brief: null });
     return;
   }
 
@@ -998,7 +980,7 @@ router.post("/trips/:tripId/daily-brief/refresh", async (req, res) => {
     weatherForecasts: ctx.weatherForecasts,
   });
 
-  const briefWithMeta = { ...brief, activeTripId: ctx.activeTripId, privatePlanAccessKey: accessKey };
+  const briefWithMeta = { ...brief, activeTripId: ctx.activeTripId, privatePlanAccessKey: ctx.planItems.some((i) => i.plan_time?.unread) ? UNREAD_ACCESS_KEY : accessKey }; // built on a failed read: not kept for the day
   const refreshedAt = nowMs;
   setCachedBrief(user.id, date, briefWithMeta);
   await storeBriefInDB(client, user.id, tripId, date, ctx.briefType, briefWithMeta);
@@ -1080,7 +1062,7 @@ export default router;
  * ===========================================================================
  */
 async function applyDismissals(client: any, userId: string, date: string, brief: any): Promise<any> {
-  const suggestions: any[] = Array.isArray(brief?.suggestions) ? brief.suggestions : [];
+  const suggestions: any[] = await keepRecommendations(getServiceClient() ?? client, userId, Array.isArray(brief?.suggestions) ? brief.suggestions : [], (one: any) => ({ kind: "place", labels: [one?.category], title: one?.title, budgetStyle: budgetStyleOf(one?.priceLevel) })); brief = { ...brief, suggestions }; // on every serve: a stored brief is older than a choice made today
   const ids = suggestions.map((s) => s?.id).filter((id): id is string => typeof id === "string");
   if (ids.length === 0) return { ...brief, dismissalsApplied: true };
   const dayStart = `${date}T00:00:00.000Z`;
@@ -1104,4 +1086,49 @@ async function applyDismissals(client: any, userId: string, date: string, brief:
     briefLogger.warn({ err }, "dismissal read threw; brief served without its dismissals applied");
     return { ...brief, dismissalsApplied: false };
   }
+}
+
+import { travelStylesInUse } from "../lib/compassChoices.js";
+import { budgetStyleOf, choicesForRecommendations, keepRecommendations } from "../lib/recommendationChoices.js";
+
+/** The trip's meetups this person may open (lib/meetupTripAccess.ts), as the brief shows them. Without a viewer: those open to the whole trip. */
+async function meetupsOpenTo(client: any, viewerId: string | null | undefined, rows: any[]): Promise<any[]> {
+  const open = viewerId ? await openMeetups(client, rows, viewerId) : rows.filter((m) => m.visibility === "trip");
+  if (!open) throw meetupsUnreadable("who may open them is unreadable");
+  return open.map(({ trip_id: _t, creator_id: _c, visibility: _v, circle_owner_id: _o, ...shown }) => shown);
+}
+
+/** Answered as 503 "try again" by the global error handler, like the attendance read in fetchBriefData. */
+function meetupsUnreadable(error: any): Error {
+  return new TripAccessUnavailableError("trips", `the trip's meetups could not be read: ${String(error?.message ?? error)}`);
+}
+
+/**
+ * The trip's meetups this person may not open, for the access digest; null when that cannot be read. A stored brief
+ * would otherwise keep naming a meetup after the circle or the friendship that opened it ended.
+ * A meetup for the whole trip is left out: whoever is on the trip may open it, and that is asked before a stored brief is
+ * served. The app makes a trip's meetups that way, so this normally costs one read that finds nothing.
+ */
+async function meetupsClosedTo(sc: any, tripId: string, userId: string): Promise<string[] | null> {
+  const { data, error } = await sc.from("meetups").select("id, trip_id, creator_id, visibility, circle_owner_id").eq("trip_id", tripId).neq("visibility", "trip");
+  if (error || !Array.isArray(data)) return null;
+  const open = await openMeetups(coalescingClient(sc), data as Array<{ id: string }>, userId);
+  if (!open) return null;
+  const mayOpen = new Set(open.map((m) => m.id));
+  return data.map((m: { id: string }) => m.id).filter((id: string) => !mayOpen.has(id)).sort();
+}
+
+/**
+ * Of a trip's meetups, in the order given, those whose changes may mark this reader's brief as out of date: the ones
+ * they may open. A change to any other says only that something they cannot see has moved. A meetup for the whole trip
+ * is open to whoever is on it, which both callers have asked already, so the usual trip costs no further read.
+ * Where that cannot be read, a meetup counts for nothing: no news is told about it.
+ */
+async function meetupsThatMayAgeTheBrief(client: any, viewerId: string, rows: any[]): Promise<any[]> {
+  const asked = rows.filter((m) => m.visibility !== "trip");
+  if (asked.length === 0) return rows;
+  const open = await openMeetups(coalescingClient(client), asked, viewerId);
+  if (!open) briefLogger.warn({ viewerId }, "brief staleness: who may open the meetups is unreadable, so those count for nothing");
+  const mayOpen = new Set((open ?? []).map((m) => m.id));
+  return rows.filter((m) => m.visibility === "trip" || mayOpen.has(m.id));
 }

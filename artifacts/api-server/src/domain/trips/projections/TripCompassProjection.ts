@@ -35,8 +35,8 @@ import { logger } from "../../../lib/logger.js";
 import { todayInTimezone } from "../invariants/tripStatus.js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
 import { ok, unread, type Layer } from "./TripMapProjection.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 
 const log = logger.child({ mod: "tripCompassProjection" });
 
@@ -184,7 +184,7 @@ export async function buildTripCompassProjection(
   // the scan is bounded either way and the window is three comparisons.
   const { data: items, error: itemsErr } = await sc
     .from("trip_plan_items")
-    .select("id, title, category, day_date, status, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, category, day_date, status, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("trip_id", tripId)
     .is("removed_at", null)
     .order("day_date", { ascending: true, nullsFirst: false })
@@ -192,11 +192,11 @@ export async function buildTripCompassProjection(
 
   let planItems: Layer<CompassPlanItem>;
   let planItemsTruncated = false;
-  if (itemsErr || !Array.isArray(items)) {
-    log.warn({ err: itemsErr?.message ?? "invalid rowset", tripId }, "compass projection: plan items unread");
+  const scanned = itemsErr || !Array.isArray(items) ? null : withholdDecidedPlanItems((items as any[]).filter((r) => !isSomebodyElsesLayover(r, opts.viewerId ?? "")), opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); // census-trips §81. TR425: somebody else's layover is no part of what the viewer has planned; asked of the rows as stored
+  if (!scanned) {
+    log.warn({ err: itemsErr?.message ?? "invalid rowset, or gems unread", tripId }, "compass projection: plan items unread");
     planItems = unread("trip_plan_items could not be read");
   } else {
-    const scanned = withholdPrivatePlanItems((items ?? []) as any[], opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("")); // census-trips §81
     planWindow.scanTruncated = scanned.length > PLAN_SCAN_CAP;
     // Undated items are ALWAYS admitted: the old ordering sorted them last,
     // which made them the first thing the cap cut, and a date window that

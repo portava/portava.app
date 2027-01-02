@@ -44,7 +44,17 @@ describe("§23 Flight delay on arrival — dependency propagation; downstream pr
     assert.deepEqual([...tight.affectedIds].sort(), ["dinner", "flight", "museum", "nap"], "the dependency propagates to everything within twelve hours");
     assert.deepEqual(tight.participantIds, ["me", "ana"], "the participants to alert");
     assert.equal(tight.mitigation, "Move/cancel downstream plan; alert affected participants.");
-    const diff = replanDay({ now: NOW, day: "2026-09-13", plans: state.plans, state, conflicts: [], signals: [], triggers, windows: [], opportunities: [], actorUserId: "me" });
+    // The day's free time as production computes it: the delayed landing to dinner. Moves land only in certified time.
+    const freedom = computeFreedomWindows({
+      commitments: [
+        { id: "flight", type: "flight", startsAt: new Date(T("13:00")), endsAt: new Date(T("14:15")), requiredArrivalAt: new Date(T("13:00")), latenessToleranceMinutes: 0, prepMinutes: 0, flexibility: "fixed", place: { placeId: "hotel", point: HOTEL }, hardConstraints: [], confidence: null },
+        { id: "dinner", type: "dinner", startsAt: new Date(T("20:00")), endsAt: null, requiredArrivalAt: new Date(T("20:00")), latenessToleranceMinutes: 0, prepMinutes: 15, flexibility: "fixed", place: { placeId: "rest", point: HOTEL }, hardConstraints: [], confidence: null },
+      ],
+      hops: [{ travelMinutes: 0, confidence: "HIGH" as any, routed: false, unknownReason: null }],
+      participants: ["me", "ana"], tripStart: new Date(T("00:00", "12")), tripEnd: new Date(T("23:59", "15")),
+    } satisfies FreedomInputs);
+    assert.ok(freedom.windows.some((x) => x.position === "between" && x.certified), JSON.stringify(freedom.windows.map((x) => [x.id, x.certified])));
+    const diff = replanDay({ now: NOW, day: "2026-09-13", plans: state.plans, state, conflicts: [], signals: [], triggers, windows: freedom.windows, opportunities: [], actorUserId: "me" });
     const museum = diff.entries.find((e) => e.planId === "museum")!; const nap = diff.entries.find((e) => e.planId === "nap")!;
     assert.equal(museum.op, "move"); assert.equal(museum.to!.startsAt, T("17:15")); assert.equal(museum.sharedMutation, true);
     assert.equal(nap.op, "move"); assert.equal(nap.to!.startsAt, T("15:45")); assert.equal(nap.sharedMutation, false);
@@ -73,7 +83,7 @@ describe("§23 Rain invalidates tour — risk trigger, fallback opportunity, boo
     // 2. the fallback opportunity — the window between the hotel and dinner
     const freedom = computeFreedomWindows({
       commitments: [
-        { id: "A", type: "check_in", startsAt: new Date(T("11:00")), endsAt: null, requiredArrivalAt: new Date(T("11:00")), latenessToleranceMinutes: 0, prepMinutes: 0, flexibility: "fixed", place: { placeId: "hotel", point: HOTEL }, hardConstraints: [], confidence: null },
+        { id: "A", type: "check_in", startsAt: new Date(T("11:00")), endsAt: new Date(T("11:30")), requiredArrivalAt: new Date(T("11:00")), latenessToleranceMinutes: 0, prepMinutes: 0, flexibility: "fixed", place: { placeId: "hotel", point: HOTEL }, hardConstraints: [], confidence: null },
         { id: "B", type: "dinner", startsAt: new Date(T("20:00")), endsAt: null, requiredArrivalAt: new Date(T("20:00")), latenessToleranceMinutes: 0, prepMinutes: 15, flexibility: "fixed", place: { placeId: "rest", point: HOTEL }, hardConstraints: [], confidence: null },
       ],
       hops: [{ travelMinutes: 0, confidence: "HIGH" as any, routed: false, unknownReason: null }],

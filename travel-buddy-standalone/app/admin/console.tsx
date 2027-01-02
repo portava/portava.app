@@ -11,24 +11,34 @@
  * with an admin JWT are in docs/ops/testing-mode-flows.md. They are listed here
  * so their absence reads as a decision and not as a missing screen.
  */
-import React, { useEffect } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React from 'react';
+import { Text } from 'react-native';
 import { router } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
+import { BadgeCheck, Banknote, Gem, PlaneTakeoff, Radio, Route, Scale, Stamp, UserRoundX, UserSearch, type LucideIcon } from 'lucide-react-native';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
-import { AdminHeader, adminStyles as a } from '../../src/components/admin/AdminConsoleParts';
-import { color } from '../../src/theme/tokens';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts';
+import { AdminChecking, AdminRow, AdminScroll, AdminSection, adminLook } from '../../src/components/admin/AdminKit';
+import { brand } from '../../src/theme/brand';
 
-const SCREENS: Array<{ path: string; title: string; detail: string; flow: string }> = [
-  { path: '/admin/trail-reviews', title: 'Trail review', detail: 'Approve or reject new Trails before they appear in Discovery', flow: 'DISC-F23' },
-  { path: '/admin/hidden-gems', title: 'Hidden gem review', detail: 'Approve or reject submitted gems; resolve reports', flow: 'PLAT-F39' },
-  { path: '/admin/local-guides', title: 'Local guides', detail: 'Approve or decline guide applications', flow: 'PLAT-F38' },
-  { path: '/admin/live-scopes', title: 'Live-label scopes', detail: 'Promote or withdraw where LIVE labels may show', flow: 'SEN-F06' },
-  { path: '/admin/user-stamps', title: 'User stamps', detail: "Award, revoke and restore a person's stamps", flow: 'PASS-F23' },
-  { path: '/admin/airports', title: 'Airports', detail: 'Airport profiles and caution zones for layover tests', flow: 'LAY-F16' },
-  { path: '/admin/deletion-requests', title: 'Account deletions', detail: 'Run a pending deletion by hand and see every step', flow: 'PRIV-DEL' },
+type Screen = { path: string; title: string; detail: string; flow: string; icon: LucideIcon };
+const GROUPS: Array<{ title: string; screens: Screen[] }> = [
+  { title: 'People and trust', screens: [
+    { path: '/admin/appeals', title: 'Appeals', detail: 'What people say against a decision: read it, decide it, and see what is still to be restored', flow: 'TRUST-APPEAL', icon: Scale },
+    { path: '/admin/returning-accounts', title: 'Back after a ban', detail: 'Decide about new accounts of people who were banned before', flow: 'TRUST-RETURN', icon: UserSearch },
+    { path: '/admin/deletion-requests', title: 'Account deletions', detail: 'Run a pending deletion by hand and see every step', flow: 'PRIV-DEL', icon: UserRoundX },
+    { path: '/admin/user-stamps', title: 'User stamps', detail: "Award, revoke and restore a person's stamps", flow: 'PASS-F23', icon: Stamp },
+  ] },
+  { title: 'Discovery and places', screens: [
+    { path: '/admin/trail-reviews', title: 'Trail review', detail: 'Approve or reject new Trails before they appear in Discovery', flow: 'DISC-F23', icon: Route },
+    { path: '/admin/hidden-gems', title: 'Hidden gem review', detail: 'Approve or reject submitted gems; resolve reports', flow: 'PLAT-F39', icon: Gem },
+    { path: '/admin/local-guides', title: 'Local guides', detail: 'Approve or decline guide applications', flow: 'PLAT-F38', icon: BadgeCheck },
+    { path: '/admin/live-scopes', title: 'Live-label scopes', detail: 'Promote or withdraw where LIVE labels may show', flow: 'SEN-F06', icon: Radio },
+    { path: '/admin/airports', title: 'Airports', detail: 'Airport profiles and caution zones for layover tests', flow: 'LAY-F16', icon: PlaneTakeoff },
+  ] },
+  { title: 'Money', screens: [
+    { path: '/admin/trail-payments', title: 'Trail payments', detail: 'Payments that somebody has to settle: ask to cancel one, or close its case', flow: 'TRIP-PAY', icon: Banknote },
+  ] },
 ];
 
 const API_ONLY = [
@@ -43,44 +53,32 @@ const API_ONLY = [
 ];
 
 export default function AdminConsoleScreen() {
-  const insets = useSafeAreaInsets();
-  const { isAuthed, loading: sessionLoading } = useSession();
-  useRequireAdmin();
-
-  useEffect(() => {
-    if (!sessionLoading && !isAuthed) router.replace('/(auth)/sign-in' as any);
-  }, [isAuthed, sessionLoading]);
+  const { isAuthed, role } = useSession();
+  const pending = useRequireAdmin();
+  if (pending) return <AdminChecking />;
+  if (!isAuthed || role !== 'admin') return null;
 
   return (
-    <View style={[a.screen, { paddingTop: insets.top }]}>
-      <AdminHeader title="Testing console" subtitle="Admin actions that close the in-app test loops" />
-      <ScrollView contentContainerStyle={a.body}>
-        {SCREENS.map((s) => (
-          <Pressable
-            key={s.path}
-            onPress={() => router.push(s.path as any)}
-            accessibilityRole="button"
-            accessibilityLabel={s.title}
-            testID={`console-${s.path.replace('/admin/', '')}`}
-            style={({ pressed }) => [a.card, { flexDirection: 'row', alignItems: 'center' }, pressed && { opacity: 0.7 }]}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={a.cardTitle}>{s.title}</Text>
-              <Text style={a.meta}>{s.detail} · {s.flow}</Text>
-            </View>
-            <ChevronRight size={18} color={color.mute} />
-          </Pressable>
+    <ConsolePage parent="/profile/edit/connected" title="Testing console" subtitle="Admin actions that close the in-app test loops">
+      <AdminScroll style={{ gap: 28 }}>
+        {GROUPS.map((group) => (
+          <AdminSection key={group.title} title={group.title} style={{ gap: 4 }}>
+            {group.screens.map(({ icon: Icon, ...screen }) => (
+              <AdminRow
+                key={screen.path} testID={`console-${screen.path.replace('/admin/', '')}`} onPress={() => router.push(screen.path as any)}
+                title={screen.title} sub={screen.detail} lead={<Icon size={24} color={brand.ink} strokeWidth={2.1} />}
+                cells={[{ label: 'Flow', value: screen.flow, share: 0.7 }]}
+                accessibilityLabel={screen.title} accessibilityValue={{ text: `${screen.detail}, ${screen.flow}` }}
+              />
+            ))}
+          </AdminSection>
         ))}
 
-        <Text style={a.sectionTitle}>API-only (admin JWT)</Text>
-        <View style={a.card} testID="console-api-only">
-          <Text style={a.meta}>
-            These have server routes but no screen. The calls a tester runs are in docs/ops/testing-mode-flows.md.
-            The circle kill switch is also the flag find_your_circle_disabled on the Feature Flags screen.
-          </Text>
-          {API_ONLY.map((line) => <Text key={line} style={a.meta}>• {line}</Text>)}
-        </View>
-      </ScrollView>
-    </View>
+        <AdminSection title="API-only (admin JWT)" testID="console-api-only"
+          note="These have server routes but no screen. The calls a tester runs are in docs/ops/testing-mode-flows.md. The circle kill switch is also the flag find_your_circle_disabled on the Feature Flags screen.">
+          {API_ONLY.map((line) => <Text key={line} style={adminLook.bodyStrong}>{line}</Text>)}
+        </AdminSection>
+      </AdminScroll>
+    </ConsolePage>
   );
 }

@@ -1,3 +1,4 @@
+import { pr827Root } from "./replayHistory.js";
 /**
  * trailsModeration.db.test.ts — census-discovery §86 (lane W10-T), on the REAL
  * schema: 3485's flags, 3486's audited admin functions, 3487's serve count and
@@ -19,9 +20,10 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { randomUUID } from "node:crypto";
-import { HAVE_DB, exec, scalar, rows, seedUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, scalar, rows, seedUser } from "./localDb.js";
 import { makeTrailBridge } from "./trailPostgrestBridge.js";
 import { _setTestClient, _clearTestClient } from "../../lib/http.js";
+import adminTrailsRouter from "../../routes/adminTrails.js";
 import trailsRouter from "../../routes/trails.js";
 import { getTrailModules, settleTrailModulesServe, trailTrending, relatedTrails, declareTrailRelation } from "../../services/trails/TrailService.js";
 import { moveTrailLifecycleAsAdmin, mergeTrailsAsAdmin, reviewTrailEdgeAsAdmin, recordTrendIntegrityReview, curateTrailContentAsAdmin } from "../../services/trails/trailAdmin.js";
@@ -61,6 +63,7 @@ const key = () => `${TAG}-${randomUUID()}`;
 const app = express();
 app.use(express.json());
 app.use(trailsRouter);
+app.use(adminTrailsRouter);
 const server = http.createServer(app);
 let base = "";
 async function call(method: string, path: string, as: string, body?: unknown): Promise<{ status: number; body: any }> {
@@ -71,6 +74,7 @@ async function call(method: string, path: string, as: string, body?: unknown): P
 
 before(async () => {
   if (!HAVE_DB) return;
+  keepFlags(TRAIL_EXPLORATION_FLAG);
   for (const [what, sql] of [
     ["3485", "SELECT count(*) = 2 FROM public.feature_flags WHERE flag IN ('discovery_trail_exploration_enabled','discovery_trail_health_order_enabled')"],
     ["3486", "SELECT to_regprocedure('public.trail_admin_merge(uuid,uuid,uuid,text,text)') IS NOT NULL"],
@@ -86,7 +90,6 @@ after(() => {
   if (!HAVE_DB) return;
   server.close();
   _clearTestClient();
-  exec(`UPDATE public.feature_flags SET enabled = false WHERE flag = '${TRAIL_EXPLORATION_FLAG}';`);
   exec(`DELETE FROM public.trails WHERE slug LIKE '${TAG}-%';`);
   exec(`DELETE FROM public.posts WHERE content = '${TAG} post';`);
   exec(`DELETE FROM public.places WHERE name = '${TAG} place';`);
@@ -111,7 +114,9 @@ describe("W2 — DC-04 / DV-74: §15's moves and `11` §8's archive, audited in 
     }
     assert.equal(scalar(`SELECT lifecycle_status FROM public.trails WHERE id = '${t}';`), "archived");
     const a = audits(t);
-    assert.deepEqual(a.map((x) => [x.detail.from, x.detail.to]), [["active", "stale"], ["stale", "active"], ["active", "needs_update"], ["needs_update", "archived"]]);
+    if (pr827Root) {
+      assert.deepEqual(a.map(x => x.detail), ["stale", "active", "needs_update", "archived"].map(outcome => ({ outcome })));
+    } else assert.deepEqual(a.map((x) => [x.detail.from, x.detail.to]), [["active", "stale"], ["stale", "active"], ["active", "needs_update"], ["needs_update", "archived"]]);
     assert.ok(a.every((x) => x.actor_user_id === admin && x.action === "trail_lifecycle" && x.reason.startsWith(TAG)));
     const replay = await moveTrailLifecycleAsAdmin(sc(), t, "archived", { userId: admin, reason: `${TAG} archived`, idempotencyKey: `${t}-archived` });
     assert.ok(replay.ok && replay.replayed, "the same request under the same key is a replay");
@@ -334,5 +339,59 @@ describe("W10 — DV-21: Local Picks has its writer — an audited curate", { sk
     const cap = await curateTrailContentAsAdmin(sc(), t, { sourceType: "post", sourceId: p, relationship: "primary" }, { userId: admin, reason: `${TAG} cap`, idempotencyKey: key() });
     assert.deepEqual(cap.ok ? null : cap.reason, "label_refused", "one primary Trail per content, whoever curates");
     assert.equal(audits(t).filter((x) => x.action === "trail_curate").length, 2);
+  });
+});
+
+describe("Trail audit projection through the mounted admin API", { skip: !HAVE_DB }, () => {
+  test("keeps unrelated subjects, request payloads and replay keys out of an audit", async () => {
+    const admin = user("ad"), other = user("ot"), t = trail(), another = trail();
+    exec(`UPDATE public.profiles SET role='admin' WHERE id IN ('${admin}', '${other}');`);
+    const request = { userId: other, reason: "Reviewed", idempotencyKey: key() };
+    assert.ok((await recordTrendIntegrityReview(sc(), "trail", t, "confirmed", { marker: "private_evidence" }, request)).ok);
+    assert.ok((await recordTrendIntegrityReview(sc(), "place", t, "suspect", {}, { ...request, idempotencyKey: key() })).ok);
+    const replay = await recordTrendIntegrityReview(sc(), "trail", t, "confirmed", {}, request);
+    assert.deepEqual(replay, { ok: true, replayed: true, value: { outcome: "replayed" } });
+    const path = (id: string) => `/admin/discovery/trails/${id}/audit`;
+    const mixed = Boolean(pr827Root);
+    const missing = makeTrailBridge({ failTables: Object.fromEntries(
+      ["read_trail_admin_audit", "trail_admin_audit_assigned"].map(fn => ["rpc/" + fn, {
+        code: "PGRST202", message: "Could not find the function public." + fn + "(p_staff, p_trail) in the schema cache",
+      }])) });
+    try {
+      _setTestClient(missing.client, true);
+      const old = await call("GET", path(t), admin);
+      // The crosswalk suite runner deliberately clears simulated receipts.
+      const original = scalar("SELECT count(*) FROM public.schema_migration_ledger WHERE filename='3486_trail_moderation_audit.sql'") === "1";
+      if (mixed || !original) {
+        assert.equal(old.status, 503);
+        assert.ok(!missing.log.some(x => x.path.includes("discovery_admin_audit_events")));
+      } else {
+        assert.equal(old.status, 200, JSON.stringify(old.body));
+        assert.equal(old.body.events.length, 1);
+        assert.equal(old.body.events[0].subject_kind, "trail");
+        assert.doesNotMatch(JSON.stringify(old.body), /private_evidence|idempotency_key|detail/);
+      }
+    } finally {
+      _setTestClient(sc(), true);
+    }
+    if (!mixed) return;
+    exec(`INSERT INTO public.trail_audit_staff_assignments(trail_id,staff_id,expires_at)
+      VALUES ('${t}','${admin}',now()+interval '1 hour');`);
+    const hold = randomUUID();
+    exec(`INSERT INTO public.discovery_admin_audit_events(id,action,subject_kind,subject_id,reason,idempotency_key,created_at)
+      VALUES (gen_random_uuid(),'trail_curate','trail','${t}','expired','${key()}',now()-interval '13 months'),
+             ('${hold}','trail_curate','trail','${t}','held','${key()}',now()-interval '14 months');
+      INSERT INTO public.discovery_admin_audit_holds(audit_id,document_ref) VALUES ('${hold}','private-hold-reference');`);
+    const result = await call("GET", path(t), admin);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.deepEqual(result.body.events.map((row: any) => row.outcome), ["confirmed", "curated"]);
+    assert.deepEqual(result.body.events.map((row: any) => row.reason), ["Reviewed", "held"]);
+    assert.doesNotMatch(JSON.stringify(result.body), /private_evidence|private-hold-reference|idempotency_key|detail/);
+    assert.equal((await call("GET", path(another), admin)).status, 403);
+    assert.equal((await call("GET", path(t), other)).status, 403);
+    exec(`DELETE FROM public.discovery_admin_audit_holds WHERE audit_id='${hold}';`);
+    assert.equal((await call("GET", path(t), admin)).body.events.length, 1);
+    exec(`UPDATE public.trail_audit_staff_assignments SET expires_at=now()-interval '1 second' WHERE staff_id='${admin}';`);
+    assert.equal((await call("GET", path(t), admin)).status, 403);
   });
 });

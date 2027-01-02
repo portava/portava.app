@@ -101,8 +101,8 @@ export function mentionNavigationRoute(tag: RichTextTag): string | null {
   switch (tag.type) {
     case 'user':   return `/u/${tag.matchToken}`;
     case 'trip':   return `/trip/${tag.id}`;
-    case 'place':  return `/gems/${tag.id}`;
-    case 'event':  return `/meetup/${tag.id}`;
+    case 'place':  return /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(tag.id) ? `/place/${tag.id}?mention=1` : null;
+    case 'event':  return /^[a-zA-Z0-9_-]+$/.test(tag.id) ? `/event/${tag.id}` : null;
     default:       return null;
   }
 }

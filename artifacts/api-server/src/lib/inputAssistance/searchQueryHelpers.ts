@@ -28,7 +28,7 @@ export interface SearchQueryContext {
   startsBefore?: string | null;
   timeLabel?: string | null;
   /** True when the query contained a proximity keyword ("nearby", "near me", etc.) */
-  nearbyIntent?: boolean;
+  nearbyIntent?: boolean; /** A person's own search page: it also finds the "My circle" gems of the circles they are in. Absent, as in every suggestion for an input field: public gems and their own. */ circleGems?: boolean;
   /**
    * Human-readable city name for the user's current location.
    * Mobile passes this when nearbyIntent=true and location is granted.

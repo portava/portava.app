@@ -15,8 +15,12 @@ describe('CompassRemembers — teach', () => {
     await render(
       <CompassRemembers memories={[]} onTeach={onTeach} onEdit={noop} onForget={noop} />,
     );
-    fireEvent.changeText(screen.getByTestId('teach-input'), '  I love street food  ');
-    fireEvent.press(screen.getByTestId('teach-submit'));
+    const input = screen.getByLabelText('Preference to remember');
+    expect(input).toBe(screen.getByTestId('teach-input'));
+    expect(input.props.placeholder).toContain('I’m vegetarian'); // a quoted attribute shows "\\u2019" letter by letter
+    await fireEvent.changeText(input, '  I love street food  ');
+    expect(screen.getByLabelText('Preference to remember').props.value).toBe('  I love street food  ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Remember' }));
     expect(onTeach).toHaveBeenCalledWith('I love street food');
   });
 });

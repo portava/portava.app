@@ -3,21 +3,19 @@
  * their location on the Discovery map.
  *
  * Visual language (deliberately distinct from place pins):
- *   - Place pins: 30px colored circles with white MapPin/Star icons.
- *   - Traveler markers: 38px WHITE-ringed avatar photos (or initials on a
- *     deep-teal disc when no avatar), with a small freshness dot.
- *   - Clusters: deep-teal count bubbles, tap to zoom in.
+ *   - Place pins: small round pins with an icon.
+ *   - Traveler markers: 44px WHITE-ringed avatar photos (or initials on an
+ *     ink disc when no avatar), with a small freshness dot.
+ *   - Clusters: ink count bubbles, tap to zoom in.
  *
  * Privacy: coordinates arriving here are already coarsened server-side
  * (city centroid or ~2km grid) — nothing precise is ever rendered.
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
-// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
-const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
-// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
-import { color, avatar, dot } from '../../theme/tokens.ts';
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
+import { avatar, dot } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import type { MapTraveler } from '../../services/mapTravelers.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
@@ -83,7 +81,7 @@ export function clusterTravelers(travelers: MapTraveler[], zoom: number): Travel
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 export function travelerInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const parts = name.trim().replace(/^@/, '').split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
@@ -92,7 +90,9 @@ export function travelerInitials(name: string): string {
 const FRESH_COLOR: Record<MapTraveler['freshness'], string> = {
   live: '#22C55E',
   recent: '#F59E0B',
-};
+}; const FRESH_LABEL: Record<MapTraveler['freshness'], string> = { live: 'Active now', recent: 'Recently active' }; // what the colour of the dot says
+/** What a traveler is called, for the marker and for the button in it. */
+const travelerName = (displayName: MapTraveler['displayName'], handle: MapTraveler['handle']) => primaryIdentityText({ displayName, handle }) || 'Traveler';
 
 // ── Marker views ──────────────────────────────────────────────────────────────
 
@@ -109,7 +109,7 @@ function TravelerAvatarMarker({ traveler, onPress }: {
   const hydratedAvatarUrl = (safeAvatarUrl && resolved[safeAvatarUrl]) ?? safeAvatarUrl;
   const showImage = !!hydratedAvatarUrl && !imgFailed;
   return (
-    <Pressable onPress={() => onPress(traveler)} hitSlop={6}>
+    <Pressable accessibilityRole="button" accessibilityLabel={travelerName(traveler.displayName, traveler.handle)} accessibilityValue={{ text: FRESH_LABEL[traveler.freshness] }} onPress={() => onPress(traveler)} hitSlop={6}>
       <View style={m.avatarWrap}>
         {showImage ? (
           <Image
@@ -142,22 +142,27 @@ export function TravelerClusterMarkers({ travelers, zoom, onPressTraveler, onPre
 
   return (
     <>
-      {clusters.map((c) =>
-        c.items.length === 1 ? (
-          // c.lat/c.lng, not item coords — fanned positions differ from raw.
-          <Marker key={`tv-${c.items[0].id}`} lngLat={[c.lng, c.lat]}>
-            <TravelerAvatarMarker traveler={c.items[0]} onPress={onPressTraveler} />
-          </Marker>
-        ) : (
-          <Marker key={`tvc-${c.key}`} lngLat={[c.lng, c.lat]}>
-            <Pressable onPress={() => onPressCluster(c)} hitSlop={6}>
+      {clusters.map((c) => {
+        if (c.items.length === 1) {
+          const t = c.items[0];
+          return (
+            // c.lat/c.lng, not item coords — fanned positions differ from raw.
+            <SpokenMarker key={`tv-${t.id}`} name={travelerName(t.displayName, t.handle)} value={FRESH_LABEL[t.freshness]} lngLat={[c.lng, c.lat]}>
+              <TravelerAvatarMarker traveler={t} onPress={onPressTraveler} />
+            </SpokenMarker>
+          );
+        }
+        const name = `${c.items.length} travelers here`;
+        return (
+          <SpokenMarker key={`tvc-${c.key}`} name={name} lngLat={[c.lng, c.lat]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={() => onPressCluster(c)} hitSlop={6}>
               <View style={m.clusterBubble}>
                 <Text style={m.clusterCount}>{c.items.length}</Text>
               </View>
             </Pressable>
-          </Marker>
-        ),
-      )}
+          </SpokenMarker>
+        );
+      })}
     </>
   );
 }
@@ -166,29 +171,30 @@ export function TravelerClusterMarkers({ travelers, zoom, onPressTraveler, onPre
 
 const m = StyleSheet.create({
   avatarWrap: {
-    width: 38,
-    height: 38,
+    width: avatar.s44,
+    height: avatar.s44,
   },
   avatarImg: {
-    width: avatar.s38, height: avatar.s38,
-    borderRadius: avatar.s38 / 2,
-    borderWidth: 2.5,
-    borderColor: '#fff',
-    backgroundColor: color.haze,
+    width: avatar.s44, height: avatar.s44,
+    borderRadius: avatar.s44 / 2,
+    borderWidth: 3,
+    borderColor: brand.paper,
+    backgroundColor: brand.line,
   },
   initialsDisc: {
-    width: avatar.s38, height: avatar.s38,
-    borderRadius: avatar.s38 / 2,
-    borderWidth: 2.5,
-    borderColor: '#fff',
-    backgroundColor: color.deep,
+    width: avatar.s44, height: avatar.s44,
+    borderRadius: avatar.s44 / 2,
+    borderWidth: 3,
+    borderColor: brand.paper,
+    backgroundColor: brand.ink,
     alignItems: 'center',
     justifyContent: 'center',
   },
   initialsText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '700',
+    color: brand.paper,
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
   freshDot: {
     position: 'absolute',
@@ -197,28 +203,25 @@ const m = StyleSheet.create({
     width: dot.s12,
     height: dot.s12,
     borderRadius: dot.s12 / 2,
-    borderWidth: 1.5,
-    borderColor: '#fff',
+    borderWidth: 2,
+    borderColor: brand.paper,
   },
   clusterBubble: {
-    minWidth: 40,
-    height: 40,
-    borderRadius: 20,
-    paddingHorizontal: 6,
-    backgroundColor: color.deep,
-    borderWidth: 2.5,
-    borderColor: '#fff',
+    minWidth: 46,
+    height: 46,
+    borderRadius: 23,
+    paddingHorizontal: 9,
+    backgroundColor: brand.ink,
+    borderWidth: 3,
+    borderColor: brand.paper,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 4,
   },
   clusterCount: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
+    color: brand.paper,
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    fontVariant: ['tabular-nums'],
   },
 });

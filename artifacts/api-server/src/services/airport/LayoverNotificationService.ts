@@ -56,15 +56,15 @@ export function shouldSuggestSafeReturn(
 /**
  * Compose the return-deadline reminder and record the intent.
  *
- * ── OWNER BOUNDARY — READ BEFORE CHANGING THIS FUNCTION ─────────────────────
- * WHETHER THIS REMINDER IS SERVER-PUSHED OR SCHEDULED LOCALLY BY THE CLIENT IS
- * AN OPEN OWNER DECISION, recorded as `LAYOVER_RETURN_REMINDER_DELIVERY` in
- * docs/architecture/blocker-ledger.md. Measured 2026-09-08: this function has
- * ZERO references anywhere in the repository, tests included, while
- * `POST /:id/return-deadline` persists `return_reminder_at` and the client
- * schedules an OS-level local notification. Nothing here decides that question:
- * no push is sent, no delivery path is added, and the event row it writes is
- * the same one it always wrote. What changed is only what was WRONG.
+ * ── NOT THE SENDER — READ BEFORE CHANGING THIS FUNCTION ─────────────────────
+ * The owner decided on 27 December 2026 that the server sends the timed return
+ * reminders (`LAYOVER_RETURN_REMINDER_DELIVERY` in
+ * docs/architecture/blocker-ledger.md). LayoverReturnReminders.ts does that,
+ * through the notification ledger. THIS function has no caller but its tests:
+ * it uses the old single-token path and knows neither quiet hours nor a second
+ * reminder, so do not call it to send. No push is sent here, and the event row
+ * it writes is the same one it always wrote. What changed is only what was
+ * WRONG.
  *
  * ── TWO DEFECTS FIXED, NEITHER OF THEM A DELIVERY DECISION ──────────────────
  * 1. THE CLOCK WAS THE SERVER'S. `hardReturn.toLocaleTimeString(...)` formats

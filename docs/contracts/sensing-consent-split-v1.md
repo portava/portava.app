@@ -32,7 +32,7 @@ Versions the server stamps: `artifacts/api-server/src/lib/sensingConsentGrants.t
 **Send my area signals to improve live information**
 
 - **What.** The rough signals from the switch above — never your exact location, never a recording, never your name or account.
-- **Where it goes.** Sent to Portava under a short-lived code that does not identify you, combined with other travellers’ signals, and deleted after a day — three days at the very most.
+- **Where it goes.** Sent to Rumazi under a short-lived code that does not identify you, combined with other travellers’ signals, and deleted after a day — three days at the very most.
 - **Who sees it.** No one sees your signals on their own. They are only used combined with enough other people’s that no one can be picked out.
 - **How to turn it off.** Turn this off at any time, here. This phone stops sending straight away; signals already sent are deleted on their normal schedule.
 - **Depends on.** Has an effect only while “Sense the area around me” is on.
@@ -42,8 +42,8 @@ Versions the server stamps: `artifacts/api-server/src/lib/sensingConsentGrants.t
 **Let combined results that include my signals be shown to others**
 
 - **What.** Whether an area looks busy right now, worked out from many travellers’ signals, including yours.
-- **Where it goes.** Shown in Portava to other travellers as “people are here” or “not known” — never a number and never who. Portava does not show these results to anyone yet; this records your choice for when it does.
-- **Who sees it.** Other travellers using Portava, only ever as that combined result.
+- **Where it goes.** Shown in Rumazi to other travellers as “people are here” or “not known” — never a number and never who. Rumazi does not show these results to anyone yet; this records your choice for when it does.
+- **Who sees it.** Other travellers using Rumazi, only ever as that combined result.
 - **How to turn it off.** Turn this off at any time, here. Signals sent after that never count toward anything shown to others; ones already sent stop counting when they are deleted, within three days.
 - **Depends on.** Has an effect only while both switches above are on.
 

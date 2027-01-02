@@ -10,6 +10,8 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native';
 
 let mockUserId = 'viewer';
@@ -22,7 +24,7 @@ jest.mock('react-native-safe-area-context', () => ({
 // NOTE: intentionally exhaustive — the identity link navigates through expo-router.
 jest.mock('../interaction/UserIdentityLink.tsx', () => ({ UserIdentityLink: ({ children }: { children: React.ReactNode }) => children }));
 // NOTE: intentionally exhaustive — media hydration signs URLs through the API.
-jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: () => null }));
+jest.mock('../ui/DisplayMediaImage.tsx', () => ({ AvatarImage: () => null, DisplayMediaImage: () => null }));
 
 const mockReact = jest.fn();
 const mockSave = jest.fn();
@@ -78,6 +80,23 @@ it('a reply goes through sendStoryReply to the author', async () => {
   expect(await screen.findByText('Reply sent to their chat')).toBeTruthy();
 });
 
+it('a reply that waits on this device is not called sent, leaves no draft to send twice, and offers its chat', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  const push = jest.spyOn(router, 'push').mockImplementation(() => undefined);
+  const onClose = jest.fn();
+  mockReply.mockResolvedValue({ ok: true, threadId: 't1', waiting: { state: 'waiting', title: 'Not sent yet', message: 'It is saved on this device.' } });
+  await render(<StoryViewer visible feedUser={feedUser() as never} onClose={onClose} />);
+  await act(async () => { fireEvent.changeText(screen.getByTestId('story-reply-input'), 'hi'); });
+  await act(async () => { fireEvent.press(screen.getByTestId('story-reply-send')); });
+  expect(alert).toHaveBeenCalledWith('Not sent yet', 'It is saved on this device.', expect.any(Array));
+  expect(screen.queryByText('Reply sent to their chat')).toBeNull();
+  expect(screen.getByTestId('story-reply-input').props.value).toBe('');
+  await act(async () => { (alert.mock.calls[0]![2] as { text: string; onPress?: () => void }[]).find((button) => button.text === 'Open chat')!.onPress!(); });
+  expect(onClose).toHaveBeenCalledTimes(1); // the viewer covers the screen, so it goes first
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/messages/t1'));
+  alert.mockRestore(); push.mockRestore();
+});
+
 it('a reply that could not be delivered keeps the text and says why', async () => {
   mockReply.mockResolvedValue({ ok: false, message: 'This person is not accepting messages' });
   await render(<StoryViewer visible feedUser={feedUser() as never} onClose={() => {}} />);
@@ -85,6 +104,41 @@ it('a reply that could not be delivered keeps the text and says why', async () =
   await act(async () => { fireEvent.press(screen.getByTestId('story-reply-send')); });
   expect(await screen.findByText('This person is not accepting messages')).toBeTruthy();
   expect(screen.getByTestId('story-reply-input').props.value).toBe('hi');
+});
+
+describe('CB90: the answer comes when the story is no longer on the screen', () => {
+  const REFUSED = { ok: false, message: 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.' };
+  let alert: jest.SpyInstance; let finish: (value: unknown) => void;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockReply.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  });
+  afterEach(() => alert.mockRestore());
+  async function replyThen(leave: () => Promise<unknown>, result: unknown) {
+    await render(<StoryViewer visible feedUser={feedUser([story('s1'), story('s2')]) as never} onClose={() => {}} />);
+    await act(async () => { fireEvent.changeText(screen.getByTestId('story-reply-input'), 'hi'); });
+    await act(async () => { fireEvent.press(screen.getByTestId('story-reply-send')); });
+    await leave();
+    await act(async () => { finish(result); });
+  }
+  const close = () => screen.unmount();
+  const next = async () => { await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Next story' })); }); };
+
+  it.each([['the viewer was closed', close], ['the next story is shown', next]])('%s: the person hears once that the reply did not go out', async (_name, leave) => {
+    await replyThen(leave, REFUSED);
+    expect(alert.mock.calls).toEqual([['Could not send your reply', REFUSED.message]]);
+  });
+
+  it('CONTROL: with its story still on the screen, only the notice there says it', async () => {
+    await replyThen(async () => {}, REFUSED);
+    expect(await screen.findByText(REFUSED.message)).toBeTruthy();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each([['another account is in use', { ok: false, message: 'Your sign-in changed.', ended: true }], ['it was sent', { ok: true, threadId: 't1' }]])('CONTROL: nothing is said when %s', async (_name, result) => {
+    await replyThen(close, result);
+    expect(alert).not.toHaveBeenCalled();
+  });
 });
 
 it('the owner sees no react/reply, and can save the story to a highlight', async () => {

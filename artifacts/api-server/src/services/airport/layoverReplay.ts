@@ -420,6 +420,17 @@ function sameJson(a: unknown, b: unknown): boolean {
  * the row carries it.
  */
 export function replayStoredComputation(row: StoredComputationRow): ReplayResult {
+  return compareStoredComputation(row);
+}
+
+/** A traveller-facing snapshot can use only the record that matched the writer. */
+export function verifiedStoredDecision(row: StoredComputationRow): DecisionRecord | null {
+  let decision: DecisionRecord | null = null;
+  compareStoredComputation(row, matched => { decision = matched; });
+  return decision;
+}
+
+function compareStoredComputation(row: StoredComputationRow, onMatch?: (record: DecisionRecord) => void): ReplayResult {
   const base = {
     sessionId: row.session_id,
     snapshotId: row.snapshot_id ?? snapshotIdFor(row.session_id, row.input_hash),
@@ -427,17 +438,9 @@ export function replayStoredComputation(row: StoredComputationRow): ReplayResult
     rulesAdded: [] as string[],
     rulesRemoved: [] as string[],
   };
-  const inputs = row.inputs as FeasibilityInputs | null;
-  const inputsObject = inputs !== null && typeof inputs === "object" && !Array.isArray(inputs);
-
-  if (row.engine_version !== LAYOVER_ENGINE_VERSION || (inputsObject && inputs.engineVersion !== LAYOVER_ENGINE_VERSION)) {
-    return { ...base, status: "refused", refusal: "ENGINE_VERSION_CHANGED" };
-  }
-  if (row.feasibility_version !== LAYOVER_FEASIBILITY_VERSION || (inputsObject && inputs.feasibilityVersion !== LAYOVER_FEASIBILITY_VERSION)) {
-    return { ...base, status: "refused", refusal: "RECORD_SHAPE_CHANGED" };
-  }
-  if (!inputsObject) return { ...base, status: "refused", refusal: "INPUTS_UNUSABLE" };
-
+  const refusal = storedReplayRefusal(row);
+  if (refusal) return { ...base, status: "refused", refusal };
+  const inputs = row.inputs as FeasibilityInputs;
   let replay: ReturnType<typeof certifyFeasibility>;
   let replayed: DecisionRecord;
   try {
@@ -475,6 +478,7 @@ export function replayStoredComputation(row: StoredComputationRow): ReplayResult
     if (!Array.isArray(row.rules_applied) || rulesAdded.length > 0 || rulesRemoved.length > 0) fields.push("rules_applied");
   }
 
+  if (fields.length === 0) onMatch?.(replayed);
   return {
     ...base,
     status: fields.length === 0 ? "match" : "mismatch",
@@ -488,4 +492,17 @@ export function replayStoredComputation(row: StoredComputationRow): ReplayResult
 /** `replayLedger`'s summary, over stored rows. Refusals stay out of the denominator. */
 export function replayStoredComputations(rows: readonly StoredComputationRow[]): ReplaySummary {
   return summariseReplay(rows.length, rows.map(replayStoredComputation));
+}
+
+/** The compact history projection and full replay must accept the same versions. */
+export function storedReplayRefusal(row: Pick<StoredComputationRow, "engine_version" | "feasibility_version" | "inputs">): ReplayRefusalReason | null {
+  const inputs = row.inputs as FeasibilityInputs | null;
+  const usable = inputs !== null && typeof inputs === "object" && !Array.isArray(inputs);
+  if (row.engine_version !== LAYOVER_ENGINE_VERSION || (usable && inputs.engineVersion !== LAYOVER_ENGINE_VERSION)) {
+    return "ENGINE_VERSION_CHANGED";
+  }
+  if (row.feasibility_version !== LAYOVER_FEASIBILITY_VERSION || (usable && inputs.feasibilityVersion !== LAYOVER_FEASIBILITY_VERSION)) {
+    return "RECORD_SHAPE_CHANGED";
+  }
+  return usable ? null : "INPUTS_UNUSABLE";
 }

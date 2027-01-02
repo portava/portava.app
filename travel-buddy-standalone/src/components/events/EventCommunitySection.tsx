@@ -18,7 +18,7 @@ import { refPlaysAsVideo } from '../../lib/media/videoPosterRef.ts';
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, TextInput } from 'react-native';
-import { ImagePlus, Send, MessageSquare, Image as ImageIcon, Newspaper, Pin } from 'lucide-react-native';
+import { ImagePlus, Send, Pin } from 'lucide-react-native';
 import {
   getEventPosts, createEventPost, getEventMedia, addEventMedia, getEventComments, postEventComment,
   type EventDetail, type EventPost, type EventMediaItem, type EventComment, type EventAuthor,
@@ -28,7 +28,9 @@ import { useMediaPicker } from '../../hooks/useMediaPicker.ts';
 import { canOfferEventContribution } from '../../lib/eventCommunity.ts';
 import { ContentMedia } from '../ui/ContentMedia.tsx';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts'; import { avatar } from '../../theme/tokens.ts';
+import { ShimmerBox } from '../ui/ShimmerBox.tsx'; import { FAULT, PillButton, Section } from './EventKit.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 type Tab = 'posts' | 'photos' | 'comments';
 type Load<T> = { status: 'idle' } | { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; items: T[] };
@@ -44,7 +46,7 @@ function authorName(a: EventAuthor | null | undefined): string {
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' · ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 export function EventCommunitySection({ event }: Props) {
@@ -62,15 +64,15 @@ export function EventCommunitySection({ event }: Props) {
     if (which === 'posts') {
       setPosts({ status: 'loading' });
       const r = await getEventPosts(event.id);
-      setPosts(r.ok && Array.isArray(r.data?.posts) ? { status: 'ready', items: r.data!.posts } : { status: 'error', message: r.message ?? "We couldn't load posts." });
+      setPosts(r.ok && Array.isArray(r.data?.posts) ? { status: 'ready', items: r.data!.posts } : { status: 'error', message: errorCopy(r.message, "We couldn't load posts.") });
     } else if (which === 'photos') {
       setPhotos({ status: 'loading' });
       const r = await getEventMedia(event.id);
-      setPhotos(r.ok && Array.isArray(r.data?.media) ? { status: 'ready', items: r.data!.media } : { status: 'error', message: r.message ?? "We couldn't load photos." });
+      setPhotos(r.ok && Array.isArray(r.data?.media) ? { status: 'ready', items: r.data!.media } : { status: 'error', message: errorCopy(r.message, "We couldn't load photos.") });
     } else {
       setComments({ status: 'loading' });
       const r = await getEventComments(event.id);
-      setComments(r.ok && Array.isArray(r.data?.updates) ? { status: 'ready', items: r.data!.updates } : { status: 'error', message: r.message ?? "We couldn't load comments." });
+      setComments(r.ok && Array.isArray(r.data?.updates) ? { status: 'ready', items: r.data!.updates } : { status: 'error', message: errorCopy(r.message, "We couldn't load comments.") });
     }
   }, [event.id]);
 
@@ -86,7 +88,7 @@ export function EventCommunitySection({ event }: Props) {
     setSendError(null);
     const r = tab === 'posts' ? await createEventPost(event.id, body) : await postEventComment(event.id, body);
     setSending(false);
-    if (!r.ok) { setSendError(r.message ?? 'That did not post. Please try again.'); return; }
+    if (!r.ok) { setSendError(errorCopy(r.message, 'That did not post. Please try again.', UNCONFIRMED_CHANGE)); return; }
     setDraft('');
     loadTab(tab);
   }
@@ -104,55 +106,60 @@ export function EventCommunitySection({ event }: Props) {
     }, { surface: 'event' });
     if (!up.ok || !up.url) {
       setSending(false);
-      setSendError(up.message ?? 'The photo did not upload. Please try again.');
+      setSendError(errorCopy(up.message, 'The photo did not upload. Please try again.'));
       return;
     }
     const r = await addEventMedia(event.id, up.url, 'image');
     setSending(false);
-    if (!r.ok) { setSendError(r.message ?? 'The photo was not added. Please try again.'); return; }
+    if (!r.ok) { setSendError(errorCopy(r.message, 'The photo was not added. Please try again.', UNCONFIRMED_CHANGE)); return; }
     loadTab('photos');
   }
 
-  const TABS: { key: Tab; label: string; Icon: typeof Newspaper }[] = [
-    { key: 'posts', label: 'Posts', Icon: Newspaper },
-    { key: 'photos', label: 'Photos', Icon: ImageIcon },
-    { key: 'comments', label: 'Comments', Icon: MessageSquare },
+  const TABS: { key: Tab; label: string }[] = [
+    { key: 'posts', label: 'Posts' },
+    { key: 'photos', label: 'Photos' },
+    { key: 'comments', label: 'Comments' },
   ];
 
   return (
-    <View style={s.card} testID="event-community">
+    <Section title="From the group" testID="event-community">
       <View style={s.tabs}>
-        {TABS.map(({ key, label, Icon }) => (
+        {TABS.map(({ key, label }) => (
           <Pressable
             key={key}
-            style={[s.tab, tab === key && s.tabOn]}
+            style={({ pressed }) => [s.tab, tab === key && s.tabOn, pressed && s.pressed]}
             onPress={() => switchTab(key)}
             accessibilityRole="tab"
-            accessibilityState={{ selected: tab === key }}
+            accessibilityState={{ selected: tab === key }} {...webState({ selected: tab === key }, 'tab')}
             accessibilityLabel={label}
           >
-            <Icon size={14} color={tab === key ? color.ink : color.mute} />
             <Text style={[s.tabText, tab === key && s.tabTextOn]}>{label}</Text>
           </Pressable>
         ))}
       </View>
 
       {current.status === 'idle' || current.status === 'loading' ? (
-        <ActivityIndicator color={color.signal} style={{ marginVertical: space.lg }} testID="event-community-loading" />
+        <View style={s.waiting} testID="event-community-loading">
+          {tab === 'photos' ? <ShimmerBox height={230} borderRadius={corner.tile} /> : [0, 1].map(at => (
+            <View key={at} style={s.item}>
+              <ShimmerBox height={avatar.s44} width={avatar.s44} borderRadius={avatar.s44 / 2} />
+              <View style={s.waitingLines}><ShimmerBox height={16} width="46%" borderRadius={7} /><ShimmerBox height={16} width="88%" borderRadius={7} /></View>
+            </View>
+          ))}
+        </View>
       ) : current.status === 'error' ? (
-        <View style={s.center} testID="event-community-error">
-          <Text style={s.muted}>{current.message}</Text>
-          <Pressable style={s.retryBtn} onPress={() => loadTab(tab)} accessibilityRole="button" accessibilityLabel="Retry">
-            <Text style={s.retryText}>Retry</Text>
-          </Pressable>
+        <View style={s.failed} testID="event-community-error">
+          <Text style={s.failedText}>{current.message}</Text>
+          <PillButton small tone="ink" label="Retry" accessibilityLabel="Retry" onPress={() => loadTab(tab)} />
         </View>
       ) : tab === 'photos' ? (
         (photos.status === 'ready' && photos.items.length === 0) ? (
-          <Text style={[s.muted, s.emptyLine]} testID="event-community-empty">No photos yet.</Text>
+          <Text style={s.empty} testID="event-community-empty">No photos yet.</Text>
         ) : (
           <View style={s.grid}>
-            {(photos.status === 'ready' ? photos.items : []).map((m) => (
-              <ContentMedia key={m.id} uri={m.media_url} mediaType={m.media_type} style={s.photo} alt={m.caption ?? 'Event photo'}
+            {/* The newest one is large, the others lie in pairs under it */}
+            {(photos.status === 'ready' ? photos.items : []).map((m, at, all) => (
+              <ContentMedia key={m.id} uri={m.media_url} mediaType={m.media_type} style={at === 0 || (at === all.length - 1 && at % 2 === 1) ? s.photoWide : s.photo} alt={m.caption ?? 'Event photo'}
                 photos={photos.status === 'ready' ? photos.items.filter(photo => !refPlaysAsVideo(photo.media_url, { mediaType: photo.media_type })).map(photo => photo.media_url) : undefined} />
             ))}
           </View>
@@ -161,20 +168,20 @@ export function EventCommunitySection({ event }: Props) {
         (() => {
           const items = (tab === 'posts' ? (posts.status === 'ready' ? posts.items : []) : (comments.status === 'ready' ? comments.items : [])) as Array<EventPost | EventComment>;
           if (items.length === 0) {
-            return <Text style={[s.muted, s.emptyLine]} testID="event-community-empty">{tab === 'posts' ? 'No posts yet.' : 'No comments yet.'}</Text>;
+            return <Text style={s.empty} testID="event-community-empty">{tab === 'posts' ? 'No posts yet.' : 'No comments yet.'}</Text>;
           }
           return items.map((it) => {
             const createdAt = 'createdAt' in it ? it.createdAt : it.created_at;
             return (
               <View key={it.id} style={s.item}>
-                <Avatar uri={it.author?.avatarUrl ?? ''} size={28} />
-                <View style={{ flex: 1 }}>
+                <Avatar uri={it.author?.avatarUrl ?? ''} user={it.author} size={avatar.s44} />
+                <View style={s.itemWords}>
                   <View style={s.itemHead}>
                     <Text style={s.author} numberOfLines={1}>{authorName(it.author)}</Text>
-                    {it.pinned ? <Pin size={11} color={color.mute} /> : null}
-                    <Text style={s.time}>{when(createdAt)}</Text>
+                    {it.pinned ? <Pin size={15} color={brand.ink} fill={brand.ink} strokeWidth={2.2} accessible accessibilityLabel="Pinned" /> : null}
                   </View>
                   <Text style={s.body}>{it.body}</Text>
+                  <Text style={s.time}>{when(createdAt)}</Text>
                 </View>
               </View>
             );
@@ -184,23 +191,22 @@ export function EventCommunitySection({ event }: Props) {
 
       {canContribute && (
         tab === 'photos' ? (
-          <Pressable
-            style={[s.photoBtn, sending && { opacity: 0.6 }]}
+          <PillButton
+            tone="soft"
+            icon={ImagePlus}
+            label="Add a photo"
             onPress={addPhoto}
             disabled={sending}
-            accessibilityRole="button"
+            busy={sending}
             accessibilityLabel="Add a photo"
             testID="event-community-add-photo"
-          >
-            {sending ? <ActivityIndicator size="small" color={color.ink} /> : <ImagePlus size={16} color={color.ink} />}
-            <Text style={s.photoBtnText}>Add a photo</Text>
-          </Pressable>
+          />
         ) : (
           <View style={s.composer}>
             <TextInput
               style={s.input}
               placeholder={tab === 'posts' ? 'Share something with everyone going…' : 'Add a comment…'}
-              placeholderTextColor={color.faint}
+              placeholderTextColor={brand.secondary}
               value={draft}
               onChangeText={setDraft}
               maxLength={tab === 'posts' ? 2000 : 1000}
@@ -208,46 +214,47 @@ export function EventCommunitySection({ event }: Props) {
               accessibilityLabel={tab === 'posts' ? 'New post' : 'New comment'}
             />
             <Pressable
-              style={[s.send, (!draft.trim() || sending) && { opacity: 0.5 }]}
+              style={({ pressed }) => [s.send, (!draft.trim() || sending) && s.sendOff, pressed && s.pressed]} hitSlop={4}
               onPress={send}
               disabled={!draft.trim() || sending}
               accessibilityRole="button"
-              accessibilityLabel={tab === 'posts' ? 'Post' : 'Send comment'}
+              accessibilityLabel={tab === 'posts' ? 'Post' : 'Send comment'} accessibilityState={{ busy: sending }}
               testID="event-community-send"
             >
-              {sending ? <ActivityIndicator size="small" color={color.onInk} /> : <Send size={16} color={color.onInk} />}
+              {sending ? <ActivityIndicator size="small" color={brand.paper} /> : <Send size={20} color={brand.paper} strokeWidth={2.3} />}
             </Pressable>
           </View>
         )
       )}
       {sendError ? <Text style={s.error} testID="event-community-send-error">{sendError}</Text> : null}
-    </View>
+    </Section>
   );
 }
 
 const s = StyleSheet.create({
-  card:     { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm },
-  tabs:     { flexDirection: 'row', gap: space.xs, marginBottom: space.xs },
-  tab:      { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze },
-  tabOn:    { borderColor: color.ink },
-  tabText:  { ...t.small, color: color.mute, fontWeight: '600' },
-  tabTextOn:{ color: color.ink, fontWeight: '700' },
-  center:   { alignItems: 'center', gap: space.sm, paddingVertical: space.md },
-  muted:    { ...t.small, color: color.mute, textAlign: 'center' },
-  emptyLine:{ paddingVertical: space.md },
-  retryBtn: { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
-  retryText:{ ...t.small, color: color.onInk, fontWeight: '700' },
-  item:     { flexDirection: 'row', gap: space.sm, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  itemHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  author:   { ...t.small, color: color.ink, fontWeight: '700', flexShrink: 1 },
-  time:     { ...t.small, color: color.mute, fontSize: 11 },
-  body:     { ...t.body, color: color.ink, marginTop: 2 },
-  grid:     { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  photo:    { width: '32%', height: 104, borderRadius: radius.sm },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, marginTop: space.xs },
-  input:    { flex: 1, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, color: color.ink, maxHeight: 120 },
-  send:     { backgroundColor: color.signal, borderRadius: radius.pill, padding: space.sm + 2 },
-  photoBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingVertical: space.sm, marginTop: space.xs },
-  photoBtnText: { ...t.body, color: color.ink, fontWeight: '600' },
-  error:    { ...t.small, color: '#DC2626' },
+  pressed:   { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  tabs:      { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+  tab:       { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22, backgroundColor: brand.soft },
+  tabOn:     { backgroundColor: brand.ink },
+  tabText:   { fontSize: 16, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  tabTextOn: { color: brand.paper },
+  waiting:   { gap: 20 },
+  waitingLines: { flex: 1, gap: 10, paddingTop: 3 },
+  failed:    { gap: 14, borderRadius: corner.ticket, padding: 20, backgroundColor: brand.soft },
+  failedText:{ fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: brand.ink },
+  empty:     { fontSize: 19, lineHeight: 26, fontWeight: '700', letterSpacing: -0.4, color: brand.secondary, paddingVertical: 8 },
+  item:      { flexDirection: 'row', gap: 14, marginBottom: 6 },
+  itemWords: { flex: 1, gap: 2 },
+  itemHead:  { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  author:    { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.3, color: brand.ink, flexShrink: 1 },
+  time:      { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.secondary, fontVariant: ['tabular-nums'] },
+  body:      { fontSize: 17, lineHeight: 24, letterSpacing: -0.25, color: brand.ink },
+  grid:      { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  photo:     { width: '48.7%', height: 160, borderRadius: corner.tile },
+  photoWide: { width: '100%', height: 240, borderRadius: corner.tile },
+  composer:  { flexDirection: 'row', alignItems: 'flex-end', gap: 10, marginTop: 4 },
+  input:     { flex: 1, minHeight: 52, maxHeight: 132, borderRadius: 26, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14, fontSize: 17, lineHeight: 23, letterSpacing: -0.25, color: brand.ink, backgroundColor: brand.soft },
+  send:      { width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink },
+  sendOff:   { opacity: 0.4 },
+  error:     { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: FAULT },
 });

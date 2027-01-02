@@ -128,6 +128,13 @@ describe('§6 blue dot — the real map canvas', () => {
     expect(screen.queryByText('Loading places…')).toBeNull();
   });
 
+  it('counts the places that arrive with the other pins', async () => {
+    const view = await render(<DiscoveryMapView fallbackLat={LAT} fallbackLng={LNG} places={[]} projectedPlaces={1} onSelectPlace={() => {}} />);
+    expect(screen.getByText('1 place')).toBeTruthy();
+    await view.rerender(<DiscoveryMapView fallbackLat={LAT} fallbackLng={LNG} places={[PLACE]} projectedPlaces={2} onSelectPlace={() => {}} />);
+    expect(screen.getByText('3 places')).toBeTruthy();
+  });
+
   it('keeps the basemap with an actionable retry when the place read fails', async () => {
     const retry = jest.fn();
     await render(<DiscoveryMapView fallbackLat={LAT} fallbackLng={LNG} places={[]} placesError="Offline" onRetryPlaces={retry} onSelectPlace={() => {}} />);
@@ -136,6 +143,16 @@ describe('§6 blue dot — the real map canvas', () => {
     expect(screen.queryByText('0 places')).toBeNull();
     await fireEvent.press(screen.getByLabelText('Retry loading places'));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('has one or two words for it where there is little room, reads them out in full, and says nothing about places that were not asked for', async () => {
+    const map = (over: object) => <DiscoveryMapView fallbackLat={LAT} fallbackLng={LNG} places={[]} onSelectPlace={() => {}} narrow {...over} />;
+    const view = await render(map({ placesError: 'Offline' }));
+    expect(screen.getByText('Not loaded').props.accessibilityLabel).toBe('Places did not load');
+    await view.rerender(map({ placesLoading: true }));
+    expect(screen.getByText('Loading…').props.accessibilityLabel).toBe('Loading places…');
+    await view.rerender(map({ placesAsked: false }));
+    expect(screen.queryByText(/place|load/i)).toBeNull();
   });
 
   it('draws the viewer with no entities and no places on the map at all', async () => {

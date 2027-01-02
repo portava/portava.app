@@ -1,47 +1,22 @@
 /**
- * Admin — AI Visuals Dashboard.
+ * Admin: AI visuals Dashboard.
  *
  * Three tabs: Overview (stats + kill-switches), Pending Review, History.
  * Gated by admin role + ai_visual_admin_review_enabled feature flag.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Image,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { CachedImage } from '../../../src/components/CachedImage';
-import { router, useFocusEffect } from 'expo-router';
-import {
-  ArrowLeft,
-  CheckCircle,
-  XCircle,
-  AlertTriangle,
-  Clock,
-  Zap,
-  BarChart2,
-  RefreshCw,
-  Trash2,
-  Eye,
-  Ban,
-  ChevronDown,
-  ChevronUp,
-  Search,
-  X,
-} from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { SavingSwitch } from '../../../src/components/ui/SavingSwitch.tsx';
+import { useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { Ban, Check, ChevronDown, ChevronUp, History, RefreshCw, Trash2, X } from 'lucide-react-native';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { color, space, radius, type as t, dot} from '../../../src/theme/tokens';
+import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
+import {
+  AdminActions, AdminBars, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminFigures, AdminFilters, AdminLoading, AdminNotice, AdminPage, AdminPanel, AdminRow, AdminRowHead, AdminScroll, AdminSearch, AdminSection, AdminSheet, StatusWord, adminLook, inWords, switchLook, type AdminTone,
+} from '../../../src/components/admin/AdminKit';
+import { AdminPicture, AdminThumb } from '../../../src/components/admin/AdminPicture';
+import { brand } from '../../../src/theme/brand';
+import { space } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getVisualStats,
   getPendingReview,
@@ -63,16 +38,16 @@ function fmt(n: number): string {
 }
 
 function fmtDuration(ms: number | null): string {
-  if (ms === null) return '—';
+  if (ms === null) return 'Not known';
   if (ms < 1000) return `${ms}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
 function fmtDate(iso: string | null | undefined): string {
-  if (!iso) return '—';
+  if (!iso) return 'Not known';
   const d = new Date(iso);
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) +
-    ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
 function timeAgo(iso: string): string {
@@ -87,18 +62,6 @@ function timeAgo(iso: string): string {
 }
 
 type TabKey = 'overview' | 'pending' | 'history';
-
-// ── Stat card ─────────────────────────────────────────────────────────────────
-
-function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <View style={sc.statCard}>
-      <Text style={sc.statValue}>{value}</Text>
-      <Text style={sc.statLabel}>{label}</Text>
-      {!!sub && <Text style={sc.statSub}>{sub}</Text>}
-    </View>
-  );
-}
 
 // ── Kill-switch toggle ────────────────────────────────────────────────────────
 
@@ -131,30 +94,37 @@ function KillSwitchRow({
   };
 
   return (
-    <View style={sc.ksRow}>
-      <View style={{ flex: 1 }}>
-        <Text style={sc.ksLabel}>{label}</Text>
-        <Text style={sc.ksSub}>{flagKey}</Text>
+    <View style={look.switchRow}>
+      <View style={look.switchWords}>
+        <Text style={adminLook.bodyStrong}>{label}</Text>
+        <Text style={adminLook.code}>{flagKey}</Text>
       </View>
-      {busy ? (
-        <ActivityIndicator size="small" color={color.signal ?? color.ink} />
-      ) : (
-        <Switch
-          value={value}
-          onValueChange={handleChange}
-          trackColor={{ true: '#10B981', false: color.haze }}
-          thumbColor="#fff"
-        />
+      {busy && (
+        <ActivityIndicator size="small" color={brand.ink} />
       )}
+      <Text style={adminLook.strong}>{value ? 'On' : 'Off'}</Text>
+      <SavingSwitch
+        accessibilityLabel={label}
+        value={value}
+        disabled={busy} busy={busy}
+        onValueChange={handleChange}
+        {...switchLook}
+      />
     </View>
   );
 }
 
 // ── Visual detail sheet ───────────────────────────────────────────────────────
 
+/** `uncertain`: no answer came, so it may or may not have been done. */
+type Action = (id: string) => Promise<{ ok: boolean; uncertain?: boolean }>;
+
 function VisualDetailSheet({
   visual,
   visible,
+  unsure,
+  busy,
+  onAct,
   onClose,
   onVerify,
   onDisable,
@@ -164,15 +134,19 @@ function VisualDetailSheet({
 }: {
   visual: AdminVisual | null;
   visible: boolean;
+  /** Its last action got no answer: what stands in the sheet was read before it. */
+  unsure: boolean;
+  /** The action on this visual that waits for its answer. */
+  busy: string | null;
+  /** Runs an action. The sheet stays open when it failed. */
+  onAct: (id: string, key: string, fn: Action) => Promise<void>;
   onClose: () => void;
-  onVerify:      (id: string) => Promise<void>;
-  onDisable:     (id: string) => Promise<void>;
-  onRegenerate:  (id: string) => Promise<void>;
-  onBlockEntity: (id: string) => Promise<void>;
-  onDelete:      (id: string) => Promise<void>;
+  onVerify:      Action;
+  onDisable:     Action;
+  onRegenerate:  Action;
+  onBlockEntity: Action;
+  onDelete:      Action;
 }) {
-  const insets = useSafeAreaInsets();
-  const [busy, setBusy] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
 
   if (!visual) return null;
@@ -181,219 +155,88 @@ function VisualDetailSheet({
   const prompt   = visual.final_prompt ?? visual.finalPrompt ?? null;
   const snapshot = visual.input_snapshot ?? visual.inputSnapshot ?? null;
 
-  const act = async (key: string, fn: () => Promise<void>) => {
-    setBusy(key);
-    try { await fn(); } finally { setBusy(null); }
-  };
+  const act = (key: string, fn: Action) => { void onAct(visual.id, key, fn); };
+
+  const failure = visual.failure_code ?? visual.failureCode, attempts = visual.attempt_count ?? visual.attemptCount ?? 0;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sc.backdrop} onPress={onClose} />
-      <View style={[sc.sheet, { paddingBottom: insets.bottom + space.md }]}>
-        {/* Header */}
-        <View style={sc.sheetHeader}>
-          <Text style={sc.sheetTitle} numberOfLines={1}>
-            Visual Detail
+    <AdminSheet visible={visible} title="Visual detail" onClose={onClose}
+      foot={
+        <AdminActions style={look.foot}>
+          {visual.status === 'ready' && !visual.verifiedAt && (
+            <AdminButton tone="primary" icon={Check} label="Mark verified" onPress={() => act('verify', onVerify)} disabled={!!busy} busy={busy === 'verify'} />
+          )}
+          <AdminButton icon={RefreshCw} label="Regenerate" onPress={() => act('regen', onRegenerate)} disabled={!!busy} busy={busy === 'regen'} />
+          <AdminButton tone="danger" icon={Ban} label="Disable" accessibilityLabel="Disable visual" onPress={() => act('disable', onDisable)} disabled={!!busy} busy={busy === 'disable'} />
+          <AdminButton tone="danger" icon={X} label="Block entity" disabled={!!busy} busy={busy === 'block'}
+            onPress={() =>
+              Alert.alert('Block entity?', 'This will block all visuals for this entity and prevent future generation.', [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Block entity',
+                  style: 'destructive',
+                  onPress: () => act('block', onBlockEntity),
+                },
+              ])
+            } />
+          <AdminButton tone="danger" icon={Trash2} label="Delete" disabled={!!busy} busy={busy === 'delete'}
+            onPress={() =>
+              Alert.alert('Delete visual?', 'This permanently removes the record.', [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete',
+                  style: 'destructive',
+                  onPress: () => act('delete', onDelete),
+                },
+              ])
+            } />
+        </AdminActions>
+      }
+    >
+      {unsure ? <AdminNotice tone="warn" polite testID="visual-unsure">The last change got no answer, so it may already be done. What stands here was read before it. Close this sheet to see the list, which is read again.</AdminNotice> : null}
+      {/* Image */}
+      {!!imageUrl && <AdminPicture uri={imageUrl} label="Generated visual" />}
+
+      {/* Meta */}
+      <AdminFacts selectable facts={[
+        ['Entity', `${inWords(visual.entity_type)} / ${visual.entity_id}`],
+        ['Purpose', inWords(visual.purpose ?? '')],
+        ['Status', <VisualStatus key="status" status={visual.status} />],
+        ['Provider', `${visual.provider}${visual.model ? ` / ${visual.model}` : ''}`],
+        ['Style', inWords(visual.style ?? '')],
+        ['Attempts', attempts],
+        ['Generated', fmtDate(visual.generated_at ?? visual.generatedAt)],
+        ['Verified', visual.verifiedAt ? fmtDate(visual.verifiedAt) : 'Not yet'],
+        !!failure && ['Failure', [failure, visual.failure_message ?? visual.failureMessage].filter(Boolean).join(': '), 'bad'],
+      ]} />
+
+      {/* Derivative URLs */}
+      {!!visual.derivativeUrls && (
+        <AdminSection title="Derivative URLs">
+          <AdminFacts selectable facts={Object.entries(visual.derivativeUrls).map(([key, url]) => url ? [inWords(key), url] as const : null)} />
+        </AdminSection>
+      )}
+
+      {/* Prompt (admin-only) */}
+      {!!prompt && (
+        <AdminSection title="Prompt snapshot" right={<AdminButton icon={expanded ? ChevronUp : ChevronDown} label={expanded ? 'Hide' : 'Show'} accessibilityLabel={expanded ? 'Hide the prompt snapshot' : 'Show the prompt snapshot'} onPress={() => setExpanded((v) => !v)} />}>
+          {expanded && (
+            <Text style={adminLook.body} selectable>
+              {prompt}
+            </Text>
+          )}
+        </AdminSection>
+      )}
+
+      {/* Input snapshot (admin-only) */}
+      {!!snapshot && expanded && (
+        <AdminSection title="Input snapshot">
+          <Text style={adminLook.code} selectable>
+            {JSON.stringify(snapshot, null, 2)}
           </Text>
-          <Pressable onPress={onClose} hitSlop={10} style={sc.closeBtn}>
-            <X size={20} color={color.ink} />
-          </Pressable>
-        </View>
-
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
-          {/* Image */}
-          {!!imageUrl && (
-            <CachedImage
-              source={{ uri: imageUrl }}
-              style={sc.sheetImage}
-              resizeMode="cover"
-              accessibilityLabel="Generated visual"
-            />
-          )}
-
-          {/* Meta */}
-          <View style={sc.sheetMeta}>
-            <Text style={sc.sheetMetaRow}>
-              <Text style={sc.sheetMetaKey}>Entity: </Text>
-              <Text style={sc.sheetMetaVal}>{visual.entity_type} / {visual.entity_id}</Text>
-            </Text>
-            <Text style={sc.sheetMetaRow}>
-              <Text style={sc.sheetMetaKey}>Purpose: </Text>
-              <Text style={sc.sheetMetaVal}>{visual.purpose}</Text>
-            </Text>
-            <Text style={sc.sheetMetaRow}>
-              <Text style={sc.sheetMetaKey}>Status: </Text>
-              <Text style={sc.sheetMetaVal}>{visual.status}</Text>
-            </Text>
-            <Text style={sc.sheetMetaRow}>
-              <Text style={sc.sheetMetaKey}>Provider: </Text>
-              <Text style={sc.sheetMetaVal}>{visual.provider}{visual.model ? ` / ${visual.model}` : ''}</Text>
-            </Text>
-            <Text style={sc.sheetMetaRow}>
-              <Text style={sc.sheetMetaKey}>Style: </Text>
-              <Text style={sc.sheetMetaVal}>{visual.style}</Text>
-            </Text>
-            <Text style={sc.sheetMetaRow}>
-              <Text style={sc.sheetMetaKey}>Attempts: </Text>
-              <Text style={sc.sheetMetaVal}>{visual.attempt_count ?? visual.attemptCount ?? 0}</Text>
-            </Text>
-            <Text style={sc.sheetMetaRow}>
-              <Text style={sc.sheetMetaKey}>Generated: </Text>
-              <Text style={sc.sheetMetaVal}>{fmtDate(visual.generated_at ?? visual.generatedAt)}</Text>
-            </Text>
-            <Text style={sc.sheetMetaRow}>
-              <Text style={sc.sheetMetaKey}>Verified: </Text>
-              <Text style={sc.sheetMetaVal}>{visual.verifiedAt ? fmtDate(visual.verifiedAt) : '—'}</Text>
-            </Text>
-            {!!(visual.failure_code ?? visual.failureCode) && (
-              <Text style={sc.sheetMetaRow}>
-                <Text style={sc.sheetMetaKey}>Failure: </Text>
-                <Text style={[sc.sheetMetaVal, { color: '#EF4444' }]}>
-                  {visual.failure_code ?? visual.failureCode} — {visual.failure_message ?? visual.failureMessage}
-                </Text>
-              </Text>
-            )}
-          </View>
-
-          {/* Derivative URLs */}
-          {!!visual.derivativeUrls && (
-            <View style={sc.section}>
-              <Text style={sc.sectionTitle}>Derivative URLs</Text>
-              {Object.entries(visual.derivativeUrls).map(([key, url]) =>
-                url ? (
-                  <Text key={key} style={sc.urlRow} numberOfLines={1}>
-                    <Text style={sc.urlKey}>{key}: </Text>
-                    <Text style={sc.urlVal}>{url}</Text>
-                  </Text>
-                ) : null,
-              )}
-            </View>
-          )}
-
-          {/* Prompt (admin-only) */}
-          {!!prompt && (
-            <View style={sc.section}>
-              <Pressable
-                style={sc.expandRow}
-                onPress={() => setExpanded((v) => !v)}
-                accessibilityRole="button"
-              >
-                <Text style={sc.sectionTitle}>Prompt snapshot</Text>
-                {expanded ? (
-                  <ChevronUp size={16} color={color.mute ?? color.ink} />
-                ) : (
-                  <ChevronDown size={16} color={color.mute ?? color.ink} />
-                )}
-              </Pressable>
-              {expanded && (
-                <Text style={sc.promptText} selectable>
-                  {prompt}
-                </Text>
-              )}
-            </View>
-          )}
-
-          {/* Input snapshot (admin-only) */}
-          {!!snapshot && expanded && (
-            <View style={sc.section}>
-              <Text style={sc.sectionTitle}>Input snapshot</Text>
-              <Text style={sc.promptText} selectable>
-                {JSON.stringify(snapshot, null, 2)}
-              </Text>
-            </View>
-          )}
-
-          {/* Actions */}
-          <View style={sc.actionsGrid}>
-            {visual.status === 'ready' && !visual.verifiedAt && (
-              <Pressable
-                style={[sc.actionBtn, sc.actionGreen]}
-                onPress={() => act('verify', () => onVerify(visual.id).then(onClose))}
-                disabled={!!busy}
-                accessibilityLabel="Mark verified"
-              >
-                {busy === 'verify' ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <CheckCircle size={16} color="#fff" />
-                )}
-                <Text style={sc.actionBtnText}>Mark verified</Text>
-              </Pressable>
-            )}
-            <Pressable
-              style={[sc.actionBtn, sc.actionRed]}
-              onPress={() => act('disable', () => onDisable(visual.id).then(onClose))}
-              disabled={!!busy}
-              accessibilityLabel="Disable visual"
-            >
-              {busy === 'disable' ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Ban size={16} color="#fff" />
-              )}
-              <Text style={sc.actionBtnText}>Disable</Text>
-            </Pressable>
-            <Pressable
-              style={[sc.actionBtn, sc.actionBlue]}
-              onPress={() => act('regen', () => onRegenerate(visual.id).then(onClose))}
-              disabled={!!busy}
-              accessibilityLabel="Regenerate"
-            >
-              {busy === 'regen' ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <RefreshCw size={16} color="#fff" />
-              )}
-              <Text style={sc.actionBtnText}>Regenerate</Text>
-            </Pressable>
-            <Pressable
-              style={[sc.actionBtn, sc.actionOrange]}
-              onPress={() =>
-                Alert.alert('Block entity?', 'This will block all visuals for this entity and prevent future generation.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Block entity',
-                    style: 'destructive',
-                    onPress: () => act('block', () => onBlockEntity(visual.id).then(onClose)),
-                  },
-                ])
-              }
-              disabled={!!busy}
-              accessibilityLabel="Block entity"
-            >
-              {busy === 'block' ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <XCircle size={16} color="#fff" />
-              )}
-              <Text style={sc.actionBtnText}>Block entity</Text>
-            </Pressable>
-            <Pressable
-              style={[sc.actionBtn, sc.actionGray]}
-              onPress={() =>
-                Alert.alert('Delete visual?', 'This permanently removes the record.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: () => act('delete', () => onDelete(visual.id).then(onClose)),
-                  },
-                ])
-              }
-              disabled={!!busy}
-              accessibilityLabel="Delete"
-            >
-              {busy === 'delete' ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Trash2 size={16} color="#fff" />
-              )}
-              <Text style={sc.actionBtnText}>Delete</Text>
-            </Pressable>
-          </View>
-        </ScrollView>
-      </View>
-    </Modal>
+        </AdminSection>
+      )}
+    </AdminSheet>
   );
 }
 
@@ -406,37 +249,20 @@ function PendingRow({
   visual: AdminVisual;
   onPress: () => void;
 }) {
-  const thumb = visual.source_image_url ?? visual.sourceImageUrl ?? null;
+  'use no memo'; const thumb = visual.source_image_url ?? visual.sourceImageUrl ?? null;
   return (
-    <Pressable style={({ pressed }) => [sc.listRow, pressed && { opacity: 0.7 }]} onPress={onPress}>
-      {!!thumb && (
-        <Image source={{ uri: thumb }} style={sc.thumb} resizeMode="cover" />
-      )}
-      {!thumb && <View style={[sc.thumb, { backgroundColor: color.haze }]} />}
-      <View style={{ flex: 1 }}>
-        <Text style={sc.rowTitle} numberOfLines={1}>
-          {visual.placeName ?? visual.entity_id}
-        </Text>
-        {!!visual.placeCategory && (
-          <Text style={sc.rowSub}>{visual.placeCategory}</Text>
-        )}
-        <Text style={sc.rowSub}>{timeAgo(visual.created_at ?? visual.createdAt)}</Text>
-      </View>
-      <Eye size={18} color={color.mute ?? color.ink} />
-    </Pressable>
+    <AdminRow onPress={onPress} lead={<AdminThumb uri={thumb} />}
+      title={visual.placeName ?? visual.entity_id}
+      sub={[visual.placeCategory && inWords(visual.placeCategory), timeAgo(visual.created_at ?? visual.createdAt)].filter(Boolean).join(' · ')}
+    />
   );
 }
 
 // ── History row ────────────────────────────────────────────────────────────────
 
-const STATUS_COLORS: Record<string, string> = {
-  ready:      '#10B981',
-  failed:     '#EF4444',
-  blocked:    '#F59E0B',
-  replaced:   '#6B7280',
-  queued:     '#3B82F6',
-  generating: '#8B5CF6',
-};
+const STATUS_TONES: Record<string, AdminTone> = { ready: 'good', failed: 'bad', blocked: 'bad', replaced: 'off', queued: 'wait', generating: 'on' };
+const VisualStatus = ({ status }: { status: string }) => <StatusWord tone={STATUS_TONES[status] ?? 'off'} label={inWords(status)} />;
+const HISTORY_COLUMNS = [{ label: 'Purpose' }, { label: 'Provider' }, { label: 'Made', share: 1.1 }] as const;
 
 function HistoryRow({
   visual,
@@ -445,19 +271,16 @@ function HistoryRow({
   visual: AdminVisual;
   onPress: () => void;
 }) {
-  const dotColor = STATUS_COLORS[visual.status] ?? '#9CA3AF';
   return (
-    <Pressable style={({ pressed }) => [sc.listRow, pressed && { opacity: 0.7 }]} onPress={onPress}>
-      <View style={[sc.statusDot, { backgroundColor: dotColor }]} />
-      <View style={{ flex: 1 }}>
-        <Text style={sc.rowTitle} numberOfLines={1}>
-          {visual.entity_type} · {visual.entity_id.slice(0, 8)}…
-        </Text>
-        <Text style={sc.rowSub}>{visual.purpose} · {visual.provider}</Text>
-        <Text style={sc.rowSub}>{fmtDate(visual.created_at ?? visual.createdAt)}</Text>
-      </View>
-      <Text style={[sc.statusBadge, { color: dotColor }]}>{visual.status}</Text>
-    </Pressable>
+    <AdminRow onPress={onPress}
+      title={`${inWords(visual.entity_type)} · ${visual.entity_id.slice(0, 8)}…`}
+      status={<VisualStatus status={visual.status} />}
+      cells={[
+        { ...HISTORY_COLUMNS[0], value: inWords(visual.purpose ?? '') },
+        { ...HISTORY_COLUMNS[1], value: visual.provider },
+        { ...HISTORY_COLUMNS[2], value: fmtDate(visual.created_at ?? visual.createdAt) },
+      ]}
+    />
   );
 }
 
@@ -465,6 +288,7 @@ function HistoryRow({
 
 function OverviewTab({
   stats,
+  oldSince,
   loading,
   refreshing,
   onRefresh,
@@ -472,185 +296,139 @@ function OverviewTab({
   onToggleFlag,
 }: {
   stats: VisualStats | null;
+  /** When the figures on the screen were read, once a later request has failed. */
+  oldSince: string | null;
   loading: boolean;
   refreshing: boolean;
   onRefresh: () => void;
   flagBusy: Record<string, boolean>;
   onToggleFlag: (flag: string, next: boolean) => void;
 }) {
-  if (loading) {
-    return (
-      <View style={sc.center}>
-        <ActivityIndicator color={color.ink} />
-      </View>
-    );
-  }
+  if (loading) return <AdminLoading label="Loading the overview" />;
 
+  // Zeros and switches that look off would be read as facts.
+  if (!stats) return <AdminError message="The overview could not be loaded, so the switches cannot be shown." onRetry={onRefresh} retryLabel="Retry" />;
+
+  const provider = { healthy: ['good', 'Healthy'], degraded: ['wait', 'Degraded'] }[stats.providerStatus as string] as [AdminTone, string] | undefined ?? ['bad', inWords(stats.providerStatus)] as [AdminTone, string];
   return (
-    <ScrollView
-      contentContainerStyle={sc.overviewContent}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-    >
+    <AdminScroll refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />}>
+      {oldSince ? (
+        <AdminNotice tone="warn" polite testID="visuals-stats-old" action={<AdminButton icon={RefreshCw} label="Try again" onPress={() => { if (!refreshing) onRefresh(); }} busy={refreshing} />}>
+          {`The last request failed. These figures and switches are from ${fmtDate(oldSince)}.`}
+        </AdminNotice>
+      ) : null}
+
       {/* Provider status banner */}
-      {stats && (
-        <View
-          style={[
-            sc.providerBanner,
-            {
-              backgroundColor:
-                stats.providerStatus === 'healthy' ? '#D1FAE5'
-                  : stats.providerStatus === 'degraded' ? '#FEF3C7'
-                  : '#FEE2E2',
-            },
-          ]}
-        >
-          <View style={[sc.statusDot, {
-            backgroundColor:
-              stats.providerStatus === 'healthy' ? '#10B981'
-                : stats.providerStatus === 'degraded' ? '#F59E0B'
-                : '#EF4444',
-          }]} />
-          <Text style={sc.providerBannerText}>
-            Provider: {stats.providerStatus.toUpperCase()}
-            {'  ·  '}Queue: {fmt(stats.queueDepth)} job{stats.queueDepth !== 1 ? 's' : ''}
-          </Text>
-        </View>
-      )}
+      <AdminPanel>
+        <AdminFacts columns facts={[
+          ['Provider', <StatusWord key="provider" tone={provider[0]} label={provider[1]} />],
+          ['Queue', `${fmt(stats.queueDepth)} job${stats.queueDepth !== 1 ? 's' : ''}`],
+        ]} />
+      </AdminPanel>
 
       {/* Stats grid */}
-      <View style={sc.statsGrid}>
-        <StatCard
-          label="Today"
-          value={fmt(stats?.generationsToday ?? 0)}
-          sub="generations"
-        />
-        <StatCard
-          label="This week"
-          value={fmt(stats?.generationsWeek ?? 0)}
-          sub="generations"
-        />
-        <StatCard
-          label="Success"
-          value={fmt(stats?.byStatus.success ?? 0)}
-        />
-        <StatCard
-          label="Failed"
-          value={fmt(stats?.byStatus.failed ?? 0)}
-        />
-        <StatCard
-          label="Blocked"
-          value={fmt(stats?.byStatus.blocked ?? 0)}
-        />
-        <StatCard
-          label="Reused"
-          value={fmt(stats?.byStatus.reused ?? 0)}
-        />
-        <StatCard
-          label="Avg attempts"
-          value={String(stats?.avgAttemptsPerSuccess ?? '—')}
-          sub="per success"
-        />
-        <StatCard
-          label="Est. cost"
-          value={`$${(stats?.estimatedCostThisMonth ?? 0).toFixed(2)}`}
-          sub={`this month · $${(stats?.costPerImage ?? 0.04).toFixed(2)}/img`}
-        />
-        <StatCard
-          label="Avg duration"
-          value={fmtDuration(stats?.avgGenerationDurationMs ?? null)}
-        />
-        <StatCard
-          label="Regen rate"
-          value={`${((stats?.regenerationRate ?? 0) * 100).toFixed(1)}%`}
-        />
-      </View>
+      <AdminFigures figures={[
+        { label: 'Today', value: fmt(stats.generationsToday ?? 0), note: 'generations' },
+        { label: 'This week', value: fmt(stats.generationsWeek ?? 0), note: 'generations' },
+        { label: 'Success', value: fmt(stats.byStatus.success ?? 0) },
+        { label: 'Failed', value: fmt(stats.byStatus.failed ?? 0) },
+        { label: 'Blocked', value: fmt(stats.byStatus.blocked ?? 0) },
+        { label: 'Reused', value: fmt(stats.byStatus.reused ?? 0) },
+        { label: 'Average attempts', value: String(stats.avgAttemptsPerSuccess ?? 'Not known'), note: 'per success' },
+        { label: 'Estimated cost', value: `$${(stats.estimatedCostThisMonth ?? 0).toFixed(2)}`, note: `this month, $${(stats.costPerImage ?? 0.04).toFixed(2)} an image` },
+        { label: 'Average duration', value: fmtDuration(stats.avgGenerationDurationMs ?? null) },
+        { label: 'Made again', value: `${((stats.regenerationRate ?? 0) * 100).toFixed(1)}%` },
+      ]} />
+
+      {/* Kill switches */}
+      <AdminSection title="Kill switches" note="Toggle these flags to enable or disable AI visual generation globally. Changes take effect on the next generation request.">
+        <AdminPanel>
+          <KillSwitchRow
+            label="AI provider"
+            flagKey="ai_visual_provider_enabled"
+            value={stats.providerEnabled ?? false}
+            onToggle={onToggleFlag}
+            busy={!!flagBusy['ai_visual_provider_enabled']}
+          />
+          <KillSwitchRow
+            label="Event headers"
+            flagKey="ai_event_headers_enabled"
+            value={stats.eventHeadersEnabled ?? false}
+            onToggle={onToggleFlag}
+            busy={!!flagBusy['ai_event_headers_enabled']}
+          />
+          <KillSwitchRow
+            label="Place headers"
+            flagKey="ai_place_headers_enabled"
+            value={stats.placeHeadersEnabled ?? false}
+            onToggle={onToggleFlag}
+            busy={!!flagBusy['ai_place_headers_enabled']}
+          />
+        </AdminPanel>
+      </AdminSection>
 
       {/* By entity type */}
-      {stats?.byType && Object.keys(stats.byType).length > 0 && (
-        <View style={sc.section}>
-          <Text style={sc.sectionTitle}>By entity type</Text>
-          {Object.entries(stats.byType).map(([type, count]) => (
-            <View key={type} style={sc.typeRow}>
-              <Text style={sc.typeLabel}>{type}</Text>
-              <Text style={sc.typeCount}>{fmt(count)}</Text>
-            </View>
-          ))}
-        </View>
+      {stats.byType && Object.keys(stats.byType).length > 0 && (
+        <AdminSection title="By entity type">
+          <AdminBars rows={Object.entries(stats.byType).map(([type, count]) => ({ label: inWords(type), value: count, words: fmt(count) }))} />
+        </AdminSection>
       )}
 
       {/* Top styles */}
-      {stats?.topStyles && stats.topStyles.length > 0 && (
-        <View style={sc.section}>
-          <Text style={sc.sectionTitle}>Top styles</Text>
-          {stats.topStyles.map(({ style, count }) => (
-            <View key={style} style={sc.typeRow}>
-              <Text style={sc.typeLabel}>{style}</Text>
-              <Text style={sc.typeCount}>{fmt(count)}</Text>
-            </View>
-          ))}
-        </View>
+      {stats.topStyles && stats.topStyles.length > 0 && (
+        <AdminSection title="Top styles">
+          <AdminBars rows={stats.topStyles.map(({ style, count }) => ({ label: inWords(style), value: count, words: fmt(count) }))} />
+        </AdminSection>
       )}
-
-      {/* Kill switches */}
-      <View style={sc.section}>
-        <Text style={sc.sectionTitle}>Kill switches</Text>
-        <Text style={sc.sectionSub}>Toggle these flags to enable or disable AI visual generation globally. Changes take effect on the next generation request.</Text>
-        <KillSwitchRow
-          label="AI provider"
-          flagKey="ai_visual_provider_enabled"
-          value={stats?.providerEnabled ?? false}
-          onToggle={onToggleFlag}
-          busy={!!flagBusy['ai_visual_provider_enabled']}
-        />
-        <View style={sc.divider} />
-        <KillSwitchRow
-          label="Event headers"
-          flagKey="ai_event_headers_enabled"
-          value={stats?.eventHeadersEnabled ?? false}
-          onToggle={onToggleFlag}
-          busy={!!flagBusy['ai_event_headers_enabled']}
-        />
-        <View style={sc.divider} />
-        <KillSwitchRow
-          label="Place headers"
-          flagKey="ai_place_headers_enabled"
-          value={stats?.placeHeadersEnabled ?? false}
-          onToggle={onToggleFlag}
-          busy={!!flagBusy['ai_place_headers_enabled']}
-        />
-      </View>
-    </ScrollView>
+    </AdminScroll>
   );
 }
 
 // ── Pending Review tab ─────────────────────────────────────────────────────────
 
+/** Reads a list again after an action on one of its visuals, so that it does not go on showing what was. */
+function useReadAgain(changes: number, read: () => void) {
+  const seen = useRef(changes);
+  useEffect(() => { if (seen.current !== changes) { seen.current = changes; read(); } }, [changes, read]);
+}
+
 function PendingReviewTab({
   onSelect,
+  changes,
 }: {
   onSelect: (v: AdminVisual) => void;
+  changes: number;
 }) {
   const [visuals, setVisuals] = useState<AdminVisual[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const load = useCallback(async (p = 1, append = false) => {
-    if (!append) setLoading(true);
+  const turn = useRef(0), again = useRef(false), wanted = useRef(false); // `again`: the first page is read once more under the rows, and the next one waits, `wanted`
+
+  const load = useCallback(async function read(p = 1, append = false, quiet = false): Promise<void> {
+    if (append && again.current) { wanted.current = true; return; }
+    const mine = ++turn.current; again.current = quiet;
+    if (!append && !quiet) setLoading(true);
     const res = await getPendingReview({ page: p, limit: 30 });
+    if (mine !== turn.current) return; // a newer read took its place
+    const next = wanted.current; again.current = wanted.current = false;
     if (res.ok) {
       setVisuals((prev) => append ? [...prev, ...res.data.visuals] : res.data.visuals);
       setTotal(res.data.total);
       setPage(p);
     }
+    setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
-    setLoadingMore(false);
+    setLoadingMore(false); if (res.ok && next && res.data.total > p * 30) { setLoadingMore(true); void read(p + 1, true); }
   }, []);
 
   useEffect(() => { load(1); }, [load]);
+  useReadAgain(changes, useCallback(() => { void load(1, false, true); }, [load]));
 
   const onRefresh = () => { setRefreshing(true); load(1); };
 
@@ -660,32 +438,22 @@ function PendingReviewTab({
     load(page + 1, true);
   };
 
-  if (loading) {
-    return (
-      <View style={sc.center}>
-        <ActivityIndicator color={color.ink} />
-      </View>
-    );
-  }
+  if (loading) return <AdminLoading label="Loading the visuals" />;
 
   return (
     <FlatList
       data={visuals}
       keyExtractor={(v) => v.id}
       renderItem={({ item }) => <PendingRow visual={item} onPress={() => onSelect(item)} />}
-      ItemSeparatorComponent={() => <View style={sc.sep} />}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />}
       onEndReached={loadMore}
       onEndReachedThreshold={0.3}
-      contentContainerStyle={{ paddingBottom: space.xl }}
-      ListEmptyComponent={
-        <View style={sc.empty}>
-          <CheckCircle size={40} color="#10B981" />
-          <Text style={sc.emptyText}>No visuals awaiting review</Text>
-        </View>
-      }
+      contentContainerStyle={adminLook.table}
+      ListHeaderComponent={failed && visuals.length > 0 ? <ListNotRefreshed onRetry={onRefresh} /> : null}
+      ListEmptyComponent={failed ? <AdminError inList message="The visuals awaiting review could not be loaded." onRetry={() => { void load(1); }} retryLabel="Retry" />
+        : <AdminEmpty inList message="No visuals awaiting review" />}
       ListFooterComponent={
-        loadingMore ? <ActivityIndicator color={color.ink} style={{ margin: space.md }} /> : null
+        loadingMore ? <ActivityIndicator color={brand.ink} style={{ margin: space.md }} /> : null
       }
     />
   );
@@ -696,8 +464,9 @@ function PendingReviewTab({
 const ENTITY_TYPES = ['event', 'place', 'trip', 'city_guide', 'group', 'content'];
 const STATUSES     = ['queued', 'generating', 'ready', 'failed', 'blocked', 'replaced'];
 
-function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
+function HistoryTab({ onSelect, changes }: { onSelect: (v: AdminVisual) => void; changes: number }) {
   const [visuals, setVisuals]     = useState<AdminVisual[]>([]);
+  const [failed, setFailed]       = useState(false);
   const [loading, setLoading]     = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [total, setTotal]         = useState(0);
@@ -710,30 +479,37 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
   const [search, setSearch]         = useState('');
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const load = useCallback(async (p = 1, append = false, params?: {
-    entityType?: string;
-    entityId?: string;
-    status?: string;
-  }) => {
-    if (!append) setLoading(true);
+  const turn = useRef(0), again = useRef(false), wanted = useRef(false); // as in the list of the pending ones
+
+  const load = useCallback(async function read(p = 1, append = false, quiet = false): Promise<void> {
+    if (append && again.current) { wanted.current = true; return; }
+    const mine = ++turn.current; again.current = quiet;
+    if (!append && !quiet) setLoading(true);
     const res = await getVisualHistory({
       page: p,
       limit: 30,
-      entityType: params?.entityType || entityType || undefined,
-      entityId:   params?.entityId   || entityId   || undefined,
-      status:     params?.status     || status     || undefined,
+      entityType: entityType || undefined,
+      entityId:   entityId   || undefined,
+      status:     status     || undefined,
     });
+    if (mine !== turn.current) return; // a newer read took its place: a late answer brings no rows of another filter
+    const next = wanted.current; again.current = wanted.current = false;
     if (res.ok) {
       setVisuals((prev) => append ? [...prev, ...res.data.visuals] : res.data.visuals);
       setTotal(res.data.total);
       setPage(p);
+    } else if (!append && !quiet) { // the rows on screen may belong to another filter
+      setVisuals([]);
+      setTotal(0);
     }
+    setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
-    setLoadingMore(false);
+    setLoadingMore(false); if (res.ok && next && res.data.total > p * 30) { setLoadingMore(true); void read(p + 1, true); }
   }, [entityType, entityId, status]);
 
   useEffect(() => { load(1); }, [load]);
+  useReadAgain(changes, useCallback(() => { void load(1, false, true); }, [load]));
 
   const onRefresh = () => { setRefreshing(true); load(1); };
 
@@ -746,82 +522,39 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
   return (
     <View style={{ flex: 1 }}>
       {/* Filters */}
-      <View style={sc.filterBar}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
-          {/* Entity type chips */}
-          {ENTITY_TYPES.map((type) => (
-            <Pressable
-              key={type}
-              style={[sc.chip, entityType === type && sc.chipActive]}
-              onPress={() => setEntityType((prev) => prev === type ? '' : type)}
-            >
-              <Text style={[sc.chipText, entityType === type && sc.chipTextActive]}>{type}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
-          {/* Status chips */}
-          {STATUSES.map((s) => (
-            <Pressable
-              key={s}
-              style={[sc.chip, status === s && sc.chipActive]}
-              onPress={() => setStatus((prev) => prev === s ? '' : s)}
-            >
-              <Text style={[sc.chipText, status === s && sc.chipTextActive]}>{s}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+      <View style={look.filters}>
+        <AdminFilters label="Made for" choices={ENTITY_TYPES.map((key) => ({ key, label: inWords(key) }))} value={entityType} onChange={(key) => setEntityType((prev) => prev === key ? '' : key)} />
+        <AdminFilters label="Status" choices={STATUSES.map((key) => ({ key, label: inWords(key) }))} value={status} onChange={(key) => setStatus((prev) => prev === key ? '' : key)} />
         {/* Entity ID search */}
-        <View style={sc.searchRow}>
-          <Search size={14} color={color.mute ?? '#6B7280'} />
-          <TextInput
-            style={sc.searchInput}
-            value={search}
-            onChangeText={(v) => {
-              setSearch(v);
-              if (searchTimer.current) clearTimeout(searchTimer.current);
-              searchTimer.current = setTimeout(() => {
-                setEntityId(v.trim());
-              }, 400);
-            }}
-            placeholder="Filter by entity ID"
-            placeholderTextColor={color.mute ?? '#6B7280'}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {!!search && (
-            <Pressable onPress={() => { setSearch(''); setEntityId(''); }} hitSlop={8}>
-              <X size={14} color={color.mute ?? '#6B7280'} />
-            </Pressable>
-          )}
-        </View>
+        <AdminSearch label="Filter by entity ID" placeholder="Filter by entity ID" value={search}
+          onChangeText={(v) => {
+            setSearch(v);
+            if (searchTimer.current) clearTimeout(searchTimer.current);
+            searchTimer.current = setTimeout(() => {
+              setEntityId(v.trim());
+            }, 400);
+          }}
+          onClear={() => { setSearch(''); setEntityId(''); }} />
       </View>
 
-      {loading ? (
-        <View style={sc.center}>
-          <ActivityIndicator color={color.ink} />
-        </View>
-      ) : (
-        <FlatList
+      {loading ? <AdminLoading label="Loading the history" /> : (
+        <FlatList keyboardShouldPersistTaps="handled"
           data={visuals}
           keyExtractor={(v) => v.id}
           renderItem={({ item }) => <HistoryRow visual={item} onPress={() => onSelect(item)} />}
-          ItemSeparatorComponent={() => <View style={sc.sep} />}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />}
           onEndReached={loadMore}
           onEndReachedThreshold={0.3}
-          contentContainerStyle={{ paddingBottom: space.xl }}
-          ListHeaderComponent={
-            <Text style={sc.totalText}>{fmt(total)} total</Text>
-          }
-          ListEmptyComponent={
-            <View style={sc.empty}>
-              <BarChart2 size={40} color={color.mute ?? '#6B7280'} />
-              <Text style={sc.emptyText}>No results</Text>
-            </View>
-          }
+          contentContainerStyle={adminLook.table}
+          ListHeaderComponent={failed && visuals.length === 0 ? null : <>
+            <Text style={adminLook.meta}>{fmt(total)} total</Text>
+            {failed ? <ListNotRefreshed onRetry={onRefresh} /> : null}
+            {visuals.length > 0 ? <AdminRowHead title="Entity" cells={HISTORY_COLUMNS} status="Status" opens /> : null}
+          </>}
+          ListEmptyComponent={failed ? <AdminError inList message="The history could not be loaded." onRetry={() => { void load(1); }} retryLabel="Retry" />
+            : <AdminEmpty inList icon={History} message="No results" />}
           ListFooterComponent={
-            loadingMore ? <ActivityIndicator color={color.ink} style={{ margin: space.md }} /> : null
+            loadingMore ? <ActivityIndicator color={brand.ink} style={{ margin: space.md }} /> : null
           }
         />
       )}
@@ -832,21 +565,29 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
 // ── Main screen ────────────────────────────────────────────────────────────────
 
 export default function AdminVisualsScreen() {
-  const insets = useSafeAreaInsets();
   useRequireAdmin();
 
   const [tab, setTab] = useState<TabKey>('overview');
   const [stats, setStats]       = useState<VisualStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsRefreshing, setStatsRefreshing] = useState(false);
+  const statsReadAt = useRef<string | null>(null), statsTurn = useRef(0);
+  const [statsOldSince, setStatsOldSince] = useState<string | null>(null);
   const [flagBusy, setFlagBusy] = useState<Record<string, boolean>>({});
 
   const [selectedVisual, setSelectedVisual] = useState<AdminVisual | null>(null);
   const [sheetVisible, setSheetVisible]     = useState(false);
+  const openedId = useRef<string | null>(null);
+  const [acting, setActing] = useState<Record<string, string>>({}); // by visual: the action that waits for its answer
+  const [changes, setChanges] = useState(0); // grows with every action that was done, or may have been
+  const [unsure, setUnsure] = useState<string | null>(null); // the visual whose last action got no answer
 
   const loadStats = useCallback(async () => {
+    const mine = ++statsTurn.current;
     const res = await getVisualStats();
-    if (res.ok) setStats(res.data);
+    if (mine !== statsTurn.current) return; // a newer read took its place: a late answer turns no switch back, and makes no newer figure old
+    if (res.ok) { setStats(res.data); statsReadAt.current = new Date().toISOString(); }
+    setStatsOldSince(res.ok ? null : statsReadAt.current); // the old figures stay, and the page says from when they are
     setStatsLoading(false);
     setStatsRefreshing(false);
   }, []);
@@ -876,45 +617,69 @@ export default function AdminVisualsScreen() {
             }
           : prev,
       );
+      statsTurn.current += 1; setStatsRefreshing(false); // no read that began before it may put the switch back
     } else {
-      Alert.alert('Error', res.error ?? 'Failed to toggle flag');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'There was a problem', staffErrorCopy(res.error, 'Failed to toggle flag'));
+      if (res.uncertain) await loadStats(); // the switch shows what was done
     }
     setFlagBusy((prev) => ({ ...prev, [flag]: false }));
-  }, []);
+  }, [loadStats]);
 
   const openVisual = (v: AdminVisual) => {
+    openedId.current = v.id; setUnsure(null);
     setSelectedVisual(v);
     setSheetVisible(true);
   };
 
-  const closeSheet = () => setSheetVisible(false);
+  const closeSheet = () => { openedId.current = null; setSheetVisible(false); };
+
+  const act = async (id: string, key: string, fn: Action) => {
+    setActing((prev) => ({ ...prev, [id]: key }));
+    try {
+      const done = await fn(id);
+      if (done.ok || done.uncertain) setChanges((n) => n + 1);
+      if (done.uncertain) setUnsure(id);
+      if (done.ok && openedId.current === id) closeSheet(); // after a failure it stays, and so does the sheet of another visual
+    } finally {
+      setActing(({ [id]: _done, ...others }) => others);
+    }
+  };
 
   // Action handlers
+  const failed = (res: { uncertain?: boolean }) => (res.uncertain ? 'No reply yet' : 'There was a problem');
   const handleVerify = useCallback(async (id: string) => {
     const res = await verifyVisual(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to verify');
+    if (!res.ok) Alert.alert(failed(res), staffErrorCopy(res.error, 'Failed to verify'));
+    return res;
   }, []);
 
   const handleDisable = useCallback(async (id: string) => {
     const res = await disableVisual(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to disable');
+    if (!res.ok) Alert.alert(failed(res), staffErrorCopy(res.error, 'Failed to disable'));
+    return res;
   }, []);
 
   const handleRegenerate = useCallback(async (id: string) => {
     const res = await regenerateVisual(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to regenerate');
-    else Alert.alert('Queued', 'Regeneration job has been queued.');
+    if (!res.ok) Alert.alert(failed(res), staffErrorCopy(res.error, 'Failed to regenerate'));
+    else if (res.data.status === 'no_reference_fallback') { // the server answered, and made nothing (routes/adminVisuals.ts)
+      Alert.alert('Nothing was queued', 'No new picture is made of a real place without reference pictures.');
+      return { ok: false };
+    } else Alert.alert('Queued', 'Regeneration job has been queued.');
+    return res;
   }, []);
 
   const handleBlockEntity = useCallback(async (id: string) => {
     const res = await blockVisualEntity(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to block entity');
+    if (!res.ok) Alert.alert(failed(res), staffErrorCopy(res.error, 'Failed to block entity'));
     else Alert.alert('Blocked', 'Entity has been blocked from future generation.');
+    return res;
   }, []);
 
   const handleDelete = useCallback(async (id: string) => {
     const res = await deleteVisual(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to delete');
+    if (!res.ok) Alert.alert(failed(res), staffErrorCopy(res.error, 'Failed to delete'));
+    return res;
   }, []);
 
   const TABS: { key: TabKey; label: string }[] = [
@@ -924,37 +689,15 @@ export default function AdminVisualsScreen() {
   ];
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={styles.title}>AI Visuals</Text>
-      </View>
-
-      {/* Tab bar */}
-      <View style={styles.tabBar}>
-        {TABS.map(({ key, label }) => (
-          <Pressable
-            key={key}
-            style={[styles.tabItem, tab === key && styles.tabItemActive]}
-            onPress={() => setTab(key)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === key }}
-          >
-            <Text style={[styles.tabLabel, tab === key && styles.tabLabelActive]}>
-              {label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
+    <AdminPage title="AI visuals" onBack={() => returnToPreviousScreen('/profile/edit/connected')}
+      top={<AdminFilters role="tab" choices={TABS} value={tab} onChange={setTab} />}
+    >
       {/* Content */}
       <View style={{ flex: 1 }}>
         {tab === 'overview' && (
           <OverviewTab
             stats={stats}
+            oldSince={statsOldSince}
             loading={statsLoading}
             refreshing={statsRefreshing}
             onRefresh={onRefreshStats}
@@ -963,17 +706,20 @@ export default function AdminVisualsScreen() {
           />
         )}
         {tab === 'pending' && (
-          <PendingReviewTab onSelect={openVisual} />
+          <PendingReviewTab onSelect={openVisual} changes={changes} />
         )}
         {tab === 'history' && (
-          <HistoryTab onSelect={openVisual} />
+          <HistoryTab onSelect={openVisual} changes={changes} />
         )}
       </View>
 
-      {/* Detail sheet */}
+      {/* Detail sheet. A prompt that was opened is folded again for the next visual. */}
       <VisualDetailSheet
+        key={selectedVisual?.id}
         visual={selectedVisual}
-        visible={sheetVisible}
+        visible={sheetVisible} unsure={!!unsure && unsure === selectedVisual?.id}
+        busy={(selectedVisual && acting[selectedVisual.id]) ?? null}
+        onAct={act}
         onClose={closeSheet}
         onVerify={handleVerify}
         onDisable={handleDisable}
@@ -981,107 +727,13 @@ export default function AdminVisualsScreen() {
         onBlockEntity={handleBlockEntity}
         onDelete={handleDelete}
       />
-    </View>
+    </AdminPage>
   );
 }
 
-// ── Styles ────────────────────────────────────────────────────────────────────
-
-const styles = StyleSheet.create({
-  root:    { flex: 1, backgroundColor: color.paper ?? '#fff' },
-  header:  { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, gap: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
-  backBtn: { padding: space.xs ?? 4 },
-  title:   { ...t.heading, color: color.ink, fontWeight: '700', fontSize: 18 },
-  tabBar:  { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze, backgroundColor: color.paper ?? '#fff' },
-  tabItem: { flex: 1, paddingVertical: space.sm, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabItemActive: { borderBottomColor: color.signal ?? color.ink },
-  tabLabel:      { ...t.small, color: color.mute ?? '#6B7280', fontWeight: '500', fontSize: 13 },
-  tabLabelActive:{ color: color.ink, fontWeight: '700' },
-});
-
-// Sub-component styles
-const sc = StyleSheet.create({
-  center:   { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  empty:    { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl * 2 },
-  emptyText:{ ...t.body, color: color.mute ?? '#6B7280', textAlign: 'center' },
-
-  overviewContent: { padding: space.md, gap: space.md, paddingBottom: space.xl * 2 },
-
-  providerBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    borderRadius: radius.md ?? 8, padding: space.md,
-  },
-  providerBannerText: { ...t.small, color: color.ink, fontWeight: '600' },
-
-  statsGrid:  { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  statCard:   {
-    flex: 1, minWidth: '45%',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md ?? 8,
-    padding: space.md,
-    gap: 2,
-  },
-  statValue:  { ...t.heading, color: color.ink, fontWeight: '700', fontSize: 22 },
-  statLabel:  { ...t.small, color: color.mute ?? '#6B7280', fontSize: 12 },
-  statSub:    { ...t.small, color: color.mute ?? '#9CA3AF', fontSize: 11 },
-
-  section:     { gap: space.sm },
-  sectionTitle:{ ...t.small, color: color.ink, fontWeight: '700', fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 },
-  sectionSub:  { ...t.small, color: color.mute ?? '#6B7280', fontSize: 12, marginBottom: space.xs ?? 4 },
-
-  typeRow:   { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space.xs ?? 4 },
-  typeLabel: { ...t.body, color: color.ink },
-  typeCount: { ...t.body, color: color.mute ?? '#6B7280', fontWeight: '600' },
-
-  ksRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  ksLabel: { ...t.body, color: color.ink, fontWeight: '600' },
-  ksSub:   { ...t.small, color: color.mute ?? '#6B7280', fontSize: 11 },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: color.haze },
-
-  listRow:    { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md },
-  thumb:      { width: 56, height: 40, borderRadius: radius.sm ?? 4, overflow: 'hidden' },
-  rowTitle:   { ...t.body, color: color.ink, fontWeight: '600' },
-  rowSub:     { ...t.small, color: color.mute ?? '#6B7280', fontSize: 12 },
-  statusDot:  { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2 },
-  statusBadge:{ ...t.small, fontWeight: '600', fontSize: 12 },
-  sep:        { height: StyleSheet.hairlineWidth, backgroundColor: color.haze, marginLeft: space.md },
-
-  // History filter bar
-  filterBar:  { backgroundColor: color.paper ?? '#fff', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze, paddingVertical: space.xs ?? 4 },
-  chipScroll: { paddingHorizontal: space.md, paddingVertical: space.xs ?? 4 },
-  chip:       { paddingHorizontal: space.md, paddingVertical: 4, borderRadius: radius.pill ?? 999, backgroundColor: color.paperRaised, marginRight: space.xs ?? 4 },
-  chipActive: { backgroundColor: color.ink },
-  chipText:   { ...t.small, color: color.mute ?? '#6B7280', fontSize: 12 },
-  chipTextActive: { color: '#fff' },
-  searchRow:  { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs ?? 4 },
-  searchInput:{ flex: 1, ...t.body, color: color.ink, fontSize: 13, padding: 0 },
-  totalText:  { ...t.small, color: color.mute ?? '#6B7280', padding: space.md, paddingBottom: 0 },
-
-  // Sheet
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet:    { position: 'absolute', bottom: 0, left: 0, right: 0, maxHeight: '90%', backgroundColor: color.paper ?? '#fff', borderTopLeftRadius: radius.lg ?? 16, borderTopRightRadius: radius.lg ?? 16, overflow: 'hidden' },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
-  sheetTitle:  { ...t.heading, color: color.ink, fontWeight: '700', flex: 1 },
-  closeBtn:    { padding: space.xs ?? 4 },
-  sheetImage:  { width: '100%', height: 200, borderRadius: radius.md ?? 8, backgroundColor: color.paperRaised },
-  sheetMeta:   { gap: 4 },
-  sheetMetaRow:{ ...t.small, color: color.ink, fontSize: 13 },
-  sheetMetaKey:{ fontWeight: '700', color: color.mute ?? '#6B7280' },
-  sheetMetaVal:{ color: color.ink },
-
-  expandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  promptText:{ ...t.small, color: color.ink, fontSize: 12, fontFamily: 'monospace', backgroundColor: color.paperRaised, borderRadius: radius.sm ?? 4, padding: space.sm },
-
-  urlRow: { ...t.small, color: color.ink, fontSize: 12 },
-  urlKey: { fontWeight: '700', color: color.mute ?? '#6B7280' },
-  urlVal: { color: color.mute ?? '#6B7280' },
-
-  actionsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  actionBtn:   { flexDirection: 'row', alignItems: 'center', gap: space.xs ?? 4, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md ?? 8 },
-  actionBtnText: { ...t.small, color: '#fff', fontWeight: '600', fontSize: 13 },
-  actionGreen:  { backgroundColor: '#10B981' },
-  actionRed:    { backgroundColor: '#EF4444' },
-  actionBlue:   { backgroundColor: '#3B82F6' },
-  actionOrange: { backgroundColor: '#F59E0B' },
-  actionGray:   { backgroundColor: '#6B7280' },
+const look = StyleSheet.create({
+  foot: { marginTop: 0 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 54 },
+  switchWords: { flex: 1, minWidth: 0 },
+  filters: { width: '100%', maxWidth: 1100, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: space.sm, gap: space.sm },
 });

@@ -278,7 +278,7 @@ describe('SearchScreen — an experience is a category + time scoped search unde
   it('a mixed answer shows all five sections; the experience sits under Experiences and its tap runs the scoped search', async () => {
     mockRequest.mockResolvedValue({ ok: true, suggestions: MIXED, requestId: 'req-x1', policyVersion: 'input-2026-08' });
     const r = await render(<SearchScreen />);
-    fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), 'rooftop nightlife tonight');
+    await fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), 'rooftop nightlife tonight');
     const row = await r.findByTestId('row-global_search:semantic:experience', undefined, PAST_DEBOUNCE);
 
     const labels = ['places', 'hidden_gems', 'events', 'travelers', 'query'].map((t) => r.getByTestId(`group-label-${t}`).props.children);
@@ -288,7 +288,7 @@ describe('SearchScreen — an experience is a category + time scoped search unde
     expect(within(r.getByTestId('group-query')).queryByText('Rooftop Bar · tonight')).toBeNull();
 
     mockSearchUnified.mockClear();
-    fireEvent.press(row);
+    await fireEvent.press(row);
     await waitFor(() => expect(mockSearchUnified).toHaveBeenCalled(), PAST_DEBOUNCE);
     expect(mockSearchUnified.mock.calls[0][0]).toBe('rooftop bar tonight');
   });
@@ -297,7 +297,7 @@ describe('SearchScreen — an experience is a category + time scoped search unde
     const plain = { ...EXPERIENCE, id: 'global_search:semantic:search', structuredValue: { category: 'rooftop_bar' } } as InputSuggestion;
     mockRequest.mockResolvedValue({ ok: true, suggestions: [plain], requestId: 'req-x2', policyVersion: 'input-2026-08' });
     const r = await render(<SearchScreen />);
-    fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), 'rooftop nightlife tonight');
+    await fireEvent.changeText(r.getByPlaceholderText('Search travelers, trips, events, places…'), 'rooftop nightlife tonight');
     await r.findByTestId('row-global_search:semantic:search', undefined, PAST_DEBOUNCE);
     expect(r.queryByTestId('group-events')).toBeNull();
     expect(within(r.getByTestId('group-query')).getByText('Rooftop Bar · tonight')).toBeTruthy();
@@ -328,7 +328,7 @@ describe('SearchScreen — G98 implicit relationship order reaches general-searc
     mockRequest.mockResolvedValue({ ok: true, suggestions: returned, requestId: 'req-g98', policyVersion: 'input-2026-08' });
 
     const screen = await render(<SearchScreen />);
-    fireEvent.changeText(screen.getByPlaceholderText('Search travelers, trips, events, places…'), 'zork');
+    await fireEvent.changeText(screen.getByPlaceholderText('Search travelers, trips, events, places…'), 'zork');
     const group = await screen.findByTestId('group-travelers', undefined, PAST_DEBOUNCE);
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({ context: 'global_search', fieldId: 'discovery.search', text: 'zork', client: GLOBAL_SEARCH_CAPABILITIES }),

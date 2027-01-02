@@ -1,4 +1,4 @@
-import { requestDeadline } from '../lib/requestDeadline.ts';
+import { requestDeadline } from '../lib/requestDeadline.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
 
 export type ServiceResponse = Pick<Response, 'ok' | 'status' | 'headers' | 'json'>;
@@ -40,7 +40,7 @@ export async function withServiceRequest<T>(
       const response = await wait(() => globalThis.fetch(url, {
         ...init, signal: budget.signal, redirect: 'error',
       }));
-      if (response.redirected || response.url && response.url !== url) throw new Error('API request redirected.');
+      if (answeredElsewhere(response, url)) throw new Error('API request redirected.');
       return {
         ok: response.ok, status: response.status, headers: response.headers,
         json: () => wait(() => response.json()),

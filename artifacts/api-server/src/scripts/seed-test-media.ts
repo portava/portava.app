@@ -13,28 +13,17 @@
  *   SUPABASE_URL              — required
  *   SUPABASE_SERVICE_ROLE_KEY — required
  *   SEED_DRY_RUN=true         — log intended inserts without touching the DB
- *   ALLOW_TEST_MEDIA_SEED=true — required to run against a production env
+ *
+ * Only for a Supabase stack on this machine: the media rows name files that are
+ * never uploaded. The first import refuses everything else with exit code 2.
  *
  * Idempotency: every row uses a deterministic UUIDv5 key. Re-running skips
  * rows that already exist.
  */
 
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
-
-// ── Production guard ──────────────────────────────────────────────────────────
-
-const nodeEnv = process.env.NODE_ENV;
-const appEnv = process.env.APP_ENV;
-const allowSeed = process.env.ALLOW_TEST_MEDIA_SEED === "true";
-
-if ((nodeEnv === "production" || appEnv === "production") && !allowSeed) {
-  console.error(
-    "ERROR: Refusing to seed test media in a production environment.\n" +
-    "Set ALLOW_TEST_MEDIA_SEED=true to override this guard.",
-  );
-  process.exit(1);
-}
 
 const DRY_RUN = process.env.SEED_DRY_RUN === "true";
 

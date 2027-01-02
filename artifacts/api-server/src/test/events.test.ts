@@ -14,6 +14,7 @@
  * - Host approval flow for join requests
  * - Event listing and GET detail
  */
+import { jsonObject } from "./helpers/jsonResponse.js";
 import { describe, it, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -201,6 +202,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       const table = db[tableName] ?? (db[tableName] = { rows: [] });
       return chain(tableName, [...table.rows]);
     },
+    // No database function: an approved guest is seated by the server itself (before 4470).
+    rpc: async (name: string) => ({ data: null, error: { code: "PGRST202", message: `this double has no ${name}` } }),
     auth: {
       getUser: async (token: string) => {
         const userId = token.startsWith("fake-token-") ? token.slice("fake-token-".length) : null;
@@ -660,6 +663,8 @@ describe("Events — attendance confirmation and no-show", () => {
       const r = await apiReq(port, "POST", `/api/events/${ID.ev1}/attendance/${ID.attendee1}`, null, ID.host1);
       assert.equal(r.status, 200);
       assert.ok(r.body.confirmedAt);
+      assert.equal(r.body.eventId, ID.ev1);
+      assert.equal(r.body.userId, ID.attendee1);
       const state = c._db.event_attendee_states.rows.find((r: any) => r.user_id === ID.attendee1);
       assert.ok(state?.confirmed_at);
     } finally { await close(); }
@@ -682,6 +687,8 @@ describe("Events — attendance confirmation and no-show", () => {
       const r = await apiReq(port, "POST", `/api/events/${ID.ev1}/noshow/${ID.attendee1}`, null, ID.host1);
       assert.equal(r.status, 200);
       assert.ok(r.body.noShowAt);
+      assert.equal(r.body.eventId, ID.ev1);
+      assert.equal(r.body.userId, ID.attendee1);
       const state = c._db.event_attendee_states.rows.find((r: any) => r.user_id === ID.attendee1);
       assert.ok(state?.no_show_at);
     } finally { await close(); }
@@ -723,6 +730,27 @@ describe("Events — host approval flow for join requests", () => {
       assert.equal(rsvp.status, "going");
     } finally { await close(); }
   });
+
+  // The dashboard believes a decision only for the event and person it asked about.
+  for (const [what, action, event, status] of [
+    ["an approval", "approve", {}, undefined],
+    ["a denial", "deny", {}, undefined],
+    ["an approval put on the waitlist", "approve", { max_attendees: 0, waitlist_enabled: true }, "waitlisted"],
+    ["an approval without a free seat", "approve", { max_attendees: 0, waitlist_enabled: false }, "approved_pending_capacity"],
+  ] as const) {
+    it(`the reply to ${what} names the event and the person`, async () => {
+      const c = makeJoinReqClient();
+      Object.assign(c._db.events.rows[0], event);
+      c._db.event_join_requests.rows.push({ id: ID.jr1, event_id: ID.ev1, user_id: ID.requester, status: "pending", message: null });
+      _setTestClient(c, true);
+      const { port, close } = await startServer();
+      try {
+        const r = await apiReq(port, "PATCH", `/api/events/${ID.ev1}/requests/${ID.requester}`, { action }, ID.host1);
+        assert.equal(r.status, 200);
+        assert.deepEqual(r.body, { ok: true, eventId: ID.ev1, userId: ID.requester, action, ...(status ? { status } : {}) });
+      } finally { await close(); }
+    });
+  }
 
   it("non-host cannot view join requests", async () => {
     _setTestClient(makeJoinReqClient(), true);
@@ -866,7 +894,7 @@ describe("Events — listing excludes internal-only columns", () => {
   // leaks a new DB column into the response, the subset assertion fails.
   const EVENT_SUMMARY_KEYS = new Set([
     "id", "hostId", "hostName", "hostHandle", "hostAvatarUrl", "title", "description",
-    "locationName", "locationLat", "locationLng", "startsAt", "endsAt",
+    "locationName", "locationLat", "locationLng", "startsAt", "endsAt", "timezone",
     "coverUrl", "coverMediaType", "coverSource", "maxAttendees", "ageMin", "ageMax",
     "trustScoreMin", "verifiedOnly", "visibility", "state", "chatEnabled",
     "chatThreadId", "waitlistEnabled", "priceType", "priceUrl", "safetyNotes",
@@ -1182,7 +1210,7 @@ describe("Events — GET /api/events list coverage", () => {
     const { port, close } = await startServer();
     try {
       const res = await fetch(`http://127.0.0.1:${port}/api/events`);
-      const body = await res.json().catch(() => null);
+      const body = jsonObject(await res.json());
       assert.equal(res.status, 401);
       assert.equal(body?.error, "unauthenticated");
     } finally { await close(); }
@@ -1211,7 +1239,7 @@ describe("Events — GET /api/events list coverage", () => {
       const res = await fetch(`http://127.0.0.1:${port}/api/events`, {
         headers: { Authorization: `Bearer ${BAD_TOKEN}` },
       });
-      const body = await res.json().catch(() => null);
+      const body = jsonObject(await res.json());
       assert.equal(res.status, 401);
       assert.equal(body?.error, "unauthenticated");
       assert.ok(seenTokens.includes(BAD_TOKEN), "bad token should have been forwarded to auth.getUser");
@@ -1233,6 +1261,7 @@ describe("Events — GET /api/events list coverage", () => {
           range:    () => errChain,
           limit:    () => errChain,
           ilike:    () => errChain,
+          or:       () => errChain,
           eq:       () => errChain,
           gte:      () => errChain,
           lte:      () => errChain,

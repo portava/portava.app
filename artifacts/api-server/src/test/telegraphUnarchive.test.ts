@@ -314,9 +314,12 @@ describe("after an unarchive, a NEW help request routes to that member (real typ
   beforeEach(() => { _resetSafetyRedriveMemo(); });
 
   function sosWorld(): FakeClient {
-    const crew = (id: string) => ({ ...thread(id, "trip"), title: "Crew" });
+    const tripId = "75000000-0000-4000-8000-0000000000e2";
+    const crew = (id: string) => ({ ...thread(id, "trip"), title: "Crew", trip_id: tripId });
     const c = makeFakeClient(seed({
       message_threads: [crew(SOS_THREAD)],
+      trips: [{ id: tripId, owner_id: ALICE, title: "Crew" }],
+      trip_members: [BOB, DANA].map((user_id) => ({ trip_id: tripId, user_id, status: "accepted", role: "member" })),
       // Bob ARCHIVED it; Dana did not (she is not blocked here: this world has no blocks).
       message_thread_members: [member(SOS_THREAD, ALICE, { archived_at: null }), member(SOS_THREAD, BOB), member(SOS_THREAD, DANA, { archived_at: null })],
       blocks: [],

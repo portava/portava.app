@@ -123,3 +123,14 @@ test('5. a 200 whose body says ok:false is a REFUSAL, not an overview', async ()
 
   expect(res.ok).toBe(false);
 });
+
+test.each([401, 403])('an access refusal (%s) explicitly withholds offline data', async status => {
+  jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(status, { message:'Access denied' }));
+  expect(await getLayoverOverview('sess-1')).toMatchObject({ok:false, reason:'refused', accessDenied:true});
+});
+
+test.each([{ session:{id:'sess-2'} }, { session:{id:'sess-1'}, offlineBundle:{sessionId:'sess-2'} }])(
+  'rejects the wrong session before storing any part of the answer %#', async payload => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(200,{ok:true,...payload}));
+    expect(await getLayoverOverview('sess-1')).toMatchObject({ok:false});
+  });

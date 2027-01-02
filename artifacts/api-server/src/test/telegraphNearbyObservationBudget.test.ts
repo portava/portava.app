@@ -23,7 +23,7 @@ import {
   applyObservationBudget,
   OBSERVATION_INTERVAL_MS,
   OBSERVATION_RETENTION_MS,
-  type UnpublishedReason,
+  type ObservedPrecision, type UnpublishedReason,
 } from "../services/telegraph/proximityObservationBudget.js";
 import { nearbyRank, type ReachablePersonProjection } from "../services/telegraph/reachablePeople.js";
 import type { ProximityBucket, TravelBand } from "../lib/proximityBuckets.js";
@@ -31,7 +31,7 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 import nearbyReachableRouter from "../routes/nearbyReachable.js";
-import { loadReachablePeople } from "../services/telegraph/reachablePeopleQuery.js";
+import { readKernelProximity } from "../services/telegraph/contextKernel.js"; import { loadReachablePeople } from "../services/telegraph/reachablePeopleQuery.js";
 
 const VIEWER = "11111111-1111-4111-8111-111111111111";
 const ANA = "22222222-2222-4222-8222-222222222222";
@@ -504,6 +504,27 @@ describe("T26 — the route refuses when the budget cannot be kept", () => {
     assert.equal(r.ok && r.unpublished?.get(CREWMATE), "person_withdrew");
   });
 
+  for (const [what, narrower] of [
+    ["chose City only", { location_mode: "city_only" }],
+    ["shares live during an activity, and it ended", { location_mode: "live_during_activity" }],
+  ] as const) it(`(route, conversation) a crewmate who now ${what} is not served by the neighborhood that was observed before`, async () => {
+    const w: any = routeWorld(), record = (bucket: string) => ({ viewer_id: VIEWER, subject_id: CREWMATE, bucket, travel: "walkable", freshness: "live", observed_at: new Date(Date.now() - 60_000).toISOString() });
+    // Observed a minute ago, while the neighborhood was shared. They are ten kilometers away; the record says "same area".
+    w.rows.user_location_state[1].lat = LAT + 0.09;
+    w.rows.nearby_proximity_observations = [record("same_area")];
+    const shown = async () => {
+      _setTestClient(makeFailClosedClient(w) as any, true);
+      const { status, body } = await get();
+      assert.equal(status, 200, JSON.stringify(body));
+      const kernel = await readKernelProximity(makeFailClosedClient(w) as any, VIEWER, [CREWMATE], Date.now());
+      assert.ok(kernel.status === "read", JSON.stringify(kernel));
+      return [body.people[0].proximity.bucket, kernel.value.people[0]!.bucket];
+    };
+    assert.deepEqual(await shown(), ["same_area", "same_area"], "control: while the neighborhood is shared, the record stands");
+    Object.assign(w.rows.location_preferences[1], narrower);
+    for (const bucket of await shown()) assert.notEqual(bucket, "same_area");
+  });
+
   it("a budget write that does not land answers 503", async () => {
     _setTestClient(makeFailClosedClient({
       ...routeWorld(),
@@ -511,5 +532,46 @@ describe("T26 — the route refuses when the budget cannot be kept", () => {
     }) as any, true);
     const { status } = await get();
     assert.equal(status, 503);
+  });
+});
+
+describe("T26 — a record is never served finer than the person shares now", () => {
+  const at = async (db: any, people: ReachablePersonProjection[], minute: number, precision: ObservedPrecision, why?: UnpublishedReason, held?: ReachablePersonProjection) => {
+    const out = await applyObservationBudget(db, VIEWER, people, T0 + minute * MIN, why && new Map([[ANA, why]]), held && new Map([[ANA, held]]), new Map([[ANA, precision]]));
+    assert.ok(out.ok, JSON.stringify(out));
+    return out.people.find((p) => p.personId === ANA)?.proximity.bucket ?? "not listed";
+  };
+
+  it("from the neighborhood to the city: observed afresh at once, and then once per interval again", async () => {
+    const b = budgetDb();
+    assert.equal(await at(b.db, [person(ANA, "same_area")], 0, "area"), "same_area");
+    assert.equal(await at(b.db, [person(ANA, "same_city")], 1, "city"), "same_city", "the finer record was served after the person narrowed what they share");
+    assert.equal(await at(b.db, [person(ANA, "far")], 2, "city"), "same_city", "the budget holds for what was observed by city");
+    assert.equal(await at(b.db, [person(ANA, "far")], 15, "city"), "same_city");
+    assert.equal(await at(b.db, [person(ANA, "far")], 16, "city"), "far");
+    assert.equal(b.writes.length, 3);
+  });
+
+  it("from the city to the neighborhood: the coarser record stands to the end of its interval, so nobody buys an observation", async () => {
+    const b = budgetDb();
+    assert.equal(await at(b.db, [person(ANA, "same_city")], 0, "city"), "same_city");
+    for (const [minute, precision] of [[1, "area"], [2, "city"], [3, "area"]] as const) assert.equal(await at(b.db, [person(ANA, "same_area")], minute, precision), "same_city");
+    assert.equal(b.writes.length, 1);
+    assert.equal(await at(b.db, [person(ANA, "same_area")], 15, "area"), "same_area");
+    // The database writes the same time in its own way.
+    b.row(ANA)!.observed_at = "2026-10-07T10:15:00+00:00";
+    assert.equal(await at(b.db, [person(ANA, "same_city")], 16, "city"), "same_city");
+    b.row(ANA)!.observed_at = b.row(ANA)!.observed_at!.replace("Z", "+00:00");
+    assert.equal(await at(b.db, [person(ANA, "far")], 17, "city"), "same_city");
+  });
+
+  it("in a protected zone or stale: a finer record is not what stands, listed or not, and a marker holds the reappearance", async () => {
+    for (const why of ["protected_zone", "stale"] as const) for (const listed of [true, false]) {
+      const b = budgetDb(), gone = person(ANA, "nearby", false);
+      await at(b.db, [person(ANA, "same_area")], 0, "area");
+      assert.equal(await at(b.db, listed ? [gone] : [], 1, "city", why, listed ? undefined : gone), listed ? "unknown" : "not listed", `${why} ${listed}`);
+      assert.equal(b.row(ANA)?.bucket, "unknown");
+      assert.equal(await at(b.db, [person(ANA, "same_city")], 2, "city"), "unknown");
+    }
   });
 });

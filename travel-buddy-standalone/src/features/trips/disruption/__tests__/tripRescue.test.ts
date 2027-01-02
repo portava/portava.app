@@ -36,12 +36,12 @@ describe('requestRescue', () => {
     assert.equal(calls[0]!.url, 'http://api.test/api/trips/trip-1/rescue');
     assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), { problem: 'missed_transport' });
     assert.equal(r.response.plan.steps[0]!.action, 'Rebook');
-    assert.equal(mod.declaredLine(r.response), 'Disruption declared — the trip is now under attention');
+    assert.equal(mod.declaredLine(r.response), 'This is noted on the trip, where your crew can see it.');
   });
   it('the declaration line is the server\'s word: skipped with the kernel off, duplicate, refused', () => {
-    assert.equal(mod.declaredLine(response({ declared: { ok: false, disruptionId: null, duplicate: false, reason: null, skipped: 'trip_kernel_enabled is false' } }) as any), 'Disruption not declared: trip_kernel_enabled is false');
-    assert.equal(mod.declaredLine(response({ declared: { ok: true, disruptionId: 'd1', duplicate: true, reason: null, skipped: null } }) as any), 'Disruption already declared — the crew is on the same page');
-    assert.equal(mod.declaredLine(response({ declared: { ok: false, disruptionId: null, duplicate: false, reason: 'TRIP_AUTH_NOT_CREW', skipped: null } }) as any), 'Disruption not declared: TRIP_AUTH_NOT_CREW');
+    assert.equal(mod.declaredLine(response({ declared: { ok: false, disruptionId: null, duplicate: false, reason: null, skipped: 'trip_kernel_enabled is false' } }) as any), 'This could not be noted on the trip. Tell your crew yourself.');
+    assert.equal(mod.declaredLine(response({ declared: { ok: true, disruptionId: 'd1', duplicate: true, reason: null, skipped: null } }) as any), 'This is noted on the trip, where your crew can see it.');
+    assert.equal(mod.declaredLine(response({ declared: { ok: false, disruptionId: null, duplicate: false, reason: 'TRIP_AUTH_NOT_CREW', skipped: null } }) as any), 'This could not be noted on the trip. Tell your crew yourself.');
   });
   it('a refusal is unavailable with the server\'s message; feature_disabled is off; a malformed plan is unreadable', async () => {
     respond = () => new Response(JSON.stringify({ error: 'invalid_payload', message: 'problem must be one of …' }), { status: 400 });
@@ -51,5 +51,10 @@ describe('requestRescue', () => {
     assert.equal((await mod.requestRescue('trip-1', 'stranded')).state, 'off');
     respond = () => new Response(JSON.stringify({ tripId: 'trip-1', plan: {} }), { status: 201 });
     assert.equal((await mod.requestRescue('trip-1', 'stranded')).state, 'unavailable');
+  });
+  it('names whom to contact and when in words, and keeps the name of a target it does not know', () => {
+    assert.equal(mod.escalationLine({ to: 'embassy_consulate', when: 'now', why: 'Only they can help.' }), 'Contact your embassy or consulate. Only they can help.');
+    assert.equal(mod.escalationLine({ to: 'local_emergency', when: 'if_unsafe', why: 'They send help.' }), 'If somebody is in danger, contact the local emergency number. They send help.');
+    assert.equal(mod.escalationLine({ to: 'coast_guard', when: 'if_unresolved', why: 'They know.' }), 'If that does not help, contact coast guard. They know.');
   });
 });

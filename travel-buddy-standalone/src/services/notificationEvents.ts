@@ -1,3 +1,5 @@
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+
 /**
  * In-app notification event bus.
  *
@@ -9,6 +11,8 @@
 
 export interface NotificationCreatedEvent {
   id?: string;
+  userId?: string;
+  expiresAt?: string | null;
   category?: string;
   eventType?: string;
   title?: string;
@@ -32,4 +36,33 @@ export function emitNotificationEvent(event: NotificationCreatedEvent): void {
   for (const listener of Array.from(listeners)) {
     try { listener(event); } catch { /* listener errors must not break the stream */ }
   }
+}
+
+// Separate invalidations so readers such as Compass never treat a dismissal as a new alert.
+type Change = { kind: 'read' | 'dismiss' | 'refresh'; id?: string };
+const changes = new Set<(change: Change) => void>();
+export function subscribeNotificationChanges(fn: (change: Change) => void) {
+  changes.add(fn);
+  return () => { changes.delete(fn); };
+}
+export function notifyInboxChange(change: Change) {
+  for (const fn of [...changes]) fn(change);
+}
+
+const listenersForAccess = new Set<() => void>();
+let access: { denied: MessagingOwnerRequest | null } = { denied: null };
+export const notificationAccess = () => access;
+export function subscribeNotificationAccess(fn: () => void) {
+  listenersForAccess.add(fn);
+  return () => { listenersForAccess.delete(fn); };
+}
+function changeAccess(denied: MessagingOwnerRequest | null) {
+  access = { denied };
+  for (const fn of [...listenersForAccess]) fn();
+}
+export function denyNotifications(owner: MessagingOwnerRequest) {
+  if (owner.isCurrent() && !access.denied?.isCurrent()) changeAccess(owner);
+}
+export function resumeNotifications() {
+  if (access.denied) changeAccess(null);
 }

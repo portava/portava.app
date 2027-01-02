@@ -9,11 +9,13 @@ import React, { useCallback } from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
-import { color, space, radius, shadow, avatar } from '../theme/tokens.ts';
+import { Modal } from './ui/Modal.tsx';
+import { space } from '../theme/tokens.ts';
+import { brand, corner } from '../theme/brand.ts';
 import { useBottomInset } from '../hooks/useBottomInset.ts';
 
 export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍', '🔥', '✈️'] as const;
@@ -36,6 +38,10 @@ export function ReactionPicker({ visible, myReaction, onSelect, onRemove, onClos
   // Pill clearance + breathing room: the picker can open over tab surfaces
   // where the floating nav pill sits, so anchor it safely above it.
   const bottomInset = useBottomInset();
+  // All eight side by side, or two rows of four where the phone is too narrow for a thumb.
+  const { width } = useWindowDimensions();
+  const room = Math.min(width, 480) - space.lg * 2 - PICKER_PAD * 2;
+  const cell = Math.min(54, Math.floor(room / (room / REACTION_EMOJIS.length < 40 ? 4 : REACTION_EMOJIS.length)));
   const handlePress = useCallback(
     (emoji: string) => {
       if (emoji === myReaction) {
@@ -56,17 +62,19 @@ export function ReactionPicker({ visible, myReaction, onSelect, onRemove, onClos
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" style={s.backdrop} onPress={onClose} onAccessibilityTap={onClose} />
       <View style={[s.pickerWrap, { paddingBottom: bottomInset + space.xl }]} pointerEvents="box-none">
-        <View style={s.picker}>
+        <View style={[s.picker, room / REACTION_EMOJIS.length < 40 && { width: cell * 4 + PICKER_PAD * 2 }]}>
           {REACTION_EMOJIS.map((emoji) => (
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: Boolean(myReaction === emoji) }}
               key={emoji}
-              style={[s.emojiBtn, myReaction === emoji && s.emojiBtnSelected]}
+              style={({ pressed }) => [s.emojiBtn, { width: cell, height: Math.max(44, cell) }, myReaction === emoji && s.emojiBtnSelected, pressed && s.pressed]}
               onPress={() => handlePress(emoji)}
               hitSlop={6}
             >
-              <Text style={s.emoji}>{emoji}</Text>
+              <Text style={s.emoji} maxFontSizeMultiplier={1.2}>{emoji}</Text>
             </Pressable>
           ))}
         </View>
@@ -99,17 +107,22 @@ export function ReactionSummary({
     <View style={s.summary}>
       {sorted.map(({ emoji, count }) => (
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: Boolean(myReaction === emoji) }}
           key={emoji}
-          style={[s.reactionChip, myReaction === emoji && s.reactionChipActive]}
+          style={({ pressed }) => [s.reactionChip, myReaction === emoji && s.reactionChipActive, pressed && s.pressed]}
+          hitSlop={4}
           onPress={() => (onChipPress ? onChipPress(emoji) : onPress())}
         >
           <Text style={s.reactionEmoji}>{emoji}</Text>
-          {count > 1 && <Text style={[s.reactionCount, myReaction === emoji && s.reactionCountActive]}>{count}</Text>}
+          {count > 1 && <Text style={s.reactionCount}>{count}</Text>}
         </Pressable>
       ))}
     </View>
   );
 }
+
+const PICKER_PAD = 8;
 
 const s = StyleSheet.create({
   backdrop: {
@@ -120,58 +133,23 @@ const s = StyleSheet.create({
     justifyContent: 'flex-end',
     paddingHorizontal: space.lg,
   },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.92 }] },
   picker: {
     flexDirection: 'row',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.pill,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    gap: 2,
-    alignSelf: 'flex-start',
-    ...shadow.card,
-  },
-  emojiBtn: {
-    width: avatar.s40, height: avatar.s40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: avatar.s40 / 2,
-  },
-  emojiBtnSelected: {
-    backgroundColor: color.signal + '18',
-  },
-  emoji: {
-    fontSize: 22,
-  },
-  summary: {
-    flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 4,
+    alignSelf: 'center',
+    padding: PICKER_PAD,
+    backgroundColor: brand.paper,
+    borderRadius: corner.card,
+    shadowColor: brand.ink, shadowOpacity: 0.24, shadowRadius: 26, shadowOffset: { width: 0, height: 10 }, elevation: 12,
   },
-  reactionChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  reactionChipActive: {
-    borderColor: color.signal,
-    backgroundColor: color.signal + '10',
-  },
-  reactionEmoji: {
-    fontSize: 14,
-  },
-  reactionCount: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: color.mute,
-  },
-  reactionCountActive: {
-    color: color.signal,
-  },
+  emojiBtn: { alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
+  emojiBtnSelected: { backgroundColor: brand.tint },
+  emoji: { fontSize: 28, lineHeight: 36 },
+
+  summary: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  reactionChip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: brand.soft },
+  reactionChipActive: { backgroundColor: brand.tint },
+  reactionEmoji: { fontSize: 16, lineHeight: 21 },
+  reactionCount: { fontSize: 14, lineHeight: 18, fontWeight: '800', letterSpacing: -0.2, color: brand.ink, fontVariant: ['tabular-nums'] },
 });

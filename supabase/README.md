@@ -16,6 +16,13 @@ cites `migrations/0106_profiles_is_official.sql` as the file that creates the
 searching only one of this repo's five migration roots. Deleting these files
 would destroy that evidence, which is why they are still here.
 
+`functions/discovery-photon/` is the one part that is in use: the source of the
+place lookup that Discovery asks while Overpass does not answer
+(`tools/photon/README.md`). `config.toml` holds its one setting and names no
+project, which `.github/scripts/assert-nonprod-supabase.sh` checks. It is
+deployed through the Supabase integration, never from this directory with the
+CLI: everything below still holds.
+
 ## The authoritative set
 
 `artifacts/api-server/src/migrations/` is the live series. Migrations are applied

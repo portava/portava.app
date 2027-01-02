@@ -74,7 +74,7 @@ export function StampDetailArtwork({ stamp, size = 148 }: StampDetailArtworkProp
   }, [art.hasGlow, glowAnim, reduceMotion]);
 
   return (
-    <View style={styles.container} accessible accessibilityLabel={art.accessibilityLabel} accessibilityRole="image">
+    <View style={styles.container} accessible accessibilityLabel={art.accessibilityLabel} accessibilityValue={{ text: [art.locked && stamp.label, art.captionText, art.locked && stamp.sublabel, rarityLabel, art.locked && 'Keep traveling to unlock'].filter(Boolean).join(', ') }} accessibilityRole="image">
       {/* Outer glow ring for legendary */}
       {art.hasGlow && (
         <Animated.View
@@ -177,19 +177,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     textAlign: 'center',
     letterSpacing: 1,
   },
   caption: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
     letterSpacing: 0.6,
     opacity: 0.85,
   },
   sublabel: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
     opacity: 0.7,
     letterSpacing: 0.4,
@@ -219,15 +219,15 @@ const styles = StyleSheet.create({
     borderRadius: dot.s6 / 2,
   },
   rarityText: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.8,
   },
   lockedMsg: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 11,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     letterSpacing: 0.4,
   },

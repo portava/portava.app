@@ -54,17 +54,16 @@ export async function replyQuoteForSender(
   };
   try {
     const boundOn = await historyBoundEnabled(sc);
-    let visibleFrom: string | null = null;
-    if (boundOn) {
-      const { data: membership, error: membershipErr } = await sc
-        .from("message_thread_members")
-        .select("user_id, visible_from_at") // = membershipSelect("user_id", true), written out so check:write-path-columns verifies both columns live (a computed list is a blind spot)
-        .eq("thread_id", threadId)
-        .eq("user_id", viewerId)
-        .maybeSingle();
-      if (membershipErr) return unavailable(membershipErr, "history window unreadable");
-      visibleFrom = visibleFromOf(membership as any, true);
-    }
+    const member = boundOn
+      ? sc.from("message_thread_members").select("user_id, visible_from_at")
+      : sc.from("message_thread_members").select("user_id, trip_return_from_at");
+    const { data: membership, error: membershipErr } = await member
+      .eq("thread_id", threadId)
+      .eq("user_id", viewerId)
+      .is("left_at", null)
+      .maybeSingle();
+    if (membershipErr || !membership) return unavailable(membershipErr, "history window unreadable");
+    const visibleFrom = visibleFromOf(membership, boundOn);
 
     let quotedQuery = sc
       .from("messages")

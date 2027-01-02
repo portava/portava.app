@@ -332,7 +332,7 @@ describe("B: cancel_count follows the cancellation write", () => {
  * completed_count (the buddy had marked the session complete) and charges
  * no_show_count.
  */
-function disputeResponder(bookingUpdateRows: unknown[]): Responder {
+function disputeResponder(bookingUpdateRows: unknown[], completionEvents: unknown[] = [{ id: "ev-1" }]): Responder {
   return (c) => {
     if (c.path === "/auth/v1/user") return authUser(c, ADMIN_ID);
     if (c.path === "/rest/v1/profiles" && c.method === "GET") return [{ id: ADMIN_ID, role: "admin" }];
@@ -350,7 +350,7 @@ function disputeResponder(bookingUpdateRows: unknown[]): Responder {
     }
     if (c.path === "/rest/v1/buddy_booking_events" && c.method === "GET") {
       // The buddy DID mark the session complete, so completed_count owes a -1.
-      return [{ id: "ev-1" }];
+      return completionEvents;
     }
     if (c.path === "/rest/v1/rpc/rb_adjust_buddy_counter") return {};
     return [];
@@ -389,6 +389,22 @@ describe("C: dispute-resolution counters follow the booking transition", () => {
       { column: "no_show_count",   delta: 1  },
     ]);
   });
+
+  for (const [what, metadata, takenBack] of [
+    ["a safety exit that raised completed_count", { counted: true }, true],
+    ["a safety exit of an earlier release, which did not", {}, false],
+  ] as const) {
+    it(`${what} is ${takenBack ? "taken back like a completion" : "not taken back"}`, async () => {
+      install(disputeResponder([{ id: BOOKING_ID }], [{ id: "ev-1", event: "ended_early", metadata }]));
+      const res = await httpReq(
+        "POST", `/api/rent-a-buddy/admin/bookings/${BOOKING_ID}/resolve-dispute`,
+        { resolution: "refund", favorTraveler: true }, ADMIN_ID,
+      );
+      await settle();
+      assert.equal(res.status, 200);
+      assert.deepEqual(counterRpcCalls().filter((c: any) => c.column === "completed_count"), takenBack ? [{ column: "completed_count", delta: -1 }] : []);
+    });
+  }
 
   it("the booking UPDATE re-asserts status=disputed and is RETURNING", async () => {
     install(disputeResponder([{ id: BOOKING_ID }]));
@@ -466,6 +482,7 @@ describe("D: the earnings summary counts the cancellations that were actually wr
       if (c.path === "/rest/v1/rent_buddy_bookings" && c.method === "GET") return BUDDY_ROWS;
       if (c.path === "/rest/v1/rent_buddy_tips" && c.method === "GET") return [];
       if (c.path === "/rest/v1/trust_scores") return [];
+      if (c.path === "/rest/v1/rpc/payment_party_ledger") return { has_party: false, accounts: [], entries: [], next_cursor: null }; // nobody has paid in app
       return [];
     });
     _setTestClient(client as any, true);

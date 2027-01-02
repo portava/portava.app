@@ -48,6 +48,7 @@ jest.mock('../../src/hooks/useRequests', () => ({
 jest.mock('../../src/services/requests', () => ({
   acceptRequest:  jest.fn(),
   declineRequest: jest.fn(),
+  cancelRequest: jest.fn(),
 }));
 
 // NOTE: intentionally exhaustive — UserAvatarButton uses an Image that
@@ -72,11 +73,12 @@ jest.mock('../../src/components/interaction/UserNameButton', () => {
 // NOTE: displayIdentity may import native modules via the locale utils.
 jest.mock('../../src/lib/displayIdentity', () => ({
   secondaryIdentityText: () => null,
+  primaryIdentityText: (who: { name?: string | null; handle?: string | null }, fallback: string) => who.name ?? who.handle ?? fallback,
 }));
 
 import { useNotifications } from '../../src/hooks/useNotifications.ts';
 import { useRequests } from '../../src/hooks/useRequests.ts';
-import { acceptRequest } from '../../src/services/requests.ts';
+import { acceptRequest, declineRequest, cancelRequest } from '../../src/services/requests.ts';
 import type { InboxItem } from '../../src/services/requests.ts';
 
 const mockUseNotifications = useNotifications as jest.Mock;
@@ -98,7 +100,7 @@ beforeEach(() => {
     notifications: [], loading: false, loadingMore: false, unreadCount: 0,
     reload: jest.fn(), loadMore: jest.fn(), markRead: jest.fn(), markAllRead: jest.fn(), dismiss: jest.fn(),
   });
-  mockUseRequests.mockReturnValue({ incoming: [CIRCLE_INVITE], loading: false, reload: jest.fn() });
+  mockUseRequests.mockReturnValue({ incoming: [CIRCLE_INVITE], isCurrent: () => true, loading: false, reload: jest.fn() });
 });
 
 afterEach(async () => {
@@ -114,6 +116,9 @@ async function acceptTheInvite() {
   await waitFor(() => expect(screen.getByText('Requests')).toBeTruthy());
   await fireEvent.press(screen.getByText('Requests'));
   await waitFor(() => expect(screen.getByText('Accept')).toBeTruthy());
+  // Several requests stand on one page: each button names the person it answers.
+  expect(screen.getByLabelText('Accept circle invite from Circle Owner')).toBeTruthy();
+  expect(screen.getByLabelText('Decline circle invite from Circle Owner')).toBeTruthy();
   await fireEvent.press(screen.getByText('Accept'));
   await waitFor(() => expect(mockAccept).toHaveBeenCalledWith('circle_invite', 'inv-1'));
 }
@@ -163,6 +168,50 @@ describe('Requests — census-trust §31 (TV-5b): circle-invite age refusals are
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockAccept.mockResolvedValue({ ok: false, data: null, errorKind: 'db_error', message: 'Invite expired' });
     await acceptTheInvite();
-    await waitFor(() => expect(alert).toHaveBeenCalledWith('Error', 'Invite expired'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('There was a problem', 'Invite expired'));
   });
+});
+
+
+it('keeps a failed trip decline available to retry with the same invitation',async()=>{
+  const reload=jest.fn();
+  const revision='c'.repeat(64);
+  const item={...CIRCLE_INVITE,type:'trip_invite',invitationRevision:revision};
+  const isCurrent=()=>true;
+  mockUseRequests.mockReturnValue({incoming:[item],isCurrent,loading:false,reload});
+  const send=declineRequest as jest.Mock;
+  send.mockResolvedValueOnce({ok:false,message:'Unable to confirm'}).mockResolvedValueOnce({ok:true});
+  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+  await render(<ActivityCenter />);
+  await fireEvent.press(screen.getByText('Requests'));
+  await fireEvent.press(screen.getByText('Decline'));
+  expect(alert).toHaveBeenCalledWith('Decline not confirmed','Unable to confirm');
+  expect(reload).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Decline'));
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls).toEqual(Array(2).fill(['trip_invite',item.id,{invitationRevision:revision,isCurrent}]));
+});
+
+
+it('offers only cancellation on a sent trip invitation and waits for a matching response',async()=>{
+  const reload=jest.fn();
+  const invitationRevision='b'.repeat(64);
+  const isCurrent=()=>true;
+  const item={...CIRCLE_INVITE,id:'trip|guest',actor:{...CIRCLE_INVITE.actor,id:'guest'},
+    direction:'outgoing',type:'trip_invite',status:'invited',invitationRevision};
+  mockUseRequests.mockReturnValue({incoming:[],outgoing:[item,{...item,id:'member',status:'accepted'},
+    {...item,id:'friend',type:'friend_request'}],isCurrent,loading:false,reload});
+  const cancel=cancelRequest as jest.Mock;
+  cancel.mockResolvedValueOnce({ok:false,message:'Refresh the guest list.'}).mockResolvedValueOnce({ok:true});
+  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+  await render(<ActivityCenter />);
+  await fireEvent.press(screen.getByText('Requests'));
+  expect(screen.queryByText('Accept')).toBeNull();
+  expect(screen.queryByText('Decline')).toBeNull();
+  await fireEvent.press(screen.getByText('Cancel invitation'));
+  expect(cancel).toHaveBeenCalledWith('trip_invite','trip|guest',{inviteeId:'guest',invitationRevision,isCurrent});
+  expect(alert).toHaveBeenCalledWith('Cancellation not confirmed','Refresh the guest list.');
+  expect(reload).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Cancel invitation'));
+  expect(reload).toHaveBeenCalledTimes(1);
 });

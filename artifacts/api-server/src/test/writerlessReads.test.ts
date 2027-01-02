@@ -35,7 +35,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -48,6 +48,9 @@ import {
   findWriterless,
   partition,
   findUnreachableProducers,
+  rehearsalViews,
+  API_ROOT,
+  stampStyleWriters,
 } from "../scripts/checkWriterlessReads.js";
 
 /** Write `files` into a throwaway dir and extract from it. */
@@ -347,5 +350,55 @@ describe("findUnreachableProducers — a producer nothing invokes", () => {
 
   it("leaves tables with no writer to the plain writerless check", () => {
     assert.deepEqual(findUnreachableProducers(reads, new Map(), () => false), []);
+  });
+});
+
+describe("rehearsalViews - views that only PR 827 creates", () => {
+  it("names exactly the two shadow report views", () => {
+    assert.deepEqual([...rehearsalViews()].sort(), [
+      "discovery_shadow_retention_policy", "discovery_shadow_serves_visible",
+    ]);
+  });
+
+  it("does not excuse a table that the copy only alters", () => {
+    const reads = new Map([["discovery_shadow_serves", [{ file: "lib/x.ts", line: 1 }]]]);
+    assert.equal(findWriterless(reads, rehearsalViews()).length, 1);
+  });
+
+  it("refuses a copy that was edited or is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "writerless-rehearsal-"));
+    try {
+      writeFileSync(join(dir, "copy.sql"), "CREATE VIEW public.circles AS SELECT 1;", "utf8");
+      assert.throws(() => rehearsalViews({ "copy.sql": "0".repeat(64) }, dir), /differs from the pinned/);
+      assert.throws(() => rehearsalViews({ "gone.sql": "0".repeat(64) }, dir), /ENOENT/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("stamp style RPC attribution", () => {
+  it("attributes just the style table using the server route and reviewed SQL", () => {
+    assert.deepEqual([...stampStyleWriters()], ["passport_stamp_styles"]);
+  });
+
+  it("fails closed on missing or changed SQL and ignores comments and unrelated calls", () => {
+    const root = mkdtempSync(join(tmpdir(), "stamp-writer-"));
+    try {
+      const file = "src/migrations/4463_passport_stamp_styles.sql";
+      const route = join(root, "src/routes/stamps.ts");
+      mkdirSync(join(root, "src/migrations"), { recursive: true });
+      mkdirSync(join(root, "src/routes"), { recursive: true });
+      writeFileSync(route, 'sc.rpc("save_passport_stamp_style", {});');
+      assert.throws(() => stampStyleWriters(root), /ENOENT/);
+      writeFileSync(join(root, file), "INSERT INTO passport_stamp_styles DEFAULT VALUES;");
+      assert.throws(() => stampStyleWriters(root), /differs from the reviewed/);
+      copyFileSync(join(API_ROOT, file), join(root, file));
+      writeFileSync(route, 'sc.rpc("other"); // sc.rpc("save_passport_stamp_style", {});');
+      const reads = new Map([["passport_stamp_styles", [{ file: "stampStyles.ts", line: 44 }]]]);
+      assert.equal(findWriterless(reads, stampStyleWriters(root)).length, 1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

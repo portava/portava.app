@@ -12,6 +12,8 @@
  *    optimistic state and show feedback.
  */
 
+import { knownLocationMode, knownVisibility } from '../lib/locationPrefWords.ts';
+
 export type LocationMode =
   | 'off'
   | 'city_only'
@@ -42,10 +44,10 @@ export type LoadResult =
 
 function parsePrefs(json: Record<string, unknown>): LocationPrefs {
   return {
-    locationMode:        (json.locationMode as LocationMode)        ?? 'city_only',
+    locationMode:        knownLocationMode(json.locationMode),
     sharingPaused:       Boolean(json.sharingPaused),
-    pulseVisibility:     (json.pulseVisibility as VisibilityOption) ?? null,
-    discoveryVisibility: (json.discoveryVisibility as VisibilityOption) ?? null,
+    pulseVisibility:     knownVisibility(json.pulseVisibility),
+    discoveryVisibility: knownVisibility(json.discoveryVisibility),
     safeReturnEnabled:   json.safeReturnEnabled !== false,
     trustedCircleShare:  Boolean(json.trustedCircleShare),
     hotelBlurEnabled:    json.hotelBlurEnabled !== false,

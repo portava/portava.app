@@ -42,10 +42,13 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { _setTestClient, _clearTestClient, requireUser, optionalUser } from "../lib/http.js";
 import { _setTestServiceClient, getServiceClient, isPostgrestBackedClient } from "../lib/supabase.js";
-import { getGatedUser, optionalUserFromToken, requireUserFromToken } from "../lib/accountStateGate.js";
+import { authServiceDidNotAnswer, getGatedUser, optionalUserFromToken, requireUserFromToken } from "../lib/accountStateGate.js";
 import { getFlagRow, isFlagEnabled, isKillSwitchEngaged, readFlagState } from "../lib/featureFlags.js";
 import {
+  ACCOUNT_STATE_TTL_MS,
+  FLAG_ROW_TTL_MS,
   MAX_VERIFIED_TOKENS,
+  VERIFIED_TOKEN_MAX_TTL_MS,
   _hotPathCacheContentsForTest,
   _markHotPathCacheableForTest,
   _resetHotPathCachesForTest,
@@ -62,6 +65,9 @@ import { discoveryStopHalt } from "../lib/discoveryStopGate.js";
 import { outboxFanoutInForce } from "../lib/telegraphOutboxDrainScheduler.js";
 import { withLayoverSystemAudit } from "../lib/layoverServiceAudit.js";
 import adminRouter from "../routes/admin.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
+
+before(async () => { await awaitLoggerTransportReady(); });
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const DEVICE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
@@ -89,8 +95,9 @@ afterEach(() => { Date.now = realNow; _clearTestClient(); _setTestServiceClient(
 type Failure = { message: string; code?: string };
 interface World {
   user: { id: string; app_metadata: Record<string, unknown>; email?: string };
-  auth: "ok" | "invalid" | "banned" | "throws";
+  auth: "ok" | "invalid" | "banned" | "throws" | { name?: string; status?: number; message: string };
   authGate: Promise<void> | null; // when set, getUser waits on it (an in-flight verification)
+  slow: { table: string; until: Promise<void> } | null; // a one-row read of this table answers what it saw, but only then
   authCalls: number;
   accountStatus: string;
   states: Array<{ user_id: string; state: string; expires_at: string | null }>;
@@ -107,6 +114,7 @@ function freshWorld(): World {
     user: { id: USER, app_metadata: {}, email: "a@example.test" },
     auth: "ok",
     authGate: null,
+    slow: null,
     authCalls: 0,
     accountStatus: "active",
     states: [],
@@ -175,7 +183,7 @@ function makeClient(w: World): any {
       eq: (c: string, v: unknown) => { st.filters[c] = v; return b; },
       in: (c: string, vals: unknown[]) => { if (c === "flag") st.inVals = vals; return b; },
       is: () => b, or: () => b, order: () => b, limit: () => b, gt: () => b, lte: () => b,
-      maybeSingle: () => Promise.resolve(answer(table, st, true)),
+      maybeSingle: async () => { const seen = answer(table, st, true); if (w.slow?.table === table) await w.slow.until; return seen; },
       single: () => Promise.resolve(answer(table, st, true)),
       then: (f: any, r: any) => Promise.resolve().then(() => answer(table, st, false)).then(f, r),
     };
@@ -189,7 +197,7 @@ function makeClient(w: World): any {
         if (w.auth === "throws") throw new Error("fetch failed");
         if (w.auth === "invalid") return { data: { user: null }, error: { message: "invalid JWT", status: 401 } };
         if (w.auth === "banned") return { data: { user: null }, error: { message: "User is banned", code: "user_banned", status: 403 } };
-        return { data: { user: structuredClone(w.user) }, error: null };
+        return typeof w.auth === "object" ? { data: { user: null }, error: w.auth } : { data: { user: structuredClone(w.user) }, error: null };
       },
       admin: {
         async getUserById(_id: string) { return { data: { user: structuredClone(w.user) }, error: null }; },
@@ -252,6 +260,215 @@ describe("verified-token cache — a hit skips the network", () => {
     for (let i = 0; i < 3; i++) assert.equal((await callRequireUser(token)).ok, true);
     assert.equal(w.authCalls, 1, "one verification for three requests");
     assert.equal(w.gateReads, 1, "one account-state read for three requests");
+  });
+
+  it("protected commands recheck device revocation and restriction after an ordinary warm read", async () => {
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    for (const change of ["device","restriction"] as const) {
+      const { w } = setup();
+      assert.equal((await callRequireUser(token)).ok,true);
+      if (change==="device") w.user.app_metadata = { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] };
+      else w.states=[{user_id:USER,state:"suspended",expires_at:null}];
+      const s=sink();
+      const result=await requireUser({...reqWith(token),method:"POST"},s.res,"current");
+      assert.equal(result,null,change);
+      assert.equal(s.out.status,change==="device"?401:403);
+      assert.equal(w.authCalls,2);
+      if(change==="restriction") assert.equal(w.gateReads,2);
+      assert.equal((await callRequireUser(token)).ok,false,"the refusal also retires the cached grant");
+    }
+  });
+
+  async function withNotificationServer(run: (base: string) => Promise<void>) {
+    const { default: notifications } = await import("../routes/notifications.js");
+    const app = express();
+    app.use((req: any, _res, next) => { req.log = SILENT_LOG; next(); });
+    app.use(notifications);
+    const server = http.createServer(app);
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      const base = "http://127.0.0.1:" + address.port;
+      await run(base);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  }
+
+  it("personal notification routes use current admission even with a warm account and verification", async () => {
+    await withNotificationServer(async base => {
+      const routes = [
+        ["GET", "/me/notifications?limit=0"], ["GET", "/me/notifications/unread-count"],
+        ["POST", "/me/notifications/read-all"], ["POST", "/me/notifications/example/read"],
+        ["POST", "/me/notifications/example/dismiss"], ["GET", "/me/notification-preferences"],
+        ["PUT", "/me/notification-preferences"], ["POST", "/me/devices"],
+        ["DELETE", "/me/devices/example"], ["GET", "/me/notifications/stream"],
+      ] as const;
+      for (const [method, path] of routes) {
+        for (const change of ["signed out", "suspended"] as const) {
+          const { w } = setup();
+          const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+          assert.ok((await callRequireUser(token)).ok);
+          if (change === "signed out") w.auth = "invalid";
+          else w.states = [{ user_id: USER, state: "suspended", expires_at: null }];
+          const reply = await fetch(base + path, {
+            method, headers: reqWith(token).headers, signal: AbortSignal.timeout(5000),
+          });
+          await reply.body?.cancel();
+          const label = method + " " + path + " while " + change;
+          assert.equal(reply.status, change === "signed out" ? 401 : 403, label);
+          assert.equal(w.authCalls, 2, label);
+          assert.equal(w.gateReads, change === "signed out" ? 1 : 2, label);
+          assert.deepEqual(_hotPathCacheContentsForTest().accountUserIds, [], label);
+          assert.equal((await callRequireUser(token)).ok, false, label);
+        }
+      }
+    });
+  });
+
+  it("an open notification stream checks current access before each ordered batch", async () => {
+    const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+    const emit = (id: string, userId = USER) =>
+      activityBus.emit({ type: "notification.read", userId, payload: { id } });
+    const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+    await withNotificationServer(async base => {
+      for (const change of ["signout", "suspended", "device", "unavailable", "unreadable", "overflow"] as const) {
+        const { w } = setup();
+        const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+        const reply = await fetch(base + "/me/notifications/stream", {
+          headers: reqWith(token).headers, signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(reply.status, 200);
+        const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
+        emit("unrelated", "other");
+        await tick();
+        assert.equal(w.authCalls, 1);
+        let release!: () => void;
+        w.authGate = new Promise<void>(resolve => { release = resolve; });
+        emit("first");
+        emit("second");
+        await tick();
+        try {
+          assert.equal(w.authCalls, 2, "one check for the synchronous burst");
+          emit("later");
+          await tick();
+          assert.equal(w.authCalls, 2, "no overlapping checks");
+        } finally { release(); }
+        let text = "";
+        while (!text.includes('"later"')) {
+          const row = await reader.read();
+          assert.ok(!row.done);
+          text += row.value;
+        }
+        assert.deepEqual([...text.matchAll(/"id":"([^"]+)"/g)].map(m => m[1]), ["first", "second", "later"]);
+        assert.equal(w.authCalls, 3, "a later event needs its own decision");
+        if (change === "signout") w.auth = "invalid";
+        if (change === "suspended") w.states = [{ user_id: USER, state: "suspended", expires_at: null }];
+        if (change === "device") w.user.app_metadata = { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] };
+        if (change === "unavailable") w.auth = "throws";
+        if (change === "unreadable") w.profileError = { message: "unavailable" };
+        emit("withheld" + (change === "overflow" ? "x".repeat(65536) : ""));
+        let tail = "";
+        for (;;) {
+          const row = await reader.read();
+          if (row.done) break;
+          tail += row.value;
+        }
+        assert.doesNotMatch(tail, /withheld/);
+        if (["unavailable", "unreadable", "overflow"].includes(change)) assert.equal(tail, "");
+        else assert.match(tail, /event: access\.revoked/);
+        const calls = w.authCalls;
+        emit("after-close");
+        await tick();
+        assert.equal(w.authCalls, calls);
+      }
+    });
+  });
+
+  it("an open notification stream whose token ran out ends without a refusal, so the app comes back with a fresh one", async () => {
+    const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+    await withNotificationServer(async base => {
+      const { w } = setup();
+      const reply = await fetch(base + "/me/notifications/stream", {
+        headers: reqWith(jwt({ exp: inSeconds(3600), session_id: SESSION })).headers, signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(reply.status, 200);
+      const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
+      advance(3601_000); // the person is still signed in; the sign-in service refuses only this old token
+      w.auth = { name: "AuthApiError", status: 403, message: "invalid JWT: token is expired" };
+      activityBus.emit({ type: "notification.read", userId: USER, payload: { id: "withheld" } });
+      let tail = "";
+      for (let row = await reader.read(); !row.done; row = await reader.read()) tail += row.value;
+      assert.equal(tail, "", "neither the event nor access.revoked, after which the app would stay silent");
+    });
+  });
+
+  for (const [left, asked] of [[1, 0], [4, 0], [5, 0], [6, 1]] as const) {
+    it(`an open notification stream with ${left} s left on its token ${asked ? "still asks the sign-in service" : "ends the same way, before the sign-in service can call it expired"}`, async () => {
+      const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+      await withNotificationServer(async base => {
+        const exp = inSeconds(3600), { w } = setup();
+        const reply = await fetch(base + "/me/notifications/stream", {
+          headers: reqWith(jwt({ exp, session_id: SESSION })).headers, signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(reply.status, 200);
+        const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader(), before = w.authCalls;
+        advance(exp * 1000 - left * 1000 - Date.now());
+        w.auth = { name: "AuthApiError", status: 403, message: "invalid JWT: token is expired" };
+        activityBus.emit({ type: "notification.read", userId: USER, payload: { id: "withheld" } });
+        let tail = "";
+        for (let row = await reader.read(); !row.done; row = await reader.read()) tail += row.value;
+        assert.equal(w.authCalls - before, asked);
+        if (asked) assert.match(tail, /^event: access\.revoked/); else assert.equal(tail, "");
+        assert.doesNotMatch(tail, /withheld/);
+      });
+    });
+  }
+
+  it("the mounted group, Trail, consent and private-session owners reject a revoked warm session before processing input", async () => {
+    const { tripGroupReviews } = await import("../lib/masterRanking/groupReview.js");
+    const { wholeTrailReviews, publishTrailLayout } = await import("../lib/masterRanking/wholeTrail.js");
+    const { publishSession, readSessionEditor, publishSurfaceConsent, readSurfaceConsent, requestRouteQuote } =
+      await import("../lib/masterRanking/publish.js");
+    const { recordCardAction } = await import("../lib/masterRanking/legacyEvidence.js");
+    const app = express();
+    app.use(express.json());
+    app.use((req: any, _res, next) => { req.log = SILENT_LOG; next(); });
+    app.use("/group", tripGroupReviews);
+    app.use("/trail", wholeTrailReviews);
+    app.post("/layout", publishTrailLayout);
+    app.post("/session", publishSession("pulse"));
+    app.get("/editor", readSessionEditor("pulse"));
+    app.post("/quote", requestRouteQuote);
+    app.post("/consent", publishSurfaceConsent);
+    app.get("/settings", readSurfaceConsent);
+    app.post("/hide", recordCardAction);
+    const server = app.listen(0, "127.0.0.1");
+    try {
+      await new Promise<void>((resolve,reject) => server.once("listening",resolve).once("error",reject));
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+      const failures: string[] = [];
+      for (const path of ["group/decision","trail/review/responses","trail/review/fare-payments",
+        "trail/review/service-recovery","layout","session","editor","quote","consent","settings","hide"]) {
+        const {w} = setup();
+        assert.equal((await callRequireUser(token)).ok,true);
+        w.user.app_metadata = { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] };
+        const get=path==="editor" || path==="settings";
+        const reply=await fetch("http://127.0.0.1:"+address.port+"/"+path, {
+          method:get?"GET":"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
+          ...(get?{}:{body:JSON.stringify({kind:"hide"})})
+        });
+        await reply.text();
+        if (reply.status!==401 || w.authCalls!==2) failures.push(path);
+      }
+      assert.deepEqual(failures,[]);
+    } finally {
+      await new Promise<void>(resolve=>server.close(()=>resolve()));
+    }
   });
 
   it("the raw token is never a key: the one key held is its sha256", async () => {
@@ -498,6 +715,30 @@ describe("invalidation on this instance — the next request is answered fresh",
     assert.equal(r.status, 403, "past the TTL: read again and refused");
   });
 
+  for (const [what, ms] of [["a verification", VERIFIED_TOKEN_MAX_TTL_MS], ["an account state", ACCOUNT_STATE_TTL_MS]] as const) {
+    it(`CROSS-INSTANCE BOUND — ${what} that took 3.9 seconds to arrive is remembered from the moment it was asked for`, async () => {
+      advance(0);
+      const { w } = setup();
+      const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+      let arrive!: () => void;
+      const until = new Promise<void>((resolve) => { arrive = resolve; });
+      if (what === "a verification") w.authGate = until; else w.slow = { table: "profiles", until };
+      const slow = callRequireUser(token);
+      while (what === "a verification" ? w.authCalls === 0 : w.gateReads === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      advance(3_900); // it was decided at once, and something elsewhere may change right after that
+      arrive();
+      assert.equal((await slow).ok, true);
+      w.authGate = null; w.slow = null;
+      const asked = () => what === "a verification" ? w.authCalls : w.gateReads;
+      advance(ms - 3_900 - 1);
+      assert.equal((await callRequireUser(token)).ok, true);
+      assert.equal(asked(), 1, "remembered until the promised time is over");
+      advance(1);
+      assert.equal((await callRequireUser(token)).ok, true);
+      assert.equal(asked(), 2, "asked again once it is over");
+    });
+  }
+
   it("a revoked session found on re-verification forgets the user's OTHER remembered tokens (the end-session path)", async () => {
     const { w } = setup();
     const refreshed = jwt({ exp: inSeconds(3600), session_id: SESSION, nonce: "refreshed" });
@@ -566,6 +807,24 @@ describe("flag cache — remembered 15s, a failure never", () => {
     advance(15_001);
     assert.equal(await isKillSwitchEngaged(client, "disable_tagging"), true, "past 15s: read again");
     assert.equal(w.flagReads, 2);
+  });
+
+  it("a row that took 3.9 seconds to arrive is remembered 15s from the moment it was asked for", async () => {
+    advance(0);
+    const { w, client } = setup((x) => { x.flags["slow_flag"] = { flag: "slow_flag", enabled: true }; });
+    let arrive!: () => void;
+    w.slow = { table: "feature_flags", until: new Promise<void>((resolve) => { arrive = resolve; }) };
+    const slow = isFlagEnabled(client, "slow_flag");
+    while (w.flagReads === 0) await new Promise<void>((resolve) => setImmediate(resolve));
+    w.flags["slow_flag"]!.enabled = false; // written on another instance
+    advance(3_900);
+    arrive();
+    assert.equal(await slow, true);
+    w.slow = null;
+    advance(FLAG_ROW_TTL_MS - 3_900 - 1);
+    assert.equal(await isFlagEnabled(client, "slow_flag"), true);
+    advance(1);
+    assert.equal(await isFlagEnabled(client, "slow_flag"), false, "seen within 15s of the write");
   });
 
   it("an absent row is remembered as absent (a real answer), and a kill switch with no row is not engaged", async () => {
@@ -754,5 +1013,209 @@ describe("getServiceClient — built once per process", () => {
     const after = getServiceClient();
     assert.ok(after && after !== before, "a cleared double drops the memo");
     assert.equal(getServiceClient(), after);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// D32-1 — sensitive routes (every one of them: sensitiveRouteClassification.test.ts)
+// ═════════════════════════════════════════════════════════════════════════════
+
+describe("D32-1 — a sensitive route checks now; an ordinary one keeps its 30 seconds", () => {
+  const SENSITIVE = { method: "GET", route: { path: "/payments/me/entries" } };
+  const OUTAGES = [
+    { name: "AuthRetryableFetchError", status: 0, message: "Network request failed" },
+    { name: "AuthRetryableFetchError", status: 503, message: "Service Unavailable" },
+    { name: "AuthApiError", status: 429, message: "Too many requests" },
+  ];
+  const warm = async (w: World) => {
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    assert.ok((await callRequireUser(token)).ok);
+    assert.equal(w.authCalls, 1);
+    return token;
+  };
+  async function sensitive(token: string) {
+    const s = sink();
+    const r = await requireUser({ ...reqWith(token), ...SENSITIVE } as any, s.res);
+    return { ok: r !== null, ...s.out };
+  }
+
+  it("signed out elsewhere: the sensitive route refuses and forgets, so the ordinary route refuses too", async () => {
+    const { w } = setup();
+    const token = await warm(w);
+    w.auth = "invalid";
+    assert.ok((await callRequireUser(token)).ok, "control: an ordinary route is still served from memory");
+    assert.equal((await sensitive(token)).status, 401);
+    assert.equal((await callRequireUser(token)).status, 401);
+  });
+
+  it("restricted elsewhere: 403 at once", async () => {
+    const { w } = setup();
+    const token = await warm(w);
+    w.states = [{ user_id: USER, state: "suspended", expires_at: null }];
+    assert.equal((await sensitive(token)).status, 403);
+  });
+
+  it("an account state that cannot be read: 503, and it forgets nobody and discards no check in progress", async () => {
+    const { w } = setup();
+    const token = await warm(w);
+    const generation = authCacheGeneration();
+    w.profileError = { message: "canceling statement due to statement timeout", code: "57014" };
+    assert.equal((await sensitive(token)).status, 503);
+    assert.equal(authCacheGeneration(), generation);
+    assert.ok((await callRequireUser(token)).ok, "an ordinary route keeps its seconds");
+  });
+
+  it("a successful check refreshes the memory: the next ordinary request asks nobody", async () => {
+    const { w } = setup();
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    assert.ok((await sensitive(token)).ok);
+    assert.ok((await callRequireUser(token)).ok);
+    assert.equal(w.authCalls, 1);
+  });
+
+  for (const outage of OUTAGES) {
+    it(`no answer (${outage.name} ${outage.status}): 503 to try again, never 401, and the ordinary routes keep their seconds`, async () => {
+      const { w } = setup();
+      const token = await warm(w);
+      w.auth = outage;
+      const r = await sensitive(token);
+      assert.deepEqual([r.ok, r.status, r.body.error, r.body.retryable], [false, 503, "degraded_unavailable", true]);
+      assert.ok((await callRequireUser(token)).ok);
+    });
+  }
+
+  for (const outage of [...OUTAGES, "throws" as const]) {
+    it(`refuses an unverified safety request without signing out on ${typeof outage === "string" ? outage : outage.status}`, async () => {
+      const { w, client } = setup(world => { world.auth = outage; });
+      const token = jwt({ exp: inSeconds(3600) });
+      const s = sink();
+      const req = { ...reqWith(token), method:"POST", route:{path:"/rent-a-buddy/bookings/:bookingId/safety/feel-unsafe"} };
+      assert.equal(await requireUser(req as any, s.res), null);
+      assert.deepEqual([s.out.status, s.out.body.error, s.out.body.retryable], [503, "degraded_unavailable", true]);
+      assert.equal(s.out.body.reason, "sign_in_unchecked");
+      const stream = sink();
+      assert.equal(await requireUserFromToken(reqWith(token), stream.res, client, token), null);
+      assert.equal(stream.out.status, 503);
+      assert.equal((await sensitive(token)).status, 503);
+      w.auth = "ok";
+      assert.ok((await callRequireUser(token)).ok);
+      assert.equal(w.authCalls, 4);
+    });
+  }
+
+  it("requireUserFromToken with \"current\" gives the same answers as a sensitive route", async () => {
+    const cases: Array<[(w: World) => void, number]> = [
+      [(w) => { w.auth = "invalid"; }, 401], [(w) => { w.auth = OUTAGES[0]!; }, 503], [(w) => { w.auth = "banned"; }, 403],
+      [(w) => { w.states = [{ user_id: USER, state: "banned", expires_at: null }]; }, 403], [(w) => { w.profileError = { message: "x" }; }, 503],
+    ];
+    for (const [change, status] of cases) {
+      const { w, client } = setup();
+      const token = await warm(w);
+      change(w);
+      const s = sink();
+      assert.equal(await requireUserFromToken(reqWith(token), s.res, client, token, "current"), null);
+      assert.equal(s.out.status, status);
+      _resetHotPathCachesForTest();
+      assert.equal((await sensitive(token)).status, status);
+    }
+  });
+
+  it("a silent sign-in check refuses at four seconds and never caches a late answer", async t => {
+    t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.now()});
+    const {client,w} = setup();
+    const token = jwt({exp:inSeconds(3600)});
+    let finish!: (v:unknown) => void;
+    client.auth.getUser = () => new Promise(resolve => {finish = resolve;});
+    const pending = sensitive(token);
+    t.mock.timers.tick(4000);
+    const result = await pending;
+    assert.deepEqual([result.status, result.body.reason], [503,"sign_in_unchecked"]);
+    finish({data:{user:w.user},error:null});
+    await Promise.resolve();
+    assert.deepEqual(_hotPathCacheContentsForTest().tokenKeys, []);
+    assert.equal(w.gateReads,0);
+  });
+
+  it("account state uses only the time left after token verification", async t => {
+    t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.now()});
+    const {client,w} = setup();
+    const token = jwt({exp:inSeconds(3600)});
+    client.auth.getUser = async () => {
+      t.mock.timers.tick(3500);
+      return {data:{user:w.user},error:null};
+    };
+    const never = new Promise(() => {});
+    const query:any = new Proxy({}, {get:(_,key) => key === "then" ? never.then.bind(never) : () => query});
+    client.from = () => query;
+    const pending = sensitive(token);
+    for (let i=0;i<20;i++) await Promise.resolve();
+    t.mock.timers.tick(500);
+    const result = await pending;
+    assert.deepEqual([result.ok,result.status], [false,503]);
+  });
+
+  it("only positive evidence counts as no answer", () => {
+    for (const error of [...OUTAGES, { status: 500 }, { status: 408 }, { name: "AuthUnknownError" }]) assert.equal(authServiceDidNotAnswer(error), true, JSON.stringify(error));
+    for (const error of [null, undefined, { message: "invalid JWT" }, { status: 401 }, { status: 403 }, { name: "AuthSessionMissingError", status: 400 }, { code: "user_banned", status: 500 }])
+      assert.equal(authServiceDidNotAnswer(error), false, JSON.stringify(error));
+  });
+});
+
+describe("a refusal overtakes an older check that is still on its way", () => {
+  /** The sign-in service decides at once, and the first answer reaches the server only after `release()`. */
+  function firstAnswerLate() {
+    const world = setup();
+    let release!: () => void;
+    const late = new Promise<void>((resolve) => { release = resolve; });
+    const ask = world.client.auth.getUser;
+    let asked = 0;
+    world.client.auth.getUser = async (token: string) => {
+      const first = asked++ === 0;
+      const answer = await ask(token);
+      if (first) await late;
+      return answer;
+    };
+    return { ...world, release };
+  }
+
+  for (const route of ["requireUser", "requireUserFromToken", "optionalUserFromToken", "getGatedUser"] as const) {
+    it(`${route}: the check from before the sign-out admits nobody once the token was refused, and is not remembered`, async () => {
+      const { w, client, release } = firstAnswerLate();
+      const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+      const admitted = async () => {
+        if (route === "requireUser") return (await callRequireUser(token)).user;
+        if (route === "requireUserFromToken") return requireUserFromToken(reqWith(token), sink().res, client, token);
+        if (route === "optionalUserFromToken") return optionalUserFromToken(client, token);
+        return (await getGatedUser(client, token)).data.user;
+      };
+      const older = admitted();
+      await new Promise((r) => setImmediate(r));
+      w.auth = "invalid";
+      assert.equal((await callRequireUser(token)).status, 401, "signed out: the newer check is refused");
+      release();
+      assert.equal(await older, null);
+      assert.deepEqual(_hotPathCacheContentsForTest().tokenKeys, []);
+    });
+  }
+
+  it("another token is not refused with it, not even one that names the same session", async () => {
+    const { w, release } = firstAnswerLate();
+    const own = callRequireUser(jwt({ exp: inSeconds(3600), session_id: SESSION }));
+    await new Promise((r) => setImmediate(r));
+    w.auth = "invalid";
+    assert.equal((await callRequireUser(jwt({ exp: inSeconds(3600), session_id: SESSION, nonce: "invented" }))).status, 401);
+    release();
+    assert.equal((await own).user?.id, USER);
+  });
+
+  it("an unanswered check refuses nobody else", async () => {
+    const { w, release } = firstAnswerLate();
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    const older = callRequireUser(token);
+    await new Promise((r) => setImmediate(r));
+    w.auth = { name: "AuthRetryableFetchError", status: 503, message: "Service Unavailable" };
+    assert.equal((await callRequireUser(token)).status, 503);
+    release();
+    assert.equal((await older).user?.id, USER);
   });
 });

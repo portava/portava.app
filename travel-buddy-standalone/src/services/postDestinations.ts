@@ -1,4 +1,4 @@
-import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import type { Memory } from './memories.ts';
 
@@ -20,7 +20,7 @@ export type PostDestination = 'memory' | 'highlight' | 'profile';
 export type PostDestinationResult = { referenceId: string; memoryId: string | null; highlightId: string | null; profilePostId?: string | null; replayed?: boolean };
 export type ReferenceMedia = { type: 'image' | 'video'; uri: string; thumbnailUri: string | null };
 export type PostReferenceView = { available: true; postId: string; author: string; text: string; media?: ReferenceMedia[] } | { available: false };
-type Result<T> = { ok: true; data: T } | { ok: false; message: string };
+type Result<T> = { ok: true; data: T } | { ok: false; message: string; /** The server says that what was asked about does not exist (any more). */ missing?: true };
 export type DestinationIntent = { operationId: string; destination: PostDestination; memoryId?: string | null; title?: string | null;
   note?: string | null; visibility?: 'only_me' | 'friends_only' | 'public' | 'private' };
 
@@ -36,7 +36,7 @@ async function request<T>(path: string, owner: MessagingOwnerRequest, body?: unk
     catch (error) { if (!(error instanceof SyntaxError)) throw error; data = null; }
     if (!owner.isCurrent() || signal?.aborted) return { ok: false, message: 'Your signed-in session changed. Reopen this screen.' };
     if (!response.ok) return { ok: false, message: typeof data?.message === 'string' && data.message.trim()
-      ? data.message : 'Sharing is temporarily unavailable. Please try again shortly.' };
+      ? data.message : 'Sharing is temporarily unavailable. Please try again shortly.', ...(data?.error === 'not_found' ? { missing: true as const } : {}) };
     if (!data) return { ok: false, message: 'The save could not be confirmed. Try again.' };
     return { ok: true, data };
   } catch (error) {
@@ -88,4 +88,7 @@ export function readPostReference(referenceId: string, owner: MessagingOwnerRequ
 export function readPostSharePreview(postId: string, owner: MessagingOwnerRequest, signal?: AbortSignal) {
   return readCheckedPost(`/posts/${encodeURIComponent(postId)}/share-preview`, owner, signal);
 }
-export { captureMessagingOwnerRequest as capturePostDestinationOwner };
+/** `loginOnly`: an unfollow, block or mute does not end it. For a save, whose answer has to be told. */
+export function capturePostDestinationOwner(options?: { loginOnly?: boolean }): MessagingOwnerRequest | null {
+  return options?.loginOnly ? captureMessagingLogin() : captureMessagingOwnerRequest();
+}

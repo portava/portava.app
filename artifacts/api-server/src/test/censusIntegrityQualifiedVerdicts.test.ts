@@ -38,6 +38,7 @@ import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -188,7 +189,7 @@ function run(directory: string, dump = "") {
 }
 
 function fixture(text: string, check: (directory: string) => void) {
-  const directory = mkdtempSync(join(API_ROOT, ".census-denominator-"));
+  const directory = mkdtempSync(join(tmpdir(), "census-denominator-"));
   try {
     for (let index = 0; index < 9; index++) {
       writeFileSync(join(directory, `census-control-${index}.md`), "| A01 | control | C |\n");

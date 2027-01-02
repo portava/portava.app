@@ -162,3 +162,27 @@ it('joining the waitlist emits nothing — a queue position is not an event join
 
   expect(mockFire).not.toHaveBeenCalled();
 });
+
+it('refreshes a queue placement without crediting a seat or changing the Going count', async () => {
+  mockRsvp.mockResolvedValue({ ok:true, data:{ status:'waitlisted', message:'Queued' } });
+  const refresh = jest.fn(noopRefresh);
+  const update = jest.fn();
+  const { result } = await renderHook(() => useEventRsvp(EVENT, refresh, update));
+  await act(async () => { await result.current.handleRsvp('going'); });
+  expect(mockFire).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it('counts one commitment across a double press and none for an already confirmed guest', async () => {
+  const update = jest.fn();
+  const { result } = await renderHook(() => useEventRsvp(EVENT, noopRefresh, update));
+  await act(async () => { await Promise.all([result.current.handleRsvp('going'), result.current.handleRsvp('going')]); });
+  expect(mockRsvp).toHaveBeenCalledTimes(1);
+  expect(mockFire).toHaveBeenCalledTimes(1);
+  const confirmed = { ...EVENT, myRsvp:'going' };
+  expect(update.mock.calls[0][0](confirmed).counts.going).toBe(3);
+  const retry = await renderHook(() => useEventRsvp(confirmed, noopRefresh));
+  await act(async () => { await retry.result.current.handleRsvp('going'); });
+  expect(mockFire).toHaveBeenCalledTimes(1);
+});

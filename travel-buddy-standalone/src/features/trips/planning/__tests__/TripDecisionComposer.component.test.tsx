@@ -45,7 +45,7 @@ it('a refusal is shown with its reason, and nothing claims "Added"', async () =>
   await fireEvent.press(screen.getByTestId('decision-type-document'));
   await fireEvent.press(screen.getByTestId('decision-compose-submit'));
   await waitFor(() => screen.getByTestId('decision-compose-refused'));
-  expect(screen.getByText(/Not added — only the trip crew can add to this trip/)).toBeTruthy();
+  expect(screen.getByText(/Not added: only the trip crew can add to this trip/)).toBeTruthy();
   expect(screen.queryByTestId('decision-compose-recorded')).toBeNull();
   expect(onAdded).not.toHaveBeenCalled();
 });

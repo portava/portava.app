@@ -29,6 +29,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
 import tripsRouter from "../routes/trips.js";
 import {
   TRIP_PLAN_PRIVACY_SCOPES,
@@ -309,6 +310,149 @@ describe("§6.3 privacy scopes on the plan write path (TR116)", () => {
     await close();
     assert.equal(r.status, 201);
     assert.equal(s.trip_plan_items[0].visibility, "members");
+  });
+});
+
+describe("an audience choice that a later one has overtaken", () => {
+  const T0 = "2026-01-01T00:00:00.000+00:00";
+  interface Answer { privacyScope?: string; updatedAt?: string; reason?: string; error?: string; message?: string; expectedUpdatedAtChecked?: boolean }
+  const withPlan = (): State => {
+    const s = baseState();
+    s.trips[0].version = 7;
+    s.trip_plan_items.push({ id: ITEM, trip_id: TRIP, creator_id: ALICE, title: "Rooftop dinner", status: "tentative", visibility: "members", privacy_scope: "private", removed_at: null, updated_at: T0 });
+    return s;
+  };
+  const choose = async (port: number, privacyScope: string, expectedUpdatedAt?: string) => {
+    const r = await call(port, "PATCH", `/api/trips/${TRIP}/plan/items/${ITEM}`, { privacyScope, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}) });
+    return { status: r.status, body: r.body as Answer };
+  };
+
+  it("an older 'public' that arrives after a later 'private' is refused, and the plan stays private", async () => {
+    const s = withPlan();
+    const { port, close } = await startServer(s);
+    const later = await choose(port, "private", T0);
+    const older = await choose(port, "public", T0);
+    await close();
+    assert.equal(later.status, 200, JSON.stringify(later.body));
+    assert.equal(later.body.expectedUpdatedAtChecked, true);
+    assert.equal(older.status, 409, JSON.stringify(older.body));
+    assert.equal(older.body.reason, "TRIP_PLAN_VERSION_CONFLICT");
+    assert.equal(s.trip_plan_items[0].privacy_scope, "private");
+    assert.equal(s.trip_plan_items[0].visibility, "members");
+    assert.equal(s.trip_activity_log.length, 1, "the refused choice is not in the trip's history");
+  });
+
+  it("an older 'public' that landed first refuses the later choice by name; made again on the new state, it is saved", async () => {
+    const s = withPlan();
+    const { port, close } = await startServer(s);
+    const older = await choose(port, "public", T0);
+    const later = await choose(port, "private", T0);
+    const again = await choose(port, "private", older.body.updatedAt);
+    await close();
+    assert.equal(older.status, 200);
+    assert.equal(later.status, 409, "never answered as saved while the plan is public");
+    assert.equal(again.status, 200);
+    assert.equal(s.trip_plan_items[0].privacy_scope, "private");
+  });
+
+  it("the new time is never the one it replaces", async () => {
+    const s = withPlan();
+    const realNow = Date.now;
+    const { port, close } = await startServer(s);
+    try {
+      Date.now = () => Date.parse(T0);
+      assert.equal((await choose(port, "private", T0)).status, 200);
+    } finally { Date.now = realNow; }
+    const older = await choose(port, "public", T0);
+    await close();
+    assert.equal(older.status, 409);
+  });
+
+  it("an app that sends no time is served as before, and is not told that the order was looked at", async () => {
+    const s = withPlan();
+    const { port, close } = await startServer(s);
+    assert.equal((await choose(port, "public")).status, 200);
+    const r = await choose(port, "private");
+    await close();
+    assert.equal(r.status, 200);
+    assert.equal("expectedUpdatedAtChecked" in r.body, false);
+    assert.equal(s.trip_plan_items[0].privacy_scope, "private");
+  });
+
+  it("a time that is no time is refused before anything is written", async () => {
+    const s = withPlan();
+    const { port, close } = await startServer(s);
+    const r = await choose(port, "public", "yesterday");
+    await close();
+    assert.equal(r.status, 400);
+    assert.equal(s.trip_plan_items[0].privacy_scope, "private");
+  });
+
+  describe("through the trip kernel", () => {
+    interface Command { expected_trip_version: number | null; payload: { patch: Record<string, unknown>; updated_at: string } }
+    async function withKernel(s: State, run: (port: number, sent: Command[]) => Promise<void>, beforeKernel: () => void = () => {}) {
+      s.feature_flags.push({ flag: "trip_kernel_enabled", enabled: true });
+      const sent: Command[] = [];
+      const store = {
+        ...makeFakeClient(s),
+        // The part of trip_kernel_execute that decides the order: compare the version, write, raise it.
+        rpc: async (fn: string, args: { p_command: Command }) => {
+          if (fn !== "trip_kernel_execute") return { data: null, error: null };
+          beforeKernel();
+          sent.push(args.p_command);
+          const trip = s.trips[0], item = s.trip_plan_items[0], expected = args.p_command.expected_trip_version;
+          if (expected !== null && expected !== trip.version) {
+            return { data: { ok: false, reason: "TRIP_VERSION_CONFLICT", current_version: trip.version, expected_version: expected }, error: null };
+          }
+          Object.assign(item, args.p_command.payload.patch, { updated_at: args.p_command.payload.updated_at });
+          trip.version += 1;
+          return { data: { ok: true, duplicate: false, version: trip.version, event_id: "e", sequence: 1, result: { ...item }, contract_version: 2 }, error: null };
+        },
+      };
+      const { port, close } = await startServer(s);
+      _setTestServiceClient(store as never);
+      try { await run(port, sent); } finally { await close(); _setTestServiceClient(null); }
+    }
+
+    it("refuses the overtaken choice", async () => {
+      const s = withPlan();
+      await withKernel(s, async (port, sent) => {
+        const later = await choose(port, "private", T0);
+        assert.equal(later.status, 200, JSON.stringify(later.body));
+        assert.equal(later.body.expectedUpdatedAtChecked, true);
+        assert.equal(sent[0]!.expected_trip_version, 7);
+        const older = await choose(port, "public", T0);
+        assert.equal(older.status, 409, JSON.stringify(older.body));
+        assert.equal(older.body.reason, "TRIP_PLAN_VERSION_CONFLICT");
+      });
+      assert.equal(s.trip_plan_items[0].privacy_scope, "private");
+    });
+
+    it("refuses a choice that is overtaken between the check and the command", async () => {
+      const s = withPlan();
+      let overtake = true;
+      await withKernel(s, async (port) => {
+        const older = await choose(port, "public", T0);
+        assert.equal(older.status, 409, JSON.stringify(older.body));
+        assert.equal(older.body.reason, "TRIP_PLAN_VERSION_CONFLICT");
+        // The kernel compares the whole trip, so it cannot say that it was this plan.
+        assert.match(older.body.message ?? "", /something else in this trip/);
+      }, () => {
+        if (!overtake) return;
+        overtake = false;
+        s.trip_plan_items[0].updated_at = "2026-01-01T00:00:09.000+00:00";
+        s.trips[0].version += 1;
+      });
+      assert.equal(s.trip_plan_items[0].privacy_scope, "private");
+    });
+
+    it("an app that sends no time sends no version either", async () => {
+      const s = withPlan();
+      await withKernel(s, async (port, sent) => {
+        assert.equal((await choose(port, "public")).status, 200);
+        assert.equal(sent[0]!.expected_trip_version, null);
+      });
+    });
   });
 });
 

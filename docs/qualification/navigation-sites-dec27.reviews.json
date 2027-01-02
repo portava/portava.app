@@ -1,0 +1,164 @@
+{
+  "about": "Reviews for the navigation checker, one per suspected site of roadmap line 313. Every anchor is an exact source fragment: when it changes, the review is stale and has no effect. The table is navigation-sites-dec27.md.",
+  "reviews": [
+    {
+      "id": "sites-passport-public", "title": "Preview Public Profile without a username", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "Fixed. An account without a username now gets a notice that leads to the username page; the push runs only with a username.",
+      "sites": [{ "file": "app/(tabs)/passport.tsx", "text": "/u/${username}" }],
+      "anchors": [{ "file": "app/(tabs)/passport.tsx", "text": "if (username) router.push(`/u/${username}` as any); else Alert.alert(" }]
+    },
+    {
+      "id": "sites-existing-entity", "title": "Did-you-mean rows open an existing place, event or gem", "verdict": "dismissed", "rules": ["NAV104", "NAV110"],
+      "reason": "The other families the checker lists never reach the route: only hidden_gem, place and event pass, the id must match a strict pattern, and the route is built from that same id.",
+      "sites": [{ "file": "app/events/create/index.tsx", "text": "c.route as any" }, { "file": "app/gems/submit.tsx", "text": "c.route as any" }, { "file": "src/components/media/AddGemForm.tsx", "text": "c.route as any" }],
+      "anchors": [
+        { "file": "src/platform/input-assistance/creation/duplicateDetection.ts", "text": "const CREATION_KINDS = new Set<EntityType>(['hidden_gem', 'place', 'event']);" },
+        { "file": "src/platform/input-assistance/creation/duplicateDetection.ts", "text": "if (!id || !/^[a-zA-Z0-9_-]+$/.test(id) || s.locationPrecision === 'hidden') return null;" }
+      ]
+    },
+    {
+      "id": "sites-published-event", "title": "The published event opens by the id the server gave", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "An empty or missing id stops with 'Could not confirm publication' before this line.",
+      "sites": [{ "file": "app/events/create/index.tsx", "text": "/event/${eventId}" }],
+      "anchors": [{ "file": "app/events/create/index.tsx", "text": "if (typeof eventId !== 'string' || !eventId.trim()) {" }]
+    },
+    {
+      "id": "sites-event-host", "title": "An event's host opens by handle or by user id", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "Without a handle the user id is used, and the profile page turns a user id into the right profile.",
+      "sites": [{ "file": "app/events/list.tsx", "text": "ev.hostHandle || hostId" }],
+      "anchors": [{ "file": "app/events/list.tsx", "text": "ev.hostHandle || hostId" }, { "file": "app/u/[username].tsx", "text": "return <UuidHandleRedirect userId={username} pathPrefix=\"/u\" />;" }]
+    },
+    {
+      "id": "sites-gem-place", "title": "A gem's place row", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "The row is drawn only when the place was loaded for this gem and its id equals the gem's place id.",
+      "sites": [{ "file": "app/gems/[id].tsx", "text": "/place/${gem.canonicalPlaceId}" }],
+      "anchors": [{ "file": "app/gems/[id].tsx", "text": "destination.place.id === gem.canonicalPlaceId" }, { "file": "app/gems/[id].tsx", "text": "{canonicalPlace ? (" }]
+    },
+    {
+      "id": "sites-direct-chat", "title": "Direct chats opened from a map, a profile or the recipient picker", "verdict": "dismissed", "rules": ["NAV101"],
+      "reason": "Each caller first gets the thread from the server and opens nothing without a thread id. The chat takes the other person from the server's header, not from the link, so the unread otherUserId parameter cannot show a wrong person.",
+      "sites": [
+        { "file": "app/map/index.tsx", "text": "threadType=direct&otherUserId=" }, { "file": "app/telegraph/new.tsx", "text": "threadType=direct&otherUserId=" },
+        { "file": "app/u/[username].tsx", "text": "threadType=direct&otherUserId=" }, { "file": "src/components/map/MapCarousel.tsx", "text": "threadType=direct&otherUserId=" },
+        { "file": "src/components/map/MapEntityActionRow.tsx", "text": "threadType=direct&otherUserId=" }, { "file": "src/components/map/MapEntityPreviewCard.tsx", "text": "threadType=direct&otherUserId=" }
+      ],
+      "anchors": [
+        { "file": "app/messages/[id].tsx", "text": "const otherUserId = telegraphHeader.other?.userId;" },
+        { "file": "app/map/index.tsx", "text": "if (!res.ok || !res.data?.threadId) {" }, { "file": "app/telegraph/new.tsx", "text": "if (res.ok && res.data?.threadId) {" },
+        { "file": "app/u/[username].tsx", "text": "if (res.ok && res.data?.threadId) {" }, { "file": "src/components/map/MapCarousel.tsx", "text": "if (res.ok && res.data?.threadId) {" },
+        { "file": "src/components/map/MapEntityActionRow.tsx", "text": "if (res.ok && res.data?.threadId) {" }
+      ]
+    },
+    {
+      "id": "sites-forwarded-chat", "title": "The chat a message was forwarded to", "verdict": "dismissed", "rules": ["NAV101"],
+      "reason": "It opens only after the server's receipt names this thread. The chat reads the other person from the server's header.",
+      "sites": [{ "file": "src/features/telegraph/management/ConversationTools.tsx", "text": "params: { id: thread.id" }],
+      "anchors": [{ "file": "src/features/telegraph/management/ConversationTools.tsx", "text": "receipt.threadId !== thread.id" }, { "file": "app/messages/[id].tsx", "text": "const otherUserId = telegraphHeader.other?.userId;" }]
+    },
+    {
+      "id": "sites-media-context", "title": "Links of the media context sheet", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "A row without a link is disabled and never calls the opener.",
+      "sites": [{ "file": "app/media-perspective/[id].tsx", "text": "href as never" }],
+      "anchors": [{ "file": "src/features/media/components/MediaContextSheet.tsx", "text": "if (!href || !onNavigate) return;" }]
+    },
+    {
+      "id": "sites-chat-trip", "title": "View Trip in a trip chat", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "The bar is drawn only for a trip chat that has a trip id.",
+      "sites": [{ "file": "app/messages/[id].tsx", "text": "/trip/${contextId}" }],
+      "anchors": [{ "file": "app/messages/[id].tsx", "text": "if (threadType === 'trip' && contextId) {" }]
+    },
+    {
+      "id": "sites-reminder-target", "title": "The object of a reminder", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "Without a route the row is disabled. With one, the page checks that the object can be read before it opens it.",
+      "sites": [{ "file": "app/reminders/[id].tsx", "text": "openTarget(reminder, targetRoute)" }],
+      "anchors": [{ "file": "app/reminders/[id].tsx", "text": "disabled={!targetRoute || checking}" }]
+    },
+    {
+      "id": "sites-saved", "title": "Saved places and collections", "verdict": "dismissed", "rules": ["NAV103", "NAV104"],
+      "reason": "Both build the link with one function that knows the kind of the saved id and answers null for one it cannot open; the row is then disabled or plain text. A saved profile is a user id, which the profile page resolves.",
+      "sites": [{ "file": "app/saved-places.tsx", "text": "path as never" }, { "file": "app/saved.tsx", "text": "dest as any" }],
+      "anchors": [{ "file": "app/saved-places.tsx", "text": "disabled={!path}" }, { "file": "app/saved.tsx", "text": "{dest ? (" }, { "file": "src/lib/savedPlaceDestination.ts", "text": "export function savedPlacePath(" }]
+    },
+    {
+      "id": "sites-highlight-reply", "title": "The chat of a highlight reply", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "The answer 'sent' exists only together with a thread id.",
+      "sites": [{ "file": "src/components/HighlightViewer.tsx", "text": "/messages/${r.threadId}" }],
+      "anchors": [{ "file": "src/services/highlightReply.ts", "text": "if (threadId) return { state: 'sent', threadId };" }]
+    },
+    {
+      "id": "sites-toast", "title": "A tapped notice", "verdict": "dismissed",
+      "reason": "Every route the server puts in a notice has a screen, directly or after normalizing; an unknown one opens nothing.",
+      "sites": [{ "file": "src/components/NotificationToast.tsx", "text": "target as never" }],
+      "anchors": [{ "file": "src/components/NotificationToast.tsx", "text": "if (target) router.push(target as never);" }]
+    },
+    {
+      "id": "sites-share-links", "title": "Shared web links of posts and trips", "verdict": "dismissed",
+      "reason": "The plural web paths have their own screens, which are the same pages as the singular ones.",
+      "sites": [{ "file": "src/components/PulseFeedCard.tsx", "text": "/posts/${item.id}" }, { "file": "src/components/ShareSheet.tsx", "text": "/posts/${postId}" }, { "file": "src/services/shareAdapters.ts", "text": "ENTITY_PATHS[kind](raw)" }],
+      "anchors": [{ "file": "app/posts/[id].tsx", "text": "export { default } from '../post/[id].tsx';" }, { "file": "app/trips/[id].tsx", "text": "export { default } from '../trip/[id].tsx';" }]
+    },
+    {
+      "id": "sites-share-map-entity", "title": "Shared link of a map object", "verdict": "dismissed", "rules": ["NAV103"],
+      "reason": "A place is shared by its canonical id. A place id with a slash, a profile known only by user id and a private trip get no link at all.",
+      "sites": [{ "file": "src/services/shareAdapters.ts", "text": "ENTITY_PATHS[kind]('') + id" }],
+      "anchors": [{ "file": "src/services/shareAdapters.ts", "text": "if ((kind === 'place' && /%2F/i.test(id)) || (kind === 'profile' && id.includes('-'))) return null;" }]
+    },
+    {
+      "id": "sites-review", "title": "Write a review", "verdict": "dismissed",
+      "reason": "The gem page now passes the id and the name of the gem's place, together with the kind 'place'.",
+      "sites": [{ "file": "src/components/ReviewsSection.tsx", "text": "/review/${entityType}/${entityId}" }],
+      "anchors": [{ "file": "app/gems/[id].tsx", "text": "entityId={canonicalPlace.id}" }]
+    },
+    {
+      "id": "sites-stamp-country", "title": "The stamps card on the map", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "Without a country the card opens the Passport tab.",
+      "sites": [{ "file": "src/components/map/MapCarousel.tsx", "text": "/passport/country/" }],
+      "anchors": [{ "file": "src/components/map/MapCarousel.tsx", "text": "router.push(country ? `/passport/country/${encodeURIComponent(country)}` : '/(tabs)/passport');" }]
+    },
+    {
+      "id": "sites-meet-here", "title": "The meetup made on the map", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "Without an id the list of meetups opens.",
+      "sites": [{ "file": "src/components/map/MeetHereSheet.tsx", "text": "/meetup/${meetupId}" }],
+      "anchors": [{ "file": "src/components/map/MeetHereSheet.tsx", "text": "(meetupId ? `/meetup/${meetupId}` : '/meetups')" }]
+    },
+    {
+      "id": "sites-media-experience", "title": "An event or a trip behind a media story", "verdict": "dismissed", "rules": ["NAV103", "NAV104"],
+      "reason": "The server always names the kind, and the id of an experience is the id of that event or trip.",
+      "sites": [{ "file": "src/features/media/services/perspectiveOpeners.ts", "text": "experience.tripId : experience.eventId" }],
+      "anchors": [{ "file": "src/features/media/services/perspectiveOpeners.ts", "text": "const page = experience.kind === 'trip' ? 'trip' : 'event';" }]
+    },
+    {
+      "id": "sites-media-person", "title": "A person behind a media story", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "Without a username the user id is used, and the profile page resolves it.",
+      "sites": [{ "file": "src/features/media/services/perspectiveOpeners.ts", "text": "group.contributor.username ?? group.contributor.id" }],
+      "anchors": [{ "file": "app/u/[username].tsx", "text": "return <UuidHandleRedirect userId={username} pathPrefix=\"/u\" />;" }]
+    },
+    {
+      "id": "sites-running-layover", "title": "The running layover on the trip page", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "The card is drawn only when the plan has a layover session id.",
+      "sites": [{ "file": "src/features/trips/today/TripTodayCard.tsx", "text": "/layover/${plan.layoverSessionId}" }],
+      "anchors": [{ "file": "src/features/trips/today/TripTodayCard.tsx", "text": "{today.currentPlan?.layoverSessionId ? <RunningLayover" }]
+    },
+    {
+      "id": "sites-wall-byline", "title": "The author of a Wall post", "verdict": "dismissed", "rules": ["NAV104"],
+      "reason": "Without a handle the author's line is disabled and has no action.",
+      "sites": [{ "file": "src/features/wall/components/objects/wallItemShared.tsx", "text": "/u/${encodeURIComponent(handle)}" }],
+      "anchors": [{ "file": "src/features/wall/components/objects/wallItemShared.tsx", "text": "onPress={handle ? () => router.push(`/u/${encodeURIComponent(handle)}` as never) : undefined}" }]
+    },
+    {
+      "id": "sites-sso", "title": "Sign-in page of an identity provider", "verdict": "dismissed",
+      "reason": "The address comes from the sign-in service and returns to the app's own callback; closing the page and an error both give a message on the sign-in page.",
+      "sites": [{ "file": "src/services/ssoAuth.ts", "text": "oauthUrl" }],
+      "anchors": [{ "file": "src/services/ssoAuth.ts", "text": "result = await WebBrowser.openAuthSessionAsync(oauthUrl, redirectTo);" }, { "file": "app/+native-intent.ts", "text": "auth/callback" }]
+    },
+    {
+      "id": "sites-stamp-link", "title": "Shared links of a stamp", "verdict": "dismissed",
+      "reason": "Both profile pages read the stamp from the link and open that stamp.",
+      "sites": [{ "file": "src/services/stampShareUtils.ts", "text": "stamp=${id}" }],
+      "anchors": [
+        { "file": "app/u/[username].tsx", "text": "return <Redirect href={{pathname: '/stamp/[stampId]', params: {stampId: stamp}}} />;" },
+        { "file": "app/passport/[username].tsx", "text": "return <Redirect href={{pathname: '/stamp/[stampId]', params: {stampId: stamp}}} />;" }
+      ]
+    }
+  ]
+}

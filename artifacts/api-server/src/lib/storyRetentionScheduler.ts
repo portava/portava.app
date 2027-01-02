@@ -51,7 +51,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
 import { runStoryRetention, type RetentionReport } from "../services/stories/storyRetention.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const JOB_KEY = "storyRetention";
 
 /** Hourly, per decision 4. Not env-tunable: the cadence was decided, not configured. */
@@ -91,7 +91,7 @@ export interface StoryRetentionStatus {
   consecutiveFailures: number;
   /** Outstanding ledger entries after the last pass; null when never measured or unreadable. */
   backlog: number | null;
-  /** Failures from the most recent pass, verbatim. */
+  /** Failures from the most recent pass, without ids and file names: anybody can read them (withoutNames). */
   lastFailures: string[];
   /**
    * The most recent tick that did no work because another caller held the
@@ -312,7 +312,7 @@ export async function runStoryRetentionTick(
   const failures = threw ? [`retention pass threw: ${threw}`] : (report?.failures ?? []);
   const succeeded = failures.length === 0 && report !== null;
 
-  _status.lastFailures = failures;
+  _status.lastFailures = withoutNames(failures);
   _status.backlog = report && report.backlog >= 0 ? report.backlog : null;
   _status.lastReport = report
     ? {
@@ -365,8 +365,8 @@ let _timer: NodeJS.Timeout | null = null;
 export function startStoryRetentionScheduler(): void {
   if (_timer) return;
   setTimeout(() => {
-    void hydrateStoryRetentionStatus().then(() => runStoryRetentionTick());
-    _timer = setInterval(() => void runStoryRetentionTick(), STORY_RETENTION_INTERVAL_MS);
+    apiShutdown.job(() => hydrateStoryRetentionStatus().then(() => apiShutdown.job(runStoryRetentionTick)));
+    _timer = setInterval(() => apiShutdown.job(runStoryRetentionTick), STORY_RETENTION_INTERVAL_MS);
     if (typeof _timer.unref === "function") _timer.unref();
   }, STORY_RETENTION_STARTUP_DELAY_MS).unref?.();
 }
@@ -377,4 +377,26 @@ export function stopStoryRetentionScheduler(): void {
     clearInterval(_timer);
     _timer = null;
   }
+}
+
+/**
+ * What the failures say to somebody outside: which step failed, why, and how often.
+ *
+ * GET /healthz/schedulers asks nobody to sign in, and the workflow that starts the job
+ * prints the answer into a log that anybody can read. The texts themselves name accounts and
+ * files, `<account id>/<file>`; they stay in the server's log and in `last_error`.
+ */
+export function withoutNames(failures: readonly string[]): string[] {
+  const times = new Map<string, number>();
+  for (const failure of failures) {
+    const said = failure
+      .replace(/remove\(.*\]\)/gs, "remove(files)")
+      .replace(/listing .*? failed:/gs, "listing a folder failed:")
+      .replace(/(^|; )[^;/\s]+\/[^;]*? is still listed/gs, "$1a file is still listed")
+      .replace(/whether [^\s/]+\/.*? is still referenced/gs, "whether a file beside it is still referenced")
+      .replace(/[^\s"'`(),;[\]]*\/[^\s"'`(),;[\]]*/g, "(file)")
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "(id)");
+    times.set(said, (times.get(said) ?? 0) + 1);
+  }
+  return [...times].map(([said, often]) => (often === 1 ? said : `${often} times: ${said}`));
 }

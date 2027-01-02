@@ -1,5 +1,5 @@
 # beta-config.yml — configure portava-beta AFTER beta-db.yml has built it:
-# close sign-up in Supabase Auth, set the redirect URLs, set every feature flag
+# apply the reviewed signup policy in Supabase Auth, set the redirect URLs, set every feature flag
 # to scripts/src/beta-flag-policy.json, and read both back.
 # workflow_dispatch ONLY, behind a typed confirmation.
 #
@@ -17,7 +17,7 @@
 #
 # scripts/src/beta-configure.ts, in order (the first failure stops the run):
 #   a. guards + the flag policy validated against the migrations' flag population;
-#   b. Auth: PATCH /v1/projects/{ref}/config/auth with disable_signup=true,
+#   b. Auth: PATCH /v1/projects/{ref}/config/auth with the policy-derived disable_signup value,
 #      site_url=https://portava-beta.replit.app and
 #      uri_allow_list=travelbuddy://**,https://portava-beta.replit.app/** — then
 #      GET it back and compare;
@@ -64,7 +64,7 @@ on:
     inputs:
       confirm:
         description: >-
-          Closes sign-up in Supabase Auth on portava-beta (emfpckykpzfturllshly),
+          Applies the reviewed signup policy in Supabase Auth on portava-beta (emfpckykpzfturllshly),
           sets its redirect URLs and sets every feature flag to
           scripts/src/beta-flag-policy.json. Type exactly: CONFIGURE-BETA
         required: true

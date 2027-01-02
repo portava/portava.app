@@ -72,22 +72,22 @@ import {
   type PrivacyClass,
 } from "../mapObjects.js";
 import type { BBox } from "../mapAggregation.js";
-import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js";
+import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js"; import { closedGemCopies } from "../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimesOfTrips } from "../../server/trips/planItemTimes.js"; import { canBegin, type ItemTime } from "../../domain/trips/services/PlanItemTime.js";
 
 export const MEETING_POINT_PRIVACY_CLASS: PrivacyClass = "place_level";
 
 /** How long after `starts_at` a meeting point with no `ends_at` stays on the map. */
 export const MEETING_POINT_GRACE_MINUTES = 60;
 
-/** Roles that may read a trip's plan items (0010 plan_items_select). */
-export const MEETING_POINT_MEMBER_ROLES: readonly string[] = ["owner", "member"];
+/** Roles that may read a trip's plan items (plan_items_select, which asks authz.is_trip_crew). */
+export const MEETING_POINT_MEMBER_ROLES: readonly string[] = ["owner", "co_host", "member", "viewer"];
 
 /** Bounded: a viewer with more meeting points in one viewport than this has a different problem. */
 const MAX_MEETING_POINT_ROWS = 200;
 
 /** The trip_plan_items columns this producer reads. */
 export interface MeetingPointItemLike {
-  id: string;
+  id: string; creator_id?: string | null;
   trip_id: string;
   title?: string | null;
   category?: string | null;
@@ -95,7 +95,7 @@ export interface MeetingPointItemLike {
   source_type?: string | null;
   source_id?: string | null;
   starts_at?: string | null;
-  ends_at?: string | null;
+  ends_at?: string | null; plan_time?: ItemTime;
   location_name?: string | null;
   lat?: number | null;
   lng?: number | null;
@@ -121,11 +121,11 @@ function toMs(v: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-/** The instant a meeting point stops being current, or null when it has no time. */
+/** The instant by which a meeting point is surely over, on every clock its hours can be meant on; null when it has no time. */
 export function meetingPointExpiryMs(item: MeetingPointItemLike): number | null {
-  const start = toMs(item.starts_at);
+  const start = canBegin(item)?.latest ?? null, t = item.plan_time;
   if (start === null) return null;
-  const end = toMs(item.ends_at);
+  const end = canBegin({ starts_at: item.ends_at, plan_time: t && { ...t, kind: t.endKind, start: t.end } })?.latest ?? null; // an hour that nobody can place hides no pin while it may still be ahead
   if (end !== null && end > start) return end;
   return start + MEETING_POINT_GRACE_MINUTES * 60_000;
 }
@@ -243,7 +243,7 @@ function emptyReport(): MeetingPointReport {
 async function loadParticipantTripIds(sc: any, viewerId: string): Promise<string[] | null> {
   const { data: memberRows, error: memErr } = await sc
     .from("trip_members")
-    .select("trip_id, role, status")
+    .select("trip_id, role, status, permissions")
     .eq("user_id", viewerId)
     .in("role", MEETING_POINT_MEMBER_ROLES as string[]);
   if (memErr) return null;
@@ -257,7 +257,7 @@ async function loadParticipantTripIds(sc: any, viewerId: string): Promise<string
   const ids = new Set<string>();
   for (const r of (memberRows ?? []) as any[]) {
     // Accepted membership where a status is recorded (lib/http.requireTripMember).
-    if (r.status != null && r.status !== "accepted") continue;
+    if ((r.status != null && r.status !== "accepted") || r.permissions?.access === "retained_record_only") continue; // the record of an ended trip has no meeting ahead
     if (typeof r.trip_id === "string" && r.trip_id !== "") ids.add(r.trip_id);
   }
   for (const r of (ownedRows ?? []) as any[]) {
@@ -287,7 +287,7 @@ export async function readMeetingPoints(
   const { data, error } = await sc
     .from("trip_plan_items")
     .select(
-      "id, trip_id, title, category, status, source_type, source_id, starts_at, ends_at, location_name, lat, lng, location_is_private, lock_type, removed_at, privacy_scope",
+      "id, trip_id, title, category, status, source_type, source_id, day_date, starts_at, ends_at, location_name, lat, lng, location_is_private, lock_type, removed_at, privacy_scope, creator_id",
     )
     .in("trip_id", tripIds)
     .eq("category", "meeting_point")
@@ -302,7 +302,8 @@ export async function readMeetingPoints(
     .limit(MAX_MEETING_POINT_ROWS);
   if (error || !Array.isArray(data)) return { ok: false, reason: "items_read_failed" };
 
-  const items = data as MeetingPointItemLike[];
+  const gems = await closedGemCopies(sc, viewerId, data as MeetingPointItemLike[]); if (gems.unread) return { ok: false, reason: "items_read_failed" };
+  const items = await withTimes(sc, (data as MeetingPointItemLike[]).filter((i) => !gems.closed.has(i.id)), opts.now); // not the copy of a "My circle" gem this viewer may not see
   report.candidates = items.length;
 
   // A cancelled meetup leaves its plan item standing — cross-check the source.
@@ -348,4 +349,11 @@ export async function readMeetingPoints(
   }
 
   return { ok: true, points, report };
+}
+
+/** With what their hours mean (`plan_time`), save for those that are over on every clock: an hour can be meant 26 hours later, and a date is all of its day. */
+async function withTimes(sc: any, items: MeetingPointItemLike[], now: number): Promise<MeetingPointItemLike[]> {
+  const over = (i: MeetingPointItemLike) => Math.max(toMs(i.starts_at) ?? 0, toMs(i.ends_at) ?? 0) + (MEETING_POINT_GRACE_MINUTES + 36 * 60) * 60_000 < now;
+  const read = new Map((await withPlanTimesOfTrips(sc, items.filter((i) => !over(i)))).map((i) => [i.id, i]));
+  return items.map((i) => read.get(i.id) ?? i);
 }

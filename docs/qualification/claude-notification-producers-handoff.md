@@ -1,0 +1,22 @@
+# Claude assignment · Prevent duplicate notifications across workers
+
+Work independently of the iOS and Events projects. Deliver a tested patch for one reproducible problem. Two API workers can create two stored notices for the same event after both have passed the duplicate check.
+
+## Starting point and ownership
+
+- Use a clean local export of `7e8a297ce` from `/Users/areyouok/build/rumazi-pr832`. It includes the notification repairs from `bafdbe964`. Record the exact SHA. Use a new private copy under `/Users/areyouok/build/rumazi-notification-producers-lab`. Keep the shared checkout and all existing labs intact. Keep disk use low and reuse installed dependencies.
+- Start from [Claude’s original worker report](/Users/areyouok/build/rumazi-notification-workers-lab/work/deliver/REPORT.md), [S6.1 on the repaired candidate](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/final/results.json#L425) and the [local replay instructions](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/notification-redelivery/COMMANDS.md). Copy only the harness and fixtures you need. The older notification application patches have already been integrated and extended. Do not apply them again.
+- Use the existing `artifacts/api-server/src/services/notifications/NotificationDeduplicationService.ts`, `NotificationService.createDetailed`, `NotificationRouter` and current database owners. Inspect the dispatch and delivery-attempt contracts before editing. Preserve the stored notification identifier, user preferences, authorization, review withholding and mobile payloads.
+- Limit production changes to notification creation, duplicate decisions and the immediate handoff to the existing dispatcher. No changes to iOS, mobile, Events, waitlist capacity, inbox paging, account/session management, device registration, retry destinations, digests, RAB, Payments, or shared routing. Keep ranking in shadow and live rescue off. Use synthetic users, local PostgreSQL and simulated delivery only.
+
+## Required proof
+
+1. Reproduce S6.1 through the mounted route on two independent worker processes. Freeze the same concrete input once, hold both workers immediately before persistence, release together and in each order, then count committed rows and simulated dispatches. The prior run returned two 201s and stored two rows. Turn that observation into a failing assertion. Record separate positive controls.
+2. Make the decision and persistence atomic across processes. Preserve rolling-window boundaries, the event type within a source, recipients, category, source type, causal identity across categories, and any applicable supersession time. Preserve the existing policy for repeated safety alerts, message coalescing, nearby throttling, Compass limits, essential warnings and ephemeral messages. Do not replace them with one fixed time bucket, a permanent uniqueness rule or a process-local lock.
+3. Verify that the losing worker cannot produce a second downstream notification or duplicate channel work. Test a retry after a lost acknowledgement, winner rollback, restart between insert and dispatch, and a delayed duplicate after restart. Distinguish an actual storage failure from a suppressed duplicate. Identify any lost dispatch separately. Preserve existing delivery attempts and avoid claims about exactly-once delivery to a real device.
+4. Verify distinct recipients and distinct events on the same source still deliver. Check just before, at and after each relevant cutoff with controlled time. Run the existing notification, attention, causal producer and safety suites and the two-worker mobile replay. Keep the successful sign-out, remaining-tablet and receipt tests passing. Include a negative control showing the new assertion detects the old behavior.
+5. If SQL is necessary, deliver an unnumbered proposal and separate rollback in the lab. Verify grants, concurrency, retained prior rows, old/new worker behavior, the rollout order and a rollback with pending work on a disposable database. Keep migration numbers, shared test registration and release settings for Codex integration.
+
+## Return to Codex
+
+Provide `REPORT.md`, a test-only patch, a separate minimal repair patch, any SQL and rollback, a repeatable command, environment versions, a checksum manifest and red/green logs. Include a table of expected and actual row, receipt, attempt and simulated delivery counts. List remaining gaps explicitly. Do not merge, push, deploy, change a live service or send messages to real users.

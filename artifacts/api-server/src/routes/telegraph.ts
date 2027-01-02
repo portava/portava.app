@@ -78,7 +78,7 @@ router.post("/telegraph/recommend", async (req, res) => {
     conversationContext, recipientName, defaultLanguage, count,
   } = parsed.data;
 
-  const systemPrompt = `You are Telegraph, the smart activity recommendation layer inside Portava — a social travel companion app.
+  const systemPrompt = `You are Telegraph, the smart activity recommendation layer inside Rumazi — a social travel companion app.
 Your job: generate specific, practical, engaging activity recommendations tailored to the traveler.
 Rules:
 - Be specific: name real types of places, real area names, real categories
@@ -184,7 +184,13 @@ ${weatherBrief ? "Important: factor in the weather forecast when writing 'reason
     try {
       parsed = JSON.parse(raw);
     } catch {
-      req.log.error({ raw }, "Telegraph: AI response not valid JSON");
+      // The reply is written from the chat context and the recipient's name, so
+      // only its size and the stop reason are logged (a cut-off reply is the usual cause).
+      const reason = completion.choices[0]?.finish_reason;
+      req.log.error(
+        { replyLength: raw.length, finishReason: reason && ["stop", "length", "content_filter", "tool_calls", "function_call"].includes(reason) ? reason : null },
+        "Telegraph: AI response not valid JSON",
+      );
       sendError(res, "db_error", "Recommendation engine returned invalid response", { exposeDetail: true });
       return;
     }

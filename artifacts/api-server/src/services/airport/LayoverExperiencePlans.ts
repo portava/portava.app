@@ -72,8 +72,10 @@ export async function readExperiencePlan(db: SupabaseClient, userId: string, ses
     const published = current.value ? plan(current.value) : null;
     if (!published) return { ok: true, plan: null, usable: false, reason: null };
     const saved = await stops(db, sessionId); if (!saved.ok) return saved;
+    const holds = owned.value.active_snapshot_id === published.contract.snapshotId || await holdsInNewerSnapshot(db, sessionId, published.contract);
+    if (holds === "unreadable") return { ok: false, reason: "plan_unreadable" };
     const reason = owned.value.status !== "active" ? "session_not_active"
-      : owned.value.active_snapshot_id !== published.contract.snapshotId ? "snapshot_changed"
+      : holds === false ? "snapshot_changed"
       : !sameStops(saved.value.map(stopState), current.value!.stops) ? "plan_stops_changed"
       : published.phase === "selected" && Date.parse(published.contract.expiresAt ?? "") <= Date.now() ? "plan_expired" : null;
     return { ok: true, plan: published, usable: reason === null, reason };
@@ -114,7 +116,15 @@ export async function mutateExperiencePlan(db: SupabaseClient, userId: string, s
     let contract: LayoverRecommendationContract | null = null;
     if (!refusal) {
       const ids = saved.value.map(s => s.recommendation_id!);
-      const compiled = await compile(db, userId, sessionId, ids, opts);
+      let compiled = await compile(db, userId, sessionId, ids, opts);
+      if (!compiled.ok && CARDS_OUT_OF_DATE.includes(compiled.reason)) {
+        const chosen = input.operation === "start" ? prior.value?.contract : null;
+        if (chosen && (await holdsInNewerSnapshot(db, sessionId, chosen)) !== true) compiled = { ok: false, reason: "snapshot_changed" };
+        else if ((await getCandidates(db, userId, sessionId, Date.now(), opts)).ok) {
+          owned = await session(db, userId, sessionId); if (!owned.ok) return owned;
+          compiled = await compile(db, userId, sessionId, ids, opts);
+        }
+      }
       if (!compiled.ok) refusal = compiled.reason;
       else {
         contract = compiled.contract;
@@ -138,7 +148,7 @@ export async function mutateExperiencePlan(db: SupabaseClient, userId: string, s
             if (!movement.ok) refusal = "lifecycle_refused";
           }
         }
-        if (input.operation === "start" && prior.value?.contract && (contract.snapshotId !== prior.value.contract.snapshotId || termsWorsened(prior.value.contract, contract))) refusal = "plan_terms_changed";
+        if (input.operation === "start" && prior.value?.contract && termsWorsened(prior.value.contract, contract)) refusal = "plan_terms_changed";
       }
     }
     if (!(await enabled(db))) return { ok: false, reason: "feature_disabled" };
@@ -153,4 +163,24 @@ export async function mutateExperiencePlan(db: SupabaseClient, userId: string, s
     const published = parsed.success ? plan(parsed.data) : null;
     return published ? { ok: true, plan: published, duplicate: data.duplicate === true } : { ok: false, reason: "plan_result_unreadable" };
   } catch (err) { logger.warn({ err, sessionId }, "Executable experience operation failed"); return { ok: false, reason: "plan_unavailable" }; }
+}
+
+// A layover is certified again every minute, and each time its cards need the new snapshot too.
+import { getCandidates } from "./LayoverExperienceService.js";
+import { landsideStatusOf } from "./LayoverConstraints.js";
+import { readActiveSnapshot } from "../layover/layoverActiveSnapshotRead.js";
+
+/** Why a compilation refuses cards that were certified for an earlier snapshot. They are certified again, as GET /experiences does. */
+const CARDS_OUT_OF_DATE: readonly string[] = ["candidate_unavailable", "candidate_expired", "snapshot_changed"];
+
+/**
+ * The layover has another snapshot than the one this plan was checked with. The plan still holds while the way back ends at
+ * the same time and, for one in the city, the city is still open. A start compiles it again and compares everything else.
+ */
+async function holdsInNewerSnapshot(db: SupabaseClient, sessionId: string, checked: LayoverRecommendationContract): Promise<boolean | "unreadable"> {
+  const read = await readActiveSnapshot(db, sessionId);
+  if (!read.ok) return "unreadable";
+  const record = read.active?.record;
+  if (!record || !checked.insideAirport && landsideStatusOf(record) !== "open") return false;
+  return Date.parse(checked.hardReturnBy) === (checked.insideAirport ? record.deadline.cutoffMs : record.deadline.hardReturnTime.getTime());
 }

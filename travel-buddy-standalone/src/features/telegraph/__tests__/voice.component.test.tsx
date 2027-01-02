@@ -20,6 +20,7 @@
  * SHOWN RED before commit, each reverted — counts at the bottom of this file.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 // NOTE: intentional stub — TESTING.md Rule 6. Only the `Modal` key is
@@ -242,6 +243,17 @@ describe('VoiceMessagePlayer — §6.3s three affordances over a PRIVATE bucket'
     expect(sound.calls).toContain('pause');
   });
 
+  it('the wave has room: the bubble has a width of its own, so `flex: 1` gives the wave all that the button leaves', async () => {
+    await render(<VoiceMessagePlayer url={URL_REF} durationSeconds={10} />);
+    // Node lays nothing out, so the property that gives it room is what is checked.
+    const wave = StyleSheet.flatten(screen.getByTestId('telegraph-voice-wave').props.style);
+    const bubble = StyleSheet.flatten(screen.getByTestId('telegraph-kind-voice').props.style);
+    const button = 44, gap = 10;
+    expect(Number(bubble.width) - 2 * Number(bubble.paddingHorizontal) - button - gap).toBeGreaterThanOrEqual(100);
+    expect(wave.flex).toBe(1);
+    expect(wave.minWidth).toBeGreaterThanOrEqual(60);
+  });
+
   it('SEEKS to the tapped position', async () => {
     const sound = fakeSound();
     await render(
@@ -357,6 +369,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onSent={onSent}
         createRecorder={async () => ({ ok: true, recorder: rec })}
         upload={uploadOk as any}
+        encrypted={false}
         send={send as any}
       />,
     );
@@ -371,7 +384,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
     expect(uploadOk).not.toHaveBeenCalled();
 
     await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-send')); });
-    expect(uploadOk).toHaveBeenCalledWith('file:///tmp/rec.m4a', 'audio/mp4');
+    expect(uploadOk).toHaveBeenCalledWith('file:///tmp/rec.m4a', 'audio/mp4', expect.any(AbortSignal));
     expect(send).toHaveBeenCalledTimes(1);
     const payload = (send.mock.calls[0] as any[])[1];
     expect(payload.durationSeconds).toBe(4);
@@ -389,6 +402,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onClose={() => {}}
         createRecorder={async () => ({ ok: true, recorder: rec })}
         upload={uploadOk as any}
+        encrypted={false}
         send={jest.fn() as any}
       />,
     );
@@ -410,6 +424,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onClose={() => {}}
         createRecorder={async () => ({ ok: true, recorder: rec })}
         upload={uploadOk as any}
+        encrypted={false}
         send={send as any}
       />,
     );
@@ -430,6 +445,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onClose={() => {}}
         createRecorder={async () => ({ ok: false, reason: 'permission' })}
         upload={uploadOk as any}
+        encrypted={false}
         send={jest.fn() as any}
       />,
     );
@@ -441,7 +457,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
 
   it('a failed SEND keeps the recording in review rather than throwing it away', async () => {
     const rec = fakeRecorder();
-    const send = jest.fn(async () => ({ ok: false as const, error: 'degraded_unavailable', message: 'migration 2989' }));
+    const send = jest.fn(async () => ({ ok: false as const, error: 'degraded_unavailable', message: 'Voice messages are paused right now.' }));
     await render(
       <VoiceRecorderSheet
         visible
@@ -449,6 +465,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onClose={() => {}}
         createRecorder={async () => ({ ok: true, recorder: rec })}
         upload={uploadOk as any}
+        encrypted={false}
         send={send as any}
       />,
     );
@@ -457,7 +474,27 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
     await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-stop')); });
     await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-send')); });
     // The server's own sentence is shown, and the Send button is still there.
-    expect(screen.getByTestId('telegraph-voice-recorder-error')).toHaveTextContent(/2989/);
+    expect(screen.getByTestId('telegraph-voice-recorder-error')).toHaveTextContent(/Voice messages are paused right now/);
+    expect(screen.getByTestId('telegraph-voice-send')).toBeTruthy();
+  });
+
+  it.each([
+    ['an encrypted chat', true, /This chat is encrypted/],
+    ['a chat that could not be checked', null, /could not check whether this chat is encrypted/],
+  ])('%s: the recording does not leave the phone and stays in review', async (_name, encrypted, why) => {
+    const rec = fakeRecorder();
+    const send = jest.fn();
+    await render(
+      <VoiceRecorderSheet visible threadId="t1" onClose={() => {}} encrypted={encrypted}
+        createRecorder={async () => ({ ok: true, recorder: rec })} upload={uploadOk as any} send={send as any} />,
+    );
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-record')); });
+    await act(async () => { rec.emit({ durationMillis: 5000, metering: -20 }); });
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-stop')); });
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-send')); });
+    expect(uploadOk).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByTestId('telegraph-voice-recorder-error')).toHaveTextContent(why);
     expect(screen.getByTestId('telegraph-voice-send')).toBeTruthy();
   });
 });

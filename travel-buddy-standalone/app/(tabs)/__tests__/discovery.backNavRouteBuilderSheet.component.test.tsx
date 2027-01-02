@@ -333,7 +333,8 @@ describe('DiscoveryHub — back-nav closes Route Builder sheet (web guard)', () 
     await act(async () => {});
 
     // ── Precondition: screen rendered, prop-capture hooks fired ───────────────
-    expect(view.getByText('Discover')).toBeTruthy();
+    // In a category the list is the page, so the headline makes room and the search bar stands for the screen.
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
     expect(typeof capturedOnAddToRoute).toBe('function');
     expect(capturedRouteBuilderVisible).toBe(false);
     expect(view.queryByTestId('route-builder-sheet')).toBeNull();
@@ -373,7 +374,7 @@ describe('DiscoveryHub — back-nav closes Route Builder sheet (web guard)', () 
     expect(capturedRouteBuilderVisible).toBe(false);
 
     // Discovery screen must still be rendered — the user was NOT navigated away.
-    expect(view.getByText('Discover')).toBeTruthy();
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
 
     // router.push must NOT have been called — no tab navigation occurred.
     const { router } = require('expo-router') as { router: { push: jest.Mock } };
@@ -390,7 +391,7 @@ describe('DiscoveryHub — back-nav closes Route Builder sheet (web guard)', () 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).dispatchEvent({ type: 'popstate' });
     });
-    expect(view.getByText('Discover')).toBeTruthy();
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
     expect(view.queryByTestId('route-builder-sheet')).toBeNull();
   });
 });

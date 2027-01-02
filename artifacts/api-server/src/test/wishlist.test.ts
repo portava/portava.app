@@ -52,9 +52,10 @@ function makeFakeClient(initialRows: Row[] = [], opts: { dbError?: string } = {}
     let _upsert: Row | null = null;
     let _ascending = true;
     let _orderCol: string | null = null;
+    let onlyKind = false;
 
     const obj: any = {
-      select()     { return obj; },
+      select(fields: string) { onlyKind = fields === "source_kind:place_data->>type"; return obj; },
       insert(d: Row) { return obj; },
       upsert(d: Row, _opts?: any) {
         _upsert = d;
@@ -105,6 +106,7 @@ function makeFakeClient(initialRows: Row[] = [], opts: { dbError?: string } = {}
             return _ascending ? (av < bv ? -1 : 1) : (av < bv ? 1 : -1);
           });
         }
+        if (onlyKind) return resolve({ data: filtered.map(row => ({ source_kind: row.place_data?.type ?? null })), error: null });
         return resolve({ data: filtered, error: null });
       },
     };
@@ -177,6 +179,30 @@ describe("GET /api/wishlist", () => {
     assert.ok(Array.isArray(body.places));
     assert.equal(body.places.length, 2);
     assert.ok(body.places.every((p: any) => p.id !== "p3"));
+  });
+
+  it("returns only a routing hint for this owner's exact legacy reminder, never private fields", async () => {
+    const id = "01234567-89ab-4cde-89ab-0123456789ab";
+    const path = "/api/wishlist?reminderTarget=" + id;
+    const saved = { place_id: id, place_data: { type: "hidden_gem", name: "Private" }, user_id: USER_ID, list_id: "global" };
+    _setTestClient(makeFakeClient([
+      saved, { ...saved, user_id: OTHER_ID, place_data: {} }, { ...saved, place_id: "unrelated", place_data: {} },
+      { ...saved, list_id: "__portava_collection_place_ref_v1__", place_data: {} },
+    ]), true);
+    const get = () => req(server, "GET", path, { token: "valid-token" });
+    assert.deepEqual((await get()).body, { targetId: id, kind: "hidden_gem" });
+    assert.equal((await req(server, "GET", path)).status, 401);
+    _setTestClient(makeFakeClient([saved, { ...saved, list_id: "trip", place_data: {} }]), true);
+    assert.deepEqual((await get()).body, { targetId: id, kind: "ambiguous" });
+    _setTestClient(makeFakeClient(Array.from({ length: 33 }, (_, i) => ({ ...saved, list_id: String(i) }))), true);
+    assert.deepEqual((await get()).body, { targetId: id, kind: "ambiguous" });
+    _setTestClient(makeFakeClient([{ ...saved, user_id: OTHER_ID }]), true);
+    assert.deepEqual((await get()).body, { targetId: id, kind: null });
+    _setTestClient(makeFakeClient([{ ...saved, place_data: { type: "cafe" } }]), true);
+    assert.deepEqual((await get()).body, { targetId: id, kind: "place" });
+    assert.equal((await req(server, "GET", "/api/wishlist?reminderTarget=bad", { token: "valid-token" })).status, 400);
+    _setTestClient(makeFakeClient([], { dbError: "failed" }), true);
+    assert.equal((await get()).status, 503);
   });
 
   it("includes savedAt derived from saved_at column", async () => {
@@ -409,6 +435,8 @@ function makeOsmFakeClient(opts: {
   dpsRows?: Row[];
   wlRows?:  Row[];
   supportOtherUser?: boolean;
+  /** A database on which 4355 (discovery_save_community_place) is not installed. */
+  without4355?: boolean;
 } = {}) {
   const dp:  Row[] = opts.dpRows  ? [...opts.dpRows]  : [];
   const dps: Row[] = opts.dpsRows ? [...opts.dpsRows] : [];
@@ -462,10 +490,9 @@ function makeOsmFakeClient(opts: {
           }
         }
         if (_op === "update" && _data) {
-          tableRows
-            .filter((r) => filters.every((f) => f(r)))
-            .forEach((r) => Object.assign(r, _data));
-          return resolve({ data: null, error: null });
+          const matched = tableRows.filter((r) => filters.every((f) => f(r)));
+          matched.forEach((r) => Object.assign(r, _data));
+          return resolve({ data: _selectAfterWrite ? matched : null, error: null });
         }
         if (_op === "delete") {
           const toRemove = tableRows.filter((r) => filters.every((f) => f(r)));
@@ -501,7 +528,18 @@ function makeOsmFakeClient(opts: {
         }
         return Promise.resolve({ data: row?.saved_count ?? 0, error: null });
       }
-      return Promise.resolve({ data: null, error: { message: `unknown rpc: ${fn}` } });
+      // This fixture models the database before the bookmark migration.
+      if (fn === "sync_discovery_osm_bookmark") return Promise.resolve({ data: null, error: { code: "SCHEMA_MISSING" } });
+      if (fn === "discovery_save_community_place" && !opts.without4355) {
+        // 4355: the row and the count in one transaction, nothing for a row that is already there.
+        if (!dps.some((r) => r.user_id === args.actor && r.place_id === args.item)) {
+          dps.push({ user_id: args.actor, place_id: args.item });
+          const row = dp.find((r) => r.id === args.item);
+          if (row) row.saved_count = (row.saved_count ?? 0) + 1;
+        }
+        return Promise.resolve({ data: true, error: null });
+      }
+      return Promise.resolve({ data: null, error: { code: "PGRST202", message: `unknown rpc: ${fn}` } });
     },
     auth: {
       getUser(token: string) {
@@ -516,6 +554,69 @@ function makeOsmFakeClient(opts: {
 
 describe("OSM save-count deduplication — trackOsmPlaceSave", () => {
   afterEach(() => { _clearTestClient(); });
+
+  it("a delayed save cannot recreate a bookmark that the last list already removed", async () => {
+    const fake = makeOsmFakeClient();
+    const calls: string[] = [];
+    const original = fake.rpc;
+    _setTestClient({ ...fake, rpc(fn: string, args: Record<string, unknown>) {
+      calls.push(fn);
+      if (fn !== "sync_discovery_osm_bookmark") return original(fn, args);
+      assert.equal(args.p_osm_id, OSM_ID);
+      assert.equal(args.p_user_id, USER_ID);
+      assert.equal((args.p_details as Row).name, PLACE_DATA.name);
+      return Promise.resolve({ data: null, error: null });
+    } }, true);
+    await trackOsmPlaceSave(USER_ID, OSM_ID, PLACE_DATA);
+    assert.deepEqual(fake.getDps(), []);
+    assert.deepEqual(fake.getDp(), []);
+    assert.deepEqual(calls, ["sync_discovery_osm_bookmark"]);
+  });
+
+  it("a failed reconciliation does not fall back to unverified writes", async () => {
+    const fake = makeOsmFakeClient({dpRows: [{id: DP_UUID, osm_id: OSM_ID, saved_count: 1}],
+      dpsRows: [{user_id: USER_ID, place_id: DP_UUID}]});
+    const calls: string[] = [];
+    _setTestClient({ ...fake, rpc(fn: string) {
+      calls.push(fn);
+      return Promise.resolve({ data: null, error: {code: "57014"} });
+    } }, true);
+    await trackOsmPlaceUnsave(USER_ID, OSM_ID);
+    assert.deepEqual(fake.getDps(), [{user_id: USER_ID, place_id: DP_UUID}]);
+    assert.deepEqual(calls, ["sync_discovery_osm_bookmark"]);
+  });
+
+  for (const code of ["SCHEMA_UNKNOWN", "PGRST202", "42883", "42501", "57014", "transport"]) {
+    it(`never tries older writes after an uncertain bookmark result (${code})`, async () => {
+      const fake = makeOsmFakeClient({ dpRows: [{ id: DP_UUID, osm_id: OSM_ID, saved_count: 1 }],
+        dpsRows: [{ user_id: USER_ID, place_id: DP_UUID }] });
+      const calls: string[] = [];
+      _setTestClient({ ...fake, async rpc(fn: string) {
+        calls.push(fn);
+        if (code === "transport") throw Error("lost reply");
+        return { data: null, error: { code } };
+      } }, true);
+      await trackOsmPlaceUnsave(USER_ID, OSM_ID);
+      await trackOsmPlaceSave(OTHER_ID, OSM_ID, PLACE_DATA);
+      assert.deepEqual(calls, ["sync_discovery_osm_bookmark", "sync_discovery_osm_bookmark"]);
+      assert.deepEqual(fake.getDps(), [{ user_id: USER_ID, place_id: DP_UUID }]);
+      assert.equal(fake.getDp()[0].saved_count, 1);
+    });
+  }
+
+  it("uses the earlier save and removal on a confirmed pre-4086 database", async () => {
+    const fake = makeOsmFakeClient();
+    _setTestClient({ ...fake, rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === "sync_discovery_osm_bookmark") return Promise.resolve({ data: null, error: { code: "SCHEMA_MISSING" } });
+      return fake.rpc(fn, args);
+    } }, true);
+    await trackOsmPlaceSave(USER_ID, OSM_ID, PLACE_DATA);
+    assert.equal(fake.getDp()[0].saved_count, 1);
+    assert.equal(fake.getDps().length, 1);
+    await trackOsmPlaceUnsave(USER_ID, OSM_ID);
+    assert.equal(fake.getDp()[0].saved_count, 0);
+    assert.deepEqual(fake.getDps(), []);
+  });
 
   it("first save: creates a discovery_places row with saved_count=1", async () => {
     const fake = makeOsmFakeClient();
@@ -567,6 +668,74 @@ describe("OSM save-count deduplication — trackOsmPlaceSave", () => {
     const userIds = dpsRows.map((r) => r.user_id);
     assert.ok(userIds.includes(USER_ID));
     assert.ok(userIds.includes(OTHER_ID));
+  });
+});
+
+// D30-1. Both requests read the place before either of them counts: the first lookup waits for the second.
+describe("OSM save-count deduplication — two people at once, and a request cut short", () => {
+  afterEach(() => { _clearTestClient(); });
+  const place = (saved_count: number) => ({ id: DP_UUID, osm_id: OSM_ID, saved_count, name: "Test Café", city: "", place_type: "place", category: "food", source: "osm", status: "active" });
+
+  function bothReadFirst(fake: ReturnType<typeof makeOsmFakeClient>, people: number) {
+    let waiting = people, open!: () => void;
+    const all = new Promise<void>((resolve) => { open = resolve; });
+    const from = fake.from.bind(fake);
+    return { ...fake, from(table: string) {
+      const chain = from(table);
+      if (table !== "discovery_places" || waiting === 0) return chain;
+      const read = chain.maybeSingle.bind(chain);
+      chain.maybeSingle = async () => {
+        const answer = await read();
+        const copy = { ...answer, data: answer.data && { ...answer.data } };
+        if (waiting > 0 && --waiting === 0) open();
+        await all;
+        return copy;
+      };
+      return chain;
+    } };
+  }
+
+  for (const without4355 of [false, true]) {
+    const where = without4355 ? "without 4355" : "with 4355";
+    it(`two different people save at the same moment: both are counted (${where})`, async () => {
+      const fake = makeOsmFakeClient({ dpRows: [place(5)], without4355 });
+      _setTestClient(bothReadFirst(fake, 2), true);
+      await Promise.all([trackOsmPlaceSave(USER_ID, OSM_ID, PLACE_DATA), trackOsmPlaceSave(OTHER_ID, OSM_ID, PLACE_DATA)]);
+      assert.deepEqual(fake.getDps().map((r) => r.user_id).sort(), [USER_ID, OTHER_ID].sort());
+      assert.equal(fake.getDp()[0]!.saved_count, 7);
+    });
+
+    it(`one person who saves twice at the same moment is counted once (${where})`, async () => {
+      const fake = makeOsmFakeClient({ dpRows: [place(5)], without4355 });
+      _setTestClient(bothReadFirst(fake, 2), true);
+      await Promise.all([trackOsmPlaceSave(USER_ID, OSM_ID, PLACE_DATA), trackOsmPlaceSave(USER_ID, OSM_ID, PLACE_DATA)]);
+      assert.equal(fake.getDps().length, 1);
+      assert.equal(fake.getDp()[0]!.saved_count, 6);
+    });
+  }
+
+  it("never writes the row in one statement and the count in another when 4355 is there, so a stop cannot lose the count", async () => {
+    const fake = makeOsmFakeClient({ dpRows: [place(5)] });
+    const writes: string[] = [];
+    const from = fake.from.bind(fake);
+    _setTestClient({ ...fake, from(table: string) {
+      const chain = from(table);
+      for (const op of ["upsert", "update"]) {
+        const write = chain[op].bind(chain);
+        chain[op] = (...args: any[]) => { writes.push(`${op} ${table}`); return write(...args); };
+      }
+      return chain;
+    } }, true);
+    await trackOsmPlaceSave(USER_ID, OSM_ID, PLACE_DATA);
+    assert.deepEqual(writes, ["upsert discovery_places"], "only the place row itself; the save and its count are one call");
+    assert.equal(fake.getDp()[0]!.saved_count, 6);
+  });
+
+  it("a refused save counts nothing and does not fall back to separate statements", async () => {
+    const fake = makeOsmFakeClient({ dpRows: [place(5)] });
+    _setTestClient({ ...fake, rpc: async () => ({ data: null, error: { code: "PT409", message: "Community place unavailable" } }) }, true);
+    await trackOsmPlaceSave(USER_ID, OSM_ID, PLACE_DATA);
+    assert.deepEqual([fake.getDps().length, fake.getDp()[0]!.saved_count], [0, 5]);
   });
 });
 

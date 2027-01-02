@@ -73,11 +73,11 @@ describe.each(['legacy', 'typed'] as const)('%s shared post card', kind => {
     expect(narrowWidth).toBeGreaterThan(220);
     expect(narrowWidth).toBeLessThanOrEqual((320 - 32) * 0.82);
     expect(ui.getByText('Hi')).toBeTruthy();
-    expect(ui.getByText('POST')).toBeTruthy();
+    expect(ui.getByText('Post')).toBeTruthy();
     mockFontScale = 2;
     await ui.rerender(<Card kind={kind} />);
     expect(ui.getByTestId(id)).toHaveStyle({width: narrowWidth});
-    expect(ui.getByText('POST')).toBeTruthy();
+    expect(ui.getByText('Post')).toBeTruthy();
     mockWidth = 768;
     await ui.rerender(<Card kind={kind} />);
     expect(ui.getByTestId(id)).toHaveStyle({width: 280});
@@ -94,7 +94,7 @@ describe.each(['legacy', 'typed'] as const)('%s shared post card', kind => {
     expect(mockImage.mock.calls.some(([props]) => props.uri.includes('stale'))).toBe(false);
     expect(ui.getByText('@author')).toBeTruthy();
     expect(ui.queryByText('@forged')).toBeNull();
-    for (const chrome of ['POST', 'View Post', 'Hi']) expect(ui.queryByText(chrome)).toBeNull();
+    for (const chrome of ['Post', 'View Post', 'Hi']) expect(ui.queryByText(chrome)).toBeNull();
     const card = ui.getByTestId(kind === 'legacy' ? 'post-card-live' : 'telegraph-portava-object-card');
     expect(card).toHaveStyle({padding: 0, borderWidth: 0, backgroundColor: 'transparent'});
     expect(StyleSheet.flatten(card.props.style).width).toBeGreaterThan(220);

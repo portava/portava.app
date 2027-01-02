@@ -43,13 +43,19 @@ import { render, act, waitFor, fireEvent, cleanup, screen } from '@testing-libra
 import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
 import { getSessionContacts, startLiveShare } from '../../services/safeReturn.ts';
 
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+
 jest.mock('expo-router', () => ({
+  useFocusEffect: (fn:()=>void) => require('react').useEffect(fn,[fn]),
   ...jest.requireActual('expo-router'),
   useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
 }));
 
 jest.mock('../../services/safeReturn', () => ({
   ...jest.requireActual('../../services/safeReturn'),
+  getSenderShares: jest.fn(async () => ({ shares:[], next:null })),
   getSessionContacts: jest.fn(),
   startLiveShare: jest.fn(),
   confirmSafe: jest.fn(),
@@ -74,12 +80,16 @@ function activeSession() {
 
 let alertSpy: jest.SpyInstance;
 beforeEach(() => {
+  setDiscoveryViewerFromSession('owner');
+  seedObservedOwnerSession('owner','session');
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mockGetSessionContacts.mockResolvedValue([
-    { id: 'c1', contactUserId: null, contactName: 'Ana', canReceiveLiveLocation: true },
+    { id: 'c1', contactUserId: 'ana-user', contactName: 'Ana', canReceiveLiveLocation: true },
   ]);
 });
 afterEach(() => {
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
   alertSpy.mockRestore();
   cleanup();
   jest.clearAllMocks();
@@ -92,6 +102,14 @@ async function tapShare() {
 }
 
 describe('ActiveSafeReturnCard — was the recipient told?', () => {
+  it('never offers a saved address without an in-app recipient', async () => {
+    mockGetSessionContacts.mockResolvedValueOnce([
+      { id: 'legacy', contactUserId: null, contactName: 'Unlinked', canReceiveLiveLocation: true },
+    ]);
+    await tapShare();
+    expect(mockStartLiveShare).not.toHaveBeenCalled();
+    expect(alertSpy.mock.calls[0]?.[0]).toBe('No contacts');
+  });
   it('says the contact was NOT notified when the server says so', async () => {
     mockStartLiveShare.mockResolvedValue({ ok: true, share: { id: 'sh1', expiresAt: null }, recipientNotified: false, recipientNoticeReason: 'notice_failed' });
     await tapShare();
@@ -99,7 +117,7 @@ describe('ActiveSafeReturnCard — was the recipient told?', () => {
     const [title, body] = alertSpy.mock.calls[0] as [string, string];
     // The house copy (src/lib/liveShareRecipient.ts liveShareNoticeCopy), shared with the rent-a-buddy screen.
     expect(title).toBe('Contact not notified');
-    expect(body).toBe("Sharing started, but Ana wasn't notified in the app. Let them know another way.");
+    expect(body).toBe("Sharing started, but Ana wasn't notified in the app. A link you shared with them earlier may have stopped. Let them know another way.");
   });
 
   it('adds nothing when the contact WAS notified', async () => {
@@ -107,6 +125,6 @@ describe('ActiveSafeReturnCard — was the recipient told?', () => {
     await tapShare();
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     const [, body] = alertSpy.mock.calls[0] as [string, string];
-    expect(body).toBe('Your approximate area is now visible to Ana for 1 hour.');
+    expect(body).toBe('Ana can open your approximate area for 1 hour. See below what they see.');
   });
 });

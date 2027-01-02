@@ -27,7 +27,7 @@ import { getCompassProfile } from "../compass/CompassProfileService.js";
 import { buildCompassContext, defaultSignals } from "../compass/CompassContextEngine.js";
 import { hydrateCompassItems } from "../compass/CompassItemHydrator.js";
 import { buildSection } from "../compass/CompassFeedBuilder.js";
-import { getWhosAround } from "../compass/CompassSocialEngine.js";
+import { getWhosAround, type WhosAroundEntry } from "../compass/CompassSocialEngine.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import type { CompassProfile } from "../compass/types.js";
 import {
@@ -220,21 +220,23 @@ export interface HomeEvent {
   city: string | null;
   country: string | null;
   startsAt: string | null;
+  /** The zone of the event's place: its hour is said on that clock. Never the point itself. */
+  timezone: string | null;
   category: string | null;
 }
 
 async function fetchUpcomingEvents(
-  sc: any,
+  sc: any, viewerId: string,
   profile: CompassProfile | null,
   fromIso: string,
   toIso: string,
-  limit: number,
+  limit: number, safeReturn: SafetyAttentionReading,
 ): Promise<Sourced<HomeEvent[]>> {
   try {
-    let q: any = sc
+    const browse = () => { let q: any = sc
       .from("events")
-      .select("id, title, city, country, starts_at, category, host_id, state, visibility")
-      .eq("visibility", "public")
+      .select("id, title, city, country, starts_at, category, tags, host_id, state, visibility, location_lat, location_lng")
+      .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
       // `deleted` and `banned` are not labels of the `event_state` enum (draft |
       // open | full | waitlist | started | completed | cancelled | archived).
       // PostgREST rejected them 22P02, so this read failed whole and the
@@ -244,15 +246,15 @@ async function fetchUpcomingEvents(
       .not("state", "in", '("draft","cancelled","archived")')
       .gte("starts_at", fromIso)
       .lte("starts_at", toIso)
-      .order("starts_at", { ascending: true });
+      .order("starts_at", { ascending: true }).order("id", { ascending: true });
     if (profile?.currentCity) q = q.ilike("city", `%${profile.currentCity}%`);
-    const { data, error } = await q.limit(limit * 3);
-    // A read that errored is not an empty calendar. Both still surface as no
-    // events; only one of them is a fact about the world.
+    return q; }, hidden = hiddenUserIds(profile), dismissed = new Set(profile?.ignoredItemIds);
+    const { data: offered, error } = await readOffers<any>((from, to) => browse().range(from, to),
+      async (rows) => offeredWhole(safeReturn, await offersThatHold(sc, viewerId, "event", offeredDuring(safeReturn, rows.filter((e) => !hidden.has(e.host_id as string) && !dismissed.has(e.id as string)), attendedEvent), (e) => e.host_id, recommendedEvent), attendedEvent), limit);
     if (error) return unusable([]);
-    const hidden = hiddenUserIds(profile);
-    return sourced(((data ?? []) as any[])
-      .filter((e) => !hidden.has(e.host_id as string))
+    // A read that errored, or that gave up before the end without an event, is not an empty
+    // calendar. All still surface as no events; only one of them is a fact about the world.
+    return !offered ? unusable([]) : sourced(offered
       .slice(0, limit)
       .map((e) => ({
         id: String(e.id),
@@ -260,6 +262,7 @@ async function fetchUpcomingEvents(
         city: (e.city as string | null) ?? null,
         country: (e.country as string | null) ?? null,
         startsAt: (e.starts_at as string | null) ?? null,
+        timezone: timezoneForCoords(e.location_lat, e.location_lng),
         category: (e.category as string | null) ?? null,
       })));
   } catch {
@@ -356,9 +359,9 @@ router.get("/compass/home", asyncHandler(async (req, res) => {
     tzOffsetMinutes !== null ? null : await fetchUserTimezone(sc, user.id).catch(() => null);
   const localHour = localHourFor(nowUtc, tzOffsetMinutes, timezone);
 
-  const cacheKey = homeCacheKey(user.id, tzOffsetMinutes, localHour);
+  const choices = await choicesForRecommendations(sc, user.id), cacheKey = `${homeCacheKey(user.id, tzOffsetMinutes, localHour)}|${JSON.stringify(choices)}`; // the choices too: they may have been changed on another server
   const cached = getCachedHome(cacheKey);
-  if (cached !== null) {
+  if (cached !== null && await stillSuggestable(sc, user.id, cached as CompassHomeProjection, choices)) {
     res.json(cached);
     return;
   }
@@ -418,11 +421,11 @@ export interface HomeBestNextMove {
 export interface HomePerson {
   label: string;
   handle: string | null;
-  status: string;
+  status: string | null;
   statusLabel: string | null;
   approximateArea: string | null;
   venue: string | null;
-  context: string | null;
+  context: WhosAroundEntry["context"];
 }
 
 export async function buildCompassHomeProjection(
@@ -432,7 +435,7 @@ export async function buildCompassHomeProjection(
 ): Promise<CompassHomeProjection> {
   const { localHour } = opts;
   {
-    const profile = await getCompassProfile(sc, userId);
+    const [kept, safeReturn] = await Promise.all([profileNow(sc, userId), readSafetyAttention(sc, userId)]), profile = safeReturn.consulted ? { ...kept, safeReturnActive: safeReturn.suppressed } : kept; // a session that started or ended by way of another server
     const timeOfDay = timeOfDayForHour(localHour);
     const signals = { ...defaultSignals(profile), hourUtc: localHour };
     const context = buildCompassContext(profile, signals);
@@ -447,11 +450,11 @@ export async function buildCompassHomeProjection(
         // Best next move — top item from the Phase 7 pipeline (for_you section)
         (async () => {
           try {
-            const items = await hydrateCompassItems(sc, profile);
-            if (items.length === 0) return sourced(null);
-            const result = await buildSection("for_you", items, profile, context, sc, null);
+            const unread = new Set<string>(), { rows: items, whole } = offeredNow(safeReturn, await hydrateCompassItems(sc, profile, unread), (item) => item); if (!whole) unread.add("safe_return");
+            if (items.length === 0) return unread.size > 0 ? unusable(null) : sourced(null);
+            const result = await buildSection("for_you", items, profile, context, sc, null, {}, unread);
             const top: any = result.section?.items?.[0] ?? null;
-            if (!top?.item) return sourced(null);
+            if (!top?.item) return unread.size > 0 ? unusable(null) : sourced(null);
             return sourced({
               id: String(top.item.id),
               type: String(top.item.type ?? ""),
@@ -481,17 +484,7 @@ export async function buildCompassHomeProjection(
             // `unusable` channel the comment was written for.
             if (unreadSources.length > 0) return unusable(null);
             if (people.length === 0) return sourced(null);
-            return sourced({
-              people: people.slice(0, 5).map((p: any) => ({
-                label: p.label,
-                handle: p.handle ?? null,
-                status: p.status,
-                statusLabel: p.statusLabel ?? null,
-                approximateArea: p.approximateArea ?? null,
-                venue: p.venue ?? null,
-                context: p.context ?? null,
-              })),
-            });
+            return sourced({ people: homePeople(people) });
           } catch {
             // Presence could not be resolved. Reporting this as "nobody is
             // around" is the single most misleading thing this endpoint can do.
@@ -499,10 +492,10 @@ export async function buildCompassHomeProjection(
           }
         })(),
         // Starting soon — public events in the next 6 hours
-        fetchUpcomingEvents(sc, profile, now.toISOString(), in6h.toISOString(), 5),
+        fetchUpcomingEvents(sc, userId, profile, now.toISOString(), in6h.toISOString(), 5, safeReturn),
         // Tonight — events within 12 hours, only assembled in evening/night hours
         isEveningOrNight
-          ? fetchUpcomingEvents(sc, profile, now.toISOString(), in12h.toISOString(), 8)
+          ? fetchUpcomingEvents(sc, userId, profile, now.toISOString(), in12h.toISOString(), 8, safeReturn)
           : Promise.resolve(sourced([] as HomeEvent[])),
         fetchWeatherWindow(profile),
       ]);
@@ -538,4 +531,39 @@ export async function buildCompassHomeProjection(
   }
 }
 
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { choicesForRecommendations, recommendedEvent } from "../lib/recommendationChoices.js"; import type { CompassChoices } from "../lib/compassChoices.js";
+import { offersThatHold, readOffers } from "../compass/CompassItemStanding.js"; import { cardOfItem, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { fetchCompassFlags } from "../compass/flags.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
+import { attendedEvent, offeredDuring, offeredNow, offeredWhole, readSafetyAttention,type SafetyAttentionReading } from "../compass/CompassSafetyAttention.js";
+
 export default router;
+
+/**
+ * Whether a cached payload may still be sent. Its events and its next move are asked what a card in view is asked
+ * (CompassCardRecheck): whether each is still offered at all, and to this person. The people around are asked for again.
+ * What cannot be read is no yes: the page is then built afresh and says itself what is missing.
+ */
+async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProjection, choices: CompassChoices): Promise<boolean> {
+  const read = await Promise.all([profileNow(sc, viewerId), fetchCompassFlags(sc)]).catch(() => null);
+  if (!read?.[1].ok) return false;
+  const [profile, switches] = read, excluded = hiddenUserIds(profile);
+  const events = [...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? [])].map(({ id }) => ({ type: "event", id }));
+  const cards = [...new Map([...(home.bestNextMove ? [home.bestNextMove] : []), ...events].map(cardOfItem).map((card) => [card.key, card])).values()];
+  const now = { id: viewerId, excluded, hidden: new Set(profile.ignoredItemIds), off: new Set<string>(), choices, flags: switches.flags };
+  if (cards.length > 0 && (await cardsStillShown(sc, now, cards))?.length !== cards.length) return false;
+  if (!home.circleActivity) return true;
+  const around = await getWhosAround(sc, viewerId, excluded).catch(() => null);
+  return !!around && around.unreadSources.length === 0 && JSON.stringify(homePeople(around.people)) === JSON.stringify(home.circleActivity.people);
+}
+
+/** The people around as the page shows them. A kept page is compared with this too, so whatever it shows of them is compared. */
+function homePeople(around: readonly WhosAroundEntry[]): HomePerson[] {
+  return around.slice(0, 5).map(({ label, handle, status, statusLabel, approximateArea, venue, context }) => ({ label, handle, status, statusLabel, approximateArea, venue, context }));
+}
+
+/** The person as of now: whom they blocked or muted, who blocked them and what they hid may have changed on another server, whose word does not reach the profile kept here. */
+async function profileNow(sc: any, userId: string): Promise<CompassProfile> {
+  const audience = await readCompassAudience(sc, userId);
+  return audience && typeof audience !== "string" ? getCompassProfile(sc, userId, false, audience) : getCompassProfile(sc, userId, true); // read whole, it refuses without the blocks and the mutes
+}
+import { readCompassAudience } from "../compass/CompassProfileService.js";

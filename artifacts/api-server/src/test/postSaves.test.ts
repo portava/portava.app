@@ -93,6 +93,9 @@ function buildFakeClient(tokenToId: Record<string, string>, dbError?: { table: s
         return b;
       },
       order() { return b; },
+      or() { if (filtered.length) throw new Error(`the stand-in cannot filter ${table} by or()`); return b; }, // no blocks here
+      is(col: string, val: any) { filtered = filtered.filter((r) => (r[col] ?? null) === val); return b; },
+      range(from: number, to: number) { filtered = filtered.slice(from, to + 1); return b; },
       limit(n: number) { filtered = filtered.slice(0, n); return b; },
       insert(data: any) { insertData = data; return b; },
       upsert(data: any, opts?: any) {
@@ -192,8 +195,8 @@ function buildFakeClient(tokenToId: Record<string, string>, dbError?: { table: s
       else if (table === 'collections') rows = collections.map((r) => ({ ...r }));
       else if (table === 'collection_items') rows = collectionItems.map((r) => ({ ...r }));
       else if (table === 'profiles') rows = [
-        { id: AUTHOR_ID, handle: 'authoruser', name: 'Author', avatar_url: null },
-        { id: OTHER_ID,  handle: 'otheruser',  name: 'Other',  avatar_url: null },
+        { id: AUTHOR_ID, handle: 'authoruser', name: 'Author', avatar_url: null, is_private: false, account_status: 'active' },
+        { id: OTHER_ID,  handle: 'otheruser',  name: 'Other',  avatar_url: null, is_private: false, account_status: 'active' },
       ];
       return builder(table, rows);
     },

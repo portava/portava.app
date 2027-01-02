@@ -39,6 +39,7 @@
  *      node --import tsx --test src/test/rankEventsRejectionTelemetry.test.ts
  */
 
+import { claimedExposureFilter, visibleDiscovery } from "./helpers/visibleDiscoveryExposure.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -211,6 +212,8 @@ function makeClient(o: { rankEventsError?: unknown; rows?: any[] }) {
   function selectBuilder(table: string) {
     let filtered = [...(db[table] ?? [])];
     const b: any = {
+      or: (expr: string) => { filtered = filtered.filter(claimedExposureFilter(expr)); return b; },
+      neq: (c: string, v: unknown) => { filtered = filtered.filter((r) => r[c] !== v); return b; },
       eq: (c: string, v: any) => { filtered = filtered.filter((r) => r[c] === v); return b; },
       in: (c: string, vs: any[]) => { filtered = filtered.filter((r) => vs.includes(r[c])); return b; },
       order: () => b,
@@ -302,15 +305,15 @@ describe("routes/rankEvents.ts — a refused write leaves a countable trace", ()
       rankEventsError: OUTCOME_REFUSED,
       rows: [{
         id: ROW_ID, user_id: ALICE_ID, item_id: ITEM_ID, surface: "discovery",
-        outcome: "save", position: 0, features: {}, served_at: "2026-09-01T10:00:00.000Z",
-        session_id: null, outcome_at: null, recommendation_id: null,
+        outcome: "save", position: 0, features: {}, ...visibleDiscovery,
+        session_id: null, outcome_at: null,
       }],
     }) as any, true);
 
     const r = await fetch(`${url}/api/rank-events/outcome`, {
       method: "POST",
       headers: { Authorization: "Bearer alice-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ item_id: ITEM_ID, surface: "discovery", outcome: "trip_add" }),
+      body: JSON.stringify({ item_id: ITEM_ID, surface: "discovery", outcome: "trip_add", recommendation_id: visibleDiscovery.recommendation_id }),
     });
     assert.equal(
       r.status, 500,

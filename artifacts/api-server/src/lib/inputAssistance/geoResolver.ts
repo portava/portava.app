@@ -300,12 +300,12 @@ export async function zeroCharGeoDefaults(
   try {
     const { data: memberRows, error: memErr } = await db
       .from('trip_members')
-      .select('trip_id, role')
+      .select('trip_id, role, permissions')
       .eq('user_id', opts.userId)
-      .neq('role', 'invited');
+      .neq('role', 'invited').eq('status', 'accepted');
     if (memErr || !memberRows) opts.onUnreadable?.('trips'); // VERIFY-D2e F5: an unreadable membership is not "no Trips"
     if (!memErr && memberRows && memberRows.length > 0) {
-      const tripIds = (memberRows as Array<{ trip_id: string }>).map((r) => r.trip_id);
+      const tripIds = (memberRows as Array<{ trip_id: string; permissions?: { access?: string } | null }>).filter((r) => r.permissions?.access !== 'retained_record_only').map((r) => r.trip_id);
       const { data: trips, error: tripsErr } = await db
         .from('trips')
         .select('destination_city, destination_country, destination_lat, destination_lng, status, start_date')

@@ -25,9 +25,8 @@ import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRe
  *     corner. Declining to curate is one of the four offered outcomes.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
-import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
+import { useTelegraphPalette, useTelegraphStyles, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { makeSheetLook, pressedLook, say } from '../ui/look.ts';
 import {
   curateActionLabel,
   fetchRecap,
@@ -60,7 +59,7 @@ function OwnedRecapSheet({
   initialRecap = null,
 }: RecapSheetProps) {
   const palette = useTelegraphPalette();
-  const styles = useMemo(() => makeStyles(palette), [palette]);
+  const styles = useTelegraphStyles(makeStyles);
 
   const [data, setData] = useState<RecapResponse | null>(initialRecap);
   const [loading, setLoading] = useState(false);
@@ -101,16 +100,17 @@ function OwnedRecapSheet({
     <Modal visible={visible && activity.active} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="telegraph-recap-sheet">
+          <View style={styles.handle} />
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.title}>That was the night</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close recap" onPress={onClose} style={styles.close}>
-              <Text style={styles.actionTextQuiet}>Close</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close recap" onPress={onClose} style={({ pressed }) => [styles.close, pressed && pressedLook]}>
+              <Text style={styles.closeText}>Close</Text>
             </Pressable>
           </View>
 
           {loading ? (
-            <View style={styles.center} accessibilityLabel="Loading recap">
-              <ActivityIndicator size="small" color={palette.operational} />
+            <View style={styles.center} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading recap">
+              <ActivityIndicator size="small" color={palette.mute} />
             </View>
           ) : null}
 
@@ -120,7 +120,7 @@ function OwnedRecapSheet({
             </Text>
           ) : null}
 
-          {failed && <Pressable accessibilityRole="button" onPress={()=>retry(n=>n+1)} style={styles.action}><Text style={styles.actionText}>Retry recap</Text></Pressable>}
+          {failed && <Pressable accessibilityRole="button" onPress={()=>retry(n=>n+1)} style={({pressed})=>[styles.action,pressed&&pressedLook]}><Text style={styles.actionText}>Retry recap</Text></Pressable>}
           {!failed && !loading && recap === null ? (
             <Text style={styles.note} testID="telegraph-recap-none">
               There is no finished plan in this conversation to look back on yet.
@@ -146,7 +146,7 @@ function OwnedRecapSheet({
 
               {recap.planId && <OutcomeFeedback key={recap.planId} threadId={threadId} planId={recap.planId} />}
               <View style={styles.actions}>
-                {(recap.curateActions ?? []).map((action) => (
+                {(recap.curateActions ?? []).map((action, place) => (
                   <Pressable
                     key={action}
                     accessibilityRole="button"
@@ -157,11 +157,11 @@ function OwnedRecapSheet({
                         : 'Nothing is saved until you choose this'
                     }
                     onPress={() => press(action)}
-                    style={[styles.action, action === 'DONE' ? styles.actionQuiet : null]}
+                    style={({ pressed }) => [styles.action, action === 'DONE' ? styles.actionPlain : place > 0 ? styles.actionQuiet : null, pressed && pressedLook]}
                     testID={`telegraph-recap-action-${action}`}
                   >
                     <Text
-                      style={[styles.actionText, action === 'DONE' ? styles.actionTextQuiet : null]}
+                      style={[styles.actionText, action === 'DONE' || place > 0 ? styles.actionTextQuiet : null]}
                     >
                       {curateActionLabel(action)}
                     </Text>
@@ -176,7 +176,7 @@ function OwnedRecapSheet({
               accessibilityRole="button"
               accessibilityLabel="Done"
               onPress={onClose}
-              style={[styles.action, styles.actionQuiet]}
+              style={({ pressed }) => [styles.action, styles.actionQuiet, pressed && pressedLook]}
               testID="telegraph-recap-action-DONE"
             >
               <Text style={[styles.actionText, styles.actionTextQuiet]}>Done</Text>
@@ -188,40 +188,28 @@ function OwnedRecapSheet({
   );
 }
 
-function makeStyles(p: TelegraphPalette) {
+const makeStyles = (p: TelegraphPalette) => {
+  const look = makeSheetLook(p);
   return StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
-    sheet: {
-      backgroundColor: p.surface,
-      borderTopLeftRadius: radius.lg,
-      borderTopRightRadius: radius.lg,
-      paddingHorizontal: space.lg,
-      paddingTop: space.lg,
-      paddingBottom: space.xl,
-      maxHeight: '80%',
-      gap: space.sm,
-    },
-    body: { gap: space.md, paddingBottom: space.md },
-    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-    close: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
-    title: { ...t.body, color: p.recvText, fontWeight: '800' },
-    headline: { ...t.body, color: p.recvText, fontWeight: '700' },
-    note: { ...t.small, color: p.mute },
-    wrote: { ...t.small, color: p.mute, fontStyle: 'italic' },
-    center: { paddingVertical: space.lg, alignItems: 'center' },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-    action: {
-      minHeight: 44,
-      justifyContent: 'center',
-      paddingHorizontal: space.lg,
-      paddingVertical: 9,
-      borderRadius: radius.pill,
-      backgroundColor: p.operational,
-    },
-    actionQuiet: { backgroundColor: p.chipFill },
-    actionText: { ...t.small, color: p.operationalOn, fontWeight: '700' },
-    actionTextQuiet: { color: p.mute },
+    backdrop: { flex: 1, backgroundColor: look.overlay.backgroundColor, justifyContent: 'flex-end' },
+    sheet: { ...look.sheet, paddingBottom: 26, gap: 12 },
+    handle: { ...look.handle, marginBottom: 2 },
+    body: { gap: 14, paddingBottom: 12 },
+    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+    close: { minHeight: 44, minWidth: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: 'center', alignItems: 'center', backgroundColor: p.soft },
+    closeText: { ...say.button, color: p.recvText },
+    title: { ...say.sheet, color: p.recvText, flex: 1 },
+    headline: { ...say.title, color: p.recvText },
+    note: { ...say.body, color: p.mute },
+    wrote: { ...say.body, fontWeight: '600', color: p.recvText },
+    center: { paddingVertical: 24, alignItems: 'center' },
+    actions: { gap: 8 },
+    action: look.main,
+    actionQuiet: { backgroundColor: p.soft },
+    actionPlain: { backgroundColor: 'transparent' },
+    actionText: look.mainText,
+    actionTextQuiet: { color: p.recvText },
   });
-}
+};
 
 export default RecapSheet;

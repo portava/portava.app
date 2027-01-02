@@ -4,7 +4,7 @@
  * Wraps the /api/saves and /api/users/me/collections endpoints.
  * Saves are private — content owners are never notified.
  */
-import { isSupabaseConfigured } from '../lib/supabase.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 
 function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
@@ -50,7 +50,7 @@ async function ownedFetch(url: string, init: Omit<RequestInit, 'headers'> & { he
     || endpoint.origin !== base.origin || endpoint.hash) throw new Error('A secure Saved API origin is required.');
   const response = await bounded(request, () => fetch(endpoint.href, { ...init, headers: request.headers,
     signal: request.controller.signal, redirect: 'error', credentials: 'omit', cache: 'no-store' }));
-  if (response.redirected || response.url && new URL(response.url).href !== endpoint.href) throw new Error('Saved request redirected.');
+  if (answeredElsewhere(response, endpoint.href)) throw new Error('Saved request redirected.');
   return { ok: response.ok, status: response.status, json: () => bounded(request, () => response.json()) };
 }
 
@@ -76,6 +76,8 @@ export interface CollectionItem {
   entityType: EntityType;
   entityId: string;
   placeId?: string | null;
+  placeKey?: string | null;
+  hashtagSlug?: string | null;
   savedAt: string;
   title: string | null;
   coverUrl: string | null;
@@ -275,6 +277,28 @@ export async function unsaveItem(
   } catch {
     return false;
   }
+}
+
+/** A page of private collection flags. Null means there was no reliable answer. */
+export async function checkSavedPlaces(ids: readonly string[]): Promise<ReadonlySet<string> | null> {
+  if (!isSupabaseConfigured || !apiBase() || !ids.length || ids.length > 8 ||
+      ids.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) ||
+      new Set(ids.map(id => id.toLowerCase())).size !== ids.length) return null;
+  const headers = await authHeaders();
+  if (!headers) return null;
+  try {
+    const params = new URLSearchParams({ entity_type: 'place', entity_ids: ids.join(',') });
+    const res = await ownedFetch(`${apiBase()}/api/users/me/saves?${params}`, { headers });
+    if (!res.ok) return null;
+    const rows = (await res.json())?.places;
+    if (!Array.isArray(rows) || rows.length !== ids.length) return null;
+    const saved = new Set<string>();
+    for (const [i, id] of ids.entries()) {
+      if (rows[i]?.id !== id || typeof rows[i].saved !== 'boolean') return null;
+      if (rows[i].saved) saved.add(id);
+    }
+    return saved;
+  } catch { return null; }
 }
 
 export async function checkSaved(

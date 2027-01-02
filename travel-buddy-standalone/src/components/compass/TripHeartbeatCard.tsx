@@ -7,9 +7,13 @@
  * proposes — nothing changes without an explicit confirm here.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, ActivityIndicator, StyleSheet, Switch } from 'react-native';
-import { HeartPulse, RefreshCw, Check, X, Settings2 } from 'lucide-react-native';
-import { dot } from '../../theme/tokens.ts';
+import { View, Text, Pressable, ActivityIndicator, StyleSheet, Switch } from 'react-native'; import { WebSwitchStyle, webSwitch } from '../ui/webSwitch.tsx'; import { switchLook } from '../../features/trips/shared/tripLook.tsx';
+import { notDone as sayNotDone } from '../../lib/notDone.ts';
+import { AlertTriangle, CheckCircle2, CircleHelp, RefreshCw, Settings2, type LucideIcon } from 'lucide-react-native';
+import { avatar, dot } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
+import { CardWaiting, tripCard } from '../../features/trips/shared/tripLook.tsx';
 import {
   fetchTripHeartbeat,
   runTripAutopilotCheck,
@@ -22,11 +26,11 @@ import {
   type AutopilotSettings,
 } from '../../services/compass.ts';
 
-const STATUS_META: Record<TripHeartbeat['status'], { label: string; color: string; bg: string }> = {
-  healthy: { label: 'On track', color: '#16a34a', bg: '#f0fdf4' },
-  attention: { label: 'Needs attention', color: '#d97706', bg: '#fffbeb' },
-  at_risk: { label: 'At risk', color: '#dc2626', bg: '#fef2f2' },
-  unknown: { label: 'Could not check', color: '#64748b', bg: '#f1f5f9' },
+const STATUS_META: Record<TripHeartbeat['status'], { label: string; icon: LucideIcon }> = {
+  healthy: { label: 'On track', icon: CheckCircle2 },
+  attention: { label: 'Needs attention', icon: AlertTriangle },
+  at_risk: { label: 'At risk', icon: AlertTriangle },
+  unknown: { label: 'Could not check', icon: CircleHelp },
 };
 
 export function TripHeartbeatCard({ tripId }: { tripId: string }) {
@@ -35,7 +39,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
   const [enabled, setEnabled] = useState(true);
   const [heartbeat, setHeartbeat] = useState<TripHeartbeat | null>(null);
   const [proposals, setProposals] = useState<AutopilotProposal[]>([]);
-  const [resolving, setResolving] = useState<string | null>(null);
+  const [resolving, setResolving] = useState<string | null>(null); const [notDone, setNotDone] = useState<string[]>([]);
   const [settings, setSettings] = useState<AutopilotSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [savingKey, setSavingKey] = useState<keyof AutopilotSettings | null>(null);
@@ -60,10 +64,11 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
   }, [load]);
 
   const onCheckNow = useCallback(async () => {
-    setChecking(true);
-    await runTripAutopilotCheck(tripId);
+    setChecking(true); setNotDone([]);
+    const checked = await runTripAutopilotCheck(tripId);
     await load();
     setChecking(false);
+    if (!checked.ok) sayNotDone('check this trip');
   }, [tripId, load]);
 
   const onToggleSetting = useCallback(
@@ -73,7 +78,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
       setSettings((s) => (s ? { ...s, [key]: value } : s));
       const r = await putAutopilotSettings(tripId, { [key]: value });
       if (r.ok && r.settings) setSettings(r.settings);
-      else setSettings(prev ?? null);
+      else { setSettings(prev ?? null); sayNotDone('change this setting'); }
       setSavingKey(null);
     },
     [tripId, settings],
@@ -81,8 +86,8 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
 
   const onResolve = useCallback(
     async (id: string, action: 'confirm' | 'decline') => {
-      setResolving(id);
-      await resolveAutopilotProposal(id, action);
+      setResolving(id); setNotDone([]);
+      setNotDone(whatWasNotDone(action, await resolveAutopilotProposal(id, action)));
       await load();
       setResolving(null);
     },
@@ -91,11 +96,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
 
   if (!enabled) return null;
   if (loading) {
-    return (
-      <View style={styles.card} testID="trip-heartbeat-loading">
-        <ActivityIndicator size="small" color="#94a3b8" />
-      </View>
-    );
+    return <CardWaiting testID="trip-heartbeat-loading" />;
   }
   if (!heartbeat) return null;
 
@@ -108,27 +109,26 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
     || heartbeat.itemCounts == null
     || heartbeat.pendingProposals == null;
   const meta = incomplete && reportedMeta === STATUS_META.healthy ? STATUS_META.unknown : reportedMeta;
+  const alarm = meta === STATUS_META.attention || meta === STATUS_META.at_risk;
 
   return (
-    <View style={styles.card} testID="trip-heartbeat-card">
+    <View style={[styles.card, alarm && styles.cardAlarm]} testID="trip-heartbeat-card">
       <View style={styles.headerRow}>
-        <View style={styles.titleRow}>
-          <HeartPulse size={16} color={meta.color} />
-          <Text style={styles.title}>Trip Heartbeat</Text>
-        </View>
-        <View style={styles.titleRow}>
-          <View style={[styles.badge, { backgroundColor: meta.bg }]} testID="trip-heartbeat-status">
-            <Text style={[styles.badgeText, { color: meta.color }]}>{meta.label}</Text>
+        <View style={styles.names}>
+          <Text accessibilityRole="header" style={styles.title}>Trip Heartbeat</Text>
+          <View style={styles.status} testID="trip-heartbeat-status">
+            <meta.icon size={24} strokeWidth={2.3} color={alarm ? brand.strong : brand.ink} />
+            <Text style={styles.statusText}>{meta.label}</Text>
           </View>
-          <Pressable
-            onPress={() => setShowSettings((v) => !v)}
-            hitSlop={8}
-            testID="autopilot-settings-toggle"
-            accessibilityLabel="Autopilot permissions"
-          >
-            <Settings2 size={16} color="#64748b" />
-          </Pressable>
         </View>
+        <Pressable
+          onPress={() => setShowSettings((v) => !v)}
+          style={({ pressed }) => [styles.round, pressed && styles.pressed]}
+          testID="autopilot-settings-toggle"
+          accessibilityRole="button" accessibilityLabel="Autopilot permissions" accessibilityState={{ expanded: showSettings }} {...webState({ expanded: showSettings })}
+        >
+          <Settings2 size={20} strokeWidth={2.2} color={brand.ink} />
+        </Pressable>
       </View>
 
       {showSettings && settings ? (
@@ -149,7 +149,9 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
                   <Text style={[styles.settingLabel, grantDisabled && styles.settingLabelDisabled]}>{label}</Text>
                   <Text style={styles.settingHint}>{hint}</Text>
                 </View>
-                <Switch
+                <WebSwitchStyle /><Switch {...webSwitch} {...switchLook}
+                  accessibilityState={{ checked: settings[key], disabled: savingKey !== null || grantDisabled }}
+                  accessibilityLabel={label}
                   value={settings[key]}
                   onValueChange={(v) => onToggleSetting(key, v)}
                   disabled={savingKey !== null || grantDisabled}
@@ -159,13 +161,13 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
             );
           })}
           <Text style={styles.settingsFootnote}>
-            Fixed plans are never touched. Autopilot only proposes — nothing changes without your confirm.
+            Fixed plans are never touched. Autopilot only proposes. Nothing changes without your confirm.
           </Text>
         </View>
       ) : null}
 
       {incomplete ? (
-        <Text style={styles.issueText} testID="trip-heartbeat-incomplete">
+        <Text style={styles.okText} testID="trip-heartbeat-incomplete">
           Some trip information could not be read. This check is incomplete.
         </Text>
       ) : null}
@@ -176,16 +178,16 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
 
       {heartbeat.issues.map((issue, idx) => (
         <View key={`issue-${idx}`} style={styles.issueRow} testID={`trip-heartbeat-issue-${idx}`}>
-          <View style={[styles.dot, { backgroundColor: issue.severity === 'high' ? '#dc2626' : issue.severity === 'attention' ? '#d97706' : '#64748b' }]} />
+          <View style={[styles.dot, (issue.severity === 'high' || issue.severity === 'attention') && styles.dotAlarm]} />
           <Text style={styles.issueText}>{issue.reason}</Text>
         </View>
       ))}
 
       {heartbeat.risks.map((risk, idx) => (
         <View key={`risk-${idx}`} style={styles.issueRow} testID={`trip-heartbeat-risk-${idx}`}>
-          <View style={[styles.dot, { backgroundColor: '#0ea5e9' }]} />
+          <View style={styles.dot} />
           <Text style={styles.issueText}>
-            {risk.label} — {risk.detail}
+            {risk.label}. {risk.detail}
           </Text>
         </View>
       ))}
@@ -195,34 +197,38 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
           <Text style={styles.proposalReason}>{p.reason}</Text>
           <View style={styles.proposalActions}>
             <Pressable
-              style={[styles.actionBtn, styles.confirmBtn]}
+              style={({ pressed }) => [styles.actionBtn, styles.confirmBtn, resolving === p.id && styles.off, pressed && styles.pressed]}
               onPress={() => onResolve(p.id, 'confirm')}
               disabled={resolving === p.id}
-              testID={`autopilot-confirm-${p.id}`}
+              testID={`autopilot-confirm-${p.id}`} accessibilityRole="button" accessibilityLabel="Apply" accessibilityState={{ busy: resolving === p.id }}
             >
-              <Check size={14} color="#fff" />
-              <Text style={styles.confirmText}>Apply</Text>
+              <Text style={[styles.confirmText, resolving === p.id && styles.offText]}>Apply</Text>
             </Pressable>
             <Pressable
-              style={[styles.actionBtn, styles.declineBtn]}
+              style={({ pressed }) => [styles.actionBtn, resolving === p.id && styles.off, pressed && styles.pressed]}
               onPress={() => onResolve(p.id, 'decline')}
               disabled={resolving === p.id}
-              testID={`autopilot-decline-${p.id}`}
+              testID={`autopilot-decline-${p.id}`} accessibilityRole="button" accessibilityLabel="Keep as is" accessibilityState={{ busy: resolving === p.id }}
             >
-              <X size={14} color="#64748b" />
-              <Text style={styles.declineText}>Keep as is</Text>
+              <Text style={[styles.declineText, resolving === p.id && styles.offText]}>Keep as is</Text>
             </Pressable>
           </View>
         </View>
       ))}
 
+      {notDone.length > 0 ? (
+        <View accessibilityRole="alert" accessibilityLiveRegion="polite" testID="autopilot-not-done">
+          {notDone.map((line, idx) => <Text key={`not-done-${idx}`} style={styles.notDoneText}>{line}</Text>)}
+        </View>
+      ) : null}
+
       {settings?.enabled === false ? (
         <Text style={styles.autopilotOffText} testID="autopilot-off-note">
-          Autopilot is off for this trip. You still see honest health above — no new proposals will be created.
+          Autopilot is off for this trip. You still see honest health above. No new proposals will be created.
         </Text>
       ) : (
-        <Pressable style={styles.checkBtn} onPress={onCheckNow} disabled={checking} testID="trip-heartbeat-check">
-          <RefreshCw size={13} color="#0f172a" />
+        <Pressable style={({ pressed }) => [styles.checkBtn, pressed && styles.pressed]} onPress={onCheckNow} disabled={checking} testID="trip-heartbeat-check" accessibilityRole="button" accessibilityLabel={checking ? 'Checking…' : 'Check my trip now'} accessibilityState={{ busy: checking }}>
+          {checking ? <ActivityIndicator size="small" color={brand.ink} /> : <RefreshCw size={18} strokeWidth={2.3} color={brand.ink} />}
           <Text style={styles.checkText}>{checking ? 'Checking…' : 'Check my trip now'}</Text>
         </Pressable>
       )}
@@ -230,72 +236,53 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
   );
 }
 
+/** What to tell somebody whose answer to a suggestion was not carried out, or only in part. */
+function whatWasNotDone(action: 'confirm' | 'decline', result: Awaited<ReturnType<typeof resolveAutopilotProposal>>): string[] {
+  if (!result.ok) {
+    if (result.error === 'under_way') return ['This suggestion is being carried out just now. Look at it again in a minute.'];
+    if (result.error === 'http_404' || result.error === 'http_409') return ['This suggestion is no longer open.'];
+    if (result.error === 'http_403') return ['You cannot change this plan at the moment.'];
+    return ['This could not be finished right now. Please try again in a moment.'];
+  }
+  if (action === 'decline') return [];
+  if (result.expired) return ['This is no longer needed.'];
+  return (result.blocked ?? []).map((line) => line.replace(/\bTRIP_[A-Z_]+/, 'this could not be changed'));
+}
+
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    padding: 14,
-    marginHorizontal: 16,
-    marginTop: 12,
-    gap: 10,
-  },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
-  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  badgeText: { fontSize: 11, fontWeight: '700' },
-  okText: { fontSize: 12.5, color: '#475569' },
-  issueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
-  dot: { width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, marginTop: 5 },
-  issueText: { flex: 1, fontSize: 12.5, color: '#334155', lineHeight: 17 },
-  proposal: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    padding: 10,
-    gap: 8,
-  },
-  proposalReason: { fontSize: 12.5, color: '#0f172a', lineHeight: 17 },
-  proposalActions: { flexDirection: 'row', gap: 8 },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  confirmBtn: { backgroundColor: '#0f172a' },
-  confirmText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  declineBtn: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e2e8f0' },
-  declineText: { color: '#64748b', fontSize: 12, fontWeight: '600' },
-  checkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: '#f1f5f9',
-  },
-  checkText: { fontSize: 12.5, fontWeight: '600', color: '#0f172a' },
-  settingsPanel: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    padding: 10,
-    gap: 10,
-  },
-  settingsTitle: { fontSize: 12, fontWeight: '700', color: '#0f172a' },
-  settingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  card: { ...tripCard.wrap, padding: 20, paddingVertical: 20 }, // wrap has a paddingVertical of its own, which goes before padding
+  cardAlarm: tripCard.wrapAlarm,
+  headerRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+  names: { flex: 1 },
+  title: { ...tripCard.title, fontWeight: '600' },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 6 },
+  statusText: { ...voice.section, color: brand.ink, flexShrink: 1 },
+  round: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  off: { backgroundColor: brand.line },
+  offText: { color: brand.secondary },
+  okText: { ...tripCard.body, marginTop: 10 },
+  issueRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 10 },
+  dot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, marginTop: 7, backgroundColor: brand.ink },
+  dotAlarm: { backgroundColor: brand.orange },
+  issueText: { ...tripCard.body, flex: 1 },
+  proposal: { marginTop: 14, padding: 18, borderRadius: 20, backgroundColor: brand.paper },
+  notDoneText: { ...tripCard.body, color: brand.strong, marginTop: 10 },
+  proposalReason: tripCard.title,
+  proposalActions: tripCard.buttons,
+  actionBtn: { ...tripCard.button, minHeight: 48, borderRadius: 24, backgroundColor: brand.soft },
+  confirmBtn: tripCard.buttonInk,
+  confirmText: { ...tripCard.buttonText, color: brand.paper },
+  declineText: tripCard.buttonText,
+  checkBtn: { ...tripCard.button, minHeight: 48, borderRadius: 24, marginTop: 16 },
+  checkText: tripCard.buttonText,
+  settingsPanel: { marginTop: 16, padding: 18, borderRadius: 20, backgroundColor: brand.paper },
+  settingsTitle: { ...voice.card, color: brand.ink },
+  settingRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
   settingText: { flex: 1 },
-  settingLabel: { fontSize: 12.5, fontWeight: '600', color: '#0f172a' },
-  settingLabelDisabled: { color: '#94a3b8' },
-  settingHint: { fontSize: 11, color: '#64748b', marginTop: 1 },
-  settingsFootnote: { fontSize: 11, color: '#64748b', lineHeight: 15 },
-  autopilotOffText: { fontSize: 12, color: '#64748b', lineHeight: 16 },
+  settingLabel: tripCard.title,
+  settingLabelDisabled: { color: brand.secondary },
+  settingHint: { ...tripCard.detail, marginTop: 1 },
+  settingsFootnote: { ...tripCard.detail, marginTop: 6 },
+  autopilotOffText: { ...tripCard.detail, marginTop: 12 },
 });

@@ -43,13 +43,23 @@ bash scripts/pre-release-check.sh
 
 The script exits immediately with a list of missing tools and their install commands if anything is absent.
 
+### Verify a local iPhone Release before installation
+
+For a physical device build using precompiled React Native pods, compare the signed app's three runtime binaries with the Release archives from the same build. Use the React Native version in its Podfile.lock. From the repository root run:
+
+```sh
+python3 scripts/verify-ios-release-runtime.py "$BUILT_APP" "$PODS_ROOT" "$REACT_NATIVE_VERSION"
+```
+
+A reused Pods directory can record Release even when its installed Hermes binary comes from the debug archive. If the UUIDs disagree, regenerate the affected pod from the locked Release archive, rebuild and verify the signed output before installing. Check on-device launch separately.
+
 ## Applied EAS monorepo fixes (already in the repo)
 
 Four fixes are applied so EAS cloud builds detect pnpm and use the correct node-linker for React Native native modules (MapLibre, etc.):
 
 | Fix | File | What it does |
 |-----|------|--------------|
-| `packageManager` field | `package.json` | Forces EAS/corepack to detect `pnpm@10.26.1` instead of guessing npm (eas-cli #2978 workaround) |
+| `packageManager` field | `package.json` and `travel-buddy-standalone/package.json` | Forces EAS/corepack to detect `pnpm@10.26.1` instead of guessing npm (eas-cli #2978 workaround). The two must name the same version |
 | `eas-build-pre-install` hook | `travel-buddy-standalone/package.json` scripts (was `artifacts/travel-buddy/...`, archived at `bc1bef404`) | Runs `corepack enable` before install so pnpm is available on the EAS build server |
 | `node-linker=hoisted` | `.npmrc` | Uses the hoisted linker so React Native native modules (MapLibre, etc.) resolve correctly; the isolated linker (pnpm default) breaks native module lookup |
 | Metro config | `travel-buddy-standalone/metro.config.js` (was `artifacts/travel-buddy/...`, archived at `bc1bef404`) | Already uses `getDefaultConfig` from `expo/metro-config` with only a blocklist and web shims — safe for monorepo, no changes needed |
@@ -646,7 +656,7 @@ PORTAVA_PERSONAL_TEAM=1 SENTRY_DISABLE_AUTO_UPLOAD=true npx expo run:ios --devic
 
 If the build stops at "requires a development team" or "No Accounts", add your Apple ID under
 Xcode → Settings → Accounts (the sign-in must show "<your name> (Personal Team)" under Teams),
-then run again; or open `ios/Portava.xcworkspace`, choose your Personal Team under Signing &
+then run again; or open `ios/Rumazi.xcworkspace`, choose your Personal Team under Signing &
 Capabilities, and Product → Run with the phone selected. After the first install, trust the app
 under Settings → General → VPN & Device Management ("Apple Development: <your Apple ID>" →
 Trust); until then iOS refuses to launch it. Rebuild the same way whenever the 7 days run out.
@@ -671,11 +681,11 @@ identifier comes from the first command.
 ```bash
 cd travel-buddy-standalone
 xcrun devicectl list devices                     # the iPhone's Identifier (plugged in, unlocked, trusted)
-PORTAVA_PERSONAL_TEAM=1 SENTRY_DISABLE_AUTO_UPLOAD=true xcodebuild -workspace ios/Portava.xcworkspace -scheme Portava -configuration Release \
+PORTAVA_PERSONAL_TEAM=1 SENTRY_DISABLE_AUTO_UPLOAD=true xcodebuild -workspace ios/Rumazi.xcworkspace -scheme Rumazi -configuration Release \
   -destination "id=<IDENTIFIER>" -derivedDataPath ios/build \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
   CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=<TEAM_ID> build
-xcrun devicectl device install app --device <IDENTIFIER> ios/build/Build/Products/Release-iphoneos/Portava.app
+xcrun devicectl device install app --device <IDENTIFIER> ios/build/Build/Products/Release-iphoneos/Rumazi.app
 xcrun devicectl device process launch --device <IDENTIFIER> com.passporttravelbuddy.app
 ```
 
@@ -694,3 +704,11 @@ For these local Personal Team commands, `SENTRY_DISABLE_AUTO_UPLOAD=true` skips
 Sentry source-map and debug-symbol uploads when an organization is not configured.
 The installed Sentry build scripts require the literal value `true`; `1` does not
 disable uploads. Keep this local preview setting out of store-release configuration.
+
+On EAS, `scripts/eas-configure-sentry.sh` (run by the `eas-build-post-install` hook) sets the same
+switch by itself, but only while none of `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT` is
+set and `EXPO_PUBLIC_SENTRY_DSN` holds no address (it is absent, or `none` as in the beta profiles).
+Such a build succeeds, and its app reports no crashes. Once one of the three is set, or the app has an
+address to report to, the upload is attempted and a missing or wrong setting fails the release build.
+To ship an app whose crash reports show no source lines, set `SENTRY_DISABLE_AUTO_UPLOAD=true` for that
+build on purpose.

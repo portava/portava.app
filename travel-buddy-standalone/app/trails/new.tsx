@@ -8,34 +8,24 @@
  * the screen says so up front instead of offering the form.
  */
 import React from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Route as RouteIcon } from 'lucide-react-native';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 
-import { AppHeader } from '../../src/components/ui/AppHeader';
+import { PageProblem } from '../../src/components/place/PageProblem.tsx'; import { PhotoPageLoading } from '../../src/components/place/PhotoPage.tsx';
 import { firstParam } from '../../src/lib/routeParams.ts';
 import { TrailCreateForm } from '../../src/features/discovery/trails/TrailCreateForm.tsx';
-import { ds } from '../../src/features/discovery/shared/discoveryStyles.ts';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
-import { color, space } from '../../src/theme/tokens';
 
 export default function NewTrailScreen() {
   const params = useLocalSearchParams<{ destination?: string | string[] }>();
   const { isEnabled, loading } = useFeatureFlags();
+  const back = () => returnToPreviousScreen('/trails');
+  if (loading) return <PhotoPageLoading name="Start a Trail" onBack={back} share={0.4} testID="trail-create-flags-loading" />;
+  if (!isEnabled('trail_creation_enabled')) return <PageProblem name="Start a Trail" icon={RouteIcon} words="Starting a Trail isn't available yet." onBack={back} testID="trail-create-off" />;
   return (
-    <View style={s.root}>
-      <AppHeader variant="detail" title="Start a Trail" onBack={router.back} />
-      {loading ? (
-        <ActivityIndicator style={{ margin: space.xl }} color={color.signal} testID="trail-create-flags-loading" />
-      ) : !isEnabled('trail_creation_enabled') ? (
-        <Text style={ds.notice} testID="trail-create-off">Starting a Trail isn&apos;t available yet.</Text>
-      ) : (
-        <TrailCreateForm
-          initialDestination={firstParam(params.destination) ?? null}
-          onCreated={(trail) => router.replace(`/trails/${encodeURIComponent(trail.id)}` as never)}
-        />
-      )}
-    </View>
+    <TrailCreateForm
+      initialDestination={firstParam(params.destination) ?? null} onBack={back}
+      onCreated={(trail) => router.replace(`/trails/${encodeURIComponent(trail.id)}` as never)}
+    />
   );
 }
-
-const s = StyleSheet.create({ root: { flex: 1, backgroundColor: color.paper } });

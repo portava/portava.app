@@ -16,7 +16,7 @@
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, within } from '@testing-library/react-native';
 
 // NOTE: intentional exhaustive stub — each case sets the insets it is about.
 let mockInsets = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -44,6 +44,7 @@ jest.mock('../../PlaceQuickActions.tsx', () => ({
 }));
 
 import { GemsItemOverlay } from '../GemsItemOverlay.tsx';
+import { GEM_SHADE } from '../WordsShade.tsx';
 import type { GemsFeedItem } from '../../../hooks/useGemsFeed.ts';
 import { LAYOVER_PILL_BOTTOM_OFFSET, LAYOVER_PILL_HEIGHT } from '../../layover/layoverPillGeometry.ts';
 
@@ -93,8 +94,8 @@ describe('GemsItemOverlay — the bottom content ends above the floating tab bar
     expect(overlay.justifyContent).toBe('flex-end');
     expect(bs.paddingBottom as number).toBeGreaterThanOrEqual(TAB_PILL_TOP(insetBottom) + 8);
     if (layover) expect(bs.paddingBottom as number).toBeGreaterThanOrEqual(LAYOVER_PILL_TOP(insetBottom) + 8);
-    // The content is still inside the block, with its measured 0.81 backing.
-    expect(bs.backgroundColor).toBe('rgba(0,0,0,0.81)');
+    // The content is still inside the block, on its measured shade.
+    expect(within(bottom).getByTestId('words-shade').props.colors.slice(-2)).toEqual([...GEM_SHADE]);
     expect(screen.getByText('Ask at the desk for the back staircase: no queue.')).toBeTruthy();
   });
 });

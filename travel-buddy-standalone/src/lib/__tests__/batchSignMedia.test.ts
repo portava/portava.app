@@ -415,3 +415,56 @@ describe('batchSignUrls — videos are never sent to the image transform', () =>
   });
 });
 
+
+describe('private signing cache audience and time boundaries', () => {
+  beforeEach(() => { _origFetch = globalThis.fetch; _origApiBase = process.env.EXPO_PUBLIC_API_BASE_URL; process.env.EXPO_PUBLIC_API_BASE_URL = API_BASE; _resetBatchSignCache(); });
+  afterEach(() => { globalThis.fetch = _origFetch; process.env.EXPO_PUBLIC_API_BASE_URL = _origApiBase; _setTestSignTokenProvider(null); _resetBatchSignCache(); });
+  it('rechecks the audience before a cache hit, including logout and a permission change during signing', async () => {
+    const { invalidateDiscoveryCaches } = await import('../../services/discoveryViewerScope.ts');
+    let actor: string | null = 'first-token';
+    _setTestSignTokenProvider(async () => actor);
+    let calls = 0;
+    let revokeDuringRead = false;
+    globalThis.fetch = (async () => {
+      calls++;
+      const signed = { [URL_A]: actor === 'first-token' ? SIGNED_A : SIGNED_B };
+      if (revokeDuringRead) invalidateDiscoveryCaches();
+      return new Response(JSON.stringify({ signed, ttlSeconds: 3600 }));
+    }) as typeof fetch;
+    assert.equal((await batchSignUrls([URL_A])).get(URL_A), SIGNED_A);
+    assert.equal((await batchSignUrls([URL_A])).get(URL_A), SIGNED_A);
+    assert.equal(calls, 1);
+    actor = 'second-token';
+    assert.equal((await batchSignUrls([URL_A])).get(URL_A), SIGNED_B);
+    actor = null;
+    assert.equal((await batchSignUrls([URL_A])).get(URL_A), URL_A);
+    actor = 'first-token';
+    revokeDuringRead = true;
+    assert.equal((await batchSignUrls([URL_A])).get(URL_A), URL_A);
+    assert.equal(_getCacheSize(), 0);
+  });
+  it('re-signs a short-lived result once its grant has passed and deduplicates the same private reference within a request', async () => {
+    // A grant under the 5-minute buffer is cached for 90% of its life (origin/main's rule,
+    // pinned by batchSignMedia.privacy.component.test.tsx), so the clock moves past the grant.
+    let calls = 0;
+    let now = 1_000_000;
+    _origDateNow = Date.now;
+    Date.now = () => now;
+    _setTestSignTokenProvider(async () => TOKEN);
+    globalThis.fetch = (async (_url, opts) => {
+      assert.deepEqual(JSON.parse(String(opts?.body)).urls, [URL_A]);
+      calls++;
+      return new Response(JSON.stringify({ signed: { [URL_A]: SIGNED_A }, ttlSeconds: 5 }));
+    }) as typeof fetch;
+    const resized = { width: 156, quality: 80 };
+    try {
+      for (let i = 0; i < 2; i++) {
+        assert.equal((await batchSignUrls([URL_A,URL_A],resized)).get(URL_A), SIGNED_A);
+        now += 5_000;
+      }
+      assert.equal(calls,2);
+    } finally {
+      Date.now = _origDateNow;
+    }
+  });
+});

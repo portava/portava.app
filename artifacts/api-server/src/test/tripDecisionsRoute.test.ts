@@ -658,3 +658,20 @@ describe("2783 — a personal goal is its owner's alone, on this service-role re
     assert.ok(!m.body.recommendations[0].reasons.includes("SERVES_GOAL"), "another member's personal goal argued a recommendation to them");
   });
 });
+
+describe("the plans that depend on a decision", () => {
+  it("counts the day after the deadline by the exact start of a plan, and keeps one whose hour is uncertain", async () => {
+    const counts = async (timezone: string | null, starts_at: string) => {
+      install({ trip_goals: [], trip_risks: [], trip_proposals: [], trip_commitments: [], trips: [{ id: TRIP_ID, owner_id: "someone-else", timezone }],
+        trip_decision_tasks: [dtask({ deadline_at: "2026-11-01T10:00:00.000Z" })],
+        trip_plan_items: [{ id: "pl1", trip_id: TRIP_ID, source_type: "meetup", category: "dining", day_date: starts_at.slice(0, 10), starts_at, removed_at: null, creator_id: "someone-else", location_is_private: false, privacy_scope: "crew" }] });
+      const r = await get();
+      assert.equal(r.status, 200, JSON.stringify(r.body).slice(0, 300));
+      return /1 plan\(s\) depend on it/.test(JSON.stringify(r.body.decisionTasks));
+    };
+    const [before, within] = ["2026-11-01T16:00:00+00:00", "2026-11-02T15:00:00+00:00"]; // written in Bangkok: 09:00Z, and 08:00Z a day later
+    assert.deepEqual([await counts("Asia/Bangkok", before), await counts("Asia/Bangkok", within)], [false, true]);
+    assert.deepEqual([await counts(null, before), await counts(null, within)], [true, true], "in an unknown zone it may be on that day");
+    assert.equal(await counts(null, "2026-11-04T15:00:00+00:00"), false, "CONTROL: on no clock");
+  });
+});

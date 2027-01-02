@@ -33,6 +33,13 @@ function basePost(overrides: Record<string, unknown> = {}): PostRow {
   } as unknown as PostRow;
 }
 
+test('an author who shows no name keeps their handle', () => {
+  const { author } = postRowToFeedItem(basePost({ author: { id: 'user-1', handle: 'lab_ana', name: null, avatarUrl: null } }));
+  assert.equal(author?.name, '@lab_ana');
+  assert.equal(author?.username, 'lab_ana');
+  assert.equal(postRowToFeedItem(basePost()).author?.name, 'Traveler');
+});
+
 test('structured media (incl. stamp_overlay) survives the adapter verbatim', () => {
   const overlayBlob = {
     stampDefinitionId: '50000000-0000-0000-0000-000000000d01',

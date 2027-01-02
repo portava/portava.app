@@ -41,6 +41,7 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { StyleSheet } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 
 // NOTE: exhaustive-by-design mock — the real wallApi loads the supabase /
@@ -176,15 +177,22 @@ describe('§36 / W173 — the Postcard is decorated, and still readable', () => 
     expect(contrast(color.faint, paper)).toBeLessThan(AA_NORMAL_TEXT);
   });
 
-  it('decorative type is small but not below the legibility floor it declares', () => {
-    // `stamp` is the decorative monospace role: small, bold, letter-spaced. The
-    // three properties travel together — dropping the weight or the tracking
-    // makes 11px monospace materially harder to read, so all three are pinned.
+  it('decorative type is small but not below the legibility floor it declares', async () => {
+    // Measured on what the Postcard draws, not on the `stamp` token: the date is
+    // set large in the app's own bold face since 2026-12-30, and the token is no
+    // longer the letter-spaced 11px monospace it was. Size and weight stay
+    // pinned, and so does the third rule: print that small would need tracking.
+    await render(<PostcardWallItem projection={postcard()} />);
+    const drawn = (words: string | RegExp) => StyleSheet.flatten(screen.getByText(words).props.style);
+    const date = drawn(/^[A-Z]{3} \d{1,2}$/);
+    expect(date.fontSize).toBeGreaterThanOrEqual(11);
+    expect(Number(date.fontWeight)).toBeGreaterThanOrEqual(700);
+    expect(Number(date.fontSize) >= 15 || Number(date.letterSpacing) > 0).toBe(true);
     expect(t.stamp.fontSize).toBeGreaterThanOrEqual(11);
     expect(Number(t.stamp.fontWeight)).toBeGreaterThanOrEqual(700);
-    expect(Number(t.stamp.letterSpacing)).toBeGreaterThan(0);
     // …and the caption is body-sized, not shrunk to fit the paper frame.
-    expect(t.body.fontSize).toBeGreaterThanOrEqual(15);
+    expect(drawn('The ferry back at golden hour').fontSize).toBeGreaterThanOrEqual(15);
+    expect(drawn(/Postcard · Ana Reyes/).fontSize).toBeGreaterThanOrEqual(11);
   });
 
   it('every decorated string is REAL TEXT in the accessibility tree, not artwork', async () => {
@@ -197,6 +205,16 @@ describe('§36 / W173 — the Postcard is decorated, and still readable', () => 
     // The date stamp is rendered from the experience date, uppercased — a real
     // string, not a stamp graphic.
     expect(screen.getByText(/^[A-Z]{3} \d{1,2}$/)).toBeTruthy();
+  });
+
+  it('lets the reader focus the full-screen photo and the Postcard separately', async () => {
+    await render(<PostcardWallItem projection={postcard()} />);
+    for (const name of ['View photo full screen', 'Postcard from Đà Nẵng']) {
+      const action = screen.getByRole('button', { name });
+      for (let parent = action.parent; parent; parent = parent.parent) {
+        expect(parent.props.accessible).not.toBe(true);
+      }
+    }
   });
 
   it('the decoration does not remove the card, or anything on it, from the tree', async () => {

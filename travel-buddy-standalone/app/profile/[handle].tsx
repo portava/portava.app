@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 
 export default function ProfileHandleRedirect() {
   const { handle } = useLocalSearchParams<{ handle: string }>();
@@ -8,7 +8,7 @@ export default function ProfileHandleRedirect() {
     if (handle) {
       router.replace(`/u/${encodeURIComponent(handle)}`);
     } else {
-      router.back();
+      returnToPreviousScreen('/');
     }
   }, [handle]);
 

@@ -69,7 +69,7 @@ export function buildOpenOnMapRow(
   const title = (r.title ?? '').trim();
   if (!title || !r.id) return null;
   const entityType = searchTypeToEntity(r.type as DispatchSearchType);
-  const route = `/map?focusId=${encodeURIComponent(r.id)}&title=${encodeURIComponent(title)}&entry=search`;
+  const place = r.locationPreview ?? '', city = r.type === 'places' ? place.trim() : place.includes(', ') ? place.slice(0, place.lastIndexOf(', ')).trim() : ''; const route = `/map?focusId=${encodeURIComponent(r.id)}&title=${encodeURIComponent(title)}${city ? `&city=${encodeURIComponent(city)}` : ''}&entry=search`; // "Lisbon, Portugal" of an event; with one name alone it could be the country
   return {
     id: `${context}:action:open-map:${r.type}:${r.id}`,
     type: 'action',

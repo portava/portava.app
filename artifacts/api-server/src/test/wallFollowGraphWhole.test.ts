@@ -272,6 +272,7 @@ describe("census-wall §19 — the Following spine reads every followed author",
     };
     const sc = withDbMaxRows(makeFailClosedClient({ rows: { posts: [], profiles: [], places: [] }, failOn: record }));
     await loadCandidates(sc, "following", viewerOf(1200), { discoveryEnabled: false });
-    assert.deepEqual(seen.sort((a, b) => b - a), [SPINE_AUTHOR_CHUNK, SPINE_AUTHOR_CHUNK, 1200 - 2 * SPINE_AUTHOR_CHUNK]);
+    assert.equal(SPINE_AUTHOR_CHUNK, 150);
+    assert.deepEqual(seen, Array(8).fill(150));
   });
 });

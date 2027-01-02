@@ -262,10 +262,20 @@ describe("I3 presence — flag ON, rung P2 (geofence + dwell/interaction)", () =
   it("interaction via wishlist and via a plan stop at the subject both count", async () => {
     const wish = makeDb(ON, { location_snapshots: [positionNow()], wishlist_places: [{ user_id: ACTOR, place_id: PLACE, saved_at: at(3 * 60 * MIN) }] });
     assert.equal((await capture(wish)).presence_attestation.verifier.interaction.kind, "wishlist");
-    const plan = makeDb(ON, { location_snapshots: [positionNow()], trip_plan_items: [
-      { source_type: "place", source_id: PLACE, creator_id: ACTOR, added_by: null, removed_at: null, starts_at: at(-30 * MIN), created_at: at(48 * 60 * MIN) },
+    const stop = (startsAt: string, timezone: string | null) => makeDb(ON, { location_snapshots: [positionNow()], trips: [{ id: "trip-1", timezone }], trip_plan_items: [
+      { id: "stop-1", trip_id: "trip-1", source_type: "place", source_id: PLACE, creator_id: ACTOR, added_by: null, removed_at: null, starts_at: startsAt, created_at: at(48 * 60 * MIN) },
     ] });
-    assert.equal((await capture(plan)).presence_attestation.verifier.interaction.kind, "plan_stop");
+    const kind = async (startsAt: string, timezone: string | null) => (await capture(stop(startsAt, timezone))).presence_attestation.verifier.interaction?.kind;
+    assert.equal(await kind(at(-30 * MIN), "UTC"), "plan_stop");
+    // The hour of a stop is stored as somebody wrote it, so it counts on the clock of the trip and not as UTC.
+    const ahead = (hours: number) => at(-hours * 60 * MIN);
+    assert.deepEqual([await kind(ahead(14), "Etc/GMT-14"), await kind(ahead(14), "UTC")], ["plan_stop", undefined], "14 hours later by the digits: that is now, on a clock 14 hours ahead");
+    assert.deepEqual([await kind(ahead(0), "Etc/GMT-14"), await kind(ahead(0), "UTC")], [undefined, "plan_stop"], "these digits were 14 hours ago there");
+    assert.equal(await kind(ahead(0), null), undefined, "on a clock that nobody knows it can be further away than the window");
+    const unread = await capture(makeDb(ON, { location_snapshots: [positionNow()], trips: [{ id: "trip-1", timezone: "UTC" }], trip_plan_items: [
+      { id: "stop-1", trip_id: "trip-1", source_type: "place", source_id: PLACE, creator_id: ACTOR, added_by: null, removed_at: null, starts_at: ahead(0), created_at: ahead(0) },
+    ] }, { errorOn: "trip_proposals" }));
+    assert.deepEqual([unread.presence_attestation.verifier.geofence, unread.presence_attestation.verifier.interaction.held], ["inside", false], "a stop that may have been moved, and nobody can say where to");
   });
 
   it("a save at ANOTHER place, or by ANOTHER user, or too old, is not an interaction", async () => {
@@ -325,6 +335,33 @@ describe("I3 presence — flag ON, rung P2 (geofence + dwell/interaction)", () =
     assert.equal(o1.presence_attestation.verifier.dwell.source, "prior_observation");
     const bad = makeDb(ON, { location_snapshots: [positionNow()], intel_observations: [clientForged] });
     assert.equal((await capture(bad)).presence_level, "P1");
+  });
+
+  it("dwell via a PRIOR observation finds the account's own reports under the ids the table holds, and nobody else's", async () => {
+    // Since migration 3002 a report is stored under an id that changes every week,
+    // never under the account; 3310's lookup answers which ids are the caller's.
+    const OWN = ["e1111111-1111-4111-8111-111111111111", "e2222222-2222-4222-8222-222222222222"]; // last week, this week
+    const world = (storedUnder: string, lookup = { data: OWN as string[] | null, error: null as any }) => {
+      const prior = { actor_id: storedUnder, subject_id: PLACE, observed_at: at(15 * MIN), idempotency_key: "old-3", presence_attestation: { verifier: { geofence: "inside" } } };
+      return Object.assign(makeDb(ON, { location_snapshots: [positionNow()], intel_observations: [prior] }), {
+        async rpc(fn: string, args: Row) {
+          if (fn === "intel_consented_contributor_tokens") return { data: [], error: null }; // "is the lookup there?"
+          assert.deepEqual([fn, args], ["intel_contributor_tokens_for_actor", { p_actor_id: ACTOR }]);
+          return lookup;
+        },
+      });
+    };
+    for (const own of OWN) {
+      const obs = await capture(world(own));
+      assert.equal(obs.presence_level, "P2", own);
+      assert.equal(obs.presence_attestation.verifier.dwell.source, "prior_observation");
+    }
+    assert.equal((await capture(world("e9999999-9999-4999-8999-999999999999"))).presence_level, "P1");
+
+    // Ids that cannot be read clamp the capture like any other failed read; the capture itself is kept.
+    const unreadable = await capture(world(OWN[1]!, { data: null, error: { code: "57014", message: "timeout" } }));
+    assert.equal(unreadable.presence_level, "P1");
+    assert.equal(unreadable.presence_attestation.verifier.error, "contributor ids unreadable: bridge_failed");
   });
 
   it("a claimed P2 is never RAISED: full P4 evidence stores P2 and does not spend the nonce", async () => {

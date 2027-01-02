@@ -6,15 +6,19 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView,
-  StyleSheet, TextInput, ActivityIndicator,
-} from 'react-native';
-import { Bookmark, FolderPlus, Check, X } from 'lucide-react-native';
+  View, Text, Pressable, ScrollView,
+  StyleSheet,
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
+import { Bookmark, BookmarkX, Check, Plus } from 'lucide-react-native';
 import type { EntityType, Collection } from '../services/collections.ts';
 import {
   readCollections, checkSaved, createCollection, saveItem, unsaveItem,
 } from '../services/collections.ts';
-import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
+import { space, radius } from '../theme/tokens.ts';
+import { brand, voice } from '../theme/brand.ts';
+import { CachedImage } from './CachedImage.tsx';
+import { fieldBox } from './settings/SettingsUI.tsx';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, SheetRow, SheetSkeleton, sheetLook } from './ui/SheetParts.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
@@ -32,10 +36,16 @@ interface SaveToCollectionSheetProps {
   /** Render in an existing native modal, avoiding two simultaneous iOS presenters. */
   embedded?: boolean;
   /** Existing wishlist/provider entries can be filed without a collection-item UUID. */
-  savedPlace?: { collectionIds: string[]; fileInto: (collectionId: string) => Promise<boolean> };
+  savedPlace?: { collectionIds: string[]; fileInto: (collectionId: string) => Promise<boolean>; remove: () => Promise<boolean> };
 }
 
 const SUGGESTED_NAMES = ['Food', 'Nightlife', 'Beaches', 'Hidden Gems', 'Future Trips'];
+
+/** The cover of a collection; without one, the letter it begins with. */
+function CollectionTile({ name, coverUrl }: { name: string; coverUrl: string | null }) {
+  if (coverUrl) return <CachedImage source={{ uri: coverUrl }} style={s.tile} thumbnailWidth={TILE * 3} />;
+  return <View style={[s.tile, s.tileLetter]}><Text style={s.letter} maxFontSizeMultiplier={1.2}>{[...name.trim()][0]?.toUpperCase() ?? ''}</Text></View>;
+}
 
 export function SaveToCollectionSheet({
   visible,
@@ -199,7 +209,7 @@ export function SaveToCollectionSheet({
     setError(null);
     setConfirmation(null);
     try {
-      const ok = await unsaveItem(entityType, entityId);
+      const ok = await (savedPlace ? savedPlace.remove() : unsaveItem(entityType, entityId));
       if (request !== generation.current || !owner.current?.isCurrent()) return;
       if (!ok) { setError("Couldn't remove this saved item. Please try again."); return; }
       setSavedCollectionIds([]);
@@ -216,80 +226,73 @@ export function SaveToCollectionSheet({
 
   const contents = (
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={s.backdrop} onPress={close} disabled={pending} />
-      <View style={s.sheet}>
-        <View style={s.handle} />
-
-        <View style={s.header}>
-          <Text style={s.title}>Save to collections</Text>
-          <Pressable onPress={close} disabled={pending} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close collections">
-            <X size={20} color={color.ink} />
-          </Pressable>
-        </View>
+      <DraftDismiss accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={close} disabled={pending} />
+      <View style={[sheetLook.page, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title="Save to collections" subtitle="Choose a collection or create one. You can save to more than one." onClose={close} closeDisabled={pending} closeLabel="Close collections" />
 
         {loading ? (
-          <View style={s.center}><ActivityIndicator color={color.signal} /></View>
+          <SheetSkeleton rows={4} face={56} round={false} label="Loading your collections" />
         ) : (
+          <>
           <ScrollView
+            style={s.scroll}
             contentContainerStyle={s.list}
             keyboardShouldPersistTaps="handled"
           >
-            <Text style={s.helpText}>Choose a collection or create one. You can save to more than one.</Text>
-            {confirmation ? <Text style={s.helpText} accessibilityLiveRegion="polite">{confirmation}</Text> : null}
-            {error ? (
-              <Text style={s.errorText} accessibilityRole="alert" testID="save-to-collection-error">{error}</Text>
+            {confirmation ? (
+              <View style={s.said}>
+                <Check size={20} color={brand.ink} strokeWidth={2.6} />
+                <Text style={s.saidText} accessibilityLiveRegion="polite">{confirmation}</Text>
+              </View>
             ) : null}
             {/* A failed read is not "you have no collections": say so, and keep the new-collection row. */}
             {loadFailed ? (
-              <Pressable disabled={pending} onPress={() => void load()} accessibilityRole="button" accessibilityLabel="Try loading your collections again" testID="save-to-collection-load-error">
-                <Text style={s.errorText}>Your collections could not be loaded. Tap to try again.</Text>
+              <Pressable style={s.retry} disabled={pending} onPress={() => void load()} accessibilityRole="button" accessibilityLabel="Try loading your collections again" testID="save-to-collection-load-error">
+                <Text style={s.retryText}>Your collections could not be loaded. Tap to try again.</Text>
               </Pressable>
             ) : null}
-            {statusFailed && !loadFailed ? <Pressable disabled={pending} onPress={() => void load()} accessibilityRole="button" accessibilityLabel="Try checking saved status again">
-              <Text style={s.errorText}>Your collections loaded, but we could not check where this item is saved. Tap to try again.</Text>
+            {statusFailed && !loadFailed ? <Pressable style={s.retry} disabled={pending} onPress={() => void load()} accessibilityRole="button" accessibilityLabel="Try checking saved status again">
+              <Text style={s.retryText}>Your collections loaded, but we could not check where this item is saved. Tap to try again.</Text>
             </Pressable> : null}
             {!savedAnywhere && !loadFailed && !statusFailed ? (
-              <Pressable style={s.row} onPress={() => handlePick(null)} disabled={pending} accessibilityRole="button" accessibilityLabel="Save for later">
-                <View style={s.rowIcon}><Bookmark size={16} color={color.signal} /></View>
-                <View style={s.rowBody}>
-                  <Text style={s.rowName}>Save for later</Text>
-                  <Text style={s.rowMeta}>Choose a collection anytime</Text>
-                </View>
-                {saving === 'unfiled' ? <ActivityIndicator size="small" color={color.signal} /> : null}
-              </Pressable>
+              <SheetRow
+                mark={<View style={[s.tile, s.tileNow]}><Bookmark size={24} color={brand.ink} strokeWidth={2.2} /></View>}
+                label="Save for later" sub="Choose a collection anytime"
+                onPress={() => handlePick(null)} disabled={pending} busy={saving === 'unfiled'}
+                accessibilityLabel="Save for later" accessibilityHint="Choose a collection anytime" accessibilityState={{ busy: saving === 'unfiled' }}
+              />
             ) : null}
-            {collections.map((col) => (
-              <Pressable
-                key={col.id}
-                style={({ pressed }) => [s.row, pressed && { opacity: 0.7 }]}
-                onPress={() => handlePick(col)}
-                disabled={pending || loadFailed || statusFailed || savedCollectionIds.includes(col.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`${savedCollectionIds.includes(col.id) ? 'Saved to' : 'Save to'} ${col.name}`}
-                accessibilityState={{ selected: savedCollectionIds.includes(col.id), disabled: pending || loadFailed || statusFailed || savedCollectionIds.includes(col.id) }}
-              >
-                <View style={s.rowIcon}>
-                  <Bookmark size={16} color={color.signal} />
-                </View>
-                <View style={s.rowBody}>
-                  <Text style={s.rowName}>{col.name}</Text>
-                  <Text style={s.rowMeta}>{col.itemCount} {col.itemCount === 1 ? 'item' : 'items'}</Text>
-                </View>
-                {saving === col.id ? (
-                  <ActivityIndicator size="small" color={color.signal} />
-                ) : savedCollectionIds.includes(col.id) ? <Check size={16} color={color.signal} /> : null}
-              </Pressable>
-            ))}
+            {collections.map((col) => {
+              const saved = savedCollectionIds.includes(col.id);
+              const off = pending || loadFailed || statusFailed || saved;
+              return (
+                <SheetRow
+                  key={col.id}
+                  mark={<CollectionTile name={col.name} coverUrl={col.coverUrl} />}
+                  label={col.name}
+                  sub={`${col.itemCount} ${col.itemCount === 1 ? 'item' : 'items'}`}
+                  onPress={() => handlePick(col)}
+                  disabled={off}
+                  busy={saving === col.id}
+                  // What is saved already is off as well, and still the clearest row of the list.
+                  style={saved ? s.savedRow : undefined}
+                  accessibilityLabel={`${saved ? 'Saved to' : 'Save to'} ${col.name}`} accessibilityValue={{ text: `${col.itemCount} ${col.itemCount === 1 ? 'item' : 'items'}` }}
+                  accessibilityState={{ busy: saving === col.id, selected: saved, disabled: off }}
+                  trailing={saved ? <View style={s.tick}><Check size={18} color={brand.ink} strokeWidth={2.8} /></View> : null}
+                />
+              );
+            })}
 
             {/* New collection */}
             {creating ? (
               <View style={s.createBox}>
-                <TextInput
+                <DraftInput
                   style={s.createInput}
                   value={newName}
                   onChangeText={setNewName}
                   placeholder="Collection name"
-                  placeholderTextColor={color.faint}
+                  placeholderTextColor={brand.secondary}
                   autoFocus
                   maxLength={120}
                   returnKeyType="done"
@@ -299,172 +302,80 @@ export function SaveToCollectionSheet({
                 />
                 <View style={s.suggestRow}>
                   {SUGGESTED_NAMES.filter((n) => !collections.some((c) => c.name === n)).map((n) => (
-                    <Pressable key={n} disabled={pending} style={s.suggestChip} onPress={() => setNewName(n)}>
+                    <Pressable accessibilityRole="button" key={n} disabled={pending} style={({ pressed }) => [s.suggestChip, pressed && s.pressed]} onPress={() => setNewName(n)}>
                       <Text style={s.suggestLabel}>{n}</Text>
                     </Pressable>
                   ))}
                 </View>
-                <View style={s.createActions}>
-                  <Pressable
-                    style={s.cancelBtn}
-                    onPress={() => { setCreating(false); setNewName(''); }}
-                    disabled={pending}
-                    accessibilityRole="button"
-                  >
-                    <Text style={s.cancelText}>Cancel</Text>
-                  </Pressable>
-                  <Pressable
-                    style={[s.confirmBtn, (!newName.trim() || createLoading) && s.btnDisabled]}
-                    onPress={() => { void handleCreate(); }}
-                    disabled={!newName.trim() || pending}
-                    accessibilityRole="button"
-                    accessibilityLabel="Create and save"
-                  >
-                    {createLoading
-                      ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <Text style={s.confirmText}>Create & Save</Text>
-                    }
-                  </Pressable>
-                </View>
               </View>
             ) : (
-              <Pressable
-                style={({ pressed }) => [s.newRow, pressed && { opacity: 0.7 }]}
-                onPress={() => setCreating(true)}
-                disabled={pending}
-                accessibilityRole="button"
-                accessibilityLabel="New collection"
-              >
-                <FolderPlus size={18} color={color.deep} />
-                <Text style={s.newText}>New collection</Text>
-              </Pressable>
+              <SheetRow
+                mark={<View style={[s.tile, s.tileNew]}><Plus size={26} color={brand.paper} strokeWidth={2.4} /></View>}
+                label="New collection" accessibilityLabel="New collection" onPress={() => setCreating(true)} disabled={pending}
+              />
             )}
             {savedAnywhere && onUnsaved ? (
-              <Pressable style={s.newRow} onPress={handleRemove} disabled={pending} accessibilityRole="button" accessibilityLabel="Remove from saved and all collections">
-                {removing ? <ActivityIndicator color={color.signal} /> : <Text style={s.newText}>Remove from saved and all collections</Text>}
-              </Pressable>
+              <SheetRow
+                danger label="Remove from saved and all collections" accessibilityLabel="Remove from saved and all collections"
+                mark={<View style={s.tile}><BookmarkX size={24} color={brand.strong} strokeWidth={2.1} /></View>}
+                onPress={handleRemove} disabled={pending} busy={removing} accessibilityState={{ busy: removing }}
+              />
             ) : null}
-            <Pressable style={[s.confirmBtn, { flex: 0 }, pending && s.btnDisabled]} onPress={close} disabled={pending} accessibilityRole="button" accessibilityLabel="Done">
-              <Text style={s.confirmText}>Done</Text>
-            </Pressable>
           </ScrollView>
+          {error ? (
+            <Text style={s.errorText} accessibilityRole="alert" testID="save-to-collection-error">{error}</Text>
+          ) : null}
+          {/* While a collection is named its own two buttons stand here, in sight above the keyboard. The cross still closes the sheet, and asks first. */}
+          <SheetFoot>
+            {creating ? (
+              <View style={s.createActions}>
+                <SheetButton tone="quiet" label="Cancel" onPress={() => { setCreating(false); setNewName(''); }} disabled={pending} style={s.createCancel} />
+                <SheetButton
+                  label="Create & Save" accessibilityLabel="Create and save"
+                  onPress={() => { void handleCreate(); }}
+                  busy={createLoading}
+                  disabled={!newName.trim() || pending}
+                  accessibilityState={{ busy: createLoading }}
+                  style={s.createGo}
+                />
+              </View>
+            ) : <SheetButton tone={savedAnywhere ? 'main' : 'ink'} label="Done" onPress={close} disabled={pending} />}
+          </SheetFoot>
+          </>
         )}
+        <SheetEnd />
       </View>
       </KeyboardSafeScrollView>
   );
   if (embedded) return visible ? contents : null;
-  return <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={close}>{contents}</Modal>;
+  return <Modal visible={visible} dirty={pending ? false : undefined} animationType="slide" transparent statusBarTranslucent onRequestClose={close}>{contents}</Modal>;
 }
 
+const TILE = 56;
+
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  sheet: {
-    maxHeight: '70%',
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    ...shadow.float,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginTop: space.md,
-    marginBottom: space.sm,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  title: {
-    ...t.heading,
-    fontSize: 16,
-    color: color.ink,
-  },
-  center: {
-    paddingVertical: space.xxxl,
-    alignItems: 'center',
-  },
-  list: {
-    paddingVertical: space.sm,
-    paddingHorizontal: space.lg,
-    gap: space.xs,
-    paddingBottom: space.xxxl,
-  },
-  helpText: { ...t.small, color: color.mute, paddingVertical: space.sm },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze + '60',
-  },
-  rowIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: `${color.signal}15`,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowBody: { flex: 1, gap: 2 },
-  rowName: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  rowMeta: { ...t.small, color: color.mute, fontSize: 11 },
-  newRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.lg,
-  },
-  newText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
-  errorText: { ...t.small, color: color.ink, fontWeight: '600', paddingTop: space.sm },
-  createBox: { gap: space.md, paddingVertical: space.md },
-  createInput: {
-    borderWidth: 1.5,
-    borderColor: color.signal,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    fontSize: 14,
-    color: color.ink,
-  },
+  sheet: { maxHeight: '86%' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  list: { paddingBottom: space.xs },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  tile: { width: TILE, height: TILE, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  tileLetter: { backgroundColor: brand.tint },
+  tileNow: { backgroundColor: brand.orange },
+  tileNew: { backgroundColor: brand.ink },
+  letter: { ...voice.section, color: brand.ink },
+  savedRow: { opacity: 1 },
+  tick: { width: 34, height: 26, borderRadius: 9, backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-7deg' }] },
+  said: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: SHEET_PAD, marginBottom: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: 18, backgroundColor: brand.tint },
+  saidText: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  errorText: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: brand.strong, paddingHorizontal: SHEET_PAD, paddingTop: space.sm },
+  retry: { marginHorizontal: SHEET_PAD, marginBottom: space.sm, padding: space.lg, minHeight: 44, justifyContent: 'center', borderRadius: 18, backgroundColor: brand.soft },
+  retryText: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: brand.ink },
+  createBox: { gap: space.md, paddingHorizontal: SHEET_PAD, paddingVertical: space.md },
+  createInput: { ...fieldBox },
   suggestRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  suggestChip: {
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  suggestLabel: { ...t.small, color: color.mute, fontSize: 12 },
-  createActions: { flexDirection: 'row', gap: space.md },
-  cancelBtn: {
-    flex: 1,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    alignItems: 'center',
-  },
-  cancelText: { ...t.bodyStrong, color: color.mute, fontWeight: '600' },
-  confirmBtn: {
-    flex: 2,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    backgroundColor: color.signal,
-    alignItems: 'center',
-  },
-  btnDisabled: { opacity: 0.5 },
-  confirmText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
+  suggestChip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: brand.soft },
+  suggestLabel: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  createActions: { flexDirection: 'row', gap: 10 },
+  createCancel: { flex: 1, paddingHorizontal: space.md },
+  createGo: { flex: 2, paddingHorizontal: space.md },
 });

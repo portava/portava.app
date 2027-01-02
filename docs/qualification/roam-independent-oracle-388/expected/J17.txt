@@ -1,0 +1,23 @@
+J17  The host cannot approve a request that has not accepted the moved meeting
+scoring: scored   tags: meeting-move, changed-consent, receipt   requirements: R-13, R-17, R-33
+
+   1. t=10  B request @O1 party=2 checkpoint=1 [intent b1]
+      -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [B] waitlist [] | B:2:pending
+   2. t=30  host move_meeting @O1 meet_until=118 [intent m1]
+      -> ok
+      O1 upcoming/open rev 2 seats 0/4 free 4 | pending [B] waitlist [] | B:2:pending
+   3. t=31  host approve @O1 target="B" [intent h1]
+      -> rejected:stale_revision | pending for 2
+      O1 upcoming/open rev 2 seats 0/4 free 4 | pending [B] waitlist [] | B:2:pending
+   4. t=32  B accept_move @O1 checkpoint=1 confirmed=true [intent b2]
+      -> rejected:stale_revision | pending for 2 | next reconfirm
+      O1 upcoming/open rev 2 seats 0/4 free 4 | pending [B] waitlist [] | B:2:pending
+      note: Accepting the old revision is not a confirmation of the new one.
+   5. t=33  B accept_move @O1 checkpoint=2 confirmed=true [intent b3]
+      -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 2 seats 0/4 free 4 | pending [B] waitlist [] | B:2:pending
+   6. t=34  host approve @O1 target="B" [intent h2]
+      -> ok | approved for 2
+      O1 upcoming/open rev 2 seats 2/4 free 2 | pending [] waitlist [] | B:2:approved(2 seats)
+      calendar B@O1:confirmed

@@ -20,15 +20,21 @@
  * warnings under React 19 + jest-expo.
  */
 import React from 'react';
-import { render, waitFor, screen } from '@testing-library/react-native';
+import { render, waitFor, screen, fireEvent } from '@testing-library/react-native';
 import GemDetailScreen from '../../../app/gems/[id].tsx';
 import { getCanonicalPlace } from '../../services/places.ts';
 
 // ── Global mock overrides ─────────────────────────────────────────────────────
 
+const mockBack = jest.fn(); const mockCanGoBack = jest.fn(() => true); const mockReplace = jest.fn();
+const mockCapture = jest.fn();
+jest.mock('@sentry/react-native', () => ({
+  ...jest.requireActual('@sentry/react-native'),
+  captureException: (...args: unknown[]) => mockCapture(...args),
+}));
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ back: mockBack, push: jest.fn() }), router: { back: () => mockBack(), canGoBack: () => mockCanGoBack(), replace: (path: string) => mockReplace(path) },
   useLocalSearchParams: () => ({ id: 'gem-1' }),
 }));
 jest.mock('react-native-safe-area-context', () => {
@@ -121,6 +127,45 @@ describe('Gem detail — duplicate/missing canonical place', () => {
     jest.clearAllMocks();
   });
 
+  it('keeps raw service failures out of the report and provides reachable retry and return', async () => {
+    const refresh = jest.fn();
+    useGemDetail.mockReturnValue({gem:null, loading:false, error:'PRIVATE_GEM_NOTE', refresh});
+    await render(<GemDetailScreen />);
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+    const [err, fields] = mockCapture.mock.calls[0]!;
+    expect(err.message).not.toContain('PRIVATE_');
+    expect(JSON.stringify(fields)).not.toContain('PRIVATE_');
+    expect(fields.tags.screen).toBe('gems/[id]');
+    expect(screen.getByRole('alert')).toHaveTextContent('We could not load this place right now.');
+    await fireEvent.press(screen.getByRole('button',{name:'Try Again'}));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByRole('button',{name:'Go Back'}));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers separate visit and report exits and a reachable Back control', async () => {
+    useGemDetail.mockReturnValue({gem:baseGem, loading:false, error:null, refresh:jest.fn()});
+    await render(<GemDetailScreen />);
+    const button = (name: string) => screen.getByRole('button',{name});
+    const target = (name: string, size = 48) => expect(button(name)).toHaveStyle({width:size,height:size});
+    target('Go Back');
+    await fireEvent.press(button('Check In'));
+    target('Close visit verification', 44); // the close button all sheets share
+    await fireEvent.press(button('Close visit verification'));
+    expect(screen.queryByText('Verify Your Visit')).toBeNull();
+    await fireEvent.press(button('Report'));
+    target('Close report', 44);
+    expect(button('Submit Report')).toBeDisabled();
+    const choice = screen.getByRole('radio',{name:'Duplicate listing',checked:false});
+    await fireEvent.press(choice);
+    expect(screen.getByRole('radio',{name:'Duplicate listing',checked:true})).toBeTruthy();
+    expect(button('Submit Report')).toBeEnabled();
+    await fireEvent.press(button('Close report'));
+    expect(screen.queryByText('Report this Gem')).toBeNull();
+    await fireEvent.press(button('Go Back'));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
   it('renders without crashing and shows the About section from gem fields when the linked place resolves null', async () => {
     const gem = {
       ...baseGem,
@@ -147,13 +192,14 @@ describe('Gem detail — duplicate/missing canonical place', () => {
     );
 
     // Screen must not crash — gem name is visible.
-    expect(screen.getByText('Hidden Cove')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Hidden Cove' })).toBeTruthy();
 
     // About section renders using the gem's own description.
+    expect(screen.getByTestId('gem-about')).toBeTruthy();
     expect(screen.getByText('A peaceful hidden cove away from the crowds.')).toBeTruthy();
 
     // No enriched contact fields should appear — the place fetch returned null.
-    expect(screen.queryByText(/Provisional — verify on arrival/i)).toBeNull();
+    expect(screen.queryByText(/Provisional\. Verify on arrival/i)).toBeNull();
   });
 
   it('omits the About section entirely when the place resolves null and the gem has no description or category', async () => {
@@ -182,10 +228,10 @@ describe('Gem detail — duplicate/missing canonical place', () => {
     );
 
     // Screen must not crash — gem name is still visible.
-    expect(screen.getByText('Hidden Cove')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Hidden Cove' })).toBeTruthy();
 
-    // About section header must be absent — nothing to render in it.
-    expect(screen.queryByText('About')).toBeNull();
+    // The About section must be absent — nothing to render in it.
+    expect(screen.queryByTestId('gem-about')).toBeNull();
   });
 
   it('does not call getCanonicalPlace when the gem has no canonicalPlaceId', async () => {
@@ -205,12 +251,32 @@ describe('Gem detail — duplicate/missing canonical place', () => {
     });
 
     await render(<GemDetailScreen />);
-    await waitFor(() => expect(screen.getByText('Hidden Cove')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('header', { name: 'Hidden Cove' })).toBeTruthy());
 
     // Effect guard (if (!gem?.canonicalPlaceId)) must prevent the fetch.
     expect(mockGetCanonicalPlace).not.toHaveBeenCalled();
 
     // About section still renders from gem description.
     expect(screen.getByText('A peaceful hidden cove.')).toBeTruthy();
+  });
+});
+
+describe.each([['no history', false], ['history', true]] as const)('Gem detail exits with %s', (_name, warm) => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCanGoBack.mockReturnValue(warm);
+  });
+  afterEach(() => { mockCanGoBack.mockReturnValue(true); });
+
+  it.each([
+    ['error', { gem: null, error: 'unavailable' }],
+    ['missing', { gem: null, error: null }],
+    ['loaded', { gem: baseGem, error: null }],
+  ])('%s', async (_state, result) => {
+    useGemDetail.mockReturnValue({ ...result, loading: false, refresh: jest.fn() });
+    await render(<GemDetailScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Go Back' }));
+    expect(mockBack).toHaveBeenCalledTimes(warm ? 1 : 0);
+    expect(mockReplace.mock.calls).toEqual(warm ? [] : [['/(tabs)/discovery']]);
   });
 });

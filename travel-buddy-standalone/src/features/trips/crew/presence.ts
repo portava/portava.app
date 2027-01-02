@@ -89,13 +89,21 @@ export function presenceAccessibleLabel(name: string, card: PresenceFields, now:
  * over a position the server judged current; `lastKnown` is a member sharing
  * over one it did not — shown, in its own bucket, never as live.
  */
-export function crewPresenceBuckets<T extends Pick<CrewMemberCard, 'statusLabel' | 'liveShareActive' | 'freshnessClass'>>(members: readonly T[]): {
+export function crewPresenceBuckets<T extends Pick<CrewMemberCard, 'statusLabel' | 'liveShareActive' | 'freshnessClass' | 'areaLabel' | 'observedAt'>>(members: readonly T[]): {
   active: T[]; arrived: T[]; live: T[]; lastKnown: T[];
 } {
-  const active = members.filter((m) => m.statusLabel !== 'not_shared' && m.statusLabel !== 'location_hidden');
+  const active = members.filter((m) => m.statusLabel !== 'not_shared' && m.statusLabel !== 'location_hidden' && !saysNoPlace(m));
   const arrived = members.filter((m) => m.statusLabel === 'arrived');
   const sharing = members.filter((m) => m.statusLabel === 'live_sharing_active' && m.liveShareActive);
   const live = sharing.filter((m) => presenceIsCurrent(m));
   const lastKnown = sharing.filter((m) => !presenceIsCurrent(m));
   return { active, arrived, live, lastKnown };
+}
+
+/**
+ * An arrival or a Safe Return that comes without any position, as with "Arrived only": it says nothing about where the
+ * member is or how old that is, so it gets no position line and is not counted as nearby.
+ */
+export function saysNoPlace(card: Pick<CrewMemberCard, 'statusLabel' | 'areaLabel' | 'observedAt'>): boolean {
+  return (card.statusLabel === 'arrived' || card.statusLabel === 'safe_return_active') && card.areaLabel === null && !card.observedAt;
 }

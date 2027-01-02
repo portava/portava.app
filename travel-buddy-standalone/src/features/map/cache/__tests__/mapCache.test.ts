@@ -754,3 +754,102 @@ test('an offline open paints cached objects immediately, none of them live', asy
     assert.equal(o.confidence, 'strong', 'confidence is a separate axis and is NOT decayed');
   }
 });
+
+const areaA = 'account:alice|area:a';
+const areaB = 'account:alice|area:b';
+const bobArea = 'account:bob|area:b';
+const exactGem = obj({id:'gem:1',kind:'hidden_gem',geometry:point(16.012,108.093),title:'Old location'});
+const coarseGem = obj({...exactGem,geometry:point(16,108),privacyClass:'approximate',title:'Neighbourhood'});
+const kept = obj({id:'event:unrelated',kind:'event'});
+const gemAnswer = (answer:MapObject[]) => ({accountId:'alice',scope:areaA,kinds:new Set<MapObjectKind>(['hidden_gem']),answer});
+
+test('an event starting does not retire its other saved copies, but a changed location does', async () => {
+  const cache = new MapCache({ storage: new MemoryStorage(), now: () => T0 });
+  const before = obj({ ...kept, renderingPriority: KIND_DEFAULT_PRIORITY.event - 5,
+    payload: { hasStarted: false, locationName: 'Hall A' } as MapObject['payload'] });
+  const started = obj({ ...kept, freshness: 'live',
+    payload: { hasStarted: true, locationName: 'Hall A' } as MapObject['payload'] });
+  const input = { accountId: 'alice', scope: areaA, kinds: new Set<MapObjectKind>(['event']) };
+  for (const scope of [areaA, areaB]) await cache.write('place_intel', scope, [before]);
+  await cache.forgetWithdrawnItems({ ...input, answer: [started] });
+  assert.deepEqual((await cache.read('place_intel', areaB))?.objects.map(o => o.id), [kept.id]);
+  await cache.forgetWithdrawnItems({ ...input, answer: [{ ...started, geometry: point(17, 108) }] });
+  assert.equal((await cache.read('place_intel', areaB))?.objects.length ?? 0, 0);
+});
+
+test('a gem whose live report merely ages keeps its other saved copies; a changed gem does not', async () => {
+  const claim = (freshness: MapObject['freshness'], truthClass: string, over: Partial<MapObject> = {}): MapObject => {
+    const seen = obj({ ...exactGem, freshness, confidence: 'strong', observedAt: new Date(T0).toISOString(),
+      renderingPriority: freshness === 'live' ? 50 : KIND_DEFAULT_PRIORITY.hidden_gem,
+      payload: { city: 'Hue', experienceState: { crowd: { density: 'busy' }, truth: { truthClass, freshness, confidence: 'strong' } } } as MapObject['payload'],
+      ...over });
+    return Object.assign(seen, { truthClass });
+  };
+  const live = claim('live', 'observed');
+  const survivors = async (answer: MapObject) => {
+    const cache = new MapCache({ storage: new MemoryStorage(), now: () => T0 });
+    for (const scope of [areaA, areaB]) await cache.write('place_intel', scope, [live]);
+    await cache.forgetWithdrawnItems(gemAnswer([answer]));
+    return (await cache.read('place_intel', areaB))?.objects.map(o => o.id) ?? [];
+  };
+  assert.deepEqual(await survivors(claim('recent', 'observed')), [exactGem.id], 'live to recent');
+  assert.deepEqual(await survivors(claim('stale', 'stale')), [exactGem.id], 'recent to stale');
+  assert.deepEqual(await survivors(claim('live', 'conflicting')), [], 'a disputed report is not ageing');
+  const changes: [string, Partial<MapObject>][] = [
+    ['less precise', { geometry: point(16, 108), privacyClass: 'approximate' }],
+    ['another precision class alone', { privacyClass: 'approximate' }],
+    ['renamed', { title: 'Neighbourhood' }],
+    ['report withdrawn', { confidence: undefined, observedAt: undefined }],
+    ['other payload', { payload: { city: null } as MapObject['payload'] }],
+  ];
+  for (const [why, over] of changes) assert.deepEqual(await survivors(claim('recent', 'observed', over)), [], why);
+});
+
+test('a coarser answer for the same gem retires its previous detail from every overlapping area', async () => {
+  const storage = new MemoryStorage();
+  const cache = new MapCache({storage,now:()=>T0});
+  for (const scope of [areaA,areaB,bobArea]) await cache.write('place_intel',scope,[exactGem,kept]);
+  await cache.forgetWithdrawnItems(gemAnswer([coarseGem]));
+  await cache.write('place_intel',areaA,[coarseGem,kept]);
+  const reopened = new MapCache({storage,now:()=>T0+MIN});
+  const other = await reopened.read('place_intel',areaB);
+  assert.deepEqual(other?.objects.map(o=>o.id),[kept.id]);
+  assert.equal((await reopened.read('place_intel',areaA))?.objects[0]?.title,coarseGem.title);
+  assert.equal((await reopened.read('place_intel',bobArea))?.objects[0]?.title,exactGem.title);
+});
+
+test('a withdrawal invalidates a read whose storage snapshot is still in flight', async () => {
+  const storage = new MemoryStorage();
+  const cache = new MapCache({storage,now:()=>T0});
+  for (const scope of [areaA,areaB]) await cache.write('place_intel',scope,[exactGem,kept]);
+  const read = storage.getItem.bind(storage);
+  let resume!:()=>void, started!:()=>void;
+  const paused = new Promise<void>(resolve=>{resume=resolve;});
+  const copied = new Promise<void>(resolve=>{started=resolve;});
+  storage.getItem = async key => {
+    const snapshot = await read(key);
+    if (key===cacheKey('place_intel',areaB)) {
+      storage.getItem = read;
+      started();
+      await paused;
+    }
+    return snapshot;
+  };
+  const pending = cache.read('place_intel',areaB);
+  await copied;
+  const purge = cache.forgetWithdrawnItems(gemAnswer([]));
+  resume();
+  await purge;
+  assert.equal((await pending)?.objects.some(o=>o.id===exactGem.id) ?? false,false);
+  assert.deepEqual((await cache.read('place_intel',areaB))?.objects.map(o=>o.id),[kept.id]);
+});
+
+test('a failed replacement cannot leave the withdrawn copy in the original area', async () => {
+  const storage = new MemoryStorage();
+  const cache = new MapCache({storage,now:()=>T0});
+  await cache.write('place_intel',areaA,[exactGem,kept]);
+  await cache.forgetWithdrawnItems(gemAnswer([]));
+  // The process ends before the optional write-through of a new viewport.
+  const restarted = new MapCache({storage,now:()=>T0+MIN});
+  assert.deepEqual((await restarted.read('place_intel',areaA))?.objects.map(o=>o.id),[kept.id]);
+});

@@ -32,6 +32,7 @@
  * FAIL cases were RED on the pre-fix tree (wave4 worktree, events.ts at 7169
  * lines); CONTROL cases pin the answers that must not move.
  */
+import { installEventManagerRpc } from "./helpers/eventManagerRpc.js";
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -58,6 +59,12 @@ interface WorldOpts {
   ev?: Record<string, any>;
   rsvps?: Record<string, any>[];
   waitlist?: Record<string, any>[];
+  /** W1's rows in notification_devices (none by default). */
+  w1Devices?: string[];
+  /** Further rows of notification_devices, for other people. */
+  otherDevices?: Array<{ user_id: string; push_token: string }>;
+  /** W1 has muted the "plans" category for push. */
+  w1MutesPlans?: boolean;
   /** W1's push token on profiles (absent by default). */
   w1Token?: string | null;
   /** The push-token read (profiles.select("expo_push_token")) resolves an error. */
@@ -66,17 +73,19 @@ interface WorldOpts {
   claimLoses?: boolean;
   failOn?: (c: FakeReadContext) => any;
   failWritesOn?: (t: string) => any;
+  /** What the read of the holder's offer just before the push finds (D33-10); by default the offer that was just made. */
+  offerAtPush?: "gone" | "replaced" | "unreadable";
 }
 
 interface WriteRec { table: string; kind: string; payload: any; filters: Array<[string, string, unknown]> }
-
+const STARTS_AT = new Date(Date.now() + 30 * 86_400_000).toISOString(); // the event is still a month away
 function eventRow(over: Record<string, any> = {}) {
   return {
     id: EVENT, host_id: HOST, title: "Rooftop quiz", state: "waitlist", rsvp_closed: false, visibility: "public", city: "Lisbon",
     verified_only: false, trust_score_min: null, age_min: null, age_max: null,
     capacity: 10, max_attendees: 10, going_count: 1, waitlist_enabled: true, waitlist_count: 2,
     chat_enabled: false, chat_thread_id: null,
-    starts_at: "2030-01-01T00:00:00.000Z", ends_at: null, created_at: "2026-09-01T00:00:00.000Z",
+    starts_at: STARTS_AT, ends_at: null, created_at: "2026-09-01T00:00:00.000Z",
     ...over,
   };
 }
@@ -98,6 +107,8 @@ function world(o: WorldOpts = {}): { spec: FakeClientSpec; client: any; writes: 
       event_roles: [], blocks: [], event_reports: [], event_attendee_states: [], identity_verifications: [],
       event_rsvps: o.rsvps ?? [{ event_id: EVENT, user_id: VIEWER, status: "going" }],
       event_waitlist: o.waitlist ?? [queueRow(W1, 1), queueRow(W2, 2)],
+      notification_devices: [...(o.w1Devices ?? []).map((push_token) => ({ user_id: W1, push_token })), ...(o.otherDevices ?? [])],
+      notification_category_preferences: o.w1MutesPlans ? [{ user_id: W1, category: "plans", push_enabled: false, in_app_enabled: true }] : [],
       profiles: people.map((id) => ({ id, handle: `h${id.slice(0, 4)}`, name: "N", date_of_birth: "1990-06-15", location_country: "US", verified: true,
         expo_push_token: id === W1 ? (o.w1Token ?? null) : null })),
     },
@@ -132,8 +143,22 @@ function world(o: WorldOpts = {}): { spec: FakeClientSpec; client: any; writes: 
       const orig = b[op];
       b[op] = (col: string, val: unknown) => { if (rec) rec.filters.push([op, col, val]); return orig(col, val); };
     }
+    if (table === "event_waitlist") {
+      // The double does not apply updates to its rows. The read of the holder's offer just before the push
+      // (select("offer_expires_at") … maybeSingle) answers with the offer the claim wrote for that person.
+      const ms = b.maybeSingle; const eq = b.eq; let who: unknown = null;
+      b.eq = (col: string, val: unknown) => { if (!rec && col === "user_id") who = val; return eq(col, val); };
+      b.maybeSingle = () => {
+        if (rec || cols !== "offer_expires_at") return ms();
+        if (o.offerAtPush === "unreadable") return Promise.resolve({ data: null, error: ERR, count: null });
+        const made = [...writes].reverse().find((w) => w.table === "event_waitlist" && w.kind === "update" && w.payload?.offer_expires_at && w.filters.some(([op, c, v]) => op === "eq" && c === "user_id" && v === who));
+        const offer = o.offerAtPush === "gone" ? null : o.offerAtPush === "replaced" ? "2031-01-01T00:00:00.000Z" : made?.payload.offer_expires_at ?? null;
+        return Promise.resolve({ data: { offer_expires_at: offer }, error: null, count: null });
+      };
+    }
     return b;
   };
+  installEventManagerRpc(client, HOST);
   _setTestClient(client, true); _setTestServiceClient(client);
   return { spec, client, writes };
 }
@@ -290,6 +315,40 @@ describe("wave 5 follow-up B — a held seat and a told offer", () => {
     assert.equal(pushes[0][0].to, W1_TOKEN); assert.equal(pushes[0][0].title, "A spot opened up!");
     assert.equal(pushes[0][0].data?.actionUrl, `/event/${EVENT}`, `the push does not open the event: ${JSON.stringify(pushes[0][0])}`);
     assert.equal(inAppRows(w.writes).length, 1);
+  });
+  it("ON4b the offer push goes to every phone of the holder, also when the profile's address was cleared (D33-2)", async () => {
+    const OLD = "ExponentPushToken[w1-old-phone]";
+    world({ w1Token: W1_TOKEN, w1Devices: [OLD, W1_TOKEN] }); let r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(pushes.flat().map((m: any) => m.to).sort(), [OLD, W1_TOKEN].sort(), "both phones, each once");
+    pushes.length = 0;
+    world({ w1Token: null, w1Devices: [OLD] }); r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(pushes.flat().map((m: any) => m.to), [OLD], "the phone that is still registered");
+  });
+  it("ON4c a holder who muted 'plans' for push gets no offer push, and still the in-app row (D33-5)", async () => {
+    const w = world({ w1Token: W1_TOKEN, w1MutesPlans: true }); const r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([pushes.length, inAppRows(w.writes).filter((x) => x.user_id === W1).length], [0, 1]);
+  });
+  it("ON4d an address that is also registered to someone else is not pushed; the holder's own phone is (D33-6)", async () => {
+    const SOLD = "ExponentPushToken[phone-with-a-new-owner]";
+    world({ w1Token: W1_TOKEN, w1Devices: [SOLD, W1_TOKEN], otherDevices: [{ user_id: W2, push_token: SOLD }] }); const r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(pushes.flat().map((m: any) => m.to), [W1_TOKEN]);
+  });
+  it("ON4e the device registry cannot be read → no push (who owns an address is unknown), the offer and the in-app row stand", async () => {
+    const w = world({ w1Token: W1_TOKEN, w1Devices: [W1_TOKEN], failOn: (c) => (c.table === "notification_devices" ? ERR : null) }); const r = await cancel();
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual([pushes.length, offeredTo(w.writes), inAppRows(w.writes).filter((x) => x.user_id === W1).length], [0, [W1], 1]);
+  });
+  it("ON4f the offer is read just before the push: declined or withdrawn meanwhile, replaced by another offer, or unreadable → no push; the in-app row stands (D33-10)", async () => {
+    for (const offerAtPush of ["gone", "replaced", "unreadable"] as const) {
+      pushes.length = 0;
+      const w = world({ w1Token: W1_TOKEN, offerAtPush }); const r = await cancel();
+      assert.equal(r.status, 200, r.text);
+      assert.deepEqual([pushes.length, offeredTo(w.writes), inAppRows(w.writes).filter((x) => x.user_id === W1).length], [0, [W1], 1], offerAtPush);
+    }
   });
   it("ON5 POST /leave promotes → the in-app row tells W1 there too (every route promoter shares it)", async () => {
     const w = world({ w1Token: null }); const r = await req("t-viewer", "POST", `/events/${EVENT}/leave`, {});

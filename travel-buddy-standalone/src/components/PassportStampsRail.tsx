@@ -5,7 +5,7 @@ import {
 import { ShieldCheck, Plane } from 'lucide-react-native';
 import { color, space, radius, avatar, icon } from '../theme/tokens.ts';
 import type { PassportStamp } from '../types/models.ts';
-import { VERIFY_TEAL, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx';
+import { VERIFY_TEAL, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx'; import { spokenValue } from '../lib/spokenValue.ts';
 
 interface Props {
   stamps: PassportStamp[];
@@ -47,7 +47,7 @@ function MiniVerificationCard({ verifiedSince, onPress }: {
     <Pressable
       style={vs.card}
       onPress={onPress}
-      accessibilityLabel="Verified Traveler stamp"
+      accessibilityLabel="Verified Traveler stamp" accessibilityValue={spokenValue(fmtEarned(verifiedSince))}
     >
       <View style={vs.iconWrap}>
         <ShieldCheck size={24} color={VERIFY_TEAL} strokeWidth={2} />
@@ -70,7 +70,7 @@ function DestinationCard({ stamp, onPress }: {
     <Pressable
       style={[dc.card, { backgroundColor: bg }]}
       onPress={onPress}
-      accessibilityLabel={stamp.label + ' stamp'}
+      accessibilityLabel={stamp.label + ' stamp'} accessibilityValue={spokenValue(fmtEarned(stamp.earnedAt))}
     >
       <Text style={dc.label} numberOfLines={2}>{stamp.label}</Text>
       <View style={dc.artwork}>
@@ -207,7 +207,7 @@ const vs = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 8,
     fontWeight: '800',
     color: VERIFY_TEAL,
@@ -221,7 +221,7 @@ const vs = StyleSheet.create({
     letterSpacing: 1,
   },
   since: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 7,
     color: 'rgba(13,155,111,0.7)',
     letterSpacing: 0.4,
@@ -242,7 +242,7 @@ const dc = StyleSheet.create({
     overflow: 'hidden',
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 9,
     fontWeight: '800',
     color: '#FAF9F6',
@@ -264,7 +264,7 @@ const dc = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.25)',
   },
   date: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 7,
     color: 'rgba(250,249,246,0.55)',
     textAlign: 'center',
@@ -291,9 +291,9 @@ const cc = StyleSheet.create({
     letterSpacing: -0.5,
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 8,
-    color: color.faint,
+    color: color.mute,
     textAlign: 'center',
     letterSpacing: 0.4,
     lineHeight: 11,

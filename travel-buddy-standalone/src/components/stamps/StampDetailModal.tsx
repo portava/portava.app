@@ -3,45 +3,35 @@
  * Owner sees visibility controls (Public / Friends only / Private)
  * and a display_on_passport toggle. Non-owner view is read-only.
  */
-import React, { useState, useCallback, useEffect } from 'react';
+import { FormScrollView } from '../ui/FormScrollView.tsx';
+import React, { useState, useCallback } from 'react';
 import {
-  Modal, View, Text, Pressable, StyleSheet, ScrollView, Switch, ActivityIndicator, Image,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { SavingSwitch } from '../ui/SavingSwitch.tsx';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
-import { X, Link, Route, Globe } from 'lucide-react-native';
+import { X, Check, Link, RotateCcw, Route, Globe } from 'lucide-react-native';
 import { journeysHref, myWorldHref } from '../../features/passport/passportNav.ts';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
-import { StampArtwork } from '../StampArtwork.tsx';
+import { StampPersonalizer } from './StampPersonalizer.tsx';
+import { AudienceMark, audience, StampFront, StampRevoked, stampSheet, StampTicket, switchLook, useStampSize } from './StampPage.tsx';
+import { SettingsButton } from '../settings/SettingsUI.tsx';
+import { SheetEnd } from '../ui/SheetParts.tsx';
 import { StampShareCard } from '../StampShareCard.tsx';
 import { useStampShare } from '../../hooks/useStampShare.ts';
-import { updateStampVisibility, toggleDisplayOnPassport } from '../../services/stamps.ts';
+import { useStampSettings } from '../../hooks/useStampSettings.ts';
 import { stampToLegacy, makeStampShareLinks } from '../../services/stampShareUtils.ts';
 import type { NewStampVisibility } from '../../services/stamps.ts';
 import type { PassportStampNew } from '../../services/passportStamps.ts';
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
+import { brand, TILT, voice } from '../../theme/brand.ts';
 import { StampAdmireBlock } from './StampAdmireBlock.tsx';
 
-import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts';
+import { normalizeRarity } from '../../lib/stampRarity.ts';
 // §12: the detail view must show the issue date AND the verification treatment.
 // Both the DECISION (deriveStampVerification, from sourceType + verificationLevel,
-// fail-closed) and the PRESENTATION are imported — this view derives neither, so
+// fail-closed) and the PRESENTATION (VERIFICATION_META, in StampTicket) are imported — this view derives neither, so
 // it cannot disagree with the stamp strip about what a stamp's provenance is.
-import { deriveStampVerification } from '../../services/passportStampMappers.ts';
-import { VERIFICATION_META } from '../../features/passport/stampVerificationPresentation.ts';
-
-const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
-  manual:      'Manually awarded',
-  event:       'Attended an event',
-  rent_buddy:  'Rent a Buddy activity',
-};
+import { deriveStampVerification, stampEarnedLabel } from '../../services/passportStampMappers.ts';
 
 const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
   { value: 'public',       label: 'Public' },
@@ -60,21 +50,13 @@ interface Props {
 }
 
 export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpdated, username }: Props) {
-  const [visUpdating, setVisUpdating] = useState(false);
-  const [displayUpdating, setDisplayUpdating] = useState(false);
-  const { cardRef, share, sharing, onArtworkSettled } = useStampShare(stamp, username ?? null);
+  const { pending, notice, locked, change, retry } = useStampSettings(visible ? stamp : null, isOwner, onStampUpdated);
+  const { cardRef, share, sharing, onArtworkPending, onArtworkSettled } = useStampShare(stamp, username ?? null);
   const [copied, setCopied] = useState(false);
+  const size = useStampSize(0, 264);
 
-  /* Prefetch the AI artwork as soon as the modal opens so the share capture
-     (which waits for the artwork to load) is nearly always instant. */
-  const artworkUrl = stamp?.definition?.universalArtworkUrl ?? null;
-  useEffect(() => {
-    if (visible && artworkUrl) {
-      Image.prefetch(artworkUrl).catch(() => {
-        /* best-effort warm-up; share flow has its own bounded wait + fallback */
-      });
-    }
-  }, [visible, artworkUrl]);
+  // The hero and share card already use the same expo-image cache.
+  // A separate native prefetch warms an unrelated cache.
 
   const copyLink = useCallback(async () => {
     if (!stamp) return;
@@ -110,132 +92,57 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
 
   const legacy = stampToLegacy(stamp);
   const rarity = stamp.definition?.rarity ? normalizeRarity(stamp.definition.rarity) : null;
-  const rarityColor = rarity ? RARITY_COLORS[rarity].ring : null;
-
-  async function handleVisChange(vis: NewStampVisibility) {
-    if (!stamp) return;
-    setVisUpdating(true);
-    const res = await updateStampVisibility(stamp.id, vis);
-    setVisUpdating(false);
-    if (res.ok) {
-      onStampUpdated?.({ ...stamp, visibility: vis });
-    }
-  }
-
-  async function handleDisplayToggle(val: boolean) {
-    if (!stamp) return;
-    setDisplayUpdating(true);
-    const res = await toggleDisplayOnPassport(stamp.id, val);
-    setDisplayUpdating(false);
-    if (res.ok) {
-      onStampUpdated?.({ ...stamp, displayOnPassport: val });
-    }
-  }
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
-            <X size={20} color={color.ink} />
+      <Pressable accessible={false} style={stampSheet.backdrop} onPress={onClose}>
+        <Pressable accessible={false} accessibilityViewIsModal style={stampSheet.sheet} onPress={(e) => e.stopPropagation()}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close stamp details" style={({ pressed }) => [stampSheet.close, pressed && styles.pressed]} onPress={onClose} hitSlop={8}>
+            <X size={21} color={brand.paper} strokeWidth={2.3} />
           </Pressable>
 
-          <ScrollView
+          <FormScrollView automaticallyAdjustKeyboardInsets
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.body}
             bounces={false}
           >
-            {/* Artwork */}
-            <View style={styles.artworkWrap}>
-              <StampArtwork stamp={legacy} size={120} />
-            </View>
+            {/* §12 the ticket shows the issue date and the verification treatment together, as the spec pairs them. */}
+            <StampFront
+              top={18}
+              name={stamp.titleOverride ?? stamp.definition?.name ?? legacy.label}
+              rarity={rarity}
+              story={stamp.definition?.description}
+              foot={
+                <StampTicket style={styles.ticket} city={stamp.city} country={stamp.country} earnedAt={stamp.earnedAt} how={stampEarnedLabel(stamp)}
+                  verification={deriveStampVerification(stamp.sourceType, stamp.verificationLevel)} />
+              }
+            >
+              <StampPersonalizer isOwner={isOwner} neighborhood={stamp.neighborhood} stamp={legacy} size={size} rotate={TILT} />
+            </StampFront>
 
-            {/* Name + rarity */}
-            <Text style={styles.name} numberOfLines={3}>
-              {stamp.titleOverride ?? stamp.definition?.name ?? legacy.label}
-            </Text>
-
-            {rarity && rarityColor && (
-              <View style={[styles.rarityBadge, { backgroundColor: rarityColor + '25' }]}>
-                <Text style={[styles.rarityText, { color: RARITY_COLORS[rarity].text }]}>
-                  {rarity.toUpperCase()}
-                </Text>
-              </View>
-            )}
-
-            {/* Description */}
-            {stamp.definition?.description ? (
-              <Text style={styles.desc}>{stamp.definition.description}</Text>
-            ) : null}
-
-            <View style={styles.divider} />
-
-            {/* Details grid */}
-            {(stamp.city || stamp.country) && (
-              <View style={styles.row}>
-                <Text style={styles.rowKey}>Location</Text>
-                <Text style={styles.rowVal}>
-                  {[stamp.city, stamp.country].filter(Boolean).join(', ')}
-                </Text>
-              </View>
-            )}
-
-            <View style={styles.row}>
-              <Text style={styles.rowKey}>How earned</Text>
-              <Text style={styles.rowVal}>
-                {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
-              </Text>
-            </View>
-
-            <View style={styles.row}>
-              <Text style={styles.rowKey}>Earned</Text>
-              <Text style={styles.rowVal}>
-                {new Date(stamp.earnedAt).toLocaleDateString(undefined, {
-                  year: 'numeric', month: 'long', day: 'numeric',
-                })}
-              </Text>
-            </View>
-
-            {/* §12 verification treatment, beside the issue date the spec pairs
-                it with. Glyph AND word, never colour alone (§27) — the row reads
-                correctly in greyscale and to a screen reader. */}
-            {(() => {
-              const verification = deriveStampVerification(stamp.sourceType, stamp.verificationLevel);
-              const meta = VERIFICATION_META[verification];
-              const Icon = meta.Icon;
-              return (
-                <View style={styles.row} testID={`stamp-verification-${verification}`}>
-                  <Text style={styles.rowKey}>Verification</Text>
-                  <View style={styles.verificationVal}>
-                    <Icon size={14} color={meta.color} strokeWidth={2.5} />
-                    <Text style={[styles.rowVal, { color: meta.color }]}>{meta.label}</Text>
-                  </View>
-                </View>
-              );
-            })()}
-
+            <View style={stampSheet.page}>
             {/* §13: explore links — Journey (this stamp in its trip history) and,
                 for the owner, My World (personal geographic history). */}
             <View style={styles.linkRow}>
               <Pressable
-                style={styles.linkBtn}
+                style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
                 onPress={openJourney}
                 accessibilityRole="button"
-                accessibilityLabel="View in Journeys"
+                accessibilityLabel={stamp.tripId ? 'View in Journeys' : 'Browse journeys'}
                 testID="stamp-open-journey"
               >
-                <Route size={16} color={color.ink} />
-                <Text style={styles.linkText}>View Journey</Text>
+                <Route size={19} color={brand.paper} strokeWidth={2.3} />
+                <Text style={styles.linkText}>{stamp.tripId ? 'View Journey' : 'Browse journeys'}</Text>
               </Pressable>
               {isOwner ? (
                 <Pressable
-                  style={styles.linkBtn}
+                  style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}
                   onPress={openMyWorld}
                   accessibilityRole="button"
                   accessibilityLabel="Open My World"
                   testID="stamp-open-my-world"
                 >
-                  <Globe size={16} color={color.ink} />
+                  <Globe size={19} color={brand.paper} strokeWidth={2.3} />
                   <Text style={styles.linkText}>My World</Text>
                 </Pressable>
               ) : null}
@@ -246,220 +153,120 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
 
             {/* Revoked notice */}
             {stamp.isRevoked && (
-              <View style={styles.revokedBanner}>
-                <Text style={styles.revokedText}>This stamp has been revoked.</Text>
-              </View>
+              <StampRevoked />
             )}
 
             {/* Owner controls */}
             {isOwner && !stamp.isRevoked && (
               <>
-                <View style={styles.divider} />
-
-                <Text style={styles.sectionLabel}>Visibility</Text>
-                <View style={styles.visRow}>
+                <Text accessibilityRole="header" style={stampSheet.heading}>Visibility</Text>
+                <View style={audience.row}>
                   {VISIBILITY_OPTIONS.map((opt) => (
                     <Pressable
                       key={opt.value}
-                      style={[
-                        styles.visBtn,
-                        stamp.visibility === opt.value && styles.visBtnActive,
-                        visUpdating && styles.visBtnDisabled,
+                      style={({ pressed }) => [
+                        audience.button,
+                        stamp.visibility === opt.value && audience.on,
+                        locked && audience.off,
+                        pressed && audience.pressed,
                       ]}
-                      onPress={() => handleVisChange(opt.value)}
-                      disabled={visUpdating}
+                      accessibilityRole="button"
+                      accessibilityLabel={opt.label}
+                      accessibilityState={{ selected: stamp.visibility === opt.value, busy: !!pending }} aria-pressed={stamp.visibility === opt.value}
+                      onPress={() => change({ key: 'visibility', value: opt.value })}
+                      disabled={locked}
                     >
-                      {visUpdating && stamp.visibility === opt.value ? (
-                        <ActivityIndicator size="small" color={color.signal} />
-                      ) : (
-                        <Text style={[styles.visBtnText, stamp.visibility === opt.value && styles.visBtnTextActive]}>
-                          {opt.label}
-                        </Text>
-                      )}
+                      <AudienceMark value={opt.value} label={opt.label} on={stamp.visibility === opt.value} pending={pending?.key === 'visibility' && pending.value === opt.value} />
                     </Pressable>
                   ))}
                 </View>
 
                 <View style={styles.toggleRow}>
-                  <View style={{ flex: 1 }}>
+                  <View style={styles.toggleWords}>
                     <Text style={styles.toggleLabel}>Show on Passport</Text>
                     <Text style={styles.toggleSub}>Display this stamp on your public profile</Text>
                   </View>
-                  {displayUpdating ? (
-                    <ActivityIndicator size="small" color={color.signal} />
-                  ) : (
-                    <Switch
-                      value={stamp.displayOnPassport}
-                      onValueChange={handleDisplayToggle}
-                      trackColor={{ false: color.haze, true: color.signal }}
-                      thumbColor="#fff"
-                    />
+                  {pending?.key === 'displayOnPassport' && (
+                    <ActivityIndicator size="small" color={brand.ink} />
                   )}
+                  <SavingSwitch
+                    accessibilityLabel="Show on Passport"
+                    busy={pending?.key === 'displayOnPassport'}
+                    value={stamp.displayOnPassport}
+                    disabled={locked}
+                    onValueChange={value => change({ key: 'displayOnPassport', value })}
+                    {...switchLook}
+                  />
                 </View>
               </>
             )}
 
             {/* Share / copy-link row (public stamps only) */}
-            {stamp.visibility === 'public' && !stamp.isRevoked && (
+            {notice && <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text>}
+            {retry && <SettingsButton icon={RotateCcw} label="Check settings again" onPress={retry} />}
+            {!locked && stamp.visibility === 'public' && !stamp.isRevoked && (
               <View style={styles.shareRow}>
-                <Pressable
-                  style={[styles.shareBtn, sharing && styles.shareBtnDisabled, { flex: 1 }]}
+                <Pressable accessibilityRole="button" accessibilityLabel={sharing ? 'Sharing…' : 'Share'} accessibilityState={{ busy: sharing }}
+                  style={({ pressed }) => [styles.shareBtn, styles.shareMain, sharing && styles.shareBtnDisabled, pressed && styles.pressed]}
                   onPress={share}
                   disabled={sharing}
                 >
                   {sharing ? (
-                    <ActivityIndicator size="small" color={color.ink} />
+                    <ActivityIndicator size="small" color={brand.ink} />
                   ) : (
-                    <PortavaShareIcon size={16} color={color.ink} />
+                    <PortavaShareIcon size={19} color={brand.ink} />
                   )}
                   <Text style={styles.shareBtnText}>
                     {sharing ? 'Sharing…' : 'Share'}
                   </Text>
                 </Pressable>
 
-                <Pressable
-                  style={[styles.shareBtn, copied && styles.shareBtnCopied, { flex: 1 }]}
+                <Pressable accessibilityRole="button"
+                  style={({ pressed }) => [styles.shareBtn, pressed && styles.pressed]}
                   onPress={copyLink}
                 >
-                  <Link size={16} color={copied ? '#16A34A' : color.ink} />
-                  <Text style={[styles.shareBtnText, copied && styles.shareBtnTextCopied]}>
+                  {copied ? <Check size={19} color={brand.ink} strokeWidth={2.6} /> : <Link size={19} color={brand.ink} strokeWidth={2.3} />}
+                  <Text style={styles.shareBtnText}>
                     {copied ? 'Copied!' : 'Copy link'}
                   </Text>
                 </Pressable>
               </View>
             )}
-          </ScrollView>
+            </View>
+            <SheetEnd min={24} />
+          </FormScrollView>
         </Pressable>
       </Pressable>
 
       {/* Off-screen StampShareCard — captured by useStampShare for the native share sheet */}
       <View ref={cardRef} style={styles.offscreen} collapsable={false}>
-        <StampShareCard key={stamp.id} stamp={legacy} visibility="public" username={username ?? undefined} onArtworkSettled={onArtworkSettled} />
+        <StampShareCard key={stamp.id} isOwner={isOwner} stamp={legacy} visibility={stamp.visibility === 'public' && !stamp.isRevoked ? 'public' : 'private'} username={username ?? undefined} onArtworkPending={onArtworkPending} onArtworkSettled={onArtworkSettled} />
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(17,17,15,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: space.xl,
+  ticket: { marginTop: 26 },
+  linkRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  linkBtn: {
+    flexGrow: 1, flexBasis: 138, minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
+    borderRadius: 27, backgroundColor: brand.ink, paddingHorizontal: 18, paddingVertical: 13,
   },
-  sheet: {
-    width: '100%',
-    maxWidth: 380,
-    maxHeight: '90%',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    ...shadow.float,
-  },
-  closeBtn: { position: 'absolute', right: space.md, top: space.md, zIndex: 10, padding: 4 },
-  body: { padding: space.xl, paddingTop: space.xl + 8, gap: space.sm, alignItems: 'center' },
-  artworkWrap: { marginBottom: space.xs },
-  name: {
-    ...t.title,
-    color: color.ink,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  rarityBadge: {
-    alignSelf: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  rarityText: { ...t.small, fontWeight: '700', letterSpacing: 0.5 },
-  desc: { ...t.body, color: color.mute, textAlign: 'center', fontStyle: 'italic', marginTop: 4 },
-  divider: { width: '100%', height: 1, backgroundColor: color.haze, marginVertical: space.sm },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    width: '100%',
-  },
-  rowKey: { ...t.small, color: color.mute, fontWeight: '600', flex: 1 },
-  rowVal: { ...t.small, color: color.ink, fontWeight: '500', flex: 2, textAlign: 'right' },
-  // The glyph sits beside the word, right-aligned with the other values.
-  // `flex: 2` matches rowVal so the row's proportions are unchanged.
-  verificationVal: {
-    flex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 6,
-  },
-  revokedBanner: {
-    width: '100%',
-    backgroundColor: '#FEE2E2',
-    borderRadius: radius.md,
-    padding: space.sm,
-    alignItems: 'center',
-  },
-  revokedText: { ...t.small, color: '#DC2626', fontWeight: '600' },
-  sectionLabel: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    alignSelf: 'flex-start',
-    marginTop: space.xs,
-  },
-  visRow: { flexDirection: 'row', gap: space.sm, width: '100%' },
-  visBtn: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-    minHeight: 40,
-  },
-  visBtnActive: { borderColor: color.signal, backgroundColor: '#FFF0F3' },
-  visBtnDisabled: { opacity: 0.5 },
-  visBtnText: { ...t.small, color: color.mute, fontWeight: '600', fontSize: 12 },
-  visBtnTextActive: { color: color.signal },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    width: '100%',
-    paddingVertical: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    marginTop: space.xs,
-  },
-  toggleLabel: { ...t.bodyStrong, color: color.ink },
-  toggleSub: { ...t.small, color: color.mute, marginTop: 2 },
+  linkText: { ...voice.button, color: brand.paper },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, marginTop: 4 },
+  toggleWords: { flex: 1 },
+  toggleLabel: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  toggleSub: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, marginTop: 2 },
+  notice: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  shareRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
   shareBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.md,
-    paddingHorizontal: space.xl,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-    marginTop: space.sm,
+    flexGrow: 1, flexBasis: 138, minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
+    borderRadius: 28, backgroundColor: brand.soft, paddingHorizontal: 20, paddingVertical: 14,
   },
-  linkRow:  { flexDirection: 'row', gap: space.sm, width: '100%', marginTop: space.xs },
-  linkBtn:  {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    paddingVertical: 10, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper,
-  },
-  linkText: { ...t.small, color: color.ink, fontWeight: '700' },
-  shareRow:           { flexDirection: 'row', gap: space.sm, width: '100%', marginTop: space.sm },
-  shareBtnDisabled:   { opacity: 0.6 },
-  shareBtnCopied:     { borderColor: '#16A34A', backgroundColor: '#F0FDF4' },
-  shareBtnText:       { ...t.bodyStrong, color: color.ink },
-  shareBtnTextCopied: { color: '#16A34A' },
-  offscreen:          { position: 'absolute', left: -2000, top: 0 },
+  shareMain: { backgroundColor: brand.orange },
+  shareBtnDisabled: { opacity: 0.6 },
+  shareBtnText: { ...voice.button, color: brand.ink },
+  pressed: { opacity: 0.86, transform: [{ scale: 0.975 }] },
+  offscreen: { position: 'absolute', left: -2000, top: 0 },
 });

@@ -1,3 +1,4 @@
+import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { memoryEditBase } from '../services/memory/memoryEditBase.js';
 /**
  * Memory System routes
@@ -28,9 +29,10 @@ import { memoryEditBase } from '../services/memory/memoryEditBase.js';
 
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js";
+import { parseListPage } from "../lib/moderationCounts.js";
+import { isAcceptedTripMember, requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isFlagEnabled } from "../lib/featureFlags.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies, PRECISION_GATE_UNREADABLE_MESSAGE } from "../lib/memoryPrecisionGate.js"; // §10: an unreadable precision gate clamps, never widens (verifier finding 7)
+import { parseMemoryPlaceScope, parseFeedCursor, formatFeedCursor, servedRowMatchesScope, rungsThatShowScope, type MemoryPlaceScope, type MemoryFeedCursor } from "../lib/memoryPlaceScope.js"; import { isFlagEnabled } from "../lib/featureFlags.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies, PRECISION_GATE_UNREADABLE_MESSAGE } from "../lib/memoryPrecisionGate.js"; // §10: an unreadable precision gate clamps, never widens (verifier finding 7)
 import {
   runMemorySearch,
   runCrewMemorySearch,
@@ -42,16 +44,16 @@ import {
   loadParticipantVisibility,
   projectParticipants,
 } from "../services/memory/memoryParticipantVisibility.js";
-import { truncateDisplayName } from "../lib/displayName.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { tripStatusAtRead } from "../domain/trips/invariants/tripStatus.js";
 import { logger } from "../lib/logger.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  loadRestrictiveGems,
-  gemCeilingForItem,
+  loadGemPlaceContext,
+  gemCeilingAtPlace,
   UNDETERMINED_GEM_CEILING,
-  type RestrictiveGem,
-  type LocationVisibilityTier,
+  type GemPlaceContext,
+  stricterTier, type GemPoint, type LocationVisibilityTier,
 } from "../lib/mediaLocationVisibility.js";
 import {
   MEMORY_LOCATION_PRECISIONS,
@@ -97,7 +99,7 @@ import {
   audienceChanged,
   mergedAudience,
   revokeMemoryAudienceCaches,
-} from "../services/memory/memoryAudienceRevocation.js";
+} from "../services/memory/memoryAudienceRevocation.js"; import { namesAnotherPersonsFile, storedFileAddress } from "../lib/mediaPathOwnership.js";
 import { runMemoryDeletionLifecycle } from "../services/memory/memoryDeletionLifecycle.js"; import { reprojectDerivativesAfterNarrowing } from "../services/memoryProjections/narrowingReprojection.js"; import { refuseWideningKeptPrivate, readRecapControls } from "../services/memory/memoryResurfacingControls.js"; import { hiddenItemKeys, itemKey } from "../services/memory/memoryItemVisibility.js"; import { clearsCanonicalOnPatch, correctPlaceHistory, placeCorrectionsForPatch, placesForViewer, recordPlaceCorrections } from "../services/memory/memoryCorrections.js"; import { memoryGraphLinkPath } from "../services/memory/memoryGraphShadow.js"; import { followMemoryRedirect } from "../services/memory/memoryIdRedirects.js"; import { withMemoryItemRenditions, withMemoryCoverRenditions, enqueueMemoryItemRenditions } from "../services/memory/memoryItemRenditions.js"; // one line: this file is cited by line
 import {
   classifyMemoryMediaUrl, memoryItemMediaUrlAccepted, MEMORY_MEDIA_URL_REFUSAL,
@@ -111,7 +113,6 @@ import {
   loadMemoryForCommand,
   type CommandOutcome,
 } from "../services/memory/MemoryDomainService.js";
-
 const router = Router();
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 function isUuid(s: string) { return UUID_RE.test(s); }
@@ -121,28 +122,28 @@ function isUuid(s: string) { return UUID_RE.test(s); }
 // A memory carries an exact location_lat/location_lng that reaches non-owner
 // viewers (the public discovery feed, and any shared/visible single memory). If
 // that coordinate sits on a protected Hidden Gem it de-anonymizes a location the
-// gem guard hides. Memories link to places via canonical_location_id (not the
-// gem's canonical_place_id), so the cross-check here is coordinate proximity
-// (plus city, to scope the gem load). Owner sees their own memory unchanged.
+// gem guard hides. So do its place_id and canonical_location_id, which anybody may
+// look up. All are asked by position (gemCeilingAtPlace), never by the city: its
+// owner types that, and with another text or none no gem was looked for at all.
 // Fail-closed: a gem-lookup failure coarsens every non-owner read.
 
 interface MemoryGemContext {
-  gems: RestrictiveGem[];
+  near: GemPlaceContext; named?: ReadonlyMap<string, GemPoint>;
   determined: boolean; audience?: AudienceCeilings; // §3.6 (3997, H33): the owners' per-audience publication ceilings, read with the gems so every non-owner door that loads one has the other
 }
 
 async function loadMemoryGemContext(
   db: SupabaseClient,
-  rows: any[],
+  rows: any[], // as they will be served: after placesForViewer, because the owner's correction can name another place
 ): Promise<MemoryGemContext> {
   try {
-    const gems = await loadRestrictiveGems(db, {
-      placeIds: [],
-      cities: rows.map((r) => r?.location_city ?? null),
-    });
-    return { gems, determined: true, audience: await loadAudienceCeilings(db, rows) }; // never throws: an unreadable policy is a clamp, not an exception
+    const named = await loadNamedLocations(db, rows);
+    const near = await loadGemPlaceContext(db, [
+      ...rows.map((r) => ({ placeId: r?.place_id ?? null, ...pointOf(r) })), ...named.values(),
+    ]);
+    return { near, named, determined: true, audience: await loadAudienceCeilings(db, rows) }; // never throws: an unreadable policy is a clamp, not an exception
   } catch {
-    return { gems: [], determined: false, audience: await loadAudienceCeilings(db, rows) };
+    return { near: { gems: [] }, determined: false, audience: await loadAudienceCeilings(db, rows) };
   }
 }
 
@@ -173,10 +174,10 @@ function protectMemoryRow(
   precisionEnabled: boolean,
 ): any {
   if (row?.owner_id === viewerId) return row; // owner sees their own exact
-  const lat = row?.location_lat != null ? Number(row.location_lat) : null;
-  const lng = row?.location_lng != null ? Number(row.location_lng) : null;
+  const at = { placeId: row?.place_id ?? null, ...pointOf(row) };
+  const named = ctx.named?.get(String(row?.canonical_location_id));
   const gemCeiling: LocationVisibilityTier | null = ctx.determined
-    ? gemCeilingForItem(ctx.gems, { placeId: null, lat, lng })
+    ? strictestOf(gemCeilingAtPlace(ctx.near, at), named ? gemCeilingAtPlace(ctx.near, named) : null)
     : UNDETERMINED_GEM_CEILING; // fail-closed
   // Flag off ⇒ 'exact' ⇒ contributes no constraint, so `ceiling` collapses to
   // exactly the gem ceiling and this function is a no-op wherever it was before.
@@ -212,12 +213,12 @@ function protectMemoryRow(
 // adding a fourth transcription of the rule to the repository.
 import {
   VISIBILITY_VALUES,
-  canReadMemory,
+  canOpenMemory, canReadMemory,
   canPublishMemory,
-  acceptedCrewOfTrip,
+  acceptedCrewOfTrip, blockedAmong, isAcceptedMembershipRow,
   isBlocked,
   type MemoryReadSurface,
-} from "../services/memory/memoryReadPolicy.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
+} from "../services/memory/memoryReadPolicy.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
 
 export type { MemoryReadSurface };
 
@@ -370,8 +371,8 @@ async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise
       .maybeSingle();
 
     if (tagged?.expo_push_token) {
-      const ownerNameAllowed = await nameVisibleFor(sc, memory.owner_id);
-      const ownerName = truncateDisplayName(ownerNameAllowed
+      const ownerNameAllowed = await nameVisibleFor(sc, memory.owner_id); const across = await identityWithheldAcrossBlocks(sc, taggedUserId, [memory.owner_id]); // across a block the tagged person hears of the tag, which they may remove, and not who made it
+      const ownerName = across.withhold(memory.owner_id) ? "Someone" : truncateDisplayName(ownerNameAllowed
         ? (owner?.name ?? (owner?.handle ? `@${owner.handle}` : "Someone"))
         : (owner?.handle ? `@${owner.handle}` : "Someone"));
       await sendPushWithRetry(sc, { userId: taggedUserId, tokens: [tagged.expo_push_token] }, {
@@ -385,7 +386,7 @@ async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise
     // `.then(()=>{}).catch(()=>{})` discarded a failed insert silently — and this
     // notification is how the tagged user learns they can approve/remove the tag.
     // Still non-fatal, but a failure is now visible in the server log.
-    const { error: notifErr } = await sc.from("notifications").insert({
+    const { error: notifErr } = await insertInAppNotice(sc, {
       user_id: taggedUserId,
       actor_id: memory.owner_id,
       event_type: "trip.memory_tagged",
@@ -474,7 +475,7 @@ router.post("/memories", async (req, res) => {
   if (!publishable.ok) {
     sendError(res, "conflict", publishable.message, { exposeDetail: true, reason: publishable.reason });
     return;
-  }
+  } if (d.tripId && !(await isAcceptedTripMember(sc, d.tripId, user.id))) { /* also whoever has the record of an ended trip, whose page offers them these */ sendError(res, "forbidden", "You can only put a memory on a trip you are on, or were on until it ended."); return; }
 
   const precisionGate = await readMemoryPrecisionGate(sc); const precisionEnabled = precisionColumnSelectable(precisionGate); const precisionClamp = precisionClampApplies(precisionGate);
 
@@ -589,6 +590,91 @@ router.post("/memories", async (req, res) => {
   const createdCanon = await reconcileCanonicalFields(sc, { memoryId: String((memory as any).id), ownerId: user.id, gates: canonGates, intended: { memoryType: memoryTypeForWrite(canonGates.memoryType, d.memoryType), occurrenceName: occurrenceNameForWrite(canonGates.occurrenceName, d.placeId, d.placeDisplayNameAtOccurrence) } }); if (!createdCanon.ok) { req.log.error({ memoryId: (memory as any).id, detail: createdCanon.detail }, "memories: create could not confirm the type / occurrence name — refusing rather than answering as if it held"); sendError(res, "degraded_unavailable", "Your Memory was saved, but its details could not be confirmed. Please try again."); return; } res.status(201).json({ memory: mapMemory(withCanonicalPayload(memory as object, createdCanon.payload), user.id) }); // §4/§9 (3803/3804): the kernel path names a fixed column list; this writes what the route meant. A retry is a duplicate of the same command and reconciles again
 });
 
+// ── Public Memories for one selected place ────────────────────────────────────
+//
+// The place is part of the query, so ordering, the page limit and the cursor all
+// apply to Memories that belong to it. Three things keep this from leaking:
+//   * the database only matches a stored location the owner's rung lets this
+//     viewer see at that precision (migration 4377 / the PostgREST predicates);
+//   * each candidate is then served exactly as the feed serves it (Hidden-Gem,
+//     audience and correction ceilings included) and kept only if the SERVED row
+//     still shows the place, so a coarsened field never decides membership;
+//   * the cursor is the last row RETURNED, and one is emitted only when another
+//     matching row follows, so neither it nor the page size says anything about
+//     rows the viewer cannot see at this place.
+// A stretch of 10 full batches without enough matches ends the request rather
+// than scanning without bound.
+const SCOPED_BATCH_MAX = 100;
+const SCOPED_BATCH_ROUNDS = 10;
+
+async function readScopedMemoryPage(a: {
+  sc: any; log: RouteLog; viewerId: string; scope: MemoryPlaceScope; limit: number;
+  cursor: MemoryFeedCursor | null; useProjection: boolean; precisionEnabled: boolean;
+  clamp: boolean; blockedSet: Set<string>; openOwners: Set<string>;
+}): Promise<{ ok: true; rows: any[]; nextCursor: string | null } | { ok: false; error?: undefined }> {
+  const { sc, log, viewerId, scope, limit } = a;
+  // The rung cannot be read, so every non-owner location is withheld: nothing
+  // is published at any place. Own Memories are not covered by this shortcut.
+  if (!a.useProjection && a.clamp && !a.precisionEnabled) return { ok: true, rows: [], nextCursor: null };
+
+  const batchSize = Math.min(SCOPED_BATCH_MAX, Math.max(limit + 1, 25));
+  const matched: any[] = [];
+  let at = a.cursor?.at ?? null;
+  let id = a.cursor?.id ?? null;
+  let exhausted = false;
+
+  for (let round = 0; round < SCOPED_BATCH_ROUNDS && matched.length <= limit && !exhausted; round++) {
+    let raw: any[];
+    if (a.useProjection) {
+      const { data, error } = await (sc as any).rpc("memory_public_feed_scoped", {
+        p_viewer: viewerId, p_limit: batchSize, p_cursor_at: at, p_cursor_id: id,
+        p_canonical: scope.canonical, p_city: scope.city, p_country: scope.country,
+      });
+      if (error) { log.error({ err: error }, "memories: scoped public feed projection failed"); return { ok: false }; }
+      raw = (data ?? []) as any[];
+    } else {
+      let q: any = sc
+        .from("memories")
+        .select((a.precisionEnabled ? MEMORY_SELECT_WITH_PRECISION : MEMORY_SELECT) as any)
+        .eq("state", "published")
+        .eq("visibility", "public")
+        .not("hidden_user_ids", "cs", `{${viewerId}}`)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(batchSize);
+      if (scope.canonical !== null) q = q.eq("canonical_location_id", scope.canonical);
+      if (scope.city !== null) q = q.eq("location_city", scope.city);
+      if (scope.country !== null) q = q.eq("location_country", scope.country);
+      if (a.precisionEnabled) q = q.or(`owner_id.eq.${viewerId},location_precision.in.(${rungsThatShowScope(scope).join(",")})`);
+      if (a.blockedSet.size > 0) q = q.not("owner_id", "in", leaveOut(a.blockedSet).first);
+      if (at !== null) q = id !== null ? q.or(`created_at.lt.${at},and(created_at.eq.${at},id.lt.${id})`) : q.lt("created_at", at);
+      const { data, error } = await q;
+      if (error) { log.error({ err: error }, "memories: scoped discovery failed"); return { ok: false }; }
+      raw = (data ?? []) as any[];
+    }
+    if (raw.length === 0) { exhausted = true; break; }
+    if (raw.length < batchSize) exhausted = true;
+    const last = raw[raw.length - 1];
+    at = String(last.created_at); id = String(last.id);
+    if (!(await openOwnersOf({ sc, log, viewerId, rows: raw, blockedSet: a.blockedSet, openOwners: a.openOwners, where: "memories at a place" }))) return { ok: false };
+    const checks = await Promise.all(raw.map((m) => canReadMemory(sc, m, viewerId, "public_feed", undefined, undefined, { isOpen: (owner) => a.openOwners.has(owner) })));
+    const candidates = raw.filter((m, i) => checks[i] && !a.blockedSet.has(m.owner_id as string));
+    if (candidates.length === 0) continue;
+    const served = await enrichMemories(sc, candidates, viewerId, a.clamp, log);
+    if (!served.ok) return { ok: false };
+    const byId = new Map<string, any>(served.rows.map((r: any) => [String(r.id), r]));
+    for (const m of candidates) {
+      const s = byId.get(String(m.id));
+      if (s && servedRowMatchesScope({ canonical_location_id: s.canonicalLocationId, location_city: s.locationCity, location_country: s.locationCountry }, scope)) matched.push(m);
+    }
+  }
+
+  if (matched.length === 0 && !exhausted) return { ok: false }; // could not finish the search: say so rather than say "none"
+  const page = matched.slice(0, limit);
+  const more = matched.length > limit || (!exhausted && page.length > 0);
+  return { ok: true, rows: page, nextCursor: more ? formatFeedCursor(page[page.length - 1]) : null };
+}
+
 // ── GET /memories (discovery feed) ────────────────────────────────────────────
 
 router.get("/memories", async (req, res) => {
@@ -599,7 +685,17 @@ router.get("/memories", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const limit = Math.min(Number(req.query.limit ?? 30), 100);
+  // A request that names a place is answered for that place or refused. It is
+  // never answered as the general feed: that would show every place for one.
+  const placeScope = parseMemoryPlaceScope(req.query as Record<string, unknown>);
+  if (placeScope.kind === "invalid") { sendError(res, "invalid_payload", placeScope.message); return; }
+  const scoped = placeScope.kind === "scoped" ? placeScope.scope : null;
+  const scopedLimit = scoped ? Number(typeof req.query.limit === "string" ? req.query.limit : 30) : null;
+  if (scoped && (!Number.isInteger(scopedLimit) || (scopedLimit as number) < 1)) { sendError(res, "invalid_payload", "Choose a valid page size."); return; }
+  const scopedCursor = scoped ? parseFeedCursor(typeof req.query.cursor === "string" ? req.query.cursor : (req.query.cursor === undefined ? null : "\u0000")) : null;
+  if (scopedCursor === "bad") { sendError(res, "invalid_payload", "That page link is not valid."); return; }
+
+  const limit = scoped ? Math.min(scopedLimit as number, 100) : Math.min(Number(req.query.limit ?? 30), 100);
   const cursor = typeof req.query.cursor === "string" ? req.query.cursor : null;
 
   const precisionGate = await readMemoryPrecisionGate(sc); const precisionEnabled = precisionColumnSelectable(precisionGate); const precisionClamp = precisionClampApplies(precisionGate);
@@ -652,20 +748,14 @@ router.get("/memories", async (req, res) => {
 
   const useProjection = await isFlagEnabled(sc, "memory_public_feed_projection_enabled");
 
-  let rows: any[];
-  if (useProjection) {
-    const { data, error } = await (sc as any).rpc("memory_public_feed", {
-      p_viewer: user.id,
-      p_limit: limit,
-      p_cursor: cursor,
-    });
-    if (error) {
-      req.log.error({ err: error }, "memories: public feed projection failed");
-      sendError(res, "db_error", error.message);
-      return;
+  // One batch of the general feed, newest first, older than `before`. Both
+  // paths carry every predicate described above.
+  const readFeed = async (before: string | null, take: number): Promise<FeedBatch> => {
+    if (useProjection) {
+      const { data, error } = await (sc as any).rpc("memory_public_feed", { p_viewer: user.id, p_limit: take, p_cursor: before });
+      if (error) { req.log.error({ err: error }, "memories: public feed projection failed"); return { ok: false, error }; }
+      return { ok: true, rows: (data ?? []) as any[] };
     }
-    rows = (data ?? []) as any[];
-  } else {
     let q = sc
       .from("memories")
       .select((precisionEnabled ? MEMORY_SELECT_WITH_PRECISION : MEMORY_SELECT) as any)
@@ -675,27 +765,42 @@ router.get("/memories", async (req, res) => {
       // reaches the feed's result set in the first place.
       .not("hidden_user_ids", "cs", `{${user.id}}`)
       .order("created_at", { ascending: false })
-      .limit(limit);
+      .limit(take);
 
     if (blockedSet.size > 0) {
-      // Quoted list, matching the established form in this repo
-      // (routes/discoverySearch.ts, routes/compassHome.ts): PostgREST accepts a
-      // bare uuid, but quoting is what every other `not.in` site here does and
-      // it is the form that stays correct if the values ever stop being uuids.
-      (q as any) = (q as any).not("owner_id", "in", `(${[...blockedSet].map((b) => `"${b}"`).join(",")})`);
+      // As many of them as the address of the read has room for (lib/idParts.ts):
+      // blocked people, and the closed accounts found on the way. The rows of
+      // everybody else in the set are dropped after the read, and the page is
+      // filled up behind them.
+      (q as any) = (q as any).not("owner_id", "in", leaveOut(blockedSet).first);
     }
-    if (cursor) {
-      (q as any) = (q as any).lt("created_at", cursor);
+    if (before) {
+      (q as any) = (q as any).lt("created_at", before);
     }
 
     const { data, error } = await q;
-    if (error) {
-      req.log.error({ err: error }, "memories: discovery failed");
-      sendError(res, "db_error", error.message);
-      return;
-    }
-    rows = (data ?? []) as any[];
+    if (error) { req.log.error({ err: error }, "memories: discovery failed"); return { ok: false, error }; }
+    return { ok: true, rows: (data ?? []) as any[] };
+  };
+
+  // The owners of the page whose account was asked about and is open.
+  const openOwners = new Set<string>();
+  let page: { ok: true; rows: any[]; nextCursor: string | null } | { ok: false; error?: { message: string } };
+  if (scoped) {
+    page = await readScopedMemoryPage({
+      sc, log: req.log, viewerId: user.id, scope: scoped, limit, cursor: scopedCursor as MemoryFeedCursor | null,
+      useProjection, precisionEnabled, clamp: precisionClamp || useProjection, blockedSet, openOwners,
+    });
+  } else {
+    // An owner whose account is closed (lib/contentOwnerAccounts.ts) is the one
+    // condition the query cannot carry: it depends on when a suspension ends.
+    // Their rows are dropped here, and the page is filled up behind them, so that
+    // a page of closed accounts is not taken for the end of the feed.
+    page = await readFeedOfOpenOwners({ sc, log: req.log, viewerId: user.id, limit, cursor, blockedSet, openOwners, read: readFeed });
   }
+  if (!page.ok && page.error) { sendError(res, "db_error", page.error.message); return; }
+  if (!page.ok) { sendError(res, "degraded_unavailable", "Could not load memories. Please try again."); return; }
+  const rows = page.rows;
 
   // Defence in depth, not the filter. Every predicate above already ran in the
   // database; this re-asserts the verdict on the public surface so that a
@@ -703,7 +808,7 @@ router.get("/memories", async (req, res) => {
   // only ever remove rows, never add them, and on a correct query it removes
   // none — which is what the mutation test in memoriesPublicFeedPrivacy asserts.
   const feedChecks = await Promise.all(
-    rows.map((m) => canReadMemory(sc, m, user.id, "public_feed")),
+    rows.map((m) => canReadMemory(sc, m, user.id, "public_feed", undefined, undefined, { isOpen: (owner) => openOwners.has(owner) })),
   );
   const visibleRaw = rows.filter((m, i) => feedChecks[i] && !blockedSet.has(m.owner_id as string));
 
@@ -780,7 +885,7 @@ router.get("/memories", async (req, res) => {
 
   res.json({
     memories: enriched.rows.map((m: any) => ({ ...m, isSaved: savedMemoryIds.has(m.id as string) })),
-    nextCursor: visible.length === limit ? (visible[visible.length - 1]?.created_at ?? null) : null,
+    nextCursor: page.nextCursor,
   });
 });
 
@@ -1026,10 +1131,10 @@ async function serveCrewSearch(
  * GET /memories/people/:personId applies one screen over.
  * ============================================================================ */
 router.post("/memories/search", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
@@ -1149,6 +1254,7 @@ router.post("/memories/search", async (req, res) => {
 });
 
 router.get("/memories/graph", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -1274,7 +1380,6 @@ router.get("/memories/graph", async (req, res) => {
       memoryCount: n.memory_count,
     });
 
-    res.set("Cache-Control", "private, no-store");
     res.json({
       graph: {
         levels: {
@@ -1375,7 +1480,7 @@ async function readMemoryItems(
   for (const batch of chunkIds(memoryIds)) {
     const { data, error } = await sc
       .from("memory_items")
-      .select("memory_id, position")
+      .select("id, memory_id, position")
       .in("memory_id", batch);
     if (error) return { ok: false, error };
     items.push(...((data ?? []) as any[]));
@@ -1675,12 +1780,12 @@ router.get("/memories/:id", async (req, res) => {
   // the generated row type cannot be resolved statically here.
   const memory = memoryRow as any;
 
-  if (memory.owner_id !== user.id) {
-    const blocked = await isBlocked(sc, user.id, memory.owner_id);
-    if (blocked) { sendError(res, "not_found", "Memory not found"); return; }
-
-    const ok = await canReadMemory(sc, memory, user.id, "single");
-    if (!ok) { sendError(res, "not_found", "Memory not found"); return; }
+  // Its owner, or somebody whom no block and no audience keeps out. The answer
+  // comes from one function, because a report of a memory is taken on the same
+  // one (lib/reportTargetAccess.ts).
+  if (!(await canOpenMemory(sc, memory, user.id))) {
+    sendError(res, "not_found", "Memory not found");
+    return;
   }
 
   const [items, tags, likeCount, likedByMe, saveCount, savedByMe] = await Promise.all([
@@ -1737,8 +1842,8 @@ router.get("/memories/:id", async (req, res) => {
 
   // Location protection (fail-closed) — the stricter of the Hidden-Gem ceiling
   // and the owner's §10 precision rung, for non-owner reads.
-  const singleMemoryGemCtx = await loadMemoryGemContext(sc, [memory]); const placedMemory = await placesForViewer(sc, [memory], user.id, new Date()); if (!placedMemory.ok) { req.log.error({ memoryId: memory.id, detail: placedMemory.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } // H-16: a non-owner sees the place through the owner's corrections (3673)
-  const safeMemory = protectMemoryRow(placedMemory.rows[0], singleMemoryGemCtx, user.id, precisionClamp); const canonGates = await readCanonicalGates(sc); const canonRead = await readStoredCanonicalFields(sc, [String(memory.id)], canonGates, "serve"); if (!canonRead.ok) { req.log.error({ memoryId: memory.id, detail: canonRead.detail }, "memories: type / occurrence name unreadable — refusing rather than serving a Memory without them"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } const canonPayload = canonicalPayloadFor(user.id, canonGates, memory, safeMemory, canonRead); // H40/H71 (3803/3804): the occurrence name reaches a non-owner only with the unchanged stored place reference this viewer is served (H-16/H-17)
+  const placedMemory = await placesForViewer(sc, [memory], user.id, new Date()); if (!placedMemory.ok) { req.log.error({ memoryId: memory.id, detail: placedMemory.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } // H-16: a non-owner sees the place through the owner's corrections (3673)
+  const singleMemoryGemCtx = await loadMemoryGemContext(sc, placedMemory.rows); const safeMemory = protectMemoryRow(placedMemory.rows[0], singleMemoryGemCtx, user.id, precisionClamp); const canonGates = await readCanonicalGates(sc); const canonRead = await readStoredCanonicalFields(sc, [String(memory.id)], canonGates, "serve"); if (!canonRead.ok) { req.log.error({ memoryId: memory.id, detail: canonRead.detail }, "memories: type / occurrence name unreadable — refusing rather than serving a Memory without them"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } const canonPayload = canonicalPayloadFor(user.id, canonGates, memory, safeMemory, canonRead); // H40/H71 (3803/3804): the occurrence name reaches a non-owner only with the unchanged stored place reference this viewer is served (H-16/H-17)
 
   // §10's person visibility ladder, and §23's `canSeeParticipant`. Before this,
   // EVERY memory_tags row went out with its `tagged_user_id` to every viewer
@@ -1776,7 +1881,7 @@ router.get("/memories/:id", async (req, res) => {
     memory: {
       ...mapMemory(withCanonicalPayload(safeMemory, canonPayload), user.id), ...(redirectedFrom ? { redirectedFrom } : {}),
       ...(memory.owner_id === user.id ? { telegraphSource } : {}),
-      items: await withMemoryItemRenditions(sc, user.id, ((items.data ?? []) as any[]).filter((it) => !hiddenItems.keys.has(itemKey(id, it.position))).map(mapItem), req.log), // H182: tiny/card/viewer renditions, only behind MEDIA_IMAGE_VARIANTS_ENABLED and 3980's two flags; the original always stays
+      items: await withMemoryItemRenditions(sc, user.id, ((items.data ?? []) as any[]).filter((it) => !hiddenItems.keys.has(itemKey(it.id))).map(mapItem), req.log), // H182: tiny/card/viewer renditions, only behind MEDIA_IMAGE_VARIANTS_ENABLED and 3980's two flags; the original always stays
       tags: participants.participants,
       anonymousParticipants: participants.anonymousCount,
       likeCount: likeCount.count ?? 0,
@@ -1976,7 +2081,7 @@ router.delete("/memories/:id", async (req, res) => {
   if (idempotencyKey === null) return;
 
   const loaded = await loadMemoryForCommand(sc, id);
-  if (!loaded.ok) { sendCommandFailure(req, res, loaded); return; }
+  if (!loaded.ok) { if (await deletedBefore(sc, id, user.id)) { res.status(204).end(); return; } sendCommandFailure(req, res, loaded); return; }
   const existing = loaded.row;
   if (existing.owner_id !== user.id) { sendError(res, "forbidden", "Not your memory"); return; }
 
@@ -2045,7 +2150,7 @@ router.delete("/memories/:id", async (req, res) => {
     },
   });
 
-  if (!outcome.ok) { sendCommandFailure(req, res, outcome); return; }
+  if (!outcome.ok) { if (await deletedBefore(sc, id, user.id)) { res.status(204).end(); return; } sendCommandFailure(req, res, outcome); return; }
   const deleteCommittedAt = Date.now();
 
   // §21's five states, run and reported. Before this, per-Memory deletion was
@@ -2111,7 +2216,7 @@ router.post("/memories/:id/items", async (req, res) => {
   // is refused. An `external` URL is untouched — this route has always accepted
   // those and whether it should is a product decision, not a defect. See
   // services/memory/memoryMediaOrigin.ts.
-  const origin = classifyMemoryMediaUrl(parsed.data.mediaUrl, user.id);
+  const origin = classifyMemoryMediaUrl(storedFileAddress(parsed.data.mediaUrl), user.id); if (origin.verdict !== "foreign_storage" && namesAnotherPersonsFile(parsed.data.mediaUrl, user.id)) { sendError(res, "invalid_payload", FOREIGN_MEDIA_REFUSAL, { exposeDetail: true }); return; } // every address form of our storage, as one path; also refused: an image the server made for a trip, event or place
   if (origin.verdict === "foreign_storage") {
     req.log.error(
       { memoryId: id, actorUserId: user.id, bucket: origin.bucket, path: origin.path },
@@ -2198,7 +2303,7 @@ router.delete("/memories/:id/items/:itemId", async (req, res) => {
     sendError(res, "db_error", itemErr.message);
     return;
   }
-  if (!item) { sendError(res, "not_found", "Item not found"); return; }
+  if (!item) { if (await itemIsGone(sc, id, itemId, user.id)) { res.status(204).end(); return; } sendError(res, "not_found", "Item not found"); return; }
 
   // §17 REMOVE_MEDIA. The storage delete below stays OUTSIDE the command: it is
   // not a canonical write, it cannot participate in the transaction, and §21
@@ -2238,7 +2343,7 @@ router.delete("/memories/:id/items/:itemId", async (req, res) => {
     },
   });
 
-  if (!outcome.ok) { sendCommandFailure(req, res, outcome); return; }
+  if (!outcome.ok) { if (await itemIsGone(sc, id, itemId, user.id)) { res.status(204).end(); return; } sendCommandFailure(req, res, outcome); return; }
 
   // Delete the storage object — derive path from public URL.
   // URL format: https://<host>/storage/v1/object/public/post-media/<path>
@@ -2270,7 +2375,7 @@ router.delete("/memories/:id/items/:itemId", async (req, res) => {
     const marker = "/object/public/post-media/";
     const markerIdx = mediaUrl.indexOf(marker);
     if (markerIdx !== -1) {
-      const storagePath = mediaUrl.slice(markerIdx + marker.length);
+      const storagePath = canonicalStorageObject("post-media", mediaUrl.slice(markerIdx + marker.length))?.path;
       const ownerPrefix = `memories/${user.id}/`;
       if (storagePath && storagePath.startsWith(ownerPrefix)) {
         const { error: storageErr } = await sc.storage.from("post-media").remove([storagePath]);
@@ -2311,7 +2416,7 @@ router.get("/memories/:id/tags", async (req, res) => {
 
   const { data: memory, error: memoryErr } = await sc
     .from("memories")
-    .select("id, owner_id, visibility, trip_id, state")
+    .select("id, owner_id, visibility, allowed_user_ids, hidden_user_ids, trip_id, state")
     .eq("id", id)
     .neq("state", "deleted")
     .maybeSingle();
@@ -2332,9 +2437,9 @@ router.get("/memories/:id/tags", async (req, res) => {
     .maybeSingle()
   ).data != null;
 
-  if (!isOwner && !isTagged) {
-    const ok = await canReadMemory(sc, memory, user.id, "single");
-    if (!ok) { sendError(res, "not_found", "Memory not found"); return; }
+  const opens = isOwner || (!(await isBlocked(sc, user.id, memory.owner_id)) && await canReadMemory(sc, memory, user.id, "single"));
+  if (!opens && !isTagged) {
+    sendError(res, "not_found", "Memory not found"); return;
   }
 
   const { data, error } = await sc
@@ -2346,7 +2451,7 @@ router.get("/memories/:id/tags", async (req, res) => {
 
   // The same ladder as the single read, from the same function. Two
   // transcriptions of a privacy rule drift, and the drift is silent.
-  const tagRows = (data ?? []) as any[];
+  const tagRows = ((data ?? []) as any[]).filter((t) => opens || t.tagged_user_id === user.id); // somebody tagged on a memory that is closed to them sees their own tag, to answer or remove it, and nobody else
   const participantIds = [...new Set(tagRows.map((t: any) => String(t.tagged_user_id ?? "")).filter(Boolean))];
   const participantCtx = await loadParticipantVisibility(sc, memory, user.id, participantIds);
   const participantProfiles = new Map<string, { name?: string | null; handle?: string | null }>();
@@ -2423,7 +2528,7 @@ router.patch("/memories/:id/tags/:userId", async (req, res) => {
     return;
   }
   if (!tag) { sendError(res, "not_found", "Tag not found"); return; }
-
+  if (parsed.data.action === "approve" && (tag as any).status === "removed") { sendError(res, "conflict", TAG_TAKEN_OUT); return; }
   const newStatus = parsed.data.action === "approve" ? "approved" : "removed";
 
   const outcome = await dispatchMemoryCommand<{ status: string }>({
@@ -2440,16 +2545,16 @@ router.patch("/memories/:id/tags/:userId", async (req, res) => {
       // did not mean a row changed. Approving or removing a tag is a consent
       // decision; reporting it as applied when nothing was written leaves the
       // tag standing while the person believes it is gone.
-      const { data: updatedTag, error } = await sc
-        .from("memory_tags")
+      const refused = newStatus === "approved" ? await tagRefusedAcrossBlock(sc, user.id, loaded.row.owner_id) : null; if (refused) return { ok: false, http: refused }; let saving = sc.from("memory_tags")
         .update({ status: newStatus })
         .eq("memory_id", id)
-        .eq("tagged_user_id", userId)
-        .select("memory_id");
-      if (error) {
+        .eq("tagged_user_id", userId); if (newStatus === "approved") saving = saving.neq("status", "removed");
+      const { data: updatedTag, error } = await saving.select("memory_id");
+      if (error?.code === "42501" && /tag approval disabled/i.test(String(error.message))) return { ok: false, http: { code: "conflict", message: TAGGING_IS_OFF } }; if (error) {
         req.log.error({ err: error, memoryId: id }, "memories: tag update failed");
         return { ok: false, http: { code: "db_error", message: error.message } };
       }
+      if (updatedTag?.length === 0 && newStatus === "approved") return { ok: false, http: await whyNotApproved(sc, id, userId) }; // taken out, or blocked, after the read above
       if (!updatedTag || (updatedTag as any[]).length === 0) {
         req.log.error({ memoryId: id, userId, newStatus }, "memories: tag update matched zero rows — the tag is unchanged");
         return { ok: false, http: { code: "db_error", message: "Your tag could not be updated. Please try again.", exposeDetail: true } };
@@ -2458,7 +2563,15 @@ router.patch("/memories/:id/tags/:userId", async (req, res) => {
     },
   });
 
-  if (!outcome.ok) { sendCommandFailure(req, res, outcome); return; }
+  if (!outcome.ok) {
+    // 4475 can observe removal after the route read. A genuinely missing tag still follows the usual 404 path.
+    if ("rejection" in outcome && outcome.rejection.reason === "MEMORY_TAG_NOT_FOUND" && outcome.rejection.detail === "removed") {
+      sendError(res, "conflict", TAG_TAKEN_OUT);
+      return;
+    }
+    sendCommandFailure(req, res, outcome);
+    return;
+  }
 
   res.json({ status: newStatus });
 });
@@ -2633,6 +2746,7 @@ router.post("/memories/:id/share", async (req, res) => {
 // ── POST /trips/:tripId/memory — create-from-trip ─────────────────────────────
 
 router.post("/trips/:tripId/memory", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -2667,7 +2781,7 @@ router.post("/trips/:tripId/memory", async (req, res) => {
   // client retries and gets ONE Memory, not a second one.
   const { data: trip, error: tripErr } = await sc
     .from("trips")
-    .select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status")
+    .select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone")
     .eq("id", tripId)
     .maybeSingle();
 
@@ -2679,24 +2793,33 @@ router.post("/trips/:tripId/memory", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   if ((trip as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the trip owner can create a memory"); return; }
 
-  if ((trip as any).status !== "completed") {
-    sendError(res, "forbidden", "Only completed trips can be converted to a memory");
+  if (tripStatusAtRead(trip as any) !== "completed") { // the status the app is told: stored 'completed', or past the last day in the trip's zone
+    sendError(res, "forbidden", "A Memory of a trip can be made only when the trip is over, and not when it was cancelled or archived.");
     return;
   }
 
   const { data: members, error: membersErr } = await sc
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, role, status, permissions")
     .eq("trip_id", tripId)
     .in("role", ["owner", "member"]);
 
-  if (membersErr) {
+  if (membersErr || !Array.isArray(members)) {
     req.log.error({ err: membersErr, tripId }, "create-from-trip: trip_members read failed — refusing BEFORE the write");
     sendError(res, "degraded_unavailable", "Could not read the trip crew. Please try again.");
     return;
   }
 
-  const crewIds = ((members ?? []) as any[]).map((m) => m.user_id as string).filter((uid) => uid !== user.id);
+  // Preserve the original member-only tagging scope. A former member or a
+  // blocked traveler must not receive a new tag or its notification. Nor may a holder of the trip's record alone, who is no crew of this Memory.
+  const eligible = [...new Set(members.filter((m) => isAcceptedMembershipRow(m) && retainedAccessOf(m) !== "retained_record_only")
+    .map(m => m.user_id as string).filter(id => id && id !== user.id))];
+  const excluded = await blockedAmong(sc, user.id, eligible);
+  if (!excluded.ok) {
+    sendError(res, "degraded_unavailable", "Could not verify the trip crew. Please try again.");
+    return;
+  }
+  const crewIds = eligible.filter(id => !excluded.blocked.has(id));
   // One live trip Memory per trip — a retry or second tap answers it, never a second row (answerExistingTripMemory, at the foot).
   if (await answerExistingTripMemory(req, res, sc, tripId, user.id)) return; const tripCanonGates = await readCanonicalGates(sc); // §4 (3803): a Memory of a whole trip is a TRIP, written wherever the column exists
 
@@ -2728,11 +2851,11 @@ router.post("/trips/:tripId/memory", async (req, res) => {
     payload: {
       to_state: lifecycleStateOf("draft"),
       visibility: "trip_crew",
-      write: tripInsertRow, ...(crewIds.length <= KERNEL_TAG_LIMIT ? { tagged_user_ids: crewIds } : {}), // 3911: the crew, tagged in the kernel's transaction; a crew past the kernel's bound keeps the route's own insert below
+      write: tripInsertRow, one_per_trip: true, ...(crewIds.length <= KERNEL_TAG_LIMIT ? { tagged_user_ids: crewIds } : {}), // 3911: the crew, tagged in the kernel's transaction; a crew past the kernel's bound keeps the route's own insert below
       select: TRIP_MEMORY_SELECT,
     },
     legacy: async () => {
-      const { data, error } = await sc
+      const once = await insertTripMemoryOnce(sc, tripInsertRow); if (once) return once; const { data, error } = await sc
         .from("memories")
         .insert(tripInsertRow)
         .select(TRIP_MEMORY_SELECT as any)
@@ -2745,7 +2868,7 @@ router.post("/trips/:tripId/memory", async (req, res) => {
     },
   });
 
-  if (!created.ok) { sendCommandFailure(req, res, created); return; }
+  if (!created.ok && ("rejection" in created ? created.rejection.reason === "MEMORY_TRIP_MEMORY_EXISTS" : created.http.code === "conflict") && await answerExistingTripMemory(req, res, sc, tripId, user.id)) return; /* another device made it in between */ if (!created.ok) { sendCommandFailure(req, res, created); return; }
   const memory = created.body;
 
   const memoryId = (memory as any).id;
@@ -2780,6 +2903,7 @@ router.post("/trips/:tripId/memory", async (req, res) => {
 // ── GET /trips/:tripId/memory — fetch memory linked to a trip ─────────────────
 
 router.get("/trips/:tripId/memory", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -2810,7 +2934,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
   }
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
 
-  const tripOwnerId = (trip as any).owner_id as string;
+  const tripOwnerId = (trip as any).owner_id as string; if (tripOwnerId === null) { sendError(res, "not_found", "No memory for this trip"); return; } // it was the organizer's, and went with the account
 
   const precisionGate = await readMemoryPrecisionGate(sc); const precisionEnabled = precisionColumnSelectable(precisionGate); const precisionClamp = precisionClampApplies(precisionGate);
 
@@ -2825,7 +2949,13 @@ router.get("/trips/:tripId/memory", async (req, res) => {
     .maybeSingle();
 
   if (error) { req.log.error({ err: error }, "trip-memory: query failed"); sendError(res, "db_error", error.message); return; }
-  if (!memory) { sendError(res, "not_found", "No memory for this trip"); return; }
+  if (memory && (memory as any).state === "removed" && tripOwnerId === user.id) {
+    sendError(res, "forbidden", "This trip Memory is unavailable."); return;
+  }
+  if (!memory || (memory as any).state === "removed") {
+    sendError(res, "not_found", "No memory for this trip", tripOwnerId === user.id ? { reason: "trip_memory_absent" } : undefined);
+    return;
+  }
 
   if ((memory as any).owner_id !== user.id) {
     const blocked = await isBlocked(sc, user.id, (memory as any).owner_id);
@@ -2838,7 +2968,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
   const ownerId = (memory as any).owner_id;
 
   const [coverRow, likeCount, likedByMe, ownerProfile] = await Promise.all([
-    sc.from("memory_items").select("media_url, media_type").eq("memory_id", memoryId).eq("position", 0).maybeSingle(),
+    sc.from("memory_items").select("id, media_url, media_type").eq("memory_id", memoryId).eq("position", 0).order("created_at").order("id"), // several photos can stand first: "Save to a Memory" puts the first photo of every post there
     sc.from("memory_likes").select("memory_id", { count: "exact", head: true }).eq("memory_id", memoryId),
     sc.from("memory_likes").select("memory_id").eq("memory_id", memoryId).eq("user_id", user.id).maybeSingle(),
     sc.from("profiles").select("id, name, handle, avatar_url").eq("id", ownerId).maybeSingle(),
@@ -2846,9 +2976,9 @@ router.get("/trips/:tripId/memory", async (req, res) => {
 
   // §28.11, the same rule this file applies on GET /memories/:id and inside
   // `enrichMemories`: a failed `memory_items` read is never served as "this
-  // Memory has no photograph". `coverRow.data` is null both when the read
+  // Memory has no photograph". `coverRow.data` is empty both when the read
   // failed and when the Memory genuinely has no position-0 item, and the
-  // `coverRow.data ? ... : null` below cannot tell those apart.
+  // cover below cannot tell those apart.
   if (coverRow.error) {
     req.log.error({ err: coverRow.error, memoryId, table: "memory_items" },
       "trip-memory: memory_items read failed — refusing rather than reporting a Memory with no photograph");
@@ -2867,19 +2997,19 @@ router.get("/trips/:tripId/memory", async (req, res) => {
     }
   }
 
-  const ownerNameAllowed = ownerId === user.id || await nameVisibleFor(sc, ownerId); const coverHidden = ownerId === user.id ? { ok: true as const, keys: new Set<string>() } : await hiddenItemKeys(sc, [memoryId]); if (!coverHidden.ok) { req.log.error({ memoryId, detail: coverHidden.detail }, "trip-memory: memory_items visibility read failed — refusing rather than serving a cover whose audience could not be checked"); sendError(res, "degraded_unavailable", "Could not load this memory. Please try again."); return; } // §AM (3672)
+  const ownerNameAllowed = ownerId === user.id || await nameVisibleFor(sc, ownerId); const coverHidden = ownerId === user.id ? { ok: true as const, keys: new Set<string>() } : await hiddenItemKeys(sc, [memoryId]); if (!coverHidden.ok) { req.log.error({ memoryId, detail: coverHidden.detail }, "trip-memory: memory_items visibility read failed — refusing rather than serving a cover whose audience could not be checked"); sendError(res, "degraded_unavailable", "Could not load this memory. Please try again."); return; } const cover = ((coverRow.data ?? []) as any[]).find((item) => !coverHidden.keys.has(itemKey(item.id))); // §AM (3672): the first one that this person may see
 
   // Location protection (fail-closed) — the stricter of the Hidden-Gem ceiling
   // and the owner's §10 precision rung, for non-owner reads.
-  const tripMemoryGemCtx = await loadMemoryGemContext(sc, [memory]); const placedTripMemory = await placesForViewer(sc, [memory as any], user.id, new Date()); if (!placedTripMemory.ok) { req.log.error({ memoryId, detail: placedTripMemory.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } // H-16
-  const safeTripMemory = protectMemoryRow(placedTripMemory.rows[0], tripMemoryGemCtx, user.id, precisionClamp);
+  const placedTripMemory = await placesForViewer(sc, [memory as any], user.id, new Date()); if (!placedTripMemory.ok) { req.log.error({ memoryId, detail: placedTripMemory.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); sendError(res, "degraded_unavailable", "Could not load this Memory. Please try again."); return; } // H-16
+  const tripMemoryGemCtx = await loadMemoryGemContext(sc, placedTripMemory.rows); const safeTripMemory = protectMemoryRow(placedTripMemory.rows[0], tripMemoryGemCtx, user.id, precisionClamp);
 
   res.json({
     memory: {
       ...mapMemory(safeTripMemory, user.id),
       likeCount: likeCount.count ?? 0,
       likedByMe: Boolean(likedByMe.data),
-      cover: coverRow.data && !coverHidden.keys.has(itemKey(memoryId, 0)) ? { mediaUrl: (coverRow.data as any).media_url, mediaType: (coverRow.data as any).media_type } : null,
+      cover: cover ? { mediaUrl: cover.media_url, mediaType: cover.media_type } : null,
       owner: ownerProfile.data ? {
         id: (ownerProfile.data as any).id,
         name: ownerNameAllowed ? (ownerProfile.data as any).name : null,
@@ -2934,6 +3064,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
 const TRIP_RECAP_LIMIT = 500;
 
 router.get("/trips/:tripId/memories/recap", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -2952,7 +3083,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     return;
   }
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
-  const tripOwnerId = (trip as any).owner_id as string;
+  const tripOwnerId = (trip as any).owner_id as string; if (tripOwnerId === null) { sendError(res, "not_found", "No recap for this trip"); return; } // it is made of the organizer's Memories, and they went with the account
 
   // AUDIENCE: §18 names this projection's audience TRIP_RECAP. Accepted crew
   // only — the same `acceptedCrewOfTrip` rule the visibility ladder uses, which
@@ -2976,18 +3107,20 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     .eq("trip_id", tripId)
     .eq("owner_id", tripOwnerId)
     .neq("state", "deleted")
+    .neq("state", "removed")
     .limit(TRIP_RECAP_LIMIT);
   if (error) {
     req.log.error({ err: error, tripId }, "trip-recap: memories read failed — refusing rather than serving an empty trip");
     sendError(res, "degraded_unavailable", "Could not build the trip recap. Please try again.");
     return;
-  }
-
+  } const owners = await askOwners(sc, user.id, [tripOwnerId], req.log, "trip recap"); if (owners.unreadable) { sendError(res, "degraded_unavailable", "Could not build the trip recap. Please try again."); return; }
+  if (!owners.isOpen(tripOwnerId)) { sendError(res, "not_found", "No recap for this trip"); return; }
   // §23, per row, BEFORE the builder. `canReadMemory` is async, so this is a
   // filter over resolved verdicts rather than an `Array.prototype.filter`.
   const candidates = (rows ?? []) as any[];
+  const relationships = new Map<string, Promise<boolean>>();
   const verdicts = await Promise.all(
-    candidates.map((m) => (m.owner_id === user.id ? Promise.resolve(true) : canReadMemory(sc, m, user.id, "trip"))),
+    candidates.map((m) => canReadMemory(sc, m, user.id, "trip", relationships, { tripId, ids: crew.ids }, owners)),
   );
   const readable = candidates.filter((_m, i) => verdicts[i]);
   const memoryIds = readable.map((m) => m.id as string);
@@ -2996,7 +3129,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
   const tags: any[] = [];
   for (const batch of chunkIds(memoryIds)) {
     const [itemRes, tagRes] = await Promise.all([
-      sc.from("memory_items").select("memory_id, position").in("memory_id", batch),
+      sc.from("memory_items").select("id, memory_id, position").in("memory_id", batch),
       sc.from("memory_tags").select("memory_id, tagged_user_id, status").in("memory_id", batch),
     ]);
     if (itemRes.error) {
@@ -3021,8 +3154,14 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     sc,
     { owner_id: tripOwnerId, visibility: null, trip_id: tripId },
     user.id,
-    participantIds,
+    [...participantIds, tripOwnerId],
   );
+  // This second membership read belongs to the participant projection. It
+  // must also retire the entire response if access changed while reading tags.
+  if (!baseCtx.viewerIsCrew || baseCtx.blockedIds.has(tripOwnerId)) {
+    sendError(res, "not_found", "No recap for this trip");
+    return;
+  }
   const disclosedTags: Array<{ memory_id: string; tagged_user_id: string; status: string }> = [];
   for (const m of readable) {
     const mine = tags.filter((t) => t.memory_id === m.id);
@@ -3047,7 +3186,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     scope: { owner_id: tripOwnerId, viewer_id: user.id, trip_id: tripId },
     memories: sourceRows,
     tags: disclosedTags as any,
-    items: items.filter((it) => !recapHidden.keys.has(itemKey(it.memory_id, it.position))) as any, recapExcluded: recapExcludedOf(recapControls),
+    items: items.filter((it) => !recapHidden.keys.has(itemKey(it.id))) as any, recapExcluded: recapExcludedOf(recapControls),
   });
 
   res.json({
@@ -3070,10 +3209,10 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
 // ── GET /users/:userId/memories ───────────────────────────────────────────────
 
 router.get("/users/:userId/memories", async (req, res) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-
   const { userId } = req.params;
   if (!isUuid(userId)) { sendError(res, "invalid_payload", "Invalid user id"); return; }
 
@@ -3087,37 +3226,20 @@ router.get("/users/:userId/memories", async (req, res) => {
     if (blocked) { res.json({ memories: [] }); return; }
   }
 
-  const limit = Math.min(Number(req.query.limit ?? 30), 100);
-  const cursor = typeof req.query.cursor === "string" ? req.query.cursor : null;
+  const { limit } = parseListPage(req.query, 30, 100);
+  const cursor = parseProfileCursor(req.query.cursor);
+  if (cursor === false) { sendError(res, "invalid_payload", "Invalid album cursor"); return; }
 
-  const precisionGate = await readMemoryPrecisionGate(sc); const precisionEnabled = precisionColumnSelectable(precisionGate); const precisionClamp = precisionClampApplies(precisionGate);
-
-  let q = sc
-    .from("memories")
-    .select((precisionEnabled ? MEMORY_SELECT_WITH_PRECISION : MEMORY_SELECT) as any)
-    .eq("owner_id", userId)
-    .neq("state", "deleted")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-
-  if (!isOwnProfile) {
-    (q as any) = (q as any).eq("state", "published");
+  const precisionGate = await readMemoryPrecisionGate(sc);
+  const precisionEnabled = precisionColumnSelectable(precisionGate);
+  const precisionClamp = precisionClampApplies(precisionGate);
+  const page = await profileMemoryPage(sc, userId, user.id, limit, cursor, precisionEnabled);
+  if (!page.ok) {
+    if (page.error) req.log.error({ err: page.error }, "user memories failed");
+    sendError(res, page.code, "Could not verify this page of memories. Reload to continue.");
+    return;
   }
-
-  if (cursor) {
-    (q as any) = (q as any).lt("created_at", cursor);
-  }
-
-  const { data, error } = await q;
-  if (error) { req.log.error({ err: error }, "user memories failed"); sendError(res, "db_error", error.message); return; }
-
-  const rows = (data ?? []) as any[];
-
-  let visible = rows;
-  if (!isOwnProfile) {
-    const permChecks = await Promise.all(rows.map((m) => canReadMemory(sc, m, user.id, "profile")));
-    visible = rows.filter((_, i) => permChecks[i]);
-  }
+  const visible = page.visible;
 
   // Location protection is applied by `enrichMemories`, which is the single
   // serialization point every LIST response on this surface goes through. Before
@@ -3135,7 +3257,7 @@ router.get("/users/:userId/memories", async (req, res) => {
 
   res.json({
     memories: enriched.rows,
-    nextCursor: visible.length === limit ? (visible[visible.length - 1]?.created_at ?? null) : null,
+    nextCursor: page.nextCursor,
   });
 });
 
@@ -3205,8 +3327,8 @@ async function enrichMemories(
 ): Promise<EnrichedMemories> {
   if (rows.length === 0) return { ok: true, rows: [] };
 
-  const gemCtx = await loadMemoryGemContext(sc, rows); const placedRows = await placesForViewer(sc, rows, viewerId, new Date()); if (!placedRows.ok) { log?.error({ detail: placedRows.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); return { ok: false, table: "memory_corrections" }; } // H-16: every list a non-owner reads
-  const safeRows = placedRows.rows.map((m) => protectMemoryRow(m, gemCtx, viewerId, precisionEnabled));
+  const placedRows = await placesForViewer(sc, rows, viewerId, new Date()); if (!placedRows.ok) { log?.error({ detail: placedRows.detail }, "memories: place corrections unreadable for a non-owner read — refusing rather than showing a place its owner may have rejected"); return { ok: false, table: "memory_corrections" }; } // H-16: every list a non-owner reads
+  const gemCtx = await loadMemoryGemContext(sc, placedRows.rows); const safeRows = placedRows.rows.map((m) => protectMemoryRow(m, gemCtx, viewerId, precisionEnabled));
 
   const ids = rows.map((m) => m.id as string);
   const ownerIds = [...new Set(rows.map((m) => m.owner_id as string))];
@@ -3215,7 +3337,7 @@ async function enrichMemories(
     sc.from("memory_likes").select("memory_id, user_id").in("memory_id", ids),
     sc.from("memory_saves").select("memory_id").eq("user_id", viewerId).in("memory_id", ids),
     sc.from("memory_items")
-      .select("memory_id, media_url, media_type")
+      .select("id, memory_id, media_url, media_type")
       .in("memory_id", ids)
       .eq("position", 0),
     sc.from("profiles").select("id, name, handle, avatar_url").in("id", ownerIds),
@@ -3264,7 +3386,7 @@ async function enrichMemories(
 
   const savedSet = new Set<string>((savedRows.data ?? []).map((r: any) => r.memory_id as string)); const notMine = rows.filter((m) => m.owner_id !== viewerId).map((m) => m.id as string); const hiddenCovers = notMine.length === 0 ? { ok: true as const, keys: new Set<string>() } : await hiddenItemKeys(sc, notMine); if (!hiddenCovers.ok) { log?.error({ detail: hiddenCovers.detail, table: "memory_items" }, "memories: memory_items visibility read failed — refusing rather than serving covers whose audience could not be checked"); return { ok: false, table: "memory_items" }; } // §AM (3672)
   const coverMap: Record<string, { mediaUrl: string; mediaType: string }> = {};
-  for (const r of ((coverRows.data ?? []) as any[]).filter((c) => !hiddenCovers.keys.has(itemKey(c.memory_id, 0)))) {
+  for (const r of ((coverRows.data ?? []) as any[]).filter((c) => !hiddenCovers.keys.has(itemKey(c.id)))) {
     coverMap[r.memory_id] = { mediaUrl: r.media_url, mediaType: r.media_type };
   } const coverRenditions = await withMemoryCoverRenditions(sc, viewerId, coverMap, log as { warn?: (o: object, m: string) => void } | undefined); // H182 (wave 5): list covers select renditions as GET /memories/:id does; the original mediaUrl always stays
 
@@ -3346,11 +3468,11 @@ router.get("/users/:userId/memories/highlights", async (req, res) => {
     return;
   }
 
-  const owned = (rows ?? []) as any[];
-
+  const owned = (rows ?? []) as any[]; const owners = await askOwners(sc, user.id, [userId], req.log, "profile highlights"); if (owners.unreadable) { sendError(res, "degraded_unavailable", "We could not build this profile. Please try again."); return; }
+  if (!owners.isOpen(userId)) { sendError(res, "not_found", "No profile highlights"); return; }
   // §23, per row, BEFORE the builder.
   const verdicts = await Promise.all(
-    owned.map((m) => (m.owner_id === user.id ? Promise.resolve(true) : canReadMemory(sc, m, user.id, "profile"))),
+    owned.map((m) => (m.owner_id === user.id ? Promise.resolve(true) : canReadMemory(sc, m, user.id, "profile", undefined, undefined, owners))),
   );
   const readable = owned.filter((_m, i) => verdicts[i]);
 
@@ -3370,7 +3492,7 @@ router.get("/users/:userId/memories/highlights", async (req, res) => {
 
   const scope = { owner_id: userId, viewer_id: user.id };
   const sourceRows = safeRows as unknown as MemorySourceRow[];
-  const built = definition.build({ scope, memories: sourceRows, tags: [], items: (itemRes.items as any[]).filter((it) => !profileHidden.keys.has(itemKey(it.memory_id, it.position))) as any });
+  const built = definition.build({ scope, memories: sourceRows, tags: [], items: (itemRes.items as any[]).filter((it) => !profileHidden.keys.has(itemKey(it.id))) as any });
   const disclosed = discloseProjectionRows(definition, scope, built as any);
 
   res.json({
@@ -3443,7 +3565,7 @@ router.get("/me/saved-memories", asyncHandler(async (req: any, res: any) => {
     }
     rows.push(...((data ?? []) as any[]));
   }
-
+  const accounts = await askOwners(sc, user.id, rows.map((m) => m.owner_id as string), req.log, "saved memories"); if (accounts.unreadable) { sendError(res, "degraded_unavailable", "We could not load your saved memories. Please try again."); return; }
   // Block check once per owner; `isBlocked` fails CLOSED on an unreadable table.
   const owners = [...new Set(rows.map((m) => m.owner_id as string).filter((o) => o !== user.id))];
   const blockedOwners = new Set<string>();
@@ -3451,7 +3573,7 @@ router.get("/me/saved-memories", asyncHandler(async (req: any, res: any) => {
     if (await isBlocked(sc, user.id, ownerId)) blockedOwners.add(ownerId);
   }
   const readable = await Promise.all(rows.map((m) => (
-    blockedOwners.has(m.owner_id as string) ? Promise.resolve(false) : canReadMemory(sc, m, user.id, "single")
+    blockedOwners.has(m.owner_id as string) ? Promise.resolve(false) : canReadMemory(sc, m, user.id, "single", undefined, undefined, accounts)
   )));
   const byId = new Map(rows.filter((_, i) => readable[i]).map((m) => [m.id as string, m]));
   const visible = order.map((id) => byId.get(id)).filter((m): m is any => Boolean(m));
@@ -3545,6 +3667,10 @@ async function answerExistingTripMemory(req: any, res: any, sc: any, tripId: str
   }
   const existing = ((rows ?? []) as any[])[0];
   if (!existing) return false;
+  if (existing.state === "removed") {
+    sendError(res, "forbidden", "This trip Memory is unavailable.");
+    return true;
+  }
   res.status(200).json({ memory: mapMemory(existing, ownerId), taggedCount: 0, existing: true });
   return true;
 }
@@ -3715,8 +3841,8 @@ async function protectRecapRows(sc: any, rows: any[], viewerId: string): Promise
     }
     withRung = rows.map((r) => (rung.has(r.id) ? { ...r, location_precision: rung.get(r.id) } : r));
   }
-  const gemCtx = await loadMemoryGemContext(sc, withRung); const placed = await placesForViewer(sc, withRung, viewerId, new Date()); if (!placed.ok) return null; // H-16: a crew member's recap shows places through the owner's corrections; unreadable ⇒ the route refuses
-  return placed.rows.map((r) => protectMemoryRow(r, gemCtx, viewerId, precisionClampApplies(gate)));
+  const placed = await placesForViewer(sc, withRung, viewerId, new Date()); if (!placed.ok) return null; // H-16: a crew member's recap shows places through the owner's corrections; unreadable ⇒ the route refuses
+  const gemCtx = await loadMemoryGemContext(sc, placed.rows); return placed.rows.map((r) => protectMemoryRow(r, gemCtx, viewerId, precisionClampApplies(gate)));
 }
 
 // ── POST /memories/:id/items/from-post — census-media MD385, ruling D-26j ─────
@@ -3807,3 +3933,209 @@ router.post("/memories/:id/items/from-post", async (req, res) => {
  * kernel, so the route's own insert tags it, exactly as before 3911.
  */
 const KERNEL_TAG_LIMIT = 1000;
+
+// Cap the work of a single request independently of the owner's timeline.
+// Exhaustion is explicitly unavailable, never proof of an empty audience.
+const PROFILE_SCAN_LIMIT = 500;
+type ProfileCursor = { created: string; id?: string };
+const PROFILE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2})?)?$/;
+const PROFILE_ID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+// Older clients may still hold a timestamp. Keep database precision, including
+// microseconds, and validate both components before constructing a filter.
+function parseProfileCursor(raw: unknown): ProfileCursor | false | null {
+  if (raw === undefined || raw === "") return null;
+  if (typeof raw !== "string") return false;
+  const composite = raw.startsWith("profile:");
+  const parts = composite ? raw.slice(8).split("|") : [raw];
+  const [created, id] = parts;
+  if (!created || !PROFILE_TIMESTAMP.test(created) || !Number.isFinite(Date.parse(created))) return false;
+  if (!composite) return { created };
+  return parts.length === 2 && id && PROFILE_ID.test(id) ? { created, id } : false;
+}
+
+async function profileMemoryPage(
+  sc: any, ownerId: string, viewerId: string, limit: number, cursor: ProfileCursor | null, precision: boolean,
+): Promise<{ ok: true; visible: any[]; nextCursor: string | null }
+  | { ok: false; code: "db_error" | "degraded_unavailable" | "conflict"; error?: unknown }> {
+  const relationships = new Map<string, Promise<boolean>>();
+  const visible: any[] = [];
+  let after = cursor;
+  // Read the last shared row again on continuation. A revoked boundary
+  // invalidates the displayed page. Internal scans advance past hidden rows
+  // without ever returning their identifiers or dates to a viewer.
+  let anchor = cursor?.id;
+  const unavailable = { ok: false, code: "degraded_unavailable" } as const; const owners = await askOwners(sc, viewerId, [ownerId], undefined, "memories of a profile"); if (owners.unreadable) return unavailable;
+  let remaining = PROFILE_SCAN_LIMIT; if (!owners.isOpen(ownerId)) return anchor ? { ok: false, code: "conflict" } : { ok: true, visible: [], nextCursor: null }; // the owner's account: a page that was shown before it closed is over
+  while (remaining > 0) {
+    const batch = Math.min(remaining, Math.max(30, limit + (anchor ? 2 : 1)));
+    let query = sc.from("memories")
+      .select(precision ? MEMORY_SELECT_WITH_PRECISION : MEMORY_SELECT)
+      .eq("owner_id", ownerId).neq("state", "deleted")
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(batch);
+    if (ownerId !== viewerId) query = query.eq("state", "published").neq("visibility", "only_me");
+    if (after?.id) {
+      query = query.or(`created_at.lt.${after.created},and(created_at.eq.${after.created},id.${anchor ? "lte" : "lt"}.${after.id})`);
+    } else if (after) {
+      query = query.lt("created_at", after.created);
+    }
+    const { data, error } = await query;
+    if (error) return { ok: false, code: "db_error", error };
+    if (!Array.isArray(data) || data.length > batch || data.some(row => row?.owner_id !== ownerId)) return unavailable;
+    remaining -= data.length;
+    const checks = await Promise.all(data.map(row => canReadMemory(sc, row, viewerId, "profile", relationships, undefined, owners)));
+    if (anchor && (data[0]?.id !== anchor || !checks[0])) return { ok: false, code: "conflict" };
+    for (let i = anchor ? 1 : 0; i < data.length; i++) {
+      if (!checks[i]) continue;
+      if (visible.length === limit) {
+        const last = visible[limit - 1];
+        const nextCursor = `profile:${last.created_at}|${last.id}`;
+        if (!parseProfileCursor(nextCursor)) return unavailable;
+        return { ok: true, visible, nextCursor };
+      }
+      visible.push(data[i]);
+    }
+    if (data.length < batch) return { ok: true, visible, nextCursor: null };
+    const last = data[data.length - 1];
+    const next = parseProfileCursor(`profile:${last.created_at}|${last.id}`);
+    if (!next || next.id === after?.id) return unavailable;
+    after = next;
+    anchor = undefined;
+  }
+  // Do not describe an incomplete visibility scan as the end of the collection.
+  return unavailable;
+}
+
+import { canonicalStorageObject } from "../lib/mediaUrl.js";
+
+// ── Where a Memory is, for the gem check above ────────────────────────────────
+
+/** A numeric column arrives as a number or as text. */
+const numberOrNull = (value: unknown): number | null => (value == null ? null : Number(value));
+const pointOf = (row: any): GemPoint => ({ lat: numberOrNull(row?.location_lat), lng: numberOrNull(row?.location_lng) });
+const strictestOf = (a: LocationVisibilityTier | null, b: LocationVisibilityTier | null): LocationVisibilityTier | null =>
+  a && b ? stricterTier(a, b) : a ?? b;
+
+/** A whole town or more: its centre says nothing about a place in it. */
+const WIDE_LOCATION_KINDS: readonly string[] = ["country", "region", "city", "town"];
+
+/** The positions of the registry's locations these rows name. Throws when they cannot be read. */
+async function loadNamedLocations(db: SupabaseClient, rows: any[]): Promise<Map<string, GemPoint>> {
+  const ids = [...new Set(rows.map((r) => r?.canonical_location_id).filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const { data, error } = await db.from("canonical_locations").select("id, kind, lat, lng").in("id", ids);
+  if (error) throw error;
+  return new Map(((data ?? []) as any[]).filter((l) => !WIDE_LOCATION_KINDS.includes(l.kind))
+    .map((l) => [String(l.id), { lat: numberOrNull(l.lat), lng: numberOrNull(l.lng) }]));
+}
+
+// ── The public lists and the accounts of their owners ─────────────────────────
+
+import { askOwners } from "../lib/contentOwnerAccounts.js";
+
+type FeedBatch = { ok: true; rows: any[] } | { ok: false; error: { message: string } };
+interface OwnerSets {
+  /** Whose rows the next batch leaves out: blocked, or a closed account. */
+  blockedSet: Set<string>;
+  /** Who was asked about and is open. */
+  openOwners: Set<string>;
+}
+
+/**
+ * Asks for the accounts of one batch's owners, in one read, and sorts them into
+ * the two sets. False when the accounts could not be read: the list then says so,
+ * because it cannot tell a short list from a hidden one.
+ */
+async function openOwnersOf(a: OwnerSets & { sc: any; log: RouteLog; viewerId: string; rows: any[]; where: string }): Promise<boolean> {
+  const ids = a.rows.map((m) => m.owner_id as string).filter((id) => !a.openOwners.has(id));
+  const owners = await askOwners(a.sc, a.viewerId, ids, a.log, a.where);
+  for (const id of ids) (owners.isOpen(id) ? a.openOwners : a.blockedSet).add(id);
+  return !owners.unreadable;
+}
+
+/** The most batches one request reads, and the largest: `memory_public_feed` returns no more than 100. */
+const FEED_ROUNDS = 10;
+const FEED_BATCH_MAX = 100;
+
+/**
+ * One page of the general feed without the memories of closed accounts.
+ *
+ * A page they shortened is filled from behind them. It would otherwise look
+ * like the last page, and one banned person would end everybody's feed.
+ */
+async function readFeedOfOpenOwners(a: OwnerSets & {
+  sc: any; log: RouteLog; viewerId: string; limit: number; cursor: string | null;
+  read: (before: string | null, take: number) => Promise<FeedBatch>;
+}): Promise<{ ok: true; rows: any[]; nextCursor: string | null } | { ok: false; error?: { message: string } }> {
+  const rows: any[] = [];
+  let before = a.cursor;
+  for (let round = 0; round < FEED_ROUNDS; round++) {
+    const take = round === 0 ? a.limit : FEED_BATCH_MAX;
+    const batch = await a.read(before, take);
+    if (!batch.ok) return batch;
+    if (!(await openOwnersOf({ ...a, rows: batch.rows, where: "memories feed" }))) return { ok: false };
+
+    rows.push(...batch.rows.filter((m) => !a.blockedSet.has(m.owner_id as string)));
+    if (rows.length >= a.limit) return { ok: true, rows: rows.slice(0, a.limit), nextCursor: rows[a.limit - 1]?.created_at ?? null };
+    if (!(batch.rows.length >= take)) return { ok: true, rows, nextCursor: null };
+    before = String(batch.rows[batch.rows.length - 1].created_at);
+  }
+  return { ok: true, rows, nextCursor: before }; // still behind closed accounts: the next page goes on from here
+}
+
+import { leaveOut } from "../lib/idParts.js";
+
+/** An approval that comes after the name was taken out of the memory. */
+const TAG_TAKEN_OUT = "This tag was taken out of the memory, so it can't be approved any more.";
+
+import { TAGGING_IS_OFF, memoryKernelClient } from "../lib/memoryCommandBus.js";
+
+/** Without the kernel: an approval across a block is answered as a tag that is not there, as the kernel answers it. */
+async function tagRefusedAcrossBlock(sc: any, viewerId: string, ownerId: string): Promise<{ code: string; message: string } | null> {
+  const among = await blockedAmong(sc, viewerId, [ownerId]);
+  if (!among.ok) return { code: "degraded_unavailable", message: "Your tag could not be updated. Please try again." };
+  return among.blocked.size > 0 ? { code: "not_found", message: "Tag not found" } : null;
+}
+
+/**
+ * The owner deleted this memory before: the same tap again, or one more, is told so. Not for one that was merged into
+ * another: its photos are still there.
+ */
+async function deletedBefore(sc: any, memoryId: string, ownerId: string): Promise<boolean> {
+  const { data, error } = await sc.from("memories").select("id").eq("id", memoryId).eq("owner_id", ownerId).eq("state", "deleted").maybeSingle();
+  if (error || !data) return false;
+  const merged = await sc.from("memory_id_redirects").select("old_memory_id").eq("old_memory_id", memoryId).maybeSingle();
+  return !merged.error && !merged.data;
+}
+
+/** Without the kernel: the approval changed no row. The name was taken out, or the database holds a block between the two. */
+async function whyNotApproved(sc: any, memoryId: string, taggedId: string): Promise<{ code: string; message: string }> {
+  const { data, error } = await sc.from("memory_tags").select("status").eq("memory_id", memoryId).eq("tagged_user_id", taggedId).maybeSingle();
+  if (error) return { code: "degraded_unavailable", message: "Your tag could not be updated. Please try again." };
+  return data?.status === "removed" ? { code: "conflict", message: TAG_TAKEN_OUT } : { code: "not_found", message: "Tag not found" };
+}
+
+/**
+ * The owner took this photo out before. The kernel keeps a record of that. Without the kernel there is none: then a photo that
+ * is in no memory of this owner is gone for them. Whether somebody else has one with this id is never told.
+ */
+async function itemIsGone(sc: any, memoryId: string, itemId: string, ownerId: string): Promise<boolean> {
+  if (await memoryKernelClient(sc)) {
+    const { data, error } = await sc.from("memory_command_receipts").select("command_id").eq("actor_user_id", ownerId).eq("memory_id", memoryId).eq("command_type", "REMOVE_MEDIA").eq("result_json->>id", itemId).limit(1);
+    return !error && Array.isArray(data) && data.length > 0;
+  }
+  const item = await sc.from("memory_items").select("id, memory_id").eq("id", itemId).maybeSingle();
+  if (item.error || !item.data) return !item.error;
+  if (item.data.memory_id === memoryId) return false;
+  const holder = await sc.from("memories").select("id, owner_id").eq("id", item.data.memory_id).maybeSingle();
+  return !holder.error && Boolean(holder.data) && holder.data.owner_id !== ownerId;
+}
+
+/** The Memory of a trip, made once: the look and the write are one step in the database (4475). Null where it does not have that yet. */
+async function insertTripMemoryOnce(sc: any, row: Record<string, unknown>): Promise<{ ok: true; body: any } | { ok: false; http: { code: string; message: string } } | null> {
+  if (typeof sc.rpc !== "function") return null;
+  const { data, error } = await sc.rpc("insert_trip_memory_once", { p_row: row });
+  if (error?.code === "PGRST202" || error?.code === "42883") return null;
+  if (error) return { ok: false, http: { code: "db_error", message: String(error.message) } };
+  return data?.created === true ? { ok: true, body: data.memory } : { ok: false, http: { code: "conflict", message: "This trip already has a memory. Please open the trip again." } };
+}

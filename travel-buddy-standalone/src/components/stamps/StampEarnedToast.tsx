@@ -1,3 +1,5 @@
+import { StampArtwork } from '../StampArtwork.tsx';
+import { toLegacyStamp } from '../../services/passportStampMappers.ts';
 /**
  * StampEarnedToast — bottom-slide celebration toast shown when
  * a new stamp has been earned. Deduplicates seen stamp IDs via
@@ -18,7 +20,10 @@ import { router } from 'expo-router';
 import { Award, X } from 'lucide-react-native';
 import { getMyRecentStamps } from '../../services/stamps.ts';
 import type { PassportStampNew } from '../../services/passportStamps.ts';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { avatar, radius, space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { useAccountKey } from '../../hooks/useAccountKey.ts';
+import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 
 const SEEN_KEY = 'stamp_earned_seen_ids';
 /** Only surface stamps earned within this window of the triggering action. */
@@ -31,7 +36,7 @@ const SOURCE_LABELS: Record<string, string> = {
   safe_return: 'Completed a safe meetup',
   hidden_gem:  'Discovered a hidden gem',
   check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
+  system:      'Awarded by Rumazi',
   manual:      'Manually awarded',
   event:       'Attended an event',
   rent_buddy:  'Rent a Buddy activity',
@@ -78,8 +83,23 @@ export function useStampToast() {
 export function StampEarnedToastProvider({ children }: { children: React.ReactNode }) {
   const [queue, setQueue] = useState<PassportStampNew[]>([]);
   const [current, setCurrent] = useState<PassportStampNew | null>(null);
+  const imprint = useRef(new Animated.Value(1)).current;
   const slideAnim = useRef(new Animated.Value(120)).current;
   const timerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // This hangs above the pages and above what takes them away: what one account earned goes when that account does.
+  const account = useAccountKey();
+  const [shownFor, setShownFor] = useState(account);
+  if (shownFor !== account) {
+    setShownFor(account);
+    setQueue([]);
+    setCurrent(null);
+  }
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    imprint.stopAnimation();
+    slideAnim.setValue(120);
+  }, [account, slideAnim]);
 
   // Respect the OS "reduce motion" setting: skip the slide spring/timing and
   // snap in/out instead (consistent with StampCard's shimmer gate).
@@ -96,6 +116,11 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
     const [next, ...rest] = queue;
     setQueue(rest);
     setCurrent(next);
+    if (reduceMotion.current) imprint.setValue(1);
+    else {
+      imprint.setValue(0);
+      Animated.timing(imprint, {toValue:1,duration:370,useNativeDriver:true}).start();
+    }
     if (reduceMotion.current) {
       slideAnim.setValue(0); // snap in — no motion
     } else {
@@ -134,17 +159,21 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
     // Capture the action timestamp BEFORE the delay so recency is measured from
     // when the triggering action occurred, not when the poll fires.
     const triggeredAt = Date.now();
+    const askedBy = currentAccountKey();
+    const sameAccount = () => currentAccountKey() === askedBy;
     const run = async () => {
+      if (!sameAccount()) return;
       const res = await getMyRecentStamps().catch(() => null);
       if (!res?.ok) return;
       const seen = await getSeenIds();
       for (const stamp of res.data) {
+        if (!sameAccount()) return;
         if (seen.has(stamp.id)) continue;
         // Always mark as seen to prevent stale awards surfacing in future checks.
         await markSeen(stamp.id);
         // Only show a toast if the stamp was earned within ~30s of the action.
         const earnedMs = stamp.earnedAt ? new Date(stamp.earnedAt).getTime() : 0;
-        if (triggeredAt - earnedMs <= RECENT_WINDOW_MS) {
+        if (triggeredAt - earnedMs <= RECENT_WINDOW_MS && sameAccount()) {
           showStampToast(stamp);
         }
       }
@@ -181,10 +210,7 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
   const rarityLabel = rarity ? RARITY_LABEL[rarity] : null;
   const rarityColor = rarity ? RARITY_COLORS[rarity].ring : RARITY_COLORS.common.ring;
 
-  const subText = [rarityLabel, stampName, reason ? `— ${reason}` : '']
-    .filter(Boolean)
-    .join(' · ')
-    .replace(' · —', ' —');
+  const subText = [[rarityLabel, stampName].filter(Boolean).join(', '), reason].filter(Boolean).join('. ');
 
   return (
     <StampToastContext.Provider value={{ showStampToast, checkForNewStamps }}>
@@ -196,23 +222,29 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
           pointerEvents="box-none"
         >
           <View style={styles.inner}>
-            <View style={[styles.iconWrap, { backgroundColor: rarityColor }]}>
-              <Award size={20} color="#fff" />
-            </View>
+            {current.city && !current.isRevoked ? (
+              <Animated.View style={{opacity:imprint,transform:[
+                {scale:imprint.interpolate({inputRange:[0,.72,1],outputRange:[1.6,.91,1]})},
+                {rotate:imprint.interpolate({inputRange:[0,1],outputRange:['-16deg','-5deg']})}
+              ]}}>
+                <StampArtwork stamp={toLegacyStamp(current)} size={84}/>
+              </Animated.View>
+            ) : <View style={[styles.iconWrap, { backgroundColor: rarityColor }]}>
+              <Award size={26} color="#fff" strokeWidth={2.2} />
+            </View>}
 
             <View style={styles.textWrap}>
-              <Text style={styles.title}>Passport Stamp Earned 🌍</Text>
-              <Text style={styles.sub} numberOfLines={1}>
+              <Text style={styles.title}>Passport Stamp Earned</Text>
+              <Text style={styles.sub} numberOfLines={2}>
                 {subText}
               </Text>
+              <Pressable accessibilityRole="button" onPress={handleView} hitSlop={{ top: 4, bottom: 4 }} style={({ pressed }) => [styles.viewBtn, pressed && styles.pressed]}>
+                <Text style={styles.viewBtnText}>View Passport</Text>
+              </Pressable>
             </View>
 
-            <Pressable onPress={handleView} hitSlop={8} style={styles.viewBtn}>
-              <Text style={styles.viewBtnText}>View Passport</Text>
-            </Pressable>
-
-            <Pressable onPress={dismiss} hitSlop={8} style={styles.closeBtn}>
-              <X size={14} color={color.mute} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss stamp notification" onPress={dismiss} hitSlop={{ top: 11, right: 14, bottom: 11, left: 8 }} style={styles.closeBtn}>
+              <X size={18} color={brand.paper} strokeWidth={2.3} />
             </Pressable>
           </View>
         </Animated.View>
@@ -232,35 +264,39 @@ const styles = StyleSheet.create({
   inner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#111110',
-    borderRadius: radius.lg,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    gap: space.sm,
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 480,
+    backgroundColor: brand.ink,
+    borderRadius: corner.card,
+    padding: space.lg,
+    gap: space.lg,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.3,
-    shadowRadius: 8,
+    shadowRadius: 20,
     elevation: 8,
   },
   iconWrap: {
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: color.signal,
+    width: avatar.s56, height: avatar.s56,
+    borderRadius: avatar.s56 / 2,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   textWrap: { flex: 1, minWidth: 0 },
-  title:    { ...t.bodyStrong, color: '#fff', fontSize: 13 },
-  sub:      { ...t.small, color: '#9CA3AF', marginTop: 1 },
+  title:    { fontSize: 19, lineHeight: 23, fontWeight: '800', letterSpacing: -0.55, color: brand.paper },
+  sub:      { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.onInk, marginTop: 3 },
+  pressed:  { opacity: 0.85, transform: [{ scale: 0.975 }] },
   viewBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.sm,
-    backgroundColor: color.signal,
-    flexShrink: 0,
+    alignSelf: 'flex-start',
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+    borderRadius: radius.pill,
+    backgroundColor: brand.orange,
+    marginTop: 12,
   },
-  viewBtnText: { ...t.small, color: '#fff', fontWeight: '700' },
-  closeBtn: { padding: 4, flexShrink: 0 },
+  viewBtnText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  closeBtn: { padding: 4, flexShrink: 0, alignSelf: 'flex-start' },
 });

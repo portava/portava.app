@@ -30,7 +30,7 @@ import { clearSpeechRecognizer, createNativeSpeechRecognizer, installSpeechRecog
 import { useVoiceDictation } from '../../hooks/useVoiceDictation.ts';
 
 // NOTE: exhaustive — the real token helper reaches the Supabase client.
-jest.mock('../../../../services/apiToken.ts', () => ({ freshToken: async () => 'tok' }));
+jest.mock('../../../../services/apiToken.ts', () => ({ freshToken: async () => 'tok' })); jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 
 type Script = { text?: string; confidence?: number; error?: string };
 let script: Script = {};

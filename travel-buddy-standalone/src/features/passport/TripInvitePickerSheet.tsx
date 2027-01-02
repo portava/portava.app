@@ -16,13 +16,22 @@
  * idempotent "already invited/member" answer) — an invite that never reached
  * the server is not an initiated invite.
  */
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator, ScrollView } from 'react-native';
-import { CalendarPlus, Check, MapPin, X } from 'lucide-react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { Check, CloudOff, Luggage } from 'lucide-react-native';
 import { PortavaSheet } from '../../components/ui/PortavaSheet.tsx';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
-import { sendTripInvite } from '../../services/friends.ts';
-import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
+import { tripWindowEnded, tripExpiryTime } from '../../lib/tripCalendar.ts';
+import { useNotificationScope } from '../../hooks/useNotificationScope.ts';
+import { intentKey } from '../trips/shared/tripApi.ts';
+import { completeTripRoster, getTripMembers, type FriendResult, tripInviteOutcome, type TripInviteReceipt, sendTripInvite } from '../../services/friends.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { cityPhotoUri } from '../../lib/visuals/cityPhotos.ts';
+import { formatTripDateRange } from '../../lib/tripDateFormat.ts';
+import { CityPhoto } from '../../components/ui/CityPhoto.tsx';
+import { DANGER } from '../../components/ui/formKit.tsx';
+import { SHEET_PAD, SheetButton, SheetHeader, SheetMessage, SheetSkeleton } from '../../components/ui/SheetParts.tsx';
+import { sceneFor } from '../../components/trips/TripPass.tsx';
 import { trackTripInviteFromPassport } from './passportTelemetry.ts';
 
 export interface TripInvitePickerSheetProps {
@@ -36,12 +45,12 @@ export interface TripInvitePickerSheetProps {
   viewerUserId: string | null;
   /** Test/DI seams — default to the real services. */
   loadTrips?: () => Promise<TripRow[]>;
-  invite?: (tripId: string, userId: string) => Promise<{ ok: boolean; data: { status: string } | null }>;
+  invite?: (tripId: string, userId: string) => Promise<FriendResult<TripInviteReceipt>>;
   /** Where the sheet was opened from. Passport (the default) emits §32 trip_invite_from_passport; search (census G135) does not. */
   source?: 'passport' | 'search';
 }
 
-type RowState = 'idle' | 'sending' | 'invited' | 'already' | 'failed';
+type RowState = 'idle' | 'sending' | 'invited' | 'already' | 'pending' | 'check' | 'failed';
 
 const STATUS_CLOSED = new Set(['completed', 'cancelled', 'canceled', 'archived']);
 
@@ -50,124 +59,149 @@ export function selectInvitableTrips(trips: TripRow[], viewerUserId: string | nu
   if (!viewerUserId) return [];
   return trips
     .filter((tr) => tr.ownerId === viewerUserId)
-    .filter((tr) => !STATUS_CLOSED.has(String(tr.status ?? '').toLowerCase()));
+    .filter((tr) => !tripWindowEnded(tr) && !STATUS_CLOSED.has(String(tr.status ?? '').toLowerCase()));
 }
 
 function tripMeta(tr: TripRow): string {
   const place = [tr.destinationCity, tr.destinationCountry].filter((x): x is string => !!x).join(', ');
-  const dates = tr.startDate ? (tr.endDate && tr.endDate !== tr.startDate ? `${tr.startDate} – ${tr.endDate}` : tr.startDate) : null;
+  const dates = tr.startDate ? formatTripDateRange(tr.startDate, tr.endDate === tr.startDate ? null : tr.endDate).replace(' – ', ' to ') : null;
   return [place, dates].filter(Boolean).join(' · ');
 }
 
-export function TripInvitePickerSheet({
+export function TripInvitePickerSheet(props: TripInvitePickerSheetProps) {
+  if (!props.visible || !props.viewerUserId || !props.subjectId || props.viewerUserId === props.subjectId) return null;
+  return <InviteForTraveler key={JSON.stringify([props.viewerUserId,props.subjectId,props.source])} {...props} />;
+}
+
+function InviteForTraveler({
   visible,
   onClose,
   subjectId,
   subjectName,
   viewerUserId,
-  loadTrips = listMyTrips,
-  invite = sendTripInvite,
+  loadTrips,
+  invite,
   source = 'passport',
 }: TripInvitePickerSheetProps) {
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rows, setRows] = useState<Record<string, RowState>>({});
 
+  const scope = useNotificationScope();
+  const origin = useRef(scope).current;
+  const allowed = origin === scope && scope.owner?.ownerId === viewerUserId && scope.isCurrent();
+  const sequence = useRef(0);
+  const busy = useRef(new Set<string>());
+  const settled = useRef(new Set<string>());
+  const uncertain = useRef(new Set<string>());
+  const keys = useRef(new Map<string,string>());
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => { if (!allowed) onClose(); }, [allowed, onClose]);
   const load = useCallback(async () => {
+    if (!allowed || !origin.isCurrent()) return;
+    const ticket = ++sequence.current;
+    const current = () => ticket === sequence.current && origin.isCurrent();
     setLoadError(null);
     setTrips(null);
     try {
-      const all = await loadTrips();
-      setTrips(selectInvitableTrips(all, viewerUserId));
+      const all = await (loadTrips ? loadTrips() : listMyTrips({isCurrent: current}));
+      if (current()) setTrips(selectInvitableTrips(all, viewerUserId));
     } catch {
+      if (!current()) return;
       setLoadError("Couldn't load your trips.");
       setTrips([]);
     }
-  }, [loadTrips, viewerUserId]);
-
+  }, [allowed, origin, loadTrips, viewerUserId]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    if (!visible) return;
-    setRows({});
-    void load();
-  }, [visible, load]);
+    const next = (trips ?? []).reduce((t, trip) => {
+      const end = tripExpiryTime(trip);
+      return end && end > now ? Math.min(end,t) : t;
+    }, Infinity);
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(2147483647, Math.max(1, next - Date.now())));
+    return () => clearTimeout(timer);
+  }, [trips, now]);
 
-  const handleInvite = useCallback(async (tripId: string) => {
-    setRows((r) => ({ ...r, [tripId]: 'sending' }));
-    let next: RowState = 'failed';
+  async function handleInvite(trip: TripRow) {
+    const tripId = trip.id;
+    const ticket = sequence.current;
+    const current = () => ticket === sequence.current && origin.isCurrent() && !tripWindowEnded(trip);
+    if (!current() || busy.current.has(tripId) || settled.current.has(tripId)) return;
+    busy.current.add(tripId);
+    setRows(r => ({ ...r, [tripId]: 'sending' }));
+    let next: RowState = 'check';
     try {
-      const res = await invite(tripId, subjectId);
-      if (res.ok) {
-        next = res.data?.status === 'already_member' ? 'already' : 'invited';
-        // §32: the invite reached the server — that is an initiated invite.
-        if (source === 'passport') trackTripInviteFromPassport(subjectId);
+      if (uncertain.current.has(tripId)) {
+        const result = await getTripMembers(tripId, {isCurrent: current});
+        if (!current()) return;
+        if (result.ok && completeTripRoster(result.data)) {
+          next = result.data.members.some(m => m.id === subjectId) ? 'already'
+            : result.data.invited.some(m => m.id === subjectId) ? 'pending' : 'idle';
+        }
+      } else {
+        const key = keys.current.get(tripId) ?? intentKey('invite');
+        keys.current.set(tripId, key);
+        const res = await (invite ? invite(tripId, subjectId) : sendTripInvite(tripId, subjectId, current, key));
+        if (!current()) return;
+        const outcome = res.ok ? tripInviteOutcome(res.data,tripId,subjectId) : 'unknown';
+        if (outcome !== 'unknown') {
+          next = outcome === 'created' ? 'invited' : outcome === 'member' ? 'already' : 'pending';
+          if (source === 'passport') trackTripInviteFromPassport(subjectId);
+        } else if (!res.ok && (res.errorKind === 'invalid_payload' || res.errorKind === 'not_found'
+          || res.errorKind === 'forbidden' || res.errorKind === 'unauthenticated')) {
+          next = 'failed';
+        }
       }
-    } catch {
-      next = 'failed';
-    }
-    setRows((r) => ({ ...r, [tripId]: next }));
-  }, [invite, subjectId, source]);
+    } catch { /* Reconcile an uncertain outcome before offering another send. */ }
+    finally { busy.current.delete(tripId); }
+    if (!current()) return;
+    if (next === 'check') uncertain.current.add(tripId);
+    else uncertain.current.delete(tripId);
+    if (next === 'invited' || next === 'already' || next === 'pending') settled.current.add(tripId);
+    setRows(r => ({ ...r, [tripId]: next }));
+  }
 
+  if (!allowed) return null;
+  const openTrips = trips?.filter(trip => !tripWindowEnded(trip, now)) ?? [];
   const name = subjectName?.trim() || 'this traveler';
 
   return (
     <PortavaSheet visible={visible} onClose={onClose} accessibilityLabel="Invite to trip" testID="trip-invite-picker">
-      <View style={s.header}>
-        <View style={s.titleRow}>
-          <CalendarPlus size={icon.s18} color={color.ink} />
-          <Text style={s.title}>Invite to a trip</Text>
-        </View>
-        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" testID="trip-invite-close">
-          <X size={icon.s20} color={color.ink} />
-        </Pressable>
-      </View>
-      <Text style={s.sub}>Pick one of your trips to invite {name} to.</Text>
+      <SheetHeader title="Invite to a trip" subtitle={`Pick one of your trips to invite ${name} to.`} onClose={onClose} closeTestID="trip-invite-close" />
 
       {trips === null ? (
-        <View style={s.center} testID="trip-invite-loading"><ActivityIndicator color={color.signal} /></View>
+        <View testID="trip-invite-loading"><SheetSkeleton rows={3} round={false} label="Loading your trips" /></View>
       ) : loadError ? (
-        <View style={s.center}>
-          <Text style={s.emptyText}>{loadError}</Text>
-          <Pressable style={s.retryBtn} onPress={() => void load()} accessibilityRole="button" testID="trip-invite-retry">
-            <Text style={s.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : trips.length === 0 ? (
-        <View style={s.center} testID="trip-invite-empty">
-          <Text style={s.emptyTitle}>No trips you can invite to</Text>
-          <Text style={s.emptyText}>Only trips you host can send invitations. Create a trip first, then invite {name}.</Text>
-        </View>
+        <SheetMessage icon={CloudOff} failed title={loadError} action={{ label: 'Retry', onPress: () => void load(), testID: 'trip-invite-retry' }} />
+      ) : openTrips.length === 0 ? (
+        <SheetMessage
+          icon={Luggage} testID="trip-invite-empty" title="No trips you can invite to"
+          text={`Only trips you host can send invitations. Create a trip first, then invite ${name}.`}
+        />
       ) : (
         <ScrollView style={s.list} contentContainerStyle={s.listContent} showsVerticalScrollIndicator={false}>
-          {trips.map((tr) => {
+          {openTrips.map((tr) => {
             const state = rows[tr.id] ?? 'idle';
-            const done = state === 'invited' || state === 'already';
+            const done = state === 'invited' || state === 'already' || state === 'pending';
+            const label = state === 'already' ? 'Already on trip' : state === 'pending' ? 'Already invited' : 'Invited';
             return (
               <View key={tr.id} style={s.row} testID={`trip-invite-row-${tr.id}`}>
-                <View style={s.rowIcon}><MapPin size={icon.s16} color={color.ink} /></View>
-                <View style={s.rowText}>
-                  <Text style={s.rowTitle} numberOfLines={1}>{tr.title}</Text>
-                  {tripMeta(tr) ? <Text style={s.rowMeta} numberOfLines={1}>{tripMeta(tr)}</Text> : null}
-                  {state === 'failed' ? <Text style={s.rowError}>Couldn't send — try again</Text> : null}
+                <CityPhoto {...(cityPhotoUri(tr.destinationCity) ? { city: tr.destinationCity } : { scene: sceneFor(tr.id) })} width={220} height={260} shade="none" style={s.photo} />
+                <View style={s.words}>
+                  <Text style={s.title}>{tr.title}</Text>
+                  {tripMeta(tr) ? <Text style={s.meta}>{tripMeta(tr)}</Text> : null}
+                  {state === 'failed' ? <Text style={s.failed}>Couldn't send. Try again.</Text> : null}
+                  <SheetButton
+                    small tone={done ? 'quiet' : state === 'check' ? 'ink' : 'main'} icon={done ? Check : undefined}
+                    label={done ? label : state === 'check' ? 'Check guest list' : state === 'failed' ? 'Retry' : 'Invite'}
+                    accessibilityLabel={done ? label : state === 'check' ? 'Check guest list' : `Invite to ${tr.title}`}
+                    accessibilityState={{ disabled: state === 'sending' || done, busy: state === 'sending' }}
+                    onPress={() => void handleInvite(tr)} disabled={state === 'sending' || done} busy={state === 'sending'}
+                    testID={`trip-invite-btn-${tr.id}`} style={done ? s.settled : s.button}
+                  />
                 </View>
-                <Pressable
-                  style={[s.inviteBtn, done && s.inviteBtnDone]}
-                  onPress={() => void handleInvite(tr.id)}
-                  disabled={state === 'sending' || done}
-                  accessibilityRole="button"
-                  accessibilityLabel={done ? 'Invited' : `Invite to ${tr.title}`}
-                  testID={`trip-invite-btn-${tr.id}`}
-                >
-                  {state === 'sending' ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : done ? (
-                    <>
-                      <Check size={icon.s14} color={color.ink} />
-                      <Text style={s.inviteBtnDoneText}>{state === 'already' ? 'Already on trip' : 'Invited'}</Text>
-                    </>
-                  ) : (
-                    <Text style={s.inviteBtnText}>{state === 'failed' ? 'Retry' : 'Invite'}</Text>
-                  )}
-                </Pressable>
               </View>
             );
           })}
@@ -178,38 +212,17 @@ export function TripInvitePickerSheet({
 }
 
 const s = StyleSheet.create({
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xs,
-  },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.title, color: color.ink, fontWeight: '800' },
-  sub: { ...t.small, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.sm },
-  center: { alignItems: 'center', justifyContent: 'center', paddingVertical: space.xl, paddingHorizontal: space.lg, gap: space.sm },
-  emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  emptyText: { ...t.small, color: color.mute, textAlign: 'center' },
-  retryBtn: { marginTop: space.xs, paddingVertical: 8, paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: color.ink },
-  retryText: { ...t.small, color: '#fff', fontWeight: '700' },
-  list: { maxHeight: 420 },
-  listContent: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.sm },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    padding: space.md, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper,
-  },
-  rowIcon: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: color.haze },
-  rowText: { flex: 1, gap: 2 },
-  rowTitle: { ...t.bodyStrong, color: color.ink },
-  rowMeta: { ...t.small, color: color.mute },
-  rowError: { ...t.small, color: '#B91C1C' },
-  inviteBtn: {
-    minWidth: 76, minHeight: 36, paddingHorizontal: 12,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
-    borderRadius: radius.pill, backgroundColor: color.ink,
-  },
-  inviteBtnDone: { backgroundColor: color.haze },
-  inviteBtnText: { ...t.small, color: '#fff', fontWeight: '700' },
-  inviteBtnDoneText: { ...t.small, color: color.ink, fontWeight: '700' },
+  list: { maxHeight: 460 },
+  listContent: { paddingHorizontal: SHEET_PAD, paddingBottom: 12, gap: 18 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  photo: { width: 92, height: 118, borderRadius: 22 },
+  words: { flex: 1, gap: 2 },
+  title: { ...voice.card, color: brand.ink },
+  meta: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  failed: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: DANGER },
+  button: { marginTop: 8, minHeight: 44 },
+  /** Done is told, not dimmed. */
+  settled: { marginTop: 8, opacity: 1 },
 });
 
 export default TripInvitePickerSheet;

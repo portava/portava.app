@@ -12,30 +12,23 @@
  * 404 and a refused write answers an error, and both are shown on the row.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RefreshControl, Text } from 'react-native';
 import { router } from 'expo-router';
+import { Check, X } from 'lucide-react-native';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   listGuideApplications,
   setGuideStatus,
   type GuideApplication,
   type GuideStatus,
 } from '../../src/services/adminConsole';
-import {
-  AdminButton,
-  AdminEmpty,
-  AdminError,
-  AdminHeader,
-  AdminLoading,
-  adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts';
+import { AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminLoading, AdminNotice, AdminRecord, AdminScroll, StatusWord, adminLook } from '../../src/components/admin/AdminKit'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: GuideApplication[] };
 
 export default function AdminLocalGuidesScreen() {
-  const insets = useSafeAreaInsets();
   const { isAuthed, loading: sessionLoading } = useSession();
   useRequireAdmin();
 
@@ -52,7 +45,7 @@ export default function AdminLocalGuidesScreen() {
   const load = useCallback(async () => {
     setData({ state: 'loading' });
     const r = await listGuideApplications();
-    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The local guides could not be loaded.') });
   }, []);
 
   useEffect(() => {
@@ -72,18 +65,17 @@ export default function AdminLocalGuidesScreen() {
     const r = await setGuideStatus(userId, status);
     setBusyId(null);
     if (!r.ok) {
-      setRowError((e) => ({ ...e, [userId]: r.error }));
+      setRowError((e) => ({ ...e, [userId]: staffErrorCopy(r.error, 'The decision was not saved.') }));
       return;
     }
-    setDone(status === 'active' ? 'Approved — their guide profile is now public.' : 'Declined.');
+    setDone(status === 'active' ? 'Approved. Their guide profile is now public.' : 'Declined.');
     setData((d) => (d.state === 'ready' ? { state: 'ready', rows: d.rows.filter((g) => g.user_id !== userId) } : d));
   }, []);
 
   return (
-    <View style={[a.screen, { paddingTop: insets.top }]}>
-      <AdminHeader title="Local guides" subtitle="Approve or decline guide applications" />
-      <ScrollView contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
-        {!!done && <Text style={a.notice} accessibilityLiveRegion="polite" testID="guides-done">{done}</Text>}
+    <ConsolePage title="Local guides" subtitle="Approve or decline guide applications">
+      <AdminScroll refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+        {!!done && <AdminNotice tone="good" polite testID="guides-done">{done}</AdminNotice>}
         {data.state === 'loading' && <AdminLoading testID="guides-loading" />}
         {data.state === 'error' && (
           <AdminError message={`Couldn't load guide applications: ${data.message}`} onRetry={() => void load()} testID="guides-error" />
@@ -92,23 +84,28 @@ export default function AdminLocalGuidesScreen() {
           <AdminEmpty message="No guide applications are waiting." testID="guides-empty" />
         )}
         {data.state === 'ready' && data.rows.map((g) => (
-          <View key={g.user_id} style={a.card} testID={`guide-${g.user_id}`}>
-            <Text style={a.mono} selectable>{g.user_id}</Text>
-            <Text style={a.meta}>
-              {(g.city_expertise ?? []).length > 0 ? `Knows: ${(g.city_expertise ?? []).join(', ')}` : 'No cities listed'}
-              {` · ${g.contribution_count} contribution${g.contribution_count === 1 ? '' : 's'}`}
-            </Text>
-            <Text style={a.meta}>Applied {new Date(g.created_at).toLocaleDateString()}</Text>
-            <View style={a.row}>
-              <AdminButton label="Approve" tone="primary" disabled={busyId === g.user_id} testID={`guide-approve-${g.user_id}`}
+          <AdminRecord
+            key={g.user_id} testID={`guide-${g.user_id}`}
+            title={(g.city_expertise ?? []).length > 0 ? `Knows: ${(g.city_expertise ?? []).join(', ')}` : 'No cities listed'}
+            status={<StatusWord state="pending" label="Applied" />}
+            side={<AdminFacts facts={[
+              ['Contributions', `${g.contribution_count} contribution${g.contribution_count === 1 ? '' : 's'}`],
+              ['Applied', dayOnly(g.created_at)],
+            ]} />}
+            decision={<>
+            <AdminActions>
+              <AdminButton label="Approve" tone="primary" icon={Check} disabled={busyId === g.user_id} testID={`guide-approve-${g.user_id}`}
                 onPress={() => void decide(g.user_id, 'active')} />
-              <AdminButton label="Decline" tone="danger" disabled={busyId === g.user_id} testID={`guide-decline-${g.user_id}`}
+              <AdminButton label="Decline" tone="danger" icon={X} disabled={busyId === g.user_id} testID={`guide-decline-${g.user_id}`}
                 onPress={() => void decide(g.user_id, 'demoted')} />
-            </View>
-            {!!rowError[g.user_id] && <Text style={a.formError} accessibilityRole="alert">Not changed: {rowError[g.user_id]}</Text>}
-          </View>
+            </AdminActions>
+            {!!rowError[g.user_id] && <Text style={adminLook.error} accessibilityRole="alert">Not changed: {rowError[g.user_id]}</Text>}
+            </>}
+          >
+            <Text style={adminLook.code} selectable>{g.user_id}</Text>
+          </AdminRecord>
         ))}
-      </ScrollView>
-    </View>
+      </AdminScroll>
+    </ConsolePage>
   );
 }

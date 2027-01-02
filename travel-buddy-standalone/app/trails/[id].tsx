@@ -4,14 +4,14 @@
  */
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useIsFocused } from '@react-navigation/native';
 import { useSession } from '../../src/context/SessionContext.tsx';
 
-import { AppHeader } from '../../src/components/ui/AppHeader';
+import { Route as RouteIcon } from 'lucide-react-native'; import { PageProblem } from '../../src/components/place/PageProblem.tsx';
 import { firstParam } from '../../src/lib/routeParams.ts';
 import { TrailDetailView } from '../../src/features/discovery/trails/TrailDetailView.tsx';
-import { color } from '../../src/theme/tokens';
+import { brand } from '../../src/theme/brand.ts';
 
 export default function TrailScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
@@ -20,10 +20,9 @@ export default function TrailScreen() {
   const { userId } = useSession();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Trail" onBack={router.back} />
-      {id ? <TrailDetailView key={`${userId ?? 'guest'}:${id}`} trailId={id} visible={focused} onNavigate={(href) => router.push(href as never)} /> : null}
+      {id ? <TrailDetailView onBack={() => returnToPreviousScreen('/trails')} key={`${userId ?? 'guest'}:${id}`} trailId={id} visible={focused} onNavigate={(href) => router.push(href as never)} /> : <PageProblem name="Trail" icon={RouteIcon} words="This Trail couldn't be opened. The link names none." onBack={() => returnToPreviousScreen('/trails')} />}
     </View>
   );
 }
 
-const s = StyleSheet.create({ root: { flex: 1, backgroundColor: color.paper } });
+const s = StyleSheet.create({ root: { flex: 1, backgroundColor: brand.paper } });

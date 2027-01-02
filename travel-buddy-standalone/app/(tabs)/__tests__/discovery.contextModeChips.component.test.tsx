@@ -10,8 +10,13 @@
 
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+// NOTE: intentionally exhaustive — the real observer, with a login of the test.
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
+import { noteShareSheet } from '../../../src/hooks/useUnderShareSheet';
+import { noteDiscoveryViewer, setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 import DiscoveryHub from '../discovery.tsx';
-import { color } from '../../../src/theme/tokens';
+import { brand } from '../../../src/theme/brand';
 import { getDiscoveryCategoryCounts } from '../../../src/services/discovery';
 import { listMyTrips } from '../../../src/services/trips';
 
@@ -171,9 +176,9 @@ jest.mock('../../../src/components/discovery/PlaceDetailSheet',      () => ({ Pl
 // consumer of contextMode, and prop capture works even when this
 // renderer's visual commits stall (renders still execute).
 jest.mock('../../../src/components/discovery/ForYouTab', () => ({
-  ForYouTab: (props: { contextMode?: string }) => {
+  ForYouTab: (props: { contextMode?: string; strips?: React.ReactNode }) => {
     mockForYouModes.push(props.contextMode);
-    return null;
+    return props.strips || null;
   },
 }));
 // NOTE: intentional stub — not under test here.
@@ -220,6 +225,19 @@ describe('DiscoveryHub — context mode chips', () => {
     expect(listMyTrips).not.toHaveBeenCalled();
   });
 
+  // The viewer of a highlight hangs on a card of this page, and an iPhone freezes when that goes under the share sheet.
+  it('the page does not start anew under the share sheet when a login cannot be renewed for a moment, only after it', async () => {
+    setDiscoveryViewerFromSession('user-test-1'); seedObservedOwnerSession('user-test-1', 'phone');
+    const view = await render(<DiscoveryHub />);
+    await fireEvent.press(view.getByTestId('icon-SlidersHorizontal'));
+    await act(async () => { noteShareSheet(true); });
+    await act(async () => { noteDiscoveryViewer('anon'); });
+    expect(view.queryByText('Near Me')).not.toBeNull();
+    await act(async () => { noteShareSheet(false); });
+    expect(view.queryByText('Near Me')).toBeNull();
+    disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null);
+  });
+
   // NOTE (standalone fork): unlike the mobile tree, this screen has no
   // dimmed-chip / city-picker / nudge-banner behaviour — the context chips
   // live inside the collapsible filters panel ({filtersExpanded && ...} in
@@ -237,7 +255,7 @@ describe('DiscoveryHub — context mode chips', () => {
   // mobile tree (artifacts/travel-buddy, archived at bc1bef404), where the chips
   // rendered un-gated.
   it('expanding filters reveals always-enabled chips wired to contextMode', async () => {
-    const ACTIVE_BG = color.signal + '14';
+    const ACTIVE_BG = brand.ink;
 
     const view = await render(<DiscoveryHub />);
     await act(async () => {});
@@ -246,11 +264,15 @@ describe('DiscoveryHub — context mode chips', () => {
     // already receives the default mode.
     expect(view.queryByText('Near Me')).toBeNull();
     expect(mockForYouModes).toContain('in_city');
+    expect(view.getByText(/Featured by Rumazi/)).toBeTruthy();
 
     // Expand the filters panel (SlidersHorizontal toggle button —
     // fireEvent.press walks up from the icon stub to the Pressable).
     fireEvent.press(view.getByTestId('icon-SlidersHorizontal'));
     await act(async () => {});
+
+    // Open filters take the room of the banner and the strips: with both, no list was left on a phone.
+    expect(view.queryByText(/Featured by Rumazi/)).toBeNull();
 
     // All chips render; default mode is 'in_city' → 'In City' is active,
     // others are not, and nothing here is disabled or city-picker-gated.

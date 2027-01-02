@@ -1,3 +1,6 @@
+import { readableFronts } from "../services/passport/stampStyles.js";
+import { publicPassportSheet } from "./stampShowcase.js";
+import { renderStampFront } from "../lib/stamps/renderStampFront.mjs";
 import { Router } from "express";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -6,7 +9,7 @@ import { getServiceClient } from "../lib/supabase";
 import { stampOverlayCol, feedVariantCol } from "../lib/postMediaOverlay";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { resolveProfileVisibility, extractBearerToken } from "../lib/profileVisibility";
-import { nameVisibleFor } from "../lib/publicIdentity";
+import { nameVisibleFor } from "../lib/publicIdentity"; import { withoutLimited } from "../lib/buddyOfferAudience.js";
 import type { StampPalette } from "../lib/stamps/composition/identities";
 import {
   toPrivateProfilePreview,
@@ -23,7 +26,7 @@ import {
   toCallerContext,
 } from "../services/passport/PassportProjectionService.js";
 import { PASSPORT_STATIC_MAX_AGE } from "../services/passport/PassportProjectionService.js";
-import { buildSharedContext } from "../services/passport/SharedContextService.js";
+import { buildSharedContext } from "../services/passport/SharedContextService.js"; import { passportAudience } from "../services/passport/PassportAudience.js";
 import { buildJourneys } from "../services/passport/PassportJourneyService.js";
 import { buildYearbook } from "../services/passport/PassportYearbookService.js";
 import { writeTravelDnaPref } from "../services/passport/PassportTravelIdentityService.js"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility.js"; // lead ruling P-T1a
@@ -60,7 +63,7 @@ const PUBLIC_PROFILE_COLUMNS_FALLBACK =
   "id, username, name, bio, avatar_url, home_city, home_country, travel_style, interests, verified, verification_status, verified_at, passport_visibility, created_at, show_profile_picture_publicly";
 
 const PUBLIC_POSTCARD_COLUMNS =
-  "id, post_id, user_id, media_url, caption, location_name, location_city, location_country, location_verified, stamp_eligible, visibility, status, pinned_at, note, created_at";
+  "id, post_id, user_id, media_url, location_name, location_city, location_country, location_verified, stamp_eligible, visibility, status, pinned_at, note, created_at"; // no caption: a card says what its post says now (lib/postcardRelease)
 
 /** Fallback: select everything; mapPostcard handles missing fields with ?? null. */
 const PUBLIC_POSTCARD_COLUMNS_FALLBACK = "*";
@@ -332,11 +335,11 @@ router.get("/users/:username/passport", async (req, res) => {
       .eq("admin_status", "active")
       .maybeSingle();
 
-    if (bp) {
+    if (bp && await isFlagEnabled(sc, "rent_buddy_enabled") && (await withoutLimited(sc, viewerId, [bp], () => targetId))?.length) { // no offer while Rent a Buddy is switched off, nor that of somebody an administrator closed
       // available_now lives on rent_buddy_profiles itself (not rent_buddy_availability)
       const { data: avail } = await sc
         .from("rent_buddy_profiles")
-        .select("available_now")
+        .select("available_now, available_now_until")
         .eq("id", (bp as any).id)
         .maybeSingle();
 
@@ -348,7 +351,7 @@ router.get("/users/:username/passport", async (req, res) => {
         rating: (bp as any).average_rating != null ? Number((bp as any).average_rating) : null,
         reviewCount: (bp as any).review_count ?? 0,
         responseTime: (bp as any).response_time_h != null ? Number((bp as any).response_time_h) : null,
-        availableNow: Boolean((avail as any)?.available_now),
+        availableNow: isAvailableNow(avail as any),
         startingPrice: (bp as any).hourly_rate_usd != null ? Number((bp as any).hourly_rate_usd) : null,
       };
     }
@@ -415,7 +418,7 @@ router.get("/users/:username/passport", async (req, res) => {
       // Passport lane, 2026-10-03.
       //
       // The client renders the null as "—", never as 0.
-      stampsEarned = await measureStampsEarned(sc, targetId);
+      if (isMe || viewer.can_view_stamps === true) stampsEarned = await measureStampsEarned(sc, targetId);
     })(),
   ]);
 
@@ -517,37 +520,37 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     return;
   }
 
-  let { data: postcards, error: postcardErr } = await sc
-    .from("passport_postcards")
-    .select(PUBLIC_POSTCARD_COLUMNS)
-    .eq("user_id", profile.id)
-    .eq("status", "active")
-    .eq("visibility", "public")
-    .order("pinned_at", { ascending: false, nullsFirst: false })
-    .order("created_at", { ascending: false })
-    .limit(50);
-
-  if (postcardErr && (postcardErr as any).code === "42703") {
-    const fb = await sc
+  // Others get the copies whose post is out for everybody now (lib/postcardRelease). What is left out does not
+  // use up the length of the wall: it is read on until it is full or there is nothing more.
+  const WALL = 50; const postcards: any[] = []; const placeWithheldPostIds = new Map<string, PlaceWithheld>();
+  for (let from = 0, more = true; more && postcards.length < WALL; from += WALL) {
+    const part = (query: any) => (from === 0 ? query.limit(WALL) : query.range(from, from + WALL - 1));
+    let page = await part(sc
+      .from("passport_postcards")
+      .select(PUBLIC_POSTCARD_COLUMNS)
+      .eq("user_id", profile.id).eq("status", "active").eq("visibility", "public")
+      .order("pinned_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false }).order("id"));
+    if (page.error?.code === "42703") page = await part(sc
       .from("passport_postcards")
       .select(PUBLIC_POSTCARD_COLUMNS_FALLBACK)
-      .eq("user_id", profile.id)
-      .eq("status", "active")
-      .eq("visibility", "public")
-      .order("created_at", { ascending: false })
-      .limit(50);
-    postcards = fb.data as any;
-    postcardErr = fb.error;
+      .eq("user_id", profile.id).eq("status", "active").eq("visibility", "public")
+      .order("created_at", { ascending: false }).order("id"));
+    if (page.error) {
+      req.log.error({ err: page.error }, "Failed to list public postcards");
+      sendError(res, "db_error", page.error.message);
+      return;
+    }
+    const rows: any[] = page.data ?? []; const ids = rows.map((r) => r.post_id);
+    if (isMe) { const own = await postTexts(sc, ids); if (own.unread) { sendError(res, "db_error", POSTCARD_TEXTS_UNREAD); return; } postcards.push(...asPostSays(rows, own.says)); break; }
+    const [placeWithheld, notOut] = await Promise.all([postcardPostIdsWithPlaceWithheld(sc, ids, viewerId), postsNotOut(sc, ids)]);
+    for (const [id, what] of placeWithheld) placeWithheldPostIds.set(id, what);
+    postcards.push(...asPostSays(rows.filter((r) => !notOut.ids.has(r.post_id)), notOut.says)); more = rows.length === WALL && !notOut.unread;
   }
-
-  if (postcardErr) {
-    req.log.error({ err: postcardErr }, "Failed to list public postcards");
-    sendError(res, "db_error", postcardErr.message);
-    return;
-  }
+  postcards.length = Math.min(postcards.length, WALL);
 
   // Batch-fetch structured media for all returned postcards (fail-open)
-  const postIds = (postcards ?? []).map((r: any) => r.post_id).filter(Boolean) as string[];
+  const postIds = postcards.map((r: any) => r.post_id).filter(Boolean) as string[];
   let publicMediaByPostId: Record<string, any[]> = {};
   if (postIds.length > 0) {
     try {
@@ -563,10 +566,10 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     } catch { /* fail-open: missing media is better than a 500 */ }
   }
 
-  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
-    postcards: (postcards ?? []).map((r) => ({
+  res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
+    postcards: postcards.map((r) => ({
       ...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),
-      media: buildMediaArray(publicMediaByPostId[r.post_id] ?? []),
+      media: postcardMediaForViewer(buildMediaArray(publicMediaByPostId[r.post_id] ?? []), r.post_id, placeWithheldPostIds),
     })),
   });
 });
@@ -581,7 +584,7 @@ router.get("/me/passport/postcards", async (req, res) => {
   const { client, user } = auth;
 
   const OWNER_POSTCARD_COLUMNS =
-    "id, post_id, user_id, media_url, caption, location_name, location_city, location_country, location_verified, stamp_eligible, stamp_reason, verification_method, visibility, status, pinned_at, note, created_at";
+    "id, post_id, user_id, media_url, location_name, location_city, location_country, location_verified, stamp_eligible, stamp_reason, verification_method, visibility, status, pinned_at, note, created_at";
 
   /** Fallback: select everything; mapper handles missing fields with ?? null. */
   const OWNER_POSTCARD_COLUMNS_FALLBACK = "*";
@@ -613,7 +616,7 @@ router.get("/me/passport/postcards", async (req, res) => {
   }
 
   // Batch-fetch structured media for owner's postcards (fail-open)
-  const ownerPostIds = (data ?? []).map((r: any) => r.post_id).filter(Boolean) as string[];
+  const ownerPostIds = (data ?? []).map((r: any) => r.post_id).filter(Boolean) as string[]; const words = await postTexts(client, ownerPostIds); if (words.unread) { sendError(res, "db_error", POSTCARD_TEXTS_UNREAD); return; }
   let ownerMediaByPostId: Record<string, any[]> = {};
   if (ownerPostIds.length > 0) {
   const sc = getServiceClient();
@@ -633,7 +636,7 @@ router.get("/me/passport/postcards", async (req, res) => {
   }
 
   res.status(200).json({
-    postcards: (data ?? []).map((r) => ({
+    postcards: asPostSays(data ?? [], words.says).map((r) => ({
       id: r.id,
       postId: r.post_id,
       mediaUrl: r.media_url ?? null,
@@ -733,13 +736,13 @@ router.patch("/passport/postcards/:id", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  res.status(200).json(data);
+  res.status(200).json(data && asPostSays([data], (await postTexts(client, [data.post_id])).says)[0]);
 });
 
 /* ===========================================================================
  * PATCH /passport/postcards/:id/remove — remove from passport (owner only)
  * ===========================================================================
- * Sets status to removed_from_passport — does NOT delete the original post.
+ * The postcard is marked as deleted; the original post stays. The person's own client may not write `status` (2152).
  */
 router.patch("/passport/postcards/:id/remove", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -758,9 +761,11 @@ router.patch("/passport/postcards/:id/remove", async (req, res) => {
   if (!existing) { sendError(res, "not_found", "Postcard not found"); return; }
   if (existing.user_id !== user.id) { sendError(res, "forbidden", "Not your postcard"); return; }
 
-  const { error } = await client
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "db_error", "The postcard could not be removed."); return; }
+  const { error } = await sc
     .from("passport_postcards")
-    .update({ status: "removed_from_passport", pinned_at: null })
+    .update({ status: "deleted", pinned_at: null })
     .eq("id", postcardId)
     .eq("user_id", user.id);
 
@@ -794,7 +799,7 @@ router.get("/users/:username/profile", async (req, res) => {
 
   const { data: profile, error: profileErr } = await sc
     .from("profiles")
-    .select("id, username, display_name, name, avatar_url, cover_photo_url, passport_visibility, bio, is_private, featured_count, is_official, show_profile_picture_publicly")
+    .select("id, username, display_name, name, avatar_url, cover_photo_url, passport_visibility, bio, is_private, account_status, featured_count, is_official, show_profile_picture_publicly")
     .eq("handle", username)
     .maybeSingle();
 
@@ -806,9 +811,11 @@ router.get("/users/:username/profile", async (req, res) => {
   const viewerId = await getOptionalViewerId(sc, req);
 
   let visibility: string;
+  let showStamps: boolean;
   try {
     const result = await resolveProfileVisibility(sc, viewerId, profile.id, profile);
     visibility = result.visibility;
+    showStamps = viewerId === profile.id || result.privacySettings?.show_stamps !== false;
   } catch (e: any) {
     req.log.error({ err: e }, "profile card: visibility check failed");
     sendError(res, "db_error", "Visibility check failed", { exposeDetail: true });
@@ -848,7 +855,7 @@ router.get("/users/:username/profile", async (req, res) => {
 
     const [tripResult, stampResult] = await Promise.all([
       countUserTrips(sc, profile.id),
-      sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id),
+      showStamps ? sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id) : { count: 0 },
     ]);
   const tripCount = tripResult.count;
   let stampCount = (stampResult as any).error?.code === "PGRST205" ? 0 : (stampResult.count ?? 0);
@@ -860,7 +867,7 @@ router.get("/users/:username/profile", async (req, res) => {
   try {
     const { unifiedViewEnabled, getUnifiedStampCount } =
       await import("../services/passport/UnifiedStampService.js");
-    if (await unifiedViewEnabled(sc)) {
+    if (showStamps && await unifiedViewEnabled(sc)) {
       stampCount = await getUnifiedStampCount(sc, profile.id);
     }
   } catch { /* keep legacy v1 count */ }
@@ -943,6 +950,7 @@ async function fetchImageAsDataUri(url: string): Promise<string | null> {
 }
 
 interface OgCardData {
+  prints?: Awaited<ReturnType<typeof publicPassportSheet>>;
   displayName: string | null;
   username: string | null;
   tripCount: number;
@@ -960,13 +968,13 @@ function buildPassportOgSvg(card: OgCardData | null): string {
   const goldSoft = "#E3C566";
   const cream = "#F5EFE0";
 
-  const name = card?.displayName?.trim() || "Portava Passport";
+  const name = card?.displayName?.trim() || "Rumazi Passport";
   const handle = card?.username ? `@${card.username}` : null;
   const statsLine = card
     ? `${card.tripCount} ${card.tripCount === 1 ? "trip" : "trips"}  ·  ${card.stampCount} ${card.stampCount === 1 ? "stamp" : "stamps"}`
     : "A traveler's passport of trips, stamps & postcards";
 
-  const initials = (card?.displayName || card?.username || "TB")
+  const initials = (card?.displayName || card?.username || "R")
     .trim()
     .split(/\s+/)
     .map((w) => w[0])
@@ -994,10 +1002,10 @@ function buildPassportOgSvg(card: OgCardData | null): string {
   <g opacity="0.28" transform="translate(1010,470) rotate(-12)">
     <circle r="86" fill="none" stroke="${cream}" stroke-width="4" stroke-dasharray="6 5"/>
     <circle r="66" fill="none" stroke="${cream}" stroke-width="2"/>
-    <text y="12" text-anchor="middle" font-family="Georgia, serif" font-size="40" font-weight="bold" fill="${cream}">TB</text>
+    <text y="12" text-anchor="middle" font-family="Georgia, serif" font-size="40" font-weight="bold" fill="${cream}">R</text>
   </g>
   <!-- header -->
-  <text x="96" y="122" font-family="Georgia, serif" font-size="30" letter-spacing="12" fill="${gold}">TRAVEL BUDDY</text>
+  <text x="96" y="122" font-family="Georgia, serif" font-size="30" letter-spacing="12" fill="${gold}">RUMAZI</text>
   <text x="96" y="162" font-family="Georgia, serif" font-size="22" letter-spacing="8" fill="${cream}" opacity="0.7">·  PASSPORT  ·</text>
   ${avatar}
   <circle cx="216" cy="315" r="124" fill="none" stroke="${gold}" stroke-width="4"/>
@@ -1013,7 +1021,21 @@ function buildPassportOgSvg(card: OgCardData | null): string {
 
 async function renderOgPng(card: OgCardData | null): Promise<Buffer> {
   const sharp = (await import("sharp")).default;
-  return sharp(Buffer.from(buildPassportOgSvg(card))).png().toBuffer();
+  const base = Buffer.from(buildPassportOgSvg(card));
+  const prints = card?.prints ?? [];
+  if (prints.length) {
+    try {
+      const strip = await Promise.all(prints.map(async (item, i) => {
+        const svg = renderStampFront(item.city, item.country, item.personalStyle ??
+          { light: 'original', activity: 'none', district: '' });
+        if (!svg) throw new Error('Missing illustration');
+        const input = await sharp(Buffer.from(svg)).resize(124,124).png().toBuffer();
+        return { input, left: 1160 - 132 * (prints.length - i), top: 456 };
+      }));
+      return await sharp(base).composite(strip).png().toBuffer();
+    } catch { /* The public identity card is still usable without the artwork. */ }
+  }
+  return sharp(base).png().toBuffer();
 }
 
 /* ===========================================================================
@@ -1029,7 +1051,9 @@ async function renderOgPng(card: OgCardData | null): Promise<Buffer> {
 const STAMP_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface StampPreviewData {
+  personalizedPng: string | null;
   label: string;
+  printRevision?: number;
   artworkUrl: string | null;
   city: string | null;
   country: string | null;
@@ -1075,7 +1099,7 @@ async function fetchPublicStampPreview(
 ): Promise<StampPreviewData | null> {
   if (!STAMP_UUID_RE.test(stampId)) return null;
   try {
-    const BASE_COLS = "id, city, country, earned_at, title_override, visibility, is_revoked, catalog_id, user_id, source_type, source_id";
+    const BASE_COLS = "id, city, country, earned_at, title_override, visibility, display_on_passport, is_revoked, catalog_id, user_id, source_type, source_id";
     let { data, error } = await sc
       .from("user_stamps")
       .select(`${BASE_COLS}, stamp_definitions(slug, name, stamp_type, universal_artwork_url)`)
@@ -1094,10 +1118,10 @@ async function fetchPublicStampPreview(
     }
 
     if (error || !data) return null;
-    if (data.is_revoked) return null;
+    if (data.is_revoked || data.display_on_passport === false) return null;
     // Crawlers are anonymous: only public stamps may be previewed.
-    if (data.visibility && data.visibility !== "public") return null;
-    { const view = await readStampPresenceView(sc, [data]); if (!view.presenceClaimHolds(data)) return null; if (!view.mayShowPlace(data)) { data = { ...data, city: null, country: null }; if (data.catalog_id) { const { data: cat, error: catErr } = await sc.from("universal_stamp_catalog").select("city, country").eq("id", data.catalog_id).maybeSingle(); if (catErr || !cat || cat.city || cat.country) data = { ...data, catalog_id: null }; } } } // H4 (stampPresenceView.ts): the preview names a place, and shows place art, only for an evidenced presence stamp
+    if (data.visibility !== "public") return null;
+    { const view = await readStampPresenceView(sc, [data], undefined, { shownTo: null }); if (!view.presenceClaimHolds(data)) return null; if (!view.mayShowPlace(data)) { data = { ...data, city: null, country: null }; if (data.catalog_id) { const { data: cat, error: catErr } = await sc.from("universal_stamp_catalog").select("city, country").eq("id", data.catalog_id).maybeSingle(); if (catErr || !cat || cat.city || cat.country) data = { ...data, catalog_id: null }; } } } // H4 (stampPresenceView.ts): the preview names a place, and shows place art, only for an evidenced presence stamp
     const def = data.stamp_definitions ?? null;
     const label =
       data.title_override ??
@@ -1106,9 +1130,21 @@ async function fetchPublicStampPreview(
       data.country ??
       (def?.stamp_type ? String(def.stamp_type).replace(/_/g, " ").toUpperCase() : "Travel Stamp");
 
-    // Prefer the premium composited stamp; fall back to legacy flat art.
-    const composited = await fetchCompositedArtworkUrl(sc, data.catalog_id ?? null);
-    const artworkUrl = composited ?? def?.universal_artwork_url ?? null;
+    // Never resolve district data until the anonymous audience and evidence
+    // checks have succeeded. Rasterize trusted paths, never remote SVG.
+    const receipt = (await readableFronts(sc, [data], null)).get(stampId); // the design only out of a passport that is open to all; without it a pinned print is refused
+    const front = receipt?.personalStyle;
+    let personalizedPng: string | null = null;
+    if (data.city) {
+      const svg = renderStampFront(data.city, data.country ?? null, front ?? { light: "original", activity: "none", district: "" });
+      if (svg) {
+        const sharp = (await import("sharp")).default;
+        const png = await sharp(Buffer.from(svg)).png().toBuffer();
+        personalizedPng = "data:image/png;base64," + png.toString("base64");
+      }
+    }
+    const artworkUrl = personalizedPng ?? await fetchCompositedArtworkUrl(sc, data.catalog_id ?? null)
+      ?? def?.universal_artwork_url ?? null;
 
     // Resolve palette for card theming (best-effort; null → neutral card).
     let palette: StampPalette | null = null;
@@ -1126,7 +1162,9 @@ async function fetchPublicStampPreview(
 
     return {
       label: String(label),
+      printRevision: receipt?.styleVersion,
       artworkUrl,
+      personalizedPng,
       city: data.city ?? null,
       country: data.country ?? null,
       earnedAt: data.earned_at ?? null,
@@ -1209,7 +1247,7 @@ function buildStampOgSvg(card: StampOgCardData): string {
   <!-- hero: whole composited stamp -->
   ${art}
   <!-- header -->
-  <text x="${TX}" y="132" font-family="${F}" font-size="26" font-weight="700" letter-spacing="14" fill="${accent}">PORTAVA</text>
+  <text x="${TX}" y="132" font-family="${F}" font-size="26" font-weight="700" letter-spacing="14" fill="${accent}">RUMAZI</text>
   <text x="${TX}" y="168" font-family="${F}" font-size="19" font-weight="500" letter-spacing="7" fill="${paper}" opacity="0.6">PASSPORT STAMP</text>
   <!-- stamp label -->
   <text x="${TX}" y="${subLine ? 318 : 336}" font-family="${F}" font-size="${label.length > 18 ? 52 : 66}" font-weight="700" fill="${paper}">${escapeXml(label)}</text>
@@ -1234,12 +1272,14 @@ async function renderStampOgPng(card: StampOgCardData): Promise<Buffer> {
  * og-image endpoint; returns 404 whenever the stamp cannot be shown so the
  * caller falls back to the passport preview without leaking anything.
  */
-router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
+router.get(["/users/:username/stamps/:stampId/preview", "/users/:username/stamps/:stampId/print.png"], async (req, res) => {
+  const print = req.path.endsWith("/print.png");
+  if (print) res.set("Cache-Control","private, no-store");
   const sc = getServiceClient();
   if (!sc) { res.status(404).json({ error: "not_found" }); return; }
 
-  const username = req.params.username.replace(/^@/, "").toLowerCase().trim().replace(/[^a-z0-9_]/g, "");
-  const stampId = req.params.stampId ?? null;
+  const username = String(req.params.username).replace(/^@/, "").toLowerCase().trim().replace(/[^a-z0-9_]/g, "");
+  const stampId = typeof req.params.stampId === "string" ? req.params.stampId : "";
   if (!username || !STAMP_UUID_RE.test(stampId ?? "")) {
     res.status(404).json({ error: "not_found" });
     return;
@@ -1248,25 +1288,34 @@ router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
   try {
     const { data: profile } = await sc
       .from("profiles")
-      .select("id, username, display_name, name, passport_visibility, is_private")
+      .select("id, username, display_name, name, passport_visibility, is_private, account_status")
       .eq("handle", username)
       .maybeSingle();
     if (!profile) { res.status(404).json({ error: "not_found" }); return; }
 
     // Share pages are rendered for anonymous crawlers — no viewer.
-    const { visibility } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const { visibility, privacySettings, privacySettingsUnavailable } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const showStamps = !privacySettingsUnavailable && privacySettings?.show_stamps !== false;
     if (visibility !== "full" && visibility !== "followers_only") {
       res.status(404).json({ error: "not_found" });
       return;
     }
 
-      const stamp = await fetchPublicStampPreview(sc, profile.id, stampId as string);
+    const stamp = showStamps && visibility === "full" ? await fetchPublicStampPreview(sc, profile.id, stampId as string) : null;
     if (!stamp) { res.status(404).json({ error: "not_found" }); return; }
 
+    if (print) {
+      const prefix = 'data:image/png;base64,';
+      if (!stamp.city || !stamp.artworkUrl?.startsWith(prefix) || String(stamp.printRevision) !== req.query.v || stamp.printRevision === undefined) {
+        res.status(404).json({error:'not_found'}); return;
+      }
+      res.type('png').send(Buffer.from(stamp.artworkUrl.slice(prefix.length),'base64'));
+      return;
+    }
     // Universal display-name rule: share pages are anonymous — owner's real
     // name appears only if they opted in; otherwise clients show @username.
     const ownerAllowName = await nameVisibleFor(sc, profile.id);
-    res.status(200).json({
+    res.status(200).set("Cache-Control", "private, no-store").json({
       label: stamp.label,
       artworkUrl: stamp.artworkUrl,
       city: stamp.city,
@@ -1320,7 +1369,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
   try {
     const { data: profile, error: profileErr } = await sc
       .from("profiles")
-      .select("id, username, display_name, name, avatar_url, passport_visibility, is_private, show_profile_picture_publicly")
+      .select("id, username, display_name, name, avatar_url, passport_visibility, is_private, account_status, show_profile_picture_publicly")
       .eq("handle", username)
       .maybeSingle();
 
@@ -1330,7 +1379,8 @@ router.get("/users/:username/og-image.png", async (req, res) => {
     }
 
     // OG image requests come from crawlers — always unauthenticated viewers.
-    const { visibility } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const { visibility, privacySettings, privacySettingsUnavailable } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const showStamps = !privacySettingsUnavailable && privacySettings?.show_stamps !== false;
     if (visibility !== "full" && visibility !== "followers_only") {
       await sendPng(null);
       return;
@@ -1338,11 +1388,11 @@ router.get("/users/:username/og-image.png", async (req, res) => {
 
     // ── Stamp variant (?stamp=<id>) — falls back to the passport card ────────
     const stampId = typeof req.query.stamp === "string" ? req.query.stamp : null;
-    if (stampId) {
+    if (stampId && showStamps) {
       const stamp = await fetchPublicStampPreview(sc, profile.id, stampId as string);
       if (stamp) {
         try {
-          const artworkDataUri = stamp.artworkUrl ? await fetchImageAsDataUri(stamp.artworkUrl) : null;
+          const artworkDataUri = stamp.personalizedPng ?? (stamp.artworkUrl ? await fetchImageAsDataUri(stamp.artworkUrl) : null);
           const stampOwnerAllowName = await nameVisibleFor(sc, profile.id);
           const png = await renderStampOgPng({
             stampLabel: stamp.label,
@@ -1367,9 +1417,10 @@ router.get("/users/:username/og-image.png", async (req, res) => {
       // Stamp missing/locked/private → fall through to the passport card.
     }
 
-    const [tripResult, stampResult] = await Promise.all([
+    const [prints, tripResult, stampResult] = await Promise.all([
+      showStamps && visibility === "full" ? publicPassportSheet(sc, profile.id, username) : [],
       countUserTrips(sc, profile.id),
-      sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id),
+      showStamps ? sc.from("passport_stamps").select("id", { count: "exact", head: true }).eq("user_id", profile.id) : { count: 0 },
     ]);
 
     // OG image requests are always unauthenticated crawlers (no viewer to be
@@ -1388,7 +1439,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
       username: profile.username ?? username,
       tripCount: tripResult.count ?? 0,
       stampCount: (stampResult as any).error?.code === "PGRST205" ? 0 : (stampResult.count ?? 0),
-      avatarDataUri,
+      avatarDataUri, prints,
     });
   } catch (e: any) {
     req.log.warn({ err: e }, "og-image: lookup failed, serving generic image");
@@ -1518,15 +1569,15 @@ router.get("/passport/:userId/projection", async (req, res) => {
   try {
     const targetId = await resolveProjectionUserId(sc, req.params.userId);
     if (!targetId) { sendError(res, "not_found", "User not found"); return; }
-    const viewerId = await getOptionalViewerId(sc, req);
-    const projection = await buildPassportProjection(sc, targetId, viewerId);
+    const viewerId = await currentViewerId(sc, req); // D32-1: it says where somebody is now
+    const projection = withoutUnavailableIdentity(await buildPassportProjection(sc, targetId, viewerId, { audience: await passportAudience(sc, targetId, viewerId), ...(viewerId ? {} : { resolveViewerContext: signedOutContext }) }));
     if (!projection) { sendError(res, "not_found", "User not found"); return; }
 
     const cache = buildProjectionCachePolicy(projection);
     const scope = viewerId ? "private" : "public";
     // Weak ETag over the projection body (the cache policy derives from it).
     const etag = `W/"${createHash("sha1").update(JSON.stringify(projection)).digest("hex")}"`;
-    res.setHeader("Cache-Control", `${scope}, max-age=${cache.maxAge}`);
+    res.vary("Authorization").setHeader("Cache-Control", `${scope}, max-age=${cache.maxAge}`); // one address, two answers: a cache that keeps the one for everybody must not give it to whoever is signed in
     res.setHeader("ETag", etag);
     // A conditional request whose validator still matches → 304, no body.
     const inm = req.headers["if-none-match"];
@@ -1558,7 +1609,7 @@ router.get("/passport/:userId/shared-context", async (req, res) => {
     // Blocked / unavailable relationships get no overlap facts — mirror the sibling
     // /journeys and /contributions endpoints (a blocked viewer must not receive
     // both-in-city / shared-cities / intent-overlap / compass-city context).
-    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable) {
+    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable || (await passportAudience(sc, targetId, viewerId)) !== "open") {
       res.status(200).json({ sharedContext: null, restricted: true });
       return;
     }
@@ -1584,7 +1635,7 @@ router.get("/passport/:userId/journeys", async (req, res) => {
     if (!targetId) { sendError(res, "not_found", "User not found"); return; }
     const viewerId = await getOptionalViewerId(sc, req);
     const resolution = await resolvePassportViewerContext(sc, targetId, viewerId);
-    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable) {
+    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable || (await passportAudience(sc, targetId, viewerId)) !== "open") {
       res.status(200).json({ journeys: { userId: targetId, years: [], featured: null, totalJourneys: 0 }, restricted: true });
       return;
     }
@@ -1592,10 +1643,10 @@ router.get("/passport/:userId/journeys", async (req, res) => {
     const journeys = await buildJourneys(sc, targetId, {
       isSelf,
       canSeeTrips: resolution.permissions.canSeeTrips,
-      canSeeRestricted:
-        resolution.permissions.canViewFullProfile ||
-        resolution.context === "trip_crew" ||
-        resolution.context === "trip_host",
+      // As in the aggregate: a friend of this person, or somebody on a trip with
+      // them. It opens friends-only events; the trips are decided by openTrips.
+      canSeeRestricted: resolution.permissions.canSeeFriendOnlyPosts ||
+        resolution.context === "trip_crew" || resolution.context === "trip_host",
       // Per-memory visibility gate for the memories attached to each journey
       // (§29 step 9) — a public trip must not leak its private memories.
       callerCtx: toCallerContext(resolution.context, resolution.permissions),
@@ -1701,7 +1752,7 @@ router.get("/passport/:userId/yearbook", async (req, res) => {
     );
 
     const etag = `W/"${createHash("sha1").update(JSON.stringify(yearbook)).digest("hex")}"`;
-    res.setHeader("Cache-Control", `private, max-age=${PASSPORT_STATIC_MAX_AGE}`);
+    res.vary("Authorization").setHeader("Cache-Control", `private, max-age=${PASSPORT_STATIC_MAX_AGE}`); // "me" is one address for everybody who signs in on a device
     res.setHeader("ETag", etag);
     const inm = req.headers["if-none-match"];
     if (typeof inm === "string" && inm.split(",").some((t) => t.trim() === etag)) {
@@ -1727,12 +1778,18 @@ router.get("/passport/:userId/contributions", async (req, res) => {
     if (!targetId) { sendError(res, "not_found", "User not found"); return; }
     const viewerId = await getOptionalViewerId(sc, req);
     const resolution = await resolvePassportViewerContext(sc, targetId, viewerId);
-    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable) {
+    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable || (await passportAudience(sc, targetId, viewerId)) !== "open") {
       res.status(200).json({ contributions: null, restricted: true });
       return;
     }
     const contributions = await buildReputationSummary(sc, targetId);
-    res.status(200).json({ contributions, viewerContext: resolution.context });
+    let verifiedBuddyReviews = null;
+    if (resolution.permissions.canViewFullProfile) {
+      const service = await sc.rpc("rab_passport_service_reviews",{p_subject:targetId});
+      if (service.error) throw service.error;
+      verifiedBuddyReviews = service.data;
+    }
+    res.status(200).json({ contributions, verifiedBuddyReviews, viewerContext: resolution.context });
   } catch (e: any) { rethrowAccountGateRefusal(e); // a banned / suspended viewer, or an unreadable account state, is the gate's 403 / 503 (global handler) — it used to be caught here and answered 500 db_error
     req.log.error({ err: e }, "passport contributions failed");
     sendError(res, "db_error", e?.message ?? "Contributions failed");
@@ -1883,7 +1940,7 @@ function sendEventShareRefusal(res: any, reason: string): void {
       return;
     case "revoked":
       sendError(res, "forbidden", "This event Passport was revoked");
-      return;
+      return; case "stopped": sendError(res, "conflict", "You stopped sharing while this was being set up. Share again if you still want to."); return;
     case "expired":
       sendError(res, "forbidden", "This event Passport has expired");
       return;
@@ -2004,59 +2061,107 @@ export default router;
 // ── census-media §43: a postcard's copied venue, decided at read time ────────
 // Appended at the tail so no cited line above moves; ESM hoists imports and
 // function declarations.
-import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { gemPostTest, postPlaceWithheldFrom, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 
 /**
- * Which of these postcards' posts withhold their place from this viewer?
+ * Which of these postcards' posts withhold their place from this viewer: only
+ * the venue, or everything (mode `hidden`, town and country too)?
  *
- * A passport postcard's `location_name` is a COPY of its post's venue, written
- * when the postcard is created (routes/posts.ts, routes/postcards.ts) whatever
- * the post's location_privacy_mode. The copy is left alone — it is the owner's
+ * A passport postcard's place is a COPY of its post's, written when the
+ * postcard is created (routes/posts.ts, routes/postcards.ts) whatever the
+ * post's location_privacy_mode. The copy is left alone — it is the owner's
  * record and GET /me/passport/postcards serves it back to them — and the
  * decision is taken here, at READ time, from the post's CURRENT mode through
  * mapPublicPost's own rule. That makes it reversible: an owner who later sets
- * the mode to `none` shows the venue again, and one who restricts it hides it
- * on every postcard already written.
- *
- * FAIL CLOSED: an unreadable posts read withholds every postcard's venue, and
- * a postcard whose post row is missing is withheld (its mode is unknown).
+ * the mode to `none` shows the place again, and one who restricts it hides it
+ * on every postcard already written. A post near a hidden gem withholds its venue too, as its own page does.
+ * FAIL CLOSED: an unreadable posts read, or a missing post row (its mode is
+ * unknown), withholds everything; an unreadable gem read, every venue.
  */
 export async function postcardPostIdsWithPlaceWithheld(
   sc: any,
   postIds: readonly string[],
   viewerId: string | null,
-): Promise<Set<string>> {
+): Promise<Map<string, PlaceWithheld>> {
   const ids = [...new Set(postIds.filter((id) => typeof id === "string" && id.length > 0))];
-  if (ids.length === 0) return new Set();
+  const withheld = new Map(ids.map((id): [string, PlaceWithheld] => [id, "everything"]));
+  if (ids.length === 0) return withheld;
   try {
     const { data, error } = await sc
       .from("posts")
-      .select("id, author_id, location_privacy_mode, post_status, published_at") // published_at: census-media MD79, the released place window
+      .select("id, author_id, location_privacy_mode, post_status, published_at, canonical_place_id, public_lat, public_lng") // published_at: census-media MD79, the released place window
       .in("id", ids);
-    if (error) return new Set(ids);
-    const byId = new Map<string, any>(((data as any[]) ?? []).map((row: any) => [String(row.id), row]));
-    return new Set(ids.filter((id) => {
-      const row = byId.get(id);
-      return row === undefined || postPlaceWithheldFrom(row, viewerId);
-    }));
-  } catch {
-    return new Set(ids);
-  }
+    const rows = (error ? [] : (data as any[]) ?? []) as any[], nearGem = await gemPostTest(sc, rows);
+    for (const row of await withPlaceWords<any>(sc, rows, viewerId)) {
+      if (postTownWithheldFrom(row, viewerId)) continue;
+      if (postPlaceWithheldFrom(row, viewerId) || (String(row.author_id) !== viewerId && nearGem(row))) withheld.set(String(row.id), "venue");
+      else withheld.delete(String(row.id));
+    }
+  } catch { /* unread: everything stays withheld */ }
+  return withheld;
 }
 
 /**
- * One mapped postcard as the viewer may receive it: the same object, or — when
- * its post's place is withheld from this viewer, or it names no post — a copy
- * whose `locationName` (the venue) is null. City and country stay, as
- * mapPublicPost keeps them for every mode.
+ * One mapped postcard as the viewer may receive it: the same object, or a copy
+ * whose `locationName` (the venue) is null, or, when everything is withheld
+ * from this viewer, whose town and country are null as well (the owner chose
+ * `hidden`). Otherwise town and country are those of the post (lib/postcardRelease).
+ * A postcard that names no post has an unknown mode, so everything is withheld.
  */
 export function postcardForViewer(
   card: Record<string, unknown>,
-  withheldPostIds: ReadonlySet<string>,
+  withheldPostIds: ReadonlyMap<string, PlaceWithheld>,
 ): Record<string, unknown> {
-  const postId = card.postId == null ? null : String(card.postId);
-  if (postId !== null && !withheldPostIds.has(postId)) return card;
-  if (card.locationName == null) return card;
-  return { ...card, locationName: null };
+  const withheld = card.postId == null ? "everything" : withheldPostIds.get(String(card.postId));
+  if (!withheld) return card;
+  const town = withheld === "everything" ? { locationCity: null, locationCountry: null } : {};
+  return { ...card, locationName: null, ...town };
 }
 import { readVerifiedBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
+
+/**
+ * getOptionalViewerId for an answer that says whether somebody is at an event,
+ * with their crew or exploring, and since when: the sign-in is checked now
+ * (D32-1). A session that ended gets what anybody gets without one; a check
+ * without an answer is 503, because it cannot tell the two apart.
+ */
+async function currentViewerId(sc: any, req: any): Promise<string | null> {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  let answer: Awaited<ReturnType<typeof getGatedUser>>;
+  try { answer = await getGatedUser(sc, token, { log: req.log, freshness: "current" }); }
+  catch (e) { rethrowAccountGateRefusal(e); throw new AccountStatusUnavailableError("sign-in check failed"); }
+  if (authServiceDidNotAnswer(answer.error)) throw new AccountStatusUnavailableError("sign-in service did not answer");
+  return answer.data.user?.id ?? null;
+}
+import { AccountStatusUnavailableError, authServiceDidNotAnswer, getGatedUser } from "../lib/accountStateGate.js";
+
+/**
+ * GET /users/:userId says of a deactivated, deleted or banned account only that
+ * it is unavailable, and the passport names nobody either. Only this route: the
+ * same card is the header of a chat that exists already, which keeps its name.
+ */
+function withoutUnavailableIdentity<P extends Awaited<ReturnType<typeof buildPassportProjection>>>(projection: P): P {
+  if (projection?.restricted?.reason !== "account_unavailable") return projection;
+  return { ...projection, identity: { ...projection.identity, name: null, handle: null, avatarUrl: null, coverUrl: null } };
+}
+
+/** The relationship engine is not asked for somebody who is not signed in, so the state of the account is read here, with the engine's rule. Unread is an error, not "available". */
+async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: string | null): ReturnType<typeof resolvePassportViewerContext> {
+  const resolution = await resolvePassportViewerContext(sc, ownerId, viewerId);
+  const { data, error } = await sc.from("user_account_states").select("state, expires_at").eq("user_id", ownerId).in("state", ["deleted", "deactivated", "banned"]);
+  if (error || !Array.isArray(data)) throw new Error(`Account state read failed: ${error?.message ?? "no rows"}`);
+  if (!data.some((r) => r.state !== "banned" || isRestrictionRowInForce(r.expires_at, Date.now()))) return resolution;
+  return { ...resolution, permissions: { ...resolution.permissions, relationshipLabel: "unavailable", isUnavailable: true, canViewProfile: false, canFollow: false } };
+}
+import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { asPostSays, POSTCARD_TEXTS_UNREAD, postsNotOut, postTexts } from "../lib/postcardRelease.js";
+
+/** The photos of such a postcard: a stamp drawn on one carries the name of its town, so it goes with the town. */
+function postcardMediaForViewer(media: Array<Record<string, unknown>>, postId: unknown, withheldPostIds: ReadonlyMap<string, PlaceWithheld>): Array<Record<string, unknown>> {
+  return withheldPostIds.get(String(postId)) === "everything" ? media.map((one) => ({ ...one, stamp_overlay: null })) : media;
+}
+type PlaceWithheld = "venue" | "everything";
+
+import { isAvailableNow } from "../lib/buddyAvailableNow.js";

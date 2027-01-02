@@ -12,9 +12,9 @@
  *
  * "Hourly" is the ceiling, not the rate. This runs on Replit autoscale, which
  * suspends the process after 15 idle minutes, so an hour (or a night, or a
- * weekend) can pass with no tick at all and nothing is wrong. The three
- * detectors whose windows were narrower than that gap — geotag_farming,
- * hashtag_spam, available_now_abuse — therefore do NOT anchor on `Date.now()`
+ * weekend) can pass with no tick at all and nothing is wrong. The two
+ * detectors whose windows were narrower than that gap — geotag_farming and
+ * hashtag_spam — therefore do NOT anchor on `Date.now()`
  * alone any more; they resume from a durable per-detector watermark so a
  * suspended hour is scanned late instead of never. The argument, the per-
  * detector catch-up caps and what bounds a catch-up pass all live next to the
@@ -24,7 +24,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { runScan } from "../compass/CompassAbuseDefenseEngine.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ service: "CompassAbuseScanner" });
 
 const STARTUP_DELAY_MS = 60_000;         // 1 minute
@@ -95,11 +95,11 @@ export function triggerOnDemandScan(userId: string): void {
  */
 export function startCompassAbuseScanScheduler(): ReturnType<typeof setInterval> {
   const startupTimer = setTimeout(() => {
-    runGlobalScan().catch(() => {});
+    apiShutdown.job(() => runGlobalScan().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    runGlobalScan().catch(() => {});
+    apiShutdown.job(() => runGlobalScan().catch(() => {}));
   }, SCAN_INTERVAL_MS);
 
   interval.unref();

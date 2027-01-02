@@ -6,6 +6,7 @@
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken } from './messagingOwnerRequest.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -25,7 +26,7 @@ export type ModerationSubjectType =
   | 'event'
   | 'review'
   | 'buddy_listing'
-  | 'place';
+  | 'place' | 'media' | 'story' | 'highlight' | 'memory' | 'shared_moment';
 
 export type ModerationCategory =
   | 'impersonation'
@@ -56,7 +57,7 @@ export const MODERATION_SUBJECT_LABELS: Record<ModerationSubjectType, string> = 
   event:         'Event',
   review:        'Review',
   buddy_listing: 'Buddy listing',
-  place:         'Place',
+  place:         'Place', media: 'Photo or video', story: 'Story', highlight: 'Highlight', memory: 'Memory', shared_moment: 'Shared Moment',
 };
 
 // ── Place report categories ───────────────────────────────────────────────────
@@ -121,10 +122,15 @@ export interface GetMyReportsResult {
 
 export async function submitModerationReport(
   payload: SubmitModerationReportPayload,
+  canSend: () => boolean,
 ): Promise<ModerationReportResult> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'Not configured' };
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'Not authenticated' };
+  // Refresh can outlast the sheet. Only the original report and account
+  // may initiate a POST. Once sent, wait for its own receipt.
+  const owner = captureMessagingOwnerRequest();
+  if (!owner || !canSend()) return { ok: false, error: 'Could not submit report' };
+  const token = await messagingOwnerToken(owner);
+  if (!token || !owner.isCurrent() || !canSend()) return { ok: false, error: 'Could not submit report' };
 
   try {
     const res = await fetch(`${apiBase()}/api/moderation/report`, {
@@ -139,7 +145,12 @@ export async function submitModerationReport(
     if (!res.ok) {
       return { ok: false, error: (json as any).message ?? `HTTP ${res.status}` };
     }
-    return { ok: true, reportId: (json as any).reportId, message: (json as any).message };
+    // Both a new filing (201) and an existing open report (200) carry an ID.
+    if ((res.status !== 200 && res.status !== 201) ||
+      typeof json?.reportId !== 'string' || !json.reportId.trim()) {
+      return { ok: false, error: 'Could not confirm report' };
+    }
+    return { ok: true, reportId: json.reportId, message: json.message };
   } catch (e: any) {
     return { ok: false, error: e?.message ?? 'Network error' };
   }

@@ -84,13 +84,13 @@ function stubClient(resolve: Resolver) {
 
   return {
     settled,
-    /** The probe: a bounded SELECT, no update verb. */
+    /** The probe: a bounded SELECT, no update verb. (The look for shares of people off the trip has no bound.) */
     probes() {
-      return settled.filter((s) => s.table === SESSIONS && !s.ops.includes("update")).length;
+      return settled.filter((s) => s.table === SESSIONS && !s.ops.includes("update") && s.ops.includes("limit")).length;
     },
-    /** The sweep itself: the conditional UPDATE. */
+    /** The sweep itself: the conditional UPDATE. (Ending shares by their id is the look for people off the trip.) */
     sweeps() {
-      return settled.filter((s) => s.table === SESSIONS && s.ops.includes("update")).length;
+      return settled.filter((s) => s.table === SESSIONS && s.ops.includes("update") && !s.ops.includes("in:id")).length;
     },
     healthWrites() {
       return settled.filter((s) => s.table === "job_health").length;

@@ -108,7 +108,7 @@ router.get("/trips/:tripId/meeting-checkpoints", asyncHandler(async (req, res) =
   const ctx = await open(req, res, { write: false });
   if (!ctx) return;
   const status = req.query.status === "all" ? "all" : "open";
-  const r = await listMeetingCheckpoints(ctx.sc, ctx.tripId, { status });
+  const r = await listMeetingCheckpoints(ctx.sc, ctx.tripId, { status, viewerId: ctx.userId });
   if (!r.ok) { sendTripRefusal(res, "degraded_unavailable", r.reason, r.message); return; }
   res.json({ tripId: ctx.tripId, status, checkpoints: r.checkpoints, prioritySwitch: REGROUP_PRIORITY_READING });
 }));

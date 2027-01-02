@@ -8,10 +8,13 @@
  * Pinned: the PATCH carries the binding's point; a pick with no point sends nothing;
  * a PATCH that fails still opens the created trip and says the pin was not saved.
  *
+ * Also pinned: the date and destination pickers open and clear through separate
+ * named controls, and cleared dates are left out of the create request.
+ *
  * Run with: pnpm --dir travel-buddy-standalone run test:component
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { render, fireEvent, screen, act } from '@testing-library/react-native';
 import NewTrip from '../../../app/trip/new.tsx';
 
@@ -60,21 +63,26 @@ jest.mock('../../services/tripDestinations', () => ({
 
 // NOTE: intentionally exhaustive — GlobalPlacePicker pulls expo-location native internals. The stand-in
 // hands back the pick this test sets, the way the real picker reports a selection.
+let mockPlaceOpen = false;
 let mockPick: { place: any; binding: any } = { place: null, binding: null };
 jest.mock('../../components/selectors/GlobalPlacePicker', () => {
   const ReactActual = jest.requireActual('react');
   const { Pressable } = jest.requireActual('react-native');
   return {
-    GlobalPlacePicker: (p: any) => ReactActual.createElement(Pressable, {
-      testID: 'mock-place-pick',
-      onPress: () => { p.onCanonicalBinding?.(mockPick.binding); p.onSelect?.(mockPick.place); },
-    }),
+    GlobalPlacePicker: (p: any) => {
+      mockPlaceOpen = p.visible;
+      return ReactActual.createElement(Pressable, {
+        testID: 'mock-place-pick',
+        onPress: () => { p.onCanonicalBinding?.(mockPick.binding); p.onSelect?.(mockPick.place); },
+      });
+    },
   };
 });
 
 // NOTE: intentionally exhaustive — GlobalCalendarPicker pulls calendar native modules.
+let mockCalendar: { visible: boolean; onConfirm: (range: { start: string | null; end: string | null }) => void };
 jest.mock('../../components/selectors/GlobalCalendarPicker', () => ({
-  GlobalCalendarPicker: () => null,
+  GlobalCalendarPicker: (props: typeof mockCalendar) => { mockCalendar = props; return null; },
 }));
 
 // NOTE: intentionally exhaustive — KeyboardSafeScrollView wraps a native scroll view.
@@ -149,5 +157,45 @@ describe('Create trip — the destination point is saved', () => {
     expect(screen.queryByText('Network request failed')).toBeNull();
     expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(alertSpy.mock.calls[0][0]).toBe('Map pin not saved');
+  });
+
+  it('opens and clears each picker through its own named control, and clearing opens neither', async () => {
+    mockPick = { place: CEBU_PLACE, binding: CEBU_BINDING };
+    await render(<NewTrip />);
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('Visayas, June'), 'Cebu week'); });
+    await act(async () => { fireEvent.press(screen.getByTestId('mock-place-pick')); });
+    await act(async () => { mockCalendar.onConfirm({ start: '2027-01-10', end: '2027-01-13' }); });
+    const pairs = [
+      [screen.getByRole('button', { name: /^Trip dates: .*2027/ }), screen.getByRole('button', { name: 'Clear trip dates' })],
+      [screen.getByRole('button', { name: 'Destination: Cebu City, Philippines' }), screen.getByRole('button', { name: 'Clear destination' })],
+    ] as const;
+    for (const [open, clear] of pairs) {
+      for (let node = clear.parent; node; node = node.parent) expect(node).not.toBe(open);
+      expect(StyleSheet.flatten(open.props.style).minHeight).toBeGreaterThanOrEqual(48);
+      expect(StyleSheet.flatten(clear.props.style)).toMatchObject({ width: 48, minHeight: 48 });
+      await act(async () => { fireEvent.press(clear); });
+    }
+    expect(mockCalendar.visible).toBe(false);
+    expect(mockPlaceOpen).toBe(false);
+    await act(async () => { fireEvent.press(screen.getByText('Create trip')); });
+    expect(screen.getByText('Add a destination.')).toBeTruthy();
+    expect(mockCreateTrip).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Trip dates: Add start & end dates' })); });
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Destination: Choose a city…' })); });
+    expect(mockCalendar.visible).toBe(true);
+    expect(mockPlaceOpen).toBe(true);
+  });
+
+  it.each([true, false])('creates with the chosen dates, or with none once cleared (cleared: %s)', async cleared => {
+    mockPick = { place: CEBU_PLACE, binding: CEBU_BINDING };
+    await render(<NewTrip />);
+    await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('Visayas, June'), 'Cebu week'); });
+    await act(async () => { fireEvent.press(screen.getByTestId('mock-place-pick')); });
+    await act(async () => { mockCalendar.onConfirm({ start: '2027-01-10', end: '2027-01-13' }); });
+    if (cleared) await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Clear trip dates' })); });
+    await act(async () => { fireEvent.press(screen.getByText('Create trip')); });
+    const body = JSON.parse(JSON.stringify(mockCreateTrip.mock.calls[0]![0]));
+    if (cleared) expect('startDate' in body || 'endDate' in body).toBe(false);
+    else expect(body).toMatchObject({ startDate: '2027-01-10', endDate: '2027-01-13' });
   });
 });

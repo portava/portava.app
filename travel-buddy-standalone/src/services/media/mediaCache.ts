@@ -225,7 +225,22 @@ function hashRef(ref: string): string {
   return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
 }
 
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../discoveryViewerScope.ts';
+
 export class MediaCache {
+  private transfer = 0;
+  private readonly pending = new Set<{
+    scope: MediaCacheScope; key: string; accountId: string; refs: Set<string>; cancelled: boolean;
+  }>();
+
+  private cancelWrites(accountId: string, scope?: MediaCacheScope, key?: string) {
+    for (const write of this.pending) {
+      if (write.accountId === accountId && (!scope || (write.scope === scope && write.key === key))) {
+        write.cancelled = true;
+      }
+    }
+  }
+
   private readonly env: CacheEnv;
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -303,84 +318,121 @@ export class MediaCache {
    * the images it shows. Never throws; a failed write is a cache miss later.
    */
   async put<T>(scope: MediaCacheScope, key: string, payload: T, imageRefs: readonly string[] = []): Promise<void> {
-    const accountId = await this.env.accountId();
-    if (!accountId || !key) return;
+    const now = this.env.now();
+    const audience = currentDiscoveryScope();
+    const account = this.env.accountId().catch(() => null);
+    const refs = new Set([...new Set(imageRefs)].slice(0, MAX_IMAGES_PER_ENTRY));
+    const staged: StoredImage[] = [];
+    let committed = false;
+    const write = { scope, key, accountId: '', refs, cancelled: false };
     try {
+      // Register in invocation order, but never keep the index locked during
+      // signing or transfer. Revocations must finish even if a download stalls.
+      await this.locked(async () => {
+        const id = await account;
+        if (!id || !key || !isCurrentDiscoveryScope(audience)) return;
+        write.accountId = id;
+        this.cancelWrites(id, scope, key);
+        this.pending.add(write);
+      });
+      const accountId = write.accountId;
+      const current = () => !write.cancelled && isCurrentDiscoveryScope(audience);
+      if (!accountId || !current()) return;
       const clean = scrubCoordinates(payload);
-      const now = this.env.now();
-      await this.env.storage.setItem(this.entryKey(accountId, scope, key), JSON.stringify({ cachedAt: now, payload: clean }));
-      const images = await this.storeImages(accountId, [...new Set(imageRefs)].slice(0, MAX_IMAGES_PER_ENTRY));
+      await this.storeImages(accountId, refs, current, staged);
       await this.locked(async () => {
         const index = await this.loadIndex(accountId);
-        const prior = index.entries.find((e) => e.scope === scope && e.key === key);
-        index.entries = index.entries.filter((e) => e !== prior);
-        index.entries.push({ scope, key, cachedAt: now, lastReadAt: now, images });
-        if (prior && this.env.files) {
-          // The entry's previous images that nothing references any more are orphans.
-          const used = new Set(index.entries.flatMap((e) => e.images.map((i) => i.file)));
-          for (const img of prior.images) if (!used.has(img.file)) await this.env.files.remove(img.file).catch(() => {});
+        if (await this.env.accountId() !== accountId || !current()) return;
+        const images = staged.filter(image => refs.has(image.ref));
+        const replaced = new Map(images.map(image => [image.ref, image]));
+        const obsolete = new Set<string>();
+        const retained: IndexEntry[] = [];
+        for (const entry of index.entries) {
+          if (entry.scope === scope && entry.key === key) {
+            for (const image of entry.images) obsolete.add(image.file);
+            continue;
+          }
+          // Keep one file per reference when several projections share it.
+          entry.images = entry.images.map(image => {
+            const replacement = replaced.get(image.ref);
+            if (!replacement) return image;
+            obsolete.add(image.file);
+            return replacement;
+          });
+          retained.push(entry);
         }
-        await this.enforce(accountId, index, now);
+        index.entries = [...retained, { scope, key, cachedAt: now, lastReadAt: now, images }];
+        await this.env.storage.setItem(this.entryKey(accountId, scope, key), JSON.stringify({ cachedAt: now, payload: clean }));
+        await this.enforce(accountId, index, this.env.now());
         await this.env.storage.setItem(this.indexKey(accountId), JSON.stringify(index));
+        committed = true;
+        if (this.env.files && obsolete.size) {
+          const used = new Set(index.entries.flatMap(e => e.images.map(i => i.file)));
+          for (const file of obsolete) if (!used.has(file)) await this.env.files.remove(file).catch(() => {});
+        }
       });
     } catch {
-      // A cache that cannot write is a cache that misses. Never an error.
+      // A failed write is a cache miss.
+    } finally {
+      this.pending.delete(write);
+      if (this.env.files) for (const image of staged) {
+        if (!committed || !refs.has(image.ref)) await this.env.files.remove(image.file).catch(() => {});
+      }
     }
   }
 
-  private async storeImages(accountId: string, refs: string[]): Promise<StoredImage[]> {
+  private async storeImages(accountId: string, refs: Set<string>, current: () => boolean, staged: StoredImage[]) {
     const files = this.env.files;
-    if (!files || refs.length === 0) return [];
-    let signed: Record<string, string | null> = {};
-    try {
-      signed = await this.env.sign(refs);
-    } catch {
-      return [];
-    }
-    const out: StoredImage[] = [];
+    if (!files || !refs.size) return;
+    const signed = await this.env.sign([...refs]).catch(() => null);
+    if (!signed) return;
     for (const ref of refs) {
+      if (!current()) return;
       const url = signed[ref];
-      if (!url) continue; // the server would not sign it for this viewer: never stored
-      const file = `${files.dirFor(accountId)}${hashRef(ref)}.img`;
-      const bytes = await files.download(url, file);
-      if (bytes != null && bytes > 0) out.push({ ref, file, bytes });
+      if (!url) continue;
+      // A late transfer must never overwrite or remove a newer authorized file.
+      const file = `${files.dirFor(accountId)}${hashRef(ref)}-${Date.now()}-${++this.transfer}.img`;
+      const bytes = await files.download(url, file).catch(() => null);
+      if (bytes != null && bytes > 0) staged.push({ ref, file, bytes });
+      else await files.remove(file).catch(() => {});
     }
-    return out;
   }
 
   /** A cached payload, re-aged, or null (miss, expired, no account). */
   async get<T>(scope: MediaCacheScope, key: string): Promise<CacheRead<T> | null> {
-    const accountId = await this.env.accountId();
-    if (!accountId || !key) return null;
-    try {
+    const audience = currentDiscoveryScope();
+    const account = this.env.accountId().catch(() => null);
+    return this.locked(async () => {
+      const accountId = await account;
+      if (!accountId || !key || !isCurrentDiscoveryScope(audience)) return null;
+      const index = await this.loadIndex(accountId);
+      const entry = index.entries.find(e => e.scope === scope && e.key === key);
+      if (!entry) return null;
+      const now = this.env.now();
+      if (now - entry.cachedAt > SCOPE_POLICY[scope].ttlMs) {
+        await this.enforce(accountId, index, now);
+        await this.env.storage.setItem(this.indexKey(accountId), JSON.stringify(index));
+        return null;
+      }
       const raw = await this.env.storage.getItem(this.entryKey(accountId, scope, key));
       if (!raw) return null;
       const stored = JSON.parse(raw) as { cachedAt: number; payload: T };
-      const now = this.env.now();
-      if (typeof stored.cachedAt !== 'number' || now - stored.cachedAt > SCOPE_POLICY[scope].ttlMs) {
-        await this.forget(scope, key);
-        return null;
-      }
+      if (typeof stored.cachedAt !== 'number' || stored.cachedAt !== entry.cachedAt) return null;
       const ageMinutes = Math.max(0, (now - stored.cachedAt) / 60_000);
-      await this.locked(async () => {
-        const index = await this.loadIndex(accountId);
-        const e = index.entries.find((x) => x.scope === scope && x.key === key);
-        if (e) {
-          e.lastReadAt = now;
-          await this.env.storage.setItem(this.indexKey(accountId), JSON.stringify(index));
-        }
-      });
+      entry.lastReadAt = now;
+      await this.env.storage.setItem(this.indexKey(accountId), JSON.stringify(index));
+      if (await this.env.accountId() !== accountId || !isCurrentDiscoveryScope(audience)) return null;
       return { payload: decayFreshness(stored.payload, ageMinutes), cachedAt: stored.cachedAt, ageMinutes };
-    } catch {
-      return null;
-    }
+    }).catch(() => null);
   }
 
   /** Drop one entry (the server said the content is gone, or no longer the viewer's to see). */
   async forget(scope: MediaCacheScope, key: string): Promise<void> {
-    const accountId = await this.env.accountId();
-    if (!accountId) return;
+    const account = this.env.accountId().catch(() => null);
     await this.locked(async () => {
+      const accountId = await account;
+      if (!accountId) return;
+      this.cancelWrites(accountId, scope, key);
       const index = await this.loadIndex(accountId);
       const gone = index.entries.filter((e) => e.scope === scope && e.key === key);
       index.entries = index.entries.filter((e) => !gone.includes(e));
@@ -393,15 +445,20 @@ export class MediaCache {
 
   /** The local file holding `ref`'s image for the signed-in account, or null. */
   async localFileFor(ref: string): Promise<string | null> {
-    const accountId = await this.env.accountId();
-    if (!accountId) return null;
-    const index = await this.loadIndex(accountId);
-    for (const e of index.entries) {
-      if (this.env.now() - e.cachedAt > SCOPE_POLICY[e.scope].ttlMs) continue;
-      const img = e.images.find((i) => i.ref === ref);
-      if (img) return img.file;
-    }
-    return null;
+    const audience = currentDiscoveryScope();
+    const account = this.env.accountId().catch(() => null);
+    return this.locked(async () => {
+      const accountId = await account;
+      if (!accountId || !isCurrentDiscoveryScope(audience)) return null;
+      const index = await this.loadIndex(accountId);
+      if (await this.env.accountId() !== accountId || !isCurrentDiscoveryScope(audience)) return null;
+      for (const entry of index.entries) {
+        if (this.env.now() - entry.cachedAt > SCOPE_POLICY[entry.scope].ttlMs) continue;
+        const image = entry.images.find(i => i.ref === ref);
+        if (image) return image.file;
+      }
+      return null;
+    }).catch(() => null);
   }
 
   /**
@@ -410,9 +467,11 @@ export class MediaCache {
    * been told about.
    */
   async forgetRef(ref: string): Promise<void> {
-    const accountId = await this.env.accountId();
-    if (!accountId) return;
+    const account = this.env.accountId().catch(() => null);
     await this.locked(async () => {
+      const accountId = await account;
+      if (!accountId) return;
+      for (const write of this.pending) if (write.accountId === accountId) write.refs.delete(ref);
       const index = await this.loadIndex(accountId);
       let changed = false;
       for (const e of index.entries) {
@@ -428,12 +487,39 @@ export class MediaCache {
 
   /** Everything this account cached, gone. */
   async clearAccount(): Promise<void> {
-    const accountId = await this.env.accountId();
-    if (!accountId) return;
+    const account = this.env.accountId().catch(() => null);
     await this.locked(async () => {
+      const accountId = await account;
+      if (!accountId) return;
+      this.cancelWrites(accountId);
       const index = await this.loadIndex(accountId);
       for (const e of index.entries) await this.removeEntry(accountId, e, new Set());
       await this.env.storage.removeItem(this.indexKey(accountId)).catch(() => {});
+    }).catch(() => {});
+  }
+
+  /**
+   * The viewer blocked, muted, unfollowed or unfriended `userId`: drop every
+   * entry that shows them, or that cannot say it does not. Entries whose media
+   * all name somebody else stay. `accountId` is whose library this is about, so
+   * an account switch while the cache is still loading cannot redirect it.
+   */
+  async forgetPerson(userId: string, forAccount: string | null = null): Promise<void> {
+    const account = forAccount ?? this.env.accountId().catch(() => null);
+    await this.locked(async () => {
+      const accountId = await account;
+      if (!accountId || !userId) return;
+      const index = await this.loadIndex(accountId);
+      const gone: IndexEntry[] = [];
+      for (const e of index.entries) {
+        const raw = await this.env.storage.getItem(this.entryKey(accountId, e.scope, e.key)).catch(() => null);
+        if (UNATTRIBUTED_SCOPES.has(e.scope) || e.images.some((i) => i.ref.includes(userId)) || mayShowPerson(raw, userId)) gone.push(e);
+      }
+      if (gone.length === 0) return;
+      index.entries = index.entries.filter((e) => !gone.includes(e));
+      const stillUsed = new Set(index.entries.flatMap((e) => e.images.map((i) => i.file)));
+      for (const e of gone) await this.removeEntry(accountId, e, stillUsed);
+      await this.env.storage.setItem(this.indexKey(accountId), JSON.stringify(index));
     }).catch(() => {});
   }
 
@@ -466,6 +552,23 @@ export async function getMediaCache(): Promise<MediaCache> {
   if (_loadFailure) throw _loadFailure;
   if (_cache) return _cache;
   const { deviceCacheEnv } = await import('./mediaCacheDevice.ts');
-  _cache = new MediaCache(await deviceCacheEnv());
-  return _cache;
+  const env = await deviceCacheEnv();
+  // Concurrent first callers must share the same pending writes and lock.
+  return _cache ??= new MediaCache(env);
+}
+
+/** Gem rows and map covers are served without their author, so no entry here can be cleared of anyone. */
+const UNATTRIBUTED_SCOPES: ReadonlySet<MediaCacheScope> = new Set(['hidden_gems', 'map_thumbnails']);
+
+/** Does a stored entry name `userId` anywhere, or hold a media item with no named contributor? */
+function mayShowPerson(raw: string | null, userId: string): boolean {
+  if (!raw || raw.includes(userId)) return true;
+  const unnamed = (v: unknown): boolean => {
+    if (Array.isArray(v)) return v.some(unnamed);
+    if (!v || typeof v !== 'object') return false;
+    const o = v as Record<string, unknown>;
+    if ('mediaType' in o && !(o.contributor as { id?: unknown } | null | undefined)?.id) return true;
+    return Object.values(o).some(unnamed);
+  };
+  try { return unnamed(JSON.parse(raw)); } catch { return true; }
 }

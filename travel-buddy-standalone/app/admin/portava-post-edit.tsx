@@ -14,39 +14,31 @@
  * Requires admin role (enforced by useRequireAdmin hook + server-side).
  */
 import React, { useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Alert, type ScrollView } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { Save } from 'lucide-react-native';
+import { AdminButton, AdminEmpty, AdminField, AdminFilters, AdminNotice, AdminPage, AdminPanel, AdminScroll, AdminSection, AdminSwitch } from '../../src/components/admin/AdminKit';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { adminPatch } from '../../src/services/adminApi';
-import { icon } from '../../src/theme/tokens';
+import { staffErrorCopy } from '../../src/lib/errorCopy';
+import { scheduleHint, scheduleMoment, scheduleText } from '../../src/screens/admin/postSchedule.ts';
 
 // ── Category definitions ───────────────────────────────────────────────────────
 
 const CATEGORIES = [
-  { key: 'hidden_gem',           label: 'Hidden Gem' },
+  { key: 'hidden_gem',           label: 'Hidden gem' },
   { key: 'inspiration',          label: 'Inspiration' },
   { key: 'festival',             label: 'Festival' },
   { key: 'restaurant',           label: 'Restaurant' },
-  { key: 'beach_resort',         label: 'Beach Resort' },
+  { key: 'beach_resort',         label: 'Beach resort' },
   { key: 'nightlife',            label: 'Nightlife' },
   { key: 'neighborhood',         label: 'Neighborhood' },
-  { key: 'trending_destination', label: 'Trending Destination' },
-  { key: 'travel_tip',           label: 'Travel Tip' },
+  { key: 'trending_destination', label: 'Trending destination' },
+  { key: 'travel_tip',           label: 'Travel tip' },
   { key: 'hotel',                label: 'Hotel' },
-  { key: 'featured_creator',     label: 'Featured Creator' },
-  { key: 'destination_of_week',  label: 'Destination of Week' },
-  { key: 'community_spotlight',  label: 'Community Spotlight' },
+  { key: 'featured_creator',     label: 'Featured creator' },
+  { key: 'destination_of_week',  label: 'Destination of the week' },
+  { key: 'community_spotlight',  label: 'Community spotlight' },
 ] as const;
 
 type CategoryKey = (typeof CATEGORIES)[number]['key'];
@@ -67,24 +59,6 @@ interface PortavaPost {
   status: string;
   createdAt: string;
   updatedAt: string | null;
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-/** Very light validation: ISO datetime string from a text input. */
-function parseScheduledAt(raw: string): string | null {
-  const t = raw.trim();
-  if (!t) return null;
-  const d = new Date(t);
-  if (isNaN(d.getTime())) return null;
-  return d.toISOString();
-}
-
-/** Format an ISO string to YYYY-MM-DDTHH:MM for the text input. */
-function toLocalInput(iso: string | null): string {
-  if (!iso) return '';
-  // Use toISOString slice — keep as UTC display for consistency with create form
-  return new Date(iso).toISOString().slice(0, 16);
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -110,18 +84,17 @@ export default function PortavaPostEditScreen() {
     (post?.category as CategoryKey | null) ?? null,
   );
   const [scheduleEnabled, setSchedule] = useState(isScheduled);
-  const [scheduledAt, setScheduledAt]  = useState(toLocalInput(post?.scheduledAt ?? null));
+  const [openedAt] = useState(() => scheduleText(post?.scheduledAt)); // what the field held when the page opened
+  const [scheduledAt, setScheduledAt]  = useState(openedAt);
   const [submitting, setSubmitting]    = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
+  const back = () => returnToPreviousScreen('/admin/portava-posts');
   if (!post) {
     return (
-      <View style={s.centered}>
-        <Text style={s.errorText}>Post data unavailable. Please go back and try again.</Text>
-        <Pressable style={s.retryBtn} onPress={() => router.back()}>
-          <Text style={s.retryText}>← Back</Text>
-        </Pressable>
-      </View>
+      <AdminPage title="Edit Rumazi post" onBack={back}>
+        <AdminEmpty message="Post data unavailable" detail="Please go back and try again."><AdminButton tone="primary" label="Go back" onPress={back} /></AdminEmpty>
+      </AdminPage>
     );
   }
 
@@ -140,8 +113,11 @@ export default function PortavaPostEditScreen() {
 
     // Scheduling — only allowed on scheduled posts
     if (isScheduled) {
-      if (scheduleEnabled) {
-        const isoScheduled = parseScheduledAt(scheduledAt);
+      if (scheduleEnabled && openedAt && scheduledAt.trim() === openedAt) {
+        // The time was not changed, so it is not sent and the server keeps the moment that it has. The field could not
+        // give it back exactly: it holds no seconds, and in autumn one hour comes twice.
+      } else if (scheduleEnabled) {
+        const isoScheduled = scheduleMoment(scheduledAt);
         if (!isoScheduled) {
           Alert.alert('Invalid date', 'Please enter a valid scheduled date and time.');
           return;
@@ -165,7 +141,7 @@ export default function PortavaPostEditScreen() {
     setSubmitting(false);
 
     if (!res.ok) {
-      Alert.alert('Error', res.error);
+      Alert.alert(res.uncertain ? 'No reply yet' : 'There was a problem', staffErrorCopy(res.error, 'The post was not saved.'));
       return;
     }
 
@@ -177,156 +153,45 @@ export default function PortavaPostEditScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={s.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
-          <Text style={s.backText}>← Back</Text>
-        </Pressable>
-        <Text style={s.title}>Edit @Portava Post</Text>
-        {post.postStatus === 'published' && (
-          <View style={s.liveBadge}>
-            <Text style={s.liveBadgeText}>LIVE</Text>
-          </View>
-        )}
-      </View>
-
-      <ScrollView
-        ref={scrollRef}
-        style={s.scroll}
-        contentContainerStyle={s.scrollContent}
-        keyboardShouldPersistTaps="handled"
-      >
-
-        {/* Body */}
-        <Text style={s.label}>Post body <Text style={s.required}>*</Text></Text>
-        <TextInput
-          style={s.textarea}
+    <AdminPage title="Edit Rumazi post" subtitle={post.postStatus === 'published' ? 'This post is live' : undefined} onBack={back}>
+      <AdminScroll ref={scrollRef}>
+        <AdminField label="Post body" hint={`Required. ${content.length} / 3000`}
           multiline
           numberOfLines={6}
           placeholder="Write your curated travel content here…"
-          placeholderTextColor="#9CA3AF"
           value={content}
           onChangeText={setContent}
           maxLength={3000}
         />
-        <Text style={s.charCount}>{content.length} / 3000</Text>
 
-        {/* Category picker */}
-        <Text style={s.label}>Category</Text>
-        <View style={s.chipGrid}>
-          {CATEGORIES.map((c) => (
-            <Pressable
-              key={c.key}
-              style={[s.catChip, category === c.key && s.catChipActive]}
-              onPress={() => setCategory((prev) => prev === c.key ? null : c.key)}
-            >
-              <Text style={[s.catChipText, category === c.key && s.catChipTextActive]}>
-                {c.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <AdminSection title="Category">
+          <AdminFilters wrap choices={CATEGORIES} value={category ?? undefined} onChange={(key) => setCategory((prev) => prev === key ? null : key)} />
+        </AdminSection>
 
         {/* Scheduling — only for scheduled posts */}
-        {isScheduled ? (
-          <View>
-            <View style={s.scheduleRow}>
-              <Text style={s.label}>Keep schedule</Text>
-              <Pressable
-                style={[s.toggle, scheduleEnabled && s.toggleOn]}
-                onPress={() => setSchedule((v) => !v)}
-              >
-                <View style={[s.toggleThumb, scheduleEnabled && s.toggleThumbOn]} />
-              </Pressable>
-            </View>
-
-            {scheduleEnabled ? (
-              <View>
-                <Text style={s.helperText}>Enter date and time (UTC)</Text>
-                <TextInput
-                  style={s.input}
-                  placeholder="YYYY-MM-DDTHH:MM"
-                  placeholderTextColor="#9CA3AF"
+        <AdminSection title="When">
+          {isScheduled ? (
+            <AdminPanel>
+              <AdminSwitch label="Schedule for later" value={scheduleEnabled} onValueChange={() => setSchedule((v) => !v)} />
+              {scheduleEnabled ? (
+                <AdminField label="Date and time" hint={scheduleHint()}
+                  placeholder="YYYY-MM-DDTHH:MM" accessibilityLabel="Date and time (your local time zone)"
                   value={scheduledAt}
                   onChangeText={setScheduledAt}
                   autoCapitalize="none"
                   keyboardType="default"
                 />
-                <Text style={s.helperText}>
-                  Example: {new Date(Date.now() + 3600_000).toISOString().slice(0, 16)}
-                </Text>
-              </View>
-            ) : (
-              <View style={s.publishNowNote}>
-                <Text style={s.publishNowText}>
-                  ⚡ Turning off the schedule will publish this post immediately.
-                </Text>
-              </View>
-            )}
-          </View>
-        ) : (
-          <View style={s.scheduleReadonly}>
-            <Text style={s.scheduleReadonlyText}>
-              🔒 Scheduling is not available for published posts — only body and category can be edited.
-            </Text>
-          </View>
-        )}
-
-        {/* Save */}
-        <Pressable
-          style={[s.saveBtn, submitting && s.saveBtnDisabled]}
-          onPress={onSave}
-          disabled={submitting}
-        >
-          {submitting ? (
-            <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <AdminNotice tone="stop">Turning off the schedule will publish this post immediately.</AdminNotice>
+              )}
+            </AdminPanel>
           ) : (
-            <Text style={s.saveText}>💾 Save Changes</Text>
+            <AdminNotice>Scheduling is not available for published posts. Only body and category can be edited.</AdminNotice>
           )}
-        </Pressable>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </AdminSection>
+
+        <AdminButton large tone="main" icon={Save} label="Save changes" busy={submitting} onPress={onSave} disabled={submitting} />
+      </AdminScroll>
+    </AdminPage>
   );
 }
-
-const s = StyleSheet.create({
-  flex:                  { flex: 1, backgroundColor: '#F9FAFB' },
-  centered:              { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-  errorText:             { fontSize: 15, color: '#EF4444', textAlign: 'center', marginBottom: 16 },
-  retryBtn:              { paddingHorizontal: 20, paddingVertical: 8, backgroundColor: '#3B82F6', borderRadius: 8 },
-  retryText:             { color: '#FFFFFF', fontWeight: '600' },
-  header:                { paddingHorizontal: 16, paddingTop: 56, paddingBottom: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E5E7EB', flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
-  backBtn:               { marginBottom: 0 },
-  backText:              { fontSize: 14, color: '#3B82F6' },
-  title:                 { fontSize: 20, fontWeight: '700', color: '#111827', flex: 1 },
-  liveBadge:             { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: '#D1FAE5', marginBottom: 2 },
-  liveBadgeText:         { fontSize: 11, fontWeight: '700', color: '#059669' },
-  scroll:                { flex: 1 },
-  scrollContent:         { padding: 16, gap: 6, paddingBottom: 60 },
-  label:                 { fontSize: 14, fontWeight: '600', color: '#374151', marginTop: 14, marginBottom: 4 },
-  required:              { color: '#EF4444' },
-  textarea:              { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, padding: 12, fontSize: 15, color: '#111827', minHeight: 130, textAlignVertical: 'top' },
-  charCount:             { fontSize: 11, color: '#9CA3AF', textAlign: 'right' },
-  chipGrid:              { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  catChip:               { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, backgroundColor: '#F3F4F6', borderWidth: 1, borderColor: '#E5E7EB' },
-  catChipActive:         { backgroundColor: '#EDE9FE', borderColor: '#7C3AED' },
-  catChipText:           { fontSize: 13, color: '#6B7280' },
-  catChipTextActive:     { color: '#7C3AED', fontWeight: '600' },
-  input:                 { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, padding: 12, fontSize: 14, color: '#111827' },
-  scheduleRow:           { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 },
-  toggle:                { width: 48, height: 28, borderRadius: 14, backgroundColor: '#D1D5DB', justifyContent: 'center', paddingHorizontal: 3 },
-  toggleOn:              { backgroundColor: '#3B82F6' },
-  toggleThumb:           { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: '#FFFFFF', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.15, shadowRadius: 2, elevation: 2 },
-  toggleThumbOn:         { alignSelf: 'flex-end' },
-  helperText:            { fontSize: 12, color: '#6B7280', marginBottom: 4, marginTop: 4 },
-  publishNowNote:        { marginTop: 8, padding: 12, backgroundColor: '#FFFBEB', borderRadius: 10, borderWidth: 1, borderColor: '#FDE68A' },
-  publishNowText:        { fontSize: 13, color: '#92400E' },
-  scheduleReadonly:      { marginTop: 14, padding: 12, backgroundColor: '#F0F9FF', borderRadius: 10, borderWidth: 1, borderColor: '#BAE6FD' },
-  scheduleReadonlyText:  { fontSize: 13, color: '#0369A1' },
-  saveBtn:               { marginTop: 28, backgroundColor: '#3B82F6', borderRadius: 12, paddingVertical: 16, alignItems: 'center' },
-  saveBtnDisabled:       { opacity: 0.6 },
-  saveText:              { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-});

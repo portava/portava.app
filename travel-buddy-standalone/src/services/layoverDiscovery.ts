@@ -43,9 +43,9 @@ export function parseDiscoveryRead(status: number, json: unknown): DiscoveryRead
   const r = isRecord(json) ? json : null;
   // A 404 that is not the feature answering (an older server without the route) is "not available", never a failure.
   if (status === 404 && (!r || r.available === undefined)) return { ok: true, available: false };
-  if (status < 200 || status >= 300 || !r || r.ok !== true) return { ok: false, message: (r && str(r.message)) ?? 'Travellers you agreed to see could not be loaded.' };
+  if (status < 200 || status >= 300 || !r || r.ok !== true) return { ok: false, message: (r && str(r.message)) ?? 'Travelers you agreed to see could not be loaded.' };
   if (r.available === false) return { ok: true, available: false };
-  if (r.available !== true) return { ok: false, message: 'Travellers you agreed to see could not be read.' };
+  if (r.available !== true) return { ok: false, message: 'Travelers you agreed to see could not be read.' };
   if (r.sharing !== true) return { ok: true, available: true, sharing: false, reason: str(r.reason) ?? 'sharing_off' };
   let dropped = false;
   const incoming: IncomingDiscoveryRequest[] = [];
@@ -76,7 +76,7 @@ async function call(u: string, init: RequestInit = {}): Promise<{ status: number
 }
 
 function action(r: { status: number; json: unknown } | null, fallback: string): DiscoveryAction {
-  if (!r) return { ok: false, message: 'Could not reach Portava. Nothing was changed — try again.' };
+  if (!r) return { ok: false, message: 'We could not reach Rumazi, so we do not know whether this was saved. Please try again.' };
   const j = isRecord(r.json) ? r.json : null;
   if (r.status >= 200 && r.status < 300 && j?.ok === true) return { ok: true, message: j ? str(j.message) : null };
   return { ok: false, message: (j && str(j.message)) ?? fallback };
@@ -84,7 +84,7 @@ function action(r: { status: number; json: unknown } | null, fallback: string): 
 
 export async function getDiscovery(sessionId: string): Promise<DiscoveryRead> {
   const r = await call(url(sessionId));
-  if (!r) return { ok: false, message: 'Could not reach Portava to load travellers you agreed to see.' };
+  if (!r) return { ok: false, message: 'Could not reach Rumazi to load travelers you agreed to see.' };
   return parseDiscoveryRead(r.status, r.json);
 }
 

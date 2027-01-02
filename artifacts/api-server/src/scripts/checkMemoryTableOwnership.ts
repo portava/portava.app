@@ -71,6 +71,10 @@ const LEGACY_SIDE = new Set([
   // nowhere.
   "migrations/2320_memory_episode_provenance_spine.sql",
   "migrations/2333_derived_memory_and_consent_grant_boundary.sql",
+  // 4403 writes erase_memory_for_user(uuid) again, whose body DELETEs FROM
+  // public.memory_events as in 2320, so that the copies of memories go with them.
+  // It names memory_domain_events nowhere.
+  "migrations/4403_account_deletion_open_ends.sql",
   // ADDED 2026-09-21 by the Map integration owner, for M42. 2963 replaces
   // project_user_memory(uuid, boolean) to fix its PLACE lane, which had been
   // reading `saved_places` — a table with no writers, so the lane produced
@@ -140,10 +144,14 @@ const LEGACY_SIDE = new Set([
 ]);
 
 /** Files that touch the COMMAND kernel's log. */
-const KERNEL_SIDE = new Set([ "test/db/memoryFieldConflicts.db.test.ts" /* independent-session proof of the existing command event/receipt transaction */, "test/memoryFromOwnMedia.pglite.test.ts" /* builds the command kernel log, memory_domain_events, as its fixture */, "migrations/3990_memory_snapshots.sql", "migrations/3992_memory_import_batches.sql", "migrations/3993_owner_resurfacing_policy.sql", "test/MemorySnapshot.pglite.test.ts", "test/memoryImportBatches.pglite.test.ts", "test/memoryImportBatches.postgres.test.ts", "test/resurfacingPolicyCommand.test.ts", "test/resurfacingPolicy.native.test.ts", "test/memoryTimeCorrection.test.ts",
+const KERNEL_SIDE = new Set([ "migrations/4399_client_database_access.sql" /* closes every client right on it; reads and writes no row */, "scripts/lib/clientGrantsClosedBy4399.ts" /* the list of old grants 4399 removed */, "test/db/memoryFieldConflicts.db.test.ts" /* independent-session proof of the existing command event/receipt transaction */, "test/memoryFromOwnMedia.pglite.test.ts" /* builds the command kernel log, memory_domain_events, as its fixture */, "migrations/3990_memory_snapshots.sql", "migrations/3992_memory_import_batches.sql", "migrations/3993_owner_resurfacing_policy.sql", "test/MemorySnapshot.pglite.test.ts", "test/memoryImportBatches.pglite.test.ts", "test/memoryImportBatches.postgres.test.ts", "test/resurfacingPolicyCommand.test.ts", "test/resurfacingPolicy.native.test.ts", "test/memoryTimeCorrection.test.ts",
   // 4036's source-origin proof asserts the canonical command event and receipt;
   // it does not use the projection family's memory_events log.
   "test/db/memoryCandidateOrigin.db.test.ts",
+  // The interrupted-deletion suite inserts one kernel event only because a command
+  // receipt must reference it: the receipt names a photo that was taken out of a
+  // memory again. It never names the projection family's log.
+  "test/db/accountDeletionInterruption.db.test.ts",
   // 4007's native proof creates and asserts the COMMAND kernel event log for
   // post-reference destinations; it never reads the projection family's log.
   "test/postDestinations.native.test.ts",
@@ -227,6 +235,20 @@ const BOTH_ALLOWED = new Set([ "test/MemorySnapshotLockFixture.ts",
   "migrations/2710_memory_command_kernel_tables.sql",
   "lib/memoryTableOwnership.ts",
   "scripts/checkMemoryTableOwnership.ts",
+  // A list of every column whose name could mean a stored file, each with the reason
+  // why account deletion does not read it. Both logs have such a column. The list is
+  // compared with the catalog; nothing in it reads or writes either table.
+  "test/helpers/accountFileColumns.ts",
+  // The same for every column that can keep a person's id. It reads and writes no table.
+  "lib/deletion/leftoverIds.ts",
+  // What is proposed for each table when an account is deleted, and the file that is
+  // written from it. Each log has its own line with its own steps, and none of them is
+  // carried out before the owner said yes to that group.
+  "lib/deletion/proposals/usage.ts",
+  "migrations/4420_account_table_rulings.sql",
+  // The same list again with one table changed, and what takes that back.
+  "test/db/proposals/account_table_rulings_suggested_place.sql",
+  "test/db/proposals/account_table_rulings_suggested_place.rollback.sql",
   // The guard registry's `responsibility` string states what this check is FOR,
   // which cannot be said without naming both logs. It is a description, not a
   // reference: nothing in that file reads or writes either table. Caught by
@@ -258,7 +280,7 @@ const BOTH_ALLOWED = new Set([ "test/MemorySnapshotLockFixture.ts",
   // test/telegraphConversationMemoryBoundary.test.ts ("every memory event log a
   // migration appends to is on the closed list"), which goes red if either is
   // dropped.
-  "domain/telegraph/policies/conversationMemoryBoundary.ts",
+  "domain/telegraph/policies/conversationMemoryBoundary.ts", "scripts/rlsDispositions.ts", // The second: one entry per public table with its row level security class, so both logs are in it. It reads and writes neither.
 ]);
 
 /** The migrations that belong to the kernel; no object in them may say memory_events_*. */

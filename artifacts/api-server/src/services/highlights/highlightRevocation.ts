@@ -222,7 +222,7 @@ const DESTINATION_PLAN: Readonly<
   trip_story_derivative: {
     status: "not_implemented",
     detail:
-      "stories.saved_to_highlight_id points at this row; deleting the Highlight does not clear it. routes/stories.ts is another lane's surface",
+      "stories.saved_to_highlight_id points at this row; DELETE /highlights/:id clears it itself, and this report does not look at it",
   },
   passport_reference: {
     status: "not_applicable",
@@ -351,8 +351,8 @@ export async function executeRevocation(
   // destinations, not all eight: a destination that does not exist is not one
   // this revocation failed to reach. It is still not `complete` unless every
   // applicable one was revoked, which today it never is — `cached_narrative` is
-  // the only destination this surface can reach and the other seven are
-  // `not_implemented` (H192).
+  // the only destination this surface can reach. Of the other seven, four do not
+  // exist here (`not_applicable`) and three are `not_implemented` (H192).
   const applicable = outcomes.filter((o) => o.status !== "not_applicable");
   const failedOutcome = outcomes.find((o) => o.status === "failed");
   recordPrivacyRevocationLatency(

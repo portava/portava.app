@@ -153,12 +153,11 @@ describe("geo_zones client-write boundary", { skip: !CREDS_AVAILABLE }, () => {
     const { error } = await userClient(ownerToken).from(TABLE).upsert({ name: Z_UPS, zone_type: "city", verified: true });
     assertDenied(error, "upsert");
   });
-  it("anon cannot write, but the public read still works", async () => {
+  it("anon neither writes nor reads: zones are read through the API (4399)", async () => {
     const { error: wErr } = await anonClient().from(TABLE).update({ verified: true }).eq("id", zoneId);
     assertDenied(wErr, "anon-update");
-    const { data, error: rErr } = await anonClient().from(TABLE).select("id").eq("id", zoneId);
-    assert.ifError(rErr);
-    assert.equal((data ?? []).length, 1, "anon must still read the zone");
+    const { error: rErr } = await anonClient().from(TABLE).select("id").eq("id", zoneId);
+    assertDenied(rErr, "anon-select");
   });
   it("the service role can still create and verify zones", async () => {
     const sc = adminClient();

@@ -11,7 +11,7 @@
  */
 
 import { tripStatusAtRead } from "../../domain/trips/invariants/tripStatus.js";
-import type { PrivateTripPreview, AuthorizedTripView } from "./dtos.js";
+import type { PrivateTripPreview, AuthorizedTripView, VisitorTripView } from "./dtos.js";
 import {
   PRIVATE_TRIP_COVER_PLACEHOLDER,
 } from "./coverPlaceholders.js";
@@ -133,5 +133,37 @@ export function toAuthorizedTripViewAt(t: any, now: Date): AuthorizedTripView {
     showHeaderPublicly: Boolean(t.show_header_publicly),
     createdAt: t.created_at as string,
     updatedAt: t.updated_at as string,
+  };
+}
+
+/**
+ * A trip that is open to this visitor (public, or buddies with a mutual
+ * follow), as GET /trips/:tripId answers it. An allowlist: the preview above
+ * plus the cover's kind, whether requests to join are open, and who organises
+ * it. Never notes, areas, members, route, progress or the host's other switches.
+ *
+ * `visitorView` is the marker for apps that can show an open trip. `isPrivate`
+ * stays true beside it only for the apps installed before: with any other value
+ * they say "Trip not found". Do not read it as "this trip is private".
+ */
+export function toVisitorTripView(
+  t: any,
+  myJoinRequestStatus: string | null,
+  opts: { withholdFutureDates: boolean; host: { id: string; handle: string | null; name: string | null } | null },
+): VisitorTripView {
+  const { destinationLat, destinationLng, ...preview } = toPrivateTripPreview(t, myJoinRequestStatus, opts);
+  const cityShown = t.show_destination_city !== false;
+  return {
+    ...preview,
+    visitorView: true,
+    // The stand-in picture says "private trip"; an open trip has no picture instead.
+    coverUrl: preview.showHeaderPublicly ? preview.coverUrl : null,
+    coverMediaType: preview.showHeaderPublicly ? ((t.cover_media_type as "image" | "video" | null) ?? null) : null,
+    // A point on the map would give away a city that the host hides.
+    ...(cityShown && destinationLat !== undefined ? { destinationLat, destinationLng } : {}),
+    allowJoinRequests: Boolean(t.allow_join_requests),
+    ownerId: opts.host?.id ?? null,
+    ownerHandle: opts.host?.handle ?? null,
+    ownerDisplayName: opts.host?.name ?? null,
   };
 }

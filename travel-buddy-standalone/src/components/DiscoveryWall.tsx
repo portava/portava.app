@@ -1,28 +1,32 @@
+import { HideCardMenu } from './compass/HideCardMenu.tsx'; import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
+import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import { useEntityHeaderImage } from '../hooks/useEntityHeaderImage.ts';
 import { router } from 'expo-router';
 import {
   Compass, Search, SlidersHorizontal, Bookmark, MapPin, Plus, Sparkles, Info, ChevronRight,
-  Gem, Route, Flag, ThumbsUp,
-} from 'lucide-react-native';
+  Gem, Route, Flag, ThumbsUp, Quote, Star,
+} from 'lucide-react-native'; import { IconTicket } from './WayTile.tsx'; import { webState } from '../lib/spokenOnWeb.ts'; import { brand, corner, voice } from '../theme/brand.ts';
 import { TelegraphSendIcon } from './icons/TelegraphSendIcon.tsx';
 import type { RouteStopDraft } from './RouteBuilderSheet.tsx';
 import type { DiscoveryItem } from '../data/discovery.ts';
 import type { NeighborhoodVibe, TravelerPick, SavedDiscoveryItem } from '../data/discovery.ts';
-import { color, space, radius, type as t, shadow, layout, avatar, icon } from '../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, layout, avatar, dot, icon } from '../theme/tokens.ts';
 import { usePlanPicker } from './PlanPickerController.tsx';
 import { TravelSectionHeader, TravelEmptyState } from './primitives.tsx';
 import { DiscoveryShareSheet } from './DiscoveryShareSheet.tsx';
-import type { DiscoverySharePayload } from './DiscoveryShareSheet.tsx';
+import type { DiscoverySharePayload } from './DiscoveryShareSheet.tsx'; import { chatShareRef } from '../features/telegraph/sharing/shareApi.ts';
 import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { saveCommunityPlace, reportCommunityPlace, getPlaceLiveStatusCached } from '../services/discovery.ts';
 import { placeLiveAnchorOf } from '../features/discovery/placeLiveAnchor.ts';
-import { removeSaved } from '../services/discoveryBookmarks.ts';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
+import { removeSaved } from '../services/discoveryBookmarks.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import type { PlaceReportReason, PlaceLiveStatus } from '../services/discovery.ts';
 import { PlaceQuickActions } from './PlaceQuickActions.tsx';
 import { communityBylineText } from '../features/discovery/communityByline.ts';
@@ -62,7 +66,7 @@ function LiveOpenPill({ openNow, testID }: { openNow: boolean | null; testID?: s
     <View
       style={[lp.pill, openNow ? lp.open : lp.closed]}
       testID={testID}
-      accessibilityLabel={openNow ? 'Open now — verified live' : 'Closed now — verified live'}
+      accessibilityLabel={openNow ? 'Open now, verified live' : 'Closed now, verified live'}
     >
       <Text style={[lp.text, { color: openNow ? '#047857' : '#B91C1C' }]}>
         {openNow ? 'Open now' : 'Closed now'}
@@ -87,6 +91,23 @@ const savedPlaceIds = new Set<string>();
 // already-mounted cards can re-check their id and re-render if needed.
 type SavedListener = () => void;
 const savedListeners = new Set<SavedListener>();
+const pendingSaves = new Set<string>();
+let savedViewer = currentDiscoveryScope().viewer;
+let savedGeneration = 0;
+
+function notifyBookmarks() {
+  for (const fn of savedListeners) fn();
+}
+
+onDiscoveryScopeChange(() => {
+  const next = currentDiscoveryScope().viewer;
+  if (savedViewer === next) return; // A mute invalidates a feed, not the traveler's save set.
+  savedViewer = next;
+  savedGeneration++;
+  savedPlaceIds.clear();
+  pendingSaves.clear();
+  notifyBookmarks();
+});
 
 function subscribeToSavedIds(fn: SavedListener): () => void {
   savedListeners.add(fn);
@@ -104,7 +125,7 @@ export function prefillSavedPlaceIds(ids: string[]): void {
   for (const id of ids) {
     if (!savedPlaceIds.has(id)) { savedPlaceIds.add(id); changed = true; }
   }
-  if (changed) { for (const fn of savedListeners) fn(); }
+  if (changed) notifyBookmarks();
 }
 
 const REPORT_REASONS: { label: string; value: PlaceReportReason }[] = [
@@ -123,7 +144,7 @@ function showReportSheet(placeId: string, onDone?: () => void) {
     [
       ...REPORT_REASONS.map(({ label, value }) => ({
         text: label,
-        onPress: async () => {
+        onPress: forThisAccount(async () => {
           const result = await reportCommunityPlace(placeId, value);
           Alert.alert(
             result.ok ? 'Reported' : 'Could not report',
@@ -132,7 +153,7 @@ function showReportSheet(placeId: string, onDone?: () => void) {
               : 'Please try again later.',
           );
           if (result.ok) onDone?.();
-        },
+        }),
       })),
       { text: 'Cancel', style: 'cancel' as const },
     ],
@@ -156,14 +177,14 @@ export function DiscoveryHeader({
         </View>
       </View>
       <View style={h.controls}>
-        <Pressable style={h.iconBtn} onPress={onSearch} hitSlop={6}><Search size={20} color={color.ink} /></Pressable>
-        <Pressable style={h.filterBtn} onPress={onFilter} hitSlop={6}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Search" style={h.iconBtn} onPress={onSearch} hitSlop={6}><Search size={20} color={color.ink} /></Pressable>
+        <Pressable accessibilityRole="button" style={h.filterBtn} onPress={onFilter} hitSlop={6}>
           <SlidersHorizontal size={18} color={color.ink} />
           <Text style={h.filterText}>Filter</Text>
           {filterCount > 0 && <View style={h.badge}><Text style={h.badgeText}>{filterCount}</Text></View>}
         </Pressable>
         <View style={{ flex: 1 }} />
-        <Pressable style={h.savedBtn} onPress={onSaved} hitSlop={6}>
+        <Pressable accessibilityRole="button" style={h.savedBtn} onPress={onSaved} hitSlop={6}>
           <Bookmark size={17} color={color.signal} />
           <Text style={h.savedText}>Saved</Text>
         </Pressable>
@@ -187,7 +208,7 @@ export function CompassPickBlock({ pick, side }: { pick: DiscoveryItem; side: Di
   const planPicker = usePlanPicker();
   return (
     <View style={cp.wrap}>
-      <Pressable style={cp.hero} onPress={() => router.push('/(tabs)/ai')}>
+      <Pressable accessible={false} style={cp.hero} onPress={() => router.push('/(tabs)/ai')}>
         <View style={cp.heroMedia}>
           <View style={cp.labelDark}><Text style={cp.labelDarkText}>COMPASS PICK</Text></View>
         </View>
@@ -200,8 +221,8 @@ export function CompassPickBlock({ pick, side }: { pick: DiscoveryItem; side: Di
           <View style={cp.locRow}><MapPin size={13} color={color.onInk} /><Text style={cp.heroLoc}>{pick.neighborhood}, {pick.city}</Text></View>
           <View style={cp.matchRow}><Info size={13} color={color.onInk} /><Text style={cp.matchText} numberOfLines={2}>{pick.blurb}</Text></View>
           <View style={cp.heroBtns}>
-            <Pressable style={cp.ghostBtn} onPress={() => router.push('/(tabs)/ai')}><Text style={cp.ghostText}>View Details</Text></Pressable>
-            <Pressable style={cp.addBtn} onPress={() => planPicker.open({ id: pick.id, type: 'experience', title: pick.name, city: pick.city, category: 'Compass Pick' })}>
+            <Pressable accessibilityRole="button" style={cp.ghostBtn} onPress={() => router.push('/(tabs)/ai')}><Text style={cp.ghostText}>View Details</Text></Pressable>
+            <Pressable accessibilityRole="button" style={cp.addBtn} onPress={() => planPicker.open({ id: pick.id, type: 'experience', title: pick.name, city: pick.city, category: 'Compass Pick' })}>
               <Plus size={15} color={color.onInk} /><Text style={cp.addText}>Add to Plan</Text>
             </Pressable>
           </View>
@@ -210,7 +231,7 @@ export function CompassPickBlock({ pick, side }: { pick: DiscoveryItem; side: Di
 
       <View style={cp.sideCol}>
         {side.map((s) => (
-          <Pressable key={s.id} style={cp.sideCard} onPress={() => router.push('/(tabs)/ai')}>
+          <Pressable accessibilityRole="button" key={s.id} style={cp.sideCard} onPress={() => router.push('/(tabs)/ai')}>
             <View style={cp.sideBody}>
               <View style={[cp.sideTag, s.source === 'traveler' ? cp.tagGreen : cp.tagGray]}>
                 <Text style={[cp.sideTagText, s.source === 'traveler' ? cp.tagGreenText : cp.tagGrayText]}>
@@ -221,7 +242,7 @@ export function CompassPickBlock({ pick, side }: { pick: DiscoveryItem; side: Di
               <Text style={cp.sideBlurb} numberOfLines={2}>{s.blurb}</Text>
               {s.source === 'traveler' && s.savedCount
                 ? <View style={cp.savedRow}><Bookmark size={11} color={color.mute} /><Text style={cp.savedNote}>Saved by {s.savedCount} travelers</Text></View>
-                : <ProvNote text="Starter city note — provisional" />}
+                : <ProvNote text="Starter city note, provisional" />}
             </View>
             <View style={cp.sideThumb} />
           </Pressable>
@@ -238,7 +259,7 @@ export function CategoryChips({ active, onPick, categories }: { active: string; 
       {categories.map((c) => {
         const on = c === active;
         return (
-          <Pressable key={c} style={[cc.chip, on && cc.chipOn]} onPress={() => onPick(c)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} {...webState({ selected: on })} key={c} style={[cc.chip, on && cc.chipOn]} onPress={() => onPick(c)}>
             <Text style={[cc.chipText, on && cc.chipTextOn]}>{c}</Text>
           </Pressable>
         );
@@ -250,7 +271,7 @@ export function CategoryChips({ active, onPick, categories }: { active: string; 
 /* ── Featured experience card (horizontal) ── */
 export function FeaturedCard({ item, onAdd }: { item: DiscoveryItem; onAdd?: () => void }) {
   return (
-    <Pressable style={fc.card} onPress={() => router.push('/(tabs)/ai')}>
+    <Pressable accessible={false} style={fc.card} onPress={() => router.push('/(tabs)/ai')}>
       <View style={fc.media}>
         <View style={fc.sparkle}><Sparkles size={14} color={color.onInk} /></View>
       </View>
@@ -259,8 +280,8 @@ export function FeaturedCard({ item, onAdd }: { item: DiscoveryItem; onAdd?: () 
         <Text style={fc.sub} numberOfLines={1}>{item.blurb}</Text>
         <View style={fc.locRow}><MapPin size={11} color={color.mute} /><Text style={fc.loc} numberOfLines={1}>{item.neighborhood}</Text></View>
         <View style={fc.btnRow}>
-          <Pressable style={fc.addBtn} onPress={onAdd}><Text style={fc.addText}>Add to Plan</Text></Pressable>
-          <Pressable style={fc.saveBtn} hitSlop={6}><Bookmark size={16} color={color.mute} /></Pressable>
+          <Pressable accessibilityRole="button" style={fc.addBtn} onPress={onAdd}><Text style={fc.addText}>Add to Plan</Text></Pressable>
+          {/* No bookmark: these are written ideas ("Rooftop Bars"), and only a place can be saved. */}
         </View>
       </View>
     </Pressable>
@@ -273,7 +294,7 @@ export function SectionHead({ title, onViewAll }: { title: string; onViewAll?: (
       <Text style={sh.title}>{title}</Text>
       <View style={{ flex: 1 }} />
       {onViewAll && (
-        <Pressable style={sh.viewAll} onPress={onViewAll} hitSlop={6}>
+        <Pressable accessibilityRole="button" style={sh.viewAll} onPress={onViewAll} hitSlop={6}>
           <Text style={sh.viewAllText}>View all</Text>
           <ChevronRight size={15} color={color.signal} />
         </Pressable>
@@ -287,7 +308,7 @@ export function SectionHead({ title, onViewAll }: { title: string; onViewAll?: (
    ───────────────────────────────────────────────────────────────────────────── */
 
 /** Shared avatar with optional HighlightRing for Discovery user avatars. */
-function DiscoveryUserAvatar({ userId, avatarUrl, size, handle }: { userId?: string; avatarUrl: string; size: number; handle?: string | null }) {
+function DiscoveryUserAvatar({ userId, avatarUrl, size, handle, byline }: { userId?: string; avatarUrl: string; size: number; handle?: string | null; /** The name as the byline beside it shows it. */ byline: string }) {
   const ringState = useHighlightRingState(userId ?? null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const onPress = ringState?.hasActive
@@ -303,7 +324,7 @@ function DiscoveryUserAvatar({ userId, avatarUrl, size, handle }: { userId?: str
         size={size}
         ringWidth={1.5}
         gap={1.5}
-        onPress={onPress}
+        onPress={onPress} accessibilityLabel={`${ringState?.hasActive ? 'Open highlights for' : 'Open profile of'} ${byline}`}
       >
         <Avatar uri={avatarUrl} name={handle} size={size} />
       </HighlightRing>
@@ -322,10 +343,8 @@ function DiscoveryUserAvatar({ userId, avatarUrl, size, handle }: { userId?: str
 export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAddToRoute?: (draft: RouteStopDraft) => void }) {
   const planPicker = usePlanPicker();
   const [shareVisible, setShareVisible] = useState(false);
-  const [saved, setSaved] = useState(() => savedPlaceIds.has(gem.id));
-  const [saving, setSaving] = useState(false);
+  const { saved, saving, save, displayCount } = useCommunityBookmark(gem.id, gem.savedCount);
   const [reported, setReported] = useState(false);
-  const [displayCount, setDisplayCount] = useState(gem.savedCount ?? 0);
   const [imgFailed, setImgFailed] = useState(false);
   const liveOpenNow = useLiveOpenNow(gem.name, gem.lat, gem.lng);
 
@@ -335,13 +354,9 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
     entityType: 'hidden_gem',
     category: gem.category ?? undefined,
   });
-  // Re-sync when prefillSavedPlaceIds() fires after this card has already mounted.
-  useEffect(() => subscribeToSavedIds(() => {
-    if (!saved) setSaved(savedPlaceIds.has(gem.id));
-  }), [gem.id, saved]);
   const sharePayload: DiscoverySharePayload = {
     sourceId: gem.id,
-    sourceType: 'hidden_gem',
+    sourceType: 'traveler_pick', // gem.id is a discovery_places id, not a hidden_gems one: the chat cannot open it, so no share is offered (D35-2)
     title: gem.name,
     category: gem.category ?? 'Hidden Gem',
     city: gem.city ?? gem.neighborhood ?? '',
@@ -362,15 +377,12 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           <View style={g.gemBadge}><Gem size={14} color={color.onInk} /></View>
           <Pressable
             style={g.saveIcon}
-            hitSlop={layout.hitSlop}
-            disabled={saving}
-            onPress={async () => {
-              if (saved || saving) return;
-              setSaving(true);
-              const result = await saveCommunityPlace(gem.id);
-              if (result.ok) { savedPlaceIds.add(gem.id); setSaved(true); setDisplayCount(c => c + 1); }
-              setSaving(false);
-            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={saved ? `Saved ${gem.name}` : `Save ${gem.name}`}
+            accessibilityState={{ busy: saving, selected: saved, disabled: saving || saved }}
+            disabled={saving || saved}
+            onPress={save}
           >
             <Bookmark size={15} color={color.onInk} fill={saved ? color.onInk : 'none'} />
           </Pressable>
@@ -404,8 +416,8 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           )}
           {gem.submittedBy ? (
             <View style={g.byRow}>
-              <DiscoveryUserAvatar userId={gem.submittedBy.id} avatarUrl={gem.submittedBy.avatarUrl} size={18} handle={gem.submittedBy.handle} />
-              <Pressable
+              <DiscoveryUserAvatar userId={gem.submittedBy.id} avatarUrl={gem.submittedBy.avatarUrl} size={18} handle={gem.submittedBy.handle} byline={communityBylineText(gem.submittedBy)} />
+              <Pressable accessibilityRole={gem.submittedBy.handle ? "button" : "text"} disabled={!gem.submittedBy.handle}
                 hitSlop={layout.hitSlop}
                 onPress={gem.submittedBy.handle ? () => router.push(`/u/${encodeURIComponent(gem.submittedBy!.handle!)}` as any) : undefined}
               >
@@ -419,11 +431,11 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           <View style={g.btnRow}>
             <PlaceQuickActions
               place={{ id: gem.id, name: gem.name, city: gem.city ?? null }}
-              sourceId={gem.id}
+              sourceId={gem.id} recommendationId={gem.recommendationId}
               variant="light"
             />
             {onAddToRoute ? (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={({ pressed }) => [g.routeBtn, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => onAddToRoute({ id: gem.id, title: gem.name, lat: null, lng: null, sourceType: 'hidden_gem', sourceId: gem.id, category: gem.category as string })}
                 hitSlop={layout.hitSlop}
@@ -432,21 +444,21 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
                 <Text style={g.routeText}>Route</Text>
               </Pressable>
             ) : null}
-            <Pressable
+            {chatShareRef(sharePayload) ? <Pressable accessibilityRole="button" accessibilityLabel={`Share ${gem.name}`}
               style={({ pressed }) => [g.shareBtn, pressed && { opacity: layout.pressedOpacity }]}
               hitSlop={layout.hitSlop}
               onPress={() => setShareVisible(true)}
             >
               <TelegraphSendIcon size={13} color={color.mute} />
-            </Pressable>
-            <Pressable
+            </Pressable> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel={reported ? 'Gem reported' : 'Report gem'}
               style={({ pressed }) => [g.reportBtn, pressed && { opacity: layout.pressedOpacity }]}
               hitSlop={layout.hitSlop}
               disabled={reported}
               onPress={() => showReportSheet(gem.id, () => setReported(true))}
             >
               <Flag size={13} color={reported ? color.mute : color.mute} />
-            </Pressable>
+            </Pressable><HideCardMenu card={gem.hideable ?? {}} label={`Hide or mute from ${gem.name}`} style={g.reportBtn} />
           </View>
         </View>
       </View>
@@ -466,9 +478,9 @@ export function HiddenGemsSection({ gems, onAddToRoute }: { gems: DiscoveryItem[
       {gems.length === 0 ? (
         <TravelEmptyState title="No hidden gems yet" sub="Be the first to share a spot travelers should know about." />
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={g.strip}>
-          {gems.slice(0, 5).map((gem) => <HiddenGemCard key={gem.id} gem={gem} onAddToRoute={onAddToRoute} />)}
-        </ScrollView>
+        <EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={g.strip}>
+          {gems.slice(0, 5).map((gem) => <VisibleRecommendation key={gem.id} item={gem.id} token={gem.recommendationId}><HiddenGemCard gem={gem} onAddToRoute={onAddToRoute} /></VisibleRecommendation>)}
+        </EventMenuScrollView>
       )}
     </View>
   );
@@ -477,7 +489,7 @@ export function HiddenGemsSection({ gems, onAddToRoute }: { gems: DiscoveryItem[
 /* ── Neighborhoods / Areas by Vibe ── */
 export function NeighborhoodCard({ n }: { n: NeighborhoodVibe }) {
   return (
-    <Pressable style={nb.card} onPress={() => router.push('/(tabs)/ai')}>
+    <Pressable accessibilityRole="button" style={nb.card} onPress={() => router.push('/(tabs)/ai')}>
       <View style={nb.media} />
       <View style={nb.overlay}>
         <Text style={nb.vibe} numberOfLines={1}>{n.vibe}</Text>
@@ -494,90 +506,94 @@ export function NeighborhoodsSection({ items }: { items: NeighborhoodVibe[] }) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={nb.strip}>
         {items.slice(0, 5).map((n) => <NeighborhoodCard key={n.id} n={n} />)}
       </ScrollView>
-      <View style={{ paddingHorizontal: space.lg }}><ProvNote text="Often associated with — starter city notes, provisional" /></View>
+      <View style={{ paddingHorizontal: space.lg }}><ProvNote text="Often associated with this area. Starter city notes, provisional." /></View>
     </View>
   );
 }
 
 /* ── Traveler Picks ── */
-export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; onAddToRoute?: (draft: RouteStopDraft) => void }) {
+/**
+ * What a traveler said of a place is what makes it a pick, so their words stand where a place has its photograph
+ * (discovery/PlaceCard.tsx), on ink and orange in turn. The name and the buttons follow as they do there.
+ */
+export function TravelerPickCard({ pick, onAddToRoute, orange = false }: { pick: TravelerPick; onAddToRoute?: (draft: RouteStopDraft) => void; orange?: boolean }) {
   const planPicker = usePlanPicker();
-  const [saved, setSaved] = useState(() => savedPlaceIds.has(pick.id));
-  const [saving, setSaving] = useState(false);
+  const { saved, saving, save, displayCount } = useCommunityBookmark(pick.id, pick.savedCount);
   const [reported, setReported] = useState(false);
-  const [displayCount, setDisplayCount] = useState(pick.savedCount ?? 0);
   const liveOpenNow = useLiveOpenNow(pick.place, pick.lat, pick.lng);
-  // Re-sync when prefillSavedPlaceIds() fires after this card has already mounted.
-  useEffect(() => subscribeToSavedIds(() => {
-    if (!saved) setSaved(savedPlaceIds.has(pick.id));
-  }), [pick.id, saved]);
+  const tint = orange ? brand.ink : brand.paper;
   return (
     <View style={tpk.card}>
-      <View style={tpk.head}>
-        <DiscoveryUserAvatar userId={pick.user.id} avatarUrl={pick.user.avatarUrl} size={32} handle={pick.user.handle} />
-        <View style={{ flex: 1 }}>
-          <Pressable
-            hitSlop={layout.hitSlop}
-            onPress={pick.user.handle ? () => router.push(`/u/${encodeURIComponent(pick.user.handle!)}` as any) : undefined}
-          >
-            {/* C19 — the same one rule as the hidden-gem byline above. */}
-            <Text style={tpk.user}>{communityBylineText(pick.user)}</Text>
-          </Pressable>
-          <Text style={tpk.time}>{pick.timeAgo}</Text>
+      <View style={[tpk.said, { backgroundColor: orange ? brand.orange : brand.ink }]}>
+        <View style={tpk.head}>
+          <DiscoveryUserAvatar userId={pick.user.id} avatarUrl={pick.user.avatarUrl} size={avatar.s40} handle={pick.user.handle} byline={communityBylineText(pick.user)} />
+          <View style={{ flex: 1 }}>
+            <Pressable accessibilityRole={pick.user.handle ? "button" : "text"} disabled={!pick.user.handle}
+              hitSlop={layout.hitSlop}
+              onPress={pick.user.handle ? () => router.push(`/u/${encodeURIComponent(pick.user.handle!)}` as any) : undefined}
+            >
+              {/* C19 — the same one rule as the hidden-gem byline above. */}
+              <Text style={[tpk.user, { color: tint }]}>{communityBylineText(pick.user)}</Text>
+            </Pressable>
+            <Text style={[tpk.time, { color: orange ? brand.ink : brand.onInk }]}>{pick.timeAgo}</Text>
+          </View>
+          {liveOpenNow != null && (
+            <View style={tpk.live} testID={`pick-open-now-${pick.id}`} accessibilityLabel={liveOpenNow ? 'Open now, verified live' : 'Closed now, verified live'}>
+              <View style={[tpk.liveDot, { backgroundColor: liveOpenNow ? '#047857' : '#B91C1C' }]} />
+              <Text style={[tpk.liveText, { color: liveOpenNow ? '#047857' : '#B91C1C' }]}>{liveOpenNow ? 'Open now' : 'Closed now'}</Text>
+            </View>
+          )}
         </View>
-        <View style={tpk.tag}><Text style={tpk.tagText}>{pick.tag}</Text></View>
-      </View>
-      <View style={tpk.placeRow}>
-        <Text style={tpk.place} numberOfLines={1}>{pick.place}</Text>
-        <LiveOpenPill openNow={liveOpenNow} testID={`pick-open-now-${pick.id}`} />
-        {pick.rating != null && (
-          <View style={tpk.rating}><Text style={tpk.ratingStar}>★</Text><Text style={tpk.ratingText}>{pick.rating.toFixed(1)}</Text></View>
-        )}
-      </View>
-      <Text style={tpk.note} numberOfLines={1}>{pick.note}</Text>
-      {displayCount > 0 && (
-        <View style={tpk.savedRow}>
-          <Bookmark size={11} color={color.mute} />
-          <Text style={tpk.savedNote}>Saved by {displayCount} travelers</Text>
+        <View style={tpk.words}>
+          <IconTicket icon={Quote} width={64} fill={orange ? brand.ink : brand.orange} tint={orange ? brand.accent : brand.ink} />
+          <Text style={[tpk.note, { color: tint }]} numberOfLines={4}>{pick.note}</Text>
         </View>
-      )}
-      <View style={tpk.btnRow}>
-        <Pressable
-          style={({ pressed }) => [tpk.saveBtn, pressed && { opacity: layout.pressedOpacity }]}
-          hitSlop={layout.hitSlop}
-          disabled={saving}
-          onPress={async () => {
-            if (saved || saving) return;
-            setSaving(true);
-            const result = await saveCommunityPlace(pick.id);
-            if (result.ok) { savedPlaceIds.add(pick.id); setSaved(true); setDisplayCount(c => c + 1); }
-            setSaving(false);
-          }}
-        >
-          <Bookmark size={14} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
-          <Text style={[tpk.saveText, saved && { color: color.signal }]}>{saved ? 'Saved' : 'Save'}</Text>
-        </Pressable>
-        {onAddToRoute ? (
-          <Pressable
-            style={({ pressed }) => [tpk.routeBtn, pressed && { opacity: layout.pressedOpacity }]}
-            onPress={() => onAddToRoute({ id: pick.id, title: pick.place, lat: null, lng: null, sourceType: 'place', sourceId: pick.id, category: pick.tag })}
-          >
-            <Route size={12} color={color.deep} />
-            <Text style={tpk.routeText}>Route</Text>
+      </View>
+      <View style={tpk.body}>
+        <Text style={tpk.place} numberOfLines={2}>{pick.place}</Text>
+        <View style={tpk.metaRow}>
+          <View style={tpk.tag}><Text style={tpk.tagText}>{pick.tag}</Text></View>
+          {pick.rating != null && (
+            <View style={tpk.rating}><Star size={15} strokeWidth={2.2} color={brand.strong} fill={brand.strong} /><Text style={tpk.ratingText}>{pick.rating.toFixed(1)}</Text></View>
+          )}
+          {displayCount > 0 && <Text style={tpk.savedNote}>Saved by {displayCount} travelers</Text>}
+        </View>
+        <View style={tpk.btnRow}>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [tpk.btn, tpk.addBtn, pressed && tpk.pressed]}
+            onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag, rankSurface: pick.recommendationId ? 'discovery' : null, rankRecommendationId: pick.recommendationId })}>
+            <Plus size={18} strokeWidth={2.4} color={brand.paper} />
+            <Text style={[tpk.btnText, tpk.addText]}>Add to Plan</Text>
           </Pressable>
-        ) : null}
-        <Pressable style={({ pressed }) => [tpk.addBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag })}>
-          <Text style={tpk.addText}>Add to Plan</Text>
-        </Pressable>
-        <Pressable
-          style={({ pressed }) => [tpk.reportBtn, pressed && { opacity: layout.pressedOpacity }]}
-          hitSlop={layout.hitSlop}
-          disabled={reported}
-          onPress={() => showReportSheet(pick.id, () => setReported(true))}
-        >
-          <Flag size={13} color={color.mute} />
-        </Pressable>
+          <Pressable
+            style={({ pressed }) => [tpk.btn, saved && tpk.btnSaved, pressed && tpk.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel={saved ? `Saved ${pick.place}` : `Save ${pick.place}`}
+            accessibilityState={{ busy: saving, selected: saved, disabled: saving || saved }}
+            disabled={saving || saved}
+            onPress={save}
+          >
+            <Bookmark size={18} strokeWidth={2.2} color={brand.ink} fill={saved ? brand.ink : 'none'} />
+            <Text style={tpk.btnText}>{saved ? 'Saved' : 'Save'}</Text>
+          </Pressable>
+          {onAddToRoute ? (
+            <Pressable accessibilityRole="button"
+              style={({ pressed }) => [tpk.btn, pressed && tpk.pressed]}
+              onPress={() => onAddToRoute({ id: pick.id, title: pick.place, lat: null, lng: null, sourceType: 'place', sourceId: pick.id, category: pick.tag })}
+            >
+              <Route size={17} strokeWidth={2.2} color={brand.ink} />
+              <Text style={tpk.btnText}>Route</Text>
+            </Pressable>
+          ) : null}
+          <View style={tpk.icons}>
+            <Pressable accessibilityRole="button" accessibilityLabel={reported ? 'Pick reported' : 'Report pick'}
+              style={({ pressed }) => [tpk.iconBtn, reported && tpk.iconBtnDone, pressed && tpk.pressed]}
+              disabled={reported}
+              onPress={() => showReportSheet(pick.id, () => setReported(true))}
+            >
+              <Flag size={20} strokeWidth={2.2} color={brand.ink} />
+            </Pressable><HideCardMenu card={pick.hideable ?? {}} label={`Hide or mute from ${pick.place}`} style={tpk.iconBtn} tint={brand.ink} />
+          </View>
+        </View>
       </View>
     </View>
   );
@@ -591,7 +607,7 @@ export function TravelerPicksSection({ picks, onAddToRoute }: { picks: TravelerP
         <TravelEmptyState title="No traveler picks yet" sub="Recommendations from travelers will show up here." />
       ) : (
         <View style={tpk.strip}>
-          {picks.slice(0, 3).map((p) => <TravelerPickCard key={p.id} pick={p} onAddToRoute={onAddToRoute} />)}
+          {picks.slice(0, 3).map((p, n) => <VisibleRecommendation key={p.id} item={p.id} token={p.recommendationId}><TravelerPickCard pick={p} onAddToRoute={onAddToRoute} orange={n % 2 === 1} /></VisibleRecommendation>)}
         </View>
       )}
     </View>
@@ -617,12 +633,12 @@ export function SavedIdeasSection({ items }: { items: SavedDiscoveryItem[] }) {
                 <Text style={sv.name} numberOfLines={1}>{it.name}</Text>
                 <Text style={sv.meta} numberOfLines={1}>{it.type} · {it.neighborhood}</Text>
               </View>
-              <Pressable style={({ pressed }) => [sv.addBtn, pressed && { opacity: layout.pressedOpacity }]}
+              <Pressable accessibilityRole="button" style={({ pressed }) => [sv.addBtn, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={() => planPicker.open({ id: it.id, type: 'place', title: it.name, city: it.neighborhood, category: it.type })}>
                 <Plus size={13} color={color.signal} /><Text style={sv.addText}>Add to Plan</Text>
               </Pressable>
-              <Pressable
-                hitSlop={layout.hitSlop}
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${it.name} from saved`}
+                hitSlop={{ top: 14, bottom: 14, left: 12, right: 15 }}
                 onPress={() => {
                   setRemoved((prev) => new Set([...prev, it.id]));
                   removeSaved(it.id).catch(() => {
@@ -654,7 +670,7 @@ export function AskCompassCard() {
       </View>
       <View style={ac.prompts}>
         {prompts.map((p) => (
-          <Pressable key={p} style={({ pressed }) => [ac.prompt, pressed && { opacity: layout.pressedOpacity }]} onPress={() => router.push('/(tabs)/ai')}>
+          <Pressable accessibilityRole="button" key={p} style={({ pressed }) => [ac.prompt, pressed && { opacity: layout.pressedOpacity }]} onPress={() => router.push('/(tabs)/ai')}>
             <Text style={ac.promptText}>{p}</Text>
             <ChevronRight size={14} color={color.signal} />
           </Pressable>
@@ -676,7 +692,7 @@ const h = StyleSheet.create({
   filterBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, height: 42, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   filterText: { ...t.bodyStrong, color: color.ink },
   badge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
-  badgeText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
+  badgeText: { ...t.stamp, color: color.onInk, fontVariant: ['tabular-nums'] },
   savedBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, height: 42, borderRadius: radius.pill, borderWidth: 1.5, borderColor: color.signal, backgroundColor: color.paperRaised },
   savedText: { ...t.bodyStrong, color: color.signal },
 });
@@ -691,7 +707,7 @@ const cp = StyleSheet.create({
   hero: { flex: 1.3, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: color.ink, ...shadow.card },
   heroMedia: { height: 90, backgroundColor: color.deep, padding: space.md },
   labelDark: { alignSelf: 'flex-start', backgroundColor: color.signal, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  labelDarkText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
+  labelDarkText: { ...t.stamp, color: color.onInk, fontVariant: ['tabular-nums'] },
   heroBody: { padding: space.md, gap: 5 },
   heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   heroTitle: { ...t.title, color: color.onInk, fontSize: 19 },
@@ -711,7 +727,7 @@ const cp = StyleSheet.create({
   sideTag: { alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
   tagGray: { backgroundColor: color.haze },
   tagGreen: { backgroundColor: '#E3F1EA' },
-  sideTagText: { fontFamily: 'Courier', fontSize: 7.5, fontWeight: '700', letterSpacing: 0.5 },
+  sideTagText: { fontVariant: ['tabular-nums'], fontSize: 7.5, fontWeight: '700', letterSpacing: 0.5 },
   tagGrayText: { color: color.mute },
   tagGreenText: { color: color.success },
   sideTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
@@ -741,7 +757,6 @@ const fc = StyleSheet.create({
   btnRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
   addBtn: { flex: 1, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
   addText: { ...t.small, fontWeight: '800', color: color.signal, fontSize: 12 },
-  saveBtn: { padding: 4 },
 });
 
 const sh = StyleSheet.create({
@@ -789,30 +804,37 @@ const nb = StyleSheet.create({
   area: { ...t.small, color: color.onInkMute, fontSize: 11 },
 });
 
+// The measures of discovery/PlaceCard.tsx: no box, the words stand on the page under the picture.
 const tpk = StyleSheet.create({
-  strip: { gap: space.md, paddingHorizontal: space.lg },
-  card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: 6, ...shadow.card },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  user: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  time: { ...t.small, color: color.faint, fontSize: 11 },
-  tag: { backgroundColor: color.haze, paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.sm },
-  tagText: { ...t.small, color: color.mute, fontWeight: '700', fontSize: 11 },
-  placeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  place: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  rating: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  ratingStar: { fontSize: 10, color: '#F59E0B', lineHeight: 13 },
-  ratingText: { ...t.small, color: color.ink, fontWeight: '700' },
-  note: { ...t.small, color: color.mute },
-  btnRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
-  saveBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze },
-  saveText: { ...t.small, color: color.mute, fontWeight: '700' },
-  addBtn: { flex: 1, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
-  addText: { ...t.small, fontWeight: '800', color: color.signal, fontSize: 12 },
-  routeBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: space.sm, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: color.deep },
-  routeText: { ...t.small, fontWeight: '700', color: color.deep, fontSize: 11 },
-  reportBtn: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze },
-  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 1 },
-  savedNote: { ...t.small, color: color.mute, fontSize: 10 },
+  strip: { gap: 34, paddingHorizontal: space.lg },
+  card: { gap: 15 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.85 },
+  said: { minHeight: 244, borderRadius: corner.card, padding: 18, justifyContent: 'space-between', gap: 26 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  user: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.35 },
+  time: { fontSize: 14, lineHeight: 18, fontWeight: '600', letterSpacing: -0.15 },
+  words: { alignItems: 'flex-start', gap: 14 },
+  note: { fontSize: 23, lineHeight: 28, fontWeight: '800', letterSpacing: -0.7 },
+  live: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, borderRadius: 18, paddingHorizontal: 13, paddingVertical: 7, backgroundColor: brand.paper },
+  liveDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2 },
+  liveText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.25 },
+  body: { paddingHorizontal: 4, gap: 10 },
+  place: { ...voice.section, fontSize: 25, lineHeight: 29, color: brand.ink },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 6 },
+  tag: { maxWidth: '100%', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: brand.soft },
+  tagText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  rating: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  ratingText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, fontVariant: ['tabular-nums'] },
+  savedNote: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, flexShrink: 1 },
+  btnRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 },
+  btn: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 48, borderRadius: 24, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: brand.soft },
+  btnSaved: { backgroundColor: brand.tint },
+  btnText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  addBtn: { backgroundColor: brand.ink },
+  addText: { color: brand.paper },
+  icons: { flexDirection: 'row', alignItems: 'center' },
+  iconBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center' },
+  iconBtnDone: { opacity: 0.4 },
 });
 
 const sv = StyleSheet.create({
@@ -835,3 +857,30 @@ const ac = StyleSheet.create({
   prompt: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md },
   promptText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
 });
+
+function useCommunityBookmark(id: string, count?: number | null) {
+  // A stable snapshot avoids re-rendering unrelated cards on each save.
+  const snapshot = () => `${savedGeneration}/${savedPlaceIds.has(id)}/${pendingSaves.has(id)}`;
+  React.useSyncExternalStore(subscribeToSavedIds, snapshot, snapshot);
+  const generation = savedGeneration;
+  const [added, setAdded] = useState<{ id: string; generation: number } | null>(null);
+  const save = async () => {
+    if (generation !== savedGeneration || savedPlaceIds.has(id) || pendingSaves.has(id)) return;
+    pendingSaves.add(id);
+    notifyBookmarks();
+    try {
+      const result = await saveCommunityPlace(id);
+      if (result.ok && generation === savedGeneration) {
+        savedPlaceIds.add(id);
+        setAdded({ id, generation });
+      } else if (!result.ok && generation === savedGeneration) notDone('save this place', result.error);
+    } finally {
+      if (generation === savedGeneration) {
+        pendingSaves.delete(id);
+        notifyBookmarks();
+      }
+    }
+  };
+  const increment = added?.id === id && added.generation === generation ? 1 : 0;
+  return { saved: savedPlaceIds.has(id), saving: pendingSaves.has(id), save, displayCount: (count ?? 0) + increment };
+}

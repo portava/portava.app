@@ -166,8 +166,9 @@ const reads = getLayoverOverview as unknown as jest.Mock;
  * `waitFor` is avoided for the same family of reason: it schedules its retries
  * on the faked clock.
  */
-async function mountWith(returnState: string) {
-  (global as any).__ovRead = { ok: true, overview: overviewBody(returnState) };
+async function mountWith(returnState: string, status = 'active') {
+  const body = overviewBody(returnState);
+  (global as any).__ovRead = { ok: true, overview: { ...body, session: { ...body.session, status } } };
   const view = await render(<LayoverDashboardScreen />);
   await act(async () => {});
   await act(async () => {});
@@ -214,5 +215,19 @@ describe('§16 L157 — the overview re-read follows the certified rung', () => 
 
     await advance(45_000);
     expect(reads.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  // Without it a page on the way back kept the calm answer it was opened with, however late it became.
+  it('on the way back it goes on, and an ended layover is left alone', async () => {
+    const view = await mountWith('RETURN_NOW', 'returning');
+    expect(reads).toHaveBeenCalledTimes(1);
+    await advance(20_000);
+    expect(reads.mock.calls.length).toBeGreaterThan(1);
+    await view.unmount();
+
+    reads.mockClear();
+    await mountWith('RETURN_NOW', 'completed');
+    await advance(120_000);
+    expect(reads).toHaveBeenCalledTimes(1);
   });
 });

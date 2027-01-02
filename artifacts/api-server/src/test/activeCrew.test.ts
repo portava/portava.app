@@ -54,7 +54,7 @@ function makeDb(cfg: { trips?: any[]; members?: any[]; error?: boolean }) {
 
 /** A shared crew: owner + one accepted member. */
 function sharedCrew(id: string, owner: string, member: string, win = ACTIVE) {
-  return { trips: [{ id, owner_id: owner, ...win }], members: [{ trip_id: id, user_id: member, role: "member" }] };
+  return { trips: [{ id, owner_id: owner, ...win }], members: [{ trip_id: id, user_id: member, role: "member", status: "accepted" }] };
 }
 
 describe("activeCrew.resolveActiveCrewId", () => {
@@ -79,7 +79,7 @@ describe("activeCrew.resolveActiveCrewId", () => {
         { id: "decoy", owner_id: "u2", start_date: "2026-08-26", end_date: "2026-08-26" }, // solo, most recent start
         { id: "crew", owner_id: "owner", ...ACTIVE },                                       // shared, u2 is a member
       ],
-      members: [{ trip_id: "crew", user_id: "u2", role: "member" }],
+      members: [{ trip_id: "crew", user_id: "u2", role: "member", status: "accepted" }],
     });
     // decoy has the most recent start_date but only 1 member → skipped; crew wins.
     assert.equal(await resolveActiveCrewId(db, "u2", NOW), "crew");
@@ -98,7 +98,7 @@ describe("activeCrew.resolveActiveCrewId", () => {
   });
 
   it("a pending invite (role invited) is not a member and does not make a crew", async () => {
-    const db = makeDb({ trips: [{ id: "t", owner_id: "owner", ...ACTIVE }], members: [{ trip_id: "t", user_id: "u3", role: "invited" }] });
+    const db = makeDb({ trips: [{ id: "t", owner_id: "owner", ...ACTIVE }], members: [{ trip_id: "t", user_id: "u3", role: "invited", status: "accepted" }] });
     assert.equal(await resolveActiveCrewId(db, "u3", NOW), null, "invitee is not a member");
     // and the owner alone is not ≥2 members either
     assert.equal(await resolveActiveCrewId(db, "owner", NOW), null, "owner + only a pending invite = 1 member");

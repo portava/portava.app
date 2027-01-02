@@ -9,52 +9,60 @@
  *   1. The story route first. It is the gate: it re-checks, at send time, that
  *      the story is still active and still visible to the replier (block,
  *      audience, expiry). A story the replier can no longer see stops HERE,
- *      before anything reaches a chat.
+ *      before anything reaches a chat. It never gets the reply itself: the
+ *      server stores what it is given in plain text, and at this point nobody
+ *      knows yet whether the chat is encrypted (CB88).
  *   2. `openDirectThread(author)` — the one funnel every 1:1 entry point goes
  *      through, so the DM permission rules and new-thread E2EE negotiation
  *      apply exactly as they do everywhere else.
- *   3. The text goes through `sendMessage`, the ordinary send path (moderation,
- *      translation, realtime). On an E2EE thread the server refuses a plaintext
- *      body and stores none; the reply is then resent ENCRYPTED. The reverse —
- *      retrying an encrypted send as plaintext — never happens.
+ *   3. The text goes through `sendSharedCard`, the ordinary send path (moderation,
+ *      translation, realtime) for a message from outside the chat. It asks first
+ *      whether the chat is encrypted and then sends the reply ENCRYPTED. The
+ *      reverse — sending an encrypted chat plain text — never happens.
  *
  * No server-side DM write was added: a second write path into threads would
  * skip the message-request and E2EE rules the send route already owns.
  */
+import { captureMessagingLogin } from './messagingOwnerRequest.ts';
+import { currentAccountKey } from './observedOwnerSnapshot.ts';
 import { replyToStory } from './stories.ts';
-import { openDirectThread, sendMessage } from './messaging.ts';
+import { openDirectThread } from './messaging.ts'; import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts'; import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts';
 
-export type StoryReplyResult = { ok: true; threadId: string } | { ok: false; message: string };
+/** `waiting`: stored on this device, not sent yet. The caller says so (tellNotSent); a second try would make a second reply. */
+export type StoryReplyResult = { ok: true; threadId: string; waiting?: Extract<SharedCardSend, { state: 'waiting' }> } | { ok: false; message: string; /** Another account is in use now. It is told nothing. */ ended?: true };
 
 const REPLY_MAX = 1000;
+/** The story route wants a message. It gets this one for every reply; the words go to the chat alone. */
+const GATE_MESSAGE = 'Private reply';
 
 export async function sendStoryReply(input: { storyId: string; ownerId: string; text: string }): Promise<StoryReplyResult> {
   const text = input.text.trim();
   if (!text) return { ok: false, message: 'Write a reply first.' };
   if (text.length > REPLY_MAX) return { ok: false, message: `Replies can be up to ${REPLY_MAX} characters.` };
 
-  const gated = await replyToStory(input.storyId, text);
+  const account = currentAccountKey();
+  const changed = () => ({ ok: false as const, message: 'Your sign-in changed. Reopen Stories before replying.',
+    ...(currentAccountKey() === account ? {} : { ended: true as const }) });
+  // Ends with the login, not with a mute or "Not interested" elsewhere: the server checks the story itself.
+  const owner = captureMessagingLogin();
+  if (!owner?.isCurrent()) return changed();
+  const gated = await replyToStory(input.storyId, GATE_MESSAGE, owner);
+  if (!owner.isCurrent()) return changed();
   if (!gated.ok) return { ok: false, message: 'This story is no longer available to reply to.' };
 
-  const thread = await openDirectThread(input.ownerId);
+  const thread = await openDirectThread(input.ownerId, owner);
+  if (!owner.isCurrent()) return changed();
   if (!thread.ok || !thread.data?.threadId) {
-    return { ok: false, message: (!thread.ok && thread.message) || 'Could not open a chat with this person. Please try again.' };
+    return { ok: false, message: chatNotOpened(thread) };
   }
   const threadId = thread.data.threadId;
   const body = `Replied to your story: ${text}`;
 
-  try {
-    const plain = await sendMessage(threadId, body);
-    if (plain.ok) return { ok: true, threadId };
-    if (plain.errorKind !== 'invalid_payload') {
-      return { ok: false, message: plain.message || 'Your reply could not be sent. Please try again.' };
-    }
-    // The thread is end-to-end encrypted: the server refused the plaintext and
-    // stored none. Send it the way that thread requires.
-    const sealed = await sendMessage(threadId, body, { isE2ee: true });
-    if (sealed.ok) return { ok: true, threadId };
-    return { ok: false, message: sealed.message || 'Your reply could not be sent. Please try again.' };
-  } catch {
-    return { ok: false, message: 'Your reply could not be sent securely to this chat. Open the chat and try again.' };
+  const sent = await sendSharedCard(threadId, body, {});
+  switch (sent.state) {
+    case 'sent': return { ok: true, threadId };
+    case 'ended': return changed();
+    case 'waiting': return { ok: true, threadId, waiting: sent };
+    default: return { ok: false, message: sent.message };
   }
 }

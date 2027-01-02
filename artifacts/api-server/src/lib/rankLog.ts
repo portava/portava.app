@@ -427,6 +427,7 @@ const RANK_ID_REQUIRED_KINDS = new Set<string>(["buddy"]);
 
 /** One rank_events row describing a served Live Pulse rail item. */
 export interface LivePulseServeRow {
+  recommendation_id: string;
   user_id:      string;
   item_id:      string;
   item_kind:    string;
@@ -483,8 +484,9 @@ export function buildLivePulseServeRows(
   userId:    string,
   sessionId: string,
   servedAt:  string,
+  receipts?: Map<LivePulseServeInput, string>,
 ): LivePulseServeRow[] {
-  const emitted = new Set<string>();
+  const emitted = new Map<string, { displayId: string; token: string }>();
 
   return items.flatMap((item, idx) => {
     const itemKind = livePulseItemKind(item.item_type);
@@ -500,10 +502,18 @@ export function buildLivePulseServeRows(
     if (typeof itemId !== "string" || itemId.length === 0) return [];
 
     const key = `${itemKind}:${itemId}`;
-    if (emitted.has(key)) return [];          // e.g. trip + trip_request → one 'plan'
-    emitted.add(key);
+    const previous = emitted.get(key);
+    if (previous) {
+      // The trip and request cards are separate ways to see the same plan.
+      if (previous.displayId === item.item_id) receipts?.set(item, previous.token);
+      return [];
+    }
+    const token = livePulseExposureId(userId, sessionId, servedAt, idx, itemId, item.item_id);
+    emitted.set(key, { displayId: item.item_id, token });
+    receipts?.set(item, token);
 
     return [{
+      recommendation_id: token,
       user_id:      userId,
       item_id:      itemId,                   // canonical entity id — never item.id
       item_kind:    itemKind,
@@ -531,22 +541,17 @@ export function buildLivePulseServeRows(
  * rather than issuing an empty insert: /pulse/live is polled continuously, and
  * a pointless round trip per poll is not worth the test convenience.
  *
- * @param items     Served items in served order (the array sent to the client).
- * @param userId    Authenticated viewer.
- * @param sessionId Session UUID for this response.
+ * @param rows      The same prepared batch whose tokens the rail received.
  * @param onError   Optional non-fatal error sink (e.g. req.log.warn).
  */
 export async function logLivePulseServe(
-  items:     LivePulseServeInput[],
-  userId:    string,
-  sessionId: string,
+  rows: LivePulseServeRow[],
   onError?:  (err: unknown) => void,
 ): Promise<void> {
   try {
     const sc = getServiceClient();
     if (!sc) return;
 
-    const rows = buildLivePulseServeRows(items, userId, sessionId, new Date().toISOString());
     if (rows.length === 0) return;
 
     const { error } = await sc.from("rank_events").insert(rows);
@@ -622,6 +627,7 @@ function reportFatigueWriteFailure(err: unknown): void {
 // Declared at the foot for the reason the fatigue sinks above give: the
 // citations into this file sit at fixed lines.
 
+import { livePulseExposureId } from "./discoveryRecommendationId.js";
 import { servedRecommendationId, serveIdFor, screenFeaturesForStorage, discoveryExposureRowIdFor, isDuplicateDiscoveryExposureRow, DISCOVERY_EVENT_SCHEMA_VERSION, DISCOVERY_EVENT_PRIVACY_CLASS, type ServeExposure } from "./discoveryRecommendationRecord.js";
 import { isMissingRecommendationIdSchema, noteRecommendationIdAbsent, recommendationIdSchemaAbsent } from "./rankEventsProvenance.js";
 import { DISCOVERY_PDE_MODEL_VERSION, pdeFeatureProvenanceFeatures } from "./discoveryRankProvenance.js";

@@ -244,12 +244,12 @@ export type SourceClass = (typeof SOURCE_CLASSES)[number];
  */
 export const SOURCE_CLASS_LABELS: Record<SourceClass, string> = {
   verified_firsthand: 'Live from verified visitor',
-  firsthand_unverified: 'Traveler report — unverified',
+  firsthand_unverified: 'Traveler report, unverified',
   official_signed: 'Official update',
   sponsored: 'Sponsored',
   imported_owned: 'Imported source',
   historical_pattern: 'Typical pattern',
-  portava_prediction: 'Portava prediction',
+  portava_prediction: 'Rumazi prediction',
   hearsay: 'Unverified tip',
 };
 
@@ -505,6 +505,8 @@ export interface MapProvenance {
 // ── The object (spec §18) ──────────────────────────────────────────────────────
 
 export interface MapObject<T = unknown> {
+  /** Original served row when a ranked listing is projected onto the map. */
+  recommendation?: { item: string; token: string };
   id: string;
   kind: MapObjectKind;
   geometry: MapGeometry;

@@ -1,0 +1,405 @@
+/**
+ * NOT CURRENT CODE. The push retry worker exactly as it is on `main` at
+ * 9cb623a50 (artifacts/api-server/src/lib/pushRetryQueue.ts), for the
+ * mixed-version suite (notificationCutover.db.test.ts): an old retry worker
+ * still draining push_retry_queue beside upgraded API processes.
+ *
+ * Changed from that file: the four import paths below, and nothing else. It
+ * sends to every token stored on the queue row and never asks whether the
+ * device is still registered to the recipient. Not a test file and never
+ * imported by production code.
+ */
+/**
+ * PushRetryQueue
+ *
+ * Persists failed push notification deliveries to the `push_retry_queue` table
+ * and retries them with exponential backoff.
+ *
+ * Retry schedule (3 total attempts = 1 initial + 2 retries):
+ *   Retry 1: +5 s after initial failure
+ *   Retry 2: +15 s after retry 1 failure
+ *   → total window ≈ 20–35 s
+ *
+ * A matching `notification_delivery_attempts` row is set to 'pending' on
+ * enqueue and updated to 'sent' or 'failed' after final resolution.
+ */
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { logger as rootLogger } from "../../../lib/logger.ts";
+import { sendPushNotification, type PushPayload } from "../../../lib/push.ts";
+import { clearDeadTokens } from "../../../lib/pushTokenCleanup.ts";
+import { isFlagEnabled } from "../../../lib/featureFlags.ts";
+
+// ── Test seams ─────────────────────────────────────────────────────────────────
+// Allows unit tests to replace sendPushNotification with a mock (e.g. one that
+// throws an unexpected error) to exercise processItem's catch block.
+// Production code always sees null here, so the real sendPushNotification is used.
+type SendPushFn = (tokens: string[], payload: PushPayload) => ReturnType<typeof sendPushNotification>;
+let _testSendPushFn: SendPushFn | null = null;
+
+/** @internal Only call from tests. Pass null to restore the real implementation. */
+export function _setTestSendPush(fn: SendPushFn | null): void {
+  _testSendPushFn = fn;
+}
+
+// Allows unit tests to replace clearDeadTokens with a mock (e.g. one that
+// throws) without having to mock the entire module.  Production code always
+// sees null here, so the real clearDeadTokens is used.
+let _testClearDeadTokensFn: ((db: SupabaseClient, tokens: string[]) => Promise<void>) | null = null;
+
+/** @internal Only call from tests. Pass null to restore the real implementation. */
+export function _setTestClearDeadTokens(
+  fn: ((db: SupabaseClient, tokens: string[]) => Promise<void>) | null,
+): void {
+  _testClearDeadTokensFn = fn;
+}
+
+// Allows unit tests to intercept the warn call that fires when clearDeadTokens
+// throws inside processItem's isolated try/catch.  Production code always sees
+// null here, so the real logger.warn is used.
+let _testCleanupWarnFn: ((obj: object, msg: string) => void) | null = null;
+
+/** @internal Only call from tests. Pass null to restore the real logger.warn. */
+export function _setTestCleanupWarn(
+  fn: ((obj: object, msg: string) => void) | null,
+): void {
+  _testCleanupWarnFn = fn;
+}
+
+// Allows unit tests to pin the "now" ISO string used by processQueue() so the
+// claim filter (lte("next_retry_at", now)) and the pre-seeded next_retry_at can
+// be made exactly equal — testing the inclusive boundary deterministically.
+// Production code always sees null here, so new Date().toISOString() is used.
+let _testNowFn: (() => string) | null = null;
+
+/** @internal Only call from tests. Pass null to restore the real implementation. */
+export function _setTestNow(fn: (() => string) | null): void {
+  _testNowFn = fn;
+}
+
+/** Returns the current ISO timestamp, or the test-injected value when set. */
+function getNow(): string {
+  return _testNowFn ? _testNowFn() : new Date().toISOString();
+}
+
+const logger = rootLogger.child({ service: "PushRetryQueue" });
+
+/**
+ * Format the last_error string for a batch of dead-token errors.
+ *
+ * Each distinct error code is counted and rendered as "<code> × <count>".
+ * Multiple codes are joined with ", ".
+ *
+ * Exported for direct unit-testing of the string format.  The output is
+ * intentionally verbatim — error codes are never escaped or truncated —
+ * so callers should treat the resulting string as opaque human-readable text,
+ * not as a parseable structured value.
+ *
+ * @internal Only call from tests or from processItem.
+ */
+export function _formatDeadTokenErrors(
+  deadErrors: Array<{ error: string }>,
+): string {
+  return Object.entries(
+    deadErrors.reduce<Record<string, number>>((acc, e) => {
+      acc[e.error] = (acc[e.error] ?? 0) + 1;
+      return acc;
+    }, {}),
+  )
+    .map(([code, count]) => `${code} \u00d7 ${count}`)
+    .join(", ");
+}
+
+/** Delay in seconds before each retry (index 0 = retry 1, index 1 = retry 2). */
+const RETRY_DELAYS_SECONDS = [5, 15] as const;
+
+/** Total number of attempts including the initial one (not a retry). */
+const MAX_ATTEMPTS = 3;
+
+/**
+ * If a row has been in 'processing' status for longer than this threshold it
+ * is assumed the server crashed mid-flight.  The worker resets it to 'queued'
+ * so it will be picked up again on the next tick.
+ */
+const STALE_PROCESSING_THRESHOLD_MS = 2 * 60 * 1_000; // 2 minutes
+
+export interface EnqueueOpts {
+  notificationId: string | null;
+  userId: string;
+  tokens: string[];
+  payload: PushPayload;
+  /**
+   * UUID of the notification_delivery_attempts row to update on final
+   * resolution. Pass null when the attempt row could not be created — the
+   * retry still happens but the delivery-attempt status will not be updated.
+   */
+  deliveryAttemptId: string | null;
+  lastError?: string;
+}
+
+export class PushRetryQueue {
+  constructor(private readonly db: SupabaseClient) {}
+
+  /**
+   * Persist a failed push attempt for later retry.
+   * The initial attempt_count is 1 (the initial failure counts as attempt 1).
+   * next_retry_at is set to now() + RETRY_DELAYS_SECONDS[0].
+   */
+  async enqueue(opts: EnqueueOpts): Promise<void> {
+    const nextRetryAt = new Date(
+      Date.now() + RETRY_DELAYS_SECONDS[0] * 1_000,
+    ).toISOString();
+
+    const { error } = await this.db.from("push_retry_queue").insert({
+      notification_id:     opts.notificationId,
+      user_id:             opts.userId,
+      tokens:              opts.tokens,
+      payload:             opts.payload,
+      attempt_count:       1,
+      max_attempts:        MAX_ATTEMPTS,
+      next_retry_at:       nextRetryAt,
+      last_error:          opts.lastError ?? null,
+      status:              "queued",
+      delivery_attempt_id: opts.deliveryAttemptId,
+    });
+
+    if (error) {
+      logger.warn({ err: error, userId: opts.userId }, "push retry: failed to enqueue");
+    } else {
+      logger.info(
+        { userId: opts.userId, notificationId: opts.notificationId, nextRetryAt },
+        "push retry: enqueued for retry",
+      );
+    }
+  }
+
+  /**
+   * Reset any rows that have been stuck in 'processing' for longer than
+   * STALE_PROCESSING_THRESHOLD_MS back to 'queued' with next_retry_at = now.
+   *
+   * This handles the case where the server crashed/restarted after claiming a
+   * row but before finalise() ran, which would otherwise leave the row in
+   * 'processing' forever (the worker only selects 'queued' rows).
+   */
+  async recoverStaleProcessing(): Promise<void> {
+    const nowMs = Date.now();
+    const staleThreshold = new Date(nowMs - STALE_PROCESSING_THRESHOLD_MS).toISOString();
+    const now = new Date(nowMs).toISOString();
+
+    const { data: recovered, error } = await this.db
+      .from("push_retry_queue")
+      .update({ status: "queued", next_retry_at: now, updated_at: now })
+      .eq("status", "processing")
+      .lt("updated_at", staleThreshold)
+      .select("id");
+
+    if (error) {
+      logger.warn({ err: error }, "push retry: stale recovery query failed");
+      return;
+    }
+
+    if (recovered && recovered.length > 0) {
+      logger.warn(
+        { count: recovered.length },
+        "push retry: reset stale processing rows to queued (likely crash recovery)",
+      );
+    }
+  }
+
+  /**
+   * Process all queued items whose next_retry_at is in the past.
+   * First recovers any rows stranded in 'processing' from a prior crash, then
+   * claims each due 'queued' row atomically by flipping status → 'processing'.
+   */
+  async processQueue(): Promise<void> {
+    // Honor the admin push kill switch BEFORE claiming any items from the queue.
+    // Items stay in 'queued' state while push is disabled so they are delivered
+    // when push is re-enabled, rather than being failed permanently.
+    if (!(await isFlagEnabled(this.db, "push_notifications_enabled"))) {
+      logger.info("push retry: push_notifications_enabled=false — queue processing skipped");
+      return;
+    }
+
+    // Recover rows stranded by a previous crash/restart before claiming new ones
+    await this.recoverStaleProcessing();
+
+    const now = getNow();
+
+    // Claim all due items atomically
+    const { data: items, error: fetchErr } = await this.db
+      .from("push_retry_queue")
+      .update({ status: "processing", updated_at: now })
+      .eq("status", "queued")
+      .lte("next_retry_at", now)
+      .select();
+
+    if (fetchErr) {
+      logger.warn({ err: fetchErr }, "push retry: failed to claim queue items");
+      return;
+    }
+
+    if (!items || items.length === 0) return;
+
+    logger.info({ count: items.length }, "push retry: processing items");
+
+    await Promise.allSettled(items.map((item: any) => this.processItem(item)));
+  }
+
+  private async processItem(item: any): Promise<void> {
+    const {
+      id,
+      user_id:             userId,
+      notification_id:     notificationId,
+      tokens,
+      payload,
+      attempt_count:       prevAttemptCount,
+      max_attempts:        maxAttempts,
+      delivery_attempt_id: deliveryAttemptId,
+    } = item;
+
+    const newAttemptCount: number = prevAttemptCount + 1;
+
+    try {
+      const doSend = _testSendPushFn ?? sendPushNotification;
+      const result = await doSend(tokens as string[], payload as PushPayload);
+
+      // Clear any tokens that became permanently invalid since the item was enqueued
+      // (DeviceNotRegistered = device gone; InvalidCredentials = always undeliverable).
+      const deadErrors = result.errors
+        .filter((e) => e.error === "DeviceNotRegistered" || e.error === "InvalidCredentials");
+      const deadTokens = deadErrors.map((e) => e.token);
+      if (deadTokens.length > 0) {
+        // Isolated try/catch: a failure here must NOT prevent a successful partial
+        // delivery (result.sent > 0) from being finalised as 'sent'.  The outer
+        // try/catch is for the push itself — letting cleanup errors fall into it
+        // would cause re-queuing of an already-delivered notification.
+        try {
+          const clearFn = _testClearDeadTokensFn ?? clearDeadTokens;
+          await clearFn(this.db, deadTokens);
+          logger.info(
+            { id, userId, deadCleared: deadTokens.length },
+            "push retry: cleared dead tokens found during retry",
+          );
+        } catch (cleanupErr) {
+          const warnFn = _testCleanupWarnFn ?? logger.warn.bind(logger);
+          warnFn(
+            { err: cleanupErr, id, userId, deadCount: deadTokens.length },
+            "push retry: dead-token cleanup threw — delivery outcome unchanged",
+          );
+        }
+      }
+
+      if (result.sent > 0 || (!result.retryable && result.errors.length === 0)) {
+        // Success (or all tokens had per-device errors — nothing to retry)
+        await this.finalise(id, "sent", deliveryAttemptId, newAttemptCount);
+        logger.info({ id, userId, attempt: newAttemptCount }, "push retry: succeeded");
+        return;
+      }
+
+      if (result.retryable && newAttemptCount < maxAttempts) {
+        // Still retryable and haven't exhausted attempts — re-queue
+        const delayIdx = newAttemptCount - 1; // 0-based index into RETRY_DELAYS_SECONDS
+        const delaySec = RETRY_DELAYS_SECONDS[delayIdx] ?? RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 1];
+        // Single clock read — next_retry_at and updated_at derive from the same
+        // instant so they can never disagree (split-clock risk).
+        const nowMs = Date.now();
+        const nextRetryAt = new Date(nowMs + delaySec * 1_000).toISOString();
+
+        await this.db
+          .from("push_retry_queue")
+          .update({
+            status:        "queued",
+            attempt_count: newAttemptCount,
+            next_retry_at: nextRetryAt,
+            last_error:    "retryable failure",
+            updated_at:    new Date(nowMs).toISOString(),
+          })
+          .eq("id", id);
+
+        logger.info(
+          { id, userId, attempt: newAttemptCount, nextRetryAt },
+          "push retry: re-queued for next retry",
+        );
+        return;
+      }
+
+      // Exhausted all attempts
+      const lastErr = result.retryable
+        ? `failed after ${newAttemptCount} attempts`
+        : deadErrors.length > 0
+          ? _formatDeadTokenErrors(deadErrors)
+          : "non-retryable error";
+
+      await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, lastErr);
+      logger.warn(
+        { id, userId, notificationId, attempt: newAttemptCount },
+        "push retry: exhausted all attempts — delivery failed",
+      );
+    } catch (err) {
+      logger.warn({ err, id, userId }, "push retry: unexpected error processing item");
+
+      if (newAttemptCount < maxAttempts) {
+        const delayIdx = newAttemptCount - 1;
+        const delaySec = RETRY_DELAYS_SECONDS[delayIdx] ?? RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 1];
+        // Single clock read — see the retryable branch above (split-clock risk).
+        const nowMs = Date.now();
+        const nextRetryAt = new Date(nowMs + delaySec * 1_000).toISOString();
+
+        await this.db
+          .from("push_retry_queue")
+          .update({
+            status:        "queued",
+            attempt_count: newAttemptCount,
+            next_retry_at: nextRetryAt,
+            last_error:    String(err),
+            updated_at:    new Date(nowMs).toISOString(),
+          })
+          .eq("id", id);
+      } else {
+        await this.finalise(id, "failed", deliveryAttemptId, newAttemptCount, String(err));
+      }
+    }
+  }
+
+  /**
+   * Mark the retry queue row as terminal (sent/failed) and update the
+   * corresponding notification_delivery_attempts row.
+   */
+  private async finalise(
+    queueId: string,
+    outcome: "sent" | "failed",
+    deliveryAttemptId: string | null,
+    attemptCount: number,
+    errorMessage?: string,
+  ): Promise<void> {
+    const now = new Date().toISOString();
+
+    await this.db
+      .from("push_retry_queue")
+      .update({
+        status:        outcome,
+        attempt_count: attemptCount,
+        last_error:    errorMessage ?? null,
+        updated_at:    now,
+      })
+      .eq("id", queueId);
+
+    if (deliveryAttemptId) {
+      const { error } = await this.db
+        .from("notification_delivery_attempts")
+        .update({
+          status:        outcome,
+          error_message: errorMessage ?? null,
+          metadata:      { retryAttempts: attemptCount },
+        })
+        .eq("id", deliveryAttemptId);
+
+      if (error) {
+        logger.warn(
+          { err: error, deliveryAttemptId },
+          "push retry: failed to update delivery attempt status",
+        );
+      }
+    }
+  }
+}

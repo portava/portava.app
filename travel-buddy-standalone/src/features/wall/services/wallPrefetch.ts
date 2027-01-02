@@ -33,6 +33,8 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { wallPageOwner, withWallPages } from './wallFirstPageAccess.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 import { Image } from 'expo-image';
 import { hydrateMediaUrls } from '../../../services/mediaUrl.ts';
 import { revalidateCachedObjects } from './wallApi.ts';
@@ -60,7 +62,7 @@ function cacheKey(mode: WallMode): string {
 }
 
 interface StoredFirstPage {
-  v: number;
+  v: number; /** The account it was saved for; no other account may read it. */ owner: string | null;
   mode: WallMode;
   items: WallProjection[];
   cachedAt: number;
@@ -127,6 +129,12 @@ export async function readFirstPageCache(
 ): Promise<CachedFirstPage | null> {
   const storage = opts.storage ?? wallStorage;
   const now = opts.now ?? Date.now();
+  const asked = currentDiscoveryScope();
+  const page = await withWallPages(() => readStoredPage(mode, storage, now));
+  return isCurrentDiscoveryScope(asked) ? page : null;
+}
+
+async function readStoredPage(mode: WallMode, storage: StorageLike, now: number): Promise<CachedFirstPage | null> {
   const raw = await storage.getItem(cacheKey(mode));
   if (!raw) return null;
 
@@ -141,7 +149,7 @@ export async function readFirstPageCache(
   if (
     !parsed ||
     parsed.v !== WALL_PREFETCH_VERSION ||
-    parsed.mode !== mode ||
+    parsed.mode !== mode || parsed.owner === undefined ||
     typeof parsed.cachedAt !== 'number' ||
     !isProjectionArray(parsed.items)
   ) {
@@ -149,6 +157,11 @@ export async function readFirstPageCache(
     return null;
   }
 
+  const owner = wallPageOwner();
+  if (parsed.owner !== owner) {
+    if (owner !== null) await storage.removeItem(cacheKey(mode));
+    return null;
+  }
   const ageMs = Math.max(0, now - parsed.cachedAt);
   if (ageMs > FIRST_PAGE_MAX_AGE_MS || parsed.items.length === 0) {
     await storage.removeItem(cacheKey(mode));
@@ -176,12 +189,13 @@ export async function writeFirstPageCache(
   const now = opts.now ?? Date.now();
   if (!items || items.length === 0) return;
   const payload: StoredFirstPage = {
-    v: WALL_PREFETCH_VERSION,
+    v: WALL_PREFETCH_VERSION, owner: wallPageOwner(),
     mode,
     items: items.slice(0, FIRST_PAGE_MAX_ITEMS),
     cachedAt: now,
   };
-  await storage.setItem(cacheKey(mode), JSON.stringify(payload));
+  const raw = JSON.stringify(payload);
+  await withWallPages(() => storage.setItem(cacheKey(mode), raw));
 }
 
 /**
@@ -218,11 +232,11 @@ export async function revalidateFirstPageCache(
 ): Promise<WallProjection[] | null> {
   const storage = opts.storage ?? wallStorage;
   const revalidate = opts.revalidate ?? revalidateCachedObjects;
-  const cached = await readFirstPageCache(mode, { storage, now: opts.now });
+  const asked = currentDiscoveryScope(); const cached = await readFirstPageCache(mode, { storage, now: opts.now });
   if (!cached || cached.items.length === 0) return null;
 
   const result = await revalidate(cached.items.map((i) => i.canonicalObjectId));
-  if (!result.ok) return null; // not a verdict — leave the cache as it is
+  if (!result.ok || !isCurrentDiscoveryScope(asked)) return null; // not a verdict, or one for another account or access — leave the cache as it is
 
   const allowed = new Set(result.eligibleObjectIds);
   const survivors = cached.items.filter((i) => allowed.has(i.canonicalObjectId));
@@ -236,7 +250,7 @@ export async function revalidateFirstPageCache(
   // revalidation is not a refresh, and must not make a 20-hour-old page look
   // freshly fetched (which would suppress the stale label §31 requires).
   await writeFirstPageCache(mode, survivors, { storage, now: cached.cachedAt });
-  return survivors;
+  return isCurrentDiscoveryScope(asked) ? survivors : null;
 }
 
 /** Drop the cached page for a mode (e.g. after a policy-driven revalidation). */
@@ -245,7 +259,7 @@ export async function clearFirstPageCache(
   opts: { storage?: StorageLike } = {},
 ): Promise<void> {
   const storage = opts.storage ?? wallStorage;
-  await storage.removeItem(cacheKey(mode));
+  await withWallPages(() => storage.removeItem(cacheKey(mode)));
 }
 
 /** Pull the still-image URLs worth warming from one projection. */

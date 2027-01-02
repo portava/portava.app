@@ -45,6 +45,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callsFunction } from "./lib/callsFunction.js";
+import { projectionQueryAccess } from "./lib/tableAccessExtract.js";
 import { stripComments } from "./lib/stripComments.js";
 import { PROJECTIONS as REAL_PROJECTIONS, type ProjectionEntry } from "../lib/projections/registry.js";
 
@@ -94,26 +95,6 @@ function tableConstants(files: string[]): Map<string, string> {
   return m;
 }
 
-/** Table names a file reaches with `verb`, resolving constants through `consts`. */
-function tablesTouched(sql: string, consts: Map<string, string>, verbs: RegExp): Set<string> {
-  const out = new Set<string>();
-  // LOOKAHEAD, not a capture. A capturing window CONSUMES those 500 characters,
-  // so every later `.from(...)` inside it is skipped — which made this report
-  // "no consumer" for routes/placeLiving.ts and routes/intelReadModels.ts, both
-  // of which plainly read the table a few lines further down. A guard that
-  // fails on correct code gets deleted, so the window must be non-consuming.
-  const re = /\.from\(\s*(?:["'`]([a-z0-9_]+)["'`]|([A-Z][A-Z0-9_]*))\s*\)(?=([\s\S]{0,500}))/g;
-  for (const m of sql.matchAll(re)) {
-    const table = m[1] ?? consts.get(m[2] ?? "");
-    if (!table) continue;
-    if (verbs.test(m[3] ?? "")) out.add(table);
-  }
-  return out;
-}
-
-const WRITE_VERBS = /\.(insert|upsert|update|delete)\s*\(/;
-const READ_VERBS = /\.select\s*\(/;
-
 function main(): void {
   const files = walk(SRC);
   const consts = tableConstants(files);
@@ -124,29 +105,18 @@ function main(): void {
   const rpcBy = new Map<string, Set<string>>();
 
   for (const f of files) {
-    // COMMENTS ARE NOT CODE, and here the direction is the dangerous one. This
-    // guard answers "does this projection have a producer, and does anything
-    // read it". Both questions were being answered from the RAW file text, so a
-    // commented-out `.from("posts").insert(...)` — an example in a doc block, a
-    // disabled writer, a guard script quoting the shape it looks for — counted
-    // as a producer, and the projection was reported as complete. That is the
-    // sixth guard in this tree to ship this bug, and the fifth to ship it in the
-    // direction that reports a GAP AS CLOSED.
-    //
-    // Measured over 1,725 files at the time of the fix: 24 phantom writer
-    // attributions and 24 phantom reader attributions, at least one of them
-    // (`posts`, from scripts/lib/tableAccessExtract.ts) naming a table this
-    // registry actually tracks.
-    const s = stripComments(readFileSync(f, "utf8"));
+    const source = readFileSync(f, "utf8");
+    const { reads, writes } = projectionQueryAccess(f, source, consts);
     const r = rel(f);
-    for (const t of tablesTouched(s, consts, WRITE_VERBS)) {
+    for (const t of writes) {
       if (!writesBy.has(t)) writesBy.set(t, new Set());
       writesBy.get(t)!.add(r);
     }
-    for (const t of tablesTouched(s, consts, READ_VERBS)) {
+    for (const t of reads) {
       if (!readsBy.has(t)) readsBy.set(t, new Set());
       readsBy.get(t)!.add(r);
     }
+    const s = stripComments(source);
     for (const m of s.matchAll(/\.rpc\(\s*(?:["'`]([a-z0-9_]+)["'`]|([A-Z][A-Z0-9_]*))/g)) {
       const fn = m[1] ?? consts.get(m[2] ?? "");
       if (!fn) continue;

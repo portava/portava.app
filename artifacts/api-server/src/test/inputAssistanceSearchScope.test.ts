@@ -92,7 +92,7 @@ function askedDays(text: string): string[] {
 }
 
 function world(): Partial<KitState> {
-  return {
+  return { flags: { rent_buddy_enabled: true },
     rows: {
       profiles: [
         { ...profile(VIEWER, false), handle: "viewer", username: "viewer", name: "Viewer" },
@@ -267,7 +267,7 @@ describe("G116/G98 — with my crew (global_search)", () => {
     const { sc, filters } = client();
     const r = await serve(sc, "global_search", "zork with my crew", { tripId: T2 });
     assert.deepEqual(r.users, [], "a non-member was handed someone else's crew");
-    const readT2 = filters.some((f) => f.table === "trip_members" && f.col === "trip_id" && (Array.isArray(f.val) ? f.val.includes(T2) : f.val === T2));
+    const readT2 = filters.some((f, i) => f.table === "trip_members" && f.col === "trip_id" && (Array.isArray(f.val) ? f.val.includes(T2) : f.val === T2) && !isOwnRow(filters[i + 1]));
     assert.equal(readT2, false, "the gateway read the member list of a Trip the viewer does not belong to");
     // Control: inside the viewer's own Trip, the crew is served.
     const own = await serve(client().sc, "global_search", "zork with my crew", { tripId: T1 });
@@ -508,3 +508,8 @@ describe("G98 RelationshipFit — implicit follows through the real gateway", ()
     assert.deepEqual((await serve(sc, "global_search", "zork")).users, [ALICE, DAN]);
   });
 });
+
+/** Asking whether the viewer is on a trip narrows the read to the viewer's own row: that is not its member list. */
+function isOwnRow(next: FilterLog | undefined): boolean {
+  return next?.table === "trip_members" && next.op === "eq" && next.col === "user_id" && next.val === VIEWER;
+}

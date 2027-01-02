@@ -18,7 +18,7 @@ import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { CreateMemoryModal } from '../MemoriesTab.tsx';
 import { uploadMedia } from '../../services/media.ts';
-import { createPassportMemory } from '../../services/passportStamps.ts';
+import { createPassportMemory } from '../../services/passportStamps.ts'; jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 
 // ── Module mocks ───────────────────────────────────────────────────────────────
 
@@ -34,7 +34,7 @@ jest.mock('react-native', () => {
       if (prop === 'Modal') {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const R = require('react') as typeof import('react');
-        return ({ children, visible }: { children: R.ReactNode; visible?: boolean }) =>
+        return ({ children, visible }: { children: import('react').ReactNode; visible?: boolean }) =>
           visible ? R.createElement(target.View as React.ComponentType, null, children) : null;
       }
       return Reflect.get(target, prop, receiver);
@@ -85,7 +85,7 @@ jest.mock('expo-av', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { View } = jest.requireActual('react-native') as typeof import('react-native');
   return {
-    Video: (props: Record<string, unknown>) => R.createElement(View as React.ComponentType, { testID: 'expo-av-video', ...props }),
+    Video: (props: Record<string, unknown>) => R.createElement(View, { testID: 'expo-av-video', ...props }),
     ResizeMode: { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'stretch', NONE: 'none' },
   };
 });
@@ -112,7 +112,7 @@ jest.mock('../SaveButton', () => ({ SaveButton: () => null }));
 // mocked expo-image-picker, so tests exercise the real upload code path.
 jest.mock('../ui/MediaSourceSheet', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     MediaSourceSheet: ({
       visible,

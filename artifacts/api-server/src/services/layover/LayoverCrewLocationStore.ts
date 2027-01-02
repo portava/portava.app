@@ -26,7 +26,7 @@ const logger = rootLogger.child({ service: "LayoverCrewLocationStore" });
 
 const GRANT_COLUMNS = "crew_id,user_id,session_id,purpose,precision,label,lat,lng,granted_at,expires_at";
 
-type Failed = { ok: false; reason: "read_failed" | "write_failed" };
+type Failed = { ok: false; reason: "read_failed" | "write_failed" | "write_unconfirmed" };
 export type LocationRead<T> = { ok: true; value: T } | Failed;
 
 function toGrant(r: Record<string, any>): CrewGrantRow {
@@ -55,8 +55,8 @@ export async function readCrewGrants(db: SupabaseClient, crewId: string): Promis
     .select(GRANT_COLUMNS)
     .eq("crew_id", crewId)
     .limit(CREW_READ_LIMIT + 1);
-  if (error) {
-    logger.warn({ err: error.message, crewId }, "crew location shares unreadable — refusing rather than reporting nobody sharing");
+  if (error || !data) { // supabase-js makes an empty 404 "no error" without data: that is not an empty list
+    logger.warn({ err: error?.message, crewId }, "crew location shares unreadable — refusing rather than reporting nobody sharing");
     return { ok: false, reason: "read_failed" };
   }
   const rows = (data ?? []) as Record<string, any>[];
@@ -78,8 +78,8 @@ export async function readSharerSessions(
     .from("layover_sessions")
     .select("id,status,departure_time,boarding_time,updated_at")
     .in("id", [...sessionIds]);
-  if (error) {
-    logger.warn({ err: error.message, sessions: sessionIds.length }, "sharer sessions unreadable — refusing rather than treating every share as live");
+  if (error || !data) {
+    logger.warn({ err: error?.message, sessions: sessionIds.length }, "sharer sessions unreadable — refusing rather than treating every share as live");
     return { ok: false, reason: "read_failed" };
   }
   for (const r of (data ?? []) as Record<string, any>[]) {
@@ -101,7 +101,7 @@ export async function readSharerSessions(
 export async function upsertCrewGrant(
   db: SupabaseClient,
   key: { crewId: string; userId: string; sessionId: string },
-  grant: PlannedCrewGrant,
+  grant: PlannedCrewGrant, inTime: AbortSignal, // once aborted, nothing is sent any more
 ): Promise<LocationRead<CrewGrantRow>> {
   const { data, error } = await db
     .from("layover_crew_location_grants")
@@ -120,11 +120,11 @@ export async function upsertCrewGrant(
       },
       { onConflict: "crew_id,user_id" },
     )
-    .select(GRANT_COLUMNS)
+    .select(GRANT_COLUMNS).abortSignal(inTime)
     .maybeSingle();
   if (error || !data) {
     logger.warn({ err: error?.message, crewId: key.crewId }, "crew location share not written");
-    return { ok: false, reason: "write_failed" };
+    return writeFailure(error);
   }
   return { ok: true, value: toGrant(data as Record<string, any>) };
 }
@@ -138,17 +138,17 @@ export async function deleteCrewGrants(
   db: SupabaseClient,
   crewId: string,
   userIds: readonly string[],
-  opts: { precision?: "exact" } = {},
+  opts: { precision?: "exact"; grantedAt?: string } = {},
 ): Promise<LocationRead<number>> {
   if (userIds.length === 0) return { ok: true, value: 0 };
   let q = db.from("layover_crew_location_grants").delete().eq("crew_id", crewId).in("user_id", [...userIds]);
-  if (opts.precision) q = q.eq("precision", opts.precision);
+  if (opts.precision) q = q.eq("precision", opts.precision); if (opts.grantedAt) q = q.eq("granted_at", opts.grantedAt);
   const { data, error } = await q.select("user_id");
-  if (error) {
-    logger.warn({ err: error.message, crewId }, "crew location shares not deleted");
-    return { ok: false, reason: "write_failed" };
+  if (error || !data) { // an empty 404 again: nobody has said that anything was deleted
+    logger.warn({ err: error?.message, crewId }, "crew location shares not deleted");
+    return writeFailure(error);
   }
-  return { ok: true, value: ((data ?? []) as unknown[]).length };
+  return { ok: true, value: (data as unknown[]).length };
 }
 
 /**
@@ -163,11 +163,11 @@ export async function deleteOwnGrants(db: SupabaseClient, userId: string, sessio
     .eq("user_id", userId)
     .eq("session_id", sessionId)
     .select("crew_id");
-  if (error) {
-    logger.warn({ err: error.message }, "own crew location shares not deleted");
-    return { ok: false, reason: "write_failed" };
+  if (error || !data) {
+    logger.warn({ err: error?.message }, "own crew location shares not deleted");
+    return writeFailure(error);
   }
-  return { ok: true, value: ((data ?? []) as unknown[]).length };
+  return { ok: true, value: (data as unknown[]).length };
 }
 
 /** L166: the separate control. No row = never turned on = OFF. */
@@ -177,12 +177,12 @@ export async function readPreciseControl(db: SupabaseClient, crewId: string, use
     .select("precise_sharing_enabled")
     .eq("crew_id", crewId)
     .eq("user_id", userId)
-    .maybeSingle();
-  if (error) {
-    logger.warn({ err: error.message, crewId }, "precise-sharing control unreadable — exact sharing is not offered");
+    .limit(1);
+  if (error || !data) { // read as a list, so that an empty 404 is not taken for "no row"
+    logger.warn({ err: error?.message, crewId }, "precise-sharing control unreadable — exact sharing is not offered");
     return { ok: false, reason: "read_failed" };
   }
-  return { ok: true, value: (data as { precise_sharing_enabled?: unknown } | null)?.precise_sharing_enabled === true };
+  return { ok: true, value: (data as { precise_sharing_enabled?: unknown }[])[0]?.precise_sharing_enabled === true };
 }
 
 export async function writePreciseControl(
@@ -190,16 +190,61 @@ export async function writePreciseControl(
   crewId: string,
   userId: string,
   enabled: boolean,
-  nowIso: string,
+  nowIso: string, inTime: AbortSignal,
 ): Promise<LocationRead<boolean>> {
   const { data, error } = await db
     .from("layover_crew_location_controls")
     .upsert({ crew_id: crewId, user_id: userId, precise_sharing_enabled: enabled, updated_at: nowIso }, { onConflict: "crew_id,user_id" })
-    .select("precise_sharing_enabled")
+    .select("precise_sharing_enabled").abortSignal(inTime)
     .maybeSingle();
   if (error || !data) {
     logger.warn({ err: error?.message, crewId }, "precise-sharing control not written");
-    return { ok: false, reason: "write_failed" };
+    return writeFailure(error);
   }
   return { ok: true, value: (data as { precise_sharing_enabled?: unknown }).precise_sharing_enabled === true };
+}
+
+/**
+ * `write_failed` only when the database or PostgREST itself refused, so that nothing was saved: their errors have a
+ * code. A broken connection, a gateway or our own time limit leaves none, and then the write may have been saved. The
+ * same holds for the codes of a connection lost during the statement (class 08, 57P, 40003, PGRST001), of an error
+ * inside PostgREST (PGRSTX..) and of an answer that supabase-js could not use (PGRST116).
+ */
+function writeFailure(error: { code?: unknown } | null): Failed {
+  const code = typeof error?.code === "string" ? error.code : "";
+  const refused = /^(?!08|57P|40003)[0-9A-Z]{5}$/.test(code) || /^PGRST(?!001|116)\d{3}$/.test(code);
+  return { ok: false, reason: refused ? "write_failed" : "write_unconfirmed" };
+}
+
+/** One press of Stop, as `layover_events` keeps it. `at` is the database's clock. */
+export interface StopNote { id: string; at: string }
+
+/**
+ * Note that Stop was pressed, before anything is deleted, so that a share which another server process is still working
+ * on can find it (`stoppedSince` in routes/layoverCrewLocation.ts). `pressed` tells it from the audit row of the same
+ * type that says how many shares a Stop ended. A note that fails does not keep the Stop from going on.
+ */
+export async function writeStopNote(db: SupabaseClient, userId: string, sessionId: string, inTime: AbortSignal): Promise<void> {
+  const { data, error } = await db
+    .from("layover_events")
+    .insert({ session_id: sessionId, user_id: userId, event_type: "crew_location_stopped", metadata: { pressed: true } })
+    .select("id").abortSignal(inTime);
+  if (error || !data) logger.warn({ err: error?.message }, "stop not noted — a share that another process is still working on may be saved after it");
+}
+
+/** The newest notes of one layover, which has one traveller. A newer note pushes old ones out and never brings one back. */
+export async function readStopNotes(db: SupabaseClient, sessionId: string): Promise<LocationRead<StopNote[]>> {
+  const { data, error } = await db
+    .from("layover_events")
+    .select("id,metadata,created_at")
+    .eq("session_id", sessionId)
+    .eq("event_type", "crew_location_stopped")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error || !data) {
+    logger.warn({ err: error?.message }, "stop notes unreadable — a share is refused or taken back");
+    return { ok: false, reason: "read_failed" };
+  }
+  const rows = data as { id: string; metadata: { pressed?: unknown } | null; created_at: string }[];
+  return { ok: true, value: rows.filter((r) => r.metadata?.pressed === true).map((r) => ({ id: r.id, at: r.created_at })) };
 }

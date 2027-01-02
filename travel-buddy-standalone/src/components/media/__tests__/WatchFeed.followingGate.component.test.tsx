@@ -14,7 +14,7 @@
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { render, screen, fireEvent, within } from '@testing-library/react-native';
 
 import { WatchFeed } from '../WatchFeed.tsx';
 import { getOverlayHeaderTotalHeight } from '../../ui/AppHeader.tsx';
@@ -146,8 +146,18 @@ describe('WatchFeed — MEDIA_FOLLOWING_ENABLED gate', () => {
     mockFlagsOn.add('MEDIA_FOLLOWING_ENABLED');
     Object.assign(mockFeed, { feedType: 'following', items: [], error: 'HTTP 500' });
     await render(<WatchFeed />);
-    expect(screen.getByText('Something went wrong')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Something went wrong' })).toBeTruthy();
     await fireEvent.press(screen.getByText('For You'));
     expect(mockFeed.setFeedType).toHaveBeenCalledWith('for_you');
   });
+});
+
+it('a message larger than the page scrolls, and starts under the bars that float over it', async () => {
+  Object.assign(mockFeed, { items: [], error: 'HTTP 500' });
+  await render(<WatchFeed />);
+  const page = screen.getByTestId('watch-feed-message'), inside = StyleSheet.flatten(page.props.contentContainerStyle);
+  expect(within(page).getByRole('button', { name: 'Retry' })).toBeTruthy();
+  expect(inside.paddingTop).toBeGreaterThanOrEqual(MODE_SELECTOR_BOTTOM + 44); // the toggle hangs there
+  expect(inside.paddingBottom).toBeGreaterThanOrEqual(34 + 64); // the tab bar lies there
+  expect([inside.flexGrow, inside.flex]).toEqual([1, undefined]); // a fixed height would cut it off again
 });

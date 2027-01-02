@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import { useSession } from '../../context/SessionContext.tsx';
 import { useLanguagePreference } from '../../context/LanguagePreferenceContext.tsx';
-import { color, radius, space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import type { DubbingPlayback } from '../../hooks/useDubbingPlayback.ts';
-import { DUBBING_LABEL, DUBBING_DISCLOSURE_VERSION, DubbingRequestError, getDubbingConsent, requestDubbing, revokeDubbing, type DubbingConsent } from '../../services/media/dubbing.ts';
+import { DUBBING_LABEL, DUBBING_DISCLOSURE_VERSION, DubbingRequestError, getDubbingConsent, requestDubbing, revokeDubbing, type DubbingConsent } from '../../services/media/dubbing.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { AgreeMark, look } from './consentSheetLook.tsx'; import { webState } from '../../lib/spokenOnWeb.ts';
 
 export interface MediaDubbingControlsProps {
   assetId: string;
@@ -88,21 +89,22 @@ export function MediaDubbingControls(props: MediaDubbingControlsProps) {
 
   const automatic = props.automaticPreference?.userId === userId && props.automaticPreference.enabled === true;
   const automaticDisabled = props.automaticPreferenceLoading === true || (!props.enabled && !automatic);
-  return <View style={styles.container}>
-    <Text style={styles.title}>{DUBBING_LABEL}</Text>
-    <Text style={styles.help}>A stock synthetic voice, not the creator’s voice. Original audio remains available; background music is not mixed into AI audio.</Text>
-    <View style={styles.row}>
-      {props.languages.map((item) => <Pressable key={item.code} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{ selected: targetLanguage === item.code }} style={[styles.button, targetLanguage === item.code && styles.selected]} onPress={() => { setAccepted(null); setSelected({ key: identityKey, language: item.code }); }}><Text style={styles.text}>{item.label}</Text></Pressable>)}
+  const playsAi = props.playback.status === 'ready' && props.playback.language === targetLanguage;
+  return <View style={{ backgroundColor: brand.paper, borderRadius: 24, padding: 20, gap: 12 }}>
+    <Text style={[look.title, { fontSize: 21, lineHeight: 25 }]}>{DUBBING_LABEL}</Text>
+    <Text style={look.help}>A stock synthetic voice, not the creator’s voice. Original audio remains available; background music is not mixed into AI audio.</Text>
+    <View style={look.row}>
+      {props.languages.map((item) => <Pressable key={item.code} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{ selected: targetLanguage === item.code }} {...webState({ selected: targetLanguage === item.code }, 'radio')} style={[look.quiet, targetLanguage === item.code && look.chosen]} onPress={() => { setAccepted(null); setSelected({ key: identityKey, language: item.code }); }}><Text style={[look.quietText, targetLanguage === item.code && look.chosenText]}>{item.label}</Text></Pressable>)}
     </View>
-    <View style={styles.row}>
-      <Pressable accessibilityRole="radio" accessibilityLabel="Original audio" accessibilityState={{ selected: !props.playback.muteOriginal }} style={styles.button} onPress={() => { void props.playback.selectOriginal(); }}><Text style={styles.text}>Original audio</Text></Pressable>
-      <Pressable accessibilityRole="radio" accessibilityLabel="Play AI audio" accessibilityState={{ selected: props.playback.status === 'ready' && props.playback.language === targetLanguage, disabled: !canPlay }} disabled={!canPlay} style={styles.button} onPress={() => { if (canPlay) void props.playback.selectDubbed(targetLanguage); }}><Text style={styles.text}>Play AI audio</Text></Pressable>
+    <View style={look.row}>
+      <Pressable accessibilityRole="radio" accessibilityLabel="Original audio" accessibilityState={{ selected: !props.playback.muteOriginal }} {...webState({ selected: !props.playback.muteOriginal }, 'radio')} style={[look.quiet, !props.playback.muteOriginal && look.chosen]} onPress={() => { void props.playback.selectOriginal(); }}><Text style={[look.quietText, !props.playback.muteOriginal && look.chosenText]}>Original audio</Text></Pressable>
+      <Pressable accessibilityRole="radio" accessibilityLabel="Play AI audio" accessibilityState={{ selected: playsAi, disabled: !canPlay }} {...webState({ selected: playsAi }, 'radio')} disabled={!canPlay} style={[look.quiet, playsAi && look.chosen, (!canPlay) && look.off]} onPress={() => { if (canPlay) void props.playback.selectDubbed(targetLanguage); }}><Text style={[look.quietText, playsAi && look.chosenText]}>Play AI audio</Text></Pressable>
     </View>
-    {props.playback.status === 'ready' ? <Text accessibilityLiveRegion="polite" style={styles.help}>Playing AI audio: {props.languages.find((item) => item.code === props.playback.language)?.label ?? props.playback.language}</Text> : null}
-    {props.playback.status === 'loading' ? <Text accessibilityLiveRegion="polite" style={styles.help}>Checking AI audio…</Text> : null}
-    {props.playback.status === 'restoring' ? <Text accessibilityLiveRegion="polite" style={styles.help}>Returning to original audio…</Text> : null}
-    {props.playback.status === 'unavailable' ? <Text accessibilityLiveRegion="polite" style={styles.help}>{props.playback.muteOriginal ? 'Audio cleanup or restoration failed. Stop playback; if Original audio cannot recover, restart the app before retrying.' : 'AI audio is unavailable. Original audio is selected.'}</Text> : null}
-    {props.onAutomaticPreferenceChange && isAuthed && userId ? <><Text style={styles.help}>Saved for this account on this device. Uses your Content Language setting only when that exact audio language is ready; otherwise original audio plays. This does not generate audio or grant creator consent.</Text><Pressable accessibilityRole="checkbox" accessibilityLabel="Automatically use AI audio in my preferred language" accessibilityState={{ checked: automatic, disabled: automaticDisabled, busy: props.automaticPreferenceLoading === true }} disabled={automaticDisabled} style={styles.button} onPress={() => {
+    {props.playback.status === 'ready' ? <Text accessibilityLiveRegion="polite" style={look.help}>Playing AI audio: {props.languages.find((item) => item.code === props.playback.language)?.label ?? props.playback.language}</Text> : null}
+    {props.playback.status === 'loading' ? <Text accessibilityLiveRegion="polite" style={look.help}>Checking AI audio…</Text> : null}
+    {props.playback.status === 'restoring' ? <Text accessibilityLiveRegion="polite" style={look.help}>Returning to original audio…</Text> : null}
+    {props.playback.status === 'unavailable' ? <Text accessibilityLiveRegion="polite" style={look.help}>{props.playback.muteOriginal ? 'Audio cleanup or restoration failed. Stop playback; if Original audio cannot recover, restart the app before retrying.' : 'AI audio is unavailable. Original audio is selected.'}</Text> : null}
+    {props.onAutomaticPreferenceChange && isAuthed && userId ? <><Text style={look.help}>Saved for this account on this device. Uses your Content Language setting only when that exact audio language is ready; otherwise original audio plays. This does not generate audio or grant creator consent.</Text><Pressable accessibilityRole="checkbox" accessibilityLabel="Automatically use AI audio in my preferred language" accessibilityState={{ checked: automatic, disabled: automaticDisabled, busy: props.automaticPreferenceLoading === true }} {...webState({ checked: automatic, busy: props.automaticPreferenceLoading === true }, 'checkbox')} disabled={automaticDisabled} style={[look.agree, (automaticDisabled) && look.off]} onPress={() => {
       if (automaticDisabled) return;
       const savedKey = formKey;
       setNotice(null);
@@ -110,23 +112,12 @@ export function MediaDubbingControls(props: MediaDubbingControlsProps) {
         if (latestKey.current !== savedKey) return;
         return props.onAutomaticPreferenceChange?.({ userId, enabled: !automatic });
       }).catch(() => { if (latestKey.current === savedKey) setNotice({ key: savedKey, text: 'Automatic audio preference was not saved.' }); });
-    }}><Text style={styles.text}>{automatic ? '☑' : '☐'} Automatically use AI audio in my preferred language</Text></Pressable></> : null}
-    {creator ? <View style={styles.creator}>
-      {approved ? <Pressable accessibilityRole="checkbox" accessibilityLabel="I agree to generate AI audio" accessibilityState={{ checked: accepted === formKey }} style={styles.button} onPress={() => setAccepted(accepted === formKey ? null : formKey)}><Text style={styles.text}>{accepted === formKey ? '☑' : '☐'} {props.disclosure?.text}</Text></Pressable> : <Text style={styles.help}>Generation awaits approved consent wording.</Text>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Generate AI audio" accessibilityState={{ disabled: !canGenerate, busy: busy === 'requesting' }} disabled={!canGenerate} style={styles.button} onPress={() => { void generate(); }}><Text style={styles.text}>{busy === 'requesting' ? 'Requesting…' : 'Generate AI audio'}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Remove AI audio" accessibilityState={{ disabled: busy === 'revoking', busy: busy === 'revoking' }} disabled={busy === 'revoking'} style={styles.button} onPress={() => { void withdraw(); }}><Text style={styles.text}>Remove AI audio</Text></Pressable>
+    }}><AgreeMark on={automatic} /><Text style={look.agreeText}>Automatically use AI audio in my preferred language</Text></Pressable></> : null}
+    {creator ? <View style={{ gap: 12 }}>
+      {approved ? <Pressable accessibilityRole="checkbox" accessibilityLabel="I agree to generate AI audio" accessibilityValue={spokenValue(props.disclosure?.text)} accessibilityState={{ checked: accepted === formKey }} {...webState({ checked: accepted === formKey }, 'checkbox')} style={look.agree} onPress={() => setAccepted(accepted === formKey ? null : formKey)}><AgreeMark on={accepted === formKey} /><Text style={look.agreeText}>{props.disclosure?.text}</Text></Pressable> : <Text style={look.help}>Generation awaits approved consent wording.</Text>}
+      <Pressable accessibilityRole="button" accessibilityLabel="Generate AI audio" accessibilityState={{ disabled: !canGenerate, busy: busy === 'requesting' }} disabled={!canGenerate} style={[look.main, (!canGenerate) && look.off]} onPress={() => { void generate(); }}><Text style={look.mainText}>{busy === 'requesting' ? 'Requesting…' : 'Generate AI audio'}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Remove AI audio" accessibilityState={{ disabled: busy === 'revoking', busy: busy === 'revoking' }} disabled={busy === 'revoking'} style={[look.quiet, (busy === 'revoking') && look.off]} onPress={() => { void withdraw(); }}><Text style={look.dangerText}>Remove AI audio</Text></Pressable>
     </View> : null}
-    {notice?.key === formKey ? <Text accessibilityLiveRegion="polite" style={styles.help}>{notice.text}</Text> : null}
+    {notice?.key === formKey ? <Text accessibilityLiveRegion="polite" style={look.help}>{notice.text}</Text> : null}
   </View>;
 }
-
-const styles = StyleSheet.create({
-  container: { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.sm },
-  title: { color: color.ink, fontSize: 15, fontWeight: '600' },
-  help: { color: color.mute, fontSize: 13, lineHeight: 19 },
-  text: { color: color.ink, fontSize: 14 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  button: { minHeight: 44, justifyContent: 'center', padding: space.sm, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm },
-  selected: { borderColor: color.deep, backgroundColor: color.paperRaised },
-  creator: { gap: space.sm },
-});

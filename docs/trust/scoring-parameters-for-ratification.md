@@ -120,7 +120,7 @@ position, not a tuning constant.
 
 ## 6. Fifty per-event deltas — *hard-coded vocabulary*
 
-`services/trust/TrustEventService.ts:782` onward. All fifty, grouped by sign:
+`services/trust/TrustEventService.ts:802` onward. All fifty, grouped by sign:
 
 **Positive (30)** — `IDENTITY_VERIFIED` +10 · `FIRST_EVENT_HOSTED` +10 ·
 `FIRST_EVENT_JOINED` +10 · `RENT_BUDDY_APPLICATION_APPROVED` +10 ·
@@ -162,7 +162,7 @@ separate defect, recorded in `census-trust.md`.
 
 ## 7. Severity routing — *hard-coded*
 
-`TrustEventService.ts:307#severity`
+`TrustEventService.ts:327#severity`
 
 `serious` and `severe` events are recorded `pending_review` and wait for
 adjudication. Everything else is `applied` immediately. Severity here is a
@@ -193,7 +193,7 @@ ceiling standing, so the sanction was reversible and its consequence was not.
 
 ## 9. Earning caps — *overridable*
 
-`TrustEventService.ts:209#daily_cap_plan_attend`
+`TrustEventService.ts:222#daily_cap_plan_attend`
 
 | Bucket | Daily | Weekly |
 |---|---|---|
@@ -209,11 +209,11 @@ than inheriting.
 
 ## 10. Dedup windows — *per-call, hard-coded at each site*
 
-`TrustEventService.ts:276#dedupWindowHours`
+`TrustEventService.ts:290#dedupWindowHours`
 
 Default **24 hours** on `(user, event type, source type, source id)`. Two sites
-override it: the GPS suspicion path uses 24 h explicitly (`services/trust/TrustEventService.ts:450#dedupWindowHours`), and one path
-uses **24 × 365 hours — a full year** (`services/trust/TrustEventService.ts:590#dedupWindowHours`), i.e. once ever. Dedup is
+override it: the GPS suspicion path uses 24 h explicitly (`services/trust/TrustEventService.ts:470#dedupWindowHours`), and one path
+uses **24 × 365 hours — a full year** (`services/trust/TrustEventService.ts:610#dedupWindowHours`), i.e. once ever. Dedup is
 **fail-closed**: if the dedup read errors, the event is not recorded at all.
 That is the right default and it means a database blip silently drops trust
 events rather than double-counting them.
@@ -230,7 +230,7 @@ constant here.
 
 ## 12. Reversals — *hard-coded*
 
-`TrustEventService.ts:859#APPEAL_APPROVED_REVERSAL` and
+`TrustEventService.ts:879#APPEAL_APPROVED_REVERSAL` and
 `TrustAdminService.revokeModerationTrustConsequences`
 
 A successful appeal awards **+2 `community_value`** and revokes the moderation

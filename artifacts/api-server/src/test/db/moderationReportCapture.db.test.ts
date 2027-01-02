@@ -29,7 +29,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, exec, psql, rows, scalar, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, psql, rows, scalar, seedUser, deleteUser } from "./localDb.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const MIGRATION = resolve(__dir, "../../migrations/3705_moderation_report_capture_and_action_link.sql");
@@ -51,6 +51,7 @@ function asReporter(uid: string, sql: string) {
 
 describe("3705: the reported content is captured for moderators only, and goes with its report", { skip: !HAVE_DB && "no LOCAL_DB_URL" }, () => {
   before(() => {
+    keepFlags("moderation_report_capture_enabled");
     REPORTER = seedUser("mc3705reporter");
     AUTHOR = seedUser("mc3705author");
     REPORT = randomUUID();
@@ -155,3 +156,7 @@ describe("3705: the reported content is captured for moderators only, and goes w
     }
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("moderation_reports");

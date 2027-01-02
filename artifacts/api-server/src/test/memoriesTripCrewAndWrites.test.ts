@@ -61,6 +61,7 @@ const U = {
   REMOVED:   "10000000-0000-4000-8000-000000000006", // T1 member/removed
   STRANGER:  "10000000-0000-4000-8000-000000000007", // no rows anywhere
   T2_MEMBER: "10000000-0000-4000-8000-000000000008", // T2 member/accepted
+  RECORD:    "10000000-0000-4000-8000-000000000009", // T1 member/accepted, restored after the trip ended: the record only
 } as const;
 
 const T1 = "20000000-0000-4000-8000-000000000001";
@@ -68,6 +69,7 @@ const T2 = "20000000-0000-4000-8000-000000000002"; // OWNER owns it, holds NO ro
 const M_CREW  = "30000000-0000-4000-8000-000000000001";
 const M_CREW2 = "30000000-0000-4000-8000-000000000002";
 const M_MINE  = "30000000-0000-4000-8000-000000000003"; // ACC's own memory
+const M_RECORD = "30000000-0000-4000-8000-000000000004"; // RECORD's own, for T1's crew
 const ITEM    = "40000000-0000-4000-8000-000000000001";
 
 const memory = (id: string, owner_id: string, visibility: string, trip_id: string | null) => ({
@@ -95,11 +97,13 @@ function fixtureTables(): Record<string, any[]> {
       { trip_id: T1, user_id: U.PEND,    role: "member",  status: "invited"  },
       { trip_id: T1, user_id: U.REMOVED, role: "member",  status: "removed"  },
       { trip_id: T2, user_id: U.T2_MEMBER, role: "member", status: "accepted" },
+      { trip_id: T1, user_id: U.RECORD,  role: "member",  status: "accepted", permissions: { access: "retained_record_only" } },
     ],
     memories: [
       memory(M_CREW, U.OWNER, "trip_crew", T1),
       memory(M_CREW2, U.OWNER, "trip_crew", T2),
       memory(M_MINE, U.ACC, "public", null),
+      memory(M_RECORD, U.RECORD, "trip_crew", T1),
     ],
     memory_items: [{ id: ITEM, memory_id: M_MINE, media_url: "https://x/storage/v1/object/public/post-media/memories/other/f.jpg", media_type: "image/jpeg", caption: null, position: 0, created_at: "2026-01-01T00:00:00.000Z" }],
     memory_tags: [{ memory_id: M_CREW, tagged_user_id: U.ACC, status: "pending", created_at: "2026-01-01T00:00:00.000Z" }],
@@ -124,8 +128,10 @@ function makeFakeClient(
     let single = false, head = false, isWrite = false, selectedAfterWrite = false;
     let mode: "insert" | "update" | "upsert" | "delete" | null = null;
     let payload: any = null;
+    let asked: string[] | null = null;
     const obj: any = {
-      select(_c?: string, o?: any) {
+      select(c?: string, o?: any) {
+        if (table === "trip_members" && c) asked = c.split(",").map((x) => x.trim()); // only the columns the query names
         if (o?.head) head = true;
         if (isWrite) selectedAfterWrite = true;
         return obj;
@@ -170,6 +176,7 @@ function makeFakeClient(
         if (!selectedAfterWrite) return { data: null, error: null, count: null };
         return { data: single ? (matched[0] ?? null) : matched, error: null, count: matched.length };
       }
+      if (asked) matched = matched.map((r) => Object.fromEntries(asked!.map((c) => [c, r[c]])));
       if (single) return { data: matched[0] ?? null, error: null, count: null };
       return { data: matched, error: null, count: head ? matched.length : null };
     }
@@ -244,6 +251,7 @@ const CREW: Array<[keyof typeof U, boolean, string]> = [
   ["REMOVED", false, "removed member, status=removed (WAS ADMITTED — any row passed)"],
   ["STRANGER", false, "no relationship"],
   ["T2_MEMBER", false, "crew of a DIFFERENT trip (T2), not of T1"],
+  ["RECORD", false, "accepted, but restored only as a record after the trip ended (WAS ADMITTED)"],
 ];
 
 describe("memories trip_crew: requireTripMember's rule, applied to both people", () => {
@@ -262,6 +270,25 @@ describe("memories trip_crew: requireTripMember's rule, applied to both people",
     try {
       const r = await call(app, "GET", `/api/memories/${M_CREW2}`, U.T2_MEMBER);
       assert.equal(r.status, 200, JSON.stringify(r.body));
+    } finally { await app.close(); }
+  });
+
+  it("somebody whose place is only a restored record shares nothing with the crew either, and keeps their own", async () => {
+    const app = await startApp();
+    try {
+      for (const who of ["ACC", "OWNER"] as const) assert.equal((await call(app, "GET", `/api/memories/${M_RECORD}`, U[who])).status, 404, who);
+      assert.equal((await call(app, "GET", `/api/memories/${M_RECORD}`, U.RECORD)).status, 200, "their own");
+      app.tables.trip_members.find((r) => r.user_id === U.RECORD)!.permissions = {};
+      assert.equal((await call(app, "GET", `/api/memories/${M_RECORD}`, U.ACC)).status, 200, "control: a full place on the trip");
+      assert.equal((await call(app, "GET", `/api/memories/${M_CREW}`, U.RECORD)).status, 200, "control, the other way");
+    } finally { await app.close(); }
+  });
+
+  it("a trip's owner whose own row is only a record does not count again through owning the trip", async () => {
+    const app = await startApp();
+    try {
+      app.tables.trip_members.push({ trip_id: T2, user_id: U.OWNER, role: "owner", status: "accepted", permissions: { access: "retained_record_only" } });
+      assert.equal((await call(app, "GET", `/api/memories/${M_CREW2}`, U.T2_MEMBER)).status, 404);
     } finally { await app.close(); }
   });
 

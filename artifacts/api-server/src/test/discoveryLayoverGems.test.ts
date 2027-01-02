@@ -78,7 +78,7 @@ function gemRow(id: string, minimum: number | null, over: Record<string, unknown
     latitude: 25.081, longitude: 121.236, approx_latitude: 25.08, approx_longitude: 121.24,
     vibe_tags: [], price_range: "free", safety_notes: null, best_time_to_go: null, local_etiquette: null,
     layover_safe: true, minimum_layover_minutes: minimum,
-    sensitivity_level: "public", verification_level: "community", status: "active",
+    visibility: "public", sensitivity_level: "public", verification_level: "community", status: "active",
     submitted_by: null, guide_verified_by: null, save_count: 0, visit_count: 0, report_count: 0,
     image_url: null, canonical_place_id: null, source_type: null, moderation_status: "approved",
     created_at: "2026-09-01T00:00:00.000Z", updated_at: "2026-09-01T00:00:00.000Z",
@@ -538,7 +538,7 @@ describe("§56 A14 — GET /discovery/community: revocation and cross-viewer", (
 
   it("GET /discovery on a CACHE-A hit: the cached page is re-gated against the NEW window", async () => {
     const DB_FITS = "d0000000-0000-4000-8000-000000000001";
-    const CACHE_KEY = "taoyuan:food:10";
+    const CACHE_KEY = "taoyuan:food:10:at(25.08,121.24)";
     const place = (uuid: string): DiscoveryPlace => ({
       id: `db/${uuid}`, name: uuid, category: "food", type: "traveler_pick",
       description: null, distanceKm: 1, lat: 25.08, lng: 121.235, tags: [],

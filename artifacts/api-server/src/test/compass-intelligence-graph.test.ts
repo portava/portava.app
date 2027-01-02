@@ -16,6 +16,7 @@
  * Runtime: node:test + node:assert (no vitest, no real DB, no network)
  * Run: node --import tsx/esm --test src/test/compass-intelligence-graph.test.ts
  */
+import { jsonArray, jsonNumber, jsonObject, jsonString } from "./helpers/jsonResponse.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -235,7 +236,7 @@ async function api(method: string, path: string, body?: unknown, token = "valid-
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: resp.status, json: await resp.json() };
+  return { status: resp.status, json: jsonObject(await resp.json()) };
 }
 
 /* ── Seed helpers ─────────────────────────────────────────────────────────── */
@@ -610,7 +611,7 @@ describe("graph substrate — circle and experience kinds (2290)", () => {
   const friEvening = "2026-07-24T11:00:00Z"; // Fri 19:00 in Cebu
 
   function seedCircleAndExperienceData(store: Record<string, Row[]>) {
-    store.circles = [
+    store.trip_members = [{ trip_id: "trip-1", user_id: USER_ID, role: "owner", status: "accepted" }]; store.circles = [
       { id: CIRCLE_ID, owner_id: USER_ID, name: "Secret Supper Club", description: "members only", city: "Cebu City", visibility: "private", created_at: friEvening },
     ];
     store.events = [
@@ -1017,6 +1018,18 @@ describe("graph substrate — circle and experience kinds (2290)", () => {
     assert.ok(types.has("person") && types.has("city"));
     assert.ok(!types.has("circle") && !types.has("experience"));
   });
+
+  it("maps events.circle_id, which holds the circle OWNER's id, to that owner's circle and never makes a circle out of a person", async () => {
+    seedCircleAndExperienceData(fake.store);
+    const at = friEvening, circle = (id: string, owner_id: string) => ({ id, owner_id, city: "Cebu", visibility: "public", created_at: at });
+    fake.store.circles!.push(circle("circle-b1", USER_B), circle("circle-b2", USER_B));
+    const event = (id: string, circle_id: string) => ({ id, city: "Cebu", category: "food", starts_at: at, circle_id });
+    fake.store.events!.push(event("evt-owner", USER_ID), event("evt-of-two", USER_B), event("evt-none", "nobody-with-a-circle"));
+    await buildGraphFromSources(fake.fakeClient);
+    const hosted = (fake.store.compass_graph_edges ?? []).filter((e) => e.edge_type === "hosted_by").map((e) => [e.src_key, e.dst_key]).sort();
+    assert.deepEqual(hosted, [["evt-hosted", CIRCLE_ID], ["evt-owner", CIRCLE_ID]], "the owner's id and an older row's circles.id reach the same node; an owner of two circles, and one without, reach none");
+    assert.deepEqual((fake.store.compass_graph_nodes ?? []).filter((n) => n.node_type === "circle").map((n) => n.node_key).sort(), [CIRCLE_ID, "circle-b1", "circle-b2"].sort(), "a circle node exists only for a circle");
+  });
 });
 
 /* ── Destination World Model ──────────────────────────────────────────────── */
@@ -1231,8 +1244,8 @@ describe("graph routes", () => {
     seedTravelData(fake.store);
     const ok = await api("POST", "/compass/graph/rebuild", undefined, "admin-token");
     assert.equal(ok.status, 200);
-    assert.ok(ok.json.nodesUpserted > 0);
-    assert.ok(ok.json.edgesUpserted > 0);
+    assert.ok(jsonNumber(ok.json.nodesUpserted) > 0);
+    assert.ok(jsonNumber(ok.json.edgesUpserted) > 0);
     assert.equal(ok.json.strongestCity, "cebu"); // canonical city key
   });
 
@@ -1244,8 +1257,8 @@ describe("graph routes", () => {
     await rebuildIntelligenceGraph(fake.fakeClient);
     const ok = await api("GET", "/compass/graph/status", undefined, "admin-token");
     assert.equal(ok.status, 200);
-    assert.ok(ok.json.nodes > 0);
-    assert.ok(ok.json.edges > 0);
+    assert.ok(jsonNumber(ok.json.nodes) > 0);
+    assert.ok(jsonNumber(ok.json.edges) > 0);
     assert.ok(Array.isArray(ok.json.cities));
   });
 
@@ -1258,7 +1271,7 @@ describe("graph routes", () => {
     const unknown = await api("GET", "/compass/city-confidence?city=Nowhere");
     assert.equal(unknown.status, 200);
     assert.equal(unknown.json.tier, "thin");
-    assert.match(unknown.json.note, /Limited local data/);
+    assert.match(jsonString(unknown.json.note), /Limited local data/);
 
     seedTravelData(fake.store);
     await rebuildIntelligenceGraph(fake.fakeClient);
@@ -1559,8 +1572,8 @@ describe("cleanup — leftover non-canonical city rows", () => {
     seedTravelData(fake.store);
     const ok = await api("POST", "/compass/graph/cleanup", undefined, "admin-token");
     assert.equal(ok.status, 200);
-    assert.ok(ok.json.cleanup.nodesDeleted > 0);
-    assert.ok(ok.json.cleanup.removedCityKeys.includes("siargoa"));
-    assert.ok(ok.json.rebuild.nodesUpserted > 0);
+    assert.ok(jsonNumber(jsonObject(ok.json.cleanup).nodesDeleted) > 0);
+    assert.ok(jsonArray(jsonObject(ok.json.cleanup).removedCityKeys).includes("siargoa"));
+    assert.ok(jsonNumber(jsonObject(ok.json.rebuild).nodesUpserted) > 0);
   });
 });

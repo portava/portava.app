@@ -13,7 +13,7 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, isAcceptedTripMember, sendError } from "../lib/http.js";
+import { requireUser, isAcceptedTripMember, isLiveTripMember, readAcceptedTripIds, sendError } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import { getServiceClient } from "../lib/supabase.js"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "../lib/logger.js";
 import { sendPushWithRetry } from "../lib/pushWithRetry.js";
@@ -218,15 +218,15 @@ router.get("/trips/:tripId/availability", async (req, res) => {
 
   const member = await isAcceptedTripMember(client, tripId, user.id);
   if (!member) { sendError(res, "not_member", "You must be an accepted trip member to view availability"); return; }
-
-  // Get all accepted members
+  // With only the record of an ended trip the list is empty: the app then leaves the section out, and a refusal would read as "could not load" on a page they may open. In the list is who is on the trip now.
+  if (!(await isLiveTripMember(client, tripId, user.id))) { res.json({ members: [], tripId, bestDays: [] }); return; }
   const { data: members, error: membersErr } = await client
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, permissions")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member"]); if (membersErr) { req.log.error({ err: membersErr }, "trip availability: members unreadable"); sendError(res, "degraded_unavailable", "Trip availability could not be read. Please try again."); return; }
+    .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted"); if (membersErr) { req.log.error({ err: membersErr }, "trip availability: members unreadable"); sendError(res, "degraded_unavailable", "Trip availability could not be read. Please try again."); return; }
 
-  const memberIds = (members ?? []).map((m: any) => m.user_id as string);
+  const memberIds = (members ?? []).filter((m) => retainedAccessOf(m) !== "retained_record_only").map((m: any) => m.user_id as string);
 
   const [{ data: tripAvRows, error: e1 }, { data: globalAvRows, error: e2 }, { data: qsRows, error: e3 }, { data: profiles, error: e4 }, { data: tripRow, error: e5 }] = await Promise.all([
     client.from("trip_availability").select("user_id, open_days").eq("trip_id", tripId).in("user_id", memberIds),
@@ -378,16 +378,16 @@ export async function sendAvailabilityNudges(
 
   const today = new Date().toISOString().slice(0, 10);
 
-  // Fetch accepted trip members (excluding the sender)
+  // Fetch who is on the trip now (excluding the sender)
   const { data: memberRows, error: memberErr } = await sc
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, permissions")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member"])
+    .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted")
     .neq("user_id", senderId); if (memberErr) { log.warn({ err: memberErr, tripId }, "availability nudges: recipients unreadable — none sent"); return; }
 
-  const recipientIds = (memberRows ?? []).map((r: any) => r.user_id as string);
-  if (recipientIds.length === 0) return;
+  const crewIds = (memberRows ?? []).filter((r) => retainedAccessOf(r) !== "retained_record_only").map((r: any) => r.user_id as string); const across = await identityWithheldAcrossBlocks(sc, senderId, crewIds); if (across.unreadable) log.warn({ tripId }, "availability nudges: blocks unreadable — none sent");
+  const recipientIds = crewIds.filter((id) => !across.withhold(id)); if (recipientIds.length === 0) return; // a nudge names the sender and says when they are free; the availability list withholds both across a block
 
   // Fetch existing trip availability for all recipients so we can skip those
   // who already have any of the free dates in their own open_days.
@@ -504,12 +504,12 @@ router.patch("/circles/:circleId/availability", async (req, res) => {
   // Gate: must be circle owner or member
   const isOwner = user.id === circleId;
   if (!isOwner) {
-    const { data: mem, error: memErr } = await client
+    const { data: mem, error: memErr } = await withoutBlockedMembers<any>(getServiceClient() ?? client, { ownerId: circleId, memberId: user.id }, client
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", circleId)
       .eq("other_id", user.id)
-      .maybeSingle(); if (memErr) { req.log.error({ err: memErr }, "circle availability: membership unreadable"); sendError(res, "degraded_unavailable", "Circle membership could not be checked. Please try again."); return; }
+      .maybeSingle()); if (memErr) { req.log.error({ err: memErr }, "circle availability: membership unreadable"); sendError(res, "degraded_unavailable", "Circle membership could not be checked. Please try again."); return; }
     if (!mem) { sendError(res, "forbidden", "Not a circle member"); return; }
   }
 
@@ -573,12 +573,12 @@ router.get("/me/availability-nudges", async (req, res) => {
     nameVisibilitySet(sc, senderIds),
   ]); if (pErr || tErr) { req.log.error({ err: pErr ?? tErr }, "availability nudges: enrichment unreadable"); sendError(res, "degraded_unavailable", "Nudges could not be read. Please try again."); return; }
 
-  const profileMap: Record<string, any> = {};
-  for (const p of profiles ?? []) profileMap[(p as any).id] = p;
+  const profileMap: Record<string, any> = {}; const across = await identityWithheldAcrossBlocks(sc, user.id, senderIds);
+  for (const p of profiles ?? []) if (!across.withhold((p as any).id)) profileMap[(p as any).id] = p;
 
   const tripMap: Record<string, any> = {};
-  for (const t of trips ?? []) tripMap[(t as any).id] = t;
-
+  const seats = await readAcceptedTripIds(sc, tripIds, user.id, { liveAudience: true }); if (seats.unread.size > 0) { req.log.error({ unread: [...seats.unread] }, "availability nudges: places on the trips unreadable"); sendError(res, "degraded_unavailable", "Nudges could not be read. Please try again."); return; }
+  for (const t of trips ?? []) if (seats.accepted.has((t as any).id)) tripMap[(t as any).id] = t; // a trip they are no longer on is not told
   const nudges = (rows as any[]).map((r) => {
     const sender = profileMap[r.sender_id];
     const trip   = tripMap[r.trip_id];
@@ -615,22 +615,22 @@ router.get("/circles/:circleId/availability", async (req, res) => {
   // Gate: must be the circle owner or a member
   const isOwner = user.id === circleId;
   if (!isOwner) {
-    const { data: mem, error: memErr } = await client
+    const { data: mem, error: memErr } = await withoutBlockedMembers<any>(getServiceClient() ?? client, { ownerId: circleId, memberId: user.id }, client
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", circleId)
       .eq("other_id", user.id)
-      .maybeSingle(); if (memErr) { req.log.error({ err: memErr }, "circle availability: membership unreadable"); sendError(res, "degraded_unavailable", "Circle membership could not be checked. Please try again."); return; }
+      .maybeSingle()); if (memErr) { req.log.error({ err: memErr }, "circle availability: membership unreadable"); sendError(res, "degraded_unavailable", "Circle membership could not be checked. Please try again."); return; }
     if (!mem) { sendError(res, "forbidden", "Not a circle member"); return; }
   }
 
   // Get all circle members (owner + members)
-  const { data: memRows, error: memRowsErr } = await client
+  const { data: memRows, error: memRowsErr } = await withoutBlockedMembers<any>(getServiceClient() ?? client, { ownerId: circleId }, client
     .from("circle_memberships")
     .select("other_id")
-    .eq("user_id", circleId); if (memRowsErr) { req.log.error({ err: memRowsErr }, "circle availability: members unreadable"); sendError(res, "degraded_unavailable", "Circle availability could not be read. Please try again."); return; }
+    .eq("user_id", circleId)); if (memRowsErr) { req.log.error({ err: memRowsErr }, "circle availability: members unreadable"); sendError(res, "degraded_unavailable", "Circle availability could not be read. Please try again."); return; }
 
-  const memberIds = [circleId, ...((memRows ?? []).map((r: any) => r.other_id as string))];
+  const consent = await confirmedCircleMembers(getServiceClient() ?? client, circleId, (memRows ?? []).map((r: any) => r.other_id as string)); if (!consent.ok) { req.log.error({ err: consent.message }, "circle availability: consent unreadable"); sendError(res, "degraded_unavailable", "Circle availability could not be read. Please try again."); return; } const memberIds = [circleId, ...consent.ids];
 
   const [{ data: avRows, error: c1 }, { data: qsRows, error: c2 }, { data: profiles, error: c3 }] = await Promise.all([
     client.from("user_availability").select("user_id, weekly_days, open_to_meet").in("user_id", memberIds),
@@ -854,3 +854,5 @@ async function crewAvailabilityWithholding(
     invisible: (uid) => uid !== viewerId && (withheld === null || withheld.has(uid)),
   };
 }
+
+import { confirmedCircleMembers } from "../lib/circleConsent.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";

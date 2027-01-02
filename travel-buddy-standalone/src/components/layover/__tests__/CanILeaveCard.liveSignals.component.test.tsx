@@ -70,8 +70,8 @@ describe('the live-signal codes are drawn as sentences, and the card says live c
     expect(screen.getByText(/past its freshness/)).toBeTruthy();
     expect(screen.getByText(/Ground transport is degraded/)).toBeTruthy();
     expect(screen.getByTestId('layover-airport-intelligence-live')).toBeTruthy();
-    expect(screen.getByText(/A current airport observation is folded into these minutes/)).toBeTruthy();
-    expect(screen.queryByText(/queues and traffic today are not measured/)).toBeNull();
+    expect(screen.getByText(/They count with the current conditions at this airport/)).toBeTruthy();
+    expect(screen.queryByText(/Queues and traffic today are not measured/)).toBeNull();
   });
 
   test('the paired negative: with no live term the card says so, and draws none of the live codes', async () => {
@@ -84,6 +84,6 @@ describe('the live-signal codes are drawn as sentences, and the card says live c
       />,
     );
     expect(screen.queryByTestId('layover-reason-code-SECURITY_WAIT_HIGH')).toBeNull();
-    expect(screen.getByText(/queues and traffic today are not measured/)).toBeTruthy();
+    expect(screen.getByText(/Queues and traffic today are not measured/)).toBeTruthy();
   });
 });

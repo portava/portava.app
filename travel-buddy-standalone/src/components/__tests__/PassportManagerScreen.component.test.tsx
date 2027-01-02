@@ -196,6 +196,7 @@ describe('PassportManagerScreen', () => {
     await act(async () => {
       fireEvent.changeText(screen.getByTestId('label-input'), 'New');
     });
+    expect(screen.getByLabelText('Label (optional)').props.value).toBe('New'); // named still, with its placeholder gone
 
     // Submit via the form's Save button (testID avoids ambiguity with the empty-state CTA)
     await act(async () => {
@@ -241,6 +242,20 @@ describe('PassportManagerScreen', () => {
       expect(mockDelete).toHaveBeenCalledWith('pp-ph');
     });
 
+    alertSpy.mockRestore();
+  });
+
+  it('says so when the passport was not deleted', async () => {
+    mockList.mockResolvedValue([US_PASSPORT, PH_PASSPORT]);
+    mockDelete.mockResolvedValue(false);
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await mountScreen();
+    await waitFor(() => expect(screen.getByTestId('passport-card-pp-ph')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('delete-passport-pp-ph'));
+    const buttons = alertSpy.mock.calls[0]![2] as Array<{ text: string; onPress?: () => Promise<void> }>;
+    await act(async () => { await buttons.find((b) => b.text === 'Delete')!.onPress?.(); });
+    expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(['Delete passport?', 'Could not delete this passport']);
+    expect(screen.getByTestId('passport-card-pp-ph')).toBeTruthy();
     alertSpy.mockRestore();
   });
 

@@ -22,9 +22,9 @@
  *
  * The copy never discloses what an identity document said.
  *
- * Import-free so it runs under node:test.
+ * Imports nothing of React Native, so it runs under node:test.
  */
-
+import { errorCopy } from './errorCopy.ts';
 export const AGE_REFUSAL_REASONS: ReadonlySet<string> = new Set([
   'not_verified_adult',
   'below_min_age',
@@ -43,9 +43,9 @@ type Surface = 'meetup' | 'circle';
 
 const NOUN: Record<Surface, string> = { meetup: 'meetup', circle: 'circle' };
 
-/** True when `message` is a sentence written for a person rather than a code or an HTTP placeholder. */
-function isHumanSentence(message: string | null | undefined): message is string {
-  return typeof message === 'string' && message.trim().includes(' ') && !/^API \d{3}$/.test(message.trim());
+/** The server's own sentence names the host's limit; a code or a status in its place does not. */
+function outsideLimit(serverMessage: string | null | undefined, noun: string): string {
+  return errorCopy(serverMessage, `You're outside this ${noun}'s age limit, so you can't join it.`);
 }
 
 /**
@@ -75,7 +75,7 @@ export function ageRefusalPresentation(
     default:
       return {
         title: 'Age limit',
-        body: isHumanSentence(serverMessage) ? serverMessage : `You're outside this ${noun}'s age limit, so you can't join it.`,
+        body: outsideLimit(serverMessage, noun),
       };
   }
 }

@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, ChevronRight, CalendarDays, UsersRound } from 'lucide-react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ChevronLeft, ChevronRight, CalendarDays, Camera, UsersRound, WifiOff, type LucideIcon } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getPlaceDay, getPlaceDayFeed } from '../../../src/services/places.ts';
 import type { PlaceDay, PlaceDayFeedItem } from '../../../src/types/placeLiving.ts';
 import { ContentMedia } from '../../../src/components/ui/ContentMedia.tsx';
-import { color, radius, space, type as t, typography } from '../../../src/theme/tokens.ts';
+import { AppHeader } from '../../../src/components/ui/AppHeader.tsx'; import { EmptyState } from '../../../src/components/ui/EmptyState.tsx'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { PillButton, TicketCard } from '../../../src/components/place/PhotoPage.tsx'; import { ShimmerBox } from '../../../src/components/ui/ShimmerBox.tsx';
+import { brand, corner, displayText } from '../../../src/theme/brand.ts'; import { aspect, avatar } from '../../../src/theme/tokens.ts';
+import { useWordGrowth } from '../../../src/theme/textRoom.ts';
 import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext.tsx';
-import { createPlaceDayRecap } from '../../../src/services/placeRecaps.ts';
+import { createPlaceDayRecap } from '../../../src/services/placeRecaps.ts'; import { formatISODay } from '../../../src/lib/dateTime/formatters.ts';
 
 function shiftDate(value: string, days: number): string {
   const date = new Date(`${value}T12:00:00Z`);
@@ -17,7 +20,7 @@ function shiftDate(value: string, days: number): string {
 }
 
 export default function PlaceDayScreen() {
-  const { id, date: initialDate } = useLocalSearchParams<{ id: string; date?: string }>();
+  'use no memo'; const growth = useWordGrowth(), { id, date: initialDate } = useLocalSearchParams<{ id: string; date?: string }>();
   const placeId = Array.isArray(id) ? id[0] : id;
   const [day, setDay] = useState<PlaceDay | null | undefined>(undefined);
   const [items, setItems] = useState<PlaceDayFeedItem[]>([]);
@@ -46,58 +49,79 @@ export default function PlaceDayScreen() {
   }, [placeId, selectedDate]);
 
   useEffect(() => { void load(); }, [load]);
+  // Which day it is stands large; whether it is over stands under it.
   const activeDate = day?.localDate ?? selectedDate ?? new Date().toISOString().slice(0, 10);
 
+  const { bottom } = useSafeAreaInsets();
+  const step = (label: string, testID: string, date: string | null, Icon: LucideIcon) => (
+    <Pressable hitSlop={6} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !date }} testID={testID} disabled={!date} onPress={() => date && setSelectedDate(date)}
+      style={({ pressed }) => [styles.step, !date && styles.stepOff, pressed && styles.pressed]}>
+      <Icon size={22} strokeWidth={2.4} color={brand.ink} />
+    </Pressable>
+  );
+
+  const dayName = formatISODay(activeDate, undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <Stack.Screen options={{ title: day?.placeName ?? 'Place Day', headerShown: true }} />
-      <View style={styles.dateBar}>
-        <Pressable testID="place-day-previous" disabled={!navigation.previousDate} onPress={() => navigation.previousDate && setSelectedDate(navigation.previousDate)}><ChevronLeft color={navigation.previousDate ? color.deep : color.haze} /></Pressable>
-        <View style={styles.dateTitle}><CalendarDays size={16} color={color.deep} /><Text style={styles.dateText}>{activeDate}</Text></View>
-        <Pressable testID="place-day-next" disabled={!navigation.nextDate} onPress={() => navigation.nextDate && setSelectedDate(navigation.nextDate)}><ChevronRight color={navigation.nextDate ? color.deep : color.haze} /></Pressable>
+    <View style={styles.page}>
+      <Stack.Screen options={{ title: day?.placeName ?? 'Place Day', headerShown: false }} />
+      <AppHeader variant="detail" quiet title={day?.placeName ?? 'Place Day'} onBack={() => returnToPreviousScreen('/(tabs)/discovery')} />
+      <View style={[styles.column, styles.dateBar]}>
+        <View style={styles.flex}>
+          <Text accessibilityRole="header" style={styles.date} maxFontSizeMultiplier={growth(dayName, 33, 156)}>{dayName}</Text>
+          <Text style={styles.status}>{[day ? day.status === 'active' ? 'Happening today' : day.status === 'closing' ? 'Day is closing' : 'Archived day' : null, activeDate.slice(0, 4)].filter(Boolean).join(' · ')}</Text>
+        </View>
+        {step('Previous day', 'place-day-previous', navigation.previousDate, ChevronLeft)}
+        {step('Next day', 'place-day-next', navigation.nextDate, ChevronRight)}
       </View>
-      {day === undefined ? <View style={styles.center}><ActivityIndicator color={color.signal} /></View> : loadError === 'day' ? (
-        <View style={styles.center} testID="place-day-error"><Text style={styles.emptyTitle}>Couldn’t load this day</Text><Text style={styles.emptyBody}>Check your connection and try again.</Text><Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}><Text style={styles.retry}>Try again</Text></Pressable></View>
+      {day === undefined ? <DayLoading /> : loadError === 'day' ? (
+        <View style={styles.middle} testID="place-day-error"><EmptyState icon={WifiOff} title="Couldn’t load this day" description="Check your connection and try again." primaryAction={{ label: 'Try again', onPress: () => void load() }} /></View>
       ) : !day ? (
-        <View style={styles.center}><Text style={styles.emptyTitle}>No Place Day yet</Text><Text style={styles.emptyBody}>There’s no eligible activity for this local date.</Text></View>
+        <View style={styles.middle}><EmptyState icon={CalendarDays} title="No Place Day yet" description="There’s no eligible activity for this local date." /></View>
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.status}>{day.status === 'active' ? 'Happening today' : day.status === 'closing' ? 'Day is closing' : 'Archived day'}</Text>
-          {recapsEnabled && day.status !== 'active' ? <Pressable testID="create-place-recap" style={styles.recap} onPress={async () => { const result = await createPlaceDayRecap(day.id); if (result?.recap?.id) router.push(`/recaps/${result.recap.id}` as any); else Alert.alert('Recap not created', 'The travel recap could not be made right now. Try again.'); }}><Text style={styles.recapText}>Create travel recap</Text></Pressable> : null}
-           {momentsEnabled ? <Pressable testID="open-shared-moments" style={styles.moments} onPress={() => router.push({ pathname: '/place/[id]/moments', params: { id: placeId, placeDayId: day.id } } as any)}><UsersRound size={16} color={color.deep} /><Text style={styles.momentsText}>Shared Moments</Text></Pressable> : null}
-          {loadError === 'feed' ? <View style={styles.empty} testID="place-day-feed-error"><Text style={styles.emptyTitle}>Couldn’t load what was shared</Text><Pressable onPress={() => void load()} accessibilityRole="button" hitSlop={8}><Text style={styles.retry}>Try again</Text></Pressable></View> : items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Nothing shared here yet</Text><Text style={styles.emptyBody}>Posts appear here only when they’re already visible to you.</Text></View> : items.map((item) => <DayPost key={item.id} item={item} timezone={day.timezone} />)}
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.column, styles.content, { paddingBottom: bottom + 40 }]}>
+          {recapsEnabled && day.status !== 'active' ? <PillButton testID="create-place-recap" tone="main" label="Create travel recap" onPress={async () => { const result = await createPlaceDayRecap(day.id); if (result?.recap?.id) router.push(`/recaps/${result.recap.id}` as any); else Alert.alert('Recap not created', 'The travel recap could not be made right now. Try again.'); }} /> : null}
+          {momentsEnabled ? <TicketCard testID="open-shared-moments" icon={UsersRound} title="Shared Moments" onPress={() => router.push({ pathname: '/place/[id]/moments', params: { id: placeId, placeDayId: day.id } } as any)} /> : null}
+          {loadError === 'feed' ? <View testID="place-day-feed-error"><EmptyState icon={WifiOff} title="Couldn’t load what was shared" primaryAction={{ label: 'Try again', onPress: () => void load() }} /></View>
+            : items.length === 0 ? <EmptyState icon={Camera} title="Nothing shared here yet" description="Posts appear here only when they’re already visible to you." />
+            : items.map((item) => <DayPost key={item.id} item={item} timezone={day.timezone} />)}
         </ScrollView>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
 function DayPost({ item, timezone }: { item: PlaceDayFeedItem; timezone: string }) {
-  return <View style={styles.card}>
+  return <View style={styles.post}>
     <ContentMedia uri={item.mediaUrl} thumbnailUri={item.thumbnailUrl} mediaType={item.mediaType} style={styles.image} alt={item.caption ?? 'Place Day photo'} />
-    {item.caption ? <Text style={styles.caption}>{item.caption}</Text> : <Text style={styles.muted}>Shared a moment</Text>}
-    <Text style={styles.muted}>{new Intl.DateTimeFormat(undefined, { timeZone: timezone, hour: 'numeric', minute: '2-digit' }).format(new Date(item.createdAt))}</Text>
+    <View style={styles.words}>
+      <Text style={[styles.caption, !item.caption && styles.quiet]}>{item.caption || 'Shared a moment'}</Text>
+      <Text style={styles.time}>{new Intl.DateTimeFormat(undefined, { timeZone: timezone, hour: 'numeric', minute: '2-digit' }).format(new Date(item.createdAt))}</Text>
+    </View>
   </View>;
 }
 
+const DayLoading = () => (
+  <View style={[styles.column, styles.content]} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
+    <ShimmerBox width="100%" height={88} borderRadius={corner.card} /><ShimmerBox width="100%" height={360} borderRadius={corner.card} />
+  </View>
+);
+
 const styles = StyleSheet.create({
-  retry: { ...t.bodyStrong, color: color.signal, marginTop: space.sm },
-  safe: { flex: 1, backgroundColor: color.paper },
-  dateBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  dateTitle: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  dateText: { ...t.bodyStrong, color: color.deep },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
-  content: { padding: space.lg, gap: space.md },
-  status: { ...typography.label, color: color.deep, textAlign: 'center' },
-  recap: { backgroundColor: color.signal, borderRadius: radius.md, padding: space.md, alignItems: 'center' },
-  recapText: { ...t.bodyStrong, color: color.paper },
-  moments: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: space.sm, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingVertical: space.sm },
-  momentsText: { ...t.bodyStrong, color: color.deep },
-  empty: { padding: space.xl, alignItems: 'center' },
-  emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  emptyBody: { ...typography.body, color: color.mute, textAlign: 'center', marginTop: space.sm },
-  card: { backgroundColor: color.paperRaised, borderRadius: radius.md, padding: space.md, gap: space.sm, borderWidth: 1, borderColor: color.haze },
-  image: { width: '100%', height: 220, borderRadius: radius.sm },
-  caption: { ...typography.body, color: color.ink },
-  muted: { ...typography.caption, color: color.mute },
+  page: { flex: 1, backgroundColor: brand.paper },
+  flex: { flex: 1, minWidth: 0 },
+  column: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20 },
+  dateBar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingTop: 6, paddingBottom: 18 },
+  date: { ...displayText(33), lineHeight: 36, color: brand.ink },
+  status: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.secondary, marginTop: 4 },
+  step: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center' },
+  stepOff: { opacity: 0.4 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  middle: { flex: 1, justifyContent: 'center', paddingBottom: 48 },
+  content: { gap: 24 },
+  post: { gap: 12 },
+  image: { width: '100%', aspectRatio: aspect.portrait, maxHeight: 560, borderRadius: corner.card, overflow: 'hidden' },
+  words: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  caption: { flex: 1, fontSize: 18, lineHeight: 25, fontWeight: '700', letterSpacing: -0.4, color: brand.ink },
+  quiet: { fontWeight: '500', color: brand.secondary },
+  time: { fontSize: 15, lineHeight: 25, color: brand.secondary, fontVariant: ['tabular-nums'] },
 });

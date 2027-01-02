@@ -287,7 +287,7 @@ function assertCuratedPartial(body: any, what: string, governanceUnread = false)
 
 const MIAMI = "destination=Miami&lat=25.77&lng=-80.19&radiusKm=10";
 /** `cacheKey(dest, cat, radius)` — the route's own L1 key shape. */
-const CACHE_A_FOOD = "miami:food:10";
+const CACHE_A_FOOD = "miami:food:10:at(25.77,-80.19)";
 
 // ── DC-22 leg 2 — the cursor the envelope now OWES the client ────────────────
 //

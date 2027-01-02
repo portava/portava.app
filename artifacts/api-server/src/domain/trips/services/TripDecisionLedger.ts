@@ -40,23 +40,23 @@
 import { randomUUID } from "node:crypto";
 
 import type { TravelConfidence } from "../../../lib/travelEstimate.js";
-import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js";
+import { logger } from "../../../lib/logger.js"; import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js";
 
 /** Bump when an engine's OUTPUT for the same inputs changes. Recorded on every decision. */
 export const TRIP_ENGINE_VERSIONS = {
   TravelTimeProvider: "straight-line/fastest-mode.2026-09-12",
   TripDepartureAssumptions: "static-bands.2026-09-12",
   TripFeasibilityEngine: "2026-09-09.1",
-  TripFreedomEngine: "2026-09-12.1",
-  TripHealth: "2026-09-12.2",
-  TripOperationalPhase: "2026-09-12.1",
-  TripTodayProjection: "2026-09-12.2",
-  TripSignals: "2026-09-12.1",
+  TripFreedomEngine: "2026-12-12.1",
+  TripHealth: "2026-12-24.1",
+  TripOperationalPhase: "2026-12-24.1",
+  TripTodayProjection: "2026-12-24.1",
+  TripSignals: "2026-12-30.1",
   TripAttentionPolicy: "2026-09-12.1",
-  TripPulseProjection: "2026-09-12.1",
-  TripExperienceCompiler: "2026-09-12.1",
+  TripPulseProjection: "2026-12-30.1",
+  TripExperienceCompiler: "2026-12-30.1",
   TripOpportunityEngine: "2026-09-12.1",
-  TripOpportunityProjection: "2026-09-12.1",
+  TripOpportunityProjection: "2026-12-30.1",
 } as const;
 export type TripEngineName = keyof typeof TRIP_ENGINE_VERSIONS;
 
@@ -140,13 +140,13 @@ export async function persistTripDecision(sc: any, d: TripDecision): Promise<{ p
       result_json: d.result, confidence: d.confidence === "INSUFFICIENT" ? "LOW" : d.confidence,
       source_trip_version: d.sourceTripVersion, calculated_at: d.calculatedAt,
     });
-    if (error) return { persisted: false, reason: error.message };
+    if (error) { logNotKept(d, error); return { persisted: false, reason: error.message }; }
     return { persisted: true, reason: null };
   } catch (e: any) {
-    return { persisted: false, reason: String(e?.message ?? e) };
+    logNotKept(d, e); return { persisted: false, reason: String(e?.message ?? e) };
   }
-}
-
+} /** Only the kind and the database's code: its message can quote the row. */
+const logNotKept = (d: TripDecision, e: any) => logger.warn({ decisionType: d.type, code: e?.code ?? null }, "trip decision was not kept");
 /** The ring first, then the table (2781) when the deployment can read it. */
 export async function readTripDecisionFrom(sc: any, decisionId: string): Promise<TripDecision | null> {
   const local = readTripDecision(decisionId);

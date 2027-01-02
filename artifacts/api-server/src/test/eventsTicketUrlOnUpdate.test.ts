@@ -405,6 +405,26 @@ describe("PATCH /events/:id — the healthy twins: listed links, clearing, and e
     assert.equal(rows.events[0]!.price_url, LISTED, "a missing priceUrl cleared the link of a ticketed event");
   });
 
+  it("removes the cover without changing a legacy ticket, reopening the event or notifying attendees", async () => {
+    const rows = baseRows("open", UNLISTED);
+    const event = rows.events![0]!;
+    Object.assign(event, { cover_url: "https://cdn.example/old.jpg", cover_media_type: "image",
+      cover_image_width: 1080, cover_image_height: 600 });
+    const writes = install(rows);
+    const r = await patch({ coverUrl: null, coverMediaType: null, coverImageWidth: null, coverImageHeight: null });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.id, EVENT);
+    assert.equal(r.body.coverUrl, null);
+    assert.equal(r.body.coverMediaType, null);
+    assert.equal(eventWrites(writes).length, 1);
+    for (const field of ["cover_url", "cover_media_type", "cover_image_width", "cover_image_height"]) {
+      assert.equal(rows.events![0]![field], null, field);
+    }
+    assert.equal(rows.events![0]!.price_url, UNLISTED);
+    assert.equal(rows.events![0]!.state, "open");
+    assert.ok(!writes.some(w => w.table === "notifications"));
+  });
+
   it("an edit that does not name the link is not blocked by a link stored before the rule", async () => {
     // A row that predates the check (or was written through the hole it closes).
     // Refusing every later edit of it would lock the host out of fixing a time

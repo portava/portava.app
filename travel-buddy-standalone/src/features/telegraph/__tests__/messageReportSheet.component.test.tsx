@@ -45,6 +45,7 @@ it('sends the reason code and the reason text to the Telegraph route', async () 
   await render(<MessageReportSheet visible messageId="m-7" onClose={() => {}} />);
   await fireEvent.press(screen.getByTestId('telegraph-message-report-reason-harassment'));
   await fireEvent.changeText(screen.getByTestId('telegraph-message-report-detail'), 'third time today');
+  expect(screen.getByLabelText('Anything else we should know? (optional)').props.value).toBe('third time today'); // its placeholder is gone by now
   await fireEvent.press(screen.getByTestId('telegraph-message-report-submit'));
   await waitFor(() => expect(screen.getByTestId('telegraph-message-report-sent')).toBeTruthy());
   expect(mockReport).toHaveBeenCalledWith('m-7', 'Harassment or bullying: third time today', 'harassment');
@@ -79,4 +80,11 @@ it('offers Block after a report only where the caller supplies it', async () => 
   await waitFor(() => expect(screen.getByTestId('telegraph-message-report-block')).toBeTruthy());
   await fireEvent.press(screen.getByTestId('telegraph-message-report-block'));
   expect(onBlock).toHaveBeenCalledTimes(1);
+});
+
+it('only the reasons give way to the keyboard: the text field and "Send report" stand outside the list', async () => {
+  await render(<MessageReportSheet visible messageId="m-7" onClose={() => {}} />);
+  await fireEvent.press(screen.getByTestId('telegraph-message-report-reason-other'));
+  const inList = (testID: string) => { let n: any = screen.getByTestId(testID); while (n && n.type !== 'RCTScrollView') n = n.parent; return !!n; };
+  expect(['telegraph-message-report-reason-other', 'telegraph-message-report-detail', 'telegraph-message-report-submit'].map(inList)).toEqual([true, false, false]);
 });

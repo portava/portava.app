@@ -56,7 +56,7 @@ export type SharedRideCapability =
   | { available: true; contractVersion: string; mechanismId: string; requiresVerifiedIdentity: boolean }
   | { available: false; contractVersion: string; reason: SharedRideUnavailableReason; message: string };
 
-export const SHARED_RIDE_UNAVAILABLE_MESSAGE = "Shared rides are not available at this airport. Portava does not arrange or match shared rides here.";
+export const SHARED_RIDE_UNAVAILABLE_MESSAGE = "Shared rides are not available at this airport. Rumazi does not arrange or match shared rides here.";
 
 /** Contract term 1: is there a real mechanism for this airport? */
 export function sharedRideCapability(

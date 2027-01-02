@@ -39,7 +39,7 @@ const REASON_CODES = REPORT_REASON_CODES;
 
 const CreateReportSchema = z.object({
   target_type:   z.enum(TARGET_TYPES),
-  target_id:     z.string().uuid("target_id must be a UUID"),
+  target_id:     z.string().uuid("target_id must be a UUID").toLowerCase(), // compared with the reporter as text
   reason_code:   z.enum(REASON_CODES),
   reason_detail: z.string().max(500).optional().nullable(),
   context_type:  z.string().optional().nullable(),
@@ -216,13 +216,13 @@ router.post("/reports", async (req, res) => {
       req.log.error({ err: restrictErr, reportId }, "auto-restrict upsert failed");
     }
 
-    // Anti-retaliation cooldowns: block target from DMing or friend-requesting reporter
+    // Anti-retaliation cooldowns: block target from DMing or friend-requesting reporter. A pause that has run out or ends sooner is replaced; the database keeps a longer one (interaction_pause_kept, 4469).
     const { error: cooldownErr } = await sc.from("user_interaction_cooldowns").upsert(
       [
         { user_id: subjectUserId, target_user_id: user.id, cooldown_type: "message_request", expires_at: expiresAt },
         { user_id: subjectUserId, target_user_id: user.id, cooldown_type: "friend_request",  expires_at: expiresAt },
       ],
-      { onConflict: "user_id,target_user_id,cooldown_type", ignoreDuplicates: true },
+      { onConflict: "user_id,target_user_id,cooldown_type" },
     );
     if (cooldownErr) {
       protectionApplied = false;
@@ -283,7 +283,7 @@ router.get("/me/reports", async (req, res) => {
     .from("reports")
     .select("id, target_type, target_id, reason_code, reason_detail, severity, status, created_at", { count: "exact" })
     .eq("reporter_id", user.id)
-    .order("created_at", { ascending: false })
+    .order("created_at", { ascending: false }).order("id", { ascending: false }) // the id decides between reports of one moment: a page may not repeat or pass over one
     .range(offset, offset + limit - 1);
 
   if (error) { req.log.error({ err: error }, "me/reports fetch failed"); sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data, offset); // never `count ?? 0` (wave 5): a count-less answer read as "you have filed no reports"

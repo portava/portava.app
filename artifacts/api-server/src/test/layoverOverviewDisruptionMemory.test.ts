@@ -228,7 +228,7 @@ describe("L148 — `reportedBy: \"traveller\"` is true because the route is the 
 // server now sends the sentence the client reviewed, word for word.
 import { claimsCaptureProtection } from "../domain/telegraph/policies/screenshotSignal.js";
 
-const REVIEWED_UNREADABLE = "Portava could not read this flight's disruption history just now, so it cannot say whether a delay or cancellation was reported.";
+const REVIEWED_UNREADABLE = "Rumazi could not read this flight's disruption history just now, so it cannot say whether a delay or cancellation was reported.";
 
 describe("pass 12 C5 — the unreadable-ledger sentence the server sends is the one the client reviewed", () => {
   it("4b. an UNREADABLE ledger's message is the reviewed sentence, word for word, and is not claim-shaped", async () => {

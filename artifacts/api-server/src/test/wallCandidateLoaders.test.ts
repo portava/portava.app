@@ -121,7 +121,7 @@ describe("loadPostcardCandidates (spec §10)", () => {
   const PLACES = [{ id: "place-1", name: "Ancient Town", city: "Hoi An", country_code: "VN" }];
 
   const client = (over: Record<string, any> = {}) =>
-    tableClient({ posts: POSTS, passport_postcards: PASSPORT_POSTCARDS, post_media: POST_MEDIA, profiles: PROFILES, places: PLACES, ...over });
+    tableClient({ posts: POSTS, passport_postcards: PASSPORT_POSTCARDS, post_media: POST_MEDIA, profiles: PROFILES, profile_privacy_settings: [{ user_id: "author-1", show_real_name: true }], places: PLACES, ...over });
 
   for (const profiles of [[], [{ ...PROFILES[0], account_status: null }]]) {
     it('omits postcards with missing author eligibility and reports degraded truth', async () => {
@@ -470,6 +470,26 @@ describe("loadSharedMomentCandidates (spec §12)", () => {
     // No block staged — the ONLY reason to drop is the suspended owner (eligibility).
     const projected = await projectObjects(blocksClient(), loaded.candidates, viewerCtx());
     assert.equal(projected.length, 0, "passesEligibility drops the suspended owner's moment");
+  });
+
+  it("a suspension or a ban in user_account_states drops the owner's moment and the participant", async () => {
+    const shown = async (who: string, states: unknown[]) => {
+      const loaded = await loadSharedMomentCandidates(tableClient({
+        feature_flags: (ctx) => [{ enabled: !!ON_FLAGS[String(ctx.eqs["flag"])] }],
+        shared_moment_memberships: (ctx) =>
+          ctx.ins["moment_id"] ? MEMBERS : [{ role: "member", status: "accepted", shared_moments: MOMENT }],
+        blocks: [{ blocker_id: VIEWER, blocked_id: "blocked-1" }],
+        profiles: PROFILES.map((p) => ({ ...p, user_account_states: p.id === who ? states : [] })),
+        places: PLACES,
+      }), VIEWER);
+      const projected = await projectObjects(blocksClient(), loaded.candidates, viewerCtx());
+      return [projected.length, (loaded.candidates[0]?.participants ?? []).map((p) => p.userId), !!loaded.failed];
+    };
+    for (const state of ["suspended", "banned"]) {
+      assert.deepEqual(await shown("owner-1", [{ state, expires_at: null }]), [0, ["friend-1"], false], `owner ${state}`);
+      assert.deepEqual(await shown("friend-1", [{ state, expires_at: null }]), [1, ["owner-1"], false], `participant ${state}`);
+    }
+    assert.deepEqual(await shown("owner-1", [{ state: "suspended", expires_at: "2020-01-01T00:00:00Z" }]), [1, ["owner-1", "friend-1"], false], "over");
   });
 
   it("freezes to the For You snapshot: a Moment created after the horizon is excluded (D5)", async () => {

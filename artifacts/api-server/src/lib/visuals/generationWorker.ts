@@ -19,7 +19,7 @@ import { getServiceClient } from "../supabase.js";
 import { processJob } from "./service.js";
 import { emitVisualEvent } from "./analytics.js";
 import { logger } from "../logger.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const WORKER_ID = `visual-worker-${randomUUID()}`;
 const LOCK_DURATION_MS = 5 * 60 * 1_000; // 5-min pessimistic lock
 
@@ -137,7 +137,7 @@ export async function runVisualGenerationCycle(): Promise<{
     return { processed: false };
   }
 
-  if (!job) return { processed: false }; // Nothing ready to process.
+  if (!job || apiShutdown.stopping()) return { processed: false };
 
   const {
     id: visualId,
@@ -258,7 +258,7 @@ export async function runVisualGenerationCycle(): Promise<{
   // ── Failed — decide whether to retry ─────────────────────────────────────
   // Only `failed` rows are retryable. `blocked` is handled above; `replaced`
   // and other terminal states exit before reaching this branch.
-  if (finalAttemptCount < MAX_RETRIES) {
+  if (failureCode !== "provider_auth" && finalAttemptCount < MAX_RETRIES) {
     const backoffMs   = backoffForAttempt(finalAttemptCount);
     const retryNowMs  = Date.now();
     const retryAfter  = new Date(retryNowMs + backoffMs).toISOString();
@@ -273,7 +273,7 @@ export async function runVisualGenerationCycle(): Promise<{
         locked_by:    null,
         updated_at:   retryNowIso,
       })
-      .eq("id", visualId);
+      .eq("id", visualId).eq("status", "failed"); // not one replaced or blocked since the read above
 
     logger.info({
       event:         "visual_worker.job_retry_scheduled",
@@ -286,7 +286,7 @@ export async function runVisualGenerationCycle(): Promise<{
       backoff_ms:    backoffMs,
     });
   } else {
-    // Retries exhausted — keep the row in 'failed' (processJob already did
+    // Authorization failed or retries exhausted. Keep the row in 'failed' (processJob already did
     // this), just emit the terminal analytics event.
     emitVisualEvent("visual_generation_failed", {
       entity_type,
@@ -319,14 +319,14 @@ export function startVisualGenerationWorker(intervalMs = DEFAULT_POLL_INTERVAL_M
   });
 
   // Run immediately on start, then on each interval.
-  runVisualGenerationCycle().catch((e) =>
+  apiShutdown.job(() => runVisualGenerationCycle().catch((e) =>
     logger.error({ event: "visual_worker.cycle_error", error: e?.message }),
-  );
+  ));
 
   _workerInterval = setInterval(() => {
-    runVisualGenerationCycle().catch((e) =>
+    apiShutdown.job(() => runVisualGenerationCycle().catch((e) =>
       logger.error({ event: "visual_worker.cycle_error", error: e?.message }),
-    );
+    ));
   }, intervalMs);
 }
 

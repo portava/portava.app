@@ -61,6 +61,7 @@ import {
 } from "../lib/mapProjection.js";
 import { SIGNAL_MAX_AGE_MINUTES } from "../lib/crowdFlowProducer.js";
 import { captureProtection } from "./helpers/protectionTelemetry.js";
+import { orPredicate } from "./helpers/postgrestOrFilter.js";
 
 // §24 counts are server telemetry now, not the response (lib/mapProtectionTelemetry.ts):
 // with one circle member, `protection.suppressed: 1` on the wire disclosed that the
@@ -155,12 +156,7 @@ function buildQuery(spec: TableSpec) {
       return q;
     },
     or(expr: string) {
-      const parts = expr
-        .split(",")
-        .map((p) => p.trim().match(/^(\w+)\.(\w+)\.(.*)$/))
-        .filter(Boolean)
-        .map((m) => ({ col: (m as RegExpMatchArray)[1], val: (m as RegExpMatchArray)[3] }));
-      rows = rows.filter((r) => parts.some(({ col, val }) => String(r[col]) === val));
+      rows = rows.filter(orPredicate(expr));
       return q;
     },
     maybeSingle() {
@@ -1070,7 +1066,7 @@ describe("MD162 (D-26d): a published flow names its ends", () => {
         places: [placeRow(ORIGIN_PLACE_ID, PLACE_POINT), ...bPlaces()],
         hidden_gems: [
           {
-            canonical_place_id: "place-b-2",
+            canonical_place_id: "place-b-2", roam_gem_place_key: "place-b-2",
             sensitivity_level: "protected",
             status: "active",
             city: "Da Nang",
@@ -1086,9 +1082,13 @@ describe("MD162 (D-26d): a published flow names its ends", () => {
     assert.deepEqual(e.to.placeIds, ["place-b-1", "place-b-3", "place-b-4"]);
   });
 
-  it("a place a restrictive gem sits on (by proximity, same city) is left out", async () => {
+  it("a restrictive gem withholds every place of its grid cells (same city), and none further off", async () => {
+    // Chat 08, CX3: this used to withhold only the places within 300 m of the
+    // gem's exact point (place-b-4) and name the three others. The edge between
+    // named and unnamed places then drew the circle round the gem. The rule is
+    // now the gem's cell and its eight neighbours (lib/mediaLocationVisibility).
     const now = Date.now();
-    const r = await projection(
+    const at = (lat: number, lng: number) => projection(
       flowState(now, {
         places: [placeRow(ORIGIN_PLACE_ID, PLACE_POINT), ...bPlaces()],
         hidden_gems: [
@@ -1097,15 +1097,18 @@ describe("MD162 (D-26d): a published flow names its ends", () => {
             sensitivity_level: "reveal_after_save",
             status: "active",
             city: "Da Nang",
-            latitude: B_PLACES["place-b-4"].lat,
-            longitude: B_PLACES["place-b-4"].lng,
+            latitude: lat,
+            longitude: lng,
             approx_latitude: null,
             approx_longitude: null,
           },
         ],
       }),
     );
-    assert.deepEqual(endpointsOf(r).to.placeIds, ["place-b-1", "place-b-2", "place-b-3"]);
+    const near = await at(B_PLACES["place-b-4"].lat, B_PLACES["place-b-4"].lng);
+    assert.deepEqual(endpointsOf(near).to.placeIds, []);
+    const far = await at(B_PLACES["place-b-4"].lat + 0.06, B_PLACES["place-b-4"].lng);
+    assert.deepEqual(endpointsOf(far).to.placeIds, ["place-b-1", "place-b-2", "place-b-3", "place-b-4"]);
   });
 
   it("a place the §24 gate would COARSEN is left out — an id is exact", async () => {

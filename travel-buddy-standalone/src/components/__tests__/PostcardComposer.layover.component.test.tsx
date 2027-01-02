@@ -134,6 +134,8 @@ beforeEach(() => {
 test('a layover postcard shows the layover as its place, and the place cannot be re-picked', async () => {
   const view = await pickAndPost({ sessionId: 'sess-1', city: 'Taipei' });
   expect(view.getByTestId('postcard-layover-place')).toBeTruthy();
+  expect(view.queryByRole('button', { name: /Search for a city|Change city|Clear city/ })).toBeNull();
+  expect(view.getByTestId('postcard-layover-place').props.accessibilityRole).toBe('text');
   expect(view.getByText('Layover in Taipei')).toBeTruthy();
   expect(view.queryByText('Search for a city')).toBeNull();
 });
@@ -177,4 +179,10 @@ test('after a post resets the composer, a second layover postcard still starts p
   await waitFor(() => expect(postcards.createPostcard).toHaveBeenCalledTimes(2));
   expect(postcards.createPostcard.mock.calls[1][0].visibility).toBe('private');
   expect(postcards.createPostcard.mock.calls[1][0].layoverSessionId).toBe('sess-1');
+});
+
+test('a picked place is sent with what sort of place it is, so a city is not left after 400 m; a layover sends none', () => {
+  const { postcardLocationFields } = require('../postcardLocation.ts');
+  expect(postcardLocationFields({ type: 'city' }, null).locationKind).toBe('city');
+  expect(postcardLocationFields({ type: 'city' }, { sessionId: 's' })).toEqual({ layoverSessionId: 's' });
 });

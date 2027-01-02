@@ -40,9 +40,10 @@ jest.mock('expo-router', () => ({
 // NOTE: all src/ modules are 3 directories up from app/(tabs)/__tests__/.
 
 // ── Nav-bar collapse — spy factory ────────────────────────────────────────────
-// mockNavScrollHandler is returned by useNavBarScrollHandler. trips.tsx passes
-// it directly as <ScrollView onScroll={navScrollHandler} …>, so an identity
-// check in the toJSON props is reliable.
+// mockNavScrollHandler is returned by useNavBarScrollHandler. trips.tsx hands it
+// to useHeroClock, which calls it with every scroll event before it looks at the
+// event itself (the clock of the phone is light over the photograph and dark past
+// it). So the wiring is proved by scrolling, not by the identity of the prop.
 const mockNavScrollHandler = jest.fn();
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
@@ -149,30 +150,22 @@ describe('Trips screen — nav-bar scroll handler wiring', () => {
     mockNavScrollHandler.mockClear();
   });
 
-  it('primary ScrollView onScroll prop is the useNavBarScrollHandler result', async () => {
+  /** The page itself: the one list that scrolls downwards and listens to it. */
+  const primaryOf = (tree: any) => findScrollViews(tree).filter((sv) => !sv.props?.horizontal && typeof sv.props?.onScroll === 'function');
+
+  it('exactly one vertical ScrollView listens to scrolling, and it is the page', async () => {
     const { toJSON } = await render(<Trips />);
     await act(async () => {});
-
-    const tree = toJSON() as any;
-    const scrollViews = findScrollViews(tree);
-
-    // trips.tsx: <ScrollView onScroll={navScrollHandler} …>
-    // navScrollHandler IS mockNavScrollHandler — identity match confirms wiring.
-    const primary = scrollViews.find((sv) => sv.props?.onScroll === mockNavScrollHandler);
-    expect(primary).toBeDefined();
+    expect(primaryOf(toJSON())).toHaveLength(1);
   });
 
-  it('firing the primary ScrollView onScroll invokes the collapse handler', async () => {
+  it('firing the primary ScrollView onScroll invokes the collapse handler with that same event', async () => {
     const { toJSON } = await render(<Trips />);
     await act(async () => {});
 
-    const tree = toJSON() as any;
-    const scrollViews = findScrollViews(tree);
-    const primary = scrollViews.find((sv) => sv.props?.onScroll === mockNavScrollHandler);
-    expect(primary).toBeDefined();
-
-    primary.props.onScroll(FAKE_SCROLL_EVENT);
+    const [primary] = primaryOf(toJSON());
+    await act(async () => { primary.props.onScroll(FAKE_SCROLL_EVENT); });
     expect(mockNavScrollHandler).toHaveBeenCalledTimes(1);
-    expect(mockNavScrollHandler).toHaveBeenCalledWith(FAKE_SCROLL_EVENT);
+    expect(mockNavScrollHandler.mock.calls[0][0]).toBe(FAKE_SCROLL_EVENT);
   });
 });

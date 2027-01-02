@@ -30,7 +30,7 @@
  *
  * PURE. No client, no flag read, no I/O.
  */
-
+import { withoutTypedMark } from "../services/PlanItemTime.js";
 export const PRIVATE_ANCHOR_SHARE_MAX = 50;
 
 export interface AnchorCandidate {
@@ -144,7 +144,7 @@ export const WITHHELD_LOCATION_FIELDS = [
 /**
  * What one viewer may see on one trip, as read. `grants` maps a granted item id
  * to the owner the grant was made by; it holds only grants that are VALID now
- * (sharing on, the owner and the viewer both accepted members). `unread`: some
+ * (sharing on, the owner and the viewer both accepted members and in no block). `unread`: some
  * input could not be read, so `grants` is empty and every private item of
  * another member is withheld — the safe answer, and named.
  */
@@ -152,7 +152,7 @@ export interface PlanItemAccess {
   viewerId: string;
   status: "ok" | "unread";
   reason?: string;
-  grants: ReadonlyMap<string, string>; /** OD-1012-PRIV-5 (census-trips §96): the selected_participants plans whose AUTHOR selected this viewer, valid now (3727; absent = none). */ selected?: ReadonlySet<string>; /** Set when the selection could not be read: no selection admits. */ selectionUnread?: string;
+  grants: ReadonlyMap<string, string>; /** OD-1012-PRIV-5 (census-trips §96): the selected_participants plans whose AUTHOR selected this viewer, valid now (3727; absent = none). */ selected?: ReadonlySet<string>; /** Set when the selection could not be read: no selection admits. */ selectionUnread?: string; /** Items made from a "My circle" gem this viewer may not see (services/hiddenGems/gemPlanItems.ts); null = which ones could not be read. Absent = none. */ closedGemItems?: ReadonlySet<string> | null; /** The gems could not be judged, so some of these may be ordinary places: see gemsUndecided. */ gemsUnread?: true;
 }
 
 export function ownerOnlyAccess(viewerId: string, status: "ok" | "unread" = "ok", reason?: string): PlanItemAccess {
@@ -216,7 +216,7 @@ export function planScopeAdmitsViewer(viewer: string | PlanItemAccess, row: Plan
 
 /** May this viewer see this plan item's location and name? */
 export function canSeePlanItemLocation(access: PlanItemAccess, row: PlanRowLike): boolean {
-  if (!planScopeAdmitsViewer(access, row)) return false;
+  if (!planScopeAdmitsViewer(access, row)) return false; if (gemItemClosedTo(access, row)) return false;
   if (row.location_is_private === false) return true;
   const owner = typeof row.creator_id === "string" ? row.creator_id : null;
   if (owner !== null && owner === access.viewerId) return true;
@@ -228,12 +228,12 @@ export function canSeePlanItemLocation(access: PlanItemAccess, row: PlanRowLike)
   return owner !== null && grantOwner === owner;
 }
 
-/** The row as a viewer who may not see it receives it: the slot, not the place. */
-export function redactWithheldPlanItem<T extends PlanRowLike>(row: T): T {
-  const out: Record<string, unknown> = { ...row };
-  for (const k of WITHHELD_LOCATION_FIELDS) if (k in out) out[k] = null;
+/** The row as a viewer who may not see it receives it: the slot, not the place. Its adder (a closed gem) keeps their own notes. */
+export function redactWithheldPlanItem<T extends PlanRowLike>(row: T, viewerId?: string): T {
+  const out: Record<string, unknown> = { ...row }; if ("source_type" in out) out.source_type = NEUTRAL_SOURCE; if (typeof out.category === "string" && !PLAN_CATEGORIES.has(out.category)) out.category = "other"; // what it was made from tells who knows a gem
+  for (const k of WITHHELD_LOCATION_FIELDS) if (k in out && !(k === "notes" && viewerId && row.creator_id === viewerId)) out[k] = null;
   if ("title" in out) out.title = WITHHELD_PLAN_TITLE;
-  out.location_withheld = true;
+  out.location_withheld = true; for (const k of ["starts_at", "ends_at"]) if (typeof out[k] === "string") out[k] = withoutTypedMark(out[k]); // only an hour typed over a booking carries it
   return out as T;
 }
 
@@ -262,7 +262,66 @@ export function withholdPrivatePlanItems<T extends PlanRowLike>(rows: readonly T
   for (const r of rows) {
     const v = planItemVisibility(access, r);
     if (v === "full") out.push(r);
-    else if (v === "slot") out.push(redactWithheldPlanItem(r));
+    else if (v === "slot") out.push(redactWithheldPlanItem(r, access.viewerId));
   }
   return out;
 }
+
+/**
+ * Is this item the copy of a gem that the viewer may not see? Then nobody's flag on the item opens it: not
+ * a public place, not a grant, and not having added it (somebody taken out of the circle keeps the slot, not the gem).
+ * Fail closed: when that is not known of the row, only one whose own `source_id` cannot be a gem's passes. So a reader
+ * selects `id`, and a row without it is not mistaken for the gem's item when it says it was copied from nothing.
+ */
+export function gemItemClosedTo(access: PlanItemAccess, row: PlanRowLike): boolean {
+  const closed = access.closedGemItems;
+  if (closed === undefined || closed?.size === 0) return false;
+  if (closed && typeof row.id === "string") return closed.has(row.id);
+  return row.source_id === undefined || UUID_SOURCE.test(String(row.source_id ?? ""));
+}
+/**
+ * Could it not be decided, for one of these rows, whether it is the copy of a gem closed to this viewer? It is then
+ * withheld, but it may be the viewer's own booking or an ordinary place, and calling that "Private plan" would be
+ * untrue: an older app would also save the slot's empty fields over it. So a reader that shows names or places
+ * answers as it does for a plan it could not read. A row that is withheld for another reason anyway does not count.
+ */
+export function gemsUndecided(access: PlanItemAccess, rows: ReadonlyArray<PlanRowLike> | null | undefined): boolean {
+  const { closedGemItems: _closed, gemsUnread, ...withoutGems } = access;
+  return gemsUnread === true && (rows ?? []).some((row) => gemItemClosedTo(access, row) && canSeePlanItemLocation(withoutGems, row));
+}
+/** The rows as withholdPrivatePlanItems gives them, or null when `gemsUndecided`: answer as for a plan that could not be read. */
+export function withholdDecidedPlanItems<T extends PlanRowLike>(rows: readonly T[], access: PlanItemAccess): T[] | null {
+  return gemsUndecided(access, rows) ? null : withholdPrivatePlanItems(rows, access);
+}
+/** What a withheld item says it was made from: what the app stores for an item written by hand, and shows without a label. */
+const NEUTRAL_SOURCE = "manual";
+/** The categories the plan form offers (routes/trips.ts). A gem's item has the gem's own, which would tell. */
+const PLAN_CATEGORIES: ReadonlySet<string> = new Set(["accommodation", "activity", "dining", "transport", "free_time", "meeting_point", "other"]);
+const UUID_SOURCE = /^(?:.*:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * What could not be read, by table name, although it may open more of this plan to the viewer. Empty: what is withheld
+ * is certain. A place that may have been shared with them (the shares, the setting, who is on the trip, the blocks)
+ * counts only when it is among these rows. An unread selection counts always: the plans it may open are not in the
+ * answer at all, and that there is one is not said. A reader still answers, and passes this on.
+ */
+export function unreadPlanSources(access: PlanItemAccess, rows: ReadonlyArray<PlanRowLike>): string[] {
+  const unread: string[] = [];
+  const { closedGemItems, gemsUnread, ...rest } = access;
+  const ifShared = (row: PlanRowLike): PlanItemAccess => ({ ...rest, status: "ok", grants: new Map([[String(row.id), String(row.creator_id)]]), ...(gemsUnread ? {} : { closedGemItems }) });
+  if (access.status === "unread" && rows.some((row) => !canSeePlanItemLocation(access, row) && canSeePlanItemLocation(ifShared(row), row))) unread.push("trip_private_anchor_shares");
+  if (access.selectionUnread !== undefined) unread.push("trip_plan_item_audience");
+  return unread;
+}
+
+/**
+ * Is this plan private, and somebody else's? Then nobody but its creator may change it or take it out (the owner's
+ * decision of 2026-12-24): not the trip's owner, and not a person it was shared with, for seeing it is not changing it.
+ * Private is every plan whose place is not marked as public, or whose scope is not the crew's; what was not read counts
+ * as private. A layover is its traveller's alone whatever its row says, so that no answer tells it from the others.
+ */
+export function isSomebodyElsesPrivatePlan(row: PlanRowLike, personId: string): boolean {
+  if (typeof row.creator_id === "string" && row.creator_id === personId) return false;
+  return row.location_is_private !== false || !planScopeAdmitsCrew(row) || isLayoverRow(row);
+}
+import { isLayoverRow } from "./layoverInPlan.js";

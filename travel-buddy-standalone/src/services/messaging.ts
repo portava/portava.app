@@ -1,4 +1,4 @@
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi, requestNotSent } from './ownedApiRequest.ts'; import { SIGN_IN_UNCHECKED, signInMissing, signInUncheckedCopy } from './signInMissing.ts'; import { whySignedOut } from './whySignedOut.ts';
 /**
  * Messaging service — typed client over the API server.
  *
@@ -17,7 +17,8 @@ import { pendingMessage } from '../features/telegraph/outbox/pendingMessages.ts'
 import { messageOutbox } from '../features/telegraph/outbox/runtime.ts';
 import type { OutboxEntry } from '../features/telegraph/outbox/types.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { safeHistoryRow, safeInboxRow } from '../features/telegraph/sharing/historyVisibility.ts'; import { forgetSavedThread } from '../features/telegraph/sharing/savedConversations.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { captureObservedOwnerSnapshot, currentAccountKey } from './observedOwnerSnapshot.ts';
 import { telegraphIndexHeaders } from '../features/telegraph/negotiation/clientCapabilities.ts';
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts'; import { noteTelegraphRequest } from '../features/telegraph/connection/connectionMonitor.ts'; import { networkDurationMs } from '../features/telegraph/connection/bandwidthSignal.ts'; import { telegraphReadHeaders, type TelegraphReadSurface } from '../features/telegraph/negotiation/clientCapabilities.ts'; // §30A.15: every answer (or none) feeds the connection banner; §17.4: the network share · T431: the §30A.16 capability headers
 
@@ -56,7 +57,7 @@ export interface MessagePermissionResult {
 
 export interface MessageRequest {
   requestId: string;
-  previewText: string | null;
+  previewText: string | null; /** This person already accepted it, and it stopped before there was a conversation: accepting again finishes it, and declining ends it. */ acceptUnfinished?: boolean; /** Set by this phone: the person accepted it on another one since the list was read. */ acceptedElsewhere?: boolean;
   createdAt: string;
   /**
    * Telegraph §22 contextual origin — why this person is reaching out.
@@ -135,11 +136,11 @@ export interface ThreadSummary {
    * A recipient picker that lists every thread will therefore offer an E2EE
    * thread happily and only fail *after* the user taps Send.
    *
-   * `GET /api/me/threads` does not populate this field today, so it reads as
-   * `undefined` → falsy → every thread is treated as plaintext, which is the
-   * current behaviour exactly. Nothing reads it yet; it exists so the picker
-   * can filter on `thread.isE2ee === true` the moment the list endpoint starts
-   * returning it, without a second type change.
+   * `GET /api/me/threads` fills this in. An older server leaves it out, and
+   * then it is NOT known: `undefined` must never be read as "not encrypted",
+   * because the card would leave the phone in the clear. The senders outside
+   * the open chat ask the server first (`chatIsEncrypted` in
+   * features/telegraph/sharing/sendSharedCard.ts) and send nothing on no answer.
    */
   isE2ee?: boolean;
 }
@@ -254,7 +255,7 @@ export type MsgErrorKind =
   | 'invalid_payload'
   | 'db_error'
   | 'network_unreachable'
-  | 'config_error' | 'rate_limited';
+  | 'config_error' | 'rate_limited' | 'sign_in_unchecked'; // the last: no token could be had, nothing was asked (signInMissing.ts)
 
 import {
   buildOutgoingPayload,
@@ -264,14 +265,14 @@ import {
   E2EE_WELCOME_SUBTYPE,
   type CryptoPort,
 } from '../lib/e2ee/threadCrypto.ts';
-import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts';
+import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { isFinalRefusal } from './finalRefusal.ts'; import { mayHaveRun } from './mayHaveRun.ts'; import { CHANGE_ANSWER_MS, READ_ANSWER_MS, answerWithin } from '../lib/answerWithin.ts'; import { UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts';
 
 export interface MsgResult<T> {
   ok: boolean;
   data: T | null;
   errorKind?: MsgErrorKind;
   retryable?: boolean;
-  message?: string; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null;
+  message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** The server said no for good, whatever its code: `message` is its reason. */ refused?: true; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null; /** The request left the phone and nobody knows whether it was carried out. */ unconfirmed?: true; /** Set by the outbox: the message is still stored here and goes out later. */ held?: boolean;
 }
 
 function apiBase(): string {
@@ -290,7 +291,7 @@ function mapApiError<T>(status: number, body: any, retryAfter?: string | null): 
     data: null,
     errorKind: known.includes(code) ? code : 'db_error',
     retryable: status >= 500 || status === 429,
-    message: body?.message ?? `API ${status}`, ...(code === 'rate_limited' ? { retryAfterSeconds: parseRetryAfterSeconds(retryAfter) } : {}),
+    message: body?.message ?? `API ${status}`, ...(isFinalRefusal(status, body) ? { refused: true as const } : {}), ...(typeof body?.reason === 'string' ? { reason: body.reason } : {}), ...(code === 'rate_limited' ? { retryAfterSeconds: parseRetryAfterSeconds(retryAfter) } : {}),
   };
 }
 
@@ -309,74 +310,74 @@ async function matchesLanguageScope(scope: LanguageSettingsScope, token: string)
   return scope.isCurrent() && bound;
 }
 
-async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: LanguageSettingsScope, extraHeaders?: Record<string, string>): Promise<MsgResult<T>> {
+async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: LanguageSettingsScope, extraHeaders?: Record<string, string>, signal?: AbortSignal): Promise<MsgResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: null };
-  const token = owner ? await messagingOwnerToken(owner) : await freshToken();
-  if (!token || (owner && !owner.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const token = owner ? await messagingOwnerToken(owner, { keepWithoutToken: true }) : await freshToken();
+  if (!token || (owner && !owner.isCurrent())) return noSignIn(owner, 'loaded', !token);
+  if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' }; if (signal?.aborted) return { ok: false, data: null, errorKind: 'cancelled' };
   try {
-    const startedAt = Date.now(); const res = await fetch(`${apiBase()}${path}`, { // §17.4: timed for the bandwidth signal
-      headers: { Authorization: `Bearer ${token}`, ...(extraHeaders ?? {}) }, // census-telegraph T431: the §30A.16 capability headers, on the reads that negotiate
-    });
-    if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    const startedAt = Date.now(); const login = owner && captureObservedOwnerSnapshot({ loginOnly: true }); const res = await fetch(`${apiBase()}${path}`, { // §17.4: timed for the bandwidth signal
+      ...(signal ? { signal } : {}), headers: { Authorization: `Bearer ${token}`, ...(extraHeaders ?? {}) }, // census-telegraph T431: the §30A.16 capability headers, on the reads that negotiate
+    }); const saysNo = () => (res.status === 403 || res.status === 404) && login?.isCurrent() === true; // the server's no to this very login counts, also when Discovery has moved on since. Not a 401: without a token that only says the token ran out
+    if (owner && !owner.isCurrent() && !saysNo()) return noSignIn(owner, 'loaded');
     noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok', networkDurationMs(Date.now() - startedAt, res.headers?.get?.('server-timing') ?? null));
     if (!res.ok) {
       const result = mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
-      if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+      if (owner && !owner.isCurrent() && !saysNo()) return noSignIn(owner, 'loaded');
       return result;
     }
     const data = await res.json();
-    if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    if (owner && !owner.isCurrent()) return noSignIn(owner, 'loaded');
     return { ok: true, data };
   } catch (e) {
-    if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
-    noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    if (owner && !owner.isCurrent()) return noSignIn(owner, 'loaded');
+    const noAnswer = isNetworkError(e) || signal?.aborted === true; noteTelegraphRequest(noAnswer ? 'network' : 'server'); if (noAnswer) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
 
-async function apiPost<T>(path: string, body?: unknown, owner?: MessagingOwnerRequest, method: 'POST' | 'PUT' | 'DELETE' = 'POST'): Promise<MsgResult<T>> {
+/** `leave`: asked in the same step as fetch, so what was ended or cancelled before, also while the token was renewed, never leaves the phone ('cancelled', without `unconfirmed`). */ async function apiPost<T>(path: string, body?: unknown, owner?: MessagingOwnerRequest, method: 'POST' | 'PUT' | 'DELETE' = 'POST', leave?: { signal: AbortSignal; mayLeave: () => boolean }, headers?: Record<string, string>): Promise<MsgResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = owner ? await messagingOwnerToken(owner) : await freshToken();
-  if (!token || (owner && !owner.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const token = owner ? await messagingOwnerToken(owner, { keepWithoutToken: true }) : await freshToken();
+  if (!token || (owner && !owner.isCurrent())) return noSignIn(owner, 'changed', !token); if (leave && (leave.signal.aborted || !leave.mayLeave())) return { ok: false, data: null, errorKind: 'cancelled' };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: body !== undefined ? JSON.stringify(body) : undefined, ...(leave ? { signal: leave.signal } : {}),
     });
-    if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    if (owner && !owner.isCurrent()) return noSignIn(owner);
     noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok');
     if (!res.ok) {
-      const result = mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
-      if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+      const refusal = await res.json().catch(() => ({})); const result: MsgResult<T> = { ...mapApiError<T>(res.status, refusal, res.headers?.get?.('Retry-After') ?? null), ...(mayHaveRun(res.status, refusal?.error) ? { unconfirmed: true as const } : {}) };
+      if (owner && !owner.isCurrent()) return noSignIn(owner);
       return result;
     }
     const data = await res.json();
-    if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    if (owner && !owner.isCurrent()) return noSignIn(owner);
     return { ok: true, data };
   } catch (e) {
-    if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
-    noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    if (owner && !owner.isCurrent()) return noSignIn(owner);
+    const noAnswer = isNetworkError(e) || leave?.signal.aborted === true; noteTelegraphRequest(noAnswer ? 'network' : 'server'); if (noAnswer) return { ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true };
+    return { ok: false, data: null, errorKind: 'db_error', unconfirmed: true, message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
 
-async function apiPatch<T>(path: string, body: unknown, scope?: LanguageSettingsScope): Promise<MsgResult<T>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token || (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent()))) return { ok: false, data: null, errorKind: 'unauthenticated' };
+/** Without a `signal` of the caller the change has its own limit (patchInTime). `left` is told in the same step as fetch. */ async function apiPatch<T>(path: string, body: unknown, scope?: LanguageSettingsScope, signal?: AbortSignal, left?: () => void): Promise<MsgResult<T>> {
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' }; if (!signal) return patchInTime<T>(path, body, scope);
+  const asker = currentAccountKey(), token = await freshToken();
+  if (!token) return noSignIn(undefined, 'changed', true); if (asker !== undefined && currentAccountKey() !== asker) return { ok: false, data: null, errorKind: 'unauthenticated' }; if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' }; if (signal.aborted) return { ok: false, data: null, errorKind: 'cancelled' };
   try {
-    const res = await fetch(`${apiBase()}${path}`, {
+    left?.(); const res = await fetch(`${apiBase()}${path}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
+      body: JSON.stringify(body), signal,
     });
-    noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok'); if (!res.ok) return mapApiError<T>(res.status, await res.json().catch(() => ({})));
+    noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok'); if (!res.ok) { const refusal = await res.json().catch(() => ({})); return { ...mapApiError<T>(res.status, refusal), ...(mayHaveRun(res.status, refusal?.error) ? PERHAPS_CHANGED : {}) }; }
     return { ok: true, data: await res.json() };
-  } catch (e) {
-    noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+  } catch (e) { // it left the phone, so nobody knows whether the change was made
+    const noAnswer = isNetworkError(e) || signal.aborted; noteTelegraphRequest(noAnswer ? 'network' : 'server');
+    return { ok: false, data: null, errorKind: noAnswer ? 'network_unreachable' : 'db_error', ...PERHAPS_CHANGED };
   }
 }
 
@@ -394,29 +395,29 @@ export async function updateMyMessageSettings(
 
 // ── Language settings ─────────────────────────────────────────────────────────
 
-const languageSettingsRequests = new Map<string, Promise<MsgResult<LanguageSettings>>>();
-
-function languageSettingsRequest(scope: LanguageSettingsScope | undefined, request: () => Promise<MsgResult<LanguageSettings>>): Promise<MsgResult<LanguageSettings>> {
-  if (!scope) return request();
-  const result = (languageSettingsRequests.get(scope.userId) ?? Promise.resolve()).catch(() => {}).then(async (): Promise<MsgResult<LanguageSettings>> => {
-    if (!scope.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
-    const response = await request();
-    return scope.isCurrent() ? response : { ok: false, data: null, errorKind: 'unauthenticated' };
-  });
-  languageSettingsRequests.set(scope.userId, result);
-  void result.finally(() => { if (languageSettingsRequests.get(scope.userId) === result) languageSettingsRequests.delete(scope.userId); }).catch(() => {});
-  return result;
+// One request after the other per account, each with its limit: one without an answer must not hold up those behind it.
+type LanguageAnswer = MsgResult<LanguageSettings>; const OTHER_LOGIN: LanguageAnswer = { ok: false, data: null, errorKind: 'unauthenticated' }; const languageQueues = new Map<string, Promise<void>>();
+/** The one read per account that waits for its turn. Whoever asks again joins it and moves it behind the changes made before. */
+const waitingLanguageReads = new Map<string, { askers: LanguageSettingsScope[]; answer: Promise<LanguageAnswer>; settle: (answer: Promise<LanguageAnswer>) => void }>();
+function queueLanguageRequest(scope: LanguageSettingsScope, ask: () => Promise<LanguageAnswer> | null, settle: (answer: Promise<LanguageAnswer>) => void): void {
+  const turn = (languageQueues.get(scope.userId) ?? Promise.resolve()).then(async () => { const answer = ask(); if (answer) { settle(answer); await answer; } }).catch(() => {});
+  languageQueues.set(scope.userId, turn); void turn.then(() => { if (languageQueues.get(scope.userId) === turn) languageQueues.delete(scope.userId); });
 }
-
-export async function getMyLanguageSettings(scope?: LanguageSettingsScope): Promise<MsgResult<LanguageSettings>> {
-  return languageSettingsRequest(scope, () => apiGet('/api/me/language-settings', undefined, scope));
+export async function getMyLanguageSettings(scope?: LanguageSettingsScope): Promise<LanguageAnswer> {
+  const ask = (asker?: LanguageSettingsScope) => answerWithin<LanguageAnswer, LanguageAnswer>(READ_ANSWER_MS, signal => apiGet('/api/me/language-settings', undefined, asker, undefined, signal), { ok: false, data: null, errorKind: 'network_unreachable' });
+  if (!scope) return ask();
+  let settle!: (answer: Promise<LanguageAnswer>) => void;
+  const read = waitingLanguageReads.get(scope.userId) ?? { askers: [], answer: new Promise<LanguageAnswer>(resolve => { settle = resolve; }), settle };
+  const askers = read.askers = [...read.askers, scope], isCurrent = () => askers.some(asker => asker.isCurrent());
+  waitingLanguageReads.set(scope.userId, read);
+  queueLanguageRequest(scope, () => { if (read.askers !== askers) return null; waitingLanguageReads.delete(scope.userId); return isCurrent() ? ask({ userId: scope.userId, isCurrent }) : Promise.resolve(OTHER_LOGIN); }, read.settle);
+  return read.answer.then(answer => (scope.isCurrent() ? answer : OTHER_LOGIN));
 }
-
-export async function updateMyLanguageSettings(
-  patch: Partial<Omit<LanguageSettings, 'translation_updated_at'>>,
-  scope?: LanguageSettingsScope,
-): Promise<MsgResult<LanguageSettings>> {
-  return languageSettingsRequest(scope, () => apiPatch('/api/me/language-settings', patch, scope));
+export async function updateMyLanguageSettings(patch: Partial<Omit<LanguageSettings, 'translation_updated_at'>>, scope?: LanguageSettingsScope): Promise<LanguageAnswer> {
+  const late: LanguageAnswer = { ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true, message: UNCONFIRMED_CHANGE };
+  const ask = () => answerWithin<LanguageAnswer, LanguageAnswer>(CHANGE_ANSWER_MS, signal => apiPatch('/api/me/language-settings', patch, scope, signal), late);
+  if (!scope) return ask();
+  return new Promise<LanguageAnswer>(resolve => queueLanguageRequest(scope, () => (scope.isCurrent() ? ask() : Promise.resolve(OTHER_LOGIN)), resolve)).then(answer => (scope.isCurrent() ? answer : OTHER_LOGIN));
 }
 
 // ── Permission check ──────────────────────────────────────────────────────────
@@ -424,7 +425,9 @@ export async function updateMyLanguageSettings(
 export async function getMessagePermission(
   userId: string,
 ): Promise<MsgResult<MessagePermissionResult>> {
-  return apiGet(`/api/users/${userId}/message-permission`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return noSignIn(null, 'loaded');
+  return apiGet(`/api/users/${encodeURIComponent(userId)}/message-permission`, owner);
 }
 
 // ── Message requests ──────────────────────────────────────────────────────────
@@ -433,49 +436,62 @@ export async function sendMessageRequest(
   userId: string,
   previewText?: string,
 ): Promise<MsgResult<{ requestId: string; status: string }>> {
-  return apiPost(`/api/users/${userId}/message-request`, previewText ? { previewText } : undefined);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return noSignIn(null, 'sent');
+  return apiPost(`/api/users/${encodeURIComponent(userId)}/message-request`, previewText ? { previewText } : undefined, owner);
 }
 
 export async function getIncomingMessageRequests(): Promise<MsgResult<{ requests: MessageRequest[] }>> {
-  return apiGet('/api/me/message-requests');
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return noSignIn(null, 'loaded');
+  return apiGet('/api/me/message-requests', owner);
 }
 
 export async function getOutgoingRequestStatus(
   userId: string,
 ): Promise<MsgResult<{ pending: boolean; requestId: string | null }>> {
-  return apiGet(`/api/users/${userId}/outgoing-request`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return noSignIn(null, 'loaded');
+  return deadlineRequest(`/api/users/${encodeURIComponent(userId)}/outgoing-request`, owner, 'GET');
 }
 
-export async function acceptMessageRequest(
-  requestId: string,
-): Promise<MsgResult<{ status: string; threadId: string }>> {
-  return apiPost(`/api/message-requests/${requestId}/accept`);
+type RequestReceipt = { requestId: string; status: string };
+async function respondToRequest<T extends RequestReceipt>(id: string, action: 'accept' | 'decline' | 'cancel'): Promise<MsgResult<T>> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return noSignIn(null, 'changed');
+  const path = `/api/message-requests/${encodeURIComponent(id)}/${action}`;
+  return action === 'cancel' ? deadlineRequest(path, owner, 'POST') : apiPost(path, undefined, owner);
 }
 
-export async function declineMessageRequest(
-  requestId: string,
-): Promise<MsgResult<{ status: string }>> {
-  return apiPost(`/api/message-requests/${requestId}/decline`);
+export function acceptMessageRequest(requestId: string) {
+  return respondToRequest<RequestReceipt & { threadId: string; /** it had been accepted before, on this phone or another one */ alreadyAccepted?: boolean }>(requestId, 'accept');
 }
 
-export async function cancelMessageRequest(
-  requestId: string,
-): Promise<MsgResult<{ status: string }>> {
-  return apiPost(`/api/message-requests/${requestId}/cancel`);
+export function declineMessageRequest(requestId: string) {
+  return respondToRequest<RequestReceipt>(requestId, 'decline');
+}
+
+export function cancelMessageRequest(requestId: string) {
+  return respondToRequest<RequestReceipt>(requestId, 'cancel');
 }
 
 // ── Threads ───────────────────────────────────────────────────────────────────
 
-export async function getMyThreads(owner?: MessagingOwnerRequest): Promise<MsgResult<{ threads: ThreadSummary[] }>> {
-  return apiGet('/api/me/threads', owner, undefined, telegraphIndexHeaders());
+export async function getMyThreads(owner?: MessagingOwnerRequest): Promise<MsgResult<{ threads: ThreadSummary[]; /** names what the server could not check: conversations are missing in `threads` */ degraded?: string[] }>> {
+  const reader = owner ?? captureMessagingOwnerRequest();
+  if (!reader?.isCurrent()) return noSignIn(reader, 'loaded');
+  const result = await apiGet<{ threads: ThreadSummary[]; degraded?: string[] }>('/api/me/threads', reader, undefined, telegraphIndexHeaders());
+  if (result.ok && !reader.isCurrent()) return noSignIn(reader, 'loaded');
+  if (!result.ok || !result.data?.threads) return result;
+  return { ...result, data: { ...result.data, threads: result.data.threads.map(safeInboxRow) } };
 }
 
-export async function getUnreadCounts(): Promise<MsgResult<{ messages: number; notifications: number; meetups: number; newHighlights: number; /** buckets the server could NOT count — their numbers are placeholders */ degraded?: Array<'messages' | 'notifications' | 'meetups' | 'newHighlights'> }>> {
-  return apiGet('/api/me/unread-counts');
+export async function getUnreadCounts(owner = captureMessagingOwnerRequest(), signal?: AbortSignal): Promise<MsgResult<{ messages: number; notifications: number; meetups: number; newHighlights: number; /** buckets the server could NOT count — their numbers are placeholders */ degraded?: Array<'messages' | 'notifications' | 'meetups' | 'newHighlights'> }>> {
+  return owner ? deadlineRequest('/api/me/unread-counts', owner, 'GET', { signal, rejectDenied: true }) : noSignIn(null, 'loaded');
 }
 
-export async function markNotificationsRead(): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
-  return apiPost('/api/me/messaging/inbox-viewed');
+export async function markNotificationsRead(owner?: MessagingOwnerRequest): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
+  return apiPost('/api/me/messaging/inbox-viewed', undefined, owner);
 }
 
 export async function markHighlightsViewed(): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
@@ -536,13 +552,13 @@ export async function syncCircleChat(
 export async function getThreadMessages(
   threadId: string,
   before?: string, surface: TelegraphReadSurface = 'conversation', beforeSequence?: number | null, // T431: the screen that draws this page decides what the client can render
-): Promise<MsgResult<{ messages: Message[]; threadId: string }>> {
+): Promise<MsgResult<{ messages: Message[]; historyRevision?: string; threadId: string }>> {
   // T233: `withSequence=1` asks the server to label each message with its conversation sequence (the resume
   // cursor). A server without the capability ignores it and answers exactly as before.
   const owner = captureMessagingOwnerRequest();
-  if (!owner?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (!owner?.isCurrent()) return noSignIn(owner, 'loaded');
   const qs = (before ? `?before=${encodeURIComponent(before)}&withSequence=1` : '?withSequence=1') + (Number.isSafeInteger(beforeSequence) && beforeSequence! >= 0 ? `&beforeSequence=${beforeSequence}` : '');
-  const res = await apiGet<{ messages: Message[]; threadId: string }>(
+  const res = await apiGet<{ messages: Message[]; historyRevision?: string; threadId: string }>(
     `/api/threads/${encodeURIComponent(threadId)}/messages${qs}`, owner, undefined, telegraphReadHeaders(surface),
   );
   if (!res.ok || !res.data?.messages) return res;
@@ -550,7 +566,7 @@ export async function getThreadMessages(
   try {
     return { ...res, data: { ...res.data, messages: await hydrateMessages(threadId, res.data.messages, owner) } };
   } catch (error) {
-    if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    if (!owner.isCurrent()) return noSignIn(owner, 'loaded');
     throw error;
   }
 }
@@ -563,17 +579,17 @@ export async function getThreadMessages(
 export async function resumeThreadMessages(
   threadId: string,
   afterSequence: number,
-): Promise<MsgResult<{ messages: Message[]; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>> {
+): Promise<MsgResult<{ messages: Message[]; historyRevision?: string; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>> {
   const owner = captureMessagingOwnerRequest();
-  if (!owner?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  const res = await apiGet<{ messages: Message[]; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>(
+  if (!owner?.isCurrent()) return noSignIn(owner, 'loaded');
+  const res = await apiGet<{ messages: Message[]; historyRevision?: string; threadId: string; resume?: { afterSequence: number; nextSequence: number; hasMore: boolean } }>(
     `/api/threads/${encodeURIComponent(threadId)}/messages?afterSequence=${encodeURIComponent(String(afterSequence))}`, owner, undefined, telegraphReadHeaders('conversation'), // resume is the conversation screen's (useMessaging)
   );
   if (!res.ok || !res.data?.messages) return res;
   try {
     return { ...res, data: { ...res.data, messages: await hydrateMessages(threadId, res.data.messages, owner) } };
   } catch (error) {
-    if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+    if (!owner.isCurrent()) return noSignIn(owner, 'loaded');
     throw error;
   }
 }
@@ -594,7 +610,7 @@ export async function resumeThreadMessages(
 async function hydrateMessages(threadId: string, messages: Message[], owner: MessagingOwnerRequest): Promise<Message[]> {
   assertMessagingOwnerRequest(owner);
   const port = ownerCryptoPort(owner);
-  messages = messages.map((message) => message.deleted ? { ...message, body: '', displayBody: '', originalBody: '', e2eeFailed: false } : message);
+  messages = messages.map(safeHistoryRow);
   for (const message of messages) if (message.deleted && port.isNative()) {
     try { await port.reconcileMessage?.(threadId, message.id, message.ciphertext ?? null, true); }
     catch { assertMessagingOwnerRequest(owner); }
@@ -685,7 +701,7 @@ export async function sendMessage(
 ): Promise<MsgResult<Message>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const owner = request ?? captureMessagingOwnerRequest();
-  if (!owner?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (!owner?.isCurrent()) return noSignIn(owner, 'sent');
   const { isE2ee, ...rest } = opts ?? {};
   if (isE2ee && !ownerCryptoPort(owner).isNative()) await buildOutgoingPayload(ownerCryptoPort(owner), threadId, body, true);
   const clientId = rest.clientId ?? `c_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -769,7 +785,11 @@ export async function muteThread(
 export async function leaveThread(
   threadId: string,
 ): Promise<MsgResult<{ ok: boolean }>> {
-  return apiPost(`/api/threads/${threadId}/leave`);
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return noSignIn(null, 'changed');
+  const result = await apiPost<{ ok: boolean }>(`/api/threads/${encodeURIComponent(threadId)}/leave`, undefined, owner);
+  if (result.ok && result.data?.ok !== true) return { ok: false, data: null, errorKind: 'db_error', unconfirmed: true };
+  if (result.ok) await forgetSavedThread(owner.ownerId, threadId); return result; // also "delete for me": nothing of it stays readable offline
 }
 
 export async function sendDiscoveryCard(
@@ -791,8 +811,13 @@ export async function sendDiscoveryCard(
 
 export async function retryTranslation(
   messageId: string,
+  viewerId: string,
 ): Promise<MsgResult<{ status: string; messageId: string }>> {
-  return apiPost(`/api/messages/${messageId}/translate/retry`);
+  const owner = captureMessagingOwnerRequest(); if (!owner) return noSignIn(null, 'changed');
+  if (!owner.isCurrent() || owner.ownerId !== viewerId) {
+    return { ok: false, data: null, errorKind: 'unauthenticated' };
+  }
+  return apiPost(`/api/messages/${encodeURIComponent(messageId)}/translate/retry`, undefined, owner);
 }
 
 export async function editMessage(
@@ -808,7 +833,7 @@ export async function reportThread(
 ): Promise<MsgResult<{ ok: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (!token) return noSignIn(undefined, 'sent', true);
   try {
     const res = await fetch(`${apiBase()}/api/threads/${threadId}/report`, {
       method: 'POST',
@@ -829,7 +854,7 @@ export async function reportMessage(
 ): Promise<MsgResult<{ ok: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (!token) return noSignIn(undefined, 'sent', true);
   try {
     const res = await fetch(`${apiBase()}/api/messages/${messageId}/report`, {
       method: 'POST',
@@ -850,13 +875,13 @@ export async function reportMessage(
  * Returns { threadId, created } on success.
  */
 export async function openDirectThread(
-  userId: string,
+  userId: string, asked: MessagingOwnerRequest | null = captureMessagingOwnerRequest(), // whose wish this is; a caller that outlives a mute passes its login
 ): Promise<MsgResult<{ threadId: string; created: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const owner = captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  const token = await messagingOwnerToken(owner);
-  if (!token || !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const owner = captureMessagingLogin(); // from here on a mute elsewhere ends nothing: a chat the server just made would stay unencrypted for good
+  if (!owner || !asked) return noSignIn(owner, 'changed');
+  const token = await messagingOwnerToken(owner, { keepWithoutToken: true });
+  if (!token || !owner.isCurrent() || !asked.isCurrent()) return noSignIn(owner, 'changed', !token);
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/open-thread`, {
       method: 'POST',
@@ -942,10 +967,10 @@ export async function sendMediaMessage(
     thumbnailUrl?: string | null;
     durationSeconds?: number | null;
     body?: string;
-    clientId?: string;
-  },
-): Promise<MsgResult<Message>> {
-  return apiPost(`/api/threads/${threadId}/media`, opts);
+    /** The same for every try of one chosen file: the server answers a repetition with the first message. */ clientId?: string;
+  }, /** Asked right before the request leaves the phone. */ mayLeave: () => boolean = () => true,
+): Promise<MsgResult<Message>> { let left = false; const sent = await answerWithin<MsgResult<Message>, null>(CHANGE_ANSWER_MS, (signal) => apiPost(`/api/threads/${threadId}/media`, opts, undefined, 'POST', { signal, mayLeave: () => mayLeave() && (left = true) }), null);
+  return sent ?? { ok: false, data: null, errorKind: 'network_unreachable', ...(left ? { unconfirmed: true as const } : {}) }; // the time is up: what left may still arrive, and what did not leave never will
 }
 
 export async function deleteMessage(
@@ -953,7 +978,7 @@ export async function deleteMessage(
 ): Promise<MsgResult<{ id: string; deleted: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (!token) return noSignIn(undefined, 'changed', true);
   try {
     const res = await fetch(`${apiBase()}/api/messages/${messageId}`, {
       method: 'DELETE',
@@ -1029,7 +1054,7 @@ export interface TelegraphCallResult<T> {
 async function telegraphCall<T>(method: 'GET' | 'PATCH' | 'DELETE', path: string, body?: object): Promise<TelegraphCallResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, code: 'config_error' };
   const owner = captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, data: null, code: 'unauthenticated' };
+  if (!owner) return unsignedCall(null, method);
   try {
     const res = await fetchOwnedApi(path, {owner,method,body,headers:method === 'GET' ? telegraphIndexHeaders() : {}});
     const json = await res.json().catch(() => null);
@@ -1044,16 +1069,16 @@ async function telegraphCall<T>(method: 'GET' | 'PATCH' | 'DELETE', path: string
     if (json === null) return { ok: false, data: null, code: 'bad_response' };
     return { ok: true, data: json as T };
   } catch (e) {
-    return { ok: false, data: null, code: !owner.isCurrent() ? 'unauthenticated' : isNetworkError(e) ? 'network_unreachable' : 'db_error' };
+    if (!owner.isCurrent() || signInMissing(e)) return unsignedCall(owner, method, e); return { ok: false, data: null, code: isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }
 }
 
 /** GET /api/me/saved-messages — every item re-authorized by the server at read time. */
-export async function getSavedMessages(limit = 100): Promise<TelegraphCallResult<{ saved: SavedMessageItem[] }>> {
-  const r = await telegraphCall<{ saved?: SavedMessageItem[] }>('GET', `/api/me/saved-messages?limit=${limit}`);
+export async function getSavedMessages(limit = 100): Promise<TelegraphCallResult<{ saved: SavedMessageItem[]; /** some saves could not be checked and are missing */ incomplete?: true }>> {
+  const r = await telegraphCall<{ saved?: SavedMessageItem[]; degraded?: string[] }>('GET', `/api/me/saved-messages?limit=${limit}`);
   if (!r.ok || !r.data) return { ...r, data: null };
   if (!Array.isArray(r.data.saved)) return { ok: false, data: null, code: 'bad_response' };
-  return { ok: true, data: { saved: r.data.saved } };
+  return { ok: true, data: { saved: r.data.saved, ...(r.data.degraded?.length ? { incomplete: true as const } : {}) } };
 }
 
 /** DELETE /api/me/saved-messages/:messageId — idempotent: `not_saved` is success. */
@@ -1111,7 +1136,7 @@ export const MESSAGE_REPORT_REASONS: ReadonlyArray<{ code: MessageReportReasonCo
  */
 function saveOutcome(r: MsgResult<{ ok: boolean; savedAt: string; reason?: string }>): MsgResult<{ ok: boolean; savedAt: string }> {
   if (r.ok && r.data && r.data.ok === false) {
-    return { ok: false, data: null, errorKind: 'db_error', message: 'Saving is unavailable right now. Nothing was saved — please try again later.' };
+    return { ok: false, data: null, errorKind: 'db_error', message: 'Saving is unavailable right now. Nothing was saved. Please try again later.' };
   }
   return r;
 }
@@ -1140,8 +1165,8 @@ export function getThreadControls(threadId: string, owner: MessagingOwnerRequest
 export function updateThreadControls(threadId: string, controls: Partial<ThreadControls>, owner: MessagingOwnerRequest): Promise<MsgResult<{ controls: ThreadControls }>> {
   return apiPost(`${threadPath(threadId)}/controls`, controls, owner, 'PUT');
 }
-export function formConversationGroup(threadId: string, input: { userIds: string[]; title?: string; carryForward?: CarryForwardSelection[] }, owner: MessagingOwnerRequest): Promise<MsgResult<{ threadId: string; threadType: 'group'; historyFrom: 'formation'; memberUserIds: string[] }>> {
-  return apiPost(`${threadPath(threadId)}/add-people`, input, owner);
+export function formConversationGroup(threadId: string, { requestId, ...input }: { userIds: string[]; title?: string; carryForward?: CarryForwardSelection[]; /** the same for every try of one form: it makes one group. Sent as a header, because an older server refuses an unknown field and passes over a header */ requestId?: string }, owner: MessagingOwnerRequest): Promise<MsgResult<{ threadId: string; threadType: 'group'; historyFrom: 'formation'; memberUserIds: string[] }>> {
+  return apiPost(`${threadPath(threadId)}/add-people`, input, owner, 'POST', undefined, requestId ? { 'Idempotency-Key': requestId } : undefined);
 }
 export function forwardThreadMessage(targetThreadId: string, sourceMessageId: string, owner: MessagingOwnerRequest, requestId?: string): Promise<MsgResult<{ id: string; threadId: string }>> {
   return apiPost(`${threadPath(targetThreadId)}/forward`, { sourceMessageId, ...(requestId ? { requestId } : {}) }, owner);
@@ -1155,16 +1180,16 @@ export function moderateThreadMember(threadId: string, userId: string, action: '
 }
 
 
-export async function postOutboxEntry(entry: OutboxEntry, owner: MessagingOwnerRequest, signal?: AbortSignal): Promise<MsgResult<Message>> {
-  try {
-    const response = await fetchOwnedApi(`/api/threads/${encodeURIComponent(entry.threadId)}/messages`, { owner, signal, method: 'POST', body: entry.payload });
+export async function postOutboxEntry(entry: OutboxEntry, owner: MessagingOwnerRequest, signal?: AbortSignal): Promise<MsgResult<Message> & { notSent?: true }> {
+  try { const { replyToBody: _quote, replyToSenderName: _quoted, ...body } = entry.payload; // what a reply quotes is drawn on this phone alone: an encrypted chat's words must not go along. Taken out here, so entries stored by an older app are covered too
+    const response = await fetchOwnedApi(`/api/threads/${encodeURIComponent(entry.threadId)}/messages`, { owner, signal, method: 'POST', body });
     const data = await response.json();
     if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
     return response.ok ? { ok: true, data } : mapApiError(response.status, data, response.headers?.get('Retry-After') ?? null);
-  } catch {
+  } catch (error) {
     if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
     if (signal?.aborted) return { ok: false, data: null, errorKind: 'cancelled', retryable: false };
-    return { ok: false, data: null, errorKind: 'network_unreachable', retryable: true, message: 'Connection interrupted. The message is saved on this device.' };
+    return { ok: false, data: null, errorKind: 'network_unreachable', retryable: true, ...(requestNotSent(error) ? { notSent: true as const } : {}), message: 'Connection interrupted. The message is saved on this device.' };
   }
 }
 export async function cancelPendingMessage(clientId: string): Promise<void> {
@@ -1181,4 +1206,79 @@ export async function getPendingThreadMessages(threadId: string): Promise<Messag
   const owner = captureMessagingOwnerRequest();
   if (!owner) return [];
   return (await messageOutbox.pending(owner, threadId)).map(pendingMessage);
+}
+
+// A timed-out cancel has an unknown outcome. The control reconciles by
+// reading status and never sends another write without a fresh confirmation.
+async function deadlineRequest<T>(path: string, owner: MessagingOwnerRequest, method: 'GET' | 'POST',
+  options?: { signal?: AbortSignal; rejectDenied?: boolean }): Promise<MsgResult<T>> {
+  if (!isSupabaseConfigured || !apiBase()) {
+    return method === 'GET' ? { ok: true, data: null } : { ok: false, data: null, errorKind: 'config_error' };
+  }
+  const read = method === 'GET' ? 'loaded' as const : undefined;
+  try {
+    const res = await fetchOwnedApi(path, {
+      owner, method, signal: options?.signal, ...(method === 'POST' ? { headers: { 'Content-Type': 'application/json' } } : {}),
+    });
+    if (!owner.isCurrent()) return noSignIn(owner, read);
+    // A denial still retires private badges if the response body is empty or malformed.
+    let result: MsgResult<T>;
+    if (options?.rejectDenied && (res.status === 401 || res.status === 403)) {
+      result = { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'forbidden' };
+    } else if (res.ok) {
+      result = { ok: true, data: await res.json() as T };
+    } else {
+      result = mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
+    }
+    if (!owner.isCurrent()) return noSignIn(owner, read);
+
+    // A stalled success body is a single failed operation. Publish one sample
+    // only after decoding, using the original dispatch-to-headers duration.
+    const outcome = res.status >= 500 ? 'server' : 'ok';
+    if (method === 'GET' && typeof res.timeToHeadersMs === 'number') {
+      noteTelegraphRequest(outcome, networkDurationMs(res.timeToHeadersMs, res.headers?.get?.('server-timing') ?? null));
+    } else {
+      noteTelegraphRequest(outcome);
+    }
+    return result;
+  } catch (e) {
+    if (options?.signal?.aborted) return { ok: false, data: null, errorKind: 'cancelled' };
+    if (!owner.isCurrent() || signInMissing(e)) return noSignIn(owner, read ?? (requestNotSent(e) ? 'changed' : undefined), signInMissing(e));
+    const offline = isNetworkError(e);
+    noteTelegraphRequest(offline ? 'network' : 'server');
+    if (offline) return { ok: false, data: null, errorKind: 'network_unreachable' };
+    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+  }
+}
+
+/** The result of a request without a usable login. `nothing` completes the sentence for the person; leave it out once the request may have left. */
+async function noSignIn<T>(asked: MessagingOwnerRequest | null | undefined, nothing?: 'loaded' | 'changed' | 'sent', noToken = false): Promise<MsgResult<T>> {
+  const errorKind = await whySignedOut(asked, noToken);
+  return { ok: false, data: null, errorKind, ...(errorKind === SIGN_IN_UNCHECKED && nothing ? { message: signInUncheckedCopy(nothing) } : {}) };
+}
+
+/** The same for telegraphCall. */
+async function unsignedCall<T>(asked: MessagingOwnerRequest | null, method: 'GET' | 'PATCH' | 'DELETE', error?: unknown): Promise<TelegraphCallResult<T>> {
+  const nothing = method === 'GET' ? 'loaded' : !error || requestNotSent(error) ? 'changed' : undefined;
+  const { errorKind, message } = await noSignIn<T>(asked, nothing, signInMissing(error));
+  return { ok: false, data: null, code: errorKind, ...(message ? { message } : {}) };
+}
+
+/** An open realtime connection does not prove the viewer still has a seat. No message hydration here. */
+export async function checkThreadAccess(threadId: string): Promise<MsgResult<unknown>> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner?.isCurrent()) return noSignIn(owner, 'loaded');
+  return apiGet<unknown>(threadPath(threadId) + '/messages?accessOnly=1', owner);
+}
+
+/** What a change gets that left the phone and whose fate nobody knows: the mark, and the words for the person. */
+const PERHAPS_CHANGED = { unconfirmed: true as const, message: UNCONFIRMED_CHANGE };
+/** As long as fetchOwnedApi waits, for the sign-in, the request and its answer together. */
+const PATCH_ANSWER_MS = 10_000;
+
+/** A change whose caller sets no limit. What has not left the phone when the time is up never leaves, and nothing was changed. */
+async function patchInTime<T>(path: string, body: unknown, scope?: LanguageSettingsScope): Promise<MsgResult<T>> {
+  let left = false;
+  const answer = await answerWithin<MsgResult<T>, null>(PATCH_ANSWER_MS, (signal) => apiPatch<T>(path, body, scope, signal, () => { left = true; }), null);
+  return answer ?? (left ? { ok: false, data: null, errorKind: 'network_unreachable', ...PERHAPS_CHANGED } : { ok: false, data: null, errorKind: SIGN_IN_UNCHECKED, message: signInUncheckedCopy('changed') });
 }

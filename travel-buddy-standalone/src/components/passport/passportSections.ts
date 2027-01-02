@@ -45,6 +45,16 @@ export function resolveSectionOrder(stored: string[] | null | undefined): Passpo
   return out;
 }
 
+/** Move one row without changing the stored profile or hidden sections. */
+export function moveSection(order: PassportSectionKey[], key: PassportSectionKey, direction: -1 | 1): PassportSectionKey[] {
+  const from = order.indexOf(key);
+  const to = from + direction;
+  if (from < 0 || to < 0 || to >= order.length) return order;
+  const next = [...order];
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
 export function isCanonicalOrder(order: PassportSectionKey[]): boolean {
   return order.every((k, i) => k === CANONICAL_SECTION_ORDER[i]);
 }

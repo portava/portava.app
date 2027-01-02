@@ -199,6 +199,6 @@ test("bounded keyset pagination progresses past active/unknown writers without c
 
 test("cancelled/hung queries are bounded and reach actual transport signal", async () => fixture(async ({ state, reconciler }) => {
   state.hangTable = "media_dubbing_artifacts";
-  await assert.rejects(reconciler.runPass({ operationTimeoutMs: 20 }), /timeout/);
+  await assert.rejects(reconciler.runPass({ operationTimeoutMs: 250 }), /timeout/);
   assert.ok(state.signals.some((signal: AbortSignal) => signal.aborted)); assert.deepEqual(state.removed, []);
 }));

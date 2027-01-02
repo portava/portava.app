@@ -166,10 +166,10 @@ the evidence above nothing in the current render path does.
 | `GET /api/media/file/:bucket/*path` | server proxy → 302 signed URL | `requireUser` + `mediaAccess.ts` |
 | `POST /api/media/sign` | batch signed hydration | `requireUser` + `mediaAccess.ts` |
 | `services/mediaUrl.ts` | `hydrateMediaUrls` / `useHydratedMedia` | server-side |
-| `components/CachedImage.tsx:114` | hydrates internally — covers every surface built on it transitively | — |
+| `components/CachedImage.tsx:116` | hydrates internally — covers every surface built on it transitively | — |
 
 The client constructs **no** raw public URLs; every `object/public` hit there is a
-parser. The server has exactly one constructor — `lib/mediaFeedItem.ts:664`, for
+parser. The server has exactly one constructor — `lib/mediaFeedItem.ts:657`, for
 public posts — and that URL has been inert since 2026-08-06; the client exchanges
 it for a signed URL rather than binding it. Carrier format, not a working URL,
 unchanged in either direction by this migration.

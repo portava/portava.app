@@ -1,29 +1,38 @@
-import { Feather } from "@expo/vector-icons";
 import { reloadAppAsync } from "expo";
-import React, { useState } from "react";
+import { StatusBar } from "expo-status-bar";
+import React from "react";
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useColors } from "@/hooks/useColors";
+import { ErrorDetails } from "@/components/ErrorDetails";
+import { RumaziMark } from "@/src/components/ui/RumaziMark";
+import { brand, displayText, fitDisplay, TILT_DEG, voice } from "@/src/theme/brand";
 
 export type ErrorFallbackProps = {
   error: Error;
   resetError: () => void;
 };
 
-export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
-  const colors = useColors();
-  const insets = useSafeAreaInsets();
+const COLUMN = 640;
+const EDGE = 24;
 
-  const [isModalVisible, setIsModalVisible] = useState(false);
+/**
+ * The page that stands in the place of the whole app after a crash. It draws with as little of the app as it can: what
+ * broke may be one of the shared parts, and a second crash here would leave nothing on the screen. So the last word
+ * hangs without TiltWord and without its motion.
+ */
+export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
+  const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const size = fitDisplay(["Something"], Math.min(width, COLUMN) - 2 * EDGE, 112) / Math.max(1, fontScale);
 
   const handleRestart = async () => {
     try {
@@ -34,245 +43,70 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
     }
   };
 
-  const formatErrorDetails = (): string => {
-    let details = `Error: ${error.message}\n\n`;
-    if (error.stack) {
-      details += `Stack Trace:\n${error.stack}`;
-    }
-    return details;
-  };
-
-  const monoFont = Platform.select({
-    ios: "Menlo",
-    android: "monospace",
-    default: "monospace",
-  });
-
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {__DEV__ ? (
-        <Pressable
-          onPress={() => setIsModalVisible(true)}
-          accessibilityLabel="View error details"
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.topButton,
-            {
-              top: insets.top + 16,
-              backgroundColor: colors.card,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Feather name="alert-circle" size={20} color={colors.foreground} />
-        </Pressable>
-      ) : null}
+    <View style={styles.page}>
+      <StatusBar style="light" />
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.column, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 24 }]}
+        bounces={false}
+      >
+        <View style={styles.top}>
+          <RumaziMark size={38} inverse />
+          <ErrorDetails error={error} onInk />
+        </View>
 
-      <View style={styles.content}>
-        <Text style={[styles.title, { color: colors.foreground }]}>
-          Something went wrong
-        </Text>
+        <View accessible accessibilityRole="header" accessibilityLabel="Something went wrong" style={{ paddingBottom: size * 0.5 }}>
+          <Text style={[displayText(size), styles.still]}>{"Something\nwent"}</Text>
+          <Text style={[displayText(size), styles.hanging]}>wrong</Text>
+        </View>
 
-        <Text style={[styles.message, { color: colors.mutedForeground }]}>
-          Please reload the app to continue.
-        </Text>
+        <Text style={styles.message}>Please reload the app to continue.</Text>
 
-        <Pressable
-          onPress={handleRestart}
-          style={({ pressed }) => [
-            styles.button,
-            {
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.9 : 1,
-              transform: [{ scale: pressed ? 0.98 : 1 }],
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.buttonText,
-              { color: colors.primaryForeground },
-            ]}
+        <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={handleRestart}
+            style={({ pressed }) => [styles.button, styles.main, pressed && styles.pressed]}
           >
-            Try Again
-          </Text>
-        </Pressable>
-      </View>
-
-      {__DEV__ ? (
-        <Modal
-          visible={isModalVisible}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setIsModalVisible(false)}
-        >
-          <View style={styles.modalOverlay}>
-            <View
-              style={[
-                styles.modalContainer,
-                { backgroundColor: colors.background },
-              ]}
+            <Text style={[styles.buttonText, styles.mainText]}>Try again</Text>
+          </Pressable>
+          {/* A phone starts at the start page after a restart. A browser loads the same address again, and that page may be what broke. */}
+          {Platform.OS === "web" ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => window.location.assign("/")}
+              style={({ pressed }) => [styles.button, styles.home, pressed && styles.pressed]}
             >
-              <View
-                style={[
-                  styles.modalHeader,
-                  { borderBottomColor: colors.border },
-                ]}
-              >
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-                  Error Details
-                </Text>
-                <Pressable
-                  onPress={() => setIsModalVisible(false)}
-                  accessibilityLabel="Close error details"
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.closeButton,
-                    { opacity: pressed ? 0.6 : 1 },
-                  ]}
-                >
-                  <Feather name="x" size={24} color={colors.foreground} />
-                </Pressable>
-              </View>
-
-              <ScrollView
-                style={styles.modalScrollView}
-                contentContainerStyle={[
-                  styles.modalScrollContent,
-                  { paddingBottom: insets.bottom + 16 },
-                ]}
-                showsVerticalScrollIndicator
-              >
-                <View
-                  style={[
-                    styles.errorContainer,
-                    { backgroundColor: colors.card },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.errorText,
-                      {
-                        color: colors.foreground,
-                        fontFamily: monoFont,
-                      },
-                    ]}
-                    selectable
-                  >
-                    {formatErrorDetails()}
-                  </Text>
-                </View>
-              </ScrollView>
-            </View>
-          </View>
-        </Modal>
-      ) : null}
+              <Text style={[styles.buttonText, styles.homeText]}>Go to the start page</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  page: { flex: 1, width: "100%", height: "100%", backgroundColor: brand.ink },
+  scroll: { flex: 1 },
+  column: {
+    flexGrow: 1,
     width: "100%",
-    height: "100%",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
+    maxWidth: COLUMN,
+    alignSelf: "center",
+    paddingHorizontal: EDGE,
   },
-  content: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    width: "100%",
-    maxWidth: 600,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
-    textAlign: "center",
-    lineHeight: 40,
-  },
-  message: {
-    fontSize: 16,
-    textAlign: "center",
-    lineHeight: 24,
-  },
-  topButton: {
-    position: "absolute",
-    right: 16,
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 10,
-  },
-  button: {
-    paddingVertical: 16,
-    borderRadius: 8,
-    paddingHorizontal: 24,
-    minWidth: 200,
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  buttonText: {
-    fontWeight: "600",
-    textAlign: "center",
-    fontSize: 16,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "flex-end",
-  },
-  modalContainer: {
-    width: "100%",
-    height: "90%",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: "600",
-  },
-  closeButton: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  modalScrollView: {
-    flex: 1,
-  },
-  modalScrollContent: {
-    padding: 16,
-  },
-  errorContainer: {
-    width: "100%",
-    borderRadius: 8,
-    overflow: "hidden",
-    padding: 16,
-  },
-  errorText: {
-    fontSize: 12,
-    lineHeight: 18,
-    width: "100%",
-  },
+  top: { flexGrow: 1, minHeight: 84, flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
+  still: { color: brand.paper },
+  hanging: { color: brand.accent, alignSelf: "flex-start", transformOrigin: "left center", transform: [{ rotate: TILT_DEG }] },
+  message: { color: brand.paper, fontSize: 19, lineHeight: 27, fontWeight: "500", letterSpacing: -0.35 },
+  actions: { marginTop: 26, gap: 10 },
+  button: { minHeight: 56, borderRadius: 30, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, paddingVertical: 14 },
+  main: { minHeight: 60, backgroundColor: brand.orange },
+  home: { backgroundColor: brand.inkLine },
+  buttonText: { ...voice.button, textAlign: "center" },
+  mainText: { fontSize: 18, lineHeight: 23, fontWeight: "800", color: brand.ink },
+  homeText: { color: brand.paper },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
 });

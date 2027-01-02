@@ -48,15 +48,15 @@ function dayKey(s: string | null): string | null {
   return m ? `${m.y.toString().padStart(4, '0')}-${m.m.toString().padStart(2, '0')}-${m.d.toString().padStart(2, '0')}` : null;
 }
 
-/** Human date range: "Sep 14–17" / "Sep 28 – Oct 2" / single day. */
+/** Human date range: "Sep 14 to 17" / "Sep 28 to Oct 2" / single day. */
 export function formatTripDateRange(startISO: string | null, endISO: string | null): string {
   const a = parseYmd(startISO);
   const b = parseYmd(endISO);
   if (!a) return '';
   if (!b || (a.y === b.y && a.m === b.m && a.d === b.d)) return `${MONTHS[a.m - 1]} ${a.d}`;
-  if (a.y === b.y && a.m === b.m) return `${MONTHS[a.m - 1]} ${a.d}–${b.d}`;
-  if (a.y === b.y) return `${MONTHS[a.m - 1]} ${a.d} – ${MONTHS[b.m - 1]} ${b.d}`;
-  return `${MONTHS[a.m - 1]} ${a.d}, ${a.y} – ${MONTHS[b.m - 1]} ${b.d}, ${b.y}`;
+  if (a.y === b.y && a.m === b.m) return `${MONTHS[a.m - 1]} ${a.d} to ${b.d}`;
+  if (a.y === b.y) return `${MONTHS[a.m - 1]} ${a.d} to ${MONTHS[b.m - 1]} ${b.d}`;
+  return `${MONTHS[a.m - 1]} ${a.d}, ${a.y} to ${MONTHS[b.m - 1]} ${b.d}, ${b.y}`;
 }
 
 function normCity(s: string | null): string {
@@ -70,7 +70,7 @@ export interface TripOverlap {
   /** Intersection window (null when either side hid exact dates). */
   startDate: string | null;
   endDate: string | null;
-  /** e.g. "You'll both be in Bangkok Sep 14–17". */
+  /** e.g. "You'll both be in Bangkok Sep 14 to 17", or "You both have a trip to Bangkok" when no common day is known. */
   label: string;
   /** The owner's trip id for this overlap. */
   tripId: string;
@@ -83,15 +83,13 @@ export interface TripOverlap {
  */
 export function computeTripOverlap(myPlans: PlanProjection[], theirPlans: PlanProjection[]): TripOverlap[] {
   const out: TripOverlap[] = [];
-  const seen = new Set<string>();
+  const met = new Set<string>(), undated = new Map<string, number>(); // cities with a common day that is known; where the card of a city without one stands
 
   for (const tp of theirPlans) {
     const key = normCity(tp.destinationCity);
-    if (!key || seen.has(key)) continue;
+    if (!key || met.has(key)) continue;
     const mine = myPlans.filter((mp) => normCity(mp.destinationCity) === key);
     if (mine.length === 0) continue;
-    seen.add(key);
-
     let start: string | null = null;
     let end: string | null = null;
     for (const mp of mine) {
@@ -111,14 +109,16 @@ export function computeTripOverlap(myPlans: PlanProjection[], theirPlans: PlanPr
     }
 
     const dateStr = start ? formatTripDateRange(start, end) : '';
-    out.push({
+    const card: TripOverlap = {
       city: tp.destinationCity as string,
       country: tp.destinationCountry,
       startDate: start,
       endDate: end,
-      label: `You'll both be in ${tp.destinationCity}${dateStr ? ` ${dateStr}` : ''}`,
+      label: dateStr ? `You'll both be in ${tp.destinationCity} ${dateStr}` : `You both have a trip to ${tp.destinationCity}`, // without the dates, or on other days, nobody knows that they meet
       tripId: tp.tripId,
-    });
+    };
+    const at = undated.get(key); // one card for a city: a trip on which they meet stands before one without known days
+    if (start) { met.add(key); if (at === undefined) out.push(card); else out[at] = card; } else if (at === undefined) { undated.set(key, out.length); out.push(card); }
   }
   return out;
 }

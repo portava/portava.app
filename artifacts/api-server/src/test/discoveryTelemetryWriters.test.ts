@@ -18,7 +18,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
-  logDiscoveryServe, DiscoveryServePoint, invalidateServeLogFlagCache, _resetServeRequestTableLatch,
+  logDiscoveryServe, logDiscoveryServeRequest, DiscoveryServePoint, invalidateServeLogFlagCache, _resetServeRequestTableLatch,
   serveContextHash, buildServeRequestRow,
 } from "../lib/discoveryServeLog.js";
 import { logImpression } from "../lib/rankLog.js";
@@ -83,6 +83,15 @@ beforeEach(() => {
 afterEach(() => _setTestServiceClient(null as any));
 
 describe("§48 — lib/discoveryServeLog", () => {
+  it("keeps an expired request distinct from a successful write and accepts the next serve", async () => {
+    const replies = ["expired", "written"];
+    const f = fake({ rpcAnswer: () => ({ data: replies.shift(), error: null }) });
+    const request = { userId: USER, servePoint: DiscoveryServePoint.CACHE_A_L1, items: ITEMS, ...E };
+    assert.equal(await logDiscoveryServeRequest(f.client, request), "expired");
+    assert.equal(await logDiscoveryServeRequest(f.client, { ...request, servedAt: "2026-11-01T10:00:00Z" }), "written");
+    assert.equal(f.rpcNamed("record_discovery_serve_request").length, 2);
+  });
+
   it("W1. the version and class are columns, every exposure names its request, and an unclassified key is refused", async () => {
     const f = fake();
     await logDiscoveryServe(f.client, {

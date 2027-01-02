@@ -63,9 +63,16 @@ test('the density buckets put a share over a stale fix under "last known", never
     { statusLabel: 'live_sharing_active' as const, liveShareActive: true },
     { statusLabel: 'arrived' as const, liveShareActive: false, freshnessClass: 'RECENT' as const },
     { statusLabel: 'not_shared' as const, liveShareActive: false },
-  ]);
+  ].map((m) => ({ ...m, areaLabel: 'Cebu City' })));
   assert.equal(b.live.length, 1);
   assert.equal(b.lastKnown.length, 2);
   assert.equal(b.arrived.length, 1);
   assert.equal(b.active.length, 4);
+});
+
+test('an arrival or a Safe Return without any position is not counted as nearby', () => {
+  const nowhere = { liveShareActive: false, freshnessClass: 'OFFLINE' as const, areaLabel: null, observedAt: null };
+  const b = crewPresenceBuckets([{ ...nowhere, statusLabel: 'arrived' as const }, { ...nowhere, statusLabel: 'safe_return_active' as const },
+    { ...nowhere, statusLabel: 'city_only' as const, areaLabel: 'Cebu City' }]);
+  assert.deepEqual([b.active.length, b.arrived.length, b.live.length, b.lastKnown.length], [1, 1, 0, 0]);
 });

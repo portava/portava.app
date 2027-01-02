@@ -56,6 +56,7 @@ import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.j
  * pre-3002 branch becomes dead the day it is.
  */
 import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { recognizeConfirmedContribution } from "./LocalExpertRecognition.js";
 import { affectedRows } from "../../lib/affectedRows.js";
 import {
   CLAIM_TYPES,
@@ -79,7 +80,7 @@ import { PHASE1_TRAIL_CAPTURE_CLAIM_TYPES, validateTrailClaimValue, mustAggregat
 import { deriveGroupKey, type GroupIdentity } from "../../lib/intelGroupKey.js";
 import { readSharedCrewMembership } from "../../domain/trips/invariants/tripMembership.js";
 import { resolveActiveCrewId } from "../../lib/activeCrew.js";
-import { hasValidIntelConsent } from "../../lib/intelConsent.js";
+import { hasValidIntelConsent, readOwnContributorIdentities } from "../../lib/intelConsent.js";
 import { logger } from "../../lib/logger.js";
 import { verifyPresence, type PresenceVerificationOutcome } from "./PresenceVerifier.js";
 import { isUnownedSubjectKind } from "../../lib/sensingSubjectReconciliation.js";
@@ -763,7 +764,7 @@ export async function proposeClaim(sc: any, observation: any): Promise<ProposeRe
  * system_promote_admissible_intel_claims. Records promotion_source='admin' for
  * provenance parity with system promotion.
  */
-export async function approveClaim(sc: any, claimId: string): Promise<{ ok: boolean; reason?: string }> {
+export async function approveClaim(sc: any, claimId: string): Promise<{ ok: boolean; reason?: string; now?: "already_live" | "claim_over" | "not_found" }> {
   if (!(await captureSystemEnabled(sc))) return { ok: false, reason: "disabled" };
   // `.eq("status","candidate")` is a compare-and-swap and nothing above it reads
   // the claim, so this statement matches zero rows whenever the id names no
@@ -783,9 +784,13 @@ export async function approveClaim(sc: any, claimId: string): Promise<{ ok: bool
     .eq("id", claimId)
     .eq("status", "candidate")
     .select("id");
+  if (String((error as any)?.code) === "23505") return { ok: false, reason: "the same claim is live already — nothing was promoted", now: "already_live" };
   if (error) return { ok: false, reason: String((error as any).message ?? "db_error") };
   if (affectedRows(data) === 0) {
-    return { ok: false, reason: "claim not found, or no longer a candidate — nothing was promoted" };
+    const now = await claimNow(sc, claimId);
+    if (now?.status === "active" && now.promotion_source === "admin") return { ok: true }; // approved: the same approval again
+    return { ok: false, reason: "claim not found, or no longer a candidate — nothing was promoted",
+      ...(now === undefined || now?.status === "candidate" ? {} : { now: now === null ? "not_found" as const : now.status === "active" ? "already_live" as const : "claim_over" as const }) };
   }
   return { ok: true };
 }
@@ -807,7 +812,7 @@ export async function approveClaim(sc: any, claimId: string): Promise<{ ok: bool
 export async function confirmClaim(
   sc: any, claimId: string, actorId: string,
   stance: "agree" | "disagree" | "unsure", observedAt: string, presenceLevel = "P0",
-): Promise<{ ok: boolean; reason?: string; deduped?: boolean }> {
+): Promise<{ ok: boolean; reason?: string; deduped?: boolean; stance?: string }> {
   if (!(await captureSystemEnabled(sc))) return { ok: false, reason: "disabled" };
   // D4 consent gate — a confirmation IS an intel contribution (it writes an
   // actor-linked intel_confirmations row), so it must clear the same consent
@@ -818,14 +823,30 @@ export async function confirmClaim(
   if (!clamped) return { ok: false, reason: "invalid_observed_at" };
   // Server-derived, never the client's number (see the header). Malformed ⇒ P0.
   const presence = resolvePresenceAttestation(presenceLevel, null);
-  const { error } = await sc.from("intel_confirmations").insert({
-    claim_id: claimId, actor_id: actorId, stance, presence_level: presence.presenceLevel, observed_at: clamped.observedAt,
-  });
-  if (error) {
-    if (String((error as any).code) === "23505") return { ok: true, deduped: true };
-    return { ok: false, reason: String((error as any).message ?? "db_error") };
+  // A claim that is over takes no answers. Somebody who gave this answer before it ended is told so again.
+  const claim = await claimNow(sc, claimId);
+  if (claim === undefined) return { ok: false, reason: "unreadable" };
+  let over = claim ? !(claim.status === "active" || claim.status === "conflicting") || (claim.expires_at && Date.parse(claim.expires_at) <= Date.now()) : false;
+  const row = { claim_id: claimId, actor_id: actorId, stance, presence_level: presence.presenceLevel, observed_at: clamped.observedAt };
+  // 4484 looks at the claim and stores the answer in one step. Without it: the look above, and then the insert.
+  const held = over ? null : await callDecision(sc, "answer_intel_claim", { p_claim_id: claimId, p_actor_id: actorId, p_stance: stance, p_presence_level: row.presence_level, p_observed_at: row.observed_at });
+  if (held?.data === "claim_over") over = true;
+  if (over) {
+    const mine = await ownStance(sc, claimId, actorId);
+    return mine === stance ? { ok: true, deduped: true } : { ok: false, reason: mine === undefined ? "unreadable" : "claim_over" };
   }
-  return { ok: true, deduped: false };
+  const { error } = held ? { error: held.error ?? (held.data === "stored" ? null : held.data === "answered" ? { code: "23505" } : { message: "claim not found" }) } : await sc.from("intel_confirmations").insert(row);
+  const deduped = String(error?.code) === "23505";
+  if (error && !deduped) return { ok: false, reason: String(error.message ?? "db_error") };
+  if (deduped) { // one answer per person and claim: a different one is not stored, and is not thanked for
+    const first = await ownStance(sc, claimId, actorId);
+    if (!first) return { ok: false, reason: "unreadable" };
+    if (first !== stance) return { ok: false, reason: "other_answer_stands", stance: first };
+  }
+  if (stance === "agree" && !(await recognizeConfirmedContribution(sc, claimId, actorId))) {
+    return { ok: false, reason: "recognition_unavailable" };
+  }
+  return { ok: true, deduped };
 }
 
 /**
@@ -939,3 +960,22 @@ export async function correctClaim(
   );
   return { ...written, supersededPrior, invalidation };
 }
+
+/** The claim as it stands now; null when there is none, undefined when it cannot be read. */
+async function claimNow(sc: any, claimId: string): Promise<{ status: string; expires_at?: string | null; promotion_source?: string | null } | null | undefined> {
+  const { data, error } = await sc.from("intel_claims").select("status, expires_at, promotion_source").eq("id", claimId).maybeSingle();
+  return error ? undefined : data ?? null;
+}
+
+/**
+ * The answer this person has already given about the claim; null when there is none, undefined when that cannot be read. It is
+ * stored under the id of the week (3002), or the account's. A claim that lives longer than a week can have one of each week: the
+ * newest one counts.
+ */
+async function ownStance(sc: any, claimId: string, actorId: string): Promise<string | null | undefined> {
+  const mine = await readOwnContributorIdentities(sc, actorId);
+  if (!mine.ok) return undefined;
+  const { data, error } = await sc.from("intel_confirmations").select("stance").eq("claim_id", claimId).in("actor_id", [...new Set([actorId, ...mine.identities])]).order("created_at", { ascending: false }).limit(1);
+  return error || !Array.isArray(data) ? undefined : data[0]?.stance ?? null;
+}
+import { callDecision } from "../../lib/decisionFunction.js";

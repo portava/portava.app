@@ -18,7 +18,9 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { space } from '../../theme/tokens.ts';
+import { TicketShape } from '../ui/Ticket.tsx';
 
 export interface DiscoveryMapViewProps { children?: React.ReactNode;
   places: DiscoveryPlace[];
@@ -28,12 +30,13 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
 export function DiscoveryMapView(_props: DiscoveryMapViewProps) {
   return (
     <View style={s.root}>
-      <View style={s.iconCircle}>
-        <MapPin size={26} color={color.faint} />
+      <View style={s.mark}>
+        <View style={StyleSheet.absoluteFill}><TicketShape width={92} height={64} tilted /></View>
+        <View><MapPin size={28} strokeWidth={2.2} color={brand.ink} /></View>
       </View>
       <Text style={s.title}>Map is available on mobile</Text>
       <Text style={s.body}>
-        Open Portava on your phone to explore the interactive map. The list
+        Open Rumazi on your phone to explore the interactive map. The list
         view here shows the same places.
       </Text>
     </View>
@@ -41,25 +44,10 @@ export function DiscoveryMapView(_props: DiscoveryMapViewProps) {
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.xxl,
-    minHeight: 240,
-  },
-  iconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.xs,
-  },
-  title: { ...t.title, fontSize: 16, color: color.mute, textAlign: 'center' },
-  body: { ...t.body, color: color.faint, textAlign: 'center', maxWidth: 280 },
+  root: { flex: 1, justifyContent: 'center', gap: space.sm, padding: space.xxl, minHeight: 240 },
+  mark: { width: 92, height: 64, alignItems: 'center', justifyContent: 'center', marginBottom: space.sm },
+  title: { ...voice.section, color: brand.ink },
+  body: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary, maxWidth: 420 },
 });
 
 export default DiscoveryMapView;

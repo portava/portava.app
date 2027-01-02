@@ -1,15 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  View, Text, ScrollView, StyleSheet, Pressable, Switch, Alert,
-} from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Save, Minus, Plus } from 'lucide-react-native';
-import {
-  TravelButton, TravelCard, TravelChip, TravelLoadingState, TravelSectionHeader,
-} from '../../../src/components/primitives';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
+import { View, StyleSheet, Alert } from 'react-native';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { CalendarDays } from 'lucide-react-native';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { brand } from '../../../src/theme/brand.ts';
+import { FieldLabel, SettingsButton, ToggleRow } from '../../../src/components/settings/SettingsUI.tsx';
+import { Choices, FootButton, FormPage, PickField, Question } from '../../../src/components/rentabuddy/BookingForm.tsx';
+import { column } from '../../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
+import { Stepper, WeekGrid } from '../../../src/components/buddyWork/WorkForm.tsx';
+import { Slab, WorkLoading } from '../../../src/components/buddyWork/WorkKit.tsx';
 import * as rentABuddy from '../../../src/services/rentABuddy';
+import { bookingErrorCopy, changeNotice, noReply, notAvailableNow, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { fromISODate, formatDisplayDate } from '../../../src/lib/dateTime/formatters';
 import { weekdayKeyFromISODate } from '../../../src/lib/weekdayFromISODate';
@@ -36,20 +38,23 @@ function nextOccurrences(dayName: string, weeks: number): string[] {
   return dates;
 }
 const TIME_BLOCKS = [
-  { key: 'morning', label: 'Morning', sub: '6am–12pm' },
-  { key: 'afternoon', label: 'Afternoon', sub: '12pm–6pm' },
-  { key: 'evening', label: 'Evening', sub: '6pm–10pm' },
-  { key: 'latenight', label: 'Late Night', sub: '10pm–2am' },
+  { key: 'morning', label: 'Morning', hours: '6am–12pm' },
+  { key: 'afternoon', label: 'Afternoon', hours: '12pm–6pm' },
+  { key: 'evening', label: 'Evening', hours: '6pm–10pm' },
+  { key: 'latenight', label: 'Late Night', hours: '10pm–2am' },
 ];
 const NOTICE_OPTIONS = ['1 hour', '2 hours', '4 hours', '24 hours'];
 const BUFFER_OPTIONS = ['None', '30 min', '1 hour'];
+const chips = (options: string[]) => options.map((key) => ({ key, label: key }));
+const shownDate = (iso: string) => { if (!iso) return null; const d = fromISODate(iso); return d ? formatDisplayDate(d) : iso; };
 
 export default function BuddyAvailabilityScreen() {
-  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // Saving sends eight weeks and all settings: from a schedule that was not read it would switch every day off.
+  const [error, setError] = useState<string | null>(null);
   const saveLockRef = useRef(false);
-  const [availableNow, setAvailableNow] = useState(false);
+  const [availableNow, setAvailableNow] = useState(false), storedNow = useRef<boolean | null>(null); // what is stored, or null when that is not known: only a changed switch is sent, or an hour that ended meanwhile would start again without an end
   const [grid, setGrid] = useState<Record<string, Record<string, boolean>>>({});
   const [notice, setNotice] = useState('2 hours');
   const [buffer, setBuffer] = useState('30 min');
@@ -62,6 +67,7 @@ export default function BuddyAvailabilityScreen() {
     setLoading(true);
     const res = await rentABuddy.getDashboardAvailability();
     setLoading(false);
+    setError(res.ok ? null : bookingErrorCopy(res.error, 'Please try again.'));
     if (res.ok) {
       const g: Record<string, Record<string, boolean>> = {};
       res.data.availability.forEach((a) => {
@@ -80,7 +86,7 @@ export default function BuddyAvailabilityScreen() {
       if (Object.keys(g).length > 0) setGrid(g);
       const st = res.data.settings;
       if (st) {
-        setAvailableNow(!!st.availableNow);
+        setAvailableNow(!!st.availableNow); storedNow.current = !!st.availableNow;
         if (st.minNoticeHours != null) {
           const idx = [1, 2, 4, 24].indexOf(st.minNoticeHours);
           if (idx >= 0) setNotice(NOTICE_OPTIONS[idx]);
@@ -118,6 +124,7 @@ export default function BuddyAvailabilityScreen() {
     if (saveLockRef.current) return;
     saveLockRef.current = true;
     setSaving(true);
+    const switched = availableNow === storedNow.current ? undefined : availableNow;
     try {
       const entries: Array<{ date: string; timeSlots: string[]; isAvailable: boolean }> = [];
       DAYS.forEach((day) => {
@@ -134,7 +141,7 @@ export default function BuddyAvailabilityScreen() {
       const [gridRes, settingsRes] = await Promise.all([
         rentABuddy.setDashboardAvailability(entries),
         rentABuddy.setAvailabilitySettings({
-          availableNow,
+          availableNow: switched,
           minNoticeHours: NOTICE_OPTIONS.indexOf(notice) >= 0
             ? [1, 2, 4, 24][NOTICE_OPTIONS.indexOf(notice)]
             : undefined,
@@ -147,13 +154,16 @@ export default function BuddyAvailabilityScreen() {
           blockedTo: vacEnd.trim(),
         }),
       ]);
+      if (switched !== undefined) storedNow.current = settingsRes.ok ? switched : null; // the page can stay open: without a clear reply the next save says it again
+      const nowStored = settingsRes.ok ? settingsRes.data.availableNow : undefined, ended = nowStored === false && availableNow; // the chosen time was over: the switch shows it, unless it was touched while this was being saved
+      if (nowStored !== undefined) { storedNow.current = nowStored; setAvailableNow((shown) => (shown === availableNow ? nowStored : shown)); }
       if (gridRes.ok && settingsRes.ok) {
-        Alert.alert('Saved', 'Your availability has been updated.', [
+        Alert.alert('Saved', ended ? 'Your availability has been updated. Your time as "available right now" is over, so travelers no longer see you as free now.' : 'Your availability has been updated.', [
           { text: 'OK', onPress: () => { if (router.canGoBack()) router.back(); } },
         ]);
       } else {
-        const errMsg = !gridRes.ok ? gridRes.error : (!settingsRes.ok ? settingsRes.error : undefined);
-        Alert.alert('Error', errMsg ?? 'Could not save availability.');
+        const failed = [gridRes, settingsRes].filter((r) => !r.ok), held = gridRes.ok && !settingsRes.ok ? notAvailableNow(settingsRes.error) : null; if (held) { if (!settingsRes.ok && settingsRes.error === 'payout_setup_required') setAvailableNow(false); Alert.alert(...held); return; }
+        Alert.alert(...changeNotice(failed.find((r) => !noReply(r)) ?? failed[0], 'There was a problem', 'Could not save availability.', REPEAT_IS_SAFE));
       }
     } finally {
       saveLockRef.current = false;
@@ -161,146 +171,60 @@ export default function BuddyAvailabilityScreen() {
     }
   }
 
-  if (loading) return <TravelLoadingState label="Loading availability…" />;
+  const header = <BuddyPageHeader inColumn title="Availability" onBack={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} />;
+  if (loading || error) {
+    return (
+      <View style={s.page}>
+        {header}
+        {loading ? <WorkLoading label="Loading availability…" tall={96} rows={4} />
+          : <View style={[column, { paddingTop: 16 }]}><TravelErrorState title="Couldn't load your availability" sub={error ?? undefined} onRetry={() => { void load(); }} /></View>}
+      </View>
+    );
+  }
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-          <ArrowLeft size={20} color={color.onInk} />
-        </Pressable>
-        <Text style={s.headerTitle}>Availability</Text>
-      </View>
+    <FormPage header={header} foot={<FootButton label={saving ? 'Saving…' : 'Save availability'} ready={!saving} busy={saving} onPress={handleSave} />}>
+      {/* Available Now */}
+      <Slab style={s.now}>
+        <ToggleRow title="Available Right Now" subtitle="Show travelers you can meet today" value={availableNow} onValueChange={setAvailableNow} />
+      </Slab>
 
-      <ScrollView
-        contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 120 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Available Now */}
-        <TravelCard style={{ padding: space.lg, marginBottom: space.xl }}>
-          <View style={s.availNowRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.availNowLabel}>Available Right Now</Text>
-              <Text style={s.availNowSub}>Show travellers you can meet today</Text>
-            </View>
-            <Switch
-              value={availableNow}
-              onValueChange={setAvailableNow}
-              trackColor={{ false: color.haze, true: color.success }}
-              thumbColor={color.onInk}
-            />
+      {/* Weekly grid. All seven days fit: scrolled sideways, Sunday lay hidden. */}
+      <Question title="Weekly schedule" hint="Tap cells to mark available time blocks. Tap a day name to toggle the whole day.">
+        <Slab>
+          <WeekGrid days={DAYS} parts={TIME_BLOCKS} isOn={(d, part) => grid[d]?.[part] ?? false} onToggle={toggleSlot} onDay={setDayAll} say={(d, part) => `${d}, ${part.label}`} />
+        </Slab>
+      </Question>
+
+      {/* Minimum notice */}
+      <Question title="Minimum notice" hint="How much advance notice do you need before a booking?">
+        <Choices options={chips(NOTICE_OPTIONS)} chosen={notice} onPick={setNotice} />
+      </Question>
+
+      {/* Buffer time */}
+      <Question title="Buffer between bookings" hint="Time you need between back-to-back bookings.">
+        <Choices options={chips(BUFFER_OPTIONS)} chosen={buffer} onPick={setBuffer} />
+      </Question>
+
+      {/* Max bookings */}
+      <Question title="Max bookings per day">
+        <Stepper value={String(maxPerDay)} less="One booking less per day" more="One booking more per day"
+          onLess={() => setMaxPerDay((v) => Math.max(1, v - 1))} onMore={() => setMaxPerDay((v) => Math.min(10, v + 1))} />
+      </Question>
+
+      {/* Blocked dates */}
+      <Question title="Vacation / blocked dates" hint="Block a date range when you're away.">
+        <View style={s.pair}>
+          <View style={s.half}>
+            <FieldLabel>From</FieldLabel>
+            <PickField icon={CalendarDays} value={shownDate(vacStart)} empty="Select date" onPress={() => setShowVacPicker(true)} />
           </View>
-        </TravelCard>
-
-        {/* Weekly grid */}
-        <Text style={s.sectionTitle}>Weekly schedule</Text>
-        <Text style={s.sectionSub}>Tap cells to mark available time blocks. Tap a day name to toggle the whole day.</Text>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.xl }}>
-          <View>
-            {/* Day headers */}
-            <View style={grid_.headerRow}>
-              <View style={grid_.blockCol} />
-              {DAYS.map((d) => {
-                const dayOn = TIME_BLOCKS.every((b) => grid[d]?.[b.key]);
-                return (
-                  <Pressable
-                    key={d}
-                    style={grid_.dayHeader}
-                    onPress={() => setDayAll(d, !dayOn)}
-                  >
-                    <Text style={[grid_.dayText, dayOn && grid_.dayTextOn]}>{d}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            {TIME_BLOCKS.map((block) => (
-              <View key={block.key} style={grid_.row}>
-                <View style={grid_.blockCol}>
-                  <Text style={grid_.blockLabel}>{block.label}</Text>
-                  <Text style={grid_.blockSub}>{block.sub}</Text>
-                </View>
-                {DAYS.map((d) => {
-                  const on = grid[d]?.[block.key] ?? false;
-                  return (
-                    <Pressable
-                      key={d}
-                      style={[grid_.cell, on && grid_.cellOn]}
-                      onPress={() => toggleSlot(d, block.key)}
-                    />
-                  );
-                })}
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-
-        {/* Minimum notice */}
-        <Text style={s.sectionTitle}>Minimum notice</Text>
-        <Text style={s.sectionSub}>How much advance notice do you need before a booking?</Text>
-        <View style={chips.row}>
-          {NOTICE_OPTIONS.map((n) => (
-            <TravelChip key={n} label={n} active={notice === n} onPress={() => setNotice(n)} />
-          ))}
-        </View>
-
-        {/* Buffer time */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Buffer between bookings</Text>
-        <Text style={s.sectionSub}>Time you need between back-to-back bookings.</Text>
-        <View style={chips.row}>
-          {BUFFER_OPTIONS.map((b) => (
-            <TravelChip key={b} label={b} active={buffer === b} onPress={() => setBuffer(b)} />
-          ))}
-        </View>
-
-        {/* Max bookings */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Max bookings per day</Text>
-        <View style={stepper.wrap}>
-          <Pressable
-            style={stepper.btn}
-            onPress={() => setMaxPerDay((v) => Math.max(1, v - 1))}
-          >
-            <Minus size={16} color={color.ink} />
-          </Pressable>
-          <Text style={stepper.val}>{maxPerDay}</Text>
-          <Pressable
-            style={stepper.btn}
-            onPress={() => setMaxPerDay((v) => Math.min(10, v + 1))}
-          >
-            <Plus size={16} color={color.ink} />
-          </Pressable>
-        </View>
-
-        {/* Blocked dates */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Vacation / blocked dates</Text>
-        <Text style={s.sectionSub}>Block a date range when you're away.</Text>
-        <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.inputLabel}>From</Text>
-            <Pressable style={fi.input} onPress={() => setShowVacPicker(true)}>
-              <Text style={vacStart ? fi.inputText : fi.inputPlaceholder}>
-                {vacStart ? (() => { const d = fromISODate(vacStart); return d ? formatDisplayDate(d) : vacStart; })() : 'Select date'}
-              </Text>
-            </Pressable>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.inputLabel}>To</Text>
-            <Pressable style={fi.input} onPress={() => setShowVacPicker(true)}>
-              <Text style={vacEnd ? fi.inputText : fi.inputPlaceholder}>
-                {vacEnd ? (() => { const d = fromISODate(vacEnd); return d ? formatDisplayDate(d) : vacEnd; })() : 'Select date'}
-              </Text>
-            </Pressable>
+          <View style={s.half}>
+            <FieldLabel>To</FieldLabel>
+            <PickField icon={CalendarDays} value={shownDate(vacEnd)} empty="Select date" onPress={() => setShowVacPicker(true)} />
           </View>
         </View>
-        {(vacStart || vacEnd) ? (
-          <Pressable
-            onPress={() => { setVacStart(''); setVacEnd(''); }}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            style={{ alignSelf: 'flex-start', marginTop: space.sm }}
-          >
-            <Text style={{ ...t.small, color: color.signal, fontWeight: '600' }}>Clear blocked dates</Text>
-          </Pressable>
-        ) : null}
+        {(vacStart || vacEnd) ? <SettingsButton small label="Clear blocked dates" onPress={() => { setVacStart(''); setVacEnd(''); }} /> : null}
         <GlobalCalendarPicker
           visible={showVacPicker}
           mode="range"
@@ -313,79 +237,14 @@ export default function BuddyAvailabilityScreen() {
           }}
           onCancel={() => setShowVacPicker(false)}
         />
-      </ScrollView>
-
-      <View style={[s.footer, { paddingBottom: insets.bottom + space.md }]}>
-        <TravelButton
-          label={saving ? 'Saving…' : 'Save availability'}
-          onPress={handleSave}
-          variant="primary"
-          full
-          icon={<Save size={14} color={color.onInk} />}
-        />
-      </View>
-    </View>
+      </Question>
+    </FormPage>
   );
 }
 
 const s = StyleSheet.create({
-  header: {
-    backgroundColor: color.ink, flexDirection: 'row',
-    alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.lg,
-  },
-  headerTitle: { ...t.heading, color: color.onInk, flex: 1 },
-  sectionTitle: { ...t.bodyStrong, color: color.ink, marginBottom: 4 },
-  sectionSub: { ...t.small, color: color.mute, lineHeight: 17, marginBottom: space.md },
-  availNowRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  availNowLabel: { ...t.bodyStrong, color: color.ink },
-  availNowSub: { ...t.small, color: color.mute, marginTop: 2 },
-  footer: {
-    paddingHorizontal: space.lg, paddingTop: space.md,
-    borderTopWidth: 1, borderTopColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  inputLabel: { ...t.small, color: color.ink, fontWeight: '600', marginBottom: space.xs },
-});
-
-const grid_ = StyleSheet.create({
-  headerRow: { flexDirection: 'row', marginBottom: 2 },
-  row: { flexDirection: 'row', marginBottom: 2 },
-  blockCol: { width: 90, justifyContent: 'center', paddingRight: space.sm },
-  blockLabel: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 11 },
-  blockSub: { fontFamily: 'Courier', fontSize: 8, color: color.haze, letterSpacing: 0.3 },
-  dayHeader: { width: 42, alignItems: 'center', paddingBottom: 4 },
-  dayText: { ...t.stamp, color: color.mute },
-  dayTextOn: { color: color.signal },
-  cell: {
-    width: 42, height: 42, borderRadius: radius.sm,
-    borderWidth: 1, borderColor: color.haze,
-    backgroundColor: color.paperRaised, margin: 1,
-  },
-  cellOn: { backgroundColor: '#E6F4ED', borderColor: color.success },
-});
-
-const chips = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-});
-
-const stepper = StyleSheet.create({
-  wrap: { flexDirection: 'row', alignItems: 'center', gap: space.lg, marginTop: space.sm },
-  btn: {
-    width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2,
-    borderWidth: 1.5, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: color.paperRaised,
-  },
-  val: { ...t.heading, color: color.ink, minWidth: 40, textAlign: 'center' },
-});
-
-const fi = StyleSheet.create({
-  input: {
-    borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.md,
-    backgroundColor: color.paperRaised, justifyContent: 'center',
-  },
-  inputText: { ...t.body, color: color.ink },
-  inputPlaceholder: { ...t.body, color: color.haze },
+  page: { flex: 1, backgroundColor: brand.paper },
+  now: { paddingVertical: 8, paddingHorizontal: 4 },
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  half: { flexGrow: 1, flexBasis: 148, gap: 7 },
 });

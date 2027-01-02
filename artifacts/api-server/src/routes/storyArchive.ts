@@ -69,6 +69,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
+import { resolveAccountRestriction } from "../lib/accountStateGate.js";
 import { getServiceClient } from "../lib/supabase.js";
 import {
   resolveStoryRetentionConfig,
@@ -269,7 +270,7 @@ router.post("/stories/:id/recover", asyncHandler(async (req, res) => {
   // probe for other people's deleted Stories.
   if ((story as any).owner_id !== user.id) { sendError(res, "not_found", "Story not found"); return; }
 
-  const state = String((story as any).state);
+  const state = String((story as any).state); if (isBack(story)) { answerRecovered(res, story); return; } // the same tap again: it is back in the archive
   if (state !== "deleted") {
     sendError(res, "invalid_payload", `Only a deleted story can be recovered; this one is '${state}'.`);
     return;
@@ -311,7 +312,7 @@ router.post("/stories/:id/recover", asyncHandler(async (req, res) => {
   // purge or a second recover would get a cheerful 200 for a Story that was
   // never restored.
   const row = (updated as any[] | null)?.[0];
-  if (!row) {
+  if (!row) { const now = await storyNow(sc, id, user.id); if (isBack(now)) { answerRecovered(res, now); return; } // brought back by the same tap a moment before
     req.log.error({ storyId: id, ownerId: user.id }, "storyArchive: recover matched zero rows — story NOT recovered");
     sendError(res, "db_error", "The story could not be recovered. Please try again.", { exposeDetail: true });
     return;
@@ -380,7 +381,7 @@ router.post("/stories/:id/repost", asyncHandler(async (req, res) => {
 
   const { data: story, error: readErr } = await sc
     .from("stories")
-    .select("id, owner_id, state")
+    .select(ARCHIVE_COLS)
     .eq("id", id)
     .maybeSingle();
   if (readErr) {
@@ -394,15 +395,28 @@ router.post("/stories/:id/repost", asyncHandler(async (req, res) => {
   if ((story as any).owner_id !== user.id) { sendError(res, "not_found", "Story not found"); return; }
 
   const state = String((story as any).state);
-  if (state !== "expired" && state !== "saved") {
+  if (state !== "expired" && state !== "saved" && !isPosted(story)) {
     sendError(res, "invalid_payload", `A story in state '${state}' cannot be reposted.`);
     return;
   }
 
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  // While an account is closed to others, nobody but its owner would see the
+  // story, and its 24 hours would run out unseen. So it is not posted at all.
+  const account = await resolveAccountRestriction(sc, user.id);
+  if (account.state !== "ok") {
+    req.log.error({ reason: account.reason, storyId: id }, "storyArchive: account unreadable — story NOT reposted");
+    sendError(res, "degraded_unavailable", "Could not check your account. Please try again.");
+    return;
+  }
+  if (account.accountStatus !== "active" || account.restriction.kind !== "none") {
+    sendError(res, "forbidden", "Your account is not active, so this story cannot be posted again.");
+    return;
+  }
+
+  if (isPosted(story)) { answerPosted(res, story); return; } /* the same tap again: its time is not made longer */ const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   const { data: updated, error } = await sc
     .from("stories")
-    .update({ state: "active", expires_at: expiresAt })
+    .update({ state: "active", expires_at: expiresAt, saved_to_highlight_id: null }) // the sweep and the clean-up pass over a story that leads to a Highlight
     .eq("id", id)
     .eq("owner_id", user.id)
     .in("state", ["expired", "saved"])
@@ -417,7 +431,7 @@ router.post("/stories/:id/repost", asyncHandler(async (req, res) => {
   // An update matching zero rows errors NOTHING. Without this, a story someone
   // deleted between the read and the write would be reported as reposted.
   const row = (updated as any[] | null)?.[0];
-  if (!row) {
+  if (!row) { const now = await storyNow(sc, id, user.id); if (isPosted(now)) { answerPosted(res, now); return; } // posted by the same tap a moment before
     req.log.error({ storyId: id, ownerId: user.id }, "storyArchive: repost matched zero rows — story NOT reposted");
     sendError(res, "db_error", "The story could not be reposted. Please try again.", { exposeDetail: true });
     return;
@@ -428,3 +442,20 @@ router.post("/stories/:id/repost", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+/** On show again, and not only on paper: its time is not over. */
+const isPosted = (story: any): boolean => story?.state === "active" && Date.parse(story.expires_at) > Date.now();
+/** Out of the bin, in the archive of its owner. */
+const isBack = (story: any): boolean => (story?.state === "expired" || story?.state === "saved") && !story.deleted_at;
+
+function answerPosted(res: any, story: any): void {
+  res.status(200).json({ story, expiresAt: new Date(story.expires_at).toISOString(), retention: retentionDatesFor(story, resolveStoryRetentionConfig()) });
+}
+function answerRecovered(res: any, story: any): void {
+  const retention = retentionDatesFor(story, resolveStoryRetentionConfig());
+  res.status(200).json({ id: story.id, state: story.state, retention, purgeImminent: retention.purgeImminent });
+}
+/** The story as it is now, for its owner. */
+async function storyNow(sc: any, id: string, ownerId: string): Promise<any> {
+  return (await sc.from("stories").select(ARCHIVE_COLS).eq("id", id).eq("owner_id", ownerId).maybeSingle()).data;
+}

@@ -7,7 +7,9 @@
 import React from 'react';
 import { Pressable, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { MapPin, ChevronDown } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { choice } from './ui/formKit.tsx';
 import { useLocationContext } from '../context/LocationContext.tsx';
 
 interface Props {
@@ -32,55 +34,28 @@ export function LocationStatusPill({ fallbackLabel = 'Choose city', compact = fa
 
   return (
     <Pressable
-      style={({ pressed }) => [s.pill, compact && s.compact, pressed && s.pressed]}
-      onPress={handlePress}
+      style={({ pressed }) => [choice.chip, s.pill, compact && s.compact, pressed && choice.pressed]}
+      onPress={handlePress} accessibilityLabel={label} accessibilityState={{ busy: isLoading }}
       hitSlop={8}
     >
       {isLoading ? (
-        <ActivityIndicator size="small" color={color.signal} />
+        <ActivityIndicator size="small" color={brand.ink} />
       ) : (
-        <MapPin size={compact ? 11 : 13} color={hasCity ? color.signal : color.mute} />
+        <MapPin size={compact ? 16 : 18} strokeWidth={2.3} color={hasCity ? brand.orange : brand.ink} />
       )}
       <Text
-        style={[s.label, compact && s.labelCompact, !hasCity && s.labelFaint]}
+        style={[choice.text, s.label]}
         numberOfLines={1}
       >
         {label}
       </Text>
-      <ChevronDown size={compact ? 11 : 13} color={color.mute} />
+      <ChevronDown size={compact ? 16 : 18} strokeWidth={2.3} color={brand.ink} />
     </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    maxWidth: 160,
-  },
-  compact: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-  },
-  pressed: {
-    opacity: 0.75,
-  },
-  label: {
-    ...t.small,
-    color: color.ink,
-    fontWeight: '600',
-    flex: 1,
-  },
-  labelCompact: {
-    fontSize: 12,
-  },
-  labelFaint: {
-    color: color.mute,
-    fontWeight: '400',
-  },
+  pill: { maxWidth: 200 },
+  compact: { minHeight: 44, paddingHorizontal: space.md, paddingVertical: space.xs },
+  label: { flexShrink: 1 },
 });

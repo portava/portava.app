@@ -12,16 +12,17 @@
  * shown as done (the server now checks its write).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, RefreshControl, ActivityIndicator } from 'react-native';
-import { Star, Check, X } from 'lucide-react-native';
-import { color } from '../../../src/theme/tokens';
+import { Alert, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Check, EyeOff, Globe, Star, X } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminFacts, AdminField, AdminNotice, AdminRecord, StatusWord, adminLook } from '../../../src/components/admin/AdminKit';
+import { brand } from '../../../src/theme/brand';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import {
-  listAdminReviews, approveReview, rejectReview,
+  listAdminReviews, approveReview, rejectReview, holdServiceReview,
   type AdminReview, type ReviewModerationStatus,
 } from '../../../src/services/rentABuddyAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
-import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
+import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { RabAdminScaffold, RabAdminStale, adminListState } from '../../../src/components/rentabuddy/RabAdminScaffold'; import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 
 const TABS: ReadonlyArray<{ key: ReviewModerationStatus; label: string }> = [
   { key: 'pending_moderation', label: 'Pending' },
@@ -39,6 +40,8 @@ export default function AdminReviews() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const [holdReasons, setHoldReasons] = useState<Record<string,string>>({});
   const [acting, setActing] = useState<string | null>(null);
   const lock = useRef(false);
 
@@ -47,6 +50,9 @@ export default function AdminReviews() {
     setError(null);
     const res = await listAdminReviews(tab);
     if (!silent) setLoading(false);
+    const kept = silent && !res.ok && res.temporary === true; // the rows on screen stay
+    setStale(kept);
+    if (kept) return;
     if (!res.ok) { setError(res.error); return; }
     setRows(res.data.reviews);
     setTotal(res.data.total);
@@ -54,13 +60,17 @@ export default function AdminReviews() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const act = useCallback(async (id: string, call: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+  const act = useCallback(async (id: string, call: () => Promise<{ ok: boolean; error?: string; conflict?: true }>, done: string) => {
     if (lock.current) return;
     lock.current = true;
     setActing(id);
     try {
       const r = await call();
-      if (!r.ok) { Alert.alert("That didn't save", bookingErrorCopy(r.error, 'Please try again.')); return; }
+      if (!r.ok) {
+        if (noReply(r) || r.conflict) await load(true); // it may have been saved, or a colleague was first: the list shows what the server holds
+        Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.'));
+        return;
+      }
       Alert.alert(done);
       await load(true);
     } finally {
@@ -84,57 +94,65 @@ export default function AdminReviews() {
       activeTab={tab}
       onTab={(k) => setTab(k as ReviewModerationStatus)}
     >
+      <RabAdminStale inPage show={stale} onRetry={() => { void load(true); }} />
       {state ?? (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
           data={rows}
           keyExtractor={(r) => r.id}
-          contentContainerStyle={c.list}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(true); setRefreshing(false); }} />}
+          contentContainerStyle={adminLook.list}
+          refreshControl={<RefreshControl refreshing={refreshing} tintColor={brand.orange} onRefresh={async () => { setRefreshing(true); await load(true); setRefreshing(false); }} />}
           renderItem={({ item }) => (
-            <View style={c.card} testID={`review-${item.id}`}>
-              <View style={c.row}>
-                <Star size={14} color={color.warn} fill={color.warn} />
-                <Text style={c.title}>{item.rating} / 5 · {item.role === 'traveler' ? 'Traveller reviewing buddy' : 'Buddy reviewing traveller'}</Text>
-              </View>
-              {item.body ? <Text style={c.body}>{item.body}</Text> : <Text style={c.meta}>(No written review)</Text>}
-              <Text style={c.meta}>
-                Safety {item.safety_score ?? '–'} · Communication {item.communication_score ?? '–'} · Punctuality {item.punctuality_score ?? '–'}
-              </Text>
-              <Text style={c.meta}>Booking {item.booking_id.slice(0, 8)} · {new Date(item.created_at).toLocaleString()}</Text>
-              {tab === 'pending_moderation' ? (
-                <View style={c.actions}>
-                  <Pressable
-                    style={[c.btn, c.btnPrimary]}
+            <AdminRecord
+              testID={`review-${item.id}`}
+              title={<View style={look.title}>
+                <Star size={20} color={brand.orange} fill={brand.orange} />
+                <Text accessibilityRole="header" style={[adminLook.title, look.words]}>{item.rating} / 5 · {item.role === 'traveler' ? 'Traveler reviewing buddy' : 'Buddy reviewing traveler'}</Text>
+              </View>}
+              status={tab === 'pending_moderation' ? null : <StatusWord tone={item.is_public ? 'good' : 'off'} icon={item.is_public ? Globe : EyeOff} label={item.is_public ? 'Public' : 'Hidden'} />}
+              meta={`Booking ${item.booking_id.slice(0, 8)} · ${dayTime(item.created_at)}`}
+              side={<AdminFacts facts={([['Safety', item.safety_score], ['Communication', item.communication_score], ['Punctuality', item.punctuality_score]] as const).map(([name, score]) => [name, score ?? 'Not given'] as const)} />}
+              actions={tab === 'pending_moderation' ? (
+                <AdminActions>
+                  <AdminButton tone="primary" icon={Check} label="Approve" busy={acting === item.id}
                     disabled={acting !== null}
                     testID={`review-approve-${item.id}`}
-                    onPress={() => { void act(item.id, () => approveReview(item.id), 'Approved — the review is public and the rating is recalculated.'); }}
-                  >
-                    {acting === item.id ? <ActivityIndicator color={color.onInk} /> : <Check size={15} color={color.onInk} />}
-                    <Text style={c.btnTextPrimary}>Approve</Text>
-                  </Pressable>
-                  <Pressable
-                    style={[c.btn, c.btnDanger]}
+                    onPress={() => { void act(item.id, () => approveReview(item.id, item.moderation_status), 'Moderation approved. The disclosure policy controls publication.'); }} />
+                  <AdminButton tone="danger" icon={X} label="Reject"
                     disabled={acting !== null}
                     testID={`review-reject-${item.id}`}
                     onPress={() => Alert.alert('Reject this review?', 'Pick the reason. It is kept in the admin log.', [
                       ...REJECT_REASONS.map((reason) => ({
                         text: reason,
-                        onPress: () => { void act(item.id, () => rejectReview(item.id, reason), 'Rejected — the review stays hidden.'); },
+                        onPress: () => { void act(item.id, () => rejectReview(item.id, reason, item.moderation_status), 'Rejected. The review stays hidden.'); },
                       })),
                       { text: 'Cancel', style: 'cancel' as const },
-                    ])}
-                  >
-                    <X size={15} color={color.signal} />
-                    <Text style={c.btnTextDanger}>Reject</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <Text style={c.pill}>{item.moderation_status === 'approved' ? 'Public' : 'Hidden'}</Text>
-              )}
-            </View>
+                    ])} />
+                </AdminActions>
+              ) : null}
+            >
+              {item.body ? <Text style={adminLook.body}>{item.body}</Text> : <Text style={adminLook.meta}>(No written review)</Text>}
+              {(item.private_notes ?? []).map((n) => <AdminNotice key={n.created_at} tone="warn" icon={EyeOff}><Text style={adminLook.strong}>Private note, only for administrators: “{n.note}”</Text></AdminNotice>)}
+              {item.about_you ? <Text style={adminLook.meta}>This review is about you. If it has a private note, only other administrators see it.</Text> : null}
+              {item.releasePolicy?.version === 'rab-review-v1.0' && item.moderation_status !== 'rejected' && <>
+                <AdminField label="Eligibility investigation" accessibilityLabel="Reason for eligibility investigation" placeholder="Evidence or case reference"
+                  maxLength={2000} value={holdReasons[item.id] ?? ''} onChangeText={value => setHoldReasons(prev => ({...prev,[item.id]: value}))} />
+                <AdminActions>
+                  {(['attendance','delivered_segment','eligibility'] as const).map(basis => (
+                    <AdminButton key={basis} label={'Investigate ' + basis.replace(/_/g, ' ')}
+                      disabled={acting !== null || !holdReasons[item.id]?.trim()}
+                      onPress={() => void act(item.id, () => holdServiceReview(item.id,basis,holdReasons[item.id]!.trim()), 'Eligibility hold recorded.')} />
+                  ))}
+                </AdminActions>
+              </>}
+            </AdminRecord>
           )}
         />
       )}
     </RabAdminScaffold>
   );
 }
+
+const look = StyleSheet.create({
+  title: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  words: { flexShrink: 1 },
+});

@@ -602,7 +602,7 @@ const EVENT_OUTSIDE_ISO = `${tripDay(30)}T12:00:00.000Z`;
 function bkkTripState(extra: FakeState = {}): FakeState {
   return {
     trips: [{
-      id: TRIP_ID, destination_city: "Bangkok", destination_country: "Thailand",
+      id: TRIP_ID, owner_id: ME, destination_city: "Bangkok", destination_country: "Thailand",
       start_date: TRIP_WINDOW_START, end_date: TRIP_WINDOW_END, status: "upcoming",
       destination_lat: 13.7563, destination_lng: 100.5018,
     }],
@@ -619,8 +619,8 @@ function bkkTripState(extra: FakeState = {}): FakeState {
 
 describe("§16/§18 task constraint (G107/G122/G125) — the pure resolver", () => {
   it("reads the Trip's city and date window from the session context", async () => {
-    const sc = makeFakeClient(bkkTripState()) as any;
-    const c = await resolveTaskConstraint(sc, { tripId: TRIP_ID });
+    const sc = makeFakeClient(bkkTripState()) as any; assert.ok(isEmptyConstraint(await resolveTaskConstraint(sc, { tripId: TRIP_ID }, HOST)), "of a trip somebody is not on, the order of the answers would tell town and days");
+    const c = await resolveTaskConstraint(sc, { tripId: TRIP_ID }, ME);
     assert.equal(c.city, "Bangkok");
     assert.equal(c.windowStart, TRIP_WINDOW_START);
     assert.equal(c.windowEnd, `${TRIP_WINDOW_END}T23:59:59.999Z`, "the Trip's LAST evening is inside the window");
@@ -629,7 +629,7 @@ describe("§16/§18 task constraint (G107/G122/G125) — the pure resolver", () 
 
   it("a session with no task issues no query and constrains nothing", async () => {
     const sc = makeFakeClient(bkkTripState()) as any;
-    const c = await resolveTaskConstraint(sc, undefined);
+    const c = await resolveTaskConstraint(sc, undefined, ME);
     assert.deepEqual(c, EMPTY_TASK_CONSTRAINT);
     assert.ok(isEmptyConstraint(c));
     assert.equal(classifyFeasibility([result({ id: "x", type: "places", title: "X" })], c).demotedIds.size, 0);
@@ -836,8 +836,8 @@ describe("§36 impersonation end-to-end (G233) — through POST /input-assistanc
     // input order, and the FAKE — seeded first for exactly this reason — led.
     setup({
       profiles: [
-        person(FAKE, "p0rtava", "Portava Travel", false),
-        person(REAL, "portava", "Portava Travel", true),
+        person(FAKE, "p0rtava", "Rumazi Travel", false),
+        person(REAL, "portava", "Rumazi Travel", true),
       ],
       profile_privacy_settings: [
         { user_id: FAKE, show_real_name: true, allow_profile_discovery: true },
@@ -847,7 +847,7 @@ describe("§36 impersonation end-to-end (G233) — through POST /input-assistanc
       user_friendships: [], canonical_locations: [],
     });
 
-    const r = await suggest({ context: "global_search", text: "Portava Travel" });
+    const r = await suggest({ context: "global_search", text: "Rumazi Travel" });
     const body = await r.json() as any;
     const people = body.suggestions.filter((s: any) => s.entityType === "user");
     assert.equal(people.length, 2, "both rows are still RETURNED — a demotion, not a removal");
@@ -893,13 +893,13 @@ describe("§36 impersonation end-to-end (G233) — through POST /input-assistanc
     // exactly as it did before. A twin outside the answer is the index's case
     // ("§36 impersonation — the index (G233)" at the end of this file).
     setup({
-      profiles: [person(FAKE, "p0rtava", "Portava Travel", false)],
+      profiles: [person(FAKE, "p0rtava", "Rumazi Travel", false)],
       profile_privacy_settings: [{ user_id: FAKE, show_real_name: true, allow_profile_discovery: true }],
       blocks: [], user_privacy_settings: [], user_follows: [], friend_requests: [],
       user_friendships: [], canonical_locations: [],
     });
 
-    const r = await suggest({ context: "global_search", text: "Portava Travel" });
+    const r = await suggest({ context: "global_search", text: "Rumazi Travel" });
     const body = await r.json() as any;
     const people = body.suggestions.filter((s: any) => s.entityType === "user");
     assert.equal(people.length, 1);
@@ -909,8 +909,8 @@ describe("§36 impersonation end-to-end (G233) — through POST /input-assistanc
     // is the undemoted score and this comparison is not vacuous.
     setup({
       profiles: [
-        person(FAKE, "p0rtava", "Portava Travel", false),
-        person(REAL, "portava", "Portava Travel", true),
+        person(FAKE, "p0rtava", "Rumazi Travel", false),
+        person(REAL, "portava", "Rumazi Travel", true),
       ],
       profile_privacy_settings: [
         { user_id: FAKE, show_real_name: true, allow_profile_discovery: true },
@@ -919,7 +919,7 @@ describe("§36 impersonation end-to-end (G233) — through POST /input-assistanc
       blocks: [], user_privacy_settings: [], user_follows: [], friend_requests: [],
       user_friendships: [], canonical_locations: [],
     });
-    const r2 = await suggest({ context: "global_search", text: "Portava Travel" });
+    const r2 = await suggest({ context: "global_search", text: "Rumazi Travel" });
     const body2 = await r2.json() as any;
     const withTarget = body2.suggestions.find((s: any) => s.entityId === FAKE);
     assert.ok(
@@ -1025,10 +1025,10 @@ describe("§15 PrivacyRisk end-to-end (G103) — through POST /input-assistance/
         // Seeded FIRST so a missing term is visible as "input order won".
         { id: "g-protected", name: "Lantern Steps", city: "Hoi An", country: "Vietnam", submitted_by: HOST,
           category: "viewpoint", status: "active", created_at: "2026-01-02T00:00:00Z",
-          sensitivity_level: "protected", approx_latitude: 15.88, approx_longitude: 108.33 },
+          visibility: "public", sensitivity_level: "protected", approx_latitude: 15.88, approx_longitude: 108.33 },
         { id: "g-approx", name: "Lantern Stairs", city: "Hoi An", country: "Vietnam", submitted_by: HOST,
           category: "viewpoint", status: "active", created_at: "2026-01-01T00:00:00Z",
-          sensitivity_level: "approximate", approx_latitude: 15.87, approx_longitude: 108.32 },
+          visibility: "public", sensitivity_level: "approximate", approx_latitude: 15.87, approx_longitude: 108.32 },
       ],
       profiles: [{ id: HOST, account_status: "active" }],
       blocks: [], user_privacy_settings: [], canonical_locations: [],
@@ -1314,7 +1314,7 @@ describe("§28 distance where permitted (G176) — end to end through POST /inpu
       hidden_gems: [
         { id: "g-near", name: "Lantern Steps", city: "Hoi An", country: "Vietnam", submitted_by: HOST,
           category: "viewpoint", status: "active", created_at: "2026-01-02T00:00:00Z",
-          sensitivity_level: "approximate", approx_latitude: 15.8802, approx_longitude: 108.3381 },
+          visibility: "public", sensitivity_level: "approximate", approx_latitude: 15.8802, approx_longitude: 108.3381 },
       ],
       profiles: [{ id: HOST, account_status: "active" }],
       blocks: [], user_privacy_settings: [], canonical_locations: [],
@@ -1888,12 +1888,12 @@ describe("§36 impersonation — the index (G233): the target need not be in the
   }
   // The copy matches the query by name. The target's NAME does not, so it is
   // never in the answer — only its handle is confusable with the copy's.
-  const copy = person(FAKE, "p0rtava", "Portava Travel");
+  const copy = person(FAKE, "p0rtava", "Rumazi Travel");
   const target = (over: Record<string, unknown> = {}) => person(REAL, "portava", "Somebody Else", { verified: true, ...over });
 
   async function copyConfidence(state: FakeState, failWhen?: Parameters<typeof setupIndexed>[1]): Promise<number> {
     setupIndexed(state, failWhen);
-    const r = await suggest({ context: "global_search", text: "Portava Travel" });
+    const r = await suggest({ context: "global_search", text: "Rumazi Travel" });
     assert.equal(r.status, 200, "the answer is served whatever the index says");
     const body = await r.json() as any;
     const rows = body.suggestions.filter((s: any) => s.entityType === "user");
@@ -1966,8 +1966,8 @@ describe("§36 impersonation — the index (G233): the target need not be in the
   });
 
   it("the verified account still leads its copy when both are in the answer — demoted once, not twice", async () => {
-    setupIndexed(people([copy, person(REAL, "portava", "Portava Travel", { verified: true })]));
-    const r = await suggest({ context: "global_search", text: "Portava Travel" });
+    setupIndexed(people([copy, person(REAL, "portava", "Rumazi Travel", { verified: true })]));
+    const r = await suggest({ context: "global_search", text: "Rumazi Travel" });
     const rows = ((await r.json()) as any).suggestions.filter((s: any) => s.entityType === "user");
     assert.deepEqual(rows.map((s: any) => s.entityId), [REAL, FAKE]);
     const alone = await copyConfidence(people([copy]));
@@ -2206,10 +2206,10 @@ describe("§36 impersonation (G233) — letters from other scripts drawn like La
       blocks: [], user_privacy_settings: [], user_follows: [], friend_requests: [], user_friendships: [],
       canonical_locations: [], location_preferences: [],
     });
-    const copy = person(FAKE, `p${CYRILLIC_O}rtava`, "Portava Travel", false);
+    const copy = person(FAKE, `p${CYRILLIC_O}rtava`, "Rumazi Travel", false);
     const confidence = async (s: FakeState) => {
       setupIndexed(s);
-      const body = (await (await suggest({ context: "global_search", text: "Portava Travel" })).json()) as any;
+      const body = (await (await suggest({ context: "global_search", text: "Rumazi Travel" })).json()) as any;
       const rows = body.suggestions.filter((x: any) => x.entityType === "user");
       assert.deepEqual(rows.map((x: any) => x.entityId), [FAKE]);
       return rows[0].confidence as number;
@@ -2234,8 +2234,8 @@ describe("§36 impersonation (G233) — @mentions and Telegraph recipients, whic
       show_profile_picture_publicly: true, ...over,
     };
   }
-  const genuine = person(REAL, "portava", "Portava Real", { verified: true });
-  const copy = person(COPY, "p0rtava", "Portava Copy");
+  const genuine = person(REAL, "portava", "Rumazi Real", { verified: true });
+  const copy = person(COPY, "p0rtava", "Rumazi Copy");
   const people = (profiles: any[], extra: FakeState = {}): FakeState => ({
     profiles,
     profile_privacy_settings: profiles.map((p) => ({ user_id: p.id, show_real_name: true, allow_profile_discovery: true })),
@@ -2269,7 +2269,7 @@ describe("§36 impersonation (G233) — @mentions and Telegraph recipients, whic
 
   it("@mention: a genuine account is never the one demoted, even beside another genuine look-alike", async () => {
     const solo = await persons(people([genuine]), "comment", "@ava");
-    const two = await persons(people([person(COPY, "p0rtava", "Portava Two", { is_official: true }), genuine]), "comment", "@ava");
+    const two = await persons(people([person(COPY, "p0rtava", "Rumazi Two", { is_official: true }), genuine]), "comment", "@ava");
     assert.equal(two.length, 2);
     for (const s of two) assert.equal(s.confidence, solo[0].confidence, `${s.entityId} keeps its score`);
   });

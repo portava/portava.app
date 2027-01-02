@@ -18,7 +18,7 @@ import { z } from "zod";
 import { sendError } from "../lib/http.js";
 import { evictGeocodeCacheKey } from "../lib/stamps/countryGeocoder.js";
 import { repairXXCatalogEntries, makeGeocodingResolver, countXXEntriesForCityKey } from "../lib/stamps/xxCatalogRepair.js";
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { errorText } from "../lib/logger.js";
 
 const router = Router();
 
@@ -270,7 +270,7 @@ router.put("/admin/repair_catalog", asyncHandler(async (req, res) => {
       { onConflict: "city_key" },
     );
     if (upsertErr) {
-      console.warn(`[repair_catalog] upsert failed for "${newKey}":`, upsertErr.message);
+      console.warn(`[repair_catalog] upsert failed for "${newKey}":`, errorText(upsertErr));
       continue;
     }
 

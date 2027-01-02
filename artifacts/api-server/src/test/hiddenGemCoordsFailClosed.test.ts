@@ -91,7 +91,7 @@ describe("reveal_after_save — an unreadable hidden_gem_saves is not 'not saved
 
 function acceptanceRows() {
   return {
-    trip_members: [{ trip_id: TRIP, user_id: CALLER, status: "accepted" }],
+    trip_members: [CALLER, OWNER].map((user_id) => ({ trip_id: TRIP, user_id, role: "member", status: "accepted" })),
     trip_plan_items: [{ id: "pi-1", trip_id: TRIP, source_type: "hidden_gem", source_id: GEM, creator_id: OWNER, location_is_private: false, privacy_scope: "crew" }],
   };
 }

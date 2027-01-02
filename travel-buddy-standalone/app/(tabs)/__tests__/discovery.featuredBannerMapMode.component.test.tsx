@@ -11,7 +11,8 @@
  */
 
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import DiscoveryHub from '../discovery.tsx';
 
 // ── react-native Proxy mock ───────────────────────────────────────────────────
@@ -191,11 +192,10 @@ jest.mock('../../../src/components/PlanPickerController', () => ({
 // ── Heavy sub-components ──────────────────────────────────────────────────────
 const Null = () => null;
 
-// The tabs receive discoveryHeader as listHeaderComponent and render it inside
-// their FlatList.  Rendering it from the stub keeps the header UI (including
-// the Featured banner) accessible without pulling in the tabs' native deps.
-const HeaderOnly = ({ listHeaderComponent }: { listHeaderComponent?: React.ReactElement | null }) =>
-  listHeaderComponent ?? null;
+// The tabs receive the rows above their list as `strips` and draw them inside it.
+// Drawing them from the stub keeps the Featured banner reachable without pulling
+// in the tabs' native deps (the real tabs: *.belowTheRows and ForYouTab.pullToRefresh).
+const HeaderOnly = ({ strips }: { strips?: React.ReactNode }) => strips || null;
 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/layover/LayoverModeSheet',         () => ({ LayoverModeSheet:         Null }));
@@ -207,7 +207,7 @@ jest.mock('../../../src/components/discovery/PlaceDetailSheet',       () => ({ P
 // The For You stub records the props it is given, so the test can see the view mode and the inset it was handed.
 const mockForYouProps: Array<Record<string, unknown>> = [];
 jest.mock('../../../src/components/discovery/ForYouTab', () => ({
-  ForYouTab: (props: Record<string, unknown>) => { mockForYouProps.push(props); return null; },
+  ForYouTab: (props: Record<string, unknown>) => { mockForYouProps.push(props); return props.strips || null; },
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/discovery/DestinationBar',         () => ({ DestinationBar:           Null }));
@@ -246,7 +246,7 @@ jest.mock('../../../src/services/discoveryLocalCache', () => ({
 }));
 
 // ── Constant ──────────────────────────────────────────────────────────────────
-const BANNER_A11Y_LABEL = "Featured by Portava — see this week's top picks";
+const BANNER_A11Y_LABEL = "Featured by Rumazi: see this week's top picks";
 
 describe('DiscoveryHub — map view is not covered by the Featured banner', () => {
   beforeEach(() => {
@@ -265,12 +265,38 @@ describe('DiscoveryHub — map view is not covered by the Featured banner', () =
     await act(async () => {});
     expect(mockForYouProps.at(-1)?.viewMode).toBe('map');
     expect(screen.queryByLabelText(BANNER_A11Y_LABEL)).toBeNull();
-    expect(screen.queryByText('Featured by Portava 🏆')).toBeNull();
+    expect(screen.queryByText('Featured by Rumazi')).toBeNull();
     expect(typeof mockForYouProps.at(-1)?.listTopInset).toBe('number');
 
     await fireEvent.press(screen.getByText('List'));
     await act(async () => {});
     expect(mockForYouProps.at(-1)?.viewMode).toBe('list');
     expect(screen.getByLabelText(BANNER_A11Y_LABEL)).toBeTruthy();
+  });
+
+  // Seen in the running app: the banner and the links lay on the cards that scrolled under them and hid their titles.
+  // They stand in the list now and leave with it. What still floats is the headline, and that goes up with the list.
+  it('hands the banner and the links to the list, and takes the headline up with it and back', async () => {
+    await render(<DiscoveryHub />);
+    await act(async () => {});
+    const chrome = () => screen.getByTestId('discovery-chrome');
+    const risen = () => StyleSheet.flatten(chrome().props.style).transform[0].translateY;
+    expect(within(chrome()).queryByTestId('discovery-list-strips')).toBeNull();
+    expect(within(chrome()).getByText('All of')).toBeTruthy();
+    expect(screen.getByTestId('discovery-list-strips')).toBeTruthy();
+
+    await fireEvent(screen.getByTestId('discovery-hero'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 375, height: 334 } } });
+    const inset = mockForYouProps.at(-1)?.listTopInset;
+    const scrollTo = async (y: number) => act(async () => { (mockForYouProps.at(-1)!.onListScroll as (y: number) => void)(y); });
+    expect(risen()).toBeCloseTo(0);
+    await scrollTo(60);
+    expect(risen()).toBe(-60);
+    await scrollTo(4000);
+    expect(risen()).toBeLessThan(-60);
+    expect(risen()).toBeGreaterThan(-334); // the search field stays
+    expect(mockForYouProps.at(-1)?.listTopInset).toBe(inset); // the list does not jump
+    expect(screen.getByLabelText(BANNER_A11Y_LABEL)).toBeTruthy(); // and nothing takes the rows away from a screen reader
+    await scrollTo(0);
+    await waitFor(() => expect(risen()).toBeCloseTo(0)); // it glides back
   });
 });

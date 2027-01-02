@@ -148,7 +148,7 @@ export function mapBudgetRefusal(record: Pick<MapBudgetRecord, "envelope">, budg
   if (budgetMinutes < MAP_BUDGET_FLOOR_MIN) {
     return {
       reason: "below_floor", certifiedUsableMinutes: certified,
-      message: `Below ${MAP_BUDGET_FLOOR_MIN} minutes Portava does not plan a trip out of the airport, so there is nothing to simulate.`,
+      message: `Below ${MAP_BUDGET_FLOOR_MIN} minutes Rumazi does not plan a trip out of the airport, so there is nothing to simulate.`,
     };
   }
   return null;

@@ -1,0 +1,15 @@
+#!/usr/bin/env node
+// Ask the API to record that a failed refund is not asked for again. It names what is still owed for it, and how much of that the
+// traveller was paid outside the payment provider. Pay the traveller first: no refund sends that much afterwards.
+// --after names the decision on record, for a refund that was given up before and is listed again.
+import { UUID, command } from "./financeCall.mjs";
+
+const { positional: [refund, ...rest], options, usage, ask } = command("give-up-refund <refund-uuid> --owed <minor units> --paid-outside <minor units, 0 when nothing was> --reason <why> [--after <decision-uuid>]", { owed: "minor", "paid-outside": "minor", reason: "reason", after: "uuid" });
+const outside = options["paid-outside"];
+if (!UUID.test(refund ?? "") || rest.length || options.owed === undefined || outside === undefined || outside > options.owed || !options.reason) usage();
+
+const r = await ask("/admin/rent-a-buddy/refunds/" + refund + "/give-up", { amountMinor: options.owed, paidOutsideMinor: outside, reason: options.reason, ...(options.after && { afterDecisionId: options.after }) });
+if (r.refundId !== refund.toLowerCase() || !r.decisionId || r.paidOutsideMinor !== outside) { console.error("The answer is not about this refund. Run this again."); process.exit(1); }
+const { refundId, decisionId, state, releasedMinor, paidOutsideMinor, currency, replayed, owedAgainMinor } = r;
+console.log(JSON.stringify({ refundId, decisionId, state, releasedMinor, paidOutsideMinor, currency, replayed, owedAgainMinor }));
+if (replayed && owedAgainMinor > 0) { console.error("Nothing new was recorded. This refund is owed again: to give it up once more, add --after " + decisionId + "."); process.exit(1); }

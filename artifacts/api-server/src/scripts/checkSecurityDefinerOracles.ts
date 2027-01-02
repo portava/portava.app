@@ -113,7 +113,7 @@ import { stripComments } from "./lib/stripComments.js";
  * concrete defect this closes (trip_proposal_tally reported as referenced by
  * nothing) and for why the marker requires BOTH halves of a transform.
  */
-import { transformedFunctionName } from "./lib/transformedFunction.js";
+import { transformedFunctionName, trailTitleReplacements } from "./lib/transformedFunction.js";
 import { DEFINER_EXECUTE_CLOSED_BY, findDefinerExecuteRegressions } from "./lib/definerClientExecuteWithdrawn.js";
 
 const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url).pathname;
@@ -175,6 +175,11 @@ const CREATE_TRIGGER = /\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER
 
 
 for (const { file, sql } of corpus) {
+  if (file === "src/migrations/4349_trail_title_history.sql") {
+    const installed = trailTitleReplacements(sql);
+    functionBodies.push(...installed);
+    transformedBodies += installed.length;
+  }
   for (const raw of splitStatements(stripSqlComments(sql))) {
     const stmt = raw.trim();
     if (!stmt) continue;

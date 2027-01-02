@@ -96,7 +96,7 @@ function fClient(state: FState = {}) {
     const p: any = new Proxy(t, { get(o, k) { if (k in o) return o[k as string]; if (k === "catch" || k === "finally") return undefined; return () => p; } });
     return p;
   }
-  return { from, db, reads, rpc: async () => ({ data: null, error: { message: "rpc not modelled" } }) } as any;
+  return { from, db, reads, rpc: async (fn?: string) => (fn === "notification_insert_unless_duplicate" ? { data: null, error: { code: "PGRST202", message: "this double models the store before the guarded-insert proposal" } } : { data: null, error: { message: "rpc not modelled" } }) } as any;
 }
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();

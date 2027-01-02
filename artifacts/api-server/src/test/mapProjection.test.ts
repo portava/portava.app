@@ -230,6 +230,12 @@ describe("coordinate contract", () => {
     assert.equal(projectEvent({ ...EVENT, location_lat: null, location_lng: null }, NOW), null);
   });
 
+  test("an event's day and hour are those of its place", () => {
+    const obj = projectEvent({ ...EVENT, location_name: "Bar Moga", location_lat: 35.66, location_lng: 139.7, starts_at: "2031-05-10T15:30:00Z" }, NOW)!;
+    assert.equal((obj.payload as any).timezone, "Asia/Tokyo");
+    assert.equal(obj.subtitle, "Bar Moga · 2031-05-11"); // half past midnight there
+  });
+
   test("a coordinate-less traveler or gem produces no object", () => {
     assert.equal(projectTraveler({ ...AREA_TRAVELER, lat: null }), null);
     assert.equal(projectGem({ ...GEM, lng: null }), null);

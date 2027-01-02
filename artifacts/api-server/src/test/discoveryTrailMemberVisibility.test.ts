@@ -19,11 +19,7 @@
  *          Trail does not resolve (age, trust, verified). Otherwise its HOST
  *          only, the posts' author exception. Friends, invitees and co-hosts
  *          are NOT resolved, as followers and trip members are not for posts.
- *   ROUTE  served to its owner; and to an ACCEPTED member of its trip
- *          (lib/http.ts requireTripMember, the rule migration 2334's RLS and
- *          GET /route-plans/:id both apply) when the plan is active or
- *          completed. Never to anyone else; a draft or cancelled plan only to
- *          its owner. Membership is resolved fail-closed.
+ *   ROUTE  only the owner can share or see a route inside a Trail.
  *
  * And the numbers a viewer is shown count only what that viewer is served:
  * GET …/:id's `memberCount` and §12 word, and GET …/trending's boolean.
@@ -71,7 +67,7 @@ const ago = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
 type Row = Record<string, any>;
 
 /** A PostgREST-shaped fake with a real `.or()`, per-table failures and a read log. */
-function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
+function makeDb(seed: Record<string, Row[]>, erroring: string[] = [], rowCaps: Record<string, number> = {}) {
   const tables: Record<string, Row[]> = {
     trails: [], content_trails: [], trail_follows: [], trail_reports: [], trail_edges: [],
     trail_health_snapshots: [], rank_events: [], blocks: [], posts: [], events: [],
@@ -95,6 +91,7 @@ function makeDb(seed: Record<string, Row[]>, erroring: string[] = []) {
       let out = store().filter((r) => filters.every((f) => f(r)));
       if (range) out = out.slice(range[0], range[1] + 1);
       if (limitN !== null) out = out.slice(0, limitN);
+      if (rowCaps[table] !== undefined) out = out.slice(0, rowCaps[table]);
       return out.map((r) => ({ ...r }));
     };
     const b: any = {
@@ -299,7 +296,7 @@ describe("E — an EVENT member is served per the product's public-read rule, el
   });
 });
 
-describe("R — a ROUTE member is served to its owner, and to its trip's accepted crew when active or completed", () => {
+describe("R — a route inside a Trail is private to its owner regardless of trip membership", () => {
   it("R1. every status × with and without a trip × owner, stranger, anonymous, crew, pending, invited, removed, trip owner", async () => {
     const viewers: Array<[string, string | null]> = [
       ["owner", OWNER], ["stranger", STRANGER], ["anonymous", null], ["accepted crew", CREW],
@@ -311,33 +308,52 @@ describe("R — a ROUTE member is served to its owner, and to its trip's accepte
       for (const tripId of [null, TRIP]) {
         const db = makeDb({ route_plans: [route({ status, trip_id: tripId })], ...CREW_ROWS() });
         for (const [who, viewer] of viewers) {
-          const crew = viewer === CREW || viewer === TRIP_OWNER;
-          const expected = viewer === OWNER || (tripId !== null && crew && (status === "active" || status === "completed"));
+          const expected = viewer === OWNER;
           const got = (await servedTo(db, [member("m-r", { source_type: "route", source_id: ROUTE, contributor_id: OWNER })], viewer)).length === 1;
           if (got !== expected) wrong.push(`${status}/${tripId ? "trip" : "no trip"} → ${who}: ${got ? "served" : "withheld"}`);
         }
       }
     }
-    assert.deepEqual(wrong, [], "the Trail disagreed with requireTripMember's crew");
+    assert.deepEqual(wrong, [], "only a route owner should see their route");
   });
 
-  it("R2. an unreadable trip_members withholds the trip route from every viewer but its owner, and is named", async () => {
+  it("R2. an unreadable trip_members does not affect route privacy", async () => {
     const m = [member("m-r", { source_type: "route", source_id: ROUTE, contributor_id: OWNER })];
     const db = makeDb({ route_plans: [route({ trip_id: TRIP })], ...CREW_ROWS() }, ["trip_members"]);
     const unread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, CREW, unread), []);
-    assert.deepEqual([...unread], ["trip_members"]);
+    assert.deepEqual([...unread], []);
     const ownerUnread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, OWNER, ownerUnread), ["m-r"]);
     assert.deepEqual([...ownerUnread], [], "the owner's own route needs no membership read");
   });
 
-  it("R3. an unreadable trips (the owner fallback) withholds the route from the trip owner, and is named", async () => {
+  it("R3. an unreadable trips (the owner fallback) cannot confer Trail access", async () => {
     const m = [member("m-r", { source_type: "route", source_id: ROUTE, contributor_id: OWNER })];
     const db = makeDb({ route_plans: [route({ trip_id: TRIP })], ...CREW_ROWS() }, ["trips"]);
     const unread = new Set<string>();
     assert.deepEqual(await servedTo(db, m, TRIP_OWNER, unread), []);
-    assert.deepEqual([...unread], ["trips"]);
+    assert.deepEqual([...unread], []);
+  });
+
+  it("keeps large batches private without reading membership, even under a response cap", async () => {
+    const routes = Array.from({ length: 66 }, (_, i) => route({ id: `route-${i}`, trip_id: `trip-${i}` }));
+    const links = routes.map(r => member(r.id, { source_type: "route", source_id: r.id, contributor_id: OWNER }));
+    const seed = {
+      route_plans: routes,
+      trips: routes.map(r => ({ id: r.trip_id, owner_id: CREW })),
+      trip_members: routes.map(r => ({ trip_id: r.trip_id, user_id: CREW, role: "member", status: "accepted" })),
+    };
+    const complete = makeDb(seed);
+    assert.deepEqual(await servedTo(complete, links, CREW), []);
+    assert.ok(!complete._reads.includes("trip_members"));
+
+    const capped = makeDb(seed, [], { trip_members: 32 });
+    const unread = new Set<string>();
+    const visible = await servedTo(capped, links, CREW, unread);
+    assert.deepEqual(visible, []);
+    assert.deepEqual([...unread], []);
+    assert.ok(!capped._reads.includes("trips") && !capped._reads.includes("trip_members"));
   });
 
   it("R4. no membership is read for a route no one but its owner could be served", async () => {
@@ -375,7 +391,7 @@ describe("X — attach and suggest: an actor may attach their OWN non-public con
     const ids = async (as: string) => (await call("GET", `/v1/discovery/trails/${T}/modules`, as)).body.modules
       .flatMap((m: any) => m.items.map((i: any) => i.sourceId));
     assert.deepEqual(await ids(OWNER), [ROUTE]);
-    assert.deepEqual(await ids(CREW), [], "a draft is not the crew's until it is accepted");
+    assert.deepEqual(await ids(CREW), [], "crew status grants no Trail access");
     assert.deepEqual(await ids(STRANGER), []);
   });
 
@@ -416,7 +432,7 @@ describe("V — revocation both ways, with no cache between reads", () => {
     const b = await call("GET", `/v1/discovery/trails/${T}/modules`, CREW);
     assert.equal(a.status, 200);
     assert.equal(a.text, b.text);
-    assert.deepEqual(a.body.modules[0].items.map((i: any) => i.id), ["m-e", "m-r"]);
+    assert.deepEqual(a.body.modules[0].items.map((i: any) => i.id), ["m-e"]);
 
     _setTestClient(makeDb(seed(), ["trip_members", "event_roles"]), true);
     const failed = await call("GET", `/v1/discovery/trails/${T}/modules`, CREW);
@@ -528,5 +544,109 @@ describe("G — public members are served byte for byte as before", () => {
       trending: { momentum: trending.momentum, items: trending.items, provenance: trending.momentumProvenance },
     });
     assert.equal(bytes, GOLDEN);
+  });
+});
+
+describe("P — a post member says where it was only as its author chose", () => {
+  it("P1. the place that groups it is withheld from others with the venue, and shown to its author", async () => {
+    const one = member("m1", { source_type: "post", source_id: POST });
+    const placeFor = async (mode: string, viewer: string | null, ids: Row) => {
+      const db = makeDb({
+        posts: [{ id: POST, author_id: HOST, visibility: "public", status: "active", post_status: "published", published_at: at(1000), location_privacy_mode: mode, content: "x", ...ids }],
+        places: [{ id: PLACE, name: "Synthetic place" }],
+      });
+      const [served] = await servableMembers(db, [one], viewer, NOW);
+      return served!.clusterPlaceId;
+    };
+    for (const ids of [{ canonical_place_id: PLACE }, { canonical_place_id: null, location_place_id: PLACE }]) {
+      for (const viewer of [STRANGER, null]) {
+        assert.equal(await placeFor("none", viewer, ids), PLACE, "control: a post that shows its place is grouped by it");
+        for (const mode of ["hidden", "city_only"]) assert.equal(await placeFor(mode, viewer, ids), null, mode);
+      }
+      assert.equal(await placeFor("hidden", HOST, ids), PLACE, "the author");
+    }
+  });
+});
+
+describe("M — a member added or made by somebody the viewer muted is not served to that viewer", () => {
+  const PLACE_2 = "33333333-3333-4333-8333-3333333333f2";
+  const post = { id: POST, author_id: HOST, visibility: "public", status: "active", post_status: "published", deleted_at: null, tombstoned_at: null, publish_at: null, trip_id: null, canonical_place_id: null, location_place_id: null };
+  const members = [
+    member("m-place", { source_type: "place", source_id: PLACE, contributor_id: null }),
+    member("m-post", { source_type: "post", source_id: POST, contributor_id: null }),
+    member("m-event", { contributor_id: null }),
+    member("m-added", { source_type: "place", source_id: PLACE_2, contributor_id: HOST }),
+    member("m-venue", { source_type: "place", source_id: PLACE_2, contributor_id: null }),
+  ];
+  const seed = (erroring: string[] = []) => makeDb({
+    trails: [trail()], content_trails: members, events: [event()], posts: [post],
+    discovery_places: [{ id: PLACE, submitted_by: HOST }, { id: PLACE_2, submitted_by: null }],
+    user_mutes: [{ muter_id: STRANGER, muted_id: HOST }],
+  }, erroring);
+
+  it("M1. places, posts and events of the muted person, and what they added, are left out for that viewer only", async () => {
+    const db = seed(), all = members.map((m) => m.id).sort();
+    assert.deepEqual(await servedTo(db, members, STRANGER), ["m-venue"]);
+    assert.deepEqual(await servedTo(db, members, FRIEND), all, "one viewer's mute reached another viewer");
+    assert.deepEqual(await servedTo(db, members, HOST), all, "the person themselves");
+    assert.deepEqual(await servedTo(db, members, null), all, "an anonymous reader has no mutes");
+  });
+
+  it("M2. the Trail's member count and lists follow the same rule", async () => {
+    const db = seed();
+    assert.equal((await getTrail(db, T, NOW, { viewerId: STRANGER })).memberCount, 1);
+    assert.equal((await getTrail(db, T, NOW, { viewerId: FRIEND })).memberCount, members.length);
+    const shown = (await getTrailModules(db, T, { viewerId: STRANGER, nowMs: NOW, pageSize: 8 })).modules.flatMap((m) => m.items.map((i) => i.id));
+    assert.deepEqual([...new Set(shown)], ["m-venue"]);
+  });
+
+  it("M3. an unreadable mute list withholds every member that names a person, and is named", async () => {
+    const unread = new Set<string>();
+    assert.deepEqual(await servedTo(seed(["user_mutes"]), members, FRIEND, unread), ["m-venue"]);
+    assert.deepEqual([...unread], ["user_mutes"]);
+  });
+});
+
+describe("S — a member made by somebody who is suspended or banned is served to nobody", () => {
+  // Both stand in user_account_states; profiles.account_status stays "active".
+  const PLACE_2 = "33333333-3333-4333-8333-3333333333f2";
+  const post = { id: POST, author_id: HOST, visibility: "public", status: "active", post_status: "published", deleted_at: null, tombstoned_at: null, publish_at: null, trip_id: null, canonical_place_id: null, location_place_id: null };
+  const members = [
+    member("m-place", { source_type: "place", source_id: PLACE, contributor_id: null }),
+    member("m-post", { source_type: "post", source_id: POST, contributor_id: null }),
+    member("m-event", { contributor_id: null }),
+    member("m-venue", { source_type: "place", source_id: PLACE_2, contributor_id: null }),
+  ], all = members.map((m) => m.id).sort();
+  const seed = (user_account_states: unknown, erroring: string[] = []) => makeDb({
+    trails: [trail()], content_trails: members, events: [event()], posts: [post],
+    discovery_places: [{ id: PLACE, submitted_by: HOST }, { id: PLACE_2, submitted_by: null }],
+    profiles: PEOPLE.map((id) => ({ id, account_status: "active", user_account_states: id === HOST ? user_account_states : [] })),
+  }, erroring);
+  const until = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+  for (const [what, states, shown] of [
+    ["suspended", [{ state: "suspended", expires_at: null }], ["m-venue"]],
+    ["suspended until tomorrow", [{ state: "suspended", expires_at: until(1) }], ["m-venue"]],
+    ["banned", [{ state: "banned", expires_at: null }], ["m-venue"]],
+    ["suspended until yesterday", [{ state: "suspended", expires_at: until(-1) }], all],
+  ] as const) {
+    it(`S1. ${what}`, async () => {
+      for (const viewer of [STRANGER, null]) assert.deepEqual(await servedTo(seed(states), members, viewer), shown, String(viewer));
+      assert.equal((await getTrail(seed(states), T, NOW, { viewerId: STRANGER })).memberCount, shown.length, "the Trail's member count");
+    });
+  }
+
+  it("S2. accounts that cannot be read, or come back without their restrictions, withhold what names a person, and are named", async () => {
+    for (const db of [seed([], ["profiles"]), seed(null)]) {
+      const unread = new Set<string>();
+      assert.deepEqual(await servedTo(db, members, STRANGER, unread), ["m-venue"]);
+      assert.deepEqual([...unread], ["profiles"]);
+    }
+  });
+
+  it("S3. the accounts of a page are read once", async () => {
+    const db = seed([]);
+    await servedTo(db, members, null);
+    assert.equal(db._reads.filter((table) => table === "profiles").length, 1);
   });
 });

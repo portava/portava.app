@@ -28,7 +28,7 @@ import LayoverDashboardScreen from '../[id].tsx';
 // ── expo-router ───────────────────────────────────────────────────────────────
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  Stack: { Screen: () => null },
+  Stack: { Screen: () => null }, router: { back: () => (global as any).__routerBack(), replace: (to: string) => (global as any).__routerReplace(to), canGoBack: () => true },
   useLocalSearchParams: () => ({ id: 'sess-1' }),
   useRouter: () => ({ push: (global as any).__routerPush, back: (global as any).__routerBack, replace: (global as any).__routerReplace }),
 }));

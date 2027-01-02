@@ -10,9 +10,11 @@
  * inputs (2763 outcomes, 2794 checkpoints) are read only under the
  * operational gate and named in `unread` otherwise. The answer is the one
  * write here and it is a kernel command: refused by name (503
- * TRIP_KERNEL_UNAVAILABLE) without the kernel; keyed by plan and answer, so
- * the same answer twice is a duplicate receipt and a different answer is a
- * new outcome row — corrections are new rows (2763), never edits. plan_id
+ * TRIP_KERNEL_UNAVAILABLE, recorded: false) without the kernel. The same 503
+ * without `recorded` means that the kernel's reply was lost: the answer may be
+ * stored. The same answer again as the person's newest one for this plan is
+ * that one, and any other is a new outcome row (answerKey): everybody answers for
+ * themselves, corrections are new rows (2763), never edits. `answer` is the one that stands. plan_id
  * carries no foreign key, so the route checks the plan is this trip's before
  * the kernel sees it.
  */
@@ -29,8 +31,8 @@ import { executeTripCommand, isTripKernelEnabled, TRIP_KERNEL_FLAG } from "../do
 import { liveEnvelope, readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js";
 import { buildTripMemoryProjection, buildTripPassportProjection, readPostTripInputs } from "../domain/trips/projections/TripPostTripProjections.js";
 import { reconciliationQuestions } from "../domain/trips/services/TripCloseout.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../domain/trips/policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withPlanTime } from "../server/trips/planItemTimes.js"; import { knownMoments } from "../domain/trips/services/PlanItemTime.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripPostTrip" });
@@ -82,23 +84,23 @@ router.post("/trips/:tripId/closeout/answers", asyncHandler(async (req, res) => 
   const parsed = AnswerSchema.safeParse(req.body ?? {});
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid answer"); return; }
   if (!(await isTripKernelEnabled(ctx.sc))) {
-    res.status(503).json({ ok: false, error: "degraded_unavailable", reason: "TRIP_KERNEL_UNAVAILABLE", detail: `${TRIP_KERNEL_FLAG} is off: an outcome is recorded only through the kernel` });
+    res.status(503).json({ ok: false, error: "degraded_unavailable", reason: "TRIP_KERNEL_UNAVAILABLE", recorded: false, detail: `${TRIP_KERNEL_FLAG} is off: an outcome is recorded only through the kernel` });
     return;
   }
   const { data: plan, error: pErr } = await ctx.sc.from("trip_plan_items")
-    .select("id, title, location_name, day_date, starts_at, ends_at, status, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, location_name, day_date, starts_at, ends_at, category, source_type, source_id, status, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("id", parsed.data.planId).eq("trip_id", ctx.tripId).is("removed_at", null).maybeSingle();
   if (pErr) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read"); return; }
   if (!plan) { sendError(res, "not_found", "Plan not found on this trip"); return; }
-  const shown = withholdPrivatePlanItems([plan as any], await planItemAccessFor(ctx.sc, ctx.tripId, ctx.userId))[0]; if (!shown) { sendError(res, "not_found", "Plan not found on this trip"); return; } // census-trips §81; §96: a plan its scope keeps from the caller is not theirs to find
+  const readable = withholdDecidedPlanItems([plan as any], await planItemAccessFor(ctx.sc, ctx.tripId, ctx.userId)); if (!readable) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read"); return; } const shown = readable[0]; if (!shown) { sendError(res, "not_found", "Plan not found on this trip"); return; } // census-trips §81; §96: a plan its scope keeps from the caller is not theirs to find
   // The question in the spec's own words, when the plan is one the closeout
   // would ask about; an answer for a plan already certain is a correction and
   // carries no question.
   const question = reconciliationQuestions({ today: "9999-12-31", planItems: [{ id: String(plan.id), title: shown.title ?? null, status: shown.status ?? null, dayDate: shown.day_date ?? null, locationName: shown.location_name ?? null }] })[0]?.question ?? null;
-  const occurredAt = plan.ends_at ?? plan.starts_at ?? (plan.day_date ? `${plan.day_date}T23:59:59.000Z` : new Date().toISOString());
-  const result = await executeTripCommand(ctx.sc, {
-    commandId: randomUUID(), tripId: ctx.tripId, actorUserId: ctx.userId, actorRole: "user",
-    idempotencyKey: parsed.data.idempotencyKey ?? `closeout:answer:${plan.id}:${parsed.data.answer}`,
+  const at = knownMoments((await withPlanTime(ctx.sc, ctx.tripId, plan as any)).plan_time); const occurredAt = at.endsAt ?? at.startsAt ?? (plan.day_date ? `${plan.day_date}T23:59:59.000Z` : new Date().toISOString());
+  const newest = await newestAnswer(ctx.sc, ctx.tripId, String(plan.id), ctx.userId); if (newest === undefined) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "Your earlier answer could not be read"); return; } if (newest?.outcome_type === parsed.data.answer) { res.status(201).json({ ok: true, tripId: ctx.tripId, planId: String(plan.id), answer: parsed.data.answer, question, outcome: newest, kernel: { version: await readTripVersion(ctx.sc, ctx.tripId), eventId: null, duplicate: true } }); return; }
+  const result = await executeTripCommand(ctx.sc, { commandId: randomUUID(), tripId: ctx.tripId, actorUserId: ctx.userId, actorRole: "user",
+    idempotencyKey: parsed.data.idempotencyKey ?? `closeout:answer:${plan.id}:${parsed.data.answer}:${ctx.userId}:${newest?.id ?? "first"}`,
     type: "RECORD_OUTCOME",
     payload: {
       outcome_type: parsed.data.answer, plan_id: String(plan.id), occurred_at: occurredAt,
@@ -112,8 +114,16 @@ router.post("/trips/:tripId/closeout/answers", asyncHandler(async (req, res) => 
     res.status(status).json({ ok: false, error: status === 403 ? "forbidden" : status === 503 ? "degraded_unavailable" : "invalid_payload", reason: result.reason, detail: result.detail });
     return;
   }
-  res.status(201).json({ ok: true, tripId: ctx.tripId, planId: String(plan.id), answer: parsed.data.answer, question, outcome: result.result, kernel: { version: result.version, eventId: result.eventId, duplicate: result.duplicate } });
+  const stands = result.duplicate ? await newestAnswer(ctx.sc, ctx.tripId, String(plan.id), ctx.userId) : null; if (stands === undefined) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "Your earlier answer could not be read"); return; } // an older tap that comes again does not undo a newer answer, and is told that one
+  res.status(201).json({ ok: true, tripId: ctx.tripId, planId: String(plan.id), answer: stands?.outcome_type ?? parsed.data.answer, question, outcome: stands ?? result.result, kernel: { version: result.version, eventId: result.eventId, duplicate: result.duplicate } });
 }));
 
 export default router;
 import { tripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+
+/** What this person answered last about this plan. Null: nothing yet. Undefined: it could not be read. */
+async function newestAnswer(sc: any, tripId: string, planId: string, userId: string): Promise<Record<string, any> | null | undefined> {
+  const { data, error } = await sc.from("trip_outcomes").select("*").eq("trip_id", tripId).eq("plan_id", planId).order("created_at", { ascending: false }).limit(500);
+  if (error) return undefined;
+  return ((data ?? []) as Array<Record<string, any>>).find((o) => o.evidence_json?.source === "closeout_answer" && o.evidence_json?.answered_by === userId) ?? null;
+}

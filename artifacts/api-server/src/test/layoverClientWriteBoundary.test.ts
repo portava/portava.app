@@ -298,14 +298,14 @@ describe("3620 and every later migration — no client-callable SECURITY DEFINER
   });
 });
 
-describe("the authorization contract states 3620's boundary, and catches the old one", () => {
+describe("the authorization contract keeps 3620's boundary (4399 also closed the reads), and catches the old one", () => {
   const contract = loadContract();
 
   for (const t of TABLES) {
-    it(`${t}: authenticated=SELECT, anon=nothing, no client-writable column`, () => {
+    it(`${t}: no client right at all since 4399, so no client-writable column`, () => {
       const e = contract.tables[t];
       assert.ok(e, `${t} is a contracted table`);
-      assert.deepEqual(e.tableGrants, { authenticated: ["SELECT"] });
+      assert.deepEqual(e.tableGrants, {});
       assert.deepEqual(e.insertCols, {});
       assert.deepEqual(e.updateCols, {});
     });

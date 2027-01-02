@@ -12,18 +12,20 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
   ScrollView,
-  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Calendar, Plus, MapPin, Check } from 'lucide-react-native';
+import { Modal } from './ui/Modal.tsx';
+import { CalendarPlus } from 'lucide-react-native';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
-import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { SHEET_PAD, SheetEnd, SheetHandle, SheetHeader, SheetLabel, SheetMessage, SheetSkeleton, sheetLook } from './ui/SheetParts.tsx';
+import { SheetNewTicket, SheetTicket } from './ui/SheetTicket.tsx';
+import { eventDay } from '../lib/eventDateTime.ts';
 import { listMyEvents, type EventListItem } from '../services/events.ts';
 import { freshToken as freshApiToken } from '../services/apiToken.ts';
-import { isSupabaseConfigured } from '../lib/supabase.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx'; import { spokenValue } from '../lib/spokenValue.ts';
 import type { MapsPlace } from '../lib/maps.ts';
 
 // ── API helpers ───────────────────────────────────────────────────────────────
@@ -113,11 +115,12 @@ export interface AddToEventSheetProps {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProps) {
-  const insets = useSafeAreaInsets();
 
   const [events, setEvents] = useState<EventListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState(false); // the list itself: then nothing is said about how many there are
+  const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState<string | null>(null); // eventId being submitted
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
 
@@ -125,7 +128,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
   useEffect(() => {
     if (!visible) return;
     setLoading(true);
-    setError(null);
+    setError(null); setUnread(false);
     setAddedIds(new Set());
     listMyEvents(30).then(async (result) => {
       if (result.ok && result.data) {
@@ -146,12 +149,12 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
           }
         }
       } else {
-        setError(result.message ?? 'Could not load events');
+        setUnread(true); setError(errorCopy(result.message, 'Your events could not be loaded.'));
       }
     }).catch(() => {
-      setError('Could not load events');
+      setUnread(true); setError('Your events could not be loaded.');
     }).finally(() => setLoading(false));
-  }, [visible, place?.id]);
+  }, [visible, place?.id, attempt]);
 
   const handleSelectEvent = useCallback(async (event: EventListItem) => {
     if (!place || submitting) return;
@@ -164,7 +167,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
         onClose();
       }, 800);
     } else {
-      setError(result.message ?? 'Could not add to event');
+      setError(errorCopy(result.message, 'Could not add to event'));
     }
   }, [place, submitting, onClose]);
 
@@ -180,101 +183,46 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-        <View style={s.grab} />
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
+      <View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader
+          title="Add to Event" onClose={onClose} closeLabel="Close Add to Event"
+          subtitle={place ? [place.name, place.city].filter(Boolean).join(', ') : null}
+        />
 
-        {/* Header */}
-        <View style={s.head}>
-          <Calendar size={18} color={color.signal} />
-          <Text style={s.title}>Add to Event</Text>
-          <View style={{ flex: 1 }} />
-          <Pressable onPress={onClose} hitSlop={layout.hitSlop} style={s.xBtn}>
-            <X size={18} color={color.ink} />
-          </Pressable>
-        </View>
+        {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
 
-        {/* Place preview */}
-        {place && (
-          <View style={s.preview}>
-            <View style={s.previewIcon}>
-              <MapPin size={16} color={color.onInk} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.previewTitle} numberOfLines={1}>{place.name}</Text>
-              {place.city ? (
-                <Text style={s.previewMeta} numberOfLines={1}>{place.city}</Text>
-              ) : null}
-            </View>
-          </View>
-        )}
-
-        {error ? <Text style={s.error}>{error}</Text> : null}
-
-        <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: space.sm }}>
+        <ScrollView style={s.body} showsVerticalScrollIndicator={false}>
           {loading ? (
-            <ActivityIndicator color={color.signal} style={{ marginVertical: space.xl }} />
-          ) : events.length === 0 && !loading ? (
-            <View style={s.emptyWrap}>
-              <Text style={s.emptyText}>
-                No upcoming events. Create one to attach this place.
-              </Text>
-            </View>
+            <SheetSkeleton rows={3} round={false} face={64} label="Loading your events" />
+          ) : unread ? (
+            <View style={s.again}><TryAgain onPress={() => setAttempt((n) => n + 1)} /></View>
+          ) : events.length === 0 ? (
+            <SheetMessage icon={CalendarPlus} title="No upcoming events." text="Create one to attach this place." />
           ) : (
             <>
-              <Text style={s.sectionLabel}>Your upcoming events</Text>
+              <SheetLabel style={s.first}>Your upcoming events</SheetLabel>
               {events.map((event) => {
                 const isAdded = addedIds.has(event.id);
                 const isSubmitting = submitting === event.id;
+                const when = [event.startsAt && eventDay(event.startsAt, event.timezone, { month: 'short', day: 'numeric', year: 'numeric' }), event.city].filter(Boolean).join(', ');
                 return (
-                  <Pressable
+                  <SheetTicket
                     key={event.id}
-                    style={({ pressed }) => [
-                      s.eventRow,
-                      (isAdded) && s.eventRowAdded,
-                      pressed && { opacity: layout.pressedOpacity },
-                    ]}
+                    title={event.title} sub={when || null}
+                    state={isAdded ? 'done' : 'add'} busy={isSubmitting}
+                    accessibilityLabel={event.title} accessibilityValue={spokenValue(when)} accessibilityState={{ selected: isAdded, busy: isSubmitting }}
                     onPress={() => handleSelectEvent(event)}
                     disabled={!!submitting || isAdded}
-                  >
-                    <View style={s.eventIcon}>
-                      <Calendar size={14} color={isAdded ? color.success : color.signal} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.eventTitle} numberOfLines={1}>{event.title}</Text>
-                      {event.startsAt ? (
-                        <Text style={s.eventMeta} numberOfLines={1}>
-                          {new Date(event.startsAt).toLocaleDateString(undefined, {
-                            month: 'short', day: 'numeric', year: 'numeric',
-                          })}
-                          {event.city ? ` · ${event.city}` : ''}
-                        </Text>
-                      ) : event.city ? (
-                        <Text style={s.eventMeta} numberOfLines={1}>{event.city}</Text>
-                      ) : null}
-                    </View>
-                    {isSubmitting ? (
-                      <ActivityIndicator size="small" color={color.signal} />
-                    ) : isAdded ? (
-                      <Check size={16} color={color.success} />
-                    ) : null}
-                  </Pressable>
+                  />
                 );
               })}
             </>
           )}
-
-          {/* Create new event row */}
-          <Pressable
-            style={({ pressed }) => [s.createRow, pressed && { opacity: layout.pressedOpacity }]}
-            onPress={handleCreateEvent}
-          >
-            <View style={s.createIcon}>
-              <Plus size={14} color={color.onInk} />
-            </View>
-            <Text style={s.createText}>Create new event</Text>
-          </Pressable>
+          <SheetNewTicket label="Create new event" onPress={handleCreateEvent} />
         </ScrollView>
+        <SheetEnd />
       </View>
     </Modal>
   );
@@ -283,60 +231,9 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,17,15,0.4)' },
-  sheet: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-    padding: space.lg, gap: space.md, ...shadow.float,
-  },
-  grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.title, color: color.ink, fontSize: 18 },
-  xBtn: {
-    width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2,
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-  },
-  preview: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, padding: space.sm,
-  },
-  previewIcon: {
-    width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2,
-    backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center',
-  },
-  previewTitle: { ...t.bodyStrong, color: color.ink },
-  previewMeta: { ...t.small, color: color.mute, fontSize: 11 },
-  error: { ...t.small, color: color.signal, fontWeight: '600' },
-  sectionLabel: {
-    ...t.small, fontWeight: '700', color: color.mute,
-    letterSpacing: 0.5, textTransform: 'uppercase', fontSize: 10,
-  },
-  eventRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, padding: space.md,
-  },
-  eventRowAdded: { borderColor: color.success + '60', backgroundColor: color.success + '08' },
-  eventIcon: {
-    width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2,
-    backgroundColor: color.signal + '15', alignItems: 'center', justifyContent: 'center',
-  },
-  eventTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  eventMeta: { ...t.small, color: color.mute, fontSize: 11 },
-  emptyWrap: { paddingVertical: space.xl, alignItems: 'center' },
-  emptyText: { ...t.body, color: color.mute, textAlign: 'center' },
-  createRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    borderRadius: radius.md, borderWidth: 1.5,
-    borderColor: color.signal + '50', borderStyle: 'dashed',
-    padding: space.md,
-  },
-  createIcon: {
-    width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2,
-    backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center',
-  },
-  createText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
+  sheet: { maxHeight: '85%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+  first: { paddingTop: 0, paddingBottom: space.md },
+  again: { paddingBottom: space.lg },
+  error: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: brand.strong, paddingHorizontal: SHEET_PAD, paddingBottom: space.md },
 });

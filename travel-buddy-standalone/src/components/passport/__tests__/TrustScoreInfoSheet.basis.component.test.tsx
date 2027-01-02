@@ -194,9 +194,9 @@ describe('TrustScoreInfoSheet — one standing vocabulary, the server\'s', () =>
 
     // "Preserve useful explanatory access": the sheet must still say what trust
     // means and what it is built from, not merely drop the table.
-    expect(screen.getByText('HOW IT WORKS')).toBeTruthy();
+    expect(screen.getByText('How it works')).toBeTruthy();
     expect(screen.getByText(/ID verification, passport stamps, account age/)).toBeTruthy();
-    expect(screen.getByText('WHAT A STANDING RESTS ON')).toBeTruthy();
+    expect(screen.getByText('What a standing rests on')).toBeTruthy();
   });
 
   it('does not report a trust outage as a standing basis', async () => {
@@ -222,7 +222,7 @@ describe('TrustScoreInfoSheet — one standing vocabulary, the server\'s', () =>
       />,
     );
 
-    expect(screen.getByText('HOW YOUR SCORE IS CALCULATED')).toBeTruthy();
+    expect(screen.getByText('How your score is calculated')).toBeTruthy();
     expect(screen.getByText('Profile complete')).toBeTruthy();
     // The band vocabulary is gone from this branch too (it never rendered here,
     // and must not arrive here as a "fix").

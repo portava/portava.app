@@ -42,7 +42,7 @@ async function landing(): Promise<string> {
 
 before(async () => {
   for (const k of ENV) delete process.env[k];
-  server = http.createServer(createRequestHandler(template, "Portava")); // the default renderer: serve.js loads qrcode itself
+  server = http.createServer(createRequestHandler(template, "Rumazi")); // the default renderer: serve.js loads qrcode itself
   await new Promise<void>((resolve, reject) => {
     server!.once("error", reject);
     server!.listen(0, "127.0.0.1", resolve);
@@ -71,7 +71,7 @@ describe("landing page: the supported install path", () => {
     const html = await landing();
     assert.match(html, /href="https:\/\/apps\.apple\.com\/app\/testflight\/id899247664"/);
     assert.match(html, /The iPhone invite link isn&#39;t open yet/);
-    assert.match(html, /Portava for Android isn&#39;t available to install yet/);
+    assert.match(html, /Rumazi for Android isn&#39;t available to install yet/);
     assert.doesNotMatch(html, /[A-Z_]+_PLACEHOLDER/, "every placeholder is filled");
   });
 
@@ -80,7 +80,7 @@ describe("landing page: the supported install path", () => {
     process.env.PORTAVA_ANDROID_INSTALL_URL = "https://play.google.com/store/apps/details?id=com.passporttravelbuddy.app&hl=en";
     try {
       const html = await landing();
-      assert.match(html, /<a class="store-button primary" href="https:\/\/testflight\.apple\.com\/join\/AbC123xy" rel="noopener">Open the Portava invite in TestFlight<\/a>/);
+      assert.match(html, /<a class="store-button primary" href="https:\/\/testflight\.apple\.com\/join\/AbC123xy" rel="noopener">Open the Rumazi invite in TestFlight<\/a>/);
       assert.match(html, /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.passporttravelbuddy\.app&amp;hl=en"/);
       assert.doesNotMatch(html, /isn&#39;t open yet|isn&#39;t available/);
     } finally {
@@ -97,7 +97,7 @@ describe("landing page: the supported install path", () => {
         assert.equal(installLink("ios"), null, v);
       }
       process.env.PORTAVA_IOS_INSTALL_URL = "https://expo.dev/accounts/travel-buddy1/projects/travel-buddy/builds/0f";
-      assert.equal(installLink("ios")?.label, "Install the Portava iPhone build");
+      assert.equal(installLink("ios")?.label, "Install the Rumazi iPhone build");
     } finally {
       delete process.env.PORTAVA_IOS_INSTALL_URL;
     }

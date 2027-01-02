@@ -34,7 +34,7 @@
  *     (routes/posts.ts) — the exact code /media/upload runs: kind sniffed from
  *     the bytes, EXIF/GPS strip + orientation + thumbnail + feed variant for
  *     images (fail-closed), container location scrub + probe for video
- *     (fail-closed), stored at <caller id>/<ts>.<ext>, media_assets recorded.
+ *     (fail-closed), stored at <caller id>/<upload id>.<ext>, media_assets recorded.
  *     The answer is /media/upload's 201, so POST /threads/:id/media and every
  *     reader are unchanged.
  *   • Parts are removed after a successful assemble and after a content refusal;
@@ -52,14 +52,14 @@ import {
   RESUMABLE_CHUNK_BYTES,
   assembleParts,
   listParts,
-  mintPartUploadUrls,
+  mintPartUploadUrls, partName,
   partPathFor,
   partSizeFor,
   summarizeParts,
-  type StorageBucketLike,
+  type SessionSummary, type StorageBucketLike,
 } from "../lib/postcardMediaTransport.js";
 import { storeVerifiedMediaUpload } from "./posts.js";
-import { MESSAGE_PARTS_PREFIX } from "../lib/messageMediaPartsSweep.js";
+import { MESSAGE_PARTS_PREFIX } from "../lib/messageMediaPartsSweep.js"; import { computePHash, imageDimensions, sniffMedia } from "../lib/mediaProcessing.js"; import { probeVideoContainer, probedDurationSeconds } from "../lib/videoProbe.js";
 
 const router = Router();
 
@@ -144,7 +144,7 @@ router.post(
       sendError(res, "upstream_error", "We couldn't read the upload's progress. Please try again.");
       return;
     }
-    const summary = summarizeParts(listed.parts, session.totalBytes, RESUMABLE_CHUNK_BYTES);
+    const summary = summarizeParts(listed.parts, session.totalBytes, RESUMABLE_CHUNK_BYTES); if (summary.received.length === 0 && !await countStored(bucket, session, summary)) { sendError(res, "upstream_error", "We couldn't read the upload's progress. Please try again."); return; }
     const minted = await mintPartUploadUrls(bucket, session.storagePath, summary.missing);
     if (!minted.ok) {
       req.log?.error?.({ err: minted.failure.message }, "message upload session: signing failed");
@@ -174,13 +174,13 @@ router.post(
     const ctx = await preamble(req, res);
     if (!ctx) return;
     const { sc, user, session, bucket } = ctx;
-    // One assembled upload spends one unit of /media/upload's own budget.
+    // One assembled upload spends one unit of /media/upload's own budget; a repeat too, since it reads the whole file.
     const guard = await guardUploadRequest(sc, user.id);
     if (!guard.ok) {
       if (guard.failure.code === "rate_limited") res.setHeader("Retry-After", Math.ceil(guard.failure.retryAfterMs / 1000).toString());
       sendError(res, guard.failure.code, guard.failure.message);
       return;
-    }
+    } if (await answerFinishedUpload(res, bucket, session)) return;
     const assembled = await assembleParts(bucket, session.storagePath, session.totalBytes, session.kind, RESUMABLE_CHUNK_BYTES);
     if (!assembled.ok) {
       const f = assembled.failure;
@@ -197,7 +197,7 @@ router.post(
       sendError(res, "upstream_error", "We couldn't finish the upload. Please try again.");
       return;
     }
-    await storeVerifiedMediaUpload(req, res, sc, user, assembled.buffer, session.mimeType);
+    await storeVerifiedMediaUpload(req, res, sc, user, assembled.buffer, session.mimeType, session.storagePath.split("/").pop());
     // Stored (201) or refused for its CONTENT (400): the parts are no longer needed.
     // Any other answer (a storage outage) keeps them, so the client's retry re-assembles.
     if (res.statusCode === 201 || res.statusCode === 400) {
@@ -223,3 +223,57 @@ router.delete(
 );
 
 export default router;
+
+// ── An upload that was finished already ──────────────────────────────────────
+// Its parts are gone, and what they made is stored at <caller id>/<upload id>.<ext>. The stored file itself says what the
+// first answer was, so nothing has to be kept beside it, and a file that was deleted since is not promised.
+
+/** The names of the stored file and its smaller versions. An unreadable listing is not "none". */
+async function storedNames(bucket: StorageBucketLike, partsBase: string): Promise<{ ok: false } | { ok: true; folder: string; names: string[]; original: string | null }> {
+  const [, folder, uploadId] = partsBase.split("/") as [string, string, string];
+  const listed = await bucket.list(folder, { limit: 100, search: uploadId }).catch(() => null);
+  if (!listed || listed.error || !Array.isArray(listed.data)) return { ok: false };
+  const names = listed.data.map((o) => o.name).filter((name) => name.startsWith(`${uploadId}.`));
+  return { ok: true, folder, names, original: names.find((name) => /^[^.]+\.[a-z0-9]+$/i.test(name)) ?? null };
+}
+
+/** For a session without parts: a finished upload counts as complete, so that nothing is sent again. False: Storage could not be read. */
+async function countStored(bucket: StorageBucketLike, session: Session, summary: SessionSummary): Promise<boolean> {
+  const stored = await storedNames(bucket, session.storagePath);
+  if (!stored.ok) return false;
+  if (stored.original) Object.assign(summary, summarizeParts(summary.missing.map((i) => ({ name: partName(i), size: partSizeFor(i, session.totalBytes) })), session.totalBytes));
+  return true;
+}
+
+/** Answers a finish that is asked for again. True when it has answered. No parts are left after a finished upload. */
+async function answerFinishedUpload(res: any, bucket: StorageBucketLike, session: Session): Promise<boolean> {
+  const listed = await listParts(bucket, session.storagePath);
+  if (!listed.ok || listed.parts.length > 0) return false; // assemble reads them, or says that it cannot
+  const earlier = await earlierAnswer(bucket, session);
+  if (!earlier.ok) sendError(res, "upstream_error", "We couldn't finish the upload. Please try again.");
+  else if (earlier.answer) res.status(201).json(earlier.answer);
+  return !earlier.ok || earlier.answer !== null;
+}
+
+/** The answer of the first assemble, in the shape of storeVerifiedMediaUpload. Null when nothing of this kind is stored. */
+async function earlierAnswer(bucket: StorageBucketLike, session: Session): Promise<{ ok: false } | { ok: true; answer: Record<string, unknown> | null }> {
+  const stored = await storedNames(bucket, session.storagePath);
+  if (!stored.ok) return stored;
+  if (!stored.original) return { ok: true, answer: null };
+  const file = await bucket.download(`${stored.folder}/${stored.original}`).catch(() => null);
+  if (!file || file.error || !file.data) return { ok: false };
+  const bytes = Buffer.from(await file.data.arrayBuffer());
+  if (sniffMedia(bytes)?.kind !== session.kind) return { ok: true, answer: null };
+  const image = session.kind === "image";
+  const video = image ? null : probeVideoContainer(bytes);
+  const size = image ? await imageDimensions(bytes) : video;
+  const path = `${stored.folder}/${stored.original}`;
+  const beside = (ending: string) => { const name = `${session.storagePath.split("/").pop()}${ending}`; return stored.names.includes(name) ? `${STORAGE_BUCKET}/${stored.folder}/${name}` : null; };
+  return {
+    ok: true,
+    answer: {
+      url: `${STORAGE_BUCKET}/${path}`, path, thumbnailUrl: beside(".thumb.jpg"), feedUrl: beside(".feed.jpg"), width: size?.width ?? null, height: size?.height ?? null,
+      processed: image, phash: image ? await computePHash(bytes) : null, durationSeconds: probedDurationSeconds(video),
+    },
+  };
+}

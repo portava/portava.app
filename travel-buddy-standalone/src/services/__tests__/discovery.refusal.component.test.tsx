@@ -39,6 +39,7 @@ const mockFreshToken = jest.fn(async (): Promise<string | null> => null);
 // per test.
 jest.mock('../apiToken', () => ({ freshToken: () => mockFreshToken() }));
 
+import { _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
 import {
   getDiscoveryPlaces,
   getDiscoveryCategoryCountsBatch,
@@ -49,6 +50,7 @@ import {
   getCommunityPlaces,
   searchUnified,
   getSearchSuggestions,
+  getSearchHistory,
   _resetDiscoveryClientCache,
 } from '../discovery.ts';
 
@@ -148,6 +150,67 @@ describe('getDiscoveryPlaces', () => {
 
 // ── getDiscoveryCategoryCountsBatch ──────────────────────────────────────────
 
+describe('Discovery city badge requests', () => {
+  beforeEach(() => _resetDiscoveryViewerScopeForTests());
+  afterEach(() => _resetDiscoveryViewerScopeForTests());
+  const plain = { radiusKm: 17, openNow: false, minRating: null };
+  it('uses one guest request and keeps only known, successfully counted categories', async () => {
+    mockFreshToken.mockResolvedValue(null);
+    nextResponse.body = { counts: { food: 0, places: 9, beaches: 3, events: -1, extra: 6 },
+      refusal: { class: 'transient_db', code: 'category_counts_partial',
+        route: 'GET /discovery/counts', coverage: 'partial', failedSources: ['beaches'] } };
+    const short = jest.fn(); // the batch reads no page, so a number that is missing takes no place away from the city sections
+    expect(await getDiscoveryCategoryCounts('Miami', plain, 'in_city', 'any', null, null, null, null, undefined, undefined, short)).toEqual({ food: 0, places: 9 });
+    expect(short).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('/discovery/counts?destination=Miami&radiusKm=17');
+  });
+
+  it('does not turn a refused guest count into zero or retry seven times', async () => {
+    mockFreshToken.mockResolvedValue(null);
+    nextResponse.body = { counts: { food: 0 }, refusal: UPSTREAM_REFUSAL };
+    expect(await getDiscoveryCategoryCounts('Miami', plain, 'in_city')).toEqual({});
+    expect(calls).toHaveLength(1);
+  });
+
+  it('uses the selected destination coordinates for guest batches and filtered category reads', async () => {
+    mockFreshToken.mockResolvedValue(null);
+    nextResponse.body = { counts: { places: 2 } };
+    await getDiscoveryCategoryCounts('Quito', plain, 'in_city', 'any', null, null, 0, -78.5);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('/discovery/counts?');
+    nextResponse.body = { places: [], total: 3 };
+    await getDiscoveryCategoryCounts('Quito', { ...plain, intentMode: 'quiet' }, 'near_me', 'custom', 19, 28, 0, -78.5);
+    expect(calls).toHaveLength(8);
+    for (const url of calls) {
+      const params = new URL(url).searchParams;
+      expect(params.get('lat')).toBe('0');
+      expect(params.get('lng')).toBe('-78.5');
+      expect(params.has('userLat')).toBe(false);
+      if (url !== calls[0]) {
+        expect(params.get('intentMode')).toBe('quiet');
+        expect(params.get('context')).toBe('near_me');
+        expect(params.get('customMinAge')).toBe('19');
+        expect(params.get('customMaxAge')).toBe('28');
+      }
+    }
+  });
+
+  it('keeps per-category gates for signed-in viewers, age, context and filters', async () => {
+    nextResponse.body = { places: [], total: 3 };
+    await getDiscoveryCategoryCounts('Miami', plain, 'in_city');
+    _resetDiscoveryViewerScopeForTests();
+    mockFreshToken.mockResolvedValue(null);
+    await getDiscoveryCategoryCounts('Miami', plain, 'in_city', 'custom', 18, 26);
+    await getDiscoveryCategoryCounts('Miami', plain, 'near_me');
+    await getDiscoveryCategoryCounts('Miami', { ...plain, openNow: true }, 'in_city');
+    await getDiscoveryCategoryCounts('Miami', { ...plain, minRating: 4 }, 'in_city');
+    await getDiscoveryCategoryCounts('Miami', { ...plain, sortBy: 'nearest' }, 'in_city');
+    expect(calls).toHaveLength(42);
+    expect(calls.every(url => url.includes('/discovery?'))).toBe(true);
+  });
+});
+
 describe('getDiscoveryCategoryCountsBatch', () => {
   it('reports a refused count set instead of returning {} as if the city had none', async () => {
     nextResponse = {
@@ -217,6 +280,19 @@ describe('getDiscoveryCategoryCounts (per-category fallback)', () => {
     }) as unknown as typeof fetch;
   }
 
+  it('keeps only nonnegative safe integer totals when tabs answer separately', async () => {
+    serveByCategory({
+      places: { places: [] },
+      food: { places: [], total: '9' },
+      nightlife: { places: [], total: -1 },
+      activities: { places: [], total: 0.5 },
+      events: { places: [], total: Number.MAX_SAFE_INTEGER + 1 },
+      beaches: { places: [], total: 0 },
+      transport: { places: [], total: 12 },
+    });
+    expect(await getDiscoveryCategoryCounts('Miami')).toStrictEqual({ beaches: 0, transport: 12 });
+  });
+
   it('OMITS a refused category rather than reporting it as a real zero', async () => {
     serveByCategory({
       food: { places: [], total: 0, destination: 'Miami', cached: false, refusal: COUNT_REFUSAL },
@@ -257,9 +333,47 @@ describe('getDiscoveryCategoryCounts (per-category fallback)', () => {
     expect(counts.nightlife).toBe(7);
   });
 
+  it('OMITS a 0 from a PARTIAL answer, and keeps the 0 of a complete one', async () => {
+    // One source failed and the others hold nothing. Nobody knows that the city has
+    // none, so the 0 is not a count (D-W10-S1-2: a partial without rows is never
+    // "nothing found"). The city board would print it as "None listed yet".
+    serveByCategory({
+      food: {
+        places: [], total: 0, destination: 'Miami', cached: false,
+        refusal: { ...COUNT_REFUSAL, code: 'overpass_unavailable', coverage: 'partial', failedSources: ['overpass'] },
+      },
+      beaches: { places: [], total: 0, destination: 'Miami', cached: false },
+    });
+    const soFar: object[] = [];
+    const counts = await getDiscoveryCategoryCounts('Miami', undefined, null, null, null, null, null, null, undefined,
+      (some) => soFar.push(some));
+    expect('food' in counts).toBe(false);
+    expect(soFar.length).toBeGreaterThan(0);
+    expect(soFar.filter((some) => 'food' in some)).toEqual([]);
+    expect(counts.beaches).toBe(0);
+  });
+
+  it('names each category whose page did not come whole, also when it has a number', async () => {
+    // The city sections are built from these pages, and a page leaves the cache when its tab is opened.
+    // So the round itself has to say what was short: refused, partial with rows, or not answered at all.
+    serveByCategory({
+      food: { places: [], total: 0, destination: 'Miami', cached: false, refusal: COUNT_REFUSAL },
+      nightlife: { places: [{ id: 'node/9' }], total: 7, destination: 'Miami', cached: false, refusal: { ...COUNT_REFUSAL, coverage: 'partial' } },
+    });
+    const serve = global.fetch;
+    global.fetch = jest.fn((url: string) => (String(url).includes('category=beaches') ? Promise.reject(new Error('offline')) : serve(url))) as unknown as typeof fetch;
+    const short: string[] = [];
+    const counts = await getDiscoveryCategoryCounts('Miami', undefined, null, null, null, null, null, null, undefined, undefined,
+      (category) => short.push(category));
+    expect(short.sort()).toEqual(['beaches', 'food', 'nightlife']);
+    expect(counts.nightlife).toBe(7);
+  });
+
   it('CONTROL: every category answering gives the full set — the positive control', async () => {
     serveByCategory({});  // all seven answer with a real, genuinely-empty body
-    const counts = await getDiscoveryCategoryCounts('Miami');
+    const short = jest.fn();
+    const counts = await getDiscoveryCategoryCounts('Miami', undefined, null, null, null, null, null, null, undefined, undefined, short);
+    expect(short).not.toHaveBeenCalled();
     expect(Object.keys(counts).sort()).toEqual(
       ['activities', 'beaches', 'events', 'food', 'nightlife', 'places', 'transport'],
     );
@@ -483,6 +597,29 @@ describe('the remaining Discovery collection routes', () => {
     const empty = await getSearchSuggestions('kopitiam');
     if (!empty.ok) throw new Error('unreachable');
     expect(empty.refusal).toBeUndefined();
+  });
+
+  it('getSearchSuggestions tells a read that failed on the way like a refused one, and a superseded one not at all', async () => {
+    const unread = { ok: true, groups: [], refusal: { coverage: 'nothing', route: 'GET /discovery/suggest' } };
+    nextResponse = { status: 503, body: {} };
+    expect(await getSearchSuggestions('kopitiam')).toMatchObject(unread);
+    global.fetch = jest.fn(() => Promise.reject(new TypeError('Failed to fetch'))) as unknown as typeof fetch;
+    expect(await getSearchSuggestions('kopitiam')).toMatchObject(unread);
+    global.fetch = jest.fn(() => Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' }))) as unknown as typeof fetch;
+    expect(await getSearchSuggestions('kopitiam')).toMatchObject({ ok: false, aborted: true });
+    mockFreshToken.mockResolvedValueOnce(null);
+    expect(await getSearchSuggestions('kopitiam')).toMatchObject(unread);
+  });
+
+  it('getSearchHistory says null when it could not be read, and an empty list only when there is none', async () => {
+    nextResponse = { status: 200, body: { history: [] } };
+    expect(await getSearchHistory()).toEqual([]);
+    nextResponse = { status: 500, body: { error: 'db_error' } };
+    expect(await getSearchHistory()).toBeNull();
+    nextResponse = { status: 200, body: {} };
+    expect(await getSearchHistory()).toBeNull();
+    global.fetch = jest.fn(() => Promise.reject(new TypeError('Failed to fetch'))) as unknown as typeof fetch;
+    expect(await getSearchHistory()).toBeNull();
   });
 });
 

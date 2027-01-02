@@ -159,7 +159,7 @@ before(async () => {
 after(async () => { await new Promise<void>((r) => server.close(() => r())); });
 
 async function tripReviews(rows: Record<string, any[]>) {
-  const c = db({ blocks: [], profile_privacy_settings: [], user_account_states: [], ...rows });
+  const c = db({ blocks: [], profile_privacy_settings: [], user_account_states: [], trip_members: [], trips: [{ id: TRIP, owner_id: F, visibility: "public", status: "completed" }], ...rows }); // a trip whose page is open
   _resetVerifiedBadgeFlagCache();
   _setTestClient(c, true);
   _setTestServiceClient(c);

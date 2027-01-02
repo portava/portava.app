@@ -13,7 +13,7 @@
  * skipped rather than fabricated — see auditReportAction's doc comment.
  */
 
-import { resolveContentOwnerDetailed, type ModerationMetadata } from "./contentOwner.js";
+import { resolveContentOwnerDetailed, type ModerationMetadata } from "./contentOwner.js"; import { reportsKeptFrom } from "./adminOwnCases.js";
 import { moderationActionReportLinkReady, MODERATION_REPORT_TRANSITIONS, type ModerationReportStatus } from "./moderationReportSnapshots.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,11 +21,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function logModerationAction(
   sc: any,
   targetUserId: string,
-  adminUserId: string,
+  adminUserId: string | null,
   actionType: string,
   reason: string | null,
   metadata?: ModerationMetadata,
-): Promise<{ ok: boolean; error?: string; id?: string }> {
+): Promise<{ ok: boolean; error?: string; code?: string; id?: string }> {
   // The row id is returned so an adjudicated trust charge can be keyed on it.
   // Without a stable key, a retried ban or a double-clicked Remove would charge
   // the user twice for one finding.
@@ -47,7 +47,7 @@ export async function logModerationAction(
     ...(metadata ? { metadata } : {}),
     ...(linkReport ? { report_id: reportId } : {}),
   }).select("id").maybeSingle();
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: error.message, code: error.code };
   return { ok: true, id: (data as any)?.id ?? undefined };
 }
 
@@ -81,7 +81,7 @@ export async function auditReportAction(
     targetId: string;
     adminUserId: string;
     actionType: string;
-    reason: string | null;
+    reason: string | null; /** What the decision replaces, where that has to be found again. */ replaces?: ModerationMetadata;
   },
 ): Promise<
   | { ok: true; audit: "recorded"; id?: string; ownerUserId: string; metadata: ModerationMetadata }
@@ -137,7 +137,7 @@ export async function auditReportAction(
     // metadata only: moderation_actions.report_id (3705) references moderation_reports.
     report_table: LEGACY_REPORTS_TABLE,
     target_type: opts.targetType,
-    target_id: opts.targetId,
+    target_id: opts.targetId, ...opts.replaces,
   };
 
   if (resolution.outcome === "lookup_failed") {
@@ -248,7 +248,7 @@ export type ActionReportLink =
 export async function checkActionReportLink(
   sc: any,
   rawReportId: unknown,
-  targetUserId: string,
+  targetUserId: string, adminId: string,
 ): Promise<ActionReportLink> {
   if (rawReportId === undefined || rawReportId === null) return { ok: true, reportId: null, metadata: undefined };
   if (typeof rawReportId !== "string" || !UUID_RE.test(rawReportId)) {
@@ -266,7 +266,7 @@ export async function checkActionReportLink(
     if (error) {
       return { ok: false, code: "degraded_unavailable", message: "The report this action cites could not be read right now, so nothing was changed. Please try again." };
     }
-    report = data;
+    report = data && (await reportsKeptFrom(sc, adminId, "moderation_reports", (q) => q.eq("id", reportId))).length > 0 ? null : data; // one that is kept from this administrator (lib/adminOwnCases.ts) does not exist for them: the same answer
   } catch {
     return { ok: false, code: "degraded_unavailable", message: "The report this action cites could not be read right now, so nothing was changed. Please try again." };
   }
@@ -310,7 +310,7 @@ export async function checkContentReportLink(
   sc: any,
   rawReportId: unknown,
   entityType: string,
-  entityId: string,
+  entityId: string, adminId: string,
 ): Promise<ActionReportLink> {
   if (rawReportId === undefined || rawReportId === null) return { ok: true, reportId: null, metadata: undefined };
   if (typeof rawReportId !== "string" || !UUID_RE.test(rawReportId)) {
@@ -327,7 +327,7 @@ export async function checkContentReportLink(
   if (!owner.ownerUserId) {
     return { ok: false, code: "conflict", message: "This content has no accountable owner, so a report about a person cannot be cited for it. Nothing was changed." };
   }
-  return checkActionReportLink(sc, rawReportId, owner.ownerUserId);
+  return checkActionReportLink(sc, rawReportId, owner.ownerUserId, adminId);
 }
 
 /**

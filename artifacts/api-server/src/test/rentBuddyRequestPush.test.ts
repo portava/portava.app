@@ -84,7 +84,7 @@ function makeFakeClient(state: FakeState = {}) {
       upsert(row: any) { pendingInsert = row; return b; },
       delete() { pendingDelete = true; return b; },
       eq(col: string, val: any)  { filters.push((r) => r[col] === val); filterLog.push(["eq", col, val]); return b; },
-      neq(col: string, val: any) { filters.push((r) => r[col] !== val); filterLog.push(["neq", col, val]); return b; },
+      neq(col: string, val: any) { filters.push((r) => r[col] !== val); filterLog.push(["neq", col, val]); return b; }, lte() { return b; },
       in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); filterLog.push(["in", col, vals]); return b; },
       contains(col: string, vals: any[]) {
         filters.push((r) => (vals as any[]).every((v) => ((r[col] ?? []) as any[]).includes(v)));
@@ -141,6 +141,7 @@ function makeFakeClient(state: FakeState = {}) {
 
   const client: any = {
     from: builder,
+    rpc: async (name:string) => { if (name==="settle_push_token") return {data:null,error:{code:"PGRST202",message:"a database without this function"}}; assert.equal(name,"rab_radar_claim");return {data:(state.rentBuddyProfiles??[]).filter(b=>b.status==="active"&&b.admin_status==="active"&&b.city===REQUEST.city&&b.categories?.includes(REQUEST.category)),error:null}; },
     auth: {
       getUser: async (token: string) => {
         if (token === FAKE_TOKEN) return { data: { user: { id: BUDDY1_ID } }, error: null };
@@ -286,7 +287,7 @@ describe("notifyEligibleBuddies", () => {
       const rows = svc.__inserted["push_retry_queue"] ?? [];
       assert.equal(rows.length, 2, "one retry-queue row per buddy");
 
-      const byUser = new Map(rows.map((r: any) => [r.user_id, r]));
+      const byUser = new Map<string, { tokens: string[] }>(rows.map((r: { user_id: string; tokens: string[] }) => [r.user_id, r] as const));
       assert.deepEqual(byUser.get(BUDDY1_ID)?.tokens, [TOKEN1]);
       assert.deepEqual(byUser.get(BUDDY2_ID)?.tokens, [TOKEN2]);
       for (const row of rows) {

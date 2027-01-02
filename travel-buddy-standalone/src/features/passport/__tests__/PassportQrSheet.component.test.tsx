@@ -50,10 +50,11 @@ jest.mock('../../../hooks/usePassportShare', () => ({
 }));
 
 // NOTE: exhaustive stub — PassportShareCard + CachedImage reach native image
-// caching; the sheet only mounts them, it does not assert on them.
+// caching; what the sheet hands to the card is recorded.
+const mockShareCard = jest.fn();
 jest.mock('../../../components/PassportShareCard', () => {
   const React = require('react');
-  return { PassportShareCard: React.forwardRef(() => null) };
+  return { PassportShareCard: React.forwardRef((props: unknown, _ref: unknown) => { mockShareCard(props); return null; }) };
 });
 // NOTE: exhaustive stub — CachedImage reaches native image caching; the sheet
 // only mounts it for the avatar and does not assert on it.
@@ -159,6 +160,37 @@ describe('PassportQrSheet — QR panel', () => {
   });
 });
 
+it('without a shown name the sheet says @handle once, and never "Traveler" (291)', async () => {
+  await render(<PassportQrSheet visible onClose={() => {}} username="ada" projection={buildQrProjection({ ...RICH_INPUT, name: null })} />);
+  expect(screen.getAllByText('@ada')).toHaveLength(1);
+  expect(screen.queryByText('Traveler')).toBeNull();
+});
+
+// ── The picture that is shared ────────────────────────────────────────────────
+
+describe('PassportQrSheet — the shared picture', () => {
+  it('gets the stamps as they were read: a number, or none when it is not known', async () => {
+    const view = await render(<PassportQrSheet visible onClose={() => {}} username="ada" projection={MINIMAL} stats={{ tripCount: 4, stampCount: null }} />);
+    expect(mockShareCard).toHaveBeenLastCalledWith(expect.objectContaining({ tripCount: 4, stampCount: null }));
+    await view.rerender(<PassportQrSheet visible onClose={() => {}} username="ada" projection={MINIMAL} stats={{ tripCount: 4, stampCount: 7 }} />);
+    expect(mockShareCard).toHaveBeenLastCalledWith(expect.objectContaining({ tripCount: 4, stampCount: 7 }));
+  });
+});
+
+describe('PassportQrSheet — Follow and Connect', () => {
+  it('are not on one\'s own passport, where they led nowhere, and work where they are given', async () => {
+    const own = await render(<PassportQrSheet visible onClose={() => {}} username="ada" projection={MINIMAL} />);
+    expect(own.queryByLabelText('Follow')).toBeNull();
+    expect(own.queryByLabelText('Connect')).toBeNull();
+    await own.unmount();
+    const onFollow = jest.fn(), onConnect = jest.fn();
+    await render(<PassportQrSheet visible onClose={() => {}} username="ada" projection={MINIMAL} onFollow={onFollow} onConnect={onConnect} />);
+    await fireEvent.press(screen.getByLabelText('Follow'));
+    await fireEvent.press(screen.getByLabelText('Connect'));
+    expect([onFollow.mock.calls.length, onConnect.mock.calls.length]).toEqual([1, 1]);
+  });
+});
+
 // ── Bump: affirmative confirmation only ──────────────────────────────────────
 
 describe('PassportQrSheet — Bump', () => {
@@ -178,18 +210,20 @@ describe('PassportQrSheet — Bump', () => {
     // Panel open, but nothing exchanged yet (no passive reveal).
     expect(screen.getByLabelText('Start Bump')).toBeTruthy();
     expect(onBumpConfirmed).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText('Passport shared')).toBeNull();
+    expect(screen.queryByText(/scan this code/)).toBeNull();
 
     // Step 1: arm the exchange — still no reveal.
     fireEvent.press(screen.getByLabelText('Start Bump'));
     await waitFor(() => expect(screen.getByLabelText('Confirm exchange')).toBeTruthy());
     expect(onBumpConfirmed).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText('Passport shared')).toBeNull();
+    expect(screen.queryByText(/scan this code/)).toBeNull();
 
     // Step 2: affirmative confirm — now (and only now) it reveals.
     fireEvent.press(screen.getByLabelText('Confirm exchange'));
-    await waitFor(() => expect(screen.getByLabelText('Passport shared')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/let the person you just met scan this code/)).toBeTruthy());
     expect(onBumpConfirmed).toHaveBeenCalledTimes(1);
+    // Nothing went to the other person: only their scan opens the passport.
+    expect(screen.queryByText(/shared/i)).toBeNull();
   });
 
   it('cancelling the exchange keeps the profile unshared', async () => {

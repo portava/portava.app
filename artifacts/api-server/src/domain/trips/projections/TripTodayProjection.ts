@@ -45,7 +45,7 @@
  * empty.
  */
 import { logger } from "../../../lib/logger.js";
-import { isFlagEnabled } from "../../../lib/featureFlags.js";
+import { isFlagEnabled, readFlagState } from "../../../lib/featureFlags.js";
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
 import { getCrewMap, CrewMapUnavailableError } from "../services/TripCrewLocationService.js";
 import {
@@ -65,12 +65,12 @@ import { noSource, ok as okLayer, unread, type Layer } from "./TripMapProjection
 import type { FreedomWindow } from "../invariants/TripFreedomEngine.js";
 import { nextRoutineOccurrence } from "../services/TripRoutineContext.js";
 import type { RoutineSummary } from "../invariants/TripRecurrence.js";
-import type { PhaseDecision } from "../services/TripOperationalPhase.js";
+import { currentLayover, type PhaseDecision } from "../services/TripOperationalPhase.js"; import { isLayoverRow, isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import type { HealthReason, TripHealthLevel } from "../services/TripHealth.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
-import { readTripStageAnchors, chooseTodayStage } from "../services/tripStageAnchors.js";
+import { withholdDecidedPlanItems, unreadPlanSources, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { momentsTold } from "../services/PlanItemTime.js";
+import { readTripStageAnchors, chooseTodayStage } from "../services/tripStageAnchors.js"; import { isAcceptedStatus, isEndedMembership, isPendingTripInvite, takesPartInTrip } from "../invariants/tripMembership.js";
 
 const log = logger.child({ mod: "tripTodayProjection" });
 
@@ -86,7 +86,7 @@ const ATTENDING_STATES = new Set(["going", "maybe", "interested"]);
 
 export interface TodayCurrentPlan {
   id: string; title: string | null; category: string | null; status: string | null;
-  startsAt: string | null; endsAt: string | null; locationName: string | null;
+  startsAt: string | null; endsAt: string | null; locationName: string | null; /** The session of the viewer's own layover when that is what runs now (census-trips TR425); null for every other plan, and while layovers are switched off. */ layoverSessionId: string | null;
 }
 export interface TodayNextCommitment {
   id: string; type: string; arriveBy: string; startsAt: string | null; placeId: string | null;
@@ -128,6 +128,8 @@ export interface TripTodayProjection extends TripProjectionEnvelope {
   decisionId: string;
   stageId: string | null;
   stageReading: string;
+  /** The trip's own zone, as the free windows state it ("UTC" when the trip has none): every time here is an instant, and the reader's phone may be in another zone. */
+  timezone: string | null;
   nowState: PhaseDecision;
   health: TripHealthLevel;
   healthReasons: HealthReason[];
@@ -188,11 +190,11 @@ export const TODAY_ANSWERS = {
  * is a gate boundary, so the crew map's schema belongs to that flag and the
  * Today builder's kernel-era reads do not.
  */
-async function readCrewSummary(sc: any, tripId: string, viewerId: string, memberRows: any[], nowMs: number): Promise<TodayCrewSummary> {
+export async function readCrewSummary(sc: any, tripId: string, viewerId: string, memberRows: any[], nowMs: number): Promise<TodayCrewSummary> {
   const crewSummary: TodayCrewSummary = {
-    total: memberRows.length,
-    accepted: memberRows.filter((m) => m.status == null || m.status === "accepted").length,
-    invited: memberRows.filter((m) => m.status === "invited").length,
+    total: memberRows.filter((m) => !isEndedMembership(m) && (!isAcceptedStatus(m) || isPendingTripInvite(m) || takesPartInTrip(m))).length, // a place that ended keeps its row, and a record of the trip is no place on it
+    accepted: memberRows.filter(takesPartInTrip).length,
+    invited: memberRows.filter((m) => m.status === "invited" || isPendingTripInvite(m)).length,
     featureEnabled: false, liveSharing: null, safeReturnActive: null, withLocation: null, detail: null,
   };
   if (await isFlagEnabled(sc, "trip_crew_map_enabled")) {
@@ -201,7 +203,7 @@ async function readCrewSummary(sc: any, tripId: string, viewerId: string, member
       // The builder's own clock, not the wall clock: this summary counts who
       // is live-sharing AS OF `nowMs`, and the crew map decides that with a
       // window on `expires_at`.
-      const map = await getCrewMap(sc, tripId, viewerId, nowMs);
+      const map = await getCrewMap(sc, tripId, viewerId, nowMs); if (map.onlyTheRecord) return { ...crewSummary, detail: "presence is for who is on the trip now; counts not read" };
       crewSummary.liveSharing = map.members.filter((m) => m.liveShareActive).length;
       crewSummary.safeReturnActive = map.members.filter((m) => m.safeReturnActive).length;
       crewSummary.withLocation = map.members.filter((m) => m.areaLabel !== null).length;
@@ -230,7 +232,7 @@ export async function buildTripTodayProjection(
   if (!gate.enabled) return refusalForGate(gate);
 
   // 1. The canonical version, FIRST.
-  const { data: trip, error: tripErr } = await sc.from("trips").select("id, version").eq("id", tripId).maybeSingle();
+  const { data: trip, error: tripErr } = await sc.from("trips").select("id, version, owner_id").eq("id", tripId).maybeSingle();
   if (tripErr) {
     log.warn({ err: tripErr.message, tripId }, "today: trip unreadable");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The trip could not be read" };
@@ -269,7 +271,7 @@ export async function buildTripTodayProjection(
 
   // §13: the opportunity projection composes the same health, freedom and pulse.
   let opportunities: Layer<ExecutableTripExperience>;
-  let opportunityDecisionId: string | null = null;
+  let opportunityDecisionId: string | null = null, reportsUnread = false; // the ideas are then left out, and unreadSources says why
   if (!pulseBuilt.ok) {
     opportunities = unread(`Opportunities need the Trip Pulse, which is unavailable (${pulseBuilt.reason})`);
   } else {
@@ -283,7 +285,7 @@ export async function buildTripTodayProjection(
       const od = acceptTripProjection(oppBuilt.projection, { acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, canonicalVersion, now: nowMs, metric: "TripOpportunityProjection" });
       if (!od.accepted) return { ok: false, reason: od.reason, message: `Opportunity projection refused: ${od.message}` };
       opportunities = okLayer(oppBuilt.projection.windows[0]?.executable ?? []);
-      opportunityDecisionId = oppBuilt.projection.decisionId;
+      opportunityDecisionId = oppBuilt.projection.decisionId; reportsUnread = oppBuilt.projection.sources.intelSnapshots === "unread";
     }
   }
 
@@ -306,18 +308,18 @@ export async function buildTripTodayProjection(
 
   const { data: items, error: iErr } = await sc
     .from("trip_plan_items")
-    .select("id, title, category, status, starts_at, ends_at, day_date, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, category, status, source_type, source_id, starts_at, ends_at, day_date, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("trip_id", tripId)
     .is("removed_at", null);
   if (iErr) {
     log.warn({ err: iErr.message, tripId }, "today: trip_plan_items unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   }
-  const visibleItems = withholdPrivatePlanItems((items ?? []) as any[], await planItemAccessFor(sc, tripId, viewerId)); // census-trips §81: a slot, not a place
-  const active = visibleItems.find((p) => p.id === health.phase.evidence.activePlanId) ?? null;
+  const planAccess = await planItemAccessFor(sc, tripId, viewerId); const ofViewer = ((items ?? []) as any[]).filter((p) => !isSomebodyElsesLayover(p, viewerId)); const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, ofViewer), planAccess); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; // census-trips §81: a slot, not a place. TR425: a layover is one person's day, so somebody else's is not in this one; asked of the rows as stored
+  const running = currentLayover(ofViewer, viewerId, nowMs), handsOver = running !== null && (await readFlagState(sc, "airport_mode_enabled")) !== "off"; const activeId = handsOver ? running.id : health.phase.evidence.activePlanId; const active = visibleItems.find((p) => p.id === activeId && (!isLayoverRow(p) || p.id === running?.id)) ?? null; // while their own runs, the trip hands over to it, whatever the phase clause says. With layovers switched off there is no page to lead into: it is then a plan like any other. One that ended after the phase was judged is not the current plan
   const currentPlan: TodayCurrentPlan | null = active ? {
     id: String(active.id), title: active.title ?? null, category: active.category ?? null, status: active.status ?? null,
-    startsAt: active.starts_at ?? null, endsAt: active.ends_at ?? null, locationName: active.location_name ?? null,
+    ...momentsTold(active), locationName: active.location_name ?? null, layoverSessionId: handsOver && typeof active.source_id === "string" ? active.source_id : null,
   } : null;
 
   const { data: commitments, error: cErr } = await sc
@@ -361,7 +363,7 @@ export async function buildTripTodayProjection(
     };
   }
 
-  const { data: members, error: mErr } = await sc.from("trip_members").select("user_id, status").eq("trip_id", tripId);
+  const { data: members, error: mErr } = await sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId);
   if (mErr) {
     log.warn({ err: mErr.message, tripId }, "today: trip_members unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The crew could not be read" };
@@ -393,9 +395,9 @@ export async function buildTripTodayProjection(
   // is not on the trip and is not alerted. Naming a finer set for the downstream
   // PLANS is TR150's, which stays W.
   const acceptedCrewIds = memberRows
-    .filter((m) => m.status == null || m.status === "accepted")
+    .filter(takesPartInTrip)
     .map((m) => String(m.user_id));
-  const crewSize = acceptedCrewIds.length || 1;
+  const crewSize = acceptedCrewIds.length || 1; const answering = new Set(memberRows.some((m) => m.user_id === (trip as any).owner_id) ? acceptedCrewIds : [...acceptedCrewIds, String((trip as any).owner_id)]); // an organizer without a row of their own is on the trip
 
   // §5.1's plan participant relation (`trip_plan_participants`, 2771), used
   // downstream rather than only stored (census-trips TR150). Until now
@@ -429,7 +431,7 @@ export async function buildTripTodayProjection(
       log.warn({ err: attErr.message, tripId }, "today: trip_plan_participants unreadable — plan parties fall back to the crew");
     } else {
       for (const a of ((attRows ?? []) as any[])) {
-        if (!ATTENDING_STATES.has(String(a.attendance_state).toLowerCase())) continue;
+        if (!ATTENDING_STATES.has(String(a.attendance_state).toLowerCase()) || !answering.has(String(a.user_id))) continue; // an answer outlives the place on the trip
         const list = attendanceByPlan.get(String(a.plan_id)) ?? [];
         list.push(String(a.user_id));
         attendanceByPlan.set(String(a.plan_id), list);
@@ -456,7 +458,7 @@ export async function buildTripTodayProjection(
     plans: visibleItems.map((p) => {
       const attending = attendanceByPlan.get(String(p.id)) ?? null;
       return {
-        id: String(p.id), title: p.title ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null,
+        id: String(p.id), title: p.title ?? null, ...momentsTold(p),
         weatherSensitive: looksWeatherSensitive(p.title, p.category === "activity" ? p.location_name : null),
         // A plan with no attendance ROW is not a plan nobody attends: 2771 is
         // written when someone answers, and silence on a crew-wide plan is the
@@ -515,6 +517,7 @@ export async function buildTripTodayProjection(
       decisionId: decision.decisionId,
       stageId: stage ? String(stage.id) : null,
       stageReading,
+      timezone: freedom.tripBounds?.timezone ?? null,
       nowState: health.phase,
       health: health.health,
       healthReasons: health.reasons,
@@ -534,7 +537,7 @@ export async function buildTripTodayProjection(
       pulseSignals,
       attention: health.attention,
       sensing: decideSensing({ phase: health.phase.phase, attentionMode: health.attention.mode, mustLeaveBy: nextCommitment?.mustLeaveBy ?? null, safeReturnActive: crewSummary.safeReturnActive, now: nowMs }),
-      unreadSources: attendanceUnread ? ["trip_plan_participants"] : [],
+      unreadSources: [...(attendanceUnread ? ["trip_plan_participants"] : []), ...(reportsUnread ? ["intel_state_snapshots"] : []), ...unreadPlanSources(planAccess, ofViewer)],
       answers: { ...TODAY_ANSWERS },
       derivedFrom: { healthSourceTripVersion: health.sourceTripVersion, freedomSourceTripVersion: freedom.sourceTripVersion },
     },

@@ -48,7 +48,7 @@ import {
   resolveOgImageBytes,
   renderOgImagePng,
 } from "../lib/ogImage.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { shareableCover, type CoverHolder } from "../lib/sharedCover.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js"; import { openTrips } from "../domain/trips/policies/tripView.js"; const CLOSED_STATES = ["draft", "cancelled", "archived"];
 
 const router = Router();
 
@@ -144,7 +144,7 @@ function buildOgHtml(opts: {
     imageWidth,
     imageHeight,
     noindex,
-    siteName = "Portava",
+    siteName = "Rumazi",
   } = opts;
 
   const robots = noindex ? "noindex, nofollow" : "index, follow";
@@ -205,15 +205,15 @@ function buildOgHtml(opts: {
 const GENERIC: Record<string, { title: string; description: string }> = {
   profile: {
     title: "Private Profile",
-    description: "This profile is private on Portava.",
+    description: "This profile is private on Rumazi.",
   },
   event: {
-    title: "Private Event on Portava",
-    description: "This event is invite-only on Portava.",
+    title: "Private Event on Rumazi",
+    description: "This event is invite-only on Rumazi.",
   },
   trip: {
-    title: "Private Trip on Portava",
-    description: "This trip is private on Portava.",
+    title: "Private Trip on Rumazi",
+    description: "This trip is private on Rumazi.",
   },
 };
 
@@ -244,7 +244,7 @@ interface ResolvedEntity {
      * image route. See lib/ogImage.ts for why a raw reference is useless to a
      * scraper.
      */
-    imageRef: string | null;
+    imageRef: string | null; /** Whose cover it must be for the image route to show it. Null for a profile, which has no image here. */ coverOf: CoverHolder | null;
     /** Profile handle, so the card can point at the passport OG image. */
     handle: string | null;
   } | null;
@@ -283,9 +283,9 @@ async function resolveEntity(
     return {
       path,
       publicCard: {
-        title: `${handle} on Portava`,
-        description: bio.slice(0, 200) || `Check out ${handle}'s travel passport on Portava.`,
-        imageRef: ((profile as any).avatar_url ?? null) as string | null,
+        title: `${handle} on Rumazi`,
+        description: bio.slice(0, 200) || `Check out ${handle}'s travel passport on Rumazi.`,
+        imageRef: ((profile as any).avatar_url ?? null) as string | null, coverOf: null,
         handle: ((profile as any).handle ?? null) as string | null,
       },
     };
@@ -302,13 +302,13 @@ async function resolveEntity(
       .eq("id", idSafe)
       .maybeSingle();
 
-    if (!ev) return PRIVATE_ENTITY(path);
+    if (!ev || (ev as any).host_id === null) return PRIVATE_ENTITY(path); // without a host it is open to nobody new
 
     // Only public events get real OG metadata; everything else gets the
     // generic private card.  Block check: a blocked host → fallback.
     const evVis = (ev as any).visibility as string ?? "invite_only";
     const isPublic = evVis === "public";
-    const hostBlocked = viewerId ? await blocked(sc, viewerId, (ev as any).host_id) : false;
+    const hostBlocked = CLOSED_STATES.includes((ev as any).state) || (viewerId ? await blocked(sc, viewerId, (ev as any).host_id) : false) || (await refusedOwners(sc, viewerId, [(ev as any).host_id], undefined, "event link")).size > 0; // or their account is closed
 
     if (!isPublic || hostBlocked) return PRIVATE_ENTITY(path);
 
@@ -318,9 +318,9 @@ async function resolveEntity(
     return {
       path,
       publicCard: {
-        title: `${(ev as any).title} · Portava`,
-        description: rawDesc.slice(0, 200) || `A public event${loc ? ` in ${loc}` : ""} on Portava.`,
-        imageRef: ((ev as any).cover_url ?? null) as string | null,
+        title: `${(ev as any).title} · Rumazi`,
+        description: rawDesc.slice(0, 200) || `A public event${loc ? ` in ${loc}` : ""} on Rumazi.`,
+        imageRef: ((ev as any).cover_url ?? null) as string | null, coverOf: { type: "event", id: (ev as any).id, ownerId: (ev as any).host_id },
         handle: null,
       },
     };
@@ -333,11 +333,11 @@ async function resolveEntity(
 
     const { data: trip } = await sc
       .from("trips")
-      .select("id, title, destination_city, destination_country, visibility, owner_id, cover_url, cover_image_width, cover_image_height, show_destination_city")
+      .select("id, title, destination_city, destination_country, visibility, owner_id, cover_url, cover_image_width, cover_image_height, show_destination_city, show_header_publicly, status, end_date, timezone")
       .eq("id", idSafe)
       .maybeSingle();
 
-    if (!trip) return PRIVATE_ENTITY(path);
+    if (!trip || CLOSED_STATES.includes((trip as any).status) || !(await openTrips(sc, viewerId, [trip as any])).has((trip as any).id)) return PRIVATE_ENTITY(path); // its page, which a closed account closes too
 
     // Only public trips get real OG metadata.
     const tripVis = (trip as any).visibility as string ?? "private";
@@ -355,9 +355,9 @@ async function resolveEntity(
     return {
       path,
       publicCard: {
-        title: `${(trip as any).title} · Portava`,
-        description: loc ? `A trip to ${loc} on Portava.` : "A trip shared on Portava.",
-        imageRef: ((trip as any).cover_url ?? null) as string | null,
+        title: `${(trip as any).title} · Rumazi`,
+        description: loc ? `A trip to ${loc} on Rumazi.` : "A trip shared on Rumazi.",
+        imageRef: ((trip as any).show_header_publicly === false ? null : (trip as any).cover_url ?? null) as string | null, coverOf: { type: "trip", id: (trip as any).id, ownerId: (trip as any).owner_id },
         handle: null,
       },
     };
@@ -418,9 +418,9 @@ router.get("/og/:type/:id", asyncHandler(async (req, res) => {
     return;
   }
 
-  // Public entity: brief cache so scrapers can share the same response, but
-  // short enough to pick up cover/avatar changes.
-  res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  // Without a sign-in: brief cache so scrapers can share the response, short enough to pick up cover/avatar
+  // changes. With one it may be a profile that only its owner, a friend or a follower may read: kept by nobody.
+  res.setHeader("Cache-Control", req.headers.authorization === undefined ? "public, max-age=60, stale-while-revalidate=300" : "private, no-store");
 
   /**
    * og:image never carries the stored reference itself — see lib/ogImage.ts.
@@ -471,7 +471,7 @@ router.get("/og/:type/:id/image.png", asyncHandler(async (req, res) => {
       // and can be cached hard.
       "Cache-Control": bytes
         ? "no-store, no-cache, must-revalidate"
-        : "public, max-age=600",
+        : req.headers.authorization === undefined ? "public, max-age=600" : "private, no-store", // signed in, the plain card can mean "blocked"
     }).send(png);
   };
 
@@ -490,7 +490,7 @@ router.get("/og/:type/:id/image.png", asyncHandler(async (req, res) => {
     const resolved = await resolveEntity(sc, type, idSafe, viewerId);
     if (!resolved.publicCard) { await sendPng(null); return; }
 
-    await sendPng(await resolveOgImageBytes(sc, resolved.publicCard.imageRef));
+    const { imageRef, coverOf } = resolved.publicCard; await sendPng(await resolveOgImageBytes(sc, coverOf && await shareableCover(sc, coverOf, imageRef))); // only a file that belongs to this event or trip (lib/sharedCover.ts)
   } catch (e: any) { rethrowAccountGateRefusal(e); // a banned / suspended viewer or an unreadable account state is refused (403 / 503, global handler), never answered with the generic card as if nobody had asked
     req.log?.warn?.({ err: e }, "og-image: lookup failed, serving generic card");
     await sendPng(null);

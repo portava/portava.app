@@ -24,7 +24,7 @@ import { AcousticSensingSection } from './AcousticSensingSection.tsx';
 import { SensingErasureControl } from './SensingErasureControl.tsx';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
-import { SettingsSection, ToggleRow, SettingsRow, FieldHint } from '../settings/SettingsUI.tsx';
+import { SettingsSection, SettingsDivider, ToggleRow, SettingsRow, FieldHint } from '../settings/SettingsUI.tsx';
 import { SENSING_CONSENT_SCOPES, wordsFor, type SensingConsentScope } from '../../lib/sensing/consentSplit.ts';
 import {
   readSensingConsent,
@@ -40,7 +40,7 @@ function subtitleFor(scope: SensingConsentScope, state: SensingConsentState): st
   const status = c.granted
     ? c.current
       ? c.effective ? 'On.' : 'On, but not in effect until the settings above are on.'
-      : 'On under older words — turn this off and on again to review the current ones.'
+      : 'On under older words. Turn this off and on again to review the current ones.'
     : 'Off.';
   return [status, words.what, words.where, words.who, words.needs, words.off].filter(Boolean).join(' ');
 }
@@ -62,7 +62,7 @@ function AreaLocationRow() {
     return () => { mounted.current = false; subscription.remove(); };
   }, []);
   if (Platform.OS === 'web' || !access || access === 'granted') return null;
-  if (access === 'unavailable') return <FieldHint>Location is unavailable on this device. Portava can’t determine your area.</FieldHint>;
+  if (access === 'unavailable') return <FieldHint inRow>Location is unavailable on this device. Rumazi can’t determine your area.</FieldHint>;
   const press = async () => {
     setSettingsError(false);
     if (access === 'settings') {
@@ -73,10 +73,10 @@ function AreaLocationRow() {
     }
   };
   return <>
-    <SettingsRow title={access === 'settings' ? 'Open location settings' : 'Allow location while using Portava'}
+    <SettingsRow title={access === 'settings' ? 'Open location settings' : 'Allow location while using Rumazi'}
       subtitle="Area sensing needs foreground location to identify your approximate area."
       onPress={() => { void press(); }} testID="sensing-location-access" />
-    {settingsError && <FieldHint tone="error">Open your device settings to change Portava’s location access.</FieldHint>}
+    {settingsError && <FieldHint inRow tone="error">Open your device settings to change Rumazi’s location access.</FieldHint>}
   </>;
 }
 
@@ -122,7 +122,7 @@ function SensingConsentSectionForOwner() {
           ? 'This version of the app can’t show the current words for that setting, so it wasn’t turned on. Update the app.'
           : out.reason === 'refused'
             ? 'That setting can’t be turned on right now. Nothing was changed.'
-            : !next ? 'Couldn’t confirm the withdrawal with the server. The affected sensing is paused on this phone. Please retry turning it off.' : 'Couldn’t save that change — your setting is unchanged. Please try again.',
+            : !next ? 'Couldn’t confirm the withdrawal with the server. The affected sensing is paused on this phone. Please retry turning it off.' : 'Couldn’t save that change, so your setting is unchanged. Please try again.',
       );
       return;
     }
@@ -137,35 +137,37 @@ function SensingConsentSectionForOwner() {
       subtitle="Three separate choices. Each is off until you turn it on, and you can turn any of them off here at any time. None of them is part of your general app permissions."
     >
       {read === undefined ? (
-        <FieldHint>Loading…</FieldHint>
+        <FieldHint inRow>Loading…</FieldHint>
       ) : !state ? (
         <>
-          <FieldHint tone="error">Couldn’t load these settings, so they can’t be changed right now. Your choices haven’t been changed.</FieldHint>
+          <FieldHint inRow tone="error">Couldn’t load these settings, so they can’t be changed right now. Your choices haven’t been changed.</FieldHint>
           <SettingsRow title="Try again" onPress={() => setAttempt((n) => n + 1)} chevron={false} testID="sensing-consent-retry" />
         </>
       ) : (
-        SENSING_CONSENT_SCOPES.map((scope) => {
+        SENSING_CONSENT_SCOPES.map((scope, i) => {
           const c = state.consents[scope];
           const canTurnOn = state.available && wordsFor(scope, c.currentVersion) !== null;
           return (
-            <ToggleRow
-              key={scope}
-              title={wordsFor(scope, c.currentVersion)?.title ?? scope}
-              subtitle={subtitleFor(scope, state)}
-              value={c.granted}
-              onValueChange={(v) => { void toggle(scope, v); }}
-              // OFF is always reachable; ON only when the feature is available and the words are known.
-              disabled={busy !== null || (!c.granted && !canTurnOn)}
-              switchTestID={`sensing-consent-${scope}`}
-            />
+            <React.Fragment key={scope}>
+              {i > 0 ? <SettingsDivider /> : null}
+              <ToggleRow
+                title={wordsFor(scope, c.currentVersion)?.title ?? scope}
+                subtitle={subtitleFor(scope, state)}
+                value={c.granted}
+                onValueChange={(v) => { void toggle(scope, v); }}
+                // OFF is always reachable; ON only when the feature is available and the words are known.
+                disabled={busy !== null || (!c.granted && !canTurnOn)}
+                switchTestID={`sensing-consent-${scope}`}
+              />
+            </React.Fragment>
           );
         })
       )}
       {state && !state.available ? (
-        <FieldHint>Area sensing isn’t available yet, so these can’t be turned on. Anything already on can still be turned off.</FieldHint>
+        <FieldHint inRow>Area sensing isn’t available yet, so these can’t be turned on. Anything already on can still be turned off.</FieldHint>
       ) : null}
-      {state?.localWithdrawalPending?.length ? <FieldHint tone="error">A withdrawal is waiting to be saved. The affected sensing stays paused on this phone. Turn the setting off again to retry.</FieldHint> : null}
-      {writeFailed ? <FieldHint tone="error">{writeFailed}</FieldHint> : null}
+      {state?.localWithdrawalPending?.length ? <FieldHint inRow tone="error">A withdrawal is waiting to be saved. The affected sensing stays paused on this phone. Turn the setting off again to retry.</FieldHint> : null}
+      {writeFailed ? <FieldHint inRow tone="error">{writeFailed}</FieldHint> : null}
       {state?.available && state.consents.capture.effective && <AreaLocationRow />}
       <SensingErasureControl />
     </SettingsSection>

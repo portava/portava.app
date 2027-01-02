@@ -8,15 +8,15 @@
  */
 import React, { useCallback, useState } from 'react';
 import {
-  View, Text, Pressable, FlatList, ActivityIndicator, Alert, StyleSheet,
+  View, Text, FlatList, ActivityIndicator, Alert, StyleSheet,
 } from 'react-native';
-import { Check, Globe } from 'lucide-react-native';
+import { Globe } from 'lucide-react-native';
 import {
-  SettingsScreen, SettingsSection, SettingsDivider,
+  RadioMark, SettingsButton, SettingsRow, SettingsScreen, SettingsSection, SettingsDivider,
 } from '../../../src/components/settings/SettingsUI';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, type as t } from '../../../src/theme/tokens';
-import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext';
+import { brand } from '../../../src/theme/brand.ts';
+import { space } from '../../../src/theme/tokens';
+import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext'; import { errorCopy } from '../../../src/lib/errorCopy';
 
 /** All ISO 639-1 codes from SUPPORTED_LANGUAGE_CODES in api-server/src/routes/profile.ts */
 const LANGUAGE_OPTIONS: { code: string; label: string }[] = [
@@ -56,20 +56,20 @@ const LIST_DATA: RowItem[] = [
 ];
 
 export default function ContentLanguageScreen() {
-  const { preferredLanguage, loading, updateLanguage } = useLanguagePreference();
+  const { preferredLanguage, loading, unread, reload, updateLanguage } = useLanguagePreference();
   const [busy, setBusy] = useState(false);
 
   const handleSelect = useCallback(async (code: string | null) => {
-    if (code === (preferredLanguage ?? null)) return;
+    if (!unread && code === (preferredLanguage ?? null)) return;
     setBusy(true);
     const res = await updateLanguage(code);
     setBusy(false);
     if (!res.ok) {
-      Alert.alert('Error', res.message ?? 'Could not update language preference. Try again.');
+      Alert.alert('There was a problem', errorCopy(res.message, 'Could not update language preference. Try again.'));
     }
-  }, [preferredLanguage, updateLanguage]);
+  }, [preferredLanguage, unread, updateLanguage]);
 
-  const currentLabel = loading ? 'Loading…' : languageLabel(preferredLanguage ?? null);
+  const currentLabel = loading ? 'Loading…' : unread ? 'Could not be loaded' : languageLabel(preferredLanguage ?? null);
 
   return (
     <SettingsScreen
@@ -77,19 +77,22 @@ export default function ContentLanguageScreen() {
       subtitle="Choose a preferred translation language"
     >
       <SettingsSection
-        title="Display language"
+        title="Translate into"
         subtitle={
-          'Used for supported content translations and Telegraph. Availability depends on the installed ' +
-          'self-hosted language model. Originals remain available; selecting a language does not install a model.'
+          'Posts, comments, bios and Telegraph messages in other languages can be translated into the language you choose. ' +
+          'A translation is not always available. You can always see the original. The app itself stays in English.'
         }
       >
         <View style={styles.currentRow}>
-          <Globe size={16} color={PP.inkMuted} />
+          <Globe size={20} color={brand.ink} strokeWidth={2.2} />
           <Text style={styles.currentLabel}>
             Current:{' '}
             <Text style={styles.currentValue}>{currentLabel}</Text>
           </Text>
-          {(loading || busy) && <ActivityIndicator size="small" color={PP.inkMuted} />}
+          {(loading || busy) && <ActivityIndicator size="small" color={brand.ink} />}
+          {unread && !busy && (
+            <SettingsButton small tone="ink" label="Try again" onPress={reload} accessibilityLabel="Try again" testID="lang-retry" />
+          )}
         </View>
       </SettingsSection>
 
@@ -99,26 +102,20 @@ export default function ContentLanguageScreen() {
           keyExtractor={(item) => item.code ?? '__none__'}
           scrollEnabled={false}
           renderItem={({ item, index }) => {
-            const selected = (preferredLanguage ?? null) === item.code;
+            const selected = !loading && !unread && (preferredLanguage ?? null) === item.code;
             return (
               <View>
                 {index > 0 && <SettingsDivider />}
-                <Pressable
-                  style={({ pressed }) => [styles.langRow, pressed && { opacity: 0.7 }]}
+                <SettingsRow
+                  title={item.label}
                   onPress={() => handleSelect(item.code)}
                   disabled={busy || loading}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected }}
+                  accessibilityState={{ selected, checked: selected }}
                   accessibilityLabel={item.label}
                   testID={`lang-option-${item.code ?? 'none'}`}
-                >
-                  <Text style={[styles.langLabel, selected && styles.langLabelSelected]}>
-                    {item.label}
-                  </Text>
-                  {selected ? (
-                    <Check size={18} color={PP.inkLight} />
-                  ) : null}
-                </Pressable>
+                  right={<RadioMark on={selected} />}
+                />
               </View>
             );
           }}
@@ -130,24 +127,9 @@ export default function ContentLanguageScreen() {
 
 const styles = StyleSheet.create({
   currentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    minHeight: 48,
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md,
+    paddingHorizontal: space.lg, paddingVertical: space.lg, minHeight: 60,
   },
-  currentLabel: { ...t.small, color: PP.inkMuted, flex: 1 },
-  currentValue: { ...t.small, color: PP.ink, fontWeight: '700' },
-
-  langRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    minHeight: 52,
-  },
-  langLabel: { ...t.body, color: PP.ink },
-  langLabelSelected: { fontWeight: '700', color: PP.inkLight },
+  currentLabel: { flexGrow: 1, flexShrink: 1, flexBasis: 150, fontSize: 16, lineHeight: 21, color: brand.secondary },
+  currentValue: { fontWeight: '700', color: brand.ink },
 });

@@ -1,17 +1,17 @@
 /**
  * Shared frame for the Rent-a-Buddy admin screens added in testing mode
- * (lane tm-rab, WP-01): the ADMIN header with a back button, an optional row
- * of status tabs, and the honest body states every admin list needs —
- * loading, "admin only", an error with retry, and a true empty.
+ * (lane tm-rab, WP-01): the page of the staff kit with the way back to the hub,
+ * an optional row of status tabs, and the honest body states every admin list
+ * needs — loading, "admin only", an error with retry, and a true empty.
  */
 import React from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
-import { color, space, radius, type as t, layout } from '../../theme/tokens.ts';
-import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../primitives.tsx';
+import { ADMIN_WIDTH, AdminEmpty, AdminError, AdminFilters, AdminLoading, AdminNoAccess, AdminPage } from '../admin/AdminKit.tsx';
+import { StaleNote } from './StaleNote.tsx';
 import { bookingErrorCopy } from '../../services/rentABuddyBookingErrors.ts';
+
+const toHub = () => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/admin' as any));
 
 export function RabAdminScaffold({
   title,
@@ -19,6 +19,9 @@ export function RabAdminScaffold({
   tabs,
   activeTab,
   onTab,
+  top,
+  back = toHub,
+  actions,
   children,
 }: {
   title: string;
@@ -26,47 +29,37 @@ export function RabAdminScaffold({
   tabs?: ReadonlyArray<{ key: string; label: string }>;
   activeTab?: string;
   onTab?: (key: string) => void;
+  /** More that stays above the list, under the tabs. */
+  top?: React.ReactNode;
+  /** Where the back button goes, for the hub itself. */
+  back?: () => void;
+  /** Beside the title. */
+  actions?: React.ComponentProps<typeof AdminPage>['actions'];
   children: React.ReactNode;
 }) {
-  const insets = useSafeAreaInsets();
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/admin' as any))}
-          style={({ pressed }) => [s.back, pressed && { opacity: layout.pressedOpacity }]}
-          hitSlop={8}
-          accessibilityLabel="Back"
-        >
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={s.stamp}>ADMIN · RENT A BUDDY</Text>
-          <Text style={s.title}>{title}</Text>
-          {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
-        </View>
-      </View>
-      {tabs && tabs.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs} style={{ flexGrow: 0 }}>
-          {tabs.map((tab) => {
-            const on = tab.key === activeTab;
-            return (
-              <Pressable
-                key={tab.key}
-                onPress={() => onTab?.(tab.key)}
-                style={[s.tab, on && s.tabOn]}
-                testID={`tab-${tab.key}`}
-                accessibilityState={{ selected: on }}
-              >
-                <Text style={[s.tabText, on && s.tabTextOn]}>{tab.label}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      ) : null}
-      <View style={{ flex: 1 }}>{children}</View>
-    </View>
+    <AdminPage
+      title={title} subtitle={subtitle} onBack={back} actions={actions}
+      top={tabs && tabs.length > 0 || top ? <>
+        {tabs && tabs.length > 0 ? <AdminFilters role="tab" choices={tabs.map((tab) => ({ ...tab, testID: `tab-${tab.key}` }))} value={activeTab} onChange={(key) => onTab?.(key)} /> : null}
+        {top}
+      </> : undefined}
+    >
+      {children}
+    </AdminPage>
   );
+}
+
+/** The whole page when the server refused, or when the marketplace is off here. */
+export function RabAdminClosed({ forbidden }: { forbidden: boolean }) {
+  return forbidden
+    ? <AdminNoAccess title="Admin access required." message="Your account does not have admin privileges." onBack={toHub} />
+    : <AdminNoAccess title="Rent a Buddy is not enabled in this environment." onBack={toHub} />;
+}
+
+/** The note above rows that could not be read again, in line with them: it keeps a distance from the edge by itself. */
+export function RabAdminStale({ show, onRetry, inPage }: { show: boolean; onRetry: () => void; /** Above the list, not in it. */ inPage?: boolean }) {
+  return show ? <View style={inPage ? look.page : look.stale}><StaleNote show onRetry={onRetry} /></View> : null;
 }
 
 /** The body for a list read: loading, admin-only, failed (with retry), empty — or null when there are rows. */
@@ -79,50 +72,21 @@ export function adminListState(opts: {
   emptyTitle: string;
   emptySub: string;
 }): React.ReactNode | null {
-  if (opts.loading) return <TravelLoadingState label={opts.loadingLabel} />;
+  if (opts.loading) return <AdminLoading label={opts.loadingLabel} />;
   if (opts.error === 'forbidden') {
-    return <TravelErrorState title="Admin only" sub="This account is not an admin, so the server refused the read." />;
+    return <AdminError title="Admin only" message="This account is not an admin, so the server refused the read." />;
   }
   if (opts.error) {
     return (
-      <TravelErrorState
+      <AdminError
         title="Couldn't load this list"
-        sub={bookingErrorCopy(opts.error, 'The read failed — this is not an empty list. Try again.')}
+        message={bookingErrorCopy(opts.error, 'The read failed. This is not an empty list. Try again.')}
         onRetry={opts.onRetry}
       />
     );
   }
-  if (opts.count === 0) return <TravelEmptyState title={opts.emptyTitle} sub={opts.emptySub} />;
+  if (opts.count === 0) return <AdminEmpty message={opts.emptyTitle} detail={opts.emptySub} />;
   return null;
 }
 
-export const adminCard = StyleSheet.create({
-  card: { gap: space.xs, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  meta: { ...t.small, color: color.mute },
-  body: { ...t.body, color: color.ink },
-  pill: { ...t.small, color: color.deep, fontWeight: '700' },
-  actions: { flexDirection: 'row', gap: space.sm, marginTop: space.xs, flexWrap: 'wrap' },
-  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.sm, paddingHorizontal: space.md, backgroundColor: color.paper },
-  btnPrimary: { backgroundColor: color.ink, borderColor: color.ink },
-  btnText: { ...t.bodyStrong, color: color.ink },
-  btnTextPrimary: { ...t.bodyStrong, color: color.onInk },
-  btnDanger: { borderColor: color.signal },
-  btnTextDanger: { ...t.bodyStrong, color: color.signal },
-  list: { padding: space.lg, gap: space.md, paddingBottom: 48 },
-});
-
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderColor: color.haze },
-  back: { padding: space.xs },
-  stamp: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 2, marginBottom: 1 },
-  title: { ...t.heading, color: color.ink },
-  subtitle: { ...t.small, color: color.mute, marginTop: 2 },
-  tabs: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.sm },
-  tab: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  tabOn: { backgroundColor: color.ink, borderColor: color.ink },
-  tabText: { ...t.small, color: color.ink },
-  tabTextOn: { ...t.small, color: color.onInk, fontWeight: '700' },
-});
+const look = StyleSheet.create({ stale: { marginHorizontal: -20 }, page: { width: '100%', maxWidth: ADMIN_WIDTH, alignSelf: 'center' } });

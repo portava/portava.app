@@ -79,7 +79,7 @@ it('sends one invitation on double tap and does not claim success after dismissa
   jest.useFakeTimers();
   const pending = deferred<ReturnType<typeof response>>(); submit = () => pending.promise;
   await render(<InvitePanel momentId="moment-a" mediaId="post-a" onBack={() => {}} />);
-  await fireEvent.changeText(screen.getByLabelText('Search travellers to invite'), 'Alex');
+  await fireEvent.changeText(screen.getByLabelText('Search travelers to invite'), 'Alex');
   await act(async () => { await jest.advanceTimersByTimeAsync(301); });
   const invite = screen.getByLabelText('Invite Alex');
   await fireEvent.press(invite); await fireEvent.press(invite);

@@ -90,3 +90,17 @@ export function passesPassportFilter(fi: any, blockedIds: Set<string>): boolean 
 
   return true;
 }
+
+/** The one kind of item that each source of the hydrator gives. Every other name in `unread` holds back several kinds. */
+const KIND_OF_SOURCE = new Map([
+  ["posts", "post"], ["buddies", "buddy"], ["places", "place"], ["events", "event"], ["hidden_gems", "hidden_gem"],
+]);
+
+/** What could not be read and could have been on this surface. A post is not missing on the Passport, which shows none. */
+export function unreadOnSurface(surface: string, unread: ReadonlySet<string>): ReadonlySet<string> {
+  const shown = surface === "trip" ? TRIP_SURFACE_TYPES : surface === "passport" ? PASSPORT_SURFACE_TYPES : null;
+  return new Set([...unread].filter((source) => {
+    const kind = KIND_OF_SOURCE.get(source);
+    return !shown || !kind || shown.has(kind);
+  }));
+}

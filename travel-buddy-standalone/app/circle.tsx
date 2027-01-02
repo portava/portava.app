@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, Text, ScrollView, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, Alert, TextInput } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, UserPlus } from 'lucide-react-native';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
+import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
+import { ArrowRight, MessageCircle, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Shield, UserPlus, Users } from 'lucide-react-native';
 import { localDateKey } from '../src/utils/localDate';
-import { AppHeader } from '../src/components/ui/AppHeader';
+import { AppHeader } from '../src/components/ui/AppHeader'; import { PageClock } from '../src/components/ui/DarkPage.tsx';
 import { getMyFollowing, getMyFollowers, type FollowUser } from '../src/services/follows';
-import { sendTripInvite } from '../src/services/friends';
-import { getTrip } from '../src/services/trips';
+import { useNotificationScope, type NotificationScope } from '../src/hooks/useNotificationScope.ts'; import { useUnderShareSheet } from '../src/hooks/useUnderShareSheet.ts';
+import { useTripGuestList } from '../src/features/trips/shared/useTripGuestList.ts';
 import { openCircleChat } from '../src/services/messaging';
 import {
   getMyCircleAgeSettings, updateCircleAgeSettings,
@@ -17,88 +18,79 @@ import { AvailabilityGrid } from '../src/components/AvailabilityGrid';
 import { BestDaysBanner } from '../src/components/BestDaysBanner';
 import { MeetupCreationSheet } from '../src/components/MeetupCreationSheet';
 import { useSession } from '../src/context/SessionContext';
-import { color, space, radius, type as t, shadow, icon, avatar, dot } from '../src/theme/tokens';
+import { avatar, color, radius } from '../src/theme/tokens'; import { brand, corner, voice } from '../src/theme/brand.ts'; import { EmptyState } from '../src/components/ui/EmptyState.tsx';
+import { choice, FieldInput, field, SwitchMark } from '../src/components/ui/formKit.tsx'; import { circle, EDGE } from '../src/components/circle/circleLook.ts';
 import { HighlightRing } from '../src/components/HighlightRing';
 import { HighlightViewer } from '../src/components/HighlightViewer';
 import { useHighlightRingState } from '../src/hooks/useHighlightRingState';
 import { UserAvatarButton } from '../src/components/interaction/UserAvatarButton';
 import { UserNameButton } from '../src/components/interaction/UserNameButton';
-import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu';
+import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusList, MenuFocusHost } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel';
+import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { primaryIdentityText, handleUnderName } from '../src/lib/displayIdentity.ts'; import { webState } from '../src/lib/spokenOnWeb';
 
 
 function CircleUserRow({
-  u, reason, tripId,
-}: { u: FollowUser; reason?: string; tripId?: string }) {
+  u, reason, tripId, guests,
+}: { u: FollowUser; reason?: string; tripId?: string; guests: ReturnType<typeof useTripGuestList> }) {
   const ringState = useHighlightRingState(u.id);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
-  const [inviteState, setInviteState] = useState<'idle' | 'loading' | 'done'>('idle');
-  const invitingRef = useRef(false);
   const { blockedIds, blockerIds } = useBlockedIds();
+  const blocked = hidden || blockedIds.has(u.id) || blockerIds.has(u.id);
+  const listed = useRef(false);
+  React.useLayoutEffect(() => {
+    listed.current = !blocked;
+    return () => { listed.current = false; };
+  }, [blocked, u.id, tripId]);
+  if (blocked) return null;
 
-  if (hidden || blockedIds.has(u.id) || blockerIds.has(u.id)) return null;
-
-  const displayName = u.name ?? u.handle ?? 'Traveler';
-
-  async function handleInvite() {
-    if (invitingRef.current || inviteState !== 'idle' || !tripId) return;
-    invitingRef.current = true;
-    setInviteState('loading');
-    try {
-      const res = await sendTripInvite(tripId, u.id);
-      if (res.ok) {
-        setInviteState('done');
-      } else {
-        setInviteState('idle');
-        Alert.alert('Could not send invite', res.message ?? 'Please try again.');
-      }
-    } catch {
-      setInviteState('idle');
-      Alert.alert('Could not send invite', 'Network error. Please try again.');
-    } finally {
-      invitingRef.current = false;
-    }
+  const displayName = primaryIdentityText(u), beside = handleUnderName(u);
+  const status = guests.sent.includes(u.id) ? 'Invited'
+    : guests.invited.some(m => m.id === u.id) ? 'Pending'
+    : guests.members.some(m => m.id === u.id) ? 'On trip' : null;
+  function handleInvite() {
+    void guests.invite({ ...u, name: u.name ?? '', handle: u.handle ?? '' }, () => listed.current);
   }
 
   return (
     <>
-      <View style={styles.row}>
-        <HighlightRing
+      <View style={circle.person}>
+        <View style={styles.faceRoom}><HighlightRing
           hasActive={ringState?.hasActive ?? false}
           allViewed={ringState?.allViewed ?? false}
-          size={52}
+          size={56}
           ringWidth={2}
           gap={2}
-          onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
+          onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined} accessibilityLabel={`Open highlights for ${displayName}`}
         >
-          <UserAvatarButton userId={u.id} handle={u.handle} avatarUrl={u.avatarUrl} size={52} />
-        </HighlightRing>
-        <View style={{ flex: 1 }}>
-          <UserNameButton userId={u.id} handle={u.handle} displayName={displayName} style={styles.name} />
-          {u.handle ? <Text style={styles.handle}>@{u.handle}</Text> : null}
-          {reason ? <Text style={styles.reason}>{reason}</Text> : null}
+          <UserAvatarButton userId={u.id} handle={u.handle} avatarUrl={u.avatarUrl} size={56} inRing={ringState?.hasActive} />
+        </HighlightRing></View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <UserNameButton userId={u.id} handle={u.handle} displayName={displayName} style={circle.name} />
+          {beside ? <Text style={circle.handle}>{beside}</Text> : null}
+          {reason ? <Text style={[circle.handle, circle.strong]}>{reason}</Text> : null}
         </View>
         {tripId ? (
-          <Pressable
-            style={[styles.inviteBtn, inviteState !== 'idle' && styles.inviteBtnDone]}
-            onPress={handleInvite}
-            disabled={inviteState !== 'idle'}
-            hitSlop={8}
-          >
-            {inviteState === 'loading' ? (
-              <ActivityIndicator size="small" color={color.onInk} />
-            ) : inviteState === 'done' ? (
-              <Text style={styles.inviteBtnText}>Invited ✓</Text>
-            ) : (
-              <>
-                <UserPlus size={13} color={color.onInk} />
-                <Text style={styles.inviteBtnText}>Invite</Text>
-              </>
-            )}
-          </Pressable>
+          status ? <View style={styles.told}>{status === 'Pending' ? null : <Check size={18} strokeWidth={2.6} color={brand.ink} />}<Text style={circle.quietActText}>{status}</Text></View> : guests.canSelect(u.id) ? (
+            <Pressable
+              style={({ pressed }) => [circle.act, !!guests.sending && guests.sending !== u.id && circle.off, pressed && circle.pressed]}
+              onPress={handleInvite}
+              accessibilityRole="button"
+              accessibilityLabel={`Invite ${displayName}`} accessibilityState={{ busy: guests.sending === u.id }}
+              disabled={!!guests.sending}
+            >
+              {guests.sending === u.id ? (
+                <ActivityIndicator size="small" color={brand.paper} />
+              ) : (
+                <>
+                  <UserPlus size={18} strokeWidth={2.3} color={brand.paper} />
+                  <Text style={circle.actText}>Invite</Text>
+                </>
+              )}
+            </Pressable>
+          ) : null
         ) : (
           <UserOverflowMenu
             userId={u.id}
@@ -136,18 +128,43 @@ function next14Days(): string[] {
 // If a circle bio/description is added in the future, render it with:
 //   <RichText content={circle.description} tags={circle.descriptionTags} hashtagUsages={circle.descriptionHashtags} />
 export default function Circle() {
+  'use no memo'; const { userId, isAuthed, configured, sessionRevision } = useSession();
+  const { tripId } = useLocalSearchParams<{ tripId?: string }>();
+  const scope = useNotificationScope(JSON.stringify([userId, tripId, isAuthed, configured]));
+  const shown = useUnderShareSheet(scope.isCurrent() && scope.owner?.ownerId === userId && configured && isAuthed ? scope : null);
+  if (!shown) {
+    return <AppHeader variant="detail" title="Circle" onBack={() => returnToPreviousScreen('/')} />;
+  }
+  return <CircleSession key={JSON.stringify([userId, sessionRevision, tripId])} scope={shown} tripId={tripId} />;
+}
+
+type CircleProps = { scope: NotificationScope; tripId?: string };
+type CircleTab = 'circle' | 'followers';
+
+// Preserve only the selected tab and the focus handoff across a privacy reload.
+// Member data and pending reads still retire with the old notification scope.
+function CircleSession(props: CircleProps) {
+  const [tab, setTab] = useState<CircleTab>('circle');
+  return (
+    <MenuFocusHost>
+      <CircleContent key={props.scope.key} {...props} tab={tab} setTab={setTab} />
+    </MenuFocusHost>
+  );
+}
+
+function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: CircleTab; setTab: (tab: CircleTab) => void }) {
   const navBarScrollHandler = useNavBarScrollHandler();
   const bottomInset = usePlainBottomInset();
   const { userId, isAuthed, configured } = useSession();
-  const { tripId } = useLocalSearchParams<{ tripId?: string }>();
-  const [tripTitle, setTripTitle] = useState<string | null>(null);
-  const [tab, setTab]               = useState<'circle' | 'followers'>('circle');
+  const guests = useTripGuestList(tripId, scope);
+  const sequence = useRef(0); const selectedTab = useRef<View>(null);
   const [following, setFollowing]   = useState<FollowUser[]>([]);
   const [followers, setFollowers]   = useState<FollowUser[]>([]);
   const [listFailed, setListFailed] = useState({ circle: false, followers: false }); // a failed read, not an empty list
   const [loading, setLoading]       = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [chatLoading, setChatLoading] = useState(false);
+  const [openingChatOf, setOpeningChatOf] = useState<string | null>(null); // a circle is named by its owner's id
+  const chatLoading = openingChatOf !== null;
   const [avMembers,   setAvMembers]   = useState<MemberAvailability[]>([]);
   const [avExpanded,  setAvExpanded]  = useState(false);
   const [meetupDate,  setMeetupDate]  = useState<string | null>(null);
@@ -160,53 +177,53 @@ export default function Circle() {
   const [minAgeStr, setMinAgeStr] = useState('');
   const [maxAgeStr, setMaxAgeStr] = useState('');
   const [ageSaving, setAgeSaving] = useState(false);
+  const [ageRead, setAgeRead] = useState<'reading' | 'read' | 'failed'>('reading'); // an unread limit must not be saved as none
 
   const live = configured && isAuthed;
   const circleDays = useMemo(() => next14Days(), []);
 
   const load = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true); else setLoading(true);
-    const [fwRes, frRes] = await Promise.all([getMyFollowing(), getMyFollowers()]);
+    if (!scope.isCurrent()) return;
+    const ticket = ++sequence.current;
+    const context = { isCurrent: () => scope.isCurrent() && ticket === sequence.current };
+    if (isRefresh) { setRefreshing(true); void guests.reload(); } else setLoading(true);
+    const [fwRes, frRes] = await Promise.all([getMyFollowing(context), getMyFollowers(context)]);
+    if (!context.isCurrent()) return;
     setFollowing(fwRes.data ?? []);
     setFollowers(frRes.data ?? []);
     setListFailed({ circle: !fwRes.ok, followers: !frRes.ok });
-    if (isRefresh) setRefreshing(false); else setLoading(false);
-  }, []);
+    setRefreshing(false);
+    setLoading(false);
+  }, [scope, guests.reload]);
 
-  useEffect(() => {
+  const readAvailability = useCallback(() => {
     if (live && userId) {
       getCircleAvailability(userId).then((res) => {
         if (res.ok && res.data) setAvMembers(res.data.members);
       });
     }
   }, [live, userId]);
+  useEffect(readAvailability, [readAvailability]);
+  useReadAfterLeaving(readAvailability); // one's own days are changed on another page
 
   useEffect(() => { load(); }, [load]);
 
-  useEffect(() => {
-    setTripTitle(null);
-    if (!tripId) return;
-    let active = true;
-    getTrip(tripId).then((t) => {
-      if (active) setTripTitle(t?.title ?? null);
-    }).catch(() => { /* the title is a label only; getTrip throws on a failed read (§79) */ });
-    return () => { active = false; };
-  }, [tripId]);
-
-  useEffect(() => {
-    if (!live) return;
-    getMyCircleAgeSettings().then((res) => {
-      if (res.ok && res.data) {
-        setAgeSettings(res.data);
-        setAgeEnabled(res.data.ageLimitEnabled);
-        setMinAgeStr(res.data.minAge != null ? String(res.data.minAge) : '');
-        setMaxAgeStr(res.data.maxAge != null ? String(res.data.maxAge) : '');
-      }
-    });
-  }, [live]);
+  const readAgeSettings = useCallback(async () => {
+    setAgeRead('reading');
+    const res = await getMyCircleAgeSettings();
+    if (!scope.isCurrent()) return;
+    if (res.ok && res.data) {
+      setAgeSettings(res.data);
+      setAgeEnabled(res.data.ageLimitEnabled);
+      setMinAgeStr(res.data.minAge != null ? String(res.data.minAge) : '');
+      setMaxAgeStr(res.data.maxAge != null ? String(res.data.maxAge) : '');
+    }
+    setAgeRead(res.ok ? 'read' : 'failed');
+  }, [scope]);
+  useEffect(() => { if (live) void readAgeSettings(); }, [live, readAgeSettings]);
 
   async function handleSaveAgeSettings() {
-    if (ageSaving) return;
+    if (!scope.isCurrent() || ageSaving) return;
     setAgeSaving(true);
     const minAge = ageEnabled && minAgeStr ? parseInt(minAgeStr) : null;
     const maxAge = ageEnabled && maxAgeStr ? parseInt(maxAgeStr) : null;
@@ -215,12 +232,13 @@ export default function Circle() {
       minAge,
       maxAge,
     });
+    if (!scope.isCurrent()) return;
     setAgeSaving(false);
     if (res.ok && res.data) {
       setAgeSettings(res.data);
-      Alert.alert('Saved', 'Your circle age settings have been updated.');
+      showAlert('Saved', 'Your circle age settings have been updated.');
     } else {
-      Alert.alert('Error', res.message ?? 'Could not save age settings');
+      showAlert('There was a problem', errorCopy(res.message, 'Could not save age settings'));
     }
   }
 
@@ -233,19 +251,21 @@ export default function Circle() {
 
   const list = tab === 'circle' ? following : followers;
 
-  async function handleOpenCircleChat() {
-    if (!userId || chatLoading) return;
-    setChatLoading(true);
-    const res = await openCircleChat(userId);
-    setChatLoading(false);
+  async function openChatOf(circleOwnerId: string, fallbackTitle: string) {
+    if (!scope.isCurrent() || chatLoading) return;
+    setOpeningChatOf(circleOwnerId);
+    const res = await openCircleChat(circleOwnerId);
+    if (!scope.isCurrent()) return;
+    setOpeningChatOf(null);
     if (res.ok && res.data) {
       const { threadId, title } = res.data;
-      const params = new URLSearchParams({ title: title ?? 'My Circle', threadType: 'circle', contextId: userId ?? '' });
+      const params = new URLSearchParams({ title: title ?? fallbackTitle, threadType: 'circle', contextId: circleOwnerId });
       router.push(`/messages/${threadId}?${params.toString()}`);
     } else {
-      Alert.alert('Chat unavailable', res.message ?? 'Could not open your circle chat.');
+      showAlert('Chat unavailable', errorCopy(res.message, circleOwnerId === userId ? 'Could not open your circle chat.' : 'Could not open this circle chat.'));
     }
   }
+  const handleOpenCircleChat = () => { if (userId) void openChatOf(userId, 'My Circle'); };
 
   const freeCount = avMembers.filter((m) => m.quickStatus?.status === 'free_now').length;
 
@@ -267,52 +287,46 @@ export default function Circle() {
   }, [avMembers, circleDays]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: bottomInset }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={color.signal} />}
+    <View style={{ flex: 1, backgroundColor: brand.paper }}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+        contentContainerStyle={[circle.column, { paddingBottom: bottomInset }]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={brand.ink} />}
         onScroll={navBarScrollHandler}
         scrollEventThrottle={16}
       >
         <AppHeader
           variant="detail"
           title="Circle"
-          onBack={router.back}
+          onBack={() => returnToPreviousScreen('/')}
           rightActions={[
-            { icon: <Compass size={22} color={color.signal} />, onPress: () => router.push('/discover' as any), accessibilityLabel: 'Discover travelers' },
+            { icon: <Compass size={22} strokeWidth={2.2} color={brand.ink} />, onPress: () => router.push('/discover' as any), accessibilityLabel: 'Discover travelers' },
           ]}
         />
 
         {tripId ? (
-          <View style={styles.tripInviteBanner}>
-            <UserPlus size={14} color={color.signal} />
+          <View style={[circle.strip, styles.tripInviteBanner]}>
+            <UserPlus size={20} strokeWidth={2.2} color={brand.ink} />
             <Text style={styles.tripInviteBannerText}>
-              {tripTitle ? `Select someone to invite to ${tripTitle}` : 'Select someone to invite to your trip'}
+              {guests.loading ? 'Checking guest list…' : guests.failed ? 'Could not load the guest list.'
+                : guests.uncertain ? 'Invitation not confirmed.'
+                : guests.canInvite ? `Select someone to invite to ${guests.trip?.title || 'your trip'}`
+                : 'Invitations unavailable for this trip.'}
             </Text>
+            {!guests.loading && (guests.uncertain || guests.failed) && (
+              <Pressable onPress={guests.reload} accessibilityRole="button" style={({ pressed }) => [circle.quietAct, circle.onSoft, pressed && circle.pressed]}>
+                <Text style={circle.quietActText}>{guests.failed ? 'Try again' : 'Check guest list'}</Text>
+              </Pressable>
+            )}
           </View>
         ) : null}
 
-        {userId ? (
-          <Pressable
-            style={styles.chatBtn}
-            onPress={handleOpenCircleChat}
-            disabled={chatLoading}
-          >
-            <View style={{ position: 'relative' }}>
-              <MessageCircle size={15} color={color.onInk} />
-              <View style={styles.unreadDot} />
-            </View>
-            <Text style={styles.chatBtnText}>Circle Chat</Text>
-          </Pressable>
-        ) : null}
-
         <View style={styles.tabBar}>
-          <Pressable style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === 'circle' }} {...webState({ selected: tab === 'circle' }, 'tab')} ref={tab === 'circle' ? selectedTab : undefined} testID="circle-tab-circle" style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
             <Text style={[styles.tabText, tab === 'circle' && styles.tabTextActive]}>
               Following{following.length > 0 ? ` ${following.length}` : ''}
             </Text>
           </Pressable>
-          <Pressable style={[styles.tab, tab === 'followers' && styles.tabActive]} onPress={() => setTab('followers')}>
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === 'followers' }} {...webState({ selected: tab === 'followers' }, 'tab')} ref={tab === 'followers' ? selectedTab : undefined} testID="circle-tab-followers" style={[styles.tab, tab === 'followers' && styles.tabActive]} onPress={() => setTab('followers')}>
             <Text style={[styles.tabText, tab === 'followers' && styles.tabTextActive]}>
               Followers{followers.length > 0 ? ` ${followers.length}` : ''}
             </Text>
@@ -321,72 +335,90 @@ export default function Circle() {
 
         {tab === 'circle' && userId && (
           <Pressable
-            style={[styles.chatBanner, chatLoading && { opacity: 0.6 }]}
+            accessibilityRole="button" accessibilityLabel="Circle Group Chat" accessibilityHint="Message everyone in your circle" accessibilityState={{ busy: chatLoading && openingChatOf === userId }}
+            style={({ pressed }) => [styles.chatBanner, chatLoading && { opacity: 0.6 }, pressed && circle.pressed]}
             onPress={handleOpenCircleChat}
             disabled={chatLoading}
           >
-            {chatLoading
-              ? <ActivityIndicator size="small" color={color.onInk} />
-              : <MessageCircle size={16} color={color.onInk} />
-            }
-            <Text style={styles.chatBannerText}>Circle Group Chat</Text>
-            <Text style={styles.chatBannerSub}>Message everyone in your circle</Text>
+            <View style={styles.chatBannerMark}>
+              {chatLoading && openingChatOf === userId
+                ? <ActivityIndicator size="small" color={brand.ink} />
+                : <MessageCircle size={22} strokeWidth={2.2} color={brand.ink} />
+              }
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.chatBannerText}>Circle Group Chat</Text>
+              <Text style={styles.chatBannerSub}>Message everyone in your circle</Text>
+            </View>
+            <ArrowRight size={22} strokeWidth={2.3} color={brand.paper} />
           </Pressable>
         )}
 
         {/* TM-social PLAT-F11 — trusted-circle membership: who holds circle access, invite, remove */}
         {tab === 'circle' && live && userId && !tripId && <MyCircleMembersPanel ownerId={userId} />}
+        {tab === 'circle' && live && userId && !tripId && (
+          <JoinedCirclesPanel viewerId={userId} opening={openingChatOf} onOpenChat={(ownerId, title) => { void openChatOf(ownerId, title); }} />
+        )}
 
         {/* Circle age settings — only shown in circle tab for the logged-in owner */}
         {tab === 'circle' && live && (
-          <View style={styles.ageSection}>
-            <Pressable style={styles.ageHead} onPress={() => setAgeSettingsOpen((v) => !v)}>
-              <Text style={styles.ageTitle}>Circle Age Limit</Text>
+          <View style={[styles.fold, styles.ageSection]}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: ageSettingsOpen }} {...webState({ expanded: ageSettingsOpen })} style={({ pressed }) => [styles.foldHead, pressed && circle.pressed]} onPress={() => setAgeSettingsOpen((v) => !v)}>
+              <Text style={styles.foldTitle}>Circle Age Limit</Text>
               {ageSettings?.ageLimitEnabled && ageSettings.label && (
-                <View style={styles.ageBadge}>
-                  <Text style={styles.ageBadgeText}>{ageSettings.label}</Text>
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{ageSettings.label}</Text>
                 </View>
               )}
-              <View style={{ flex: 1 }} />
               {ageSettingsOpen
-                ? <ChevronUp size={16} color={color.mute} />
-                : <ChevronDown size={16} color={color.mute} />}
+                ? <ChevronUp size={22} strokeWidth={2.3} color={brand.ink} />
+                : <ChevronDown size={22} strokeWidth={2.3} color={brand.ink} />}
             </Pressable>
-            {ageSettingsOpen && (
+            {ageSettingsOpen && ageRead !== 'read' && (
+              <View style={styles.ageBody}>
+                {ageRead === 'reading' ? <ActivityIndicator accessible size="small" color={brand.ink} accessibilityLabel="Loading your age limit" /> : (
+                  <>
+                    <Text style={circle.small} accessibilityRole="alert">Your age limit could not be loaded. Nothing you saved was changed.</Text>
+                    <Pressable style={({ pressed }) => [circle.main, pressed && circle.pressed]} onPress={() => { void readAgeSettings(); }} accessibilityRole="button">
+                      <Text style={circle.mainText}>Try again</Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            )}
+            {ageSettingsOpen && ageRead === 'read' && (
               <View style={styles.ageBody}>
                 <View style={styles.ageToggleRow}>
                   <Text style={styles.ageToggleLabel}>Enable age restriction</Text>
-                  <Pressable
-                    style={[styles.toggle, ageEnabled && styles.toggleOn]}
+                  <Pressable accessibilityRole="switch" accessibilityLabel="Enable age restriction" accessibilityState={{ checked: ageEnabled }} {...webState({ checked: ageEnabled }, 'switch')}
+                    style={styles.toggle}
                     onPress={() => setAgeEnabled((v) => !v)}
-                    hitSlop={8}
+                    hitSlop={{ top: 10, bottom: 8, left: 8, right: 8 }}
                   >
-                    <View style={[styles.toggleThumb, ageEnabled && styles.toggleThumbOn]} />
+                    <SwitchMark on={ageEnabled} />
                   </Pressable>
                 </View>
                 {ageEnabled && (
                   <View style={styles.ageRangeRow}>
                     <View style={styles.ageRangeField}>
-                      <Text style={styles.ageHint}>Min age</Text>
-                      <TextInput
+                      <Text style={field.label}>Min age</Text>
+                      <FieldInput
                         style={styles.ageInput}
                         value={minAgeStr}
                         onChangeText={setMinAgeStr}
-                        placeholder="e.g. 18"
-                        placeholderTextColor={color.faint}
+                        placeholder="e.g. 18" accessibilityLabel="Min age"
                         keyboardType="number-pad"
                         maxLength={3}
                       />
                     </View>
-                    <Text style={styles.ageDash}>–</Text>
+                    <Text style={styles.ageDash}>to</Text>
                     <View style={styles.ageRangeField}>
-                      <Text style={styles.ageHint}>Max age</Text>
-                      <TextInput
+                      <Text style={field.label}>Max age</Text>
+                      <FieldInput
                         style={styles.ageInput}
                         value={maxAgeStr}
                         onChangeText={setMaxAgeStr}
-                        placeholder="e.g. 35"
-                        placeholderTextColor={color.faint}
+                        placeholder="e.g. 35" accessibilityLabel="Max age"
                         keyboardType="number-pad"
                         maxLength={3}
                       />
@@ -394,18 +426,18 @@ export default function Circle() {
                   </View>
                 )}
                 {ageEnabled && (
-                  <Text style={styles.ageHint}>
+                  <Text style={circle.small}>
                     People outside this range will be blocked from accepting circle invites. Leave a field blank for no bound.
                   </Text>
                 )}
-                <Pressable
-                  style={[styles.ageSaveBtn, ageSaving && { opacity: 0.6 }]}
+                <Pressable accessibilityRole="button" accessibilityLabel="Save" accessibilityState={{ busy: ageSaving }}
+                  style={({ pressed }) => [circle.main, ageSaving && { opacity: 0.6 }, pressed && circle.pressed]}
                   onPress={handleSaveAgeSettings}
                   disabled={ageSaving}
                 >
                   {ageSaving
-                    ? <ActivityIndicator size="small" color={color.onInk} />
-                    : <Text style={styles.ageSaveBtnText}>Save</Text>}
+                    ? <ActivityIndicator size="small" color={brand.paper} />
+                    : <Text style={circle.mainText}>Save</Text>}
                 </Pressable>
               </View>
             )}
@@ -414,36 +446,36 @@ export default function Circle() {
 
         {tab === 'circle' && following.length > 0 && (
           <View style={styles.safeReturnHint}>
-            <Shield size={13} color={color.deep} />
+            <Shield size={20} strokeWidth={2.2} color={brand.ink} />
             <Text style={styles.safeReturnHintText}>
               People you follow can be added as{' '}
-              <Text style={styles.safeReturnHintBold}>Trusted Contacts</Text>
-              {' '}in Safe Return — a personal check-in system that alerts your circle if you don't confirm you're safe on time.
+              <Text style={circle.strong}>Trusted Contacts</Text>
+              {' '}in Safe Return, a personal check-in system that alerts your circle if you don't confirm you're safe on time.
             </Text>
           </View>
         )}
 
         {loading ? (
-          <View style={{ paddingVertical: 40, alignItems: 'center' }}>
-            <ActivityIndicator color={color.signal} />
-          </View>
+          <MenuFocusList order={[]} fallback={selectedTab}>
+            <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+              <ActivityIndicator color={brand.ink} />
+            </View>
+          </MenuFocusList>
         ) : (
-          <View style={{ padding: space.lg, gap: space.md }}>
+          <View style={styles.list}>
             {/* ── Availability grid — shown when circle data is loaded ── */}
             {live && avMembers.length > 0 && (
-              <View style={styles.avSection}>
-                <Pressable style={styles.avHead} onPress={() => setAvExpanded((v) => !v)}>
-                  <CalendarClock size={14} color={color.deep} />
-                  <Text style={styles.avTitle}>Circle Availability</Text>
+              <View style={styles.fold}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: avExpanded }} {...webState({ expanded: avExpanded })} style={({ pressed }) => [styles.foldHead, pressed && circle.pressed]} onPress={() => setAvExpanded((v) => !v)}>
+                  <Text style={styles.foldTitle}>Circle Availability</Text>
                   {freeCount > 0 && (
-                    <View style={styles.avBadge}>
-                      <Text style={styles.avBadgeText}>{freeCount} free now</Text>
+                    <View style={styles.badge}>
+                      <Text style={[styles.badgeText, { color: color.deep }]}>{freeCount} free now</Text>
                     </View>
                   )}
-                  <View style={{ flex: 1 }} />
                   {avExpanded
-                    ? <ChevronUp size={16} color={color.mute} />
-                    : <ChevronDown size={16} color={color.mute} />}
+                    ? <ChevronUp size={22} strokeWidth={2.3} color={brand.ink} />
+                    : <ChevronDown size={22} strokeWidth={2.3} color={brand.ink} />}
                 </Pressable>
 
                 {avExpanded && (
@@ -465,8 +497,9 @@ export default function Circle() {
                       selectedDay={selectedDay}
                       onSelectedDayChange={setSelectedDay}
                     />
-                    <Pressable style={styles.avEditBtn} onPress={() => router.push('/availability')}>
-                      <Text style={styles.avEditBtnText}>Update my availability →</Text>
+                    <Pressable accessibilityRole="button" style={({ pressed }) => [circle.quietAct, circle.onSoft, styles.avEditBtn, pressed && circle.pressed]} onPress={() => router.push('/availability')}>
+                      <Text style={circle.quietActText}>Update my availability</Text>
+                      <ChevronRight size={18} strokeWidth={2.4} color={brand.ink} />
                     </Pressable>
                   </View>
                 )}
@@ -474,43 +507,42 @@ export default function Circle() {
             )}
 
             {/* ── Following / Followers list ── */}
-            {list.map((u) => (
-              <CircleUserRow key={u.id} u={u} reason={circleReason(u, tab)} tripId={tripId} />
-            ))}
+            {tab === 'circle' && list.length > 0 ? <Text style={styles.listTitle} accessibilityRole="header">People you follow</Text> : null}
+            <MenuFocusList order={list.map(u => u.id)} fallback={selectedTab}>{list.map((u) => (
+              <CircleUserRow key={u.id} u={u} reason={circleReason(u, tab)} tripId={tripId} guests={guests} />
+            ))}</MenuFocusList>
             {list.length === 0 && listFailed[tab] && (
               <View style={styles.emptyBox} testID="circle-list-error">
-                <Text style={styles.emptyTitle}>
+                <Text style={circle.section}>
                   {tab === 'circle' ? 'Your circle could not be loaded' : 'Your followers could not be loaded'}
                 </Text>
-                <Pressable onPress={() => void load(true)} accessibilityRole="button" accessibilityLabel={tab === 'circle' ? 'Try loading your circle again' : 'Try loading your followers again'}>
-                  <Text style={styles.retry}>Try again</Text>
+                <Pressable onPress={() => void load(true)} accessibilityRole="button" accessibilityLabel={tab === 'circle' ? 'Try loading your circle again' : 'Try loading your followers again'} style={({ pressed }) => [circle.main, pressed && circle.pressed]}>
+                  <Text style={circle.mainText}>Try again</Text>
                 </Pressable>
               </View>
             )}
             {list.length === 0 && !listFailed[tab] && (
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyIcon}>{tab === 'circle' ? '🌍' : '👥'}</Text>
-                <Text style={styles.emptyTitle}>
-                  {tab === 'circle' ? 'No one in your circle yet' : 'No followers yet'}
-                </Text>
-                <Text style={styles.emptyNote}>
-                  {tab === 'circle'
+              <View style={styles.nobody}>
+                <EmptyState
+                  icon={tab === 'circle' ? Compass : Users}
+                  title={tab === 'circle' ? 'No one in your circle yet' : 'No followers yet'}
+                  description={tab === 'circle'
                     ? 'Find travelers and follow them to build your circle.'
                     : 'Share your passport and connect with other travelers.'}
-                </Text>
+                />
               </View>
             )}
           </View>
         )}
-      </ScrollView>
+      </FormScrollView><PageClock past />
 
       {/* Meetup creation — triggered from availability grid "Plan meetup this day" */}
       {meetupDate && userId && (
         <MeetupCreationSheet
           circleOwnerId={userId}
-          initialTitle={`Meetup — ${meetupDate}`}
+          initialTitle="Meetup" initialDate={meetupDate}
           onDismiss={() => setMeetupDate(null)}
-          onCreated={() => setMeetupDate(null)}
+          onCreated={(_, closed) => { if (!closed) setMeetupDate(null); }} // closed: another sheet may be open now
         />
       )}
     </View>
@@ -518,77 +550,47 @@ export default function Circle() {
 }
 
 const styles = StyleSheet.create({
-  chatBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginTop: space.md, paddingVertical: space.sm + 2, paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: color.signal },
-  chatBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
-  unreadDot: { position: 'absolute', top: -3, right: -3, width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: color.onInk },
-  tabBar: { flexDirection: 'row', gap: space.sm, margin: space.lg, marginBottom: 0, padding: 4, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill },
-  tab: { flex: 1, paddingVertical: space.sm, borderRadius: radius.pill, alignItems: 'center' },
-  tabActive: { backgroundColor: color.ink },
-  tabText: { ...t.bodyStrong, color: color.mute, fontSize: 13 },
-  tabTextActive: { color: color.onInk },
+  tabBar: { flexDirection: 'row', gap: 4, marginHorizontal: EDGE, marginTop: 12, padding: 4, backgroundColor: brand.soft, borderRadius: radius.pill },
+  tab: { flex: 1, minHeight: 44, paddingHorizontal: 10, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  tabActive: { backgroundColor: brand.ink },
+  tabText: { ...choice.text, color: brand.secondary, textAlign: 'center' },
+  tabTextActive: { color: brand.paper },
 
-  chatBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    marginHorizontal: space.lg, marginTop: space.md, marginBottom: 0,
-    backgroundColor: color.signal, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.md,
-  },
-  chatBannerText: { ...t.bodyStrong, color: color.onInk, flex: 1 },
-  chatBannerSub: { ...t.small, color: color.onInk + 'BB', fontSize: 11 },
+  // The one thing to do here: write to everybody at once
+  chatBanner: { flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: EDGE, marginTop: 16, padding: 16, paddingRight: 20, borderRadius: corner.card, backgroundColor: brand.ink },
+  chatBannerMark: { width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  chatBannerText: { ...voice.card, color: brand.paper },
+  chatBannerSub: { ...circle.small, color: brand.onInk, marginTop: 1 },
 
-  avSection: { borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, overflow: 'hidden' },
-  avHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md },
-  avTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  avBadge: { backgroundColor: '#FEF9C3', paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.pill },
-  avBadgeText: { fontSize: 11, fontWeight: '700', color: '#A16207' },
-  avCard: { borderTopWidth: 1, borderTopColor: color.haze, paddingHorizontal: space.md, paddingBottom: space.md, gap: space.sm },
-  avEditBtn: { alignSelf: 'flex-start' },
-  avEditBtnText: { ...t.small, color: color.signal, fontWeight: '700' },
-  safeReturnHint: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
-    marginHorizontal: space.lg, marginTop: space.sm, marginBottom: 0,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze,
-    paddingHorizontal: space.md, paddingVertical: space.sm + 2,
-  },
-  safeReturnHintText: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 18, flex: 1 },
-  safeReturnHintBold: { fontWeight: '700', color: color.ink },
+  // What opens in place: one's age limit, the days of the circle
+  fold: { borderRadius: 24, backgroundColor: brand.soft, overflow: 'hidden' },
+  foldHead: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingVertical: 10 },
+  foldTitle: { ...circle.name, flex: 1 },
+  badge: { backgroundColor: brand.paper, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill },
+  badgeText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  avCard: { paddingHorizontal: 14, paddingBottom: 16, gap: 10 },
+  avEditBtn: { alignSelf: 'flex-start', marginTop: 4 },
 
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md },
-  avatar: { width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2, backgroundColor: color.haze },
-  avatarEmpty: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0EDE8' },
-  name: { ...t.bodyStrong, color: color.ink },
-  handle: { ...t.small, color: color.mute, marginTop: 2, fontFamily: 'Courier' },
-  reason: { fontSize: 11, color: color.signal, marginTop: 2 },
-  emptyBox: { alignItems: 'center', gap: space.sm, paddingVertical: space.xxl },
-  emptyIcon: { fontSize: 48 },
-  emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  emptyNote: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 18 },
-  retry: { ...t.bodyStrong, color: color.signal, marginTop: space.sm, textAlign: 'center' },
-  discoverBtn: { padding: 4 },
+  ageSection: { marginHorizontal: EDGE, marginTop: 26 },
+  ageBody: { paddingHorizontal: 18, paddingBottom: 18, gap: 14 },
+  ageToggleRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  ageToggleLabel: { ...circle.name, fontSize: 16, flex: 1 },
+  toggle: { minHeight: 44, justifyContent: 'center' },
+  ageRangeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+  ageRangeField: { flex: 1, minWidth: 0, gap: 8 },
+  ageInput: { backgroundColor: brand.paper, textAlign: 'center' },
+  ageDash: { ...circle.words, marginBottom: 16 },
 
-  ageSection: { marginHorizontal: space.lg, marginTop: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, overflow: 'hidden', ...shadow.card },
-  ageHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md },
-  ageTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  ageBadge: { backgroundColor: '#FEF3C7', paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.pill, borderWidth: 1, borderColor: '#F59E0B' },
-  ageBadgeText: { fontSize: 11, fontWeight: '700', color: '#92400E' },
-  ageBody: { borderTopWidth: 1, borderTopColor: color.haze, padding: space.md, gap: space.sm },
-  ageToggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  ageToggleLabel: { ...t.body, color: color.ink, fontWeight: '600', fontSize: 13 },
-  ageHint: { ...t.small, color: color.mute, fontSize: 11 },
-  ageRangeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
-  ageRangeField: { flex: 1, gap: 4 },
-  ageInput: { ...t.body, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paper, textAlign: 'center' },
-  ageDash: { ...t.bodyStrong, color: color.mute, marginBottom: 8 },
-  ageSaveBtn: { backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm + 2, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-  ageSaveBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 13 },
-  toggle: { width: 44, height: 26, borderRadius: 13, backgroundColor: color.haze, justifyContent: 'center', paddingHorizontal: 2 },
-  toggleOn: { backgroundColor: color.signal },
-  toggleThumb: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: color.paperRaised },
-  toggleThumbOn: { alignSelf: 'flex-end' },
-  tripInviteBanner: { flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: 16, marginTop: 8, marginBottom: 2, backgroundColor: '#EFF6FF', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: '#BFDBFE' },
-  tripInviteBannerText: { fontSize: 13, fontWeight: '600', color: '#1D4ED8', flexShrink: 1 },
-  inviteBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.signal, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 },
-  inviteBtnDone: { backgroundColor: color.mute },
-  inviteBtnText: { fontSize: 12, fontWeight: '700', color: color.onInk },
+  safeReturnHint: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginHorizontal: EDGE, marginTop: 18 },
+  safeReturnHintText: { ...circle.small, flex: 1 },
+
+  list: { paddingHorizontal: EDGE, paddingTop: 22, gap: 4 },
+  listTitle: { ...circle.title, marginTop: 14, marginBottom: 2 },
+  /** As wide with a ring as without one, so the names stand in one line. */
+  faceRoom: { width: avatar.s64, alignItems: 'center' },
+  told: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 4 },
+  emptyBox: { alignItems: 'flex-start', gap: 16, paddingVertical: 28 },
+  nobody: { marginHorizontal: -EDGE },
+  tripInviteBanner: { marginTop: 10, paddingRight: 8 },
+  tripInviteBannerText: { ...circle.small, fontWeight: '600', color: brand.ink, flex: 1, paddingVertical: 6 },
 });

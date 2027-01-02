@@ -14,7 +14,7 @@ import type { PassportStamp } from '../types/models.ts';
 import { resolveArtwork } from '../lib/stampArtworkResolver.ts';
 import { STAMP_RARITY_COLORS } from '../types/stampArtwork.ts';
 import { StampSvgFrame } from './StampSvgFrame.tsx';
-import { dot } from '../theme/tokens.ts';
+import { dot } from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 interface StampCardProps {
   stamp: PassportStamp;
@@ -69,7 +69,7 @@ export function StampCard({ stamp, size = 88, rotate = 0, onPress }: StampCardPr
         { width: size, height: size, transform: [{ rotate: `${rotate}deg` }] },
       ]}
       accessible
-      accessibilityLabel={art.accessibilityLabel}
+      accessibilityLabel={art.accessibilityLabel} accessibilityValue={spokenValue([art.locked && stamp.label, art.captionText].filter(Boolean).join(', '))}
       accessibilityRole="image"
     >
       {/* SVG frame (background + border) */}
@@ -133,7 +133,7 @@ export function StampCard({ stamp, size = 88, rotate = 0, onPress }: StampCardPr
   );
 
   return onPress ? (
-    <Pressable onPress={onPress} hitSlop={4}>
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4}>
       {inner}
     </Pressable>
   ) : inner;
@@ -153,13 +153,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     textAlign: 'center',
     letterSpacing: 0,
   },
   caption: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
     letterSpacing: 0.5,
     opacity: 0.8,

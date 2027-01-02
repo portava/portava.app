@@ -24,7 +24,7 @@
  * Labels are the spec's mode names verbatim. Owner-overrulable copy.
  */
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import {
@@ -33,7 +33,8 @@ import {
   DISCOVERY_LIVE_RANK_FLAG,
   type DiscoveryIntentMode,
 } from '../../services/discovery.ts';
-import { color, radius, space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 /** True only when the server reports that it ranks on the intent mode. */
 export function useDiscoveryIntentModeCapability(): boolean {
@@ -52,14 +53,9 @@ export function DiscoveryIntentModeSelector({ selected, onChange }: Props) {
   const capable = useDiscoveryIntentModeCapability();
   if (!capable) return null;
   return (
-    <ScrollView
-      testID="discovery-intent-mode-selector"
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={styles.bar}
-      contentContainerStyle={styles.barContent}
-      accessibilityLabel="Intent mode"
-    >
+    <View style={styles.group}>
+      <Text style={styles.title}>In the mood for</Text>
+      <View style={styles.row} testID="discovery-intent-mode-selector" accessibilityLabel="Intent mode">
       {DISCOVERY_INTENT_MODES.map((mode) => {
         const active = mode === selected;
         return (
@@ -69,7 +65,7 @@ export function DiscoveryIntentModeSelector({ selected, onChange }: Props) {
             style={[styles.chip, active && styles.chipActive]}
             onPress={() => onChange(active ? null : mode)}
             accessibilityRole="button"
-            accessibilityState={{ selected: active }}
+            accessibilityState={{ selected: active }} {...webState({ selected: active })}
           >
             <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
               {DISCOVERY_INTENT_MODE_LABELS[mode]}
@@ -77,43 +73,18 @@ export function DiscoveryIntentModeSelector({ selected, onChange }: Props) {
           </Pressable>
         );
       })}
-    </ScrollView>
+      </View>
+    </View>
   );
 }
 
-// The Discovery screen's context-mode chip styles (app/(tabs)/discovery.tsx `modeChip`), so the two rows read as one panel.
+// The Discovery screen's chips (app/(tabs)/discovery.tsx `chip`), so that the groups read as one panel.
 const styles = StyleSheet.create({
-  bar: {
-    flexGrow: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  barContent: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    gap: space.xs,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    backgroundColor: color.haze,
-  },
-  chipActive: {
-    backgroundColor: color.signal + '14',
-    borderColor: color.signal + '50',
-  },
-  chipLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: color.mute,
-  },
-  chipLabelActive: {
-    color: color.signal,
-  },
+  group: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 10, gap: 10 },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 44, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 17, paddingVertical: 10, backgroundColor: brand.soft },
+  chipActive: { backgroundColor: brand.ink },
+  chipLabel: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  chipLabelActive: { color: brand.paper },
 });

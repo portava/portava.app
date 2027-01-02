@@ -23,10 +23,11 @@ import {
   StyleSheet,
   type ViewToken,
 } from 'react-native';
-import { color, space, radius, type as typeScale } from '../../../theme/tokens.ts';
+import { color, space, radius } from '../../../theme/tokens.ts'; import { brand } from '../../../theme/brand.ts';
+import { ShimmerBox } from '../../../components/ui/ShimmerBox.tsx';
 import { WallObjectRenderer } from './WallObjectRenderer.tsx';
 import { CaughtUpState } from './CaughtUpState.tsx';
-import { NotInterestedControl } from './objects/wallItemShared.tsx';
+import { fromFeedback, isHiddenCard, useHiddenChoices } from '../../../services/hiddenChoices.ts'; import { NotInterestedControl } from './objects/wallItemShared.tsx';
 import { WallItemVisibilityProvider } from '../hooks/useWallItemVisibility.tsx';
 import { trackCaughtUp, trackImpression } from '../services/wallAnalytics.ts';
 import { formatCacheAge } from '../services/wallPrefetch.ts';
@@ -37,7 +38,7 @@ const EMPTY_VISIBLE: ReadonlySet<string> = new Set();
 const NO_FAILED_LANES: readonly string[] = [];
 
 export function WallFeed({
-  items,
+  items: served,
   mode,
   loading,
   refreshing,
@@ -73,7 +74,7 @@ export function WallFeed({
   ListHeaderComponent?: React.ReactElement | null;
 }) {
   // De-dup impressions across the session — record each projection once.
-  const seenImpressions = React.useRef<Set<string>>(new Set());
+  const hidden = useHiddenChoices(); const items = React.useMemo(() => served.filter((one) => !isHiddenCard(hidden, fromFeedback(one.feedback))), [served, hidden]); const seenImpressions = React.useRef<Set<string>>(new Set());
   // The set of currently-viewable projectionIds, shared with the item renderers
   // so inline video autoplays only while on-screen and pauses when scrolled away
   // (spec §11). `setVisibleIds` is a stable identity, so capturing it once in the
@@ -159,7 +160,7 @@ export function WallFeed({
 
   return (
     <WallItemVisibilityProvider visibleIds={visibleIds}>
-    <FlatList
+    <FlatList keyboardShouldPersistTaps="handled"
       testID="wall-feed"
       data={items}
       keyExtractor={(item) => item.projectionId}
@@ -181,13 +182,23 @@ export function WallFeed({
       onViewableItemsChanged={onViewableItemsChanged.current}
       viewabilityConfig={VIEWABILITY_CONFIG}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={color.signal} />
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={color.ink} />
       }
       contentContainerStyle={items.length === 0 ? s.emptyContent : s.content}
       ListEmptyComponent={
         loading ? (
-          <View style={s.center}>
-            <ActivityIndicator color={color.signal} />
+          // The room of the first two items: a person, a picture, words.
+          <View style={s.waiting} accessible accessibilityRole="progressbar" accessibilityLabel="Loading the feed">
+            {[0, 1].map((one) => (
+              <View key={one} style={s.waitingItem}>
+                <View style={s.waitingPerson}>
+                  <ShimmerBox width={48} height={48} borderRadius={radius.pill} />
+                  <ShimmerBox width="46%" height={20} borderRadius={radius.sm} />
+                </View>
+                <View style={s.waitingPicture}><ShimmerBox width="100%" height={300} borderRadius={space.xl} /></View>
+                <ShimmerBox width="82%" height={20} borderRadius={radius.sm} />
+              </View>
+            ))}
           </View>
         ) : (
           <CaughtUpState variant={couldNotLoad ? 'unavailable' : 'empty'} onRefresh={onRefresh} />
@@ -196,7 +207,7 @@ export function WallFeed({
       ListFooterComponent={
         loadingMore ? (
           <View style={s.footer}>
-            <ActivityIndicator color={color.signal} />
+            <ActivityIndicator accessible color={color.ink} accessibilityLabel="Loading more" />
           </View>
         ) : caughtUp && mode === 'following' && items.length > 0 ? (
           <CaughtUpState variant="caught_up" onRefresh={onRefresh} />
@@ -209,18 +220,22 @@ export function WallFeed({
 }
 
 const s = StyleSheet.create({
-  content: { paddingBottom: 120, gap: space.md },
+  content: { paddingBottom: 120, gap: space.xxxl },
   emptyContent: { flexGrow: 1 },
   itemWrap: { paddingHorizontal: space.lg },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: space.xxxl },
+  waiting: { paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.xxxl },
+  waitingItem: { gap: space.md },
+  waitingPerson: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  waitingPicture: { overflow: 'hidden' },
   footer: { paddingVertical: space.xl, alignItems: 'center' },
   staleBanner: {
     marginHorizontal: space.lg,
+    marginTop: space.sm,
     marginBottom: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
+    paddingVertical: space.md,
+    paddingHorizontal: space.lg,
+    borderRadius: space.lg,
+    backgroundColor: brand.tint,
   },
-  staleText: { ...typeScale.small, color: color.mute, textAlign: 'center' },
+  staleText: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: color.ink },
 });

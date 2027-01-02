@@ -514,6 +514,17 @@ test('mapPeopleProjection groups perspectives by contributor (§27)', () => {
   assert.equal(p.people[0].media.length, 2);
 });
 
+test('a contributor without a shown name is "@username", whether the server left the name out or put the username there (291)', () => {
+  for (const name of [null, 'lab_ana', '@lab_ana']) {
+    const contributor = { id: 'u1', username: 'lab_ana', name };
+    const p = mapPeopleProjection({ people: [{ contributor, perspectiveCount: 1, freshness: 'fresh', media: [serverMedia({ contributor })] }] });
+    assert.equal(p.people[0].contributor.displayName, '@lab_ana');
+    assert.equal(p.people[0].media[0].contributor?.displayName, '@lab_ana');
+  }
+  const p = mapPeopleProjection({ people: [{ contributor: { id: 'u1' }, perspectiveCount: 1, freshness: 'fresh', media: [serverMedia()] }] });
+  assert.equal(p.people[0].contributor.displayName, 'Contributor');
+});
+
 test('mapPeopleProjection on garbage yields an empty (not thrown) projection', () => {
   for (const bad of [null, undefined, {}, 7, 'x']) {
     const p = mapPeopleProjection(bad);

@@ -1,24 +1,17 @@
-/**
- * useInViewAutoplay — drives muted looping autoplay for a single grid video tile.
- *
- * When `isVisible` flips true the video starts playing; when false it pauses.
- * The caller is responsible for mounting the Video component with
- * `isMuted={true}` and `isLooping={true}`.
- */
+import { useEffect, useState } from 'react';
 
-import { useEffect } from 'react';
-import type { RefObject } from 'react';
-import type { Video } from 'expo-av';
-
-export function useInViewAutoplay(
-  ref: RefObject<InstanceType<typeof Video> | null>,
-  isVisible: boolean,
-): void {
+// Use Watch's minimum view time for clips scrolled into Grid. Keep the
+// first screen immediate, preserve the 50% threshold and never delay exit.
+export function useInViewAutoplay(inView: boolean): boolean {
+  const [ready, setReady] = useState(inView);
   useEffect(() => {
-    if (isVisible) {
-      ref.current?.playAsync().catch(() => {});
-    } else {
-      ref.current?.pauseAsync().catch(() => {});
+    if (!inView) {
+      if (ready) setReady(false);
+      return;
     }
-  }, [isVisible, ref]);
+    if (ready) return;
+    const timer = setTimeout(() => setReady(true), 150);
+    return () => clearTimeout(timer);
+  }, [inView, ready]);
+  return inView && ready;
 }

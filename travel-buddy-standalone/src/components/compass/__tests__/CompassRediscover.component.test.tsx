@@ -31,7 +31,7 @@ describe('CompassRediscover', () => {
 
   it('renders memories grouped and labelled by reason', async () => {
     mockFetchRediscover.mockResolvedValue({ ok: true, data: MEMORIES });
-    render(<CompassRediscover city="Lisbon" />);
+    await render(<CompassRediscover city="Lisbon" />);
 
     await waitFor(() => expect(screen.getByTestId('rediscover-group-been_here_before')).toBeTruthy());
     expect(mockFetchRediscover).toHaveBeenCalledWith('Lisbon');
@@ -50,7 +50,7 @@ describe('CompassRediscover', () => {
 
   it('shows a graceful "nothing to resurface yet" empty state', async () => {
     mockFetchRediscover.mockResolvedValue({ ok: true, data: [] });
-    render(<CompassRediscover city="Lisbon" />);
+    await render(<CompassRediscover city="Lisbon" />);
 
     await waitFor(() => expect(screen.getByTestId('rediscover-empty')).toBeTruthy());
     expect(screen.getByText(/Nothing to resurface yet/i)).toBeTruthy();
@@ -59,21 +59,21 @@ describe('CompassRediscover', () => {
 
   it('shows a retry-able error and reloads when tapped', async () => {
     mockFetchRediscover.mockResolvedValueOnce({ ok: false, error: 'network_error' });
-    render(<CompassRediscover city="Lisbon" />);
+    await render(<CompassRediscover city="Lisbon" />);
 
     await waitFor(() => expect(screen.getByTestId('rediscover-error')).toBeTruthy());
     expect(screen.getByText(/Couldn't load your memories/i)).toBeTruthy();
 
     // Retry now succeeds → error clears, data renders.
     mockFetchRediscover.mockResolvedValueOnce({ ok: true, data: MEMORIES });
-    fireEvent.press(screen.getByTestId('rediscover-retry'));
+    fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByText('You saved A Brasileira')).toBeTruthy());
     expect(mockFetchRediscover).toHaveBeenCalledTimes(2);
   });
 
   it('treats not_configured as empty, never an error', async () => {
     mockFetchRediscover.mockResolvedValue({ ok: false, error: 'not_configured' });
-    render(<CompassRediscover city="Lisbon" />);
+    await render(<CompassRediscover city="Lisbon" />);
 
     await waitFor(() => expect(screen.getByTestId('rediscover-empty')).toBeTruthy());
     expect(screen.queryByTestId('rediscover-error')).toBeNull();
@@ -81,7 +81,7 @@ describe('CompassRediscover', () => {
 
   it('renders nothing when collapseWhenEmpty and there is no memory', async () => {
     mockFetchRediscover.mockResolvedValue({ ok: true, data: [] });
-    render(<CompassRediscover city="Lisbon" collapseWhenEmpty />);
+    await render(<CompassRediscover city="Lisbon" collapseWhenEmpty />);
 
     await waitFor(() => expect(mockFetchRediscover).toHaveBeenCalled());
     expect(screen.queryByTestId('compass-rediscover')).toBeNull();
@@ -90,7 +90,7 @@ describe('CompassRediscover', () => {
 
   it('still renders the card under collapseWhenEmpty once memory exists', async () => {
     mockFetchRediscover.mockResolvedValue({ ok: true, data: MEMORIES });
-    render(<CompassRediscover city="Lisbon" collapseWhenEmpty />);
+    await render(<CompassRediscover city="Lisbon" collapseWhenEmpty />);
 
     await waitFor(() => expect(screen.getByTestId('compass-rediscover')).toBeTruthy());
     expect(screen.getByText('Your first night was in Alfama')).toBeTruthy();

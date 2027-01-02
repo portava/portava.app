@@ -7,7 +7,7 @@
  * Metro picks RouteMinimapView.web.tsx on web.
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator, useWindowDimensions } from 'react-native';
 // Safe-require pattern: a static import triggers TurboModuleRegistry at module
 // evaluation time, which crashes route registration ("Tried to register two
 // views with the same name MLRNCamera") on dev builds. See
@@ -15,11 +15,13 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { Maximize2 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { avatar } from '../theme/tokens.ts';
+import { brand, corner } from '../theme/brand.ts';
+import { RouteStopMark } from './RouteStopMark.tsx';
 import type { FullRoutePlan } from '../services/routePlan.ts';
-import { computeViewport } from './routeMinimapViewport.ts';
+import { computeViewport } from './routeMinimapViewport.ts'; import { SpokenMarker } from './map/SpokenMarker.tsx'; import { routeStopPin } from './map/pinName.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
@@ -44,7 +46,8 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
   const { stops } = routePlan;
   const [mapStyle, setMapStyle] = useState(MAP_STYLE);
 
-  const viewport = useMemo(() => computeViewport(stops), [stops]);
+  const { width } = useWindowDimensions(); // the page leaves a margin on both sides
+  const viewport = useMemo(() => computeViewport(stops, { width: Math.min(width, 720) - 24, height }), [stops, width, height]);
 
   const routeLineData = useMemo(() => {
     const coords = stops
@@ -71,7 +74,7 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
   if (!viewport) {
     return (
       <View style={[styles.placeholder, { height }]}>
-        <ActivityIndicator color={color.deep} />
+        <ActivityIndicator color={brand.ink} />
       </View>
     );
   }
@@ -102,8 +105,8 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
               id="route-line-layer"
               type="line"
               paint={{
-                'line-color': color.deep,
-                'line-width': 2,
+                'line-color': brand.ink,
+                'line-width': 3,
                 'line-dasharray': [6, 3],
               }}
             />
@@ -113,26 +116,19 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
         {stops.map((stop, idx) => {
           const loc = stop.structuredLocation;
           if (loc?.lat == null || loc?.lng == null) return null;
-          const isNext = stop.id === nextStopId;
-          const isDone = stop.checkpointStatus === 'arrived';
-          const isSkipped = stop.checkpointStatus === 'skipped';
+          const { name, value } = routeStopPin(stop, idx, nextStopId);
 
           return (
-            <Marker
+            <SpokenMarker
               key={stop.id}
+              name={name}
+              value={value}
               lngLat={[loc.lng, loc.lat]}
             >
-              <View style={[
-                styles.pin,
-                isDone && styles.pinDone,
-                isSkipped && styles.pinSkipped,
-                isNext && styles.pinNext,
-              ]}>
-                <Text style={[styles.pinLabel, (isDone || isSkipped) && styles.pinLabelDim]}>
-                  {idx + 1}
-                </Text>
+              <View accessible accessibilityLabel={name} accessibilityValue={spokenValue(value)}>
+                <RouteStopMark number={idx + 1} status={stop.checkpointStatus} next={stop.id === nextStopId} size="map" onMap />
               </View>
-            </Marker>
+            </SpokenMarker>
           );
         })}
 
@@ -143,9 +139,9 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
               type="circle"
               paint={{
                 'circle-radius': 8,
-                'circle-color': color.deep + 'CC',
-                'circle-stroke-color': color.deep,
-                'circle-stroke-width': 1.5,
+                'circle-color': brand.orange,
+                'circle-stroke-color': brand.paper,
+                'circle-stroke-width': 3,
               }}
             />
           </GeoJSONSource>
@@ -153,8 +149,8 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
       </Map>
 
       {onExpand && (
-        <Pressable style={styles.expandBtn} onPress={onExpand} hitSlop={8}>
-          <Maximize2 size={14} color={color.ink} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Open the full map" style={({ pressed }) => [styles.expandBtn, pressed && styles.pressed]} onPress={onExpand} hitSlop={8}>
+          <Maximize2 size={20} strokeWidth={2.3} color={brand.ink} />
         </Pressable>
       )}
 
@@ -169,77 +165,14 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const PIN_SIZE = 26;
-
 const styles = StyleSheet.create({
-  container: {
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    backgroundColor: color.haze,
-  },
-  placeholder: {
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pin: {
-    width: PIN_SIZE,
-    height: PIN_SIZE,
-    borderRadius: PIN_SIZE / 2,
-    backgroundColor: '#E76F51',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#fff',
-  },
-  pinDone: {
-    backgroundColor: '#999',
-    borderColor: '#ddd',
-  },
-  pinSkipped: {
-    backgroundColor: '#ccc',
-    borderColor: '#eee',
-  },
-  pinNext: {
-    backgroundColor: color.deep,
-    borderColor: '#fff',
-    shadowColor: color.deep,
-    shadowOpacity: 0.4,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 4,
-  },
-  pinLabel: {
-    ...t.small,
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  pinLabelDim: {
-    color: 'rgba(255,255,255,0.7)',
-  },
+  container: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.soft },
+  placeholder: { borderRadius: corner.card, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center' },
   expandBtn: {
-    position: 'absolute',
-    top: space.sm,
-    right: space.sm,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: radius.sm,
-    padding: 6,
+    position: 'absolute', top: 12, right: 12, width: avatar.s46, height: avatar.s46, borderRadius: avatar.s46 / 2,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper,
   },
-  legend: {
-    position: 'absolute',
-    bottom: space.sm,
-    left: space.sm,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-  },
-  legendText: {
-    ...t.small,
-    color: color.ink,
-    fontSize: 11,
-    fontWeight: '600',
-  },
+  pressed: { opacity: 0.9, transform: [{ scale: 0.95 }] },
+  legend: { position: 'absolute', bottom: 12, left: 12, backgroundColor: brand.ink, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 },
+  legendText: { fontSize: 15, lineHeight: 19, fontWeight: '800', letterSpacing: -0.3, color: brand.paper },
 });

@@ -67,10 +67,10 @@ function seed(over: { sender?: string; translations?: Record<string, unknown>[] 
       },
     ],
     message_translations: over.translations ?? [],
-    trips: [{ id: TRIP, title: "Cebu", destination_city: "Cebu" }],
+    trips: [{ id: TRIP, owner_id: ALICE, title: "Cebu", destination_city: "Cebu" }],
     trip_members: [
       { trip_id: TRIP, user_id: ALICE, role: "owner" },
-      { trip_id: TRIP, user_id: BOB, role: "member" },
+      { trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" },
     ],
     message_requests: [],
   };

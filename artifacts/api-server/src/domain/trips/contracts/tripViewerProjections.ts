@@ -44,7 +44,7 @@
  * status and the viewer's role — nothing about other members.
  */
 
-import { tripHasEnded } from '../invariants/tripStatus.js';
+import { tripHasEnded } from '../invariants/tripStatus.js'; import { retainedAccessOf } from "../../../lib/tripRetainedRecordGuard.js"; import { afterKey, readWhole } from "../../../lib/feedReads.js";
 import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js";
 /** Bumped when a field is renamed, removed, or changes meaning. */
 export const TRIP_PLAN_ITEM_PROJECTION_SCHEMA_VERSION = 1;
@@ -148,8 +148,8 @@ export type TripViewerNextTripResult =
   | { ok: true; generatedAt: string; freshness: "live"; trip: TripViewerNextTripProjection | null }
   | { ok: false; reason: "TRIP_PROJECTION_UNAVAILABLE"; detail: string };
 
-/** How many candidate trips each of the two reads considers. A traveller's live trips are few. */
-const NEXT_TRIP_READ_CAP = 50;
+/** Rows per page, and ids per `.in()` filter. Every page is read: the next trip can be on any of them. */
+const NEXT_TRIP_PAGE = 50;
 
 /**
  * The viewer's next trip by Trips' definition, or `trip: null` when they have
@@ -158,39 +158,39 @@ const NEXT_TRIP_READ_CAP = 50;
 export async function readViewerNextTrip(sc: any, viewerId: string): Promise<TripViewerNextTripResult> {
   const generatedAt = new Date().toISOString();
   try {
-    const owned = await sc
-      .from("trips")
-      .select("id, destination_city, start_date, end_date, timezone, status")
-      .eq("owner_id", viewerId)
-      .in("status", [...NEXT_TRIP_STATUSES])
-      .limit(NEXT_TRIP_READ_CAP);
-    if (owned.error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(owned.error.message ?? owned.error) };
+    // The candidate trips `scope` narrows to, whole, by id. A read that is cut or fails is not ok.
+    const candidateTrips = (scope: (q: any) => any) => readWhole<any>(
+      (after, size) => afterKey(scope(sc
+        .from("trips")
+        .select("id, destination_city, start_date, end_date, timezone, status", { count: "exact" })
+        .in("status", [...NEXT_TRIP_STATUSES])).order("id", { ascending: true }).limit(size), "id", after),
+      (r) => String(r.id), { pageSize: NEXT_TRIP_PAGE });
 
-    const memberships = await sc
-      .from("trip_members")
-      .select("trip_id, role")
-      .eq("user_id", viewerId)
-      .eq("status", "accepted")
-      .limit(NEXT_TRIP_READ_CAP);
-    if (memberships.error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(memberships.error.message ?? memberships.error) };
+    const owned = await candidateTrips((q) => q.eq("owner_id", viewerId));
+    if (!owned.ok) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: owned.error.message };
+
+    const memberships = await readWhole<any>(
+      (after, size) => afterKey(sc
+        .from("trip_members")
+        .select("trip_id, role, permissions", { count: "exact" })
+        .eq("user_id", viewerId)
+        .eq("status", "accepted").order("trip_id", { ascending: true }).limit(size), "trip_id", after),
+      (m) => String(m.trip_id), { pageSize: NEXT_TRIP_PAGE });
+    if (!memberships.ok) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: memberships.error.message };
 
     const roleOf = new Map<string, string>();
-    for (const m of (memberships.data ?? []) as any[]) {
-      if (typeof m.trip_id === "string") roleOf.set(m.trip_id, typeof m.role === "string" ? m.role : "member");
+    for (const m of memberships.value) {
+      if (typeof m.trip_id === "string" && retainedAccessOf(m) !== "retained_record_only") roleOf.set(m.trip_id, typeof m.role === "string" ? m.role : "member");
     }
-    const ownedRows = (owned.data ?? []) as any[];
+    const ownedRows = owned.value;
     const ownedIds = new Set(ownedRows.map((r) => String(r.id)));
     const joinedIds = [...roleOf.keys()].filter((id) => !ownedIds.has(id));
 
-    let joinedRows: any[] = [];
-    if (joinedIds.length > 0) {
-      const joined = await sc
-        .from("trips")
-        .select("id, destination_city, start_date, end_date, timezone, status")
-        .in("id", joinedIds)
-        .in("status", [...NEXT_TRIP_STATUSES]);
-      if (joined.error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(joined.error.message ?? joined.error) };
-      joinedRows = (joined.data ?? []) as any[];
+    const joinedRows: any[] = [];
+    for (let start = 0; start < joinedIds.length; start += NEXT_TRIP_PAGE) {
+      const joined = await candidateTrips((q) => q.in("id", joinedIds.slice(start, start + NEXT_TRIP_PAGE)));
+      if (!joined.ok) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: joined.error.message };
+      joinedRows.push(...joined.value);
     }
 
     const candidates = [

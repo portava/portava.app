@@ -32,9 +32,9 @@ import { unfilteredTrendBlockReason, type TrendProducerPrivacyBlock } from "./di
 // The API's freshness bound IS this constant (lib/discoveryTrendExplanation TREND_SNAPSHOT_MAX_AGE_MS = MOMENTUM_CACHE_TTL_MS);
 // imported from its source so the explanation module keeps its one importer (its route).
 import { MOMENTUM_CACHE_TTL_MS as TREND_SNAPSHOT_MAX_AGE_MS } from "./discoveryLocalMomentum.js"; import { trendRebuildRpc } from "./discoveryTrendCanonicalContext.js";  // §133: which rebuild a tick calls
-
+import { runDiscoveryHistoryRetentionTick } from "./discoveryHistoryRetention.js";
 const logger = rootLogger.child({ job: "DiscoveryTrendRebuildScheduler" });
-
+import { apiShutdown } from "./apiShutdown.js";
 /** D-W10-R1-11: half the freshness bound the API serves a run for. */
 export const TREND_REBUILD_INTERVAL_MS = TREND_SNAPSHOT_MAX_AGE_MS / 2;
 const STARTUP_DELAY_MS = 2 * 60_000;
@@ -72,7 +72,7 @@ async function pruneTrendSnapshots(sc: any, pNow: string): Promise<TrendSnapshot
   const places = await sc.from("place_momentum").delete().lt("computed_at", before);
   const areas = await sc.from("area_momentum").delete().lt("computed_at", before);
   if (places?.error || areas?.error) {
-    logger.warn({ place: places?.error?.message, area: areas?.error?.message, before }, "DiscoveryTrendRebuildScheduler: retention prune failed");
+    logger.warn({ placeError: places?.error, areaError: areas?.error, before }, "DiscoveryTrendRebuildScheduler: retention prune failed");
     return "prune_failed";
   }
   return "pruned";
@@ -110,7 +110,7 @@ export async function runTrendRebuildTick(nowMs: number = Date.now()): Promise<T
 
 /** Start the periodic rebuild. Returns the interval handle so tests can cancel it. */
 export function startDiscoveryTrendRebuildScheduler(): ReturnType<typeof setInterval> {
-  const tick = () => { runTrendRebuildTick().catch((err) => logger.warn({ err }, "DiscoveryTrendRebuildScheduler: tick error")); };
+  const tick = () => { apiShutdown.job(() => runDiscoveryHistoryRetentionTick().catch(() => logger.warn("Discovery history retention tick failed"))); apiShutdown.job(() => runTrendRebuildTick().catch((err) => logger.warn({ err }, "DiscoveryTrendRebuildScheduler: tick error"))); };
   const startupTimer = setTimeout(tick, STARTUP_DELAY_MS);
   const interval = setInterval(tick, TREND_REBUILD_INTERVAL_MS);
   interval.unref();

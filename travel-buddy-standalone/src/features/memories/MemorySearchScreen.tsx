@@ -23,20 +23,25 @@
  *    overlap and no model is called (census H111) — and the screen says so
  *    rather than presenting a box that looks like it understands sentences.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import {
-  View, Text, Pressable, TextInput, ScrollView,
-  StyleSheet, ActivityIndicator,
+  View, Text, Pressable, TextInput, ScrollView, StyleSheet,
 } from 'react-native';
-import { Search, AlertTriangle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { ChevronRight, Search, CloudOff, SearchX, ShieldOff } from 'lucide-react-native';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { TiltHeading } from '../../components/ui/TiltHeading.tsx';
+import { BOOK_COLUMN, BOOK_PAD, BookWaiting, useInsets } from '../passport/book.tsx';
+import { AlbumEmpty } from './album.tsx';
+import { album } from './albumLook.ts';
 import {
   searchMemories as searchMemoriesApi,
   hitTitle, hitPlace, topDimension,
   type MemorySearchResult, type MemorySearchIntent, type MemorySearchPage,
-} from './memorySearchApi.ts';
+} from './memorySearchApi.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 interface Props {
+  access: MemoryDetailAccess;
   /**
    * Whose memories. `mine` is the viewer's own; `public` is somebody else's
    * public derivative. The SERVER decides what each means — this is an intent,
@@ -46,6 +51,8 @@ interface Props {
   /** Injectable for tests; defaults to the real client. */
   search?: typeof searchMemoriesApi;
   onOpenMemory?: (memoryId: string) => void;
+  /** Under the field as long as nothing has been searched for. */
+  before?: React.ReactNode;
 }
 
 const DIMENSION_LABELS: Record<string, string> = {
@@ -58,103 +65,144 @@ const DIMENSION_LABELS: Record<string, string> = {
   privacy_eligibility: 'shareable',
 };
 
-export function MemorySearchScreen({ intent = { kind: 'mine' }, search = searchMemoriesApi, onOpenMemory }: Props) {
+export function MemorySearchScreen(props: Props) {
+  return <Query key={JSON.stringify(props.intent ?? { kind: 'mine' })} {...props} />;
+}
+
+function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, onOpenMemory, before }: Props) {
+  const insets = useInsets();
   const [text, setText] = useState('');
   const [result, setResult] = useState<MemorySearchResult | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const run = useCallback(async () => {
-    setBusy(true);
-    const r = await search({ intent, query: text.trim() || null, limit: 50 });
-    setResult(r);
+  const active = useRef<AbortController | null>(null);
+  const cancel = useCallback(() => {
+    active.current?.abort();
+    active.current = null;
+  }, []);
+  useLayoutEffect(() => {
+    access.signal.addEventListener('abort', cancel);
+    return () => {
+      access.signal.removeEventListener('abort', cancel);
+      cancel();
+    };
+  }, [access, cancel]);
+  const change = (next: string) => {
+    if (next === text) return;
+    cancel();
+    setText(next);
     setBusy(false);
-  }, [search, intent, text]);
+    setResult(null);
+  };
+  const run = useCallback(async () => {
+    if (!access.isCurrent() || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    const current = () => active.current === controller && !controller.signal.aborted && access.isCurrent();
+    setResult(null);
+    setBusy(true);
+    try {
+      const answer = await search({ intent, query: text.trim() || null, limit: 50 },
+        { viewerId: access.viewerId, signal: controller.signal, isCurrent: current });
+      if (current()) setResult(answer);
+    } catch {
+      if (current()) setResult({ state: 'unavailable', detail: 'Could not search right now. Please try again.' });
+    } finally {
+      if (current()) setBusy(false);
+      if (active.current === controller) active.current = null;
+    }
+  }, [access, search, intent, text]);
 
   const page: MemorySearchPage | null = result?.state === 'ok' ? result.page : null;
+  const partial = page && (page.peopleComplete === false || (page.audienceWithheldCount ?? 0) > 0
+    || ('unionComplete' in page && page.unionComplete === false));
 
+  const asked = busy || result !== null;
   return (
     <View style={s.wrap} testID="memory-search-screen">
-      <View style={s.searchRow}>
-        <Search size={16} color={color.mute} />
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          onSubmitEditing={() => void run()}
-          placeholder="Search your memories"
-          placeholderTextColor={color.faint}
-          style={s.input}
-          testID="memory-search-input"
-          accessibilityLabel="Search your memories"
-          returnKeyType="search"
-        />
-        <Pressable onPress={() => void run()} style={s.go} testID="memory-search-submit" accessibilityRole="button">
-          <Text style={s.goText}>Search</Text>
-        </Pressable>
+      {/* The headline makes room for the answers. The field stays where it is reached, above the list and the keyboard. */}
+      <View style={s.head}>
+        <View style={s.column}>
+          {asked ? null : <TiltHeading lead="Find that" accent="day" size={54} color={brand.paper} style={s.heading} />}
+          <View style={s.searchRow}>
+            <Search size={21} color={brand.ink} strokeWidth={2.4} />
+            <TextInput
+              value={text}
+              onChangeText={change}
+              onSubmitEditing={() => void run()}
+              placeholder="Search your memories"
+              placeholderTextColor={brand.secondary}
+              style={s.input}
+              testID="memory-search-input"
+              accessibilityLabel="Search your memories"
+              returnKeyType="search"
+            />
+            <Pressable disabled={busy} onPress={() => void run()} style={({ pressed }) => [album.button, album.small, album.main, busy && album.off, pressed && album.pressed]} testID="memory-search-submit" accessibilityRole="button">
+              <Text style={album.buttonText}>Search</Text>
+            </Pressable>
+          </View>
+        </View>
       </View>
 
-      {busy && <View style={s.pad} testID="memory-search-loading"><ActivityIndicator size="small" color={color.signal} /></View>}
+      {busy && <View style={s.column}><BookWaiting label="Searching your memories" rows={4} tall={0} testID="memory-search-loading" /></View>}
 
-      {!busy && result?.state === 'revoked' && (
-        // §18 / H114. Not "no results" — these were removed from search by a
-        // privacy decision or a deletion, and they are not coming back. A retry
-        // button here would be a lie.
-        <View style={s.notice} testID="memory-search-revoked">
-          <AlertTriangle size={14} color={color.mute} />
-          <Text style={s.noticeText}>{result.detail}</Text>
-        </View>
-      )}
+      {!asked && before ? (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.column, s.before, { paddingBottom: insets.bottom + 32 }]} showsVerticalScrollIndicator={false}>{before}</ScrollView>
+      ) : null}
 
-      {!busy && result?.state === 'refused' && (
-        <View style={s.notice} testID="memory-search-refused">
-          <AlertTriangle size={14} color={color.mute} />
-          <Text style={s.noticeText}>{result.detail}</Text>
-        </View>
-      )}
+      {/* §18 / H114. Not "no results": these were removed from search by a
+          privacy decision or a deletion, and they are not coming back. A retry
+          button here would be a lie. */}
+      {!busy && result?.state === 'revoked' && <View style={s.column}><AlbumEmpty icon={ShieldOff} title={result.detail} failed testID="memory-search-revoked" /></View>}
+
+      {!busy && result?.state === 'refused' && <View style={s.column}><AlbumEmpty icon={ShieldOff} title={result.detail} failed testID="memory-search-refused" /></View>}
 
       {!busy && result?.state === 'unavailable' && (
-        <View style={s.notice} testID="memory-search-unavailable">
-          <AlertTriangle size={14} color={color.mute} />
-          <Text style={s.noticeText}>We couldn’t search right now. {result.detail}</Text>
-          <Pressable onPress={() => void run()} style={s.retry} accessibilityRole="button" testID="memory-search-retry">
-            <Text style={s.retryText}>Try again</Text>
-          </Pressable>
-        </View>
+        <View style={s.column}><AlbumEmpty icon={CloudOff} title="We couldn’t search right now." body={result.detail} failed testID="memory-search-unavailable"
+          action={{ label: 'Try again', onPress: () => void run(), testID: 'memory-search-retry' }} /></View>
       )}
 
       {!busy && page && (
-        <ScrollView contentContainerStyle={s.list} testID="memory-search-results">
-          <Text style={s.meta} testID="memory-search-meta">
-            {page.deterministicMatchCount} matched
-            {page.semanticRerankApplied ? ' · reordered by your words' : ''}
-          </Text>
-          {page.capabilities?.semanticIndex === 'none' && (
-            // H111, said out loud rather than implied away.
-            <Text style={s.metaFaint} testID="memory-search-engine-note">
-              Matching is by exact words and filters — there’s no AI reading your memories.
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.column, s.list, { paddingBottom: insets.bottom + 32 }]} testID="memory-search-results">
+          <View style={s.about}>
+            <Text style={album.title} testID="memory-search-meta">
+              {partial ? `${page.hits.length} shown` : `${page.deterministicMatchCount} matched`}
+              {page.semanticRerankApplied ? ' · reordered by your words' : ''}
             </Text>
-          )}
-
+            {page.capabilities?.semanticIndex === 'none' && (
+              // H111, said out loud rather than implied away.
+              <Text style={album.quiet} testID="memory-search-engine-note">
+                Matching is by exact words and filters. There’s no AI reading your memories.
+              </Text>
+            )}
+            {partial && (
+              <Text style={album.text} testID="memory-search-partial">Some results or people could not be shown.</Text>
+            )}
+          </View>
           {page.hits.length === 0 ? (
-            <Text style={s.empty} testID="memory-search-empty">Nothing matched that search.</Text>
+            !partial && <AlbumEmpty icon={SearchX} title="Nothing matched that search." testID="memory-search-empty" />
           ) : (
             page.hits.map((h) => {
               const top = topDimension(h, page.capabilities?.rankingWeights);
               const place = hitPlace(h);
               return (
-                <Pressable
+                <Pressable accessibilityLabel={[hitTitle(h), place].filter(Boolean).join(", ") || "Open memory"} accessibilityValue={spokenValue(top && (DIMENSION_LABELS[top.name] ?? top.name))} disabled={!onOpenMemory}
                   key={h.memoryId}
-                  onPress={() => onOpenMemory?.(h.memoryId)}
-                  style={s.row}
+                  onPress={() => access.isCurrent() && onOpenMemory?.(h.memoryId)}
+                  style={({ pressed }) => [s.row, pressed && album.pressed]}
                   testID={`memory-search-hit-${h.memoryId}`}
                   accessibilityRole="button"
                 >
-                  <Text style={s.rowTitle}>{hitTitle(h)}</Text>
-                  {place && <Text style={s.rowSub}>{place}</Text>}
-                  {top && (
-                    <Text style={s.rowWhy} testID={`memory-search-why-${h.memoryId}`}>
-                      {DIMENSION_LABELS[top.name] ?? top.name}
-                    </Text>
-                  )}
+                  <View style={s.rowWords}>
+                    <Text style={s.rowTitle}>{hitTitle(h)}</Text>
+                    {place && <Text style={s.rowSub}>{place}</Text>}
+                    {top && (
+                      <Text style={album.quiet} testID={`memory-search-why-${h.memoryId}`}>
+                        {DIMENSION_LABELS[top.name] ?? top.name}
+                      </Text>
+                    )}
+                  </View>
+                  <ChevronRight size={22} color={brand.secondary} strokeWidth={2.2} />
                 </Pressable>
               );
             })
@@ -166,29 +214,19 @@ export function MemorySearchScreen({ intent = { kind: 'mine' }, search = searchM
 }
 
 const s = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: color.paper },
+  wrap: { flex: 1, backgroundColor: brand.paper },
+  column: { width: '100%', maxWidth: BOOK_COLUMN, alignSelf: 'center' },
+  head: { backgroundColor: brand.ink, paddingHorizontal: 16, paddingBottom: 18, borderBottomLeftRadius: corner.card, borderBottomRightRadius: corner.card },
+  heading: { paddingHorizontal: 8, paddingTop: 10, paddingBottom: 22 },
   searchRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.md,
+    flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, borderRadius: 30, backgroundColor: brand.paper, paddingLeft: 20, paddingRight: 8, marginTop: 4,
   },
-  input: { flex: 1, ...t.body, color: color.ink, paddingVertical: space.xs },
-  go: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: color.signal },
-  goText: { ...t.bodyStrong, color: color.paper, fontSize: 13 },
-  pad: { padding: space.xl, alignItems: 'center' },
-  notice: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap',
-    marginHorizontal: space.lg, padding: space.md,
-    borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
-  },
-  noticeText: { ...t.small, color: color.mute, flexShrink: 1 },
-  retry: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  retryText: { ...t.bodyStrong, color: color.ink, fontSize: 12 },
-  list: { paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.sm },
-  meta: { ...t.small, color: color.mute },
-  metaFaint: { ...t.small, color: color.faint, fontSize: 11, marginBottom: space.xs },
-  empty: { ...t.body, color: color.mute, paddingVertical: space.lg },
-  row: { paddingVertical: space.sm, gap: 2 },
-  rowTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  rowSub: { ...t.small, color: color.mute, fontSize: 12 },
-  rowWhy: { ...t.small, color: color.faint, fontSize: 11 },
+  input: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 17, fontWeight: '600', letterSpacing: -0.3, color: brand.ink, paddingVertical: 6, outlineWidth: 0 },
+  before: { paddingHorizontal: BOOK_PAD, paddingTop: 20 },
+  list: { paddingTop: 24 },
+  about: { paddingHorizontal: BOOK_PAD, gap: 6, marginBottom: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: BOOK_PAD, paddingVertical: 13, minHeight: 76 },
+  rowWords: { flex: 1, gap: 2 },
+  rowTitle: { ...voice.card, color: brand.ink },
+  rowSub: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
 });

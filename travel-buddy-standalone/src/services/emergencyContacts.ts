@@ -2,6 +2,7 @@
  * Emergency Contacts mobile service.
  * Profile-level contacts managed from Settings → Emergency Contacts.
  */
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
@@ -24,7 +25,7 @@ async function apiFetch(path: string, opts: RequestInit = {}): Promise<any> {
   if (token) headers['Authorization'] = `Bearer ${token}`;
   try {
     const res = await fetch(`${API_BASE}${path}`, { ...opts, headers });
-    return res.json();
+    return await res.json(); // awaited here, so an answer that is not JSON is a failure too
   } catch {
     return { error: 'network_error' };
   }
@@ -55,10 +56,18 @@ export interface EmergencyContactInput {
 
 // ── API calls ─────────────────────────────────────────────────────────────────
 
-export async function listEmergencyContacts(): Promise<{ contacts: EmergencyContact[]; error?: string }> {
+export async function listEmergencyContacts(context?: OwnedApiContext): Promise<{ contacts: EmergencyContact[]; error?: string }> {
+  if (context) {
+    try {
+      const res = await fetchOwnedApi('/api/me/emergency-contacts', context);
+      const data = res.ok ? await res.json() : null;
+      if (Array.isArray(data?.contacts)) return { contacts:data.contacts };
+    } catch { /* An unreadable contact list must not appear empty. */ }
+    return { contacts:[], error:'unavailable' };
+  }
   const data = await apiFetch('/api/me/emergency-contacts');
-  if (data?.error) return { contacts: [], error: data.error };
-  return { contacts: data?.contacts ?? [] };
+  if (Array.isArray(data?.contacts)) return { contacts: data.contacts };
+  return { contacts: [], error: typeof data?.error === 'string' ? data.error : 'unavailable' };
 }
 
 export async function addEmergencyContact(

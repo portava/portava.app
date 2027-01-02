@@ -12,7 +12,8 @@
  * - DELETE /api/reviews/:id: author can retract (state → hidden), admin removes (state → removed)
  * - POST /api/reviews/:id/report: 404 when review is hidden or removed
  */
-import { describe, it, afterEach } from "node:test";
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
+import { describe, it, afterEach } from "node:test"; import { todayInTimezone } from "../domain/trips/invariants/tripStatus.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import app from "../app.js";
@@ -67,9 +68,12 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     let _orderAsc = true;
     let _single = false;
     let _maybeSingle = false;
+    let _cols: string[] | null = null;
+    /** As PostgREST answers: only the columns that were asked for. */
+    const asked = (row: Row | undefined) => row && _cols ? Object.fromEntries(_cols.map((c) => [c, row[c]])) : (row ?? null);
 
     const obj: any = {
-      select()         { return obj; },
+      select(cols?: string) { if (typeof cols === "string" && /^[\w, ]+$/.test(cols)) _cols = cols.split(",").map((c) => c.trim()); return obj; },
       insert(data: Row | Row[]) { _insert = data; return obj; },
       update(patch: Row) { _update = patch; return obj; },
       delete()         { _delete = true; return obj; },
@@ -175,8 +179,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       }
       if (_rangeFrom !== null && _rangeTo !== null) rows = rows.slice(_rangeFrom, _rangeTo + 1);
       else if (_limitN !== null) rows = rows.slice(0, _limitN);
-      if (_single)      return { data: rows[0] ?? null, error: null };
-      if (_maybeSingle) return { data: rows[0] ?? null, error: null };
+      if (_single)      return { data: asked(rows[0]), error: null };
+      if (_maybeSingle) return { data: asked(rows[0]), error: null };
       return { data: rows, error: null };
     }
 
@@ -227,7 +231,7 @@ function authHeader(token: string) {
 
 async function fetchGet(url: string, path: string, token: string) {
   const res = await fetch(`${url}${path}`, { headers: authHeader(token) });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function fetchPost(url: string, path: string, token: string, body: unknown) {
@@ -236,7 +240,7 @@ async function fetchPost(url: string, path: string, token: string, body: unknown
     headers: authHeader(token),
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function fetchDelete(url: string, path: string, token: string) {
@@ -244,7 +248,7 @@ async function fetchDelete(url: string, path: string, token: string) {
     method: "DELETE",
     headers: authHeader(token),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 async function fetchPatch(url: string, path: string, token: string, body: unknown) {
@@ -253,7 +257,7 @@ async function fetchPatch(url: string, path: string, token: string, body: unknow
     headers: authHeader(token),
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: jsonObject(await res.json()) };
 }
 
 // ── Shared fixture: a completed trip with REVIEWER_ID as a member ─────────────
@@ -262,7 +266,7 @@ function completedTripTables(extraReviews: Row[] = []): Record<string, FakeTable
   return {
     trips: { rows: [{ id: TRIP_ID, owner_id: REVIEWER_ID, status: "completed" }] },
     trip_members: { rows: [
-      { id: "mem-1", trip_id: TRIP_ID, user_id: REVIEWER_ID, role: "member" },
+      { id: "mem-1", trip_id: TRIP_ID, user_id: REVIEWER_ID, role: "member", status: "accepted" },
     ]},
     reviews: { rows: extraReviews },
     profiles: { rows: [
@@ -465,7 +469,7 @@ describe("POST /api/reviews", () => {
     // Trip exists but status is NOT 'completed'
     server = await startServer({
       trips: { rows: [{ id: TRIP_ID, owner_id: REVIEWER_ID, status: "active" }] },
-      trip_members: { rows: [{ id: "mem-1", trip_id: TRIP_ID, user_id: REVIEWER_ID }] },
+      trip_members: { rows: [{ id: "mem-1", trip_id: TRIP_ID, user_id: REVIEWER_ID, status: "accepted" }] },
     });
     const { status, body } = await fetchPost(server.url, "/api/reviews", "reviewer-token", {
       entityType: "trip",
@@ -583,7 +587,7 @@ describe("GET /api/trips/:id/reviews", () => {
     server = await startServer({ ...completedTripTables(reviews) });
     const { status, body } = await fetchGet(server.url, `/api/trips/${TRIP_ID}/reviews`, "reviewer-token");
     assert.equal(status, 200);
-    assert.equal(body.reviews.length, 2, "removed review should be excluded");
+    assert.equal(jsonRows(body.reviews).length, 2, "removed review should be excluded");
     assert.equal(body.total, 2);
     assert.equal(body.avgRating, 4.0);
     assert.equal(body.page, 1);
@@ -830,8 +834,8 @@ describe("avgRating lifecycle — create then refetch", () => {
     assert.equal(status, 200);
     assert.equal(body.total, 1);
     assert.equal(body.avgRating, 4.0, "avgRating should equal the single submitted rating");
-    assert.equal(body.reviews.length, 1);
-    assert.equal(body.reviews[0].rating, 4);
+    assert.equal(jsonRows(body.reviews).length, 1);
+    assert.equal(jsonRows(body.reviews)[0].rating, 4);
   });
 
   it("avgRating is the rounded mean after a second review is added", async () => {
@@ -921,7 +925,7 @@ describe("avgRating lifecycle — create then refetch", () => {
     assert.equal(status, 200);
     assert.equal(body.total, 1, "only the published review should count");
     assert.equal(body.avgRating, 5.0, "avgRating should only reflect published reviews");
-    assert.equal(body.reviews.length, 1, "only one review should be returned");
+    assert.equal(jsonRows(body.reviews).length, 1, "only one review should be returned");
   });
 });
 
@@ -951,6 +955,37 @@ describe("photos round-trip", () => {
       "https://cdn.example.com/review/photo1.jpg",
       "https://cdn.example.com/review/photo2.jpg",
     ]);
+  });
+
+  // What POST /media/upload answers, and the review screen sends on.
+  const MINE = `post-media/${REVIEWER_ID}/1790000000000.jpg`, THEIRS = `post-media/${OTHER_ID}/1790000000000.jpg`;
+  const reviewWith = (photos: string[]) => ({
+    id: REVIEW_ID, reviewer_id: REVIEWER_ID, entity_type: "trip", entity_id: TRIP_ID, rating: 3, body: null, tags: [], photos, visibility: "public", state: "published",
+  });
+
+  it("a review with an uploaded photo is stored with it, new and edited", async () => {
+    server = await startServer(completedTripTables());
+    const created = await fetchPost(server.url, "/api/reviews", "reviewer-token", { entityType: "trip", entityId: TRIP_ID, rating: 5, photos: [MINE] });
+    assert.deepEqual([created.status, created.body.photos], [201, [MINE]], JSON.stringify(created.body));
+    await server.close();
+    server = await startServer(completedTripTables([reviewWith([])]));
+    const edited = await fetchPatch(server.url, `/api/reviews/${REVIEW_ID}`, "reviewer-token", { photos: [MINE] });
+    assert.deepEqual([edited.status, edited.body.photos], [200, [MINE]], JSON.stringify(edited.body));
+  });
+
+  it("another person's photo is refused, new and edited, but one that is there already stays", async () => {
+    server = await startServer(completedTripTables());
+    const created = await fetchPost(server.url, "/api/reviews", "reviewer-token", { entityType: "trip", entityId: TRIP_ID, rating: 5, photos: [MINE, THEIRS] });
+    assert.deepEqual([created.status, created.body.error], [400, "invalid_payload"]);
+    await server.close();
+    const tables = completedTripTables([reviewWith([MINE])]);
+    server = await startServer(tables);
+    const edited = await fetchPatch(server.url, `/api/reviews/${REVIEW_ID}`, "reviewer-token", { photos: [THEIRS] });
+    assert.deepEqual([edited.status, edited.body.error, tables["reviews"]!.rows[0]!["photos"]], [400, "invalid_payload", [MINE]]);
+    await server.close();
+    server = await startServer(completedTripTables([reviewWith([THEIRS])]));
+    const kept = await fetchPatch(server.url, `/api/reviews/${REVIEW_ID}`, "reviewer-token", { rating: 4, photos: [THEIRS, MINE] });
+    assert.deepEqual([kept.status, kept.body.photos], [200, [THEIRS, MINE]], JSON.stringify(kept.body));
   });
 
   it("POST /api/reviews with no photos returns an empty photos array", async () => {
@@ -1080,5 +1115,48 @@ describe("POST /api/reviews/:id/report", () => {
     );
     assert.equal(status, 201);
     assert.equal(body.ok, true);
+  });
+});
+
+describe("POST /api/reviews of a trip that is over by its dates", () => {
+  /** A trip and a seat answer with the columns that were asked for, or not at all. */
+  async function review(trip: Row, how: { seat?: Row; unread?: string } = {}) {
+    const tables = completedTripTables();
+    tables.trips!.rows = [{ id: TRIP_ID, owner_id: OTHER_ID, status: "active", start_date: "2026-01-01", end_date: "2026-01-05", timezone: null, ...trip }];
+    Object.assign(tables.trip_members!.rows[0]!, how.seat);
+    const server = await startServer(tables), from = server.client.from;
+    server.client.from = (table: string) => {
+      const query = from(table), one = query.maybeSingle;
+      if (table !== "trips" && table !== "trip_members") return query;
+      let columns: string[] = [];
+      query.select = (asked: string) => { columns = asked.split(",").map((c) => c.trim()); return query; };
+      query.maybeSingle = async () => {
+        const { data } = await one();
+        return how.unread === table ? { data: null, error: { message: "down" } } : { data: data && Object.fromEntries(columns.map((c) => [c, data[c]])), error: null };
+      };
+      return query;
+    };
+    const { status, body } = await fetchPost(server.url, "/api/reviews", "reviewer-token", { entityType: "trip", entityId: TRIP_ID, rating: 5 }).finally(() => server.close());
+    return { status, error: body.error, written: tables.reviews!.rows.length, stored: tables.trips!.rows[0]!.status, ...(status === 503 ? { message: body.message } : {}) };
+  }
+  const REFUSED = { status: 403, error: "review_not_eligible", written: 0 };
+
+  it("an accepted member can review it though 'completed' is not stored, and the trip stays as it is", async () => {
+    for (const status of ["active", "upcoming", "planning", "completed"]) assert.deepEqual(await review({ status }), { status: 201, error: undefined, written: 1, stored: status });
+  });
+  it("not before the last day is over in the trip's zone, nor when it was cancelled, archived or never finished", async () => {
+    const today = todayInTimezone("Pacific/Pago_Pago");
+    assert.deepEqual(await review({ end_date: today, timezone: "Pacific/Pago_Pago" }), { ...REFUSED, stored: "active" });
+    assert.equal((await review({ end_date: today, timezone: "Pacific/Kiritimati" })).status, 201, "there the same day is over");
+    for (const over of [{ end_date: null }, { status: "cancelled" }, { status: "archived" }, { status: "draft" }]) assert.deepEqual(await review(over), { ...REFUSED, stored: (over as Row).status ?? "active" }, JSON.stringify(over));
+  });
+  it("nobody else can: an open invitation, a member who left, one who was taken off", async () => {
+    for (const seat of [{ role: "invited", status: "accepted" }, { role: "invited", status: "invited" }, { status: "invited" }, { status: "left" }, { status: "removed" }]) assert.deepEqual(await review({}, { seat }), { ...REFUSED, stored: "active" }, JSON.stringify(seat));
+  });
+  it("a trip or a seat that cannot be read is 'try again', not 'you were not there'", async () => {
+    for (const unread of ["trips", "trip_members"]) {
+      const { status, error, written, message } = await review({}, { unread });
+      assert.deepEqual([status, error, written, message], [503, "degraded_unavailable", 0, "We could not check this right now. Please try again."], unread);
+    }
   });
 });

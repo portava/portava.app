@@ -10,11 +10,12 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs'; import { fileURLToPath, URL } from 'node:url';
 import type { ExpoConfig } from 'expo/config';
 import appConfig, { isPersonalTeamBuild, withPersonalTeam, PERSONAL_TEAM_ENTITLEMENTS_DROPPED } from '../../../app.config.ts';
 
 const base = (): ExpoConfig => ({
-  name: 'Portava',
+  name: 'Rumazi',
   slug: 'travel-buddy',
   ios: { bundleIdentifier: 'com.passporttravelbuddy.app', associatedDomains: ['applinks:rumazi.com'] },
   plugins: ['expo-router', ['expo-location', { isIosBackgroundLocationEnabled: true }], 'expo-apple-authentication', '@sentry/react-native'],
@@ -25,7 +26,7 @@ async function runEntitlementsMod(config: ExpoConfig, modResults: Record<string,
   assert.equal(typeof mod, 'function', 'the switch registers an ios.entitlements mod');
   const out = await mod({
     ...config,
-    modRequest: { projectRoot: '/', platformProjectRoot: '/ios', projectName: 'Portava', modName: 'entitlements', platform: 'ios', introspect: true },
+    modRequest: { projectRoot: '/', platformProjectRoot: '/ios', projectName: 'Rumazi', modName: 'entitlements', platform: 'ios', introspect: true },
     modResults: { ...modResults },
   });
   return out.modResults;
@@ -65,6 +66,24 @@ describe('withPersonalTeam', () => {
 });
 
 describe('app.config.ts default export', () => {
+  it('uses Rumazi in iOS open prompts for both personal and distribution builds', () => {
+    const config: ExpoConfig = JSON.parse(readFileSync(fileURLToPath(new URL('../../../app.json', import.meta.url).href), 'utf8')).expo;
+    const saved = process.env.PORTAVA_PERSONAL_TEAM;
+    try {
+      for (const enabled of ['0', '1']) {
+        process.env.PORTAVA_PERSONAL_TEAM = enabled;
+        const out = appConfig({ config, projectRoot: '/', staticConfigPath: null, packageJsonPath: null });
+        assert.equal(out.ios?.infoPlist?.CFBundleDisplayName, 'Rumazi');
+        assert.equal(out.ios?.infoPlist?.CFBundleName, 'Rumazi');
+        assert.equal(out.ios?.bundleIdentifier, 'com.passporttravelbuddy.app');
+        assert.equal(out.scheme, 'travelbuddy');
+        assert.deepEqual(out.ios?.infoPlist?.LSApplicationQueriesSchemes, ['travelbuddy']);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.PORTAVA_PERSONAL_TEAM; else process.env.PORTAVA_PERSONAL_TEAM = saved;
+    }
+  });
+
   it('with the switch OFF the config is untouched: domains, plugins and no entitlements mod (store builds)', () => {
     const saved = process.env.PORTAVA_PERSONAL_TEAM;
     delete process.env.PORTAVA_PERSONAL_TEAM;

@@ -16,14 +16,21 @@
  * stored rows: the newest product-corpus run, a 2892-written row ignored, and
  * the disclosure floor over the travellers 3410 records.
  *
+ * Since 3477 `discovery_trend_normalised_enabled` chooses the model. S1–S4 hold
+ * the first one, with the switch OFF; S5 holds the second, with it ON. A
+ * database may have the switch either way, so the suite sets it itself and puts
+ * it back (keepFlags).
+ *
  * Run: LOCAL_DB_URL=postgresql://… node --import tsx/esm --test src/test/db/discoveryTrendSnapshotParity.db.test.ts
  * Rows are timed in June 2031 so no other suite's rows can enter a window.
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { HAVE_DB, exec, rows, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, rows, seedUser, deleteUser } from "./localDb.js";
 import { makeTrailBridge } from "./trailPostgrestBridge.js";
-import { computeTrendStates, explainTrendState, TREND_PRIOR_MS } from "../../lib/discoveryTrendState.js";
+import {
+  computeTrendStates, explainTrendReading, explainTrendState, TREND_FEATURE_VERSION_V2, TREND_PRIOR_MS, TREND_STATE_MODEL_VERSION_V2,
+} from "../../lib/discoveryTrendState.js";
 import type { MomentumRow } from "../../lib/discoveryLocalMomentum.js";
 import {
   readTrendSnapshot, explainExposures, TREND_DISCLOSURE_MIN_TRAVELERS,
@@ -39,10 +46,10 @@ let U0 = "";
 
 type Ev = [user: string, place: string, surface: string, outcome: string, servedHoursAgo: number, outcomeHoursAgo: number | null];
 
-function insert(evs: Ev[]): void {
-  exec(`INSERT INTO public.rank_events (user_id, item_id, surface, outcome, served_at, outcome_at) VALUES ${evs.map(([u, p, s, o, sh, oh]) =>
-    `('${u}', '${PFX}${p}', '${s}', '${o}', ${at(sh)}, ${oh === null ? "NULL" : at(oh)})`).join(",\n")};`);
-}
+const insertSql = (evs: Ev[]) =>
+  `INSERT INTO public.rank_events (user_id, item_id, surface, outcome, served_at, outcome_at) VALUES ${evs.map(([u, p, s, o, sh, oh]) =>
+    `('${u}', '${PFX}${p}', '${s}', '${o}', ${at(sh)}, ${oh === null ? "NULL" : at(oh)})`).join(",\n")};`;
+const setSql = (flag: string, on: boolean) => `UPDATE public.feature_flags SET enabled = ${on} WHERE flag = '${flag}';`;
 
 const rebuild = () => exec(`SELECT public.rebuild_place_momentum('${P_NOW}'::timestamptz);`);
 const stored = () => rows<Record<string, any>>(
@@ -60,6 +67,7 @@ const close = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 
 describe("census-discovery §58 — the stored trend snapshot IS the product's reading", { skip: !HAVE_DB }, () => {
   before(() => {
+    keepFlags("discovery_trend_normalised_enabled");
     for (let i = 0; i < TREND_DISCLOSURE_MIN_TRAVELERS + 1; i++) users.push(seedUser(`p8par${i}`));
     U0 = users[0]!;
     const ev: Ev[] = [];
@@ -101,7 +109,8 @@ describe("census-discovery §58 — the stored trend snapshot IS the product's r
     // V: travellers counted per window: 3 recent, 2 more in the middle.
     users.slice(0, 3).forEach((u, i) => ev.push([u, "V", "discovery", "impression", 1 + i, null], [u, "V", "discovery", "impression", 2 + i, null]));
     users.slice(3, 5).forEach((u, i) => ev.push([u, "V", "discovery", "impression", 60 + i, null]));
-    insert(ev);
+    exec(insertSql(ev));
+    exec(setSql("discovery_trend_normalised_enabled", false));
     rebuild();
   });
 
@@ -169,5 +178,51 @@ describe("census-discovery §58 — the stored trend snapshot IS the product's r
       "insufficient_evidence",   // F: unknown
       "insufficient_evidence",   // G: no product reading
     ]);
+  });
+
+  it("S5. with the switch ON every stored row equals computeTrendStates(…, { model: 'v2' }) over the same corpus", () => {
+    // Two places the second model can tell apart: M is busy on Discovery, N on another surface beside one Discovery impression.
+    const busy = (place: string, surface: string): Ev[] => [
+      ...Array.from({ length: 40 }, (_, i): Ev => [U0, place, surface, "impression", 1 + i / 2, null]),
+      ...users.slice(0, 4).map((u, i): Ev => [u, place, surface, "tap", 4 + i, 3 + i]),
+    ];
+    const json = (tag: string, query: string) => `SELECT '${tag}' || COALESCE(jsonb_agg(to_jsonb(t)), '[]'::jsonb)::text FROM (${query}) t;`;
+    // Rolled back: the rows that S1–S4 read, the corpus and both switches stay as they are.
+    const out = exec(`BEGIN;
+${insertSql([...busy("M", "discovery"), ...busy("N", "pulse"), [U0, "N", "discovery", "impression", 1, null]])}
+${setSql("discovery_trend_normalised_enabled", true)}
+${setSql("discovery_trend_post_convergence_enabled", false)}
+DELETE FROM public.place_momentum WHERE place_id LIKE '${PFX}%';
+SELECT public.rebuild_place_momentum('${P_NOW}'::timestamptz);
+${json("SQL", `SELECT * FROM public.place_momentum WHERE computed_at = '${P_NOW}'::timestamptz AND place_id LIKE '${PFX}%'`)}
+${json("ROWS", `SELECT item_id, outcome, served_at, outcome_at, user_id FROM public.rank_events
+    WHERE surface = 'discovery' AND outcome <> 'analytics' AND item_id LIKE '${PFX}%'
+      AND served_at >= '${new Date(NOW_MS - TREND_PRIOR_MS).toISOString()}'::timestamptz`)}
+ROLLBACK;`);
+    const read = <T>(tag: string) => JSON.parse(out.find((l) => l.startsWith(tag))!.slice(tag.length)) as T[];
+    const sql = read<Record<string, any>>("SQL");
+    const ts = computeTrendStates(read<MomentumRow>("ROWS"), NOW_MS, { model: "v2" });
+    assert.deepEqual(sql.map((r) => r.place_id).sort(), Object.keys(ts).sort(),
+      "the two implementations must read the same places — no more (other surfaces, analytics), no fewer");
+    for (const r of sql) {
+      const t = ts[r.place_id]!;
+      const e = t.evidence as unknown as Record<string, number>;
+      assert.equal(r.trend_state, t.state, `${r.place_id} state`);
+      for (const [col, key] of [["recent_rate", "recentRate"], ["mid_rate", "midRate"], ["prior_rate", "priorRate"], ["total_weight", "totalWeight"]] as const) {
+        assert.ok(close(Number(r[col]), e[key]!), `${r.place_id} ${col}: SQL ${r[col]} vs TS ${e[key]}`);
+      }
+      for (const [col, key] of [["recent_exposures", "recentExposures"], ["mid_exposures", "midExposures"], ["prior_exposures", "priorExposures"]] as const) {
+        assert.equal(r[col], e[key], `${r.place_id} ${col}`);
+      }
+      assert.equal(r.reason, explainTrendReading(t.state, t.driver ?? null), `${r.place_id} sentence`);
+      assert.equal(r.source_surface, "discovery");
+      assert.deepEqual([r.model_version, r.feature_version], [TREND_STATE_MODEL_VERSION_V2, TREND_FEATURE_VERSION_V2]);
+    }
+    const s = Object.fromEntries(sql.map((r) => [r.place_id.slice(PFX.length), r]));
+    assert.deepEqual([s["M"].trend_state, s["M"].recent_exposures], ["emerging", 44], "not vacuous: a claim, over every served row");
+    assert.deepEqual([s["N"].trend_state, s["N"].recent_exposures], ["unknown", 1], "the traffic of another surface is not read");
+    assert.equal(s["G"], undefined, "a place active only on other surfaces has no product reading");
+    assert.equal(s["K"], undefined, "analytics rows are not activity");
+    assert.deepEqual([s["I"].recent_exposures, Number(s["I"].total_weight)], [3, 0], "the save on an impression served before the window is not read");
   });
 });

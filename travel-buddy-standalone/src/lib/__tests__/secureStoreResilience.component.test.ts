@@ -28,22 +28,23 @@
  */
 
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // NOTE: exhaustive by design. expo-secure-store is a native module with no JS
 // implementation to requireActual — there is nothing real to spread. The
 // factory below is the complete surface secureStore.ts touches.
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'whenUnlockedThisDeviceOnly',
-  getItemAsync: (...a: unknown[]) => mockNative.getItemAsync(...a),
-  setItemAsync: (...a: unknown[]) => mockNative.setItemAsync(...a),
-  deleteItemAsync: (...a: unknown[]) => mockNative.deleteItemAsync(...a),
+  getItemAsync: (...a: Parameters<typeof mockNative.getItemAsync>) => mockNative.getItemAsync(...a),
+  setItemAsync: (...a: Parameters<typeof mockNative.setItemAsync>) => mockNative.setItemAsync(...a),
+  deleteItemAsync: (...a: Parameters<typeof mockNative.deleteItemAsync>) => mockNative.deleteItemAsync(...a),
 }));
 
 /** Mutable native backing so each test picks healthy or failing behaviour. */
 const mockNative = {
   store: new Map<string, string>(),
   fail: null as string | null,
-  getItemAsync: jest.fn(async (key: string) => {
+  getItemAsync: jest.fn(async (key: string): Promise<string | null> => {
     if (mockNative.fail) throw new Error(mockNative.fail);
     return mockNative.store.get(key) ?? null;
   }),
@@ -72,6 +73,8 @@ import {
 } from '../secureStore.ts';
 
 const KEY = 'sb-ajrurzioarfkagpuxfnb-auth-token';
+/** A message key's name on a phone. The bare constant ('portava:…') is refused there before the keychain is asked. */
+const MESSAGE_KEY = 'telegraph.crypto.v2.user-1.portava_identity_private_key';
 const SESSION = '{"access_token":"redacted","refresh_token":"redacted"}';
 
 beforeAll(() => {
@@ -120,6 +123,15 @@ describe('getItem when the keychain rejects', () => {
     // The pre-fix behaviour was a rejection here, which LogBox reported as
     // "Uncaught (in promise, id: 0)".
     await expect(SecureStoreAdapter.getItem(KEY)).resolves.toBeNull();
+  });
+
+  it('look tells "nothing is saved" from "cannot be read now"', async () => {
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: null, readable: true });
+    mockNative.store.set(KEY, SESSION);
+    mockNative.fail = ENTITLEMENT_ERROR;
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: null, readable: false });
+    mockNative.fail = null;
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: SESSION, readable: true });
   });
 
   it('records the failure as state, not just console noise', async () => {
@@ -224,27 +236,170 @@ describe('removeItem when the keychain rejects', () => {
   });
 });
 
+describe('a signed-out session that the keychain kept', () => {
+  /** The app after a start: only the keychain and the app's storage survive it. */
+  const restarted = () => {
+    let adapter = SecureStoreAdapter;
+    const storage = AsyncStorage;
+    jest.isolateModules(() => {
+      jest.doMock('@react-native-async-storage/async-storage', () => storage);
+      adapter = (require('../secureStore.ts') as typeof import('../secureStore.ts')).SecureStoreAdapter;
+    });
+    return adapter;
+  };
+  const silentlyKept = () => { mockNative.deleteItemAsync.mockImplementationOnce(async () => {}); };
+  const refused = () => { mockNative.fail = ENTITLEMENT_ERROR; };
+
+  it.each([['refuses to delete it', refused], ['keeps it without saying so', silentlyKept]])('is not read again after a start when the keychain %s', async (_how, fault) => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    fault();
+    await SecureStoreAdapter.removeItem(KEY);
+    expect(mockNative.store.get(KEY)).toBe(SESSION);
+    expect(getSecureStorePersistenceHealth().failures.removeItem).toBe(1);
+
+    mockNative.fail = null;
+    const next = restarted();
+    expect(await next.getItem(KEY)).toBeNull();
+    expect(mockNative.store.has(KEY)).toBe(false); // the deletion was tried again
+  });
+
+  it('does not end a newer session', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    mockNative.fail = ENTITLEMENT_ERROR;
+    await SecureStoreAdapter.removeItem(KEY);
+    await SecureStoreAdapter.setItem(KEY, 'newer'); // not taken by the keychain either
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe('newer');
+    mockNative.fail = null;
+    await SecureStoreAdapter.setItem(KEY, 'newer');
+    expect(await restarted().getItem(KEY)).toBe('newer');
+  });
+
+  const NEWER = '{"access_token":"another","refresh_token":"another"}';
+  /** The app's storage does not take the note away: the call fails, or the app is ended before it is through. */
+  const noteStays = (times = 1) => { for (let i = 0; i < times; i += 1) jest.spyOn(AsyncStorage, 'removeItem').mockRejectedValueOnce(new Error('storage unavailable')); };
+
+  it('does not end the next session when the note about the old one could not be taken away', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    noteStays();
+    await SecureStoreAdapter.removeItem(KEY);
+    noteStays();
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    const next = restarted();
+    expect(await next.look(KEY)).toEqual({ value: NEWER, readable: true });
+    expect(await restarted().getItem(KEY)).toBe(NEWER);
+  });
+
+  it('does not end a session that was saved over the old one just before the app was ended', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    silentlyKept();
+    await SecureStoreAdapter.removeItem(KEY);
+    noteStays();
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    expect(await restarted().getItem(KEY)).toBe(NEWER);
+  });
+
+  it('does not end the next session when the phone could not say what it kept at the sign-out', async () => {
+    mockNative.store.set(KEY, SESSION);
+    const locked = restarted();
+    refused();
+    await locked.removeItem(KEY);
+    mockNative.fail = null;
+    noteStays();
+    await locked.setItem(KEY, NEWER);
+    expect(await locked.getItem(KEY)).toBe(NEWER); // and takes the note away
+    expect(await restarted().getItem(KEY)).toBe(NEWER);
+  });
+
+  it('still ends the old one after a start when the phone could not say what it kept', async () => {
+    mockNative.store.set(KEY, SESSION);
+    const locked = restarted();
+    refused();
+    await locked.removeItem(KEY);
+    expect(await locked.look(KEY)).toEqual({ value: null, readable: true });
+    mockNative.fail = null;
+    expect(await restarted().look(KEY)).toEqual({ value: null, readable: true });
+    expect(mockNative.store.has(KEY)).toBe(false);
+  });
+
+  it('does not say after a start that nothing is saved while the phone is locked: it may be a newer session', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    refused();
+    await SecureStoreAdapter.removeItem(KEY);
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: null, readable: true }); // here it is known
+    expect(await restarted().look(KEY)).toEqual({ value: null, readable: false });
+  });
+
+  it('the note holds nothing of the session', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    refused();
+    await SecureStoreAdapter.removeItem(KEY);
+    const noted = await AsyncStorage.getItem(`@travel_buddy/ended_login:${KEY}`);
+    expect(noted).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('a newer session that only this run holds is saved as soon as the keychain works again', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    refused();
+    await SecureStoreAdapter.removeItem(KEY);
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe(NEWER);
+    mockNative.fail = null;
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe(NEWER);
+    expect(mockNative.store.get(KEY)).toBe(NEWER);
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: NEWER, readable: true });
+    expect(await restarted().getItem(KEY)).toBe(NEWER);
+  });
+
+  it('a refreshed session that the keychain did not take is not replaced by the older one it kept', async () => {
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    refused();
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    mockNative.fail = null;
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe(NEWER);
+    expect(mockNative.store.get(KEY)).toBe(NEWER);
+  });
+
+  it('what this run held is forgotten once a later session is saved', async () => {
+    refused();
+    await SecureStoreAdapter.setItem(KEY, SESSION);
+    mockNative.fail = null;
+    await SecureStoreAdapter.setItem(KEY, NEWER);
+    refused();
+    expect(await SecureStoreAdapter.look(KEY)).toEqual({ value: null, readable: false });
+    mockNative.fail = null;
+    expect(await SecureStoreAdapter.getItem(KEY)).toBe(NEWER);
+  });
+
+  it('a note that cannot be read signs nobody out', async () => {
+    mockNative.store.set(KEY, SESSION);
+    const next = restarted();
+    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValue(new Error('storage unavailable'));
+    expect(await next.getItem(KEY)).toBe(SESSION);
+    expect(mockNative.store.get(KEY)).toBe(SESSION);
+  });
+});
+
 describe('the E2EE key path is deliberately NOT softened', () => {
   it('getSecure still PROPAGATES a keychain failure', async () => {
     // Swallowing here would mean private key material silently absent, and the
     // caller deciding it must generate a new identity — orphaning every thread.
     mockNative.fail = ENTITLEMENT_ERROR;
-    await expect(getSecure('portava:identity_private_key')).rejects.toThrow(/entitlement/);
+    await expect(getSecure(MESSAGE_KEY)).rejects.toThrow(/entitlement/);
   });
 
   it('setSecure still PROPAGATES', async () => {
     mockNative.fail = ENTITLEMENT_ERROR;
-    await expect(setSecure('portava:identity_private_key', 'k')).rejects.toThrow(/entitlement/);
+    await expect(setSecure(MESSAGE_KEY, 'k')).rejects.toThrow(/entitlement/);
   });
 
   it('deleteSecure still PROPAGATES', async () => {
     mockNative.fail = ENTITLEMENT_ERROR;
-    await expect(deleteSecure('portava:identity_private_key')).rejects.toThrow(/entitlement/);
+    await expect(deleteSecure(MESSAGE_KEY)).rejects.toThrow(/entitlement/);
   });
 
   it('a key-path failure does not pollute the session health record', async () => {
     mockNative.fail = ENTITLEMENT_ERROR;
-    await getSecure('portava:identity_private_key').catch(() => {});
+    await getSecure(MESSAGE_KEY).catch(() => {});
     expect(getSecureStorePersistenceHealth().degraded).toBe(false);
   });
 });

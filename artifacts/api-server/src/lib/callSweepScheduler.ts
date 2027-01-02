@@ -14,8 +14,8 @@ import { CALL_CONFIG } from "./calls/callTypes";
 import { sweepOpenSessions, type RoomAdminPort } from "./calls/callReconciler";
 import { makeCallStore } from "./calls/callStoreAdapter";
 import { livekitEnvStatus, makeRoomAdmin, readLivekitEnv } from "./calls/livekitService";
-import { emitCallAnalytics } from "./calls/callSignaling";
-
+import { emitCallAnalytics, endCallsAcrossBlocks } from "./calls/callSignaling";
+import { apiShutdown } from "./apiShutdown.js";
 let _timer: ReturnType<typeof setTimeout> | null = null; let _generation = 0; // which loop is current: a pass re-arms only if no stop() came after its own start(), so a stop()/start() mid-pass cannot leave two loops (schedulerRestartDuringPass.test.ts)
 
 /**
@@ -118,12 +118,12 @@ export async function runCallSweep(opts: {
   const nowMs = opts.nowMs ?? Date.now();
 
   // Track missed sessions for analytics before the sweep flips them.
-  const open = await store.listOpenSessions();
+  const open = await store.listOpenSessions(); await endCallsAcrossBlocks(store, admin, open, new Date(nowMs).toISOString());
   const result = await sweepOpenSessions(store, admin, nowMs);
   if (result.missed > 0 || result.capped > 0 || result.ghosted > 0) {
     logger.info(result, "call sweep applied transitions");
     for (const s of open) {
-      const fresh = await store.getSession(s.id);
+      const fresh = await store.getSession(s.id).catch((err) => { logger.warn({ err, callId: s.id }, "call sweep: a call could not be read again, so a missed one is not counted"); return null; });
       if (fresh?.status === "missed") emitCallAnalytics("missed", fresh);
     }
   }
@@ -140,9 +140,9 @@ export function startCallSweepScheduler(): void {
     // runCallSweepTick never rejects — it records the failure instead — so the
     // reschedule below is unconditional by construction rather than by a
     // `.catch()` that a resolved PostgREST error would have walked straight past.
-    void runCallSweepTick().finally(() => {
+    apiShutdown.job(() => runCallSweepTick().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, CALL_CONFIG.SWEEP_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, CALL_CONFIG.SWEEP_STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

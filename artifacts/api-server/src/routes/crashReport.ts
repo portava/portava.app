@@ -135,6 +135,15 @@ export async function _resetRateLimiter(): Promise<void> {
 
 // ── Schema ────────────────────────────────────────────────────────────────────
 
+// This route is intentionally unauthenticated. Older builds send entire
+// stacks. Only extract source positions and a known error class for logging.
+function framePositions(stack?: string) {
+  return (stack ?? "").split("\n").flatMap(line => {
+    const position = /\.(?:[jt]sx?|bundle|jsbundle):(\d{1,8}(?::\d{1,8})?)\)?\s*$/.exec(line);
+    return position ? [position[1]] : [];
+  }).slice(0, 40);
+}
+
 const CrashReportBody = z.object({
   timestamp:      z.string().optional(),
   errorMessage:   z.string().max(2000),
@@ -173,11 +182,16 @@ router.post("/crash-report", async (req, res) => {
     return;
   }
 
-  const { timestamp, errorMessage, errorStack, componentStack, userId } =
-    parsed.data;
-
+  const { timestamp, errorMessage, errorStack, componentStack, userId } = parsed.data;
+  const errorClass = /^(?:(?:Type|Reference|Syntax|Range|Timeout|Abort)?Error)(?=:|$)/.exec(errorMessage)?.[0];
   req.log.error(
-    { errorMessage, componentStack, userId, timestamp, errorStack },
+    {
+      errorMessage: errorClass ?? "Error",
+      componentStack: framePositions(componentStack),
+      errorStack: framePositions(errorStack),
+      userId: userId && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(userId) ? userId : undefined,
+      timestamp: timestamp && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(timestamp) ? timestamp : undefined,
+    },
     "client crash report",
   );
 

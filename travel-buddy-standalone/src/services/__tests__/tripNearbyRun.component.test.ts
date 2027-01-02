@@ -1,5 +1,6 @@
 import{createTripNearbyRun}from'../tripNearbyRun.ts';
-import{NEARBY_CHARACTERISTIC,parseNearbyResult,nearbyRssiBucket}from'../tripNearby.ts';
+import{NEARBY_CHARACTERISTIC,parseNearbyResult,nearbyRssiBucket,nearbyCommand,gotNoAnswer}from'../tripNearby.ts';
+import{fetchOwnedApi}from'../ownedApiRequest.ts';
 // NOTE: isolated external native/auth/network seam; this fixture supplies exactly the exports used by the mounted card or controller.
 jest.mock('../tripNearbyNative.ts',()=>({tripNearbyNative:null}));
 // NOTE: isolated external native/auth/network seam; this fixture supplies exactly the exports used by the mounted card or controller.
@@ -34,6 +35,18 @@ test('replaced account suppresses radio events and stops at the next heartbeat',
 test('failed current consent/read check stops native activity and clears peers',async()=>{
  const f=fixture();await f.run.start();f.command.mockImplementation(async(_t,a)=>{if(a==='read')throw Error('offline');return{state:'stopped'};});
  await jest.advanceTimersByTimeAsync(5000);expect(f.native.stop).toHaveBeenCalled();expect(f.peers).toHaveBeenLastCalledWith([]);expect(f.states).toHaveBeenLastCalledWith('unavailable',expect.stringContaining('connection'));await f.run.stop();
+});
+test('a check that gets no answer lets the session run on, but only until its radio lease must be renewed',async()=>{
+ const f=fixture();await f.run.start();f.command.mockImplementation(async(_t,a)=>{if(a==='stop')return{state:'stopped'};throw Object.assign(new Error('503'),{temporary:true});});
+ f.listeners.onCheckpoint({token:'b'.repeat(64),rssi:-63,observedAtMs:NOW});
+ await jest.advanceTimersByTimeAsync(50000);expect(f.command.mock.calls.filter(c=>c[1]==='read').length).toBeGreaterThan(5);expect(f.native.stop).not.toHaveBeenCalled();expect(f.states).toHaveBeenLastCalledWith('active');
+ await jest.advanceTimersByTimeAsync(10000);expect(f.native.stop).toHaveBeenCalled();expect(f.states).toHaveBeenLastCalledWith('unavailable',expect.any(String));await f.run.stop();
+});
+test('no connection and 503 are no answer; 403 is a refusal',async()=>{
+ const send=fetchOwnedApi as jest.Mock,failed=()=>nearbyCommand(trip,'read',{sessionId:session}).catch((e:unknown)=>gotNoAnswer(e));
+ send.mockRejectedValueOnce(new Error('Request timed out.'));expect(await failed()).toBe(true);
+ send.mockResolvedValueOnce({ok:false,status:503});expect(await failed()).toBe(true);
+ send.mockResolvedValueOnce({ok:false,status:403});expect(await failed()).toBe(false);
 });
 test('an unavailable server or oversized lease never starts the radio',async()=>{
  const f=fixture();f.command.mockResolvedValueOnce({state:'disabled'});await f.run.start();expect(f.native.start).not.toHaveBeenCalled();

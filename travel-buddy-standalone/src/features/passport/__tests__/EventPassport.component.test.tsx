@@ -77,6 +77,16 @@ describe('EventPassportShareCard (owner side)', () => {
     expect(screen.queryByTestId('event-passport-share-card')).toBeNull();
   });
 
+  it('keeps the card, with nothing shared, when sharing was stopped on another device meanwhile', async () => {
+    mockGetMine.mockResolvedValue({ ok: true, enabled: true, data: null });
+    mockCreate.mockResolvedValue({ ok: false, enabled: true, data: null, outage: false, stopped: true, message: 'You stopped sharing while this was being set up. Share again if you still want to.' });
+    await render(<EventPassportShareCard eventId={EVENT} />);
+    fireEvent.press(await screen.findByText('Share my Passport here'));
+    await screen.findByText(/You stopped sharing/);
+    expect(screen.getByText('Share my Passport here')).toBeTruthy();
+    expect(screen.queryByText('Stop sharing')).toBeNull();
+  });
+
   it('renders nothing before the first read answers', async () => {
     mockGetMine.mockReturnValue(new Promise(() => {})); // never settles
     await render(<EventPassportShareCard eventId={EVENT} />);
@@ -164,6 +174,16 @@ describe('EventPassportScreen (viewer side)', () => {
     expect(screen.getByText('Follow')).toBeTruthy();
     // can_message was false — the action is absent, not disabled.
     expect(screen.queryByText('Message')).toBeNull();
+  });
+
+  it('without a shown name says @handle once, and "Traveler" only when neither is known (291)', async () => {
+    const as = (over: object) => ({ ...READY, passport: { ...READY.passport, identity: { ...READY.passport.identity, ...over } } } as ScreenState);
+    const view = await render(<EventPassportScreen initialState={as({ firstName: null })} />);
+    expect(screen.getAllByText('@wanderer')).toHaveLength(1);
+    expect(screen.queryByText('Traveler')).toBeNull();
+    await view.unmount();
+    await render(<EventPassportScreen initialState={as({ firstName: null, handle: null })} />);
+    expect(screen.getByText('Traveler')).toBeTruthy();
   });
 
   it('states that the share is temporary', async () => {

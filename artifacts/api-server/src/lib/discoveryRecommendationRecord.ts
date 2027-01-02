@@ -659,3 +659,11 @@ export function isDuplicateDiscoveryExposureRow(
     && isRecommendationId(row.recommendation_id)
     && row.id === discoveryExposureRowIdFor(row.recommendation_id));
 }
+
+/** Save and trip-add credit belongs to a canonical exposure visible by the action. */
+export function hasDiscoveryVisibility(token: unknown, servedAt: string, firstVisibleAt: string | null | undefined,
+                                       actionMs: number, nowMs: number): boolean {
+  if (!isRecommendationId(token) || !firstVisibleAt) return false;
+  const seen = Date.parse(firstVisibleAt);
+  return Date.parse(servedAt) <= seen && seen <= actionMs && actionMs <= nowMs;
+}

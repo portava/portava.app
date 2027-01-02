@@ -28,11 +28,11 @@
  *
  * Run: LOCAL_DB_URL=... node --import tsx/esm --test src/test/db/tripMembershipThreadAtomic.db.test.ts
  */
-import { describe, it, before, after } from "node:test";
+import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { HAVE_DB, asUser, command, deleteUser, exec, kernel, psql, rows, scalar, seedUser } from "./localDb.ts";
+import { HAVE_DB, asUser, atEnd, command, exec, idList, kernel, psql, rows, scalar, seedUser } from "./localDb.ts";
 
 const SKIP = HAVE_DB ? false : "LOCAL_DB_URL not set — scripts/local-db/up.sh provides one";
 
@@ -58,6 +58,9 @@ describe("3763 trip_members_end_thread_membership — on the real kernel", { ski
   const role = (u: string) => scalar(`SELECT coalesce((SELECT role::text FROM public.trip_members WHERE trip_id = '${tripId}' AND user_id = '${u}'), 'none')`);
 
   before(() => {
+    // The thread first: deleting a trip that still has its 'trip' thread trips
+    // chk_thread_context through the SET NULL FK (pre-existing; not 3763's).
+    atEnd("the thread", () => `DELETE FROM public.message_threads WHERE id IN (${idList([threadId])});`);
     owner = seedUser("mt_owner"); bob = seedUser("mt_bob"); cleo = seedUser("mt_cleo"); dan = seedUser("mt_dan"); eve = seedUser("mt_eve");
     tripId = randomUUID();
     ok({ type: "CREATE_TRIP", payload: { title: "atomic", destination_city: "Porto", destination_country: "Portugal", visibility: "private" } });
@@ -71,13 +74,6 @@ describe("3763 trip_members_end_thread_membership — on the real kernel", { ski
            ('${threadId}', '${eve}', 'member', now() - interval '1 hour');`);
     const m = svc(`INSERT INTO public.messages (thread_id, sender_id, body) VALUES ('${threadId}', '${owner}', 'crew only') RETURNING id;`);
     messageId = m[m.length - 1]!;
-  });
-
-  after(() => {
-    // The thread first: deleting a trip that still has its 'trip' thread trips
-    // chk_thread_context through the SET NULL FK (pre-existing; not 3763's).
-    if (threadId) svc(`DELETE FROM public.message_threads WHERE id = '${threadId}';`);
-    for (const id of [owner, bob, cleo, dan, eve]) if (id) deleteUser(id);
   });
 
   it("CONTROL — the trigger is installed and covers every write that can end a membership", () => {
@@ -147,3 +143,7 @@ describe("3763 trip_members_end_thread_membership — on the real kernel", { ski
     assert.deepEqual(g, { anon: false, auth: false });
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("messages");

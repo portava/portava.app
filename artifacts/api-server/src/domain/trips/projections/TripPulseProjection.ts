@@ -16,7 +16,7 @@
  *    with no signals says whether that is "nothing is happening" or "nothing
  *    could be read":
  *      intel_state_snapshots — crowd.level / crowd.trajectory / event.status /
- *                              transit.condition for the trip's saved places
+ *                              transit.condition for the trip's saved places, only what may be shown (TripLiveClaims)
  *      weather_cache         — the destination's cached forecast; READ, never
  *                              fetched: a projection must not make an HTTP
  *                              call (lib/weatherCache.getWeatherContext does)
@@ -45,12 +45,12 @@ import {
   estimateFromObservations, projectSignals, looksWeatherSensitive,
   type SignalObservation, type TripSignal, type PulseContext, type PulseInterpretation, type DroppedSignal,
   type CrowdRisingValue, type RainArrivingValue, type TaxiDemandValue, type EventDelayedValue, type FriendNearbyValue,
-  type GeoPoint, type AttentionState,
+  type GeoPoint, type AttentionState, type PulseSavedIdea,
 } from "../services/TripSignals.js";
-import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
-import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
-import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
+import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js"; import { placesWithDangerousCrowd, readTripLiveClaims } from "../services/TripLiveClaims.js";
+import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { takesPartInTrip } from "../invariants/tripMembership.js"; import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { isLayoverRow, isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { daysOf, momentsTold } from "../services/PlanItemTime.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
 
 const log = logger.child({ mod: "tripPulseProjection" });
 
@@ -97,11 +97,11 @@ export const PULSE_READING =
 
 /** The intel claim types this projection turns into signals. */
 export const PULSE_CLAIM_TYPES = ["crowd.level", "crowd.trajectory", "event.status", "transit.condition"] as const;
+// Asked by `places.id`; TripPlaceCatalogIds says which one a saved idea names.
 
 export const LOCATION_BAND_RADIUS_M = 2_000;
 export { FRIEND_NEARBY_BANDS } from "./TripPulseCrewPresence.js";
 const WEATHER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function point(lat: unknown, lng: unknown): GeoPoint | null {
   return typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
@@ -119,9 +119,9 @@ export async function buildTripPulseProjection(
   sc: any,
   tripId: string,
   viewerId: string,
-  opts: { now?: Date; health?: TripHealthProjection } = {},
+  opts: { now?: Date; /** For what is live: reports and positions (liveTimeFor). */ liveNow?: Date; health?: TripHealthProjection } = {},
 ): Promise<PulseProjectionResult> {
-  const now = opts.now ?? new Date();
+  const now = opts.now ?? new Date(), liveNow = opts.liveNow ?? now;
   const nowMs = now.getTime();
   const nowIso = now.toISOString();
 
@@ -163,28 +163,28 @@ export async function buildTripPulseProjection(
   };
   const stagesR = await read<any>("trip_stages", sc.from("trip_stages").select("id, place_id, starts_at, ends_at, sequence").eq("trip_id", tripId));
   if ("refused" in stagesR) return stagesR.refused;
-  const savedR = await read<any>("trip_saved_places", sc.from("trip_saved_places").select("id, place_id, place_name, place_type, lat, lng").eq("trip_id", tripId));
+  const savedR = await read<any>("trip_saved_places", readCrewPlaces(sc, viewerId, sc.from("trip_saved_places").select("id, place_id, user_id, place_name, place_type, lat, lng").eq("trip_id", tripId)));
   if ("refused" in savedR) return savedR.refused;
-  const plansR = await read<any>("trip_plan_items", sc.from("trip_plan_items").select("id, title, category, status, starts_at, ends_at, lat, lng, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).is("removed_at", null));
+  const plansR = await read<any>("trip_plan_items", sc.from("trip_plan_items").select("id, title, category, status, source_type, source_id, day_date, starts_at, ends_at, lat, lng, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).is("removed_at", null));
   if ("refused" in plansR) return plansR.refused;
-  // §81: another member's private place is a slot here — no point, so it can never become the location band's centre.
-  plansR.rows = withholdPrivatePlanItems(plansR.rows, await planItemAccessFor(sc, tripId, viewerId));
+  // §81: another member's private place is a slot here — no point, so it can never become the location band's centre. TR425: somebody else's layover is no part of this person's trip; asked of the rows as stored.
+  const shownPlans = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, plansR.rows.filter((p) => !isSomebodyElsesLayover(p, viewerId))), await planItemAccessFor(sc, tripId, viewerId)); if (!shownPlans) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_plan_items could not be read" }; plansR.rows = shownPlans;
   const commitmentsR = await read<any>("trip_commitments", sc.from("trip_commitments").select("id, type, starts_at, required_arrival_at, place_id, source_ref").eq("trip_id", tripId));
   if ("refused" in commitmentsR) return commitmentsR.refused;
   const transportR = await read<any>("trip_transport_segments", sc.from("trip_transport_segments").select("id, mode, state, planned_departure_at, reliability").eq("trip_id", tripId));
   if ("refused" in transportR) return transportR.refused;
   const goalsR = await read<any>("trip_goals", sc.from("trip_goals").select("type, scope, status, owner_user_id").eq("trip_id", tripId));
   if ("refused" in goalsR) return goalsR.refused;
-  const membersR = await read<any>("trip_members", sc.from("trip_members").select("user_id, status").eq("trip_id", tripId));
+  const membersR = await read<any>("trip_members", sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId));
   if ("refused" in membersR) return membersR.refused;
 
   const stage = stagesR.rows.find((s) => s.starts_at && s.ends_at && Date.parse(s.starts_at) <= nowMs && nowMs < Date.parse(s.ends_at)) ?? null;
-  const savedIdeas = savedR.rows.map((s) => ({
-    id: String(s.id), placeId: s.place_id ? String(s.place_id) : null, placeType: s.place_type ?? null, name: String(s.place_name ?? ""), point: point(s.lat, s.lng),
+  const catalog = await readTripPlaceCatalogIds(sc, savedR.rows.map((s) => s.place_id)); const savedIdeas: PulseSavedIdea[] = savedR.rows.map((s) => ({
+    id: String(s.id), placeId: s.place_id ? catalog.ids.get(s.place_id) ?? String(s.place_id) : null, placeType: s.place_type ?? null, name: String(s.place_name ?? ""), point: point(s.lat, s.lng),
   }));
   const plans = plansR.rows.filter((p) => p.status !== "cancelled" && p.status !== "removed").map((p) => ({
-    id: String(p.id), title: p.title ?? null, category: p.category ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null,
-    weatherSensitive: looksWeatherSensitive(p.title, p.category === "activity" ? p.location_name : null), point: point(p.lat, p.lng),
+    id: String(p.id), title: p.title ?? null, category: p.category ?? null, ...momentsTold(p), days: daysOf(p),
+    weatherSensitive: !isLayoverRow(p) && looksWeatherSensitive(p.title, p.category === "activity" ? p.location_name : null), point: point(p.lat, p.lng), // a layover is titled after its city: "Long Beach" says nothing about being outside
   }));
   const commitments = commitmentsR.rows.map((c) => ({
     id: String(c.id), type: String(c.type ?? ""), startsAt: c.starts_at ?? null, requiredArrivalAt: c.required_arrival_at ?? null,
@@ -196,7 +196,7 @@ export async function buildTripPulseProjection(
     reliability: t.reliability == null ? null : Number.isFinite(Number(t.reliability)) ? Number(t.reliability) : null,
   }));
   const goals = goalsVisibleTo(goalsR.rows, viewerId).map((g) => ({ type: String(g.type ?? ""), scope: String(g.scope ?? "shared"), status: String(g.status ?? "open") })); // 2783: the viewer's goals, shared and their own personal ones (census-trips TR139)
-  const memberIds = membersR.rows.filter((m) => m.status == null || m.status === "accepted").map((m) => String(m.user_id));
+  const memberIds = membersR.rows.filter(takesPartInTrip).map((m) => String(m.user_id));
 
   // 3. Sources.
   const sources: PulseSourceReport[] = [];
@@ -207,7 +207,7 @@ export async function buildTripPulseProjection(
   //     own position, which is the best location band there is.
   // The crew half lives in TripPulseCrewPresence.ts (the one Pulse source
   // behind trip_crew_map_enabled); see that file's header for why it is apart.
-  const crew = await readCrewPresenceForPulse(sc, tripId, viewerId, nowMs);
+  const crew = await readCrewPresenceForPulse(sc, tripId, viewerId, liveNow.getTime());
   const viewerPoint: GeoPoint | null = crew.viewerPoint;
   const friendObs = crew.observations;
   sources.push(crew.source);
@@ -217,36 +217,42 @@ export async function buildTripPulseProjection(
   }
 
   // 3b. Intel snapshots for the trip's saved places.
-  const subjectIds = [...new Set(savedIdeas.map((s) => s.placeId).filter((id): id is string => !!id && UUID_RE.test(id)))];
+  for (const [i, s] of savedR.rows.entries()) if (catalog.unread.has(s.place_id)) savedIdeas[i]!.dangerousCrowd = true; /* which place it is could not be read, so nobody can say that no warning names it */ const subjectIds = [...new Set(catalog.ids.values())], unread = catalog.unread.size > 0 ? `discovery_places could not be read; ${catalog.unread.size} saved idea(s) not looked up` : null;
   if (subjectIds.length === 0) {
-    sources.push({ name: "intel_state_snapshots", status: "ok", observations: 0, detail: "no saved idea names a canonical place; nothing to look up" });
+    sources.push({ name: "intel_state_snapshots", status: unread ? "unread" : "ok", observations: 0, detail: unread ?? "no saved idea names a canonical place; nothing to look up" });
   } else {
-    const { data: snaps, error: snapErr } = await sc
-      .from("intel_state_snapshots")
-      .select("subject_id, zone_id, claim_type, value, confidence, observed_at, expires_at, conflict_state, source_count")
-      .in("subject_id", subjectIds)
-      .in("claim_type", [...PULSE_CLAIM_TYPES])
-      .gt("expires_at", nowIso);
-    if (snapErr) {
-      sources.push({ name: "intel_state_snapshots", status: "unread", observations: 0, detail: snapErr.message });
+    // A signal says what a claim says, and so does the reason for a dropped one.
+    // Both go to the crew, to Compass and into the ledger, so only claims that
+    // may be shown are read.
+    const live = await readTripLiveClaims(sc, subjectIds, PULSE_CLAIM_TYPES, liveNow);
+    // Asked for apart from the claims, and whatever became of them: the warning may be one that they leave out, or be
+    // outvoted among them. Unread, every one of these places may have one, and none is recommended.
+    const dangerous = await placesWithDangerousCrowd(sc, subjectIds, liveNow);
+    for (const idea of savedIdeas) if (idea.placeId && (dangerous ? dangerous.has(idea.placeId) : subjectIds.includes(idea.placeId))) idea.dangerousCrowd = true;
+    const noWarnings = dangerous ? null : "the warnings of a dangerous crowd could not be read; no crowd is reported";
+    if (live.status === "off") {
+      sources.push({ name: "intel_state_snapshots", status: unread ?? noWarnings ? "unread" : "no_source", observations: 0, detail: unread ?? noWarnings ?? "live reports are off or stopped" });
+    } else if (live.status === "unread") {
+      sources.push({ name: "intel_state_snapshots", status: "unread", observations: 0, detail: "the live reports could not be read" });
     } else {
-      const rows = ((snaps ?? []) as any[]);
-      sources.push({ name: "intel_state_snapshots", status: "ok", observations: rows.length, detail: null });
-      const obsOf = (r: any) => ({
-        confidence: (typeof r.confidence === "number" ? r.confidence : 0.5) * (r.conflict_state ? 0.5 : 1),
-        sourceClass: "firsthand_unverified" as const, observedAt: String(r.observed_at), expiresAt: String(r.expires_at),
+      const rows = dangerous ? live.claims : live.claims.filter((r) => !r.claimType.startsWith("crowd."));
+      const missing = unread ?? noWarnings;
+      sources.push({ name: "intel_state_snapshots", status: missing ? "unread" : "ok", observations: rows.length, detail: missing });
+      const obsOf = (r: (typeof rows)[number]) => ({
+        confidence: (r.confidence ?? 0.5) * ((r.conflictState ?? "none") === "none" ? 1 : 0.5),
+        sourceClass: r.sourceClass, observedAt: r.observedAt, expiresAt: r.expiresAt,
       });
       // crowd: level and trajectory are two claim types about one subject; one signal per subject.
       const bySubject = new Map<string, any[]>();
-      for (const r of rows) { const l = bySubject.get(String(r.subject_id)) ?? []; l.push(r); bySubject.set(String(r.subject_id), l); }
+      for (const r of rows) { const l = bySubject.get(r.subjectId) ?? []; l.push(r); bySubject.set(r.subjectId, l); }
       for (const [subjectId, rs] of bySubject) {
-        const levels = rs.filter((r) => r.claim_type === "crowd.level");
-        const trajectories = rs.filter((r) => r.claim_type === "crowd.trajectory");
+        const levels = rs.filter((r) => r.claimType === "crowd.level");
+        const trajectories = rs.filter((r) => r.claimType === "crowd.trajectory");
         if (levels.length > 0 || trajectories.length > 0) {
           const level = estimateFromObservations(levels.map((r) => ({ value: scalar(r.value, ["level"]) ?? "unknown", ...obsOf(r) })), { now: nowMs });
           const traj = estimateFromObservations(trajectories.map((r) => ({ value: scalar(r.value, ["trajectory"]) ?? "unknown", ...obsOf(r) })), { now: nowMs });
           const base = level ?? traj!;
-          const value: CrowdRisingValue = { placeId: subjectId, level: level?.value ?? "unknown", trajectory: traj?.value ?? "unknown" };
+          const value: CrowdRisingValue = { placeId: subjectId, level: dangerous!.has(subjectId) ? "unsafe_density" : level?.value ?? "unknown", trajectory: traj?.value ?? "unknown" };
           signals.push({ kind: "crowd_rising", subjectId, estimate: {
             ...base, value,
             confidence: Math.min(level?.confidence ?? 1, traj?.confidence ?? 1),
@@ -254,7 +260,7 @@ export async function buildTripPulseProjection(
             fallbackUsed: (level?.fallbackUsed ?? false) || (traj?.fallbackUsed ?? false),
           } });
         }
-        const events = rs.filter((r) => r.claim_type === "event.status");
+        const events = rs.filter((r) => r.claimType === "event.status");
         if (events.length > 0) {
           const est = estimateFromObservations(events.map((r) => ({
             value: { eventId: subjectId, status: scalar(r.value, ["status", "state"]) ?? "unknown",
@@ -264,10 +270,10 @@ export async function buildTripPulseProjection(
           })), { now: nowMs });
           if (est) signals.push({ kind: "event_delayed", subjectId, estimate: est });
         }
-        const transit = rs.filter((r) => r.claim_type === "transit.condition");
+        const transit = rs.filter((r) => r.claimType === "transit.condition");
         if (transit.length > 0) {
           const est = estimateFromObservations(transit.map((r) => ({
-            value: { zone: String(r.zone_id ?? subjectId), condition: scalar(r.value, ["condition", "state", "status"]) ?? "unknown" } as TaxiDemandValue,
+            value: { zone: savedIdeas.find((s) => s.placeId === subjectId)?.name || "this area", condition: scalar(r.value, ["condition", "state", "status"]) ?? "unknown" } as TaxiDemandValue,
             ...obsOf(r),
           })), { now: nowMs });
           if (est) signals.push({ kind: "taxi_demand_high", subjectId, estimate: est });

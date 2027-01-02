@@ -12,7 +12,7 @@
  */
 
 import type { ProfileResult } from '../../services/profile.ts';
-
+import { errorCopy } from '../../lib/errorCopy.ts';
 /** Which account-management button the Settings screen should render. */
 export type AccountButtonMode = 'reactivate' | 'deactivate';
 
@@ -43,6 +43,6 @@ export function applyReactivateResult(
   const message =
     res.errorKind === 'forbidden'
       ? 'This account cannot be self-reactivated. Please contact support.'
-      : (res.message ?? 'Could not reactivate. Try again.');
+      : errorCopy(res.message, 'Could not reactivate. Try again.');
   return { type: 'error', message };
 }

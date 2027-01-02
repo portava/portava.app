@@ -31,6 +31,8 @@ import { encodeObjectReference } from '../services/telegraph/objectReference.js'
  * and refuses when the sender cannot see it. Sharing is not a way to launder a
  * reference to something you were never authorized to open.
  */
+import { sequenceStateEnabled, type SequenceMembership } from "../services/telegraph/sequenceState.js";
+import { historyBoundEnabled, visibleFromOf } from "../services/groupChatHistoryBound.js";
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
@@ -41,13 +43,13 @@ import { logger as rootLogger } from "../lib/logger.js";
 import {
   buildPortavaObjectBody,
   isShareable,
-  resolveShareProjections,
+  resolveShareProjections, maySendOn,
   shareableFor,
   SHAREABLE_OBJECT_TYPES,
   type ShareRef,
 } from "../services/telegraph/shareables.js";
-import { msgTypeOf, type TelegraphObjectType } from "../services/telegraph/vocabulary.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { msgTypeOf, type TelegraphObjectType } from "../services/telegraph/vocabulary.js"; import { findEarlierShare } from "../services/telegraph/shareIdentity.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js"; // CB89
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 import { getServiceClient } from "../lib/supabase.js"; import { notifyNewMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256
 import {
   clientPerformsAction,
@@ -113,13 +115,13 @@ router.post(
       return;
     }
 
-    const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { text: caption ?? null } });
+    const sc = client; const again = () => findEarlierShare(sc, { threadId, senderId: user.id, clientId: req.body?.clientId, sent: buildPortavaObjectBody(objectType as TelegraphObjectType, objectId, caption ?? null) }); let looked: ReturnType<typeof again> | undefined; const look = () => (looked ??= again()); const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { text: caption ?? null }, isRepeat: async () => (await look()).kind !== "none" });
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
     }
-    const sc = client;
-
+    // A repetition writes nothing, so neither slow mode nor the burst limit stops it; every other rule has been asked before.
+    const earlier = await look(); if (earlier.kind === "found") { res.status(200).json(earlier.answer); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated share not answered"); sendError(res, earlier.code, earlier.message); return; } // the app repeats a share whose answer was lost under the same clientId, and gets the message that share wrote
     // §5.3, applied at the SEND end: you may only share what you can open.
     const shareable = shareableFor(sc, objectType as TelegraphObjectType, objectId, undefined, { log: req.log, conversationId: threadId });
     if (!shareable) {
@@ -127,7 +129,7 @@ router.post(
       return;
     }
     const senderState = await shareable.getCurrentState(user.id);
-    if (!senderState.available) {
+    if (!maySendOn(objectType as TelegraphObjectType, senderState)) {
       sendError(
         res,
         senderState.reason === "not_found" ? "not_found" : "forbidden",
@@ -162,11 +164,11 @@ router.post(
         // needs no migration; `subtype` names the family for renderers that
         // switch on it.
         msg_type: msgTypeOf("PORTAVA_OBJECT"),
-        subtype: objectType.toLowerCase(),
+        subtype: objectType.toLowerCase(), ...(earlier.key ? { idempotency_key: earlier.key } : {}),
       })
       .select("id, thread_id, sender_id, body, created_at, msg_type, subtype")
       .single();
-
+    if (msgErr && earlier.key && isIdempotencyConflict(msgErr)) { const won = await again(); if (won.kind === "found") { res.status(200).json(won.answer); return; } if (won.kind === "refused" && won.code === "conflict") { sendError(res, won.code, won.message); return; } } // two at once; the index lets one win, and the other is answered with it. If that one cannot be read, the 500 below says "not known", since it is in the chat
     if (msgErr || !msg) {
       log.error({ err: msgErr, threadId }, "share message insert failed");
       sendError(res, "db_error", msgErr?.message ?? "Failed to share");
@@ -225,21 +227,34 @@ router.post(
       return;
     }
 
-    const { data: membership, error: mErr } = await client
-      .from("message_thread_members")
-      .select("user_id, left_at")
-      .eq("thread_id", threadId)
-      .eq("user_id", user.id)
-      .is("left_at", null)
-      .maybeSingle();
-    if (mErr) {
-      sendError(res, "db_error", "Could not verify thread membership");
-      return;
-    }
-    if (!membership) {
-      sendError(res, "forbidden", "Not an active member of this thread");
-      return;
-    }
+    const [boundOn, sequenceOn] = await Promise.all([historyBoundEnabled(client), sequenceStateEnabled(client)]);
+    const membership = async () => {
+      const member = client.from("message_thread_members");
+      const { data, error } = await withoutBlockedSeats(client, { threadId, userId: user.id }, (sequenceOn
+        ? boundOn
+          ? member.select("user_id, joined_at, left_at, visible_from_at, visible_from_sequence, visible_until_sequence")
+          : member.select("user_id, joined_at, left_at, trip_return_from_at, visible_from_sequence, visible_until_sequence")
+        : boundOn
+          ? member.select("user_id, joined_at, left_at, visible_from_at")
+          : member.select("user_id, joined_at, left_at, trip_return_from_at"))
+        .eq("thread_id", threadId)
+        .eq("user_id", user.id)
+        .is("left_at", null)
+        .maybeSingle());
+      if (error) {
+        sendError(res, "degraded_unavailable", "Could not verify thread membership");
+        return null;
+      }
+      if (!data) {
+        sendError(res, "forbidden", "Not an active member of this thread");
+        return null;
+      }
+      const bounds: SequenceMembership = sequenceOn ? data as SequenceMembership : {};
+      return { joinedAt: data.joined_at, floor: visibleFromOf(data, boundOn),
+        first: bounds.visible_from_sequence, last: bounds.visible_until_sequence };
+    };
+    const initial = await membership();
+    if (!initial) return;
 
     const refs: ShareRef[] = [];
     const rejected: Array<{ objectType: string; objectId: string }> = [];
@@ -277,6 +292,15 @@ router.post(
           (r as { actions: string[] }).actions = kept;
         }
       }
+    }
+
+    // A batch may outlive the membership or the history window that authorized it.
+    const current = await membership();
+    if (!current) return;
+    if (current.joinedAt !== initial.joinedAt || current.floor !== initial.floor
+      || current.first !== initial.first || current.last !== initial.last) {
+      sendError(res, "forbidden", "Conversation access changed");
+      return;
     }
 
     res.status(200).json({

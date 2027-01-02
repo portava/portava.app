@@ -10,15 +10,17 @@
  * native-only — see the maplibre web-split convention).
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-native');
+const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { Maximize2 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { avatar } from '../../theme/tokens.ts';
 import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts';
-import type { CompassMiniMapPoint } from './compassMiniMapShared.ts';
+import { miniMapViewport, type CompassMiniMapPoint } from './compassMiniMapShared.ts';
+import { SpokenMarker } from '../map/SpokenMarker.tsx';
 
 // Shared style — see constants/mapStyle.ts. This file carried a second,
 // character-identical copy of the divergent MapTiler URL that DiscoveryMapView
@@ -34,22 +36,9 @@ export interface CompassMiniMapProps {
   testID?: string;
 }
 
-function computeViewport(points: CompassMiniMapPoint[]) {
-  if (points.length === 0) return null;
-  const lats = points.map((p) => p.lat);
-  const lngs = points.map((p) => p.lng);
-  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
-  const latDelta = Math.max((maxLat - minLat) * 1.6, 0.02);
-  const lngDelta = Math.max((maxLng - minLng) * 1.6, 0.02);
-  return {
-    center: [(minLng + maxLng) / 2, (minLat + maxLat) / 2] as [number, number],
-    zoom: Math.min(Math.log2(360 / lngDelta), Math.log2(180 / latDelta)) - 0.5,
-  };
-}
-
 export function CompassMiniMap({ points, onPress, height = 160, testID }: CompassMiniMapProps) {
-  const viewport = useMemo(() => computeViewport(points), [points]);
+  const { width } = useWindowDimensions(); // the narrowest place it stands in leaves 90 of the window beside it
+  const viewport = useMemo(() => miniMapViewport(points, { width: width - 90, height }), [points, width, height]);
   // Declared BEFORE the early return below — a hook after a conditional return
   // would break the rules of hooks on the no-viewport path.
   const [mapStyle, setMapStyle] = useState<string>(MAP_STYLE_URL);
@@ -79,48 +68,49 @@ export function CompassMiniMap({ points, onPress, height = 160, testID }: Compas
       >
         <Camera initialViewState={{ center: viewport.center, zoom: viewport.zoom }} />
         {points.map((p, idx) => (
-          <Marker key={p.id} lngLat={[p.lng, p.lat]}>
+          // The whole preview is one button for a screen reader, so the pin in it has no label of its own.
+          <SpokenMarker key={p.id} name={`${idx + 1}. ${p.label}`} lngLat={[p.lng, p.lat]}>
             <View style={s.pin}>
               <Text style={s.pinLabel}>{idx + 1}</Text>
             </View>
-          </Marker>
+          </SpokenMarker>
         ))}
       </Map>
       {onPress ? (
         <View style={s.expandBadge} pointerEvents="none">
-          <Maximize2 size={12} color={color.ink} />
+          <Maximize2 size={18} strokeWidth={2.3} color={brand.ink} />
         </View>
       ) : null}
     </Pressable>
   );
 }
 
-const PIN_SIZE = 24;
+const PIN_SIZE = avatar.s30, BADGE = avatar.s38;
 
 const s = StyleSheet.create({
-  container: {
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-    backgroundColor: color.haze,
-  },
-  pressed: { opacity: 0.85 },
+  container: { borderRadius: corner.tile, overflow: 'hidden', backgroundColor: brand.soft },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  // The number of the pin as it stands in the list below the map: ink on the orange of the app.
   pin: {
     width: PIN_SIZE,
     height: PIN_SIZE,
     borderRadius: PIN_SIZE / 2,
-    backgroundColor: color.signal,
+    backgroundColor: brand.orange,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#fff',
+    borderColor: brand.paper,
   },
-  pinLabel: { ...t.small, color: '#fff', fontSize: 10, fontWeight: '700' },
+  pinLabel: { color: brand.ink, fontSize: 14, lineHeight: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
   expandBadge: {
     position: 'absolute',
-    top: space.sm,
-    right: space.sm,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: radius.sm,
-    padding: 5,
+    top: 12,
+    right: 12,
+    width: BADGE,
+    height: BADGE,
+    borderRadius: BADGE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: brand.paper,
   },
 });

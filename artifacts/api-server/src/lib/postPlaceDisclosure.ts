@@ -2,10 +2,10 @@
  * postPlaceDisclosure — mapPublicPost's place decision, carried to the post
  * readers census-media §42.6 left open (census-media §43).
  *
- * THERE IS NO NEW RULE HERE. The decision is `postPlaceWithheld` (lib/postSchemas),
- * which is itself defined as "mapPublicPost does not hand back the row it was
- * given". This module adds only the two things every remaining reader needs
- * around that one predicate:
+ * What the author chose is decided by `postPlaceWithheld` (lib/postSchemas), itself
+ * defined as "mapPublicPost does not hand back the row it was given"; a place near a
+ * hidden gem is decided by `gemPlaceTest` below. This module adds the two things
+ * every remaining reader needs around those decisions:
  *
  *   1. THE OWNER BYPASS, written once. An author always sees their own post in
  *      full; every other viewer — a stranger, a follower, an anonymous caller,
@@ -30,7 +30,10 @@
  * released delayed post is not mistaken for an unreleased one — that mistake
  * fails closed, never open).
  */
-import { postPlaceWithheld } from "./postSchemas.js";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { gemCeilingAtPlace, loadGemPlaceContext } from "./mediaLocationVisibility.js";
+import { logger } from "./logger.js";
+import { mapPublicPost, postPlaceWithheld, postTownWithheld } from "./postSchemas.js";
 
 /** The row shape the rule reads. */
 export interface PostPlaceRow {
@@ -71,11 +74,12 @@ export function postPlaceMark(row: PostPlaceRow): { [POST_PLACE_WITHHELD]?: Post
 
 /**
  * `ref` with the mark added when the rule withholds `row`'s place, else `ref`
- * itself (the same object). Null stays null.
+ * itself (the same object). Null stays null. `nearGem`: the place is near a
+ * hidden gem (gemPlaceTest below), which withholds it in the same way.
  */
-export function withPostPlaceMark<T extends object>(ref: T | null, row: PostPlaceRow): T | null {
-  if (ref == null || !postPlaceWithheld(row)) return ref;
-  return { ...ref, ...postPlaceMark(row) };
+export function withPostPlaceMark<T extends object>(ref: T | null, row: PostPlaceRow, nearGem = false): T | null {
+  if (ref == null || !(nearGem || postPlaceWithheld(row))) return ref;
+  return { ...ref, [POST_PLACE_WITHHELD]: { authorId: row.author_id == null ? "" : String(row.author_id) } };
 }
 
 /**
@@ -89,4 +93,72 @@ export function postPlaceMarkedWithheldFrom(obj: unknown, viewerId: string | nul
   if (!mark) return false;
   if (typeof viewerId === "string" && viewerId.length > 0 && mark.authorId === viewerId) return false;
   return true;
+}
+
+/**
+ * Is a canonical place near a hidden gem that others may not be shown? Read once
+ * for a page of places, by their registered positions (which stay here), so the
+ * place that IS the gem is answered as its neighbours are. What cannot be read
+ * is near: every place of the page is then withheld.
+ */
+export async function gemPlaceTest(sc: SupabaseClient, placeIds: readonly string[]): Promise<(placeId: string | null | undefined) => boolean> {
+  try {
+    const near = await loadGemPlaceContext(sc, placeIds.map((placeId) => ({ placeId })));
+    return (placeId) => placeId != null && gemCeilingAtPlace(near, { placeId }) !== null;
+  } catch (err) {
+    logger.warn({ err, code: "gem_places_unreadable" }, "posts: whether these places are near a hidden gem is unknown; they are withheld");
+    return () => true;
+  }
+}
+
+/** Where a post is, as its own page judges it: by the place it is tagged with, and by the point it shows. */
+export interface PostPointRow { canonical_place_id?: string | null; public_lat?: number | null; public_lng?: number | null }
+
+/**
+ * gemPlaceTest for posts whose place is read from the post itself, for a reader
+ * that shows a copy of it: is this post near a hidden gem that others may not be
+ * shown? Then its own page does not name the venue (gemProtectPost, routes/posts),
+ * and neither may the copy. The post's city and country stay, as there. What
+ * cannot be read is near.
+ */
+export async function gemPostTest(sc: SupabaseClient, posts: readonly PostPointRow[]): Promise<(post: PostPointRow) => boolean> {
+  const at = (post: PostPointRow) => ({ placeId: post.canonical_place_id ?? null, lat: post.public_lat ?? null, lng: post.public_lng ?? null });
+  try {
+    const near = await loadGemPlaceContext(sc, posts.map(at));
+    return (post) => gemCeilingAtPlace(near, at(post)) !== null;
+  } catch (err) {
+    logger.warn({ err, code: "gem_places_unreadable" }, "postcards: whether these posts are near a hidden gem is unknown; their venues are withheld");
+    return () => true;
+  }
+}
+
+// ── Mode `hidden`: town and country too (owner decision 2026-12-26) ───────────
+
+/** Are this post's town and country withheld from THIS viewer as well? Never from its author. */
+export function postTownWithheldFrom(row: PostPlaceRow, viewerId: string | null | undefined): boolean {
+  return postTownWithheld(row) && postPlaceWithheldFrom(row, viewerId);
+}
+
+/**
+ * A post row as a reader may work with it for THIS viewer: the same object, or,
+ * when the town is withheld from them, a copy without any place.
+ *
+ * Applied where the rows are READ, not where they are served. A town that is
+ * still in the row is told in many ways: a label, a reason ("Popular in ..."), a
+ * place on a list that is chosen by town, an order. A row that no longer has it
+ * can tell none of them. (The other withholding modes keep the town, and their
+ * venue is stripped at the response: census-media §43.)
+ */
+export function postRowForViewer<T extends PostPlaceRow>(row: T, viewerId: string | null | undefined): T {
+  return postTownWithheldFrom(row, viewerId) ? (mapPublicPost(row) as T) : row;
+}
+
+/**
+ * A post's media as THIS viewer may be given it. A stamp that is drawn on a
+ * photo carries the name of its town, so it goes with the town.
+ */
+export function postMediaForViewer<M extends object>(media: M[], row: PostPlaceRow, viewerId: string | null | undefined): M[];
+export function postMediaForViewer<M extends object>(media: M[] | null, row: PostPlaceRow, viewerId: string | null | undefined): M[] | null;
+export function postMediaForViewer<M extends object>(media: M[] | null, row: PostPlaceRow, viewerId: string | null | undefined): M[] | null {
+  return media && postTownWithheldFrom(row, viewerId) ? media.map((one) => ({ ...one, stamp_overlay: null })) : media;
 }

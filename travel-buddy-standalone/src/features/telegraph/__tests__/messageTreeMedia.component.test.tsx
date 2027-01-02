@@ -91,7 +91,7 @@ function telegraphFeatureFiles(dir = 'src/features/telegraph'): string[] {
 const MESSAGE_TREE = [
   'app/messages/[id].tsx',
   'src/components/GroupChatScreen.tsx',
-  'src/components/MessageMediaBubble.tsx',
+  'src/components/MessageMediaBubble.tsx', 'src/components/MeetupCardMessage.tsx',
   'src/components/PostCardMessage.tsx',
   'src/components/DiscoveryCardMessage.tsx',
   'src/components/CompassCardMessage.tsx',
@@ -108,6 +108,7 @@ const SINKS: ReadonlyArray<[string, RegExp]> = [
   ['Image source', /source=\{\{\s*uri(?::\s*([^}]*?))?\s*\}\}/g], // `{{ uri }}` shorthand names `uri`
   ['video poster', /\bposterUri=\{([^}]*)\}/g],
   ['open in browser', /Linking\.openURL\(([^)]*)\)/g],
+  ['open in browser', /\bopenInAppBrowser\s*\(\s*([^,)]+)/g], // URL before the optional source and title
   ['video session', /openMessageVideo\(\{\s*mediaRef:\s*([^,}]*)/g],
   ['voice note', /<VoiceMessagePlayer[\s\S]*?\burl=\{([^}]*)\}/g],
 ];
@@ -123,9 +124,12 @@ const EXEMPT: ReadonlyArray<{ file: string; expr: string; why: string }> = [
   { file: 'src/components/GroupChatScreen.tsx', expr: 'm.avatarUrl', why: "a member's profile avatar in the header stack (GET members)" },
   { file: 'src/components/GroupChatScreen.tsx', expr: 'm.senderAvatarUrl', why: "the sender's profile avatar the server joins to the row" },
   { file: 'src/components/GroupChatScreen.tsx', expr: 'uri', why: "read receipts: readers' profile avatars (useReaderAvatars)" },
-  { file: 'app/messages/[id].tsx', expr: 'creator?.avatarUrl', why: "a meetup creator's profile avatar (GET /meetups/:id)" },
-  { file: 'app/messages/[id].tsx', expr: 'attendee.avatarUrl', why: "a meetup attendee's profile avatar" },
+  { file: 'src/components/MeetupCardMessage.tsx', expr: 'creator?.avatarUrl', why: "a meetup creator's profile avatar (GET /meetups/:id)" },
+  { file: 'src/components/MeetupCardMessage.tsx', expr: 'attendee.avatarUrl', why: "a meetup attendee's profile avatar" },
+  { file: 'src/features/telegraph/management/ConversationTools.tsx', expr: 'face.uri', why: "the other person's profile avatar on a conversation to forward to (GET /me/threads)" },
+  { file: 'src/features/telegraph/management/ConversationTools.tsx', expr: 'member.avatarUrl', why: "a member's profile avatar (GET members)" },
   { file: 'app/messages/[id].tsx', expr: 'uri', why: "read receipts: readers' profile avatars (useReaderAvatars)" },
+  { file: 'app/messages/[id].tsx', expr: 'm.senderAvatarUrl', why: "the sender's profile avatar the server joins to the row, beside a message of a group" },
   { file: 'app/messages/[id].tsx', expr: 'dmProfile?.avatarUrl', why: "the other person's profile avatar in the header" },
   { file: 'src/features/telegraph/media/CompactPlaybackHost.tsx', expr: 'session.mediaRef', why: 'admitted only by openMessageVideo, which applies the rule (B4)' },
   { file: 'src/features/telegraph/linkPreview/LinkPreviewCard.tsx', expr: 'preview.url', why: "the viewer's own tap on a stored preview's link — the URL the message text shows; drawing the card fetches nothing (text only, T404)" },
@@ -140,8 +144,7 @@ function guarded(src: string, expr: string): boolean {
   return new RegExp(`const\\s+${id.replace('$', '\\$')}\\s*=\\s*messageTreeMediaOrNull\\(`).test(src);
 }
 
-function sinksOf(file: string): Array<{ kind: string; expr: string }> {
-  const src = read(file);
+function sinksIn(src: string): Array<{ kind: string; expr: string }> {
   const found: Array<{ kind: string; expr: string }> = [];
   for (const [kind, re] of SINKS) {
     for (const m of src.matchAll(re)) found.push({ kind, expr: (m[1] ?? 'uri').trim() });
@@ -149,7 +152,19 @@ function sinksOf(file: string): Array<{ kind: string; expr: string }> {
   return found;
 }
 
+function sinksOf(file: string) {
+  return sinksIn(read(file));
+}
+
 describe('T446 — STRUCTURAL: the message tree fetches nothing a message named, except through the rule', () => {
+  it('checks both browser entry points and keeps the entire URL expression separate from the options', () => {
+    expect(sinksIn('Linking.openURL(row.url); openInAppBrowser(row.url); openInAppBrowser(preview.url + suffix, { source });')).toEqual([
+      { kind: 'open in browser', expr: 'row.url' },
+      { kind: 'open in browser', expr: 'row.url' },
+      { kind: 'open in browser', expr: 'preview.url + suffix' },
+    ]);
+  });
+
   it('S1 the tree is the files it claims to be, and they hold sinks to check (not vacuous)', () => {
     for (const f of MESSAGE_TREE) expect(fs.existsSync(path.join(ROOT, f))).toBe(true);
     expect(MESSAGE_TREE.length).toBeGreaterThan(40);

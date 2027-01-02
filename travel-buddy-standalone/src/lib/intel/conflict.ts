@@ -53,7 +53,7 @@ export function conflictExplanation(state: ConflictState): string | null {
     return 'Recent reports from independent travelers disagree about this right now, so we’re not showing it as Live until it settles. What you see can help.';
   }
   if (state === 'minor') {
-    return 'Reports vary a little here right now — close enough to show, but treat it as a range.';
+    return 'Reports vary a little here right now. Close enough to show, but treat it as a range.';
   }
   return null;
 }

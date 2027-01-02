@@ -24,3 +24,10 @@ test('SDK attachment export is cleared independently of event serialization',()=
  const hint={attachments:[{filename:'private-video.mov',data:new Uint8Array([1,2,3])}]};
  const event=redactCrashEvent({message:'private caption'},hint);assert.deepEqual(hint.attachments,[]);assert.equal(JSON.stringify(event).includes('private caption'),false);
 });
+
+test('release bundle names survive on both platforms while other file names are removed', () => {
+    const names = (files: string[]) => redactCrashInput({ exception: { values: [{ type: 'Error', stacktrace: { frames: files.map(filename => ({ filename, lineno: 42, colno: 13 })) } }] } })
+        .exception.values[0]!.stacktrace.frames.map(frame => frame.filename);
+    assert.deepEqual(names(['app:///main.jsbundle', 'file:///var/containers/PRIVATE_USER/main.jsbundle?draft=PRIVATE', 'app:///index.android.bundle']), ['main.jsbundle', 'main.jsbundle', 'index.android.bundle']);
+    assert.deepEqual(names(['/photos/PRIVATE.jpg', '/tmp/PRIVATE.jsbundle', '/tmp/PRIVATE main.jsbundle', '/tmp/main.jsbundle.PRIVATE']), [undefined, undefined, undefined, undefined]);
+});

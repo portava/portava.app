@@ -1,37 +1,36 @@
-import { useConversationViewport } from '../../src/features/telegraph/lifecycle/useConversationViewport.ts';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
+import { actionPreview, replyQuoteText } from '../../src/features/telegraph/inbox/typedPreviewLabels.ts';
+import { useConversationViewport } from '../../src/features/telegraph/lifecycle/useConversationViewport.ts'; import { useMessageJump } from '../../src/features/telegraph/lifecycle/useMessageJump.ts'; import type { MessageSeek } from '../../src/hooks/useMessaging.ts';
 import { gifProviderKey } from '../../src/features/telegraph/gifs/giphyApi.ts';
 import { GifPickerSheet } from '../../src/features/telegraph/gifs/GifPickerSheet.tsx';
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
-  Image,
   FlatList,
   Pressable,
   StyleSheet,
   ActivityIndicator,
   Alert,
-  Modal,
-  AppState,
   Animated,
+  ScrollView,
   Share,
-  Switch,
-  TextInput,
-  type AppStateStatus,
+  Platform, type NativeScrollEvent, useWindowDimensions, type ViewToken,
 } from 'react-native';
-import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
+import { Modal } from '../../src/components/ui/Modal.tsx';
+import { closeThenNavigate, closeThenRun } from '../../src/lib/deferredNavigate.ts';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { localDateKey, localTodayKey } from '../../src/utils/localDate';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { useThreadPreferences } from '../../src/features/telegraph/translation/useThreadPreferences.ts';
+import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView'; import { useReducedMotionSetting } from '../../src/features/wall/hooks/useReducedMotionSetting';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { PortavaTripShareSheet, usePortavaTripComposer } from '../../src/features/telegraph/composer/PortavaTripShareSheet.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, Zap, Send, Users, Globe, Check, CalendarClock, ArrowRight,
-  CheckCircle, MoreVertical, Info, VolumeX, Languages, Paperclip, Compass,
-  Bot, Reply, Copy, Trash2, Flag, CheckCheck, AlertCircle, Search, BookmarkPlus,
-  RefreshCw, Clock, ChevronDown, X, Phone, Video, Lock, Sparkles, Pencil, History,
+  AlertCircle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BellOff, BookmarkPlus, CalendarClock, CheckCircle,
+  Circle, Clock, Compass, Copy, Film, Flag, Globe, History, Image as ImageIcon, Languages, Lock, MoreVertical, Pencil,
+  Phone, Plus, RefreshCw, Reply, Search, Sparkles, Trash2, Users, Video, X,
 } from 'lucide-react-native';
 import { resolveCircleCardNav } from '../../src/lib/circleCardNavigation.ts';
 import { useCallState, useCallActions } from '../../src/context/CallContext';
@@ -41,32 +40,31 @@ import { CallHistoryMessage } from '../../src/components/calls/CallHistoryMessag
 import { canShowThreadCallButtons, threadCallContextType } from '../../src/components/calls/callEntryGating';
 import { getBooking } from '../../src/services/rentABuddy';
 import { useThreadMessages, useLanguageSettings, useOutgoingRequestStatus } from '../../src/hooks/useMessaging';
-import { useConversationProjection } from '../../src/features/telegraph/conversation/useConversationProjection.ts'; import { ThreadNotificationSheet } from '../../src/features/telegraph/settings/ThreadNotificationSheet.tsx'; import { offersPlanControl, treatAsE2eeForEdit, showsE2eeBadge, memberCountOf } from '../../src/features/telegraph/conversation/conversationProjection.ts'; // §24 / census T295: asked of the server, not read from raw tables
+import { useConversationProjection } from '../../src/features/telegraph/conversation/useConversationProjection.ts'; import { useEncryptionCheck } from '../../src/features/telegraph/conversation/useEncryptionCheck.ts'; import { ThreadNotificationSheet } from '../../src/features/telegraph/settings/ThreadNotificationSheet.tsx'; import { offersPlanControl, treatAsE2eeForEdit, draftMayLeavePhone, showsE2eeBadge, memberCountOf } from '../../src/features/telegraph/conversation/conversationProjection.ts'; // §24 / census T295: asked of the server, not read from raw tables
 import { useTrip } from '../../src/hooks/useBackend';
 import { useSession } from '../../src/context/SessionContext';
-import { color, space, radius, type as t, avatar, icon } from '../../src/theme/tokens';
+import { avatar } from '../../src/theme/tokens';
+import { TelegraphClock } from '../../src/features/telegraph/ui/PageParts.tsx'; import { bubble, fieldRing, makeSheetLook, ownRing, pressedLook, say } from '../../src/features/telegraph/ui/look.ts'; import { RoundButton } from '../../src/features/telegraph/ui/RoundButton.tsx'; import { StripChip } from '../../src/features/telegraph/ui/StripChip.tsx'; import { StripPlace } from '../../src/features/telegraph/ui/StripPlace.tsx';
+import { useGrowingField } from '../../src/features/telegraph/composer/useGrowingField.ts'; import { toolsThatFit, type HeaderTool } from '../../src/features/telegraph/header/headerTools.ts';
 import { TG_SPACING } from '../../src/theme/telegraphTokens'; import { useTelegraphTheme, useTelegraphStyles, type TelegraphPalette } from '../../src/features/telegraph/theme/telegraphTheme.ts';
 import { TelegraphSuggestionTray, clearTelegraphSuggestionsCache } from '../../src/components/TelegraphSuggestionTray';
 import { TelegraphSystemNotice } from '../../src/components/TelegraphSystemNotice'; import { sharedCardNoticeText } from '../../src/features/telegraph/sharing/sharedCardNotice.ts'; // census-telegraph T448: one line, so no cited line moves
 import { MeetupCreationSheet } from '../../src/components/MeetupCreationSheet';
-import { RsvpBar } from '../../src/components/RsvpBar';
+import { MeetupCard, parseMeetupCard } from '../../src/components/MeetupCardMessage';
 import { supabase } from '../../src/lib/supabase';
-import { getMeetup, rsvpMeetup } from '../../src/services/meetups';
-import type { MeetupCounts, MeetupCreator, RsvpStatus, MeetupTimeOption, AttendeePreview } from '../../src/services/meetups';
 import type { Message } from '../../src/services/messaging';
-import { deleteMessage, muteThread, leaveThread, reportThread, retryTranslation, saveMessage } from '../../src/services/messaging';
+import { deleteMessage, muteThread, leaveThread, reportThread, saveMessage } from '../../src/services/messaging'; import { useThreadMute } from '../../src/features/telegraph/settings/useThreadMute.ts';
 import { DiscoveryCardMessage } from '../../src/components/DiscoveryCardMessage';
 import { PostCardMessage } from '../../src/components/PostCardMessage';
 import { ThreadSafetySheet } from '../../src/components/ThreadSafetySheet';
 import { SharedContextRail, shouldCollapseOnScroll } from '../../src/features/telegraph/index.ts';
-import { ConversationContext, currentSharedObjectLink } from '../../src/features/telegraph/sharedContext/ConversationContext.tsx';
-import type { SharedContextItem } from '../../src/features/telegraph/sharedContext/types.ts';
+import { ConversationContext, useOpenSharedObject } from '../../src/features/telegraph/sharedContext/ConversationContext.tsx';
 import { PortavaObjectMessage } from '../../src/features/telegraph/sharing/PortavaObjectMessage.tsx'; import { OriginalAlongside } from '../../src/features/telegraph/translation/OriginalAlongside.tsx';
 import { TypedMessageRenderer, rendersTypedKind } from '../../src/features/telegraph/kinds/TypedMessageRenderer.tsx';
 import { rendersKnownMessageType, safeUnknownBody } from '../../src/features/telegraph/kinds/unsupportedPayload.ts';
 import { parseKindEnvelope as parseTelegraphKindEnvelope } from '../../src/features/telegraph/kinds/kindsApi.ts';
 import { useAnnouncementAcknowledgement } from '../../src/features/telegraph/kinds/useAnnouncementAcknowledgement.ts';
-import { CoordinationPanel } from '../../src/features/telegraph/coordination/CoordinationPanel.tsx'; import { SafetyModeBar } from '../../src/features/telegraph/safety/SafetyModeBar.tsx'; import { SemanticLayersStrip, senderLabelFor } from '../../src/features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2, §2.3 — share a line: nothing below this import moves
+import { CoordinationPanel } from '../../src/features/telegraph/coordination/CoordinationPanel.tsx'; import { SafetyModeBar, SafetyWithoutMessages } from '../../src/features/telegraph/safety/SafetyModeBar.tsx'; import { SemanticLayersStrip, senderLabelFor } from '../../src/features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2, §2.3 — share a line: nothing below this import moves
 import { ContentDrawerSheet } from '../../src/features/telegraph/drawer/ContentDrawerSheet.tsx';
 import { RecapSheet } from '../../src/features/telegraph/memory/RecapSheet.tsx';
 import { useThreadRecap } from '../../src/features/telegraph/memory/useThreadRecap.ts';
@@ -78,30 +76,32 @@ import {
   type MessageReceipt,
 } from '../../src/features/telegraph/lifecycle/lifecycleApi.ts';
 import { useThreadReadState } from '../../src/features/telegraph/lifecycle/useThreadReadState.ts';
-import { OwnMessageStatusRow, MessageMetadata } from '../../src/features/telegraph/lifecycle/OwnMessageStatusRow.tsx';
+import { OwnMessageStatusRow, MessageActions, ReceivedActions, MessageMetadata, MessageTime } from '../../src/features/telegraph/lifecycle/OwnMessageStatusRow.tsx';
 import { useReaderAvatars } from '../../src/features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../../src/features/telegraph/lifecycle/readState.ts'; import { TelegraphConnectionBanner } from '../../src/features/telegraph/connection/TelegraphConnectionBanner.tsx';
 import { headerSubtitle } from '../../src/features/telegraph/header/headerAxes.ts';
+import { primaryIdentityText } from '../../src/lib/displayIdentity.ts'; import { knownIdentityText, senderLine, senderText } from '../../src/lib/identityLine.ts';
 import { useConversationHeader } from '../../src/features/telegraph/header/useConversationHeader.ts';
 import { ComposerPlusMenu } from '../../src/features/telegraph/composer/ComposerPlusMenu.tsx'; import { VoiceRecorderSheet } from '../../src/features/telegraph/voice/VoiceRecorderSheet.tsx'; // one line: census-telegraph cites this file at :253, :270, :844, :869, :1624, :1831, :1947, :1958, :2089, :2094, :2114, :2172, :2227, :2269 and :2376.
-import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
-import { sendTypedMessage, type SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts';
+import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; import { newShareAttempts } from '../../src/features/telegraph/sharing/shareAttempts.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
+import type { SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts'; import { sendTypedFromChat } from '../../src/features/telegraph/kinds/sendTypedFromChat.ts'; import { tellOtherShares, tellSentAnyway } from '../../src/features/telegraph/kinds/otherShares.ts'; import { newMeetupIntoChat } from '../../src/features/telegraph/sharing/newMeetupIntoChat.ts';
 import { TelegraphRecommendationCard } from '../../src/components/TelegraphRecommendationCard';
+import { loadOwnedTripChoices, type PortavaTripIntent, type OwnedTripChoice } from '../../src/features/telegraph/composer/portavaTripPickerApi.ts';
 import type { TelegraphSuggestion, MeetupPrefill } from '../../src/services/telegraphChat';
 import { blockUser } from '../../src/services/blocks';
 import { sendFeedback } from '../../src/services/intelligence';
-import { MessageReportSheet } from '../../src/features/telegraph/messageActions/MessageReportSheet.tsx'; import { ThreadActionSheets } from '../../src/features/telegraph/messageActions/ThreadActionSheets.tsx'; import { canEditMessage, canViewEditHistory, blockFailedCopy } from '../../src/features/telegraph/messageActions/messageActionRules.ts'; import { CancelRequestButton } from '../../src/features/telegraph/requests/CancelRequestButton.tsx'; // WP-08, one line: see ThreadActionSheets for why
+import { MessageReportSheet } from '../../src/features/telegraph/messageActions/MessageReportSheet.tsx'; import { ThreadActionSheets } from '../../src/features/telegraph/messageActions/ThreadActionSheets.tsx'; import { canEditMessage, canViewEditHistory, blockFailedCopy, leaveFailedCopy, pictureWord, isOnItsWay, quotedPicture } from '../../src/features/telegraph/messageActions/messageActionRules.ts'; import { CancelRequestButton } from '../../src/features/telegraph/requests/CancelRequestButton.tsx'; // WP-08, one line: see ThreadActionSheets for why
 import { TripWishlistPicker, type AddToTripPayload } from '../../src/components/discovery/TripWishlistPicker';
 import { TranslationSettingsSheet } from '../../src/components/TranslationSettingsSheet';
 import { MentionInput, type MentionInputHandle } from '../../src/components/MentionInput';
 import { MentionSuggestionList } from '../../src/components/MentionSuggestionList';
 import type { AnyMentionSuggestion } from '../../src/services/tagging';
 import { RichText } from '../../src/components/RichText';
-import { CompassTelegraphTray } from '../../src/components/CompassTelegraphTray';
+import { CompassTelegraphTray } from '../../src/components/CompassTelegraphTray'; import { sendSharedCard } from '../../src/features/telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../../src/features/telegraph/sharing/tellNotSent.ts'; import { encryptedShareText } from '../../src/features/telegraph/sharing/encryptedShareText.ts'; import { FailedCardControls } from '../../src/features/telegraph/outbox/FailedCardControls.tsx'; import { compassShareRef } from '../../src/features/telegraph/sharing/shareApi.ts';
 import { checkCompassTelegraphAvailable, type CompassTelegraphCard } from '../../src/services/compass';
 import { CompassCardMessage } from '../../src/components/CompassCardMessage';
 import { CircleStatusCardMessage } from '../../src/components/CircleStatusCardMessage';
 import { checkCircleMembership } from '../../src/services/circle';
-import { sendMessage, sendMediaMessage } from '../../src/services/messaging';
+import { sendMessage } from '../../src/services/messaging'; import { useChosenMediaSend } from '../../src/features/telegraph/media/useChosenMediaSend.ts'; import { showAlert } from '../../src/lib/showAlert.ts'; import { useFailedText } from '../../src/features/telegraph/outbox/failedText.ts';
 import { useMessageMediaPicker } from '../../src/hooks/useMessageMediaPicker';
 import { MessageMediaBubble } from '../../src/components/MessageMediaBubble';
 // Telegraph §22 — the two traveller-facing abuse controls. Both render what
@@ -114,34 +114,13 @@ import { canonicalMediaLink } from '../../src/features/telegraph/sharing/canonic
 import { ThreadSharePlaybackContext, SHARED_MEDIA_VIEWABILITY, useThreadSharePlayback } from '../../src/features/telegraph/sharing/threadSharePlayback.tsx';
 import { useDataSaver } from '../../src/features/telegraph/hooks/useDataSaver'; import { reportThreadSend, reportMeetAtSend } from '../../src/features/telegraph/composer/composerTaskOutcome.ts'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { useLinkPreviews } from '../../src/features/telegraph/linkPreview/useLinkPreviews.ts'; import { LinkPreviewCard } from '../../src/features/telegraph/linkPreview/LinkPreviewCard.tsx'; import { LINK_PREVIEWS_FLAG, type LinkPreview } from '../../src/features/telegraph/linkPreview/linkPreviewApi.ts'; // census T404, one line: this file is cited by line
 import * as Haptics from 'expo-haptics';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { usePlainBottomInset, useKeyboardVisible } from '../../src/hooks/useBottomInset';
 import * as Clipboard from 'expo-clipboard';
 import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingThreadHeader';
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-}
-
-/** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
-function fmtDate(isoDate: string): string {
-  const d = new Date(isoDate.length === 10 ? isoDate + 'T12:00:00' : isoDate);
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-}
-
-/** Full ISO timestamp → "Fri Jun 27 · 7:00 PM" */
-function fmtDateTime(iso: string): string {
-  const d = new Date(iso);
-  const datePart = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const timePart = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return `${datePart} · ${timePart}`;
-}
-
-const BLOCK_SHORT: Record<string, string> = {
-  morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late: 'Late night',
-};
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 // ── Day label helpers ─────────────────────────────────────────────────────────
 
@@ -149,27 +128,19 @@ function formatDayLabel(isoDay: string): string {
   // LOCAL calendar day, not UTC — see src/utils/localDate. toISOString() here
   // mislabels dividers by a day for most of the world and permanently in scrollback.
   const today = localTodayKey();
-  const yest = localDateKey(new Date(Date.now() - 86400000));
+  const yest = localDateKey(new Date(new Date(`${today}T12:00:00`).getTime() - 86400000)); // from noon: a day of 23 or 25 hours has its yesterday too
   if (isoDay === today) return 'Today';
   if (isoDay === yest) return 'Yesterday';
   return new Date(isoDay + 'T12:00:00').toLocaleDateString(undefined, {
-    weekday: 'long', month: 'long', day: 'numeric',
+    weekday: 'long', month: 'long', day: 'numeric', ...(isoDay.slice(0, 4) === today.slice(0, 4) ? null : { year: 'numeric' }),
   });
 }
 
 function DayDivider({ label }: { label: string }) { const dd = useTelegraphStyles(makeDayStyles);
-  return (
-    <View style={dd.wrap}>
-      <View style={dd.line} />
-      <Text style={dd.label}>{label}</Text>
-      <View style={dd.line} />
-    </View>
-  );
+  return <Text style={dd.label}>{label}</Text>;
 }
 const makeDayStyles = (p: TelegraphPalette) => StyleSheet.create({
-  wrap: { flexDirection: 'row', alignItems: 'center', marginVertical: 12, paddingHorizontal: 4 },
-  line: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: p.haze },
-  label: { ...t.stamp, fontFamily: 'Courier', fontSize: 10, color: p.mute, paddingHorizontal: 10, letterSpacing: 0.5 },
+  label: { ...say.small, fontWeight: '700', color: p.mute, textAlign: 'center', marginTop: 22, marginBottom: 8 },
 });
 
 // ── Long-press action sheet ───────────────────────────────────────────────────
@@ -178,7 +149,7 @@ function LongPressActionSheet({
   message,
   mine,
   threadId,
-  onClose,
+  onClose, onCancel, onDismiss,
   onDeleteForMe,
   onReply,
   onSave,
@@ -194,40 +165,43 @@ function LongPressActionSheet({
    */
   receipt: MessageReceipt | null;
   onClose: () => void;
+  onCancel: () => void;
+  onDismiss: () => void;
   onDeleteForMe: (id: string) => Promise<void>;
   onReply: (msg: Message) => void;
   onSave: (msg: Message) => void;
   onForward?: (msg: Message) => void; onForwardPermission?: (msg: Message) => void;
   onUnsent: (id: string) => void; onEdit?: (msg: Message) => void; onHistory?: (msg: Message) => void; canEdit?: boolean; blockLabel?: string; onBlockSender?: () => void;
-}) { const { palette, styles: las } = useTelegraphTheme(makeSheetStyles);
+}) { const { palette, styles: las } = useTelegraphTheme(makeSheetLook); const quote = useTelegraphStyles(makeMenuStyles);
   const plainInsetForSheets = usePlainBottomInset();
   const [showReport, setShowReport] = useState(false);
   const [busy, setBusy] = useState<null | 'unsend' | 'memory'>(null);
 
-  if (!message) return null;
-  const text = message.displayBody ?? message.body ?? '';
+  const preview = message && (actionPreview(message) ?? pictureWord(message));
+  const text = preview ?? message?.displayBody ?? message?.body ?? '';
   return (
     <>
-      <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-        <Pressable style={las.overlay} onPress={onClose} />
-        <View style={[las.sheet, { paddingBottom: plainInsetForSheets }]}>
+      <Modal visible={!!message} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
+        <Pressable style={las.overlay} onPress={onCancel} onAccessibilityTap={onCancel} accessibilityRole="button" accessibilityLabel="Close message actions" />
+        {message && <View style={[las.sheet, { paddingBottom: plainInsetForSheets }]} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
           {text.length > 0 && (
-            <Text style={las.preview} numberOfLines={2}>{text}</Text>
+            <Text style={quote.preview} numberOfLines={2}>{text}</Text>
           )}
+          <ScrollView showsVerticalScrollIndicator={false}><View style={las.group}>
           {([
             // 'translate' removed — translations are automatic per language
             // settings; a menu item that only explained that was a dead end.
             ['reply',     'Reply',         Reply        ],
-            ['copy',      'Copy text',     Copy         ],
+            ...(!preview && text ? [['copy', 'Copy text', Copy]] : []),
             ['save',      'Save message',  BookmarkPlus ], ...(canEdit ? [['edit', 'Edit', Pencil]] : []), ...(threadId && canViewEditHistory(message) ? [['history', 'Edit history', History]] : []),
             ...(onForward ? [['forward', 'Forward', ArrowRight]] : []),
             ...(mine && onForwardPermission ? [['permission', 'Forwarding permission', Lock]] : []),
             ...(!mine ? [['report', 'Report', Flag]] : []),
-          ] as [string, string, React.ComponentType<{ size: number; color: string }>][]).map(([key, label, Icon]) => (
+          ] as [string, string, React.ComponentType<{ size: number; color: string; strokeWidth?: number }>][]).map(([key, label, Icon]) => (
             <Pressable
-              key={key}
-              style={las.row}
+              key={key} accessibilityRole="button" accessibilityLabel={label}
+              style={({ pressed }) => [las.row, pressed && las.rowPressed]} disabled={key === 'report' && busy !== null} // this menu closes with the answer; on iOS a form just coming up under it would leave the app without touches
               onPress={async () => {
                 if (key === 'copy') {
                   onClose();
@@ -250,7 +224,7 @@ function LongPressActionSheet({
                 }
               }}
             >
-              <Icon size={18} color={palette.recvText} />
+              <Icon size={22} strokeWidth={2.1} color={palette.recvText} />
               <Text style={las.rowLabel}>{label}</Text>
             </Pressable>
           ))}
@@ -258,7 +232,7 @@ function LongPressActionSheet({
               draft. Singular by construction: there is no "save this
               conversation" anywhere, on either side of the wire. */}
           <Pressable
-            style={las.row}
+            style={({ pressed }) => [las.row, pressed && las.rowPressed]} accessibilityRole="button" accessibilityLabel="Save to Memory" accessibilityState={{ busy: busy === 'memory' }}
             testID="telegraph-save-to-memory"
             disabled={busy !== null}
             onPress={async () => {
@@ -270,11 +244,11 @@ function LongPressActionSheet({
                 // Read back from the server, not asserted here.
                 Alert.alert('Saved to Memory', draftSavedMessage(r.data.draft));
               } else {
-                Alert.alert('Not saved', r.message ?? 'We could not save that. Nothing was created.');
+                Alert.alert('Not saved', errorCopy(r.message, 'We could not save that. Nothing was created.', UNCONFIRMED_CHANGE));
               }
             }}
           >
-            <Sparkles size={18} color={palette.recvText} />
+            <Sparkles size={22} strokeWidth={2.1} color={palette.recvText} />
             <Text style={las.rowLabel}>Save to Memory</Text>
           </Pressable>
 
@@ -287,16 +261,16 @@ function LongPressActionSheet({
               leaves a redacted slot. */}
           {mine && threadId && !canOfferUnsend(receipt) && receipt ? (
             <View style={las.row}>
-              <RefreshCw size={18} color={palette.faint} />
-              <Text style={[las.rowLabel, { color: palette.mute }]}>
-                {receiptLabel(receipt)} — too late to unsend
+              <RefreshCw size={22} strokeWidth={2.1} color={palette.mute} />
+              <Text style={[las.rowLabel, las.rowText, { color: palette.mute }]}>
+                {receiptLabel(receipt)}, too late to unsend
               </Text>
             </View>
           ) : null}
 
           {mine && threadId && canOfferUnsend(receipt) && (
             <Pressable
-              style={las.row}
+              style={({ pressed }) => [las.row, pressed && las.rowPressed]} accessibilityRole="button" accessibilityLabel="Unsend" accessibilityState={{ busy: busy === 'unsend' }}
               testID="telegraph-unsend-message"
               disabled={busy !== null}
               onPress={async () => {
@@ -308,19 +282,19 @@ function LongPressActionSheet({
                 else {
                   Alert.alert(
                     'Not unsent',
-                    r.message ?? 'That message could no longer be unsent.',
+                    errorCopy(r.message, 'That message could no longer be unsent.', UNCONFIRMED_CHANGE),
                   );
                 }
               }}
             >
-              <RefreshCw size={18} color={palette.recvText} />
+              <RefreshCw size={22} strokeWidth={2.1} color={palette.recvText} />
               <Text style={las.rowLabel}>Unsend</Text>
             </Pressable>
           )}
 
           {mine && threadId && ( /* The traveller was offered "Delete for me — others will still see it", but DELETE /messages/:id (groupChat.ts) redacts the shared row for EVERYONE and there is no per-user hide on the server. The row now says what it does, under Unsend's sender-only guard. */
             <Pressable
-              style={las.row} testID="telegraph-delete-for-everyone"
+              style={({ pressed }) => [las.row, pressed && las.rowPressed]} accessibilityRole="button" testID="telegraph-delete-for-everyone"
               onPress={() => {
                 onClose();
                 Alert.alert('Delete for everyone', 'Delete this message for everyone in this conversation? It disappears from their screens too, and they will see that a message was deleted.', [
@@ -329,428 +303,42 @@ function LongPressActionSheet({
                 ]);
               }}
             >
-              <Trash2 size={18} color="#EF4444" />
-              <Text style={[las.rowLabel, { color: '#EF4444' }]}>Delete for everyone</Text>
+              <Trash2 size={22} strokeWidth={2.1} color={palette.danger} />
+              <Text style={[las.rowLabel, las.danger]}>Delete for everyone</Text>
             </Pressable>
           )}
-        </View>
+          </View></ScrollView>
+        </View>}
+        {/* Unified report sheet for non-mine messages. Inside the menu: iOS shows no sheet beside an open one. */}
+        {message && !mine && showReport && (
+          <MessageReportSheet
+            visible
+            onClose={() => { setShowReport(false); onClose(); }}
+            // §22: the Telegraph route snapshots the message before answering (WP-08 TM-TEL-D4).
+            messageId={message.id}
+            blockLabel={blockLabel}
+            onBlock={onBlockSender}
+            // The report sheet owns its own sent / failed states.
+          />
+        )}
       </Modal>
-
-      {/* Unified report sheet for non-mine messages */}
-      {!mine && (
-        <MessageReportSheet
-          visible={showReport}
-          onClose={() => { setShowReport(false); onClose(); }}
-          // §22: the Telegraph route snapshots the message before answering (WP-08 TM-TEL-D4).
-          messageId={message.id}
-          blockLabel={blockLabel}
-          onBlock={onBlockSender}
-          // The report sheet owns its own sent / failed states.
-        />
-      )}
     </>
   );
 }
-const makeSheetStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T123/T124: a report is a safety flow — its chosen reason is the attention colour
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet: { backgroundColor: p.surfaceRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: space.lg, paddingBottom: 34, paddingTop: space.sm },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: p.haze, alignSelf: 'center', marginBottom: space.md },
-  preview: { ...t.small, color: p.mute, fontSize: 12, marginBottom: space.sm, fontStyle: 'italic' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.haze },
-  rowLabel: { ...t.body, color: p.recvText },
-  reportTitle: { ...t.bodyStrong, color: p.recvText, fontWeight: '700', fontSize: 15, marginBottom: 2 },
-  reportSub: { ...t.small, color: p.mute, marginBottom: space.md },
-  reasonOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 11, paddingHorizontal: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: p.haze, marginBottom: 6 },
-  reasonSelected: { borderColor: p.attention, backgroundColor: p.attention + '0A' },
-  reasonText: { ...t.body, color: p.recvText },
-  reasonTextSelected: { color: p.attention, fontWeight: '700' },
-  reasonCheck: { fontSize: 14, color: p.attention, fontWeight: '700' },
-  detailInput: { ...t.body, color: p.recvText, borderWidth: 1, borderColor: p.haze, borderRadius: radius.md, paddingHorizontal: space.sm, paddingVertical: 10, minHeight: 64, textAlignVertical: 'top', marginTop: 2 },
-  reportBtn: { marginTop: space.md, backgroundColor: '#EF4444', borderRadius: radius.md, paddingVertical: 13, alignItems: 'center' },
-  reportBtnDisabled: { opacity: 0.45 },
-  reportBtnLabel: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
-  backBtn: { paddingVertical: 10, alignItems: 'center' },
-  backLabel: { ...t.body, color: p.mute },
-});
-
-/** Format a single time-poll slot as "Fri Jun 27 · 7:00 PM" (exact) or "Fri Jun 27 · Evening" (block) */
-function fmtTimeOption(opt: MeetupTimeOption): string {
-  const datePart = fmtDate(opt.proposedDate);
-  if (opt.proposedTime) {
-    const [h, m] = opt.proposedTime.split(':').map(Number);
-    const d = new Date();
-    d.setHours(h, m, 0, 0);
-    const timePart = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    return `${datePart} · ${timePart}`;
-  }
-  if (opt.timeBlock) {
-    return `${datePart} · ${BLOCK_SHORT[opt.timeBlock] ?? opt.timeBlock}`;
-  }
-  return datePart;
-}
-
-// ── Meetup card ───────────────────────────────────────────────────────────────
-
-interface MeetupCardPayload {
-  type: 'meetup_card' | 'meetup_confirmed';
-  meetupId: string;
-  title: string;
-  locationName?: string;
-  timeBlock?: string;
-  approximateDate?: string;
-  plannedByName?: string;
-  isConfirmed?: boolean;
-  confirmedTime?: string;
-  creatorName?: string;
-}
-
-function parseMeetupCard(
-  body: string,
-  msg?: Pick<Message, 'msgType' | 'subtype'>,
-): MeetupCardPayload | null {
-  if (!body.startsWith('{')) return null;
-  try {
-    const obj = JSON.parse(body);
-    // Confirmation system message: subtype = 'meetup_confirmed'
-    if (msg?.msgType === 'system' && msg?.subtype === 'meetup_confirmed') {
-      if (obj.meetupId && obj.title) {
-        return {
-          type: 'meetup_confirmed',
-          meetupId: obj.meetupId,
-          title: obj.title,
-          locationName: obj.locationName,
-          creatorName: obj.creatorName,
-          confirmedTime: obj.startsAt,
-          isConfirmed: true,
-        };
-      }
-      return null;
-    }
-    // Primary: structured system message with meetup subtype (creation card)
-    if (msg?.msgType === 'system' && msg?.subtype === 'meetup') {
-      if (obj.meetupId && obj.title) return { type: 'meetup_card', ...obj } as MeetupCardPayload;
-      return null;
-    }
-    // Legacy fallback: JSON body with explicit type field
-    if (obj.type === 'meetup_card' && obj.meetupId && obj.title) return obj as MeetupCardPayload;
-  } catch { /* ignore */ }
-  return null;
-}
-
-type RsvpAction = 'going' | 'maybe' | 'declined';
-
-const RSVP_BTNS: { key: RsvpAction; label: string; emoji: string }[] = [
-  { key: 'going',    label: 'Going', emoji: '✅' },
-  { key: 'maybe',   label: 'Maybe', emoji: '🤔' },
-  { key: 'declined', label: "Can't", emoji: '❌' },
-];
-
-function CreatorAvatar({ creator }: { creator: MeetupCreator | null }) {
-  return <Avatar uri={creator?.avatarUrl} name={creator?.displayName} size={20} />;
-}
-
-const AVATAR_SIZE = 26;
-const AVATAR_OVERLAP = 8;
-
-function AttendeeAvatar({ attendee }: { attendee: AttendeePreview }) { const as = useTelegraphStyles(makeAvatarStackStyles);
-  const onPress = () => {
-    if (attendee.handle) router.push(`/u/${attendee.handle}` as any);
-  };
-  return (
-    <Pressable onPress={onPress} style={as.avatarWrap}>
-      <Avatar uri={attendee.avatarUrl} name={attendee.displayName} size={AVATAR_SIZE} style={as.avatarRing} />
-    </Pressable>
-  );
-}
-
-function AvatarStack({ attendees, totalGoing }: { attendees: AttendeePreview[]; totalGoing: number }) { const as = useTelegraphStyles(makeAvatarStackStyles);
-  if (attendees.length === 0) return null;
-  const overflow = totalGoing - attendees.length;
-  return (
-    <View style={as.row}>
-      {attendees.map((a, i) => (
-        <View key={a.id} style={[as.avatarSlot, { marginLeft: i === 0 ? 0 : -AVATAR_OVERLAP }]}>
-          <AttendeeAvatar attendee={a} />
-        </View>
-      ))}
-      {overflow > 0 && (
-        <View style={[as.overflowBadge, { marginLeft: -AVATAR_OVERLAP }]}>
-          <Text style={as.overflowText}>+{overflow}</Text>
-        </View>
-      )}
-      <Text style={as.goingLabel}>going</Text>
-    </View>
-  );
-}
-
-const makeAvatarStackStyles = (p: TelegraphPalette) => StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  avatarSlot: { zIndex: 1 },
-  avatarWrap: {},
-  // Sizing/shape come from <Avatar size>; this is the overlap ring only.
-  avatarRing: { borderWidth: 2, borderColor: p.surfaceRaised },
-  overflowBadge: { width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2, borderWidth: 2, borderColor: p.surfaceRaised, backgroundColor: p.haze, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
-  overflowText: { fontSize: 9, fontWeight: '700', color: p.mute },
-  goingLabel: { fontSize: 10, color: p.mute, fontWeight: '500', marginLeft: 2 },
-});
-
-function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boolean }) { const { palette, styles: mc } = useTelegraphTheme(makeMeetupStyles);
-  const { isAuthed } = useSession();
-  const [counts, setCounts] = useState<MeetupCounts | null>(null);
-  const [myRsvp, setMyRsvp] = useState<RsvpStatus | null>(null);
-  const [rsvping, setRsvping] = useState<RsvpAction | null>(null);
-  const rsvpingLockRef = useRef(false);
-  const [isCancelled, setIsCancelled] = useState(false);
-  // undefined = still loading; null = loaded but creator not found
-  const [creator, setCreator] = useState<MeetupCreator | null | undefined>(undefined);
-  // Live meetup fields used to enrich card display beyond what's in the stored payload
-  const [fetchedStartsAt, setFetchedStartsAt] = useState<string | null>(null);
-  const [fetchedApproxDate, setFetchedApproxDate] = useState<string | null>(null); const [fetchedLive, setFetchedLive] = useState<{ title: string; locationName: string | null } | null>(null); // census-telegraph T448: the meetup as it is NOW, read through its own authorized route
-  const [fetchedTimeOptions, setFetchedTimeOptions] = useState<MeetupTimeOption[]>([]);
-  const [goingAttendees, setGoingAttendees] = useState<AttendeePreview[]>([]);
-  const [totalGoing, setTotalGoing] = useState(0);
-
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
-
-  const refreshMeetup = useCallback(() => {
-    if (appStateRef.current !== 'active') return;
-    getMeetup(payload.meetupId).then((res) => {
-      if (res.ok && res.data) {
-        setCounts(res.data.counts);
-        setMyRsvp(res.data.myRsvp ?? null);
-        setIsCancelled(res.data.status === 'cancelled');
-        setCreator(res.data.creator ?? null);
-        setFetchedStartsAt(res.data.startsAt ?? null); setFetchedLive({ title: res.data.title, locationName: res.data.locationName ?? null });
-        setFetchedApproxDate(res.data.approximateDate ?? null);
-        setFetchedTimeOptions(res.data.timeOptions ?? []);
-        setGoingAttendees(res.data.goingAttendees ?? []);
-        setTotalGoing(res.data.totalGoing ?? 0);
-      }
-    });
-  }, [payload.meetupId]);
-
-  useEffect(() => {
-    // Initial load — always fetch regardless of AppState
-    getMeetup(payload.meetupId).then((res) => {
-      if (res.ok && res.data) {
-        setCounts(res.data.counts);
-        setMyRsvp(res.data.myRsvp ?? null);
-        setIsCancelled(res.data.status === 'cancelled');
-        setCreator(res.data.creator ?? null);
-        setFetchedStartsAt(res.data.startsAt ?? null); setFetchedLive({ title: res.data.title, locationName: res.data.locationName ?? null });
-        setFetchedApproxDate(res.data.approximateDate ?? null);
-        setFetchedTimeOptions(res.data.timeOptions ?? []);
-        setGoingAttendees(res.data.goingAttendees ?? []);
-        setTotalGoing(res.data.totalGoing ?? 0);
-      }
-    });
-    const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
-      appStateRef.current = next;
-    });
-    const interval = setInterval(refreshMeetup, 30_000);
-    return () => {
-      sub.remove();
-      clearInterval(interval);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payload.meetupId, refreshMeetup]);
-
-  async function handleRsvp(status: RsvpAction) {
-    if (rsvpingLockRef.current) return;
-    rsvpingLockRef.current = true;
-    const prev = myRsvp;
-    const prevCounts = counts;
-    // Optimistic update
-    setMyRsvp(status);
-    if (counts) {
-      const next = { ...counts };
-      if (prev === 'going') next.going = Math.max(0, next.going - 1);
-      else if (prev === 'maybe') next.maybe = Math.max(0, next.maybe - 1);
-      else if (prev === 'declined') next.declined = Math.max(0, next.declined - 1);
-      else next.pending = Math.max(0, next.pending - 1);
-      if (status === 'going') next.going++;
-      else if (status === 'maybe') next.maybe++;
-      else if (status === 'declined') next.declined++;
-      setCounts(next);
-    }
-    setRsvping(status);
-    try {
-      const res = await rsvpMeetup(payload.meetupId, status);
-      if (res.ok && res.data) {
-        setMyRsvp(res.data.status);
-        setCounts(res.data.counts);
-        // Re-fetch full meetup to update going attendees after RSVP change
-        refreshMeetup();
-      } else {
-        setMyRsvp(prev);
-        setCounts(prevCounts);
-        Alert.alert('Error', res.message ?? 'Could not RSVP');
-      }
-    } finally {
-      rsvpingLockRef.current = false;
-      setRsvping(null);
-    }
-  }
-
-  const isConfirmed = payload.isConfirmed ?? false;
-  // Fallback chain for the date/time row:
-  //   confirmed  → confirmedTime (payload) → fetchedStartsAt → date-only fallback
-  //   unconfirmed → fetchedStartsAt → earliest time-poll slot (with exact time if proposedTime set)
-  //               → approximateDate + block label → null
-  const approxDateStr = payload.approximateDate ?? fetchedApproxDate;
-  const dateOnlyFallback = approxDateStr ? fmtDate(approxDateStr) : null;
-
-  let pendingWhen: string | null = null;
-  if (fetchedStartsAt) {
-    pendingWhen = fmtDateTime(fetchedStartsAt);
-  } else if (fetchedTimeOptions.length > 0) {
-    const sorted = [...fetchedTimeOptions].sort((a, b) =>
-      (a.proposedDate + (a.proposedTime ?? '')).localeCompare(b.proposedDate + (b.proposedTime ?? ''))
-    );
-    const firstLabel = fmtTimeOption(sorted[0]);
-    pendingWhen = sorted.length > 1 ? `${firstLabel} +${sorted.length - 1} more` : firstLabel;
-  } else if (approxDateStr) {
-    pendingWhen = `${fmtDate(approxDateStr)}${payload.timeBlock ? ` · ${BLOCK_SHORT[payload.timeBlock] ?? payload.timeBlock}` : ''}`;
-  }
-
-  const when = isConfirmed
-    ? (payload.confirmedTime
-        ? fmtDateTime(payload.confirmedTime)
-        : fetchedStartsAt
-          ? fmtDateTime(fetchedStartsAt)
-          : dateOnlyFallback)
-    : pendingWhen;
-  const showRsvpButtons = isAuthed && !isCancelled;
-
-  return (
-    <Pressable
-      style={[mc.card, mine && mc.cardMine, isConfirmed && mc.cardConfirmed]}
-      onPress={() => router.push(`/meetup/${payload.meetupId}` as any)}
-    >
-      <View style={mc.row}>
-        <View style={[mc.icon, isConfirmed && mc.iconConfirmed]}>
-          {isConfirmed
-            ? <CheckCircle size={14} color={palette.success} />
-            : <CalendarClock size={14} color={palette.operational} />}
-        </View>
-        <Text style={[mc.label, isConfirmed && mc.labelConfirmed]}>
-          {isConfirmed ? 'Confirmed' : 'Meetup'}
-        </Text>
-        {!isConfirmed && (
-          <View style={mc.pendingBadge}>
-            <Text style={mc.pendingBadgeText}>Voting in progress</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Creator row — shown once getMeetup() resolves */}
-      {creator !== undefined ? (
-        <Pressable
-          style={mc.creatorRow}
-          onPress={() => { if (creator?.handle) router.push(`/u/${creator.handle}` as any); }}
-          disabled={!creator?.handle}
-        >
-          <CreatorAvatar creator={creator} />
-          <Text style={mc.creatorText} numberOfLines={1}>
-            {creator?.displayName ?? 'Someone'} planned a meetup
-          </Text>
-        </Pressable>
-      ) : null}
-
-      <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{fetchedLive?.title ?? payload.title}</Text>
-      {goingAttendees.length > 0 && (
-        <AvatarStack attendees={goingAttendees} totalGoing={counts?.going ?? totalGoing} />
-      )}
-      {(fetchedLive ? fetchedLive.locationName : payload.locationName) ? (
-        <View style={mc.metaRow}>
-          <Text style={mc.meta} numberOfLines={1}>📍 {fetchedLive ? fetchedLive.locationName : payload.locationName}</Text>
-        </View>
-      ) : null}
-      {when ? (
-        <View style={mc.metaRow}>
-          <Text style={[mc.meta, isConfirmed && mc.metaConfirmed]}>
-            {isConfirmed ? '✅' : '🗓'} {when}
-          </Text>
-        </View>
-      ) : null}
-      {counts ? (
-        <RsvpBar
-          style={mc.rsvpBar}
-          going={counts.going}
-          maybe={counts.maybe}
-          pending={counts.pending}
-          total={counts.going + counts.maybe + counts.pending}
-        />
-      ) : null}
-
-      {showRsvpButtons ? (
-        <View style={mc.rsvpRow}>
-          {RSVP_BTNS.map((opt) => {
-            const isActive = myRsvp === opt.key;
-            const isBusy = rsvping === opt.key;
-            return (
-              <Pressable
-                key={opt.key}
-                style={[mc.rsvpBtn, isActive && mc.rsvpBtnActive]}
-                onPress={() => handleRsvp(opt.key)}
-                disabled={rsvping !== null}
-              >
-                {isBusy
-                  ? <ActivityIndicator size="small" color={isActive ? palette.operationalOn : palette.operational} style={{ width: 14, height: 14 }} />
-                  : <Text style={mc.rsvpEmoji}>{opt.emoji}</Text>
-                }
-                <Text style={[mc.rsvpLabel, isActive && mc.rsvpLabelActive]}>{opt.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : isConfirmed ? (
-        <View style={mc.footer}>
-          <Text style={[mc.see, mine && mc.seeMine]}>Tap to view details</Text>
-          <ArrowRight size={12} color={mine ? palette.mute : palette.success} />
-        </View>
-      ) : (
-        <View style={mc.footer}>
-          <Text style={[mc.see, mine && mc.seeMine]}>Tap to view meetup</Text>
-          <ArrowRight size={12} color={mine ? palette.mute : palette.operational} />
-        </View>
-      )}
-    </Pressable>
-  );
-}
-
-const makeMeetupStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T123/T124: the scheme's colours; a meetup is ordinary emphasis (teal)
-  card: { borderRadius: radius.md, borderWidth: 1, borderColor: p.haze, backgroundColor: p.surfaceRaised, padding: space.md, gap: space.sm, minWidth: 200, maxWidth: 280 },
-  cardMine: { backgroundColor: p.operational + '22', borderColor: p.operational + '55' },
-  cardConfirmed: { borderColor: p.success + '55', backgroundColor: p.success + '0A' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  icon: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: p.scheme === 'dark' ? '#1B3442' : '#E0F2FE', alignItems: 'center', justifyContent: 'center' },
-  iconConfirmed: { backgroundColor: p.success + '22' },
-  label: { ...t.small, color: p.mute, fontWeight: '700', fontSize: 10, letterSpacing: 0.5, textTransform: 'uppercase' },
-  labelConfirmed: { color: p.success },
-  pendingBadge: { marginLeft: 'auto', backgroundColor: p.scheme === 'dark' ? '#3D3416' : '#FFF3CD', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },
-  pendingBadgeText: { fontSize: 9, fontWeight: '600', color: p.scheme === 'dark' ? '#E8C766' : '#856404', letterSpacing: 0.3 },
-  title: { ...t.bodyStrong, color: p.recvText, fontWeight: '700' },
-  titleMine: { color: p.recvText },
-  metaRow: { flexDirection: 'row', alignItems: 'center' },
-  rsvpBar: { marginTop: 2 },
-  meta: { ...t.small, color: p.mute, fontSize: 11 },
-  metaConfirmed: { color: p.success, fontWeight: '600' },
-  plannedBy: { ...t.small, color: p.faint, fontSize: 10, fontStyle: 'italic' },
-  creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  creatorText: { ...t.small, color: p.mute, fontSize: 11, flex: 1 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  see: { ...t.small, color: p.operational, fontSize: 11 },
-  seeMine: { color: p.operational },
-  rsvpRow: { flexDirection: 'row', gap: 5, marginTop: 6 },
-  rsvpBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 5, paddingHorizontal: 4, borderRadius: radius.pill, borderWidth: 1, borderColor: p.haze, backgroundColor: p.surface, minWidth: 0 },
-  rsvpBtnActive: { backgroundColor: p.operational, borderColor: p.operational },
-  rsvpEmoji: { fontSize: 11 },
-  rsvpLabel: { ...t.small, fontWeight: '700', color: p.recvText, fontSize: 10 },
-  rsvpLabelActive: { color: p.operationalOn },
+const makeMenuStyles = (p: TelegraphPalette) => StyleSheet.create({
+  /** The message the menu is about. */
+  preview: { ...say.body, color: p.mute, marginBottom: 14, paddingHorizontal: 2 },
 });
 
 // ── Message bubble ────────────────────────────────────────────────────────────
+
+/** Puts a message into the saved ones and says so, with the way to them. */
+function keepMessage(threadId: string, messageId: string) {
+  void saveMessage(threadId, messageId).then((r) => {
+    if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
+    else Alert.alert('There was a problem', errorCopy(r.message, 'Could not save message.'));
+  });
+}
 
 function MessageBubble({
   item,
@@ -760,32 +348,32 @@ function MessageBubble({
   autoTranslate,
   defaultShowOriginal,
   isGroupThread,
-  onLongPress,
-  receiptState,
+  onLongPress: openActions,
+  receiptState, sameStateBelow = false,
   // (receiptSeenBy is folded into receiptState: an OwnMessageStatus carries its own count)
   readerAvatars,
   dismissedAiMsgIds,
   onDismissAiCard,
   deliveryStatus, sendFailure, linkPreview = null,
   onRetry, onCancelPending,
-  onRetryTranslation,
+  onRetryTranslation, translationRetry,
   currentUserId,
   isCircleMember,
   onCircleCardPress,
-  threadId, plainThread,
+  threadId, plainThread, quoted = null,
 }: {
   plainThread?: boolean;
-  item: Message;
+  item: Message; /** What the answered message is called where it has no words: "Photo". */ quoted?: string | null;
   mine: boolean;
   groupStart?: boolean;
   groupEnd?: boolean;
   autoTranslate: boolean;
   defaultShowOriginal: boolean;
   isGroupThread: boolean;
-  onLongPress?: () => void;
+  onLongPress?: (opener: React.RefObject<View | null>) => void;
   /** §7.3 / §30A.15 — Sent, Delivered (observed live), Seen / Seen by N, "they were offline" or
    *  "read status unavailable"; see useThreadReadState. The count travels inside the status. */
-  receiptState?: OwnMessageStatus | null;
+  receiptState?: OwnMessageStatus | null; /** The next message of the same speaker says the same, so this one leaves it to that. */ sameStateBelow?: boolean;
   /** Up to 3 avatar URIs of group members who've read past this message. */
   readerAvatars?: string[];
   dismissedAiMsgIds?: Set<string>;
@@ -794,6 +382,7 @@ function MessageBubble({
   onRetry?: () => void;
   onCancelPending?: () => void;
   onRetryTranslation?: () => void;
+  translationRetry?: 'pending' | 'failed';
   currentUserId?: string;
   isCircleMember?: boolean | null;
   onCircleCardPress?: () => void;
@@ -801,7 +390,10 @@ function MessageBubble({
   threadId?: string | null; /** census T404: the stored preview for this message, or null (flag off ⇒ always null). */ linkPreview?: LinkPreview | null;
 }) { const { palette, styles } = useTelegraphTheme(makeStyles);
   const [pickerPayload, setPickerPayload] = useState<AddToTripPayload | null>(null);
+  const actionsRef = useRef<View>(null);
+  const onLongPress = () => openActions?.(actionsRef);
   const [showOriginal, setShowOriginal] = useState(defaultShowOriginal || !autoTranslate);
+  useEffect(() => { setShowOriginal(defaultShowOriginal || !autoTranslate); }, [item.id, defaultShowOriginal, autoTranslate]);
 
   // Telegraph §19 — an ANNOUNCEMENT that asks to be acknowledged. Computed
   // before the early returns because the hook below cannot be conditional; it
@@ -838,24 +430,33 @@ function MessageBubble({
   if (item.deleted) {
     return (
       <Pressable
-        style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}
+        style={[styles.bubble, styles.bubbleGone]}
         onLongPress={onLongPress}
         delayLongPress={300}
       >
-        <Text style={[styles.bubbleText, { fontStyle: 'italic', color: mine ? palette.sentText + 'AA' : palette.mute }]}>
+        <Text style={styles.goneText}>
           This message was deleted.
         </Text>
       </Pressable>
     );
   }
 
-  const metadata = <MessageMetadata createdAt={item.createdAt} editedAt={item.editedAt} status={mine ? receiptState : null} isGroup={isGroupThread} />;
+  const timestamp = <MessageMetadata createdAt={item.createdAt} editedAt={item.editedAt} status={mine ? receiptState : null} isGroup={isGroupThread} />;
+
+  const metadata = (
+    <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '100%' }}>{mine && deliveryStatus === 'failed' && <FailedCardControls sendFailure={sendFailure} onRetry={onRetry} onCancelPending={onCancelPending} textStyle={styles.deliveryFailed} />}<View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, alignSelf: mine ? 'flex-end' : 'flex-start' }}>
+      {timestamp}{mine && deliveryStatus === 'sending' && <Text style={styles.deliverySending}>Sending…</Text>}
+      {openActions && <MessageActions opener={actionsRef} onPress={onLongPress} />}
+    </View></View>
+  );
+  /** Who it is from, once at the head of what a person said. The handle alone for somebody who does not show a name, which is most people; nothing when the server names nobody. */
+  const from = isGroupThread && !mine && groupStart && senderLine(item) ? <Text style={styles.senderLabel}>{senderLine(item)}</Text> : null;
 
   // A canonical link pasted into plaintext chat uses the same revocable source as a typed share.
   // Never send a decrypted URL or an optimistic encrypted send to a projection endpoint.
   const linked = !item.e2eeFailed && item.msgType === 'text'
     ? canonicalMediaLink(item.body) : null;
-  if (linked) return <Pressable onLongPress={onLongPress} delayLongPress={300}>
+  if (linked) return <Pressable accessible={false} tabIndex={-1} onLongPress={onLongPress} delayLongPress={300}>{from}
     <LinkedMessageMedia key={`${threadId}:${item.id}:${linked.objectId}`} refInfo={linked} encrypted={!plainThread || Boolean(item.ciphertext || item.pendingIsE2ee)} mine={mine} threadId={threadId ?? null} messageId={item.id} />
   {metadata}</Pressable>;
 
@@ -863,7 +464,7 @@ function MessageBubble({
   const meetupPayload = parseMeetupCard(item.body ?? '', item);
   if (meetupPayload) {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} tabIndex={-1} onLongPress={onLongPress} delayLongPress={300}>{from}
         <MeetupCard payload={meetupPayload} mine={mine} />
       {metadata}</Pressable>
     );
@@ -872,9 +473,11 @@ function MessageBubble({
   // Telegraph §6.2 typed kinds — LOCATION, ACTION, ANNOUNCEMENT, SAFETY, GIF, MEDIA_ALBUM,
   // MEMORY_NOTE and VOICE. Each carries a validated envelope in the body; VOICE renders here although it is sent through its own route, because a bubble follows the STORED envelope.
   if (rendersTypedKind(item.msgType)) {
+    // §22: an album or a GIF of somebody the viewer has not connected with is covered like any other picture of theirs.
+    const covered = !mine && item.senderConnected === false && /^(media_album|gif)$/i.test(item.msgType ?? '');
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
-        <TypedMessageRenderer
+      <Pressable accessible={false} tabIndex={-1} onLongPress={onLongPress} delayLongPress={300}>{from}
+        <StrangerMediaShield messageId={item.id} mediaKind={/^gif$/i.test(item.msgType ?? '') ? 'gif' : 'album'} senderConnected={!covered} degraded={item.senderConnectednessDegraded === true}><TypedMessageRenderer
           msgType={item.msgType ?? null}
           body={item.body ?? null}
           mine={mine}
@@ -886,7 +489,7 @@ function MessageBubble({
           onAcknowledge={
             announcementNeedsAck && threadId ? () => void announcementAck.acknowledge() : undefined
           }
-        />
+        /></StrangerMediaShield>
       {metadata}</Pressable>
     );
   }
@@ -895,7 +498,7 @@ function MessageBubble({
   // viewer at render (§5.2 layer three) and degraded when revoked (§5.3).
   if (item.msgType === 'portava_object') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} tabIndex={-1} onLongPress={onLongPress} delayLongPress={300}>{from}
         <PortavaObjectMessage
           body={item.body ?? null}
           mine={mine}
@@ -909,7 +512,7 @@ function MessageBubble({
   // Discovery card — §5.3: threadId makes the snapshot revocable.
   if (item.msgType === 'system' && item.subtype === 'discovery_card') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} tabIndex={-1} onLongPress={onLongPress} delayLongPress={300}>{from}
         <DiscoveryCardMessage body={item.body ?? ''} mine={mine} threadId={threadId ?? null} messageId={item.id} serverCard={item.card ?? null} />
       {metadata}</Pressable>
     );
@@ -918,7 +521,7 @@ function MessageBubble({
   // Shared post card — sent from a post's ShareSheet. §5.3 as above.
   if (item.msgType === 'system' && item.subtype === 'post_card') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} tabIndex={-1} onLongPress={onLongPress} delayLongPress={300}>{from}
         <PostCardMessage body={item.body ?? ''} mine={mine} threadId={threadId ?? null} messageId={item.id} serverCard={item.card ?? null} />
       {metadata}</Pressable>
     );
@@ -927,7 +530,7 @@ function MessageBubble({
   // Compass card — shared from the Ask Compass tray
   if (item.msgType === 'system' && item.subtype === 'compass_card') {
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300}>
+      <Pressable accessible={false} tabIndex={-1} onLongPress={onLongPress} delayLongPress={300}>{from}
         <CompassCardMessage body={item.body ?? ''} mine={mine} threadId={threadId ?? null} messageId={item.id} serverCard={item.card ?? null} />
       {metadata}</Pressable>
     );
@@ -937,17 +540,17 @@ function MessageBubble({
   if (item.msgType === 'circle_status_card') {
     const payload = (() => { try { return JSON.parse(item.body ?? ''); } catch { return null; } })();
     return (
-      <Pressable onLongPress={onLongPress} delayLongPress={300} onPress={onCircleCardPress} disabled={isCircleMember === null}>
+      <View><Pressable accessibilityRole={onCircleCardPress ? 'button' : undefined} onLongPress={onLongPress} delayLongPress={300} onPress={onCircleCardPress} disabled={isCircleMember === null}>
         <CircleStatusCardMessage
           subtype={payload?.subtype ?? item.subtype ?? null}
           venueLabel={payload?.venueLabel ?? null}
           approxArea={payload?.approxArea ?? null}
-          senderName={item.senderName}
+          senderName={senderText(item)}
           mine={mine}
           isCircleMember={isCircleMember}
           onPress={onCircleCardPress}
         />
-      {metadata}</Pressable>
+      </Pressable>{/* beside the card, which is itself a button: the way to report or answer it */}{metadata}</View>
     );
   }
 
@@ -958,7 +561,7 @@ function MessageBubble({
     if (recPayload?.title) {
       return (
         <>
-          <Pressable onLongPress={onLongPress} delayLongPress={300}>
+          <Pressable accessible={false} tabIndex={-1} onLongPress={onLongPress} delayLongPress={300}>{from}
             <TelegraphRecommendationCard
               rec={recPayload}
               onAddToTrip={() => setPickerPayload({
@@ -971,11 +574,11 @@ function MessageBubble({
                 })}
               onSave={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'save').catch(() => {});
-              Alert.alert('Saved', `"${recPayload.title}" saved to your ideas.`);
+              if (threadId) keepMessage(threadId, item.id);
             }}
             onShare={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'share').catch(() => {});
-              Share.share({ message: `${recPayload.title} — ${recPayload.reason ?? ''}` }).catch(() => {});
+              Share.share({ message: [recPayload.title, recPayload.reason].filter(Boolean).join('\n') }).catch(() => {});
             }}
             onNotInterested={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'not_for_me').catch(() => {});
@@ -1011,35 +614,33 @@ function MessageBubble({
     !!item.canShowOriginal
   );
 
+  // No box of its own around these: a long conversation draws this many times, and the row has one already.
   return (
-    <View>
-      {isGroupThread && !mine && item.senderName && groupStart && (
-        <Text style={styles.senderLabel}>
-          {item.senderName}
-          {item.senderHandle ? ` @${item.senderHandle}` : ''}
-        </Text>
-      )}
+    <>
+      {from}
+      <View style={[styles.said, mine && styles.saidMine]}>
       <Pressable
+        accessible={false} tabIndex={-1 /* the keyboard has the button beside it: a stop here did nothing */}
         onLongPress={onLongPress}
         delayLongPress={300}
         style={[
           styles.bubble,
           mine ? styles.bubbleMine : styles.bubbleOther,
+          !groupStart && (mine ? styles.bubbleMineNext : styles.bubbleOtherNext),
           !groupEnd && (mine ? styles.bubbleMineMid : styles.bubbleOtherMid),
         ]}
       >
-        <Animated.View
+        {item.translationStatus ? <Animated.View
           style={[styles.translationFlash, StyleSheet.absoluteFillObject, { opacity: flashAnim }]}
           pointerEvents="none"
-        />
-        {item.replyToId && item.replyToBody ? (
+        /> : null}
+        {item.replyToId && (item.replyToBody || quoted) ? (
           <View style={[styles.replyQuote, mine && styles.replyQuoteMine]}>
-            <View style={styles.replyQuoteAccent} />
-            <View style={{ flex: 1 }}>
+            <View style={{ flexShrink: 1 }}>
               {item.replyToSenderName ? (
-                <Text style={styles.replyQuoteSender}>{item.replyToSenderName}</Text>
+                <Text style={[styles.replyQuoteSender, mine && styles.bubbleTextMine]}>{item.replyToSenderName}</Text>
               ) : null}
-              <Text style={styles.replyQuoteBody} numberOfLines={2}>{item.replyToBody}</Text>
+              <Text style={[styles.replyQuoteBody, mine && styles.replyQuoteBodyMine]} numberOfLines={2}>{item.replyToBody ? replyQuoteText(item.replyToBody) : quoted}</Text>
             </View>
           </View>
         ) : null}
@@ -1053,35 +654,28 @@ function MessageBubble({
           hashtagUsages={isTranslated ? undefined : item.hashtagUsages}
           currentUserId={currentUserId}
           style={[styles.bubbleText, mine && styles.bubbleTextMine]}
-          mentionColor={mine ? 'rgba(255,255,255,0.90)' : palette.operational}
-          hashtagColor={mine ? 'rgba(255,255,255,0.80)' : palette.operational}
+          mentionColor={mine ? palette.sentText : palette.recvText}
+          hashtagColor={mine ? palette.sentText : palette.recvText}
         /><OriginalAlongside item={item} view={{ mine, autoTranslate, showingOriginal: showOriginal }} />{linkPreview ? <LinkPreviewCard preview={linkPreview} mine={mine} /> : null}
-
-        {(groupEnd || item.editedAt) ? (
-          <Text style={[styles.bubbleTime, mine && styles.bubbleTimeMine]}>
-            {formatTime(item.createdAt)}
-            {item.editedAt ? '  ·  edited' : ''}
-          </Text>
-        ) : null}
 
         {showLabel && (
           <View style={styles.translationRow}>
             {isPending ? (
-              <Text style={[styles.transLabel, mine && styles.transLabelMine]}>
+              <Text style={styles.transLabel}>
                 Translating…
               </Text>
             ) : isTranslated ? (
-              <View style={[styles.transPill, mine && styles.transPillMine]}>
-                <Languages size={9} color={mine ? palette.sentText : palette.mute} />
-                <Text style={[styles.transLabel, mine && styles.transLabelMine]}>
+              <View style={styles.transPill}>
+                <Languages size={14} strokeWidth={2.2} color={palette.mute} />
+                <Text style={styles.transLabel}>
                   {item.translationLabel ?? 'Translated'}
                 </Text>
               </View>
             ) : null}
 
             {item.canShowOriginal && autoTranslate && (
-              <Pressable onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
-                <Text style={[styles.transToggle, mine && styles.transToggleMine]}>
+              <Pressable accessibilityRole="button" onPress={() => setShowOriginal((v) => !v)} hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}>
+                <Text style={styles.transToggle}>
                   {showOriginal ? 'Show translation' : 'Show original'}
                 </Text>
               </Pressable>
@@ -1092,20 +686,29 @@ function MessageBubble({
         {/* Translation unavailable — shown when translation was attempted but failed */}
         {!mine && item.translationStatus === 'failed' && autoTranslate && (
           <View style={styles.transRetryRow}>
-            <Text style={styles.transUnavailable}>Translation unavailable.</Text>
-            {onRetryTranslation && (
-              <Pressable onPress={onRetryTranslation} hitSlop={8}>
+            <Text style={styles.transUnavailable} accessibilityLiveRegion="polite">
+              {translationRetry === 'pending' ? 'Requesting translation…' : translationRetry === 'failed' ? 'Couldn’t confirm the retry.' : 'Translation unavailable.'}
+            </Text>
+            {onRetryTranslation && translationRetry !== 'pending' && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Retry translation" onPress={onRetryTranslation} hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}>
                 <Text style={styles.transRetry}>Retry</Text>
               </Pressable>
             )}
           </View>
         )}
       </Pressable>
+      {/* What can be done with it stands beside the bubble, so the words, links and translation in it stay reachable. */}
+      {openActions && <MessageActions opener={actionsRef} onPress={onLongPress} createdAt={item.createdAt} editedAt={item.editedAt} />}
+      </View>
+
+      {(groupEnd || item.editedAt) && deliveryStatus !== 'sending' && deliveryStatus !== 'failed' && !(mine && receiptState && !sameStateBelow) && (
+        <MessageTime createdAt={item.createdAt} editedAt={item.editedAt} style={[styles.foot, mine && styles.footMine]} />
+      )}
 
       {/* Delivery status — sending / sent / failed (tap-to-retry) */}
       {mine && deliveryStatus === 'sending' && (
-        <View style={styles.deliveryRow}>
-          <Clock size={11} color={palette.mute} />
+        <View style={[styles.foot, styles.footMine]}>
+          <Clock size={14} strokeWidth={2.2} color={palette.mute} />
           <Text style={styles.deliverySending}>Sending…</Text>
         </View>
       )}
@@ -1116,14 +719,14 @@ function MessageBubble({
           message still on its way, or refused, keeps the two rows on either side of this note.
           (TELEGRAPH lane, 2026-10-03.) */}
       {mine && deliveryStatus === 'failed' && (
-        <Pressable style={styles.deliveryRow} onPress={onRetry} hitSlop={8}>
-          <AlertCircle size={11} color="#EF4444" />
+        <Pressable accessibilityRole={onRetry ? 'button' : undefined} style={[styles.foot, styles.footMine, styles.footFailed]} onPress={onRetry}>
+          <AlertCircle size={16} strokeWidth={2.3} color={palette.danger} />
           <Text style={styles.deliveryFailed} testID="telegraph-send-failed-copy">{failedSendCopy(sendFailure)}</Text>
         </Pressable>
       )}
       {mine && deliveryStatus === 'failed' && onCancelPending && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Stop retrying this message" onPress={onCancelPending} style={styles.deliveryRow} hitSlop={8}>
-          <Text style={styles.deliveryFailed}>Stop retrying</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Stop retrying this message" onPress={onCancelPending} style={[styles.foot, styles.footMine, styles.footFailed]}>
+          <Text style={styles.deliveryStop}>Stop retrying</Text>
         </Pressable>
       )}
 
@@ -1142,43 +745,60 @@ function MessageBubble({
           muted, so neither can be mistaken for a confident tick. Nothing here is shown for a
           message whose receipt has not been read yet: a blank is not a claim, and "Sent" on
           an already-read message would be one. */}
-      {mine && receiptState && deliveryStatus !== 'sending' && deliveryStatus !== 'failed' && (
-        <OwnMessageStatusRow status={receiptState} isGroup={isGroupThread} />
-      )}
-
-
-      {/* Group reader avatar chips — up to 3 members who've read past this message */}
-      {mine && readerAvatars && readerAvatars.length > 0 && deliveryStatus !== 'sending' && deliveryStatus !== 'failed' && (
-        <View style={styles.readerAvatarRow}>
-          {readerAvatars.map((uri, i) => (
-            <Avatar key={i} uri={uri} size={14} />
-          ))}
+      {/* One state stands under the last of the messages it is true of, not again under each of them (`sameStateBelow`). */}
+      {mine && receiptState && !sameStateBelow && deliveryStatus !== 'sending' && deliveryStatus !== 'failed' && (
+        <View style={[styles.foot, styles.footMine]}>
+          <MessageTime createdAt={item.createdAt} editedAt={item.editedAt} />
+          <OwnMessageStatusRow status={receiptState} isGroup={isGroupThread} />
+          {/* Group reader avatar chips — up to 3 members who've read past this message */}
+          {readerAvatars && readerAvatars.length > 0 ? <View style={styles.readerAvatarRow}>
+            {readerAvatars.map((uri, i) => (
+              <View key={i} style={i > 0 && styles.readerNext}><Avatar uri={uri} size={18} /></View>
+            ))}
+          </View> : null}
         </View>
       )}
-    </View>
+    </>
   );
 }
 
 // ── Add-to-Plan sheet ─────────────────────────────────────────────────────────
 
+interface SuggestionChoice {
+  suggestion: TelegraphSuggestion;
+  intent: PortavaTripIntent;
+  finish: (tripId: string | null) => void;
+}
+
 function AddToPlanSheet({
-  visible,
+  intent,
   suggestion,
   onClose,
   onConfirm,
 }: {
-  visible: boolean;
-  suggestion: TelegraphSuggestion | null;
+  intent: PortavaTripIntent;
+  suggestion: TelegraphSuggestion;
   onClose: () => void;
   onConfirm: (tripId: string) => void;
-}) { const { palette, styles: sheetStyles } = useTelegraphTheme(makeAddToPlanStyles);
+}) { 'use no memo'; const { palette, styles: sheetStyles } = useTelegraphTheme(makeSheetLook);
   const plainInsetForSheets = usePlainBottomInset();
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
 
-  if (!suggestion) return null;
+  const [choices, setChoices] = useState<OwnedTripChoice[] | null>(null);
+  const [failure, setFailure] = useState('');
+  useEffect(() => {
+    let mounted = true;
+    void loadOwnedTripChoices(intent).then(result => {
+      if (!mounted || !intent.isCurrent()) return;
+      if (result.ok) setChoices(result.trips);
+      else setFailure(result.message);
+    });
+    return () => { mounted = false; };
+  }, [intent]);
 
   function handleConfirm() {
-    if (!selectedTripId) {
+    if (!intent.isCurrent()) return;
+    if (!selectedTripId || !choices?.some(trip => trip.id === selectedTripId)) {
       Alert.alert('Select a trip', 'Please choose a trip to add this to.');
       return;
     }
@@ -1187,38 +807,32 @@ function AddToPlanSheet({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={sheetStyles.overlay} onPress={onClose} />
+    <Modal visible={intent.isCurrent()} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable accessible={false} style={sheetStyles.overlay} onPress={onClose} />
       <View style={[sheetStyles.sheet, { paddingBottom: plainInsetForSheets }]}>
         <View style={sheetStyles.handle} />
         <Text style={sheetStyles.title}>Add to Trip Plan</Text>
-        <Text style={sheetStyles.subtitle} numberOfLines={2}>
+        <Text style={sheetStyles.intro} numberOfLines={2}>
           {suggestion.title}
         </Text>
 
-        <Text style={sheetStyles.sectionLabel}>Choose your trip</Text>
-        <View style={sheetStyles.tripOption}>
-          <Text style={sheetStyles.tripName}>My Trip</Text>
-          <Pressable
-            style={[
-              sheetStyles.radioBtn,
-              selectedTripId === 'current' && sheetStyles.radioBtnSelected,
-            ]}
-            onPress={() => setSelectedTripId('current')}
-          >
-            {selectedTripId === 'current' && <Check size={12} color={palette.operationalOn} />}
-          </Pressable>
-        </View>
-
-        <Text style={sheetStyles.hint}>
-          To add to a specific trip, open the trip chat and use the suggestion there.
-        </Text>
-
-        <Pressable style={sheetStyles.confirmBtn} onPress={handleConfirm}>
-          <Text style={sheetStyles.confirmLabel}>Add to Plan</Text>
+        <Text style={sheetStyles.section}>Choose your trip</Text>
+        {failure ? <Text accessibilityRole="alert" style={sheetStyles.error}>{failure}</Text>
+          : !choices ? <ActivityIndicator accessible accessibilityLabel="Loading your trips" color={palette.mute} />
+          : !choices.length ? <Text style={sheetStyles.note}>No trips you own are available.</Text>
+          : <FlatList data={choices} style={{ maxHeight: 260, flexGrow: 0, marginBottom: 14 }} contentContainerStyle={[sheetStyles.group, { marginBottom: 0 }]} keyExtractor={item => item.id}
+              renderItem={({item}) => (
+                <Pressable accessibilityRole="radio" accessibilityState={{selected:item.id === selectedTripId}}
+                  style={({ pressed }) => [sheetStyles.row, pressed && sheetStyles.rowPressed]} onPress={() => setSelectedTripId(item.id)}>
+                  <Text style={[sheetStyles.rowLabel, sheetStyles.rowText]}>{item.title}</Text>
+                  {item.id === selectedTripId ? <CheckCircle size={24} strokeWidth={2.4} color={palette.recvText} /> : <Circle size={24} strokeWidth={2} color={palette.mute} />}
+                </Pressable>
+              )} />}
+        <Pressable style={({ pressed }) => [sheetStyles.main, !selectedTripId && sheetStyles.mainOff, pressed && pressedLook]} accessibilityRole="button" onPress={handleConfirm} disabled={!selectedTripId}>
+          <Text style={sheetStyles.mainText}>Add to Plan</Text>
         </Pressable>
-        <Pressable style={sheetStyles.cancelBtn} onPress={onClose}>
-          <Text style={sheetStyles.cancelLabel}>Cancel</Text>
+        <Pressable style={({ pressed }) => [sheetStyles.quiet, pressed && pressedLook]} accessibilityRole="button" onPress={onClose}>
+          <Text style={sheetStyles.quietText}>Cancel</Text>
         </Pressable>
       </View>
     </Modal>
@@ -1228,6 +842,16 @@ function AddToPlanSheet({
 
 // ── Main screen ───────────────────────────────────────────────────────────────
 
+/** Two messages of the same speaker stand in the same place on their way, as far as is known. */
+function sameState(a: OwnMessageStatus | null | undefined, b: OwnMessageStatus | null | undefined): boolean {
+  return a?.kind === b?.kind && JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+/** In a group, the face of whoever spoke stands once, beside the last thing they said. */
+function SpeakerFace({ m, end, styles }: { m: Message; end: boolean; styles: ReturnType<typeof makeStyles> }) {
+  return <View style={styles.face}>{end ? <Avatar uri={m.senderAvatarUrl} name={senderText(m)} size={30} /> : null}</View>;
+}
+
 interface MeetupSheetCtx {
   tripId?: string;
   circleOwnerId?: string;
@@ -1235,52 +859,81 @@ interface MeetupSheetCtx {
   initialLocation?: string;
 }
 
-export default function TelegraphThread() { const { palette, styles } = useTelegraphTheme(makeStyles); // census T123: every colour on this screen is the scheme's
-  const { id, title, threadType, contextId, otherUserId, muted } = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; otherUserId?: string; muted?: string }>();
+export default function TelegraphThread() {
+  const params = useLocalSearchParams<{ id: string; title?: string; threadType?: string; contextId?: string; muted?: string; messageId?: string }>();
+  const { userId, sessionRevision } = useSession();
+  // Do not retain drafts, open sheets or pending prompts across navigations or logins.
+  return <ThreadContent key={JSON.stringify([params.id, userId, sessionRevision])}
+    params={params} userId={userId} sessionRevision={sessionRevision} />;
+}
+
+function ThreadContent({ params, userId, sessionRevision }: {
+  params: { id: string; title?: string; threadType?: string; contextId?: string; muted?: string; messageId?: string };
+  userId: string | null;
+  sessionRevision: number;
+}) {
+  const { palette, styles } = useTelegraphTheme(makeStyles);
+  const { id, muted } = params;
+  const keyboardOpen = useKeyboardVisible(); const [composing, setComposing] = useState(false); // the message field has the focus
+  const [headerWidth, setHeaderWidth] = useState(useWindowDimensions().width); // of the bar above the conversation; its own once it is drawn
   const insets = useSafeAreaInsets();
-  const { userId } = useSession();
-  const { messages, loading, error, sending, send, reload, typingUserIds, notifyTyping, retrySend, cancelSend } = useThreadMessages(id ?? null);
-  const { data: langSettings } = useLanguageSettings();
-  const [input, setInput] = useState('');
+  const telegraphHeader = useConversationHeader(id);
+  const activeRoute = useRef(false); const [eventShares] = useState(newShareAttempts); // CB122: a repeated share of an event or a trip keeps its id while this chat is open
+  useFocusEffect(useCallback(() => {
+    activeRoute.current = true;
+    return () => { activeRoute.current = false; };
+  }, []));
+  const threadType = telegraphHeader.response?.threadType;
+  const otherUserId = telegraphHeader.other?.userId;
+  const isDirect = threadType === 'direct' || threadType === 'rent_buddy_booking';
+  const { blockedIds, blockerIds, isLoading: checkingBlocks, loadFailed } = useBlockedIds();
+  const isDmBlocked = !!otherUserId && (blockedIds.has(otherUserId) || blockerIds.has(otherUserId));
+  const dmProfile = isDmBlocked ? null : telegraphHeader.other?.identity ?? null;
+  // Never fall back to a stale URL name when a direct identity is withheld, nor to the link where the server names the chat.
+  const sameContext = !!threadType && threadType === params.threadType; const named = telegraphHeader.response?.title !== undefined, belongsTo = telegraphHeader.response?.context;
+  const contextId = named ? (belongsTo?.kind === threadType ? belongsTo?.id ?? undefined : undefined) : sameContext ? params.contextId : undefined;
+  const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
+    : named && (threadType !== 'group' || telegraphHeader.response?.title) ? telegraphHeader.response?.title ?? undefined : sameContext ? params.title : undefined; // null hides a closed trip, circle or event; a group without a name hides nothing
+  const { messages, loading, error, sending, send, reload: readThread, seekMessage, checkOlder, fetched, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
+  const { data: langSettings } = useLanguageSettings(); const readAgain = useRef<(gone?: string, near?: string) => void>(() => {}), reload = useCallback(() => readAgain.current(), []); // keeps the reader's place
+  const [input, setInput] = useState(''); const grows = useGrowingField(input, 44, 132);
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
-  const [sendFailed, setSendFailed] = useState(false);
+  const { sendFailed, setSendFailed, setLastSent, storedId } = useFailedText(messages, id);
   const mentionRef = useRef<MentionInputHandle>(null);
   const [mentionSuggestions, setMentionSuggestions] = useState<AnyMentionSuggestion[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionVisible, setMentionVisible] = useState(false);
-  const [addToPlanSuggestion, setAddToPlanSuggestion] = useState<TelegraphSuggestion | null>(null);
+  const [addToPlanSuggestion, setAddToPlanSuggestion] = useState<SuggestionChoice | null>(null);
+  const [suggestionMessageId, setSuggestionMessageId] = useState<string>();
   const [meetupSheetCtx, setMeetupSheetCtx] = useState<MeetupSheetCtx | null>(null);
-  const isDirect = threadType === 'direct' || threadType === 'rent_buddy_booking';
   // §24 / census T295: the plan control, the E2EE badge/edit affordance and the member count come
   // from GET /threads/:id/capabilities (server-built), not from message_thread_members / message_threads.
   const conversationProjection = useConversationProjection(id ?? null);
-  const tripComposer = usePortavaTripComposer(id ?? null, userId ?? null, conversationProjection, () => { void reload(); });
-  useFocusEffect(useCallback(() => tripComposer.close, [tripComposer.close]));
+  const trips = usePortavaTripComposer(id ?? null, userId ?? null, conversationProjection, () => { void reload(); }); const tripComposer = { ...trips, sent: (done: Parameters<typeof trips.sent>[0]) => { if (done.isCurrent()) sheetSent(); trips.sent(done); } };
+  useFocusEffect(useCallback(() => tripComposer.close, [tripComposer.close])); useFocusEffect(checkOlder);
   const isAcceptedMember = offersPlanControl(conversationProjection);
-  const isE2ee = showsE2eeBadge(conversationProjection); // the lock badge: only an affirmative server answer draws it (still behind E2EE_CLAIM_UI_ENABLED)
+  const chatEncrypted = conversationProjection.status === 'ready' ? conversationProjection.isE2ee : null; const isE2ee = showsE2eeBadge(conversationProjection); // the lock badge: only an affirmative server answer draws it (still behind E2EE_CLAIM_UI_ENABLED)
   const [isCircleMember, setIsCircleMember] = useState<boolean | null>(null);
   const [plannedByName, setPlannedByName] = useState<string | undefined>(undefined);
   const [blockingUser, setBlockingUser] = useState(false);
   const [showSafetySheet, setShowSafetySheet] = useState(false); const [layeredIds, setLayeredIds] = useState<ReadonlySet<string>>(() => new Set()); const [panelDrawnIds, setPanelDrawnIds] = useState<ReadonlySet<string>>(() => new Set()); // §2.3: ids drawn in the PLAN/NOW strip leave the stream; the panel says which decisions it draws
-  const [hideAiSuggestions, setHideAiSuggestions] = useState(false); const [safetyQuiet, setSafetyQuiet] = useState(false); // §15.2: held for the whole of a raised safety mode
-  const [threadIsMuted, setThreadIsMuted] = useState(muted === '1'); const [showNotificationSheet, setShowNotificationSheet] = useState(false); // §30A.6: long-press the mute icon for ALL / MENTIONS / IMPORTANT / temporary mute // the inbox passes the server's mutedAt; it used to start "unmuted" always
+  const preferences = useThreadPreferences(id);
+  const { hideAiSuggestions } = preferences;
+  const [safetyQuiet, setSafetyQuiet] = useState(false); // §15.2: held for the whole of a raised safety mode
+  const [threadIsMuted, setThreadIsMuted, readMute] = useThreadMute(id, muted === '1'); const [showNotificationSheet, setShowNotificationSheet] = useState(false); // §30A.6: long-press the mute icon for ALL / MENTIONS / IMPORTANT / temporary mute // the inbox passes the server's mutedAt; it used to start "unmuted" always
   const [showCompassTray, setShowCompassTray] = useState(false);
   const [compassTelegraphEnabled, setCompassTelegraphEnabled] = useState<null | boolean>(null);
   const [dismissedAiMsgIds, setDismissedAiMsgIds] = useState<Set<string>>(new Set());
   // Long-press action sheet state
   const [actionMsg, setActionMsg] = useState<Message | null>(null);
   const [actionMsgMine, setActionMsgMine] = useState(false);
+  const actionFocus = useMenuFocusReturn(!!actionMsg);
+  const actionTrigger = useRef<React.RefObject<View | null> | null>(null);
   /** §7.3's receipt for the long-pressed message, built from measured reads. */
-  const [actionMsgReceipt, setActionMsgReceipt] = useState<MessageReceipt | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
-  // Per-thread translation overrides (null = fall back to global langSettings)
-  const [threadAutoTranslate, setThreadAutoTranslate] = useState<boolean | null>(null);
-  const [threadShowOriginal, setThreadShowOriginal] = useState<boolean | null>(null);
   // Fetch trip end date so TelegraphSuggestionTray can expire cached suggestions
   const { data: tripData } = useTrip(threadType === 'trip' ? contextId : undefined);
   const [showTranslationSheet, setShowTranslationSheet] = useState(false);
-  // DM profile for richer header
-  const [dmProfile, setDmProfile] = useState<{ name: string | null; avatarUrl: string | null; handle: string | null } | null>(null);
   // DM receipts come from useThreadReadState (server receipts, re-read when a read lands); this
   // used to hold the other party's last_read_at, read once when the thread opened and never again.
   // Member count for trip/circle threads — measured by the server, or null (never a guess).
@@ -1289,10 +942,14 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   const viewport = useConversationViewport(id ?? null, userId, messages, listRef);
   useFocusEffect(useCallback(() => () => notifyTyping(false), [notifyTyping]));
   const shouldAnimateMessage = useMessageEntranceGate();
-  const mediaPicker = useMessageMediaPicker();
+  const mediaPicker = useMessageMediaPicker(); const mediaSend = useChosenMediaSend(mediaPicker);
   // Telegraph §16.2 / §17.4 — the degradation ladder. Consulted here for
   // media; the AI tray consults it for `ai`.
   const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // census T404: off (the seed), a raised safety mode or data saver ⇒ no request and no preview (Q-LP6)
+  const canSuggest = isAcceptedMember && !treatAsE2eeForEdit(conversationProjection)
+    && !hideAiSuggestions && !safetyQuiet && dataSaver.mayLoad('ai')
+    && !isDmBlocked && !checkingBlocks && !loadFailed;
+  useEffect(() => { if (!canSuggest) setSuggestionMessageId(undefined); }, [canSuggest]);
   const sharedPlayback = useThreadSharePlayback(dataSaver.mayLoad('mediaPreview') && !safetyQuiet && !actionMsg && !showSafetySheet);
   const [showMediaPickerSheet, setShowMediaPickerSheet] = useState(false);
 
@@ -1307,8 +964,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
           text: 'Block',
           style: 'destructive',
           onPress: async () => {
+            if (!telegraphHeader.isCurrent()) return;
             setBlockingUser(true);
-            const blocked = await blockUser(otherUserId); // a block that failed must not look like one
+            const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; // a block that failed must not look like one
             setBlockingUser(false);
             if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error));
           },
@@ -1316,34 +974,6 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       ],
     );
   }
-
-  // Load per-thread translation prefs from AsyncStorage
-  useEffect(() => {
-    if (!id) return;
-    AsyncStorage.getItem(`thread_translation:${id}`)
-      .then((raw) => {
-        if (!raw) return;
-        try {
-          const parsed = JSON.parse(raw) as { autoTranslate?: boolean; showOriginal?: boolean };
-          if (typeof parsed.autoTranslate === 'boolean') setThreadAutoTranslate(parsed.autoTranslate);
-          if (typeof parsed.showOriginal === 'boolean') setThreadShowOriginal(parsed.showOriginal);
-        } catch { /* ignore corrupt entries */ }
-      })
-      .catch(() => {});
-  }, [id]);
-
-  async function saveThreadTranslationPrefs(at: boolean, so: boolean) {
-    if (!id) return;
-    await AsyncStorage.setItem(`thread_translation:${id}`, JSON.stringify({ autoTranslate: at, showOriginal: so }));
-  }
-
-  // Load per-thread hide-AI-suggestions pref from AsyncStorage
-  useEffect(() => {
-    if (!id) return;
-    AsyncStorage.getItem(`thread_ai_hidden:${id}`)
-      .then((v) => { if (v === '1') setHideAiSuggestions(true); })
-      .catch(() => {});
-  }, [id]);
 
   // Feature-flag gate: check if COMPASS_TELEGRAPH is enabled for this thread.
   // Chip is hidden until the check resolves (null → false → true).
@@ -1401,11 +1031,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     // 'loading' and 'noop': do nothing
   }, [threadType, contextId, isCircleMember, tripData, title]);
 
-  async function toggleHideAiSuggestions() {
-    if (!id) return;
-    const next = !hideAiSuggestions;
-    setHideAiSuggestions(next);
-    await AsyncStorage.setItem(`thread_ai_hidden:${id}`, next ? '1' : '0').catch(() => {});
+  function toggleHideAiSuggestions() {
+    preferences.save('hideAiSuggestions', !hideAiSuggestions);
   }
 
   // Resolve display name once (for the planned-by label in meetup cards)
@@ -1428,12 +1055,10 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // This replaced a direct `message_thread_members` read of the other party's last_read_at taken
   // once on open (never refreshed, and "Sent" whenever it failed) and a mount-time markThreadRead
   // (so a message that arrived while you watched stayed unread, and its sender saw "Sent").
-  const readState = useThreadReadState({ threadId: id ?? null, messages, viewerId: userId, visibleMessageIds: viewport.visibleMessageIds });
+  const readState = useThreadReadState({ threadId: id ?? null, messages, viewerId: userId, sessionRevision, visibleMessageIds: viewport.visibleMessageIds });
   // Faces for the reader chips. Decorative: a failed profile read draws no chips and never
   // changes what the receipt says.
-  const readerAvatarUrl = useReaderAvatars(
-    isDirect ? [] : messages.flatMap((m) => readState.readersFor(m)),
-  );
+  const readerAvatarUrl = useReaderAvatars(readState.readerFaces);
 
 
 
@@ -1444,20 +1069,21 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   // (TELEGRAPH lane, 2026-10-03.)
 
   // Merge: per-thread override takes precedence over global langSettings
-  const autoTranslate = threadAutoTranslate ?? langSettings?.auto_translate_messages ?? true;
-  const defaultShowOriginal = threadShowOriginal ?? langSettings?.show_original_messages ?? false;
-  const isGroupThread = threadType === 'trip' || threadType === 'circle' || threadType === 'group';
+  const autoTranslate = preferences.autoTranslate ?? langSettings?.auto_translate_messages ?? true;
+  const defaultShowOriginal = preferences.showOriginal ?? langSettings?.show_original_messages ?? false;
+  const isGroupThread = threadType === 'trip' || threadType === 'circle' || threadType === 'group' || threadType === 'event';
 
   // Sender-side rate-limit: "Waiting for reply" = the current user has a
   // PENDING outgoing message request to this person. We check the server so
   // that normal friends/followers who simply haven't replied yet are never
   // blocked. The status clears automatically once the recipient accepts.
-  const { pending: hasOutgoingRequest, requestId: outgoingRequestId, reload: reloadOutgoingRequest } = useOutgoingRequestStatus(
+  const { pending: hasOutgoingRequest, requestId: outgoingRequestId, loading: refreshingRequest, reload: reloadOutgoingRequest, error: requestError, isCurrent: currentRequest } = useOutgoingRequestStatus(
     isDirect ? (otherUserId ?? null) : null,
   );
-  const isWaitingForReply = isDirect && hasOutgoingRequest === true;
+  const checkingRequest = isDirect && !!otherUserId && hasOutgoingRequest == null;
+  const isWaitingForReply = isDirect && (checkingRequest || hasOutgoingRequest === true);
 
-  const headerTitle = title && title.trim() ? title : 'Chat';
+  const headerTitle = title && title.trim() ? title : threadType === 'group' ? 'Group chat' : 'Chat';
 
   // ── Calling (Phases 2–3) — Telegraph DM + Rent a Buddy entry points ────────
   // Buttons appear on eligible DMs and call-eligible RAB booking threads;
@@ -1482,47 +1108,47 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     return () => { alive = false; };
   }, [threadType, contextId, bookingTransitionKey]);
   const callContextType = threadCallContextType(threadType);
-  const canShowCallButtons = canShowThreadCallButtons({
+  const canShowCallButtons = !isDmBlocked && !checkingBlocks && !loadFailed && canShowThreadCallButtons({
     threadType, otherUserId, isWaitingForReply, rabBookingStatus,
     rabStayConnectedTraveler: rabStayConnected.traveler,
     rabStayConnectedBuddy: rabStayConnected.buddy,
   });
 
-  const startThreadCall = useCallback(async (requested: 'voice' | 'video') => {
-    if (!id || !otherUserId) return;
-    // Multiple-call prevention (§23) — never silently terminate a call.
-    if (callState.phase !== 'idle') {
-      Alert.alert(
-        "You're already in a call.",
-        'What would you like to do?',
-        [
-          { text: 'Return to current call', onPress: () => callActions.setMinimized(false) },
-          {
-            text: 'Leave and join new call',
-            style: 'destructive',
-            onPress: async () => {
-              await callActions.hangUp();
-              const allowed = await ensureCallMediaPermissions(requested);
-              if (allowed === null) return;
-              await callActions.startDirectCall({
-                threadId: id, calleeId: otherUserId, contextType: callContextType, callType: allowed,
-                peer: { id: otherUserId, name: dmProfile?.name ?? headerTitle, handle: dmProfile?.handle ?? null, avatarUrl: dmProfile?.avatarUrl ?? null },
-              });
-            },
-          },
-          { text: 'Cancel', style: 'cancel' },
-        ],
-      );
-      return;
-    }
-    const allowed = await ensureCallMediaPermissions(requested);
-    if (allowed === null) return; // mic denied — explained by the permission alert
-    await callActions.startDirectCall({
-      threadId: id, calleeId: otherUserId, contextType: callContextType, callType: allowed,
-      peer: { id: otherUserId, name: dmProfile?.name ?? headerTitle, handle: dmProfile?.handle ?? null, avatarUrl: dmProfile?.avatarUrl ?? null },
-    });
-  }, [id, otherUserId, callState.phase, callActions, callContextType, dmProfile?.name, dmProfile?.handle, dmProfile?.avatarUrl, headerTitle]);
+  // Permission sheets and leave confirmations can outlive this conversation.
+  const callPrompt = useRef(0);
+  useFocusEffect(useCallback(() => () => { callPrompt.current++; },
+    [id, userId, otherUserId, callContextType, canShowCallButtons]));
 
+  const startThreadCall = useCallback(async (requested: 'voice' | 'video') => {
+    const owner = captureMessagingOwnerRequest();
+    if (!id || !otherUserId || !owner || owner.ownerId !== userId || !canShowCallButtons || !telegraphHeader.isCurrent()) return;
+    const prompt = ++callPrompt.current;
+    const current = () => callPrompt.current === prompt && owner.isCurrent() && telegraphHeader.isCurrent();
+    const start = async () => {
+      if (!current()) return;
+      const allowed = await ensureCallMediaPermissions(requested, current);
+      if (!allowed || !current()) return;
+      await callActions.startDirectCall({
+        threadId: id, calleeId: otherUserId, contextType: callContextType, callType: allowed,
+        peer: { id: otherUserId, name: dmProfile?.name ?? headerTitle, handle: dmProfile?.handle ?? null, avatarUrl: dmProfile?.avatarUrl ?? null },
+      });
+    };
+    if (callState.phase === 'idle') return start();
+
+    Alert.alert("You're already in a call.", 'What would you like to do?', [
+      { text: 'Return to current call', onPress: () => { if (current()) callActions.setMinimized(false); } },
+      {
+        text: 'Leave and join new call', style: 'destructive',
+        onPress: async () => {
+          if (!current()) return;
+          await callActions.hangUp();
+          await start();
+        },
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, [id, userId, otherUserId, callState.phase, callActions, callContextType, canShowCallButtons,
+    dmProfile?.name, dmProfile?.handle, dmProfile?.avatarUrl, headerTitle, telegraphHeader.isCurrent]);
 
   // Build list items with day separators interspersed. Consecutive messages
   // from the same sender (within the same day) are visually grouped:
@@ -1544,14 +1170,117 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       }
       const prev = stream[i - 1];
       const next = stream[i + 1];
-      const sameSenderPrev = !dayBreak && prev && prev.senderId === m.senderId && prev.msgType === m.msgType && m.msgType === 'text';
-      const sameSenderNext = next && next.senderId === m.senderId && next.createdAt.slice(0, 10) === day && next.msgType === m.msgType && m.msgType === 'text';
+      const sameSenderPrev = !dayBreak && prev && !prev.deleted /* it shows no name */ && prev.senderId === m.senderId && prev.msgType === m.msgType && m.msgType === 'text';
+      const sameSenderNext = next && next.senderId === m.senderId && localDateKey(next.createdAt) === day && next.msgType === m.msgType && m.msgType === 'text';
       items.push({ _t: 'msg', data: m, groupStart: !sameSenderPrev, groupEnd: !sameSenderNext });
     }
     return items;
   }, [messages, layeredIds]);
 
   // Scroll-to-bottom FAB — shown when the user has scrolled away from newest
+  // Search indexes messages, while this list also includes day separators
+  // and omits rows owned by a different layer. Re-find the ID on a retry.
+  const currentRows = useRef(listItems);
+  currentRows.current = listItems;
+  const unavailable = () => Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
+  const layeredNow = useRef(layeredIds); layeredNow.current = layeredIds; const inTheStrip = (messageId: string) => layeredNow.current.has(messageId); // drawn above the list, not in it
+  const jump = useMessageJump(listRef, (messageId) => currentRows.current.findIndex(row => row._t === 'msg' &&
+    row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, (messageId) => { way.current = null; if (inTheStrip(messageId)) viewport.jumpToLatest(); else unavailable(); }, inTheStrip); useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
+  // The one way the screen may take the reader: to a message they opened, or back to where they were. It belongs to the screen and outlives
+  // any list. Only what the reader does on their own ends it (`goesOn`, `writes`), and at once; that the list goes to its end by itself does not.
+  // `link`: what becomes of it is told, else it is silent. `anew`: the list was built anew since.
+  const way = useRef<{ id: string; link: boolean; anew: boolean } | null>(null), stood = useRef(NOT_DRAWN); // `stood`: where the list stands as long as the reader leaves it alone
+  const drawn = useRef(false); // false from when the list goes away until the next one has been taken to the message of the way or, without a way, to its end
+  const onScreen = useRef<string[]>([]); // the messages in front of the reader, from the top; one taller than the screen counts too
+  const [watched] = useState(() => [ // a list keeps the first ones it is given; both callbacks in it stay the same ones too
+    { viewabilityConfig: SHARED_MEDIA_VIEWABILITY, onViewableItemsChanged: (info: Seen) => { sharedPlayback.onViewableItemsChanged(info); viewport.onViewableItemsChanged(info); } },
+    { viewabilityConfig: { viewAreaCoveragePercentThreshold: 30 }, onViewableItemsChanged: ({ viewableItems }: Seen) => { onScreen.current = viewableItems.flatMap(({ item }) => item._t === 'msg' ? [item.data.id as string] : []); } },
+  ]);
+  const turn = useRef(0); // goes up each time the reader chooses where to be: a message they open, or by moving the list
+  const opened = useRef<string | null>(null); // the last `target` that was made the way: each is looked for once
+  useEffect(() => () => { way.current = null; opened.current = null; turn.current++; }, [id]);
+  const [looking, setLooking] = useState(false);
+  const [lookAgain, setLookAgain] = useState(0);
+  const linked = typeof params.messageId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(params.messageId) ? params.messageId : null;
+  // Chosen in this conversation (the drawer, Ask): it counts until another link or conversation is opened.
+  const [chosen, setChosen] = useState<{ messageId: string; thread: string | undefined; linked: string | null } | null>(null);
+  const target = chosen && chosen.thread === id && chosen.linked === linked ? chosen.messageId : linked;
+  const goTo = (messageId: string, link: boolean) => { if (link) turn.current++; way.current = { id: messageId, link, anew: !drawn.current }; };
+  /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
+  const openDrawerMessage = (messageId: string) => {
+    const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === messageId);
+    opened.current = messageId; goTo(messageId, true);
+    if (shown && fetched) way.current = null; // there already, for good
+    setChosen({ messageId, thread: id, linked });
+    setLookAgain(n => n + 1); // ends a search that is still running
+    if (shown) jump.open(messageId);
+  };
+  const over = () => { way.current = null; setLooking(false); jump.stop(); };
+  /** The reader moves the list, or asks for the newest message. */
+  const goesOn = () => { turn.current++; over(); viewport.release(); };
+  /** Asked for when Send is pressed. What it gives shows the end of the conversation, when called at once and again when the message is sent, however late: who has chosen another place in between stays there. */
+  const writes = () => { const pressed = turn.current; return () => { if (turn.current === pressed) { over(); viewport.jumpToLatest(); } }; };
+  const sheetSent = writes(); // for the sheets that send: while one is open nobody moves the list under it, and it calls what it was given when Send was pressed
+  /** A scroll bar, a key or a screen reader moves the list, and nothing but the scroll tells of it. `followed`: the list kept its end by itself until now. */
+  const scrolled = (e: NativeScrollEvent, followed: boolean) => {
+    const now = standOf(e), itself = jump.moving() || (followed && viewport.follows()); // to a message, or to its end
+    const at = itself ? now : followed ? null : leftAlone(stood.current, now);
+    stood.current = at ?? now;
+    if (!at) goesOn();
+  };
+  /** The list goes away. A way that is still open stays; else a list that keeps its end by itself goes there again, and any other is to come back to where the reader is. */
+  const keepPlace = (gone?: string) => {
+    const was = way.current, going = jump.stop() ?? was?.id, rows = onScreen.current.filter(rowId => rowId !== gone);
+    if (was && was.id !== gone) return;
+    const places = going || !viewport.follows() ? [going, rows[rows.length >> 1], rowBefore(currentRows.current, gone)] : [];
+    const back = places.find(rowId => rowId && rowId !== gone);
+    way.current = null; if (back) goTo(back, false);
+  };
+  readAgain.current = (gone?: string) => { keepPlace(gone); void readThread(); };
+  useEffect(() => { // no list on screen, whoever had the conversation read again, and also while another screen lies over this one
+    if (!id || !(loading || error)) return;
+    if (currentRows.current.length) keepPlace();
+    else { jump.stop(); viewport.jumpToLatest(); if (!way.current?.link) way.current = null; } // refused, or not read yet: it opens at its end, or at the link
+    drawn.current = false; stood.current = NOT_DRAWN;
+    if (way.current) way.current.anew = true;
+  }, [id, loading, error]);
+  useFocusEffect(useCallback(() => {
+    if (target && opened.current !== target) { opened.current = target; goTo(target, true); } // a new link goes before the way back
+    else if (way.current?.link && way.current.id !== target) way.current = null; // nobody asks for it any more, as after a change of account
+    if (!id || loading || error) return;
+    const to = way.current, built = !drawn.current; drawn.current = true;
+    if (!to) { if (built) viewport.startAtTheEnd(); return; }
+    if (currentRows.current.some(row => row._t === 'msg' && row.data.id === to.id && !row.data.deleted)) {
+      if (fetched) way.current = null; // the stored copy holds it only until the server has answered, which can take away rows above it
+      if (fetched || jump.going() !== to.id) jump.open(to.id, true);
+      return;
+    }
+    if (!fetched) return; // the stored copy is only the end of the conversation: wait for the server
+    const again = (title: string, text: string, stay: string, go: string) => Alert.alert(title, text, [
+      { text: stay, style: 'cancel' },
+      { text: go, onPress: () => {
+        if (!activeRoute.current || opened.current !== to.id) return;
+        goTo(to.id, true);
+        setLookAgain(n => n + 1);
+      } },
+    ]);
+    let here = true; if (to.link) setLooking(true);
+    jump.stop(); // one begun in the copy would call the message missing
+    const wanted = () => way.current === to;
+    const arrive = (result: MessageSeek) => {
+      if (!here) return; // still wanted on returning to this screen
+      const still = wanted(), left = result === 'left'; setLooking(false);
+      if (still && left && to.link) { setLookAgain(n => n + 1); return; } // what this person may read has changed: looked for in that, after a refusal once they are let in
+      if (still) { way.current = null; if (result === 'found') jump.open(to.id, true); else if (to.anew) viewport.jumpToLatest(); }
+      if (!to.link || left || result === 'found') return;
+      if (result === 'further') again('Not found yet', 'This message may be further back in the conversation.', 'Stop', 'Keep looking');
+      else if (result === 'failed') again('Message not opened', 'We could not look for this message. Check your connection and try again.', 'Not now', 'Try again');
+      else unavailable();
+    };
+    // Who has gone on from a link is still told when it is not to be had; a silent way back just ends.
+    void seekMessage(to.id, () => here && activeRoute.current && (to.link || wanted()), wanted).then(arrive, () => arrive('failed'));
+    return () => { here = false; setLooking(false); };
+  }, [target, id, loading, error, fetched, lookAgain, seekMessage, jump.open, jump.stop, jump.going, viewport.jumpToLatest, viewport.startAtTheEnd]));
   const showJumpFab = viewport.away || viewport.newMessageCount > 0;
   // Telegraph §11.2 row 4: "User scrolls down → Rail collapses/sticks
   // minimally; messages get priority."
@@ -1566,30 +1295,22 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
    */
   const [showRecap, setShowRecap] = useState(false);
   const threadRecap = useThreadRecap(id ?? null);
-  /** §2.2's availability + safe presence axes for the header. One read. */
-  const telegraphHeader = useConversationHeader(id ?? null);
-  useEffect(() => {
-    if ((threadType !== 'direct' && threadType !== 'rent_buddy_booking') || !otherUserId) { setDmProfile(null); return; }
-    const who = telegraphHeader.other && telegraphHeader.other.userId === otherUserId ? telegraphHeader.other.identity ?? null : null;
-    // A failed or absent projection discloses nothing: the header shows the thread title alone.
-    setDmProfile(who ? { name: who.name, handle: who.handle, avatarUrl: who.avatarUrl } : null);
-  }, [threadType, otherUserId, telegraphHeader.other]);
   // Telegraph §6.1: the composer's + menu, and the two typed-compose sheets.
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const [showGifPicker,setShowGifPicker]=useState(false);
   const [typedCompose, setTypedCompose] = useState<TypedComposeKind | null>(null); const [locationDraft, setLocationDraft] = useState<TelegraphLocationDraft | null>(null); const [showVoiceRecorder, setShowVoiceRecorder] = useState(false); // §6.2 VOICE — the sheet the + menu's Voice entry opens. Shares a line because census-telegraph cites every line below it.
 
   // Send button springs in/out with input content
-  const hasInput = input.trim().length > 0 || mediaPicker.media !== null;
-  const sendAnim = useRef(new Animated.Value(0)).current;
+  const hasInput = input.trim().length > 0 || mediaPicker.media !== null; const encryptionCheck = useEncryptionCheck(conversationProjection.recheck, [id, input, mediaPicker.media, replyingTo], () => activeRoute.current); const sendBusy = sending || mediaSend.sending || encryptionCheck.checking;
+  const sendAnim = useRef(new Animated.Value(0)).current; const reduceMotion = useReducedMotionSetting();
   useEffect(() => {
-    Animated.spring(sendAnim, {
+    if (reduceMotion) sendAnim.setValue(hasInput ? 1 : 0); else Animated.spring(sendAnim, {
       toValue: hasInput ? 1 : 0,
       useNativeDriver: true,
       friction: 6,
       tension: 120,
     }).start();
-  }, [hasInput, sendAnim]);
+  }, [hasInput, sendAnim, reduceMotion]);
 
 
   // ── §7.3 / §30A.15: the helpers the list and the long-press sheet consume ──────────────────
@@ -1692,96 +1413,90 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
 
   // Handle delete for me from the action sheet
   const handleDeleteForMe = useCallback(async (msgId: string) => {
-    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', deleted.message ?? 'That message could not be deleted. Everyone in this conversation can still see it.'); // a refused delete used to close the sheet in silence, as if it had worked
-    reload();
-  }, [reload]);
+    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', errorCopy(deleted.message, 'That message could not be deleted. Everyone in this conversation can still see it.', UNCONFIRMED_CHANGE)); // a refused delete used to close the sheet in silence, as if it had worked
+    readAgain.current(deleted.ok ? msgId : undefined);
+  }, []);
 
   async function handleSend() {
-    const text = input.trim();
-    if (conversationProjection.status !== 'ready' || conversationProjection.isE2ee === null) {
-      Alert.alert('Chat is reconnecting', 'Wait until this conversation’s encryption settings are verified, then try again.');
-      return;
+    const text = input.trim(), wrote = writes(); if (!text && mediaPicker.media === null) return;
+    const encrypted = chatEncrypted ?? await encryptionCheck.check(); // while it is not known, the server is asked once more
+    if (encrypted === null) {
+      return; // said by the check; the words stay in the field
     }
-    if (mediaPicker.media !== null && conversationProjection.isE2ee) {
+    if (mediaPicker.media !== null && encrypted) {
       Alert.alert('Media unavailable in encrypted chats', 'This message was not uploaded. You can send encrypted text in this conversation.');
       return;
     }
 
     // ── Media send path ───────────────────────────────────────────────────
     if (mediaPicker.media !== null && id) {
-      notifyTyping(false);
+      wrote(); notifyTyping(false);
       setSendFailed(false);
-      let uploadRes = mediaPicker.uploadResult;
-      if (!uploadRes) {
-        uploadRes = await mediaPicker.upload();
-      }
-      if (!uploadRes) {
-        // upload was cancelled or failed — mediaPicker already set state to 'failed'
+      // One chosen file is one message, however often Send is pressed: every try
+      // carries the same id, and the server answers a repetition with the first
+      // message (useChosenMediaSend). A lost answer, a time-out or a broken server
+      // says nothing about whether the file arrived. That is what the person is
+      // told, and the chat is read again so that they can look.
+      //
+      // The "Failed to send" banner names the last TEXT, so it is not for a file:
+      // it stayed over the field and spoke about words that had long arrived.
+      //
+      const res = await mediaSend.send(id, text, { name: title?.trim(), open: () => activeRoute.current });
+      if (!res) {
+        // Cancelled or on its way already, or the upload failed: mediaPicker
+        // shows that itself, and the file stays in the field.
         return;
       }
-      const res = await sendMediaMessage(id, {
-        mediaUrl: uploadRes.url,
-        mediaType: uploadRes.mediaType,
-        thumbnailUrl: uploadRes.thumbnailUrl,
-        durationSeconds: uploadRes.durationSeconds,
-        body: text || undefined,
-      });
       reportThreadSend(id, res.ok); if (res.ok) { // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
-        mediaPicker.clearMedia();
-        if (text) setInput('');
-        listRef.current?.scrollToEnd({ animated: true });
+        if (res.removed) showAlert(res.removed.title, res.removed.message); else mediaPicker.clearMedia(); // only the file that was sent; another one stays, with its words
+        if (text && !res.removed) setInput((now) => (now.trim() === text ? '' : now));
+        wrote();
         reload();
       } else {
-        setSendFailed(true);
+        tellNotSent(res.why, id); void reload();
       }
       return;
     }
 
     // ── Text send path ────────────────────────────────────────────────────
-    if (!text || sending) return;
+    if (!text || sending) return; wrote();
     notifyTyping(false);
     setInput('');
     setLastSentMessage(text);
     setSendFailed(false);
     const currentReply = replyingTo;
     setReplyingTo(null);
-    const res = await send(text, { isE2ee: conversationProjection.isE2ee, ...(currentReply ? {
+    const res = await send(text, { isE2ee: encrypted, ...(currentReply ? {
       replyToId: currentReply.id,
-      replyToBody: currentReply.displayBody ?? currentReply.body ?? null,
-      replyToSenderName: currentReply.senderName ?? null,
+      replyToBody: actionPreview(currentReply) ?? pictureWord(currentReply) ?? currentReply.displayBody ?? currentReply.body ?? null,
+      replyToSenderName: senderText(currentReply),
     } : {}) });
-    if (!res?.ok) setSendFailed(true); reportThreadSend(id, !!res?.ok); // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
-    listRef.current?.scrollToEnd({ animated: true });
+    if (res?.ok && res.data?.threadId === id && res.data.senderId === userId && !res.data.deleted
+      && activeRoute.current && canSuggest && telegraphHeader.isCurrent()) {
+      setSuggestionMessageId(res.data.id);
+    }
+    setLastSent(res); if (!res?.ok) setSendFailed(true); reportThreadSend(id, !!res?.ok); // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
+    wrote();
   }
 
   const handleAddToPlan = useCallback(
-    async (suggestion: TelegraphSuggestion): Promise<string | null> => {
-      return new Promise((resolve) => {
-        setAddToPlanSuggestion(suggestion);
-        // The sheet calls resolve via onConfirm; we store the resolver to call later
-        // Simplified: we use inline Alert for trip selection in DM threads
-        if (threadType !== 'trip') {
-          Alert.alert(
-            'Add to Trip Plan',
-            `Add "${suggestion.title}" to your trip plan?`,
-            [
-              { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
-              {
-                text: 'Add',
-                onPress: () => {
-                  setAddToPlanSuggestion(null);
-                  resolve('current');
-                },
-              },
-            ],
-          );
-        } else {
-          resolve(id ?? null);
-          setAddToPlanSuggestion(null);
-        }
-      });
-    },
-    [threadType, id],
+    (suggestion: TelegraphSuggestion, intent: PortavaTripIntent) => new Promise<string | null>(resolve => {
+      if (!intent.isCurrent()) { resolve(null); return; }
+      let closed = false;
+      const cancel = () => finish(null);
+      const finish = (tripId: string | null) => {
+        if (closed) return;
+        closed = true;
+        clearTimeout(expiry);
+        intent.signal.removeEventListener('abort', cancel);
+        setAddToPlanSuggestion(previous => previous?.intent === intent ? null : previous);
+        resolve(intent.isCurrent() ? tripId : null);
+      };
+      const expiry = setTimeout(cancel, Math.max(0, Date.parse(suggestion.expires_at) - Date.now()));
+      intent.signal.addEventListener('abort', cancel, {once:true});
+      setAddToPlanSuggestion({suggestion, intent, finish});
+    }),
+    [],
   );
 
   const handleCreateMeetup = useCallback((prefill: MeetupPrefill) => {
@@ -1793,11 +1508,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   }, []);
 
   const [showConversationContext, setShowConversationContext] = useState(false);
-  const openSharedContextItem = useCallback(async (item: SharedContextItem) => {
-    if (!id) return;
-    try { const link = await currentSharedObjectLink(id, item); if (link) router.push(link as never); }
-    catch (error) { Alert.alert('Shared item', error instanceof Error ? error.message : 'This item could not be opened. Try again.'); }
-  }, [id]);
+  const openSharedContextItem = useOpenSharedObject(id);
   const handlePlanMeetupButton = useCallback(() => {
     setMeetupSheetCtx({
       tripId: threadType === 'trip' ? contextId : undefined,
@@ -1810,7 +1521,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     // next step into Discovery instead of a dead-end OK.
     Alert.alert(
       suggestion.title,
-      suggestion.reason + (suggestion.location_context ? `\n\n📍 ${suggestion.location_context}` : ''),
+      suggestion.reason + (suggestion.location_context ? `\n\n${suggestion.location_context}` : ''),
       [
         { text: 'Explore in Discovery', onPress: () => router.push('/(tabs)/discovery' as any) },
         { text: 'OK', style: 'cancel' },
@@ -1818,10 +1529,10 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     );
   }, []);
 
-  // Shared back + title header element (used in loading/error states too)
-  function ThreadHeader({ compact }: { compact?: boolean }) {
-    const { blockedIds: dmBlockedIds, blockerIds: dmBlockerIds } = useBlockedIds();
-    const isDmBlocked = isDirect && !!otherUserId && (dmBlockedIds.has(otherUserId) || dmBlockerIds.has(otherUserId));
+  // Shared back + title header (used in loading/error states too). Called, not used
+  // as an element: a component made in here is a new one on every update of the
+  // page, and a touch on one of its buttons at that moment is lost.
+  function threadHeader(compact = false) {
     const displayName = isDirect
       ? (dmProfile?.name ?? headerTitle)
       : headerTitle;
@@ -1836,23 +1547,26 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
     // it. The presence claim is now the server's two consent-gated axes, and says
     // nothing when they say nothing. The city went with the raw profiles read
     // (census-telegraph T295 §45c): no server identity projection carries it.
-    const directSubtitle =
-      headerSubtitle(telegraphHeader.other, []);
+    const directSubtitle = isDmBlocked ? null : headerSubtitle(telegraphHeader.other, []);
     const subtitle = threadType === 'trip'
       ? (memberCount !== null ? `${memberCount} members` : 'Trip Chat')
       : threadType === 'circle'
         ? (memberCount !== null ? `${memberCount} members` : 'Trusted Circle')
         : directSubtitle;
 
-    return (
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
-          <ArrowLeft size={20} color={palette.recvText} />
-        </Pressable>
+    // Which of them have room beside a name that can still be read is `toolsThatFit`'s; the rest stand first in the
+    // chat's settings, so a narrow phone has the same tools as a wide one.
+    const shown = compact ? [] : headerTools.slice(0, toolsThatFit(headerWidth, headerTools, headerTitle ?? ''));
 
-        {/* Direct: small avatar — tappable to open the other person's profile */}
+    return (
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]} onLayout={(e) => setHeaderWidth(e.nativeEvent.layout.width)}><TelegraphClock />
+        <RoundButton onPress={() => returnToPreviousScreen('/(tabs)/messages')} accessibilityLabel="Back">
+          <ArrowLeft size={21} strokeWidth={2.3} color={palette.recvText} />
+        </RoundButton>
+
+        {/* Direct: the person's face — tappable to open the other person's profile */}
         {isDirect && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.dmAvatarWrap}
             onPress={() => {
               if (!dmProfile?.handle || isDmBlocked) return;
@@ -1861,32 +1575,25 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
             disabled={!dmProfile?.handle || isDmBlocked}
             hitSlop={4}
           >
-            <Avatar uri={dmProfile?.avatarUrl} name={displayName} size={36} />
+            <Avatar uri={dmProfile?.avatarUrl} name={displayName} size={40} />
           </Pressable>
         )}
 
-        {/* Trip / Circle: coloured badge */}
-        {threadType === 'trip' && (
+        {/* Trip / Circle: what kind of chat this is, where a face would stand */}
+        {(threadType === 'trip' || threadType === 'circle') && (
           <View style={styles.headerIconBadge}>
-            <Globe size={14} color={palette.operationalOn} />
-          </View>
-        )}
-        {threadType === 'circle' && (
-          <View style={[styles.headerIconBadge, { backgroundColor: palette.recvText }]}>
-            <Users size={14} color={palette.surface} />
+            {threadType === 'trip' ? <Globe size={19} strokeWidth={2.2} color={palette.recvText} /> : <Users size={19} strokeWidth={2.2} color={palette.recvText} />}
           </View>
         )}
 
-        <Pressable
+        <Pressable accessibilityRole={isDirect && dmProfile?.handle && !isDmBlocked ? "button" : "header"} accessibilityLabel={displayName || "Conversation"} accessibilityValue={spokenValue(!compact && subtitle)}
           style={styles.headerMeta}
           onPress={isDirect && dmProfile?.handle && !isDmBlocked ? () => router.push(`/u/${dmProfile!.handle}` as any) : undefined}
           disabled={!isDirect || !dmProfile?.handle || isDmBlocked}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
             <Text style={styles.headerName} numberOfLines={1}>{displayName}</Text>
-            {isDirect && dmProfile?.name && (
-              <CheckCircle size={13} color={palette.operational} />
-            )}
+            {threadIsMuted && !compact && <BellOff size={14} strokeWidth={2.4} color={palette.mute} />}
             {/* E-2: lock badge.
                 Suppressed entirely while E2EE_CLAIM_UI_ENABLED is false — the
                 padlock and its "End-to-end encrypted" label ARE the claim, and
@@ -1904,7 +1611,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 invited. */}
             {E2EE_CLAIM_UI_ENABLED && isE2ee && (
               E2EE_VERIFICATION_UI_ENABLED ? (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   hitSlop={8}
                   accessibilityLabel="End-to-end encrypted. Tap to verify safety number."
                   onPress={() => {
@@ -1914,145 +1621,90 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                     });
                   }}
                 >
-                  <Lock size={13} color={palette.operational} />
+                  <Lock size={15} strokeWidth={2.4} color={palette.operational} />
                 </Pressable>
               ) : (
-                <Lock size={13} color={palette.operational} accessibilityLabel="End-to-end encrypted" />
+                <Lock size={15} strokeWidth={2.4} color={palette.operational} accessibilityLabel="End-to-end encrypted" />
               )
             )}
           </View>
-          <View style={styles.headerTagRow}>
-            {compact ? (
-              <>
-                <Zap size={9} color={palette.operational} fill={palette.operational} />
-                <Text style={styles.headerTag}>Telegraph</Text>
-              </>
-            ) : (
-              subtitle ? (
-                <Text style={styles.headerTag} numberOfLines={1} testID="telegraph-header-subtitle">
-                  {subtitle}
-                </Text>
-              ) : null
-            )}
-          </View>
+          {compact ? <Text style={styles.headerTag}>Telegraph</Text> : subtitle ? (
+            <Text style={styles.headerTag} numberOfLines={1} testID="telegraph-header-subtitle">
+              {subtitle}
+            </Text>
+          ) : null}
         </Pressable>
 
-        {/* Right-side action icons */}
         {!compact && (
           <View style={styles.headerActions}>
-            {/* Telegraph §6.4 content drawer + object-aware search. This
-                entry point was dead code — a Pressable behind a literal
-                `false` whose onPress was an Alert saying "coming soon" —
-                until the drawer route and this sheet existed. */}
-            {/* Telegraph §10.3 — only when a plan in this thread actually
-                finished. `threadRecap.available` is the server's answer, not a
-                guess from the clock. */}
-            {threadRecap.available ? (
-              <Pressable
-                hitSlop={8}
-                style={styles.headerIconBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Look back on this night"
-                testID="telegraph-open-recap"
-                onPress={() => setShowRecap(true)}
-              >
-                <Sparkles size={18} color={palette.mute} />
-              </Pressable>
-            ) : null}
-            <Pressable
-              hitSlop={8}
-              style={styles.headerIconBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Shared content and search"
-              testID="telegraph-open-content-drawer"
-              onPress={() => setShowContentDrawer(true)}
-            >
-              <Info size={18} color={palette.mute} />
-            </Pressable>
-            {canShowCallButtons && (
-              <>
-                <Pressable
-                  hitSlop={8}
-                  style={styles.headerIconBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Start voice call"
-                  onPress={() => { void startThreadCall('voice'); }}
-                >
-                  <Phone size={18} color={palette.operational} />
-                </Pressable>
-                <Pressable
-                  hitSlop={8}
-                  style={styles.headerIconBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Start video call"
-                  onPress={() => { void startThreadCall('video'); }}
-                >
-                  <Video size={18} color={palette.operational} />
-                </Pressable>
-              </>
-            )}
-            <Pressable hitSlop={8} style={styles.headerIconBtn} onPress={() => setShowTranslationSheet(true)}>
-              <Languages size={18} color={autoTranslate ? palette.operational : palette.mute} />
-            </Pressable>
-            <Pressable
-              hitSlop={8}
-              style={styles.headerIconBtn}
-              accessibilityLabel={threadIsMuted ? 'Unmute thread' : 'Mute thread'}
-              accessibilityHint="Long press for notification options"
-              onLongPress={() => setShowNotificationSheet(true)}
-              onPress={async () => {
-                const next = !threadIsMuted;
-                const r = await muteThread(id ?? '', next); // the icon shows what the server holds, not what was asked
-                if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', r.message ?? 'Nothing was changed. Please try again.');
-              }}
-            >
-              <VolumeX size={18} color={threadIsMuted ? palette.operational : palette.mute} />
-            </Pressable>
-            <Pressable style={styles.headerIconBtn} onPress={() => setShowSafetySheet(true)} hitSlop={8}>
-              <MoreVertical size={18} color={palette.mute} />
-            </Pressable>
+            {shown.map((tool) => (
+              <RoundButton key={tool.key} testID={tool.testID} accessibilityLabel={tool.label} accessibilityHint={tool.hint}
+                onLongPress={tool.onLongPress} onPress={tool.onPress} tone={tool.on ? 'main' : 'soft'}>
+                <tool.Icon size={20} strokeWidth={2.2} color={tool.on ? palette.mainOn : palette.recvText} />
+              </RoundButton>
+            ))}
+            <RoundButton accessibilityLabel="Conversation safety and settings" onPress={() => setShowSafetySheet(true)}>
+              <MoreVertical size={20} strokeWidth={2.3} color={palette.recvText} />
+            </RoundButton>
           </View>
         )}
       </View>
     );
   }
 
-  // Quick-action bar shown below the header for trip / circle threads
-  function QuickActionBar() {
+  // The bar's buttons, in the order in which a traveler needs them.
+  const headerTools: HeaderTool[] = [
+    ...(canShowCallButtons ? [
+      { key: 'voice', label: 'Start voice call', Icon: Phone, onPress: () => { void startThreadCall('voice'); } },
+      { key: 'video', label: 'Start video call', Icon: Video, onPress: () => { void startThreadCall('video'); } },
+    ] : []),
+    // Telegraph §10.3 — only when a plan in this thread actually finished.
+    // `threadRecap.available` is the server's answer, not a guess from the clock.
+    ...(threadRecap.available ? [{ key: 'recap', label: 'Look back on this night', Icon: Sparkles, testID: 'telegraph-open-recap', onPress: () => setShowRecap(true) }] : []),
+    // Telegraph §6.4 content drawer + object-aware search. This entry point was
+    // dead code — a Pressable behind a literal `false` whose onPress was an
+    // Alert saying "coming soon" — until the drawer route and this sheet existed.
+    { key: 'content', label: 'Shared content and search', Icon: Search, testID: 'telegraph-open-content-drawer', onPress: () => setShowContentDrawer(true) },
+    { key: 'translation', label: 'Translation settings', Icon: Languages, onPress: () => setShowTranslationSheet(true) },
+    {
+      key: 'mute', label: threadIsMuted ? 'Unmute thread' : 'Mute thread', Icon: BellOff, on: threadIsMuted,
+      hint: 'Long press for notification options',
+      onLongPress: () => setShowNotificationSheet(true),
+      onPress: async () => {
+        const next = !threadIsMuted;
+        const r = await muteThread(id ?? '', next); // the icon shows what the server holds, not what was asked
+        if (r.ok) setThreadIsMuted(r.data?.muted ?? next); else { readMute(); Alert.alert(next ? 'Could not mute' : 'Could not unmute', errorCopy(r.message, 'Nothing was changed. Please try again.', UNCONFIRMED_CHANGE)); }
+      },
+    },
+  ];
+  // Without room in the bar, a tool closes the settings it stands in and then does the same. Muting is in them already,
+  // as a switch; what its long press opens gets a row of its own.
+  const settingsTools: HeaderTool[] = headerTools.slice(toolsThatFit(headerWidth, headerTools, headerTitle ?? '')).map((tool) => tool.key === 'mute'
+    ? { key: 'notifications', label: 'Notification options', Icon: Bell, onPress: () => closeThenRun(() => setShowSafetySheet(false), () => setShowNotificationSheet(true)) }
+    : { ...tool, onPress: () => closeThenRun(() => setShowSafetySheet(false), tool.onPress) });
+
+  // The way to the trip, the circle or the event of this chat: the first of the small buttons above the conversation
+  function quickActionBar() {
     if (threadType === 'trip' && contextId) {
       return (
-        <View style={styles.quickBar}>
-          <Pressable style={styles.quickBtn} onPress={() => router.push(`/trip/${contextId}` as any)}>
-            <Globe size={12} color={palette.operational} />
-            <Text style={styles.quickBtnText}>View Trip</Text>
-          </Pressable>
-          <Pressable style={styles.quickBtn} onPress={handlePlanMeetupButton}>
-            <CalendarClock size={12} color={palette.operational} />
-            <Text style={styles.quickBtnText}>Add Plan</Text>
-          </Pressable>
-        </View>
+        <>
+          <StripChip Icon={Globe} label="View Trip" onPress={() => router.push(`/trip/${contextId}` as any)} />
+          <StripChip Icon={CalendarClock} label="Add Plan" onPress={handlePlanMeetupButton} />
+        </>
       );
     }
-    if (threadType === 'circle' && contextId) {
-      return (
-        <View style={styles.quickBar}>
-          {/* /circle/<id> is not a route — the circle screen is /circle (beta-audit fix) */}
-          <Pressable style={styles.quickBtn} onPress={() => router.push('/circle' as any)}>
-            <Users size={12} color={palette.operational} />
-            <Text style={styles.quickBtnText}>View Circle</Text>
-          </Pressable>
-          {/* Share Discovery hidden until the picker flow is built (beta-audit) */}
-        </View>
-      );
-    }
+    // /circle/<id> is not a route — the circle screen is /circle (beta-audit fix)
+    // Share Discovery hidden until the picker flow is built (beta-audit)
+    if (threadType === 'circle' && contextId) return <StripChip Icon={Users} label="View Circle" onPress={() => router.push('/circle' as any)} />;
+    if (threadType === 'event' && contextId) return <StripChip Icon={CalendarClock} label="View Event" onPress={() => router.push(`/event/${contextId}` as any)} />;
     return null;
   }
 
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surface }}>
-        <ThreadHeader compact />
-        <View style={styles.center}><ActivityIndicator color={palette.operational} /></View>
+        {threadHeader(true)}
+        <View style={styles.center}><ActivityIndicator color={palette.mute} /></View>
       </View>
     );
   }
@@ -2060,82 +1712,94 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   if (error) {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surface }}>
-        <ThreadHeader compact />
+        {threadHeader(true)}
+        {id ? <SafetyWithoutMessages threadId={id} /> : null}
         <View style={styles.center}>
           <Text style={styles.errText}>{error}</Text>
           <Pressable
-            style={{
-              marginTop: space.md, paddingHorizontal: space.xl, paddingVertical: space.sm,
-              borderRadius: radius.pill, borderWidth: 1, borderColor: palette.operational,
-            }}
+            style={({ pressed }) => [styles.tryAgain, pressed && pressedLook]}
             onPress={reload}
             accessibilityRole="button"
             accessibilityLabel="Retry loading messages"
           >
-            <Text style={{ ...t.bodyStrong, color: palette.operational }}>Try again</Text>
+            <Text style={styles.tryAgainText}>Try again</Text>
           </Pressable>
         </View>
       </View>
     );
   }
 
+  const detailsRetry = !telegraphHeader.loading && !threadType && (
+    <Pressable accessibilityRole="button" accessibilityLabel="Retry conversation details"
+      onPress={telegraphHeader.retry} style={({ pressed }) => [styles.notice, styles.noticeAbove, pressed && pressedLook]}>
+      <RefreshCw size={16} strokeWidth={2.3} color={palette.recvText} />
+      <Text style={styles.noticeText}>Conversation details unavailable. Tap to retry.</Text>
+    </Pressable>
+  );
+  // In a fragment of its own: the shared plans beside it start over with the same key, and two of one key are drawn twice.
+  const bookingHeader = threadType === 'rent_buddy_booking' && contextId && (
+    <><RentABuddyThreadHeader key={bookingTransitionKey ?? 'booking'}
+      bookingId={contextId}
+      autoTranslate={autoTranslate}
+      onTranslateToggle={v => preferences.save('autoTranslate', v)}
+    /></>
+  );
+  const contextRow = (summary: string | null) => (
+    <ConversationContext threadId={id} expanded={showConversationContext} onExpanded={setShowConversationContext} onOpenObject={item => void openSharedContextItem(item)} lead={!keyboardOpen && quickActionBar()} summary={summary} actions={{
+      CREATE_PLAN: { label: 'Plan a meetup', run: handlePlanMeetupButton },
+      ADD_TO_TRIP: { label: 'Plan a trip meetup', run: handlePlanMeetupButton },
+      MEET_HERE: { label: 'Choose a meeting point', run: () => setTypedCompose('LOCATION') },
+      SHARE_LOCATION: { label: 'Share a timed location', run: () => setTypedCompose('LOCATION_SCOPE') },
+      SHARE_AVAILABILITY: { label: 'Manage availability', run: () => router.push('/messages/nearby' as never) },
+      SHARE_PLACE: { label: 'Find a place to share', run: () => router.push('/(tabs)/discovery' as never) },
+    }} />
+  );
+
+  // One place for what surrounds the conversation, in the order of what matters most: what became of your own call for
+  // help, safety, and the way to call for help from the plan, in a part of their own that nothing below them can scroll
+  // away, then whether messages can arrive, the booking, what is shared, the plan under way.
+  // Telegraph §2.2 / §3: the Shared Context Rail sits between the header and the message stream. It renders nothing when
+  // there is no mutual canonical state, and nothing when the read failed. Its row of small buttons is always there.
+  const strips = (outcome: React.ReactNode, ask: React.ReactNode, plan: React.ReactNode) => (
+      <StripPlace urgent={safetyQuiet} safety={id ? <>{outcome}<SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} />{ask}</> : null}><TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}{detailsRetry}{bookingHeader}{id ? <SharedContextRail threadId={id} hidden={keyboardOpen} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} row={contextRow} /> : null}
+      {plan}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} onChanged={() => void reload()} panelDrawnIds={panelDrawnIds} /> : null}
+      </StripPlace>
+  );
+
   return (
     <KeyboardSafeScrollView style={styles.screen}>
-      <ThreadHeader />
-      {threadType === 'rent_buddy_booking' && contextId && (
-        <RentABuddyThreadHeader key={bookingTransitionKey ?? 'booking'}
-          bookingId={contextId}
-          autoTranslate={autoTranslate}
-          onTranslateToggle={(v) => {
-            setThreadAutoTranslate(v);
-            saveThreadTranslationPrefs(v, threadShowOriginal ?? langSettings?.show_original_messages ?? false);
-          }}
-        />
-      )}
-      <QuickActionBar />
-
-      {/* Telegraph §2.2 / §3: the Shared Context Rail sits between the header
-          and the message stream. It renders nothing when there is no mutual
-          canonical state, and nothing when the read failed. */}
-      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} /> : null}{id ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
-      {id ? <ConversationContext threadId={id} expanded={showConversationContext} onExpanded={setShowConversationContext} onOpenObject={item => void openSharedContextItem(item)} actions={{
-        CREATE_PLAN: { label: 'Plan a meetup', run: handlePlanMeetupButton },
-        ADD_TO_TRIP: { label: 'Plan a trip meetup', run: handlePlanMeetupButton },
-        MEET_HERE: { label: 'Choose a meeting point', run: () => setTypedCompose('LOCATION') },
-        SHARE_LOCATION: { label: 'Share a timed location', run: () => setTypedCompose('LOCATION_SCOPE') },
-        SHARE_AVAILABILITY: { label: 'Manage availability', run: () => router.push('/messages/nearby' as never) },
-        SHARE_PLACE: { label: 'Find a place to share', run: () => router.push('/(tabs)/discovery' as never) },
-      }} /> : null}
-
+      {threadHeader()}
       {/* Telegraph §2.2's optional coordination panel / §9's coordination
-          mode. Renders only while the thread is actually coordinating, or
+          mode. Draws the strips above the conversation around itself. Its own
+          part renders only while the thread is actually coordinating, or
           while a decision or commitment is unresolved. */}
-      {id ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} panelDrawnIds={panelDrawnIds} /> : null}
+      {id ? <CoordinationPanel writing={keyboardOpen && composing} threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} safetyRaised={safetyQuiet}>{strips}</CoordinationPanel> : strips(null, null, null)}
 
-      <ThreadSharePlaybackContext.Provider value={sharedPlayback.playback}>
+      <View style={styles.listPlace}><ThreadSharePlaybackContext.Provider value={sharedPlayback.playback}>
       <FlatList
-        viewabilityConfig={SHARED_MEDIA_VIEWABILITY}
-        onViewableItemsChanged={(info) => { sharedPlayback.onViewableItemsChanged(info); viewport.onViewableItemsChanged(info); }}
+        viewabilityConfigCallbackPairs={watched}
         windowSize={9}
         initialNumToRender={18}
         maxToRenderPerBatch={12}
         ref={listRef}
+        onScrollToIndexFailed={jump.onScrollToIndexFailed} onScrollBeginDrag={goesOn} onScrollToTop={goesOn} {...(Platform.OS === 'web' ? { onWheel: goesOn, onTouchMove: goesOn } : null)} /* a browser tells of no drag */
         data={listItems}
         keyExtractor={(item) => item._t === 'day' ? item.key : item.data.id}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.center}>
+            {isDirect ? <Avatar uri={dmProfile?.avatarUrl} name={dmProfile?.name ?? headerTitle} size={96} /> : null}
             <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
           </View>
         }
         onScroll={(e) => {
           const { contentOffset } = e.nativeEvent;
-          viewport.onScroll(e);
+          const followed = viewport.follows(); viewport.onScroll(e); scrolled(e.nativeEvent, followed);
           setRailCollapsed(shouldCollapseOnScroll(contentOffset.y));
         }}
         scrollEventThrottle={120}
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           if (item._t === 'day') {
             return <DayDivider label={item.label} />;
           }
@@ -2171,8 +1835,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
             return (
               <MessageEntrance
                 animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}
-                style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
+                style={[styles.bubbleRow, mine && styles.bubbleRowMine, { marginTop: TG_SPACING.groupGap }]}
               >
+                {isGroupThread && !mine && <SpeakerFace m={m} end styles={styles} />}
                 {/*
                   Telegraph §22: media from someone the viewer has not
                   connected with is COVERED, not blurred — the shield does not
@@ -2181,7 +1846,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                   the only thing that shields, so an older server that does not
                   send the field behaves exactly as before.
                 */}
-                <View style={{ flexShrink: 1 }}>
+                <View style={styles.rowSaid}>
                 <StrangerMediaShield
                   messageId={m.id}
                   mediaKind={(m.mediaType as 'image' | 'video') ?? 'image'}
@@ -2198,27 +1863,27 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                     thumbnailUrl={m.mediaThumbnailUrl}
                     durationSeconds={m.mediaDurationSeconds}
                     mine={mine}
-                    senderName={!mine && isGroupThread ? m.senderName : null}
-                    createdAt={m.createdAt}
+                    senderName={!mine && isGroupThread ? senderText(m) : null}
                     uploadState={m.uploadState ?? null}
                     uploadProgress={m.uploadProgress ?? 0}
                     onCancel={m.uploadState === 'uploading' ? () => mediaPicker.cancel() : undefined}
                     onRetry={m.uploadState === 'failed' ? () => mediaPicker.retry() : undefined}
                   />
                 </StrangerMediaShield>
-                <MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup={isGroupThread} />
+                <View style={[styles.foot, mine && styles.footMine]}><MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup={isGroupThread} />{isOnItsWay(m) ? null : <ReceivedActions createdAt={m.createdAt} onPress={(opener) => { actionTrigger.current = opener; setActionMsg(m); setActionMsgMine(mine); }} />}</View>
                 </View>
               </MessageEntrance>
             );
           }
           // System event messages (non-meetup, non-rich-card) render as centred pill labels
-          if (m.msgType === 'system' && m.subtype !== 'discovery_card' && m.subtype !== 'compass_card' && m.subtype !== 'post_card' && !parseMeetupCard(m.body ?? '', m)) {
+          if (m.msgType === 'system' && !m.deleted && m.subtype !== 'discovery_card' && m.subtype !== 'compass_card' && m.subtype !== 'post_card' && !parseMeetupCard(m.body ?? '', m)) {
             return (
               <MessageEntrance animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}>
                 <TelegraphSystemNotice text={sharedCardNoticeText(m.card) ?? m.body ?? ''} />
               </MessageEntrance>
             );
           }
+          const below = mine && !item.groupEnd ? listItems[index + 1] : undefined;
           return (
             <MessageEntrance
               animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}
@@ -2228,8 +1893,10 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 { marginTop: item.groupStart ? TG_SPACING.groupGap : TG_SPACING.intraGap },
               ]}
             >
+              {isGroupThread && !mine && <SpeakerFace m={m} end={item.groupEnd} styles={styles} />}
+              <View style={styles.rowSaid}>
               <MessageBubble
-                item={m}
+                item={m} quoted={quotedPicture(m, messages)}
                 mine={mine}
                 threadId={id ?? null}
                 plainThread={conversationProjection.status === 'ready' && conversationProjection.isE2ee === false}
@@ -2238,13 +1905,13 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 autoTranslate={autoTranslate}
                 defaultShowOriginal={defaultShowOriginal}
                 isGroupThread={isGroupThread}
-                onLongPress={() => {
+                onLongPress={(opener) => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  actionTrigger.current = opener;
                   setActionMsg(m);
                   setActionMsgMine(mine);
-                  setActionMsgReceipt(mine ? receiptForLongPress(m) : null);
                 }}
-                receiptState={mine ? receiptForMsg(m) : null}
+                receiptState={mine ? receiptForMsg(m) : null} sameStateBelow={below?._t === 'msg' && sameState(receiptForMsg(m), receiptForMsg(below.data))}
                 /* receiptSeenBy: the count travels inside receiptState (an OwnMessageStatus) now */
                 readerAvatars={mine ? readerAvatarsForMsg(m) : undefined}
                 dismissedAiMsgIds={dismissedAiMsgIds}
@@ -2252,7 +1919,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 deliveryStatus={mine ? (m.deliveryStatus ?? null) : null} sendFailure={mine ? (m.sendFailure ?? null) : null}
                 onRetry={mine && m.clientId ? () => retrySend(m.clientId!) : undefined}
                 onCancelPending={mine && m.clientId ? () => { void cancelSend(m.clientId!).catch(() => Alert.alert('Could not stop retrying', 'Try again when secure storage is available.')); } : undefined}
-                onRetryTranslation={!mine && m.id ? () => { retryTranslation(m.id).catch(() => {}); } : undefined}
+                translationRetry={translationRetryState(m)}
+                onRetryTranslation={!mine && m.id ? () => { void retry(m.id); } : undefined}
                 currentUserId={userId ?? undefined}
                 isCircleMember={isCircleMember}
                 onCircleCardPress={m.msgType === 'circle_status_card' ? onCircleCardPress : undefined} linkPreview={linkPreviews.previewFor(m.id)}
@@ -2266,36 +1934,39 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
               <MessageSafetyBanner
                 messageId={m.id}
                 signals={m.safetySignals ?? null}
-                onReport={() => { setActionMsg(m); setActionMsgMine(false); }}
+                onReport={() => { actionTrigger.current = null; setActionMsg(m); setActionMsgMine(false); }}
               />
+              </View>
             </MessageEntrance>
           );
         }}
-        onContentSizeChange={viewport.onContentSizeChange}
+        onContentSizeChange={() => { viewport.onContentSizeChange(); jump.onContentSizeChange(); }}
+        onLayout={viewport.onLayout}
       />
       </ThreadSharePlaybackContext.Provider>
 
       {/* Scroll-to-bottom FAB */}
       {showJumpFab && (
         <Pressable
-          style={styles.jumpFab}
-          onPress={viewport.jumpToLatest}
+          style={({ pressed }) => [styles.jumpFab, viewport.newMessageCount > 0 && styles.jumpFabNew, pressed && pressedLook]}
+          onPress={() => { goesOn(); viewport.jumpToLatest(); }}
           accessibilityRole="button"
           accessibilityLabel={viewport.newMessageCount ? `${viewport.newMessageCount} new messages. Jump to latest` : 'Jump to latest message'}
           testID="chat-new-messages"
           hitSlop={8}
         >
-          <ChevronDown size={18} color={palette.recvText} />
-          {viewport.newMessageCount > 0 ? <Text style={{ color: palette.recvText }}>{viewport.newMessageCount} new</Text> : null}
+          {viewport.newMessageCount > 0 ? <Text style={styles.jumpText}>{viewport.newMessageCount} new</Text> : null}
+          <ArrowDown size={20} strokeWidth={2.4} color={viewport.newMessageCount > 0 ? palette.mainOn : palette.recvText} />
         </Pressable>
-      )}
+      )}</View>
+      {looking ? <Text accessibilityLiveRegion="polite" style={[styles.typingRow, styles.typingText]} testID="chat-looking">Looking for the message…</Text> : null}
 
       {/* Typing indicator */}
       {typingUserIds.length > 0 && dataSaver.mayLoad('typing') && (
         <View style={styles.typingRow} testID="chat-typing" accessibilityLiveRegion="polite">
           <Text style={styles.typingText}>
-            {typingUserIds.length === 1 && dmProfile?.name
-              ? `${dmProfile.name} is typing…`
+            {typingUserIds.length === 1 && knownIdentityText(dmProfile)
+              ? `${knownIdentityText(dmProfile)} is typing…`
               : 'Someone is typing…'}
           </Text>
         </View>
@@ -2303,31 +1974,34 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
 
       {/* Waiting-for-reply banner — shown when the user's first message is pending acceptance */}
       {isWaitingForReply && (
-        <View style={styles.waitingBanner}>
-          <Clock size={14} color={palette.scheme === 'dark' ? '#F2C66D' : '#92400E'} />
-          <Text style={styles.waitingBannerText}>
-            Waiting for reply — your message is in their requests.
-          </Text>{outgoingRequestId ? <CancelRequestButton requestId={outgoingRequestId} onCancelled={() => { void reloadOutgoingRequest(); }} /> : null}
+        <View style={styles.notice}>
+          <Clock size={18} strokeWidth={2.2} color={palette.recvText} />
+          <Text style={styles.noticeText}>
+            {checkingRequest ? requestError ?? 'Checking request status…' : 'Waiting for reply. Your message is in their requests.'}
+          </Text>
+          {requestError ? <Pressable accessibilityRole="button" onPress={reloadOutgoingRequest} style={({ pressed }) => [styles.noticeBtn, pressed && pressedLook]}><Text style={styles.noticeBtnText}>Retry</Text></Pressable> : null}
+          {outgoingRequestId ? <CancelRequestButton requestId={outgoingRequestId} refreshing={refreshingRequest} isCurrent={currentRequest}
+            onCancelled={reloadOutgoingRequest} onRecheck={reloadOutgoingRequest} /> : null}
         </View>
       )}
 
       {/* Failed-send banner — sits above the composer, offers retry */}
       {sendFailed && lastSentMessage && (
-        <View style={styles.failedBanner}>
-          <AlertCircle size={14} color="#EF4444" />
-          <Text style={styles.failedBannerText} numberOfLines={1}>
+        <View style={styles.notice}>
+          <AlertCircle size={18} strokeWidth={2.3} color={palette.danger} />
+          <Text style={[styles.noticeText, styles.noticeFailed]} numberOfLines={2}>
             Failed to send: "{lastSentMessage}"
           </Text>
-          <Pressable
-            style={styles.failedRetryBtn}
+          <Pressable accessibilityRole="button"
+            style={({ pressed }) => [styles.noticeBtn, pressed && pressedLook]}
             onPress={() => {
-              const text = lastSentMessage;
+              const text = lastSentMessage; if (storedId) { void retrySend(storedId); return; }
               setSendFailed(false);
               setInput(text);
             }}
           >
-            <RefreshCw size={12} color="#EF4444" />
-            <Text style={styles.failedRetryText}>Retry</Text>
+            <RefreshCw size={16} strokeWidth={2.3} color={palette.recvText} />
+            <Text style={styles.noticeBtnText}>Retry</Text>
           </Pressable>
         </View>
       )}
@@ -2340,10 +2014,15 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         the person's own hide-AI preference is still the other condition — it is
         simply not fetched, which is where the bytes are.
       */}
-      {id && !hideAiSuggestions && !safetyQuiet && dataSaver.mayLoad('ai') && (
+      {addToPlanSuggestion && canSuggest && (
+        <AddToPlanSheet key={addToPlanSuggestion.suggestion.id}
+          intent={addToPlanSuggestion.intent} suggestion={addToPlanSuggestion.suggestion}
+          onClose={() => addToPlanSuggestion.finish(null)} onConfirm={addToPlanSuggestion.finish} />
+      )}
+      {id && canSuggest && (
         <TelegraphSuggestionTray
           threadId={id}
-          lastSentMessage={lastSentMessage}
+          messageId={suggestionMessageId}
           tripEndDate={tripData?.endDate}
           onAddToPlan={handleAddToPlan}
           onCreateMeetup={handleCreateMeetup}
@@ -2361,40 +2040,36 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
 
       {/* Media attachment preview chip — shown above compose when media is pending */}
       {mediaPicker.media && (
-        <View style={styles.attachPreviewBar}>
-          <View style={styles.attachPreviewChip}>
-            {mediaPicker.media.mediaType === 'video' ? (
-              <Text style={styles.attachPreviewIcon}>🎬</Text>
-            ) : (
-              <Text style={styles.attachPreviewIcon}>🖼️</Text>
-            )}
-            <Text style={styles.attachPreviewLabel} numberOfLines={1}>
-              {mediaPicker.state === 'uploading'
-                ? `Uploading… ${Math.round((mediaPicker.uploadProgress ?? 0) * 100)}%`
-                : mediaPicker.state === 'failed'
-                ? (mediaPicker.uploadError ?? 'Upload failed — tap retry')
-                : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
-            </Text>
-          </View>
-          <Pressable onPress={mediaPicker.clearMedia} hitSlop={8}>
-            <X size={16} color={palette.mute} />
+        <View style={styles.notice}>
+          {mediaPicker.media.mediaType === 'video'
+            ? <Film size={20} strokeWidth={2.2} color={palette.recvText} />
+            : <ImageIcon size={20} strokeWidth={2.2} color={palette.recvText} />}
+          <Text style={[styles.noticeText, styles.noticeStrong]} numberOfLines={2}>
+            {mediaPicker.state === 'uploading'
+              ? `Uploading… ${Math.round((mediaPicker.uploadProgress ?? 0) * 100)}%`
+              : mediaPicker.state === 'failed'
+              ? (mediaPicker.uploadError ?? 'Upload failed. Press Send to try again.')
+              : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
+          </Text>
+          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" style={({ pressed }) => [styles.noticeClose, pressed && pressedLook]}>
+            <X size={20} strokeWidth={2.3} color={palette.recvText} />
           </Pressable>
         </View>
       )}
 
       {replyingTo && (
-        <View style={styles.replyBar}>
-          <View style={styles.replyBarAccent} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.replyBarSender} numberOfLines={1}>
-              {replyingTo.senderName ?? 'Someone'}
+        <View style={styles.notice}>
+          <Reply size={20} strokeWidth={2.2} color={palette.recvText} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.noticeText, styles.noticeStrong]} numberOfLines={1}>
+              {senderText(replyingTo) ?? 'Someone'}
             </Text>
             <Text style={styles.replyBarBody} numberOfLines={1}>
-              {replyingTo.displayBody ?? replyingTo.body ?? ''}
+              {actionPreview(replyingTo) ?? pictureWord(replyingTo) ?? replyingTo.displayBody ?? replyingTo.body ?? ''}
             </Text>
           </View>
-          <Pressable onPress={() => setReplyingTo(null)} hitSlop={8}>
-            <X size={16} color={palette.mute} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} style={({ pressed }) => [styles.noticeClose, pressed && pressedLook]}>
+            <X size={20} strokeWidth={2.3} color={palette.recvText} />
           </Pressable>
         </View>
       )}
@@ -2403,7 +2078,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
           own availability and its own reason — an entry that cannot complete
           in this tree is shown DISABLED rather than hidden. */}
       <ComposerPlusMenu
-        gifsAvailable={gifProviderKey()!==null}
+        gifsAvailable={gifProviderKey()!==null} encrypted={isE2ee}
         visible={showPlusMenu} deprioritizeEntertainment={safetyQuiet} // §15.2: GIF is put away while safety mode is raised
         portavaTrips={{ available: tripComposer.available, onSelect: () => {
           setShowPlusMenu(false);
@@ -2423,40 +2098,43 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       />
 
       {tripComposer.intent ? <PortavaTripShareSheet key={tripComposer.intent.generation}
-        intent={tripComposer.intent} onClose={tripComposer.close} onSent={tripComposer.sent} /> : null}
+        intent={tripComposer.intent} onClose={tripComposer.close} onSent={tripComposer.sent} attempts={eventShares} /> : null}
 
       {/* §6.2 VOICE. Mounted beside the + menu because it IS a composer
           affordance; it writes through its own route (see voiceApi.ts). */}
       <VoiceRecorderSheet
         visible={showVoiceRecorder}
         threadId={id ?? ''}
-        replyToId={replyingTo?.id ?? null}
+        replyToId={replyingTo?.id ?? null} encrypted={chatEncrypted}
         onClose={() => setShowVoiceRecorder(false)}
-        onSent={() => { setReplyingTo(null); void reload(); }}
+        onSent={(repliedTo) => { setReplyingTo((now) => (now?.id === repliedTo ? null : now)); sheetSent(); void reload(); }} onUnconfirmed={() => void reload()}
       />
 
-      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} onClose={()=>setShowGifPicker(false)} onSent={()=>void reload()}/>
+      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} encrypted={chatEncrypted} onClose={()=>setShowGifPicker(false)} onSent={()=>{sheetSent();void reload();}} onUnconfirmed={()=>void reload()}/>
 
       <TypedComposePrompt
         kind={typedCompose} initialLocation={locationDraft}
         authorId={userId ?? null}
         onCancel={() => { setTypedCompose(null); setLocationDraft(null); }}
-        onSubmit={async (kind: SendableKind, payload: unknown) => {
-          setTypedCompose(null); setLocationDraft(null); const servedByMeetAt = locationDraft !== null; // §45 G320: only the "meet at" bar pre-fills this sheet
-          if (!id) return;
-          const res = await sendTypedMessage(id, kind, payload); if (servedByMeetAt) reportMeetAtSend(res.ok); reportThreadSend(id, res.ok); // §45 G320 (no-op without consent)
-          if (!res.ok) {
-            Alert.alert('Could not send', res.message ?? 'Please try again.');
-            return;
-          }
-          await reload();
+        onSubmit={async (kind: SendableKind, payload: unknown, cancelled) => {
+          const servedByMeetAt = locationDraft !== null; const wrote = writes(); // §45 G320: only the "meet at" bar pre-fills this sheet
+          if (!id) return true;
+          const res = await sendTypedFromChat(id, kind, payload, chatEncrypted, cancelled); const ok = res.state === 'sent'; if (servedByMeetAt) reportMeetAtSend(ok); reportThreadSend(id, ok); // §45 G320 (no-op without consent)
+          // One without a confirmation may be in the chat already.
+          if (res.state === 'sent' && !res.earlier) wrote(); if (res.state === 'sent' || res.state === 'unconfirmed') void reload();
+          if (res.state === 'sent') { if (res.earlier) { showAlert('Already in the chat', res.earlier, [{ text: 'OK', onPress: () => tellOtherShares(res.otherShares, () => void reload(), false) }]); return false; } if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload()); else tellOtherShares(res.otherShares, () => void reload()); return true; }
+          tellNotSent(res, id);
+          return res.state === 'ended'; // false: the sheet stays open and keeps the words
         }}
       />
 
-      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)} /><ContentDrawerSheet
+      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={reload} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
+        onOpenAskHit={openDrawerMessage} /><ContentDrawerSheet
+        key={showContentDrawer ? 'open' : 'closed'}
+        onOpenMessage={(messageId) => closeThenRun(() => setShowContentDrawer(false), () => openDrawerMessage(messageId))}
         visible={showContentDrawer}
         threadId={id ?? ''}
-        onClose={() => setShowContentDrawer(false)} onAsk={() => { setShowContentDrawer(false); setShowAsk(true); }}
+        onClose={() => setShowContentDrawer(false)} onAsk={() => closeThenRun(() => setShowContentDrawer(false), () => setShowAsk(true))}
       />
 
       {/* Startup checks availability only. Opening Recap reads its current content. */}
@@ -2476,81 +2154,74 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         }}
       />
 
-      <MeetAtActionBar draft={input} onPick={(d) => { setLocationDraft(d); setTypedCompose('LOCATION'); }} onShareObject={id ? (o, label) => confirmShareObject(id, o, label) : undefined} /><View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <MeetAtActionBar draft={input} allowed={draftMayLeavePhone(conversationProjection)} onPick={(d) => { setLocationDraft(d); setTypedCompose('LOCATION'); }} onShareObject={id ? (o, label) => confirmShareObject(id, o, label, eventShares) : undefined} /><View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 10) }]}><View style={[styles.field, fieldRing(palette, composing)]}>
         {/* Media attachment button */}
-        <Pressable
-          style={styles.composeIconBtn}
+        <RoundButton
+          tone="raised"
           onPress={() => setShowPlusMenu(true)}
-          hitSlop={6}
-          accessibilityRole="button"
           accessibilityLabel="Add to this message"
           testID="telegraph-composer-plus"
         >
-          <Paperclip size={18} color={mediaPicker.media ? palette.operational : palette.mute} />
-        </Pressable>
+          <Plus size={22} strokeWidth={2.4} color={palette.recvText} />
+        </RoundButton>
 
-        {/* Plan meetup button */}
-        {isAcceptedMember && (
-          <Pressable style={styles.composeIconBtn} onPress={handlePlanMeetupButton} hitSlop={6}>
-            <CalendarClock size={18} color={palette.operational} />
-          </Pressable>
-        )}
-
-        {/* Discovery card stub */}
-        {false ? <Pressable style={styles.composeIconBtn} hitSlop={6}>
-          <Compass size={18} color={palette.mute} />
-          </Pressable> : null}
-
-        {/* Ask Compass chip — gated by COMPASS_TELEGRAPH feature flag */}
-        {compassTelegraphEnabled === true && !safetyQuiet && ( // §15.2: Ask Compass is entertainment, held away for the whole of a raised safety mode
-          <Pressable
-            style={styles.composeIconBtn}
-            onPress={() => setShowCompassTray(true)}
-            hitSlop={6}
-            accessibilityLabel="Ask Compass for recommendations"
-          >
-            <Bot size={18} color={palette.operational} />
-          </Pressable>
-        )}
-
-        <MentionInput
+        <MentionInput warningColor={palette.danger}
           ref={mentionRef}
-          style={[styles.inputField, isWaitingForReply && { opacity: 0.45 }]}
-          placeholder={isWaitingForReply ? 'Waiting for reply…' : 'Write a Telegraph…'}
-          placeholderTextColor={palette.faint}
+          numberOfLines={grows.numberOfLines} onLayout={grows.onLayout}
+          style={[styles.inputField, headerWidth < 350 && styles.inputTight, grows.style, isWaitingForReply && { opacity: 0.6 }]}
+          placeholder={checkingRequest ? 'Request status unavailable' : isWaitingForReply ? 'Waiting for reply…' : 'Write a Telegraph…'}
+          placeholderTextColor={palette.mute}
           value={input}
           onChangeText={(text) => { setInput(text); notifyTyping(text.trim().length > 0 && dataSaver.mayLoad('typing')); }}
-          onBlur={() => notifyTyping(false)}
+          onFocus={() => setComposing(true)} onBlur={() => { setComposing(false); notifyTyping(false); }}
           onSubmitEditing={handleSend}
           returnKeyType="send"
-          editable={!sending && !isWaitingForReply}
+          editable={!sendBusy && !isWaitingForReply}
           multiline
-          surface="message"
+          surface="message" mayAskServer={draftMayLeavePhone(conversationProjection)}
           onSuggestionsChange={(items, isLoading, trigger) => {
             setMentionSuggestions(items);
             setMentionLoading(isLoading);
             setMentionVisible(!!trigger && (items.length > 0 || isLoading));
           }}
         />
+        {/* While something is being written the field belongs to the words. Before that, two shortcuts stand in it. */}
+        {input.length === 0 && (
+          <>
+            {/* Plan meetup button */}
+            {isAcceptedMember && (
+              <RoundButton tone="plain" style={styles.fieldTool} onPress={handlePlanMeetupButton} accessibilityLabel="Plan a meetup">
+                <CalendarClock size={21} strokeWidth={2.2} color={palette.recvText} />
+              </RoundButton>
+            )}
+            {/* Ask Compass chip — gated by COMPASS_TELEGRAPH feature flag */}
+            {compassTelegraphEnabled === true && !safetyQuiet && ( // §15.2: Ask Compass is entertainment, held away for the whole of a raised safety mode
+              <RoundButton tone="plain" style={styles.fieldTool} onPress={() => setShowCompassTray(true)} accessibilityLabel="Ask Compass for recommendations">
+                <Compass size={21} strokeWidth={2.2} color={palette.recvText} />
+              </RoundButton>
+            )}
+          </>
+        )}
         <Animated.View
           style={{
-            transform: [{ scale: sendAnim.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }],
-            opacity: sendAnim.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+            transform: [{ scale: sendAnim.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }],
           }}
         >
-          <Pressable
-            style={[styles.sendBtn, (hasInput && !sending && !isWaitingForReply) ? styles.sendBtnActive : styles.sendBtnDisabled]}
+          <RoundButton
+            tone={hasInput && !sendBusy && !isWaitingForReply ? 'main' : 'plain'}
             onPress={handleSend}
-            disabled={!hasInput || sending || isWaitingForReply}
+            accessibilityLabel="Send message" hitSlop={2}
+            accessibilityState={{ busy: sendBusy }}
+            disabled={!hasInput || sendBusy || isWaitingForReply}
           >
-            {sending ? (
-              <ActivityIndicator size="small" color={palette.sentText} />
+            {sendBusy ? (
+              <ActivityIndicator size="small" color={palette.recvText} />
             ) : (
-              <Send size={16} color={hasInput ? palette.sentText : palette.faint} />
+              <ArrowUp size={22} strokeWidth={2.6} color={hasInput && !isWaitingForReply ? palette.mainOn : palette.faint} />
             )}
-          </Pressable>
+          </RoundButton>
         </Animated.View>
-      </View>
+      </View></View>
 
       {/* Meetup creation sheet — triggered by button or Telegraph suggestion */}
       {meetupSheetCtx && (
@@ -2560,13 +2231,13 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
           initialTitle={meetupSheetCtx.initialTitle}
           initialLocation={meetupSheetCtx.initialLocation}
           onDismiss={() => setMeetupSheetCtx(null)}
-          onCreated={(meetup) => {
+          onCreated={(meetup, closed) => {
             if (!id) return;
             const isScoped = Boolean(meetupSheetCtx?.tripId || meetupSheetCtx?.circleOwnerId);
-            if (isScoped) {
+            if (isScoped || closed) { // closed while it was being created: the person was told, and no card follows
               reload();
             } else {
-              send(JSON.stringify({
+              const card = JSON.stringify({
                 type: 'meetup_card',
                 meetupId: meetup.id,
                 title: meetup.title,
@@ -2574,7 +2245,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
                 approximateDate: meetup.approximateDate ?? undefined,
                 timeBlock: meetup.timeBlock ?? undefined,
                 plannedByName,
-              }), { msgType: 'system', subtype: 'meetup' });
+              }); const wrote = writes(); wrote(); if (draftMayLeavePhone(conversationProjection)) void send(card, { msgType: 'system', subtype: 'meetup' }); else void newMeetupIntoChat(id, card, meetup, { encrypted: chatEncrypted, chatOpen: () => activeRoute.current }).then(() => { wrote(); reload(); });
             }
           }}
         />
@@ -2585,40 +2256,47 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
       <ThreadSafetySheet
         visible={showSafetySheet}
         onClose={() => setShowSafetySheet(false)}
-        threadType={(threadType as 'direct' | 'trip' | 'circle' | 'group' | 'rent_buddy_booking') ?? 'direct'}
+        threadType={threadType} tools={settingsTools}
         onAddPeople={threadType === 'direct' && !isE2ee && flagEnabled('telegraph_dm_group_formation_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'add' } } as never) : undefined}
-        onManageGroup={isGroupThread && flagEnabled('telegraph_group_controls_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'manage' } } as never) : undefined}
+        onManageGroup={isGroupThread && threadType !== 'event' && flagEnabled('telegraph_group_controls_enabled') ? () => closeThenNavigate(() => setShowSafetySheet(false), { pathname: '/messages/conversation-tools', params: { threadId: id, mode: 'manage' } } as never) : undefined}
         otherUserId={otherUserId}
         isMuted={threadIsMuted}
         onToggleMute={async () => {
           const next = !threadIsMuted;
           const r = await muteThread(id ?? '', next); // the toggle shows what the server holds, not what was asked
-          if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', r.message ?? 'Nothing was changed. Please try again.');
+          if (r.ok) setThreadIsMuted(r.data?.muted ?? next); else { readMute(); Alert.alert(next ? 'Could not mute' : 'Could not unmute', errorCopy(r.message, 'Nothing was changed. Please try again.', UNCONFIRMED_CHANGE)); }
         }}
         hideAiSuggestions={hideAiSuggestions}
         onToggleHideAi={toggleHideAiSuggestions}
         onBlock={isDirect && otherUserId ? async () => {
+          if (!telegraphHeader.isCurrent()) return;
           setShowSafetySheet(false);
           setBlockingUser(true);
-          const blocked = await blockUser(otherUserId); // a block that failed must not look like one
+          const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; // a block that failed must not look like one
           setBlockingUser(false);
           if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error));
         } : undefined}
-        onLeave={!isDirect ? async () => {
+        onLeave={isGroupThread ? async () => {
+          if (!telegraphHeader.isCurrent()) return;
           await clearTelegraphSuggestionsCache(id ?? '');
-          const left = await leaveThread(id ?? ''); // leave the screen only once the server has let you go
-          if (left.ok) router.replace('/messages'); else Alert.alert('Could not leave', left.message ?? 'You are still in this conversation. Please try again.');
+          if (!telegraphHeader.isCurrent()) return;
+          const left = await leaveThread(id ?? '');
+          if (!telegraphHeader.isCurrent()) return; // leave the screen only once the server has let you go
+          if (left.ok) router.replace('/messages'); else Alert.alert(...leaveFailedCopy(left, 'Could not leave', 'You are still in this conversation.'));
         } : undefined}
         onDeleteForMe={isDirect ? async () => {
           // Direct threads only: leaving a DM removes it from your inbox
           // without affecting the other person. Group threads already have
           // "Leave group" — a second identical destructive item was misleading.
+          if (!telegraphHeader.isCurrent()) return;
           await clearTelegraphSuggestionsCache(id ?? '');
-          const left = await leaveThread(id ?? ''); // remove it only once the server has
-          if (left.ok) router.replace('/messages'); else Alert.alert('Could not delete', left.message ?? 'The conversation is still in your inbox. Please try again.');
+          if (!telegraphHeader.isCurrent()) return;
+          const left = await leaveThread(id ?? '');
+          if (!telegraphHeader.isCurrent()) return; // remove it only once the server has
+          if (left.ok) router.replace('/messages'); else Alert.alert(...leaveFailedCopy(left, 'Could not delete', 'The conversation is still in your inbox.'));
         } : undefined}
         onReport={async (reason: string) => {
-          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? 'Report submitted' : 'Report not sent', r.ok ? 'Thank you — our team will review this conversation.' : (r.message ?? 'Nothing was filed. Please try again.'));
+          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? 'Report submitted' : 'Report not sent', r.ok ? 'Thank you. Our team will review this conversation.' : errorCopy(r.message, 'Nothing was filed. Please try again.', UNCONFIRMED_CHANGE));
         }}
       />
 
@@ -2628,19 +2306,21 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         mine={actionMsgMine}
         threadId={id ?? undefined}
         onClose={() => setActionMsg(null)}
+        onCancel={() => {
+          if (actionTrigger.current) actionFocus.request(actionTrigger.current);
+          setActionMsg(null);
+        }}
+        onDismiss={actionFocus.onDismiss}
         onDeleteForMe={handleDeleteForMe}
         onReply={(msg) => { setReplyingTo(msg); setActionMsg(null); }}
         onSave={(msg) => {
           if (!id) return;
-          saveMessage(id, msg.id).then((r) => {
-            if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
-            else Alert.alert('Error', r.message ?? 'Could not save message.');
-          });
+          keepMessage(id, msg.id);
         }}
-        onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { setBlockingUser(true); const blocked = await blockUser(otherUserId); setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
+        onUnsent={(unsent) => readAgain.current(unsent)} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}
         onForwardPermission={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'permission' } } as never) : undefined}
-        receipt={actionMsgReceipt}
+        receipt={actionMsgMine && actionMsg ? receiptForLongPress(actionMsg) : null}
       />
 
       {/* Per-thread translation settings */}
@@ -2648,14 +2328,9 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
         visible={showTranslationSheet}
         autoTranslate={autoTranslate}
         showOriginalFirst={defaultShowOriginal}
-        onChangeAutoTranslate={(v) => {
-          setThreadAutoTranslate(v);
-          saveThreadTranslationPrefs(v, threadShowOriginal ?? langSettings?.show_original_messages ?? false);
-        }}
-        onChangeShowOriginalFirst={(v) => {
-          setThreadShowOriginal(v);
-          saveThreadTranslationPrefs(threadAutoTranslate ?? langSettings?.auto_translate_messages ?? true, v);
-        }}
+        saveFailed={preferences.saveFailed}
+        onChangeAutoTranslate={v => preferences.save('autoTranslate', v)}
+        onChangeShowOriginalFirst={v => preferences.save('showOriginal', v)}
         onClose={() => setShowTranslationSheet(false)}
       />
 
@@ -2666,8 +2341,8 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
           threadId={id}
           onDismiss={() => setShowCompassTray(false)}
           onShareCard={async (card: CompassTelegraphCard) => {
-            setShowCompassTray(false);
-            if (!id) return;
+            setShowCompassTray(false); const wrote = writes();
+            if (!id || !compassShareRef(card)) return;
             const payload = JSON.stringify({
               type:        'compass_card',
               id:          card.id,
@@ -2678,7 +2353,7 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
               description: card.description,
               imageUrl:    card.imageUrl,
             });
-            await sendMessage(id, payload, { msgType: 'system', subtype: 'compass_card' });
+            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }, { chatOpen: () => activeRoute.current, encrypted: chatEncrypted, encryptedText: () => encryptedShareText(compassShareRef(card), card.title ?? '') }); if (sent.state !== 'sent') tellNotSent(sent, id); else wrote();
             reload();
           }}
         />
@@ -2687,373 +2362,129 @@ export default function TelegraphThread() { const { palette, styles } = useTeleg
   );
 }
 
-// census T123/T124: the scheme's colours. Ordinary emphasis — the trip badge,
-// quick actions, translation toggles, attachments, receipts — is the operational
-// teal; §11.1 keeps vermilion for safety and urgent change only.
+// census T123/T124: the scheme's colours. Ordinary controls are ink (`main`), how far a message has got is the
+// operational teal; §11.1 keeps vermilion for safety and urgent change only.
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: p.surface },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  errText: { ...t.body, color: p.mute },
-  emptyText: { ...t.small, color: p.mute },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 18 },
+  errText: { ...say.words, color: p.recvText, textAlign: 'center' },
+  emptyText: { ...say.title, color: p.recvText, textAlign: 'center' },
+  tryAgain: { marginTop: 18, minHeight: 50, borderRadius: 25, paddingHorizontal: 26, justifyContent: 'center', backgroundColor: p.main },
+  tryAgainText: { ...say.button, fontSize: 16, lineHeight: 20, color: p.mainOn },
 
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: p.haze,
-    backgroundColor: p.surfaceRaised,
-  },
-  backBtn: { padding: 4 },
-  headerIconBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: p.operational,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  headerMeta: { flex: 1 },
-  headerName: { ...t.bodyStrong, color: p.recvText, fontWeight: '700' },
-  headerTagRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2, gap: 3 },
-  headerTag: { ...t.stamp, fontFamily: 'Courier', color: p.mute, fontSize: 10, letterSpacing: 0.4 },
-
-  senderLabel: {
-    ...t.small,
-    color: p.mute,
-    fontSize: 11,
-    fontFamily: 'Courier',
-    marginBottom: 2,
-    marginLeft: 2,
-  },
-
-  list: { paddingHorizontal: space.lg, paddingVertical: space.md },
-
-  bubbleRow: { alignSelf: 'flex-start', maxWidth: '82%' },
-  bubbleRowMine: { alignSelf: 'flex-end' },
-
-  bubble: { borderRadius: TG_SPACING.bubbleRadius, paddingHorizontal: 13, paddingTop: 8, paddingBottom: 6 },
-  bubbleOther: {
-    backgroundColor: p.recvBubble,
-    borderWidth: 1,
-    borderColor: p.recvBorder,
-    borderBottomLeftRadius: TG_SPACING.bubbleTail,
-  },
-  bubbleMine: { backgroundColor: p.sentBubble, borderBottomRightRadius: TG_SPACING.bubbleTail },
-  // Middle-of-group bubbles keep fully rounded corners (no tail)
-  bubbleOtherMid: { borderBottomLeftRadius: TG_SPACING.bubbleRadius },
-  bubbleMineMid: { borderBottomRightRadius: TG_SPACING.bubbleRadius },
-
-  bubbleText: { ...t.body, color: p.recvText, lineHeight: 21, flexShrink: 1, flexWrap: 'wrap' },
-  bubbleTextMine: { color: p.sentText },
-
-  bubbleTime: {
-    ...t.stamp,
-    fontFamily: 'Courier',
-    color: p.faint,
-    fontSize: 10,
-    marginTop: 2,
-    textAlign: 'right',
-  },
-  bubbleTimeMine: { color: p.sentTextMute },
-
-  transPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    alignSelf: 'flex-start',
-    backgroundColor: p.chipFill,
-    borderRadius: radius.pill,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  transPillMine: { backgroundColor: 'rgba(255,255,255,0.14)' },
-
-  jumpFab: {
-    position: 'absolute',
-    right: space.lg,
-    bottom: 130,
-    minWidth: avatar.s40, height: avatar.s40, paddingHorizontal: space.sm, flexDirection: 'row', gap: 4,
-    borderRadius: avatar.s40 / 2,
-    backgroundColor: p.surfaceRaised,
-    borderWidth: 1,
-    borderColor: p.hairline,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#11110F',
-    shadowOpacity: 0.14,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-
-  translationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 4,
-  },
-
-  translationFlash: {
-    borderRadius: radius.lg,
-    backgroundColor: p.operational + '28',
-  },
-
-  transLabel: {
-    fontSize: 10,
-    color: p.mute,
-    fontFamily: 'Courier',
-    letterSpacing: 0.2,
-    flexShrink: 1,
-  },
-  transLabelMine: { color: 'rgba(255,255,255,0.75)' },
-
-  transToggle: {
-    fontSize: 10,
-    color: p.operational,
-    fontFamily: 'Courier',
-    textDecorationLine: 'underline',
-  },
-  transToggleMine: { color: p.sentText + 'CC' },
-  transRetryRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  transRetry: { fontSize: 11, color: p.operational, textDecorationLine: 'underline' },
-
-  transUnavailable: {
-    fontSize: 10,
-    color: p.mute,
-    fontFamily: 'Courier',
-    fontStyle: 'italic',
-    letterSpacing: 0.2,
-    marginTop: 4,
-  },
-
-  replyBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    backgroundColor: p.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.haze,
-  },
-  replyBarAccent: { width: 3, height: 32, borderRadius: 2, backgroundColor: p.operational },
-  replyBarSender: { ...t.stamp, color: p.operational, fontWeight: '600', marginBottom: 1 },
-  replyBarBody: { ...t.small, color: p.mute, fontSize: 12 },
-
-  // Media attach preview bar
-  attachPreviewBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    backgroundColor: p.surfaceRaised,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.haze,
-  },
-  attachPreviewChip: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: p.operational + '12',
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: p.operational + '30',
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-  },
-  attachPreviewIcon: { fontSize: 14 },
-  attachPreviewLabel: { ...t.small, color: p.operational, fontSize: 12, flex: 1 },
-
-  // Media picker sheet
-  pickerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  pickerSheet: {
-    backgroundColor: p.surfaceRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingTop: space.sm,
-    gap: 2,
-  },
-  pickerHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: p.haze, alignSelf: 'center', marginBottom: space.md },
-  pickerTitle: { ...t.bodyStrong, color: p.recvText, fontWeight: '700', fontSize: 15, marginBottom: space.sm },
-  pickerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.haze,
-  },
-  pickerRowIcon: { fontSize: 20 },
-  pickerRowLabel: { ...t.body, color: p.recvText },
-  pickerCancelRow: { paddingVertical: 14, alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.haze, marginTop: 4 },
-  pickerCancelLabel: { ...t.body, color: p.mute },
-
-  replyQuote: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    backgroundColor: p.chipFill,
-    borderRadius: radius.sm,
-    padding: 6,
-    marginBottom: 4,
-  },
-  replyQuoteMine: { backgroundColor: 'rgba(255,255,255,0.18)' },
-  replyQuoteAccent: { width: 3, borderRadius: 2, alignSelf: 'stretch', backgroundColor: p.operational },
-  replyQuoteSender: { ...t.stamp, color: p.operational, fontWeight: '600', marginBottom: 1 },
-  replyQuoteBody: { ...t.small, color: p.recvText, fontSize: 12, lineHeight: 16 },
-
-  compose: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: p.haze,
-    backgroundColor: p.surfaceRaised,
-  },
-  inputField: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 120, // ~5 lines
-    backgroundColor: p.surface,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: p.hairline,
-    paddingHorizontal: space.lg,
-    paddingVertical: 9,
-    ...t.body,
-    color: p.recvText,
-  },
-  // DM avatar in header
+  // The bar above the conversation: the way back, a face, the name and one line of state
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingBottom: 10, backgroundColor: p.surface },
+  headerIconBadge: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: p.soft, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  headerMeta: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
+  headerName: { ...say.name, fontSize: 18, lineHeight: 22, color: p.recvText, flexShrink: 1 },
+  headerTag: { ...say.small, color: p.mute },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
   dmAvatarWrap: { flexShrink: 0 },
 
-  // Header right-side action row
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
-  headerIconBtn: { padding: 5 },
+  // The conversation: one column over the whole page, and not wider than a line one can read
+  list: { flexGrow: 1, width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 4, paddingBottom: 14 },
+  /** The messages and the button to the newest one: it floats over their end, whatever stands below them (an answer, a picture to send, a field of six lines). */ listPlace: { flexGrow: 1, flexShrink: 1 },
+  bubbleRow: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'flex-end', maxWidth: '92%' },
+  bubbleRowMine: { alignSelf: 'flex-end', justifyContent: 'flex-end' },
+  rowSaid: { flexShrink: 1, minWidth: 0 },
+  face: { width: avatar.s38, marginBottom: 20 },
+  senderLabel: { ...say.small, fontWeight: '700', color: p.mute, marginBottom: 4, marginLeft: 14 },
 
-  // Quick-action bar (trip/circle)
-  quickBar: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.haze, backgroundColor: p.surfaceRaised },
-  quickBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: p.operational + '55', backgroundColor: p.operational + '0A' },
-  quickBtnText: { ...t.small, color: p.operational, fontSize: 11, fontWeight: '600' },
+  said: { flexDirection: 'row', alignItems: 'center' },
+  saidMine: { flexDirection: 'row-reverse' },
+  bubble: { flexShrink: 1, borderRadius: bubble.radius, paddingHorizontal: 15, paddingVertical: 10, overflow: 'hidden' },
+  bubbleOther: { backgroundColor: p.recvBubble, borderBottomLeftRadius: bubble.tail },
+  bubbleMine: { backgroundColor: p.sentBubble, borderBottomRightRadius: bubble.tail },
+  // What one person says in a row is joined: close corners on their side, and the tail only on the last
+  bubbleOtherNext: { borderTopLeftRadius: bubble.joined },
+  bubbleMineNext: { borderTopRightRadius: bubble.joined },
+  bubbleOtherMid: { borderBottomLeftRadius: bubble.joined },
+  bubbleMineMid: { borderBottomRightRadius: bubble.joined },
+  bubbleGone: { backgroundColor: p.soft, borderBottomLeftRadius: bubble.radius },
+  goneText: { ...say.body, color: p.mute },
 
-  // Read receipt
-  receiptRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
-  readerAvatarRow: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
-  receiptSent: { fontSize: 10, color: p.operational, fontFamily: 'Courier' },
-  receiptFailRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  receiptFail: { fontSize: 10, color: '#EF4444', fontFamily: 'Courier' },
+  bubbleText: { ...say.words, color: p.recvText, flexShrink: 1, flexWrap: 'wrap' },
+  bubbleTextMine: { color: p.sentText },
 
-  deliveryRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
-  deliverySending: { fontSize: 10, color: p.mute, fontFamily: 'Courier' },
-  deliverySent: { fontSize: 10, color: p.operational, fontFamily: 'Courier' },
-  deliveryFailed: { fontSize: 10, color: '#EF4444', fontFamily: 'Courier', fontWeight: '600' },
+  // The small quiet line under what was said: when, and how far your own has got
+  foot: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 8, marginTop: 4, paddingHorizontal: 14 },
+  footMine: { alignSelf: 'flex-end', justifyContent: 'flex-end', paddingHorizontal: 6 },
+  footFailed: { minHeight: 44, columnGap: 6 },
+  deliverySending: { ...say.tiny, color: p.mute },
+  deliveryFailed: { ...say.small, color: p.danger, fontWeight: '700' },
+  deliveryStop: { ...say.small, color: p.recvText, fontWeight: '700' },
+  readerAvatarRow: { flexDirection: 'row', alignItems: 'center' },
+  readerNext: { marginLeft: -5 },
 
-  typingRow: {
-    paddingHorizontal: space.lg,
-    paddingVertical: 5,
-    backgroundColor: p.surface,
+  translationRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10, rowGap: 4, marginTop: 7 },
+  translationFlash: { backgroundColor: p.operational + '28' },
+  transPill: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  transLabel: { ...say.tiny, color: p.mute, flexShrink: 1 },
+  transToggle: { ...say.small, fontWeight: '700', color: p.recvText },
+  transRetryRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 7 },
+  transRetry: { ...say.small, fontWeight: '700', color: p.recvText },
+  transUnavailable: { ...say.tiny, color: p.mute },
+
+  replyQuote: { backgroundColor: p.scheme === 'dark' ? p.chipFill : p.surface, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 7, marginHorizontal: -5 },
+  replyQuoteMine: { backgroundColor: 'rgba(255,255,255,0.15)' },
+  replyQuoteSender: { ...say.small, color: p.recvText, fontWeight: '700', marginBottom: 1 },
+  replyQuoteBody: { ...say.small, fontSize: 14, lineHeight: 18, color: p.mute },
+  replyQuoteBodyMine: { color: p.sentTextMute },
+
+  jumpFab: {
+    position: 'absolute', right: 16, bottom: 12, minWidth: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
+    paddingHorizontal: 12, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: p.surfaceRaised,
+    shadowColor: '#141416', shadowOpacity: 0.16, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 5,
   },
-  typingText: { ...t.small, color: p.mute, fontSize: 11, fontStyle: 'italic' },
+  jumpFabNew: { backgroundColor: p.main },
+  jumpText: { ...say.button, color: p.mainOn },
 
-  // Composer icon buttons (attach, meetup, discovery, ai)
-  composeIconBtn: { width: 32, height: 38, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  typingRow: { paddingHorizontal: 26, paddingVertical: 6, backgroundColor: p.surface },
+  typingText: { ...say.small, color: p.mute },
 
-  // Waiting-for-reply banner above the composer
-  waitingBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: space.lg,
-    paddingVertical: 7,
-    backgroundColor: p.scheme === 'dark' ? '#3A3016' : '#FFFBEB',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.scheme === 'dark' ? '#6B5A1E' : '#FDE68A',
-  },
-  waitingBannerText: { ...t.small, color: p.scheme === 'dark' ? '#F2C66D' : '#92400E', flex: 1, fontSize: 11 },
+  // What stands over the message field: a waiting request, a message that was not sent, a picture to send, a reply
+  notice: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginTop: 8, borderRadius: 20, paddingLeft: 16, paddingRight: 8, paddingVertical: 8, backgroundColor: p.soft },
+  noticeAbove: { marginTop: 0, marginBottom: 8, paddingRight: 16 },
+  noticeText: { ...say.small, fontSize: 14, lineHeight: 19, color: p.recvText, flex: 1 },
+  noticeStrong: { fontWeight: '700' },
+  noticeFailed: { color: p.danger, fontWeight: '600' },
+  noticeBtn: { minHeight: 44, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, backgroundColor: p.surfaceRaised },
+  noticeBtnText: { ...say.button, fontSize: 14, lineHeight: 18, color: p.recvText },
+  noticeClose: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center' },
+  replyBarBody: { ...say.small, fontSize: 14, lineHeight: 18, color: p.mute },
 
-  // Failed-send banner above the composer
-  failedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: space.lg,
-    paddingVertical: 7,
-    backgroundColor: p.scheme === 'dark' ? '#3A1F1F' : '#FEF2F2',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.scheme === 'dark' ? '#6B2B2B' : '#FECACA',
-  },
-  failedBannerText: { ...t.small, color: '#EF4444', flex: 1, fontSize: 11 },
-  failedRetryBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, borderWidth: 1, borderColor: p.scheme === 'dark' ? '#6B2B2B' : '#FECACA' },
-  failedRetryText: { ...t.stamp, color: '#EF4444', fontSize: 10, fontWeight: '600' },
-
-  sendBtn: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, alignItems: 'center', justifyContent: 'center' },
-  sendBtnActive: { backgroundColor: p.sentBubble },
-  sendBtnDisabled: { backgroundColor: p.haze },
+  // The message field: one rounded ground with the plus, the words and the way to send them
+  compose: { paddingHorizontal: 10, paddingTop: 8, backgroundColor: p.surfaceRaised, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  field: { minHeight: 54, flexDirection: 'row', alignItems: 'flex-end', gap: 2, padding: 5, borderRadius: 27, backgroundColor: p.soft },
+  fieldTool: { width: avatar.s40 },
+  inputField: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 132 /* ~5 lines */, paddingHorizontal: 10, paddingVertical: 11, backgroundColor: 'transparent', ...say.words, ...ownRing, lineHeight: Platform.OS === 'web' ? 22 : undefined, color: p.recvText },
+  /** The hint fits on one line beside three buttons on the narrowest phones. */
+  inputTight: { paddingHorizontal: 5, fontSize: 16, letterSpacing: -0.4 },
 });
 
-const makeAddToPlanStyles = (p: TelegraphPalette) => StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
-  sheet: {
-    backgroundColor: p.surfaceRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: space.xl,
-    paddingBottom: 40,
-    gap: space.sm,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: p.haze,
-    alignSelf: 'center',
-    marginBottom: space.md,
-  },
-  title: { ...t.heading, color: p.recvText, fontWeight: '700', fontSize: 18 },
-  subtitle: { ...t.body, color: p.mute, fontSize: 13 },
-  sectionLabel: { ...t.stamp, fontFamily: 'Courier', fontSize: 11, color: p.mute, marginTop: space.md, letterSpacing: 0.5 },
-  tripOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.sm },
-  tripName: { ...t.body, color: p.recvText },
-  radioBtn: {
-    width: icon.s22, height: icon.s22,
-    borderRadius: icon.s22 / 2,
-    borderWidth: 2,
-    borderColor: p.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioBtnSelected: { backgroundColor: p.operational, borderColor: p.operational },
-  hint: { ...t.small, color: p.mute, fontSize: 12 },
-  input: {
-    backgroundColor: p.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: p.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
-    ...t.body,
-    color: p.recvText,
-  },
-  confirmBtn: {
-    marginTop: space.md,
-    backgroundColor: p.operational,
-    borderRadius: radius.md,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  confirmLabel: { ...t.bodyStrong, color: p.operationalOn, fontWeight: '700' },
-  cancelBtn: { paddingVertical: 10, alignItems: 'center' },
-  cancelLabel: { ...t.body, color: p.mute },
-});
+/** The nearest message above this one that is still there. */
+function rowBefore(rows: readonly ({ _t: 'day' } | { _t: 'msg'; data: Message })[], id: string | undefined): string | null {
+  for (let i = id ? rows.findIndex(row => row._t === 'msg' && row.data.id === id) - 1 : -1; i >= 0; i--) {
+    const row = rows[i]!;
+    if (row._t === 'msg' && !row.data.deleted) return row.data.id;
+  }
+  return null;
+}
+
+type Seen = { viewableItems: ViewToken[] };
+/** Where a list stands: `most` is as far as it can scroll. */
+type Stand = { y: number; most: number; content: number };
+const NOT_DRAWN: Stand = { y: 0, most: 0, content: 0 };
+function standOf({ contentOffset: { y }, contentSize, layoutMeasurement }: NativeScrollEvent): Stand {
+  return { y, most: contentSize.height - layoutMeasurement.height, content: contentSize.height };
+}
+/**
+ * Where a list that does not keep its end stands now, or null when the reader moved it there. A list nobody touches moves
+ * too, as when the keyboard opens or a row gets higher: it goes up when it can no longer scroll that far, and a browser
+ * moves it by what the rows above it have grown, which is some or all of what the content has. Any other scroll is the reader's.
+ */
+function leftAlone(from: Stand, now: Stand): Stand | null {
+  const stays = Math.min(from.y, now.most), grown = from.content && now.content - from.content, carried = from.y + grown;
+  if (now.y < Math.min(stays, carried) - 40 || now.y > Math.max(stays, carried) + 40) return null;
+  return now.most !== from.most || grown !== 0 ? now : from; // small moves of the reader's add up
+}

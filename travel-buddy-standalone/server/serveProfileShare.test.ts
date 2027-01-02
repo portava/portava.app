@@ -20,7 +20,7 @@ const require2 = createRequire(import.meta.url);
 process.env.API_ORIGIN = "https://api.test";
 const { serveProfileSharePage, fetchProfileCard } = require2("./serve.js");
 
-const APP_NAME = "Travel Buddy";
+const APP_NAME = "Rumazi";
 const GENERIC_TITLE = `${APP_NAME} Passport`;
 const GENERIC_DESC = "A traveler&#39;s passport of trips, stamps &amp; postcards.";
 const GENERIC_IMAGE = "https://api.test/api/users/_/og-image.png";

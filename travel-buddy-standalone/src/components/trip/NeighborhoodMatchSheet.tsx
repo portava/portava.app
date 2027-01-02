@@ -5,24 +5,29 @@
  * Step 2 — Ranked areas: neighborhood cards with compass pick highlighted,
  *           OSM disclaimer, and "Check this location" CTA.
  */
+import { codeWords } from '../../lib/codeWords.ts';
 import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  TextInput,
-  Alert,
   Platform,
 } from 'react-native';
+import { Modal, DraftChoices, DraftDismiss } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { showAlert } from '../../lib/showAlert.ts';
+import { notDone } from '../../lib/notDone.ts';
 import Slider from '@react-native-community/slider';
-import { X, MapPin, Star, AlertTriangle, Check, Map, List, Maximize2 } from 'lucide-react-native';
+import { ArrowLeft, ArrowRight, X, MapPin, Star, AlertTriangle, Check, Map, List, Maximize2, Moon, Search, Sun } from 'lucide-react-native';
 import { LocationCheckMapPicker } from './LocationCheckMapPicker';
+import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts';
+import { avatar, dot } from '../../theme/tokens.ts';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { SIDE, tripCard } from '../../features/trips/shared/tripLook.tsx';
+import { sheet as sheetKit } from '../ui/formKit.tsx';
 import {
   setTripAreaPreferences,
   fetchNeighborhoodMatch,
@@ -31,7 +36,7 @@ import {
 } from '../../services/neighborhoods.ts';
 import { useTripSavedPlaces } from '../../hooks/useTripSavedPlaces.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts';
+import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -124,18 +129,16 @@ function AreaCard({
     <View style={[styles.areaCard, isCompassPick && styles.areaCardCompass]}>
       <View style={styles.areaCardHeader}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.areaName}>{area.name}</Text>
+          <Text accessibilityRole="header" style={[styles.areaName, isCompassPick && styles.onInk]}>{area.name}</Text>
           {isCompassPick && (
             <View style={styles.compassBadge}>
-              <Star size={11} color={color.deep} />
+              <Star size={18} strokeWidth={2.3} color={brand.accent} />
               <Text style={styles.compassBadgeText}>Compass Pick</Text>
             </View>
           )}
         </View>
         {matchPct != null && (
-          <View style={styles.matchBadge}>
-            <Text style={styles.matchBadgeText}>{matchPct}%</Text>
-          </View>
+          <Text style={[styles.matchBadgeText, isCompassPick && styles.onInk]}>{matchPct}%</Text>
         )}
       </View>
 
@@ -143,8 +146,8 @@ function AreaCard({
       {area.factors && area.factors.length > 0 && (
         <View style={styles.factorRow}>
           {area.factors.map((f) => (
-            <View key={f.key} style={styles.factorTag}>
-              <Text style={styles.factorTagText}>
+            <View key={f.key} style={[styles.factorTag, isCompassPick && styles.factorOnInk]}>
+              <Text style={[styles.factorTagText, isCompassPick && styles.onInk]}>
                 {f.label} ({Math.round(f.contribution)}/100)
               </Text>
             </View>
@@ -154,10 +157,13 @@ function AreaCard({
 
       {/* Day / Night description */}
       {Object.entries(area.dayNight).map(([period, desc]) => (
-        <Text key={period} style={styles.dayNightLine}>
-          <Text style={styles.dayNightPeriod}>{period === 'day' ? '☀ Day' : '🌙 Night'}: </Text>
-          {desc}
-        </Text>
+        <View key={period} style={styles.dayNight}>
+          {period === 'day' ? <Sun size={20} strokeWidth={2.2} color={isCompassPick ? brand.paper : brand.ink} /> : <Moon size={20} strokeWidth={2.2} color={isCompassPick ? brand.paper : brand.ink} />}
+          <Text style={[styles.dayNightLine, isCompassPick && styles.onInk]}>
+            <Text style={styles.dayNightPeriod}>{period === 'day' ? 'Day' : 'Night'}: </Text>
+            {desc}
+          </Text>
+        </View>
       ))}
 
       {/* Compass pick "why" */}
@@ -170,9 +176,9 @@ function AreaCard({
       {/* Low-confidence caveat */}
       {lowConf && (
         <View style={styles.caveatRow}>
-          <AlertTriangle size={12} color={color.warn} />
-          <Text style={styles.caveatText}>
-            {area.caveat ?? 'Limited data — treat this as a rough guide.'}
+          <AlertTriangle size={20} strokeWidth={2.2} color={isCompassPick ? brand.accent : brand.strong} />
+          <Text style={[styles.caveatText, isCompassPick && styles.onInk]}>
+            {area.caveat ?? 'Limited data. Treat this as a rough guide.'}
           </Text>
         </View>
       )}
@@ -191,6 +197,7 @@ export function LocationCheckSheet({
   const [lng, setLng] = useState('');
   const [selectedPlaceName, setSelectedPlaceName] = useState<string | null>(null);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false);
   const [verdict, setVerdict] = useState<LocationVerdict | null>(null);
   // The persisted user preference — loaded from AsyncStorage, updated when the
@@ -240,7 +247,7 @@ export function LocationCheckSheet({
     const latNum = parseFloat(lat);
     const lngNum = parseFloat(lng);
     if (isNaN(latNum) || isNaN(lngNum)) {
-      Alert.alert('Invalid coordinates', 'Enter valid latitude and longitude numbers.');
+      showAlert('Choose a place first', selectedPlaceName ? 'We do not know where this place is. Choose another one near it.' : 'Pick a saved place, or search for one.');
       return;
     }
     setLoading(true);
@@ -253,7 +260,7 @@ export function LocationCheckSheet({
     if (result) {
       setVerdict(result as unknown as LocationVerdict);
     } else {
-      Alert.alert('Check failed', 'Could not verify this location. Try again.');
+      showAlert('Check failed', 'Could not verify this location. Try again.');
     }
   }
 
@@ -271,9 +278,9 @@ export function LocationCheckSheet({
   return (
     <View style={styles.locationSheet}>
       <View style={styles.locationSheetHeader}>
-        <Text style={styles.locationSheetTitle}>Check this location</Text>
-        <Pressable onPress={onClose} hitSlop={8}>
-          <X size={20} color={color.mute} />
+        <Text accessibilityRole="header" style={styles.locationSheetTitle}>Check this location</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close neighborhood matches" onPress={onClose} style={styles.close}>
+          <X size={21} strokeWidth={2.3} color={brand.ink} />
         </Pressable>
       </View>
 
@@ -284,10 +291,10 @@ export function LocationCheckSheet({
             style={[styles.viewModeBtn, viewMode === 'map' && styles.viewModeBtnActive]}
             onPress={() => { setPreferredMode('map'); setSessionOverride(null); saveViewMode(AsyncStorage, tripId, 'map'); }}
             accessibilityRole="tab"
-            accessibilityState={{ selected: viewMode === 'map' }}
+            accessibilityState={{ selected: viewMode === 'map' }} aria-selected={viewMode === 'map'}
             accessibilityLabel="Map view"
           >
-            <Map size={14} color={viewMode === 'map' ? color.onInk : color.mute} />
+            <Map size={18} strokeWidth={2.3} color={viewMode === 'map' ? brand.paper : brand.ink} />
             <Text style={[styles.viewModeBtnText, viewMode === 'map' && styles.viewModeBtnTextActive]}>
               Map
             </Text>
@@ -296,10 +303,10 @@ export function LocationCheckSheet({
             style={[styles.viewModeBtn, viewMode === 'list' && styles.viewModeBtnActive]}
             onPress={() => { setPreferredMode('list'); setSessionOverride(null); saveViewMode(AsyncStorage, tripId, 'list'); }}
             accessibilityRole="tab"
-            accessibilityState={{ selected: viewMode === 'list' }}
+            accessibilityState={{ selected: viewMode === 'list' }} aria-selected={viewMode === 'list'}
             accessibilityLabel="List view"
           >
-            <List size={14} color={viewMode === 'list' ? color.onInk : color.mute} />
+            <List size={18} strokeWidth={2.3} color={viewMode === 'list' ? brand.paper : brand.ink} />
             <Text style={[styles.viewModeBtnText, viewMode === 'list' && styles.viewModeBtnTextActive]}>
               List
             </Text>
@@ -311,18 +318,18 @@ export function LocationCheckSheet({
         <View style={styles.verdictCard}>
           {/* Checked place name */}
           {selectedPlaceName ? (
-            <Text style={[styles.verdictLabel, { marginBottom: space.xs }]}>
+            <Text style={styles.verdictLabel}>
               Checking: <Text style={styles.verdictValue}>{selectedPlaceName}</Text>
             </Text>
           ) : null}
 
           {/* Verdict label */}
-          <Text style={styles.verdictLabel} testID="verdict-label">
+          <Text style={styles.verdictFit} testID="verdict-label">
             Fit:{' '}
-            <Text style={styles.verdictValue}>
-              {verdict.verdict === 'good_fit' ? '✓ Good fit'
-                : verdict.verdict === 'moderate' ? '~ Moderate fit'
-                : verdict.verdict === 'consider_alternatives' ? '⚠ Consider alternatives'
+            <Text>
+              {verdict.verdict === 'good_fit' ? 'Good fit'
+                : verdict.verdict === 'moderate' ? 'Moderate fit'
+                : verdict.verdict === 'consider_alternatives' ? 'Consider alternatives'
                 : 'Insufficient data'}
             </Text>
           </Text>
@@ -349,10 +356,10 @@ export function LocationCheckSheet({
           {/* Nearest saved places */}
           {verdict.nearestSavedPlaces.length > 0 && (
             <>
-              <Text style={[styles.verdictLabel, { marginTop: space.xs }]}>Nearby saved places:</Text>
+              <Text style={styles.verdictHead}>Nearby saved places:</Text>
               {verdict.nearestSavedPlaces.slice(0, 3).map((p) => (
                 <Text key={p.name} style={styles.verdictLabel}>
-                  {'  '}<Text style={styles.verdictValue}>{p.name}</Text> — {p.distanceKm} km
+                  <Text style={styles.verdictValue}>{p.name}</Text>, {p.distanceKm} km
                 </Text>
               ))}
             </>
@@ -361,16 +368,16 @@ export function LocationCheckSheet({
           {/* Center-of-gravity shares */}
           {verdict.centerOfGravity?.shares && Object.keys(verdict.centerOfGravity.shares).length > 0 && (
             <>
-              <Text style={[styles.verdictLabel, { marginTop: space.xs }]}>Trip gravity breakdown:</Text>
+              <Text style={styles.verdictHead}>What your plans are made of:</Text>
               {Object.entries(verdict.centerOfGravity.shares).map(([k, v]) => (
                 <Text key={k} style={styles.verdictLabel}>
-                  {'  '}{k}: <Text style={styles.verdictValue}>{Math.round(Number(v) * 100)}%</Text>
+                  {k}: <Text style={styles.verdictValue}>{Math.round(Number(v) * 100)}%</Text>
                 </Text>
               ))}
             </>
           )}
 
-          <Pressable style={styles.locationCheckBtn} onPress={handleCheckAnother}>
+          <Pressable accessibilityRole="button" style={styles.locationCheckBtn} onPress={handleCheckAnother}>
             <Text style={styles.locationCheckBtnText}>Check another</Text>
           </Pressable>
         </View>
@@ -379,8 +386,8 @@ export function LocationCheckSheet({
         <>
           <View style={styles.mapPickerSection}>
             {placesLoading ? (
-              <View style={styles.mapPickerContainer}>
-                <ActivityIndicator size="small" color={color.signal} />
+              <View style={[styles.mapPickerContainer, styles.mapWaiting]}>
+                <ActivityIndicator size="small" color={brand.ink} />
               </View>
             ) : (
               <View style={styles.mapPickerContainer}>
@@ -395,14 +402,13 @@ export function LocationCheckSheet({
                   onPress={() => { _sessionMapFullScreen = true; setMapFullScreen(true); }}
                   accessibilityRole="button"
                   accessibilityLabel="Expand map to full screen"
-                  hitSlop={8}
                 >
-                  <Maximize2 size={14} color="#fff" />
+                  <Maximize2 size={20} strokeWidth={2.3} color={brand.paper} />
                 </Pressable>
               </View>
             )}
             <Text style={styles.mapPickerHint}>
-              Tap a pin, then "Use this location" to pre-fill coordinates.
+              Tap a pin, then "Use this location".
             </Text>
           </View>
 
@@ -419,10 +425,10 @@ export function LocationCheckSheet({
                 <Text style={styles.fullScreenHeaderTitle}>Pick a location</Text>
                 <Pressable
                   onPress={() => setMapFullScreen(false)}
-                  hitSlop={8}
-                  accessibilityLabel="Close full-screen map"
+                  style={styles.close}
+                  accessibilityRole="button" accessibilityLabel="Close full-screen map"
                 >
-                  <X size={22} color={color.mute} />
+                  <X size={21} strokeWidth={2.3} color={brand.ink} />
                 </Pressable>
               </View>
               {/* Map fills remaining space */}
@@ -440,11 +446,11 @@ export function LocationCheckSheet({
           </Modal>
         </>
       ) : (
-        /* ── List + manual entry view ── */
-        <ScrollView showsVerticalScrollIndicator={false}>
+        /* ── List + search view ── */
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           {/* ── Saved places picker ── */}
           {placesLoading ? (
-            <ActivityIndicator size="small" color={color.signal} style={{ marginBottom: space.md }} />
+            <ActivityIndicator size="small" color={brand.ink} style={{ alignSelf: 'flex-start', marginBottom: 14 }} />
           ) : placesError ? (
             // Not the same as having no saved places: the picker is absent
             // because the list could not be read, and it says so rather than
@@ -457,84 +463,85 @@ export function LocationCheckSheet({
                 const isSelected = selectedPlaceName === place.name;
                 return (
                   <Pressable
+                    accessibilityState={{ selected: Boolean(isSelected) }} aria-pressed={Boolean(isSelected)}
                     key={place.id}
                     style={[styles.savedPlaceRow, isSelected && styles.savedPlaceRowSelected]}
                     onPress={() => handleSelectPlace(place)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Select ${place.name}`}
+                    accessibilityLabel={`Select ${place.name}`} accessibilityValue={spokenValue(place.category && codeWords(place.category))}
                   >
-                    <View style={styles.savedPlaceIconWrap}>
-                      <MapPin size={14} color={isSelected ? color.onInk : color.signal} />
-                    </View>
+                    <MapPin size={22} strokeWidth={2.2} color={isSelected ? brand.paper : brand.ink} />
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.savedPlaceName, isSelected && styles.savedPlaceNameSelected]} numberOfLines={1}>
+                      <Text style={[styles.savedPlaceName, isSelected && styles.savedPlaceNameSelected]} numberOfLines={2}>
                         {place.name}
                       </Text>
                       {place.category ? (
-                        <Text style={styles.savedPlaceCategory} numberOfLines={1}>{place.category}</Text>
+                        <Text style={[styles.savedPlaceCategory, isSelected && { color: brand.onInk }]} numberOfLines={1}>{codeWords(place.category)}</Text>
                       ) : null}
                     </View>
-                    {isSelected && <Check size={16} color={color.onInk} />}
+                    {isSelected && <Check size={22} strokeWidth={2.6} color={brand.paper} />}
                   </Pressable>
                 );
               })}
               <View style={styles.savedPlacesDivider}>
                 <View style={styles.savedPlacesDividerLine} />
-                <Text style={styles.savedPlacesDividerText}>or enter manually</Text>
+                <Text style={styles.savedPlacesDividerText}>or search</Text>
                 <View style={styles.savedPlacesDividerLine} />
               </View>
             </View>
           ) : null}
 
-          {/* ── Manual coordinate entry ── */}
+          {/* ── Any other place ── */}
           <Text style={styles.locationSheetSub}>
             {geoPlaces.length > 0
-              ? 'Adjust coordinates or type new ones below.'
-              : 'Enter coordinates to check how this spot fits your trip preferences.'}
+              ? 'Any other place can be checked too.'
+              : 'Pick a place, and see how it fits what you want from this trip.'}
           </Text>
           {selectedPlaceName ? (
             <View style={styles.selectedPlacePill}>
-              <MapPin size={12} color={color.signal} />
+              <MapPin size={18} strokeWidth={2.3} color={brand.ink} />
               <Text style={styles.selectedPlacePillText} numberOfLines={1}>{selectedPlaceName}</Text>
               <Pressable
-                hitSlop={8}
-                onPress={() => { setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-                accessibilityLabel="Clear selected place"
+                hitSlop={{ top: 17, right: 13, bottom: 14, left: 18 }}
+                onPress={() => { setSelectedPlaceName(null); setSelectedPlaceId(null); setLat(''); setLng(''); }}
+                accessibilityRole="button" accessibilityLabel="Clear selected place"
               >
-                <X size={13} color={color.mute} />
+                <X size={18} strokeWidth={2.5} color={brand.ink} />
               </Pressable>
             </View>
           ) : null}
-          <View style={styles.coordRow}>
-            <TextInput
-              style={styles.coordInput}
-              placeholder="Latitude"
-              placeholderTextColor={color.faint}
-              keyboardType="decimal-pad"
-              value={lat}
-              onChangeText={(v) => { setLat(v); setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-              accessibilityLabel="Latitude"
-            />
-            <TextInput
-              style={styles.coordInput}
-              placeholder="Longitude"
-              placeholderTextColor={color.faint}
-              keyboardType="decimal-pad"
-              value={lng}
-              onChangeText={(v) => { setLng(v); setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-              accessibilityLabel="Longitude"
-            />
-          </View>
           <Pressable
+            style={styles.savedPlaceRow}
+            onPress={() => setSearching(true)}
+            accessibilityRole="button"
+            testID="stay-search-place"
+          >
+            <Search size={22} strokeWidth={2.2} color={brand.ink} />
+            <Text style={[styles.savedPlaceName, { flex: 1 }]}>Search for a hotel, address or area</Text>
+          </Pressable>
+          <GlobalPlacePicker
+            visible={searching}
+            title="Where are you thinking of staying?"
+            usedFor="trip_stay"
+            onSelect={(place) => {
+              handleSelectPlace({ name: place.displayName || place.name, lat: place.lat, lng: place.lng });
+              setSearching(false);
+            }}
+            onClose={() => setSearching(false)}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Check location"
+            accessibilityState={{ busy: Boolean(loading) }}
             style={[styles.locationCheckBtn, loading && { opacity: 0.6 }]}
             onPress={handleCheck}
             disabled={loading}
           >
             {loading
-              ? <ActivityIndicator size="small" color={color.onInk} />
+              ? <ActivityIndicator size="small" color={brand.ink} />
               : <Text style={styles.locationCheckBtnText}>Check location</Text>}
           </Pressable>
-        </ScrollView>
+        </FormScrollView>
       )}
     </View>
   );
@@ -570,10 +577,12 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
     const scaledPriorities = Object.fromEntries(
       Object.entries(prefs.priorities).map(([k, v]) => [k, v / 100]),
     ) as Record<string, number>;
-    await setTripAreaPreferences(tripId, {
+    const saved = await setTripAreaPreferences(tripId, {
       sleepVsPlay: prefs.sleepVsPlay,
       priorities: scaledPriorities,
     });
+    // The areas are ranked with the wishes the server holds: unsaved ones would give the old answer.
+    if (!saved) { setSubmitting(false); notDone('save what matters to you'); return; }
     const match = await fetchNeighborhoodMatch(tripId);
     setSubmitting(false);
     setResult(match);
@@ -585,16 +594,16 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-      <View style={[styles.container, { paddingTop: insets.top + space.sm }]}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet />{step === 1 ? <DraftChoices now={[prefs]} saved={[DEFAULT_PREFS]} /> : null}
+      <View style={[styles.container, { paddingTop: 14 }]}>
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>
+          <Text accessibilityRole="header" style={styles.headerTitle}>
             {step === 1 ? 'Where should I stay?' : 'Neighborhood matches'}
           </Text>
-          <Pressable onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
-            <X size={22} color={color.mute} />
-          </Pressable>
+          <DraftDismiss accessibilityRole="button" onPress={handleClose} style={styles.close} accessibilityLabel="Close">
+            <X size={21} strokeWidth={2.3} color={brand.ink} />
+          </DraftDismiss>
         </View>
 
         <StepIndicator step={step} />
@@ -609,7 +618,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
                 style={[styles.sleepOption, prefs.sleepVsPlay === opt.value && styles.sleepOptionActive]}
                 onPress={() => setPrefs((p) => ({ ...p, sleepVsPlay: opt.value }))}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: prefs.sleepVsPlay === opt.value }}
+                accessibilityState={{ selected: prefs.sleepVsPlay === opt.value }} aria-checked={prefs.sleepVsPlay === opt.value}
               >
                 <Text style={[styles.sleepOptionLabel, prefs.sleepVsPlay === opt.value && styles.sleepOptionLabelActive]}>
                   {opt.label}
@@ -620,7 +629,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
               </Pressable>
             ))}
 
-            <Text style={[styles.sectionLabel, { marginTop: space.xl }]}>Priorities</Text>
+            <Text style={[styles.sectionLabel, { marginTop: 30 }]}>Priorities</Text>
             {PRIORITY_KEYS.map(({ key, label }) => (
               <View key={key} style={styles.sliderRow}>
                 <View style={styles.sliderLabelRow}>
@@ -633,22 +642,25 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
                   step={1}
                   value={prefs.priorities[key]}
                   onValueChange={(v) => setPriority(key, v)}
-                  minimumTrackTintColor={color.signal}
-                  maximumTrackTintColor={color.haze}
-                  thumbTintColor={color.signal}
+                  minimumTrackTintColor={brand.orange}
+                  maximumTrackTintColor={brand.line}
+                  thumbTintColor={brand.ink}
                   accessibilityLabel={label}
                 />
               </View>
             ))}
 
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Find neighborhoods"
+              accessibilityState={{ busy: Boolean(submitting) }}
               style={[styles.submitBtn, submitting && { opacity: 0.6 }]}
               onPress={handleSubmitPrefs}
               disabled={submitting}
             >
               {submitting
-                ? <ActivityIndicator size="small" color={color.onInk} />
-                : <Text style={styles.submitBtnText}>Find neighborhoods →</Text>}
+                ? <ActivityIndicator size="small" color={brand.ink} />
+                : <><Text style={styles.submitBtnText}>Find neighborhoods</Text><ArrowRight size={21} strokeWidth={2.4} color={brand.ink} /></>}
             </Pressable>
           </ScrollView>
         )}
@@ -671,7 +683,6 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
                 })
               ) : (
                 <View style={styles.emptyState}>
-                  <MapPin size={28} color={color.mute} />
                   <Text style={styles.emptyStateText}>No area data available for this trip.</Text>
                 </View>
               )}
@@ -682,13 +693,13 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
             </ScrollView>
 
             {/* Check this location CTA */}
-            <View style={[styles.step2Footer, { paddingBottom: insets.bottom + space.md }]}>
-              <Pressable style={styles.locationCheckCta} onPress={() => setLocationCheckOpen(true)}>
-                <MapPin size={15} color={color.signal} />
+            <View style={[styles.step2Footer, { paddingBottom: insets.bottom + 14 }]}>
+              <Pressable accessibilityRole="button" style={styles.locationCheckCta} onPress={() => setLocationCheckOpen(true)}>
+                <MapPin size={21} strokeWidth={2.3} color={brand.ink} />
                 <Text style={styles.locationCheckCtaText}>Check this location</Text>
               </Pressable>
-              <Pressable style={styles.backBtn} onPress={() => setStep(1)}>
-                <Text style={styles.backBtnText}>← Adjust preferences</Text>
+              <Pressable accessibilityRole="button" style={styles.backBtn} onPress={() => setStep(1)}>
+                <ArrowLeft size={19} strokeWidth={2.4} color={brand.ink} /><Text style={styles.backBtnText}>Adjust preferences</Text>
               </Pressable>
             </View>
 
@@ -698,7 +709,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
               animationType="slide"
               presentationStyle="formSheet"
               onRequestClose={() => setLocationCheckOpen(false)}
-            >
+            ><ClockRoom sheet />
               <LocationCheckSheet tripId={tripId} onClose={() => setLocationCheckOpen(false)} />
             </Modal>
           </>
@@ -711,498 +722,101 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  headerTitle: {
-    ...t.heading,
-    color: color.ink,
-    flex: 1,
-  },
-  stepRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    paddingVertical: space.md,
-  },
-  stepDot: {
-    width: dot.s8,
-    height: dot.s8,
-    borderRadius: dot.s8 / 2,
-    backgroundColor: color.haze,
-  },
-  stepDotActive: {
-    backgroundColor: color.signal,
-    width: 20,
-    borderRadius: 4,
-  },
-  stepDotDone: {
-    backgroundColor: color.deep,
-  },
+  container: { flex: 1, backgroundColor: brand.paper },
+  close: sheetKit.close,
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingHorizontal: SIDE },
+  headerTitle: { ...displayText(34), color: brand.ink, flex: 1 },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: SIDE, paddingTop: 14, paddingBottom: 18 },
+  stepDot: { width: 34, height: dot.s6, borderRadius: 3, backgroundColor: brand.line },
+  stepDotActive: { backgroundColor: brand.orange },
+  stepDotDone: { backgroundColor: brand.ink },
   // Step 1
-  step1Content: {
-    paddingHorizontal: space.lg,
-    paddingBottom: space.xxxl,
-  },
-  sectionLabel: {
-    ...t.stamp,
-    color: color.deep,
-    letterSpacing: 1.2,
-    marginBottom: space.sm,
-    fontFamily: 'Courier',
-  },
-  sleepOption: {
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.lg,
-    marginBottom: space.sm,
-    backgroundColor: color.paperRaised,
-  },
-  sleepOptionActive: {
-    borderColor: color.signal,
-    backgroundColor: '#FFF5F3',
-  },
-  sleepOptionLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  sleepOptionLabelActive: {
-    color: color.signal,
-  },
-  sleepOptionSub: {
-    ...t.small,
-    color: color.mute,
-    marginTop: 2,
-  },
-  sleepOptionSubActive: {
-    color: color.signal,
-    opacity: 0.8,
-  },
-  sliderRow: {
-    marginBottom: space.md,
-  },
-  sliderLabelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 2,
-  },
-  sliderLabel: {
-    ...t.small,
-    color: color.ink,
-    fontWeight: '600',
-  },
-  sliderValue: {
-    ...t.stamp,
-    color: color.deep,
-    fontFamily: 'Courier',
-  },
-  submitBtn: {
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-    alignItems: 'center',
-    marginTop: space.xl,
-  },
-  submitBtnText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-  },
+  step1Content: { paddingHorizontal: SIDE, paddingBottom: 64 },
+  sectionLabel: { ...voice.section, color: brand.ink, marginBottom: 12 },
+  sleepOption: { borderRadius: 22, paddingHorizontal: 20, paddingVertical: 18, marginBottom: 8, backgroundColor: brand.soft },
+  sleepOptionActive: { backgroundColor: brand.ink },
+  sleepOptionLabel: { ...voice.card, color: brand.ink },
+  sleepOptionLabelActive: { color: brand.paper },
+  sleepOptionSub: tripCard.detail,
+  sleepOptionSubActive: { color: brand.onInk },
+  sliderRow: { marginBottom: 14 },
+  sliderLabelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2 },
+  sliderLabel: tripCard.title,
+  sliderValue: { ...voice.card, color: brand.ink, fontVariant: ['tabular-nums'] },
+  submitBtn: { ...sheetKit.main, marginTop: 24 },
+  submitBtnText: sheetKit.mainText,
   // Step 2
-  step2Content: {
-    padding: space.lg,
-    paddingBottom: space.xxl,
-    gap: space.md,
-  },
-  areaCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.lg,
-    gap: space.sm,
-    ...shadow.card,
-  },
-  areaCardCompass: {
-    borderColor: color.deep,
-    borderWidth: 2,
-    backgroundColor: '#F0F7F9',
-  },
-  areaCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-  },
-  areaName: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 17,
-  },
-  compassBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 4,
-  },
-  compassBadgeText: {
-    ...t.stamp,
-    color: color.deep,
-    fontFamily: 'Courier',
-    fontSize: 10,
-    letterSpacing: 1,
-  },
-  matchBadge: {
-    backgroundColor: color.signal,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    alignSelf: 'flex-start',
-  },
-  matchBadgeText: {
-    ...t.stamp,
-    color: color.onInk,
-    fontFamily: 'Courier',
-    fontSize: 12,
-  },
-  factorRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-  },
-  factorTag: {
-    backgroundColor: color.paper,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-  },
-  factorTagText: {
-    ...t.stamp,
-    color: color.deep,
-    fontFamily: 'Courier',
-    fontSize: 10,
-  },
-  dayNightLine: {
-    ...t.small,
-    color: color.mute,
-  },
-  dayNightPeriod: {
-    fontWeight: '600',
-    color: color.ink,
-  },
-  compassWhy: {
-    backgroundColor: color.paper,
-    borderRadius: radius.sm,
-    padding: space.sm,
-    borderLeftWidth: 3,
-    borderLeftColor: color.deep,
-  },
-  compassWhyText: {
-    ...t.small,
-    color: color.ink,
-    fontStyle: 'italic',
-  },
-  caveatRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.xs,
-  },
-  caveatText: {
-    ...t.stamp,
-    color: color.warn,
-    fontFamily: 'Courier',
-    flex: 1,
-    fontSize: 11,
-  },
-  disclaimer: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    paddingHorizontal: space.md,
-    marginTop: space.md,
-    lineHeight: 18,
-  },
-  emptyState: {
-    padding: space.xxl,
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  emptyStateText: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  step2Footer: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    gap: space.sm,
-  },
-  locationCheckCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    borderWidth: 1.5,
-    borderColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-    backgroundColor: color.paperRaised,
-  },
-  locationCheckCtaText: {
-    ...t.bodyStrong,
-    color: color.signal,
-  },
-  backBtn: {
-    alignItems: 'center',
-    paddingVertical: space.sm,
-  },
-  backBtnText: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-  },
+  step2Content: { paddingHorizontal: SIDE, paddingBottom: 32, gap: 12 },
+  areaCard: { borderRadius: corner.card, padding: 20, gap: 12, backgroundColor: brand.soft },
+  areaCardCompass: { backgroundColor: brand.ink },
+  areaCardHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  areaName: { ...voice.section, color: brand.ink },
+  onInk: { color: brand.paper },
+  compassBadge: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4 },
+  compassBadgeText: { ...tripCard.buttonText, color: brand.accent },
+  matchBadgeText: { ...displayText(34), color: brand.strong, fontVariant: ['tabular-nums'] },
+  factorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  factorTag: { borderRadius: 14, paddingHorizontal: 12, paddingVertical: 5, backgroundColor: brand.paper },
+  factorOnInk: { backgroundColor: brand.inkLine },
+  factorTagText: { fontSize: 14, lineHeight: 19, fontWeight: '600', color: brand.ink, fontVariant: ['tabular-nums'] },
+  dayNight: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  dayNightLine: { ...tripCard.body, flex: 1 },
+  dayNightPeriod: { fontWeight: '700' },
+  compassWhy: { borderRadius: 18, padding: 16, backgroundColor: brand.orange },
+  compassWhyText: { ...tripCard.body, fontWeight: '600' },
+  caveatRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  caveatText: { ...tripCard.detail, marginTop: 0, color: brand.ink, flex: 1 },
+  disclaimer: { ...tripCard.detail, marginTop: 6 },
+  emptyState: { paddingVertical: 20 },
+  emptyStateText: voice.card,
+  step2Footer: { paddingHorizontal: SIDE, paddingTop: 12, borderTopWidth: 1, borderTopColor: brand.line, gap: 4 },
+  locationCheckCta: sheetKit.main,
+  locationCheckCtaText: sheetKit.mainText,
+  backBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48 },
+  backBtnText: tripCard.buttonText,
   // Location check sub-sheet
-  locationSheet: {
-    flex: 1,
-    backgroundColor: color.paper,
-    padding: space.lg,
-  },
-  locationSheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.md,
-  },
-  locationSheetTitle: {
-    ...t.heading,
-    color: color.ink,
-  },
-  locationSheetSub: {
-    ...t.small,
-    color: color.mute,
-    marginBottom: space.lg,
-  },
-  coordRow: {
-    flexDirection: 'row',
-    gap: space.md,
-    marginBottom: space.lg,
-  },
-  coordInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    ...t.body,
-    color: color.ink,
-    backgroundColor: color.paperRaised,
-  },
-  locationCheckBtn: {
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-    alignItems: 'center',
-  },
-  locationCheckBtnText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-  },
-  verdictCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.lg,
-    gap: space.sm,
-    ...shadow.card,
-  },
-  verdictLabel: {
-    ...t.small,
-    color: color.mute,
-  },
-  verdictValue: {
-    ...t.small,
-    color: color.ink,
-    fontWeight: '700',
-  },
+  locationSheet: { flex: 1, backgroundColor: brand.paper, paddingHorizontal: SIDE, paddingTop: 20, paddingBottom: 16 },
+  locationSheetHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, marginBottom: 18 },
+  locationSheetTitle: { ...displayText(34), color: brand.ink, flex: 1 },
+  locationSheetSub: { ...tripCard.body, color: brand.secondary, marginBottom: 14 },
+  locationCheckBtn: { ...sheetKit.main, marginTop: 14 },
+  locationCheckBtnText: sheetKit.mainText,
+  verdictCard: { borderRadius: corner.card, padding: 20, gap: 8, backgroundColor: brand.soft },
+  verdictFit: { ...displayText(32), color: brand.ink, marginBottom: 6 },
+  verdictHead: { ...tripCard.title, marginTop: 8 },
+  verdictLabel: tripCard.body,
+  verdictValue: { fontWeight: '700' },
   // View mode toggle (Map / List)
-  viewModeToggle: {
-    flexDirection: 'row',
-    backgroundColor: color.haze,
-    borderRadius: radius.sm,
-    padding: 3,
-    marginBottom: space.md,
-    alignSelf: 'center',
-  },
-  viewModeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: space.lg,
-    paddingVertical: 6,
-    borderRadius: radius.sm - 2,
-  },
-  viewModeBtnActive: {
-    backgroundColor: color.signal,
-  },
-  viewModeBtnText: {
-    ...t.small,
-    fontWeight: '600',
-    color: color.mute,
-    fontSize: 13,
-  },
-  viewModeBtnTextActive: {
-    color: color.onInk,
-  },
+  viewModeToggle: { flexDirection: 'row', gap: 4, borderRadius: 26, padding: 4, marginBottom: 14, backgroundColor: brand.soft },
+  viewModeBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, borderRadius: 22 },
+  viewModeBtnActive: { backgroundColor: brand.ink },
+  viewModeBtnText: tripCard.buttonText,
+  viewModeBtnTextActive: { color: brand.paper },
   // Map picker section
-  mapPickerSection: {
-    flex: 1,
-    gap: space.sm,
-  },
-  mapPickerContainer: {
-    flex: 1,
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    marginHorizontal: -space.lg,
-    minHeight: 240,
-  },
-  mapPickerHint: {
-    ...t.small,
-    fontSize: 11,
-    color: color.faint,
-    textAlign: 'center',
-  },
+  mapPickerSection: { flex: 1, gap: 10 },
+  mapPickerContainer: { flex: 1, borderRadius: corner.card, overflow: 'hidden', minHeight: 240 },
+  mapWaiting: { alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  mapPickerHint: { ...tripCard.detail, marginTop: 0 },
   mapExpandBtn: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    position: 'absolute', top: 12, right: 12, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink,
   },
   // Full-screen map modal
-  fullScreenModal: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  fullScreenHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  fullScreenHeaderTitle: {
-    ...t.heading,
-    color: color.ink,
-    flex: 1,
-  },
-  fullScreenMapContainer: {
-    flex: 1,
-  },
+  fullScreenModal: { flex: 1, backgroundColor: brand.paper },
+  fullScreenHeader: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: SIDE, paddingVertical: 14 },
+  fullScreenHeaderTitle: { ...voice.section, color: brand.ink, flex: 1 },
+  fullScreenMapContainer: { flex: 1 },
   // Saved places picker (inside LocationCheckSheet)
-  savedPlacesSection: {
-    marginBottom: space.sm,
-  },
-  savedPlacesSectionLabel: {
-    ...t.stamp,
-    color: color.deep,
-    letterSpacing: 1.1,
-    fontFamily: 'Courier',
-    marginBottom: space.sm,
-  },
-  savedPlaceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    marginBottom: space.xs,
-  },
-  savedPlaceRowSelected: {
-    borderColor: color.signal,
-    backgroundColor: color.signal,
-  },
-  savedPlaceIconWrap: {
-    width: 26,
-    height: 26,
-    borderRadius: 6,
-    backgroundColor: `${color.signal}15`,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  savedPlaceName: {
-    ...t.bodyStrong,
-    fontSize: 13,
-    color: color.ink,
-  },
-  savedPlaceNameSelected: {
-    color: color.onInk,
-  },
-  savedPlaceCategory: {
-    ...t.small,
-    fontSize: 11,
-    color: color.mute,
-    textTransform: 'capitalize',
-  },
-  savedPlacesDivider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginTop: space.sm,
-    marginBottom: space.md,
-  },
-  savedPlacesDividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: color.haze,
-  },
-  savedPlacesDividerText: {
-    ...t.small,
-    color: color.faint,
-    fontSize: 11,
-  },
-  selectedPlacePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    backgroundColor: `${color.signal}12`,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 5,
-    alignSelf: 'flex-start',
-    marginBottom: space.sm,
-    borderWidth: 1,
-    borderColor: `${color.signal}30`,
-  },
-  selectedPlacePillText: {
-    ...t.small,
-    color: color.signal,
-    fontWeight: '600',
-    maxWidth: 200,
-  },
+  savedPlacesSection: { marginBottom: 10 },
+  savedPlacesSectionLabel: { ...voice.card, color: brand.ink, marginBottom: 12 },
+  savedPlaceRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 12, marginBottom: 8, backgroundColor: brand.soft },
+  savedPlaceRowSelected: { backgroundColor: brand.ink },
+  savedPlaceName: tripCard.title,
+  savedPlaceNameSelected: { color: brand.paper },
+  savedPlaceCategory: { ...tripCard.detail, marginTop: 1, textTransform: 'capitalize' },
+  savedPlacesDivider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 10 },
+  savedPlacesDividerLine: { flex: 1, height: 1, backgroundColor: brand.line },
+  savedPlacesDividerText: { ...tripCard.detail, marginTop: 0 },
+  selectedPlacePill: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 10, minHeight: 44, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 8, marginBottom: 10, backgroundColor: brand.tint },
+  selectedPlacePillText: { ...tripCard.buttonText, maxWidth: 220 },
 });

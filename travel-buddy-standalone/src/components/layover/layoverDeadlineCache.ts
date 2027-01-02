@@ -39,7 +39,7 @@
  * from a cache; bundling them behind this one would close those rows by
  * accident rather than by argument.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import { readLayoverCopy } from '../../lib/layoverOfflineStorage.ts';
 import type { LayoverOfflineBundle, LayoverReturnState } from '../../services/layover.ts';
 
 /**
@@ -135,7 +135,7 @@ export async function readCachedDeadline(
 ): Promise<CachedCertifiedDeadline | null> {
   let raw: string | null;
   try {
-    raw = await AsyncStorage.getItem(cachedDeadlineKey(sessionId));
+    raw = await readLayoverCopy(cachedDeadlineKey(sessionId));
   } catch {
     return null;
   }

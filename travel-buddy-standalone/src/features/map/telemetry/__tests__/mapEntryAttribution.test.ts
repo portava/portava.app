@@ -43,8 +43,8 @@ const PRODUCERS: Array<{ surface: string; href: string; entry: MapEntryPoint; mo
   { surface: 'Trip map preview (no tripId)',    href: '/map?entityTypes=trips&entry=trip',                         entry: 'trip' },
   { surface: 'Trip map preview (with tripId)',  href: '/map?entityTypes=trips&entry=trip&tripId=t-1',              entry: 'trip' },
   { surface: 'AI assistant openMap action',     href: '/map?entry=compass',                                        entry: 'compass' },
-  { surface: 'Explore Portava — Map tile',      href: '/map?entry=unknown',                                        entry: 'unknown' },
-  { surface: 'Explore Portava — Neighborhoods', href: '/map?entry=unknown',                                        entry: 'unknown' },
+  { surface: 'Explore Rumazi — Map tile',      href: '/map?entry=unknown',                                        entry: 'unknown' },
+  { surface: 'Explore Rumazi — Neighborhoods', href: '/map?entry=unknown',                                        entry: 'unknown' },
   { surface: 'Wall — See live',                 href: '/map?entry=unknown',                                        entry: 'unknown' },
   { surface: "Wall item — 'open_map' action",   href: '/map?entry=unknown',                                        entry: 'unknown' },
 ];

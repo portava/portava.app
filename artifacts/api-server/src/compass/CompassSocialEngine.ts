@@ -37,7 +37,7 @@ import {
   resolveInteractionPermissions,
   type RelationshipLabel,
 } from "../services/interactionPermissions.js";
-import { nameVisibilitySet } from "../lib/publicIdentity.js";
+import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { statusForOthers } from "../lib/circleResponseShaper.js";
 // census-compass CT-02 — "stop duplicating Trip semantics". `activeContexts`
 // used to re-derive the membership union with its own role list; it now takes
 // it from the ONE seam, where that role list is a named constant.
@@ -46,7 +46,7 @@ import { wrapUgc } from "./CompassStructuredContext.js";
 // The ONE place a date of birth becomes an age a gate may act on. This file
 // used to carry its own `ageFromDob()` and is the ninth gate that copy fed;
 // it now consumes an already-RESOLVED `GateAge` and does no age arithmetic.
-import type { GateAge } from "../lib/gateAge.js";
+import type { GateAge } from "../lib/gateAge.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
 
 // ── Travel compatibility ──────────────────────────────────────────────────────
 
@@ -269,7 +269,7 @@ export function buildGroupRankingProfile(
   blockUnion: string[],
 ): CompassProfile {
   const profile: CompassProfile = {
-    ...viewer,
+    ...viewer, profileTravelStyles: undefined, // the styles below are the group's: the viewer's own do not replace them
     travelStyles: [...new Set([...agg.sharedInterests, ...agg.travelStyleUnion, ...agg.interestUnion])],
     budgetStyle: agg.budgetStyle ?? viewer.budgetStyle ?? null,
     blockedUserIds: [...new Set([...(viewer.blockedUserIds ?? []), ...blockUnion])],
@@ -350,7 +350,7 @@ export interface WhosAroundEntry {
   /** @handle, or opted-in real name. */
   label: string;
   handle: string | null;
-  status: string;
+  status: string | null; // null: a call for help, which is the host's alone
   /** UGC-wrapped user status text, or null. */
   statusLabel: string | null;
   /** Approximate area ONLY (visibility mode approximate_area). Never precise. */
@@ -423,13 +423,13 @@ async function activeContexts(sc: SupabaseClient, userId: string): Promise<Activ
       if (eventIds.length > 0) {
         const { data: events, error: eventsErr } = await sc
           .from("events")
-          .select("id, title, starts_at")
+          .select("id, title, starts_at, host_id, state, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
           .in("id", eventIds)
           .gte("starts_at", cutoff)
           .order("starts_at", { ascending: true })
-          .limit(3);
-        if (eventsErr) unread.push("events");
-        else for (const e of (events ?? []) as any[]) {
+          .limit(12); const open = eventsErr ? null : await eventsStillOpenTo(sc, (events ?? []) as any[], userId); // "going" outlives a block and a place in the circle; more than three are read, so that closed ones do not crowd out the rest
+        if (!open) unread.push("events");
+        else for (const e of open.slice(0, 3)) {
           out.push({ type: "event", id: e.id, title: String(e.title ?? "Event") });
         }
       }
@@ -558,7 +558,7 @@ async function collectPresence(
       access: accessById.get(targetId) ?? { allowed: false as const },
     }));
 
-    const visible = results.filter((r) => r.access.allowed && (r.access as any).presenceRow);
+    const visible = results.filter((r) => r.access.allowed && (r.access as any).presenceRow && (r.access as any).presenceRow.status !== "paused"); // paused: not sharing
     if (visible.length === 0) continue;
 
     const ids = visible.map((r) => r.targetId);
@@ -588,7 +588,7 @@ async function collectPresence(
         entry: {
           label: realName ?? handle ?? "A traveler",
           handle,
-          status: String(row["status"] ?? "active"),
+          status: statusForOthers(row["status"]),
           statusLabel: row["status_label"] ? wrapUgc(String(row["status_label"])) : null,
           approximateArea:
             mode === "approximate_area" && row["approximate_label"]
@@ -685,7 +685,7 @@ function buildMeetupOpportunity(f: PresenceFinding, nowMs: number): MeetupOpport
     occasion = `meet ${e.label} somewhere around ${e.approximateArea}`;
   } else {
     reasonCodes.push("STATUS_ONLY");
-    why.push(`they are sharing a status (${e.status}) and not a location`);
+    why.push(e.status ? `they are sharing a status (${e.status}) and not a location` : "they are sharing that they are around, and not a location");
     // No place is named, because none was shared. Proposing one would be this
     // module inventing the only fact the occasion turns on.
     occasion = `message ${e.label} to agree where and when`;

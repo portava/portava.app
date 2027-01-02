@@ -27,11 +27,15 @@
  * exported and renders directly — so the file's one press is spent opening the
  * edit modal.
  */
+declare global {
+  var __testOnResultCount: number | undefined;
+}
+
 import React from 'react';
 import { act, render, screen, fireEvent } from '@testing-library/react-native';
 import { CreateMemoryModal, MemoriesTab } from '../MemoriesTab.tsx';
 import { uploadMedia } from '../../services/media.ts';
-import { createPassportMemory } from '../../services/passportStamps.ts';
+import { createPassportMemory } from '../../services/passportStamps.ts'; jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 
 // ── Module-scope stub ref (write-only in factory — allowed by Jest's hoisting) ──
 // Refreshed on every render of the stub; test calls it directly for the re-pick.
@@ -50,7 +54,7 @@ jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const R = require('react') as typeof import('react');
-  const MockModal = ({ children, visible }: { children: R.ReactNode; visible?: boolean }) =>
+  const MockModal = ({ children, visible }: { children: import('react').ReactNode; visible?: boolean }) =>
     visible ? R.createElement(actual.View as React.ComponentType, null, children) : null;
   const MockActivityIndicator = () => null;
   return new Proxy(actual, {
@@ -103,7 +107,7 @@ jest.mock('expo-av', () => {
   const { View } = jest.requireActual('react-native') as typeof import('react-native');
   return {
     Video: (props: Record<string, unknown>) =>
-      R.createElement(View as React.ComponentType, { testID: 'expo-av-video', ...props }),
+      R.createElement(View, { testID: 'expo-av-video', ...props }),
     ResizeMode: { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'stretch', NONE: 'none' },
   };
 });
@@ -133,7 +137,7 @@ jest.mock('../SaveButton', () => ({ SaveButton: () => null }));
 // restriction); global IS in Jest's allowed-reference list.
 jest.mock('../ui/MediaSourceSheet', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   return {
     MediaSourceSheet: ({
       visible,

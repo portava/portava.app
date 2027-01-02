@@ -36,11 +36,12 @@
  * band is absent rather than claiming "nobody nearby". It shows counts and
  * buckets only — the projection carries no name and no distance, by design.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
+import { space, type as t } from '../../../theme/tokens.ts';
+import { corner } from '../../../theme/brand.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, type InboxBandsData, type InboxBandsRaw } from './inboxBandsApi.ts';
+import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, fetchPlanZones, type InboxBandsData, type InboxBandsRaw, type PlanZones } from './inboxBandsApi.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts'; import { spokenValue } from '../../../lib/spokenValue.ts'; import { useTelegraphConnection } from '../connection/connectionMonitor.ts'; import { useReconnectCatchUp } from '../hooks/useReconnectCatchUp.ts';
 
 export interface InboxContextBandsProps {
   /** Opens a conversation (NOW, UPCOMING). */
@@ -85,11 +86,11 @@ export function statusLine(status: InboxBandsData['status'], nowMs: number): str
 }
 
 export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: InboxContextBandsProps) {
-  const palette = useTelegraphPalette();
+  'use no memo'; const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   // What the server answered, kept so every render can re-decide the bands
   // against its own clock (re-verification R4).
-  const [raw, setRaw] = useState<InboxBandsRaw | null>(null);
+  const [raw, setRaw] = useState<InboxBandsRaw | null>(null); const [zones, setZones] = useState<PlanZones>(new Map());
   // The inbox is a tab and stays mounted: re-read the clock on every render and
   // tick once a minute, so an expired "Free now · until …", a session that is no
   // longer NOW and a plan that has started do not stay on screen (verifier F5,
@@ -101,21 +102,29 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
     return () => clearInterval(h);
   }, [nowMs]);
 
+  // Asked again on "Retry", when requests are answered again after an outage, and
+  // when the app comes back: otherwise "Couldn't load your status" would stay for
+  // up to ten minutes under a banner that has already gone.
+  const [ask, setAsk] = useState(0); const again = () => setAsk((n) => n + 1);
+  useReconnectCatchUp(again, initialData === null);
+  const connection = useTelegraphConnection().state; const before = useRef(connection);
+  useEffect(() => { if (before.current === 'OFFLINE' && connection !== 'OFFLINE') again(); before.current = connection; }, [connection]);
+
   useEffect(() => {
     if (initialData !== null) return;
     let cancelled = false;
     const read = async () => {
       const r = await fetchInboxBandsRaw();
-      if (!cancelled) setRaw(r);
+      if (cancelled) return; setRaw(r); /* the bands do not wait for the zones of the trips */ const z = await fetchPlanZones(r, Date.now()); if (!cancelled && z.size > 0) setZones((known) => new Map([...known, ...z]));
     };
     void read();
     // Re-ask on a bounded interval, so what began after mount reaches the tab.
     const h = setInterval(() => void read(), INBOX_BANDS_REFRESH_MS);
     return () => { cancelled = true; clearInterval(h); };
-  }, [initialData]);
+  }, [initialData, ask]);
 
   const now = nowMs ?? Date.now();
-  const data = initialData ?? (raw ? deriveInboxBands(raw, now) : null);
+  const data = initialData ?? (raw ? deriveInboxBands(raw, now, zones) : null);
   if (!data) return null;
   const status = statusLine(data.status, now);
   const nearby = data.nearby && data.nearby.enabled && data.nearby.count > 0 ? data.nearby : null;
@@ -130,11 +139,16 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
     <View style={styles.wrap} testID="telegraph-inbox-bands">
       {status !== null || statusFailed ? (
         <View testID="telegraph-band-status">
-          <Text style={styles.label}>YOUR STATUS</Text>
+          <Text style={styles.label}>Your status</Text>
           {statusFailed ? (
-            <Text style={styles.failed} testID="telegraph-band-status-failed">
-              Couldn't load your status
-            </Text>
+            <View style={styles.failedRow}>
+              <Text style={styles.failed} testID="telegraph-band-status-failed">
+                Couldn't load your status
+              </Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Retry loading your status" onPress={again} style={styles.retry}>
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+            </View>
           ) : (
             <Text style={styles.line}>{status}</Text>
           )}
@@ -143,7 +157,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
 
       {nearby ? (
         <View testID="telegraph-band-nearby">
-          <Text style={styles.label}>AVAILABLE NEARBY</Text>
+          <Text style={styles.label}>Available nearby</Text>
           <Text style={styles.line}>
             {nearby.count === 1 ? '1 person' : `${nearby.count} people`} from your circles and trips
             {nearby.availableNow > 0 ? ` · ${nearby.availableNow} free now` : ''}
@@ -153,14 +167,14 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
 
       {sessions.length > 0 ? (
         <View testID="telegraph-band-now">
-          <Text style={styles.label}>NOW</Text>
+          <Text style={styles.label}>Now</Text>
           {sessions.slice(0, 3).map((s) => (
             <Pressable
               key={s.sessionId}
               testID={`telegraph-band-now-${s.sessionId}`}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${s.title}`}
-              disabled={!onOpenThread}
+              accessibilityLabel={`Open ${s.title}`} accessibilityValue={spokenValue(s.state && s.state.toLowerCase())}
+              disabled={!onOpenThread} style={({ pressed }) => [styles.open, pressed && styles.pressed]}
               onPress={() => onOpenThread?.(s.threadId)}
             >
               <Text style={styles.line} numberOfLines={1}>
@@ -174,16 +188,16 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
 
       {upcoming.length > 0 ? (
         <View testID="telegraph-band-upcoming">
-          <Text style={styles.label}>UPCOMING</Text>
+          <Text style={styles.label}>Upcoming</Text>
           {upcoming.slice(0, 3).map((m) => {
-            const when = timeWord(m.startsAt, now);
+            const when = m.startsAt ? timeWord(m.startsAt, now) : showMeetupDayTime(m.chosen); // no moment: the day and hour that were chosen
             return (
               <Pressable
                 key={m.id}
                 testID={`telegraph-band-upcoming-${m.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={`Open ${m.title}`}
-                disabled={!onOpenThread || !m.chatThreadId}
+                accessibilityLabel={`Open ${m.title}`} accessibilityValue={spokenValue(when)}
+                disabled={!onOpenThread || !m.chatThreadId} style={({ pressed }) => [styles.open, pressed && styles.pressed]}
                 onPress={() => (m.chatThreadId ? onOpenThread?.(m.chatThreadId) : undefined)}
               >
                 <Text style={styles.line} numberOfLines={1}>
@@ -203,15 +217,21 @@ function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({
     wrap: {
       marginHorizontal: space.lg,
-      marginBottom: space.sm,
-      padding: space.md,
-      borderRadius: radius.md,
-      backgroundColor: p.surfaceRaised,
-      gap: space.sm,
+      marginBottom: space.md,
+      paddingHorizontal: 18,
+      paddingVertical: space.lg,
+      borderRadius: corner.tile,
+      backgroundColor: p.haze,
+      gap: space.md,
     },
-    label: { ...t.small, color: p.mute, letterSpacing: 0.6, fontWeight: '700' },
-    line: { ...t.body, color: p.recvText },
-    failed: { ...t.body, color: p.mute },
+    label: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: p.mute, fontWeight: '600' },
+    line: { fontSize: 17, lineHeight: 23, letterSpacing: -0.35, fontWeight: '700', color: p.recvText },
+    open: { minHeight: 44, justifyContent: 'center' },
+    pressed: { opacity: 0.7 },
+    failedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
+    failed: { ...t.body, color: p.mute, flexShrink: 1 },
+    retry: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
+    retryText: { ...t.body, color: p.recvText, fontWeight: '800' },
   });
 }
 

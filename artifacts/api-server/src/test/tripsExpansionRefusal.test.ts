@@ -65,7 +65,7 @@ const LIST  = "aaaaaaa5-bbbb-cccc-dddd-eeeeeeeeeee5";
 const DEST1 = "aaaaaaa6-bbbb-cccc-dddd-eeeeeeeeeee6";
 const DEST2 = "aaaaaaa7-bbbb-cccc-dddd-eeeeeeeeeee7";
 const TOKEN = "invite-token-abc";
-
+const [FIRST_DAY, LAST_DAY] = [30, 39].map((days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)); // the trip lies ahead
 type Verb = "select" | "insert" | "update" | "upsert" | "delete";
 
 /**
@@ -96,7 +96,7 @@ function buildFake(): Fake {
     ],
     trips: [{
       id: TRIP, owner_id: OWNER, title: "Lisbon", destination_city: "Lisbon",
-      destination_country: "PT", start_date: "2030-01-01", end_date: "2030-01-10",
+      destination_country: "PT", start_date: FIRST_DAY, end_date: LAST_DAY,
       status: "upcoming", visibility: "private", allow_join_requests: true,
       max_members: null, timezone: "UTC", created_at: "2026-01-01T00:00:00.000Z",
     }],
@@ -408,7 +408,9 @@ describe("trips-expansion: a write that did not land is not success", () => {
   it("POST .../join-requests/:id/cancel — a ZERO-ROW write is not {status:'cancelled'}", async () => {
     fake.matchNothing("trip_join_requests");
     const r = await call("POST", `/trips/${TRIP}/join-requests/${JREQ}/cancel`, { token: "other-token" });
-    assert.equal(r.status, 404, `jr cancel: ${r.status} ${JSON.stringify(r.body)}`);
+    // The request is there and still open, so "not found" would be untrue: 404 is for a request that does not exist.
+    assert.deepEqual([r.status, r.body?.error, r.body?.message], [409, "invalid_state_transition", "This request changed. Please try again."], `jr cancel: ${r.status} ${JSON.stringify(r.body)}`);
+    assert.equal(fake.tables.trip_join_requests[0].status, "pending");
     assert.notEqual(r.body?.status, "cancelled");
   });
 
@@ -473,6 +475,43 @@ describe("trips-expansion: a write that did not land is not success", () => {
 
 // ═════════════════════════════════════════════════════════════════════════════
 describe("trips-expansion: the healthy path is unchanged", () => {
+  for (const [status, role, sentence] of [["left", "member", /new invitation/], ["invited", "invited", /when they accept/], ["removed", "member", /no longer active/]] as const) {
+    it(`D18-3: approving an old join request never makes a '${status}' membership active`, async () => {
+      fake.tables.trip_members.push({ trip_id: TRIP, user_id: OTHER, role, status });
+      const r = await call("POST", `/trips/${TRIP}/join-requests/${JREQ}/approve`, { token: "owner-token" });
+      assert.equal(r.status, 409, JSON.stringify(r.body));
+      assert.equal(r.body.error, "membership_inactive");
+      assert.match(r.body.message, sentence);
+      assert.deepEqual(fake.tables.trip_members.filter((m: any) => m.user_id === OTHER).map((m: any) => [m.role, m.status]), [[role, status]]);
+      assert.equal(fake.tables.trip_join_requests[0].status, "pending");
+    });
+  }
+
+  it("D18-3: an unreadable membership approves nothing", async () => {
+    // The approver's own checks read the roster first, so only the requester's seat is made unreadable.
+    const from = fake.client.from;
+    fake.client.from = (table: string) => {
+      const b = from(table);
+      if (table !== "trip_members") return b;
+      const eq = b.eq;
+      b.eq = (c: string, v: any) => { eq(c, v); if (c === "user_id" && v === OTHER) b.maybeSingle = async () => ({ data: null, error: { message: "timeout", code: "57014" } }); return b; };
+      return b;
+    };
+    const r = await call("POST", `/trips/${TRIP}/join-requests/${JREQ}/approve`, { token: "owner-token" });
+    assert.ok(r.status >= 500, `${r.status} ${JSON.stringify(r.body)}`);
+    assert.equal(fake.tables.trip_join_requests[0].status, "pending");
+    assert.equal(fake.tables.trip_members.length, 1);
+  });
+
+  it("a withdrawn join request is asked again on its own row (one per person and trip)", async () => {
+    fake.tables.trip_join_requests[0].status = "cancelled";
+    fake.tables.trips[0].visibility = "public";
+    const r = await call("POST", `/trips/${TRIP}/join-request`, { token: "other-token", body: { message: "again" } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.requestId, JREQ);
+    assert.deepEqual(fake.tables.trip_join_requests.map((x: any) => [x.id, x.status, x.message]), [[JREQ, "pending", "again"]]);
+  });
+
   it("cancel, revoke, approve and reorder still succeed against a working database", async () => {
     const cancel = await call("POST", `/trips/${TRIP}/cancel`, { token: "owner-token" });
     assert.equal(cancel.status, 200, JSON.stringify(cancel.body));

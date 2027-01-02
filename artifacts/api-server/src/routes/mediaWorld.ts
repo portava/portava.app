@@ -40,6 +40,10 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
+import { createHash } from "node:crypto";
+import { watchSlate, pageFromSlate, type WatchScope } from "../services/roam/WatchPage.js";
+import { isFlagEnabled } from "../lib/featureFlags.js";
+import type { MediaProjection } from "../lib/media/mediaProjection.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 import { logger } from "../lib/logger.js";
@@ -55,7 +59,7 @@ import {
 } from "../services/media/MediaProjectionService.js";
 import { resolveExperience } from "../services/media/MediaExperienceResolver.js";
 import { filterMediaProjectionVisibility } from "../lib/mediaVisibility.js";
-import { searchMedia, type MediaSearchScope } from "../services/media/MediaSearchService.js";
+import { searchMedia, mediaSearchPageSize, type MediaSearchScope } from "../services/media/MediaSearchService.js";
 
 const router = Router();
 
@@ -106,6 +110,7 @@ export async function sendProjection(
   payload: unknown,
   ctx?: { sc: any; viewerId: string },
 ): Promise<void> {
+  if (typeof res.setHeader === "function") res.setHeader("Cache-Control","private, no-store");
   if (ctx) {
     const filtered = await filterMediaProjectionVisibility(ctx.sc, ctx.viewerId, payload);
     if (filtered === null) {
@@ -328,10 +333,7 @@ router.get(
     const scope: MediaSearchScope = scopeRaw === "me" || scopeRaw === "trip" ? scopeRaw : "all";
     const near = parseMediaSearchNear(req.query); if (!near.ok) { sendError(res, "invalid_payload", near.message); return; } /* §38 "near X", zod-validated (census-media §24, MD288) */ const visual = parseMediaSearchVisual(req.query as Record<string, unknown>); if (!visual.ok) { sendError(res, "invalid_payload", visual.message); return; } // §38 "looks social" / "look like this" (census-media §37, MD289/MD293)
     const viewer = await resolveViewer(sc, auth.user.id, { needFollows: scope === "me" });
-    const results = await searchMediaVisual( // census-media §37: searchMedia itself when no visual criterion is asked (was: searchMedia()
-      sc,
-      viewer,
-      {
+    const query = {
         q: str(req.query.q),
         city: parseCity(req.query.city),
         category: str(req.query.category),
@@ -341,9 +343,22 @@ router.get(
         scope, near: near.near, ...visual.visual,
         freshOnly: req.query.freshOnly === "true" || req.query.freshOnly === "1",
         limit: Number.parseInt(str(req.query.limit) ?? "", 10) || undefined,
-      },
-      nowMs,
-    );
+    };
+    const paged = !visual.visual.looksSocial && !visual.visual.lookLike && await isFlagEnabled(sc, "roam_v2_for_you_enabled");
+    const snapshotScope: WatchScope = {surface:"search",query:createHash("sha256").update(JSON.stringify(query)).digest("hex")};
+    const token = req.query.cursor;
+    const frozen = paged && typeof token === "string" && token ? await watchSlate(sc,auth.user.id,snapshotScope,token,null) : null;
+    if (token !== undefined && !frozen) { sendError(res,"invalid_payload","Invalid search cursor. Refresh your search."); return; }
+    let matches: MediaProjection[] = [];
+    const results = await searchMediaVisual(sc,viewer,{
+      ...query, frozenIds:frozen?.slate.ids,
+      onMatches:paged ? rows => { matches = rows; } : undefined,
+    }, nowMs);
+    const size = mediaSearchPageSize(query.limit);
+    const snapshot = frozen ?? (paged && matches.length > size ? await watchSlate(sc,auth.user.id,snapshotScope,null,matches.map(row=>row.id)) : null);
+    const slice = snapshot ? pageFromSlate(snapshot.slate,snapshot.offset,matches,size) : null;
+    if (slice) { results.media = slice.page; results.nextCursor = slice.nextCursor; }
+
     await sendProjection(res, "search", withCanonicalKinds(results, await searchCanonicalEventsAndTrips(sc, viewer, { q: results.visual ? null : str(req.query.q), scope, near: near.near }, nowMs)), { sc, viewerId: auth.user.id }); // §38 events + trips by name (census-media §19, MD294); none beside a visual criterion, which a name cannot satisfy (§37)
   }),
 );

@@ -88,7 +88,7 @@ describe("OD-TRIP-3 — plan-item suggestions, legacy table read (flag off, prod
     fake.from = (t: string) => {
       const q = from(t) as { select(c: string): unknown };
       const sel = q.select.bind(q);
-      q.select = (c: string) => { if (t === "trip_plan_items") reads.push(c); return sel(c); };
+      q.select = (c: string) => { if (t === "trip_plan_items" && c !== "id, source_id, source_type, creator_id") reads.push(c); return sel(c); }; // that one: which items are gems (gemPlanItems.ts)
       return q;
     };
     await dispatchSearch(fake as unknown as SupabaseClient, "ryokan", VIEWER, new Set(), new Set(), "plans", 0, 20);

@@ -113,7 +113,7 @@ function makeFakeDb(
       like(_col: string, _val: unknown)    { return chain; },
       in(_col: string, _vals: unknown[])   { return chain; },
       order(_col: string, _opts?: unknown) { return chain; },
-      limit(_n: number)                    { return chain; },
+      limit(_n: number)                    { return chain; }, range(_from: number, _to: number) { return chain; },
 
       async maybeSingle() {
         const rows = (tableData[table] ?? []).filter((r) =>
@@ -1067,7 +1067,7 @@ describe("top_events — live-schema column check", () => {
       starts_at:   FUTURE,
       city:        "Lisbon",
       created_at:  new Date().toISOString(),
-      host_id:     HOST_USER,
+      host_id:     HOST_USER, visibility: "public",
       state:       "open",
     };
 
@@ -1113,12 +1113,12 @@ describe("top_events — live-schema column check", () => {
         {
           id: "evt-blocked", title: "Blocked Event", description: "hidden",
           starts_at: FUTURE, city: "Lisbon", created_at: new Date().toISOString(),
-          host_id: BLOCKED_HOST, state: "open",
+          host_id: BLOCKED_HOST, state: "open", visibility: "public",
         },
         {
           id: "evt-safe", title: "Safe Event", description: "visible",
           starts_at: FUTURE, city: "Lisbon", created_at: new Date().toISOString(),
-          host_id: SAFE_HOST, state: "open",
+          host_id: SAFE_HOST, state: "open", visibility: "public",
         },
       ],
     });
@@ -1167,7 +1167,7 @@ describe("top_buddies — live-schema column check", () => {
       verified:       true,
     };
 
-    const { db } = makeFakeDb({ buddy_profiles: [fakeBuddy] });
+    const { db } = makeFakeDb({ feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }], buddy_profiles: [fakeBuddy] });
 
     const payload = await buildFrontLoadPayload(db, USER_A, captureCacheBuild(USER_A), baseProfile(), { networkHint: "wifi" });
 
@@ -1200,7 +1200,7 @@ describe("top_buddies — live-schema column check", () => {
     const BLOCKED_BUDDY = "00000000-0000-0000-dddd-000000000001";
     const SAFE_BUDDY    = "00000000-0000-0000-dddd-000000000002";
 
-    const { db } = makeFakeDb({
+    const { db } = makeFakeDb({ feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
       buddy_profiles: [
         {
           user_id: BLOCKED_BUDDY, display_name: "Blocked Buddy", tagline: "hidden",

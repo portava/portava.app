@@ -55,7 +55,7 @@ import {
   visibleFromOf,
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
-import { dropBlockedSenders } from "../services/telegraphReliability.js";
+import { dropBlockedSenders } from "../services/telegraphReliability.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   LINK_PREVIEW_BATCH_MAX,
   LINK_PREVIEW_RATE,
@@ -130,13 +130,13 @@ export function linkPreviewPostHandler(deps: LinkPreviewDeps) {
       return;
     }
 
-    const { data: membership, error: membershipErr } = await client
+    const { data: membership, error: membershipErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
       .from("message_thread_members")
       .select("user_id, left_at")
       .eq("thread_id", threadId)
       .eq("user_id", user.id)
       .is("left_at", null)
-      .maybeSingle();
+      .maybeSingle());
     if (membershipErr) { unavailable(req, res, "membership", membershipErr, { threadId }); return; }
     if (!membership) { sendError(res, "forbidden", "Not a member of this thread"); return; }
 
@@ -296,17 +296,16 @@ export function linkPreviewGetHandler() {
     if (!(await isFlagEnabled(client, "telegraph_link_previews_enabled"))) { res.json({ previews: [] }); return; }
 
     const boundOn = await historyBoundEnabled(client);
-    // Two literal column lists rather than `membershipSelect(...)` (telegraphForward.ts's reason):
-    // check:write-path-columns resolves literals only, and `visible_from_at` must not be named on a
-    // database without 2400 (bound flag OFF).
+    // Literal projections keep both the general window and the required
+    // 4329 return floor visible to check:write-path-columns.
     const members = boundOn
       ? client.from("message_thread_members").select("user_id, left_at, visible_from_at")
-      : client.from("message_thread_members").select("user_id, left_at");
-    const { data: membership, error: membershipErr } = await members
+      : client.from("message_thread_members").select("user_id, left_at, trip_return_from_at");
+    const { data: membership, error: membershipErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, members
       .eq("thread_id", threadId)
       .eq("user_id", user.id)
       .is("left_at", null)
-      .maybeSingle();
+      .maybeSingle());
     if (membershipErr) { unavailable(req, res, "membership", membershipErr, { threadId }); return; }
     if (!membership) { sendError(res, "forbidden", "Not a member of this thread"); return; }
     const visibleFrom = visibleFromOf(membership as any, boundOn);

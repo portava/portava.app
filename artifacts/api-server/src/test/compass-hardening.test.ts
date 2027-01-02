@@ -700,7 +700,7 @@ describe("Feedback save (Test 9)", () => {
     };
     setupFakeClients(store);
 
-    // Use a valid base64url-encoded recommendationId (fake but structurally valid)
+    // Structural shape alone must not authorize feedback.
     const fakeToken = Buffer.from(JSON.stringify({
       userId: USER_ID,
       itemId: "item-001",
@@ -710,12 +710,21 @@ describe("Feedback save (Test 9)", () => {
       sig: "aabbccddeeff00112233445566778899",
     })).toString("base64url");
 
-    const r = await apiReq("POST", "/compass/feedback", {
-      recommendationId: fakeToken,
-      action:   "show_more",
-      itemType: "event",
+    const submit = (recommendationId: string) => apiReq("POST", "/compass/feedback", {
+      recommendationId, action: "show_more", itemType: "event",
     });
+    assert.equal((await submit(fakeToken)).body.updated, false);
+    assert.equal(store.compass_feedback_events!.length, 0);
+    assert.equal(store.compass_feedback!.length, 0);
+
+    const signed = encodeRecommendationToken({ userId: USER_ID, itemId: "item-001",
+      itemType: "event", sectionName: "for_you", explanationKey: "for_you:event" });
+    store.compass_served_recommendations = [{ user_id: USER_ID, item_id: "item-001",
+      item_type: "event", recommendation_id: signed, revoked_at: null }];
+    const r = await submit(signed);
     assert.equal(r.status, 200);
     assert.equal(r.body.updated, true);
+    assert.equal(store.compass_feedback_events![0]?.action, "show_more");
+    assert.equal(store.compass_feedback![0]?.action, "more_like_this");
   });
 });

@@ -10,7 +10,13 @@
  */
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
-import { MapTopControls } from '../MapTopControls.tsx';
+import { MapTopControls } from '../MapTopControls.tsx'; import type { CameraRef } from '@maplibre/maplibre-react-native';
+
+// NOTE: intentional stub — the position is not asked for here: the screen has one, or may not ask.
+const mockPermission = { status: 'denied' };
+jest.mock('../../../context/LocationContext', () => ({
+  useLocationContext: () => ({ locationState: { permissionStatus: mockPermission.status, source: 'none' } }),
+}));
 
 const AT = { lat: 14.5995, lng: 120.9842 };
 
@@ -18,7 +24,7 @@ describe('MapTopControls — Recenter → RECENTER', () => {
   it('dispatches RECENTER and moves the camera on tap', async () => {
     const onRecenter = jest.fn();
     const easeTo = jest.fn();
-    const cameraRef = { current: { easeTo } } as unknown as React.RefObject<unknown>;
+    const cameraRef = { current: { easeTo } } as unknown as React.RefObject<CameraRef | null>;
 
     await render(
       <MapTopControls
@@ -52,5 +58,30 @@ describe('MapTopControls — Recenter → RECENTER', () => {
     fireEvent.press(screen.getByLabelText('Recenter map'));
 
     expect(onRecenter).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not there while no place is known, for there is no map to move', async () => {
+    mockPermission.status = 'granted';
+    await render(<MapTopControls />);
+    expect(screen.queryByLabelText('Recenter map')).toBeNull();
+  });
+});
+
+describe('MapTopControls — where no position is known', () => {
+  it('offers to ask for one, once at a time', async () => {
+    const onFindMe = jest.fn();
+    const view = await render(<MapTopControls onFindMe={onFindMe} />);
+    expect(screen.queryByLabelText('Recenter map')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Show my location' }));
+    expect(onFindMe).toHaveBeenCalledTimes(1);
+    await view.rerender(<MapTopControls onFindMe={onFindMe} finding />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Show my location' }));
+    expect(onFindMe).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the place to Recenter when there is somewhere to go', async () => {
+    await render(<MapTopControls fallbackLat={AT.lat} fallbackLng={AT.lng} onFindMe={jest.fn()} />);
+    expect(screen.queryByLabelText('Show my location')).toBeNull();
+    expect(screen.getByLabelText('Recenter map')).toBeTruthy();
   });
 });

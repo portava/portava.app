@@ -15,14 +15,18 @@ import {
   Text,
   Pressable,
   ActivityIndicator,
-  Modal,
   FlatList,
   StyleSheet,
   Linking,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
+import { notDone } from '../../lib/notDone.ts';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
-import { ShieldCheck, ChevronRight, Globe, Clock } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
+import { AlertTriangle, CheckCircle2, ChevronRight, CircleHelp, Globe, Plus } from 'lucide-react-native';
+import { color } from '../../theme/tokens.ts';
+import { brand, displayText, voice } from '../../theme/brand.ts';
+import { SIDE, tripCard } from '../../features/trips/shared/tripLook.tsx';
+import { sheet as sheetKit } from '../ui/formKit.tsx';
 import {
   fetchTripEntryRequirements,
   listMyPassports,
@@ -53,29 +57,24 @@ function normalizeStatus(raw: string): StatusKey {
   return 'UNKNOWN';
 }
 
-function chipColors(status: StatusKey): { bg: string; text: string } {
-  switch (status) {
-    case 'VISA-FREE':
-      return { bg: color.success, text: color.onInk };
-    case 'VISA ON ARRIVAL':
-    case 'EVISA':
-      return { bg: color.warn, text: color.onInk };
-    case 'VISA REQUIRED':
-    case 'ADDITIONAL APPROVAL':
-    case 'RESTRICTED':
-      return { bg: color.signal, text: color.onInk };
-    case 'UNKNOWN':
-    default:
-      return { bg: color.mute, text: color.onInk };
-  }
+/** The words of a status. Only the letters are smaller than the ones above: what they say is the server's. */
+const STATUS_WORDS: Record<StatusKey, string> = {
+  'VISA-FREE': 'Visa-free', 'VISA ON ARRIVAL': 'Visa on arrival', EVISA: 'eVisa', 'VISA REQUIRED': 'Visa required',
+  'ADDITIONAL APPROVAL': 'Additional approval', RESTRICTED: 'Restricted', UNKNOWN: 'Unknown',
+};
+
+function StatusMark({ status, size }: { status: StatusKey; size: number }) {
+  if (status === 'VISA-FREE') return <CheckCircle2 size={size} strokeWidth={2.1} color={color.success} />;
+  if (status === 'UNKNOWN') return <CircleHelp size={size} strokeWidth={2.1} color={brand.secondary} />;
+  return <AlertTriangle size={size} strokeWidth={2.1} color={brand.strong} />;
 }
 
-function StatusChip({ rawStatus }: { rawStatus: string }) {
+function StatusChip({ rawStatus, large }: { rawStatus: string; large?: boolean }) {
   const status = normalizeStatus(rawStatus);
-  const { bg, text } = chipColors(status);
   return (
-    <View style={[chip.base, { backgroundColor: bg }]}>
-      <Text style={[chip.label, { color: text }]}>{status}</Text>
+    <View style={chip.base}>
+      <StatusMark status={status} size={large ? 32 : 24} />
+      <Text style={large ? chip.large : chip.label}>{STATUS_WORDS[status]}</Text>
     </View>
   );
 }
@@ -114,14 +113,13 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
       transparent
       onRequestClose={onClose}
     >
-      <Pressable style={sheet.scrim} onPress={onClose} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" style={sheet.scrim} onPress={onClose} />
       <View style={sheet.panel}>
-        <View style={sheet.handle} />
-        <Text style={sheet.title}>Choose a passport</Text>
+        <Text accessibilityRole="header" style={sheet.title}>Choose a passport</Text>
 
         {loading ? (
           <View style={sheet.center}>
-            <ActivityIndicator color={color.signal} />
+            <ActivityIndicator color={brand.ink} />
           </View>
         ) : (
           <FlatList
@@ -129,7 +127,7 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
             keyExtractor={(p) => p.id}
             renderItem={({ item }) => (
               <Pressable
-                style={({ pressed }) => [sheet.row, pressed && { opacity: 0.75 }]}
+                accessibilityRole="button" style={({ pressed }) => [sheet.row, pressed && { opacity: 0.75 }]}
                 onPress={() => onSelect(item)}
               >
                 <View style={{ flex: 1 }}>
@@ -150,14 +148,14 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
         )}
 
         <Pressable
-          style={sheet.addRow}
+          accessibilityRole="button" style={sheet.addRow}
           onPress={() => {
             // BUG CC/CD fix: defer navigation until after the sheet close animation.
             closeThenNavigate(onClose, '/profile/edit/passports');
           }}
         >
+          <Plus size={21} strokeWidth={2.4} color={brand.paper} />
           <Text style={sheet.addText}>Add passport</Text>
-          <ChevronRight size={14} color={color.signal} />
         </Pressable>
       </View>
     </Modal>
@@ -192,14 +190,11 @@ function CallerStatusCard({
   return (
     <View style={card.wrap}>
       <View style={card.topRow}>
-        <StatusChip rawStatus={traveler.status} />
+        <StatusChip rawStatus={traveler.status} large />
         {allowedStayDays != null && (
-          <View style={card.stayPill}>
-            <Clock size={12} color={color.mute} />
-            <Text style={card.stayText}>
-              {allowedStayDays === 1 ? '1 day' : `${allowedStayDays} days`}
-            </Text>
-          </View>
+          <Text style={card.stayText}>
+            {allowedStayDays === 1 ? '1 day' : `${allowedStayDays} days`}
+          </Text>
         )}
       </View>
 
@@ -209,12 +204,12 @@ function CallerStatusCard({
 
       {sourceUrl ? (
         <Pressable
-          style={card.sourceRow}
+          accessibilityRole="link" style={card.sourceRow}
           onPress={() => Linking.openURL(sourceUrl).catch(() => {})}
         >
-          <Globe size={13} color={color.signal} />
+          <Globe size={20} strokeWidth={2.3} color={brand.ink} />
           <Text style={card.sourceText}>Official source</Text>
-          <ChevronRight size={13} color={color.signal} />
+          <ChevronRight size={20} strokeWidth={2.3} color={brand.ink} />
         </Pressable>
       ) : null}
 
@@ -280,8 +275,9 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
   const handlePassportSelect = useCallback(async (passport: TravelerPassport) => {
     setPickerOpen(false);
     setSettingPassport(true);
-    await setTripPassport(tripId, passport.id);
+    const ok = await setTripPassport(tripId, passport.id);
     setSettingPassport(false);
+    if (!ok) notDone('choose this passport');
     load();
   }, [tripId, load]);
 
@@ -296,22 +292,22 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
 
   return (
     <View style={s.section}>
-      <View style={s.header}>
-        <ShieldCheck size={15} color={color.signal} />
-        <Text style={s.headerText}>Entry &amp; visas</Text>
-      </View>
+      <Text accessibilityRole="header" style={s.headerText}>Entry &amp; visas</Text>
 
       {/* No passport on file → prompt */}
       {noPassport ? (
         <View style={s.promptCard}>
           <Text style={s.promptTitle}>Which passport will you be traveling with?</Text>
           <Pressable
-            style={[s.promptBtn, settingPassport && { opacity: 0.6 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Choose passport"
+            accessibilityState={{ busy: Boolean(settingPassport) }}
+            style={({ pressed }) => [s.promptBtn, settingPassport && { opacity: 0.6 }, pressed && { opacity: 0.85, transform: [{ scale: 0.975 }] }]}
             onPress={() => setPickerOpen(true)}
             disabled={settingPassport}
           >
             {settingPassport ? (
-              <ActivityIndicator size="small" color={color.onInk} />
+              <ActivityIndicator size="small" color={brand.paper} />
             ) : (
               <Text style={s.promptBtnText}>Choose passport</Text>
             )}
@@ -327,7 +323,7 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
       {/* Other travelers */}
       {others.length > 0 ? (
         <View style={s.othersWrap}>
-          <Text style={s.othersLabel}>Other travelers</Text>
+          <Text style={s.othersLabel}>Other travelers. They are shown without names, because this says something about their passport.</Text>
           {others.map((t, i) => (
             <OtherTravelerRow key={t.userId ?? i} traveler={t} />
           ))}
@@ -346,226 +342,49 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  section: {
-    paddingHorizontal: space.lg,
-    marginTop: space.xl,
-    gap: space.md,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: space.xs,
-  },
-  headerText: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 16,
-  },
-  promptCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.lg,
-    gap: space.md,
-    ...shadow.card,
-  },
-  promptTitle: {
-    ...t.body,
-    color: color.ink,
-  },
-  promptBtn: {
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.lg,
-    alignItems: 'center',
-  },
-  promptBtnText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-  },
-  othersWrap: {
-    gap: space.sm,
-    marginTop: space.xs,
-  },
-  othersLabel: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-  },
+  section: { paddingHorizontal: SIDE, marginTop: 32, gap: 12 },
+  headerText: { ...voice.section, color: brand.ink },
+  promptCard: { ...tripCard.wrap, marginHorizontal: 0, marginTop: 0, paddingVertical: 20, paddingHorizontal: 20, gap: 16 },
+  promptTitle: { ...voice.card, color: brand.ink },
+  promptBtn: { minHeight: 52, borderRadius: 26, paddingHorizontal: 24, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink },
+  promptBtnText: { ...voice.button, color: brand.paper },
+  othersWrap: { marginTop: 8 },
+  othersLabel: { ...tripCard.detail, marginTop: 0, marginBottom: 6 },
 });
 
 const chip = StyleSheet.create({
-  base: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: space.md,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-  },
+  base: { flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1 },
+  label: { ...tripCard.title, flexShrink: 1 },
+  large: { ...displayText(32), color: brand.ink, flexShrink: 1 },
 });
 
 const card = StyleSheet.create({
-  wrap: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.lg,
-    gap: space.sm,
-    ...shadow.card,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    flexWrap: 'wrap',
-  },
-  stayPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: color.paper,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  stayText: {
-    fontSize: 12,
-    color: color.mute,
-    fontWeight: '600',
-  },
-  unknownText: {
-    ...t.small,
-    color: color.mute,
-    lineHeight: 18,
-  },
-  sourceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  sourceText: {
-    ...t.small,
-    color: color.signal,
-    fontWeight: '600',
-    flex: 1,
-  },
-  verifiedText: {
-    fontSize: 11,
-    color: color.faint,
-  },
-  disclaimer: {
-    fontSize: 11,
-    color: color.faint,
-    lineHeight: 16,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    paddingTop: space.sm,
-  },
+  wrap: { ...tripCard.wrap, marginHorizontal: 0, marginTop: 0, paddingVertical: 20, paddingHorizontal: 20, gap: 12 },
+  topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14, rowGap: 4 },
+  stayText: { ...voice.card, color: brand.ink },
+  unknownText: tripCard.body,
+  sourceRow: { ...tripCard.button, alignSelf: 'stretch', minHeight: 50, borderRadius: 25 },
+  sourceText: { ...tripCard.buttonText, flex: 1 },
+  verifiedText: { ...tripCard.detail, marginTop: 0 },
+  disclaimer: { ...tripCard.detail, marginTop: 0, paddingTop: 12, borderTopWidth: 1, borderTopColor: brand.line },
 });
 
 const row = StyleSheet.create({
-  wrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  passportLabel: {
-    ...t.small,
-    color: color.mute,
-  },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 2, minHeight: 56, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: brand.line },
+  passportLabel: { ...tripCard.detail, marginTop: 0 },
 });
 
 const sheet = StyleSheet.create({
-  scrim: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-  panel: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    paddingBottom: 32,
-    maxHeight: '70%',
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginTop: space.md,
-    marginBottom: space.lg,
-  },
-  title: {
-    ...t.bodyStrong,
-    color: color.ink,
-    paddingHorizontal: space.lg,
-    marginBottom: space.md,
-  },
-  center: {
-    padding: space.xl,
-    alignItems: 'center',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  rowLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  rowSub: {
-    ...t.small,
-    color: color.mute,
-  },
-  primaryBadge: {
-    backgroundColor: color.paper,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  primaryBadgeText: {
-    fontSize: 11,
-    color: color.mute,
-    fontWeight: '600',
-  },
-  empty: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    padding: space.xl,
-  },
-  addRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    marginTop: space.xs,
-  },
-  addText: {
-    ...t.bodyStrong,
-    color: color.signal,
-    flex: 1,
-    fontSize: 14,
-  },
+  scrim: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
+  panel: { ...sheetKit.body, paddingBottom: 32, maxHeight: '70%' },
+  title: { ...sheetKit.title, flex: undefined, paddingHorizontal: 20, marginBottom: 8 },
+  center: { padding: 28, alignItems: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 68, marginHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: brand.line },
+  rowLabel: tripCard.title,
+  rowSub: tripCard.detail,
+  primaryBadge: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 14, backgroundColor: brand.tint },
+  primaryBadgeText: { fontSize: 14, lineHeight: 18, color: brand.ink, fontWeight: '700' },
+  empty: { ...tripCard.body, paddingHorizontal: 20, paddingVertical: 24 },
+  addRow: { ...sheetKit.main, marginHorizontal: 20, marginTop: 18, backgroundColor: brand.ink },
+  addText: { ...voice.button, color: brand.paper, flexShrink: 1 },
 });

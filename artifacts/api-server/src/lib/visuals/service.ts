@@ -6,7 +6,7 @@
  *   requestGeneration() → validate flags + limits → load canonical entity →
  *   sanitize → build prompt + hash → reuse existing ready image OR create a queued
  *   job → return immediately. processJob() runs the provider, builds derivatives,
- *   uploads, and applies to the entity only if priority rules still allow it.
+ *   uploads, and fills an empty cover. Any other cover waits for acceptance.
  *
  * The DB client is typed loosely (`any`) to match how the rest of the repo passes
  * the supabase service client around; all queries target the 0189 schema.
@@ -25,7 +25,7 @@ import { verifyPlaceImage } from "./realPlaceVerification.js";
 import { promptHash } from "./promptHash.js";
 import { coerceStyle, styleIsIllustrated } from "./styles.js";
 import { buildDerivatives, dataUrlToBuffer } from "./derivatives.js";
-import { emitVisualEvent } from "./analytics.js";
+import { emitVisualEvent } from "./analytics.js"; import { isAdmin } from "../requireAdmin.js"; import { wherePlaceIs } from "../placeIdBridge.js";
 
 /**
  * Convert a provider image URL to a raw image Buffer.
@@ -293,7 +293,16 @@ export async function requestGeneration(req: GenerationRequest): Promise<Generat
       });
       return { ok: true, status: existing.status === "ready" ? "ready" : "queued", visualId: existing.id };
     }
-  } else {
+  }
+
+  const useProvider = providerEnabled && purposeEnabled;
+  // A cached result can be served offline. Never retire it or enqueue paid
+  // work if the worker would have to send a placeholder credential.
+  if (useProvider && (await new OpenAIImageProvider().healthCheck()).status !== "present") {
+    return { ok: false, status: "disabled", error: "Image generation is temporarily unavailable" };
+  }
+
+  if (req.force) {
     // Force regenerate: retire all active rows for this entity+purpose so the
     // partial-unique index doesn't conflict when we insert the new job. This
     // correctly handles re-generating the same snapshot (same hash) because the
@@ -315,7 +324,6 @@ export async function requestGeneration(req: GenerationRequest): Promise<Generat
     });
   }
 
-  const useProvider = providerEnabled && purposeEnabled;
   const { data: job, error } = await sc
     .from("generated_visuals")
     .insert({
@@ -366,12 +374,12 @@ export async function loadEntity(
     return data ?? null;
   }
   if (entityType === "place") {
-    const { data } = await sc
+    const { data } = await wherePlaceIs(sc
       .from("discovery_places")
       // discovery_places has no country/description/canonical_place_id/provider_place_id
       // columns — it exposes blurb and canonical_location_id instead.
-      .select("id, name, category, city, blurb, header_image_url, header_image_source, header_image_updated_at, canonical_location_id")
-      .eq("id", entityId)
+      .select("id, name, category, city, blurb, header_image_url, header_image_source, header_image_updated_at, canonical_location_id"),
+      entityId)
       .maybeSingle();
     return data ?? null;
   }
@@ -396,9 +404,9 @@ export async function processJob(visualId: string): Promise<void> {
 
   const startedAt = new Date().toISOString();
   const { data: job } = await sc.from("generated_visuals").select("*").eq("id", visualId).maybeSingle();
-  if (!job || job.status === "replaced" || job.status === "ready") return;
-
-  await sc.from("generated_visuals").update({ status: "generating", updated_at: startedAt }).eq("id", visualId);
+  if (!job || !["queued", "generating"].includes(job.status)) return;
+  // Withdrawn since the read: no row. Every later write asks for "generating" too, because a failure written over "replaced" would be queued again.
+  const { data: taken } = await sc.from("generated_visuals").update({ status: "generating", updated_at: startedAt }).eq("id", visualId).in("status", ["queued", "generating"]).select("id"); if (!taken?.length) return;
 
   const providerEnabled = await isFlagEnabled(sc, "ai_visual_provider_enabled");
   const provider = pickProvider(providerEnabled && job.provider === "openai");
@@ -422,7 +430,7 @@ export async function processJob(visualId: string): Promise<void> {
       moderation_status: blocked ? "blocked" : null,
       attempt_count: (job.attempt_count ?? 0) + 1,
       updated_at: new Date().toISOString(),
-    }).eq("id", visualId);
+    }).eq("id", visualId).eq("status", "generating");
     return;
   }
 
@@ -494,7 +502,7 @@ export async function processJob(visualId: string): Promise<void> {
         disclaimer_text: verification.disclaimerText,
         attempt_count: (job.attempt_count ?? 0) + 1,
         updated_at: new Date().toISOString(),
-      }).eq("id", visualId);
+      }).eq("id", visualId).eq("status", "generating");
       return;
     }
 
@@ -517,7 +525,7 @@ export async function processJob(visualId: string): Promise<void> {
       failure_message: String(err?.message ?? err).slice(0, 300),
       attempt_count: (job.attempt_count ?? 0) + 1,
       updated_at: new Date().toISOString(),
-    }).eq("id", visualId);
+    }).eq("id", visualId).eq("status", "generating");
   }
 }
 
@@ -537,11 +545,11 @@ interface FinalizeArgs {
   disclaimerText?: string | null;
 }
 
-/** Mark the visual ready and apply it to the entity if priority rules still allow. */
+/** Mark the visual ready, unless it was withdrawn meanwhile, and offer it to an item without a cover. */
 async function finalizeVisual(sc: any, job: any, args: FinalizeArgs): Promise<void> {
   const now = new Date().toISOString();
   const heroUrl = args.urls.hero ?? args.urls.master ?? args.urls.card ?? Object.values(args.urls)[0];
-  await sc.from("generated_visuals").update({
+  const { data: finished, error } = await sc.from("generated_visuals").update({
     status: "ready",
     provider: args.provider,
     model: args.model ?? null,
@@ -556,51 +564,54 @@ async function finalizeVisual(sc: any, job: any, args: FinalizeArgs): Promise<vo
     // defaults ('unverified' and false), and an explicit null overrides a
     // default rather than falling back to it — so the whole finalize UPDATE
     // raised 23502 whenever a provider returned no accuracy metadata, leaving
-    // the visual stuck un-ready. Nothing surfaced it because this call discards
+    // the visual stuck un-ready. Nothing surfaced it because this call discarded
     // its result. Omitting the key leaves the column at its existing value.
     ...(args.accuracyStatus != null ? { accuracy_status: args.accuracyStatus } : {}),
     ...(args.disclaimerRequired != null ? { disclaimer_required: args.disclaimerRequired } : {}),
     disclaimer_text: args.disclaimerText ?? null,
     generated_at: now,
     updated_at: now,
-  }).eq("id", job.id);
+  }).eq("id", job.id).eq("status", "generating").select("id");
+  const report = (status: string) => emitVisualEvent("visual_generation_failed", { entity_type: job.entity_type, entity_id: job.entity_id, purpose: job.purpose, style: job.style, status, visual_id: job.id, provider: args.provider });
+  if (error) return report("not_stored");
+  if (!finished?.length) return; // it was replaced, removed or blocked meanwhile, and stays that
+  if (await placeVisual(sc, job, { url: heroUrl, source: args.source, actorId: job.owner_user_id ?? null, startedAt: args.startedAt }).catch(() => "unavailable") === "unavailable") report("not_placed");
+}
 
-  // Apply to the entity only if nothing higher-priority arrived meanwhile.
-  const current = await loadEntity(sc, job.entity_type, job.entity_id);
-  const canApply = mayApplyGenerated(
-    { source: current?.header_image_source ?? null, updatedAt: current?.header_image_updated_at ?? null },
-    args.startedAt,
-  );
-  if (!canApply || !heroUrl) return;
-
+/** Puts a ready visual on its item: by itself only where there is no cover, and over any cover once a person accepted it (`chosenAt`). */
+export async function placeVisual(sc: any, job: any, how: PlaceHow, looks = 5): Promise<Placement> {
+  const item = await coverOpenTo(sc, job, how), heroUrl = how.url, now = how.chosenAt ?? new Date().toISOString();
+  if (typeof item === "string" || !heroUrl) return typeof item === "string" ? item : "kept";
   if (job.entity_type === "event") {
-    // Events already have cover_url — set it + record provenance metadata.
-    await sc.from("events").update({
+    return settled(await stillAsRead(sc.from("events").update({
       cover_url: heroUrl,
-      header_image_source: args.source,
+      cover_media_type: how.chosenAt ? "image" : undefined, cover_image_width: how.chosenAt ? null : undefined, cover_image_height: how.chosenAt ? null : undefined, // what is stored there describes the cover an accepted one replaces; undefined is not sent
+      header_image_source: how.source,
       header_image_status: "ready",
       header_image_generated_id: job.id,
-      header_image_attribution: args.source === "ai_generated" ? "AI-generated event artwork" : null,
+      header_image_attribution: how.source === "ai_generated" ? "AI-generated event artwork" : null,
       header_image_updated_at: now,
-    }).eq("id", job.entity_id);
+    }).eq("id", job.entity_id), { host_id: item.editor, cover_url: item.emptyAs }).select("id"), how);
   } else if (job.entity_type === "place") {
-    await sc.from("discovery_places").update({
+    return settled(await stillAsRead(sc.from("discovery_places").update({
       header_image_url: heroUrl,
-      header_image_source: args.source,
+      header_image_source: how.source,
       header_image_status: "ready",
       header_image_generated_id: job.id,
-      header_image_attribution: args.source === "ai_generated" ? "AI-generated representation" : null,
+      header_image_attribution: how.source === "ai_generated" ? "AI-generated representation" : null,
       header_image_updated_at: now,
-    }).eq("id", job.entity_id);
+    }).eq("id", item.id), { header_image_url: item.emptyAs }).select("id"), how); // the row's own id: the visual may name the place by another one
   } else if (job.entity_type === "trip") {
     // Trip Kernel path (SET_TRIP_COVER, system family — actor_role 'system',
-    // no user; contract v2). mayApplyGenerated above is the authorization: a
-    // generated cover applies only when nothing higher-priority landed
-    // meanwhile. Key `visual:<job>` is deterministic: finalizing the same job
-    // twice replays the receipt. Only cover_url is sent — the direct update
-    // writes only cover_url, and the kernel leaves cover_media_type alone when
-    // the key is absent. The direct update discards its result; a kernel
-    // rejection is likewise not fatal to the job, but it is not silent.
+    // no user; contract v2). coverOpenTo above is the authorization, and
+    // expectedTripVersion holds it: a cover or an organizer that is new since
+    // then is a refusal. Key `visual:<job>` is deterministic: finalizing the
+    // same job twice replays the receipt. An acceptance has a key of its own,
+    // because one picture can be accepted again after another cover. Only
+    // cover_url is sent for an automatic cover — the direct update writes only
+    // cover_url, and the kernel leaves cover_media_type alone when the key is
+    // absent. A kernel rejection is not fatal to the job, but it is not silent.
+    const cover = { cover_url: heroUrl, ...(how.chosenAt ? { cover_media_type: "image" } : {}) };
     const kernel = await tripKernelClient(sc);
     if (kernel) {
       const r = await executeTripCommand(kernel, {
@@ -608,25 +619,87 @@ async function finalizeVisual(sc: any, job: any, args: FinalizeArgs): Promise<vo
         tripId: job.entity_id,
         actorUserId: null,
         actorRole: "system",
-        expectedTripVersion: null,
-        idempotencyKey: `visual:${job.id}`,
+        expectedTripVersion: item.version,
+        idempotencyKey: how.chosenAt ? `visual-accept:${job.id}:${how.chosenAt}` : `visual:${job.id}`,
         type: "SET_TRIP_COVER",
-        payload: { cover_url: heroUrl },
+        payload: cover,
       });
-      if (!r.ok) {
+      if (!r.ok) { if (r.reason === "TRIP_VERSION_CONFLICT" && looks > 1) return placeVisual(sc, job, how, looks - 1); // anything in the trip changed: whether the cover is still open is asked again
         emitVisualEvent("visual_generation_failed", {
           entity_type: "trip", entity_id: job.entity_id, purpose: job.purpose, style: job.style,
-          status: "kernel_rejected", visual_id: job.id, provider: args.provider, reason: r.reason,
+          status: "kernel_rejected", visual_id: job.id, provider: job.provider, reason: r.reason,
         } as any);
       }
-      return;
+      return r.ok ? "placed" : how.chosenAt ? "unavailable" : "kept";
     }
     // trip-kernel:legacy-path — flag-off twin of SET_TRIP_COVER above.
     // Trips use cover_url for their header image.
-    await sc.from("trips").update({
-      cover_url: heroUrl,
-    }).eq("id", job.entity_id);
+    return settled(await stillAsRead(sc.from("trips").update(cover).eq("id", job.entity_id), { owner_id: item.editor, cover_url: item.emptyAs }).select("id"), how);
   }
+  return "kept";
+}
+
+/**
+ * placed: it is the cover now. kept: the item stays as it is, by the rules.
+ * refused: the person may not change this item. unavailable: it could not be
+ * read or written; try again.
+ */
+export type Placement = "placed" | "kept" | "refused" | "unavailable";
+
+export interface PlaceHow {
+  url: string | null | undefined;
+  source: ImageSource;
+  /** Who asked for the picture, or who accepted it. */
+  actorId: string | null;
+  /** Set for an acceptance: when the person pressed "Use this image". */
+  chosenAt?: string;
+  /** Set for an automatic cover: when its generation began. */
+  startedAt?: string;
+}
+
+/** What must still hold at the write, or why the cover is not open to this person and picture. */
+async function coverOpenTo(
+  sc: any,
+  visual: any,
+  how: PlaceHow,
+): Promise<{ id: string; editor?: string; emptyAs?: string | null; version: number | null } | Placement> {
+  const id = visual.entity_id;
+  const { data: row, error } =
+    visual.entity_type === "event" ? await sc.from("events").select("host_id, cover_url, header_image_source, header_image_updated_at").eq("id", id).maybeSingle()
+    : visual.entity_type === "trip" ? await sc.from("trips").select("owner_id, cover_url, version").eq("id", id).maybeSingle()
+    : visual.entity_type === "place" ? await wherePlaceIs(sc.from("discovery_places").select("id, header_image_url, image_url, header_image_source, header_image_updated_at"), id).maybeSingle()
+    : { data: null, error: null };
+  if (error && error.code !== "22P02") return "unavailable";
+  if (!row) return "kept"; // there is nothing to put it on, now or on a retry. 22P02: the id is not a uuid, so it names nothing
+  const own = !!how.actorId && (row.host_id ?? row.owner_id) === how.actorId;
+  if (!own && !(how.actorId && (await isAdmin(sc, how.actorId)))) return "refused";
+  const held = { id: (row.id ?? id) as string, ...(own ? { editor: how.actorId! } : {}), version: (row.version ?? null) as number | null };
+  if (how.chosenAt) return held;
+  // A cover without a recorded source is still somebody's: most were saved
+  // before one was recorded, and trips record none. A place shows image_url,
+  // its own photo, where it has no header, and header_image_source labels both.
+  if (row.cover_url || row.header_image_url || row.image_url) return "kept";
+  if (!mayApplyGenerated({ source: row.header_image_source ?? null, updatedAt: row.header_image_updated_at ?? null }, how.startedAt ?? "")) return "kept";
+  return { ...held, emptyAs: (visual.entity_type === "place" ? row.header_image_url : row.cover_url) ?? null };
+}
+
+/** Limits a write to a row that still has these values. An undefined value does not matter. */
+function stillAsRead(write: any, seen: Record<string, string | null | undefined>): any {
+  for (const [column, value] of Object.entries(seen)) {
+    if (value !== undefined) write = value === null ? write.is(column, null) : write.eq(column, value);
+  }
+  return write;
+}
+
+function settled(reply: { data: unknown[] | null; error: unknown }, how: PlaceHow): Placement {
+  if (reply.error) return "unavailable";
+  return reply.data?.length ? "placed" : how.chosenAt ? "refused" : "kept";
+}
+
+/** What kind of picture a stored visual is, by the rule processJob uses. */
+export function sourceOfVisual(visual: { provider?: string | null; input_snapshot?: any }): ImageSource {
+  if (visual.provider === "category_fallback") return "category_fallback";
+  return visual.input_snapshot?.referenceImageUrls?.length ? "reference_grounded_ai" : "generic_ai_illustration";
 }
 
 /** Convenience for callers that want the static fallback URL without a job. */
@@ -635,3 +708,38 @@ export function categoryFallbackUrl(category: string | null | undefined, entityT
 }
 
 export const _config = { STORAGE_BUCKET, MAX_RETRIES, USER_DAILY_LIMIT, GLOBAL_DAILY_LIMIT };
+
+/**
+ * Takes a removed picture off the event or place that shows it. Only this very
+ * one: the row must name this visual and still have its address, so a cover
+ * that somebody chose, or another generated one, stays. False: not known to be
+ * done; try again. A trip keeps it: the trip kernel has no command that empties
+ * a cover, and no screen removes a trip's.
+ */
+export async function takeOffVisual(sc: any, visual: { id: string; entity_type: string; source_image_url?: string | null }): Promise<boolean> {
+  const url = visual.source_image_url, now = new Date().toISOString();
+  if (!url) return true;
+  const { error } =
+    visual.entity_type === "event" ? await sc.from("events").update({
+      cover_url: null, cover_media_type: null, cover_image_width: null, cover_image_height: null,
+      header_image_source: null, header_image_status: "not_requested", header_image_generated_id: null, header_image_attribution: null, header_image_updated_at: now,
+    }).eq("header_image_generated_id", visual.id).eq("cover_url", url)
+    : visual.entity_type === "place" ? await sc.from("discovery_places").update({
+      header_image_url: null,
+      header_image_source: null, header_image_status: "not_requested", header_image_generated_id: null, header_image_attribution: null, header_image_updated_at: now,
+    }).eq("header_image_generated_id", visual.id).eq("header_image_url", url)
+    : { error: null };
+  return !error;
+}
+
+/** Adds `is_cover` to visuals of one item: whether the item shows this picture now. Left out when that could not be read. */
+export async function withCoverMark<V extends { source_image_url?: string | null }>(sc: any, entityType: string, entityId: string, visuals: V[]): Promise<Array<V & { is_cover?: boolean }>> {
+  const { data: row, error } =
+    entityType === "event" ? await sc.from("events").select("cover_url").eq("id", entityId).maybeSingle()
+    : entityType === "trip" ? await sc.from("trips").select("cover_url").eq("id", entityId).maybeSingle()
+    : entityType === "place" ? await wherePlaceIs(sc.from("discovery_places").select("header_image_url"), entityId).maybeSingle()
+    : { data: null, error: null };
+  if (error) return visuals;
+  const cover = row?.cover_url ?? row?.header_image_url ?? null;
+  return visuals.map((v) => ({ ...v, is_cover: !!cover && v.source_image_url === cover }));
+}

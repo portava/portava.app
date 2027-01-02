@@ -4,7 +4,7 @@
 
 export const DISPUTE_ERROR_MESSAGES: Record<string, string> = {
   no_show_in_progress:
-    'A no-show report is already open — it will escalate to a dispute automatically.',
+    'A no-show report is already open. It will escalate to a dispute automatically.',
   already_disputed: 'This booking is already under dispute.',
   invalid_transition: "This booking can't be disputed in its current state.",
   dispute_window_expired:

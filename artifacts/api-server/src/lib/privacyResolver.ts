@@ -15,12 +15,12 @@
  *  - Non-members get access_denied verdict, not a 403 crash.
  *
  * Access level semantics:
- *   full         — accepted trip member (owner or member role)
+ *   full         — on the trip, in any role but `invited`
  *   partial      — authenticated but no trip specified (global commands)
  *   access_denied — pending invite, not a member, or DB error
  *   unauthenticated — (returned by requireUser before resolver is reached)
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "./circleMembers.js"; import { tripIdsThatStand } from "./http.js"; import { isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
 
 export type TelegraphAccessLevel =
   | "full"          // accepted trip member
@@ -104,12 +104,12 @@ async function resolveCircleMembership(
     if (ownerId === userId) return true;
 
     // Check if userId is a member of the owner's circle
-    const { data: membership } = await client
+    const { data: membership, error } = await withoutBlockedMembers(client, { ownerId, memberId: userId }, client
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", ownerId)
       .eq("other_id", userId)
-      .maybeSingle();
+      .maybeSingle()); if (error) throw error;
 
     return membership !== null;
   } catch {
@@ -147,7 +147,7 @@ export async function resolveContext(
   try {
     const { data: membership, error } = await client
       .from("trip_members")
-      .select("role")
+      .select("trip_id, role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
       .maybeSingle();
@@ -156,9 +156,9 @@ export async function resolveContext(
       return { ...base, access: "access_denied", denialReason: "db_error" };
     }
 
-    const role = (membership as any)?.role ?? null;
+    const role = isEndedMembership(membership) ? null : (membership as any)?.role ?? null;
 
-    if (!role) {
+    if (!role || (await tripIdsThatStand(client, [{ trip_id: tripId, permissions: (membership as any).permissions }])).length === 0) {
       return { ...base, access: "access_denied", denialReason: "not_a_member" };
     }
 
@@ -167,7 +167,7 @@ export async function resolveContext(
     }
 
     const isOwner = role === "owner";
-    const isAccepted = role === "owner" || role === "member";
+    const isAccepted = ["owner", "co_host", "member", "viewer"].includes(role);
 
     if (!isAccepted) {
       return { ...base, access: "access_denied", denialReason: "insufficient_role" };

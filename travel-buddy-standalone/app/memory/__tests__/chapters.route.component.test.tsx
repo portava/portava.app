@@ -1,4 +1,6 @@
 import React from 'react';
+import { AppState } from 'react-native';
+import { bumpSocialVersion } from '../../../src/hooks/useSocialVersion.ts';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 let mockUserId: string | null = 'owner-a';
@@ -139,4 +141,28 @@ it('exposes the entry point only from an owned memory', async () => {
   expect(mockPush).toHaveBeenCalledWith('/memory/chapters');
   await view.rerender(<MemoryBrowseLinks memory={memory} isOwner={false} />);
   expect(screen.queryByTestId('memory-open-chapters')).toBeNull();
+});
+
+it('rechecks private chapters on a relationship change and disables retired links', async () => {
+  await render(<ChaptersRoute />);
+  await act(async () => { fireEvent.press(screen.getByTestId('chapter-0')); });
+  const open = screen.getByText('Open memory 1');
+  (getLifeChapters as jest.Mock).mockResolvedValue({ ...result, chapters: [] });
+  await act(async()=>{ bumpSocialVersion(); await fireEvent.press(open); });
+  expect(mockPush).not.toHaveBeenCalled();
+  expect(await screen.findByText(/No chapters yet/)).toBeTruthy();
+});
+
+it('clears expanded links on background and rechecks on return', async()=>{
+  const listener=jest.spyOn(AppState,'addEventListener');
+  try {
+    await render(<ChaptersRoute />);
+    await act(async()=>{fireEvent.press(screen.getByTestId('chapter-0'));});
+    const notify=(value:string)=>listener.mock.calls.forEach(([kind,fn])=>{ if(kind==='change') (fn as any)(value); });
+    await act(async()=>{ notify('background'); });
+    expect(screen.queryByText('Open memory 1')).toBeNull();
+    await act(async()=>{notify('active');});
+    expect(await screen.findByTestId('chapter-0')).toBeTruthy();
+    expect(screen.queryByText('Open memory 1')).toBeNull();
+  } finally { listener.mockRestore(); }
 });

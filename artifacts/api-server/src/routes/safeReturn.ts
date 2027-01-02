@@ -21,11 +21,11 @@
  *
  * Privacy: exact coords never appear in API responses (enforced by toPublicSession).
  */
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http";
+import { requireUser, sendError } from "../lib/http"; import { cautionZoneBox, cautionZoneCovers } from "../lib/cautionZones.js";
 import { canManageSafety } from "../domain/trips/policies/tripPolicy.js";
-import { tripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js";
+import { tripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js"; import { takesPartInTrip } from "../domain/trips/invariants/tripMembership.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { getServiceClient } from "../lib/supabase";
 import { nameVisibilitySet } from "../lib/publicIdentity";
@@ -46,30 +46,22 @@ import {
   getActiveSession,
   getSessionById,
   listHistory,
-  listContacts,
-  markContactNotified,
-} from "../services/safeReturn/SafeReturnService";
+} from "../services/safeReturn/SafeReturnService"; import type { SafeReturnStart } from "../services/safeReturn/SafeReturnService"; import { awardSafeReturnStart } from "../services/safeReturn/SafeReturnStartAward.js";
 import {
   shouldSuggest,
   getSuggestionReason,
 } from "../services/safeReturn/SafeReturnTriggerService";
+import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
+import { deliverMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
 import {
-  sendMissedCheckIn,
-  notifyTrustedCircle,
-  notifyHost,
-  notifyTripCrew,
-  alertFellShort,
-  type AlertOutcome,
-} from "../services/safeReturn/SafeReturnNotificationService";
-import {
-  startShare,
-  stopShare,
+  startShare, startShareWithReceipt, shareReceiptsReady,
+  stopShareSettled, readCurrentGrant, sessionCarriesLiveShare, listSenderShares, sharedAreaState,
   getRecipientView,
 } from "../services/safeReturn/SafeReturnLiveShareService";
 import {
   toPublicSession,
   toPublicContact,
-  requireSafeReturnRecipient,
+  requireSafeReturnRecipient, refuseEndedShare,
 } from "../services/safeReturn/SafeReturnPrivacyGuard";
 
 const router = Router();
@@ -132,11 +124,11 @@ function sendFlagUnknown(res: Parameters<typeof sendError>[1] extends never ? ne
 // ── Schemas ───────────────────────────────────────────────────────────────────
 
 const contactSchema = z.object({
-  contactUserId:          z.string().uuid().optional().nullable(),
+  contactUserId:          z.string().uuid(),
   contactName:            z.string().max(200).optional().nullable(),
   contactPhone:           z.string().max(30).optional().nullable(),
   contactEmail:           z.string().email().max(200).optional().nullable(),
-  contactMethod:          z.enum(["in_app", "sms", "email"]),
+  contactMethod:          z.literal("in_app"),
   canReceiveLiveLocation: z.boolean().optional().default(false),
 });
 
@@ -156,8 +148,32 @@ const createSessionSchema = z.object({
   contacts:             z.array(contactSchema).max(10).optional().default([]),
 });
 
+// Pulse decisions name the exact timer the traveler saw. Older session
+// controls can still act on a manual or already missed timer.
+const timerReview = z.object({
+  status: z.enum(["active", "pending"]),
+  endsAt: z.string().datetime({ offset: true }),
+}).strict();
+// Only interrupted setup sends a review. Existing start/cancel clients keep their contracts.
+const startSchema = z.object({
+  reviewedSetup: z.object({
+    updatedAt: z.string().datetime({ offset: true }),
+    timerEndAt: z.string().datetime({ offset: true }).nullable(),
+    tripId: z.string().uuid().nullable(),
+    planItemId: z.string().uuid().nullable(),
+    escalationLevel: z.number().int().min(0).max(3),
+    trustedCircleEnabled: z.boolean(),
+    liveShareEnabled: z.boolean(),
+    notifyHostEnabled: z.boolean(),
+    notifyTripCrewEnabled: z.boolean(),
+    contacts: z.array(z.object({ id: z.string().uuid(), canReceiveLiveLocation: z.boolean() }).strict()).max(10),
+  }).strict().optional(),
+});
+const cancelSchema = z.object({ reviewedStatus: z.literal("pending").optional() });
+const confirmSchema = z.object({ reviewedTimer: timerReview.optional() });
 const extendSchema = z.object({
   minutes: z.number().int().min(5).max(240),
+  reviewedTimer: timerReview.optional(),
 });
 
 // ── GET /api/me/safe-return/suggest/:planItemId ───────────────────────────────
@@ -179,13 +195,13 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
 
   // Fetch plan item via user-scoped client (RLS filters non-member rows).
   // Belt-and-suspenders: we also explicitly verify trip membership below.
-  const { data: readItem } = await client
+  const { data: readItem, error: readItemErr } = await client
     .from("trip_plan_items")
-    .select("id, category, starts_at, day_date, location_name, lat, lng, trip_id, creator_id, location_is_private, privacy_scope")
+    .select("id, category, source_type, source_id, starts_at, ends_at, day_date, location_name, lat, lng, trip_id, creator_id, location_is_private, privacy_scope")
     .eq("id", planItemId)
     .maybeSingle();
 
-  const item = readItem ? withholdPrivatePlanItems([readItem as Record<string, unknown>], await planItemAccessFor(db, String((readItem as { trip_id?: unknown }).trip_id ?? ""), user.id))[0] ?? null : null; if (!item) { // OD-TRIP-3: a crewmate's private place is the slot, not the place — no name, no coordinates, no caution lookup off them
+  if (readItemErr) { sendError(res, "degraded_unavailable", "We could not read this plan right now. Please try again shortly."); return; } const itemAccess = readItem ? await planItemAccessFor(db, String((readItem as { trip_id?: unknown }).trip_id ?? ""), user.id) : null; if (itemAccess && gemsUndecided(itemAccess, [readItem as Record<string, unknown>])) { sendError(res, "degraded_unavailable", "We could not read this plan right now. Please try again shortly."); return; } const item = readItem && itemAccess ? withholdPrivatePlanItems([await withPlanTime(db, String((readItem as { trip_id?: unknown }).trip_id ?? ""), readItem as Record<string, unknown>)], itemAccess)[0] ?? null : null; if (!item) { // OD-TRIP-3: a crewmate's private place is the slot, not the place — no name, no coordinates, no caution lookup off them
     sendError(res, "not_found", "Plan item not found");
     return;
   }
@@ -195,11 +211,11 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
   if (tripId) {
     const { data: membership } = await client
       .from("trip_members")
-      .select("user_id")
-      .eq("trip_id", tripId)
+      .select("user_id, permissions")
+      .eq("trip_id", tripId).eq("status", "accepted").neq("role", "invited")
       .eq("user_id", user.id)
       .maybeSingle();
-    if (!membership) {
+    if (!membership || (membership as any).permissions?.access === "retained_record_only") {
       sendError(res, "forbidden", "You are not a member of this trip");
       return;
     }
@@ -228,11 +244,11 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
   let attendeeCount: number | undefined;
   try {
     if ((item as any).trip_id) {
-      const { count } = await client
+      const { data: seats, error } = await client
         .from("trip_members")
-        .select("*", { count: "exact", head: true })
+        .select("user_id, role, status, permissions")
         .eq("trip_id", (item as any).trip_id);
-      attendeeCount = count ?? undefined;
+      attendeeCount = error || !seats ? undefined : seats.filter(takesPartInTrip).length;
     }
   } catch { /* non-fatal */ }
 
@@ -253,17 +269,17 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
     const lat = (item as any).lat as number | null;
     const lng = (item as any).lng as number | null;
     if (lat != null && lng != null) {
-      // Bounding-box pre-filter (~50 km) then check safety_rating
-      const delta = 0.45; // ~50 km in degrees
+      // A box around the plan first, then each zone by its own radius
+      const box = cautionZoneBox(lat, lng);
       const { data: zones, error: zonesErr } = await db
         .from("geo_zones")
-        .select("safety_rating")
+        .select("center_lat, center_lng, radius_meters")
         .in("safety_rating", ["caution", "avoid"])
-        .gte("center_lat", lat - delta)
-        .lte("center_lat", lat + delta)
-        .gte("center_lng", lng - delta)
-        .lte("center_lng", lng + delta)
-        .limit(1);
+        .gte("center_lat", box.minLat)
+        .lte("center_lat", box.maxLat)
+        .gte("center_lng", box.minLng)
+        .lte("center_lng", box.maxLng)
+        .order("id");
       if (zonesErr) {
         req.log?.warn(
           { err: zonesErr.message, planItemId },
@@ -271,7 +287,7 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
         );
         hasLocationCautionFlag = null;
       } else {
-        hasLocationCautionFlag = (zones ?? []).length > 0;
+        hasLocationCautionFlag = (zones ?? []).some((zone) => cautionZoneCovers(zone, lat, lng));
       }
     }
   } catch (e) {
@@ -287,14 +303,14 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
   const planItemCtx = {
     id: (item as any).id,
     category: (item as any).category ?? "other",
-    startsAt: (item as any).starts_at ?? null,
+    startsAt: (item as any).starts_at ?? null, localHour: localHourOf((item as any).plan_time), // read before the source was withheld
     dayDate: (item as any).day_date ?? null,
     locationName: (item as any).location_name ?? null,
     attendeeCount,
     hasLocationCautionFlag,
   };
 
-  const result = shouldSuggest(planItemCtx, user.id, { homeCity, currentCity });
+  const result = shouldSuggest(planItemCtx, user.id, { homeCity, currentCity }); if (!result.shouldSuggest && planItemCtx.startsAt && planItemCtx.localHour === null && (item as any).plan_time?.unread) { sendError(res, "degraded_unavailable", "We could not check when this plan takes place right now. Please try again shortly."); return; } // "nothing to suggest" would be a guess: the hour is unknown only because a read failed
 
   res.status(200).json({
     suggest: result.shouldSuggest,
@@ -309,6 +325,37 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
 });
 
 // ── POST /api/me/safe-return/sessions ────────────────────────────────────────
+
+async function checkSetupMembership(
+  db: NonNullable<ReturnType<typeof getServiceClient>>, res: Response, user: { id: string },
+  source: { tripId?: string | null; subgroupId?: string | null },
+): Promise<boolean> {
+  // §6.1 canManageSafety / §17.4: a session that names a trip is a statement
+  // that its owner is ON that trip — `notify_trip_crew_enabled` then notifies
+  // that trip's crew. Until 2026-09-12 `trip_id` was written from the body
+  // with no membership check, so any signed-in user could attach a session to
+  // any trip id. Only accepted crew may. (An unreadable membership table
+  // throws TripAccessUnavailableError → 503 via the global handler, never a
+  // silent "no" and never a silent "yes".)
+  if (source.tripId) {
+    const safety = await canManageSafety(db, { userId: user.id }, source.tripId);
+    if (!safety.allowed) { sendTripRefusal(res, "forbidden", safety.reason, safety.message); return false; }
+  }
+  if (source.subgroupId) {
+    // §17.4 (2794): a subgroup context is one the caller is currently in, on the trip named.
+    if (!source.tripId) { sendError(res, "invalid_payload", "subgroupId needs tripId"); return false; }
+    const gate = await tripOperationalProjectionsGate(db);
+    if (!gate.enabled) { sendError(res, "feature_disabled", "Subgroup execution contexts need trip_operational_projections_enabled"); return false; }
+    const { data: g, error: gErr } = await db.from("trip_subgroups").select("id, state").eq("id", source.subgroupId).eq("trip_id", source.tripId).maybeSingle();
+    if (gErr) { sendError(res, "degraded_unavailable", "The subgroup could not be read"); return false; }
+    if (!g || (g as any).state !== "active") { sendError(res, "not_found", "No active subgroup by that id on this trip (TRIP_SUBGROUP_NOT_FOUND)"); return false; }
+    const { data: m, error: mErr } = await db.from("trip_subgroup_members").select("user_id").eq("subgroup_id", source.subgroupId).eq("user_id", user.id).is("left_at", null).maybeSingle();
+    if (mErr) { sendError(res, "degraded_unavailable", "The subgroup's members could not be read"); return false; }
+    if (!m) { sendError(res, "forbidden", "You are not a current member of that subgroup (TRIP_SUBGROUP_NOT_MEMBER)"); return false; }
+  }
+
+  return true;
+}
 
 router.post("/me/safe-return/sessions", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -328,29 +375,7 @@ router.post("/me/safe-return/sessions", async (req, res) => {
     return;
   }
 
-  // §6.1 canManageSafety / §17.4: a session that names a trip is a statement
-  // that its owner is ON that trip — `notify_trip_crew_enabled` then notifies
-  // that trip's crew. Until 2026-09-12 `trip_id` was written from the body
-  // with no membership check, so any signed-in user could attach a session to
-  // any trip id. Only accepted crew may. (An unreadable membership table
-  // throws TripAccessUnavailableError → 503 via the global handler, never a
-  // silent "no" and never a silent "yes".)
-  if (parsed.data.tripId) {
-    const safety = await canManageSafety(db, { userId: user.id }, parsed.data.tripId);
-    if (!safety.allowed) { sendTripRefusal(res, "forbidden", safety.reason, safety.message); return; }
-  }
-  if (parsed.data.subgroupId) {
-    // §17.4 (2794): a subgroup context is one the caller is currently in, on the trip named.
-    if (!parsed.data.tripId) { sendError(res, "invalid_payload", "subgroupId needs tripId"); return; }
-    const gate = await tripOperationalProjectionsGate(db);
-    if (!gate.enabled) { sendError(res, "feature_disabled", "Subgroup execution contexts need trip_operational_projections_enabled"); return; }
-    const { data: g, error: gErr } = await db.from("trip_subgroups").select("id, state").eq("id", parsed.data.subgroupId).eq("trip_id", parsed.data.tripId).maybeSingle();
-    if (gErr) { sendError(res, "degraded_unavailable", "The subgroup could not be read"); return; }
-    if (!g || (g as any).state !== "active") { sendError(res, "not_found", "No active subgroup by that id on this trip (TRIP_SUBGROUP_NOT_FOUND)"); return; }
-    const { data: m, error: mErr } = await db.from("trip_subgroup_members").select("user_id").eq("subgroup_id", parsed.data.subgroupId).eq("user_id", user.id).is("left_at", null).maybeSingle();
-    if (mErr) { sendError(res, "degraded_unavailable", "The subgroup's members could not be read"); return; }
-    if (!m) { sendError(res, "forbidden", "You are not a current member of that subgroup (TRIP_SUBGROUP_NOT_MEMBER)"); return; }
-  }
+  if (!await checkSetupMembership(db, res, user, parsed.data)) return;
 
   // Reject if the user already has an active session — prevents double-sessions
   // when the setup sheet is opened from two different screens concurrently.
@@ -417,39 +442,39 @@ router.post("/me/safe-return/sessions", async (req, res) => {
           degraded: true,
           warnings: ["trusted_contacts_not_saved"],
           message:
-            "Your Safe Return timer is running, but we could not save your trusted contacts. They will not be alerted — please add them again.",
+            "Your timer is saved. Monitoring has not started. We could not save your trusted contacts. They will not be alerted — please add them again.",
         }
       : {}),
   });
-
-  // Fire-and-forget: award safe_return_ready stamp when user activates Safe Return.
-  void (async () => {
-    try {
-      const sc = getServiceClient();
-      if (!sc) return;
-      const result = await awardStamp(sc, {
-        userId:        user.id,
-        definitionSlug: "safe_return_ready",
-        sourceType:    "safe_return",
-        sourceId:      (session as any).id,
-      });
-      if (result.awarded) {
-        const { NotificationService } = await import("../services/notifications/NotificationService.js");
-        const { NotificationRouter }  = await import("../services/notifications/NotificationRouter.js");
-        const notifSvc    = new NotificationService(sc);
-        const notifRouter = new NotificationRouter(sc);
-        const row = await notifSvc.create({
-          userId:     user.id,
-          eventType:  "passport.stamp_earned",
-          sourceType: "safe_return",
-          sourceId:   (session as any).id,
-          params:     { location: "Safe Return" },
-        });
-        if (row) await notifRouter.route(row);
-      }
-    } catch {}
-  })();
+  // No stamp here: this timer is only saved. "Safety First" belongs to a timer that runs (awardStart).
 });
+
+/**
+ * "Safety First" is given when a timer starts to run, not when its setup is saved:
+ * somebody who saves a timer and never starts it has nobody watching over them.
+ *
+ * Only the request that really started the timer comes here. A replay (a lost
+ * answer, a second press, another server) got the receipt of an earlier start.
+ *
+ * The answer never waits for the stamp. When this process stops in between, the
+ * scheduler finishes the award (safeReturnScheduler.ts, finishSafeReturnAwards).
+ */
+function awardStart(
+  userId: string,
+  start: Extract<SafeReturnStart, { outcome: "ok" }>,
+): void {
+  const { id, status, timerStartAt } = start.session;
+  if (start.replayed || status !== "active" || !timerStartAt) return;
+
+  const sc = getServiceClient();
+  if (!sc) return;
+
+  // It never throws, and says in the log what is left to do.
+  void awardSafeReturnStart(sc, {
+    userId,
+    sessionId: id,
+  });
+}
 
 // ── POST /api/me/safe-return/sessions/:id/start ───────────────────────────────
 
@@ -465,10 +490,47 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
     if (flag === "off") { sendError(res, "feature_disabled"); return; }
   }
 
-  const startGuard=await guardLayoverSafeReturnMutation(db,user.id,req.params.id,"start"); if (!startGuard.ok) {res.status(startGuard.status).json({error:startGuard.reason});return;} const started = await startSession(db, req.params.id, user.id);
+  const parsed = startSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { sendError(res, "invalid_payload", "Invalid timer review"); return; }
+  const review = parsed.data.reviewedSetup;
+  // Only pass a source checked on this request. A running timer can only replay.
+  let scope: Parameters<typeof startSession>[4];
+  const startGuard = await guardLayoverSafeReturnMutation(db, user.id, req.params.id, "start");
+  if (!startGuard.ok) { res.status(startGuard.status).json({ error: startGuard.reason }); return; }
+  if (review) {
+    const current = await getSessionById(db, req.params.id, user.id);
+    if (!current.ok) { sendError(res, "degraded_unavailable", "Could not verify this timer."); return; }
+    if (!current.value) { sendError(res, "not_found", "Session not found"); return; }
+    if (current.value.status === "pending") {
+      const { planItemId, tripId, subgroupId } = current.value;
+      // Earlier setup clients can attach just a plan item. Resolve its actual
+      // trip and current audience without fetching the place or its coordinates.
+      if (planItemId) {
+        const { data: item, error } = await client.from("trip_plan_items")
+          .select("id, trip_id, creator_id, privacy_scope").eq("id", planItemId).is("removed_at", null).maybeSingle();
+        if (error) { sendError(res, "degraded_unavailable", "Could not verify this plan item."); return; }
+        if (!item?.trip_id || (tripId && item.trip_id !== tripId)) {
+          sendError(res, "not_found", "Plan item not found"); return;
+        }
+        if (!await checkSetupMembership(db, res, user, { tripId: item.trip_id, subgroupId })) return;
+        if (!planScopeAdmitsViewer(await planItemAccessFor(db, item.trip_id, user.id), item)) {
+          sendError(res, "not_found", "Plan item not found"); return;
+        }
+        scope = { tripId: item.trip_id, subgroupId: subgroupId ?? null, creatorId: item.creator_id, privacy: item.privacy_scope };
+      } else {
+        if (!await checkSetupMembership(db, res, user, current.value)) return;
+        scope = { tripId, subgroupId: subgroupId ?? null };
+      }
+    }
+  }
+  const started = await startSession(db, req.params.id, user.id, review, scope);
   if (started.outcome === "unavailable") {
     req.log.error({ reason: started.reason, sessionId: req.params.id }, "safe-return start: update failed");
     sendError(res, "degraded_unavailable", "We could not start your Safe Return timer. Please try again.");
+    return;
+  }
+  if (started.outcome === "no_match" && review) {
+    res.status(409).json({ error: "setup_review_required" });
     return;
   }
   if (started.outcome === "no_match") {
@@ -479,12 +541,14 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
   // Evict Compass profile cache — session is now active.
   invalidateCompassProfile(user.id);
 
-  res.status(200).json({ ok: true, session: toPublicSession(started.session) });
+  // `replayed`: the timer was already running; this is its original receipt.
+  res.status(200).json({ ok: true, session: toPublicSession(started.session), ...(started.replayed ? { replayed: true } : {}) }); awardStart(user.id, started);
 });
 
 // ── GET /api/me/safe-return/sessions/active ───────────────────────────────────
 
 router.get("/me/safe-return/sessions/active", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { client, user } = auth;
@@ -509,7 +573,7 @@ router.get("/me/safe-return/sessions/active", async (req, res) => {
     );
     return;
   }
-  res.status(200).json({ session: active.value ? toPublicSession(active.value) : null });
+  res.status(200).json({ session: active.value ? { ...toPublicSession(active.value), ...await readTimerLayover(db, user.id, active.value.id) } : null });
 });
 
 // ── POST /api/me/safe-return/sessions/:id/extend ─────────────────────────────
@@ -532,7 +596,12 @@ router.post("/me/safe-return/sessions/:id/extend", async (req, res) => {
     return;
   }
 
-  const extendGuard=await guardLayoverSafeReturnMutation(db,user.id,req.params.id,"extend"); if (!extendGuard.ok) {res.status(extendGuard.status).json({error:extendGuard.reason});return;} const extended = await extendTimer(db, req.params.id, user.id, parsed.data.minutes);
+  const extendGuard = await guardLayoverSafeReturnMutation(db, user.id, req.params.id, "extend");
+  if (!extendGuard.ok) {
+    refuseForLayover(res, extendGuard);
+    return;
+  }
+  const extended = await extendTimer(db, req.params.id, user.id, parsed.data.minutes, parsed.data.reviewedTimer);
   if (extended.outcome === "unavailable") {
     // A 404 here would tell someone whose timer is about to expire that their
     // session does not exist. It does; the write failed and a retry may work.
@@ -562,7 +631,14 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
     if (flag === "off") { sendError(res, "feature_disabled"); return; }
   }
 
-  const confirmGuard=await guardLayoverSafeReturnMutation(db,user.id,req.params.id,"confirm"); if (!confirmGuard.ok) {res.status(confirmGuard.status).json({error:confirmGuard.reason});return;} const confirmed = await confirmSafe(db, req.params.id, user.id);
+  const parsed = confirmSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { sendError(res, "invalid_payload"); return; }
+  const confirmGuard = await guardLayoverSafeReturnMutation(db, user.id, req.params.id, "confirm");
+  if (!confirmGuard.ok) {
+    refuseForLayover(res, confirmGuard);
+    return;
+  }
+  const confirmed = await confirmSafe(db, req.params.id, user.id, parsed.data.reviewedTimer);
   if (confirmed.outcome === "unavailable") {
     // "Already closed" would tell someone who just got home that they are done.
     // They are not: the session is still active and will alert their contacts.
@@ -576,8 +652,8 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
   }
   const session = confirmed.session;
 
-  // Fire-and-forget: award a Safe Return stamp + suggested memory behind feature flag
-  void (async () => {
+  // Fire-and-forget: award a Safe Return stamp + suggested memory behind feature flag. A timer that was only saved never ran: closing it earns nothing
+  if (session.timerStartAt) void (async () => {
     try {
       const sc = getServiceClient();
       if (!sc) return;
@@ -649,7 +725,7 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
         });
         if (row) await notifRouter.route(row);
       }
-    } catch {}
+    } catch (err) { req.log.error({ err, sessionId: req.params.id }, "safe-return confirm: the completion award was not finished"); }
   })();
 
   // Evict Compass profile cache — session confirmed/closed, safeReturnActive changes.
@@ -672,7 +748,14 @@ router.post("/me/safe-return/sessions/:id/cancel", async (req, res) => {
     if (flag === "off") { sendError(res, "feature_disabled"); return; }
   }
 
-  const cancelled = await cancelSession(db, req.params.id, user.id);
+  const parsed = cancelSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { sendError(res, "invalid_payload", "Invalid cancellation review"); return; }
+  const pendingOnly = parsed.data.reviewedStatus === "pending";
+  const cancelled = await cancelSession(db, req.params.id, user.id, pendingOnly);
+  if (cancelled.outcome === "no_match" && pendingOnly) {
+    res.status(409).json({ error: "setup_review_required" });
+    return;
+  }
   if (cancelled.outcome === "unavailable") {
     // A cancel that failed must not display as cancelled: the session is still
     // running and will escalate to this person's contacts at the timer.
@@ -753,44 +836,11 @@ router.post("/me/safe-return/sessions/:id/trigger-missed", async (req, res) => {
   // was not. The escalation is NEVER abandoned because one channel failed —
   // reaching two of three people beats reaching none — so this is a 200 with an
   // honest body, not a refusal.
-  const outcomes: Record<string, AlertOutcome> = {};
-  let alertsIncomplete = false;
-
-  outcomes.traveller = await sendMissedCheckIn(db, session);
-
-  if (session.escalationLevel >= 1) {
-    const contactsRead = await listContacts(db, session.id, user.id);
-    const flagTc = await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled");
-    if (flagTc === "unknown") {
-      // A flag we cannot read must not silently cancel an alert. Attempt the
-      // notification: `trusted_circle_enabled` on the session is the user's own
-      // consent and is checked inside notifyTrustedCircle, so this cannot
-      // notify anyone the user did not nominate.
-      req.log.error({ sessionId: session.id }, "safe-return escalation: trusted-circle flag unreadable — attempting the alert anyway");
-    }
-    if (flagTc !== "off") {
-      const contacts = contactsRead.ok ? contactsRead.value : [];
-      if (!contactsRead.ok) {
-        req.log.error(
-          { reason: contactsRead.reason, sessionId: session.id },
-          "safe-return escalation: contacts unreadable — we cannot say who should have been alerted",
-        );
-      }
-      outcomes.trustedCircle = await notifyTrustedCircle(db, session, contacts, !contactsRead.ok);
-      // Mark contacts as notified — only the ones an alert was attempted for.
-      const stamps = await Promise.all(contacts.map((c) => markContactNotified(db, c.id)));
-      if (stamps.some((r) => !r.ok)) {
-        req.log.error({ sessionId: session.id }, "safe-return escalation: notified_at not stamped for every contact");
-      }
-    }
-  }
-
-  if (session.escalationLevel >= 3) {
-    outcomes.host = await notifyHost(db, session);
-    outcomes.crew = await notifyTripCrew(db, session);
-  }
-
-  for (const o of Object.values(outcomes)) if (alertFellShort(o)) alertsIncomplete = true;
+  const flagTc = session.escalationLevel >= 1
+    ? await isFlagEnabled(db, "safe_return_trusted_circle_alerts_enabled") : "off";
+  if (flagTc === "unknown") req.log.error({ sessionId: session.id }, "Trusted circle flag unreadable, attempting the alert");
+  const outcomes = await deliverMissedAlerts(db, session, flagTc !== "off");
+  const alertsIncomplete = Object.values(outcomes).some(alertFellShort);
   if (alertsIncomplete) {
     req.log.error({ sessionId: session.id, outcomes }, "safe-return escalation: NOT everyone who should have been alerted was");
   }
@@ -833,8 +883,8 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
     return;
   }
   const session = sessionRead.value;
-  if (!session) {
-    sendError(res, "not_found", "Session not found"); return;
+  if (!session || !sessionCarriesLiveShare(session.status)) {
+    sendError(res, "not_found", "Session not found or already closed"); return;
   }
   if (!session.liveShareEnabled) {
     sendError(res, "forbidden", "Live share was not enabled for this session"); return;
@@ -842,10 +892,11 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
 
   const schema = z.object({
     recipientContactId: z.string().uuid(),
+    reviewedRecipientUserId: z.string().uuid().nullable().optional(), requestId: z.never().optional(), recoverOnly: z.never().optional(),
     durationMinutes:    z.number().int().min(5).max(240).optional().default(60),
   });
 
-  const parsed = schema.safeParse(req.body);
+  const parsed = req.body && typeof req.body === "object" && "reviewedShare" in req.body ? keyedShareStart.safeParse(req.body) : schema.safeParse(req.body);
   if (!parsed.success) {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "recipientContactId (uuid) is required");
     return;
@@ -879,7 +930,30 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
     sendError(res, "forbidden", "This contact has not been granted live location access"); return;
   }
 
-  const share = await startShare(
+  // The picker may still be open when a contact row is reassigned. Null
+  // explicitly identifies a contact without an app user. Older callers omit it.
+  const reviewed = parsed.data.reviewedRecipientUserId;
+  if (reviewed !== undefined && reviewed !== contact.contact_user_id) {
+    sendError(res, "conflict", "The contact changed. Choose a contact again.", { reason: "contact_changed" }); return;
+  }
+  const requestId = parsed.data.requestId;
+  if (requestId && reviewed === undefined) {
+    sendError(res, "invalid_payload", "Review the recipient before starting a share."); return;
+  }
+  const receipt = requestId && reviewed !== undefined ? await startShareWithReceipt(db, {
+    sessionId: session.id, userId: user.id, recipientContactId: parsed.data.recipientContactId,
+    reviewedRecipientUserId: reviewed, durationMinutes: parsed.data.durationMinutes, requestId, recoverOnly: parsed.data.recoverOnly,
+  }) : null;
+  if (receipt && !("share" in receipt)) {
+    if (receipt.outcome === "unknown") {
+      sendError(res, "degraded_unavailable", "Sharing and notification are unconfirmed. Check your live shares before trying again.");
+    } else {
+      sendError(res, "conflict", receipt.reason === "ended"
+        ? "This share has ended. Check your current shares." : "Review the session and contact before sharing again.", { reason: receipt.reason });
+    }
+    return;
+  }
+  const share = receipt ? receipt.share : await startShare(
     db,
     session.id,
     user.id,
@@ -888,14 +962,22 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
     parsed.data.durationMinutes,
   );
 
-  if (!share) {
-    sendError(res, "db_error", "Failed to start live share", { exposeDetail: true }); return;
+  if (share === "refused") { sendError(res, "conflict", "This session or contact changed, so sharing did not start."); return; } if (!share) {
+    sendError(res, "degraded_unavailable", UNCONFIRMED_START); return; // no answer is not a refusal: the share may be stored
   }
-  const recipientNotice = await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: (contact as any).contact_user_id ?? null, expiresAt: share.expiresAt ?? null });
-  res.status(201).json({ recipientNotified: recipientNotice.notified, ...(recipientNotice.reason ? { recipientNoticeReason: recipientNotice.reason } : {}),
+  if (reviewed !== undefined && (share.sessionId !== session.id || share.userId !== user.id ||
+      share.recipientContactId !== parsed.data.recipientContactId || share.recipientUserId !== reviewed)) {
+    sendError(res, "degraded_unavailable", UNCONFIRMED_START); return;
+  }
+  if (!await confirmStartedShare(db, req, res, share, receipt?.outcome === "replayed")) return;
+  const replayed = receipt?.outcome === "replayed";
+  const recipientNotice = replayedNotice(replayed, await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null }));
+  res.status(replayed ? 200 : 201).json({ ...(receipt && { requestId, replayed }), recipientNotified: recipientNotice.notified, ...(recipientNotice.reason ? { recipientNoticeReason: recipientNotice.reason } : {}),
     ok: true,
     share: {
       id: share.id,
+      ...(reviewed !== undefined && { sessionId: share.sessionId,
+        recipientContactId: share.recipientContactId, recipientUserId: share.recipientUserId }),
       status: share.status,
       startedAt: share.startedAt,
       expiresAt: share.expiresAt,
@@ -919,14 +1001,22 @@ router.post("/me/safe-return/sessions/:id/live-share/stop", async (req, res) => 
   }
 
   const { shareId } = req.body ?? {};
-  if (!shareId || typeof shareId !== "string") {
-    sendError(res, "invalid_payload", "shareId is required"); return;
+  if (!z.string().uuid().safeParse(shareId).success) {
+    sendError(res, "invalid_payload", "shareId (uuid) is required"); return;
   }
 
-  const share = await stopShare(db, shareId, user.id);
-  if (!share) {
-    sendError(res, "not_found", "Live share not found or already stopped"); return;
+  const stopped = await stopShareSettled(db, shareId, user.id, req.params.id);
+  if (stopped.outcome === "unavailable") {
+    // A stop that was not written must not read as "already stopped": the
+    // contact can still open the share.
+    req.log.error({ reason: stopped.reason, sessionId: req.params.id, shareId }, "safe-return live-share stop: failed");
+    sendError(res, "degraded_unavailable", "We could not confirm that sharing stopped. Your contact may still see your area — please try again.");
+    return;
   }
+  if (stopped.outcome === "no_match") {
+    sendError(res, "not_found", "Live share not found on this session, or already stopped"); return;
+  }
+  const { share } = stopped;
 
   res.status(200).json({ ok: true, share: { id: share.id, status: share.status, stoppedAt: share.stoppedAt } });
 });
@@ -937,7 +1027,7 @@ router.post("/me/safe-return/sessions/:id/live-share/stop", async (req, res) => 
 
 router.get(
   "/safe-return/live-share/:shareId",
-  requireSafeReturnRecipient,
+  (_req, res, next) => { res.setHeader("Cache-Control", "private, no-store"); next(); }, requireSafeReturnRecipient,
   async (req, res) => {
     const { db, callerUserId } = (req as any).safeReturnRecipient as {
       db: NonNullable<ReturnType<typeof getServiceClient>>;
@@ -957,7 +1047,7 @@ router.get(
       if (flag === "off") { sendError(res, "feature_disabled", "Live location sharing is not yet enabled"); return; }
     }
 
-    const { shareId } = (req as any).safeReturnRecipient as { shareId: string };
+    const { shareId, share } = (req as any).safeReturnRecipient as { shareId: string; share: any };
     const result = await getRecipientView(db, shareId, callerUserId);
 
     if ("error" in result) {
@@ -970,8 +1060,8 @@ router.get(
         return;
       }
       if (result.error === "not_found") { sendError(res, "not_found", "Live share not found"); return; }
-      if (result.error === "expired")   { sendError(res, "not_found", "Live share has expired"); return; }
-      if (result.error === "stopped")   { sendError(res, "not_found", "Live share has been stopped"); return; }
+      if (result.error === "expired")   { await refuseEndedShare(res, db, share, callerUserId, "Live share has expired"); return; }
+      if (result.error === "stopped")   { await refuseEndedShare(res, db, share, callerUserId, "Live share has been stopped"); return; } // perhaps replaced since the gate read it
       if (result.error === "forbidden") { sendError(res, "forbidden", "You are not authorized to view this share"); return; }
     }
 
@@ -1143,7 +1233,7 @@ router.get("/me/safe-return/sessions/:id/contacts", async (req, res) => {
   try {
     const { data: rows, error } = await db
       .from("safe_return_contacts")
-      .select("id, contact_user_id, contact_name, can_receive_live_location")
+      .select("id, contact_user_id, contact_method, contact_name, can_receive_live_location")
       .eq("session_id", session.id);
 
     if (error) {
@@ -1154,12 +1244,12 @@ router.get("/me/safe-return/sessions/:id/contacts", async (req, res) => {
 
     const contacts = ((rows as any[]) ?? []).map((r: any) => ({
       id:                    r.id,
-      contactUserId:         r.contact_user_id ?? null,
+      contactUserId:         r.contact_method === "in_app" ? r.contact_user_id ?? null : null,
       contactName:           r.contact_name ?? null,
-      canReceiveLiveLocation: !!r.can_receive_live_location,
+      canReceiveLiveLocation: r.contact_method === "in_app" && !!r.contact_user_id && !!r.can_receive_live_location,
     }));
 
-    res.status(200).json({ ok: true, contacts });
+    res.status(200).json({ ok: true, contacts, ...(await shareReceiptsReady(db) && { shareReceipts: true }) }); // the phone then asks for a receipt of its start
   } catch (err) {
     req.log.error({ err, sessionId: session.id }, "safe-return session contacts: threw");
     sendError(res, "degraded_unavailable", "Your contacts could not be loaded. Please try again.");
@@ -1181,6 +1271,7 @@ router.get("/me/safe-return/sessions/:id/contacts", async (req, res) => {
 // the restricted shape is what a permitted viewer sees of a blocked person, not
 // a consolation prize for an unrelated one.
 router.get("/me/safe-return/contacts/:userId/passport", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { client, user } = auth;
@@ -1216,11 +1307,46 @@ router.get("/me/safe-return/contacts/:userId/passport", async (req, res) => {
       crewSignal: "excluded",
     });
     if (!passport) { sendError(res, "not_found", "User not found"); return; }
+    // Recheck after assembly. The traveler can close the session while we read.
+    if (!(await allowSafetyContext(db, user.id, userId)).allowed) {
+      sendError(res, "forbidden", "No safety relationship with this user");
+      return;
+    }
     res.status(200).json({ passport });
   } catch (err) {
     req.log.error({ err, userId }, "safe-return contact passport projection failed");
     sendError(res, "db_error", "Could not load contact passport");
   }
+});
+
+// Restore the traveler's stop controls after a restart or an uncertain write.
+// Like stop, this remains available when new starts have been switched off.
+router.get("/me/safe-return/sessions/:id/live-shares", async (req, res) => {
+  res.set("Cache-Control","private, no-store");
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = getServiceClient() ?? auth.client;
+  const flag = await isFlagEnabled(db, "safe_return_enabled");
+  if (flag === "unknown") { sendFlagUnknown(res, "safe_return_enabled"); return; }
+  if (flag === "off") { sendError(res, "feature_disabled"); return; }
+  const sessionId = req.params.id;
+  const cursor = z.string().uuid().optional().safeParse(req.query.after);
+  if (!z.string().uuid().safeParse(sessionId).success || !cursor.success) {
+    sendError(res, "invalid_payload", "Invalid session or share cursor"); return;
+  }
+  const page = await listSenderShares(db, sessionId, auth.user.id, cursor.data);
+  // The page itself is filtered by BOTH owner and session. Check that the
+  // session is still open after reading, even when the page would be empty.
+  const session = await getSessionById(db, sessionId, auth.user.id);
+  if (!session.ok || !page) {
+    sendError(res,"degraded_unavailable","Could not check location shares. Please retry."); return;
+  }
+  if (!session.value || !sessionCarriesLiveShare(session.value.status)) {
+    sendError(res,"not_found","No open Safe Return session"); return;
+  }
+  const now = Date.now();
+  const shares = page.shares.filter(row => Date.parse(row.expiresAt) > now);
+  res.json({ sessionId, shares, next: page.next, ...(shares.length > 0 && { seen: await sharedAreaState(db, auth.user.id) }) }); // `seen`: whether those contacts are shown an area, never which
 });
 
 export default router;
@@ -1243,5 +1369,75 @@ async function noticeLiveShareRecipient(
   }
 }
 
-import { planItemAccessFor, withholdPrivatePlanItems } from "../services/safeReturn/safeReturnPlanItemAccess.js";
-import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturnMutation } from "../services/airport/LayoverSafeReturnService.js";
+import { planScopeAdmitsViewer, gemsUndecided } from "../domain/trips/policies/privateAnchorAccess.js";
+import { planItemAccessFor, withholdPrivatePlanItems } from "../services/safeReturn/safeReturnPlanItemAccess.js"; import { withPlanTime } from "../server/trips/planItemTimes.js"; import { localHourOf } from "../domain/trips/services/PlanItemTime.js";
+import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturnMutation, readTimerLayover } from "../services/airport/LayoverSafeReturnService.js";
+
+/**
+ * The session and the contact were read before the share was inserted, so either
+ * can have been closed or withdrawn since. Read the whole grant again before the
+ * traveller or the contact hears of it. A share that is no longer allowed is
+ * stopped and nobody is notified. A stop that found nothing active means that it
+ * was ended or replaced from another device, so a newer share may be open.
+ *
+ * No answer is not a refusal. Starting a share may already have ended the earlier
+ * one to the same contact, so this one can be all they have: it stays open, and
+ * the traveller hears that it is not confirmed and that the contact was not told.
+ * It shows nobody more than it may, because each look at it reads the grant again.
+ */
+async function confirmStartedShare(db: any, req: any, res: any, share: { id: string; userId: string; sessionId: string }, replayed = false): Promise<boolean> {
+  const read = () => readCurrentGrant(db, share.id, share.userId).catch(() => ({ error: "unavailable" as const }));
+  let grant = await read();
+  for (const wait of [100, 300]) {
+    if (!("error" in grant) || grant.error !== "unavailable") break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    grant = await read();
+  }
+  if (!("error" in grant)) return true;
+  if (grant.error === "unavailable") {
+    req.log.warn({ shareId: share.id }, "safe-return live-share start: the share could not be read back; it stays open");
+    sendError(res, "degraded_unavailable", replayed ? "Sharing and notification are unconfirmed. Check your live shares before trying again." : UNCONFIRMED_START);
+    return false;
+  }
+  const stopped = await stopShareSettled(db, share.id, share.userId, share.sessionId);
+  req.log.warn({ shareId: share.id, reason: grant.error, stop: stopped.outcome }, "safe-return live-share start: grant not current after insert");
+  if (stopped.outcome !== "ok") {
+    sendError(res, "degraded_unavailable", "We could not confirm that sharing started. Your earlier share may have ended too. Check your live shares.");
+  } else {
+    sendError(res, "conflict", "This session or contact changed, so sharing did not start.", { reason: "not_started" });
+  }
+  return false;
+}
+
+/** What the traveller hears when a start may have been stored. It must not read as "sharing failed": they check, and never start blindly again. */
+const UNCONFIRMED_START = "We could not confirm that sharing started. It may be on, but your contact has not been told. Your earlier share may have ended too. Check your live shares.";
+
+// A keyed phone sends only the nested form. Old servers require a top-level
+// contact ID, so a rolling downgrade cannot silently turn a retry into an insert.
+const keyedShareStart = z.object({
+  reviewedShare: z.object({
+    recipientContactId: z.string().uuid(), reviewedRecipientUserId: z.string().uuid().nullable(),
+    durationMinutes: z.number().int().min(5).max(240), requestId: z.string().uuid(), recoverOnly: z.boolean(),
+  }).strict(),
+}).strict().transform(value => value.reviewedShare);
+
+/**
+ * A retry asks for the notice as the first attempt did: that one may have stopped
+ * after the share was stored and before the contact was told. The notice has one id
+ * per share and person, so they are told once. If it is not there now, an earlier
+ * attempt may still have told them, and the traveller hears that it is not known.
+ */
+function replayedNotice(replayed: boolean, notice: { notified: boolean; reason?: string }): { notified: boolean | null; reason?: string } {
+  return !replayed || notice.notified || notice.reason === "recipient_not_on_portava" ? notice : { notified: null, reason: "previous_delivery_unknown" };
+}
+
+/** A layover's timer has its own rules. `error` stays the code that older apps know; `reason` and `message` say why. */
+function refuseForLayover(res: any, refusal: { status: number; reason: string }): void {
+  const { status, reason } = refusal;
+  const message = reason === "layover_deadline_cannot_extend"
+    ? "This timer ends when you need to be back at the airport, so it cannot be extended."
+    : reason === "record_airport_arrival_on_layover"
+      ? "This timer belongs to your layover. Open the layover and report that you are back at the airport to close it."
+      : "We could not check the layover of this timer, so nothing was changed. Please try again.";
+  res.status(status).json({ error: reason, reason, message, ...(status === 503 ? { retryable: true } : {}) });
+}

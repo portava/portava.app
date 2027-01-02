@@ -194,6 +194,23 @@ describe('IdentityScreen — §23: a taken username is answered with alternative
     expect(screen.queryByLabelText('Use the username maya_torres1')).toBeNull();
   });
 
+  it('a late answer about an earlier name says nothing about the one that stands there now', async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    mockCheckUsername.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    await act(async () => { render(<IdentityScreen />); });
+    await waitFor(() => expect(screen.getByPlaceholderText('username')).toBeTruthy());
+    const input = screen.getByPlaceholderText('username');
+    await act(async () => { fireEvent.changeText(input, 'maya'); });
+    await settleDebounce();
+    await act(async () => { fireEvent.changeText(input, 'maya_on_foot'); });
+    await settleDebounce();
+    await act(async () => { answers[1]({ available: true }); });
+    expect(screen.getByText('Username available')).toBeTruthy();
+    await act(async () => { answers[0]({ available: false, reason: 'Username is already taken', alternatives: ['maya1'] }); });
+    expect(screen.queryByText('Username is already taken')).toBeNull();
+    expect(screen.getByText('Username available')).toBeTruthy();
+  });
+
   it('an available handle is offered no alternatives', async () => {
     mockCheckUsername.mockResolvedValue({ available: true });
 
@@ -206,4 +223,11 @@ describe('IdentityScreen — §23: a taken username is answered with alternative
 
     expect(screen.queryByLabelText(/^Use the username /)).toBeNull();
   });
+});
+
+it('every text field keeps its name once it is filled: a placeholder is gone by then', async () => {
+  await act(async () => { render(<IdentityScreen />); });
+  await waitFor(() => expect(screen.getByPlaceholderText('username')).toBeTruthy());
+  const filled = (name: string) => screen.getByLabelText(name).props.value;
+  expect([filled('Display Name'), filled('Username'), filled('Bio'), filled('Current City')]).toEqual(['Traveler', 'traveler', '', '']);
 });

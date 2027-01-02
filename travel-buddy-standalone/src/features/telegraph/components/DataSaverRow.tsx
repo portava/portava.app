@@ -20,9 +20,10 @@
  * the doubt that makes people leave it off in the place it matters most.
  */
 import React from 'react';
-import { View, Text, Switch, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 
-import { color, space, typography } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { InkSwitch } from '../ui/PageParts.tsx';
 import { useDataSaver } from '../hooks/useDataSaver.ts';
 
 export interface DataSaverRowProps {
@@ -48,35 +49,28 @@ export function DataSaverRow({ state }: DataSaverRowProps) {
         {ds.automaticCause ? (
           <Text style={s.hint} testID="data-saver-automatic">
             {ds.automaticCause === 'slow_responses'
-              ? 'On automatically: Portava has been slow to respond.'
-              : 'On automatically: Portava has not been answering reliably.'}
+              ? 'On automatically: Rumazi has been slow to respond.'
+              : 'On automatically: Rumazi has not been answering reliably.'}
           </Text>
         ) : null}
       </View>
-      <Switch
+      <InkSwitch onPaper
         testID="data-saver-switch"
         accessibilityLabel="Data saver"
         value={ds.level === 'on'}
         disabled={ds.loading}
         onValueChange={(next) => { void ds.setLevel(next ? 'on' : 'off'); }}
-        trackColor={{ false: color.haze, true: color.deep }} // census T124: an ordinary toggle is teal, not the attention colour
-        thumbColor={color.paperRaised}
-        ios_backgroundColor={color.haze}
       />
     </View>
   );
 }
 
+/** The type of the rows of the sheet it stands in, which is paper in both schemes. */
 const s = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.lg,
-    paddingVertical: space.md,
-  },
-  meta: { flex: 1, gap: 2 },
-  label: { ...(typography.cardTitle as object), color: color.ink },
-  hint: { ...(typography.caption as object), color: color.mute },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 60, paddingVertical: 11 },
+  meta: { flex: 1, gap: 1 },
+  label: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  hint: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary },
 });
 
 export default DataSaverRow;

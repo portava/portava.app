@@ -1,3 +1,4 @@
+import { publishTrailFares, pendingTrailFares } from '../lib/masterRanking/wholeTrail.js';
 /**
  * Route Plan API
  *
@@ -21,7 +22,7 @@ import { randomUUID } from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { isTripKernelEnabled, executeTripCommand } from "../domain/trips/commands/tripKernel.js";
 import { z } from "zod";
-import { requireUser, sendError, canEditPlan, isAcceptedTripMember } from "../lib/http.js";
+import { requireUser, sendError, canEditPlan, isAcceptedTripMember, isLiveTripMember } from "../lib/http.js";
 import { tripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -31,12 +32,19 @@ import { deriveIntentMode } from "../compass/CompassIntentModeEngine.js";
 import type { CompassContext } from "../compass/types.js";
 import { makeConfidence } from "../lib/liveIntelligence.js";
 import { resolveLocalHour } from "../lib/localTime.js";
-import { canSeePlanItemLocation, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
+import { canSeePlanItemLocation, gemsUndecided, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor, withheldPlanItemStopIds } from "../server/trips/privateAnchorShares.js";
-import { ownerOnlyAccess, WITHHELD_PLAN_TITLE } from "../domain/trips/policies/privateAnchorAccess.js";
-import { logger } from "../lib/logger.js";
+import { ownerOnlyAccess, WITHHELD_PLAN_TITLE } from "../domain/trips/policies/privateAnchorAccess.js"; import { bareGemId, gemIdsAmong } from "../services/hiddenGems/gemPlanItems.js";
+import { logger } from "../lib/logger.js"; import { readPlanItemsInOrder } from "./plan.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 
+import { completeRouteQuote, publishMeasuredFare, requestRouteQuote, pendingRouteQuotes } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.get("/route-plans/trail-quote-requests/pending",pendingTrailFares);
+router.post("/route-plans/:planId/trail-quotes",publishTrailFares);
+router.get("/route-plans/quote-requests/pending", pendingRouteQuotes);
+router.post("/route-plans/:planId/quote-requests", requestRouteQuote);
+router.post("/route-plans/:planId/quotes", completeRouteQuote);
+router.post("/route-plans/:planId/event-menu-fares", publishMeasuredFare);
 const UUID = /^[0-9a-f-]{36}$/i;
 
 // ── Schemas ───────────────────────────────────────────────────────────────────
@@ -129,7 +137,7 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
       }
     }
   }
-
+  const gemStops = await gemIdsAmong(getServiceClient() ?? client, stops.map((s) => s.sourceType === "plan_item" ? null : s.sourceId)); if (!gemStops) { sendError(res, "degraded_unavailable", "We could not check these places right now. Please try again shortly."); return; } // a stop made from a gem is stored as one, whatever the app calls it: the readers close it by the gem, also once the gem is gone
   // sourceId is carried on CandidateStop so the optimizer preserves it through
   // reordering; stopInserts reads from os.stop directly (not stops[os.index]).
   const candidates: CandidateStop[] = stops.map((s) => ({
@@ -156,13 +164,13 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
     signals: { hourUtc, safeReturnActive: false },
   } as CompassContext);
 
-  const optimized = optimizeRoute(candidates, {
+  const planned = await planItemStopsAllowed(req, res, client, stops, tripId ?? null, user.id); if (!planned) return; // last before the write, so the answer is as recent as it can be
+  const optimized = optimizeRoute(candidates.map((c) => ({ ...c, ...(c.sourceType === "plan_item" && c.sourceId ? planned.get(c.sourceId.toLowerCase()) : undefined) })), {
     style: routeStyle as RouteStyle,
     startLocation: startLocation ?? null,
     endLocation: endLocation ?? null,
     intentMode: compassIntentMode.primary,
   });
-
   const { data: plan, error: planErr } = await client
     .from("route_plans")
     .insert({
@@ -199,11 +207,11 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
   // optimizer). Read sourceType/sourceId from it directly — never use os.index to
   // re-index into the original stops[] array, which breaks after NN + 2-opt reorder.
   const stopInserts = optimized.stops.map((os, i) => {
-    const canonicalType = canonicalizeSourceType(os.stop.sourceType);
+    const gemId = os.stop.sourceType !== "plan_item" && os.stop.sourceId && gemStops.has(os.stop.sourceId) ? bareGemId(os.stop.sourceId) : null; const canonicalType = gemId ? "hidden_gem" : canonicalizeSourceType(os.stop.sourceType);
     return {
       route_plan_id: planId,
       source_type: canonicalType,
-      source_id: canonicalType !== "manual" ? (os.stop.sourceId ?? null) : null,
+      source_id: gemId ?? (canonicalType !== "manual" ? (os.stop.sourceId ?? null) : null),
       title: os.stop.title,
       structured_location: {
         label: os.stop.title,
@@ -291,7 +299,7 @@ router.post("/route-plans", asyncHandler(async (req, res) => {
     }
   }
 
-  const fullPlan = await fetchFullPlan(client, planId, user.id);
+  const fullPlan = await savedRouteResponse(client, planId, user.id, plan as Record<string, unknown>);
 
   // census-media §21 — §45 "Media → Route". A route saved from a media item's
   // experience chain (the rail's save_route action sends `originMediaId`) is
@@ -328,7 +336,7 @@ router.get("/route-plans/:id", asyncHandler(async (req, res) => {
   const { id } = req.params;
   if (!UUID.test(id)) { sendError(res, "invalid_payload", "Invalid plan id"); return; }
 
-  const fullPlan = await fetchFullPlan(client, id, user.id);
+  const fullPlan = await fetchFullPlan(client, id, user.id); if (fullPlan === "unread") { sendError(res, "degraded_unavailable", ROUTE_UNREAD); return; }
   if (!fullPlan) { sendError(res, "not_found", "Route plan not found"); return; }
 
   const plan = fullPlan.plan as any;
@@ -341,6 +349,10 @@ router.get("/route-plans/:id", asyncHandler(async (req, res) => {
     }
   }
 
+  if (plan.ownerUserId === user.id && process.env.EVENT_MENU_FARE_PRODUCER_SECRET && ['draft','active'].includes(plan.status)) {
+    res.set('Cache-Control', 'private, no-store').json({...fullPlan, quoteRequestsAvailable:true});
+    return;
+  }
   res.json(fullPlan);
 }));
 
@@ -377,7 +389,7 @@ router.get("/route-plans/for-trip/:tripId", asyncHandler(async (req, res) => {
   const chosen = list.find((p) => p.status === "active") ?? list[0] ?? null;
   if (!chosen) { res.json(null); return; }
 
-  const fullPlan = await fetchFullPlan(client, chosen.id, user.id);
+  const fullPlan = await fetchFullPlan(client, chosen.id, user.id); if (fullPlan === "unread") { sendError(res, "degraded_unavailable", ROUTE_UNREAD); return; }
   res.json(fullPlan ?? null);
 }));
 
@@ -653,7 +665,7 @@ router.patch("/route-plans/:id/stops/:stopId", asyncHandler(async (req, res) => 
     if (svc) void import("../lib/mediaAnalytics.js").then((m) => m.recordMediaArrivalIfAttributable(svc, { userId: user.id, routePlanId: id, source: "route_stop" })).catch(() => {});
   }
 
-  res.json(toCamel(updated as Record<string, unknown>));
+  res.json(toCamel(shownStop(updated as Record<string, unknown>, await withheldPlanItemStopIds(client, [updated as Record<string, unknown>], tripId, user.id, () => ownerId)))); // the app puts this answer in the place of the stop it has, so it says no more than GET does
 }));
 
 // ── GET /api/route-plans/:id/members ─────────────────────────────────────────
@@ -709,7 +721,7 @@ router.get("/route-plans/:id/members", asyncHandler(async (req, res) => {
     getServiceClient(),
     (members ?? []).map((m: any) => m.user_id),
   );
-  const result = ((members as any[]) ?? []).map((row: any) => ({ ...row, profiles: memberProfiles.get(row.user_id) ?? null })).map((m: any) => ({ // census-trips wave 5: step two's profile under the embed's old key
+  const across = await identityWithheldAcrossBlocks(getServiceClient() ?? client, user.id, (members ?? []).map((m: any) => m.user_id)); for (const m of (members ?? []) as any[]) if (across.withhold(m.user_id)) { memberProfiles.delete(m.user_id); allowedMemberNames.delete(m.user_id); } /* across a block: "Traveler", no photo */ const result = ((members as any[]) ?? []).map((row: any) => ({ ...row, profiles: memberProfiles.get(row.user_id) ?? null })).map((m: any) => ({ // census-trips wave 5: step two's profile under the embed's old key
     userId:      m.user_id,
     displayName: (m.user_id === user.id || allowedMemberNames.has(m.user_id as string))
       ? (m.profiles?.display_name ?? "Traveler")
@@ -822,14 +834,14 @@ router.delete("/route-plans/:id", asyncHandler(async (req, res) => {
 
 // ── Helper: fetch full plan ───────────────────────────────────────────────────
 
-async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.js").getServiceClient>, id: string, viewerId: string) {
-  const { data: plan } = await (client as any)
+async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.js").getServiceClient>, id: string, viewerId: string, partial = false) {
+  const { data: plan, error: planErr } = await (client as any)
     .from("route_plans")
     .select("*")
     .eq("id", id)
     .maybeSingle();
 
-  if (!plan) return null;
+  if (planErr) return partial ? null : "unread" as const; if (!plan) return null; // unreadable is not "not found": the open route screen drops the route on a 404
 
   const [stopsResult, legsResult] = await Promise.all([
     (client as any)
@@ -843,13 +855,13 @@ async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.j
       .eq("route_plan_id", id)
       .order("created_at", { ascending: true }),
   ]);
-
+  if (!partial && (stopsResult.error || legsResult.error)) return "unread" as const; // nor is it a route without stops
   // For trip-linked plans, include the primary accommodation location from
   // trip_plan_items so the mobile screen can warn if the last stop is far
   // from where the user is staying.
   let tripAccommodationLocation: { lat: number; lng: number; label?: string } | null = null;
-  const tripId = (plan as Record<string, unknown>).trip_id as string | null;
-  if (tripId) {
+  const tripId = (plan as Record<string, unknown>).trip_id as string | null; const onTrip = tripId ? await isLiveTripMember(client!, tripId, viewerId).catch(() => null) : false; if (onTrip === null && !partial) return "unread" as const;
+  if (tripId && onTrip) { // somebody taken off the trip keeps the route they made, and hears nothing new about the trip
     // census-trips §81 (TR256): the stay this viewer may see — their own, a
     // granted one, or one not marked private. Before, the FIRST accommodation
     // item was served whoever had added it, so a crew member received another
@@ -857,14 +869,14 @@ async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.j
     // error is bound: an unreadable plan is no stay shown, not someone's.
     const { data: stays, error: stayErr } = await (client as any)
       .from("trip_plan_items")
-      .select("id, title, location_name, lat, lng, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id, title, location_name, lat, lng, source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .eq("category", "accommodation")
       .is("removed_at", null)
       .order("day_date", { ascending: true })
       .limit(20);
     if (stayErr) logger.warn({ err: stayErr.message, tripId }, "route plan: accommodation unreadable — no stay shown");
-    const access = getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread");
+    const access = getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"); if (!partial && !stayErr && gemsUndecided(access, stays as any[])) return "unread" as const; // the stay left out may be the reader's own hotel
     const accommodationItem = stayErr ? null : ((stays ?? []) as any[]).find((s) => canSeePlanItemLocation(access, s)) ?? null;
 
     if (accommodationItem?.lat != null && accommodationItem?.lng != null) {
@@ -888,9 +900,9 @@ async function fetchFullPlan(client: ReturnType<typeof import("../lib/supabase.j
   // unreadable item or access read withholds every plan-item stop.
   const rawStops = (stopsResult.data ?? []) as Array<Record<string, unknown>>;
   const withheldStopIds = await withheldPlanItemStopIds(client, rawStops, tripId, viewerId, () => (plan as Record<string, unknown>).owner_user_id as string | null);
-  const visibleStops = rawStops.map((s) => withheldStopIds.has(String(s.id))
-    ? { ...s, title: WITHHELD_PLAN_TITLE, structured_location: {}, notes: null, source_id: null, location_withheld: true }
-    : s);
+  if (!partial && withheldStopIds.gemsUnread) return "unread" as const; // what is withheld may be the reader's own places
+  const visibleStops = rawStops.map((s) => shownStop(s, withheldStopIds)); // The scenic style writes the titles of stops into the explanation, so it goes with the stop.
+  if (withheldStopIds.size) (plan as Record<string, unknown>).compass_explanation = null;
   const visibleLegs = ((legsResult.data ?? []) as Array<Record<string, unknown>>)
     .filter((l) => !withheldStopIds.has(String(l.from_stop_id)) && !withheldStopIds.has(String(l.to_stop_id)));
 
@@ -973,4 +985,84 @@ async function readRoutePlanMemberProfiles(
   } catch {
     return null;
   }
+}
+const ROUTE_UNREAD = "Could not load this route. Please try again.";
+
+// Only after the write succeeded. Both mobile callers open a stored route by
+// id, so a read failure here must not invite them to repeat the creation.
+async function savedRouteResponse(client: Parameters<typeof fetchFullPlan>[0], planId: string, viewerId: string, stored: Record<string, unknown>) {
+  try {
+    const full = await fetchFullPlan(client, planId, viewerId, true);
+    if (full && full !== "unread") return full;
+  } catch {
+    // A rejected transport promise has the same outcome as a failed read.
+  }
+  logger.warn({ planId }, "route plan stored but readback unavailable");
+  return { plan: { ...toCamel(stored), tripAccommodationLocation: null }, stops: [], legs: [] };
+}
+
+/** The title and place of a plan item, as the plan has them. */
+type PlannedStop = { title: string; lat: number; lng: number };
+
+/**
+ * A plan item as a stop carries its title and coordinates, and the caller's copy
+ * may be older than the plan. So: does the plan read (GET /trips/:tripId/plan)
+ * show the caller every item these stops name, place included, right now? If so,
+ * what is stored is the plan's title and place (by item id), not the caller's.
+ * `unread` when that cannot be decided. An item is looked up on `tripId`, or on
+ * its own trip when the request names none.
+ */
+async function planItemStopsNow(
+  client: import("@supabase/supabase-js").SupabaseClient, stops: ReadonlyArray<{ sourceType?: string; sourceId?: string }>, tripId: string | null, userId: string,
+): Promise<ReadonlyMap<string, PlannedStop> | "no" | "unread"> {
+  const wanted = new Set(stops.flatMap((s) => (s.sourceType === "plan_item" && s.sourceId ? [s.sourceId.toLowerCase()] : [])));
+  const planned = new Map<string, PlannedStop>();
+  if (wanted.size === 0) return planned;
+  if ([...wanted].some((id) => !UUID.test(id))) return "no";
+  try {
+    let tripIds = tripId ? [tripId] : [];
+    if (!tripId) {
+      const { data, error } = await client.from("trip_plan_items").select("trip_id").in("id", [...wanted]);
+      if (error || !data) return "unread";
+      tripIds = [...new Set(data.map((row) => String(row.trip_id)))];
+    }
+    let undecided = false;
+    for (const id of tripIds) {
+      if (!tripId && !(await isAcceptedTripMember(client, id, userId))) return "no";
+      const [{ data, error }, access] = await Promise.all([readPlanItemsInOrder(client, id, () => {}), planItemAccessFor(client, id, userId)]);
+      if (error || !data) return "unread";
+      for (const row of data) {
+        if (!wanted.has(String(row.id)) || row.lat == null || row.lng == null || !canSeePlanItemLocation(access, row)) continue;
+        const now = { title: String(row.title), lat: Number(row.lat), lng: Number(row.lng) };
+        if (isValidRouteCoordinates(now)) planned.set(String(row.id), now);
+      }
+      // A share or selection that could not be read admits nobody, but it is no answer either.
+      if (access.status === "unread" || access.selectionUnread) undecided = true;
+    }
+    return planned.size === wanted.size ? planned : undecided ? "unread" : "no";
+  } catch {
+    return "unread";
+  }
+}
+
+/** Null when the request was refused. Neither refusal says which stop it is about, or why. */
+async function planItemStopsAllowed(req: import("express").Request, res: import("express").Response, ...asked: Parameters<typeof planItemStopsNow>): Promise<ReadonlyMap<string, PlannedStop> | null> {
+  const planned = await planItemStopsNow(...asked);
+  if (planned === "unread") {
+    req.log.warn({ tripId: asked[2] }, "create route_plan: the plan items could not be checked");
+    sendError(res, "degraded_unavailable", "We could not check your stops right now, so the route was not created. Please try again shortly.");
+    return null;
+  }
+  if (planned === "no") {
+    sendTripRefusal(res, "conflict", "TRIP_IDENTITY_STOP_NOT_IN_PLAN", "One or more stops are no longer available in the plan, so the route was not created. Check your stops and try again.");
+    return null;
+  }
+  return planned;
+}
+
+/** A stop as this viewer receives it: the slot without its place when it is withheld from them. */
+function shownStop(stop: Record<string, unknown>, withheld: ReadonlySet<string>): Record<string, unknown> {
+  return withheld.has(String(stop.id))
+    ? { ...stop, title: WITHHELD_PLAN_TITLE, structured_location: {}, notes: null, source_id: null, ...("source_type" in stop ? { source_type: "manual" } : {}), location_withheld: true }
+    : stop;
 }

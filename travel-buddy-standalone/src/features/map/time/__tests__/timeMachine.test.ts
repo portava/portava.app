@@ -414,7 +414,7 @@ describe('toTemporalObject — §37: a prediction must never look like an observ
 
   it('drops observedAt — nothing observed a prediction', () => {
     const t = toTemporalObject(liveZone, { kind: 'named', name: 'tomorrow' }, { now, tz: TZ });
-    assert.equal((t as Record<string, unknown>).observedAt, undefined);
+    assert.equal(Reflect.get(t, 'observedAt'), undefined);
     assert.ok(isForecastObject(t));
     assert.equal(t.predictedFor, resolveOffset({ kind: 'named', name: 'tomorrow' }, now, TZ).at.toISOString());
   });
@@ -455,7 +455,7 @@ describe('toTemporalObject — §37: a prediction must never look like an observ
     assert.ok(isObservedObject(t));
     assert.equal((t as { freshness: string }).freshness, 'historical');
     assert.equal(mayRenderAsLive((t as { freshness: 'historical' }).freshness), false);
-    assert.equal((t as Record<string, unknown>).forecastConfidence, undefined);
+    assert.equal(Reflect.get(t, 'forecastConfidence'), undefined);
   });
 
   it('the present passes through untouched apart from the temporal stamp', () => {

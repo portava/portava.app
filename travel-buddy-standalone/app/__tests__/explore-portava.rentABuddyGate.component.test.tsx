@@ -13,7 +13,8 @@
  * what is asserted is what the screen hands the list.
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // NOTE: intentional stub — TESTING.md Rule 6 pattern (a Proxy, so the rest of react-native stays real): SectionList
 // draws every section and row it is given instead of virtualising.
@@ -56,7 +57,9 @@ jest.mock('../../src/components/ui/AppHeader', () => ({ AppHeader: () => null })
 // NOTE: intentional stub — the create sheet is closed.
 jest.mock('../../src/components/create/CreateHubSheet', () => ({ CreateHubSheet: () => null }));
 // NOTE: intentionally exhaustive — the session would build the real Supabase client; only signOut is read.
-jest.mock('../../src/context/SessionContext', () => ({ useSession: () => ({ signOut: jest.fn() }) }));
+jest.mock('../../src/context/SessionContext', () => ({ useSession: () => ({ signOut: mockSignOut }) }));
+const mockSignOut = jest.fn();
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // NOTE: intentionally exhaustive — the bottom inset reads the tab bar's context.
 jest.mock('../../src/hooks/useBottomInset', () => ({ useBottomInset: () => 0 }));
 
@@ -64,10 +67,10 @@ import ExplorePortavaScreen from '../explore-portava.tsx';
 
 beforeEach(() => { mockRab.enabled = false; mockFlags.localGuides = false; mockPush.mockClear(); });
 
-describe('Explore Portava — rent_buddy_enabled gate', () => {
+describe('Explore Rumazi — rent_buddy_enabled gate', () => {
   it('E1: flag off → no Rent a Buddy row; the rest of Services is still listed', async () => {
     await render(<ExplorePortavaScreen />);
-    expect(screen.getByText('SERVICES')).toBeTruthy();
+    expect(screen.getByText('Services')).toBeTruthy();
     expect(screen.getByLabelText('Emergency Tools')).toBeTruthy();
     expect(screen.queryByLabelText('Rent a Buddy')).toBeNull();
   });
@@ -80,10 +83,10 @@ describe('Explore Portava — rent_buddy_enabled gate', () => {
   });
 });
 
-describe('Explore Portava — local_guides_enabled gate', () => {
+describe('Explore Rumazi — local_guides_enabled gate', () => {
   it('G1: flag off → no Become a Local Guide row', async () => {
     await render(<ExplorePortavaScreen />);
-    expect(screen.getByText('DISCOVER')).toBeTruthy();
+    expect(screen.getByText('Discover')).toBeTruthy();
     expect(screen.queryByLabelText('Become a Local Guide')).toBeNull();
   });
 
@@ -93,4 +96,23 @@ describe('Explore Portava — local_guides_enabled gate', () => {
     await fireEvent.press(screen.getByLabelText('Become a Local Guide'));
     expect(mockPush).toHaveBeenCalledWith('/gems/become-guide');
   });
+});
+
+const mockMayLogOut = jest.fn(async () => true);
+// NOTE: intentionally exhaustive. The question itself is covered by app/settings/__tests__/logOut.crewShares.
+jest.mock('../../src/features/trips/crew/ownShares.ts', () => ({ mayLogOut: () => mockMayLogOut() }));
+it('"Sign Out" asks about a running location share first, and signs out only on a yes', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await render(<ExplorePortavaScreen />);
+  const signOut = async () => {
+    await fireEvent.press(screen.getByLabelText('Sign Out'));
+    await act(async () => { alert.mock.calls.at(-1)![2]!.find(b => b.text === 'Sign Out')!.onPress!(); });
+  };
+  mockMayLogOut.mockResolvedValueOnce(false);
+  await signOut();
+  expect(mockMayLogOut).toHaveBeenCalledTimes(1);
+  expect(mockSignOut).not.toHaveBeenCalled();
+  await signOut();
+  expect(mockSignOut).toHaveBeenCalledTimes(1);
+  alert.mockRestore();
 });

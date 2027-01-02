@@ -50,13 +50,13 @@ jest.mock('../../services/stampShowcase', () => ({
 }));
 
 // NOTE: intentionally exhaustive — imports native scroll/SVG modules.
-jest.mock('../stamps/StampCategoryFilter', () => ({
-  StampCategoryFilter: () => null,
+jest.mock('../passport/PassportPills', () => ({
+  PassportPills: () => null,
 }));
 
 // NOTE: intentionally exhaustive — the real grid imports native image/SVG modules.
-jest.mock('../stamps/StampGrid', () => ({
-  StampGrid: ({ stamps }: { stamps: unknown[] }) => {
+jest.mock('../passport/PassportStampGrid', () => ({
+  PassportStampGrid: ({ stamps }: { stamps: unknown[] }) => {
     const { Text } = require('react-native');
     return <Text testID="grid-count">{stamps.length}</Text>;
   },
@@ -84,18 +84,18 @@ jest.mock('../../context/FeatureFlagsContext', () => ({
   useFeatureFlags: () => ({ isEnabled: () => true, loading: false }),
 }));
 
-// NOTE: intentionally exhaustive — StampShowcaseRow calls AccessibilityInfo and
-// Animated native modules. Stub surfaces testID and count so this file can
+// NOTE: intentionally exhaustive — the showcase draws native image and SVG
+// modules. Stub surfaces testID and count so this file can
 // assert visibility without ambiguity.
-jest.mock('../stamps/StampShowcaseRow', () => {
+jest.mock('../passport/PassportStampShowcase', () => {
   const { Text, View } = require('react-native');
   return {
-    StampShowcaseRow: ({ items }: { items: any[] }) => (
+    PassportStampShowcase: ({ items }: { items: any[] }) => (
       <View testID="showcase-row">
         <Text testID="showcase-count">{items.length}</Text>
       </View>
     ),
-    StampShowcaseEmptyCard: () => (
+    PassportStampShowcaseInvite: () => (
       <View testID="showcase-empty-card" />
     ),
   };

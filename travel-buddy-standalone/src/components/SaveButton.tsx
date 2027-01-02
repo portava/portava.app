@@ -12,7 +12,7 @@
  * waiting for an API round-trip.  Non-post entity types fall through to
  * the existing initialSaved prop / checkSaved() hydration path.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Pressable, StyleSheet, ActivityIndicator, Platform,
 } from 'react-native';
@@ -32,7 +32,7 @@ interface SaveButtonProps {
   initialSaved?: boolean;
   size?: number;
   tint?: string;
-  onSavedChange?: (saved: boolean) => void;
+  onSavedChange?: (saved: boolean) => void; /** The sheet with the collections lies above, or has closed. */ onSheet?: (open: boolean) => void;
   /** Feed session ID forwarded to the rank-outcome endpoint so saves are attributed to the session. */
   sessionId?: string | null;
   /** Other surfaces can record their own outcome instead of attributing to Pulse. */
@@ -50,7 +50,7 @@ function SaveButtonForItem({
   initialSaved,
   size = 20,
   tint,
-  onSavedChange,
+  onSavedChange, onSheet,
   sessionId,
   recordRankOutcome = true,
   userId,
@@ -70,7 +70,7 @@ function SaveButtonForItem({
 
   // Prevent incoming prop/cache updates from overwriting an explicit tap.
   const hasInteracted = useRef(false);
-
+  useLayoutEffect(() => { if (pickerOpen && onSheet) { onSheet(true); return () => onSheet(false); } }, [pickerOpen, onSheet]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   // Hydrate saved state on mount or when key props change.
@@ -130,11 +130,11 @@ function SaveButtonForItem({
 
   return (
     <>
-      <Pressable
+      <Pressable disabled={loading} accessibilityState={{ busy: loading, disabled: loading, selected: saved }}
         onPress={loading ? undefined : () => setPickerOpen(true)}
         onLongPress={loading ? undefined : () => setPickerOpen(true)}
         hitSlop={12}
-        style={({ pressed }) => [s.btn, pressed && { opacity: 0.65 }]}
+        style={({ pressed }) => [s.btn, pressed && { opacity: 0.65, transform: [{ scale: 0.975 }] }]}
         accessibilityLabel={saved ? 'Manage saved collections' : 'Save to collection'}
         accessibilityHint="Choose a collection or create a new one"
         accessibilityRole="button"
@@ -146,7 +146,7 @@ function SaveButtonForItem({
             size={size}
             color={iconColor}
             fill={saved ? iconColor : 'none'}
-            strokeWidth={saved ? 0 : 1.8}
+            strokeWidth={saved ? 0 : 2}
           />
         )}
       </Pressable>

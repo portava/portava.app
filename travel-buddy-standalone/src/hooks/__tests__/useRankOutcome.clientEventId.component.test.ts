@@ -30,13 +30,20 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderHook, act } from '@testing-library/react-native';
 
+// NOTE: intentionally exhaustive — the auth stub drives the real session observer.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { emitObservedAuthEvent, observedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession, currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
+
 // NOTE: intentionally exhaustive — apiToken imports the Supabase client; only
 // freshToken is needed and a controllable token is all these tests require.
 const mockFreshToken = jest.fn<Promise<string | null>, []>(async () => 'test-token');
 jest.mock('../../services/apiToken.ts', () => ({ freshToken: () => mockFreshToken() }));
 
+import { livePulseViewKey, publishView } from '../../services/pendingVisibleEvidence.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { useRankOutcome, fireRankOutcome } from '../useRankOutcome.ts';
-import { onDiscoveryScopeChange, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts';
+import { onDiscoveryScopeChange, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts'; import { mapCache } from '../../features/map/cache/mapCache.ts'; import { placeObject } from '../../__fixtures__/mapEntities.ts';
 
 /** The server's validator for `client_event_id` (routes/rankEvents.ts, directEventSchema): a UUID. */
 const SERVER_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -60,12 +67,15 @@ const ORIGINAL_BASE = process.env.EXPO_PUBLIC_API_BASE_URL;
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   global.fetch = fetchMock as unknown as typeof fetch;
+  _resetDiscoveryViewerScopeForTests();
+  setDiscoveryViewerFromSession('viewer-a');
+  seedObservedOwnerSession('viewer-a', 'login-a');
   fetchMock.mockReset();
   fetchMock.mockImplementation(() => Promise.resolve(reply({ ok: true, status: 200 })));
   mockFreshToken.mockReset();
-  mockFreshToken.mockImplementation(async () => 'test-token');
-  _resetDiscoveryViewerScopeForTests();
+  mockFreshToken.mockImplementation(async () => observedOwnerAccessToken('viewer-a', 'login-a'));
 });
+afterEach(disposeObservedOwnerSession);
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
   process.env.EXPO_PUBLIC_API_BASE_URL = ORIGINAL_BASE;
@@ -146,6 +156,18 @@ describe('"Not interested" — the key survives a failure and is cleared by a su
     expect(keyOf(2)).not.toBe(keyOf(0));
   });
 
+  it('C4b. an accepted dismissal takes the stored map of this account with it, a refused one does not', async () => {
+    const store = (scope: string) => mapCache.write('place_intel', scope, [placeObject({ id: 'place:1', kind: 'place', title: 'Blue' })]);
+    const isStored = async (scope: string) => (await mapCache.read('place_intel', scope)) !== null;
+    await store('account:viewer-a|here'); await store('account:viewer-b|here');
+    serverAnswers({ ok: false, status: 500 }, { ok: true, status: 200 });
+    const { result } = await renderHook(() => useRankOutcome({ surface: 'discovery' }));
+    await act(async () => { await result.current.reportDismiss('db/1'); });
+    expect(await isStored('account:viewer-a|here')).toBe(true);
+    await act(async () => { await result.current.reportDismiss('db/1'); });
+    expect([await isStored('account:viewer-a|here'), await isStored('account:viewer-b|here')]).toEqual([false, true]);
+  });
+
   it('C5. a success clears the pending key: two accepted dismissals carry two keys', async () => {
     const { result } = await renderHook(() => useRankOutcome({ surface: 'discovery' }));
     await act(async () => { await result.current.reportDismiss('node/9'); });
@@ -191,4 +213,107 @@ describe('"Not interested" — the key survives a failure and is cleared by a su
     await act(async () => { await result.current.reportDismiss('node/9'); });
     expect(keyOf(1)).toBe(keyOf(0));
   });
+});
+
+describe('ownership across token refresh, responses and retained callbacks', () => {
+  function changeLogin(viewer: string, login: string) {
+    const session = observedOwnerSession(viewer, login);
+    emitObservedAuthEvent('SIGNED_IN', session);
+    setDiscoveryViewerFromSession(viewer);
+    mockFreshToken.mockResolvedValue(session.access_token);
+    return session.access_token;
+  }
+
+  it.each([['viewer-b', 'login-b'], ['viewer-a', 'login-new']])('discards a save across a switch to %s / %s while refreshing', async (viewer, login) => {
+    mockFreshToken.mockImplementationOnce(async () => changeLogin(viewer, login));
+    fireRankOutcome('place', 'pulse', 'save', 'feed-a');
+    await settle();
+    expect(mockFreshToken).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a refreshed token for another login even before its auth event', async () => {
+    const { result } = await renderHook(() => useRankOutcome({ surface: 'discovery' }));
+    mockFreshToken.mockResolvedValueOnce(observedOwnerAccessToken('viewer-a', 'login-new'));
+    expect(await result.current.reportDismiss('place', RID)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a late successful dismissal cannot hide or clear the next viewer’s cards', async () => {
+    const { result } = await renderHook(() => useRankOutcome({ surface: 'discovery' }));
+    let nextScope;
+    fetchMock.mockImplementationOnce(async () => {
+      changeLogin('viewer-b', 'login-b');
+      nextScope = currentDiscoveryScope();
+      return reply({ ok: true, status: 200 });
+    });
+    expect(await result.current.reportDismiss('place', RID)).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(currentDiscoveryScope()).toEqual(nextScope);
+  });
+
+  it('does not carry old callbacks, retry IDs or tap suppression into a new login', async () => {
+    const hook = await renderHook(() => useRankOutcome({ surface: 'discovery' }));
+    const previous = hook.result.current;
+    previous.reportTap('place', RID);
+    await settle();
+    serverAnswers('network');
+    expect(await previous.reportDismiss('place', RID)).toBe(false);
+    changeLogin('viewer-b', 'login-b');
+    await hook.rerender({});
+    previous.reportSave('place', RID);
+    expect(await previous.reportDismiss('place', RID)).toBe(false);
+    hook.result.current.reportTap('place', RID);
+    await settle();
+    expect(await hook.result.current.reportDismiss('place', RID)).toBe(true);
+    expect(fetchMock.mock.calls.map((_, i) => sentBody(i).outcome)).toEqual(['tap', 'dismiss', 'tap', 'dismiss']);
+    expect(keyOf(1)).not.toBe(keyOf(3));
+  });
+
+  it('keeps a retry on its original exposure and reports a new impression independently', async () => {
+    const { result, rerender } = await renderHook(({ feed }: { feed: string }) =>
+      useRankOutcome({ surface: 'discovery', sessionId: feed }), { initialProps: { feed: 'feed-a' } });
+    const second = 'X' + RID.slice(1);
+    result.current.reportTap('place', RID);
+    result.current.reportTap('place', RID);
+    result.current.reportTap('place', second);
+    await settle();
+    await rerender({ feed: 'feed-b' });
+    result.current.reportTap('place', second);
+    await settle();
+    expect(fetchMock.mock.calls.map((_, i) => sentBody(i).session_id)).toEqual(['feed-a', 'feed-a', 'feed-b']);
+    serverAnswers('network', 'network', 'network');
+    for (const id of [RID, second, RID]) await result.current.reportDismiss('place', id);
+    expect(keyOf(3)).not.toBe(keyOf(4));
+    expect(keyOf(3)).toBe(keyOf(5));
+  });
+});
+
+it.each(['save','rsvp'] as const)('holds a Live Pulse %s for its own in-flight viewport receipt', async outcome => {
+  const session = 'ef032001-2111-4000-8000-000000000001';
+  let finish!: (accepted:boolean) => void;
+  const pending = new Promise<boolean>(resolve => { finish = resolve; });
+  const owner = captureMessagingOwnerRequest()!;
+  const seen = publishView(livePulseViewKey('place', RID, session), owner, () => pending);
+  fireRankOutcome('place', 'live_pulse', outcome, session, RID);
+  await settle();
+  expect(fetchMock).not.toHaveBeenCalled();
+  finish(true);
+  await seen;
+  await settle();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(sentBody(0)).toEqual(expect.objectContaining({
+    item_id:'place', surface:'live_pulse', session_id:session, recommendation_id:RID, outcome,
+  }));
+});
+
+it('does not assign a Live Pulse action to an unissued or refused receipt', async () => {
+  const session = 'ef032001-2111-4000-8000-000000000001';
+  const owner = captureMessagingOwnerRequest()!;
+  void publishView(livePulseViewKey('place', RID, session), owner, async () => false);
+  fireRankOutcome('place', 'live_pulse', 'save', session, RID);
+  fireRankOutcome('place', 'live_pulse', 'save', session);
+  fireRankOutcome('place', 'live_pulse', 'rsvp', null, RID);
+  await settle();
+  expect(fetchMock).not.toHaveBeenCalled();
 });

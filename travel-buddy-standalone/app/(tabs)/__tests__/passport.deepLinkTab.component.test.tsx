@@ -10,7 +10,9 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { PassportStampsFullView } from '../../../src/components/passport/PassportStampsFullView.tsx';
 import PassportScreen from '../../../app/(tabs)/passport.tsx';
 import { makePassportMock, MINIMAL_OWN_PROFILE } from '../../../src/components/__tests__/testUtils.ts';
 
@@ -20,6 +22,7 @@ let mockSearchParams: Record<string, string | undefined> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: {
+    setParams: jest.fn(),
     push:     jest.fn(),
     replace:  jest.fn(),
     back:     jest.fn(),
@@ -75,12 +78,27 @@ jest.mock('../../../src/components/PostcardsTab', () => {
 jest.mock('../../../src/components/StampsTab', () => {
   const React = require('react');
   const { Text } = require('react-native');
-  return { StampsTab: () => React.createElement(Text, null, 'STUB_STAMPS_TAB') };
+  return { StampsTab: (props: unknown) => { mockStampTabProps = props; return React.createElement(Text, null, 'STUB_STAMPS_TAB'); } };
 });
 
 import { usePassport } from '../../../src/hooks/usePassport';
 
+let mockStampTabProps: unknown;
+let mockPassportViewer = MINIMAL_OWN_PROFILE.id;
+// NOTE: Only change the viewer identity. No auth or native storage is used.
+jest.mock('../../../src/context/SessionContext', () => ({
+  useSession: () => ({ userId: mockPassportViewer, isAuthed: true, signOut: jest.fn() }),
+}));
+// NOTE: Only expose the collection's real open action for this navigation test.
+jest.mock('../../../src/components/passport/PassportStampCollection', () => {
+  const React = require('react');
+  const { Pressable } = require('react-native');
+  return { PassportStampCollection: ({ onViewAll }: { onViewAll: () => void }) =>
+    React.createElement(Pressable, { testID: 'open-all-stamps', onPress: onViewAll }) };
+});
+
 beforeEach(() => {
+  mockPassportViewer = MINIMAL_OWN_PROFILE.id;
   jest.clearAllMocks();
   mockSearchParams = {};
   (usePassport as jest.Mock).mockReturnValue(
@@ -109,4 +127,62 @@ describe('Passport screen — ?tab= deep-link initialization', () => {
     expect(screen.getByText('STUB_POSTCARDS_TAB')).toBeTruthy();
     expect(screen.queryByText('STUB_STAMPS_TAB')).toBeNull();
   });
+});
+
+it('keeps the stamp grid and a named close button available in the full-screen view', async () => {
+  const close = jest.fn();
+  await render(<PassportStampsFullView visible onClose={close} stamps={[]} isOwner totalCount={3} />);
+  expect(screen.getByText('STUB_STAMPS_TAB')).toBeTruthy();
+  expect(screen.getByText('3 collected')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Close stamps' }));
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('shared stamp page closes the collection on a viewer change and keeps the new viewer separate', async () => {
+  const state = makePassportMock({ profile: MINIMAL_OWN_PROFILE });
+  const stampsNew = [{ id: 'only-this-account' }];
+  (usePassport as jest.Mock).mockReturnValue({ ...state, stampsNew, stampsTotal: 200 });
+  await render(<PassportScreen />);
+  // The stamps lie open on the page; the heading still folds them away.
+  expect(screen.getByRole('button', { name: 'Stamp collection', expanded: true })).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('open-all-stamps'));
+  expect(screen.getByRole('button', { name: 'Close stamps' })).toBeTruthy();
+  expect(mockStampTabProps).toEqual(expect.objectContaining({
+    data: stampsNew, dataTotal: 200, onLoadMore: state.loadMoreStamps, onStampUpdated: state.updateStamp,
+    isOwner: true, viewingUserId: MINIMAL_OWN_PROFILE.id,
+  }));
+  mockPassportViewer = 'second-viewer';
+  (usePassport as jest.Mock).mockReturnValue(makePassportMock({ profile: { ...MINIMAL_OWN_PROFILE, id: mockPassportViewer } }));
+  await screen.rerender(<PassportScreen />);
+  expect(screen.queryByRole('button', { name: 'Close stamps' })).toBeNull();
+});
+
+it('opens the correct profile editor from each owner shortcut', async () => {
+  (usePassport as jest.Mock).mockReturnValue(
+    makePassportMock({ profile: { ...MINIMAL_OWN_PROFILE, bio: null } }),
+  );
+  await render(<PassportScreen />);
+  for (const [label, route] of [
+    ['Change profile photo', '/profile/edit/photos?pick=avatar'],
+    ['Profile photo', '/profile/edit/photos'],
+    ['Add a bio', '/profile/edit/identity'],
+    ['Edit Profile', '/profile/edit'],
+  ]) {
+    await fireEvent.press(screen.getByLabelText(label));
+    expect(router.push).toHaveBeenLastCalledWith(route);
+  }
+  await fireEvent.press(screen.getByLabelText('Passport menu'));
+  await fireEvent.press(screen.getByTestId('owner-menu-change-cover'));
+  await waitFor(() => expect(router.push).toHaveBeenLastCalledWith('/profile/edit/photos?pick=cover'));
+});
+
+it('reveals My Posts from the menu even if the tab section is hidden', async () => {
+  const profile = { ...MINIMAL_OWN_PROFILE, passportHiddenSections: ['tabs'] };
+  (usePassport as jest.Mock).mockReturnValue(makePassportMock({ profile }));
+  await render(<PassportScreen />);
+  expect(screen.queryByText('STUB_POSTCARDS_TAB')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Passport menu'));
+  await fireEvent.press(screen.getByTestId('owner-menu-my-posts'));
+  expect(screen.getByText('STUB_POSTCARDS_TAB')).toBeTruthy();
+  expect(profile.passportHiddenSections).toEqual(['tabs']);
 });

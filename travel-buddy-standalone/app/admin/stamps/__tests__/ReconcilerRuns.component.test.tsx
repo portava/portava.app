@@ -164,7 +164,7 @@ describe('ReconcilerRunsScreen', () => {
     buttons.find((b) => b.text === 'Run now')!.onPress!();
 
     await waitFor(() =>
-      expect(alertSpy).toHaveBeenCalledWith('Error', 'db_error: boom'),
+      expect(alertSpy).toHaveBeenCalledWith('There was a problem', 'db_error: boom'),
     );
     // Button re-enabled after the failed run.
     await waitFor(() =>

@@ -9,7 +9,7 @@ const { PGlite } = await import(pathToFileURL(join(process.argv[2], "dist/index.
 const { vector } = await import(pathToFileURL(join(process.argv[2], "dist/vector/index.js")).href);
 const database = new PGlite({ extensions: { vector } });
 const directory = new URL("../../artifacts/api-server/src/migrations/", import.meta.url);
-const migrations = (await readdir(directory)).filter(name => /^398[0-7]_.*\.sql$/.test(name) || name === '3995_media_caption_translation_retained_outputs.sql').sort();
+const migrations = (await readdir(directory)).filter(name => /^(?:398[0-7]|3995)_media_.*\.sql$/.test(name)).sort();
 const ownerId = "11111111-1111-4111-8111-111111111111";
 const assetId = "22222222-2222-4222-8222-222222222222";
 const zeroRevision = "0".repeat(64);

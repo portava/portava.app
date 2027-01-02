@@ -1,5 +1,5 @@
 import { fixture, resetFixture } from './nativeSqliteFixture.ts';
-const { _reset: resetSecureStore } = require('expo-secure-store') as { _reset(): void };
+const { _reset: resetSecureStore, _acceptOldNames: acceptOldNames } = require('expo-secure-store') as { _reset(): void; _acceptOldNames(): void };
 import { commitNativeSession, readNativeBody, readNativeSession, closeNativeMessageDatabases, cryptoStorageKey, writeCryptoSecret } from '../nativeSessionStore.ts';
 import { encryptForThread, decryptFromThread } from '../../mlsSession.ts';
 import type { MessagingOwnerRequest } from '../../../services/observedOwnerSnapshot.ts';
@@ -64,6 +64,7 @@ it('drops a late native decrypt after session replacement without saving its sta
 });
 
 it('adopts a legacy session only when its native local credential matches this account', async () => {
+  acceptOldNames();
   const { setSecure, SECURE_KEYS } = require('../../secureStore.ts');
   await setSecure(`${SECURE_KEYS.MLS_GROUP_STATE_PREFIX}legacy`, 'legacy-state');
   const identify = jest.spyOn(native, 'sessionOwnerId').mockResolvedValue('owner-b');
@@ -73,6 +74,7 @@ it('adopts a legacy session only when its native local credential matches this a
   identify.mockRestore();
 });
 it('deleting a migrated session does not resurrect its retained legacy copy', async () => {
+  acceptOldNames();
   const { setSecure, SECURE_KEYS } = require('../../secureStore.ts');
   const { destroyNativeSession } = require('../nativeSessionStore.ts');
   await setSecure(`${SECURE_KEYS.MLS_GROUP_STATE_PREFIX}legacy`, 'legacy-state');
@@ -102,9 +104,9 @@ it('Welcome consumption and the recipient ratchet commit together and keep a one
 });
 it('invalid legacy key names do not block a new native install, while storage failures still propagate', async () => {
   const store = require('../../secureStore.ts');
-  const read = jest.spyOn(store, 'getSecure').mockRejectedValueOnce(new Error('Invalid key provided to SecureStore. Keys must not be empty'));
   const { readLegacyCryptoSecret } = require('../nativeSessionStore.ts');
+  await expect(store.getSecure('old:invalid')).rejects.toThrow('Invalid key provided to SecureStore.');
   expect(await readLegacyCryptoSecret('old:invalid')).toBeNull();
-  read.mockRejectedValueOnce(new Error('Keychain locked'));
+  const read = jest.spyOn(store, 'getSecure').mockRejectedValueOnce(new Error('Keychain locked'));
   await expect(readLegacyCryptoSecret('old:invalid')).rejects.toThrow('locked'); read.mockRestore();
 });

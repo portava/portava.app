@@ -15,30 +15,44 @@
  * No dead ends: every card and row navigates to a real screen, and place
  * cards expose "Plan" through the existing PlanPicker flow (user-confirmed;
  * mutations never fire from a bare tap).
+ *
+ * What was hidden from a card is taken out before this (lib/compassShownBlocks.ts).
  */
-import React, { useCallback, useState } from 'react';
-import { View, Text, Pressable, Modal, StyleSheet, Image, Linking } from 'react-native';
+import { codeWords } from '../../lib/codeWords.ts';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, View, Text, Pressable, StyleSheet, Image, Linking } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+import { directionsUrl } from '../../lib/maps.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useRouter, useFocusEffect } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
-  MapPin, CalendarClock, ChevronRight, Users, Map as MapIcon, Plus, Star, Sparkles, Navigation,
+  MapPin, ChevronRight, History, Plus, Radio, Sparkles, Star, Navigation, UsersRound, type LucideIcon,
 } from 'lucide-react-native';
 import {
   reportCompassViewed,
   type CompassUiBlock, type CompassUiPlace, type CompassUiEvent, type CompassUiPerson,
   type CompassComparisonRow, type CompassAskPayload, type CompassUiConfidence,
 } from '../../services/compass.ts';
-import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
-import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
 import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx';
+import { EventPhoto } from '../events/EventPhoto.tsx';
+import { Avatar } from '../ui/Avatar.tsx';
+import { SHADES } from '../ui/CityPhoto.tsx';
+import { SheetEnd, SheetHandle, sheetLook } from '../ui/SheetParts.tsx';
+import { TicketTear } from '../ui/Ticket.tsx';
+import { PartTitle, Pill, PlaceTicket } from './compassLook.tsx';
 import { formatCompassEventChip } from '../../utils/compassFormat.ts';
 import { CompassMiniMap } from './CompassMiniMap';
 import { CompassWhySheet } from './CompassWhySheet.tsx';
 import {
   haversineKm, formatDistanceKm, type CompassMiniMapPoint,
 } from './compassMiniMapShared.ts';
-import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { avatar, dot } from '../../theme/tokens.ts';
+import { HideCardMenu } from './HideCardMenu.tsx';
+import { canHide, fromFeedback } from '../../services/hiddenChoices.ts';
+import type { HideableCard } from '../../types/hideableCard.ts'; import { spokenValue } from '../../lib/spokenValue.ts'; import { webName } from '../../lib/spokenOnWeb.ts';
 
 export interface CompassChatBlocksProps {
   blocks?: CompassUiBlock[];
@@ -92,7 +106,20 @@ function BlockRenderer({ block, onAddPlaceToPlan }: {
   }
 }
 
+// ── "Hide this category" / "Mute #topic" ──────────────────────────────────────
+
+/** Over the picture and never on the title: the menu is a round button of its own, and no part of the title's button. */
+function CardMenu({ card, name, onInk }: { card: HideableCard; name: string; /** On an ink ticket: white dots, no ground. */ onInk?: boolean }) {
+  if (!canHide(card)) return null;
+  return <HideCardMenu card={card} label={`Hide or mute from ${name}`} style={onInk ? s.menuOnInk : s.menuOnPhoto} tint={onInk ? brand.paper : brand.ink} />;
+}
+
 // ── Navigation targets (all real screens) ─────────────────────────────────────
+
+function hasCoordinates(point: { lat?: number | null; lng?: number | null } | null | undefined): point is { lat: number; lng: number } {
+  return point != null && typeof point.lat === 'number' && Math.abs(point.lat) <= 90
+    && typeof point.lng === 'number' && Math.abs(point.lng) <= 180;
+}
 
 export function usePlaceNavigation() {
   const router = useRouter();
@@ -101,7 +128,7 @@ export function usePlaceNavigation() {
     // Prefer the server-issued recommendation token (exact attribution);
     // fall back to the bare item id on older payloads.
     reportCompassViewed(place.recommendationToken ?? null, place.id);
-    if (place.lat != null && place.lng != null) {
+    if (hasCoordinates(place)) {
       router.push({
         pathname: '/map',
         params: {
@@ -111,7 +138,7 @@ export function usePlaceNavigation() {
           lng: String(place.lng),
           focusId: place.id,
           title: place.name,
-          ...(place.category ? { category: place.category } : {}),
+          ...(place.category ? { category: place.category } : {}), ...(place.city ? { city: place.city } : {}),
         },
       } as any);
     } else {
@@ -123,14 +150,15 @@ export function usePlaceNavigation() {
 // ── Confidence pill (Phase 8) ─────────────────────────────────────────────────
 //
 // Surfaces the server's data-confidence label honestly:
-//   verified_live → green "Live", community_reported → "Community",
-//   historical → "Historical", ai_inference → "AI".
+//   verified_live → "Checked live", community_reported → "Community reports",
+//   historical → "Past records", ai_inference → "Inferred by AI".
+// Each has its own sign beside its word, so none of them is told by a colour.
 
-const CONFIDENCE_STYLE: Record<string, { text: string; fg: string; bg: string }> = {
-  verified_live:      { text: 'Live',       fg: '#047857', bg: '#04785716' },
-  community_reported: { text: 'Community',  fg: '#1D4ED8', bg: '#1D4ED816' },
-  historical:         { text: 'Historical', fg: '#6B7280', bg: '#6B728016' },
-  ai_inference:       { text: 'AI',         fg: '#7C3AED', bg: '#7C3AED16' },
+const CONFIDENCE_LOOK: Record<string, { text: string; Icon: LucideIcon }> = {
+  verified_live:      { text: 'Checked live',      Icon: Radio },
+  community_reported: { text: 'Community reports', Icon: UsersRound },
+  historical:         { text: 'Past records',      Icon: History },
+  ai_inference:       { text: 'Inferred by AI',    Icon: Sparkles },
 };
 
 /** Plain-language explanation for each source class (tap-to-explain sheet). */
@@ -155,27 +183,28 @@ function formatCheckedAt(iso?: string): string | null {
   }
 }
 
-function ConfidencePill({ confidence, testID }: {
+function ConfidencePill({ confidence, testID, onInk }: {
   confidence?: CompassUiConfidence | null;
   testID: string;
+  onInk?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  useFocusEffect(useCallback(() => () => setOpen(false), []));
   if (!confidence) return null;
-  const c = CONFIDENCE_STYLE[confidence.sourceClass];
+  const c = CONFIDENCE_LOOK[confidence.sourceClass];
   if (!c) return null;
   const checked = formatCheckedAt(confidence.checkedAt);
   return (
     <>
       <Pressable
         onPress={() => setOpen(true)}
-        hitSlop={6}
+        style={({ pressed }) => [s.sure, onInk && s.sureOnInk, pressed && s.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={`Data confidence: ${confidence.label}. Tap to learn what this means.`}
+        accessibilityLabel={`Data confidence: ${confidence.label}. Tap to learn what this means.`} accessibilityValue={spokenValue(c.text !== confidence.label && c.text)} {...webName(`Data confidence: ${confidence.label}. Tap to learn what this means.`, c.text !== confidence.label && c.text)}
         testID={testID}
       >
-        <Text style={[s.confidencePill, { color: c.fg, backgroundColor: c.bg }]}>
-          {c.text}
-        </Text>
+        <c.Icon size={16} strokeWidth={2.4} color={onInk ? brand.paper : brand.ink} />
+        <Text style={[s.sureText, onInk && s.onInk]}>{c.text}</Text>
       </Pressable>
       <Modal
         visible={open}
@@ -183,44 +212,41 @@ function ConfidencePill({ confidence, testID }: {
         animationType="fade"
         onRequestClose={() => setOpen(false)}
       >
-        <Pressable
-          style={s.confidenceBackdrop}
-          onPress={() => setOpen(false)}
-          testID={`${testID}-sheet-backdrop`}
-        >
-          <View style={s.confidenceSheet} testID={`${testID}-sheet`}>
-            <View style={s.confidenceSheetHead}>
-              <Text style={[s.confidencePill, { color: c.fg, backgroundColor: c.bg }]}>
-                {c.text}
-              </Text>
-              <Text style={s.confidenceSheetTitle} numberOfLines={2}>
+        <View style={sheetLook.scrimAround}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpen(false)}
+            accessible={false}
+            testID={`${testID}-sheet-backdrop`}
+          />
+          {/* Contain body taps here. The surrounding card has its own navigation action. */}
+          <Pressable accessible={false} onPress={event => event?.stopPropagation()}
+            style={sheetLook.page} testID={`${testID}-sheet`}
+            accessibilityViewIsModal onAccessibilityEscape={() => setOpen(false)}>
+            <SheetHandle />
+            <View style={s.sureSheet}>
+              <c.Icon size={30} strokeWidth={2.2} color={brand.ink} />
+              <Text style={s.sureTitle}>
                 {confidence.label}
               </Text>
+              <Text style={s.sureBody}>
+                {CONFIDENCE_EXPLANATION[confidence.sourceClass]}
+              </Text>
+              {confidence.dataNote ? (
+                <Text style={s.sureNote} testID={`${testID}-sheet-note`}>
+                  {confidence.dataNote}
+                </Text>
+              ) : null}
+              {checked ? (
+                <Text style={s.sureChecked} testID={`${testID}-sheet-checked`}>
+                  {checked}
+                </Text>
+              ) : null}
+              <Pill label="Got it" tone="main" large accessibilityLabel="Close data confidence explanation" onPress={() => setOpen(false)} testID={`${testID}-sheet-close`} style={s.sureClose} />
             </View>
-            <Text style={s.confidenceSheetBody}>
-              {CONFIDENCE_EXPLANATION[confidence.sourceClass]}
-            </Text>
-            {confidence.dataNote ? (
-              <Text style={s.confidenceSheetNote} testID={`${testID}-sheet-note`}>
-                {confidence.dataNote}
-              </Text>
-            ) : null}
-            {checked ? (
-              <Text style={s.confidenceSheetChecked} testID={`${testID}-sheet-checked`}>
-                {checked}
-              </Text>
-            ) : null}
-            <Pressable
-              style={({ pressed }) => [s.confidenceSheetBtn, pressed && s.pressed]}
-              onPress={() => setOpen(false)}
-              accessibilityRole="button"
-              accessibilityLabel="Close data confidence explanation"
-              testID={`${testID}-sheet-close`}
-            >
-              <Text style={s.confidenceSheetBtnText}>Got it</Text>
-            </Pressable>
-          </View>
-        </Pressable>
+            <SheetEnd />
+          </Pressable>
+        </View>
       </Modal>
     </>
   );
@@ -233,15 +259,49 @@ function PlaceBlockCard({ place, onAddToPlan }: {
   onAddToPlan?: (place: CompassUiPlace) => void;
 }) {
   const openPlace = usePlaceNavigation();
+  const [directionsFailed, setDirectionsFailed] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const activeLink = useRef<object | null>(null);
+  const mapLink = hasCoordinates(place) ? directionsUrl('web', place.lat, place.lng) : null;
+  useLayoutEffect(() => {
+    setDirectionsFailed(false);
+    setOpening(false);
+    return () => { activeLink.current = null; };
+  }, [mapLink, place.id]);
+  const openDirections = async () => {
+    if (!mapLink || activeLink.current) return;
+    const attempt = currentDiscoveryScope();
+    activeLink.current = attempt;
+    setOpening(true);
+    setDirectionsFailed(false);
+    try {
+      if (await Linking.openURL(mapLink) === false) throw new Error('Directions unavailable');
+    } catch {
+      if (activeLink.current === attempt && isCurrentDiscoveryScope(attempt)) {
+        setDirectionsFailed(true);
+        AccessibilityInfo.announceForAccessibility?.('Could not open directions. Try again.');
+      }
+    } finally {
+      if (activeLink.current === attempt) {
+        activeLink.current = null;
+        setOpening(false);
+      }
+    }
+  };
   const [whyOpen, setWhyOpen] = useState(false);
+  const whyButton = useRef<View>(null);
   // The AI chat tab stays mounted across navigation (it's a persistent tab,
   // not a stack screen), so tapping into a place and coming back would
   // otherwise leave this sheet's local state open — a "ghost sheet" that
   // reappears without the trigger being pressed again. Close on blur.
-  useFocusEffect(useCallback(() => () => setWhyOpen(false), []));
-  // Track hero image load errors so we can fall back to the accent strip
+  useFocusEffect(useCallback(() => () => {
+    setWhyOpen(false);
+    activeLink.current = null;
+    setOpening(false);
+    setDirectionsFailed(false);
+  }, []));
+  // Track hero image load errors so we can fall back to the ticket on ink
   const [imageError, setImageError] = useState(false);
-  const placeFallback = getPlaceCategoryFallback(place.category ?? '');
 
   // Build candidates with real source metadata so isRepresentation is correct.
   const _compassCandidates: HeaderCandidate[] = [];
@@ -251,122 +311,107 @@ function PlaceBlockCard({ place, onAddToPlan }: {
       source: ((place.headerImageSource as HeaderCandidate['source']) ?? 'provider'),
     });
   }
+  // No picture of the category as a last resort: here it would stand under the name of this place (PlaceTicket).
   const resolvedCompass = resolveHeaderImage(_compassCandidates, {
     entityType: 'place',
     category: place.category ?? undefined,
-    fallbackUrlFor: fallbackUriFor,
   });
   const resolvedUrl = resolvedCompass?.url ?? null;
   const hasImage = Boolean(resolvedUrl) && !imageError;
 
   return (
     <>
+      {/* The card keeps its whole-card touch target and pressed style, but is not
+          one accessibility stop: "View <place>" is its own stop, and the confidence,
+          Plan, Directions and Why controls inside are reached separately. */}
       <Pressable
         style={({ pressed }) => [s.card, pressed && s.pressed]}
         onPress={() => openPlace(place)}
-        accessibilityRole="button"
-        accessibilityLabel={`View ${place.name}`}
+        accessible={false}
         testID={`compass-block-place-${place.id}`}
       >
-        {/* Accent strip (hidden when a hero image is shown, to avoid visual noise) */}
-        {!hasImage ? (
-          <View
-            style={[s.strip, { backgroundColor: placeFallback.color }]}
-            testID={`compass-block-place-strip-${place.id}`}
-          />
-        ) : null}
-        <View style={s.cardBody}>
-          {/* Hero image — rendered when the resolver returns a URL */}
+        <View style={s.photo}>
+          {/* Hero image: rendered when the resolver returns a URL */}
           {hasImage ? (
             <Image
               source={{ uri: resolvedUrl! }}
-              style={s.placeHeroImage}
+              style={StyleSheet.absoluteFill}
               resizeMode="cover"
               accessibilityLabel={place.name}
               testID={`compass-block-place-image-${place.id}`}
               onError={() => setImageError(true)}
             />
-          ) : null}
-          {/* AI-generated representation disclosure — shown below hero when source=ai_generated */}
+          ) : (
+            <PlaceTicket style={s.noPhoto} testID={`compass-block-place-strip-${place.id}`} />
+          )}
+          {hasImage ? <LinearGradient colors={SHADES.foot.colors} locations={SHADES.foot.locations} style={StyleSheet.absoluteFill} pointerEvents="none" /> : null}
+          <View style={s.photoWords}>
+            {place.category ? <Text style={s.kind}>{codeWords(place.category)}</Text> : null}
+            <View
+              style={s.titleRow}
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={`View ${place.name}`}
+              accessibilityActions={[{ name: 'activate' }]}
+              onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openPlace(place); }}
+              testID={`compass-block-place-open-${place.id}`}
+            >
+              <Text style={s.photoTitle} numberOfLines={2}>{place.name}</Text>
+            </View>
+          </View>
+          <CardMenu card={fromFeedback(place.feedback)} name={place.name} />
+        </View>
+        <View style={s.cardBody}>
+          {/* AI-generated representation disclosure: shown below the picture when source=ai_generated */}
           {resolvedCompass?.isRepresentation && !imageError && hasImage && (
             <AiRepresentationLabel
-              style={s.aiLabel}
               testID={`compass-block-place-ai-label-${place.id}`}
             />
           )}
-          <View style={s.titleRow}>
-            <Text style={s.cardTitle} numberOfLines={1}>{place.name}</Text>
-            <ChevronRight size={14} color={color.faint} />
-          </View>
-          <View style={s.metaRow}>
-            {place.category ? <Text style={s.metaChip}>{place.category}</Text> : null}
-            <ConfidencePill confidence={place.confidence} testID={`compass-confidence-${place.id}`} />
+          <View style={s.facts}>
+            {place.rating != null ? (
+              <View style={s.fact}>
+                <Star size={18} strokeWidth={2} color={brand.ink} fill={brand.orange} />
+                <Text style={s.factStrong}>{place.rating.toFixed(1)}</Text>
+              </View>
+            ) : null}
             {place.openNow != null ? (
-              <Text style={[s.confidencePill, place.openNow
-                ? { color: '#047857', backgroundColor: '#04785716' }
-                : { color: '#B91C1C', backgroundColor: '#B91C1C16' }]}
-                testID={`compass-open-now-${place.id}`}
-              >
+              <Text style={place.openNow ? s.factStrong : s.factShut} testID={`compass-open-now-${place.id}`}>
                 {place.openNow ? 'Open now' : 'Closed now'}
               </Text>
             ) : null}
-            {place.rating != null ? (
-              <View style={s.inlineMeta}>
-                <Star size={10} color="#F59E0B" fill="#F59E0B" />
-                <Text style={s.metaText}>{place.rating.toFixed(1)}</Text>
-              </View>
-            ) : null}
             {(place.neighborhood || place.city) ? (
-              <View style={s.inlineMeta}>
-                <MapPin size={10} color={color.mute} />
-                <Text style={s.metaText} numberOfLines={1}>{place.neighborhood ?? place.city}</Text>
-              </View>
+              <Text style={[s.factText, s.factWhere]} numberOfLines={2}>{place.neighborhood ?? place.city}</Text>
             ) : null}
           </View>
-          {place.blurb ? <Text style={s.blurb} numberOfLines={2}>{place.blurb}</Text> : null}
+          {place.blurb ? <Text style={s.blurb} numberOfLines={3}>{place.blurb}</Text> : null}
           <View style={s.cardActions}>
             {onAddToPlan ? (
-              <Pressable
-                style={({ pressed }) => [s.planBtn, pressed && s.pressed]}
-                onPress={() => onAddToPlan(place)}
-                hitSlop={6}
-                accessibilityLabel={`Add ${place.name} to plan`}
-                testID={`compass-block-place-plan-${place.id}`}
-              >
-                <Plus size={12} color={color.signal} />
-                <Text style={s.planBtnText}>Plan</Text>
-              </Pressable>
+              <Pill label="Plan" icon={Plus} tone="ink" onPress={() => onAddToPlan(place)} accessibilityLabel={`Add ${place.name} to plan`} testID={`compass-block-place-plan-${place.id}`} />
             ) : null}
-            {/* Honest coordinates only — no name-only fallback. Mirrors PlaceCard/PlaceDetailSheet. */}
-            {place.lat != null && place.lng != null ? (
-              <Pressable
-                style={({ pressed }) => [s.planBtn, pressed && s.pressed]}
-                onPress={() => {
-                  const url = `https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`;
-                  Linking.openURL(url).catch(() => {});
-                }}
-                hitSlop={6}
-                accessibilityLabel={`Directions to ${place.name}`}
-                testID={`compass-block-place-directions-${place.id}`}
-              >
-                <Navigation size={12} color={color.deep} />
-                <Text style={[s.planBtnText, { color: color.deep }]}>Directions</Text>
-              </Pressable>
-            ) : null}
-            {place.recommendationToken ? (
-              <Pressable
-                style={({ pressed }) => [s.whyBtn, pressed && s.pressed]}
-                onPress={() => setWhyOpen(true)}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel={`Why am I seeing ${place.name}?`}
-                testID={`compass-block-place-why-${place.id}`}
-              >
-                <Sparkles size={12} color={color.mute} />
-                <Text style={s.whyBtnText}>Why this?</Text>
-              </Pressable>
+            {/* Honest coordinates only, no name-only fallback. Mirrors PlaceCard/PlaceDetailSheet. */}
+            {mapLink ? (
+              <Pill label="Directions" icon={Navigation} tone="paper" onPress={openDirections} accessibilityState={{ busy: opening, disabled: opening }} accessibilityLabel={`Directions to ${place.name}`} testID={`compass-block-place-directions-${place.id}`} />
             ) : null}
           </View>
+          {directionsFailed ? <Text style={s.failed}>Could not open directions. Try again.</Text> : null}
+          {place.confidence || place.recommendationToken ? (
+            <View style={s.basis}>
+              <ConfidencePill confidence={place.confidence} testID={`compass-confidence-${place.id}`} />
+              {place.recommendationToken ? (
+                <Pressable
+                  ref={whyButton}
+                  style={({ pressed }) => [s.whyBtn, pressed && s.pressed]}
+                  onPress={() => setWhyOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Why am I seeing ${place.name}?`}
+                  testID={`compass-block-place-why-${place.id}`}
+                >
+                  <Text style={s.whyBtnText}>Why this?</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </Pressable>
       {place.recommendationToken ? (
@@ -374,6 +419,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
           visible={whyOpen}
           recommendationId={place.recommendationToken}
           onClose={() => setWhyOpen(false)}
+          returnFocusRef={whyButton}
         />
       ) : null}
     </>
@@ -383,82 +429,77 @@ function PlaceBlockCard({ place, onAddToPlan }: {
 // ── Event ─────────────────────────────────────────────────────────────────────
 
 function EventBlockCard({ event }: { event: CompassUiEvent }) {
-  const router = useRouter();
+  'use no memo'; const router = useRouter();
   const [whyOpen, setWhyOpen] = useState(false);
+  const whyButton = useRef<View>(null);
   useFocusEffect(useCallback(() => () => setWhyOpen(false), []));
+  const openEvent = () => {
+    reportCompassViewed(event.recommendationToken ?? null, event.id);
+    router.push(`/event/${event.id}` as any);
+  };
   return (
     <>
       <Pressable
-        style={({ pressed }) => [s.card, pressed && s.pressed]}
-        onPress={() => {
-          reportCompassViewed(event.recommendationToken ?? null, event.id);
-          router.push(`/event/${event.id}` as any);
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={`View event ${event.title}`}
+        style={({ pressed }) => [s.ticket, pressed && s.pressed]}
+        onPress={openEvent}
+        accessible={false}
         testID={`compass-block-event-${event.id}`}
       >
-        <View style={[s.strip, { backgroundColor: '#B45309' }]} />
-        <View style={s.cardBody}>
-          <View style={s.titleRow}>
-            <Text style={s.cardTitle} numberOfLines={1}>{event.title}</Text>
-            <ChevronRight size={14} color={color.faint} />
-          </View>
-          <View style={s.metaRow}>
-            <ConfidencePill confidence={event.confidence} testID={`compass-confidence-${event.id}`} />
-            <View style={s.inlineMeta}>
-              <CalendarClock size={10} color={color.mute} />
-              <Text style={s.metaText}>{formatCompassEventChip(event.startsAt)}</Text>
+        <View style={s.ticketTop}>
+          <View style={s.ticketWords}>
+            <Text style={s.when}>{formatCompassEventChip(event.startsAt, null, event.timezone)}</Text>
+            <View
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={`View event ${event.title}`}
+              accessibilityActions={[{ name: 'activate' }]}
+              onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openEvent(); }}
+              testID={`compass-block-event-open-${event.id}`}
+            >
+              <Text style={s.ticketTitle} numberOfLines={3}>{event.title}</Text>
             </View>
-            {event.city ? (
-              <View style={s.inlineMeta}>
-                <MapPin size={10} color={color.mute} />
-                <Text style={s.metaText} numberOfLines={1}>{event.city}</Text>
-              </View>
-            ) : null}
+            {event.city ? <Text style={s.ticketCity} numberOfLines={1}>{event.city}</Text> : null}
           </View>
-          {event.description ? <Text style={s.blurb} numberOfLines={2}>{event.description}</Text> : null}
-          <View style={s.cardActions}>
-            {event.lat != null && event.lng != null ? (
-              <Pressable
-                style={({ pressed }) => [s.planBtn, pressed && s.pressed]}
-                onPress={() => {
-                  reportCompassViewed(event.recommendationToken ?? null, event.id);
-                  router.push({
-                    pathname: '/map',
-                    params: {
-                      // §35: this session originates from Compass.
-                      entry: 'compass',
-                      lat: String(event.lat),
-                      lng: String(event.lng),
-                      focusId: event.id,
-                      title: event.title,
-                      ...(event.category ? { category: event.category } : {}),
-                    },
-                  } as any);
-                }}
-                hitSlop={6}
-                accessibilityLabel={`View ${event.title} on map`}
-                testID={`compass-block-event-map-${event.id}`}
-              >
-                <MapPin size={12} color={color.signal} />
-                <Text style={s.planBtnText}>Map</Text>
-              </Pressable>
-            ) : null}
-            {event.recommendationToken ? (
-              <Pressable
-                style={({ pressed }) => [s.whyBtn, pressed && s.pressed]}
-                onPress={() => setWhyOpen(true)}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel={`Why am I seeing ${event.title}?`}
-                testID={`compass-block-event-why-${event.id}`}
-              >
-                <Sparkles size={12} color={color.mute} />
-                <Text style={s.whyBtnText}>Why this?</Text>
-              </Pressable>
-            ) : null}
-          </View>
+          <EventPhoto category={event.category} shade="none" width={96} style={s.ticketPhoto} />
+        </View>
+        {event.description ? <Text style={s.ticketBlurb} numberOfLines={3}>{event.description}</Text> : null}
+        <TicketTear ground={brand.paper} line="#5A5A62" />
+        <View style={s.ticketFoot}>
+          <ConfidencePill confidence={event.confidence} testID={`compass-confidence-${event.id}`} onInk />
+          {hasCoordinates(event) ? (
+            <Pill label="Map" icon={MapPin} tone="onInk"
+              onPress={() => {
+                reportCompassViewed(event.recommendationToken ?? null, event.id);
+                router.push({
+                  pathname: '/map',
+                  params: {
+                    // §35: this session originates from Compass.
+                    entry: 'compass',
+                    lat: String(event.lat),
+                    lng: String(event.lng),
+                    focusId: event.id,
+                    title: event.title,
+                    ...(event.category ? { category: event.category } : {}), ...(event.city ? { city: event.city } : {}),
+                  },
+                } as any);
+              }}
+              accessibilityLabel={`View ${event.title} on map`}
+              testID={`compass-block-event-map-${event.id}`}
+            />
+          ) : null}
+          {event.recommendationToken ? (
+            <Pressable
+              ref={whyButton}
+              style={({ pressed }) => [s.whyBtn, pressed && s.pressed]}
+              onPress={() => setWhyOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`Why am I seeing ${event.title}?`}
+              testID={`compass-block-event-why-${event.id}`}
+            >
+              <Text style={[s.whyBtnText, s.onInk]}>Why this?</Text>
+            </Pressable>
+          ) : null}
+          <View style={s.ticketMenu}><CardMenu card={fromFeedback(event.feedback)} name={event.title} onInk /></View>
         </View>
       </Pressable>
       {event.recommendationToken ? (
@@ -466,6 +507,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
           visible={whyOpen}
           recommendationId={event.recommendationToken}
           onClose={() => setWhyOpen(false)}
+          returnFocusRef={whyButton}
         />
       ) : null}
     </>
@@ -476,7 +518,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
 
 function EventCardsBlock({ events }: { events: CompassUiEvent[] }) {
   const router = useRouter();
-  const coordEvents = events.filter((e) => e.lat != null && e.lng != null);
+  const coordEvents = events.filter((e) => hasCoordinates(e));
   const points: CompassMiniMapPoint[] = coordEvents.map((e) => ({
     id: e.id, label: e.title, lat: e.lat!, lng: e.lng!,
   }));
@@ -497,7 +539,7 @@ function EventCardsBlock({ events }: { events: CompassUiEvent[] }) {
                 lng: String(first.lng),
                 focusId: first.id,
                 title: first.title,
-                ...(first.category ? { category: first.category } : {}),
+                ...(first.category ? { category: first.category } : {}), ...(first.city ? { city: first.city } : {}),
               },
             } as any);
           }}
@@ -515,47 +557,40 @@ function PersonBlockCard({ person }: { person: CompassUiPerson }) {
   const router = useRouter();
   return (
     <Pressable
-      style={({ pressed }) => [s.card, pressed && s.pressed]}
+      style={({ pressed }) => [s.person, pressed && s.pressed]}
       onPress={() => router.push(`/u/${encodeURIComponent(person.handle)}` as any)}
       accessibilityRole="button"
-      accessibilityLabel={`View profile @${person.handle}`}
+      accessibilityLabel={`View profile @${person.handle}`} accessibilityValue={spokenValue(person.circleName)} {...webName(`View profile @${person.handle}`, person.circleName)}
       testID={`compass-block-person-${person.handle}`}
     >
-      <View style={[s.strip, { backgroundColor: color.deep }]} />
-      <View style={s.cardBody}>
-        <View style={s.titleRow}>
-          <Text style={s.cardTitle} numberOfLines={1}>@{person.handle}</Text>
-          <ChevronRight size={14} color={color.faint} />
-        </View>
-        {person.circleName ? (
-          <View style={s.inlineMeta}>
-            <Users size={10} color={color.mute} />
-            <Text style={s.metaText} numberOfLines={1}>{person.circleName}</Text>
-          </View>
-        ) : null}
+      <Avatar name={person.handle} size={avatar.s56} />
+      <View style={s.personWords}>
+        <Text style={s.personName} numberOfLines={1}>@{person.handle}</Text>
+        {person.circleName ? <Text style={s.factText} numberOfLines={2}>{person.circleName}</Text> : null}
       </View>
+      <ChevronRight size={20} strokeWidth={2.2} color={brand.secondary} />
     </Pressable>
   );
 }
 
 // ── Map ───────────────────────────────────────────────────────────────────────
 
+/** What a comparison knows of one place: the server writes a dash where it knows nothing. */
+const told = (value: string | null | undefined) => (value && value !== '\u2014' ? value : null);
+
 function placesToPoints(places: CompassUiPlace[]): CompassMiniMapPoint[] {
   return places
-    .filter((p) => p.lat != null && p.lng != null)
+    .filter((p) => hasCoordinates(p))
     .map((p) => ({ id: p.id, label: p.name, lat: p.lat!, lng: p.lng! }));
 }
 
 function MapBlock({ places }: { places: CompassUiPlace[] }) {
   const openPlace = usePlaceNavigation();
   const points = placesToPoints(places);
-  const firstWithCoords = places.find((p) => p.lat != null && p.lng != null);
+  const firstWithCoords = places.find((p) => hasCoordinates(p));
   return (
     <View style={s.mapBlock}>
-      <View style={s.mapHead}>
-        <MapIcon size={12} color={color.signal} />
-        <Text style={s.mapHeadText}>ON THE MAP</Text>
-      </View>
+      <PartTitle>On the map</PartTitle>
       {points.length > 0 ? (
         <CompassMiniMap
           points={points}
@@ -563,21 +598,28 @@ function MapBlock({ places }: { places: CompassUiPlace[] }) {
           testID="compass-block-map-preview"
         />
       ) : null}
-      {places.map((p) => (
-        <Pressable
-          key={p.id}
-          style={({ pressed }) => [s.mapRow, pressed && s.pressed]}
-          onPress={() => openPlace(p)}
-          accessibilityRole="button"
-          accessibilityLabel={`Show ${p.name} on the map`}
-          testID={`compass-block-map-${p.id}`}
-        >
-          <MapPin size={12} color={color.signal} />
-          <Text style={s.mapRowText} numberOfLines={1}>{p.name}</Text>
-          {p.city ? <Text style={s.metaText}>{p.city}</Text> : null}
-          <ChevronRight size={13} color={color.faint} />
-        </Pressable>
-      ))}
+      {places.map((p) => {
+        const card = fromFeedback(p.feedback), menu = canHide(card);
+        return (
+          <View key={p.id} style={s.mapLine}>
+            <Pressable
+              style={({ pressed }) => [s.mapRow, pressed && s.pressed]}
+              onPress={() => openPlace(p)}
+              accessibilityRole="button"
+              accessibilityLabel={`Show ${p.name} on the map`} accessibilityValue={spokenValue(p.city)} {...webName(`Show ${p.name} on the map`, p.city)}
+              testID={`compass-block-map-${p.id}`}
+            >
+              <MapPin size={22} strokeWidth={2.2} color={brand.ink} />
+              <View style={s.mapRowWords}>
+                <Text style={s.mapRowText} numberOfLines={2}>{p.name}</Text>
+                {p.city ? <Text style={s.factText}>{p.city}</Text> : null}
+              </View>
+              {menu ? null : <ChevronRight size={20} strokeWidth={2.2} color={brand.secondary} />}
+            </Pressable>
+            <HideCardMenu card={card} label={`Hide or mute from ${p.name}`} />
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -605,7 +647,7 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
   // Rows of either kind count — places and events (hydrated venue coords).
   const rowCoords = (r: CompassComparisonRow): { lat: number; lng: number } | null => {
     const src = r.kind === 'event' ? r.event : r.place;
-    return src?.lat != null && src?.lng != null ? { lat: src.lat, lng: src.lng } : null;
+    return hasCoordinates(src) ? { lat: src.lat, lng: src.lng } : null;
   };
   const coordRows = rows.filter((r) => rowCoords(r) != null);
   const points: CompassMiniMapPoint[] = coordRows.map((r) => {
@@ -618,13 +660,15 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
     deltas.push(`${a.label} ↔ ${b.label} · ${formatDistanceKm(haversineKm(a.lat, a.lng, b.lat, b.lng))}`);
   }
 
+  const cardOf = (r: CompassComparisonRow) => fromFeedback((r.kind === 'event' ? r.event : r.place)?.feedback);
+
   return (
     <View style={s.table}>
       {points.length >= 2 ? (
         <View style={s.compareMapWrap}>
           <CompassMiniMap
             points={points}
-            height={140}
+            height={170}
             onPress={coordRows[0] ? () => openRow(coordRows[0]) : undefined}
             testID="compass-block-compare-map"
           />
@@ -635,28 +679,29 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
           ))}
         </View>
       ) : null}
-      <View style={[s.tableRow, s.tableHead]}>
-        <Text style={[s.tableHeadCell, s.tableLabelCell]} numberOfLines={1}> </Text>
-        {columns.map((c) => (
-          <Text key={c} style={[s.tableHeadCell, s.tableCell]} numberOfLines={1}>{c}</Text>
-        ))}
-      </View>
+      {/* Each one is a block with its name on top and its values under it, each value with its own name. As columns side by
+          side, five of them would cut the words on a small phone. */}
       {rows.map((r) => (
-        <Pressable
-          key={`${r.kind}_${r.id}`}
-          style={({ pressed }) => [s.tableRow, pressed && s.pressed]}
-          onPress={() => openRow(r)}
-          accessibilityRole="button"
-          accessibilityLabel={`Open ${r.label}`}
-          testID={`compass-block-compare-${r.id}`}
-        >
-          <Text style={[s.tableLabelCell, s.tableLabelText]} numberOfLines={2}>{r.label}</Text>
-          {columns.map((_, ci) => (
-            <Text key={ci} style={[s.tableCell, s.tableCellText]} numberOfLines={2}>
-              {r.values[ci] ?? '—'}
-            </Text>
-          ))}
-        </Pressable>
+        <View key={`${r.kind}_${r.id}`} style={s.compared}>
+          <Pressable
+            style={({ pressed }) => [s.comparedOpen, pressed && s.pressed]}
+            onPress={() => openRow(r)}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${r.label}`} accessibilityValue={spokenValue(columns.map((c, ci) => `${c}: ${told(r.values[ci]) ?? 'not known'}`).join(', '))} {...webName(`Open ${r.label}`, columns.map((c, ci) => `${c}: ${told(r.values[ci]) ?? 'not known'}`).join(', '))}
+            testID={`compass-block-compare-${r.id}`}
+          >
+            <Text style={s.comparedName} numberOfLines={3}>{r.label}</Text>
+            <View style={s.comparedFacts}>
+              {columns.map((c, ci) => (
+                <View key={ci} style={s.comparedFact}>
+                  <Text style={[s.comparedValue, !told(r.values[ci]) && s.comparedNone]}>{told(r.values[ci]) ?? 'Not known'}</Text>
+                  <Text style={s.comparedKey}>{c}</Text>
+                </View>
+              ))}
+            </View>
+          </Pressable>
+          <HideCardMenu card={cardOf(r)} label={`Hide or mute from ${r.label}`} style={s.comparedMenu} />
+        </View>
       ))}
     </View>
   );
@@ -665,21 +710,22 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
 // ── Itinerary / timeline ──────────────────────────────────────────────────────
 
 function ItineraryBlock({ payload }: { payload: CompassAskPayload }) {
+  const days = payload.days ?? [];
   return (
     <View style={s.itinerary} testID="compass-block-itinerary">
       {payload.destination ? (
-        <Text style={s.itineraryDest} numberOfLines={1}>{payload.destination}</Text>
+        <Text style={s.itineraryDest} numberOfLines={3}>{payload.destination}</Text>
       ) : null}
-      {(payload.days ?? []).map((day, di) => (
+      {days.map((day, di) => (
         <View key={`${day.label}_${di}`} style={s.dayRow}>
           <View style={s.dayRail}>
             <View style={s.dayDot} />
-            {di < (payload.days ?? []).length - 1 ? <View style={s.dayLine} /> : null}
+            {di < days.length - 1 ? <View style={s.dayLine} /> : null}
           </View>
-          <View style={s.dayBody}>
+          <View style={[s.dayBody, di === days.length - 1 && s.dayLast]}>
             <Text style={s.dayLabel}>{day.label}</Text>
             {(day.highlights ?? []).map((h, hi) => (
-              <Text key={hi} style={s.dayHighlight}>• {h}</Text>
+              <Text key={hi} style={s.dayHighlight}>{h}</Text>
             ))}
           </View>
         </View>
@@ -691,63 +737,89 @@ function ItineraryBlock({ payload }: { payload: CompassAskPayload }) {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  wrap:       { gap: space.sm, marginTop: space.sm },
-  stack:      { gap: space.sm },
-  pressed:    { opacity: 0.7 },
+  wrap:       { gap: 26, marginTop: 8 },
+  stack:      { gap: 14 },
+  pressed:    { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  onInk:      { color: brand.paper },
 
-  card:       { flexDirection: 'row', backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, overflow: 'hidden' },
-  strip:      { width: 3 },
-  cardBody:   { flex: 1, padding: space.md, gap: 4 },
-  placeHeroImage: { width: '100%' as const, height: 100, borderRadius: radius.sm, marginBottom: 2 },
-  aiLabel: { marginBottom: 2 },
-  titleRow:   { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  cardTitle:  { ...t.bodyStrong, color: color.ink, flex: 1, fontSize: 13 },
-  metaRow:    { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  metaChip:   { ...t.stamp, fontSize: 10, color: color.signal, backgroundColor: color.signal + '16', paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, textTransform: 'capitalize' },
-  confidencePill: { ...t.stamp, fontSize: 9, fontWeight: '700', paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, overflow: 'hidden' },
-  confidenceBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  confidenceSheet: { backgroundColor: color.paper, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: 36, gap: space.sm },
-  confidenceSheetHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  confidenceSheetTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15, flex: 1 },
-  confidenceSheetBody: { ...t.body, color: color.ink, fontSize: 13, lineHeight: 19 },
-  confidenceSheetNote: { ...t.small, fontSize: 12, color: '#B45309', lineHeight: 17 },
-  confidenceSheetChecked: { ...t.small, fontSize: 11, color: color.mute },
-  confidenceSheetBtn: { backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: 12, alignItems: 'center', marginTop: space.sm },
-  confidenceSheetBtnText: { ...t.bodyStrong, color: '#fff', fontSize: 14 },
-  inlineMeta: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  metaText:   { ...t.stamp, fontSize: 10, color: color.mute },
-  blurb:      { ...t.small, fontSize: 11, color: color.mute, lineHeight: 15 },
-  cardActions:{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap', marginTop: 2 },
-  planBtn:    { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-start', backgroundColor: color.haze, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  planBtnText:{ ...t.stamp, fontSize: 10, fontWeight: '700', color: color.signal },
-  whyBtn:     { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-start', backgroundColor: color.haze, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  whyBtnText: { ...t.stamp, fontSize: 10, fontWeight: '600', color: color.mute },
+  // A place: its picture with its name on it, then what is known of it.
+  card:       { backgroundColor: brand.soft, borderRadius: corner.card, overflow: 'hidden' },
+  photo:      { minHeight: 214, justifyContent: 'flex-end', backgroundColor: brand.ink },
+  noPhoto:    { position: 'absolute', top: 40, left: 26 },
+  photoWords: { padding: 20, paddingTop: 74, gap: 2 },
+  kind:       { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.15, color: brand.paper, textTransform: 'capitalize' },
+  titleRow:   { flexDirection: 'row', alignItems: 'center' },
+  photoTitle: { ...voice.section, fontSize: 28, lineHeight: 32, color: brand.paper, flex: 1 },
+  menuOnPhoto: { position: 'absolute', top: 14, right: 14, borderRadius: 22, backgroundColor: brand.paper },
+  menuOnInk:  { borderRadius: 22 },
+  cardBody:   { padding: 20, paddingTop: 16, gap: 12 },
+  facts:      { flexDirection: 'row', alignItems: 'center', columnGap: 14, rowGap: 4, flexWrap: 'wrap' },
+  fact:       { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  factStrong: { ...voice.button, fontSize: 17, color: brand.ink, fontVariant: ['tabular-nums'] },
+  factShut:   { ...voice.button, fontSize: 17, color: brand.strong },
+  factText:   { fontSize: 16, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
+  factWhere:  { flexShrink: 1 },
+  blurb:      { fontSize: 17, lineHeight: 24, letterSpacing: -0.2, color: brand.ink },
+  failed:     { fontSize: 16, lineHeight: 22, fontWeight: '600', color: brand.strong },
+  cardActions:{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  // What the card rests on, under what can be done with it.
+  basis:      { flexDirection: 'row', alignItems: 'center', columnGap: 16, flexWrap: 'wrap', marginBottom: -8 },
+  sure:       { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  sureOnInk:  { paddingRight: 4 },
+  sureText:   { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.15, color: brand.ink, textDecorationLine: 'underline' },
+  sureSheet:  { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 8, gap: 12 },
+  sureTitle:  { ...voice.section, color: brand.ink },
+  sureBody:   { fontSize: 18, lineHeight: 26, letterSpacing: -0.25, color: brand.ink },
+  sureNote:   { fontSize: 16, lineHeight: 23, fontWeight: '700', color: brand.ink },
+  sureChecked:{ fontSize: 15, lineHeight: 21, color: brand.secondary, fontVariant: ['tabular-nums'] },
+  sureClose:  { marginTop: 8 },
+  whyBtn:     { minHeight: 44, justifyContent: 'center' },
+  whyBtnText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.15, color: brand.ink, textDecorationLine: 'underline' },
 
-  mapBlock:   { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm, gap: 2 },
-  mapHead:    { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.xs, paddingBottom: 4 },
-  mapHeadText:{ ...t.stamp, fontFamily: 'Courier', fontSize: 9, color: color.signal, letterSpacing: 1 },
-  mapRow:     { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, paddingHorizontal: space.xs, borderTopWidth: 1, borderTopColor: color.haze },
-  mapRowText: { ...t.small, fontWeight: '600', color: color.ink, flex: 1 },
+  // An event: an ink ticket, with what can be done on its stub.
+  ticket:     { backgroundColor: brand.ink, borderRadius: corner.ticket, overflow: 'hidden' },
+  ticketTop:  { flexDirection: 'row', gap: 16, padding: 20, paddingBottom: 12 },
+  ticketWords:{ flex: 1, minWidth: 0, gap: 5 },
+  when:       { ...voice.button, fontSize: 17, lineHeight: 22, color: brand.accent, fontVariant: ['tabular-nums'] },
+  ticketTitle:{ ...voice.card, fontSize: 23, lineHeight: 27, color: brand.paper },
+  ticketCity: { fontSize: 16, lineHeight: 21, color: brand.onInk },
+  ticketPhoto:{ width: 88, height: 88, borderRadius: 20 },
+  ticketBlurb:{ fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.onInk, paddingHorizontal: 20, paddingBottom: 8 },
+  ticketFoot: { flexDirection: 'row', alignItems: 'center', columnGap: 14, rowGap: 4, flexWrap: 'wrap', paddingHorizontal: 20, paddingTop: 6, paddingBottom: 14 },
+  ticketMenu: { marginLeft: 'auto', marginRight: -10 },
 
-  compareMapWrap: { padding: space.sm, gap: 4 },
-  compareDelta: { ...t.stamp, fontSize: 10, color: color.mute, paddingHorizontal: space.xs },
+  person:     { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: brand.soft, borderRadius: corner.tile, padding: 14, paddingRight: 18 },
+  personWords:{ flex: 1, minWidth: 0 },
+  personName: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
 
-  table:        { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, overflow: 'hidden' },
-  tableRow:     { flexDirection: 'row', alignItems: 'center', paddingVertical: space.sm, paddingHorizontal: space.sm, borderTopWidth: 1, borderTopColor: color.haze },
-  tableHead:    { borderTopWidth: 0, backgroundColor: color.haze + '55' },
-  tableHeadCell:{ ...t.stamp, fontSize: 9, fontWeight: '700', color: color.mute, textTransform: 'uppercase', letterSpacing: 0.4 },
-  tableLabelCell:{ flex: 1.2, paddingRight: space.xs },
-  tableCell:    { flex: 1, paddingRight: space.xs },
-  tableLabelText:{ ...t.small, fontSize: 11, fontWeight: '700', color: color.ink },
-  tableCellText:{ ...t.small, fontSize: 11, color: color.mute },
+  mapBlock:   { gap: 12 },
+  mapLine:    { flexDirection: 'row', alignItems: 'center' },
+  mapRow:     { flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 6 },
+  mapRowWords:{ flex: 1, minWidth: 0 },
+  mapRowText: { fontSize: 18, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
 
-  itinerary:    { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: 2 },
-  itineraryDest:{ ...t.stamp, fontFamily: 'Courier', fontSize: 10, color: color.signal, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 4 },
-  dayRow:       { flexDirection: 'row', gap: space.sm },
-  dayRail:      { alignItems: 'center', width: 12 },
-  dayDot:       { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: color.signal, marginTop: 4 },
-  dayLine:      { flex: 1, width: 2, backgroundColor: color.haze, marginTop: 2 },
-  dayBody:      { flex: 1, paddingBottom: space.sm },
-  dayLabel:     { ...t.small, fontWeight: '700', color: color.ink },
-  dayHighlight: { ...t.small, fontSize: 11, color: color.mute, lineHeight: 16 },
+  compareMapWrap: { gap: 8 },
+  compareDelta: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2, color: brand.ink, fontVariant: ['tabular-nums'] },
+  table:        { gap: 12 },
+  compared:     { backgroundColor: brand.soft, borderRadius: corner.tile },
+  comparedOpen: { padding: 18, gap: 12 },
+  comparedName: { ...voice.card, fontSize: 22, lineHeight: 26, color: brand.ink, paddingRight: 36 },
+  comparedFacts:{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 22, rowGap: 10 },
+  comparedFact: { minWidth: 74, maxWidth: '100%' },
+  comparedValue:{ fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.4, color: brand.ink, fontVariant: ['tabular-nums'] },
+  /** Said, and not left out: who compares two places has to see that nobody knows it of one of them. */
+  comparedNone: { fontWeight: '600', color: brand.secondary },
+  comparedKey:  { fontSize: 14, lineHeight: 19, color: brand.secondary },
+  comparedMenu: { position: 'absolute', top: 6, right: 6 },
+
+  itinerary:    { backgroundColor: brand.soft, borderRadius: corner.card, padding: 22, paddingBottom: 24 },
+  itineraryDest:{ ...voice.section, fontSize: 30, lineHeight: 34, color: brand.ink, marginBottom: 18 },
+  dayRow:       { flexDirection: 'row', gap: 16 },
+  dayRail:      { alignItems: 'center', width: 14 },
+  dayDot:       { width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2, backgroundColor: brand.orange, marginTop: 7 },
+  dayLine:      { flex: 1, width: 2, backgroundColor: '#C9CBD1', marginTop: 4, marginBottom: -2 },
+  dayBody:      { flex: 1, minWidth: 0, paddingBottom: 22, gap: 5 },
+  dayLast:      { paddingBottom: 0 },
+  dayLabel:     { ...voice.card, color: brand.ink },
+  dayHighlight: { fontSize: 17, lineHeight: 24, letterSpacing: -0.2, color: brand.ink },
 });

@@ -226,7 +226,7 @@ function makeClient(state: FakeState = {}) {
         if (unknownColumn) return Promise.resolve(undefinedColumn(table, unknownColumn)).then(onF, onR);
         const injected = state.tableErrors?.[table] ?? columnError;
         if (injected) return Promise.resolve({ data: null, error: injected }).then(onF, onR);
-        return Promise.resolve({ data: rows(), error: null }).then(onF, onR);
+        return Promise.resolve({ data: rows(), count: rows().length, error: null }).then(onF, onR); // the count a trip roster is checked against
       },
     };
     return b;
@@ -309,7 +309,7 @@ describe("authorizeMediaAccess — bare-key column values (post-2081)", () => {
 
   it("3d stories.media_url — bare key authorizes a public story", async () => {
     const sc = makeClient({
-      stories: [{ owner_id: OWNER, state: "active", visibility: "public", close_friends_only: false, expires_at: null, media_url: bare }],
+      stories: [{ owner_id: OWNER, state: "active", visibility: "public", close_friends_only: false, expires_at: new Date(Date.now() + 60_000).toISOString(), media_url: bare }],
     });
     assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", path), true);
   });
@@ -352,7 +352,7 @@ describe("authorizeMediaAccess — bare-key column values (post-2081)", () => {
   it("3f trips.cover_url — bare key authorizes a trip member", async () => {
     const sc = makeClient({
       trips: [{ id: TRIP, owner_id: OWNER, cover_url: bare }],
-      tripMembers: [{ trip_id: TRIP, user_id: VIEWER, role: "member" }],
+      tripMembers: [{ trip_id: TRIP, user_id: VIEWER, role: "member", status: "accepted" }],
     });
     assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", path), true);
   });
@@ -751,7 +751,11 @@ describe("authorizeMediaAccess — the matrix", () => {
       trips: [{ id: TRIP, owner_id: OWNER }],
       tripMembers: members,
     });
-    assert.equal(await authorizeMediaAccess(mk([{ trip_id: TRIP, user_id: VIEWER, role: "member" }]), VIEWER, "post-media", path), true);
+    assert.equal(await authorizeMediaAccess(mk([{ trip_id: TRIP, user_id: VIEWER, role: "member", status: "accepted" }]), VIEWER, "post-media", path), true);
+    // Reuse the same viewer and object without resetting the allow cache.
+    const retained = {trip_id:TRIP, user_id:VIEWER, role:"member", status:"accepted",
+      permissions:{access:"retained_record_only"}};
+    assert.equal(await authorizeMediaAccess(mk([retained]),VIEWER,"post-media",path),false);
     _clearMediaAccessCache();
     assert.equal(await authorizeMediaAccess(mk([]), VIEWER, "post-media", path), false);
   });
@@ -1307,7 +1311,7 @@ describe("authorizeMediaAccess — the matrix", () => {
         status: "ready",
       }],
       trips: [{ id: TRIP2, owner_id: OWNER }],
-      tripMembers: [{ trip_id: TRIP2, user_id: VIEWER, role: "member" }],
+      tripMembers: [{ trip_id: TRIP2, user_id: VIEWER, role: "member", status: "accepted" }],
       blocks: [{ blocker_id: OWNER, blocked_id: VIEWER }],
     });
     assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", gvTripPath), false);
@@ -1689,7 +1693,7 @@ describe("GET /api/media/file — public vs signed mode", () => {
         status: "ready",
       }],
       trips: [{ id: TRIP, owner_id: OWNER, show_header_publicly: false }],
-      tripMembers: [{ trip_id: TRIP, user_id: VIEWER, role: "member" }],
+      tripMembers: [{ trip_id: TRIP, user_id: VIEWER, role: "member", status: "accepted" }],
     }));
     const r = await req("GET", `/api/media/file/post-media/${tripGvPath}`);
     assert.equal(r.status, 200);
@@ -1868,6 +1872,48 @@ describe("census-media §28.8 — an unreadable header setting masks with the ge
   });
 });
 
+describe("Crew story media follows the exact trip", () => {
+  const path = OWNER + "/crew-story.jpg";
+  const story = { owner_id: OWNER, media_url: "post-media/" + path, state: "active", visibility: "trip_crew",
+    trip_id: TRIP, close_friends_only: false, expires_at: new Date(Date.now() + 60_000).toISOString() };
+  const trip = { id: TRIP, owner_id: OWNER };
+  const accepted = { trip_id: TRIP, user_id: VIEWER, role: "viewer", status: "accepted" };
+  const read = (overrides: FakeState) => authorizeMediaAccess(makeClient({
+    stories: [story], trips: [trip], tripMembers: [accepted], ...overrides,
+  }), VIEWER, "post-media", path);
+  it("denies a named exclusion even for public media and an accepted crew member", async () => {
+    for (const visibility of ["public", "trip_crew"]) {
+      assert.equal(await read({ stories:[{...story,visibility,hidden_user_ids:[VIEWER]}] }),false);
+      assert.equal(await read({ stories:[{...story,visibility,hidden_user_ids:[OWNER]}] }),true);
+    }
+  });
+  it("serves an accepted viewer when the owner has no membership row", async () => {
+    assert.equal(await read({}), true);
+  });
+  it("rejects unrelated, removed or pending membership and missing trips", async () => {
+    for (const patch of [{ status: "removed" }, { status: "invited" }, { role: "invited" }, { trip_id: OWNER },
+      { permissions: { access: "retained_record_only" } }]) {
+      assert.equal(await read({ tripMembers: [{ ...accepted, ...patch }] }), false);
+    }
+    assert.equal(await read({ tripMembers: [accepted, { ...accepted, user_id: OWNER, role: "owner", status: "removed" }] }), false);
+    assert.equal(await read({ trips: [] }), false);
+    assert.equal(await read({ stories: [{ ...story, trip_id: null }] }), false);
+    assert.equal(await read({ tableErrors: { trip_members: { code: "57014", message: "unreadable" } } }), false);
+    assert.equal(await read({ stories: [{ ...story, expires_at: "2021-01-01" }] }), false);
+  });
+  it("a legacy close friends flag cannot widen a trip audience", async () => {
+    const restricted = { stories: [{ ...story, close_friends_only: true }] };
+    const closeFriends = [{ owner_id: OWNER, friend_user_id: VIEWER }];
+    assert.equal(await read(restricted), false);
+    assert.equal(await read({ ...restricted, closeFriends, tripMembers: [] }), false);
+    assert.equal(await read({ ...restricted, closeFriends }), true);
+  });
+  it("a removed member can no longer fetch the trip cover either", async () => {
+    const sc = makeClient({ trips: [{ ...trip, cover_url: story.media_url }],
+      tripMembers: [{ ...accepted, role: "member", status: "removed" }] });
+    assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", path), false);
+  });
+});
 
 describe("composer private uploads and cancellation", () => {
   const postId = "b2000000-0000-4000-a000-000000000001";
@@ -1961,5 +2007,29 @@ describe('media account snapshot is required before cached or path-owner authori
     assert.equal(await authorizeMediaAccess(sc,VIEWER,'profile-media',path),true);
     sc.rpc=async()=>{throw new Error('Synthetic account snapshot unavailable');};
     assert.equal(await authorizeMediaAccess(sc,VIEWER,'profile-media',path),false);_clearMediaAccessCache();
+  });
+});
+
+describe("the cover drawn for a trip whose organizer deleted the account", () => {
+  const COVERED = "b2000000-0000-4000-a000-000000000002";
+  const hero = `generated-visuals/trip/${COVERED}/e3000000-0000-4000-a000-000000000002/hero.webp`;
+  const asks = (viewer: string, owner_id: string | null, over: FakeState = {}) => authorizeMediaAccess(makeClient({
+    generatedVisuals: [{ hero_path: hero, entity_type: "trip", entity_id: COVERED, owner_user_id: owner_id, status: "ready" }],
+    trips: [{ id: COVERED, owner_id }],
+    tripMembers: [{ trip_id: COVERED, user_id: VIEWER, role: "member", status: "accepted" }],
+    ...over,
+  }), viewer, "post-media", hero);
+  // The question who hid whom names two people. The database refuses it when one of them is null.
+  const refused = { columnErrors: { "circle_member_visibility_overrides.target_user_id": { code: "22P02", message: 'invalid input syntax for type uuid: "null"' } } };
+
+  it("still opens to the people on the trip, and to nobody else", async () => {
+    assert.equal(await asks(VIEWER, null, refused), true);
+    assert.equal(await asks("a1000000-0000-4000-a000-000000000009", null, refused), false);
+  });
+
+  it("with the organizer it is as before: it opens to the people on the trip, unless one of the two hid the other", async () => {
+    const hidden = { user_id: OWNER, target_user_id: VIEWER, context_type: "trip", context_id: COVERED, direction: "hide_me_from", hidden: true };
+    assert.equal(await asks(VIEWER, OWNER), true);
+    assert.equal(await asks(VIEWER, OWNER, { visibilityOverrides: [hidden] }), false);
   });
 });

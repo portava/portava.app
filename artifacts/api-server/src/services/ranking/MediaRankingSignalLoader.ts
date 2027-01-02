@@ -112,6 +112,14 @@ function isoMs(v: unknown): number | null {
   return Number.isFinite(t) ? t : null;
 }
 
+async function readIdBatches(ids: string[], query: (batch: string[]) => PromiseLike<any>) {
+  const result: Record<string,any>[] = [];
+  for (let start = 0; start < ids.length; start += 64) {
+    result.push(...rows(await query(ids.slice(start,start+64))));
+  }
+  return result;
+}
+
 export async function loadMediaRankingSignals(
   sc: SupabaseClient,
   viewer: RankingSignalViewer,
@@ -224,13 +232,12 @@ export async function loadMediaRankingSignals(
       // ── page: §45 real-world outcomes vs impressions ──────────────────────
       settle("outcomes", async () => {
         if (pageIds.length === 0) return new Map<string, MediaOutcomeCounts>();
-        const events = rows(
-          await db
+        const events = await readIdBatches(pageIds, batch => db
             .from("media_events")
             .select("event_type, payload")
             .in("event_type", [...UTILITY_OUTCOME_EVENTS, "impression"])
             .gte("occurred_at", new Date(nowMs - OUTCOME_WINDOW_MS).toISOString())
-            .in("payload->>media_id", pageIds)
+            .in("payload->>media_id", batch)
             .limit(5000),
         );
         const out = new Map<string, MediaOutcomeCounts>();
@@ -249,14 +256,13 @@ export async function loadMediaRankingSignals(
       // ── page: the PUBLIC event each post is linked to ─────────────────────
       settle("events", async () => {
         if (pageIds.length === 0) return new Map<string, LinkedEvent>();
-        const links = rows(await db.from("post_event_links").select("post_id, event_id").in("post_id", pageIds).limit(500));
+        const links = await readIdBatches(pageIds, batch => db.from("post_event_links").select("post_id, event_id").in("post_id", batch).limit(500));
         const eventIds = [...new Set(links.map((l) => String(l.event_id)).filter(Boolean))];
         if (eventIds.length === 0) return new Map<string, LinkedEvent>();
-        const evs = rows(
-          await db
+        const evs = await readIdBatches(eventIds, batch => db
             .from("events")
             .select("id, starts_at, ends_at, city, state, visibility")
-            .in("id", eventIds)
+            .in("id", batch)
             .eq("visibility", "public"),
         );
         const byId = new Map<string, LinkedEvent>();
@@ -280,11 +286,10 @@ export async function loadMediaRankingSignals(
       // ── page: which posts are a PUBLIC, active Postcard ───────────────────
       settle("postcards", async () => {
         if (pageIds.length === 0) return new Set<string>();
-        const pcs = rows(
-          await db
+        const pcs = await readIdBatches(pageIds, batch => db
             .from("passport_postcards")
             .select("post_id, status, visibility, deleted_at")
-            .in("post_id", pageIds)
+            .in("post_id", batch)
             .eq("status", "active")
             .eq("visibility", "public"),
         );
@@ -298,7 +303,7 @@ export async function loadMediaRankingSignals(
       // ── page: capture location verified at the place ──────────────────────
       settle("verifiedCapture", async () => {
         if (pageIds.length === 0) return new Set<string>();
-        const ps = rows(await db.from("posts").select("id, location_verified, geotag_verified").in("id", pageIds));
+        const ps = await readIdBatches(pageIds, batch => db.from("posts").select("id, location_verified, geotag_verified").in("id", batch));
         return new Set(ps.filter((p) => p.location_verified === true || p.geotag_verified === true).map((p) => String(p.id)));
       }),
     ]);

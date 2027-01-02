@@ -94,7 +94,7 @@ export interface LivePlacesResult {
   }>;
 }
 
-const UNMATCHED_NOTE = "A Foursquare listing fetched just now; not matched to a Portava place, so it is not verified live.";
+const UNMATCHED_NOTE = "A Foursquare listing fetched just now; not matched to a Rumazi place, so it is not verified live.";
 const CONFIRMED_NOTE = "Matched to a live Foursquare record (same name, within 150 m of this place).";
 
 /** The confidence a catalog place carries when a provider record confirmed it (D-67). */
@@ -151,7 +151,7 @@ export interface LiveEventsResult {
   }>;
 }
 
-const EVENT_NOTE = "A Ticketmaster listing fetched just now; not a Portava event, so it is not verified live.";
+const EVENT_NOTE = "A Ticketmaster listing fetched just now; not a Rumazi event, so it is not verified live.";
 
 export async function liveEvents(
   sc: SupabaseClient,

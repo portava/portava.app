@@ -55,7 +55,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync, statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, existsSync, statSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -1890,5 +1890,81 @@ describe("CI architecture — a run that is done with the database releases the 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * The app job counted its node:test results from the last summary in the log.
+ * When a short `node --test` step was added after the long one, its 12 tests
+ * were compared with 559 discovered files. The job was red although everything
+ * had passed, and skipped tests of the long run would not have been seen.
+ *
+ * This runs the step itself, as the runner starts it, on small logs.
+ */
+describe("CI architecture — the app job counts every node:test run", () => {
+  const step = (() => {
+    const from = ci.indexOf("- name: 'check:all and report totals'"), mark = "        run: |\n";
+    const at = ci.indexOf(mark, from);
+    assert.ok(from >= 0 && at > from, "the step is in ci.yml");
+    const lines = ci.slice(at + mark.length).split("\n");
+    const end = lines.findIndex((l) => l.trim() !== "" && !l.startsWith("          "));
+    return lines.slice(0, end === -1 ? undefined : end).map((l) => l.slice(10)).join("\n");
+  })();
+
+  type Totals = { tests: number; pass: number; fail?: number; skipped?: number; todo?: number };
+  const summary = (t: Totals, mark = "ℹ") => (["tests", "suites", "pass", "fail", "cancelled", "skipped", "todo"] as const)
+    .map((k) => `${mark} ${k} ${(t as Record<string, number | undefined>)[k] ?? 0}`).join("\n");
+  /** Three discovered files, two jest runs, and a short node:test step after them. */
+  const log = (long: Totals | null, short: Totals | null, mark?: string) => [
+    "▶ RUNNING: test", "Running 3 node:test files (0 known-broken excluded).", "✔ pass 900 metres (1ms)", long && summary(long, mark), "✔ PASSED: test",
+    "▶ RUNNING: test:component", "Test Suites: 1 passed, 1 total", "Tests:       4 passed, 4 total", "  pass 7", "Test Suites: 1 passed, 1 total", "Tests:       1 passed, 1 total",
+    "▶ RUNNING: test:native-config", short && summary(short, mark), "✔ PASSED: test:native-config", "▶ RUNNING: lint:orphan-tests", "✔ ALL CHECKS PASSED", "",
+  ].filter((l) => l !== null).join("\n");
+
+  function runStep(text: string, exit = 0): { code: number | null; out: string } {
+    const dir = mkdtempSync(join(tmpdir(), "portava-app-step-"));
+    try {
+      for (const d of [".github/scripts", "travel-buddy-standalone/src"]) mkdirSync(join(dir, d), { recursive: true });
+      for (const f of ["a.component.test.tsx", "b.webrender.test.tsx"]) writeFileSync(join(dir, "travel-buddy-standalone/src", f), "");
+      writeFileSync(join(dir, "log.txt"), text);
+      writeFileSync(join(dir, ".github/scripts/pnpm-run.sh"), `cat log.txt; exit ${exit}\n`);
+      writeFileSync(join(dir, "step.sh"), step);
+      const r = spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", "step.sh"], {
+        cwd: dir, encoding: "utf8",
+        env: { ...process.env, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: join(dir, "summary.md"), NODE_TEST_FLOOR: "3", STANDALONE_MAX_SKIPPED: "" },
+      });
+      return { code: r.status, out: `${r.stdout}${r.stderr}` };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("EXECUTES: a short run after the long one does not replace its numbers", () => {
+    for (const mark of ["ℹ", "#"]) {
+      const r = runStep(log({ tests: 9, pass: 9 }, { tests: 2, pass: 2 }, mark));
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /tests=11 pass=11 \(9 from the discovered files\) fail=0 skipped=0/);
+    }
+    assert.equal(runStep(log({ tests: 9, pass: 9 }, null)).code, 0, "and without the short run");
+  });
+
+  it("EXECUTES: it is red when either run skipped, left out or lost tests", () => {
+    const good = { tests: 9, pass: 9 }, few = { tests: 2, pass: 2 };
+    for (const [what, text, says] of [
+      ["the long run skipped one", log({ tests: 9, pass: 8, skipped: 1 }, few), /skipped 1 test/],
+      ["the short run skipped one", log(good, { tests: 2, pass: 1, skipped: 1 }), /skipped 1 test/],
+      ["a todo in the long run", log({ tests: 9, pass: 8, todo: 1 }, few), /leaving 1 test/],
+      ["a todo in the short run", log(good, { tests: 2, pass: 1, todo: 1 }), /leaving 1 test/],
+      ["a failure in the long run", log({ tests: 9, pass: 8, fail: 1 }, few), /reported 1 failing/],
+      ["the long run gave no totals", log(null, { tests: 50, pass: 50 }), /could not be fully parsed/],
+      ["no run gave totals", log(null, null), /could not be fully parsed/],
+      ["the long run ran nothing", log({ tests: 0, pass: 0 }, { tests: 50, pass: 50 }), /0 passing node:test tests/],
+      ["fewer passes than files, hidden by the short run", log({ tests: 2, pass: 2 }, { tests: 50, pass: 50 }), /pass=2 is below the number of discovered files \(3\)/],
+    ] as const) {
+      const r = runStep(text);
+      assert.equal(r.code, 1, `${what}: ${r.out}`);
+      assert.match(r.out, says, what);
+    }
+    assert.equal(runStep(log(good, few), 7).code, 7, "the exit code of the checks is kept");
   });
 });

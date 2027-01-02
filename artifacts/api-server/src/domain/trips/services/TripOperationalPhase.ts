@@ -39,7 +39,7 @@
  * `primaryFocus` is §3.2's second column, verbatim, so the UI switch §3.2
  * describes is data a client can render rather than a rule it must know.
  */
-import type { FreedomWindow } from "../invariants/TripFreedomEngine.js";
+import type { FreedomWindow } from "../invariants/TripFreedomEngine.js"; import { isLayoverRow, isOwnLayoverUnderWay, storedSpan, type PlanRowForLayover } from "../policies/layoverInPlan.js";
 
 export const OPERATIONAL_PHASES = [
   "ARRIVAL_DAY", "FREE_TIME", "ACTIVE_PLAN", "TRANSIT", "NIGHTLIFE", "REST", "DEPARTURE_DAY", "DISRUPTED",
@@ -173,4 +173,37 @@ export function deriveOperationalPhase(inputs: PhaseInputs): PhaseDecision {
   const window = inputs.windows.find((w) => Date.parse(w.beginsAt) <= nowMs && nowMs < Date.parse(w.endsAt));
   if (window) { evidence.windowId = window.id; return answer("FREE_TIME", `inside freedom window ${window.id}`); }
   return answer("FREE_TIME", "no commitment bounds the present moment");
+}
+
+// ── A layover in the plan (census-trips TR425) ──────────────────────────────
+
+/** A row of the plan as stored, before anything is withheld from the viewer. */
+export type StoredPlanRow = PlanRowForLayover & { id?: unknown };
+
+/**
+ * The layover this person is in now, or null. The trip hands over to it while it runs: it is their current plan, whatever
+ * else is under way and whatever the phase says. Of several the one that began last, since they are at that airport by
+ * now; then the one that ends first, then by id, so that every reader names the same one.
+ */
+export function currentLayover<T extends StoredPlanRow>(stored: readonly T[], personId: string, nowMs: number): T | null {
+  const running = stored.flatMap((row) => {
+    const span = isOwnLayoverUnderWay(row, personId, nowMs) ? storedSpan(row) : null;
+    return span ? [{ row, span }] : [];
+  });
+  running.sort((a, b) => b.span.startMs - a.span.startMs || a.span.endMs - b.span.endMs || (String(a.row.id) < String(b.row.id) ? -1 : 1));
+  return running[0]?.row ?? null;
+}
+
+/**
+ * The plan as the phase of ONE person may read it: the layover they are in first, and no other layover. Somebody else's
+ * is not what this person is doing, nor is one of their own that is over, was skipped or is still ahead, whatever its
+ * status says. The times of a layover are true instants, so they stand here as stored.
+ */
+export function planForPhaseOf(personId: string, items: readonly PhasePlanItem[], stored: readonly StoredPlanRow[], nowMs: number): PhasePlanItem[] {
+  const layovers = new Set(stored.filter(isLayoverRow).map((row) => String(row.id)));
+  const plans = items.filter((p) => !layovers.has(p.id));
+  const current = currentLayover(stored, personId, nowMs);
+  const span = current && storedSpan(current), own = current && items.find((p) => p.id === String(current.id));
+  if (!own || !span) return plans;
+  return [{ ...own, startsAt: new Date(span.startMs).toISOString(), endsAt: new Date(span.endMs).toISOString() }, ...plans];
 }

@@ -61,7 +61,7 @@ export async function checkBookingKycGate(_sc: any, market?: BookingMarket, prob
   // stays closed exactly like one with no provider at all (at the foot).
 
   logger.error(
-    { provider: status.provider, reason: status.reason },
+    { provider: status.provider, setup: status.reason },
     "Booking creation blocked: identity verification is not operational",
   );
 

@@ -25,7 +25,7 @@ import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAcc
 import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 const TOKEN = observedOwnerAccessToken('owner-a', 'session-a');
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
-import { saveItem, unsaveItem, getMySavedPostIds, getCollectionItems, readCollections, checkSaved, createCollection, updateCollection, deleteCollection, getMySavedGems } from '../collections.ts';
+import { saveItem, unsaveItem, getMySavedPostIds, getCollectionItems, readCollections, checkSavedPlaces, checkSaved, createCollection, updateCollection, deleteCollection, getMySavedGems } from '../collections.ts';
 
 const FAR_FUTURE = Math.floor(Date.now() / 1000) + 3600;
 const session = {
@@ -75,7 +75,7 @@ describe('Saved request ownership and deadlines', () => {
       let finish!: (value: Awaited<ReturnType<typeof session.auth.getSession>>) => void;
       jest.spyOn(session.auth, 'getSession').mockReturnValue(new Promise(resolve => { finish = resolve; }));
       const pending = [readCollections(), createCollection('Food'), updateCollection(COL, { name: 'Food' }), deleteCollection(COL),
-        saveItem('post', POST, COL), unsaveItem('post', POST), checkSaved('post', POST), getCollectionItems(COL), getMySavedPostIds(), getMySavedGems(), saveItem('gem', POST, COL), unsaveItem('gem', POST)];
+        saveItem('post', POST, COL), unsaveItem('post', POST), checkSaved('post', POST), checkSavedPlaces([POST, COL]), getCollectionItems(COL), getMySavedPostIds(), getMySavedGems(), saveItem('gem', POST, COL), unsaveItem('gem', POST)];
       const owner = replacement === 'different account' ? 'owner-b' : 'owner-a';
       if (replacement === 'logout and login') emitObservedAuthEvent('SIGNED_OUT', null);
       const sessionId = replacement === 'logout and login' ? 'session-a' : 'session-b';
@@ -119,6 +119,36 @@ describe('Saved request ownership and deadlines', () => {
       expect(await pending).toEqual({ ok: false, data: [] });
     });
   }
+  it('checks a bounded place list once and rejects partial, mismatched or stale receipts', async () => {
+    const ids = [POST, COL];
+    const key = `GET /api/users/me/saves?entity_type=place&entity_ids=${ids.join('%2C')}`;
+    const first = { id: POST, saved: false };
+    const second = { id: COL, saved: true };
+    bodyFor[key] = { places: [first, second] };
+    expect(await checkSavedPlaces(ids)).toEqual(new Set([COL]));
+    expect(sent()).toEqual([key]);
+    for (const places of [[first], [first, first], [second, first], [first, { ...second, saved: 'true' }], null]) {
+      bodyFor[key] = { places };
+      expect(await checkSavedPlaces(ids)).toBeNull();
+    }
+    statusFor[key] = 503;
+    expect(await checkSavedPlaces(ids)).toBeNull();
+    const response = new Response('{}');
+    jest.spyOn(response, 'json').mockImplementation(async () => {
+      emitObservedAuthEvent('SIGNED_OUT', null);
+      return { places: [first, second] };
+    });
+    global.fetch = async () => response;
+    expect(await checkSavedPlaces(ids)).toBeNull();
+  });
+
+  it('rejects ambiguous place lists before making a request', async () => {
+    for (const ids of [[], [POST, POST], [POST, 'bad'], Array.from({length:9}, (_, n) => POST.slice(0,-1) + n)]) {
+      expect(await checkSavedPlaces(ids)).toBeNull();
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it('reports unknown save status on failed or malformed reads', async () => {
     const path = `GET /api/users/me/saves?entity_type=post&entity_id=${POST}`;
     statusFor[path] = 503;

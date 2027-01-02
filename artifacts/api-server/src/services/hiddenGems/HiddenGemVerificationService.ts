@@ -9,7 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getUserTrustLevel, checkAndRecordSnapshot } from "../location/LocationSafetyService.js";
 import { recordTrustEvent, TRUST_EVENT_TYPES } from "../trust/TrustEventService.js";
 import { recomputeGuideAccuracy } from "./LocalGuideService.js";
-import { logger as rootLogger } from "../../lib/logger.js";
+import { logger as rootLogger } from "../../lib/logger.js"; import { gemPointFor, gemVisibleTo, resolveGemCoords, type GemCoordContext } from "./HiddenGemPrivacyGuard.js"; import { NOT_WITHDRAWN_FILTER } from "./gemWithdrawal.js"; import type { GemReader } from "./gemViewer.js"; import { derivedUuid } from "../memory/memoryIdentity.js";
 
 const logger = rootLogger.child({ service: "HiddenGemVerificationService" });
 
@@ -35,37 +35,37 @@ export interface GpsCheckinResult {
   withinRange: boolean;
   trustLevel: string;
   isSuspicious: boolean;
-  verificationUpgraded: boolean;
+  verificationUpgraded: boolean; /** An earlier request stored this visit: nothing was counted, and nothing follows from it. */ repeated?: true;
   error?: string;
 }
 
 /**
  * Record a GPS check-in attempt for a gem.
- * Applies anti-spoofing; returns suspicious = true and writes review event for fake GPS.
+ * Applies anti-spoofing; returns suspicious = true and writes review event for fake GPS. The place is measured only for a caller who may see it exactly: the caller writes the position, so three distances (or "in range" asked step by step) give a hidden place away.
  */
 export async function recordGpsCheckin(
   db: SupabaseClient,
   gemId: string,
   userId: string,
   userLat: number,
-  userLng: number,
+  userLng: number, tripId?: string | null, viewer: GemReader = userId, // with the circles the route has read (gemPageDoor)
 ): Promise<GpsCheckinResult> {
   // Load gem coords
   const { data: gem, error: gemErr } = await db
     .from("hidden_gems")
-    .select("id, latitude, longitude, approx_latitude, approx_longitude, verification_level, status")
+    .select("id, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, moderation_status, submitted_by, verification_level, status")
     .eq("id", gemId)
     .maybeSingle();
 
-  if (gemErr || !gem) {
+  if (gemErr || !gem || !gemVisibleTo(gem as any, viewer)) {
     return { ok: false, visitId: null, distanceM: null, withinRange: false, trustLevel: "unknown", isSuspicious: false, verificationUpgraded: false, error: "gem_not_found" };
   }
   if ((gem as any).status !== "active") {
     return { ok: false, visitId: null, distanceM: null, withinRange: false, trustLevel: "unknown", isSuspicious: false, verificationUpgraded: false, error: "gem_not_active" };
   }
 
-  const gemLat: number | null = (gem as any).latitude ?? (gem as any).approx_latitude;
-  const gemLng: number | null = (gem as any).longitude ?? (gem as any).approx_longitude;
+  const shown = await resolveGemCoords(gem as unknown as GemCoordContext, db, userId, (gem as any).submitted_by ?? null, tripId); const mayMeasure = shown.coordsPrecision === "exact"; // approximate or hidden: refused below before anything is measured, checked or written, the same answer at every position. Not "too_far": that would be a statement about where the caller stands.
+  const at = !mayMeasure ? null : shown.lat != null && shown.lng != null ? { lat: shown.lat, lng: shown.lng } : gemPointFor(gem as any, userId); if (!at) return { ok: false, visitId: null, distanceM: null, withinRange: false, trustLevel: "unknown", isSuspicious: false, verificationUpgraded: false, error: mayMeasure ? "place_unknown" : "place_not_exact" }; const gemLat = at.lat, gemLng = at.lng;
 
   let distanceM: number | null = null;
   let withinRange = false;
@@ -89,11 +89,11 @@ export async function recordGpsCheckin(
   const isSuspicious = !snapshotCheck.trusted || userTrust !== "trusted";
   const trustLevel = isSuspicious ? "pending_review" : "gps_verified";
 
-  // Record the visit (always — even suspicious, for audit trail)
-  const { data: visitRow, error: visitErr } = await db
+  // Record the visit (always — even suspicious, for audit trail). One that counts is stored once a day: visitToday, below.
+  const today = withinRange && !isSuspicious ? await visitToday(db, gemId, userId) : {}; const { data: visitRow, error: visitErr } = today.visitId ? { data: { id: today.visitId }, error: null } : await db
     .from("hidden_gem_visits")
     .insert({
-      gem_id: gemId,
+      ...(today.nextId ? { id: today.nextId } : {}), gem_id: gemId,
       user_id: userId,
       distance_m: distanceM,
       trust_level: trustLevel,
@@ -104,7 +104,7 @@ export async function recordGpsCheckin(
     .select("id")
     .single();
 
-  const visitId = visitErr ? null : (visitRow as any)?.id ?? null;
+  const sentTwice = Boolean(today.nextId) && visitErr?.code === "23505", repeated = Boolean(today.visitId) || sentTwice, visitId = sentTwice ? today.nextId! : visitErr ? null : (visitRow as any)?.id ?? null;
 
   if (!withinRange) {
     return { ok: false, visitId, distanceM, withinRange, trustLevel, isSuspicious, verificationUpgraded: false, error: "too_far" };
@@ -152,16 +152,16 @@ export async function recordGpsCheckin(
         .eq("result", "approved");
 
       if ((count ?? 0) >= COMMUNITY_CONFIRMATIONS_NEEDED) {
-        await db
-          .from("hidden_gems")
+        const { data: raised, error: refused } = await db
+          .from("hidden_gems") // only from the level that was read: a guide or an administrator may have decided since
           .update({ verification_level: "community", updated_at: new Date().toISOString() })
-          .eq("id", gemId);
-        verificationUpgraded = true;
+          .eq("id", gemId).eq("verification_level", "unverified").select("id");
+        if (refused) logger.warn({ err: refused, gemId }, "gem level could not be raised"); else verificationUpgraded = Array.isArray(raised) && raised.length > 0;
       }
     }
 
     // Increment visit_count — direct UPDATE, no RPC dependency (non-fatal counter drift)
-    {
+    if (!repeated) {
       const { data: cur, error: readError } = await db.from("hidden_gems").select("visit_count").eq("id", gemId).maybeSingle();
       if (readError) {
         logger.warn({ err: readError, gemId }, "visit_count read failed (non-fatal)");
@@ -192,7 +192,7 @@ export async function recordGpsCheckin(
     }
   }
 
-  return { ok: true, visitId, distanceM, withinRange, trustLevel, isSuspicious, verificationUpgraded };
+  return { ok: true, visitId, distanceM, withinRange, trustLevel, isSuspicious, verificationUpgraded, ...(repeated ? { repeated: true as const } : {}) };
 }
 
 /** Guide or admin verification event. */
@@ -308,7 +308,7 @@ export async function recordGuideVerification(
 /**
  * Admin final verification.
  *
- * Returns false when no gem has this id; throws when the status write is
+ * Returns false when no gem has this id, or when it was merged into another; throws when the status write is
  * refused. The status UPDATE used to be unchecked, so a failed approval
  * answered the admin `{ ok: true }` and the gem stayed pending (testing-mode
  * WP-21 — the admin gem-review screen reports what this returns).
@@ -320,6 +320,12 @@ export async function recordAdminVerification(
   result: "approved" | "rejected" | "hidden",
   notes?: string,
 ): Promise<boolean> {
+  // It lives on in another gem, and the list was from before that. Asked again in the write below: this only keeps a
+  // decision that is not carried out off the record.
+  const { data: listed, error: listedErr } = await db.from("hidden_gems").select("status").eq("id", gemId).maybeSingle();
+  if (listedErr) throw listedErr;
+  if ((listed as { status?: string } | null)?.status === "merged") return false;
+
   // Same audit row, same reasoning as recordGuideVerification above.
   try {
     const { error: auditErr } = await db
@@ -358,9 +364,30 @@ export async function recordAdminVerification(
   const { data: updated, error: updErr } = await db
     .from("hidden_gems")
     .update(patch)
-    .eq("id", gemId)
+    .eq("id", gemId).neq("status", "merged").or(NOT_WITHDRAWN_FILTER) // one its submitter removed is not there to decide about
     .select("id")
     .maybeSingle();
   if (updErr) throw updErr;
   return Boolean(updated);
+}
+
+// ── One visit a day ──────────────────────────────────────────────────────────
+
+/** As long as the trust credit of a check-in is given once ("checkin_verified" above). */
+const ONE_VISIT_HOURS = 24;
+
+/**
+ * The visit of this person at this gem that still counts for today, or the id under which a new one is stored. A second
+ * tap, or the same request again after a lost answer, is answered with the first visit. The id follows from the visit
+ * before it, so of two requests at the same moment the primary key lets one store it. Neither: it could not be read, and
+ * the check-in goes on as a new one.
+ */
+async function visitToday(db: SupabaseClient, gemId: string, userId: string): Promise<{ visitId?: string; nextId?: string }> {
+  const { data, error } = await db.from("hidden_gem_visits").select("id, visited_at")
+    .eq("gem_id", gemId).eq("user_id", userId).eq("is_suspicious", false).lte("distance_m", GPS_PROXIMITY_THRESHOLD_M)
+    .order("visited_at", { ascending: false }).limit(1);
+  if (error || !Array.isArray(data)) { logger.warn({ err: error, gemId }, "earlier visits could not be read"); return {}; }
+  const before = data[0] as { id: string; visited_at: string } | undefined;
+  if (before && Date.now() - new Date(before.visited_at).getTime() < ONE_VISIT_HOURS * 3_600_000) return { visitId: before.id };
+  return { nextId: derivedUuid("hidden-gem-visit-v1", JSON.stringify([gemId.toLowerCase(), userId.toLowerCase(), before?.id ?? null])) };
 }

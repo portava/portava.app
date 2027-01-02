@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express, { type Express } from "express";
 import { _setTestClient } from "../lib/http.js";
+import { friendRequestFixture } from "./friendRequestFixture.js";
 
 const ALICE_ID = "aaaaaaaa-0000-0000-0000-000000000001";
 const BOB_ID   = "bbbbbbbb-0000-0000-0000-000000000002";
@@ -61,7 +62,7 @@ function makeClient(state: FakeState) {
       order() { return b; },
       maybeSingle: () => resolve(true),
       single: () => resolve(false),
-      then(onF: any, onR: any) { return (insertPayload || updatePayload ? resolve(true) : Promise.resolve({ data: rows(), error: null })).then(onF, onR); }, // census-telegraph T220 part 2: a plain read answers a LIST — one row or null is a shape the shared block readers refuse
+      then(onF: any, onR: any) { return (updatePayload ? resolve(true).then((r) => ({ ...r, data: r.data ? [r.data] : [] })) : insertPayload ? resolve(true) : Promise.resolve({ data: rows(), error: null })).then(onF, onR); }, // census-telegraph T220 part 2: a plain read answers a LIST — one row or null is a shape the shared block readers refuse
     };
 
     async function resolve(maybe: boolean) {
@@ -85,6 +86,7 @@ function makeClient(state: FakeState) {
 
   return {
     from,
+    rpc: friendRequestFixture(state.tables),
     auth: {
       getUser: async (token: string) => {
         const u = state.users[token];
@@ -111,7 +113,7 @@ async function startServer(app: Express) {
     const srv = createServer(app);
     srv.listen(0, "127.0.0.1", () => {
       const port = (srv.address() as any).port;
-      resolve({ url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => srv.close(r)) });
+      resolve({ url: `http://127.0.0.1:${port}`, close: () => new Promise<void>((resolve, reject) => srv.close(err => err ? reject(err) : resolve())) });
     });
   });
 }

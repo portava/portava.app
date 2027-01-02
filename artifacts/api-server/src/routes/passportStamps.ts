@@ -21,8 +21,8 @@
 
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError, optionalUserFromToken } from "../lib/http.js";
-import { normalizedFriendshipPair } from "../lib/friendDecisions.js";
+import { requireUser, sendError, optionalUserFromToken } from "../lib/http.js"; import { errorText } from "../lib/logger.js";
+import { passportAudience } from "../services/passport/PassportAudience.js"; import { resolvePassportViewerContext, toCallerContext } from "../services/passport/PassportProjectionService.js";
 import { getServiceClient } from "../lib/supabase.js";
 import {
   createStamp,
@@ -47,9 +47,9 @@ import { measureStampsEarned } from "../services/stamps/ContentStampService.js";
 import { countUserTrips } from "../domain/trips/services/tripCounts.js";
 import { recordContribution } from "../services/passport/PassportContributionService.js";
 import type { VisibilityTier, CallerContext } from "../services/passport/PassportPrivacyGuard.js";
-import { filterStamps, filterMemories } from "../services/passport/PassportPrivacyGuard.js";
+import { filterStamps, filterMemories, mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { storedMediaRef } from "../lib/storedMediaRef.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 
 const router = Router();
 
@@ -165,12 +165,12 @@ router.get("/me/passport/stamps", async (req, res) => {
     if (filters.visibility) cq = (cq as any).eq("visibility", filters.visibility);
     const { count, error: countError } = await cq;
     if (countError) {
-      console.error("[passport/stamps] count query failed:", countError.message ?? countError);
+      console.error("[passport/stamps] count query failed:", errorText(countError));
     } else if (typeof count === "number") {
       countedTotal = count;
     }
   } catch (e) {
-    console.error("[passport/stamps] count query threw:", e instanceof Error ? e.message : e);
+    console.error("[passport/stamps] count query threw:", errorText(e));
   }
 
   const rows = await loadStamps(client, user.id, { ...filters, limit: limitVal, offset: offsetVal } as any);
@@ -327,22 +327,23 @@ router.post("/me/passport/memories", async (req, res) => {
   if (!parsed.success) {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message);
     return;
-  }
+  } if (namesAnotherPersonsFile(parsed.data.photoUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
+  const key = String(req.headers["idempotency-key"] ?? "").trim().slice(0, 200), again: { key: string; stored?: boolean } | undefined = key ? { key } : undefined;
   const id = await createMemory(sc, {
     userId: user.id,
     ...parsed.data,
     photoUrl: parsed.data.photoUrl ?? undefined,
     mediaType: parsed.data.mediaType ?? undefined,
     description: parsed.data.description ?? undefined,
-  });
+  }, again);
 
   if (!id) {
     sendError(res, "db_error", "Failed to create memory", { exposeDetail: true });
     return;
   }
 
-  if (sc && await isFlagEnabled("passport_contribution_events_enabled")) {
+  if (sc && !again?.stored && await isFlagEnabled("passport_contribution_events_enabled")) {
     await recordContribution(sc, {
       userId: user.id,
       eventType: "city_visit_verified",
@@ -377,7 +378,7 @@ router.patch("/me/passport/memories/:id", async (req, res) => {
   if (Object.keys(parsed.data).length === 0) {
     sendError(res, "invalid_payload", "At least one field must be provided");
     return;
-  }
+  } if (await refuseOtherPersonsPhoto(res, client, req.params.id, user.id, parsed.data.photoUrl)) return;
 
   const ok = await updateMemory(client, req.params.id, user.id, {
     title: parsed.data.title,
@@ -385,8 +386,8 @@ router.patch("/me/passport/memories/:id", async (req, res) => {
     city: parsed.data.city,
     country: parsed.data.country,
     visibility: parsed.data.visibility,
-    photoUrl: parsed.data.photoUrl ?? undefined,
-    mediaType: parsed.data.mediaType ?? undefined,
+    photoUrl: parsed.data.photoUrl, // null takes the photo away; only an unsent field stays as it is
+    mediaType: parsed.data.mediaType,
   });
 
   if (!ok) {
@@ -543,7 +544,7 @@ router.get("/me/passport/stats", async (req, res) => {
       planStamps: 0, hostStamps: 0, hiddenGemStamps: 0,
       safeReturnStamps: 0, totalStamps: 0,
       tripCount: 0, followersCount: 0, followingCount: 0,
-      stampsEarned: 0, milestones: [],
+      stampsEarned: null, stampsEarnedUnavailable: true, milestones: [],
     });
     return;
   }
@@ -589,6 +590,8 @@ router.get("/me/passport/stats", async (req, res) => {
     followersCount: followersResult.count ?? 0,
     followingCount: followingResult.count ?? 0,
     stampsEarned,
+    passportAwards: stampsEarnedResult.passportCount ?? null,
+    postStampsReceived: stampsEarnedResult.receivedCount ?? null,
     ...(stampsEarnedResult.unavailable ? { stampsEarnedUnavailable: true } : {}),
     milestones,
   });
@@ -646,7 +649,7 @@ router.patch("/me/passport/visibility-preferences", async (req, res) => {
     sendError(res, "invalid_payload", "At least one field must be provided");
     return;
   }
-
+  // A new row starts with what applied without one: each memory by its own visibility. The column default ('circle') closed them all to others at the first save.
   const dbPatch: Record<string, unknown> = { user_id: user.id, updated_at: new Date().toISOString() };
   if (parsed.data.defaultStampVisibility !== undefined) dbPatch.default_stamp_visibility = parsed.data.defaultStampVisibility;
   if (parsed.data.defaultMemoryVisibility !== undefined) dbPatch.default_memory_visibility = parsed.data.defaultMemoryVisibility;
@@ -654,8 +657,8 @@ router.patch("/me/passport/visibility-preferences", async (req, res) => {
   if (parsed.data.showNeighborhoods !== undefined) dbPatch.show_neighborhoods = parsed.data.showNeighborhoods;
   if (parsed.data.showPlanStamps !== undefined) dbPatch.show_plan_stamps = parsed.data.showPlanStamps;
   if (parsed.data.showSafeReturnStamps !== undefined) dbPatch.show_safe_return_stamps = parsed.data.showSafeReturnStamps;
-
-  const { data, error } = await client
+  const made = await client.from("passport_visibility_preferences").upsert({ user_id: user.id, stamps_visible: "public", memories_visible: "public" }, { onConflict: "user_id", ignoreDuplicates: true });
+  const { data, error } = made.error ? { data: null, error: made.error } : await client
     .from("passport_visibility_preferences")
     .upsert(dbPatch, { onConflict: "user_id" })
     .select("*")
@@ -706,30 +709,30 @@ router.get("/users/:username/passport/memories", async (req, res) => {
     return;
   }
 
-  // Determine caller context
-  let callerCtx: import("../services/passport/PassportPrivacyGuard.js").CallerContext = "public";
-
   // Attempt to identify caller from Authorization header
   const authHeader = req.headers.authorization ?? "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
-  if (token) {
-    // optionalUserFromToken, not a bare auth.getUser, which skipped the ban gate: a banned token kept its circle context.
-    const callerId = (await optionalUserFromToken(sc, token, { log: req.log }))?.id;
-    if (callerId && callerId !== (profile as any).id) {
-      // Check friendship (grants "circle" visibility context).
-      // TODO: friends system not in spec (follow-only) — repointed from the
-      // non-existent friend_connections table to the live user_friendships
-      // table; remove if the friends system is dropped.
-      const [ua, ub] = normalizedFriendshipPair(callerId, (profile as any).id);
-      const { data: circleRow } = await sc
-        .from("user_friendships")
-        .select("user_a")
-        .eq("user_a", ua)
-        .eq("user_b", ub)
-        .maybeSingle();
-      if (circleRow) callerCtx = "circle";
-    }
+  // optionalUserFromToken, not a bare auth.getUser, which skipped the ban gate: a banned token kept its circle context.
+  const callerId = token ? (await optionalUserFromToken(sc, token, { log: req.log }))?.id ?? null : null;
+
+  // Whether the passport is open to this caller at all, by the one rule for all
+  // of its pages (PassportAudience): a private one is open to its friends, a
+  // followers-only one to its followers as well. Nobody else gets past a block or
+  // to an account that is not in use.
+  if ((await passportAudience(sc, (profile as any).id, callerId)) !== "open") {
+    res.json({ memories: [] });
+    return;
   }
+
+  // What the caller is to the owner decides which memories they see: a friend, on
+  // a trip together, both, or neither.
+  const { context, permissions } = await resolvePassportViewerContext(sc, (profile as any).id, callerId);
+  if (permissions.isBlocked || permissions.isUnavailable) {
+    res.json({ memories: [] });
+    return;
+  }
+
+  const callerCtx = toCallerContext(context, permissions);
 
   const rows = await import("../services/passport/PassportMemoryService.js").then(
     (m) => m.loadMemories(sc, (profile as any).id),
@@ -757,7 +760,7 @@ router.get("/users/:username/passport/memories", async (req, res) => {
 
 /**
  * GET /users/:username/passport/stamps
- * Returns public stamps for a user's passport (no auth required, service-role).
+ * Returns public stamps for a user's passport (no auth required, service-role), and circle/trip-crew callers theirs.
  */
 router.get("/users/:username/passport/stamps", async (req, res) => {
   if (!await isFlagEnabled("passport_stamps_enabled")) {
@@ -784,30 +787,34 @@ router.get("/users/:username/passport/stamps", async (req, res) => {
     return;
   }
 
-  // Determine caller context for visibility filtering
-  let callerCtx: import("../services/passport/PassportPrivacyGuard.js").CallerContext = "public";
+  // Attempt to identify caller from Authorization header
   const authHeader2 = req.headers.authorization ?? "";
   const token2 = authHeader2.startsWith("Bearer ") ? authHeader2.slice(7) : null;
-  if (token2) {
-    // optionalUserFromToken, not a bare auth.getUser, which skipped the ban gate: a banned token kept owner/circle context.
-    const callerId2 = (await optionalUserFromToken(sc, token2, { log: req.log }))?.id;
-    if (callerId2 === (profile as any).id) {
-      callerCtx = "owner";
-    } else if (callerId2) {
-      // TODO: friends system not in spec (follow-only) — repointed from the
-      // non-existent friend_connections table to the live user_friendships
-      // table; remove if the friends system is dropped.
-      const [ua2, ub2] = normalizedFriendshipPair(callerId2, (profile as any).id);
-      const { data: circleRow2 } = await sc
-        .from("user_friendships")
-        .select("user_a")
-        .eq("user_a", ua2)
-        .eq("user_b", ub2)
-        .maybeSingle();
-      if (circleRow2) callerCtx = "circle";
-    }
+  // optionalUserFromToken, not a bare auth.getUser, which skipped the ban gate: a banned token kept owner/circle context.
+  const callerId2 = token2 ? (await optionalUserFromToken(sc, token2, { log: req.log }))?.id ?? null : null;
+
+  // As at the memories above: first whether the passport is open to this caller,
+  // by the one rule for all of its pages (PassportAudience) ...
+  if ((await passportAudience(sc, (profile as any).id, callerId2)) !== "open") {
+    res.json({ stamps: [] });
+    return;
   }
 
+  // ... then what the caller is to the owner, for visibility filtering: a friend,
+  // on a trip together, both, or neither.
+  const { context, permissions } = await resolvePassportViewerContext(sc, (profile as any).id, callerId2);
+  if (permissions.isBlocked || permissions.isUnavailable) {
+    res.json({ stamps: [] });
+    return;
+  }
+
+  const callerCtx = toCallerContext(context, permissions);
+
+  // The owner sees their own collection whatever they chose for others.
+  if (callerCtx !== "owner" && !await mayShowCollectedStamps(sc, (profile as any).id)) {
+    res.json({ stamps: [] });
+    return;
+  }
   const rows = await loadStamps(sc, (profile as any).id);
   const { filterStamps } = await import("../services/passport/PassportPrivacyGuard.js");
   const visible = filterStamps(rows, callerCtx);
@@ -958,3 +965,21 @@ export default router;
 
 import { PASSPORT_MEMORY_SOURCES } from "../lib/capability/registry.js";
 import { probeSchemaReadiness } from "../lib/capability/schemaCapability.js";
+
+/**
+ * A photo whose path names another person may not be put on a passport memory.
+ * The photo already on this memory may be sent back with an edit of the other
+ * fields, so the stored one is read before refusing. True: the answer was sent.
+ */
+async function refuseOtherPersonsPhoto(
+  res: Parameters<typeof sendError>[0], db: SupabaseClient, memoryId: string, userId: string, photoUrl: string | null | undefined,
+): Promise<boolean> {
+  if (!namesAnotherPersonsFile(photoUrl, userId)) return false;
+  const { data, error } = await db.from("passport_memories").select("photo_url").eq("id", memoryId).eq("user_id", userId).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "We could not read this memory right now. Please try again shortly."); return true; }
+  if (!namesAnotherPersonsFile(photoUrl, userId, (data as { photo_url?: string | null } | null)?.photo_url)) return false;
+  sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL);
+  return true;
+}
+
+import type { SupabaseClient } from "@supabase/supabase-js";

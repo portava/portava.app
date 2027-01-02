@@ -37,6 +37,9 @@ import {
 
 // ── Fake Supabase client ──────────────────────────────────────────────────────
 
+/** The owner of every file below. A real id, because a file belongs to the person its path names. */
+const USER_1 = "a1000000-0000-4000-a000-000000000001";
+
 interface Op {
   table: string;
   kind: "select" | "upsert" | "insert";
@@ -56,9 +59,9 @@ function makeFake(opts: { flagEnabled: boolean; existingAssetId?: string | null 
     if (table === "media_assets") {
       // recordEntityMedia selects `id, owner_user_id` and refuses a storage key
       // another user owns (census-media §20), so the reused asset is the
-      // caller's own — "user-1", BASE's owner.
+      // caller's own: USER_1, BASE's owner.
       return Promise.resolve({
-        data: opts.existingAssetId ? { id: opts.existingAssetId, owner_user_id: "user-1" } : null,
+        data: opts.existingAssetId ? { id: opts.existingAssetId, owner_user_id: USER_1 } : null,
         error: null,
       });
     }
@@ -121,8 +124,8 @@ async function flush() {
 
 describe("recordEntityMedia — dual-write fan-out gate", () => {
   const BASE = {
-    ownerUserId: "user-1",
-    publicUrl: "post-media/user-1/photo.jpg",
+    ownerUserId: USER_1,
+    publicUrl: `post-media/${USER_1}/photo.jpg`,
     entityType: "memory" as const,
     entityId: "mem-1",
     isCover: true,
@@ -179,9 +182,9 @@ describe("recordEntityMedia — dual-write fan-out gate", () => {
 
 describe("createMemory — wired to the fan-out, gated", () => {
   const input = {
-    userId: "user-1",
+    userId: USER_1,
     title: "Sunset",
-    photoUrl: "post-media/user-1/sunset.jpg",
+    photoUrl: `post-media/${USER_1}/sunset.jpg`,
   };
 
   it("flag ON: creates the memory AND dual-writes the canonical rows (entityType=memory)", async () => {
@@ -206,7 +209,7 @@ describe("createMemory — wired to the fan-out, gated", () => {
     const memInsert = writesTo(ops, "passport_memories");
     assert.equal(memInsert.length, 1, "the per-object insert is unchanged");
     // The insert payload never carries any canonical column — byte-identical path.
-    assert.equal(memInsert[0].row.photo_url, "post-media/user-1/sunset.jpg");
+    assert.equal(memInsert[0].row.photo_url, `post-media/${USER_1}/sunset.jpg`);
     assert.equal(writesTo(ops, "media_assets").length, 0, "no canonical asset write when dark");
     assert.equal(writesTo(ops, "media_attachments").length, 0, "no canonical attachment write when dark");
   });

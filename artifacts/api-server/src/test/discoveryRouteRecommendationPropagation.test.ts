@@ -79,7 +79,7 @@ import {
 const USER  = "aaaa1111-0000-0000-0000-000000000001";
 const TOKEN = "rec-prop-tok";
 /** cacheKey(dest.toLowerCase().trim(), category, radiusKm) — routes/discovery.ts:290. */
-const KEY   = "miami:for_you:10";
+const KEY   = "miami:for_you:10:at(25.77,-80.19)";
 
 function cand(id: string, savedCount: number): DiscoveryPlace {
   return {

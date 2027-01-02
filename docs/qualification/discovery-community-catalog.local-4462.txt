@@ -1,0 +1,81 @@
+BEGIN
+SET
+ current_database | current_setting |     transaction_timestamp
+------------------+-----------------+-------------------------------
+ crosswalk        | 160015          | 2026-12-27 15:25:50.073254+00
+(1 row)
+
+                        signature                        |  owner   | result  | provolatile | prosecdef |             proconfig              | anon | authenticated | service_role |                        definition_sha256
+---------------------------------------------------------+----------+---------+-------------+-----------+------------------------------------+------+---------------+--------------+------------------------------------------------------------------
+ public.discovery_community_write_guard()                | postgres | trigger | v           | t         | {search_path=pg_catalog}           | f    | f             | f            | 57e2cd898cd26888d3c7e398f084e9bdfc6fc375a0544c070e87c70ca282ce78
+ public.discovery_exclusion_write()                      | postgres | trigger | v           | f         | {search_path=pg_catalog}           | f    | f             | f            | 605c19e3519521cb24125d3c3c42e44fee31a5f5d30affe7e02a7d84fadc8943
+ public.discovery_note_visible(uuid,text,text,text,uuid) | postgres | boolean | v           | t         | {"search_path=pg_catalog, public"} | f    | f             | t            | 72cbbd89211230ad4738edeb0f8343db20b5b397349d64f7c4b0862bca47bdcf
+ public.discovery_save_community_place(uuid,uuid)        | postgres | boolean | v           | f         | {search_path=pg_catalog}           | f    | f             | t            | 33499075fc667f6f1c03ffc69090294740a783198195d3cfbdbb3b23bc36a14c
+ public.rank_events_record_outcome_receipt()             | postgres | trigger | v           | f         | {"search_path=pg_catalog, public"} | f    | f             | t            | 992301dcb9af1f9cd4f322e02f1f158d2941fcbd906113f4007c4084707870e2
+(5 rows)
+
+           relation           |            trigger_name            | tgenabled |                                                                                                                                        definition
+------------------------------+------------------------------------+-----------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ public.blocks                | discovery_block_write              | O         | CREATE TRIGGER discovery_block_write AFTER INSERT OR UPDATE OF blocker_id, blocked_id ON public.blocks FOR EACH ROW EXECUTE FUNCTION public.discovery_exclusion_write()
+ public.discovery_place_saves | discovery_community_bookmark_write | O         | CREATE TRIGGER discovery_community_bookmark_write BEFORE INSERT OR UPDATE OF user_id, place_id ON public.discovery_place_saves FOR EACH ROW EXECUTE FUNCTION public.discovery_community_write_guard()
+ public.rank_events           | discovery_community_rank_write     | O         | CREATE TRIGGER discovery_community_rank_write BEFORE UPDATE OF first_visible_at, outcome ON public.rank_events FOR EACH ROW WHEN (((old.surface = 'discovery'::text) AND ((old.features ->> 'servePoint'::text) = '10'::text))) EXECUTE FUNCTION public.discovery_community_write_guard()
+ public.rank_events           | rank_events_outcome_receipt        | O         | CREATE TRIGGER rank_events_outcome_receipt AFTER UPDATE OF outcome_client_event_id ON public.rank_events FOR EACH ROW WHEN ((new.outcome_client_event_id IS NOT NULL)) EXECUTE FUNCTION public.rank_events_record_outcome_receipt()
+ public.user_mutes            | discovery_mute_write               | O         | CREATE TRIGGER discovery_mute_write AFTER INSERT OR UPDATE OF muter_id, muted_id ON public.user_mutes FOR EACH ROW EXECUTE FUNCTION public.discovery_exclusion_write()
+(5 rows)
+
+           relname           | relrowsecurity | relforcerowsecurity |  owner   | service_read | service_insert | service_update
+-----------------------------+----------------+---------------------+----------+--------------+----------------+----------------
+ blocks                      | t              | f                   | postgres | t            | t              | t
+ discovery_place_saves       | t              | f                   | postgres | t            | t              | t
+ discovery_places            | t              | f                   | postgres | t            | t              | t
+ profiles                    | t              | f                   | postgres | t            | t              | t
+ rank_event_outcome_receipts | t              | f                   | postgres | t            | t              | f
+ rank_events                 | t              | f                   | postgres | t            | t              | t
+ user_mutes                  | t              | f                   | postgres | t            | t              | t
+(7 rows)
+
+       tablename       |                policyname                 |        roles         |  cmd   |                                                          qual                                                          |        with_check
+-----------------------+-------------------------------------------+----------------------+--------+------------------------------------------------------------------------------------------------------------------------+--------------------------
+ discovery_place_saves | Users insert own saves                    | {authenticated}      | INSERT |                                                                                                                        | (auth.uid() = user_id)
+ discovery_place_saves | Users read own saves                      | {authenticated}      | SELECT | (auth.uid() = user_id)                                                                                                 |
+ discovery_place_saves | discovery_place_saves_deny_delete_clients | {anon,authenticated} | DELETE | false                                                                                                                  |
+ discovery_place_saves | discovery_place_saves_deny_insert_anon    | {anon}               | INSERT |                                                                                                                        | false
+ discovery_place_saves | discovery_place_saves_deny_select_anon    | {anon}               | SELECT | false                                                                                                                  |
+ discovery_place_saves | discovery_place_saves_deny_update_clients | {anon,authenticated} | UPDATE | false                                                                                                                  | false
+ discovery_places      | discovery_places_auth_insert              | {public}             | INSERT |                                                                                                                        | (auth.uid() IS NOT NULL)
+ discovery_places      | discovery_places_canonical_moderation     | {public}             | SELECT | ((submitted_by = ( SELECT auth.uid() AS uid)) OR public.discovery_place_is_visible(id, canonical_location_id, osm_id)) |
+ discovery_places      | discovery_places_deny_delete_clients      | {anon,authenticated} | DELETE | false                                                                                                                  |
+ discovery_places      | discovery_places_deny_insert_clients      | {anon,authenticated} | INSERT |                                                                                                                        | false
+ discovery_places      | discovery_places_deny_update_clients      | {anon,authenticated} | UPDATE | false                                                                                                                  | false
+ discovery_places      | discovery_places_own_delete               | {public}             | DELETE | (auth.uid() = submitted_by)                                                                                            |
+ discovery_places      | discovery_places_own_update               | {public}             | UPDATE | (auth.uid() = submitted_by)                                                                                            |
+ discovery_places      | discovery_places_owner_delete             | {public}             | DELETE | (auth.uid() = submitted_by)                                                                                            |
+ discovery_places      | discovery_places_owner_update             | {public}             | UPDATE | (auth.uid() = submitted_by)                                                                                            |
+ discovery_places      | discovery_places_public_read              | {public}             | SELECT | (status = 'active'::text)                                                                                              |
+ discovery_places      | discovery_places_service                  | {service_role}       | ALL    | true                                                                                                                   |
+ rank_events           | rank_events_deny_delete_clients           | {anon,authenticated} | DELETE | false                                                                                                                  |
+ rank_events           | rank_events_deny_insert_clients           | {anon,authenticated} | INSERT |                                                                                                                        | false
+ rank_events           | rank_events_deny_select_anon              | {anon}               | SELECT | false                                                                                                                  |
+ rank_events           | rank_events_deny_update_clients           | {anon,authenticated} | UPDATE | false                                                                                                                  | false
+ rank_events           | service_role_write_rank_events            | {service_role}       | ALL    | true                                                                                                                   | true
+ rank_events           | users_read_own_rank_events                | {authenticated}      | SELECT | (auth.uid() = user_id)                                                                                                 |
+(23 rows)
+
+           relname           | indisvalid | indisready |                                                                             pg_get_indexdef
+-----------------------------+------------+------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ blocks                      | t          | t          | CREATE UNIQUE INDEX blocks_pair_unique ON public.blocks USING btree (blocker_id, blocked_id)
+ blocks                      | t          | t          | CREATE UNIQUE INDEX blocks_pkey ON public.blocks USING btree (id)
+ discovery_place_saves       | t          | t          | CREATE UNIQUE INDEX discovery_place_saves_pkey ON public.discovery_place_saves USING btree (user_id, place_id)
+ discovery_places            | t          | t          | CREATE UNIQUE INDEX discovery_places_osm_id_idx ON public.discovery_places USING btree (osm_id) WHERE (osm_id IS NOT NULL)
+ discovery_places            | t          | t          | CREATE UNIQUE INDEX discovery_places_pkey ON public.discovery_places USING btree (id)
+ profiles                    | t          | t          | CREATE UNIQUE INDEX profiles_handle_key ON public.profiles USING btree (handle)
+ profiles                    | t          | t          | CREATE UNIQUE INDEX profiles_phone_e164_verified_unique ON public.profiles USING btree (phone_e164) WHERE ((phone_e164 IS NOT NULL) AND (phone_verified_at IS NOT NULL))
+ profiles                    | t          | t          | CREATE UNIQUE INDEX profiles_pkey ON public.profiles USING btree (id)
+ profiles                    | t          | t          | CREATE UNIQUE INDEX profiles_username_lower_unique ON public.profiles USING btree (lower(username)) WHERE (username IS NOT NULL)
+ profiles                    | t          | t          | CREATE UNIQUE INDEX profiles_username_unique ON public.profiles USING btree (lower(username)) WHERE (username IS NOT NULL)
+ rank_event_outcome_receipts | t          | t          | CREATE UNIQUE INDEX rank_event_outcome_receipts_pkey ON public.rank_event_outcome_receipts USING btree (user_id, client_event_id)
+ user_mutes                  | t          | t          | CREATE UNIQUE INDEX user_mutes_muter_id_muted_id_key ON public.user_mutes USING btree (muter_id, muted_id)
+ user_mutes                  | t          | t          | CREATE UNIQUE INDEX user_mutes_pkey ON public.user_mutes USING btree (id)
+(13 rows)
+
+COMMIT

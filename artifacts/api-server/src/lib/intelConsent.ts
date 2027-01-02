@@ -610,77 +610,50 @@ export async function readContributorPayees(
     };
   }
 
-  // ── Pre-3002: the stored id IS the account, so the map is the identity and
-  // the consent read can be narrowed to exactly the ids in hand.
+  // Before tokenization the consent lookup is restricted to the requested
+  // accounts. A tokenized store needs the bounded consenting population.
+  const batches: Array<string[] | null> = [];
   if (shape === "account") {
-    try {
-      const { data, error } = await sc
-        .from("intel_contribution_consent")
-        .select("user_id")
-        .in("user_id", ids)
-        .eq("enabled", true)
-        .is("withdrawn_at", null);
-      if (error) {
-        return {
-          ok: false,
-          reason: "consent_read_failed",
-          detail: String((error as any).message ?? "consent read failed"),
-        };
-      }
-      const accountFor = new Map<string, string>();
-      for (const row of ((data as any[]) ?? [])) {
-        const u = row?.user_id;
-        if (typeof u === "string" && u !== "") accountFor.set(u, u);
-      }
-      return { ok: true, accountFor, via: "account_id", consentingAccounts: accountFor.size };
-    } catch (e) {
-      return {
-        ok: false,
-        reason: "consent_read_failed",
-        detail: e instanceof Error ? e.message : "consent read threw",
-      };
-    }
+    for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100));
+  } else {
+    batches.push(null);
   }
-
-  // ── Post-3002: enumerate consenting ACCOUNTS, then derive their tokens.
-  let accounts: string[];
+  const accounts: string[] = [];
   try {
-    const { data, error } = await sc
-      .from("intel_contribution_consent")
-      .select("user_id")
-      .eq("enabled", true)
-      .is("withdrawn_at", null)
-      .limit(MAX_PAYEE_ACCOUNTS + 1);
-    if (error) {
-      return {
-        ok: false,
-        reason: "consent_read_failed",
-        detail: String((error as any).message ?? "consent read failed"),
-      };
+    for (const batch of batches) {
+      let after: string | null = null;
+      let expected: number | null = null;
+      for (;;) {
+        let q = sc.from("intel_contribution_consent").select("user_id", { count: "exact" })
+          .eq("enabled", true).is("withdrawn_at", null);
+        if (batch) q = q.in("user_id", batch);
+        if (after !== null) q = q.gt("user_id", after);
+        const { data, count, error } = await q.order("user_id", { ascending: true }).limit(1000);
+        if (error) return { ok: false, reason: "consent_read_failed", detail: String(error.message ?? "consent read failed") };
+        if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < data.length
+            || (count > 0 && !data.length) || (expected !== null && count !== expected)) {
+          return { ok: false, reason: "consent_read_failed", detail: "Incomplete consent directory" };
+        }
+        if (batch === null && accounts.length + count > MAX_PAYEE_ACCOUNTS) {
+          return { ok: false, reason: "too_many_consenting_accounts", detail: `Consent directory exceeds ${MAX_PAYEE_ACCOUNTS} accounts` };
+        }
+        for (const row of data) {
+          const id = row?.user_id;
+          if (typeof id !== "string" || !id || (after !== null && id <= after) || (batch && !batch.includes(id))) {
+            return { ok: false, reason: "consent_read_failed", detail: "Invalid consent directory order" };
+          }
+          after = id;
+          accounts.push(id);
+        }
+        expected = count - data.length;
+        if (expected === 0) break;
+      }
     }
-    accounts = [
-      ...new Set(
-        ((data as any[]) ?? [])
-          .map((r) => r?.user_id)
-          .filter((u): u is string => typeof u === "string" && u !== ""),
-      ),
-    ];
   } catch (e) {
-    return {
-      ok: false,
-      reason: "consent_read_failed",
-      detail: e instanceof Error ? e.message : "consent read threw",
-    };
+    return { ok: false, reason: "consent_read_failed", detail: e instanceof Error ? e.message : "consent read threw" };
   }
-
-  if (accounts.length > MAX_PAYEE_ACCOUNTS) {
-    return {
-      ok: false,
-      reason: "too_many_consenting_accounts",
-      detail:
-        `${accounts.length} consenting accounts exceeds MAX_PAYEE_ACCOUNTS=${MAX_PAYEE_ACCOUNTS}. ` +
-        "Booking a subset would starve the same accounts every pass, so nothing is booked. Batch the derivation.",
-    };
+  if (shape === "account") {
+    return { ok: true, accountFor: new Map(accounts.map(id => [id, id])), via: "account_id", consentingAccounts: accounts.length };
   }
 
   const wanted = new Set(ids);
@@ -698,4 +671,45 @@ export async function readContributorPayees(
     }
   }
   return { ok: true, accountFor, via: "token_rpc", consentingAccounts: accounts.length };
+}
+
+export type ContributorPersonsAnswer =
+  | {
+      ok: true;
+      /**
+       * stored contributor id -> a label for the PERSON behind it. Two ids with
+       * the same label are one person. An id that is absent belongs to nobody who
+       * consents now. A label means something inside this one answer only.
+       */
+      personFor: Map<string, string>;
+    }
+  /** WHO is behind the ids is unknown. Never "nobody": the caller must withhold. */
+  | { ok: false; reason: Extract<ContributorPayeeAnswer, { ok: false }>["reason"] };
+
+/**
+ * For a set of STORED contributor ids, which of them are the same person.
+ *
+ * A stored id changes every 7 days (migration 3002), so over more than a week
+ * the number of different ids is not the number of people. A reader that counts
+ * people over a longer time has to ask here first.
+ *
+ * It is `readContributorPayees` with the account taken out: the same accounts
+ * are considered, so consent is part of the answer, but what leaves this module
+ * is a label counted up from 1, and a refusal carries no detail because that text
+ * can name an account.
+ */
+export async function readContributorPersons(
+  sc: any,
+  storedContributorIds: readonly (string | null | undefined)[],
+): Promise<ContributorPersonsAnswer> {
+  const payees = await readContributorPayees(sc, storedContributorIds);
+  if (!payees.ok) return { ok: false, reason: payees.reason };
+  const labels = new Map<string, string>();
+  const personFor = new Map<string, string>();
+  for (const [storedId, account] of payees.accountFor) {
+    let label = labels.get(account);
+    if (label === undefined) labels.set(account, (label = String(labels.size + 1)));
+    personFor.set(storedId, label);
+  }
+  return { ok: true, personFor };
 }

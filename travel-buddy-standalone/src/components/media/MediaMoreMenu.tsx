@@ -13,45 +13,51 @@
  * Calls the corresponding API service functions; navigation to edit screens
  * uses expo-router.
  */
-import React, { useCallback } from 'react';
+import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
+import { useMediaStore } from '../../stores/mediaStore.ts';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
-  Modal,
   Pressable,
   StyleSheet,
   Alert,
-  Platform,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Modal } from '../ui/Modal.tsx';
 import { router } from 'expo-router';
 import {
   ThumbsDown,
   EyeOff,
   BellOff,
   UserMinus,
+  VolumeX,
   Ban,
   Flag,
-  HelpCircle,
-  Edit2,
+  CircleHelp,
+  Pencil,
   Trash2,
   Globe,
-  Lock,
-  Users,
-  AlertTriangle,
-  X,
+  MapPinOff,
+  CircleAlert,
+  type LucideIcon,
 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { DANGER, DANGER_GROUND, choice, field } from '../ui/formKit.tsx';
+import { SHEET_PAD, SheetEnd, SheetHandle, SheetHeader, SheetRow, sheetLook } from '../ui/SheetParts.tsx';
 import {
   reportMedia,
   hideMedia,
   deleteMedia,
   updateMediaVisibility,
 } from '../../services/mediaInteractions.ts';
-import { muteUser } from '../../services/mutes.ts';
+import { muteUser } from '../../services/mutes.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { unfollowUser } from '../../services/follows.ts';
-import { blockUser } from '../../services/blocks.ts';
+import { closeThenRun } from '../../lib/deferredNavigate.ts';
+import { useHideRows } from '../compass/useHideRows.ts'; import type { HideableCard } from '../../services/hiddenChoices.ts'; import { blockUser } from '../../services/blocks.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -59,6 +65,8 @@ export interface MediaMoreMenuProps {
   visible: boolean;
   /** Media item (post) ID. */
   mediaId: string | null;
+  /** Some Gem tiles carry a separate media ID for playback. */
+  gemId?: string | null;
   /** Creator user ID. */
   creatorId: string | null;
   /** Whether the viewing user owns this media item. */
@@ -83,29 +91,23 @@ export interface MediaMoreMenuProps {
   /** Called when the user chooses "Why This?" */
   onWhyThis?: () => void;
   /** Called when a destructive action removes the item from the feed. */
-  onItemRemoved?: (mediaId: string) => void;
+  onItemRemoved?: (mediaId: string) => void; /** Its category and hashtags, which can be hidden from here. */ hideable?: HideableCard;
   onClose: () => void;
 }
 
-// ── Row component ─────────────────────────────────────────────────────────────
+// ── Tile component ────────────────────────────────────────────────────────────
 
-interface RowProps {
-  icon: React.ReactNode;
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-}
-
-function Row({ icon, label, onPress, destructive }: RowProps) {
+/** What most people open this menu for: one of two large boxes side by side. */
+function Tile({ icon: Icon, label, wide, onPress }: { icon: LucideIcon; label: string; /** One under the other, where the print is large. */ wide: boolean; onPress: () => void }) {
   return (
     <Pressable
-      style={({ pressed }) => [s.row, pressed && s.rowPressed]}
+      style={({ pressed }) => [s.tile, !wide && s.tileHalf, pressed && choice.pressed]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <View style={s.rowIcon}>{icon}</View>
-      <Text style={[s.rowLabel, destructive && s.rowLabelDestructive]}>{label}</Text>
+      <Icon size={27} color={brand.ink} strokeWidth={2.1} />
+      <Text style={s.tileLabel}>{label}</Text>
     </Pressable>
   );
 }
@@ -115,33 +117,56 @@ function Row({ icon, label, onPress, destructive }: RowProps) {
 export function MediaMoreMenu({
   visible,
   mediaId,
+  gemId,
   creatorId,
   isOwner,
   isGems = false,
   currentVisibility = 'public',
   onWhyThis,
-  onItemRemoved,
+  onItemRemoved, hideable = {},
   onClose,
 }: MediaMoreMenuProps) {
-  const insets = useSafeAreaInsets();
-  const iconSize = 20;
-  const iconColor = color.ink;
+  const { rows: hideRows, choosing } = useHideRows(hideable, visible);
+  const { height, fontScale } = useWindowDimensions();
+  /** On a small phone the rows go on below the edge, and the bar at the side says so. */
+  const list = useRef<ScrollView>(null);
 
   // ── Viewer actions ────────────────────────────────────────────────────────
 
-  const handleNotInterested = useCallback(async () => {
-    onClose();
-    if (!mediaId) return;
-    await hideMedia(mediaId);
-    onItemRemoved?.(mediaId);
-  }, [mediaId, onClose, onItemRemoved]);
+  const { dismissMedia } = useMediaStore();
+  const active = useRef<{ busy: boolean; owner: ReturnType<typeof captureObservedOwnerSnapshot> } | null>(null);
+  const [preference, setPreference] = useState<'ready' | 'pending' | 'failed'>('ready');
+  useLayoutEffect(() => {
+    active.current = visible ? { busy: false, owner: captureObservedOwnerSnapshot() } : null;
+    setPreference('ready');
+    return () => { active.current = null; };
+  }, [visible, mediaId, isGems, gemId]);
 
-  const handleHide = useCallback(async () => {
-    onClose();
-    if (!mediaId) return;
-    await reportMedia(mediaId, 'hide_from_feed');
-    onItemRemoved?.(mediaId);
-  }, [mediaId, onClose, onItemRemoved]);
+  async function hide(notInterested: boolean) {
+    const visit = active.current;
+    const sourceType = isGems ? 'gem' : 'post';
+    const id = isGems ? gemId ?? mediaId : mediaId;
+    if (!visit || visit.busy || !mediaId || !id) return;
+    const { owner } = visit;
+    if (!owner?.isCurrent()) { setPreference('failed'); return; }
+    visit.busy = true;
+    setPreference('pending');
+    const result = notInterested
+      ? await hideMedia(id, sourceType)
+      : await reportMedia(id, 'hide_from_feed', undefined, { sourceType });
+    if (!owner.isCurrent()) return;
+    const receipt = result.data;
+    const confirmed = result.ok && receipt?.ok === true && (isGems
+      ? receipt.hidden === false && receipt.store === 'none'
+      : receipt.hidden === true && receipt.store === 'post_hides');
+    // Keep the confirmed choice if the person left the menu while waiting,
+    // without closing a new menu or delivering an earlier error to it.
+    if (confirmed) dismissMedia(owner, sourceType, id);
+    if (visit !== active.current) return;
+    visit.busy = false;
+    if (confirmed) onClose();
+    else setPreference('failed');
+  }
 
   const handleMuteCreator = useCallback(async () => {
     onClose();
@@ -153,9 +178,9 @@ export function MediaMoreMenu({
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Mute',
-          onPress: async () => {
-            await muteUser(creatorId, ['posts']);
-          },
+          onPress: forThisAccount(async () => {
+            await accepted('Could not mute', () => muteUser(creatorId, ['posts']));
+          }),
         },
       ],
     );
@@ -171,7 +196,7 @@ export function MediaMoreMenu({
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Unfollow',
-          onPress: async () => { await unfollowUser(creatorId); },
+          onPress: forThisAccount(async () => { await accepted('Could not unfollow', () => unfollowUser(creatorId)); }),
         },
       ],
     );
@@ -188,34 +213,33 @@ export function MediaMoreMenu({
         {
           text: 'Block',
           style: 'destructive',
-          onPress: async () => {
-            await blockUser(creatorId);
-            if (mediaId) onItemRemoved?.(mediaId);
-          },
+          onPress: forThisAccount(async () => {
+            const blocked = await accepted('Could not block', () => blockUser(creatorId));
+            if (blocked && mediaId) onItemRemoved?.(mediaId);
+          }),
         },
       ],
     );
   }, [creatorId, mediaId, onClose, onItemRemoved]);
 
   const handleReport = useCallback(() => {
-    onClose();
-    if (!mediaId) return;
+    onClose(); const id = isGems ? gemId ?? mediaId : mediaId;
+    if (!mediaId || !id) return;
     Alert.alert(
       'Report this content',
       'Select a reason:',
       [
-        { text: 'Spam', onPress: () => reportMedia(mediaId, 'spam') },
-        { text: 'Misleading', onPress: () => reportMedia(mediaId, 'misinformation') },
-        { text: 'Inappropriate', onPress: () => reportMedia(mediaId, 'nudity') },
-        { text: 'Harassment', onPress: () => reportMedia(mediaId, 'harassment') },
+        { text: 'Spam', onPress: forThisAccount(() => reported(id, 'spam')) },
+        { text: 'Misleading', onPress: forThisAccount(() => reported(id, 'misinformation')) },
+        { text: 'Inappropriate', onPress: forThisAccount(() => reported(id, 'nudity')) },
+        { text: 'Harassment', onPress: forThisAccount(() => reported(id, 'harassment')) },
         { text: 'Cancel', style: 'cancel' },
       ],
     );
-  }, [mediaId, onClose]);
+  }, [mediaId, gemId, isGems, onClose]);
 
   const handleWhyThis = useCallback(() => {
-    onClose();
-    onWhyThis?.();
+    closeThenRun(onClose, onWhyThis); // iOS shows no sheet that comes while this one leaves
   }, [onClose, onWhyThis]);
 
   // ── Owner actions ─────────────────────────────────────────────────────────
@@ -227,24 +251,24 @@ export function MediaMoreMenu({
   }, [mediaId, onClose]);
 
   const handleDelete = useCallback(() => {
-    onClose();
-    if (!mediaId) return;
+    onClose(); const id = isGems ? gemId ?? mediaId : mediaId; const owner = captureObservedOwnerSnapshot({ loginOnly: true });
+    if (!mediaId || !id) return;
     Alert.alert(
-      'Delete this post?',
-      'This cannot be undone.',
+      isGems ? 'Remove this gem?' : 'Delete this post?',
+      isGems ? 'It disappears from the app for everyone, you included, and cannot be brought back. A trip plan it was already added to keeps its entry.' : 'This cannot be undone.',
       [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
+        { text: 'Cancel', style: 'cancel' }, {
+          text: isGems ? 'Remove' : 'Delete',
           style: 'destructive',
-          onPress: async () => {
-            const result = await deleteMedia(mediaId);
-            if (result.ok) onItemRemoved?.(mediaId);
-          },
+          onPress: forThisAccount(async () => {
+            const gone = await accepted(isGems ? 'Could not remove this gem' : 'Could not delete this post', () => deleteMedia(id), 'We could not confirm it. Please try again.');
+            if (!gone || owner?.isCurrent() === false) return; // somebody else has signed in since
+            if (owner) dismissMedia(owner, isGems ? 'gem' : 'post', id); onItemRemoved?.(mediaId);
+          }),
         },
       ],
     );
-  }, [mediaId, onClose, onItemRemoved]);
+  }, [mediaId, gemId, isGems, dismissMedia, onClose, onItemRemoved]);
 
   const handleChangeVisibility = useCallback(() => {
     onClose();
@@ -261,7 +285,7 @@ export function MediaMoreMenu({
           .filter((o) => o.vis !== currentVisibility)
           .map((o) => ({
             text: o.text,
-            onPress: () => updateMediaVisibility(mediaId, o.vis),
+            onPress: forThisAccount(async () => { await accepted('Could not change who can see this post', () => updateMediaVisibility(mediaId, o.vis), 'We could not confirm it. Please try again.'); }),
           })),
         { text: 'Cancel', style: 'cancel' },
       ],
@@ -271,8 +295,8 @@ export function MediaMoreMenu({
   // ── Gems extra action ─────────────────────────────────────────────────────
 
   const handleWrongPlace = useCallback(() => {
-    onClose();
-    if (!mediaId) return;
+    onClose(); const id = gemId ?? mediaId;
+    if (!mediaId || !id) return;
     Alert.alert(
       'Wrong place?',
       'Report this content as not matching the listed location.',
@@ -281,14 +305,31 @@ export function MediaMoreMenu({
         {
           text: 'Report wrong place',
           style: 'destructive',
-          onPress: async () => {
-            const result = await reportMedia(mediaId, 'media_does_not_match_place');
-            if (result.ok) onItemRemoved?.(mediaId);
-          },
+          onPress: forThisAccount(async () => {
+            const arrived = await reported(id, 'media_does_not_match_place');
+            if (arrived) onItemRemoved?.(mediaId);
+          }),
         },
       ],
     );
-  }, [mediaId, onClose, onItemRemoved]);
+  }, [mediaId, gemId, onClose, onItemRemoved]);
+
+  // What takes something away, and what reports it: apart from the rest, and in sight without scrolling. Only a very low
+  // window has no room for that; there it is the end of the list.
+  const last = preference === 'pending' || (choosing && !isOwner) ? null : (
+    <View style={isOwner && isGems ? null : s.last}>
+      {isOwner ? (
+        <SheetRow danger icon={Trash2} label={isGems ? 'Remove gem' : 'Delete'} accessibilityLabel={isGems ? 'Remove gem' : 'Delete'} onPress={handleDelete} />
+      ) : (
+        <>
+          <SheetRow icon={Flag} label="Report" accessibilityLabel="Report" onPress={handleReport} />
+          <SheetRow danger icon={Ban} label="Block creator" accessibilityLabel="Block creator" onPress={handleBlock} />
+          {isGems && <SheetRow danger icon={MapPinOff} label="Wrong place" accessibilityLabel="Wrong place" onPress={handleWrongPlace} />}
+        </>
+      )}
+    </View>
+  );
+  const inSight = height / Math.max(1, fontScale) >= 540, stacked = fontScale > 1.3;
 
   return (
     <Modal
@@ -299,95 +340,73 @@ export function MediaMoreMenu({
       statusBarTranslucent
     >
       {/* Backdrop */}
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
 
       {/* Sheet */}
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
-        <View style={s.handle} />
+      <View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title={choosing && !isOwner ? 'Mute a topic' : 'Options'} onClose={onClose} />
 
-        {/* Header */}
-        <View style={s.sheetHeader}>
-          <Text style={s.sheetTitle}>Options</Text>
-          <Pressable onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
-            <X size={20} color={color.mute} strokeWidth={1.8} />
-          </Pressable>
-        </View>
-
-        <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
-          {isOwner ? (
+        <ScrollView ref={list} style={s.body} bounces={false} persistentScrollbar onLayout={() => list.current?.flashScrollIndicators()}>
+          {preference === 'failed' && (
+            <View style={s.failed}>
+              <CircleAlert size={21} color={DANGER} strokeWidth={2.3} />
+              <Text accessibilityRole="alert" style={s.failedText}>
+                {isGems ? 'Couldn’t hide this Gem. Try again.' : 'Couldn’t hide this post. Try again.'}
+              </Text>
+            </View>
+          )}
+          {preference === 'pending' ? (
+            <View style={s.waiting}>
+              <ActivityIndicator size="small" color={brand.ink} />
+              <Text accessibilityLiveRegion="polite" style={s.waitingText}>
+                {isGems ? 'Hiding Gem…' : 'Hiding post…'}
+              </Text>
+            </View>
+          ) : isOwner ? (
             /* ── Owner rows ─────────────────────────────────── */
             /* Gems (isGems=true) only support Delete — Edit and Change visibility are post-only. */
-            <>
-              {!isGems && (
-                <Row icon={<Edit2 size={iconSize} color={iconColor} strokeWidth={1.8} />} label="Edit" onPress={handleEdit} />
-              )}
-              {!isGems && (
-                <Row
-                  icon={<Globe size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                  label="Change visibility"
-                  onPress={handleChangeVisibility}
-                />
-              )}
-              {!isGems && <View style={s.separator} />}
-              <Row
-                icon={<Trash2 size={iconSize} color={color.signal} strokeWidth={1.8} />}
-                label={isGems ? 'Remove gem' : 'Delete'}
-                onPress={handleDelete}
-                destructive
-              />
-            </>
+            isGems ? null : (
+              <>
+                <SheetRow icon={Pencil} label="Edit" accessibilityLabel="Edit" onPress={handleEdit} />
+                <SheetRow icon={Globe} label="Change visibility" accessibilityLabel="Change visibility" onPress={handleChangeVisibility} />
+              </>
+            )
           ) : (
             /* ── Viewer rows ─────────────────────────────────── */
             <>
-              <Row
-                icon={<ThumbsDown size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Not interested"
-                onPress={handleNotInterested}
-              />
-              <Row
-                icon={<EyeOff size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Hide"
-                onPress={handleHide}
-              />
-              <Row
-                icon={<BellOff size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Mute creator"
-                onPress={handleMuteCreator}
-              />
-              <Row
-                icon={<UserMinus size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Unfollow creator"
-                onPress={handleUnfollow}
-              />
-              <View style={s.separator} />
-              <Row
-                icon={<HelpCircle size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Why this?"
-                onPress={handleWhyThis}
-              />
-              <Row
-                icon={<Flag size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Report"
-                onPress={handleReport}
-              />
-              <View style={s.separator} />
-              <Row
-                icon={<Ban size={iconSize} color={color.signal} strokeWidth={1.8} />}
-                label="Block creator"
-                onPress={handleBlock}
-                destructive
-              />
-              {isGems && (
-                <Row
-                  icon={<AlertTriangle size={iconSize} color={color.signal} strokeWidth={1.8} />}
-                  label="Wrong place"
-                  onPress={handleWrongPlace}
-                  destructive
+              {choosing ? null : (
+                <>
+                  <View style={[s.tiles, stacked && s.tilesStacked]}>
+                    <Tile wide={stacked} icon={ThumbsDown} label="Not interested" onPress={() => { void hide(true); }} />
+                    <Tile wide={stacked} icon={EyeOff} label="Hide" onPress={() => { void hide(false); }} />
+                  </View>
+                  {isGems && <Text style={s.note}>This hides the Gem for this session only.</Text>}
+                </>
+              )}
+              {hideRows.map((row) => (
+                <SheetRow
+                  key={row.key}
+                  icon={row.key === 'hide-category' ? EyeOff : BellOff}
+                  label={row.label}
+                  accessibilityLabel={row.label}
+                  chevron={!!row.choose}
+                  onPress={() => { if (row.choose) { row.choose(); return; } onClose(); void row.hide!(); }}
                 />
+              ))}
+              {choosing ? null : (
+                <>
+                  <SheetRow icon={VolumeX} label="Mute creator" accessibilityLabel="Mute creator" onPress={handleMuteCreator} />
+                  <SheetRow icon={UserMinus} label="Unfollow creator" accessibilityLabel="Unfollow creator" onPress={handleUnfollow} />
+                  <SheetRow icon={CircleHelp} label="Why this?" accessibilityLabel="Why this?" onPress={handleWhyThis} />
+                </>
               )}
             </>
           )}
+          {inSight ? null : last}
         </ScrollView>
+        {inSight ? last : null}
+        <SheetEnd />
       </View>
     </Modal>
   );
@@ -396,74 +415,36 @@ export function MediaMoreMenu({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: space.sm,
-    maxHeight: '75%',
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: -4 } },
-      android: { elevation: 12 },
-    }),
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    marginBottom: space.sm,
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-  },
-  sheetTitle: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 16,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: 14,
-    gap: space.md,
-  },
-  rowPressed: {
-    backgroundColor: color.haze,
-  },
-  rowIcon: {
-    width: 24,
-    alignItems: 'center',
-  },
-  rowLabel: {
-    ...t.body,
-    color: color.ink,
-    flex: 1,
-  },
-  rowLabelDestructive: {
-    color: '#C43B23', // census-media §31.12: `signal` x 0.77, 4.99:1 on paper (`signal` is 3.14); the same shade as the World rail's ACTIVE_ON_PAPER
-  },
-  separator: {
-    height: 1,
-    backgroundColor: color.haze,
-    marginHorizontal: space.lg,
-    marginVertical: space.xs,
-  },
+  sheet: { maxHeight: '92%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+
+  tiles: { flexDirection: 'row', gap: 10, paddingHorizontal: SHEET_PAD, paddingBottom: space.sm },
+  tilesStacked: { flexDirection: 'column' },
+  tileHalf: { flex: 1, minWidth: 0 },
+  tile: { minHeight: 96, borderRadius: corner.ticket, backgroundColor: brand.soft, padding: 16, gap: 12, justifyContent: 'space-between' },
+  tileLabel: { fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.45, color: brand.ink },
+  note: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary, paddingHorizontal: SHEET_PAD, paddingBottom: space.sm },
+
+  failed: { flexDirection: 'row', gap: 10, borderRadius: 16, backgroundColor: DANGER_GROUND, marginHorizontal: SHEET_PAD, marginBottom: space.md, paddingHorizontal: 14, paddingVertical: 12 },
+  failedText: { ...field.error, flex: 1, fontSize: 15, lineHeight: 20 },
+  waiting: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 96, paddingHorizontal: SHEET_PAD },
+  waitingText: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+
+  /** A broad band of soft grey over the last group. */
+  last: { borderTopWidth: 8, borderTopColor: brand.soft, marginTop: space.sm, paddingTop: space.sm },
 });
+
+/** These services resolve `ok: false` instead of throwing. A refusal is said, never treated as done. */
+async function accepted(refusal: string, action: () => Promise<{ ok: boolean; error?: string; message?: string }>, unsure = 'Nothing was changed. Please try again.'): Promise<boolean> {
+  const result = await action().catch(() => null);
+  if (result?.ok) return true;
+  Alert.alert(refusal, errorCopy(result?.message ?? result?.error, unsure));
+  return false;
+}
+
+/** A report leaves no trace on the screen, so both are said: that it arrived, and that it did not. */
+async function reported(id: string, reason: string): Promise<boolean> {
+  const arrived = await accepted('Could not send your report', () => reportMedia(id, reason), 'We could not confirm it. Please try again.');
+  if (arrived) Alert.alert('Report sent', 'Thank you. We will look at it.');
+  return arrived;
+}

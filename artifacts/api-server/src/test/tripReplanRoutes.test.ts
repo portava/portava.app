@@ -34,9 +34,9 @@ type Row = Record<string, any>;
 const NEAR_A = { lat: 48.8600, lng: 2.3600 };
 
 function withStages(tables: Record<string, Row[]>): Record<string, Row[]> {
-  return { ...tables, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15") }] };
+  return { ...tables, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15"), timezone: "Europe/Paris" }] };
 }
-const plan = (id: string, o: Row = {}): Row => ({ id, trip_id: TRIP_ID, title: id, category: "activity", status: "confirmed", starts_at: T("15:00"), ends_at: T("17:00"), day_date: "2026-09-13", plan_scope: "ALL_CREW", lat: NEAR_A.lat, lng: NEAR_A.lng, location_is_private: false, privacy_scope: "crew", removed_at: null, ...o });
+const plan = (id: string, o: Row = {}): Row => ({ id, trip_id: TRIP_ID, title: id, category: "activity", source_type: "opportunity", status: "confirmed", starts_at: T("15:00"), ends_at: T("17:00"), day_date: "2026-09-13", plan_scope: "ALL_CREW", lat: NEAR_A.lat, lng: NEAR_A.lng, location_is_private: false, privacy_scope: "crew", removed_at: null, ...o });
 function fixture(): Record<string, Row[]> {
   const t = base();
   t.trip_plan_items = [plan("Walking tour", { id: "walk" })];
@@ -106,6 +106,7 @@ describe("§11.3 POST /replan — the candidate diff, and proposals only when as
 
   it("rain on the booked walk: cancel with side effects + the café as the fallback add; both shared → proposals; createProposals without the kernel is skipped by name; with it, CREATE_PROPOSAL per entry", async () => {
     const t = fixture();
+    t.trips![0]!.timezone = "America/New_York";
     t.weather_cache = [{ destination: "Paris", date_key: "2026-09-13:2026-09-15", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 63, summary: "Rain" }] }];
     install(t);
     // the route runs on the real clock: ask for the fixture's day explicitly
@@ -119,12 +120,15 @@ describe("§11.3 POST /replan — the candidate diff, and proposals only when as
     assert.equal(r.body.proposals.skipped, null); assert.deepEqual(r.body.proposals.created, []);
     const off = await post("replan", { day: "2026-09-13", createProposals: true });
     assert.equal(off.body.proposals.skipped, "trip_kernel_enabled is false");
-    const on = fixture(); on.weather_cache = t.weather_cache; on.feature_flags = [...on.feature_flags, { flag: "trip_kernel_enabled", enabled: true }];
+    const on = fixture(); on.trips![0]!.timezone = "America/New_York"; on.weather_cache = t.weather_cache; on.feature_flags = [...on.feature_flags, { flag: "trip_kernel_enabled", enabled: true }];
     const calls: Row[] = []; install(on, kernelOk(calls));
-    const created = await post("replan", { day: "2026-09-13", createProposals: true });
+    const stale = await post("replan", { day: "2026-09-13", createProposals: true, reviewToken: "old-review" });
+    assert.equal(stale.status,409);
+    const created = await post("replan", { day: "2026-09-13", createProposals: true,reviewToken:r.body.reviewToken });
     assert.equal(created.status, 200, JSON.stringify(created.body));
     const proposals = calls.filter((c) => c.type === "CREATE_PROPOSAL");
-    assert.ok(proposals.length >= 1); assert.equal(proposals[0].payload.proposal_type, "replan_cancel"); assert.equal(proposals[0].payload.decision_rule, "unanimous");
+    assert.ok(proposals.length >= 1); assert.equal(proposals[0].payload.proposal_type, "cancel_plan"); assert.equal(proposals[0].payload.decision_rule, "unanimous");
+    assert.equal(proposals[0].payload.expires_at,"2026-09-14T04:00:00.000Z");
     assert.equal(proposals[0].payload.payload_json.source, "replan"); assert.ok(proposals[0].idempotency_key.startsWith("replan:2026-09-13:cancel:walk"));
     assert.equal(created.body.proposals.created.length, proposals.length);
   });
@@ -198,6 +202,20 @@ describe("§8.4 on Today, §8.3 readiness grouping, and the Compass tools", () =
   after(() => { mock.timers.reset(); });
 
 
+  it("the replan uses the same late arrival estimate as Today for the downstream visit", async () => {
+    const t = fixture();
+    t.trip_commitments[0].starts_at = T("14:00");
+    t.trip_commitments[1].required_arrival_at = T("14:05");
+    t.trip_commitments[1].prep_duration = "01:30:00";
+    t.trip_plan_items = [plan("after-arrival", {starts_at:T("17:30"),ends_at:T("18:15")})];
+    const today = await buildTripTodayProjection(install(t) as any, TRIP_ID, OWNER_ID, {now:NOW});
+    assert.ok(today.ok);
+    assert.ok(today.projection.riskTriggers.find(r=>r.kind==="tight_arrival")?.fired);
+    const replan=await post("replan",{day:"2026-09-13"});
+    assert.equal(replan.status,200);
+    const affected=replan.body.diff.entries.find((e: {planId:string})=>e.planId==="after-arrival");
+    assert.equal(affected?.reason,"PLAN_DOWNSTREAM_OF_TIGHT_ARRIVAL");
+  });
   it("Today carries the four triggers; rain on the walk fires weather_sensitive with the spec's mitigation; the others say why they did not fire", async () => {
     const t = fixture();
     t.weather_cache = [{ destination: "Paris", date_key: "2026-09-13:2026-09-15", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 63, summary: "Rain" }] }];
@@ -312,5 +330,94 @@ describe("§8.4 on Today, §8.3 readiness grouping, and the Compass tools", () =
     assert.equal(r.candidatesConsidered, 2); assert.equal(r.meetingPoint.constraintsApplied.length, 6);
     const stranger: any = await toolFindMeetingPoint(c as any, "33333333-3333-3333-3333-333333333333", { tripId: TRIP_ID });
     assert.equal(stranger.meetingPoint, null); assert.equal(typeof stranger.info, "string");
+  });
+});
+
+describe("a Safe Return only the caller knows of never reaches what the crew reads", () => {
+  before(() => { mock.timers.enable({ apis: ["Date"], now: NOW.getTime() }); });
+  after(() => { mock.timers.reset(); });
+
+  const OWN = "unshared" as const, SHARED = "shared" as const;
+  /** A rainy day that cancels the shared walk, with the caller's own Safe Return: absent, unshared or shared. */
+  function day(session: "absent" | typeof OWN | typeof SHARED): Record<string, Row[]> {
+    const t = fixture();
+    t.weather_cache = [{ destination: "Paris", date_key: "2026-09-13:2026-09-15", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 63, summary: "Rain" }] }];
+    t.feature_flags = [...t.feature_flags, { flag: "trip_kernel_enabled", enabled: true }];
+    t.safe_return_sessions = session === "absent" ? [] : [{ id: "sr1", user_id: OWNER_ID, trip_id: TRIP_ID, status: "active", escalation_level: 0, timer_start_at: null, timer_end_at: null, notify_trip_crew_enabled: session === SHARED, closed_at: null, updated_at: null }];
+    return t;
+  }
+
+  it("replan: the caller is told; the stored proposal, its review token and its key are the same with and without the session", async () => {
+    async function propose(session: Parameters<typeof day>[0]) {
+      const calls: Row[] = []; install(day(session), kernelOk(calls));
+      const seen = await post("replan", { day: "2026-09-13" });
+      assert.equal(seen.status, 200, JSON.stringify(seen.body));
+      const made = await post("replan", { day: "2026-09-13", createProposals: true, reviewToken: seen.body.reviewToken });
+      assert.equal(made.status, 200, JSON.stringify(made.body));
+      const stored = calls.filter((c) => c.type === "CREATE_PROPOSAL").map((c) => ({ payload: c.payload, key: c.idempotency_key }));
+      assert.ok(stored.length >= 1);
+      for (const { payload } of stored) { // what the crew reads before voting: a sentence, not the engine's own words
+        const { rationale, impact_summary: impactSummary } = (payload as any).payload_json;
+        assert.match(rationale, /^[A-Z][^§_]+\.$/); assert.match(impactSummary, /^This (cancels|adds|moves) "/);
+        assert.doesNotMatch(rationale + impactSummary, /§|\(s\)|score|[A-Z]+_[A-Z]+|the caller/);
+      }
+      return { stored, told: seen.body.diff.entries.find((e: any) => e.planId === "walk").impact.summary as string };
+    }
+    const none = await propose("absent"), own = await propose(OWN), shared = await propose(SHARED);
+    assert.doesNotMatch(none.told, /Safe Return/);
+    assert.match(own.told, /1 person on it has an open Safe Return/, "one's own is told to oneself");
+    assert.deepEqual(own.stored, none.stored);
+    assert.match(JSON.stringify(shared.stored), /1 person on it has an open Safe Return/, "a shared one is the crew's to know");
+  });
+
+  it("replan: the caller sees the booking that a change puts at risk; the stored proposal, which the whole crew reads, holds neither its name nor its deadline", async () => {
+    const calls: Row[] = [], tables = day("absent"); tables.trip_reservations[0]!.title = "Ticket of my own"; install(tables, kernelOk(calls));
+    const seen = await post("replan", { day: "2026-09-13" });
+    const told = seen.body.diff.entries.find((e: any) => e.planId === "walk").impact.bookingSideEffects;
+    assert.deepEqual([told.bookingsAtRisk[0].title, told.cancellationDeadline], ["Ticket of my own", T("13:00")], "CONTROL");
+    assert.equal((await post("replan", { day: "2026-09-13", createProposals: true, reviewToken: seen.body.reviewToken })).status, 200);
+    const stored = calls.filter((c) => c.type === "CREATE_PROPOSAL"), text = JSON.stringify(stored);
+    assert.match(text, /"bookingsAtRisk":\[\{"reservationId":"res1","why":/, "CONTROL: it says that a booking is at risk");
+    assert.doesNotMatch(text, /Ticket of my own/); assert.ok(!text.includes(T("13:00")));
+  });
+
+  it("Compass simulate_plan: the verdict that becomes a rationale is the same with and without the session", async () => {
+    const run = (session: Parameters<typeof day>[0]) => toolSimulatePlan(install(day(session)) as any, OWNER_ID, { tripId: TRIP_ID, kind: "cancel_plan", targetId: "walk" }) as Promise<any>;
+    const none = await run("absent");
+    assert.equal(none.simulation.feasibility, "FEASIBLE");
+    assert.deepEqual(await run(OWN), none);
+    assert.match((await run(SHARED)).simulation.impact.summary, /1 person on it has an open Safe Return/);
+  });
+
+  it("Compass create_proposal: any field that names a Safe Return is refused, session or not, and nothing is sent", async () => {
+    const calls: Row[] = [];
+    const base = { tripId: TRIP_ID, proposalType: "cancel_plan", change: { targetId: "walk" }, rationale: "rain", impactSummary: "one booking at risk" };
+    const answers: unknown[] = [];
+    for (const session of ["absent", OWN, SHARED] as const) {
+      const c = install(day(session), kernelOk(calls));
+      for (const field of [{ rationale: "Your Safe Return ends at 22:00" }, { impactSummary: "1 active safe_return session" }, { change: { targetId: "walk", note: "safe-return" } }, { affectedObjects: ["safeReturn:sr1"] }, { proposalType: "SAFE_RETURN_move" }]) {
+        answers.push(await toolCreateProposal(c as any, OWNER_ID, { ...base, ...field }));
+      }
+    }
+    assert.equal(calls.length, 0);
+    for (const a of answers) assert.deepEqual(a, answers[0]);
+    assert.match((answers[0] as any).info, /whole crew reads a proposal/);
+    const made: any = await toolCreateProposal(install(day(OWN), kernelOk(calls)) as any, OWNER_ID, base);
+    assert.equal(made.proposal.status, "pending");
+  });
+});
+
+describe("§9.4 the hour of a new slot", () => {
+  it("a late slot is judged in the trip's zone by both routes and by Compass; a trip without one gets no such line", async () => {
+    const said = async (timezone: string | null, startsAt: string) => {
+      const t = fixture(); t.trips![0]!.timezone = timezone; const c = install(t);
+      const change = { kind: "move_plan", targetId: "walk", startsAt, endsAt: null };
+      const lines = [(await post("proposals/preview", { change })).body.preview.safetyImplications, (await post("simulate", { change })).body.simulation.impact.safetyImplications,
+        ((await toolSimulatePlan(c as any, OWNER_ID, { tripId: TRIP_ID, ...change })) as any).simulation.impact.safetyImplications];
+      return lines.map((l: string[]) => l.some((x) => /late at night/.test(x)));
+    };
+    assert.deepEqual(await said("Asia/Tokyo", T("01:00")), [false, false, false], "10:00 in Tokyo");
+    assert.deepEqual(await said("Asia/Tokyo", T("14:00")), [true, true, true], "23:00 in Tokyo");
+    assert.deepEqual(await said(null, T("01:00")), [false, false, false]);
   });
 });

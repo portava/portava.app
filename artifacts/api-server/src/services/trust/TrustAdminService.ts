@@ -94,10 +94,11 @@ export async function confirmEvent(
   await applyEventCaps(db, e.user_id, e.event_type, e.severity, eventId).catch(() => {});
 
   // For severe events, set probation
-  if (e.severity === "severe") {
-    const probationEnd = new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString();
-    await setProbation(db, e.user_id, true, probationEnd).catch(() => {});
-  }
+  const probationEnd = e.severity === "severe" ? new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString() : null;
+  if (probationEnd) await setProbation(db, e.user_id, true, probationEnd).catch(() => {});
+
+  // The account may have been restored meanwhile; its finding is dismissed then and must leave nothing behind.
+  if (await takeBackIfDismissed(db, adminId, e.user_id, eventId, probationEnd)) throw new Error("Event is not pending review");
 
   // Recalculate score
   await recalculateTrustScore(db, e.user_id).catch(() => {});
@@ -172,23 +173,25 @@ export async function revokeModerationTrustConsequences(
   try {
     const { data: events, error } = await db
       .from("trust_events")
-      .select("id")
+      .select("id, status")
       .eq("user_id", userId)
       .eq("source_type", "moderation")
-      .in("status", ["applied", "confirmed", "pending_review"]);
+      .in("status", ["applied", "confirmed", "pending_review", "dismissed"]);
     if (error) {
       logger.warn({ err: error, userId }, "revokeModerationTrustConsequences: event read failed — consequences may still stand");
       return { eventsDismissed: 0, capsLifted: 0, incomplete: true };
     }
 
-    const ids = ((events as any[]) ?? []).map((e) => e.id).filter(Boolean);
+    const all = ((events as any[]) ?? []).filter((e) => e.id);
+    const ids = all.filter((e) => e.status !== "dismissed").map((e) => e.id);
+    const dismissedBefore = all.filter((e) => e.status === "dismissed").map((e) => e.id);
+    const { liftCapsBySourceEvents } = await import("./TrustCapService.js");
+    // A limit of a finding that was dismissed before: a confirmation was still being written then. Restoring again frees the account.
+    const left = await liftCapsBySourceEvents(db, dismissedBefore, adminId);
     // Genuinely nothing to reverse. The only path that returns zeroes WITHOUT
     // incomplete, and the one every failure above used to be confused with.
-    if (ids.length === 0) return { eventsDismissed: 0, capsLifted: 0, incomplete: false };
-
-    const { liftCapsBySourceEvents } = await import("./TrustCapService.js");
-    const lift = await liftCapsBySourceEvents(db, ids, adminId);
-    let incomplete = lift.failed;
+    if (ids.length === 0 && left.lifted === 0) return { eventsDismissed: 0, capsLifted: 0, incomplete: left.failed };
+    let incomplete = left.failed;
 
     // The count this function RETURNS is what routes/admin.ts's restore path
     // reports as "the sanction's trust consequences were reversed". It used to
@@ -196,7 +199,7 @@ export async function revokeModerationTrustConsequences(
     // was discarded entirely: neither its error nor its affected-row count was
     // read, so a dismissal that moved nothing still answered "N events
     // dismissed" and the user kept the trust penalty for a lifted ban.
-    const { data: dismissedEvents, error: dismissErr } = await db
+    const { data: dismissedEvents, error: dismissErr } = ids.length === 0 ? { data: [], error: null } : await db
       .from("trust_events")
       .update({ status: "dismissed", reviewed_by: adminId, reviewed_at: new Date().toISOString() })
       .in("id", ids)
@@ -217,6 +220,11 @@ export async function revokeModerationTrustConsequences(
       incomplete = true;
       logger.warn({ userId, selected: ids.length, dismissed: eventsDismissed }, "revokeModerationTrustConsequences: fewer events dismissed than selected");
     }
+
+    // Only now: a confirmation that is under way writes its limit first and then looks whether the event was dismissed.
+    const now = await liftCapsBySourceEvents(db, ids, adminId);
+    if (now.failed) incomplete = true;
+    const lift = { lifted: left.lifted + now.lifted };
 
     // A reversed finding must not leave the user on probation for it.
     await setProbation(db, userId, false, null).catch(() => {});
@@ -311,22 +319,28 @@ export async function adminApplyRestriction(
   const restriction = await applyRestriction(db, {
     userId: targetUserId, restrictionType, reason, expiresAt,
   });
-  await logAdminAction(db, adminId, targetUserId, "apply_restriction", reason,
+  // The same restriction again changed nothing, so nothing is recorded a second time.
+  if (!restriction.already) await logAdminAction(db, adminId, targetUserId, "apply_restriction", reason,
     { restrictionType, expiresAt }, restriction.id);
   return { ok: true, restrictionId: restriction.id };
 }
 
 /** Lift a restriction and log it */
+export class TrustDecisionConflict extends Error {}
+
 export async function adminLiftRestriction(
   db: SupabaseClient,
   adminId: string,
   targetUserId: string,
   restrictionId: string,
   reason: string,
-): Promise<{ ok: boolean }> {
-  await liftRestriction(db, restrictionId, adminId);
+): Promise<{ ok: boolean; stillRestricted?: boolean }> {
+  if (!await liftRestriction(db, restrictionId, adminId, targetUserId)) {
+    throw new TrustDecisionConflict("This restriction is no longer active on the reviewed account.");
+  }
   await logAdminAction(db, adminId, targetUserId, "lift_restriction", reason, {}, restrictionId);
-  return { ok: true };
+  const stillRestricted = await anotherOfTheSameType(db, restrictionId, targetUserId);
+  return stillRestricted === null ? { ok: true } : { ok: true, stillRestricted };
 }
 
 /**
@@ -641,6 +655,7 @@ export async function adminResolveReview(
   reviewId: string,
   resolution: "resolved" | "dismissed",
   notes?: string,
+  requiredType?: "gaming_suspected",
 ): Promise<{ ok: boolean }> {
   // supabase-js RESOLVES on a database error, so an unbound `error` here made an
   // unreadable `trust_reviews` indistinguishable from a review that does not
@@ -665,17 +680,25 @@ export async function adminResolveReview(
   // an action that never took place — a false entry in the one log whose whole
   // purpose is to be trustworthy. Same rule confirmEvent and dismissEvent
   // already apply to their status transitions.
-  const { data: resolved, error: updateErr } = await db.from("trust_reviews").update({
+  let change = db.from("trust_reviews").update({
     status:      resolution,
     resolved_by: adminId,
     resolved_at: new Date().toISOString(),
     notes:       notes ?? null,
-  }).eq("id", reviewId).select("id");
+  }).eq("id", reviewId);
+  if (requiredType) {
+    // Match in the write. The queue may have changed since the moderator opened it.
+    change = change.eq("user_id", r.user_id).eq("review_type", requiredType).in("status", ["open", "in_progress"]);
+  }
+  const { data: resolved, error: updateErr } = await change.select("id");
   if (updateErr) throw new Error(`adminResolveReview: status update failed — ${updateErr.message ?? updateErr.code ?? "db_error"}`);
   // A bodyless UPDATE cannot report affected rows (PostgREST answers 204 with
   // no content-range), so `.select()` is what makes the transition observable
   // at all. Zero rows means the review vanished between the read and the write;
   // auditing a resolution of a row that is not there is the false success.
+  if (requiredType && (!Array.isArray(resolved) || resolved.length !== 1 || resolved[0].id !== reviewId)) {
+    throw new TrustDecisionConflict("This flag is no longer in the review queue.");
+  }
   if (affectedRows(resolved) === 0) {
     logger.warn({ reviewId, adminId, resolution }, "adminResolveReview: update matched no row — no audit written");
     throw new Error("Review not found");
@@ -697,12 +720,12 @@ export async function adminResolveReview(
  */
 export async function getPendingEvents(
   db: SupabaseClient,
-  limit = 50,
+  limit = 50, notAbout?: string, // the administrator who reads: an event of their own account is a colleague's work
 ): Promise<any[]> {
-  const { data, error } = await db
+  const pending = db
     .from("trust_events")
-    .select("id, user_id, event_type, category, delta, severity, source_type, metadata, created_at")
-    .eq("status", "pending_review")
+    .select("id, user_id, event_type, category, delta, severity, source_type, metadata, created_at").eq("status", "pending_review");
+  const { data, error } = await (notAbout ? pending.neq("user_id", notAbout) : pending)
     .order("created_at", { ascending: true })
     .limit(limit);
   if (error) throw new Error(`getPendingEvents: trust_events read failed — ${error.message ?? error.code ?? "db_error"}`);
@@ -722,4 +745,35 @@ export async function getOpenReviews(
     .limit(limit);
   if (error) throw new Error(`getOpenReviews: trust_reviews read failed — ${error.message ?? error.code ?? "db_error"}`);
   return (data as any[]) ?? [];
+}
+
+/**
+ * Takes back what a confirmation wrote when its event was dismissed while it was being written. Whoever restores an
+ * account dismisses first and lifts then, and a confirmation writes first and looks then, so one of the two sees the
+ * other. The probation goes only if it is the one that this confirmation set.
+ */
+async function takeBackIfDismissed(db: SupabaseClient, adminId: string, userId: string, eventId: string, probationEnd: string | null): Promise<boolean> {
+  const { data, error } = await db.from("trust_events").select("status").eq("id", eventId).maybeSingle();
+  if (error) logger.warn({ err: error, eventId }, "confirmEvent: the event could not be read again");
+  if ((data as any)?.status !== "dismissed") return false;
+  const { liftCapsBySourceEvents } = await import("./TrustCapService.js");
+  const lift = await liftCapsBySourceEvents(db, [eventId], adminId);
+  if (lift.failed) logger.error({ eventId, userId }, "confirmEvent: the event was dismissed meanwhile and its limit could not be lifted");
+  if (probationEnd) {
+    const { error: probationErr } = await db.from("trust_profiles")
+      .update({ on_probation: false, probation_ends_at: null, updated_at: new Date().toISOString() })
+      .eq("user_id", userId).eq("probation_ends_at", probationEnd);
+    if (probationErr) logger.error({ err: probationErr, userId }, "confirmEvent: the event was dismissed meanwhile and its probation could not be ended");
+  }
+  await recalculateTrustScore(db, userId).catch(() => {});
+  return true;
+}
+
+/** Whether the person still has an active restriction of the type that was just lifted; null when it cannot be read. */
+async function anotherOfTheSameType(db: SupabaseClient, liftedId: string, userId: string): Promise<boolean | null> {
+  const { data, error } = await db.from("trust_restrictions").select("id, restriction_type, lifted_at, expires_at").eq("user_id", userId);
+  if (error || !Array.isArray(data)) return null;
+  const type = data.find((r: any) => r.id === liftedId)?.restriction_type;
+  if (!type) return null;
+  return data.some((r: any) => r.id !== liftedId && r.restriction_type === type && !r.lifted_at && !(Date.parse(r.expires_at) <= Date.now()));
 }

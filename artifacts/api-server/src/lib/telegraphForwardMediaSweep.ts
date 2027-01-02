@@ -1,3 +1,4 @@
+import { apiShutdown } from "./apiShutdown.js";
 import { boundedServiceFetch } from './boundedServiceFetch.js';
 import { sweepForwardMedia } from '../services/telegraph/forwardAttachments.js';
 import { getServiceClient } from './supabase.js';
@@ -15,7 +16,7 @@ export async function runForwardMediaSweepTick(sc=getServiceClient(boundedServic
 export function startForwardMediaSweep(){
  if(timer)return;
  const gen=++generation;
- const tick=()=>{void runForwardMediaSweepTick().finally(()=>{if(gen===generation){timer=setTimeout(tick,60*60_000);timer.unref?.();}});};
+ const tick=()=>{apiShutdown.job(() => runForwardMediaSweepTick().finally(()=>{if(gen===generation){timer=setTimeout(tick,60*60_000);timer.unref?.();}}));};
  timer=setTimeout(tick,120_000);timer.unref?.();
 }
 export function stopForwardMediaSweep(){generation++;if(timer)clearTimeout(timer);timer=null;}

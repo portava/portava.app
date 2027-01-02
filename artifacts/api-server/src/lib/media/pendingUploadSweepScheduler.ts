@@ -19,7 +19,8 @@
  * no later than `PENDING_UPLOAD_ORPHAN_CUTOFF_MS + PENDING_UPLOAD_SWEEP_INTERVAL_MS`
  * after its slot was reserved, while fewer than `PENDING_UPLOAD_SWEEP_BATCH`
  * slots are abandoned per interval. Past that rate the backlog drains OLDEST
- * FIRST at one batch per interval, and the pass says `more: true` rather than
+ * FIRST at one batch per interval (rows that must be kept do not count towards
+ * it), and the pass says `more: true` rather than
  * reporting a clean run. Until then the bytes are never SERVED to anyone but
  * their owner: `lib/mediaAccess.ts` branch 3a refuses a `post_media` object
  * whose row is not `ready` (§56).
@@ -49,7 +50,7 @@ import {
   sweepAbandonedPendingUploads,
   type PendingUploadSweepResult,
 } from "../../services/media/PendingUploadSweep.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const logger = rootLogger.child({ job: "PendingUploadSweepScheduler" });
 
 /**
@@ -131,12 +132,12 @@ export function startPendingUploadSweepScheduler(
     "PendingUploadSweepScheduler scheduled (no-op until the flag is enabled)",
   );
   _timer = setTimeout(function tick() {
-    void Promise.resolve()
+    apiShutdown.job(() => Promise.resolve()
       .then(runPass)
       .catch((err) => logger.warn({ err }, "pending-upload sweep pass threw"))
       .finally(() => {
         if (generation === _generation) _timer = setTimeout(tick, PENDING_UPLOAD_SWEEP_INTERVAL_MS);
-      });
+      }));
   }, PENDING_UPLOAD_SWEEP_STARTUP_DELAY_MS);
 }
 

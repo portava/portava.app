@@ -15,7 +15,8 @@
 import React, { useCallback } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { BadgeCheck } from 'lucide-react-native';
-import { avatar, color, radius, space } from '../../../theme/tokens.ts';
+import { avatar, color } from '../../../theme/tokens.ts';
+import { voice } from '../../../theme/brand.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import type { MediaProjection } from '../types/media.ts';
 import type { PeopleLensGroup, PeopleLensProjection } from '../types/peopleLens.ts';
@@ -24,6 +25,7 @@ import { useOfflineLens } from '../../../services/media/useOfflineLens.ts';
 import { PerspectiveMosaic } from '../components/PerspectiveMosaic.tsx';
 import { FreshnessBadge } from '../components/FreshnessBadge.tsx';
 import { LensStateView } from '../components/LensStateView.tsx';
+import { PageHead, kit } from '../components/worldKit.tsx';
 
 export interface MediaPeopleScreenProps {
   onOpenMedia?: (media: MediaProjection) => void; /** §14 People entry context — preferred over onOpenMedia (census-media §19). */ onOpenPerson?: (group: PeopleLensGroup, media: MediaProjection) => void;
@@ -39,22 +41,24 @@ export function MediaPeopleScreen({ onOpenMedia, onOpenPerson }: MediaPeopleScre
 
   if (state.status !== 'ready' || !state.data) {
     return (
-      <LensStateView
+      <ScrollView contentContainerStyle={kit.page} showsVerticalScrollIndicator={false}>
+      <PageHead title="Seen by your people" label="People" max={72} />
+      <LensStateView inline
         status={state.status === 'idle' ? 'loading' : state.status}
-        title="Nothing from your people yet"
-        message="Perspectives from people you follow, your Trip Crew, and Shared Moments will appear here."
+        title={state.status === 'error' ? undefined : 'Nothing from your people yet'}
+        message={state.status === 'error' ? undefined : 'Perspectives from people you follow, your Trip Crew, and Shared Moments will appear here.'}
         onRetry={reload}
       />
+      </ScrollView>
     );
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      {cachedLabel ? <Text style={styles.intro}>{cachedLabel} — your Trip Crew only</Text> : null}
-      <Text style={styles.intro}>
-        From people you follow and your Trip Crew. Sharing a photo never reveals someone&apos;s precise
-        live location.
-      </Text>
+    <ScrollView contentContainerStyle={kit.page} showsVerticalScrollIndicator={false}>
+      <PageHead title="Seen by your people" label="People" max={72}
+        line="From people you follow and your Trip Crew. Sharing a photo never reveals someone&apos;s precise live location.">
+        {cachedLabel ? <Text style={kit.line}>{cachedLabel}, your Trip Crew only</Text> : null}
+      </PageHead>
       {state.data.people.map((group) => (
         <PeopleGroupSection
           key={group.contributor.id}
@@ -84,22 +88,21 @@ function PeopleGroupSection({
         {avatarImageUri(c.avatarUrl) ? (
           <CachedImage source={{ uri: avatarImageUri(c.avatarUrl) ?? undefined }} style={styles.avatar} resizeMode="cover" fallbackBg={color.mute} />
         ) : (
-          <View style={[styles.avatar, styles.avatarFallback]} />
+          <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.initial}>{c.displayName.charAt(0).toUpperCase()}</Text></View>
         )}
-        <View style={{ flex: 1 }}>
+        <View style={styles.words}>
           <View style={styles.nameRow}>
-            <Text style={styles.name} numberOfLines={1}>
+            <Text style={styles.name} numberOfLines={2}>
               {c.displayName}
             </Text>
-            {c.verified ? <BadgeCheck size={15} color="#3DD6C4" strokeWidth={2.4} /> : null}
+            {c.verified ? <View accessible accessibilityRole="image" accessibilityLabel="Verified"><BadgeCheck size={20} color={color.onInk} strokeWidth={2.4} /></View> : null}
           </View>
-          <Text style={styles.meta} numberOfLines={1}>
+          <View style={styles.facts}><Text style={styles.meta}>
             {relationLabel ??
               c.trustLabel ??
               `${perspectiveCount} ${perspectiveCount === 1 ? 'perspective' : 'perspectives'}`}
-          </Text>
+          </Text><FreshnessBadge freshness={group.freshness} /></View>
         </View>
-        <FreshnessBadge freshness={group.freshness} />
       </View>
       <PerspectiveMosaic media={group.media} onOpen={onOpenMedia} />
     </View>
@@ -107,18 +110,14 @@ function PeopleGroupSection({
 }
 
 const styles = StyleSheet.create({
-  content: { paddingVertical: space.lg, gap: space.xl, paddingBottom: space.xxxl },
-  intro: { color: color.onInkMute, fontSize: 13, lineHeight: 18, paddingHorizontal: space.lg },
-  group: { gap: space.sm },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-  },
-  avatar: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: '#22221E' },
-  avatarFallback: { backgroundColor: '#2C2C27' },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  name: { color: color.onInk, fontSize: 15, fontWeight: '800', letterSpacing: -0.3 },
-  meta: { color: color.onInkMute, fontSize: 12, fontWeight: '600', marginTop: 1 },
+  group: { gap: 16 },
+  header: { ...kit.inset, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: { width: avatar.s64, height: avatar.s64, borderRadius: avatar.s64 / 2, backgroundColor: '#22221E' },
+  avatarFallback: { backgroundColor: '#2C2C27', alignItems: 'center', justifyContent: 'center' },
+  initial: { ...voice.section, color: color.onInk },
+  words: { flex: 1, gap: 2 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  name: { ...voice.section, color: color.onInk, flexShrink: 1 },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 2 },
+  meta: { color: color.onInkMute, fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25 },
 });

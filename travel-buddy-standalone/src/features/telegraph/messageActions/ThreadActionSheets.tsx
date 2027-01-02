@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { editThreadMessage, type Message } from '../../../services/messaging.ts';
-import type { SearchHit } from '../types/index.ts';
+import { closeThenRun } from '../../../lib/deferredNavigate.ts';
 import { EditMessageSheet } from './EditMessageSheet.tsx';
 import { EditHistorySheet } from './EditHistorySheet.tsx';
 import { AskConversationSheet } from '../ask/AskConversationSheet.tsx';
@@ -36,7 +36,8 @@ export interface ThreadActionSheetsProps {
   onCloseHistory: () => void;
   askVisible: boolean;
   onCloseAsk: () => void;
-  onOpenAskHit?: (hit: SearchHit) => void;
+  /** A message found by a question, opened once the sheet is away. */
+  onOpenAskHit?: (messageId: string) => void;
 }
 
 export function ThreadActionSheets({
@@ -45,6 +46,7 @@ export function ThreadActionSheets({
   return (
     <>
       <EditMessageSheet
+        key={editing?.id ?? ''} // two messages can say the same; the text typed for one is not for the other
         visible={!!editing && !!threadId}
         initialBody={editing?.body ?? ''}
         onClose={onCloseEdit}
@@ -69,7 +71,7 @@ export function ThreadActionSheets({
         visible={askVisible && !!threadId}
         threadId={threadId}
         onClose={onCloseAsk}
-        onOpenMessage={onOpenAskHit}
+        onOpenMessage={onOpenAskHit ? (hit) => closeThenRun(onCloseAsk, () => onOpenAskHit(hit.messageId)) : undefined}
       />
     </>
   );

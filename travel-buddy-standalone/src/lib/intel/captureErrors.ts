@@ -16,11 +16,18 @@
  *     an option that maps to no claim). Sending it again sends the same thing.
  *
  * Everything else — a db_error, a 5xx, a dropped connection — may succeed on a
- * retry, and says so.
+ * retry, and says so. When nobody knows whether the write arrived (`unconfirmed`),
+ * it does not say that it was not sent; the server counts a repetition once.
  */
+import { errorCopy } from '../errorCopy.ts';
+
 export interface IntelWriteFailure {
   code?: string;
   error?: string;
+  /** Why something that has changed meanwhile was refused (409). */
+  reason?: string;
+  /** It left the phone and no usable answer came. */
+  unconfirmed?: boolean;
 }
 
 export interface IntelWriteErrorCopy {
@@ -35,16 +42,21 @@ export function isConsentRefusal(f: IntelWriteFailure): boolean {
 
 export type IntelWriteAction = 'send' | 'propose' | 'record' | 'submit';
 
-const PAST: Record<IntelWriteAction, string> = { send: 'sent', propose: 'proposed', record: 'recorded', submit: 'submitted' };
+const PAST: Record<IntelWriteAction, string> = { send: 'sent', propose: 'sent to be checked', record: 'saved', submit: 'sent' };
 
 export function intelWriteErrorCopy(f: IntelWriteFailure, action: IntelWriteAction): IntelWriteErrorCopy {
-  if (f.code === 'feature_disabled') return { message: 'Capture is turned off right now.', retryable: false };
+  if (f.code === 'feature_disabled') return { message: 'Sharing what a place is like is turned off right now.', retryable: false };
   if (f.error === 'not_configured') return { message: 'Not connected.', retryable: false };
   if (isConsentRefusal(f)) {
-    return { message: 'Turn on Intelligence Contributions in Settings → Live intel prompts to share.', retryable: false };
+    return { message: 'Turn on Intelligence Contributions in Settings, under Live intel prompts, to share this.', retryable: false };
   }
-  if (f.code === 'forbidden') return { message: 'Only a Portava reviewer can do this.', retryable: false };
+  if (f.code === 'forbidden') return { message: 'Only a Rumazi reviewer can do this.', retryable: false };
   if (f.code === 'invalid_payload') return { message: `This can’t be ${PAST[action]} as it is.`, retryable: false };
+  if (f.code === 'conflict') { // the server says what is true now
+    const said = f.reason === 'claim_over' || f.reason === 'other_answer_stands' || f.reason === 'already_live';
+    return { message: errorCopy(said ? f.error : undefined, 'This has changed in the meantime. Open it again to see how it is now.'), retryable: false };
+  }
   if (f.code === 'not_found') return { message: 'We couldn’t find this any more.', retryable: false };
-  return { message: `Couldn’t ${action} — tap to try again.`, retryable: true };
+  if (f.unconfirmed) return { message: 'We could not confirm this. Check your connection, then tap to try again.', retryable: true };
+  return { message: `This could not be ${PAST[action]}. Tap to try again.`, retryable: true };
 }

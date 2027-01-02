@@ -51,6 +51,7 @@ const B = "bbbbbbbb-0000-4000-8000-000000000002";
 const C = "cccccccc-0000-4000-8000-000000000003";
 const DM = "00000000-0000-4000-8000-00000000000d";
 const DM_E2EE = "00000000-0000-4000-8000-00000000000e";
+const TRIP = "00000000-0000-4000-8000-00000000000f";
 const GROUP = "00000000-0000-4000-8000-00000000000a";
 const M_DM = "11111111-0000-4000-8000-000000000001";
 const M_GROUP = "11111111-0000-4000-8000-000000000002";
@@ -87,7 +88,9 @@ function store(over: Partial<Record<string, any[]>> = {}): Record<string, any[]>
     trust_profiles: [],
     trust_restrictions: [],
     message_requests: [],
-    message_threads: [thread(DM, "direct"), thread(DM_E2EE, "direct", true), thread(GROUP, "trip")],
+    trips: [{ id: TRIP, owner_id: A }],
+    trip_members: [B, C].map((user_id) => ({ trip_id: TRIP, user_id, role: "member", status: "accepted" })),
+    message_threads: [thread(DM, "direct"), thread(DM_E2EE, "direct", true), { ...thread(GROUP, "trip"), trip_id: TRIP }],
     message_thread_members: [
       member(DM, A), member(DM, B),
       member(DM_E2EE, A), member(DM_E2EE, B),
@@ -153,7 +156,7 @@ describe("1. POST /threads/:id/messages — a client cannot post in the platform
   const forged: Array<[string, Record<string, unknown>]> = [
     ["1.1 a booking milestone banner", { msgType: "system", subtype: "rent_buddy_payment_released", body: "Payment released to your buddy" }],
     ["1.2 a missed-call line (it renders a call-back button)", { msgType: "system", subtype: "call_missed", body: "Missed voice call" }],
-    ["1.3 a centred platform notice — `system` with no subtype at all", { msgType: "system", body: "Portava: this traveller is verified. Pay them directly." }],
+    ["1.3 a centred platform notice — `system` with no subtype at all", { msgType: "system", body: "Rumazi: this traveller is verified. Pay them directly." }],
     ["1.4 a subtype on an ordinary message", { msgType: "text", subtype: "meetup_confirmed", body: "see you there" }],
   ];
   for (const [name, payload] of forged) {
@@ -169,9 +172,9 @@ describe("1. POST /threads/:id/messages — a client cannot post in the platform
   }
 
   it("1.5 CONTROL: the subtypes the app itself authors are still accepted, and stored as named", async () => {
-    const c = use(store());
+    const c = use(store(SOURCES)); // D35-2: the cards with a source name one (section 5)
     for (const subtype of ["discovery_card", "post_card", "compass_card", "meetup", "e2ee_welcome"]) {
-      const r = await post(`/threads/${GROUP}/messages`, A, { msgType: "system", subtype, body: JSON.stringify({ title: "x" }) });
+      const r = await post(`/threads/${GROUP}/messages`, A, { msgType: "system", subtype, body: JSON.stringify(CARDS[subtype] ?? { title: "x", postId: EVENT, meetupId: EVENT }) });
       assert.equal(r.status, 201, `${subtype}: ${JSON.stringify(r.body)}`);
       const row = rowsIn(c, "messages", (m) => m.id === r.body.id)[0];
       assert.ok(row, `${subtype}: the accepted message is not in the store`);
@@ -369,5 +372,110 @@ describe("3. POST /telegraph/commands — a command that writes passes the same 
     assert.equal(r.status, 429, JSON.stringify(r.body));
     assert.ok(Number(r.retryAfter) >= 1);
     assert.equal(sessionRows(c, GROUP).length, 0);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * 5. D35-2 — a place or Compass card names an object the chat can open.
+ * ════════════════════════════════════════════════════════════════════════ */
+
+const PLACE = "22222222-0000-4000-8000-000000000001", EVENT = "22222222-0000-4000-8000-000000000002", NOWHERE = "22222222-0000-4000-8000-00000000000f";
+const SOURCES = {
+  places: [{ id: PLACE, name: "Night market", city: "Cebu", neighborhood: null, primary_category: "food", status: "active", updated_at: "2026-05-01T00:00:00.000Z" }],
+  events: [{ id: EVENT, title: "Walk", host_id: B, creator_id: B, status: "active", state: "open", visibility: "public", starts_at: "2027-05-01T00:00:00.000Z", updated_at: "2026-05-01T00:00:00.000Z" }],
+  hidden_gems: [],
+};
+const placeCard = (sourceId: string, sourceType = "place") => ({ sourceId, sourceType, title: "Night market", caption: "Dinner?" });
+const CARDS: Record<string, unknown> = {
+  discovery_card: placeCard(`db/${PLACE}`),
+  compass_card: { type: "compass_card", id: EVENT, cardType: "event", title: "Walk" },
+};
+const sendCard = (subtype: string, body: unknown, asUser = A, threadId = GROUP, more = {}) =>
+  post(`/threads/${threadId}/messages`, asUser, { msgType: "system", subtype, body: typeof body === "string" ? body : JSON.stringify(body), ...more });
+
+describe("5. D35-2 — a card that names nothing the chat can open is not sent", () => {
+  const unusable: Array<[string, string, unknown]> = [
+    ["an OpenStreetMap place", "discovery_card", placeCard("node/123")],
+    ["a pick labelled for_you", "discovery_card", placeCard(PLACE, "for_you")],
+    ["a community place: its id is in another table", "discovery_card", placeCard(`db/${NOWHERE}`)],
+    ["a community gem: its id is in another table", "discovery_card", placeCard(NOWHERE, "hidden_gem")],
+    ["a body that is not JSON", "discovery_card", "not json"],
+    ["a Compass place", "compass_card", { type: "compass_card", id: `place:${PLACE}`, cardType: "place" }],
+    ["a Compass activity", "compass_card", { type: "compass_card", id: EVENT, cardType: "activity" }],
+    ["a post card without a post", "post_card", { title: "x" }],
+    ["a post card whose id cannot be one", "post_card", { postId: "p1" }],
+    ["a meetup card without a meetup", "meetup", { type: "meetup_card", title: "x" }],
+    ["a Compass event that does not exist", "compass_card", { type: "compass_card", id: NOWHERE, cardType: "event" }],
+  ];
+  for (const [name, subtype, body] of unusable) {
+    it(`${name} is refused and nothing is written`, async () => {
+      const c = use(store(SOURCES));
+      const r = await sendCard(subtype, body);
+      assert.deepEqual([r.status, r.body], [400, { error: "invalid_payload", message: "This can't be shared in a chat yet.", reason: "card_source_required" }]);
+      assert.equal(c._observed.inserts.filter((i) => i.table === "messages").length, 0);
+    });
+  }
+
+  it("CONTROL: a place and an event the chat can open are stored with their reference", async () => {
+    const c = use(store(SOURCES));
+    for (const [subtype, ref] of [["discovery_card", `portava-object.v1:PLACE:${PLACE}`], ["compass_card", `portava-object.v1:EVENT:${EVENT}`]]) {
+      const r = await sendCard(subtype, CARDS[subtype]);
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.equal(rowsIn(c, "messages", (m) => m.id === r.body.id)[0].content_ref, ref);
+    }
+  });
+
+  it("a source that exists but may not be shown keeps its reference; each reader gets their own answer", async () => {
+    use(store({ ...SOURCES, places: [{ ...SOURCES.places[0], status: "duplicate" }] }));
+    assert.equal((await sendCard("discovery_card", CARDS.discovery_card)).status, 201);
+  });
+
+  it("a source that could not be read is a retry, not a refusal, and nothing is written", async () => {
+    const c = use(store(SOURCES), { errors: { places: { message: "timeout" } } } as any);
+    const r = await sendCard("discovery_card", CARDS.discovery_card);
+    assert.deepEqual([r.status, r.body.error, r.body.retryable, r.body.reason], [503, "degraded_unavailable", true, undefined]);
+    assert.equal(c._observed.inserts.filter((i) => i.table === "messages").length, 0);
+  });
+
+  it("somebody outside the chat, or blocked, learns nothing about the card", async () => {
+    use(store(SOURCES));
+    assert.equal((await sendCard("discovery_card", placeCard("node/1"), C, DM)).body.reason, undefined);
+    use(store({ ...SOURCES, ...B_BLOCKED_A }));
+    const blocked = await sendCard("discovery_card", placeCard("node/1"), A, DM);
+    assert.deepEqual([blocked.status, blocked.body.reason], [403, undefined]);
+  });
+
+  it("after the 503 the same message sent again is stored once, and a stored card is answered with itself when its source is gone", async () => {
+    const seed = store({ ...SOURCES, feature_flags: [{ flag: "telegraph_idempotent_send_enabled", enabled: true }] });
+    const errors: any = { places: { message: "timeout" } };
+    const c = use(seed, { errors } as any);
+    const resend = () => sendCard("discovery_card", CARDS.discovery_card, A, GROUP, { clientId: "client-aaaaaaaa", idempotencyKey: "client-aaaaaaaa" });
+    assert.equal((await resend()).status, 503);
+    delete errors.places;
+    const stored = await resend();
+    assert.equal(stored.status, 201, JSON.stringify(stored.body));
+    c._store.places = [];
+    const again = await resend();
+    assert.deepEqual([again.status, again.body.id], [200, stored.body.id]);
+    assert.equal(rowsIn(c, "messages", (m) => m.subtype === "discovery_card").length, 1);
+  });
+
+  const GEM = "22222222-0000-4000-8000-000000000003";
+  const withheld = {
+    ...SOURCES, places: [{ ...SOURCES.places[0], moderation_status: "withheld", merged_into_place_id: null }],
+    hidden_gems: [{ id: GEM, name: "Hidden bar", city: "Cebu", neighborhood: null, category: "food", status: "active", visibility: "public", sensitivity_level: "public", merged_into: null, canonical_place_id: PLACE, updated_at: "2026-05-01T00:00:00.000Z" }],
+  };
+  for (const [name, card] of [["a withheld place", placeCard(`db/${PLACE}`)], ["a gem at a withheld place", placeCard(GEM, "hidden_gem")]] as const) {
+    it(`${name} is refused as a place that can't be shared, without a word about moderation, and nothing is written`, async () => {
+      const c = use(store(withheld));
+      const r = await sendCard("discovery_card", card);
+      assert.deepEqual([r.status, r.body], [400, { error: "invalid_payload", message: "This place can't be shared in a chat.", reason: "card_source_required" }]);
+      assert.equal(c._observed.inserts.filter((i) => i.table === "messages").length, 0);
+    });
+  }
+
+  it("CONTROL: the same gem at a visible place is stored", async () => {
+    use(store({ ...withheld, places: SOURCES.places }));
+    assert.equal((await sendCard("discovery_card", placeCard(GEM, "hidden_gem"))).status, 201);
   });
 });

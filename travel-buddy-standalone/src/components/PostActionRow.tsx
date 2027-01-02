@@ -3,7 +3,7 @@
  * action row (Stamp, Comment, Share, Save, More) per the icon-spacing spec.
  *
  * PostActionGroup treats an icon + optional counter as one pressable unit:
- * a fixed 4px internal gap, a single accessibility label (action name plus
+ * a fixed 5px internal gap, a single accessibility label (action name plus
  * the *exact* count, never the abbreviated one), and a >=44x44 touch target
  * via hitSlop (so the visual chrome stays compact while the tap area meets
  * the minimum).
@@ -25,7 +25,8 @@
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { color, icon as iconToken, type as t } from '../theme/tokens.ts';
+import { icon as iconToken } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
 import { formatCompactCount, actionAccessibilityLabel } from '../lib/counterFormat.ts';
 import { computeActionGap } from '../lib/actionRowGap.ts';
 
@@ -35,9 +36,9 @@ import { computeActionGap } from '../lib/actionRowGap.ts';
  * the two custom icon families need `ActionStampIcon` / `ActionShareIcon` from
  * components/ui/ActionRowIcon.tsx to render at the same *visible* size.
  */
-export const POST_ACTION_ICON_SIZE = iconToken.s20;
+export const POST_ACTION_ICON_SIZE = iconToken.s24;
 export const POST_ACTION_MIN_TOUCH = 44;
-const INTERNAL_GAP = 4;
+const INTERNAL_GAP = 5;
 /**
  * hitSlop padding so a POST_ACTION_ICON_SIZE icon reaches the 44x44 minimum
  * touch target without inflating the visual layout box.
@@ -62,7 +63,7 @@ export interface PostActionItemConfig {
   onPress?: () => void;
   disabled?: boolean;
   testID?: string;
-  /** Counter text color; icon color is the caller's responsibility (passed via `icon`). */
+  /** Counter text color: ink unless the viewer took the action. The icon's color is the caller's (passed via `icon`). */
   tint?: string;
 }
 
@@ -73,7 +74,7 @@ export function PostActionGroup({
   onPress,
   disabled,
   testID,
-  tint = color.mute,
+  tint = brand.ink,
 }: Omit<PostActionItemConfig, 'key'>) {
   const showCount = !!count && count > 0;
   return (
@@ -154,6 +155,6 @@ const styles = StyleSheet.create({
     gap: INTERNAL_GAP,
     minHeight: POST_ACTION_ICON_SIZE,
   },
-  pressed: { opacity: 0.6 },
-  count: { ...t.small, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  pressed: { opacity: 0.6, transform: [{ scale: 0.975 }] },
+  count: { fontSize: 14, lineHeight: 18, fontWeight: '800', letterSpacing: -0.2, fontVariant: ['tabular-nums'] },
 });

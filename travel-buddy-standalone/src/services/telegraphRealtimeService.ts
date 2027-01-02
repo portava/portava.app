@@ -11,12 +11,12 @@
  *   - Polling remains the source of truth. This service is an *enhancement*: if
  *     the stream cannot connect, status flips to 'polling' and consumers simply
  *     keep their existing poll loops. Nothing breaks when realtime is down.
- *   - Reconnects with exponential backoff (capped). Each consumer subscribes
+ *   - Reconnects with exponential backoff (capped, partly random). Each consumer subscribes
  *     once; the underlying connection is reference-counted and shared.
  */
 
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts';
-import { cursorHeaderValue } from '../features/telegraph/connection/sequenceCursorStore.ts';
+import { cursorHeaderValue } from '../features/telegraph/connection/sequenceCursorStore.ts'; import { READ_ANSWER_MS } from '../lib/answerWithin.ts';
 
 export type TelegraphEventType =
   | 'thread.updated'
@@ -33,7 +33,7 @@ export type TelegraphEventType =
   | 'message.delivered'
   | 'request.created'
   | 'request.accepted'
-  | 'request.declined'
+  | 'request.declined' | 'request.cancelled'
   | 'user.blocked'
   | 'call.incoming'
   | 'call.accepted'
@@ -68,8 +68,8 @@ type StatusListener = (status: RealtimeStatus) => void;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
 /** After this many consecutive failures we surface 'polling' to consumers. */
-const POLLING_AFTER_FAILURES = 2;
-
+const POLLING_AFTER_FAILURES = 2; /** Three of the server's signs of life, which it sends every 25 seconds. */ const SILENCE_MS = 75_000;
+const appState = () => (require('react-native') as typeof import('react-native')).AppState; // not above, so that Node tests can load this module
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
@@ -85,7 +85,7 @@ class TelegraphRealtime {
   private started = false;
   private stopped = false;
   private generation = 0;
-  private viewerId: string | null = null;
+  private viewerId: string | null = null; private sentBackAt = -Infinity; private limit?: ReturnType<typeof setTimeout>; private limitMs = 0; private front?: { remove?: () => void };
 
   /** Called synchronously by session ownership changes, before cache cleanup. */
   setViewer(viewerId: string | null) {
@@ -99,8 +99,8 @@ class TelegraphRealtime {
     this.setStatus('idle');
     if (viewerId && this.eventListeners.size > 0) this.ensureStarted();
   }
-
-
+  /** Without a word from the server within `ms` the connection counts as lost. Only in front: the time starts anew on the return. */
+  private expectWithin(ms: number, generation: number) { clearTimeout(this.limit); this.limitMs = ms; if (appState().currentState !== 'background') this.limit = setTimeout(() => this.handleDisconnect(generation), ms); }
   /** Subscribe to realtime events. Starts the connection on first subscriber. */
   subscribe(listener: EventListener): () => void {
     this.eventListeners.add(listener);
@@ -151,7 +151,7 @@ class TelegraphRealtime {
   private retireConnection(): number {
     const generation = ++this.generation;
     const xhr = this.xhr;
-    this.xhr = null;
+    this.xhr = null; clearTimeout(this.limit); this.front?.remove?.(); this.front = undefined;
     if (xhr) {
       xhr.onreadystatechange = null;
       xhr.onerror = null;
@@ -201,7 +201,7 @@ class TelegraphRealtime {
       const seqCursors = cursorHeaderValue(); if (seqCursors) xhr.setRequestHeader('X-Telegraph-Sequence-Cursors', seqCursors);
 
       xhr.onreadystatechange = () => {
-        if (!this.isCurrent(generation) || this.xhr !== xhr) return;
+        if (!this.isCurrent(generation) || this.xhr !== xhr) return; if (xhr.readyState >= 2 && xhr.status === 200) this.expectWithin(SILENCE_MS, generation);
         if (xhr.readyState >= 2 && xhr.status === 200 && this.status !== 'open') {
           this.failureCount = 0;
           this.setStatus('open');
@@ -216,7 +216,7 @@ class TelegraphRealtime {
       };
       xhr.onerror = () => this.handleDisconnect(generation);
       xhr.ontimeout = () => this.handleDisconnect(generation);
-      xhr.send();
+      this.expectWithin(READ_ANSWER_MS, generation); this.front = appState().addEventListener('change', state => { if (state === 'active') this.expectWithin(this.limitMs, generation); else if (state === 'background') clearTimeout(this.limit); }); xhr.send();
     } catch {
       this.handleDisconnect(generation);
     }
@@ -286,7 +286,7 @@ class TelegraphRealtime {
    * Reconnect immediately after a server-initiated close (access.revoked or
    * max-age reconnect signal).  Resets the failure counter so the connection
    * is not mis-classified as a persistent failure, and bypasses the backoff
-   * timer so the fresh auth token is sent without delay.
+   * timer so the fresh auth token is sent without delay; but only once in a while (AT_ONCE_EVERY_MS).
    */
   private immediateReconnect(generation: number) {
     if (!this.isCurrent(generation)) return;
@@ -298,8 +298,8 @@ class TelegraphRealtime {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    // Small delay to let the server fully flush before we reconnect.
-    this.scheduleReconnect(retiredGeneration, 100);
+    const now = Date.now(), again = Math.abs(now - this.sentBackAt) < AT_ONCE_EVERY_MS; this.sentBackAt = now; // Small delay to let the server fully flush before we reconnect.
+    this.scheduleReconnect(retiredGeneration, again ? partlyRandom(2 * RECONNECT_BASE_MS) : 100);
   }
 
   private handleDisconnect(generation: number) {
@@ -315,10 +315,10 @@ class TelegraphRealtime {
 
   private scheduleReconnect(generation: number, immediateDelay?: number) {
     if (!this.isCurrent(generation) || this.reconnectTimer) return;
-    const delay = immediateDelay ?? Math.min(
+    const delay = immediateDelay ?? partlyRandom(Math.min(
       RECONNECT_BASE_MS * 2 ** Math.min(this.failureCount, 5),
       RECONNECT_MAX_MS,
-    );
+    ));
     const timer = setTimeout(() => {
       if (!this.isCurrent(generation) || this.reconnectTimer !== timer) return;
       this.reconnectTimer = null;
@@ -329,3 +329,14 @@ class TelegraphRealtime {
 }
 
 export const telegraphRealtime = new TelegraphRealtime();
+
+/**
+ * A server may send a stream back at once, for a fresh token. A phone whose clock is slow takes its old token for fresh
+ * and would be sent back again and again until the token is really over. So within this time the second one waits.
+ */
+const AT_ONCE_EVERY_MS = 10_000;
+
+/** Between half of the wait and all of it: phones that lost their streams together do not come back together. */
+function partlyRandom(ms: number): number {
+  return Math.round(ms * (1 + Math.random()) / 2);
+}

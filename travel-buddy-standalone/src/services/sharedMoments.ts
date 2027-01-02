@@ -55,14 +55,19 @@ export async function inviteToSharedMoment(id: string, userId: string, originMed
 export function respondToSharedMomentInvite(id: string, response: 'accept' | 'decline'): Promise<boolean> {
   return request<{ ok: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/respond`, { method: 'POST', body: JSON.stringify({ response }) }).then((v) => v?.ok === true);
 }
-export function requestToJoinSharedMoment(id: string): Promise<boolean> {
-  return request<{ ok: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/request`, { method: 'POST' }).then((v) => v?.ok === true);
+export function requestToJoinSharedMoment(id: string): Promise<string | null> {
+  return request<{ ok: boolean; status?: string }>(`/api/shared-moments/${encodeURIComponent(id)}/request`, { method: 'POST' }).then((v) => (v?.ok === true ? v.status ?? 'requested' : null)); // where they stand now: an invitation, or the organiser's yes, may have come first
 }
 export function respondToSharedMomentJoinRequest(id: string, userId: string, response: 'accept' | 'decline'): Promise<boolean> {
   return request<{ ok: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/requests/${encodeURIComponent(userId)}/respond`, { method: 'POST', body: JSON.stringify({ response }) }).then((v) => v?.ok === true);
 }
 export function leaveSharedMoment(id: string): Promise<boolean> {
   return request<{ ok: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/leave`, { method: 'POST' }).then((v) => v?.ok === true);
+}
+/** Leaves, and takes back what one added. `left`: an older server that does not know the second half. */
+export async function leaveAndTakeBack(id: string): Promise<'done' | 'left' | 'failed'> {
+  const answer = await request<{ ok: boolean; takenBack?: boolean }>(`/api/shared-moments/${encodeURIComponent(id)}/leave`, { method: 'POST', body: JSON.stringify({ takeBack: true }) });
+  return answer?.ok !== true ? 'failed' : answer.takenBack === true ? 'done' : 'left';
 }
 export function archiveSharedMoment(id: string): Promise<boolean> {
   return request<{ moment: SharedMoment }>(`/api/shared-moments/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status: 'archived' }) }).then(Boolean);
@@ -91,7 +96,7 @@ export function getSharedMomentFeed(id: string, cursor?: string): Promise<{ item
 // ════════════════════════════════════════════════════════════════════════════
 
 export type MomentReadCode = 'not_member' | 'not_found' | 'forbidden' | 'degraded_unavailable' | 'unauthorized' | 'unavailable' | 'network' | 'server';
-export type MomentRead<T> = { ok: true; data: T } | { ok: false; code: MomentReadCode; message: string };
+export type MomentRead<T> = { ok: true; data: T } | { ok: false; code: MomentReadCode; message: string; /** Closed to them, and they are still in it: they may leave it. */ canLeave?: true };
 
 const MOMENT_READ_FALLBACK: Record<MomentReadCode, string> = {
   not_member: 'Join this Moment to view it.',
@@ -116,10 +121,10 @@ async function momentRead<T>(path: string, pick: (body: any) => T | null, init?:
     if (!res.ok) {
       const code = body?.error;
       const known: MomentReadCode | null = code === 'not_member' || code === 'not_found' || code === 'forbidden' || code === 'degraded_unavailable' ? code : null;
-      return failWith(known ?? (res.status === 401 ? 'unauthorized' : res.status === 404 ? 'not_found' : 'server'), body?.message);
+      return { ...failWith(known ?? (res.status === 401 ? 'unauthorized' : res.status === 404 ? 'not_found' : 'server'), body?.message), ...(body?.canLeave === true ? { canLeave: true as const } : {}) } as MomentRead<T>;
     }
     const data = body === null ? null : pick(body);
-    return data === null ? failWith('server', 'The server answered in a shape this app does not understand.') : { ok: true, data };
+    return data === null ? failWith('server', 'The answer could not be read. Please try again.') : { ok: true, data };
   } catch {
     return failWith('network');
   }
@@ -153,6 +158,11 @@ export function getSharedMomentPreview(id: string): Promise<MomentRead<SharedMom
 export interface SharedMomentInvite { moment: SharedMomentPreview['moment']; invitedBy: string | null; invitedAt: string | null }
 export function listMySharedMomentInvites(): Promise<MomentRead<SharedMomentInvite[]>> {
   return momentRead('/api/me/shared-moment-invites', (b) => (Array.isArray(b?.invites) ? b.invites : null));
+}
+
+/** Moments that a block with their owner closed while the person is still in them. Only the id: they can go there and leave. */
+export function listClosedSharedMoments(): Promise<MomentRead<Array<{ id: string }>>> {
+  return momentRead('/api/me/closed-shared-moments', (b) => (Array.isArray(b?.closed) ? b.closed : null));
 }
 
 export interface SharedMomentJoinRequest { userId: string; handle: string | null; name: string | null; avatarUrl: string | null; requestedAt: string | null }

@@ -27,12 +27,14 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/mediaPendingUploadRule.test.ts
  */
+import { OBJECT_MISSING } from "./helpers/storageAddress.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { MAX_RESUMABLE_PARTS } from "../lib/postcardMediaTransport.js";
 import {
   sweepAbandonedPendingUploads,
   renewPendingSlot,
@@ -50,10 +52,10 @@ const PATH = `${OWNER}/${POST}/${MEDIA}.mp4`;
 
 type Row = Record<string, unknown>;
 
-function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAgo?: number; listFails?: boolean }) {
+function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAgo?: number; listFails?: boolean; omit?: string; holdAtClaim?: boolean }) {
   const rows: Row[] = [{
     id: MEDIA, user_id: OWNER, post_id: POST, storage_path: PATH, storage_bucket: "post-media",
-    mime_type: "video/mp4", processing_status: "pending",
+    mime_type: "video/mp4", processing_status: "pending", moderation_status: "pending",
     created_at: new Date(NOW - opts.reservedMinAgo * MIN).toISOString(),
     updated_at: new Date(NOW - (opts.renewedMinAgo ?? opts.reservedMinAgo) * MIN).toISOString(),
   }];
@@ -78,6 +80,7 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
       update: (patch: Row) => { op = { kind: "update", patch }; return b; },
       eq: (c: string, v: unknown) => { preds.push((r) => r[c] === v); return b; },
       is: (c: string, v: unknown) => { preds.push((r) => (r[c] ?? null) === v); return b; },
+      in: (c: string, vs: unknown[]) => { preds.push((r) => vs.includes(r[c])); return b; },
       lt: (c: string, v: string) => { preds.push((r) => String(r[c]) < v); return b; },
       order: () => b,
       limit: () => b,
@@ -87,16 +90,25 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
     return b;
   }
   const storage = {
+    getBucket: async (id: string) => ({ data: { id }, error: null }),
     from: () => ({
-      async remove(paths: string[]) { for (const p of paths) objects.delete(p); return { data: paths, error: null }; },
-      async list(folder: string) {
+      async remove(paths: string[]) {
+        const removed = paths.filter(p => p !== opts.omit && objects.delete(p));
+        return { data: removed.map(name => ({ name })), error: null };
+      },
+      async info(name: string) {
+        return objects.has(name) ? { data: { name }, error: null } : { data: null, error: OBJECT_MISSING };
+      },
+      async list(folder: string, o: { limit?: number } = {}) {
         if (opts.listFails) return { data: null, error: { message: "listing unavailable" } };
         const prefix = `${folder}/`;
-        return {
-          data: [...objects.entries()].filter(([k]) => k.startsWith(prefix))
-            .map(([k, t]) => ({ name: k.slice(prefix.length), updated_at: t, created_at: t, metadata: { size: 4 } })),
-          error: null,
-        };
+        // As Storage lists: the names directly below the folder, a subfolder as one entry without times or size.
+        const found = new Map<string, unknown>();
+        for (const [k, t] of objects) if (k.startsWith(prefix)) {
+          const [name, ...deeper] = k.slice(prefix.length).split("/");
+          found.set(name!, deeper.length ? { name, id: null, updated_at: null, created_at: null, metadata: null } : { name, updated_at: t, created_at: t, metadata: { size: 4 } });
+        }
+        return { data: [...found.values()].slice(0, o.limit ?? 100), error: null };
       },
     }),
   };
@@ -108,6 +120,7 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
       row.updated_at = new Date(NOW).toISOString();
     } else if (name === 'withdraw_postcard_media') {
       if ([row.created_at, row.updated_at].some(t => Date.parse(String(t)) >= Date.parse(args.p_before!))) return { data: false, error: null };
+      if (opts.holdAtClaim) row.moderation_status = 'flagged';
       row.deleted_at ??= new Date(NOW).toISOString();
     } else return { data: null, error: { message: 'unhandled RPC' } };
     return { data: true, error: null };
@@ -123,6 +136,53 @@ async function pass(w: ReturnType<typeof world>) {
 }
 
 describe("the rule", () => {
+  for (const suffix of ["", ".feed.jpg", ".poster.jpg", ".parts/00000"]) {
+    it(`retains the cleanup row when Storage skips ${suffix || "the original"} and retries it`, async () => {
+      const omitted = PATH + suffix;
+      const opts = { reservedMinAgo: 600, partMinAgo: 500, omit: omitted };
+      const w = world(opts);
+      w.objects.set(omitted, new Date(NOW - 500 * MIN).toISOString());
+      const first = await pass(w);
+      assert.deepEqual([first.errors, first.swept, w.rows.length, w.objects.has(omitted)], [1, 0, 1, true]);
+      opts.omit = "";
+      const retry = await pass(w);
+      assert.deepEqual([retry.errors, retry.swept, w.rows.length, w.objects.size], [0, 1, 0, 0]);
+    });
+  }
+
+  // The owner may write any image name below their own folder, so a name no upload makes can be there.
+  it("an unexpected name in the parts folder stops nothing: the original, the part and that name all go, then the row", async () => {
+    const w = world({ reservedMinAgo: 600, partMinAgo: 500 });
+    w.objects.set(`${PATH}.parts/x.jpg`, new Date(NOW - 500 * MIN).toISOString());
+    const r = await pass(w);
+    assert.deepEqual([r.errors, r.swept, w.rows.length, [...w.objects.keys()]], [0, 1, 0, []]);
+  });
+
+  it("a name that cannot be removed keeps the row, but not the original and the parts", async () => {
+    const opts = { reservedMinAgo: 600, partMinAgo: 500, omit: `${PATH}.parts/x.jpg` };
+    const w = world(opts);
+    w.objects.set(opts.omit, new Date(NOW - 500 * MIN).toISOString());
+    const r = await pass(w);
+    assert.deepEqual([r.errors, r.swept, w.rows.length, [...w.objects.keys()]], [1, 0, 1, [opts.omit]]);
+  });
+
+  it("a subfolder there keeps the row, but not the original and the parts", async () => {
+    const w = world({ reservedMinAgo: 600, partMinAgo: 500 });
+    const nested = `${PATH}.parts/more/x.jpg`;
+    w.objects.set(nested, new Date(NOW - 500 * MIN).toISOString());
+    const r = await pass(w);
+    assert.deepEqual([r.errors, r.swept, w.rows.length, [...w.objects.keys()]], [1, 0, 1, [nested]]);
+  });
+
+  it("a list longer than an upload can have is removed as far as it was read, and the row waits for the rest", async () => {
+    const w = world({ reservedMinAgo: 600 });
+    for (let n = 0; n < MAX_RESUMABLE_PARTS + 60; n++) w.objects.set(`${PATH}.parts/extra-${String(n).padStart(5, "0")}.jpg`, new Date(NOW - 500 * MIN).toISOString());
+    const first = await pass(w);
+    assert.deepEqual([first.errors, first.swept, w.rows.length, w.objects.has(PATH), w.objects.size], [1, 0, 1, false, 10]);
+    const second = await pass(w);
+    assert.deepEqual([second.errors, second.swept, w.rows.length, w.objects.size], [0, 1, 0, 0]);
+  });
+
   it("R1 — 61 minutes after reservation, nothing since: KEPT (its upload URL is still live)", async () => {
     const w = world({ reservedMinAgo: 61 });
     const r = await pass(w);
@@ -207,4 +267,27 @@ describe("R8 — the resumable session renews the slot BEFORE it mints part URLs
     assert.ok(renew > 0 && mint > renew, "the session must renew the slot before minting");
     assert.match(src.slice(renew, mint), /const minted = renewed\.ok \?/, "a failed renewal must not reach the minting");
   });
+});
+
+for (const status of ['flagged', 'limited', 'rejected', 'unknown', null]) {
+  it('keeps unsweepable moderation state ' + status + ' even after expiry', async () => {
+    const w = world({ reservedMinAgo: 600 });
+    w.rows[0].moderation_status = status;
+    assert.equal((await pass(w)).swept, 0);
+    assert.equal(w.rows.length, 1);
+    assert.ok(w.objects.has(PATH));
+  });
+}
+it('keeps the completed source snapshot after draft cancellation', async () => {
+  const w = world({ reservedMinAgo: 600 });
+  Object.assign(w.rows[0], { moderation_status: 'approved', recovery_snapshot: { processing_status: 'ready' } });
+  assert.equal((await pass(w)).swept, 0);
+  assert.ok(w.objects.has(PATH));
+});
+
+it('preserves a moderation hold that arrives between the final listing and withdrawal', async () => {
+  const w = world({ reservedMinAgo: 600, holdAtClaim: true });
+  assert.equal((await pass(w)).swept, 0);
+  assert.equal(w.rows[0].moderation_status, 'flagged');
+  assert.ok(w.objects.has(PATH));
 });

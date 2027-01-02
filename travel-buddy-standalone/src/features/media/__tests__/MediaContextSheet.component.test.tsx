@@ -9,7 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MediaContextSheet } from '../components/MediaContextSheet.tsx';
 import { MediaPerspectiveViewerScreen } from '../screens/MediaPerspectiveViewerScreen.tsx';
 import { MediaTimelineScreen } from '../screens/MediaTimelineScreen.tsx';
-import { openClusterPerspectives } from '../services/perspectiveOpeners.ts';
+import { openClusterOrPlacePage, openClusterPerspectives, openExperienceOrItsPage, openPersonOrTheirPage, openPlaceOrItsPage } from '../services/perspectiveOpeners.ts';
 import { getPerspectiveViewerContext, clearPerspectiveViewerContext } from '../state/perspectiveViewerContext.ts';
 import type { MediaProjection } from '../types/media.ts';
 
@@ -36,7 +36,7 @@ jest.mock('../services/mediaProjection.ts', () => ({
 // NOTE: intentionally exhaustive — imagery is not under test.
 jest.mock('../../../components/CachedImage.tsx', () => {
   const { View } = require('react-native');
-  return { CachedImage: () => <View /> };
+  return { CachedImage: () => <View testID="mock-cached-image" /> };
 });
 // NOTE: intentionally exhaustive — stamp controls are outside this suite.
 jest.mock('../../../components/stamps/StampButton.tsx', () => ({ StampButton: () => null }));
@@ -166,6 +166,28 @@ describe('§14 Map → current geographic cluster (openClusterPerspectives)', ()
   });
 });
 
+describe('a card without anything for the viewer opens its own page', () => {
+  it.each([
+    ['cluster', () => openClusterOrPlacePage({ placeId: PLACE, label: 'An Thuong', perspectiveCount: 0, freshness: 'fresh' })],
+    ['place', () => openPlaceOrItsPage(PLACE)],
+  ])('%s: the place, also when the read breaks off', async (_, open) => {
+    mockPlaceView.mockResolvedValue({ ok: false, data: null, errorKind: 'server', message: 'x' });
+    await open();
+    expect(mockPush.mock.calls).toEqual([[`/place/${PLACE}`]]);
+    mockPlaceView.mockRejectedValue(new Error('offline'));
+    await open();
+    expect(mockPush).toHaveBeenCalledTimes(2);
+  });
+
+  it('an event, a trip and a person', () => {
+    const none = { heroMedia: [], perspectiveCount: 0 };
+    openExperienceOrItsPage({ ...none, id: 'x', kind: 'event', eventId: 'e1' } as never);
+    openExperienceOrItsPage({ ...none, id: 't1', kind: 'trip', tripId: null } as never);
+    openPersonOrTheirPage({ contributor: { id: 'p1', displayName: 'Ana', username: 'ana' }, media: [] } as never);
+    expect(mockPush.mock.calls).toEqual([['/event/e1'], ['/trip/t1'], ['/u/ana']]);
+  });
+});
+
 describe('MediaTimelineScreen (§4 Media Timeline / Time Rail)', () => {
   it('asks for the PLACE-scoped timeline and shows the rail plus the observed Earlier perspectives', async () => {
     const { mapTimeline } = jest.requireActual('../services/mediaProjection.ts');
@@ -183,7 +205,7 @@ describe('MediaTimelineScreen (§4 Media Timeline / Time Rail)', () => {
     await render(<MediaTimelineScreen placeId={PLACE} label="An Thuong" onOpenMedia={onOpenMedia} />);
     await waitFor(() => expect(screen.getByTestId('media-timeline-screen')).toBeTruthy());
     expect(mockTimeline).toHaveBeenCalledWith(expect.objectContaining({ placeId: PLACE }));
-    expect(screen.getByText('An Thuong · over time')).toBeTruthy();
+    expect(screen.getByLabelText('An Thuong · over time')).toBeTruthy();
     expect(screen.getByText('Earlier perspectives')).toBeTruthy();
     await fireEvent.press(screen.getAllByLabelText('Perspective')[0]!);
     expect(onOpenMedia).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }));
@@ -193,5 +215,179 @@ describe('MediaTimelineScreen (§4 Media Timeline / Time Rail)', () => {
     await render(<MediaTimelineScreen placeId="not-a-uuid" />);
     await waitFor(() => expect(screen.getByTestId('media-timeline-screen')).toBeTruthy());
     expect(mockTimeline).not.toHaveBeenCalled();
+  });
+});
+
+// ── View Place follows the media on screen, never the collection's bare id ────
+// Appended at the tail so nothing above moves. Every handoff below is built by
+// the real §14 builders over bodies run through the real projection mappers.
+import { Dimensions } from 'react-native';
+import { experienceHandoff, mapClusterHandoff, personHandoff, placeHandoff } from '../state/entryContextHandoffs.ts';
+import type { BuildPerspectiveCollectionInput } from '../state/perspectiveViewer.ts';
+
+const mockReputation = jest.fn();
+jest.mock('../services/viewRequest.ts', () => ({
+  ...jest.requireActual('../services/viewRequest.ts'),
+  fetchContributorReputation: (...a: unknown[]) => mockReputation(...a),
+}));
+let mockTrustChipsOn = false;
+jest.mock('../../../context/FeatureFlagsContext.tsx', () => ({
+  ...jest.requireActual('../../../context/FeatureFlagsContext.tsx'),
+  useFeatureFlags: () => ({
+    isEnabled: (key: string) => mockTrustChipsOn && key === 'media_request_a_view_enabled',
+    isLivePlacesEnabled: () => false,
+    loading: false,
+  }),
+}));
+
+const OTHER_PLACE = '22222222-2222-2222-2222-222222222222';
+const EVENT_ID = '44444444-4444-4444-4444-444444444444';
+const TRIP_ID = '33333333-3333-3333-3333-333333333333';
+const PERSON_ID = '77777777-7777-7777-7777-777777777777';
+const actualProjection = () => jest.requireActual('../services/mediaProjection.ts');
+
+/** What the server sends for a media item's place (mediaProjection.ts: `placeId` is null unless it may be disclosed). */
+const KNOWN = { placeId: PLACE, placeLabel: 'An Thuong' };
+const MISSING = {};
+const WITHHELD = { placeId: null, placeLabel: 'Da Nang' };
+
+type RawMedia = Record<string, unknown>;
+const raw = (id: string, place: RawMedia): RawMedia => ({
+  id, mediaType: 'image', thumbnailUrl: 't', contributor: { id: PERSON_ID, name: 'Maya', username: 'maya' }, ...place,
+});
+
+const placeView = (items: RawMedia[]) =>
+  actualProjection().mapPlaceCurrentView({
+    place: { id: PLACE, name: 'An Thuong' },
+    perspectives: { groups: [{ key: 'nightlife', label: 'Nightlife', perspectiveCount: items.length, media: items }] },
+  });
+const experience = (kind: 'event' | 'trip', id: string, items: RawMedia[]) =>
+  // `placeIds` names exactly one place: still no licence to say this ITEM is there.
+  actualProjection().mapExperienceProjection({ id, kind, title: 'An outing', available: true, placeIds: [PLACE], heroMedia: items });
+
+const ENTRIES: Record<string, (items: RawMedia[]) => BuildPerspectiveCollectionInput> = {
+  place: (items) => placeHandoff(placeView(items))!.input,
+  map: (items) =>
+    mapClusterHandoff({ placeId: PLACE, label: 'An Thuong', perspectiveCount: 1, freshness: 'fresh' }, placeView(items))!.input,
+  people: (items) =>
+    personHandoff(actualProjection().mapPeopleProjection({ people: [{ contributor: { id: PERSON_ID, name: 'Maya' }, media: items }] }).people[0])!.input,
+  trip: (items) => experienceHandoff(experience('trip', TRIP_ID, items))!.input,
+  event: (items) => experienceHandoff(experience('event', EVENT_ID, items))!.input,
+  // No builder stages the generic kind; the viewer still accepts it.
+  experience: (items) => ({ kind: 'experience', entityId: EVENT_ID, entityLabel: 'An outing', groups: null, media: items.map((m) => actualProjection().mapMediaProjection(m)) }),
+};
+
+async function openViewer(input: BuildPerspectiveCollectionInput) {
+  const onViewPlace = jest.fn();
+  const onAskCompass = jest.fn();
+  const onNavigate = jest.fn();
+  await render(
+    <SafeArea>
+      <MediaPerspectiveViewerScreen input={input} initialMediaId={input.media[0]!.id} onClose={() => {}} onViewPlace={onViewPlace} onAskCompass={onAskCompass} onNavigate={onNavigate} />
+    </SafeArea>,
+  );
+  return { onViewPlace, onAskCompass, onNavigate };
+}
+
+/** Tap View Place if it is offered; the destinations it asked for since the last tap. */
+async function viewPlaceDestinations(onViewPlace: jest.Mock): Promise<unknown[]> {
+  onViewPlace.mockClear();
+  const button = screen.queryByLabelText('View place');
+  if (button) await fireEvent.press(button);
+  return onViewPlace.mock.calls.map(([id]) => id);
+}
+
+/** Swipe to a page and wait until THAT item's own note is on screen (the pager renders cells in batches). */
+async function pageTo(index: number, items: RawMedia[]) {
+  const { width, height } = Dimensions.get('window');
+  await waitFor(async () => {
+    const inPager = screen.getAllByTestId('mock-cached-image')[0]!;
+    await fireEvent(inPager, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height } } });
+    await fireEvent(inPager, 'contentSizeChange', width * items.length, height);
+    await fireEvent.scroll(inPager, {
+      nativeEvent: { contentOffset: { x: width * index, y: 0 }, contentSize: { width: width * items.length, height }, layoutMeasurement: { width, height } },
+    });
+    expect(screen.getByText(new RegExp(String(items[index]!.note)))).toBeTruthy();
+  });
+}
+
+describe('the contextual viewer\'s View Place', () => {
+  beforeEach(() => {
+    mockTrustChipsOn = false;
+    mockReputation.mockReset();
+    mockReputation.mockResolvedValue({ ok: false, data: null, errorKind: 'empty', message: '' });
+    mockContextRefs.mockResolvedValue({ ok: true, data: [] });
+  });
+
+  it.each([
+    // kind, what the server said about the item's place, expected destinations
+    ['place', 'known', KNOWN, [PLACE]],
+    ['place', 'missing', MISSING, [PLACE]],
+    ['place', 'withheld', WITHHELD, []],
+    ['map', 'known', KNOWN, [PLACE]],
+    ['map', 'missing', MISSING, [PLACE]],
+    ['map', 'withheld', WITHHELD, []],
+    ['people', 'known', KNOWN, [PLACE]],
+    ['people', 'missing', MISSING, []],
+    ['people', 'withheld', WITHHELD, []],
+    ['trip', 'known', KNOWN, [PLACE]],
+    ['trip', 'missing', MISSING, []],
+    ['trip', 'withheld', WITHHELD, []],
+    ['event', 'known', KNOWN, [PLACE]],
+    ['event', 'missing', MISSING, []],
+    ['event', 'withheld', WITHHELD, []],
+    ['experience', 'known', KNOWN, [PLACE]],
+    ['experience', 'missing', MISSING, []],
+    ['experience', 'withheld', WITHHELD, []],
+  ])('%s entry, %s place', async (kind, _state, place, expected) => {
+    const { onViewPlace, onAskCompass } = await openViewer(ENTRIES[kind]!([raw('m1', place)]));
+    const offered = screen.queryByLabelText('View place') !== null;
+    expect(await viewPlaceDestinations(onViewPlace)).toEqual(expected);
+    expect(offered).toBe(expected.length > 0);
+    await fireEvent.press(screen.getByLabelText('Ask Compass')); // still the entry entity, whatever its kind
+    expect(onAskCompass).toHaveBeenCalledWith({ place: PLACE, map: PLACE, people: PERSON_ID, trip: TRIP_ID }[kind as string] ?? EVENT_ID);
+  });
+
+  it('decides by kind, not by the id\'s text: an event and a place sharing one id', async () => {
+    const asEvent = (place: RawMedia) => experienceHandoff(experience('event', PLACE, [raw('m1', place)]))!.input;
+    const unplaced = await openViewer(asEvent(MISSING));
+    expect(await viewPlaceDestinations(unplaced.onViewPlace)).toEqual([]);
+    await screen.unmount();
+    const placed = await openViewer(asEvent(KNOWN));
+    expect(await viewPlaceDestinations(placed.onViewPlace)).toEqual([PLACE]);
+  });
+
+  it('tracks the active item while paging, and scopes the reputation read to the same place', async () => {
+    mockTrustChipsOn = true;
+    const items = [
+      raw('a', KNOWN),
+      raw('b', { placeId: OTHER_PLACE, placeLabel: 'Son Tra' }),
+      raw('c', MISSING),
+      raw('d', WITHHELD),
+    ].map((item) => ({ ...item, note: `note-${item.id}` }));
+    const { onViewPlace, onAskCompass, onNavigate } = await openViewer(ENTRIES.event!(items));
+    const lastSubject = () => (mockReputation.mock.calls.at(-1) as [string, { subjectId: string | null }])[1].subjectId;
+    const seen: unknown[] = [];
+    const look = async () => seen.push([await viewPlaceDestinations(onViewPlace), lastSubject()]);
+    await look();
+    for (const index of [1, 2, 3, 0]) {
+      await pageTo(index, items);
+      await look();
+    }
+    expect(seen).toEqual([
+      [[PLACE], PLACE],
+      [[OTHER_PLACE], OTHER_PLACE],
+      [[], null],
+      [[], null],
+      [[PLACE], PLACE],
+    ]);
+    expect(new Set(mockReputation.mock.calls.map(([who]) => who))).toEqual(new Set([PERSON_ID]));
+    await fireEvent.press(screen.getByLabelText('Ask Compass'));
+    expect(onAskCompass).toHaveBeenLastCalledWith(EVENT_ID);
+    // The §7 sheet keeps the Event edge the entry context supplies.
+    await fireEvent.press(screen.getByTestId('perspective-viewer-context'));
+    await waitFor(() => expect(screen.getByTestId('media-context-edge-event')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('media-context-edge-event'));
+    expect(onNavigate).toHaveBeenCalledWith(`/event/${EVENT_ID}`);
   });
 });

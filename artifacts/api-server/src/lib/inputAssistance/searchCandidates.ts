@@ -32,7 +32,7 @@ import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
  */
 import { logger as rootLogger } from "../logger";
 import { resolveMediaForPosts } from "../postMediaResolve.js";
-import { isPostPublished } from "../postVisibility.js";
+import { isPostPublished } from "../postVisibility.js"; import { filterCurrentPostAuthors } from "../postAuthorAudience.js";
 import {
   matchTier,
   rankByMatchTier,
@@ -45,7 +45,7 @@ import {
   normalizeLocationName,
   type CanonicalRow,
 } from "../canonicalLocations";
-import type { SensitivityLevel } from "../../services/hiddenGems/HiddenGemPrivacyGuard.js";
+import { gemVisibleTo, newestFirst, readVisibleGems, type SensitivityLevel } from "../../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemViewerFor, type GemReader } from "../../services/hiddenGems/gemViewer.js"; import { openSavedCopies } from "../../services/hiddenGems/gemPlanItems.js";
 import { nameVisibilitySet } from "../publicIdentity";
 import { buildListIdentityProjections } from "../../services/passport/PassportConsumerProjections.js";
 // The canonical author-side block rule for a `discovery_places` row. Shared with
@@ -68,7 +68,7 @@ import { isFlagEnabled } from "../featureFlags.js";
 import {
   searchTripDiscoveryProjections,
   readTripDiscoveryProjections,
-  tripDiscoveryAdmits,
+  tripDiscoveryAdmits, onlyShownStartDates,
 } from "../../domain/trips/contracts/tripDiscoveryProjection.js";
 import {
   discoveryTripProjectionGate,
@@ -77,17 +77,17 @@ import {
   tripCardSourceFromProjection,
   type DiscoveryTripCardSource,
   type DiscoveryPlanParentTrip,
-} from "../discoveryTripProjectionConsumer.js";
+} from "../discoveryTripProjectionConsumer.js"; import { absenceDisclosure } from "../privacy/absenceDisclosure.js"; import { ACCOUNT_STATE_GATE_SELECT, pickRestriction } from "../accountStateGate.js"; import { isPostgrestBackedClient } from "../supabase.js";
 // census-discovery §46 (B01) and §53 (A24, B03, D11): the stored-fold centroid
 // widening, the people surfaces' privacy gate and buddy eligibility. The route
 // imported these at the END of its file so its line citations would not move;
 // here they sit with the other imports.
 import { withStoredFoldCentroids } from "../discoverySearchCanonical.js";
-import { readDiscoveryPeopleGate } from "../discoveryPeoplePrivacy.js";
+import { readDiscoveryPeopleGate } from "../discoveryPeoplePrivacy.js"; import { askOwners } from "../contentOwnerAccounts.js";
 import { buddyAskFrom } from "../discoveryPeopleBuddy.js"; import { relationshipAdmitsType, relationshipPersonIds, withRelationshipOrigin } from "./searchScope.js"; // G116/G98 relationship scope
 import {
   PLAN_ITEM_PRIVACY_COLUMNS,
-  ownerOnlyAccess,
+  ownerOnlyAccess, gemsUndecided,
   planItemAccessFor,
   withholdPrivatePlanItems,
   type PlanItemAccess,
@@ -205,8 +205,8 @@ function position(lat: unknown, lng: unknown): MetadataPosition {
 //   approximate               → the approx_* centroid.
 //   reveal_after_save         → exact only on proof of a save; without it the
 //                               guard's fallback is the approx_* centroid.
-//   reveal_after_acceptance   → exact only on proof of accepted membership AND
-//                               a gem↔trip binding; without both, approx_*.
+//   reveal_after_acceptance   → exact only on a trip the caller is on whose plan
+//                               the submitter put it in themself; else approx_*.
 //   public                    → exact.
 //
 // Search applies that rule AT ITS FLOOR. A search result is a list row a
@@ -435,7 +435,7 @@ export async function fetchAgeRestrictedSet(sc: any): Promise<Set<string> | null
 // suggestion must pass "service category, availability, launch/safety/payment
 // eligibility". `type=buddies` applied exactly one predicate —
 // `buddy_verified_at IS NOT NULL` — and never asked whether the Rent-a-Buddy
-// marketplace is LAUNCHED. `rent_buddy_enabled` is false in production, so a
+// marketplace is LAUNCHED. `rent_buddy_enabled` was false in production then, so a
 // verified buddy was searchable on a surface whose marketplace does not exist.
 //
 // The launch leg is closed here. It sits behind its OWN capability flag,
@@ -495,20 +495,20 @@ export async function buddiesWithheldByLaunchGate(sc: any): Promise<boolean> {
 // ── Owner account-status guard ─────────────────────────────────────────────────
 //
 // Fetches the set of IDs (from a candidate owner/host list) that have an
-// active account. Used to exclude content from suspended/banned/deleted owners.
+// active account and no ban or suspension in force (user_account_states, not a status). Excludes content from suspended/banned/deleted owners.
 // Fails closed (returns empty set) on DB errors to prevent leaking owner-gated content.
 
 async function fetchActiveOwnerSet(sc: any, ownerIds: string[]): Promise<Set<string>> {
-  if (ownerIds.length === 0) return new Set();
+  ownerIds = ownerIds.filter(Boolean); if (ownerIds.length === 0) return new Set(); // a row that stays without its person has a null here. One null among the ids and the database refuses the read: the whole page would be empty
   try {
     const { data, error } = await sc
       .from("profiles")
-      .select("id")
+      .select(`id, ${ACCOUNT_STATE_GATE_SELECT}`)
       .in("id", ownerIds)
-      .in("account_status", ["active"]);
+      .in("account_status", ["active"]); const real = isPostgrestBackedClient(sc); // only a test double may leave the restrictions out: on the real database "not read" is never "no ban"
     // Fail-closed: unknown owner status → treat all as inactive (exclude content)
     if (error) return new Set();
-    return new Set<string>((data ?? []).map((p: any) => p.id as string));
+    return new Set<string>((data ?? []).filter((p: any) => Array.isArray(p.user_account_states) ? pickRestriction(p.user_account_states, Date.now()).kind === "none" : p.user_account_states === undefined && !real).map((p: any) => p.id as string));
   } catch {
     return new Set();  // fail-closed: prefer exclusion over leaking suspended-owner content
   }
@@ -581,7 +581,7 @@ async function searchTravelers(
       .eq("allow_profile_discovery", false);
     if (noDiscErr) throw new DiscoverySearchReadError("profile_privacy_settings", noDiscErr); // census-discovery §53 — fail-closed stays; the silent `[]` that read as "nobody matches" goes
     const peopleGate = await readDiscoveryPeopleGate(sc, ids, userId, isBuddy ? buddyAskFrom(ctx) : null); if (!peopleGate.ok) throw new DiscoverySearchReadError(peopleGate.relation, peopleGate.error); // §53 A24 Invisible (lib/invisibleMode.ts) + B03 buddy eligibility — an unreadable state withholds everyone AND says so
-    const noDiscSet = new Set<string>((noDisc ?? []).map((r: any) => r.user_id as string));
+    const accounts = await askOwners(sc, userId, ids, undefined, "people search"); if (accounts.unreadable) throw new DiscoverySearchReadError("profiles"); const noDiscSet = new Set<string>([...(noDisc ?? []).map((r: any) => r.user_id as string), ...accounts.refused.keys()]); // a ban or a suspension is not in the account_status that was asked above
     const visible = rows.filter((p: any) => !noDiscSet.has(p.id as string) && !peopleGate.withheld.has(p.id as string));
     if (visible.length === 0) return [];
 
@@ -707,7 +707,7 @@ async function searchEvents(
       // the gate below is toAuthorizedEventView's, not a second opinion.
       .select("id, title, host_id, cover_url, city, country, starts_at, visibility, state, created_at, location_lat, location_lng, show_exact_location")
       .or(`title.ilike.${pat},city.ilike.${pat}`)
-      .eq("visibility", "public")
+      .eq("visibility", "public").not("host_id", "is", null) // an event whose host deleted the account stays for its guests, and is offered to nobody new
       // `event_state` is an ENUM: draft | open | full | waitlist | started |
       // completed | cancelled | archived. "deleted" and "banned" are NOT labels,
       // and Postgres rejects an unknown enum literal outright (22P02) rather
@@ -874,7 +874,7 @@ async function searchTrips(
         startsBefore: ctx?.startsBefore,
         offset,
         limit: fetchLimit,
-      });
+      }, undefined, userId);
       if (!r.ok) {
         logger.warn({ reason: r.reason, detail: r.detail }, "trip discovery projection unavailable; trips search returns nothing");
         return [];
@@ -883,7 +883,7 @@ async function searchTrips(
       if (rejected > 0) logger.warn({ rejected }, "trip discovery projections of an unreadable schema version dropped");
       cards = accepted.map(tripCardSourceFromProjection);
     } else {
-      const pat = sqlPattern(q);
+      const pat = sqlPattern(q), guard = await isFlagEnabled(sc, "trip_absence_guard_enabled"), now = new Date(); // §6.3: as on the trip page and in the projection
       let trQ: any = sc
         .from("trips")
         .select("id, title, destination_city, destination_country, owner_id, cover_url, start_date, end_date, timezone, status, visibility, created_at")
@@ -899,7 +899,7 @@ async function searchTrips(
         // Same shape as the events fix above: a denylist of real labels that also
         // drops unpublished `draft` trips the broken filter would have surfaced.
         .not("status", "in", '("draft","completed","cancelled","archived")')
-        .order("start_date", { ascending: true });
+        .order(guard ? "created_at" : "start_date", { ascending: !guard }); if (guard && (ctx?.startsAfter || ctx?.startsBefore)) trQ = onlyShownStartDates(trQ, now, userId);
       // Apply time-intent date bounds to trip start_date when present
       if (ctx?.startsAfter)  trQ = trQ.gte("start_date", ctx.startsAfter.slice(0, 10));
       if (ctx?.startsBefore) trQ = trQ.lt("start_date",  ctx.startsBefore.slice(0, 10));
@@ -921,7 +921,7 @@ async function searchTrips(
         destinationCity: (t.destination_city as string | null) ?? null,
         destinationCountry: (t.destination_country as string | null) ?? null,
         coverUrl: (t.cover_url as string | null) ?? null,
-        startDate: (t.start_date as string | null) ?? null,
+        startDate: absenceDisclosure(t, now.getTime(), guard && t.owner_id !== userId).withholdDates ? null : (t.start_date as string | null) ?? null,
         status: t.status as string,
         createdAt: (t.created_at as string | null) ?? null,
       }));
@@ -1013,7 +1013,7 @@ async function searchPlans(
       // Not filtered by discoverability in SQL: the by-id reader returns the
       // owner's own private trip too, and tripDiscoveryAdmits — Trips' rule,
       // not restated here — decides per viewer. A failed read is `[]`.
-      const r = await readTripDiscoveryProjections(sc, tripIds);
+      const r = await readTripDiscoveryProjections(sc, tripIds, undefined, userId);
       if (!r.ok) {
         logger.warn({ reason: r.reason, detail: r.detail }, "trip discovery projection unavailable; plans search returns nothing");
         return [];
@@ -1042,11 +1042,11 @@ async function searchPlans(
         // so a `trips` outage emptied `parents`, dropped every plan as "no
         // allowed parent trip", and answered 200 {results: []} — D11's masquerade.
         .not("status", "in", '("draft","completed","cancelled","archived")');
-      if (tripsErr) throw new DiscoverySearchReadError("trips", tripsErr);
+      if (tripsErr) throw new DiscoverySearchReadError("trips", tripsErr); const guard = await isFlagEnabled(sc, "trip_absence_guard_enabled");
       parents = ((trips ?? []) as any[]).filter(t => !tripHasEnded(t)).map((t: any): DiscoveryPlanParentTrip => ({
         id: t.id as string,
         ownerId: t.owner_id as string,
-        startDate: (t.start_date as string | null) ?? null,
+        startDate: absenceDisclosure(t, Date.now(), guard && t.owner_id !== userId).withholdDates ? null : (t.start_date as string | null) ?? null,
         // Public trips: also require show_in_discovery so owners who opted out are excluded.
         // Caller-owned trips are always visible regardless of the flag.
         admitted:
@@ -1055,9 +1055,9 @@ async function searchPlans(
       }));
     }
 
-    const allowedTrips = parents.filter(
+    const shownDatesOnly = Boolean(ctx?.startsAfter || ctx?.startsBefore) && await isFlagEnabled(sc, "trip_absence_guard_enabled"); const allowedTrips = parents.filter( // §6.3: a word for a time finds no trip whose date is withheld, as in searchTrips
       (t) =>
-        t.admitted &&
+        t.admitted && !(shownDatesOnly && !t.startDate) &&
         !blockedSet.has(t.ownerId) &&
         !ageRestrictedSet.has(t.ownerId) &&
         // Time-intent: filter by parent trip's start_date when bounds are present
@@ -1066,7 +1066,7 @@ async function searchPlans(
     );
 
     const allowedOwnerIds: string[] = [...new Set<string>(allowedTrips.map((t) => t.ownerId))];
-    const activeTripOwnerSet = await fetchActiveOwnerSet(sc, allowedOwnerIds);
+    const activeTripOwnerSet = await fetchActiveOwnerSet(sc, [...new Set<string>([...allowedOwnerIds, ...items.map((p: any) => p.creator_id as string)])]); // and who added the plan
 
     const visibleTripIds = new Set<string>(
       allowedTrips
@@ -1084,10 +1084,10 @@ async function searchPlans(
     // planItemAccess.ts, not restated here. Applied LAST, after the parent-trip
     // read, so an unreadable `trips` table still refuses rather than answering
     // an empty list.
-    const onAdmittedTrip = items.filter((p: any) => visibleTripIds.has(p.trip_id as string));
+    const onAdmittedTrip = items.filter((p: any) => visibleTripIds.has(p.trip_id as string) && (p.creator_id == null || activeTripOwnerSet.has(p.creator_id as string)));
     const accessByTrip = new Map<string, PlanItemAccess>();
     for (const tripId of new Set<string>(onAdmittedTrip.map((p: any) => p.trip_id as string))) {
-      accessByTrip.set(tripId, await planItemAccessFor(sc, tripId, userId));
+      accessByTrip.set(tripId, await planItemAccessFor(sc, tripId, userId)); if (gemsUndecided(accessByTrip.get(tripId)!, onAdmittedTrip.filter((p: any) => p.trip_id === tripId))) throw new DiscoverySearchReadError("hidden_gems", { message: "who may see the gems of a plan could not be read" }); // a plan left out is not "no result"
     }
     const suggestible = onAdmittedTrip.filter(
       (p: any) => ((shown) => shown !== undefined && shown.location_withheld !== true)(withholdPrivatePlanItems([p], accessByTrip.get(p.trip_id as string) ?? ownerOnlyAccess(userId, "unread"))[0]), // §96: a plan its scope keeps from the viewer is no row at all
@@ -1108,7 +1108,7 @@ async function searchPlans(
         privacyState: null,
         accessState: { canAccess: true },
         destinationRoute: `/trip/${p.trip_id as string}/plan`,
-        metadata: { tripId: p.trip_id, creatorId: p.creator_id },
+        metadata: { tripId: p.trip_id }, // not who made it: that says who is on the trip
         createdAt: (p.created_at as string | null) ?? null,
         startsAt: null,
       }));
@@ -1376,7 +1376,7 @@ async function searchSaved(
     }
     if (wishUnreadable) degradedSources.push("wishlist_places");
     if (dpsUnreadable) degradedSources.push("discovery_place_saves");
-    const wishRows: WishlistSaveRow[] = Array.isArray(wishRes?.data) ? wishRes.data : [];
+    const { rows: wishRows, unread: gemsUnread } = await openSavedCopies<WishlistSaveRow>(sc, userId, Array.isArray(wishRes?.data) ? wishRes.data : []); if (gemsUnread) degradedSources.push("hidden_gems"); // without the "My circle" gems they may no longer see
     const dpsRows: DiscoverySaveRow[] = Array.isArray(dpsRes?.data) ? dpsRes.data : [];
 
     const savedAtOf = (r: { saved_at?: unknown }): string | null =>
@@ -1467,7 +1467,7 @@ async function searchSaved(
         actionState: { isSaved: true },
         privacyState: null,
         accessState: { canAccess: true },
-        destinationRoute: `/place/${v.id}`,
+        destinationRoute: `/gems/${v.id}`,
         metadata: {
           // The client's SavedSearchResult discriminant. Stated by the server
           // rather than assumed by the adapter, so a future saved Trip or Area
@@ -1487,7 +1487,7 @@ async function searchSaved(
     // A wishlist save whose served id reaches no discovery_places row is still
     // a save the person made, and dropping it would make the heading lie about
     // its own contents. It is matched against the snapshot the save recorded
-    // and placed from the snapshot's coordinates — never from anywhere else.
+    // and placed from its coordinates. Only the library key goes in the route.
     for (const s of snapshotOnly) {
       if (!matchesQuery(q, s.snap.name, s.snap.city)) continue;
       const name = s.snap.name ?? "";
@@ -1505,7 +1505,7 @@ async function searchSaved(
         actionState: { isSaved: true },
         privacyState: null,
         accessState: { canAccess: true },
-        destinationRoute: `/place/${s.servedId}`,
+        destinationRoute: `/place/${encodeURIComponent(s.servedId.replace(/^db\//, ""))}?savedPlaceId=${encodeURIComponent(s.servedId)}`,
         metadata: {
           savedKind: "place",
           lat: s.snap.lat,
@@ -1539,16 +1539,16 @@ async function searchSaved(
 async function searchHiddenGems(
   sc: any, q: string, userId: string,
   blockedSet: Set<string> | null, ageRestrictedSet: Set<string> | null,
-  offset: number, fetchLimit: number,
+  offset: number, fetchLimit: number, ctx?: SearchQueryContext,
 ): Promise<SearchResult[]> {
   if (blockedSet === null || ageRestrictedSet === null) return [];
   try {
-    const pat = sqlPattern(q);
-    const { data, error } = await sc
+    const pat = sqlPattern(q); const viewer: GemReader = ctx?.circleGems ? await gemViewerFor(sc, userId) : userId; if (!viewer) throw new DiscoverySearchReadError("circle_memberships"); // read for this search only; unreadable: the gems are missing from the answer, and it says so
+    const { data, error } = await readVisibleGems(viewer, (visible, _reads, page) => visible(sc
       .from("hidden_gems")
       // sensitivity_level + approx_* feed gemSearchPosition. The EXACT pair
       // (latitude/longitude) is deliberately absent — see the §24 note above.
-      .select("id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, approx_latitude, approx_longitude")
+      .select("id, name, city, country, submitted_by, category, status, created_at, sensitivity_level, visibility, moderation_status, approx_latitude, approx_longitude")) // "Only me": the owner's own search only
       .or(`name.ilike.${pat},city.ilike.${pat}`)
       // `hidden_gem_status` is an ENUM: pending | active | hidden | merged.
       // "approved" is not one of its labels, and Postgres rejects an unknown
@@ -1557,8 +1557,8 @@ async function searchHiddenGems(
       // search error out and fall into the `return []` below. The gem lived
       // only in a fixture that invented the label.
       .in("status", GEM_SEARCHABLE_STATUSES)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + fetchLimit - 1);
+      .order("created_at", { ascending: false }).order("id")
+      .range(page.from, page.to), { order: newestFirst("created_at"), offset, limit: fetchLimit });
 
     // supabase-js RESOLVES on a read failure, so `error` here is an outage and
     // `return []` makes it byte-identical to a query that matched nothing —
@@ -1569,7 +1569,7 @@ async function searchHiddenGems(
     if (!data) return [];
 
     const rows = (data as any[]).filter(
-      (g: any) => !blockedSet.has(g.submitted_by as string) && !ageRestrictedSet.has(g.submitted_by as string),
+      (g: any) => gemVisibleTo(g, viewer) && !blockedSet.has(g.submitted_by as string) && !ageRestrictedSet.has(g.submitted_by as string),
     );
     if (rows.length === 0) return [];
 
@@ -1719,15 +1719,15 @@ async function searchPosts(
     );
     if (rows.length === 0) return [];
 
-    const authorIds = [...new Set(rows.map((p: any) => p.author_id as string))];
-    const activeAuthorSet = await fetchActiveOwnerSet(sc, authorIds);
+    // Its author's account decides too: closed, or private and not followed (lib/postAuthorAudience.ts).
+    const openTo = new Set(await filterCurrentPostAuthors(sc, userId, rows, { throwOnUnavailable: true }).catch((err) => { throw new DiscoverySearchReadError("profiles", err); }));
 
     // post_media is canonical for storage-backed media; posts.media_urls holds
     // external references only (ruled 2026-08-12). See lib/postMediaResolve.ts.
     const mediaByPost = await resolveMediaForPosts(sc, rows as any[]);
 
     return rows
-      .filter((p: any) => activeAuthorSet.has(p.author_id as string))
+      .filter((p: any) => openTo.has(p))
       .map((p: any): SearchResult => {
         const preview = ((p.content as string) ?? "").slice(0, 120);
         return {
@@ -1772,7 +1772,7 @@ async function searchCircles(
       .from("circles")
       .select("id, name, description, owner_id, cover_image_url, city, visibility, created_at")
       .or(`name.ilike.${pat},city.ilike.${pat}`)
-      .eq("visibility", "public")
+      .eq("visibility", "public").not("owner_id", "is", null) // nor is a circle without its owner (see searchEvents)
       .order("created_at", { ascending: false })
       .range(offset, offset + fetchLimit - 1);
 
@@ -1807,7 +1807,7 @@ async function searchCircles(
         actionState: null,
         privacyState: { isPublic: true },
         accessState: { canAccess: true },
-        destinationRoute: `/circle/${c.id as string}`,
+        destinationRoute: `/u/${encodeURIComponent(c.owner_id as string)}`,
         metadata: { ownerId: c.owner_id },
         createdAt: (c.created_at as string | null) ?? null,
         startsAt: null,
@@ -2381,7 +2381,7 @@ async function dispatchOne(
       for (const s of saved.degradedSources) if (!degradedSink.includes(s)) degradedSink.push(s);
       return rankByMatchTier(saved.results, q);
     }
-    case "hidden_gems": return rankByMatchTier(await searchHiddenGems(sc, q, userId, blockedSet, ageRestrictedSet, offset, fetchLimit), q);
+    case "hidden_gems": return rankByMatchTier(await searchHiddenGems(sc, q, userId, blockedSet, ageRestrictedSet, offset, fetchLimit, ctx), q);
     case "hashtags":    return rankByMatchTier(await searchHashtags(sc, q, offset, fetchLimit),                                         q);
     case "posts":       return rankByMatchTier(await searchPosts(sc, q, userId, blockedSet, ageRestrictedSet, offset, fetchLimit),      q);
     case "circles":     return rankByMatchTier(await searchCircles(sc, q, userId, blockedSet, ageRestrictedSet, offset, fetchLimit),    q);
@@ -2458,7 +2458,7 @@ async function searchAll(
     searchTrips(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT, ctx),            // trips
     searchPlans(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT, ctx),            // plans
     searchPlaces(sc, q, blockedSet, 0, FAN_LIMIT, ctx),                                 // places
-    searchHiddenGems(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT),       // hidden_gems
+    searchHiddenGems(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT, ctx),  // hidden_gems
     searchHashtags(sc, q, 0, FAN_LIMIT),                                               // hashtags
     searchPosts(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT),            // posts
     searchCircles(sc, q, userId, blockedSet, ageRestrictedSet, 0, FAN_LIMIT),          // circles

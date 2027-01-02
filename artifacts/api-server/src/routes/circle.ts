@@ -15,17 +15,18 @@
  * returns 403.
  */
 
+import { circlePresenceExpired, UNDATED_PRESENCE_MS, withoutEndedPlace } from "../lib/circlePresenceExpiry.js";
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals, type ApiErrorCode } from "../lib/http.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { logger } from "../lib/logger.js";
+import { errorText, logger } from "../lib/logger.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import {
   canViewCirclePresence,
   canViewCirclePresenceBatch,
-  canBeSeenByViewersBatch,
+  canBeSeenByViewersBatch, whoIsSeenThere, whoIsStillInCircle,
   CURRENT_CONSENT_VERSION,
   type ContextType,
 } from "../lib/circleAccessGuard.js";
@@ -37,10 +38,10 @@ import {
   revokeEveryCirclePresence,
   type CircleProfileSnippet,
 } from "../lib/circleResponseShaper.js";
-import { checkRateLimit } from "../lib/rateLimit.js";
-import { NotificationService } from "../services/notifications/NotificationService.js";
+import { checkRateLimit } from "../lib/rateLimit.js"; import { needHelpDeadline, needHelpLeft, needHelpReach, needHelpWithin } from "../lib/needHelpReach.js";
+import { NotificationService, rowToDto } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
-import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
+import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { refuseRetainedTripWrite, retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; const isLiveSeat = (row: { permissions?: unknown }): boolean => retainedAccessOf(row) !== "retained_record_only";
 
 const router = Router();
 
@@ -157,12 +158,12 @@ async function isContextHost(
   return (data as any)?.host_id === userId;
 }
 
-/** Check whether userId is an accepted member of the context. */
+/** Is userId an accepted member, and is the context still open to them (whoIsStillInCircle)? "own": for what is theirs alone (their settings, their row, asking for help) the row is enough, also one that is only the record of an ended trip: neither that nor a block may keep anybody from switching sharing off. */
 async function isAcceptedMember(
   sc: any,
   userId: string,
   contextType: ContextType,
-  contextId: string,
+  contextId: string, what: "circle" | "own" = "circle",
 ): Promise<boolean> {
   // `error || !data` FOLDED AN OUTAGE INTO A MEMBERSHIP VERDICT. The error was
   // bound here, and then spent on the same `return false` as a genuinely absent
@@ -184,7 +185,7 @@ async function isAcceptedMember(
     const acceptedRoles = new Set(["owner", "co_host", "member", "viewer"]);
     if (!acceptedRoles.has(row.role)) return false;
     if (row.status != null && row.status !== "accepted") return false;
-    return true;
+    return what === "own" || (await whoIsStillInCircle(sc, contextType, contextId, [userId])).has(userId);
   }
   // Event: require both RSVP going AND a confirmed event_attendees row. BOTH
   // are required, so an unreadable EITHER of them is an unanswerable question,
@@ -198,7 +199,7 @@ async function isAcceptedMember(
   if (!rsvpResult.data) return false;
   if ((rsvpResult.data as any).status !== "going") return false;
   if (!attendeeResult.data) return false;
-  return true;
+  return what === "own" || (await whoIsStillInCircle(sc, contextType, contextId, [userId])).has(userId);
 }
 
 /** Fetch accepted member user_ids for a context. */
@@ -283,9 +284,9 @@ async function writeAuditEvent(
       event_type:     opts.eventType,
       metadata:       opts.metadata     ?? null,
     });
-    if (error) console.warn("circle audit insert failed (non-fatal):", error.message ?? error);
+    if (error) console.warn("circle audit insert failed (non-fatal):", errorText(error));
   } catch (err) {
-    console.warn("circle audit insert threw (non-fatal):", err);
+    console.warn("circle audit insert threw (non-fatal):", errorText(err));
   }
 }
 
@@ -298,16 +299,16 @@ async function sendCircleNotifications(
   sc: any,
   recipientIds: string[],
   eventType: string,
-  params: Record<string, string>,
+  params: Record<string, string>, actorId: string, // the person `params.actor` names
 ): Promise<void> {
-  if (recipientIds.length === 0) return;
-  try {
+  if (recipientIds.length === 0) return; const across = await identityWithheldAcrossBlocks(sc, actorId, recipientIds), still = await whoIsStillInCircle(sc, params.contextType as ContextType, params.contextId!, [actorId, ...recipientIds]); // told is who is still in the circle and has no block with the actor; unreadable throws, and the caller logs that nobody was told
+  try { // The actor and the trip or event are stored with the notice: a late retry asks both again.
     const svc    = new NotificationService(sc);
     const router = new NotifRouter(sc);
     await Promise.all(
-      recipientIds.slice(0, 50).map(async (uid) => {
+      recipientIds.filter((uid) => still.has(actorId) && still.has(uid) && !across.withhold(uid)).slice(0, 50).map(async (uid) => {
         try {
-          const row = await svc.create({ userId: uid, eventType, params });
+          const row = await svc.create({ userId: uid, eventType, params, actorId, metadata: { context_type: params.contextType, context_id: params.contextId }, claimPush: true });
           if (row) await router.route(row);
         } catch (err) { logCircleFanoutFailure(null, err, `circle notification ${eventType}`); }
       }),
@@ -334,7 +335,7 @@ async function postCircleStatusCard(
   contextId: string,
   actorId: string,
   cardSubtype: string,
-  extra?: { venueLabel?: string | null; approxArea?: string | null },
+  // No place: the chat also holds people who are not in this circle, or not any more.
 ): Promise<void> {
   try {
     let threadId: string | null = null;
@@ -359,12 +360,12 @@ async function postCircleStatusCard(
 
     if (!threadId) return; // No Telegraph thread for this context — no-op.
 
-    // Body stores the subtype and, for meeting-point cards, a privacy-safe location label.
-    // No GPS, precise venues, or personally identifying location details are stored here —
-    // only the user-supplied venue/approximate label which the host deliberately shared.
+    // The body stores the subtype and nothing of the place, not even the label the host chose.
+    // Every reader of a chat leaves such a label out of this card (services/telegraph/
+    // sharedCardTruth.ts), so storing it served nobody, and the row is readable by everybody in
+    // the chat, also across a block with the host. The place itself is at GET .../meeting-point,
+    // which asks who is reading.
     const bodyObj: Record<string, unknown> = { subtype: cardSubtype, cardSchemaVersion: 1 };
-    if (extra?.venueLabel)  bodyObj["venueLabel"]  = extra.venueLabel;
-    if (extra?.approxArea)  bodyObj["approxArea"]  = extra.approxArea;
 
     const { error: cardErr } = await sc.from("messages").insert({
       thread_id: threadId,
@@ -373,7 +374,7 @@ async function postCircleStatusCard(
       subtype:   cardSubtype,
       body:      JSON.stringify(bodyObj),
     });
-    if (cardErr) console.warn("circle status card insert failed (non-fatal):", cardErr.message ?? cardErr);
+    if (cardErr) console.warn("circle status card insert failed (non-fatal):", errorText(cardErr));
   } catch { /* non-fatal — card delivery must never block Circle operations */ }
 }
 
@@ -609,7 +610,7 @@ router.patch("/circle/settings", async (req, res) => {
         // Discover caller's contexts using canonical membership tables — no circle_members.
         // Events require BOTH going RSVP AND event_attendees row (same gate as getAcceptedMemberIds).
         const [tripMemberRes, eventRsvpRes, eventAttendeeRes, actorName] = await Promise.all([
-          sc.from("trip_members").select("trip_id").eq("user_id", user.id).eq("status", "accepted"),
+          sc.from("trip_members").select("trip_id, permissions").eq("user_id", user.id).eq("status", "accepted").neq("role", "invited"),
           sc.from("event_rsvps").select("event_id").eq("user_id", user.id).eq("status", "going"),
           sc.from("event_attendees").select("event_id").eq("user_id", user.id),
           resolveActorName(sc, user.id),
@@ -619,7 +620,7 @@ router.patch("/circle/settings", async (req, res) => {
         const attendeeEids = new Set(((eventAttendeeRes.data  ?? []) as any[]).map((r) => r.event_id as string));
         const eligibleEids = [...rsvpEids].filter((eid) => attendeeEids.has(eid));
         const contexts: { context_type: ContextType; context_id: string }[] = [
-          ...((tripMemberRes.data  ?? []) as any[]).map((r) => ({ context_type: "trip"  as ContextType, context_id: r.trip_id  as string })),
+          ...((tripMemberRes.data  ?? []) as any[]).filter(isLiveSeat).map((r) => ({ context_type: "trip"  as ContextType, context_id: r.trip_id  as string })),
           ...eligibleEids.map((eid) => ({ context_type: "event" as ContextType, context_id: eid })),
         ];
         await Promise.all(
@@ -632,7 +633,7 @@ router.patch("/circle/settings", async (req, res) => {
               const recipients = memberIds.filter((m) => m !== user.id);
               await sendCircleNotifications(sc, recipients, "circle.sharing_enabled", {
                 actor: actorName, contextTitle, contextType: context_type, contextId: context_id,
-              });
+              }, user.id);
             } catch (err) { logCircleFanoutFailure(req, err, "per-context circle fan-out"); }
           }),
         );
@@ -677,13 +678,13 @@ router.post("/circle/pause-all", async (req, res) => {
   // Owner decision A: every context's retained estimate for this member.
   revokeAllCirclePresence(user.id);
 
-  void writeAuditEvent(sc, { actorUserId: user.id, eventType: "sharing_paused" });
+  void writeAuditEvent(sc, { actorUserId: user.id, eventType: "presence_paused", metadata: { scope: "pause_all" } });
 
   // Notify members of all active contexts that this user paused Circle (fire-and-forget).
   void (async () => {
     try {
       const [tripMemberRes, eventRsvpRes, eventAttendeeRes, actorName] = await Promise.all([
-        sc.from("trip_members").select("trip_id").eq("user_id", user.id).eq("status", "accepted"),
+        sc.from("trip_members").select("trip_id, permissions").eq("user_id", user.id).eq("status", "accepted").neq("role", "invited"),
         sc.from("event_rsvps").select("event_id").eq("user_id", user.id).eq("status", "going"),
         sc.from("event_attendees").select("event_id").eq("user_id", user.id),
         resolveActorName(sc, user.id),
@@ -692,7 +693,7 @@ router.post("/circle/pause-all", async (req, res) => {
       const attendeeEids = new Set(((eventAttendeeRes.data  ?? []) as any[]).map((r) => r.event_id as string));
       const eligibleEids = [...rsvpEids].filter((eid) => attendeeEids.has(eid));
       const contexts: { context_type: ContextType; context_id: string }[] = [
-        ...((tripMemberRes.data ?? []) as any[]).map((r) => ({ context_type: "trip"  as ContextType, context_id: r.trip_id  as string })),
+        ...((tripMemberRes.data ?? []) as any[]).filter(isLiveSeat).map((r) => ({ context_type: "trip"  as ContextType, context_id: r.trip_id  as string })),
         ...eligibleEids.map((eid) => ({ context_type: "event" as ContextType, context_id: eid })),
       ];
       await Promise.all(
@@ -705,7 +706,7 @@ router.post("/circle/pause-all", async (req, res) => {
             const recipients = memberIds.filter((m) => m !== user.id);
             await sendCircleNotifications(sc, recipients, "circle.sharing_paused", {
               actor: actorName, contextTitle, contextType: context_type, contextId: context_id,
-            });
+            }, user.id);
           } catch (err) { logCircleFanoutFailure(req, err, "per-context circle fan-out"); }
         }),
       );
@@ -782,7 +783,7 @@ router.patch("/circle/contexts/:type/:id/settings", async (req, res) => {
     return;
   }
 
-  const member = await isAcceptedMember(sc, user.id, type as ContextType, id);
+  const member = await isAcceptedMember(sc, user.id, type as ContextType, id, "own");
   if (!member) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
   const payload: Record<string, unknown> = {
@@ -1001,7 +1002,7 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   if (!validateContextId(res, id)) return;
   if (!await requireFeatureEnabled(res, sc)) return;
 
-  const viewerIsMember = await isAcceptedMember(sc, user.id, type as ContextType, id);
+  const viewerIsMember = await isAcceptedMember(sc, user.id, type as ContextType, id, "own");
   if (!viewerIsMember) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
   // Fetch viewer's own profile
@@ -1026,7 +1027,7 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   // no foreign-visibility filtering needed for the self-view).
   const { data: presenceData, error: presenceError } = await sc
     .from("circle_presence")
-    .select("id, status, status_label, approximate_label, venue_label, checked_in, updated_at, is_stale, expires_at")
+    .select("id, status, status_label, approximate_label, venue_label, checked_in, last_seen_at, updated_at, is_stale, expires_at")
     .eq("user_id", user.id)
     .eq("context_type", type)
     .eq("context_id", id)
@@ -1039,20 +1040,19 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   }
 
   const presence = presenceData as any;
-  const isExpired =
-    presence?.expires_at && new Date(presence.expires_at) < new Date();
-  const effectivePresence = !presence || isExpired ? null : presence;
+  const isExpired = presence && circlePresenceExpired(presence);
+  const effectivePresence = !presence || isExpired ? null : withoutEndedPlace(presence);
   const isStale = Boolean(effectivePresence?.is_stale);
 
   // Viewer always sees their own row without foreign-visibility filtering.
-  // circle_presence has no visibility_mode column (migration 0117) — default
-  // to "status_only" which passes all label fields through shapePresence unchanged.
+  // circle_presence has no visibility_mode column (migration 0117), so this is
+  // "status_only": the status and its own words, never the venue or the area.
   const visibilityMode = "status_only";
 
   const shaped = shapePresence(snippet, effectivePresence, visibilityMode, isStale, { type, id });
   // Override: viewer always has full access to their own row
   shaped.canMessage = false;
-  shaped.canViewProfile = true;
+  shaped.canViewProfile = true; if (effectivePresence?.status) { shaped.status = effectivePresence.status as string; shaped.statusLabel = effectivePresence.status_label ?? null; } // their own call for help too, which others never read
 
   res.status(200).json(shaped);
 });
@@ -1101,28 +1101,19 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
   const memberOk = await isAcceptedMember(sc, user.id, type as ContextType, id);
   if (!memberOk) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
-  // Compute expires_at based on context end time
-  let expiresAt: string | null = null;
-  if (type === "trip") {
-    const { data: trip } = await sc.from("trips").select("end_date").eq("id", id).maybeSingle();
-    if ((trip as any)?.end_date) {
-      const end = new Date((trip as any).end_date + "T23:59:59Z");
-      end.setUTCHours(end.getUTCHours() + TRIP_PRESENCE_TTL_HOURS);
-      expiresAt = end.toISOString();
-    }
-  } else {
-    const { data: event } = await sc.from("events").select("ends_at").eq("id", id).maybeSingle();
-    if ((event as any)?.ends_at) {
-      const end = new Date((event as any).ends_at);
-      end.setUTCHours(end.getUTCHours() + EVENT_PRESENCE_TTL_HOURS);
-      expiresAt = end.toISOString();
-    }
+  const ends = await presenceEnd(sc, type as ContextType, id);
+  if (!ends.expires_at) { sendError(res, "db_error", "Could not check the end of this context"); return; }
+  if (ends.undated && parsed.data.status === undefined) {
+    sendError(res, "invalid_payload", "Choose a status to share for the next 24 hours");
+    return;
   }
-
   const upsertPayload: Record<string, unknown> = {
     user_id:      user.id,
     context_type: type,
     context_id:   id,
+    // Renewing a status never republishes a previous location by omission.
+    ...(ends.undated ? { status_label: null, approximate_label: null, venue_label: null, checked_in: false } : {}),
+    expires_at:   ends.expires_at,
     last_seen_at: new Date().toISOString(),
     updated_at:   new Date().toISOString(),
     is_stale:     false,
@@ -1131,7 +1122,6 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
   if (parsed.data.statusLabel !== undefined)      upsertPayload["status_label"]      = parsed.data.statusLabel;
   if (parsed.data.approximateLabel !== undefined) upsertPayload["approximate_label"] = parsed.data.approximateLabel;
   if (parsed.data.venueLabel !== undefined)       upsertPayload["venue_label"]       = parsed.data.venueLabel;
-  if (expiresAt !== null)                         upsertPayload["expires_at"]        = expiresAt;
 
   const { data, error } = await sc
     .from("circle_presence")
@@ -1152,19 +1142,19 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
           resolveActorName(sc, user.id),
           resolveContextTitle(sc, type as ContextType, id),
           sc.from("circle_presence")
-            .select("user_id")
+            .select("user_id, expires_at, last_seen_at, updated_at")
             .eq("context_type", type)
             .eq("context_id", id)
             .eq("status", "active")
             .neq("user_id", user.id),
         ]);
-        const otherActive = (otherActiveRes.data ?? []) as any[];
+        const otherActive = ((otherActiveRes.data ?? []) as any[]).filter(row => !circlePresenceExpired(row));
         if (otherActive.length === 0) {
           // Caller is the first one sharing — notify all other members.
           const recipients = memberIds.filter((m) => m !== user.id);
           await sendCircleNotifications(sc, recipients, "circle.context_active", {
             actor: actorName, contextTitle, contextType: type, contextId: id,
-          });
+          }, user.id);
         }
       } catch (err) { logCircleFanoutFailure(req, err, "circle fan-out"); }
     })();
@@ -1239,24 +1229,26 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
   // and refusing after it has committed would invite a duplicate on retry. The
   // failure is stated instead -- ERROR log plus `presenceUpdated` in the body,
   // the same shape routes/blocks.ts uses for its `cleanup` residue.
+  const ends = await presenceEnd(sc, type as ContextType, id);
+  if (!ends.expires_at) { sendError(res, "db_error", "Could not check the end of this context"); return; }
+  const presence: Record<string, unknown> = {
+    user_id:          user.id,
+    context_type:     type,
+    context_id:       id,
+    status:           parsed.data.checkinType,
+    status_label:     null,
+    expires_at:       ends.expires_at,
+    venue_label:      parsed.data.venueLabel        ?? null,
+    approximate_label: parsed.data.approximateLabel ?? null,
+    checked_in:       true,
+    last_seen_at:     new Date().toISOString(),
+    updated_at:       new Date().toISOString(),
+    is_stale:         false,
+  };
   const [checkinResult, presenceResult] = await Promise.all([
     sc.from("circle_checkins").insert(checkinPayload).select("id, checkin_type, created_at").maybeSingle(),
     // Update presence snapshot
-    sc.from("circle_presence").upsert(
-      {
-        user_id:          user.id,
-        context_type:     type,
-        context_id:       id,
-        status:           parsed.data.checkinType,
-        venue_label:      parsed.data.venueLabel        ?? null,
-        approximate_label: parsed.data.approximateLabel ?? null,
-        checked_in:       true,
-        last_seen_at:     new Date().toISOString(),
-        updated_at:       new Date().toISOString(),
-        is_stale:         false,
-      },
-      { onConflict: "user_id,context_type,context_id" },
-    ),
+    sc.from("circle_presence").upsert(presence, { onConflict: "user_id,context_type,context_id" }),
   ]);
 
   if (checkinResult.error) { sendError(res, "db_error", checkinResult.error.message); return; }
@@ -1294,7 +1286,7 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
         contextTitle,
         contextType:  type,
         contextId:    id,
-      });
+      }, user.id);
       // Telegraph status card: preserve checkinType subtype for distinct card variants
       // (e.g. "arrived" vs "with_group") — body still contains only { subtype } for privacy.
       void postCircleStatusCard(sc, type as ContextType, id, user.id, parsed.data.checkinType);
@@ -1305,7 +1297,7 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
     id:          (checkinResult.data as any)?.id           ?? null,
     checkinType: (checkinResult.data as any)?.checkin_type ?? null,
     createdAt:   (checkinResult.data as any)?.created_at   ?? null,
-    presenceUpdated: !presenceErr,
+    presenceUpdated: !presenceErr && !isOver(ends), // after the trip or event nobody sees it
   });
 });
 
@@ -1410,7 +1402,7 @@ router.get("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   const memberOk = await isAcceptedMember(sc, user.id, type as ContextType, id);
   if (!memberOk) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
-  const { data } = await sc
+  const { data, error } = await sc
     .from("circle_meeting_points")
     .select("id, venue_label, approximate_label, description, created_at, updated_at")
     .eq("context_type", type)
@@ -1418,7 +1410,7 @@ router.get("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
     .eq("is_active", true)
     .order("created_at", { ascending: false })
     .limit(1)
-    .maybeSingle();
+    .maybeSingle(); if (error) { sendError(res, "db_error", error.message); return; } // not read is not "there is none"
 
   if (!data) {
     res.status(200).json({ meetingPoint: null });
@@ -1451,7 +1443,7 @@ const MeetingPointSchema = z.object({
 });
 
 router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
-  const auth = await requireUser(req, res);
+  const askedAt = new Date().toISOString(); const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const sc = getServiceClient();
@@ -1462,7 +1454,7 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   if (!validateContextId(res, id)) return;
 
   const hostOk = await isContextHost(sc, user.id, type as ContextType, id);
-  if (!hostOk) { sendError(res, "forbidden", "Only the host can set meeting points"); return; }
+  if (!hostOk) { sendError(res, "forbidden", "Only the host can set meeting points"); return; } if (type === "trip" && await refuseRetainedTripWrite(res, sc, id, user.id)) return; // owning the trip is not enough with only its record; taking the point away stays possible
 
   const parsed = MeetingPointSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -1470,32 +1462,15 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
     return;
   }
 
-  // Deactivate any existing active meeting point
-  const { error: deactivateErr } = await sc
-    .from("circle_meeting_points")
-    .update({ is_active: false, updated_at: new Date().toISOString() })
-    .eq("context_type", type)
-    .eq("context_id", id)
-    .eq("is_active", true);
-  if (deactivateErr) { sendError(res, "db_error", deactivateErr.message); return; }
-
-  const { data, error } = await sc
-    .from("circle_meeting_points")
-    .insert({
-      context_type:     type,
-      context_id:       id,
-      host_user_id:     user.id,
-      venue_label:      parsed.data.venueLabel        ?? null,
-      approximate_label: parsed.data.approximateLabel ?? null,
-      description:      parsed.data.description       ?? null,
-      is_active:        true,
-    })
-    .select("id, venue_label, approximate_label, description, created_at, updated_at")
-    .maybeSingle();
-
+  // The one that was there goes and the new one comes in one step; of two at once, the one that was asked last stands.
+  const { outcome, point: data, error } = await decideMeetingPoint(sc, "set", type, id, user.id, askedAt, {
+    venue_label: parsed.data.venueLabel ?? null, approximate_label: parsed.data.approximateLabel ?? null, description: parsed.data.description ?? null });
   if (error) { sendError(res, "db_error", error.message); return; }
+  if (outcome === "overtaken") { sendError(res, "conflict", MEETING_POINT_CHANGED); return; }
 
-  void writeAuditEvent(sc, {
+  // The same point again (a second tap, or a lost reply) is there already, and nobody hears of it twice.
+  const news = outcome !== "same";
+  if (news) void writeAuditEvent(sc, {
     actorUserId: user.id,
     contextType: type,
     contextId:   id,
@@ -1503,7 +1478,7 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   });
 
   // Notifications + Telegraph card (fire-and-forget)
-  void (async () => {
+  if (news) void (async () => {
     try {
       const [memberIds, actorName, contextTitle] = await Promise.all([
         getAcceptedMemberIds(sc, type as ContextType, id),
@@ -1514,12 +1489,12 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
       // Privacy: no venue/location fields in notification params — status + deep-link only.
       await sendCircleNotifications(sc, recipients, "circle.meeting_point_updated", {
         actor: actorName, contextTitle, contextType: type, contextId: id,
-      });
-      // Telegraph status card: includes user-supplied venue/approx label (host-chosen, not GPS).
-      void postCircleStatusCard(sc, type as ContextType, id, user.id, "meeting_point", {
-        venueLabel: (data as any)?.venue_label       ?? null,
-        approxArea: (data as any)?.approximate_label ?? null,
-      });
+      }, user.id);
+      // Telegraph status card: only that there is a new meeting point, not where. Whoever may
+      // know the place reads it at GET .../meeting-point; in the chat there may be people who
+      // are not in this circle.
+      //
+      void postCircleStatusCard(sc, type as ContextType, id, user.id, "meeting_point");
     } catch (err) { logCircleFanoutFailure(req, err, "circle fan-out"); }
   })();
 
@@ -1540,7 +1515,7 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
 // ── PATCH /circle/contexts/:type/:id/meeting-point (host only) ────────────────
 
 router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
-  const auth = await requireUser(req, res);
+  const askedAt = new Date().toISOString(); const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const sc = getServiceClient();
@@ -1551,7 +1526,7 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   if (!validateContextId(res, id)) return;
 
   const hostOk = await isContextHost(sc, user.id, type as ContextType, id);
-  if (!hostOk) { sendError(res, "forbidden", "Only the host can update meeting points"); return; }
+  if (!hostOk) { sendError(res, "forbidden", "Only the host can update meeting points"); return; } if (type === "trip" && await refuseRetainedTripWrite(res, sc, id, user.id)) return; // as for a new one
 
   const parsed = MeetingPointSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -1559,24 +1534,17 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
     return;
   }
 
-  const updatePayload: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (parsed.data.venueLabel !== undefined)       updatePayload["venue_label"]       = parsed.data.venueLabel;
-  if (parsed.data.approximateLabel !== undefined) updatePayload["approximate_label"] = parsed.data.approximateLabel;
-  if (parsed.data.description !== undefined)      updatePayload["description"]       = parsed.data.description;
+  const fields: Record<string, string | null> = {};
+  if (parsed.data.venueLabel !== undefined)       fields["venue_label"]       = parsed.data.venueLabel;
+  if (parsed.data.approximateLabel !== undefined) fields["approximate_label"] = parsed.data.approximateLabel;
+  if (parsed.data.description !== undefined)      fields["description"]       = parsed.data.description;
 
-  const { data, error } = await sc
-    .from("circle_meeting_points")
-    .update(updatePayload)
-    .eq("context_type", type)
-    .eq("context_id", id)
-    .eq("is_active", true)
-    .select("id, venue_label, approximate_label, description, created_at, updated_at")
-    .maybeSingle();
-
+  const { outcome, point: data, error } = await decideMeetingPoint(sc, "change", type, id, user.id, askedAt, fields);
   if (error) { sendError(res, "db_error", error.message); return; }
-  if (!data) { sendError(res, "not_found", "No active meeting point found"); return; }
+  if (outcome === "overtaken") { sendError(res, "conflict", MEETING_POINT_CHANGED); return; }
+  if (!data) { sendError(res, "not_found", "No active meeting point found"); return; } const news = outcome !== "same"; // as for a new one
 
-  void writeAuditEvent(sc, {
+  if (news) void writeAuditEvent(sc, {
     actorUserId: user.id,
     contextType: type,
     contextId:   id,
@@ -1584,7 +1552,7 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   });
 
   // Notifications + Telegraph card (fire-and-forget) — same pattern as POST /meeting-point
-  void (async () => {
+  if (news) void (async () => {
     try {
       const [memberIds, actorName, contextTitle] = await Promise.all([
         getAcceptedMemberIds(sc, type as ContextType, id),
@@ -1595,11 +1563,11 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
       // Privacy: no venue/location fields in notification params — status + deep-link only.
       await sendCircleNotifications(sc, recipients, "circle.meeting_point_updated", {
         actor: actorName, contextTitle, contextType: type, contextId: id,
-      });
-      void postCircleStatusCard(sc, type as ContextType, id, user.id, "meeting_point", {
-        venueLabel: (data as any)?.venue_label       ?? null,
-        approxArea: (data as any)?.approximate_label ?? null,
-      });
+      }, user.id);
+      // The card says that the meeting point changed, not where it is (as after POST): whoever
+      // may know the place reads it at GET .../meeting-point.
+      //
+      void postCircleStatusCard(sc, type as ContextType, id, user.id, "meeting_point");
     } catch (err) { logCircleFanoutFailure(req, err, "circle fan-out"); }
   })();
 
@@ -1620,7 +1588,7 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
 // ── DELETE /circle/contexts/:type/:id/meeting-point (host only) ───────────────
 
 router.delete("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
-  const auth = await requireUser(req, res);
+  const askedAt = new Date().toISOString(); const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const sc = getServiceClient();
@@ -1633,15 +1601,12 @@ router.delete("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   const hostOk = await isContextHost(sc, user.id, type as ContextType, id);
   if (!hostOk) { sendError(res, "forbidden", "Only the host can remove meeting points"); return; }
 
-  const { error: removeErr } = await sc
-    .from("circle_meeting_points")
-    .update({ is_active: false, updated_at: new Date().toISOString() })
-    .eq("context_type", type)
-    .eq("context_id", id)
-    .eq("is_active", true);
+  const { outcome, error: removeErr } = await decideMeetingPoint(sc, "remove", type, id, user.id, askedAt, {});
   if (removeErr) { sendError(res, "db_error", removeErr.message); return; }
+  if (outcome === "overtaken") { sendError(res, "conflict", MEETING_POINT_CHANGED); return; }
+  const news = outcome === "removed"; // there was none any more: the wanted state is there
 
-  void writeAuditEvent(sc, {
+  if (news) void writeAuditEvent(sc, {
     actorUserId: user.id,
     contextType: type,
     contextId:   id,
@@ -1650,7 +1615,7 @@ router.delete("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   });
 
   // Notify members that the meeting point was cleared (fire-and-forget)
-  void (async () => {
+  if (news) void (async () => {
     try {
       const [memberIds, actorName, contextTitle] = await Promise.all([
         getAcceptedMemberIds(sc, type as ContextType, id),
@@ -1661,7 +1626,7 @@ router.delete("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
       // Privacy: no venue/location fields — status + deep-link only.
       await sendCircleNotifications(sc, recipients, "circle.meeting_point_updated", {
         actor: actorName, contextTitle, contextType: type, contextId: id,
-      });
+      }, user.id);
     } catch (err) { logCircleFanoutFailure(req, err, "circle fan-out"); }
   })();
 
@@ -1681,7 +1646,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   if (!validateContextType(res, type)) return;
   if (!validateContextId(res, id)) return;
 
-  const memberOk = await isAcceptedMember(sc, user.id, type as ContextType, id);
+  const memberOk = await isAcceptedMember(sc, user.id, type as ContextType, id, "own");
   if (!memberOk) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
   // Rate limit: generous — prioritises genuine emergencies over spam prevention.
@@ -1695,22 +1660,29 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
     }
   }
 
-  // Update presence with needs_help=true (upsert)
+  // Update presence with needs_help=true (upsert). It ends with the trip or event, and has no end when that is over already,
+  // has no date or cannot be read: whoever asked for help keeps seeing that they did. last_seen_at stays that of the last share:
+  // the place beside the call is counted from there. The call does not wait long for either step; when one fails, it goes without the place.
+  const waits = needHelpDeadline(NEED_HELP_CONFIRM.waitMs);
+  const [ends, endedPlaceGone] = await Promise.all([
+    needHelpWithin(waits, presenceEnd(sc, type as ContextType, id)).catch((): PresenceEnd => ({})),
+    needHelpWithin(waits, sc.from("circle_presence").update({ status_label: null, approximate_label: null, venue_label: null, checked_in: false })
+      .eq("user_id", user.id).eq("context_type", type).eq("context_id", id).or(`status.eq.paused,${sharingIsOver(new Date(), "")}`)).then((r: any) => !r?.error, () => false), // whoever had paused was no longer sharing it
+  ]); const endsWith = ends.expires_at && !isOver(ends) ? ends : null;
+  const presence: Record<string, unknown> = {
+    user_id:      user.id,
+    context_type: type,
+    context_id:   id,
+    status:       "needs_help",
+    needs_help:   true,
+    expires_at:   endsWith && !endsWith.undated ? endsWith.expires_at : null,
+    updated_at:   new Date().toISOString(),
+    is_stale:     false,
+    ...(endedPlaceGone && endsWith ? {} : { status_label: null, approximate_label: null, venue_label: null, checked_in: false }),
+  };
   const { error: presenceErr } = await sc
     .from("circle_presence")
-    .upsert(
-      {
-        user_id:      user.id,
-        context_type: type,
-        context_id:   id,
-        status:       "needs_help",
-        needs_help:   true,
-        last_seen_at: new Date().toISOString(),
-        updated_at:   new Date().toISOString(),
-        is_stale:     false,
-      },
-      { onConflict: "user_id,context_type,context_id" },
-    );
+    .upsert(presence, { onConflict: "user_id,context_type,context_id" });
   if (presenceErr) { sendError(res, "db_error", presenceErr.message); return; }
 
   // Append check-in log (best-effort: presence is already updated — log only)
@@ -1721,7 +1693,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
     checkin_type: "needs_help",
     note:         (req.body as any)?.note ?? null,
   });
-  if (checkinErr) console.warn("needs-help check-in insert failed (non-fatal):", checkinErr.message ?? checkinErr);
+  if (checkinErr) console.warn("needs-help check-in insert failed (non-fatal):", errorText(checkinErr));
 
   // Audit event
   void writeAuditEvent(sc, {
@@ -1734,13 +1706,13 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   // Alert the context host only (fire-and-forget).
   // Members other than the host are intentionally excluded — this is a
   // host-action alert, not a broadcast. Do NOT include GPS, needs_help bool,
-  // or any emergency detail in notification params.
-  void (async () => {
+  // or any emergency detail in notification params. Only the PUSH is detached: the host's notice is stored (three tries) before the response, which says so.
+  let hostAlert: NeedHelpHostAlert = "nobody"; {
     try {
-      const [actorName, contextTitle] = await Promise.all([
+      const stepEnds = needHelpDeadline(NEED_HELP_CONFIRM.stepLimitMs); const [actorName, contextTitle] = await needHelpWithin(stepEnds, Promise.all([
         resolveActorName(sc, user.id),
         resolveContextTitle(sc, type as ContextType, id),
-      ]);
+      ]));
 
       // Resolve the host for this context using canonical owner columns.
       // trips: owner_id  — events: host_id  (consistent with trips.ts / admin.ts)
@@ -1754,44 +1726,44 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // notified".
       //
       // The presence row (needs_help = true) IS written and checked before the
-      // response, so the circle can still SEE the state; what vanished silently
-      // was the push to the host. That failure is now stated at ERROR, which is
-      // what this file's own logCircleFanoutFailure exists for.
+      // response, but no other member ever reads the call there (statusForOthers):
+      // the alert to the host is all there is. Its failure is now stated at ERROR,
+      // which is what this file's own logCircleFanoutFailure exists for.
       let hostId: string | null = null;
       if (type === "trip") {
-        const { data: trip, error: tripErr } = await sc
+        const { data: trip, error: tripErr } = await needHelpWithin(stepEnds, sc
           .from("trips")
           .select("owner_id")
           .eq("id", id)
-          .maybeSingle();
+          .maybeSingle());
         if (tripErr) throw new Error(`need-help host lookup failed (trips): ${tripErr.message ?? tripErr.code ?? "unknown"}`);
         hostId = (trip as any)?.owner_id ?? null;
       } else {
-        const { data: ev, error: evErr } = await sc
+        const { data: ev, error: evErr } = await needHelpWithin(stepEnds, sc
           .from("events")
           .select("host_id")
           .eq("id", id)
-          .maybeSingle();
+          .maybeSingle());
         if (evErr) throw new Error(`need-help host lookup failed (events): ${evErr.message ?? evErr.code ?? "unknown"}`);
         hostId = (ev as any)?.host_id ?? null;
       }
 
       // Only notify if there is a host and they are not the caller themselves.
       if (hostId && hostId !== user.id) {
-        await sendCircleNotifications(sc, [hostId], "circle.need_help_host_alert", {
-          actor: actorName, contextTitle, contextType: type, contextId: id,
-        });
-      } else if (!hostId) {
+        const push = (row: any) => void new NotifRouter(sc).route(row).catch((err: unknown) => req.log?.error?.({ err, contextType: type, contextId: id }, "need-help: routing the stored host notice failed"));
+        await storeNeedHelpHostAlert(sc, hostId, { actor: actorName, contextTitle, contextType: type, contextId: id }, user.id, push, Math.min(NEED_HELP_CONFIRM.limitMs, needHelpLeft(stepEnds)));
+        hostAlert = await needHelpWithin(stepEnds, needHelpReach(sc, hostId)).catch(() => "uncertain" as const); // the notice is stored; "stored" only when a push can reach the host at all
+      } else if (!hostId) { hostAlert = "no_host";
         req.log?.warn?.(
           { contextType: type, contextId: id, userId: user.id },
           "need-help: no host on record for this context — no host alert was sent",
         );
-      }
-    } catch (err) {
+      } else hostAlert = "self";
+    } catch (err) { hostAlert = needHelpFailure(err);
       // Was a bare `catch {}` whose comment claimed the alert "must never
       // silently break the response". It did not break the response; it broke
-      // silently. The response is already sent by the time this runs, so the log
-      // is the only place this can go -- which is the whole point.
+      // silently. It now goes to the log here and to the honest message in the
+      // response below, which is sent after this block.
       //
       // Logged at ERROR here rather than through logCircleFanoutFailure, which
       // logs at WARN. That level is right for the eleven other fan-outs in this
@@ -1800,15 +1772,15 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // than re-levelled, because raising it would re-level all eleven.
       req.log?.error?.(
         { err, contextType: type, contextId: id, userId: user.id },
-        "need-help host alert FAILED — the emergency alert reached NOBODY, and the caller was told their host is being alerted",
+        (err as { unconfirmed?: boolean } | null)?.unconfirmed ? NEED_HELP_UNCONFIRMED_LOG : (err as { stillTrying?: boolean } | null)?.stillTrying ? NEED_HELP_LIMIT_LOG : "need-help host alert FAILED — the emergency alert reached NOBODY, and the caller is told so",
       );
     }
-  })();
+  }
 
   // IMPORTANT: response MUST NOT expose needs_help bool, GPS, or emergency details.
   res.status(200).json({
-    acknowledged: true,
-    message:      "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.", // TM-create: the block above alerts the HOST only
+    acknowledged: hostAlert === "stored", hostAlerted: hostAlert === "stored", reason: NEED_HELP_REASON[hostAlert],
+    message: NEED_HELP_MESSAGE[hostAlert], // TM-create: the block above alerts the HOST only
   });
 });
 
@@ -1855,7 +1827,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
   // circle_members has no migration — trip_members / event_rsvps + event_attendees are the source of truth.
   // Events require BOTH an accepted RSVP (going) AND an event_attendees row — same gate as isAcceptedMember.
   const [tripMemberRes, eventRsvpRes, eventAttendeeRes] = await Promise.all([
-    sc.from("trip_members").select("trip_id").eq("user_id", user.id).eq("status", "accepted").limit(20),
+    sc.from("trip_members").select("trip_id, permissions").eq("user_id", user.id).eq("status", "accepted").neq("role", "invited").limit(20),
     sc.from("event_rsvps").select("event_id").eq("user_id", user.id).eq("status", "going").limit(20),
     sc.from("event_attendees").select("event_id").eq("user_id", user.id).limit(20),
   ]);
@@ -1865,7 +1837,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
   const eligibleEventIds = [...rsvpEventIds].filter((id) => attendeeEventIds.has(id));
 
   const myContexts: { context_type: string; context_id: string }[] = [
-    ...((tripMemberRes.data  ?? []) as any[]).map((r) => ({ context_type: "trip",  context_id: r.trip_id  as string })),
+    ...((tripMemberRes.data  ?? []) as any[]).filter(isLiveSeat).map((r) => ({ context_type: "trip",  context_id: r.trip_id  as string })),
     ...eligibleEventIds.map((eid) => ({ context_type: "event", context_id: eid })),
   ];
 
@@ -1887,7 +1859,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
   await Promise.all(
     myContexts.map(async ({ context_type, context_id }) => {
       try {
-        const ct = context_type as ContextType;
+        const ct = context_type as ContextType; if (!(await whoIsStillInCircle(sc, ct, context_id, [user.id])).has(user.id)) return; // no card, and no title, of what is closed to them
 
         // Parallel: context title + caller's own presence row + all member presence + meeting points (if host)
         const [contextTitle, callerPresenceRes, allPresenceRes, isHost] = await Promise.all([
@@ -1895,7 +1867,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
 
           // Caller's own active presence row
           sc.from("circle_presence")
-            .select("status, is_stale")
+            .select("status, is_stale, last_seen_at, updated_at, expires_at")
             .eq("user_id", user.id)
             .eq("context_type", ct)
             .eq("context_id", context_id)
@@ -1903,7 +1875,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
 
           // All non-stale active presence rows for this context (any member)
           sc.from("circle_presence")
-            .select("user_id, status, is_stale")
+            .select("user_id, status, is_stale, last_seen_at, updated_at, expires_at")
             .eq("context_type", ct)
             .eq("context_id", context_id)
             .eq("status", "active"),
@@ -1920,9 +1892,9 @@ router.get("/circle/compass-suggestions", async (req, res) => {
         ]);
 
         const callerPresence  = callerPresenceRes.data as any;
-        const allActive       = ((allPresenceRes.data ?? []) as any[]).filter((r) => !r.is_stale);
-        const othersActive    = allActive.filter((r) => r.user_id !== user.id);
-        const callerIsSharing = callerPresence && callerPresence.status === "active" && !callerPresence.is_stale;
+        const allActive       = ((allPresenceRes.data ?? []) as any[]).filter((r) => !r.is_stale && !circlePresenceExpired(r));
+        const othersActive    = await whoIsSeenThere(sc, user.id, allActive.map((r) => r.user_id).filter((other) => other !== user.id), ct, context_id); // as in the list of who is there
+        const callerIsSharing = callerPresence && callerPresence.status === "active" && !callerPresence.is_stale && !circlePresenceExpired(callerPresence);
 
         // Card: circle_active — caller is sharing and others are too.
         // Does NOT early-return — set_meeting_point can co-exist for the same context.
@@ -1975,7 +1947,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
 
   // Return at most 5 cards, prioritising circle_active > turn_on_circle > set_meeting_point.
   const ORDER: Record<string, number> = { circle_active: 0, turn_on_circle: 1, set_meeting_point: 2 };
-  cards.sort((a, b) => (ORDER[a.cardType] ?? 9) - (ORDER[b.cardType] ?? 9));
+  const place = (c: { contextType: string; contextId: string }) => myContexts.findIndex((m) => m.context_type === c.contextType && m.context_id === c.contextId); cards.sort((a, b) => (ORDER[a.cardType] ?? 9) - (ORDER[b.cardType] ?? 9) || place(a) - place(b)); // not by which read was answered first
 
   res.json({ cards: cards.slice(0, 3) });
 });
@@ -1987,14 +1959,16 @@ router.get("/circle/compass-suggestions", async (req, res) => {
 // before the session ends.  This prevents stale "active" badges lingering
 // after the user closes the app.
 //
-// - Sets status = "paused" on every active circle_presence row for the caller.
+// - Pauses the caller's LIVE presence (status "active") in every context. A
+//   check-in, or a call for help, is something they told their circle: it stays.
+// - A pause that comes late leaves what was renewed since it was asked for.
 // - Notifies other members of each affected context (fire-and-forget).
-// - Does NOT delete presence — the user can resume without re-joining.
+// - Does NOT delete presence.
 //
 // Idempotent: calling it while already paused is a no-op (returns 200).
 
 router.post("/circle/pause-on-session-end", async (req, res) => {
-  const auth = await requireUser(req, res);
+  const askedAt = new Date().toISOString(); const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const sc = getServiceClient();
@@ -2002,41 +1976,27 @@ router.post("/circle/pause-on-session-end", async (req, res) => {
 
   if (!await requireFeatureEnabled(res, sc)) return;
 
-  // Fetch all active (non-paused) presence rows for the caller.
-  //
-  // `paused` was NOT a member of circle_presence_status_check
-  // (active | arrived | with_group | leaving | safe | needs_help) until
-  // migration 2298 admitted it. Until then the `.neq` below excluded nothing
-  // and — far worse — the UPDATE that follows was rejected 23514 on every
-  // press, so this endpoint has always returned db_error and Circle sharing
-  // could never actually be paused. The same rejected write sits on the
-  // deactivation path at routes/profile.ts:1413. 2298 is the fix; the code
-  // here was already saying the right thing.
-  const { data: presenceRows, error: fetchErr } = await sc
+  // One write decides, and what it changed is what is told: a row that a newer
+  // check-in renewed is neither paused nor announced as paused. ("paused" is
+  // admitted by circle_presence_status_check since migration 2298.)
+  const { data: presenceRows, error: updateErr } = await sc
     .from("circle_presence")
-    .select("context_type, context_id")
+    .update({ status: "paused", updated_at: new Date().toISOString() })
     .eq("user_id", user.id)
-    .neq("status", "paused");
+    .eq("status", "active")
+    .lte("updated_at", askedAt)
+    .select("context_type, context_id");
 
-  if (fetchErr) { sendError(res, "db_error", fetchErr.message); return; }
+  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
 
   if (!presenceRows || presenceRows.length === 0) {
-    // Already paused or not sharing in any context — idempotent OK.
+    // Already paused, checked in, or not sharing in any context — idempotent OK.
     res.status(200).json({ paused: 0 });
     return;
   }
 
-  // Bulk-update all active rows to "paused".
-  const { error: updateErr } = await sc
-    .from("circle_presence")
-    .update({ status: "paused", updated_at: new Date().toISOString() })
-    .eq("user_id", user.id)
-    .neq("status", "paused");
-
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
-
   // Owner decision A: the store's copies go with the rows' status.
-  revokeAllCirclePresence(user.id);
+  for (const row of presenceRows as any[]) revokeCirclePresence(user.id, row.context_type, row.context_id);
 
   // Audit one entry per affected context (fire-and-forget).
   for (const row of presenceRows as any[]) {
@@ -2044,7 +2004,7 @@ router.post("/circle/pause-on-session-end", async (req, res) => {
       actorUserId: user.id,
       contextType: row.context_type,
       contextId:   row.context_id,
-      eventType:   "sharing_paused_on_session_end",
+      eventType:   "presence_paused", metadata: { reason: "session_end" },
     });
   }
 
@@ -2064,7 +2024,7 @@ router.post("/circle/pause-on-session-end", async (req, res) => {
             await sendCircleNotifications(sc, recipients, "circle.sharing_paused", {
               actor: actorName, contextTitle,
               contextType: row.context_type, contextId: row.context_id,
-            });
+            }, user.id);
           } catch (err) { logCircleFanoutFailure(req, err, "per-context circle fan-out"); }
         }),
       );
@@ -2233,25 +2193,15 @@ router.post("/circle/internal/cleanup-presence", async (req, res) => {
     markedStale = staleIds.length;
   }
 
-  // 2. Delete hard-expired presence rows
-  const { data: expiredRows } = await sc
-    .from("circle_presence")
-    .select("id, expires_at, user_id, context_type, context_id")
-    .not("expires_at", "is", null);
-
-  const expired = ((expiredRows ?? []) as any[])
-    .filter((r) => r.expires_at && new Date(r.expires_at as string) < now);
-  const expiredIds = expired.map((r) => r.id as string);
-
-  let deleted = 0;
-  if (expiredIds.length > 0) {
-    const { error: expireDelErr } = await sc.from("circle_presence").delete().in("id", expiredIds);
-    if (expireDelErr) { sendError(res, "db_error", expireDelErr.message); return; }
-    deleted = expiredIds.length;
-    // Owner decision A: the store's copy of each expired row goes with it.
-    for (const r of expired) {
-      revokeCirclePresence(String(r.user_id ?? ""), String(r.context_type ?? ""), String(r.context_id ?? ""));
-    }
+  // 2. Delete what is over at the moment of the write: a new check-in can reuse the same row meanwhile. A row without an
+  //    end is over a day after it was shared, and a call for help without an end is not (lib/circlePresenceExpiry.ts).
+  const { data: expiredRows, error: expireDelErr } = await sc.from("circle_presence").delete()
+    .or(sharingIsOver(now, "status.neq.needs_help,"))
+    .select("user_id, context_type, context_id");
+  if (expireDelErr) { sendError(res, "db_error", expireDelErr.message); return; }
+  const deleted = expiredRows?.length ?? 0;
+  for (const r of (expiredRows ?? []) as any[]) {
+    revokeCirclePresence(String(r.user_id ?? ""), String(r.context_type ?? ""), String(r.context_id ?? ""));
   }
 
   // 3. Trip-ended expiry — trips ended more than 24h ago
@@ -2310,3 +2260,168 @@ export default router;
 
 // lib/hotPathCache.ts: every flag write above ends this instance's remembered flag rows (other instances: within 15s). At the foot so no cited line moves.
 import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
+
+/** What the asker is told when no host alert could be stored. Wording is provisional: the owner has not seen it. */
+const NEED_HELP_NOBODY_ALERTED = "Your request for help is saved, but we could not alert your host. Please contact them directly.";
+const NEED_HELP_STORE_TRIES = 3;
+const NEED_HELP_STORE_WAIT_MS = 150;
+/** The wait before the last read of a notice nobody could confirm, and the store step's time limit. Tests shorten them. */
+export const NEED_HELP_CONFIRM = { waitMs: 1_000, limitMs: 5_000, /** The whole host step: lookups, store and the reach check. */ stepLimitMs: 8_000 };
+const NEED_HELP_LIMIT_LOG = "need-help host alert was not confirmed within its time limit — the store step is still trying, and the caller is told the host was not alerted; the late result is logged when it arrives";
+const NEED_HELP_UNCONFIRMED_LOG = "need-help host alert could not be confirmed — the host's notice may be stored without a push, and the caller is told the host was not alerted";
+/** The longest the asker waits for the store step. A notice stored later is still pushed. */
+export const NEED_HELP_STORE_LIMIT_MS = NEED_HELP_CONFIRM.limitMs;
+
+/**
+ * Stores the host's need-help notice and hands it to `onStored` (the push). Throws when it could
+ * not be stored, or not within `limitMs`: sendCircleNotifications treats "no row" as nothing to
+ * do, which for this alert lost it without a notice, a push, a retry or a log line. The asker is
+ * stored as the actor, so a late push retry can see a block against them.
+ *
+ * Every try writes the SAME notice id. This event has no dedupe window, so a write that was
+ * stored while its reply was lost would otherwise be stored again by the next try. After a try
+ * with no usable answer the notice is read by that id, and a notice found there is the answer.
+ * That holds for a "duplicate" answer too: it counts as stored only when the notice is there.
+ * When a read-back failed and no try gave a row, the notice is read once more after a short
+ * wait: found, it is pushed; still unreadable, the error says the store could not be confirmed
+ * (`unconfirmed`), because the host may hold a notice that was never pushed.
+ * The limit covers this store step only, not the host lookup before it. A store that finishes
+ * after the limit still reaches `onStored`; the asker was told by then that the host could not
+ * be alerted, which a second press repeats harmlessly.
+ */
+export async function storeNeedHelpHostAlert(
+  sc: any, hostId: string, params: Record<string, string>, actorId: string,
+  onStored: (row: NonNullable<Awaited<ReturnType<NotificationService["create"]>>>) => void, limitMs: number = NEED_HELP_CONFIRM.limitMs,
+): Promise<void> {
+  const svc = new NotificationService(sc);
+  const noticeId = globalThis.crypto.randomUUID();
+  const readBack = async (): Promise<NonNullable<Awaited<ReturnType<NotificationService["create"]>>> | null | "unreadable"> => {
+    try {
+      const { data, error } = await sc.from("notifications").select("*").eq("id", noticeId).maybeSingle();
+      if (error) return "unreadable";
+      return data && (data as any).id === noticeId && (data as any).user_id === hostId ? rowToDto(data) : null;
+    } catch { return "unreadable"; }
+  };
+  const store = async (): Promise<void> => {
+    let refusal = "unknown";
+    let unreadable = false;
+    for (let attempt = 1; attempt <= NEED_HELP_STORE_TRIES; attempt++) {
+      try {
+        const made = await svc.createDetailed({ userId: hostId, eventType: "circle.need_help_host_alert", params, actorId, idempotentId: noticeId, claimPush: true });
+        if (made.row) return onStored(made.row);
+        refusal = made.refusal;
+      } catch (err) { refusal = err instanceof Error ? err.message : String(err); }
+      const found = await readBack();
+      if (found === "unreadable") unreadable = true;
+      else if (found) return onStored(found);
+      if (attempt < NEED_HELP_STORE_TRIES) await new Promise((resolve) => setTimeout(resolve, NEED_HELP_STORE_WAIT_MS * attempt));
+    }
+    if (unreadable) {
+      await new Promise((resolve) => setTimeout(resolve, NEED_HELP_CONFIRM.waitMs));
+      const found = await readBack();
+      if (found === "unreadable") throw Object.assign(new Error(`need-help host notice could not be confirmed after ${NEED_HELP_STORE_TRIES} tries (${refusal}); it may be stored`), { unconfirmed: true });
+      if (found) return onStored(found);
+    }
+    throw new Error(`need-help host notice could not be stored after ${NEED_HELP_STORE_TRIES} tries (${refusal})`);
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stored = store().then(() => "stored" as const);
+  const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), limitMs); });
+  try {
+    if (await Promise.race([stored, late]) === "stored") return;
+  } finally { clearTimeout(timer); }
+  // The store step goes on. Its result is logged when it arrives: the route has answered by then.
+  stored.then(
+    () => logger.warn({ hostId, noticeId, actorId }, "need-help host alert: the notice was stored after the time limit and handed to the push; the caller had been told the host was not alerted"),
+    (err) => logger.error({ err, hostId, noticeId, actorId }, (err as { unconfirmed?: boolean } | null)?.unconfirmed ? NEED_HELP_UNCONFIRMED_LOG : "need-help host alert FAILED after its time limit — the emergency alert reached NOBODY"),
+  );
+  throw Object.assign(new Error(`need-help host notice was not stored within ${limitMs} ms`), { stillTrying: true });
+}
+
+/**
+ * Owner decision K (2026-12-18): why a Need Help alert did not reach the host, for the app to
+ * word. `null` when it was stored. The app shows "Try Again" for `not_sent` only: there a
+ * second press can succeed. `delivery_uncertain` must never be worded as "not sent".
+ */
+type NeedHelpHostAlert = "stored" | "self" | "nobody" | "no_host" | "uncertain" | "unreachable";
+export const NEED_HELP_REASON: Readonly<Record<NeedHelpHostAlert, string | null>> = {
+  stored: null, self: "requester_is_host", no_host: "no_host", nobody: "not_sent", uncertain: "delivery_uncertain", unreachable: "host_unreachable",
+};
+function needHelpFailure(err: unknown): NeedHelpHostAlert {
+  const e = err as { unconfirmed?: boolean; stillTrying?: boolean } | null;
+  // Not confirmed, or still being stored when the time limit ran out: the host may hold the alert.
+  return e?.unconfirmed || e?.stillTrying ? "uncertain" : "nobody";
+}
+/** One sentence per outcome, for a client that shows `message`. It never contradicts `reason`, and never says that the circle sees the call: only the host is told. */
+const NEED_HELP_MESSAGE: Readonly<Record<NeedHelpHostAlert, string>> = {
+  stored: "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.",
+  self: "You are the host here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
+  no_host: "No host is linked here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
+  nobody: NEED_HELP_NOBODY_ALERTED,
+  uncertain: "Your request for help is saved, but we could not confirm whether your host was alerted. Please contact them directly.",
+  unreachable: "Your request for help is saved, but your host can't receive alerts right now. Please contact them directly.",
+};
+
+type PresenceEnd = { expires_at?: string; undated?: boolean };
+/** When a presence in this context stops being shown: a while after the trip or event, or a day from now when that has no end. Empty when it cannot be read: then nothing new is shared. */
+async function presenceEnd(sc: any, type: ContextType, id: string): Promise<PresenceEnd> {
+  const { data, error } = type === "trip" ? await sc.from("trips").select("end_date").eq("id", id).maybeSingle() : await sc.from("events").select("ends_at").eq("id", id).maybeSingle();
+  if (error || !data) return {};
+  const at = type === "trip" ? data.end_date && `${data.end_date}T23:59:59Z` : data.ends_at;
+  if (at == null) return { expires_at: new Date(Date.now() + UNDATED_PRESENCE_MS).toISOString(), undated: true };
+  const end = new Date(at);
+  if (Number.isNaN(end.getTime())) return {};
+  end.setUTCHours(end.getUTCHours() + (type === "trip" ? TRIP_PRESENCE_TTL_HOURS : EVENT_PRESENCE_TTL_HOURS));
+  return { expires_at: end.toISOString() };
+}
+
+/** As a PostgREST filter: the rows whose end has passed, and those without an end that were shared a day ago or longer. */
+const sharingIsOver = (now: Date, also: string): string =>
+  `expires_at.lte.${now.toISOString()},and(expires_at.is.null,${also}last_seen_at.lte.${new Date(now.getTime() - UNDATED_PRESENCE_MS).toISOString()})`;
+
+const isOver = (ends: PresenceEnd): boolean => !!ends.expires_at && Date.parse(ends.expires_at) <= Date.now();
+
+const MEETING_POINT_CHANGED = "The meeting point was changed just now, so this was not saved. Take a look at it first.";
+const MEETING_POINT_COLUMNS = "id, venue_label, approximate_label, description, created_at, updated_at";
+type MeetingPointDecision = { outcome: "set" | "changed" | "same" | "removed" | "none" | "overtaken"; point?: any; error?: { message: string } };
+
+/**
+ * Sets, changes or removes the one meeting point of a context: circle_meeting_point_decide (4479). `same` when that very
+ * point is there, `overtaken` when something that was asked later is stored already. Without the function the newest
+ * active point counts and the others are taken away.
+ */
+async function decideMeetingPoint(sc: any, action: "set" | "change" | "remove", type: string, id: string, hostId: string, askedAt: string, fields: Record<string, string | null>): Promise<MeetingPointDecision> {
+  const { data, error } = await sc.rpc("circle_meeting_point_decide", { p_action: action, p_context_type: type, p_context_id: id, p_host: hostId, p_asked: askedAt, p_fields: fields });
+  if (!error) return data?.outcome ? data : { outcome: "none", error: { message: "circle_meeting_point_decide gave no answer" } };
+  if (error.code !== "PGRST202" && error.code !== "42883") return { outcome: "none", error };
+
+  const active = () => sc.from("circle_meeting_points").select(MEETING_POINT_COLUMNS).eq("context_type", type).eq("context_id", id).eq("is_active", true).order("created_at", { ascending: false }).order("id", { ascending: false });
+  const takeAway = () => sc.from("circle_meeting_points").update({ is_active: false, updated_at: new Date().toISOString() }).eq("context_type", type).eq("context_id", id).eq("is_active", true);
+  if (action === "remove") {
+    const gone = await takeAway().select("id");
+    return gone.error ? { outcome: "none", error: gone.error } : { outcome: Array.isArray(gone.data) && gone.data.length === 0 ? "none" : "removed" };
+  }
+  const says = (p: any) => Object.entries(fields).every(([name, value]) => (p[name] ?? null) === value);
+  const before = await active();
+  if (before.error) return { outcome: "none", error: before.error };
+  const [newest, ...others] = (before.data ?? []) as any[];
+  if (newest && others.length === 0 && says(newest)) return { outcome: "same", point: newest };
+  if (action === "change") {
+    if (!newest) return { outcome: "none" };
+    const { data: point, error: notStored } = await sc.from("circle_meeting_points").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", newest.id).eq("is_active", true).select(MEETING_POINT_COLUMNS).maybeSingle();
+    if (notStored) return { outcome: "none", error: notStored };
+    if (!point) return { outcome: "overtaken" };
+    if (others.length > 0) await takeAway().neq("id", newest.id);
+    return { outcome: "changed", point };
+  }
+  const { error: notTaken } = await takeAway();
+  if (notTaken) return { outcome: "none", error: notTaken };
+  const { data: point, error: notStored } = await sc.from("circle_meeting_points").insert({ context_type: type, context_id: id, host_user_id: hostId, ...fields, is_active: true }).select(MEETING_POINT_COLUMNS).maybeSingle();
+  if (notStored) return { outcome: "none", error: notStored };
+  // Another one may have been set meanwhile. The newest stays; when all say the same, the oldest, which is announced already.
+  const after = await active();
+  if (after.error || !Array.isArray(after.data) || after.data.length === 0) return { outcome: "set", point };
+  const stays = after.data.every(says) ? after.data.at(-1) : after.data[0], go = after.data.filter((p: any) => p !== stays).map((p: any) => p.id);
+  if (go.length > 0) await takeAway().in("id", go);
+  return stays.id === point?.id ? { outcome: "set", point } : says(stays) ? { outcome: "same", point: stays } : { outcome: "overtaken" };
+}

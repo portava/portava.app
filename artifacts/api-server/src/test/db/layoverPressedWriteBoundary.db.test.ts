@@ -82,17 +82,17 @@ describe("B1-P client write boundary (P12)", { skip: PRESSED_SKIP_REASON }, () =
       assert.equal(row.user_id, ana.id);
     });
 
-    it("A2 L200 — reads stay owner-scoped: the traveller reads their session, another traveller reads nothing", async () => {
+    it("A2 L200 — no client reads a session (4399); the policy behind that stays owner-scoped, as does the route", () => withReads(async () => {
       assert.equal((await db.userClient(ana.id).from("layover_sessions").select("id").eq("id", sid)).data?.length, 1);
       assert.equal((await db.userClient(bob.id).from("layover_sessions").select("id").eq("id", sid)).data?.length, 0);
       assert.equal((await app.call("PATCH", `/api/airport/sessions/${sid}`, bob, { departureTime: new Date(Date.now() + 7 * 3_600_000).toISOString() })).status, 404);
-    });
+    }));
 
     it("A3 the bridge saw no unmodelled request shape", () => { assert.deepEqual(db.bridge.unmodelled, []); });
   });
 
   describe(`PRESSED [${PRESS_ARM}] — L199 the authorization contract on the chain`, () => {
-    it("W3 L199 — for every client-writable layover table: authenticated SELECT only, anon nothing, service_role full DML", async () => {
+    it("W3 L199 — for every client-writable layover table: no client right (4399 took the SELECT that 3620 left), service_role full DML", async () => {
       for (const t of TABLES) {
         const p = (await db.query<any>(`SELECT
             has_table_privilege('authenticated', 'public.${t}', 'SELECT') AS a_sel,
@@ -100,15 +100,23 @@ describe("B1-P client write boundary (P12)", { skip: PRESSED_SKIP_REASON }, () =
             has_any_column_privilege('authenticated', 'public.${t}', 'UPDATE') AS a_col,
             has_table_privilege('anon', 'public.${t}', 'SELECT') OR has_table_privilege('anon', 'public.${t}', 'INSERT') AS anon_any,
             has_table_privilege('service_role', 'public.${t}', 'UPDATE') AS svc`))[0];
-        assert.deepEqual(p, { a_sel: true, a_write: false, a_col: false, anon_any: false, svc: true }, `${t}: ${JSON.stringify(p)}`);
+        assert.deepEqual(p, { a_sel: false, a_write: false, a_col: false, anon_any: false, svc: true }, `${t}: ${JSON.stringify(p)}`);
       }
     });
 
-    it("W4 L199 — 3620's own postconditions, re-run standalone on the chain, hold", async () => {
+    it("W4 L199 — 3620's own postconditions, re-run standalone with the SELECT it left, hold", () => withReads(async () => {
       const sql = readFileSync(new URL("../../migrations/3620_layover_client_write_boundary.sql", import.meta.url), "utf8");
       const post = /DO \$post\$[\s\S]*?\$post\$;/.exec(sql)?.[0];
       assert.ok(post, "no $post$ block");
       await db.exec(post!);
-    });
+    }));
   });
 });
+
+/** The SELECT 3620 left to a signed-in client and 4399 took, given back for one test. */
+async function withReads(body: () => Promise<void>) {
+  const tables = TABLES.map((t) => `public.${t}`).join(", ");
+  assert.equal((await db.userClient(ana.id).from("layover_sessions").select("id").eq("id", sid)).error?.code, "42501");
+  await db.exec(`GRANT SELECT ON ${tables} TO authenticated`);
+  try { await body(); } finally { await db.exec(`REVOKE SELECT ON ${tables} FROM authenticated`); }
+}

@@ -64,8 +64,8 @@ function stage(opts: { rentBuddyEnabled: boolean; blocks?: any[]; blocksFail?: b
     airport_profiles: [airportRow()],
     layover_sessions: [sessionRow({ user_id: USER_ID }, { nowMs: DAY })],
     rent_buddy_profiles: [
-      { id: "b1", user_id: "buddy-1", display_name: "Amy", city: "Taoyuan", status: "active", review_count: 3, verified: true, categories: ["layover"] },
-      { id: "b2", user_id: "buddy-2", display_name: "Ben", city: "Taoyuan", status: "active", review_count: 1, verified: false, categories: ["layover"] },
+      { id: "b1", user_id: "buddy-1", display_name: "Amy", city: "Taoyuan", status: "active", admin_status: "active", risk_hold: false, review_count: 3, verified: true, categories: ["layover"] },
+      { id: "b2", user_id: "buddy-2", display_name: "Ben", city: "Taoyuan", status: "active", admin_status: "active", risk_hold: false, review_count: 1, verified: false, categories: ["layover"] },
     ],
     rent_buddy_availability: [],
     blocks: opts.blocks ?? [],
@@ -113,7 +113,7 @@ describe("GET /airport/sessions/:id/buddies", () => {
       feature_flags: [{ flag: "airport_mode_enabled", enabled: true }],
       airport_profiles: [airportRow()],
       layover_sessions: [sessionRow({ user_id: USER_ID }, { nowMs: DAY })],
-      rent_buddy_profiles: [{ id: "b1", user_id: "buddy-1", city: "Taoyuan", status: "active", review_count: 3, categories: ["layover"] }],
+      rent_buddy_profiles: [{ id: "b1", user_id: "buddy-1", city: "Taoyuan", status: "active", admin_status: "active", risk_hold: false, review_count: 3, categories: ["layover"] }],
     } as Record<string, any[]>, { userIds: [USER_ID], destination: "TW" })), { users: { [TOKEN]: USER_ID } }), true);
     const r = await get("/api/airport/sessions/session-1/buddies");
     assert.equal(r.status, 200);

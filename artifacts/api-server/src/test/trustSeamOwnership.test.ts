@@ -23,7 +23,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { getDisplayTrustScores, getTrustProfileResult } from "../services/trust/TrustScoreService.js";
-import { listRestrictionsForAudit } from "../services/trust/TrustRestrictionService.js";
+import { listRestrictionsForAudit, restrictionsCiteTrustEvents } from "../services/trust/TrustRestrictionService.js";
 import { getActiveCapsResult } from "../services/trust/TrustCapService.js";
 
 const DB_ERROR = { message: "connection reset by peer", code: "08006" };
@@ -236,5 +236,35 @@ describe("check:trust-table-ownership passes on this tree (run here so the unsta
     const r = spawnSync(process.execPath, ["--import", "tsx/esm", script], { cwd, encoding: "utf8" });
     assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
     assert.match(r.stdout, /0 violation\(s\)/);
+  });
+});
+
+describe("restrictionsCiteTrustEvents — what an account deletion asks before it erases anything", () => {
+  const asking = (answer: { data: unknown; error: unknown }) => {
+    const asked: unknown[][] = [];
+    const query: any = new Proxy({}, {
+      get: (_target, name) => name === "then"
+        ? (done: any, failed: any) => Promise.resolve(answer).then(done, failed)
+        : (...args: unknown[]) => { asked.push([name, ...args]); return query; },
+    });
+    return { asked, client: query };
+  };
+
+  it("an unreadable table is UNAVAILABLE with the database's own code, never 'nothing cites it'", async () => {
+    assert.deepEqual(await restrictionsCiteTrustEvents(asking({ data: null, error: DB_ERROR }).client, [A]), { state: "unavailable", code: "08006" });
+    assert.deepEqual(await restrictionsCiteTrustEvents(asking({ data: null, error: null }).client, [A]), { state: "unavailable", code: null });
+  });
+
+  it("asks for exactly these events, and leaves no restriction out for being lifted or expired", async () => {
+    const { asked, client } = asking({ data: [{ source_event_id: B }], error: null });
+    assert.deepEqual(await restrictionsCiteTrustEvents(client, [A, B]), { state: "ok", cited: true });
+    assert.deepEqual(asked, [["from", "trust_restrictions"], ["select", "source_event_id"], ["in", "source_event_id", [A, B]], ["limit", 1]]);
+  });
+
+  it("no row is a real no, and no events is a no without asking", async () => {
+    assert.deepEqual(await restrictionsCiteTrustEvents(asking({ data: [], error: null }).client, [A]), { state: "ok", cited: false });
+    const { asked, client } = asking({ data: null, error: DB_ERROR });
+    assert.deepEqual(await restrictionsCiteTrustEvents(client, []), { state: "ok", cited: false });
+    assert.deepEqual(asked, []);
   });
 });

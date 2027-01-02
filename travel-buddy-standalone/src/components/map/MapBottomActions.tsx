@@ -37,14 +37,15 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { Compass, Users, CalendarPlus, Navigation } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
+import { Compass, Users, CalendarPlus, Navigation, type LucideIcon } from 'lucide-react-native';
+import { maxTextScale, space } from '../../theme/tokens.ts';
+import { corner } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { MAP_EDGE, mapInk, mapLook } from './mapLook.ts';
 import {
-  precisionRank,
   type MapAction,
   type MapObject,
-  type PrivacyClass,
-} from '../../types/mapObjects.ts';
+} from '../../types/mapObjects.ts'; import { isApproximate, PRECISION_REQUIRING_ACTIONS } from '../../types/mapTypes.ts';
 
 // ── The rail (spec §25) ───────────────────────────────────────────────────────
 
@@ -73,14 +74,6 @@ export const RAIL_LABELS: Record<string, string> = {
  */
 export const SELECTIONLESS_RAIL_ACTIONS: readonly MapAction[] = ['ask_compass', 'meet_here'];
 
-/**
- * Actions that route or pin a user to a specific point, and so require geometry
- * at least as precise as `place_level`. See the privacy tightening above.
- */
-const PRECISION_REQUIRING_ACTIONS: readonly MapAction[] = ['navigate', 'meet_here'];
-
-const MIN_PRECISION_FOR_ROUTING: PrivacyClass = 'place_level';
-
 /** §25's long-press menu, verbatim and in order. */
 export interface MapActionSpec {
   action: MapAction;
@@ -107,10 +100,6 @@ export interface RailItem {
   reason?: string;
 }
 
-function isApproximate(privacyClass: PrivacyClass): boolean {
-  return precisionRank(privacyClass) < precisionRank(MIN_PRECISION_FOR_ROUTING);
-}
-
 /** The reason a slot is unavailable, phrased for the person holding the phone. */
 function reasonFor(action: MapAction, selected: MapObject | null): string {
   if (!selected) {
@@ -120,8 +109,8 @@ function reasonFor(action: MapAction, selected: MapObject | null): string {
   }
   if (PRECISION_REQUIRING_ACTIONS.includes(action) && isApproximate(selected.privacyClass)) {
     return action === 'navigate'
-      ? 'This location is approximate — no directions'
-      : 'This area is approximate — pick an exact spot';
+      ? 'This location is approximate, so no directions'
+      : 'This area is approximate. Pick an exact spot';
   }
   switch (action) {
     case 'navigate':
@@ -171,7 +160,7 @@ export function resolveRailActions(selected: MapObject | null | undefined): Rail
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-const RAIL_ICONS: Record<string, React.ComponentType<{ size?: number; color?: string }>> = {
+const RAIL_ICONS: Record<string, LucideIcon> = {
   ask_compass: Compass,
   meet_here: Users,
   add_to_trip: CalendarPlus,
@@ -238,7 +227,7 @@ export function MapBottomActions({
     >
       {reason ? (
         <View style={s.reasonPill} testID="map-bottom-actions-reason">
-          <Text style={s.reasonText} numberOfLines={2}>
+          <Text style={s.reasonText}>
             {reason}
           </Text>
         </View>
@@ -260,12 +249,10 @@ export function MapBottomActions({
               accessibilityState={{ disabled: !item.enabled }}
               accessibilityHint={item.enabled ? undefined : item.reason}
             >
-              <View style={!item.enabled && s.dim}>
-                <Icon size={icon.s18} color={item.enabled ? ON_DARK : ON_DARK_FAINT} />
-              </View>
+              <Icon size={21} color={item.enabled ? mapInk.words : OFF} strokeWidth={2.2} />
               <Text
                 style={[s.slotLabel, !item.enabled && s.slotLabelDisabled]}
-                numberOfLines={1}
+                numberOfLines={2} maxFontSizeMultiplier={maxTextScale.tight}
               >
                 {item.label}
               </Text>
@@ -279,72 +266,38 @@ export function MapBottomActions({
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-// Dark map chrome (§4), matching AskCompassBar's bottom-anchored treatment.
-const RAIL_BG = color.deep;
-const RAIL_BORDER = 'rgba(255,255,255,0.14)';
-const ON_DARK = color.onInk;
-const ON_DARK_FAINT = 'rgba(250,249,246,0.42)';
+/** A slot that cannot be used here: 4.6:1 on the ground of the rail, and it still says its reason when it is pressed. */
+const OFF = '#7E8791';
 
+// The dark ground of everything over the map (mapLook.ts).
 const s = StyleSheet.create({
-  wrap: {
-    paddingHorizontal: space.md,
-    gap: space.sm,
-  },
-  reasonPill: {
-    alignSelf: 'center',
-    maxWidth: '100%',
-    backgroundColor: 'rgba(17,17,15,0.92)',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: RAIL_BORDER,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-  },
-  reasonText: {
-    ...t.small,
-    fontSize: 12,
-    color: ON_DARK,
-    textAlign: 'center',
-  },
+  wrap: { paddingHorizontal: MAP_EDGE, gap: 8 },
+  reasonPill: { ...mapLook.notice, alignSelf: 'center', maxWidth: '100%', backgroundColor: mapInk.words, borderColor: mapInk.words, paddingHorizontal: 16, paddingVertical: 10 },
+  reasonText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: mapChrome.surface, textAlign: 'center' },
   rail: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    backgroundColor: RAIL_BG,
-    borderRadius: radius.lg,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 8,
+    backgroundColor: mapChrome.surface,
+    borderRadius: corner.card,
+    borderWidth: 1,
+    borderColor: mapChrome.hairlineStrong,
+    padding: 5,
+    ...mapChrome.float,
   },
   slot: {
     // Equal flex on every slot: the rail's geometry does not depend on which
     // actions happen to be available, so nothing moves when the selection changes.
     flex: 1,
-    minHeight: 52,
+    minHeight: 58,
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
+    // From the top, so that the four signs stay on one line when one name needs two.
+    gap: 4,
     paddingHorizontal: 2,
-    borderRadius: radius.md,
+    paddingTop: 8,
+    paddingBottom: 5,
+    borderRadius: 23,
   },
-  slotPressed: {
-    backgroundColor: 'rgba(255,255,255,0.10)',
-  },
-  dim: {
-    opacity: 0.55,
-  },
-  slotLabel: {
-    ...t.small,
-    fontSize: 11,
-    fontWeight: '700',
-    color: ON_DARK,
-    textAlign: 'center',
-  },
-  slotLabelDisabled: {
-    color: ON_DARK_FAINT,
-    fontWeight: '600',
-  },
+  slotPressed: { backgroundColor: mapChrome.surfaceInset },
+  slotLabel: { fontSize: 13, lineHeight: 16, fontWeight: '700', letterSpacing: -0.25, color: mapInk.words, textAlign: 'center' },
+  slotLabelDisabled: { color: OFF, fontWeight: '600' },
 });

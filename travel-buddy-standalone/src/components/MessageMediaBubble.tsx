@@ -17,19 +17,20 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Keyboard,
 } from 'react-native';
+import { showAlert } from '../lib/showAlert.ts';
 import { X, AlertCircle, RefreshCw } from 'lucide-react-native';
 import { FullscreenPhoto } from './ui/FullscreenPhoto.tsx';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
 import { VideoThumbnail } from './ui/VideoThumbnail.tsx';
 import { openMessageVideo } from '../features/telegraph/media/compactPlaybackStore.ts';
-import { color, radius, space, type as t } from '../theme/tokens.ts'; import { messageTreeMediaOrNull } from '../features/telegraph/media/messageTreeMedia.ts';
-import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
+import { messageTreeMediaOrNull } from '../features/telegraph/media/messageTreeMedia.ts';
+import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts'; import { useSharedCardWidth } from '../features/telegraph/sharing/useSharedCardWidth.ts';
+import { bubble, pressedLook, say } from '../features/telegraph/ui/look.ts';
 
-/** Max display width for inline media inside a bubble (pt). */
-const BUBBLE_MEDIA_WIDTH = 260;
+/** Tall enough for a photo of a street, low enough that two messages still show under it. */
+const MEDIA_HEIGHT = 212;
 
 export interface MessageMediaBubbleProps {
   /** 'image' or 'video'. */
@@ -41,17 +42,12 @@ export interface MessageMediaBubbleProps {
   mine: boolean;
   /** Sender name shown for received bubbles. */
   senderName?: string | null;
-  /** ISO timestamp. */
-  createdAt: string;
   /** Upload state — absent for server messages. */
   uploadState?: 'uploading' | 'failed' | null;
   /** 0–1 upload progress fraction. */
   uploadProgress?: number;
   onCancel?: () => void;
   onRetry?: () => void;
-}
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 export function MessageMediaBubble({
   mediaType,
@@ -60,13 +56,12 @@ export function MessageMediaBubble({
   durationSeconds,
   mine,
   senderName,
-  createdAt,
   uploadState,
   uploadProgress = 0,
   onCancel,
   onRetry,
 }: MessageMediaBubbleProps) {
-  const { palette, styles: s } = useTelegraphTheme(makeStyles);
+  const { palette, styles: s } = useTelegraphTheme(makeStyles); const width = useSharedCardWidth();
   const mediaUrl = messageTreeMediaOrNull(rawMediaUrl); const thumbnailUrl = messageTreeMediaOrNull(rawThumbnailUrl); // census T446: storage or nothing
   // ── Uploading state ───────────────────────────────────────────────────────
   if (uploadState === 'uploading') {
@@ -77,7 +72,7 @@ export function MessageMediaBubble({
         )}
         <View style={s.uploadingContent}>
           <View style={s.progressRingWrap}>
-            <ActivityIndicator size="large" color={mine ? palette.sentText : palette.operational} />
+            <ActivityIndicator size="large" color={mine ? palette.sentText : palette.recvText} />
             <Text style={[s.progressPct, mine && s.progressPctMine]}>
               {Math.round(uploadProgress * 100)}%
             </Text>
@@ -86,13 +81,12 @@ export function MessageMediaBubble({
             {mediaType === 'video' ? 'Uploading video…' : 'Uploading image…'}
           </Text>
           {onCancel && (
-            <Pressable style={s.cancelBtn} onPress={onCancel} hitSlop={8}>
-              <X size={14} color={mine ? palette.sentText : palette.mute} />
-              <Text style={[s.cancelText, mine && s.cancelTextMine]}>Cancel</Text>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [s.cancelBtn, mine && s.cancelBtnMine, pressed && pressedLook]} onPress={onCancel} hitSlop={8}>
+              <X size={16} strokeWidth={2.3} color={mine ? palette.sentText : palette.recvText} />
+              <Text style={[s.cancelText, mine && s.wordsMine]}>Cancel</Text>
             </Pressable>
           )}
         </View>
-        <Text style={[s.time, mine && s.timeMine]}>{formatTime(createdAt)}</Text>
       </View>
     );
   }
@@ -105,16 +99,15 @@ export function MessageMediaBubble({
           <Text style={s.senderName}>{senderName}</Text>
         )}
         <View style={s.failedContent}>
-          <AlertCircle size={20} color="#EF4444" />
-          <Text style={s.failedLabel}>Upload failed</Text>
+          <AlertCircle size={20} strokeWidth={2.2} color={mine ? palette.sentText : palette.danger} />
+          <Text style={[s.failedLabel, mine && s.wordsMine]}>Upload failed</Text>
         </View>
         {onRetry && (
-          <Pressable style={s.retryBtn} onPress={onRetry} hitSlop={8}>
-            <RefreshCw size={13} color={color.onInk} />
-            <Text style={s.retryText}>Retry</Text>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [s.retryBtn, mine && s.retryBtnMine, pressed && pressedLook]} onPress={onRetry} hitSlop={8}>
+            <RefreshCw size={16} strokeWidth={2.3} color={mine ? palette.sentBubble : palette.mainOn} />
+            <Text style={[s.retryText, mine && s.retryTextMine]}>Retry</Text>
           </Pressable>
         )}
-        <Text style={[s.time, mine && s.timeMine]}>{formatTime(createdAt)}</Text>
       </View>
     );
   }
@@ -126,7 +119,7 @@ export function MessageMediaBubble({
     // Refused when no open conversation holds this video as a live message:
     // nothing plays (compactPlaybackStore — fail closed).
     if (!openMessageVideo({ mediaRef: mediaUrl, posterRef: thumbnailUrl ?? null })) {
-      Alert.alert('Video unavailable', 'This video is no longer available in this conversation.');
+      showAlert('Video unavailable', 'This video is no longer available in this conversation.');
     }
   }
 
@@ -137,11 +130,11 @@ export function MessageMediaBubble({
       )}
 
       {mediaType === 'image' ? (
-        <FullscreenPhoto uri={mediaUrl ?? ''} style={[s.imageWrap, { width: BUBBLE_MEDIA_WIDTH, height: 180 }]}><View pointerEvents="none">
+        <FullscreenPhoto uri={mediaUrl ?? ''} style={[s.imageWrap, { width, height: MEDIA_HEIGHT }]}><View pointerEvents="none">
           <DisplayMediaImage
             uri={mediaUrl}
-            width={BUBBLE_MEDIA_WIDTH}
-            height={180}
+            width={width}
+            height={MEDIA_HEIGHT}
             resizeMode="cover"
             alt="Image message"
           />
@@ -150,88 +143,42 @@ export function MessageMediaBubble({
         <VideoThumbnail
           posterUri={thumbnailUrl ?? null}
           duration={durationSeconds ?? null}
-          style={s.videoThumb}
+          style={{ width, height: MEDIA_HEIGHT }}
           onPress={handleVideoPress}
         />
       )}
-
-      <Text style={[s.time, mine && s.timeMine]}>{formatTime(createdAt)}</Text>
     </View>
   );
 }
 
-// census T123: the scheme's colours. The failed state keeps its fixed error red.
+// census T123: the scheme's colours.
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  bubble: {
-    borderRadius: 14,
-    overflow: 'hidden',
-    maxWidth: BUBBLE_MEDIA_WIDTH,
-  },
-  bubbleOther: {
-    backgroundColor: p.recvBubble,
-    borderWidth: 1,
-    borderColor: p.recvBorder,
-    borderBottomLeftRadius: 4,
-    alignSelf: 'flex-start',
-  },
-  bubbleMine: {
-    backgroundColor: p.sentBubble,
-    borderBottomRightRadius: 4,
-    alignSelf: 'flex-end',
-  },
-  mediaBubble: {
-    padding: 0,
-    overflow: 'hidden',
-  },
-  senderName: {
-    ...t.stamp,
-    fontFamily: 'Courier',
-    color: p.mute,
-    fontSize: 10,
-    marginBottom: 2,
-    paddingHorizontal: 10,
-    paddingTop: 8,
-    letterSpacing: 0.2,
-  },
-  imageWrap: {
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  image: {
-    width: BUBBLE_MEDIA_WIDTH,
-    height: 180,
-  },
-  videoThumb: {
-    width: BUBBLE_MEDIA_WIDTH,
-    height: 180,
-  },
-  time: {
-    ...t.stamp,
-    fontFamily: 'Courier',
-    color: p.faint,
-    fontSize: 10,
-    textAlign: 'right',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  timeMine: { color: p.sentTextMute },
+  bubble: { borderRadius: bubble.radius, overflow: 'hidden', maxWidth: '100%' },
+  bubbleOther: { backgroundColor: p.recvBubble, alignSelf: 'flex-start' },
+  bubbleMine: { backgroundColor: p.sentBubble, alignSelf: 'flex-end' },
+  mediaBubble: { padding: 0 },
+  senderName: { ...say.small, fontWeight: '700', color: p.mute, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6 },
+  imageWrap: { overflow: 'hidden' },
+  wordsMine: { color: p.sentText },
 
   // Uploading
-  uploadingBubble: { padding: space.md },
-  uploadingContent: { alignItems: 'center', gap: 8, paddingVertical: space.sm },
-  progressRingWrap: { position: 'relative', alignItems: 'center', justifyContent: 'center' },
-  progressPct: { ...t.stamp, fontSize: 11, color: p.mute, marginTop: 4 },
-  progressPctMine: { color: p.sentTextMute },
-  uploadingLabel: { ...t.small, color: p.mute, fontSize: 12, textAlign: 'center' },
+  uploadingBubble: { minWidth: 200, paddingHorizontal: 8, paddingTop: 16, paddingBottom: 14 },
+  uploadingContent: { alignItems: 'center', gap: 10 },
+  progressRingWrap: { alignItems: 'center', justifyContent: 'center', gap: 6 },
+  progressPct: { ...say.name, fontVariant: ['tabular-nums'], color: p.recvText },
+  progressPctMine: { color: p.sentText },
+  uploadingLabel: { ...say.body, color: p.mute, textAlign: 'center' },
   uploadingLabelMine: { color: p.sentTextMute },
-  cancelBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: p.haze },
-  cancelText: { ...t.stamp, color: p.mute, fontSize: 11 },
-  cancelTextMine: { color: p.sentTextMute },
+  cancelBtn: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, borderRadius: 20, backgroundColor: p.scheme === 'dark' ? p.chipFill : p.surfaceRaised },
+  cancelBtnMine: { backgroundColor: 'rgba(255,255,255,0.16)' },
+  cancelText: { ...say.button, fontSize: 14, color: p.recvText },
 
   // Failed
-  failedBubble: { padding: space.md },
-  failedContent: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
-  failedLabel: { ...t.body, color: '#EF4444', fontWeight: '600' },
-  retryBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#EF4444', borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6, alignSelf: 'flex-start' },
-  retryText: { ...t.stamp, color: color.onInk, fontWeight: '700', fontSize: 12 },
+  failedBubble: { minWidth: 200, paddingHorizontal: 8, paddingTop: 14, paddingBottom: 14 },
+  failedContent: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingBottom: 10 },
+  failedLabel: { ...say.label, color: p.danger },
+  retryBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: p.main, borderRadius: 22, paddingHorizontal: 18, marginHorizontal: 8, alignSelf: 'flex-start' },
+  retryBtnMine: { backgroundColor: p.sentText },
+  retryText: { ...say.button, color: p.mainOn },
+  retryTextMine: { color: p.sentBubble },
 });

@@ -4,57 +4,54 @@
  * Shows a guide's profile, stats, level, city expertise, and their contributed gems.
  * Route: /gems/guide/[userId]
  */
-import { useState, useCallback } from 'react';
-import {
-  View, Text, StyleSheet, ScrollView,
-  TouchableOpacity, ActivityIndicator, RefreshControl,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
+import { useState, useCallback, useEffect } from 'react';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Compass, WifiOff } from 'lucide-react-native';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { avatar } from '../../src/theme/tokens';
 import { getGuideProfile } from '../../src/services/hiddenGems';
 import { useGemList } from '../../src/hooks/useHiddenGems';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { GemTile } from '../../src/components/gems/GemTile.tsx';
+import { Facts, PhotoPage, PhotoPageLoading, Section, Words } from '../../src/components/place/PhotoPage.tsx';
+import { PageProblem } from '../../src/components/place/PageProblem.tsx'; import { TicketShape } from '../../src/components/ui/Ticket.tsx';
+import { brand, displayText } from '../../src/theme/brand.ts';
 
-// ── Guide level badges ─────────────────────────────────────────────────────────
+// ── Guide level ────────────────────────────────────────────────────────────────
 
-const LEVEL_BADGES = [
-  { level: 1, label: 'Newcomer',  color: '#8A9BB5', icon: 'star-outline' },
-  { level: 2, label: 'Explorer',  color: '#4CAF7D', icon: 'star-half'    },
-  { level: 3, label: 'Regular',   color: '#4C8BF5', icon: 'star'         },
-  { level: 4, label: 'Expert',    color: '#F5A623', icon: 'ribbon'       },
-  { level: 5, label: 'Master',    color: '#FF6B6B', icon: 'trophy'       },
-];
+const LEVELS = ['Newcomer', 'Explorer', 'Regular', 'Expert', 'Master'];
 
-function LevelBadge({ level }: { level: number }) {
-  const badge = LEVEL_BADGES[Math.min(level - 1, 4)] ?? LEVEL_BADGES[0];
+/** The rank, on the ticket of the logo. */
+function Level({ level }: { level: number }) {
   return (
-    <View style={[styles.levelBadge, { borderColor: badge.color }]}>
-      <Ionicons name={badge.icon as any} size={16} color={badge.color} />
-      <Text style={[styles.levelText, { color: badge.color }]}>
-        Level {level} · {badge.label}
-      </Text>
+    <View style={s.level} accessible accessibilityLabel={`Level ${level} · ${LEVELS[Math.min(level - 1, 4)] ?? LEVELS[0]}`}>
+      <View style={s.mark}>
+        <View style={StyleSheet.absoluteFill}><TicketShape width={78} height={56} tilted /></View>
+        <View><Text style={s.number}>{level}</Text></View>
+      </View>
+      <View>
+        <Text style={s.small}>Level {level}</Text>
+        <Text style={s.rank}>{LEVELS[Math.min(level - 1, 4)] ?? LEVELS[0]}</Text>
+      </View>
     </View>
   );
 }
 
-// ── Stat tile ─────────────────────────────────────────────────────────────────
-
-function StatTile({ label, value }: { label: string; value: string | number }) {
-  return (
-    <View style={styles.statTile}>
-      <Text style={styles.statValue}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
-    </View>
-  );
-}
+const goBack = () => returnToPreviousScreen('/(tabs)/discovery');
 
 // ── Main screen ───────────────────────────────────────────────────────────────
 
 export default function GuideProfileScreen() {
   const { userId } = useLocalSearchParams<{ userId: string }>();
+  const scope = usePrivateSurfaceKey();
+  if (!userId || typeof userId !== 'string') return <PageProblem name="Local Guide" icon={Compass} words="Guide not found" onBack={goBack} />;
+  return <GuideForViewer key={JSON.stringify([userId, scope])} userId={userId} />;
+}
+
+function GuideForViewer({ userId }: { userId: string }) {
   const router = useRouter();
   const navBarScrollHandler = useNavBarScrollHandler();
 
@@ -68,146 +65,61 @@ export default function GuideProfileScreen() {
     setError(null);
     try {
       const g = await getGuideProfile(userId);
-      setGuide(g);
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to load guide profile');
+      setGuide(g?.userId === userId ? g : null);
+    } catch {
+      setError('This guide could not be loaded.');
     } finally {
       setLoading(false);
     }
   }, [userId]);
 
-  // Load on mount
-  useState(() => { load(); });
+  useEffect(() => { void load(); }, [load]);
 
   // Contributed gems (gems submitted by this user)
-  const { gems: contributedGems } = useGemList({ submittedBy: userId });
+  const { gems: contributedGems, refresh: refreshGems } = useGemList({ submittedBy: userId });
 
-  if (loading) {
-    return (
-      <SafeAreaView style={styles.root} edges={['top']}>
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color="#4C8BF5" />
-        </View>
-      </SafeAreaView>
-    );
-  }
+  if (loading) return <PhotoPageLoading onBack={goBack} share={0.5} name="Local Guide" />;
+  if (error || !guide) return <PageProblem name="Local Guide" icon={error ? WifiOff : Compass} words={error ?? 'Guide not found'} onBack={goBack} onRetry={error ? () => { void load(); } : undefined} />;
 
-  if (error || !guide) {
-    return (
-      <SafeAreaView style={styles.root} edges={['top']}>
-        <View style={styles.center}>
-          <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
-          <Text style={styles.errorText}>{error ?? 'Guide not found'}</Text>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>Go Back</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  // Em dash = "we could not find out". Shared by all three stat tiles below so
-  // an unreported figure never reads as a zero.
-  const accuracy = typeof guide.accuracyScore === 'number'
-    ? `${Math.round(guide.accuracyScore * 100)}%`
-    : '—';
-  const gemsValue = typeof guide.contributionCount === 'number' ? guide.contributionCount : '—';
-  const votesValue = typeof guide.helpfulVotes === 'number' ? guide.helpfulVotes : '—';
+  // "Unknown" = "we could not find out". Shared by all three figures below so
+  // an unreported one never reads as a zero.
+  const accuracy = typeof guide.accuracyScore === 'number' ? `${Math.round(guide.accuracyScore * 100)}%` : 'Unknown';
+  const count = (figure: unknown) => (typeof figure === 'number' ? String(figure) : 'Unknown');
+  const cities: string[] = guide.cityExpertise ?? [];
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
-        onScroll={navBarScrollHandler}
-        scrollEventThrottle={16}
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.headerBack}>
-            <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Local Guide</Text>
-          <View style={{ width: 30 }} />
-        </View>
-
-        {/* Profile card */}
-        <View style={styles.profileCard}>
-          <View style={styles.avatarCircle}>
-            <Ionicons name="person" size={36} color="#4C8BF5" />
+    <PhotoPage
+      name="Local Guide" city={cities[0]} scene="crowd" share={0.5} onBack={goBack} onScroll={navBarScrollHandler}
+      below={cities.length > 0 ? <Text style={s.cities}>Expert in: {cities.join(', ')}</Text> : null}
+      Scroller={EventMenuScrollView}
+      scroll={{ refreshControl: <RefreshControl refreshing={loading} onRefresh={() => { void load(); void refreshGems(); }} /> }}
+    >
+      <Section style={s.first}><Level level={guide.guideLevel ?? 1} /></Section>
+      <Facts facts={[
+        { value: count(guide.contributionCount), label: 'Gems' },
+        { value: count(guide.helpfulVotes), label: 'Helpful votes' },
+        { value: accuracy, label: 'Accuracy' },
+      ]} />
+      {guide.bio ? <Section style={s.first}><Words>{guide.bio}</Words></Section> : null}
+      {contributedGems.length > 0 ? (
+        <Section title="Gems by this guide">
+          <View style={s.gems}>
+            {contributedGems.map((gem) => <GemTile key={gem.id} gem={gem} label={`${gem.name}, ${gem.city}`} onPress={() => router.push(`/gems/${gem.id}`)} />)}
           </View>
-          <LevelBadge level={guide.guideLevel ?? 1} />
-
-          {guide.cityExpertise?.length > 0 && (
-            <Text style={styles.cities}>
-              Expert in: {(guide.cityExpertise as string[]).join(', ')}
-            </Text>
-          )}
-
-          {guide.bio && (
-            <Text style={styles.bio}>{guide.bio}</Text>
-          )}
-        </View>
-
-        {/* Stats */}
-        <View style={styles.statsRow}>
-          <StatTile label="Gems" value={gemsValue} />
-          <StatTile label="Helpful votes" value={votesValue} />
-          <StatTile label="Accuracy" value={accuracy} />
-        </View>
-
-        {/* Contributed gems */}
-        {contributedGems.length > 0 && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Gems by this guide</Text>
-            {contributedGems.map((gem) => (
-              <TouchableOpacity
-                key={gem.id}
-                style={styles.gemRow}
-                onPress={() => router.push(`/gems/${gem.id}`)}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.gemName}>{gem.name}</Text>
-                  <Text style={styles.gemCity}>{gem.city}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#8A9BB5" />
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-        <NavBarFiller />
-      </ScrollView>
-    </SafeAreaView>
+        </Section>
+      ) : null}
+      <NavBarFiller />
+    </PhotoPage>
   );
 }
 
-const styles = StyleSheet.create({
-  root:  { flex: 1, backgroundColor: '#0A1628' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
-  errorText: { color: '#FF6B6B', fontSize: 16, textAlign: 'center' },
-  scroll: { paddingBottom: 40 },
-
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 },
-  headerBack: { padding: 4 },
-  headerTitle: { fontSize: 18, fontWeight: '700', color: '#E8F0FE' },
-  backBtn: { backgroundColor: '#1E2D45', borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12, marginTop: 8 },
-  backBtnText: { color: '#4C8BF5', fontWeight: '600' },
-
-  profileCard: { alignItems: 'center', paddingHorizontal: 20, paddingVertical: 24, gap: 12 },
-  avatarCircle: { width: avatar.s72, height: avatar.s72, borderRadius: avatar.s72 / 2, backgroundColor: '#1E2D45', alignItems: 'center', justifyContent: 'center' },
-  levelBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1.5, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6 },
-  levelText: { fontSize: 14, fontWeight: '600' },
-  cities: { color: '#8A9BB5', fontSize: 14, textAlign: 'center' },
-  bio: { color: '#B0C4DE', fontSize: 14, textAlign: 'center', lineHeight: 20 },
-
-  statsRow: { flexDirection: 'row', marginHorizontal: 16, marginBottom: 24, borderRadius: 16, backgroundColor: '#1E2D45', overflow: 'hidden' },
-  statTile: { flex: 1, alignItems: 'center', paddingVertical: 16 },
-  statValue: { fontSize: 20, fontWeight: '700', color: '#E8F0FE' },
-  statLabel: { fontSize: 12, color: '#8A9BB5', marginTop: 2 },
-
-  section: { paddingHorizontal: 16 },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#E8F0FE', marginBottom: 12 },
-  gemRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E2D45', borderRadius: 12, padding: 14, marginBottom: 8 },
-  gemName: { fontSize: 15, fontWeight: '600', color: '#E8F0FE' },
-  gemCity: { fontSize: 13, color: '#8A9BB5', marginTop: 2 },
+const s = StyleSheet.create({
+  cities: { fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: brand.paper },
+  first: { marginTop: 28 },
+  level: { flexDirection: 'row', alignItems: 'center', gap: 20 },
+  mark: { width: 78, height: 56, alignItems: 'center', justifyContent: 'center' },
+  number: { ...displayText(30), color: brand.ink, fontVariant: ['tabular-nums'] },
+  small: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  rank: { ...displayText(30), color: brand.ink },
+  gems: { gap: 36 },
 });

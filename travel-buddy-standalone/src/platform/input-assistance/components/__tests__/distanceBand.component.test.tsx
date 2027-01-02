@@ -32,3 +32,13 @@ test('G176: an unknown band renders nothing extra', async () => {
   expect(r.getByTestId('ia-row-subtitle').props.children).toBe('Hoi An');
   expect(r.getByTestId('ia-entity-row-p1').props.accessibilityLabel).not.toContain('0.42');
 });
+
+test.each([
+  ['shows no name', 'lab_ana', '@lab_ana', '@lab_ana', null],
+  ['shows a name', 'Ana Lima', '@lab_ana', 'Ana Lima', '@lab_ana'],
+])('somebody who %s is seen and spoken the same way', async (_who, label, subtitle, title, below) => {
+  const r = await render(<EntitySuggestionRow suggestion={{ ...base, label, subtitle, entityType: 'user' }} onPress={() => {}} />);
+  expect(r.getByTestId('ia-row-title').props.children).toBe(title);
+  expect(r.queryByTestId('ia-row-subtitle')?.props.children ?? null).toBe(below);
+  expect(r.getByTestId('ia-entity-row-p1').props.accessibilityLabel).toBe([title, 'user', below].filter(Boolean).join(', '));
+});

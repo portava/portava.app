@@ -392,118 +392,55 @@ after(async () => {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
+/** 4399: no right at all, so the read is refused and not merely empty. */
+function assertRefused(error: { code?: string; message?: string } | null, table: string): void {
+  assert.equal(error?.code, "42501", `${table}: expected a refusal, got ${error?.message ?? "an answer"}`);
+}
+
 describe("RLS hardening — unauthenticated (anon) reads", { skip: !CREDS_AVAILABLE }, () => {
-  it("anon read of a private profile row returns empty", async () => {
-    const { data, error } = await anonClient()
-      .from("profiles")
-      .select("id")
-      .eq("id", testProfileIdPrivate);
-
-    assert.ifError(error);
-    assert.deepEqual(
-      data,
-      [],
-      "RLS should block anon access to private profile"
-    );
+  it("anon read of a private profile row is refused", async () => {
+    const { error } = await (anonClient()).from("profiles").select("id").eq("id", testProfileIdPrivate);
+    assertRefused(error, "profiles");
   });
 
-  it("anon read of a public profile row is allowed", async () => {
-    const { data, error } = await anonClient()
-      .from("profiles")
-      .select("id")
-      .eq("id", testProfileIdPublic);
-
-    assert.ifError(error);
-    assert.ok(
-      data && data.length === 1,
-      "Anon should see public profiles"
-    );
+  it("anon read of a public profile row is refused too: the API serves it (4399)", async () => {
+    const { error } = await (anonClient()).from("profiles").select("id").eq("id", testProfileIdPublic);
+    assertRefused(error, "profiles");
   });
 
-  it("anon read of a private (invite_only) event returns empty", async () => {
-    const { data, error } = await anonClient()
-      .from("events")
-      .select("id")
-      .eq("id", testEventIdPrivate);
-
-    assert.ifError(error);
-    assert.deepEqual(
-      data,
-      [],
-      "RLS should block anon access to private event"
-    );
+  it("anon read of a private (invite_only) event is refused", async () => {
+    const { error } = await (anonClient()).from("events").select("id").eq("id", testEventIdPrivate);
+    assertRefused(error, "events");
   });
 
-  it("anon read of a private trip returns empty", async () => {
-    const { data, error } = await anonClient()
-      .from("trips")
-      .select("id")
-      .eq("id", testTripIdPrivate);
-
-    assert.ifError(error);
-    assert.deepEqual(
-      data,
-      [],
-      "RLS should block anon access to private trip"
-    );
+  it("anon read of a private trip is refused", async () => {
+    const { error } = await (anonClient()).from("trips").select("id").eq("id", testTripIdPrivate);
+    assertRefused(error, "trips");
   });
 
-  it("anon read of notifications table returns empty", async () => {
-    const { data, error } = await anonClient()
-      .from("notifications")
-      .select("id")
-      .limit(5);
-
-    assert.ifError(error);
-    assert.deepEqual(data, [], "Anon must not read any notifications rows");
+  it("anon read of notifications is refused", async () => {
+    const { error } = await (anonClient()).from("notifications").select("id").limit(5);
+    assertRefused(error, "notifications");
   });
 
-  it("anon read of trip_members returns empty", async () => {
-    const { data, error } = await anonClient()
-      .from("trip_members")
-      .select("trip_id")
-      .eq("trip_id", testTripIdPrivate);
-
-    assert.ifError(error);
-    assert.deepEqual(
-      data,
-      [],
-      "RLS should block anon access to trip_members of a private trip"
-    );
+  it("anon read of trip_members is refused", async () => {
+    const { error } = await (anonClient()).from("trip_members").select("trip_id").eq("trip_id", testTripIdPrivate);
+    assertRefused(error, "trip_members");
   });
 
-  it("anon read of event_attendees returns empty", async () => {
-    const { data, error } = await anonClient()
-      .from("event_attendees")
-      .select("event_id")
-      .eq("event_id", testEventIdPrivate);
-
-    assert.ifError(error);
-    assert.deepEqual(
-      data,
-      [],
-      "RLS should block anon access to event_attendees"
-    );
+  it("anon read of event_attendees is refused", async () => {
+    const { error } = await (anonClient()).from("event_attendees").select("event_id").eq("event_id", testEventIdPrivate);
+    assertRefused(error, "event_attendees");
   });
 
-  it("anon read of user_follows returns empty", async () => {
-    const { data, error } = await anonClient()
-      .from("user_follows")
-      .select("follower_id")
-      .limit(5);
-
-    assert.ifError(error);
-    assert.deepEqual(data, [], "Anon must not read user_follows rows");
+  it("anon read of user_follows is refused", async () => {
+    const { error } = await (anonClient()).from("user_follows").select("follower_id").limit(5);
+    assertRefused(error, "user_follows");
   });
 
-  it("anon read of user_friendships returns empty", async () => {
-    const { data, error } = await anonClient()
-      .from("user_friendships")
-      .select("user_a")
-      .limit(5);
-
-    assert.ifError(error);
-    assert.deepEqual(data, [], "Anon must not read user_friendships rows");
+  it("anon read of user_friendships is refused", async () => {
+    const { error } = await (anonClient()).from("user_friendships").select("user_a").limit(5);
+    assertRefused(error, "user_friendships");
   });
 });
 
@@ -542,19 +479,9 @@ describe("RLS hardening — wrong-user (signed-in non-member) reads", { skip: !C
     return publicUserClientPromise;
   }
 
-  it("non-member authenticated user cannot read private event row", async () => {
-    const client = await publicUserClient();
-    const { data, error } = await client
-      .from("events")
-      .select("id")
-      .eq("id", testEventIdPrivate);
-
-    assert.ifError(error);
-    assert.deepEqual(
-      data,
-      [],
-      "Non-member signed-in user should not see private event"
-    );
+  it("signed-in user cannot read an event row directly", async () => {
+    const { error } = await (await publicUserClient()).from("events").select("id").eq("id", testEventIdPrivate);
+    assertRefused(error, "events");
   });
 
   it("non-member authenticated user cannot read private trip row", async () => {
@@ -587,34 +514,14 @@ describe("RLS hardening — wrong-user (signed-in non-member) reads", { skip: !C
     );
   });
 
-  it("non-member cannot read event_attendees of a private event", async () => {
-    const client = await publicUserClient();
-    const { data, error } = await client
-      .from("event_attendees")
-      .select("event_id")
-      .eq("event_id", testEventIdPrivate);
-
-    assert.ifError(error);
-    assert.deepEqual(
-      data,
-      [],
-      "Non-member should not read event_attendees of a private event"
-    );
+  it("signed-in user cannot read event_attendees directly", async () => {
+    const { error } = await (await publicUserClient()).from("event_attendees").select("event_id").eq("event_id", testEventIdPrivate);
+    assertRefused(error, "event_attendees");
   });
 
-  it("authenticated user cannot read another user's notifications", async () => {
-    const client = await publicUserClient();
-    const { data, error } = await client
-      .from("notifications")
-      .select("id")
-      .eq("user_id", testProfileIdPrivate);
-
-    assert.ifError(error);
-    assert.deepEqual(
-      data,
-      [],
-      "Authenticated user must not read another user's notifications"
-    );
+  it("signed-in user cannot read notifications directly", async () => {
+    const { error } = await (await publicUserClient()).from("notifications").select("id").eq("user_id", testProfileIdPrivate);
+    assertRefused(error, "notifications");
   });
 
   it("private profile is hidden from non-friend signed-in user", async () => {
@@ -660,7 +567,7 @@ describe("RLS hardening — wrong-user (signed-in non-member) reads", { skip: !C
 // THE DISCRIMINATOR
 //
 // The private fixture profile is already proven unreadable by anon ("anon read
-// of a private profile row returns empty") and by a different signed-in user
+// of a private profile row is refused") and by a different signed-in user
 // ("private profile is hidden from non-friend signed-in user"). So if its OWNER
 // can read it, the only thing that can have made the difference is auth.uid()
 // resolving to that owner. One row back = auth.uid() is non-NULL AND matches
@@ -720,18 +627,8 @@ describe("auth.uid() resolution — positive control", { skip: !CREDS_AVAILABLE 
     );
   });
 
-  it("anon control — the same row is invisible without a session", async () => {
-    const { data, error } = await anonClient()
-      .from("profiles")
-      .select("id")
-      .eq("id", testProfileIdPrivate);
-
-    assert.ifError(error);
-    assert.deepEqual(
-      data,
-      [],
-      "Anon must not read the private profile row. If this returns a row, the " +
-        "positive test above proves nothing about auth.uid()."
-    );
+  it("anon control — the same row is refused without a session", async () => {
+    const { error } = await (anonClient()).from("profiles").select("id").eq("id", testProfileIdPrivate);
+    assertRefused(error, "profiles");
   });
 });

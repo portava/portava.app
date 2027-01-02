@@ -53,6 +53,7 @@
  * NOTE: render() must be awaited (RNTL 14 + React 19 + jest-expo).
  */
 
+import './callOwnerFixture.ts';
 import React from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react-native';
 
@@ -78,14 +79,6 @@ jest.mock('../../services/calls.ts', () => ({
   getActiveCall: jest.fn().mockResolvedValue({ ok: false, data: null }),
 }));
 
-// NOTE: intentionally exhaustive — the real module creates a Supabase client
-// at import time.
-jest.mock('../../lib/supabase.ts', () => ({
-  isSupabaseConfigured: true,
-  supabase: {
-    auth: { getUser: jest.fn().mockResolvedValue({ data: { user: null } }) },
-  },
-}));
 
 // CallRealtimeBinding-controlled event bus: emit call.* events via emitEvent().
 type EventListener = (evt: { type: string; payload?: unknown }) => void;
@@ -336,13 +329,14 @@ describe('CallContext outgoing ring lifecycle', () => {
     //   void apiEnd(SESSION3.id).catch(() => {})  → mockEndCall(SESSION3.id) [sync]
     //   void teardown('No answer')                 → bridge.disconnect() [sync]
     //
-    // Poll until endCall is called (synchronous side effect of the timer
-    // firing — observable immediately, no act() needed to see it).
-
+    // The timer also updates the provider after the disconnect resolves.
+    // Keep that state change within the same act as the bounded wait.
     const ringDeadline = Date.now() + TEST_RING_MS * 8;
-    while (!mockEndCall.mock.calls.length && Date.now() < ringDeadline) {
-      await new Promise<void>(r => setTimeout(r, 10));
-    }
+    await act(async () => {
+      while (!mockEndCall.mock.calls.length && Date.now() < ringDeadline) {
+        await new Promise<void>(r => setTimeout(r, 10));
+      }
+    });
     expect(mockEndCall).toHaveBeenCalledWith(SESSION3.id); // apiEnd fired ✓
     // bridge.disconnect() is called synchronously in teardown (before its await).
     expect(bridge.disconnect).toHaveBeenCalled();          // teardown ran ✓

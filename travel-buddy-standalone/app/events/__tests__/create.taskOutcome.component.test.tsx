@@ -256,6 +256,30 @@ async function toPreviewAndPublish() {
   await tick();
 }
 
+test('publication waits for a pending draft write and runs once on the acknowledged draft', async () => {
+  const pending = deferred();
+  await mountLocation(); await openPicker(); await pickCanonical();
+  const original = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((url: string, init: RequestInit = {}) =>
+    init.method === 'PATCH' && url.endsWith('/drafts/existing-draft')
+      ? pending.promise : original(url, init));
+  for (let i = 0; i < 5; i++) {
+    await fireEvent.press(screen.getByText('Next'));
+    await tick();
+  }
+  await fireEvent.press(screen.getByText('Skip to preview'));
+  const publish = screen.getByText('Publish event');
+  await act(async () => { void fireEvent.press(publish); void fireEvent.press(publish); });
+  expect(writes().map(([, init]) => init.method)).toEqual(['PATCH']);
+  expect(router.replace).not.toHaveBeenCalled();
+  await act(async () => { pending.resolve({ ok: true, status: 200, json: async () => ({ id: 'existing-draft' }) }); });
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/event/ev-1'));
+  const published = writes().filter(([url]) => String(url).endsWith('/publish'));
+  expect(published).toHaveLength(1);
+  expect(published[0][0]).toContain('/drafts/existing-draft/publish');
+  expect(router.replace).toHaveBeenCalledTimes(1);
+});
+
 test('E1: a picked location and a published event — reported once for event.location, nothing credited', async () => {
   await mountLocation(); await openPicker(); await pickCanonical();
   await toPreviewAndPublish();

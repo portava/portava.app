@@ -15,7 +15,11 @@ import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../ser
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { _setPostcardUploadQueue, PostcardUploadQueue } from '../../services/media/postcardUploadQueue.ts';
 let sequence = 0;
+let publishReply: { postStatus?: string } = {};
+/** What the server says of the next published postcard. */
+export const replyToPublish = (reply: { postStatus?: string }) => { publishReply = reply; };
 beforeEach(async () => {
+    publishReply = {};
     await AsyncStorage.clear();
     setDiscoveryViewerFromSession('draft-owner');
     seedObservedOwnerSession('draft-owner', 'draft-session');
@@ -30,7 +34,7 @@ beforeEach(async () => {
             resumable: { enabled: false, transport: { api: async () => ({ status: 404, body: null, retryAfter: null }), putPart: async () => ({ status: 200, retryAfter: null }) } },
             putWhole: (url, file, mime, progress) => cards().uploadToSignedUrl(url, (file as any).uri, mime, progress, {}),
             extractPoster: async (uri) => uri, uploadPoster: (post, media, uri) => http().uploadVideoPoster(post, media, uri),
-            complete: (post, media, params) => cards().completeUpload(post, media, params), publish: async () => ({ ok: true, data: {} }),
+            complete: (post, media, params) => cards().completeUpload(post, media, params), publish: async () => ({ ok: true, data: publishReply }),
             discardShell: async (post) => cards().discardPostcardShell?.(post), now: Date.now, env: { sleep: async () => { }, random: () => 0 },
         })
     }));

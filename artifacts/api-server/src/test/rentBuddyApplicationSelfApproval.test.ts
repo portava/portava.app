@@ -104,10 +104,9 @@ describe("buddy application self-approval boundary", { skip: !CREDS_AVAILABLE },
     assert.equal(after?.admin_status, "pending");
     assert.equal(after?.motivation, "before", "the content change must not have applied either");
   });
-  it("the owner can still READ their own application", async () => {
-    const { data, error } = await userClient(uToken).from(TABLE).select("id, status").eq("user_id", uId);
-    assert.ifError(error);
-    assert.equal((data ?? []).length, 1);
+  it("the owner reads their application through the API only (4399)", async () => {
+    const { error } = await userClient(uToken).from(TABLE).select("id, status").eq("user_id", uId);
+    assert.equal(error?.code, "42501", error?.message);
   });
   it("the service role can still run the admin review", async () => {
     const { error } = await adminClient().from(TABLE).update({ status: "approved", admin_status: "active" }).eq("user_id", uId);

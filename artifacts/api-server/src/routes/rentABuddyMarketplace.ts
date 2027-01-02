@@ -1,3 +1,5 @@
+import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
+import { z } from "zod";
 /**
  * Rent a Buddy — Marketplace Layer
  *
@@ -72,12 +74,17 @@
  *   POST   /admin/restrictions/city-category — disable deposit_plus_cash for city/category
  */
 
+import {checkoutOptions} from "../services/rentBuddy/AppointmentInventory.js";
+import {readMarketOffer} from "../services/rentBuddy/MarketOffer.js";
 import { Router } from "express";
+import { appointmentProof, buddiesWithOpenAccounts, exactMatches, laterBuddyTimes, laterTimesQuery, providerPublication, inventoryPublication } from "../services/rentBuddy/AppointmentInventory.js";
+import { civilAppointment } from "../services/rentBuddy/AppointmentClock.js";
+import { appointmentTerms, requestDigest } from "../services/rentBuddy/AppointmentMatcher.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { logger } from "../lib/logger.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
-import { collectedInAppUsd, NOTHING_COLLECTED_WARNING } from "../lib/rentBuddyCollectedMoney.js";
+import { collectedInAppUsd, NOTHING_COLLECTED_WARNING, readCreditedBookings, SOME_COLLECTED_WARNING } from "../lib/rentBuddyCollectedMoney.js";
 // The ONE reader of rent_buddy_fee_rules. The dashboard used to carry its own
 // `defaultFeePercent = 22`; see lib/rentBuddyFeeSchedule.ts for why a numeric
 // fallback was the defect rather than the safety net (M1 / M10).
@@ -91,7 +98,7 @@ import {
   roundUsd,
 } from "../lib/rentBuddyFeeSchedule.js";
 import { isNonNumericCoord } from "../lib/coords.js";
-import { sendPushWithRetry } from "../lib/pushWithRetry.js";
+import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { readAvailabilitySettings, saveAvailabilitySettings } from "../lib/buddyAvailabilitySettings.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import { invalidateSuggestedCityCache, checkRentBuddyAccess, CANCELLED_BOOKING_STATUSES } from "./rentABuddyRollout.js";
 import { requireBookingKyc, MARKET_DECIDED_LATER } from "../lib/rentBuddyKycGate.js";
@@ -100,7 +107,7 @@ import { isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/feature
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
 // rather than re-implemented so this router cannot drift from the meaning of
 // `rent_buddy_enabled`. See its doc comment for why admin routes are exempt.
-import { accumulateBookingTip, getUserLimits, enforceBookingCreationGates, deriveServiceCountry, fetchAllBuddyBookingRows, fetchAllBuddyTipRows, requireRentBuddyEnabled } from "./rentABuddy.js";
+import { accumulateBookingTip, getUserLimits, enforceBookingCreationGates, deriveServiceCountry, fetchAllBuddyBookingRows, fetchAllBuddyTipRows, requireRentBuddyEnabled, findBlockingAvailabilityException, sendBuddyUnavailable, changeMayBeMade, travelerLimitRefusal } from "./rentABuddy.js";
 import {
   calculateCompatibilityScore,
   rankBuddies,
@@ -108,11 +115,12 @@ import {
   type MatchPreferences,
 } from "../services/rentBuddy/CompatibilityScoreService.js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
-import { syncFavoritesCount } from "../services/rentBuddy/ReliabilityCounters.js";
-import { ADDON_ALLOWED_STATUSES, UPCOMING_STATUSES } from "../lib/rentBuddyBookingStatus.js";
+import { notifyWaitlistedTravelers, tellBuddyPerson } from "../services/notifications/buddyNotices.js";
+import { syncFavoritesCount } from "../services/rentBuddy/ReliabilityCounters.js"; import { repeatWhenEnded } from "../services/rentBuddy/ChangeRequests.js";
+import { ADDON_ALLOWED_STATUSES, UPCOMING_STATUSES } from "../lib/rentBuddyBookingStatus.js"; import { REQUEST_NOTE_WORDS } from "../lib/rentaBuddyScanner.js";
 import {
   getPricingSuggestion,
-  calculateDeposit,
+  calculateDeposit, splitBookingPayment,
   getBookingExpiresAt,
 } from "../services/rentBuddy/PricingService.js";
 import {
@@ -122,11 +130,14 @@ import {
 } from "../lib/buddyMapRead.js";
 // The ONE bidirectional, fail-closed block resolver — the same one the map
 // reader and POST /rent-a-buddy/search consume.
-import { fetchBlockedSet } from "../lib/blocks.js";
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { onlySuggestable, withoutLift } from "../lib/chosenVisibility.js"; import { choicesForRecommendations, keepRecommendations, recommendedBuddy } from "../lib/recommendationChoices.js"; import type { CompassChoices } from "../lib/compassChoices.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { FLAG_PEOPLE, isOwnCase, ownCasesOr500, refusedOwnAccount, refusedOwnAmong, refusedOwnBuddy } from "../lib/adminOwnCases.js";
 
 import { getDisplayTrustScores, getTrustProfileResult } from "../services/trust/TrustScoreService.js";
+import products from "./rentBuddyProducts.js";
+import {gapPlan} from "../services/rentBuddy/MarketplaceForms.js";
 const router = Router();
+router.use("/rent-a-buddy/products",products);
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -186,8 +197,8 @@ function mapPackage(row: any) {
     maxGroup: row.max_group ?? 1,
     maxGroupSize: row.max_group ?? 1,
     isActive: row.is_active,
-    depositRequired: row.deposit_required,
-    depositPercent: row.deposit_percent,
+    depositRequired: false, // no booking takes a deposit, whatever an older row or
+    depositPercent: 0, // the default of the column (20) says; neither was ever charged
     paymentModesAllowed: row.payment_modes_allowed ?? ['full_in_app'],
     includedStops: row.included_stops ?? [],
     includedServices: row.included_services ?? [],
@@ -206,17 +217,18 @@ function mapOffer(row: any) {
     buddyProfileId: row.buddy_profile_id,
     buddyUserId: row.buddy_user_id,
     proposedPriceUsd: Number(row.proposed_price_usd ?? 0),
-    depositAmountUsd: Number(row.deposit_amount_usd ?? 0),
-    cashBalanceUsd: Number(row.cash_balance_usd ?? 0),
+    depositAmountUsd: 0, // an accepted offer is paid whole, in the app or in cash, also one written when a deposit could be asked for
+    cashBalanceUsd: splitBookingPayment(Number(row.proposed_price_usd ?? 0), row.payment_mode === "deposit_plus_cash" ? "none" : "full").cashBalanceUsd,
     proposedStart: row.proposed_start,
     proposedEnd: row.proposed_end,
     meetupLocation: row.meetup_location,
     message: row.message,
     includedServices: row.included_services ?? [],
     addonsOffered: row.addons_offered ?? [],
+    gapPlan:row.rab_gap_plan??null,
     paymentMode: row.payment_mode,
     expiresAt: row.expires_at,
-    status: row.status,
+    status: offerStatus(row),
     acceptedBookingId: row.accepted_booking_id,
     createdAt: row.created_at,
   };
@@ -290,7 +302,7 @@ function withoutBlocked<T>(rows: T[], blocked: Set<string>, userIdOf: (row: T) =
 
 // ── Build BuddyScoringData from DB row ────────────────────────────────────────
 
-function toBuddyScoringData(row: any, trustScore: number): BuddyScoringData {
+function toBuddyScoringData(row: any, trustScore: number | null): BuddyScoringData {
   return {
     buddyProfileId: row.id,
     buddyUserId: row.user_id,
@@ -307,7 +319,7 @@ function toBuddyScoringData(row: any, trustScore: number): BuddyScoringData {
     verified: row.verified ?? false,
     featured: row.featured ?? false,
     cityAmbassador: row.city_ambassador ?? false,
-    availableNow: row.available_now ?? false,
+    availableNow: isAvailableNow(row),
     femaleOnlyService: row.female_only_service ?? false,
     publicMeetupOnly: row.public_meetup_only ?? false,
     groupApproved: row.group_approved ?? false,
@@ -372,12 +384,323 @@ router.post("/rent-a-buddy/match/preferences", async (req, res) => {
 
 // ── Run match ─────────────────────────────────────────────────────────────────
 
+router.post("/rent-a-buddy/admin/turnover-policy", async (req, res) => {
+  const admin = await requireAdmin(req, res, { roles: ["admin", "owner"] });
+  if (!admin) return;
+  const { buddyId, sourceVersion, beforeSeconds, afterSeconds } = req.body ?? {};
+  if (
+    typeof buddyId !== "string" ||
+    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(buddyId) ||
+    !Number.isSafeInteger(sourceVersion) ||
+    sourceVersion < 1 ||
+    ![beforeSeconds, afterSeconds].every(
+      (value) => Number.isSafeInteger(value) && value >= 0 && value <= 2147483647,
+    )
+  )
+    return res.status(400).json({ error: "invalid_turnover" }); if (await refusedOwnBuddy(req, res, admin.sc, admin.userId, "rent_buddy_profiles", buddyId)) return;
+  const { error } = await repeatWhenEnded(() => admin.sc.rpc("rab_set_turnover", {
+    p_buddy: buddyId,
+    p_version: sourceVersion,
+    p_before: beforeSeconds,
+    p_after: afterSeconds,
+  }));
+  if (error?.message === "inventory_revision_conflict") return res.status(409).json({ error: error.message });
+  if (error) return sendError(res, "degraded_unavailable", "The turnover policy could not be saved.");
+  return res.json({ sourceVersion });
+});
+
+router.post("/rent-a-buddy/sources/:kind/publications",async(req,res)=>{
+  const auth=await requireUser(req,res);
+  if(!auth)return;
+  const kind=String(req.params.kind);
+  if(kind!=="provider" && kind!=="inventory")return res.status(400).json({error:"invalid_source"});
+  const doc=kind==="provider"?providerPublication.safeParse(req.body):inventoryPublication.safeParse(req.body);
+  if(!doc.success)return res.status(400).json({error:"invalid_publication"}); if(!await requireRentBuddyEnabled(sc()??auth.client,res))return;
+  const out=await (sc()??auth.client).rpc("rab_publish_from_source",{p_actor:auth.user.id,p_kind:kind,p_doc:doc.data,
+    p_digest:"appointment" in doc.data ? requestDigest(doc.data.appointment) : null});
+  res.set("Cache-Control","private, no-store");
+  if(out.error?.message==="source_not_authorized")return res.status(403).json({error:"source_not_authorized"});
+  if(out.error?.code==="P0001")return res.status(409).json({error:out.error.message});
+  if(out.error)return sendError(res,"degraded_unavailable","The publication could not be recorded.");
+  return res.json(out.data);
+});
+
+router.post("/rent-a-buddy/admin/provider-evidence", async (req, res) => {
+  const admin = await requireAdmin(req, res, { roles: ["admin", "owner"] });
+  if (!admin) return;
+  const parsed = providerPublication.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "invalid_provider_evidence" });
+  const s = parsed.data; if (await refusedOwnBuddy(req, res, admin.sc, admin.userId, "rent_buddy_profiles", s.buddyId)) return;
+  const { error } = await admin.sc.rpc("rab_publish_provider", {
+    p_buddy: s.buddyId,
+    p_version: s.sourceVersion,
+    p_issued: s.issuedAt,
+    p_expires: s.expiresAt,
+    p_facts: s.facts,
+  });
+  if (error?.message === "inventory_revision_conflict") return res.status(409).json({ error: error.message });
+  if (error) return sendError(res, "degraded_unavailable", "Provider evidence could not be recorded.");
+  return res.json({ sourceVersion: s.sourceVersion });
+});
+
+router.post("/rent-a-buddy/admin/appointment-inventory", async (req, res) => {
+  const admin = await requireAdmin(req, res, { roles: ["admin", "owner"] });
+  if (!admin) return;
+  const parsed = inventoryPublication.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "invalid_inventory" });
+  const s = parsed.data; if (await refusedOwnAmong(req, res, admin.sc, admin.userId, s.candidates.map((c) => c.id))) return;
+  const digest = requestDigest(s.appointment);
+  const { error } = await admin.sc.rpc("rab_ingest_inventory", {
+    p_viewer: s.viewerId,
+    p_digest: digest,
+    p_version: s.sourceVersion,
+    p_issued: s.issuedAt,
+    p_expires: s.expiresAt,
+    p_terms: s.appointment,
+    p_candidates: s.candidates,
+  });
+  if (error?.message === "unapproved_criterion") return res.status(400).json({ error: error.message });
+  if (error?.message === "inventory_revision_conflict") return res.status(409).json({ error: error.message });
+  if (error) return sendError(res, "degraded_unavailable", "Inventory could not be recorded.");
+  return res.json({ termsDigest: digest, sourceVersion: s.sourceVersion });
+});
+
+router.get("/rent-a-buddy/appointment-criteria", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  const { data, error } = await db
+    .from("rab_criteria_catalog")
+    .select("key,label")
+    .eq("active", true)
+    .order("key");
+  if (error) return sendError(res, "degraded_unavailable", "The appointment criteria could not be read.");
+  return res.json({ criteria: data ?? [] });
+});
+
+router.post("/rent-a-buddy/appointment-requests", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  const { bookingDate, startTime, timeZone, fold, durationSeconds, meetingPlace, appointment } = req.body ?? {};
+  if (!await bookingCouldFollow(db, res, { userId: auth.user.id, city: appointment?.market, category: appointment?.service, groupSize: appointment?.party, durationH: storedHours(Number(durationSeconds) / 3600) || 0, by: "appointment" })) return; // as in POST /rent-a-buddy/bookings
+  if (
+    typeof timeZone !== "string" ||
+    (fold !== undefined && fold !== 0 && fold !== 1) ||
+    typeof meetingPlace !== "string" ||
+    !meetingPlace.trim() ||
+    meetingPlace.length > 160 ||
+    !Number.isSafeInteger(durationSeconds) ||
+    durationSeconds <= 0
+  )
+    return res.status(400).json({ error: "invalid_appointment" });
+  const instant = civilAppointment(bookingDate, startTime, timeZone, fold);
+  if (!instant || Date.parse(instant) < Date.now())
+    return res.status(409).json({ error: "invalid_appointment_time" });
+  const start = Date.parse(instant) / 1000;
+  const parsed = appointmentTerms.safeParse({ ...appointment, start, end: start + durationSeconds });
+  if (!parsed.success) return res.status(400).json({ error: "invalid_appointment" });
+  if (req.body.flexible !== undefined) {
+    const window = req.body.flexible;
+    if (!window || !Number.isInteger(window.minutes) || !Number.isInteger(window.stepMinutes) ||
+        window.minutes < 1 || window.minutes > 7 * 1440 || window.stepMinutes < 1 ||
+        window.stepMinutes > window.minutes || Math.floor(window.minutes / window.stepMinutes) >= 48)
+      return res.status(400).json({ error: "invalid_flexible_window" });
+    const occurrences = [];
+    for (let offset = 0; offset <= window.minutes; offset += window.stepMinutes) {
+      const at = start + offset * 60;
+      if (!Number.isSafeInteger(at + durationSeconds)) return res.status(400).json({error:"invalid_appointment"});
+      const terms = { ...parsed.data, start: at, end: at + durationSeconds };
+      occurrences.push({ terms, digest: requestDigest(terms) });
+    }
+    const { error } = await db.rpc("rab_request_flexible_times", {
+      p_viewer: auth.user.id, p_rows: occurrences, p_zone: timeZone, p_label: meetingPlace.trim(),
+    });
+    if (error?.message === "unapproved_criterion") return res.status(400).json({ error: error.message });
+    if (error?.message === "meeting_details_changed") return res.status(409).json({ error: error.message });
+    if (error) return sendError(res, "degraded_unavailable", "Flexible appointment times could not be saved.");
+    return res.json({ termsDigest: occurrences[0]!.digest, occurrences: occurrences.map(row => row.digest) });
+  }
+  const digest = requestDigest(parsed.data);
+  const { error } = await db
+    .from("rab_inventory_requests")
+    .insert({
+      viewer_id: auth.user.id,
+      terms_digest: digest,
+      terms: parsed.data,
+      zone: timeZone,
+      meeting_label: meetingPlace.trim(),
+    });
+  if (error?.message === "unapproved_criterion") return res.status(400).json({ error: error.message });
+  if (error?.code === "23505") {
+    const previous = await db
+      .from("rab_inventory_requests")
+      .select("zone,meeting_label")
+      .eq("viewer_id", auth.user.id)
+      .eq("terms_digest", digest)
+      .maybeSingle();
+    if (previous.error || !previous.data)
+      return sendError(res, "degraded_unavailable", "The appointment request could not be read.");
+    if (previous.data.zone !== timeZone || previous.data.meeting_label !== meetingPlace.trim())
+      return res.status(409).json({ error: "meeting_details_changed" });
+    return res.json({ termsDigest: digest });
+  }
+  if (error) return sendError(res, "degraded_unavailable", "The appointment request could not be saved.");
+  return res.status(201).json({ termsDigest: digest });
+});
+
+router.get("/rent-a-buddy/admin/appointment-requests", async (req, res) => {
+  const admin = await requireAdmin(req, res, { roles: ["admin", "owner"] });
+  if (!admin) return;
+  const { data, error } = await admin.sc.rpc("rab_pending_inventory", {
+    p_after: req.query.after ?? "",
+    p_limit: 100,
+  });
+  if (error) return sendError(res, "degraded_unavailable", "Pending appointment requests could not be read.");
+  return res.json({ requests: data ?? [] });
+});
+
+router.get("/rent-a-buddy/appointments", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  const after = req.query.after;
+  if (after !== undefined && (typeof after !== "string" || !/^[a-f0-9]{64}$/.test(after)))
+    return res.status(400).json({ error: "invalid_cursor" });
+  const now = Math.floor(Date.now() / 1000);
+  let q = db
+    .from("rab_inventory_batches")
+    .select("terms_digest,terms,source_version")
+    .eq("viewer_id", auth.user.id)
+    .lte("issued_at", now)
+    .gt("expires_at", now)
+    .gt("terms_digest", after ?? "")
+    .order("terms_digest")
+    .limit(51);
+  if (typeof req.query.market === "string" && req.query.market) q = q.eq("terms->>market", req.query.market);
+  const { data, error } = await q;
+  if (error) return sendError(res, "degraded_unavailable", "Appointment requests could not be read.");
+  const rows = data ?? [];
+  return res.json({
+    appointments: rows
+      .slice(0, 50)
+      .map((row) => ({
+        termsDigest: row.terms_digest,
+        appointment: row.terms,
+        sourceVersion: row.source_version,
+      })),
+    next: rows.length > 50 ? rows[49].terms_digest : null,
+  });
+});
+
+router.post("/rent-a-buddy/appointments/slot-alert", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  res.set("Cache-Control", "private, no-store");
+  const query = z
+    .object({
+      action: z.enum(["watch", "cancel", "status"]),
+      buddyId: z.string().uuid(),
+      digest: z.string().regex(/^[a-f0-9]{64}$/),
+      sourceVersion: z.number().int().positive().optional(),
+    })
+    .strict()
+    .refine((q) => q.action !== "watch" || q.sourceVersion !== undefined)
+    .safeParse(req.body);
+  if (!query.success) return sendError(res, "invalid_payload");
+  const q = query.data;
+  const { data, error } = await db.rpc("rab_watch_slot", {
+    p_viewer: auth.user.id,
+    p_digest: q.digest,
+    p_buddy: q.buddyId,
+    p_version: q.sourceVersion ?? null,
+    p_action: q.action,
+  });
+  if (error?.message === "inventory_refresh_required") return res.status(409).json({ error: error.message });
+  if (error) return sendError(res, "degraded_unavailable", "Slot alert could not be updated.");
+  return res.json({ watchId: data });
+});
+router.get("/rent-a-buddy/appointments/slot-alerts", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  res.set("Cache-Control", "private, no-store");
+  let query = db
+    .from("rab_slot_watches")
+    .select("id,buddy_id,digest,starts_at,notified_at")
+    .eq("viewer_id", auth.user.id)
+    .gt("starts_at", new Date().toISOString())
+    .order("id")
+    .limit(51);
+  if (req.query.after !== undefined) {
+    const cursor = z.string().uuid().safeParse(req.query.after);
+    if (!cursor.success) return sendError(res, "invalid_payload");
+    query = query.gt("id", cursor.data);
+  }
+  const { data, error } = await query;
+  if (error) return sendError(res, "degraded_unavailable", "Slot alerts could not be read.");
+  const rows = data ?? [];
+  return res.json({ watches: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null });
+});
+router.get("/rent-a-buddy/appointments/slot-alert/:id", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!(await requireRentBuddyEnabled(db, res))) return;
+  res.set("Cache-Control", "private, no-store");
+  if (!z.string().uuid().safeParse(req.params.id).success) return sendError(res, "invalid_payload");
+  const { data, error } = await db
+    .from("rab_slot_watches")
+    .select("buddy_id,digest")
+    .eq("id", req.params.id)
+    .eq("viewer_id", auth.user.id)
+    .gt("starts_at", new Date().toISOString())
+    .maybeSingle();
+  if (error) return sendError(res, "degraded_unavailable", "Slot alert could not be read.");
+  if (!data) return res.status(404).json({ error: "slot_alert_unavailable" });
+  const proof = await appointmentProof(db, auth.user.id, data.digest, data.buddy_id);
+  if (!proof) return res.status(409).json({ error: "inventory_refresh_required" }); const open = await buddiesWithOpenAccounts(db, auth.user.id, [data.buddy_id]).catch(() => null);
+  if (!open) return sendError(res, "degraded_unavailable", "Slot alert could not be read."); if (!open.has(data.buddy_id)) return res.status(404).json({ error: "slot_alert_unavailable" }); return res.json({ // the account of the Buddy may have closed since the notice
+    request: { termsDigest: data.digest, sourceVersion: proof.sourceVersion, appointment: proof.terms },
+    match: proof.match,
+    validUntil: proof.validUntil,
+  });
+});
+
+router.post("/rent-a-buddy/appointments/later-times", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const db = sc() ?? auth.client;
+  if (!await requireRentBuddyEnabled(db, res)) return;
+  const input = laterTimesQuery.safeParse(req.body);
+  if (!input.success) return sendError(res, "invalid_payload");
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const result = await laterBuddyTimes(db, auth.user.id, input.data);
+    if (!result) return res.status(409).json({ error: "inventory_refresh_required" });
+    return res.json(result);
+  } catch {
+    return sendError(res, "degraded_unavailable", "Later appointment times could not be read.");
+  }
+});
+
 router.post("/rent-a-buddy/match", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const svc = sc() ?? auth.client;
   if (!await requireRentBuddyEnabled(svc, res)) return;
+
+  if (req.body && typeof req.body === "object" && "appointment" in req.body) {
+    const result = await exactMatches(svc, user.id, req.body);
+    return res.status(result.status).json(result.body);
+  }
 
   const { city, preferences: prefOverride, limit = 20 } = req.body ?? {};
 
@@ -428,50 +751,45 @@ router.post("/rent-a-buddy/match", async (req, res) => {
   // to false, and quietly make risk-held buddies matchable. That is a widening,
   // so the allow-list is not widened and the select is not narrowed; what is
   // fixed here is the EMISSION, which now strips before mapping.
-  const query = svc
-    .from("rent_buddy_profiles")
-    .select("*")
-    .eq("status", "active")
-    .eq("admin_status", "active");
-  if (city) query.eq("city", city);
-
-  const { data: buddyRows, error } = await query.limit(200);
-  if (error) return sendError(res, 'db_error', error.message);
-
-  const rows = withoutBlocked((buddyRows as any[]) ?? [], blockedSet, (r) => r.user_id);
-
-  // Load trust scores in batch, through the canonical seam (census-trust A17).
-  //
-  // The inline read this replaces bound no error, so an unreadable
-  // trust_profiles produced an EMPTY map — and the two `?? 50` fallbacks below
-  // then gave every buddy in the city the neutral score. That is
-  // census-passport P45's defect in the marketplace: a constant standing in for
-  // a measurement, and indistinguishable from a real one because 50 is a value a
-  // real profile can hold. Ranking a marketplace on a fabricated constant is
-  // worse than ranking it without the term.
-  const userIds = rows.map((r: any) => r.user_id);
-  const trustRead = await getDisplayTrustScores(svc, userIds);
-  if (trustRead.state === "unavailable") {
-    req.log?.error?.(
-      { reason: trustRead.reason, buddies: userIds.length },
-      "buddy marketplace: trust scores unavailable — refusing rather than ranking every buddy on the neutral 50",
-    );
-    sendError(res, "degraded_unavailable", "Buddy ranking is temporarily unavailable. Please try again.");
-    return;
+  // Read each active profile once in ID order. A response limit is meaningful
+  // only after every eligible candidate has been scored.
+  const rows: Record<string, any>[] = [];
+  const trustMap = new Map<string, number>();
+  const batchSize = 100;
+  let afterId: string | undefined;
+  for (;;) {
+    const query = svc.from("rent_buddy_profiles").select("*")
+      .eq("status", "active").eq("admin_status", "active").order("id", { ascending: true });
+    if (city) query.eq("city", city);
+    if (afterId) query.gt("id", afterId);
+    const { data: page, error } = await query.limit(batchSize);
+    if (error || !page) return sendError(res, "degraded_unavailable", "Buddy profiles could not be read.");
+    const visible = await onlySuggestable(svc, user.id, withoutBlocked(page, blockedSet, (row) => row.user_id), (row) => ({ type: "buddy", personId: row.user_id }));
+    const trustRead = await getDisplayTrustScores(svc, visible.map(row => row.user_id));
+    if (trustRead.state === "unavailable") {
+      return sendError(res, "degraded_unavailable", "Buddy ranking is temporarily unavailable. Please try again.");
+    }
+    for (const [userId, score] of trustRead.scores) trustMap.set(userId, score);
+    rows.push(...visible);
+    if (page.length < batchSize) break;
+    const nextId: string = page[page.length - 1].id;
+    if (!nextId || (afterId && nextId <= afterId)) {
+      return sendError(res, "degraded_unavailable", "Buddy profiles could not be read consistently.");
+    }
+    afterId = nextId;
   }
-  const trustMap = trustRead.scores;
 
-  // Score + rank. `?? 50` is retained ONLY for a user the map genuinely lacks —
-  // a buddy with no trust profile — which is a real state and not an outage.
-  const scoringDataList = rows.map((r: any) =>
-    toBuddyScoringData(r, trustMap.get(r.user_id) ?? 50)
+  // Score + rank. A Buddy the map lacks has no measured trust value, which is a
+  // real state and not an outage. Null says so; no value is made up (Q1 of 2026-09-22).
+  const unlifted = await withoutLift(svc, rows.map((r) => ({ id: r.id, type: "buddy", personId: r.user_id }))); const scoringDataList = rows.map((r) => (unlifted.has(r.id) ? withoutBuddyLift(r) : r)).map((r: any) =>
+    toBuddyScoringData(r, trustMap.get(r.user_id) ?? null)
   );
   const scoringMap = new Map(scoringDataList.map((s) => [s.buddyProfileId, s]));
   const scored = scoringDataList.map((bd) =>
     calculateCompatibilityScore(bd, prefs, city ?? null)
   );
   const ranked = rankBuddies(scored, scoringMap);
-  const top = ranked.slice(0, limit);
+  const top = ranked.slice(0, Math.max(0, Math.min(Number.isSafeInteger(limit) ? limit : 20, 200)));
 
   // Persist scores for caching
   const scoreInserts = top.map((s) => ({
@@ -503,7 +821,7 @@ router.post("/rent-a-buddy/match", async (req, res) => {
 
   emitAnalyticsEvent(svc, "search", { userId: user.id, city, category: prefs.need ?? null, metadata: { resultCount: top.length } });
 
-  res.json({ results, total: top.length });
+  res.json({ results, total: ranked.length });
 });
 
 // ── Discovery sections ────────────────────────────────────────────────────────
@@ -532,7 +850,7 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
   // Narrowed alias: TypeScript resets `blockedSet`'s narrowing inside the nested
   // `section` helper below, and this keeps the fail-closed guard the single
   // place null is handled.
-  const blocked: Set<string> = blockedSet;
+  const blocked: Set<string> = blockedSet; const choices = await choicesForRecommendations(svc as any, user.id); // once for all thirteen
 
   // Helper to run a filtered query.
   //
@@ -564,11 +882,11 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
   // behind it has never existed.
   //
   // The block filter is applied HERE, to every section's rows, so no section can
-  // be added later that forgets it.
+  // be added later that forgets it. These shelves recommend, unlike the lists: only who wants to be recommended.
   async function section(filter: (q: any) => any, limit: number): Promise<any[]> {
-    const q = svc.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("status", "active").eq("admin_status", "active");
-    const rows = (await filter(q).limit(limit)).data ?? [];
-    return withoutBlocked(rows as any[], blocked, (r: any) => r.user_id);
+    const q = svc.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("status", "active").eq("admin_status", "active").eq("risk_hold", false); // not one that was stopped for safety
+    const rows = (await filter(q).limit(limit * SHELF_READS)).data;
+    return shelf(svc, user.id, rows, blocked, limit, choices);
   }
 
   const cityFilter = (q: any) => city ? q.eq("city", city) : q;
@@ -588,7 +906,7 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
     ambassadorRows,
     requestRows,
   ] = await Promise.all([
-    section((q) => cityFilter(q).eq("available_now", true), 10),
+    section((q) => whereAvailableNow(cityFilter(q)), 10),
     section((q) => cityFilter(q).order("completed_count", { ascending: false }), 10),
     section((q) => cityFilter(q).eq("female_only_service", true), 10),
     // nightlife_admin_approved — the column the admin approval endpoint writes
@@ -645,12 +963,12 @@ router.get("/rent-a-buddy/available-now", async (req, res) => {
 
   // BUDDY_PUBLIC_COLUMNS, not `*`: this list is served straight to a browsable
   // card, and nothing in this handler reads a non-public column.
-  let q = svc
+  let q = whereAvailableNow(svc
     .from("rent_buddy_profiles")
     .select(BUDDY_PUBLIC_COLUMNS)
     .eq("status", "active")
-    .eq("admin_status", "active")
-    .eq("available_now", true);
+    .eq("admin_status", "active").eq("risk_hold", false)
+  );
 
   // Case/whitespace-insensitive match — must agree with /rent-buddy/launch-status'
   // availableNowCount, which uses the same ilike-on-trimmed-city comparison. An
@@ -658,9 +976,9 @@ router.get("/rent-a-buddy/available-now", async (req, res) => {
   // used to decide whether to show a "buddies available" claim elsewhere.
   if (city) q = q.ilike("city", city.trim());
 
-  const { data, error } = await q.limit(20);
+  const { data, error } = await q.limit(20 * SHELF_READS);
   if (error) return sendError(res, 'db_error', error.message);
-  const rows = withoutBlocked((data as any[]) ?? [], blockedSet, (r: any) => r.user_id);
+  const rows = await shelf(svc, auth.user.id, data, blockedSet, 20);
   res.json({ buddies: rows.map(mapMarketplaceBuddy) });
 });
 
@@ -683,17 +1001,22 @@ router.get("/rent-a-buddy/cities/:city/top", async (req, res) => {
     .from("rent_buddy_profiles")
     .select(BUDDY_PUBLIC_COLUMNS)
     .eq("status", "active")
-    .eq("admin_status", "active")
+    .eq("admin_status", "active").eq("risk_hold", false)
     .eq("city", city)
     .order("completed_count", { ascending: false })
-    .limit(20);
+    .limit(20 * SHELF_READS);
 
   if (error) return sendError(res, 'db_error', error.message);
-  const rows = withoutBlocked((data as any[]) ?? [], blockedSet, (r: any) => r.user_id);
+  const rows = await shelf(svc, auth.user.id, data, blockedSet, 20, await choicesForRecommendations(svc as any, auth.user.id));
   res.json({ buddies: rows.map(mapMarketplaceBuddy) });
 });
 
 // ── Availability settings ─────────────────────────────────────────────────────
+//
+// They live in two places (lib/buddyAvailabilitySettings.ts). The notice, the buffer
+// and the limit are on the profile, so this page and the dashboard cannot give two
+// answers. The rest is one row that is no day, and every reader of days leaves it out.
+// Vacation is not among them: it is set on the dashboard, where a booking looks for it.
 
 router.get("/rent-a-buddy/me/availability-settings", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -702,14 +1025,25 @@ router.get("/rent-a-buddy/me/availability-settings", async (req, res) => {
   const buddyProfile = await requireBuddyProfile(svc, auth.user.id);
   if (!buddyProfile) return sendError(res, 'not_found', "Buddy profile not found.");
 
-  const { data, error } = await svc
-    .from("rent_buddy_availability")
-    .select("*")
-    .eq("buddy_id", buddyProfile.id)
-    .maybeSingle();
+  const read = await readAvailabilitySettings(svc, buddyProfile.id);
+  if (!read.ok) return sendError(res, read.kind, read.message);
 
-  if (error) return sendError(res, 'db_error', error.message);
-  res.json({ settings: data ?? null });
+  const { row } = read;
+  res.json({
+    settings: {
+      minNoticeHours: buddyProfile.min_notice_hours ?? null,
+      bufferMinutes: buddyProfile.buffer_minutes ?? null,
+      maxBookingsPerDay: buddyProfile.max_bookings_per_day ?? null,
+      vacationDates: [], // for older apps; see lib/buddyAvailabilitySettings.ts
+      weeklyBlocks: row?.weekly_blocks ?? [],
+      oneTimeBlocks: row?.one_time_blocks ?? [],
+      // Before the first save: what the columns say for a new row.
+      nightlifeAvailable: row?.nightlife_available ?? false,
+      arrivalAvailable: row?.arrival_available ?? false,
+      groupAvailable: row?.group_available ?? false,
+      customAvailable: row?.custom_available ?? true,
+    },
+  });
 });
 
 router.patch("/rent-a-buddy/me/availability-settings", async (req, res) => {
@@ -720,29 +1054,13 @@ router.patch("/rent-a-buddy/me/availability-settings", async (req, res) => {
   const buddyProfile = await requireBuddyProfile(svc, auth.user.id);
   if (!buddyProfile) return sendError(res, 'not_found', "Buddy profile not found.");
 
-  const {
-    weeklyBlocks, oneTimeBlocks, vacationDates,
-    minNoticeHours, bufferMinutes, maxBookingsPerDay,
-    nightlifeAvailable, arrivalAvailable, groupAvailable, customAvailable,
-  } = req.body ?? {};
+  // Only what was sent is stored. A form that was open for a while must not put back
+  // what was changed on another page in the meantime, so the app sends what it shows.
+  // The same call again gives the same settings.
+  const sent: Record<string, unknown> = req.body ?? {};
+  const saved = await saveAvailabilitySettings(svc, buddyProfile.id, sent);
+  if (!saved.ok) return sendError(res, saved.kind, saved.message);
 
-  const patch: Record<string, unknown> = { buddy_id: buddyProfile.id, updated_at: new Date().toISOString() };
-  if (weeklyBlocks !== undefined) patch.weekly_blocks = weeklyBlocks;
-  if (oneTimeBlocks !== undefined) patch.one_time_blocks = oneTimeBlocks;
-  if (vacationDates !== undefined) patch.vacation_dates = vacationDates;
-  if (minNoticeHours !== undefined) patch.min_notice_hours = minNoticeHours;
-  if (bufferMinutes !== undefined) patch.buffer_minutes = bufferMinutes;
-  if (maxBookingsPerDay !== undefined) patch.max_bookings_per_day = maxBookingsPerDay;
-  if (nightlifeAvailable !== undefined) patch.nightlife_available = nightlifeAvailable;
-  if (arrivalAvailable !== undefined) patch.arrival_available = arrivalAvailable;
-  if (groupAvailable !== undefined) patch.group_available = groupAvailable;
-  if (customAvailable !== undefined) patch.custom_available = customAvailable;
-
-  const { error } = await svc
-    .from("rent_buddy_availability")
-    .upsert(patch, { onConflict: "buddy_id" });
-
-  if (error) return sendError(res, 'db_error', error.message);
   res.json({ ok: true });
 });
 
@@ -771,7 +1089,7 @@ router.post("/rent-a-buddy/me/available-now", async (req, res) => {
   invalidateSuggestedCityCache();
 
   // Notify waitlisted travelers
-  notifyWaitlistedTravelers(svc, buddyProfile).catch(() => {});
+  void notifyWaitlistedTravelers(svc, buddyProfile);
 
   res.json({ ok: true, availableUntil: until });
 });
@@ -797,22 +1115,6 @@ router.delete("/rent-a-buddy/me/available-now", async (req, res) => {
   res.json({ ok: true });
 });
 
-// ── Waitlist matching notification helper ─────────────────────────────────────
-
-async function notifyWaitlistedTravelers(svc: any, buddyProfile: any) {
-  const { data: waitlistRows } = await svc
-    .from("rent_buddy_waitlist")
-    .select("*")
-    .eq("city", buddyProfile.city)
-    .eq("status", "active")
-    .or(`category.is.null,category.in.(${(buddyProfile.categories ?? []).join(",")})`);
-
-  if (!waitlistRows || (waitlistRows as any[]).length === 0) return;
-
-  const notifyIds = (waitlistRows as any[]).map((w: any) => w.user_id);
-  logger.info({ buddyId: buddyProfile.id, city: buddyProfile.city, count: notifyIds.length }, "notifying waitlisted travelers");
-}
-
 // ── Request a Buddy ───────────────────────────────────────────────────────────
 
 router.post("/rent-a-buddy/requests", async (req, res) => {
@@ -821,7 +1123,7 @@ router.post("/rent-a-buddy/requests", async (req, res) => {
   const { user } = auth;
   const svc = sc() ?? auth.client;
   if (!await requireRentBuddyEnabled(svc, res)) return;
-
+  if (!await bookingCouldFollow(svc, res, { userId: user.id, city: req.body?.city, category: req.body?.category, groupSize: req.body?.groupSize, durationH: storedHours(Number(req.body?.durationMinutes ?? 120) / 60) || 0, by: "offer" })) return; // as in POST /rent-a-buddy/bookings
   const {
     city, lat, lng, category, desiredDate, desiredTime,
     durationMinutes, groupSize, budgetMinUsd, budgetMaxUsd,
@@ -844,7 +1146,7 @@ router.post("/rent-a-buddy/requests", async (req, res) => {
   let policyFlag = false;
   let policyFlagReason: string | null = null;
   if (notes && typeof notes === "string") {
-    const BLOCKED = [/\bescort\b/i, /\bsex\b/i, /\bprostitut/i, /\bgfe\b/i, /\bhappy.ending/i, /\boff.app\b/i];
+    const BLOCKED = [/\bescort\b/i, /\bsex\b/i, /\bprostitut/i, /\bgfe\b/i, /\bhappy.ending/i, /\boff.app\b/i, ...REQUEST_NOTE_WORDS];
     for (const re of BLOCKED) {
       if (re.test(notes)) {
         policyFlag = true;
@@ -913,14 +1215,11 @@ router.post("/rent-a-buddy/requests", async (req, res) => {
 
 /** Exported for testing. */
 export async function notifyEligibleBuddies(svc: any, request: any) {
-  const { data: buddies } = await svc
-    .from("rent_buddy_profiles")
-    .select("id, user_id, expo_push_token")
-    .eq("city", request.city)
-    .eq("status", "active")
-    .eq("admin_status", "active")
-    .contains("categories", [request.category]);
-
+  const {data:buddies,error}=await svc.rpc("rab_radar_claim",{p_request:request.id});
+  if (error) {
+    logger.warn({ err: error, requestId: request.id }, "RAB Radar eligibility could not be read");
+    return;
+  }
   if (!buddies) return;
 
   // Never notify the traveler about their own request.
@@ -1016,6 +1315,11 @@ export async function notifyEligibleBuddies(svc: any, request: any) {
   );
 }
 
+function radarCard(row:any) {
+  const {id,city,category,desiredDate,desiredTime,durationMinutes,groupSize,budgetMinUsd,budgetMaxUsd,languageNeeded,status,expiresAt}=mapRequest(row)!;
+  return {id,city,category,desiredDate,desiredTime,durationMinutes,groupSize,budgetMinUsd,budgetMaxUsd,languageNeeded,status,expiresAt};
+}
+
 router.get("/rent-a-buddy/requests/:requestId", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -1033,8 +1337,15 @@ router.get("/rent-a-buddy/requests/:requestId", async (req, res) => {
 
   const req_ = data as any;
   if (req_.traveler_id !== auth.user.id) {
-    // Non-owners can only see open requests
-    if (req_.status !== "open") return sendError(res, 'not_found', "Request not found.");
+    const buddy=await requireBuddyProfile(svc,auth.user.id);
+    if(!buddy)return sendError(res,'not_found',"Request unavailable.");
+    const visible=await svc.rpc("rab_radar_visible",{p_buddy:buddy.id,p_request:requestId});
+    if(visible.error)return sendError(res,'degraded_unavailable',"Radar unavailable.");
+    if(!visible.data?.length)return sendError(res,'not_found',"Request unavailable.");
+    const gap=await svc.from("rab_gap_briefs").select("shared,opens_at,return_by").eq("request_id",requestId).maybeSingle();
+    if(gap.error)return sendError(res,'degraded_unavailable',"Brief unavailable.");
+    return res.json({request:{...radarCard(data),gap:gap.data}});
+
   }
 
   res.json({ request: mapRequest(data) });
@@ -1047,18 +1358,9 @@ router.get("/rent-a-buddy/me/matching-requests", async (req, res) => {
   const buddyProfile = await requireBuddyProfile(svc, auth.user.id);
   if (!buddyProfile) return sendError(res, 'not_found', "Buddy profile not found.");
 
-  const { data, error } = await svc
-    .from("rent_buddy_requests")
-    .select("*")
-    .eq("city", buddyProfile.city)
-    .eq("status", "open")
-    .in("category", buddyProfile.categories ?? [])
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false })
-    .limit(50);
-
-  if (error) return sendError(res, 'db_error', error.message);
-  res.json({ requests: (data ?? []).map(mapRequest) });
+  const {data,error}=await svc.rpc("rab_radar_visible",{p_buddy:buddyProfile.id,p_request:null}).limit(50);
+  if(error)return sendError(res,'degraded_unavailable',"Radar unavailable.");
+  res.set("Cache-Control","private, no-store").json({requests:(data??[]).map(radarCard)});
 });
 
 // ── Offers ────────────────────────────────────────────────────────────────────
@@ -1083,17 +1385,22 @@ router.post("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
 
   if (!requestRow) return sendError(res, 'not_found', "Request not found or no longer open.");
 
+  const visible=await svc.rpc("rab_radar_visible",{p_buddy:buddyProfile.id,p_request:requestId});
+  if(visible.error)return sendError(res,'degraded_unavailable',"Request eligibility unavailable.");
+  if(!visible.data?.length)return sendError(res,'not_found',"Request unavailable.");
+  const pilot=req.body?.gapPlan==null?null:gapPlan.safeParse(req.body.gapPlan);
+  if(pilot&&!pilot.success)return sendError(res,'invalid_payload',"Invalid outing plan.");
   const req_ = requestRow as any;
   if (req_.traveler_id === user.id) return sendError(res, 'invalid_payload', "Cannot offer on your own request.");
 
   const {
-    proposedPriceUsd, depositAmountUsd, cashBalanceDue,
+    proposedPriceUsd, depositAmountUsd,
     proposedStart, proposedEnd, meetupLocation, message,
     includedServices, addonsOffered, paymentMode, expiresInHours,
   } = req.body ?? {};
 
   if (!proposedPriceUsd) return sendError(res, 'invalid_payload', "proposedPriceUsd is required.");
-
+  if (asksForDeposit(depositAmountUsd)) return sendError(res, 'invalid_payload', NO_DEPOSIT);
   const expiresAt = new Date(
     Date.now() + (expiresInHours ?? 12) * 60 * 60 * 1000
   ).toISOString();
@@ -1102,11 +1409,12 @@ router.post("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
     .from("rent_buddy_offers")
     .insert({
       request_id: requestId,
+      ...(pilot ? { rab_gap_plan: pilot.data } : {}),
       buddy_profile_id: buddyProfile.id,
       buddy_user_id: user.id,
       proposed_price_usd: proposedPriceUsd,
-      deposit_amount_usd: depositAmountUsd ?? 0,
-      cash_balance_usd: cashBalanceDue ?? 0,
+      deposit_amount_usd: 0,
+      cash_balance_usd: splitBookingPayment(proposedPriceUsd, paymentMode === "deposit_plus_cash" ? "none" : "full").cashBalanceUsd,
       proposed_start: proposedStart ?? null,
       proposed_end: proposedEnd ?? null,
       meetup_location: meetupLocation ?? null,
@@ -1122,6 +1430,7 @@ router.post("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
 
   if (error) return sendError(res, 'db_error', error.message);
   emitAnalyticsEvent(svc, "offer_sent", { userId: user.id, buddyId: buddyProfile.id, city: req_.city, category: req_.category, amountUsd: Number(proposedPriceUsd) });
+  void tellBuddyPerson(svc, req_.traveler_id, "offer_received", (data as any).id, { requestId, ...(req_.city ? { city: String(req_.city) } : {}) });
   res.status(201).json({ offer: mapOffer(data) });
 });
 
@@ -1132,13 +1441,13 @@ router.get("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
   const { requestId } = req.params;
 
   // Only traveler who owns the request can view all offers
-  const { data: requestRow } = await svc
+  const { data: requestRow, error: requestErr } = await svc
     .from("rent_buddy_requests")
     .select("traveler_id")
     .eq("id", requestId)
     .maybeSingle();
 
-  if (!requestRow || (requestRow as any).traveler_id !== auth.user.id) {
+  if (requestErr) return sendError(res, 'degraded_unavailable', "Offers unavailable."); if (!requestRow || (requestRow as any).traveler_id !== auth.user.id) {
     return sendError(res, 'forbidden', "Not authorized to view offers for this request.");
   }
 
@@ -1148,7 +1457,7 @@ router.get("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
   // with their name, photo and rating. The offer row is left alone rather than
   // rejected: it simply is not shown, and expires on its own `expires_at`.
   const blockedSet = await fetchBlockedSet(svc as any, auth.user.id);
-  if (blockedSet === null) { res.json({ offers: [] }); return; }
+  if (blockedSet === null) { res.json({ offers: [], unavailable: true }); return; } // still nobody exposed; the flag keeps the app from reading it as "no offers yet"
 
   // The buddy embed is an EXPLICIT column list, already narrower than
   // BUDDY_PUBLIC_COLUMNS — no private column is read here, so this endpoint
@@ -1159,17 +1468,17 @@ router.get("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
   // already puts the same value on the wire as `buddyUserId`.
   const { data, error } = await svc
     .from("rent_buddy_offers")
-    .select("*, buddy:rent_buddy_profiles(id, user_id, display_name, tagline, average_rating, verified, buddy_level, cover_photo_url)")
+    .select("*, buddy:rent_buddy_profiles(id, user_id, display_name, tagline, average_rating, verified, buddy_level, cover_photo_url, status, admin_status, risk_hold)")
     .eq("request_id", requestId)
     .order("created_at", { ascending: false });
 
   if (error) return sendError(res, 'db_error', error.message);
 
-  const visible = withoutBlocked((data as any[]) ?? [], blockedSet, (o: any) => o.buddy_user_id);
-
-  const offers = visible.map((o: any) => ({
+  const all = withoutBlocked((data as any[]) ?? [], blockedSet, (o: any) => o.buddy_user_id), open = await ofOpenAccounts<any>(svc as any, auth.user.id, all.filter((o) => isLiveOffer(o.buddy)), "offers for a request", (o) => o.buddy_user_id);
+  if (!open) return sendError(res, 'degraded_unavailable', "Offers unavailable."); // nobody new gets the offer of a stopped Buddy, or of a closed account
+  const offers = all.filter((o) => o.accepted_booking_id || open.includes(o)).map((o: any) => ({
     ...mapOffer(o),
-    buddy: o.buddy ? mapMarketplaceBuddy(o.buddy) : null,
+    buddy: o.buddy ? mapMarketplaceBuddy({ ...o.buddy, status: undefined }) : null, // read for the rule above, not for the card
   }));
 
   res.json({ offers });
@@ -1217,7 +1526,7 @@ router.post("/rent-a-buddy/offers/:offerId/accept", async (req, res) => {
     .eq("id", offerId)
     .maybeSingle();
 
-  if (offerErr || !offer) return sendError(res, 'not_found', "Offer not found.");
+  if (offerErr) return sendError(res, 'degraded_unavailable', "The offer could not be read."); if (!offer) return sendError(res, 'not_found', "Offer not found.");
   const o = offer as any;
   if (o.status !== "pending") return sendError(res, 'invalid_payload', `Offer is already ${o.status}.`);
   if (o.request.traveler_id !== user.id) return sendError(res, 'forbidden', "Only the traveler can accept offers.");
@@ -1272,86 +1581,29 @@ router.post("/rent-a-buddy/offers/:offerId/accept", async (req, res) => {
     applyRollout: true,
   })) return;
 
-  const now = new Date().toISOString();
-  if (o.expires_at && new Date(o.expires_at) < new Date()) {
-    const { error: expireErr } = await svc.from("rent_buddy_offers").update({ status: "expired" }).eq("id", offerId);
-    if (expireErr) logger.error({ err: expireErr, offerId }, "offer expire status write failed (best-effort)");
-    return sendError(res, 'invalid_payload', "Offer has expired.");
+  if(req.body?.appointmentProtocol!==1)
+    return res.status(409).json({error:"appointment_review_required",message:"Open this proposal in appointment checkout to review its exact terms."});
+  try {
+    const proposal=await readMarketOffer(svc,user.id,String(offerId));
+    if(!proposal)return res.status(409).json({error:"market_offer_changed"});
+    res.set("Cache-Control","private, no-store");
+    const t=proposal.terms;
+    let zone=null;
+    if(t.startsAt && t.endsAt && t.meetingPlace){
+      const options=await checkoutOptions(svc,user.id,{buddyId:t.buddy,market:t.city,service:t.category,meetingPlace:t.meetingPlace.trim(),
+        party:t.party??1,start:Date.parse(t.startsAt)/1000,end:Date.parse(t.endsAt)/1000,totalMinor:t.totalMinor,zone:null});
+      const zones=new Set(options.map(o=>o.zone));
+      if(zones.size===1)zone=options[0].zone;
+    }
+    let previousOuting=null;
+    if(t.gap){const link=await svc.from("rab_gap_recovery_consents").select("booking_id").eq("request_id",t.request).eq("traveler",user.id).maybeSingle();
+      if(link.error)throw link.error;
+      if(link.data){const old=await svc.from("rent_buddy_bookings").select("rab_gap_receipt,reviewed_total_minor").eq("id",link.data.booking_id).eq("traveler_id",user.id).single();
+        if(old.error)throw old.error;previousOuting={...old.data.rab_gap_receipt,feeMinor:old.data.reviewed_total_minor};}}
+    return res.json({...proposal,zone,previousOuting});
+  } catch {
+    return sendError(res,"degraded_unavailable","The proposal could not be checked.");
   }
-
-  // Atomically CLAIM the offer (pending -> accepted) BEFORE creating the booking.
-  // The status read-check above is only a fast path; without this compare-and-set
-  // two concurrent accepts both passed the read-check and both INSERTed a booking
-  // from the one offer. A second accept now finds status already changed (0 rows
-  // updated) and is rejected.
-  const { data: claimed, error: claimErr } = await svc
-    .from("rent_buddy_offers")
-    .update({ status: "accepted", updated_at: now })
-    .eq("id", offerId)
-    .eq("status", "pending")
-    .select("id");
-  if (claimErr) return sendError(res, 'db_error', claimErr.message);
-  if (!claimed || (claimed as any[]).length === 0) {
-    return res.status(409).json({ error: "offer_already_processed", message: "This offer was already accepted or is no longer pending." });
-  }
-
-  // Create booking from offer
-  const { data: booking, error: bkErr } = await svc
-    .from("rent_buddy_bookings")
-    .insert({
-      buddy_id: o.buddy_profile_id,
-      traveler_id: user.id,
-      booking_date: o.proposed_start ? new Date(o.proposed_start).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
-      start_time: o.proposed_start ? new Date(o.proposed_start).toTimeString().slice(0, 5) : null,
-      duration_h: o.proposed_end && o.proposed_start
-        ? (new Date(o.proposed_end).getTime() - new Date(o.proposed_start).getTime()) / 3600000
-        : 2,
-      group_size: o.request.group_size ?? 1,
-      city: o.request.city,
-      country_code: acceptCountry,
-      category: o.request.category,
-      notes: o.message,
-      payment_mode: o.payment_mode,
-      total_usd: o.proposed_price_usd,
-      deposit_usd: o.deposit_amount_usd,
-      cash_balance_usd: o.cash_balance_usd,
-      status: "pending",
-      offer_id: offerId,
-      request_id: o.request_id,
-    })
-    .select()
-    .single();
-
-  if (bkErr) {
-    // The offer was already claimed (accepted) above; the booking insert failed,
-    // so release the claim back to pending rather than strand an accepted offer
-    // with no booking.
-    await svc.from("rent_buddy_offers").update({ status: "pending", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "accepted");
-    return sendError(res, 'db_error', bkErr.message);
-  }
-
-  const bk = booking as any;
-
-  // Offer is already status=accepted (claimed above); record the booking link + decline others.
-  const { error: acceptErr } = await svc.from("rent_buddy_offers").update({ accepted_booking_id: bk.id, updated_at: now }).eq("id", offerId);
-  if (acceptErr) return sendError(res, 'db_error', acceptErr.message);
-  // Best-effort cascades: the acceptance itself is committed — log, don't fail the response.
-  const { error: declineOthersErr } = await svc.from("rent_buddy_offers")
-    .update({ status: "declined", updated_at: now })
-    .eq("request_id", o.request_id)
-    .neq("id", offerId)
-    .eq("status", "pending");
-  if (declineOthersErr) logger.error({ err: declineOthersErr, offerId }, "declining sibling offers failed (best-effort)");
-
-  // Close request
-  const { error: closeReqErr } = await svc.from("rent_buddy_requests").update({ status: "matched", updated_at: now }).eq("id", o.request_id);
-  if (closeReqErr) logger.error({ err: closeReqErr, requestId: o.request_id }, "closing matched request failed (best-effort)");
-
-  // Create earnings ledger entry
-  await createEarningsLedgerEntry(svc, bk, o.buddy_profile_id).catch(() => {});
-  emitAnalyticsEvent(svc, "offer_accepted", { userId: user.id, buddyId: o.buddy_profile_id, city: o.request.city, category: o.request.category, amountUsd: Number(o.proposed_price_usd) });
-
-  res.json({ booking: bk, bookingId: bk.id });
 });
 
 router.post("/rent-a-buddy/offers/:offerId/decline", async (req, res) => {
@@ -1361,13 +1613,13 @@ router.post("/rent-a-buddy/offers/:offerId/decline", async (req, res) => {
   if (!await requireRentBuddyEnabled(svc, res)) return;
   const { offerId } = req.params;
 
-  const { data: offer } = await svc.from("rent_buddy_offers").select("*, request:rent_buddy_requests(traveler_id)").eq("id", offerId).maybeSingle();
-  if (!offer) return sendError(res, 'not_found', "Offer not found.");
+  const { data: offer, error: offerErr } = await svc.from("rent_buddy_offers").select("*, request:rent_buddy_requests(traveler_id)").eq("id", offerId).maybeSingle();
+  if (offerErr) return sendError(res, 'degraded_unavailable', "The offer could not be read."); if (!offer) return sendError(res, 'not_found', "Offer not found.");
   const o = offer as any;
   if (o.request.traveler_id !== auth.user.id) return sendError(res, 'forbidden', "Only the traveler can decline offers.");
 
-  const { error: declineErr } = await svc.from("rent_buddy_offers").update({ status: "declined", updated_at: new Date().toISOString() }).eq("id", offerId);
-  if (declineErr) return sendError(res, 'db_error', declineErr.message);
+  const { data: declinedRows, error: declineErr } = await svc.from("rent_buddy_offers").update({ status: "declined", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "pending").select("id"); // compare-and-set like /withdraw: another device may have accepted it into a booking
+  if (declineErr) return sendError(res, 'db_error', declineErr.message); if (!declinedRows?.length) return sendOfferSettled(svc, res, offerId, "declined");
   emitAnalyticsEvent(svc, "offer_declined", { userId: auth.user.id });
   res.json({ ok: true });
 });
@@ -1379,13 +1631,13 @@ router.post("/rent-a-buddy/offers/:offerId/withdraw", async (req, res) => {
   if (!await requireRentBuddyEnabled(svc, res)) return;
   const { offerId } = req.params;
 
-  const { data: offer } = await svc.from("rent_buddy_offers").select("buddy_user_id, status").eq("id", offerId).maybeSingle();
-  if (!offer) return sendError(res, 'not_found', "Offer not found.");
+  const { data: offer, error: offerErr } = await svc.from("rent_buddy_offers").select("buddy_user_id, status").eq("id", offerId).maybeSingle();
+  if (offerErr) return sendError(res, 'degraded_unavailable', "The offer could not be read."); if (!offer) return sendError(res, 'not_found', "Offer not found.");
   if ((offer as any).buddy_user_id !== auth.user.id) return sendError(res, 'forbidden', "Only the Buddy can withdraw their offer.");
   // Compare-and-set on `pending` (testing-mode lane tm-rab): an ACCEPTED offer has a live booking behind it, and withdrawing it used to flip it to `withdrawn` anyway.
   const { data: withdrawnRows, error: withdrawErr } = await svc.from("rent_buddy_offers").update({ status: "withdrawn", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "pending").select("id");
   if (withdrawErr) return sendError(res, 'db_error', withdrawErr.message);
-  return (Array.isArray(withdrawnRows) && withdrawnRows.length > 0) ? res.json({ ok: true }) : res.status(409).json({ error: "invalid_transition", message: "Only a pending offer can be withdrawn.", currentStatus: (offer as any).status });
+  return (Array.isArray(withdrawnRows) && withdrawnRows.length > 0) ? res.json({ ok: true }) : sendOfferSettled(svc, res, offerId, "withdrawn");
 });
 
 // ── Packages (v2) ─────────────────────────────────────────────────────────────
@@ -1404,9 +1656,10 @@ router.post("/rent-a-buddy/me/packages/v2", async (req, res) => {
     includedStops, includedServices, addonIds, isActive,
   } = req.body ?? {};
 
-  if (!title || !category || !priceUsd) return sendError(res, 'invalid_payload', "title, category, priceUsd required.");
+  if (!title || !category || !priceUsd) return sendError(res, 'invalid_payload', "title, category, priceUsd required."); if (asksForDeposit(depositRequired) || asksForDeposit(depositPercent)) return sendError(res, 'invalid_payload', NO_DEPOSIT);
   { const p = Number(priceUsd); if (!Number.isFinite(p) || p <= 0 || p > 100000) return sendError(res, 'invalid_payload', "priceUsd must be a positive number up to 100000."); }  // API-07
 
+  if (!isGroupSize(maxGroup ?? 1)) return sendError(res, 'invalid_payload', NO_GROUP_SIZE);
   const needsAdminReview = category === "nightlife" || category === "arrival" || (maxGroup ?? 1) > 4;
   const adminStatus = needsAdminReview ? "pending" : "approved";
 
@@ -1466,11 +1719,11 @@ router.patch("/rent-a-buddy/me/packages/v2/:packageId", async (req, res) => {
     includedStops, includedServices, addonIds,
   } = req.body ?? {};
 
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }; if (asksForDeposit(depositRequired) || asksForDeposit(depositPercent)) return sendError(res, 'invalid_payload', NO_DEPOSIT);
   if (title !== undefined) patch.title = title;
   if (description !== undefined) patch.description = description;
   if (priceUsd !== undefined) patch.price_usd = priceUsd;
-  if (maxGroup !== undefined) patch.max_group = maxGroup;
+  if (maxGroup !== undefined) { if (!isGroupSize(maxGroup)) return sendError(res, 'invalid_payload', NO_GROUP_SIZE); patch.max_group = maxGroup; }
   if (isActive !== undefined) patch.is_active = isActive;
   if (depositRequired !== undefined) patch.deposit_required = depositRequired;
   if (depositPercent !== undefined) patch.deposit_percent = depositPercent;
@@ -1479,14 +1732,14 @@ router.patch("/rent-a-buddy/me/packages/v2/:packageId", async (req, res) => {
   if (includedServices !== undefined) patch.included_services = includedServices;
   if (addonIds !== undefined) patch.addon_ids = addonIds;
 
-  const { data, error } = await svc
-    .from("rent_buddy_packages")
-    .update(patch)
-    .eq("id", packageId)
-    .select()
-    .single();
+  // An approval for a small group does not cover a large
+  // one: raised above four people the package waits for
+  // a review, as a new one does (lib/buddyPackageEdit.ts).
 
+  const { data, error } = await changePackage(patch, (more) => svc.from("rent_buddy_packages").update(more.admin_review_status ? { ...patch, admin_review_status: more.admin_review_status } : patch).eq("id", packageId).eq("buddy_id", buddyProfile.id));
   if (error) return sendError(res, 'db_error', error.message);
+
+  if (!data) return sendError(res, 'not_found', "Package not found.");
   res.json({ pkg: mapPackage(data) });
 });
 
@@ -1494,7 +1747,7 @@ router.get("/rent-a-buddy/buddies/:buddyId/packages", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const svc = sc() ?? auth.client;
-
+  const audience = await offerAudience(svc as any, req.params.buddyId, auth.user.id); if (audience === "unavailable") return sendError(res, "degraded_unavailable", "The packages could not be loaded. Please try again."); if (audience === "closed") { res.json({ packages: [] }); return; }
   const { data, error } = await svc
     .from("rent_buddy_packages")
     .select("*")
@@ -1517,7 +1770,7 @@ router.get("/rent-a-buddy/packages/:packageId", async (req, res) => {
     .eq("id", req.params.packageId)
     .maybeSingle();
 
-  if (error || !data) return sendError(res, 'not_found', "Package not found.");
+  if (error || !data || !await packageOpenTo(svc, data, auth.user.id)) return sendError(res, 'not_found', "Package not found.");
   res.json({ pkg: { ...mapPackage(data), stops: (data as any).stops ?? [] } });
 });
 
@@ -1525,8 +1778,8 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-  const svc = sc() ?? auth.client;
-
+  const svc = sc() ?? auth.client; const wanted = { traveler: user.id, packageId: req.params.packageId, day: req.body?.bookingDate ?? new Date().toISOString().slice(0, 10), sentDay: req.body?.bookingDate, groupSize: req.body?.groupSize, notes: req.body?.notes, paymentMode: req.body?.paymentMode, operationId: req.body?.operationId };
+  const asked = await packageRequestState(svc, wanted); if (asked.kind !== "new") return answerPackageRequest(res, asked); // asked for before: the same booking
   // Booking-creation gate stack — see the offer-accept handler above. This path
   // checked rent_buddy_user_limits but nothing else: no KYC, no kill switches,
   // no rollout. Wiring action "package-book" also revives the dead branch at
@@ -1552,10 +1805,10 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
   const { groupSize = 1, bookingDate, notes, paymentMode } = req.body ?? {};
 
   // Group size check
-  if (groupSize > (p.max_group ?? 1)) return sendError(res, 'invalid_payload', `Max group size for this package is ${p.max_group}.`);
+  if (!isGroupSize(groupSize)) return sendError(res, 'invalid_payload', NO_PARTY_SIZE); if (groupSize > (p.max_group ?? 1)) return sendError(res, 'invalid_payload', `Max group size for this package is ${p.max_group}.`);
 
   const buddy = p.buddy;
-  if (!buddy || buddy.status !== "active") return sendError(res, 'invalid_payload', "Buddy is not available.");
+  if (!isLiveOffer(buddy)) return sendError(res, 'invalid_payload', "Buddy is not available."); // stopped for safety too, as in POST /rent-a-buddy/bookings
   // SILENT GATE — FAIL DIRECTION: ALWAYS-DENY. `group_approved` is
   // `boolean DEFAULT false NOT NULL` and has no writer anywhere: not in src/,
   // not in a migration, not in a trigger, and `rb_adjust_buddy_counter` is
@@ -1590,7 +1843,7 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
   // User limits
   const { data: limits } = await svc.from("rent_buddy_user_limits").select("*").eq("user_id", user.id).maybeSingle();
   const l = limits as any;
-  if (l?.rent_buddy_disabled || l?.traveler_booking_disabled) return sendError(res, 'forbidden', "Booking is currently disabled for your account.");
+  if (l?.rent_buddy_disabled || l?.traveler_booking_disabled) return sendError(res, 'forbidden', "Booking is currently disabled for your account."); const beyondLimits = travelerLimitRefusal(l, { category: p.category, durationH: Number(p.duration_h), paymentMode: "full_in_app" }); if (beyondLimits) return res.status(403).json({ error: "access_limited", message: beyondLimits }); // how it is paid is settled below
 
   // Shared booking-CREATION safety gates (audit RAB-2). Booking a package INSERTs
   // a booking, so it must clear the same launch-control (age/DOB/ID/phone), block
@@ -1628,8 +1881,8 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
     riskHold: buddy.risk_hold ?? false,
     totalUsd: Number(p.price_usd),
   });
-
-  const expiresAt = getBookingExpiresAt(bookingDate ?? new Date().toISOString().slice(0, 10), buddy.available_now ?? false);
+  const day = bookingDate ?? new Date().toISOString().slice(0, 10); if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return sendError(res, 'invalid_payload', "bookingDate must be a date (YYYY-MM-DD)."); const blocked = await findBlockingAvailabilityException(svc, buddy.id, day); if (blocked) return sendBuddyUnavailable(res, blocked.exception_type); // as in POST /rent-a-buddy/bookings
+  const expiresAt = getBookingExpiresAt(day, isAvailableNow(buddy));
 
   const { data: booking, error: bkErr } = await svc
     .from("rent_buddy_bookings")
@@ -1637,7 +1890,7 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
       buddy_id: buddy.id,
       traveler_id: user.id,
       package_id: p.id,
-      booking_date: bookingDate ?? new Date().toISOString().slice(0, 10),
+      booking_date: day,
       duration_h: p.duration_h,
       group_size: groupSize,
       city: buddy.city,
@@ -1654,16 +1907,16 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
       deposit_reason: depositResult.depositReason,
       is_group_booking: groupSize > 1,
       expires_at: expiresAt.toISOString(),
-      status: "pending",
+      status: "pending", ...(asked.columns.rab_open_key ? { rab_open_key: asked.columns.rab_open_key, rab_open_digest: asked.columns.rab_open_digest } : {}),
     })
     .select()
     .single();
 
-  if (bkErr) return sendError(res, 'db_error', bkErr.message);
+  if (bkErr?.code === "23505") { const now = await packageRequestState(svc, wanted); if (now.kind !== "new") return answerPackageRequest(res, now); } if (bkErr) return sendError(res, 'db_error', bkErr.message);
   await createEarningsLedgerEntry(svc, booking as any, buddy.id).catch(() => {});
   emitAnalyticsEvent(svc, "booking", { userId: user.id, buddyId: buddy.id, city: buddy.city, category: p.category, amountUsd: Number(p.price_usd) });
 
-  res.status(201).json({ booking });
+  res.status(201).json({ booking: packageBookingForTraveler(booking) });
 });
 
 // ── Add-ons ───────────────────────────────────────────────────────────────────
@@ -1672,7 +1925,7 @@ router.get("/rent-a-buddy/buddies/:buddyId/addons", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const svc = sc() ?? auth.client;
-
+  const audience = await offerAudience(svc as any, req.params.buddyId, auth.user.id); if (audience === "unavailable") return sendError(res, "degraded_unavailable", "The add-ons could not be loaded. Please try again."); if (audience === "closed") { res.json({ addons: [] }); return; }
   const { data, error } = await svc
     .from("rent_buddy_addons")
     .select("*")
@@ -1755,7 +2008,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/addons", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-  const svc = sc() ?? auth.client;
+  const svc = sc();
+  if (!svc) return sendError(res, "degraded_unavailable", "Booking add-ons are temporarily unavailable.");
   if (!await requireRentBuddyEnabled(svc, res)) return;
 
   const { bookingId } = req.params;
@@ -1776,84 +2030,31 @@ router.post("/rent-a-buddy/bookings/:bookingId/addons", async (req, res) => {
     return sendError(res, 'invalid_payload', "Add-ons can only be attached to a booking that has not started yet.");
   }
 
-  const { addonIds } = req.body ?? {};
-  if (!Array.isArray(addonIds) || addonIds.length === 0) return sendError(res, 'invalid_payload', "addonIds array required.");
+  const ids = z.array(z.string().uuid()).min(1).safeParse(req.body?.addonIds);
+  if (!ids.success) return sendError(res, "invalid_payload", "Select valid add-ons."); if (!await changeMayBeMade(svc, res, user.id, bookingId, [{ field: "addons", proposed: { ids: ids.data } }])) return; // it costs more with them
 
-  // Load addons
-  const { data: addons } = await svc
-    .from("rent_buddy_addons")
-    .select("*")
-    .in("id", addonIds)
-    .eq("is_active", true);
-
-  let addonRows = (addons ?? []) as any[];
-  if (addonRows.length === 0) return sendError(res, 'invalid_payload', "No valid add-ons found.");
-
-  // Idempotency: skip add-ons already attached to this booking so a retry (or a
-  // double-tap) does not double-INSERT the join rows AND double-CHARGE the
-  // deposit/total. Only newly-attached add-ons are inserted and priced in.
-  const { data: existingAddons } = await svc
-    .from("rent_buddy_booking_addons")
-    .select("addon_id")
-    .eq("booking_id", bookingId);
-  const alreadyAttached = new Set(((existingAddons ?? []) as any[]).map((r) => r.addon_id));
-  addonRows = addonRows.filter((a) => !alreadyAttached.has(a.id));
-  if (addonRows.length === 0) {
-    return res.json({
-      ok: true, alreadyAttached: true,
-      totalUsd: Number(bk.total_usd), depositUsd: Number(bk.deposit_usd), cashBalanceUsd: Number(bk.cash_balance_usd),
-    });
-  }
-
-  const addonsTotal = addonRows.reduce((sum: number, a: any) => sum + Number(a.price_usd ?? 0), 0);
-
-  // Insert booking addons
-  const inserts = addonRows.map((a: any) => ({
-    booking_id: bookingId,
-    addon_id: a.id,
-    title: a.title,
-    price_usd: a.price_usd,
-  }));
-  const { error: addonInsErr } = await svc.from("rent_buddy_booking_addons").insert(inserts);
-  if (addonInsErr) return sendError(res, 'db_error', addonInsErr.message);
-
-  // Recalculate total + deposit
-  const newTotal = Number(bk.total_usd) + addonsTotal;
-  const { data: limits } = await svc.from("rent_buddy_user_limits").select("*").eq("user_id", user.id).maybeSingle();
-  const { data: buddyRow } = await svc.from("rent_buddy_profiles").select("*").eq("id", bk.buddy_id).maybeSingle();
-
-  // The traveller's completed-bookings count used to be read here to feed the
-  // deposit ladder's "first-time traveller" floor. The ladder is gone (no
-  // deposit is taken — owner decision 2026-10-04), so the read is gone too
-  // rather than left behind computing nothing.
-  const depositResult = calculateDeposit({
-    cashBalanceDisabled: (limits as any)?.cash_balance_disabled ?? false,
-    fullInAppRequired: (limits as any)?.full_in_app_payment_required ?? false,
-    disableDepositCash: (buddyRow as any)?.disable_deposit_cash ?? false,
-    buddyCashBalanceAccepted: (buddyRow as any)?.cash_balance_accepted ?? true,
-    riskHold: (buddyRow as any)?.risk_hold ?? false,
-    totalUsd: newTotal,
+  // Never fall back to separate writes. An acceptance or retry must see both
+  // the line items and the new price, or neither.
+  const { data, error } = await svc.rpc("rab_attach_booking_addons", {
+    p_booking: bookingId, p_traveler: user.id, p_addons: [...new Set(ids.data)],
   });
-
-  const { error: totalsErr } = await svc
-    .from("rent_buddy_bookings")
-    .update({
-      total_usd: newTotal,
-      deposit_usd: depositResult.depositUsd,
-      cash_balance_usd: depositResult.cashBalanceDue,
-      addons_total_usd: (Number(bk.addons_total_usd ?? 0) + addonsTotal),
-      payment_mode: depositResult.paymentMode,
-      deposit_rule_applied: depositResult.depositRuleApplied,
-      deposit_percent: depositResult.depositPercent,
-      deposit_reason: depositResult.depositReason,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", bookingId);
-  if (totalsErr) return sendError(res, 'db_error', totalsErr.message);
-
-  emitAnalyticsEvent(svc, "addon_attached", { userId: user.id, city: bk.city, category: bk.category, amountUsd: addonsTotal });
-
-  res.json({ ok: true, newTotal, depositUsd: depositResult.depositUsd, cashBalanceDue: depositResult.cashBalanceDue, addonsAdded: addonRows.length });
+  if (error) {
+    if (["SCHEMA_MISSING", "SCHEMA_UNKNOWN", "PGRST202", "42883"].includes(error.code)) {
+      return sendError(res, "degraded_unavailable", "Booking add-ons are temporarily unavailable.");
+    }
+    const refusal = bookingChangeRefusal(error, "addons");
+    if (refusal) return res.status(409).json(refusal);
+    if (error.code === "P0001" && error.message === "booking_addons_invalid")
+      return sendError(res, "invalid_payload", "One or more add-ons are unavailable for this Buddy.");
+    if (error.code === "P0001" && error.message === "booking_addons_changed")
+      return res.status(409).json({ error: "booking_addons_changed", message: "Refresh the booking before adding extras." });
+    return sendError(res, "db_error", "Could not attach add-ons.");
+  }
+  if (data?.ok !== true) return sendError(res, "db_error", "Could not confirm add-ons.");
+  if (data.alreadyAttached) return res.json(data);
+  const { addedUsd, ...result } = data;
+  emitAnalyticsEvent(svc, "addon_attached", { userId: user.id, city: bk.city, category: bk.category, amountUsd: addedUsd });
+  return res.json(result);
 });
 
 // ── Tips ──────────────────────────────────────────────────────────────────────
@@ -1877,7 +2078,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/tip", async (req, res) => {
   if (bk.traveler_id !== user.id) return sendError(res, 'forbidden', "Only the traveler can leave a tip.");
   if (bk.status !== "completed") return sendError(res, 'invalid_payload', "Tips are only allowed after a completed booking.");
 
-  const { amountUsd, note } = req.body ?? {};
+  const { amountUsd, note, operationId } = req.body ?? {}; if (operationId !== undefined && (typeof operationId !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(operationId))) return sendError(res, 'invalid_payload', "operationId must be 8 to 128 letters, digits, dots, colons or dashes.");
   if (!amountUsd || Number(amountUsd) <= 0) return sendError(res, 'invalid_payload', "amountUsd must be positive.");
   if (![5, 10, 20].includes(Number(amountUsd)) && Number(amountUsd) > 200) {
     return sendError(res, 'invalid_payload', "Maximum tip amount is $200.");
@@ -1904,13 +2105,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/tip", async (req, res) => {
   // `buddy_user_id` is no longer passed from here: the payee is derived
   // DB-side from the booking, so a caller cannot name someone else as the
   // recipient of a tip.
-  const tip = await accumulateBookingTip(svc, bookingId, user.id, Number(amountUsd), note ?? null);
+  const tip = await accumulateBookingTip(svc, bookingId, user.id, Number(amountUsd), note ?? null, operationId);
   if (!tip) {
     logger.error({ bookingId, userId: user.id }, "tip could not be applied");
     return sendError(res, 'db_error', "The tip could not be recorded. Please try again.");
   }
 
-  emitAnalyticsEvent(svc, "tip_sent", { userId: user.id, buddyId: bk.buddy_id, city: bk.buddy?.city, category: bk.category, amountUsd: Number(amountUsd) });
+  if (tip.repeated === "other_amount") return res.status(409).json({ error: "action_key_conflict", message: "This request was already used for another tip." }); if (!tip.repeated) emitAnalyticsEvent(svc, "tip_sent", { userId: user.id, buddyId: bk.buddy_id, city: bk.buddy?.city, category: bk.category, amountUsd: Number(amountUsd) });
 
   // totalTipUsd is the RUNNING TOTAL on this booking, not the amount just
   // added — a second tip adds to the first rather than replacing it.
@@ -1969,17 +2170,17 @@ router.get("/rent-a-buddy/me/saved-buddies", async (req, res) => {
   // mapper's happening not to emit them kept them off the wire.
   const { data, error } = await svc
     .from("rent_buddy_saved")
-    .select(`*, buddy:rent_buddy_profiles(${BUDDY_PUBLIC_COLUMNS})`)
+    .select(`*, buddy:rent_buddy_profiles(${BUDDY_PUBLIC_COLUMNS}, admin_status, risk_hold)`)
     .eq("user_id", auth.user.id)
     .order("updated_at", { ascending: false });
 
   if (error) return sendError(res, 'db_error', error.message);
 
-  const visible = withoutBlocked(
-    (data as any[]) ?? [],
+  const visible = await ofOpenAccounts<any>(svc as any, auth.user.id, withoutBlocked(
+    ((data as any[]) ?? []).filter((row) => isLiveOffer(row.buddy)), // an offer that was stopped has no card either; it stays saved
     blockedSet,
     (row: any) => row.buddy?.user_id,
-  );
+  ), "saved Buddies", (row) => row.buddy.user_id); if (!visible) return sendError(res, 'degraded_unavailable', "Your saved Buddies could not be loaded. Please try again.");
 
   const results = visible.map((row: any) => ({
     buddyId: row.buddy_id,
@@ -2006,7 +2207,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/book-again", async (req, res) => {
     .eq("status", "active")
     .maybeSingle();
 
-  if (!buddyRow) return sendError(res, 'not_found', "Buddy not found or unavailable.");
+  if (!isLiveOffer(buddyRow as any) || !["anybody", "buddy"].includes(await offerAudience(svc as any, buddyId, auth.user.id))) return sendError(res, 'not_found', "Buddy not found or unavailable.");
 
   const { category, durationH, bookingDate, notes } = req.body ?? {};
   const bud = buddyRow as any;
@@ -2171,12 +2372,13 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
   // they had earned the more was missing. Worse, `(res.data ?? [])` turned a
   // FAILED read into an empty array, so an outage published a confident $0.
   // Both now page to exhaustion and return null on failure, and null is a 500.
-  const [bookingRows, tipRows, feeSchedule, trustRes] = await Promise.all([
+  const [bookingRows, tipRows, feeSchedule, trustRes, credited] = await Promise.all([
     fetchAllBuddyBookingRows(svc, buddyProfile.id, EARNINGS_DASHBOARD_BOOKING_COLUMNS),
     fetchAllBuddyTipRows(svc, auth.user.id),
     resolveFeeSchedule(svc, buddyProfile.buddy_level),
     // Through the canonical seam (census-trust A17).
     getTrustProfileResult(svc, auth.user.id),
+    readCreditedBookings(svc, auth.user.id),
   ]);
 
   // A buddy is told a take rate or told nothing. Quoting a fee the operator did
@@ -2201,9 +2403,9 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
 
   // A partial total is worse than no total on a buddy's own money screen: the
   // buddy cannot tell one from the other, and neither can an operator.
-  if (bookingRows === null || tipRows === null) {
+  if (bookingRows === null || tipRows === null || credited === null) {
     logger.error(
-      { userId: auth.user.id, buddyProfileId: buddyProfile.id, bookingsFailed: bookingRows === null, tipsFailed: tipRows === null },
+      { userId: auth.user.id, buddyProfileId: buddyProfile.id, bookingsFailed: bookingRows === null, tipsFailed: tipRows === null, journalFailed: credited === null },
       "earnings summary refused: booking/tip rows could not be read in full",
     );
     return sendError(res, 'db_error', "Earnings could not be totalled. Please try again.");
@@ -2254,9 +2456,13 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
   // Platform fee estimate — one take rate, from the schedule of record, in
   // basis points (3601), rounded by the one rule in `applyBasisPoints`.
   const feeBasisPoints = feeSchedule.rule.platformFeeBasisPoints;
-  const estimatedPlatformFee = platformFeeUsdFor(completedTotal, feeSchedule.rule);
+  // A booking paid in app is not estimated: the journal says what was credited.
+  const creditedCompleted = completed.filter((b) => credited.bookings.has(String(b.id)));
+  const creditedUsd = creditedCompleted.reduce((s, b) => s + credited.bookings.get(String(b.id))!, 0) / 100;
+  const estimatedTotal = creditedCompleted.length === 0 ? completedTotal : completedTotal - sum(creditedCompleted, "total_usd");
+  const estimatedPlatformFee = platformFeeUsdFor(estimatedTotal, feeSchedule.rule);
   const estimatedBuddyEarnings =
-    estimatedPlatformFee === null ? null : roundUsd(completedTotal - estimatedPlatformFee);
+    estimatedPlatformFee === null ? null : roundUsd(estimatedTotal - estimatedPlatformFee + creditedUsd);
 
   // `null` means the completed total could not be priced. It is not a zero fee
   // and must not be published as one on a buddy's own money screen — the same
@@ -2276,8 +2482,8 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
     // balance was not charged and that payouts were not connected, and said
     // nothing about the in-app side — which is how it could sit directly above
     // a non-zero "Deposit collected".
-    warning: "All figures are estimates. " + NOTHING_COLLECTED_WARNING +
-      " Cash balance is tracked but not charged. Payout system not connected.",
+    warning: credited.bookings.size > 0 ? SOME_COLLECTED_WARNING + " Cash balance is tracked but not charged." :
+      "All figures are estimates. " + NOTHING_COLLECTED_WARNING + " Cash balance is tracked but not charged. Payout system not connected.",
     today: {
       bookingCount: todayBkgs.length,
       bookings: todayBkgs,
@@ -2292,16 +2498,14 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
       // What the bookings say WOULD be charged in app, under a name that does
       // not assert it happened — the ledger row's `deposit_amount`, aggregated.
       depositScheduled,
-      // Both of these are the ledger's `in_app_amount_collected`, aggregated:
-      // nothing has been collected, so nothing may be reported as collected.
-      // `depositCollected` is kept in the shape (at 0) rather than removed, for
-      // the same reason the ledger kept its column: the field is the place a
-      // real collection would eventually be reported.
-      depositCollected: collectedInAppUsd(depositScheduled),
+      // What the payment journal credited for these bookings; 0 until one is paid in app.
+      depositCollected: creditedUsd,
       cashBalanceDue,
       cashBalanceConfirmed,
-      inAppAmountCollected: collectedInAppUsd(depositScheduled),
+      inAppAmountCollected: creditedUsd,
     },
+    /** Credited and not yet paid out. Negative when a refund or dispute took back money already paid out. */
+    awaitingPayoutUsd: credited.unpaidMinor / 100,
     tips: { total: totalTips, count: tips.length },
     // The rate and the level it came from, published together so a buddy can
     // see WHICH schedule row priced them. Previously the percentage was never
@@ -2360,13 +2564,15 @@ router.get("/rent-a-buddy/me/earnings/summary", async (req, res) => {
  * `cashBalanceConfirmed` are still reported, because they are what the row
  * actually says — but nothing DECIDES on them here any more.
  *
- * When a settlement writer is built (Stage 3, `09` §§4–10), this is the line
- * that becomes conditional again, and the test that makes the false arm
- * reachable must land in the same change as the writer that reaches it.
+ * A booking paid in app is different: the payment journal holds its settled
+ * amount, so the row shows that and says so (test: db/paidDayViews.db.test.ts).
  */
 export const LEDGER_NOT_SETTLED_WARNING = "Estimated — payout not processed";
+export const LEDGER_CREDITED_NOTE = "Paid in app — credited after commission, refunds and disputes";
 
-export function toLedgerEntryView(row: any) {
+/** `creditedMinor`: what the payment journal credited for this booking, when it was paid in app. */
+export function toLedgerEntryView(row: any, creditedMinor?: number) {
+  const credited = creditedMinor === undefined ? null : creditedMinor / 100;
   return {
     id: row.id,
     bookingId: row.booking_id,
@@ -2388,14 +2594,14 @@ export function toLedgerEntryView(row: any) {
     platformFeeAmount: row.platform_fee_amount,
     travelerServiceFeeAmount: row.traveler_service_fee_amount,
     buddyGrossAmount: row.buddy_gross_amount,
-    buddyNetEstimatedAmount: row.buddy_net_estimated_amount,
+    buddyNetEstimatedAmount: credited ?? row.buddy_net_estimated_amount,
     depositAmount: row.deposit_amount,
-    inAppAmountCollected: row.in_app_amount_collected,
+    inAppAmountCollected: credited ?? row.in_app_amount_collected,
     cashBalanceDue: row.cash_balance_due,
     cashBalanceConfirmed: row.cash_balance_confirmed,
-    isEstimated: row.is_estimated,
+    isEstimated: credited === null ? row.is_estimated : false,
     createdAt: row.created_at,
-    warning: LEDGER_NOT_SETTLED_WARNING,
+    warning: credited === null ? LEDGER_NOT_SETTLED_WARNING : LEDGER_CREDITED_NOTE,
   };
 }
 
@@ -2415,8 +2621,10 @@ router.get("/rent-a-buddy/me/earnings/ledger", async (req, res) => {
     .range(offset, offset + limit - 1);
 
   if (error) return sendError(res, 'db_error', error.message);
+  const credited = await readCreditedBookings(svc, auth.user.id);
+  if (credited === null) return sendError(res, 'db_error', "Earnings could not be read. Please try again.");
 
-  const entries = (data ?? []).map(toLedgerEntryView);
+  const entries = (data ?? []).map((row: any) => toLedgerEntryView(row, credited.bookings.get(String(row.booking_id))));
 
   res.json({ ledger: entries, total: count ?? 0 });
 });
@@ -2436,11 +2644,11 @@ router.get("/rent-a-buddy/admin/marketplace/analytics", async (req, res) => {
   const since = new Date(nowMs - 30 * 24 * 60 * 60 * 1000).toISOString();
 
   const [bookingsRes, analyticsRes, waitlistRes, buddiesRes, feeRulesRes] = await Promise.all([
-    svc.from("rent_buddy_bookings").select("id, city, category, status, total_usd, deposit_usd, cash_balance_usd, payment_mode, created_at, buddy_id").gte("created_at", since),
+    svc.from("rent_buddy_bookings").select("id, city, category, status, total_usd, deposit_usd, cash_balance_usd, payment_mode, created_at, buddy_id").gte("created_at", since).order("id"), // a fixed order: the lists below follow the rows
     svc.from("rent_buddy_marketplace_analytics_events").select("*").gte("created_at", since),
-    svc.from("rent_buddy_waitlist").select("city, category, status"),
-    svc.from("rent_buddy_profiles").select("id, city, status, buddy_level, featured, city_ambassador, available_now"),
-    svc.from("rent_buddy_fee_rules").select("*"),
+    svc.from("rent_buddy_waitlist").select("city, category, status").order("id"),
+    svc.from("rent_buddy_profiles").select("id, city, status, buddy_level, featured, city_ambassador, available_now, available_now_until").order("id"),
+    svc.from("rent_buddy_fee_rules").select("*").order("id"),
   ]);
 
   const bookings = (bookingsRes.data ?? []) as any[];
@@ -2501,7 +2709,7 @@ router.get("/rent-a-buddy/admin/marketplace/analytics", async (req, res) => {
     if (!supply[b.city]) supply[b.city] = { total: 0, active: 0, availableNow: 0 };
     supply[b.city].total++;
     if (b.status === "active") supply[b.city].active++;
-    if (b.available_now) supply[b.city].availableNow++;
+    if (isAvailableNow(b)) supply[b.city].availableNow++;
   }
 
   // Summed once: the booked deposit total is reported BOTH as `deposit` and as
@@ -2515,8 +2723,8 @@ router.get("/rent-a-buddy/admin/marketplace/analytics", async (req, res) => {
   const conversionRate = searches > 0 ? Math.round((completedCount / searches) * 10000) / 100 : 0;
 
   // Policy flags
-  const { data: flagsData } = await svc.from("rent_buddy_policy_flags").select("id, severity, status").gte("created_at", since);
-  const flags = (flagsData ?? []) as any[];
+  const own = await ownCasesOr500(req, res, svc, admin.userId, "rent_buddy_policy_flags"); if (!own) return; const { data: flagsData } = await svc.from("rent_buddy_policy_flags").select("id, severity, status, booking_id, flagged_user_id, reporter_user_id").gte("created_at", since);
+  const flags = ((flagsData ?? []) as any[]).filter((f) => !isOwnCase(f, own, FLAG_PEOPLE));
   const openFlags = flags.filter((f) => f.status === "open").length;
   const criticalFlags = flags.filter((f) => f.severity === "critical").length;
 
@@ -2558,14 +2766,14 @@ router.get("/rent-a-buddy/admin/marketplace/cities", async (req, res) => {
 
   const { data } = await svc
     .from("rent_buddy_profiles")
-    .select("city, status, available_now, buddy_level")
+    .select("city, status, available_now, available_now_until, buddy_level")
     .eq("status", "active");
 
   const cityMap: Record<string, { total: number; available: number; byLevel: Record<string, number> }> = {};
   for (const b of (data ?? []) as any[]) {
     if (!cityMap[b.city]) cityMap[b.city] = { total: 0, available: 0, byLevel: {} };
     cityMap[b.city].total++;
-    if (b.available_now) cityMap[b.city].available++;
+    if (isAvailableNow(b)) cityMap[b.city].available++;
     cityMap[b.city].byLevel[b.buddy_level] = (cityMap[b.city].byLevel[b.buddy_level] ?? 0) + 1;
   }
 
@@ -2575,7 +2783,7 @@ router.get("/rent-a-buddy/admin/marketplace/cities", async (req, res) => {
 router.post("/rent-a-buddy/admin/profiles/:id/feature", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_profiles", req.params.id)) return;
 
   const { error } = await svc
     .from("rent_buddy_profiles")
@@ -2599,7 +2807,7 @@ router.post("/rent-a-buddy/admin/profiles/:id/feature", async (req, res) => {
 router.delete("/rent-a-buddy/admin/profiles/:id/feature", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_profiles", req.params.id)) return;
 
   const { error: unfeatureErr } = await svc.from("rent_buddy_profiles")
     .update({ featured: false, featured_at: null, updated_at: new Date().toISOString() })
@@ -2617,7 +2825,7 @@ router.delete("/rent-a-buddy/admin/profiles/:id/feature", async (req, res) => {
 router.post("/rent-a-buddy/admin/profiles/:id/city-ambassador", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_profiles", req.params.id)) return;
 
   const enable = req.body?.enable !== false;
   const { error: ambassadorErr } = await svc.from("rent_buddy_profiles")
@@ -2642,21 +2850,21 @@ router.post("/rent-a-buddy/admin/profiles/:id/city-ambassador", async (req, res)
 router.post("/rent-a-buddy/admin/packages/:id/approve", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_packages", req.params.id)) return;
 
-  const { error: approveErr } = await svc.from("rent_buddy_packages")
+  const at = new Date().toISOString(), { data: approvedRows, error: approveErr } = await svc.from("rent_buddy_packages")
     .update({
       admin_review_status: "approved",
       admin_reviewed_by: admin.userId,
-      admin_reviewed_at: new Date().toISOString(),
+      admin_reviewed_at: at,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", req.params.id);
-  if (approveErr) return sendError(res, 'db_error', approveErr.message);
+    .eq("id", req.params.id).eq("admin_review_status", "pending").select("id"); // a decision that somebody made before stands
+  if (approveErr) return sendError(res, 'db_error', approveErr.message); if (affectedRows(approvedRows) === 0) return answerPackageDecided(res, svc, req.params.id, "approved", admin.userId);
 
-  const { error: auditErr } = await svc.from("rent_buddy_admin_actions").insert({
+  const { error: auditErr } = await recordDecision(svc, {
     admin_id: admin.userId, target_type: "package", target_id: req.params.id, action: "package_approve", notes: req.body?.reason ?? null,
-  });
+  }, at);
   if (auditErr) logger.error({ err: auditErr }, "admin action audit insert failed (best-effort)");
 
   // Compass: buddy's approved package changes their feed ranking — invalidate their cache
@@ -2675,22 +2883,22 @@ router.post("/rent-a-buddy/admin/packages/:id/approve", async (req, res) => {
 router.post("/rent-a-buddy/admin/packages/:id/disable", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (await refusedOwnBuddy(req, res, svc, admin.userId, "rent_buddy_packages", req.params.id)) return;
 
-  const { error: disableErr } = await svc.from("rent_buddy_packages")
+  const at = new Date().toISOString(), { data: disabledRows, error: disableErr } = await svc.from("rent_buddy_packages")
     .update({
       admin_review_status: "disabled",
       is_active: false,
       admin_reviewed_by: admin.userId,
-      admin_reviewed_at: new Date().toISOString(),
+      admin_reviewed_at: at,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", req.params.id);
-  if (disableErr) return sendError(res, 'db_error', disableErr.message);
+    .eq("id", req.params.id).neq("admin_review_status", "disabled").select("id"); // from whatever it is: the stricter decision holds
+  if (disableErr) return sendError(res, 'db_error', disableErr.message); if (affectedRows(disabledRows) === 0) return answerPackageDecided(res, svc, req.params.id, "disabled", admin.userId);
 
-  const { error: auditErr } = await svc.from("rent_buddy_admin_actions").insert({
+  const { error: auditErr } = await recordDecision(svc, {
     admin_id: admin.userId, target_type: "package", target_id: req.params.id, action: "package_disable", notes: req.body?.reason ?? null,
-  });
+  }, at);
   if (auditErr) logger.error({ err: auditErr }, "admin action audit insert failed (best-effort)");
 
   // Compass: buddy's package was revoked — their ranking/availability changes
@@ -2843,15 +3051,15 @@ router.patch("/rent-a-buddy/admin/fee-rules", async (req, res) => {
 router.post("/rent-a-buddy/admin/users/:userId/force-public-meetup", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (refusedOwnAccount(res, admin.userId, req.params.userId)) return;
 
-  const { error: limitErr } = await svc.from("rent_buddy_user_limits").upsert({
-    user_id: req.params.userId,
+  const { error: limitErr } = await saveUserLimits(svc, req.params.userId, {
     public_meetup_required: true,
+  }, {
     reason: req.body?.reason ?? "Admin restriction",
-    created_by_admin_id: admin.userId,
-    updated_at: new Date().toISOString(),
-  }, { onConflict: "user_id" });
+    adminId: admin.userId,
+
+  });
   if (limitErr) return sendError(res, 'db_error', limitErr.message);
 
   const { error: auditErr } = await svc.from("rent_buddy_admin_actions").insert({
@@ -2865,16 +3073,16 @@ router.post("/rent-a-buddy/admin/users/:userId/force-public-meetup", async (req,
 router.post("/rent-a-buddy/admin/users/:userId/force-full-in-app", async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { sc: svc } = admin;
+  const { sc: svc } = admin; if (refusedOwnAccount(res, admin.userId, req.params.userId)) return;
 
-  const { error: limitErr } = await svc.from("rent_buddy_user_limits").upsert({
-    user_id: req.params.userId,
+  const { error: limitErr } = await saveUserLimits(svc, req.params.userId, {
     full_in_app_payment_required: true,
     cash_balance_disabled: true,
+  }, {
     reason: req.body?.reason ?? "Admin restriction",
-    created_by_admin_id: admin.userId,
-    updated_at: new Date().toISOString(),
-  }, { onConflict: "user_id" });
+    adminId: admin.userId,
+
+  });
   if (limitErr) return sendError(res, 'db_error', limitErr.message);
 
   const { error: auditErr } = await svc.from("rent_buddy_admin_actions").insert({
@@ -2893,15 +3101,15 @@ router.post("/rent-a-buddy/admin/restrictions/city-category", async (req, res) =
   const { city, category, disableDepositCash, requirePublicMeetup, requireFullInApp, reason } = req.body ?? {};
   if (!city) return sendError(res, 'invalid_payload', "city is required.");
 
-  const { error: restrictionErr } = await svc.from("rent_buddy_city_restrictions").upsert({
+  const { error: restrictionErr } = await saveCityRestriction(svc, {
     city,
-    category: category ?? null,
+    category: category || null,
     disable_deposit_cash: disableDepositCash ?? false,
     require_public_meetup: requirePublicMeetup ?? false,
     require_full_in_app: requireFullInApp ?? false,
     reason: reason ?? null,
     created_by: admin.userId,
-  }, { onConflict: "city,category" });
+  });
   if (restrictionErr) return sendError(res, 'db_error', restrictionErr.message);
 
   // Compass: city/category restriction immediately invalidates all affected buddy caches.
@@ -2933,4 +3141,131 @@ export default router;
 // OD-PAY-10 (second half): a buddy publishes an offer, a package or "available
 // now" only while their payment-provider verification holds. Imported at the
 // foot so every cited line above keeps its number.
-import { requireBuddyPaymentReadyToPublish } from "../services/payments/bookingPayments/recipientReadiness.js";
+import { requireBuddyPaymentReadyToPublish } from "../services/payments/bookingPayments/recipientReadiness.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
+
+const rescueRouteSeconds = z.number().int().min(0).max(86400);
+const rescueRoute = z.object({
+  receipt:z.string().trim().min(1).max(240), generation:z.number().int().positive(), quote:z.number().int().positive(),
+  digest:z.string().regex(/^[a-f0-9]{64}$/), party:z.number().int().positive(),
+  origin:z.string().trim().min(1).max(200), meeting:z.string().trim().min(1).max(200), returnPlace:z.string().trim().min(1).max(200),
+  adultParty:z.literal(true), walkingOnly:z.literal(true), accessibilityVerified:z.literal(true),
+  outboundSeconds:rescueRouteSeconds, meetupSeconds:rescueRouteSeconds, returnSeconds:rescueRouteSeconds, bufferSeconds:rescueRouteSeconds,
+  observedAt:z.string().datetime({offset:true}), validUntil:z.string().datetime({offset:true}), returnBy:z.string().datetime({offset:true}),
+}).strict();
+router.post("/rent-a-buddy/sources/bookings/:id/:event",async(req,res)=>{
+  const auth=await requireUser(req,res);
+  if(!auth)return;
+  const booking=z.string().uuid().safeParse(req.params.id);
+  if(!booking.success)return res.status(400).json({error:"invalid_booking"});
+  const db=sc()??auth.client;
+  let result;
+  if(req.params.event==="reviewed-rescue-route"){
+    const plan=rescueRoute.safeParse(req.body);
+    if(!plan.success)return res.status(400).json({error:"invalid_rescue_route"}); if(!await requireRentBuddyEnabled(db,res))return;
+    result=await db.rpc("rab_publish_rescue_route",{actor:auth.user.id,booking:booking.data,plan:plan.data});
+  }else if(req.params.event==="assignment-unavailable"){
+    const loss=z.object({generation:z.number().int().positive()}).strict().safeParse(req.body);
+    if(!loss.success)return res.status(400).json({error:"invalid_publication"});
+    result=await db.rpc("rab_assignment_unavailable",{actor:auth.user.id,booking:booking.data,generation:loss.data.generation}); if(!result.error) void stopPaymentsOf(db,[booking.data]); // it cancels the booking
+  }else return res.status(404).json({error:"not_found"});
+  if(result.error?.message==="source_not_authorized")return res.status(403).json({error:"source_not_authorized"});
+  if(result.error?.message==="rescue_changed")return res.status(409).json({error:"rescue_changed"});
+  if(result.error)return res.status(503).json({error:"rescue_unavailable"});
+  return res.json({ok:true});
+});
+
+// ── Offers open on more than one device ───────────────────────────────────────
+// At the foot of the file so the cited lines above keep their numbers.
+
+/**
+ * The status an offer has NOW. The sweeper writes `expired` on its own schedule
+ * (and only while the master flag is on), so a row can still say `pending` after
+ * its deadline. Checkout already refuses it there (rab_market_offer_terms:
+ * `expires_at > now`); the two lists use the same boundary and never write.
+ */
+function offerStatus(row: any): string {
+  return row.status === "pending" && row.expires_at && Date.parse(row.expires_at) <= Date.now() ? "expired" : row.status;
+}
+
+/**
+ * A decline or withdraw found the offer no longer pending. Re-read it: the row
+ * loaded before the write may be the state that just lost. When the answer asked
+ * for is already recorded this is a retry whose first reply was lost, so confirm
+ * it; otherwise refuse with the state that won.
+ */
+async function sendOfferSettled(svc: any, res: any, offerId: string, wanted: "declined" | "withdrawn") {
+  const { data, error } = await svc.from("rent_buddy_offers").select("status").eq("id", offerId).maybeSingle();
+  if (error) return sendError(res, "degraded_unavailable", "The offer could not be read.");
+  if (!data) return sendError(res, "not_found", "Offer not found.");
+  if (data.status === wanted) return res.json({ ok: true });
+  return res.status(409).json({ error: "invalid_transition", message: "Only a pending offer can be answered or withdrawn.", currentStatus: data.status });
+}
+
+/**
+ * The traveller's own newest requests, whatever became of them. The app asks this when the reply to POST /requests was lost,
+ * before it lets the person send one again. One that was matched or has expired meanwhile did arrive, so it is listed too.
+ */
+router.get("/rent-a-buddy/me/sent-requests", async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const svc = sc() ?? auth.client;
+  const { data, error } = await svc.from("rent_buddy_requests").select("*")
+    .eq("traveler_id", auth.user.id)
+    .order("created_at", { ascending: false }).limit(50);
+  if (error) return sendError(res, "db_error", error.message);
+  res.set("Cache-Control", "private, no-store").json({ requests: (data ?? []).map(mapRequest) });
+});
+
+/** So many times as many rows are read as a shelf shows: who is left out must not leave a hole. */
+const SHELF_READS = 5;
+
+/** A shelf that recommends: nobody across a block, nobody who does not want to be recommended, and then the first `limit`. With `choices` also
+ * nobody whom the viewer left out; "available now" goes without, so that it shows as many as are announced. */
+async function shelf(svc: Parameters<typeof onlySuggestable>[0], viewerId: string, rows: unknown, blocked: Set<string>, limit: number, choices?: CompassChoices): Promise<any[]> {
+  const all = withoutBlocked((rows as any[] | null) ?? [], blocked, (r) => r.user_id);
+  const open = choices ? await keepRecommendations(svc, viewerId, all, recommendedBuddy, { choices }) : all;
+  return (await onlySuggestable(svc, viewerId, open, (r) => ({ type: "buddy", personId: r.user_id }))).slice(0, limit);
+}
+
+import { isLiveOffer, ofOpenAccounts, offerAudience } from "../lib/buddyOfferAudience.js"; import { bookingCouldFollow, recordDecision, saveCityRestriction, saveUserLimits, storedHours } from "./rentABuddy.js"; import { affectedRows } from "../lib/affectedRows.js";
+/** One package by its id: while the offer is open to the reader and staff approved the package; the Buddy, administrators and whoever booked it always. */
+async function packageOpenTo(svc: any, pkg: any, viewerId: string): Promise<boolean> {
+  const audience = await offerAudience(svc, pkg.buddy_id, viewerId);
+  if (audience === "buddy" || audience === "admin") return true;
+  if (audience === "anybody" && pkg.is_active === true && pkg.admin_review_status === "approved") return true;
+  if (audience !== "anybody" && audience !== "guest") return false;
+  const { data: booked, error } = await svc.from("rent_buddy_bookings").select("id").eq("package_id", pkg.id).eq("traveler_id", viewerId).limit(1);
+  return !error && !!booked?.length;
+}
+
+/** "Show my Buddy profile more often" off: ranked as if not featured and no ambassador (whose level below that is elite). */
+function withoutBuddyLift(row: any) {
+  return { ...row, featured: false, city_ambassador: false, buddy_level: row.buddy_level === "city_ambassador" ? "elite" : row.buddy_level };
+}
+
+/** Nothing was stored about this package: it is decided already. The same decision is an answer. */
+async function answerPackageDecided(res: any, svc: any, id: string, wanted: "approved" | "disabled", adminId: string) {
+  const { data, error } = await svc.from("rent_buddy_packages").select("admin_review_status, admin_reviewed_by, admin_reviewed_at").eq("id", id).maybeSingle();
+  if (error) return sendError(res, "db_error", error.message);
+  if (!data) return sendError(res, "not_found", "There is no such package.");
+  if (data.admin_review_status === wanted) {
+    await recordDecision(svc, { admin_id: data.admin_reviewed_by ?? adminId, target_type: "package", target_id: id, action: wanted === "approved" ? "package_approve" : "package_disable", notes: null }, data.admin_reviewed_at, ["package_approve", "package_disable"]);
+    return res.json({ ok: true });
+  }
+  return sendError(res, "conflict", `This package is ${data.admin_review_status === "pending" ? "waiting for a decision" : data.admin_review_status} by now, so nothing was changed. Look at it again before you decide.`);
+}
+
+import { isAvailableNow, whereAvailableNow } from "../lib/buddyAvailableNow.js"; import { changePackage, isGroupSize, NO_GROUP_SIZE, NO_PARTY_SIZE } from "../lib/buddyPackageEdit.js"; import { packageBookingForTraveler, packageRequestState, type PackageRequestState } from "../services/rentBuddy/PackageBookingRepeats.js";
+
+/** A package that was asked for before: the booking as it is now, with the answer of the first time. */
+function answerPackageRequest(res: any, state: Exclude<PackageRequestState, { kind: "new" }>) {
+  if (state.kind === "booked") return res.status(201).json({ booking: packageBookingForTraveler(state.booking) });
+  if (state.kind === "other_terms") return res.status(409).json({ error: "action_key_conflict", message: "This request was already used for another booking." });
+  if (state.kind === "invalid") return sendError(res, "invalid_payload", "operationId must be 8 to 100 letters, digits, dots, colons or dashes.");
+  logger.error({ err: state.error }, "package booking: an earlier request could not be looked up");
+  return sendError(res, "degraded_unavailable", "The booking could not be made. Please try again.");
+}
+
+/** The first release takes no deposit (owner decision 2026-10-04): an offer is paid in the app or in cash, always the whole price. */
+const NO_DEPOSIT = "Offers and packages can't ask for a deposit. Take the whole price in the app, or all of it in cash.";
+const asksForDeposit = (sent: unknown): boolean => sent !== undefined && sent !== null && Number(sent) !== 0;

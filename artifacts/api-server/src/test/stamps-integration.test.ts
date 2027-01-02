@@ -396,7 +396,7 @@ describe("Stamp award integration: POST /api/trips + PATCH + idempotency", async
       const res = await fetch(`${base()}/trips/${TRIP_ID_B}`, {
         method:  "PATCH",
         headers: authHeaders(),
-        body:    JSON.stringify({}),
+        body:    JSON.stringify({ status: "completed" }),
       });
       assert.equal(res.status, 200, `PATCH failed: ${JSON.stringify(await res.json())}`);
 

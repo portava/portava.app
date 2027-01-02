@@ -73,7 +73,7 @@ import { buildLiveRollingContext } from "../compass/CompassLiveEngine.js";
 import { executeCompassTool } from "../compass/CompassTools.js";
 import { buildFallbackFeed } from "../compass/CompassFallbackFeedBuilder.js";
 import { getCompassProfile, clearCompassProfileCache } from "../compass/CompassProfileService.js";
-import { resolveMemberTripIds } from "../compass/CompassCurrentTrip.js";
+import { resolveMemberTripIds, resolveUserTrips } from "../compass/CompassCurrentTrip.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = (rel: string) => readFileSync(resolve(HERE, "..", rel), "utf8");
@@ -91,7 +91,7 @@ function planItem(id: string, title: string, startsAt: string, endsAt: string) {
   return {
     id, trip_id: TRIP, title, category: "activity", status: "planned", lock_type: "flexible",
     day_date: "2026-10-01", starts_at: startsAt, ends_at: endsAt, location_name: null, lat: null, lng: null,
-    source_type: "manual", source_id: null, sort_order: 0, removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-scoped fixture plan (a scope-excluded plan is now dropped, slot included)
+    source_type: "manual", source_id: null, sort_order: 0, removed_at: null, location_is_private: false, privacy_scope: "crew", // census-trips §96: a crew-scoped fixture plan (a scope-excluded plan is now dropped, slot included)
   };
 }
 
@@ -111,7 +111,7 @@ const MOVE_B = [{
 function autopilotStore(over: Record<string, any[]> = {}) {
   return {
     feature_flags: [{ flag: "trip_kernel_enabled", enabled: true }],
-    trips: [{ id: TRIP, destination_city: null, start_date: "2026-10-01", end_date: "2026-10-03" }],
+    trips: [{ id: TRIP, destination_city: null, start_date: "2026-10-01", end_date: "2026-10-03", timezone: "Europe/Lisbon" }], trip_stages: [] as any[], trip_proposals: [] as any[],
     trip_plan_items: OVERLAPPING(),
     trip_autopilot_settings: [] as any[],
     trip_autopilot_proposals: [] as any[],
@@ -253,6 +253,29 @@ describe("CT-02 A — an unreadable autopilot settings row is never a GRANT", ()
       "the revocation must still be refused for the PERMISSION, not for the read");
   });
 
+  it("A2 the evidence behind a proposal could not be read: nothing is written, and it is not called gone", async () => {
+    const realFetch = globalThis.fetch; globalThis.fetch = (async () => new Response("{}", { status: 404 })) as typeof fetch; // no forecast is to be had
+    try {
+      const city = { id: TRIP, destination_city: "Lisbon", start_date: "2026-10-01", end_date: "2026-10-03", timezone: "Europe/Lisbon" };
+      const linked = [planItem(A, "Museum", "2026-10-01T10:00:00.000Z", "2026-10-01T11:00:00.000Z"), { ...planItem(B, "Lunch", "2026-10-01T10:30:00.000Z", "2026-10-01T11:30:00.000Z"), source_type: "meetup", source_id: PROP }];
+      const cases: Array<[string, string, string, Record<string, any[]>, string[]]> = [
+        ["weather_clash", `weather:${B}:2026-10-01`, "the trip", {}, ["trips"]],
+        ["weather_clash", `weather:${B}:2026-10-01`, "the forecast", { trips: [city] }, []],
+        ["social_change", `social:${B}:cancelled`, "the meetup", { trip_plan_items: linked, meetups: [{ id: PROP, status: "cancelled" }] }, ["meetups"]],
+      ];
+      for (const [issue_type, key, what, over, unread] of cases) {
+        const sc = withKernel(makeClient(autopilotStore(over), { errors: Object.fromEntries(unread.map((table) => [table, ERR])) }));
+        const before = JSON.stringify(sc._store.trip_plan_items);
+        const r = await applyProposal(sc as any, { id: PROP, trip_id: TRIP, user_id: USER, issue_type, dedupe_key: `fix:${key}`, changes: MOVE_B });
+        assert.deepEqual([r.applied, r.evidence, r.unread, r.blocked.length], [0, "not_revalidated", true, 1], JSON.stringify(r));
+        assert.match(r.blocked[0]!, new RegExp(`^${what} could not be read, .*nothing was changed$`));
+        assert.equal(JSON.stringify(sc._store.trip_plan_items), before);
+      }
+      const gone = await applyProposal(withKernel(makeClient(autopilotStore())) as any, { id: PROP, trip_id: TRIP, user_id: USER, issue_type: "weather_clash", dedupe_key: `fix:weather:${B}:2026-10-01`, changes: MOVE_B });
+      assert.deepEqual([gone.evidence, gone.unread], ["expired", undefined], "control: a trip without a destination has no forecast to wait for");
+    } finally { globalThis.fetch = realFetch; }
+  });
+
   it("A3 a failed read does not become a WRITE: the patch is refused, and no row is upserted", async () => {
     const sc = makeClient(autopilotStore(), { errors: { trip_autopilot_settings: ERR } });
     const saved = await upsertAutopilotSettings(sc as any, TRIP, USER, { enabled: false });
@@ -305,7 +328,7 @@ describe("CT-02 A — an unreadable autopilot settings row is never a GRANT", ()
 
   it("A4 control: a readable plan still produces a real verdict, counts and next item", async () => {
     const sc = makeClient(autopilotStore());
-    const hb = await computeHeartbeat(sc as any, TRIP, USER, { nowMs: Date.parse("2026-10-01T09:00:00.000Z") });
+    const hb = await computeHeartbeat(sc as any, TRIP, USER, { nowMs: Date.parse("2026-10-01T08:00:00.000Z") }); // 09:00 in Lisbon
     assert.deepEqual(hb.unreadSources, []);
     assert.equal(hb.itemCounts?.total, 2);
     assert.equal(hb.pendingProposals, 0, "a READ zero is still zero");
@@ -320,6 +343,15 @@ describe("CT-02 A — an unreadable autopilot settings row is never a GRANT", ()
     assert.equal(hb.status, "unknown");
     assert.deepEqual(hb.unreadSources, ["trip_autopilot_proposals"]);
     assert.equal(hb.pendingProposals, null);
+  });
+
+  it("A4 nor is the plan `healthy` while a meetup in it could not be read", async () => {
+    const linked = { ...planItem(A, "Museum", "2026-10-01T10:00:00.000Z", "2026-10-01T11:00:00.000Z"), source_type: "meetup", source_id: PROP };
+    const store = autopilotStore({ trip_plan_items: [linked], meetups: [{ id: PROP, status: "cancelled" }] });
+    const sc = makeClient(store, { errors: { meetups: ERR } });
+    const hb = await computeHeartbeat(sc as any, TRIP, USER, { nowMs: Date.parse("2026-10-01T09:00:00.000Z") });
+    assert.deepEqual([hb.status, hb.issues, hb.unreadSources], ["unknown", [], ["meetups"]]);
+    assert.deepEqual((await runAutopilotCheck(sc as any, TRIP, USER)).unreadSources, ["meetups"]);
   });
 
   it("A5 an unreadable dedupe set creates NOTHING — it used to insert a duplicate of every pending proposal", async () => {
@@ -358,7 +390,7 @@ describe("CT-02 A — an unreadable autopilot settings row is never a GRANT", ()
 
 function liveStore(items: any[]) {
   return {
-    trips: [{ id: TRIP, owner_id: USER, title: "Lisbon", destination_city: "Lisbon", destination_country: "PT", start_date: "2026-10-01", end_date: "2026-10-05", status: "active", timezone: null }],
+    trips: [{ id: TRIP, owner_id: USER, title: "Lisbon", destination_city: "Lisbon", destination_country: "PT", start_date: "2026-10-01", end_date: "2026-10-05", status: "active", timezone: "UTC" }],
     trip_members: [{ trip_id: TRIP, user_id: USER, role: "owner", status: "accepted" }],
     trip_plan_items: items,
     user_location_state: [] as any[],
@@ -366,15 +398,15 @@ function liveStore(items: any[]) {
 }
 
 const TODAY = new Date().toISOString().slice(0, 10);
-const liveItem = (id: string, title: string, hhmm: string) => ({
-  id, trip_id: TRIP, title, status: "planned", day_date: TODAY, starts_at: `${TODAY}T${hhmm}:00.000Z`, removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-scoped fixture plan
+const liveItem = (id: string, title: string, hhmm: string, ends = "") => ({
+  id, trip_id: TRIP, title, status: "planned", day_date: TODAY, starts_at: `${TODAY}T${hhmm}:00.000Z`, ends_at: ends ? `${TODAY}T${ends}:00.000Z` : null, source_type: "manual", category: "activity", removed_at: null, privacy_scope: "crew", // census-trips §96: a crew-scoped fixture plan
 });
 
 describe("CT-02 B — an unreadable day does not erase where the traveller is", () => {
   const nowMs = Date.parse(`${TODAY}T12:00:00.000Z`);
 
   it("B1 control: a readable day resolves the current stop and the next item", async () => {
-    const sc = makeClient(liveStore([liveItem(A, "Castle", "09:00"), liveItem(B, "Dinner", "19:00")]));
+    const sc = makeClient(liveStore([liveItem(A, "Castle", "09:00", "13:00"), liveItem(B, "Dinner", "19:00")]));
     const ctx = await buildLiveRollingContext(sc as any, USER, null, nowMs);
     assert.equal(ctx.currentStop?.id, A);
     assert.equal(ctx.nextItem?.id, B);
@@ -382,10 +414,10 @@ describe("CT-02 B — an unreadable day does not erase where the traveller is", 
   });
 
   it("B1 an unreadable plan carries the previous context forward instead of writing nulls over it", async () => {
-    const healthy = makeClient(liveStore([liveItem(A, "Castle", "09:00"), liveItem(B, "Dinner", "19:00")]));
+    const healthy = makeClient(liveStore([liveItem(A, "Castle", "09:00", "13:00"), liveItem(B, "Dinner", "19:00")]));
     const previous = await buildLiveRollingContext(healthy as any, USER, null, nowMs);
 
-    const broken = makeClient(liveStore([liveItem(A, "Castle", "09:00"), liveItem(B, "Dinner", "19:00")]), { errors: { trip_plan_items: ERR } });
+    const broken = makeClient(liveStore([liveItem(A, "Castle", "09:00", "13:00"), liveItem(B, "Dinner", "19:00")]), { errors: { trip_plan_items: ERR } });
     const ctx = await buildLiveRollingContext(broken as any, USER, previous, nowMs + 60_000);
 
     assert.equal(ctx.planUnread, true, "the reading was incomplete and the context must say so");
@@ -396,6 +428,19 @@ describe("CT-02 B — an unreadable day does not erase where the traveller is", 
       previous.recentEvents.filter((e) => e.kind === "reached_stop" || e.kind === "next_item_changed"),
       "a transition is a fact about the plan and may not be invented from a failed read",
     );
+  });
+
+  it("B1 what is over, or has begun, since the plan was read is not carried forward", async () => {
+    const items = [liveItem(A, "Castle", "09:00", "13:00"), liveItem(B, "Dinner", "19:00")];
+    const previous = await buildLiveRollingContext(makeClient(liveStore(items)) as any, USER, null, nowMs);
+    const at = async (hhmm: string) => {
+      const ctx = await buildLiveRollingContext(makeClient(liveStore(items), { errors: { trip_plan_items: ERR } }) as any, USER, previous, Date.parse(`${TODAY}T${hhmm}:00.000Z`));
+      assert.equal(ctx.nextUnsure, true, "nobody may call the time until the next item free");
+      return [ctx.planUnread, ctx.currentStop?.id ?? null, ctx.nextItem?.id ?? null];
+    };
+    assert.deepEqual(await at("12:59"), [true, A, B], "CONTROL");
+    assert.deepEqual(await at("13:01"), [true, null, B], "the castle is over");
+    assert.deepEqual(await at("19:01"), [true, null, null], "dinner has begun, and nobody read what comes after it");
   });
 });
 
@@ -608,6 +653,25 @@ describe("CT-02 F — the membership union is read in ONE module, and the diverg
     assert.deepEqual(narrow.status === "ok" ? narrow.tripIds : null, []);
   });
 
+  it("D18-2: a trip the person left is not theirs any more — not current, not in the profile, not in the fallback feed", async () => {
+    for (const [status, mine] of [["accepted", true], ["left", false]] as const) {
+      const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      const trips = [{ id: TRIP, owner_id: MATE, title: "Lisbon", destination_city: "Lisbon", destination_country: "PT", start_date: day(-1), end_date: day(3), status: "active", timezone: null, visibility: "private" }];
+      const trip_members = [{ trip_id: TRIP, user_id: USER, role: "member", status, trips: trips[0] }];
+      const sc = makeClient(socialStore({ trips, trip_members })) as any;
+      const own = await resolveUserTrips(sc, USER);
+      assert.deepEqual(own.status === "ok" ? own.trips.map((t) => t.id) : own, mine ? [TRIP] : [], status);
+      const told = JSON.stringify(await executeCompassTool(sc, USER, null, "get_current_trip", {}));
+      assert.equal(/Lisbon/.test(told), mine, `${status}: ${told}`);
+      clearCompassProfileCache();
+      const profile = await getCompassProfile(makeClient(profileStore({ trips, trip_members })) as any, USER);
+      assert.deepEqual([profile.tripStateUnread, profile.hasActiveTrip], [false, mine], status);
+      clearCompassProfileCache();
+      const feed = JSON.stringify(await buildFallbackFeed(sc, USER, null, "x"));
+      assert.equal(feed.includes(TRIP), mine, `${status}: the feed`);
+    }
+  });
+
   it("the three modules that each had their own copy now consume the seam", () => {
     for (const file of [
       "compass/CompassSocialEngine.ts",
@@ -635,7 +699,7 @@ describe("CT-02 F — the membership union is read in ONE module, and the diverg
     const grounding = src.slice(src.indexOf("export async function buildTripContextLines"), src.indexOf("// ═════════"));
     assert.match(grounding, /buildTripCompassTodayProjection\(sc, trip.id, userId, today\)/);
     assert.match(grounding, /acceptTripProjection\(planned.projection/);
-    assert.match(grounding, /hhmm\(item.startsAt, tz\)/);
+    assert.match(grounding, /item\.hour/);
     assert.doesNotMatch(grounding, /\.from\("trip_plan_items"\)/);
   });
 });

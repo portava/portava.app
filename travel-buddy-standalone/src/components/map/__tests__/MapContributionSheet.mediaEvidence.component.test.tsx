@@ -193,7 +193,7 @@ describe('MapContributionSheet — a failed photo is shown, and never re-reports
   test('a failed upload states both halves and retries only the photo', async () => {
     mockUpload.mockImplementation(async () => {
       callLog.push('upload');
-      return { ok: false, url: null, message: 'Upload failed (HTTP 500)' };
+      return { ok: false, url: null, message: 'This photo is too large.' };
     });
     await renderSheet();
     await answerBusy();
@@ -205,7 +205,7 @@ describe('MapContributionSheet — a failed photo is shown, and never re-reports
       ).toBeTruthy(),
     );
     // The server's own words are shown, not replaced by a generic apology.
-    expect(screen.getByText('Upload failed (HTTP 500)')).toBeTruthy();
+    expect(screen.getByText('This photo is too large.')).toBeTruthy();
 
     // The retry re-runs the PHOTO. It cannot re-run the report: there is no
     // path from here back into a second observation.
@@ -221,7 +221,7 @@ describe('MapContributionSheet — a failed photo is shown, and never re-reports
       callLog.push(`submit:${c.kind}`);
       posted.push(c);
       return c.kind === 'media'
-        ? { ok: false, error: 'a photo is evidence, not a claim', errorCode: 'invalid_payload' }
+        ? { ok: false, error: 'A photo is evidence, not a claim.', errorCode: 'invalid_payload' }
         : acceptedObservation();
     });
     await renderSheet();
@@ -232,7 +232,7 @@ describe('MapContributionSheet — a failed photo is shown, and never re-reports
       expect(screen.getByText('Your report was recorded. The photo was not recorded.')).toBeTruthy(),
     );
     expect(screen.queryByText('Photo attached to your report.')).toBeNull();
-    expect(screen.getByText('a photo is evidence, not a claim')).toBeTruthy();
+    expect(screen.getByText('A photo is evidence, not a claim.')).toBeTruthy();
   });
 
   test('a refused observation offers no photo to attach to it', async () => {

@@ -103,7 +103,7 @@ function world(): Partial<KitState> {
       trip_plan_items: [],
       hidden_gems: cast.map((c) => ({
         id: `gem-${c.key}`, name: `zork gem ${c.key}`, city: "Lisbon", country: "PT", submitted_by: c.id,
-        category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", sensitivity_level: "approximate",
+        category: "food", status: "active", created_at: "2026-01-01T00:00:00Z", visibility: "public", sensitivity_level: "approximate",
         approx_latitude: 38.71, approx_longitude: -9.14,
       })),
       posts: cast.map((c) => ({

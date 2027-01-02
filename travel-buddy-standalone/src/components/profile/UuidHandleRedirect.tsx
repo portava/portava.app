@@ -9,18 +9,20 @@
  * and replace the route with the canonical handle URL so every downstream
  * fetch (passport, showcase, social) sees a handle, never a raw id.
  *
- * States: spinner while resolving; the standard profile not-found state when
+ * States: the passport on its way while resolving; the standard profile not-found state when
  * the id does not resolve (unknown id, or an unavailable/blocked sentinel
  * that carries no handle).
  */
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
 import { getProfileById } from '../../services/friends.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { PROFILE_NOT_FOUND_TITLE, PROFILE_NOT_FOUND_SUB } from '../../constants/profileScreenCopy.ts';
+import { COVER_LAP, PASSPORT_COVER, PassportCover } from '../passport/PassportCover.tsx';
+import { PassportViewerBar } from '../passport/PassportViewerPages.tsx';
+import { PassportWaitingPage } from '../passport/PassportWaitingPage.tsx';
+import { ProfileClosedPage } from './ProfileClosedPage.tsx';
 
 /** Canonical 8-4-4-4-12 hex UUID (any version) — handles can never look like this. */
 export const UUID_PARAM_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,7 +36,6 @@ export function UuidHandleRedirect({ userId, pathPrefix }: {
   /** Route family to land on once the handle is known. */
   pathPrefix: '/u' | '/passport';
 }) {
-  const insets = useSafeAreaInsets();
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
@@ -54,46 +55,20 @@ export function UuidHandleRedirect({ userId, pathPrefix }: {
     return () => { active = false; };
   }, [userId, pathPrefix]);
 
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any));
+
+  if (notFound) {
+    return <ProfileClosedPage bar="" onBack={leave} title={PROFILE_NOT_FOUND_TITLE} body={PROFILE_NOT_FOUND_SUB} scene="road" />;
+  }
   return (
-    <View style={[st.container, { paddingTop: insets.top }]}>
-      <View style={st.header}>
-        <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any))}
-          style={st.backBtn}
-          hitSlop={8}
-          accessibilityLabel="Back"
-        >
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <View style={{ width: 38 }} />
-      </View>
-      <View style={st.center}>
-        {notFound ? (
-          <>
-            <Text style={st.stateIcon}>👤</Text>
-            <Text style={st.stateTitle}>{PROFILE_NOT_FOUND_TITLE}</Text>
-            <Text style={st.stateSub}>{PROFILE_NOT_FOUND_SUB}</Text>
-          </>
-        ) : (
-          <ActivityIndicator color={color.signal} testID="uuid-redirect-loading" />
-        )}
-      </View>
+    <View style={st.page} testID="uuid-redirect-loading">
+      <PassportViewerBar title="Passport" onBack={leave} />
+      <PassportCover {...PASSPORT_COVER} overlap={COVER_LAP} />
+      <PassportWaitingPage />
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  container: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.md, paddingVertical: 10,
-  },
-  backBtn: { padding: 6 },
-  center: {
-    flex: 1, alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: space.xl, gap: space.md, minHeight: 300,
-  },
-  stateIcon: { fontSize: 56 },
-  stateTitle: { ...t.heading, color: color.ink, textAlign: 'center' },
-  stateSub: { ...t.body, color: color.mute, textAlign: 'center' },
+  page: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: brand.paper },
 });

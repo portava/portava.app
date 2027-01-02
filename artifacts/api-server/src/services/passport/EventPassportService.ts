@@ -44,7 +44,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomBytes } from "node:crypto";
-import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { isFlagEnabled } from "../../lib/featureFlags.js"; import { callDecision } from "../../lib/decisionFunction.js"; import { errorText } from "../../lib/logger.js";
 import {
   buildConsumerProjection,
   type EventPassportProjection,
@@ -89,7 +89,7 @@ export type EventPassportRefusal =
   | "event_not_live"    // draft / cancelled / ended / no bounded end
   | "owner_not_attending"
   | "not_found"         // unknown token
-  | "revoked"
+  | "revoked" | "stopped" // stopped: the owner stopped sharing while this share was being made
   | "expired"
   | "not_attending"     // the VIEWER is not at this event
   | "no_passport"       // the owner has no passport at all
@@ -222,7 +222,7 @@ export async function createEventPassportShare(
   nowMs: number = Date.now(),
 ): Promise<EventPassportResult<EventPassportShare>> {
   if (!(await isFlagEnabled(sc, "passport_event_share_enabled"))) return refuse("disabled");
-
+  const seen = await newestShare(sc, ownerId, eventId); if (seen === UNREADABLE) return refuse("unavailable"); // what is newer than this is newer than this request
   const event = await loadEvent(sc, eventId);
   if (event === UNREADABLE) return refuse("unavailable");
   if (!event) return refuse("event_not_found");
@@ -231,7 +231,8 @@ export async function createEventPassportShare(
   if (ownerAttending === UNREADABLE) return refuse("unavailable");
   if (!ownerAttending) return refuse("owner_not_attending");
 
-  const nowIso = new Date(nowMs).toISOString();
+  const nowIso = new Date(nowMs).toISOString(); const expiresAt = new Date(shareExpiryFor(String(event.endsAt), nowMs)).toISOString();
+  const held = await createHeld(sc, ownerId, eventId, expiresAt, seen); if (held) return held; // 4484: both steps at once. Without it:
   // Revoke any live share for this (owner, event) BEFORE inserting: 2294's
   // partial unique index (event_passport_shares_live_uniq … WHERE revoked_at IS
   // NULL) makes two live rows unrepresentable, so the old row has to stop being
@@ -250,7 +251,6 @@ export async function createEventPassportShare(
     ? revokeRes.data.map((r: any) => r?.id).filter((id: any) => typeof id === "string")
     : [];
 
-  const expiresAt = new Date(shareExpiryFor(String(event.endsAt), nowMs)).toISOString();
   const { data, error } = await sc
     .from("event_passport_shares")
     .insert({
@@ -262,6 +262,10 @@ export async function createEventPassportShare(
     .select(SHARE_COLUMNS)
     .maybeSingle();
   if (error || !data) {
+    if ((error as any)?.code === "23505") { // the same owner made one at the same moment: that one is the answer
+      const live = await newestShare(sc, ownerId, eventId);
+      if (live && live !== UNREADABLE && live.revokedAt === null) return { ok: true, value: live };
+    }
     // Compensate: without this, a failed insert leaves the owner REVOKED with
     // nothing minted — a strictly worse state than the one they asked to
     // replace, and one they cannot see (their card just goes blank). Put the
@@ -290,7 +294,7 @@ export async function createEventPassportShare(
           event: "event_passport.share.restore_failed",
           owner_id: ownerId,
           event_id: eventId,
-          error: restoreErr.message,
+          error: errorText(restoreErr),
         }));
       }
     }
@@ -315,6 +319,8 @@ export async function revokeEventPassportShare(
   nowMs: number = Date.now(),
 ): Promise<EventPassportResult<{ revoked: boolean }>> {
   if (!(await isFlagEnabled(sc, "passport_event_share_enabled"))) return refuse("disabled");
+  const held = await callDecision(sc, "stop_event_passport_share", { p_user_id: ownerId, p_event_id: eventId });
+  if (held) return held.error ? refuse("unavailable") : { ok: true, value: { revoked: held.data === true } };
   const { data, error } = await sc
     .from("event_passport_shares")
     .update({ revoked_at: new Date(nowMs).toISOString() })
@@ -365,7 +371,9 @@ export async function getOwnEventPassportShare(
   const event = await loadEvent(sc, share.eventId);
   if (event === UNREADABLE) throw new Error("event_passport_share_unreadable: events read failed");
   if (!event || !eventIsShareable(event, nowMs)) return null;
-  return share;
+  const stillThere = await isAttending(sc, event, ownerId);
+  if (stillThere === UNREADABLE) throw new Error("event_passport_share_unreadable: attendance read failed");
+  return stillThere ? share : null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -430,6 +438,10 @@ export async function resolveEventPassport(
     if (viewerAttending === UNREADABLE) return refuse("unavailable");
     if (!viewerAttending) return refuse("not_attending");
   }
+  // The share opens for nobody while its owner is not at the event.
+  const ownerAttending = await isAttending(sc, event, share.userId);
+  if (ownerAttending === UNREADABLE) return refuse("unavailable");
+  if (!ownerAttending) return refuse("revoked");
 
   // The ORDINARY projection for this viewer, narrowed to the event allow-list.
   // No forced context, no elevated permissions: the share cannot widen.
@@ -443,4 +455,23 @@ export async function resolveEventPassport(
       passport,
     },
   };
+}
+
+/** The live share of this owner at this event; when there is none, the one that ended last. */
+async function newestShare(sc: SupabaseClient, ownerId: string, eventId: string): Promise<EventPassportShare | null | typeof UNREADABLE> {
+  const { data, error } = await sc.from("event_passport_shares").select(SHARE_COLUMNS).eq("user_id", ownerId).eq("event_id", eventId)
+    .order("revoked_at", { ascending: false, nullsFirst: true }).limit(1).maybeSingle();
+  if (error) return UNREADABLE;
+  return data ? rowToShare(data) : null;
+}
+
+/** Ends the earlier share and stores the new one as one step of the database (4484); null where it has no such function. */
+async function createHeld(sc: SupabaseClient, ownerId: string, eventId: string, expiresAt: string, seen: EventPassportShare | null): Promise<EventPassportResult<EventPassportShare> | null> {
+  const held = await callDecision(sc, "create_event_passport_share", {
+    p_user_id: ownerId, p_event_id: eventId, p_token: mintToken(), p_expires_at: expiresAt,
+    p_seen_live: seen && seen.revokedAt === null ? seen.id : null, p_seen_ended: seen?.revokedAt ?? null,
+  });
+  if (!held) return null;
+  if (held.data?.outcome === "stopped") return refuse("stopped");
+  return held.error || !held.data?.share ? refuse("unavailable") : { ok: true, value: rowToShare(held.data.share) };
 }

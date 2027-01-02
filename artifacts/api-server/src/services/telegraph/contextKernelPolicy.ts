@@ -65,7 +65,7 @@ import type {
 } from "../../domain/telegraph/contracts/telegraphRelationship.js";
 import type { ProximityBucket } from "../../lib/proximityBuckets.js";
 import type { IntentType } from "../telegraphIntent.js";
-import { NOW_ACTIONS } from "./layers.js";
+import { NOW_ACTIONS } from "./layers.js"; import { PRIVATE_THREAD_TYPES } from "../../domain/telegraph/policies/transportClass.js";
 import {
   bandRank,
   type SharedContextBand,
@@ -311,7 +311,7 @@ export function relationshipAdmitsProximity(r: KernelReading<TelegraphRelationsh
  * withhold is never observed (and never spends the §4.3 observation budget).
  */
 export function proximityMayBeRead(conversationType: string, relationship: KernelReading<TelegraphRelationship>): boolean {
-  return conversationType === "direct" ? relationshipAdmitsProximity(relationship) : true;
+  return PRIVATE_THREAD_TYPES.includes(conversationType) ? relationshipAdmitsProximity(relationship) : true; // two people: a DM, or the chat of a Buddy booking (4405)
 }
 
 function liveItems(p: TelegraphSharedContextProjection): SharedContextItem[] {
@@ -398,7 +398,7 @@ export function decideContextKernel(f: ContextKernelFacts): ContextKernel {
   const relationship = fromReading(f.relationship);
   const sharedObjects = fromReading(f.sharedObjects);
   const intent = fromReading(f.intent);
-  const proximity: KernelInputVerdict<KernelProximity> = f.conversationType === "direct" && !relationshipAdmitsProximity(f.relationship)
+  const proximity: KernelInputVerdict<KernelProximity> = PRIVATE_THREAD_TYPES.includes(f.conversationType) && !relationshipAdmitsProximity(f.relationship)
     ? withheld("KERNEL_RELATIONSHIP_REQUIRED",
       f.relationship.status === "read"
         ? `a ${f.relationship.value.state} relationship admits no proximity`

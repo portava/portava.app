@@ -10,7 +10,7 @@ let mockId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 let mockFocus: (() => void | (() => void)) | undefined;
 // NOTE: router effects are modeled as mount/focus callbacks; navigation is observed.
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn() }, useLocalSearchParams: () => ({ id: mockId }),
+  router: { back: jest.fn(), replace: jest.fn(), canGoBack: () => true }, useLocalSearchParams: () => ({ id: mockId }),
   useFocusEffect: (callback: () => void | (() => void)) => { mockFocus = callback; require('react').useEffect(callback, [callback]); },
 }));
 jest.mock('../../../services/highlightDetail.ts', () => ({ ...jest.requireActual('../../../services/highlightDetail.ts'), fetchHighlightDetail: jest.fn() }));
@@ -28,6 +28,7 @@ import { fetchHighlightDetail } from '../../../services/highlightDetail.ts';
 import type { Highlight, HighlightResult } from '../../../services/highlights.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { clearPostAuthRedirect, getPostAuthRedirect } from '../../../lib/postAuthRedirect.ts';
 const OWNER = '11111111-1111-4111-8111-111111111111';
 const ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const SECOND = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -54,6 +55,13 @@ it('keeps an outage retryable and then opens the successful response', async () 
   jest.mocked(fetchHighlightDetail).mockResolvedValueOnce({ ok: false, data: null, errorKind: 'degraded_unavailable' });
   await render(<Screen />); expect(screen.getByTestId('highlight-detail-error')).toBeTruthy();
   await fireEvent.press(screen.getByText('Try again')); expect(screen.getByTestId('detail-viewer')).toBeTruthy();
+});
+it('a signed-out visitor can sign in, and comes back to this Highlight', async () => {
+  disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null);
+  await render(<Screen />); expect(screen.queryByText('Try again')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+  expect(jest.mocked(router.replace).mock.calls).toEqual([['/(auth)/sign-in']]); expect(getPostAuthRedirect()).toBe(`/highlights/${ID}`);
+  clearPostAuthRedirect();
 });
 it('drops an old ID response after navigation replaces it', async () => {
   const old = deferred<HighlightResult<Highlight>>(); jest.mocked(fetchHighlightDetail).mockReturnValueOnce(old.promise);

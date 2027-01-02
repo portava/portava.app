@@ -6,32 +6,49 @@
  * the reject-reason modal in app/admin/stamps/[catalogId].tsx.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from './ui/Modal.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { webState } from '../lib/spokenOnWeb.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { radius, space } from '../theme/tokens.ts';
+import { fieldBox } from './settings/SettingsUI.tsx';
+import { SheetButton } from './ui/SheetParts.tsx';
 
 export function ReasonPromptModal({
   visible,
   title,
+  about,
   message,
   placeholder = 'Reason',
   confirmLabel = 'Confirm',
   requireValue = true,
   destructive = false,
+  choices,
+  choicesLabel,
+  maxLength,
   onCancel,
   onSubmit,
 }: {
   visible: boolean;
   title: string;
+  /** Whom or what the reason is for. Also spoken with the field, where the focus starts, and with the button. */
+  about?: string | null;
   message?: string;
   placeholder?: string;
   confirmLabel?: string;
   /** When true (default) the confirm button is disabled until text is entered. */
   requireValue?: boolean;
   destructive?: boolean;
+  /** When given, one of them has to be picked as well. */
+  choices?: ReadonlyArray<{ value: string; label: string }>;
+  choicesLabel?: string;
+  /** What the server takes at most. A longer text would be refused after the prompt has closed, and lost. */
+  maxLength?: number;
   onCancel: () => void;
-  onSubmit: (value: string) => void;
+  onSubmit: (value: string, choice?: string) => void;
 }) {
   const [value, setValue] = useState('');
+  const [choice, setChoice] = useState<string | undefined>(undefined);
   // Guards against a fast double-tap on the confirm button firing onSubmit
   // twice before the parent closes the modal.
   const submittedRef = useRef(false);
@@ -40,46 +57,66 @@ export function ReasonPromptModal({
   useEffect(() => {
     if (visible) {
       setValue('');
+      setChoice(undefined);
       submittedRef.current = false;
     }
   }, [visible]);
 
   const trimmed = value.trim();
-  const disabled = requireValue && !trimmed;
+  const named = (words: string) => (about ? `${words.replace(/[\s….:]+$/, '')}. ${about}` : words);
+  const disabled = (requireValue && !trimmed) || (choices !== undefined && choice === undefined);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <KeyboardSafeScrollView style={styles.backdrop}>
         <View style={styles.card} testID="reason-modal">
-          <Text style={styles.title}>{title}</Text>
+          <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+          {about ? <Text style={styles.about} numberOfLines={3} testID="reason-about">{about}</Text> : null}
           {message ? <Text style={styles.subtitle}>{message}</Text> : null}
-          <TextInput
+          {choices ? (
+            <View accessibilityRole="radiogroup" accessibilityLabel={choicesLabel}>
+              {choicesLabel ? <Text style={styles.choicesLabel}>{choicesLabel}</Text> : null}
+              <View style={styles.choices}>
+                {choices.map((each) => (
+                  <Pressable
+                    key={each.value}
+                    style={[styles.choice, choice === each.value && styles.choiceOn]}
+                    onPress={() => setChoice(each.value)}
+                    accessibilityRole="radio"
+                    accessibilityLabel={each.label}
+                    accessibilityState={{ checked: choice === each.value }} {...webState({ checked: choice === each.value }, 'radio')}
+                    testID={`reason-choice-${each.value}`}
+                  >
+                    <Text style={[styles.choiceText, choice === each.value && styles.choiceTextOn]}>{each.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+          <DraftInput
             style={styles.input}
             value={value}
             onChangeText={setValue}
-            placeholder={placeholder}
-            placeholderTextColor="#9CA3AF"
-            multiline
+            placeholder={placeholder} accessibilityLabel={named(placeholder)}
+            placeholderTextColor={brand.secondary}
+            multiline maxLength={maxLength}
             autoFocus
             testID="reason-input"
           />
-          <View style={styles.btnRow}>
-            <Pressable style={[styles.btn, styles.btnCancel]} onPress={onCancel} testID="reason-cancel-btn">
-              <Text style={styles.btnCancelText}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.btn, destructive ? styles.btnDestructive : styles.btnConfirm, disabled && styles.btnDisabled]}
-              onPress={() => {
-                if (disabled || submittedRef.current) return;
-                submittedRef.current = true;
-                onSubmit(trimmed);
-              }}
-              disabled={disabled}
-              testID="reason-confirm-btn"
-            >
-              <Text style={styles.btnConfirmText}>{confirmLabel}</Text>
-            </Pressable>
-          </View>
+          <SheetButton
+            tone={destructive ? 'danger' : 'main'}
+            label={confirmLabel} accessibilityLabel={named(confirmLabel)}
+            onPress={() => {
+              if (disabled || submittedRef.current) return;
+              submittedRef.current = true;
+              if (choice === undefined) onSubmit(trimmed); else onSubmit(trimmed, choice);
+            }}
+            disabled={disabled}
+            testID="reason-confirm-btn"
+          />
+          <DraftDismiss accessibilityRole="button" style={styles.cancel} onPress={onCancel} testID="reason-cancel-btn">
+            <Text style={styles.cancelText}>Cancel</Text>
+          </DraftDismiss>
         </View>
       </KeyboardSafeScrollView>
     </Modal>
@@ -87,19 +124,20 @@ export function ReasonPromptModal({
 }
 
 const styles = StyleSheet.create({
-  backdrop:      { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 24 },
-  card:          { backgroundColor: '#fff', borderRadius: 12, padding: 16, gap: 10 },
-  title:         { fontSize: 16, fontWeight: '700', color: '#111827' },
-  subtitle:      { fontSize: 13, color: '#6B7280' },
-  input:         { borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, padding: 10, minHeight: 72, color: '#111827', textAlignVertical: 'top' },
-  btnRow:        { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-  btn:           { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 },
-  btnCancel:     { backgroundColor: '#F3F4F6' },
-  btnCancelText: { color: '#111827', fontSize: 13, fontWeight: '700' },
-  btnConfirm:    { backgroundColor: '#3B82F6' },
-  btnDestructive:{ backgroundColor: '#EF4444' },
-  btnConfirmText:{ color: '#fff', fontSize: 13, fontWeight: '700' },
-  btnDisabled:   { opacity: 0.5 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(20,20,22,0.56)', justifyContent: 'center', padding: 20 },
+  card: { width: '100%', maxWidth: 480, alignSelf: 'center', backgroundColor: brand.paper, borderRadius: corner.card, padding: 22, gap: space.md },
+  title: { ...voice.card, fontSize: 24, lineHeight: 28, color: brand.ink },
+  about: { fontSize: 17, lineHeight: 23, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  subtitle: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  input: { ...fieldBox, minHeight: 104, paddingTop: 14, textAlignVertical: 'top' },
+  choicesLabel: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink, marginBottom: space.sm },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  choice: { paddingHorizontal: space.lg, minHeight: 44, justifyContent: 'center', borderRadius: radius.pill, backgroundColor: brand.soft },
+  choiceOn: { backgroundColor: brand.ink },
+  choiceText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  choiceTextOn: { color: brand.paper },
+  cancel: { minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, backgroundColor: brand.soft },
+  cancelText: { ...voice.button, color: brand.ink },
 });
 
 export default ReasonPromptModal;

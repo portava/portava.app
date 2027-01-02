@@ -275,12 +275,12 @@ function readFlagRowThroughCache(sc: any, flag: string, columns: string, read: (
 async function readFlagRowRemembering(key: string, read: () => any): Promise<any> {
   const remembered = rememberedFlagRow(key);
   if (remembered) return { data: remembered.row, error: null };
-  const generation = flagCacheGeneration();
+  const generation = flagCacheGeneration(), askedAt = Date.now();
   const answer = await read();
   const data = answer && typeof answer === "object" ? answer.data : undefined;
   // Only the two shapes maybeSingle() answers on success: a row object, or null for no row.
   if (answer && typeof answer === "object" && answer.error == null && (data === null || (typeof data === "object" && !Array.isArray(data)))) {
-    rememberFlagRow(key, data, generation);
+    rememberFlagRow(key, data, generation, askedAt);
   }
   return answer;
 }

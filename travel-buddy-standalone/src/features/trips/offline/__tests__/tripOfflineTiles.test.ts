@@ -126,7 +126,7 @@ test('the card line says why a map was not saved, and how far a saved one has go
   assert.match(describeTripTiles({ state: 'not_permitted', reason: 'no_area' }, null) ?? '', /no location/);
   assert.match(describeTripTiles({ state: 'not_permitted', reason: 'area_too_large' }, null) ?? '', /too wide/);
   assert.match(describeTripTiles({ state: 'not_permitted', reason: 'offline_unavailable' }, null) ?? '', /not available on this device/);
-  assert.match(describeTripTiles({ state: 'failed', detail: 'disk full' }, null) ?? '', /disk full/);
+  assert.match(describeTripTiles({ state: 'failed', detail: 'disk full' }, null) ?? '', /^Map not saved offline\. The map could not be downloaded\.$/);
   assert.match(describeTripTiles(null, { state: 'downloading', percentage: 42 }) ?? '', /42%/);
   assert.match(describeTripTiles({ state: 'cached', scope: 'trip:x' }, { state: 'complete' }) ?? '', /saved for offline use/);
   assert.equal(describeTripTiles(null, { state: 'none' }), null);
@@ -137,7 +137,7 @@ test('the trip screen hands the card the trip\'s own destination coordinates (wi
   const src = readFileSync(`${__dir}/../../../../../app/trip/[id].tsx`, 'utf8');
   assert.match(src, /<TripOfflineCard tripId=\{trip\.id\} destination=\{\{ lat: \(realTrip as any\)\?\.destinationLat, lng: \(realTrip as any\)\?\.destinationLng \}\} \/>/);
   const card = readFileSync(`${__dir}/../TripOfflineCard.tsx`, 'utf8');
-  assert.match(card, /<TripOfflineTiles tripId=\{tripId\} stored=\{stored\} destination=\{destination\} \{\.\.\.tiles\} \/>/);
+  assert.match(card, /<TripOfflineTiles tripId=\{tileOwner\} stored=\{stored\} destination=\{destination\} \{\.\.\.tiles\} \/>/);
 });
 
 test('each trip has its OWN pack: refreshing one trip never replaces another trip\'s map', async () => {

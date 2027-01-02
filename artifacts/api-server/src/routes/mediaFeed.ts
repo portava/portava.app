@@ -1,3 +1,6 @@
+import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
+import {watchSlate,discoveryPage,type WatchScope} from "../services/roam/WatchPage.js";
+import { orderLiveForYou } from "../services/roam/LiveForYou.js";
 /**
  * mediaFeed — Watch mode (fullscreen vertical media) feed routes.
  *
@@ -15,18 +18,20 @@
  * MediaFeedRankingService (which handles creator caps internally). Pagination via opaque stable cursors
  * (mediaCursor.ts).
  */
-import { randomUUID } from "node:crypto";
+import { createHash,randomUUID } from "node:crypto";
 import { Router } from "express";
-import { z } from "zod"; import { isExcluded, readBlockExclusions, readPairExclusion } from "../lib/exclusionSet.js";
+import { z } from "zod"; import { isExcluded, readBlockExclusions, readMuteExclusions, readPairExclusion } from "../lib/exclusionSet.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js";
+import { requireUser, sendError, isLiveTripMember } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import {
   filterEligibleMediaCandidates,
   loadViewerTripIds,
   type MediaCandidate,
-} from "../lib/mediaEligibility.js";
+  type ViewerCtx,
+} from "../lib/mediaEligibility.js"; import { isPostPublished } from "../lib/postVisibility.js";
+import { filterMediaByCurrentPlace } from "../lib/media/mediaPlaceGovernance.js";
 import { resolveGateAge, ageForFailClosedFilter } from "../lib/gateAge.js";
 import { excludePrivateAuthorPosts } from "../lib/privacyFilter.js";
 import {
@@ -52,12 +57,12 @@ import {
 } from "../lib/reportReasons.js";
 import { reportRateLimit } from "../lib/rateLimit.js";
 import { hidePostForViewer } from "../lib/postHide.js";
-import { nameVisibilitySet } from "../lib/publicIdentity.js";
+import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { openTrips } from "../domain/trips/policies/tripView.js";
 import {
-  loadRestrictiveGems,
-  gemCeilingForItem,
+  loadGemPlaceContext,
+  gemCeilingAtPlace,
   resolveMediaPlaceDisclosure, // was resolveMediaLocationWithGemProtection: the place-disclosure resolver runs that same gem step AND the owner mode (census-media §36)
-  type RestrictiveGem,
+  type GemPlaceContext,
 } from "../lib/mediaLocationVisibility.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
 import {
   encodeCursor,
@@ -66,7 +71,7 @@ import {
 } from "../lib/mediaCursor.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js";
-import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { loadBoostLiftWithheld } from "../compass/CompassFeedBuilder.js"; // lead ruling D-24c: the ONE restriction reader Compass and Media share
+import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { loadBoostLiftWithheld } from "../compass/CompassFeedBuilder.js"; import { withPostLiftSwitchedOff } from "../lib/chosenVisibility.js"; // lead ruling D-24c: the ONE restriction reader Compass and Media share
 import {
   rankMediaFeed, mediaBoostLiftAuthors, // D-24c: no boost lift under a messaging restriction
   loadMediaRankingFlags,
@@ -79,9 +84,9 @@ import {
   type MediaSessionState, type MediaRankedItem,
 } from "../services/ranking/MediaFeedRankingService.js"; import { isWatchStage24RankingEnabled, orderWatchCandidatesByStage24 } from "../services/media/WatchStage24Ranking.js";
 import { recordMediaEvent } from "../lib/mediaAnalytics.js";
-import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
+import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { readPostAccess } from "../lib/postReadAccess.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { placeModeOf } from "../lib/postPlaceWord.js";
 import { writeMediaViewReceipt } from "../lib/mediaViewReceipt.js";
-import { resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
+import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, mayOpenGem, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { inRadiusBox, radiusBox } from "../services/hiddenGems/radiusBox.js"; import { withdrawGem } from "../services/hiddenGems/gemWithdrawal.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
 
 const router = Router();
 
@@ -104,11 +109,7 @@ const COMPLETION_VIEW_MIN_MS = 10_000;
  * they are never forwarded to the client (hydrateMediaGridItem omits them).
  */
 const GRID_POST_COLUMNS =
-  "id, author_id, trip_id, " +
-  "location_name, location_city, location_country, location_verified, " +
-  "location_lat, location_lng, " +
-  "created_at, category, " +
-  "status, post_status, visibility, location_privacy_mode, published_at"; // the OWNER's §34 choice — the grid label honours it (census-media §36); published_at: the MD79 place window (read, never served)
+  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, location_name, location_city, location_country, location_verified, canonical_place_id, location_lat, location_lng, created_at, category, content, status, post_status, visibility, location_privacy_mode, published_at"; // the OWNER's §34 choice — the grid label honours it (census-media §36); published_at: the MD79 place window (read, never served)
 
 /**
  * Grid-mode post_media columns — includes relay fields so posterUrl and
@@ -129,13 +130,9 @@ const GRID_MEDIA_COLUMNS =
  * existed live and made every /media/feed request 500). Do not add it back
  * without first confirming the column exists via the live schema.
  */
+// Include location_privacy_mode for §36 and published_at for the MD79 window.
 const FEED_POST_COLUMNS =
-  "id, author_id, trip_id, content, visibility, status, post_status, " +
-  "created_at, category, " +
-  "location_name, location_city, location_country, location_source, location_verified, location_privacy_mode, published_at, " + // location_privacy_mode: census-media §36; published_at: the MD79 place window (read, never served)
-  "location_lat, location_lng, " +
-  "save_count, like_count, comment_count, " +
-  "canonical_place_id, post_buckets";
+  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, content, original_language, visibility, status, post_status, created_at, category, location_name, location_city, location_country, location_source, location_verified, location_privacy_mode, published_at, location_lat, location_lng, save_count, like_count, comment_count, canonical_place_id, post_buckets";
 
 const POST_MEDIA_COLUMNS =
   "id, media_type, public_url, thumbnail_url, thumbnail_storage_path, duration_seconds, " +
@@ -151,14 +148,14 @@ const PROFILE_COLUMNS =
  * means the restrictive-gem lookup FAILED (threw) and every item must be
  * coarsened defensively (fail-closed), never treated as "no gem here".
  */
-interface FeedGemContext {
-  gems: RestrictiveGem[];
+interface FeedGemContext extends GemPlaceContext {
+  // gems and places are what the decision needs: neither is ever served
   determined: boolean;
 }
 
 /**
- * Load the restrictive Hidden Gems that could constrain any row on this page, in
- * ONE query, keyed by the rows' canonical_place_id and city. Fail-closed: a
+ * Load the restrictive Hidden Gems that could constrain any row on this page, as
+ * one batch, by where the rows and their canonical places are. Fail-closed: a
  * lookup error yields determined=false so callers coarsen every item.
  */
 async function loadFeedGemContext(
@@ -167,11 +164,11 @@ async function loadFeedGemContext(
   log?: { warn?: (o: unknown, m?: string) => void },
 ): Promise<FeedGemContext> {
   try {
-    const gems = await loadRestrictiveGems(sc, {
-      placeIds: rows.map((r) => (r as any).canonical_place_id ?? null),
-      cities: rows.map((r) => (r as any).location_city ?? null),
-    });
-    return { gems, determined: true };
+    const near = await loadGemPlaceContext(sc, rows.map((r) => (
+      // the city's name is not used: its author writes that
+      { placeId: (r as any).canonical_place_id ?? null, lat: (r as any).location_lat ?? null, lng: (r as any).location_lng ?? null }
+    )));
+    return { ...near, determined: true };
   } catch (err) {
     log?.warn?.({ err }, "mediaFeed: Hidden-Gem location protection lookup failed; coarsening");
     return { gems: [], determined: false };
@@ -194,7 +191,7 @@ function protectedMediaLocation(
   const lat = (row as any).location_lat ?? null;
   const lng = (row as any).location_lng ?? null;
   const ceiling = ctx.determined
-    ? gemCeilingForItem(ctx.gems, { placeId, lat, lng })
+    ? gemCeilingAtPlace(ctx, { placeId, lat, lng })
     : null;
   return resolveMediaPlaceDisclosure( // census-media §36: the Watch feed, grid and single read now fold in the owner's location_privacy_mode, as every World read already did
     {
@@ -208,7 +205,7 @@ function protectedMediaLocation(
       // Legacy posts have no independent tier column → default 'place' (keep the
       // current place-level label). A real media_assets tier flows through here
       // unchanged once the canonical read path is enabled.
-      locationVisibility: (row as any).location_visibility ?? "place", locationPrivacyMode: (row as any).location_privacy_mode ?? null, postStatus: (row as any).post_status ?? null, locationDisclosureExpiresAt: postLocationDisclosureExpiresAt(row), afterLocationDisclosureExpiry: AFTER_LOCATION_DISCLOSURE_TIER, // MD79: a released "Publish after I leave" post shows its place 24 h, then the city; the instant is never served (it would date the author's exit)
+      locationVisibility: (row as any).location_visibility ?? "place", locationPrivacyMode: placeModeOf(row), postStatus: (row as any).post_status ?? null, locationDisclosureExpiresAt: postLocationDisclosureExpiresAt(row), afterLocationDisclosureExpiry: AFTER_LOCATION_DISCLOSURE_TIER, // MD79: a released "Publish after I leave" post shows its place 24 h, then the city; the instant is never served (it would date the author's exit)
       isOwner: (row as any).author_id === viewerUserId,
       coarsenSeed: (row as any).id ?? null,
       emitCoarseCoords: false,
@@ -247,14 +244,14 @@ function protectedGridLabel(
  * columns and produce the MediaFeedLinkedEntity shape.
  */
 const EVENT_LINKED_COLUMNS =
-  "id, title, visibility, host_id, cover_url, show_header_publicly, " +
+  "id, title, visibility, host_id, cover_url, show_header_publicly, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, " +
   "profiles!host_id(username, full_name)";
 
 /**
  * Columns fetched from the trips table for linked-entity resolution.
  */
 const TRIP_LINKED_COLUMNS =
-  "id, title, visibility, owner_id, cover_url, show_header_publicly, " +
+  "id, title, visibility, owner_id, cover_url, show_header_publicly, status, end_date, timezone, " +
   "profiles!owner_id(username, full_name)";
 
 /**
@@ -262,9 +259,9 @@ const TRIP_LINKED_COLUMNS =
  *
  * For each post that has an event_id or trip_id:
  *   1. Fetches the entity row (safe columns only).
- *   2. Checks if the viewer is a member/attendee.
- *   3. If private and viewer is not a member, applies the appropriate strip helper.
- *   4. If public, returns all safe header fields directly.
+ *   2. Asks what its own page asks (eventsStillOpenTo, openTrips): closed there, not named here.
+ *   3. If the viewer is not a member, applies the strip helper: the cover only when it is shown publicly.
+ *   4. The host's or organizer's name only when that person shows it.
  *
  * Returns a Map<postId, MediaFeedLinkedEntity> (absent key = no linked entity).
  * Non-fatal: any DB error for an individual entity returns null (no entity).
@@ -349,7 +346,7 @@ async function resolveLinkedEntities(
       try {
         const { data, error } = await sc
           .from("trip_members")
-          .select("trip_id, status")
+          .select("trip_id, status, permissions")
           .eq("user_id", viewerUserId)
           .in("trip_id", tripIds)
           .in("role", ["owner", "co_host", "member", "viewer"]);
@@ -358,7 +355,7 @@ async function resolveLinkedEntities(
           // Accept null status (legacy rows) or explicitly 'accepted'.
           // All other statuses (invited, declined, removed, left) are outsiders.
           const status = (r as any).status as string | null | undefined;
-          if (status == null || status === "accepted") {
+          if ((status == null || status === "accepted") && retainedAccessOf(r) !== "retained_record_only") {
             s.add((r as any).trip_id as string);
           }
         }
@@ -367,15 +364,15 @@ async function resolveLinkedEntities(
     })(),
   ]);
 
-  // ── Resolve events ─────────────────────────────────────────────────────────
-  for (const ev of eventRows) {
+  const [openEvents, openedTrips, named] = await Promise.all([eventsStillOpenTo(sc, eventRows, viewerUserId), openTrips(sc, viewerUserId, tripRows), nameVisibilitySet(sc, [...eventRows.map((e) => e.host_id), ...tripRows.map((t) => t.owner_id)])]); if (!openEvents) failed?.note("events", new Error("who may open the linked events could not be read"));
+  for (const ev of openEvents ?? []) {
     const postIds = eventIdToPostIds.get(ev.id as string) ?? [];
     if (postIds.length === 0) continue;
 
     const hostProfile = Array.isArray(ev.profiles) ? ev.profiles[0] : ev.profiles;
     const entityBase = {
       ...ev,
-      host_display_name: hostProfile?.full_name ?? null,
+      host_display_name: ev.host_id === viewerUserId || named.has(ev.host_id) ? hostProfile?.full_name ?? null : null,
       host_username: hostProfile?.username ?? null,
     };
 
@@ -384,7 +381,7 @@ async function resolveLinkedEntities(
     const viewerIsMember = viewerIsHost || viewerEventRsvpIds.has(ev.id as string);
 
     let entity: MediaFeedLinkedEntity;
-    if (isPublic || viewerIsMember) {
+    if (viewerIsMember) {
       // Expose all safe header fields
       entity = {
         type: "event",
@@ -396,11 +393,11 @@ async function resolveLinkedEntities(
         ownerUsername: (entityBase.host_username as string | null) ?? null,
       };
     } else {
-      // Private and viewer is not a member — strip sensitive fields
-      entity = stripPrivateEventFields(entityBase, {
+      // Open to the viewer, who is not a member — strip sensitive fields
+      entity = { ...stripPrivateEventFields(entityBase, {
         viewerIsHost: false,
-        showHeaderPublicly: Boolean(ev.show_header_publicly),
-      });
+        showHeaderPublicly: ev.show_header_publicly !== false,
+      }), isPrivate: !isPublic };
     }
 
     for (const postId of postIds) result.set(postId, entity);
@@ -408,13 +405,13 @@ async function resolveLinkedEntities(
 
   // ── Resolve trips ──────────────────────────────────────────────────────────
   for (const trip of tripRows) {
-    const postIds = tripIdToPostIds.get(trip.id as string) ?? [];
+    const postIds = openedTrips.has(trip.id as string) ? tripIdToPostIds.get(trip.id as string) ?? [] : [];
     if (postIds.length === 0) continue;
 
     const ownerProfile = Array.isArray(trip.profiles) ? trip.profiles[0] : trip.profiles;
     const entityBase = {
       ...trip,
-      owner_display_name: ownerProfile?.full_name ?? null,
+      owner_display_name: trip.owner_id === viewerUserId || named.has(trip.owner_id) ? ownerProfile?.full_name ?? null : null,
       owner_username: ownerProfile?.username ?? null,
     };
 
@@ -423,7 +420,7 @@ async function resolveLinkedEntities(
     const viewerIsMember = viewerIsOwner || viewerTripMemberIds.has(trip.id as string);
 
     let entity: MediaFeedLinkedEntity;
-    if (isPublic || viewerIsMember) {
+    if (viewerIsMember) {
       entity = {
         type: "trip",
         id: trip.id as string,
@@ -434,10 +431,10 @@ async function resolveLinkedEntities(
         ownerUsername: (entityBase.owner_username as string | null) ?? null,
       };
     } else {
-      entity = stripPrivateTripFields(entityBase, {
+      entity = { ...stripPrivateTripFields(entityBase, {
         viewerIsOwner: false,
-        showHeaderPublicly: Boolean(trip.show_header_publicly),
-      });
+        showHeaderPublicly: trip.show_header_publicly !== false,
+      }), isPrivate: !isPublic };
     }
 
     for (const postId of postIds) result.set(postId, entity);
@@ -450,6 +447,8 @@ async function resolveLinkedEntities(
 
 const feedQuerySchema = z.object({
   mode: z.literal("fullscreen"),
+  planningTrip: z.string().uuid().optional(),
+  planningCity: z.string().trim().min(1).max(120).optional(),
   feedType: z.enum(["for_you", "following"]).optional().default("for_you"),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).optional().default(DEFAULT_LIMIT),
@@ -496,7 +495,23 @@ const GEM_PROFILE_COLUMNS =
  * schema without needing an allowlist entry).
  */
 // eslint-disable-next-line max-len
-const GEM_FEED_COLUMNS = "id, name, category, city, country, neighborhood, description, latitude, longitude, approx_latitude, approx_longitude, vibe_tags, price_range, safety_notes, best_time_to_go, local_etiquette, layover_safe, minimum_layover_minutes, sensitivity_level, verification_level, status, moderation_status, submitted_by, guide_verified_by, save_count, visit_count, report_count, image_url, canonical_place_id, source_type, created_at, updated_at";
+// The legacy Gems column is text. PostgreSQL accepts both hyphenated and
+// compact UUIDs on admission, while the place owner returns canonical UUIDs.
+async function currentGemRows<T extends { canonical_place_id?: unknown }>(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  rows: T[],
+) {
+  const linked = rows.flatMap(row => {
+    if (typeof row.canonical_place_id !== "string") return [];
+    const key = row.canonical_place_id.toLowerCase();
+    if (UUID_RE.test(key)) return [{ ...row, canonical_place_id: key }];
+    const compact = key.match(/^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/);
+    return compact ? [{ ...row, canonical_place_id: compact.slice(1).join("-") }] : [];
+  });
+  return filterMediaByCurrentPlace(sc, linked);
+}
+
+const GEM_FEED_COLUMNS = "id, visibility, name, category, city, country, neighborhood, description, latitude, longitude, approx_latitude, approx_longitude, vibe_tags, price_range, safety_notes, best_time_to_go, local_etiquette, layover_safe, minimum_layover_minutes, sensitivity_level, verification_level, status, moderation_status, submitted_by, guide_verified_by, save_count, visit_count, report_count, image_url, canonical_place_id, source_type, created_at, updated_at";
 
 /**
  * Strict shape checks for the gems-feed keyset cursor. Its two fields are
@@ -509,24 +524,6 @@ const GEM_CURSOR_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z
 /** km radius used for near_me bounding-box pre-filter. */
 const NEAR_ME_RADIUS_KM = 25;
 
-/** Radius (km) used by filter=nearby on the grid feed. */
-const NEARBY_GRID_RADIUS_KM = 50;
-
-/**
- * Haversine great-circle distance in kilometres.
- * Used for the in-memory precision pass after the DB bounding-box pre-filter.
- */
-function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6371;
-  const dLat = (lat2 - lat1) * (Math.PI / 180);
-  const dLng = (lng2 - lng1) * (Math.PI / 180);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1 * (Math.PI / 180)) *
-    Math.cos(lat2 * (Math.PI / 180)) *
-    Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 const viewBodySchema = z.object({
   type: z.enum(["impression", "qualified_view", "completion", "rewatch"]),
   watchedMs: z.number().int().min(0).max(86_400_000).optional(),
@@ -548,11 +545,94 @@ const viewBodySchema = z.object({
  *   photos    — image-only posts (has_video = false)
  *   following — posts from creators the viewer follows
  *   saved     — viewer's saved posts
- *   nearby    — all eligible posts (client gates the chip on location permission)
+ *   nearby    — eligible media at a disclosable public place within 50 km
  *
  * No ranking is applied — items are returned in reverse-chronological order.
  * Cursor pagination is stable (same contract as Watch mode).
  */
+async function batchMap<T>(
+  ids: string[],
+  load: (batch: string[]) => Promise<Map<string, T>>,
+) {
+  const result = new Map<string, T>();
+  for (let start = 0; start < ids.length; start += 64) {
+    for (const [id, value] of await load(ids.slice(start, start + 64)))
+      result.set(id, value);
+  }
+  return result;
+}
+
+const gridSelect = `${GRID_POST_COLUMNS}, post_media(${GRID_MEDIA_COLUMNS})`;
+const feedSelect = `${FEED_POST_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}), profiles!author_id(${PROFILE_COLUMNS})`;
+async function readCatalogPage(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  scope: WatchScope,
+  frozen: Awaited<ReturnType<typeof watchSlate>>,
+  limit: number,
+  viewer: ViewerCtx,
+  filter: GridFilter,
+  lat?: number,
+  lng?: number,
+) {
+  const watch = scope.surface === "watch";
+  async function candidateIds(wanted: string[] | null) {
+    const { data, error } = await sc.rpc("roam_discovery_ids", {
+      actor: viewer.viewerUserId,
+      facet: filter,
+      video_only: watch,
+      latitude: lat ?? null,
+      longitude: lng ?? null,
+      wanted,
+    });
+    if (error || !Array.isArray(data))
+      throw Error("Discovery catalog unavailable.");
+    return data as string[];
+  }
+  return discoveryPage(
+    sc,
+    viewer.viewerUserId,
+    scope,
+    frozen,
+    limit,
+    () => candidateIds(null),
+    async (ids) => {
+      // Recheck graph membership, format and place on each continuation.
+      const current = await candidateIds(ids);
+      if (!current.length) return [];
+      const { data, error } = watch
+        ? await sc.from("posts").select(feedSelect).in("id", current)
+        : await sc.from("posts").select(gridSelect).in("id", current);
+      if (error || !Array.isArray(data))
+        throw Error("Discovery posts unavailable.");
+      const gated = await filterEligibleMediaCandidates(
+        await withPlaceWords(sc, data as unknown as MediaCandidate[], viewer.viewerUserId),
+        filter === "following"
+          ? { ...viewer, followedPublicPostIds: new Set(current) }
+          : viewer,
+        sc,
+      );
+      if (gated.blockFetchFailed || gated.softFailedSources?.length)
+        throw Error("Discovery eligibility unavailable.");
+      let rows = await excludePrivateAuthorPosts(
+        gated.eligible,
+        viewer.viewerUserId,
+        sc,
+        watch ? { profilesKey: "profiles" } : {},
+      );
+      if (filter === "nearby") {
+        const ctx = await loadFeedGemContext(sc, rows);
+        rows = rows.filter(
+          (row) =>
+            ctx.determined &&
+            protectedMediaLocation(row, ctx, viewer.viewerUserId)
+              .mayDisclosePlaceId,
+        );
+      }
+      return rows.map((row) => postRowForViewer(row, viewer.viewerUserId));
+    },
+  );
+}
+
 async function handleGridFeed(req: any, res: any): Promise<void> {
   const nowMs = Date.now();
 
@@ -582,13 +662,32 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
   const sessionId = clientSessionId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientSessionId)
     ? clientSessionId.toLowerCase() : randomUUID();
 
-  // Decode cursor
-  const cursor = cursorToken ? decodeCursor(cursorToken) : null;
-  if (cursorToken && !cursor) {
+  if (filter === "nearby" && (queryLat == null || queryLng == null)) {
+    sendError(res, "invalid_payload", "Choose a location for Nearby.");
+    return;
+  }
+  const useFrozenGrid = await isFlagEnabled(sc, "roam_v2_for_you_enabled");
+  const scope: WatchScope = {
+    surface: "grid",
+    session: sessionId,
+    filter,
+    nearby:
+      filter === "nearby"
+        ? createHash("sha256")
+            .update(JSON.stringify([sessionId, queryLat, queryLng]))
+            .digest("hex")
+        : null,
+  };
+  const frozen =
+    useFrozenGrid && cursorToken
+      ? await watchSlate(sc, user.id, scope, cursorToken, null)
+      : null;
+  const cursor =
+    !useFrozenGrid && cursorToken ? decodeCursor(cursorToken) : null;
+  if (cursorToken && !(useFrozenGrid ? frozen : cursor)) {
     sendError(res, "invalid_payload", "Invalid cursor");
     return;
   }
-
   // ── Pre-fetch viewer context for filter-specific queries ────────────────────
   const followedCreatorIds = new Set<string>();
   const savedPostIds = new Set<string>();
@@ -602,7 +701,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
     filter === "following"
       ? readWholeColumn(sc, "user_follows", "following_id", (q: any) => q.eq("follower_id", user.id))
       : null,
-    filter === "saved"
+    filter === "saved" && !useFrozenGrid
       ? readWholeColumn(sc, "post_saves", "post_id", (q: any) => q.eq("user_id", user.id))
       : null,
   ]);
@@ -619,140 +718,155 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
   // (An unread list never reaches the empty-result branches below.)
 
   // Following filter with zero followed creators → empty result
-  if (filter === "following" && followedCreatorIds.size === 0) {
+  if (!useFrozenGrid && filter === "following" && followedCreatorIds.size === 0) {
     res.json({ items: [], nextCursor: null, sessionId });
     return;
   }
 
   // Saved filter with no saved posts → empty result
-  if (filter === "saved" && savedPostIds.size === 0) {
+  if (!useFrozenGrid && filter === "saved" && savedPostIds.size === 0) {
     res.json({ items: [], nextCursor: null, sessionId });
     return;
   }
 
-  // ── Build candidate query ───────────────────────────────────────────────────
+  const choices = filter === "following" || filter === "saved" ? undefined : await choicesForRecommendations(sc, user.id); // these two are the viewer's own lists
   const candidateLimit = Math.min(limit * 5, 200);
-  const gridSelect = `${GRID_POST_COLUMNS}, post_media(${GRID_MEDIA_COLUMNS})`;
 
-  let query = sc
-    .from("posts")
-    .select(gridSelect)
-    .eq("status", "active")
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(candidateLimit);
+  let page: MediaCandidate[];
+  let nextCursor: string | null;
+  if (useFrozenGrid) {
+    try {
+      const [age, profile] = await Promise.all([
+        resolveGateAge(sc, user.id), sc.from("profiles").select("location_country").eq("id",user.id).maybeSingle(),
+      ]);
+      const viewer: ViewerCtx = { viewerAge:ageForFailClosedFilter(age), viewerCountry:profile.data?.location_country ?? null, viewerUserId: user.id, followedCreatorIds,
+        feedType: filter === "following" ? "following" : "for_you",
+        viewerTripIds: filter === "following" ? await loadViewerTripIds(sc, user.id) : undefined, choices };
+      ({ page, nextCursor } = await readCatalogPage(sc, scope, frozen, limit, viewer, filter, queryLat, queryLng));
+    } catch (err) {
+      req.log.warn({ err }, "Grid catalog unavailable");
+      sendError(res, "degraded_unavailable", "Could not load this view. Please try again.");
+      return;
+    }
+  } else {
+    let query = sc
+      .from("posts")
+      .select(gridSelect)
+      .eq("status", "active")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(candidateLimit);
 
-  // Apply filter-specific constraints
-  switch (filter) {
-    case "videos":
-      query = query.eq("visibility", "public").eq("has_video", true);
-      break;
-    case "photos":
-      query = query.eq("visibility", "public").eq("has_video", false);
-      break;
-    case "following":
-      // Include private posts from followed creators
-      query = query.in("author_id", [...followedCreatorIds]);
-      break;
-    case "saved":
-      query = query.in("id", [...savedPostIds]);
-      break;
-    case "all":
-    default:
-      query = query.eq("visibility", "public");
-      break;
-    case "nearby":
-      query = query.eq("visibility", "public");
-      // Bounding-box pre-filter at the DB level (fast index scan).
-      // Posts without coordinates are excluded — they can't be "nearby" anything.
-      // A second in-memory Haversine pass removes corner-of-the-box false positives.
-      if (queryLat != null && queryLng != null) {
-        const deltaLat = NEARBY_GRID_RADIUS_KM / 111.0;
-        const deltaLng =
-          NEARBY_GRID_RADIUS_KM / (111.0 * Math.cos(queryLat * (Math.PI / 180)));
-        query = query
-          .gte("location_lat", queryLat - deltaLat)
-          .lte("location_lat", queryLat + deltaLat)
-          .gte("location_lng", queryLng - deltaLng)
-          .lte("location_lng", queryLng + deltaLng);
+
+    // Apply filter-specific constraints
+    switch (filter) {
+      case "videos":
+        query = query.eq("visibility", "public").eq("has_video", true);
+        break;
+      case "photos":
+        query = query.eq("visibility", "public").eq("has_video", false);
+        break;
+      case "following":
+        // Include private posts from followed creators
+        query = query.in("author_id", [...followedCreatorIds]);
+        break;
+      case "saved":
+        query = query.in("id", [...savedPostIds]);
+        break;
+      case "all":
+      default:
+        query = query.eq("visibility", "public");
+        break;
+      case "nearby":
+        query = query.eq("visibility", "public");
+        break;
+    }
+
+    if (cursor) {
+      query = applyCursorFilter(query, cursor);
+    }
+
+    const { data: rawCandidates, error: fetchError } = await query;
+    if (fetchError) {
+      req.log.error({ err: fetchError }, "media/feed?mode=grid candidates query failed");
+      sendError(res, "db_error", fetchError.message);
+      return;
+    }
+
+    const fetchedGrid = (await withPlaceWords(sc, (rawCandidates as MediaCandidate[]) ?? [], user.id)).map((row) => postRowForViewer(row, user.id)); // a hidden place: no place from here on
+    let candidates = fetchedGrid;
+
+    if (filter === "nearby" && candidates.length) {
+      const placeIds = [...new Set(candidates.flatMap(row => row.canonical_place_id ? [row.canonical_place_id] : []))];
+      // Limit only after matching these candidates. A top-N radius result would
+      // drop a valid post in a city with many closer places.
+      const nearby = placeIds.length ? await sc.rpc("places_within_radius", {
+        p_lat: queryLat, p_lng: queryLng, p_radius_m: 50_000, p_limit: null,
+      }).in("id", placeIds) : { data: [], error: null };
+      if (nearby.error || !Array.isArray(nearby.data)) {
+        sendError(res, "degraded_unavailable", "Could not check nearby places.");
+        return;
       }
-      break;
+      const ids = new Set(nearby.data.map((place: { id: string }) => place.id));
+      const ctx = await loadFeedGemContext(sc, candidates);
+      candidates = candidates.filter(row => row.post_status === "published" && row.canonical_place_id &&
+        ids.has(row.canonical_place_id) && ctx.determined && protectedMediaLocation(row,ctx,user.id).mayDisclosePlaceId);
+    }
+
+    // ── Eligibility filter ──────────────────────────────────────────────────────
+    // Trip membership is needed only to admit trip_only items, which only the
+    // following feed can reach — for_you admits public content exclusively, so
+    // the query is skipped there entirely. Loaded ONCE per request, never per row.
+    const gridViewerTripIds = filter === "following"
+      ? await loadViewerTripIds(sc, user.id)
+      : undefined;
+
+    const { eligible, blockFetchFailed, failedSource: gridGateSource, softFailedSources: gridSoftFailed } = await filterEligibleMediaCandidates(
+      candidates,
+      {
+        viewerUserId: user.id,
+        feedType: filter === "following" ? "following" : "for_you",
+        followedCreatorIds,
+        viewerTripIds: gridViewerTripIds, choices,
+      },
+      sc,
+    ); for (const src of gridSoftFailed ?? []) gridFailed.note(src); // census-media §47: a mute or hide gate that was OFF is named
+
+    if (blockFetchFailed) {
+      req.log.warn({ userId: user.id }, "media/feed?mode=grid: block-state unknown — returning empty feed");
+      res.json({ items: [], nextCursor: null, sessionId, failedSources: [gridGateSource ?? "blocks"] }); // census-media §47: fail-closed AND said — an empty grid over an unread gate is not "nothing here"
+      return;
+    }
+
+    // ── Private-account guard ─────────────────────────────────────────────────
+    // Grid candidates don't join profiles, so this requires a profiles query.
+    const eligibleGrid = await excludePrivateAuthorPosts(eligible, user.id, sc);
+
+    // ── Apply limit + compute next cursor (no ranking — chronological order) ────
+    // The cursor must anchor to the last SERVED item, not the last fetched
+    // candidate: eligibility/privacy filtering can drop most of the candidate
+    // window, and advancing past unserved-but-eligible posts skips them forever.
+    // Chronological order is stable, so resuming from the last served item is
+    // exact. (Fullscreen/ranked mode intentionally keeps the fetch-window cursor
+    // — a documented trade-off there because ranking reorders the page.)
+    page = eligibleGrid.slice(0, limit);
+    const lastServed = page[page.length - 1];
+    const lastFetched = fetchedGrid[fetchedGrid.length - 1];
+    // More content may exist when eligible items overflow this page, or when the
+    // candidate window was full (the DB may hold more rows past it).
+    const mayHaveMore =
+      eligibleGrid.length > limit || fetchedGrid.length === candidateLimit;
+    // If nothing on this page survived filtering but the window was full, fall
+    // back to the last fetched candidate so pagination still makes progress
+    // (nothing was served, so nothing can be skipped).
+    const cursorAnchor = lastServed ?? lastFetched;
+    nextCursor = cursorAnchor && mayHaveMore
+        ? encodeCursor({
+            created_at: cursorAnchor.created_at,
+            id: cursorAnchor.id,
+          })
+        : null;
   }
-
-  if (cursor) {
-    query = applyCursorFilter(query, cursor);
-  }
-
-  const { data: rawCandidates, error: fetchError } = await query;
-  if (fetchError) {
-    req.log.error({ err: fetchError }, "media/feed?mode=grid candidates query failed");
-    sendError(res, "db_error", fetchError.message);
-    return;
-  }
-
-  let candidates = (rawCandidates as MediaCandidate[]) ?? [];
-
-  // ── Nearby: in-memory Haversine pass (removes bounding-box corners) ──────────
-  if (filter === "nearby" && queryLat != null && queryLng != null) {
-    candidates = candidates.filter((c) => {
-      const lat = (c as any).location_lat as number | null | undefined;
-      const lng = (c as any).location_lng as number | null | undefined;
-      if (lat == null || lng == null) return false;
-      return haversineKm(queryLat!, queryLng!, lat, lng) <= NEARBY_GRID_RADIUS_KM;
-    });
-  }
-
-  // ── Eligibility filter ──────────────────────────────────────────────────────
-  // Trip membership is needed only to admit trip_only items, which only the
-  // following feed can reach — for_you admits public content exclusively, so
-  // the query is skipped there entirely. Loaded ONCE per request, never per row.
-  const gridViewerTripIds = filter === "following"
-    ? await loadViewerTripIds(sc, user.id)
-    : undefined;
-
-  const { eligible, blockFetchFailed, failedSource: gridGateSource, softFailedSources: gridSoftFailed } = await filterEligibleMediaCandidates(
-    candidates,
-    {
-      viewerUserId: user.id,
-      feedType: filter === "following" ? "following" : "for_you",
-      followedCreatorIds,
-      viewerTripIds: gridViewerTripIds,
-    },
-    sc,
-  ); for (const src of gridSoftFailed ?? []) gridFailed.note(src); // census-media §47: a mute or hide gate that was OFF is named
-
-  if (blockFetchFailed) {
-    req.log.warn({ userId: user.id }, "media/feed?mode=grid: block-state unknown — returning empty feed");
-    res.json({ items: [], nextCursor: null, sessionId, failedSources: [gridGateSource ?? "blocks"] }); // census-media §47: fail-closed AND said — an empty grid over an unread gate is not "nothing here"
-    return;
-  }
-
-  // ── Private-account guard ─────────────────────────────────────────────────
-  // Grid candidates don't join profiles, so this requires a profiles query.
-  const eligibleGrid = await excludePrivateAuthorPosts(eligible, user.id, sc);
-
-  // ── Apply limit + compute next cursor (no ranking — chronological order) ────
-  // The cursor must anchor to the last SERVED item, not the last fetched
-  // candidate: eligibility/privacy filtering can drop most of the candidate
-  // window, and advancing past unserved-but-eligible posts skips them forever.
-  // Chronological order is stable, so resuming from the last served item is
-  // exact. (Fullscreen/ranked mode intentionally keeps the fetch-window cursor
-  // — a documented trade-off there because ranking reorders the page.)
-  const page = eligibleGrid.slice(0, limit);
-  const lastServed = page[page.length - 1];
-  const lastFetched = candidates[candidates.length - 1];
-  // More content may exist when eligible items overflow this page, or when the
-  // candidate window was full (the DB may hold more rows past it).
-  const mayHaveMore =
-    eligibleGrid.length > limit || candidates.length === candidateLimit;
-  // If nothing on this page survived filtering but the window was full, fall
-  // back to the last fetched candidate so pagination still makes progress
-  // (nothing was served, so nothing can be skipped).
-  const cursorAnchor = lastServed ?? lastFetched;
-  const nextCursor = cursorAnchor && mayHaveMore
-    ? encodeCursor({ created_at: cursorAnchor.created_at, id: cursorAnchor.id })
-    : null;
-
   // ── Hidden-Gem location protection (fail-closed) ────────────────────────────
   const gridGemCtx = await loadFeedGemContext(sc, page, req.log);
 
@@ -782,6 +896,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
 // ── GET /api/media/feed?mode=hidden_gems ─────────────────────────────────────
 
 router.get("/media/gems-feed", asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control","private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -825,7 +940,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
     const lngHeader = req.headers["x-user-lng"];
     const parsedLat = latHeader ? parseFloat(String(latHeader)) : NaN;
     const parsedLng = lngHeader ? parseFloat(String(lngHeader)) : NaN;
-    if (!isFinite(parsedLat) || !isFinite(parsedLng)) {
+    if (!isFinite(parsedLat) || !isFinite(parsedLng) || Math.abs(parsedLat)>90 || Math.abs(parsedLng)>180) {
       sendError(res, "invalid_payload", "Near Me requires X-User-Lat and X-User-Lng headers");
       return;
     }
@@ -834,7 +949,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
   } else if (areaMode === "this_city") {
     resolvedCity = cityParam;
   } else if (areaMode === "my_trip") {
-    if (!tripId) {
+    if (!tripId || !UUID_RE.test(tripId)) {
       sendError(res, "invalid_payload", "my_trip areaMode requires tripId");
       return;
     }
@@ -851,17 +966,51 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
     // Verify caller is a trip member
     const { data: memberRow, error: memberErr } = await sc
       .from("trip_members")
-      .select("user_id")
+      .select("user_id, role, permissions")
       .eq("trip_id", tripId)
-      .eq("user_id", user.id)
+      .eq("user_id", user.id).eq("status","accepted")
       .maybeSingle(); if (memberErr) { req.log.error({ err: memberErr }, "gems feed: trip membership read failed"); sendError(res, "db_error", memberErr.message); return; } // §47: unread is not "Not a trip member"
-    if (!memberRow && (tripRow as any).owner_id !== user.id) {
+    if ((!memberRow || memberRow.role === "invited" || retainedAccessOf(memberRow) === "retained_record_only")
+      && (tripRow as any).owner_id !== user.id) {
       sendError(res, "forbidden", "Not a trip member");
       return;
     }
     resolvedCity = (tripRow as any).destination_city?.split(",")[0]?.trim();
   }
-  // areaMode === "all": no city/location filter
+  if ((areaMode === "this_city" || areaMode === "my_trip") && !resolvedCity?.trim()) {
+    sendError(res,"invalid_payload","Choose a city for this Gems view."); return;
+  }
+  let page: any[];
+  let nextCursor: string | null;
+  const gemsFailed = new FailedSources(req.log, "gems feed");
+  if (await isFlagEnabled(sc,"roam_v2_for_you_enabled")) {
+    const scope: WatchScope = {surface:"gems",query:createHash("sha256").update(JSON.stringify([
+      areaMode,category,resolvedCity?.trim().toLowerCase(),tripId,userLat,userLng,
+    ])).digest("hex")};
+    const token=parsed.data.cursor;
+    const frozen=token ? await watchSlate(sc,user.id,scope,token,null) : null;
+    if (token && !frozen) {sendError(res,"invalid_payload","Invalid Gems cursor. Refresh this view.");return;}
+    async function membership(wanted:string[]|null) {
+      const {data,error}=await sc!.rpc("roam_gem_ids",{actor:user.id,city_key:resolvedCity ?? null,category_key:category ?? null,
+        lat:userLat ?? null,lng:userLng ?? null,wanted});
+      if (error || !Array.isArray(data)) throw Error("Gem eligibility unavailable.");
+      return data as string[];
+    }
+    try {
+      ({page,nextCursor}=await discoveryPage(sc,user.id,scope,frozen,limit,()=>membership(null),async ids=>{
+        const current = await membership(ids);
+        if (!current.length) return [];
+        const {data,error}=await sc.from("hidden_gems").select(GEM_FEED_COLUMNS).in("id",current);
+        if (error || !Array.isArray(data)) throw Error("Gem catalog unavailable.");
+        const open=await gemsOfOpenSubmitters(sc,user.id,data,req.log); if (!open) throw Error("Gem submitters unavailable."); return currentGemRows(sc,await keepRecommendations<(typeof data)[number]>(sc,user.id,open.filter(row=>mayDiscloseGemIdentity(row,user.id)),recommendedGem));
+      }));
+    } catch (err) {req.log.warn({err},"Gems catalog unavailable");sendError(res,"degraded_unavailable","Could not load this view.");return;}
+  } else {
+
+  if (parsed.data.cursor?.startsWith("rw1.")) {
+    sendError(res, "invalid_payload", "This Gems page has expired. Refresh the view.");
+    return;
+  }
 
   // ── DB-level keyset cursor: (created_at DESC, id DESC) ───────────────────
   // Cursor encodes JSON { ts: ISO string, id: UUID }. Both values are
@@ -896,7 +1045,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
   let q = (sc as any)
     .from("hidden_gems")
     .select(GEM_FEED_COLUMNS)
-    .eq("status", "active")
+    .eq("status", "active").or(gemIdentityFilter(user.id)) // in the query too: a gem left out only below used up the page and moved nextCursor, so the box answered for its exact point
     .not("canonical_place_id", "is", null)
     .or("source_type.is.null,source_type.neq.ai_generated_generic")
     .order("created_at", { ascending: false })
@@ -908,17 +1057,17 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
     // Bounding-box pre-filter; keeps the result set local without disclosing
     // the viewer's exact coordinates.  Ordering remains (created_at DESC, id DESC)
     // across all modes for cursor consistency.
-    const dLat = NEAR_ME_RADIUS_KM / 111.32;
-    const dLng = NEAR_ME_RADIUS_KM / (111.32 * Math.max(0.2, Math.cos((userLat * Math.PI) / 180)));
-    const box = {
-      minLat: Number((userLat - dLat).toFixed(5)),
-      maxLat: Number((userLat + dLat).toFixed(5)),
-      minLng: Number((userLng - dLng).toFixed(5)),
-      maxLng: Number((userLng + dLng).toFixed(5)),
-    };
+    //
+    // The box is the one the nearby gems use (services/hiddenGems/radiusBox.ts):
+    // across the date line it asks for both sides, and near a pole for every
+    // longitude. A plain "between two longitudes" lost the gems on the other side
+    // of 180 degrees. No distance is measured afterwards here: the box is the
+    // whole answer, as it always was.
+    //
+    const box = radiusBox(userLat, userLng, NEAR_ME_RADIUS_KM);
     q = q.or(
-      `and(latitude.gte.${box.minLat},latitude.lte.${box.maxLat},longitude.gte.${box.minLng},longitude.lte.${box.maxLng}),` +
-      `and(approx_latitude.gte.${box.minLat},approx_latitude.lte.${box.maxLat},approx_longitude.gte.${box.minLng},approx_longitude.lte.${box.maxLng})`,
+      `and(${inRadiusBox(box, "latitude", "longitude")}),` +
+      `and(${inRadiusBox(box, "approx_latitude", "approx_longitude")})`,
     );
   } else if (resolvedCity) {
     q = q.ilike("city", resolvedCity);
@@ -950,7 +1099,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
   const submitterIdsForBlocks = [
     ...new Set(allRowsRaw.map((g: any) => g.submitted_by as string).filter(Boolean)),
   ];
-  let allRows = allRowsRaw; const gemsFailed = new FailedSources(req.log, "gems feed"); // census-media §47: every read this feed could not make is named in failedSources
+  let allRows = allRowsRaw;  // census-media §47: every read this feed could not make is named in failedSources
   if (submitterIdsForBlocks.length > 0) {
     try {
       // census-telegraph T220: the shared reader — the same two `.in()` reads
@@ -967,13 +1116,22 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
       allRows = [];
     }
   }
-  const hasMore = allRows.length > limit;
-  const page: any[] = hasMore ? allRows.slice(0, limit) : allRows;
-  const lastGem = page[page.length - 1];
-  const nextCursor = lastGem && hasMore
+  const openGems = await gemsOfOpenSubmitters(sc, user.id, allRows, req.log); if (!openGems) gemsFailed.note("profiles", new Error("the accounts of the submitters could not be read")); allRows = await keepRecommendations(sc, user.id, (await gemsForThisReader(sc, user.id, openGems ?? [], gemsFailed)).filter(row => mayDiscloseGemIdentity(row,user.id)), recommendedGem);
+  try {
+    allRows = await currentGemRows(sc, allRows);
+  } catch (err) {
+    req.log.warn({ err }, "Gems place visibility unavailable");
+    sendError(res, "degraded_unavailable", "Could not load this view.");
+    return;
+  }
+  const hasMore = allRowsRaw.length > limit;
+  page = hasMore ? allRows.slice(0, limit) : allRows;
+  const lastGem = page[page.length - 1] ?? allRowsRaw[allRowsRaw.length-1];
+  nextCursor = lastGem && hasMore
     ? Buffer.from(JSON.stringify({ ts: lastGem.created_at, id: lastGem.id }), "utf8").toString("base64url")
     : null;
 
+  }
   // ── Hydration: load submitter profiles ────────────────────────────────────
   const submitterIds: string[] = [
     ...new Set(page.map((g: any) => g.submitted_by as string).filter(Boolean)),
@@ -1114,6 +1272,7 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
   const reasonSchema = z.object({
     reason: z.string().min(1).max(100),
     notes: z.string().max(500).optional(),
+    sourceType: z.enum(["post", "gem"]).optional(),
   });
   const parsed = reasonSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -1127,12 +1286,20 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
     return;
   }
 
-  // Detect media kind without access-control filtering (reporter may be blocked)
-  const { data: gemRow } = await sc
-    .from("hidden_gems")
-    .select("id, status")
-    .eq("id", id)
-    .maybeSingle();
+  // Preferences on a typed item cannot fall through to a different source.
+  // Legacy callers keep Gem-first resolution. Moderation has its own dispatch.
+  const source = intent === "preference" ? parsed.data.sourceType : undefined;
+  const { data: storedGem, error: gemError } = source === "post"
+    ? { data: null, error: null }
+    : await sc.from("hidden_gems").select("id, status, visibility, moderation_status, submitted_by").eq("id", id).maybeSingle();
+  const gemRow = mayOpenGem(storedGem as any, user.id) ? storedGem : null; if (intent === "preference" && gemError) { // a gem this caller may not see is absent, as at GET /hidden-gems/:id. Blocks are not asked: who was blocked may still report
+    sendError(res, "degraded_unavailable", "Could not check this item. Please try again.");
+    return;
+  }
+  if (source === "gem" && !gemRow) {
+    sendError(res, "not_found", "Media item not found");
+    return;
+  }
 
   if (gemRow) {
     if (intent === "preference") {
@@ -1155,13 +1322,17 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { data: postRow } = await sc
+  const { data: postRow, error: postError } = await sc
     .from("posts")
     .select("id, status")
     .eq("id", id)
     .maybeSingle();
 
-  if (!postRow) { sendError(res, "not_found", "Media item not found"); return; }
+  if (intent === "preference" && postError) {
+    sendError(res, "degraded_unavailable", "Could not check this post. Please try again.");
+    return;
+  }
+  if (!postRow) { if (gemError || postError) sendError(res, "degraded_unavailable", "Could not check this item. Please try again."); else sendError(res, "not_found", "Media item not found"); return; }
 
   if (intent === "gem_place_mismatch") {
     sendError(res, "invalid_payload", `Unsupported reason: ${reason}`);
@@ -1238,6 +1409,7 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
 // ── GET /api/media/feed ───────────────────────────────────────────────────────
 
 router.get("/media/feed", asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control","private, no-store");
   // Route to the grid handler when mode=grid
   if (req.query.mode === "grid") {
     return handleGridFeed(req, res);
@@ -1274,12 +1446,49 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   }
 
   // ── Decode cursor ──────────────────────────────────────────────────────────
-  const cursor = cursorToken ? decodeCursor(cursorToken) : null;
-  if (cursorToken && !cursor) {
+  const watchStage24 = await isWatchStage24RankingEnabled(sc);
+  const useFrozenWatch = await isFlagEnabled(sc, "roam_v2_for_you_enabled");
+  const useRoamOrder =
+    feedType === "for_you" && !watchStage24 && useFrozenWatch;
+  const city = parsed.data.planningCity?.trim().toLowerCase() ?? null,
+    trip = parsed.data.planningTrip ?? null;
+  const choice =
+    useRoamOrder && city
+      ? await sc.rpc("roam_watch_trip_choice", {
+          actor: user.id,
+          watch_session: sessionId,
+          op: "read",
+          chosen_city: city,
+          chosen_trip: trip,
+        })
+      : null;
+  if (
+    useRoamOrder &&
+    (trip || city) &&
+    (!choice?.data?.selection || choice.error)
+  ) {
+    sendError(res, "invalid_payload", "Review the Watch planning choice again");
+    return;
+  }
+  const scope: WatchScope = {
+    surface: "watch",
+    feedType,
+    stage24: watchStage24,
+    session: sessionId,
+    city,
+    trip,
+    selection: choice?.data?.selection?.selectedAt ?? null,
+  };
+  const frozen =
+    useFrozenWatch && cursorToken
+      ? await watchSlate(sc, user.id, scope, cursorToken, null)
+      : null;
+  const cursor =
+    !useFrozenWatch && cursorToken ? decodeCursor(cursorToken) : null;
+  if (cursorToken && !(useFrozenWatch ? frozen : cursor)) {
     sendError(res, "invalid_payload", "Invalid cursor");
     return;
   }
-
   // ── Resolve viewer context ─────────────────────────────────────────────────
   // Fetch followed creator IDs (for following feed), viewer country, and viewer
   // date-of-birth in parallel. Country and age are used for SQL-level pre-filters
@@ -1330,72 +1539,102 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
     })(),
   ]);
 
-  if (watchFailed.has("user_follows")) { sendError(res, "degraded_unavailable", "Could not load who you follow. Please try again."); return; } if (feedType === "following" && followedCreatorIds.size === 0) { // census-media §47: an unread follow graph is not "caught up"
+  if (watchFailed.has("user_follows")) { sendError(res, "degraded_unavailable", "Could not load who you follow. Please try again."); return; } if (!useFrozenWatch && feedType === "following" && followedCreatorIds.size === 0) { // census-media §47: an unread follow graph is not "caught up"
     res.json({ items: [], nextCursor: null, sessionId });
     return;
   }
 
   // ── Fetch candidates ───────────────────────────────────────────────────────
-  // Fetch more than `limit` to account for eligibility filtering
-  const candidateLimit = Math.min(limit * 5, 200);
+  // Keep the supplied Roam slate stable for the lifetime of a cursor.
+  const candidateLimit = Math.min(limit * 5, 200); const choices = feedType === "for_you" ? await choicesForRecommendations(sc, user.id) : undefined;
 
   // NOTE: These select strings compose constants and are intentionally
   // not static literals — they are listed in UNRESOLVED_ALLOWLIST in
   // checkWritePathColumns.ts. All columns are verified against the live schema.
-  const feedSelect = `${FEED_POST_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}), profiles!author_id(${PROFILE_COLUMNS})`;
-  let query = sc
-    .from("posts")
-    .select(feedSelect)
-    .eq("status", "active")
-    // Watch feed is video-only: never surface image-only posts to a video renderer.
-    .eq("has_video", true)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(candidateLimit);
+  let page: MediaCandidate[];
+  let nextCursor: string | null;
+  const stage24Features = new Map<string, Record<string, number>>();
+  let rankedResults: MediaRankedItem<RankingMediaFeedItem>[] = [];
+  let storeRanking = false;
+  if (useFrozenWatch && (feedType === "following" || frozen)) {
+    try {
+      const viewer: ViewerCtx = { viewerUserId: user.id, followedCreatorIds, feedType, viewerCountry, viewerAge, choices,
+        viewerTripIds: feedType === "following" ? await loadViewerTripIds(sc, user.id) : undefined };
+      ({ page, nextCursor } = await readCatalogPage(sc, scope, frozen, limit, viewer, feedType === "following" ? "following" : "videos"));
+    } catch (err) {
+      req.log.warn({ err }, "Watch catalog unavailable");
+      sendError(res, "degraded_unavailable", "Could not load this view. Please try again.");
+      return;
+    }
+  } else {
+  const watchViewerTripIds = feedType === "following" ? await loadViewerTripIds(sc, user.id) : undefined;
+  let eligible: MediaCandidate[];
+  let candidates: MediaCandidate[];
+  if (useFrozenWatch) {
+    try {
+      const catalog = await readCatalogPage(sc, scope, null, Infinity, {
+        viewerUserId: user.id, followedCreatorIds, feedType, viewerCountry, viewerAge, choices,
+      }, "videos");
+      candidates = eligible = catalog.page;
+    } catch (err) {
+      req.log.warn({ err }, "Watch catalog unavailable");
+      sendError(res, "degraded_unavailable", "Could not load this view. Please try again.");
+      return;
+    }
+  } else {
+    let query = sc
+      .from("posts")
+      .select(feedSelect)
+      .eq("status", "active")
+      // Watch feed is video-only: never surface image-only posts to a video renderer.
+      .eq("has_video", true)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(candidateLimit);
 
-  // Visibility constraint
-  if (feedType === "for_you") {
-    query = query.eq("visibility", "public");
-  } else if (feedType === "following") {
-    // Following feed: public OR private posts from followed creators
-    query = query.in("author_id", [...followedCreatorIds]);
-  }
+    // Visibility constraint
+    if (feedType === "for_you") {
+      query = query.eq("visibility", "public");
+    } else if (feedType === "following") {
+      // Following feed: public OR private posts from followed creators
+      query = query.in("author_id", [...followedCreatorIds]);
+    }
 
-  // Note: geo_restriction and age_restriction_* columns are not present in the
-  // live schema yet — filterEligibleMediaCandidates skips those gates when the
-  // fields are absent (fail-open for now).
+    // Note: geo_restriction and age_restriction_* columns are not present in the
+    // live schema yet — filterEligibleMediaCandidates skips those gates when the
+    // fields are absent (fail-open for now).
 
-  // Apply cursor filter for stable pagination
-  if (cursor) {
-    query = applyCursorFilter(query, cursor);
-  }
 
-  const { data: rawCandidates, error: fetchError } = await query;
-  if (fetchError) {
-    req.log.error({ err: fetchError }, "media/feed candidates query failed");
-    sendError(res, "db_error", fetchError.message);
-    return;
-  }
+    // Apply cursor filter for stable pagination
+    if (cursor) {
+      query = applyCursorFilter(query, cursor);
+    }
 
-  const candidates = (rawCandidates as MediaCandidate[]) ?? [];
+    const { data: rawCandidates, error: fetchError } = await query;
+    if (fetchError) {
+      req.log.error({ err: fetchError }, "media/feed candidates query failed");
+      sendError(res, "db_error", fetchError.message);
+      return;
+    }
 
-  // ── Eligibility filter ─────────────────────────────────────────────────────
-  // See the grid path above: trip membership gates trip_only items, which only
-  // the following feed can reach, so for_you skips the query. Once per request.
-  const watchViewerTripIds = feedType === "following"
-    ? await loadViewerTripIds(sc, user.id)
-    : undefined;
+    candidates = (await withPlaceWords(sc, (rawCandidates as MediaCandidate[]) ?? [], user.id)).map((row) => postRowForViewer(row, user.id)); // a hidden place: no place from here on, so its town does not decide its rank either
 
-  const { eligible, blockFetchFailed, failedSource: watchGateSource, softFailedSources: watchSoftFailed } = await filterEligibleMediaCandidates(
-    candidates,
-    { viewerUserId: user.id, feedType, followedCreatorIds, viewerCountry, viewerAge, viewerTripIds: watchViewerTripIds },
-    sc,
-  ); for (const src of watchSoftFailed ?? []) watchFailed.note(src); // census-media §47: a mute or hide gate that was OFF is named
+    // ── Eligibility filter ─────────────────────────────────────────────────────
+    // See the grid path above: trip membership gates trip_only items, which only
+    // the following feed can reach, so for_you skips the query. Once per request.
+    const { eligible: admitted, blockFetchFailed, failedSource: watchGateSource, softFailedSources: watchSoftFailed } = await filterEligibleMediaCandidates(
+      candidates,
+      { viewerUserId: user.id, feedType, followedCreatorIds, viewerCountry, viewerAge, viewerTripIds: watchViewerTripIds, choices },
+      sc,
+    ); for (const src of watchSoftFailed ?? []) watchFailed.note(src); // census-media §47: a mute or hide gate that was OFF is named
 
-  if (blockFetchFailed) {
-    req.log.warn({ userId: user.id }, "media/feed: block-state unknown — returning empty feed");
-    res.json({ items: [], nextCursor: null, sessionId, failedSources: [watchGateSource ?? "blocks"] }); // census-media §47: fail-closed AND said — not "nothing to watch"
-    return;
+    if (blockFetchFailed) {
+      req.log.warn({ userId: user.id }, "media/feed: block-state unknown — returning empty feed");
+      res.json({ items: [], nextCursor: null, sessionId, failedSources: [watchGateSource ?? "blocks"] }); // census-media §47: fail-closed AND said — not "nothing to watch"
+      return;
+    }
+
+    eligible = admitted;
   }
 
   // ── Mutes (load separately for ranking context) ────────────────────────────
@@ -1429,10 +1668,10 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   } catch (err) { watchFailed.note("rank_events", err); }
 
   // ── Load media ranking flags + signals ────────────────────────────────────
-  const watchStage24Read = isWatchStage24RankingEnabled(sc); const [mediaFlags, mediaSignalsMap, creatorSignalsMap, placeAffinities] = await Promise.all([
+  const [mediaFlags, mediaSignalsMap, creatorSignalsMap, placeAffinities] = await Promise.all([
     loadMediaRankingFlags(sc),
-    loadMediaSignals(sc, eligible.map((c) => c.id)),
-    loadCreatorSignals(sc, [...new Set(eligible.map((c) => c.author_id).filter(Boolean))]),
+    batchMap(eligible.map(c => c.id), ids => loadMediaSignals(sc, ids)),
+    batchMap([...new Set(eligible.map(c => c.author_id).filter(Boolean))], ids => loadCreatorSignals(sc, ids)),
     // Build place-affinity map so scoreCandidate can fire the ×1.15 boost for
     // places the viewer has visited ≥ PLACE_ENGAGEMENT_BOOST_THRESHOLD times.
     buildPlaceAffinities(sc, user.id, nowMs),
@@ -1444,14 +1683,16 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   if (mediaFlags.featuredBoostEnabled && eligible.length > 0) {
     try {
       const sevenDaysAgo = new Date(nowMs - 7 * 24 * 60 * 60 * 1000).toISOString();
+      for (let start = 0; start < eligible.length; start += 64) {
       const { data: featuredRows, error: featuredErr } = await sc
         .from("portava_featured")
         .select("post_id, category, featured_at")
         .eq("status", "live")
-        .in("post_id", eligible.map((c) => c.id))
+        .in("post_id", eligible.slice(start, start + 64).map(c => c.id))
         .gte("featured_at", sevenDaysAgo); if (featuredErr) watchFailed.note("portava_featured", featuredErr); // census-media §47: the boost is skipped, and that is said
       for (const r of (featuredRows as any[]) ?? []) {
         featuredMap.set(r.post_id as string, { featuredAt: r.featured_at as string, category: r.category as string });
+      }
       }
     } catch (err) { watchFailed.note("portava_featured", err); /* non-fatal: ranking boost skipped */ }
   }
@@ -1460,7 +1701,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   const uniquePlaceIds = [...new Set(
     eligible.map((c) => (c as any).canonical_place_id as string | null).filter(Boolean) as string[],
   )];
-  const bucketCountsMap = await loadBucketMap(sc, uniquePlaceIds);
+  const bucketCountsMap = await batchMap(uniquePlaceIds, ids => loadBucketMap(sc, ids));
 
   // ── Batch stamp counts for ranking likeCount signal ──────────────────────
   // posts.like_count is no longer updated by the unified stamp write path;
@@ -1472,11 +1713,8 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // posts.like_count. Now: an exact count per candidate (0 when it has none) or,
   // when content_stamps cannot be read, NO like term at all (null) — never the
   // cached counter — with content_stamps named in failedSources.
-  const rankingStampCounts = known(
-    await countRowsPerId(sc, "content_stamps", "entity_id", eligible.map((c) => c.id), (q: any) => q.eq("entity_type", "media")),
-    watchFailed,
-    "content_stamps",
-  );
+  const rankingStampCounts = await batchMap(eligible.map(c => c.id), async ids =>
+    known(await countRowsPerId(sc, "content_stamps", "entity_id", ids, q => q.eq("entity_type", "media")), watchFailed, "content_stamps") ?? new Map<string,number>());
 
   // ── Build ranking candidates (merge DB signals into candidate shape) ────────
   const rankCandidates: RankingMediaFeedItem[] = eligible.map((c) => {
@@ -1492,7 +1730,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
       city:     (c as any).location_city ?? null,
       category: (c as any).category ?? null,
       tags:     Array.isArray(c.tags) ? c.tags.map((t: string) => t.toLowerCase()) : [],
-      likeCount:  rankingStampCounts ? (rankingStampCounts.get(c.id) ?? 0) : null, // census-media §47: exact, or no term — never posts.like_count
+      likeCount:  rankingStampCounts.get(c.id) ?? null, // census-media §47: exact, or no term — never posts.like_count
       joinCount:  0,
       featuredAt: featuredEntry?.featuredAt ?? null,
       featuredByPortava: featuredEntry?.category ?? null,
@@ -1539,7 +1777,8 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   const mediaSession: MediaSessionState = { creatorImpressions };
 
   // ── Rank via MediaFeedRankingService ───────────────────────────────────────
-  const watchStage24 = await watchStage24Read; const stage24Features = new Map<string, Record<string, number>>(); const rankedResults: MediaRankedItem<RankingMediaFeedItem>[] = watchStage24 ? [] : rankMediaFeed({ // census-media §34 (F2): ON = the §24 stage orders the page below; OFF (the seed) = exactly today
+  storeRanking = mediaFlags.rankingEnabled && !watchStage24;
+  rankedResults = watchStage24 ? [] : rankMediaFeed({ // census-media §34 (F2): ON = the §24 stage orders the page below; OFF (the seed) = exactly today
     candidates: rankCandidates,
     viewer: {
       userId:       user.id,
@@ -1551,7 +1790,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
     mode:         feedType === "for_you" ? "for_you" : "following",
     sessionState: mediaSession,
     flags:        mediaFlags,
-    bucketCounts: bucketCountsMap, boostWithheldAuthors: await loadBoostLiftWithheld(sc, mediaBoostLiftAuthors(rankCandidates, mediaFlags, undefined, nowMs)), // lead ruling D-24c: a messaging-restricted author (or one whose state cannot be read) gets no boost lift
+    bucketCounts: bucketCountsMap, boostWithheldAuthors: await loadBoostLiftWithheld(sc, mediaBoostLiftAuthors(rankCandidates, mediaFlags, undefined, nowMs)).then((held) => withPostLiftSwitchedOff(sc, held, rankCandidates.map((one) => one.authorId))), // lead ruling D-24c: a messaging-restricted author (or one whose state cannot be read) gets no boost lift
   });
 
   // Map ranked IDs back to candidate rows
@@ -1564,7 +1803,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // Applied after ranking so scoring is unaffected. PROFILE_COLUMNS already
   // includes is_private; read from the joined profiles data to skip an extra
   // round-trip.
-  const cappedSafe = await excludePrivateAuthorPosts(capped, user.id, sc, { profilesKey: "profiles" });
+  const cappedSafe = useFrozenWatch ? capped : await excludePrivateAuthorPosts(capped, user.id, sc, { profilesKey: "profiles" });
 
   // ── Apply limit + compute next cursor ─────────────────────────────────────
   // IMPORTANT: The cursor must advance past ALL candidates fetched in this
@@ -1576,14 +1815,41 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // Correct contract: nextCursor points to the DB position of the last
   // candidate fetched. The next page query starts after that position,
   // ensuring zero overlap with any item fetched in this round.
-  const page = cappedSafe.slice(0, limit);
+  const ranked =
+    useRoamOrder
+      ? await orderLiveForYou(
+          sc,
+          user.id,
+          cappedSafe,
+          nowMs,
+          sessionId,
+          city,
+          trip,
+        )
+      : cappedSafe, ordered = choices ? liftLanguages(ranked, (row) => row["original_language"], choices) : ranked;
+  const snapshot =
+    (useFrozenWatch && ordered.length > limit
+      ? await watchSlate(
+          sc,
+          user.id,
+          scope,
+          null,
+          ordered.map((c) => c.id),
+        )
+      : null);
+  const segment = snapshot
+    ? await readCatalogPage(sc,scope,snapshot,limit,{viewerUserId:user.id,followedCreatorIds,feedType,viewerCountry,viewerAge,choices},"videos")
+    : null;
+  page = segment?.page ?? ordered.slice(0, limit);
   // Use the last RAW CANDIDATE (by DB order) as the cursor anchor so the
   // next page begins after all candidates evaluated this round.
   const lastFetched = candidates[candidates.length - 1];
-  const nextCursor = lastFetched && candidates.length >= candidateLimit
-    ? encodeCursor({ created_at: lastFetched.created_at, id: lastFetched.id })
-    : null;
-
+  nextCursor = useFrozenWatch
+    ? (segment?.nextCursor ?? null)
+    : lastFetched && candidates.length >= candidateLimit
+      ? encodeCursor({ created_at: lastFetched.created_at, id: lastFetched.id })
+      : null;
+  }
   // ── Hydration ──────────────────────────────────────────────────────────────
   // Batch-fetch viewer state for all page items
   const pageIds = page.map((c) => c.id);
@@ -1714,7 +1980,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
       supabaseUrl,
       apiBaseUrl,
       linkedEntity: linkedEntityMap.get(c.id) ?? null,
-      resolvedLocation: protectedFeedLocation(c, feedGemCtx, user.id),
+      resolvedLocation: protectedFeedLocation(c, feedGemCtx, user.id), ...(feedType === "for_you" && c.author_id !== user.id ? { feedback: feedbackOf(c.category, c.content) } : {}), // Following and one's own are never left out, so nothing is offered there
     });
   });
 
@@ -1753,7 +2019,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
       }
 
       // Store ranking snapshots for "Why This?" (fire-and-forget with warning on failure)
-      if (mediaFlags.rankingEnabled && !watchStage24) {
+      if (storeRanking) {
         const pageRanked = page.map((c) => rankedById.get(c.id)).filter(
           (r): r is NonNullable<typeof r> => r !== undefined,
         );
@@ -1783,6 +2049,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
 // ── GET /api/media/:id ────────────────────────────────────────────────────────
 
 router.get("/media/:id", asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control","private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
@@ -1799,7 +2066,7 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { data: row, error } = await sc
+  const { data: found, error } = await sc
     .from("posts")
     .select(`${FEED_POST_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}), profiles!author_id(${PROFILE_COLUMNS})`)
     .eq("id", id)
@@ -1810,12 +2077,12 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  if (!row) {
+  if (!found) {
     sendError(res, "not_found", "Media item not found");
     return;
   }
 
-  const authorId = (row as any).author_id as string | undefined; const singleFailed = new FailedSources(req.log, "media item"); // census-media §47: every read below that fails is named in failedSources
+  const [row] = await withPlaceWords<any>(sc, [found], user.id), authorId = (row as any).author_id as string | undefined; const singleFailed = new FailedSources(req.log, "media item"); // census-media §47: every read below that fails is named in failedSources
 
   // ── Resolve relationship BEFORE eligibility ────────────────────────────────
   // Eligibility for private-profile posts depends on whether the viewer follows
@@ -1874,20 +2141,20 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
   // A post by a private-profile author that the viewer follows must pass
   // "following" eligibility (not "for_you" which requires public visibility).
   const candidate = row as MediaCandidate;
-  const singleItemFeedType = viewerFollowsAuthor ? "following" : "for_you";
-  // Same rule as the feed paths: without this a genuine trip member would get a
-  // 404 on a single trip_only item, because the visibility gate fails closed
-  // when viewerTripIds is absent. for_you never reaches trip_only, so skip it.
-  const singleItemViewerTripIds = singleItemFeedType === "following"
-    ? await loadViewerTripIds(sc, user.id)
+  const opens = await readPostAccess(sc, user.id, row as any); // the question of the post's own page: the crew of a trip need not follow the author, and nobody opens the post of a suspended account
+  if (opens === "closed") { sendError(res, "not_found", "Media item not found"); return; } if (opens === "unreadable") { sendError(res, "degraded_unavailable", "Could not check whether you can see this item. Please try again."); return; }
+  const singleItemFeedType = viewerFollowsAuthor || authorId === user.id || (row as any).visibility === "trip_only" ? "following" : "for_you"; // one's own item opens whatever its audience, and nobody follows themselves
+  // The visibility gate fails closed on a trip_only item when viewerTripIds is absent. It does not ask for one's own item, so a failing trip read must not close that.
+  const singleItemViewerTripIds = singleItemFeedType === "following" && authorId !== user.id
+    ? await loadViewerTripIds(sc, user.id).catch((err) => { req.log.warn({ err, id }, "media item: the viewer's trips could not be read"); return null; })
     : undefined;
-
+  if (singleItemViewerTripIds === null) { sendError(res, "degraded_unavailable", "Could not check whether you can see this item. Please try again."); return; }
   const { eligible, blockFetchFailed } = await filterEligibleMediaCandidates(
     [candidate],
     {
       viewerUserId: user.id,
       feedType: singleItemFeedType,
-      followedCreatorIds: followedIds,
+      followedCreatorIds: singleItemFeedType === "following" && authorId ? new Set<string>([authorId]) : followedIds,
       viewerTripIds: singleItemViewerTripIds,
     },
     sc,
@@ -2047,7 +2314,7 @@ router.post("/media/:id/view", asyncHandler(async (req, res) => {
       if (follow.error) throw new Error("access unavailable");
       allowed = !!follow.data;
     } else if (visibility === "trip_only") {
-      allowed = !!postRow.trip_id && await isAcceptedTripMember(sc, postRow.trip_id, user.id);
+      allowed = !!postRow.trip_id && await isLiveTripMember(sc, postRow.trip_id, user.id);
     }
     // private is owner-only; self views were already rejected above. Unknown
     // visibility never grants access. Following does not grant private access.
@@ -2106,7 +2373,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Resolve the media kind AND enforce access control:
  *   - The item must be active (status = 'active').
  *   - Neither party may have blocked the other.
- *   - Private posts are only visible to the author or approved followers.
+ *   - A post opens for whom its own page (GET /posts/:postId) opens.
  *
  * Returns the resolved kind, or null when the item is not found / not accessible.
  */
@@ -2118,9 +2385,9 @@ async function verifyMediaAccess(
   // ── Try posts first (most common path) ────────────────────────────────────
   const { data: postRow, error: postReadErr } = await sc
     .from("posts")
-    .select("id, author_id, status, visibility, trip_id")
+    .select("id, author_id, status, visibility, trip_id, post_status")
     .eq("id", id)
-    .maybeSingle(); if (postReadErr) return "unreadable";
+    .maybeSingle(); if (postReadErr) return "unreadable"; if (postRow && (postRow as any).author_id !== viewerUserId && !isPostPublished(postRow as any)) return null; // not out: its author only, as GET /posts/:postId
 
   if (postRow && (postRow as any).status === "active") {
     const authorId: string = (postRow as any).author_id;
@@ -2134,12 +2401,12 @@ async function verifyMediaAccess(
     const pair = await readPairExclusion(sc, viewerUserId, authorId);
     if (!pair.ok) return "unreadable"; if (isExcluded(pair, authorId)) return null; // §47: still refused when unread — as "could not check", not "not found"
 
-    // Visibility check — a private post requires follow or ownership.
-    // ("friends" used to be tested here too. `posts.visibility` is the enum
-    // `post_visibility` — public | trip_only | private | followers_only — so no
-    // row can ever hold it and the branch could never fire. Removed with the
-    // PATCH schema that was the only thing trying to write it.)
-    if (visibility === "private" && authorId !== viewerUserId) {
+    // Visibility check, as on the post's own page (lib/postVisibility.ts): a private
+    // post is its author's alone, one for followers needs a follow. It used to be a
+    // follow for "private" and nothing for "followers_only", so a follower read the
+    // comments of a private post, and everybody those of a post for followers.
+    if (visibility === "private" && authorId !== viewerUserId) return null;
+    if (visibility === "followers_only" && authorId !== viewerUserId) {
       const { data: followRow, error: followErr } = await sc
         .from("user_follows")
         .select("follower_id")
@@ -2151,7 +2418,7 @@ async function verifyMediaAccess(
 
     // trip_only posts require accepted trip membership (viewer or author)
     if (visibility === "trip_only" && authorId !== viewerUserId) {
-      if (!tripId || !(await isAcceptedTripMember(sc, tripId, viewerUserId))) return null;
+      if (!tripId || !(await isLiveTripMember(sc, tripId, viewerUserId))) return null;
     }
 
     // Private-ACCOUNT gate. The check above is about the POST's own visibility;
@@ -2160,15 +2427,15 @@ async function verifyMediaAccess(
     // lib/privacyFilter, which both media feeds apply and this resolver did not.
     // Without it, a stranger holding the id could read a private account's
     // comments and register likes/saves/shares/reactions against its media.
-    // Uses the SHARED helper rather than a second hand-rolled follow lookup, so
-    // there is one implementation of the rule. Costs nothing on the owner's own
-    // item (the helper short-circuits) and one profiles read otherwise.
-    const accountVisible = await excludePrivateAuthorPosts(
-      [{ author_id: authorId }],
-      viewerUserId,
-      sc,
-    );
-    if (accountVisible.length === 0) return null;
+    // Uses the SHARED helper of the post's page rather than a second hand-rolled
+    // lookup, so there is one implementation of the rule. It also refuses the posts
+    // of an account that is closed or suspended. One profiles read, and none for
+    // one's own item.
+    if (authorId !== viewerUserId) {
+      try {
+        if ((await filterCurrentPostAuthors(sc, viewerUserId, [{ author_id: authorId }], { throwOnUnavailable: true })).length === 0) return null;
+      } catch { return "unreadable"; }
+    }
 
     return { kind: "post", authorId };
   }
@@ -2176,11 +2443,11 @@ async function verifyMediaAccess(
   // ── Try hidden_gems ───────────────────────────────────────────────────────
   const { data: gemRow, error: gemReadErr } = await sc
     .from("hidden_gems")
-    .select("id, submitted_by, status")
+    .select("id, submitted_by, status, visibility, moderation_status")
     .eq("id", id)
     .maybeSingle(); if (gemReadErr) return "unreadable";
 
-  if (gemRow && (gemRow as any).status === "active") {
+  if (gemRow && (gemRow as any).status === "active" && gemVisibleTo(gemRow as any, viewerUserId)) {
     const submittedBy: string | null = (gemRow as any).submitted_by as string | null;
 
     // Block check for gems (only when submitted_by is set) — fail-closed on error.
@@ -2284,7 +2551,7 @@ router.post("/media/:id/react", asyncHandler(async (req, res) => {
 
 // Compat wrapper — proxies to content_stamps until mobile clients are migrated.
 // New code should use DELETE /stamps/media/:entityId.
-// Preserves verifyMediaAccess (existence + block) parity with the original unlike path.
+// Asks verifyMediaAccess only for the count: one's own like can be taken back from any item.
 router.delete("/media/:id/like", asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -2294,7 +2561,7 @@ router.delete("/media/:id/like", asyncHandler(async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client unavailable"); return; }
   const mediaAccess = await verifyMediaAccess(sc, id, user.id);
-  if (mediaAccess === "unreadable") { sendError(res, "degraded_unavailable", "Could not check access to this item. Please try again."); return; } if (!mediaAccess) { sendError(res, "not_found", "Media item not found"); return; } // census-media §47
+  if (mediaAccess === "unreadable") { sendError(res, "degraded_unavailable", "Could not check access to this item. Please try again."); return; } if (!mediaAccess) { await unstampEntity(sc, user.id, "media", id); res.json({ ok: true }); return; } // census-media §47. One's own like goes also from an item that has closed since, without the count: nothing is told about that item
   const { stampCount } = await unstampEntity(sc, user.id, "media", id);
   res.json({ ok: true, stampCount });
 }));
@@ -2362,7 +2629,7 @@ router.delete("/media/:id/save", asyncHandler(async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   const mediaAccess = await verifyMediaAccess(sc, id, user.id);
-  if (mediaAccess === "unreadable") { sendError(res, "degraded_unavailable", "Could not check access to this item. Please try again."); return; } if (!mediaAccess) { sendError(res, "not_found", "Media item not found"); return; } // census-media §47
+  if (mediaAccess === "unreadable") { sendError(res, "degraded_unavailable", "Could not check access to this item. Please try again."); return; } if (!mediaAccess) { if (await takeBackOwnSave(sc, user.id, id, req.log)) res.json({ saved: false, mediaId: id }); else sendError(res, "db_error", "The save could not be removed. Please try again."); return; } // census-media §47. One's own save goes also from an item that has closed since, without the count: nothing is told about that item
 
   if (mediaAccess.kind === "post") {
     const unfiled = await removeFromOwnCollections(sc, user.id, "post", id); if (!unfiled.ok) { req.log.error({ err: unfiled.error }, "collection unfile failed"); sendError(res, "db_error", unfiled.error); return; } const { error } = await sc // a saved post leaves its collections too (lib/collectionUnfile.ts)
@@ -2534,7 +2801,7 @@ router.patch("/media/:id", asyncHandler(async (req, res) => {
     .eq("id", id);
 
   if (error) { req.log.error({ err: error }, "media visibility patch failed"); sendError(res, "db_error", error.message); return; }
-
+  await syncPostPlace(sc, id); // who may see the post changed, so its place joins the shared list or leaves it (lib/places/postPlace)
   res.json({ ok: true, mediaId: id, visibility: parsed.data.visibility });
 }));
 
@@ -2556,30 +2823,80 @@ router.delete("/media/:id", asyncHandler(async (req, res) => {
     .from("posts")
     .select("id, author_id, status")
     .eq("id", id)
-    .maybeSingle(); if (deleteReadErr) { req.log.error({ err: deleteReadErr }, "media delete: post read failed"); sendError(res, "db_error", deleteReadErr.message); return; } // census-media §47: an unread post is not "not found"
+    .maybeSingle(); if (deleteReadErr) { req.log.error({ err: deleteReadErr }, "media delete: post read failed"); sendError(res, "degraded_unavailable", "We could not read this item, so nothing was removed. Please try again shortly."); return; } // census-media §47: an unread post is not "not found"
 
   if (postRow) {
     if ((postRow as any).author_id !== user.id) { sendError(res, "not_found", "Media item not found"); return; } // census-media §28.13: a stranger gets what a missing id gets (was: sendError(res, "forbidden", "Only the owner can delete this post"); return; })
-    const { error } = await sc.from("posts").update({ status: "deleted" }).eq("id", id);
-    if (error) { req.log.error({ err: error }, "post delete failed"); sendError(res, "db_error", error.message); return; }
+    const { error } = await sc.from("posts").update({ status: "deleted", deleted_at: new Date().toISOString(), updated_by: user.id }).eq("id", id);
+    if (error) { req.log.error({ err: error }, "post delete failed"); sendError(res, "db_error", error.message); return; } await syncPostPlace(sc, id); // the place only this post had added goes with it
     res.json({ ok: true, mediaId: id, deleted: true });
     return;
   }
 
-  // Try hidden_gems
-  const { data: gemRow, error: deleteGemReadErr } = await sc
-    .from("hidden_gems")
-    .select("id, submitted_by")
-    .eq("id", id)
-    .maybeSingle(); if (deleteGemReadErr) { req.log.error({ err: deleteGemReadErr }, "media delete: gem read failed"); sendError(res, "db_error", deleteGemReadErr.message); return; } // §47
-
-  if (!gemRow) { sendError(res, "not_found", "Media item not found"); return; }
-  if ((gemRow as any).submitted_by !== user.id) { sendError(res, "not_found", "Media item not found"); return; } // census-media §28.13 (was: "forbidden", "Only the owner can delete this item")
-
-  const { error } = await sc.from("hidden_gems").update({ status: "deleted" }).eq("id", id);
-  if (error) { req.log.error({ err: error }, "hidden_gem delete failed"); sendError(res, "db_error", error.message); return; }
+  // Try hidden_gems. The row is kept and marked: hidden_gem_status has no label for
+  // a removed gem (services/hiddenGems/gemWithdrawal.ts). Pressing it again is a success.
+  const removal = await withdrawGem(sc, id, user.id);
+  if (removal === "unreadable") { sendError(res, "degraded_unavailable", "We could not read this gem, so nothing was removed. Please try again shortly."); return; } // §47
+  // census-media §28.13: somebody else's gem gets what a missing id gets (was: "forbidden", "Only the owner can delete this item")
+  if (removal === "absent") { sendError(res, "not_found", "Media item not found"); return; }
+  if (removal === "not_stored") { sendError(res, "db_error"); return; }
 
   res.json({ ok: true, mediaId: id, deleted: true });
 }));
 
 export default router;
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { choicesForRecommendations, feedbackOf, keepRecommendations, liftLanguages, recommendedGem } from "../lib/recommendationChoices.js";
+
+/** Remove one's own save of an item that does not open any more. It may have been a post or a gem, so both are asked. */
+async function takeBackOwnSave(sc: any, userId: string, id: string, log: Parameters<typeof recountPostCounter>[3]): Promise<boolean> {
+  const unfiled = await removeFromOwnCollections(sc, userId, "post", id);
+  if (!unfiled.ok) { log?.error?.({ err: unfiled.error }, "collection unfile failed"); return false; }
+  const { error: postErr } = await sc.from("post_saves").delete().eq("user_id", userId).eq("post_id", id);
+  if (postErr) { log?.error?.({ err: postErr }, "post_saves delete failed"); return false; }
+  const { error: gemErr } = await sc.from("hidden_gem_saves").delete().eq("user_id", userId).eq("gem_id", id);
+  if (gemErr) { log?.error?.({ err: gemErr }, "hidden_gem_saves delete failed"); return false; }
+  await recountPostCounter(sc, id, "save", log); // the stored count follows; it is not answered
+  return true;
+}
+
+/**
+ * The gems of a page whose submitter is not suspended, banned or otherwise closed.
+ * The catalog function asks only the account status, where neither of the two stands.
+ * One's own stay, and so do gems nobody is named on. `null`: the accounts could not be read.
+ */
+async function gemsOfOpenSubmitters<T extends { submitted_by?: unknown }>(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, viewerId: string, rows: T[], log: Parameters<typeof askOwners>[3],
+): Promise<T[] | null> {
+  const accounts = await askOwners(sc, viewerId, rows.flatMap((g) => typeof g.submitted_by === "string" ? [g.submitted_by] : []), log, "gems feed");
+  return accounts.unreadable ? null : rows.filter((g) => typeof g.submitted_by !== "string" || accounts.isOpen(g.submitted_by));
+}
+import { askOwners } from "../lib/contentOwnerAccounts.js";
+
+/**
+ * For the older gems list: nothing of somebody the reader muted, and of a private account
+ * only what somebody they follow added. The catalog function asks both by itself. What a
+ * read that failed would have decided is left out, and the read is named in the answer.
+ */
+async function gemsForThisReader<T extends { submitted_by?: unknown }>(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, readerId: string, rows: T[], failed: FailedSources,
+): Promise<T[]> {
+  const others = [...new Set(rows.flatMap((g) => typeof g.submitted_by === "string" && g.submitted_by !== readerId ? [g.submitted_by] : []))];
+  if (others.length === 0) return rows;
+  const closed = new Set<string>();
+  const mutes = await readMuteExclusions(sc, readerId);
+  if (!mutes.ok) failed.note("user_mutes", mutes.reason);
+  for (const by of others) if (!mutes.ok || mutes.ids.has(by)) closed.add(by);
+
+  const { data: hidden, error: privacyError } = await sc.from("profiles").select("id").in("id", others).eq("is_private", true);
+  if (privacyError) { failed.note("profiles", privacyError); for (const by of others) closed.add(by); }
+  const privateIds = ((hidden ?? []) as Array<{ id: string }>).map((p) => p.id);
+  if (privateIds.length > 0) {
+    const { data: followed, error: followsError } = await sc.from("user_follows").select("following_id").eq("follower_id", readerId).in("following_id", privateIds);
+    if (followsError) failed.note("user_follows", followsError);
+    const follows = new Set(((followed ?? []) as Array<{ following_id: string }>).map((f) => f.following_id));
+    for (const by of privateIds) if (!follows.has(by)) closed.add(by);
+  }
+  return rows.filter((g) => typeof g.submitted_by !== "string" || !closed.has(g.submitted_by));
+}

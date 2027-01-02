@@ -11,33 +11,32 @@
  * when the read succeeded and held nothing.
  */
 import React, { useCallback, useState } from 'react';
-import {
-  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, RefreshControl,
-} from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { View, Text, Pressable, ActivityIndicator, StyleSheet, RefreshControl } from 'react-native';
+import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Inbox, CalendarClock, MapPin, CalendarCheck } from 'lucide-react-native';
+import { ChevronRight, Inbox } from 'lucide-react-native';
 import {
   getMyMeetupInvites, rsvpMeetup, type MeetupInvite, type RsvpStatus,
 } from '../../src/services/meetups.ts';
 import { splitMeetupInbox } from '../../src/lib/meetupInvites.ts';
-import { Avatar } from '../../src/components/ui.tsx';
-import { color, space, radius, type as t, shadow } from '../../src/theme/tokens.ts';
+import { showMeetupDay, showMeetupTime } from '../../src/lib/meetupTime.ts';
+import { FAULT_ON_INK } from '../../src/components/events/HostKit.tsx';
+import { PAGE_EDGE, PillButton } from '../../src/components/events/EventKit.tsx';
+import { InviteTicket, answerRow } from '../../src/components/events/InviteTicket.tsx';
+import { ListFault, ListHeading, ListPage, ListWaiting } from '../../src/components/events/ListKit.tsx';
+import { MeetupDay } from '../../src/components/meetups/MeetupDay.tsx';
+import { rowText } from '../../src/components/events/EventRow.tsx';
+import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
+import { brand } from '../../src/theme/brand.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 
 const BLOCK_LABEL: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late: 'Late' };
 
 function whenLine(m: NonNullable<MeetupInvite['meetup']>): string {
-  if (m.startsAt) {
-    const d = new Date(m.startsAt);
-    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-      + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
+  const start = showMeetupDay(m.startsAt);
+  if (start) return `${start} · ${showMeetupTime(m.startsAt)}`;
   const block = m.timeBlock ? BLOCK_LABEL[m.timeBlock] ?? m.timeBlock : null;
-  if (m.approximateDate) {
-    const d = new Date(`${m.approximateDate}T12:00:00`);
-    const day = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-    return block ? `${day} · ${block}` : day;
-  }
+  const day = showMeetupDay(m.approximateDate);
+  if (day) return block ? `${day} · ${block}` : day;
   return block ? `${block} · time being voted on` : 'Time being voted on';
 }
 
@@ -59,7 +58,7 @@ export default function MeetupInvitesScreen() {
     if (isRefresh) setRefreshing(true); else setLoading(true);
     setError(null);
     const res = await getMyMeetupInvites();
-    if (!res.ok || !Array.isArray(res.data?.invites)) setError(res.message ?? "We couldn't load your meetup invites.");
+    if (!res.ok || !Array.isArray(res.data?.invites)) setError(errorCopy(res.message, "We couldn't load your meetup invites."));
     else setInvites(res.data!.invites);
     setLoading(false);
     setRefreshing(false);
@@ -73,7 +72,7 @@ export default function MeetupInvitesScreen() {
     setRowError(null);
     const res = await rsvpMeetup(invite.meetupId, status);
     setBusy(null);
-    if (!res.ok) { setRowError({ id: invite.inviteId, message: res.message ?? 'Your answer was not saved. Please try again.' }); return; }
+    if (!res.ok) { setRowError({ id: invite.inviteId, message: errorCopy(res.message, 'Your answer was not saved. Please try again.', UNCONFIRMED_CHANGE) }); return; }
     setInvites((prev) => prev.filter((i) => i.inviteId !== invite.inviteId));
     if (status !== 'declined') router.push(`/meetup/${invite.meetupId}` as any);
   }
@@ -81,123 +80,81 @@ export default function MeetupInvitesScreen() {
   const { pending, confirmations } = splitMeetupInbox(invites);
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Meetup Invites</Text>
-        {pending.length > 0 && (
-          <View style={styles.badge}><Text style={styles.badgeText}>{pending.length}</Text></View>
-        )}
-      </View>
-
+    <ListPage
+      top={insets.top}
+      bottom={insets.bottom + 40}
+      onBack={() => returnToPreviousScreen('/meetups')}
+      lead={pending.length > 0 ? `${pending.length} meetup` : 'Meetup'}
+      accent={pending.length === 1 ? 'invite' : 'invites'}
+      label={pending.length > 0 ? `Meetup Invites, ${pending.length}` : 'Meetup Invites'}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={brand.orange} />}
+    >
       {loading ? (
-        <View style={styles.center} testID="meetup-invites-loading"><ActivityIndicator color={color.signal} /></View>
+        <ListWaiting photo={false} testID="meetup-invites-loading" />
       ) : error ? (
-        <View style={styles.center} testID="meetup-invites-error">
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={() => load()} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel="Retry">
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
-        </View>
+        <ListFault testID="meetup-invites-error" onRetry={() => load()}>{error}</ListFault>
       ) : invites.length === 0 ? (
-        <View style={styles.center} testID="meetup-invites-empty">
-          <Inbox size={40} color={color.faint} />
-          <Text style={styles.emptyTitle}>No meetup invites</Text>
-          <Text style={styles.emptySub}>When a friend invites you to a meetup, it shows up here.</Text>
+        <View style={styles.empty} testID="meetup-invites-empty">
+          <EmptyState icon={Inbox} title="No meetup invites" description="When a friend invites you to a meetup, it shows up here." />
         </View>
       ) : (
-        <ScrollView
-          contentContainerStyle={styles.list}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={color.signal} />}
-        >
+        <>
           {pending.map((inv) => {
             const m = inv.meetup;
             const isBusy = busy === inv.inviteId;
             return (
-              <View key={inv.inviteId} style={styles.card} testID={`meetup-invite-${inv.inviteId}`}>
-                <View style={styles.inviterRow}>
-                  <Avatar uri={inv.creator?.avatarUrl ?? ''} size={28} />
-                  <Text style={styles.inviterText}>
-                    <Text style={styles.inviterName}>{inviterName(inv.creator)}</Text> invited you to a meetup
-                  </Text>
-                </View>
-                {m && (
-                  <Pressable onPress={() => router.push(`/meetup/${m.id}` as any)} accessibilityRole="link">
-                    <Text style={styles.title} numberOfLines={2}>{m.title}</Text>
-                    <View style={styles.metaRow}><CalendarClock size={12} color={color.mute} /><Text style={styles.metaText}>{whenLine(m)}</Text></View>
-                    {m.locationName ? <View style={styles.metaRow}><MapPin size={12} color={color.mute} /><Text style={styles.metaText} numberOfLines={1}>{m.locationName}</Text></View> : null}
-                  </Pressable>
-                )}
-                {rowError?.id === inv.inviteId ? <Text style={styles.rowError}>{rowError.message}</Text> : null}
-                <View style={styles.actions}>
-                  {isBusy ? <ActivityIndicator color={color.signal} /> : (
+              <InviteTicket
+                key={inv.inviteId}
+                testID={`meetup-invite-${inv.inviteId}`}
+                from={{ user: inv.creator, avatarUrl: inv.creator?.avatarUrl, name: inviterName(inv.creator) }}
+                line="invited you to a meetup"
+                title={m?.title}
+                when={m ? whenLine(m) : null}
+                place={m?.locationName}
+                onOpen={m ? () => router.push(`/meetup/${m.id}` as any) : undefined}
+                role="link"
+              >
+                {rowError?.id === inv.inviteId ? <Text accessibilityRole="alert" style={styles.rowError}>{rowError.message}</Text> : null}
+                <View style={[answerRow.row, styles.answers]}>
+                  {isBusy ? <ActivityIndicator accessible accessibilityLabel="Sending your answer" color={brand.paper} /> : (
                     <>
-                      <Pressable style={styles.goingBtn} onPress={() => answer(inv, 'going')} accessibilityRole="button" accessibilityLabel="Going">
-                        <Text style={styles.goingText}>Going</Text>
-                      </Pressable>
-                      <Pressable style={styles.otherBtn} onPress={() => answer(inv, 'maybe')} accessibilityRole="button" accessibilityLabel="Maybe">
-                        <Text style={styles.otherText}>Maybe</Text>
-                      </Pressable>
-                      <Pressable style={styles.otherBtn} onPress={() => answer(inv, 'declined')} accessibilityRole="button" accessibilityLabel="Can't go">
-                        <Text style={styles.otherText}>Can't go</Text>
-                      </Pressable>
+                      <PillButton label="Going" accessibilityLabel="Going" style={answerRow.third} onPress={() => answer(inv, 'going')} />
+                      <PillButton tone="raised" label="Maybe" accessibilityLabel="Maybe" style={answerRow.third} onPress={() => answer(inv, 'maybe')} />
+                      <PillButton tone="raised" label="Can't go" accessibilityLabel="Can't go" style={answerRow.third} onPress={() => answer(inv, 'declined')} />
                     </>
                   )}
                 </View>
-              </View>
+              </InviteTicket>
             );
           })}
 
-          {confirmations.length > 0 && <Text style={styles.sectionLabel}>Time confirmed</Text>}
+          {confirmations.length > 0 && <ListHeading>Time confirmed</ListHeading>}
           {confirmations.map((inv) => inv.meetup ? (
             <Pressable
               key={inv.inviteId}
-              style={[styles.card, styles.confirmCard]}
+              style={({ pressed }) => [styles.confirmed, pressed && styles.pressed]}
               onPress={() => router.push(`/meetup/${inv.meetupId}` as any)}
               accessibilityRole="link"
             >
-              <View style={styles.inviterRow}>
-                <CalendarCheck size={16} color={color.success} />
-                <Text style={styles.title} numberOfLines={1}>{inv.meetup.title}</Text>
+              <MeetupDay startsAt={inv.meetup.startsAt} approximateDate={inv.meetup.approximateDate} />
+              <View style={styles.confirmedWords}>
+                <Text style={rowText.title} numberOfLines={2}>{inv.meetup.title}</Text>
+                <Text style={rowText.when}>{whenLine(inv.meetup)}{inv.status === 'maybe' ? ' · you said maybe' : ''}</Text>
               </View>
-              <Text style={styles.metaText}>{whenLine(inv.meetup)}{inv.status === 'maybe' ? ' · you said maybe' : ''}</Text>
+              <ChevronRight size={22} color={brand.ink} strokeWidth={2.2} />
             </Pressable>
           ) : null)}
-        </ScrollView>
+        </>
       )}
-    </View>
+    </ListPage>
   );
 }
 
 const styles = StyleSheet.create({
-  container:   { flex: 1, backgroundColor: color.paper },
-  header:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, backgroundColor: color.paperRaised, gap: space.md },
-  backBtn:     { padding: 4 },
-  headerTitle: { ...t.title, color: color.ink, fontWeight: '800', flex: 1 },
-  badge:       { backgroundColor: color.signal, minWidth: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  badgeText:   { ...t.small, color: color.onInk, fontWeight: '700', fontSize: 11 },
-  center:      { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.md },
-  errorText:   { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn:    { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
-  retryText:   { ...t.small, color: color.onInk, fontWeight: '700' },
-  emptyTitle:  { ...t.title, color: color.ink, fontSize: 18, fontWeight: '800' },
-  emptySub:    { ...t.body, color: color.mute, textAlign: 'center' },
-  list:        { padding: space.lg, gap: space.md, paddingBottom: 130 },
-  card:        { backgroundColor: color.paperRaised, borderRadius: radius.lg, padding: space.lg, gap: space.sm, ...shadow.card },
-  confirmCard: { gap: 4 },
-  inviterRow:  { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  inviterText: { ...t.small, color: color.mute, flex: 1 },
-  inviterName: { fontWeight: '700', color: color.ink },
-  title:       { ...t.body, color: color.ink, fontWeight: '700', fontSize: 16, flexShrink: 1 },
-  metaRow:     { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  metaText:    { ...t.small, color: color.mute, flexShrink: 1 },
-  rowError:    { ...t.small, color: '#DC2626' },
-  actions:     { flexDirection: 'row', gap: space.sm, alignItems: 'center', minHeight: 36 },
-  goingBtn:    { flex: 1, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center' },
-  goingText:   { ...t.body, color: color.onInk, fontWeight: '700' },
-  otherBtn:    { flex: 1, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
-  otherText:   { ...t.body, color: color.mute, fontWeight: '600' },
-  sectionLabel:{ ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: space.sm },
+  empty:          { marginHorizontal: -PAGE_EDGE },
+  pressed:        { transform: [{ scale: 0.985 }], opacity: 0.88 },
+  answers:        { minHeight: 56, alignItems: 'center' },
+  rowError:       { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: FAULT_ON_INK },
+  confirmed:      { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  confirmedWords: { flex: 1, gap: 4 },
 });

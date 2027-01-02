@@ -10,15 +10,14 @@
  * Portava, both shown only while `local_guides_enabled` is on.
  */
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
+import { StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { BadgeCheck, CirclePause, Clock, LogIn, type LucideIcon } from 'lucide-react-native';
+import { Field, FormPage, GoOn } from '../../src/components/place/FormPage.tsx'; import { FieldInput, field } from '../../src/components/ui/formKit.tsx';
+import { PhotoPageLoading, PillButton, Words } from '../../src/components/place/PhotoPage.tsx'; import { PageProblem } from '../../src/components/place/PageProblem.tsx';
+import { TicketShape } from '../../src/components/ui/Ticket.tsx';
 import { applyForGuide, getGuideProfile } from '../../src/services/hiddenGems';
-import { useSession } from '../../src/context/SessionContext';
+import { useSession } from '../../src/context/SessionContext'; import { brand } from '../../src/theme/brand.ts';
 import {
   MAX_GUIDE_BIO,
   MAX_GUIDE_CITIES,
@@ -41,7 +40,8 @@ export default function BecomeGuideScreen() {
 
   // An active guide is told so instead of being shown the form. (The public
   // profile read answers only for ACTIVE guides; a pending applicant finds out
-  // on submit, which the route answers idempotently with their application.)
+  // on submit, which the route answers idempotently with their application. The
+  // same holds when the profile could not be read.)
   useEffect(() => {
     let alive = true;
     if (!userId) { setChecking(false); return; }
@@ -49,7 +49,7 @@ export default function BecomeGuideScreen() {
       if (!alive) return;
       if (g?.status === 'active') setOutcome('active');
       setChecking(false);
-    });
+    }).catch(() => { if (alive) setChecking(false); });
     return () => { alive = false; };
   }, [userId]);
 
@@ -70,130 +70,64 @@ export default function BecomeGuideScreen() {
     }
   };
 
-  const header = (
-    <View style={styles.header}>
-      <TouchableOpacity onPress={() => router.back()} style={styles.headerBack} accessibilityRole="button" accessibilityLabel="Back">
-        <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
-      </TouchableOpacity>
-      <Text style={styles.headerTitle}>Become a Local Guide</Text>
-      <View style={{ width: 30 }} />
-    </View>
-  );
+  const back = () => returnToPreviousScreen('/gems');
 
-  if (checking) {
-    return (
-      <SafeAreaView style={styles.root} edges={['top']}>
-        {header}
-        <View style={styles.center}><ActivityIndicator size="large" color="#4C8BF5" /></View>
-      </SafeAreaView>
-    );
-  }
-
-  if (!userId) {
-    return (
-      <SafeAreaView style={styles.root} edges={['top']}>
-        {header}
-        <View style={styles.center}><Text style={styles.body}>Sign in to apply.</Text></View>
-      </SafeAreaView>
-    );
-  }
+  if (checking) return <PhotoPageLoading onBack={back} share={0.4} name="Become a Local Guide" />;
+  if (!userId) return <PageProblem name="Become a Local Guide" icon={LogIn} words="Sign in to apply." onBack={back} />;
 
   if (outcome) {
-    const done = {
-      active: { icon: 'ribbon', title: "You're a Local Guide", body: 'Your gems carry the guide badge, and your profile lists the cities you know.' },
-      pending: { icon: 'time-outline', title: 'Application sent', body: 'A Portava reviewer looks at every application. Keep adding gems in the meantime; they count toward your guide level.' },
-      paused: { icon: 'pause-circle-outline', title: 'Your guide profile is paused', body: 'Your Local Guide profile is not active right now, so it is not shown to travellers. A Portava reviewer can make it active again.' },
+    const { icon: Icon, title, body }: { icon: LucideIcon; title: string; body: string } = {
+      active: { icon: BadgeCheck, title: "You're a Local Guide", body: 'Your gems carry the guide badge, and your profile lists the cities you know.' },
+      pending: { icon: Clock, title: 'Application sent', body: 'A Rumazi reviewer looks at every application. Keep adding gems in the meantime; they count toward your guide level.' },
+      paused: { icon: CirclePause, title: 'Your guide profile is paused', body: 'Your Local Guide profile is not active right now, so it is not shown to travelers. A Rumazi reviewer can make it active again.' },
     }[outcome];
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
-        {header}
-        <View style={styles.center} testID={`guide-apply-${outcome}`}>
-          <Ionicons name={done.icon as any} size={48} color="#4C8BF5" />
-          <Text style={styles.doneTitle}>{done.title}</Text>
-          <Text style={[styles.body, { textAlign: 'center' }]}>{done.body}</Text>
-          {outcome === 'active' ? (
-            <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.replace(`/gems/guide?userId=${userId}` as any)}>
-              <Text style={styles.secondaryBtnText}>View your guide profile</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.replace('/gems/submit')}>
-              <Text style={styles.secondaryBtnText}>Add a gem</Text>
-            </TouchableOpacity>
-          )}
+      <FormPage title={title} onBack={back}>
+        <View style={s.done} testID={`guide-apply-${outcome}`}>
+          <View style={s.mark}>
+            <View style={StyleSheet.absoluteFill}><TicketShape width={140} height={98} tilted /></View>
+            <View><Icon size={48} strokeWidth={2.1} color={brand.ink} /></View>
+          </View>
+          <Words>{body}</Words>
+          {outcome === 'active'
+            ? <PillButton tone="ink" label="View your guide profile" onPress={() => router.replace(`/gems/guide?userId=${userId}` as any)} />
+            : <PillButton tone="ink" label="Add a gem" onPress={() => router.replace('/gems/submit')} />}
         </View>
-      </SafeAreaView>
+      </FormPage>
     );
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      {header}
-      <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.scroll}>
-        <Text style={styles.body}>
-          Local Guides are travellers who know a city well. Their gems carry a guide badge, and their profile shows the
-          cities they know. A Portava reviewer looks at every application.
-        </Text>
-
-        <Text style={styles.label}>Cities you know well</Text>
-        <TextInput
-          style={styles.input}
+    <FormPage
+      title="Become a Local Guide" onBack={back}
+      intro="Local Guides are travelers who know a city well. Their gems carry a guide badge, and their profile shows the cities they know. A Rumazi reviewer looks at every application."
+      foot={<GoOn label="Send application" onPress={submit} disabled={!canSend} busy={sending} />}
+    >
+      <Field label="Cities you know well" hint={`Separate cities with commas, up to ${MAX_GUIDE_CITIES}.${cities.length > 0 ? ` ${cities.length} added.` : ''}`}>
+        <FieldInput
           value={citiesText}
           onChangeText={setCitiesText}
           placeholder="Cebu, Manila"
-          placeholderTextColor="#5A6B85"
           autoCapitalize="words"
           accessibilityLabel="Cities you know well"
         />
-        <Text style={styles.hint}>
-          Separate cities with commas, up to {MAX_GUIDE_CITIES}.{cities.length > 0 ? ` ${cities.length} added.` : ''}
-        </Text>
-
-        <Text style={styles.label}>About you (optional)</Text>
-        <TextInput
-          style={[styles.input, styles.bio]}
+      </Field>
+      <Field label="About you" note="optional" hint={`${bio.length} / ${MAX_GUIDE_BIO}`}>
+        <FieldInput
           value={bio}
           onChangeText={(v) => setBio(v.slice(0, MAX_GUIDE_BIO))}
           placeholder="How do you know these places? What do you like to recommend?"
-          placeholderTextColor="#5A6B85"
           multiline
-          textAlignVertical="top"
           accessibilityLabel="About you"
         />
-        <Text style={styles.hint}>{bio.length} / {MAX_GUIDE_BIO}</Text>
-
-        {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-
-        <TouchableOpacity
-          style={[styles.primaryBtn, !canSend && { opacity: 0.5 }]}
-          onPress={submit}
-          disabled={!canSend}
-          accessibilityRole="button"
-          accessibilityLabel="Send application"
-          accessibilityState={{ disabled: !canSend }}
-        >
-          {sending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Send application</Text>}
-        </TouchableOpacity>
-      </KeyboardSafeView>
-    </SafeAreaView>
+      </Field>
+      {error ? <Text style={[field.error, s.error]} accessibilityRole="alert">{error}</Text> : null}
+    </FormPage>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0A1628' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 28 },
-  scroll: { paddingHorizontal: 20, paddingBottom: 40, gap: 8 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 },
-  headerBack: { padding: 4 },
-  headerTitle: { fontSize: 18, fontWeight: '700', color: '#E8F0FE' },
-  body: { color: '#B8C4D6', fontSize: 15, lineHeight: 21 },
-  label: { color: '#E8F0FE', fontSize: 14, fontWeight: '600', marginTop: 16 },
-  hint: { color: '#8A9BB5', fontSize: 12 },
-  input: { backgroundColor: '#1E2D45', color: '#E8F0FE', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15 },
-  bio: { minHeight: 110 },
-  error: { color: '#FF6B6B', fontSize: 14, marginTop: 8 },
-  primaryBtn: { backgroundColor: '#4C8BF5', borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 20 },
-  primaryBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  doneTitle: { color: '#E8F0FE', fontSize: 20, fontWeight: '700', textAlign: 'center' },
-  secondaryBtn: { backgroundColor: '#1E2D45', borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12, marginTop: 8 },
-  secondaryBtnText: { color: '#4C8BF5', fontWeight: '600' },
+const s = StyleSheet.create({
+  done: { gap: 24, marginTop: 34 },
+  mark: { width: 140, height: 98, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  error: { marginTop: 18 },
 });

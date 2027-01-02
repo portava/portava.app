@@ -27,8 +27,8 @@
  */
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { getServiceClient } from "../../../lib/supabase.js";
-import { sendTripPush } from "../../../domain/trips/policies/tripPush.js";
-
+import { sendTripPush } from "../../../domain/trips/policies/tripPush.js"; import { runTripEndAwards } from "../../../services/passport/tripEndAwards.js"; import { returnUnansweredRecords } from "../../../domain/trips/commands/tripInviteResponse.js";
+import { apiShutdown } from "../../../lib/apiShutdown.js";
 const logger = rootLogger.child({ job: "TripReminderScheduler" });
 
 // ── test clock hook ───────────────────────────────────────────────────────────
@@ -82,7 +82,7 @@ const reminded = new Set<string>();
 /** Collect recipients (owner + accepted members) and push the reminder. */
 async function sendReminderForTrip(
   sc: ReturnType<typeof getServiceClient>,
-  trip: { id: string; title?: string | null; owner_id: string },
+  trip: { id: string; title?: string | null; owner_id: string | null },
 ): Promise<boolean> {
   const tripId = trip.id;
 
@@ -105,18 +105,18 @@ async function sendReminderForTrip(
   // after STALE_CLAIM_MINUTES — which is what the two-phase outbox is for.
   const { data: members, error: membersErr } = await (sc as any)
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, permissions")
     .eq("trip_id", tripId)
-    .eq("role", "member");
+    .eq("role", "member").eq("status", "accepted");
   if (membersErr) {
     throw new Error(
       `trip_members unreadable for trip ${tripId} (${membersErr.message ?? "unknown"}) — refusing to send an owner-only reminder and mark it delivered`,
     );
   }
 
-  const recipientIds = [trip.owner_id];
+  const recipientIds = trip.owner_id ? [trip.owner_id] : []; // an organizer who deleted the account is nobody to remind, and a null among the ids would cost the others theirs
   (members ?? []).forEach((m: any) => {
-    if (m.user_id !== trip.owner_id) recipientIds.push(m.user_id);
+    if (m.user_id !== trip.owner_id && m.permissions?.access !== "retained_record_only") recipientIds.push(m.user_id); // the record of its earlier dates is no place on what comes
   });
 
   const { data: profiles, error: profilesErr } = await (sc as any)
@@ -241,7 +241,7 @@ async function recoverStaleClaims(sc: ReturnType<typeof getServiceClient>): Prom
     const rawCount = trip.reminder_retry_count;
     const retryCount: number = (rawCount as number) ?? 0;
     const newCount = retryCount + 1;
-
+    if (apiShutdown.stopping()) return;
     // Compare-and-set claim on the retry counter BEFORE sending. Two concurrent
     // recovery runs both read the same stale trip; without this both would
     // increment and both would send the 24h reminder (double push). The CAS
@@ -335,7 +335,7 @@ export async function runOnce() {
   for (const trip of trips as any[]) {
     const tripId = trip.id as string;
     if (reminded.has(tripId)) continue;
-
+    if (apiShutdown.stopping()) return;
     // Atomically claim the trip before sending: only the process that flips
     // reminder_sent_at from NULL wins, so restarts (or concurrent instances)
     // can't double-send. Claiming before the push errs on the side of at-most-once.
@@ -390,12 +390,16 @@ export function clearReminderDedup(tripId: string): void {
   reminded.delete(tripId);
 }
 
+/** One poll: the reminders, then what a trip whose last day is over gives (stamps, credit, the question how it was; the record to somebody who did not answer an invitation back). Each may fail without stopping the others. */
+export async function pollOnce(): Promise<void> {
+  await runOnce().catch((err) => logger.warn({ err }, "TripReminderScheduler: reminder run error"));
+  await runTripEndAwards(getServiceClient(), new Date(getNow())).catch((err) => logger.warn({ err }, "TripReminderScheduler: trip end run error")); await returnUnansweredRecords(getServiceClient()).catch((err) => logger.warn({ err }, "TripReminderScheduler: record return error"));
+}
+
 export function startTripReminderScheduler(): void {
   logger.info({ intervalMs: POLL_INTERVAL_MS }, "TripReminderScheduler: starting");
 
   // Run immediately, then on every interval.
-  runOnce().catch((err) => logger.warn({ err }, "TripReminderScheduler: initial run error"));
-  setInterval(() => {
-    runOnce().catch((err) => logger.warn({ err }, "TripReminderScheduler: poll error"));
-  }, POLL_INTERVAL_MS);
+  apiShutdown.job(pollOnce);
+  setInterval(() => { apiShutdown.job(pollOnce); }, POLL_INTERVAL_MS);
 }

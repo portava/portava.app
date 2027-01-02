@@ -103,6 +103,8 @@ export interface FakeClientSpec {
   failOn?: (ctx: FakeReadContext) => FakeDbError | null | undefined;
   /** Rows appended by `.insert(...)`, keyed by table — for asserting writes. */
   inserted?: Record<string, any[]>;
+  /** Database defaults for INSERT RETURNING only. Recorded requests remain unchanged. */
+  insertDefaults?: Record<string, () => Record<string, unknown>>;
   /** Payloads passed to `.update(...)`, keyed by table — for asserting writes. */
   updated?: Record<string, any[]>;
   /** Tables whose writes should resolve as an error. */
@@ -128,7 +130,7 @@ export interface FakeClientSpec {
    * `{ data: null, error: null }`: a double that answers a stored procedure it
    * knows nothing about is exactly the failure this file exists to prevent.
    */
-  rpc?: Record<string, (args: any) => { data: unknown; error: unknown }>; /** Evaluate `.or("…")` (PostgREST eq/neq/in/is terms and nested and()/or()); off by default, where `.or` is ignored. */ evaluateOr?: boolean;
+  rpc?: Record<string, (args: any) => { data: unknown; error: unknown }>; /** Evaluate `.or("…")` (PostgREST eq/neq/in/is/gt/gte/lt/lte terms and nested and()/or()); off by default, where `.or` is ignored. */ evaluateOr?: boolean;
 }
 
 const DEFAULT_ERROR: FakeDbError = { message: "connection terminated unexpectedly", code: "57P01" };
@@ -201,7 +203,7 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
       let countMode: string | null = null;
       let headOnly = false;
       let limitN: number | null = null;
-      let orderCol: string | null = null;
+      const orders: Array<{ col: string; asc: boolean }> = [];
       let orderAsc = true;
       let writeKind: "insert" | "update" | "upsert" | "delete" | null = null;
       /** Set when a write verb was handed `{ count: … }` — see settleWrite. */
@@ -221,11 +223,11 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
         let out = (rows[table] ?? []).filter((r) =>
           filters.every((f) => (f.op === "__or" ? (f.val as (row: Record<string, any>) => boolean)(r) : applyOp(readColumn(r, f.col), f.op, f.val))),
         );
-        if (orderCol) {
+        for (const { col, asc } of [...orders].reverse()) { // the first one asked for decides, as in a database
           out = [...out].sort((a, b) => {
-            const av = a[orderCol!], bv = b[orderCol!];
+            const av = a[col], bv = b[col];
             if (av === bv) return 0;
-            return (av > bv ? 1 : -1) * (orderAsc ? 1 : -1);
+            return (av > bv ? 1 : -1) * (asc ? 1 : -1);
           });
         }
         if (limitN != null) out = out.slice(0, limitN);
@@ -251,7 +253,7 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
       function settleWrite(): any {
         if (protectedTable(table)) return { data: null, error: RLS_DENIED, count: null };
         const err = spec.failWritesOn?.(table);
-        if (err) return { data: null, error: err, count: null };
+        if (err) return { data: null, error: err, count: null }; const refused = threadRoleRefusal(table, writePayload); if (refused) return { data: null, error: refused, count: null };
         if (writeKind === "insert" || writeKind === "upsert") {
           const bucket = (spec.inserted ??= {});
           (bucket[table] ??= []).push(...(Array.isArray(writePayload) ? writePayload : [writePayload]));
@@ -301,7 +303,8 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
               : Array.isArray(writePayload)
                 ? writePayload
                 : [writePayload];
-        return { data: affected, error: null, count: null };
+        const defaults = writeKind === "insert" ? spec.insertDefaults?.[table] : undefined;
+        return { data: defaults ? affected.map(row => ({ ...defaults(), ...row })) : affected, error: null, count: null };
       }
 
       const builder: any = {
@@ -340,7 +343,7 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
         filter(col: string, op: string, val: unknown) { filters.push({ col, op, val }); return builder; },
         or(expr?: string) { if (spec.evaluateOr && typeof expr === "string") filters.push({ col: "", op: "__or", val: orPredicate(`or(${expr})`) }); return builder; },
         order(col: string, opts?: { ascending?: boolean }) {
-          orderCol = col; orderAsc = opts?.ascending !== false; return builder;
+          orders.push({ col, asc: opts?.ascending !== false }); return builder;
         },
         range() { return builder; },
         limit(n: number) { limitN = n; return builder; },
@@ -431,10 +434,20 @@ function orPredicate(t: string): (r: Record<string, any>) => boolean {
     const preds = parts.map(orPredicate);
     return logic[1] === "and" ? (r) => preds.every((p) => p(r)) : (r) => preds.some((p) => p(r));
   }
-  const m = t.match(/^([a-zA-Z_][\w>-]*)\.(eq|neq|in|is)\.(.*)$/s);
+  const m = t.match(/^([a-zA-Z_][\w>-]*)\.(eq|neq|in|is|gt|gte|lt|lte)\.(.*)$/s);
   if (!m) throw new Error(`failClosedSupabase: unsupported .or() term "${t}"`);
   const [, col, op, raw] = m;
   if (op === "in") { const vals = raw.replace(/^\(|\)$/g, "").split(",").map((v) => v.replace(/^"|"$/g, "")); return (r) => vals.includes(String(readColumn(r, col))); }
   if (op === "is") return (r) => (raw === "null" ? readColumn(r, col) == null : String(readColumn(r, col)) === raw);
   return (r) => applyOp(readColumn(r, col), op, raw);
+}
+
+/**
+ * The one CHECK modelled here: `message_thread_members_role_check` admits only 'member' and 'admin'. ON CONFLICT does
+ * not skip a CHECK. Without it a circle sync that wrote 'owner' passed every test and never worked on the real table.
+ */
+export function threadRoleRefusal(table: string, payload: unknown): FakeDbError | null {
+  if (table !== "message_thread_members") return null;
+  const bad = [payload].flat().some((r: any) => r && "role" in r && r.role !== "member" && r.role !== "admin");
+  return bad ? { code: "23514", message: 'new row for relation "message_thread_members" violates check constraint "message_thread_members_role_check"' } : null;
 }

@@ -40,7 +40,7 @@ import {
   parseIds,
 } from "../routes/telegraphLinkPreview.js";
 import { firstExternalUrl, portavaOwnHosts, sourceDigest, LINK_PREVIEW_BATCH_MAX } from "../services/telegraph/linkPreviews.js";
-import { PORTAVA_LINK_HOSTS } from "../lib/inputAssistance/pasteEventLinks.js";
+import { PORTAVA_LINK_HOSTS, parseEventLink } from "../lib/inputAssistance/pasteEventLinks.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000001"; // sender
 const BOB = "bbbbbbbb-0000-4000-8000-000000000002"; // recipient
@@ -307,7 +307,7 @@ describe("T404 POST — the sender's send-time fetch", () => {
     assert.equal(w.storeCalls.length, 0);
   });
 
-  it("P12 Portava's own links are skipped; no link at all is no preview", async () => {
+  it("P12 Rumazi's own links are skipped; no link at all is no preview", async () => {
     const w = world(); install(w); const f = fetcher();
     const h = post(f);
     assert.equal((await postTo(h, M_OWN_FIRST)).body.kind, "preview");
@@ -557,12 +557,23 @@ describe("link extraction", () => {
     assert.equal(firstExternalUrl("https://[zz]/a then https://public.example/b"), null);
   });
 
-  it("X2 Portava's own hosts include every host pasteEventLinks treats as Portava's", () => {
+  it("X2 Rumazi's own hosts include every host pasteEventLinks treats as Rumazi's", () => {
     const own = portavaOwnHosts({}, null);
     for (const h of PORTAVA_LINK_HOSTS) assert.ok(own.has(h), h);
     assert.ok(portavaOwnHosts({}, "https://abc.supabase.co").has("abc.supabase.co"));
     assert.ok(portavaOwnHosts({ PORTAVA_WEB_ORIGIN: "https://staging.portava.example" }, null).has("staging.portava.example"));
     assert.equal(firstExternalUrl("https://abc.supabase.co/storage/v1/x https://public.example/q", portavaOwnHosts({}, "https://abc.supabase.co")), "https://public.example/q");
+  });
+
+  it("X3 a link on a host that serves our pages is ours: www, staging, and the hosts this server's own settings name", () => {
+    const event = "00000000-0000-4000-8000-000000000001", path = `/event/${event}?share=${"a".repeat(32)}`;
+    for (const host of ["www.rumazi.com", "rumazi-staging.onrender.com"]) { const link = `https://${host}${path}`; assert.deepEqual(parseEventLink(link, {}), { eventId: event }, host); assert.equal(firstExternalUrl(`${link} https://public.example/a`, portavaOwnHosts({}, null)), "https://public.example/a", host); } // staging: the address a test build shares
+    for (const key of ["PORTAVA_WEB_ORIGIN", "EXPO_PUBLIC_WEB_ORIGIN", "EXPO_PUBLIC_API_BASE_URL", "RENDER_EXTERNAL_URL"]) {
+      const env = { [key]: "https://api.portava.example" }, link = `https://api.portava.example${path}`;
+      assert.deepEqual(parseEventLink(link, env), { eventId: event }, key);
+      assert.equal(firstExternalUrl(`${link} https://public.example/a`, portavaOwnHosts(env, null)), "https://public.example/a", key);
+      assert.equal(parseEventLink(link, {}), null, "without the setting it is anybody's host");
+    }
   });
 });
 

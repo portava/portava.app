@@ -159,6 +159,7 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>, failIn
     let columns: string[] | null = null;
     let isWrite = false;
     let limitN: number | null = null;
+    const orders: Array<{ c: string; up: boolean }> = [];
     const obj: any = {
       select(cols?: string) { if (typeof cols === "string" && cols.trim() !== "*") columns = cols.split(",").map((c) => c.trim()); return obj; },
       insert() { isWrite = true; return obj; },
@@ -169,7 +170,8 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>, failIn
       neq(c: string, v: any) { filters.push((r) => r[c] !== v); return obj; },
       in(c: string, vs: any[]) { usedIn = true; const s = new Set(vs); filters.push((r) => s.has(r[c])); return obj; }, or(expr: string) { filters.push(orPredicate(expr)); return obj; },
       is(c: string, v: any) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return obj; },
-      order() { return obj; },
+      gt(c: string, v: any) { filters.push((r) => r[c] > v); return obj; },
+      order(c: string, o?: { ascending?: boolean }) { orders.push({ c, up: o?.ascending !== false }); return obj; },
       limit(n: number) { limitN = n; return obj; },
       maybeSingle() { single = true; return resolve(); },
       single() { single = true; return resolve(); },
@@ -181,8 +183,11 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>, failIn
         throw new Error(`unexpected write to ${table}`);
       }
       if (failReads.has(table) || (usedIn && failInReads.has(table))) return { data: null, error: { message: `${table} unavailable` } };
-      let rows = (store[table] ?? []).map(r=>table === "places" ? {moderation_status:"visible",merged_into_place_id:null,...r}:r).filter((r) => filters.every((f) => f(r)));
+      let rows = (store[table] ?? []).map(r=>table === "places" ? {moderation_status:"visible",merged_into_place_id:null,...r}:r)
+        // Every saved row has an id; a fixture that gives none gets one from its position.
+        .map((r, i) => (table === "trip_saved_places" ? { id: `save-${String(i).padStart(5, "0")}`, ...r } : r)).filter((r) => filters.every((f) => f(r)));
       const count=rows.length;
+      for (const { c, up } of [...orders].reverse()) rows = [...rows].sort((a, b) => (a[c] === b[c] ? 0 : (a[c] < b[c]) === up ? -1 : 1));
       if (limitN != null) rows = rows.slice(0, limitN);
       const project = (r: any) => (columns ? Object.fromEntries(columns.filter((c) => c in r).map((c) => [c, r[c]])) : { ...r });
       if (single) return { data: rows[0] ? project(rows[0]) : null, error: null };
@@ -701,9 +706,9 @@ describe("verifier wave 2 — the boundaries, the bridge, and the smaller ones",
   it("the 21st current trip is still the viewer's own — a requested trip is not refused for being past the list's cap", async () => {
     app = await startApp({
       mutate: (s) => {
-        for (let i = 0; i < 21; i++) {
+        const year = new Date().getUTCFullYear() + 1; for (let i = 0; i < 21; i++) {
           s.trips.push({ id: `41000000-0000-4000-8000-${String(i).padStart(12, "0")}`, owner_id: OWNER, title: `T${i}`,
-            destination_city: "Osaka", destination_country: "Japan", start_date: `2027-01-${String(i + 1).padStart(2, "0")}`, end_date: "2027-12-31", status: "planning" });
+            destination_city: "Osaka", destination_country: "Japan", start_date: `${year}-01-${String(i + 1).padStart(2, "0")}`, end_date: `${year}-12-31`, status: "planning" });
           // Sorted by start date, the requested trip (the 21st, i = 20) is the LAST one: past any cap of 20.
         }
       },
@@ -728,5 +733,177 @@ describe("verifier wave 2 — the boundaries, the bridge, and the smaller ones",
     const ids = r.body.compiled.items.map((i: any) => i.addToTrip.id);
     assert.ok(ids.includes("20000000-0000-4000-8000-0000000000c2"), JSON.stringify(ids));
     assert.ok(!ids.includes("20000000-0000-4000-8000-0000000000c1"));
+  });
+});
+
+describe("BRING_FORWARD_SAVED — ids from Discovery and Compass", () => {
+  it("reads a Discovery or Compass save through the table its id names", async () => {
+    const COMMUNITY = "20000000-0000-4000-8000-0000000000d1", UNLINKED = "20000000-0000-4000-8000-0000000000d2";
+    const save = (place_id: string, place_name: string) => ({ trip_id: OLD_TRIP, user_id: OWNER, place_id, place_name, saved_at: "2026-02-20T00:00:00.000Z" });
+    const mutate = (s: Record<string, any[]>) => {
+      s.discovery_places = [{ id: COMMUNITY, canonical_location_id: PLACE_SAVED_CLOSED }, { id: UNLINKED, canonical_location_id: null }];
+      // The same uuid in the catalog is another table's row: it must not answer for the community place.
+      s.places.push(place(UNLINKED, { name: "Not this one" }));
+      s.trip_saved_places = [
+        save(`db/${PLACE_SAVED_OPEN}`, "Tsukiji Outer Market"), save(PLACE_SAVED_OPEN, "Tsukiji again"),
+        save(`db/${PLACE_SAVED_DONE}`, "Already Been"), save(`place:${COMMUNITY}`, "Closed Izakaya"),
+        save(`db/${UNLINKED}`, "Community Stall"), save(`place:${PLACE_OPEN}`, "Removed community place"),
+      ];
+    };
+    app = await startApp({ mutate });
+    const path = `/api/memories/${MEM_CATALOG}/actions/BRING_FORWARD_SAVED`;
+    const r = await get(app, path, OWNER);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.compiled.items.map((i: any) => i.addToTrip.id), [PLACE_SAVED_OPEN], "one place under two ids comes forward once");
+    assert.deepEqual(r.body.compiled.leftBehind.map((l: any) => [l.placeName, l.reason]), [
+      ["Already Been", "ALREADY_EXPERIENCED"], ["Closed Izakaya", "PLACE_CLOSED"],
+      ["Community Stall", "PLACE_NOT_IN_CATALOG"], ["Removed community place", "PLACE_NOT_IN_CATALOG"],
+    ]);
+    await app.close();
+    app = await startApp({ mutate, failReads: ["discovery_places"] });
+    assert.equal((await get(app, path, OWNER)).status, 503, "an unread id is not a place outside the catalog");
+  });
+});
+
+describe("BRING_FORWARD_SAVED — one save never decides over the others", () => {
+  const path = `/api/memories/${MEM_CATALOG}/actions/BRING_FORWARD_SAVED`;
+  const A = "20000000-0000-4000-8000-0000000000e1", B = "20000000-0000-4000-8000-0000000000e2", C = "20000000-0000-4000-8000-0000000000e3";
+  const save = (place_id: string, place_name: string, day = 20) => ({ trip_id: OLD_TRIP, user_id: OWNER, place_id, place_name, saved_at: `2026-02-${day}T00:00:00.000Z` });
+  const listed = (r: { body: any }) => ({
+    items: r.body.compiled.items.map((i: any) => i.addToTrip.id),
+    left: r.body.compiled.leftBehind.map((l: any) => [l.placeName, l.reason]),
+  });
+
+  it("a place that is hidden, or merged into nothing that can be shown, stays behind alone and in the words of any unknown place", async () => {
+    const cases: Array<[string, (s: Record<string, any[]>) => void]> = [
+      ["hidden", (s) => { s.places.push(place(A, { moderation_status: "withheld" })); }],
+      ["merged into a hidden one", (s) => { s.places.push(place(A, { status: "duplicate", merged_into_place_id: B }), place(B, { name: "Hidden Name", moderation_status: "withheld" })); }],
+      ["merged into a missing one", (s) => { s.places.push(place(A, { status: "duplicate", merged_into_place_id: B })); }],
+      ["merged in a circle", (s) => { s.places.push(place(A, { merged_into_place_id: B }), place(B, { merged_into_place_id: A })); }],
+      ["not in the catalog at all", () => {}],
+    ];
+    const answers: string[] = [];
+    for (const [name, add] of cases) {
+      app = await startApp({ mutate: (s) => { add(s); s.trip_saved_places = [save(`db/${A}`, "First"), save(`place:${A}`, "First"), save(`db/${PLACE_SAVED_OPEN}`, "Second")]; } });
+      const r = await get(app, path, OWNER);
+      assert.equal(r.status, 200, `${name}: ${JSON.stringify(r.body)}`);
+      assert.deepEqual(listed(r), { items: [PLACE_SAVED_OPEN], left: [["First", "PLACE_NOT_IN_CATALOG"]] }, name);
+      answers.push(JSON.stringify(r.body));
+      await app.close();
+    }
+    assert.equal(new Set(answers).size, 1, "the answer does not tell a hidden place from an unknown one");
+  });
+
+  it("a merge that cannot be read is still 503", async () => {
+    const mutate = (s: Record<string, any[]>) => {
+      s.places.push(place(A, { status: "duplicate", merged_into_place_id: B }), place(B, {}));
+      s.trip_saved_places = [save(`db/${A}`, "First")];
+    };
+    app = await startApp({ mutate, failReads: ["places"] });
+    assert.equal((await get(app, path, OWNER)).status, 503);
+    // The list of places is read; the visibility of one of them is not.
+    for (const broken of [{ moderation_status: "?" }, { merged_into_place_id: "" }]) {
+      await app.close();
+      app = await startApp({ mutate: (s) => { mutate(s); s.places = s.places.filter((p) => p.id !== B); s.places.push(place(B, broken)); } });
+      assert.equal((await get(app, path, OWNER)).status, 503, JSON.stringify(broken));
+    }
+  });
+
+  it("two saves that the catalog has merged into one place are one line, whichever was saved first", async () => {
+    for (const status of ["active", "closed"]) for (const ids of [[A, B], [B, A], [A, C, B]]) {
+      app = await startApp({ mutate: (s) => {
+        s.places.push(place(A, { status: "duplicate", merged_into_place_id: B }), place(C, { status: "duplicate", merged_into_place_id: B }), place(B, { status }));
+        s.trip_saved_places = ids.map((id) => save(`db/${id}`, "Stall"));
+      } });
+      const r = await get(app, path, OWNER);
+      assert.deepEqual(listed(r), status === "active" ? { items: [B], left: [] } : { items: [], left: [["Stall", "PLACE_CLOSED"]] }, `${status} ${ids.join()}`);
+      await app.close();
+    }
+    app = await startApp();
+  });
+
+  it("a place the person has a Memory of is not offered again, on whichever side of a merge the Memory and the save stand", async () => {
+    const cases: Array<[string, string[], string, Record<string, unknown>, boolean]> = [
+      ["the save was merged into the place of the Memory", [A], B, {}, true],
+      ["the place of the Memory was merged into the save", [B], A, {}, true],
+      ["the same, by way of another place", [B], C, {}, true],
+      ["both are saved, the older id first", [A, B], A, {}, true],
+      ["both are saved, the newer id first", [B, A], A, {}, true],
+      ["CONTROL: a deleted Memory", [B], A, { state: "deleted" }, false],
+      ["CONTROL: somebody else's Memory", [A], B, { owner_id: FRIEND }, false],
+    ];
+    for (const [name, saved, remembered, extra, been] of cases) {
+      app = await startApp({ mutate: (s) => {
+        s.places.push(place(C, { status: "duplicate", merged_into_place_id: A }), place(A, { status: "duplicate", merged_into_place_id: B }), place(B, {}));
+        s.memories.push(memory("10000000-0000-4000-8000-0000000000a1", { place_id: remembered, trip_id: null, ...extra }));
+        s.trip_saved_places = saved.map((id) => save(`db/${id}`, "Stall"));
+      } });
+      const r = await get(app, path, OWNER);
+      assert.equal(r.status, 200, `${name}: ${JSON.stringify(r.body)}`);
+      assert.deepEqual(listed(r), been ? { items: [], left: [["Stall", "ALREADY_EXPERIENCED"]] } : { items: [B], left: [] }, name);
+      await app.close();
+    }
+    app = await startApp();
+  });
+
+  it("a community place saved under several of its ids is left behind once; other unknown places each keep their line", async () => {
+    app = await startApp({ mutate: (s) => {
+      s.discovery_places = [{ id: A, canonical_location_id: null }];
+      s.trip_saved_places = [save(`db/${A}`, "Stall"), save(`place:${A.toUpperCase()}`, "Stall"), save(A, "Stall"), save("osm:node/1", "Kiosk"), save("osm:node/2", "Kiosk")];
+    } });
+    assert.deepEqual(listed(await get(app, path, OWNER)), { items: [], left: [["Stall", "PLACE_NOT_IN_CATALOG"], ["Kiosk", "PLACE_NOT_IN_CATALOG"], ["Kiosk", "PLACE_NOT_IN_CATALOG"]] });
+  });
+
+  it("reads every save of a long list, oldest first", async () => {
+    const id = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "f")}`;
+    app = await startApp({ mutate: (s) => {
+      const many = Array.from({ length: 1_250 }, (_, i) => i);
+      s.places.push(...many.map((i) => place(id(i), { status: i < 1_248 ? "closed" : "active" })));
+      // The newest are the first rows of the table: the order comes from the dates, not from the ids.
+      s.trip_saved_places = many.map((i) => ({ ...save(`db/${id(i)}`, `Place ${i}`), saved_at: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString() })).reverse();
+    } });
+    const got = listed(await get(app, path, OWNER));
+    assert.deepEqual(got.items, [id(1_248), id(1_249)]);
+    assert.equal(got.left.length, 1_248);
+    assert.equal(got.left[0]![0], "Place 0");
+  });
+});
+
+// ── The owner's ceiling per audience (H33) ──
+// A button on a venue discloses the venue. It used to follow the Memory's own precision only.
+describe("§3.6 / §28.7 (H33) the action menu never discloses a venue finer than the owner's ceiling for the Memory's audience", () => {
+  const withPolicy = (rows: any[], on = true) => (s: Record<string, any[]>) => {
+    s.feature_flags.push({ flag: "memory_location_precision_enabled", enabled: true }, { flag: "memory_visibility_policies_enabled", enabled: on });
+    s.memories.find((m) => m.id === MEM_CATALOG).location_precision = "exact";
+    s.memory_visibility_policies = rows;
+  };
+  const ceiling = (audience: string, rung: string) => [{ owner_id: OWNER, audience, location_precision: rung }];
+
+  it("a `public` ceiling coarser than a venue withholds it from a reader (PLACE_WITHHELD_BY_OWNER), though the Memory's own rung is `exact`; the owner keeps it", async () => {
+    for (const rung of ["city", "country", "hidden"]) {
+      app = await startApp({ mutate: withPolicy(ceiling("public", rung)) });
+      const friend = await get(app, `/api/memories/${MEM_CATALOG}/actions`, FRIEND);
+      assert.equal(byAction(friend.body.menu).ADD_TO_TRIP.reason, "PLACE_WITHHELD_BY_OWNER", rung);
+      assert.equal(friend.body.menu.place, null, `${rung}: the venue is not published`);
+      const own = await get(app, `/api/memories/${MEM_CATALOG}/actions`, OWNER);
+      assert.equal(byAction(own.body.menu).ADD_TO_TRIP.available, true, `${rung}: the owner's own ceiling never withholds from the owner`);
+      await app.close(); app = null as any;
+    }
+  });
+
+  it("a policy table that cannot be read is a could-not-check (PRIVACY_UNREADABLE), never a disclosure", async () => {
+    app = await startApp({ failReads: ["memory_visibility_policies"], mutate: withPolicy([]) });
+    const friend = await get(app, `/api/memories/${MEM_CATALOG}/actions`, FRIEND);
+    assert.equal(byAction(friend.body.menu).ADD_TO_TRIP.reason, "PRIVACY_UNREADABLE");
+    assert.equal(friend.body.menu.place, null);
+  });
+
+  it("controls: a `venue` ceiling, a ceiling for another audience, and the switch off let the reader act on the venue", async () => {
+    for (const mutate of [withPolicy(ceiling("public", "venue")), withPolicy(ceiling("followers", "hidden")), withPolicy(ceiling("public", "hidden"), false)]) {
+      app = await startApp({ mutate });
+      const friend = await get(app, `/api/memories/${MEM_CATALOG}/actions`, FRIEND);
+      assert.equal(byAction(friend.body.menu).ADD_TO_TRIP.available, true, JSON.stringify(byAction(friend.body.menu).ADD_TO_TRIP));
+      await app.close(); app = null as any;
+    }
   });
 });

@@ -8,7 +8,7 @@ import { UserNameButton } from './UserNameButton.tsx';
 import { RelationshipBadge } from './RelationshipBadge.tsx';
 import { KnownFromRow } from './KnownFromRow.tsx';
 import { UserOverflowMenu } from './UserOverflowMenu.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { primaryIdentityText, handleUnderName } from '../../lib/displayIdentity.ts';
 
 interface Props {
   userId: string;
@@ -38,7 +38,7 @@ export function UserMiniProfileCard({
   if (blockedIds.has(userId)) return null;
   if (context?.theyBlockedMe) return null;
 
-  const name = displayName ?? handle ?? 'Traveler';
+  const name = primaryIdentityText({ displayName, handle }), beside = handleUnderName({ displayName, handle });
 
   return (
     <View style={s.card}>
@@ -51,7 +51,7 @@ export function UserMiniProfileCard({
             <UserOverflowMenu userId={userId} displayName={name} onBlockSuccess={onBlockSuccess} />
           )}
         </View>
-        {handle ? <Text style={s.handle}>@{handle}</Text> : null}
+        {beside ? <Text style={s.handle}>{beside}</Text> : null}
         {bio ? <Text style={s.bio} numberOfLines={2}>{bio}</Text> : null}
         {context?.context ? <KnownFromRow context={context.context} /> : null}
       </View>
@@ -73,6 +73,6 @@ const s = StyleSheet.create({
   body: { flex: 1, gap: 3 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { flex: 1 },
-  handle: { fontSize: 12, color: color.mute, fontFamily: 'Courier' },
-  bio: { fontSize: 13, color: color.faint, lineHeight: 18 },
+  handle: { fontSize: 12, color: color.mute, fontVariant: ['tabular-nums'] },
+  bio: { fontSize: 13, color: color.mute, lineHeight: 18 },
 });

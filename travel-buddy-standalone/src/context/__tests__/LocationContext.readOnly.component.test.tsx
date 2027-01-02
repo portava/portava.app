@@ -56,10 +56,10 @@ jest.mock('../../hooks/useActiveLocation.ts', () => ({
 jest.mock('../../hooks/useLocationPreferences.ts', () => ({
   useLocationPreferences: () => ({ prefs: {}, isLoading: false, refresh: jest.fn() }),
 }));
-// NOTE: intentionally exhaustive — the provider reads only isAuthed; signed out
-// keeps the permission sheet's timer from running.
+const mockSession = { isAuthed: false, userId: 'owner', sessionRevision: 1 };
+// NOTE: the session is mutable so the mounted provider can be switched without unmounting.
 jest.mock('../SessionContext.tsx', () => ({
-  useSession: () => ({ isAuthed: false }),
+  useSession: () => mockSession,
 }));
 
 import { LocationProvider, useLocationContext } from '../LocationContext.tsx';
@@ -130,4 +130,46 @@ describe('LocationProvider — the read-only resolved location (census-layover L
       errors.mockRestore();
     }
   });
+});
+
+it('discards a temporary city when the account or login changes, including a return to the same owner', async () => {
+  let full!: LocationContextValue;
+  const Probe = () => { full = useLocationContext(); return null; };
+  const tree = () => <LocationProvider><Probe /></LocationProvider>;
+  const view = await render(tree());
+  await act(async () => { full.setSessionLocation(PICKED); });
+  expect(full.resolvedLocation.place).toBe(PICKED);
+  mockSession.userId = 'other';
+  mockSession.sessionRevision++;
+  await view.rerender(tree());
+  expect(full.resolvedLocation.place).toBe(HOME);
+  mockSession.userId = 'owner';
+  mockSession.sessionRevision++;
+  await view.rerender(tree());
+  expect(full.resolvedLocation.place).toBe(HOME);
+  await act(async () => { full.setSessionLocation(PICKED); });
+  mockSession.sessionRevision++;
+  await view.rerender(tree());
+  expect(full.resolvedLocation.place).toBe(HOME);
+});
+
+it('does not mix a manually selected city without a pin with a private device fix', async () => {
+  const seen = await mountProbe();
+  await act(async () => { seen.current!.full.setSessionLocation({ ...PICKED, lat: null, lng: null }); });
+  expect(seen.current!.readOnly.coords).toBeNull();
+});
+
+it('ignores late selections and dismissals from a picker opened before signing in again', async () => {
+  let full!: LocationContextValue;
+  const Probe = () => { full = useLocationContext(); return null; };
+  const tree = () => <LocationProvider><Probe /></LocationProvider>;
+  const view = await render(tree());
+  const old = full;
+  mockSession.sessionRevision++;
+  await view.rerender(tree());
+  await act(async () => { full.setSessionLocation(PICKED); });
+  await act(async () => { old.clearSessionLocation(); });
+  expect(full.resolvedLocation.place).toBe(PICKED);
+  await act(async () => { old.setSessionLocation(HOME); });
+  expect(full.resolvedLocation.place).toBe(PICKED);
 });

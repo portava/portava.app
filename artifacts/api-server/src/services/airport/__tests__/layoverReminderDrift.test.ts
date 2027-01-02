@@ -23,12 +23,12 @@
  * stop. So drift below the threshold must be SUPPRESSED, not corrected.
  *
  * ── WHAT THIS DOES NOT DECIDE ───────────────────────────────────────────────
- * Nothing here sends anything, and the open owner decision
- * `LAYOVER_RETURN_REMINDER_DELIVERY` (server push vs client-local schedule) is
- * not resolved by it: `reminderDisposition` answers a question ABOUT a reminder
- * that the traveller already asked for, on whichever path delivered it. It
- * carries the §15 rung beside its answer so that the client rendering it and
- * any future server sender read one ladder.
+ * Nothing here sends anything. Who sends (`LAYOVER_RETURN_REMINDER_DELIVERY`:
+ * the server, and the phone as its backup) is not its subject:
+ * `reminderDisposition` answers a question ABOUT a reminder that the traveller
+ * already asked for, on whichever path delivered it. It carries the §15 rung
+ * beside its answer so that the client rendering it and the server's sender
+ * read one ladder.
  *
  * Run: node --import tsx/esm --test src/services/airport/__tests__/layoverReminderDrift.test.ts
  */

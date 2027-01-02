@@ -88,7 +88,8 @@ function makeClient() {
       _upd: null as any,
       _single: false,
       _hasNeq: false,
-      select() { return this; },
+      _c: "",
+      select(c?: string) { this._c = c ?? ""; return this; },
       insert(d: any) { this._ins = d; return this; },
       update(d: any) { this._upd = d; return this; },
       eq(c: string, v: any) { this._f.push(["eq", c, v]); return this; },
@@ -117,7 +118,8 @@ function makeClient() {
         if (this._t === "message_thread_members" && this._hasNeq && state.rosterOnlyError) {
           return { data: null, error: state.rosterOnlyError };
         }
-        const forced = state.selectErrors[this._t];
+        // Whose circle a thread is, is read before (lib/circleSeat.ts); what fails here is the E2EE flag, the read under test.
+        const forced = this._t === "message_threads" && !/is_e2ee/.test(this._c) ? undefined : state.selectErrors[this._t];
         if (forced) return { data: null, count: null, error: forced };
 
         let rows: any[] = [];

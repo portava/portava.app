@@ -17,7 +17,7 @@ import React, {
   useCallback,
   useRef,
   useState,
-  useEffect,
+  useEffect, useLayoutEffect,
   useMemo,
 } from 'react';
 import {
@@ -27,10 +27,11 @@ import {
   StyleSheet,
   Dimensions,
   Text,
-  Image,
   Animated,
-  type ViewToken, AppState, Platform,
+  type LayoutChangeEvent, type ViewToken, AppState, Platform,
 } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
+import { imageHydrationRef } from '../../lib/displayMedia.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Volume2, VolumeX, Play } from 'lucide-react-native';
@@ -39,20 +40,26 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { WatchVideoCell, type WatchVideoCellHandle } from './WatchVideoCell.tsx';
 import { WatchItemOverlay } from './WatchItemOverlay.tsx';
-import { StampItBurst, type StampItBurstHandle } from './StampItBurst.tsx';
+import { StampItBurst, type StampItBurstHandle } from './StampItBurst.tsx'; import { afterHold, afterTap, pauseAtStart, pauseMark, pauseSet, whileHeld, withTapToPlay } from './watchPause.ts'; import { useWatchHas } from './WatchVideoControls.tsx'; import { isLowScreen, openPart, pauseMarkTop } from './roamBars.ts';
 import { RouteItPlaceSheet } from './RouteItPlaceSheet.tsx';
-import { WatchRadialMenu } from './WatchRadialMenu.tsx';
+import { WatchRadialMenu } from './WatchRadialMenu.tsx'; import { useWatchPositionKeys } from './watchPositionKeys.ts'; import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { useWatchPlayback } from '../../hooks/useWatchPlayback.ts'; import { useMediaSurfaceDecisions } from '../../features/media/hooks/useMediaSurfaceDecisions.ts'; import { mediaEvents } from '../../lib/mediaEvents.ts';
 import { useWatchStamp } from '../../hooks/useWatchStamp.ts';
 import type { MediaFeedItem } from '../../types/media.ts';
-import { color, radius, avatar, dot} from '../../theme/tokens.ts';
+import { color, radius, avatar, dot, space } from '../../theme/tokens.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx';
 import { usePlanPicker } from '../PlanPickerController.tsx';
-import { Share } from 'react-native';
+import { ShareSheet } from '../ShareSheet.tsx'; import { useHeldByText } from './useHeldByText.ts'; import { recordMediaShare } from '../../services/mediaInteractions.ts';
 import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 
 const { height: SCREEN_H, width: SCREEN_W } = Dimensions.get('window');
-const MUTE_KEY = 'media:muted';
+/**
+ * The size of one video: that of the list, once it is laid out. On a phone it is the screen. Beside the sidebar of a wide
+ * window the list is a column, and videos as wide as the window put the action rail outside of it.
+ */
+interface Stage { width: number; height: number }
+const WHOLE_SCREEN: Stage = { width: SCREEN_W, height: SCREEN_H };
+const MUTE_KEY = 'media:muted'; /** The next videos are drawn ahead. A browser went on into their layer with the Tab key, and scrolled to it. */ const NOT_IN_REACH = Platform.OS === 'web' ? { tabIndex: -1, 'aria-hidden': true } as const : null;
 
 // ── Viewability config ────────────────────────────────────────────────────────
 
@@ -64,9 +71,11 @@ const VIEWABILITY_CONFIG = {
 // ── Per-cell gesture + progress wrapper ───────────────────────────────────────
 
 interface CellWrapperProps {
+  stage: Stage;
   sessionId?: string;
   item: MediaFeedItem;
-  isActive: boolean;
+  isActive: boolean; signAhead: boolean;
+  observed: boolean;
   playbackEligible: boolean;
   isMuted: boolean;
   currentUserId?: string;
@@ -76,14 +85,17 @@ interface CellWrapperProps {
   onVideoRef: (id: string, ref: React.RefObject<Video | null>) => void;
   onVideoUnmount: (id: string) => void;
   isSaved: boolean;
+  topShade?: React.ReactNode; /** Where the bars over the list end. */ barsEnd?: number; /** A finger is on a long text over the video, and the list has to stand still. */ onTextTouch?: (touching: boolean) => void;
   /** Show a faint swipe-right hint arrow (after user has seen ≥3 videos). */
   showSwipeHint?: boolean; /** census-media §34 (F2): MEDIA_WATCH_TAP_TO_PLAY_ENABLED, read once by the list. false — the seed — is today's autoplay. */ tapToPlay?: boolean;
 }
 
 const CellWrapper = React.memo(function CellWrapper({
+  stage,
   sessionId,
   item,
-  isActive,
+  isActive, signAhead,
+  observed,
   playbackEligible,
   isMuted,
   currentUserId,
@@ -92,38 +104,38 @@ const CellWrapper = React.memo(function CellWrapper({
   onMore,
   onVideoRef,
   onVideoUnmount,
-  isSaved,
+  isSaved, topShade, barsEnd, onTextTouch,
   showSwipeHint = false, tapToPlay = false,
 }: CellWrapperProps) {
   // ── Playback state ─────────────────────────────────────────────────────────
   const [progress, setProgress] = useState(0);
-  const [playbackState, setPlaybackState] = useState({
-    tapToPlay,
-    userPaused: tapToPlay,
-    pausedBeforeHold: null as boolean | null,
-  });
+  // What a tap, a hold, leaving the video and "Tap to play" do to it is written, and tested, in watchPause.ts.
+  //
+  // The order in which the gesture handler reports a short tap matters:
+  //   1. the finger lifts, and the hold, which never began, reports its end (`onFinalize`)
+  //   2. no second tap follows, and the tap itself reports (`onEnd`)
+  // The first of the two may not start a video that somebody stopped, because the second would stop it again.
+  const [playbackState, setPlaybackState] = useState(() => pauseAtStart(tapToPlay));
   if (playbackState.tapToPlay !== tapToPlay) {
-    setPlaybackState({
-      ...playbackState,
-      tapToPlay,
-      userPaused: tapToPlay || playbackState.userPaused,
-      pausedBeforeHold: tapToPlay ? null : playbackState.pausedBeforeHold,
-    });
+    setPlaybackState(withTapToPlay(playbackState, tapToPlay));
   }
+
   const { userPaused } = playbackState;
   const setUserPaused = useCallback((paused: boolean) => {
-    setPlaybackState((current) => ({ ...current, userPaused: paused, pausedBeforeHold: null }));
+    setPlaybackState((current) => pauseSet(current, paused));
   }, []);
+  /**
+   * The end of a hold, or of the menu that was opened without one. It is called up to three times for one hold (`onEnd`,
+   * `onFinalize`, and the menu that closes), and once for every other touch: only the first call after a hold counts.
+   */
   const restoreAfterHold = useCallback(() => {
-    setPlaybackState((current) => {
-      if (current.tapToPlay && current.pausedBeforeHold === null) return current;
-      return {
-        ...current,
-        userPaused: current.tapToPlay && current.pausedBeforeHold === true,
-        pausedBeforeHold: null,
-      };
-    });
+    setPlaybackState(afterHold);
   }, []);
+  // How it says that it is stopped: with the large mark below, or with a small one beside the words where the large one would lie on them.
+  const [unavailable, setUnavailable] = useState(false), [room, setRoom] = useState({ barsEnd: 0, wordsReach: 0 }), measureRoom = useCallback((barsEnd: number, wordsReach: number) => { setRoom({ barsEnd, wordsReach }); }, []);
+  const captionsOn = useWatchHas(item.id, 'cue'), markTop = pauseMarkTop(stage.height, room.barsEnd, stage.height - room.wordsReach);
+  const pausedAs = pauseMark(playbackState, captionsOn, isLowScreen(stage.height) || markTop === null, unavailable);
+
   useTapToPlayRestOnLeave(tapToPlay, setUserPaused);
 
   // ── Scrub state ────────────────────────────────────────────────────────────
@@ -145,7 +157,7 @@ const CellWrapper = React.memo(function CellWrapper({
 
   // ── Route It state ────────────────────────────────────────────────────────
   const [showRouteIt, setShowRouteIt] = useState(false);
-  const routeItTriggeredRef = useRef(false);
+  const routeItTriggeredRef = useRef(false), routeItFromRef = useRef(0);
 
   // Swipe hint arrow opacity — fades in after showSwipeHint becomes true,
   // then fades out once the Route It gesture fires.
@@ -165,8 +177,8 @@ const CellWrapper = React.memo(function CellWrapper({
   }, [showSwipeHint, isActive, swipeHintOpacity]);
 
   // ── Radial menu state ────────────────────────────────────────────────────
-  const [showRadialMenu, setShowRadialMenu] = useState(false);
-  const { open: openPlanPicker } = usePlanPicker();
+  const [showRadialMenu, setShowRadialMenu] = useState(false); const { opener: videoControl, request: requestMenuFocus, onDismiss: returnMenuFocus } = useMenuFocusReturn(showRadialMenu);
+  const { open: openPlanPicker } = usePlanPicker(); useLayoutEffect(() => { if (!showRadialMenu) returnMenuFocus(); }, [showRadialMenu, returnMenuFocus]); // A plain overlay: UIKit never reports its dismissal.
 
   // Reset user-pause and scrub when the cell becomes active/inactive.
   useEffect(() => {
@@ -193,15 +205,23 @@ const CellWrapper = React.memo(function CellWrapper({
 
   // ── Double-tap → Stamp ───────────────────────────────────────────────────
 
-  // Bug fix (2026-07-28): double-tap used to only fire a heart-burst visual
-  // and had no effect on stamp state. Per the Universal Stamp spec,
-  // double-tapping anywhere on the content must trigger the full stamp
-  // animation launched FROM the tap coordinates, sharing state with the
-  // rail's stamp button via `stamp` (useWatchStamp).
+  // A double tap on the content ADDS a stamp and lands the cell's one mark
+  // where the finger was. `x`/`y` are in the gesture layer's own coordinates,
+  // and that layer and StampItBurst both fill this cell, so they are the
+  // mark's coordinates too. Nothing is measured and nothing leaves the cell.
+  //
+  // Until 2027-01-02 this showed the "Stamped" ticket in the middle of the
+  // cell on EVERY double tap and then toggled: on a video that was already
+  // stamped it removed the stamp while saying "Stamped", and a second stamp
+  // flew to the middle of the window.
   const handleDoubleTapStamp = useCallback(
     (x: number, y: number) => {
-      stampBurstRef.current?.trigger();
-      stamp.triggerAt(x, y);
+      const outcome = stamp.addFromDoubleTap();
+      // A removal is still on its way to the server: no positive cue.
+      if (outcome === 'busy') return;
+      // 'already': the mark confirms the stamp that is there, without a haptic
+      // and without a request. 'added': the one cue of this add.
+      stampBurstRef.current?.trigger({ x, y }, { haptic: outcome === 'added' });
     },
     [stamp],
   );
@@ -223,23 +243,20 @@ const CellWrapper = React.memo(function CellWrapper({
     });
   }, [item, openPlanPicker]);
 
+  const [sendMounted, setSendMounted] = useState(false), [sendOpen, setSendOpen] = useState(false);
   const handleShareTelegraph = useCallback(() => {
-    Share.share({
-      message: item.caption
-        ? `${item.caption} — via Portava`
-        : 'Check this out on Portava!',
-    }).catch(() => {});
-  }, [item.caption]);
+    setSendMounted(true); setSendOpen(true);
+  }, []);
 
   const handleFindHere = useCallback(() => {
-    const query = item.place?.name ?? item.place?.city ?? '';
-    router.push((`/discover?q=${encodeURIComponent(query)}`) as any);
+    const query = item.place?.name?.trim() || item.place?.city?.trim();
+    router.push(query ? { pathname: '/search', params: { q: query } } : '/search');
   }, [item.place]);
 
-  const handleRadialDismiss = useCallback(() => {
-    setShowRadialMenu(false);
+  const handleRadialDismiss = useCallback((returnFocus: boolean) => {
+    if (returnFocus) requestMenuFocus(); setShowRadialMenu(false);
     restoreAfterHold();
-  }, [restoreAfterHold]);
+  }, [requestMenuFocus, restoreAfterHold]);
 
   // ── Main gesture (full-screen layer) ──────────────────────────────────────
 
@@ -247,54 +264,59 @@ const CellWrapper = React.memo(function CellWrapper({
     .numberOfTaps(2)
     .maxDuration(250)
     .runOnJS(true)
-    .onEnd((e) => { handleDoubleTapStamp(e.absoluteX, e.absoluteY); });
+    .onEnd((e) => { handleDoubleTapStamp(e.x, e.y); });
+
+  function toggleVideo() {
+    if (!isActive) return;
+    setPlaybackState(afterTap);
+  }
+
+  function openVideoActions() {
+    if (!isActive || showRadialMenu) return;
+    setPlaybackState(whileHeld);
+    setShowRadialMenu(true);
+  }
 
   const singleTap = Gesture.Tap()
     .numberOfTaps(1)
     .maxDuration(250)
     .requireExternalGestureToFail(doubleTap)
     .runOnJS(true)
-    .onEnd(() => {
-      if (!isActive) return;
-      setPlaybackState((current) => ({ ...current, userPaused: !current.userPaused, pausedBeforeHold: null }));
-    });
+    .onEnd(toggleVideo);
 
   // Long-press: pause video AND open radial quick-menu.
   const longPress = Gesture.LongPress()
     .minDuration(400)
     .runOnJS(true)
-    .onStart(() => {
-      setPlaybackState((current) => ({ ...current, pausedBeforeHold: current.userPaused, userPaused: true }));
-      setShowRadialMenu(true);
-    })
+    .onStart(openVideoActions)
     .onEnd(restoreAfterHold)
     .onFinalize(restoreAfterHold);
 
   // ── Route It pan gesture (swipe right ≥60 px, horizontal-only) ────────────
 
   const routeItPan = useMemo(
-    () =>
-      Gesture.Pan()
-        // Only activate after 60+ px of rightward horizontal movement
-        .activeOffsetX([60, 99999])
+    () => { // the sheet opens at 60 px to the right of where the finger came down
+      const opensAt60 = ({ absoluteX }: { absoluteX: number }) => {
+        if (routeItTriggeredRef.current || absoluteX - routeItFromRef.current < 60) return;
+        routeItTriggeredRef.current = true;
+        setShowRouteIt(true);
+        // Fade out hint once gesture fires
+        Animated.timing(swipeHintOpacity, { toValue: 0, duration: 200, useNativeDriver: true }).start();
+      };
+      return Gesture.Pan()
+        // Begins before the swipe between the tabs, which takes every drag at 30 px (app/(tabs)/_layout.tsx).
+        // One number: a pair is the range in which nothing happens, and [60, 99999] opened the sheet at every small drag.
+        .activeOffsetX(24)
         // Fail if vertical drift exceeds ±15 px — keeps vertical scroll intact
         .failOffsetY([-15, 15])
         .runOnJS(true)
-        .onStart(() => {
-          if (!routeItTriggeredRef.current) {
-            routeItTriggeredRef.current = true;
-            setShowRouteIt(true);
-            // Fade out hint once gesture fires
-            Animated.timing(swipeHintOpacity, {
-              toValue: 0,
-              duration: 200,
-              useNativeDriver: true,
-            }).start();
-          }
-        })
+        .onBegin(({ absoluteX }) => { routeItFromRef.current = absoluteX; })
+        .onStart(opensAt60)
+        .onChange(opensAt60)
         .onFinalize(() => {
           routeItTriggeredRef.current = false;
-        }),
+        });
+    },
     // swipeHintOpacity is a ref — safe to omit from deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -311,6 +333,7 @@ const CellWrapper = React.memo(function CellWrapper({
 
   // ── Scrub gesture (progress bar area) ─────────────────────────────────────
 
+  const { width } = stage; // the bar is as wide as the video, and `x` is counted from its left end
   const scrubGesture = useMemo(
     () =>
       Gesture.Pan()
@@ -319,12 +342,12 @@ const CellWrapper = React.memo(function CellWrapper({
         .onBegin((e) => {
           isScrubbingRef.current = true;
           setIsScrubbing(true);
-          const ratio = Math.max(0, Math.min(1, e.absoluteX / SCREEN_W));
+          const ratio = Math.max(0, Math.min(1, e.x / width));
           scrubProgressRef.current = ratio;
           setScrubProgress(ratio);
         })
         .onChange((e) => {
-          const ratio = Math.max(0, Math.min(1, e.absoluteX / SCREEN_W));
+          const ratio = Math.max(0, Math.min(1, e.x / width));
           scrubProgressRef.current = ratio;
           setScrubProgress(ratio);
           // Throttle actual seek calls to ≈12 fps to avoid hammering expo-av
@@ -346,7 +369,7 @@ const CellWrapper = React.memo(function CellWrapper({
               .catch(() => {});
           }
         }),
-    [], // all values accessed via refs — safe to skip as deps
+    [width], // all other values accessed via refs — safe to skip as deps
   );
 
   // ── Video ref forwarding (for playback manager) ────────────────────────────
@@ -359,34 +382,46 @@ const CellWrapper = React.memo(function CellWrapper({
   );
 
   const effectiveActive = isActive && !userPaused;
-  const displayProgress = isScrubbing ? scrubProgress : progress;
+  const displayProgress = isScrubbing ? scrubProgress : progress; const positionKeys = useWatchPositionKeys({ open: isActive && !showRadialMenu, ratio: displayProgress, duration: durationMsRef, video: cellVideoHandle });
 
   return (
-    <View style={s.cellContainer}>
+    <View style={[s.cellContainer, stage]}>
       <WatchVideoCell
+        width={stage.width} height={stage.height}
         ref={cellVideoHandle}
         id={item.id}
         sessionId={sessionId}
-        observationEligible={!isScrubbing}
+        observationEligible={observed && !isScrubbing}
         videoUrl={item.videoUrl}
         posterUrl={item.posterUrl}
         isActive={effectiveActive}
-        isViewable={isActive}
+        isViewable={isActive} signAhead={signAhead}
         playbackEligible={playbackEligible}
         isMuted={isMuted}
         onProgress={handleProgress}
         onVideoRef={handleVideoRef}
-        onVideoUnmount={onVideoUnmount}
+        onVideoUnmount={onVideoUnmount} onUnavailable={setUnavailable} markTop={markTop ?? room.barsEnd + 4}
       />
 
       {/* Full-screen gesture layer (tap / double-tap / long press / swipe right) */}
       <GestureDetector gesture={composed}>
-        <View style={StyleSheet.absoluteFill} />
+        <View ref={videoControl} style={StyleSheet.absoluteFill} {...(isActive ? null : NOT_IN_REACH)}
+          accessible={isActive && !showRadialMenu}
+          accessibilityRole="button"
+          accessibilityLabel={unavailable ? 'Video unavailable' : userPaused ? 'Play video' : 'Pause video'} onAccessibilityTap={toggleVideo /* VoiceOver: an open caption can lie over the middle */}
+          accessibilityActions={[{name:'activate'}, {name:'showMenu', label:'Video actions'}, {name:'routeIt', label:'Route It'}]}
+          onAccessibilityAction={({nativeEvent}) => {
+            if (!isActive || showRadialMenu) return;
+            if (nativeEvent.actionName === 'activate') toggleVideo();
+            if (nativeEvent.actionName === 'showMenu') openVideoActions(); if (nativeEvent.actionName === 'routeIt') setShowRouteIt(true); // the swipe to the right
+          }}
+        />
       </GestureDetector>
 
       {/* Overlay (creator info, captions, actions) */}
       <WatchItemOverlay
-        showRecordingStamp={effectiveActive}
+        topShade={topShade}
+        showRecordingStamp={effectiveActive} saysPaused={pausedAs === 'small'} onRoom={measureRoom} barsEnd={barsEnd} inSight={isActive} onTextTouch={onTextTouch}
         item={item}
         currentUserId={currentUserId}
         isSaved={isSaved}
@@ -402,7 +437,24 @@ const CellWrapper = React.memo(function CellWrapper({
 
       {/* ── Progress bar with scrub gesture ──────────────────────────── */}
       <GestureDetector gesture={scrubGesture}>
-        <View style={[s.progressHitArea, isScrubbing && s.progressHitAreaActive]}>
+        <View
+          style={[s.progressHitArea, isScrubbing && s.progressHitAreaActive]}
+          accessible={isActive && !showRadialMenu}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Video position" {...positionKeys}
+          accessibilityValue={{ min: 0, max: 100, now: Math.round(displayProgress * 100) }}
+          accessibilityActions={[{ name: 'increment', label: 'Forward 10 seconds' }, { name: 'decrement', label: 'Back 10 seconds' }]}
+          onAccessibilityAction={({ nativeEvent }) => {
+            const duration = durationMsRef.current;
+            const video = cellVideoHandle.current?.videoRef.current;
+            if (!isActive || showRadialMenu || isScrubbingRef.current || !video || !duration || duration <= 0) return;
+            const { actionName } = nativeEvent;
+            if (actionName !== 'increment' && actionName !== 'decrement') return;
+            const delta = actionName === 'increment' ? 10000 : -10000;
+            const position = Math.max(0, Math.min(duration, progress * duration + delta));
+            void video.setPositionAsync(position).catch(() => {});
+          }}
+        >
           <View style={[s.progressTrack, isScrubbing && s.progressTrackActive]}>
             <View
               style={[
@@ -415,7 +467,7 @@ const CellWrapper = React.memo(function CellWrapper({
               <View
                 style={[
                   s.scrubHandle,
-                  { left: displayProgress * SCREEN_W - 6 },
+                  { left: displayProgress * stage.width - 6 },
                 ]}
               />
             ) : null}
@@ -427,8 +479,8 @@ const CellWrapper = React.memo(function CellWrapper({
       <StampItBurst ref={stampBurstRef} />
 
       {/* Pause indicator */}
-      {userPaused && tapToPlay ? <TapToPlayBadge /> : userPaused ? (
-        <View style={s.pauseIndicator} pointerEvents="none">
+      {pausedAs === 'tap to play' ? <TapToPlayBadge top={openPart(stage.height)} /> : pausedAs === 'large' ? (
+        <View style={[s.pauseIndicator, { paddingTop: markTop }]} pointerEvents="none" testID="watch-pause-mark">
           <View style={s.pauseIcon}>
             <View style={s.pauseBar} />
             <View style={s.pauseBar} />
@@ -463,6 +515,8 @@ const CellWrapper = React.memo(function CellWrapper({
         onShareTelegraph={handleShareTelegraph}
         onFindHere={handleFindHere}
       />
+      {sendMounted ? <ShareSheet visible={sendOpen} postId={item.id} onClose={() => setSendOpen(false)}
+        onShareSuccess={(target) => { recordMediaShare(item.id, target === 'external' || target === 'copy_link' ? 'native' : 'telegraph').catch(() => {}); }} /> : null}
     </View>
   );
 });
@@ -473,6 +527,8 @@ export interface WatchFeedListProps {
   sessionId?: string;
   /** Roam plays the current video as soon as it becomes visible. */
   autoplayOnView?: boolean;
+  /** The shade behind what floats over the top of the list. Each video draws it, below its own buttons. */
+  topShade?: React.ReactNode; /** Where the last of it ends, counted from above, with the gap below it. The words of a video and the mark of a stopped one keep below that. */ barsEnd?: number;
   items: MediaFeedItem[];
   activeIndex: number;
   currentUserId?: string;
@@ -489,7 +545,7 @@ export interface WatchFeedListProps {
 
 export function WatchFeedList({
   sessionId,
-  autoplayOnView = false,
+  autoplayOnView = false, topShade, barsEnd,
   items,
   activeIndex,
   currentUserId,
@@ -501,7 +557,14 @@ export function WatchFeedList({
   savedSet,
 }: WatchFeedListProps) {
   const insets = useSafeAreaInsets();
-  const [hasVisibleItem, setHasVisibleItem] = useState(true);
+  // Autoplay can start before native layout. Only a matching token permits credit.
+  // undefined is initial playback, null is a confirmed empty viewport.
+  const [visible, setVisible] = useState<{ index: number; key: string } | null>();
+  const [start, setStart] = useState({ sessionId, index: activeIndex });
+  if (start.sessionId !== sessionId) {
+    setStart({ sessionId, index: activeIndex });
+    setVisible(undefined);
+  }
   const tapToPlayPolicy = useMediaSurfaceDecisions().tapToPlay;
   const tapToPlay = !autoplayOnView && tapToPlayPolicy;
   const playback = useWatchPlayback({ autoplay: !tapToPlay, cellOwnsPlayback: autoplayOnView }); // census-media §34 (F2): tapToPlay false — the seed — is today's autoplaying manager and cells
@@ -530,31 +593,61 @@ export function WatchFeedList({
   // ── Poster prefetch — preload upcoming items so they start fast ────────────
 
   useEffect(() => {
-    // Prefetch poster images for the next 2 items whenever the active item changes.
+    // Warm only public posters in the cache used by the mounted image.
+    // Private references need the visible cell's current viewer and no disk cache.
     const nextItems = items.slice(activeIndex + 1, activeIndex + 3);
-    for (const ni of nextItems) {
-      if (ni.posterUrl && !isPrivateMediaRefOf(ni.posterUrl) && hydratedMediaSource(ni.posterUrl)) {
-        Image.prefetch(ni.posterUrl).catch(() => {});
-      }
+    let warmed: string | undefined;
+    for (const item of nextItems) {
+      const poster = imageHydrationRef(item.posterUrl);
+      if (poster === warmed) continue;
+      if (!poster?.startsWith('https://') || isPrivateMediaRefOf(poster) || !hydratedMediaSource(poster)) continue;
+      warmed = poster;
+      ExpoImage.prefetch(poster, 'disk').catch(() => {});
     }
   }, [activeIndex, items]);
 
   // ── Viewability ────────────────────────────────────────────────────────────
 
-  const onActiveIndexChangeRef = useRef(onActiveIndexChange);
-  useEffect(() => {
-    onActiveIndexChangeRef.current = onActiveIndexChange;
-  }, [onActiveIndexChange]);
+  const keyExtractor = useCallback((item: MediaFeedItem) => item.id, []);
+  const latest = useRef({ sessionId, items, onActiveIndexChange });
+  React.useLayoutEffect(() => {
+    latest.current = { sessionId, items, onActiveIndexChange };
+    if (visible && items[visible.index]?.id !== visible.key) setVisible(undefined);
+  }, [sessionId, items, onActiveIndexChange, visible]);
 
-  const onViewableItemsChanged = useRef(
+  const [stage, setStage] = useState(WHOLE_SCREEN);
+  const measure = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    const width = Math.round(layout.width), height = Math.round(layout.height);
+    if (width > 0 && height > 0) setStage((was) => (was.width === width && was.height === height ? was : { width, height }));
+  }, []);
+
+  // Another height moves every page of the feed: stay on the video that is open, not between two.
+  const list = useRef<FlatList<MediaFeedItem>>(null), laidAt = useRef(stage.height);
+  useEffect(() => {
+    if (laidAt.current === stage.height) return;
+    laidAt.current = stage.height;
+    if (activeIndex > 0) list.current?.scrollToOffset?.({ offset: stage.height * activeIndex, animated: false });
+  }, [stage.height, activeIndex]);
+
+  const { held, onTextTouch } = useHeldByText(list, stage.height * activeIndex), { setActiveId } = playback;
+  const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
-      setHasVisibleItem(viewableItems.length > 0);
-      if (viewableItems.length === 0) { void playback.setActiveId(null); return; }
+      const current = latest.current;
+      if (current.sessionId !== sessionId) return;
+      if (viewableItems.length === 0) {
+        setVisible(null);
+        void setActiveId(null);
+        return;
+      }
+      // A delayed callback after a hide cannot select the replacement at this index.
       const first = viewableItems[0];
-      const idx = first.index ?? 0;
-      onActiveIndexChangeRef.current(idx);
-      const item = first.item as MediaFeedItem;
-      playback.setActiveId(item.id);
+      const idx = first.index;
+      if (!first.isViewable || idx == null) return;
+      const item = current.items[idx];
+      if (!item || first.item?.id !== item.id || first.key !== item.id) return;
+      setVisible({ index: idx, key: first.key });
+      current.onActiveIndexChange(idx);
+      void setActiveId(item.id);
 
       // Increment seen-video counter for swipe hint discovery
       videoSeenCountRef.current += 1;
@@ -562,16 +655,19 @@ export function WatchFeedList({
         setShowSwipeHint(true);
       }
     },
-  ).current;
+    [sessionId, setActiveId],
+  );
 
   // ── Render item ────────────────────────────────────────────────────────────
 
   const renderItem = useCallback(
     ({ item, index }: { item: MediaFeedItem; index: number }) => (
       <CellWrapper
+        stage={stage}
         sessionId={sessionId}
         item={item}
-        isActive={hasVisibleItem && index === activeIndex}
+        isActive={visible !== null && index === activeIndex} signAhead={Math.abs(index - activeIndex) === 1}
+        observed={visible?.index === index && visible.key === item.id}
         playbackEligible={playback.playbackEligible}
         isMuted={isMuted}
         currentUserId={currentUserId}
@@ -580,36 +676,38 @@ export function WatchFeedList({
         onMore={onMore}
         onVideoRef={playback.registerRef}
         onVideoUnmount={playback.unregisterRef}
-        isSaved={savedSet[item.id] ?? item.savedByMe}
+        isSaved={savedSet[item.id] ?? item.savedByMe} topShade={topShade} barsEnd={barsEnd} onTextTouch={onTextTouch}
         showSwipeHint={showSwipeHint} tapToPlay={tapToPlay}
       />
     ),
-    [sessionId, activeIndex, hasVisibleItem, isMuted, currentUserId, onComment, onSave, onMore,
+    [sessionId, activeIndex, visible, isMuted, currentUserId, onComment, onSave, onMore,
       playback.registerRef, playback.unregisterRef, playback.playbackEligible, savedSet,
-      showSwipeHint, tapToPlay],
+      showSwipeHint, tapToPlay, stage, topShade, barsEnd, onTextTouch],
   );
-
-  const keyExtractor = useCallback((item: MediaFeedItem) => item.id, []);
 
   const getItemLayout = useCallback(
     (_: unknown, index: number) => ({
-      length: SCREEN_H,
-      offset: SCREEN_H * index,
+      length: stage.height,
+      offset: stage.height * index,
       index,
     }),
-    [],
+    [stage.height],
   );
 
   return (
-    <View style={s.root}>
-      <FlatList
+    <View style={s.root} onLayout={measure}>
+      {/* Retire native minimumViewTime timers on feed switches only. */}
+      <FlatList keyboardShouldPersistTaps="handled"
+        ref={list}
+        key={sessionId}
+        initialScrollIndex={sessionId && start.index > 0 && start.index < items.length ? start.index : undefined}
         data={items}
         style={s.list}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         getItemLayout={getItemLayout}
         pagingEnabled
-        snapToInterval={SCREEN_H}
+        snapToInterval={stage.height}
         snapToAlignment="start"
         decelerationRate="fast"
         showsVerticalScrollIndicator={false}
@@ -621,20 +719,21 @@ export function WatchFeedList({
         maxToRenderPerBatch={3}
         initialNumToRender={2}
         removeClippedSubviews
-        scrollEventThrottle={16}
+        scrollEventThrottle={16} scrollEnabled={!held}
       />
 
-      {/* Mute / unmute button — floats top-right */}
+      {/* Mute / unmute button — floats top-left, level with the mode selector and across from the Create button. On the
+          right it lay under the header's own buttons, where it could not be pressed. */}
       <Pressable
-        style={[s.muteBtn, { top: insets.top + 60 }]}
+        style={[s.muteBtn, { top: getOverlayHeaderTotalHeight(insets.top) + space.sm }]}
         onPress={toggleMute}
         accessibilityRole="button"
         accessibilityLabel={isMuted ? 'Unmute' : 'Mute'}
         hitSlop={8}
       >
         {isMuted
-          ? <VolumeX size={18} color="#fff" />
-          : <Volume2 size={18} color="#fff" />}
+          ? <VolumeX size={18} color="#fff" strokeWidth={2.2} />
+          : <Volume2 size={18} color="#fff" strokeWidth={2.2} />}
       </Pressable>
     </View>
   );
@@ -651,8 +750,6 @@ const s = StyleSheet.create({
     flex: 1,
   },
   cellContainer: {
-    width: SCREEN_W,
-    height: SCREEN_H,
     backgroundColor: color.ink,
     overflow: 'hidden',
   },
@@ -697,8 +794,8 @@ const s = StyleSheet.create({
   // ── Pause indicator ───────────────────────────────────────────────────────
   pauseIndicator: {
     ...StyleSheet.absoluteFillObject,
+    // It hangs from pauseMarkTop(): in the middle of the screen it lay beside, or over, the name of the place.
     alignItems: 'center',
-    justifyContent: 'center',
   },
   pauseIcon: {
     flexDirection: 'row',
@@ -718,10 +815,10 @@ const s = StyleSheet.create({
   // ── Mute button ───────────────────────────────────────────────────────────
   muteBtn: {
     position: 'absolute',
-    right: 16,
+    left: 16,
     width: avatar.s36, height: avatar.s36,
     borderRadius: avatar.s36 / 2,
-    backgroundColor: 'rgba(17,17,15,0.55)',
+    backgroundColor: 'rgba(20,20,22,0.62)',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 20,
@@ -765,9 +862,9 @@ const s = StyleSheet.create({
 // the single tap that pauses today is what starts it (MD425: autoplay is no
 // longer the navigation). The list still pages; what it no longer does is play.
 
-function TapToPlayBadge() {
+function TapToPlayBadge({ top }: { top: number }) {
   return (
-    <View style={s.pauseIndicator} pointerEvents="none" testID="watch-tap-to-play" accessible accessibilityLabel="Tap to play">
+    <View style={[s.pauseIndicator, { paddingTop: top }]} pointerEvents="none" testID="watch-tap-to-play" accessible accessibilityLabel="Tap to play">
       <View style={tapToPlayStyles.badge}>
         <Play size={26} color="#fff" fill="#fff" />
         <Text style={tapToPlayStyles.label}>Tap to play</Text>
@@ -800,6 +897,6 @@ function useTapToPlayRestOnLeave(tapToPlay: boolean, setUserPaused: (paused: boo
 const tapToPlayStyles = StyleSheet.create({
   // The pause mark's own ink backing, widened for the label: 0.71 is the least
   // alpha at which white text clears 4.5:1 over a white frame (census-media §31.12).
-  badge: { alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 12, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)' },
+  badge: { alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 12, borderRadius: radius.md, backgroundColor: 'rgba(20,20,22,0.71)' },
   label: { fontSize: 13, fontWeight: '700', color: '#fff' },
 });

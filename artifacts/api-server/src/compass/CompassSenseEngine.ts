@@ -44,10 +44,10 @@ import { makeConfidence, type Confidence } from "../lib/liveIntelligence.js";
 import { isQuietHours } from "./CompassNotificationEngine.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import { NotificationService } from "../services/notifications/NotificationService.js"; import { planStatusEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
-import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js";
+import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection, buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { exactly, upNext } from "../domain/trips/services/PlanItemTime.js"; import { currentLayover } from "../domain/trips/services/TripOperationalPhase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
-import { resolveCurrentTrip } from "./CompassCurrentTrip.js";
+import { resolveCurrentTrip } from "./CompassCurrentTrip.js"; import { closedGemStops } from "../server/trips/privateAnchorShares.js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
 import { compassPolicyContract, type CompassPolicy } from "../lib/compassPolicy.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -97,7 +97,7 @@ export const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1_000;
 export interface SenseSettings {
   presenceLevel: PresenceLevel;
   categories: Record<SenseCategory, boolean>;
-}
+} /** What the read of the stored row said: `settings` when it failed, `savedAt` when there is a row. */ export interface SenseSettingsRead { settings: boolean; savedAt?: string }
 
 export interface CandidateNudge {
   type:
@@ -169,17 +169,17 @@ export function defaultSenseSettings(): SenseSettings {
 
 export async function getSenseSettings(
   sc: SupabaseClient,
-  userId: string, unread?: { settings: boolean }, // DV-83: set when the row could not be read; the answer stays passive
+  userId: string, unread?: SenseSettingsRead, // DV-83: set when the row could not be read; the answer stays passive
 ): Promise<SenseSettings> {
   try {
     const { data, error } = await sc
       .from("compass_sense_settings")
-      .select("presence_level, categories")
+      .select("presence_level, categories, updated_at")
       .eq("user_id", userId)
       .maybeSingle();
     const defaults = defaultSenseSettings(); if (error && unread) unread.settings = true;
     if (!data) return defaults;
-    const row = data as any;
+    const row = data as any; if (unread) unread.savedAt = row.updated_at;
     const level = ["passive", "aware", "active"].includes(row.presence_level)
       ? (row.presence_level as PresenceLevel)
       : "passive";
@@ -199,25 +199,25 @@ export async function upsertSenseSettings(
   userId: string,
   patch: { presenceLevel?: PresenceLevel; categories?: Partial<Record<SenseCategory, boolean>> },
 ): Promise<SenseSettings> {
-  const read = { settings: false }; const current = await getSenseSettings(sc, userId, read); if (read.settings && !senseSettingsPatchComplete(patch)) throw new SenseSettingsUnavailable("read"); // DV-83: never merge a patch into defaults over an unread row
-  const next: SenseSettings = {
-    presenceLevel: patch.presenceLevel ?? current.presenceLevel,
-    categories: { ...current.categories },
-  };
-  for (const c of SENSE_CATEGORIES) {
-    const v = patch.categories?.[c];
-    if (typeof v === "boolean") next.categories[c] = v;
-  }
-  const written = await sc.from("compass_sense_settings").upsert(
-    {
-      user_id: userId,
-      presence_level: next.presenceLevel,
-      categories: next.categories,
+  const sent = SENSE_CATEGORIES.filter((c) => typeof patch.categories?.[c] === "boolean"), partly = sent.length > 0 && sent.length < SENSE_CATEGORIES.length;
+  // `categories` is one column: a patch that names some of them is put into what is stored, and written only if that is still what was read.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const read: SenseSettingsRead = { settings: false }; const current = await getSenseSettings(sc, userId, read); if (read.settings && !senseSettingsPatchComplete(patch)) throw new SenseSettingsUnavailable("read"); // DV-83: never merge a patch into defaults over an unread row
+    const next: SenseSettings = { presenceLevel: patch.presenceLevel ?? current.presenceLevel, categories: { ...current.categories } }; for (const c of sent) next.categories[c] = patch.categories![c]!;
+    // Only what was sent is written: another device may have changed the rest since the read.
+    const row = {
+      ...(patch.presenceLevel === undefined ? {} : { presence_level: patch.presenceLevel }),
+      ...(sent.length === 0 ? {} : { categories: next.categories }),
       updated_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id" },
-  ); if (written.error) throw new SenseSettingsUnavailable("write", written.error); // a failed write is not a saved setting
-  return next;
+    };
+    const table = sc.from("compass_sense_settings");
+    const write = !partly ? table.upsert({ user_id: userId, ...row }, { onConflict: "user_id" })
+      : read.savedAt === undefined ? table.upsert({ user_id: userId, ...row }, { onConflict: "user_id", ignoreDuplicates: true }).select("user_id")
+      : table.update(row).eq("user_id", userId).eq("updated_at", read.savedAt).select("user_id");
+    const written = await write; if (written.error) throw new SenseSettingsUnavailable("write", written.error); // a failed write is not a saved setting
+    if (!partly || (written.data as unknown[] | null)?.length) return next;
+  }
+  throw new SenseSettingsUnavailable("write");
 }
 
 // ── Signal evaluators ─────────────────────────────────────────────────────────
@@ -257,14 +257,14 @@ async function evalSavedEventStarting(
     const toIso = new Date(nowMs + SAVED_EVENT_WINDOW_MS).toISOString();
     const { data: events, error: eventsErr } = await sc
       .from("events")
-      .select("id, title, starts_at, state")
+      .select("id, title, starts_at, state, host_id, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
       .in("id", ids)
       .gte("starts_at", fromIso)
       .lte("starts_at", toIso);
 
-    return senseRows("events", events, eventsErr)
-      .filter((e) => !["cancelled", "deleted", "banned"].includes(String(e.state ?? "")))
-      .map((e) => ({
+    const open = await eventsStillOpenTo(sc, senseRows("events", events, eventsErr).filter((e) => !["cancelled", "deleted", "banned"].includes(String(e.state ?? ""))), userId);
+    if (!open) throw new SenseReadError("events", "whether the saved events are still open to this person could not be read"); // a save outlives a block, and a place in the circle
+    return open.map((e) => ({
         type: "saved_event_starting" as const,
         category: "events" as const,
         dedupeKey: `event_start:${e.id}`,
@@ -295,7 +295,7 @@ async function evalLeaveEarlier(
       const [{ data: stops, error: stopsErr }, { data: legs, error: legsErr }] = await Promise.all([
         sc
           .from("route_stops")
-          .select("id, title, order_index, checkpoint_status, planned_arrival_time")
+          .select("id, title, order_index, checkpoint_status, planned_arrival_time, source_type, source_id")
           .eq("route_plan_id", plan.id),
         sc
           .from("route_legs")
@@ -316,14 +316,14 @@ async function evalLeaveEarlier(
         const travelMs = (durByStop.get(String(stop.id)) ?? 0) * 1_000;
         if (travelMs <= 0) continue;
         // Genuine signal only: travel time + buffer exceeds time remaining.
-        if (travelMs + LEAVE_EARLIER_BUFFER_MS > arriveMs - nowMs) {
+        if (travelMs + LEAVE_EARLIER_BUFFER_MS > arriveMs - nowMs) { const named = !(await closedGemStops(sc, [stop], null, () => userId)).closed.has(String(stop.id)); // Compass names no "My circle" gem, and none it could not check
           const shortMin = Math.ceil((travelMs + LEAVE_EARLIER_BUFFER_MS - (arriveMs - nowMs)) / 60_000);
           out.push({
             type: "leave_earlier",
             category: "timing",
             dedupeKey: `leave_earlier:${stop.id}`,
             title: "Leave earlier to make your next stop",
-            body: `Travel to ${stop.title} takes longer than the time left — head out about ${shortMin} min earlier.`,
+            body: `Travel to ${named ? stop.title : "your next stop"} takes longer than the time left — head out about ${shortMin} min earlier.`,
             actionUrl: `/route-plan/${plan.id}`,
             confidence: makeConfidence("verified_live", "Based on your route's planned times and travel legs"),
           });
@@ -367,7 +367,7 @@ async function fetchTodayPlanItems(
   const built = await buildTripCompassDayPlanProjection(sc, tripId, viewerId, today); // keeps its time (OD-TRIP-3)
   // DV-83: never `return []` over a failed read — throw, and evaluateSenseSignals
   // marks the source unread. A refused §19.1 envelope is the same failure.
-  if (!built.ok || !acceptTripProjection(built.projection, {
+  if (!built.ok || built.projection.accessStatus !== "ok" || !acceptTripProjection(built.projection, {
     acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassDayPlanProjection",
   }).accepted) throw new SenseReadError("trip_plan_items", built.ok ? "the day plan projection was refused" : built.reason);
   return built.projection.items // not cancelled, not removed: Trips filters exactly as this function did
@@ -441,12 +441,12 @@ async function evalCirclePlanChange(
     const sinceIso = new Date(nowMs - CIRCLE_CHANGE_WINDOW_MS).toISOString();
     const { data: meetups, error: meetupsErr } = await sc
       .from("meetups")
-      .select("id, title, status, updated_at, starts_at") // starts_at: the confirmed time is the change's identity (T397)
+      .select("id, title, status, updated_at, starts_at, trip_id, circle_owner_id, creator_id") // starts_at: the confirmed time is the change's identity (T397)
       .in("id", ids)
       .gte("updated_at", sinceIso);
 
-    return senseRows("meetups", meetups, meetupsErr)
-      .filter((m) => ["cancelled", "confirmed"].includes(String(m.status ?? "")))
+    const changed = senseRows("meetups", meetups, meetupsErr).filter((m) => ["cancelled", "confirmed"].includes(String(m.status ?? ""))); const people = await readMeetupTripPeople(sc, changed.map((m) => m.trip_id as string | null), [userId]); const closed = await circleMeetupsClosedTo(sc, changed.map((m) => [m, userId] as const)); if (!closed) throw new SenseReadError("blocks", "who a circle's meetup is open to could not be read");
+    if (!people.readable) throw new SenseReadError("trip_members", "who is on the meetup's trip could not be read"); return changed.filter((m) => people.admits(m.trip_id as string | null, userId) && !closed(m, userId))
       .map((m) => ({
         type: "circle_plan_change" as const,
         category: "circle" as const,
@@ -475,7 +475,7 @@ async function evalFreeTimeBlock(
   const trip = await fetchActiveTrip(sc, userId);
   if (!trip) return [];
   const today = new Date(nowMs).toISOString().slice(0, 10);
-  const items = await fetchTodayPlanItems(sc, trip.id, today, userId);
+  const items = await fetchTimedPlan(sc, trip.id, userId, nowMs, (Math.floor(nowMs / 3_600_000) + 24 - hourUtc) * 3_600_000); if (!items) return []; // an hour that nobody can place may fall into it
   // census-compass CT-03: the gap is the Temporal Freedom Engine's answer
   // (domain/trips/invariants/TripFreedomEngine `freeGapFromPlan`), not a
   // derivation of this engine's own. A day with no timed plan claims no gap —
@@ -840,4 +840,21 @@ export function senseSettingsPatchComplete(
   patch: { presenceLevel?: PresenceLevel; categories?: Partial<Record<SenseCategory, boolean>> },
 ): boolean {
   return patch.presenceLevel !== undefined && SENSE_CATEGORIES.every((c) => typeof patch.categories?.[c] === "boolean");
+}
+
+/**
+ * The items that begin today, with their exact starts, until `midnight` on the user's clock. Null when another item can
+ * begin before the next one, or before midnight: then nobody knows that the time is free. Nor is it while the user is in a layover of their own. The whole plan is read, since a
+ * day of the trip is not a day in UTC and a copied event has none.
+ */
+async function fetchTimedPlan(sc: SupabaseClient, tripId: string, viewerId: string, nowMs: number, midnight: number): Promise<Array<{ id: string; starts_at: string | null }> | null> {
+  const built = await buildTripCompassPlanProjection(sc, tripId, viewerId);
+  if (!built.ok || !acceptTripProjection(built.projection, {
+    acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassPlanProjection",
+  }).accepted || built.projection.accessStatus !== "ok") throw new SenseReadError("trip_plan_items", built.ok ? "the plan projection was refused" : built.reason);
+  const { rows } = built.projection;
+  if (currentLayover(rows, viewerId, nowMs) || !upNext(rows, nowMs, midnight).sure) return null;
+  return rows.map((r) => ({ id: r.id, at: exactly(r.plan_time?.start ?? null) }))
+    .filter(({ at }) => at !== null && at < midnight && at >= midnight - 24 * 3_600_000)
+    .map(({ id, at }) => ({ id, starts_at: new Date(at!).toISOString() }));
 }

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorizeMediaAccess } from "../../mediaAccess.js";
 import { isFlagEnabled } from "../../featureFlags.js";
-import { appStorageUrlInfo, configuredStorageOrigin } from "../../mediaUrl.js";
+import { appStorageUrlInfo, configuredStorageOrigin, isExactObjectPath } from "../../mediaUrl.js";
 import { ADAPTIVE_LIMITS, validAssetId, validVersion, type AdaptiveSource } from "./types.js";
 
 export async function adaptiveEnabled(sc: SupabaseClient, enabled: boolean): Promise<boolean> {
@@ -19,7 +19,7 @@ export async function canonicalSource(sc: SupabaseClient, assetId: string): Prom
       data.deleted_at !== null || data.purge_status !== "not_requested" || data.storage_bucket !== "post-media" ||
       typeof data.storage_path !== "string" || data.storage_path.length > 1024 || !data.storage_path ||
       typeof data.owner_user_id !== "string" || !validAssetId(data.owner_user_id) || data.storage_path.split("/")[0] !== data.owner_user_id ||
-      data.storage_path.split("/").some((part: string) => !part || part === "." || part === "..") || /[\\\x00-\x1f]/.test(data.storage_path) ||
+      !isExactObjectPath(data.storage_bucket, data.storage_path) ||
       !validVersion(data.size_bytes) || data.size_bytes > ADAPTIVE_LIMITS.inputBytes) return null;
   return { assetId, sourceVersion: data.version, bucket: data.storage_bucket, path: data.storage_path, sizeBytes: data.size_bytes };
 }

@@ -74,6 +74,8 @@ const PICKER_FIELDS: Readonly<Partial<Record<string, GeoFieldId>>> = {
   // A memory can be private. The address policy has no selection learning and
   // its sensitive-location results never enter the shared suggestion cache.
   memory: GEO_FIELD_IDS.address,
+  // Where somebody sleeps is as private.
+  trip_stay: GEO_FIELD_IDS.address,
   memory_create_location: GEO_FIELD_IDS.address,
   memory_edit_location: GEO_FIELD_IDS.address,
 };

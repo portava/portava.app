@@ -1,6 +1,10 @@
+import { inviteAgain, mayInviteAgain, invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost, canSendTripInviteNow, closeOwnJoinRequest } from "../domain/trips/commands/tripInviteResponse.js";
+import { wholeTrailReviews } from '../lib/masterRanking/wholeTrail.js';
+import { isAcceptedStatus, isPendingTripInvite, takesPartInTrip } from "../domain/trips/invariants/tripMembership.js";
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
-import { Router } from "express";
-import { randomUUID } from "node:crypto";
+import { TRIP_STAMP_TARGETS } from "../services/passport/tripStampProgress.js";
+import { Router, type Request, type Response } from "express";
+import { createHash, randomUUID } from "node:crypto";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 import {
   isTripKernelEnabled,
@@ -10,15 +14,15 @@ import {
   setTripVersionHeader,
   planCommandTypeForPatch,
   planStatusTransitionRefused,
-  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENCY_KEY_HEADER, isTripFull, refusedPlace,
 } from "../domain/trips/commands/tripKernel.js";
 import { computeTripStatus } from "../domain/trips/invariants/tripStatus.js";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceClient, isServiceClientReady } from "../lib/supabase";
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
-import { requireUser, isAcceptedTripMember, requireTripMember, sendError, canEditPlanItem, canEditPlan, type PlanEditPermission } from "../lib/http.js";
-import { canEditTrip, canInviteParticipant, isTripOwner, planEditPermits } from "../domain/trips/policies/tripPolicy.js";
+import { requireUser, isAcceptedTripMember, requireTripMember, tripIdsThatStand, sendError, canEditPlanItem, canEditPlan, type PlanEditPermission } from "../lib/http.js";
+import { canEditTrip, canInviteParticipant, isTripOwner, planEditPermits } from "../domain/trips/policies/tripPolicy.js"; import { withdrawFromTripCall } from "../lib/calls/tripCallDeparture.js";
 import {
   TRIP_PLAN_PRIVACY_SCOPES,
   visibilityForPrivacyScope, privacyScopeRefusal,
@@ -27,21 +31,27 @@ import {
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
 import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdPrivatePlanItems, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer } from "../server/trips/planItemAudience.js"; import { refuseTripActionIfRestricted, refuseIfInviterCannotHost, INVITE_UNCHECKABLE_MESSAGE } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
+import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { eventsBehindPlan, movedSign, signsOfItem } from "../server/trips/planSources.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, daysInTheWay, storedMs } from "../domain/trips/services/PlanItemTime.js"; import { layoversAmong, overlapCounts } from "../domain/trips/policies/layoverInPlan.js"; import { leaveOutLayoverFields, refuseTakingOutLayoverRow } from "../server/trips/layoverPlanRow.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, refusePrivateItemChange, columnsAskedBy, mayChangeOthersPlans, clearAnchorGrantsForItem, clearAnchorGrantsForMember, addedMeanwhile, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, saveChosenPeople, readPlanItemAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
-import { syncTripChatMembers } from "../lib/chatSync.js";
-import { getRestrictionState } from "../services/trust/TrustRestrictionService.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tripStatusEventId, tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { announceClosedSeat, openTripChatSeat, syncTripChatMembers } from "../lib/chatSync.js";
+import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
-import { awardStamp, type StampLogger } from "../services/passport/StampAwardEngine.js"; import { readTripPresenceEvidence, countEvidencedCompletedTrips } from "../services/passport/tripCompletionPresence.js";
+import { awardStamp, type StampLogger } from "../services/passport/StampAwardEngine.js"; import { readTripPresenceEvidence, countEvidencedCompletedTrips } from "../services/passport/tripCompletionPresence.js"; import { creditAndAskAfterTrip } from "../services/passport/tripEndAwards.js";
 import { placelessAward, TRIP_CREATION_STAMP_LOCATION_TEXT } from "../services/passport/nonPresenceStampAwards.js";
 import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor } from "../lib/publicIdentity";
 import { truncateDisplayName } from "../lib/displayName.js";
-import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js";
-
+import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
+import { EDIT_AGAIN, nothingMatched, onlyAsJudged, readEditedTrip, settleEditedStatus, statusAfterWrite, versionJudged } from "../domain/trips/commands/tripEditStatus.js"; import {tripContinuity} from './tripContinuity.js'; import {tripLeave} from './tripLeave.js';
+import { tripGroupReviews } from "../lib/masterRanking/groupReview.js";
+import { publishSession, readSessionEditor } from "../lib/masterRanking/publish.js";
 const router = Router(); router.use(tripRetainedRecordWriteGuard()); // census-trips §85.2 (verifier R3): routes/index.ts mounts this router FIRST among the trip routers, so this guard refuses a retained-record-only member's write on every /trips/:tripId router after it
-
+router.use("/trips/:tripId/plan/whole-trails", wholeTrailReviews);
+router.use("/trips/:tripId/plan/event-menu/group-reviews", tripGroupReviews);
+router.get("/trips/:tripId/plan/event-menu/session", readSessionEditor("trip_planning"));
+router.post("/trips/:tripId/plan/event-menu/session", publishSession("trip_planning"));
+router.use("/trips/:tripId/continuity",tripContinuity); router.use("/trips/:tripId/leave",tripLeave);
 /**
  * Trip Kernel gate (Trips spec §4; domain/trips/commands/tripKernel.ts; migration 2420).
  * Returns the service client when `trip_kernel_enabled` is TRUE, else null.
@@ -53,7 +63,7 @@ async function tripKernel(): Promise<SupabaseClient | null> {
   if (!sc) return null;
   return (await isTripKernelEnabled(sc)) ? sc : null;
 }
-
+import { apiShutdown } from "../lib/apiShutdown.js";
 /**
  * Explicit column list for all trip selects.
  * Intentionally avoids SELECT * so new internal columns (e.g. internal_notes,
@@ -81,7 +91,7 @@ function pickTripColumns(row: Record<string, unknown>): Record<string, unknown> 
 
 
 // ── Trip-completion stamp awards ──────────────────────────────────────────────
-// Called fire-and-forget (non-fatal) when a trip transitions → "completed".
+// Called fire-and-forget (non-fatal) when a trip transitions → "completed", and by services/passport/tripEndAwards.ts when a trip is over by its dates. False: something was unreadable or unwritten, try again.
 //
 // Every award routes through POST /stamps/award (internal HTTP endpoint) so the
 // endpoint is exercised by a real server-side trigger.  If INTERNAL_API_SECRET
@@ -121,14 +131,14 @@ async function callInternalStampAward(
   // Promise.allSettled, so any individual failure does not block others.
 }
 
-async function awardTripCompletionStamps(
+export async function awardTripCompletionStamps(
   sc: SupabaseClient,
   tripId: string,
-  ownerId: string,
+  ownerId: string | null, // null: the organizer deleted the account. The others still earn theirs
   trip: Record<string, any>,
   log?: StampLogger,
-): Promise<void> {
-  // Only accepted participants earn completion stamps — exclude pending invitees.
+): Promise<boolean> {
+  // Only accepted participants earn completion stamps — exclude pending invitees, and viewers, who only watch the trip.
   //
   // FAIL-CLOSED, and this one MINTS A PERMANENT USER-VISIBLE CLAIM. The read
   // used to leave `error` unbound, so an unreadable trip_members produced
@@ -141,21 +151,21 @@ async function awardTripCompletionStamps(
   // because the completion is the user's and the stamps are ours.
   const { data: membersData, error: membersErr } = await sc
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, role, status, permissions")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member"]);
+    .in("role", ["owner", "co_host", "member"]).eq("status", "accepted");
 
-  if (membersErr) {
+  if (membersErr || !Array.isArray(membersData)) {
     log?.warn?.(
-      { err: membersErr.message, tripId },
+      { err: membersErr?.message ?? "no rows", tripId },
       "awardTripCompletionStamps: trip_members unreadable — awarding NO completion stamps. " +
       "A party size read from a failed query would mint solo_traveler for a group trip.",
     );
-    return;
+    return false;
   }
 
-  const memberIds: string[] = (membersData ?? []).map((m: any) => m.user_id as string);
-  if (!memberIds.includes(ownerId)) memberIds.push(ownerId);
+  const memberIds: string[] = membersData.filter(takesPartInTrip).map((m: any) => m.user_id as string);
+  if (ownerId && !memberIds.includes(ownerId)) memberIds.push(ownerId);
   const memberCount = memberIds.length;
 
   const city: string | undefined    = trip["destination_city"]    ?? undefined;
@@ -194,10 +204,10 @@ async function awardTripCompletionStamps(
   }
 
   // ── Owner-only stamps ──────────────────────────────────────────────────────
-  if (memberCount === 1) awards.push({ userId: ownerId, slug: "solo_traveler" });
-  if (memberCount >= 3)  awards.push({ userId: ownerId, slug: "group_tripper" });
+  if (ownerId && memberCount === 1) awards.push({ userId: ownerId, slug: "solo_traveler" });
+  if (ownerId && memberCount >= 3)  awards.push({ userId: ownerId, slug: "group_tripper" });
   // good_host: owner hosted a trip that completed with at least one other participant
-  if (memberCount >= 2)  awards.push({ userId: ownerId, slug: "good_host" });
+  if (ownerId && memberCount >= 2)  awards.push({ userId: ownerId, slug: "good_host" });
 
   // Milestone stamps — count owner's completed trips (patch has already
   // committed). A FAILED COUNT IS NOT ZERO: `count ?? 0` silently withheld
@@ -208,7 +218,7 @@ async function awardTripCompletionStamps(
   // H4: a milestone counts only completed trips the owner has occurrence
   // evidence for (services/passport/tripCompletionPresence.ts). The calendar
   // completes a plan nobody took; five of those are not five trips.
-  const { count: completedCount, error: countErr } =
+  const { count: completedCount, error: countErr } = !ownerId ? { count: 0, error: null } :
     await countEvidencedCompletedTrips(sc, ownerId);
 
   if (countErr || completedCount == null) {
@@ -217,10 +227,10 @@ async function awardTripCompletionStamps(
       "awardTripCompletionStamps: completed-trip count unavailable — milestone stamps skipped. " +
       "A count read as 0 would withhold a milestone that was earned.",
     );
-  } else {
+  } else if (ownerId) {
     const n = completedCount;
-    if (n >= 5)  awards.push({ userId: ownerId, slug: "road_warrior" });
-    if (n >= 10) awards.push({ userId: ownerId, slug: "frequent_flyer" });
+    if (n >= TRIP_STAMP_TARGETS.road_warrior) awards.push({ userId: ownerId, slug: "road_warrior" });
+    if (n >= TRIP_STAMP_TARGETS.frequent_flyer) awards.push({ userId: ownerId, slug: "frequent_flyer" });
   }
 
   // H4: the calendar completes a trip, it does not prove anyone went. Only a member with occurrence evidence (a check-in on this trip) earns a completion stamp.
@@ -270,7 +280,7 @@ async function awardTripCompletionStamps(
         if (row) await notifRouter.route(row);
       }),
     );
-  }
+  } return !countErr && completedCount != null && presence.unreadable.length === 0 && settled.every((r) => r.status === "fulfilled" && (r.value.awarded || !/unreadable|unavailable|failed|not_found|feature_disabled/.test(r.value.reason)));
 }
 
 router.post("/trips", async (req, res) => {
@@ -313,7 +323,7 @@ router.post("/trips", async (req, res) => {
     sendError(res, "invalid_payload", parsedBody.error.issues[0]?.message ?? "Invalid trip payload");
     return;
   }
-  const { title, destinationCity, destinationCountry, startDate, endDate, visibility, coverUrl, coverMediaType, coverImageWidth, coverImageHeight, tripNotes, showHeaderPublicly } = parsedBody.data;
+  const { title, destinationCity, destinationCountry, startDate, endDate, visibility, coverUrl, coverMediaType, coverImageWidth, coverImageHeight, tripNotes, showHeaderPublicly } = parsedBody.data; if (namesAnotherPersonsFile(coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // a cover is the caller's own upload, an https image or a file that names nobody
 
   // Date conflict check — applies even when title/city are absent (draft support)
   if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
@@ -329,14 +339,14 @@ router.post("/trips", async (req, res) => {
   // ban gate) is the authorization; there is no aggregate to be a member of
   // yet. The kernel creates the row at version 1 with event sequence 1
   // (trip.created). Off => the direct insert below, exactly as before.
-  const kernelCreate = await tripKernel();
+  const kernelCreate = await tripKernel(), sameTapId = tripIdOfTap(req, user.id);
   let kernelCreated: Record<string, unknown> | null = null;
   if (kernelCreate) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
     const r = await executeTripCommand(kernelCreate, {
       commandId: randomUUID(),
-      tripId: randomUUID(),
+      tripId: sameTapId ?? randomUUID(),
       actorUserId: user.id,   // always from token; becomes owner_id
       expectedTripVersion: null,   // nothing to match against on a create
       idempotencyKey: env.idempotencyKey,
@@ -360,9 +370,9 @@ router.post("/trips", async (req, res) => {
         show_header_publicly: showHeaderPublicly ?? ((visibility ?? "private") === "public"),
       },
     });
+    if (sameTapId && (r.ok ? r.duplicate : r.reason === "TRIP_IDENTITY_ALREADY_EXISTS")) { await answerTripOfTap(res, client, sameTapId, user.id, req.log); return; }
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-    kernelCreated = pickTripColumns(r.result);
+    setTripVersionHeader(res, r.version); kernelCreated = pickTripColumns(r.result);
   }
 
   // trip-kernel:legacy-path — the flag-off twin of CREATE_TRIP above.
@@ -370,7 +380,7 @@ router.post("/trips", async (req, res) => {
     ? { data: kernelCreated, error: null }
     : await client
     .from("trips")
-    .insert({
+    .insert({ ...(sameTapId ? { id: sameTapId } : {}),
       owner_id: user.id,
       title,
       destination_city: destinationCity,
@@ -392,7 +402,7 @@ router.post("/trips", async (req, res) => {
     .select(TRIP_COLUMNS)
     .single();
 
-  if (error) {
+  if (error) { if (sameTapId && error.code === "23505") { await answerTripOfTap(res, client, sameTapId, user.id, req.log); return; }
     req.log.error({ err: error }, "Failed to insert trip");
     sendError(res, "db_error", error.message);
     return;
@@ -475,7 +485,7 @@ router.post("/trips", async (req, res) => {
  * GET /trips/:tripId/members  — list accepted trip members (for invite picker)
  * ===========================================================================
  * Returns profiles of all accepted members (role = owner|member), excluding
- * the caller. Caller must be an accepted trip member themselves.
+ * the caller. Caller must be an accepted trip member themselves. Across a block the row stays, without handle, name and photo.
  */
 router.get("/trips/:tripId/members", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -493,49 +503,49 @@ router.get("/trips/:tripId/members", async (req, res) => {
 
   const { data: rows, error: rowsErr } = await sc
     .from("trip_members")
-    .select("user_id, role")
+    .select("user_id, role, status, permissions")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member", "invited"]);
-
-  if (rowsErr) { sendError(res, "db_error", rowsErr.message); return; }
+    .in("role", ["owner", "co_host", "member", "viewer", "invited"]);
+  const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id, status, end_date, timezone").eq("id", tripId).maybeSingle(); if (rowsErr ?? tripErr) { sendError(res, "db_error", (rowsErr ?? tripErr)!.message); return; }
 
   const memberIds = (rows ?? [])
-    .filter((r: any) => r.role === "owner" || r.role === "member")
+    .filter(r => r.role !== "invited" && isAcceptedStatus(r) && (r.permissions?.access !== "retained_record_only" || (trip != null && tripHasEnded(trip)))) // the record of a trip that goes on is no place on it
     .map((r: any) => r.user_id as string)
     .filter((id) => id !== user.id);
 
   const invitedIds = (rows ?? [])
-    .filter((r: any) => r.role === "invited")
+    .filter(isPendingTripInvite)
     .map((r: any) => r.user_id as string)
     .filter((id) => id !== user.id);
 
-  const allIds = [...memberIds, ...invitedIds];
+  const allIds = [...memberIds, ...invitedIds]; const ownerId = (trip?.owner_id as string | null | undefined) ?? null; const across = await identityWithheldAcrossBlocks(sc, user.id, [...allIds, ownerId]);
+  if (!across.unreadable && across.withhold(ownerId)) { sendError(res, "not_found", "Trip not found"); return; } if (across.unreadable) req.log.warn({ tripId }, "trips/members: blocks unreadable — nobody else is named"); // a block with the owner: what canViewTrip answers for the trip itself
   if (allIds.length === 0) { res.status(200).json({ members: [], invited: [] }); return; }
 
-  const [{ data: profiles, error: profErr }, { data: theyFollowMe }, { data: iFollowThem }] = await Promise.all([
+  const [{ data: profiles, error: profErr }, { data: theyFollowMe, error: theyFollowErr }, { data: iFollowThem, error: iFollowErr }] = await Promise.all([
     sc.from("profiles").select("id, handle, name, avatar_url").in("id", allIds),
     sc.from("user_follows").select("follower_id").eq("following_id", user.id).in("follower_id", allIds),
     sc.from("user_follows").select("following_id").eq("follower_id", user.id).in("following_id", allIds),
   ]);
 
   if (profErr) { sendError(res, "db_error", profErr.message); return; }
-
+  if (theyFollowErr ?? iFollowErr) req.log.warn({ err: theyFollowErr ?? iFollowErr, tripId }, "trips/members: a follow read failed — that flag is null (not known), never false");
   const allowedNames = await nameVisibilitySet(sc, allIds);
   const profileMap: Record<string, any> = {};
   for (const p of profiles ?? []) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
-
-  const followsYouSet = new Set<string>((theyFollowMe ?? []).map((r: any) => r.follower_id as string));
-  const youFollowSet = new Set<string>((iFollowThem ?? []).map((r: any) => r.following_id as string));
+  // null = not known, as GET /me/followers answers it; also for a member across a block.
+  const followsYouSet = theyFollowErr ? null : new Set<string>((theyFollowMe ?? []).map((r: any) => r.follower_id as string));
+  const youFollowSet = iFollowErr ? null : new Set<string>((iFollowThem ?? []).map((r: any) => r.following_id as string));
 
   const toUser = (id: string) => {
-    const p = profileMap[id];
+    const p = across.withhold(id) ? null : profileMap[id];
     return {
       id,
       handle: (p?.handle as string) ?? "",
       name: (p?.name as string) ?? "",
       avatarUrl: (p?.avatar_url as string | null) ?? null,
-      followsYou: followsYouSet.has(id),
-      youFollow: youFollowSet.has(id),
+      followsYou: across.withhold(id) ? null : followsYouSet?.has(id) ?? null,
+      youFollow: across.withhold(id) ? null : youFollowSet?.has(id) ?? null,
     };
   };
 
@@ -597,7 +607,7 @@ router.get("/trips/:tripId/members/:userId/passport", async (req, res) => {
   try {
     const projection = await buildConsumerProjection(sc, "trips", userId, user.id);
     if (!projection) { sendError(res, "not_found", "User not found"); return; }
-    res.status(200).json({ passport: projection });
+    res.status(200).json({ passport: projection.restricted ? { ...projection, identity: { ...projection.identity, name: null, handle: null, avatarUrl: null } } : projection }); // the crew list names nobody across a block
   } catch (e: any) {
     req.log.error({ err: e }, "trip member passport projection failed");
     sendError(res, "db_error", e?.message ?? "Projection failed");
@@ -625,11 +635,11 @@ router.get("/trips/:tripId/invitable-users", async (req, res) => {
   const membership = await requireTripMember(sc, tripId, user.id);
   if (!membership) { sendError(res, "forbidden", "Not a trip member"); return; }
 
-  const [{ data: memberRows, error: memberRowsErr }, { data: friendsAsA, error: friendsAErr }, { data: friendsAsB, error: friendsBErr }, blockedSet] = await Promise.all([
-    sc.from("trip_members").select("user_id, status").eq("trip_id", tripId).in("role", ["owner", "co_host", "member", "viewer"]), sc.from("user_friendships").select("user_b").eq("user_a", user.id),
-    sc.from("user_friendships").select("user_a").eq("user_b", user.id), readBlockExclusions(sc, user.id)]);
+  const [{ data: memberRows, error: memberRowsErr }, { data: friendsAsA, error: friendsAErr }, { data: friendsAsB, error: friendsBErr }, blockedSet, { data: tripRow, error: tripRowErr }] = await Promise.all([
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("role", ["owner", "co_host", "member", "viewer", "invited"]), sc.from("user_friendships").select("user_b").eq("user_a", user.id),
+    sc.from("user_friendships").select("user_a").eq("user_b", user.id), readBlockExclusions(sc, user.id), sc.from("trips").select("owner_id, status, end_date, timezone").eq("id", tripId).maybeSingle()]);
   // §79: an unread crew list offered the trip's own crew as invitees and an unread friend list said "nobody to invite" — refuse.
-  const rosterErr = memberRowsErr ?? friendsAErr ?? friendsBErr;
+  const rosterErr = memberRowsErr ?? friendsAErr ?? friendsBErr ?? tripRowErr; const ownerId = (tripRow as { owner_id?: string | null } | null)?.owner_id ?? null; // the organizer may have no trip_members row
   if (rosterErr) { req.log.error({ err: rosterErr }, "trips/invitable-users: roster unreadable"); sendError(res, "degraded_unavailable", "We could not load who you can invite right now. Please try again shortly."); return; }
   //
   // FAIL-CLOSED, shape 3 (lib/exclusionSet.ts): both halves of this response —
@@ -647,15 +657,17 @@ router.get("/trips/:tripId/invitable-users", async (req, res) => {
     return;
   }
 
-  const groupMemberIds = (memberRows ?? []).filter((r: any) => r.status == null || r.status === "accepted") // accepted crew, requireTripMember's rule (§79)
-    .map((r: any) => r.user_id as string)
-    .filter((id) => id !== user.id && !isExcluded(blockedSet, id));
+  const recordOnly = new Set((memberRows ?? []).filter((r: any) => r.permissions?.access === "retained_record_only").map((r: any) => r.user_id as string)); // may not be invited to a meetup either
+  const crewIds = (memberRows ?? []).filter((r: any) => r.role !== "invited" && isAcceptedStatus(r)).map((r: any) => r.user_id as string); // accepted crew, requireTripMember's rule (§79)
+  const groupMemberIds = [...new Set([...crewIds, ...(ownerId ? [ownerId] : [])])].filter((id) => id !== user.id && !recordOnly.has(id) && !isExcluded(blockedSet, id));
 
-  const groupMemberSet = new Set(groupMemberIds);
+  // Somebody who left can be invited again, and so can the holder of the record
+  // of a trip that goes on. Nobody else with a row is crew or a candidate.
+  const over = tripRow != null && tripHasEnded(tripRow), unavailable = new Set([...(memberRows ?? []).filter(r => !mayInviteAgain(r) || (over && recordOnly.has(r.user_id))).map(r => r.user_id), ownerId]);
   const otherFollowerIds = [
     ...(friendsAsA ?? []).map((r: any) => r.user_b as string),
     ...(friendsAsB ?? []).map((r: any) => r.user_a as string),
-  ].filter((id) => id !== user.id && !groupMemberSet.has(id) && !isExcluded(blockedSet, id));
+  ].filter((id) => id !== user.id && !unavailable.has(id) && !isExcluded(blockedSet, id));
 
   const allIds = [...groupMemberIds, ...otherFollowerIds]; const profileMap: Record<string, any> = {};
   if (allIds.length > 0) {
@@ -692,14 +704,15 @@ router.get("/me/trip-invites/pending", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   // Get all invited memberships for this user
-  const { data: inviteRows, error: invErr } = await sc
+  const { data: inviteHistory, error: invErr } = await sc
     .from("trip_members")
-    .select("trip_id, created_at")
+    .select("trip_id, created_at, role, status")
     .eq("user_id", user.id)
     .eq("role", "invited");
 
   if (invErr) { sendError(res, "db_error", invErr.message); return; }
-  if (!inviteRows || inviteRows.length === 0) {
+  const inviteRows = (inviteHistory ?? []).filter(isPendingTripInvite);
+  if (inviteRows.length === 0) {
     res.status(200).json({ invites: [] });
     return;
   }
@@ -707,21 +720,25 @@ router.get("/me/trip-invites/pending", async (req, res) => {
   const tripIds = inviteRows.map((r: any) => r.trip_id as string);
 
   // Fetch trip details
-  const { data: trips, error: tripsErr } = await sc
+  const { data: trips, error: tripsErr } = await readByIds(tripIds, (part) => sc
     .from("trips")
     .select("id, title, destination_city, destination_country, start_date, end_date, cover_url, cover_media_type, owner_id, visibility, trip_type, show_exact_dates, show_destination_city, status, timezone")
-    .in("id", tripIds);
+    .in("id", part));
 
   if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }
 
+  const blocked = await readBlockExclusions(sc, user.id, { among: [...new Set((trips ?? []).map(t => t.owner_id).filter(Boolean))] });
+  if (!blocked.ok) { sendExclusionsUnavailable(req, res, blocked, "trips/pending"); return; }
   const tripMap: Record<string, any> = {};
-  for (const t of trips ?? []) tripMap[(t as any).id] = t;
+  for (const t of trips ?? []) {
+    if (t.owner_id && !isTripOwner(t, {userId:user.id}) && !isExcluded(blocked,t.owner_id) && !tripHasEnded(t)) tripMap[t.id] = t;
+  }
 
   // Count accepted members per trip (invite preview): any accepted role, status still on the trip — co-hosts were not counted, members who left were (§79).
-  const { data: memberCountData, error: memberCountErr } = await sc
+  const { data: memberCountData, error: memberCountErr } = await readByIds(tripIds, (part) => sc
     .from("trip_members")
-    .select("trip_id, status").in("trip_id", tripIds)
-    .in("role", ["owner", "co_host", "member", "viewer"]);
+    .select("trip_id, status").in("trip_id", part)
+    .in("role", ["owner", "co_host", "member", "viewer"]));
 
   const memberCountMap: Record<string, number> = {};
   if (memberCountErr) req.log.warn({ err: memberCountErr }, "pending invites: member counts unreadable — memberCount null");
@@ -731,13 +748,13 @@ router.get("/me/trip-invites/pending", async (req, res) => {
   }
 
   // Collect unique owner IDs to resolve inviter profiles
-  const ownerIds = [...new Set((trips ?? []).map((t: any) => t.owner_id as string))];
+  const ownerIds = [...new Set(Object.values(tripMap).map(t => t.owner_id as string))];
   const profileMap: Record<string, any> = {};
   if (ownerIds.length > 0) {
-    const { data: profiles } = await sc
+    const { data: profiles } = await readByIds(ownerIds, (part) => sc
       .from("profiles")
       .select("id, handle, name, avatar_url")
-      .in("id", ownerIds);
+      .in("id", part));
     const allowedNames = await nameVisibilitySet(sc, ownerIds);
     for (const p of profiles ?? []) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -758,6 +775,7 @@ router.get("/me/trip-invites/pending", async (req, res) => {
         coverUrl:           trip.cover_url ?? null,
         coverMediaType:     trip.cover_media_type ?? null,
         invitedAt:          row.created_at,
+        invitationRevision: invitationRevision(trip.id,user.id,trip.owner_id,row),
         visibility:         (trip.visibility as string) ?? null,
         memberCount:        memberCountMap[row.trip_id] ?? null,
         inviter: inviter ? {
@@ -876,7 +894,7 @@ router.patch("/trips/:tripId", async (req, res) => {
   // told "Trip not found" — a confident, non-retryable claim assembled out of a
   // query that never answered. A trip that could not be read is unknown, not
   // absent (lib/http.ts TripAccessUnavailableError records the same rule).
-  const { data: trip, error: tripErr } = await sc.from("trips").select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, plan_edit_permission").eq("id", tripId).maybeSingle();
+  const { data: trip, error: tripErr } = await sc.from("trips").select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, plan_edit_permission, cover_url, version").eq("id", tripId).maybeSingle();
   if (tripErr) {
     req.log.error({ err: tripErr }, "update trip settings: trip unreadable");
     sendError(res, "degraded_unavailable", "We could not read this trip right now. Please try again shortly.");
@@ -887,7 +905,7 @@ router.patch("/trips/:tripId", async (req, res) => {
   // §6.1 canEditTrip. The row is already in hand, so it is passed rather than
   // re-read; the RULE (owner only) is the policy module's, tested as a rule.
   const edit = await canEditTrip(sc, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: t.owner_id } });
-  if (!edit.allowed) { sendTripRefusal(res, "forbidden", edit.reason, edit.message); return; }
+  if (!edit.allowed) { sendTripRefusal(res, "forbidden", edit.reason, edit.message); return; } if (namesAnotherPersonsFile(b.coverUrl, user.id, t.cover_url, { type: "trip", id: tripId })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the edit screen sends the stored cover back with every edit, so that one is accepted
 
   // Date conflict check across current + incoming values
   const newStart = b.startDate !== undefined ? b.startDate : (t.start_date ?? null);
@@ -930,17 +948,17 @@ router.patch("/trips/:tripId", async (req, res) => {
   if (b.showHeaderPublicly     !== undefined) patch.show_header_publicly     = b.showHeaderPublicly;
 
   // Compute server-authoritative status from effective field values
-  const effectiveTitle = (b.title ?? t.title) as string | null;
-  const effectiveCity  = (b.destinationCity ?? t.destination_city) as string | null;
-  const effectiveStatus = b.status ?? t.status;
-  patch.status = computeTripStatus(
-    effectiveTitle,
-    effectiveCity,
-    newStart as string | null,
-    newEnd as string | null,
-    effectiveStatus,
+  const judge = () => settleEditedStatus(patch, t, b, computeTripStatus(
+    (b.title ?? t.title) as string | null,
+    (b.destinationCity ?? t.destination_city) as string | null,
+    (b.startDate !== undefined ? b.startDate : (t.start_date ?? null)) as string | null,
+    (b.endDate !== undefined ? b.endDate : (t.end_date ?? null)) as string | null,
+    b.status ?? t.status,
     (b.timezone ?? t.timezone ?? null) as string | null,
-  );
+  )); // an edit of a title does not end the trip
+  judge();
+  // The state that this edit gives was worked out for a trip that changed meanwhile.
+  const lookAgain = async () => (await readEditedTrip(sc, tripId, t, b)) && (judge(), true);
 
   // Trip Kernel path (UPDATE_TRIP, contract v2). The owner check above is the
   // authorization; the kernel re-checks owner, refuses a way out of a terminal
@@ -955,26 +973,26 @@ router.patch("/trips/:tripId", async (req, res) => {
     sendError(res, "conflict", "A home time zone can only be set through the trip kernel, which is not enabled here");
     return;
   }
-  let kernelUpdated: Record<string, unknown> | null = null;
+  let kernelUpdated: Record<string, unknown> | null = null, repeated = false;
   if (kernelPatch) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
-    const { updated_at: patchStamp, ...columnPatch } = patch;
-    const r = await executeTripCommand(kernelPatch, {
+    const send = ({ updated_at: patchStamp, ...columnPatch }: Record<string, any>) => executeTripCommand(kernelPatch, {
       commandId: randomUUID(),
       tripId,
       actorUserId: user.id,
-      expectedTripVersion: env.expectedTripVersion,
+      expectedTripVersion: env.expectedTripVersion ?? versionJudged(patch, t),
       idempotencyKey: env.idempotencyKey,
       type: "UPDATE_TRIP",
       payload: {
         patch: b.homeTimezone !== undefined ? { ...columnPatch, home_timezone: b.homeTimezone } : columnPatch,
         updated_at: patchStamp,
       },
-    });
+    }); let r = await send(patch);
+    for (let again = 0; again < EDIT_AGAIN && !r.ok && r.reason === "TRIP_VERSION_CONFLICT" && env.expectedTripVersion === null && await lookAgain(); again++) r = await send(patch);
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    kernelUpdated = pickTripColumns(r.result);
+    kernelUpdated = pickTripColumns(r.result); repeated = r.duplicate;
     if (b.homeTimezone !== undefined) {
       const written = (r.result as Record<string, unknown> | null)?.["home_timezone"];
       kernelUpdated.home_timezone = typeof written === "string" ? written : null;
@@ -982,16 +1000,16 @@ router.patch("/trips/:tripId", async (req, res) => {
   }
 
   // trip-kernel:legacy-path — the flag-off twin of UPDATE_TRIP above.
-  const { data: updated, error: patchErr } = kernelUpdated
-    ? { data: kernelUpdated, error: null }
-    : await sc
+  const write = () => onlyAsJudged(sc
     .from("trips")
     .update(patch)
-    .eq("id", tripId)
+    .eq("id", tripId), patch, t)
     .select(TRIP_COLUMNS)
     .single();
+  let { data: updated, error: patchErr } = kernelUpdated ? { data: kernelUpdated, error: null } : await write();
+  for (let again = 0; again < EDIT_AGAIN && nothingMatched(patchErr) && await lookAgain(); again++) ({ data: updated, error: patchErr } = await write());
 
-  if (patchErr) { sendError(res, "db_error", patchErr.message); return; }
+  if (patchErr) { if (nothingMatched(patchErr)) sendError(res, "conflict", "This trip was changed at the same time. Please try again."); else sendError(res, "db_error", patchErr.message); return; }
 
   // Replace plan_editors list when provided (always a full replacement)
   if (b.planEditors !== undefined) {
@@ -1005,80 +1023,80 @@ router.patch("/trips/:tripId", async (req, res) => {
 
   // Post-attendance review prompt — fire-and-forget when trip transitions to completed
   if (patch.status === "completed" && t.status !== "completed") {
-    void (async () => {
-      try {
-        // Only accepted participants get the review prompt — exclude pending
-        // invitees and removed members (mirrors awardTripCompletionStamps).
-        const { data: members } = await sc
-          .from("trip_members")
-          .select("user_id")
-          .eq("trip_id", tripId)
-          .in("role", ["owner", "member"]);
-        if (members && (members as any[]).length > 0) {
-          const memberIds: string[] = (members as any[]).map((m: any) => m.user_id);
-          const tripTitle: string = (updated as any)?.title ?? "your trip";
-          // §20 ledger (TABLE 21): a COMPLETED trip is the verified moment for
-          // `trip_crew_participation` — a positive event that adds to the
-          // contributor level. It had no writer anywhere before 2026-09-05.
-          // Same accepted-participant set as the review prompt (owner/member,
-          // never a pending invitee), keyed on the trip so re-completing it
-          // cannot double-credit.
-          const { recordContributionIfEnabled } = await import(
-            "../services/passport/PassportContributionService.js"
-          );
-          const crewCity: string | null = (updated as any)?.destination_city ?? null;
-          await Promise.allSettled(
-            memberIds.map((uid) =>
-              recordContributionIfEnabled(sc, {
-                userId: uid,
-                eventType: "trip_crew_participation",
-                sourceType: "trips",
-                sourceId: tripId,
-                verificationLevel: "crew",
-                metadata: { city: crewCity, category: "trip" },
-              }),
-            ),
-          );
-          // Route through NotificationService so the privacy guard + dedup run;
-          // notifRouter.route() is intentionally NOT called here; the push is sent
-          // below via sendTripPush, only to the members whose row was written (T397).
-          const { NotificationService } = await import("../services/notifications/NotificationService.js");
-          const notifSvc = new NotificationService(sc);
-          const told = await Promise.allSettled(
-            memberIds.map((uid) =>
-              notifSvc.create({
-                userId: uid,
-                actorId: user.id,
-                eventType: "trip.review_prompt",
-                category: "trips",
-                title: "How was the trip?",
-                body: `Leave a review for "${tripTitle}" — your feedback helps the community.`,
-                sourceType: "trips",
-                sourceId: tripId,
-                tripId, causalEventId: tripStatusEventId(tripId, "completed"), // census-telegraph T397: the trip's completion, whoever reports it
-                metadata: { entityType: "trip", entityId: tripId, entityName: tripTitle },
-              }),
-            ),
-          );
-          // Push tokens live on profiles.expo_push_token (notification_devices is empty)
-          const { data: devices } = await sc.from("profiles").select("id, expo_push_token").in("id", memberIds);
-          const tokensByUser = new Map<string, (string | null | undefined)[]>();
-          for (const d of (devices as any[]) ?? []) {
-            const uid = d.id as string;
-            if (!tokensByUser.has(uid)) tokensByUser.set(uid, []);
-            tokensByUser.get(uid)!.push(d.expo_push_token);
-          }
-          const toldIds = new Set(told.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value.userId] : []))); const recipients = [...tokensByUser.entries()].filter(([userId]) => toldIds.has(userId)).map(([userId, tokens]) => ({ userId, tokens })); // T397: no push for a row the ledger refused (this change already told, or the privacy guard)
-          if (recipients.length > 0) {
-            await sendTripPush(sc, recipients, {
-              title: "How was the trip?",
-              body: `Leave a review for "${tripTitle}" — your feedback helps the community.`,
-              data: { type: "review_prompt", entityType: "trip", entityId: tripId, entityName: tripTitle },
-            });
-          }
-        }
-      } catch {}
-    })();
+    void creditAndAskAfterTrip(sc, { ...(updated as any), id: tripId }, user.id).catch(() => {});
+    //
+    // The credit for taking part and the question "How was the trip?" are in
+    // services/passport/tripEndAwards.ts since 2026-12-23, because a trip that is
+    // over by its dates gives them too. The empty lines keep the line numbers of
+    // this file: documents cite them.
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
 
     // Passport stamp awards — fire-and-forget, fully idempotent
     void awardTripCompletionStamps(sc, tripId, user.id, updated as Record<string, any>, req.log).catch(() => {});
@@ -1097,7 +1115,7 @@ router.patch("/trips/:tripId", async (req, res) => {
     }
   }
 
-  res.json(updated);
+  await endSharesIfOver(sc, tripId, await statusAfterWrite(sc, tripId, updated as any, repeated)); if (patch.status) await tellIfEnded(res, sc, tripId, user.id, t.status, patch.status); res.json(updated);
 });
 
 
@@ -1234,20 +1252,32 @@ router.post("/trips/:tripId/invite", async (req, res) => {
   // an accepted member or the owner — demoting an existing relationship to a
   // fresh "invited" row on the legacy path, and re-notifying them. The 200
   // already_member answer is exactly what we can no longer prove, so refuse.
-  const { data: existing, error: existingErr } = await client.from("trip_members").select("role").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
+  const { data: existing, error: existingErr } = await client.from("trip_members").select("role, status, created_at, permissions_version, permissions").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
   if (existingErr) {
     req.log.error({ err: existingErr, tripId, userId }, "trip invite: membership check unavailable");
     sendError(res, "degraded_unavailable", "We could not check this trip's members right now. Please try again shortly.");
     return;
   }
-  if (existing) { res.status(200).json({ status: "already_member", role: (existing as any).role, idempotent: true }); return; }
+  if (existing && !mayInviteAgain(existing)) {
+    if (!isAcceptedStatus(existing) && !isPendingTripInvite(existing)) {
+      res.status(409).json({ error: "membership_inactive", message: "This membership is no longer active. No invitation was sent." });
+      return;
+    }
+    res.status(200).json({ status: "already_member", role: existing.role, idempotent: true });
+    return;
+  }
+
+  if (!await canSendTripInviteNow(client, res, user.id, userId)) return;
 
   // Trip Kernel path (INVITE_PARTICIPANT, contract v2). Owner + block checks
   // above are the authorization; the kernel re-checks owner and refuses a
   // second row for the same user. Off => the direct insert below.
   const kernelInvite = await tripKernel();
   let kernelInvited = false;
-  if (kernelInvite) {
+  if (existing) {
+    if (!await inviteAgain(req,res,client,kernelInvite,tripId,user.id,userId,existing)) return;
+    kernelInvited = true;
+  } else if (kernelInvite) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
     const r = await executeTripCommand(kernelInvite, {
@@ -1266,19 +1296,19 @@ router.post("/trips/:tripId/invite", async (req, res) => {
 
   // trip-kernel:legacy-path — the flag-off twin of INVITE_PARTICIPANT above.
   const { error } = kernelInvited ? { error: null } : await client.from("trip_members").insert({ trip_id: tripId, user_id: userId, role: "invited" });
-  if (error) { req.log.error({ err: error }, "trip invite: insert failed"); sendError(res, "db_error", error.message); return; }
+  const refused = refusedRow(error); if (refused) { sendKernelRejection(res, refused, req.log); return; } if (error) { req.log.error({ err: error }, "trip invite: insert failed"); sendError(res, "db_error", error.message); return; }
 
   // Fire-and-forget: notify the invitee they've been invited.
   (async () => {
     try {
       const sc2 = getServiceClient();
       if (!sc2) return;
-      const [{ data: tripRow }, { data: inviterRow }, { data: inviteeRow }] = await Promise.all([
+      const [{ data: tripRow }, { data: inviterRow }, { data: inviteeRow }, { data: seatRow, error: seatErr }] = await Promise.all([
         sc2.from("trips").select("title").eq("id", tripId).maybeSingle(),
         sc2.from("profiles").select("display_name, handle").eq("id", user.id).maybeSingle(),
-        sc2.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(),
+        sc2.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(), sc2.from("trip_members").select("created_at").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
       ]);
-      const tripTitle   = (tripRow as any)?.title   ?? "a trip";
+      const tripTitle   = (tripRow as any)?.title   ?? "a trip"; if (seatErr) req.log.warn({ err: seatErr, tripId }, "trip invite: invitation time unread, told under the membership's own id");
       const inviterNameAllowed = await nameVisibleFor(sc2, user.id);
       const inviterName = truncateDisplayName(inviterNameAllowed
         ? ((inviterRow as any)?.display_name ?? ((inviterRow as any)?.handle ? `@${(inviterRow as any).handle}` : "Someone"))
@@ -1293,7 +1323,7 @@ router.post("/trips/:tripId/invite", async (req, res) => {
         eventType:  "trip.invite_received",
         sourceType: "trips",
         sourceId:   tripId,
-        actorId:    user.id, causalEventId: tripMemberEventId(tripId, userId, "invited"), // T397: the invitation, whoever reports it
+        actorId:    user.id, ...invitationIdentity(tripId, userId, (seatRow as any)?.created_at), // T397: THIS invitation, whoever reports it
         // Privacy: params deliberately contain NO trip title or destination.
         params: { actor: inviterName, tripId },
       });
@@ -1328,54 +1358,22 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
   if (!/^[0-9a-f-]{36}$/i.test(tripId)) { res.status(400).json({ error: "invalid_payload", message: "Invalid trip id" }); return; }
 
   // `error` bound (§79): an unread row was "No invitation found", a 404 the app does not retry. Unreadable is 503.
-  const { data: membership, error: membershipErr } = await client.from("trip_members").select("role").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
+  const { data: membership, error: membershipErr } = await client.from("trip_members").select("role, status, created_at").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
   if (membershipErr) { req.log.error({ err: membershipErr }, "accept invite: invitation unreadable"); sendError(res, "degraded_unavailable", "We could not read your invitation right now. Please try again shortly."); return; }
-  if (!membership) { res.status(404).json({ error: "not_found", message: "No invitation found for this trip" }); return; }
-  if ((membership as any).role !== "invited") { res.status(400).json({ error: "invalid_payload", message: `Already a ${(membership as any).role}` }); return; } { const { data: inv, error: invErr } = await client.from("trips").select("owner_id").eq("id", tripId).maybeSingle(); if (invErr) { sendError(res, "degraded_unavailable", INVITE_UNCHECKABLE_MESSAGE); return; } if (await refuseIfInviterCannotHost(res, getServiceClient() ?? client, (inv as { owner_id?: string } | null)?.owner_id ?? null)) return; } // lead ruling on verifier R2: only the owner invites, so the owner is the inviter; a hosting-restricted inviter's invites are not redeemable
-
-  // ── Trust: private_plan_access, the restriction nothing enforced ───────────
-  //
-  // TrustRestrictionService declares four restriction types. `hosting` is gated
-  // twenty lines up in this file and `messaging` in routes/messaging.ts;
-  // `private_plan_access` — "excluded from private plans" — reached the user as
-  // a capability chip on their Passport and was enforced NOWHERE (census-trust
-  // A13). A user was TOLD they were excluded and then let in, which is worse
-  // than either honest outcome.
-  //
-  // Accepting an invitation to a trip whose visibility is `private` or `invite`
-  // IS joining a private plan; a public trip is not one, so the restriction does
-  // not touch it.
-  //
-  // census-trust §31: a DEGRADED read refuses this type too (it used to stay OPEN
-  // as "low-risk"), so it is answered retryably here, never as a restriction.
-  const { data: tripVis, error: tripVisErr } = await client
-    .from("trips").select("visibility, status, end_date, timezone").eq("id", tripId).maybeSingle();
-  if (tripVisErr) {
-    sendError(res, "degraded_unavailable", "We could not verify this invitation right now. Please try again shortly.");
-    return;
-  }
-  if (!tripVis || tripHasEnded(tripVis)) { res.status(410).json({ error: "gone", message: "This trip is no longer active" }); return; }
-  const isPrivatePlan = ["private", "invite"].includes(String((tripVis as any)?.visibility ?? "private"));
-  if (isPrivatePlan) {
-    const inviteTrust = await getRestrictionState(client, user.id);
-    if (inviteTrust.degradedReason === "fail_closed") {
-      sendError(res, "degraded_unavailable", "We could not verify your permissions right now. Please try again shortly.");
-      return;
-    }
-    if (!inviteTrust.canJoinPrivatePlans) {
-      res.status(403).json({
-        error: "trust_restriction",
-        message: "Your account is currently restricted from joining private trips.",
-      });
-      return;
-    }
-  }
+  const answer = { status: "accepted", tripId, role: "member" };
+  if ((!membership || !isPendingTripInvite(membership)) &&
+      await replayInvitation(req,res,client,tripId,user.id,user.id,"accept",answer)) return;
+  if (!membership || (membership.role === "invited" && !isPendingTripInvite(membership))) { res.status(404).json({ error: "not_found", message: "No invitation found for this trip" }); return; }
+  if ((membership as any).role !== "invited") { res.status(400).json({ error: "invalid_payload", message: `Already a ${(membership as any).role}` }); return; }
+  const host = await readTripAcceptanceHost(res, client, tripId, user.id);
+  if (!host) return;
 
   // Trip Kernel path (ACCEPT_INVITE, contract v2). The invitee is NOT accepted
   // crew, so the v1 crew re-check could never admit this command; v2 requires
-  // exactly an 'invited' row for the actor. Off => the direct update below.
+  // exactly an 'invited' row for the actor. The legacy RPC verifies the same review.
+  const review = reviewedInvitation(req,res,tripId,user.id,membership,host);
+  if (!review) return;
   const kernelAccept = await tripKernel();
-  let kernelAccepted = false;
   if (kernelAccept) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
@@ -1386,27 +1384,28 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
       expectedTripVersion: env.expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
       type: "ACCEPT_INVITE",
-      payload: {},
+      payload: { invitation: review.invitation },
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-    kernelAccepted = true;
+    if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
+    if (r.duplicate) { res.status(200).json(answer); return; }
+    await closeOwnJoinRequest(client, tripId, user.id);
+  } else {
+    const result = await respondLegacyInvitation(client, res, "accept", tripId, user.id, user.id, review);
+    if (!result) return;
+    if (result.duplicate) { res.status(200).json(answer); return; }
   }
 
-  // trip-kernel:legacy-path — the flag-off twin of ACCEPT_INVITE above.
-  const { error } = kernelAccepted ? { error: null } : await client.from("trip_members").update({ role: "member" }).eq("trip_id", tripId).eq("user_id", user.id);
-  if (error) { req.log.error({ err: error }, "trip invite accept: update failed"); sendError(res, "db_error", error.message); return; }
-
-  // Fire-and-forget: sync group chat membership for this trip.
-  syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
-
-  // Fire-and-forget: notify trip owner their invite was accepted (#129).
-  (async () => {
+  // Keep both side effects off the response path, but include them in a drain.
+  const chatSync = syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
+  void apiShutdown.track(chatSync);
+  // Notify the trip owner their invite was accepted (#129).
+  void apiShutdown.track((async () => {
     try {
       const sc2 = getServiceClient();
       if (!sc2) return;
       const { data: tripRow } = await sc2.from("trips").select("title, owner_id").eq("id", tripId).maybeSingle();
-      if (!tripRow || isTripOwner(tripRow as { owner_id: string }, { userId: user.id })) return; // skip if caller IS owner
+      if (tripRow?.owner_id !== host || isTripOwner(tripRow as { owner_id: string }, { userId: user.id })) return; // skip if caller IS owner
       const [{ data: ownerRow }, { data: acceptorRow }] = await Promise.all([
         sc2.from("profiles").select("expo_push_token").eq("id", (tripRow as any).owner_id).maybeSingle(),
         sc2.from("profiles").select("display_name, handle").eq("id", user.id).maybeSingle(),
@@ -1421,9 +1420,9 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
         data: { type: "trip_invite_accepted", tripId },
       });
     } catch { /* best-effort */ }
-  })();
+  })());
 
-  res.status(200).json({ status: "accepted", tripId, role: "member" });
+  res.status(200).json(answer);
 });
 
 /* ===========================================================================
@@ -1443,15 +1442,21 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
   if (!/^[0-9a-f-]{36}$/i.test(tripId)) { res.status(400).json({ error: "invalid_payload", message: "Invalid trip id" }); return; }
 
   // `error` bound for accept-invite's reason (§79).
-  const { data: membership, error: membershipErr } = await client.from("trip_members").select("role").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
+  const { data: membership, error: membershipErr } = await client.from("trip_members").select("role, status, created_at").eq("trip_id", tripId).eq("user_id", user.id).maybeSingle();
   if (membershipErr) { req.log.error({ err: membershipErr }, "decline invite: invitation unreadable"); sendError(res, "degraded_unavailable", "We could not read your invitation right now. Please try again shortly."); return; }
-  if (!membership) { res.status(404).json({ error: "not_found", message: "No invitation found for this trip" }); return; }
+  const answer = { status: "declined", tripId };
+  if ((!membership || !isPendingTripInvite(membership)) &&
+      await replayInvitation(req,res,client,tripId,user.id,user.id,"decline",answer)) return;
+  if (!membership || (membership.role === "invited" && !isPendingTripInvite(membership))) { res.status(404).json({ error: "not_found", message: "No invitation found for this trip" }); return; }
   if ((membership as any).role !== "invited") { res.status(400).json({ error: "invalid_payload", message: "Cannot decline — you are already a member" }); return; }
 
   // Trip Kernel path (DECLINE_INVITE, contract v2): requires the actor's own
   // 'invited' row; deletes it as legacy does and records trip.participant_declined.
+  const host = await declineHost(client, res, tripId);
+  if (!host) return;
+  const review = reviewedInvitation(req,res,tripId,user.id,membership,host);
+  if (!review) return;
   const kernelDecline = await tripKernel();
-  let kernelDeclined = false;
   if (kernelDecline) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
@@ -1462,16 +1467,16 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
       expectedTripVersion: env.expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
       type: "DECLINE_INVITE",
-      payload: {},
+      payload: { invitation: review.invitation },
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-    kernelDeclined = true;
+    if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
+    if (r.duplicate) { res.status(200).json(answer); return; }
+  } else {
+    const result = await respondLegacyInvitation(client, res, "decline", tripId, user.id, user.id, review);
+    if (!result) return;
+    if (result.duplicate) { res.status(200).json(answer); return; }
   }
-
-  // trip-kernel:legacy-path — the flag-off twin of DECLINE_INVITE above.
-  const { error } = kernelDeclined ? { error: null } : await client.from("trip_members").delete().eq("trip_id", tripId).eq("user_id", user.id);
-  if (error) { req.log.error({ err: error }, "trip invite decline: delete failed"); sendError(res, "db_error", error.message); return; }
 
   // Fire-and-forget: notify trip owner that their invitation was declined.
   (async () => {
@@ -1483,10 +1488,10 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
         sc2.from("profiles").select("display_name, handle").eq("id", user.id).maybeSingle(),
       ]);
       const ownerId = (tripRow as any)?.owner_id as string | undefined;
-      if (!ownerId || ownerId === user.id) return;
+      if (ownerId !== host || ownerId === user.id) return;
       const { data: ownerRow } = await sc2.from("profiles").select("expo_push_token").eq("id", ownerId).maybeSingle();
-      const declinerNameAllowed = await nameVisibleFor(sc2, user.id);
-      const declinerName = truncateDisplayName(declinerNameAllowed
+      const declinerNameAllowed = await nameVisibleFor(sc2, user.id); const across = await identityWithheldAcrossBlocks(sc2, ownerId, [user.id]); // across a block the owner hears that someone declined, not who
+      const declinerName = across.withhold(user.id) ? "Someone" : truncateDisplayName(declinerNameAllowed
         ? ((declinerRow as any)?.display_name ?? ((declinerRow as any)?.handle ? `@${(declinerRow as any).handle}` : "Someone"))
         : ((declinerRow as any)?.handle ? `@${(declinerRow as any).handle}` : "Someone"));
       await sendTripPush(sc2, { userId: ownerId, tokens: [(ownerRow as any)?.expo_push_token] }, {
@@ -1497,7 +1502,7 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
     } catch { /* best-effort */ }
   })();
 
-  res.status(200).json({ status: "declined", tripId });
+  res.status(200).json(answer);
 });
 
 /* ===========================================================================
@@ -1520,20 +1525,20 @@ router.get("/me/plan-editable-trips", async (req, res) => {
   // silently vanish from this picker even though they see the trip everywhere else.
   const { data: memberRows, error: memErr } = await sc
     .from("trip_members")
-    .select("trip_id, role")
+    .select("trip_id, role, permissions")
     .eq("user_id", user.id)
-    .neq("role", "invited");
+    .neq("role", "invited").eq("status", "accepted");
 
   if (memErr) { sendError(res, "db_error", memErr.message); return; }
   if (!memberRows || memberRows.length === 0) { res.json({ trips: [] }); return; }
 
-  const tripIds = memberRows.map((r: any) => r.trip_id as string);
+  const tripIds = await tripIdsThatStand(sc, memberRows);
 
   // Fetch trip details including plan_edit_permission
-  const { data: trips, error: tripsErr } = await sc
+  const { data: trips, error: tripsErr } = await readByIds(tripIds, (part) => sc
     .from("trips")
     .select("id, title, destination_city, destination_country, start_date, end_date, cover_url, cover_media_type, owner_id, plan_edit_permission, trip_type, timezone, trip_notes, show_on_profile, show_in_discovery, allow_friend_suggestions, allow_trip_crew_invites, allow_join_requests, show_exact_dates, show_destination_city, delayed_posting_default, precise_location_visible, destination_lat, destination_lng, destination_place_id")
-    .in("id", tripIds);
+    .in("id", part));
 
   if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }
   if (!trips || trips.length === 0) { res.json({ trips: [] }); return; }
@@ -1547,7 +1552,7 @@ router.get("/me/plan-editable-trips", async (req, res) => {
   if (specificIds.length > 0) {
     // An unread editor list dropped every specific_members trip from the
     // picker without a word (census-trips §79): refuse instead.
-    const { data: editorRows, error: editorErr } = await sc.from("plan_editors").select("trip_id, user_id").in("trip_id", specificIds);
+    const { data: editorRows, error: editorErr } = await readByIds(specificIds, (part) => sc.from("plan_editors").select("trip_id, user_id").in("trip_id", part));
     if (editorErr) { req.log.error({ err: editorErr }, "me/plan-editable-trips: plan_editors unreadable"); sendError(res, "degraded_unavailable", "We could not check which trips you can edit right now. Please try again shortly."); return; }
     for (const e of editorRows ?? []) {
       const eid = (e as any).trip_id as string;
@@ -1608,11 +1613,11 @@ const CreatePlanItemSchema = z.object({
 
 const UpdatePlanItemSchema = z.object({
   title:             z.string().min(1).max(200).optional(),
-  category:          z.enum(CATEGORIES).optional(),
+  category:          z.enum([...CATEGORIES, "layover"]).optional(), // "layover" only as its traveller's form sends it back (leaveOutLayoverFields)
   status:            z.enum(STATUSES).optional(),
   dayDate:           z.string().nullable().optional(),
   startsAt:          z.string().nullable().optional(),
-  endsAt:            z.string().nullable().optional(),
+  endsAt:            z.string().nullable().optional(), readIn: z.string().max(100).nullable().optional(), // readIn: PlanTimePatch in server/trips/planItemTimes.ts
   locationName:      z.string().max(300).nullable().optional(),
   lat:               z.number().nullable().optional(),
   lng:               z.number().nullable().optional(),
@@ -1627,6 +1632,8 @@ const UpdatePlanItemSchema = z.object({
    * scope. `visibility` is derived from it below.
    */
   privacyScope:      z.enum(TRIP_PLAN_PRIVACY_SCOPES).optional(), selectedMemberIds: z.array(z.string().regex(UUID)).max(PLAN_ITEM_AUDIENCE_MAX).optional(), // census-trips §96: replaces a `selected_participants` plan's selection; its AUTHOR only
+  /** The item's `updatedAt` as the caller last saw it: a change made since then refuses this one. Omit it to write whatever was changed before. Not looked at when only the chosen people change. */
+  expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 const ReorderSchema = z.object({
@@ -1636,15 +1643,15 @@ const ReorderSchema = z.object({
 // Optimize Today (§11) accepts a whole-day ordering, not one item at a time.
 const ReorderBatchSchema = z.object({
   orderedItemIds: z.array(z.string().regex(UUID)).min(1).max(200),
+  timeline: z.boolean().optional(),
 });
-
 // ── Conflict detection helper ─────────────────────────────────────────────────
 
 export function computeWarnings(
   items: any[],
   tripStartDate: string | null | undefined,
   tripEndDate: string | null | undefined,
-  cancelledMeetupIds: Set<string> = new Set(),
+  cancelledSourceIds: Set<string> = new Set(), layovers: ReadonlyMap<string, boolean> = new Map(), // of layoversAmong, asked of the rows as stored
 ): Map<string, string[]> {
   const warnMap = new Map<string, string[]>();
   for (const item of items) warnMap.set(item.id, []);
@@ -1652,35 +1659,35 @@ export function computeWarnings(
   // 1. Duplicate source_id across active items
   const sourceCount = new Map<string, number>();
   for (const item of items) {
-    if (item.source_id) sourceCount.set(item.source_id, (sourceCount.get(item.source_id) ?? 0) + 1);
+    if (item.source_id) sourceCount.set(sentCopyId(item.source_id), (sourceCount.get(sentCopyId(item.source_id)) ?? 0) + 1);
   }
   for (const item of items) {
-    if (item.source_id && (sourceCount.get(item.source_id) ?? 0) > 1) {
+    if (item.source_id && (sourceCount.get(sentCopyId(item.source_id)) ?? 0) > 1) {
       warnMap.get(item.id)!.push("duplicate");
     }
   }
 
-  // 2. Time overlap: items on same day with truly overlapping time windows (not just start proximity)
-  const byDay = new Map<string, any[]>();
+  // 2. Time overlap: items on same day, or running into it from an earlier one, with truly overlapping time windows (not just start proximity)
+  const placed: Array<{ item: any; from: string; to: string }> = [];
   for (const item of items) {
-    if (item.day_date && item.starts_at) {
-      if (!byDay.has(item.day_date)) byDay.set(item.day_date, []);
-      byDay.get(item.day_date)!.push(item);
+    const day = item.plan_time?.day ?? item.day_date; if (day && item.starts_at && comparesAsStored(item)) { // the day it is shown on; no overlap is claimed from an hour nobody can place
+      placed.push({ item, from: day, to: daysInTheWay(item, day).at(-1)! });
     }
   }
-  for (const dayItems of byDay.values()) {
-    for (let i = 0; i < dayItems.length; i++) {
-      for (let j = i + 1; j < dayItems.length; j++) {
-        const a = dayItems[i], b = dayItems[j];
-        const aStart = new Date(a.starts_at).getTime();
-        const bStart = new Date(b.starts_at).getTime();
-        // Default 1-hour duration when ends_at is absent
-        const aEnd = a.ends_at ? new Date(a.ends_at).getTime() : aStart + 3_600_000;
-        const bEnd = b.ends_at ? new Date(b.ends_at).getTime() : bStart + 3_600_000;
-        if (aStart < bEnd && bStart < aEnd) {
-          if (!warnMap.get(a.id)!.includes("time_overlap")) warnMap.get(a.id)!.push("time_overlap");
-          if (!warnMap.get(b.id)!.includes("time_overlap")) warnMap.get(b.id)!.push("time_overlap");
-        }
+  // Each two are compared once, however many days they share: many long plans would take minutes otherwise.
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const { item: a, from, to } = placed[i], b = placed[j].item;
+      // No day in common. A layover of the reader's is compared on every day: it can last past midnight.
+      if ((to < placed[j].from || placed[j].to < from) && !layovers.get(a.id) && !layovers.get(b.id)) continue;
+      const spans = comparable(a, b); if (!spans) continue; // a written hour and an instant whose moments are not both known
+      const [{ start: aStart }, { start: bStart }] = spans;
+      // Default 1-hour duration when ends_at is absent, or only a date
+      const aEnd = spans[0].end ?? aStart + 3_600_000;
+      const bEnd = spans[1].end ?? bStart + 3_600_000;
+      if (aStart < bEnd && bStart < aEnd && overlapCounts(layovers, { id: a.id, ...spans[0] }, { id: b.id, ...spans[1] })) {
+        if (!warnMap.get(a.id)!.includes("time_overlap")) warnMap.get(a.id)!.push("time_overlap");
+        if (!warnMap.get(b.id)!.includes("time_overlap")) warnMap.get(b.id)!.push("time_overlap");
       }
     }
   }
@@ -1690,9 +1697,9 @@ export function computeWarnings(
     const start = new Date(tripStartDate + "T00:00:00Z").getTime();
     const end   = new Date(tripEndDate   + "T23:59:59Z").getTime();
     for (const item of items) {
-      if (item.day_date) {
-        const ms = new Date(item.day_date + "T00:00:00Z").getTime();
-        if (ms < start || ms > end) warnMap.get(item.id)!.push("outside_trip_dates");
+      const days = (item.location_withheld && item.plan_time?.day ? [item.plan_time.day as string] : possibleDays(item)).map((day) => new Date(day + "T00:00:00Z").getTime()); // as the plan shows it: the stored day of a booking can be another one
+      if (days.length > 0) {
+        if (days.every((ms) => ms < start || ms > end)) warnMap.get(item.id)!.push("outside_trip_dates");
       }
     }
   }
@@ -1711,9 +1718,9 @@ export function computeWarnings(
     }
   }
 
-  // 5. Cancelled source: meetup-sourced item from a cancelled meetup
+  // 5. Cancelled source: the meetup or the event of an item was called off
   for (const item of items) {
-    if (item.source_type === "meetup" && item.source_id && cancelledMeetupIds.has(item.source_id)) {
+    if ((item.source_type === "meetup" || item.source_type === "event") && item.source_id && cancelledSourceIds.has(item.source_id)) {
       warnMap.get(item.id)!.push("cancelled_source");
     }
   }
@@ -1775,7 +1782,7 @@ router.get("/trips/:tripId/plan", async (req, res) => {
   // Cast to any[] — explicit SELECT string causes Supabase TS to infer GenericStringError
   // for narrowed column sets; the DB-side trim is still in effect at runtime.
   // census-trips §81: another member's private place is listed as a slot, not a place.
-  const rows = withholdPrivatePlanItems((data as any[]) ?? [], await planItemAccessFor(getServiceClient() ?? client, tripId, user.id));
+  const access = await planItemAccessFor(getServiceClient() ?? client, tripId, user.id); const rows = withholdDecidedPlanItems((data as any[]) ?? [], access); if (!rows) { sendError(res, "degraded_unavailable", GEMS_OF_PLAN_UNREAD); return; } // not "Private plan": it may be their own place
 
   // Fetch cancelled meetup IDs for cancelled_source advisory warning
   const meetupSourceIds = rows
@@ -1800,12 +1807,12 @@ router.get("/trips/:tripId/plan", async (req, res) => {
       if ((m as any).status === "cancelled") cancelledMeetupIds.add(m.id);
     }
   }
-
-  const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds);
+  const events = await eventsBehindPlan(getServiceClient() ?? client, rows, user.id); /* null: unread. A plan is shown without its events (its hours are too), and says that it is not complete */
+  const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, new Set([...cancelledMeetupIds, ...(events?.calledOff ?? [])]), layoversAmong((data as any[]) ?? [], user.id)); const may = await mayChangeOthersPlans(getServiceClient() ?? client, tripId, user.id, (data as any[]) ?? []); // beside somebody else's private plan alone
 
   res.json({
-    items: rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })),
-    canEdit,
+    items: rows.map((row) => ({ ...toCamel(row, { warnings: warnMap.get(row.id) ?? [] }), ...movedSign(events, row.id), ...may(row.id) })),
+    canEdit, ...(!events || unreadPlanSources(access, (data as any[]) ?? []).length ? { incomplete: true } : {}), /* as in planPatchAnswer */ ...(canEdit ? { tripZones: await readTripZones(getServiceClient() ?? client, tripId) } : {}), // by which the edit form says in which zone a new hour is read; null: could not be read
   });
 });
 
@@ -1829,11 +1836,11 @@ router.get("/trips/:tripId/plan/map", async (req, res) => {
     .is("removed_at", null)
     .order("sort_order", { ascending: true });
 
-  if (error) { req.log.error({ err: error }, "get trip plan map"); sendError(res, "db_error", error.message); return; }
+  if (error) { req.log.error({ err: error }, "get trip plan map"); sendError(res, "db_error", error.message); return; } const gemItems = (data ?? []).some(mayCopyGem) ? await closedGemPlanItems(getServiceClient() ?? client, tripId, user.id) : null; if (gemItems?.unread) { sendError(res, "degraded_unavailable", GEMS_OF_PLAN_UNREAD); return; } // "My circle" gems, for the submitter's circle only
 
   // Only items with safe PUBLIC coordinates: this shared map shows no private place to anyone, its creator included (that is the map projection's privateAnchors layer, which applies grants).
-  const mapItems = (data ?? []) // census-trips §81: `=== false`, so an UNSET privacy (null) is private here, not public
-    .filter((row) => row.location_is_private === false && planScopeAdmitsCrew(row) && row.lat != null && row.lng != null) // §90 (TR116): and only a plan whose §6.3 scope is the crew's
+  const mapItems = (await withPlanTimes(getServiceClient() ?? client, tripId, data ?? [])) // census-trips §81: `=== false`, so an UNSET privacy (null) is private here, not public
+    .filter((row) => row.location_is_private === false && !gemItems?.closed?.has(row.id) && planScopeAdmitsCrew(row) && row.lat != null && row.lng != null) // §90 (TR116): and only a plan whose §6.3 scope is the crew's
     .map((row) => toCamel(row, {}));
 
   res.json({ items: mapItems });
@@ -1858,7 +1865,7 @@ router.post("/trips/:tripId/plan/items", async (req, res) => {
   const b = parsed.data; const audienceSc = getServiceClient() ?? client; const scopeGate = await selectedScopeGate(audienceSc, b.privacyScope, b.selectedMemberIds, user.id, true, () => readAcceptedTripMembers(audienceSc, tripId), (store) => privacyScopeRefusal(b.privacyScope, store)); if (!scopeGate.ok) { res.status(scopeGate.status).json(scopeGate.body); return; } // census-trips §90/§96 (TR116, OD-1012-PRIV-5): selected_participants is stored WITH its author's selection, or refused
 
   // Duplicate guard for sourced items
-  if (b.sourceId) {
+  if (b.sourceId) { const gemItem = await asGemPlanItem(audienceSc, user.id, tripId, b); if (gemItem === "unread") { sendError(res, "degraded_unavailable", "We could not check this place right now. Please try again shortly."); return; } Object.assign(b, gemItem); // a gem that is not public, sent as a place, is stored as the gem's item
     // The 409 below is the only duplicate protection on the legacy
     // (kernel-off) path, whose INSERT runs unconditionally. An unreadable
     // trip_plan_items resolves as `{ data: null }` — the same shape as "no
@@ -1881,7 +1888,7 @@ router.post("/trips/:tripId/plan/items", async (req, res) => {
   // is named the column is omitted and the row lands on 2770's default
   // (`crew`), which derives the same `members` this route has always written —
   // so a client that has not been updated sees no change at all.
-  const scope: TripPlanPrivacyScope | null = b.privacyScope ?? null;
+  const scope: TripPlanPrivacyScope | null = b.privacyScope ?? null; const time = await planTimesForCreate(audienceSc, tripId, b); if (!time.ok) { sendError(res, time.code, time.message); return; } Object.assign(b, time.patch);
   const derivedVisibility = scope === null ? "members" : visibilityForPrivacyScope(scope);
 
   // Trip Kernel path (§4.1 ADD_PLAN). Authorization above is unchanged; the
@@ -1924,9 +1931,9 @@ router.post("/trips/:tripId/plan/items", async (req, res) => {
         visibility:          derivedVisibility,
       },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (b.sourceType && b.sourceId && await addedMeanwhile(client, r.code, tripId, user.id, b.sourceType, b.sourceId)) { res.status(409).json({ error: "duplicate", message: "This item is already in the plan" }); return; } sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    const audienceFailed = await writeCreatedAudience(audienceSc, r.result, user.id, scopeGate.memberIds, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.status(201).json({ ...toCamel(r.result), ...(scopeGate.memberIds ? { selectedMemberIds: scopeGate.memberIds } : {}) }); // §96: a failed selection leaves the plan its author's alone
+    const made = r.result as Record<string, any>, people = await saveChosenPeople(audienceSc, { itemId: String(made?.id ?? ""), authorId: user.id, memberIds: scopeGate.memberIds, key: env.idempotencyKey, again: r.duplicate }, made, req.log); if (people.failed) { res.status(503).json(people.failed); return; } const stored = people.newer ? (await readPlanItemAudience(audienceSc, made.id)) ?? [] : scopeGate.memberIds; /* they have chosen anew since */ res.status(201).json({ ...toCamel(await withPlanTime(audienceSc, tripId, made)), ...(stored ? { selectedMemberIds: stored } : {}) }); // §96: a failed selection leaves the plan its author's alone
     return;
   }
 
@@ -1968,12 +1975,12 @@ router.post("/trips/:tripId/plan/items", async (req, res) => {
       sendError(res, "degraded_unavailable", "Plan privacy scopes are not available on this deployment yet. Please try again shortly.");
       return;
     }
-    req.log.error({ err: error }, "create plan item");
+    if (b.sourceType && b.sourceId && await addedMeanwhile(client, error.code, tripId, user.id, b.sourceType, b.sourceId)) { res.status(409).json({ error: "duplicate", message: "This item is already in the plan" }); return; } req.log.error({ err: error }, "create plan item");
     sendError(res, "db_error", error.message);
     return;
   }
 
-  const audienceFailed = await writeCreatedAudience(audienceSc, item, user.id, scopeGate.memberIds, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.status(201).json({ ...toCamel(item), ...(scopeGate.memberIds ? { selectedMemberIds: scopeGate.memberIds } : {}) }); // §96
+  const audienceFailed = await writeCreatedAudience(audienceSc, item, user.id, scopeGate.memberIds, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.status(201).json({ ...toCamel(await withPlanTime(audienceSc, tripId, item)), ...(scopeGate.memberIds ? { selectedMemberIds: scopeGate.memberIds } : {}) }); // §96
 });
 
 /** census-trips §81.3: drop every grant on a plan item that stopped being private or was removed. Logged, never fatal: the read-time rule already denies such a grant. */
@@ -2002,8 +2009,14 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
   if (!permitted) { sendError(res, "forbidden", "You do not have permission to edit plan items on this trip"); return; } if (await refuseTripActionIfRestricted(res, getServiceClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading)
 
   const auth = await canEditPlanItem(client, tripId, itemId, user.id);
-  if (!auth.permitted) { sendError(res, auth.code, auth.message); return; } const scopeDecision = await decidePlanPatchScope(audienceSc, { tripId, itemId, actorId: user.id, creatorId: auth.creatorId, privacyScope: patch.privacyScope, selectedMemberIds: patch.selectedMemberIds }, () => readAcceptedTripMembers(audienceSc, tripId)); if (!scopeDecision.ok) { res.status(scopeDecision.status).json(scopeDecision.body); return; } const audienceToWrite = scopeDecision.memberIds; // §96 (OD-1012-PRIV-5): the organizer narrows, never widens, never names people
-  const dbPatch: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (!auth.permitted && auth.code !== "forbidden") { sendError(res, auth.code, auth.message); return; } if (await refusePrivateItemChange(res, audienceSc, { tripId, itemId, userId: user.id }, columnsAskedBy(patch))) return; if (!auth.permitted) { sendError(res, auth.code, auth.message); return; } const scopeDecision = await decidePlanPatchScope(audienceSc, { tripId, itemId, actorId: user.id, creatorId: auth.creatorId, privacyScope: patch.privacyScope, selectedMemberIds: patch.selectedMemberIds }, () => readAcceptedTripMembers(audienceSc, tripId)); if (!scopeDecision.ok) { res.status(scopeDecision.status).json(scopeDecision.body); return; } let audienceToWrite = scopeDecision.memberIds; // §96 (OD-1012-PRIV-5): the organizer narrows, never widens, never names people
+  // Two requests can arrive in the other order than they were made. The one that names the state it was made on
+  // is refused once that state is gone; `expectedUpdatedAtChecked` tells the caller that this was looked at.
+  const seenAt = patch.expectedUpdatedAt;
+  const checked = seenAt ? { expectedUpdatedAtChecked: true } : {};
+  const refuseOvertaken = (what = "This plan was changed after you last saw it.") => { res.status(409).json({ error: "conflict", reason: "TRIP_PLAN_VERSION_CONFLICT", message: `${what} Check it and choose again.` }); };
+  const now = Date.now(); // never the time it replaces, or the write before this one would still fit
+  const dbPatch: Record<string, any> = { updated_at: new Date(seenAt && Date.parse(seenAt) === now ? now + 1 : now).toISOString() };
   if (patch.title             !== undefined) dbPatch.title               = patch.title;
   if (patch.category          !== undefined) dbPatch.category            = patch.category;
   if (patch.status            !== undefined) dbPatch.status              = patch.status;
@@ -2030,11 +2043,11 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
     dbPatch.visibility    = visibilityForPrivacyScope(patch.privacyScope);
   }
 
-  // census-trips §81: on another member's private item, the fields that locate or name it are its creator's alone,
-  // and whatever this caller may change, the answer they get back is the withheld slot.
-  if (Object.keys(dbPatch).length === 1 && audienceToWrite) { const only = await audienceOnlyPatch(audienceSc, itemId, user.id, audienceToWrite); if (!only.ok) { res.status(only.status).json(only.body); return; } res.json({ ...toCamel(only.row), selectedMemberIds: audienceToWrite }); return; } const privateEdit = await privateItemEditRefusal(getServiceClient() ?? client, tripId, itemId, user.id, Object.keys(dbPatch).filter((k) => k !== "privacy_scope" && k !== "visibility")); // §96: a people-only PATCH writes no plan column; the scope keys were decided by decidePlanPatchScope
-  if (privateEdit.refusal) { sendError(res, privateEdit.refusal.code, privateEdit.refusal.message); return; }
-  const answer = async (row: any) => { const a = await planPatchAnswer(audienceSc, row, { isAuthor: scopeDecision.isAuthor, itemId, tripId, withheld: privateEdit.withheld, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); return a.kind === "body" ? a.body : { ...toCamel(a.row), ...a.extra }; }; /* §96: decided on the row AFTER the write, for this caller */ if (patch.locationIsPrivate === false) { const scGrants = getServiceClient(); if (!scGrants || !(await clearAnchorGrantsForItem(scGrants, itemId))) { sendError(res, "degraded_unavailable", "We could not stop sharing this private place right now, so it was not made public. Please try again shortly."); return; } } // §81.3: grants go BEFORE the item goes public — a grant left behind would revive if it went private again
+  const kept = await leaveOutWithheldValues(audienceSc, itemId, user.id, patch, dbPatch, () => planItemAccessFor(audienceSc, tripId, user.id)); if (!kept.ok) { sendError(res, "degraded_unavailable", GEMS_OF_PLAN_UNREAD); return; } // an app that saves every field sends back the slot it was shown
+  // Somebody else's private plan was refused above, all but its order, and all but finishing one whose creator has left the trip.
+  // What locates or names that one stays its creator's (census-trips §81), and the answer the caller gets back is the withheld slot.
+  if (Object.keys(dbPatch).length === 1 && audienceToWrite) { const only = await audienceOnlyPatch(audienceSc, itemId, user.id, audienceToWrite); if (!only.ok) { res.status(only.status).json(only.body); return; } const own = await planPatchAnswer(audienceSc, await withPlanTime(audienceSc, tripId, only.row), { isAuthor: true, itemId, tripId, withheld: false, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); const signs = own.kind === "row" ? await signsOfItem(audienceSc, own.row, user.id) : null; res.json({ ...(own.kind === "row" ? { ...toCamel(own.row, { warnings: signs!.warnings }), ...signs!.sign } : own.body), selectedMemberIds: audienceToWrite }); return; } const privateEdit = await privateItemEditRefusal(audienceSc, tripId, itemId, user.id, Object.keys(dbPatch)); if (privateEdit.refusal) { sendError(res, privateEdit.refusal.code, privateEdit.refusal.message); return; } // §96: a people-only PATCH writes no plan column; the scope keys were decided by decidePlanPatchScope
+  const time = await planTimesForChange(client, audienceSc, tripId, itemId, patch); const layover = await leaveOutLayoverFields(res, audienceSc, { tripId, itemId, userId: user.id }, { patch, dbPatch, time }); if (!layover) return; if (!time.ok) { sendError(res, time.code, privateEdit.withheld && time.code === "invalid_payload" ? "This time cannot be saved for this plan." : time.message); return; } delete patch.dayDate; delete patch.startsAt; delete patch.endsAt; delete patch.readIn; delete dbPatch.day_date; delete dbPatch.starts_at; delete dbPatch.ends_at; Object.assign(patch, time.patch); if (patch.dayDate !== undefined) dbPatch.day_date = patch.dayDate; if (patch.startsAt !== undefined) dbPatch.starts_at = patch.startsAt; if (patch.endsAt !== undefined) dbPatch.ends_at = patch.endsAt; /* the time keys that are written, encoded for the kind the row will have; after the refusal above, since an answer about the time tells of the item's source */ const answer = async (row: any) => { const a = await planPatchAnswer(audienceSc, await withPlanTime(audienceSc, tripId, row), { isAuthor: scopeDecision.isAuthor, itemId, tripId, withheld: privateEdit.withheld, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); if (a.kind === "body") return a.body; const { warnings, sign } = await signsOfItem(audienceSc, a.row, user.id); return { ...toCamel(a.row, { warnings }), ...sign, ...a.extra, ...(await mayChangeOthersPlans(audienceSc, tripId, user.id, [row]))(row.id) }; }; /* §96: decided on the row AFTER the write, for this caller */ const unchanged = kept.row ?? (audienceToWrite ? null : layover.row); if (unchanged && Object.keys(dbPatch).length === 1) { res.json(await answer(unchanged)); return; } if (patch.locationIsPrivate === false) { const scGrants = getServiceClient(); if (!scGrants || !(await clearAnchorGrantsForItem(scGrants, itemId))) { sendError(res, "degraded_unavailable", "We could not stop sharing this private place right now, so it was not made public. Please try again shortly."); return; } } // §81.3: grants go BEFORE the item goes public — a grant left behind would revive if it went private again
 
   // Trip Kernel path (§3.3: a status change is a command, not a column write).
   // The command type is derived from the patch; the kernel refuses a transition
@@ -2044,20 +2057,31 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
     const { updated_at: updatedAt, ...columnPatch } = dbPatch;
-    const r = await executeTripCommand(kernel, {
-      commandId: randomUUID(),
-      tripId,
+    let expectedTripVersion = env.expectedTripVersion; const again = seenAt && req.get(IDEMPOTENCY_KEY_HEADER) ? await editedWithKey(kernel, { tripId, itemId, userId: user.id, key: env.idempotencyKey }) : false; if (again === null) { sendError(res, "degraded_unavailable", "We could not check whether this was saved already, so nothing was saved. Please try again shortly."); return; }
+    if (seenAt && !again) { // a repetition of the same request is answered from its receipt: it was overtaken by itself
+      // The kernel compares trip versions, and every plan command raises the version. So the version is read BEFORE
+      // the item: a change that lands after the item was read makes the kernel refuse.
+      const version = await readTripVersion(kernel, tripId);
+      const { data: same, error: sameErr } = await kernel.from("trip_plan_items").select("id").eq("id", itemId).eq("updated_at", seenAt).maybeSingle();
+      if (version === null || sameErr) { sendError(res, "degraded_unavailable", "We could not check whether this plan was changed in the meantime, so nothing was saved. Please try again shortly."); return; }
+      if (!same) { refuseOvertaken(); return; }
+      expectedTripVersion ??= version;
+    }
+    const send = (sameTime?: number) => executeTripCommand(kernel, {
+      commandId: randomUUID(), tripId,
       actorUserId: user.id,
-      expectedTripVersion: env.expectedTripVersion,
+      expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
+      ...(sameTime === undefined ? {
       type: planCommandTypeForPatch(patch),
-      payload: { item_id: itemId, patch: columnPatch, updated_at: updatedAt },
-    });
+      payload: { item_id: itemId, patch: columnPatch, updated_at: updatedAt } } : { type: planCommandTypeForPatch({ status: patch.status }), payload: { item_id: itemId, patch: columnPatch, updated_at: updatedAt, expected_plan_version: sameTime } }),
+    }); const sameTime = await versionWithSameTime(kernel, itemId, patch); let r = await send(sameTime); if (!r.ok && sameTime !== undefined && r.reason === "TRIP_PLAN_VERSION_CONFLICT") r = await send(); // it was given another time meanwhile, so this one is new
+    if (!r.ok && seenAt && r.reason === "TRIP_VERSION_CONFLICT") { refuseOvertaken("This plan, or something else in this trip, was changed at the same moment, so nothing was saved."); return; }
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     // §21.1 opportunity_completed_total — a §13 opportunity's plan, done.
     recordOpportunityCompletion(planCommandTypeForPatch(patch), r.result, tripId, r.duplicate);
     setTripVersionHeader(res, r.version);
-    const audienceFailed = await finishAudienceWrite(audienceSc, itemId, user.id, audienceToWrite, r.result, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.json(await answer(r.result)); // §96
+    const people = await saveChosenPeople(audienceSc, { itemId, authorId: user.id, memberIds: audienceToWrite, key: env.idempotencyKey, again: r.duplicate }, r.result, req.log); if (people.failed) { res.status(503).json(people.failed); return; } if (people.newer) audienceToWrite = null; /* they have chosen anew since: `answer` names those */ const current = r.duplicate || people.newer ? (await audienceSc.from("trip_plan_items").select("*").eq("id", itemId).maybeSingle()).data : null; res.json({ ...(await answer(current ?? r.result)), ...(r.duplicate ? changedSince(columnPatch, r.result, current, privateEdit.withheld) : checked) }); // §96
     return;
   }
 
@@ -2085,18 +2109,22 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
     if (seen && (seen.metadata as any)?.item_id === itemId) {
       const { data: current, error: curErr } = await client.from("trip_plan_items").select("*").eq("id", itemId).maybeSingle();
       if (curErr) { sendError(res, "db_error", curErr.message); return; }
-      if (current) { res.json(await answer(current)); return; }
+      if (current) { const people = await saveChosenPeople(audienceSc, { itemId, authorId: user.id, memberIds: audienceToWrite, key: suppliedKey, again: true }, current, req.log); if (people.failed) { res.status(503).json(people.failed); return; } if (people.newer) audienceToWrite = null; res.json({ ...(await answer(current)), ...changedSince(dbPatch, dbPatch, current, privateEdit.withheld) }); return; }
     }
   }
 
   // trip-kernel:legacy-path — flag-off twin of the plan-item command above.
-  const { data: updated, error } = await client
+  const write = client
     .from("trip_plan_items")
     .update(dbPatch)
-    .eq("id", itemId)
+    .eq("id", itemId);
+  // The time is compared in the UPDATE itself, so no other change can come between the check and the write.
+  const { data: updated, error } = await (seenAt ? write.eq("updated_at", seenAt) : write)
     .select("*")
     .single();
 
+  // PGRST116: the UPDATE matched no row, so nothing was written.
+  if (seenAt && (error ? error.code === "PGRST116" : !updated)) { refuseOvertaken(); return; }
   if (error) {
     // Same reasoning as the create path: a named scope on a database without
     // 2770 is retryable and names the file that provides the column, and
@@ -2119,7 +2147,7 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
     idempotency_key: suppliedKey,
   });
 
-  const audienceFailed = await finishAudienceWrite(audienceSc, itemId, user.id, audienceToWrite, updated, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.json(await answer(updated)); // §96
+  const people = suppliedKey ? await saveChosenPeople(audienceSc, { itemId, authorId: user.id, memberIds: audienceToWrite, key: suppliedKey, again: false }, updated, req.log) : { failed: await finishAudienceWrite(audienceSc, itemId, user.id, audienceToWrite, updated, req.log), newer: false }; if (people.failed) { res.status(503).json(people.failed); return; } if (people.newer) audienceToWrite = null; res.json({ ...(await answer((people.newer ? (await audienceSc.from("trip_plan_items").select("*").eq("id", itemId).maybeSingle()).data : null) ?? updated)), ...checked }); // §96
 });
 
 // ── PATCH /trips/:tripId/plan/items/:itemId/remove — soft-delete ──────────────
@@ -2137,7 +2165,7 @@ router.patch("/trips/:tripId/plan/items/:itemId/remove", async (req, res) => {
   if (!permitted) { sendError(res, "forbidden", "You do not have permission to edit plan items on this trip"); return; } if (await refuseTripActionIfRestricted(res, getServiceClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading)
 
   const auth = await canEditPlanItem(client, tripId, itemId, user.id);
-  if (!auth.permitted) { sendError(res, auth.code, auth.message); return; }
+  if (!auth.permitted && auth.code !== "forbidden") { sendError(res, auth.code, auth.message); return; } if (await refusePrivateItemChange(res, getServiceClient() ?? client, { tripId, itemId, userId: user.id }, ["removed_at"])) return; if (!auth.permitted) { sendError(res, auth.code, auth.message); return; } if (await refuseTakingOutLayoverRow(res, getServiceClient() ?? client, { tripId, itemId, userId: user.id })) return;
 
   // Trip Kernel path (REMOVE_PLAN): same soft-delete, as a command.
   const kernel = await tripKernel();
@@ -2188,7 +2216,7 @@ router.delete("/trips/:tripId/plan/items/:itemId", async (req, res) => {
   if (!permitted) { sendError(res, "forbidden", "You do not have permission to edit plan items on this trip"); return; } if (await refuseTripActionIfRestricted(res, getServiceClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading)
 
   const auth = await canEditPlanItem(client, tripId, itemId, user.id);
-  if (!auth.permitted) { sendError(res, auth.code, auth.message); return; }
+  if (!auth.permitted && auth.code !== "forbidden") { sendError(res, auth.code, auth.message); return; } if (await refusePrivateItemChange(res, getServiceClient() ?? client, { tripId, itemId, userId: user.id }, ["removed_at"])) return; if (!auth.permitted) { sendError(res, auth.code, auth.message); return; } if (await refuseTakingOutLayoverRow(res, getServiceClient() ?? client, { tripId, itemId, userId: user.id })) return;
 
   // Trip Kernel path (REMOVE_PLAN): the REST spelling of the same command.
   const kernel = await tripKernel();
@@ -2256,7 +2284,7 @@ router.post("/trips/:tripId/members", async (req, res) => {
   // `error` bound for the same reason as the first `trips` read in this file:
   // unreadable is not absent, and "Trip not found" is not a thing a failed read
   // may say.
-  const { data: trip, error: tripErr } = await client.from("trips").select("owner_id").eq("id", tripId).maybeSingle();
+  const { data: trip, error: tripErr } = await client.from("trips").select("owner_id, status, end_date, timezone").eq("id", tripId).maybeSingle();
   if (tripErr) {
     req.log.error({ err: tripErr }, "add member: trip unreadable");
     sendError(res, "degraded_unavailable", "We could not read this trip right now. Please try again shortly.");
@@ -2273,13 +2301,33 @@ router.post("/trips/:tripId/members", async (req, res) => {
   // member", so a failed read turns an intended role CHANGE into an attempted
   // add — the existing row keeps its old role (a silently un-applied
   // demotion/promotion) while the caller is told "added". Refuse instead.
-  const { data: existing, error: existingErr } = await client.from("trip_members").select("role").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
+  const { data: existing, error: existingErr } = await client.from("trip_members").select("role, status, created_at, permissions_version, permissions").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
   if (existingErr) {
     req.log.error({ err: existingErr, tripId, userId }, "trip member add: membership check unavailable");
     sendError(res, "degraded_unavailable", "We could not check this trip's members right now. Please try again shortly.");
     return;
   }
-  if (existing && (existing as any).role === role) { res.status(200).json({ status: "already_member", role, idempotent: true }); return; }
+  if (tripHasEnded(trip)) { res.status(410).json({error:"gone",message:"This trip has ended"}); return; }
+  const blocked = await readBlockExclusions(client,user.id,{among:[userId]});
+  if (!blocked.ok) { sendExclusionsUnavailable(req,res,blocked,"trips/add-member"); return; }
+  if (isExcluded(blocked,userId)) { sendError(res,"forbidden","Cannot add this traveler."); return; }
+  if (existing && role === "invited" && mayInviteAgain(existing)) {
+    if (!await canSendTripInviteNow(client,res,user.id,userId)) return;
+    if (await inviteAgain(req,res,client,await tripKernel(),tripId,user.id,userId,existing)) {
+      res.status(201).json({status:"added",tripId,userId,role});
+    }
+    return;
+  }
+  if (existing?.status === "invited" && role !== "invited") {
+    res.status(409).json({error:"acceptance_required",message:"The traveler must accept their invitation."}); return;
+  }
+  if (existing && (mayInviteAgain(existing) || (!isAcceptedStatus(existing) && !isPendingTripInvite(existing)))) {
+    res.status(409).json({error:"membership_inactive",message:"This membership is no longer active."}); return;
+  }
+  if (existing && existing.role === role) { res.status(200).json({ status: "already_member", role, idempotent: true }); return; }
+
+  // A direct addition or invitation must respect the same decline as /invite.
+  if (!await canSendTripInviteNow(client, res, user.id, userId)) return;
 
   // Trip Kernel path (SET_PARTICIPANT_ROLE when a row exists, ADD_PARTICIPANT
   // when it does not; contract v2). The owner check above is the
@@ -2305,9 +2353,17 @@ router.post("/trips/:tripId/members", async (req, res) => {
   }
 
   if (existing) {
-    // trip-kernel:legacy-path — the flag-off twin of SET_PARTICIPANT_ROLE above.
-    const { error } = kernelMembered ? { error: null } : await client.from("trip_members").update({ role }).eq("trip_id", tripId).eq("user_id", userId);
-    if (error) { req.log.error({ err: error }, "trip member role update failed"); sendError(res, "db_error", error.message); return; }
+    if (!kernelMembered && !await giveRoleUnderLock(req, res, client, tripId, user.id, userId, role, existing)) { if (res.headersSent) return;
+      // trip-kernel:legacy-path — the flag-off twin of SET_PARTICIPANT_ROLE above, on a database without 4473.
+      const query = client.from("trip_members").update({ role }).eq("trip_id", tripId).eq("user_id", userId);
+      const { data, error } = existing.created_at
+        ? await query.eq("created_at",existing.created_at).eq("status",existing.status).select("user_id").maybeSingle()
+        : await query;
+      if (!error && existing.created_at && !data) {
+        res.status(409).json({error:"membership_changed",message:"Refresh the guest list."}); return;
+      }
+      if (error) { req.log.error({ err: error }, "trip member role update failed"); sendError(res, "db_error", error.message); return; }
+    }
     syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
     res.status(200).json({ status: "updated", tripId, userId, role });
     return;
@@ -2315,7 +2371,7 @@ router.post("/trips/:tripId/members", async (req, res) => {
 
   // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT above.
   const { error } = kernelMembered ? { error: null } : await client.from("trip_members").insert({ trip_id: tripId, user_id: userId, role });
-  if (error) { req.log.error({ err: error }, "trip member add: insert failed"); sendError(res, "db_error", error.message); return; }
+  const refused = refusedRow(error); if (refused) { sendKernelRejection(res, refused, req.log); return; } if (error) { req.log.error({ err: error }, "trip member add: insert failed"); sendError(res, "db_error", error.message); return; }
 
   syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
 
@@ -2360,7 +2416,7 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
   // trip_members row answered "Member not found", which is at least honest in
   // outcome; but the row could equally have been the owner's, and the branch
   // below that refuses on role === 'owner' would never have been reached.
-  const { data: memberRow, error: memberErr } = await client.from("trip_members").select("role").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
+  const { data: memberRow, error: memberErr } = await client.from("trip_members").select("role, status, created_at").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
   if (memberErr) {
     req.log.error({ err: memberErr }, "remove member: membership unreadable");
     sendError(res, "degraded_unavailable", "We could not check this member's role right now. Please try again shortly.");
@@ -2369,10 +2425,15 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
   if (!memberRow) { res.status(404).json({ error: "not_found", message: "Member not found on this trip" }); return; }
   if ((memberRow as any).role === "owner") { res.status(400).json({ error: "invalid_payload", message: "Cannot remove the trip owner" }); return; }
 
+  if (!isAcceptedStatus(memberRow)) {
+    res.status(409).json({error:"membership_inactive",message:"Refresh the guest list. Cancel pending invitations in Requests."});
+    return;
+  }
+
   // Trip Kernel path (REMOVE_PARTICIPANT, contract v2). The owner check above
   // is the authorization; the kernel re-checks owner, refuses removing the
   // owner's row, and records the role at removal. Off => the direct delete.
-  const kernelRemove = await tripKernel();
+  const kernelRemove = await tripKernel(); const chatSeat = await openTripChatSeat(client, tripId, userId); // the removal closes it
   let kernelRemoved = false;
   if (kernelRemove) {
     const env = readCommandEnvelope(req);
@@ -2392,16 +2453,24 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
   }
 
   // trip-kernel:legacy-path — the flag-off twin of REMOVE_PARTICIPANT above.
-  const { error } = kernelRemoved ? { error: null } : await client.from("trip_members").delete().eq("trip_id", tripId).eq("user_id", userId);
-  if (error) { req.log.error({ err: error }, "trip member remove: delete failed"); sendError(res, "db_error", error.message); return; }
+  if (!kernelRemoved) {
+    const query = client.from("trip_members").delete().eq("trip_id", tripId).eq("user_id", userId);
+    const { data, error } = memberRow.created_at
+      ? await query.eq("created_at",memberRow.created_at).eq("status",memberRow.status).select("user_id").maybeSingle()
+      : await query;
+    if (!error && memberRow.created_at && !data) {
+      res.status(409).json({error:"membership_changed",message:"Refresh the guest list."}); return;
+    }
+    if (error) { req.log.error({ err: error }, "trip member remove: delete failed"); sendError(res, "db_error", error.message); return; }
+  }
 
-  syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
-
-  const { revokeAccessForMember } = await import("../domain/trips/services/TripCrewLiveShareService.js");
-  revokeAccessForMember(client, tripId, userId).catch((e: unknown) => req.log?.error({ err: e }, "revokeAccessForMember failed"));
+  syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed")).then(() => announceClosedSeat(client, chatSeat, userId)); // open phones are told, as when somebody leaves
+  const scCall = getServiceClient(), outOfCall = scCall && withdrawFromTripCall(scCall, tripId, userId); // starts now; the parts below do not wait for the call provider
+  const [{ revokeAccessForMember }, { endLiveShares }] = await Promise.all([import("../domain/trips/services/TripCrewLiveShareService.js"), import("../domain/trips/services/TripCrewSharingStanding.js")]); if (!(await endLiveShares(client, { tripId, userId }, "removed_from_trip"))) req.log?.error({ tripId, userId }, "removed from the trip, but their own live share was not stopped"); // they are told that it ended; left on, it would show again if they came back before its end
+  const accessRevoked = await revokeAccessForMember(client, tripId, userId).then(() => true, (e: unknown) => { req.log?.error({ err: e }, "revokeAccessForMember failed"); return false; }); // the sweep tries again
 
   { const scClear = getServiceClient(); if (!scClear || !(await clearAnchorGrantsForMember(scClear, tripId, userId))) req.log?.warn?.({ tripId, userId }, "private-anchor grants not cleared for a removed member; the read-time rule still denies them"); } // census-trips §81.3
-  res.status(200).json({ status: "removed", tripId, userId });
+  { const scPay = getServiceClient(); if (scPay) void tellMemberLeft(scPay, tripId, userId); } await outOfCall; res.status(200).json({ status: "removed", tripId, userId, ...(accessRevoked ? {} : { accessRevoked }) });
 });
 
 router.post("/trips/:tripId/plan/items/:itemId/reorder", async (req, res) => {
@@ -2488,21 +2557,22 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
   // `error` bound for the same reason as the first `trips` read in this file:
   // unreadable is not absent, and "Trip not found" is not a thing a failed read
   // may say.
-  const { data: trip, error: tripErr } = await client.from("trips").select("owner_id").eq("id", tripId).maybeSingle();
+  const timelineKernel = parsed.data.timeline ? await tripKernel() : null;
+  const { data: trip, error: tripErr } = await client.from("trips").select(timelineKernel ? "owner_id, version" : "owner_id").eq("id", tripId).maybeSingle<{ owner_id: string; version?: number }>();
   if (tripErr) {
     req.log.error({ err: tripErr }, "bulk reorder: trip unreadable");
     sendError(res, "degraded_unavailable", "We could not read this trip right now. Please try again shortly.");
     return;
   }
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
-  const reorderAuth = await canEditTrip(client, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: (trip as { owner_id: string }).owner_id } });
+  const reorderAuth = await canEditTrip(client, { userId: user.id }, tripId, { trip: { id: tripId, owner_id: trip.owner_id } });
   if (!reorderAuth.allowed) { sendTripRefusal(res, "forbidden", reorderAuth.reason, "Only the trip owner can reorder plan items"); return; } if (await refuseTripActionIfRestricted(res, getServiceClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §85 (verifier R4): the batch reorder is the same act as the single-item one
 
   // Current sort_order of exactly the requested items, scoped to this trip and
   // excluding soft-deleted rows.
   const { data: rows, error: readErr } = await client
     .from("trip_plan_items")
-    .select("id, sort_order")
+    .select("id, sort_order, day_date, starts_at, ends_at, source_type, source_id, updated_at")
     .in("id", orderedItemIds)
     .eq("trip_id", tripId)
     .is("removed_at", null);
@@ -2522,13 +2592,37 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
   // order. Items outside the list keep their slots untouched.
   const slots = orderedItemIds.map((id) => found.get(id) as number).sort((a, b) => a - b);
 
+  // Timeline reads sort by day and start first. A change of time requires
+  // rescheduling. On a tie (new items default to zero), split only the
+  // requested slots. Map requests retain their existing slot contract.
+  if (parsed.data.timeline) {
+    const times = [...(await planTimesById(getServiceClient() ?? client, tripId, rows)).values()];
+    if (times.some(time => time.unread)) { sendError(res, "degraded_unavailable", "We could not check the times of these stops right now. Please try again shortly."); return; }
+    if (times.some(time => time.day !== times[0].day || time.order !== times[0].order)) {
+      sendError(res, "invalid_payload", "Only stops at the same time can change order."); return;
+    }
+    for (let i = 1; i < slots.length; i++) {
+      slots[i] = Math.max(slots[i], slots[i - 1] + 1);
+    }
+    if (slots[slots.length - 1] > 2147483647) {
+      slots[slots.length - 1] = 2147483647;
+      for (let i = slots.length - 2; i >= 0; i--) slots[i] = Math.min(slots[i], slots[i + 1] - 1);
+    }
+  }
+  const receipt = parsed.data.timeline ? { slots } : {};
+
   // Trip Kernel path (REORDER_PLAN, whole set): one command, one event, one
   // version bump for the accepted order. Items already in their slot are not
   // sent; an all-in-place order issues no command at all (nothing changed).
-  const kernel = await tripKernel();
+  const kernel = parsed.data.timeline ? timelineKernel : await tripKernel();
   if (kernel) {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
+    // Sampled before the slot read so the command rejects an intervening edit.
+    const version = trip.version;
+    if (timelineKernel && !Number.isSafeInteger(version)) {
+      sendError(res, "degraded_unavailable", "Reload the trip before changing the timeline."); return;
+    }
     const kernelStamp = new Date().toISOString();
     const items: Array<{ item_id: string; sort_order: number }> = [];
     for (let i = 0; i < orderedItemIds.length; i += 1) {
@@ -2538,21 +2632,32 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
       items.push({ item_id: itemId, sort_order: nextSort });
     }
     if (items.length === 0) {
-      res.json({ status: "reordered", count: 0, order: orderedItemIds });
+      res.json({ status: "reordered", count: 0, order: orderedItemIds, ...receipt });
       return;
     }
     const r = await executeTripCommand(kernel, {
       commandId: randomUUID(),
       tripId,
       actorUserId: user.id,
-      expectedTripVersion: env.expectedTripVersion,
+      expectedTripVersion: env.expectedTripVersion ?? (timelineKernel ? version! : null),
       idempotencyKey: env.idempotencyKey,
       type: "REORDER_PLAN",
       payload: { items, updated_at: kernelStamp },
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    res.json({ status: "reordered", count: items.length, order: orderedItemIds });
+    res.json({ status: "reordered", count: items.length, order: orderedItemIds, ...receipt });
+    return;
+  }
+
+  if (parsed.data.timeline) {
+    const stamps = new Map((rows ?? []).map(row => [row.id, row.updated_at] as const));
+    const changed = orderedItemIds.flatMap((id, i) => found.get(id) === slots[i] ? [] :
+      [{ id, before: found.get(id)!, after: slots[i], stamp: stamps.get(id) }]);
+    const result = await writeTimeline(client, tripId, changed);
+    if (result === "conflict") { sendError(res, "conflict", "The timeline changed. Reload it and try again."); return; }
+    if (result !== "ok") { sendError(res, "degraded_unavailable", "We could not confirm the order. Reload the timeline."); return; }
+    res.json({ status: "reordered", count: changed.length, order: orderedItemIds, ...receipt });
     return;
   }
 
@@ -2562,17 +2667,137 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
     const itemId = orderedItemIds[i];
     const nextSort = slots[i];
     if (found.get(itemId) === nextSort) continue; // already in place — no write
-    // trip-kernel:legacy-path — flag-off twin of the plan-item command above.
-    const { error: upErr } = await client
-      .from("trip_plan_items")
-      .update({ sort_order: nextSort, updated_at: stamp })
-      .eq("id", itemId)
-      .eq("trip_id", tripId);
+    const { error: upErr } = await legacySlotWrite(client, tripId, itemId, nextSort, stamp);
     if (upErr) { req.log.error({ err: upErr }, "reorder batch update"); sendError(res, "db_error", upErr.message); return; }
     updates.push({ itemId, sortOrder: nextSort });
   }
 
-  res.json({ status: "reordered", count: updates.length, order: orderedItemIds });
+  res.json({ status: "reordered", count: updates.length, order: orderedItemIds, ...receipt });
 });
 
 export default router;
+
+/**
+ * One invitation, one notification. trip_members.created_at is the invitation's generation: a retry of the same
+ * request finds the same one, while an invitation sent again after a cancellation or a removal is news of its own,
+ * so neither the causal id nor the general duplicate window may match what was told about the earlier one.
+ */
+function invitationIdentity(tripId: string, userId: string, invitedAt: unknown): { causalEventId: string | undefined; dedupNotBefore?: string } {
+  const at = typeof invitedAt === "string" ? Date.parse(invitedAt) : NaN;
+  if (!Number.isFinite(at)) return { causalEventId: tripMemberEventId(tripId, userId, "invited") };
+  return { causalEventId: tripMemberEventId(tripId, userId, `invited:${at}`), dedupNotBefore: new Date(at).toISOString() };
+}
+
+// The one kernel-off write of a batch reorder. The map order and the timeline
+// both go through it; REORDER_PLAN is the command that replaces it when on.
+function legacySlotWrite(client: SupabaseClient, tripId: string, id: string, to: number, stamp: string) {
+  // trip-kernel:legacy-path — flag-off twin of REORDER_PLAN (whole set).
+  return client.from("trip_plan_items")
+    .update({ sort_order: to, updated_at: stamp })
+    .eq("id", id).eq("trip_id", tripId);
+}
+
+// The legacy client cannot transact across rows. Compensate confirmed writes
+// in reverse order, leaving a subsequent editor's changes intact.
+async function writeTimeline(client: SupabaseClient, tripId: string,
+  changes: Array<{ id: string; before: number; after: number; stamp: string }>) {
+  const stamp = new Date().toISOString();
+  async function move(id: string, from: number, to: number, expected: string) {
+    try {
+      const { data, error } = await legacySlotWrite(client, tripId, id, to, stamp)
+        .eq("sort_order", from).eq("updated_at", expected).is("removed_at", null).select("id");
+      if (error || !data) return "failed";
+      return data.length === 1 ? "ok" : "conflict";
+    } catch {
+      return "failed";
+    }
+  }
+  const applied: typeof changes = [];
+  for (const row of changes) {
+    const result = await move(row.id, row.before, row.after, row.stamp);
+    if (result !== "ok") {
+      // The last write may have committed before its reply was lost. Only
+      // undo it if both our stamp and our requested position are still there.
+      if (result === "failed") await move(row.id, row.after, row.before, stamp);
+      let restored = true;
+      for (const prior of applied.reverse()) {
+        if (await move(prior.id, prior.after, prior.before, stamp) !== "ok") restored = false;
+      }
+      return restored ? result : "failed";
+    }
+    applied.push(row);
+  }
+  return "ok";
+}
+
+import { readByIds } from "../lib/idParts.js";
+
+/**
+ * The trip of one tap on "Create". A repeat with the same Idempotency-Key names the same trip, whichever way writes it,
+ * so a trip whose answer was lost is not there twice. The caller's own id is in it: a key of somebody else is another
+ * trip. Null without a key: an app that sends none creates a trip with every request, as before.
+ */
+function tripIdOfTap(req: Request, userId: string): string | null {
+  const key = (req.get(IDEMPOTENCY_KEY_HEADER) ?? "").trim();
+  if (key.length < 1 || key.length > 200) return null;
+  const h = createHash("sha256").update(JSON.stringify(["trip", userId, key])).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** The answer to a repeat: the trip as it is now. What follows a new trip was started by the first request. */
+async function answerTripOfTap(res: Response, sc: SupabaseClient, tripId: string, userId: string, log: { error(...args: unknown[]): void }): Promise<void> {
+  const { data, error } = await sc.from("trips").select(TRIP_COLUMNS).eq("id", tripId).eq("owner_id", userId).maybeSingle();
+  if (error) { log.error({ err: error, tripId }, "create trip: the trip of an earlier request could not be read"); sendError(res, "degraded_unavailable", "We could not read this trip right now. Please try again shortly."); return; }
+  if (!data) { sendError(res, "not_found", "Trip not found"); return; }
+  res.status(201).json(data);
+}
+
+/**
+ * 4473: the organizer gives a role to somebody who is on the trip or invited to it, in the order of every membership write:
+ * the trip, then the member. A plain update takes the member first, and could wait for an acceptance that waits for it.
+ * True: it is stored. False with an answer sent: it is refused. False without one: the database does not know the function.
+ */
+async function giveRoleUnderLock(req: Request, res: Response, sc: SupabaseClient, tripId: string, host: string, person: string, role: string, seen: Record<string, any>): Promise<boolean> {
+  const { data, error } = await sc.rpc("trip_legacy_role_change", { p_trip: tripId, p_host: host, p_person: person, p_role: role,
+    p_seen: { role: seen.role, status: seen.status ?? null, created_at: seen.created_at ?? null } });
+  if (error && ["PGRST202", "42883", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"].includes(error.code)) return false;
+  if (!error && data?.ok === true) return true;
+  if (error || typeof data?.reason !== "string") { req.log.error({ err: error ?? data }, "trip member role update failed"); sendError(res, "db_error", error?.message); return false; }
+  sendKernelRejection(res, { ok: false, reason: data.reason, contractVersion: null }, req.log);
+  return false;
+}
+
+/** Has this person changed this plan with this key already? Null: that could not be read. */
+async function editedWithKey(sc: any, edit: { tripId: string; itemId: string; userId: string; key: string }): Promise<boolean | null> {
+  const { data, error } = await sc.from("trip_command_receipts").select("actor_user_id, result_json").eq("trip_id", edit.tripId).eq("idempotency_key", edit.key).maybeSingle();
+  return error ? null : data?.actor_user_id === edit.userId && data?.result_json?.id === edit.itemId;
+}
+
+/**
+ * Confirming a plan with a time beside it: the version of the plan when that time is the one it has. Such a request gives
+ * it no new time, and is not refused for an overlap that was there before: the plan form of an app that sends every field
+ * would be. Undefined: it is another time, or that is not known, and it is compared with the rest of the trip.
+ */
+async function versionWithSameTime(sc: any, itemId: string, patch: { status?: string; startsAt?: string | null; endsAt?: string | null }): Promise<number | undefined> {
+  if (patch.status !== "confirmed" || (patch.startsAt === undefined && patch.endsAt === undefined)) return undefined;
+  const { data } = await sc.from("trip_plan_items").select("version, starts_at, ends_at").eq("id", itemId).maybeSingle();
+  const minute = (value: string | null) => (value === null ? null : Math.floor((storedMs(value) ?? NaN) / 60_000));
+  const same = (sent: string | null | undefined, stored: string | null) => sent === undefined || minute(sent) === minute(stored);
+  return data && typeof data.version === "number" && same(patch.startsAt, data.starts_at) && same(patch.endsAt, data.ends_at) ? data.version : undefined;
+}
+
+/**
+ * A repetition is answered with the plan as it is now. When something that this request had written was changed after it,
+ * the answer says so: whoever sends it again is still looking at what they wrote. Not of a plan that is withheld from them.
+ */
+function changedSince(asked: Record<string, unknown>, written: Record<string, unknown> | null, current: Record<string, unknown> | null, withheld: boolean): { changedSince?: true } {
+  if (!written || !current || withheld) return {};
+  const value = (row: Record<string, unknown>, key: string) => { const v = row[key] ?? null; return (key === "starts_at" || key === "ends_at") && typeof v === "string" ? (storedMs(v) ?? NaN) : v; };
+  return Object.keys(asked).some((key) => key !== "updated_at" && key in written && value(written, key) !== value(current, key)) ? { changedSince: true } : {};
+}
+
+/** A place or an invitation that the database refused to add, in the words that the kernel has for it: the same tap came twice at once, or the trip is full, or what 4473 says. Null: it is another error. */
+function refusedRow(error: { code?: string; message?: string } | null | undefined): ReturnType<typeof refusedPlace> {
+  const reason = error?.code === "23505" ? "TRIP_PARTICIPANT_ALREADY_EXISTS" : isTripFull(error) ? "TRIP_PARTICIPANT_CAPACITY_REACHED" : null;
+  return reason ? { ok: false, reason, contractVersion: null } : refusedPlace(error);
+}

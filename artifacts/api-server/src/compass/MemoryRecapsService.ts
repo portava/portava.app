@@ -386,7 +386,7 @@ function inertOnThisDay(userId: string, month: number, day: number): OnThisDay {
 }
 
 const SECTION_LABELS: Record<string, string> = {
-  derived_memory: "What Portava remembers",
+  derived_memory: "What Rumazi remembers",
   saved_content: "Places, postcards, stamps & trips",
   shared_moment: "Shared Moments",
 };

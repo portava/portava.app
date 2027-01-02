@@ -67,7 +67,7 @@ export interface SharedContextItem {
   objectId: string;
   currentVersion?: string;
   title: string;
-  startsAt?: string;
+  startsAt?: string; /** An event: the zone of its place. */ timezone?: string | null;
   endsAt?: string;
   relationship: SharedRelationship;
   status: string;
@@ -122,6 +122,7 @@ export interface ConversationHeaderParticipant {
     venue: string | null;
     checkedIn: boolean;
     stale: boolean;
+    expiresAt?: string | null;
   } | null;
   /**
    * Who this is, as the SERVER presents them to the viewer (census-telegraph T295
@@ -136,4 +137,10 @@ export interface ConversationHeaderResponse {
   threadType: string;
   participants: ConversationHeaderParticipant[];
   availabilityEnabled: boolean;
+  /**
+   * What the chat is called and the trip, circle or event it belongs to. Null, or without an id, where that is closed to the
+   * viewer. Both are absent for a chat of two people, for a booking and from an older server: then the link says it.
+   */
+  title?: string | null;
+  context?: { kind: 'trip' | 'circle' | 'event'; id: string | null } | null;
 }

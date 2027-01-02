@@ -148,7 +148,7 @@ describe("social_presence producer — k-anonymity floor, viewer-relevant (spec 
   // carries one. Fixtures that omit it cannot tell a published post from a
   // pending delayed-geotag one.
   const at = (author: string, post_status = "published") =>
-    ({ author_id: author, canonical_place_id: "p1", created_at: PAST, visibility: "public", status: "active", post_status });
+    ({ id: `post-of-${author}`, author_id: author, canonical_place_id: "p1", created_at: PAST, visibility: "public", status: "active", post_status });
 
   it("≥ 2 distinct followed authors at the place ⇒ one social_presence candidate", async () => {
     const sc = postsClient([at("a1"), at("a2")]);
@@ -208,7 +208,7 @@ describe("buddy producer — behind BOTH RAB flags, city-area only (spec §19)",
         const eqs: Record<string, unknown> = {};
         const b: any = {
           select: () => b, in: () => b, limit: () => b,
-          eq: (col: string, val: unknown) => { eqs[col] = val; return b; },
+          or: () => b, eq: (col: string, val: unknown) => { eqs[col] = val; return b; },
           maybeSingle: () => Promise.resolve(
             table === "feature_flags"
               ? { data: { enabled: flags[String(eqs["flag"])] === true }, error: null }
@@ -257,19 +257,32 @@ describe("buddy producer — behind BOTH RAB flags, city-area only (spec §19)",
     assert.equal(cands[0].subjectId, "p1");
     assert.equal(cands[0].resolved!.label, "Nightlife Buddy around");
   });
+
+  it("is over when the last of the Buddies it speaks of is no longer available, and after half an hour at the latest", async () => {
+    const minutes = async (...buddies: Array<[left: number | null, category: string]>) => {
+      const rows = buddies.map(([left, category], i) => ({ id: `b${i}`, city: "Bangkok", categories: [category], available_now_until: left === null ? null : new Date(NOW.getTime() + left * 60_000).toISOString() }));
+      const [item] = await buildBuddyLiveCandidates(buddyClient(rows, { wall_rab_integration_enabled: true, rent_buddy_enabled: true }), PLACES, { rabEnabled: true, now: NOW });
+      return (Date.parse(item!.resolved!.validUntil) - NOW.getTime()) / 60_000;
+    };
+    assert.equal(await minutes([5, "food"]), 5);
+    assert.equal(await minutes([5, "food"], [12, "food"]), 12);
+    assert.equal(await minutes([90, "food"]), 30);
+    assert.equal(await minutes([5, "food"], [null, "food"]), 30, "one of them has no end");
+    assert.equal(await minutes([5, "nightlife"], [20, "food"]), 5, "'Nightlife Buddy around' speaks only of the first");
+  });
 });
 
 describe("hidden_gem producer — disclosure policy (spec §20)", () => {
   const PLACES = [{ placeId: "p1", name: "Secret Cove" }];
 
   it("never surfaces a protected gem", async () => {
-    const sc = tableClient({ hidden_gems: [{ id: "g1", canonical_place_id: "p1", sensitivity_level: "protected", status: "active", updated_at: PAST }] });
+    const sc = tableClient({ hidden_gems: [{ id: "g1", canonical_place_id: "p1", sensitivity_level: "protected", visibility: "public", status: "active", updated_at: PAST }] });
     assert.deepEqual(await buildGemLiveCandidates(sc, PLACES, { now: NOW }), []);
   });
 
   it("does not surface a public gem with no confirmed evidence (fresh+qualified only)", async () => {
     // deriveGemProjection over empty aggregates ⇒ 'still_hidden' ⇒ no surfaceable state.
-    const sc = tableClient({ hidden_gems: [{ id: "g1", canonical_place_id: "p1", sensitivity_level: "public", status: "active", updated_at: PAST }] });
+    const sc = tableClient({ hidden_gems: [{ id: "g1", canonical_place_id: "p1", sensitivity_level: "public", visibility: "public", status: "active", updated_at: PAST }] });
     assert.deepEqual(await buildGemLiveCandidates(sc, PLACES, { now: NOW }), []);
   });
 });
@@ -323,6 +336,15 @@ describe("event_state producer — time-valid, at the place, privacy-complete", 
     assert.ok(!/peak|busy|crowd|going/i.test(cands[0].resolved!.label));
     // It ages out on the event's own clock (its end).
     assert.equal(cands[0].resolved!.validUntil, new Date(NOW.getTime() + 90 * 60_000).toISOString());
+  });
+
+  it("says what its card can hide: its category and its tags as they are saved, and nothing for a fact without them", async () => {
+    const strip = async (over: Record<string, unknown>) => {
+      const cands = await buildEventStateLiveCandidates(eventClient([eventRow(over)]), VIEWER, PLACES, { now: NOW });
+      return (await buildLiveForYou(THROWS, cands, { now: NOW }))[0]!;
+    };
+    assert.deepEqual((await strip({ category: "Nightlife", tags: ["#Live Music", "live_music", 7] })).feedback, { category: "Nightlife", hashtags: ["live_music"] });
+    assert.deepEqual((await strip({ category: null, tags: null })).feedback, { category: null, hashtags: [] });
   });
 
   it("carries the §108 truth class of a SCHEDULE — predicted, never observed", async () => {
@@ -473,7 +495,7 @@ describe("trip_signal producer — trip-scoped, anchored on a saved stop", () =>
   }
 
   const tripClient = (items: any[], over: Record<string, any> = {}) =>
-    tableClient({ trips: [{ id: "trip-1", status: "active", end_date: null }], trip_saved_places: SAVED, places: PLACE_ROWS, trip_plan_items: items, meetups: [], ...over });
+    tableClient({ trips: [{ id: "trip-1", status: "active", end_date: null, timezone: "UTC" }], trip_saved_places: SAVED, places: PLACE_ROWS, trip_plan_items: items, meetups: [], ...over });
 
   it("a still-scheduled item on an ended trip produces no live trip signal", async () => {
     const expired = tripClient([planItem()], { trips: [{ id: "trip-1", status: "active", end_date: "2000-01-01", timezone: "Asia/Tokyo" }] });
@@ -492,6 +514,22 @@ describe("trip_signal producer — trip-scoped, anchored on a saved stop", () =>
     assert.equal(cands[0].resolved!.confidence, null);
   });
 
+  it("a stop saved from Discovery or Compass is the feed's place, through the table its id names", async () => {
+    const P = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", COMMUNITY = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbd1";
+    const read = async (place_id: string, discovery_places: any) => (await buildTripSignalLiveCandidates(
+      tripClient([planItem()], { trip_saved_places: [{ trip_id: "trip-1", place_id, lat: LAT, lng: LNG }], discovery_places, places: [{ ...PLACE_ROWS[0], id: P }] }),
+      VIEWER, TRIPS, [{ ...PLACE, placeId: P }], { now: NOW },
+    )).map((c) => c.subjectId);
+    const linked = [{ id: COMMUNITY, canonical_location_id: P }];
+    for (const id of [P, `db/${P}`, `db/${COMMUNITY}`, `place:${COMMUNITY}`]) assert.deepEqual(await read(id, linked), [P], id);
+    // The same uuid as a community place is that place, not the catalog row; a Compass id never names the catalog.
+    assert.deepEqual(await read(`db/${P}`, [{ id: P, canonical_location_id: null }]), []);
+    assert.deepEqual(await read(`place:${P}`, linked), []);
+    // Unread links: the exact catalog id still joins, and nothing is guessed.
+    assert.deepEqual(await read(P, { error: { message: "down" } }), [P]);
+    assert.deepEqual(await read(`db/${P}`, { error: { message: "down" } }), []);
+  });
+
   it("claims proximity only when both coordinates were known and checked", async () => {
     const cands = await buildTripSignalLiveCandidates(
       tripClient([planItem({ lat: null, lng: null })]), VIEWER, TRIPS, PLACES, { now: NOW },
@@ -503,7 +541,7 @@ describe("trip_signal producer — trip-scoped, anchored on a saved stop", () =>
 
   it("falls back to the saved stop's own coordinate when the canonical place has none", async () => {
     const sc = tableClient({
-      trips: [{ id: "trip-1", status: "active" }], trip_saved_places: SAVED, places: [], trip_plan_items: [planItem()], meetups: [],
+      trips: [{ id: "trip-1", status: "active", timezone: "UTC" }], trip_saved_places: SAVED, places: [], trip_plan_items: [planItem()], meetups: [],
     });
     const cands = await buildTripSignalLiveCandidates(sc, VIEWER, TRIPS, PLACES, { now: NOW });
     assert.equal(cands.length, 1);
@@ -590,7 +628,7 @@ describe("trip_signal producer — trip-scoped, anchored on a saved stop", () =>
     const FAR = { placeId: "p2", name: "Old Town", city: "Bangkok" };
     const FAR_LAT = LAT + 0.5;
     const sc = tableClient({
-      trips: [{ id: "trip-1", status: "active" }], trip_saved_places: [...SAVED, { trip_id: "trip-1", place_id: "p2", lat: FAR_LAT, lng: LNG }],
+      trips: [{ id: "trip-1", status: "active", timezone: "UTC" }], trip_saved_places: [...SAVED, { trip_id: "trip-1", place_id: "p2", lat: FAR_LAT, lng: LNG }],
       places: [...PLACE_ROWS, { id: "p2", latitude: FAR_LAT, longitude: LNG, status: "active", merged_into_place_id: null }],
       trip_plan_items: [
         planItem({ id: "pi-manual", title: "Breakfast", category: "activity" }),
@@ -627,6 +665,26 @@ describe("trip_signal producer — trip-scoped, anchored on a saved stop", () =>
       VIEWER, TRIPS, PLACES, { now: NOW },
     );
     assert.deepEqual(cands, []);
+  });
+
+  it("says \"now\" by isUnderWay alone: a train of ninety minutes is not \"now\" two hours later, nor is what nobody can place", async () => {
+    const H = 3_600_000, digitsIn = (ms: number) => new Date(ms).toISOString();
+    const label = async (o: Record<string, unknown>, trip: Record<string, unknown> = {}, minutes = 0) => {
+      const sc = tripClient([planItem(o)], { trips: [{ id: "trip-1", status: "active", end_date: null, timezone: "UTC", ...trip }] });
+      const [c] = await buildTripSignalLiveCandidates(sc, VIEWER, TRIPS, PLACES, { now: new Date(NOW.getTime() + minutes * 60_000) });
+      return c ? [c.resolved!.label, c.resolved!.validUntil] : null;
+    };
+    const train = (o: Record<string, unknown> = {}) => ({ category: "transport", title: "Train", source_id: "00000000-0000-4000-8000-0000000000b1", starts_at: digitsIn(NOW.getTime()), ends_at: digitsIn(NOW.getTime() + 1.5 * H), ...o });
+    const booked = (text: (ms: number) => string) => tripClient([planItem(train())], { trip_reservations: [{ id: "00000000-0000-4000-8000-0000000000b1", trip_id: "trip-1", type: "transport", created_from: "paste", starts_at: train().starts_at, ends_at: train().ends_at, extraction: { startsAt: text(NOW.getTime()), endsAt: text(NOW.getTime() + 1.5 * H) } }] });
+    const now = async (sc: any, minutes: number) => (await buildTripSignalLiveCandidates(sc, VIEWER, TRIPS, PLACES, { now: new Date(NOW.getTime() + minutes * 60_000) })).map((c) => c.resolved!.label);
+    const written = booked((ms) => digitsIn(ms).slice(0, 16)), exact = booked(digitsIn);
+    for (const minutes of [-20, 10, 120, 600]) assert.deepEqual(await now(written, minutes), [], `its hours name no time zone, ${minutes} minutes after them`);
+    assert.deepEqual([await now(exact, 10), await now(exact, 89), await now(exact, 91), await now(exact, 120)], [["Train now · nearby"], ["Train now · nearby"], [], []], "with offsets it is exact, for the start as for the end");
+    const dinner = { category: "dining", title: "Dinner", day_date: digitsIn(NOW.getTime()).slice(0, 10), starts_at: digitsIn(NOW.getTime() - H / 2), ends_at: null };
+    assert.deepEqual(await label(dinner), ["Dinner now · nearby", digitsIn(NOW.getTime() + H / 2)], "without an end: its first hour");
+    assert.equal(await label(dinner, {}, 45), null);
+    assert.equal(await label({ ...dinner, category: "transport" }), null, "nobody knows how long a journey lasts");
+    assert.equal(await label(dinner, { timezone: null }), null);
   });
 
   it("an ongoing non-meeting_point milestone reads as a trip milestone, not a gathering", async () => {

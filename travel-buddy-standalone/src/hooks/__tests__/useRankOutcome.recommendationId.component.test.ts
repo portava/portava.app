@@ -38,10 +38,15 @@
 
 import { renderHook, act } from '@testing-library/react-native';
 
+// NOTE: intentionally exhaustive — the auth stub drives the real session observer.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
+import { disposeObservedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+
 // NOTE: intentionally exhaustive — apiToken imports the Supabase client; only
 // freshToken is needed and a fixed token is all these tests require.
 jest.mock('../../services/apiToken.ts', () => ({
-  freshToken: jest.fn(async () => 'test-token'),
+  freshToken: jest.fn(async () => require('../../services/__tests__/observedOwnerSessionFixture.ts').observedOwnerAccessToken('viewer-a', 'login-a')),
 }));
 
 import { useRankOutcome, fireRankOutcome, servedRecommendationId } from '../useRankOutcome.ts';
@@ -63,11 +68,14 @@ const ORIGINAL_BASE  = process.env.EXPO_PUBLIC_API_BASE_URL;
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   global.fetch = fetchMock as unknown as typeof fetch;
+  _resetDiscoveryViewerScopeForTests();
+  setDiscoveryViewerFromSession('viewer-a');
+  seedObservedOwnerSession('viewer-a', 'login-a');
   fetchMock.mockReset();
   fetchMock.mockImplementation(() => Promise.resolve({ ok: true } as Response));
-  _resetDiscoveryViewerScopeForTests();
 });
 
+afterEach(disposeObservedOwnerSession);
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
   process.env.EXPO_PUBLIC_API_BASE_URL = ORIGINAL_BASE;

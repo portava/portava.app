@@ -20,7 +20,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { Eye } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { color, radius } from '../../../theme/tokens.ts';
+import { brand, corner } from '../../../theme/brand.ts';
 import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
 import {
   fetchVisualCoverage,
@@ -129,17 +130,17 @@ export function RequestAViewPrompt({ placeId, city = null, coverageScore = null,
   return (
     <View style={st.card} accessibilityRole="summary" testID="request-a-view-prompt">
       <View style={s.headerRow}>
-        <Eye size={16} color={tone === 'ink' ? color.onInkMute : color.deep} strokeWidth={2.2} />
-        <Text style={st.freshness} numberOfLines={1}>{freshnessLine}</Text>
+        <Eye size={20} color={tone === 'ink' ? color.onInk : brand.ink} strokeWidth={2.2} />
+        <Text style={st.freshness}>{freshnessLine}</Text>
       </View>
 
       {showMission ? (
         // §19's mission: the viewer who is THERE shows what is happening.
         <>
-          <Text style={st.prompt}>Show what’s happening?</Text>
+          <Text style={st.title}>Show what’s happening?</Text>
           <View style={s.chipRow}>
             {onTakePhoto ? (
-              <MissionChip label="Take a photo" testID="mission-take-photo" onPress={onTakePhoto} tone={tone} />
+              <MissionChip label="Take a photo" testID="mission-take-photo" onPress={onTakePhoto} tone={tone} first />
             ) : null}
             {canAnswer && onAnswerNow ? (
               <MissionChip label="Say how busy it is" testID="mission-answer-now" onPress={onAnswerNow} tone={tone} />
@@ -161,7 +162,7 @@ export function RequestAViewPrompt({ placeId, city = null, coverageScore = null,
             {QUESTION_PRESETS.map((p) => (
               <Pressable
                 key={p.key}
-                style={({ pressed }) => [st.chip, pressed && s.chipPressed]}
+                style={({ pressed }) => [st.chip, pressed && kit.pressed]}
                 onPress={() => onAsk(p)}
                 disabled={send.kind === 'sending'}
                 accessibilityRole="button"
@@ -171,7 +172,7 @@ export function RequestAViewPrompt({ placeId, city = null, coverageScore = null,
               </Pressable>
             ))}
             {send.kind === 'sending' ? (
-              <ActivityIndicator size="small" color={tone === 'ink' ? color.onInk : color.deep} style={s.spinner} />
+              <ActivityIndicator size="small" color={tone === 'ink' ? color.onInk : brand.ink} style={s.spinner} />
             ) : null}
           </View>
         </>
@@ -194,74 +195,59 @@ function ResultLine({ outcome, tone = 'paper' }: { outcome: ViewRequestOutcome; 
 }
 
 /** One §19 mission action: a user-initiated step, never an automatic write. */
-function MissionChip({ label, testID, onPress, tone }: { label: string; testID: string; onPress: () => void; tone: PromptTone }) {
+function MissionChip({ label, testID, onPress, tone, first = false }: { label: string; testID: string; onPress: () => void; tone: PromptTone; first?: boolean }) {
   const st = tone === 'ink' ? ink : s;
   return (
     <Pressable
-      style={({ pressed }) => [st.chip, pressed && s.chipPressed]}
+      style={({ pressed }) => [st.chip, first && st.chipFirst, pressed && kit.pressed]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
       testID={testID}
     >
-      <Text style={st.chipText}>{label}</Text>
+      <Text style={[st.chipText, first && st.chipFirstText]}>{label}</Text>
     </Pressable>
   );
 }
 
+const words = {
+  freshness: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, flexShrink: 1 },
+  title: { fontSize: 24, lineHeight: 28, fontWeight: '800', letterSpacing: -0.8 },
+  prompt: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2 },
+  chip: { minHeight: 48, justifyContent: 'center', borderRadius: radius.pill, paddingVertical: 10, paddingHorizontal: 19 },
+  chipText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.35 },
+} as const;
+
+/** On paper: one soft block of the page. */
 const s = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    marginBottom: space.md,
-    gap: space.sm,
-  },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  freshness: { ...t.small, color: color.mute, flexShrink: 1 },
-  prompt: { ...t.bodyStrong, color: color.ink },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
-  chip: {
-    backgroundColor: color.paper,
-    borderWidth: 1,
-    borderColor: color.deep,
-    borderRadius: radius.pill,
-    paddingVertical: space.xs,
-    paddingHorizontal: space.md,
-  },
-  chipPressed: { opacity: 0.7 },
-  chipText: { ...t.small, color: color.deep, fontWeight: '700' },
-  spinner: { marginLeft: space.xs },
-  resultOk: { ...t.small, color: color.success },
-  resultMuted: { ...t.small, color: color.mute },
+  card: { backgroundColor: brand.soft, borderRadius: corner.card, padding: 20, marginBottom: 12, gap: 12 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  freshness: { ...words.freshness, color: brand.ink },
+  title: { ...words.title, color: brand.ink },
+  prompt: { ...words.prompt, color: brand.secondary },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  chip: { ...words.chip, backgroundColor: brand.paper },
+  chipText: { ...words.chipText, color: brand.ink },
+  chipFirst: { backgroundColor: brand.ink },
+  chipFirstText: { color: brand.paper },
+  spinner: { marginLeft: 4 },
+  resultOk: { ...words.prompt, fontWeight: '700', color: brand.ink },
+  resultMuted: { ...words.prompt, color: brand.secondary },
 });
 
-/** The same card on the Media World shell's dark surface (`tone="ink"`). */
+/** The same on the ink of the Media World (`tone="ink"`), where it stands on the page itself. */
 const ink = StyleSheet.create({
-  card: {
-    backgroundColor: color.ink,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.onInkMute,
-    padding: space.md,
-    gap: space.sm,
-  },
-  freshness: { ...t.small, color: color.onInkMute, flexShrink: 1 },
-  prompt: { ...t.bodyStrong, color: color.onInk },
-  chip: {
-    backgroundColor: color.ink,
-    borderWidth: 1,
-    borderColor: color.onInk,
-    borderRadius: radius.pill,
-    paddingVertical: space.xs,
-    paddingHorizontal: space.md,
-  },
-  chipText: { ...t.small, color: color.onInk, fontWeight: '700' },
+  card: { gap: 12 },
+  freshness: { ...words.freshness, color: color.onInk },
+  title: { ...words.title, color: color.onInk },
+  prompt: { ...words.prompt, color: color.onInkMute },
+  chip: { ...words.chip, backgroundColor: 'rgba(250,249,246,0.10)' },
+  chipText: { ...words.chipText, color: color.onInk },
+  chipFirst: { backgroundColor: color.onInk },
+  chipFirstText: { color: brand.ink },
   // `success` green measures 3.78:1 on `ink` (census-media §28.6); the words carry the outcome.
-  resultOk: { ...t.small, color: color.onInk },
-  resultMuted: { ...t.small, color: color.onInkMute },
+  resultOk: { ...words.prompt, fontWeight: '700', color: color.onInk },
+  resultMuted: { ...words.prompt, color: color.onInkMute },
 });
 
 // ── §19 mission half and §18 routing (census-media §26, MD153) ───────────────
@@ -315,3 +301,4 @@ export function shouldShowMissionPrompt(
 
 import { useSafeReturnActive } from '../../../hooks/useSafeReturnActive.ts';
 import { INTEL_FLAGS } from '../../../lib/intel/contracts.ts';
+import { kit } from './worldKit.tsx';

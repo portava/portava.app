@@ -5,7 +5,7 @@
  * Exposes helper functions consumed by Discovery, Pulse, and Safe Return routes.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../../lib/logger";
+import { logger as rootLogger } from "../../lib/logger"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { locationModeInUse, visibilityInUse } from "../../lib/locationPreferenceWords.js";
 
 const logger = rootLogger.child({ service: "LocationPermissionService" });
 
@@ -114,7 +114,7 @@ export async function loadPreferences(
   db: SupabaseClient,
   userId: string,
 ): Promise<UserLocationPreferences> {
-  const { data, error } = await db
+  const { data, error } = await withPrivateCopy(db, userId, db
     // `location_preferences`, NOT `user_location_preferences`. The two are
     // separate base tables with near-identical columns — one is an un-retired
     // duplicate of the other — and PATCH /api/me/location-preferences upserts
@@ -128,14 +128,13 @@ export async function loadPreferences(
     .from("location_preferences")
     .select("*")
     .eq("user_id", userId)
-    .maybeSingle();
+    .maybeSingle());
 
   // A READ ERROR AND AN ABSENT ROW ARE NOT THE SAME ANSWER, and this is the
   // whole point of the split above. `error` first, so the closed fallback can
   // never be reached by a user who simply has no row yet.
   if (error) {
     logger.error(
-      { err: error, userId },
       "location_preferences unreadable — falling back CLOSED (no sharing); this user's stored preferences were NOT applied",
     );
     return {
@@ -150,10 +149,10 @@ export async function loadPreferences(
   return {
     userId,
     degraded: false,
-    locationMode:       (data.location_mode as LocationMode) ?? "city_only",
+    locationMode:       locationModeInUse(data.location_mode),
     sharingPaused:      Boolean(data.sharing_paused),
-    pulseVisibility:    (data.pulse_visibility as PulseVisibility | null) ?? null,
-    discoveryVisibility:(data.discovery_visibility as PulseVisibility | null) ?? null,
+    pulseVisibility:    visibilityInUse(data.pulse_visibility),
+    discoveryVisibility:visibilityInUse(data.discovery_visibility),
     safeReturnEnabled:  data.safe_return_enabled !== false,
     trustedCircleShare: Boolean(data.trusted_circle_share),
     hotelBlurEnabled:   data.hotel_blur_enabled !== false,
@@ -162,7 +161,7 @@ export async function loadPreferences(
 
 /** Effective pulse visibility for a user given their mode + override. */
 export function effectivePulseVisibility(prefs: UserLocationPreferences): PulseVisibility {
-  if (prefs.sharingPaused) return "no_location";
+  if (!isSharingActive(prefs)) return "no_location";
   if (prefs.pulseVisibility) return prefs.pulseVisibility;
   return MODE_DEFAULT_PULSE_VISIBILITY[prefs.locationMode];
 }
@@ -195,10 +194,10 @@ export const LOCATION_MODE_DESCRIPTIONS: Record<LocationMode, { label: string; d
   },
   live_during_activity: {
     label: "Live during activity",
-    description: "Shares approximate location while plans or meetups are active. Stops after activity ends.",
+    description: "Your approximate location is shown only while a trip, event or meetup you joined is running. Otherwise only your city. A meetup that isn't part of a trip doesn't count.",
   },
   trusted_circle_live: {
     label: "Trusted circle live share",
-    description: "Shares your approximate location with your trusted circle. You control who sees it.",
+    description: "Only your trusted circle can see your approximate location, and only while sharing with them is on. Other travelers don't see you on the map.",
   },
 };

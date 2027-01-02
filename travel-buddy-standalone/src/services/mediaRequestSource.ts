@@ -25,7 +25,7 @@ export function mediaDeliveryLocator(uri: string): { uri: string; viewerId: stri
     if (base.username || base.password || base.search || base.hash || base.pathname !== '/'
       || base.protocol !== 'https:' && !(base.protocol === 'http:' && local)
       || url.origin !== base.origin || url.username || url.password || url.hash
-      || !/^\/api\/media\/file\/(post-media|profile-media)\/.+/.test(url.pathname)) return null;
+      || !/^\/api\/media\/file\/(post-media|profile-media|review-photos)\/.+/.test(url.pathname)) return null;
     const viewerId = url.searchParams.get('viewer');
     if (!viewerId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(viewerId)
       || url.searchParams.getAll('viewer').length !== 1

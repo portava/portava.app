@@ -34,7 +34,7 @@
 // to production. Nothing stops it. The exemption is a statement that CI never
 // invokes it, so CI cannot be the thing that points it at production — it says
 // nothing whatsoever about a human running it from a laptop with a production
-// .env, which is exactly how most of the seed and backfill tooling below is
+// .env, which is exactly how most of the backfill and repair tooling below is
 // normally run and exactly how it would destroy production data.
 //
 // The rule for CI is absolute and is enforced below: anything on the CI surface
@@ -61,7 +61,22 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PKG_ROOT = resolve(HERE, '..'); // artifacts/api-server
+
+// WHICH TREE IS JUDGED: this checkout, or the copy of artifacts/api-server named
+// by `--package-root <dir>`. guardCoverageReachability.test.ts names one, to put
+// its probe files into a copy: a probe in the real src/ is seen by every other
+// test that walks src/ at that moment, and is gone when that test reads it.
+// An argument and not an environment variable, so that nothing a job exports can
+// point this check away from the checkout. Anything else on the command line is
+// refused, so that a misspelt option cannot pass for a judged folder.
+const args = process.argv.slice(2);
+if (args.length > 0 && !(args.length === 2 && args[0] === '--package-root' && args[1] !== '')) {
+  console.error(
+    `::error::check-guard-coverage takes no argument, or --package-root <dir>. Got: ${JSON.stringify(args)}`,
+  );
+  process.exit(1);
+}
+const PKG_ROOT = resolve(args[1] ?? join(HERE, '..')); // artifacts/api-server
 const REPO_ROOT = resolve(PKG_ROOT, '..', '..');
 const SRC = join(PKG_ROOT, 'src');
 
@@ -90,7 +105,7 @@ const GUARD_MACHINERY = new Set([
   READONLY_GUARD_REL,
   POLICY_REL,
   'src/lib/ciSupabaseGuard.d.mts',
-  'src/lib/ciProdReadOnlyAuditGuard.d.mts',
+  'src/lib/ciProdReadOnlyAuditGuard.d.mts', 'src/lib/localTarget.mjs',
 ]);
 
 /** Only these two may import the policy module. Everything else uses a door. */
@@ -196,8 +211,8 @@ const GUARD_IMPORT_RE = /^[ \t]*import[ \t]+["'][^"']*ciSupabaseGuard\.mjs["'][ 
 /** The same, for the read-only audit front door. */
 const READONLY_GUARD_IMPORT_RE =
   /^[ \t]*import[ \t]+["'][^"']*ciProdReadOnlyAuditGuard\.mjs["'][ \t]*;?[ \t]*$/m;
-/** Either door, for the "is this file guarded at all" question. */
-const EITHER_GUARD_IMPORT_RE = /ciSupabaseGuard\.mjs|ciProdReadOnlyAuditGuard\.mjs/;
+/** Any guard, for the "is it the first import" question. */
+const ANY_GUARD_IMPORT_RE = /ciSupabaseGuard\.mjs|ciProdReadOnlyAuditGuard\.mjs|localTargetGuard\.mjs/;
 /**
  * Any reference to the policy module in a module specifier. Deliberately looser
  * than the two above — it matches a quoted path anywhere, so a multi-line
@@ -519,6 +534,17 @@ const READ_ONLY_AUDIT_ENTRY_POINTS = [
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
+// THE LOCAL-ONLY GUARD, for scripts that write test data.
+//
+// It knows nothing of the CI project: it refuses every database and every API
+// server that is not on this machine, whoever runs the script and wherever. So
+// a file that imports it is covered, on the CI surface too. A script that drops
+// it is on no list here and fails below like any other unguarded file.
+// ─────────────────────────────────────────────────────────────────────────────
+const LOCAL_GUARD_REL = 'src/lib/localTargetGuard.mjs';
+const LOCAL_GUARD_IMPORT_RE = /^[ \t]*import[ \t]+["'][^"']*localTargetGuard\.mjs["'][ \t]*;?[ \t]*$/m;
+
+// ─────────────────────────────────────────────────────────────────────────────
 // RUNTIME TARGET GATES — a THIRD form of coverage, and the narrowest.
 //
 // WHAT IT IS, AND HOW IT DIFFERS FROM AN EXEMPTION
@@ -683,6 +709,26 @@ const RUNTIME_TARGET_GATES = [
     ],
     provedBy: 'src/test/mapProjectionPerf.test.ts',
   },
+  {
+    file: 'src/test/db/tripInvitationApiProcess.ts',
+    reason:
+      'The IPC child of tripContinuity.http.db.test.ts, one API process per attempt. Its parent names the ' +
+      'loopback PostgREST gateway it spawned, in TRIP_INVITATION_LOCAL_ORIGIN, and sends the same origin over ' +
+      'IPC. With no name the child takes the ordinary front door, which refuses every target but the CI ' +
+      'project, so running this file from a laptop with a production .env exits 2 before a message is read. ' +
+      'With a name, assertDisposableLocalBenchmarkTarget refuses a remote, malformed or mismatched origin ' +
+      'before a client is built, and the client is built only from the approved origin: a refusal leaves the ' +
+      'process with no client, no routes and no listener. The injected fetch then holds every request to that ' +
+      'origin and follows no redirect. guardCoverageReachability.test.ts forks this file and sees it refuse.',
+    requires: [
+      "const CONFIGURED_LOCAL_ORIGIN = process.env['TRIP_INVITATION_LOCAL_ORIGIN'] ?? '';",
+      "if (CONFIGURED_LOCAL_ORIGIN.trim() === '') await import('../../lib/ciSupabaseGuard.mjs');",
+      'const target=assertDisposableLocalBenchmarkTarget(origin,CONFIGURED_LOCAL_ORIGIN);',
+      'const client=createClient(target,service,',
+      'assert.equal(new URL(path).origin,target);',
+    ],
+    provedBy: 'src/test/mapProjectionPerf.test.ts',
+  },
 ];
 
 /**
@@ -741,8 +787,6 @@ const EXEMPT = [
   ...[
     'src/test/db/accountRecovery.db.test.ts',
     'src/test/db/memoryCaptureUpload.db.test.ts',
-    'src/test/db/postcardCanonicalLifecycle.db.test.ts',
-    'src/test/db/postcardCaptureUpload.db.test.ts',
   ].map((file) => ({
     file,
     reason:
@@ -752,6 +796,21 @@ const EXEMPT = [
       'snapshot lease. Media provider requests, where used, are intercepted synthetic responses. No hosted ' +
       'Supabase client is created. UNGUARDED by the hosted-project allowlist, not exempt from PostgreSQL ' +
       'identity/restoration checks. This does not claim CI never executes these tests.',
+  })),
+  ...[
+    'src/test/db/postcardCanonicalLifecycle.db.test.ts',
+    'src/test/db/postcardCaptureUpload.db.test.ts',
+  ].map((file) => ({
+    file,
+    pinnedTestEnv: true,
+    reason:
+      'Required SQL fixture that CI invokes by name (REQUIRED_DB_SUITES in scripts/local-db/run-tests.sh), with ' +
+      'SUPABASE_URL pinned to a dead loopback port on that command line; assertLocalDbRunnerPinned verifies it. ' +
+      'Its data operations use openPressedLayoverDb over LOCAL_DB_URL, which is refused unless it is a loopback ' +
+      'throwaway database. It names SUPABASE_URL only to set a reserved synthetic storage origin and restore ' +
+      'the old value; storage and media provider requests are answered in memory. Importing the CI front door ' +
+      'would refuse that pin, which has no project ref, and stop the suite. EXEMPTION MEANS UNGUARDED, NOT SAFE ' +
+      '— if a client is ever built from the environment, it is void and this file must import the guard.',
   })),
   {
     file: 'src/test/helpers/mediaBrowserDeliveryHarness.ts',
@@ -771,6 +830,18 @@ const EXEMPT = [
       'server. Caller fixtures supply query clients and synthetic origins; this helper creates no hosted ' +
       'client. UNGUARDED by the hosted-project allowlist: adding a real upstream or ambient target invalidates ' +
       'this scoped exemption. Its importers remain independently classified.',
+  },
+  {
+    file: 'src/test/helpers/runSchemaAudit.ts',
+    reason:
+      'Test-only starter of the hosted checks for auditSchemaWithdrawnGrants.test.ts, auditSchemaDecisionOne.db.test.ts ' +
+      'and hostedStructureChecks.db.test.ts, ' +
+      'not a package/workflow entry point. It names the variables only to hand literal placeholders to a child ' +
+      'process, whose environment is built from nothing else but PATH and HOME. The child is the real check and ' +
+      'passes its own front door. Its fetch is replaced before it starts (managementApiStub.mjs): it answers one ' +
+      'placeholder address in memory or through psql on a loopback database, and refuses every other request. This ' +
+      'file constructs no client and sends nothing. EXEMPTION MEANS UNGUARDED, NOT SAFE: if a target or a token ever ' +
+      'comes from the environment, or the child starts without that preload, it is void.',
   },
   // ── Operator-run scripts that DELIBERATELY target production. ─────────────
   {
@@ -904,10 +975,11 @@ const EXEMPT = [
   // So a file naming SUPABASE_SERVICE_ROLE_KEY inside a string is still
   // REACHABLE here, and still has to be judged by a human.
 
-  // ── Manual seed / backfill / ops tooling. CI invokes none of it. ──────────
+  // ── Manual backfill / repair / ops tooling. CI invokes none of it. ────────
   //
   // Each of these is run by a human, by hand, against whatever project their
   // .env happens to name. THAT IS THE RISK, AND IT IS NOT MITIGATED HERE.
+  // (Scripts that only write test data are not here: LOCAL_GUARD_REL refuses.)
   // These are exactly the scripts that would do the most damage pointed at
   // production, and the reason they are exempt is narrow: CI cannot point them
   // anywhere, because CI never runs them. Wiring any of them into a workflow
@@ -923,19 +995,9 @@ const EXEMPT = [
     ['src/scripts/fix-demo-stamps.ts', 'manual repair of demo stamp rows'],
     ['src/scripts/landmarkDedupSweep.ts', 'manual deduplication sweep over landmarks'],
     ['src/scripts/reconcileStampCatalog.ts', 'manual reconciliation of the stamp catalog'],
-    ['src/scripts/seed-demo-buddies.ts', 'seeds demo buddy accounts'],
-    ['src/scripts/seed-demo-city-events.ts', 'seeds demo city events'],
-    ['src/scripts/seed-demo-profile.ts', 'seeds a demo profile'],
-    ['src/scripts/seed-demo-social.ts', 'seeds demo social graph rows'],
     ['src/scripts/seed-portava-account.ts', 'seeds the official Portava account'],
-    ['src/scripts/seed-test-media.ts', 'seeds test media objects'],
     ['src/scripts/set-media-buckets-private.ts', 'flips storage buckets to private'],
     ['src/scripts/stamp-smoke-check.ts', 'manual smoke check over stamp generation'],
-    ['src/scripts/verify-approval-and-reconcile.ts', 'manual verification of approval/reconcile flow'],
-    ['src/scripts/verify-buddy-live.ts', 'manual verification of live buddy data'],
-    ['src/scripts/verify-demo-profile.ts', 'manual verification of the seeded demo profile'],
-    ['src/scripts/verify-events-discovery.ts', 'manual verification of event discovery data'],
-    ['src/scripts/verifyModerationFkE2E.ts', 'manual end-to-end verification of moderation foreign keys'],
   ].map(([file, what]) => ({
     file,
     reason:
@@ -964,13 +1026,6 @@ const EXEMPT = [
       'is a property of the file. If this is ever wired into a workflow the import to add is ' +
       'src/lib/ciSupabaseGuard.mjs as the first import, and it must never appear in ' +
       'READ_ONLY_AUDIT_ENTRY_POINTS.',
-  },
-  {
-    file: 'src/test/smoke-live.ts',
-    reason:
-      'Hand-run live smoke script under src/test/. It is not a *.test.ts, so no test runner picks it up, and ' +
-      'no package script names it — src/test/ is skipped wholesale by the node test runner config. EXEMPTION ' +
-      'MEANS UNGUARDED, NOT SAFE: it constructs a real client from the ambient environment when a human runs it.',
   },
 
   // ── Unit tests CI DOES run, exempt only because CI pins the target. ───────
@@ -1058,6 +1113,207 @@ const EXEMPT = [
       'comes from the environment, the exemption is void and this file must import the guard.',
   },
 
+  {
+    file: 'src/test/trailPlanningFundingContract.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for the read-only planner funding view (planningFundingView). It builds the REAL ' +
+      '@supabase/supabase-js client so each read RPC is asserted as production sends it, but it CANNOT DIAL ' +
+      'SUPABASE: createClient is given an injected fetch that asserts the request and answers it in-process, ' +
+      'and that fetch is the only transport the client has. The URL is the literal loopback discard port ' +
+      '"http://127.0.0.1:1", written in the file and never read from the environment; the key is the literal ' +
+      '"fixture". It names no Supabase credential variable. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the ' +
+      'injected fetch is ever removed, or the URL ever comes from the environment, the exemption is void and ' +
+      'this file must import the guard.',
+  },
+
+  {
+    file: 'src/test/trailExtendedDeparture.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for the extended Trail departure check. It builds the REAL @supabase/supabase-js ' +
+      'client so the RPC request shape is asserted as production sends it, but it CANNOT DIAL SUPABASE: each ' +
+      'createClient is given an injected fetch that asserts the request and answers it in-process, and that ' +
+      'fetch is the only transport the client has. The URL is the literal loopback discard port ' +
+      '"http://127.0.0.1:1", written in the file and never read from the environment; the key is the literal ' +
+      '"fixture". It names no Supabase credential variable. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the ' +
+      'injected fetch is ever removed, or the URL ever comes from the environment, the exemption is void and ' +
+      'this file must import the guard.',
+  },
+  {
+    file: 'src/test/notificationWorkerOnly.test.ts',
+    pinnedTestEnv: true,
+    reason: 'Each child gets an explicit environment with a dummy key and an HTTP server this test starts on ' +
+      '127.0.0.1, the closed port 9 of 127.0.0.1, or empty settings, the last two for the startup refusals. ' +
+      'No inherited database credentials. ' +
+      'This exemption depends on that explicit environment and the fixed loopback host.',
+  },
+  {
+    file: 'src/test/db/notificationCutoverWorker.ts',
+    reason: 'IPC child of notificationCutover.db.test.ts, which passes a synthetic service key and no inherited ' +
+      'project credentials. The worker accepts only literal HTTP 127.0.0.1 origins with ports, checks the fetch ' +
+      'origin against its local PostgREST gateway and refuses redirects on both the gateway and push sink. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE: void if those constraints or the injected fetch change.',
+  },
+  {
+    file: 'src/test/db/discoveryAudience.postgrest.local.ts',
+    reason:
+      'Discovery replay that CI runs through src/test/db/discoveryAudience.http.db.test.ts. That suite gives it ' +
+      'its own copy of LOCAL_DB_URL, which pressedPostgresServer refuses unless the host is loopback. It spawns ' +
+      'its own PostgREST on 127.0.0.1 and mints its token from a per-run secret; origin and token never come from ' +
+      'the environment. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if either ever does.',
+  },
+  {
+    file: 'src/test/recoverTrailChargebacksFrontDoor.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered refusal test for the guarded chargeback recovery shell, src/scripts/recoverTrailChargebacks.ts. ' +
+      'It names Supabase credential variables only to hand SYNTHETIC targets (refs "cifixture", "prodfixture", ' +
+      '"otherfixture" and the loopback URL the test script pins) to child processes running that shell; this ' +
+      'process constructs no client and reads none of those variables for itself. Every case is a refusal (the ' +
+      'shell\'s first import, src/lib/ciSupabaseGuard.mjs, or its --target check), no case is allowed to ' +
+      'proceed, and each child also gets a fetch that throws, so a regressed gate fails the test instead of ' +
+      'sending a request. Importing the guard here would refuse the loopback target the test script pins. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if a case is ever added that lets the shell proceed, or the ' +
+      'throwing fetch is removed, the exemption is void.',
+  },
+  {
+    file: 'src/test/db/tripContinuity.http.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for Trips continuity over the installed routes. It builds the REAL ' +
+      '@supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), bound ' +
+      'to 127.0.0.1 on a port it probes, serving LOCAL_DB_URL (from src/test/db/localDb.ts, asserted to be a ' +
+      'throwaway v2_* database over a unix-socket PGHOST) with a JWT secret it generates per run. The URL is ' +
+      'that loopback origin, built in the file and never read from the environment, and the service token is ' +
+      'minted from the per-run secret, so no Supabase credential variable is named or used. It skips unless ' +
+      'both the PostgREST binary and a local database are present. EXEMPTION MEANS UNGUARDED, NOT SAFE — if ' +
+      'the origin or token ever comes from the environment, the exemption is void and this file must import ' +
+      'the guard.',
+  },
+  {
+    file: 'src/test/db/releasedAppJoinRequests.http.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for what the released app sends to ask, accept, decline and cancel. Its clients go to ' +
+      'a PostgREST that roamLocalGateway.ts starts itself on 127.0.0.1, serving its own copy of LOCAL_DB_URL; ' +
+      'gatewayClient refuses an origin that is not loopback, and the service token is minted from a secret made per ' +
+      'run. The credential variable is named only to give the API process that it starts, tripInvitationApiProcess.ts, ' +
+      'a dead port and the word dummy; that process has a gate of its own. It skips without a local database. ' +
+      'CI invokes it by name through REQUIRED_DB_SUITES in scripts/local-db/run-tests.sh, which pins ' +
+      'SUPABASE_URL to a dead loopback port; assertLocalDbRunnerPinned verifies that pin. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the environment, the ' +
+      'exemption is void and this file must import the guard.',
+  },
+  {
+    file: 'src/test/db/tripInviteAccess.http.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for trip invite links over PostgREST and the installed routes. It builds the ' +
+      'REAL @supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving its own copy of LOCAL_DB_URL (tripInviteCopy.ts), ' +
+      'which pressedPostgresServer refuses unless the host is loopback. The origin is built in the file and ' +
+      'never read from the environment, and the tokens are minted from a secret generated per run, so no ' +
+      'Supabase credential variable is named or used. It skips without a local database. ' +
+      'CI invokes it by name through REQUIRED_DB_SUITES in scripts/local-db/run-tests.sh, which pins ' +
+      'SUPABASE_URL to a dead loopback port; assertLocalDbRunnerPinned verifies that pin. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the environment, the ' +
+      'exemption is void and this file must import the guard.',
+  },
+  {
+    file: 'src/test/db/tripChatEveryRole.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for the trip chat of every role, over PostgREST and the installed routes. It builds the ' +
+      'REAL @supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving its own copy of LOCAL_DB_URL (tripInviteCopy.ts), ' +
+      'which pressedPostgresServer refuses unless the host is loopback. The origin is built in the file and ' +
+      'never read from the environment, and the tokens are minted from a secret generated per run, so no ' +
+      'Supabase credential variable is named or used. It skips without a local database. ' +
+      'CI invokes it by name through REQUIRED_DB_SUITES in scripts/local-db/run-tests.sh, which pins ' +
+      'SUPABASE_URL to a dead loopback port; assertLocalDbRunnerPinned verifies that pin. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the environment, the ' +
+      'exemption is void and this file must import the guard.',
+  },
+  {
+    file: 'src/test/db/locationPreferencesRow.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for the location settings of a person, over PostgREST and the installed routes. It builds the ' +
+      'REAL @supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving its own copy of LOCAL_DB_URL (tripInviteCopy.ts), ' +
+      'which pressedPostgresServer refuses unless the host is loopback. The origin is built in the file and ' +
+      'never read from the environment, and the tokens are minted from a secret generated per run, so no ' +
+      'Supabase credential variable is named or used. It skips without a local database. ' +
+      'CI invokes it by name through REQUIRED_DB_SUITES in scripts/local-db/run-tests.sh, which pins ' +
+      'SUPABASE_URL to a dead loopback port; assertLocalDbRunnerPinned verifies that pin. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the environment, the ' +
+      'exemption is void and this file must import the guard.',
+  },
+  {
+    file: 'src/test/db/tripLeave.http.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for leaving a trip and coming back, over PostgREST and the installed routes. It builds the ' +
+      'REAL @supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving its own copy of LOCAL_DB_URL (tripInviteCopy.ts), ' +
+      'which pressedPostgresServer refuses unless the host is loopback. The origin is built in the file and ' +
+      'never read from the environment, and the tokens are minted from a secret generated per run, so no ' +
+      'Supabase credential variable is named or used. It skips without a local database. ' +
+      'CI invokes it by name through REQUIRED_DB_SUITES in scripts/local-db/run-tests.sh, which pins ' +
+      'SUPABASE_URL to a dead loopback port; assertLocalDbRunnerPinned verifies that pin. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the environment, the ' +
+      'exemption is void and this file must import the guard.',
+  },
+
+  {
+    file: 'src/test/db/roamLocalGateway.ts',
+    reason:
+      'THE ROAM SUITES\' GATEWAY. It builds the REAL @supabase/supabase-js client against a PostgREST binary it ' +
+      'spawns ITSELF (TRIPS_LOCAL_POSTGREST), bound to 127.0.0.1 on a port it probes, serving a throwaway copy on ' +
+      'the server of LOCAL_DB_URL, which pressedPostgresServer refuses unless the host is loopback. The client ' +
+      'refuses any origin that is not http://127.0.0.1:<port>, checks it again on every request and follows no ' +
+      'redirect. The origin and the token are made per run, or handed over IPC by the suite that made them, and ' +
+      'never read from the environment, so no Supabase credential variable is named or used. It is a helper, not ' +
+      'an entry point: it runs only when a src/test/db/roam*.db.test.ts suite imports it, and those suites skip ' +
+      'without a local database. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from ' +
+      'the environment, the exemption is void and this file must import the guard.',
+  },
+  {
+    file: 'src/test/db/guardedLiveSuites.http.db.test.ts',
+    reason:
+      'Registered database test that asks the questions of four CI-project suites of the local database. It builds ' +
+      'the REAL @supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving LOCAL_DB_URL, which pressedPostgresServer refuses unless ' +
+      'the host is loopback. The origin is built in the file and never read from the environment, and the tokens ' +
+      'are minted from a secret generated per run, so no Supabase credential variable is named or used. It skips ' +
+      'without a local database. CI reaches it through the file glob of ' +
+      'scripts/local-db/run-tests.sh, which this named-script scanner does not expand. The four ' +
+      'suites keep their guard. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the ' +
+      'environment, the exemption is void and this file must import the guard.',
+  },
+  {
+    file: 'src/test/db/mapWallRealReads.http.db.test.ts',
+    reason:
+      'Registered database test that runs mapProjectionLiveDb and wallFirstPageLiveDb against the local database. ' +
+      'It constructs no client: it starts a PostgREST binary ITSELF (TRIPS_LOCAL_POSTGREST), bound to 127.0.0.1 on ' +
+      'a port it probes, serving its own copy of LOCAL_DB_URL, which pressedPostgresServer refuses unless the host ' +
+      'is loopback. It names SUPABASE_URL and the service key only to SET them for the two child processes, to that ' +
+      'loopback origin and to a token minted from a secret generated per run; the children inherit nothing else ' +
+      'and keep their own target gate, listed below. CI reaches it through the file glob of ' +
+      'scripts/local-db/run-tests.sh, which this named-script scanner does not expand. EXEMPTION MEANS UNGUARDED, ' +
+      'NOT SAFE — if the origin or the token ever comes from the environment, the exemption is void.',
+  },
+  {
+    file: 'src/test/offlineToolExercises.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered test that runs the exercises beside the media workers, the monitor and the release scripts as ' +
+      'child processes. It names SUPABASE_URL and the service key only to SET them for those children, to the dead ' +
+      'loopback port and to "dummy"; they inherit no other setting. It constructs no client, and the exercises use ' +
+      'a database in memory. EXEMPTION MEANS UNGUARDED, NOT SAFE — if a child is ever given an address or key from ' +
+      'the environment, the exemption is void.',
+  },
   {
     file: 'src/test/mediaAccessFailClosed.test.ts',
     pinnedTestEnv: true,
@@ -1367,6 +1623,16 @@ const EXEMPT = [
       'sends a request, the exemption is void.',
   },
   {
+    file: 'src/test/mediaFileOwnership.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for lib/mediaPathOwnership.ts. Its client is helpers/ownedFilesWorld.ts, whose injected ' +
+      'fetch answers in memory. It sets SUPABASE_URL to a made-up origin to build stored addresses, and hands the ' +
+      'one child it starts (scripts/backfill-media-assets.ts) a loopback URL of its own in-memory server and the key ' +
+      '"dummy", after spreading process.env, so the child cannot inherit a real target. EXEMPTION MEANS UNGUARDED, ' +
+      'NOT SAFE: if this file ever passes ambient credentials through, the exemption is void.',
+  },
+  {
     file: 'src/test/deploymentEnvironmentGuard.test.ts',
     pinnedTestEnv: true,
     reason:
@@ -1391,6 +1657,16 @@ const EXEMPT = [
       'called. The existing package.json invocation pin is independently checked through pinnedTestEnv. ' +
       'EXEMPTION MEANS UNGUARDED, NOT SAFE: removal of the injected transport or use of an environment target ' +
       'voids this exemption and requires the normal guarded database entry point.',
+  },
+  {
+    file: 'src/test/tripLeave.route.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test of the leave route. One describe hands the real notification service a client ' +
+      'with the literal http://supabase.test and "key", a name reserved never to resolve; its injected fetch ' +
+      'answers every path from memory and never forwards a request. The package.json test invocation pin is ' +
+      'independently enforced by pinnedTestEnv. EXEMPTION MEANS UNGUARDED, NOT SAFE: changing the literal ' +
+      'target or removing the injected transport voids this exemption and requires a guarded entry point.',
   },
   {
     file: 'src/test/compassTripProjectionReads.test.ts',
@@ -1462,6 +1738,7 @@ const EXEMPT = [
     ['src/test/compassTripSavedIdeasConsumer.test.ts', 'compassTripSavedIdeasConsumer.test.ts:56 — createClient("http://127.0.0.1:9", "dummy"), injected fetch records any non-loopback or non-GET request as unexpected and answers in memory'],
     ['src/test/helpers/tripCompassDayCountFixture.ts', 'tripCompassDayCountFixture.ts:58 — a helper (imported by tests, named by no script): createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and answers in memory'],
     ['src/test/helpers/tripCompassRangeFixture.ts', 'tripCompassRangeFixture.ts:58 — a helper (imported by tests, named by no script): createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts GET and the loopback origin and answers in memory'],
+    ['src/test/helpers/ownedFilesWorld.ts', 'ownedFilesWorld.ts, a helper (imported by mediaFileOwnership.test.ts, named by no script): createClient("http://owned-files.invalid", "not-a-key"), a name reserved never to resolve; the injected fetch answers from in-memory tables and never forwards'],
     ['src/test/layoverMetricsWindowReads.test.ts', 'layoverMetricsWindowReads.test.ts:234 — createClient("https://fixture.invalid", "fixture-key"), a name reserved never to resolve; injected fetch records and answers in memory'],
     ['src/test/mediaDerivativeWorker.test.ts', 'mediaDerivativeWorker.test.ts:222 — createClient("https://synthetic.invalid", "synthetic-key"); injected fetch only captures the abort signal and returns a test-controlled promise'],
     ['src/test/mediaRetainedCaptionTranslationCleanup.test.ts', 'mediaRetainedCaptionTranslationCleanup.test.ts:164 and :179 — createClient("http://127.0.0.1:9", "synthetic-only"); each injected fetch fabricates the Storage upload Response (or throws a synthetic transport error) in memory'],
@@ -1494,6 +1771,7 @@ const EXEMPT = [
     ['src/test/mediaImageVariantsRuntime.test.ts', 'mediaImageVariantsRuntime.test.ts:61-63 SETS process.env.SUPABASE_URL to the fixture origin "https://image-synthetic.supabase.co" and restores it after; every runtime is built with { fetch: fixture.fetch } (:13, :41, :67 …) over the fixture\'s fake sc'],
     ['src/test/mediaJobRegistry.test.ts', 'mediaJobRegistry.test.ts:25 passes SUPABASE_URL "https://synthetic-project.supabase.co" to configuredMediaJobHandler over makeFeedDb\'s in-memory client and asserts construction touches no table (:29); no request is issued'],
     ['src/test/mediaSqlRunner.test.ts', 'mediaSqlRunner.test.ts:232-234 hands "https://synthetic.invalid" values to a temp-dir copy of scripts/run-media-sql-tests.mjs (:154), whose generated fixture tests assert the runner re-pinned SUPABASE_URL to http://127.0.0.1:9 and the keys to dummy (:248-249)'],
+    ['src/test/helpers/acceptRecoveryWorld.ts', 'acceptRecoveryWorld.ts forks an isolated worker with the URL of its own loopback gateway and a synthetic api-N worker name'],
     ['src/test/memoryNativeCi.test.ts', 'memoryNativeCi.test.ts:116 puts SUPABASE_URL "https://must-not-reach.invalid" and a fake key into a temp-dir control script\'s environment to prove they do not leak (leakNames, :54); :241 and :342 only match source text'],
     ['src/test/memoryNativeRunner.test.ts', 'memoryNativeRunner.test.ts:176-177 hands "https://synthetic.invalid" values to a temp-dir copy of scripts/run-memory-native-tests.mjs (:79), whose generated fixture tests assert the runner re-pinned them to http://127.0.0.1:9 / dummy (:168-170)'],
     ['src/test/memoryRenditionEnqueue.test.ts', 'memoryRenditionEnqueue.test.ts:53 sets SUPABASE_URL to the fixture origin "https://image-synthetic.supabase.co" (helpers/imageVariantsFixture.ts:23) in a local env object handed to enqueueMemoryItemRenditions; :232 and :261 SET process.env.SUPABASE_URL to the same synthetic origin "https://image-synthetic.supabase.co" (:150) for the route cases and restore the previous value after (withEnv). Clients are the fixture\'s in-memory fake and an in-file array-backed fake; the queue RPC is captured, nothing is fetched'],
@@ -1507,12 +1785,37 @@ const EXEMPT = [
       'must import the guard.',
   })),
 
+  {
+    file: 'src/test/helpers/acceptRecoveryWorker.ts',
+    reason: 'The test child checks NODE_ENV, parent IPC, a loopback-only fixture URL and a synthetic api-N key ' +
+      'before loading the server. Its parent builds a fresh environment. This exemption is limited to that fixture.',
+  },
+  {
+    file: 'src/test/helpers/accountDeletionInterruption.ts',
+    reason: 'createClient("http://deletion-worker.invalid", "synthetic") with an injected fetch that hands every ' +
+      'request to the disposable database client its caller opened; Auth and Storage are replaced in memory. It reads ' +
+      'no environment. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch is removed or the URL changes.',
+  },
+  {
+    file: 'src/test/helpers/erasureWorker.ts',
+    reason: 'createClient("http://erasure-worker.invalid", "synthetic") with an injected fetch that answers from a ' +
+      'loopback PostgreSQL clone and the synthetic providers, and throws for any other host. Its parent starts it ' +
+      'without credentials. EXEMPTION MEANS UNGUARDED, NOT SAFE: void if the injected fetch or the loopback check goes.',
+  },
+
   // Registered (CI-run) unit tests with a REAL createClient that cannot dial —
   // pinnedTestEnv because CI invokes them through the test script. Importing
   // the guard would refuse the loopback pin and take the unit suite red.
   ...[
+    ['src/test/notificationProducerRace.test.ts', 'notificationProducerRace.test.ts uses the fixed supabase.test origin and an injected in-memory ledger that resolves the two competing writes'],
+    ['src/test/notifications.test.ts', 'notifications.test.ts uses the fixed fixture.invalid origin and an injected fetch that constructs the two inbox pages and count responses in memory'],
     ['src/test/blockGuardReadHonesty.test.ts', 'blockGuardReadHonesty.test.ts:26 — createClient("http://block.fixture.invalid", "dummy-only"), injected fetch asserts that origin and the /rest/v1/blocks path and answers in memory'],
+    ['src/services/layover/__tests__/layoverCrewLocationRoute.test.ts', 'layoverCrewLocationRoute.test.ts:536 — createClient("http://db.invalid", "k"), a name reserved never to resolve; the injected fetch makes one failed or cut answer in memory per case'],
     ['src/test/memoryQualityMetrics.test.ts', 'memoryQualityMetrics.test.ts:1071 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and the /rest/v1/trip_saved_places path and answers in memory (its other fetch, :639, targets the test\'s own 127.0.0.1 app server)'],
+    ['src/test/personalDataExport.test.ts', 'personalDataExport.test.ts, gated() — createClient("http://database.test", "key"), a name reserved never to resolve; the injected fetch records the path and answers in memory'],
+    ['src/test/safeReturn.test.ts', 'safeReturn.test.ts:1415 — createClient("http://127.0.0.1:9", "unused"), injected fetch asserts the loopback origin and answers in memory'],
+    ['src/test/trailFundedOptions.test.ts', 'trailFundedOptions.test.ts uses a loopback fixture and an injected fetch that answers the reviewed option and fare RPCs in memory'],
+    ['src/test/trailFundingSnapshot.test.ts', 'trailFundingSnapshot.test.ts uses loopback fixtures with injected fetch implementations for the funding RPCs'],
     ['src/test/tripPlanVisibilityRuling.test.ts', 'tripPlanVisibilityRuling.test.ts:307 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and GET and answers in memory'],
     ['src/test/tripPrivateAnchorLifecycle.test.ts', 'tripPrivateAnchorLifecycle.test.ts:255 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and answers per table in memory'],
   ].map(([file, where]) => ({
@@ -1542,6 +1845,26 @@ const EXEMPT = [
       + 'is ever removed, or either literal ever comes from the environment, the exemption is void and this file must '
       + 'import the guard.',
   },
+  {
+    file: 'src/test/helpers/deadDatabase.ts',
+    reason:
+      'Sets the address to http://127.0.0.1:9 and the key to a dummy, for unit tests that may be started alone. It ' +
+      'names the two variables only to overwrite them, and builds no client. EXEMPTION MEANS UNGUARDED, NOT SAFE: ' +
+      'if it ever takes a value from the environment, the exemption is void.',
+  },
+  ...[
+    'src/test/localTargetGuard.test.ts',
+    'src/test/localTargetScripts.test.ts',
+  ].map((file) => ({
+    file,
+    pinnedTestEnv: true,
+    reason:
+      'Registered test of the local-only guard. The first file hands made-up environments to the pure decision and ' +
+      'builds no client. The second starts the guarded scripts in child processes and writes their whole ' +
+      'environment itself: dummy keys, and a preloaded module that lets them reach only the two servers the test ' +
+      'opened on 127.0.0.1. Nothing of the environment it runs in reaches them. EXEMPTION MEANS UNGUARDED, NOT ' +
+      'SAFE: if a child is ever started without that module, the exemption is void.',
+  })),
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1572,6 +1895,34 @@ function assertPinnedTestEnv(pkg) {
     return false;
   }
   return true;
+}
+
+/**
+ * The database suites marked pinnedTestEnv are not run by the 'test' script but
+ * by this runner, so the pin that matters for them is the one on ITS command
+ * lines. Every `--test` command there must carry it, whatever starts it (node,
+ * tsx) and however it is wrapped: one unpinned run would hand those suites
+ * whatever SUPABASE_URL the job happens to hold.
+ */
+const LOCAL_DB_RUNNER_REL = 'scripts/local-db/run-tests.sh';
+function assertLocalDbRunnerPinned() {
+  const abs = join(PKG_ROOT, LOCAL_DB_RUNNER_REL);
+  const runs = existsSync(abs)
+    ? readFileSync(abs, 'utf8').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
+        .replace(/\\\n/g, ' ').split('\n').filter((l) => /\s--test(?:\s|$)/.test(l))
+    : [];
+  const unpinned = runs.filter((l) => !/^\s*SUPABASE_URL=/.test(l) || !LOOPBACK_URL_RE.test(l));
+  if (runs.length > 0 && unpinned.length === 0) return true;
+  problem(
+    `${LOCAL_DB_RUNNER_REL} ` +
+      (runs.length === 0
+        ? 'has no `--test` command this check can read'
+        : `runs ${unpinned.length} \`--test\` command(s) without pinning SUPABASE_URL to a loopback address`) +
+      '. That pin is why the src/test/db/ suites marked pinnedTestEnv in ' +
+      'artifacts/api-server/scripts/check-guard-coverage.mjs are exempt from the Supabase guard although CI ' +
+      'runs them. Restore it, or re-derive those exemptions.',
+  );
+  return false;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1694,6 +2045,7 @@ const reachable = [];
 const guarded = [];
 const guardedStrict = [];
 const guardedReadOnly = [];
+const guardedLocal = [];
 const readOnlyImporters = new Set();
 for (const abs of sourceFiles) {
   const rel = relFromPkg(abs);
@@ -1745,7 +2097,8 @@ for (const abs of sourceFiles) {
   const code = stripComments(text);
   const importsStrictGuard = GUARD_IMPORT_RE.test(code);
   const importsReadOnlyGuard = READONLY_GUARD_IMPORT_RE.test(code);
-  const importsGuard = importsStrictGuard || importsReadOnlyGuard;
+  const importsLocalGuard = LOCAL_GUARD_IMPORT_RE.test(code);
+  const importsGuard = importsStrictGuard || importsReadOnlyGuard || importsLocalGuard;
   const canReach = CREDENTIAL_NAME_RE.test(code) || CREATE_CLIENT_RE.test(code);
 
   if (importsReadOnlyGuard) readOnlyImporters.add(rel);
@@ -1757,23 +2110,30 @@ for (const abs of sourceFiles) {
         'that matches what this file does to the database and delete the other import.',
     );
   }
+  if (importsLocalGuard && (importsStrictGuard || importsReadOnlyGuard)) {
+    problem(
+      `${rel} imports ${LOCAL_GUARD_REL} beside a front door. One allows only this machine and the other only ` +
+        'a hosted project, so together they refuse every run. Keep the one that fits what this file is for.',
+    );
+  }
 
   if (importsGuard) {
     guarded.push(rel);
     if (importsStrictGuard) guardedStrict.push(rel);
     if (importsReadOnlyGuard) guardedReadOnly.push(rel);
+    if (importsLocalGuard) guardedLocal.push(rel);
     // The guard's whole mechanism is ES module evaluation order, so it has to
     // be the FIRST import. Placed after `@supabase/supabase-js`, that module is
     // already loaded before the refusal — a weaker property than the one the
     // guard's header claims.
     const importLines = text.split('\n').filter((l) => ANY_IMPORT_RE.test(l));
-    if (importLines.length > 0 && !EITHER_GUARD_IMPORT_RE.test(importLines[0])) {
+    if (importLines.length > 0 && !ANY_GUARD_IMPORT_RE.test(importLines[0])) {
       problem(
-        `${rel} imports a Supabase guard front door, but it is not the FIRST import — ` +
+        `${rel} imports a Supabase guard, but it is not the FIRST import — ` +
           `\`${importLines[0].trim()}\` comes before it. The guard works by ES module evaluation order: an ` +
           "import is evaluated before the importing module's body, and imports are evaluated in source " +
           'order. Placed second, every module above it — including @supabase/supabase-js — is fully loaded ' +
-          'before the allowlist is consulted. Move the guard import to the top of the import block.',
+          'before the target is judged. Move the guard import to the top of the import block.',
       );
     }
   }
@@ -2022,6 +2382,7 @@ if (ciScripts.size === 0) {
 }
 
 const pinnedOk = assertPinnedTestEnv(pkg);
+const dbRunnerPinnedOk = assertLocalDbRunnerPinned();
 
 // ── The rule. ───────────────────────────────────────────────────────────────
 const unguardedOnCiSurface = [];
@@ -2082,9 +2443,10 @@ for (const { rel, importsGuard } of reachable) {
           'longer describes it. Reclassify it deliberately.',
       );
     }
-    if (entry.pinnedTestEnv && !pinnedOk) {
+    const runBy = rel.startsWith('src/test/db/') ? LOCAL_DB_RUNNER_REL : "the 'test' script";
+    if (entry.pinnedTestEnv && !(runBy === LOCAL_DB_RUNNER_REL ? dbRunnerPinnedOk : pinnedOk)) {
       problem(
-        `${rel} depends on the loopback pin in the 'test' script, which is gone (reported above). It is CI-` +
+        `${rel} depends on the loopback pin in ${runBy}, which is gone (reported above). It is CI-` +
           'invoked and unguarded with no premise left. Import the guard or restore the pin.',
       );
     }
@@ -2101,7 +2463,8 @@ for (const { rel, importsGuard } of reachable) {
       'nor gates its own target at runtime in the verified shape RUNTIME_TARGET_GATES describes. ' +
       (onCiSurface
         ? 'CI INVOKES IT, so it must import the guard — add the import as the first import in the file. '
-        : 'If CI never invokes it, add an EXEMPT entry saying WHY CI cannot invoke it, and note that the ' +
+        : `If it only writes test data, import ${LOCAL_GUARD_REL} first. ` +
+          'If CI never invokes it, add an EXEMPT entry saying WHY CI cannot invoke it, and note that the ' +
           'exemption means the file is unguarded rather than safe. ') +
       'The guard is opt-in; a file that does not opt in is not covered by anything, whatever the guard\'s ' +
       'header says about "every process that can reach Supabase".',
@@ -2139,10 +2502,12 @@ for (const [file] of exemptByFile) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Report.
 // ─────────────────────────────────────────────────────────────────────────────
+if (args.length > 0) notes.push(`NOT THIS CHECKOUT: --package-root named ${PKG_ROOT}, and only that was judged.`);
 notes.push(
   `${sourceFiles.length} source file(s) scanned under artifacts/api-server/src/; ${reachable.length} can ` +
-    `reach Supabase directly; ${guarded.length} import a guard front door (${guardedStrict.length} strict, ` +
-    `${guardedReadOnly.length} read-only-audit); ${runtimeGated.length} carry a verified runtime target gate ` +
+    `reach Supabase directly; ${guarded.length} import a guard (${guardedStrict.length} strict, ` +
+    `${guardedReadOnly.length} read-only-audit, ${guardedLocal.length} local-only); ` +
+    `${runtimeGated.length} carry a verified runtime target gate ` +
     `(${runtimeGated.join(', ') || 'none'}); ${exemptByFile.size} exempt with a written reason.`,
 );
 notes.push(
@@ -2179,6 +2544,7 @@ console.log(`| source files scanned | ${sourceFiles.length} |`);
 console.log(`| can reach Supabase directly | ${reachable.length} |`);
 console.log(`| import ${GUARD_REL} (strict) | ${guardedStrict.length} |`);
 console.log(`| import ${READONLY_GUARD_REL} | ${guardedReadOnly.length} |`);
+console.log(`| import ${LOCAL_GUARD_REL} (this machine only) | ${guardedLocal.length} |`);
 console.log(`| exempt, with a written reason | ${exemptByFile.size} |`);
 console.log(`| unguarded AND on the CI surface | ${unguardedOnCiSurface.length} |`);
 console.log('');
@@ -2190,6 +2556,9 @@ console.log(
 );
 console.log('production outside CI on a deliberate request):');
 for (const g of guardedReadOnly.sort()) console.log(`  ${g}`);
+console.log('');
+console.log(`Local-only scripts (${LOCAL_GUARD_REL} — a database and an API on this machine, nothing else):`);
+for (const g of guardedLocal.sort()) console.log(`  ${g}`);
 for (const n of notes) console.log(`\nNOTE: ${n}`);
 
 if (problems.length > 0) {

@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { waitFor, render, fireEvent, screen, act } from '@testing-library/react-native';
-import NewTrip from '../../../app/trip/new.tsx';
+import NewTrip from '../../../app/trip/new.tsx'; import { coverablePage } from '../../__fixtures__/coverablePage.tsx';
 
 let mockAiWritingOn = false;
 let mockAiAnswers = false;
@@ -141,8 +141,9 @@ jest.mock('../../components/trip/DestinationListEditor', () => ({
   DestinationListEditor: () => null,
 }));
 
+const { Page, front } = coverablePage();
 async function typeTitle() {
-  await render(<NewTrip />);
+  await render(<Page><NewTrip /></Page>);
   await act(async () => { await fireEvent.changeText(screen.getByPlaceholderText('Visayas, June'), 'Da'); });
 }
 
@@ -190,8 +191,8 @@ it('validates a candidate date range once and sends zero title keystrokes to the
     await fireEvent.press(screen.getByTestId('select-test-trip-dates'));
     await waitFor(() => expect(mockTitleGateway).toHaveBeenCalledTimes(2));
     expect(mockTitleGateway.mock.calls[1][0].sessionContext).toMatchObject({ startDate: '2027-02-08' });
-    await act(async () => { if (mockBlur) mockBlur(); });
-    await act(async () => { mockBlur = mockRefocus?.(); });
+    await act(async () => { front(false); if (mockBlur) mockBlur(); });
+    await act(async () => { front(true); mockBlur = mockRefocus?.(); });
     await waitFor(() => expect(mockTitleGateway).toHaveBeenCalledTimes(3));
   } finally {
     await act(async () => { sharedPolicyStore.clear(); });

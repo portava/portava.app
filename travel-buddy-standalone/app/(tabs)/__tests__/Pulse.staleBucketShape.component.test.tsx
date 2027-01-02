@@ -20,6 +20,7 @@
 
 import React from 'react';
 import { render, act } from '@testing-library/react-native';
+import { noteShareSheet } from '../../../src/hooks/useUnderShareSheet';
 import type { PulseBuckets } from '../../../src/types/models';
 
 // ── Typed bucket factory ───────────────────────────────────────────────────────
@@ -37,14 +38,24 @@ const FULL_MOCK_BUCKETS = {
 // The jest.mock factory closes over this reference at hoist time; we update
 // the object it points to before each test so we can vary the bucket shape.
 let mockBuckets: Record<string, unknown> = { ...FULL_MOCK_BUCKETS };
+let mockStatus = 'not_set';
+
+// NOTE: exhaustive by design — a reader of a working app. Without a backend the page is a preview, and shows no city sections at all.
+jest.mock('../../../src/context/SessionContext', () => ({
+  ...jest.requireActual('../../../src/context/SessionContext'),
+  useSession: () => ({ configured: true, isAuthed: false, userId: null }),
+}));
 
 // ── Reanimated ────────────────────────────────────────────────────────────────
 jest.mock('react-native-reanimated', () => {
   const RN = jest.requireActual('react-native');
   return {
     __esModule: true,
-    default: { View: RN.View, ScrollView: RN.ScrollView },
+    default: { View: RN.View, ScrollView: RN.ScrollView, createAnimatedComponent: (component: unknown) => component },
     useAnimatedStyle:     () => ({}),
+    // The moving top of Pulse has one frame callback. Here it never runs.
+    useSharedValue: (v: unknown) => ({ value: v, get: () => v, set: () => {} }),
+    useFrameCallback: () => ({ setActive: () => {}, isActive: false, callbackId: 0 }),
     useAnimatedReaction:  () => {},
     interpolate:          (_v: number, _in: number[], out: number[]) => out[0],
     makeMutable:          (v: number) => ({ value: v }),
@@ -109,8 +120,8 @@ jest.mock('@/components/ScreenErrorBoundary', () => ({
 jest.mock('../../../src/hooks/useCityPulse', () => ({
   useCityPulse: () => ({
     buckets: mockBuckets,
-    events:  [],
-    status:  'not_set',
+    events:  Object.values(mockBuckets).flat().filter(Boolean),
+    status:  mockStatus,
   }),
 }));
 
@@ -186,7 +197,7 @@ jest.mock('../../../src/components/ui/AppHeader.tsx',         () => ({ AppHeader
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/NotificationBell',         () => ({ NotificationBell:        () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/PulseFits',                () => ({ FitsCard: () => null, FlexibleStrip: () => null }));
+jest.mock('../../../src/components/PulseFits',                () => ({ FitsCard: ({ ev }: any) => require('react').createElement(require('react-native').Text, null, ev.id), FlexibleStrip: () => null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ExploreTodaySection',      () => ({ ExploreTodaySection:      () => null }));
 // NOTE: intentional stub — not under test here.
@@ -278,6 +289,21 @@ describe('Pulse screen — stale bucket-shape guard (cache-version skew)', () =>
     const Pulse = require('../index.tsx').default;
     await expect(render(<Pulse />)).resolves.toBeDefined();
     await act(async () => { await Promise.resolve(); });
+  });
+
+  // The viewer of a highlight hangs on the event of its host, and an iPhone freezes when that goes under the share sheet.
+  it('an event stays while the share sheet of the phone lies above, also when the events cannot be read again', async () => {
+    const Pulse = require('../index.tsx').default;
+    mockStatus = 'free';
+    mockBuckets = { ...FULL_MOCK_BUCKETS, fitsAvailability: [{ id: 'a concert' }] };
+    const view = await render(<Pulse />);
+    await act(async () => { noteShareSheet(true); });
+    mockBuckets = { ...FULL_MOCK_BUCKETS };
+    await act(async () => { noteShareSheet(true); }); // drawn again
+    expect(view.queryByText('a concert')).not.toBeNull();
+    await act(async () => { noteShareSheet(false); });
+    expect(view.queryByText('a concert')).toBeNull();
+    mockStatus = 'not_set';
   });
 
   it('renders correctly with the full correct bucket shape — baseline sanity', async () => {

@@ -7,12 +7,19 @@
  * without crashing the suite.
  */
 import React from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 export const Map = (_props: any) => <View testID="maplibre-map" />;
 export const MapView = (_props: any) => <View testID="maplibre-map" />;
 export const Camera = React.forwardRef((_props: any, _ref: any) => <View />);
-export const Marker = (_props: any) => <View />;
+/**
+ * As the library draws it: a native view with the child in it, which gets every prop of the marker. On iOS that view is
+ * one element for VoiceOver, a button whose name is `title` and whose value is `snippet`, and what lies in it is not
+ * read. On Android it is a plain view whose child is read.
+ */
+export const Marker = ({ children, ...props }: any) => (Platform.OS === 'ios'
+  ? <View {...props} testID="MLRNPointAnnotation" accessible accessibilityRole="button" accessibilityLabel={props.title || undefined} accessibilityValue={{ text: props.snippet || undefined }}>{children}</View>
+  : <View {...props} testID="MLRNMarkerView">{children}</View>);
 export const ShapeSource = (_props: any) => <View />;
 export const SymbolLayer = (_props: any) => <View />;
 export const CircleLayer = (_props: any) => <View />;

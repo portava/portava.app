@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Path, Rect, Circle, Line, G } from 'react-native-svg';
-import { color } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
 
 /**
  * Level-2 illustrated city stamps. Each city = a landmark silhouette (SVG paths)
@@ -14,11 +14,11 @@ import { color } from '../theme/tokens.ts';
 type CityArt = { city: string; country: string; tint: string };
 
 export const CITY_ART: Record<string, CityArt> = {
-  cebu: { city: 'CEBU', country: 'PHILIPPINES', tint: '#0A3D4A' },
-  manila: { city: 'MANILA', country: 'PHILIPPINES', tint: '#C0392B' },
-  bangkok: { city: 'BANGKOK', country: 'THAILAND', tint: '#5B3A9E' },
-  bali: { city: 'BALI', country: 'INDONESIA', tint: '#2E7D5B' },
-  tokyo: { city: 'TOKYO', country: 'JAPAN', tint: '#C0392B' },
+  cebu: { city: 'CEBU', country: 'PHILIPPINES', tint: brand.ink },
+  manila: { city: 'MANILA', country: 'PHILIPPINES', tint: brand.strong },
+  bangkok: { city: 'BANGKOK', country: 'THAILAND', tint: brand.ink },
+  bali: { city: 'BALI', country: 'INDONESIA', tint: brand.ink },
+  tokyo: { city: 'TOKYO', country: 'JAPAN', tint: brand.strong },
 };
 
 function Landmark({ slug, tint }: { slug: string; tint: string }) {
@@ -108,7 +108,7 @@ export function IllustratedStamp({
   locked?: boolean;
 }) {
   const art = CITY_ART[slug];
-  const tint = locked ? color.faint : experienceLabel?.tint ?? art?.tint ?? color.deep;
+  const tint = locked ? brand.secondary : experienceLabel?.tint ?? art?.tint ?? brand.ink;
   const title = experienceLabel?.title ?? art?.city ?? slug.toUpperCase();
   const sub = experienceLabel?.sub ?? art?.country ?? '';
   const w = size;
@@ -121,7 +121,7 @@ export function IllustratedStamp({
         <Path
           d="M14 34 Q14 12 50 12 Q86 12 86 34 L86 116 Q86 122 80 122 L20 122 Q14 122 14 116 Z"
           stroke={tint} strokeWidth="2.2"
-          fill={locked ? '#F0EEE9' : color.paper}
+          fill={locked ? brand.soft : brand.tint}
         />
         <Path
           d="M18 34 Q18 16 50 16 Q82 16 82 34 L82 113 Q82 118 78 118 L22 118 Q18 118 18 113 Z"
@@ -150,7 +150,7 @@ export function IllustratedStamp({
 
 const styles = StyleSheet.create({
   labels: { position: 'absolute', top: '14%', left: 0, right: 0, alignItems: 'center' },
-  title: { fontFamily: 'Courier', fontWeight: '700', fontSize: 11, letterSpacing: 1.5 },
+  title: { fontVariant: ['tabular-nums'], fontWeight: '700', fontSize: 11, letterSpacing: 1.5 },
   subWrap: { position: 'absolute', bottom: '13%', left: 0, right: 0, alignItems: 'center' },
-  sub: { fontFamily: 'Courier', fontWeight: '700', fontSize: 7.5, letterSpacing: 1 },
+  sub: { fontVariant: ['tabular-nums'], fontWeight: '700', fontSize: 7.5, letterSpacing: 1 },
 });

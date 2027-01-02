@@ -157,7 +157,9 @@ function pulseShape(row: Record<string, any>, viewerIsOwner: boolean): Record<st
 
 /** What a non-owner may still be told about a withheld post: city and country. */
 function withheldPulseShape(row: Record<string, any>): Record<string, any> {
-  return { ...pulseShape(row, false), locationName: null, venueName: null, locationDistrict: null, canonical_place_id: null };
+  // Mode `hidden`: town and country too, and the card is told to show no place (owner decision 2026-12-26).
+  const nowhere = row.location_privacy_mode === "hidden" ? { locationCity: null, locationCountry: null, locationVisibility: "no_location", hotelBlurApplied: false } : {};
+  return { ...pulseShape(row, false), locationName: null, venueName: null, locationDistrict: null, canonical_place_id: null, ...nowhere };
 }
 
 function pulseClient(posts: any[], extra: Record<string, any[]> = {}) {
@@ -277,7 +279,7 @@ describe("A. GET /api/pulse — the owner's location mode", () => {
     assert.ok(!JSON.stringify(byId.get("d3")).includes("published_at"), "the release time is never served");
   });
 
-  it("A3. every withholding mode reaches a non-owner as city and country only — no venue, district or place id", async () => {
+  it("A3. every withholding mode reaches a non-owner as city and country only — no venue, district or place id — and `hidden` without those", async () => {
     const rows = WITHHOLDING_MODES.map((m, i) => pulseRow(`w${i}`, m));
     const { byId } = await servedAs("viewer-token", rows);
     for (const row of rows) {
@@ -286,6 +288,7 @@ describe("A. GET /api/pulse — the owner's location mode", () => {
       assert.deepEqual(served, withheldPulseShape(row), `${row.location_privacy_mode}: nothing finer than the city`);
       assert.ok(!JSON.stringify(served).includes("Hotel Alfama"), `${row.location_privacy_mode}: the venue appears nowhere in the served object`);
       assert.ok(!JSON.stringify(served).includes("Alfama\""), `${row.location_privacy_mode}: nor the district`);
+      assert.equal(/Lisbon|Portugal/.test(JSON.stringify(served)), row.location_privacy_mode !== "hidden", `${row.location_privacy_mode}: the town and country`);
     }
   });
 
@@ -353,12 +356,13 @@ function discoveryDb(tables: Record<string, Row[]>) {
   const reads: string[] = [];
   const selects: Array<{ table: string; cols: string }> = [];
   const chainFor = (table: string, rows: Row[]) => {
+    let named = table; // the list itself is another read than the links alone
     const chain: any = {
-      select: (cols: string) => { selects.push({ table, cols: String(cols) }); return chain; },
+      select: (cols: string) => { selects.push({ table, cols: String(cols) }); if (/posts!inner/.test(cols)) named = `${table} with its posts`; return chain; },
       eq: () => chain, ilike: () => chain, is: () => chain, not: () => chain,
-      in: () => chain, limit: () => chain,
+      in: (column: string, ids: string[]) => { if (table === "posts" && column === "id") rows = [...rows, ...(tables.post_event_links ?? []).map((l) => l.posts)].filter((r) => ids.includes(r.id)); return chain; }, limit: () => chain,
       then: (resolve: (v: any) => void) => {
-        reads.push(table);
+        reads.push(named);
         const out = { data: rows, error: null };
         resolve(out);
         return Promise.resolve(out);
@@ -366,7 +370,7 @@ function discoveryDb(tables: Record<string, Row[]>) {
     };
     return chain;
   };
-  return { db: { from: (t: string) => chainFor(t, tables[t] ?? (t === "discovery_places" ? [...EVENT_VENUES.values()] : [])) } as any, reads, selects };
+  const events = () => (tables.post_event_links ?? []).map((l) => ({ ...l.events, host_id: "host-1", state: "open", visibility: "public" })); /* public ones without limits, of somebody else */ return { db: { from: (t: string) => chainFor(t, tables[t] ?? (t === "discovery_places" ? [...EVENT_VENUES.values()] : t === "events" ? events() : [])) } as any, reads, selects };
 }
 
 function discoveryPost(id: string, mode: string | null, over: Row = {}): Row {
@@ -400,7 +404,7 @@ const EVENT_WITH_VENUE = {
 const EVENT_NO_VENUE = { ...EVENT_WITH_VENUE, id: "event-novenue", title: "Pop-up", location_name: null };
 const EVENT_PLACE = { name: "Hotel Alfama", primary_category: "events", city: "Lisbon", lat: 38.711, lng: -9.13 };
 const EVENT_VENUES = new Map<string, Row>(); // census-discovery wave 5: the discovery_places ROWS placeRow() puts a post at, served by discoveryDb (Path B reads them by osm_id)
-const linkRow = (post: Row, event: Row) => ({ post_id: post.id, event_id: event.id, posts: post, events: event });
+const PER_READER = ["posts", "post_event_links", "events", "blocks", "event_rsvps", "event_roles", "profiles"]; /* asked for each reader over the cached posts: whether the posts still stand and are still linked, the authors' accounts and whether the event's page opens, never the list itself (`post_event_links` with its posts) */ const linkRow = (post: Row, event: Row) => ({ post_id: post.id, event_id: event.id, posts: post, events: event });
 const placeRow = (post: Row) => (EVENT_VENUES.set(post.location_place_id, { osm_id: post.location_place_id, ...EVENT_PLACE }), { ...post }); // was a pretend `discovery_places` embed on the post: production refused it (PGRST200)
 
 /** Restated from the pre-change module (5956c6233): Path A's served object. */
@@ -481,7 +485,9 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     assert.deepEqual(byId.get("a-inside"), pathAShape(inside, { ...EVENT_WITH_VENUE, id: "ev-in" }), "inside the window: exactly as before");
     assert.deepEqual(byId.get("a-ended"), { ...pathAShape(ended, { ...EVENT_WITH_VENUE, id: "ev-end" }), venueName: EVENT_WITH_VENUE.location_name, publicLat: null, publicLng: null }, "after it: the event's venue, no coordinates");
     assert.deepEqual(byId.get("b-inside"), pathBShape(bInside));
-    for (const sel of selects.filter((x: any) => /location_privacy_mode/.test(x.cols))) assert.match(sel.cols, /\bpublished_at\b/, sel.cols);
+    const postReads = selects.filter((x: any) => /^(posts|post_event_links)$/.test(x.table) && /location_privacy_mode/.test(x.cols)); // compass_user_preferences has a column of that name too
+    assert.deepEqual([...new Set(postReads.map((x: any) => x.table))].sort(), ["post_event_links", "posts"]);
+    for (const sel of postReads) assert.match(sel.cols, /\bpublished_at\b/, sel.cols);
     assert.ok(!JSON.stringify(out).includes("published_at") && !JSON.stringify(out).includes("placeDisclosureEndsAt"), "neither the release time nor the window end is served");
   });
 
@@ -497,11 +503,11 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     const readsAfterFill = reads.length;
     clock.mock.mockImplementation(() => realNow + 2 * 60_000);
     const second = await fetchEventPostsForDiscovery(discoveryParams(db, VIEWER));
-    assert.equal(reads.length, readsAfterFill, "precondition: served from the cache, nothing re-read");
+    assert.deepEqual([...new Set(reads.slice(readsAfterFill))], PER_READER, "precondition: served from the cache, nothing re-read but whether the posts, the authors' accounts and the events are open to this reader");
     assert.deepEqual(second.find((p) => p.id === "a-edge"), { ...pathAShape(post, EVENT_WITH_VENUE), publicLat: null, publicLng: null }, "two minutes later, from the same cache entry: withheld");
   });
 
-  it("B2. event link: a withheld post never lends its venue, and carries no coordinates", async () => {
+  it("B2. event link: a withheld post never lends its venue, and carries no coordinates; a `hidden` one is not on this list of a town", async () => {
     const posts = WITHHOLDING_MODES.flatMap((m, i) => [
       discoveryPost(`a-venue-${i}`, m),
       discoveryPost(`a-novenue-${i}`, m),
@@ -512,8 +518,9 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     const { db } = discoveryDb({ post_event_links: posts.map((p) => linkRow(p, eventOf(p))) });
     const out = await fetchEventPostsForDiscovery(discoveryParams(db, VIEWER));
     const byId = new Map(out.map((p) => [p.id, p]));
-    assert.equal(out.length, posts.length, "precondition: every post is on the page");
-    for (const p of posts) {
+    const listed = posts.filter((p) => p.location_privacy_mode !== "hidden");
+    assert.deepEqual(out.map((p) => p.id).sort(), listed.map((p) => p.id).sort(), "every post but the hidden ones is on the page");
+    for (const p of listed) {
       const event = eventOf(p);
       const served = byId.get(p.id);
       assert.ok(served, `${p.location_privacy_mode}: still listed under the event its author linked it to`);
@@ -549,7 +556,7 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     const owner = await fetchEventPostsForDiscovery(discoveryParams(f.db, AUTHOR));
     const readsAfterOwner = f.reads.length;
     const other = await fetchEventPostsForDiscovery(discoveryParams(f.db, VIEWER));
-    assert.equal(f.reads.length, readsAfterOwner, "precondition: the second call was served from the (city, radius) cache");
+    assert.deepEqual([...new Set(f.reads.slice(readsAfterOwner))], PER_READER, "precondition: the second call was served from the (city, radius) cache; only the posts themselves, the authors' accounts and the events are asked again");
     const mine = new Map(owner.map((p) => [p.id, p]));
     assert.deepEqual(mine.get("a-own"), pathAShape(a, EVENT_NO_VENUE), "owner: event link in full, own venue included");
     assert.deepEqual(mine.get("b-own"), pathBShape(b), "owner: venue category in full");
@@ -665,14 +672,14 @@ describe("C. GET /api/trips/:tripId/posts — the Wall's redactor, which this re
     assert.ok(!JSON.stringify(served.get("t-ended")).includes("Hotel Alfama"), "the venue appears nowhere");
   });
 
-  it("C2. a withholding mode reaches a non-owner without the venue, and with a label rebuilt from city/country", async () => {
+  it("C2. a withholding mode reaches a non-owner without the venue, and with a label rebuilt from city/country; `hidden` without any place", async () => {
     const rows = WITHHOLDING_MODES.map((m, i) => tripRow(`t-w${i}`, m));
     const served = await tripFeed("stranger-tok", rows);
     for (const row of rows) {
       const label = row.location_privacy_mode === "hidden" ? null : "Lisbon, Portugal";
       assert.deepEqual(
         served.get(row.id),
-        { ...tripShape(row, false), location_name: null, public_location_label: label },
+        { ...tripShape(row, false), location_name: null, public_location_label: label, ...(label ? {} : { location_city: null, location_country: null }) },
         String(row.location_privacy_mode),
       );
       assert.ok(!JSON.stringify(served.get(row.id)).includes("Hotel Alfama"), `${row.location_privacy_mode}: the venue appears nowhere`);

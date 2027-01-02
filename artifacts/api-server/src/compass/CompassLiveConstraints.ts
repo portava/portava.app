@@ -60,7 +60,7 @@ import {
   type SourceClass,
 } from "../lib/intelContracts.js";
 import {
-  liveLabelsServable,
+  forgetReleasedScopes, liveLabelsServable,
   readLiveClaimEnvelopes,
   type LiveClaimEnvelope,
   type SourceCountBucket,
@@ -817,7 +817,7 @@ export async function prepareLiveIntelStage(
     // Short-circuit the whole stage when Live may not be served at all (the
     // seam re-checks per subject; this saves the per-subject reads when off).
     if (!(await liveLabelsServable(db))) return null;
-    const sc = db;
+    const sc = db; forgetReleasedScopes(); // the page that is built from this is stored, and a notice is sent
     readEnvelopes = (subjectId) => readLiveClaimEnvelopes(sc, subjectId, { now });
   }
   const ttlSecondsFor: (claimType: string) => Promise<number | null> =

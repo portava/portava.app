@@ -230,7 +230,7 @@ export const TELEGRAPH_SHARE_PRODUCERS: readonly ShareProducerDeclaration[] = [
     note: "Hidden-gem card written by routes/hiddenGems.ts. The gem is already publicly listable." },
   { literal: "booking_card", column: "msg_type", family: "AUDIENCE_SCOPED", sourceDomain: "rent_a_buddy",
     authorizedBy: null,
-    note: "Written by routes/rentABuddy.ts into the booking's OWN thread, whose membership is the booking's two parties — the audience is the grant. Declared so a producer that writes one into any other thread is a change this registry records." },
+    note: "Written by routes/rentABuddy.ts into the booking's OWN thread, whose membership is the booking's two parties — the audience is the grant. Declared so a producer that writes one into any other thread is a change this registry records." }, ...["rent_buddy_pending_confirmation", "rent_buddy_completed"].map((literal): ShareProducerDeclaration => ({ literal, column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "rent_a_buddy", authorizedBy: null, note: "The line about the end of a booking, written by lib/rentBuddyEndingNotices.ts 15 minutes after every ending into the booking's OWN thread. The same text after every kind of ending: it must not say that a safety exit was used." })),
   { literal: "circle_status_card", column: "msg_type", family: "AUDIENCE_SCOPED", sourceDomain: "circles",
     authorizedBy: null,
     note: "Written by routes/circle.ts into the circle's own thread; circle membership is the audience." },
@@ -238,21 +238,25 @@ export const TELEGRAPH_SHARE_PRODUCERS: readonly ShareProducerDeclaration[] = [
     authorizedBy: null,
     note: "A reply to a Highlight the sender could already see. Declared AUDIENCE_SCOPED because a private Highlight's reply must not become a share of the Highlight. census-telegraph T409 (wave 5): the row now carries its reference in the body and resolves through §5's HIGHLIGHT family per viewer (sharedCardTruth.ts highlightReplyCard), so a viewer the Highlight is not visible to is served it as unavailable; the dynamic `subtype: id` declaration that stood for the §29 finding is removed with the code it recorded." },
   { literal: "discovery_card", column: "subtype", family: "PUBLIC", sourceDomain: "discovery", authorizedBy: null,
-    note: "Place / gem card. Public discovery surface." },
+    note: "Place / gem card. Public discovery surface. The send door refuses one that names no object the chat can open, a withheld place included (legacyCardWrite.ts legacyCardSendRefusal)." },
   { literal: "post_card", column: "subtype", family: "PUBLIC", sourceDomain: "posts", authorizedBy: null,
     note: "Public post." },
   { literal: "compass_card", column: "subtype", family: "PUBLIC", sourceDomain: "compass", authorizedBy: null,
-    note: "Compass answer card; carries no private source object." },
+    note: "Compass answer card; carries no private source object. Same send-door rule as discovery_card." },
   { literal: "event_context_card", column: "subtype", family: "PUBLIC", sourceDomain: "events", authorizedBy: null,
     note: "Public event." },
   { literal: "hidden_gem", column: "subtype", family: "PUBLIC", sourceDomain: "discovery", authorizedBy: null,
     note: "Public gem." },
+  { literal: "live_reference", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "sensing", authorizedBy: null,
+    note: "The offline inbox renders a withheld label. Only the active thread member's dedicated reader can resolve the message after a current place check." },
   { literal: "meetup", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "meetups", authorizedBy: null,
     note: "Meetup card written into the thread whose members are the invitees." },
   { literal: "meetup_confirmed", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "meetups",
     authorizedBy: null, note: "Meetup lifecycle notice." },
   { literal: "meetup_cancelled", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "meetups",
     authorizedBy: null, note: "Meetup lifecycle notice." },
+  { literal: "rent_buddy_cancelled", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "rent_a_buddy", authorizedBy: null,
+    note: "The reviewed cancellation worker sends a cancellation milestone only to the booking's own thread. It omits the reason and uses the notice identity on retries." },
   { literal: "call_started", column: "subtype", family: "OPERATIONAL", sourceDomain: null, authorizedBy: null,
     note: "Call receipt written by the signaling layer when a call begins." },
   { literal: "call_ended", column: "subtype", family: "OPERATIONAL", sourceDomain: null, authorizedBy: null,
@@ -298,6 +302,9 @@ export interface DynamicShareProducer {
 }
 
 export const TELEGRAPH_DYNAMIC_SHARE_PRODUCERS: readonly DynamicShareProducer[] = [
+  { file: "artifacts/api-server/src/services/telegraph/shareIdentity.ts", produces: [],
+    expression: "subtype: row.subtype", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
+    note: "Returns a stored share's existing subtype to the sender after matching the original message. Replaying the response writes no message." }, { file: "artifacts/api-server/src/services/telegraph/messageIdentity.ts", produces: [], expression: "subtype: row.subtype", family: "OPERATIONAL", sourceDomain: null, writesMessages: false, note: "Answers a repeated typed send with the sender's own message that is already stored; telegraphKinds.ts writes it. Creates no message and no new family." },
   { file: "artifacts/api-server/src/routes/groupChat.ts", produces: [],
     expression: "subtype: m.subtype ?? null", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
     note: "Projects an existing authorized message's subtype into the sender response; does not create a new message family." },
@@ -306,7 +313,7 @@ export const TELEGRAPH_DYNAMIC_SHARE_PRODUCERS: readonly DynamicShareProducer[] 
     note: "Renders the account-scoped encrypted outbox's existing display subtype; no server write or new source family." },
   { file: "travel-buddy-standalone/src/hooks/useGroupChat.ts", produces: [],
     expression: "subtype: failed.subtype ?? undefined", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
-    note: "Retries the original prepared request and restores its existing subtype. Server authorization runs again; this creates no new family." },
+    note: "Retries the original prepared request and restores its existing subtype. Server authorization runs again; this creates no new family." }, { file: "travel-buddy-standalone/src/features/telegraph/coordination/coordinationApi.ts", produces: [], expression: "subtype: state.toLowerCase()", family: "OPERATIONAL", sourceDomain: null, writesMessages: false, note: "Names the subtype the server must answer to a quick state, so that the receipt of another message is not taken for it. telegraphCoordination.ts writes the message." }, { file: "travel-buddy-standalone/src/features/telegraph/kinds/kindsApi.ts", produces: [], expression: "subtype:(payload as {kind?: unknown} | null)?.kind", family: "OPERATIONAL", sourceDomain: null, writesMessages: false, note: "The same check for a safety status: its receipt must name the kind that was asked for. telegraphKinds.ts writes the message." },
   {
     file: "artifacts/api-server/src/lib/threadMessage.ts",
     expression: "subtype: params.subtype ?? null",
@@ -576,24 +583,15 @@ export const TELEGRAPH_DYNAMIC_SHARE_PRODUCERS: readonly DynamicShareProducer[] 
   {
     file: "artifacts/api-server/src/lib/liveReferenceMessages.ts",
     expression: "msg_type: LIVE_REFERENCE_MSG_TYPE | subtype: LIVE_REFERENCE_MSG_SUBTYPE",
-    family: "PUBLIC",
+    family: "AUDIENCE_SCOPED",
     sourceDomain: "sensing",
     produces: ["card", "live_reference"],
     writesMessages: true,
     note:
-      "DECLARED BY THE INTEGRATOR, not by the lane that wrote this registry: the " +
-      "Sensing lane's §4 live references and this registry were built in separate " +
-      "worktrees, and the guard found the producer the moment they met — which is " +
-      "the guard doing its job, not a gap in either lane. Both values are module " +
-      "constants (`lib/liveReference.ts` LIVE_REFERENCE_MSG_TYPE = 'card', " +
-      "LIVE_REFERENCE_MSG_SUBTYPE = 'live_reference'), so the pair is bounded at " +
-      "exactly one, but they are read through identifiers and a literal scan " +
-      "cannot see them. PUBLIC because a live reference carries no copy of the " +
-      "source object: it carries a REFERENCE the recipient resolves against the " +
-      "current state through the one gated read path, and nothing person-shaped " +
-      "— no contributor, no count, no cohort. The recipient sees what they are " +
-      "already entitled to see when they resolve it, which is what makes the " +
-      "share itself disclose nothing new.",
+      "The stored reference includes the sender's note and an at-share snapshot. " +
+      "Sensing owns the claims. The active thread membership and current place " +
+      "checks in telegraphLiveReferences.ts govern the dedicated read. Ordinary " +
+      "previews withhold this content and catch-up carries only message metadata.",
   },
   {
     file: "artifacts/api-server/src/lib/calls/callStoreAdapter.ts",

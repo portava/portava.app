@@ -153,6 +153,42 @@ describe('AvailabilityStore pre-load state', () => {
   });
 });
 
+describe('AvailabilityStore after a start without a server', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  const seen: string[] = [];
+  function Watch() {
+    const { loading, loadFailed } = useAvailabilityStore();
+    const now = loading ? 'loading' : loadFailed ? 'failed' : 'read';
+    if (seen[seen.length - 1] !== now) seen.push(now);
+    return <Probe />;
+  }
+
+  it('reads it again by itself, without showing a loading screen each time', async () => {
+    seen.length = 0;
+    mockGetMyAvailability.mockResolvedValue({ ok: false, data: null });
+    await render(<AvailabilityProvider><Watch /></AvailabilityProvider>);
+    await wait(6_000);
+    expect(mockGetMyAvailability).toHaveBeenCalledTimes(3);
+    mockGetMyAvailability.mockResolvedValue({
+      ok: true, data: { weeklyDays: { mon: ['evening'] }, openToMeet: true, strictMode: false, quickStatus: null },
+    });
+    await wait(8_000);
+    expect(screen.getByTestId('openToMeet')).toHaveTextContent('true');
+    expect(seen).toEqual(['loading', 'failed', 'read']);
+    await wait(300_000);
+    expect(mockGetMyAvailability).toHaveBeenCalledTimes(4);
+  });
+
+  it('asks nothing for somebody who is signed out', async () => {
+    mockSession.isAuthed = false;
+    await render(<AvailabilityProvider><Watch /></AvailabilityProvider>);
+    await wait(300_000);
+    expect(mockGetMyAvailability).not.toHaveBeenCalled();
+  });
+});
+
 describe('AvailabilityStore with no provider', () => {
   it('falls back to an empty read-only store, not to the fixture', async () => {
     await render(<Probe />);
@@ -169,7 +205,7 @@ describe('AvailabilityStore failed save', () => {
       ok: true,
       data: { weeklyDays: {}, openToMeet: false, strictMode: false, quickStatus: null },
     });
-    mockPatchMyAvailability.mockResolvedValue({ ok: false, message: 'nope' });
+    mockPatchMyAvailability.mockResolvedValue({ ok: false, message: 'Your week is full.' });
 
     await render(<AvailabilityProvider><Probe /></AvailabilityProvider>);
     await waitFor(() => expect(mockGetMyAvailability).toHaveBeenCalled());
@@ -178,7 +214,7 @@ describe('AvailabilityStore failed save', () => {
       fireEvent.press(screen.getByTestId('btn-save'));
     });
 
-    await waitFor(() => expect(screen.getByTestId('saveError')).toHaveTextContent('nope'));
+    await waitFor(() => expect(screen.getByTestId('saveError')).toHaveTextContent('Your week is full.'));
     expect(screen.getByTestId('openToMeet')).toHaveTextContent('false');
   });
 });

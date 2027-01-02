@@ -40,7 +40,8 @@ import {
   type MentionSurface,
 } from '../services/tagging.ts';
 import { shouldApplyMentionResponse } from './mentionRace.ts';
-import { color, space, type as t } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { field } from './ui/formKit.tsx';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ export interface MentionInputHandle {
   focus(): void;
 }
 
-export interface MentionInputProps extends Omit<TextInputProps, 'value' | 'onChangeText'> {
+export interface MentionInputProps extends Omit<TextInputProps, 'value' | 'onChangeText'> { /** The colour of the warning on a dark ground. */ warningColor?: string;
   value: string;
   onChangeText: (text: string) => void;
   /** Fired whenever the suggestions or loading state changes.
@@ -77,9 +78,11 @@ export interface MentionInputProps extends Omit<TextInputProps, 'value' | 'onCha
     loading: boolean,
     trigger: ActiveTrigger | null,
   ) => void;
+  /** Selected positions when mounting a restored draft. */
+  initialTags?: TagSpan[];
   /** Fired whenever the confirmed tag spans in the draft change. */
   onTagsChange?: (tags: TagSpan[]) => void;
-  surface?: MentionSurface;
+  surface?: MentionSurface; /** False: no suggestions, so the word being typed stays on the phone (an encrypted chat, or one not known yet). */ mayAskServer?: boolean;
   /** Override default hashtag cap for this surface. */
   hashtagCap?: number;
 }
@@ -103,10 +106,7 @@ function detectTrigger(text: string, cursor: number): ActiveTrigger | null {
   return null;
 }
 
-/** Remove tags whose display text is no longer present in text. */
-function reconcileTags(tags: TagSpan[], text: string): TagSpan[] {
-  return tags.filter((tag) => text.includes(tag.displayText));
-}
+import { editedMentions, mentionEdit } from './mentionPositions.ts';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -116,9 +116,10 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
       value,
       onChangeText,
       onSuggestionsChange,
+      initialTags,
       onTagsChange,
-      surface = 'post',
-      hashtagCap,
+      surface = 'post', mayAskServer = true,
+      hashtagCap, warningColor,
       onBlur,
       ...rest
     },
@@ -129,7 +130,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
     const inputRef = useRef<TextInput>(null);
     const cursorRef = useRef<number>(value.length);
     const activeTriggerRef = useRef<ActiveTrigger | null>(null);
-    const insertedTagsRef = useRef<TagSpan[]>([]);
+    const insertedTagsRef = useRef<TagSpan[]>(initialTags ?? []);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     // §33 request cancellation: the in-flight suggestion fetch is aborted when a
     // newer keystroke lands (or the trigger is dismissed), so an older response
@@ -148,12 +149,18 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
 
         const displayText = buildDisplayText(suggestion);
         const before = value.slice(0, trigger.startIndex);
-        const after = value.slice(cursorRef.current);
+        const end = trigger.startIndex + trigger.query.length + 1;
+        if (value.slice(trigger.startIndex, end) !== trigger.char + trigger.query) return;
+        const after = value.slice(end);
         const newText = `${before}${displayText} ${after}`;
 
-        const newTag: TagSpan = { type: suggestion.type, id: suggestion.id, displayText };
-        const merged = [...insertedTagsRef.current, newTag];
-        const reconciled = reconcileTags(merged, newText);
+        const newTag: TagSpan = { type: suggestion.type, id: suggestion.id, displayText,
+          startChar: before.length, endChar: before.length + displayText.length };
+        const reconciled = editedMentions(insertedTagsRef.current, newText, {
+          start: before.length, end, delta: newText.length - value.length,
+        });
+        reconciled.push(newTag);
+        cursorRef.current = newTag.endChar + 1;
         insertedTagsRef.current = reconciled;
         onTagsChange?.(reconciled);
 
@@ -217,12 +224,14 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
     function handleChangeText(text: string) {
       onChangeText(text);
 
-      const cursor = cursorRef.current;
-      const trigger = detectTrigger(text, cursor);
+      const edit = mentionEdit(value, text, cursorRef.current);
+      const cursor = edit.end + edit.delta;
+      cursorRef.current = cursor;
+      const trigger = mayAskServer ? detectTrigger(text, cursor) : null;
       activeTriggerRef.current = trigger;
 
-      const reconciled = reconcileTags(insertedTagsRef.current, text);
-      if (reconciled.length !== insertedTagsRef.current.length) {
+      const reconciled = editedMentions(insertedTagsRef.current, text, edit);
+      if (reconciled.length !== insertedTagsRef.current.length || reconciled.some((t, i) => t !== insertedTagsRef.current[i])) {
         insertedTagsRef.current = reconciled;
         onTagsChange?.(reconciled);
       }
@@ -250,6 +259,15 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
       onBlur?.(e);
     }
 
+    // A request that was waiting or on its way when asking stopped being allowed.
+    useEffect(() => {
+      if (mayAskServer || !activeTriggerRef.current) return;
+      activeTriggerRef.current = null;
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
+      onSuggestionsChange?.([], false, null);
+    }, [mayAskServer]); // eslint-disable-line react-hooks/exhaustive-deps
+
     // ── Cleanup on unmount ─────────────────────────────────────────────────────
 
     useEffect(() => {
@@ -264,7 +282,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
     return (
       <View style={styles.wrapper}>
         {capWarning && (
-          <Text style={styles.capWarning} numberOfLines={1}>
+          <Text style={[styles.capWarning, !!warningColor && { color: warningColor }]} numberOfLines={1}>
             Max {cap} hashtag{cap === 1 ? '' : 's'} reached
           </Text>
         )}
@@ -276,7 +294,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
           onSelectionChange={(e) => {
             cursorRef.current = e.nativeEvent.selection.end;
           }}
-          {...rest}
+          accessibilityLabel={rest.placeholder /* on its own it stops naming the field once something is typed */} {...rest}
         />
       </View>
     );
@@ -290,9 +308,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   capWarning: {
-    ...t.small,
-    color: color.signalStrong,
+    ...field.error,
     paddingHorizontal: space.sm,
-    paddingBottom: 2,
+    paddingBottom: space.xs,
   },
 });

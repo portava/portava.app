@@ -47,6 +47,9 @@ describe("resolving invisible mode from stored location consent", () => {
       { sharing_paused: true },
       { discovery_visibility: "nobody" },
       { discovery_visibility: "no_location" },
+      // The page has no words for these two. It shows them as "No location" and says "You're invisible".
+      { discovery_visibility: "circle" },
+      { discovery_visibility: "trip_members" },
     ]) {
       const state = resolveInvisibleMode({ prefs, prefsError: null });
       assert.equal(state.invisible, true, JSON.stringify(prefs));

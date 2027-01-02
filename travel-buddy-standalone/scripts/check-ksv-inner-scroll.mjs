@@ -65,7 +65,7 @@ function collectTsx(dir, out = []) {
 const KSV_OPEN = /<KeyboardSafeScrollView[\s/>]/;
 
 /** Matches the start of a <ScrollView JSX element (not a closing tag). */
-const SCROLL_VIEW_OPEN = /<ScrollView[\s/>]/;
+const SCROLL_VIEW_OPEN = /<(?:Form)?ScrollView[\s/>]/;
 
 /**
  * Given the lines array and the index of a line that contains a

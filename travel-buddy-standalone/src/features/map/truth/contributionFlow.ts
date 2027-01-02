@@ -59,7 +59,7 @@ import {
   type MediaKind,
 } from './liveTruth.ts';
 import type { MapObject } from '../../../types/mapObjects.ts';
-
+import { errorCopy } from '../../../lib/errorCopy.ts';
 // ── Transport ─────────────────────────────────────────────────────────────────
 
 /** What the server answers when a contribution was NOT rejected outright. */
@@ -172,7 +172,7 @@ function readSubmit(
     return {
       ok: false,
       reason: refused ? 'refused' : 'transport_failed',
-      detail: result.error || null,
+      detail: errorCopy(result.error, '') || null,
     };
   }
   if (result.enabled === false || !(result.accepted >= 1)) {
@@ -202,7 +202,7 @@ export async function submitObservation(
     // Accepted, but with no id to attach to. Reported as a refusal of the
     // EVIDENCE arrow rather than swallowed: the observation stands, and the
     // caller must not pretend it can hang a photo off nothing.
-    return { ok: false, reason: 'refused', detail: 'The server recorded no observation id to attach media to.' };
+    return { ok: false, reason: 'refused', detail: 'Your report was saved, but the photo could not be added to it.' };
   }
   return { ok: true, observationId, deduped: read.result.deduped === true };
 }
@@ -260,7 +260,7 @@ export async function attachMediaEvidence(
     return {
       ok: false,
       reason: 'upload_failed',
-      detail: uploaded.message || null,
+      detail: errorCopy(uploaded.message, '') || null,
     };
   }
 

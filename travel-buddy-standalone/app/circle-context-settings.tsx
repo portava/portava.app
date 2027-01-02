@@ -9,15 +9,15 @@
  * Allows the user to set a per-trip or per-event visibility override and
  * pause/resume sharing for that specific context.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
 import {
-  View, Text, ScrollView, Pressable, Switch, StyleSheet,
-  ActivityIndicator, Alert,
+  View, Text, StyleSheet,
+  ActivityIndicator,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, PauseCircle } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, icon } from '../src/theme/tokens';
+import { PauseCircle } from 'lucide-react-native';
+import { brand } from '../src/theme/brand.ts';
+import { PanelMessage, RadioMark, SettingsButton, SettingsNote, SettingsRow, SettingsScreen, SettingsSection, SettingsSwitch } from '../src/components/settings/SettingsUI.tsx';
 import {
   getCircleContextSettings,
   patchCircleContextSettings,
@@ -37,12 +37,12 @@ const VISIBILITY_OPTIONS: Array<{ value: VisibilityMode | 'off'; label: string; 
   {
     value: 'status_only',
     label: 'Status only',
-    sub: 'Co-travelers see your status (e.g. Active, Arrived) — no location',
+    sub: 'Co-travelers see your status (e.g. Active, Arrived), no location',
   },
   {
     value: 'approximate_area',
     label: 'Approximate area',
-    sub: 'Co-travelers see a neighbourhood or district label you set',
+    sub: 'Co-travelers see a neighborhood or district label you set',
   },
   {
     value: 'venue_checkin',
@@ -54,7 +54,6 @@ const VISIBILITY_OPTIONS: Array<{ value: VisibilityMode | 'off'; label: string; 
 type EffectiveMode = VisibilityMode | 'off' | 'default';
 
 export default function CircleContextSettingsScreen() {
-  const insets = useSafeAreaInsets();
   const { contextType, contextId, contextLabel } = useLocalSearchParams<{
     contextType: string;
     contextId: string;
@@ -118,7 +117,7 @@ export default function CircleContextSettingsScreen() {
     if (res.ok) {
       setSettings((prev) => prev ? { ...prev, paused: res.data.paused } : prev);
     } else {
-      Alert.alert('Error', 'Could not update pause. Try again.');
+      showAlert('There was a problem', 'Could not update pause. Try again.');
     }
   }
 
@@ -136,326 +135,103 @@ export default function CircleContextSettingsScreen() {
     } else if (res.status === 403 && res.error === 'not_supported') {
       // Backend doesn't support precise mode in this version — see the
       // disabled option UI; this alert stays as a backstop only.
-      Alert.alert('Not available', 'Precise live mode is not available in this version.');
+      showAlert('Not available', 'Precise live mode is not available in this version.');
     } else {
-      Alert.alert('Error', 'Could not save. Please try again.');
+      showAlert('There was a problem', 'Could not save. Please try again.');
     }
   }
 
   const current = effectiveMode();
   const title = contextLabel || (contextType === 'trip' ? 'Trip' : 'Event');
 
-  const pageHeader = (
-    <View style={s.header}>
-      <Pressable
-        onPress={() => {
-          if (router.canGoBack()) {
-            router.back();
-          } else {
-            // Reached directly (e.g. deep link) with no stack to pop —
-            // fall back to the trip/event's Circle view instead of a no-op.
-            router.replace({
-              pathname: '/circle-presence',
-              params: { contextType, contextId, contextLabel },
-            } as any);
-          }
-        }}
-        style={s.backBtn}
-      >
-        <ArrowLeft size={22} color={color.ink} />
-      </Pressable>
-      <View style={{ flex: 1 }}>
-        <Text style={s.headerTitle}>Circle sharing</Text>
-        <Text style={s.headerSub} numberOfLines={1}>{title}</Text>
-      </View>
-      {saving && <ActivityIndicator size="small" color={color.deep} />}
-    </View>
-  );
+  function goBack() {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      // Reached directly (e.g. deep link) with no stack to pop —
+      // fall back to the trip/event's Circle view instead of a no-op.
+      router.replace({
+        pathname: '/circle-presence',
+        params: { contextType, contextId, contextLabel },
+      } as any);
+    }
+  }
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
+    <SettingsScreen title="Circle sharing" subtitle={title} onBack={goBack} backLabel="Back"
+      right={saving ? <ActivityIndicator size="small" color={brand.ink} /> : null}>
       {loading ? (
-        <View style={{ flex: 1 }}>
-          {pageHeader}
-          <View style={s.center}>
-            <ActivityIndicator color={color.deep} />
-          </View>
+        <View style={s.wait}>
+          <ActivityIndicator color={brand.ink} />
         </View>
       ) : loadError || !settings ? (
-        <View style={{ flex: 1 }}>
-          {pageHeader}
-          <View style={s.center}>
-            <Text style={s.errorText}>
-              {live ? 'Failed to load settings.' : 'Sign in to manage Circle settings.'}
-            </Text>
-            {live && loadError && (
-              <Pressable style={s.retryBtn} onPress={load}>
-                <Text style={s.retryText}>Try again</Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
+        <PanelMessage onRetry={live && loadError ? load : undefined}>
+          {live ? 'Failed to load settings.' : 'Sign in to manage Circle settings.'}
+        </PanelMessage>
       ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + space.xxxl }}>
-          {pageHeader}
-
+        <>
           {settings.paused && (
-            <View style={s.pauseBanner}>
-              <PauseCircle size={16} color={color.warn} />
-              <Text style={s.pauseBannerText}>
-                Sharing is paused for this {contextType}.
-                {settings.pausedUntil
-                  ? ` Until ${new Date(settings.pausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
-                  : ''}
-              </Text>
-            </View>
+            <SettingsNote icon={PauseCircle} tone="on">
+              Sharing is paused for this {contextType}.
+              {settings.pausedUntil
+                ? ` Until ${new Date(settings.pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+                : ''}
+            </SettingsNote>
           )}
 
-          <View style={s.section}>
-            <Text style={s.sectionLabel}>SHARING LEVEL</Text>
-            <Text style={s.sectionSub}>
-              Override your global default for this {contextType} only.
-              {current === 'default' ? ' Currently using your global default.' : ''}
-            </Text>
-
-            {current === 'default' && (
-              <View style={s.defaultNotice}>
-                <Text style={s.defaultNoticeText}>Using global default — no override set</Text>
-              </View>
-            )}
-
+          <SettingsSection
+            title="Sharing level"
+            subtitle={`Override your global default for this ${contextType} only.${current === 'default' ? ' Currently using your global default.' : ''}`}
+          >
             {VISIBILITY_OPTIONS.map((opt) => (
-              <Pressable
+              <SettingsRow
+                accessibilityState={{ selected: Boolean(current === opt.value) }}
                 key={opt.value}
-                style={[s.radioRow, current === opt.value && s.radioRowActive]}
-                onPress={() => handleModeSelect(opt.value as VisibilityMode | 'off')}
-                disabled={saving}
-              >
-                <View style={[s.radio, current === opt.value && s.radioChecked]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.radioLabel}>{opt.label}</Text>
-                  <Text style={s.radioSub}>{opt.sub}</Text>
-                </View>
-              </Pressable>
-            ))}
-
-            {current !== 'default' && (
-              <Pressable style={s.resetLink} onPress={handleResetToDefault} disabled={saving}>
-                <Text style={s.resetLinkText}>Reset to global default</Text>
-              </Pressable>
-            )}
-          </View>
-
-          <View style={s.section}>
-            <Text style={s.sectionLabel}>PAUSE SHARING</Text>
-            <View style={s.toggleRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.toggleLabel}>
-                  {settings.paused ? 'Resume sharing' : 'Pause sharing'}
-                </Text>
-                <Text style={s.toggleSub}>
-                  {settings.paused
-                    ? 'Tap to become visible again in this circle'
-                    : 'Temporarily hide yourself from this circle without turning it off'}
-                </Text>
-              </View>
-              <Switch
-                value={settings.paused}
-                onValueChange={handlePauseToggle}
-                trackColor={{ true: color.warn }}
-                thumbColor={color.onInk}
+                title={opt.label}
+                subtitle={opt.sub}
+                right={<RadioMark on={current === opt.value} />}
+                onPress={() => { void handleModeSelect(opt.value as VisibilityMode | 'off'); }}
                 disabled={saving}
               />
-            </View>
-          </View>
+            ))}
+          </SettingsSection>
+          {current === 'default' ? (
+            <Text style={s.default}>Using global default: no override set</Text>
+          ) : (
+            <SettingsButton label="Reset to global default" onPress={() => { void handleResetToDefault(); }} disabled={saving} />
+          )}
 
-          <View style={s.footerNote}>
-            <Text style={s.footerText}>
-              This override applies to this {contextType} only.
-              Your global default is used for all other circles.
-              Your exact GPS coordinates are never shared.
-            </Text>
-          </View>
-        </ScrollView>
+          <SettingsSection>
+            <SettingsRow
+              title="Pause sharing" /* one name in both states: a switch that is on beside "Resume sharing" read as if sharing were on */
+              subtitle={settings.paused
+                ? 'You are hidden from this circle. Turn off to be visible again.'
+                : 'Temporarily hide yourself from this circle without turning it off'}
+              right={(
+                <SettingsSwitch
+                  accessibilityState={{ checked: settings.paused, disabled: saving }}
+                  accessibilityLabel="Pause sharing in this circle"
+                  value={settings.paused}
+                  onValueChange={handlePauseToggle}
+                  disabled={saving}
+                />
+              )}
+            />
+          </SettingsSection>
+
+          <Text style={s.foot}>
+            This override applies to this {contextType} only.
+            Your global default is used for all other circles.
+            Your exact GPS coordinates are never shared.
+          </Text>
+        </>
       )}
-    </View>
+    </SettingsScreen>
   );
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.md,
-  },
-  backBtn: {
-    padding: space.xs,
-    marginLeft: -space.xs,
-  },
-  headerTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 16,
-  },
-  headerSub: {
-    ...t.small,
-    color: color.mute,
-    marginTop: 1,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    padding: space.xl,
-  },
-  errorText: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    backgroundColor: color.deep,
-    borderRadius: radius.md,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 14,
-  },
-  pauseBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: '#FEF3E2',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F5D89A',
-  },
-  pauseBannerText: {
-    ...t.small,
-    color: color.warn,
-    flex: 1,
-    lineHeight: 17,
-  },
-  section: {
-    marginTop: space.xl,
-    paddingHorizontal: space.lg,
-    gap: space.sm,
-  },
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1,
-    color: color.faint,
-  },
-  sectionSub: {
-    ...t.small,
-    color: color.mute,
-    lineHeight: 17,
-    marginBottom: space.xs,
-  },
-  defaultNotice: {
-    backgroundColor: '#EAF2F4',
-    borderRadius: radius.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-  },
-  defaultNoticeText: {
-    ...t.small,
-    color: color.deep,
-    fontWeight: '600',
-  },
-  radioRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-  },
-  radioRowActive: {
-    borderColor: color.deep,
-    backgroundColor: '#EAF2F4',
-  },
-  radio: {
-    width: icon.s18, height: icon.s18,
-    borderRadius: icon.s18 / 2,
-    borderWidth: 2,
-    borderColor: color.haze,
-    marginTop: 2,
-    flexShrink: 0,
-  },
-  radioChecked: {
-    borderColor: color.deep,
-    backgroundColor: color.deep,
-  },
-  radioLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  radioSub: {
-    ...t.small,
-    color: color.mute,
-    marginTop: 1,
-    lineHeight: 17,
-  },
-  resetLink: {
-    alignSelf: 'flex-start',
-    paddingVertical: space.xs,
-  },
-  resetLinkText: {
-    ...t.small,
-    color: color.deep,
-    fontWeight: '600',
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    gap: space.md,
-  },
-  toggleLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  toggleSub: {
-    ...t.small,
-    color: color.mute,
-    marginTop: 2,
-    lineHeight: 17,
-  },
-  footerNote: {
-    marginHorizontal: space.xl,
-    marginTop: space.xl,
-    paddingVertical: space.md,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-  },
-  footerText: {
-    ...t.small,
-    color: color.faint,
-    lineHeight: 17,
-    textAlign: 'center',
-  },
+  wait: { paddingVertical: 60, alignItems: 'center' },
+  default: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  foot: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary, marginTop: 24 },
 });

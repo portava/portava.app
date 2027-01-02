@@ -19,7 +19,7 @@ const deleteBody = z.object({ version: generation, revisionKey: revision }).stri
 router.use("/media/captions", json({ limit: "384kb" }), asyncHandler(async (req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Vary", "Authorization");
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, req.method === "GET" ? undefined : "current"); // D32-1: a write gives a consent, and no route is matched yet
   if (!auth) return;
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Captions unavailable."); return; }

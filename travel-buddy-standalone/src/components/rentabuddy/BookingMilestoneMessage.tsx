@@ -11,7 +11,7 @@ import {
   CheckCircle, Clock, DollarSign, Navigation, MapPin,
   Star, AlertCircle, UserCheck, PlusCircle,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
+import { say } from '../../features/telegraph/ui/look.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../../features/telegraph/theme/telegraphTheme.ts';
 
 type MilestoneSubtype =
@@ -28,64 +28,22 @@ type MilestoneSubtype =
 
 interface MilestoneConfig {
   label: string;
-  icon: React.ComponentType<{ size: number; color: string }>;
-  /** A fixed hue, or OPERATIONAL: the scheme's teal (census T123 — teal-ink is unreadable on the dark surface). */
-  accent: string;
+  icon: React.ComponentType<{ size: number; color: string; strokeWidth?: number }>;
+  /** It needs a look: the booking is off, or somebody disagrees about it. */
+  look?: true;
 }
 
-const OPERATIONAL = 'operational';
-
 const MILESTONE_MAP: Record<string, MilestoneConfig> = {
-  rent_buddy_confirmed: {
-    label: 'Booking confirmed',
-    icon: CheckCircle,
-    accent: '#3B82F6',
-  },
-  rent_buddy_accepted: {
-    label: 'Buddy accepted',
-    icon: UserCheck,
-    accent: '#8B5CF6',
-  },
-  rent_buddy_deposit_paid: {
-    label: 'Deposit paid',
-    icon: DollarSign,
-    accent: '#10B981',
-  },
-  rent_buddy_started: {
-    label: 'Meetup started',
-    icon: MapPin,
-    accent: '#8B5CF6',
-  },
-  rent_buddy_route_approved: {
-    label: 'Route approved',
-    icon: Navigation,
-    accent: OPERATIONAL,
-  },
-  rent_buddy_extra_time: {
-    label: 'Extra time added',
-    icon: PlusCircle,
-    accent: color.warn,
-  },
-  rent_buddy_completed: {
-    label: 'Booking completed',
-    icon: CheckCircle,
-    accent: '#10B981',
-  },
-  rent_buddy_review_requested: {
-    label: 'Leave a review',
-    icon: Star,
-    accent: color.warn,
-  },
-  rent_buddy_cancelled: {
-    label: 'Booking cancelled',
-    icon: AlertCircle,
-    accent: '#EF4444',
-  },
-  rent_buddy_disputed: {
-    label: 'Booking disputed',
-    icon: AlertCircle,
-    accent: '#EF4444',
-  },
+  rent_buddy_confirmed: { label: 'Booking confirmed', icon: CheckCircle },
+  rent_buddy_accepted: { label: 'Buddy accepted', icon: UserCheck },
+  rent_buddy_deposit_paid: { label: 'Deposit paid', icon: DollarSign },
+  rent_buddy_started: { label: 'Meetup started', icon: MapPin },
+  rent_buddy_route_approved: { label: 'Route approved', icon: Navigation },
+  rent_buddy_extra_time: { label: 'Extra time added', icon: PlusCircle },
+  rent_buddy_completed: { label: 'Booking completed', icon: CheckCircle },
+  rent_buddy_review_requested: { label: 'Leave a review', icon: Star },
+  rent_buddy_cancelled: { label: 'Booking cancelled', icon: AlertCircle, look: true },
+  rent_buddy_disputed: { label: 'Booking disputed', icon: AlertCircle, look: true },
 };
 
 interface Props {
@@ -96,71 +54,22 @@ interface Props {
 export function BookingMilestoneMessage({ subtype, body }: Props) {
   const { palette, styles } = useTelegraphTheme(makeStyles);
   const config = MILESTONE_MAP[subtype];
-  if (!config) {
-    return (
-      <View style={styles.wrap}>
-        <View style={styles.pill}>
-          <Clock size={11} color={palette.mute} />
-          <Text style={styles.text}>{body ?? subtype.replace(/_/g, ' ')}</Text>
-        </View>
-      </View>
-    );
-  }
-
-  const Icon = config.icon;
-  const label = body || config.label;
-  const accent = config.accent === OPERATIONAL ? palette.operational : config.accent;
+  const Icon = config?.icon ?? Clock;
+  const label = body || config?.label || subtype.replace(/_/g, ' ');
+  const ink = config?.look ? palette.danger : config ? palette.recvText : palette.mute;
 
   return (
     <View style={styles.wrap}>
-      <View style={[styles.milestone, { borderColor: accent + '44' }]}>
-        <View style={[styles.iconWrap, { backgroundColor: accent + '20' }]}>
-          <Icon size={14} color={accent} />
-        </View>
-        <Text style={[styles.milestoneText, { color: accent }]}>{label}</Text>
+      <View style={styles.milestone}>
+        <Icon size={16} strokeWidth={2.3} color={ink} />
+        <Text style={[styles.milestoneText, { color: ink }]}>{label}</Text>
       </View>
     </View>
   );
 }
 
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  wrap: {
-    alignItems: 'center',
-    paddingVertical: space.sm,
-  },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    backgroundColor: p.surfaceRaised,
-    borderWidth: 1,
-    borderColor: p.recvBorder,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 5,
-  },
-  text: {
-    ...t.small,
-    color: p.mute,
-  },
-  milestone: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: p.surfaceRaised,
-    borderWidth: 1,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-  },
-  iconWrap: {
-    width: icon.s22, height: icon.s22,
-    borderRadius: icon.s22 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  milestoneText: {
-    ...t.small,
-    fontWeight: '700',
-  },
+  wrap: { alignItems: 'center', paddingVertical: 10 },
+  milestone: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '88%', backgroundColor: p.soft, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },
+  milestoneText: { ...say.button, fontSize: 14, lineHeight: 18, flexShrink: 1 },
 });

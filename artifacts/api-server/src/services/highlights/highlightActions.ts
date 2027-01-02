@@ -72,12 +72,12 @@ export type HighlightActionReason = ActionUnavailableReason | HighlightOnlyReaso
 
 const HIGHLIGHT_REASON_MESSAGE: Readonly<Record<HighlightOnlyReason, string>> = Object.freeze({
   // The OWNER's sentence about their own sourceless Highlight.
-  NO_SOURCE_MEMORY: "This Highlight is not linked to a Memory, so Portava does not know its place.",
+  NO_SOURCE_MEMORY: "This Highlight is not linked to a Memory, so Rumazi does not know its place.",
   // A NON-OWNER's one sentence for "sourceless" AND "its Memory is not shared
   // with you" AND "its Memory was deleted": three facts a viewer must not be
   // able to tell apart, or a person the owner hid from a Memory learns that the
   // hidden Memory exists (verifier finding 3). True of all three.
-  NO_SHARED_SOURCE: "Portava has no place for this Highlight that it can share with you.",
+  NO_SHARED_SOURCE: "Rumazi has no place for this Highlight that it can share with you.",
   // The OWNER's sentence when their source Memory is gone.
   SOURCE_DELETED: "The Memory behind this Highlight was deleted.",
   SOURCE_UNREADABLE: "The Memory behind this Highlight could not be checked right now. Please try again.",

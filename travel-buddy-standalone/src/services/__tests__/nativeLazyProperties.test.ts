@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, URL } from 'node:url';
 import vm from 'node:vm';
+import * as meetupTime from '../../lib/meetupTime.ts';
+import * as iosUploadTask from '../media/iosUploadTask.ts';
 
 const requireTool = createRequire(import.meta.url);
 const { transformSync } = requireTool('esbuild');
@@ -28,6 +30,10 @@ function fixture(kind: keyof typeof sources, oldNamespaceImport = false) {
     throw new Error('new NativeEventEmitter() requires a non-null argument');
   } });
   const modules: Record<string, unknown> = {
+    // Pure, and calendar.ts's own: the real module, so only the native boundary is synthetic.
+    '../lib/meetupTime.ts': meetupTime,
+    // Pure as well, and backgroundTransfer.ts's own.
+    './iosUploadTask.ts': iosUploadTask,
     'react-native': rn,
     'expo-file-system/legacy': {
       cacheDirectory: 'file:///cache/', FileSystemSessionType: { BACKGROUND: 1 },

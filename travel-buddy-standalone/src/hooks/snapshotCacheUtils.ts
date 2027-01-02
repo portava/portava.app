@@ -86,6 +86,7 @@ export function _saveSnapshot<T>(
     return;
   }
   if (serialized.length > maxBytes) return; // Silently skip if too large
+  writes++;
   storage.setItem(sk, serialized).catch(() => {});
 }
 
@@ -98,5 +99,17 @@ export function _clearSnapshot(
   uid: string,
 ): void {
   const sk = _buildKey(name, uid);
+  writes++;
   storage.removeItem(sk).catch(() => {});
+}
+
+let writes = 0;
+
+/** Grows with every write above and below: whoever changes a stored snapshot sees that the one they read is no longer it. */
+export const _snapshotWrites = (): number => writes;
+
+/** Put a changed snapshot in the place of the one that was read. */
+export function _rewriteSnapshot(storage: StorageLike, storageKey: string, serialized: string): Promise<void> {
+  writes++;
+  return storage.setItem(storageKey, serialized);
 }

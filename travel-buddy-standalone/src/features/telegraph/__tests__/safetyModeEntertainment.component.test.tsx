@@ -21,6 +21,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 
+// NOTE: intentional stub — the menu keeps clear of the home bar, and no provider stands around it here.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
+
 // NOTE: intentional stub — TESTING.md Rule 6. Only the `Modal` key is
 // intercepted; every other react-native export falls through via Reflect.get.
 jest.mock('react-native', () => {
@@ -92,13 +95,18 @@ describe('§15.2 — the thread screen puts Ask Compass away and tells the menu 
 });
 
 describe('§15.2 — the trip and circle chat raises the same bar (source level; the screen has never mounted under jest)', () => {
-  const line = group.split('\n').find((l) => l.includes('<SafetyModeBar ')) ?? '';
+  const context: string = readFileSync(join(__dirname, '../sharedContext/ConversationContext.tsx'), 'utf8');
 
   it('mounts SafetyModeBar for the thread, re-read on each new message, above the rail', () => {
+    const line = group.match(/<SafetyModeBar\s+[\s\S]*?\/>/)?.[0] ?? '';
     expect(line).toContain('<SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null}');
     expect(line).toContain('senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)}');
-    expect(line.indexOf('<SafetyModeBar ')).toBeGreaterThanOrEqual(0);
-    expect(line.indexOf('<SafetyModeBar ')).toBeLessThan(line.indexOf('<SharedContextRail '));
+    expect(line).toContain('onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)}');
+    const railOwner = '<GroupSharedContext threadId={thread.id} lead={shortcut} scrolled={railCollapsed} />';
+    expect(group).toContain(railOwner);
+    expect(group.indexOf(line)).toBeLessThan(group.indexOf(railOwner));
+    expect(context).toMatch(/export function GroupSharedContext\b[\s\S]*?<GroupContextContent\b[^>]*threadId=\{threadId\}/);
+    expect(context).toMatch(/function GroupContextContent\b[\s\S]*?<SharedContextRail threadId=\{threadId\}/);
   });
 
   it('the group surface carries none of the entertainment the thread screen puts away (so there is nothing left un-demoted there)', () => {

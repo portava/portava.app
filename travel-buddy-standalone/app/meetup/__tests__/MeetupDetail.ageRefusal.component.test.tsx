@@ -99,7 +99,7 @@ async function pressGoing() {
   await render(<MeetupScreen />);
   await act(async () => {});
   await waitFor(() => expect(screen.getByText('Your RSVP')).toBeTruthy());
-  await fireEvent.press(screen.getByText('✅'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Going' }));
 }
 
 afterEach(() => {

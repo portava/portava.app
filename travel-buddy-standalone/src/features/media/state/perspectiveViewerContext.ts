@@ -15,6 +15,7 @@
  * context it was opened with. A deep-link with no context set reads null, and
  * the viewer degrades to a clean empty state (§33/§39) rather than crashing.
  */
+import { onDiscoveryScopeChange } from '../../../services/discoveryViewerScope.ts';
 import type { BuildPerspectiveCollectionInput } from './perspectiveViewer.ts';
 
 export interface PerspectiveViewerHandoff {
@@ -25,6 +26,8 @@ export interface PerspectiveViewerHandoff {
 }
 
 let _handoff: PerspectiveViewerHandoff | null = null;
+// What was staged is what THIS viewer could see then; the viewer screen never asks again.
+onDiscoveryScopeChange(() => { _handoff = null; });
 
 /** Call immediately before navigating to /media-perspective/[id]. */
 export function setPerspectiveViewerContext(handoff: PerspectiveViewerHandoff): void {

@@ -105,3 +105,7 @@ describe("census-telegraph T220 — 3903/3904/3905: the SQL layer asks authz.is_
     assert.equal(scalar(`SELECT count(*) FROM public.blocks WHERE blocker_id IN ('${OWNER}', '${VIEWER}');`), "0", "every block above was rolled back");
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("post_media", "posts", "blocks");

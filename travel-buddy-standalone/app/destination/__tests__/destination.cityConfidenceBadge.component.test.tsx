@@ -67,7 +67,7 @@ describe('Destination page — CityConfidenceBadge', () => {
     // Fetches confidence for the humanized slug, not the raw slug.
     expect(mockFetchCityConfidence).toHaveBeenCalledWith('El Nido');
     expect(screen.getByText('Still learning this city')).toBeTruthy();
-    expect(screen.getByText(/still building local depth for El Nido/)).toBeTruthy();
+    expect(screen.getByText('We know little about El Nido yet, so suggestions here are less certain.')).toBeTruthy();
   });
 
   it('shows the deep-tier badge without a note line', async () => {

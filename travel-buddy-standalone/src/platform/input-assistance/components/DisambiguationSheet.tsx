@@ -12,12 +12,14 @@
  * ambiguity; the parent owns what "resolve" does.
  */
 import React, { useEffect } from 'react';
-import { View, Text, Pressable, StyleSheet, Modal, Keyboard } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet, Keyboard } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { Search } from 'lucide-react-native';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import { EntitySuggestionRow } from './EntitySuggestionRow.tsx';
 import { usePrefersReducedMotion } from './reducedMotion.ts';
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { choice, sheet } from '../../../components/ui/formKit.tsx';
+import { space, icon as iconToken } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
 
 export interface DisambiguationSheetProps {
   visible: boolean;
@@ -57,27 +59,26 @@ export function DisambiguationSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
-      <View style={styles.sheet} accessibilityViewIsModal>
-        <View style={styles.handle} />
-        <Text style={styles.title} accessibilityRole="header">
+      <Pressable style={sheet.shade} onPress={onClose} onAccessibilityTap={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+      <View style={[sheet.body, styles.sheet]} onAccessibilityEscape={onClose}>
+        <Text style={[sheet.title, styles.title]} accessibilityRole="header">
           {title ?? `Which "${query}"?`}
         </Text>
 
-        <View style={styles.list}>
+        <ScrollView style={styles.list}>
           {candidates.map((c) => (
-            <EntitySuggestionRow key={c.id} suggestion={c} onPress={onSelect} reasonColor={color.mute} />
+            <EntitySuggestionRow key={c.id} suggestion={c} onPress={onSelect} reasonColor={brand.secondary} />
           ))}
-        </View>
+        </ScrollView>
 
         <Pressable
           onPress={() => onSearchInstead(query)}
-          style={styles.searchInstead}
+          style={({ pressed }) => [sheet.second, pressed && choice.pressed]}
           accessibilityRole="button"
           accessibilityLabel={`Search ${query} instead`}
         >
-          <Search size={iconToken.s18} color={color.deep} />
-          <Text style={styles.searchInsteadText} numberOfLines={1}>
+          <Search size={iconToken.s20} strokeWidth={2.4} color={brand.ink} />
+          <Text style={sheet.secondText} numberOfLines={1}>
             Search “{query}” instead
           </Text>
         </Pressable>
@@ -87,50 +88,7 @@ export function DisambiguationSheet({
 }
 
 const styles = StyleSheet.create({
-  scrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: color.scrimBottom,
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-    paddingBottom: space.xxl,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-    marginBottom: space.sm,
-  },
-  title: {
-    ...t.heading,
-    color: color.ink,
-    paddingHorizontal: space.sm,
-    paddingBottom: space.sm,
-  },
-  list: {
-    marginBottom: space.sm,
-  },
-  searchInstead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.haze,
-  },
-  searchInsteadText: {
-    ...t.bodyStrong,
-    color: color.deep,
-  },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, marginHorizontal: 'auto', maxHeight: '86%', paddingHorizontal: space.lg, paddingBottom: space.xxl },
+  title: { flex: undefined, paddingHorizontal: space.xs, paddingTop: space.xl, paddingBottom: space.sm },
+  list: { flexGrow: 0, flexShrink: 1, marginBottom: space.md },
 });

@@ -183,7 +183,7 @@ function makeModerationClient(opts: {
       eq: (col: string, val: any) => {
         filtered = filtered.filter((r: any) => r[col] === val);
         return b;
-      },
+      }, neq: (col: string, val: any) => { filtered = filtered.filter((r: any) => r[col] != null && r[col] !== val); return b; }, gt:  (col: string, val: any) => { filtered = filtered.filter((r: any) => r[col] > val); return b; }, gte: (col: string, val: any) => { filtered = filtered.filter((r: any) => r[col] >= val); return b; },
       in: (col: string, vals: any[]) => {
         filtered = filtered.filter((r: any) => vals.includes(r[col]));
         return b;

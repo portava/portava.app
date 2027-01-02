@@ -98,7 +98,7 @@ export const crewLocationShareSchema = z
     label: z.string().trim().min(1).max(200),
     precision: z.enum(TELEGRAPH_LOCATION_PRECISIONS).optional(),
     purpose: z.enum(["presence_in_context", "live_session_sharing"]).optional(),
-    expiresAt: z.string().min(1).max(64).optional(),
+    expiresAt: z.string().min(1).max(64).optional(), minutes: z.number().int().min(1).optional(), // minutes: the length, preferred to expiresAt, which the phone's clock made
     lat: z.number().min(-90).max(90).optional(),
     lng: z.number().min(-180).max(180).optional(),
   })
@@ -142,7 +142,7 @@ export type CrewSharePlan =
       ok: true;
       grant: PlannedCrewGrant;
       /** Why the share ends when it does. */
-      endsBecause: "requested" | "crew_ends" | "boarding";
+      endsBecause: "requested" | "crew_ends" | "boarding" | "departure";
       /** Set when less was stored than was asked for, and why. */
       downgraded: null | "protected_zone" | "zones_unreadable";
     }
@@ -170,7 +170,7 @@ export function planCrewLocationShare(body: unknown, ctx: CrewShareContext): Cre
   const precision: CrewSharePrecision = b.precision ?? "area";
   const purpose = crewSharePurposeFor(precision);
 
-  const window = checkLocationShareWindow("LOCATION", { expiresAt: b.expiresAt ?? null, precision, purpose }, ctx.nowMs);
+  const window = checkLocationShareWindow("LOCATION", { expiresAt: requestedEnd(b, ctx.nowMs), precision, purpose }, ctx.nowMs);
   if (!window.ok) return refuse(400, "expiry_invalid", window.message);
   if (!window.share) {
     return refuse(400, "expiry_required", "A crew location share needs an end time. A location with no end is a pin, not a share.");
@@ -190,14 +190,14 @@ export function planCrewLocationShare(body: unknown, ctx: CrewShareContext): Cre
   const crewEndMs = Date.parse(ctx.crewExpiresAt);
   const boardingMs = Date.parse(ctx.sharerBoardingAt ?? ctx.sharerDepartureAt);
   let endMs = requestedMs;
-  let endsBecause: "requested" | "crew_ends" | "boarding" = "requested";
+  let endsBecause: "requested" | "crew_ends" | "boarding" | "departure" = "requested";
   if (!Number.isFinite(crewEndMs) || !Number.isFinite(boardingMs)) {
     return refuse(409, "layover_ending", "Your layover's end could not be read, so nothing is shared.");
   }
-  if (boardingMs < endMs) { endMs = boardingMs; endsBecause = "boarding"; }
+  if (boardingMs < endMs) { endMs = boardingMs; endsBecause = "boarding"; } if (endsBecause === "boarding" && !ctx.sharerBoardingAt) endsBecause = "departure"; // no boarding time is known
   if (crewEndMs < endMs) { endMs = crewEndMs; endsBecause = "crew_ends"; }
   if (endMs <= ctx.nowMs) {
-    return refuse(409, "layover_ending", "Your flight is boarding or your crew has ended, so there is nothing left to share for.");
+    return refuse(409, "layover_ending", NOTHING_LEFT_TO_SHARE_FOR);
   }
 
   // ── what is stored ─────────────────────────────────────────────────────
@@ -405,7 +405,7 @@ function grantOf(g: CrewGrantRow): CrewLocationGrant {
  * from the viewer.
  *
  * `ended` lists every row that is no longer live (or never belonged here), so
- * the caller can delete it — a share past its scope is not kept (Appendix C.8).
+ * the caller can delete it — a share past its scope is not kept (Appendix C.8). A share that `unchecked` names, or that began after `nowMs`, is not known to have ended: its owner still sees it, crewmates are told that something was withheld, and it is not listed.
  */
 export function projectCrewLocations(input: {
   viewerId: string;
@@ -414,24 +414,24 @@ export function projectCrewLocations(input: {
   liveMemberIds: ReadonlySet<string>;
   blocked: ReadonlySet<string> | null;
   publishable: ReadonlySet<string> | null;
-  signalsFor: (grant: CrewGrantRow) => CrewShareSignals;
+  signalsFor: (grant: CrewGrantRow) => CrewShareSignals; unchecked?: (grant: CrewGrantRow) => boolean; // one of its ends could not be read
   nowMs: number;
 }): {
   mine: CrewLocationView | null;
   crewmates: CrewLocationView[];
   ended: CrewGrantRow[];
-  crewmatesWithheld: null | "blocks_unreadable" | "sharing_preferences_unreadable";
+  crewmatesWithheld: null | "blocks_unreadable" | "sharing_preferences_unreadable" | "share_unchecked";
 } {
   const ended: CrewGrantRow[] = [];
-  const live: CrewGrantRow[] = [];
+  const live: CrewGrantRow[] = [], unsure = new Set<CrewGrantRow>();
   for (const g of input.grants) {
     if (g.crewId !== input.crewId || !input.liveMemberIds.has(g.userId)) { ended.push(g); continue; }
     const state = evaluateCrewLocationShare(grantOf(g), input.signalsFor(g), input.nowMs);
-    if (!state.active) { ended.push(g); continue; }
-    live.push(g);
+    const early = state.endedBy === "never_granted"; if (!state.active && !early) { ended.push(g); continue; } // early: saved while this read ran, or by a server whose clock is ahead
+    live.push(g); if (early || input.unchecked?.(g)) unsure.add(g);
   }
   const mineRow = live.find((g) => g.userId === input.viewerId) ?? null;
-  const crewmatesWithheld = input.blocked === null
+  let crewmatesWithheld: "blocks_unreadable" | "sharing_preferences_unreadable" | "share_unchecked" | null = input.blocked === null
     ? "blocks_unreadable" as const
     : input.publishable === null
       ? "sharing_preferences_unreadable" as const
@@ -439,7 +439,7 @@ export function projectCrewLocations(input: {
   const crewmates: CrewLocationView[] = [];
   if (crewmatesWithheld === null) {
     for (const g of live) {
-      if (g.userId === input.viewerId) continue;
+      if (g.userId === input.viewerId) continue; if (unsure.has(g)) { if (!input.blocked!.has(g.userId) && input.publishable!.has(g.userId)) crewmatesWithheld = "share_unchecked"; continue; } // nothing is said of a share that this viewer may not see anyway
       const gate = locationPrecisionFor({
         viewerUserId: input.viewerId,
         targetUserId: g.userId,
@@ -451,8 +451,21 @@ export function projectCrewLocations(input: {
       });
       if (gate.precision !== "precise") continue;
       if (!input.publishable!.has(g.userId)) continue;
-      crewmates.push(crewLocationViewOf(g, crewProximity(mineRow, g)));
+      crewmates.push(crewLocationViewOf(g, crewProximity(mineRow && !unsure.has(mineRow) ? mineRow : null, g)));
     }
   }
   return { mine: mineRow ? crewLocationViewOf(mineRow, null) : null, crewmates, ended, crewmatesWithheld };
 }
+
+/**
+ * The end a share asks for. A length is counted on the server's clock; an installed app sends only the time of the end,
+ * by the phone's clock. Both meet the same limits. A length past the ceiling stays past it, whatever its size, so that
+ * it is refused like a time past the ceiling and not cut.
+ */
+function requestedEnd(b: { minutes?: number; expiresAt?: string }, nowMs: number): string | null {
+  if (b.minutes === undefined) return b.expiresAt ?? null;
+  return new Date(nowMs + Math.min(b.minutes, CREW_SHARE_MAX_MINUTES + 1) * 60_000).toISOString();
+}
+
+/** Also what a share is told whose layover is over: from then on its traveller is in no crew. */
+export const NOTHING_LEFT_TO_SHARE_FOR = "The boarding or departure time of your flight has passed, or your crew has ended, so there is nothing left to share for.";

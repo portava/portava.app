@@ -12,11 +12,11 @@
  *   useEffect(() => { registerRef(id, videoRef); return () => unregisterRef(id); }, []);
  */
 
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useContext, useEffect, useRef, useCallback, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router'; import { NavigationContext } from '@react-navigation/native';
 import type { Video } from 'expo-av';
-import { mediaEvents } from '../lib/mediaEvents.ts';
+import { mediaEvents } from '../lib/mediaEvents.ts'; import { useOnScreen } from './useIsOnScreen.ts';
 
 type VideoRef = React.RefObject<Video | null>;
 
@@ -33,10 +33,10 @@ export interface WatchPlaybackManager {
 export function useWatchPlayback(options: { autoplay?: boolean; cellOwnsPlayback?: boolean } = {}): WatchPlaybackManager { const autoplay = options.autoplay !== false && !options.cellOwnsPlayback; const autoplayRef = useRef(autoplay); useEffect(() => { autoplayRef.current = autoplay; }, [autoplay]); // census-media §34 (F2): autoplay false = tap-to-play — this manager then starts nothing itself; omitted = true = today
   const refsMap = useRef<Map<string, VideoRef>>(new Map());
   const activeIdRef = useRef<string | null>(null);
-  // Track whether the screen is currently focused.
-  const focusedRef = useRef(true);
+  // Whether the screen is in front. Asked at the start too: a feed that answers late, or starts over, is first drawn on a hidden page, and useFocusEffect says nothing there.
+  const navigation = useContext(NavigationContext); const focusedRef = useRef(navigation?.isFocused() ?? true); const onScreen = useOnScreen();
   const foregroundRef = useRef(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
-  const eligibleRef = useRef(foregroundRef.current);
+  const eligibleRef = useRef(foregroundRef.current && focusedRef.current);
   const [playbackEligible, setPlaybackEligible] = useState(eligibleRef.current);
 
   // ── Pause all currently registered videos ──────────────────────────────────
@@ -81,7 +81,7 @@ export function useWatchPlayback(options: { autoplay?: boolean; cellOwnsPlayback
       };
     }, [pauseAll, resumeActive]),
   );
-
+  useEffect(() => { if (!onScreen && focusedRef.current) { focusedRef.current = false; pauseAll(); } }, [onScreen, pauseAll]); // left while it was drawn for the first time: useFocusEffect listens one draw later and then says nothing
   // ── AppState: pause when app goes to background ────────────────────────────
 
   useEffect(() => {

@@ -26,7 +26,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { CircleQuestionMark } from 'lucide-react-native';
-import { color, dot, radius, typography } from '../../theme/tokens.ts';
+import { color, radius } from '../../theme/tokens.ts';
 import { confidenceLabel } from '../../features/map/truth/liveTruth.ts';
 import type { ConfidenceState } from '../../types/mapObjects.ts';
 
@@ -84,9 +84,9 @@ export function ConfidenceIndicator({
       <View
         style={[s.row, s.unknownChip, style]}
         accessibilityRole="text"
-        accessibilityLabel={`Confidence: ${label}. Portava has no confirmed evidence for this.`}
+        accessibilityLabel={`Confidence: ${label}. Rumazi has no confirmed evidence for this.`}
       >
-        <CircleQuestionMark size={dot.s12} color={tint} />
+        <CircleQuestionMark size={14} color={tint} strokeWidth={2.3} />
         {showLabel && <Text style={[s.label, { color: color.onInkMute }]}>{text}</Text>}
       </View>
     );
@@ -122,7 +122,7 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 7,
+    gap: 9,
   },
   meter: {
     flexDirection: 'row',
@@ -130,25 +130,22 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   segment: {
-    width: 9,
-    height: 4,
-    borderRadius: 2,
+    width: 14,
+    height: 6,
+    borderRadius: 3,
   },
   segmentEmpty: {
     backgroundColor: TRACK,
   },
   // Deliberately a different silhouette from the meter above.
   unknownChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: HAIRLINE,
     backgroundColor: 'rgba(17,17,15,0.46)',
   },
-  label: {
-    ...typography.metadata,
-    color: color.onInk,
-  },
+  label: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: color.onInk, flexShrink: 1 },
 });

@@ -94,7 +94,24 @@ export const THREAD_ALLOWED_STATUSES = [
   "disputed",
 ] as const;
 
+/** Every word of the enum. Another word is refused by the database, so a filter checks it first. */
+export const BOOKING_STATUSES = [
+  ...UPCOMING_STATUSES,
+  "in_progress", "completed_pending_traveler_confirmation", "completed", "no_show_pending", "disputed",
+  "declined", "expired", "cancelled", "cancelled_by_traveler", "cancelled_by_buddy",
+] as const;
+
+/** How a booking is paid, also an enum: all in the app, or a deposit there and the rest in cash. */
+export const PAYMENT_MODES = ["full_in_app", "deposit_plus_cash"] as const;
+
 /** Convenience for `.includes()` against a value typed as plain string. */
 export function isOneOf(statuses: readonly string[], status: unknown): boolean {
   return typeof status === "string" && statuses.includes(status);
 }
+
+/**
+ * What a booking's card says about cancelling (owner decision OD-PAY-5: a full refund before the service begins and when
+ * the Buddy cancels). Cash never passes through the app, so the sentence speaks of what was collected through it.
+ */
+export const CANCELLATION_TERMS =
+  "If you cancel before the service starts, or your Buddy cancels, any payment collected through the app qualifies for a full refund.";

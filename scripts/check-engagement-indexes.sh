@@ -163,7 +163,7 @@ RESPONSE=$(curl -s -w "\n%{http_code}" \
   -H "Content-Type: application/json" \
   --data-raw "{\"query\":\"${SQL}\"}")
 
-HTTP_BODY=$(printf "%s" "$RESPONSE" | head -n -1)
+HTTP_BODY=$(printf "%s" "$RESPONSE" | sed '$d')
 HTTP_CODE=$(printf "%s" "$RESPONSE" | tail -n 1)
 
 if [[ "$HTTP_CODE" != "200" && "$HTTP_CODE" != "201" ]]; then

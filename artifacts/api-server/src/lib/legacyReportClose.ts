@@ -22,9 +22,9 @@
  *      a conflict, and NOTHING has been written.
  *   2. AUDIT: auditReportAction — the same row the resolve routes always wrote
  *      (the content owner as target, the legacy report id in metadata). Its two
- *      skip outcomes (no accountable owner; owner lookup failed) are not
- *      failures: the report row itself names who closed it, and the outcome is
- *      handed back for the route to say.
+ *      skip outcomes (no accountable owner, also when the reported account is
+ *      gone; owner lookup failed) are not failures: the report row itself names
+ *      who closed it, and the outcome is handed back for the route to say.
  *   3. UNDO, only when the audit row could not be written: the row goes back to
  *      the status and reviewer fields it held when read, guarded on the status
  *      AND the reviewed_at this request stamped, so a later decision by someone
@@ -33,7 +33,7 @@
  *
  * NEVER REJECTS: a thrown read or write is an outcome, like a returned error.
  */
-import { auditReportAction } from "./moderationAudit.js";
+import { auditReportAction } from "./moderationAudit.js"; import { reportedAccountIsGone } from "./contentOwner.js";
 import { UNRESOLVED_REPORT_STATUSES } from "./moderationCounts.js";
 
 /** What a caller reads before a move: the claim guard and the undo both need the row as it was. */
@@ -133,7 +133,7 @@ export async function moveLegacyReport(sc: any, req: any, row: LegacyReportRow, 
     });
   } catch (err) {
     auditR = { ok: false, error: messageOf(err) };
-  }
+  } if (!auditR.ok && await reportedAccountIsGone(sc, row.target_type, row.target_id)) auditR = { ok: true, audit: "skipped_no_owner", ownerUserId: null, metadata: {} }; // nobody to file the note under: the report itself keeps the decision, the note and who closed it
   if (auditR.ok) {
     return { outcome: "moved", report: { id: moved.id, status: moved.status, reviewed_at: moved.reviewed_at ?? null }, audit: auditR.audit, auditId: auditR.id ?? null, ownerUserId: auditR.ownerUserId };
   }

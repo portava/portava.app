@@ -12,8 +12,8 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { openTrips } from "../domain/trips/policies/tripView.js"; import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
+import { getServiceClient } from "../lib/supabase.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { calculateDistanceMeters } from "../lib/locationVerify.js";
 import { checkAndRecordSnapshot } from "../services/location/LocationSafetyService.js";
@@ -23,7 +23,7 @@ import { createSuggestedMemory } from "../services/passport/PassportMemoryServic
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
 import { recordActivityEvent } from "../compass/CompassActiveUserRewardEngine.js";
 import { endFairExposure } from "../compass/CompassFairExposureEngine.js";
-import { logger as rootLogger } from "../lib/logger.js";
+import { errorText, logger as rootLogger } from "../lib/logger.js";
 import { affectedRows } from "../lib/affectedRows.js";
 
 const logger = rootLogger.child({ route: "geofence" });
@@ -41,16 +41,17 @@ const ATTENDANCE_STATUSES    = ["not_checked_in","on_the_way","nearby","arrived"
 // geofence purposes (view + check-in); only pending invitees are excluded.
 const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
 
-// Trip visibility values that expose a non-member public preview card. Mirrors
-// GET /trips/:tripId gating in routes/trips-expansion.ts (private/invite → no
-// preview). A missing value is treated as "private" (no preview).
-const PUBLIC_PREVIEW_VISIBILITIES = new Set(["public", "buddies"]);
+// Whether somebody who is not on the trip gets the public preview card is the
+// question of the trip's own page: openTrips, asked in GET /trips/:tripId/geofence.
+// (These four lines stay four: lines below are cited by number.)
+// A trip that cannot be read has no preview.
 
 // ── Schema ────────────────────────────────────────────────────────────────────
 
 const createSchema = z.object({
-  lat:                       z.number().min(-90).max(90),
-  lng:                       z.number().min(-180).max(180),
+  /** Left out: the stored meeting point stays where it is. */
+  lat:                       z.number().min(-90).max(90).optional(),
+  lng:                       z.number().min(-180).max(180).optional(),
   checkInRadiusM:            z.number().int().min(50).max(5000).default(150),
   publicPreviewLevel:        z.enum(PUBLIC_PREVIEW_LEVELS).default("neighborhood"),
   exactVisibility:           z.enum(EXACT_VISIBILITY).default("exact_after_acceptance"),
@@ -127,7 +128,7 @@ async function getMemberRole(
   try {
     const { data: trip, error: tripErr } = await db
       .from("trips")
-      .select("owner_id")
+      .select("owner_id, status, end_date, timezone")
       .eq("id", tripId)
       .maybeSingle();
     if (tripErr) {
@@ -138,7 +139,7 @@ async function getMemberRole(
 
     const { data: member, error: memberErr } = await db
       .from("trip_members")
-      .select("user_id, role, status")
+      .select("user_id, role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
       .maybeSingle();
@@ -146,7 +147,7 @@ async function getMemberRole(
       logger.error({ err: memberErr, tripId, userId }, "geofence: trip_members read failed — membership NOT determined");
       return "unknown";
     }
-    if (!member) return null;
+    if (!member || (retainedAccessOf(member) === "retained_record_only" && !tripHasEnded(trip ?? {}))) return null; // the record of a trip that goes on again
 
     // Mirror circleAccessGuard's acceptance rule: role must be in the accepted
     // set AND (status is null OR exactly "accepted"). A pending invitee — role
@@ -225,7 +226,7 @@ async function getAdminDefaults(
     // which is the case that must refuse.
     const code = String((error as any)?.code ?? "");
     if (TABLE_ABSENT_CODES.has(code)) return { ok: true, defaults: GEOFENCE_FALLBACK_DEFAULTS };
-    return { ok: false, reason: String((error as any)?.message ?? code ?? error) };
+    return { ok: false, reason: errorText(error) };
   }
   return {
     ok: true,
@@ -388,17 +389,17 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
 
   // Non-members get a stripped public card (no coords, no check-in data)
   if (!role) {
-    // GEOFENCE-2: never emit a public preview card for a trip that is not itself
-    // publicly visible. Mirror GET /trips/:tripId visibility gating
-    // (routes/trips-expansion.ts): only "public"/"buddies" trips expose a
-    // non-member preview; "private"/"invite" (or a missing value) reveal nothing.
+    // GEOFENCE-2: never emit a public preview card for a trip whose own page is
+    // closed to this reader (openTrips): not of a private or invite-only one,
+    // of a friends-only one to somebody else, or to somebody the organizer
+    // blocked.
     const { data: tripVis } = await db
       .from("trips")
-      .select("visibility")
+      .select("id, owner_id, visibility, status, end_date, timezone, show_destination_city")
       .eq("id", tripId)
       .maybeSingle();
-    const visibility = ((tripVis as any)?.visibility ?? "private") as string;
-    if (!PUBLIC_PREVIEW_VISIBILITIES.has(visibility)) {
+    const townHidden = (tripVis as any)?.show_destination_city === false; // the organizer's switch: then no part of the place is told
+    if (!tripVis || !(await openTrips(db, user.id, [tripVis as any])).has(tripId)) {
       sendError(res, "not_found", "No geofence preview available");
       return;
     }
@@ -408,20 +409,20 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
     // permits.
     //   city_only     → city only
     //   neighborhood  → city + neighborhood
-    //   venue_tagged  → city + neighborhood + venueName + locationName
+    //   venue_tagged  → city + neighborhood + venueName (the settings say "no address", so never locationName)
     const level = (g.public_preview_level ?? "neighborhood") as string;
-    const showNeighborhood = level === "neighborhood" || level === "venue_tagged";
-    const showVenue        = level === "venue_tagged";
+    const showNeighborhood = !townHidden && (level === "neighborhood" || level === "venue_tagged");
+    const showVenue        = !townHidden && level === "venue_tagged";
 
     res.status(200).json({
       featureEnabled: true,
       geofence: {
         id:                 g.id,
         publicPreviewLevel: level,
-        city:               g.city ?? null,
+        city:               townHidden ? null : g.city ?? null,
         neighborhood:       showNeighborhood ? (g.neighborhood ?? null) : null,
         venueName:          showVenue ? (g.venue_name ?? null) : null,
-        locationName:       showVenue ? (g.location_name ?? null) : null,
+        locationName:       null,
         exactRevealLabel:   "Exact meetup revealed after acceptance",
         hostEnabled:        g.host_enabled,
         viewerRole:         "none",
@@ -449,7 +450,16 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
     myStatus = (chk as any)?.status ?? "not_checked_in";
   }
 
-  const exactLabel = revealExact
+  // The host knows the place they chose. Without its name the settings came up empty, and saving them deleted it.
+  const knowsPlace = revealExact || role === "owner";
+  let placeMissing = false;
+  if (role === "owner") { // put to 0, 0 by an older app (see the save below): the host has to choose it again
+    const { data: lost, error: lostError } = await db.from("plan_geofences").select("id").eq("id", g.id).eq("lat", 0).eq("lng", 0).maybeSingle();
+    if (lostError) req.log.warn({ err: lostError }, "geofence: could not check whether the place is set");
+    placeMissing = !lostError && !!lost;
+  }
+
+  const exactLabel = knowsPlace
     ? (g.location_name ?? g.venue_name ?? g.neighborhood ?? g.city ?? "Exact location shared")
     : (g.exact_visibility === "exact_after_acceptance"
         ? "Exact meetup revealed after acceptance"
@@ -473,7 +483,8 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
       venueName:                g.venue_name ?? null,
       // Exact location label (never raw coords)
       locationLabel:            exactLabel,
-      locationName:             revealExact ? (g.location_name ?? null) : null,
+      locationName:             knowsPlace ? (g.location_name ?? null) : null,
+      ...(placeMissing ? { placeMissing } : {}),
       exactLocationRevealed:    revealExact,
       checkInRadiusM:           g.check_in_radius_m,
       myCheckInStatus:          myStatus,
@@ -543,8 +554,6 @@ router.post("/trips/:tripId/geofence", async (req, res) => {
   const d = parsed.data;
   const record = {
     trip_id:                    tripId,
-    lat:                        d.lat,
-    lng:                        d.lng,
     check_in_radius_m:          radiusM,
     public_preview_level:       d.publicPreviewLevel,
     exact_visibility:           d.exactVisibility,
@@ -572,7 +581,7 @@ router.post("/trips/:tripId/geofence", async (req, res) => {
   // above already follows.
   const { data: existing, error: existingErr } = await db
     .from("plan_geofences")
-    .select("id")
+    .select("id, lat, lng, check_in_radius_m")
     .eq("trip_id", tripId)
     .maybeSingle();
 
@@ -582,17 +591,23 @@ router.post("/trips/:tripId/geofence", async (req, res) => {
     return;
   }
 
-  let writeError: any = null;
-  if ((existing as any)?.id) {
+  // Apps up to December 2026 sent 0, 0 for "the place you already have", and every change of the radius put the meeting
+  // point into the sea and forgot who had arrived. Nobody meets there, so it still means that.
+  const place = typeof d.lat === "number" && typeof d.lng === "number" && (d.lat !== 0 || d.lng !== 0) ? { lat: d.lat, lng: d.lng } : null;
+  const nowhere = !existing || (Number((existing as any).lat) === 0 && Number((existing as any).lng) === 0);
+  if (!place && nowhere) { sendError(res, "invalid_payload", "Choose the meeting place first."); return; }
+
+  let writeError: any = null; const moved = place !== null && isAnotherPlace(existing, { ...record, ...place });
+  if (moved && !(await leaveArrivalsBehind(db, (existing as any).id))) { sendError(res, "degraded_unavailable", "We could not update who has already checked in, so the meeting point was not changed. Please try again."); return; } if ((existing as any)?.id) {
     const { error } = await db
       .from("plan_geofences")
-      .update(record)
+      .update({ ...record, ...place })
       .eq("id", (existing as any).id);
-    writeError = error;
+    writeError = error; if (moved && !error) await leaveArrivalsBehind(db, (existing as any).id); // whoever checked in at the old place in between
   } else {
     const { error } = await db
       .from("plan_geofences")
-      .insert(record);
+      .insert({ ...record, ...place });
     writeError = error;
   }
 
@@ -915,7 +930,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
   if (!trip || (trip as any).owner_id !== user.id) {
     sendError(res, "forbidden", "Only the trip owner can view attendance");
     return;
-  }
+  } if (!(await isLiveTripMember(db, tripId, user.id))) { sendError(res, "forbidden", "Only an organizer who is on the trip now can view attendance"); return; } // the record of an ended trip does not show who is where; unread throws a 503
 
   const { data: gf, error: gfErr } = await db
     .from("plan_geofences")
@@ -947,9 +962,9 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
   // page was guessing.
   const { data: members, error: membersErr } = await db
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, permissions")
     .eq("trip_id", tripId)
-    .eq("role", "member");
+    .eq("role", "member").eq("status", "accepted");
 
   if (membersErr) {
     req.log.error({ err: membersErr, tripId }, "geofence attendance: trip_members read failed");
@@ -957,7 +972,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
     return;
   }
 
-  const memberIds: string[] = (members ?? []).map((m: any) => m.user_id);
+  const memberIds: string[] = (members ?? []).filter((m) => retainedAccessOf(m) !== "retained_record_only").map((m: any) => m.user_id); // expected is who is on the trip now
 
   // Check-in rows
   const { data: checkins, error: checkinsErr } = await db
@@ -985,7 +1000,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
       .select("id, handle, name, avatar_url")
       .in("id", allIds);
     if (profilesErr) req.log.warn({ err: profilesErr, tripId }, "geofence attendance: profiles read failed — names omitted");
-    for (const p of profiles ?? []) profileMap[(p as any).id] = p;
+    const across = await identityWithheldAcrossBlocks(db, user.id, allIds); for (const p of profiles ?? []) if (!across.withhold((p as any).id)) profileMap[(p as any).id] = p; // across a block: the status without a name
   }
 
   // Build attendee list (status text only — never map pins or coordinates)
@@ -1166,3 +1181,21 @@ router.post("/trips/:tripId/geofence/attendance/:userId/override", async (req, r
 });
 
 export default router;
+
+type MeetingPoint = { lat?: number | null; lng?: number | null; check_in_radius_m?: number | null };
+/** Moved so far that an arrival at the old point is none at the new one. A pin that is put right is the same place. */
+function isAnotherPlace(old: unknown, now: MeetingPoint): boolean {
+  const was = old as MeetingPoint | null;
+  if (!was || typeof was.lat !== "number" || typeof was.lng !== "number") return false; // nobody could check in there
+  return calculateDistanceMeters(was.lat, was.lng, now.lat!, now.lng!) > Math.min(was.check_in_radius_m ?? now.check_in_radius_m!, now.check_in_radius_m!);
+}
+
+/**
+ * A trip has one meeting point, and moving it keeps its row. The arrivals at the old place are taken off it: they stay on
+ * record as arrivals on this trip, but nobody counts as arrived at the new place, and everybody can check in there.
+ */
+async function leaveArrivalsBehind(db: NonNullable<ReturnType<typeof getServiceClient>>, geofenceId: string): Promise<boolean> {
+  const { error } = await db.from("plan_checkins").update({ geofence_id: null }).eq("geofence_id", geofenceId).in("status", ["arrived", "late"]);
+  if (error) logger.error({ err: error, geofenceId }, "geofence: the arrivals at the old meeting point could not be taken off it");
+  return !error;
+}

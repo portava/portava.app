@@ -51,9 +51,10 @@ function makeDb(tables: Record<string, Row[]>, faults: { erroring?: string[]; mi
       if (faults.erroring?.includes(table)) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
       let out = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
       for (const o of [...orders].reverse()) out = [...out].sort((a, b) => (String(a[o.col] ?? "") < String(b[o.col] ?? "") ? -1 : String(a[o.col] ?? "") > String(b[o.col] ?? "") ? 1 : 0) * (o.asc ? 1 : -1));
+      const count = out.length;
       if (range) out = out.slice(range[0], range[1] + 1);
       if (limitN !== null) out = out.slice(0, limitN);
-      return { data: out.map((r) => ({ ...r })), error: null };
+      return { data: out.map((r) => ({ ...r })), error: null, count };
     };
     const b: any = {
       select() { return b; },

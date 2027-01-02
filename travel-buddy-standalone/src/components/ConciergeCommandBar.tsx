@@ -2,20 +2,23 @@
  * ConciergeCommandBar — "Ask Telegraph" input + prompt chips + response cards.
  *
  * Appears on Trip Detail and Trip Plan pages.
- * Responses appear as AI cards. Add-to-Plan and Create-Meetup actions open
- * bottom-sheet confirmation dialogs before executing.
+ * Responses appear as AI cards. A suggestion, and each button under them, opens
+ * the page's own form filled in (`onStep`): nothing is added until it is saved there.
  * Auth token is obtained internally by the intelligence service.
  */
 import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
 import {
-  View, Text, TextInput, Pressable, ScrollView, StyleSheet, Modal,
+  View, Text, TextInput, Pressable, StyleSheet,
   ActivityIndicator, Alert,
 } from 'react-native';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { useLocalSearchParams } from 'expo-router';
-import { Zap, Send, ChevronDown, ChevronUp, Sparkles, CheckCircle } from 'lucide-react-native';
-import { color, space, radius, type as t, icon, avatar, dot} from '../theme/tokens.ts';
-import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts';
+import { NavigationRouteContext } from '@react-navigation/native';
+import { singleQueryText } from '../lib/routeParams.ts';
+import { ArrowUp, ChevronDown, ChevronUp, Plus } from 'lucide-react-native';
+import { avatar } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { SIDE, tripCard } from '../features/trips/shared/tripLook.tsx';
+import { sendConciergeCommand, confirmCommandAction } from '../services/intelligence.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 const PROMPT_CHIPS = [
   'Plan tonight',
@@ -30,12 +33,27 @@ const PROMPT_CHIPS = [
 
 export interface ConciergeCommandBarHandle {
   focus: () => void;
+  /** `day`: the day the question is about; a form opened from the answer starts on it. */
+  ask: (prompt: string, meetup?: { meetupId: string; meetupTime?: string; meetupLocation?: string }, day?: string) => boolean;
+}
+
+/** What a button under an answer asks the page to open. */
+export interface TelegraphStep {
+  kind: string;
+  title?: string;
+  category?: string;
+  action?: string;
+  day?: string;
+  /** Called when what the form was for has been created. */
+  made: () => void;
 }
 
 interface ConciergeCommandBarProps {
   tripId: string;
   destination?: string;
   compact?: boolean;
+  /** Opens the form for a step. False when it cannot be opened here. */
+  onStep?: (step: TelegraphStep) => boolean;
 }
 
 interface ProposedAction {
@@ -55,60 +73,37 @@ interface CommandResponse {
 }
 
 export const ConciergeCommandBar = forwardRef<ConciergeCommandBarHandle, ConciergeCommandBarProps>(
-function ConciergeCommandBar({ tripId, destination, compact: _compact = false }, ref) {
-  const {
-    telegraphPrompt,
-    telegraphMeetupId,
-    telegraphMeetupTime,
-    telegraphMeetupLocation,
-  } = useLocalSearchParams<{
+function ConciergeCommandBar({ tripId, destination, compact: _compact = false, onStep }, ref) {
+  const local = useLocalSearchParams<{
     telegraphPrompt?: string;
     telegraphMeetupId?: string;
     telegraphMeetupTime?: string;
     telegraphMeetupLocation?: string;
   }>();
+  const route = React.useContext(NavigationRouteContext)?.params;
+  const query = (key: keyof typeof local) => singleQueryText(route, key, local[key]);
+  const prompt = query('telegraphPrompt');
+  const meetupId = query('telegraphMeetupId');
+  const meetupTime = query('telegraphMeetupTime');
+  const meetupLocation = query('telegraphMeetupLocation');
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<CommandResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(true);
-  const [confirmAction, setConfirmAction] = useState<{ commandId: string; action: ProposedAction } | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [askedDay, setAskedDay] = useState<string | null>(null);
   const inputRef = useRef<TextInput>(null);
   const lastHandledPrompt = useRef<string | undefined>(undefined);
 
-  useImperativeHandle(ref, () => ({
-    focus: () => { inputRef.current?.focus(); },
-  }));
-
-  // Pre-fill + auto-submit when navigated here with ?telegraphPrompt=...
-  // Tracks the last-processed value so different chips can each trigger a submit.
-  // (e.g. from DailyBriefCard quick-action "Fill free time" or "Find dinner nearby" tap)
-  useEffect(() => {
-    if (telegraphPrompt && telegraphPrompt !== lastHandledPrompt.current) {
-      lastHandledPrompt.current = telegraphPrompt;
-      const decoded = decodeURIComponent(telegraphPrompt);
-      // Pass structured meetup context if present (forwarded from "Find dinner nearby" quick action)
-      const meetupOpts = telegraphMeetupId
-        ? {
-            meetupId: telegraphMeetupId,
-            meetupTime: telegraphMeetupTime,
-            meetupLocation: telegraphMeetupLocation,
-          }
-        : undefined;
-      submit(decoded, meetupOpts);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [telegraphPrompt]);
-
-  async function submit(
+  const submit = React.useCallback(async (
     query: string,
-    meetupOpts?: { meetupId?: string; meetupTime?: string; meetupLocation?: string },
-  ) {
+    meetupOpts?: { meetupId?: string; meetupTime?: string; meetupLocation?: string }, day?: string,
+  ) => {
     if (!query.trim() || loading) return;
     setLoading(true);
     setError(null);
     setResponse(null);
+    setAskedDay(day ?? null);
     setText('');
     inputRef.current?.blur();
 
@@ -116,50 +111,68 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     setLoading(false);
 
     if (!res.ok || !res.data) {
-      setError(res.error ?? 'Telegraph is unavailable. Please try again.');
+      setError(errorCopy(res.error, 'Telegraph is unavailable. Please try again.'));
       return;
     }
     setResponse(res.data);
     setExpanded(true);
-  }
+  }, [tripId, destination, loading]);
 
-  async function handleActionTap(action: ProposedAction) {
+  const ask = React.useCallback<ConciergeCommandBarHandle['ask']>((question, meetup, day) => {
+    if (!question.trim() || loading || text.trim()) return false;
+    void submit(question, meetup, day);
+    return true;
+  }, [loading, text, submit]);
+  useImperativeHandle(ref, () => ({
+    focus: () => { inputRef.current?.focus(); },
+    ask,
+  }));
+
+  // Consume a link once, including when the user's draft takes priority. Clearing the input should never send a deferred command.
+  useEffect(() => {
+    if (!prompt || meetupId === null || meetupTime === null || meetupLocation === null) return;
+    const key = JSON.stringify([prompt, meetupId, meetupTime, meetupLocation]);
+    if (lastHandledPrompt.current === key) return;
+    lastHandledPrompt.current = key;
+    ask(prompt, meetupId ? {meetupId, meetupTime, meetupLocation} : undefined);
+  }, [prompt, meetupId, meetupTime, meetupLocation, ask]);
+
+  function open(action: ProposedAction | undefined, step: Omit<TelegraphStep, 'made'>) {
     if (!response) return;
-    if (action.requires_confirmation) {
-      setConfirmAction({ commandId: response.commandId, action });
-    } else {
-      await doConfirm(response.commandId, action);
+    const { commandId } = response;
+    // Kept with the answer only once the plan or meetup really exists.
+    const made = () => { if (action) void confirmCommandAction(commandId, action.id); };
+    if (!onStep?.({ day: askedDay ?? undefined, ...step, made })) {
+      Alert.alert('Not possible right now', step.kind === 'add_to_plan'
+        ? 'This plan is still loading, or you may only look at it.'
+        : 'This cannot be opened here right now. Please try again.');
     }
   }
 
-  async function doConfirm(commandId: string, action: ProposedAction) {
-    setConfirming(true);
-    setConfirmAction(null);
-    const res = await confirmCommandAction(commandId, action.id);
-    setConfirming(false);
-    if (res.ok) {
-      Alert.alert('Done', res.data?.message ?? `${action.label} confirmed.`);
-    } else {
-      Alert.alert('Error', 'Could not complete that action. You may not have permission.');
+  function handleActionTap(action: ProposedAction) {
+    if (action.kind === 'ask_followup') {
+      setResponse(null);
+      inputRef.current?.focus();
+      return;
     }
+    open(action, { kind: action.kind, title: action.params.title, category: action.params.category, action: action.params.action });
   }
 
-  async function handleDecline() {
-    if (!response) return;
-    await declineCommandAction(response.commandId);
-    setConfirmAction(null);
+  function handleSuggestionTap(sg: CommandResponse['suggestions'][number]) {
+    open(response?.proposedActions.find((a) => a.kind === 'add_to_plan'), { kind: 'add_to_plan', title: sg.title, category: sg.category });
   }
 
   return (
-    <KeyboardSafeScrollView>
+    // No keyboard wrapper: the page's list makes the room, and inside a list a wrapper would grow without end.
+    <View>
       <View style={s.wrap}>
         {/* Header */}
         <View style={s.header}>
-          <View style={s.icon}><Zap size={12} color={color.signal} fill={color.signal} /></View>
-          <Text style={s.title}>Ask Telegraph</Text>
+          <Text accessibilityRole="header" style={s.title}>Ask Telegraph</Text>
           {response && (
-            <Pressable onPress={() => setExpanded((e) => !e)} hitSlop={8}>
-              {expanded ? <ChevronUp size={15} color={color.mute} /> : <ChevronDown size={15} color={color.mute} />}
+            <Pressable onPress={() => setExpanded((e) => !e)} style={({ pressed }) => [s.round, pressed && s.pressed]} accessibilityRole="button"
+              accessibilityLabel={expanded ? 'Collapse response' : 'Expand response'} accessibilityState={{ expanded }} aria-expanded={expanded}>
+              {expanded ? <ChevronUp size={22} strokeWidth={2.3} color={brand.ink} /> : <ChevronDown size={22} strokeWidth={2.3} color={brand.ink} />}
             </Pressable>
           )}
         </View>
@@ -171,46 +184,48 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
             style={s.input}
             value={text}
             onChangeText={setText}
-            placeholder="Plan tonight, find food, fill free time…"
-            placeholderTextColor={color.faint}
+            placeholder="Plan tonight, find food, fill free time…" accessibilityLabel="Ask Telegraph"
+            placeholderTextColor={brand.secondary}
             onSubmitEditing={() => submit(text)}
             returnKeyType="send"
             maxLength={500}
             multiline={false}
           />
           <Pressable
-            style={[s.sendBtn, (!text.trim() || loading) && { opacity: 0.4 }]}
-            onPress={() => submit(text)}
+            style={({ pressed }) => [s.sendBtn, !text.trim() && !loading && s.sendOff, pressed && s.pressed]}
+            accessibilityRole="button" accessibilityLabel="Send request to Telegraph"
+            accessibilityState={{ busy: loading }}
+            onPress={() => { void submit(text); }}
             disabled={!text.trim() || loading}
             hitSlop={6}
           >
-            {loading ? <ActivityIndicator size="small" color={color.onInk} /> : <Send size={14} color={color.onInk} />}
+            {loading ? <ActivityIndicator size="small" color={brand.paper} /> : <ArrowUp size={24} strokeWidth={2.5} color={text.trim() ? brand.paper : brand.secondary} />}
           </Pressable>
         </View>
 
         {/* Prompt chips */}
         {!response && !loading && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+          <View style={s.chipRow}>
             {PROMPT_CHIPS.map((chip) => (
-              <Pressable key={chip} style={s.chip} onPress={() => submit(chip)}>
+              <Pressable accessibilityRole="button" key={chip} style={({ pressed }) => [s.chip, pressed && s.pressed]} onPress={() => submit(chip)}>
                 <Text style={s.chipText}>{chip}</Text>
               </Pressable>
             ))}
-          </ScrollView>
+          </View>
         )}
 
         {/* Error state */}
         {error && !loading && (
           <View style={s.errorBox}>
             <Text style={s.errorText}>{error}</Text>
-            <Pressable onPress={() => setError(null)}><Text style={s.retryText}>Dismiss</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => setError(null)} style={s.textButton}><Text style={s.retryText}>Dismiss</Text></Pressable>
           </View>
         )}
 
         {/* Loading */}
         {loading && (
           <View style={s.loadBox}>
-            <ActivityIndicator size="small" color={color.signal} />
+            <ActivityIndicator size="small" color={brand.ink} />
             <Text style={s.loadText}>Telegraph is thinking…</Text>
           </View>
         )}
@@ -220,152 +235,101 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
           <ResponseCard
             response={response}
             onActionTap={handleActionTap}
+            onSuggestionTap={handleSuggestionTap}
             onDismiss={() => setResponse(null)}
-            confirming={confirming}
           />
         )}
       </View>
 
-      {/* Confirmation bottom sheet */}
-      <ConfirmationSheet
-        visible={!!confirmAction}
-        action={confirmAction?.action ?? null}
-        onConfirm={() => confirmAction && doConfirm(confirmAction.commandId, confirmAction.action)}
-        onDecline={handleDecline}
-      />
-    </KeyboardSafeScrollView>
+    </View>
   );
 });
 
 function ResponseCard({
-  response, onActionTap, onDismiss, confirming,
+  response, onActionTap, onSuggestionTap, onDismiss,
 }: {
   response: CommandResponse;
   onActionTap: (a: ProposedAction) => void;
+  onSuggestionTap: (sg: CommandResponse['suggestions'][number]) => void;
   onDismiss: () => void;
-  confirming: boolean;
 }) {
   return (
     <View style={rc.wrap}>
-      <View style={rc.aiLabel}>
-        <Sparkles size={10} color={color.signal} />
-        <Text style={rc.aiText}>Telegraph</Text>
-      </View>
+      <Text style={rc.aiText}>Telegraph</Text>
       <Text style={rc.summary}>{response.summary}</Text>
 
       {response.suggestions.length > 0 && (
         <View style={rc.sugList}>
           {response.suggestions.map((sg, i) => (
-            <View key={i} style={rc.sugRow}>
-              <View style={rc.sugDot} />
+            <Pressable key={i} style={({ pressed }) => [rc.sugRow, pressed && s.pressed]} onPress={() => onSuggestionTap(sg)} accessibilityRole="button"
+              accessibilityLabel={`Add ${sg.title} to the plan. ${sg.reason}`} accessibilityValue={spokenValue([sg.estimatedTime, sg.priceLevel].filter(Boolean).join(', '))}>
               <View style={{ flex: 1 }}>
-                <Text style={rc.sugTitle} numberOfLines={1}>{sg.title}</Text>
-                <Text style={rc.sugReason} numberOfLines={2}>{sg.reason}</Text>
-                <Text style={rc.sugMeta}>{sg.estimatedTime} · {sg.priceLevel}</Text>
+                <Text style={rc.sugTitle} numberOfLines={2}>{sg.title}</Text>
+                <Text style={rc.sugReason} numberOfLines={3}>{sg.reason}</Text>
+                <Text style={rc.sugMeta}>{[sg.estimatedTime, sg.priceLevel].filter(Boolean).join(', ')}</Text>
               </View>
-            </View>
+              <Plus size={22} strokeWidth={2.4} color={brand.ink} style={rc.sugAdd} />
+            </Pressable>
           ))}
         </View>
       )}
 
       {response.proposedActions.length > 0 && (
         <View style={rc.actionRow}>
-          {response.proposedActions.map((a) => (
+          {response.proposedActions.map((a, at) => (
             <Pressable
-              key={a.id}
-              style={[rc.actionBtn, confirming && { opacity: 0.5 }]}
+              key={a.id} accessibilityRole="button" accessibilityLabel={a.label}
+              style={({ pressed }) => [rc.actionBtn, at === 0 && rc.actionFirst, pressed && s.pressed]}
               onPress={() => onActionTap(a)}
-              disabled={confirming}
             >
-              {confirming ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={rc.actionText}>{a.label}</Text>}
+              <Text style={[rc.actionText, at === 0 && rc.actionFirstText]}>{a.label}</Text>
             </Pressable>
           ))}
         </View>
       )}
 
-      <Pressable style={rc.dismiss} onPress={onDismiss} hitSlop={8}>
+      <Pressable style={s.textButton} accessibilityRole="button" onPress={onDismiss}>
         <Text style={rc.dismissText}>Dismiss</Text>
       </Pressable>
     </View>
   );
 }
 
-function ConfirmationSheet({
-  visible, action, onConfirm, onDecline,
-}: {
-  visible: boolean;
-  action: ProposedAction | null;
-  onConfirm: () => void;
-  onDecline: () => void;
-}) {
-  if (!action) return null;
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onDecline}>
-      <Pressable style={cs.overlay} onPress={onDecline}>
-        <View style={cs.sheet}>
-          <View style={cs.handle} />
-          <Text style={cs.title}>Confirm action</Text>
-          <Text style={cs.body}>{action.label}</Text>
-          <Text style={cs.sub}>This will make changes to your trip plan. Review before confirming.</Text>
-          <View style={cs.btnRow}>
-            <Pressable style={cs.cancelBtn} onPress={onDecline}><Text style={cs.cancelText}>Cancel</Text></Pressable>
-            <Pressable style={cs.confirmBtn} onPress={onConfirm}>
-              <CheckCircle size={14} color={color.onInk} />
-              <Text style={cs.confirmText}>Confirm</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Pressable>
-    </Modal>
-  );
-}
-
 const s = StyleSheet.create({
-  wrap: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, marginHorizontal: space.lg, marginTop: space.xl, overflow: 'hidden' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm },
-  icon: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: '#FFF0EE', alignItems: 'center', justifyContent: 'center' },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 13, flex: 1 },
-  inputRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm },
-  input: { flex: 1, backgroundColor: color.paper, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 9, ...t.body, color: color.ink, fontSize: 13 },
-  sendBtn: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
-  chipRow: { paddingHorizontal: space.lg, gap: space.sm, paddingBottom: space.md },
-  chip: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze },
-  chipText: { ...t.small, color: color.ink, fontSize: 12, fontWeight: '600' },
-  errorBox: { margin: space.lg, backgroundColor: '#FFF0EE', borderRadius: radius.sm, padding: space.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  errorText: { ...t.small, color: color.signal, flex: 1, fontSize: 12 },
-  retryText: { ...t.small, color: color.signal, fontWeight: '700' },
-  loadBox: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.lg, paddingTop: 0 },
-  loadText: { ...t.small, color: color.mute, fontSize: 12 },
+  wrap: { marginTop: 34, paddingHorizontal: SIDE },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+  title: { ...voice.section, color: brand.ink, flex: 1 },
+  round: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, padding: 6, paddingLeft: 20, borderRadius: 32, backgroundColor: brand.soft },
+  input: { flex: 1, minWidth: 0, minHeight: 52, paddingVertical: 12, fontSize: 17, letterSpacing: -0.3, color: brand.ink },
+  sendBtn: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
+  sendOff: { backgroundColor: brand.paper },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  chip: { ...tripCard.button, paddingHorizontal: 16, backgroundColor: brand.soft },
+  chipText: tripCard.buttonText,
+  errorBox: { marginTop: 14, padding: 18, borderRadius: corner.tile, backgroundColor: brand.tint },
+  errorText: tripCard.title,
+  textButton: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  retryText: { ...tripCard.link, color: brand.ink, textDecorationLine: 'underline' },
+  loadBox: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 18 },
+  loadText: tripCard.body,
 });
 
 const rc = StyleSheet.create({
-  wrap: { margin: space.lg, marginTop: 0, backgroundColor: color.paper, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, padding: space.md },
-  aiLabel: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: space.sm },
-  aiText: { ...t.stamp, fontFamily: 'Courier', color: color.signal, fontSize: 10, letterSpacing: 0.8, fontWeight: '700' },
-  summary: { ...t.body, color: color.ink, fontSize: 13, lineHeight: 19, marginBottom: space.md },
-  sugList: { gap: 0 },
-  sugRow: { flexDirection: 'row', gap: space.sm, paddingVertical: 6, borderTopWidth: 1, borderTopColor: color.haze },
-  sugDot: { width: dot.s6, height: dot.s6, borderRadius: dot.s6 / 2, backgroundColor: color.signal, marginTop: 6 },
-  sugTitle: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  sugReason: { ...t.small, color: color.mute, fontSize: 11, lineHeight: 16 },
-  sugMeta: { ...t.stamp, fontFamily: 'Courier', color: color.faint, fontSize: 10 },
-  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
-  actionBtn: { paddingHorizontal: space.md, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1.5, borderColor: color.signal, backgroundColor: '#FFF0EE', flexDirection: 'row', alignItems: 'center', gap: 4 },
-  actionText: { ...t.small, color: color.signal, fontWeight: '700', fontSize: 12 },
-  dismiss: { alignSelf: 'flex-end', marginTop: space.sm },
-  dismissText: { ...t.small, color: color.faint, fontSize: 11 },
-});
-
-const cs = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: color.paperRaised, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.xl, paddingBottom: space.xxxl, gap: space.md },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.sm },
-  title: { ...t.title, color: color.ink, fontSize: 18 },
-  body: { ...t.bodyStrong, color: color.ink },
-  sub: { ...t.small, color: color.mute, lineHeight: 18 },
-  btnRow: { flexDirection: 'row', gap: space.md, marginTop: space.sm },
-  cancelBtn: { flex: 1, paddingVertical: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, alignItems: 'center' },
-  cancelText: { ...t.body, color: color.ink, fontWeight: '600' },
-  confirmBtn: { flex: 1, paddingVertical: space.md, borderRadius: radius.md, backgroundColor: color.signal, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  confirmText: { ...t.body, color: color.onInk, fontWeight: '700' },
+  wrap: { marginTop: 14, padding: 20, paddingBottom: 12, borderRadius: corner.card, backgroundColor: brand.soft },
+  aiText: { ...tripCard.detail, marginTop: 0, fontWeight: '600' },
+  summary: { fontSize: 20, lineHeight: 27, fontWeight: '600', letterSpacing: -0.5, color: brand.ink, marginTop: 4 },
+  sugList: { marginTop: 16, gap: 8 },
+  sugRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 20, backgroundColor: brand.paper },
+  sugAdd: { alignSelf: 'center' },
+  sugTitle: tripCard.title,
+  sugReason: { ...tripCard.body, marginTop: 2 },
+  sugMeta: tripCard.detail,
+  actionRow: { ...tripCard.buttons, marginTop: 16 },
+  actionBtn: { ...tripCard.button, minHeight: 48, borderRadius: 24 },
+  actionFirst: tripCard.buttonInk,
+  actionText: tripCard.buttonText,
+  actionFirstText: tripCard.buttonInkText,
+  dismissText: { ...tripCard.link, color: brand.ink, textDecorationLine: 'underline' },
 });

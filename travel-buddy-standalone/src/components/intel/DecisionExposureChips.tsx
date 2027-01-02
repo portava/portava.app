@@ -18,9 +18,10 @@
  * detail, never with a fabricated confidence number.
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Info, Radio, Clock, AlertTriangle } from 'lucide-react-native';
-import { color, space, radius, typography } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { webName } from '../../lib/spokenOnWeb.ts';
 import { normalizeConflictState, conflictExplanation } from '../../lib/intel/conflict.ts';
 import { PortavaSheet } from '../ui/PortavaSheet.tsx';
 import type { PlaceLivingResponse, LiveClaimDTO } from '../../types/placeLiving.ts';
@@ -157,29 +158,20 @@ export interface DecisionExposureChipsProps {
    * §10 contradiction-resolution opportunity: when set, a materially-
    * conflicted claim's sheet offers "What's it like now?" and calls this with
    * the claim. The caller decides whether a prompt may be shown at all
-   * (useIntelPrompts.conflictReask) — leave it undefined to offer nothing.
+   * (useIntelPrompts.conflictReask); leave it undefined to offer nothing.
    */
   onResolveConflict?: (claim: LiveIntelClaim) => void;
 }
 
 export function DecisionExposureChips({ living, enabled, onResolveConflict }: DecisionExposureChipsProps) {
-  const claims = useMemo(() => (enabled ? buildLiveClaims(living) : []), [enabled, living]);
+  'use no memo'; const claims = useMemo(() => (enabled ? buildLiveClaims(living) : []), [enabled, living]);
   const [openClaim, setOpenClaim] = useState<ChipClaim | null>(null);
 
   if (!enabled || claims.length === 0) return null;
 
   return (
     <>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.row}
-        style={styles.scroll}
-      >
-        <View style={styles.leadLabel}>
-          <Radio size={12} color={color.mute} />
-          <Text style={styles.leadText}>Live intel</Text>
-        </View>
+      <View style={styles.list}>
         {claims.map((claim, i) => {
           const state = liveState(claim);
           const stateColor = liveStateColor(state, claim.conflictState);
@@ -189,34 +181,35 @@ export function DecisionExposureChips({ living, enabled, onResolveConflict }: De
               key={`${claim.claimType}-${i}`}
               testID={`intel-chip-${claim.claimType}`}
               accessibilityRole="button"
-              accessibilityLabel={`${claimTypeLabel(claim.claimType)} ${formatClaimValue(claim.claimType, claim.value)}, ${liveStateLabel(state, claim.conflictState)}. Tap for why.`}
+              accessibilityLabel={`${claimTypeLabel(claim.claimType)} ${claimWords(claim)}, ${liveStateLabel(state, claim.conflictState)}. Tap for why.`}
               onPress={() => setOpenClaim(claim)}
-              style={({ pressed }) => [styles.chip, { borderColor: stateColor + '55' }, pressed && styles.chipPressed]}
+              style={({ pressed }) => [styles.line, pressed && styles.pressed]}
             >
               {material ? (
-                <AlertTriangle size={11} color={stateColor} />
+                <AlertTriangle size={15} strokeWidth={2.3} color={brand.ink} />
               ) : (
+                // Only this mark is in the colour of the state: the words beside it say the state too.
                 <View style={[styles.dot, { backgroundColor: stateColor }]} />
               )}
-              <Text style={styles.chipLabel}>{claimTypeLabel(claim.claimType)}</Text>
-              <Text style={[styles.chipValue, { color: stateColor }]} numberOfLines={1}>
-                {formatClaimValue(claim.claimType, claim.value)}
-              </Text>
-              {/* §10: the conflict is said in TEXT on the chip itself, not only in the sheet. */}
-              {material ? (
-                <Text style={[styles.chipConflict, { color: stateColor }]} testID={`intel-chip-conflict-${claim.claimType}`}>
-                  {liveStateLabel(state, claim.conflictState)}
-                </Text>
-              ) : null}
-              <Info size={12} color={color.faint} />
+              <Text style={styles.name}>{claimTypeLabel(claim.claimType)}</Text>
+              <Text style={styles.value}>{claimWords(claim)}</Text>
+              {/* §10: the conflict is said in TEXT on the line itself, not only in the sheet. */}
+              <Text style={styles.state} testID={material ? `intel-chip-conflict-${claim.claimType}` : undefined}>{liveStateLabel(state, claim.conflictState)}</Text>
+              <Info size={15} strokeWidth={2.2} color={brand.secondary} />
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
 
       <WhySheet claim={openClaim} onClose={() => setOpenClaim(null)} onResolveConflict={onResolveConflict} />
     </>
   );
+}
+
+/** The value in words. The dash that stands for a value nobody can read is a word here, on the line and aloud. */
+function claimWords(claim: LiveIntelClaim): string {
+  const words = formatClaimValue(claim.claimType, claim.value);
+  return words === '—' ? 'Unknown' : words;
 }
 
 function WhySheet({
@@ -228,7 +221,7 @@ function WhySheet({
   onClose: () => void;
   onResolveConflict?: (claim: LiveIntelClaim) => void;
 }) {
-  if (!claim) return null;
+  'use no memo'; if (!claim) return null;
   const state = liveState(claim);
   const stateColor = liveStateColor(state, claim.conflictState);
   const showBand = !claim.synthesized;
@@ -238,18 +231,17 @@ function WhySheet({
     <PortavaSheet visible={!!claim} onClose={onClose} accessibilityLabel="Why we show this" maxHeightPercent={70}>
       <View style={sheet.container}>
         <View style={sheet.header}>
-          <Text style={sheet.title}>
-            {claimTypeLabel(claim.claimType)} · {formatClaimValue(claim.claimType, claim.value)}
+          <Text accessibilityRole="header" style={sheet.title}>
+            {claimTypeLabel(claim.claimType)} · {claimWords(claim)}
           </Text>
-          <View style={[sheet.statePill, { backgroundColor: stateColor + '18', borderColor: stateColor + '55' }]}>
-            {state === 'live' ? <Radio size={12} color={stateColor} /> : null}
-            {conflictState === 'material' ? <AlertTriangle size={12} color={stateColor} /> : null}
-            <Text style={[sheet.statePillText, { color: stateColor }]}>{liveStateLabel(state, claim.conflictState)}</Text>
+          <View style={sheet.state}>
+            {conflictState === 'material' ? <AlertTriangle size={16} strokeWidth={2.3} color={brand.ink} /> : <View style={[styles.dot, { backgroundColor: stateColor }]} />}
+            <Text style={sheet.stateText}>{liveStateLabel(state, claim.conflictState)}</Text>
           </View>
         </View>
 
         {conflictWhy ? (
-          <View style={[sheet.conflictBox, { borderColor: stateColor + '55' }]} testID="intel-why-conflict">
+          <View style={sheet.conflictBox} testID="intel-why-conflict">
             <Text style={sheet.conflictTitle}>
               {conflictState === 'material' ? 'Reports differ right now' : 'Reports vary a little'}
             </Text>
@@ -258,16 +250,16 @@ function WhySheet({
               <Pressable
                 testID="intel-conflict-reask"
                 accessibilityRole="button"
-                accessibilityLabel="Help settle it — what's it like now?"
+                accessibilityLabel="Help settle it: what's it like now?" accessibilityHint="5 seconds, private" {...webName("Help settle it: what's it like now?", '5 seconds, private')}
                 onPress={() => {
                   onClose();
                   onResolveConflict(claim);
                 }}
-                style={({ pressed }) => [sheet.reaskBtn, pressed && { opacity: 0.85 }]}
+                style={({ pressed }) => [sheet.reaskBtn, pressed && styles.pressed]}
               >
-                <Radio size={14} color={color.signal} />
+                <Radio size={18} strokeWidth={2.3} color={brand.ink} />
                 <Text style={sheet.reaskText}>What’s it like now?</Text>
-                <Text style={sheet.reaskHint}>· 5 seconds, private</Text>
+                <Text style={sheet.reaskHint}>5 seconds, private</Text>
               </Pressable>
             ) : null}
           </View>
@@ -286,13 +278,13 @@ function WhySheet({
               ? `${observedVerb(claim.sourceClass)} ${relativeTime(claim.observedAt)}`
               : 'Recently'
           }
-          icon={<Clock size={13} color={color.mute} />}
+          icon={<Clock size={15} strokeWidth={2.2} color={brand.secondary} />}
         />
 
         <Text style={sheet.why}>{whyExplanation(claim)}</Text>
         {claim.synthesized ? (
           <Text style={sheet.note}>
-            Detailed confidence isn't in this view yet — this reflects the latest gated live read for the place.
+            Detailed confidence isn't in this view yet. This reflects the latest gated live read for the place.
           </Text>
         ) : null}
       </View>
@@ -313,79 +305,31 @@ function Row({ label, value, icon }: { label: string; value: string; icon?: Reac
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    backgroundColor: color.paperRaised,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    gap: space.sm,
-  },
-  leadLabel: { flexDirection: 'row', alignItems: 'center', gap: 4, marginRight: 2 },
-  leadText: { ...typography.metadata, color: color.mute, textTransform: 'uppercase' },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: color.paper,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    minHeight: 32,
-  },
-  chipPressed: { opacity: 0.8 },
-  dot: { width: 7, height: 7, borderRadius: 999 },
-  chipLabel: { ...typography.metadata, color: color.mute, textTransform: 'uppercase' },
-  chipValue: { ...typography.label, color: color.ink },
-  chipConflict: { ...typography.metadata, textTransform: 'uppercase' },
+  // Small print, a line for each: what is known about a place, and how surely. A coloured pill said "alarm" for all of them.
+  list: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12 },
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 7, minHeight: 44, paddingVertical: 6 },
+  pressed: { opacity: 0.7 },
+  dot: { width: 9, height: 9, borderRadius: 999 },
+  name: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  value: { fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.25, color: brand.ink },
+  state: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
 });
 
 const sheet = StyleSheet.create({
-  container: { gap: space.md, paddingBottom: space.sm },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  title: { ...typography.sectionTitle, color: color.ink, flexShrink: 1 },
-  statePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  statePillText: { ...typography.metadata, textTransform: 'uppercase' },
-  detailRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  detailLabel: { ...typography.label, color: color.mute },
+  container: { gap: 16, paddingBottom: 12 },
+  header: { gap: 6 },
+  title: { ...voice.section, color: brand.ink },
+  state: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stateText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  detailRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 16 },
+  detailLabel: { fontSize: 15, lineHeight: 21, color: brand.secondary },
   detailValueWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-  detailValue: { ...typography.body, color: color.ink, flexShrink: 1, textAlign: 'right' },
-  why: { ...typography.caption, color: color.mute, lineHeight: 19 },
-  note: { ...typography.caption, color: color.faint, fontStyle: 'italic', lineHeight: 18 },
-  conflictBox: {
-    gap: space.sm,
-    padding: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    backgroundColor: color.paperRaised,
-  },
-  conflictTitle: { ...typography.cardTitle, color: color.ink },
-  reaskBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    marginTop: 2,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.signal + '55',
-    backgroundColor: color.paper,
-  },
-  reaskText: { ...typography.label, color: color.ink },
-  reaskHint: { ...typography.metadata, color: color.mute },
+  detailValue: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, flexShrink: 1, textAlign: 'right' },
+  why: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  note: { fontSize: 14, lineHeight: 19, color: brand.secondary },
+  conflictBox: { gap: 10, padding: 16, borderRadius: 20, backgroundColor: brand.soft },
+  conflictTitle: { ...voice.card, fontSize: 18, lineHeight: 23, color: brand.ink },
+  reaskBtn: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, alignSelf: 'flex-start', minHeight: 48, marginTop: 4, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 24, backgroundColor: brand.orange },
+  reaskText: { ...voice.button, color: brand.ink },
+  reaskHint: { fontSize: 14, lineHeight: 19, color: brand.ink },
 });

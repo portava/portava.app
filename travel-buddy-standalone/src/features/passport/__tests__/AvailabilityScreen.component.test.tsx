@@ -179,13 +179,13 @@ describe('AvailabilityView', () => {
     // The view, given currentWindow=null (what the hook yields for the expired
     // list), presents "no current window" — never the stale window as current.
     await render(<AvailabilityView editor={makeEditor({ currentWindow: null })} />);
-    expect(screen.getByText('Not set yet — press Set Availability.')).toBeTruthy();
-    expect(screen.queryByText('Live now — expires when this window ends.')).toBeNull();
+    expect(screen.getByText('Not set yet. Press Set Availability.')).toBeTruthy();
+    expect(screen.queryByText('Live now. Expires when this window ends.')).toBeNull();
   });
 
   it('shows a live window as current when one is set', async () => {
     await render(<AvailabilityView editor={makeEditor({ currentWindow: makeWindow() })} />);
-    expect(screen.getByText('Live now — expires when this window ends.')).toBeTruthy();
+    expect(screen.getByText('Live now. Expires when this window ends.')).toBeTruthy();
   });
 
   it("lead ruling D-103: a followers window's audience is named to its owner as mutual follows", async () => {

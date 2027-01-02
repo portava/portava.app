@@ -1,9 +1,9 @@
 /**
  * Layover dashboard — the live command center for an active layover.
  *
- * Hero (countdown, tier, airport-local time) → Can-I-Leave guidance →
- * mini-plan with hard return marker → Compass → the exploration block
- * (time-aware recommendations → map → people) → sticky footer actions.
+ * On ink: the time that is left and whether one can leave. Then the plan, the
+ * way back, the exploration block (ideas → map → people), Compass, the airport,
+ * the flight, and how all of it was worked out. The dock keeps the deadline.
  *
  * ── THE LAYOUT IS THE CERTIFIED POSTURE, NOT A LOCAL GUESS ───────────────────
  * Two fields of `overview.safeReturn` decide the shape of this screen, and both
@@ -19,14 +19,14 @@
  * RETURN_NOW is the airport, not a restaurant.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
+import { Linking,
   View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator,
-  RefreshControl, AppState,
-} from 'react-native';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+  RefreshControl, AppState, Platform,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Bell, BellRing, Navigation, Plane, Power, Send } from 'lucide-react-native'; import { openDirectionsTo } from '../../src/lib/maps'; // census-layover L120 — directions by the OS maps app
-import { color, space, radius, type as t, avatar } from '../../src/theme/tokens';
+import { ArrowLeft, Bell, BellRing, Navigation, Plane, Send } from 'lucide-react-native'; import { openDirectionsTo } from '../../src/lib/maps'; // census-layover L120 — directions by the OS maps app
+import { avatar } from '../../src/theme/tokens'; import { brand, corner, displayText, voice } from '../../src/theme/brand.ts'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { Chapter, GUTTER, lay, press } from '../../src/components/layover/layoverKit.tsx';
 import { ConfirmSheet } from '../../src/components/ui/ConfirmSheet';
 import {
   addStopFromRecommendation,
@@ -65,14 +65,14 @@ import { LayoverEndSheet } from '../../src/components/layover/LayoverEndSheet'; 
 import { useSafeReturnAbort } from '../../src/components/layover/useSafeReturnAbort';
 import { LayoverCompassCard } from '../../src/components/layover/LayoverCompassCard';
 import { LayoverFlightChangeCard } from '../../src/components/layover/LayoverFlightChangeCard';
-import { fmtClock } from '../../src/components/layover/layoverFormat'; import { RETURN_ALERT_LIVE_STATUSES, cancelReturnAlerts, describeReturnAlerts, planReturnAlerts, syncReturnAlerts, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
+import { airportHourWords, fmtClock, inOnePiece } from '../../src/components/layover/layoverFormat'; import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { cancelReturnAlerts, describeReturnAlerts, phoneCannotWarn, remindMeAlertId, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; import { getRegisteredDeviceId } from '../../src/services/pushTokenService.ts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
 import {
   cacheCertifiedDeadline,
   cachedDeadlineAsBundle,
   readCachedDeadline,
   type CachedCertifiedDeadline,
 } from '../../src/components/layover/layoverDeadlineCache';
-import { describeDeadline } from '../../src/components/layover/layoverReturnFacts';
+import { canClosePlan, cardHasDirections, countsToReturn, departureName, describeDeadline, dockButtons, endedWords, leaveQuestion, minutesUntil, momentWords, nothingToCancel, postureDue, pressAnswer, reportedBack, returnHourAside, returnHourName, returnMoment } from '../../src/components/layover/layoverReturnFacts';
 import { LayoverOfflinePlanCard } from '../../src/components/layover/LayoverOfflinePlanCard';
 import { layoverSensingCadence } from '../../src/lib/layoverSensingCadence'; import { LayoverCrewPlanCard } from '../../src/components/layover/LayoverCrewPlanCard'; import { LayoverMutualDiscoveryCard } from '../../src/components/layover/LayoverMutualDiscoveryCard'; import { LayoverLiveReturnCard } from '../../src/components/layover/LayoverLiveReturnCard'; /* LAYOVER 165 lane B2-CREW: census L134/L135, L130, L157 — on this line so no line below moves */
 import { localReplan } from '../../src/components/layover/layoverLocalReplan';
@@ -81,7 +81,7 @@ import {
   readCachedPlan,
   type CachedLayoverPlan,
 } from '../../src/lib/layoverPlanCache';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView'; import { DarkTop } from '../../src/components/ui/DarkPage.tsx'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 /**
  * The ONE sentence on this screen that is not the server's, and the one case
@@ -90,9 +90,9 @@ import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView
  * into this state — the service reporting `unreachable`, and this screen's own
  * catch — read identically to a traveller.
  */
-const UNREACHABLE_COPY = "We couldn't reach Portava. Check your connection and try again.";
+const UNREACHABLE_COPY = "We couldn't reach Rumazi. Check your connection and try again.";
 
-export default function LayoverDashboardScreen() {
+export default function LayoverDashboardScreen() { return <ViewerLayover key={useAccountKey()} />; } function ViewerLayover() { // one person's layover: only another account or signing out starts it again, never a token, a block or a lost connection
   const { id, constraints: constraintsAtStart } = useLocalSearchParams<{ id: string; constraints?: string }>(); // `constraints`: what the start sheet learned about the answers it sent (`not_stored` | `unsaved`) — see LayoverModeSheet
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -114,6 +114,7 @@ export default function LayoverDashboardScreen() {
    */
   const [loadFailure, setLoadFailure] = useState<{
     reason: LayoverOverviewFailure;
+    accessDenied?: boolean;
     message: string;
     retryable: boolean;
   } | null>(null);
@@ -167,13 +168,13 @@ export default function LayoverDashboardScreen() {
   const [endBusy, setEndBusy] = useState(false);
   // QA round 2, minor F: drives the in-app confirm on web (see confirmEnd).
   const [endConfirmOpen, setEndConfirmOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null); const [dockHeight, setDockHeight] = useState(132 + insets.bottom); // measured: large print makes the dock taller
   // §13 L120/L141 — the traveller's override of the certified collapse. False
   // is the server's posture; true is "I know, show me anyway".
   const [showExploration, setShowExploration] = useState(false);
   // §17.1 L165 — the rationale that precedes the OS notification prompt.
   const [notifRationaleOpen, setNotifRationaleOpen] = useState(false);
-  const notifIdRef = useRef<string | null>(null); const [returnAlerts, setReturnAlerts] = useState<ReturnAlertStatus | null>(null); // census L41 — what the phone has scheduled, said as it is
+  const remindMeId = remindMeAlertId(String(id)); /* one name for the "Remind me" alert, so that a later visit replaces and cancels what an earlier one set */ const [returnAlerts, setReturnAlerts] = useState<ReturnAlertStatus | null>(null); // census L41 — what the phone has scheduled, said as it is
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -203,19 +204,66 @@ export default function LayoverDashboardScreen() {
     returnState: certifiedReturnState,
   });
   const refreshIntervalMs = cadence.intervalMs; const [appActive, setAppActive] = useState(AppState.currentState !== 'background'); const resumedFromBackground = useRef(false); useEffect(() => { const sub = AppState.addEventListener('change', (st) => { if (st === 'background') resumedFromBackground.current = true; setAppActive(st === 'active'); }); return () => sub.remove(); }, []); // every silent re-read certifies and writes three rows: none while Portava is in the background
+  // An explicit reload supersedes a silent read, even when the latter finishes last.
+  const generation = useRef(0);
+  const loadingBatch = useRef(false);
+  const awaitingCards = useRef(false);
+  const account = useRef(layoverAccountRevision());
+  const lastMap = useRef<RoutedMapData | null>(null);
+  const current = useCallback((version: number) =>
+    generation.current === version && account.current === layoverAccountRevision(), []);
+  const withdraw = useCallback((failure: Extract<Awaited<ReturnType<typeof getLayoverOverview>>, { ok: false }>) => {
+    setOverview(null);
+    setCachedDeadline(null);
+    setCachedPlan(null);
+    lastMap.current = null;
+    setRoutedMap(null);
+    setRecs([]);
+    setBuddies(null);
+    setCrewLoc(null);
+    setLoadFailure(failure);
+    if (id) void clearLayoverOfflineStorage(id);
+  }, [id]);
+
   useEffect(() => {
-    if (!id || sessionStatus !== 'active' || refreshIntervalMs == null || !appActive) return; if (resumedFromBackground.current) { resumedFromBackground.current = false; void getLayoverOverview(id).catch(() => null).then((read) => { if (read?.ok) setOverview(read.overview); }); } // back from the background: re-read NOW, once — the verdict on screen is as old as the time away, and the interval's first tick is a whole cadence later
-    const timer = setInterval(async () => {
-      // A silent refresh KEEPS the last certified overview when the read fails
-      // — it must never blank the screen a traveller is acting on. What it must
-      // equally never do is let a rejection escape this callback: an interval
-      // handler's rejection is unhandled, and the last one took the whole
-      // screen's load down with it (census L156).
-      const read = await getLayoverOverview(id).catch(() => null);
-      if (read?.ok) setOverview(read.overview);
-    }, refreshIntervalMs);
-    return () => clearInterval(timer);
-  }, [id, sessionStatus, refreshIntervalMs, appActive]);
+    if (!id || (sessionStatus !== 'active' && sessionStatus !== 'returning') || refreshIntervalMs == null || !appActive) return;
+    let active = true;
+    let polling = false;
+    const refresh = async () => {
+      if (polling || loadingBatch.current || account.current !== layoverAccountRevision()) return;
+      polling = true;
+      const version = generation.current;
+      try {
+        const read = await getLayoverOverview(id).catch(() => null);
+        if (!active || !current(version) || !read) return;
+        if (!read.ok && read.reason !== 'gone' && !read.accessDenied) return;
+        generation.current++;
+        if (!read.ok) { withdraw(read); return; }
+        if (awaitingCards.current) {
+          // Optional reads from the previous certification may still be stalled.
+          awaitingCards.current = false;
+          setRecsLoading(false);
+          setRecs([]);
+          setRecsError(UNREACHABLE_COPY);
+          lastMap.current = null;
+          setRoutedMap(null);
+          setBuddies(null);
+        }
+        setOverview(read.overview);
+        const snapshot = comparableOverviewSnapshotId(read.overview);
+        void cacheCertifiedDeadline(id, read.overview.offlineBundle);
+        cachePlan(id, read.overview, snapshot && snapshot === lastMap.current?.snapshotId ? lastMap.current : null);
+      } finally {
+        polling = false;
+      }
+    };
+    if (resumedFromBackground.current) {
+      resumedFromBackground.current = false;
+      void refresh();
+    }
+    const timer = setInterval(refresh, refreshIntervalMs);
+    return () => { active = false; clearInterval(timer); };
+  }, [id, sessionStatus, refreshIntervalMs, appActive, current, withdraw]);
 
   // §15.1's abort, lifted out of `LayoverSafeReturnCard` so that more than one
   // control can fire it (census L42, L123). Declared here, above every early
@@ -223,7 +271,7 @@ export default function LayoverDashboardScreen() {
   // is defined after `load` and read through a ref-free callback below.
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3200);
+    setTimeout(() => setToast((now) => now === msg ? null : now), Math.max(3200, msg.length * 70)); // long enough to read, and an older one does not take a newer one away
   }, []);
 
   /**
@@ -238,7 +286,9 @@ export default function LayoverDashboardScreen() {
    * the discriminator on every response; this now carries it across.
    */
   const loadPresence = useCallback(async (sessionId: string) => {
-    const res = await getLayoverPresence(sessionId);
+    const version = generation.current;
+    const res = await getLayoverPresence(sessionId).catch(() => null);
+    if (!current(version)) return;
     if (!res) {
       // A CLIENT-side reason, and named as one: the server said nothing at all,
       // so attributing one of ITS reason codes here would be a fabrication.
@@ -256,7 +306,7 @@ export default function LayoverDashboardScreen() {
       travelers: res.sharing ? res.travelers : [],
       withheld: res.withheld ?? [],
     });
-  }, []);
+  }, [current]);
 
   /**
    * census L156 — EVERY PATH OUT OF HERE CLEARS `loading`.
@@ -272,45 +322,33 @@ export default function LayoverDashboardScreen() {
    * the belt to that braces: a future read added to this `Promise.all` cannot
    * silently reintroduce the hang.
    */
-  const load = useCallback(async (isRefresh = false, reloadCards = true) => {
-    if (!id) return;
+  const load = useCallback(async (isRefresh = false, reloadCards = true, quietly = false) => { // `quietly`: what the page shows stays when it cannot be read again
+    if (!id || account.current !== layoverAccountRevision()) return;
+    const version = ++generation.current;
+    loadingBatch.current = true;
+    awaitingCards.current = false;
+    const fallback = async () => {
+      const [deadline, plan] = await Promise.all([readCachedDeadline(id), readCachedPlan(id)]);
+      if (!current(version)) return;
+      setCachedDeadline(deadline);
+      setCachedPlan(plan);
+    };
     if (!isRefresh) setLoading(true);
-    setLoadFailure(null);
+    if (!quietly) setLoadFailure(null);
     try {
-      const [ovRead, recRes, buddyRes] = await Promise.all([
-        getLayoverOverview(id),
-        getRecommendations(id).finally(() => setRecsLoading(false)),
-        getLayoverBuddies(id),
+      const overviewRead = getLayoverOverview(id);
+      const extras = Promise.all([
+        getRecommendations(id).catch(() => ({ ok: false as const, message: UNREACHABLE_COPY })),
+        getLayoverBuddies(id).catch(() => null),
       ]);
-      if (ovRead.ok) {
-        setOverview(ovRead.overview);
-        // census L150 — persist the certified deadline on every successful
-        // read. Floated deliberately: the write is a convenience for a future
-        // offline load and must never delay or fail this one. An overview that
-        // arrived without a bundle writes NOTHING and leaves any existing
-        // record standing (`cacheCertifiedDeadline` returns false) — a response
-        // that said nothing about the deadline is not a reason to take the
-        // traveller's last one away.
-        void cacheCertifiedDeadline(id, ovRead.overview.offlineBundle);
-        // census L151/L233 — the same floated write, for the plan, the airport
-        // and the certified area. Two caches rather than one because §16 makes
-        // each of those a separate decision about what may be shown from a
-        // cache; see `lib/layoverPlanCache.ts`.
-        void cacheCertifiedPlan(
-          id,
-          ovRead.overview.offlineBundle,
-          ovRead.overview.safeEnvelope ?? null,
-          // census L156 — the certified window and the schedule it was
-          // certified against, which are the offline replan rule's inputs.
-          {
-            usableMinutes: ovRead.overview.window.usableMinutes,
-            departureTime: ovRead.overview.session.departureTime,
-            boardingTime: ovRead.overview.session.boardingTime ?? null,
-          }, recRes.ok && (!comparableOverviewSnapshotId(ovRead.overview) || comparableOverviewSnapshotId(ovRead.overview) === recRes.snapshotId) ? routedMapForPlan(buildRoutedMapData(recRes.snapshotId, recRes.routedEnvelope, recRes.recommendations), ovRead.overview.stops.map(s => s.recommendationId)) : null,
-        );
-        if (ovRead.overview.share.enabled) loadPresence(id);
-        setBuddies(buddyRes); // the WHOLE answer — a failed read or a gate refusal is not `[]` (census §48)
-      } else {
+      const ovRead = await overviewRead;
+      if (!current(version)) return;
+      if (!ovRead.ok) {
+        setRecsLoading(false);
+        if (ovRead.reason === 'gone' || ovRead.accessDenied) {
+          withdraw(ovRead);
+          return;
+        } if (quietly) return;
         // The server's own sentence and its own retryability. This screen does
         // not decide whether a layover is gone or a read failed — it forwards
         // the answer, which is the whole of L156's client half.
@@ -319,50 +357,61 @@ export default function LayoverDashboardScreen() {
           message: ovRead.message,
           retryable: ovRead.retryable || ovRead.reason === 'unreachable',
         });
-        /**
-         * census L150 — the read failed, so fall back to what was persisted.
-         *
-         * `gone` is EXCLUDED, and the exclusion is the safety argument: a 404
-         * means this session is not this traveller's or no longer exists, so
-         * its return deadline is not a fact any more. A cache is not a reason
-         * to send somebody to an airport for a flight that is not theirs.
-         * `unreachable`, `unavailable` and `refused` all mean the SESSION is
-         * fine and the READ failed, which is exactly what §16 is for.
-         */
-        if (ovRead.reason !== 'gone') {
-          setCachedDeadline(await readCachedDeadline(id));
-          setCachedPlan(await readCachedPlan(id));
-        }
+        await fallback();
+        return;
       }
+      // The time to return and a withdrawal never wait for optional cards.
+      const answer = ovRead.overview;
+      setOverview(answer); setLoadFailure(null);
+      setLoading(false);
+      setRefreshing(false);
+      loadingBatch.current = false;
+      if (reloadCards) setDataEpoch((n) => n + 1);
+      void cacheCertifiedDeadline(id, answer.offlineBundle);
+      if (answer.share.enabled) void loadPresence(id);
+      awaitingCards.current = true;
+      const [recRes, buddyRes] = await extras;
+      if (!current(version)) return;
+      awaitingCards.current = false;
+      setRecsLoading(false);
+      const map = recRes.ok ? buildRoutedMapData(recRes.snapshotId, recRes.routedEnvelope, recRes.recommendations) : null;
+      cachePlan(id, answer, map);
+      setBuddies(buddyRes);
       // census L294 (C2) — keep the two apart all the way to the card. An empty
       // `recs` with `recsError` null is a measured "nothing fits"; a non-null
       // `recsError` is the server's refusal and carries its sentence.
-      setRecs(recRes.ok ? recRes.recommendations : []); setRoutedMap(recRes.ok ? buildRoutedMapData(recRes.snapshotId, recRes.routedEnvelope, recRes.recommendations) : null);
-      setRecsError(recRes.ok ? null : recRes.message); setRecsLandside(recRes.ok ? recRes.landsideSuppression : null);
+      setRecs(recRes.ok ? recRes.recommendations : []); lastMap.current = map; setRoutedMap(map);
+      setRecsError(recRes.ok ? null : errorCopy(recRes.message, 'Suggestions could not be loaded.')); setRecsLandside(recRes.ok ? recRes.landsideSuppression : null);
     } catch {
+      if (!current(version) || quietly) return;
       setRecsLoading(false);
-      setRecs([]); setRoutedMap(null);
+      setRecs([]); lastMap.current = null; setRoutedMap(null);
       setRecsError(UNREACHABLE_COPY);
       setLoadFailure({ reason: 'unreachable', message: UNREACHABLE_COPY, retryable: true });
       // census L150 — the same fallback on the belt-and-braces path. The two
       // routes into "unreachable" must not differ in what the traveller keeps.
-      setCachedDeadline(await readCachedDeadline(id));
-      setCachedPlan(await readCachedPlan(id));
+      await fallback();
     } finally {
-      setLoading(false);
-      setRefreshing(false);
-      if (reloadCards) setDataEpoch((n) => n + 1); // the automatic routed-map refresh re-reads the overview only, not the eight cards keyed on dataEpoch
+      if (current(version) && loadingBatch.current) {
+        loadingBatch.current = false;
+        setLoading(false);
+        setRefreshing(false);
+        if (reloadCards) setDataEpoch((n) => n + 1);
+      }
     }
-  }, [id, loadPresence]);
+  }, [id, loadPresence, current, withdraw]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { generation.current++; };
+  }, [load]);
 
   // The abort cancels landside stops and may flip the session status, so the
   // screen must re-read rather than keep rendering the plan it just cleared.
-  const reloadAfterAbort = useCallback(() => { void load(true); }, [load]); const refreshRoutedMap = useCallback(() => { setNowMs(Date.now()); return load(true, false); }, [load]); useRoutedMapRefresh(id, routedMap, comparableOverviewSnapshotId(overview), refreshRoutedMap, nowMs);
-  const returnAbort = useSafeReturnAbort(id, reloadAfterAbort);
+  const reloadAfterAbort = useCallback(() => { void load(true); }, [load]); const reloadAfterReport = useCallback(() => { void load(true, false, true); }, [load]); const refreshRoutedMap = useCallback(() => { setNowMs(Date.now()); return load(true, false); }, [load]); useRoutedMapRefresh(id, routedMap, comparableOverviewSnapshotId(overview), refreshRoutedMap, nowMs);
+  const returnAbort = useSafeReturnAbort(id, reloadAfterAbort), answered = useRef(returnAbort.state); useEffect(() => { const now = returnAbort.state; if (answered.current === now) return; answered.current = now; const words = now ? pressAnswer(now.outcome.kind, reportedBack(overview?.reentry) !== null) : null; if (words) showToast(words); }, [returnAbort.state, overview?.reentry, showToast]);
 
-  const canEdit = overview?.session.status === 'active';
+  const canEdit = overview?.session.status === 'active'; const journey = useLayoverJourney(id, { live: canEdit || sessionStatus === 'returning', refreshKey: Math.max(1, dataEpoch), onChanged: reloadAfterAbort, onUnsure: () => { void load(true, false, true); } }), warning = useFlightWarning({ journey, overview, failure: loadFailure, kept: { returnTime: cachedDeadline !== null, plan: cachedPlan }, nowMs, say: showToast }); // the trip around this layover: one read for the warning at the top and the card further down (the page's own first load, epoch 1, is no reason to ask again)
 
   /**
    * §24 L265 / §11.1 L99 — is the reminder this screen claims is set still
@@ -375,18 +424,27 @@ export default function LayoverDashboardScreen() {
    * this lane does not own — an older server that does not publish the member
    * renders exactly what it rendered before.
    *
-   * WHY THIS IS A BANNER AND NOT A SILENT RESCHEDULE. The local notification
-   * was scheduled by whichever app session pressed the button, and its
-   * identifier lives in a `useRef` that does not survive a remount, so this
-   * screen cannot cancel a notification it did not schedule. What it CAN stop
-   * doing is asserting "Reminder set" for a warning that has drifted — which is
-   * the half of the defect a traveller actually acts on.
+   * WHY THIS IS A BANNER AND NOT A SILENT RESCHEDULE. The reminder was the
+   * traveller's own tap, possibly on another phone, which this screen cannot
+   * reach. What it CAN stop doing is asserting "Reminder set" for a warning
+   * that has drifted — which is the half of the defect a traveller actually
+   * acts on. (On this phone the alert has one name, `remindMeId`, so a new tap
+   * replaces it, also after the page was closed.)
    */
   const reminderDrift = (overview as { reminder?: {
     action: string; reason: string; driftMinutes: number; materialChange: boolean;
     firesAt: string | null; staleFiresAt: string | null;
   } } | null)?.reminder ?? null;
-  const reminderStale = reminderDrift?.action === 'reschedule' || reminderDrift?.action === 'cancel';
+  const backAtAirport = reportedBack(overview?.reentry) !== null, reminderStale = !backAtAirport && (reminderDrift?.action === 'reschedule' || reminderDrift?.action === 'cancel');
+  const reminderSet = !!overview?.returnReminderAt && !reminderStale && !phoneCannotWarn(returnAlerts) && !backAtAirport; // back at the airport by their own report: neither this phone nor the server warns any more
+  // A cancelled flight stands above the plan. Decided once per layover, when the page opens: the card that takes the
+  // report must not jump away under the finger that made it.
+  const [flightPlace, setFlightPlace] = useState<{ id: string; first: boolean } | null>(null); const pageList = useRef<ScrollView>(null), flightName = useRef<Text>(null); // the list, and the name of the chapter that the short way at the flight times goes to
+  if (overview && flightPlace?.id !== overview.session.id) {
+    const told = overviewDisruptionOf(overview.disruption);
+    setFlightPlace({ id: overview.session.id, first: told?.status === 'known' && told.recovery?.recoveryNeeded === true });
+  }
+  const flightFirst = flightPlace?.first === true;
   const city = overview
     ? (overview.airport.city !== 'Unknown' ? overview.airport.city : overview.session.manualCity)
     : null;
@@ -459,35 +517,35 @@ export default function LayoverDashboardScreen() {
    */
   /**
    * census L41 / L18 / L99 / L272 — return alerts at the certified RETURN_SOON
-   * and RETURN_NOW instants, by the lead's 2026-10-06 ruling on
-   * LAYOVER_RETURN_REMINDER_DELIVERY: scheduled on the phone, rescheduled when
+   * and RETURN_NOW instants (LAYOVER_RETURN_REMINDER_DELIVERY; the backup of the
+   * server's reminders where it sends them): scheduled on the phone, rescheduled when
    * the certified deadline moves materially, never behind a permission the
    * traveller has not given. `syncReturnAlerts` never asks; the "Turn on"
    * control below routes through the same rationale sheet as "Remind me".
+   *
+   * The rule itself is `setReturnAlertsBy` (layoverReturnAlerts.ts). A flight
+   * that is changed on the trip page moves this layover too, while this page
+   * is not open; `renewReturnAlerts` there sets the alerts by the same rule.
+   * Both read the overview as the server answered it. Neither works out a time
+   * of its own, so the phone and the return card name the same hour, whichever
+   * of the two pages set the alert.
+   *
+   * An ENDED layover has no deadline to warn about (verifier F1, wave 2): the
+   * overview still serves the old bundle for a completed, cancelled or expired
+   * session, and opening it from history must not re-arm "Head back now" for
+   * a flight that has gone. Only the server's live states keep alerts.
+   *
+   * Without a certified return time nothing is decided: what the phone holds,
+   * and what this page says about it, stay as they are. The server's ladder
+   * sets each alert's loudness, and its threshold gates rescheduling (wave W).
    */
-  const certifiedDeadline = overview?.offlineBundle?.returnDeadline?.hardReturnTime ?? null;
   const syncAlerts = useCallback(async (): Promise<ReturnAlertStatus | null> => {
     if (!id || !overview) return null;
-    // An ENDED layover has no deadline to warn about (verifier F1, wave 2): the
-    // overview still serves the old bundle for a completed, cancelled or expired
-    // session, and opening it from history must not re-arm "Head back now" for
-    // a flight that has gone. Only the server's live states keep alerts.
-    if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {
-      await cancelReturnAlerts(id);
-      setReturnAlerts(null);
-      return null;
-    }
-    if (!certifiedDeadline) return null;
-    const status = await syncReturnAlerts(planReturnAlerts({
-      sessionId: id,
-      hardReturnTime: certifiedDeadline,
-      hardReturnLocal: overview.localTimes?.hardReturnLocal ?? null,
-      airportCode: overview.airport.iataCode ?? null,
-      nowMs: Date.now(), policy: overview.returnAlertPolicy ?? null, // wave W (census L18/L41/L99): the server's ladder sets each alert's loudness and its threshold gates rescheduling
-    }));
+    const status = await setReturnAlertsBy(id, overview);
+    if (status === undefined) return null;
     setReturnAlerts(status);
     return status;
-  }, [id, overview, certifiedDeadline]);
+  }, [id, overview]);
   useEffect(() => { void syncAlerts(); }, [syncAlerts]);
 
   const scheduleReminder = useCallback(async () => {
@@ -495,42 +553,42 @@ export default function LayoverDashboardScreen() {
     setReminderBusy(true);
     try {
       // Replace any previously scheduled local notification — never stack them.
-      await cancelScheduledNotification(notifIdRef.current);
-      notifIdRef.current = null;
-      const res = await setReturnDeadline(id, 30);
+      // An earlier visit to this page may have set it; the name finds it all the same.
+      await cancelScheduledNotification(remindMeId);
+      const res = await setReturnDeadline(id, 30); if (account.current !== layoverAccountRevision()) return; // an alert set now would be the next person's, and no sign-out would find it
       if (!res) { showToast('Could not set the reminder'); return; }
       setOverview((prev) => prev ? { ...prev, returnReminderAt: res.reminderAt ?? prev.returnReminderAt } : prev);
       let scheduled = false;
       if (res.reminderAt) {
         const notifId = await scheduleLocalNotificationAt(new Date(res.reminderAt), {
-          title: `Time to head back to ${overview.airport.iataCode}`,
+          identifier: remindMeId, title: `Time to head back to ${overview.airport.iataCode}`,
           body: `Be back at the airport by ${fmtClock(res.hardReturnTime, overview.airport.timezone)} for your flight.`,
-          data: { url: `/layover/${id}` },
+          data: { actionUrl: `/layover/${id}`, url: `/layover/${id}` },
         });
-        if (notifId) { notifIdRef.current = notifId; scheduled = true; }
+        if (account.current !== layoverAccountRevision()) { await cancelScheduledNotification(remindMeId); return; } if (notifId) scheduled = true;
       }
       // With the traveller's permission now given, the certified alerts take
       // over: RETURN_SOON fires at this same instant, so the one-off reminder
       // is cancelled rather than doubled.
       const alerts = await syncAlerts();
       if (alerts?.state === 'scheduled') {
-        await cancelScheduledNotification(notifIdRef.current);
-        notifIdRef.current = null;
+        // Two names, so this takes back the one-off alone.
+        await cancelScheduledNotification(remindMeId);
         scheduled = true;
       }
       showToast(scheduled
         ? '30-minute heads-up scheduled'
-        : 'Reminder saved — keep an eye on the countdown');
+        : 'This phone will not warn you. Keep an eye on the countdown.');
     } finally {
       setReminderBusy(false);
     }
-  }, [id, overview, showToast, syncAlerts]);
+  }, [id, remindMeId, overview, showToast, syncAlerts]);
 
   const handleReminder = useCallback(async () => {
-    if (!id || !overview) return;
+    if (!id || !overview) return; if (overview.reentry?.state === 'reentered') { showToast('You are back at the airport, so there is nothing to remind you of.'); return; }
     if (await notificationPromptWouldAppear()) { setNotifRationaleOpen(true); return; }
     await scheduleReminder();
-  }, [id, overview, scheduleReminder]);
+  }, [id, overview, scheduleReminder, showToast]);
 
   /**
    * census-layover L271 — NAVIGATE TO THE CHAT ONLY IF THE MESSAGE IS IN IT.
@@ -545,10 +603,10 @@ export default function LayoverDashboardScreen() {
    * no thread to post to, so the text is carried into /ai as a prefill instead
    * of being lost.
    */
-  const handleTelegraph = useCallback(async () => {
-    if (!id || !overview) return;
-    const msg = `On a layover in ${city ?? 'town'} with about ${Math.round(overview.window.usableMinutes / 60)}h to spare — any quick tips?`;
-    const res = await sendLayoverTelegraph(id, msg);
+  const asking = useRef(false), question = useRef<{ id: string; text: string; at: number } | null>(null), [askBusy, setAskBusy] = useState(false); const handleTelegraph = useCallback(async () => {
+    if (!id || !overview || asking.current) return; asking.current = true; setAskBusy(true); if (question.current && Date.now() - question.current.at > 10 * 60_000) question.current = null; try { // one at a time, and the same one again until the server has answered; ten minutes later the hours in it are no longer true
+    const msg = question.current?.text ?? `On a layover in ${city ?? 'town'} with about ${Math.round(overview.window.usableMinutes / 60)}h to spare. Any quick tips?`;
+    question.current ??= { id: `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, text: msg, at: Date.now() }; const res = await sendLayoverTelegraph(id, msg, question.current.id).catch(() => null); if (res && !(res.threadId && !res.posted)) question.current = null; if (account.current !== layoverAccountRevision()) return; // nothing opens for whoever signed in meanwhile
     if (!res) {
       showToast('Telegraph is unavailable right now');
     } else if (res.posted && overview.session.tripId) {
@@ -558,12 +616,12 @@ export default function LayoverDashboardScreen() {
       // there would show them an absence they cannot explain.
       showToast(
         res.postFailure === 'e2ee'
-          ? 'That chat is end-to-end encrypted — send this from the chat itself'
+          ? 'That chat is end-to-end encrypted. Send this from the chat itself'
           : 'Could not post to your trip chat. Please try again.',
       );
     } else {
       router.push({ pathname: '/ai', params: { prefillMessage: msg } } as any);
-    }
+    } } finally { asking.current = false; setAskBusy(false); }
   }, [id, overview, city, router, showToast]);
 
   /**
@@ -581,13 +639,13 @@ export default function LayoverDashboardScreen() {
     setEndConfirmOpen(false);
     setEndBusy(true);
     try {
-      const result = await endLayoverSession(id, { outcome: choice.outcome, passportStamp: choice.passportStamp });
+      const result = await endLayoverSession(id, { outcome: choice.outcome, passportStamp: choice.passportStamp }).catch(() => ({ ok: false as const })); // no answer: ending it again gets the same one
       if (result.ok) {
-        await cancelScheduledNotification(notifIdRef.current); await cancelReturnAlerts(id); const memory = choice.keepMemory === true && result.outcome === 'completed' ? await createMemoryFromLayover(id) : null; // census L275 — only a layover the SERVER recorded as completed
+        await cancelScheduledNotification(remindMeId); await cancelReturnAlerts(id); if (account.current !== layoverAccountRevision()) return; const memory = choice.keepMemory === true && result.outcome === 'completed' ? await createMemoryFromLayover(id) : null; // census L275 — only a layover the SERVER recorded as completed
         const endToast = endLayoverToast(Boolean(choice.passportStamp && result.passportStamp && !result.passportStamp.written), memory);
         if (endToast) showToast(endToast);
         // ↑ census L19/L162 (the stamp) and L275 (the Memory): ONE sentence from both of the server's answers.
-        if (choice.makePostcard === true && result.outcome === 'completed') router.replace(layoverPostcardHref(id) as any); else router.back(); // census-layover L275 / LP-2 — only a layover the SERVER recorded as completed hands off to Passport's composer, by route, with the id only
+        if (choice.makePostcard === true && result.outcome === 'completed') router.replace(layoverPostcardHref(id) as any); else returnToPreviousScreen('/'); // census-layover L275 / LP-2 — only a layover the SERVER recorded as completed hands off to Passport's composer, by route, with the id only
       } else {
         showToast('Could not end the layover');
       }
@@ -610,9 +668,9 @@ export default function LayoverDashboardScreen() {
   if (loading) {
     return (
       <View style={styles.centerFill}>
-        <Stack.Screen options={{ headerShown: false }} />
-        <ActivityIndicator size="large" color={color.signal} />
-        <Text style={styles.centerText}>Loading your layover…</Text>
+        <Stack.Screen options={{ headerShown: false }} /><FrontStatusBar style="light" />
+        <ActivityIndicator size="large" color={brand.orange} />
+        <Text style={styles.loadingText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}<Pressable accessibilityRole="button" style={press(lay.second, styles.onInk)} onPress={() => returnToPreviousScreen('/')}><Text style={[lay.secondText, styles.onInkText]}>Go back</Text></Pressable>
       </View>
     );
   }
@@ -631,6 +689,7 @@ export default function LayoverDashboardScreen() {
      * not change. Everything else is retryable, so the control is real.
      */
     const gone = loadFailure?.reason === 'gone';
+    const allowOffline = !gone && !loadFailure?.accessDenied;
     const retryable = loadFailure ? loadFailure.retryable && !gone : true;
     /**
      * census L150 — WHAT THE TRAVELLER KEEPS WHEN THE READ FAILS.
@@ -649,11 +708,11 @@ export default function LayoverDashboardScreen() {
      * Never rendered for `gone`: `cachedDeadline` is only loaded for the
      * failures that mean the SESSION is fine and the READ failed.
      */
-    const cached = !gone && cachedDeadline ? cachedDeadline : null;
+    const cached = allowOffline ? cachedDeadline : null;
     // Same exclusion, same argument: a session the server says is GONE has no
     // plan worth showing either. A cache is not a reason to send somebody
     // across a city for a layover that is not theirs.
-    const plan = !gone ? cachedPlan : null;
+    const plan = allowOffline && (!cached || cachedPlan?.certifiedAt === cached.certifiedAt) ? cachedPlan : null;
     /**
      * census L156 — the offline conservative fallback, ASKED.
      *
@@ -683,76 +742,87 @@ export default function LayoverDashboardScreen() {
       : null;
     const cachedTruth = cached
       ? describeDeadline(cachedDeadlineAsBundle(cached), cached.hardReturnTime, nowMs)
-      : null;
+      : null; // The large hour alone reads as an hour still to come. Quiet again once the kept schedule's flight has gone.
+    // Without a schedule that belongs to this hour nobody can tell when the flight leaves: then it is quiet after half a day, not never.
+    const alarmEnds = !cached ? NaN : plan?.schedule ? Date.parse(plan.schedule.departureTime) : Date.parse(cached.hardReturnTime) + 12 * 3_600_000;
+    const pastReturn = !!cached && Date.parse(cached.hardReturnTime) <= nowMs && !(alarmEnds <= nowMs);
     return (
-      <ScrollView style={styles.failureScroll} contentContainerStyle={styles.failureContent} testID="layover-load-error">
+      <><FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.failureScroll} contentContainerStyle={styles.failureContent} testID="layover-load-error">
         <Stack.Screen options={{ headerShown: false }} />
-        <Text style={styles.centerTitle}>
-          {gone ? 'This layover is no longer here' : "Couldn't load this layover"}
-        </Text>
-        <Text style={styles.centerText}>
-          {gone
-            ? 'It may have been removed, or it belongs to another account.'
-            : (loadFailure?.message ?? UNREACHABLE_COPY)}
-        </Text>
-        {cached && cachedTruth && (
-          <View style={styles.cachedDeadline} testID="layover-cached-deadline">
-            <Text style={styles.cachedDeadlineLabel}>
-              {cachedTruth.standing === 'live' ? 'Be back by' : 'Last certified return time'}
-            </Text>
-            <Text style={styles.cachedDeadlineTime} testID="layover-cached-deadline-time">
-              {cachedTruth.hardReturnLocal ?? cachedTruth.hardReturnTime}
-            </Text>
-            {cachedTruth.stalenessNotice ? (
-              <Text style={styles.cachedDeadlineStale} testID="layover-cached-deadline-staleness">
-                {cachedTruth.stalenessNotice}
+        <View style={styles.failTop}><View style={[lay.column, styles.failWords, { paddingTop: insets.top + 24 }]}>
+          {warning.card}{/* the return time kept below can be from before a flight was moved */}
+          <Text accessibilityRole="header" style={styles.failTitle}>
+            {gone ? 'This layover is no longer here' : "Couldn't load this layover"}
+          </Text>
+          <Text style={styles.failText}>
+            {gone
+              ? 'It may have been removed, or it belongs to another account.'
+              : errorCopy(loadFailure?.message, UNREACHABLE_COPY)}
+          </Text>
+          {cached && cachedTruth && (
+            <View style={styles.cachedDeadline} testID="layover-cached-deadline">
+              <Text style={styles.cachedDeadlineLabel}>
+                {returnHourName(cachedTruth.standing, cachedTruth.hardReturnTime, nowMs, false, cachedTruth.hardReturnLocal ? dayAhead(cachedTruth.hardReturnTime, plan?.airport.timezone, nowMs) : null)}
               </Text>
-            ) : null}
-          </View>
-        )}
+              <Text style={styles.cachedDeadlineTime} testID="layover-cached-deadline-time">
+                {cachedTruth.hardReturnLocal ? airportHourWords(cachedTruth.hardReturnLocal) : `${dayTime(cachedTruth.hardReturnTime)} on this phone's clock`}
+              </Text>
+              {pastReturn ? <Text accessibilityRole="alert" style={styles.passed} testID="layover-cached-deadline-passed">This time has passed. Head back to the airport now.</Text> : null}
+              {cachedTruth.stalenessNotice ? (
+                <View style={[lay.notice, lay.alarm]}>
+                  <Text style={lay.noticeText} testID="layover-cached-deadline-staleness">
+                    {cachedTruth.stalenessNotice}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          )}
+          {retryable && (
+            <Pressable accessibilityRole="button" style={press(lay.main)} onPress={() => load()} testID="layover-load-retry">
+              <Text style={lay.mainText}>Try again</Text>
+            </Pressable>
+          )}
+        </View></View>
+        <View style={[lay.column, styles.failBody]}>
+        {id ? <LayoverCrewLocationCard sessionId={id} timezone={plan?.airport.timezone ?? null} only={gone ? 'known' : 'mine'} /> : null}{/* when it cannot be loaded, */}
         {/* census L151/L233 — where they were going, which airport they have to
             be back at, and how far the certified envelope reached. Captioned
             last-certified by the card itself, through the one staleness rule. */}
-        <LayoverOfflinePlanCard plan={plan} replan={replanDecision} nowMs={nowMs} />{!gone ? <LayoverCachedExperience sessionId={id} nowMs={nowMs} /> : null}{plan ? <View style={styles.offlineMap}><LayoverMapCard cached={plan} cachedReturn={cached} nowMs={nowMs} /></View> : loadFailure?.reason !== 'gone' ? <LayoverCachedAbortRoute sessionId={id} nowMs={nowMs} /> : null}{/* census-layover L126 — §13 offline state: the MAP card itself, drawn from the cached plan with its last-certified instant and stale badge */}
-        {retryable && (
-          <Pressable style={styles.retryBtn} onPress={() => load()} testID="layover-load-retry">
-            <Text style={styles.retryBtnText}>Try again</Text>
-          </Pressable>
-        )}
-        <Pressable style={styles.backLink} onPress={() => router.back()}>
-          <Text style={styles.backLinkText}>Go back</Text>
-        </Pressable>
-      </ScrollView>
+        <LayoverOfflinePlanCard plan={plan} replan={replanDecision} nowMs={nowMs} />{allowOffline ? <LayoverCachedExperience sessionId={id} timezone={plan?.airport.timezone ?? null} nowMs={nowMs} /> : null}{plan ? <View style={styles.offlineMap}><LayoverMapCard cached={plan} cachedReturn={cached} nowMs={nowMs} /></View> : loadFailure?.reason !== 'gone' ? <LayoverCachedAbortRoute sessionId={id} nowMs={nowMs} /> : null}{/* census-layover L126 — §13 offline state: the MAP card itself, drawn from the cached plan with its last-certified instant and stale badge */}
+        <Pressable accessibilityRole="button" style={press(lay.second, lay.soft)} onPress={() => returnToPreviousScreen('/')}>
+          <Text style={lay.secondText}>Go back</Text>
+        </Pressable></View>
+      </FormScrollView><DarkTop /></>
     );
   }
 
-  const { session, airport, window: win, advice, stops, planFit, localTimes } = overview;
+  const { session, airport, window: win, advice, stops, planFit, localTimes } = overview; const flight = flightRecord({ disruption: overviewDisruptionOf(overview.disruption), reentry: overview.reentry, departureTime: session.departureTime, nowMs }), moment = returnMoment({ status: session.status, back: backAtAirport, departureTime: session.departureTime, nowMs, late: flight.late }), canReport = session.status === 'active' || session.status === 'returning', asked = leaveQuestion({ status: session.status, moment }), flightNews = (on: NewsGround) => <LayoverFlightNews disruption={overview.disruption} reentry={overview.reentry} departureTime={session.departureTime} clockKnown={airport.iataCode !== 'UNK'} timezone={airport.timezone} on={on} onPress={() => goToPart(pageList.current, flightName.current)} />;
 
-  const returnCard = (<>
-    <LayoverSafeReturnCard
-      overview={overview}
-      nowMs={nowMs}
-      canAbort={!!canEdit}
-      abort={returnAbort}
-    /><LayoverLiveReturnCard sessionStatus={session.status} returnState={overview.safeReturn?.returnState ?? win.returnState ?? null} airport={{ name: airport.name, lat: airport.lat, lng: airport.lng }} />{/* census-layover L157 — live return assistance: adaptive one-shot location sensing, only after the traveller turns it on (L164) */}</>
-  );
   // §13 L123 — what the map's airport element needs in order to be the return
   // CTA's anchor. Every field is the server's certified posture; the action is
   // the SAME controller the card holds, so a second entry point cannot produce
   // a second contract.
-  const airportReturn = {
+  const canClose = canClosePlan({ status: session.status, stopsOutside: stops.filter((s) => !s.insideAirport).length, done: backAtAirport && returnAbort.state?.outcome.kind === 'ok' }); const airportReturn = {
     hardReturnTime: win.hardReturnTime,
-    minutesToHardReturn: overview.safeReturn?.minutesToHardReturn ?? null,
+    minutesToHardReturn: moment !== 'out' ? null : minutesUntil(win.hardReturnTime, nowMs) ?? overview.safeReturn?.minutesToHardReturn ?? null,
     returnState: overview.safeReturn?.returnState ?? win.returnState ?? null,
-    canReturn: !!canEdit,
+    canReturn: !!canEdit && !backAtAirport, stateWords: momentWords({ moment, status: session.status, reported: null, ...flight })?.state, hourWords: moment === 'out' ? null : returnHourAside({ moment, standing: describeDeadline(overview.offlineBundle, win.hardReturnTime, nowMs).standing, hardReturnTime: win.hardReturnTime, nowMs, hour: clockWithDay(inOnePiece(fmtClock(win.hardReturnTime, airport.timezone)), dayAhead(win.hardReturnTime, airport.timezone, nowMs)), due: postureDue(overview.safeReturn) }), closedNote: canEdit ? canClose ? 'You are back at the airport. The return card can still close your plan.' : 'You are back at the airport, and your plan is closed.' : nothingToCancel({ status: session.status, moment }),
     busy: returnAbort.busy,
     onReturnNow: returnAbort.run,
   };
   // `?.` against a required field on purpose: the type says the server always
   // sends `safeReturn`, and getLayoverOverview warns loudly when it does not —
   // but a missing field must degrade the LAYOUT, not blank the whole dashboard.
-  const returnCardFirst = overview.safeReturn?.returnRoutePrimary === true;
+  const returning = session.status === 'returning', over = moment === 'over'; const returnCardFirst = overview.safeReturn?.returnRoutePrimary === true && !over; // over: they made the flight, or it has gone after the layover ended. The server's state is still "at risk" then, and no alarm belongs at the top
   const airportPoint = Number.isFinite(overview.airport?.lat) && Number.isFinite(overview.airport?.lng) && !(overview.airport.lat === 0 && overview.airport.lng === 0) ? { lat: overview.airport.lat as number, lng: overview.airport.lng as number } : null; // L120: never a 0,0 default
+  const dock = dockButtons({ canEdit: !!canEdit, returnFirst: returnCardFirst, back: backAtAirport, directions: airportPoint !== null, off: flight.off || flight.renewed }); const toAirport = airportPoint ? () => openDirectionsTo(airportPoint.lat, airportPoint.lng) : undefined; const returnCard = (<>
+    <LayoverSafeReturnCard
+      overview={overview}
+      nowMs={nowMs}
+      canAbort={canClose}
+      abort={returnAbort} onReported={reloadAfterReport} onDirections={cardHasDirections({ open: canEdit || returning, moment, back: backAtAirport, directions: airportPoint !== null }) ? toAirport : undefined} flightNews={returnCardFirst && canReport ? flightNews : undefined}
+    />{backAtAirport ? null : <LayoverLiveReturnCard sessionStatus={session.status} returnState={overview.safeReturn?.returnState ?? win.returnState ?? null} airport={{ name: airport.name, lat: airport.lat, lng: airport.lng }} />}{/* census-layover L157 — live return assistance: adaptive one-shot location sensing, only after the traveller turns it on (L164) */}</>
+  );
   // §13 L120 / L141 — the OTHER half of the same certified posture. The server
   // derives `explorationCollapsed` from the certified return state
   // (`safeReturnPosture`, RETURN_NOW or CONNECTION_AT_RISK) and has published
@@ -768,32 +838,56 @@ export default function LayoverDashboardScreen() {
   const explorationCollapsed =
     overview.safeReturn?.explorationCollapsed === true && !showExploration;
 
+  const hourOf = (iso: string) => clockWithDay(fmtClock(iso, airport.timezone), dayAhead(iso, airport.timezone, nowMs)), alertsLine = describeReturnAlerts(returnAlerts, hourOf) ? describeReturnAlerts(returnAlerts, hourOf, overview?.returnAlertPolicy?.serverSends === true && getRegisteredDeviceId() !== null) : null;
+  // The dock says the same hour as the return card, under the same rule of what may be called current.
+  const backBy = countsToReturn({ due: returnCardFirst, returning, back: backAtAirport, wantsToLeave: session.wantsToLeave, usableMinutes: win.usableMinutes, hardReturnTime: win.hardReturnTime, departureTime: session.departureTime, nowMs, late: flight.late, off: flight.off }) ? describeDeadline(overview.offlineBundle, win.hardReturnTime, nowMs) : null;
+  const dockWords = backBy
+    ? { name: returnHourName(backBy.standing, backBy.hardReturnTime, nowMs, backAtAirport, dayAhead(backBy.hardReturnTime, airport.timezone, nowMs)), at: backBy.hardReturnLocal ? airportHourWords(backBy.hardReturnLocal) : fmtClock(backBy.hardReturnTime, airport.timezone) }
+    : { name: departureName({ departureTime: session.departureTime, nowMs, ...flight, day: dayAhead(session.departureTime, airport.timezone, nowMs) }), at: airportHourWords(localTimes.departureLocal) };
+
+  // The one §11 event producer this tree has: the traveller. A flight time the
+  // gate agent just announced is a fact no feed here carries, and the server
+  // runs the whole §11.1 pipeline over it.
+  // census-layover L148/L149/L231 — §15.2: the traveller reports a delay or
+  // cancellation; the card shows the server's state and recompute, and the
+  // screen re-reads.
+  const flightChange = <LayoverFlightChangeCard
+    session={session}
+    canEdit={!!canEdit}
+    onChanged={() => load(true)}
+    onError={showToast} tellTrip={journey.tells && !tripHasOldFlight(overviewDisruptionOf(overview.disruption), journey.read?.state === 'ok' ? journey.read.data.departureFlight : null) ? (departureTime) => journey.tell(departureTime, { iata: airport.iataCode, zone: airport.timezone }) : undefined}
+  />;
+  const flightTrouble = <LayoverDisruptionCard sessionId={session.id} canReport={canReport} timezone={airport.timezone} departureLocal={localTimes?.departureDay && localTimes?.departureLocal ? `${localTimes.departureDay} ${localTimes.departureLocal}` : null} onReported={() => load(true, true, true)} departureTime={session.departureTime} today={localTimes?.airportToday ?? null} boardingLocal={localTimes?.boardingLocal ?? null} clockKnown={airport.iataCode !== 'UNK'} boardingTime={session.boardingTime} pageReturn={{ hardReturnTime: win.hardReturnTime, returnState: win.returnState }} serverDisruption={overview.disruption} />;
+  const flightChapter = <Chapter title="Your flight" name={flightName}>{flightFirst ? flightTrouble : flightChange}{flightFirst ? flightChange : flightTrouble}</Chapter>;
+
   return (
     <View style={styles.container}>
-      <Stack.Screen options={{ headerShown: false }} />
+      <Stack.Screen options={{ headerShown: false }} /><FrontStatusBar style="light" />
 
       {/* Top bar */}
-      <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
-          <ArrowLeft size={20} color={color.ink} />
+      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={press(styles.backBtn)} onPress={() => returnToPreviousScreen('/')} hitSlop={8}>
+          <ArrowLeft size={22} strokeWidth={2.3} color={brand.paper} />
         </Pressable>
         <Text style={styles.topTitle}>Layover</Text>
-        <View style={{ width: 36 }} />
-      </View>
+        <View style={styles.topEnd} />
+      </View>{warning.over ? <ScrollView keyboardShouldPersistTaps="handled" style={[styles.over, { top: insets.top + avatar.s44 + 16 }]} contentContainerStyle={[lay.column, styles.overBody]} testID="layover-over-the-page">{warning.card}</ScrollView> : null}{/* a warning that came while the page was being read: over the top of it, so that nothing moves */}
 
-      <KeyboardSafeScrollView>
-      <ScrollView
-        contentContainerStyle={[styles.body, { paddingBottom: canEdit ? 130 + insets.bottom : 40 + insets.bottom }]}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} tintColor={color.signal} />
-        }
+      <KeyboardSafeView scrollViewRef={pageList}
+        contentContainerStyle={[styles.body, { paddingBottom: canEdit || returning ? dockHeight + 28 : 40 + insets.bottom }]}
+        scrollViewProps={{
+          style: [styles.scroll, Platform.OS === 'web' && ({ scrollPaddingBottom: dockHeight + 12 } as object) /* the keyboard stops above the dock */],
+          showsVerticalScrollIndicator: true, onScroll: warning.onScroll, scrollEventThrottle: 100, testID: 'layover-page',
+          refreshControl: <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} tintColor={brand.paper} />,
+        }}
       >
-        {!canEdit && (
+        <View style={styles.sky}>
+        <View style={[lay.column, styles.signs]}>
+        {warning.over ? null : warning.card}{!canEdit && (
           <View style={styles.endedBanner}>
             <Text style={styles.endedText}>
-              This layover is {session.status}. You're viewing a snapshot.
-            </Text>{layoverPostcardOffered(session.status) ? (<Pressable onPress={() => router.push(layoverPostcardHref(session.id) as any)} accessibilityRole="button" testID="layover-make-postcard"><Text style={[styles.endedText, styles.endedAction]}>Make a postcard of this layover</Text></Pressable>) : null}{/* census-layover L275: offered for a COMPLETED layover only */}
+              {returning ? backAtAirport ? 'You are back at the airport. The plan is closed.' : 'You have started your way back to the airport. The plan is closed.' : `${endedWords(session.status)}. You can still read this page, but the plan can no longer be changed.`}
+            </Text>{layoverPostcardOffered(session.status) ? (<Pressable onPress={() => router.push(layoverPostcardHref(session.id) as any)} accessibilityRole="button" testID="layover-make-postcard" style={press(lay.main)}><Text style={lay.mainText}>Make a postcard of this layover</Text></Pressable>) : null}{/* census-layover L275: offered for a COMPLETED layover only */}
           </View>
         )}
 
@@ -802,8 +896,10 @@ export default function LayoverDashboardScreen() {
             above the hero instead of sitting with the plan. Nothing is hidden —
             position is the only thing that changes. */}
         {returnCardFirst && returnCard}{returnCardFirst ? <LayoverPinnedTerminalCard terminalInfo={overview.airport?.terminalInfo ?? null} airportCode={overview.airport?.iataCode ?? null} /> : null}{/* §15 L143 / §13 L120: in the return posture the curated terminal/gate context is PINNED under the return card (null when the airport has no checked topology — the card says so) */}
+        </View>
 
-        <LayoverHero airport={airport} session={session} window={win} localTimes={localTimes} nowMs={nowMs} />
+        <LayoverHero airport={airport} session={session} window={win} localTimes={localTimes} nowMs={nowMs} verdict={advice?.verdict} due={returnCardFirst} back={backAtAirport} off={flight.off} late={flight.late} flightNews={returnCardFirst || !canReport ? undefined : flightNews('ink')} />
+        <View style={[lay.column, styles.signs]}>
         {/* §24 L265 — a reminder that no longer matches the certified deadline,
             said out loud. Below the material threshold the server answers
             `keep` and nothing renders, which is the suppression half of the
@@ -811,7 +907,7 @@ export default function LayoverDashboardScreen() {
             more than it should produce a notification. */}
         {reminderDrift && reminderStale ? (
           <Pressable
-            style={styles.driftCard}
+            style={press(styles.driftCard)}
             testID="reminder-drift"
             accessibilityRole="button"
             onPress={reminderDrift.action === 'reschedule' ? handleReminder : undefined}
@@ -829,54 +925,50 @@ export default function LayoverDashboardScreen() {
             </Text>
           </Pressable>
         ) : null}
-        {describeReturnAlerts(returnAlerts, (iso) => fmtClock(iso, airport.timezone)) ? (
-          <View style={styles.driftCard} testID="layover-return-alerts">
-            <Text style={styles.driftBody} testID="layover-return-alerts-text">
-              {describeReturnAlerts(returnAlerts, (iso) => fmtClock(iso, airport.timezone))}
-            </Text>
-            {returnAlerts?.state === 'permission_not_asked' ? (
-              <Pressable
-                accessibilityRole="button"
-                testID="layover-return-alerts-enable"
-                onPress={handleReminder}
-                disabled={reminderBusy}
-              >
-                <Text style={styles.driftTitle}>Turn on return alerts</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-        <LayoverReentryCard reentry={overview.reentry} timezone={airport.timezone} nowMs={nowMs} />{/* census L43: back at the airport, gate context replaces exploration. §2.1/§22 (census L9, L250): the card says which rung of the fallback
+        <LayoverReentryCard reentry={overview.reentry} timezone={airport.timezone} nowMs={nowMs} />{/* census L43: back at the airport, gate context replaces exploration. */}
+        </View></View>
+        {/* §2.1/§22 (census L9, L250): the card says which rung of the fallback
             ladder these minutes came off. The server derives it from the
             certified record; this screen only forwards it. */}
         <CanILeaveCard
           advice={advice}
           window={win}
           airport={airport}
-          airportIntelligence={overview.airportIntelligence ?? null}
-        /><LayoverAnswerChangesCard sessionId={session.id} snapshotId={overview.snapshotId} persisted={overview.persisted} timezone={airport.timezone} />{/* census L190: what changed since the answer this traveller last acknowledged */}<LayoverTimingEvidenceCard estimates={overview.estimates} /><LayoverDecisionRecordCard sessionId={session.id} snapshotId={overview.snapshotId} persisted={overview.persisted} engineVersion={overview.certification?.engineVersion ?? advice.engineVersion ?? null} timezone={airport.timezone} /><LayoverConstraintsCard sessionId={session.id} canEdit={!!canEdit} refreshKey={dataEpoch} onChanged={() => load(true)} creationNotice={typeof constraintsAtStart === 'string' ? constraintsAtStart : null} />{/* §4/§5/§12.1 (census L22, L35, L49): the declared bags and connection, and the one question when the answer could change the verdict. */}
-        {/* The one §11 event producer this tree has: the traveller. A flight
-            time the gate agent just announced is a fact no feed here carries,
-            and the server runs the whole §11.1 pipeline over it. */}
-        <LayoverFlightChangeCard
-          session={session}
-          canEdit={!!canEdit}
-          onChanged={() => load(true)}
-          onError={showToast}
-        /><LayoverDisruptionCard sessionId={session.id} canReport={session.status === 'active' || session.status === 'returning'} timezone={airport.timezone} departureLocal={localTimes?.departureDay && localTimes?.departureLocal ? `${localTimes.departureDay} ${localTimes.departureLocal}` : null} onReported={() => load(true)} serverDisruption={overview.disruption} />{/* census-layover L148/L149/L231 — §15.2: the traveller reports a delay or cancellation; the card shows the server's state and recompute, and the screen re-reads */}
-        <AirportEssentialsCard countryCode={airport.countryCode} countryName={airport.country !== 'Unknown' ? airport.country : undefined} />
+          airportIntelligence={overview.airportIntelligence ?? null} closed={asked === 'open' ? null : asked} nowMs={nowMs}
+        />
 
-        {/* §10 L82 — the traveller observation channel's submission surface.
-            Placed directly under the essentials because it answers the same
-            question ("what is this airport like right now") with the one kind
-            of evidence no feed in this tree carries: somebody standing in it. */}
-        <AirportConditionsCard sessionId={session.id} refreshKey={dataEpoch} />
+        <View style={[lay.column, styles.page]}>
+        <View style={styles.first}>
+        <LayoverAnswerChangesCard sessionId={session.id} snapshotId={overview.snapshotId} persisted={overview.persisted} timezone={airport.timezone} />{/* census L190: what changed since the answer this traveller last acknowledged. It says when the hour to be back by has moved, so it stands directly under the answer, not with the records at the end. */}
+        {alertsLine ? (
+          <View style={styles.alerts} testID="layover-return-alerts">
+            <View style={styles.alertsRow}>
+              <Bell size={20} strokeWidth={2.2} color={brand.ink} />
+              <Text style={styles.alertsText} testID="layover-return-alerts-text">{alertsLine}</Text>
+            </View>
+            {returnAlerts?.state === 'permission_not_asked' ? (
+              <Pressable
+                accessibilityRole="button"
+                testID="layover-return-alerts-enable"
+                onPress={handleReminder}
+                disabled={reminderBusy} style={press(lay.second)}
+              >
+                <Text style={lay.secondText}>Turn on return alerts</Text>
+              </Pressable>
+            ) : null}
+            {returnAlerts?.state === 'permission_denied' ? (
+              <Pressable accessibilityRole="button" testID="layover-return-alerts-settings" style={press(lay.second)} onPress={() => { Linking.openSettings().catch(() => showToast('Settings could not be opened.')); }}>
+                <Text style={lay.secondText}>Open Settings</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        <LayoverConstraintsCard folded sessionId={session.id} canEdit={!!canEdit} refreshKey={dataEpoch} onChanged={() => load(true)} creationNotice={typeof constraintsAtStart === 'string' ? constraintsAtStart : null} />{/* §4/§5/§12.1 (census L22, L35, L49): the declared bags and connection, and the one question when the answer could change the verdict. */}
+        </View>
 
-        {/* §15.1 "every active landside plan must expose RETURN TO AIRPORT" —
-            directly above the plan it cancels. */}
-        {!returnCardFirst && returnCard}
+        {flightFirst && flightChapter}
 
-        <LayoverPlanSection
+        <Chapter><LayoverPlanSection
           sessionId={session.id}
           stops={stops}
           planFit={planFit}
@@ -884,33 +976,31 @@ export default function LayoverDashboardScreen() {
           canEdit={!!canEdit}
           onChanged={onStopsChanged}
           onError={showToast}
-        /><LayoverExperiencePlanCard sessionId={session.id} stops={stops} timezone={airport.timezone} canStart={session.status === 'active' && !!canEdit} refreshKey={dataEpoch} onChanged={() => { void load(true); }} />
-        {/* Compass is the EXPLAINER, not an exploration affordance, so it sits
-            outside the block below and stays mounted in every posture. It moved
-            here from between the recommendations and the map only so that the
-            three exploration surfaces are contiguous and can be collapsed as
-            one; nothing about the panel itself changed. */}
-        <LayoverCompassCard sessionId={session.id} timezone={airport.timezone} onReplanned={() => { void load(true); }} />
+        /><LayoverExperiencePlanCard sessionId={session.id} stops={stops} timezone={airport.timezone} canStart={session.status === 'active' && !!canEdit} refreshKey={dataEpoch} onChanged={() => { void load(true); }} /></Chapter>
 
-        {explorationCollapsed ? (
-          <View style={styles.collapsedNotice} testID="layover-exploration-collapsed">
+        {/* §15.1 "every active landside plan must expose RETURN TO AIRPORT" —
+            directly under the plan it cancels. */}
+        <Chapter title={returnCardFirst ? undefined : 'The way back'}>{!returnCardFirst && returnCard}<LayoverJourneyCard journey={journey} status={session.status} tripId={session.tripId} timezone={airport.timezone} place={city ?? airport.iataCode} warned={warning.stands} />{/* the trip around this layover and the way back to it: below the return card in both postures. What must not be missed about its flights stands at the top of the page. */}</Chapter>
+
+        {explorationCollapsed ? (<><LayoverCrewLocationCard sessionId={session.id} timezone={airport.timezone} refreshKey={dataEpoch} only="mine" />{/* and while the crew is collapsed */}
+          <View style={lay.panel} testID="layover-exploration-collapsed">
             <Text style={styles.collapsedTitle} testID="layover-exploration-collapsed-title">
-              {overview.safeReturn?.returnState === 'CONNECTION_AT_RISK'
+              {over ? 'This layover is over' : backAtAirport ? 'You are back at the airport' : moment === 'left' ? 'Your departure time has passed' : overview.safeReturn?.returnState === 'CONNECTION_AT_RISK'
                 ? 'Your connection is at risk'
                 : "It's time to head back"}
             </Text>
-            <Text style={styles.collapsedBody}>
-              Ideas, the map and people nearby are collapsed while you return. The
-              return card above has your deadline.
+            <Text style={lay.body}>
+              {moment !== 'out' ? 'Ideas, the map and people nearby are put away.'
+                : 'Ideas, the map and people nearby are collapsed while you return. The return card above has your deadline.'}
             </Text>
-            <Pressable
-              style={styles.collapsedBtn}
+            <Pressable accessibilityRole="button"
+              style={press(lay.second)}
               onPress={() => setShowExploration(true)}
               testID="layover-exploration-show-anyway"
             >
-              <Text style={styles.collapsedBtnText}>Show them anyway</Text>
+              <Text style={lay.secondText}>Show them anyway</Text>
             </Pressable>
-          </View>
+          </View></>
         ) : (
           <View style={styles.exploration} testID="layover-exploration"><LayoverObjectiveIntentCard sessionId={session.id} places={recs} editable={session.status === 'active'} onChanged={() => { void load(true); }} />
             <LayoverCurrentPositionCard sessionId={session.id} recs={recs} timezone={airport?.timezone ?? null} enabled={!!canEdit} /><LayoverRecsSection
@@ -961,7 +1051,7 @@ export default function LayoverDashboardScreen() {
               shareBusy={shareBusy}
               presence={{ ...presence, count: presence.count || (overview.share.othersInCity ?? 0) }}
               buddies={buddies}
-              canEdit={!!canEdit}
+              canEdit={!!canEdit} canStop={sessionStatus === 'returning'}
               onToggleShare={handleToggleShare}
               onOpenBuddy={(b, context) => router.push({ pathname: '/(rent-a-buddy)/checkout', params: { buddyId: b.id, ...context } } as any)} intentsEnabled={overview.share.intentsEnabled === true} sessionId={id ?? null}
             /><LayoverMutualDiscoveryCard sessionId={session.id} refreshKey={dataEpoch} />{/* census-layover L130 — §14 L2 mutual discovery: a per-pair consent (3875). A SIBLING of the people section (its own read); draws nothing while the server's flag is off */}
@@ -1001,8 +1091,25 @@ export default function LayoverDashboardScreen() {
             /><LayoverCrewLocationCard sessionId={session.id} timezone={airport.timezone} refreshKey={dataEpoch} onRead={setCrewLoc} />{/* census-layover L132 — §14 L4 temporary location. A SIBLING of the crew section, never inside it (its own read would join the section's fetches); it draws nothing unless the server says the feature is on and this traveller is in a crew */}<LayoverCrewPlanCard sessionId={session.id} timezone={airport.timezone} refreshKey={dataEpoch} />{/* census-layover L134/L135 — §14.1 explicit split plans, certified against every member branch by the server (3872); a SIBLING, drawn only when the flag is on and this traveller is in a crew */}
           </View>
         )}
-      </ScrollView>
-      </KeyboardSafeScrollView>
+
+        {/* Compass is the EXPLAINER, not an exploration affordance, so it sits
+            outside the block above and stays mounted in every posture. */}
+        <LayoverCompassCard sessionId={session.id} timezone={airport.timezone} onReplanned={() => { void load(true); }} />
+
+        <Chapter title="At the airport"><AirportEssentialsCard countryCode={airport.countryCode} countryName={airport.country !== 'Unknown' ? airport.country : undefined} />
+
+        {/* §10 L82 — the traveller observation channel's submission surface.
+            Placed directly under the essentials because it answers the same
+            question ("what is this airport like right now") with the one kind
+            of evidence no feed in this tree carries: somebody standing in it. */}
+        <AirportConditionsCard sessionId={session.id} refreshKey={dataEpoch} /></Chapter>
+
+        {!flightFirst && flightChapter}
+
+        <Chapter><LayoverTimingEvidenceCard estimates={overview.estimates} /><LayoverDecisionRecordCard sessionId={session.id} snapshotId={overview.snapshotId} persisted={overview.persisted} engineVersion={overview.certification?.engineVersion ?? advice.engineVersion ?? null} timezone={airport.timezone} /></Chapter>
+        </View>
+      </KeyboardSafeView>
+
 
       {/* Sticky footer.
 
@@ -1016,41 +1123,60 @@ export default function LayoverDashboardScreen() {
           clock. It fires the screen's one abort controller, so the RETURN
           CONTRACT still appears in exactly one place: the card above, which is
           hoisted to the top in this very posture. */}
-      {canEdit && (
-        <View style={[styles.footer, { paddingBottom: insets.bottom + space.sm }]}>
-          {returnCardFirst ? (
+      {(canEdit || returning) && (
+        <View style={[styles.dock, { paddingBottom: insets.bottom + 12 }]} onLayout={(e) => setDockHeight(e.nativeEvent.layout.height)}>
+        <View style={[lay.column, styles.dockIn]}>
+          <View style={styles.dockTop}>
+            <Text style={styles.dockName} testID="layover-dock-hour">{dockWords.name}{' '}<Text style={styles.dockTime}>{inOnePiece(dockWords.at)}</Text></Text>
+            {canEdit ? <Pressable accessibilityRole="button" accessibilityLabel="End this layover" accessibilityState={{ busy: endBusy }}
+              style={press(styles.dockEnd, endBusy && lay.off)}
+              onPress={confirmEnd}
+              disabled={endBusy}
+              testID="layover-end-open"
+            >
+              <Text style={[lay.secondText, styles.onInkText]}>End</Text>
+            </Pressable> : null}
+          </View>
+          {dock.main || dock.side ? <View style={styles.dockRow}>{/* `dockButtons`: back at the airport nobody is sent there, and on the way back the directions stand alone */}
+          {dock.main === null ? null : dock.main === 'return' ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Return to airport now"
-              accessibilityState={{ disabled: returnAbort.busy }}
-              style={[styles.footerBtn, styles.footerReturn, returnAbort.busy && styles.footerBtnDim]}
+              accessibilityState={{ disabled: returnAbort.busy, busy: returnAbort.busy }}
+              style={press(lay.main, styles.dockMain, returnAbort.busy && lay.off)}
               onPress={returnAbort.run}
               disabled={returnAbort.busy}
               testID="layover-footer-return-now"
             >
               {returnAbort.busy
-                ? <ActivityIndicator size="small" color={color.signal} />
-                : <Plane size={17} color={color.signal} />}
-              <Text style={[styles.footerBtnText, { color: color.signal }]}>Return to airport</Text>
+                ? <ActivityIndicator size="small" color={brand.ink} />
+                : <Plane size={21} strokeWidth={2.4} color={brand.ink} style={styles.dockIcon} />}
+              <Text style={lay.mainText}>Return to airport</Text>
+            </Pressable>
+          ) : dock.main === 'directions' ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Directions to ${overview.airport.iataCode ?? 'the airport'}`} style={press(lay.main, styles.dockMain)} onPress={toAirport} testID="layover-footer-directions">
+              <Navigation size={21} strokeWidth={2.4} color={brand.ink} style={styles.dockIcon} />
+              <Text style={lay.mainText}>Directions</Text>
             </Pressable>
           ) : (
-            <Pressable
-              style={[styles.footerBtn, reminderBusy && styles.footerBtnDim]}
+            <Pressable accessibilityRole="button" accessibilityLabel={reminderStale ? 'Reminder out of date' : reminderSet ? 'Reminder set' : 'Remind me'} accessibilityState={{ busy: reminderBusy }}
+              style={press(lay.main, styles.dockMain, reminderSet && styles.dockSet, reminderBusy && lay.off)}
               onPress={handleReminder}
               disabled={reminderBusy}
               testID="layover-remind-me"
             >
-              {/* A stale reminder is NOT a set reminder. The green bell and the
+              {/* A stale reminder is NOT a set reminder. The ringing bell and the
                   words "Reminder set" were the screen's assertion that a
                   warning was in place, and it kept making it after the flight
-                  moved out from under it (census L265). */}
-              {overview.returnReminderAt && !reminderStale
-                ? <BellRing size={17} color={color.success} />
-                : <Bell size={17} color={reminderStale ? color.signal : color.ink} />}
-              <Text style={[styles.footerBtnText, reminderStale && { color: color.signal }]}>
+                  moved out from under it (census L265). A phone that may
+                  not warn has no reminder either, whatever the server keeps. */}
+              {reminderSet
+                ? <BellRing size={21} strokeWidth={2.4} color={brand.ink} style={styles.dockIcon} />
+                : <Bell size={21} strokeWidth={2.4} color={brand.ink} style={styles.dockIcon} />}
+              <Text style={lay.mainText}>
                 {reminderStale
                   ? 'Reminder out of date'
-                  : overview.returnReminderAt ? 'Reminder set' : 'Remind me'}
+                  : reminderSet ? 'Reminder set' : 'Remind me'}
               </Text>
             </Pressable>
           )}
@@ -1061,33 +1187,25 @@ export default function LayoverDashboardScreen() {
               traveller is — the app reads no location to do it. Keyed on the
               same certified `returnRoutePrimary` as the switch beside it; an
               airport with no coordinate keeps the old slot rather than guess. */}
-          {returnCardFirst && airportPoint ? (
+          {dock.side === null ? null : dock.side === 'directions' && airportPoint ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Directions to ${overview.airport.iataCode ?? 'the airport'}`}
-              style={styles.footerBtn}
-              onPress={() => openDirectionsTo(airportPoint.lat, airportPoint.lng)}
+              style={press(lay.second, styles.onInk, styles.dockSecond)}
+              onPress={toAirport}
               testID="layover-footer-directions"
             >
-              <Navigation size={17} color={color.signal} />
-              <Text style={[styles.footerBtnText, { color: color.signal }]}>Directions</Text>
+              <Navigation size={20} strokeWidth={2.2} color={brand.paper} style={styles.dockIcon} />
+              <Text style={[lay.secondText, styles.onInkText]}>Directions</Text>
             </Pressable>
           ) : (
-            <Pressable style={styles.footerBtn} onPress={handleTelegraph} testID="layover-footer-ask-locals">
-              <Send size={17} color={color.ink} />
-              <Text style={styles.footerBtnText}>Ask locals</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Ask locals" accessibilityState={{ busy: askBusy, disabled: askBusy }} disabled={askBusy} style={press(lay.second, styles.onInk, styles.dockSecond, askBusy && lay.off)} onPress={handleTelegraph} testID="layover-footer-ask-locals">
+              <Send size={20} strokeWidth={2.2} color={brand.paper} style={styles.dockIcon} />
+              <Text style={[lay.secondText, styles.onInkText]}>Ask locals</Text>
             </Pressable>
           )}
-          <Pressable
-            style={[styles.footerBtn, styles.footerEnd, endBusy && styles.footerBtnDim]}
-            onPress={confirmEnd}
-            disabled={endBusy}
-            testID="layover-end-open"
-          >
-            <Power size={17} color={color.signalDim} />
-            <Text style={[styles.footerBtnText, { color: color.signalDim }]}>End</Text>
-          </Pressable>
-        </View>
+          </View> : null}
+        </View></View>
       )}
 
       {/* §17.1 L165 — the explanation, in front of the OS dialog rather than
@@ -1098,7 +1216,7 @@ export default function LayoverDashboardScreen() {
         visible={notifRationaleOpen}
         title="Let us warn you when to head back"
         body={
-          `Your safe return time can move while you're out — a longer security queue, ` +
+          `Your safe return time can move while you're out: a longer security queue, ` +
           `traffic, or a flight change. A notification is the only way we can tell you ` +
           `once you've put your phone away. Your phone will ask next; we only use it for ` +
           `this layover's return warnings.`
@@ -1119,8 +1237,8 @@ export default function LayoverDashboardScreen() {
       />
 
       {toast && (
-        <View style={[styles.toast, { bottom: insets.bottom + (canEdit ? 108 : 24) }]}>
-          <Text style={styles.toastText}>{toast}</Text>
+        <View style={[styles.toast, { bottom: canEdit || returning ? dockHeight + 14 : insets.bottom + 24 }]}>
+          <Text style={styles.toastText} accessibilityLiveRegion="polite">{toast}</Text>
         </View>
       )}
     </View>
@@ -1128,53 +1246,64 @@ export default function LayoverDashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: color.paper },
-  topBar:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingBottom: space.sm, backgroundColor: color.paper },
-  backBtn:   { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  topTitle:  { ...t.heading, color: color.ink },
-  body:      { padding: space.lg, gap: space.md },
+  // The page is white; ink is what shows above it while it is pulled down.
+  container: { flex: 1, backgroundColor: brand.ink },
+  topBar:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8, backgroundColor: brand.ink },
+  backBtn:   { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.inkLine, alignItems: 'center', justifyContent: 'center' },
+  topTitle:  { ...voice.button, fontSize: 17, color: brand.paper }, over: { position: 'absolute', left: 0, right: 0, zIndex: 10, maxHeight: '75%' }, overBody: { paddingHorizontal: GUTTER, paddingVertical: 8 },
+  topEnd:    { width: avatar.s44 },
+  scroll:    { backgroundColor: brand.ink },
+  body:      { flexGrow: 1, backgroundColor: brand.paper },
+  sky:       { backgroundColor: brand.ink },
+  signs:     { paddingHorizontal: GUTTER, gap: 12 },
+  page:      { paddingHorizontal: GUTTER, paddingTop: 12, gap: 40 },
+  exploration: { gap: 40 },
 
-  centerFill:{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paper, padding: space.xl, gap: space.sm }, failureScroll: { flex: 1, backgroundColor: color.paper }, failureContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.sm }, offlineMap: { alignSelf: 'stretch', marginTop: space.sm }, /* census-layover L126: the failure screen scrolls, because the offline map makes it taller than a phone */
-  centerTitle:{ ...t.heading, color: color.ink },
-  centerText:{ ...t.small, color: color.mute, textAlign: 'center' },
-  retryBtn:  { backgroundColor: color.ink, borderRadius: radius.md, paddingHorizontal: space.xl, paddingVertical: space.md, marginTop: space.md },
-  retryBtnText: { ...t.bodyStrong, color: color.onInk },
-  // census L150 — the persisted deadline on the failure screen. Bordered in the
-  // warning tone because a last-certified time IS a caveat, not because
-  // anything went wrong that the traveller caused.
-  cachedDeadline:      { marginTop: space.md, alignSelf: 'stretch', backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: 2 },
-  cachedDeadlineLabel: { ...t.stamp, color: color.mute, textTransform: 'uppercase' },
-  cachedDeadlineTime:  { ...t.title, color: color.ink },
-  cachedDeadlineStale: { ...t.small, color: color.warn, fontWeight: '700', marginTop: 4 },
-  backLink:  { padding: space.sm },
-  backLinkText: { ...t.small, color: color.mute, textDecorationLine: 'underline' },
+  centerFill:{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink, padding: 24, gap: 18 },
+  loadingText: { ...voice.card, color: brand.paper, textAlign: 'center' },
+  // The failure screen scrolls, because the offline map makes it taller than a phone (census-layover L126).
+  failureScroll: { flex: 1, backgroundColor: brand.ink }, failureContent: { flexGrow: 1, backgroundColor: brand.paper, paddingBottom: 40 }, offlineMap: { alignSelf: 'stretch' },
+  failTop:   { backgroundColor: brand.ink, borderBottomLeftRadius: corner.card + 8, borderBottomRightRadius: corner.card + 8 },
+  failWords: { paddingHorizontal: GUTTER, paddingBottom: 28, gap: 14 },
+  failTitle: { ...displayText(36), color: brand.paper },
+  failText:  { fontSize: 17, lineHeight: 24, letterSpacing: -0.25, color: brand.paper },
+  failBody:  { paddingHorizontal: GUTTER, paddingTop: 20, gap: 14 },
+  // census L150 — the persisted deadline on the failure screen: the largest
+  // thing on it, and its age in the orange band under it.
+  cachedDeadline:      { gap: 4, marginTop: 10 },
+  cachedDeadlineLabel: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.onInk },
+  cachedDeadlineTime:  { ...displayText(60), color: brand.accent, marginBottom: 10 }, passed: { fontSize: 20, lineHeight: 26, fontWeight: '800', letterSpacing: -0.45, color: brand.paper, marginBottom: 12 },
 
-  footerReturn: { backgroundColor: 'rgba(255,77,46,0.10)', borderRadius: radius.md },
-  endedBanner: { backgroundColor: 'rgba(200,133,26,0.12)', borderRadius: radius.md, padding: space.md },
-  endedText: { ...t.small, color: color.warn, fontWeight: '600' },
+  endedBanner: { backgroundColor: brand.inkLine, borderRadius: corner.card, padding: 20, gap: 16, marginTop: 8 },
+  endedText: { fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: brand.paper },
+  collapsedTitle: { ...voice.card, color: brand.ink },
 
-  // §13 L120/L141 — the exploration block and the notice that stands in its
-  // place. The wrapper repeats the ScrollView's own `gap` so that collapsing
-  // three siblings into one child does not change the spacing between them.
-  exploration:     { gap: space.md },
-  collapsedNotice: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.xs },
-  collapsedTitle:  { ...t.body, color: color.ink, fontWeight: '700' },
-  collapsedBody:   { ...t.small, color: color.mute },
-  collapsedBtn:    { alignSelf: 'flex-start', paddingVertical: space.xs, paddingHorizontal: space.sm, borderRadius: radius.sm, backgroundColor: color.haze },
-  collapsedBtnText:{ ...t.small, color: color.ink, fontWeight: '600' },
+  // Secondary buttons on ink.
+  onInk:     { backgroundColor: brand.inkLine },
+  onInkText: { color: brand.paper },
 
-  footer:    { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md, backgroundColor: color.paper, borderTopWidth: 1, borderTopColor: color.haze },
-  footerBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md },
-  footerEnd: { borderColor: 'rgba(255,77,46,0.35)' },
-  footerBtnDim: { opacity: 0.55 },
-  footerBtnText: { ...t.small, fontWeight: '700', color: color.ink },
+  // The way back stays in sight: its hour above the buttons, whatever part of the page is being read.
+  dock:      { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 12, backgroundColor: brand.ink, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, borderWidth: 1, borderBottomWidth: 0, borderColor: brand.inkLine },
+  dockIn:    { paddingHorizontal: GUTTER, gap: 10 },
+  dockTop:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  dockName:  { flex: 1, fontSize: 15, lineHeight: 28, fontWeight: '700', letterSpacing: -0.25, color: brand.onInk },
+  dockTime:  { fontSize: 24, fontWeight: '900', letterSpacing: -0.9, color: brand.accent, fontVariant: ['tabular-nums'] },
+  dockEnd:   { minHeight: 44, minWidth: 64, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.inkLine },
+  dockRow:   { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, dockIcon: { flexShrink: 0 }, // both on one row of the smallest phone; in large print the second takes a row of its own
+  dockMain:  { flexGrow: 4, flexShrink: 1, flexBasis: 128, minHeight: 54, gap: 7, paddingHorizontal: 9, paddingVertical: 12 },
+  dockSet:   { backgroundColor: brand.paper },
+  dockSecond:{ flexGrow: 1, flexShrink: 0, minHeight: 54, gap: 7, borderRadius: 27, paddingHorizontal: 10 },
 
-  driftCard:  { backgroundColor: '#FFF4E5', borderRadius: radius.md, padding: space.md, marginHorizontal: space.xl, marginBottom: space.md, gap: 4 },
-  driftTitle: { ...t.small, fontWeight: '700', color: color.ink },
-  driftBody:  { ...t.small, color: color.mute },
-  endedAction: { fontWeight: '700', marginTop: space.xs }, // census-layover L275
-  toast:     { position: 'absolute', left: space.xl, right: space.xl, backgroundColor: color.ink, borderRadius: radius.md, padding: space.md, alignItems: 'center' },
-  toastText: { ...t.small, color: color.onInk, fontWeight: '600' },
+  driftCard:  { ...lay.alarm, borderRadius: corner.tile, padding: 18, gap: 4, marginBottom: 14 },
+  driftTitle: { ...voice.card, color: brand.ink },
+  driftBody:  { ...lay.noticeText, flex: undefined },
+  first:      { gap: 12 },
+  alerts:     { ...lay.panel, gap: 14 },
+  alertsRow:  { flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
+  alertsText: { flex: 1, fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.ink },
+
+  toast:     { position: 'absolute', alignSelf: 'center', width: '88%', maxWidth: 480, backgroundColor: brand.paper, borderRadius: 24, paddingHorizontal: 20, paddingVertical: 15, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.28, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 10 },
+  toastText: { ...voice.button, color: brand.ink, textAlign: 'center' },
 });
 
 // census-layover L275 — the postcard half of §25. Imported at the TAIL so no cited line moves; ESM hoists imports.
@@ -1182,7 +1311,7 @@ const styles = StyleSheet.create({
 // the postcard is handed to Passport by route, with the layover id only.
 import { layoverPostcardOffered, layoverPostcardHref } from '../../src/components/layover/layoverPostcard';
 // census-layover L148/L149/L231 — §15.2 disruption reporting. Imported at the TAIL so no cited line moves; ESM hoists imports.
-import { LayoverDisruptionCard } from '../../src/components/layover/LayoverDisruptionCard';
+import { LayoverDisruptionCard } from '../../src/components/layover/LayoverDisruptionCard'; import { flightRecord, overviewDisruptionOf } from '../../src/components/layover/layoverDisruptionView.ts'; import { clockWithDay, dayAhead, tripHasOldFlight } from '../../src/components/layover/layoverNewFlight.ts'; import { LayoverFlightNews, type NewsGround } from '../../src/components/layover/LayoverFlightNews.tsx'; import { goToPart } from '../../src/components/layover/goToPart.ts';
 // census-layover L189/L191 — Portava's stored record of the answer, explained and re-checked. Imported at the TAIL so no cited line moves; ESM hoists imports.
 import { LayoverDecisionRecordCard } from '../../src/components/layover/LayoverDecisionRecordCard';
 
@@ -1194,5 +1323,19 @@ import { LayoverObjectiveIntentCard } from '../../src/components/layover/Layover
 import { LayoverTimingEvidenceCard } from '../../src/components/layover/LayoverTimingEvidenceCard.tsx';
 import { LayoverCurrentPositionCard } from '../../src/components/layover/LayoverCurrentPositionCard.tsx';
 import { LayoverAnswerChangesCard } from '../../src/components/layover/LayoverAnswerChangesCard.tsx';
-import { LayoverReentryCard } from '../../src/components/layover/LayoverReentryCard.tsx';
+import { LayoverReentryCard } from '../../src/components/layover/LayoverReentryCard.tsx'; import { LayoverJourneyCard } from '../../src/components/layover/LayoverJourneyCard.tsx'; import { useFlightWarning } from '../../src/components/layover/LayoverFlightWarning.tsx'; import { useLayoverJourney } from '../../src/features/trips/layover/useLayoverJourney.ts';
 import { candidateFeasibilityByRecId } from '../../src/components/layover/layoverServedContract.ts';
+
+import { clearLayoverOfflineStorage, layoverAccountRevision } from '../../src/lib/layoverOfflineStorage.ts'; import { useAccountKey } from '../../src/hooks/useAccountKey.ts';
+
+// Persist the same certified schedule on pull, resume, polling and disruption.
+// Keep the server's timestamps. Never attach geometry from a different answer.
+function cachePlan(id: string, overview: LayoverOverview, map: RoutedMapData | null) {
+  const snapshot = comparableOverviewSnapshotId(overview);
+  void cacheCertifiedPlan(id, overview.offlineBundle, overview.safeEnvelope ?? null, {
+    usableMinutes: overview.window.usableMinutes,
+    departureTime: overview.session.departureTime,
+    boardingTime: overview.session.boardingTime ?? null,
+  }, map && (!snapshot || snapshot === map.snapshotId)
+    ? routedMapForPlan(map, overview.stops.map(s => s.recommendationId)) : null);
+}

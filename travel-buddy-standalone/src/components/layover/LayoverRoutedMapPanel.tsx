@@ -1,10 +1,10 @@
 import React, { useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts'; import { color } from '../../theme/tokens.ts'; import { lay, Notice } from './layoverKit.tsx';
 import { projectRoutedPoint, routedMapState, routingTermsExist, type RoutedMapData, type RoutedReturnContract } from '../../lib/layoverRoutedMap.ts';
 import type { AbortReturnRoute } from '../../services/layover.ts';
-import { fmtClock } from './layoverFormat.ts';
+import { fmtClock, legMinutesWords, travelModeWords } from './layoverFormat.ts';
 
 const SIZE = 240;
 export function LayoverRoutedMapPanel({ data, currentSnapshotId, selectedRecommendationIds = [], timezone, nowMs, offline = false, budgetActive = false, abortRoute }: {
@@ -24,27 +24,27 @@ export function LayoverRoutedMapPanel({ data, currentSnapshotId, selectedRecomme
   const selected = [...selectedRecommendationIds].reverse().map(id => data?.cards.find(c => c.id === id)).find(Boolean);
   const route = !budgetActive && state !== 'superseded' && data?.snapshotId && selected && routingTermsExist(selected.routing) ? selected.routing.returnContract : null;
   const missingSectors = envelope?.sectors.filter(s => !s.measured).length ?? 0;
-  return <View style={styles.box} testID="layover-routed-map-panel">
-    <Text style={styles.heading}>Measured route area</Text>{envelope?.displayPolicy === 'google_map_only' ? <Text style={styles.note}>Google Maps route geometry appears on the Google map above when available.</Text> : null}
-    {offline ? <Text style={styles.note}>OFFLINE — saved routes and deadlines; conditions may have changed.</Text> : null}
-    {state === 'stale' ? <Text style={styles.warning}>STALE — these routes have expired. Refresh before relying on their timing.</Text> : null}
-    {state === 'superseded' ? <Text style={styles.warning}>The plan has changed. Refresh to see routes for the current plan.</Text> : null}
-    {budgetActive ? <Text style={styles.note}>The routed area has not been measured for this budget. The stop bands below are the server’s simulation.</Text>
-      : state === 'unavailable' ? <Text style={styles.note}>The routed area could not be measured right now.</Text> : null}
+  return <View style={lay.panel} testID="layover-routed-map-panel">
+    <Text style={styles.heading}>Measured route area</Text>{envelope?.displayPolicy === 'google_map_only' ? <Text style={styles.note}>The route is drawn on the Google map above when there is one.</Text> : null}
+    {offline ? <Notice alarm>OFFLINE: saved routes and deadlines. Conditions may have changed.</Notice> : null}
+    {state === 'stale' ? <Notice alarm>OUT OF DATE: these routes have expired. Refresh before you rely on their times.</Notice> : null}
+    {state === 'superseded' ? <Notice>The plan has changed. Refresh to see routes for the current plan.</Notice> : null}
+    {budgetActive ? <Text style={styles.note}>This area was not measured for the time you chose. How well each stop below fits is what Rumazi worked out for it.</Text>
+      : state === 'unavailable' ? <Text style={styles.note}>This area could not be measured right now.</Text> : null}
     {draw ? <>
-      <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} accessibilityLabel="Routed points around the airport; connected outline does not certify its interior">
+      <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} accessible accessibilityRole="image" accessibilityLabel="Measured points around the airport. Nothing is confirmed for what lies between them">
         {envelope.outerBound ? <Circle cx={SIZE / 2} cy={SIZE / 2} r={envelope.outerBound.radiusMetres / scale} stroke={color.faint} strokeDasharray="2 5" fill="none" testID="layover-routed-outer-bound" /> : null}
-        <Line x1={SIZE / 2} y1={6} x2={SIZE / 2} y2={SIZE - 6} stroke={color.haze} />
-        <Line x1={6} y1={SIZE / 2} x2={SIZE - 6} y2={SIZE / 2} stroke={color.haze} />
-        <Polyline points={outline} stroke={state === 'stale' ? color.mute : color.deep} strokeWidth={2} strokeDasharray="5 4" fill="none" testID="layover-routed-outline" />
+        <Line x1={SIZE / 2} y1={6} x2={SIZE / 2} y2={SIZE - 6} stroke="#DFE0E5" />
+        <Line x1={6} y1={SIZE / 2} x2={SIZE - 6} y2={SIZE / 2} stroke="#DFE0E5" />
+        <Polyline points={outline} stroke={state === 'stale' ? color.mute : brand.ink} strokeWidth={2} strokeDasharray="5 4" fill="none" testID="layover-routed-outline" />
         <Circle cx={SIZE / 2} cy={SIZE / 2} r={5} fill={color.ink} />
         {envelope.members.map(m => { const at = projection(m.point); return <Circle key={m.key} cx={at.x} cy={at.y} r={5} fill={state === 'stale' ? color.mute : m.band === 'SAFE' ? color.success : color.warn} testID={`layover-routed-point-${m.band}-${m.key}`} />; })}
         {envelope.excluded.map(m => { const at = projection(m.point); return <Circle key={m.key} cx={at.x} cy={at.y} r={5} stroke={m.band === 'BLOCKED' ? color.warn : color.mute} strokeWidth={2} fill="none" testID={`layover-routed-point-${m.band}-${m.key}`} />; })}
       </Svg>
-      <Text style={styles.note}>North is up · airport at centre · {Math.round(scale * 10)} m per 10 px.</Text>
-      <Text style={styles.note}>SAFE / TIGHT apply only to the measured points. Polygon interior has not been certified. {missingSectors} sectors have no measured point.</Text>
-      {envelope.outerBound ? <Text style={styles.note}>Dotted circle: straight-line lower-bound exclusion limit. Being inside it does not establish a route.</Text> : null}
-      {envelope.excluded.map(m => <Text key={m.key} style={styles.warning} testID={`layover-routed-exclusion-${m.key}`}>{m.band === 'BLOCKED' ? 'Unavailable' : 'Unmeasured'} — {m.reason ?? 'The route could not be measured right now.'}</Text>)}
+      <Text style={styles.note}>North is up, and the airport is in the middle. The picture is about {Math.max(1, Math.round((scale * SIZE) / 1000))} km wide.</Text>
+      <Text style={styles.note}>{state === 'stale' ? '' : 'Green points fit into your time, and orange ones only just. '}This is only about the measured points. Nothing is confirmed for what lies between them.{missingSectors === 0 ? '' : missingSectors === 1 ? ' On one side of the airport nothing was measured.' : ` On ${missingSectors} sides of the airport nothing was measured.`}</Text>
+      {envelope.outerBound ? <Text style={styles.note}>Dotted circle: nothing outside it can be reached in time. Being inside it does not mean that there is a route.</Text> : null}
+      {envelope.excluded.map(m => <Text key={m.key} style={styles.warning} testID={`layover-routed-exclusion-${m.key}`}>{m.band === 'BLOCKED' ? 'Unavailable' : 'Unmeasured'}: {m.reason ?? 'The route could not be measured right now.'}</Text>)}
     </> : null}
     {abortRoute ? <RoutedReturnItinerary contract={{ hardReturnBy: abortRoute.hardReturnBy, leaveBy: abortRoute.leaveBy, route: abortRoute }} timezone={timezone} expiresAt={abortRoute.expiresAt} nowMs={nowMs} late={!abortRoute.canMeetDeadline} />
       : route ? <RoutedReturnItinerary contract={route} timezone={timezone} expiresAt={selected!.routing.expiresAt} nowMs={nowMs} />
@@ -60,14 +60,14 @@ export function RoutedReturnItinerary({ contract, timezone, expiresAt, nowMs, la
   return <View style={styles.returnBox} testID="layover-routed-return-itinerary">
     <Text style={styles.heading}>Return to the airport</Text>
     <Text style={styles.note}>Allow {route.conservativeMinutes} min for the return ({route.minutes} min measured).</Text>
-    <Text style={styles.note}>Leave by {fmtClock(contract.leaveBy, timezone)} · airport by {fmtClock(contract.hardReturnBy, timezone)}.</Text>
-    <Text style={styles.note}>Route forecast for {fmtClock(route.departAt, timezone)}: {route.conveyances.map(l => `${l.mode} ${l.minutes} min`).join(' → ') || `${route.mode} ${route.minutes} min`} → airport.</Text>
-    {stale ? <Text style={styles.warning}>Return timing is stale; this is the last saved route.</Text> : null}
-    {late ? <Text style={styles.warning}>This route does not meet the return deadline.</Text> : null}
+    <Text style={lay.lead}>Leave by {fmtClock(contract.leaveBy, timezone)} · airport by {fmtClock(contract.hardReturnBy, timezone)}.</Text>
+    <Text style={styles.note}>Route if you leave at {fmtClock(route.departAt, timezone)}: {route.conveyances.map(l => `${travelModeWords(l.mode)} ${legMinutesWords(l)}`).join(', then ') || `${travelModeWords(route.mode)} ${route.minutes} min`}, then the airport.</Text>
+    {stale ? <Notice alarm>The times of this way back are out of date. This is the last saved route.</Notice> : null}
+    {late ? <Notice alarm>This route does not meet the return deadline.</Notice> : null}
   </View>;
 }
 const styles = StyleSheet.create({
-  box: { gap: space.sm, paddingVertical: space.sm }, heading: { ...t.small, fontWeight: '700', color: color.ink },
-  note: { ...t.small, color: color.mute }, warning: { ...t.small, color: color.warn },
-  returnBox: { borderTopWidth: 1, borderTopColor: color.haze, paddingTop: space.sm, gap: 4 },
+  heading: { ...lay.title, flex: undefined },
+  note: lay.body, warning: lay.warn,
+  returnBox: { ...lay.inset, gap: 8, marginTop: 4 },
 });

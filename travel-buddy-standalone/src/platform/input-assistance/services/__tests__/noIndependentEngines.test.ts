@@ -134,8 +134,8 @@ const KNOWN_ENGINES: Readonly<Record<string, string>> = {
 const NOT_ENGINE_CEILING = 10;
 const NOT_ENGINES: Readonly<Record<string, { reason: string; timers: readonly RegExp[] }>> = {
   'app/(rent-a-buddy)/index.tsx': {
-    reason: 'The city is set only by GlobalPlacePicker onSelect (a picked Place), never by keystrokes; the timers debounce the launch-status and top-buddies lookups for the picked city.',
-    timers: [/getLaunchStatus\(city\.trim\(\)\)/, /loadTopBuddies\(city\)/],
+    reason: 'The city is set only by GlobalPlacePicker onSelect (a picked Place), never by keystrokes; the timer debounces the launch-status lookup for the picked city.',
+    timers: [/getLaunchStatus\(city\.trim\(\)\)/],
   },
   'app/(tabs)/_layout.tsx': {
     reason: 'Warms the discovery counts cache 300 ms after landing on an adjacent tab; driven by the route and the active city, not typed text.',
@@ -154,12 +154,8 @@ const NOT_ENGINES: Readonly<Record<string, { reason: string; timers: readonly Re
     timers: [/getPlaceLiveStatusCached\(name, anchor\)/],
   },
   'src/components/discovery/PlaceCard.tsx': {
-    reason: 'Live open-now pill (600 ms viewport delay) and the deferred saved-count badge (800 ms) for a rendered card, keyed on the place id.',
-    timers: [/getPlaceLiveStatusCached\(place\.name, anchor\)/, /getSavedListIds\(place\.id\)/],
-  },
-  'src/components/safeReturn/SafeReturnSetupSheet.tsx': {
-    reason: 'After a slow session pre-check, lingers then opens the form fail-open and loads contacts once; a timeout, not a keystroke loop.',
-    timers: [/runContactLoad\(/],
+    reason: 'Live open-now pill (600 ms viewport delay) for a rendered card, keyed on the place id; the saved-count badge now passes a named refresh, not an engine body.',
+    timers: [/getPlaceLiveStatusCached\(place\.name, anchor\)/],
   },
   'src/context/CallContext.tsx': {
     reason: 'Ring timeout: ends an unanswered call after ringTimeoutMs; driven by call state, not typed text.',

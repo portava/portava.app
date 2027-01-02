@@ -3,29 +3,40 @@
  * is not NORMAL. census-trips TR318, TR320–TR328.
  *
  * The traveller names the problem in the server's vocabulary; the server
- * answers with a plan — steps, who does each, where to escalate and when —
- * and says whether the disruption was declared. The card renders the plan
- * as given and the declaration line in the server's words: with the kernel
- * off it reads "not declared", never a claim.
+ * answers with a plan — steps, whom to contact and when — and says whether
+ * the trip shows the problem to the crew. The card never claims that when the
+ * server did not say so.
+ *
+ * The emergency numbers do not wait for that plan: their button is there
+ * before a problem is chosen, while the plan loads and when none comes.
  */
 import React, { useCallback, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
 import { LifeBuoy, CloudOff } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { requestRescue, declaredLine, RESCUE_PROBLEMS, PROBLEM_LABEL, type RescueProblem, type RescueResult } from './tripRescue.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
+import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
+import { endSafeReturnCheck } from '../../../components/safeReturn/useSafeReturnSetup.ts'; // iOS loses its form beside another sheet
+import { closeThenRun } from '../../../lib/deferredNavigate.ts';
+import { requestRescue, declaredLine, escalationLine, RESCUE_PROBLEMS, PROBLEM_LABEL, type RescueProblem, type RescueResult } from './tripRescue.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
   tripId: string;
   /** The §17.2 mode from the Today projection; the entry renders only when it is not NORMAL. */
   attentionMode: string | null;
+  /** Opens the trip's chat. Without it the card has no button for it. */
+  onOpenChat?: () => void;
+  /** Opens the Safe Return form; absent while one is running, whose card is on this page. */
+  onStartSafeReturn?: () => void;
   /** Test seam — the real requester by default. */
   request?: typeof requestRescue;
 }
 
-export function TripRescueEntry({ tripId, attentionMode, request = requestRescue }: Props) {
+export function TripRescueEntry({ tripId, attentionMode, onOpenChat, onStartSafeReturn, request = requestRescue }: Props) {
   const [chosen, setChosen] = useState<RescueProblem | null>(null);
   const [result, setResult] = useState<RescueResult | 'pending' | null>(null);
+  const [numbersOpen, setNumbersOpen] = useState(false);
 
   const ask = useCallback(async (p: RescueProblem) => {
     setChosen(p); setResult('pending');
@@ -35,62 +46,90 @@ export function TripRescueEntry({ tripId, attentionMode, request = requestRescue
 
   if (!attentionMode || attentionMode === 'NORMAL') return null;
 
+  const button = (label: string, onPress: () => void, testID: string, main = false) => (
+    <Pressable onPress={onPress} style={({ pressed }) => [s.button, main && s.buttonMain, pressed && s.pressed]} testID={testID} accessibilityRole="button">
+      <Text style={[s.buttonText, main && s.buttonMainText]}>{label}</Text>
+    </Pressable>
+  );
+  const plan = result && result !== 'pending' && result.state === 'ok' ? result.response.plan : null;
+
   return (
     <View style={[s.wrap, s.wrapAlarm]} testID="trip-rescue-entry">
       <View style={s.row}>
-        <LifeBuoy size={16} color={color.signal} />
+        <LifeBuoy size={26} strokeWidth={2.2} color={brand.strong} />
         <View style={{ flex: 1 }}>
-          <Text style={[s.title, { color: color.signalStrong }]}>Need help right now?</Text>
-          <Text style={s.detail}>Name the problem and get a plan: who does what, and where to escalate.</Text>
+          <Text accessibilityRole="header" style={s.title}>Need help right now?</Text>
+          <Text style={s.detail}>Choose what happened and see what to do next.</Text>
         </View>
+      </View>
+      <View style={s.buttons}>
+        {button('Emergency numbers', () => { endSafeReturnCheck(); setNumbersOpen(true); }, 'trip-rescue-numbers', true)}
+        {onOpenChat ? button('Write to your crew', onOpenChat, 'trip-rescue-chat') : null}
+        {onStartSafeReturn && (plan?.safeReturn === 'attach' || plan?.safeReturn === 'offer') ? button('Start Safe Return', onStartSafeReturn, 'trip-rescue-safe-return') : null}
       </View>
       {result === null ? (
         <View style={s.buttons}>
           {RESCUE_PROBLEMS.map((p) => (
-            <Pressable key={p} onPress={() => void ask(p)} style={s.button} testID={`trip-rescue-problem-${p}`} accessibilityRole="button">
+            <Pressable key={p} onPress={() => void ask(p)} style={({ pressed }) => [s.button, pressed && s.pressed]} testID={`trip-rescue-problem-${p}`} accessibilityRole="button">
               <Text style={s.buttonText}>{PROBLEM_LABEL[p]}</Text>
             </Pressable>
           ))}
         </View>
       ) : result === 'pending' ? (
-        <ActivityIndicator size="small" color={color.signal} style={{ margin: space.md }} />
+        <ActivityIndicator size="small" color={brand.ink} style={s.waiting} />
       ) : result.state === 'off' ? (
-        <Text style={[s.detail, s.pad]} testID="trip-rescue-off">Rescue plans are not available here.</Text>
+        <Text style={[s.detail, s.pad]} testID="trip-rescue-off">Advice for this is not available here. Use the emergency numbers if you are not safe.</Text>
       ) : result.state === 'unavailable' ? (
         <View style={[s.row]} testID="trip-rescue-unavailable">
-          <CloudOff size={14} color={color.mute} />
-          <Text style={s.detail}>Could not get a plan: {result.detail}. Call local emergency services if you are unsafe.</Text>
+          <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
+          <Text style={s.detail}>We could not load the advice. If you are not safe, call the local emergency number. {errorCopy(result.detail, '')}</Text>
         </View>
       ) : (
         <View style={s.plan} testID="trip-rescue-plan">
-          <Text style={s.planTitle}>{chosen ? PROBLEM_LABEL[chosen] : result.response.plan.problem} — {result.response.plan.severity}</Text>
+          <Text style={s.planTitle}>{chosen ? PROBLEM_LABEL[chosen] : 'What to do'}</Text>
           {result.response.plan.steps.map((st) => (
-            <Text key={st.order} style={s.step}>{st.order}. {st.action} <Text style={s.who}>({st.who})</Text> — {st.detail}</Text>
+            <View key={st.order}>
+              <Text style={s.step}>{st.order}. {st.action}</Text>
+              <Text style={s.who}>{st.detail}</Text>
+            </View>
           ))}
           {result.response.plan.escalation.map((e, i) => (
-            <Text key={`${e.to}-${i}`} style={s.detail}>Escalate to {e.to.replace(/_/g, ' ')} {e.when.replace(/_/g, ' ')}: {e.why}</Text>
+            <Text key={`${e.to}-${i}`} style={s.step}>{escalationLine(e)}</Text>
           ))}
-          <Text style={[s.detail, result.response.declared.ok ? { color: color.success } : { color: color.warn }]} testID="trip-rescue-declared">
+          <Text style={[s.detail, !result.response.declared.ok && s.notNoted]} testID="trip-rescue-declared">
             {declaredLine(result.response)}
           </Text>
         </View>
       )}
+      {result !== null && result !== 'pending' ? (
+        <View style={s.buttons}>
+          {result.state === 'unavailable' && chosen ? button('Try again', () => void ask(chosen), 'trip-rescue-retry') : null}
+          {button('Something else happened', () => { setChosen(null); setResult(null); }, 'trip-rescue-back')}
+        </View>
+      ) : null}
+      <EmergencyHelpSheet visible={numbersOpen} onClose={() => setNumbersOpen(false)} tripId={tripId}
+        onContactTripCrew={onOpenChat ? () => closeThenRun(() => setNumbersOpen(false), onOpenChat) : undefined} />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden' },
-  wrapAlarm: { borderColor: color.signal },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  pad: { paddingHorizontal: space.lg, paddingBottom: space.md },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
-  button: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal },
-  buttonText: { ...t.small, color: color.ink },
-  plan: { paddingHorizontal: space.lg, paddingBottom: space.md, gap: space.xs },
-  planTitle: { ...t.small, fontWeight: '600', color: color.ink },
-  step: { ...t.small, color: color.ink },
-  who: { ...t.stamp, color: color.mute },
+  wrap: { ...tripCard.wrap, marginTop: 14, paddingVertical: 14 },
+  wrapAlarm: tripCard.wrapAlarm,
+  row: tripCard.row,
+  title: { ...voice.card, color: brand.ink },
+  detail: { ...tripCard.body, marginTop: 3, flexShrink: 1 },
+  notNoted: { color: brand.strong },
+  pad: tripCard.pad,
+  buttons: { ...tripCard.buttons, marginTop: 0, paddingHorizontal: 20, paddingVertical: 6 },
+  button: { maxWidth: '100%', ...tripCard.button, minHeight: 48, borderRadius: 24 },
+  buttonMain: { backgroundColor: brand.ink },
+  buttonMainText: { color: brand.paper },
+  buttonText: tripCard.buttonText,
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  waiting: { alignSelf: 'flex-start', marginHorizontal: 20, marginVertical: 14 },
+  plan: { paddingHorizontal: 20, paddingVertical: 10, gap: 12 },
+  planTitle: { ...voice.card, color: brand.ink },
+  step: tripCard.title,
+  who: { ...tripCard.body, marginTop: 2 },
 });

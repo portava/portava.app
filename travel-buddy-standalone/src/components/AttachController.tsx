@@ -1,13 +1,15 @@
 import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
 import { router } from 'expo-router';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
-import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, StyleSheet, Animated } from 'react-native';
+import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Animated } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Check, Plus, Search, MapPin } from 'lucide-react-native';
+import { Check, Plus, Search, MapPin } from 'lucide-react-native';
 import type { AttachSource, AttachTarget, AttachTargetType } from '../types/models.ts';
 import { useAttachments } from '../context/AttachmentStore.tsx';
 import { attachTripTargets, attachPlanTargets, TRIP_GROUP_LABEL, PLAN_GROUP_LABEL } from '../data/attachTargets.ts';
-import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts';
+import { radius, space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { SheetHead, choice, field, people, sheet } from './ui/formKit.tsx';
 
 /**
  * Attach controller. Wrap the app once; any card calls useAttach().open(source, kind)
@@ -58,7 +60,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
       setOpen(false);
       showToast(`Added to ${target.title}`);
     } catch {
-      setError('Couldn’t add — please try again.');
+      setError('Couldn’t add. Please try again.');
     } finally {
       setBusyId(null);
     }
@@ -69,22 +71,16 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
       {children}
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <Pressable style={s.backdrop} onPress={() => setOpen(false)} />
-        <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-          <View style={s.grab} />
-          <View style={s.head}>
-            <Text style={s.title}>{kind === 'trip' ? 'Add to Trip' : 'Add to Plan'}</Text>
-            <View style={{ flex: 1 }} />
-            <Pressable onPress={() => setOpen(false)} hitSlop={layout.hitSlop} style={s.x}><X size={18} color={color.ink} /></Pressable>
-          </View>
+        <Pressable accessible={false} style={sheet.shade} onPress={() => setOpen(false)} />
+        <View style={[sheet.body, s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
+          <SheetHead title={kind === 'trip' ? 'Add to Trip' : 'Add to Plan'} onClose={() => setOpen(false)} closeLabel="Close" />
 
           {/* item preview */}
           {source ? (
             <View style={s.preview}>
-              <View style={s.previewThumb} />
               <View style={{ flex: 1 }}>
-                <Text style={s.previewTitle} numberOfLines={1}>{source.title}</Text>
-                <Text style={s.previewMeta} numberOfLines={1}>
+                <Text style={people.name} numberOfLines={1}>{source.title}</Text>
+                <Text style={people.more} numberOfLines={1}>
                   {[source.category, source.city].filter(Boolean).join(' · ') || 'Item'}
                 </Text>
               </View>
@@ -93,31 +89,31 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
 
           {/* search */}
           {targets.length > 4 ? (
-            <View style={s.search}>
-              <Search size={16} color={color.faint} />
-              <Text style={s.searchPlaceholder}>{query || `Search ${kind === 'trip' ? 'trips' : 'plans'}…`}</Text>
+            <View style={[field.box, field.row]}>
+              <Search size={20} strokeWidth={2.4} color={brand.ink} />
+              <Text style={[field.text, field.empty]}>{query || `Search ${kind === 'trip' ? 'trips' : 'plans'}…`}</Text>
             </View>
           ) : null}
 
-          {error ? <Text style={s.error}>{error}</Text> : null}
+          {error ? <Text style={field.error}>{error}</Text> : null}
 
           <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: space.sm }}>
             {groups.map((grp) => (
               <View key={grp} style={{ gap: space.xs }}>
-                <Text style={s.groupLabel}>{groupLabel[grp] ?? grp}</Text>
+                <Text style={people.section}>{groupLabel[grp] ?? grp}</Text>
                 {filtered.filter((tg) => tg.group === grp).map((target) => {
                   const already = source ? isAttached(source.id, target.id) : false;
                   const busy = busyId === target.id;
                   return (
-                    <Pressable key={target.id} style={({ pressed }) => [s.row, pressed && { opacity: layout.pressedOpacity }]} onPress={() => attachTo(target)} disabled={busy}>
-                      <View style={s.rowIcon}><MapPin size={16} color={color.deep} /></View>
+                    <Pressable key={target.id} style={({ pressed }) => [people.row, pressed && choice.pressed]} onPress={() => attachTo(target)} disabled={busy} accessibilityLabel={[target.title, target.subtitle, already && 'Added'].filter(Boolean).join(', ')} accessibilityState={{ busy }}>
+                      <MapPin size={24} strokeWidth={2.2} color={brand.orange} />
                       <View style={{ flex: 1 }}>
-                        <Text style={s.rowTitle} numberOfLines={1}>{target.title}</Text>
-                        {target.subtitle ? <Text style={s.rowSub} numberOfLines={1}>{target.subtitle}</Text> : null}
+                        <Text style={people.name} numberOfLines={1}>{target.title}</Text>
+                        {target.subtitle ? <Text style={people.more} numberOfLines={1}>{target.subtitle}</Text> : null}
                       </View>
-                      {busy ? <ActivityIndicator size="small" color={color.signal} />
-                        : already ? <View style={s.added}><Check size={13} color={color.success} /><Text style={s.addedText}>Added</Text></View>
-                        : <Plus size={18} color={color.signal} />}
+                      {busy ? <ActivityIndicator size="small" color={brand.ink} />
+                        : already ? <View style={people.tag}><Check size={16} strokeWidth={2.6} color={brand.ink} /><Text style={people.tagText}>Added</Text></View>
+                        : <Plus size={24} strokeWidth={2.3} color={brand.ink} />}
                     </Pressable>
                   );
                 })}
@@ -125,9 +121,9 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
             ))}
 
             {/* create new */}
-            <Pressable style={({ pressed }) => [s.createRow, pressed && { opacity: layout.pressedOpacity }]} onPress={() => closeThenNavigate(() => setOpen(false), '/trip/new')}>
-              <View style={s.createIcon}><Plus size={18} color={color.onInk} /></View>
-              <Text style={s.createText}>{kind === 'trip' ? 'Create New Trip' : 'Create New Plan'}</Text>
+            <Pressable style={({ pressed }) => [sheet.main, pressed && choice.pressed]} onPress={() => closeThenNavigate(() => setOpen(false), '/trip/new')}>
+              <Plus size={20} strokeWidth={2.4} color={brand.ink} />
+              <Text style={sheet.mainText}>{kind === 'trip' ? 'Create New Trip' : 'Create New Plan'}</Text>
             </Pressable>
           </ScrollView>
         </View>
@@ -136,7 +132,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
       {/* toast */}
       {toast ? (
         <Animated.View style={[s.toast, { transform: [{ translateY: toastY }], bottom: insets.bottom + 84 }]} pointerEvents="none">
-          <Check size={16} color={color.onInk} />
+          <Check size={18} strokeWidth={2.6} color={brand.orange} />
           <Text style={s.toastText}>{toast}</Text>
         </Animated.View>
       ) : null}
@@ -150,29 +146,8 @@ export function useAttach() {
 }
 
 const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,17,15,0.4)' },
-  sheet: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: color.paper, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, gap: space.md, ...shadow.float },
-  grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze },
-  head: { flexDirection: 'row', alignItems: 'center' },
-  title: { ...t.title, color: color.ink, fontSize: 19 },
-  x: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
-  preview: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm },
-  previewThumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: color.deep },
-  previewTitle: { ...t.bodyStrong, color: color.ink },
-  previewMeta: { ...t.small, color: color.mute, fontSize: 11 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: color.paperRaised },
-  searchPlaceholder: { ...t.small, color: color.faint },
-  error: { ...t.small, color: color.signal, fontWeight: '600' },
-  groupLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1, marginTop: space.xs },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md },
-  rowIcon: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: '#E2EDF0', alignItems: 'center', justifyContent: 'center' },
-  rowTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  rowSub: { ...t.small, color: color.mute, fontSize: 11 },
-  added: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  addedText: { ...t.small, color: color.success, fontWeight: '700', fontSize: 12 },
-  createRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.signal, marginTop: space.xs },
-  createIcon: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
-  createText: { ...t.bodyStrong, color: color.signal },
-  toast: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.ink, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.pill, ...shadow.float },
-  toastText: { ...t.bodyStrong, color: color.onInk },
+  sheet: { position: 'absolute', bottom: 0, left: 0, right: 0, marginHorizontal: 'auto', paddingHorizontal: 20, gap: space.md },
+  preview: { flexDirection: 'row', alignItems: 'center', backgroundColor: brand.soft, borderRadius: 18, padding: 14 },
+  toast: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: brand.ink, paddingHorizontal: 20, paddingVertical: 14, borderRadius: radius.pill },
+  toastText: { ...choice.text, color: brand.paper },
 });

@@ -10,10 +10,11 @@
  * canEditTrip refuses anyone else by name).
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
-import { Route, CloudOff, CheckCircle2 } from 'lucide-react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { Check, Route, X } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { CardWaiting } from '../shared/tripLook.tsx'; import { Outcome, PanelLead, PlanButton, PlanOutage, planCard } from './planKit.tsx';
 import { fetchTripFeasibility, type FeasibilityRead } from './tripFeasibility.ts';
 import {
   POLICY_MODES, MODE_LABEL, policyFromReport, toggleMode, setTransportPolicy,
@@ -43,38 +44,21 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
   }, [tripId, load]);
   useEffect(() => { void run(); }, [run]);
 
-  if (read === undefined) {
-    return <View style={s.wrap} testID="trip-transport-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} /></View>;
-  }
+  if (read === undefined) return <CardWaiting testID="trip-transport-loading" />;
   if (read.state === 'off') return null;
   if (read.state === 'unavailable') {
     return (
-      <View style={s.wrap} testID="trip-transport-unavailable">
-        <View style={s.row}>
-          <CloudOff size={14} color={color.mute} />
-          <View style={{ flex: 1 }}>
-            <Text style={s.title}>Transport rules unavailable</Text>
-            <Text style={s.detail}>We couldn&apos;t read how this trip gets around.</Text>
-            <Pressable onPress={() => void run()} style={s.button} testID="trip-transport-retry" accessibilityRole="button">
-              <Text style={s.buttonText}>Try again</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
+      <PlanOutage testID="trip-transport-unavailable" title="Transport rules unavailable" detail="We couldn't read how this trip gets around."
+        onRetry={() => void run()} retryTestID="trip-transport-retry" />
     );
   }
 
   const current = policyFromReport(read.report as unknown as { transportPolicy?: unknown });
   if (!current) {
     return (
-      <View style={s.wrap} testID="trip-transport-not-here">
-        <View style={s.row}>
-          <Route size={14} color={color.mute} />
-          <View style={{ flex: 1 }}>
-            <Text style={s.title}>Transport rules</Text>
-            <Text style={s.detail}>Transport rules can&apos;t be read or set on this deployment yet, so travel between plans is checked by every mode.</Text>
-          </View>
-        </View>
+      <View style={planCard.panel} testID="trip-transport-not-here">
+        <PanelLead icon={Route} title="Transport rules" />
+        <Text style={s.detail}>Transport rules can&apos;t be set yet. The way between two plans is checked for every kind of transport.</Text>
       </View>
     );
   }
@@ -93,62 +77,52 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
   }
 
   return (
-    <View style={s.wrap} testID="trip-transport-card">
-      <View style={s.row}>
-        <Route size={14} color={color.deep} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.title}>How this trip gets around</Text>
-          <Text style={s.detail}>
-            {disallowed.length === 0 ? 'Every mode is allowed.' : `Not used: ${disallowed.map((m) => MODE_LABEL[m]).join(', ')}.`}
-          </Text>
-          <View style={s.buttons}>
-            {POLICY_MODES.map((m) => {
-              const allowed = !disallowed.includes(m);
-              return (
-                <Pressable
-                  key={m}
-                  disabled={!isOwner || saving}
-                  onPress={() => setDraft(toggleMode(disallowed, m))}
-                  style={[s.button, allowed && s.buttonOn, (!isOwner || saving) && { opacity: 0.6 }]}
-                  testID={`trip-transport-mode-${m}`}
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: allowed, disabled: !isOwner }}
-                >
-                  <Text style={[s.buttonText, allowed && s.buttonTextOn]}>{MODE_LABEL[m]}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {!isOwner ? <Text style={s.detail}>Only the trip owner can change these.</Text> : null}
-          {isOwner && dirty ? (
-            <Pressable onPress={() => void onSave()} disabled={saving} style={[s.button, s.save]} testID="trip-transport-save" accessibilityRole="button">
-              {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.buttonTextOn]}>Save transport rules</Text>}
+    <View style={planCard.panel} testID="trip-transport-card">
+      <PanelLead icon={Route} title="How this trip gets around" />
+      <Text style={s.detail}>
+        {disallowed.length === 0 ? 'Every mode is allowed.' : `Not used: ${disallowed.map((m) => MODE_LABEL[m]).join(', ')}.`}
+      </Text>
+      <View style={s.modes}>
+        {POLICY_MODES.map((m) => {
+          const allowed = !disallowed.includes(m), Mark = allowed ? Check : X;
+          return (
+            <Pressable
+              key={m}
+              disabled={!isOwner || saving}
+              onPress={() => setDraft(toggleMode(disallowed, m))}
+              style={({ pressed }) => [s.mode, allowed && s.modeOn, (!isOwner || saving) && s.modeOff, pressed && s.pressed]}
+              testID={`trip-transport-mode-${m}`}
+              accessibilityRole="switch"
+              accessibilityLabel={`Allow ${MODE_LABEL[m]}`}
+              accessibilityState={{ checked: allowed, disabled: !isOwner || saving, busy: saving }} aria-checked={allowed}
+            >
+              <Mark size={18} strokeWidth={2.6} color={allowed ? brand.accent : brand.secondary} />
+              <Text style={[s.modeText, allowed && s.modeTextOn]}>{MODE_LABEL[m]}</Text>
             </Pressable>
-          ) : null}
-          {result?.state === 'done' ? (
-            <View style={s.inline} testID="trip-transport-saved">
-              <CheckCircle2 size={12} color={color.success} />
-              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>Saved — the schedule check now uses these rules.</Text>
-            </View>
-          ) : result ? (
-            <Text style={[s.detail, { color: color.signalStrong }]} testID="trip-transport-not-saved">{writeFailureText(result)}</Text>
-          ) : null}
-        </View>
+          );
+        })}
       </View>
+      {!isOwner ? <Text style={s.detail}>Only the trip owner can change these.</Text> : null}
+      {isOwner && dirty ? (
+        <PlanButton tone="ink" wide label="Save transport rules" accessibilityLabel="Save transport rules" busy={saving} disabled={saving} onPress={() => void onSave()} testID="trip-transport-save" style={s.save} />
+      ) : null}
+      {result?.state === 'done' ? (
+        <View testID="trip-transport-saved"><Outcome kept>Saved. The schedule check now uses these rules.</Outcome></View>
+      ) : result ? (
+        <Outcome alert testID="trip-transport-not-saved">{writeFailureText(result)}</Outcome>
+      ) : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden' },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
-  buttonText: { ...t.small, color: color.ink },
-  buttonTextOn: { color: '#fff' },
-  save: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
+  detail: { ...planCard.detail, marginTop: 8 },
+  modes: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 },
+  mode: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, borderRadius: 24, paddingLeft: 14, paddingRight: 18, paddingVertical: 12, backgroundColor: brand.paper },
+  modeOn: { backgroundColor: brand.ink },
+  modeOff: { opacity: 0.7 },
+  modeText: { ...voice.button, color: brand.ink },
+  modeTextOn: { color: brand.paper },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.975 }] },
+  save: { marginTop: 16 },
 });

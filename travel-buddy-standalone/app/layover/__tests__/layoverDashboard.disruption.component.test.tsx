@@ -16,11 +16,15 @@
  *   4. A layover the server no longer accepts reports for gets no controls.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AppState } from 'react-native';
+import { readCachedDeadline } from '../../../src/components/layover/layoverDeadlineCache';
+import { readCachedPlan } from '../../../src/lib/layoverPlanCache';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import LayoverDashboardScreen from '../[id].tsx';
-import { getLayoverOverview } from '../../../src/services/layover';
+import { clearLayoverOfflineStorage } from '../../../src/lib/layoverOfflineStorage';
+import { getRecommendations, getLayoverOverview } from '../../../src/services/layover';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -47,6 +51,16 @@ jest.mock('../../../src/lib/safeNotifications', () => ({
 jest.mock('../../../src/services/apiToken', () => ({
   freshToken: jest.fn(async () => 'test-token'),
 }));
+
+// NOTE: intentional stub — the phone's own date and time wheels need a native runtime. What the form hands to each field,
+// and what it does with a day or an hour that is chosen there, is what this file reads.
+type Field = { value: Date | null; onChange: (d: Date) => void; onClear?: () => void; minimumDate?: Date };
+const mockFields: Record<string, Field> = {};
+jest.mock('../../../src/components/DateTimePickerField', () => ({ DatePickerField: (props: Field & { label: string }) => { mockFields[props.label] = props; return null; } }));
+const shown = (label: string) => { const v = mockFields[label].value; return v && `${v.getFullYear()}-${v.getMonth() + 1}-${v.getDate()} ${v.getHours()}:${String(v.getMinutes()).padStart(2, '0')}`; };
+const pick = (label: string, d: Date) => act(async () => { mockFields[label].onChange(d); });
+/** The day and the hour it leaves, as the two fields give them: the day at midnight, the hour on any day. */
+const pickDeparture = async (day: [number, number, number], h: number, min: number) => { await pick('Day it leaves', new Date(day[0], day[1] - 1, day[2])); await pick('Time it leaves', new Date(2020, 0, 1, h, min)); };
 
 // ── Surfaces that must show the RE-READ certification: captured, not rendered ──
 // NOTE: intentional stub — the hero's props are what this file reads.
@@ -220,7 +234,8 @@ test('1. the disruption card is on the live layover screen, pre-filled with the 
   await mountLive();
   expect(screen.getByTestId('layover-disruption-controls')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('layover-disruption-open-delay'));
-  expect(screen.getByTestId('layover-disruption-new-departure').props.value).toBe('2026-09-08 23:00');
+  expect(shown('Day it leaves')).toBe('2026-9-8 0:00');
+  expect(shown('Time it leaves')).toMatch(/ 23:00$/);
 });
 
 test('2. L149: after a delay report the screen RE-READS the overview, and the hero and map hold the NEW certification', async () => {
@@ -239,7 +254,7 @@ test('2. L149: after a delay report the screen RE-READS the overview, and the he
   const readsBefore = (getLayoverOverview as jest.Mock).mock.calls.length;
 
   await fireEvent.press(screen.getByTestId('layover-disruption-open-delay'));
-  await fireEvent.changeText(screen.getByTestId('layover-disruption-new-departure'), '2026-09-09 01:00');
+  await pickDeparture([2026, 9, 9], 1, 0);
   await fireEvent.press(screen.getByTestId('layover-disruption-send-new-departure'));
 
   await waitFor(() => expect(screen.getByTestId('layover-disruption-recompute')).toBeTruthy());
@@ -283,4 +298,97 @@ test('5. a RETURNING layover still has the controls: the route accepts reports f
   (global as any).__overviews = [overview(CERTIFIED_A, HARD_RETURN_A, 'returning')];
   await mountLive();
   expect(screen.getByTestId('layover-disruption-controls')).toBeTruthy();
+});
+
+describe('resume and disruption share one certification', () => {
+  const listeners = new Set<(state: string) => void>();
+  const change = (state: string) => { for (const listener of [...listeners]) listener(state); };
+  beforeEach(() => {
+    listeners.clear();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation(((_name: string, listener: (state: string) => void) => {
+      listeners.add(listener);
+      return { remove: () => { listeners.delete(listener); } };
+    }) as never);
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  async function resume() {
+    await act(async () => { change('background'); });
+    await act(async () => { change('active'); });
+  }
+
+  it('keeps the latest deadline and plan on disk after a silent refresh', async () => {
+    await mountLive();
+    await resume();
+    expect((global as any).__heroWindow.hardReturnTime).toBe(HARD_RETURN_B);
+    expect((await readCachedDeadline('sess-1'))?.hardReturnTime).toBe(HARD_RETURN_B);
+    expect((await readCachedPlan('sess-1'))?.certifiedAt).toBe(CERTIFIED_B);
+  });
+
+  it('a late resume read cannot undo a disruption that already changed the schedule', async () => {
+    await mountLive();
+    let resolve!: (value: unknown) => void;
+    (getLayoverOverview as jest.Mock).mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    await resume();
+    disruptionBodies.push({
+      ok:true, disruption:{ source:'traveller', previousState:'CONNECTION', previousStateSource:'default',
+        state:'CANCELLED', event:{kind:'cancellation'}, baselineDepartureTime:'2026-09-08T16:00:00.000Z', stateRecorded:true },
+      recompute:null, recovery:POSTURE, safeReturn:null, certification:null,
+    });
+    await fireEvent.press(screen.getByTestId('layover-disruption-report-cancellation'));
+    await fireEvent.press(screen.getByTestId('layover-disruption-confirm-cancellation'));
+    await waitFor(() => expect((global as any).__heroWindow.hardReturnTime).toBe(HARD_RETURN_B));
+    await act(async () => { resolve({ ok:true, overview:overview(CERTIFIED_A,HARD_RETURN_A) }); });
+    expect((global as any).__heroWindow.hardReturnTime).toBe(HARD_RETURN_B);
+    expect((await readCachedDeadline('sess-1'))?.hardReturnTime).toBe(HARD_RETURN_B);
+  });
+
+  it.each(['gone','refused'])('withdraws the session on %s without touching other trips', async reason => {
+    await mountLive();
+    await AsyncStorage.multiSet([['layover.disruption.v1:sess-1','private'],['layover.disruption.v1:sess-10','other']]);
+    (getLayoverOverview as jest.Mock).mockResolvedValueOnce({ok:false,reason,accessDenied:reason==='refused',retryable:false,message:'Request refused'});
+    await resume();
+    expect(screen.queryByTestId('layover-hero-stub')).toBeNull();
+    expect(screen.getByTestId('layover-load-error')).toBeTruthy();
+    expect(await readCachedDeadline('sess-1')).toBeNull();
+    expect(await readCachedPlan('sess-1')).toBeNull();
+    expect(await AsyncStorage.getItem('layover.disruption.v1:sess-1')).toBeNull();
+    expect(await AsyncStorage.getItem('layover.disruption.v1:sess-10')).toBe('other');
+  });
+
+  it('sign-out invalidates an in-flight resume before it can recreate the cache', async () => {
+    await mountLive();
+    let resolve!: (value: unknown) => void;
+    (getLayoverOverview as jest.Mock).mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    await resume();
+    await clearLayoverOfflineStorage();
+    await act(async () => { resolve({ok:true,overview:overview(CERTIFIED_B,HARD_RETURN_B)}); });
+    expect(await readCachedDeadline('sess-1')).toBeNull();
+    expect(await readCachedPlan('sess-1')).toBeNull();
+  });
+
+  it('a stalled suggestions request cannot stop the next deadline check', async () => {
+    (getRecommendations as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+    await mountLive();
+    await resume();
+    expect((global as any).__heroWindow.hardReturnTime).toBe(HARD_RETURN_B);
+    expect((await readCachedDeadline('sess-1'))?.hardReturnTime).toBe(HARD_RETURN_B);
+  });
+
+  it('does not wait for suggestions to withdraw a missing session', async () => {
+    await AsyncStorage.setItem('layover.disruption.v1:sess-1','private');
+    (getRecommendations as jest.Mock).mockReturnValueOnce(new Promise(() => {}));
+    (getLayoverOverview as jest.Mock).mockResolvedValueOnce({ ok:false, reason:'gone', message:'Removed', retryable:false });
+    await render(<LayoverDashboardScreen />);
+    await waitFor(() => expect(screen.getByTestId('layover-load-error')).toBeTruthy());
+    expect(await AsyncStorage.getItem('layover.disruption.v1:sess-1')).toBeNull();
+  });
+
+  it('keeps the previous certification through a temporary outage', async () => {
+    await mountLive();
+    (getLayoverOverview as jest.Mock).mockResolvedValueOnce({ok:false,reason:'unavailable',retryable:true});
+    await resume();
+    expect(screen.getByTestId('layover-hero-stub')).toBeTruthy();
+    expect((await readCachedDeadline('sess-1'))?.hardReturnTime).toBe(HARD_RETURN_A);
+  });
 });

@@ -25,6 +25,7 @@ jest.mock('../apiToken.ts', () => ({ freshToken: jest.fn().mockResolvedValue('to
 
 import {
   startBooking,
+  cancelBooking,
   submitCheckIn,
   getBookingChangeRequests,
   respondToChangeRequest,
@@ -210,5 +211,18 @@ describe('S5 new calls hit their routes', () => {
     match(calls[0].url, /\/admin\/reviews\/rv1\/approve$/);
     match(calls[1].url, /\/admin\/reviews\/rv2\/reject$/);
     deep(calls[1].body, { reason: 'spam' });
+  });
+});
+
+describe('Booking cancellation reason', () => {
+  it('keeps the optional reason under the name the booking route reads', async () => {
+    await cancelBooking('b1', '  Travel plans changed  ');
+    expect(calls[0].url).toMatch(/rent-a-buddy\/bookings\/b1\/cancel$/);
+    expect(calls[0].method).toBe('POST');
+    expect(calls[0].body).toEqual({ cancellation_reason: 'Travel plans changed' });
+  });
+  it('omits a blank reason', async () => {
+    await cancelBooking('b1', '  ');
+    expect(calls[0].body).toEqual({});
   });
 });

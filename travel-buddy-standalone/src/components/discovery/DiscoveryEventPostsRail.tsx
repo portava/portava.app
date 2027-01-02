@@ -33,14 +33,16 @@
  * is kept distinct from its "No recommendations yet". `coverage: "partial"` is
  * NOT routed there: the posts it carries are real and are shown.
  */
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { fromFeedback, isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts'; import { VisibleRecommendation } from './VisibleRecommendation.tsx';
+import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { Radio } from 'lucide-react-native';
 import { getDiscoveryFeed } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts';  // census-discovery §94 (DV-83): D-W10-S1-2's wording, one home
 import type { DiscoveryEventPost } from '../../types/discovery.ts';
 import { DiscoveryEventPostCard } from './DiscoveryEventPostCard.tsx';
-import { useRankOutcome } from '../../hooks/useRankOutcome.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { useRankOutcome } from '../../hooks/useRankOutcome.ts'; import { useReturns } from '../../hooks/useRefreshOnReturn.ts'; import { CardsInViewContext } from '../../hooks/useCardRecheck.ts'; import { useServedItemsRecheck } from '../../hooks/useServedItemsRecheck.ts'; import { eventPostsStillShown } from '../../services/cardRecheck.ts';
+import { brand, voice } from '../../theme/brand.ts';
 
 interface Props {
   destination: string | null;
@@ -50,7 +52,12 @@ interface Props {
 }
 
 export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, refreshKey = 0 }: Props) {
-  const [posts, setPosts] = useState<DiscoveryEventPost[]>([]);
+  return <EventPage key={JSON.stringify([destination, lat, lng, radiusKm, refreshKey])}
+    destination={destination} lat={lat} lng={lng} radiusKm={radiusKm} />;
+}
+
+function EventPage({ destination, lat, lng, radiusKm }: Props) {
+  const [posts, setPosts] = useState<DiscoveryEventPost[]>([]); const hidden = useHiddenChoices();
   const [sessionId, setSessionId] = useState<string | null>(null);
   // True only for `coverage: "nothing"` — the server did not read the feed, so
   // the empty `posts` above is padding, not an answer.
@@ -62,8 +69,8 @@ export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, 
 
   // Monotonic guard so a slow response for a previous destination can't clobber
   // a newer one.
-  const loadIdRef = useRef(0);
-
+  const loadIdRef = useRef(0); const postsNow = useRef(posts); useEffect(() => { postsNow.current = posts; }, [posts]); const cards = useServedItemsRecheck(posts.map((post) => [post.id, post.id]), (ids, signal) => eventPostsStillShown(ids, signal, () => postsNow.current),(gone) => setPosts((now) => now.filter((post) => !gone.has(post.id))));
+  const returns = useReturns(lat != null || lng != null);  // each one asks again: the posts stay until the answer is here, and go when there is none
   useEffect(() => {
     if (!destination && (lat == null || lng == null)) {
       setPosts([]);
@@ -96,7 +103,7 @@ export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, 
         }
       });
     return () => { cancelled = true; };
-  }, [destination, lat, lng, radiusKm, refreshKey]);
+  }, [destination, lat, lng, radiusKm, returns]);
 
   // Checked BEFORE the empty check below, which is the whole fix: a refused load
   // arrives with zero posts and would otherwise be silently swallowed by it.
@@ -106,7 +113,7 @@ export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, 
     return (
       <View style={styles.section} testID="discovery-event-posts-rail-refused">
         <View style={styles.header}>
-          <Radio size={14} color={color.faint} />
+          <Radio size={23} strokeWidth={2.3} color={brand.secondary} />
           <Text style={styles.title}>Live from events</Text>
         </View>
         <Text style={styles.refusedText}>{LIVE_UNCHECKED_COPY}</Text>
@@ -122,7 +129,7 @@ export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, 
     return (
       <View style={styles.section} testID="discovery-event-posts-rail-unavailable">
         <View style={styles.header}>
-          <Radio size={14} color={color.faint} />
+          <Radio size={23} strokeWidth={2.3} color={brand.secondary} />
           <Text style={styles.title}>Live from events</Text>
         </View>
         <Text style={styles.refusedText}>{LIVE_UNCHECKED_COPY}</Text>
@@ -138,7 +145,7 @@ export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, 
     return (
       <View style={styles.section} testID="discovery-event-posts-rail-partial-empty">
         <View style={styles.header}>
-          <Radio size={14} color={color.faint} />
+          <Radio size={23} strokeWidth={2.3} color={brand.secondary} />
           <Text style={styles.title}>Live from events</Text>
         </View>
         <Text style={styles.refusedText}>{listPartialEmptyTitle('event posts')}</Text>
@@ -147,74 +154,48 @@ export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, 
     );
   }
 
-  if (posts.length === 0) return null;
+  const shown = posts.filter((post) => !isHiddenCard(hidden, fromFeedback(post.feedback))); if (shown.length === 0) return null;
 
   return (
     <View style={styles.section} testID="discovery-event-posts-rail">
       <View style={styles.header}>
-        <Radio size={14} color={color.signal} />
+        <Radio size={23} strokeWidth={2.3} color={brand.strong} />
         <Text style={styles.title}>Live from events</Text>
       </View>
       {postsIncomplete && (
         // §94 (DV-83; D-W10-S1-2): rows kept, one line says the list may be incomplete.
         <Text style={styles.partialText} testID="discovery-event-posts-rail-partial">{listPartialNotice('event posts')}</Text>
       )}
-      <ScrollView
+      <CardsInViewContext.Provider value={cards}><EventMenuScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.rail}
       >
-        {posts.map((post) => (
+        {shown.map((post) => (
+          <VisibleRecommendation key={post.id} item={post.id} token={post.recommendationId} session={sessionId}>
           <DiscoveryEventPostCard
-            key={post.id}
             post={post}
             onOpen={() => reportTap(post.id)}
-          />
+          /><HideCardMenu card={fromFeedback(post.feedback)} label="Mute a topic of this post" style={styles.menu} tint={brand.ink} /></VisibleRecommendation>
         ))}
-      </ScrollView>
+      </EventMenuScrollView></CardsInViewContext.Provider>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: {
-    marginTop: space.xl,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    marginBottom: space.sm,
-  },
-  title: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 15,
-  },
-  rail: {
-    paddingHorizontal: space.lg,
-    paddingRight: space.md,
-  },
-  // Sits where the card strip would be, in the rail's own gutter. Quiet by
-  // design: nothing is broken for the user, one read did not come back.
-  // §94: the partial line sits above the strip, in the same quiet register.
-  partialText: {
-    ...t.small,
-    color: color.mute,
-    paddingHorizontal: space.lg,
-    marginBottom: space.sm,
-    lineHeight: 19,
-  },
-  refusedText: {
-    ...t.small,
-    color: color.mute,
-    paddingHorizontal: space.lg,
-    lineHeight: 19,
-  },
+  // The menu stands on the picture, beside the card's own button and not inside it.
+  menu: { position: 'absolute', top: 12, right: 12, borderRadius: 22, backgroundColor: brand.paper },
+  section: { marginTop: 34 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 20, marginBottom: 14 },
+  title: { ...voice.section, flexShrink: 1, color: brand.ink },
+  rail: { paddingHorizontal: 16, gap: 10 },
+  // §94: the partial line sits above the strip, and nothing is broken for the person: one read did not come back.
+  partialText: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary, paddingHorizontal: 20, marginTop: -6, marginBottom: 14 },
+  refusedText: { fontSize: 16, lineHeight: 23, letterSpacing: -0.25, color: brand.secondary, paddingHorizontal: 20 },
 });
 
 /** The rail's one "we could not look" sentence (refused, or a transport failure). Pull-to-refresh reaches the rail (§94.10). */
-const LIVE_UNCHECKED_COPY = "We couldn't check what's live nearby just now — this isn't a sign that nothing is happening. Pull to refresh.";
+const LIVE_UNCHECKED_COPY = "We couldn't check what's live nearby just now. This isn't a sign that nothing is happening. Pull to refresh.";
 
 export default DiscoveryEventPostsRail;

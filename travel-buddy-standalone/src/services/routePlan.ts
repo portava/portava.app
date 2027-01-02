@@ -89,9 +89,20 @@ export interface FullRoutePlan {
   plan: RoutePlan;
   stops: RouteStop[];
   legs: RouteLeg[];
+  quoteRequestsAvailable?: boolean;
   warnings?: string[];
   totalDistanceMeters?: number;
   totalDurationSeconds?: number;
+}
+
+export async function requestRoundTripFare(planId: string, originStop: string, visitStop: string) {
+  const response = await fetchOwnedApi(`/api/route-plans/${encodeURIComponent(planId)}/quote-requests`, {
+    method: 'POST', body: {origin_stop: originStop, visit_stop: visitStop},
+  });
+  const reply = await response.json();
+  if (!response.ok || typeof reply?.request !== 'string') {
+    throw new Error(reply?.message ?? 'The quote request could not be confirmed');
+  }
 }
 
 export interface CandidateStopInput {
@@ -117,11 +128,15 @@ export interface CreateRoutePlanPayload {
 
 // ── API calls ──────────────────────────────────────────────────────────────────
 
+/** The server refused the route because a stop is not in the plan this person sees. It does not say which one. */
+export const isStopNotInPlan = (error: unknown): boolean =>
+  (error as { reason?: unknown } | null)?.reason === 'TRIP_IDENTITY_STOP_NOT_IN_PLAN';
+
 export async function createRoutePlan(payload: CreateRoutePlanPayload, context?: OwnedApiContext): Promise<FullRoutePlan> {
   const res = await fetchOwnedApi('/api/route-plans', { ...context, method: 'POST', body: payload });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).message ?? `createRoutePlan ${res.status}`);
+    throw Object.assign(new Error((err as any).message ?? `createRoutePlan ${res.status}`), { reason: (err as any).reason });
   }
   return res.json();
 }
@@ -130,7 +145,7 @@ export async function fetchRoutePlan(id: string): Promise<FullRoutePlan> {
   const res = await authedFetch(`${apiBase()}/api/route-plans/${id}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).message ?? `fetchRoutePlan ${res.status}`);
+    throw Object.assign(new Error((err as any).message ?? 'Could not load this route. Please try again.'), { status: res.status === 401 && !(await freshToken()) ? undefined : res.status }); // a 401 to a request that had no token to send is no answer about this account
   }
   return res.json();
 }

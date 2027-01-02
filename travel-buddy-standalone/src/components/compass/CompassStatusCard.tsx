@@ -8,10 +8,13 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
-import { Sparkles, ChevronRight, Star, Shield, Zap, Globe, Award } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
-import { fetchCompassActiveReward, type CompassActiveReward } from '../../services/compass.ts';
-import { useSession } from '../../context/SessionContext.tsx';
+import { ArrowRight, Star, Shield, Zap, Globe, Award, type LucideIcon } from 'lucide-react-native';
+import { avatar } from '../../theme/tokens.ts';
+import { webName } from '../../lib/spokenOnWeb.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { fetchCompassActiveReward } from '../../services/compass.ts';
+import { useCompassContext } from '../../context/CompassContext.tsx';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 
 const BADGE_LABELS: Record<string, string> = {
   city_ambassador_candidate: 'Ambassador',
@@ -21,7 +24,7 @@ const BADGE_LABELS: Record<string, string> = {
   consistent_explorer:       'Explorer',
 };
 
-const BADGE_ICONS: Record<string, React.ComponentType<{ size: number; color: string }>> = {
+const BADGE_ICONS: Record<string, LucideIcon> = {
   city_ambassador_candidate: Award,
   social_connector:          Globe,
   trusted_guide:             Star,
@@ -29,66 +32,52 @@ const BADGE_ICONS: Record<string, React.ComponentType<{ size: number; color: str
   consistent_explorer:       Zap,
 };
 
-const TIER_COLOR: Record<string, string> = {
-  active_traveler:           '#4A90D9',
-  local_guide:               '#27AE60',
-  city_connector:            '#8E44AD',
-  city_ambassador_candidate: '#E67E22',
-};
-
 function BadgeChip({ badge }: { badge: string }) {
   const label = BADGE_LABELS[badge] ?? badge;
   const Icon  = BADGE_ICONS[badge] ?? Star;
   return (
     <View style={bs.chip}>
-      <Icon size={11} color={color.signal} />
+      <Icon size={18} strokeWidth={2.2} color={brand.accent} />
       <Text style={bs.label}>{label}</Text>
     </View>
   );
 }
 
 export function CompassStatusCard() {
-  const { isAuthed } = useSession();
-  const [reward, setReward]   = useState<CompassActiveReward | null>(null);
+  const { session, reward, setReward } = useCompassContext();
+  const { active, isCurrent } = useMediaSurfaceActivity(() => setReward(null));
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!isAuthed) return;
+    if (!active || !session) return;
+    const controller = new AbortController();
     setLoading(true);
-    fetchCompassActiveReward().then((r) => {
-      setLoading(false);
-      if (r.ok && r.data) setReward(r.data);
-    }).catch(() => setLoading(false));
-  }, [isAuthed]);
+    void fetchCompassActiveReward({ ...session, signal: controller.signal }).then(result => {
+      if (!controller.signal.aborted && session.isCurrent?.() && isCurrent()) {
+        setReward(result.data?.boostEnabled ? result.data : null);
+        setLoading(false);
+      }
+    });
+    return () => { controller.abort(); setReward(null); };
+  }, [active, session, isCurrent, setReward]);
 
-  if (!isAuthed || loading) {
-    return loading ? (
-      <View style={styles.loading}><ActivityIndicator size="small" color={color.signal} /></View>
-    ) : null;
-  }
-  if (!reward) return null;
-  // If user opted out of boost, don't show the card
-  if (!reward.boostEnabled) return null;
-
-  const tierColor = TIER_COLOR[reward.tier] ?? color.signal;
+  if (!active || !session) return null;
+  if (loading) return <View style={styles.loading}><ActivityIndicator size="small" color={brand.ink} /></View>;
+  if (!reward?.boostEnabled) return null;
 
   return (
     <Pressable
-      style={styles.card}
-      onPress={() => router.push('/compass-preferences' as any)}
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      onPress={() => { if (isCurrent() && session.isCurrent?.()) router.push('/compass-preferences' as any); }}
       accessibilityRole="button"
-      accessibilityLabel="View Compass visibility settings"
+      accessibilityLabel="View Compass visibility settings" accessibilityValue={{ text: [reward.tierLabel, ...reward.badges.slice(0, 4).map((b) => BADGE_LABELS[b] ?? b), reward.visibilityMessage].filter(Boolean).join(', ') }} {...webName('View Compass visibility settings', [reward.tierLabel, ...reward.badges.slice(0, 4).map((b) => BADGE_LABELS[b] ?? b), reward.visibilityMessage].filter(Boolean).join(', '))}
     >
-      {/* Header */}
       <View style={styles.header}>
-        <View style={[styles.iconWrap, { backgroundColor: tierColor + '18' }]}>
-          <Sparkles size={16} color={tierColor} />
-        </View>
         <View style={styles.headerText}>
           <Text style={styles.tierLabel}>{reward.tierLabel}</Text>
           <Text style={styles.sectionTitle}>Visibility Status</Text>
         </View>
-        <ChevronRight size={16} color={color.faint} />
+        <View style={styles.go}><ArrowRight size={20} strokeWidth={2.3} color={brand.ink} /></View>
       </View>
 
       {/* Badges */}
@@ -107,73 +96,19 @@ export function CompassStatusCard() {
 }
 
 const styles = StyleSheet.create({
-  loading: {
-    paddingVertical: space.md,
-    alignItems: 'center',
-  },
-  card: {
-    marginHorizontal: space.lg,
-    marginBottom: space.lg,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.sm,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  iconWrap: {
-    width: avatar.s34, height: avatar.s34,
-    borderRadius: avatar.s34 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerText: {
-    flex: 1,
-    gap: 1,
-  },
-  tierLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  sectionTitle: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-  },
-  badges: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-  },
-  message: {
-    ...t.small,
-    color: color.deep,
-    fontSize: 12,
-    lineHeight: 17,
-    fontStyle: 'italic',
-  },
+  pressed: { opacity: 0.92, transform: [{ scale: 0.975 }] },
+  loading: { paddingVertical: 20, alignItems: 'center' },
+  card: { marginHorizontal: 16, marginTop: 14, padding: 22, gap: 14, borderRadius: corner.card, backgroundColor: brand.ink },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  headerText: { flex: 1 },
+  tierLabel: { ...voice.section, color: brand.paper },
+  sectionTitle: { fontSize: 15.5, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.onInk, marginTop: 2 },
+  go: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 8 },
+  message: { fontSize: 16.5, lineHeight: 23, letterSpacing: -0.3, color: '#E4E4E8' },
 });
 
 const bs = StyleSheet.create({
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: color.signal + '12',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-  },
-  label: {
-    ...t.small,
-    color: color.signal,
-    fontSize: 10,
-    fontWeight: '700',
-  },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  label: { ...voice.button, fontSize: 15, color: brand.paper },
 });

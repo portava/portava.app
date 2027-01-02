@@ -1,0 +1,110 @@
+J05  Double tap from two devices creates one attendance record
+scoring: scored   tags: simultaneous, retry, party-ownership   requirements: R-11, R-12, R-80
+
+--- legal history 1a2a3a ---
+   1. t=10  SIMULTANEOUS, outcome a (serial orders [[1,2]])
+      (1) A request @O1 party=2 checkpoint=1 [intent a1]
+          -> ok | pending for 2 | next wait_host
+      (2) A request @O1 party=2 checkpoint=1 [intent a1]
+          -> replayed | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      note: Same actor, same intent. One reply is the first receipt and the other is its replay.
+   2. t=11  SIMULTANEOUS, outcome a (serial orders [[1,2],[2,1]])
+      (1) A request @O1 party=2 checkpoint=1 [intent a2]
+          -> existing | pending for 2 | next wait_host
+      (2) A request @O1 party=3 checkpoint=1 [intent a3]
+          -> existing | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      note: Two new intents while already pending both return the stored membership. The stored party stays two.
+   3. t=12  SIMULTANEOUS, outcome a (serial orders [[1,2]])
+      (1) B request @O1 party=1 checkpoint=1 [intent b1]
+          -> ok | pending for 1 | next wait_host
+      (2) B request @O1 party=2 checkpoint=1 [intent b2]
+          -> existing | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A, B] waitlist [] | A:2:pending B:1:pending
+      note: A new traveler taps two different party sizes at once. Whichever commits first is stored; the other returns it.
+   4. t=20  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 2
+      O1 upcoming/open rev 1 seats 2/4 free 2 | pending [B] waitlist [] | A:2:approved(2 seats) B:1:pending
+      calendar A@O1:confirmed
+
+--- legal history 1a2a3b ---
+   1. t=10  SIMULTANEOUS, outcome a (serial orders [[1,2]])
+      (1) A request @O1 party=2 checkpoint=1 [intent a1]
+          -> ok | pending for 2 | next wait_host
+      (2) A request @O1 party=2 checkpoint=1 [intent a1]
+          -> replayed | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      note: Same actor, same intent. One reply is the first receipt and the other is its replay.
+   2. t=11  SIMULTANEOUS, outcome a (serial orders [[1,2],[2,1]])
+      (1) A request @O1 party=2 checkpoint=1 [intent a2]
+          -> existing | pending for 2 | next wait_host
+      (2) A request @O1 party=3 checkpoint=1 [intent a3]
+          -> existing | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      note: Two new intents while already pending both return the stored membership. The stored party stays two.
+   3. t=12  SIMULTANEOUS, outcome b (serial orders [[2,1]])
+      (1) B request @O1 party=1 checkpoint=1 [intent b1]
+          -> existing | pending for 2 | next wait_host
+      (2) B request @O1 party=2 checkpoint=1 [intent b2]
+          -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A, B] waitlist [] | A:2:pending B:2:pending
+      note: A new traveler taps two different party sizes at once. Whichever commits first is stored; the other returns it.
+   4. t=20  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 2
+      O1 upcoming/open rev 1 seats 2/4 free 2 | pending [B] waitlist [] | A:2:approved(2 seats) B:2:pending
+      calendar A@O1:confirmed
+
+--- legal history 1b2a3a ---
+   1. t=10  SIMULTANEOUS, outcome b (serial orders [[2,1]])
+      (1) A request @O1 party=2 checkpoint=1 [intent a1]
+          -> replayed | pending for 2 | next wait_host
+      (2) A request @O1 party=2 checkpoint=1 [intent a1]
+          -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      note: Same actor, same intent. One reply is the first receipt and the other is its replay.
+   2. t=11  SIMULTANEOUS, outcome a (serial orders [[1,2],[2,1]])
+      (1) A request @O1 party=2 checkpoint=1 [intent a2]
+          -> existing | pending for 2 | next wait_host
+      (2) A request @O1 party=3 checkpoint=1 [intent a3]
+          -> existing | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      note: Two new intents while already pending both return the stored membership. The stored party stays two.
+   3. t=12  SIMULTANEOUS, outcome a (serial orders [[1,2]])
+      (1) B request @O1 party=1 checkpoint=1 [intent b1]
+          -> ok | pending for 1 | next wait_host
+      (2) B request @O1 party=2 checkpoint=1 [intent b2]
+          -> existing | pending for 1 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A, B] waitlist [] | A:2:pending B:1:pending
+      note: A new traveler taps two different party sizes at once. Whichever commits first is stored; the other returns it.
+   4. t=20  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 2
+      O1 upcoming/open rev 1 seats 2/4 free 2 | pending [B] waitlist [] | A:2:approved(2 seats) B:1:pending
+      calendar A@O1:confirmed
+
+--- legal history 1b2a3b ---
+   1. t=10  SIMULTANEOUS, outcome b (serial orders [[2,1]])
+      (1) A request @O1 party=2 checkpoint=1 [intent a1]
+          -> replayed | pending for 2 | next wait_host
+      (2) A request @O1 party=2 checkpoint=1 [intent a1]
+          -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      note: Same actor, same intent. One reply is the first receipt and the other is its replay.
+   2. t=11  SIMULTANEOUS, outcome a (serial orders [[1,2],[2,1]])
+      (1) A request @O1 party=2 checkpoint=1 [intent a2]
+          -> existing | pending for 2 | next wait_host
+      (2) A request @O1 party=3 checkpoint=1 [intent a3]
+          -> existing | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A] waitlist [] | A:2:pending
+      note: Two new intents while already pending both return the stored membership. The stored party stays two.
+   3. t=12  SIMULTANEOUS, outcome b (serial orders [[2,1]])
+      (1) B request @O1 party=1 checkpoint=1 [intent b1]
+          -> existing | pending for 2 | next wait_host
+      (2) B request @O1 party=2 checkpoint=1 [intent b2]
+          -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/4 free 4 | pending [A, B] waitlist [] | A:2:pending B:2:pending
+      note: A new traveler taps two different party sizes at once. Whichever commits first is stored; the other returns it.
+   4. t=20  host approve @O1 target="A" [intent h1]
+      -> ok | approved for 2
+      O1 upcoming/open rev 1 seats 2/4 free 2 | pending [B] waitlist [] | A:2:approved(2 seats) B:2:pending
+      calendar A@O1:confirmed

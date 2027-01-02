@@ -1,7 +1,7 @@
 # Build backlog
 
 Non-blocking defects found while building. Append; do not reorder or delete.
-Format: `- [lane] file:line — what is wrong, and what the user sees.`
+Format: `- [lane] file:line — what is wrong, and what the user sees.` Bare line numbers without quoted text are those of the day they were written (note of 2026-12-30).
 
 
 - [discovery] `travel-buddy-standalone/src/components/discovery/PlaceCard.tsx` — "Not interested" has no UNDO. A dismissal is permanent and viewer-scoped with no in-product way to reverse one, so a mis-tap removes a place from that person's Discovery results for good. The server side would support it directly (delete the `rank_events` row, or add a `dismiss_cleared` outcome), but WHICH of those is right is an owner decision about whether a reversal should erase the negative signal that migration 2297's RPC already counted, or leave it. Not built for that reason, not because it is hard. Stated in `lib/discoveryDismissed.ts`'s header as the cost of choosing a filter over a penalty. RE-VERIFIED 2026-10-03, and THE TWO OPTIONS THIS ENTRY OFFERED ARE NOT SYMMETRIC: one is destructive and the other is unbuildable. A dismiss is an UPDATE IN PLACE on the viewer's existing impression row (`routes/rankEvents.ts:229-232`; `upgradableOutcomesFor(DISMISS)` returns `["impression"]` at `:148`), so DELETING the row would destroy the exposure record the `content_distribution_stats` DENOMINATOR is built from — which is the exact defect migration 2297 was written to avoid (`migrations/2297_rank_events_dismiss_outcome.sql:36-44`, and `:148-149` keeps `eligible_impressions` deliberately out of the negative-signal RPC). And "erase the signal" cannot be built today: the cross-viewer counter is increment-only, there is no decrement anywhere, and `p_viewer_id` is accepted but DELIBERATELY UNUSED (`2297:115-117`), so a decrement could not be attributed to the viewer who earned it. A THIRD option, absent from this entry, is the one the data model actually supports: DOWNGRADE `outcome` back to `impression`, which keeps the exposure and withdraws the viewer-scoped suppression. It is cheaper than either recorded option because everything else a viewer would expect an undo to restore is derived at READ time and reverses for free (`lib/discoveryDismissed.ts:101`, `services/ranking/DiscoveryRankingService.ts:1544-1546` and `:1567-1570`, `migrations/3417_place_momentum_dismiss_excluded.sql:111`, `services/trails/TrailService.ts:695`). LOOP HAZARD for whoever builds it, already anticipated in the code: after an undo, a re-dismiss carries a FRESH `client_event_id`, so it is no replay at all — it passes the `!settled.duplicate` guard at `rankEvents.ts:262` and increments the cross-viewer counter a SECOND time. So the owner decision left is narrower than the entry says: not "erase or keep", but whether a downgrade may withdraw the per-viewer read while the cross-viewer numerator stands.
@@ -23,7 +23,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
 - [layover] artifacts/api-server/src/test/guardReachability.test.ts:69 — went red in a full-suite run with `duration_ms: 180149` and `actual: null` against `expected: 0`, which is a subprocess killed at the 180s timeout reading as an assertion failure — the exact load-trap signature `docs/handoff-background-work-determinism.md` records. RE-RUN ALONE IT PASSES: 25 tests, 25 pass, 0 fail, 0 `not ok` at any depth, 106s. Not a defect in this lane's changes and not a defect in that guard; recorded so the next lane that sees it does not spend the afternoon this one nearly did.
 - [layover] SHIFT TABLE for the lead, superseding the "compute it yourself" half of this lane's earlier citation entry. Base `c8862df2c` -> head. Per file: base lines, head lines, net, then each moved region as `@<base line>:<delta>` (a citation at or after that base line moves by the cumulative delta at that point). `artifacts/api-server/src/routes/airport.ts` 3422->4108 net +686: @15:+2, @79:+5, @82:+17, @83:+12, @2561:+650. `artifacts/api-server/src/services/airport/LayoverSessionService.ts` 527->570 net +43: @396:+43. `travel-buddy-standalone/app/layover/[id].tsx` 734->759 net +25: @53:+1, @59:+1, @78:+5, @148:+1, @502:+6, @584:+11. `artifacts/api-server/src/test/layoverFeasibilityRecord.test.ts` 622->636 net +14: @416:+14. No layout was contorted to protect a pointer: the observation routes and the crew routes sit together at the natural seam before `PATCH /sessions/:id/share`, and `readSessionsByIds` sits beside `listSessions`, which is where a session reader belongs. 58 citations in `census-layover.md` and `census-highlights-memories.md` are affected; repointing them took `docCitations.test.ts` from RED to 43/43 on this tree before being reverted.
 - [layover] artifacts/api-server/src/services/layover/LayoverObservationService.ts:49 — a comment citing the anonymous sensing store by name broke `src/test/sensingAnonStore.test.ts` ("the files that mention the store are EXACTLY the two allowlists"). The guard matches the BARE IDENTIFIER, so naming that module inside a comment is enough to join the set it contains — a reference-surface guard cannot tell a comment from an import. FIXED BY REWORDING, NOT BY ALLOWLISTING: adding this file to `PERMITTED_MENTIONS` would have widened a privacy-containment allowlist to keep a citation, which is the trade the build contract forbids. The argument the comment makes (why the observation handle does NOT rotate on an epoch) survives without the name. Worth knowing for any lane that cites a contained module as precedent — and note the first repair still failed, because the replacement paragraph named the guard's own test file, which contains the same identifier.
-- [layover] artifacts/api-server/src/test/wallPerformance.test.ts:549 — SECOND load-trap casualty, and a far more deceptive one than the guardReachability timeout. In a full-suite run under contention it fails with `the first page now waits on ~140 serialized database round trips, over the recorded ratchet of 110. Something new is awaited in a loop.` That message reads as a STRUCTURAL finding — it names a cause, points at a loop, and invites a hunt for the await someone just added. It is not structural: run alone the same test passes 6/6 with **~92** and **~88** round trips (two independent runs) against the same ratchet of 110, with 0 `not ok` at any depth. The counter observes real await ordering, so work that normally overlaps gets serialized under load and inflates the count by ~50%. Nothing in this lane touches the Wall first page. Recorded because the failure text is actively misleading: a lane that trusts it will go looking for a loop that does not exist, and the honest check is to re-run the file alone and read the round-trip number rather than the sentence.
+- [layover] artifacts/api-server/src/test/wallPerformance.test.ts:550 — SECOND load-trap casualty, and a far more deceptive one than the guardReachability timeout. In a full-suite run under contention it fails with `the first page now waits on ~140 serialized database round trips, over the recorded ratchet of 110. Something new is awaited in a loop.` That message reads as a STRUCTURAL finding — it names a cause, points at a loop, and invites a hunt for the await someone just added. It is not structural: run alone the same test passes 6/6 with **~92** and **~88** round trips (two independent runs) against the same ratchet of 110, with 0 `not ok` at any depth. The counter observes real await ordering, so work that normally overlaps gets serialized under load and inflates the count by ~50%. Nothing in this lane touches the Wall first page. Recorded because the failure text is actively misleading: a lane that trusts it will go looking for a loop that does not exist, and the honest check is to re-run the file alone and read the round-trip number rather than the sentence.
 - [hm] `artifacts/api-server/src/routes/highlights.ts:1957#await invalidateCompassCache(` — a §11 control that
   suppresses `public_projection` (KEEP_PRIVATE_FOREVER) evicts only the SETTER's
   Compass cache. Another viewer holding a cached page still sees the Highlight
@@ -92,12 +92,12 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
 
   CORRECTED 2026-10-03, twice over. **The premise sentence "no embedding backend
   exists in this repository" is wrong as written**: an OpenAI client IS a
-  production dependency of this exact package — `artifacts/api-server/package.json:294`
+  production dependency of this exact package — `artifacts/api-server/package.json:302`
   (`"openai": "^6.44.0"`, under `dependencies`) — with a shared singleton at
   `artifacts/api-server/src/lib/openai.ts` (29 lines) and live callers at
-  `services/compass/CompassIntentClassifier.ts:26`,
+  `services/compass/CompassIntentClassifier.ts:23`,
   `services/airport/LayoverCompassService.ts:54` and
-  `server/trips/integrationAdapters/reservationExtract.ts:17`. The narrower
+  `server/trips/integrationAdapters/reservationExtract.ts:18`. The narrower
   truths, which are the ones to carry forward: no `.embeddings.create` call
   exists anywhere in the tree; the gateway named by
   `AI_INTEGRATIONS_OPENAI_BASE_URL` is documented as NOT OpenAI
@@ -127,7 +127,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   `NarrativeDerivative` at `:457`), NOT in
   `domain/telegraph/projections/projectionRegistry.ts`, which is a different
   180-line file.
-- [hm] `artifacts/api-server/src/routes/memories.ts:2707` — `GET
+- [hm] `artifacts/api-server/src/routes/memories.ts:2631` — `GET
   /memories/:id`'s sibling reads in `routes/highlights.ts` still discard
   `viewedRows`, `avatar_url` and `profileRows` on the two proactive feeds
   (census §O.4's own "what this did NOT find"). Engagement and identity, not
@@ -146,7 +146,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   lifecycle_state is WRITTEN here"; `highlights.lifecycle_state` is nullable
   with no DEFAULT (`2723_highlight_class_lifecycle_and_pin.sql:106`) and NULL on
   every row ever written; and the client toggle is wired at
-  `travel-buddy-standalone/src/components/HighlightViewer.tsx:356-380`, setting
+  `travel-buddy-standalone/src/components/HighlightViewer.tsx:384-410`, setting
   its local state from the SERVER's answer and never optimistically. So there is
   no contradiction to arbitrate — §5's missing `PINNED → ACTIVE` edge is
   correct, because nothing has to be undone when nothing was stored.
@@ -198,7 +198,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   tracks instead of from the `ftyp` brand.
 - [telegraph] `artifacts/api-server/src/domain/telegraph/projections/projectionRegistry.ts:143#id: "PRJ-06"`
   — PRJ-06's note says the content drawer is "dead-coded behind a literal
-  false". It is NOT, at HEAD: `travel-buddy-standalone/app/messages/[id].tsx:1919`
+  false". It is NOT, at HEAD: `travel-buddy-standalone/app/messages/[id].tsx:2018`
   mounts `onPress={() => setShowContentDrawer(true)}` on the header, and `GET
   /threads/:id/drawer` serves it. The registry's `status: "absent"` and
   census-telegraph T294's evidence are both stale on that clause.
@@ -236,14 +236,52 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   index. census-telegraph §45e moves T294 back to W. The `absentProjections`
   count is what the merged tree measures with `check:telegraph-slos`: 0 absent
   (PRJ-03 built; PRJ-01, -02, -04, -05 and -06 partial).
+- Location settings: four of the five ways to be shown in Pulse and in Discovery cannot be stored, because the CHECKs of
+  `location_preferences` are older than the settings page. The server says so and changes nothing
+  (`artifacts/api-server/src/lib/locationPreferenceWords.ts`). The proposal adds the words and corrects three column
+  defaults (`artifacts/api-server/src/test/db/proposals/location_preference_words.sql`). It has no number yet. Open with
+  the owner: what happens with rows that got "share with my trusted circle" from the old default.
+- Trip decisions: the table `trip_decisions` refuses the kind `route_chain`, so that explanation is gone after a restart. The
+  server logs the refusal. The proposal adds the word
+  (`artifacts/api-server/src/test/db/proposals/trip_decisions_route_chain.sql`). It has no number yet.
 - [telegraph] `travel-buddy-standalone/src/features/telegraph/voice/voiceApi.ts`
   — a voice upload that succeeds followed by a send that fails leaves the
   uploaded audio object in `post-media`, unreferenced by any message. This is
   the SAME behaviour the photo/video path has had since it was built
   (`POST /api/media/upload` then `POST /threads/:id/media`), so voice inherits a
   defect rather than introducing one; it is recorded rather than quietly
-  matched. A fix needs an orphan sweep keyed on storage path, which no surface
-  in this repository has.
+  matched.
+
+  VOICE: BUILT 2026-12-24, SWITCHED OFF. The server notes each recording before
+  it stores it, and an hourly pass can remove those that were never sent
+  (`artifacts/api-server/src/services/telegraph/voiceUploadNotes.ts`). The table
+  is a proposal without a number
+  (`artifacts/api-server/src/test/db/proposals/voice_upload_notes.sql`), and its
+  switch `voice_upload_cleanup_enabled` starts OFF. What it would remove is in
+  `docs/ops/retention-policy.md`.
+
+  PHOTOS AND VIDEOS: STILL OPEN, because the same note would not be safe for them
+  yet. The app puts a recording only into a voice message, and the server takes it
+  there for a day. A request made by hand can still save one elsewhere, on a story
+  or a memory for example. The places where the app saves files are asked before one
+  is removed.
+  For a photo or video of a chat this is missing:
+  - the upload does not say that it is for a chat. Posts, stories, events and
+    memories use the same door and the same folder. Only the upload in parts is
+    for chats alone, and its flag starts off;
+  - the app offers such a file elsewhere, without a time limit: the recap of an
+    outing lists a person's newest uploads that no post carries
+    (`4249_roam_group_media.sql`), also a chat photo that was never sent;
+  - no door that saves a file (posts, stories, highlights, memories, events,
+    trips, covers, Buddy profiles, reports) refuses one for its age. So the pass
+    could look, find nothing, and delete the file while somebody saves it;
+  - there is no complete list of the columns that can name a file. The one that
+    the deletion of an account uses covers only tables that are tied to an account;
+  - the app sends the same upload again for as long as the photo lies in the
+    message field, also after a refusal. It would have to upload it again when the
+    server says that it is too old, as it does for a recording;
+  - its small picture, feed picture or poster and its media record would have to
+    go with it.
 - [telegraph] §6.3's "optional transcript/translation" for VOICE is NOT built.
   A nullable `transcript` field was deliberately NOT added to `VoicePayload`
   because nothing would ever write it; the place it would go is already marked,
@@ -262,7 +300,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   entry implied, and nothing is owed to §6.4 here. (2) "No speech-to-text
   provider configured in or reachable from this tree" is wrong as written, for
   the same reason as the `SearchEmbedding` entry above: an OpenAI client is a
-  production dependency (`artifacts/api-server/package.json:294`, singleton at
+  production dependency (`artifacts/api-server/package.json:302`, singleton at
   `src/lib/openai.ts`, three live callers). The narrower truths: no
   `.audio.transcriptions` call exists anywhere in the tree; the gateway named by
   `AI_INTEGRATIONS_OPENAI_BASE_URL` is documented as NOT OpenAI
@@ -271,8 +309,9 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   cannot tell whether the key is set in production
   (`docs/architecture/census-highlights-memories.md:1682-1685`).
 - [telegraph] The VOICE upload endpoint's TRANSPORT has no test —
-  `artifacts/api-server/src/routes/telegraphVoice.ts`'s bounded body reader, its
-  `guardUploadRequest` call and its storage write. Its POLICY is fully tested in
+  `artifacts/api-server/src/routes/telegraphVoice.ts`'s bounded body reader and
+  its `guardUploadRequest` call. (What it stores, and that it is noted first, is
+  tested in `src/test/voiceRecordingDoors.test.ts`.) Its POLICY is fully tested in
   `src/test/telegraphVoice.test.ts`. Found by a mutation that survived: bypassing
   the upload route's `if (!guard.ok)` leaves the suite at 38/38.
 - [telegraph] `artifacts/api-server/src/routes/telegraphKinds.ts#toDrawerRow` — a
@@ -313,13 +352,13 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   IS REPLY-BLIND BY CONSTRUCTION. `DRAWER_COLUMNS` (`routes/telegraphKinds.ts:110`)
   does not select `reply_to_id`, and `DrawerRow` (`:108-119`) has no reply field
   at all, so no §6.4 decision is waiting on anything. Replies render in the
-  THREAD read (`routes/messaging.ts:2445-2521`), which emits `replyToId`,
-  `replyToBody` and `replyToSenderName` at `:2587-2592`, and that path is
+  THREAD read (`routes/messaging.ts:2355-2431`), which emits `replyToId`,
+  `replyToBody` and `replyToSenderName` at `:2508-2513`, and that path is
   `msg_type`-agnostic — it would carry a typed reply today without a line
   changing. The REAL coupling: a typed message's `body` is
   `JSON.stringify(input.envelope)` in the one envelope writer
   (`services/telegraph/threadEnvelopeWrites.ts:139`) and the thread
-  read's quote builder copies a replied-to body VERBATIM (`messaging.ts:2504`),
+  read's quote builder copies a replied-to body VERBATIM (`messaging.ts:2423`),
   so persisting `reply_to_id` on the typed path would quote a raw JSON envelope
   into the thread. That is a display question on the THREAD READ, not a §6.4
   drawer question — which is why the refusal above was the cheap half and the
@@ -335,7 +374,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   the two paragraphs above now name the merged tree.)
 
   SUPERSEDES an earlier entry here that claimed `routes/messaging.ts` accepted
-  `reply_to_id` without checking the thread. IT DOES CHECK — `messaging.ts:2761`,
+  `reply_to_id` without checking the thread. IT DOES CHECK — `messaging.ts:2769`,
   fail-closed, 503 when the check cannot run and 400 when the reference is
   genuinely cross-thread — and has since it was built. The real gap was the
   voice route, which was added without it and is FIXED in this merge

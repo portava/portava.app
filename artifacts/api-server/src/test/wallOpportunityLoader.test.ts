@@ -47,6 +47,7 @@ interface State {
   cityRestrictions: any[];
   restrictionsError: boolean;
   blocks: Array<{ blocker_id: string; blocked_id: string }>;
+  compassChoices?: any[] | null;
 }
 
 function buddy(over: Partial<any> = {}): any {
@@ -137,8 +138,9 @@ function makeClient(): any { return withVerifiedBookingParties(makeClientRaw(), 
         const ids = ins.id ?? Object.keys(state.profiles);
         return { data: ids.map((i) => state.profiles[i]).filter(Boolean), error: null };
       }
+      if (table === "profile_privacy_settings") return { data: (ins.user_id ?? []).map((user_id) => ({ user_id, show_real_name: true })), error: null };
       if (table === "rent_buddy_global_controls" || table === "rent_buddy_user_limits" || table === "rent_buddy_beta_access") {
-        return { data: null, error: null };
+        return { data: single ? null : [], error: null };
       }
       if (table === "rent_buddy_city_rollouts") {
         const want = String(ilikes.city ?? "").toLowerCase();
@@ -157,6 +159,9 @@ function makeClient(): any { return withVerifiedBookingParties(makeClientRaw(), 
         for (const [c, v] of Object.entries(eqs)) rows = rows.filter((r) => r[c] === v);
         for (const c of Object.keys(iss)) rows = rows.filter((r) => r[c] == null);
         return { data: rows[0] ?? null, error: null };
+      }
+      if (table === "compass_user_preferences") {
+        return state.compassChoices === null ? { data: null, error: { message: "unreadable" } } : { data: state.compassChoices ?? [], error: null };
       }
       if (table === "blocks") {
         if (single) {
@@ -544,4 +549,15 @@ describe("RAB opportunity producer — a sandbox key and a buddy with no service
     assert.ok(text.includes("bp-1"));
     assert.ok(!text.includes("bp-nul"), "a buddy with no service country must not be surfaced");
   });
+});
+
+it("a buddy who does not want to be recommended is no opportunity; unread choices show none", async () => {
+  const found = async () => (await loadContextualOpportunityCandidates(makeClient(), viewerCtx({ followedCreatorIds: new Set(["buddy-user-1"]) }), {})).candidates.length;
+  assert.equal(await found(), 1);
+  state.compassChoices = [{ user_id: "buddy-user-1", rent_buddy_discoverable: false }];
+  assert.equal(await found(), 0);
+  state.compassChoices = [{ user_id: "buddy-user-1", rent_buddy_discoverable: true }];
+  assert.equal(await found(), 1);
+  state.compassChoices = null;
+  assert.equal(await found(), 0);
 });

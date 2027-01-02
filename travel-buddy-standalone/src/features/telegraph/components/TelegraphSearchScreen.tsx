@@ -33,9 +33,12 @@ import {
 } from 'react-native';
 import { Search as SearchIcon, X } from 'lucide-react-native';
 
-import { color, radius, space, typography } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { fieldRing, ownRing, pressedLook, say } from '../ui/look.ts'; import { RoundButton } from '../ui/RoundButton.tsx'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { SEARCH_BUCKETS, type SearchBucket, type SearchHit, type SearchResult } from '../types/index.ts';
-import { searchTelegraph, type TelegraphSearchError } from '../services/telegraphSearch.ts';
+import { searchTelegraph, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts'; import { dayOnly } from '../../../lib/dateTime/dayTime.ts';
+
+/** The buckets as a person reads them. */
+const BUCKET_WORDS: Record<SearchBucket, string> = { MESSAGES: 'Messages', PLACES: 'Places', MEDIA: 'Media', PLANS: 'Plans', MEMORIES: 'Memories' };
 
 const MIN_QUERY = 2;
 const DEBOUNCE_MS = 300;
@@ -49,6 +52,9 @@ export interface TelegraphSearchScreenProps {
    * person had typed so they do not type it twice.
    */
   initialQuery?: string;
+  /** The name of a conversation as the inbox shows it; null when the inbox has not loaded it. */
+  conversationName?: (conversationId: string) => string | null;
+  senderName?: (hit: SearchHit) => string | null;
   /** Tap handler for a result. */
   onOpenMessage?: (hit: SearchHit) => void;
   onClose?: () => void;
@@ -57,11 +63,14 @@ export interface TelegraphSearchScreenProps {
 export function TelegraphSearchScreen({
   conversationId = null,
   initialQuery = '',
+  conversationName,
+  senderName,
   onOpenMessage,
   onClose,
 }: TelegraphSearchScreenProps) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
   const [query, setQuery] = useState(initialQuery);
+  const [typing, setTyping] = useState(false);
   const [bucket, setBucket] = useState<SearchBucket | null>(null);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<TelegraphSearchError | null>(null);
@@ -126,14 +135,15 @@ export function TelegraphSearchScreen({
       <View testID="telegraph-search-counts" style={s.counts}>
         {SEARCH_BUCKETS.map((b) => (
           <Pressable
+            accessibilityState={{ selected: Boolean(bucket === b) }}
             key={b}
             testID={`telegraph-search-count-${b}`}
             accessibilityRole="button"
             onPress={() => pickBucket(bucket === b ? null : b)}
-            style={[s.countChip, bucket === b && s.countChipActive]}
+            style={({ pressed }) => [s.countChip, bucket === b && s.countChipActive, pressed && pressedLook]}
           >
-            <Text style={[s.countLabel, bucket === b && s.countLabelActive]}>{b}</Text>
-            <Text style={[s.countValue, bucket === b && s.countLabelActive]}>{counts[b] ?? 0}</Text>
+            <Text style={[s.countLabel, bucket === b && s.countLabelActive]}>{BUCKET_WORDS[b]}</Text>
+            <Text style={[s.countValue, bucket === b && s.countValueActive]}>{counts[b] ?? 0}</Text>
           </Pressable>
         ))}
       </View>
@@ -142,30 +152,31 @@ export function TelegraphSearchScreen({
 
   return (
     <View testID="telegraph-search-screen" style={s.root}>
-      <View style={s.searchRow}>
-        <SearchIcon size={16} color={palette.mute} />
+      <View style={[s.searchRow, fieldRing(palette, typing)]}>
+        <SearchIcon size={20} strokeWidth={2.3} color={palette.recvText} />
         <TextInput
           testID="telegraph-search-input"
           accessibilityLabel="Search conversations"
           value={query}
           onChangeText={onChange}
+          onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
           placeholder={conversationId ? 'Search this conversation' : 'Search your conversations'}
-          placeholderTextColor={palette.faint}
+          placeholderTextColor={palette.mute}
           style={s.input}
           autoCorrect={false}
           returnKeyType="search"
           onSubmitEditing={() => { if (query.trim().length >= MIN_QUERY) void run(query, bucket); }}
         />
         {onClose && (
-          <Pressable testID="telegraph-search-close" accessibilityLabel="Close search" onPress={onClose} hitSlop={10}>
-            <X size={16} color={palette.mute} />
-          </Pressable>
+          <RoundButton tone="raised" testID="telegraph-search-close" accessibilityLabel="Close search" onPress={onClose}>
+            <X size={20} strokeWidth={2.3} color={palette.recvText} />
+          </RoundButton>
         )}
       </View>
 
       {header}
 
-      {busy && <ActivityIndicator testID="telegraph-search-busy" style={s.busy} color={palette.operational} />}
+      {busy && <ActivityIndicator testID="telegraph-search-busy" style={s.busy} color={palette.recvText} />}
 
       {/* Three distinct empty states — see the header. */}
       {!busy && query.trim().length < MIN_QUERY && (
@@ -178,7 +189,7 @@ export function TelegraphSearchScreen({
         <Text testID="telegraph-search-error" style={s.empty}>
           {error === 'network_unreachable'
             ? "You're offline, so this searched nothing. Try again when you have a connection."
-            : "Search isn't available right now."}
+            : error === SIGN_IN_UNCHECKED ? signInUncheckedCopy('searched') : "Search isn't available right now."}
         </Text>
       )}
 
@@ -202,60 +213,55 @@ export function TelegraphSearchScreen({
         </Text>
       )}
 
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         testID="telegraph-search-results"
         data={hits}
+        contentContainerStyle={s.hits}
         keyExtractor={(h) => h.messageId}
-        renderItem={({ item }) => (
+        renderItem={({ item }) => { const from = conversationName?.(item.conversationId); const sender = senderName?.(item); return (
           <Pressable
             testID={`telegraph-search-hit-${item.messageId}`}
             accessibilityRole="button"
             onPress={() => onOpenMessage?.(item)}
-            style={s.hit}
+            style={({ pressed }) => [s.hit, pressed && pressedLook]}
           >
             <View style={s.hitHeader}>
-              <Text style={s.hitBucket}>{item.bucket}</Text>
-              <Text style={s.hitDate}>{new Date(item.createdAt).toLocaleDateString()}</Text>
+              <Text style={s.hitBucket}>{BUCKET_WORDS[item.bucket] ?? item.bucket}</Text>
+              <Text style={s.hitDate}>{dayOnly(item.createdAt)}</Text>
             </View>
+            {!!from && <Text testID={`telegraph-search-hit-from-${item.messageId}`} style={s.hitTitle} numberOfLines={1}>{from}</Text>}
+            {!!sender && sender !== from && <Text style={s.hitTitle} numberOfLines={1}>{sender}</Text>}
             {item.objectTitle && <Text style={s.hitTitle} numberOfLines={1}>{item.objectTitle}</Text>}
             <Text style={s.hitSnippet} numberOfLines={2}>{item.snippet}</Text>
           </Pressable>
-        )}
+        ); }}
       />
     </View>
   );
 }
 
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  root: { flex: 1, backgroundColor: p.surface, paddingHorizontal: space.lg, paddingTop: space.md },
-  searchRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    borderWidth: 1, borderColor: p.haze, borderRadius: radius.pill,
-    paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: p.surfaceRaised,
-  },
-  input: { flex: 1, ...(typography.caption as object), color: p.recvText, paddingVertical: 2 },
-  counts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
-  countChip: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs,
-    borderWidth: 1, borderColor: p.haze, borderRadius: radius.pill,
-    paddingHorizontal: space.md, paddingVertical: space.xs, backgroundColor: p.surfaceRaised,
-  },
-  countChipActive: { backgroundColor: p.recvText, borderColor: p.recvText }, // inverts the surface in either scheme
-  countLabel: { ...(typography.label as object), color: p.mute },
-  countLabelActive: { color: p.surface },
-  countValue: { ...(typography.label as object), color: p.recvText },
-  busy: { marginTop: space.xl },
-  empty: { ...(typography.caption as object), color: p.mute, marginTop: space.xl, textAlign: 'center' },
-  degraded: { ...(typography.caption as object), color: color.warn, marginTop: space.md },
-  note: { ...(typography.caption as object), color: p.faint, marginTop: space.sm },
-  hit: {
-    paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: p.haze, gap: 2,
-  },
-  hitHeader: { flexDirection: 'row', justifyContent: 'space-between' },
-  hitBucket: { ...(typography.label as object), color: p.mute },
-  hitDate: { ...(typography.caption as object), color: p.faint },
-  hitTitle: { ...(typography.label as object), color: p.recvText },
-  hitSnippet: { ...(typography.caption as object), color: p.mute },
+  root: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center', backgroundColor: p.surface, paddingHorizontal: 20, paddingTop: 12 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: 28, paddingLeft: 20, paddingRight: 6, backgroundColor: p.soft },
+  input: { flex: 1, ...say.words, ...ownRing, lineHeight: undefined, minHeight: 44, color: p.recvText, paddingVertical: 8 },
+  counts: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 },
+  countChip: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: p.soft },
+  countChipActive: { backgroundColor: p.main }, // inverts the surface in either scheme
+  countLabel: { ...say.button, color: p.recvText },
+  countLabelActive: { color: p.mainOn },
+  countValue: { ...say.button, color: p.mute, fontVariant: ['tabular-nums'] },
+  countValueActive: { color: p.mainOn },
+  busy: { marginTop: 28 },
+  empty: { ...say.body, fontSize: 16, lineHeight: 23, color: p.mute, marginTop: 24 },
+  degraded: { ...say.body, color: p.recvText, backgroundColor: p.soft, borderRadius: 18, overflow: 'hidden', paddingHorizontal: 16, paddingVertical: 12, marginTop: 16 },
+  note: { ...say.small, color: p.mute, marginTop: 12 },
+  hits: { paddingTop: 12, paddingBottom: 24 },
+  hit: { paddingVertical: 14, gap: 3 },
+  hitHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginBottom: 1 },
+  hitBucket: { ...say.small, color: p.mute },
+  hitDate: { ...say.small, color: p.mute },
+  hitTitle: { ...say.name, color: p.recvText },
+  hitSnippet: { ...say.body, color: p.mute },
 });
 
 export default TelegraphSearchScreen;

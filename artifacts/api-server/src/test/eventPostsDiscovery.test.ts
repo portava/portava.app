@@ -34,7 +34,7 @@ function fakeDb(
   tableData: Record<string, FakeRow[]>,
   failTables: ReadonlySet<string> = new Set(),
 ) {
-  const reads: string[] = [];
+  const reads: string[] = [], lists: string[] = [];
   const makeChain = (tableName: string, rows: FakeRow[]) => {
     let filtered = [...rows];
     const failure = failTables.has(tableName)
@@ -42,7 +42,7 @@ function fakeDb(
       : null;
 
     const chain: any = {
-      select: (_cols: string) => chain,
+      select: (cols: string) => { if (/posts!inner/.test(cols)) lists.push(tableName); return chain; },
       eq: (_col: string, _val: any) => chain,
       ilike: (_col: string, _val: any) => chain,
       is: (_col: string, _val: any) => chain,
@@ -71,8 +71,10 @@ function fakeDb(
   };
 
   return {
-    _reads: reads,
-    from: (table: string) => makeChain(table, tableData[table] ?? []),
+    _reads: reads, _lists: lists, // `_lists`: the reads that build the list of linked posts, not those that only ask whether the links still stand
+    // The linked events are public ones without limits, of somebody else; closedTripsAndEventsElsewhere.test.ts closes them.
+    from: (table: string) => makeChain(table, tableData[table] ?? (table === "posts" ? (tableData.post_event_links ?? []).map((l: any) => l.posts) : undefined)
+      ?? (table === "events" ? (tableData.post_event_links ?? []).map((l: any) => ({ ...l.events, host_id: "host-1", state: "open", visibility: "public" })) : [])),
     auth: {
       getUser: async () => ({ data: { user: null }, error: null }),
     },
@@ -140,6 +142,33 @@ function makeParams(overrides: Partial<FetchEventPostsParams> = {}): FetchEventP
 // ── Path A: explicit event link ───────────────────────────────────────────────
 
 describe("Path A — explicit event link", () => {
+  for (const cached of [false, true]) {
+    it(`withholds a private author's post after an unfollow during event access (${cached ? "cached" : "cold"})`, async () => {
+      const author = BASE_POST.author_id;
+      const link = { post_id: BASE_POST.id, event_id: BASE_EVENT.id, posts: BASE_POST, events: BASE_EVENT };
+      const follows = [{ follower_id: "viewer-1", following_id: author }];
+      const db = fakeDb({
+        post_event_links: [link],
+        profiles: [{ id: author, is_private: true, account_status: "active", user_account_states: [] }],
+        user_follows: follows,
+      });
+      const read = () => fetchEventPostsForDiscovery(makeParams({ db }));
+      if (cached) assert.deepEqual((await read()).map(p => p.id), [BASE_POST.id]);
+      const before = db._lists.length;
+      const from = db.from;
+      db.from = (table: string) => {
+        if (table === "events") follows.length = 0;
+        return from(table);
+      };
+      assert.deepEqual((await read()).map(p => p.id), []);
+      assert.equal(follows.length, 0, "event access was actually checked");
+      assert.equal(db._lists.length, before + (cached ? 0 : 1));
+      db.from = from;
+      follows.push({ follower_id: "viewer-1", following_id: author });
+      assert.deepEqual((await read()).map(p => p.id), [BASE_POST.id], "audience changes must not poison the shared cache");
+    });
+  }
+
   it("returns a post linked via post_event_links within radius", async () => {
     const db = fakeDb({
       post_event_links: [

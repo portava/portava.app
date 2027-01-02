@@ -10,9 +10,9 @@ import { memoryItemWriterFake } from '../../test/helpers/memoryItemWriterFake.js
  * the same shape `src/test/storyMediaOwnership.test.ts` documents for
  * `POST /stories`, which that lane closed at both ends.
  *
- * On this surface the consequence is not byte exfiltration: `lib/mediaAccess.ts`
- * has no `memory_items` branch, so the relay never authorises memory item bytes
- * by a Memory's visibility, and `DELETE /memories/:id/items/:itemId` already
+ * On this surface the consequence is not byte exfiltration: the file check in
+ * `lib/mediaAccess.ts` asks only for the memories of the FILE's owner, so nobody
+ * else's Memory opens it, and `DELETE /memories/:id/items/:itemId` already
  * refuses to remove an object outside `memories/<owner>/`. What an attacker
  * gets is ATTRIBUTION: a public Memory of their own whose photograph is another
  * user's object, served with the attacker's caption, place and date, to the

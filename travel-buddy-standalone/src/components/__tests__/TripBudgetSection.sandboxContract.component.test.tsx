@@ -96,5 +96,19 @@ describe('TripBudgetSection — the sandbox request matches the server schema', 
     const sent = m.runBudgetSandbox.mock.calls[0][1];
     expect(Number.isInteger(sent.extraDays)).toBe(true);
     for (const c of sent.protectedCategories) expect(SERVER_CATEGORIES).toContain(c);
+
+    // Amounts with the comma of the keypad, and less money with a minus.
+    const type = async (label: string, text: string) => {
+      await act(async () => { fireEvent.changeText(view.getByLabelText(label), text); });
+      await waitFor(() => expect(view.getByLabelText(label).props.value).toBe(text));
+    };
+    await type('Daily spend override', '1,500');
+    await type('Budget delta', '-200,50');
+    await act(async () => { fireEvent.press(view.getByText('Run scenario')); });
+    await waitFor(() => expect(view.getByText(/Enter amounts as numbers/)).toBeTruthy());
+    expect(m.runBudgetSandbox).toHaveBeenCalledTimes(1);
+    await type('Daily spend override', '150,50');
+    await act(async () => { fireEvent.press(view.getByText('Run scenario')); });
+    await waitFor(() => expect(m.runBudgetSandbox).toHaveBeenLastCalledWith('trip-1', { extraDays: 2, dailySpendOverride: 150.5, budgetDelta: -200.5, protectedCategories: ['lodging', 'nightlife'] }));
   });
 });

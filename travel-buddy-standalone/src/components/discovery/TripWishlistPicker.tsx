@@ -7,33 +7,34 @@
  * discoveryBookmarks so the trip-scoped wishlist list and its category-filter
  * key are kept in sync.
  *
- * On open the picker reads discoveryBookmarks.getSavedListIds(payload.id) to
- * pre-populate which trips already contain the place. Those rows show an
- * "Already saved" chip and tapping them removes the place (full toggle).
+ * On open the picker reads discoveryBookmarks.getSavedListIds() for every id the
+ * place can have in a list (lib/tripPlaceId.ts) to pre-populate which trips
+ * already contain the place. Those tickets say "Already saved" and tapping
+ * them removes the place (full toggle).
  *
  * Accepts an AddToTripPayload — a minimal, privacy-safe representation that
  * works for all source types.  Callers are responsible for omitting exact
  * lat/lng for protected or approximate-location sources.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
-  Text,
   Pressable,
-  Modal,
   FlatList,
-  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
-import { X, MapPin, Check, ListPlus, AlertCircle, Plus } from 'lucide-react-native';
+import { Modal } from '../ui/Modal.tsx';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts'; import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
+import { Luggage, WifiOff } from 'lucide-react-native';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import {
   toggleSave,
   getSavedListIds,
   type BookmarkedPlace,
 } from '../../services/discoveryBookmarks.ts'; import { applyTripSaveToggle } from '../../features/trips/savedPlaces/tripSavedPlacesSync.ts'; // WP-10: the trip's shared list
-import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
+import { SheetEnd, SheetHandle, SheetHeader, SheetMessage, SheetSkeleton, sheetLook } from '../ui/SheetParts.tsx';
+import { SheetTicket } from '../ui/SheetTicket.tsx';
+import { tripPlaceIds } from '../../lib/tripPlaceId.ts';
 
 // ── Shared payload type ────────────────────────────────────────────────────────
 
@@ -65,9 +66,9 @@ export interface AddToTripPayload {
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-function payloadToBookmark(p: AddToTripPayload): BookmarkedPlace {
+function payloadToBookmark(p: AddToTripPayload, id: string): BookmarkedPlace {
   return {
-    id:       p.id,
+    id,
     name:     p.name,
     category: p.category,
     type:     p.type ?? null,
@@ -76,6 +77,11 @@ function payloadToBookmark(p: AddToTripPayload): BookmarkedPlace {
     lat:      p.lat,
     lng:      p.lng,
   };
+}
+
+/** For each id the place can have, the lists that hold it under that id. */
+function savedUnder(placeId: string) {
+  return Promise.all(tripPlaceIds(placeId).map(async (id) => ({ id, lists: await getSavedListIds(id) })));
 }
 
 // ── Component ──────────────────────────────────────────────────────────────────
@@ -111,20 +117,20 @@ export function TripWishlistPicker({
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving]       = useState<string | null>(null);
   const [savedIds, setSavedIds]   = useState<Set<string>>(new Set());
-  const [errorIds, setErrorIds]   = useState<Set<string>>(new Set());
+  const [errorIds, setErrorIds]   = useState<Set<string>>(new Set()); const { card, read, openFor, account } = usePickerCard(() => { setSavedIds(new Set()); setSaving(null); }, () => setTrips([]));
 
   const load = useCallback(() => {
-    if (!payload) return;
+    if (!payload) return; openFor(payload.id); const ticket = ++read.current;
     setLoading(true);
     setLoadError(false);
-    Promise.all([listMyTrips(), getSavedListIds(payload.id)])
-      .then(([rows, alreadySaved]) => {
+    Promise.all([listMyTrips(), savedUnder(payload.id)])
+      .then(([rows, alreadySaved]) => { if (ticket !== read.current) return;
         setTrips(rows);
-        setSavedIds(alreadySaved);
+        setSavedIds(new Set(alreadySaved.flatMap(({ lists }) => [...lists])));
         setLoading(false);
       })
-      .catch(() => { setLoadError(true); setLoading(false); });
-  }, [payload]);
+      .catch(() => { if (ticket === read.current) { setLoadError(true); setLoading(false); } });
+  }, [payload, account, openFor, read]);
 
   useEffect(() => {
     if (visible) {
@@ -137,7 +143,7 @@ export function TripWishlistPicker({
   }, [visible, load]);
 
   const handlePick = useCallback(async (trip: TripRow) => {
-    if (!payload || saving) return;
+    if (!payload || saving) return; const ticket = card.current, viewer = currentDiscoveryScope().viewer;
     setSaving(trip.id);
     setErrorIds((prev) => {
       const next = new Set(prev);
@@ -145,9 +151,21 @@ export function TripWishlistPicker({
       return next;
     });
     try {
-      const bookmark = payloadToBookmark(payload);
-      const { added: nowSaved } = await toggleSave(bookmark, trip.id); const shared = await applyTripSaveToggle(trip.id, bookmark, nowSaved); if (shared.state === 'failed') throw new Error(shared.detail); // an unsave the trip list refused was rolled back on the device
-      setSavedIds((prev) => {
+      const switched = () => viewer !== undefined && viewer !== currentDiscoveryScope().viewer;
+      const [id, ...formerIds] = tripPlaceIds(payload.id);
+      // An entry under a former id is this place too: the tap removes it, and does not add a second one.
+      const held = formerIds.length ? (await savedUnder(payload.id)).filter(({ lists }) => lists.has(trip.id)).map((entry) => entry.id) : [];
+      let nowSaved = false;
+      for (const entryId of held.length ? held : [id]) {
+        if (switched()) return;
+        const bookmark = payloadToBookmark(payload, entryId);
+        const { added } = await toggleSave(bookmark, trip.id);
+        if (switched()) return; // the second write would go out as somebody else
+        const shared = await applyTripSaveToggle(trip.id, bookmark, added);
+        if (shared.state === 'failed') throw new Error(shared.detail); // an unsave the trip list refused was rolled back on the device
+        nowSaved = added;
+      }
+      if (ticket === card.current) setSavedIds((prev) => {
         const next = new Set(prev);
         if (nowSaved) {
           next.add(trip.id);
@@ -160,12 +178,12 @@ export function TripWishlistPicker({
         onSaved?.(trip);
       }
     } catch {
-      setErrorIds((prev) => new Set(prev).add(trip.id));
+      if (ticket === card.current) setErrorIds((prev) => new Set(prev).add(trip.id));
       onSaveFailed?.(trip);
     } finally {
-      setSaving(null);
+      if (ticket === card.current) setSaving(null);
     }
-  }, [payload, saving, onSaved, onSaveFailed]);
+  }, [payload, saving, onSaved, onSaveFailed, card]);
 
   const renderTrip = ({ item }: { item: TripRow }) => {
     const isSaved  = savedIds.has(item.id);
@@ -173,46 +191,17 @@ export function TripWishlistPicker({
     const hasError = errorIds.has(item.id);
 
     return (
-      <Pressable
-        style={({ pressed }) => [
-          styles.tripRow,
-          isSaved && styles.tripRowSaved,
-          hasError && styles.tripRowError,
-          pressed && { opacity: 0.75 },
-        ]}
+      <SheetTicket
+        title={item.title}
+        sub={`${item.destinationCity}${item.destinationCountry ? `, ${item.destinationCountry}` : ''}`}
+        state={isSaved ? 'done' : hasError ? 'retry' : 'add'}
+        note={isSaved ? 'Already saved' : null}
+        failure={hasError ? RETRY_NOTE : null}
+        accessibilityLabel={[item.title, item.destinationCity, item.destinationCountry, hasError && RETRY_NOTE, isSaved && 'Already saved'].filter(Boolean).join(', ')} accessibilityState={{ selected: Boolean(isSaved), busy: isBusy }}
+        busy={isBusy}
         onPress={() => handlePick(item)}
         disabled={isBusy}
-      >
-        <View style={styles.badge}>
-          <MapPin size={12} color={color.deep} />
-        </View>
-
-        <View style={styles.tripInfo}>
-          <Text style={styles.tripTitle} numberOfLines={1}>{item.title}</Text>
-          <Text style={styles.tripDest} numberOfLines={1}>
-            {item.destinationCity}
-            {item.destinationCountry ? `, ${item.destinationCountry}` : ''}
-          </Text>
-          {hasError && (
-            <Text style={styles.errorText}>Couldn't save — tap to retry</Text>
-          )}
-        </View>
-
-        {isBusy ? (
-          <ActivityIndicator size="small" color={color.signal} />
-        ) : isSaved ? (
-          <View style={styles.savedChip}>
-            <Check size={12} color={color.deep} />
-            <Text style={styles.savedText}>Already saved</Text>
-          </View>
-        ) : hasError ? (
-          <AlertCircle size={18} color="#DC2626" />
-        ) : (
-          <View style={styles.addChip}>
-            <ListPlus size={14} color={color.signal} />
-          </View>
-        )}
-      </Pressable>
+      />
     );
   };
 
@@ -224,240 +213,80 @@ export function TripWishlistPicker({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
 
-      <View style={styles.sheet}>
-        <View style={styles.handle} />
-
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Save to Trip</Text>
-            {payload && (
-              <Text style={styles.placeName} numberOfLines={1}>{payload.name}</Text>
-            )}
-          </View>
-          <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-            <X size={20} color={color.ink} />
-          </Pressable>
-        </View>
+      <View style={[sheetLook.page, sheetLook.pageAtFoot, styles.sheet]}>
+        <SheetHandle />
+        <SheetHeader title="Save to Trip" subtitle={payload?.name} onClose={onClose} closeLabel="Close Save to Trip" />
 
         {/* Body */}
         {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={color.signal} />
-          </View>
+          <SheetSkeleton rows={3} round={false} face={64} label="Loading your trips" />
         ) : loadError ? (
-          <View style={styles.center}>
-            <AlertCircle size={28} color={color.mute} />
-            <Text style={styles.emptyTitle}>Couldn't load trips</Text>
-            <Pressable style={styles.retryBtn} onPress={load}>
-              <Text style={styles.retryText}>Try again</Text>
-            </Pressable>
-          </View>
+          <SheetMessage icon={WifiOff} failed title="Couldn't load trips" action={{ label: 'Try again', onPress: load }} />
         ) : trips.length === 0 ? (
-          <View style={styles.center}>
-            <Text style={styles.emptyTitle}>No trips yet</Text>
-            <Text style={styles.emptyDesc}>
-              Create a trip first, then save places to its wishlist.
-            </Text>
-            <Pressable
-              style={styles.createTripBtn}
-              onPress={() => {
-                // BUG CC/CD fix: close first, then navigate after the sheet
-                // animation finishes to avoid the back-button-dead race.
-                closeThenNavigate(onClose, '/trip/new');
-              }}
-            >
-              <Plus size={15} color={color.onInk} />
-              <Text style={styles.createTripText}>Create a trip</Text>
-            </Pressable>
-          </View>
+          <SheetMessage
+            icon={Luggage}
+            title="No trips yet"
+            text="Create a trip first, then save places to its wishlist."
+            // BUG CC/CD fix: close first, then navigate after the sheet
+            // animation finishes to avoid the back-button-dead race.
+            action={{ label: 'Create a trip', onPress: () => closeThenNavigate(onClose, '/trip/new') }}
+          />
         ) : (
           <FlatList
             data={trips}
             keyExtractor={(item) => item.id}
             renderItem={renderTrip}
-            contentContainerStyle={styles.list}
+            style={styles.list}
             showsVerticalScrollIndicator={false}
           />
         )}
+        <SheetEnd />
       </View>
     </Modal>
   );
 }
 
+const RETRY_NOTE = "Couldn't save. Tap to try again.";
+
 const styles = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    maxHeight: '70%',
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    ...shadow.float,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginTop: space.md,
-    marginBottom: space.sm,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  title: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 16,
-  },
-  placeName: {
-    ...t.small,
-    color: color.mute,
-    marginTop: 2,
-    fontSize: 12,
-  },
-  closeBtn: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: space.xl,
-    gap: space.sm,
-    minHeight: 160,
-  },
-  emptyTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  emptyDesc: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    lineHeight: 19,
-  },
-  createTripBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginTop: space.sm,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-  },
-  createTripText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 13,
-  },
-  retryBtn: {
-    marginTop: space.xs,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 13,
-  },
-  list: {
-    paddingVertical: space.sm,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.xxxl,
-    gap: space.sm,
-  },
-  tripRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-  },
-  tripRowSaved: {
-    borderColor: color.deep + '50',
-    backgroundColor: color.deep + '08',
-  },
-  tripRowError: {
-    borderColor: '#DC262640',
-    backgroundColor: '#DC262608',
-  },
-  badge: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    backgroundColor: '#E2EDF0',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tripInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  tripTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  tripDest: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-  },
-  errorText: {
-    ...t.stamp,
-    color: '#DC2626',
-    fontSize: 11,
-    marginTop: 2,
-  },
-  addChip: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    backgroundColor: color.signal + '14',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  savedChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: color.deep + '14',
-  },
-  savedText: {
-    ...t.stamp,
-    color: color.deep,
-    fontSize: 11,
-    fontWeight: '600',
-  },
+  sheet: { maxHeight: '80%' },
+  list: { flexGrow: 0, flexShrink: 1 },
 });
 
 export default TripWishlistPicker;
+
+/**
+ * `card` numbers one place for one account. A save started under an earlier card
+ * may finish, but it no longer describes the rows on screen. `read` numbers list
+ * loads, so a re-render for the same place replaces the read and keeps the save.
+ */
+function usePickerCard(onRetire: () => void, onAccountChange: () => void) {
+  const card = useRef(0);
+  const read = useRef(0);
+  const shownFor = useRef<string | null>(null);
+  const [account, setAccount] = useState(0);
+  const callbacks = useRef({ onRetire, onAccountChange });
+  useEffect(() => { callbacks.current = { onRetire, onAccountChange }; });
+  const retire = useCallback(() => { card.current++; read.current++; callbacks.current.onRetire(); }, []);
+  const openFor = useCallback((id: string) => {
+    if (shownFor.current === id) return;
+    shownFor.current = id;
+    retire();
+  }, [retire]);
+  useEffect(() => {
+    let viewer = currentDiscoveryScope().viewer;
+    return onDiscoveryScopeChange(() => {
+      const next = currentDiscoveryScope().viewer;
+      // The first request of a cold start only names the traveler already here.
+      const changed = viewer !== undefined && viewer !== next;
+      viewer = next;
+      if (!changed) return;
+      retire();
+      callbacks.current.onAccountChange();
+      setAccount((n) => n + 1);
+    });
+  }, [retire]);
+  return { card, read, openFor, account };
+}

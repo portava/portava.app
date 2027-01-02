@@ -26,7 +26,7 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import { makeFailClosedClient, type FakeClientSpec, type FakeReadContext } from "./helpers/failClosedSupabase.js";
+import { makeFailClosedClient, type FakeClientSpec, type FakeReadContext } from "./helpers/failClosedSupabase.js"; import { invitationRecord } from "./helpers/invitationRecord.js";
 
 const VIEWER = "11111111-1111-4111-8111-111111111111";
 const OTHER  = "22222222-2222-4222-8222-222222222222";
@@ -68,7 +68,7 @@ function world(o: WorldOpts = {}): FakeClientSpec {
       events: [eventRow(EVENT, { state: o.state ?? "open", age_min: o.ageMin === undefined ? 18 : o.ageMin }), ...(o.extraEvents ?? [])],
       event_roles: o.banned ? [{ event_id: EVENT, user_id: VIEWER, role: "banned" }] : [],
       event_rsvps: [], event_waitlist: [], blocks: [],
-      event_invites: [{ id: INVITE, event_id: EVENT, invitee_id: VIEWER, inviter_id: OTHER, status: "pending" }],
+      event_invites: [{ id: INVITE, event_id: EVENT, invitee_id: VIEWER, inviter_id: OTHER, status: "pending" }], event_activity_log: [invitationRecord({ id: INVITE, event_id: EVENT, inviter_id: OTHER, invitee_id: VIEWER })],
       profiles: [{ id: VIEWER, date_of_birth: "1990-06-15", location_country: "US", verified: true }, { id: OTHER, handle: "host", name: "Host" }],
       identity_verifications: [{ user_id: VIEWER, is_over_18: o.minor === false, created_at: "2026-08-01T00:00:00.000Z" }],
     },
@@ -86,7 +86,8 @@ const bannedReadFails = (c: FakeReadContext) => (c.table === "event_roles" && c.
 const eventsReadFails = (c: FakeReadContext) => (c.table === "events" && c.eq("id") === EVENT ? ERR : null);
 const updates = (s: FakeClientSpec, t: string) => (s.updated?.[t] ?? []).length;
 const writes = (s: FakeClientSpec, t: string) => (s.inserted?.[t] ?? []).length;
-const pin = (body: string) => createHash("sha256").update(body.replace(/"sessionId":"[0-9a-f-]{36}"/g, '"sessionId":"S"')).digest("hex");
+// `timezone` came to every event later (its hour is said on the clock of its place): taken out, the body is still that of main.
+const pin = (body: string) => createHash("sha256").update(body.replace(/"timezone":(?:null|"[^"]*"),/g, "").replace(/"sessionId":"[0-9a-f-]{36}"/g, '"sessionId":"S"')).digest("hex");
 
 describe("census-trust §30: events viewer gates fail closed on a failed read", () => {
   let url = ""; let server: http.Server;

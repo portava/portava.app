@@ -4,12 +4,14 @@
  * Shows a confirmation toast on success; dismisses on cancel.
  */
 import React, { useState } from 'react';
-import {
-  View, Text, Pressable, Modal, StyleSheet, ActivityIndicator,
-} from 'react-native';
-import { X } from 'lucide-react-native';
-import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
-import { reportWrongPlace } from '../services/posts.ts';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Check } from 'lucide-react-native';
+import { Modal } from './ui/Modal.tsx';
+import { RadioMark } from './settings/SettingsUI.tsx';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, SheetMessage, SheetRow, sheetLook } from './ui/SheetParts.tsx';
+import { brand } from '../theme/brand.ts';
+import { space } from '../theme/tokens.ts';
+import { reportWrongPlace } from '../services/posts.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // ── Reason options ─────────────────────────────────────────────────────────────
 
@@ -79,7 +81,7 @@ export function PostWrongPlaceSheet({
       onReported?.();
       setTimeout(handleClose, 2000);
     } else {
-      setErrorMsg(result.message ?? 'Could not submit report. Please try again.');
+      setErrorMsg(errorCopy(result.message, 'Could not submit report. Please try again.'));
     }
   }
 
@@ -91,70 +93,42 @@ export function PostWrongPlaceSheet({
       onRequestClose={handleClose}
       testID="post-wrong-place-modal"
     >
-      <Pressable style={s.backdrop} onPress={handleClose} />
-      <View style={s.sheet}>
-        <View style={s.handle} />
-
-        {/* Header */}
-        <View style={s.header}>
-          <Text style={s.title}>Wrong place?</Text>
-          <Pressable onPress={handleClose} hitSlop={8} testID="post-wrong-place-close">
-            <X size={20} color={color.ink} />
-          </Pressable>
-        </View>
-        <Text style={s.subtitle}>
-          Let us know why this location tag seems incorrect. Our team will review it.
-        </Text>
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={handleClose} />
+      <View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader
+          title="Wrong place?" subtitle="Let us know why this location tag seems incorrect. Our team will review it."
+          onClose={handleClose} closeLabel="Close place correction" closeTestID="post-wrong-place-close"
+        />
 
         {done ? (
-          /* Success state */
-          <View style={s.doneWrap} testID="post-wrong-place-done">
-            <Text style={s.doneIcon}>✓</Text>
-            <Text style={s.doneTitle}>Report submitted</Text>
-            <Text style={s.doneSub}>Thank you — we'll look into this.</Text>
-          </View>
+          <SheetMessage icon={Check} title="Report submitted" text="Thank you. We'll look into this." testID="post-wrong-place-done" />
         ) : (
           <>
-            {/* Reason picker */}
-            <View style={s.reasons}>
+            <ScrollView style={s.body} showsVerticalScrollIndicator={false}>
               {REASONS.map((r) => (
-                <Pressable
+                <SheetRow
                   key={r.value}
-                  style={[s.reasonRow, selected === r.value && s.reasonRowSelected]}
+                  label={r.label} sub={r.sub}
+                  trailing={<RadioMark on={selected === r.value} />}
+                  accessibilityState={{ selected: Boolean(selected === r.value) }}
                   onPress={() => setSelected(r.value)}
                   testID={`wrong-place-reason-${r.value}`}
-                >
-                  <View style={[s.radio, selected === r.value && s.radioSelected]}>
-                    {selected === r.value && <View style={s.radioDot} />}
-                  </View>
-                  <View style={s.reasonText}>
-                    <Text style={s.reasonLabel}>{r.label}</Text>
-                    <Text style={s.reasonSub}>{r.sub}</Text>
-                  </View>
-                </Pressable>
+                />
               ))}
-            </View>
+            </ScrollView>
 
-            {/* Error */}
-            {errorMsg ? (
-              <Text style={s.error} testID="post-wrong-place-error">{errorMsg}</Text>
-            ) : null}
+            {errorMsg ? <Text accessibilityRole="alert" style={s.error} testID="post-wrong-place-error">{errorMsg}</Text> : null}
 
-            {/* Submit */}
-            <Pressable
-              style={[s.submitBtn, (!selected || submitting) && s.submitBtnDisabled]}
-              onPress={submit}
-              disabled={!selected || submitting}
-              testID="post-wrong-place-submit"
-            >
-              {submitting ? (
-                <ActivityIndicator size="small" color={color.onInk} />
-              ) : (
-                <Text style={s.submitText}>Submit report</Text>
-              )}
-            </Pressable>
+            <SheetFoot>
+              <SheetButton
+                label="Submit report"
+                busy={submitting} disabled={!selected || submitting} onPress={submit} testID="post-wrong-place-submit"
+              />
+            </SheetFoot>
           </>
         )}
+        <SheetEnd />
       </View>
     </Modal>
   );
@@ -163,138 +137,7 @@ export function PostWrongPlaceSheet({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingBottom: space.xl,
-    paddingHorizontal: space.lg,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginTop: space.md,
-    marginBottom: space.sm,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.xs,
-  },
-  title: {
-    ...t.bodyStrong,
-    fontSize: 17,
-    color: color.ink,
-  },
-  subtitle: {
-    ...t.body,
-    color: color.mute,
-    fontSize: 13,
-    marginBottom: space.md,
-  },
-  reasons: {
-    gap: space.sm,
-    marginBottom: space.md,
-  },
-  reasonRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    padding: space.sm,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderColor: color.haze,
-  },
-  reasonRowSelected: {
-    borderColor: color.signal,
-    backgroundColor: color.signal + '10',
-  },
-  radio: {
-    width: icon.s20, height: icon.s20,
-    borderRadius: icon.s20 / 2,
-    borderWidth: 2,
-    borderColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-    flexShrink: 0,
-  },
-  radioSelected: {
-    borderColor: color.signal,
-  },
-  radioDot: {
-    width: dot.s10,
-    height: dot.s10,
-    borderRadius: dot.s10 / 2,
-    backgroundColor: color.signal,
-  },
-  reasonText: {
-    flex: 1,
-    gap: 2,
-  },
-  reasonLabel: {
-    ...t.bodyStrong,
-    fontSize: 14,
-    color: color.ink,
-  },
-  reasonSub: {
-    ...t.body,
-    fontSize: 12,
-    color: color.mute,
-    lineHeight: 17,
-  },
-  error: {
-    ...t.body,
-    fontSize: 13,
-    color: '#B91C1C',
-    marginBottom: space.sm,
-    textAlign: 'center',
-  },
-  submitBtn: {
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  submitBtnDisabled: {
-    opacity: 0.45,
-  },
-  submitText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 15,
-  },
-  doneWrap: {
-    alignItems: 'center',
-    paddingVertical: space.xl,
-    gap: space.sm,
-  },
-  doneIcon: {
-    fontSize: 40,
-    color: '#047857',
-  },
-  doneTitle: {
-    ...t.bodyStrong,
-    fontSize: 17,
-    color: color.ink,
-  },
-  doneSub: {
-    ...t.body,
-    fontSize: 13,
-    color: color.mute,
-    textAlign: 'center',
-  },
+  sheet: { maxHeight: '90%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+  error: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: brand.strong, paddingHorizontal: SHEET_PAD, paddingTop: space.sm },
 });

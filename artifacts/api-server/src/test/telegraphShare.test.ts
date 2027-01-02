@@ -73,7 +73,7 @@ const GEM_ACTIVE = "55550000-0000-4000-8000-000000000002";
 const MEMORY_FRIENDS = "66660000-0000-4000-8000-000000000001";
 const MEMORY_PUBLIC = "66660000-0000-4000-8000-000000000002";
 const PROFILE_BLOCKED = CAROL;
-const BOOKING_OTHER = "77770000-0000-4000-8000-000000000001";
+const BOOKING_OTHER = "77770000-0000-4000-8000-000000000001"; const OFFER_CAROL = "77770000-0000-4000-8000-0000000000c1"; // rent_buddy_bookings.buddy_id names this row of rent_buddy_profiles, not Carol
 
 interface State {
   errorTable?: string;
@@ -121,8 +121,8 @@ function fixture(state: State): Record<string, any[]> {
     ],
     meetup_invites: [],
     hidden_gems: [
-      { id: GEM_PENDING, name: "Unreviewed gem", city: "Hue", neighborhood: null, category: "bar", status: "pending", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-01T00:00:00.000Z" },
-      { id: GEM_ACTIVE, name: "Rooftop", city: "Hue", neighborhood: "Old town", category: "bar", status: "active", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-02T00:00:00.000Z" },
+      { id: GEM_PENDING, name: "Unreviewed gem", city: "Hue", neighborhood: null, category: "bar", status: "pending", visibility: "public", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-01T00:00:00.000Z" },
+      { id: GEM_ACTIVE, name: "Rooftop", city: "Hue", neighborhood: "Old town", category: "bar", status: "active", visibility: "public", sensitivity_level: "public", merged_into: null, updated_at: "2026-05-02T00:00:00.000Z" },
     ],
     places: [],
     memories: [
@@ -134,8 +134,8 @@ function fixture(state: State): Record<string, any[]> {
       { id: BOB, handle: "bob", name: "Bob", avatar_url: null, account_status: "active", updated_at: "2026-05-01T00:00:00.000Z" },
       { id: CAROL, handle: "carol", name: "Carol", avatar_url: null, account_status: "active", updated_at: "2026-05-01T00:00:00.000Z" },
     ],
-    rent_buddy_bookings: [
-      { id: BOOKING_OTHER, buddy_id: CAROL, traveler_id: BOB, city: "Hue", category: "food", booking_date: "2026-07-02", status: "confirmed", updated_at: "2026-05-01T00:00:00.000Z" },
+    rent_buddy_profiles: [{ id: OFFER_CAROL, user_id: CAROL }], rent_buddy_bookings: [
+      { id: BOOKING_OTHER, buddy_id: OFFER_CAROL, traveler_id: BOB, city: "Hue", category: "food", booking_date: "2026-07-02", status: "confirmed", updated_at: "2026-05-01T00:00:00.000Z" },
     ],
   };
 }
@@ -259,6 +259,28 @@ describe("§5.1 TelegraphShareable", () => {
       assert.equal(typeof s!.getAvailableActions, "function");
       assert.equal(typeof s!.getDeepLink, "function");
     }
+  });
+
+  it("never transfers the Memory owner's preview to another viewer on a retained reference", async () => {
+    const c = useState({});
+    const memory = shareableFor(c as any, "MEMORY", MEMORY_FRIENDS)!;
+    assert.ok(await memory.getSharePreview(BOB));
+    assert.equal(await memory.getSharePreview(ALICE), null);
+    assert.deepEqual(await memory.getAvailableActions(ALICE, THREAD), []);
+    assert.ok(await memory.getSharePreview(BOB));
+  });
+
+  it("rechecks a withdrawn Memory grant for the same viewer on a retained reference", async () => {
+    const c = useState({});
+    const row = c._db.memories.find(r => r.id === MEMORY_FRIENDS)!;
+    const memory = shareableFor(c as any, "MEMORY", MEMORY_FRIENDS)!;
+    row.visibility = "custom";
+    row.allowed_user_ids = [ALICE];
+    assert.ok(await memory.getSharePreview(ALICE));
+    row.allowed_user_ids = [];
+    assert.equal((await memory.getCurrentState(ALICE)).available, false);
+    assert.equal(await memory.getSharePreview(ALICE), null);
+    assert.deepEqual(await memory.getAvailableActions(ALICE, THREAD), []);
   });
 
   it("covers all five §5 object families", () => {
@@ -423,6 +445,27 @@ describe("§5.3 revocation — a revoked source degrades, carrying nothing", () 
     assert.equal(r.available === false && r.reason, "unauthorized");
   });
 
+  /** What somebody shared who is now banned or on the way out is shown to nobody else, at the card as at its page. The crew keeps the trip. */
+  it("a gem or a public trip of somebody whose account is closed degrades, and says 'unknown' when that cannot be read", async () => {
+    const world = (account: object, errorTable?: string) => {
+      const c = useState({ errorTable }), db = (c as any)._db;
+      db.hidden_gems.find((g: any) => g.id === GEM_ACTIVE).submitted_by = BOB;
+      Object.assign(db.trips.find((t: any) => t.id === TRIP_PRIVATE), { owner_id: BOB, visibility: "public" });
+      Object.assign(db.profiles.find((p: any) => p.id === BOB), account);
+      return c;
+    };
+    for (const [type, id] of [["HIDDEN_GEM", GEM_ACTIVE], ["TRIP", TRIP_PRIVATE]] as const) {
+      assert.equal((await resolveOne(world({ user_account_states: [] }), type, id, ALICE)).available, true, type);
+      for (const account of [{ user_account_states: [{ state: "banned", expires_at: null }] }, { account_status: "deactivated" }]) {
+        const r = await resolveOne(world(account), type, id, ALICE);
+        assert.deepEqual([r.available, r.available === false && r.reason, r.projection], [false, "not_found", null], type);
+      }
+      const unread = await resolveOne(world({}, "profiles"), type, id, ALICE);
+      assert.deepEqual([unread.available, unread.available === false && unread.reason], [false, "unknown"], type);
+    }
+    assert.equal((await resolveOne(world({ account_status: "deactivated" }), "TRIP", TRIP_MEMBER, ALICE)).available, true, "Alice is on that trip");
+  });
+
   it("a reference to something that does not exist is not_found, not a blank card", async () => {
     const c = useState({});
     const r = await resolveOne(c, "POST", "99990000-0000-4000-8000-000000000009", ALICE);
@@ -535,6 +578,33 @@ describe("POST /threads/:id/share", () => {
 });
 
 describe("POST /threads/:id/share-projections", () => {
+  for (const transition of ["leave", "return", "sequence", "read failure"] as const) {
+    it(`withholds the batch if membership changes during resolution — ${transition}`, async () => {
+      const state: State = {};
+      const client = useState(state);
+      if (transition === "sequence") client._db.feature_flags.push({ flag: "telegraph_sequence_state_enabled", enabled: true });
+      const original = client.from;
+      let started = false;
+      client.from = table => {
+        if (table === "hidden_gems") {
+          started = true;
+          const member = client._db.message_thread_members[0];
+          if (transition === "sequence") member.visible_until_sequence = 4;
+          if (transition === "leave") member.left_at = "2026-12-16T00:00:00Z";
+          if (transition === "return") member.joined_at = member.trip_return_from_at = "2026-12-16T00:00:00Z";
+          if (transition === "read failure") state.errorTable = "message_thread_members";
+        }
+        return original(table);
+      };
+      const r = await post(`/threads/${THREAD}/share-projections`, ALICE, {
+        refs: [{ objectType: "HIDDEN_GEM", objectId: GEM_ACTIVE, messageId: "m1" }],
+      });
+      assert.ok(started);
+      assert.equal(r.status, transition === "read failure" ? 503 : 403);
+      assert.equal(r.body.projections, undefined);
+    });
+  }
+
   it("resolves a batch for the caller and refuses a non-member", async () => {
     useState({});
     const ok = await post(`/threads/${THREAD}/share-projections`, ALICE, {
@@ -572,5 +642,44 @@ describe("POST /threads/:id/share-projections", () => {
     assert.equal((await post(`/threads/${THREAD}/share-projections`, ALICE, { refs: [] })).status, 400);
     const many = Array.from({ length: 101 }, () => ({ objectType: "POST", objectId: POST_OK }));
     assert.equal((await post(`/threads/${THREAD}/share-projections`, ALICE, { refs: many })).status, 400);
+  });
+});
+
+describe("Memory sharing from the detail screen", () => {
+  it("acknowledges the exact sender, destination, source and caption, then honours withdrawal", async () => {
+    const client = useState({});
+    const request = { objectType: "MEMORY", objectId: MEMORY_PUBLIC, caption: "hello" };
+    const result = await post(`/threads/${THREAD}/share`, ALICE, request);
+    assert.equal(result.status, 201);
+    assert.ok(result.body.id);
+    assert.equal(result.body.threadId, THREAD);
+    assert.equal(result.body.senderId, ALICE);
+    assert.equal(result.body.msgType, "portava_object");
+    assert.equal(result.body.subtype, "memory");
+    assert.deepEqual(result.body.share, { ...request, kind: "PORTAVA_OBJECT", shareProjectionVersion: "1" });
+    const messages = () => client._inserted.filter(entry => entry.table === "messages");
+    assert.equal(messages().length, 1);
+    assert.deepEqual(JSON.parse(messages()[0]!.row.body), result.body.share);
+
+    const row = client._db.memories.find(memory => memory.id === MEMORY_PUBLIC)!;
+    row.visibility = "only_me";
+    assert.equal((await resolveOne(client, "MEMORY", MEMORY_PUBLIC, ALICE)).available, false);
+    const refused = await post(`/threads/${THREAD}/share`, ALICE, request);
+    assert.ok([403, 404].includes(refused.status));
+    assert.equal(messages().length, 1);
+  });
+});
+
+describe("the Buddy of a booking is one of its two parties", () => {
+  it("sees the card, with what a party may do", async () => {
+    const buddy = await resolveOne(useState({}), "BOOKING", BOOKING_OTHER, CAROL);
+    assert.deepEqual([buddy.available, buddy.projection?.title, buddy.actions], [true, "food in Hue", ["MEET_HERE", "SHARE_LOCATION", "CHECK_IN_SAFE"]]);
+  });
+
+  it("whose offer it is cannot be read: the Buddy hears 'unknown', and the traveler still sees the booking", async () => {
+    const as = (viewer: string) => resolveOne(useState({ errorTable: "rent_buddy_profiles" }), "BOOKING", BOOKING_OTHER, viewer);
+    const buddy = await as(CAROL);
+    assert.deepEqual([buddy.available, buddy.available === false && buddy.reason, buddy.projection], [false, "unknown", null]);
+    assert.equal((await as(BOB)).available, true);
   });
 });

@@ -34,6 +34,10 @@ import {
 } from "../services/memory/episodeCandidates.js"; import { noteCandidatesSurfaced } from "../services/memory/memoryQualityMetrics.js"; // §24 false_memory_rate (H217, census §BK): what the inbox SHOWS is what is surfaced; on this line so :53 holds
 
 const router = Router();
+router.use("/me/memory-candidates", (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store").vary("Authorization");
+  next();
+});
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function storeRefusal(res: Response, reason: "not_deployed" | "unavailable"): void {

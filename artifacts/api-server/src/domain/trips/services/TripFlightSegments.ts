@@ -56,20 +56,20 @@ export interface FlightSegment {
   statusSource: FlightStatusSource | null;
   statusObservedAt: string | null;
   bookingRef: string | null;
-  createdBy: string | null;
+  createdBy: string | null; /** 2782's own state of the segment, moved by SET_TRANSPORT_STATE; null when the row read did not carry it. A cancelled one also reads as status "cancelled" (statusOf, below). */ state: TransportSegmentState | null;
 }
 
 /** The columns a flight read names. 2782's plus 3826's. */
 export const FLIGHT_SEGMENT_COLUMNS =
-  "id, trip_id, leg_id, mode, carrier_code, flight_number, departure_airport_iata, arrival_airport_iata, planned_departure_at, planned_arrival_at, estimated_departure_at, estimated_arrival_at, departure_terminal, arrival_terminal, departure_gate, arrival_gate, flight_status, flight_status_source, flight_status_observed_at, booking_ref, created_by";
+  "id, trip_id, leg_id, mode, carrier_code, flight_number, departure_airport_iata, arrival_airport_iata, planned_departure_at, planned_arrival_at, estimated_departure_at, estimated_arrival_at, departure_terminal, arrival_terminal, departure_gate, arrival_gate, flight_status, flight_status_source, flight_status_observed_at, booking_ref, created_by, state, updated_at";
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 
 export function rowToFlightSegment(row: Record<string, unknown>): FlightSegment {
   const carrierCode = str(row.carrier_code);
   const flightNumber = str(row.flight_number);
-  const status = isFlightStatus(row.flight_status) ? row.flight_status : "unknown";
-  const source = row.flight_status_source === "traveller" || row.flight_status_source === "feed" ? row.flight_status_source : null;
+  const state = isTransportSegmentState(row.state) ? row.state : null;
+  const { status, source, observedAt } = statusOf(row, state);
   return {
     id: String(row.id),
     tripId: String(row.trip_id),
@@ -89,9 +89,9 @@ export function rowToFlightSegment(row: Record<string, unknown>): FlightSegment 
     arrivalGate: str(row.arrival_gate),
     status,
     statusSource: source,
-    statusObservedAt: str(row.flight_status_observed_at),
+    statusObservedAt: observedAt,
     bookingRef: str(row.booking_ref),
-    createdBy: str(row.created_by),
+    createdBy: str(row.created_by), state,
   };
 }
 
@@ -269,4 +269,82 @@ export function recordFlightStatusPayload(segmentId: string, source: FlightStatu
     if (Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined) p[col] = o[k];
   }
   return p;
+}
+
+// ── the segment's own state (2782) ───────────────────────────────────────────
+//
+// Appended at the tail. 2782 gave every transport segment a state machine
+// (SET_TRANSPORT_STATE) before 3826 gave a flight a status, and nothing joined
+// the two: a flight a person cancelled in the trip kept whatever
+// `flight_status` it had, so connection detection, missed-connection risk and
+// the linked layover all went on treating it as flying.
+
+/** 2782's CHECK vocabulary (trip_transport_state_known). */
+export const TRANSPORT_SEGMENT_STATES = ["planned", "booked", "waiting", "in_progress", "completed", "disrupted", "cancelled"] as const;
+export type TransportSegmentState = (typeof TRANSPORT_SEGMENT_STATES)[number];
+
+export function isTransportSegmentState(v: unknown): v is TransportSegmentState {
+  return typeof v === "string" && (TRANSPORT_SEGMENT_STATES as readonly string[]).includes(v);
+}
+
+/**
+ * A flight's status, with where it came from. The state `cancelled` wins over
+ * whatever was observed: 2782's machine has no arrow out of it. It then says who
+ * said so and when — SET_TRANSPORT_STATE is a person's command (the kernel
+ * refuses the feed's actor), so the source is the traveller, and the instant is
+ * the row's last write — because repeating an older observation's source would
+ * claim that a feed reported a cancellation it never reported. No other state
+ * says anything about the flight that `flight_status` does not say better.
+ */
+function statusOf(row: Record<string, unknown>, state: TransportSegmentState | null): { status: FlightStatus; source: FlightStatusSource | null; observedAt: string | null } {
+  const status = isFlightStatus(row.flight_status) ? row.flight_status : "unknown";
+  if (state === "cancelled" && status !== "cancelled") return { status: "cancelled", source: "traveller", observedAt: str(row.updated_at) };
+  const source = row.flight_status_source === "traveller" || row.flight_status_source === "feed" ? row.flight_status_source : null;
+  return { status, source, observedAt: str(row.flight_status_observed_at) };
+}
+
+// ── a new booked time, and what was observed before it ───────────────────────
+
+/** UPDATE_TRANSPORT_SEGMENT for a flight's booked times (UTC instants) and its leg. Only what the caller states is sent. */
+export function editFlightPayload(segmentId: string, edit: { scheduledDepartureAt?: string; scheduledArrivalAt?: string; legId?: string | null }): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  if (edit.scheduledDepartureAt !== undefined) patch.planned_departure_at = edit.scheduledDepartureAt;
+  if (edit.scheduledArrivalAt !== undefined) patch.planned_arrival_at = edit.scheduledArrivalAt;
+  if (edit.legId !== undefined) patch.leg_id = edit.legId;
+  return { segment_id: segmentId, patch };
+}
+
+const sameInstant = (a: string | null, b: string | null): boolean => (a === null || b === null ? a === b : Date.parse(a) === Date.parse(b));
+
+/**
+ * What the flight's best-known times become when a person changes a BOOKED time.
+ *
+ * An estimate measures a flight against the schedule it had. Once the person says the flight now leaves
+ * at 14:00, "expected 10:40" is about a departure that no longer exists, and because an estimate wins
+ * over the schedule (bestKnownDeparture) their edit would have changed nothing anyone sees. So:
+ *
+ *   1. the estimate of a time they changed is cleared: what they typed is the best-known time;
+ *   2. the estimate of the other time stays. They said nothing about it, and correcting a landing time
+ *      must not lose the delay reported for the departure. It goes too when it cannot be true any more:
+ *      the flight would land before it leaves;
+ *   3. with no estimate left, "delayed" goes back to unknown: nothing says so any more. Every other
+ *      status is a fact about the flight itself (boarding, landed, cancelled) and stays.
+ *
+ * Returned as an observation for RECORD_FLIGHT_STATUS, the one command that may write these columns
+ * (3826); null when nothing was overtaken.
+ */
+export function overtakenObservation(before: FlightSegment, after: FlightSegment): FlightObservation | null {
+  const leavesAnew = !sameInstant(before.scheduledDepartureAt, after.scheduledDepartureAt);
+  const landsAnew = !sameInstant(before.scheduledArrivalAt, after.scheduledArrivalAt);
+  if (!leavesAnew && !landsAnew) return null;
+  let departure = leavesAnew ? null : after.estimatedDepartureAt;
+  let arrival = landsAnew ? null : after.estimatedArrivalAt;
+  const leaves = departure ?? after.scheduledDepartureAt;
+  const lands = arrival ?? after.scheduledArrivalAt;
+  if (leaves !== null && lands !== null && Date.parse(lands) <= Date.parse(leaves)) { departure = null; arrival = null; }
+  const o: FlightObservation = {};
+  if (after.estimatedDepartureAt !== null && departure === null) o.estimatedDepartureAt = null;
+  if (after.estimatedArrivalAt !== null && arrival === null) o.estimatedArrivalAt = null;
+  if (after.status === "delayed" && departure === null && arrival === null) o.status = null;
+  return observationStatesAnything(o) ? o : null;
 }

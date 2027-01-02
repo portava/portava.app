@@ -17,24 +17,25 @@
  */
 import React, { useCallback, useReducer, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
 import { color } from '../../../theme/tokens.ts';
 import { HiddenGemsMediaScreen } from './HiddenGemsMediaScreen.tsx';
 import { WhyThisSheet } from '../../../components/media/WhyThisSheet.tsx';
-import { openClusterPerspectives, openExperiencePerspectives, openPersonPerspectives, openPlaceByIdPerspectives } from '../services/perspectiveOpeners.ts';
-import { lensNavReducer, INITIAL_LENS_NAV, modesForLens, lensDef, isLens, defaultModeForLens } from '../state/lens.ts'; import { mediaSignalRecorder } from '../../../services/mediaInteractions.ts'; import { emitMediaSignal } from '../telemetry/mediaTelemetry.ts';
+import { openClusterOrPlacePage, openExperienceOrItsPage, openPersonOrTheirPage, openPlaceOrItsPage } from '../services/perspectiveOpeners.ts';
+import { lensNavReducer, INITIAL_LENS_NAV, modesForLens, isLens, defaultModeForLens } from '../state/lens.ts'; import { mediaSignalRecorder } from '../../../services/mediaInteractions.ts'; import { emitMediaSignal } from '../telemetry/mediaTelemetry.ts';
 import { cachedAsOfLabel } from '../state/freshness.ts';
 import type { MediaLens, PresentationMode, CityVisualZone } from '../types/mediaContext.ts';
 import type { MediaProjection } from '../types/media.ts';
 import type { PlaceCurrentView } from '../types/perspective.ts';
+import { compassHref } from '../state/compassHandoff.ts';
 import { setPerspectiveViewerContext } from '../state/perspectiveViewerContext.ts';
 import { useMediaWorld } from '../hooks/useMediaWorld.ts';
 import { useExperienceSources } from '../hooks/useExperienceSources.ts';
 import { MediaWorldHeader } from '../components/MediaWorldHeader.tsx';
 import { LensTabBar } from '../components/LensTabBar.tsx';
-import { PresentationModeBar } from '../components/PresentationModeBar.tsx';
+import { PresentationModeBar, PresentationModeButton } from '../components/PresentationModeBar.tsx';
 
 import { MediaWorldScreen } from './MediaWorldScreen.tsx';
 import { MediaPlacesScreen } from './MediaPlacesScreen.tsx';
@@ -53,6 +54,8 @@ export interface MediaWorldShellProps {
   initialLens?: string | null;
   /** Deep-linked Event / Trip ids for the EXPERIENCES lens. */
   experienceIds?: string[]; /** census-media §34 (F1): drawn under the header — the Media tab's mode switcher when the shell is the tab's own mode. Absent everywhere else. */ headerAccessory?: React.ReactNode;
+  /** The accessory is a round button (the way back of the route): it stands first in the row of controls, not above it. */
+  accessoryInRow?: boolean;
 }
 
 /** A generic viewer open — only for a changing-now card that names no canonical place. */
@@ -82,56 +85,73 @@ function openPlacePerspectiveViewer({ media, view }: { media: MediaProjection; v
   router.push(`/media-perspective/${encodeURIComponent(media.id)}` as never);
 }
 
-function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng, initialLens = null, experienceIds: linkedExperienceIds, headerAccessory = null }: MediaWorldShellProps) {
-  const [nav, dispatch] = useReducer(lensNavReducer, INITIAL_LENS_NAV, (s) => initialNav(s, initialLens));
+function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng, initialLens = null, experienceIds: linkedExperienceIds, headerAccessory = null, accessoryInRow = false }: MediaWorldShellProps) {
+  'use no memo'; const [nav, dispatch] = useReducer(lensNavReducer, INITIAL_LENS_NAV, (s) => initialNav(s, initialLens));
   const { state: worldState, reload } = useMediaWorld({ cityId, city: cityNameProp, lat, lng });
   const [why, setWhy] = useState<{ visible: boolean; explanation: string | null }>({
     visible: false,
     explanation: null,
   });
 
+  // The controls float over the dashboard of NOW, whose lead picture begins under the clock.
+  const insets = useSafeAreaInsets();
+  const [controls, setControls] = useState(150), [overPhoto, setOverPhoto] = useState(false), [choosing, setChoosing] = useState(false);
+
   const world = worldState.data;
   const cityName = world?.city?.name ?? cityNameProp ?? null;
   const zones: CityVisualZone[] = world?.cityVisualState ?? [];
 
-  const selectLens = useCallback((lens: MediaLens) => dispatch({ type: 'select_lens', lens }), []);
-  const selectMode = useCallback((mode: PresentationMode) => dispatch({ type: 'select_mode', mode }), []);
+  const selectLens = useCallback((lens: MediaLens) => { setChoosing(false); dispatch({ type: 'select_lens', lens }); }, []);
+  const selectMode = useCallback((mode: PresentationMode) => { setChoosing(false); dispatch({ type: 'select_mode', mode }); }, []);
 
   const asOf =
     nav.lens === 'now' && world?.generatedAt
       ? cachedAsOfLabel(ageMinutesFrom(world.generatedAt))
       : null;
 
+  const openGem = useCallback((gemId: string) => {
+    emitMediaSignal(mediaSignalRecorder, 'gem_open', { gemId, surface: 'world_gems' });
+    router.push(`/gems/${encodeURIComponent(gemId)}` as never);
+  }, []);
+
   const modes = modesForLens(nav.lens);
   const center = lat != null && lng != null ? { lat, lng } : null;
-  const experienceIds = useExperienceSources({ deepLinkedIds: linkedExperienceIds, center });
+  const { ids: experienceIds, sources, reload: reloadSources } = useExperienceSources({ deepLinkedIds: linkedExperienceIds, center });
+
+  const dashboard = nav.lens === 'now' && nav.mode !== 'map' && nav.mode !== 'time', onPhoto = dashboard && overPhoto;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      {headerAccessory}
-      <MediaWorldHeader
-        contextLabel={nav.lens === 'now' ? 'Around you now' : lensDef(nav.lens).label}
-        cityName={cityName}
-        asOfLabel={asOf}
-        onSearch={() => router.push('/media-search' as never)}
-        onCompass={() => router.push('/(tabs)/ai' as never)}
-      />
-
-      <LensTabBar active={nav.lens} onSelect={selectLens} />
-      <PresentationModeBar key={nav.lens} modes={modes} active={nav.mode} onSelect={selectMode} />
+    <View style={styles.safe}>
+      <View style={[styles.controls, dashboard && styles.floating]} onLayout={(event) => setControls(event.nativeEvent.layout.height)}>
+        <MediaWorldHeader
+          cityName={cityName}
+          asOfLabel={dashboard ? null : asOf}
+          onSearch={() => router.push('/media-search' as never)}
+          onCompass={() => router.push('/(tabs)/ai' as never)}
+          onPhoto={onPhoto}
+          top={insets.top}
+          above={accessoryInRow ? null : headerAccessory}
+          back={accessoryInRow ? headerAccessory : null}
+          view={<PresentationModeButton modes={modes} active={nav.mode} expanded={choosing} onToggle={() => setChoosing((open) => !open)} onPhoto={onPhoto} />}
+        >
+          {choosing ? <PresentationModeBar modes={modes} active={nav.mode} onSelect={selectMode} onPhoto={onPhoto} /> : null}
+          <LensTabBar active={nav.lens} onSelect={selectLens} />
+        </MediaWorldHeader>
+      </View>
 
       <View style={styles.content}>
         {nav.lens === 'now' && (
           <MediaWorldScreen
             state={worldState}
             mode={nav.mode}
+            onOpenGem={openGem}
             onReload={reload}
             onSelectZone={() => { emitMediaSignal(mediaSignalRecorder, 'visual_opportunity_open', { surface: 'now_zone' }); selectLens('places'); }}
             onOpenChanging={(item) => {
               const hero = item.heroMedia?.[0];
               // §14: a changing-now card IS a place — open that place's perspectives.
               if (item.placeId || hero) emitMediaSignal(mediaSignalRecorder, 'visual_opportunity_open', { mediaId: hero?.id ?? null, placeId: item.placeId ?? null, surface: 'now_changing' });
-              if (item.placeId) void openPlaceByIdPerspectives(item.placeId, hero ?? null);
+              if (item.placeId) void openPlaceOrItsPage(item.placeId, hero ?? null);
               else if (hero) openMediaViewer(hero);
             }}
             // §47: offer "Why this?" only where the server supplied a reason. The
@@ -143,21 +163,24 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
             onSelectForYou={(item) => { emitMediaSignal(mediaSignalRecorder, 'visual_opportunity_open', { surface: 'now_for_you' }); selectLens(item.lens ?? 'now'); }}
             city={cityName}
             center={center}
-            onOpenCluster={(c) => void openClusterPerspectives(c)}
+            onOpenCluster={(c) => void openClusterOrPlacePage(c)}
             onOpenMedia={openMediaViewer}
+            asOfLabel={asOf}
+            top={controls}
+            onOverPhoto={setOverPhoto}
           />
         )}
 
         {nav.lens === 'places' && (
           <MediaPlacesScreen
             mode={nav.mode}
-            zones={zones}
+            zones={zones} world={world || worldState.status === 'empty' ? 'read' : worldState.status === 'error' ? 'unread' : 'loading'} onReload={reload}
             onOpenMedia={openMediaViewer}
             onOpenPerspective={openPlacePerspectiveViewer}
-            onAskCompass={() => router.push('/(tabs)/ai' as never)}
+            onCompassHandoff={(h) => router.push(compassHref(h) as never)}
             city={cityName}
             center={center}
-            onOpenCluster={(c) => void openClusterPerspectives(c)}
+            onOpenCluster={(c) => void openClusterOrPlacePage(c)}
             onContribute={(placeId) => router.push(`/media-contribute?placeId=${encodeURIComponent(placeId)}` as never)}
           />
         )}
@@ -170,11 +193,11 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
           // EVENT or TRIP entry context.
           <MediaExperiencesScreen
             mode={nav.mode}
-            experienceIds={experienceIds}
-            onOpenExperience={(exp) => openExperiencePerspectives(exp)}
+            experienceIds={experienceIds} sources={sources} onReloadSources={reloadSources}
+            onOpenExperience={(exp) => openExperienceOrItsPage(exp)}
             city={cityName}
             center={center}
-            onOpenCluster={(c) => void openClusterPerspectives(c)}
+            onOpenCluster={(c) => void openClusterOrPlacePage(c)}
           />
         )}
 
@@ -183,14 +206,14 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
             mode={nav.mode}
             city={cityName}
             center={center}
-            onOpenGem={(gemId) => { emitMediaSignal(mediaSignalRecorder, 'gem_open', { gemId, surface: 'world_gems' }); router.push(`/gems/${encodeURIComponent(gemId)}` as never); }}
+            onOpenGem={openGem}
           />
         )}
 
         {nav.lens === 'people' && (
           <MediaPeopleScreen
             onOpenMedia={openMediaViewer}
-            onOpenPerson={(group, media) => openPersonPerspectives(group, media)}
+            onOpenPerson={(group, media) => openPersonOrTheirPage(group, media)}
           />
         )}
 
@@ -199,8 +222,11 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
             mode={nav.mode}
             onOpenMedia={openMediaViewer}
             center={center}
-            onOpenCluster={(c) => void openClusterPerspectives(c)}
+            onOpenCluster={(c) => void openClusterOrPlacePage(c)}
             onOpenPlace={(placeId) => router.push(`/place/${encodeURIComponent(placeId)}` as never)}
+            onOpenGem={openGem}
+            onOpenExperience={(x) => router.push(`/media-world?lens=experiences&experienceId=${encodeURIComponent(x.id)}` as never)}
+            onOpenPerson={(p) => { if (p.username) router.push(`/u/${encodeURIComponent(p.username)}` as never); }}
           />
         )}
       </View>
@@ -210,7 +236,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
         explanation={why.explanation}
         onClose={() => setWhy({ visible: false, explanation: null })}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -234,6 +260,8 @@ function ageMinutesFrom(iso: string): number | null {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.ink },
   content: { flex: 1 },
+  controls: { zIndex: 2 },
+  floating: { position: 'absolute', top: 0, left: 0, right: 0 },
 });
 
 /**
@@ -245,4 +273,4 @@ const styles = StyleSheet.create({
  * never GPS (api-server lib/mediaRankingSignals.ts `locationTerm`).
  */
 const WORLD_WHY_FOOTNOTE =
-  "World picks are shaped by what you've said you want, the trips you're on, places you've saved, people you follow, and how fresh and useful a perspective is. Where you are means your trip's destination — never your exact location.";
+  "World picks are shaped by what you've said you want, the trips you're on, places you've saved, people you follow, and how fresh and useful a perspective is. Where you are means your trip's destination, never your exact location.";

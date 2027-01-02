@@ -257,6 +257,25 @@ describe("the payment ledger on a real database (09 §4-§7, §10; migrations 38
     }));
   });
 
+  test("fixture cleanup retains other scopes on shared accounts and removes the last balance row", async () => {
+    const first = `${SCOPE}-first`, second = `${SCOPE}-second`;
+    const purge = (scope: string) =>
+      exec(paymentLedgerPurgeSql({ accountIds: [], profileIds: [], partyLabels: [], scope }), { single: true });
+    for (const scope of [first, second]) {
+      const posted = await postPaymentTransaction(sc, capture({ scope }));
+      assert.ok(posted.ok, JSON.stringify(posted));
+    }
+    assert.equal(balance(aPayee), 20000);
+    purge(first);
+    assert.equal(balance(aPayee), 10000);
+    assert.equal(drift(), 0);
+    purge(second);
+    const shared = inList([aPayer, aPayee, aRevenue]);
+    assert.equal(scalar(`SELECT count(*) FROM public.payment_accounts WHERE id IN (${shared})`), "3");
+    assert.equal(scalar(`SELECT count(*) FROM public.payment_account_balances WHERE account_id IN (${shared})`), "0");
+    assert.equal(drift(), 0);
+  });
+
   // ═══════════════════════════════════════════════════════════════════════════
   describe("A — the tables refuse, whoever writes", () => {
     test("A1. I1: an unbalanced transaction is refused at COMMIT (deferred), and nothing of it persists", () => {

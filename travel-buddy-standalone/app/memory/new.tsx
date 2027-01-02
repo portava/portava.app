@@ -21,24 +21,30 @@
  * Memory facts"); the person is told how many did not upload and still lands on
  * the Memory that was created.
  */
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef } from 'react'; import { useNewMemoryVisibility } from '../../src/hooks/useNewMemoryVisibility.ts';
 import {
-  View, Text, ScrollView, Pressable, TextInput, Image,
+  View, Text, Pressable, Image,
   StyleSheet, ActivityIndicator, Alert,
 } from 'react-native';
-import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Globe, Users, Lock, MapPin, ChevronDown, ImagePlus } from 'lucide-react-native';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
-import { color, space, radius, icon, type as t } from '../../src/theme/tokens';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { X, Globe, Users, UsersRound, Lock, ImagePlus, Play } from 'lucide-react-native';
+import { brand } from '../../src/theme/brand';
+import { avatar } from '../../src/theme/tokens';
+import { FieldInput, choice, field } from '../../src/components/ui/formKit.tsx';
+import { TicketShape } from '../../src/components/ui/Ticket.tsx';
+import { AudienceTiles, FormPart, PlaceField, type Audience } from '../../src/features/memories/albumForm.tsx';
+import { album } from '../../src/features/memories/albumLook.ts';
+import { BOOK_PAD, BookPage } from '../../src/features/passport/book.tsx';
 import {
   createMemory, addMemoryItem,
   type MemoryVisibility, type MemoryLocationPrecision,
 } from '../../src/services/memories';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import { placeToLocationFields } from '../../src/lib/location/locationPayload';
+import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { occurrenceNameOfPick, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
+
+const NOTHING_YET = 'Add a title or at least one photo.';
 
 /** Same ceiling the detail screen's "add media" uses. */
 const MAX_ITEMS = 10;
@@ -48,25 +54,22 @@ const MAX_ITEMS = 10;
 /**
  * Trip crew is not offered here: this screen links no trip, and the server's
  * canPublishMemory refuses a crew audience with no trip. Offering it would be
- * offering a refusal. Only me is the default — the spec's Memories are
- * private-first, and publishing wider is the person's choice.
+ * offering a refusal. Only me is the default (the spec's Memories are private-first)
+ * unless the person chose a wider "Default memory visibility" on the privacy page.
  */
-const VISIBILITY_OPTIONS: {
-  value: MemoryVisibility;
-  label: string;
-  desc: string;
-  icon: React.ReactNode;
-}[] = [
-  { value: 'only_me',      label: 'Only me', desc: 'Private',        icon: <Lock  size={15} color={color.mute} /> },
-  { value: 'friends_only', label: 'Friends', desc: 'Mutual follows', icon: <Users size={15} color={color.signal} /> },
-  { value: 'public',       label: 'Public',  desc: 'Everyone',       icon: <Globe size={15} color={color.success} /> },
+const DEFAULT_OFFERED = { public: 'public', circle_only: 'circle_only', private: 'only_me' } as const;
+const VISIBILITY_OPTIONS: readonly Audience<MemoryVisibility>[] = [
+  { value: 'only_me',      label: 'Only me', desc: 'Private',        icon: Lock },
+  { value: 'friends_only', label: 'Friends', desc: 'Mutual follows', icon: Users },
+  { value: 'circle_only',  label: 'Circle',  desc: 'Your circle',    icon: UsersRound },
+  { value: 'public',       label: 'Public',  desc: 'Everyone',       icon: Globe },
 ];
 
 /** §10 ladder, EXACT → HIDDEN, as the server accepts it. */
 const PRECISION_OPTIONS: { value: MemoryLocationPrecision; label: string }[] = [
   { value: 'exact',        label: 'Exact spot' },
   { value: 'venue',        label: 'Venue' },
-  { value: 'neighborhood', label: 'Neighbourhood' },
+  { value: 'neighborhood', label: 'Neighborhood' },
   { value: 'city',         label: 'City only' },
   { value: 'country',      label: 'Country only' },
   { value: 'hidden',       label: 'Hidden' },
@@ -82,12 +85,11 @@ type Phase =
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function NewMemoryScreen() {
-  const insets = useSafeAreaInsets();
   const { pickMedia } = useMediaPicker();
 
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
-  const [visibility, setVisibility] = useState<MemoryVisibility>('only_me');
+  const { visibility, choose: setVisibility, keep: keepVisibility } = useNewMemoryVisibility<MemoryVisibility>(true, DEFAULT_OFFERED);
   const [place, setPlace] = useState<Place | null>(null);
   const [precision, setPrecision] = useState<MemoryLocationPrecision | null>(null);
   const [media, setMedia] = useState<PickedMedia[]>([]);
@@ -131,10 +133,10 @@ export default function NewMemoryScreen() {
   const handleCreate = useCallback(async () => {
     if (createLock.current) return;
     if (!title.trim() && media.length === 0) {
-      setError('Add a title or at least one photo.');
+      setError(NOTHING_YET);
       return;
     }
-    createLock.current = true;
+    createLock.current = true; keepVisibility();
     setError('');
     setPhase({ kind: 'creating' });
 
@@ -152,9 +154,9 @@ export default function NewMemoryScreen() {
         setFailedOnce(true);
         setError(
           !result.ok && result.kind === 'network_unreachable'
-            ? "Couldn't reach Portava. Check your connection and try again."
+            ? "Couldn't reach Rumazi. Check your connection and try again."
             : !result.ok
-              ? result.message
+              ? errorCopy(result.message, 'The Memory was not saved. Try again.')
               : 'The Memory could not be confirmed. Try again.',
         );
         return;
@@ -179,7 +181,7 @@ export default function NewMemoryScreen() {
       setPhase({ kind: 'idle' });
       createLock.current = false;
     }
-  }, [title, caption, visibility, place, precision, media, memoryType]);
+  }, [title, caption, visibility, keepVisibility, place, precision, media, memoryType]);
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -188,62 +190,64 @@ export default function NewMemoryScreen() {
       : phase.kind === 'photos' ? `Adding photos ${phase.done + 1} of ${phase.total}…`
         : failedOnce ? 'Try again' : 'Create memory';
 
+  const nameMissing = error === NOTHING_YET;
+
   return (
-    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      {/* Header */}
-      <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={8}
-          style={s.headerSide}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          disabled={busy}
-        >
-          <X size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.headerTitle}>New Memory</Text>
-        <View style={s.headerSide} />
-      </View>
-
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space.xxl }]}
-        keyboardShouldPersistTaps="handled"
+    <>
+      <BookPage
+        form
+        name="New Memory"
+        lead="Make it" accent="last"
+        onBack={() => returnToPreviousScreen('/(tabs)/passport')} backLabel="Close" closes backDisabled={busy}
+        overlap={media.length ? 0 : 92}
+        foot={
+          <>
+            {error ? <Text style={[field.error, s.error]} accessibilityLiveRegion="polite">{error}</Text> : null}
+            <Pressable
+              onPress={handleCreate}
+              disabled={busy}
+              style={({ pressed }) => [album.button, album.main, s.submit, pressed && album.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={submitLabel} accessibilityState={{ busy }}
+              testID="memory-create-submit"
+            >
+              {busy ? <ActivityIndicator size="small" color={brand.ink} /> : null}
+              <Text style={album.buttonText}>{submitLabel}</Text>
+            </Pressable>
+          </>
+        }
       >
-        {/* Title */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>Title</Text>
-          <TextInput
-            testID="memory-create-title"
-            style={s.input}
-            placeholder="Give this memory a name…"
-            placeholderTextColor={color.faint}
-            value={title}
-            onChangeText={(v) => { setTitle(v); if (error) setError(''); }}
-            maxLength={300}
-            returnKeyType="next"
-            editable={!busy}
-          />
-        </View>
-
-        {/* Photos */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>Photos</Text>
-          <View style={s.photoGrid}>
+        {/* Photos come first: they are what the page of an album is made of. The first of them opens it. */}
+        {media.length === 0 ? (
+          <Pressable
+            onPress={handleAddMedia}
+            disabled={busy}
+            style={({ pressed }) => [s.firstPhoto, pressed && album.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Add photos" accessibilityHint={`Up to ${MAX_ITEMS} photos and videos`}
+            testID="memory-create-add-photos"
+          >
+            <View style={s.mark}>
+              <View style={StyleSheet.absoluteFill}><TicketShape width={78} height={56} fill={brand.ink} tilted /></View>
+              <View style={s.over}><ImagePlus size={30} color={brand.paper} strokeWidth={2.2} /></View>
+            </View>
+            <Text style={s.firstPhotoText}>Add photos</Text>
+            <Text style={s.firstPhotoNote}>Up to {MAX_ITEMS} photos and videos</Text>
+          </Pressable>
+        ) : (
+          <View style={s.photos}>
             {media.map((m, i) => (
-              <View key={`${m.uri}-${i}`} style={s.photoCell} testID={`memory-create-photo-${i}`}>
-                <Image source={{ uri: m.uri }} style={s.photo} />
+              <View key={`${m.uri}-${i}`} style={i === 0 ? s.photoLarge : s.photoCell} testID={`memory-create-photo-${i}`}>
+                {m.mimeType.startsWith('video/') ? <View style={[s.photo, s.video]}><Play size={28} color={brand.paper} fill={brand.paper} /></View> : <Image source={{ uri: m.uri }} style={s.photo} />}
                 {!busy ? (
                   <Pressable
                     onPress={() => removeMedia(i)}
-                    style={s.photoRemove}
-                    hitSlop={6}
+                    style={({ pressed }) => [s.photoRemove, pressed && album.pressed]}
                     accessibilityRole="button"
                     accessibilityLabel={`Remove photo ${i + 1}`}
                     testID={`memory-create-photo-remove-${i}`}
                   >
-                    <X size={12} color={color.onInk} />
+                    <X size={19} color={brand.paper} strokeWidth={2.5} />
                   </Pressable>
                 ) : null}
               </View>
@@ -252,137 +256,90 @@ export default function NewMemoryScreen() {
               <Pressable
                 onPress={handleAddMedia}
                 disabled={busy}
-                style={[s.photoCell, s.photoAdd]}
+                style={({ pressed }) => [s.photoCell, s.photoAdd, pressed && album.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Add photos"
                 testID="memory-create-add-photos"
               >
-                <ImagePlus size={22} color={color.mute} />
+                <ImagePlus size={26} color={brand.ink} strokeWidth={2.2} />
                 <Text style={s.photoAddText}>Add</Text>
               </Pressable>
             ) : null}
           </View>
-        </View>
+        )}
 
-        {/* Caption */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>Caption</Text>
-          <TextInput
-            style={[s.input, s.inputMultiline]}
-            placeholder="What made this moment special?"
-            placeholderTextColor={color.faint}
-            value={caption}
-            onChangeText={setCaption}
-            maxLength={2000}
-            multiline
-            numberOfLines={4}
-            textAlignVertical="top"
-            editable={!busy}
-          />
-        </View>
+        <View style={s.form}>
+          {/* Title */}
+          <FormPart label="Title">
+            <FieldInput
+              testID="memory-create-title"
+              placeholder="Give this memory a name…" accessibilityLabel="Title"
+              value={title}
+              onChangeText={(v) => { setTitle(v); if (error) setError(''); }}
+              maxLength={300}
+              returnKeyType="next"
+              editable={!busy}
+              wrong={nameMissing}
+              style={s.title}
+            />
+          </FormPart>
 
-        {/* §4 MemoryType (census H40) — shown only when the server accepts one */}
-        <MemoryTypePicker value={memoryType} onChange={setMemoryType} disabled={busy} mode="create" />
+          {/* Caption */}
+          <FormPart label="Caption">
+            <FieldInput
+              placeholder="What made this moment special?" accessibilityLabel="Caption"
+              value={caption}
+              onChangeText={setCaption}
+              maxLength={2000}
+              multiline
+              numberOfLines={4}
+              textAlignVertical="top"
+              editable={!busy}
+            />
+          </FormPart>
 
-        {/* Location */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>Location</Text>
-          <Pressable
-            style={s.locationRow}
-            onPress={() => setPlacePickerOpen(true)}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel={place ? `Location: ${place.displayName}` : 'Add a location'}
-            testID="memory-create-location-row"
-          >
-            <View style={s.locationValue}>
-              <MapPin size={16} color={place ? color.signal : color.mute} />
-              <Text style={[s.locationText, !place && s.locationPlaceholder]} numberOfLines={1}>
-                {place ? place.displayName : 'Add a location (optional)'}
-              </Text>
-            </View>
+          {/* §4 MemoryType (census H40): shown only when the server accepts one */}
+          <MemoryTypePicker value={memoryType} onChange={setMemoryType} disabled={busy} mode="create" />
+
+          {/* Location */}
+          <FormPart label="Location">
+            <PlaceField name={place ? place.displayName : null} disabled={busy}
+              onOpen={() => setPlacePickerOpen(true)} onClear={() => { setPlace(null); setPrecision(null); }}
+              rowTestID="memory-create-location-row" clearTestID="memory-create-location-clear" />
             {place ? (
-              <Pressable
-                onPress={(e) => { e.stopPropagation(); setPlace(null); setPrecision(null); }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Clear location"
-                testID="memory-create-location-clear"
-              >
-                <X size={16} color={color.mute} />
-              </Pressable>
-            ) : (
-              <ChevronDown size={16} color={color.mute} />
-            )}
-          </Pressable>
+              <>
+                <Text style={album.text}>How precisely others may see where this was</Text>
+                <View style={choice.row}>
+                  {PRECISION_OPTIONS.map((opt) => {
+                    const active = precision === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        onPress={() => setPrecision(active ? null : opt.value)}
+                        disabled={busy}
+                        style={({ pressed }) => [choice.chip, active && choice.on, busy && field.off, pressed && choice.pressed]}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: active }} aria-checked={active}
+                        testID={`memory-create-precision-${opt.value}`}
+                      >
+                        <Text style={[choice.text, active && choice.textOn]}>{opt.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {!precision ? (
+                  <Text style={album.quiet}>Not chosen: the app's default precision applies.</Text>
+                ) : null}
+              </>
+            ) : null}
+          </FormPart>
 
-          {place ? (
-            <View style={s.precisionBlock}>
-              <Text style={s.hint}>How precisely others may see where this was</Text>
-              <View style={s.chipRow}>
-                {PRECISION_OPTIONS.map((opt) => {
-                  const active = precision === opt.value;
-                  return (
-                    <Pressable
-                      key={opt.value}
-                      onPress={() => setPrecision(active ? null : opt.value)}
-                      disabled={busy}
-                      style={[s.chip, active && s.chipActive]}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: active }}
-                      testID={`memory-create-precision-${opt.value}`}
-                    >
-                      <Text style={[s.chipText, active && s.chipTextActive]}>{opt.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {!precision ? (
-                <Text style={s.hint}>Not chosen: the app's default precision applies.</Text>
-              ) : null}
-            </View>
-          ) : null}
+          {/* Visibility */}
+          <FormPart label="Who can see this?">
+            <AudienceTiles options={VISIBILITY_OPTIONS} value={visibility} onChange={setVisibility} disabled={busy} testID={(value) => `memory-create-visibility-${value}`} />
+          </FormPart>
         </View>
-
-        {/* Visibility */}
-        <View style={s.section}>
-          <Text style={s.sectionLabel}>Who can see this?</Text>
-          <View style={s.visGrid}>
-            {VISIBILITY_OPTIONS.map((opt) => {
-              const active = visibility === opt.value;
-              return (
-                <Pressable
-                  key={opt.value}
-                  style={[s.visOption, active && s.visOptionActive]}
-                  onPress={() => setVisibility(opt.value)}
-                  disabled={busy}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: active }}
-                  testID={`memory-create-visibility-${opt.value}`}
-                >
-                  {opt.icon}
-                  <Text style={[s.visLabel, active && s.visLabelActive]}>{opt.label}</Text>
-                  <Text style={s.visDesc}>{opt.desc}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {error ? <Text style={s.error} accessibilityLiveRegion="polite">{error}</Text> : null}
-
-        <Pressable
-          onPress={handleCreate}
-          disabled={busy}
-          style={[s.submit, busy && s.submitBusy]}
-          accessibilityRole="button"
-          accessibilityLabel={submitLabel}
-          testID="memory-create-submit"
-        >
-          {busy ? <ActivityIndicator size="small" color={color.onInk} /> : null}
-          <Text style={s.submitText}>{submitLabel}</Text>
-        </Pressable>
-      </ScrollView>
+      </BookPage>
 
       <GlobalPlacePicker
         visible={placePickerOpen}
@@ -392,124 +349,31 @@ export default function NewMemoryScreen() {
         mode="all"
         usedFor="memory"
       />
-    </KeyboardSafeScrollView>
+    </>
   );
 }
 
-const PHOTO = 88;
-
 const s = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  headerSide: { width: 36, alignItems: 'flex-start' },
-  headerTitle: { ...(t.bodyStrong as object), color: color.ink },
+  firstPhoto: { marginHorizontal: 16, minHeight: 208, borderRadius: 28, backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center', padding: 22, gap: 3 },
+  mark: { width: 78, height: 56, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+  over: { zIndex: 1 },
+  firstPhotoText: { fontSize: 27, lineHeight: 31, fontWeight: '800', letterSpacing: -1.1, color: brand.ink },
+  firstPhotoNote: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.ink, textAlign: 'center' },
 
-  body: { padding: space.lg, gap: space.xl },
-
-  section: { gap: space.sm },
-  sectionLabel: { ...(t.bodyStrong as object), color: color.ink },
-  hint: { ...(t.small as object), color: color.mute },
-
-  input: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-    ...(t.body as object),
-    color: color.ink,
-    backgroundColor: color.paperRaised,
-  },
-  inputMultiline: { minHeight: 100 },
-
-  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  photoCell: { width: PHOTO, height: PHOTO, borderRadius: radius.md, overflow: 'hidden' },
-  photo: { width: '100%', height: '100%', backgroundColor: color.haze },
+  photos: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginHorizontal: 16, marginTop: 18 },
+  photoLarge: { width: '100%', height: 260, borderRadius: 28, overflow: 'hidden' },
+  photoCell: { flexBasis: '30%', flexGrow: 1, maxWidth: '49%', height: 124, borderRadius: 22, overflow: 'hidden' },
+  photo: { width: '100%', height: '100%', backgroundColor: brand.soft },
+  video: { alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink },
   photoRemove: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: icon.s20,
-    height: icon.s20,
-    borderRadius: icon.s20 / 2,
-    backgroundColor: color.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
+    position: 'absolute', top: 8, right: 8, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
+    backgroundColor: 'rgba(20,20,22,0.74)', alignItems: 'center', justifyContent: 'center',
   },
-  photoAdd: {
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  photoAddText: { ...(t.small as object), color: color.mute },
+  photoAdd: { backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  photoAddText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
 
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-    backgroundColor: color.paperRaised,
-  },
-  locationValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 },
-  locationText: { ...(t.body as object), color: color.ink, flex: 1 },
-  locationPlaceholder: { color: color.faint },
-
-  precisionBlock: { gap: space.sm, marginTop: space.xs },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs + 2,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  chipActive: { borderColor: color.signal, backgroundColor: '#FFF0F3' },
-  chipText: { ...(t.small as object), color: color.ink },
-  chipTextActive: { color: color.signal, fontWeight: '700' },
-
-  visGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  visOption: {
-    flex: 1,
-    minWidth: '30%',
-    alignItems: 'center',
-    gap: 4,
-    padding: space.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  visOptionActive: { borderColor: color.signal, backgroundColor: '#FFF0F3' },
-  visLabel: { ...(t.small as object), color: color.ink, fontWeight: '700' },
-  visLabelActive: { color: color.signal },
-  visDesc: { fontSize: 10, color: color.mute, textAlign: 'center' },
-
-  error: { ...(t.small as object), color: color.signal, textAlign: 'center' },
-
-  submit: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    backgroundColor: color.signal,
-    borderRadius: radius.pill,
-    paddingVertical: space.md,
-  },
-  submitBusy: { opacity: 0.7 },
-  submitText: { ...(t.bodyStrong as object), color: color.onInk },
+  form: { paddingHorizontal: BOOK_PAD, paddingTop: 30, gap: 32 },
+  title: { minHeight: 62, fontSize: 19, fontWeight: '800', letterSpacing: -0.55 },
+  error: { textAlign: 'center' },
+  submit: { minHeight: 58, borderRadius: 29 },
 });

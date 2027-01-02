@@ -45,6 +45,7 @@
  *      node --import tsx/esm --test src/test/memorySocialClientBoundary.test.ts
  */
 import { describe, it } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -482,7 +483,7 @@ describe("the premise: no client path reads or writes the four tables as a clien
     }
     for (const e of entries) {
       const p = join(dir, e);
-      if (SKIP_DIR.test(p)) continue;
+      if (SKIP_DIR.test(p.slice(REPO_ROOT.length + 1))) continue;
       const st = statSync(p);
       if (st.isDirectory()) yield* walk(p);
       else if (/\.(tsx?|jsx?|mjs)$/.test(e) && !/\.test\.|\.spec\./.test(e) && !/database\.types\.ts$/.test(e)) yield p;
@@ -540,6 +541,7 @@ describe("the premise: no client path reads or writes the four tables as a clien
     const create = new RegExp(String.raw`^create\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\s+(${identifier})[\s\S]*?\bon\s+(${identifier})[\s\S]*?\bexecute\s+(?:function|procedure)\s+(${identifier})\s*\(`, "i");
     const drop = new RegExp(String.raw`^drop\s+trigger\s+(?:if\s+exists\s+)?(${identifier})\s+on\s+(${identifier})(?=\s|;|$)`, "i");
     const definition = new RegExp(String.raw`^create\s+(?:or\s+replace\s+)?function\s+(${identifier})\s*\(`, "i");
+    const rename = new RegExp(String.raw`^alter\s+trigger\s+(${identifier})\s+on\s+(${identifier})\s+rename\s+to\s+(${identifier})\s*;?$`, "i");
     const qualified = (name: string) => {
       const parts = name.split(".").map(fold);
       return parts.length === 1 ? "public." + parts[0] : parts.join(".");
@@ -547,7 +549,14 @@ describe("the premise: no client path reads or writes the four tables as a clien
     let defined = false;
     for (const file of [{ name: "(baseline)", sql: BASELINE }, ...files]) {
       for (const statement of topLevelStatements(file.sql)) {
-        const text = blankSqlComments(statement).trim();
+        // 4500 compares pg_get_triggerdef with quoted definitions. Only mask these
+        // comparison strings in the exact reviewed source. Its actual DROP and
+        // CREATE still update bindings. Edits and dynamic SQL still fail closed.
+        let text = blankSqlComments(statement).trim();
+        if (file.name === "4500_private_gem_plan_items.sql" && /^do\s+\$(?:guard|post)\$/i.test(text)
+          && createHash("sha256").update(file.sql).digest("hex") === "9487ee688f378b1d7a294f72b447518f30dca8ebfcccde4409c1b25c92cb39fd") {
+          text = text.replace(/\$(old|new|desired)\$CREATE TRIGGER trip_plan_items_shared_source_once [^$]*?\$\1\$/g, "''");
+        }
         const declared = definition.exec(text);
         if (declared && qualified(declared[1]!) === qualified(functionName)) defined = true;
         const removed = drop.exec(text);
@@ -556,6 +565,17 @@ describe("the premise: no client path reads or writes the four tables as a clien
         if (added) {
           const table = qualified(added[2]!);
           bindings.set(table + "." + fold(added[1]!), { table, fn: qualified(added[3]!) });
+        }
+        // A literal rename keeps the table and the function. Follow it, so a later
+        // DROP of the old name cannot hide the attachment. Renaming a trigger this
+        // replay never saw created stays unparsed, and is refused below.
+        const renamed = rename.exec(text);
+        const from = renamed ? qualified(renamed[2]!) + "." + fold(renamed[1]!) : "";
+        if (renamed && bindings.has(from)) {
+          const binding = bindings.get(from)!;
+          bindings.delete(from);
+          bindings.set(binding.table + "." + fold(renamed[3]!), binding);
+          continue;
         }
         // Once the function exists, an unparsed/dynamic attachment could give a
         // client-writable table a path to it. Require a reviewable literal edge.
@@ -604,6 +624,17 @@ describe("the premise: no client path reads or writes the four tables as a clien
     assert.equal(invokerTriggerIsServerOnly(chain([], [{
       name: "9999_dynamic_reattach.sql", sql: "DO $$ BEGIN EXECUTE 'CREATE TRIGGER restored AFTER INSERT ON public.highlights FOR EACH ROW EXECUTE FUNCTION public.' || 'post_reference_' || 'destination_guard()'; END $$;",
     }]), name), false, "a dynamic attachment cannot escape the closed-table proof");
+    const edited = chain().map(file => file.name !== "4500_private_gem_plan_items.sql" ? file : {
+      ...file, sql: file.sql.replace("END $guard$;", "EXECUTE 'CREATE TRIGGER unsafe AFTER INSERT ON public.highlights FOR EACH ROW EXECUTE FUNCTION public.post_reference_destination_guard()'; END $guard$;"),
+    });
+    assert.equal(invokerTriggerIsServerOnly(edited, name), false, "a changed comparison block cannot hide a new attachment");
+    const attach = "CREATE TRIGGER restored AFTER INSERT ON public.highlights FOR EACH ROW EXECUTE FUNCTION public.post_reference_destination_guard();";
+    assert.equal(invokerTriggerIsServerOnly(chain([], [{
+      name: "9999_rename_then_drop.sql", sql: `${attach} ALTER TRIGGER restored ON public.highlights RENAME TO kept; DROP TRIGGER IF EXISTS restored ON public.highlights;`,
+    }]), name), false, "a renamed attachment is still an attachment");
+    assert.equal(invokerTriggerIsServerOnly(chain([], [{
+      name: "9999_unseen_rename.sql", sql: "ALTER TRIGGER never_created ON public.highlights RENAME TO something;",
+    }]), name), false, "a rename of a trigger the replay never saw is not trusted");
   });
 
   it("P-4: no client source calls an RPC that touches the four, and no chain policy on another table reads them", () => {

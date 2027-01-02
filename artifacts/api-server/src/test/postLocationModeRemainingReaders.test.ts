@@ -342,7 +342,7 @@ describe("A. Compass feed page — the owner's location mode", () => {
     assert.deepStrictEqual(byId.get(P_NONE), {
       id: P_NONE, type: "post", title: `post ${P_NONE}`, category: "post", authorId: CA,
       createdAt: compassPosts()[0]!.created_at, contentBody: `post ${P_NONE}`, city: "Lisbon", country: "Portugal",
-      visibilityScope: "public", qualityScore: 5, placeId: PL(1), data: { title: `post ${P_NONE}` },
+      visibilityScope: "public", qualityScore: 5, placeId: PL(1), data: { title: `post ${P_NONE}` }, originalLanguage: null, feedback: { category: null, hashtags: [] }, // for the viewer's Compass choices, not of the place
     });
     // Internally every item keeps its canonical place: live constraints and the
     // affinity boost still read it.
@@ -526,7 +526,7 @@ function wallWorld(opts: { posts: any[]; flags?: Record<string, boolean>; follow
       wall_compass_handoff_enabled: false, wall_rab_integration_enabled: false, rent_buddy_enabled: false,
       ...(opts.flags ?? {}),
     }),
-    profiles: WPROFILES,
+    profiles: WPROFILES, profile_privacy_settings: WPROFILES.map((p) => ({ user_id: p.id, show_real_name: true })), // the Wall names only who shows it (namesOfPeopleWhoHideThem.test.ts)
     places: WPLACES,
     posts: opts.posts,
     user_follows: follows.map(([follower_id, following_id]) => ({ follower_id, following_id })),
@@ -534,7 +534,7 @@ function wallWorld(opts: { posts: any[]; flags?: Record<string, boolean>; follow
   };
 }
 const gemAt = (placeId: string) => ({
-  id: `gem-${placeId}`, canonical_place_id: placeId, sensitivity_level: "public", verification_level: "community",
+  id: `gem-${placeId}`, canonical_place_id: placeId, visibility: "public", sensitivity_level: "public", verification_level: "community",
   status: "active", crowd_level: "quiet", save_count: 0, visit_count: 0, updated_at: minutesAgo(60),
   latitude: 16.1, longitude: 108.25, approx_latitude: 16.1, approx_longitude: 108.25, image_url: null,
 });
@@ -926,7 +926,10 @@ describe("C. Place pages — a post whose owner withheld its place is not listed
     // (isPublicPlaceRailPost now reads the mode).
     assert.deepEqual(before.json.bestOf.experiences.map((e: any) => e.postId), ["n1", "w", "n2", "u", "n3"]);
     assert.deepEqual(res.json.bestOf.experiences.map((e: any) => e.postId), ["n1", "n2", "n3"]);
-    assert.deepStrictEqual(livingMinus(res.json, []), livingMinus(before.json, ["w", "u"]), "everything else is exactly what it was");
+    // The rating used to be compared as "unchanged" here. It counted the two withheld posts, so the page told of a post at
+    // this place that its author does not show there. It now counts the three that are listed.
+    assert.deepEqual([before.json.rating.voteCount, res.json.rating.voteCount], [5, 3]);
+    assert.deepStrictEqual(livingMinus(res.json, []), { ...livingMinus(before.json, ["w", "u"]), rating: res.json.rating }, "everything else is exactly what it was");
     const wire = JSON.stringify(res.json);
     for (const k of INTERNAL_KEYS) assert.ok(!wire.includes(k), `${k} never reaches a response`);
     for (const s of ["caption w", "caption u"]) assert.ok(!wire.includes(s));
@@ -939,6 +942,16 @@ describe("C. Place pages — a post whose owner withheld its place is not listed
     const summary = log.writes.find((w) => w.table === "place_ai_summaries")!.row;
     assert.deepEqual(summary.post_ids_used, ["n1", "n2", "n3"]);
     assert.match(log.selects.find((s) => s.table === "posts" && s.cols.includes("post_buckets"))!.cols, /\blocation_privacy_mode\b/);
+  });
+
+  it("C1r. the rating counts only posts that show the place: by their own mode, and by their author's location settings", async () => {
+    const posts = [lpost("n1", "a1", "none", 1, { like_count: 2 }), lpost("w", "aw", "hidden", 2, { like_count: 40 }), lpost("p", "ap", "none", 3, { like_count: 40 }), lpost("c", "ac", "none", 4, { like_count: 40 })];
+    const own = (user_id: string, over: object) => ({ user_id, location_mode: "nearby", sharing_paused: false, pulse_visibility: "everyone", ...over });
+    const settings = [own("ap", { sharing_paused: true }), own("ac", { pulse_visibility: "city_only" })];
+    use(livingWorld(posts, { location_preferences: settings }));
+    assert.deepEqual((await h.request("GET", `/api/places/${LPLACE}/living`, null)).json.rating, { score: 2, voteCount: 1, rawLikes: 2 });
+    use(livingWorld(posts.slice(1), { location_preferences: settings }));
+    assert.equal((await h.request("GET", `/api/places/${LPLACE}/living`, null)).json.rating, null, "no post left: no rating");
   });
 
   it("C1n. [both ways] the living page's none-mode entries are WHOLE", async () => {
@@ -1039,7 +1052,9 @@ describe("C. Place pages — a post whose owner withheld its place is not listed
               queue = queue.map((r) => (filters.every((f) => f(r)) ? { ...r, ...patch } : r));
               if (returning) return resolve({ data: matched.map((r) => ({ ...r, ...patch })), error: null });
             }
-            return resolve({ data: null, error: null });
+            // Nobody here has chosen a word: a readable, empty list (null is no answer, and then the worker writes nothing).
+            const words = ["pulse_geo_tags", "location_preferences", "compass_user_preferences"].includes(table);
+            return resolve({ data: words && mode === "read" ? [] : null, error: null });
           },
         };
         return b;
@@ -1225,7 +1240,8 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     location_verified: true, stamp_eligible: false, visibility: "public", status: "active", pinned_at: null,
     note: null, created_at: minutesAgo(minutes),
   });
-  const post = (id: string, mode: string | null, post_status = "published") => ({ id, author_id: T, location_privacy_mode: mode, post_status });
+  /** It says what its card says: a card is served with the words of its post, and to others with its place (lib/postcardRelease). */
+  const post = (id: string, mode: string | null, post_status = "published") => ({ id, author_id: T, location_privacy_mode: mode, post_status, location_name: "Hidden Courtyard", location_city: "Lisbon", location_country: "Portugal", content: id === "p-orphan" ? "card pc-o" : `card ${id.replace("p-", "pc-")}` });
   const world = (posts: any[]): Tables => ({
     profiles: [{ id: T, handle: "target", username: "target", display_name: "T", name: "T", avatar_url: null, passport_visibility: "public", is_private: false, account_status: "active" }],
     passport_postcards: [card("pc-n", "p-n", 1), card("pc-w", "p-w", 2), card("pc-u", "p-u", 3), card("pc-r", "p-r", 4), card("pc-o", "p-orphan", 5)],
@@ -1239,7 +1255,7 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
   };
   const venues = (r: any) => Object.fromEntries((r.json.postcards as any[]).map((c) => [c.id, c.locationName]));
 
-  it("D1. a non-owner: the withheld, unknown-mode and orphaned postcards lose the venue; city and country stay; the none-mode card is WHOLE", async () => {
+  it("D1. a non-owner: the withheld, unknown-mode and orphaned postcards lose the venue; city and country stay where the mode is known; the none-mode card is WHOLE", async () => {
     use(world([...POSTS(), post("p-orphan", "none")].map((p) => ({ ...p, location_privacy_mode: "none" }))));
     const before = await h.request("GET", "/api/users/target/passport/postcards", null);
     use(world(POSTS()));
@@ -1252,7 +1268,8 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
       const byId = new Map((res.json.postcards as any[]).map((c) => [c.id, c]));
       const old = new Map((before.json.postcards as any[]).map((c) => [c.id, c]));
       for (const id of ["pc-n"]) assert.deepStrictEqual(byId.get(id), old.get(id), `${id} WHOLE`);
-      for (const id of ["pc-w", "pc-u", "pc-o", "pc-r"]) assert.deepStrictEqual(byId.get(id), { ...old.get(id), locationName: null }, `${id}: one field fewer`);
+      for (const id of ["pc-w", "pc-u", "pc-r"]) assert.deepStrictEqual(byId.get(id), { ...old.get(id), locationName: null }, `${id}: one field fewer`);
+      assert.deepStrictEqual(byId.get("pc-o"), { ...old.get("pc-o"), locationName: null, locationCity: null, locationCountry: null, caption: null }, "no post: nobody knows what it says now, and it may be a hidden one");
       assert.equal(byId.get("pc-w").locationCity, "Lisbon");
     }
     assert.deepEqual(venues(before), { "pc-n": "Hidden Courtyard", "pc-w": "Hidden Courtyard", "pc-u": "Hidden Courtyard", "pc-r": "Hidden Courtyard", "pc-o": "Hidden Courtyard" }, "the pre-§43 wall served every copy");
@@ -1273,11 +1290,12 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     }
   });
 
-  it("D2. the owner's own wall is unchanged (and costs no extra read)", async () => {
+  it("D2. the owner's own wall has every venue (and asks nothing about places)", async () => {
     use(world(POSTS()));
     const res = await h.request("GET", "/api/users/target/passport/postcards", "tok-t");
     assert.ok(Object.values(venues(res)).every((v) => v === "Hidden Courtyard"));
-    assert.ok(!log.selects.some((s) => s.table === "posts"), "no posts read for the owner");
+    assert.deepEqual(log.selects.filter((s) => s.table === "posts").map((s) => s.cols), ["id, content"], "the posts are read for their words, and for nothing else");
+    assert.ok(!log.selects.some((s) => s.table === "hidden_gems"));
   });
 
   it("D3. an unreadable posts read withholds every venue from a non-owner (fail closed)", async () => {
@@ -1285,6 +1303,18 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     const res = await h.request("GET", "/api/users/target/passport/postcards", null);
     assert.equal(res.status, 200);
     assert.ok(Object.values(venues(res)).every((v) => v === null));
+  });
+
+  it("D3b. a `hidden` post's card tells others no town, no country and no stamp drawn on its photo; the owner has them, and the other modes keep theirs", async () => {
+    const photo = (postId: string) => ({ post_id: postId, id: `m-${postId}`, media_type: "image", public_url: "post-media/x.jpg", processing_status: "ready", moderation_status: "approved", sort_order: 0, stamp_overlay: { label: "Lisbon", city: "Lisbon" } });
+    const place = async (token: string | null) => Object.fromEntries(((await h.request("GET", "/api/users/target/passport/postcards", token)).json.postcards as any[])
+      .map((c) => [c.id, [c.locationName, c.locationCity, c.locationCountry, c.media[0]?.stamp_overlay?.city ?? null]]));
+    use({ ...world([post("p-n", "hidden"), post("p-w", "city_only")]), post_media: [photo("p-n"), photo("p-w")] });
+    for (const token of [null, "tok-v"]) {
+      const seen = await place(token);
+      assert.deepEqual([seen["pc-n"], seen["pc-w"]], [[null, null, null, null], [null, "Lisbon", "Portugal", "Lisbon"]], String(token));
+    }
+    assert.deepEqual((await place("tok-t"))["pc-n"], ["Hidden Courtyard", "Lisbon", "Portugal", "Lisbon"]);
   });
 
   it("D5. census-media MD79: a released 'Publish after I leave' postcard keeps its venue for 24 h after release, then loses it; the read SELECTs published_at", async () => {
@@ -1299,13 +1329,56 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     assert.equal(JSON.stringify(res.json).includes("published_at"), false, "the release time is never served");
   });
 
+  it("D6. a post near a protected hidden gem withholds the venue of its postcard, and so does every card when the gems cannot be read", async () => {
+    const PLACE = "71000000-0000-4000-a000-000000000001", FAR = "71000000-0000-4000-a000-000000000002";
+    const tables = (): Tables => ({
+      ...world(POSTS().map((p) => ({ ...p, location_privacy_mode: "none", canonical_place_id: p.id === "p-w" ? PLACE : FAR }))),
+      places: [{ id: PLACE, latitude: -31.246813, longitude: -98.135792 }, { id: FAR, latitude: 12.5, longitude: -140.5 }],
+      hidden_gems: [{ id: "g1", canonical_place_id: null, sensitivity_level: "protected", status: "active", latitude: -31.246813, longitude: -98.135792, approx_latitude: null, approx_longitude: null }],
+    });
+    const asked = async (token: string | null, opts: Partial<FakeOpts> = {}) => { use(tables(), opts); return venues(await h.request("GET", "/api/users/target/passport/postcards", token)); };
+    const V = "Hidden Courtyard";
+    for (const token of [null, "tok-v"]) {
+      assert.deepEqual(await asked(token), { "pc-n": V, "pc-w": null, "pc-u": V, "pc-r": V, "pc-o": null }, String(token));
+      assert.ok(Object.values(await asked(token, { failTables: new Set(["hidden_gems"]) })).every((v) => v === null), "unread gems");
+    }
+    assert.ok(Object.values(await asked("tok-t", { failTables: new Set(["hidden_gems"]) })).every((v) => v === V), "the owner's own record");
+  });
+
   it("D4. the two helpers", async () => {
-    const card0 = { postId: "p", locationName: "V", locationCity: "C" };
-    assert.equal(postcardForViewer(card0, new Set()), card0, "not withheld: the same object");
-    assert.deepStrictEqual(postcardForViewer(card0, new Set(["p"])), { postId: "p", locationName: null, locationCity: "C" });
-    assert.deepStrictEqual(postcardForViewer({ postId: null, locationName: "V" }, new Set()), { postId: null, locationName: null }, "no post: unknown mode");
-    const sc = fakeDb({ tables: { posts: [post("a", "none"), post("b", "hidden"), { ...post("c", "hidden"), author_id: "me" }] } });
-    assert.deepEqual([...(await postcardPostIdsWithPlaceWithheld(sc, ["a", "b", "c", "gone"], "me"))].sort(), ["b", "gone"]);
+    const card0 = { postId: "p", locationName: "V", locationCity: "C", locationCountry: "L" };
+    assert.equal(postcardForViewer(card0, new Map()), card0, "not withheld: the same object");
+    assert.deepStrictEqual(postcardForViewer(card0, new Map([["p", "venue"]])), { ...card0, locationName: null });
+    const nowhere = { locationName: null, locationCity: null, locationCountry: null };
+    assert.deepStrictEqual(postcardForViewer(card0, new Map([["p", "everything"]])), { postId: "p", ...nowhere });
+    assert.deepStrictEqual(postcardForViewer({ ...card0, postId: null }, new Map()), { postId: null, ...nowhere }, "no post: unknown mode");
+    const sc = fakeDb({ tables: { posts: [post("a", "none"), post("b", "hidden"), { ...post("c", "hidden"), author_id: "me" }, post("d", "city_only")] } });
+    assert.deepEqual([...(await postcardPostIdsWithPlaceWithheld(sc, ["a", "b", "c", "d", "gone"], "me"))].sort(), [["b", "everything"], ["d", "venue"], ["gone", "everything"]]);
     assert.deepEqual([...(await postcardPostIdsWithPlaceWithheld(sc, [], "me"))], []);
+    const unread = fakeDb({ tables: { posts: [post("a", "none")] }, failTables: new Set(["posts"]) });
+    assert.deepEqual([...(await postcardPostIdsWithPlaceWithheld(unread, ["a"], "me"))], [["a", "everything"]], "unread: nothing is told");
+  });
+});
+
+// Appended at the tail so no cited line above moves.
+describe("B, continued. The Wall — a gem as the reason for a post", () => {
+  const h = harness(wallRouter);
+  before(h.start);
+  after(h.stop);
+  const use = (tables: Tables) => { _clearPromotedScopeCache(); _setTestClient(fakeDb({ tables, tokens: WTOK }), true); };
+
+  it("B3a. only a gem that is public in sensitivity and visibility is a reason to show a post at its exact place", async () => {
+    const posts = [1, 2, 3].map((n) => wpost(`post-d${n}`, "wd", "place-myst", "none", n)).concat(wpost("post-gem", "wa", "place-open", "none", 20));
+    const reason = async (over: Record<string, unknown>) => {
+      use(wallWorld({ posts, flags: { wall_discovery_insertions_enabled: true, wall_context_threads_enabled: false }, follows: [["wx", "wd"]], gems: [{ ...gemAt("place-open"), ...over }] }));
+      const res = await h.request("GET", "/api/wall?mode=for_you", "tok-x");
+      assert.equal(res.status, 200);
+      return (res.json.items as any[]).find((i) => i.canonicalObjectId === "post-gem")?.discoveryReason ?? null;
+    };
+    assert.equal(await reason({}), "A Hidden Gem worth exploring");
+    for (const over of [
+      { sensitivity_level: "approximate" }, { sensitivity_level: "protected" }, { sensitivity_level: "reveal_after_save" },
+      { sensitivity_level: "reveal_after_acceptance" }, { sensitivity_level: null }, { visibility: "private" }, { visibility: "circle_only" }, { visibility: null },
+    ]) assert.notEqual(await reason(over), "A Hidden Gem worth exploring", JSON.stringify(over));
   });
 });

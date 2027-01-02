@@ -17,7 +17,7 @@
  * Exit code 1 → one or more prefix collisions detected
  */
 
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateAllPrefixBands } from "./migrationPrefixRules.js";
@@ -56,56 +56,29 @@ const PREFIX_RE = /^(\d+)/;
 // here specifically. 2254 backfilled every file that was on disk when it ran as
 // applied_by = 'backfill', and a backfill row asserts ONLY that the filename
 // existed — never that the file was applied. So for a collision between two
-// PRE-2254 files, including both pairs below, the ledger has nothing to say and
+// PRE-2254 files, including 2059 and 2089, the ledger has nothing to say and
 // live object inspection is still the only available evidence. For any collision
 // between files applied after 2254, the ledger answers it outright.
 //
-// The two documented pairs below were settled the old way, before the ledger
-// existed. For prefix 2059 BOTH files were verified applied against the live
-// database, so neither can be renumbered to reflect what happened — renaming an
-// applied file would only make the record less accurate.
+// THE LIST IS src/migrations/SHARED_PREFIXES.json. The planner
+// (scripts/src/apply-migrations.ts) reads the same file, so the two cannot
+// disagree about which files may share a number. 2059 and 2089 were settled the
+// old way, before the ledger existed: both files of each pair were verified
+// applied, so renaming one would only make the record less accurate. For 4075
+// and 4076 the owner decided on 2026-12-19 to keep both names.
 //
-// Each entry below therefore records a collision that is permanent and
-// harmless, and must be justified in docs/migrations.md. The match is on the
-// EXACT file set: if a third file ever takes a documented prefix, the set no
-// longer matches and the check fails as it should. This allowlist can only
-// excuse the specific collision that was investigated — never a new one.
-const DOCUMENTED_COLLISIONS: Record<string, readonly string[]> = {
-  // Both applied live; the two files touch unrelated objects
-  // (content_distribution_stats vs. stamp_artwork_versions), so their relative
-  // order is immaterial on a fresh replay. See docs/migrations.md
-  // "Prefix collisions".
-  "2059": [
-    "2059_content_distribution_stats.sql",
-    "2059_stamp_artwork_generation_source_placeholder.sql",
-  ],
-  // Both applied live on 2026-08-14, within hours of each other, by two agents
-  // working the same branch concurrently — neither could see the other's file
-  // until both had merged.
-  //
-  // VERIFIED APPLIED BEFORE DOCUMENTING, because the rule this script prints is
-  // "renumber the one that has NOT been applied", and renumbering is only wrong
-  // when both have:
-  //   * 2089_revoke_post_media_public_read      — pg_policies shows
-  //     post_media_storage_public_read ABSENT; the audit exits 3 (AFTER state).
-  //   * 2089_media_assets_ready_requires_dimensions — pg_constraint shows
-  //     media_assets_ready_has_dimensions present with convalidated=false,
-  //     which is exactly what its NOT VALID clause produces.
-  //
-  // The two files touch unrelated objects — a storage.objects RLS policy vs. a
-  // CHECK constraint on public.media_assets — so their relative order is
-  // immaterial on a fresh replay. Renaming either would break the
-  // correspondence between the filename and what was actually run against
-  // production. When this was written that correspondence was the ONLY record
-  // that a migration had run; public.schema_migration_ledger (2254) is now that
-  // record, but only for what happened after it existed, so for these two
-  // pre-2254 files the filename is still it. See docs/migrations.md "Prefix
-  // collisions".
-  "2089": [
-    "2089_media_assets_ready_requires_dimensions.sql",
-    "2089_revoke_post_media_public_read.sql",
-  ],
+// Each entry records a collision that is permanent and harmless, and must be
+// justified in docs/migrations.md. The match is on the EXACT file set: if a
+// third file ever takes a documented prefix, the set no longer matches and the
+// check fails as it should. The list can only excuse the specific collision
+// that was investigated, never a new one.
+const SHARED_PREFIXES_FILE = "SHARED_PREFIXES.json";
+const { shared } = JSON.parse(readFileSync(resolve(migrationsDir, SHARED_PREFIXES_FILE), "utf8")) as {
+  shared: Array<{ files: string[] }>;
 };
+const DOCUMENTED_COLLISIONS: Record<string, readonly string[]> = Object.fromEntries(
+  shared.map(({ files: names }) => [PREFIX_RE.exec(names[0])![1], names]),
+);
 
 /** True when `names` is exactly the documented file set for `prefix`. */
 function isDocumented(prefix: string, names: string[]): boolean {
@@ -149,7 +122,7 @@ if (collisions.length > 0) {
       "       2254 and assert only that the file existed before the ledger did.\n" +
       "       For a pre-ledger file, fall back to checking whether its objects\n" +
       "       exist LIVE. If both are already applied, document the collision in\n" +
-      "       docs/migrations.md and add it to DOCUMENTED_COLLISIONS here.\n",
+      "       docs/migrations.md and add it to SHARED_PREFIXES.json there.\n",
   );
   for (const { prefix, files: names } of collisions) {
     console.error(`  Prefix ${prefix}:`);
@@ -195,7 +168,7 @@ if (bandViolations.length > 0) {
 for (const { prefix, files: names } of excused) {
   console.log(
     `check:migration-prefixes NOTE: prefix ${prefix} is a documented collision ` +
-      `(both applied live; see docs/migrations.md):`,
+      `(see docs/migrations.md):`,
   );
   for (const name of names) console.log(`    • ${name}`);
 }

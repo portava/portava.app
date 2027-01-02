@@ -9,7 +9,7 @@ export interface ThreadRecapState { available:boolean; loading:boolean; reason:s
 /** Startup reads plan availability only. Messages and participant lists load
  * on an explicit Recap open. Responses belong to one owner, thread and focus. */
 export function useThreadRecap(threadId: string | null | undefined): ThreadRecapState {
-  const scope=usePrivateSurfaceKey();
+  'use no memo'; const scope=usePrivateSurfaceKey();
   const owner=useMemo(()=>captureMessagingOwnerRequest(),[scope]);
   const controller=useRef<AbortController|null>(null);
   const activity=useMediaSurfaceActivity(()=>controller.current?.abort());

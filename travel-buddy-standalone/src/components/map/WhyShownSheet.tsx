@@ -19,24 +19,26 @@
  */
 import React from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X } from 'lucide-react-native';
-import { color, dot, icon, radius, space, typography } from '../../theme/tokens.ts';
+import { dot, space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapInk } from './mapLook.ts';
+import { MAP_SHEET_PAD, MapSheetGrip, MapSheetHeader, mapSheet } from './MapSheetParts.tsx';
 import { buildWhyPanel } from '../../features/map/truth/liveTruth.ts';
 import { ConfidenceIndicator } from './ConfidenceIndicator.tsx';
 import { FreshnessBadge } from './FreshnessBadge.tsx';
 import type { MapObject } from '../../types/mapObjects.ts';
 
-const SHEET = '#141412';
-const HAIRLINE = 'rgba(250,249,246,0.12)';
-const BULLET = 'rgba(250,249,246,0.38)';
+/** The panel's name comes from the truth module in capitals; here it is a line of large print like every other name. */
+const inPrint = (title: string) => title.charAt(0) + title.slice(1).toLowerCase().replace(/\brumazi\b/, 'Rumazi');
 
 export interface WhyShownSheetProps {
   visible: boolean;
@@ -48,7 +50,7 @@ export interface WhyShownSheetProps {
 }
 
 export function WhyShownSheet({ visible, object, onClose, now }: WhyShownSheetProps) {
-  const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets();
   const model = buildWhyPanel(object, now);
 
   return (
@@ -60,55 +62,40 @@ export function WhyShownSheet({ visible, object, onClose, now }: WhyShownSheetPr
       statusBarTranslucent
     >
       <Pressable
-        style={s.backdrop}
-        onPress={onClose}
+        style={mapSheet.scrim}
+        onPress={onClose} onAccessibilityTap={onClose}
         accessibilityLabel="Dismiss explanation"
         accessibilityRole="button"
       />
 
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-        <View style={s.handle} />
+      <View style={s.foot} pointerEvents="box-none">
+        <View style={[mapSheet.page, s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
+          <MapSheetGrip />
+          <MapSheetHeader title={inPrint(model.title)} subtitle={object?.title} onClose={onClose} />
 
-        <View style={s.header}>
-          <View style={s.headerText}>
-            <Text style={s.eyebrow}>{model.title}</Text>
-            {object?.title ? (
-              <Text style={s.subject} numberOfLines={1}>{object.title}</Text>
-            ) : null}
-          </View>
-          <Pressable
-            onPress={onClose}
-            hitSlop={8}
-            style={s.closeBtn}
-            accessibilityLabel="Close"
-            accessibilityRole="button"
-          >
-            <X size={icon.s16} color={color.onInkMute} />
-          </Pressable>
-        </View>
-
-        {object ? (
-          <View style={s.badgeRow}>
-            <FreshnessBadge object={object} now={now} compact />
-          </View>
-        ) : null}
-
-        <ScrollView
-          style={s.list}
-          contentContainerStyle={s.listContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {model.lines.map((line, i) => (
-            <View key={line.ref ?? `${i}-${line.text}`} style={s.lineRow}>
-              <View style={s.bullet} />
-              <Text style={s.lineText}>{line.text}</Text>
+          {object ? (
+            <View style={s.badgeRow}>
+              <FreshnessBadge object={object} now={now} />
             </View>
-          ))}
-        </ScrollView>
+          ) : null}
 
-        <View style={s.footer}>
-          {model.updated ? <Text style={s.updated}>{model.updated}</Text> : null}
-          <ConfidenceIndicator confidence={model.confidence} prefixLabel />
+          <ScrollView
+            style={s.list}
+            contentContainerStyle={s.listContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {model.lines.map((line, i) => (
+              <View key={line.ref ?? `${i}-${line.text}`} style={s.lineRow}>
+                <View style={s.bullet} />
+                <Text style={s.lineText}>{line.text}</Text>
+              </View>
+            ))}
+          </ScrollView>
+
+          <View style={s.footer}>
+            {model.updated ? <Text style={mapSheet.text}>{model.updated}</Text> : null}
+            <ConfidenceIndicator confidence={model.confidence} prefixLabel />
+          </View>
         </View>
       </View>
     </Modal>
@@ -116,104 +103,13 @@ export function WhyShownSheet({ visible, object, onClose, now }: WhyShownSheetPr
 }
 
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    maxHeight: '88%',
-    backgroundColor: SHEET,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderColor: HAIRLINE,
-  },
-  handle: {
-    alignSelf: 'center',
-    marginTop: 10,
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(250,249,246,0.22)',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    gap: space.md,
-  },
-  headerText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  eyebrow: {
-    ...typography.metadata,
-    color: color.onInkMute,
-    letterSpacing: 1.1,
-  },
-  subject: {
-    ...typography.sectionTitle,
-    color: color.onInk,
-    marginTop: 3,
-  },
-  closeBtn: {
-    width: icon.s26,
-    height: icon.s26,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(250,249,246,0.10)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  badgeRow: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-  },
-  list: {
-    flexGrow: 0,
-    marginTop: space.md,
-  },
-  listContent: {
-    paddingHorizontal: space.lg,
-    gap: 10,
-    paddingBottom: space.md,
-  },
-  lineRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  bullet: {
-    width: dot.s5,
-    height: dot.s5,
-    borderRadius: dot.s5 / 2,
-    backgroundColor: BULLET,
-    marginTop: 8,
-    flexShrink: 0,
-  },
-  lineText: {
-    ...typography.body,
-    fontSize: 14,
-    lineHeight: 20,
-    color: color.onInk,
-    flex: 1,
-  },
-  footer: {
-    borderTopWidth: 1,
-    borderTopColor: HAIRLINE,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    gap: space.sm,
-  },
-  updated: {
-    ...typography.caption,
-    fontSize: 12,
-    color: color.onInkMute,
-  },
+  foot: { flex: 1, justifyContent: 'flex-end' },
+  sheet: { maxHeight: '88%' },
+  badgeRow: { paddingHorizontal: MAP_SHEET_PAD, paddingBottom: 4 },
+  list: { flexGrow: 0, marginTop: 12 },
+  listContent: { paddingHorizontal: MAP_SHEET_PAD, gap: 12, paddingBottom: 18 },
+  lineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 13 },
+  bullet: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: brand.orange, marginTop: 8, flexShrink: 0 },
+  lineText: { fontSize: 17, lineHeight: 24, fontWeight: '600', letterSpacing: -0.3, color: mapInk.words, flex: 1 },
+  footer: { borderTopWidth: 1, borderTopColor: mapChrome.hairlineStrong, marginHorizontal: MAP_SHEET_PAD, paddingTop: 16, gap: 10 },
 });

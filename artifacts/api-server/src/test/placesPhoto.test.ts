@@ -54,7 +54,7 @@ before(async () => {
       // Default: empty results list — no place found.
       return { ok: true, status: 200, json: async () => ({ places: [] }) } as any;
     }
-    return originalFetch(url as RequestInfo, _init as RequestInit | undefined);
+    return originalFetch(url as Parameters<typeof fetch>[0], _init as RequestInit | undefined);
   }) as typeof fetch;
 
   const app = express();
@@ -229,7 +229,7 @@ describe("GET /api/places/photo", () => {
         capturedBody = JSON.parse((init as any)?.body ?? "{}");
         return { ok: true, status: 200, json: async () => ({ places: [] }) } as any;
       }
-      return original(url as RequestInfo, init as RequestInit | undefined);
+      return original(url as Parameters<typeof fetch>[0], init as RequestInit | undefined);
     }) as typeof fetch;
 
     try {

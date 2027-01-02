@@ -248,7 +248,7 @@ function seedPost(db: FakeDb, overrides: Partial<Row> = {}) {
   db.posts.push({
     id: POST_ID,
     author_id: USER_ID,
-    content: "Hola mundo desde Portava",
+    content: "Hola mundo desde Rumazi",
     visibility: "public",
     status: "active",
     post_status: "published",

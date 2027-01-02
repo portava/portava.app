@@ -107,7 +107,7 @@ export const HIGHLIGHT_CLASS_DEFAULTS: Readonly<
     defaultBehavior: "Dynamic collection over multiple Trips/Memories.",
   },
   PERMANENT: {
-    example: "First Portava Trip",
+    example: "First Rumazi Trip",
     defaultBehavior: "Explicit or milestone-driven durable Highlight.",
   },
 });

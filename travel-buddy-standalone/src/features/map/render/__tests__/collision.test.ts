@@ -777,3 +777,147 @@ test('an empty input yields an empty, well-formed result', () => {
   assert.equal(r.collisionDroppedCount, 0);
   assert.equal(r.band, 'street');
 });
+
+// ── A saved place stays gold (owner decision, 2026-12-31) ─────────────────────
+
+/** An object `dx` points to the right of the middle of the screen. */
+const at = (id: string, kind: MapObjectKind, dx = 0, over: Partial<MapObject> = {}) => {
+  const p = offsetByPixels(VIEWPORT.center.lat, VIEWPORT.center.lng, dx, 0);
+  return obj({ id, kind, geometry: point(p.lat, p.lng), ...over });
+};
+const drawn = (objects: MapObject[], promotion = {}) =>
+  prepareForRender(objects, { viewport: VIEWPORT, promotion }).kept.map((o) => o.id).sort();
+
+test('a saved place stays where an ordinary place stands at the same spot, or overlaps it', () => {
+  for (const dx of [0, 20]) {
+    const objects = [at('plc', 'place', 0, { distanceKm: 0.1 }), at('sav', 'saved_place', dx, { distanceKm: 9 })];
+    const r = prepareForRender(objects, { viewport: VIEWPORT });
+    assert.deepEqual(r.kept.map((o) => o.id), ['sav']);
+    assert.deepEqual(r.dropped.map((d) => [d.object.id, d.reason, d.occludedBy]), [['plc', 'collision', 'sav']]);
+    assert.deepEqual(drawn([...objects].reverse()), ['sav']);
+  }
+  assert.deepEqual(drawn([at('plc', 'place'), at('sav', 'saved_place', 200)]), ['plc', 'sav']);
+});
+
+test('the ladder itself is as §31 suggests: what stands above an ordinary place still hides a saved one', () => {
+  assert.ok(RENDERING_PRIORITY.relevant_place > RENDERING_PRIORITY.saved_place);
+  for (const kind of ['event', 'safety_notice', 'meeting_point', 'trip_stop'] as MapObjectKind[]) {
+    assert.deepEqual(drawn([at('sav', 'saved_place'), at('plc', 'place'), at('top', kind)]), ['top'], kind);
+  }
+  assert.deepEqual(drawn([at('sav', 'saved_place'), at('gem', 'hidden_gem')]), ['gem'], 'a gem alone at the spot');
+});
+
+test('a place that is chosen, a Compass pick or the goal of a route is not an ordinary one', () => {
+  const both = [at('sav', 'saved_place'), at('plc', 'place')];
+  assert.deepEqual(drawn(both, { selectedId: 'plc' }), ['plc']);
+  assert.deepEqual(drawn(both, { compassRecommendationIds: ['plc'] }), ['plc']);
+  assert.deepEqual(drawn(both, { navigationTargetId: 'plc' }), ['plc']);
+  assert.deepEqual(drawn(both, { selectedId: 'sav' }), ['sav']);
+});
+
+test('at one and the same spot the gold pin takes the turn of the ordinary one, and no other pin changes', () => {
+  const KINDS: MapObjectKind[] = ['hidden_gem', 'place', 'place', 'event', 'place', 'memory', 'buddy_zone', 'hidden_gem', 'place'];
+  const rest = Array.from({ length: 45 }, (_, i) => at(`r${i}`, KINDS[i % KINDS.length], i * 31 - 700, { distanceKm: (i * 7) % 11 }));
+  const before = drawn(rest);
+  const places = rest.filter((o) => o.kind === 'place');
+  assert.ok(places.filter((o) => before.includes(o.id)).length >= 5, 'the map has ordinary places to take a turn from');
+  assert.ok(places.some((o) => !before.includes(o.id)), 'and some that something else hides');
+  for (const ordinary of places) {
+    const saved = { ...ordinary, id: 'sav', kind: 'saved_place' as const, renderingPriority: RENDERING_PRIORITY.saved_place, distanceKm: 50 };
+    assert.deepEqual(drawn([...rest, saved]), before.map((id) => (id === ordinary.id ? 'sav' : id)).sort(), ordinary.id);
+  }
+});
+
+test('nothing is lost or doubled, and a saved place that cannot be drawn hides nothing', () => {
+  const objects = [at('a', 'place'), at('b', 'place', 30), at('s1', 'saved_place', 15), at('s2', 'saved_place', 15), at('blank', 'saved_place', 0, { title: ' ' })];
+  const r = prepareForRender(objects, { viewport: VIEWPORT });
+  assert.deepEqual([...r.kept.map((o) => o.id), ...r.dropped.map((d) => d.object.id)].sort(), ['a', 'b', 'blank', 's1', 's2']);
+  assert.deepEqual(r.kept.map((o) => o.id), ['s1']);
+  assert.deepEqual(drawn([at('a', 'place'), at('blank', 'saved_place', 0, { title: ' ' })]), ['a']);
+});
+
+// ── What the chosen chip asks for ─────────────────────────────────────────────
+
+const under = (kind: MapObjectKind, objects: MapObject[], promotion = {}) =>
+  prepareForRender(objects, { viewport: VIEWPORT, promotion, askedFor: (o) => o.kind === kind }).kept.map((o) => o.id).sort();
+
+test('what the chip asks for stands, and not an ordinary place, an event, a pick or a saved place on its spot', () => {
+  const rest = [at('plc', 'place'), at('evt', 'event'), at('pick', 'place', 5), at('sav', 'saved_place', -5)];
+  for (const kind of ['hidden_gem', 'buddy_zone', 'memory'] as MapObjectKind[]) {
+    const objects = [...rest, at('asked', kind, 0, { distanceKm: 40 })];
+    assert.deepEqual(under(kind, objects, { compassRecommendationIds: ['pick'] }), ['asked'], kind);
+    assert.notDeepEqual(drawn(objects, { compassRecommendationIds: ['pick'] }), ['asked'], `${kind}, where nothing is asked for`);
+  }
+});
+
+test('but not where safety, the way, the crew, the chosen pin or a stop of the trip stands', () => {
+  for (const kind of ['safety_notice', 'crew_member', 'trip_stop'] as MapObjectKind[]) {
+    assert.deepEqual(under('hidden_gem', [at('asked', 'hidden_gem'), at('top', kind)]), ['top'], kind);
+  }
+  assert.deepEqual(under('crew_member', [at('asked', 'crew_member'), at('plc', 'place')], { selectedId: 'plc' }), ['asked'], 'and it keeps a higher turn of its own');
+  const both = [at('asked', 'hidden_gem'), at('plc', 'place')];
+  assert.deepEqual(under('hidden_gem', both, { selectedId: 'plc' }), ['plc']);
+  assert.deepEqual(under('hidden_gem', both, { navigationTargetId: 'plc' }), ['plc']);
+});
+
+test('a place that is asked for still gives its turn to the saved place on its spot', () => {
+  const objects = [at('plc', 'place'), at('sav', 'saved_place'), at('evt', 'event', 10)];
+  assert.deepEqual(under('place', objects), ['sav']);
+  assert.deepEqual(drawn(objects), ['evt']);
+});
+
+test('only the turn changes: no object is lost, doubled or given another rung', () => {
+  const objects = [at('a', 'place'), at('b', 'event', 10), at('c', 'hidden_gem', 200), at('d', 'place', 400)];
+  const r = prepareForRender(objects, { viewport: VIEWPORT, askedFor: (o) => o.kind === 'hidden_gem' });
+  assert.deepEqual([...r.kept, ...r.dropped.map((d) => d.object)].map((o) => [o.id, o.renderingPriority]).sort(),
+    objects.map((o) => [o.id, o.renderingPriority]).sort());
+});
+
+// ── A bubble with a number ────────────────────────────────────────────────────
+
+const bubbled = (objects: MapObject[], bubbles: Record<string, string>, promotion = {}) =>
+  prepareForRender(objects, { viewport: VIEWPORT, promotion, bubbleOf: new Map(Object.entries(bubbles)) });
+const ids = (r: { kept: MapObject[] }) => r.kept.map((o) => o.id).sort();
+const ONE = { a: '1', b: '1', c: '1' };
+
+test('the pins of one bubble stay together, and the others still give way', () => {
+  const pins = ['a', 'b', 'c', 'd'].map((id) => at(id, 'buddy_zone'));
+  assert.deepEqual(ids(bubbled(pins.slice(0, 3), ONE)), ['a', 'b', 'c']);
+  assert.deepEqual(ids(bubbled(pins, ONE)), ['a', 'b', 'c']);
+  assert.deepEqual(ids(bubbled(pins, { ...ONE, d: '2' })), ['a', 'b', 'c'], 'nor do two bubbles stand on each other');
+  assert.deepEqual(ids(bubbled(pins, {})), ['a']);
+});
+
+test('a bubble stands as one against something else: whole, or not at all', () => {
+  const pins = ['a', 'b', 'c'].map((id) => at(id, 'buddy_zone'));
+  assert.deepEqual(ids(bubbled([...pins, at('evt', 'event', 10)], ONE)), ['evt']);
+  assert.equal(bubbled([...pins, at('evt', 'event', 10)], ONE).collisionDroppedCount, 3);
+  assert.deepEqual(ids(bubbled([...pins, at('sav', 'saved_place', 10)], ONE)), ['a', 'b', 'c']);
+  assert.deepEqual(ids(bubbled([...pins, at('evt', 'event', 10)], ONE, { selectedId: 'b' })), ['a', 'b', 'c'], 'with the chosen pin in it');
+});
+
+test('with fewer than three pins it is a bubble no more, and the others are judged one by one', () => {
+  const pins = [at('a', 'buddy_zone', 0), at('b', 'buddy_zone', 35), at('c', 'buddy_zone', 45), at('evt', 'event', -40)];
+  const r = bubbled(pins, ONE);
+  assert.deepEqual(ids(r), ['b', 'evt']);
+  assert.deepEqual(r.dropped.map((d) => [d.object.id, d.occludedBy]).sort(), [['a', 'evt'], ['c', 'b']]);
+});
+
+test('a pin at the edge that gives way takes none of the others with it', () => {
+  const five = ['a', 'b', 'c', 'd', 'e'].map((id) => at(id, 'buddy_zone'));
+  const r = bubbled([...five, at('q', 'buddy_zone', 47), at('evt', 'event', 77)], { a: '1', b: '1', c: '1', d: '1', e: '1', q: '1' });
+  assert.deepEqual(ids(r), ['a', 'b', 'c', 'd', 'e', 'evt']);
+  assert.equal(r.collisionDroppedCount, 1);
+});
+
+test('a bubble stays where the pin that stood in its way goes itself', () => {
+  const on = (id: string, kind: MapObjectKind, x: number, y: number) => {
+    const { lat, lng } = fromScreen(x, y, VIEWPORT);
+    return at(id, kind, 0, { geometry: point(lat, lng) });
+  };
+  const r = bubbled([
+    on('m1', 'buddy_zone', 172, 422), on('m2', 'buddy_zone', 172, 422), on('m3', 'buddy_zone', 172, 422),
+    on('c1', 'buddy_zone', 242, 398), on('c2', 'buddy_zone', 218, 398), on('z3', 'buddy_zone', 218, 422), on('evt', 'event', 242, 470),
+  ], { m1: 'm', m2: 'm', m3: 'm', c1: 'c', c2: 'c', z3: 'c' });
+  assert.deepEqual(ids(r), ['c1', 'evt', 'm1', 'm2', 'm3']);
+});

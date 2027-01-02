@@ -50,8 +50,8 @@ function user(id: string, name: string) {
   return { id, displayName: name, username: name.toLowerCase(), avatarUrl: null, followerCount: 0, isFollowing: false, isPrivate: false, friendRequestPending: false, reason: null, verified: false, isOfficial: false };
 }
 const FAILED: Reply = { status: 500, body: { error: 'db_error', message: 'A database error occurred. Please try again.' } };
-const SEARCH_FAILED = /couldn.t search travellers/i;
-const NONE_FOUND = 'No travellers found';
+const SEARCH_FAILED = /couldn.t search travelers/i;
+const NONE_FOUND = 'No travelers found';
 const pending = (q: string) => deferred.find((d) => d.q === q);
 
 beforeAll(() => { process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test'; });
@@ -82,7 +82,7 @@ async function open() {
   ui = await render(<InvitePanel momentId="m-1" mediaId={null} onBack={jest.fn()} />);
 }
 async function type(q: string) {
-  await act(async () => { fireEvent.changeText(ui.getByLabelText('Search travellers to invite'), q); });
+  await act(async () => { fireEvent.changeText(ui.getByLabelText('Search travelers to invite'), q); });
 }
 
 describe('InvitePanel — a failed search is said', () => {
@@ -96,6 +96,15 @@ describe('InvitePanel — a failed search is said', () => {
     await act(async () => { fireEvent.press(ui.getByLabelText('Retry')); });
     await waitFor(() => expect(ui.getByText('Alison')).toBeTruthy());
     expect(ui.queryByText(SEARCH_FAILED)).toBeNull();
+  });
+
+  it('a person found without a shown name is the @handle, seen and spoken', async () => {
+    await open();
+    searchReplies.set('ana', { status: 200, body: { users: [{ ...user('u-ana', 'lab_ana'), displayName: null }] } });
+    await type('ana');
+    await waitFor(() => expect(ui.getByText('@lab_ana')).toBeTruthy());
+    expect(ui.getByLabelText('Invite @lab_ana')).toBeTruthy();
+    expect(ui.queryByText('lab_ana')).toBeNull();
   });
 
   it('I2. an unreachable network is the same failed state', async () => {

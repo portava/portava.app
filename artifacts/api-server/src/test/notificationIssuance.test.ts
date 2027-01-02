@@ -64,7 +64,7 @@ function makeRecordingFetch(respond: Responder): typeof fetch {
       body,
     };
     calls.push(call);
-    lifetimeCalls += 1;
+    lifetimeCalls += 1; if (call.path === "/rest/v1/rpc/notification_insert_unless_duplicate") return new Response(JSON.stringify({ code: "PGRST202", details: null, hint: null, message: "Could not find the function" }), { status: 404, headers: { "content-type": "application/json" } }); // the store before the guarded-insert proposal: NotificationService makes the plain insert these cases count (the guarded write: notificationProducerRace.test.ts)
     const payload = respond(call);
     if (payload instanceof Response) return payload;
     return new Response(JSON.stringify(payload ?? []), {
@@ -155,6 +155,19 @@ beforeEach(() => {
 afterEach(() => { _setTestFetch(null); });
 
 describe("NotificationService.create — the notification row is actually POSTed", () => {
+  for (const receipt of [null, {}, {id:""}, {id:"notice",user_id:"someone-else"}]) {
+    it("refuses an unverified call notification receipt " + JSON.stringify(receipt), async () => {
+      const sc = realClient(c => c.method === "POST" && c.path === "/rest/v1/notifications"
+        ? new Response(JSON.stringify(receipt), {status:201, headers:{"content-type":"application/json"}})
+        : healthyResponder(c));
+      const result = await new NotificationService(sc as any).createDetailed({
+        userId: USER_ID, eventType: "call.event_room_started", params: { eventTitle:"Test event" },
+      });
+      assert.equal(callsTo("notifications", "POST").length, 1);
+      assert.deepEqual(result, {row:null, refusal:"insert_failed"});
+    });
+  }
+
   it("issues exactly one POST to /rest/v1/notifications, carrying the row", async () => {
     const sc = realClient(healthyResponder);
     const row = await new NotificationService(sc as any).create({
@@ -273,6 +286,25 @@ describe("RealtimeActivityService — the unread count is a real query", () => {
       assert.ok(counts.length >= 1, "the unread count must be queried over the wire");
       assert.equal(seen.length, 1, "exactly one unread_count.updated must be emitted");
       assert.equal(seen[0].payload.unreadCount, 7, "the emitted count must be the one PostgREST returned");
+    } finally { unsub(); }
+  });
+});
+
+describe("RealtimeActivityService — what an open app is told about a new notice", () => {
+  it("says that somebody asks for help, and nothing else of the private metadata", async () => {
+    const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+    const seen: any[] = [];
+    const unsub = activityBus.subscribe((e) => { if (e.type === "notification.created") seen.push(e.payload); });
+    try {
+      const notice = (metadata: Record<string, unknown>) => ({
+        id: NOTIF_ID, userId: USER_ID, category: "telegraph", eventType: "telegraph.message", priority: "important", title: "Ana", body: "sent you a message",
+        actionUrl: "/messages/t1", imageUrl: null, sourceType: null, sourceId: null, actorId: null, metadata, privacyLevel: "private",
+        readAt: null, dismissedAt: null, expiresAt: null, createdAt: "2026-12-24T20:00:00.000Z",
+      }) as NotificationRow;
+      const stream = new RealtimeActivityService(realClient(() => []) as any);
+      for (const metadata of [{ cause: "SAFETY", senderId: "secret" }, { cause: "MESSAGE", senderId: "secret" }, {}]) stream.emitCreated(notice(metadata));
+      assert.deepEqual(seen.map((payload) => payload.cause), ["SAFETY", undefined, undefined]);
+      assert.ok(seen.every((payload) => !("metadata" in payload) && !JSON.stringify(payload).includes("secret")));
     } finally { unsub(); }
   });
 });

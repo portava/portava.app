@@ -64,6 +64,7 @@ type RecapState = {
   shared_moments: any[];
   shared_moment_contributions: any[];
   live_place_recaps: any[];
+  live_place_recap_versions?: any[];
   rpcOverride?: { data: any; error: any };
 };
 
@@ -93,6 +94,7 @@ function makeRecapClient(state: RecapState) {
         if (table === "shared_moments")             return state.shared_moments;
         if (table === "shared_moment_contributions") return state.shared_moment_contributions;
         if (table === "live_place_recaps")          return state.live_place_recaps;
+        if (table === "live_place_recap_versions")  return state.live_place_recap_versions ?? [];
         return [];
       }
 
@@ -411,6 +413,19 @@ describe("Place Recap — shared moment parent validation", () => {
     assert.equal(r.status, 404);
     const body = await r.json() as any;
     assert.equal(body.error, "not_found");
+  });
+
+  it("makes no recap and no new draft from a moment that a moderator took down", async () => {
+    const answers = async (status: string) => {
+      _setTestClient(makeRecapClient(baseState({
+        shared_moments: [{ id: MOMENT_ID, owner_id: OWNER_ID, place_id: PLACE_ID, place_day_id: null, status }],
+        live_place_recaps: [{ id: RECAP_ID, owner_id: OWNER_ID, place_day_id: null, moment_id: MOMENT_ID, place_id: PLACE_ID, status: "published", current_version_id: "v1" }],
+        live_place_recap_versions: [{ id: "v1", recap_id: RECAP_ID, place_snapshot: { id: PLACE_ID } }],
+      })), true);
+      return [(await post("/place-recaps", { momentId: MOMENT_ID })).status, (await post(`/place-recaps/${RECAP_ID}/regenerate`)).status];
+    };
+    assert.deepEqual(await answers("removed"), [404, 404]);
+    assert.deepEqual(await answers("archived"), [201, 201], "CONTROL");
   });
 
   it("surfaces the RPC error when the shared moment's place does not match the recap place", async () => {

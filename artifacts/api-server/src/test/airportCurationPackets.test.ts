@@ -45,7 +45,7 @@ describe("launch-city curation packets", () => {
     }
   });
 
-  it("K3 no packet proposes Portava's own buffers", () => {
+  it("K3 no packet proposes Rumazi's own buffers", () => {
     for (const { file, p } of packets) assert.ok(!p.facts.some((f: any) => f.kind === "timing_assumptions"), file);
   });
 

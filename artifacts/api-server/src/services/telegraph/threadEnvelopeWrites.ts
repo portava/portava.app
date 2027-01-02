@@ -148,17 +148,8 @@ export async function writeThreadEnvelope(
     return { ok: false, message: msgErr?.message ?? "Failed to write the message", code: (msgErr as { code?: string } | null)?.code ?? null };
   }
 
-  const { error: bumpErr } = await client
-    .from("message_threads")
-    .update({ last_message_at: now, updated_at: now })
-    .eq("id", input.threadId);
-  if (bumpErr) log.warn({ err: bumpErr, threadId: input.threadId }, "thread bump after envelope write failed (message was written)");
-
   const m = msg as unknown as WrittenEnvelopeRow;
-  void publishMessageCreated(client, input.threadId, { // T154 (V-TR F1): the drainer owns message.created when fan-out is in force
-    type: "message.created",
-    payload: { messageId: m.id, senderId: m.sender_id, msgType: m.msg_type, subtype: m.subtype, createdAt: m.created_at },
-  });
+  await tellTheChat(client, input.threadId, m, now, log);
 
   // §13.2 `location.started`. Only for a share with an expiry: the payload
   // carries the precision and the window and NEVER a coordinate.
@@ -173,6 +164,15 @@ export async function writeThreadEnvelope(
     });
   }
   return { ok: true, row: m };
+}
+
+/** After a message was stored: its chat moves up in the list, and the members' open screens are told. */
+async function tellTheChat(client: SupabaseClient, threadId: string, m: WrittenEnvelopeRow, at: string, log: EnvelopeWriteLog): Promise<void> {
+  const { error: bumpErr } = await client.from("message_threads").update({ last_message_at: at, updated_at: at }).eq("id", threadId);
+  if (bumpErr) log.warn({ err: bumpErr, threadId }, "thread bump after envelope write failed (message was written)");
+  void publishMessageCreated(client, threadId, { // T154 (V-TR F1): the drainer owns message.created when fan-out is in force
+    type: "message.created", payload: { messageId: m.id, senderId: m.sender_id, msgType: m.msg_type, subtype: m.subtype, createdAt: m.created_at },
+  });
 }
 
 // ── the §13.1 bus's three envelope commands ─────────────────────────────────
@@ -239,4 +239,48 @@ export function planEnvelopeCommand(
   const v = validateCoordinationMessage(kind, params);
   if (!v.ok) return { ok: false, message: v.error };
   return { ok: true, kind, envelope: v.envelope, msgType: v.msgType, subtype: v.subtype, locationShare: null };
+}
+
+// ── One step of a meeting after the other (§9, 4476) ─────────────────────────
+
+/** The session a step belongs to was deleted before the step was stored. */
+export const STEP_SESSION_GONE = "session_gone";
+
+/** How many steps this chat has. `steps` is null when the client cannot count. */
+export async function countCoordinationSteps(client: SupabaseClient, threadId: string): Promise<{ ok: true; steps: number | null } | { ok: false; message: string }> {
+  const { count, error } = await client
+    .from("messages")
+    .select("id", { count: "exact", head: true })
+    .eq("thread_id", threadId)
+    .eq("msg_type", "coordination_transition");
+  return error ? { ok: false, message: error.message ?? "step count failed" } : { ok: true, steps: count ?? null };
+}
+
+/**
+ * Stores a step that was decided on what the chat held when it had `seen` steps. The database compares and stores under a
+ * lock on the session, so of two steps at once the later one is `changed` and has to be decided again. Null: this database
+ * has no 4476, and the caller writes the step as any other message.
+ */
+export async function addCoordinationStep(
+  client: SupabaseClient,
+  input: { threadId: string; senderId: string; sessionId: string; envelope: unknown; subtype: string | null; seen: number | null },
+  log: EnvelopeWriteLog,
+): Promise<ThreadEnvelopeWriteResult | "changed" | null> {
+  if (input.seen === null) return null;
+  const { data, error } = await client.rpc("telegraph_add_coordination_step", {
+    p_thread_id: input.threadId,
+    p_session_id: input.sessionId,
+    p_sender_id: input.senderId,
+    p_body: JSON.stringify(input.envelope),
+    p_subtype: input.subtype,
+    p_seen: input.seen,
+  });
+  if (error?.code === "PGRST202") return null;
+  const answer = data as { outcome?: string; message?: WrittenEnvelopeRow } | null;
+  if (error || !answer) return { ok: false, message: error?.message ?? "Failed to write the message", code: error?.code ?? null };
+  if (answer.outcome === "changed") return "changed";
+  if (answer.outcome !== "added" || !answer.message) return { ok: false, message: "The session is gone", code: STEP_SESSION_GONE };
+  const m = answer.message;
+  await tellTheChat(client, input.threadId, m, m.created_at, log);
+  return { ok: true, row: m };
 }

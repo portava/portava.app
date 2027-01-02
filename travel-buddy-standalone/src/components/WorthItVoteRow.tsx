@@ -3,22 +3,27 @@
  *
  * - Fetches vote tallies on mount via GET /api/places/:id/votes
  * - Optimistic update on tap; rolls back with a toast on API failure
- * - Compact pill buttons: thumbs-up (worth it) + thumbs-down (skip it)
+ * - Two halves of one answer, large enough for a thumb: worth it, or skip it
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ThumbsUp, ThumbsDown } from 'lucide-react-native';
 import { getPlaceVotes, castPlaceVote, type PlaceVoteType } from '../services/reviews.ts';
 import { useSession } from '../context/SessionContext.tsx';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { webState } from '../lib/spokenOnWeb.ts';
 
 interface WorthItVoteRowProps {
   /** UUID of the entity — place or hidden gem */
   entityId: string;
   /** 'place' for discovery_places, 'gem' for hidden_gems */
   entityType?: 'place' | 'gem';
+  /** 'onDark' where the row stands on a dark card: its words are light there. */
+  tone?: 'default' | 'onDark';
 }
 
-export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRowProps) {
+export function WorthItVoteRow({ entityId, entityType = 'place', tone = 'default' }: WorthItVoteRowProps) {
+  const dark = tone === 'onDark';
   const { isAuthed } = useSession();
 
   const [worthItCount, setWorthItCount] = useState(0);
@@ -95,133 +100,81 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
 
   if (loadError) {
     return (
-      <View style={s.row}>
-        <Text style={s.label}>Worth It?</Text>
-        <Text style={s.tally}>Couldn't load votes.</Text>
+      <View style={s.wrap}>
+        <Text accessibilityRole="header" style={[s.label, dark && s.onDark]}>Worth it?</Text>
+        <Text style={[s.tally, dark && s.tallyOnDark]}>Couldn't load votes.</Text>
         <Pressable
           onPress={() => setReloadKey((k) => k + 1)}
           accessibilityRole="button"
           accessibilityLabel="Retry loading votes"
           testID="votes-retry"
           hitSlop={8}
+          style={({ pressed }) => [s.retry, dark && s.halfOnDark, pressed && s.pressed]}
         >
-          <Text style={s.retry}>Try again</Text>
+          <Text style={[s.word, dark && s.onDark]}>Try again</Text>
         </Pressable>
       </View>
     );
   }
 
   const totalVotes = worthItCount + skipItCount;
+  const half = (vote: PlaceVoteType, words: string, count: number, Thumb: typeof ThumbsUp) => {
+    const mine = myVote === vote;
+    const ink = mine && vote === 'skip_it' ? (dark ? brand.ink : brand.paper) : mine || !dark ? brand.ink : brand.paper;
+    return (
+      <Pressable
+        accessibilityState={{ selected: Boolean(mine) }} {...webState({ selected: Boolean(mine) })}
+        style={({ pressed }) => [
+          s.half,
+          dark && s.halfOnDark,
+          mine && (vote === 'worth_it' ? s.worth : dark ? s.skipOnDark : s.skip),
+          (pressed || casting) && s.pressed,
+        ]}
+        onPress={() => handleVote(vote)}
+        disabled={casting}
+        accessibilityRole="button"
+        accessibilityLabel={`${words}, ${count} votes`}
+      >
+        <Thumb size={24} color={ink} strokeWidth={mine ? 2.6 : 2.2} />
+        <Text style={[s.word, { color: ink }]}>{words}</Text>
+        {count > 0 ? <Text style={[s.count, { color: ink }]}>{count}</Text> : null}
+      </Pressable>
+    );
+  };
 
   return (
-    <View style={s.row}>
-      <Text style={s.label}>Worth It?</Text>
-
-      <View style={s.pills}>
-        {/* Worth It */}
-        <Pressable
-          style={({ pressed }) => [
-            s.pill,
-            s.pillWorth,
-            myVote === 'worth_it' && s.pillWorthActive,
-            (pressed || casting) && { opacity: 0.7 },
-          ]}
-          onPress={() => handleVote('worth_it')}
-          disabled={casting}
-          accessibilityRole="button"
-          accessibilityLabel={`Worth it, ${worthItCount} votes`}
-        >
-          <ThumbsUp
-            size={14}
-            color={myVote === 'worth_it' ? '#047857' : '#6B7280'}
-            strokeWidth={myVote === 'worth_it' ? 2.5 : 1.8}
-          />
-          <Text style={[s.pillText, myVote === 'worth_it' && s.pillTextWorthActive]}>
-            Worth it{worthItCount > 0 ? ` · ${worthItCount}` : ''}
+    <View style={s.wrap}>
+      <View style={s.head}>
+        <Text accessibilityRole="header" style={[s.label, dark && s.onDark]}>Worth it?</Text>
+        {totalVotes > 0 && (
+          <Text style={[s.tally, dark && s.tallyOnDark]}>
+            {Math.round((worthItCount / totalVotes) * 100)}% recommend
           </Text>
-        </Pressable>
-
-        {/* Skip It */}
-        <Pressable
-          style={({ pressed }) => [
-            s.pill,
-            s.pillSkip,
-            myVote === 'skip_it' && s.pillSkipActive,
-            (pressed || casting) && { opacity: 0.7 },
-          ]}
-          onPress={() => handleVote('skip_it')}
-          disabled={casting}
-          accessibilityRole="button"
-          accessibilityLabel={`Skip it, ${skipItCount} votes`}
-        >
-          <ThumbsDown
-            size={14}
-            color={myVote === 'skip_it' ? '#B91C1C' : '#6B7280'}
-            strokeWidth={myVote === 'skip_it' ? 2.5 : 1.8}
-          />
-          <Text style={[s.pillText, myVote === 'skip_it' && s.pillTextSkipActive]}>
-            Skip it{skipItCount > 0 ? ` · ${skipItCount}` : ''}
-          </Text>
-        </Pressable>
+        )}
       </View>
-
-      {totalVotes > 0 && (
-        <Text style={s.tally}>
-          {Math.round((worthItCount / totalVotes) * 100)}% recommend
-        </Text>
-      )}
+      <View style={s.halves}>
+        {half('worth_it', 'Worth it', worthItCount, ThumbsUp)}
+        {half('skip_it', 'Skip it', skipItCount, ThumbsDown)}
+      </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  row: {
-    flexDirection:  'row',
-    alignItems:     'center',
-    flexWrap:       'wrap',
-    gap:            8,
-    paddingVertical: 10,
-  },
-  label: {
-    fontSize:   13,
-    fontWeight: '600',
-    color:      '#374151',
-    marginRight: 2,
-  },
-  pills: {
-    flexDirection: 'row',
-    gap:           6,
-    flex:          1,
-    flexWrap:      'wrap',
-  },
-  pill: {
-    flexDirection:  'row',
-    alignItems:     'center',
-    gap:            5,
-    paddingVertical:  6,
-    paddingHorizontal: 12,
-    borderRadius:   999,
-    borderWidth:    1,
-    borderColor:    '#E5E7EB',
-    backgroundColor: '#F9FAFB',
-  },
-  pillWorth:       {},
-  pillWorthActive: { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
-  pillSkip:        {},
-  pillSkipActive:  { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
-
-  pillText: {
-    fontSize:   12,
-    fontWeight: '500',
-    color:      '#6B7280',
-  },
-  pillTextWorthActive: { color: '#047857', fontWeight: '700' },
-  pillTextSkipActive:  { color: '#B91C1C', fontWeight: '700' },
-
-  retry: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
-  tally: {
-    fontSize:   11,
-    color:      '#9CA3AF',
-    marginLeft: 4,
-  },
+  wrap: { gap: 14 },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12 },
+  label: { ...voice.section, color: brand.ink },
+  onDark: { color: brand.paper },
+  tally: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.secondary, fontVariant: ['tabular-nums'] },
+  tallyOnDark: { color: brand.onInk },
+  halves: { flexDirection: 'row', gap: 8 },
+  half: { flex: 1, minHeight: 72, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', justifyContent: 'center', columnGap: 9, borderRadius: corner.tile, paddingHorizontal: 10, paddingVertical: 12, backgroundColor: brand.soft },
+  halfOnDark: { backgroundColor: brand.inkLine },
+  worth: { backgroundColor: brand.orange },
+  skip: { backgroundColor: brand.ink },
+  skipOnDark: { backgroundColor: brand.paper },
+  word: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  count: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: brand.ink, fontVariant: ['tabular-nums'] },
+  retry: { alignSelf: 'flex-start', minHeight: 46, justifyContent: 'center', borderRadius: 23, paddingHorizontal: 20, backgroundColor: brand.soft },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
 });

@@ -48,9 +48,9 @@
 import { Router } from "express";
 
 import { requireUser, requireTripMember, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { isOnlyTheRecord, sharersInView } from "../domain/trips/services/TripCrewSharingStanding.js";
 import { logger } from "../lib/logger.js";
-import { asyncHandler } from "../lib/asyncHandler.js";
+import { asyncHandler } from "../lib/asyncHandler.js"; import { whoLetsOthersSee } from "../services/location/locationSharingAllowed.js"; import { nameVisibilitySet, presentedName, resolveHandle } from "../lib/publicIdentity.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripPresence" });
@@ -125,13 +125,16 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
     return;
   }
 
-  const rows = ((data ?? []) as PresenceRow[]).filter((r) => presenceVisibleTo(r, user.id));
+  // Of the others, who may be seen here by the rule of the live shares: on this trip now, the account open, not hidden in Settings, no block either way. The caller's own row stays.
+  const visible = ((data ?? []) as PresenceRow[]).filter((r) => presenceVisibleTo(r, user.id)), [shown, inView] = await Promise.all([whoLetsOthersSee(sc, [user.id]), sharersInView(sc, tripId, user.id, visible.map((r) => r.user_id).filter((id) => id !== user.id), true)]);
+  if (shown === null || inView === null) { sendError(res, "degraded_unavailable", "Could not read this trip's presence"); return; }
+  const seen = visible.filter((r) => r.user_id === user.id || inView.has(r.user_id));
 
   // Who is on the trip but has never been observed. Separate from the rows
   // above on purpose — see the header on why this is not an 'unknown' state.
   const { data: crew, error: crewErr } = await sc
     .from("trip_members")
-    .select("user_id, status, role")
+    .select("user_id, status, role, permissions")
     .eq("trip_id", tripId);
 
   if (crewErr) {
@@ -144,11 +147,27 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
     return;
   }
 
-  const accepted = ((crew ?? []) as Array<{ user_id: string; status: string | null; role: string | null }>)
-    .filter((m) => m.status === "accepted" || m.role === "owner")
+  // Where the crew are is between the people on the trip now. Whoever holds only the restored record of an ended trip
+  // still reads what they reported themselves, sees nobody else, and is seen by nobody else.
+  const seats = (crew ?? []) as Array<{ user_id: string; status: string | null; role: string | null; permissions?: unknown }>;
+  const record = new Set(seats.filter(isOnlyTheRecord).map((m) => m.user_id));
+  const between = (other: string) => !record.has(user.id) && !record.has(other);
+  const rows = seen.filter((r) => r.user_id === user.id || between(r.user_id));
+
+  const accepted = seats
+    .filter((m) => (m.status === "accepted" || m.role === "owner") && between(m.user_id))
     .map((m) => m.user_id);
   const observed = new Set(rows.map((r) => r.user_id));
   const noPresence = accepted.filter((id) => !observed.has(id));
+
+  // Who the rows are about, as the crew map names them. Only for the rows that may be seen, so nobody across a block.
+  // Unread, both are null and the client says "Crew member": the presence itself is known.
+  const ids = [...observed];
+  const [{ data: profiles, error: profErr }, named] = ids.length === 0 ? [{ data: [], error: null }, new Set<string>()] : await Promise.all([
+    sc.from("profiles").select("id, handle, username, name, display_name").in("id", ids), nameVisibilitySet(sc, ids),
+  ]);
+  if (profErr) log.warn({ err: profErr.message, tripId }, "presence: names unread");
+  const people = new Map((profErr ? [] : (profiles ?? []) as Array<Record<string, any>>).map((p) => [p.id as string, p]));
 
   res.json({
     tripId,
@@ -157,6 +176,9 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
     asOf: new Date().toISOString(),
     presence: rows.map((r) => ({
       userId: r.user_id,
+      /** null unless they show their real name; then the client says @handle. */
+      name: presentedName(people.get(r.user_id), r.user_id === user.id || named.has(r.user_id)),
+      handle: resolveHandle(people.get(r.user_id)),
       state: r.presence_state,
       visibility: r.visibility,
       /** §10.3 provenance. Null when the row predates 2767's `source` column —
@@ -175,7 +197,7 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
     })),
     /** Accepted crew with NO presence row at all — never observed, which is
      *  not the same as having reported the 'unknown' state. */
-    noPresence,
+    noPresence, /** About the caller alone: the crew does not see their row now. */ sharingPaused: !shown.has(user.id),
   });
 }));
 

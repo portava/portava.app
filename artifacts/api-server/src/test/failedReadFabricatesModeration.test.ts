@@ -287,11 +287,14 @@ describe("rent-a-buddy risk scan: never a clean scan off an unread table", () =>
 
 describe("compass abuse scan: a detector that read nothing is not a clean detector", () => {
   /** Minimal fake whose named tables fail; every other read succeeds empty. */
-  function scanClient(failTables: Set<string>) {
+  function scanClient(failTables: Set<string>, reviewReads: string[][] = []) {
     function builder(table: string) {
       const fails = failTables.has(table);
+      const filters: string[] = [];
+      if (table === "rent_buddy_reviews") reviewReads.push(filters);
+      const filter = (key: string, value: unknown) => { filters.push(key + "=" + String(value)); return b; };
       const b: any = {
-        select: () => b, eq: () => b, in: () => b, gte: () => b, lte: () => b,
+        select: () => b, eq: filter, in: filter, gte: filter, lte: filter,
         or: () => b, is: () => b, not: () => b, order: () => b, limit: () => b,
         then: (resolve: any) =>
           Promise.resolve(
@@ -309,6 +312,17 @@ describe("compass abuse scan: a detector that read nothing is not a clean detect
     } as any;
   }
 
+  it("uses released moderated reviews for both detectors that can change visible reach", async () => {
+    const reads: string[][] = [];
+    await runScan(scanClient(new Set(), reads), null);
+    assert.equal(reads.length, 2);
+    for (const filters of reads) {
+      assert.ok(filters.includes("is_public=true"));
+      assert.ok(filters.includes("moderation_status=approved,auto_approved"));
+      assert.ok(filters.some(f => f.startsWith("blind_until=") && Number.isFinite(Date.parse(f.slice(12)))));
+    }
+  });
+
   it("reports status 'incomplete' and names the failing detectors", async () => {
     const db = scanClient(new Set(["rent_buddy_reviews", "passport_stamps"]));
     const result = await runScan(db, null);
@@ -323,14 +337,13 @@ describe("compass abuse scan: a detector that read nothing is not a clean detect
     assert.equal(result.flagsWritten, 0);
   });
 
-  it("every one of the seven reading detectors can report its own failure", async () => {
+  it("every one of the reading detectors can report its own failure", async () => {
     const cases: Array<[string, string]> = [
       ["rent_buddy_reviews",         "mutual_review_ring"],
       ["rent_buddy_bookings",        "booking_loop"],
       ["posts_comments",             "comment_pod"],
       ["hashtag_usage",              "hashtag_spam"],
       ["passport_stamps",            "geotag_farming"],
-      ["compass_active_user_events", "available_now_abuse"],
     ];
     for (const [table, detector] of cases) {
       const result = await runScan(scanClient(new Set([table])), null);

@@ -10,7 +10,9 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { AlertCircle, X } from 'lucide-react-native';
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { DANGER, DANGER_GROUND, choice, people } from '../../../components/ui/formKit.tsx';
+import { avatar, color, space, icon as iconToken } from '../../../theme/tokens.ts';
+import { brand, corner } from '../../../theme/brand.ts';
 
 export interface CorrectionBannerProps {
   /** The message, e.g. "Did you mean Phu Quoc?" or "Username unavailable". */
@@ -22,7 +24,7 @@ export interface CorrectionBannerProps {
   /** Dismiss the banner (keep the user's original input). */
   onDismiss?: () => void;
   /** 'warning' (default) or 'error' — non-color-only cue via the leading icon + label. */
-  tone?: 'warning' | 'error'; /** Optional colour for the dismiss icon (census-media §31.13), e.g. `mute` where `faint` is below 3:1 on the banner. Absent: renders exactly as before. */ dismissColor?: string;
+  tone?: 'warning' | 'error'; /** Optional colour for the dismiss icon (census-media §31.13), for a banner where `mute` is below 3:1. Absent: `mute`. */ dismissColor?: string;
   testID?: string;
 }
 
@@ -34,26 +36,26 @@ function CorrectionBannerBase({
   tone = 'warning', dismissColor,
   testID,
 }: CorrectionBannerProps) {
-  const accent = tone === 'error' ? color.signal : color.warn;
+  const accent = tone === 'error' ? DANGER : brand.ink;
   return (
     <View
-      style={[styles.banner, { borderColor: accent }]}
+      style={[styles.banner, tone === 'error' && styles.wrong]}
       accessibilityRole="alert"
       accessibilityLabel={message}
       testID={testID ?? 'ia-correction-banner'}
     >
-      <AlertCircle size={iconToken.s16} color={accent} />
-      <Text style={styles.message} numberOfLines={2}>
+      <AlertCircle size={iconToken.s22} strokeWidth={2.3} color={accent} />
+      <Text style={styles.message} numberOfLines={4}>
         {message}
       </Text>
       {onAccept ? (
         <Pressable
           onPress={onAccept}
-          style={styles.accept}
+          style={({ pressed }) => [people.act, styles.accept, pressed && choice.pressed]}
           accessibilityRole="button"
           accessibilityLabel={acceptLabel}
         >
-          <Text style={[styles.acceptText, { color: accent }]}>{acceptLabel}</Text>
+          <Text style={people.actText}>{acceptLabel}</Text>
         </Pressable>
       ) : null}
       {onDismiss ? (
@@ -62,9 +64,9 @@ function CorrectionBannerBase({
           style={styles.dismiss}
           accessibilityRole="button"
           accessibilityLabel="Dismiss"
-          hitSlop={8}
+          hitSlop={4}
         >
-          <X size={iconToken.s16} color={dismissColor ?? color.faint} />
+          <X size={iconToken.s20} strokeWidth={2.3} color={dismissColor ?? color.mute} />
         </Pressable>
       ) : null}
     </View>
@@ -74,31 +76,10 @@ function CorrectionBannerBase({
 export const CorrectionBanner = React.memo(CorrectionBannerBase);
 
 const styles = StyleSheet.create({
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    backgroundColor: color.paperRaised,
-  },
-  message: {
-    ...t.small,
-    color: color.ink,
-    flex: 1,
-    minWidth: 0,
-  },
-  accept: {
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs,
-  },
-  acceptText: {
-    ...t.small,
-    fontWeight: '700',
-  },
-  dismiss: {
-    padding: space.xs,
-  },
+  // Wraps: with large letters the button goes under the question instead of pressing it together.
+  banner: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, padding: 14, borderRadius: corner.tile, backgroundColor: brand.soft },
+  wrong: { backgroundColor: DANGER_GROUND },
+  message: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink, flexGrow: 1, flexShrink: 1, flexBasis: 140 },
+  accept: { minWidth: 0 },
+  dismiss: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center', marginLeft: -space.sm },
 });

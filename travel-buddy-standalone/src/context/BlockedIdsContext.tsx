@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getBlockList, getBlockerIds } from '../services/blocks.ts';
-import { useSession } from './SessionContext.tsx';
+import { useSession } from './SessionContext.tsx'; import { askUntilRead } from '../lib/askUntilRead.ts';
 
 interface BlockedIdsCtx {
   blockedIds: Set<string>;
@@ -15,7 +15,7 @@ interface BlockedIdsCtx {
   loadFailed: boolean;
   addBlock: (id: string) => void;
   removeBlock: (id: string) => void;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<unknown>;
 }
 
 const BlockedIdsContext = createContext<BlockedIdsCtx>({
@@ -44,26 +44,26 @@ export function BlockedIdsProvider({ children }: { children: React.ReactNode }) 
   const [reverseIds, setReverseIds] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  // The account whose lists are in state (null: none), and the number of the
-  // newest request — a response carrying an older number is dropped.
-  const listsFor = useRef<string | null>(null);
+  // The number of the newest request, and of the blocks made here: a response that
+  // carries an older number, or may not know the last block yet, is dropped.
+  const changes = useRef(0);
   const requestSeq = useRef(0);
 
   const load = useCallback(async () => {
-    if (account === null) return;
+    if (account === null) return false;
     const seq = ++requestSeq.current;
-    listsFor.current = account;
+    const change = changes.current;
     setIsLoading(true);
     try {
       const [blockRes, blockerRes] = await Promise.all([getBlockList(), getBlockerIds()]);
-      if (seq !== requestSeq.current) return;
+      if (seq !== requestSeq.current || change !== changes.current) return false;
       const blockRead = blockRes.ok && Array.isArray(blockRes.data);
       const blockerRead = blockerRes.ok && Array.isArray(blockerRes.data);
       if (blockRead) setIds(new Set(blockRes.data!.map((b) => b.id)));
       if (blockerRead) setReverseIds(new Set(blockerRes.data));
-      setLoadFailed(!blockRead || !blockerRead);
+      setLoadFailed(!blockRead || !blockerRead); return blockRead && blockerRead;
     } catch {
-      if (seq === requestSeq.current) setLoadFailed(true);
+      if (seq === requestSeq.current) setLoadFailed(true); return false;
     } finally {
       // Always clear the loading flag even when a fetch hangs or throws,
       // so identity buttons are never permanently disabled.
@@ -72,23 +72,23 @@ export function BlockedIdsProvider({ children }: { children: React.ReactNode }) 
   }, [account]);
 
   useEffect(() => {
-    if (account !== null && listsFor.current === account) return;
     // A different account, or none: what is in memory is not this account's.
     requestSeq.current += 1;
-    listsFor.current = null;
     setIds(new Set());
     setReverseIds(new Set());
     setLoadFailed(false);
     setIsLoading(false);
-    if (account !== null) void load();
+    // Everybody this person blocked is shown until the lists were read, and no page asks for them again.
+    return account === null ? undefined : askUntilRead(load);
   }, [account, load]);
 
   const addBlock = useCallback((id: string) => {
+    changes.current += 1;
     setIds((prev) => { const next = new Set(prev); next.add(id); return next; });
   }, []);
 
   const removeBlock = useCallback((id: string) => {
-    setIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
+    changes.current += 1; setIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
   }, []);
 
   const value = useMemo<BlockedIdsCtx>(

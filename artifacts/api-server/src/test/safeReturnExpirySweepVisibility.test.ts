@@ -32,7 +32,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { processExpiredLiveShares } from "../lib/safeReturnScheduler.js";
+import { processExpiredLiveShares, publishSafeReturnStarts } from "../lib/safeReturnScheduler.js";
 
 /** One fake client: the stale-share read, then N update()s with a stated fate. */
 function clientWith(staleIds: string[], updateFate: "ok" | "fail"): any {
@@ -45,10 +45,8 @@ function clientWith(staleIds: string[], updateFate: "ok" | "fail"): any {
       if (table !== "safe_return_live_shares") throw new Error(`unexpected table ${table}`);
       const updateChain: any = {
         eq: () => updateChain,
-        // `.lt("expires_at", …)` is in the real chain and was missing from the
-        // first version of this fake. Its absence made the clean-sweep case
-        // report `unavailable: 1` — the fake's shape, not the code's behaviour.
-        lt: () => updateChain,
+        // Both the sweep and the conditional update include the expiry instant.
+        lte: () => updateChain,
         select: () => updateChain,
         single: async () =>
           updateFate === "ok"
@@ -63,7 +61,7 @@ function clientWith(staleIds: string[], updateFate: "ok" | "fail"): any {
         select: () => readChain,
         eq: () => readChain,
         not: () => readChain,
-        lt: () => readChain,
+        lte: () => readChain,
         limit: async () => ({ data: staleIds.map((id) => ({ id })), error: null }),
         update: () => updateChain,
       };
@@ -100,4 +98,131 @@ describe("the expiry sweep reports a share it could not expire", () => {
   // argument" from "explicitly nothing" — contorting production so a test can
   // enter a branch. The branch is two lines and returns a constant; it does not
   // earn that.
+});
+
+describe("recovering committed Safe Return start events", () => {
+  it("reports only publication counts and distinguishes failure from an empty batch", async () => {
+    const client = (data: unknown, error?: unknown) => ({
+      async rpc(name: string) {
+        assert.equal(name, "publish_safe_return_starts");
+        return { data, error };
+      },
+    }) as any;
+    for (const batch of [{ published: 0, failed: 0 }, { published: 49, failed: 1 }]) {
+      assert.deepEqual(await publishSafeReturnStarts(client({ ...batch, unexpected: "ignored" })), batch);
+    }
+    for (const reply of [null, {}, { published: -1, failed: 1 }, { published: 50, failed: 1 },
+      { published: "2", failed: 0 }, { published: 1, failed: 0.5 }]) {
+      assert.equal(await publishSafeReturnStarts(client(reply)), null);
+    }
+    assert.equal(await publishSafeReturnStarts(client({ published: 0, failed: 0 }, { code: "57014" })), null);
+    const lost = { rpc: async () => { throw new Error("response lost"); } };
+    assert.equal(await publishSafeReturnStarts(lost as any), null);
+  });
+});
+
+import { resumeMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
+import { recordMiss } from "../services/safeReturn/SafeReturnService.js";
+import { NotificationService } from "../services/notifications/NotificationService.js";
+
+describe("recovering committed missed check-ins", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  type Row = Record<string, any>;
+  function fixture() {
+    const stamp = new Date(now).toISOString();
+    const jobs: Row[] = [{ session_id: "session", audience: "traveller", missed_at: stamp, attempt: 0, retry_at: stamp }];
+    const sessions: Row[] = [{ id: "session", user_id: "owner", status: "missed", last_prompt_at: stamp }];
+    const notices: Row[] = [], events: Row[] = [], refuse = { events: 0 };
+    const tables: Record<string, Row[]> = { safe_return_pending_alerts: jobs, safe_return_sessions: sessions, notifications: notices, safe_return_events: events };
+    const db = { from(name: string) {
+      const rows = tables[name];
+      const matches: ((r:Row)=>boolean)[] = [];
+      let patch: Row | undefined, remove = false;
+      function run() {
+        const found = rows.filter(r=>matches.every(f=>f(r)));
+        if (patch) for (const row of found) Object.assign(row, patch);
+        if (remove) for (const row of found) rows.splice(rows.indexOf(row),1);
+        return found.map(r=>({...r}));
+      }
+      const q = {
+        select: () => q, order: () => q, limit: () => q,
+        eq(k:string,v:unknown) { matches.push(r=>r[k]===v); return q; },
+        lte(k:string,v:string) { matches.push(r=>r[k]<=v); return q; },
+        update(v:Row) { patch=v; return q; },
+        delete() { remove=true; return q; },
+        async upsert(row: Row, how: Row) {
+          assert.deepEqual([name, how], ["safe_return_events", { onConflict: "id", ignoreDuplicates: true }]);
+          if (refuse.events-- > 0) return { error: { code: "57014" } };
+          if (!events.some((e) => e.id === row.id)) events.push(row);
+          return { error: null };
+        },
+        async maybeSingle() { return {data:run()[0]??null,error:null}; },
+        then(resolve:(v:unknown)=>void) { resolve({data:run(),error:null}); },
+      };
+      return q;
+    }};
+    return { jobs, sessions, notices, events, refuse, db: db as never };
+  }
+
+  it("retries an unconfirmed write after the lease and recognizes a stored notice despite a lost reply", async t => {
+    const {db,jobs,notices} = fixture();
+    const ids: string[] = [];
+    t.mock.method(NotificationService.prototype, "create", async (input: Row) => {
+      ids.push(input.idempotentId);
+      if (ids.length === 2) notices.push({ id: input.idempotentId, user_id: input.userId, source_id: input.sourceId,
+        source_type: input.sourceType, event_type: input.eventType });
+      return null;
+    });
+    await Promise.all([resumeMissedAlerts(db,true,now),resumeMissedAlerts(db,true,now)]);
+    assert.equal(ids.length,1);
+    assert.ok(ids[0]);
+    assert.equal(jobs.length,1);
+    await resumeMissedAlerts(db,true,now+59999);
+    assert.equal(ids.length,1);
+    await resumeMissedAlerts(db,true,now+60000);
+    assert.deepEqual(ids,[ids[0],ids[0]]);
+    assert.equal(notices.length,1);
+    assert.equal(jobs.length,0);
+  });
+
+  it("writes the miss into the history once, at its own time, and still owes the alert while that fails", async t => {
+    const {db,jobs,notices,events,refuse} = fixture();
+    t.mock.method(NotificationService.prototype, "create", async (input: Row) => {
+      if (!notices.length) notices.push({ id: input.idempotentId, user_id: input.userId, source_id: input.sourceId, source_type: input.sourceType, event_type: input.eventType });
+      return null;
+    });
+    refuse.events = 1;
+    await resumeMissedAlerts(db,true,now);
+    assert.deepEqual([events.length, jobs.length], [0, 1]);
+    await resumeMissedAlerts(db,true,now+60000);
+    assert.deepEqual([events.length, jobs.length, notices.length], [1, 0, 1]);
+    assert.deepEqual([events[0].session_id, events[0].user_id, events[0].event_type, events[0].created_at], ["session", "owner", "check_in_missed", new Date(now).toISOString()]);
+    assert.match(events[0].id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+    // The process that stored the miss was only slow: its own write is the same row, also in the form the database gives the time.
+    assert.equal(await recordMiss(db, { id: "session", userId: "owner", lastPromptAt: "2026-12-21T12:00:00+00:00" }), true);
+    assert.equal(events.length, 1);
+    assert.equal(await recordMiss(db, { id: "session", userId: "owner", lastPromptAt: new Date(now+60000).toISOString() }), true);
+    assert.equal(events.length, 2, "the next miss of the same timer is another one");
+    assert.equal(await recordMiss(db, { id: "session", userId: "owner", lastPromptAt: null }), false);
+  });
+
+  it("does not send when the timer closed or a later miss replaced it", async t => {
+    const create = t.mock.method(NotificationService.prototype,"create",async()=>null);
+    for (const patch of [{status:"safe"},{status:"cancelled"},{status:"active"},{last_prompt_at:new Date(now+1).toISOString()}]) {
+      const {db,sessions} = fixture();
+      Object.assign(sessions[0],patch);
+      await resumeMissedAlerts(db,true,now);
+    }
+    assert.equal(create.mock.callCount(),0);
+  });
+
+  it("separates a new miss of the same timer from the previous alert", async t => {
+    const {db,jobs,sessions} = fixture();
+    const ids:string[] = [];
+    t.mock.method(NotificationService.prototype,"create",async (input:Row)=>{ids.push(input.idempotentId);return null;});
+    await resumeMissedAlerts(db,true,now);
+    jobs[0].missed_at = sessions[0].last_prompt_at = new Date(now+60000).toISOString();
+    await resumeMissedAlerts(db,true,now+60000);
+    assert.equal(new Set(ids).size,2);
+  });
 });

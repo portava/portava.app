@@ -42,9 +42,13 @@ export interface TimelineBandItem {
   renderClass: TimeBandRenderClass;
   /** Observed / derivation time (ISO). Null when the payload omitted it. */
   observedAt: string | null;
-  /** Coarse human label, e.g. "Typical pattern · busyness". Never a coordinate. */
+  /** The server's own label. For a claim it is the claim's code ("crowd.level"): show `itemWords(item)` instead. Never a coordinate. */
   label: string | null;
   claimType: string | null;
+  /** What the claim says, e.g. { level: 'busy' }. */
+  value?: unknown;
+  /** A current claim that is not live: weak ("Emerging"), or its reports contradict each other ("Reports differ"). */
+  notLive?: 'emerging' | 'disputed' | null;
   /** Forecast confidence in [0,1]; non-null for EVERY surviving prediction (§17). */
   confidence: number | null;
   /** Display confidence band; non-null for every surviving prediction (§17). */

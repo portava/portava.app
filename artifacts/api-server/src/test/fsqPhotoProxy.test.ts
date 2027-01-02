@@ -105,7 +105,7 @@ describe("GET /api/places/fsq-photo — happy path (photo returned)", () => {
 
   beforeEach(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "test-fsq-key");
-    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, init?: RequestInit) => {
       const reqUrl = String(input);
       // Intercept Foursquare Places API search call
       if (reqUrl.includes("foursquare.com")) {
@@ -182,7 +182,7 @@ describe("GET /api/places/fsq-photo — no FOURSQUARE_API_KEY", () => {
   beforeEach(() => {
     clearKeyEnv(FOURSQUARE_KEY_VARS);
     // fetch should NOT be called at all; override to detect any accidental call
-    globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, _init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         throw new Error("fetch must not be called when FOURSQUARE_API_KEY is absent");
@@ -240,7 +240,7 @@ describe("GET /api/places/fsq-photo — Foursquare 401 auth error", () => {
 
   beforeEach(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "invalid-key");
-    globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, _init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         return {
@@ -306,7 +306,7 @@ describe("GET /api/places/fsq-photo — Foursquare 429 out of credits", () => {
 
   beforeEach(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "valid-but-broke");
-    globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, _init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         return {
@@ -368,7 +368,7 @@ describe("GET /api/places/fsq-photo — Foursquare 403 auth error", () => {
 
   beforeEach(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "forbidden-key");
-    globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, _init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         return {
@@ -424,7 +424,7 @@ describe("GET /api/places/fsq-photo — photo entry has prefix: null", () => {
 
   beforeEach(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "test-fsq-key");
-    globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, _init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         return {
@@ -484,7 +484,7 @@ describe("GET /api/places/fsq-photo — photo entry has suffix: null", () => {
 
   beforeEach(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "test-fsq-key");
-    globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, _init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         return {
@@ -544,7 +544,7 @@ describe("GET /api/places/fsq-photo — photo entry has both prefix and suffix a
 
   beforeEach(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "test-fsq-key");
-    globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, _init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         return {
@@ -611,7 +611,7 @@ describe("GET /api/places/fsq-photo — HEAD check throws; result must NOT be ca
   before(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "test-fsq-key-head-throw");
     // Unique name + coords to avoid collisions with other describe blocks.
-    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         fsqCallCount += 1;
@@ -684,7 +684,7 @@ describe("GET /api/places/fsq-photo — negative result is cached (no second FSQ
     setKeyEnv(FOURSQUARE_KEY_VARS, "test-fsq-key-cache");
     // Unique name + coords so this describe's entries don't collide with
     // any other describe block's cache entries.
-    globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, _init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         fsqCallCount += 1;
@@ -760,7 +760,7 @@ describe("GET /api/places/fsq-photo — capacity cap: oldest entry evicted at ma
 
   before(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "test-fsq-key-cap");
-    globalThis.fetch = async (input: RequestInfo | URL, _init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, _init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         const qs = new URL(reqUrl).searchParams;
@@ -837,7 +837,7 @@ describe("GET /api/places/fsq-photo — dead CDN link: photoUrl null + result NO
   before(() => {
     setKeyEnv(FOURSQUARE_KEY_VARS, "test-fsq-key-dead-link");
     // Unique name + coords to avoid collisions with other describe blocks' cache entries.
-    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = async (input: Parameters<typeof fetch>[0] | URL, init?: RequestInit) => {
       const reqUrl = String(input);
       if (reqUrl.includes("foursquare.com")) {
         fsqCallCount += 1;

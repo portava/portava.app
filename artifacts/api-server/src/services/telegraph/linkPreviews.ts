@@ -28,7 +28,7 @@ import {
   PREVIEW_TITLE_MAX,
   PREVIEW_URL_MAX,
 } from "../../lib/outboundPreviewFetch.js";
-import { configuredStorageOrigin } from "../../lib/mediaUrl.js";
+import { configuredStorageOrigin } from "../../lib/mediaUrl.js"; import { LINK_ORIGIN_SETTINGS, PORTAVA_LINK_HOSTS } from "../../lib/inputAssistance/pasteEventLinks.js";
 
 /**
  * How long after the body was written (sent, or last edited) its sender may ask
@@ -46,16 +46,16 @@ export const LINK_PREVIEW_RATE = { limit: 20, windowMs: 60_000 } as const;
 
 /**
  * Portava's own web hosts. A link to one is an in-app link, rendered by the app
- * itself, and is never fetched as an "external" preview. The first four are
- * `lib/inputAssistance/pasteEventLinks.ts#PORTAVA_LINK_HOSTS` (a test holds this
- * set to be a superset of that one); the configured web origins and the storage
+ * itself, and is never fetched as an "external" preview. They are
+ * `lib/inputAssistance/pasteEventLinks.ts#PORTAVA_LINK_HOSTS`; the origins in
+ * the settings (LINK_ORIGIN_SETTINGS, so also this server's own) and the storage
  * origin (`lib/mediaUrl.ts#configuredStorageOrigin`) are added at call time.
  */
-const OWN_HOSTS: ReadonlySet<string> = new Set(["rumazi.com", "portava.replit.app", "portava.app", "www.portava.app"]);
+const OWN_HOSTS: ReadonlySet<string> = PORTAVA_LINK_HOSTS;
 
 export function portavaOwnHosts(env: NodeJS.ProcessEnv = process.env, storageOrigin: string | null = configuredStorageOrigin()): Set<string> {
   const out = new Set(OWN_HOSTS);
-  for (const v of [env["PORTAVA_WEB_ORIGIN"], env["EXPO_PUBLIC_WEB_ORIGIN"], storageOrigin]) {
+  for (const v of [...LINK_ORIGIN_SETTINGS.map((key) => env[key]), storageOrigin]) {
     const t = (v ?? "").trim();
     if (!t) continue;
     try { out.add(new URL(t).hostname.toLowerCase()); } catch { /* not an origin */ }

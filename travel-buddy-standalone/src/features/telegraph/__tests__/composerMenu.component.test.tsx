@@ -25,6 +25,9 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 
+// NOTE: intentional stub — the menu keeps clear of the home bar, and no provider stands around it here.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
+
 // NOTE: intentional stub — TESTING.md Rule 6. Only the `Modal` key is
 // intercepted; every other react-native export falls through via Reflect.get.
 jest.mock('react-native', () => {
@@ -42,7 +45,7 @@ jest.mock('react-native', () => {
 });
 
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu.tsx';
-import { COMPOSER_ENTRIES, availableEntryCount, composerEntry } from '../composer/composerMenu.ts';
+import { COMPOSER_ENTRIES, ENCRYPTED_CHAT_REASON, availableEntryCount, composerEntriesFor, composerEntry } from '../composer/composerMenu.ts';
 
 describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
   it('names all EIGHT of §6.1, in the spec order, and says which cannot complete', () => {
@@ -64,6 +67,20 @@ describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
     expect(composerEntry('VOICE').available).toBe(true);
     expect(composerEntry('VOICE').unavailableReason).toBeNull();
     expect(composerEntry('VOICE').kind).toBe('VOICE');
+  });
+
+  it('keeps all entries separate from the close action',async()=>{
+    const close=jest.fn(),select=jest.fn();
+    await render(<ComposerPlusMenu visible onClose={close} onSelect={select} />);
+    for(const entry of COMPOSER_ENTRIES) {
+      const button=screen.getByRole('button',{name:entry.label});
+      for(let parent=button.parent;parent;parent=parent.parent) {
+        expect(parent.props.accessible).not.toBe(true);
+      }
+    }
+    await fireEvent.press(screen.getByRole('button',{name:'Close menu'}));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(select).not.toHaveBeenCalled();
   });
 
   it('renders every entry, and an unavailable one states its reason INLINE', async () => {
@@ -98,7 +115,7 @@ describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
     expect(onSelect).toHaveBeenCalledWith('LOCATION');
   });
 
-  it('dispatches Portava only through an explicitly enabled trip handler', async () => {
+  it('dispatches Rumazi only through an explicitly enabled trip handler', async () => {
     const onSelect = jest.fn();
     const onTrip = jest.fn();
     await render(<ComposerPlusMenu visible onClose={() => {}} onSelect={onSelect}
@@ -107,7 +124,7 @@ describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
     expect(onTrip).toHaveBeenCalledTimes(1);
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.queryByTestId('telegraph-composer-reason-PORTAVA')).toBeNull();
-    expect(screen.getByText('Portava (Trips)')).toBeTruthy();
+    expect(screen.getByText('Rumazi (Trips)')).toBeTruthy();
   });
 
   it('keeps a wired but ineligible host unavailable', async () => {
@@ -121,13 +138,29 @@ describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
     expect(screen.getByTestId('telegraph-composer-reason-PORTAVA')).toBeTruthy();
   });
 
-  it('cannot enable Portava with a boolean but no handler', async () => {
+  it('cannot enable Rumazi with a boolean but no handler', async () => {
     const onSelect = jest.fn();
     const unwired = { available: true } as NonNullable<React.ComponentProps<typeof ComposerPlusMenu>['portavaTrips']>;
     await render(<ComposerPlusMenu visible onClose={() => {}} onSelect={onSelect} portavaTrips={unwired} />);
     await fireEvent.press(screen.getByTestId('telegraph-composer-entry-PORTAVA'));
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.getByTestId('telegraph-composer-reason-PORTAVA')).toBeTruthy();
+  });
+
+  it('in an encrypted chat nothing can be chosen, and every entry says why', async () => {
+    const onSelect = jest.fn();
+    const onTrip = jest.fn();
+    await render(<ComposerPlusMenu visible encrypted gifsAvailable onClose={() => {}} onSelect={onSelect} portavaTrips={{ available: true, onSelect: onTrip }} />);
+    for (const { id } of COMPOSER_ENTRIES) {
+      expect(screen.getByTestId(`telegraph-composer-reason-${id}`)).toHaveTextContent(ENCRYPTED_CHAT_REASON);
+      await fireEvent.press(screen.getByTestId(`telegraph-composer-entry-${id}`));
+    }
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onTrip).not.toHaveBeenCalled();
+  });
+
+  it('an entry that never works keeps its own reason in an encrypted chat', () => {
+    expect(composerEntriesFor({ deprioritizeEntertainment: false, encrypted: true }).find((e) => e.id === 'GIF')).toEqual(composerEntry('GIF'));
   });
 
   it('renders nothing when closed', async () => {

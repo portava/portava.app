@@ -48,6 +48,7 @@
  * Run: node --import tsx/esm --test src/test/discoveryNegativeSignalWriter.test.ts
  */
 
+import { claimedExposureFilter, visibleDiscovery } from "./helpers/visibleDiscoveryExposure.js";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -132,6 +133,8 @@ function makeClient() {
   function selectBuilder(table: string) {
     let filtered = [...(db[table] ?? [])];
     const b: any = {
+      or: (expr: string) => { filtered = filtered.filter(claimedExposureFilter(expr)); return b; },
+      neq: (c: string, v: unknown) => { filtered = filtered.filter((r) => r[c] !== v); return b; },
       eq: (col: string, val: any) => { filtered = filtered.filter((r) => r[col] === val); return b; },
       in: (col: string, vals: any[]) => { filtered = filtered.filter((r) => vals.includes(r[col])); return b; },
       order: (col: string, o?: { ascending?: boolean }) => {
@@ -233,11 +236,11 @@ describe("rank-events outcome — the negative signal", () => {
   before(async () => { ({ url, close } = await startServer(await makeApp())); });
   after(async () => { await close(); _setTestClient(null as any, false); });
 
-  async function report(itemId: string, outcome: string, clientEventId?: string): Promise<number> {
+  async function report(itemId: string, outcome: string, clientEventId?: string, recommendation_id?: string): Promise<number> {
     const r = await fetch(`${url}/api/rank-events/outcome`, {
       method:  "POST",
       headers: { Authorization: "Bearer alice-token", "Content-Type": "application/json" },
-      body:    JSON.stringify({ item_id: itemId, surface: "discovery", outcome, ...(clientEventId ? { client_event_id: clientEventId } : {}) }),
+      body:    JSON.stringify({ item_id: itemId, surface: "discovery", outcome, recommendation_id, ...(clientEventId ? { client_event_id: clientEventId } : {}) }),
     });
     await r.arrayBuffer();
     return r.status;
@@ -331,9 +334,10 @@ describe("rank-events outcome — the negative signal", () => {
     _setTestClient(f.client, true);
     for (const item of ["node/5", "node/6", "node/7", "node/8", "node/9"]) f.seedImpression(item);
 
+    Object.assign(f.rankEvents().find((row) => row.item_id === "node/6")!, visibleDiscovery);
     const outcomes = ["tap", "save", "join", "rsvp", "attended"];
     for (let i = 0; i < outcomes.length; i++) {
-      assert.equal(await report(`node/${5 + i}`, outcomes[i]!), 200);
+      assert.equal(await report(`node/${5 + i}`, outcomes[i]!, undefined, outcomes[i] === "save" ? visibleDiscovery.recommendation_id : undefined), 200);
     }
     await settle();
 

@@ -1,6 +1,7 @@
+import { mayShowCollectedStamps } from "../passport/PassportPrivacyGuard.js";
 import { readSharedPostSource } from "../sharedPostSource.js";
 import { postMediaStorageRef } from "../../lib/media/postMediaModerationHold.js";
-import { decodeObjectReference } from "./objectReference.js";
+import { decodeObjectReference } from "./objectReference.js"; import { meetupEntry, readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
 /**
  * Telegraph §5 — the one share contract, §5.3's revocation, and §606's sixth
  * capability (search behaviour, see `TelegraphShareable` below).
@@ -45,11 +46,12 @@ import { decodeObjectReference } from "./objectReference.js";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
-import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../../lib/memoryLocationPrecision.js"; // §10 on the Memory card (lane R, 2026-10-07); on this line so no cited line moves
-import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js";
+import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { gemWithdrawn } from "../hiddenGems/gemWithdrawal.js";
+import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { loadAudienceCeilings, rowAtNonOwnerRung } from "../memory/memoryVisibilityPolicies.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../../lib/memoryLocationPrecision.js"; // §10 on the Memory card (lane R, 2026-10-07); on this line so no cited line moves
+import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from "./sequenceState.js";
+import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js"; import { bookingStartText } from "../../server/trips/planItemTimes.js"; import { isUnsettledBooking } from "../../server/trips/bookingAnswer.js"; import { closedToVisitors } from "../../domain/trips/invariants/tripStatus.js"; // the hour without a zone it does not have
 import { decideHighlightViewAccess } from "../../routes/highlights.js";
-import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js";
+import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js"; import { eventStartText, writtenText } from "../../lib/eventStartText.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js"; import { storageImageOrNull } from "./messageTreeImages.js"; // census-telegraph T446 (B58 TM-1): on this line so no cited line moves
 import { absenceDisclosure } from "../../lib/privacy/absenceDisclosure.js"; import { actionsWhileLive } from "./actionLiveness.js"; // census-telegraph T320/T411; on this line so no cited line moves
 import { nameVisibilitySet, presentedName, resolveHandle } from "../../lib/publicIdentity.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
@@ -241,6 +243,8 @@ export function shareActionsFor(objectType: TelegraphObjectType): TelegraphActio
 type Row = Record<string, any>;
 
 interface Loaded {
+  /** Internal only. Never include the Gem's canonical location in a card. */
+  linkedPlaceId?: string;
   state: TelegraphObjectState;
   projection: TelegraphShareProjection | null;
 }
@@ -378,16 +382,16 @@ const loadTrip: Loader = async (client, id, viewerId) => {
   if (block !== "clear") return refusedByBlock(block);
   let authorized = r.owner_id === viewerId;
   if (!authorized) {
-    const { data: member, error: mErr } = await client
-      .from("trip_members")
-      .select("user_id, status")
-      .eq("trip_id", id)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (mErr) return { state: UNAVAILABLE("unknown"), projection: null };
-    authorized = Boolean(member) && (member as Row).status === "accepted";
+    // An invitation nobody answered is stored as accepted, with the role
+    // `invited`; the record of an ended trip counts while the trip is over. The
+    // one membership rule knows both. What it cannot read is unknown.
+    const onTrip = await onTripOrUnknown(client, id, viewerId);
+    if (onTrip === null) {
+      return { state: UNAVAILABLE("unknown"), projection: null };
+    }
+    authorized = onTrip;
   }
-  if (!authorized && r.visibility !== "public") return { state: UNAVAILABLE("unauthorized"), projection: null };
+  if (!authorized && (r.visibility !== "public" || closedToVisitors(r as { status?: string | null }))) return { state: UNAVAILABLE("unauthorized"), projection: null }; const shut = authorized ? null : r.owner_id === null ? ABSENT : await closedByAccount(client, viewerId, r.owner_id); if (shut) return shut; // the page of a trip is closed to a visitor with its organizer's account; its crew keeps it
   let city: string | null = (r.destination_city as string | null) ?? null;
   let start: string | null = (r.start_date as string | null) ?? null;
   let cover: string | null = (r.cover_url as string | null) ?? null;
@@ -426,7 +430,7 @@ const loadEvent: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("events")
     .select(
-      "id, host_id, title, city, starts_at, state, visibility, cover_url, circle_id, trip_id, age_min, age_max, trust_score_min, verified_only, updated_at",
+      "id, host_id, title, city, starts_at, state, visibility, cover_url, circle_id, trip_id, age_min, age_max, trust_score_min, verified_only, updated_at, location_lat, location_lng",
     )
     .eq("id", id)
     .maybeSingle();
@@ -456,7 +460,7 @@ const loadEvent: Loader = async (client, id, viewerId) => {
     if (!att) return { state: UNAVAILABLE("private"), projection: null };
   }
   if (!mine) {
-    const access = await readEventViewAccess(client, r as unknown as Parameters<typeof readEventViewAccess>[1], viewerId); if (access !== "allowed") return { state: UNAVAILABLE(access === "unavailable" ? "unknown" : "private"), projection: null };
+    const access = await readEventViewAccess(client, r as unknown as Parameters<typeof readEventViewAccess>[1], viewerId); if (access !== "allowed") return { state: UNAVAILABLE(access === "unavailable" ? "unknown" : r.visibility === "public" && r.state !== "draft" ? "unauthorized" : "private"), projection: null };
     const eligible = await checkEventEligibility(client, r, viewerId);
     if (!eligible.ok) {
       return { state: UNAVAILABLE(eligible.unavailable === true ? "unknown" : "unauthorized"), projection: null };
@@ -468,35 +472,35 @@ const loadEvent: Loader = async (client, id, viewerId) => {
       "EVENT",
       id,
       (r.title as string) ?? "Event",
-      [r.city, r.starts_at].filter(Boolean).join(" · ") || null,
+      [r.city, eventStartText(r)].filter(Boolean).join(" · ") || null,
       (r.cover_url as string) ?? null,
       (r.updated_at as string) ?? null,
     ),
   };
 };
 
-/** Travel — a meetup. Only invitees and the creator may see one. */
+/** Travel — a meetup. Whoever may open GET /meetups/:id, and nobody else: both ask lib/meetupTripAccess.ts. */
 const loadMeetup: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("meetups")
-    .select("id, creator_id, title, location_name, starts_at, status, visibility, updated_at")
+    .select("id, creator_id, title, location_name, starts_at, status, visibility, updated_at, trip_id, circle_owner_id")
     .eq("id", id)
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
   const r = data as Row;
-  if (r.status === "cancelled") return { state: UNAVAILABLE("deleted"), projection: null };
-  if (r.creator_id !== viewerId) {
-    const { data: inv, error: iErr } = await client
-      .from("meetup_invites")
-      .select("user_id, status")
-      .eq("meetup_id", id)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (iErr) return { state: UNAVAILABLE("unknown"), projection: null };
-    if (!inv || (inv as Row).status === "cancelled") {
-      return { state: UNAVAILABLE("unauthorized"), projection: null };
-    }
+  // A cancelled one is not 'deleted': whoever may open it reads that it was called off. It is not sent on any more (maySendOn).
+  // The viewer's own seat on the trip decides first, then what opens the meetup to
+  // them: having created it, managing it now that its creator is gone, an invite,
+  // or its visibility. Every one of these reads folds with those of the page's other
+  // cards (coalescedReads.ts). An invite alone used to be asked for here, so an
+  // organizer who took a meetup over, and the crew of one that is open to the whole
+  // trip, were shown "can't be shown" for a meetup they could open.
+  const people = await readMeetupTripPeople(client, [r.trip_id as string | null], [viewerId]);
+  const entry = await meetupEntry(client, r as unknown as Parameters<typeof meetupEntry>[1], viewerId, people);
+  if (entry !== "open") {
+    const reason = entry === "unread" ? "unknown" : "unauthorized";
+    return { state: UNAVAILABLE(reason), projection: null };
   }
   return {
     state: AVAILABLE(String(r.status)),
@@ -504,7 +508,7 @@ const loadMeetup: Loader = async (client, id, viewerId) => {
       "MEETUP",
       id,
       (r.title as string) ?? "Meetup",
-      [r.location_name, r.starts_at].filter(Boolean).join(" · ") || null,
+      [r.status === "cancelled" ? "Cancelled" : null, r.location_name, writtenText(r.starts_at)].filter(Boolean).join(" · ") || null,
       null,
       (r.updated_at as string) ?? null,
     ),
@@ -537,17 +541,17 @@ const loadPlace: Loader = async (client, id) => withPlaceLiveIntelligence(client
   };
 };
 
-/** Places — a Hidden Gem. Only an APPROVED, unmerged gem is shareable. */
-const loadHiddenGem: Loader = async (client, id) => {
+/** Places — a Hidden Gem. Only an APPROVED, unmerged gem is shareable. Any other answers like one that does not exist: why it is closed would say that it is there. */
+const loadHiddenGem: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("hidden_gems")
-    .select("id, name, city, neighborhood, category, status, sensitivity_level, merged_into, updated_at")
+    .select("id, name, city, neighborhood, category, status, sensitivity_level, visibility, moderation_status, submitted_by, merged_into, canonical_place_id, updated_at")
     .eq("id", id)
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
-  const r = data as Row;
-  if (r.merged_into) return { state: UNAVAILABLE("deleted"), projection: null };
+  const r = data as Row; const block = await readBlockBetween(client, viewerId, r.submitted_by);
+  if (block !== "clear" || r.merged_into || gemWithdrawn(r as any)) return { state: UNAVAILABLE(block === "unreadable" ? "unknown" : "not_found"), projection: null }; const shut = await closedByAccount(client, viewerId, r.submitted_by); if (shut) return shut;
   // `hidden_gem_status` is pending|active|hidden|merged
   // (baseline/20260819_baseline_structure.sql:237). Only `active` is a gem
   // anyone may be handed; `hidden` is a moderation state and `pending` is not
@@ -572,11 +576,14 @@ const loadHiddenGem: Loader = async (client, id) => {
   // earned a reveal_after_save gem or may ever see a protected one. So the
   // bypass is kept out of this surface on purpose.
   if (!mayDiscloseGemIdentity(
-        { status: r.status as string, sensitivity_level: r.sensitivity_level as any, submitted_by: null },
+        { status: r.status as string, sensitivity_level: r.sensitivity_level as any, visibility: r.visibility as any, submitted_by: null },
         null)) {
-    return { state: UNAVAILABLE("unauthorized"), projection: null };
+    return { state: UNAVAILABLE("not_found"), projection: null };
   }
+  if (r.canonical_place_id != null && typeof r.canonical_place_id !== "string")
+    return { state: UNAVAILABLE("unknown"), projection: null };
   return {
+    linkedPlaceId: r.canonical_place_id ?? undefined,
     state: AVAILABLE(String(r.status)),
     projection: proj(
       "HIDDEN_GEM",
@@ -652,7 +659,7 @@ const loadMemory: Loader = async (client, id, viewerId) => {
   // gate or the row's label cannot be read (lib/memoryLocationPrecision.ts).
   const city = mine
     ? ((r.location_city as string) ?? null)
-    : memoryPlaceLabelsForNonOwner(r, precisionClampApplies(precisionGate)).city;
+    : memoryPlaceLabelsForNonOwner(rowAtNonOwnerRung(r, precisionClampApplies(precisionGate), await loadAudienceCeilings(client, [r])), true).city; // never finer than the owner's ceiling for the Memory's audience (H33)
   return {
     state: AVAILABLE(String(r.state)),
     projection: proj(
@@ -738,8 +745,8 @@ const loadBooking: Loader = async (client, id, viewerId) => {
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
   const r = data as Row;
-  if (r.buddy_id !== viewerId && r.traveler_id !== viewerId) {
-    return { state: UNAVAILABLE("unauthorized"), projection: null };
+  if (r.traveler_id !== viewerId) { // `buddy_id` names the offer that was booked, not the person: hence the read of whose offer it is
+    const mine = await ownsOffer(client, r.buddy_id, viewerId); if (mine !== true) return { state: UNAVAILABLE(mine === null ? "unknown" : "unauthorized"), projection: null };
   }
   return {
     state: AVAILABLE(String(r.status)),
@@ -810,9 +817,9 @@ const loadHighlight: Loader = async (client, id, viewerId, ctx) => {
     const access = await decideHighlightViewAccess(client, viewerId, id, ctx.log);
     if (!access.ok && access.reason !== "withheld") {
       const state =
-        access.reason === "unreadable" || access.reason === "blocks_unreadable" ? "unknown"
+        access.reason === "unreadable" || access.reason === "blocks_unreadable" || access.reason === "owner_unreadable" ? "unknown"
         : access.reason === "blocked" ? "unauthorized"
-        : access.reason === "missing" ? "not_found"
+        : access.reason === "missing" || access.reason === "owner_inactive" ? "not_found" // a closed account is not named, and "removed" would be untrue of a suspension that ends
         : "private";
       return { state: UNAVAILABLE(state), projection: null };
     }
@@ -885,11 +892,11 @@ const loadStamp: Loader = async (client, id, viewerId) => {
     const block = await readBlockBetween(client, viewerId, r.user_id);
     if (block !== "clear") return refusedByBlock(block);
   }
-  if (r.is_revoked === true) return { state: UNAVAILABLE("deleted"), projection: null };
+  if (r.is_revoked === true) return { state: UNAVAILABLE("deleted"), projection: null }; const shut = await closedByAccount(client, viewerId, r.user_id); if (shut) return shut;
   const mine = r.user_id === viewerId;
-  if (!mine && (r.visibility !== "public" || r.display_on_passport === false)) {
+  if (!mine && (r.visibility !== "public" || r.display_on_passport === false || !await mayShowCollectedStamps(client, r.user_id))) {
     return { state: UNAVAILABLE("private"), projection: null };
-  } const presence = await readStampPresenceView(client, [r as StampPresenceRow]); { const v = presence.verdict(r as StampPresenceRow); if (v === "unverifiable") return { state: UNAVAILABLE("unknown"), projection: null }; if (!presence.presenceClaimHolds(r as StampPresenceRow)) return { state: UNAVAILABLE("not_found"), projection: null }; } const place = presence.place(r as StampPresenceRow & { city?: unknown; country?: unknown }); // census-highlights-memories H4 (wave 5): a presence stamp — its name claims an occurrence — reaches a conversation only with its own source's evidence, and a place only then; unreadable evidence is `unknown`, never shown
+  } const presence = await readStampPresenceView(client, [r as StampPresenceRow], undefined, { shownTo: viewerId }); { const v = presence.verdict(r as StampPresenceRow); if (v === "unverifiable") return { state: UNAVAILABLE("unknown"), projection: null }; if (!presence.presenceClaimHolds(r as StampPresenceRow)) return { state: UNAVAILABLE("not_found"), projection: null }; } const place = presence.place(r as StampPresenceRow & { city?: unknown; country?: unknown }); // census-highlights-memories H4 (wave 5): a presence stamp — its name claims an occurrence — reaches a conversation only with its own source's evidence, and a place only then; unreadable evidence is `unknown`, never shown
   // A block, EITHER way, refuses (read first, above) — `GET /stamps/:stampId` answers not_found on
   // `isBlocked` (bidirectional, fail-closed). Lane R N1, 2026-10-06: this
   // loader read no `blocks`, so a blocked viewer resolved the stamp's title,
@@ -990,14 +997,14 @@ const loadRoute: Loader = async (client, id, viewerId) => {
     // has left the trip — resolved here while the route refused it. Both are
     // required now; never wider than either.
     if (!r.trip_id) return { state: UNAVAILABLE("unauthorized"), projection: null };
-    const { data: crew, error: cErr } = await client
-      .from("trip_members")
-      .select("user_id, status")
-      .eq("trip_id", r.trip_id)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (cErr) return { state: UNAVAILABLE("unknown"), projection: null };
-    if (!crew || (crew as Row).status !== "accepted") return { state: UNAVAILABLE("unauthorized"), projection: null };
+    // Who is on the trip is the rule of loadTrip above: neither an invitation
+    // that nobody answered nor the record of a trip that goes on again is a
+    // place on it.
+    const crew = await onTripOrUnknown(client, String(r.trip_id), viewerId);
+    if (crew === null) {
+      return { state: UNAVAILABLE("unknown"), projection: null };
+    }
+    if (!crew) return { state: UNAVAILABLE("unauthorized"), projection: null };
     const { data: member, error: mErr } = await client
       .from("route_plan_members")
       .select("user_id")
@@ -1048,18 +1055,18 @@ const loadReservation: Loader = async (client, id, viewerId) => {
     const block = await readBlockBetween(client, viewerId, r.user_id);
     if (block !== "clear") return refusedByBlock(block);
   }
-  if (r.status === "dismissed") return { state: UNAVAILABLE("deleted"), projection: null };
-  if (r.user_id !== viewerId) {
+  if (r.status === "dismissed" && r.user_id === viewerId) return { state: UNAVAILABLE("deleted"), projection: null };
+  if (r.user_id !== viewerId) { if (isUnsettledBooking(r)) return { state: UNAVAILABLE("not_found"), projection: null }; // the others were never told of it
     // The grant below is trip crew, and the trip's own ladder refuses a block
     // before it looks at crew (canViewTrip): read first, above. Lane R N1 sweep.
-    const { data: member, error: mErr } = await client
-      .from("trip_members")
-      .select("user_id, status")
-      .eq("trip_id", r.trip_id)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (mErr) return { state: UNAVAILABLE("unknown"), projection: null };
-    if (!member || (member as Row).status !== "accepted") {
+    // Who is on the trip is the rule of loadTrip above: neither an invitation
+    // that nobody answered nor the record of a trip that goes on again is a
+    // place on it.
+    const crew = r.trip_id ? await onTripOrUnknown(client, String(r.trip_id), viewerId) : false;
+    if (crew === null) {
+      return { state: UNAVAILABLE("unknown"), projection: null };
+    }
+    if (!crew) {
       return { state: UNAVAILABLE("unauthorized"), projection: null };
     }
   }
@@ -1069,7 +1076,7 @@ const loadReservation: Loader = async (client, id, viewerId) => {
       "RESERVATION",
       id,
       (r.title as string) ?? "Reservation",
-      [r.type, r.location_name, r.starts_at].filter(Boolean).join(" · ") || null,
+      [r.type, r.location_name, r.starts_at && await bookingStartText(client, String(r.trip_id), id)].filter(Boolean).join(" · ") || null,
       null,
       (r.updated_at as string) ?? null,
     ),
@@ -1120,7 +1127,7 @@ const loadLayoverPlan: Loader = async (client, id, viewerId, ctx) => {
   if (r.user_id !== viewerId) {
     const shared = await ownerSharedIntoThread(client, ctx.conversationId ?? null, r.user_id, viewerId, "LAYOVER_PLAN", id);
     if (shared === "unreadable") return { state: UNAVAILABLE("unknown"), projection: null };
-    if (shared !== "shared") return { state: UNAVAILABLE("private"), projection: null };
+    if (shared !== "shared") return { state: UNAVAILABLE("private"), projection: null }; const shut = await closedByAccount(client, viewerId, r.user_id); if (shut) return shut;
   }
   const where = (r.manual_city as string) ?? (r.manual_airport_name as string) ?? (r.manual_iata as string) ?? null;
   return {
@@ -1153,7 +1160,7 @@ const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * read takes the same bound through the same helpers
  * (services/groupChatHistoryBound.ts), so a member admitted after the owner's
  * share — who cannot read that message — does not resolve the card by id.
- * Flag off: no membership read, and the query is what it was.
+ * Trip return windows still apply when general history bounds are off.
  */
 async function ownerSharedIntoThread(
   client: SupabaseClient,
@@ -1164,24 +1171,24 @@ async function ownerSharedIntoThread(
   objectId: string,
 ): Promise<"shared" | "not_shared" | "unreadable"> {
   if (!conversationId || typeof ownerId !== "string" || !UUID_SHAPE.test(objectId)) return "not_shared";
-  const boundOn = await historyBoundEnabled(client);
-  let visibleFrom: string | null = null;
-  if (boundOn) {
-    const { data: membership, error: mErr } = await client
-      .from("message_thread_members")
-      // A literal, not membershipSelect(...): check:write-path-columns resolves only
-      // literals and same-file consts, and this branch runs only with the bound on.
-      .select("thread_id, user_id, visible_from_at")
-      .eq("thread_id", conversationId)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (mErr) return "unreadable";
-    if (!membership) return "not_shared";
-    visibleFrom = visibleFromOf(membership as { visible_from_at?: string | null }, boundOn);
-  }
+  const [boundOn, sequenceOn] = await Promise.all([historyBoundEnabled(client), sequenceStateEnabled(client)]);
+  const members = client.from("message_thread_members");
+  const member = sequenceOn
+    ? members.select(boundOn
+      ? "thread_id, user_id, visible_from_at, visible_from_sequence, visible_until_sequence"
+      : "thread_id, user_id, trip_return_from_at, visible_from_sequence, visible_until_sequence")
+    : members.select(boundOn ? "thread_id, user_id, visible_from_at" : "thread_id, user_id, trip_return_from_at");
+  const { data: membership, error: mErr } = await withoutBlockedSeats(client, { threadId: conversationId, userId: viewerId }, member
+    .eq("thread_id", conversationId)
+    .eq("user_id", viewerId)
+    .is("left_at", null)
+    .maybeSingle());
+  if (mErr) return "unreadable";
+  if (!membership) return "not_shared";
+  const visibleFrom = visibleFromOf(membership, boundOn);
   const query = client
     .from("messages")
-    .select("id, body, content_ref")
+    .select(sequenceOn ? "id, body, content_ref, sequence" : "id, body, content_ref")
     .eq("thread_id", conversationId)
     .eq("sender_id", ownerId)
     .eq("msg_type", msgTypeOf("PORTAVA_OBJECT"))
@@ -1191,11 +1198,13 @@ async function ownerSharedIntoThread(
   // Newest first (verifier minor 8): the 20 read are the owner's latest shares of
   // this kind in this thread, so older decoys cannot crowd out a recent share.
   // Still fail-closed: a share older than 20 such messages is "not shared".
-  const { data, error } = await applyHistoryWindow(query, visibleFrom, viewerId)
+  const windowed = sequenceOn ? applySequenceWindow(query, membership as any, viewerId) : query;
+  const { data, error } = await applyHistoryWindow(windowed, visibleFrom, viewerId)
     .order("created_at", { ascending: false })
     .limit(20);
   if (error) return "unreadable";
   for (const m of (data ?? []) as Row[]) {
+    if (sequenceOn && !withinSequenceWindow({ sender_id: ownerId, sequence: m.sequence }, membership as any, viewerId)) continue;
     const body = parsePortavaObjectRow(m);
     if (body && body.objectType === objectType && body.objectId === objectId) return "shared";
   }
@@ -1240,7 +1249,7 @@ const loadMedia: Loader = async (client, id, viewerId) => {
   const mine = r.owner_user_id === viewerId;
   if (!mine) {
     if (r.visibility !== "public") return { state: UNAVAILABLE("private"), projection: null };
-    if (r.moderation_status !== "approved" && r.moderation_status !== "active") return { state: UNAVAILABLE("unauthorized"), projection: null }; // §36 'active' = legacy 'approved' (census-media §20)
+    if (r.moderation_status !== "approved" && r.moderation_status !== "active") return { state: UNAVAILABLE("unauthorized"), projection: null }; const shut = await closedByAccount(client, viewerId, r.owner_user_id); if (shut) return shut; // §36 'active' = legacy 'approved' (census-media §20)
     // A block, EITHER way, refuses (read first, above) — the byte gate (lib/mediaAccess.ts, "2.
     // Blocks, both directions, fail-closed") already refuses the bytes, and
     // the card carried the caption and the thumbnail URL past it. Lane R N1.
@@ -1278,8 +1287,8 @@ const loadMedia: Loader = async (client, id, viewerId) => {
  * Which is why the authorization is different too. A listing is public once it
  * is both `approved` (an admin act) and `is_active` (the buddy's own switch) —
  * and a listing that has lost either is exactly §5.3's case: the card in the
- * thread must stop offering it.
- */
+ * thread must stop offering it. So must one whose OFFER is not open to this viewer: `buddy_id` names the offer, not the
+ * person, and offerAudience answers for it, as on the Buddy's page: not live, a closed account, or a block between the two. Whoever once booked the Buddy, and staff, may open that page even then: they keep the card, which says "closed" and offers no action (actionLiveness.ts). While Rent a Buddy is switched off no service is offered to anybody. */
 const loadBuddyService: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("buddy_services")
@@ -1288,20 +1297,24 @@ const loadBuddyService: Loader = async (client, id, viewerId) => {
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
-  const r = data as Row;
-  const mine = r.buddy_id === viewerId;
+  const r = data as Row, market = await isFlagEnabled(client, "rent_buddy_enabled"), asked = await offerAudience(client, String(r.buddy_id), viewerId), audience = asked === "anybody" && !market ? "closed" : asked; if (audience === "closed" || audience === "unavailable") return { state: UNAVAILABLE(audience === "closed" ? "not_found" : "unknown"), projection: null };
+  const mine = audience === "buddy", { data: offer, error: unread } = audience === "anybody" ? { data: null, error: null } : await client.from("rent_buddy_profiles").select(`id, user_id, ${OFFER_STATE_COLUMNS}`).eq("id", String(r.buddy_id)).maybeSingle();
+  if (unread) return { state: UNAVAILABLE("unknown"), projection: null };
+  // The Buddy reads "closed" too when a report stopped the offer. For a guest or staff a live offer is closed by the account, unless that could not be read.
+  const live = isLiveOffer(offer as Row | null), closed = mine ? !live || !market : audience !== "anybody";
+  if (closed && live && (await refusedOwners(client, viewerId, [String((offer as unknown as Row).user_id)], undefined, "shared card")).get(String((offer as unknown as Row).user_id)) === "owner_unreadable") return { state: UNAVAILABLE("unknown"), projection: null };
   if (!mine) {
     if (r.approved !== true) return { state: UNAVAILABLE("unauthorized"), projection: null };
     if (r.is_active !== true) return { state: UNAVAILABLE("deleted"), projection: null };
   }
   const rate = r.hourly_rate_usd == null ? null : `$${r.hourly_rate_usd}/hr`;
   return {
-    state: AVAILABLE(r.is_active === true ? "active" : "paused"),
+    state: AVAILABLE(closed ? "closed" : r.is_active === true ? "active" : "paused"),
     projection: proj(
       "BUDDY_SERVICE",
       id,
       (r.title as string) ?? "Buddy service",
-      [r.category, rate].filter(Boolean).join(" · ") || null,
+      (closed ? ["Not available now", r.category] : [r.category, rate]).filter(Boolean).join(" · ") || null, // the app draws the words, not the status
       null,
       (r.updated_at as string) ?? null,
     ),
@@ -1356,22 +1369,40 @@ export function shareableFor(
   conversationActions: TelegraphAction[] = shareActionsFor(objectType),
   ctx: ShareLoadContext = {},
 ): TelegraphShareable | null {
+  return shareableForRead(client, objectType, objectId, conversationActions, ctx, null);
+}
+
+// Only a single projection assembled below may share its source read across
+// state, preview and actions. Public references can be retained across reads,
+// grant changes and viewers, so they always obtain a fresh source decision.
+function shareableForRead(
+  client: SupabaseClient,
+  objectType: TelegraphObjectType,
+  objectId: string,
+  conversationActions: TelegraphAction[],
+  ctx: ShareLoadContext,
+  projectionViewer: string | null,
+): TelegraphShareable | null {
   const loader = LOADERS[objectType];
   if (!loader) return null;
   let cache: Promise<Loaded> | null = null;
   const load = (viewerId: string) => {
-    if (!cache) cache = loader(client, objectId, viewerId, ctx);
-    return cache;
+    if (projectionViewer === null || projectionViewer !== viewerId)
+      return loader(client, objectId, viewerId, ctx);
+    return cache ??= loader(client, objectId, viewerId, ctx);
   };
   // A shareable can outlive its initial read. A cached place preview is never
   // an authorization answer; moderation is checked again on each capability.
   const current = async (viewerId: string): Promise<Loaded> => {
-    if (["PLACE", "MAP_PIN", "MEETUP_POINT"].includes(objectType)) {
-      const visibility = await readCanonicalPlaceVisibility(client, [objectId]);
+    const gem = objectType === "HIDDEN_GEM" ? await load(viewerId) : null;
+    const placeId = ["PLACE", "MAP_PIN", "MEETUP_POINT"].includes(objectType)
+      ? objectId : gem?.linkedPlaceId;
+    if (placeId !== undefined) {
+      const visibility = await readCanonicalPlaceVisibility(client, [placeId]);
       if (!visibility.ok) return { state: UNAVAILABLE("unknown"), projection: null };
-      if (!visibility.visibleIds.has(objectId)) return { state: UNAVAILABLE("not_found"), projection: null };
+      if (!visibility.visibleIds.has(placeId)) return { state: UNAVAILABLE("not_found"), projection: null };
     }
-    return load(viewerId);
+    return gem ?? load(viewerId);
   };
   return {
     async getSharePreview(viewerId) {
@@ -1454,7 +1485,8 @@ export async function resolveShareProjections(
   const out: ResolvedShare[] = [];
   for (const ref of refs) {
     const deepLink = deepLinkFor(ref.objectType, ref.objectId);
-    const shareable = shareableFor(client, ref.objectType, ref.objectId, undefined, { log, conversationId });
+    const shareable = shareableForRead(client, ref.objectType, ref.objectId,
+      shareActionsFor(ref.objectType), { log, conversationId }, viewerId);
     if (!shareable) {
       out.push({
         objectType: ref.objectType,
@@ -1630,4 +1662,43 @@ export function parsePortavaObjectRow(row: { body?: unknown; content_ref?: unkno
   if (row.content_ref == null) return body;
   const ref = decodeObjectReference(row.content_ref);
   return body && ref && ref.objectType === body.objectType && ref.objectId === body.objectId ? body : null;
+}
+
+/**
+ * May this object still be sent to somebody: shared, forwarded, or carried into a
+ * new group? What the viewer cannot open, never. A cancelled meetup stays readable
+ * where it was shared, but is not offered to anybody new; nor is a Buddy's service
+ * whose offer is closed, which a stranger could not open.
+ */
+export function maySendOn(objectType: TelegraphObjectType, state: TelegraphObjectState): boolean {
+  return state.available && !((objectType === "MEETUP" || objectType === "PLAN") && state.status === "cancelled") && !(objectType === "BUDDY_SERVICE" && state.status === "closed");
+}
+
+import { isAcceptedTripMember } from "../../lib/http.js";
+
+/** Whether the viewer has a place on the trip now. Null: it could not be read. */
+async function onTripOrUnknown(client: SupabaseClient, tripId: string, viewerId: string): Promise<boolean | null> {
+  try { return await isAcceptedTripMember(client, tripId, viewerId); } catch { return null; }
+}
+
+import { isLiveOffer, OFFER_STATE_COLUMNS, offerAudience } from "../../lib/buddyOfferAudience.js";
+import { refusedOwners } from "../../lib/contentOwnerAccounts.js";
+
+const ABSENT: Loaded = { state: UNAVAILABLE("not_found"), projection: null };
+
+/**
+ * What a card answers when the account of its owner closes what they shared (lib/contentOwnerAccounts.ts), or null. It
+ * is not named and not called "deleted", which would be untrue of a suspension that ends. Never about the viewer's own.
+ */
+async function closedByAccount(client: SupabaseClient, viewerId: string, ownerId: unknown): Promise<Loaded | null> {
+  if (typeof ownerId !== "string" || !ownerId) return null;
+  const why = (await refusedOwners(client, viewerId, [ownerId], undefined, "shared card")).get(ownerId);
+  return !why ? null : why === "owner_unreadable" ? { state: UNAVAILABLE("unknown"), projection: null } : ABSENT;
+}
+
+/** Whether this Buddy offer (a row of `rent_buddy_profiles`) is the viewer's own. Null: it could not be read. */
+async function ownsOffer(client: SupabaseClient, offerId: unknown, viewerId: string): Promise<boolean | null> {
+  if (typeof offerId !== "string" || !offerId) return false;
+  const { data, error } = await client.from("rent_buddy_profiles").select("id, user_id").eq("id", offerId).maybeSingle();
+  return error ? null : (data as Row | null)?.user_id === viewerId;
 }

@@ -51,7 +51,7 @@ import { localHour } from "./AirportTime.js"; import { layoverExperienceFor, typ
 // the Live gates in lib/liveClaimRead: with either closed this reads nothing
 // and every card is generated exactly as it was before.
 import { isFlagEnabled } from "../../lib/featureFlags.js"; import { landsideMaturityDecision } from "./layoverMaturityGate.js"; // §22 L249 — one line, because every anchored citation below is line-pinned
-import { liveLabelsServable, readLiveClaimEnvelopes, liveClaimReadFailed, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
+import { forgetReleasedScopes, liveLabelsServable, readLiveClaimEnvelopes, liveClaimReadFailed, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
 import {
   compareByLive,
   intentFromVibeChips,
@@ -98,7 +98,7 @@ export async function readLayoverLive(
   try {
     let readable = false; const reasons: string[] = [];
     try { readable = await liveLabelsServable(db); } catch (err) { logger.warn({ err, sessionId: session.id }, "layover live gates read failed"); }
-    const now = new Date(nowMs);
+    const now = new Date(nowMs); forgetReleasedScopes(); // the cards that this shapes are stored
     const graded: LayoverLiveCandidate[] = [];
     for (const c of candidates) {
       let envelopes: LiveClaimEnvelope[] = [];
@@ -269,7 +269,7 @@ function insideAirportCandidates(session: LayoverSession): Array<{
  */
 async function fetchDiscoveryPlaces(
   db: SupabaseClient,
-  city: string,
+  city: string, viewerId: string,
   vibeChips: string[],
   /**
    * Where the traveller starts from, when the airport has a usable coordinate.
@@ -313,20 +313,20 @@ async function fetchDiscoveryPlaces(
       // far is it?" from `place_type` alone and never read a coordinate at all.
       // Reading them does not by itself produce a travel time — see below — but
       // a producer that never asks for the position cannot ever have one.
-      .select("id, name, place_type, category, neighborhood, blurb, verified, canonical_location_id, lat, lng")
+      .select("id, name, place_type, category, neighborhood, blurb, verified, canonical_location_id, lat, lng, submitted_by")
       .ilike("city", `%${city}%`)
       .eq("status", "active")
       .limit(limit);
 
-    const { data, error } = await query;
+    const { data: found, error } = await query;
     if (error) {
       // supabase-js RESOLVES on a DB error. Unchecked, a failed read is
       // indistinguishable from "no places in this city" (spec Appendix C2).
       logger.warn({ err: error, city }, "discovery_places read failed — landside candidates omitted");
       return [];
     }
-    if (!data) return [];
-
+    if (!found) return [];
+    const shown = await governDiscoveryPlaces(db, found as any[], (p) => p.id); if (!shown.readable) logger.warn({ city }, "whether the layover places are on hold could not be checked — they are left out"); const { rows: data, readable } = await placesOfOpenAuthors(db, viewerId, shown.rows, "layover places", { suggested: true }); if (!readable) logger.warn({ city }, "who added the layover places could not be checked — theirs are left out");
     // ONE port call per place. `landsideLeg` is the whole answer to "how long
     // does it take to get there": a figure only when a ROUTED provider produced
     // one, and otherwise the absence, carrying the port's own reason. On this
@@ -500,7 +500,7 @@ export async function generateRecommendations(
   //    airport's data maturity as well as on the traveller's usable minutes.
   const tod = timeOfDayContext(airport, session, nowMs);
   let discoveryCandidates = session.wantsToLeave && usableMinutes >= 90 && landside.allowed && certified.verdict !== "no" && landsideStatusOf(certified) !== "closed"
-    ? await withLayoverRoutesBudget(session, () => fetchDiscoveryPlaces(db, city, session.vibeChips, airportPoint(airport), new Date(nowMs), opts.travelTimeProvider ?? LAYOVER_DEFERRED_LEG_PROVIDER)) // L260: read WITHOUT routing; the survivors of the cheap filters are routed below
+    ? await withLayoverRoutesBudget(session, () => fetchDiscoveryPlaces(db, city, session.userId, session.vibeChips, airportPoint(airport), new Date(nowMs), opts.travelTimeProvider ?? LAYOVER_DEFERRED_LEG_PROVIDER)) // L260: read WITHOUT routing; the survivors of the cheap filters are routed below
     : [];
   if (!tod.coversEvening) {
     // Daytime-only window: nightlife cards would be dishonest.
@@ -928,7 +928,7 @@ export const USER_HIDDEN_RECOMMENDATION_STATUS = "hidden" as const;
 
 /**
  * Fetch persisted recommendations for a session, as the session's owner sees
- * them.
+ * them today: `ideasOfOpenAuthors` (foot of file) asks about the author of each place again.
  *
  * Excludes admin-hidden rows. Admin and service inspection paths deliberately
  * do NOT go through here — `GET /admin/airport/reports` queries
@@ -941,7 +941,7 @@ export type RecommendationsRead =
 
 export async function getRecommendations(
   db: SupabaseClient,
-  sessionId: string,
+  sessionId: string, viewerId: string,
 ): Promise<RecommendationsRead> {
   {
     const { data, error } = await db
@@ -972,7 +972,7 @@ export async function getRecommendations(
     // window" rather than a band that would be a claim about an older one. The
     // route regenerates whenever `layover_safety_engine_enabled` is on, so the
     // banded path is the one a traveller actually gets there.
-    const servedOf = await storedStatusProjector(db, sessionId, (data ?? []) as Array<Record<string, unknown>>); return { ok: true, pairingCards: (data ?? []).map((row: any) => [recommendationRowKey(row), recommendationCardDigest(row)] as [string, string]), recommendations: (data ?? []).map((row: any) => ({ ...sanitizeRecommendation({
+    const ideas = await ideasOfOpenAuthors(db, viewerId, data ?? []); if (!ideas) return { ok: false, message: "the authors of the suggested places are unreadable" }; const servedOf = await storedStatusProjector(db, sessionId, ideas as Array<Record<string, unknown>>); return { ok: true, pairingCards: ideas.map((row: any) => [recommendationRowKey(row), recommendationCardDigest(row)] as [string, string]), recommendations: ideas.map((row: any) => ({ ...sanitizeRecommendation({
       id:             row.id,
       recType:        row.rec_type,
       title:          row.title,
@@ -1231,7 +1231,7 @@ import { recommendationStamp, storedStatusProjector, recommendationStatusEnabled
 
 import { matchRead, readDisclosure, readValue, readDegraded, type LayoverRead } from "../layover/layoverRead.js";
 import { canPersistTravelProvenance } from "./LayoverTravelProvenanceSchema.js";
-import { loadObjectiveEvidence } from "./LayoverObjectiveEvidenceStore.js";
+import { loadObjectiveEvidence } from "./LayoverObjectiveEvidenceStore.js"; import { placesOfOpenAuthors } from "../../lib/discoveryCacheEligibility.js"; import { governDiscoveryPlaces } from "../../lib/discoveryPlaceGovernance.js";
 
 /** Keep an unreadable rollout flag distinct from a deliberate disabled value. */
 async function readLiveIntersectionFlag(db: SupabaseClient, sessionId: string): Promise<LayoverRead<boolean>> {
@@ -1243,4 +1243,21 @@ async function readLiveIntersectionFlag(db: SupabaseClient, sessionId: string): 
     logger.warn({ err, sessionId }, "layover live flag read threw");
     return readDegraded(false, ["live_flag_unreadable"]);
   }
+}
+
+/**
+ * The stored ideas that may still be shown to `viewerId`. A generation asks who added a place
+ * (`placesOfOpenAuthors`) and takes `active` places alone that staff do not hold; a card it stored is served again
+ * long after, so all is asked at each reading. An idea that names no place stays; one whose place is gone, taken
+ * down or on hold does not. `null`: places, holds or authors unreadable, and nothing is served.
+ */
+export async function ideasOfOpenAuthors<T extends { place_id?: string | null }>(db: SupabaseClient, viewerId: string, cards: readonly T[]): Promise<T[] | null> {
+  const ids = [...new Set(cards.flatMap((card) => card.place_id ?? []))];
+  if (ids.length === 0) return [...cards];
+  const { data, error } = await db.from("discovery_places").select("id, submitted_by").in("id", ids).eq("status", "active");
+  if (error) { logger.warn({ err: error }, "the places of stored layover ideas could not be read"); return null; }
+  const shown = await governDiscoveryPlaces(db, (data ?? []) as Array<{ id: string; submitted_by: string | null }>, (place) => place.id); const places = await placesOfOpenAuthors(db, viewerId, shown.rows, "stored layover ideas", { suggested: true });
+  if (!places.readable || !shown.readable) return null;
+  const open = new Set(places.rows.map((place) => place.id));
+  return cards.filter((card) => !card.place_id || open.has(card.place_id));
 }

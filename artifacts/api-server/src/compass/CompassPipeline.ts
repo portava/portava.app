@@ -36,7 +36,7 @@ import type { CompassItem, CompassProfile, CompassContext } from "./types.js";
 import { runSafetyFilter } from "./CompassSafetyFilter.js";
 import { runEligibilityCheck } from "./CompassEligibilityEngine.js";
 import { sanitizeItem } from "./CompassPrivacyGuard.js";
-import { kernelRankingForItem, scoreItem, type ScoreResult } from "./CompassScoringEngine.js";
+import { kernelRankingForItem, scoreItem, writeScoreLogs, type ScoreLogRow, type ScoreResult } from "./CompassScoringEngine.js";
 import { currentAskProjections, type AskRankingProjections } from "./CompassPlatformContext.js";
 import {
   annotateCandidate,
@@ -54,7 +54,7 @@ import {
   type PlanBEntry,
 } from "./CompassLiveConstraints.js";
 import {
-  applySafetyAttention,
+  applySafetyAttention, attentionTermsOf,
   safetyAttentionFrom,
   safetyAttentionOnTheWire,
   SUPPRESSIBLE_ITEM_TYPES,
@@ -97,7 +97,7 @@ export interface LiveExclusionRecord {
  * pipeline output is identical to the pre-IG-07 behaviour.
  */
 export interface PipelineLiveConstraintsSummary {
-  ran:             boolean;
+  ran:             boolean; /** When the live claims that this page rests on were read; absent if it rests on none. */ readAt?: string;
   subjectsChecked: number;
   subjectsSkipped: number;
   excluded:        LiveExclusionRecord[];
@@ -183,9 +183,9 @@ export interface PipelineTestOverrides {
  * the pipeline wants the live flag state for the batch it is about to score,
  * not a value up to 30 s old.
  */
-async function loadFlags(db: SupabaseClient | null): Promise<Record<string, boolean>> {
+async function loadFlags(db: SupabaseClient | null, unread?: Set<string>): Promise<Record<string, boolean>> {
   const load = await fetchCompassFlags(db);
-  if (!load.ok) {
+  if (!load.ok) { unread?.add("switches");
     logger.warn(
       { err: load.error },
       "Compass feed: COMPASS_* feature flag lookup failed — degraded to the fail-safe answer " +
@@ -202,7 +202,7 @@ async function loadFlags(db: SupabaseClient | null): Promise<Record<string, bool
  * @param profile        The calling user's Compass profile (from Phase 1)
  * @param context        The resolved Compass context (from Phase 1)
  * @param db             Optional Supabase client for audit logging and flag loads
- * @param _testOverrides Injectable gate functions for unit tests only
+ * @param _testOverrides Injectable gate functions for unit tests only. `unread`, the last parameter, is filled with what could not be read and therefore holds candidates back
  * @returns              PipelineSummary with results sorted by finalScore descending
  */
 export async function runPipeline(
@@ -211,10 +211,10 @@ export async function runPipeline(
   context: CompassContext,
   db: SupabaseClient | null = null,
   _testOverrides?: PipelineTestOverrides,
-  circleMemoryTags?: Set<string>,
-): Promise<PipelineSummary> {
+  circleMemoryTags?: Set<string>, choices?: CompassChoices, unread?: Set<string>,
+): Promise<PipelineSummary> { const asked = items.length; ({ items, profile } = await withChosen(items, profile, db, choices, unread)); // Gate 0: the Compass Preferences page, see the end of this file
   // Pre-load feature flags once for the whole batch
-  const flags = await loadFlags(db);
+  const flags = await loadFlags(db, unread);
 
   // Phase 7 — load memory-derived preference tags once per pipeline call.
   // Callers may pass pre-gated circle-scoped group memory tags (group
@@ -257,7 +257,7 @@ export async function runPipeline(
   const scoreFn      = _testOverrides?.scoreItem         ?? scoreItem;
 
   let blockedCount  = 0;
-  let rejectedCount = 0;
+  let rejectedCount = asked - items.length;
   const results: PipelineResult[] = [];
 
   // Gates 1 + 2 first, for the whole batch, so the live stage reads intel only
@@ -296,12 +296,12 @@ export async function runPipeline(
     // The descriptive fields a candidate adapter fills in. `type` is included
     // deliberately: a `hidden_gem` names no category of its own, and the type
     // word is the only term some adapters supply.
-    (it) => [
-      String(it.type),
-      ...(it.interestTags ?? []),
-      typeof it["category"] === "string" ? it["category"] : null,
-      typeof it["title"] === "string" ? it["title"] : null,
-    ],
+    //
+    // The same words judge a list that was kept and a card on a screen
+    // (`offeredDuring` in CompassSafetyAttention.ts), so that a card which this
+    // gate withholds leaves those as well.
+    //
+    attentionTermsOf,
     { suppressible: (it) => SUPPRESSIBLE_ITEM_TYPES.has(it.type) },
   );
   const attended = safetyHeld.kept;
@@ -320,6 +320,7 @@ export async function runPipeline(
   const liveExcluded: LiveExclusionRecord[] = [];
   const liveDemoted: PipelineLiveConstraintsSummary["demoted"] = [];
 
+  const scoreLogs: ScoreLogRow[] = [];
   for (const item of attended) {
     const liveIntel = liveStage?.annotations.get(item.id);
 
@@ -335,7 +336,7 @@ export async function runPipeline(
     const sanitized = sanitizeItem(item, profile, db);
 
     // Gate 4: Scoring Engine
-    const scored = scoreFn(sanitized, profile, context, db);
+    const scored = scoreFn(sanitized, profile, context, db, scoreLogs);
 
     // Phase 7 — Compass Match / Community Score / grounded ranking factors.
     // The memory-derived preference boost is bounded (0–5) so memories can
@@ -388,6 +389,8 @@ export async function runPipeline(
     results.push(result);
   }
 
+  void writeScoreLogs(db, scoreLogs);
+
   // Sort by finalScore descending
   results.sort((a, b) => b.finalScore - a.finalScore);
 
@@ -433,14 +436,14 @@ export async function runPipeline(
   }
 
   return {
-    inputCount:   items.length,
+    inputCount:   asked,
     blockedCount,
     rejectedCount,
     passedCount:  results.length,
     results,
     liveExcludedCount: liveExcluded.length,
     liveConstraints: {
-      ran:             liveStage !== null,
+      ran:             liveStage !== null, ...(liveStage?.annotations.size ? { readAt: liveStage.now.toISOString() } : {}),
       subjectsChecked: liveStage?.subjectsChecked ?? 0,
       subjectsSkipped: liveStage?.subjectsSkipped ?? 0,
       excluded:        liveExcluded,
@@ -456,5 +459,40 @@ export async function runPipeline(
       // 0 is "it did, and nothing was promoted".
       opportunitiesSeen: askProjections?.opportunities ? askProjections.opportunities.length : null,
     },
+  };
+}
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { choicesForRecommendations, keepRecommendations, type Recommended } from "../lib/recommendationChoices.js";
+import { withChoices } from "./CompassProfileService.js"; import { CLOSED_CHOICES, type CompassChoices } from "../lib/compassChoices.js";
+
+/**
+ * What the person chose on the Compass Preferences page. Read on every run and
+ * never from the cached profile: another server may just have saved it.
+ * `known`: read a moment ago, for a search by name.
+ */
+async function withChosen(items: CompassItem[], profile: CompassProfile, db: SupabaseClient | null, known?: CompassChoices, unread?: Set<string>) {
+  if (!db) return { items, profile };
+  const choices = known ?? await choicesForRecommendations(db, profile.userId); if (choices === CLOSED_CHOICES) unread?.add("choices");
+  const kept = await keepRecommendations(db, profile.userId, items, recommendedItem, { choices, notRead: () => unread?.add("authors") });
+  return {
+    profile: withChoices(profile, choices),
+    // The language of a text counts only for somebody who chose languages.
+    items: choices.preferredLanguages.length === 0 ? kept : kept.map((item) => {
+      const written = item["originalLanguage"];
+      return item.languageCode || typeof written !== "string" ? item : { ...item, languageCode: written.split("-")[0] };
+    }),
+  };
+}
+
+/** A candidate as the choices look at it. */
+export function recommendedItem(item: CompassItem): Recommended {
+  const data = (item["data"] ?? {}) as Record<string, unknown>, feedback = (item["feedback"] ?? {}) as Record<string, unknown>;
+  return {
+    kind: item.type, authorId: item.authorId ?? item.targetUserId ?? item["submittedBy"],
+    // The category of a post or a gem without one is only the word for its type.
+    labels: [item["category"] === item.type ? null : item["category"], item.interestTags, item["choiceTags"], feedback["category"]],
+    title: item["title"], text: item.contentBody, visibility: data["visibility"],
+    budgetStyle: (item["budgetStyle"] as Recommended["budgetStyle"]) ?? null,
   };
 }

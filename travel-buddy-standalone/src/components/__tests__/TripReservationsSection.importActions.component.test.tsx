@@ -127,7 +127,8 @@ describe('TripReservationsSection — confirm and dismiss actions', () => {
 
     // Press 2: Confirm first row — dispatch is synchronous, mock is called
     // even if visual state (row marked "Added") may not render post-budget.
-    const confirmBtns = view.getAllByText('Confirm');
+    const confirmBtns = view.getAllByRole('button', { name: 'Confirm' });
+    expect(confirmBtns[0].props.accessibilityState).toMatchObject({ busy: false, disabled: false });
     await act(async () => { fireEvent.press(confirmBtns[0]); });
 
     await waitFor(() => {
@@ -135,7 +136,7 @@ describe('TripReservationsSection — confirm and dismiss actions', () => {
     });
 
     // Press 3: Dismiss second row — same pattern
-    const dismissBtns = view.getAllByText('Dismiss');
+    const dismissBtns = view.getAllByRole('button', { name: 'Dismiss' });
     await act(async () => { fireEvent.press(dismissBtns[dismissBtns.length - 1]); });
 
     await waitFor(() => {

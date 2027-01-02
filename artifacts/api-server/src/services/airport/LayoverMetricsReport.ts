@@ -67,7 +67,7 @@ export async function readLayoverMetricsReport(sc: SupabaseClient, options: { no
   );
 
   const persistenceOn = await isFlagEnabled(sc, "layover_decision_persistence_enabled");
-  let decisionsState: "read" | "persistence_off" = "persistence_off";
+  let decisionsState: "read" | "persistence_off" | "other_engine_version" = "persistence_off";
   let decisionsTruncated = false;
   let decisions: Parameters<typeof computeLayoverMetrics>[0]["decisions"] = [];
   // census L217: null = no replay pass ran (persistence OFF), never an empty pass.
@@ -75,12 +75,12 @@ export async function readLayoverMetricsReport(sc: SupabaseClient, options: { no
   let replayTruncated = false;
   if (persistenceOn) {
     const read = await decisionsInWindow(sc, fromIso, toIso);
-    if (!read.ok) {
+    if (!read.ok && read.reason !== "other_version") {
       return { ok:false as const, message:"layover_certified_computations could not be read, so no metric is reported." };
     }
-    decisionsState = "read";
-    decisions = read.value.records;
-    decisionsTruncated = read.value.truncated;
+    decisionsState = read.ok ? "read" : "other_engine_version";
+    decisions = read.ok ? read.value.records : [];
+    decisionsTruncated = read.ok ? read.value.truncated : read.truncated;
     // The rows AS WRITTEN, replayed against their own inputs. `decisions` above
     // cannot be the replay's input: `decisionsInWindow` rebuilds each record BY
     // replaying it, so it would compare a recomputation with a recomputation.
@@ -109,8 +109,15 @@ export async function readLayoverMetricsReport(sc: SupabaseClient, options: { no
   // A bounded/truncated sample is not the requested window. Expose the reason,
   // but never export its partial value as if the window were complete.
   for (const metric of metrics) {
+    const decisionMetric = decisionMetricNames.has(metric.name);
+    if (decisionMetric && decisionsState === "other_engine_version") {
+      metric.status = "UNPRODUCIBLE";
+      metric.value = null;
+      metric.blockedBy = "The window includes decisions from another engine or record version. Reporting only compatible decisions would bias the result.";
+      continue;
+    }
     const incomplete = metric.name === 'layover_sessions_detected' ? eventsTruncated
-      : ['layover_sessions_evaluated','critical_unknown_rate','landside_eligible_rate','return_warning_rate','stale_fallback_rate'].includes(metric.name) ? decisionsTruncated
+      : decisionMetric ? decisionsTruncated
       : metric.name === 'decision_replay_mismatch' ? replayTruncated
       : metric.name === 'recommendation_contract_violation' ? generationWindow.truncated : false;
     if (incomplete) { metric.status='UNPRODUCIBLE'; metric.value=null; metric.blockedBy='layover metrics source window is truncated; a partial value is not a complete measurement.'; }
@@ -169,3 +176,7 @@ function replayAggregate(r: ReplaySummary) {
   };
 }
 
+const decisionMetricNames = new Set([
+  "layover_sessions_evaluated", "critical_unknown_rate", "landside_eligible_rate",
+  "return_warning_rate", "stale_fallback_rate",
+]);

@@ -12,7 +12,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react-native';
 import PassportScreen from '../passport.tsx';
 import { makePassportMock, MINIMAL_OWN_PROFILE } from '../../../src/components/__tests__/testUtils.ts';
 
@@ -40,6 +40,11 @@ jest.mock('../../../src/hooks/useCollapsingHeader', () => ({
   useCollapsingHeader: jest.fn(),
 }));
 
+// NOTE: the phone may use its location; what it may not is under test with the list itself.
+jest.mock('expo-location', () => ({
+  ...jest.requireActual('expo-location'),
+  getForegroundPermissionsAsync: async () => ({ status: 'granted' }), hasServicesEnabledAsync: async () => true,
+}));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/services/posts', () => ({
   getPendingPosts: jest.fn().mockResolvedValue({ ok: true, data: [] }),
@@ -113,6 +118,7 @@ jest.mock('../../../src/components/passport/passportSections', () => ({
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/passport/passportTabs', () => ({
+  ...jest.requireActual('../../../src/components/passport/passportTabs'),
   resolveTabOrder: () => ['postcards'],
   TAB_LABELS: { postcards: 'Postcards' },
 }));
@@ -266,5 +272,32 @@ describe('Passport screen — pull-to-refresh', () => {
       },
       { timeout: 2000 },
     );
+  });
+
+  it('says on the profile that a post waits for its author, and only when one does', async () => {
+    const { getPendingPosts } = require('../../../src/services/posts.ts');
+    const post = (id: string, decisionNeeded: string | null) => ({ id, postStatus: 'pending_location_exit', decisionNeeded });
+    getPendingPosts.mockResolvedValueOnce({ ok: true, data: [post('a', null), post('b', 'place')] });
+    const first = await render(<PassportScreen />);
+    expect(await screen.findByText('1 post is waiting for you: post now or cancel')).toBeTruthy();
+    await first.unmount();
+    getPendingPosts.mockResolvedValueOnce({ ok: true, data: [post('a', null)] });
+    await render(<PassportScreen />);
+    expect(await screen.findByText('Posts waiting to be shared')).toBeTruthy();
+  });
+
+  it('leads to the cancelled posts also when nothing waits, and shows no row without either', async () => {
+    const { getPendingPosts } = require('../../../src/services/posts.ts');
+    const push = jest.spyOn(require('expo-router').router, 'push').mockImplementation(() => {});
+    getPendingPosts.mockResolvedValueOnce({ ok: true, data: [], canceled: [{ id: 'a', postStatus: 'canceled' }] });
+    const first = await render(<PassportScreen />);
+    await fireEvent.press(await screen.findByText('1 cancelled post you can post again'));
+    expect(push).toHaveBeenLastCalledWith('/pending-posts');
+    push.mockRestore();
+    await first.unmount();
+    getPendingPosts.mockResolvedValueOnce({ ok: true, data: [], canceled: [] });
+    await render(<PassportScreen />);
+    await screen.findByTestId('main-scroll');
+    expect(screen.queryByText('Pending posts')).toBeNull();
   });
 });

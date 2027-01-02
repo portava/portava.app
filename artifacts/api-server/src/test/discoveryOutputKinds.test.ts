@@ -215,3 +215,32 @@ describe("2026-10-17 — emerging discoveries serve a trend state only under the
     assert.deepEqual(g.ids, [`db/${P.EMERGING}`]);
   });
 });
+
+describe("emerging discoveries apply the viewer's mutes (census-discovery §47)", () => {
+  const OTHER = "11111111-1111-4111-8111-1111111111d1";
+  /** The one emerging place was added by a person; only VIEWER muted them. */
+  const authored = (): Record<string, Row[]> => {
+    const w = world(); w["feature_flags"] = [flagRow("discovery_output_kinds_enabled", true)];
+    w["discovery_places"] = w["discovery_places"]!.map((p) => (p["id"] === P.EMERGING ? { ...p, submitted_by: AUTHOR_FOLLOWED } : p));
+    w["user_mutes"] = [{ muter_id: VIEWER, muted_id: AUTHOR_FOLLOWED }];
+    return w;
+  };
+
+  it("K11. a muted person's place is not served to the viewer who muted, and is served to another viewer", async () => {
+    const sc = makeFakeCandidateDb(authored());
+    const mine = await rankEmergingForViewer(sc, viewer(), { nowMs: NOW });
+    assert.equal(mine.status, "empty");
+    assert.deepEqual(mine.items, []);
+    const theirs = await rankEmergingForViewer(sc, viewer({ userId: OTHER }), { nowMs: NOW });
+    assert.deepEqual(theirs.items.map((x) => x.place.id), [`db/${P.EMERGING}`]);
+  });
+
+  it("K12. an unreadable mute, block or standing read that leaves nothing to serve is unavailable and named, never empty", async () => {
+    for (const [table, name] of [["user_mutes", "user_mutes"], ["blocks", "blocks"], ["profiles", "profiles.standing"]] as const) {
+      const r = await rankEmergingForViewer(makeFakeCandidateDb(authored(), { erroring: [table] }), viewer({ userId: OTHER }), { nowMs: NOW });
+      assert.equal(r.status, "unavailable", table);
+      assert.equal(r.unavailable, name);
+      assert.deepEqual(r.items, []);
+    }
+  });
+});

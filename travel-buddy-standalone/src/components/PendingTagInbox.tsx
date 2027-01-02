@@ -12,8 +12,11 @@
  * (tag_permission_approval_required_enabled, 3468, seeded FALSE). It decides no
  * consent: it only carries the person's own answer to the server.
  */
-import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import React, { useState } from 'react'; import { errorCopy } from '../lib/errorCopy.ts';
+import { View, Text, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { brand, voice } from '../theme/brand.ts';
+import { space } from '../theme/tokens.ts';
+import { PanelMessage, SettingsButton, SettingsDivider } from './settings/SettingsUI.tsx';
 import {
   approvePendingTag, declinePendingTag, pendingTagLine, type PendingTag,
 } from '../services/tagging.ts';
@@ -33,49 +36,55 @@ export function PendingTagInbox({ tags, onAnswered }: Props) {
     const res = approve ? await approvePendingTag(tag.id) : await declinePendingTag(tag.id);
     setBusy(null);
     if (res.ok) onAnswered(tag.id);
-    else Alert.alert(approve ? 'Could not approve' : 'Could not decline', res.error ?? 'Please try again.');
+    else Alert.alert(approve ? 'Could not approve' : 'Could not decline', errorCopy(res.error, 'Please try again.'));
   };
 
+  // It lies on the panel of "Tag Permissions", under the choices, so each part of it begins with their divider.
   if (tags.length === 0) {
     return (
-      <View style={styles.wrap} testID="pending-tag-inbox-empty">
-        <Text style={styles.empty}>No tags are waiting for your approval.</Text>
+      <View testID="pending-tag-inbox-empty">
+        <SettingsDivider />
+        <PanelMessage>No tags are waiting for your approval.</PanelMessage>
       </View>
     );
   }
 
   return (
-    <View style={styles.wrap} testID="pending-tag-inbox">
-      <Text style={styles.heading}>Waiting for your approval</Text>
-      {tags.map((t) => (
-        <View key={t.id} style={styles.row} testID={`pending-tag-${t.id}`}>
-          <Text style={styles.line} numberOfLines={2}>{pendingTagLine(t)}</Text>
-          {busy === t.id ? (
-            <ActivityIndicator size="small" />
-          ) : (
-            <View style={styles.actions}>
-              <Pressable
-                onPress={() => answer(t, true)}
-                disabled={busy !== null}
-                accessibilityRole="button"
-                accessibilityLabel={`Approve: ${pendingTagLine(t)}`}
-                testID={`pending-tag-approve-${t.id}`}
-                style={styles.btn}
-              >
-                <Text style={styles.btnText}>Approve</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => answer(t, false)}
-                disabled={busy !== null}
-                accessibilityRole="button"
-                accessibilityLabel={`Decline: ${pendingTagLine(t)}`}
-                testID={`pending-tag-decline-${t.id}`}
-                style={styles.btn}
-              >
-                <Text style={styles.btnText}>Decline</Text>
-              </Pressable>
-            </View>
-          )}
+    <View testID="pending-tag-inbox">
+      <SettingsDivider />
+      <Text accessibilityRole="header" style={styles.heading}>Waiting for your approval</Text>
+      {tags.map((t, i) => (
+        <View key={t.id} testID={`pending-tag-${t.id}`}>
+          {i > 0 ? <SettingsDivider /> : null}
+          <View style={styles.tag}>
+            <Text style={styles.line}>{pendingTagLine(t)}</Text>
+            {busy === t.id ? (
+              <View style={styles.sending}><ActivityIndicator accessible accessibilityLabel="Sending your answer" size="small" color={brand.ink} /></View>
+            ) : (
+              <View style={styles.actions}>
+                <SettingsButton
+                  small
+                  tone="ink"
+                  label="Approve"
+                  onPress={() => { void answer(t, true); }}
+                  disabled={busy !== null}
+                  accessibilityLabel={`Approve: ${pendingTagLine(t)}`}
+                  testID={`pending-tag-approve-${t.id}`}
+                  style={styles.answer}
+                />
+                <SettingsButton
+                  small
+                  tone="paper"
+                  label="Decline"
+                  onPress={() => { void answer(t, false); }}
+                  disabled={busy !== null}
+                  accessibilityLabel={`Decline: ${pendingTagLine(t)}`}
+                  testID={`pending-tag-decline-${t.id}`}
+                  style={styles.answer}
+                />
+              </View>
+            )}
+          </View>
         </View>
       ))}
     </View>
@@ -83,12 +92,11 @@ export function PendingTagInbox({ tags, onAnswered }: Props) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingVertical: 8, gap: 8 },
-  heading: { fontSize: 13, fontWeight: '700' },
-  empty: { fontSize: 12, opacity: 0.7 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  line: { flex: 1, fontSize: 13 },
-  actions: { flexDirection: 'row', gap: 8 },
-  btn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
-  btnText: { fontSize: 12, fontWeight: '600' },
+  heading: { ...voice.button, fontSize: 18, lineHeight: 23, fontWeight: '800', color: brand.ink, paddingHorizontal: space.lg, paddingTop: 18 },
+  tag: { paddingHorizontal: space.lg, paddingVertical: 14, gap: space.md },
+  line: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  answer: { flexGrow: 1, minWidth: 116 },
+  /** As high as the two answers, so that the list does not move while one is sent. */
+  sending: { minHeight: 44, alignItems: 'flex-start', justifyContent: 'center' },
 });

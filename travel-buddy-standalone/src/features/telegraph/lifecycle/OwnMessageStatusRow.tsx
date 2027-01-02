@@ -10,11 +10,12 @@
  * unavailable" and "they were offline" — are drawn muted, so neither can be
  * mistaken for a confident tick.
  */
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { Check, CheckCheck, CircleHelp, Moon } from 'lucide-react-native';
+import React, { useRef } from 'react';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
+import { Check, CheckCheck, CircleHelp, Moon, MoreHorizontal } from 'lucide-react-native';
 
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
+import { pressedLook, say } from '../ui/look.ts';
 import { ownMessageStatusLabel, type OwnMessageStatus } from './readState.ts';
 
 export function OwnMessageStatusRow({
@@ -36,24 +37,58 @@ export function OwnMessageStatusRow({
           : Check;
   return (
     <View style={s.row} testID={`telegraph-own-status-${status.kind}`} accessibilityLabel={label}>
-      <Icon size={11} color={tint} />
+      <Icon size={15} strokeWidth={2.3} color={tint} />
       <Text style={[s.text, { color: tint }]}>{label}</Text>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
-  text: { fontSize: 10, fontFamily: 'Courier' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
+  text: { ...say.tiny, flexShrink: 1 },
+  foot: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 8, rowGap: 1 },
+  time: { ...say.tiny, fontVariant: ['tabular-nums'] },
+  actions: { width: 30, minHeight: 44, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
 });
 
-/** Shared cards and media have the same confirmed metadata as text bubbles. */
+/** Shared cards and media have the same confirmed metadata as text bubbles: the time, and how far your own has got. */
 export function MessageMetadata({ createdAt, editedAt, status, isGroup }: {
   createdAt: string; editedAt?: string | null; status?: OwnMessageStatus | null; isGroup: boolean;
 }) {
-  const palette = useTelegraphPalette();
-  return <View testID="chat-message-metadata" style={{ alignSelf: 'flex-end', paddingTop: 4 }}>
-    <Text style={[s.text, { color: palette.mute }]}>{new Date(createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}{editedAt ? ' · edited' : ''}</Text>
+  return <View testID="chat-message-metadata" style={s.foot}>
+    <MessageTime createdAt={createdAt} editedAt={editedAt} />
     {status ? <OwnMessageStatusRow status={status} isGroup={isGroup} /> : null}
   </View>;
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+export function MessageTime({ createdAt, editedAt, style }: { createdAt: string; editedAt?: string | null; style?: StyleProp<TextStyle> }) {
+  const palette = useTelegraphPalette();
+  return <Text style={[s.time, { color: palette.mute }, style]}>{formatTime(createdAt)}{editedAt ? ' · edited' : ''}</Text>;
+}
+
+/**
+ * What can be done with a message, beside it. Outside the bubble, so that the text, links and translation controls
+ * in it stay reachable, and with a room of 44 points.
+ */
+export function MessageActions({ opener, onPress, createdAt, editedAt }: {
+  opener: React.RefObject<View | null>; onPress: () => void;
+  /** Said with the name of the button where the time is not drawn beside it. */ createdAt?: string; editedAt?: string | null;
+}) {
+  const palette = useTelegraphPalette();
+  return (
+    <Pressable ref={opener} onPress={onPress} hitSlop={7} style={({ pressed }) => [s.actions, pressed && pressedLook]}
+      accessibilityRole="button" accessibilityLabel={createdAt ? `Message actions, ${formatTime(createdAt)}${editedAt ? ', edited' : ''}` : 'Message actions'}>
+      <MoreHorizontal size={18} strokeWidth={2.3} color={palette.mute} />
+    </Pressable>
+  );
+}
+
+/** The same button under a picture, a video or a card, so that it can be answered, kept and reported like words, and taken back by whoever sent it. */
+export function ReceivedActions({ onPress, createdAt }: { onPress: (opener: React.RefObject<View | null>) => void; createdAt: string }) {
+  const opener = useRef<View | null>(null);
+  return <MessageActions opener={opener} onPress={() => onPress(opener)} createdAt={createdAt} />;
 }

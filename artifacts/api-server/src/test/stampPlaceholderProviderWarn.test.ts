@@ -100,7 +100,7 @@ function makeFakeClient() {
           const call: any = { table, payload, eqFilters: [] };
           updates.push(call);
           const b: any = {
-            eq(col: string, val: any) { call.eqFilters.push([col, val]); return b; },
+            eq(col: string, val: any) { call.eqFilters.push([col, val]); return b; }, neq() { return b; },
             select(_c: string) { return Promise.resolve({ data: [{ id: JOB.id }], error: null }); },
             then(resolve: any, reject: any) {
               return Promise.resolve({ data: [{ id: JOB.id }], error: null }).then(resolve, reject);

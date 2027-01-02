@@ -9,9 +9,10 @@
  *   3. Viewer lists, reactions and story-specific private replies are purged at
  *      `expires_at + 30 days`, or earlier when the parent Story goes.
  *   6. A Story's media is NOT deleted while another feature still references
- *      the same bytes (a saved Highlight, a Memory item, a passport memory).
- *      The Story row is still purged; the bytes belong to the surviving
- *      reference. The reference does not restore audience access to the Story,
+ *      the same bytes: a saved Highlight, a Memory, a post, a message or any
+ *      other place in lib/media/fileUses.ts, or a second Story that is not
+ *      being purged itself. The Story row is still purged; the bytes belong to
+ *      the surviving reference. The reference does not restore audience access to the Story,
  *      because nothing here touches the expiry predicate that withholds it.
  *   7. Database and storage deletion are recoverable across partial failures.
  *
@@ -53,8 +54,9 @@
  * which the privacy policy retains).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "../../lib/logger.js";
-import { appStorageUrlInfo } from "../../lib/mediaUrl.js";
+import { logger } from "../../lib/logger.js"; import { expireRecordOfRemovedFile } from "../media/MediaLifecycleService.js";
+import { appStorageUrlInfo } from "../../lib/mediaUrl.js"; import { isOwnStoredFile } from "../../lib/mediaPathOwnership.js";
+import { anyOf, askedFile, everyRow, findFileUses, portionsOf, type AskedFile, type FileUse } from "../../lib/media/fileUses.js"; import { posterKeyFor } from "../../lib/media/storageBackedPostMedia.js";
 import {
   resolveStoryRetentionConfig,
   describeDivergence,
@@ -66,28 +68,6 @@ export const DEFAULT_BATCH_LIMIT = 200;
 
 /** Retry backoff for a ledger entry that could not be completed, by attempt count. */
 export const RETRY_BACKOFF_MINUTES = [5, 15, 60, 240, 720] as const;
-
-/**
- * Tables that may hold a second reference to the same bytes, and the column
- * that holds it. Taken from AccountDeletionService's inventory of storage
- * references (AccountDeletionService.ts:80-100), restricted to the ones a
- * Story's media can plausibly reach:
- *
- *   highlights.media_url        save-to-highlight copies the Story's media_url
- *                               verbatim (routes/stories.ts:909-920)
- *   memory_items.media_url      a Memory built from a Story
- *   passport_memories.photo_url the passport surface's own copy
- *
- * `memory_evidence` is deliberately absent: it has no migration in this tree
- * (services/memory/memoryDeletionLifecycle.ts:21) and does not exist in
- * production — verified 2026-09-22. It is not "checked and empty"; there is
- * nothing to check. If it is ever created, it belongs in this list.
- */
-export const REFERENCE_SOURCES: ReadonlyArray<{ table: string; column: string }> = [
-  { table: "highlights", column: "media_url" },
-  { table: "memory_items", column: "media_url" },
-  { table: "passport_memories", column: "photo_url" },
-];
 
 export interface RetentionReport {
   /** ISO time the pass started. */
@@ -120,8 +100,8 @@ export interface RetentionReport {
   objectsDeleted: number;
   /**
    * OBJECTS deliberately kept because a NAMED live reference points at THAT
-   * object — a Highlight, a Memory item, a passport memory. Ours, and still in
-   * use. Counted per file, like `objectsDeleted`, so the two can be read
+   * object — a Highlight, a post, a second Story — or because its path
+   * does not name the Story's owner. Counted per file, like `objectsDeleted`, so the two can be read
    * side by side: one upload can have its original deleted and its `.feed.jpg`
    * kept, and that pass reports `objectsDeleted: 2, retained: 1`.
    *
@@ -188,7 +168,11 @@ export function splitStoragePath(path: string): { dir: string; base: string } {
  * production step. It is also unnecessary: the sibling names are a pure
  * function of the primary path, so the ledger already preserves everything a
  * retry needs. A failed sibling delete defers the whole entry, and the next
- * pass re-derives the same three names from the same `storage_path`.
+ * pass re-derives the same names from the same `storage_path`.
+ *
+ * A video gets no such copies, but the app sends a still picture for it right
+ * after the upload (routes/mediaVideoPoster.ts), stored at `<video>.poster.jpg`.
+ * It is a frame of the video, so it goes with it.
  *
  * WHAT THIS DOES NOT COVER, stated so the list is not mistaken for complete:
  * video renditions. Production holds HLS segments and subtitle files under a
@@ -202,14 +186,15 @@ export function derivedStoragePaths(primaryPath: string): string[] {
   // Never derive from a name that is already a derivative: `x.thumb.jpg` would
   // yield `x.thumb.thumb.jpg`, a path that has never existed, and a listing
   // that does not show it would read as a confirmed delete.
-  if (primaryPath.endsWith(".thumb.jpg") || primaryPath.endsWith(".feed.jpg")) return [];
+  if ([".thumb.jpg", ".feed.jpg", ".poster.jpg"].some((ending) => primaryPath.endsWith(ending))) return [];
   const dot = primaryPath.lastIndexOf(".");
   // An extensionless path, or a dot that belongs to a directory name, gives no
   // base to build on.
   if (dot <= 0 || dot < primaryPath.lastIndexOf("/")) return [];
   const base = primaryPath.slice(0, dot);
   if (!base) return [];
-  return [`${base}.thumb.jpg`, `${base}.feed.jpg`];
+  const poster = posterKeyFor(primaryPath);
+  return [`${base}.thumb.jpg`, `${base}.feed.jpg`, ...(poster ? [poster] : [])];
 }
 
 /**
@@ -263,18 +248,13 @@ export function clientRoleClaim(sc: SupabaseClient): string | null {
  * that IS an establishable result — there are no references in a table that
  * does not exist — so it is not treated as a failure.
  */
-export type ReferenceVerdict =
-  /** A named live reference survives this media_url. Keeping the bytes is the approved outcome. */
-  | { kind: "referenced"; detail: string }
-  /** A source could not be read, so whether anything references it is UNKNOWN. Never a reason to delete. */
-  | { kind: "unverifiable"; detail: string };
+export type ReferenceVerdict = FileUse;
 
 export async function findSurvivingReferences(
   sc: SupabaseClient,
-  mediaUrls: string[],
+  mediaUrls: string[], cfg: StoryRetentionConfig = resolveStoryRetentionConfig(process.env), nowMs: number = Date.now(),
 ): Promise<Map<string, ReferenceVerdict>> {
-  const referenced = new Map<string, ReferenceVerdict>();
-  if (mediaUrls.length === 0) return referenced;
+  if (mediaUrls.length === 0) return new Map();
 
   // ── WHOSE EYES THIS READ USES ────────────────────────────────────────────
   // The correctness of everything below rests on a fact nothing in this
@@ -293,8 +273,7 @@ export async function findSurvivingReferences(
   // fact is what stands between a permanent Highlight and losing its media.
   //
   // So the realistic mistake — handing this pass a user or anon client — is
-  // refused rather than trusted, by the same posture as the drift assertion
-  // below: refuse to decide what is safe to delete.
+  // refused rather than trusted: refuse to decide what is safe to delete.
   //
   // WHAT THIS IS NOT, so it is not mistaken for a proof: a key is classifiable
   // only when it is a JWT carrying a `role` claim. A newer-style
@@ -309,65 +288,45 @@ export async function findSurvivingReferences(
     );
   }
 
-  // Each source is read through a literal `.from("…").select("…")` below rather
-  // than through `.from(table)` over REFERENCE_SOURCES. The loop read better,
-  // but check:write-path-columns could not resolve a dynamic table name, so
-  // these four reads were blind spots to the guard that compares every
-  // write/read site against the live schema — on the one code path whose whole
-  // job is deciding whether media is safe to destroy. The shared body stays in
-  // one place; only the builder is passed in.
-  const sources: ReadonlyArray<{ table: string; column: string; read: () => any }> = [
-    { table: "highlights", column: "media_url",
-      read: () => sc.from("highlights").select("media_url").in("media_url", mediaUrls) },
-    { table: "memory_items", column: "media_url",
-      read: () => sc.from("memory_items").select("media_url").in("media_url", mediaUrls) },
-    { table: "passport_memories", column: "photo_url",
-      read: () => sc.from("passport_memories").select("photo_url").in("photo_url", mediaUrls) },
-  ];
-
-  // The literal list above and REFERENCE_SOURCES must not drift: the const is
-  // what the docs and tests name, and a source dropped from one but not the
-  // other would silently stop protecting a feature's media. Cheap to assert,
-  // and an assertion is the only thing that makes "must not drift" true.
-  if (
-    sources.length !== REFERENCE_SOURCES.length ||
-    sources.some((s, i) => s.table !== REFERENCE_SOURCES[i].table || s.column !== REFERENCE_SOURCES[i].column)
-  ) {
-    throw new Error(
-      "storyRetention: the reference reads and REFERENCE_SOURCES disagree — refusing to decide what is safe to delete",
-    );
+  const files = [...new Set(mediaUrls)].map((url) => {
+    const ref = appStorageUrlInfo(url);
+    return ref ? askedFile(url, ref.bucket, ref.path, url) : { key: url, addresses: [url], path: null };
+  });
+  const uses = await findFileUses(sc, files);
+  const open = files.filter(({ key }) => uses.get(key)?.kind !== "referenced");
+  try {
+    for (const key of await heldByAnotherStory(sc, open, cfg, nowMs)) uses.set(key, { kind: "referenced", detail: "referenced by stories.media_url" });
+  } catch (error) {
+    for (const { key } of open) if (!uses.has(key)) uses.set(key, { kind: "unverifiable", detail: `stories.media_url unreadable (${String((error as any)?.code ?? "") || "unknown"})` });
   }
+  return uses;
+}
 
-  for (const { table, column, read } of sources) {
-    const { data, error } = await read();
+const IDS_PER_READ = 100;
 
-    if (error) {
-      const code = String((error as any)?.code ?? "");
-      const missingRelation = code === "42P01" || code === "PGRST205" || code === "PGRST106";
-      if (missingRelation) continue; // Establishable: no such table, so no references in it.
-      // Anything else: we do not know, so we do not delete.
-      for (const url of mediaUrls) {
-        // Only when nothing has answered yet: a real reference found in another
-        // source is a settled answer and outranks this one, which is why the
-        // real-reference branch below sets unconditionally and this one does
-        // not. Both orderings of the sources give the same verdict.
-        if (!referenced.has(url)) {
-          referenced.set(url, {
-            kind: "unverifiable",
-            detail: `${table}.${column} unreadable (${code || "unknown"})`,
-          });
-        }
-      }
-      continue;
-    }
-    for (const row of (data ?? []) as any[]) {
-      const url = row?.[column];
-      if (typeof url === "string" && url) {
-        referenced.set(url, { kind: "referenced", detail: `referenced by ${table}.${column}` });
-      }
-    }
+/**
+ * The files that a Story outside this purge holds: one that runs, is in the
+ * archive, can still be restored, is saved, or was removed by a moderator.
+ *
+ * A Story in the ledger that is still due does not count. Two of one upload would
+ * otherwise keep the file for each other, both rows would go, and nothing would ever
+ * delete it. One in the ledger that is not due any more (posted again, say) stays, so it
+ * counts. One not in the ledger yet counts for now, and deletes the file on its own turn.
+ */
+async function heldByAnotherStory(sc: SupabaseClient, files: readonly AskedFile[], cfg: StoryRetentionConfig, nowMs: number): Promise<Set<string>> {
+  const keysOf = new Map<string, string[]>();
+  for (const { key, addresses } of files) for (const address of addresses) keysOf.set(address, [...(keysOf.get(address) ?? []), key]);
+  const holders: Array<{ id: string; media_url: string } & Parameters<typeof isDue>[0]> = [];
+  for (const names of portionsOf([...keysOf.keys()])) {
+    holders.push(...await everyRow(() => anyOf(sc.from("stories").select("id, media_url, state, expires_at, deleted_at, saved_to_highlight_id"), "media_url", names)));
   }
-  return referenced;
+  const due = new Set<string>();
+  for (let at = 0; at < holders.length; at += IDS_PER_READ) {
+    const { data, error } = await sc.from("story_purge_queue").select("story_id").in("story_id", holders.slice(at, at + IDS_PER_READ).map(({ id }) => id));
+    if (error) throw error;
+    for (const row of (data ?? []) as any[]) due.add(String(row.story_id));
+  }
+  return new Set(holders.filter((story) => !due.has(String(story.id)) || !isDue(story, cfg, nowMs)).flatMap(({ media_url }) => keysOf.get(media_url) ?? []));
 }
 
 /**
@@ -395,15 +354,15 @@ export async function enqueueDueStories(
   //    separate sweep having run. It is the clock that decides, not the flag.
   //    'saved' is excluded (its bytes belong to a Highlight), 'removed' is
   //    excluded (a moderation record), 'deleted' has its own shorter clock.
-  const { data: archiveRows, error: archiveErr } = await sc
+  const archiveRows = await notInTheLedgerYet(sc, limit, (from) => sc
     .from("stories")
     .select("id, owner_id, media_url")
     .in("state", ["active", "expired"])
     .is("saved_to_highlight_id", null)
     .lt("expires_at", archiveCutoff)
     .order("expires_at", { ascending: true })
-    .limit(limit);
-  if (archiveErr) throw archiveErr;
+    .order("id", { ascending: true })
+    .range(from, from + limit - 1));
 
   // 2. Owner-deleted entries whose recovery window has closed.
   //
@@ -420,15 +379,15 @@ export async function enqueueDueStories(
   //
   //    `.or()` rather than two queries: one row can satisfy both predicates and
   //    enqueuing it twice is a duplicate-key round trip for nothing.
-  const { data: deletedRows, error: deletedErr } = await sc
+  const deletedRows = await notInTheLedgerYet(sc, limit, (from) => sc
     .from("stories")
     .select("id, owner_id, media_url")
     .eq("state", "deleted")
     .not("deleted_at", "is", null)
     .or(`deleted_at.lt.${deletedCutoff},expires_at.lt.${archiveCutoff}`)
     .order("deleted_at", { ascending: true })
-    .limit(limit);
-  if (deletedErr) throw deletedErr;
+    .order("id", { ascending: true })
+    .range(from, from + limit - 1));
 
   // The bookkeeping columns are written explicitly rather than left to the
   // table's defaults. `next_attempt_at` is a scan predicate — processPurgeQueue
@@ -451,11 +410,11 @@ export async function enqueueDueStories(
     row: any;
     reason: "archive_expired" | "owner_deleted";
   }> = [
-    ...((archiveRows ?? []) as any[]).map((row) => ({
+    ...archiveRows.map((row) => ({
       row,
       reason: "archive_expired" as const,
     })),
-    ...((deletedRows ?? []) as any[]).map((row) => ({
+    ...deletedRows.map((row) => ({
       row,
       reason: "owner_deleted" as const,
     })),
@@ -492,8 +451,8 @@ export async function enqueueDueStories(
   if (insErr) throw insErr;
 
   return {
-    archive: (archiveRows ?? []).length,
-    deleted: (deletedRows ?? []).length,
+    archive: archiveRows.length,
+    deleted: deletedRows.length,
   };
 }
 
@@ -550,7 +509,7 @@ async function confirmRowAbsent(sc: SupabaseClient, storyId: string): Promise<{ 
 export async function processPurgeQueue(
   sc: SupabaseClient,
   nowMs: number,
-  limit: number,
+  limit: number, cfg: StoryRetentionConfig = resolveStoryRetentionConfig(process.env),
 ): Promise<{
   completed: number;
   objectsDeleted: number;
@@ -607,7 +566,7 @@ export async function processPurgeQueue(
       }
     }
   }
-  const surviving = await findSurvivingReferences(sc, [...urlsToCheck]);
+  const surviving = await findSurvivingReferences(sc, [...urlsToCheck], cfg, nowMs);
 
   let completed = 0;
   let objectsDeleted = 0;
@@ -640,14 +599,42 @@ export async function processPurgeQueue(
      */
     let objectsKept = 0;
 
+    // ── Step 0: is the story still due? ──────────────────────────────────────
+    // An entry can wait here for days, and meanwhile its owner posts the story
+    // again or brings it back from the deleted ones. So it is read now, right
+    // before anything is removed, and an entry that is out of date is dropped.
+    if (!objectDeletedAt) {
+      const { data: story, error: storyErr } = await sc
+        .from("stories")
+        .select("state, expires_at, deleted_at, saved_to_highlight_id")
+        .eq("id", storyId)
+        .maybeSingle();
+      if (storyErr) {
+        failure = `could not read whether the story is still due: ${(storyErr as any)?.message ?? "unknown"}`;
+      } else if (story && !isDue(story, cfg, nowMs)) {
+        const { error: dropErr } = await sc.from("story_purge_queue").delete().eq("story_id", storyId);
+        if (dropErr) failures.push(`could not drop an entry that is out of date: ${(dropErr as any)?.message ?? "unknown"}`);
+        else logger.info({ storyId }, "storyRetention: the story is not due any more; it stays");
+        continue;
+      }
+    }
+
     // ── Step 1: the bytes ────────────────────────────────────────────────────
-    if (!objectDeletedAt && !objectRetainedReason) {
+    if (!failure && !objectDeletedAt && !objectRetainedReason) {
       if (!entry.storage_path || !entry.storage_bucket) {
         // media_url never resolved to one of this app's buckets. There is no
         // object of ours to delete, and saying so is not the same as claiming
         // we deleted one.
         objectRetainedReason = "no app-storage object claimed by this media_url";
         byteOutcome = "external";
+      } else if (!isOwnStoredFile(String(entry.storage_bucket), String(entry.storage_path), String(entry.owner_id))) {
+        // A file belongs to the person its path names, and this path does not
+        // name the Story's owner. The Story may end; the file is not its to
+        // remove. Settled as kept, so the entry clears and never comes back.
+        objectRetainedReason = "the path of this file does not name the story owner";
+        byteOutcome = "retained";
+        objectsKept = 1;
+        logger.warn({ storyId, bucket: String(entry.storage_bucket) }, "storyRetention: kept a file whose path does not name the story owner");
       } else {
         const verdict = surviving.get(String(entry.media_url));
         if (verdict?.kind === "unverifiable") {
@@ -685,16 +672,9 @@ export async function processPurgeQueue(
               // delete. The entry defers whole rather than deleting the
               // original and leaving the question open on a file beside it.
               //
-              // UNREACHABLE TODAY, and deliberately kept. The primary and its
-              // siblings are resolved in ONE round against the same three
-              // sources, so an outage marks every one of them unverifiable —
-              // including `entry.media_url`, which already failed this entry in
-              // the branch above. There is therefore no test for this line:
-              // the state it guards cannot be produced without faking the map,
-              // and a test that fakes its own premise proves nothing. It stays
-              // because the day resolution becomes per-url or chunked, the
-              // absence of this branch would delete an original while a file
-              // beside it was still in question.
+              // It happens when the reads about the original answered and one
+              // about a file beside it did not: they are asked in portions, and
+              // the texts are searched for one file at a time.
               siblingBlocked = `cannot establish whether ${bucket}/${sib} is still referenced — ${v.detail}`;
               break;
             } else deletable.push(sib);
@@ -762,6 +742,13 @@ export async function processPurgeQueue(
           }
         }
       }
+    }
+
+    // ── Step 1b: the record of a file that is gone ───────────────────────────
+    // Asked of an earlier pass's deletion too: the file may be gone and this not yet written.
+    if (!failure && objectDeletedAt && !rowDeletedAt && entry.storage_bucket && entry.storage_path) {
+      const why = await expireRecordOfRemovedFile(sc, { ownerId: String(entry.owner_id), bucket: String(entry.storage_bucket), path: String(entry.storage_path) });
+      if (why) failure = `the file is gone, but its record could not be closed: ${why}`;
     }
 
     // ── Step 2: the row, only once the bytes are settled ─────────────────────
@@ -846,61 +833,77 @@ export async function purgeExpiredEngagement(
 ): Promise<{ stories: number; rows: number; failures: string[] }> {
   const cutoff = daysAgoIso(nowMs, cfg.engagementRetentionDays);
   const failures: string[] = [];
-
-  const { data: rows, error } = await sc
-    .from("stories")
-    .select("id")
-    .lt("expires_at", cutoff)
-    .order("expires_at", { ascending: true })
-    .limit(limit);
-  if (error) throw error;
-
-  const ids = ((rows ?? []) as any[]).map((r) => String(r.id));
-  if (ids.length === 0) return { stories: 0, rows: 0, failures };
-
+  const stories = new Set<string>();
   let purged = 0;
+
+  // The three tables are asked for what is due, not the stories: nothing on a
+  // story says that its rows are gone already. The oldest 200 stories, asked for
+  // once an hour, were the same 200 each time, and a newer one kept the names of
+  // its viewers for as long as 200 older ones stood in the archive.
+  //
   // Literal `.from("…")` per table, for the same reason as findSurvivingReferences
   // above: `.from(table)` over a list is a blind spot to check:write-path-columns,
   // and this is a DELETE path. The verification body below stays single-sourced;
-  // only the two builders differ per table.
+  // only the builders differ per table.
   const engagementTables: ReadonlyArray<{
     table: string;
-    del: () => any;
-    count: () => any;
+    due: () => any;
+    del: (ids: string[]) => any;
+    count: (ids: string[]) => any;
   }> = [
     { table: "story_views",
-      del: () => sc.from("story_views").delete().in("story_id", ids),
-      count: () => sc.from("story_views").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
+      due: () => sc.from("story_views").select("story_id, stories!inner(expires_at)"),
+      del: (ids) => sc.from("story_views").delete().in("story_id", ids),
+      count: (ids) => sc.from("story_views").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
     { table: "story_reactions",
-      del: () => sc.from("story_reactions").delete().in("story_id", ids),
-      count: () => sc.from("story_reactions").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
+      due: () => sc.from("story_reactions").select("story_id, stories!inner(expires_at)"),
+      del: (ids) => sc.from("story_reactions").delete().in("story_id", ids),
+      count: (ids) => sc.from("story_reactions").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
     { table: "story_replies",
-      del: () => sc.from("story_replies").delete().in("story_id", ids),
-      count: () => sc.from("story_replies").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
+      due: () => sc.from("story_replies").select("story_id, stories!inner(expires_at)"),
+      del: (ids) => sc.from("story_replies").delete().in("story_id", ids),
+      count: (ids) => sc.from("story_replies").select("story_id", { count: "exact", head: true }).in("story_id", ids) },
   ];
 
-  for (const { table, del, count: readCount } of engagementTables) {
-    const { error: delErr } = await del();
-    if (delErr) {
-      failures.push(`purge ${table} failed: ${(delErr as any)?.message ?? "unknown"}`);
-      continue;
-    }
-    // Read the state back rather than trusting the delete: supabase-js resolves
-    // on rejection, and "0 rows deleted" and "the delete was refused" are the
-    // same shape from here.
-    const { count, error: cntErr } = await readCount();
-    if (cntErr) {
-      failures.push(`could not verify ${table} purge: ${(cntErr as any)?.message ?? "unknown"}`);
-      continue;
-    }
-    if ((count ?? 0) > 0) {
-      failures.push(`${count} ${table} rows survived the purge for ${ids.length} stories`);
-      continue;
+  tables: for (const { table, due, del, count: readCount } of engagementTables) {
+    for (let round = 0; ; round += 1) {
+      const { data: rows, error } = await due().lt("stories.expires_at", cutoff).limit(limit);
+      if (error || !Array.isArray(rows)) {
+        failures.push(`could not read which ${table} are due: ${(error as any)?.message ?? "no rows in the answer"}`);
+        continue tables;
+      }
+      if (rows.length === 0) break;
+      if (round === ENGAGEMENT_ROUNDS) {
+        failures.push(`more ${table} are due than one pass takes`);
+        continue tables;
+      }
+      const found = [...new Set((rows as any[]).map((r) => String(r.story_id)))];
+      for (let at = 0; at < found.length; at += IDS_PER_READ) {
+        const ids = found.slice(at, at + IDS_PER_READ);
+        const { error: delErr } = await del(ids);
+        if (delErr) {
+          failures.push(`purge ${table} failed: ${(delErr as any)?.message ?? "unknown"}`);
+          continue tables;
+        }
+        // Read the state back rather than trusting the delete: supabase-js resolves
+        // on rejection, and "0 rows deleted" and "the delete was refused" are the
+        // same shape from here.
+        const { count, error: cntErr } = await readCount(ids);
+        if (cntErr) {
+          failures.push(`could not verify ${table} purge: ${(cntErr as any)?.message ?? "unknown"}`);
+          continue tables;
+        }
+        if ((count ?? 0) > 0) {
+          failures.push(`${count} ${table} rows survived the purge for ${ids.length} stories`);
+          continue tables;
+        }
+        for (const id of ids) stories.add(id);
+      }
     }
     purged += 1;
   }
 
-  return { stories: ids.length, rows: purged, failures };
+  return { stories: stories.size, rows: purged, failures };
 }
 
 /** Outstanding ledger entries, for the health surface. Null when unreadable. */
@@ -930,7 +933,7 @@ export async function runStoryRetention(
   const failures: string[] = cfg.divergences.map(describeDivergence);
 
   const enq = await enqueueDueStories(sc, cfg, nowMs, limit);
-  const worked = await processPurgeQueue(sc, nowMs, limit);
+  const worked = await processPurgeQueue(sc, nowMs, limit, cfg);
   failures.push(...worked.failures);
 
   const engagement = await purgeExpiredEngagement(sc, cfg, nowMs, limit);
@@ -938,6 +941,15 @@ export async function runStoryRetention(
 
   const backlog = await readPurgeBacklog(sc);
   if (backlog === null) failures.push("purge backlog is unreadable — treat the count as unknown, not zero");
+  // An entry that failed is tried again after up to twelve hours. The passes in
+  // between do not touch it, and they are no success either while it is there.
+  const { count: waiting, error: waitingErr } = await sc
+    .from("story_purge_queue")
+    .select("story_id", { count: "exact", head: true })
+    .gt("attempts", 0)
+    .neq("last_attempt_at", new Date(nowMs).toISOString());
+  if (waitingErr) failures.push("which entries failed before is unreadable");
+  else if ((waiting ?? 0) > 0) failures.push(`${waiting} that failed before still wait for their next try`);
 
   return {
     startedAt: new Date(nowMs).toISOString(),
@@ -954,4 +966,45 @@ export async function runStoryRetention(
     backlog: backlog ?? -1,
     failures,
   };
+}
+
+/** The two questions of enqueueDueStories, asked about one row. */
+function isDue(
+  story: { state?: string; expires_at?: string | null; deleted_at?: string | null; saved_to_highlight_id?: string | null },
+  cfg: StoryRetentionConfig,
+  nowMs: number,
+): boolean {
+  const over = (at: string | null | undefined, days: number) => !!at && Date.parse(at) < Date.parse(daysAgoIso(nowMs, days));
+  const archiveOver = over(story.expires_at, cfg.archiveRetentionDays);
+  if (story.state === "deleted") return !!story.deleted_at && (archiveOver || over(story.deleted_at, cfg.deletedRecoveryDays));
+  return (story.state === "active" || story.state === "expired") && !story.saved_to_highlight_id && archiveOver;
+}
+
+/** How often one pass asks each table for more: enough for a large archive, and no pass without an end. */
+const ENGAGEMENT_ROUNDS = 200;
+
+/**
+ * The next `limit` stories of a list that are not in the ledger. An entry that waits for its
+ * next try keeps its story, so the oldest rows can all be waiting ones, and the first page
+ * alone would never get to a newer story that is due.
+ */
+async function notInTheLedgerYet(
+  sc: SupabaseClient,
+  limit: number,
+  due: (from: number) => PromiseLike<{ data: any; error: any }>,
+): Promise<any[]> {
+  const fresh: any[] = [];
+  for (let from = 0; fresh.length < limit; from += limit) {
+    const { data, error } = await due(from);
+    if (error) throw error;
+    const rows = (data ?? []) as any[], waiting = new Set<string>();
+    for (let at = 0; at < rows.length; at += IDS_PER_READ) {
+      const { data: entries, error: ledgerErr } = await sc.from("story_purge_queue").select("story_id").in("story_id", rows.slice(at, at + IDS_PER_READ).map(({ id }) => id));
+      if (ledgerErr) throw ledgerErr;
+      for (const entry of (entries ?? []) as any[]) waiting.add(String(entry.story_id));
+    }
+    fresh.push(...rows.filter(({ id }) => !waiting.has(String(id))));
+    if (rows.length < limit) break;
+  }
+  return fresh.slice(0, limit);
 }

@@ -7,116 +7,9 @@ import {
   PRODUCER_PAGE_SIZE,
 } from "../services/creators/CreatorAttributionProducers.js";
 
-const CURSORS = "creator_attribution_scan_cursors";
-const BUDDY_USER = "33333333-3333-4333-8333-333333333333";
-const BUDDY_PROFILE = "11111111-1111-4111-8111-111111111111";
-const MISSING_PROFILE = "22222222-2222-4222-8222-222222222222";
-const bookingId = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
-type Row = Record<string, any>;
-type DbError = { code: string; message: string };
-
-function database(count: number) {
-  return {
-    enabled: true,
-    cursor: { producer: "travel_partner", after_booking_id: null as string | null, cycle_upper_id: null as string | null, revision: randomUUID() } as Row | null,
-    bookings: Array.from({ length: count }, (_, index) => ({ id: bookingId(index + 1), buddy_id: BUDDY_PROFILE, status: "completed" })),
-    profiles: [{ id: BUDDY_PROFILE, user_id: BUDDY_USER }] as Row[],
-    attributions: new Map<string, Row>(),
-    insertErrors: new Map<string, DbError>(),
-    errors: new Map<string, DbError>(),
-    replies: new Map<string, unknown>(),
-    serverCap: null as number | null,
-    calls: [] as Array<{ table: string; operation: string; payload: Row | null }>,
-    pages: [] as Array<{ ids: string[]; limit: number | null }>,
-    upperReads: [] as string[],
-    afterInsert: null as (() => void) | null,
-    beforeCheckpoint: null as (() => void) | null,
-    checkpointReplyError: null as DbError | null,
-  };
-}
-type Database = ReturnType<typeof database>;
-
-function client(state: Database) {
-  return {
-    from(table: string) {
-      const filters: Array<(row: Row) => boolean> = [];
-      let operation = "select";
-      let payload: Row | null = null;
-      let single = false;
-      let limit: number | null = null;
-      let offset = 0;
-      let ordering: { column: string; ascending: boolean } | null = null;
-      let selection = "*";
-      const run = async () => {
-        state.calls.push({ table, operation, payload });
-        const error = state.errors.get(`${table}:${operation}`);
-        if (error) return { data: null, error };
-        const replyKey = table === "rent_buddy_bookings" && selection === "id" ? `${table}:upper` : table;
-        if (operation === "select" && state.replies.has(replyKey)) return { data: state.replies.get(replyKey), error: null };
-        let rows: Row[];
-        if (table === "feature_flags") {
-          rows = [{ flag: "creator_attribution_enabled", enabled: state.enabled }];
-        } else if (table === CURSORS) {
-          if (operation === "update") state.beforeCheckpoint?.();
-          rows = state.cursor ? [state.cursor] : [];
-        } else if (table === "rent_buddy_bookings") {
-          rows = state.bookings;
-        } else if (table === "rent_buddy_profiles") {
-          rows = state.profiles;
-        } else if (table === "creator_rule_versions") {
-          rows = [{ creator_type: "travel_partner", rule_version: "creator-rules/travel-partner/v1", params: {}, effective_from: "2026-01-01T00:00:00Z" }];
-        } else if (table === "creator_attributions") {
-          if (operation === "insert") {
-            assert.ok(payload);
-            const refusal = state.insertErrors.get(payload.subject_id);
-            if (refusal) return { data: null, error: refusal };
-            if (state.attributions.has(payload.subject_id)) return { data: null, error: { code: "23505", message: "duplicate attribution" } };
-            const inserted = { id: randomUUID(), ...payload };
-            state.attributions.set(payload.subject_id, inserted);
-            state.afterInsert?.();
-            return { data: single ? inserted : [inserted], error: null };
-          }
-          rows = [...state.attributions.values()];
-        } else {
-          throw new Error(`unmodelled table ${table}`);
-        }
-        rows = rows.filter((row) => filters.every((filter) => filter(row)));
-        if (ordering) {
-          const { column, ascending } = ordering;
-          rows.sort((left, right) => (left[column] < right[column] ? -1 : left[column] > right[column] ? 1 : 0) * (ascending ? 1 : -1));
-        }
-        const effectiveLimit = state.serverCap === null ? limit : Math.min(limit ?? Infinity, state.serverCap);
-        rows = rows.slice(offset, effectiveLimit === null ? undefined : offset + effectiveLimit);
-        if (operation === "update") {
-          assert.equal(table, CURSORS);
-          rows.forEach((row) => Object.assign(row, payload));
-          if (state.checkpointReplyError) return { data: null, error: state.checkpointReplyError };
-        }
-        if (table === "rent_buddy_bookings") {
-          if (selection === "id") state.upperReads.push(rows[0]?.id ?? "empty");
-          else state.pages.push({ ids: rows.map((row) => row.id), limit });
-        }
-        return { data: single ? (rows[0] ? { ...rows[0] } : null) : rows.map((row) => ({ ...row })), error: null };
-      };
-      const builder: any = {
-        select(columns = "*") { selection = columns; return builder; },
-        eq(column: string, value: unknown) { filters.push((row) => row[column] === value); return builder; },
-        gt(column: string, value: any) { filters.push((row) => row[column] > value); return builder; },
-        lte(column: string, value: any) { filters.push((row) => row[column] <= value); return builder; },
-        in(column: string, values: unknown[]) { const allowed = new Set(values); filters.push((row) => allowed.has(row[column])); return builder; },
-        order(column: string, opts: { ascending?: boolean }) { ordering = { column, ascending: opts.ascending !== false }; return builder; },
-        limit(value: number) { limit = value; return builder; },
-        range(start: number, end: number) { offset = start; limit = end - start + 1; return builder; },
-        single() { single = true; return builder; },
-        maybeSingle() { single = true; return builder; },
-        insert(value: Row) { operation = "insert"; payload = value; return builder; },
-        update(value: Row) { operation = "update"; payload = value; return builder; },
-        then(resolve: any, reject: any) { return Promise.resolve().then(run).then(resolve, reject); },
-      };
-      return builder;
-    },
-  };
-}
+import {
+  CURSORS, BUDDY_USER, BUDDY_PROFILE, MISSING_PROFILE, bookingId, capture, database, type Database, client,
+} from "./helpers/creatorAttributionProducerDb.js";
 
 async function pass(state: Database, opts: { pageSize?: number; maxScan?: number } = {}) {
   const result = await attributeCompletedTravelPartnerBookings(client(state), opts);
@@ -446,7 +339,7 @@ test("a committed checkpoint with a lost reply resumes safely from durable state
 });
 
 test("booking, attribution and beneficiary read failures cannot advance the cursor", async () => {
-  for (const table of ["rent_buddy_bookings", "creator_attributions", "rent_buddy_profiles"]) {
+  for (const table of ["rent_buddy_bookings", "creator_attributions", "rent_buddy_booking_payments", "rent_buddy_profiles"]) {
     const state = database(3);
     state.cursor!.cycle_upper_id = bookingId(3);
     state.errors.set(`${table}:select`, { code: "08006", message: "read failed" });
@@ -567,4 +460,84 @@ test("page limits respect the remaining scan budget and invalid budgets never st
     assert.equal(result.ok, false, JSON.stringify(opts));
     assert.equal(invalid.calls.some((call) => call.table !== "feature_flags"), false);
   }
+});
+
+test("a verified booking requires both traveller confirmation and a positive processor capture in either order", async () => {
+  const state = database(8);
+  const [neverPaid, processing, declined, zero, emptyRef, nullRef, pending, completed] = state.bookings;
+  for (const [booking, overrides] of [
+    [processing, { intent_state: "processing" }], [declined, { intent_state: "failed" }],
+    [zero, { amount_captured_minor: 0 }], [emptyRef, { intent_ref: "" }], [nullRef, { intent_ref: null }],
+  ] as const) {
+    state.paymentAttempts.set(booking!.id, [capture(booking!.id, overrides)]);
+  }
+  state.paymentAttempts.set(neverPaid!.id, []);
+  pending!.status = "completed_pending_traveler_confirmation";
+  state.paymentAttempts.set(completed!.id, [capture(completed!.id), capture(completed!.id)]);
+  const first = await pass(state);
+  assert.equal(first.awaitingCapture, 6);
+  assert.deepEqual([...state.attributions.keys()], [completed!.id]);
+
+  // Capture arrives after the service for one booking, before it for another.
+  state.paymentAttempts.set(processing!.id, [capture(processing!.id)]);
+  pending!.status = "completed";
+  assert.equal((await pass(state)).attributed, 2);
+  assert.equal((await pass(state)).attributed, 0);
+  for (const row of state.attributions.values()) {
+    assert.deepEqual([row.gross_revenue_minor, row.provisional_share_minor], [0, 0]);
+  }
+});
+
+test("malformed capture evidence fails the page before any attribution and can be retried", async () => {
+  for (const response of [null, {}, [null], [{ booking_id: bookingId(99) }]]) {
+    const state = database(1);
+    state.replies.set("rent_buddy_booking_payments", response);
+    const result = await attributeCompletedTravelPartnerBookings(client(state));
+    assert.equal(result.ok, false);
+    assert.equal(state.attributions.size, 0);
+    assert.equal(state.cursor!.after_booking_id, null);
+    state.replies.clear();
+    assert.equal((await pass(state)).attributed, 1);
+  }
+});
+
+test("a captured completed booking awaits affirmative service evidence and is retried on the next pass", async () => {
+  const state = database(2);
+  const id = bookingId(1);
+  state.unconfirmedServices.add(id);
+  const result = await pass(state);
+  assert.equal(result.awaitingTravelerConfirmation, 1);
+  assert.equal(state.attributions.has(id), false);
+  assert.equal(state.attributions.size, 1);
+  state.unconfirmedServices.delete(id);
+  await pass(state);
+  await pass(state);
+  assert.equal(state.attributions.size, 2);
+});
+
+test("booking history for one profile cannot hide a second booking's existing attribution", async () => {
+  const state = database(3);
+  state.serverCap = 3;
+  const [first, held, fresh] = state.bookings;
+  const history = { subject_id: first!.id, creator_type: "travel_partner" };
+  state.attributions.set(first!.id, history);
+  state.attributions.set("revision-1", { ...history });
+  state.attributions.set("revision-2", { ...history });
+  state.attributions.set(held!.id, {
+    subject_id: held!.id, creator_type: "travel_partner", fraud_hold: true, beneficiary_user_id: null,
+  });
+  state.paymentAttempts.set(held!.id, []);
+  const result = await pass(state);
+  assert.deepEqual([result.alreadyAttributed, result.awaitingCapture, result.attributed], [2, 0, 1]);
+  assert.deepEqual(state.calls.filter(call => call.operation === "insert").map(call => call.payload?.subject_id), [fresh!.id]);
+  assert.equal((await pass(state)).alreadyAttributed, 3);
+});
+
+test("an existing attribution outside the requested bookings stops the scan before its checkpoint", async () => {
+  const state = database(1);
+  state.cursor!.cycle_upper_id = bookingId(1);
+  state.replies.set("creator_attributions", [{ subject_id: bookingId(2) }]);
+  const result = await attributeCompletedTravelPartnerBookings(client(state));
+  assert.equal(!result.ok && result.reason, "db_error");
+  assert.equal(state.calls.some(call => call.operation !== "select"), false);
 });

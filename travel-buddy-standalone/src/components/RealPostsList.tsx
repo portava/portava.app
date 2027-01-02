@@ -14,7 +14,7 @@ import { formatRelativeTime } from '../lib/dateTime/formatters.ts';
  */
 
 function RealPostCard({ post }: { post: PostRow }) {
-  return (
+  'use no memo'; return (
     <View style={s.card}>
       <View style={s.metaRow}>
         <Text style={s.author} numberOfLines={1}>{shortId(post.authorId)}</Text>

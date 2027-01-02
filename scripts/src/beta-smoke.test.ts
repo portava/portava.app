@@ -9,8 +9,10 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import {
   BETA_AUTH_SETTINGS_URL,
@@ -48,10 +50,10 @@ const KEY = betaPublishableKey();
 
 const HEALTHY: Routes = {
   "/api/healthz": { status: 200, body: { status: "ok" } },
-  "/api/auth/signup-status": { status: 200, body: { signupsEnabled: false, inviteOnly: true } },
+  "/api/auth/signup-status": { status: 200, body: { signupsEnabled: true, inviteOnly: false } },
   "/api/verification/status": { status: 401, body: { error: "unauthenticated" } },
   "/api/feature-flags": { status: 200, body: { flags: POLICY_FLAGS } },
-  [AUTH]: { status: 200, body: { disable_signup: true, external: { email: true, apple: false, google: false } } },
+  [AUTH]: { status: 200, body: { disable_signup: false, external: { email: true, apple: false, google: false } } },
   ...Object.fromEntries(PROFILES_NEVER_READ.map((c) => [`PROFILES:${c}`, DENIED])),
 };
 
@@ -72,16 +74,30 @@ function stub(routes: Routes) {
 }
 
 describe("beta-smoke", () => {
+  it("grants the Render wake-up allowance only to the staging health check", async (t) => {
+    const timeouts: number[] = [];
+    t.mock.method(AbortSignal, "timeout", (ms: number) => {
+      timeouts.push(ms);
+      return new AbortController().signal;
+    });
+    const s = stub(HEALTHY);
+    const render = "https://rumazi-staging.onrender.com";
+    const checks = await runBetaSmoke(render, (url, init) => s.fetch(url.replace(render, BASE), init));
+    assert.ok(checks.every(check => check.ok));
+    assert.equal(timeouts[0], 105_000);
+    assert.ok(timeouts.length > 1 && timeouts.slice(1).every(ms => ms === 15_000));
+  });
+
   it("a correctly configured beta passes every check, with GETs only", async () => {
     const s = stub(HEALTHY);
     const results = await runBetaSmoke(`${BASE}/`, s.fetch);
     assert.deepEqual(results.map((r) => [r.name, r.ok]), [
       ["health", true],
-      ["sign-up closed (invite-only)", true],
+      ["self-service signup available", true],
       ["auth required", true],
       [RENT_A_BUDDY_CHECK, true],
       ["feature flags match the beta policy", true],
-      ["Supabase Auth sign-up closed", true],
+      ["Supabase Auth signup available", true],
       ["profiles personal columns closed to the anon key", true],
     ], JSON.stringify(results));
     assert.ok(s.calls.every((c) => c.method === "GET"));
@@ -101,7 +117,7 @@ describe("beta-smoke", () => {
 
   const STOPS = RENT_A_BUDDY_CHECK;
   const MATCH = "feature flags match the beta policy";
-  const AUTH_CLOSED = "Supabase Auth sign-up closed";
+  const AUTH_OPEN = "Supabase Auth signup available";
   const PROFILES_CLOSED = "profiles personal columns closed to the anon key";
   const flagsWith = (patch: Record<string, unknown>) => ({ status: 200, body: { flags: { ...POLICY_FLAGS, ...patch } } });
   const flagsWithout = (flag: string) => {
@@ -110,9 +126,9 @@ describe("beta-smoke", () => {
   };
   const broken: Array<[string[], string, { status: number; body: unknown }]> = [
     [["health"], "/api/healthz", { status: 503, body: { status: "down" } }],
-    [["sign-up closed (invite-only)"], "/api/auth/signup-status", { status: 200, body: { signupsEnabled: true, inviteOnly: true } }],
-    [["sign-up closed (invite-only)"], "/api/auth/signup-status", { status: 200, body: { signupsEnabled: false, inviteOnly: false } }],
-    [["sign-up closed (invite-only)"], "/api/auth/signup-status", { status: 503, body: { signupsEnabled: false, inviteOnly: false } }],
+    [["self-service signup available"], "/api/auth/signup-status", { status: 200, body: { signupsEnabled: true, inviteOnly: true } }],
+    [["self-service signup available"], "/api/auth/signup-status", { status: 200, body: { signupsEnabled: false, inviteOnly: false } }],
+    [["self-service signup available"], "/api/auth/signup-status", { status: 503, body: { signupsEnabled: false, inviteOnly: false } }],
     [["auth required"], "/api/verification/status", { status: 200, body: {} }],
     [["auth required"], "/api/verification/status", { status: 503, body: { error: "server_not_configured" } }],
     // a server-only booking stop PUBLISHED (the bundle before sec/public-surface), even engaged, fails check 4 and,
@@ -132,9 +148,10 @@ describe("beta-smoke", () => {
     [[MATCH], "/api/feature-flags", flagsWith({ invite_only_beta: true })],
     [[MATCH], "/api/feature-flags", flagsWith({ push_notifications_enabled: false })],
     // check 6 alone: Supabase Auth still accepts new users (the app's own path)
-    [[AUTH_CLOSED], AUTH, { status: 200, body: { disable_signup: false, external: { email: true } } }],
-    [[AUTH_CLOSED], AUTH, { status: 200, body: { external: { email: true } } }],
-    [[AUTH_CLOSED], AUTH, { status: 500, body: { message: "upstream" } }],
+    [[AUTH_OPEN], AUTH, { status: 200, body: { disable_signup: true, external: { email: true } } }],
+    [[AUTH_OPEN], AUTH, { status: 200, body: { disable_signup: false, external: { email: false } } }],
+    [[AUTH_OPEN], AUTH, { status: 200, body: { external: { email: true } } }],
+    [[AUTH_OPEN], AUTH, { status: 500, body: { message: "upstream" } }],
     // check 7 alone: the TABLE-level grant a baseline replay inherits (3740 not applied) makes a personal column readable
     [[PROFILES_CLOSED], "PROFILES:date_of_birth", { status: 200, body: [] }],
     [[PROFILES_CLOSED], "PROFILES:expo_push_token", { status: 200, body: [] }],
@@ -167,8 +184,31 @@ describe("beta-smoke", () => {
 
   it("FAILS check 6 when eas.json's key is not the beta project's (GoTrue answers 401)", async () => {
     const results = await runBetaSmoke(BASE, stub(HEALTHY).fetch, { publishableKey: "sb_publishable_not_portava_beta" });
-    const r = results.find((x) => x.name === AUTH_CLOSED);
+    const r = results.find((x) => x.name === AUTH_OPEN);
     assert.ok(r && !r.ok && /not accepted by portava-beta/.test(r.detail), JSON.stringify(r));
+  });
+
+  it("identifies server-only settings as an API problem even when their values are false", () => {
+    const detail = String(flagPolicyMismatch({ ...POLICY_FLAGS, disable_rab_bookings: false }, POLICY, CLIENT));
+    assert.match(detail, /1 outside the client list/);
+    assert.match(detail, /API revision/);
+    assert.doesNotMatch(detail, /beta-config\.yml/);
+  });
+
+  it("counts both problems even if the sample contains only client values", () => {
+    const reversed = Object.fromEntries(Object.entries(POLICY_FLAGS).slice(0, 15).map(([k, v]) => [k, !v]));
+    const detail = String(flagPolicyMismatch({ ...POLICY_FLAGS, ...reversed, server_only: true }, POLICY, CLIENT));
+    assert.match(detail, /16 flag\(s\) differ/);
+    assert.match(detail, /1 outside the client list/);
+    assert.match(detail, /15 client settings differ/);
+    assert.match(detail, /API revision/);
+    assert.match(detail, /migration history/);
+  });
+
+  it("points to the beta configuration when only a client value differs", () => {
+    const detail = String(flagPolicyMismatch({ ...POLICY_FLAGS, wall_enabled: true }, POLICY, CLIENT));
+    assert.match(detail, /migration history/);
+    assert.doesNotMatch(detail, /API revision/);
   });
 
   it("the live-places derivation: a child the policy turns ON is served false while a parent is OFF", () => {
@@ -205,6 +245,28 @@ describe("beta-smoke", () => {
     assert.ok(smokeBaseRefusal("portava-beta"));
     assert.ok(smokeBaseRefusal("http://portava-beta.replit.app"));
     assert.equal(smokeBaseRefusal(BASE), null);
+  });
+
+  it("refuses every address production answers under", async () => {
+    const rule = pathToFileURL(join(REPO_ROOT, "artifacts/api-server/src/lib/deploymentEnvironment.ts")).href;
+    const { PRODUCTION_API_HOSTS } = (await import(rule)) as { PRODUCTION_API_HOSTS: readonly string[] };
+    assert.ok(PRODUCTION_API_HOSTS.length >= 3);
+    for (const host of [...PRODUCTION_API_HOSTS, "www.rumazi.com", "RUMAZI.com", "rumazi.com."]) {
+      assert.match(String(smokeBaseRefusal(`https://${host}/api`)), /PRODUCTION/, host);
+    }
+    assert.equal(smokeBaseRefusal("https://rumazi-staging.onrender.com"), null);
+  });
+
+  it("the development proxy says so when its API is production, under each of those addresses", async () => {
+    const said = (api: string) => new Promise<string>((done, fail) => {
+      const proxy = spawn(process.execPath, [join(REPO_ROOT, "travel-buddy-standalone/scripts/dev-same-origin-proxy.mjs"), "--api", api, "--port", "0"], { env: { ...process.env, NODE_ENV: "development" } });
+      let out = "";
+      proxy.stdout.on("data", (chunk) => { out += chunk; if (/─\s*$/.test(out) && out.includes("listening") && out.trimEnd().split("─".repeat(72)).length === 4) proxy.kill(); });
+      proxy.on("error", fail);
+      proxy.on("close", () => done(out));
+    });
+    for (const host of ["portava.replit.app", "rumazi.com", "www.rumazi.com", "rumazi-production-api.onrender.com"]) assert.match(await said(`https://${host}`), /API target is PRODUCTION/, host);
+    assert.doesNotMatch(await said("https://rumazi-staging.onrender.com"), /PRODUCTION/);
   });
 
   it("says plainly what it cannot check", () => {

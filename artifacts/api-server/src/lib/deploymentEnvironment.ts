@@ -15,8 +15,8 @@
  * THE RULE
  * ========
  * PORTAVA_DEPLOYMENT_ENV names the deployment. It is a NEW variable on purpose:
- * the nearest existing one, APP_ENV, is read by exactly one seed script
- * (src/scripts/seed-test-media.ts, `=== "production"`) and its value in the
+ * the nearest existing one, APP_ENV, was read by exactly one seed script
+ * (src/scripts/seed-test-media.ts, until 2026-12-24) and its value in the
  * production Replit Secrets is unmeasurable from this repo. The rule below
  * refuses UNRECOGNISED values — a typo such as "Beta" or "beta " must not
  * silently switch the guard off — and imposing that on a variable whose
@@ -114,12 +114,12 @@ export function supabaseRefOf(url: string | undefined): string | null {
 export const PRODUCTION_API_HOST = "portava.replit.app";
 
 /**
- * Every host production answers on: the Replit name and the public domain in front of the same deployment
- * (rumazi.com, since 2026-11; travel-buddy-standalone/eas.json's production profile and .replit name it). Kept
- * identical to scripts/deployment-env-guard.sh's host alternation and to KNOWN_DEPLOYMENTS in
+ * Every host that is production's: the Replit name, the public domain, and the Render service whose API
+ * travel-buddy-standalone/eas.json's production profile and .replit name. Kept identical to
+ * scripts/deployment-env-guard.sh's host alternation and to KNOWN_DEPLOYMENTS in
  * travel-buddy-standalone/src/lib/deploymentConsistency.ts (scripts/src/beta-deployment-guard.test.ts).
  */
-export const PRODUCTION_API_HOSTS: readonly string[] = [PRODUCTION_API_HOST, "rumazi.com"];
+export const PRODUCTION_API_HOSTS: readonly string[] = [PRODUCTION_API_HOST, "rumazi.com", "rumazi-production-api.onrender.com"];
 
 /** The beta API / web origin host (the expected name of the Replit fork; docs/ops/beta-runtime-runbook.md). */
 export const BETA_API_HOST = "portava-beta.replit.app";

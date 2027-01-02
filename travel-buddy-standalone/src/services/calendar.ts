@@ -16,10 +16,11 @@
  * so the integration tests cover them end-to-end via addMeetupToCalendar.
  */
 import type { MeetupDetail } from './meetups.ts';
+import { meetupMoment, meetupZone, usableZone, type StageHours } from '../lib/meetupTime.ts';
 
 export type CalendarResult =
   | { ok: true; eventId: string }
-  | { ok: false; reason: 'denied' | 'error'; message?: string };
+  | { ok: false; reason: 'denied' | 'error' | 'changed'; message?: string };
 
 // ── Test-slot ──────────────────────────────────────────────────────────────────
 
@@ -50,13 +51,71 @@ export function _setTestCalendarDeps(deps: CalendarTestDeps | null): void {
   _testDeps = deps;
 }
 
+// ── The meetup's time zone ────────────────────────────────────────────────────
+
+/** `stages` is null when they could not be read: that is not a trip without stages. */
+export interface TripZones { zone: string | null; stages: StageHours[] | null }
+
+export interface TripReaders {
+  getTrip: (tripId: string) => Promise<{ timezone?: string | null } | null>;
+  fetchTripStructure: (tripId: string) => Promise<
+    { state: 'ok'; structure: { stages: StageHours[] } } | { state: 'off' } | { state: 'unavailable' }>;
+}
+
+/** Loaded when asked: both reach the Supabase client, which node:test cannot load. */
+async function tripReaders(): Promise<TripReaders> {
+  const [{ getTrip }, { fetchTripStructure }] = await Promise.all([
+    import('./trips.ts'), import('../features/trips/planning/tripDecisions.ts'),
+  ]);
+  return { getTrip, fetchTripStructure };
+}
+
+export async function readTripZones(tripId: string, readers: () => Promise<TripReaders> = tripReaders): Promise<TripZones> {
+  const { getTrip, fetchTripStructure } = await readers();
+  const [trip, structure] = await Promise.all([
+    getTrip(tripId).catch(() => null),
+    fetchTripStructure(tripId).catch(() => null),
+  ]);
+  // 'off' also means that nothing was asked (no login at hand, or it changed meanwhile): only an answer is an answer.
+  return { zone: trip?.timezone ?? null, stages: structure?.state === 'ok' ? structure.structure.stages : null };
+}
+
+/**
+ * The zone the meetup takes place in. The meetup's own answer does not carry
+ * one, so it is read from the trip (and its stages) the meetup belongs to. Null
+ * when it is not known: without a trip, for somebody who may not read the trip,
+ * and when the trip or its stages could not be read (a stage may be in another
+ * zone than the trip). The person is then told whose zone is used instead.
+ */
+export async function readMeetupZone(
+  meetup: Pick<MeetupDetail, 'tripId' | 'startsAt'>,
+  read: (tripId: string) => Promise<TripZones> = (tripId) => readTripZones(tripId),
+): Promise<string | null> {
+  if (!meetup.tripId) return null;
+  const known = await read(meetup.tripId).catch(() => null);
+  return known?.stages ? meetupZone(meetup.startsAt, known.zone, known.stages) : null;
+}
+
+/** The zone this phone is set to. */
+export function phoneZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
 // ── Production function ────────────────────────────────────────────────────────
 
 /**
  * Request calendar write permission, then create an event for the given
- * confirmed meetup. Returns a typed result — never throws.
+ * confirmed meetup, at its hour in `zone` (readMeetupZone), or in the phone's
+ * zone when that is not known. Returns a typed result — never throws.
+ *
+ * The permission question can stay open for long, so `current` is asked right
+ * before the entry is written and may read the meetup again: it answers the
+ * meetup as it is by then, or null when this must not be written any more
+ * (reason 'changed').
  */
-export async function addMeetupToCalendar(meetup: MeetupDetail): Promise<CalendarResult> {
+export async function addMeetupToCalendar(
+  asked: MeetupDetail, zone?: string | null, current: () => MeetupDetail | null | Promise<MeetupDetail | null> = () => asked,
+): Promise<CalendarResult> {
   // Resolve platform — either the test-slot override or the real native value.
   const platform: string = _testDeps
     ? _testDeps.platform
@@ -85,22 +144,25 @@ export async function addMeetupToCalendar(meetup: MeetupDetail): Promise<Calenda
       return { ok: false, reason: 'error', message: 'No writable calendar found on this device.' };
     }
 
+    const meetup = await current();
+    if (!meetup) return { ok: false, reason: 'changed' };
+
     // Date derivation — same rules as calendarUtils.deriveMeetupDates.
-    const startDate = meetup.startsAt ? new Date(meetup.startsAt) : null;
+    const startDate = meetupMoment(meetup.startsAt, zone);
     if (!startDate) {
       return { ok: false, reason: 'error', message: 'Meetup has no confirmed start time.' };
     }
-    const endDate = meetup.endsAt
-      ? new Date(meetup.endsAt)
-      : new Date(startDate.getTime() + 60 * 60 * 1000);
+    const endDate = meetupMoment(meetup.endsAt, zone) ?? new Date(startDate.getTime() + 60 * 60 * 1000);
 
+    const entryZone = usableZone(zone) ?? phoneZone();
     const eventId = await Calendar.createEventAsync(defaultCal.id, {
       title: meetup.title,
       startDate,
       endDate,
       location: meetup.locationName ?? undefined,
       notes: meetup.description ?? undefined,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timeZone: entryZone,
+      endTimeZone: entryZone, // Android stores the zone of the end apart
     });
 
     return { ok: true, eventId };

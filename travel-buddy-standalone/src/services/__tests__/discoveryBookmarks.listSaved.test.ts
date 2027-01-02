@@ -16,7 +16,7 @@
  * the bearer token without loading the native supabase module.
  * globalThis.fetch is stubbed in suites that exercise the API path.
  */
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   listSaved,
@@ -455,5 +455,112 @@ describe('offline list reconciliation', () => {
     } finally {
       global.fetch=original;_setTestToken(undefined);_resetDiscoveryViewerScopeForTests();
     }
+  });
+});
+
+describe('clearing the saved places of one trip', () => {
+  it('removes them here and on the server, and nothing of another list', async () => {
+    const { clearAllSaved, toggleSave, pendingPlaceChanges } = await import('../discoveryBookmarks.ts');
+    const { setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } = await import('../discoveryViewerScope.ts');
+    const original = global.fetch;
+    const owner = 'member-A';
+    const storage = fakeStorage(storeBookmarks([makePlace('a', 'trip-A'), makePlace('b', 'trip-A'), makePlace('a', 'trip-B'), makePlace('c')]));
+    const kept = () => (JSON.parse(storage.store.get(BOOKMARKS_KEY) ?? '[]') as BookmarkedPlace[]).map((p) => `${p.id}@${p.listId ?? 'global'}`).sort();
+    _setTestStorage(storage);
+    _setTestToken(`e30.${Buffer.from(JSON.stringify({ sub: owner })).toString('base64url')}.test`);
+    setDiscoveryViewerFromSession(owner);
+    try {
+      global.fetch = failFetch();
+      await toggleSave(makePlace('late', 'trip-B'), 'trip-B'); // Waits to be sent.
+      const sent: string[] = [];
+      global.fetch = (async (url: string, init?: RequestInit) => {
+        sent.push(`${init?.method ?? 'GET'} ${url.replace(/.*\/api/, '/api')}`);
+        return { ok: init?.method === 'DELETE' };
+      }) as unknown as typeof fetch;
+      await clearAllSaved('trip-A');
+      assert.deepEqual(kept(), ['a@trip-B', 'c@global', 'late@trip-B']);
+      assert.deepEqual(sent.filter((s) => s.startsWith('DELETE')).sort(), ['DELETE /api/wishlist/a?list=trip-A', 'DELETE /api/wishlist/b?list=trip-A']);
+      const waiting = (await pendingPlaceChanges(owner)).filter((c) => !c.sent).map((c) => [c.place.id, c.place.listId, c.add]);
+      assert.deepEqual(waiting, [['late', 'trip-B', true]]); // The removals were told, the save still waits.
+      sent.length = 0;
+      await listSaved('trip-A');
+      assert.deepEqual(sent.filter((s) => s.startsWith('DELETE')), []); // Told once.
+    } finally {
+      global.fetch = original; _setTestToken(undefined); _resetDiscoveryViewerScopeForTests();
+    }
+  });
+
+  it('says so when the device cannot be read, and removes nothing', async () => {
+    const { clearAllSaved } = await import('../discoveryBookmarks.ts');
+    const storage = fakeStorage(storeBookmarks([makePlace('a', 'trip-A')]));
+    _setTestStorage({ ...storage, getItem: () => Promise.reject(new Error('storage error')) });
+    await assert.rejects(() => clearAllSaved('trip-A'), /storage error/);
+    assert.ok(storage.store.has(BOOKMARKS_KEY));
+  });
+});
+
+describe('a server that does not answer', () => {
+  const original = global.fetch;
+  let requests: string[];
+  /** Moves the clock once the request is out. */
+  const wait = async (ms: number) => {
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    mock.timers.tick(ms);
+  };
+  const stillOpen = async (work: Promise<unknown>) => {
+    let open = true;
+    void work.then(() => { open = false; });
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    return open;
+  };
+  beforeEach(() => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    requests = [];
+    global.fetch = ((url: string, init?: RequestInit) => { requests.push(`${init?.method ?? 'GET'} ${url}`); return new Promise(() => {}); }) as typeof fetch;
+    _setTestToken('tok');
+  });
+  afterEach(() => { mock.timers.reset(); global.fetch = original; _setTestToken(undefined); });
+
+  it('ends the wait of a save after 30 seconds, and lets the next one through', async () => {
+    const { toggleSave } = await import('../discoveryBookmarks.ts');
+    _setTestStorage(fakeStorage());
+    const [first, second] = [toggleSave(makePlace('a'), 'trip-A'), toggleSave(makePlace('b'), 'trip-A')];
+    await wait(29_999);
+    assert.equal(await stillOpen(first), true);
+    mock.timers.tick(1);
+    assert.deepEqual(await first, { added: true, synced: false });
+    global.fetch = (async () => ({ ok: true })) as unknown as typeof fetch;
+    assert.deepEqual(await second, { added: true, synced: true });
+  });
+
+  it('shows what the device holds after 15 seconds', async () => {
+    _setTestStorage(fakeStorage(storeBookmarks([makePlace('a', 'trip-A')])));
+    const read = listSaved('trip-A');
+    await wait(15_000);
+    assert.deepEqual((await read).map((p) => p.id), ['a']);
+  });
+
+  it('ends a removal after 30 seconds, and the place is gone here', async () => {
+    const { removeSavedFromList, removeSaved, clearAllSaved } = await import('../discoveryBookmarks.ts');
+    const storage = fakeStorage(storeBookmarks(['a', 'b', 'c'].map((id) => makePlace(id, 'trip-A'))));
+    _setTestStorage(storage);
+    for (const [remove, left] of [
+      [() => removeSavedFromList('a', 'trip-A'), ['b', 'c']], [() => removeSaved('b'), ['c']], [() => clearAllSaved('trip-A'), []],
+    ] as const) {
+      const removal = remove();
+      await wait(30_000);
+      await removal;
+      assert.deepEqual((JSON.parse(storage.store.get(BOOKMARKS_KEY) ?? '[]') as BookmarkedPlace[]).map((p) => p.id), left);
+    }
+    assert.deepEqual(requests.map((r) => r.replace(/ .*\/api/, ' /api')), ['DELETE /api/wishlist/a?list=trip-A', 'DELETE /api/wishlist/b', 'DELETE /api/wishlist/c?list=trip-A']);
+  });
+
+  it('is waited for once when a whole list is cleared, not once for each place', async () => {
+    const { clearAllSaved } = await import('../discoveryBookmarks.ts');
+    _setTestStorage(fakeStorage(storeBookmarks(['a', 'b', 'c'].map((id) => makePlace(id, 'trip-A')))));
+    const clearing = clearAllSaved('trip-A');
+    await wait(30_000);
+    assert.equal(await stillOpen(clearing), false);
+    assert.equal(requests.length, 1);
   });
 });

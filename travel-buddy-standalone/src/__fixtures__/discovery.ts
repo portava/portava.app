@@ -13,12 +13,14 @@
  * When production data is populated in discovery_places, this file can be fully
  * retired.
  */
+import type { HideableCard } from '../services/hiddenChoices.ts';
 import type { Interest } from '../types/models.ts';
 
 export type DiscoverySource = 'seed' | 'traveler' | 'compass';
 export type DiscoveryStatus = 'provisional' | 'sourced' | 'verified';
 
 export interface DiscoveryItem {
+  recommendationId?: string;
   id: string;
   name: string;
   category: Interest | 'hidden_gem' | 'experience';
@@ -41,6 +43,8 @@ export interface DiscoveryItem {
   /** The place's own coordinates (community listing API) — the live open-now identity anchor, lead ruling D-67. */
   lat?: number | null;
   lng?: number | null;
+  /** What its card offers to hide or mute. */
+  hideable?: HideableCard;
 }
 
 const SEED = { source: 'seed' as const, status: 'provisional' as const, verified: false };
@@ -114,6 +118,7 @@ export const neighborhoods: NeighborhoodVibe[] = [
 ];
 
 export interface TravelerPick {
+  recommendationId?: string;
   id: string;
   user: { name: string; avatarUrl: string; id?: string; handle?: string | null };
   place: string;
@@ -129,6 +134,8 @@ export interface TravelerPick {
   /** The place's own coordinates (community listing API) — the live open-now identity anchor, lead ruling D-67. */
   lat?: number | null;
   lng?: number | null;
+  /** What its card offers to hide or mute. */
+  hideable?: HideableCard;
 }
 
 export const travelerPicks: TravelerPick[] = [

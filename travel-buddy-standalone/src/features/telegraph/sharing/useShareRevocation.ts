@@ -13,13 +13,13 @@
  * the moment the network hiccups. Neither is acceptable, so it is its own
  * state and every caller must handle it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   resolveShareProjections,
   type ResolvedShare, type SharedCardTruth,
   type ShareRef,
   type UnavailableReason,
-} from './shareApi.ts'; import { shareRevocationPoller } from './shareRevocationPoller.ts';
+} from './shareApi.ts'; import { answerFor, revocationFromResolved, shareRevocationPoller, threadRefusal } from './shareRevocationPoller.ts';
 
 export type RevocationState = 'loading' | 'available' | 'unavailable' | 'unknown';
 
@@ -51,75 +51,47 @@ export function useShareRevocation(
   threadId: string | null | undefined,
   ref: ShareRef | null, /** census-telegraph T448: the server's truth for this card, when the message carried one. */ serverCard?: SharedCardTruth | null,
 ): ShareRevocation {
-  const fromServer = revocationFromServerCard(serverCard, ref?.messageId ?? null);
-  const [value, setValue] = useState<ShareRevocation>(
-    fromServer ?? (threadId && ref ? { state: 'loading', reason: null, resolved: null } : UNKNOWN),
-  );
-
-  const objectType = ref?.objectType ?? null;
-  const objectId = ref?.objectId ?? null;
+  const objectType = ref?.objectType;
+  const objectId = ref?.objectId;
   const messageId = ref?.messageId ?? null;
-  const serverKey = fromServer ? `${fromServer.state}:${fromServer.reason ?? ''}` : null;
-  // The latest poll answer, stamped with the thread read it arrived after.
-  const [polled, setPolled] = useState<{ after: string | null; value: ShareRevocation } | null>(null);
-  const serverKeyRef = useRef(serverKey);
-  serverKeyRef.current = serverKey;
-
-  useEffect(() => {
-    // The server already resolved this card for this viewer, in the page's one
-    // batch: asking again per card is the N+1 the batch exists to remove.
-    if (serverKey !== null) return;
-    if (!threadId || !objectType || !objectId) {
-      setValue(UNKNOWN);
-      return;
+  const source = useMemo(() => {
+    const target = threadId && objectType && objectId ? { objectType, objectId, messageId } : null;
+    const embedded = revocationFromServerCard(serverCard, messageId);
+    // A withheld or mismatched page must not unlock a different object through polling.
+    if (serverCard?.state === 'withheld' || (embedded?.state === 'available'
+      && (!target || !embedded.resolved || !answerFor(target, [embedded.resolved])))) {
+      return { target: null, embedded: UNKNOWN };
     }
-    let cancelled = false;
-    setValue({ state: 'loading', reason: null, resolved: null });
-    void (async () => {
-      const r = await resolveShareProjections(threadId, [
-        { objectType, objectId, messageId },
-      ]);
-      if (cancelled) return;
-      if (!r.ok) {
-        // Could not tell. Not "available", not "revoked".
-        setValue(UNKNOWN);
-        return;
-      }
-      const first = r.data.projections[0];
-      if (!first) {
-        // The server named it unsupported rather than dropping it; that is a
-        // "cannot tell", not a revocation.
-        setValue(UNKNOWN);
-        return;
-      }
-      setValue(
-        first.available
-          ? { state: 'available', reason: null, resolved: first }
-          : first.reason === 'unknown' ? UNKNOWN : { state: 'unavailable', reason: first.reason, resolved: first }, // an unreadable source is "cannot tell", never a revocation
-      );
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [threadId, objectType, objectId, messageId, serverKey]);
+    return { target, embedded };
+  }, [threadId, objectType, objectId, messageId, serverCard]);
+  const [answer, setAnswer] = useState<{ source: typeof source; value: ShareRevocation } | null>(null);
 
-  // WHILE MOUNTED (census T359, fixture F-12). The first answer came from the
-  // thread read (`serverCard`) or the resolve above; from then on the card hears
-  // its source through the thread's bounded poll (shareRevocationPoller.ts), so a
-  // revocation reaches an open conversation within a poll, not on the next
-  // re-read. A poll answer outranks the thread read it followed; a NEWER thread
-  // read (a changed `serverCard`) outranks every poll before it. Unsubscribed on
-  // unmount and whenever the card stops naming this source.
   useEffect(() => {
-    if (!threadId || !objectType || !objectId) return undefined;
-    setPolled(null);
-    return shareRevocationPoller.subscribe(threadId, { objectType, objectId, messageId }, (next) => {
-      setPolled({ after: serverKeyRef.current, value: next });
+    const { target, embedded } = source;
+    if (!threadId || !target) return;
+    let cancelled = false;
+    let heardPoll = false;
+    // Only older servers need a per-card resolve. A newer page or poll retires it.
+    if (!embedded) {
+      void resolveShareProjections(threadId, [target]).then(result => {
+        if (cancelled || heardPoll) return;
+        const match = result.ok && result.data.threadId === threadId ? answerFor(target, result.data.projections) : null;
+        const value = result.ok ? (match ? revocationFromResolved(match) : UNKNOWN) : threadRefusal(result.error) ?? UNKNOWN;
+        setAnswer({ source, value });
+      }).catch(() => {
+        if (!cancelled && !heardPoll) setAnswer({ source, value: UNKNOWN });
+      });
+    }
+    const unsubscribe = shareRevocationPoller.subscribe(threadId, target, value => {
+      if (cancelled) return;
+      heardPoll = true;
+      setAnswer({ source, value });
     });
-  }, [threadId, objectType, objectId, messageId]);
+    return () => { cancelled = true; unsubscribe(); };
+  }, [threadId, source]);
 
-  const heard = polled && polled.after === serverKey ? polled.value : null;
-  return heard ?? fromServer ?? value;
+  if (answer?.source === source) return answer.value;
+  return source.embedded ?? (source.target ? { state: 'loading', reason: null, resolved: null } : UNKNOWN);
 }
 
 /**

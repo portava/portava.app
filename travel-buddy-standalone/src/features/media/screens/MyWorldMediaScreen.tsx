@@ -21,9 +21,15 @@
  * Degrades cleanly (§33/§39): 404 / empty ⇒ clean empty state, never a throw.
  */
 import React, { useCallback, useMemo, useReducer } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { Search, X } from 'lucide-react-native';
-import { color, radius, space } from '../../../theme/tokens.ts';
+import { color } from '../../../theme/tokens.ts';
+import { corner, voice } from '../../../theme/brand.ts';
+import { CachedImage } from '../../../components/CachedImage.tsx';
+import { WordsShade } from '../../../components/media/WordsShade.tsx';
+import { observationClassLabel, relativeAgeLabel } from '../state/freshness.ts';
+import { spokenValue } from '../../../lib/spokenValue.ts';
+import { COLUMN, PHOTO_WORDS, PageHead, PartHead, RoundIcon, WorldChip, kit, useRoom } from '../components/worldKit.tsx';
 import type { PresentationMode } from '../types/mediaContext.ts';
 import type { MediaProjection } from '../types/media.ts';
 import type { MyWorldLibrary } from '../types/myWorld.ts';
@@ -41,7 +47,7 @@ import {
 } from '../state/myMediaStore.ts';
 import { clustersFromOwnMedia, type MediaMapCluster } from '../state/mediaMapStore.ts';
 import { MediaMapScreen } from './MediaMapScreen.tsx';
-import { MediaSearchScreen } from './MediaSearchScreen.tsx';
+import { MediaSearchScreen, type MediaSearchScreenProps } from './MediaSearchScreen.tsx';
 
 export interface MyWorldMediaScreenProps {
   mode: PresentationMode;
@@ -51,9 +57,12 @@ export interface MyWorldMediaScreenProps {
   /** Map mode: open one of your own places' perspectives (§14 Map entry). */
   onOpenCluster?: (cluster: MediaMapCluster) => void;
   onOpenPlace?: (placeId: string) => void;
+  onOpenGem?: MediaSearchScreenProps['onOpenGem'];
+  onOpenExperience?: MediaSearchScreenProps['onOpenExperience'];
+  onOpenPerson?: MediaSearchScreenProps['onOpenPerson'];
 }
 
-export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenCluster, onOpenPlace }: MyWorldMediaScreenProps) {
+export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenCluster, onOpenPlace, onOpenGem, onOpenExperience, onOpenPerson }: MyWorldMediaScreenProps) {
   const [my, dispatch] = useReducer(myMediaReducer, INITIAL_MY_MEDIA_STATE);
 
   const fetcher = useCallback((opts: { signal: AbortSignal }) => fetchMyWorld({ signal: opts.signal }), []);
@@ -76,144 +85,132 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
     return (
       <View style={styles.wrap}>
         <View style={styles.searchHeader}>
-          <Text style={styles.searchTitle}>Search my world</Text>
-          <Pressable
-            onPress={() => dispatch({ type: 'close_search' })}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Close search"
-            testID="my-world-search-close"
-          >
-            <X size={20} color={color.onInk} strokeWidth={2} />
-          </Pressable>
+          <Text style={styles.searchTitle} accessibilityRole="header">Search my world</Text>
+          <RoundIcon icon={X} onPress={() => dispatch({ type: 'close_search' })} accessibilityLabel="Close search" testID="my-world-search-close" />
         </View>
-        <MediaSearchScreen initialScope="me" fixedScope onOpenMedia={onOpenMedia} onOpenPlace={onOpenPlace} />
+        <MediaSearchScreen initialScope="me" fixedScope onOpenMedia={onOpenMedia} onOpenPlace={onOpenPlace} onOpenGem={onOpenGem} onOpenExperience={onOpenExperience} onOpenPerson={onOpenPerson} />
       </View>
     );
   }
 
-  return (
-    <View style={styles.wrap}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-        <Pressable
-          style={styles.searchChip}
-          onPress={() => dispatch({ type: 'open_search' })}
-          accessibilityRole="button"
-          accessibilityLabel="Search my world"
-          testID="my-world-search-open"
-        >
-          <Search size={14} color={color.onInk} strokeWidth={2.2} />
-          <Text style={styles.chipText}>Search my world</Text>
-        </Pressable>
-        {buckets.map((b) => {
-          const isActive = active?.key === b.key;
-          return (
-            <Pressable
-              key={b.key}
-              style={[styles.chip, isActive && styles.chipActive]}
-              onPress={() => dispatch({ type: 'select_bucket', key: b.key })}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isActive }}
-            >
-              <Text style={[styles.chipText, isActive && styles.chipTextActive]}>{b.label}</Text>
-              {b.count > 0 ? (
-                <Text style={[styles.chipCount, isActive && styles.chipTextActive]}>{b.count}</Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+  const search = (
+    <View style={kit.inset}><Pressable
+      style={({ pressed }) => [styles.search, pressed && kit.pressed]}
+      onPress={() => dispatch({ type: 'open_search' })}
+      accessibilityRole="button"
+      accessibilityLabel="Search my world"
+      testID="my-world-search-open"
+    >
+      <Search size={20} color={color.onInk} strokeWidth={2.3} />
+      <Text style={styles.searchText}>Search my world</Text>
+    </Pressable></View>
+  );
+  const chips = buckets.length > 0 ? (
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipBar} contentContainerStyle={kit.chips}>
+      {buckets.map((b) => (
+        <WorldChip key={b.key} title={b.label} count={b.count > 0 ? b.count : null} selected={active?.key === b.key}
+          onPress={() => dispatch({ type: 'select_bucket', key: b.key })} />
+      ))}
+    </ScrollView>
+  ) : null;
 
-      {mode === 'map' ? (
+  if (mode === 'map') {
+    return (
+      <View style={styles.wrap}>
+        <View style={styles.above}>{search}{chips}</View>
         <MediaMapScreen
           center={center}
           loadClusters={loadOwnClusters}
           reloadKey={state.data?.generatedAt ?? String(ownClusters.length)}
           title="My World"
           emptyTitle="Your world on the map"
-          emptyMessage="Places you capture gather here — by place, never a precise point. Your library and memory live in Grid and Timeline."
+          emptyMessage="Places you capture gather here by place, never as a precise point. Your library and memory live in Grid and Timeline."
           onOpenCluster={onOpenCluster}
         />
-      ) : state.status !== 'ready' || !state.data ? (
-        <LensStateView
+      </View>
+    );
+  }
+
+  if (state.status !== 'ready' || !state.data) {
+    return (
+      <ScrollView contentContainerStyle={kit.page} showsVerticalScrollIndicator={false}>
+        <PageHead title="My world" label="My World" max={92} />
+        {search}
+        <LensStateView inline
           status={state.status === 'idle' ? 'loading' : state.status}
-          title="Your world is waiting"
-          message="Media you capture and are tagged in will gather here as your travel history."
+          title={state.status === 'error' ? undefined : 'Your world is waiting'}
+          message={state.status === 'error' ? undefined : 'Media you capture and are tagged in will gather here as your travel history.'}
           onRetry={reload}
         />
-      ) : (
-        // Ready with content (empty ⇒ status 'empty' ⇒ handled above). Render the
-        // private §31 memory section first, then the selected bucket's Grid /
-        // Timeline. The memory section shows regardless of which bucket is active,
-        // and self-hides when there is nothing to remember.
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          {memory ? <MyWorldMemorySection memory={memory} /> : null}<FailedUploadsSection />
+      </ScrollView>
+    );
+  }
 
-          {mode === 'timeline' && media.length > 0 ? (
-            <Text style={styles.modeNote}>Newest first — your captures over time.</Text>
-          ) : null}
-
+  // Ready with content (empty ⇒ status 'empty' ⇒ handled above). The newest
+  // picture carries the page. The private §31 memory section comes before the
+  // library, shows regardless of which bucket is active, and self-hides when
+  // there is nothing to remember. The buckets stand right above what they choose.
+  const newest = (buckets.find((b) => b.key === 'all') ?? buckets[0])?.media.find((m) => m.thumbnailUrl) ?? null;
+  return (
+    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      {newest ? <Newest media={newest} onOpen={onOpenMedia} /> : <PageHead title="My world" label="My World" max={92} />}
+      {search}
+      <FailedUploadsSection />
+      {memory ? <MyWorldMemorySection memory={memory} /> : null}
+      <View>
+        <PartHead title="Your library" line={mode === 'timeline' && media.length > 0 ? 'Newest first: your captures over time.' : null} />
+        {chips}
+        <View style={styles.bucket}>
           {media.length > 0 ? (
             <PerspectiveMosaic media={media} onOpen={onOpenMedia} />
           ) : (
             <View style={styles.bucketEmpty}>
               <Text style={styles.placeholderTitle}>Nothing in {active?.label ?? 'this collection'} yet</Text>
-              <Text style={styles.placeholderBody}>
+              <Text style={kit.line}>
                 {active && active.count > 0
-                  ? `${active.label} lives in its own space — ${active.count} item${active.count === 1 ? '' : 's'} to open there.`
+                  ? `${active.label} lives in its own space, with ${active.count} item${active.count === 1 ? '' : 's'} to open there.`
                   : 'Pick another collection, or add media to fill this one.'}
               </Text>
             </View>
           )}
-        </ScrollView>
-      )}
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+/** The newest picture of the owner, with the headline on it. */
+function Newest({ media, onOpen }: { media: MediaProjection; onOpen?: (media: MediaProjection) => void }) {
+  const [room, onLayout] = useRoom(COLUMN), { height } = useWindowDimensions();
+  const age = media.freshnessLabel ?? relativeAgeLabel(media.ageMinutes);
+  return (
+    <View style={[styles.newest, { minHeight: Math.round(Math.max(340, Math.min(room * 1.12, height * 0.6))) }]} onLayout={onLayout}>
+      <Pressable disabled={!onOpen} onPress={onOpen ? () => onOpen(media) : undefined} style={({ pressed }) => [StyleSheet.absoluteFill, pressed && styles.dim]}
+        accessibilityRole="button" accessibilityLabel="Your newest perspective" accessibilityValue={spokenValue([media.mediaType === 'video' && 'Video', observationClassLabel(media.observationClass), age].filter(Boolean).join(', '))}>
+        {media.thumbnailUrl ? <CachedImage source={{ uri: media.thumbnailUrl }} style={styles.fill} resizeMode="cover" fallbackBg={color.mute} /> : null}
+      </Pressable>
+      <View pointerEvents="none" style={styles.newestWords}>
+        <WordsShade colors={PHOTO_WORDS} left={2000} right={2000} fade={150} />
+        <PageHead title="My world" label="My World" max={92} line={['Your newest', observationClassLabel(media.observationClass), age].filter(Boolean).join(' · ')} />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { flex: 1 },
-  chips: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: space.md,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(250,249,246,0.08)',
-  },
-  searchChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: space.md,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'rgba(250,249,246,0.24)',
-  },
-  chipActive: { backgroundColor: color.onInk },
-  chipText: { color: color.onInkMute, fontSize: 13, fontWeight: '700' },
-  chipTextActive: { color: color.ink },
-  chipCount: { color: color.faint, fontSize: 12, fontWeight: '700' },
-  content: { paddingVertical: space.sm, gap: space.md, paddingBottom: space.xxxl },
-  modeNote: { color: color.onInkMute, fontSize: 12, paddingHorizontal: space.lg },
-  bucketEmpty: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: space.xl,
-    paddingVertical: space.xxl,
-    gap: space.sm,
-  },
-  searchHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.xs,
-  },
-  searchTitle: { color: color.onInk, fontSize: 16, fontWeight: '800' },
-  placeholderTitle: { color: color.onInk, fontSize: 18, fontWeight: '800', textAlign: 'center' },
-  placeholderBody: { color: color.onInkMute, fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  above: { gap: 12, paddingBottom: 12 },
+  content: { ...kit.page, paddingTop: 0 },
+  chipBar: { flexGrow: 0, flexShrink: 0, width: '100%', maxWidth: COLUMN, alignSelf: 'center' },
+  bucket: { marginTop: 14 },
+  search: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, borderRadius: 28, backgroundColor: 'rgba(250,249,246,0.10)' },
+  searchText: { color: color.onInk, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.4 },
+  newest: { ...kit.column, overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: '#1B1B18', borderBottomLeftRadius: corner.card, borderBottomRightRadius: corner.card },
+  newestWords: { paddingBottom: 22 },
+  fill: { width: '100%', height: '100%' },
+  dim: { opacity: 0.88 },
+  bucketEmpty: { ...kit.inset, gap: 6, paddingVertical: 18 },
+  placeholderTitle: { ...voice.card, color: color.faint },
+  searchHeader: { ...kit.column, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 20, paddingRight: 12, paddingBottom: 4 },
+  searchTitle: { ...voice.section, color: color.onInk, flexShrink: 1 },
 });

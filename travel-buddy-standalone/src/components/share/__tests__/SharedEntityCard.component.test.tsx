@@ -11,7 +11,7 @@
  */
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { router } from 'expo-router';
 import { SharedEntityCard } from '../SharedEntityCard.tsx';
 import {
@@ -19,6 +19,8 @@ import {
   toShareableCompassRecommendation, toShareableStamp, appRouteFor,
 } from '../../../services/shareAdapters.ts';
 import type { ShareableEntity } from '../../../types/models.ts';
+import { color } from '../../../theme/tokens.ts';
+import { contrastOf } from '../../../theme/readableOn.ts';
 
 // NOTE: intentionally exhaustive — safe-area context reads native config
 // unavailable under Jest.
@@ -162,6 +164,15 @@ describe('surface variants', () => {
     expect(getByText('Add to Plan')).toBeTruthy();
   });
 
+  it('the words of my own card can be read on its dark ground, those of the others on their light one', async () => {
+    for (const [mine, ground] of [[true, color.deep], [false, color.paperRaised]] as const) {
+      const card = await render(<SharedEntityCard entity={trip} mine={mine} testID="c" />);
+      expect(StyleSheet.flatten(card.getByTestId('c').props.style).backgroundColor).toBe(ground);
+      const words = StyleSheet.flatten(card.getByText('Thailand 2026').props.style).color as string;
+      expect(contrastOf(words, ground)).toBeGreaterThanOrEqual(4.5);
+      await card.unmount();
+    }
+  });
   it.each([false, true])('`mine`=%s changes chrome but not preview content', async (mine) => {
     const { getByText } = await render(<SharedEntityCard entity={trip} mine={mine} testID="c" />);
     expect(getByText('Thailand 2026')).toBeTruthy();

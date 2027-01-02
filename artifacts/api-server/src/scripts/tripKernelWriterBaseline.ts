@@ -51,6 +51,8 @@
  *
  * WHICH OF THESE GO THROUGH THE KERNEL
  * ====================================
+ * Migration 4326 moves the five flag-off invitation responses (Requests and
+ * Trips) to one locked RPC. They still use the kernel with the flag enabled.
  * Fourteen files consult the kernel at all, and only when trip_kernel_enabled
  * is TRUE; with the flag FALSE (its seeded value) every `direct` count below
  * is live:
@@ -65,13 +67,12 @@
  *   routes/requests.ts   ALL 3 kernel-gated: accept (ACCEPT_INVITE), decline
  *                        (DECLINE_INVITE), cancel (REMOVE_PARTICIPANT).
  *
- *   routes/trips.ts      ALL 14 of its writes are kernel-gated (contract v2,
+ *   routes/trips.ts      All 12 direct writes are kernel-gated (contract v2,
  *                        migration 2450): 6 plan-item writes (ADD_PLAN,
  *                        UPDATE_PLAN/MOVE_PLAN/CONFIRM_PLAN/CANCEL_PLAN/
  *                        COMPLETE_ACTIVITY, REMOVE_PLAN x2, REORDER_PLAN x2),
  *                        trip create (CREATE_TRIP), trip patch (UPDATE_TRIP),
- *                        invite (INVITE_PARTICIPANT), accept (ACCEPT_INVITE),
- *                        decline (DECLINE_INVITE), add member
+ *                        invite (INVITE_PARTICIPANT), add member
  *                        (ADD_PARTICIPANT / SET_PARTICIPANT_ROLE), remove
  *                        member (REMOVE_PARTICIPANT).
  *   routes/routePlan.ts  its 1 write (route_stop_id link on accept) is
@@ -97,9 +98,9 @@
  *                        write CT-01 names. Safe because production has 0 rows in
  *                        both autopilot tables. This is the first entry to reach
  *                        direct: 0; every other file above still carries its twin.
- *   lib/visuals/service.ts  gated: finalizeVisual's trips.cover_url
- *                        -> SET_TRIP_COVER (system actor — a pipeline completing,
- *                        nobody asked at that moment), key visual:<job>.
+ *   lib/visuals/service.ts  gated: placeVisual's trips.cover_url
+ *                        -> SET_TRIP_COVER (system actor), key visual:<job> when a
+ *                        pipeline completes, visual-accept:<job>:<at> on acceptance.
  *   routes/airport.ts    ALL 3 gated: the layover mirror -> UPDATE_PLAN when the
  *                        mirror row exists, ADD_PLAN when not (crew, fresh key —
  *                        the mirror is not idempotent today either); POST
@@ -176,7 +177,7 @@
  *     entry below has read { direct: 1, ungated: 0 } since then; this header
  *     said otherwise until census-trips §91 (TR435's "one of the two is stale").
  *
- *   services/appeals/resolveAppeal.ts (0 of its 1)  the 'trip_membership' case
+ *   services/appeals/resolveAppeal.ts (none left)  the 'trip_membership' case
  *     used to UPDATE trip_members SET role='member' — a statement that matched
  *     0 rows for the DELETED member an appeal is about, and changed nothing on
  *     a row already 'member'. It is GONE (census-trips §91, 2026-10-11): an
@@ -189,9 +190,9 @@
  *     unapplied (TRIP_COMMAND_UNKNOWN_TYPE), nothing is written and the appeal
  *     is held under_review. That is why the file's direct count fell to 1 (the
  *     'trip' case's flag-off twin) rather than staying at 2 with a marker.
- *     Its sibling 'trip' case was gated in the fifth pass: UPDATE_TRIP
- *     { status: 'planning' } with the appellant as actor, whose `owner`
- *     capability is exactly the legacy statement's `.eq("owner_id", appellant_id)`.
+ *     Its sibling 'trip' case was gated in the fifth pass as UPDATE_TRIP
+ *     { status: 'planning' }. It writes nothing any more, on either path: no
+ *     moderation changes a trip's state, so there was none to give back.
  */
 
 /** The Trip aggregate's own rows (Trips spec §2.2). */
@@ -249,20 +250,20 @@ export interface WriterBaseline {
 export const TRIP_KERNEL_DIRECT_WRITERS: Record<string, WriterBaseline> = {
   "compass/CompassAutopilotEngine.ts":     { direct: 0, ungated: 0 }, // KERNEL-ONLY (sixth pass, census-compass CT-01): the legacy twin is GONE — flag off => the confirm refuses and the proposal stays pending. Kept listed at 0 so a new direct write here fails the check as a re-introduction, not as a first offence.
   "server/trips/projectionWorkers/tripReminderScheduler.ts":          { direct: 3, ungated: 0, nonAggregate: 3 }, // DECLARED NON-AGGREGATE per column (fifth pass): reminder_sent_at / reminder_retry_count / reminder_delivered_at
-  "lib/visuals/service.ts":                { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): finalizeVisual cover_url -> SET_TRIP_COVER (system)
+  "lib/visuals/service.ts":                { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): placeVisual cover_url -> SET_TRIP_COVER (system)
   "routes/admin.ts":                       { direct: 3, ungated: 0, nonAggregate: 1 }, // 2 x visibility hide KERNEL-GATED (fourth pass) -> ADMIN_HIDE_TRIP (admin); 1 x reminder reset DECLARED NON-AGGREGATE per column (fifth pass)
   "routes/airport.ts":                     { direct: 3, ungated: 0 }, // ALL KERNEL-GATED (fourth pass): mirror -> UPDATE_PLAN / ADD_PLAN; session plan -> ADD_PLAN (crew)
   "routes/compass.ts":                     { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): proposal confirm -> ADD_PLAN (crew)
   "routes/events.ts":                      { direct: 1, ungated: 0 }, // KERNEL-GATED (sixth pass): add-event-to-trip trip_plan_items INSERT -> ADD_PLAN (crew, actor = caller, idempotency key event-to-trip:<trip>:<event> so a double-tap replays)
   "routes/hiddenGems.ts":                  { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): -> ADD_PLAN (crew); needs 2590 for added_by/description/city/country
   "routes/plan.ts":                        { direct: 2, ungated: 0 }, // BOTH KERNEL-GATED (fourth pass): meetup / place add-to-trip-plan -> ADD_PLAN (crew)
-  "routes/requests.ts":                    { direct: 3, ungated: 0 }, // ALL KERNEL-GATED (contract v2): accept -> ACCEPT_INVITE; decline -> DECLINE_INVITE; cancel -> REMOVE_PARTICIPANT
+  "routes/requests.ts":                    { direct: 0, ungated: 0 }, // ALL KERNEL-GATED (contract v2): accept -> ACCEPT_INVITE; decline -> DECLINE_INVITE; cancel -> REMOVE_PARTICIPANT
   "routes/routePlan.ts":                   { direct: 1, ungated: 0 }, // KERNEL-GATED (legacy path kept for flag-off / detached plans)
   "routes/telegraphChat.ts":               { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): suggestion add-to-plan -> ADD_PLAN (crew)
   "routes/tripReservations.ts":            { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): confirm + addToPlan -> ADD_PLAN (crew)
   "routes/trips-expansion.ts":             { direct: 7, ungated: 0 }, // ALL KERNEL-GATED: settings -> UPDATE_TRIP; cancel/complete/archive/delete -> CANCEL_TRIP/COMPLETE_TRIP/ARCHIVE_TRIP x2; join approve -> ADD_PARTICIPANT / SET_PARTICIPANT_ROLE (host, 2500); invite-link join -> JOIN_VIA_LINK (link_holder, 2500)
-  "routes/trips.ts":                       { direct: 14, ungated: 0 }, // ALL KERNEL-GATED (contract v2)
-  "services/appeals/resolveAppeal.ts":     { direct: 1, ungated: 0 }, // 'trip' KERNEL-GATED (fifth pass) -> UPDATE_TRIP { status: planning } (owner = the appellant, key appeal:<id>:trip); 'trip_membership' has NO direct write since census-trips §91 (was direct: 2, ungated: 1 until then): ADMIN_RESTORE_PARTICIPANT only (see header)
+  "routes/trips.ts":                       { direct: 12, ungated: 0 }, // ALL KERNEL-GATED (contract v2)
+  "services/appeals/resolveAppeal.ts":     { direct: 0, ungated: 0 }, // NO direct write: 'trip' changes nothing on the trip (it wrote status = planning over every state); 'trip_membership' goes through ADMIN_RESTORE_PARTICIPANT only (see header). Kept listed at 0 so a new direct write here fails the check
   "services/contentTranslation.ts":        { direct: 1, ungated: 0, nonAggregate: 1 }, // single-quoted .from('trips') — DECLARED NON-AGGREGATE per column (fifth pass): original_language
   "services/hiddenGems/HiddenGemService.ts": { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): submitGem trip attach -> ADD_PLAN (crew); needs 2590
 };

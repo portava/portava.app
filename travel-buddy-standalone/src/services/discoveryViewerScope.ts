@@ -152,6 +152,13 @@ export function isCurrentDiscoveryScope(scope: DiscoveryScope | null | undefined
   return !!scope && scope.viewer === _viewer && scope.epoch === _epoch;
 }
 
+// For a pending request, validate the token against the captured audience.
+// Never move the device's active viewer to match a late token refresh.
+export function isCurrentDiscoveryRequest(scope: DiscoveryScope, token: string | null): boolean {
+  return isCurrentDiscoveryScope(scope)
+    && (scope.viewer === undefined || !token || viewerKeyForToken(token) === scope.viewer);
+}
+
 /** Is the lease's viewer still the viewer? (Epoch aside — see the file header.) */
 export function isLeaseViewerCurrent(lease: DiscoveryLease): boolean {
   return lease.scope.viewer === _viewer;

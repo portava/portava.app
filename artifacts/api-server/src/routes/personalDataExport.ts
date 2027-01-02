@@ -14,7 +14,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 import { buildPersonalDataExport, ExportReadError } from "../lib/personalDataExport.js";
 
-/** Building the file reads ~40 tables; five an hour is plenty for one person. */
+/** Building the file reads ~50 tables; five an hour is plenty for one person. */
 export const EXPORT_HOURLY_LIMIT = 5;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -37,7 +37,7 @@ router.get("/me/export", asyncHandler(async (req: Request, res: Response) => {
     const file = await buildPersonalDataExport(sc, auth.user.id);
     const day = file.generatedAt.slice(0, 10);
     res.setHeader("Cache-Control", "private, no-store");
-    res.setHeader("Content-Disposition", `attachment; filename="portava-data-${day}.json"`);
+    res.setHeader("Content-Disposition", `attachment; filename="rumazi-data-${day}.json"`);
     res.json(file);
   } catch (err) {
     const section = err instanceof ExportReadError ? err.section : "unknown";

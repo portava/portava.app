@@ -1,28 +1,30 @@
-import React, { useState } from 'react';
+import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { Avatar } from '../ui/Avatar.tsx';
-import { MessageCircle, MoreHorizontal } from 'lucide-react-native';
+import { Clock, MessageCircle, MoreHorizontal } from 'lucide-react-native';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import { router } from 'expo-router';
 import type { CircleMember } from '../../services/circle.ts';
 import { blockUser } from '../../services/blocks.ts';
-import { reportContent } from '../../services/reports.ts';
-import { openDirectThread } from '../../services/messaging.ts';
-import { color, radius, type as t, dot } from '../../theme/tokens.ts';
-import { errorCopy } from '../../lib/errorCopy.ts';
+import { reportContent } from '../../services/reports.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
+import { openDirectThread } from '../../services/messaging.ts'; import { chatNotOpened } from '../../features/telegraph/sharing/chatNotOpened.ts';
+import { color, dot } from '../../theme/tokens.ts'; import { brand } from '../../theme/brand.ts'; import { circle, EDGE } from './circleLook.ts';
+import { errorCopy } from '../../lib/errorCopy.ts'; import { handleUnderName, primaryIdentityText } from '../../lib/displayIdentity.ts';
 
-const STATUS_CONFIG: Record<string, { label: string; bg: string; textColor: string }> = {
-  active:     { label: 'Available',   bg: '#E8F5E9', textColor: '#2E7D32' },
-  arrived:    { label: 'Checked in',  bg: '#E3F2FD', textColor: '#1565C0' },
-  with_group: { label: 'With group',  bg: '#E0F2F1', textColor: '#00695C' },
-  leaving:    { label: 'Leaving',     bg: '#FFF3E0', textColor: '#E65100' },
-  safe:       { label: 'Safe',        bg: '#E8F5E9', textColor: '#2E7D32' },
-  paused:     { label: 'Paused',      bg: '#F5F5F5', textColor: '#9E9E9E' },
-  offline:    { label: 'Offline',     bg: '#F5F5F5', textColor: '#9E9E9E' },
-  unknown:    { label: 'Not sharing', bg: '#F5F5F5', textColor: '#9E9E9E' },
+/** Teal: they are there now. Ink: they said so, and are on the way out. Quiet: nobody can see them, or it is old news. */
+const HERE = color.deep, OUT = brand.ink, QUIET = brand.secondary;
+const STATUS_CONFIG: Record<string, { label: string; tone: string }> = {
+  active:     { label: 'Available',   tone: HERE },
+  arrived:    { label: 'Checked in',  tone: HERE },
+  with_group: { label: 'With group',  tone: HERE },
+  leaving:    { label: 'Leaving',     tone: OUT },
+  safe:       { label: 'Safe',        tone: HERE },
+  paused:     { label: 'Paused',      tone: QUIET },
+  offline:    { label: 'Offline',     tone: QUIET },
+  unknown:    { label: 'Not sharing', tone: QUIET },
 };
 
-const STALE_CHIP = { label: 'Stale', bg: '#FFF8E1', textColor: '#FF8F00' };
+const STALE_CHIP = { label: 'Stale', tone: QUIET };
 
 interface Props {
   member: CircleMember;
@@ -34,13 +36,13 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
   const [messaging, setMessaging] = useState(false);
 
   if (hidden) return null;
-
-  // Stale overrides the status chip with an amber "Stale" indicator
+  const who = primaryIdentityText(member);
+  // Stale overrides the status with a quiet "Stale"
   const statusCfg = member.isStale
     ? STALE_CHIP
     : member.presenceAbsent
     ? STATUS_CONFIG['unknown']
-    : STATUS_CONFIG[member.status] ?? null;
+    : STATUS_CONFIG[member.status ?? ''] ?? null; // a call for help comes without a status: no chip
 
   // Visibility-aware location label
   let locationLabel: string | null = null;
@@ -63,15 +65,15 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       if (res.ok && res.data) {
         const params = new URLSearchParams({
           threadType: 'direct',
-          title: member.displayName || member.username,
+          title: who,
           otherUserId: member.userId,
         });
         router.push(`/messages/${res.data.threadId}?${params.toString()}` as any);
       } else {
-        Alert.alert('Cannot open chat', res.message ?? 'Something went wrong. Please try again.');
+        showAlert('Cannot open chat', chatNotOpened(res));
       }
     } catch {
-      Alert.alert('Cannot open chat', 'Network error. Please try again.');
+      showAlert('Cannot open chat', 'Network error. Please try again.');
     } finally {
       setMessaging(false);
     }
@@ -79,17 +81,23 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
 
   function handleBlock() {
     Alert.alert(
-      `Block ${member.displayName || member.username}?`,
+      `Block ${who}?`,
       'They won\'t be able to message you or see your content.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Block',
           style: 'destructive',
-          onPress: async () => {
-            await blockUser(member.userId);
-            setHidden(true);
-          },
+          onPress: forThisAccount(async () => {
+            const fallback = 'Check your blocked accounts before trying again.';
+            try {
+              const result = await blockUser(member.userId);
+              if (result.ok) setHidden(true);
+              else showAlert('Block not confirmed', errorCopy(result.error, fallback));
+            } catch {
+              showAlert('Block not confirmed', fallback);
+            }
+          }),
         },
       ],
     );
@@ -102,82 +110,92 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       reason_code: reason,
     });
     if (res.ok) {
-      Alert.alert('Report sent', 'Thanks — our safety team will review it.');
+      showAlert('Report sent', 'Thanks. Our safety team will review it.');
     } else {
-      Alert.alert('Could not send report', errorCopy(res.error, 'Please try again.'));
+      showAlert('Could not send report', errorCopy(res.error, 'Please try again.'));
     }
   }
 
   function handleOverflow() {
-    Alert.alert(member.displayName || member.username, undefined, [
+    Alert.alert(who, undefined, [
       { text: 'View profile', onPress: handleProfile },
       { text: 'Hide from my Circle', onPress: () => setHidden(true) },
       {
         text: 'Report',
-        onPress: () => {
+        onPress: forThisAccount(() => {
           // Inline reason picker → real moderation report (no /report route exists).
           Alert.alert('Report this traveler', 'Why are you reporting them?', [
-            { text: 'Harassment', onPress: () => submitUserReport('harassment') },
-            { text: 'Spam', onPress: () => submitUserReport('spam') },
-            { text: 'Something else', onPress: () => submitUserReport('other') },
+            { text: 'Harassment', onPress: forThisAccount(() => submitUserReport('harassment')) },
+            { text: 'Spam', onPress: forThisAccount(() => submitUserReport('spam')) },
+            { text: 'Something else', onPress: forThisAccount(() => submitUserReport('other')) },
             { text: 'Cancel', style: 'cancel' },
           ]);
-        },
+        }),
       },
-      { text: 'Block', style: 'destructive', onPress: handleBlock },
+      { text: 'Block', style: 'destructive', onPress: forThisAccount(handleBlock) },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
 
+  const handle = handleUnderName(member);
   return (
     <View style={[s.row, isViewerRow && s.viewerRow]}>
-      <Pressable onPress={handleProfile}>
+      <Pressable accessibilityRole={member.canViewProfile || isViewerRow ? 'button' : undefined} onPress={handleProfile} style={({ pressed }) => pressed && (member.canViewProfile || isViewerRow) && circle.pressed}>
         <View style={s.avatarWrap}>
-          <Avatar uri={member.avatarUrl} name={member.displayName || member.username} size={44} />
-          {member.isStale && <View style={s.staleDot} />}
+          <Avatar uri={member.avatarUrl} name={who} size={56} />
+          {member.isStale && <View style={[s.staleDot, isViewerRow && { borderColor: brand.soft }]} />}
         </View>
       </Pressable>
 
       <View style={s.info}>
         <View style={s.nameRow}>
-          <Text style={s.displayName} numberOfLines={1}>
-            {member.displayName || member.username}
+          <Text style={circle.name} numberOfLines={1}>
+            {who}
           </Text>
           {member.verified ? <VerifiedStamp size="sm" /> : null}
           {isViewerRow && <Text style={s.youBadge}> (you)</Text>}
-          {statusCfg && (
-            <View style={[s.chip, { backgroundColor: statusCfg.bg }]}>
-              <Text style={[s.chipText, { color: statusCfg.textColor }]}>{statusCfg.label}</Text>
-            </View>
-          )}
         </View>
 
-        {member.username ? (
-          <Text style={s.username} numberOfLines={1}>@{member.username}</Text>
+        {statusCfg || locationLabel ? (
+          <View style={s.where}>
+            {statusCfg && (
+              <View style={circle.state}>
+                <View style={[circle.stateMark, { backgroundColor: statusCfg.tone }]} />
+                <Text style={[circle.stateText, { color: statusCfg.tone }]}>{statusCfg.label}</Text>
+              </View>
+            )}
+            {locationLabel ? (
+              <Text style={s.locationLabel} numberOfLines={1}>{locationLabel}</Text>
+            ) : null}
+          </View>
         ) : null}
 
-        {locationLabel ? (
-          <Text style={s.locationLabel} numberOfLines={1}>{locationLabel}</Text>
+        {handle || !member.presenceAbsent ? (
+          <View style={s.under}>
+            {handle ? (
+              <Text style={circle.handle} numberOfLines={1}>{handle}</Text>
+            ) : null}
+            {!member.presenceAbsent && (
+              <View style={s.fresh}>
+                {member.isStale ? <Clock size={14} strokeWidth={2.3} color={brand.ink} aria-hidden /> : null}
+                <Text style={[circle.handle, member.isStale && s.freshStale]}>{member.freshnessLabel}</Text>
+              </View>
+            )}
+          </View>
         ) : null}
-
-        {!member.presenceAbsent && (
-          <Text style={[s.freshness, member.isStale && s.freshStale]}>
-            {member.isStale ? '⚠ ' : ''}{member.freshnessLabel}
-          </Text>
-        )}
       </View>
 
       {!isViewerRow && (
         <View style={s.actions}>
           {member.canMessage && (
-            <Pressable style={s.actionBtn} onPress={handleMessage} disabled={messaging} hitSlop={8}>
+            <Pressable style={({ pressed }) => [circle.round, pressed && circle.pressed]} accessibilityRole="button" accessibilityLabel={`Message ${who}`} accessibilityState={{ busy: messaging }} onPress={handleMessage} disabled={messaging}>
               {messaging
-                ? <ActivityIndicator size="small" color={color.signal} />
-                : <MessageCircle size={18} color={color.signal} />}
+                ? <ActivityIndicator size="small" color={brand.ink} />
+                : <MessageCircle size={20} strokeWidth={2.2} color={brand.ink} />}
             </Pressable>
           )}
-          <Pressable style={s.actionBtn} onPress={handleOverflow} hitSlop={8}>
-            <MoreHorizontal size={18} color={color.mute} />
+          <Pressable style={({ pressed }) => [s.more, pressed && circle.pressed]} accessibilityRole="button" accessibilityLabel={`More actions for ${who}`} onPress={handleOverflow} hitSlop={{ top: 0, bottom: 0, left: 2, right: 8 }}>
+            <MoreHorizontal size={22} strokeWidth={2.2} color={brand.secondary} />
           </Pressable>
         </View>
       )}
@@ -186,45 +204,28 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
 }
 
 const s = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    backgroundColor: '#fff',
-  },
-  viewerRow: {
-    backgroundColor: '#F8F9FF',
-    borderRadius: radius.md,
-    marginHorizontal: 16,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: '#E8EAFF',
-  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11, paddingLeft: EDGE, paddingRight: 12 },
+  viewerRow: { paddingVertical: 0, paddingLeft: 0, paddingRight: 0 },
   avatarWrap: { position: 'relative' },
   staleDot: {
     position: 'absolute',
-    bottom: 0,
-    right: 0,
+    bottom: 1,
+    right: 1,
     width: dot.s12,
     height: dot.s12,
     borderRadius: dot.s12 / 2,
-    backgroundColor: '#FF8F00',
+    backgroundColor: '#9A9BA3',
     borderWidth: 2,
-    borderColor: '#fff',
+    borderColor: brand.paper,
   },
-  info: { flex: 1, gap: 2 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  displayName: { ...t.body, fontWeight: '600', color: color.ink, flexShrink: 1 },
-  youBadge: { ...t.small, color: color.mute },
-  chip: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 20 },
-  chipText: { fontSize: 11, fontWeight: '600' },
-  username: { ...t.small, color: color.faint },
-  locationLabel: { ...t.small, color: color.mute },
-  freshness: { ...t.small, color: color.faint },
-  freshStale: { color: '#FF8F00' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  actionBtn: { padding: 6 },
+  info: { flex: 1, minWidth: 0, gap: 1 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  youBadge: circle.small,
+  where: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 8 },
+  locationLabel: { ...circle.small, color: brand.ink, flexShrink: 1 },
+  under: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10 },
+  fresh: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  freshStale: { color: brand.ink, fontWeight: '600' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  more: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

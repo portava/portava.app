@@ -7,28 +7,12 @@
  * post you opened a profile from went on talking under the profile. Players
  * fold this into whether they play.
  *
- * Starts true, so a component rendered outside a navigator (a test, a web
- * render with no screen around it) behaves exactly as before. State is only
- * set when it CHANGES (the ref), so a focus callback run during render — as
- * some component tests' useFocusEffect stand-ins do — never loops.
+ * True outside a navigator (a test, a web render with no screen around it).
+ * Not built on useFocusEffect: that says nothing on a screen that is covered
+ * while it is drawn for the first time, and the answer would stay true.
  */
-import { useCallback, useRef, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { useOnScreen } from './useIsOnScreen.ts';
 
 export function useScreenFocused(): boolean {
-  const [focused, setFocused] = useState(true);
-  const focusedRef = useRef(true);
-  useFocusEffect(
-    useCallback(() => {
-      if (!focusedRef.current) {
-        focusedRef.current = true;
-        setFocused(true);
-      }
-      return () => {
-        focusedRef.current = false;
-        setFocused(false);
-      };
-    }, []),
-  );
-  return focused;
+  return useOnScreen();
 }

@@ -21,7 +21,7 @@ import { planPostMediaUploads } from "../lib/media/storageBackedPostMedia.js";
 import { z } from "zod";
 import { sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { ensurePlaceDay, isEligiblePlaceDayPost } from "../lib/places/placeDays.js";
+import { ensurePlaceDay, isEligiblePlaceDayPost } from "../lib/places/placeDays.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; import { appMediaRef } from "../lib/postSchemas.js"; // census-media MD269 (a), lead ruling D-82; verifier N3 (admin media refs validated like every post's)
 
 const router = Router();
@@ -310,7 +310,7 @@ router.patch("/admin/portava/posts/:id", asyncHandler(async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-
+  if (p.visibility !== undefined || p.scheduledAt !== undefined) await syncPostPlace(sc, id); // who may see the post, or whether it is out, changed: its place joins the shared list or leaves it (lib/places/postPlace)
   if (
     patch.post_status === "published" &&
     (data as any)?.canonical_place_id &&
@@ -381,7 +381,7 @@ router.delete("/admin/portava/posts/:id", asyncHandler(async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-
+  await syncPostPlace(sc, id); // the place only this post had added goes with it
   res.status(204).end();
 }));
 

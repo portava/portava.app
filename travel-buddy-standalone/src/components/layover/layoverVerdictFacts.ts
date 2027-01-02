@@ -50,7 +50,7 @@ export interface VerdictCopy {
 export const VERDICT_COPY: Record<LeaveVerdict, VerdictCopy> = {
   yes:              { label: 'Yes — you have time',              badge: 'You can go out',     tone: 'affirm' },
   tight:            { label: 'Tight — stay close',               badge: 'Tight — stay close', tone: 'caution' },
-  no:               { label: 'No — stay airside',                badge: 'Airport only',       tone: 'refuse' },
+  no:               { label: 'No — stay in the airport',                badge: 'Airport only',       tone: 'refuse' },
   // Not a time verdict. The clock allows the trip; what we could not confirm is
   // that this passport may enter this country. Cautionary rather than a
   // refusal, because it is an unknown and not a no.
@@ -80,6 +80,27 @@ function isLeaveVerdict(v: unknown): v is LeaveVerdict {
 /** The verdict as `CanILeaveCard` draws it. Never `affirm` for anything but `yes`. */
 export function describeVerdict(verdict: unknown): VerdictCopy {
   return isLeaveVerdict(verdict) ? VERDICT_COPY[verdict] : UNKNOWN_VERDICT_COPY;
+}
+
+/** The tiers whose words keep a traveller inside: they hold whatever the verdict is. */
+const STAYING_TIERS: ReadonlySet<unknown> = new Set(['too_short', 'airport_only']);
+
+const HELD_BLURB: Record<Exclude<LeaveVerdict, 'yes'>, string> = {
+  tight:            'There may be time for one thing close by. Any delay could make you miss your flight.',
+  no:               'The clock leaves room for a trip out, but you should stay in. The answer below says why.',
+  entry_unverified: 'The clock leaves room for a trip out. First make sure that you may enter this country.',
+  stay_airside:     "You chose to stay at the airport — here's how to make the most of it.",
+};
+
+/**
+ * The chip and the line at the top of the page. The server names the tier from the clock alone ("You can make one
+ * focused trip out"), so it stood above "No — stay airside". A tier's words may send a traveller out only when the
+ * verdict does; otherwise the verdict speaks here too. `held`: the tier's own words were not used.
+ */
+export function describeTier(tier: unknown, words: { label: string; blurb: string }, verdict: unknown): { label: string; blurb: string; held: boolean } {
+  if (STAYING_TIERS.has(tier) || verdict === 'yes' || (verdict === 'tight' && tier === 'quick_city')) return { ...words, held: false };
+  const { badge } = describeVerdict(verdict);
+  return { label: badge, blurb: own(HELD_BLURB, verdict) ?? 'Check the answer below before you leave the airport.', held: true };
 }
 
 export type LandsideBadgeTone = 'ask' | 'closed' | 'open' | 'caution' | 'return' | 'done' | 'unknown';
@@ -169,7 +190,7 @@ export function describeLandsideBadge(input: {
 /** Why a plan that leaves the airport is not a plain "fits". One sentence per caution. */
 const CAUTION_COPY: Record<string, string> = {
   entry_unconfirmed: 'we could not confirm that your passport lets you into this country',
-  tight_window: 'your window is tight — any delay could make you miss your flight',
+  tight_window: 'your time is tight — any delay could make you miss your flight',
 };
 
 /** The server's cautions as sentences, in its order. An untaught caution is shown as its own code. */

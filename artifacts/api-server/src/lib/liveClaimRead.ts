@@ -29,7 +29,7 @@
  * substitutes a historical pattern for an observation — that distinction is what
  * SOURCE_CLASSES and mayRenderAsLive() exist to protect.
  */
-import { isFlagEnabled, isKillSwitchEngaged } from "./featureFlags.js";
+import { isFlagEnabled, isKillSwitchEngaged, readFlagState } from "./featureFlags.js";
 import {
   confidenceBand,
   mayRenderAsLive,
@@ -47,9 +47,9 @@ import {
   normalizeConflictState,
   capForConflict,
   conflictBlock,
-  type ConflictState,
-  type ConflictBlock,
+  type ConflictState, type ConflictBlock,
 } from "./intelConflict.js";
+import { patternWindowPassed, publishedConfidence } from "./intelPatternLearning.js";
 
 export interface LiveClaim {
   /** Snapshot id — the provenance reference the "why" surface points at. */
@@ -231,10 +231,10 @@ export function toLiveClaimEnvelope(c: LiveClaim): LiveClaimEnvelope {
 let _promotedScopeCache: { at: number; rows: PromotedScopeRow[] } | null = null;
 const PROMOTED_SCOPE_TTL_MS = 30_000;
 
-interface PromotedScopeRow { scope_key: string; expires_at?: string | null; withdrawn_at?: string | null }
+interface PromotedScopeRow { scope_key: string; promoted_at?: string | null; expires_at?: string | null; withdrawn_at?: string | null; /** Read without 2430's columns: whether and when it ended is not known. */ endUnknown?: boolean }
 
 /** The allowlist projection (2430 columns included — the read path must see them). */
-export const PROMOTED_SCOPE_COLUMNS = "scope_key, expires_at, withdrawn_at";
+export const PROMOTED_SCOPE_COLUMNS = "scope_key, promoted_at, expires_at, withdrawn_at";
 /** The same projection for a schema predating migration 2430. */
 export const PROMOTED_SCOPE_COLUMNS_PRE_2430 = "scope_key";
 
@@ -249,36 +249,36 @@ export function isPromotedScopeActive(row: PromotedScopeRow, nowMs: number): boo
   return true;
 }
 
-async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | null> {  // census-discovery §94 (§79 F2): null = the allowlist could NOT be read, which is not "nothing promoted"
-  const t = now.getTime();
-  const activeKeys = (rows: PromotedScopeRow[]) =>
-    new Set(rows.filter((r) => isPromotedScopeActive(r, t)).map((r) => String(r.scope_key)));
-  if (_promotedScopeCache && t - _promotedScopeCache.at < PROMOTED_SCOPE_TTL_MS) {
-    return activeKeys(_promotedScopeCache.rows);
+async function loadPromotedScopeRows(sc: any, now: Date): Promise<PromotedScopeRow[] | null> {  // census-discovery §94 (§79 F2): null = the allowlist could NOT be read, which is not "nothing promoted"
+  const t = Date.now(); // real time, not `now`: that may be a moment somebody asks about, and tomorrow's would keep this memory until then
+  // Forgotten while this read was under way: its answer may be older than the withdrawal, so it is not kept.
+  const begun = _timesForgotten;
+  if (_promotedScopeCache && t >= _promotedScopeCache.at && t - _promotedScopeCache.at < PROMOTED_SCOPE_TTL_MS) {
+    return _promotedScopeCache.rows;
   }
   try {
-    let { data, error } = await sc.from("intel_live_promoted_scopes").select(PROMOTED_SCOPE_COLUMNS);
+    let { data, error } = await sc.from("intel_live_promoted_scopes").select(PROMOTED_SCOPE_COLUMNS), endUnknown = false;
     if (error && isUndefinedColumnError(error)) {
       // 2430 not applied here: no row can carry a horizon or a withdrawal, so
       // the pre-2430 projection is the honest read and the behaviour is 2179's.
       logger.warn({ err: error }, "liveClaimRead: promoted-scope expiry columns not present; reading without them");
-      ({ data, error } = await sc.from("intel_live_promoted_scopes").select(PROMOTED_SCOPE_COLUMNS_PRE_2430));
+      ({ data, error } = await sc.from("intel_live_promoted_scopes").select(PROMOTED_SCOPE_COLUMNS_PRE_2430)); endUnknown = true;
     }
     if (error || !data) return null; // fail-closed (nothing serves) and visible to the caller; do not cache an error
     const rows = ((data as any[]) ?? []).map((r) => ({
-      scope_key: String(r.scope_key),
+      scope_key: String(r.scope_key), promoted_at: r.promoted_at ?? null,
       expires_at: r.expires_at ?? null,
-      withdrawn_at: r.withdrawn_at ?? null,
+      withdrawn_at: r.withdrawn_at ?? null, ...(endUnknown ? { endUnknown } : {}),
     }));
-    _promotedScopeCache = { at: t, rows };
-    return activeKeys(rows);
+    if (begun === _timesForgotten) _promotedScopeCache = { at: t, rows };
+    return rows;
   } catch {
     return null;
   }
 }
 
 /** Test hook — clears the promoted-scope allowlist cache. */
-export function _clearPromotedScopeCache(): void { _promotedScopeCache = null; }
+export function _clearPromotedScopeCache(): void { forgetReleasedScopes(); }
 
 /**
  * The GLOBAL Live-label gates: the flag dependency chain, the emergency kill
@@ -315,6 +315,21 @@ export async function liveLabelsServable(sc: any): Promise<boolean> {
   if (await isKillSwitchEngaged(sc, "disable_intel_live_labels")) return false;
   if (!(await isFlagEnabled(sc, "intel_limited_live"))) return false;
   return true;
+}
+
+/**
+ * The same gates in three states, for a reader that must not take "could not be read" for "off": the one that asks where
+ * a dangerous crowd was reported. `liveLabelsServable` stays the answer to whether anything may be shown. The stop has
+ * two states only, as everywhere: one that cannot be read, while the other switches can, counts as pulled.
+ */
+export async function liveLabelsState(sc: any): Promise<"on" | "off" | "unknown"> {
+  const states = [
+    await readFlagState(sc, "intel_live_label_crowd"), await readFlagState(sc, "intel_claim_projection_crowd"),
+    await readFlagState(sc, "intel_capture_quick_signal"), await readFlagState(sc, "intel_limited_live"),
+  ];
+  if (states.includes("off")) return "off";
+  if (states.includes("unknown")) return "unknown";
+  return (await isKillSwitchEngaged(sc, "disable_intel_live_labels")) ? "off" : "on";
 }
 
 /** The snapshot projection. `source_class` (2279) is REQUIRED, not optional —
@@ -517,7 +532,7 @@ export async function readTypicalPatterns(
   try {
     let q = sc
       .from("intel_historical_patterns")
-      .select("id, zone_id, claim_family, pattern_kind, time_band, dow, value_json, confidence, cohort_size, distinct_contributors, window_days, is_invalidation, computed_at")
+      .select("id, zone_id, claim_family, pattern_kind, time_band, dow, value_json, confidence, distinct_contributors, window_days, is_invalidation, computed_at")
       .eq("subject_id", subjectId)
       .eq("time_band", timeBand)
       .eq("dow", dow)
@@ -546,7 +561,7 @@ export async function readTypicalPatterns(
       // privacy_eligible, which is meetsKAnonymity(distinctActors,
       // PRIVACY_THRESHOLD_V1.minUniqueActors) plus the group clauses. This rung
       // had NO actor floor at all: the DB's Table-19 minimums count independent
-      // VISITS and DATES, and 'typical_crowd_by_weekday_hour' sets
+      // VISITS and DATES, and until now 'typical_crowd_by_weekday_hour' set
       // minContributors to 0 (lib/intelPatternLearning.PATTERN_MINIMUMS), so
       // eight visits by ONE person across four dates satisfied the CHECK and
       // served — a one-person routine, published with a cohort badge.
@@ -558,8 +573,8 @@ export async function readTypicalPatterns(
       // reads as 0 and is withheld.
       const distinctContributors = typeof row.distinct_contributors === "number" ? row.distinct_contributors : 0;
       if (!meetsKAnonymity(distinctContributors, PRIVACY_THRESHOLD_V1.minUniqueActors)) continue;
-
-      const confidence = typeof row.confidence === "number" ? row.confidence : null;
+      if (patternWindowPassed(row, now.getTime())) continue; // nothing in its window is left to describe
+      const confidence = publishedConfidence(row.confidence);
       const computedAt = String(row.computed_at);
       const windowDays = typeof row.window_days === "number" ? row.window_days : 0;
       const validUntil = new Date(Date.parse(computedAt) + windowDays * 24 * 60 * 60 * 1000).toISOString();
@@ -573,10 +588,10 @@ export async function readTypicalPatterns(
         sourceClass: "historical_pattern",
         // A pattern is a cohort aggregate over many independent contributors, so a
         // cohort badge is honest (mayCountAsConsensus true) — but only above the
-        // k-floor checked above, which is what makes "many" true at all. The exact
-        // count stays withheld; only the coarse bucket leaves.
+        // k-floor checked above, which is what makes "many" true at all. The bucket is
+        // of PEOPLE, not of visits. The exact count stays withheld; only the bucket leaves.
         sourceCountBucket: mayCountAsConsensus("historical_pattern")
-          ? sourceCountBucket(typeof row.cohort_size === "number" ? row.cohort_size : 0)
+          ? sourceCountBucket(distinctContributors)
           : null,
         observedAt: computedAt,
         validUntil,
@@ -667,4 +682,66 @@ function carryLiveClaimReadFailure<T extends object>(from: object, to: T): T {
  */
 export function liveClaimReadFailed(result: readonly unknown[]): boolean {
   return _failedLiveClaimReads.has(result);
+}
+
+// ── The short memory of the released scopes, and who may not rely on it ──────
+
+let _timesForgotten = 0;
+
+/**
+ * Forgets which scopes are released, so that the next read asks the database.
+ *
+ * A read that only shows something may be up to 30 seconds behind. Whoever STORES or SENDS a claim as live calls this
+ * directly before it reads: a card in a chat or a report outlives the memory by far, and an administrator who was told
+ * "withdrawn" must find no newer one. If the fresh read fails, nothing is live, as with every failed read here. The
+ * process that releases or withdraws a scope calls it too; other processes only learn of it by reading.
+ */
+export function forgetReleasedScopes(): void {
+  _timesForgotten += 1;
+  _promotedScopeCache = null;
+}
+
+/** The scopes that are released at `now`; null when the list could not be read. */
+async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | null> {
+  const rows = await loadPromotedScopeRows(sc, now);
+  return rows && new Set(rows.filter((r) => isPromotedScopeActive(r, now.getTime())).map((r) => r.scope_key));
+}
+
+/** Of these snapshots, the ones whose scope is released at `now`; null when the list could not be read. For a reader that counts snapshots itself. */
+export async function onlyReleasedScopes<T extends { zone_id?: unknown; claim_type?: unknown }>(sc: any, snapshots: readonly T[], now: Date): Promise<T[] | null> {
+  const released = await loadPromotedScopes(sc, now);
+  return released && snapshots.filter((s) => released.has(`${s.zone_id ?? ""}|${s.claim_type}`));
+}
+
+/**
+ * A withdrawal carries the time at which it began, by the clock of the server that ran it. Until it is through, the scope
+ * still reads as released, so an answer that was built up to this long after that time may still rest on it.
+ */
+const WITHDRAWAL_UNDER_WAY_MS = 60_000;
+/** PostgREST hands out no more rows than this at once, and does not say that there are more. */
+export const ROWS_IN_ONE_ANSWER = 1000;
+
+/**
+ * Whether a release of one of these claim types (null: of any) has ended since `sinceMs`, or so shortly before that the
+ * answer may not have seen it. For an answer that was stored with live claims in it and does not say which zone they came
+ * from. True as well when the list cannot be read, and when a scope was released since: releasing a withdrawn or lapsed
+ * scope again clears the end of the earlier release from its row, and nothing in the row tells that from a first release.
+ *
+ * Doubt counts as ended. So it is true when one of the types has no released scope left at all (the row that the answer
+ * rests on may be gone), when the ends are not in the table (before 2430), and when the list may have been cut off.
+ */
+export async function liveReleaseEndedSince(sc: any, claimTypes: readonly string[] | null, sinceMs: number, now = new Date()): Promise<boolean> {
+  const rows = await loadPromotedScopeRows(sc, now);
+  if (!rows || rows.length >= ROWS_IN_ONE_ANSWER || rows.some((r) => r.endUnknown)) return true;
+  const isActive = (r: PromotedScopeRow) => isPromotedScopeActive(r, now.getTime());
+  const rowsOf = (type: string | null) => type === null ? rows : rows.filter((r) => r.scope_key.endsWith(`|${type}`));
+  return (claimTypes ?? [null]).some((type) => !rowsOf(type).some(isActive) || rowsOf(type).some((r) => isActive(r)
+    ? Date.parse(String(r.promoted_at)) > sinceMs
+    : !(Date.parse(String(r.withdrawn_at ?? r.expires_at)) < sinceMs - WITHDRAWAL_UNDER_WAY_MS)));
+}
+
+/** Whether a page whose live claims were read at `readAt` may be sent again. It asks afresh, because sending it stores its labels again. */
+export async function livePageStillStands(sc: any, readAt: string): Promise<boolean> {
+  forgetReleasedScopes();
+  return (await liveLabelsServable(sc)) && !(await liveReleaseEndedSince(sc, null, Date.parse(readAt)));
 }

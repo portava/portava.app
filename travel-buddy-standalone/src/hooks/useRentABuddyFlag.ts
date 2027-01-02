@@ -4,7 +4,7 @@
  * Integrates with the existing /api/feature-flags endpoint.
  * Returns true only when the flag is explicitly enabled server-side.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react'; import { answerWithin, READ_ANSWER_MS } from '../lib/answerWithin.ts'; import { askUntilRead } from '../lib/askUntilRead.ts';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -43,7 +43,7 @@ export async function _resolveFlag(apiBase: string, nowMs = Date.now()): Promise
   }
 
   try {
-    const r = await fetch(`${apiBase}/api/feature-flags`);
+    const r = await readFlags(apiBase); if (!r.ok) return false; // an error is no answer to keep
     const body = await r.json() as { flags?: Record<string, boolean> };
     const val = body?.flags?.['rent_buddy_enabled'] ?? false;
     _cachedEnabled = val;
@@ -69,18 +69,18 @@ export function useRentABuddyFlag(): { enabled: boolean; loading: boolean } {
     let cancelled = false;
     setLoading(true);
 
-    _resolveFlag(API_BASE, now)
-      .then((val) => {
-        if (!cancelled) setEnabled(val);
-      })
-      .catch(() => {
-        if (!cancelled) setEnabled(false);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    // Tabs stay open as long as the app runs, so a read that failed, as after a
+    // start without a server, would hide the feature until the next start.
+    const stop = askUntilRead(async () => {
+      const state = await _resolveFlagState(API_BASE);
+      if (!cancelled) {
+        setEnabled(state === 'on');
+        setLoading(false);
+      }
+      return state !== 'unknown';
+    });
 
-    return () => { cancelled = true; };
+    return () => { cancelled = true; stop(); };
   }, []);
 
   return { enabled, loading };
@@ -97,12 +97,14 @@ export function useRentABuddyFlag(): { enabled: boolean; loading: boolean } {
 
 export type RentABuddyFlagState = 'on' | 'off' | 'unknown';
 
-export async function _resolveFlagState(apiBase: string, nowMs = Date.now()): Promise<RentABuddyFlagState> {
+export async function _resolveFlagState(apiBase: string, nowMs = Date.now(), onTransportFailure?:()=>void): Promise<RentABuddyFlagState> {
   if (_cachedEnabled !== null && nowMs - _cacheTs < CACHE_TTL_MS) {
     return _cachedEnabled ? 'on' : 'off';
   }
   try {
-    const r = await fetch(`${apiBase}/api/feature-flags`);
+    let r:FlagsReply;
+    try { r=await readFlags(apiBase); }
+    catch { onTransportFailure?.(); return 'unknown'; }
     if (!r.ok) return 'unknown';
     const body = await r.json() as { flags?: Record<string, boolean> };
     if (!body || typeof body.flags !== 'object' || body.flags === null) return 'unknown';
@@ -116,10 +118,11 @@ export async function _resolveFlagState(apiBase: string, nowMs = Date.now()): Pr
 }
 
 /** The layout's gate read: loading, on, off (a gate refusal) or unknown (a failed read), with a retry. */
-export function useRentABuddyGate(): { state: RentABuddyFlagState | 'loading'; retry: () => void } {
+export function useRentABuddyGate(): { state: RentABuddyFlagState | 'loading'; transportFailed?:boolean; retry: () => void } {
   const [state, setState] = useState<RentABuddyFlagState | 'loading'>(
     _cachedEnabled === null ? 'loading' : (_cachedEnabled ? 'on' : 'off'),
   );
+  const [transportFailed,setTransportFailed]=useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -130,7 +133,8 @@ export function useRentABuddyGate(): { state: RentABuddyFlagState | 'loading'; r
       return;
     }
     setState('loading');
-    _resolveFlagState(API_BASE, now)
+    setTransportFailed(false);
+    _resolveFlagState(API_BASE, now, ()=>{if(!cancelled)setTransportFailed(true);})
       .then((s) => { if (!cancelled) setState(s); })
       .catch(() => { if (!cancelled) setState('unknown'); });
     return () => { cancelled = true; };
@@ -138,5 +142,18 @@ export function useRentABuddyGate(): { state: RentABuddyFlagState | 'loading'; r
 
   // A retry re-reads the flag: it drops the cached ON/OFF, so "Check again" on
   // the OFF state sees an admin's flip without waiting out the TTL.
-  return { state, retry: () => { _resetFlagCache(); setAttempt((a) => a + 1); } };
+  return { state, transportFailed, retry: () => { _resetFlagCache(); setAttempt((a) => a + 1); } };
+}
+
+type FlagsReply = { ok: boolean; json: () => Promise<unknown> };
+/** Without an answer it fails as a broken connection does: every booking screen waits behind this read. */
+export async function readFlags(apiBase: string): Promise<FlagsReply> {
+  const reply = await answerWithin(READ_ANSWER_MS, async (signal): Promise<FlagsReply> => {
+    const r = await fetch(`${apiBase}/api/feature-flags`, { signal });
+    const body: Promise<unknown> = r.json();
+    await body.catch(() => {}); // the caller reads it, and its failure
+    return { ok: r.ok, json: () => body };
+  }, null);
+  if (!reply) throw new Error('no answer');
+  return reply;
 }

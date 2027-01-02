@@ -63,7 +63,7 @@ import {
   type PersonRef,
   type PersonVisibilityRung,
 } from "../highlights/highlightProjectionPolicy.js";
-import { acceptedCrewOfTrip, isBlocked } from "./memoryReadPolicy.js";
+import { acceptedCrewOfTrip, blockedAmong, isBlocked } from "./memoryReadPolicy.js";
 import { nameVisibilitySet } from "../../lib/publicIdentity.js";
 
 export type { PersonVisibilityRung, PersonDisclosure };
@@ -227,13 +227,14 @@ export async function loadParticipantVisibility(
 ): Promise<ParticipantVisibilityContext> {
   const ids = [...new Set(participantIds.filter((x) => typeof x === "string" && x.length > 0))];
 
-  const blockedIds = new Set<string>();
-  await Promise.all(
-    ids.map(async (pid) => {
-      // isBlocked is itself fail-closed: a failed lookup answers "blocked".
-      if (await isBlocked(sc, viewerId, pid)) blockedIds.add(pid);
-    }),
-  );
+  const others = ids.filter(pid => pid !== viewerId);
+  let blockedIds = new Set<string>();
+  if (others.length > 1) {
+    const checked = await blockedAmong(sc, viewerId, others);
+    blockedIds = checked.ok ? checked.blocked : new Set(others);
+  } else if (others.length && await isBlocked(sc, viewerId, others[0]!)) {
+    blockedIds.add(others[0]!);
+  }
 
   let viewerIsCrew = false;
   if (memory.trip_id) {

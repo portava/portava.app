@@ -60,7 +60,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFlagEnabled } from "./featureFlags.js";
-import { haversineKm } from "./canonicalLocations.js";
+import { haversineKm } from "./canonicalLocations.js"; import { ofOpenAccounts } from "./buddyOfferAudience.js"; import { MEETUP_GRID_DEGREES, meetupArea, roundMeetupCoord } from "./buddyMeetupArea.js";
 
 // ── Field exposure — the single definition ────────────────────────────────────
 
@@ -79,7 +79,7 @@ export const BUDDY_PUBLIC_COLUMNS =
   "average_rating, review_count, completed_bookings, completed_count, response_time_h, " +
   "cover_photo_url, gallery_urls, vibe_tags, safety_badges, buddy_level, category_approvals, " +
   "new_buddy_public_only, new_buddy_daytime_only, new_buddy_max_hours, max_group_size, " +
-  "preferred_meetup_zones, availability_blocks, meetup_base_lat, meetup_base_lng, featured, available_now, cancel_count, no_show_count, " +
+  "preferred_meetup_zones, availability_blocks, meetup_base_lat, meetup_base_lng, featured, available_now, available_now_until, cancel_count, no_show_count, " +
   "favorites_count, created_at, updated_at, profiles!user_id(verification_level)";
 
 /**
@@ -142,8 +142,8 @@ export function mapBuddyPublicProfile(row: any) {
     maxGroupSize: row.max_group_size,
     preferredMeetupZones: row.preferred_meetup_zones ?? [],
     availabilityBlocks: row.availability_blocks ?? [],
-    meetupBaseLat: typeof row.meetup_base_lat === "number" ? row.meetup_base_lat : null,
-    meetupBaseLng: typeof row.meetup_base_lng === "number" ? row.meetup_base_lng : null,
+    meetupBaseLat: roundMeetupCoord(row.meetup_base_lat), // rounded here too, whatever is stored (lib/buddyMeetupArea.ts)
+    meetupBaseLng: roundMeetupCoord(row.meetup_base_lng),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     verificationLevel: (row.profiles?.verification_level as string) ?? null,
@@ -221,22 +221,22 @@ export async function readBuddyMapPins(
     .from("rent_buddy_profiles")
     .select(BUDDY_PUBLIC_COLUMNS)
     .eq("status", "active")
-    .eq("admin_status", "active")
+    .eq("admin_status", "active").eq("risk_hold", false) // not one that was stopped for safety (lib/buddyOfferAudience.ts)
     .not("meetup_base_lat", "is", null)
     .not("meetup_base_lng", "is", null)
-    .gte("meetup_base_lat", opts.lat - dLat)
-    .lte("meetup_base_lat", opts.lat + dLat)
-    .gte("meetup_base_lng", opts.lng - dLng)
-    .lte("meetup_base_lng", opts.lng + dLng)
+    .gte("meetup_base_lat", opts.lat - dLat - MEETUP_GRID_DEGREES) // a step wider: who is in view is decided below, by the rounded point
+    .lte("meetup_base_lat", opts.lat + dLat + MEETUP_GRID_DEGREES)
+    .gte("meetup_base_lng", opts.lng - dLng - MEETUP_GRID_DEGREES)
+    .lte("meetup_base_lng", opts.lng + dLng + MEETUP_GRID_DEGREES)
     .order("review_count", { ascending: false })
     .limit(BUDDY_SCAN_LIMIT);
 
   if (error) return { ok: false, stage: "profiles", message: error.message };
-
+  const open = await ofOpenAccounts(sc, viewerId, (data ?? []) as any[], "Buddies on the map"); if (!open) return { ok: false, stage: "profiles", message: "the accounts of the Buddies could not be read" };
   const maxPins = opts.maxPins ?? MAX_BUDDY_PINS;
   const pins: BuddyMapPin[] = [];
 
-  for (const raw of (data ?? []) as any[]) {
+  for (const raw of open) {
     if (pins.length >= maxPins) break;
     // A buddy the viewer blocked in either direction is not on their map. The
     // marketplace search has no block filter at all (see the note below); this
@@ -247,13 +247,13 @@ export async function readBuddyMapPins(
     // Belt and braces even though the bbox already excluded nulls: a row
     // without a usable base has no honest pin position, and this reader will
     // not substitute one.
-    if (!hasMeetupBase(raw)) continue;
+    const area = meetupArea(raw); if (!area || Math.abs(area.lat - opts.lat) > dLat || Math.abs(area.lng - opts.lng) > dLng) continue;
 
     const km = haversineKm(
       opts.lat,
       opts.lng,
-      raw.meetup_base_lat as number,
-      raw.meetup_base_lng as number,
+      area.lat,
+      area.lng,
     );
     if (km > opts.radiusKm) continue;
 
@@ -284,6 +284,6 @@ export async function readBuddyMapPins(
  * optionalUser and stays public, while this reader is always called with a
  * viewer in hand.
  *
- * STILL OPEN, and not this module's to fix: GET /api/rent-a-buddy/sections has
- * no block filter either — the same defect class on a different endpoint.
+ * GET /api/rent-a-buddy/sections had the same gap. It filters blocks as well now
+ * (`shelf` in routes/rentABuddyMarketplace.ts; corrected 2026-12-30).
  */

@@ -69,10 +69,10 @@
 
 import { getServiceClient } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { eligibleWaitlisted, WAITLIST_PROMOTE_SCAN, notifyWaitlistOffer, claimWaitlistSeatForSweeper } from "../routes/events.js";
-import { readFlagState } from "./capability/schemaCapability.js"; // wave 5 follow-up B2: the four-state reader the routes use for events_waitlist_enabled
+import { eligibleWaitlisted, WAITLIST_PROMOTE_SCAN, notifyWaitlistOffer, claimWaitlistSeatForSweeper, settleAfterLapsedOffers, offerEachPlace } from "../routes/events.js"; import { offerStillStands, pushWaitlistOffer } from "./eventOfferPush.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js";
+import { readFlagState } from "./capability/schemaCapability.js"; import { readEveryRow } from "./moderationCounts.js"; import { offerEventStands } from "./pushRetrySafety.js"; // wave 5 follow-up B2: the four-state reader the routes use for events_waitlist_enabled
 const logger = rootLogger.child({ service: "EventWaitlistSweeper" });
-
+import { apiShutdown } from "./apiShutdown.js";
 // ── Configuration ─────────────────────────────────────────────────────────────
 
 function parseEnvFloat(raw: string | undefined, def: number): number {
@@ -194,11 +194,17 @@ export async function runSweep(opts?: { client?: any }): Promise<SweepPassResult
         // the number of seats this pass freed, and therefore the number of
         // promotions it is entitled to make. A concurrent pass that read the
         // same expired rows deletes zero and promotes zero.
+        //
+        // The DELETE re-asserts the lapse it read. Between the read and this
+        // statement the person may have been re-queued and offered the seat
+        // again (a new, live offer on the same key); deleting by key alone
+        // removed that live offer after its push had gone out.
         const { data: deleted, error: delErr } = await sc
           .from("event_waitlist")
           .delete()
           .eq("event_id", eventId)
           .in("user_id", userIds)
+          .lt("offer_expires_at", now)
           .select("user_id");
         if (delErr) {
           // Previously discarded. The sweep credited itself with clearing these
@@ -220,7 +226,7 @@ export async function runSweep(opts?: { client?: any }): Promise<SweepPassResult
           continue;
         }
         logger.info({ eventId, expiredCount: freed }, "cleared expired waitlist offers");
-        if (waitlistFlag !== "on") { out.held += freed; if (waitlistFlag === "unreadable") { out.unreadable += 1; out.lastError = "events_waitlist_enabled unreadable"; } continue; } // wave 5 follow-up B2: time expired the offer; the flag decides whether anyone is offered the seat
+        if (waitlistFlag !== "on") { out.held += freed; if (waitlistFlag === "unreadable") { out.unreadable += 1; out.lastError = "events_waitlist_enabled unreadable"; } else await settleAfterLapsedOffers(sc, eventId); continue; } // wave 5 follow-up B2: time expired the offer; the flag decides whether anyone is offered the seat
         // Promote up to the number of reservations we just freed — one per
         // seat actually freed — in queue order. The window reaches past
         // `freed` so an ineligible user near the head does not strand a seat.
@@ -263,7 +269,7 @@ export async function runSweep(opts?: { client?: any }): Promise<SweepPassResult
         if (promoteIds.length === 0) {
           if (pick.unavailable) continue;
           out.stranded += freed;
-          logger.info({ eventId, freed }, "queue exhausted — no one to promote");
+          logger.info({ eventId, freed }, "queue exhausted — no one to promote"); await settleAfterLapsedOffers(sc, eventId); // the places are for everybody again
           continue;
         }
 
@@ -289,7 +295,7 @@ export async function runSweep(opts?: { client?: any }): Promise<SweepPassResult
         const promoted = Array.isArray(promotedRows) ? promotedRows.length : 0;
         out.promoted += promoted;
         if (promoted < freed - lock.settled && !pick.unavailable) out.stranded += freed - lock.settled - promoted;
-        logger.info({ eventId, promotedCount: promoted, freed }, "promoted next waitlisted users"); for (const r of (promotedRows as any[]) ?? []) await notifyWaitlistOffer(sc, eventId, String(r.user_id), offerExpiresAt); // wave 5 follow-up B2: each person promoted is TOLD (the in-app row, as the route promoter does); it never throws
+        logger.info({ eventId, promotedCount: promoted, freed }, "promoted next waitlisted users"); for (const r of (promotedRows as any[]) ?? []) await notifyWaitlistOffer(sc, eventId, String(r.user_id), offerExpiresAt); for (const r of (promotedRows as any[]) ?? []) await pushWaitlistOffer(sc, eventId, String(r.user_id), logger, offerExpiresAt); // D33-11: every notice first, then the pushes // wave 5 follow-up B2: each person promoted is TOLD (the in-app row, as the route promoter does); it never throws
       } catch (evErr) {
         out.failed += 1;
         out.lastError = evErr instanceof Error ? evErr.message : String(evErr);
@@ -327,9 +333,9 @@ export function startEventWaitlistSweeper(): void {
   logger.info({ startupDelayMs: STARTUP_DELAY_MS, intervalMs: SWEEP_INTERVAL_MS }, "EventWaitlistSweeper scheduled");
 
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runSweep().finally(() => {
+    apiShutdown.job(() => runSweep().then(tellOfOffers).then(() => apiShutdown.stopping() ? undefined : offerToOpenQueues()).finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, SWEEP_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 
@@ -353,7 +359,7 @@ export function _eventWaitlistSweeperArmed(): boolean {
 //                        never throws and never undoes the claim.
 //   off / absent       → the lapsed offers are still cleared (time decided
 //                        that), NOBODY is promoted, `held` counts the seats. A
-//                        disabled waitlist does nothing; this pass is clean.
+//                        disabled waitlist does nothing; this pass is clean. The event opens again when no other offer is out (settleAfterLapsedOffers).
 //   unreadable         → as off, and the pass is NOT clean: `unreadable` counts
 //                        the event, `consecutiveFailures` rises, warn. The seat
 //                        is HELD (the event's state is not touched here); the
@@ -390,7 +396,7 @@ async function promoteUnderEventLock(sc: any, out: SweepPassResult, eventId: str
   const claimed: string[] = [];
   let taken = 0;
   let unlocked: string[] = [];
-  for (let i = 0; i < promoteIds.length; i++) {
+  for (let i = 0; i < promoteIds.length && !apiShutdown.stopping(); i++) {
     const userId = promoteIds[i]!;
     const claim = await claimWaitlistSeatForSweeper(sc, eventId, userId, offerExpiresAt, logger);
     if (claim.kind === "unlocked") {
@@ -413,6 +419,60 @@ async function promoteUnderEventLock(sc: any, out: SweepPassResult, eventId: str
   out.promoted += claimed.length; out.contended += taken;
   if (unlocked.length === 0 && !pickUnavailable) out.stranded += freed - promoteIds.length;
   logger.info({ eventId, promotedCount: claimed.length, contended: taken, freed }, "promoted next waitlisted users under the event lock");
-  for (const userId of claimed) await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt);
+  for (const userId of claimed) await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt); for (const userId of claimed) await pushWaitlistOffer(sc, eventId, userId, logger, offerExpiresAt); // D33-11: every in-app notice is written before the first push, which can hang; a restart then loses pushes only
   return { unlocked, settled: claimed.length + taken };
+}
+
+/**
+ * When a limit is lifted, the server that took the request offers the places one after another, after its answer
+ * (offerPlacesToQueue in routes/events.ts). If it stops before the last one, the event is open and those who still wait
+ * hear nothing. So each pass goes on with the queue of every event that is open and has not begun. It never throws.
+ */
+async function offerToOpenQueues(): Promise<void> {
+  try {
+    const sc: any = getServiceClient();
+    if (!sc) return;
+    const waiting = await readEveryRow((from, to, count) => sc.from("event_waitlist").select("event_id, events!inner(state, starts_at)", { count })
+      .is("offer_expires_at", null).eq("events.state", "open").eq("events.rsvp_closed", false).order("event_id").order("user_id").range(from, to));
+    if (waiting.error || !waiting.data) { logger.error({ err: waiting.error }, "the queues of open events could not be read — the next pass tries again"); return; }
+    for (const eventId of new Set(waiting.data.filter((r) => offerEventStands(r.events, Date.now())).map((r) => String(r.event_id)))) {
+      try { await offerEachPlace(sc, eventId); } catch (err) { logger.error({ err, eventId }, "open event: the offers to its queue stopped — the next pass goes on"); }
+    }
+  } catch (err) { logger.error({ err }, "the queues of open events were not looked at — the next pass tries again"); }
+}
+
+/** Whoever makes an offer tells its person at once. An offer that is older than this and has no notice is told here. */
+const TOLD_WITHIN_MS = 60_000;
+
+/**
+ * An offer is stored first, and its person is told after that. If the server stops in between, somebody holds a place for a
+ * day and does not know it. So each pass looks for running offers without a notice, and tells those people. It never throws.
+ */
+async function tellOfOffers(): Promise<void> {
+  try {
+    const sc: any = getServiceClient();
+    if (!sc) return;
+    const nowMs = Date.now(), now = new Date(nowMs).toISOString(), madeBefore = new Date(nowMs + OFFER_WINDOW_MS - TOLD_WITHIN_MS).toISOString();
+    const offers = await readEveryRow((from, to, count) => sc.from("event_waitlist").select("event_id, user_id, offer_expires_at, events!inner(state, starts_at)", { count })
+      .gt("offer_expires_at", now).lt("offer_expires_at", madeBefore).order("event_id").order("user_id").range(from, to));
+    if (offers.error || !offers.data) { logger.error({ err: offers.error }, "the running offers could not be read — the next pass looks whether everybody was told"); return; }
+    const open = offers.data.filter((r) => offerEventStands(r.events, nowMs));
+    const offerOf = (userId: unknown, eventId: unknown, expiresAt: unknown) => `${userId} ${eventId} ${Date.parse(String(expiresAt))}`;
+    for (let i = 0; i < open.length; i += 100) {
+      const some = open.slice(i, i + 100);
+      const notices = await readEveryRow((from, to, count) => sc.from("notifications").select("user_id, metadata", { count })
+        .eq("event_type", "event.waitlist_offer").in("user_id", [...new Set(some.map((r) => r.user_id))]).gt("expires_at", now).order("id").range(from, to));
+      if (notices.error || !notices.data) { logger.error({ err: notices.error }, "the notices of the running offers could not be read — nobody is told twice, the next pass looks again"); return; }
+      const told = new Set(notices.data.map((n) => offerOf(n.user_id, n.metadata?.eventId, n.metadata?.offerExpiresAt)));
+      for (const r of some.filter((o) => !told.has(offerOf(o.user_id, o.event_id, o.offer_expires_at)))) await tellOfOffer(sc, String(r.event_id), String(r.user_id), new Date(r.offer_expires_at).toISOString());
+    }
+  } catch (err) { logger.error({ err }, "whether everybody was told of their offer was not looked at — the next pass tries again"); }
+}
+
+/** Tells this person of their offer, if it still stands and they may hear of the event. Only who writes the notice sends the push. */
+async function tellOfOffer(sc: any, eventId: string, userId: string, offerExpiresAt: string): Promise<void> {
+  try {
+    if (await offerStillStands(sc, eventId, userId, offerExpiresAt, Date.now()) !== true || !(await whoMayHearOfEvent(sc, eventId, [userId])).has(userId)) return;
+    if (await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt)) await pushWaitlistOffer(sc, eventId, userId, logger, offerExpiresAt);
+  } catch (err) { logger.error({ err, eventId, userId }, "a person with an offer could not be told — the next pass tries again"); }
 }

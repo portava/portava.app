@@ -1,16 +1,16 @@
 import { Router } from "express";
 import { getServiceClient } from "../lib/supabase.js";
-import { notifyFollowed, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
+import { notifyFollowed, notifyFriendAccepted, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
 import { requireUser, sendError, optionalUserFromToken, resolveAccountRestriction } from "../lib/http";
 import { nameVisibilitySet, nameVisibleFor, readNameVisibilitySet } from "../lib/publicIdentity";
-import { decideUnfollow, isUuid } from "../lib/followDecisions";
-import { normalizedFriendshipPair } from "../lib/friendDecisions";
+import { decideUnfollow, isUuid } from "../lib/followDecisions"; import { inLowerCase } from "../lib/friendDecisions";
+import { decideFriendRequest, refuseUndecided } from "../lib/friendRequestAnswer.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
-import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet";
+import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { isExcluded, readBlockExclusions, readPairDirections, readPairExclusion, sendExclusionsUnavailable } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
-import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; // lead ruling P-T1a
+import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { readWhoIsShown } from "../lib/mapTravelers"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; import { comingTripsTold } from "../domain/trips/policies/comingTripsTold"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard"; // lead ruling P-T1a
 
-const router = Router();
+const router = Router(); router.param("userId", inLowerCase);
 
 /* Helper: does a profile exist? (service-role read) */
 async function profileExists(client: any, userId: string): Promise<boolean> {
@@ -55,10 +55,12 @@ router.post("/users/:userId/follow", async (req, res) => {
     // Enforce the same capability gate as POST /users/:userId/friend-request:
     // canAddFriend  — stranger can create a new request (not suspended, no cooldown,
     //                 no existing request in either direction)
-    // canAcceptFriendRequest — target already has an incoming request from the viewer,
+    // canAcceptFriendRequest — the target has asked the viewer already,
     //                 so we auto-accept rather than create a duplicate.
+    // canCancelFriendRequest — the viewer's own request is waiting: it is confirmed below.
     if (!perms.canViewProfile && perms.reasonCodes.includes("private_profile")) {
-      if (!perms.canAddFriend && !perms.canAcceptFriendRequest) {
+      const mayAsk = perms.canAddFriend || perms.canAcceptFriendRequest;
+      if (!mayAsk && !perms.canCancelFriendRequest) {
         sendError(res, "invalid_payload", "Friend request not allowed");
         return;
       }
@@ -67,12 +69,12 @@ router.post("/users/:userId/follow", async (req, res) => {
       // supabase-js RESOLVES on a DB error, so an unbound `error` read an
       // unreadable friend_requests table as "no request exists" and fell all
       // the way through to the INSERT at the bottom of this branch — creating a
-      // second row for a pair that already has one, which either duplicates the
-      // outgoing request or dies on the pair unique index and surfaces as an
-      // unexplained db_error instead of the idempotent 200 this branch owes.
+      // second row for a pair that already has one. What was read goes along with
+      // the decision below: a request that was answered or withdrawn since then
+      // keeps that answer.
       const { data: existing, error: existingErr } = await client
         .from("friend_requests")
-        .select("id, status")
+        .select("id, status, updated_at")
         .eq("requester_id", user.id)
         .eq("recipient_id", target)
         .maybeSingle();
@@ -83,89 +85,100 @@ router.post("/users/:userId/follow", async (req, res) => {
         return;
       }
 
-      if (existing) {
-        if (existing.status === "pending") {
+      // Asked already, and the answer to that may have been lost: it is waiting,
+      // and nothing is sent twice. Anything else that may not be asked is refused.
+      if (!mayAsk) {
+        if (existing?.status === "pending") {
           res.status(200).json({ following: false, userId: target, friendRequest: true, status: "outgoing_pending", idempotent: true });
-          return;
+        } else {
+          sendError(res, "invalid_payload", "Friend request not allowed");
         }
-        if (existing.status === "accepted") {
-          res.status(200).json({ following: false, userId: target, friendRequest: true, status: "friends" });
-          return;
-        }
-        // Re-activate declined/cancelled request
-        const now = new Date().toISOString();
-        const { error: reactivateErr } = await client
-          .from("friend_requests")
-          .update({ status: "pending", responded_at: null, updated_at: now })
-          .eq("id", existing.id);
-        if (reactivateErr) {
-          req.log.error({ err: reactivateErr }, "friend request reactivation update failed");
-          sendError(res, "db_error", reactivateErr.message);
-          return;
-        }
-        res.status(200).json({ following: false, userId: target, friendRequest: true, status: "outgoing_pending", reactivated: true });
         return;
       }
 
-      // Check if target already sent us a request → auto-accept both sides.
-      // supabase-js RESOLVES on a DB error, so an unbound `error` read an
-      // unreadable friend_requests table as "they never asked" and skipped the
-      // auto-accept — inserting a fresh outgoing request against a pending
-      // INCOMING one, so two people who each asked to be friends are both left
-      // waiting on each other instead of becoming friends, and no
-      // user_friendships row is ever written.
-      const { data: incoming, error: incomingErr } = await client
-        .from("friend_requests")
-        .select("id")
-        .eq("requester_id", target)
-        .eq("recipient_id", user.id)
-        .eq("status", "pending")
-        .maybeSingle();
-
-      if (incomingErr) {
-        req.log.error({ err: incomingErr }, "incoming friend_requests lookup failed — refusing to bypass auto-accept");
-        sendError(res, "db_error", incomingErr.message);
+      // From here it is a friend request like any other: one decision about the
+      // two of them, the same as POST /users/:userId/friend-request makes
+      // (lib/friendRequestAnswer.ts, migration 4469). It used to repeat that
+      // route with writes that named only the number of a request, so that a
+      // follow accepted a request that had just been withdrawn, or asked again
+      // over an answer that had just been given.
+      //
+      //   - they asked us, or both ask at the same moment: friends;
+      //   - our request is waiting: nothing, it is confirmed;
+      //   - it was declined or withdrawn, or the friendship it led to has ended:
+      //     it is asked again;
+      //   - there was none: it is created, once, however often it was tapped.
+      const { decision, error: decideErr } = await decideFriendRequest(
+        client,
+        user.id,
+        target,
+        "ask",
+        { seen: existing },
+      );
+      if (decideErr) {
+        refuseUndecided(req, res, decideErr,
+          { action: "ask", recipientId: target });
         return;
       }
 
-      if (incoming) {
-        const now = new Date().toISOString();
-        const { error: autoAcceptErr } = await client
-          .from("friend_requests")
-          .update({ status: "accepted", responded_at: now, updated_at: now })
-          .eq("id", incoming.id);
-        if (autoAcceptErr) {
-          req.log.error({ err: autoAcceptErr }, "friend request auto-accept update failed");
-          sendError(res, "db_error", autoAcceptErr.message);
+      // The words are those a follow of a private profile has always answered with:
+      // it is not a follow, and what became of the request.
+      const requestId = decision.request;
+      const told = { following: false, userId: target, friendRequest: true };
+      switch (decision.result) {
+        case "friends":
+          res.status(200).json({
+            ...told,
+            status: "friends",
+            ...(decision.changed ? { autoAccepted: true } : {}),
+          });
+          // The person who asked first hears that they are friends now.
+          if (decision.changed) {
+            void notifyFriendAccepted(getServiceClient(), {
+              actorId: user.id,
+              requesterId: target,
+              requestId: requestId!, at: decision.at,
+            });
+          }
           return;
-        }
-        const [ua, ub] = normalizedFriendshipPair(user.id, target);
-        const { error: autoFriendshipErr } = await client
-          .from("user_friendships")
-          .upsert({ user_a: ua, user_b: ub, accepted_request_id: incoming.id, created_at: now });
-        if (autoFriendshipErr) {
-          req.log.error({ err: autoFriendshipErr }, "user_friendships upsert failed after auto-accept");
-          sendError(res, "db_error", autoFriendshipErr.message);
-          return;
-        }
-        res.status(200).json({ following: false, userId: target, friendRequest: true, status: "friends", autoAccepted: true });
-        return;
-      }
 
-      // Create new friend request
-      const { data: newReq, error: insertErr } = await client
-        .from("friend_requests")
-        .insert({ requester_id: user.id, recipient_id: target })
-        .select("id")
-        .single();
-      if (insertErr) {
-        req.log.error({ err: insertErr }, "Failed to create friend request for private profile");
-        sendError(res, "db_error", insertErr.message);
-        return;
+        case "pending":
+          if (!decision.changed) {
+            res.status(200).json({
+              ...told,
+              status: "outgoing_pending",
+              idempotent: true,
+            });
+            return;
+          }
+          if (decision.how === "created") {
+            res.status(201).json({ ...told, status: "outgoing_pending", requestId });
+          } else {
+            res.status(200).json({ ...told, status: "outgoing_pending", reactivated: true });
+          }
+          // Not again after a decline, or about a request that was withdrawn and re-sent.
+          if (decision.how !== "again") {
+            void notifyFriendRequested(getServiceClient(), {
+              actorId: user.id,
+              recipientId: target,
+              requestId: requestId!, at: decision.at,
+            });
+          }
+          return;
+
+        case "answered":
+          sendError(res, "invalid_payload", `Request is already ${decision.status}`);
+          return;
+
+        case "blocked":
+          sendError(res, "forbidden");
+          return;
+
+        // The pause after a decline or a block began meanwhile.
+        default:
+          sendError(res, "invalid_payload", "Friend request not allowed");
+          return;
       }
-      res.status(201).json({ following: false, userId: target, friendRequest: true, status: "outgoing_pending", requestId: (newReq as any).id });
-      void notifyFriendRequested(getServiceClient(), { actorId: user.id, recipientId: target, requestId: (newReq as any).id });
-      return;
     }
 
     if (!perms.canViewProfile) {
@@ -189,13 +202,23 @@ router.post("/users/:userId/follow", async (req, res) => {
   }
 
   // Idempotent: ignore duplicate (PK conflict) and return current state.
-  const { error } = await client
+  const { data: stored, error } = await client
     .from("user_follows")
-    .upsert({ follower_id: user.id, following_id: target }, { onConflict: "follower_id,following_id", ignoreDuplicates: true });
+    .upsert({ follower_id: user.id, following_id: target }, { onConflict: "follower_id,following_id", ignoreDuplicates: true }).select("follower_id");
+  if (error?.code === "23514") { sendError(res, "forbidden"); return; } // a block came in meanwhile (user_follows_not_across_block, 4479): the words of any follow across a block
   if (error) {
     req.log.error({ err: error }, "Failed to follow");
     sendError(res, "db_error", error.message);
     return;
+  }
+  // Without 4479 a block that was placed meanwhile is seen here: it is stored first and removes the follows then.
+  // When it cannot be seen, only a follow of this very request goes. One that was there (stored is empty) has been told.
+  const meanwhile = await readPairExclusion(client, user.id, target);
+  if (!meanwhile.ok || isExcluded(meanwhile, target)) {
+    const { error: staysErr } = !meanwhile.ok && stored?.length === 0 ? { error: null } : await client.from("user_follows").delete().eq("follower_id", user.id).eq("following_id", target);
+    if (staysErr) req.log.error({ err: staysErr }, "follow: it could not be taken back after a block");
+    if (!meanwhile.ok) { sendExclusionsUnavailable(req, res, meanwhile, "follow"); return; }
+    sendError(res, "forbidden"); return;
   }
   res.status(201).json({ following: true, userId: target });
 
@@ -369,12 +392,12 @@ router.get("/users/:userId/follow-status", async (req, res) => {
   // as mediaFeedItem.ts, which nulls counts for private non-followers.
   const isFollowing = Boolean(mine.data);
   const targetIsPrivate = Boolean((prof.data as any)?.is_private);
-  const canSeeCounts = !targetIsPrivate || target === user.id || isFollowing;
-
+  const { getServiceClient } = await import("../lib/supabase"); const blocks = target === user.id ? null : await readPairExclusion(getServiceClient() ?? client, user.id, target); if (blocks && !blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /users/:userId/follow-status"); return; }
+  const apart = blocks !== null && isExcluded(blocks, target), canSeeCounts = !apart && (!targetIsPrivate || target === user.id || isFollowing); // across a block: no numbers, and not whether they follow
   res.status(200).json({
     userId: target,
     isFollowing,
-    followsYou: Boolean(theyFollow.data),
+    followsYou: !apart && Boolean(theyFollow.data),
     followersCount: canSeeCounts ? (followers.count ?? 0) : null,
     followingCount: canSeeCounts ? (following.count ?? 0) : null,
   });
@@ -573,8 +596,8 @@ router.get("/users/:userId/followers", async (req, res) => {
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) { req.log.error({ err: error }, "public followers list failed"); sendError(res, "db_error", error.message); return; }
-
-  const rows = data ?? [];
+  const blocks = viewerId ? await readBlockExclusions(sc, viewerId, { among: (data ?? []).map((r: any) => r.follower_id as string).filter((id) => id !== viewerId) }) : null; if (blocks && !blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /users/:userId/followers"); return; }
+  const rows = (data ?? []).filter((r: any) => !blocks || r.follower_id === viewerId || !isExcluded(blocks, r.follower_id)); // nobody is named across a block
   const allowedNames = await nameVisibilitySet(sc, rows.map((r: any) => r.profile?.id));
   res.status(200).json({ users: rows.map((r: any) => rowToUser(r, allowedNames, viewerId)) });
 });
@@ -648,8 +671,8 @@ router.get("/users/:userId/following", async (req, res) => {
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) { req.log.error({ err: error }, "public following list failed"); sendError(res, "db_error", error.message); return; }
-
-  const rows = data ?? [];
+  const blocks = viewerId ? await readBlockExclusions(sc, viewerId, { among: (data ?? []).map((r: any) => r.following_id as string).filter((id) => id !== viewerId) }) : null; if (blocks && !blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /users/:userId/following"); return; }
+  const rows = (data ?? []).filter((r: any) => !blocks || r.following_id === viewerId || !isExcluded(blocks, r.following_id)); // nobody is named across a block
   const allowedNames = await nameVisibilitySet(sc, rows.map((r: any) => r.profile?.id));
   res.status(200).json({ users: rows.map((r: any) => rowToUser(r, allowedNames, viewerId)) });
 });
@@ -708,13 +731,13 @@ router.get("/users/search", async (req, res) => {
   // Exclude deactivated/suspended/banned/deleted accounts.
   let profileQuery = sc
     .from("profiles")
-    .select("id, handle, username, name, avatar_url, is_private, account_status, home_city, home_country, spoken_languages, interests, verified, is_official")
+    .select("id, handle, username, name, avatar_url, is_private, passport_visibility, account_status, home_city, home_country, spoken_languages, interests, verified, is_official")
     .or(`name.ilike.${pattern},handle.ilike.${pattern},username.ilike.${pattern}`)
     .neq("id", user.id)
     .in("account_status", ["active"])
     .limit(limit);
 
-  if (filterCity)     profileQuery = profileQuery.ilike("home_city", `%${filterCity}%`);
+  if (filterCity || filterCountry || filterLanguage || filterInterest) profileQuery = profileQuery.eq("is_private", false).eq("passport_visibility", "public"); /* a match would tell what the profile hides */ if (filterCity) profileQuery = profileQuery.ilike("home_city", `%${filterCity}%`);
   if (filterCountry)  profileQuery = profileQuery.ilike("home_country", `%${filterCountry}%`);
   if (filterInterest) profileQuery = profileQuery.contains("interests", [filterInterest]);
   if (filterLanguage) profileQuery = profileQuery.contains("spoken_languages", [filterLanguage]);
@@ -777,15 +800,15 @@ router.get("/users/search", async (req, res) => {
     if (noDiscovery && (noDiscovery as any[]).length > 0) {
       const noDiscoverySet = new Set((noDiscovery as any[]).map((r) => r.user_id as string));
       rows.splice(0, rows.length, ...rows.filter((p: any) => !noDiscoverySet.has(p.id as string)));
-    }
+    } if ((filterCity || filterCountry || filterLanguage || filterInterest) && !(await dropHiddenMatches(sc, rows, Boolean(filterCity || filterCountry)))) { sendError(res, "db_error", "privacy choices could not be read; nothing was searched"); return; }
   } catch (e) {
     req.log.error({ err: e }, "search: privacy settings threw; answering db_error (fail-closed)");
     sendError(res, "db_error", "discovery opt-outs could not be read; nothing was searched");
     return;
   }
 
-  // Follower counts, isFollowing state, and pending friend-request state in parallel.
-  const [followerEdgesRes, myFollowsRes, pendingRequestsRes] = await Promise.all([
+  if (filterCity || filterCountry) { const shown = await readWhoIsShown(sc, ids); if (!shown) { sendError(res, "degraded_unavailable", "We could not check who can be found by place. Please try again."); return; } rows.splice(0, rows.length, ...rows.filter((p: any) => shown.has(p.id as string))); } // a search by place finds only whom the traveler map may show
+  const [followerEdgesRes, myFollowsRes, pendingRequestsRes] = await Promise.all([ // follower counts, isFollowing and pending friend-request state, in parallel
     sc.from("user_follows").select("following_id").in("following_id", ids),
     sc.from("user_follows").select("following_id").eq("follower_id", user.id).in("following_id", ids),
     sc.from("friend_requests").select("recipient_id").eq("requester_id", user.id).eq("status", "pending").in("recipient_id", ids),
@@ -815,9 +838,9 @@ router.get("/users/search", async (req, res) => {
     // extra round-trip, so callerCityKeys.size === 0 is a reliable short-circuit.
     const [callerMemberRes, callerOwnedRes] = await Promise.all([
       sc.from("trip_members")
-        .select("trip_id, trips!inner(destination_city, destination_country)")
+        .select("trip_id, permissions, trips!inner(destination_city, destination_country)")
         .eq("user_id", user.id)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")
@@ -829,7 +852,7 @@ router.get("/users/search", async (req, res) => {
     const callerCountryKeys = new Set<string>();
     const cityDisplayMap = new Map<string, string>();
 
-    for (const r of (callerMemberRes.data ?? [])) {
+    for (const r of (callerMemberRes.data ?? []).filter(isOnTrip)) {
       const t = (r as any).trips as { destination_city: string | null; destination_country: string | null } | null;
       const city = t?.destination_city?.trim();
       const country = t?.destination_country?.trim();
@@ -845,12 +868,12 @@ router.get("/users/search", async (req, res) => {
 
     if (callerCityKeys.size > 0 || callerCountryKeys.size > 0) {
       const [candMemberRes, candOwnedRes] = await Promise.all([
-        sc.from("trip_members").select("trip_id, user_id").in("user_id", ids).in("role", ["owner", "member"]),
+        sc.from("trip_members").select("trip_id, user_id, permissions").in("user_id", ids).in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted"),
         sc.from("trips").select("id, owner_id").in("owner_id", ids).gte("end_date", today),
       ]);
 
       const tripToUsers = new Map<string, string[]>();
-      for (const r of (candMemberRes.data ?? [])) {
+      for (const r of (candMemberRes.data ?? []).filter(isOnTrip)) {
         const tid = (r as any).trip_id as string;
         const uid = (r as any).user_id as string;
         if (!tripToUsers.has(tid)) tripToUsers.set(tid, []);
@@ -864,16 +887,16 @@ router.get("/users/search", async (req, res) => {
       }
 
       if (tripToUsers.size > 0) {
-        const { data: candTrips } = await sc
-          .from("trips")
-          .select("id, destination_city, destination_country")
-          .in("id", Array.from(tripToUsers.keys()))
-          .gte("end_date", today);
+        // Those the caller may know of, each with the people it may be said of:
+        // the trip's own page decides, then what its organizer and the person
+        // show on their profile. The city is null when that page keeps it back;
+        // the country may still be the same then.
+        const candTrips = await comingTripsTold(sc, user.id, tripToUsers, today);
 
-        for (const trip of (candTrips ?? [])) {
-          const city = ((trip as any).destination_city as string | null)?.trim();
-          const country = ((trip as any).destination_country as string | null)?.trim();
-          const tid = (trip as any).id as string;
+        for (const trip of candTrips) {
+          const city = trip.city?.trim();
+          const country = trip.country?.trim();
+          const people = trip.people;
 
           let label: string | null = null;
           if (city && callerCityKeys.has(city.toLowerCase())) {
@@ -883,7 +906,7 @@ router.get("/users/search", async (req, res) => {
           }
 
           if (label) {
-            for (const uid of (tripToUsers.get(tid) ?? [])) {
+            for (const uid of people) {
               if (!sharedDestinations[uid]) sharedDestinations[uid] = label;
             }
           }
@@ -921,7 +944,7 @@ router.get("/users/search", async (req, res) => {
         isFollowing: followingSet.has(p.id as string),
         isPrivate,
         friendRequestPending: pendingRequestSet.has(p.id as string),
-        reason: isPrivate ? null : (sharedDestinations[p.id as string] ?? null),
+        reason: isPrivate || p.passport_visibility === "private" ? null : (sharedDestinations[p.id as string] ?? null),
         verified: (p.verified as boolean) ?? false,
         isOfficial: (p.is_official as boolean) ?? false,
       };
@@ -1022,7 +1045,7 @@ router.get("/users/suggestions", async (req, res) => {
   }
 
   // Extract caller interest fields — gracefully absent when profile is sparse.
-  const callerTravelStyles: string[] = (callerProfileResult.data as any)?.travel_styles ?? [];
+  const choices = await choicesForRecommendations(sc, user.id), callerTravelStyles = travelStylesInUse((callerProfileResult.data as any)?.travel_styles, choices);
   const callerTravelPace: string | null = (callerProfileResult.data as any)?.travel_pace ?? null;
   const callerBudgetStyle: string | null = (callerProfileResult.data as any)?.budget_style ?? null;
   const callerTravelGroupStyle: string[] = (callerProfileResult.data as any)?.travel_group_style ?? [];
@@ -1117,7 +1140,7 @@ router.get("/users/suggestions", async (req, res) => {
   //    list after status changes — filter them out here).
   const { data: poolProfiles, error: profErr } = await sc
     .from("profiles")
-    .select("id, handle, name, avatar_url, is_private, account_status, travel_styles, travel_pace, budget_style, travel_group_style, looking_for, comfort_level, planning_style, verified, is_official")
+    .select("id, handle, name, avatar_url, is_private, account_status, travel_styles, travel_pace, budget_style, travel_group_style, looking_for, comfort_level, planning_style, verified, is_official, passport_visibility")
     .in("id", safeIds)
     .in("account_status", ["active"]);
 
@@ -1147,9 +1170,9 @@ router.get("/users/suggestions", async (req, res) => {
       discoveryOptedOutSet.add((row as any).user_id as string);
     }
   }
-  const visiblePoolProfiles = (poolProfiles ?? []).filter(
+  const visiblePoolProfiles = await onlySuggestable(sc, user.id, (await keepRecommendations(sc, user.id, (poolProfiles ?? []) as any[], (p) => ({ kind: "user", authorId: p.id }), { choices })).filter(
     (p: any) => !discoveryOptedOutSet.has(p.id as string)
-  );
+  ), (p: any) => ({ type: "traveler", personId: p.id })); // "Recommend me for Trip Crew" off: not suggested here either
   // Rebuild safeIds to match the filtered pool (preserves original shuffle order).
   const visibleIdSet = new Set(visiblePoolProfiles.map((p: any) => p.id as string));
   const filteredSafeIds = safeIds.filter((id) => visibleIdSet.has(id));
@@ -1246,14 +1269,14 @@ router.get("/users/suggestions", async (req, res) => {
       const { data: callerTripRows } = await sc
         .from("trip_members")
         .select("trip_id")
-        .eq("user_id", user.id);
+        .eq("user_id", user.id).eq("status", "accepted").neq("role", "invited");
       const callerTripIds = (callerTripRows ?? []).map((r: any) => r.trip_id as string);
       if (callerTripIds.length > 0) {
         // Fetch shared trip members including trip_id for recency lookup.
         const { data: sharedRows } = await sc
           .from("trip_members")
           .select("user_id, trip_id")
-          .in("trip_id", callerTripIds)
+          .in("trip_id", callerTripIds).eq("status", "accepted").neq("role", "invited")
           .in("user_id", allMutualIds);
 
         // Fetch trip dates to anchor the recency computation.
@@ -1263,7 +1286,7 @@ router.get("/users/suggestions", async (req, res) => {
         const sharedTripIds = [
           ...new Set((sharedRows ?? []).map((r: any) => r.trip_id as string)),
         ];
-        const tripDateMap = new Map<string, number>(); // trip_id → ms
+        const tripDateMap = new Map<string, number>(); /* trip_id → ms */ const notBegun = new Set<string>(); // nobody has travelled on these yet
         if (sharedTripIds.length > 0) {
           const { data: tripDateRows } = await sc
             .from("trips")
@@ -1275,7 +1298,7 @@ router.get("/users/suggestions", async (req, res) => {
               (t.start_date as string | null) ??
               (t.created_at as string | null);
             const ts = raw ? new Date(raw).getTime() : NaN;
-            if (!isNaN(ts)) tripDateMap.set(t.id as string, ts);
+            if (!isNaN(ts)) tripDateMap.set(t.id as string, ts); if (new Date((t.start_date ?? t.end_date ?? 0) as string).getTime() > nowMs) notBegun.add(t.id as string);
           }
         }
 
@@ -1295,7 +1318,7 @@ router.get("/users/suggestions", async (req, res) => {
           // Recency label threshold: any trip within HALF_LIFE_DAYS (90 days) is
           // considered "recent" regardless of the decay weight at that point.
           // (weight > DECAY_BASE would only fire at ~62 days, not 90.)
-          if (daysSince !== null && daysSince <= HALF_LIFE_DAYS) {
+          if (daysSince !== null && daysSince <= HALF_LIFE_DAYS && !notBegun.has((r as any).trip_id as string)) {
             recentlyTraveledMutuals.add(mid);
           }
         }
@@ -1373,9 +1396,9 @@ router.get("/users/suggestions", async (req, res) => {
     // extra round-trip, so callerCityKeys.size === 0 is a reliable short-circuit.
     const [callerMemberRes, callerOwnedRes] = await Promise.all([
       sc.from("trip_members")
-        .select("trip_id, trips!inner(destination_city, destination_country)")
+        .select("trip_id, permissions, trips!inner(destination_city, destination_country)")
         .eq("user_id", user.id)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")
@@ -1388,7 +1411,7 @@ router.get("/users/suggestions", async (req, res) => {
     const callerCountryKeys = new Set<string>();
     const cityDisplayMap = new Map<string, string>(); // lowercase key → display label
 
-    for (const r of (callerMemberRes.data ?? [])) {
+    for (const r of (callerMemberRes.data ?? []).filter(isOnTrip)) {
       const t = (r as any).trips as { destination_city: string | null; destination_country: string | null } | null;
       const city = t?.destination_city?.trim();
       const country = t?.destination_country?.trim();
@@ -1405,13 +1428,13 @@ router.get("/users/suggestions", async (req, res) => {
     if (callerCityKeys.size > 0 || callerCountryKeys.size > 0) {
       // Fetch candidate trips — both owned and joined as member.
       const [candMemberRes, candOwnedRes] = await Promise.all([
-        sc.from("trip_members").select("trip_id, user_id").in("user_id", safeIds).in("role", ["owner", "member"]),
+        sc.from("trip_members").select("trip_id, user_id, permissions").in("user_id", safeIds).in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted"),
         sc.from("trips").select("id, owner_id").in("owner_id", safeIds).gte("end_date", today),
       ]);
 
       // Build tripId → [userId] map so one trip can credit multiple candidates.
       const tripToUsers = new Map<string, string[]>();
-      for (const r of (candMemberRes.data ?? [])) {
+      for (const r of (candMemberRes.data ?? []).filter(isOnTrip)) {
         const tid = (r as any).trip_id as string;
         const uid = (r as any).user_id as string;
         if (!tripToUsers.has(tid)) tripToUsers.set(tid, []);
@@ -1425,16 +1448,16 @@ router.get("/users/suggestions", async (req, res) => {
       }
 
       if (tripToUsers.size > 0) {
-        const { data: candTrips } = await sc
-          .from("trips")
-          .select("id, destination_city, destination_country")
-          .in("id", Array.from(tripToUsers.keys()))
-          .gte("end_date", today);
+        // Those the caller may know of, each with the people it may be said of:
+        // the trip's own page decides, then what its organizer and the person
+        // show on their profile. The city is null when that page keeps it back;
+        // the country may still be the same then.
+        const candTrips = await comingTripsTold(sc, user.id, tripToUsers, today);
 
-        for (const trip of (candTrips ?? [])) {
-          const city = ((trip as any).destination_city as string | null)?.trim();
-          const country = ((trip as any).destination_country as string | null)?.trim();
-          const tid = (trip as any).id as string;
+        for (const trip of candTrips) {
+          const city = trip.city?.trim();
+          const country = trip.country?.trim();
+          const people = trip.people;
 
           let label: string | null = null;
           if (city && callerCityKeys.has(city.toLowerCase())) {
@@ -1444,7 +1467,7 @@ router.get("/users/suggestions", async (req, res) => {
           }
 
           if (label) {
-            for (const uid of (tripToUsers.get(tid) ?? [])) {
+            for (const uid of people) {
               // First match wins — keeps one label per candidate.
               if (!sharedDestinations[uid]) sharedDestinations[uid] = label;
             }
@@ -1520,7 +1543,7 @@ router.get("/users/suggestions", async (req, res) => {
         isPrivate,
         friendRequestPending: pendingSuggestionRequestSet.has(p.id as string),
         mutualCount: mc,
-        reason: isPrivate ? null : reason,
+        reason: isPrivate || p.passport_visibility === "private" ? null : reason,
         verified: (p.verified as boolean) ?? false,
         isOfficial: (p.is_official as boolean) ?? false,
       };
@@ -1536,8 +1559,8 @@ router.get("/users/suggestions", async (req, res) => {
 /* ===========================================================================
  * getSharedDestinationReason  — shared helper
  * ===========================================================================
- * Returns "Both going to <city/country>" if caller and target share an upcoming
- * trip destination, null otherwise.  Fails open (returns null) on any error.
+ * Returns "Both going to <city/country>" if the caller has a trip to where one of
+ * the target's goes that they may know of (comingTripsTold), null otherwise.
  */
 async function getSharedDestinationReason(
   sc: any,
@@ -1549,9 +1572,9 @@ async function getSharedDestinationReason(
 
     const [callerMemberRes, callerOwnedRes] = await Promise.all([
       sc.from("trip_members")
-        .select("trip_id, trips!inner(destination_city, destination_country)")
+        .select("trip_id, permissions, trips!inner(destination_city, destination_country)")
         .eq("user_id", callerId)
-        .in("role", ["owner", "member"])
+        .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted")
         .gte("trips.end_date", today),
       sc.from("trips")
         .select("id, destination_city, destination_country")
@@ -1563,7 +1586,7 @@ async function getSharedDestinationReason(
     const callerCountryKeys = new Set<string>();
     const cityDisplayMap = new Map<string, string>();
 
-    for (const r of (callerMemberRes.data ?? [])) {
+    for (const r of (callerMemberRes.data ?? []).filter(isOnTrip)) {
       const t = (r as any).trips as { destination_city: string | null; destination_country: string | null } | null;
       const city = t?.destination_city?.trim();
       const country = t?.destination_country?.trim();
@@ -1581,26 +1604,26 @@ async function getSharedDestinationReason(
 
     const [targetMemberRes, targetOwnedRes] = await Promise.all([
       sc.from("trip_members")
-        .select("trip_id, trips!inner(destination_city, destination_country)")
+        .select("trip_id, permissions")
         .eq("user_id", targetId)
-        .in("role", ["owner", "member"])
-        .gte("trips.end_date", today),
+        .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted"),
       sc.from("trips")
-        .select("id, destination_city, destination_country")
+        .select("id")
         .eq("owner_id", targetId)
         .gte("end_date", today),
     ]);
 
-    for (const r of (targetMemberRes.data ?? [])) {
-      const t = (r as any).trips as { destination_city: string | null; destination_country: string | null } | null;
-      const city = t?.destination_city?.trim();
-      const country = t?.destination_country?.trim();
-      if (city && callerCityKeys.has(city.toLowerCase())) return `Both going to ${cityDisplayMap.get(city.toLowerCase()) ?? city}`;
-      if (country && callerCountryKeys.has(country.toLowerCase())) return `Both going to ${country}`;
+    const theirs = new Map<string, string[]>(); // the trips they are on, and those they organize
+    for (const r of (targetMemberRes.data ?? []).filter(isOnTrip)) {
+      theirs.set((r as any).trip_id as string, [targetId]);
     }
     for (const t of (targetOwnedRes.data ?? [])) {
-      const city = ((t as any).destination_city as string | null)?.trim();
-      const country = ((t as any).destination_country as string | null)?.trim();
+      theirs.set((t as any).id as string, [targetId]);
+    }
+    for (const trip of await comingTripsTold(sc, callerId, theirs, today)) {
+      if (!trip.people.includes(targetId)) continue;
+      const city = trip.city?.trim();
+      const country = trip.country?.trim();
       if (city && callerCityKeys.has(city.toLowerCase())) return `Both going to ${cityDisplayMap.get(city.toLowerCase()) ?? city}`;
       if (country && callerCountryKeys.has(country.toLowerCase())) return `Both going to ${country}`;
     }
@@ -2046,7 +2069,7 @@ router.get("/users/by-handle/:handle", async (req, res) => {
 });
 
 export default router;
-import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js";
+import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; import { travelStylesInUse } from "../lib/compassChoices.js"; import { choicesForRecommendations, keepRecommendations } from "../lib/recommendationChoices.js";
 
 /**
  * census-telegraph T220: the passport's two block slots — caller blocked
@@ -2063,4 +2086,20 @@ function passportBlockSlots(sc: any, callerId: string | null, target: string, ne
   const pair = readPairDirections(sc, callerId, target);
   const slot = (dir: "aBlockedB" | "bBlockedA") => pair.then((p): PassportBlockSlot => (p.ok ? { count: p[dir] ? 1 : 0, error: null } : { count: null, error: { message: p.reason } }));
   return [slot("aBlockedB"), slot("bBlockedA")];
+}
+
+/** A place on a trip as it counts now: not the mere record of one that is over. */
+const isOnTrip = (row: { permissions?: unknown }): boolean => retainedAccessOf(row) !== "retained_record_only";
+
+/**
+ * Takes out of the matches of a search filter who hides what was asked for: a match would tell it. The home town goes
+ * with the home country, as in the Passport (PassportProjectionService). False: the choices could not be read.
+ */
+async function dropHiddenMatches(sc: any, rows: any[], byHome: boolean): Promise<boolean> {
+  if (rows.length === 0) return true;
+  const { data, error } = await sc.from("profile_privacy_settings").select("user_id, profile_visibility, show_home_country").in("user_id", rows.map((p) => p.id));
+  if (error || !Array.isArray(data)) return false;
+  const hidden = new Set(data.filter((r) => (r.profile_visibility ?? "public") !== "public" || (byHome && r.show_home_country === false)).map((r) => r.user_id));
+  rows.splice(0, rows.length, ...rows.filter((p) => !hidden.has(p.id)));
+  return true;
 }

@@ -4,7 +4,7 @@ import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.
 import { preserveDraftAsset, discardDraftAsset, restoreDraftAsset, releaseDraftPreview } from '../services/composerDraftAsset.ts';
 import { retryComposerUploadCleanup } from '../services/composerUploadCleanup.ts';
 import { newClientEventId } from '../services/clientEventId.ts';
-import { isPostComposerDraft, postComposerNonempty, type PostComposerDraft } from '../services/postComposerDraft.ts';
+import { isPostComposerDraft, postComposerNonempty, restoreTripDraft, type PostComposerDraft } from '../services/postComposerDraft.ts';
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
 import { useRecordingStampDraft } from '../features/capture-stamps/useRecordingStampDraft.ts';
 import { WritingAssistControl } from '../platform/input-assistance/compass/WritingAssistControl.tsx';
@@ -13,56 +13,46 @@ import { RecordingStampOption } from '../features/capture-stamps/RecordingStamp.
 import { beginCaptureSession, bindCameraRecording } from '../features/capture-stamps/recordingStamp.ts';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet, TextInput,
-  Image, ActivityIndicator, Switch, Platform, Alert,
-} from 'react-native';
+  View, Text, Pressable, ScrollView, StyleSheet,
+  Image, ActivityIndicator, Platform, Alert, useWindowDimensions,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 // (KeyboardSafeScrollView is the bare KAV wrapper — the composer page brings
 // its own single ScrollView so the submit footer can sit below it, inside the
 // KAV, and rise above the keyboard.)
+import { postEntityMentions } from './mentionPositions.ts';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion, TagSpan } from '../services/tagging.ts';
 import { router } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
-import {
-  X, Check, PenLine, HelpCircle, Gem, Camera, Mail, UtensilsCrossed,
-  MapPin, SlidersHorizontal, Video as VideoIcon, ImageIcon,
-} from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker'; import { phonePicker } from '../lib/media/phonePicker.ts';
+import { ArrowUpDown, Camera, Check, ChevronRight, Globe, Lock, MapPin, Sparkles, Users, Video as VideoIcon, X } from 'lucide-react-native';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PULSE_FILTERS } from '../types/models.ts';
 import type { PulseFilter, PostCategory } from '../types/models.ts';
-import { color, space, radius, type as t, shadow, layout, avatar, icon } from '../theme/tokens.ts';
+import { color, space, radius, layout, avatar } from '../theme/tokens.ts'; import { brand, corner, displayText, displayWidth, sizeThatFits, voice } from '../theme/brand.ts';
+import { choice, DANGER, DANGER_GROUND, field as box, sheet, FieldInput } from './ui/formKit.tsx'; import { TiltHeading } from './ui/TiltHeading.tsx'; import { TiltWord } from './ui/TiltWord.tsx';
+import { useWordGrowth } from '../theme/textRoom.ts';
+import { SettingsSwitch } from './settings/SettingsUI.tsx'; import { POST_TYPES, PostTypePicker, type PostTypeId } from './PostTypePicker.tsx'; import { IconTicket } from './WayTile.tsx';
 import { usePostActions } from '../hooks/usePosts.ts';
 import type { PostVisibility, LocationPrivacyMode } from '../services/posts.ts';
 import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { normalizeForUpload } from '../lib/media/normalizeUpload.ts';
 import { uploadMedia, validateMedia, type PickedMedia } from '../services/media.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
-import { HighlightComposer } from './HighlightComposer.tsx';
+import { HighlightComposer } from './HighlightComposer.tsx'; import { notifyEarlierPost, notifyHeldPost, notifyPlaceHidden, notifyUnseenPost, placeHiddenWords } from './heldPostNotice.ts'; import { getMyLocationPrivacy } from '../services/map.ts';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
-import DateTimePicker from '@react-native-community/datetimepicker';
-import { createComposerDismissHandlers, createSubmitLock, createOnceGuard, handleSubmitResult, handleUploadResult, handleFilterApplyResult, TYPE_CATEGORY, CATEGORY_OPTIONS, resolveDefaultCategory, handleCategoryChipPress, resolveCreateCategory, validateCategoryGate } from './PulseCreate.machine';
+import { DatePickerField } from './DateTimePickerField';
+import { createComposerDismissHandlers, createSubmitLock, createOnceGuard, handleSubmitResult, unseenState, handleUploadResult, handleFilterApplyResult, TYPE_CATEGORY, CATEGORY_OPTIONS, resolveDefaultCategory, handleCategoryChipPress, resolveCreateCategory, validateCategoryGate } from './PulseCreate.machine';
 import { createFilterDismissHandlers } from './PulseFilterSheet.machine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadLastCategory, saveLastCategory, clearLastCategory } from './pulseCreateCategoryStorage.ts';
 // §33/§34: what each location choice actually does comes from the client privacy module, not from copy here.
-import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
+import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields, nextTimeAt } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { spokenValue } from '../lib/spokenValue.ts'; import { webState } from '../lib/spokenOnWeb.ts';
 
 /* ── Types ── */
-
-const POST_TYPES = [
-  { id: 'post_update',     label: 'Post Update',    sub: 'Share what\'s happening.',         icon: PenLine,        iconColor: color.signal },
-  { id: 'ask_question',    label: 'Ask Question',   sub: 'Ask travelers nearby.',            icon: HelpCircle,     iconColor: '#8B5CF6' },
-  { id: 'share_moment',    label: 'Share a Moment', sub: 'Capture a travel moment.',         icon: Camera,         iconColor: color.warn },
-  { id: 'share_postcard',  label: 'Share Postcard', sub: 'A photo from your trip.',          icon: Mail,           iconColor: color.deep },
-  { id: 'share_hidden_gem',label: 'Hidden Gem',     sub: 'Recommend a place.',               icon: Gem,            iconColor: color.success },
-  { id: 'share_food_spot', label: 'Food Spot',      sub: 'Local food recommendation.',       icon: UtensilsCrossed,iconColor: '#F97316' },
-  { id: 'share_highlight', label: 'Highlight',      sub: 'Photo or video up to 10s.',        icon: VideoIcon,      iconColor: '#E91E8C' },
-] as const;
-type PostTypeId = typeof POST_TYPES[number]['id'];
 
 // TYPE_CATEGORY and CATEGORY_OPTIONS are imported from PulseCreate.machine
 // (single source of truth — the machine tests exercise the same objects).
@@ -77,6 +67,11 @@ const SUBMIT_LABEL: Record<PostTypeId, string> = {
   share_highlight: 'Share Highlight',
 };
 
+const SHARING_AWAY = {
+  paused: 'Location sharing is paused, so others will not see this place until you resume it.',
+  off: 'Location sharing is off, so others will not see this place until you turn it on.',
+};
+
 /** Types that bypass the standard post form and open a dedicated composer. */
 const DEDICATED_COMPOSERS: Partial<Record<PostTypeId, true>> = {
   share_highlight: true,
@@ -85,11 +80,15 @@ const DEDICATED_COMPOSERS: Partial<Record<PostTypeId, true>> = {
 function needsPlace(t: PostTypeId)  { return t === 'share_hidden_gem' || t === 'share_food_spot'; }
 function requiresMedia(t: PostTypeId) { return t === 'share_postcard'; }
 function requiresPhoto(t: PostTypeId) { return t === 'share_postcard'; }
-function photoLabel(t: PostTypeId) {
-  if (requiresMedia(t)) return 'Photo or video (required)';
-  if (t === 'share_moment') return 'Photo or video (recommended)';
-  return 'Photo or video (optional)';
+/** Beside "Photo or video": whether the post needs one. */
+function photoNeed(t: PostTypeId) {
+  if (requiresMedia(t)) return 'Required';
+  if (t === 'share_moment') return 'Recommended';
+  return 'Optional';
 }
+/** A post that begins with its picture. A question begins with its words. */
+const leadsWithPhoto = (t: PostTypeId) => t !== 'ask_question';
+const AUDIENCE_ICONS = { trip_only: Users, public: Globe, private: Lock } as const;
 
 function validate(
   type: PostTypeId,
@@ -143,32 +142,30 @@ export function PulseFilterSheet({
 }) {
   const dismiss = createFilterDismissHandlers(onClose);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={dismiss.onRequestClose}>
-      <Pressable testID="filter-sheet-backdrop" style={fs.backdrop} onPress={dismiss.onBackdropPress} />
+    <Modal keepsText visible={visible} transparent animationType="slide" onRequestClose={dismiss.onRequestClose}>
+      <Pressable accessible={false} testID="filter-sheet-backdrop" style={fs.backdrop} onPress={dismiss.onBackdropPress} />
       <View style={fs.sheet}>
-        <View style={fs.grab} />
         <View style={fs.head}>
-          <Text style={fs.title}>Filter Pulse</Text>
-          <View style={{ flex: 1 }} />
+          <Text accessibilityRole="header" style={fs.title}>Filter Pulse</Text>
           {active.length > 0 && (
-            <Pressable onPress={onClear} hitSlop={layout.hitSlop}><Text style={fs.clear}>Clear ({active.length})</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={onClear} hitSlop={layout.hitSlop} style={fs.clearBtn}><Text style={fs.clear}>Clear ({active.length})</Text></Pressable>
           )}
-          <Pressable testID="filter-sheet-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={layout.hitSlop} style={fs.x}><X size={18} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" testID="filter-sheet-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={layout.hitSlop} style={sheet.close}><X size={21} strokeWidth={2.3} color={brand.ink} /></Pressable>
         </View>
         <ScrollView contentContainerStyle={fs.chips}>
           {PULSE_FILTERS.map((f) => {
             const on = active.includes(f);
             const label = f === 'Hidden Gems' ? 'Gems' : f;
             return (
-              <Pressable key={f} style={[fs.chip, on && fs.chipOn]} onPress={() => onToggle(f)}>
-                {on ? <Check size={14} color={color.onInk} /> : null}
-                <Text style={[fs.chipText, on && fs.chipTextOn]}>{label}</Text>
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} {...webState({ selected: on })} key={f} style={[choice.chip, on && choice.on]} onPress={() => onToggle(f)}>
+                {on ? <Check size={16} strokeWidth={2.6} color={brand.accent} /> : null}
+                <Text style={[choice.text, on && choice.textOn]}>{label}</Text>
               </Pressable>
             );
           })}
         </ScrollView>
-        <Pressable testID="filter-sheet-apply" style={fs.apply} onPress={dismiss.onApplyPress}>
-          <Text style={fs.applyText}>Show results</Text>
+        <Pressable accessibilityRole="button" testID="filter-sheet-apply" style={sheet.main} onPress={dismiss.onApplyPress}>
+          <Text style={sheet.mainText}>Show results</Text>
         </Pressable>
       </View>
     </Modal>
@@ -186,12 +183,12 @@ type UnifiedPostComposerProps = {
   /** A link shared from another post; editable and unpublished until submit. */
   initialText?: string;
   /** Bucket hint passed from a place-page bucket CTA (e.g. 'night'). */
-  initialBucket?: string | null; /** Post TO this trip (the trip page's Add Post): sent as `tripId`, so the post lands in the trip's own list. The server keeps trip posts out of the public feeds, and the composer says so. */ tripId?: string | null;
+  initialBucket?: string | null; /** Post TO this trip (the trip page's Add Post): sent as `tripId`, so the post lands in the trip's own list. It is for the people on the trip unless its author chooses otherwise, and the composer says who will see it: a public post shows in Pulse and Media also when it belongs to a trip. */ tripId?: string | null;
 };
 export function UnifiedPostComposer(props: UnifiedPostComposerProps) {
-  const scope = usePrivateSurfaceKey();
+  const scope = usePrivateSurfaceKey(); const cameraOpenedRef = useRef(false); // here and not in the draft, which starts again with every change of the viewer
   const { userId } = useSession();
-  return <PostDraft key={`${scope}:${userId ?? ''}:${props.tripId ?? ''}:${props.initialPlace?.id ?? ''}:${props.initialBucket ?? ''}`} {...props} />;
+  return <PostDraft cameraOpenedRef={cameraOpenedRef} key={`${scope}:${userId ?? ''}:${props.tripId ?? ''}:${props.initialPlace?.id ?? ''}:${props.initialBucket ?? ''}`} {...props} />;
 }
 function PostDraft({
   onClose,
@@ -199,9 +196,11 @@ function PostDraft({
   openCameraOnMount = false,
   initialPlace = null,
   initialText = '',
-  initialBucket = null, tripId = null,
-}: UnifiedPostComposerProps) {
-  const insets = useSafeAreaInsets();
+  initialBucket = null, tripId = null, cameraOpenedRef,
+}: UnifiedPostComposerProps & { cameraOpenedRef: React.MutableRefObject<boolean> }) {
+  const insets = useSafeAreaInsets(); const { width: windowWidth, fontScale } = useWindowDimensions();
+  const [room, setRoom] = useState(Math.min(windowWidth, layout.maxWidth)); // of the column: on a wide screen the tabs stand beside it
+  const list = useRef<ScrollView>(null), toTop = () => list.current?.scrollTo?.({ y: 0, animated: false }); // the tiles are longer than the screen, and the form begins at its top
   const { create, submitting } = usePostActions();
   const { signOut, userId } = useSession();
   const [owner] = useState(captureMessagingOwnerRequest);
@@ -210,10 +209,10 @@ function PostDraft({
   const publishing = useRef(false);
   const [initial] = useState<PostComposerDraft>(() => ({ selectedType: initialText ? 'post_update' : null,
     selectedCategory: initialText ? resolveDefaultCategory('post_update') : null, text: initialText, placeName: '',
-    media: null, vis: 'public', selectedPlace: initialPlace, addToPassport: false, filterId: 'original', filterIntensity: 100,
-    locationPrivacyMode: 'none', scheduledTime: null }));
+    media: null, vis: tripId ? 'trip_only' : 'public', selectedPlace: initialPlace, addToPassport: false, filterId: 'original', filterIntensity: 100,
+    locationPrivacyMode: 'none', scheduledTime: null, audienceAsked: true }));
   const draft = useLocalComposerDraft({ accountId: owner?.ownerId === userId ? userId : null, composer: `post:${tripId ?? ''}:${initialPlace?.id ?? ''}:${initialBucket ?? ''}`,
-    initial, validate: isPostComposerDraft, nonempty: postComposerNonempty, onLeave: () => record('left_with_unsent') });
+    initial, validate: isPostComposerDraft, nonempty: postComposerNonempty, restore: tripId ? restoreTripDraft : undefined, onLeave: () => record('left_with_unsent') });
   const { selectedCategory, text, placeName, media, vis, selectedPlace, addToPassport, filterId, filterIntensity, locationPrivacyMode } = draft.value;
   const selectedType = draft.value.selectedType as PostTypeId | null;
   const scheduledTime = draft.value.scheduledTime ? new Date(draft.value.scheduledTime) : null;
@@ -287,7 +286,22 @@ function PostDraft({
   const [mentionSuggestions, setMentionSuggestions] = useState<AnyMentionSuggestion[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionVisible, setMentionVisible] = useState(false);
-  const [postTags, setPostTags] = useState<TagSpan[]>([]);
+  const postTags = (draft.value.entityMentions ?? []).map(m => ({
+    ...m, displayText: text.slice(m.startChar, m.endChar),
+  }));
+  const setPostTags = (tags: TagSpan[]) => {
+    const refs = tags.flatMap(({ type, id, startChar, endChar }) =>
+      type === 'event' || type === 'place' ? [{ type: type as 'event' | 'place', id, startChar, endChar }] : []);
+    field('entityMentions', refs.length ? refs.sort((a, b) => a.startChar - b.startChar) : undefined);
+  };
+  const [captionRevision, setCaptionRevision] = useState(0);
+  const replaceCaption = (next: string) => {
+    if (text === next) return;
+    setPostTags([]);
+    setText(next);
+    setCaptionRevision(previous => previous + 1);
+    setMentionVisible(false);
+  };
 
 
 
@@ -327,12 +341,22 @@ function PostDraft({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPlace, draft.ready]);
 
-  // Pre-fill scheduledTime when switching to "At a time" so the submit
-  // always has a value even if the user never touches the spinner.
+  // While sharing is paused or off the server keeps the place back. Asked when a place is attached, and not kept: it can change on the settings page.
+  const [sharingAway, setSharingAway] = useState<keyof typeof SHARING_AWAY | null>(null);
+  const placed = selectedPlace !== null;
+  useEffect(() => {
+    if (!placed) return;
+    let left = false;
+    void getMyLocationPrivacy().then(now => { if (!left) setSharingAway(now?.locationMode === 'off' ? 'off' : now?.sharingPaused ? 'paused' : null); });
+    return () => { left = true; };
+  }, [placed]);
+
+  // Pre-fill scheduledTime when switching to "At a time" so the submit always has a value even if the user never
+  // touches the hour. A draft kept from yesterday holds an hour that has passed: it means the next one, not "at once".
   useEffect(() => {
     if (!draft.ready) return;
-    if (locationPrivacyMode === 'delayed_until_time' && scheduledTime === null) {
-      setScheduledTime(new Date(Date.now() + 60 * 60 * 1_000));
+    if (locationPrivacyMode === 'delayed_until_time' && (scheduledTime === null || scheduledTime.getTime() <= Date.now())) {
+      setScheduledTime(scheduledTime ? nextTimeAt(scheduledTime) : new Date(Date.now() + 60 * 60 * 1_000));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationPrivacyMode, draft.ready]);
@@ -343,15 +367,15 @@ function PostDraft({
 
   const { pickMedia } = useMediaPicker();
   const stamp = useRecordingStampDraft();
+  const choicesLocked = submitting || inFlight || !!stamp.pending;
 
-  // Auto-open camera on mount (native only). Fires exactly once.
+  // Auto-open camera on mount (native only). Fires exactly once for each visit to the page.
   // If the user captures something, 'share_moment' is auto-selected and the
   // asset is fed into the filter-editor pipeline. Cancelling simply shows the
   // regular composer so the user can pick a type and add media manually.
-  const didAutoOpenCamera = useRef(false);
+  // A draft that starts again must not open a second one: after a sign-out it came while the page went away, and an iPhone then took no touch any more.
   useEffect(() => {
-    if (!openCameraOnMount || didAutoOpenCamera.current || Platform.OS === 'web') return;
-    didAutoOpenCamera.current = true;
+    if (!openCameraOnMount || cameraOpenedRef.current || Platform.OS === 'web') return;
     let mounted = true;
     (async () => {
       try {
@@ -359,11 +383,12 @@ function PostDraft({
         if (!mounted || !perm.granted) return;
         const capture = await beginCaptureSession();
         if (!mounted) { capture?.owner.invalidate(); return; }
-        const result = await ImagePicker.launchCameraAsync({ exif: true,
+        cameraOpenedRef.current = true; // not before: a draft that starts again until here, such as when the login is read late, still opens it
+        const result = await phonePicker(ImagePicker.launchCameraAsync({ exif: true,
           mediaTypes: ['images', 'videos'],
           quality: CAPTURE_QUALITY,
           videoMaxDuration: 60,
-        });
+        }));
         if (!mounted || result.canceled || !result.assets?.[0]) { capture?.owner.invalidate(); return; }
         const asset = await normalizeForUpload(result.assets[0]); // HEIC → JPEG, oversize photos fitted, the camera's .mov labelled QuickTime
         bindCameraRecording(capture, result.assets[0], asset);
@@ -469,10 +494,7 @@ function PostDraft({
     const submitted = draft.value;
     const publicationOperation = submitted.publicationOperation ?? newClientEventId();
     let operation: string | undefined = submitted.uploadOperation;
-    if (stamp.pending) {
-      if (await stamp.finish(stamp.pending)) { onSuccess?.(); onClose(); }
-      return;
-    }
+    if (stamp.pending) return;
     // Acquire the shared submit lock before any async work.
     // The `submitting` flag from usePostActions only flips true inside create(),
     // AFTER the upload phase — so without this lock a rapid double-tap could
@@ -510,7 +532,7 @@ function PostDraft({
         if (closed.current || !owner.isCurrent()) { void retryComposerUploadCleanup(owner, operation).catch(() => {}); return; }
         if (!up.ok) record('upload_failed', up.errorKind === 'invalid_type' || up.errorKind === 'too_large' ? 'unsupported_media' : up.errorKind === 'read_failed' ? 'storage' : up.errorKind === 'unauthenticated' ? 'rejected' : 'network');
         if (stamped && (!up.captureAccepted || !stamped.session.owner.isCurrent())) {
-          setError(up.message || 'Recording stamp upload was not accepted. Try again or turn off the stamp.'); return;
+          setError(errorCopy(up.message, 'Recording stamp upload was not accepted. Try again or turn off the stamp.')); return;
         }
         const outcome = await handleUploadResult(up, {
           onClose: closeOnce,
@@ -529,6 +551,7 @@ function PostDraft({
 
       const placePrefix = needsPlace(selectedType) && placeName.trim() ? `📍 ${placeName.trim()}\n` : '';
       const content = `${placePrefix}${text.trim()}`.trim();
+      const entityMentions = postEntityMentions(postTags, text, placePrefix);
 
       let locationFields: Record<string, unknown> = { locationSource: 'none' };
       if (selectedPlace) {
@@ -538,7 +561,7 @@ function PostDraft({
           locationName: selectedPlace.displayName,
           locationCity: selectedPlace.city,
           locationCountry: selectedPlace.country,
-          locationLat: selectedPlace.lat,
+          locationLat: selectedPlace.lat, locationKind: selectedPlace.type, // how far away "left" is
           locationLng: selectedPlace.lng,
           ...(isGps ? { userGpsLat: selectedPlace.lat, userGpsLng: selectedPlace.lng } : {}),
         };
@@ -551,6 +574,7 @@ function PostDraft({
         composerUploadOperationId: operation,
         composerPublicationOperationId: publicationOperation,
         content,
+        ...(entityMentions.length ? { entityMentions } : {}),
         visibility: vis,
         mediaUrls: mediaUrl ? [mediaUrl] : [], ...(mediaThumbnailUrl ? { mediaThumbnailUrl } : {}), ...(tripId ? { tripId } : {}), // the video's poster, so the post has a still to show; the trip it was posted to (members only — the server refuses anyone else)
         ...(mediaType ? { mediaType } : {}),
@@ -567,12 +591,15 @@ function PostDraft({
         const cleared = await draft.clear(initial, { ...submitted, publicationOperation, ...(operation ? { uploadOperation: operation, uploadCompleted: true, uploadedMedia } : {}) });
         if (cleared && submitted.media) void discardDraftAsset((submitted.media as PickedMedia & { recoveryUri?: string }).recoveryUri ?? submitted.media.uri, owner.ownerId);
       }
-      if (res.ok && res.data?.id && stamp.selected) {
+      if (res.ok && entityMentions.length && res.data?.entityMentionsSaved !== true && (res.data?.status ?? 'active') === 'active') {
+        Alert.alert('Post saved', 'Your caption was saved, but the event or place links could not be confirmed.');
+      }
+      if (res.ok && res.data?.id && stamp.selected && !unseenState(res.data)) { // the server gives no stamp to a post that is gone by now
         if (!(await stamp.finish({ recording: stamp.selected, type: 'post', id: res.data.id }))) return;
       }
       await handleSubmitResult(res, {
         onSuccess,
-        onClose: closeOnce, onHeld: notifyHeldPost, // a post with a live location is held until you leave, and the sheet just closed: on the owner's iPhone camera posts "never showed" (2026-10-23)
+        onClose: closeOnce, sentFor: vis, onHeld: (held, earlier) => notifyHeldPost(held, [earlier && `It was already sent as ${VISIBILITY_LABELS[earlier]}, not as ${VISIBILITY_LABELS[vis]}.`, placeHiddenWords(res.data?.exactPlaceHidden)].filter(Boolean).join('\n\n')), onPlaceHidden: why => { const words = placeHiddenWords(why); if (words) notifyPlaceHidden(words); }, onEarlier: now => { if (res.data) notifyEarlierPost(res.data.id, VISIBILITY_LABELS[now], tripId || now === 'private' ? TRIP_POST_AUDIENCE[now] : 'Everybody can see it.'); }, onUnseen: state => { if (res.data) notifyUnseenPost(res.data.id, state); }, // a post with a live location is held until you leave, and the sheet just closed: on the owner's iPhone camera posts "never showed" (2026-10-23)
         signOut,
         navigate: router.replace as (path: string) => void,
         setError,
@@ -587,7 +614,7 @@ function PostDraft({
   // Highlight type: open dedicated composer immediately on type select
   function handleTypeSelect(id: PostTypeId) {
     setSelectedType(id); setSelectedCategory(null);
-    setError(null);
+    setError(null); toTop();
     if (DEDICATED_COMPOSERS[id]) {
       setHighlightComposerOpen(true);
     }
@@ -631,122 +658,165 @@ function PostDraft({
   };
   const dismiss = createComposerDismissHandlers(leaveComposer);
 
+  // Publishing clears the submitted draft, including its type and attachment.
+  // Keep the receipt reachable even when the composer started empty.
+  if (stamp.pending) {
+    const receipt = stamp.pending;
+    const busy = submitting || inFlight;
+    const current = () => !closed.current && owner?.ownerId === userId && owner?.isCurrent()
+      && receipt.recording.session.owner.isCurrent();
+    const done = () => {
+      if (!current()) return;
+      closed.current = true;
+      onSuccess?.();
+      onClose();
+    };
+    const retry = async () => {
+      if (busy || !current() || !submitLock.current.acquire()) return;
+      setInFlight(true);
+      try {
+        if (await stamp.finish(receipt)) done();
+      } finally {
+        submitLock.current.release();
+        setInFlight(false);
+      }
+    };
+    return (
+      <View style={uc.page}>
+        <ScrollView contentContainerStyle={[uc.scroll, uc.receipt, { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xl }]}>
+          <TiltHeading lead="Recording" accent="stamp" size={sizeThatFits('Recording stamp', windowWidth - 40, Math.max(1, fontScale), 46, 24)} accentColor={brand.strong} />
+          {busy ? (
+            <ActivityIndicator accessible accessibilityLabel="Confirming recording stamp" size="large" color={brand.ink} style={uc.receiptBusy} />
+          ) : (
+            <>
+              <Text accessibilityRole="alert" style={uc.receiptText}>{stamp.stampError}</Text>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.main, pressed && choice.pressed]} onPress={retry}>
+                <Text style={sheet.mainText}>Retry recording stamp</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.second, pressed && choice.pressed]} onPress={done}>
+                <Text style={sheet.secondText}>Done</Text>
+              </Pressable>
+            </>
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
+
+
+  const askSize = Math.min(56, Math.floor((room - 40) / displayWidth('What are you') / Math.max(1, fontScale)));
+  /* The photo picker: above the words, or below them for a question. */
+  const picture = (selectedType: PostTypeId) => (
+                <View style={uc.photoField}>
+                  <View style={[uc.mediaPicker, media ? { minHeight: 0, aspectRatio: pictureShape(media) } : !leadsWithPhoto(selectedType) && uc.mediaSmall]}>
+                    <Pressable
+                      style={({ pressed }) => [uc.mediaPreviewWrap, pressed && uc.dim]}
+                      accessibilityRole="button"
+                      accessibilityLabel={!media ? 'Add photo or video' : media.type === 'video' ? 'Replace attached video' : 'Replace attached photo'} accessibilityValue={spokenValue(media ? media.type === 'video' && !!media.duration && `${Math.round(media.duration)} seconds` : selectedType === 'share_highlight' ? 'Up to 10 seconds' : photoNeed(selectedType))}
+                      onPress={openPickerSheet}
+                      disabled={choicesLocked}
+                    >
+                      {media ? (
+                        media.type === 'video' ? (
+                          <View style={[uc.mediaPreview, uc.videoPreview]} accessibilityLabel="Video attached">
+                            <IconTicket icon={VideoIcon} width={92} />
+                            <Text style={uc.videoPreviewText}>{media.duration ? `Video · ${Math.round(media.duration)}s` : 'Video'}</Text>
+                          </View>
+                        ) : <Image source={{ uri: media.uri }} style={uc.mediaPreview} resizeMode="cover" />
+                      ) : (
+                        <View style={uc.mediaEmpty}>
+                          <View style={uc.mediaEmptyTop}>
+                            <IconTicket icon={Camera} width={leadsWithPhoto(selectedType) ? 84 : 62} />
+                            <View style={uc.need}><Text style={uc.needText}>{photoNeed(selectedType)}</Text></View>
+                          </View>
+                          <View>
+                            <Text style={leadsWithPhoto(selectedType) ? uc.mediaEmptyText : uc.mediaEmptyTextSmall}>
+                              {selectedType === 'share_highlight' ? 'Photo or video (up to 10s)' : 'Photo or video'}
+                            </Text>
+                            <Text style={uc.mediaEmptySub}>Camera · Library</Text>
+                          </View>
+                        </View>
+                      )}
+                    </Pressable>
+                    {media && (
+                      <Pressable
+                        style={({ pressed }) => [uc.mediaRemove, pressed && choice.pressed]}
+                        accessibilityRole="button"
+                        accessibilityLabel={media.type === 'video' ? 'Remove video' : 'Remove photo'}
+                        disabled={choicesLocked}
+                        onPress={() => { if (!stamp.pending) { stamp.select(null); setMedia(null); } }}
+                        hitSlop={10}
+                      >
+                        <X size={20} strokeWidth={2.4} color={brand.paper} />
+                      </Pressable>
+                    )}
+                  </View>
+                  {media?.type === 'video' && stamp.recording?.uri === media.uri && <RecordingStampOption selected={stamp.enabled}
+                    disabled={inFlight || !!stamp.pending} onChange={stamp.setEnabled} />}
+                  <Pressable accessibilityRole="button" disabled={submitting || inFlight || !!stamp.pending} onPress={() => router.push('/create-ai')} style={({ pressed }) => [uc.aiRow, pressed && choice.pressed]}>
+                    <Sparkles size={19} strokeWidth={2.2} color={brand.strong} />
+                    <Text style={uc.aiText}>Create an AI image or video</Text>
+                    <ChevronRight size={19} strokeWidth={2.3} color={brand.secondary} />
+                  </Pressable>
+                </View>
+  );
+
   return (
     <View style={uc.page}>
-      {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-      {draft.ready && postComposerNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard post draft" disabled={submitting} onPress={() => void discardLocalDraft()}><Text>Discard draft</Text></Pressable> : null}
       {/* Full-screen page header — safe-area aware. Dismiss = X button
           (Android hardware back pops the /create route via the router). */}
-      <View style={[uc.head, { paddingTop: Math.max(insets.top + 8, 60) }]}>
-        <Text style={uc.headTitle}>What are you sharing?</Text>
-        <Pressable testID="post-composer-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={8} style={uc.closeBtn}>
-          <X size={18} color={color.ink} />
+      <View style={[uc.head, { paddingTop: Platform.OS === 'web' ? insets.top + space.lg : Math.max(insets.top + 8, 60) }]}>
+        {selectedType ? (
+          <View style={uc.headWords}>
+            <Text accessibilityRole="header" style={uc.headAsked}>What are you sharing?</Text>
+            <TypeName type={selectedType} disabled={choicesLocked} onPress={() => { setSelectedType(null); setError(null); toTop(); }} />
+          </View>
+        ) : <View style={uc.headWords} />}
+        <Pressable accessibilityRole="button" accessibilityLabel="Close post composer" testID="post-composer-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={8} style={({ pressed }) => [sheet.close, pressed && choice.pressed]}>
+          <X size={21} strokeWidth={2.3} color={brand.ink} />
         </Pressable>
       </View>
+      {/* Under the header: above it the clock would lie over the words. "Discard draft" is at the end of the form. */}
+      {draft.error ? <View style={[uc.errorBox, uc.draftError]}><Text accessibilityRole="alert" style={uc.errorText}>{draft.error}</Text></View> : null}
 
       {/* Scrollable body — bare KAV + a single ScrollView, with the sticky
           submit footer as a sibling inside the KAV so it rises above the
           keyboard. (The old bottom-sheet presentation capped height at 88%
           without a scroll container, which clipped the form.) */}
       <KeyboardSafeScrollView style={uc.body}>
-        <View style={uc.bodyInner}>
-          <ScrollView
+        <View style={uc.bodyInner} onLayout={event => setRoom(Math.min(event.nativeEvent.layout.width, layout.maxWidth))}>
+          <FormScrollView
+            ref={list}
             style={uc.bodyScroll}
             contentContainerStyle={uc.scroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            {tripId ? <View style={uc.tripNote} testID="post-composer-trip-note"><Text style={uc.tripNoteTitle}>Posting to this trip</Text><Text style={uc.tripNoteSub}>It shows in the trip's Trip Posts, not in the public feeds.</Text></View> : null}
-            {/* When a type is selected show a compact chip; otherwise show the full 2-col grid.
-                This keeps the form fields visible even when the keyboard is open. */}
-            {selectedType ? (
-              (() => {
-                const pt = POST_TYPES.find(p => p.id === selectedType)!;
-                const Icon = pt.icon;
-                return (
-                  <Pressable
-                    style={uc.typeChip}
-                    onPress={() => { setSelectedType(null); setError(null); }}
-                  >
-                    <View style={[uc.typeChipIcon, { backgroundColor: pt.iconColor + '20' }]}>
-                      <Icon size={14} color={pt.iconColor} />
-                    </View>
-                    <Text style={uc.typeChipLabel}>{pt.label}</Text>
-                    <View style={{ flex: 1 }} />
-                    <X size={14} color={color.mute} />
-                  </Pressable>
-                );
-              })()
-            ) : (
-              <View style={uc.grid}>
-                {POST_TYPES.filter(({ id }) => !tripId || !DEDICATED_COMPOSERS[id]).map(({ id, label, sub, icon: Icon, iconColor }) => ( // a Highlight has its own composer, which cannot post to a trip
-                  <Pressable
-                    key={id}
-                    style={uc.typeCard}
-                    onPress={() => handleTypeSelect(id)}
-                  >
-                    <View style={uc.typeIcon}>
-                      <Icon size={16} color={color.mute} />
-                    </View>
-                    <Text style={uc.typeLabel}>{label}</Text>
-                    <Text style={uc.typeSub} numberOfLines={1}>{sub}</Text>
-                  </Pressable>
-                ))}
-              </View>
+            {tripId ? <View style={uc.tripNote} testID="post-composer-trip-note"><Text style={uc.tripNoteTitle}>Posting to this trip</Text><Text style={uc.tripNoteSub}>{TRIP_POST_AUDIENCE[vis]}</Text></View> : null}
+            {/* Nothing chosen yet: the question, and one tile for each answer. After that the answer stands in the head
+                of the page, and the form has the room, also when the keyboard is open. */}
+            {selectedType ? null : (
+              <>
+                <TiltHeading lead="What are you" accent="sharing?" label="What are you sharing?" size={askSize} accentColor={brand.strong} style={uc.asked} />
+                <PostTypePicker onSelect={handleTypeSelect} highlight={!tripId} />
+              </>
             )}
 
             {/* form fields — appear once type is selected */}
             {selectedType && (
               <View style={uc.form}>
-                {/* category chip picker */}
-                {!DEDICATED_COMPOSERS[selectedType] && !!TYPE_CATEGORY[selectedType] && (
-                  <View style={uc.field}>
-                    <View style={uc.fieldLabelRow}>
-                      <Text style={uc.fieldLabel}>Category</Text>
-                      {selectedCategory !== resolveDefaultCategory(selectedType) && (
-                        <Pressable
-                          onPress={() => {
-                            clearLastCategory(AsyncStorage, selectedType);
-                            setSelectedCategory(resolveDefaultCategory(selectedType));
-                          }}
-                          disabled={submitting}
-                        >
-                          <Text style={uc.resetLink}>Reset to default</Text>
-                        </Pressable>
-                      )}
-                    </View>
-                    <View style={uc.chipRowWrap}>
-                      {CATEGORY_OPTIONS.map(({ value, label }) => (
-                        <Pressable
-                          key={value}
-                          style={[uc.visChip, selectedCategory === value && uc.visChipOn]}
-                          onPress={() => {
-                            const cat = handleCategoryChipPress(value);
-                            setSelectedCategory(cat);
-                            saveLastCategory(AsyncStorage, selectedType, cat);
-                          }}
-                          disabled={submitting}
-                        >
-                          <Text style={[uc.visChipText, selectedCategory === value && uc.visChipTextOn]}>
-                            {label}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </View>
-                )}
+                {leadsWithPhoto(selectedType) ? picture(selectedType) : null}
 
                 {/* place name — hidden gem / food spot only */}
                 {needsPlace(selectedType) && (
                   <View style={uc.field}>
                     <Text style={uc.fieldLabel}>
                       {selectedType === 'share_food_spot' ? 'Name of spot' : 'Place name'}{' '}
-                      <Text style={{ color: color.signal }}>*</Text>
+                      <Text style={uc.star}>*</Text>
                     </Text>
-                    <TextInput
-                      style={uc.input}
-                      placeholder={selectedType === 'share_food_spot' ? 'e.g. Larsian BBQ' : 'e.g. Tops Lookout'}
-                      placeholderTextColor={color.faint}
+                    <FieldInput
+                      style={uc.placeInput}
+                      placeholder={selectedType === 'share_food_spot' ? 'e.g. Larsian BBQ' : 'e.g. Tops Lookout'} accessibilityLabel={selectedType === 'share_food_spot' ? 'Name of spot' : 'Place name'}
                       value={placeName}
                       onChangeText={setPlaceName}
                       editable={!submitting}
@@ -769,8 +839,9 @@ function PostDraft({
                     onSelect={(s) => mentionRef.current?.insertTag(s)}
                   />
                   <MentionInput
+                    key={JSON.stringify([userId, draft.ready, captionRevision])}
                     ref={mentionRef}
-                    style={[uc.input, uc.multiline]}
+                    style={uc.words}
                     placeholder={
                       selectedType === 'ask_question' ? 'What do you want to know?' :
                       selectedType === 'share_hidden_gem' ? 'Why should travelers check this out?' :
@@ -778,13 +849,14 @@ function PostDraft({
                       selectedType === 'share_postcard' ? 'Add a caption…' :
                       'Share a tip, story, or update…'
                     }
-                    placeholderTextColor={color.faint}
+                    placeholderTextColor={brand.secondary}
                     multiline
                     value={text}
                     onChangeText={setText}
                     editable={!submitting}
                     textAlignVertical="top"
                     surface="post"
+                    initialTags={postTags}
                     onTagsChange={setPostTags}
                     onSuggestionsChange={(items, isLoading, trigger) => {
                       setMentionSuggestions(items);
@@ -794,57 +866,52 @@ function PostDraft({
                   />
                   {(selectedType === 'share_postcard' || selectedType === 'share_moment' || selectedType === 'post_update') && (
                     <WritingAssistControl context="caption" fieldId={AI_WRITING_FIELD_IDS.caption}
-                      text={text} onInsert={setText} disabled={submitting || inFlight} />
+                      text={text} onInsert={replaceCaption} disabled={submitting || inFlight} />
                   )}
                 </View>
 
-                {/* photo picker */}
-                <View style={uc.field}>
-                  <Pressable accessibilityRole="button" disabled={submitting || inFlight || !!stamp.pending} onPress={() => router.push('/create-ai')} style={{ minHeight: 44, justifyContent: 'center' }}>
-                    <Text style={uc.fieldLabel}>Create an AI image or video</Text>
-                  </Pressable>
-                  <Text style={uc.fieldLabel}>{photoLabel(selectedType)}</Text>
-                  <Pressable style={uc.mediaPicker} onPress={openPickerSheet} disabled={submitting || inFlight || !!stamp.pending}>
-                    {media ? (
-                      <View style={uc.mediaPreviewWrap}>
-                        {media.type === 'video' ? (<View style={[uc.mediaPreview, uc.videoPreview]} accessibilityLabel="Video attached"><VideoIcon size={28} color="#fff" /><Text style={uc.videoPreviewText}>{media.duration ? `Video · ${Math.round(media.duration)}s` : 'Video'}</Text></View>) : <Image source={{ uri: media.uri }} style={uc.mediaPreview} resizeMode="cover" />}{/* an <Image> cannot draw a video: the preview was blank */}
-                        <Pressable style={uc.mediaRemove} onPress={() => { if (!stamp.pending) { stamp.select(null); setMedia(null); } }} hitSlop={8}>
-                          <X size={14} color="#fff" />
-                        </Pressable>
-                      </View>
-                    ) : (
-                      <View style={uc.mediaEmpty}>
-                        <View style={uc.mediaEmptyIcons}>
-                          <Camera size={20} color={color.mute} />
-                          <ImageIcon size={20} color={color.mute} />
-                        </View>
-                        <Text style={uc.mediaEmptyText}>
-                          {selectedType === 'share_highlight' ? 'Photo or video (up to 10s)' : 'Photo or video'}
-                        </Text>
-                        <Text style={uc.mediaEmptySub}>Camera · Library</Text>
-                      </View>
-                    )}
-                  </Pressable>
-                  {media?.type === 'video' && stamp.recording?.uri === media.uri && <RecordingStampOption selected={stamp.enabled}
-                    disabled={inFlight || !!stamp.pending} onChange={stamp.setEnabled} />}
-                  {stamp.stampError ? <><Text accessibilityRole="alert">{stamp.stampError}</Text>
-                    <Pressable accessibilityRole="button" onPress={() => void handleSubmit()}><Text>Retry recording stamp</Text></Pressable>
-                    <Pressable accessibilityRole="button" onPress={() => { onSuccess?.(); onClose(); }}><Text>Done</Text></Pressable></> : null}
-                </View>
+                {leadsWithPhoto(selectedType) ? null : picture(selectedType)}
 
-                {/* add to passport toggle — for types that make sense */}
-                {selectedType !== 'share_postcard' && (
-                  <View style={uc.toggleRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={uc.toggleTitle}>Add to Passport</Text>
-                      <Text style={uc.toggleSub}>Creates a postcard on your travel passport.</Text>
+                {/* category chip picker */}
+                {!DEDICATED_COMPOSERS[selectedType] && !!TYPE_CATEGORY[selectedType] && (
+                  <View style={uc.field}>
+                    <View style={uc.fieldLabelRow}>
+                      <Text style={uc.fieldLabel}>Category</Text>
+                      {selectedCategory !== resolveDefaultCategory(selectedType) && (
+                        <Pressable
+                          onPress={() => {
+                            clearLastCategory(AsyncStorage, selectedType);
+                            setSelectedCategory(resolveDefaultCategory(selectedType));
+                          }}
+                          disabled={choicesLocked}
+                          accessibilityRole="button"
+                          style={uc.reset}
+                        >
+                          <Text style={uc.resetLink}>Reset to default</Text>
+                        </Pressable>
+                      )}
                     </View>
-                    <Switch
-                      value={addToPassport}
-                      onValueChange={setAddToPassport}
-                      disabled={!media || submitting}
-                      trackColor={{ false: color.haze, true: color.signal }}
-                    />
+                    <View style={choice.row}>
+                      {CATEGORY_OPTIONS.map(({ value, label }) => (
+                        <Pressable
+                          key={value}
+                          style={[choice.chip, selectedCategory === value && choice.on]}
+                          onPress={() => {
+                            const cat = handleCategoryChipPress(value);
+                            setSelectedCategory(cat);
+                            saveLastCategory(AsyncStorage, selectedType, cat);
+                          }}
+                          disabled={choicesLocked}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Category, ${label}`}
+                          accessibilityState={{ selected: selectedCategory === value, disabled: choicesLocked }} {...webState({ selected: selectedCategory === value, disabled: choicesLocked })}
+                        >
+                          <Text style={[choice.text, selectedCategory === value && choice.textOn]}>
+                            {label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
                   </View>
                 )}
 
@@ -852,25 +919,30 @@ function PostDraft({
                 <View style={uc.field}>
                   <Text style={uc.fieldLabel}>Location (optional)</Text>
                   {selectedPlace ? (
-                    <View style={uc.locChip}>
-                      <MapPin size={13} color={color.signal} />
-                      <Text style={uc.locChipText} numberOfLines={1}>{locLabel}</Text>
+                    <View style={[uc.placeRow, uc.placeRowOn]}>
+                      <View style={uc.pin}><MapPin size={20} strokeWidth={2.3} color={brand.ink} /></View>
+                      <Text style={uc.placeOn} numberOfLines={2}>{locLabel}</Text>
                       <Pressable
                         onPress={() => setSelectedPlace(null)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Remove location"
+                        disabled={choicesLocked}
                         hitSlop={8}
-                        style={uc.locChipRemove}
+                        style={({ pressed }) => [uc.placeRemove, pressed && choice.pressed]}
                       >
-                        <X size={13} color={color.mute} />
+                        <X size={18} strokeWidth={2.4} color={brand.paper} />
                       </Pressable>
                     </View>
                   ) : (
                     <Pressable
-                      style={uc.locBtn}
+                      style={({ pressed }) => [uc.placeRow, pressed && choice.pressed]}
                       onPress={() => setLocationPickerOpen(true)}
-                      disabled={submitting}
+                      accessibilityRole="button"
+                      disabled={choicesLocked}
                     >
-                      <MapPin size={14} color={color.deep} />
-                      <Text style={uc.locBtnText}>Add location</Text>
+                      <View style={uc.pin}><MapPin size={20} strokeWidth={2.3} color={brand.ink} /></View>
+                      <Text style={uc.placeAdd}>Add location</Text>
+                      <ChevronRight size={20} strokeWidth={2.3} color={brand.secondary} />
                     </Pressable>
                   )}
                 </View>
@@ -879,31 +951,35 @@ function PostDraft({
                 {selectedPlace !== null && (
                   <View style={uc.field}>
                     <Text style={uc.fieldLabel}>Share location</Text>
-                    <View style={uc.chipRowWrap}>
+                    <View style={choice.row}>
                       {LOCATION_CHOICES.map(({ mode, label }) => (
                         <Pressable
                           key={mode}
-                          style={[uc.visChip, locationPrivacyMode === mode && uc.visChipOn]}
+                          style={[choice.chip, locationPrivacyMode === mode && choice.on]}
                           onPress={() => setLocationPrivacyMode(mode)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Location, ${label}`}
+                          accessibilityState={{ selected: locationPrivacyMode === mode, disabled: choicesLocked }} {...webState({ selected: locationPrivacyMode === mode })}
+                          disabled={choicesLocked}
                         >
-                          <Text style={[uc.visChipText, locationPrivacyMode === mode && uc.visChipTextOn]}>
+                          <Text style={[choice.text, locationPrivacyMode === mode && choice.textOn]}>
                             {label}
                           </Text>
                         </Pressable>
                       ))}
                     </View>
-                    <Text style={uc.privacyHint}>
-                      {locationPrivacyHint(locationPrivacyMode, { hasPlace: true, scheduledTime })}
-                    </Text>
+                    <Text style={box.hint}>
+                      {locationPrivacyHint(locationPrivacyMode, { hasPlace: true, scheduledTime, watched: selectedPlace.lat != null && selectedPlace.lng != null && !['region', 'country'].includes(selectedPlace.type) })}
+                    </Text>{locationPrivacyMode !== 'hidden' ? <>{sharingAway ? <Text style={box.hint}>{SHARING_AWAY[sharingAway]}</Text> : null}<Text style={box.hint}>If you chose something narrower for &quot;Pulse posts&quot; in your location settings, that applies.</Text></> : null}
                     {locationPrivacyMode === 'delayed_until_time' && (
                       <>
-                        <DateTimePicker
-                          value={scheduledTime ?? new Date(Date.now() + 60 * 60 * 1_000)}
+                        {/* The field, not the bare wheel: on Android the wheel is a dialog, and it came up again
+                            with every letter typed into the text. */}
+                        <DatePickerField
                           mode="time"
-                          is24Hour={false}
-                          display="spinner"
-                          onChange={(_e: any, date?: Date) => { if (date) setScheduledTime(date); }}
-                          style={{ height: 100 }}
+                          value={scheduledTime} label="Time"
+                          placeholder="Choose the hour"
+                          onChange={(hour) => setScheduledTime(nextTimeAt(hour))}
                         />
                       </>
                     )}
@@ -913,48 +989,82 @@ function PostDraft({
                 {/* visibility */}
                 <View style={uc.field}>
                   <Text style={uc.fieldLabel}>Visibility</Text>
-                  <View style={uc.chipRow}>
-                    {(['public', 'private'] as PostVisibility[]).map((v) => (
-                      <Pressable
-                        key={v}
-                        style={[uc.visChip, vis === v && uc.visChipOn]}
-                        onPress={() => setVis(v)}
-                      >
-                        <Text style={[uc.visChipText, vis === v && uc.visChipTextOn]}>
-                          {v.charAt(0).toUpperCase() + v.slice(1)}
-                        </Text>
-                      </Pressable>
-                    ))}
+                  <View style={uc.audience}>
+                    {((tripId ? ['trip_only', 'public', 'private'] : ['public', 'private']) as PostVisibility[]).map((v) => {
+                      const Icon = AUDIENCE_ICONS[v], on = vis === v;
+                      return (
+                        <Pressable
+                          key={v}
+                          style={({ pressed }) => [choice.tile, uc.audienceTile, on && choice.on, pressed && choice.pressed]}
+                          onPress={() => setVis(v)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Visibility, ${VISIBILITY_LABELS[v]}`}
+                          accessibilityState={{ selected: on, disabled: choicesLocked }} {...webState({ selected: on, disabled: choicesLocked })}
+                          disabled={choicesLocked}
+                        >
+                          <Icon size={22} strokeWidth={2.2} color={on ? brand.accent : brand.ink} />
+                          <Text style={[uc.audienceText, on && choice.textOn]}>
+                            {VISIBILITY_LABELS[v]}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
                 </View>
 
+                {/* add to passport toggle — for types that make sense */}
+                {selectedType !== 'share_postcard' && (
+                  <View style={uc.toggleRow}>
+                    <View style={uc.toggleWords}>
+                      <Text style={uc.toggleTitle}>Add to Passport</Text>
+                      <Text style={box.hint}>Creates a postcard on your travel passport.</Text>
+                    </View>
+                    <SettingsSwitch
+                      accessibilityState={{ checked: addToPassport, disabled: !media || submitting }}
+                      accessibilityLabel="Add to Passport"
+                      value={addToPassport}
+                      onValueChange={setAddToPassport}
+                      disabled={!media || submitting}
+                    />
+                  </View>
+                )}
+
                 {error && (
                   <View style={uc.errorBox}>
-                    <Text style={uc.errorText}>{error}</Text>
+                    <Text accessibilityRole="alert" style={uc.errorText}>{error}</Text>
                   </View>
                 )}
               </View>
             )}
 
             {!selectedType && error && (
-              <View style={[uc.errorBox, { marginTop: space.md }]}>
-                <Text style={uc.errorText}>{error}</Text>
+              <View style={uc.errorBox}>
+                <Text accessibilityRole="alert" style={uc.errorText}>{error}</Text>
               </View>
             )}
-          </ScrollView>
+
+            {draft.ready && postComposerNonempty(draft.value) ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Discard post draft" accessibilityState={{ disabled: submitting }} style={uc.discard} disabled={submitting} onPress={() => void discardLocalDraft()}>
+                <Text style={uc.discardText}>Discard draft</Text>
+              </Pressable>
+            ) : null}
+          </FormScrollView>
 
           {/* sticky submit — hidden for dedicated composers; sibling of the
               ScrollView inside the KAV so it stays above the keyboard */}
           {selectedType && !DEDICATED_COMPOSERS[selectedType] && (
             <View style={[uc.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <Pressable
-                style={[uc.submitBtn, !canSubmit && uc.submitBtnDisabled]}
+                accessibilityLabel={SUBMIT_LABEL[selectedType]}
+                style={({ pressed }) => [sheet.main, uc.submit, !canSubmit && !submitting && !inFlight && sheet.mainOff, pressed && choice.pressed]}
                 onPress={handleSubmit}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !canSubmit, busy: submitting || inFlight }}
                 disabled={!canSubmit}
               >
                 {(submitting || inFlight)
-                  ? <ActivityIndicator size="small" color={color.onInk} />
-                  : <Text style={uc.submitText}>{SUBMIT_LABEL[selectedType]}</Text>}
+                  ? <ActivityIndicator size="small" color={brand.ink} />
+                  : <Text style={[sheet.mainText, !canSubmit && sheet.mainTextOff]}>{SUBMIT_LABEL[selectedType]}</Text>}
               </Pressable>
             </View>
           )}
@@ -1012,21 +1122,16 @@ function PostDraft({
 /* ── styles ── */
 
 const fs = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,17,15,0.4)' },
-  sheet: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: color.paper, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, paddingBottom: space.xxl, gap: space.md, ...shadow.float },
-  grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.title, color: color.ink, fontSize: 19 },
-  clear: { ...t.small, color: color.signal, fontWeight: '700' },
-  x: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  chipOn: { backgroundColor: color.signal, borderColor: color.signal },
-  chipText: { ...t.small, fontWeight: '700', color: color.ink },
-  chipTextOn: { color: color.onInk },
-  apply: { backgroundColor: color.ink, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center' },
-  applyText: { ...t.bodyStrong, color: color.onInk },
+  backdrop: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
+  sheet: { ...sheet.body, position: 'absolute', bottom: 0, left: 0, right: 0, marginHorizontal: 'auto', paddingHorizontal: 20, paddingBottom: space.xxl, gap: space.lg },
+  head: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  title: { ...sheet.title },
+  clearBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 },
+  clear: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.strong, fontVariant: ['tabular-nums'] },
+  chips: { ...choice.row },
 });
+
+const COLUMN = { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center' } as const;
 
 const uc = StyleSheet.create({
   /* full-screen page chrome */
@@ -1034,173 +1139,118 @@ const uc = StyleSheet.create({
   body: { flex: 1 },
   bodyInner: { flex: 1 },
   bodyScroll: { flex: 1 },
-  head: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.lg, paddingBottom: 10,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  headTitle: { ...t.heading, color: color.ink, flex: 1 },
-  closeBtn: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
-  scroll: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.lg },
-  tripNote: { borderRadius: radius.md, borderWidth: 1, borderColor: color.deep + '40', backgroundColor: color.deep + '0D', paddingHorizontal: 12, paddingVertical: 10, marginBottom: space.md, gap: 2 },
-  tripNoteTitle: { ...t.small, fontWeight: '700', color: color.deep },
-  tripNoteSub: { ...t.small, color: color.mute },
-
-  /* selected-type compact chip (replaces full grid once a type is picked) */
-  typeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderColor: color.signal,
-    backgroundColor: color.signal + '08',
-    marginBottom: space.md,
-  },
-  typeChipIcon: {
-    width: 26,
-    height: 26,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  typeChipLabel: { ...t.bodyStrong, fontSize: 13, color: color.ink },
-
-  /* type grid — 2 columns */
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: space.md },
-  typeCard: {
-    width: '48.5%',
-    backgroundColor: color.paperRaised,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    gap: 4,
-  },
-  typeIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 2,
-  },
-  typeLabel: { ...t.bodyStrong, fontSize: 13, color: color.deep },
-  typeSub: { ...t.small, fontSize: 10, color: color.faint, lineHeight: 13 },
+  head: { ...COLUMN, flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingHorizontal: 20, paddingBottom: space.sm },
+  headWords: { flex: 1 },
+  headAsked: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.15, color: brand.secondary },
+  typeName: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', minHeight: 44 },
+  typeWord: { ...displayText(30), color: brand.ink },
+  typeSwap: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft, marginLeft: 12 },
+  scroll: { ...COLUMN, paddingHorizontal: 20, paddingTop: space.sm, paddingBottom: space.xxl },
+  asked: { marginBottom: 14, marginTop: -4 },
+  receipt: { gap: space.lg },
+  receiptBusy: { alignSelf: 'flex-start', marginTop: space.md },
+  receiptText: { fontSize: 18, lineHeight: 26, letterSpacing: -0.3, color: brand.ink },
+  tripNote: { borderRadius: corner.tile, backgroundColor: brand.tint, paddingHorizontal: 18, paddingVertical: 14, marginBottom: space.lg, gap: 2 },
+  tripNoteTitle: { ...voice.button, color: brand.ink },
+  tripNoteSub: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.ink },
 
   /* form */
-  form: { gap: space.md },
-  field: { gap: 6 },
-  fieldLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 0.8, textTransform: 'uppercase' },
+  form: { gap: 28 },
+  field: { gap: 10 },
+  fieldLabel: { ...box.label },
+  star: { color: brand.strong },
   fieldLabelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  resetLink: { fontSize: 11, color: color.mute, textDecorationLine: 'underline' },
-  input: {
-    ...t.body,
-    color: color.ink,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
+  reset: { minHeight: 44, justifyContent: 'center', marginVertical: -12 },
+  resetLink: { fontSize: 14, lineHeight: 19, fontWeight: '600', color: brand.secondary, textDecorationLine: 'underline' },
+  placeInput: { minHeight: 64, fontSize: 21, fontWeight: '800', letterSpacing: -0.5, paddingHorizontal: 18 },
+  /** What somebody writes stands on the page itself, in the size of something worth reading. */
+  words: {
+    fontSize: 23, fontWeight: '600', letterSpacing: -0.55, color: brand.ink, minHeight: 128, paddingHorizontal: 0, paddingTop: 2, paddingBottom: 14,
+    textAlignVertical: 'top', borderBottomWidth: 2, borderBottomColor: brand.ink, outlineWidth: 0,
   },
-  multiline: { minHeight: 80, textAlignVertical: 'top', paddingTop: 10 },
 
   /* media */
-  mediaPicker: {
-    height: 120,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    overflow: 'hidden',
-  },
-  mediaEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 5 },
-  mediaEmptyIcons: { flexDirection: 'row', gap: 10, marginBottom: 2 },
-  mediaEmptyText: { ...t.small, color: color.mute, fontWeight: '600' },
-  mediaEmptySub: { ...t.small, fontSize: 10, color: color.faint },
+  photoField: { gap: 10 },
+  mediaPicker: { minHeight: 286, borderRadius: corner.card, backgroundColor: brand.ink, overflow: 'hidden' },
+  mediaSmall: { minHeight: 168 },
+  mediaEmpty: { flex: 1, justifyContent: 'space-between', gap: 18, padding: 20 },
+  mediaEmptyTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  need: { borderRadius: radius.pill, backgroundColor: brand.inkLine, paddingHorizontal: 13, paddingVertical: 7 },
+  needText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.15, color: brand.paper },
+  mediaEmptyText: { ...displayText(36), color: brand.paper },
+  mediaEmptyTextSmall: { ...voice.section, color: brand.paper },
+  mediaEmptySub: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.onInk, marginTop: 4 },
   mediaPreviewWrap: { flex: 1 },
+  dim: { opacity: 0.85 },
   mediaPreview: { width: '100%', height: '100%' },
-  videoPreview: { backgroundColor: '#11110F', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  videoPreviewText: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  videoPreview: { backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center', gap: 18 },
+  videoPreviewText: { ...voice.section, color: brand.paper, fontVariant: ['tabular-nums'] },
   mediaRemove: {
-    position: 'absolute', top: 6, right: 6,
-    width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    position: 'absolute', top: 12, right: 12,
+    width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
+    backgroundColor: 'rgba(20,20,22,0.72)',
     alignItems: 'center', justifyContent: 'center',
   },
+  aiRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, borderRadius: radius.pill, backgroundColor: brand.soft, paddingHorizontal: 18, paddingVertical: 12 },
+  aiText: { flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
 
   /* passport toggle */
-  toggleRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    padding: space.md, borderRadius: radius.md,
-    backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-  },
-  toggleTitle: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  toggleSub: { ...t.small, color: color.mute, marginTop: 2 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: 18, borderRadius: corner.tile, backgroundColor: brand.soft },
+  toggleWords: { flex: 1, gap: 2 },
+  toggleTitle: { ...voice.button, color: brand.ink },
 
   /* location */
-  locBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 12, paddingVertical: 8,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
-    alignSelf: 'flex-start',
-  },
-  locBtnText: { ...t.small, fontWeight: '700', color: color.deep },
-  locChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 12, paddingVertical: 8,
-    borderRadius: radius.pill, borderWidth: 1,
-    borderColor: color.signal + '50', backgroundColor: color.signal + '10',
-    alignSelf: 'flex-start', maxWidth: '100%',
-  },
-  locChipText: { ...t.small, fontWeight: '600', color: color.signal, flex: 1 },
-  locChipRemove: { padding: 2 },
-  privacyHint: { ...t.small, color: color.mute, marginTop: 4, fontStyle: 'italic' },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 72, borderRadius: corner.tile, backgroundColor: brand.soft, paddingHorizontal: 14, paddingVertical: 12 },
+  placeRowOn: { backgroundColor: brand.ink },
+  pin: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
+  placeAdd: { flex: 1, ...voice.button, color: brand.ink },
+  placeOn: { flex: 1, ...voice.card, color: brand.paper },
+  placeRemove: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.inkLine },
 
   /* visibility */
-  chipRow: { flexDirection: 'row', gap: 8 },
-  chipRowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  visChip: {
-    paddingHorizontal: 14, paddingVertical: 8,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
-  },
-  visChipOn: { backgroundColor: color.ink, borderColor: color.ink },
-  visChipText: { ...t.small, fontWeight: '700', color: color.ink },
-  visChipTextOn: { color: color.onInk },
+  audience: { flexDirection: 'row', gap: 8 },
+  audienceTile: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 88, justifyContent: 'space-between', gap: 10 },
+  audienceText: { ...voice.button, color: brand.ink },
 
   /* error */
-  errorBox: { backgroundColor: '#FEF2F2', borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: '#FCA5A5' },
-  errorText: { ...t.small, color: '#DC2626', fontWeight: '600' },
+  errorBox: { backgroundColor: DANGER_GROUND, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14 },
+  errorText: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: DANGER },
+
+  /* the draft kept on this device */
+  draftError: { marginHorizontal: 20, marginTop: space.sm },
+  discard: { alignSelf: 'center', minHeight: 48, justifyContent: 'center', paddingHorizontal: space.lg, marginTop: space.lg },
+  discardText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.secondary, textDecorationLine: 'underline' },
 
   /* footer */
-  footer: { paddingHorizontal: space.lg, paddingTop: 12, borderTopWidth: 1, borderTopColor: color.haze },
-  submitBtn: {
-    backgroundColor: color.signal,
-    borderRadius: radius.pill,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  submitBtnDisabled: { opacity: 0.45 },
-  submitText: { ...t.bodyStrong, color: color.onInk, fontSize: 15 },
+  footer: { ...COLUMN, paddingHorizontal: 20, paddingTop: 10, backgroundColor: brand.paper },
+  submit: { width: '100%' },
 });
 
-/** A created post the server is holding: say so, and where it is, instead of closing as if it were live. */
-function notifyHeldPost(postStatus: string): void {
-  const why =
-    postStatus === 'pending_location_exit' ? "To keep your live location private, it goes live once you've left this spot."
-    : postStatus === 'pending_delay' ? 'It goes live at the time it was set to.'
-    : postStatus === 'pending_safety_review' ? 'It goes live once a quick safety check is done.'
-    : 'It will go live shortly.';
-  Alert.alert('Posted — not live yet', why, [
-    { text: 'View pending posts', onPress: () => router.push('/pending-posts' as never) },
-    { text: 'OK', style: 'cancel' },
-  ]);
+/** The kind of post that was chosen, as the name of the page. A press goes back to all of them. */
+function TypeName({ type, disabled, onPress }: { type: PostTypeId; disabled: boolean; onPress: () => void }) {
+  const { label } = POST_TYPES.find(p => p.id === type)!, start = label.slice(0, label.lastIndexOf(' ') + 1), last = label.slice(start.length);
+  const most = useWordGrowth()(label, 30, 150);
+  return (
+    <Pressable style={({ pressed }) => [uc.typeName, pressed && uc.dim]} accessibilityRole="button" accessibilityLabel={`Change post type, ${start}${last}`} disabled={disabled} onPress={onPress}>
+      {start ? <Text maxFontSizeMultiplier={most} style={uc.typeWord}>{start}</Text> : null}
+      <TiltWord most={most} style={[uc.typeWord, { color: brand.strong }]}>{last}</TiltWord>
+      <View style={uc.typeSwap}><ArrowUpDown size={17} strokeWidth={2.4} color={brand.ink} /></View>
+    </Pressable>
+  );
 }
+
+/** The shape of the attached picture, within what leaves the words below in sight. */
+function pictureShape(media: PickedMedia): number {
+  const shape = media.width && media.height ? media.width / media.height : 1;
+  return Math.max(0.82, Math.min(1.5, shape));
+}
+
+/** The same words as the form that edits a post (app/post/edit/[id].tsx). */
+const VISIBILITY_LABELS: Record<PostVisibility, string> = { trip_only: 'Trip only', public: 'Public', private: 'Private' };
+
+/** What the note of a post to a trip promises: who will see it. */
+const TRIP_POST_AUDIENCE: Record<PostVisibility, string> = {
+  trip_only: "Only the people on this trip can see it, in the trip's Trip Posts.",
+  public: "Everybody can see it: in the trip's Trip Posts, in Pulse and in Media.",
+  private: 'Only you can see it.',
+};

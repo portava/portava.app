@@ -17,7 +17,7 @@ import React from 'react';
 import { render, waitFor, screen, cleanup, fireEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import VerificationScreen from '../verification.tsx';
-import { getVerificationStatus } from '../../../src/services/verification.ts';
+import { createVerificationSession, getVerificationStatus } from '../../../src/services/verification.ts'; import { Alert, Linking } from 'react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -96,15 +96,31 @@ describe('VerificationScreen — TV-2d failure UX', () => {
   });
 });
 
+describe('VerificationScreen — the provider page', () => {
+  it('says so when the page cannot be opened, and still reads the status again', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
+    mockGetVerificationStatus.mockResolvedValue(failedResult(null, 'expired'));
+    (createVerificationSession as jest.Mock).mockResolvedValue({ ok: true, result: { redirectUrl: 'https://verify.example/session' } });
+    await render(<VerificationScreen />);
+    await waitFor(() => expect(screen.getByText('ID Verification')).toBeTruthy());
+    const before = mockGetVerificationStatus.mock.calls.length;
+    await fireEvent.press(screen.getByText('ID Verification'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Verification page not opened', expect.any(String)));
+    await waitFor(() => expect(mockGetVerificationStatus.mock.calls.length).toBeGreaterThan(before));
+  });
+});
+
 describe('VerificationScreen — TV-2b "what we never store"', () => {
   it('states what the check never stores, before anyone is sent to the provider', async () => {
     mockGetVerificationStatus.mockResolvedValue(failedResult(null, 'expired'));
     await render(<VerificationScreen />);
-    await waitFor(() => expect(screen.getByText('WHAT WE NEVER STORE')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('What we never store')).toBeTruthy());
     expect(screen.getByText('An image or scan of your ID document')).toBeTruthy();
     expect(screen.getByText('Your document number')).toBeTruthy();
     expect(screen.getByText('Your selfie image')).toBeTruthy();
     expect(screen.getByText('The date of birth on your document')).toBeTruthy();
-    expect(screen.getByText('WHAT WE KEEP')).toBeTruthy();
+    expect(screen.getByText('What we keep')).toBeTruthy();
   });
 });

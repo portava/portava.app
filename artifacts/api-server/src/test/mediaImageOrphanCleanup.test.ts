@@ -173,10 +173,14 @@ test("mature grace does not override a live lock or failed cancellation receipt"
   await reconciler.runPass(); advance();
   const lock = join(root, "locks", assetId);
   await mkdir(lock, { mode: 0o700 });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30);
-  try { await assert.rejects(reconciler.runPass({ signal: controller.signal })); }
-  finally { clearTimeout(timer); }
+  // Wait for the real lock deadline. A timer from the start of the pass
+  // could cancel inventory before the reconciler saw the candidate, leaving
+  // the old observation intact. The next test of a held lock covers abort.
+  const held = await reconciler.runPass();
+  assert.equal(held.scanned, 1);
+  assert.equal(held.failed, 1);
+  assert.equal(held.removed, 0);
+  assert.equal(state.calls.includes("media_derivative_cancel_asset"), false);
   assert.equal((await lstat(lock)).isDirectory(), true);
   assert.equal(await readFile(path, "utf8"), "synthetic private image");
   await rm(lock, { recursive: true });

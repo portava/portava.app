@@ -52,6 +52,8 @@ export interface GeofenceData {
   myCheckInStatus?: AttendanceStatus;
   viewerRole?: 'owner' | 'member' | 'none';
   exactRevealLabel?: string;
+  /** Only to the owner: the stored place was lost to an older app and has to be chosen again. */
+  placeMissing?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -62,8 +64,9 @@ export interface GeofenceResponse {
 }
 
 export interface SetGeofencePayload {
-  lat: number;
-  lng: number;
+  /** Both left out: the stored meeting place stays. */
+  lat?: number;
+  lng?: number;
   checkInRadiusM?: number;
   publicPreviewLevel?: PublicPreviewLevel;
   exactVisibility?: ExactVisibility;

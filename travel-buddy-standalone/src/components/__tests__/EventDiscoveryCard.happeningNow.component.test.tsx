@@ -119,3 +119,13 @@ describe('EventDiscoveryCard — state badge auto-promotion', () => {
     expect(screen.queryByText('Happening now')).toBeNull();
   });
 });
+
+describe('EventDiscoveryCard — RSVP on an event that is under way', () => {
+  it.each([['open', 1], ['started', 0]] as const)('stored as %s', async (state, offers) => {
+    const event = makeEvent({ state, startsAt: PAST_STARTS, endsAt: FUTURE_ENDS });
+    await render(<EventDiscoveryCard event={event} onPress={jest.fn()} onRsvp={jest.fn()} />);
+
+    expect(screen.getByText('Happening now')).toBeTruthy();
+    expect(screen.queryAllByLabelText('RSVP to event')).toHaveLength(offers);
+  });
+});

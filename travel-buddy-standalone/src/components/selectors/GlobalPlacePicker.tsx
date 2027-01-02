@@ -34,18 +34,21 @@
  */
 import React, { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import {
-  View, Text, TextInput, Pressable, FlatList, Modal,
+  View, Text, TextInput, Pressable, FlatList,
   StyleSheet, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { X, MapPin, Search, Navigation, Clock, TrendingUp, RefreshCw, ClipboardPaste } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ExpoLocation from 'expo-location';
 import { requestLocationForUserAction, USER_PRESS_MAP_CONTEXT } from '../../lib/location/locationRequestDoor.ts'; // the one location door (census-layover L164, §70)
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { cityCode } from '../../lib/visuals/cityPhotos.ts';
+import { CityPhoto } from '../ui/CityPhoto.tsx';
 import { usePlaceSearch } from '../../hooks/usePlaceSearch.ts';
 import { selectSearchRows } from '../../lib/location/searchSourceMerge.ts';
-import { useRecentPlaces } from '../../hooks/useRecentPlaces.ts';
+import { useRecentPlaces } from '../../hooks/useRecentPlaces.ts'; import { useKeyboardAway } from '../../hooks/useKeyboardAway.ts';
 import { usePopularCities } from '../../hooks/usePopularCities.ts';
 import { resolveCanonicalPlace } from '../../lib/location/resolveCanonical.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
@@ -67,30 +70,14 @@ import type { InputSessionContext, InputSuggestion } from '../../platform/input-
 import type { CanonicalPlaceBinding } from '../../platform/input-assistance/geographic/canonicalBinding.ts';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts'; import { PasteReviewSheet } from '../../platform/input-assistance/paste/PasteReviewSheet.tsx';
 import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
-import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
-/** Offline/seed fallback when /api/locations/popular is unreachable. */
-export const POPULAR: Place[] = [
-  { id: 'pop-bangkok', type: 'city', name: 'Bangkok', displayName: 'Bangkok, Thailand', country: 'Thailand', countryCode: 'TH', region: null, city: 'Bangkok', district: null, lat: 13.756, lng: 100.502, timezone: 'Asia/Bangkok', source: 'manual' },
-  { id: 'pop-bali', type: 'city', name: 'Bali', displayName: 'Bali, Indonesia', country: 'Indonesia', countryCode: 'ID', region: null, city: 'Bali', district: null, lat: -8.409, lng: 115.188, timezone: 'Asia/Makassar', source: 'manual' },
-  { id: 'pop-tokyo', type: 'city', name: 'Tokyo', displayName: 'Tokyo, Japan', country: 'Japan', countryCode: 'JP', region: null, city: 'Tokyo', district: null, lat: 35.689, lng: 139.691, timezone: 'Asia/Tokyo', source: 'manual' },
-  { id: 'pop-paris', type: 'city', name: 'Paris', displayName: 'Paris, France', country: 'France', countryCode: 'FR', region: null, city: 'Paris', district: null, lat: 48.856, lng: 2.351, timezone: 'Europe/Paris', source: 'manual' },
-  { id: 'pop-barcelona', type: 'city', name: 'Barcelona', displayName: 'Barcelona, Spain', country: 'Spain', countryCode: 'ES', region: null, city: 'Barcelona', district: null, lat: 41.385, lng: 2.173, timezone: 'Europe/Madrid', source: 'manual' },
-  { id: 'pop-newyork', type: 'city', name: 'New York', displayName: 'New York, USA', country: 'USA', countryCode: 'US', region: null, city: 'New York', district: null, lat: 40.712, lng: -74.006, timezone: 'America/New_York', source: 'manual' },
-  { id: 'pop-london', type: 'city', name: 'London', displayName: 'London, UK', country: 'UK', countryCode: 'GB', region: null, city: 'London', district: null, lat: 51.507, lng: -0.127, timezone: 'Europe/London', source: 'manual' },
-  { id: 'pop-singapore', type: 'city', name: 'Singapore', displayName: 'Singapore', country: 'Singapore', countryCode: 'SG', region: null, city: 'Singapore', district: null, lat: 1.352, lng: 103.819, timezone: 'Asia/Singapore', source: 'manual' },
-  { id: 'pop-istanbul', type: 'city', name: 'Istanbul', displayName: 'Istanbul, Turkey', country: 'Turkey', countryCode: 'TR', region: null, city: 'Istanbul', district: null, lat: 41.013, lng: 28.979, timezone: 'Europe/Istanbul', source: 'manual' },
-  { id: 'pop-dubai', type: 'city', name: 'Dubai', displayName: 'Dubai, UAE', country: 'UAE', countryCode: 'AE', region: null, city: 'Dubai', district: null, lat: 25.204, lng: 55.270, timezone: 'Asia/Dubai', source: 'manual' },
-  { id: 'pop-cebu', type: 'city', name: 'Cebu City', displayName: 'Cebu City, Philippines', country: 'Philippines', countryCode: 'PH', region: null, city: 'Cebu City', district: null, lat: 10.316, lng: 123.891, timezone: 'Asia/Manila', source: 'manual' },
-  { id: 'pop-hcm', type: 'city', name: 'Ho Chi Minh City', displayName: 'Ho Chi Minh City, Vietnam', country: 'Vietnam', countryCode: 'VN', region: null, city: 'Ho Chi Minh City', district: null, lat: 10.776, lng: 106.701, timezone: 'Asia/Ho_Chi_Minh', source: 'manual' },
-  { id: 'pop-lisbon', type: 'city', name: 'Lisbon', displayName: 'Lisbon, Portugal', country: 'Portugal', countryCode: 'PT', region: null, city: 'Lisbon', district: null, lat: 38.716, lng: -9.139, timezone: 'Europe/Lisbon', source: 'manual' },
-  { id: 'pop-cdmx', type: 'city', name: 'Mexico City', displayName: 'Mexico City, Mexico', country: 'Mexico', countryCode: 'MX', region: null, city: 'Mexico City', district: null, lat: 19.432, lng: -99.133, timezone: 'America/Mexico_City', source: 'manual' },
-  { id: 'pop-capetown', type: 'city', name: 'Cape Town', displayName: 'Cape Town, South Africa', country: 'South Africa', countryCode: 'ZA', region: null, city: 'Cape Town', district: null, lat: -33.924, lng: 18.424, timezone: 'Africa/Johannesburg', source: 'manual' },
-];
+import { POPULAR } from '../../lib/location/popularPlaces.ts';
+export { POPULAR };
 
 export interface PlacePickerContextSection {
   label: string;
@@ -167,7 +154,7 @@ export function GlobalPlacePicker({
     resolvingRef.current = null;
   }, []);
 
-  useLayoutEffect(() => {
+  const shown = useKeyboardAway(visible); useLayoutEffect(() => {
     generationRef.current += 1;
     openRef.current = visible;
     setResolvingId(null);
@@ -234,7 +221,7 @@ export function GlobalPlacePicker({
     countryCode,
     type: cityMode ? 'city' : 'all',
   });
-  const { recents, saveRecent } = useRecentPlaces();
+  const { recents, saveRecent } = useRecentPlaces(visible);
   const { places: popularPlaces } = usePopularCities({
     lat: nearbyCoords?.lat,
     lng: nearbyCoords?.lng,
@@ -318,7 +305,7 @@ export function GlobalPlacePicker({
         const timer = setTimeout(() => ctrl.abort(), 2500);
         try {
           const res = await fetch(
-            `${apiBase()}/api/places/reverse?lat=${coords.lat}&lng=${coords.lng}`,
+            `${apiBase()}/api/places/reverse?lat=${Math.round(coords.lat * 100) / 100}&lng=${Math.round(coords.lng * 100) / 100}`, // where the phone is: about 1 km is enough
             { signal: ctrl.signal },
           );
           if (!isCurrentOpen()) return;
@@ -356,7 +343,7 @@ export function GlobalPlacePicker({
         const details = await fetchGooglePlaceDetails(rawId);
         if (!isCurrentSelection(intent)) return;
         if (details) {
-          enriched = { ...place, lat: details.lat, lng: details.lng, formattedAddress: details.formattedAddress };
+          enriched = { ...place, lat: details.lat, lng: details.lng, timezone: details.timezone ?? place.timezone, formattedAddress: details.formattedAddress };
         }
       }
       const resolved = await resolveCanonicalPlace(enriched);
@@ -414,7 +401,7 @@ export function GlobalPlacePicker({
       // Reverse geocode via backend
       let reversePlace: Place | null = null;
       try {
-        const res = await fetch(`${apiBase()}/api/places/reverse?lat=${lat}&lng=${lng}`);
+        const res = await fetch(`${apiBase()}/api/places/reverse?lat=${Math.round(lat * 100) / 100}&lng=${Math.round(lng * 100) / 100}`); // the answer names a town and a point rounded the same way
         if (!isCurrentSelection(intent)) return;
         if (res.ok) {
           const body = await res.json();
@@ -539,7 +526,7 @@ export function GlobalPlacePicker({
     const seen = new Set(items.filter((i) => i.kind === 'place').map((i: any) => i.place.id));
     const popularRows = popular.filter((p) => !seen.has(p.id) && notShown(p));
     if (popularRows.length > 0) {
-      items.push({ kind: 'section', label: 'Popular on Portava', icon: 'trending' });
+      items.push({ kind: 'section', label: 'Popular on Rumazi', icon: 'trending' });
       popularRows.forEach((p) => items.push({ kind: 'place', place: p, icon: 'pin' }));
     }
   } else {
@@ -610,31 +597,31 @@ export function GlobalPlacePicker({
   }, [select]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={dismiss} statusBarTranslucent>
+    <Modal keepsText visible={shown} transparent animationType="slide" onRequestClose={dismiss} statusBarTranslucent>
       {/* Keyboard handling: the sheet is bottom-anchored, so the KAV must lift
           it above the keyboard or the results FlatList gets covered.
           iOS: 'padding' insets the overlay by the keyboard height.
           Android: 'height' shrinks the overlay — needed because this Modal is
           statusBarTranslucent, which stops adjustResize from resizing it. */}
       <KeyboardSafeScrollView style={s.overlay}>
-        <Pressable style={s.backdrop} onPress={dismiss} />
+        <Pressable accessible={false} style={s.backdrop} onPress={dismiss} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + 8 }]}>
           {/* Header */}
           <View style={s.header}>
-            <Text style={s.title}>{title ?? (cityMode ? 'Choose a City' : 'Choose Location')}</Text>
-            <Pressable style={s.closeBtn} onPress={dismiss} hitSlop={12}>
-              <X size={18} color={color.mute} />
+            <Text accessibilityRole="header" style={s.title}>{title ?? (cityMode ? 'Choose a City' : 'Choose Location')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close place picker" style={s.closeBtn} onPress={dismiss} hitSlop={12}>
+              <X size={22} strokeWidth={2.3} color={color.ink} />
             </Pressable>
           </View>
 
           {/* Search bar */}
           <View style={s.searchRow}>
-            <Search size={16} color={color.mute} />
+            <Search size={21} strokeWidth={2.4} color={color.ink} />
             <TextInput
               style={s.input}
               value={query}
               onChangeText={setQuery}
-              placeholder={placeholder ?? (cityMode ? 'Search cities…' : 'Search cities, hotels, landmarks…')}
+              accessibilityLabel={cityMode ? 'Search cities' : 'Search places'} placeholder={placeholder ?? (cityMode ? 'Search cities…' : 'Search cities, hotels, landmarks…')}
               placeholderTextColor={color.mute}
               autoCapitalize="words"
               returnKeyType="search"
@@ -642,8 +629,8 @@ export function GlobalPlacePicker({
             />
             {(searching || googleLoading || assistLoading) && <ActivityIndicator size="small" color={color.signal} />}
             {query.length > 0 && !searching && (
-              <Pressable onPress={() => setQuery('')} hitSlop={8}>
-                <X size={14} color={color.mute} />
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear place search" onPress={() => setQuery('')} hitSlop={{ top: 15, right: 22, bottom: 15, left: 8 }}>
+                <X size={18} strokeWidth={2.3} color={color.mute} />
               </Pressable>
             )}
           </View>
@@ -659,7 +646,7 @@ export function GlobalPlacePicker({
               accessibilityLabel="Paste a booking, address or map link"
               testID="place-paste"
             >
-              <ClipboardPaste size={14} color={color.signal} />
+              <ClipboardPaste size={18} strokeWidth={2.2} color={color.signal} />
               <Text style={s.pasteText}>Paste a booking, address or map link</Text>
             </Pressable>
           ) : null}
@@ -692,7 +679,7 @@ export function GlobalPlacePicker({
               if (item.kind === 'section') {
                 return (
                   <View style={s.sectionRow}>
-                    {item.icon === 'trending' && <TrendingUp size={11} color={color.mute} />}
+                    {item.icon === 'trending' && <TrendingUp size={18} strokeWidth={2.3} color={color.ink} />}
                     <Text style={s.sectionLabel}>{item.label}</Text>
                   </View>
                 );
@@ -711,13 +698,13 @@ export function GlobalPlacePicker({
                       <Text style={s.errorTitle}>Couldn't load suggestions</Text>
                       <Text style={s.rowSub}>You can retry, or add your location as text below.</Text>
                     </View>
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       style={s.retryBtn}
                       onPress={() => setSearchRetry((n) => n + 1)}
                       hitSlop={8}
                       testID="place-search-retry"
                     >
-                      <RefreshCw size={13} color={color.signal} />
+                      <RefreshCw size={16} strokeWidth={2.2} color={color.signal} />
                       <Text style={s.retryText}>Retry</Text>
                     </Pressable>
                   </View>
@@ -725,11 +712,11 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'gps') {
                 return (
-                  <Pressable style={s.row} onPress={useGPS} disabled={gpsState === 'loading' || resolvingId != null}>
-                    <View style={[s.iconCircle, { backgroundColor: `${color.signal}20` }]}>
+                  <Pressable style={s.row} onPress={useGPS} disabled={gpsState === 'loading' || resolvingId != null} accessibilityRole="button" accessibilityLabel="Use my current location" accessibilityValue={{ text: 'GPS, updates automatically' }} accessibilityState={{ busy: gpsState === 'loading' }}>
+                    <View style={s.rowIcon}>
                       {gpsState === 'loading'
                         ? <ActivityIndicator size="small" color={color.signalStrong} />
-                        : <Navigation size={16} color={color.signal} />}
+                        : <Navigation size={22} strokeWidth={2.2} color={color.signal} />}
                     </View>
                     <View style={s.rowText}>
                       <Text style={[s.rowName, { color: color.signalStrong }]}>Use my current location</Text>
@@ -740,7 +727,7 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'zero-action') {
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={s.row}
                     testID={`place-zero-${item.act}`}
                     disabled={resolvingId != null}
@@ -752,8 +739,8 @@ export function GlobalPlacePicker({
                       if (item.act === 'pin') onDropPin?.(); else onAddNew?.();
                     }}
                   >
-                    <View style={[s.iconCircle, { backgroundColor: `${color.signal}15` }]}>
-                      <MapPin size={16} color={color.signal} />
+                    <View style={s.rowIcon}>
+                      <MapPin size={22} strokeWidth={2.2} color={color.signal} />
                     </View>
                     <View style={s.rowText}>
                       <Text style={s.rowName}>{item.label}</Text>
@@ -764,7 +751,7 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'area') {
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={s.row}
                     testID={`place-area-${item.area.cityId}`}
                     disabled={resolvingId != null}
@@ -776,8 +763,8 @@ export function GlobalPlacePicker({
                       if (isCurrentDismissal(intent)) dismiss();
                     }}
                   >
-                    <View style={[s.iconCircle, { backgroundColor: `${color.signal}15` }]}>
-                      <MapPin size={16} color={color.signal} />
+                    <View style={s.rowIcon}>
+                      <MapPin size={22} strokeWidth={2.2} color={color.signal} />
                     </View>
                     <View style={s.rowText}>
                       <Text style={s.rowName}>Use approximate area</Text>
@@ -788,11 +775,11 @@ export function GlobalPlacePicker({
               }
               if (item.kind === 'custom') {
                 return (
-                  <Pressable style={s.row} onPress={commitFreeText} disabled={resolvingId != null}>
-                    <View style={[s.iconCircle, { backgroundColor: `${color.signal}15` }]}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Use "${query.trim()}"`} accessibilityValue={{ text: cityMode ? 'Add as custom city' : 'Add as custom location' }} accessibilityState={{ busy: resolvingId != null }} style={s.row} onPress={commitFreeText} disabled={resolvingId != null}>
+                    <View style={s.rowIcon}>
                       {resolvingId != null
                         ? <ActivityIndicator size="small" color={color.signalStrong} />
-                        : <MapPin size={16} color={color.signal} />}
+                        : <MapPin size={22} strokeWidth={2.2} color={color.signal} />}
                     </View>
                     <View style={s.rowText}>
                       <Text style={s.rowName}>Use "<Text style={{ fontWeight: '700' }}>{query.trim()}</Text>"</Text>
@@ -804,17 +791,27 @@ export function GlobalPlacePicker({
               // Place row
               const { place, icon } = item;
               const resolving = resolvingId === place.id;
+              // Avoid repeating the city on two lines. Keep the full address
+              // on the accessibility value and on every place selection.
+              const cityOnce = !showSearch && place.type === 'city' && place.displayName.startsWith(place.name + ', ');
+              const nameAgain = place.displayName === place.name || (cityOnce && place.displayName === `${place.name}, ${place.name}`);
               return (
-                <Pressable style={s.row} onPress={() => select(place)} disabled={resolvingId != null}>
-                  <View style={icon === 'near' ? [s.iconCircle, { backgroundColor: `${color.signal}15` }] : s.iconCircle}>
-                    {icon === 'clock' && <Clock size={15} color={color.mute} />}
-                    {icon === 'near' && <Navigation size={15} color={color.signal} />}
-                    {icon === 'pin' && <MapPin size={15} color={color.mute} />}
-                  </View>
+                <Pressable style={s.row} accessibilityRole="button" accessibilityLabel={place.name} accessibilityValue={spokenValue(place.displayName !== place.name && place.displayName)} accessibilityState={{ busy: resolving, disabled: resolvingId != null }} onPress={() => select(place)} disabled={resolvingId != null}>
+                  {/* A photograph only for our own list of cities: a search can answer with another Paris. */}
+                  {place.id.startsWith('pop-') ? (
+                    <CityPhoto city={place.name} shade="none" width={220} height={180} style={s.rowPhoto}
+                      fallback={<Text aria-hidden style={s.rowCode} numberOfLines={1} adjustsFontSizeToFit>{cityCode(place.name)}</Text>} />
+                  ) : (
+                    <View style={s.rowIcon}>
+                      {icon === 'clock' && <Clock size={22} strokeWidth={2.1} color={color.ink} />}
+                      {icon === 'near' && <Navigation size={22} strokeWidth={2.2} color={color.signal} />}
+                      {icon === 'pin' && <MapPin size={22} strokeWidth={2.1} color={color.ink} />}
+                    </View>
+                  )}
                   <View style={s.rowText}>
                     <Text style={s.rowName} numberOfLines={1}>{place.name}</Text>
-                    {place.displayName !== place.name && (
-                      <Text style={s.rowSub} numberOfLines={1}>{place.displayName}</Text>
+                    {!!place.displayName && !nameAgain && (
+                      <Text style={s.rowSub} numberOfLines={1}>{cityOnce ? place.displayName.slice(place.name.length + 2) : place.displayName}</Text>
                     )}
                   </View>
                   {resolving && <ActivityIndicator size="small" color={color.signal} />}
@@ -831,9 +828,10 @@ export function GlobalPlacePicker({
           />
         </View>
       </KeyboardSafeScrollView>
-      {pasteContext ? (
+      {/* Drawn only while open, so that it goes in one step with this picker: a sheet closed under an open one leaves an iPhone without touches. */}
+      {pasteContext && visible && pasteOpen ? (
         <PasteReviewSheet
-          visible={pasteOpen}
+          visible
           context={pasteContext}
           fieldId={assistFieldId ?? pasteContext}
           noun="place"
@@ -856,9 +854,10 @@ const s = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(17,17,15,0.45)' },
   sheet: {
+    width: '100%', maxWidth: 560, alignSelf: 'center', // on a wide window as the other sheets
     backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
     // DEFINITE height, not maxHeight.
     //
     // `list` below is flex:1, and a flex child of a parent whose height comes
@@ -874,38 +873,32 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: space.md,
   },
-  title: { ...t.heading, color: color.ink, flex: 1 },
-  closeBtn: { padding: 4 },
+  title: { ...voice.section, color: color.ink, flex: 1 },
+  closeBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
   searchRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     marginHorizontal: space.xl, marginBottom: space.sm,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze,
-    paddingHorizontal: space.md, height: 44,
+    backgroundColor: color.paper, borderRadius: radius.pill,
+    borderWidth: 2, borderColor: color.ink,
+    paddingHorizontal: space.lg, minHeight: 58,
   },
-  input: { flex: 1, ...t.body, color: color.ink },
+  input: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, fontSize: 17, fontWeight: '600', letterSpacing: -0.35, color: color.ink },
   gpsMsg: { ...t.small, color: color.mute, paddingHorizontal: space.xl, paddingBottom: space.sm },
   list: { flex: 1 },
   sectionRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.xs,
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingHorizontal: space.xl, paddingTop: 22, paddingBottom: space.sm,
   },
-  sectionLabel: {
-    ...t.stamp, fontFamily: 'Courier', color: color.mute, fontSize: 10, fontWeight: '700',
-    textTransform: 'uppercase', letterSpacing: 0.8,
-  },
+  sectionLabel: { flexShrink: 1, fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.45, color: color.ink },
   row: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.xl, paddingVertical: 13,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze,
+    paddingHorizontal: space.xl, paddingVertical: 9, minHeight: 64,
   },
-  iconCircle: {
-    width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2,
-    backgroundColor: color.paperRaised,
-    alignItems: 'center', justifyContent: 'center',
-  },
+  rowIcon: { width: 58, minHeight: avatar.s46, alignItems: 'center', justifyContent: 'center' },
+  rowPhoto: { width: 58, height: avatar.s46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  rowCode: { fontSize: 16, lineHeight: 20, fontWeight: '900', letterSpacing: -0.5, color: color.paper },
   rowText: { flex: 1 },
-  rowName: { ...t.body, color: color.ink, fontWeight: '600' },
+  rowName: { ...t.body, fontSize: 17, lineHeight: 22, letterSpacing: -0.35, color: color.ink, fontWeight: '700' },
   rowSub: { ...t.small, color: color.mute, marginTop: 1 },
   empty: { padding: space.xl, alignItems: 'center' },
   emptyText: { ...t.body, color: color.mute, textAlign: 'center' },
@@ -929,7 +922,7 @@ const s = StyleSheet.create({
   errorTitle: { ...t.body, color: color.ink, fontWeight: '600' },
   retryBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: space.md, paddingVertical: 6,
+    paddingHorizontal: space.md, paddingVertical: 6, minHeight: 44,
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal,
   },
   retryText: { ...t.small, color: color.signalStrong, fontWeight: '700' },

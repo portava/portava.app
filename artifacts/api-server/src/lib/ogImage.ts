@@ -30,8 +30,8 @@
  * --------
  * Resolution is storage-only and goes through the service client, never an
  * outbound HTTP fetch. `cover_url` is written from a client-supplied field
- * (`b.coverUrl` in routes/events.ts and routes/trips.ts) and is NOT validated
- * against our buckets on write, so treating it as a fetchable URL would turn
+ * (`b.coverUrl` in routes/events.ts and routes/trips.ts) that also accepts an
+ * outside address, so treating it as a fetchable URL would turn
  * this endpoint into an SSRF gadget pointed at anything an event host typed.
  * `appStorageUrlInfo` accepts only `post-media` / `profile-media`, rejects
  * traversal, and rejects any absolute URL that is not on our own origin;
@@ -64,7 +64,7 @@ function escapeXml(s: string): string {
  * variant — because `appStorageUrlInfo` already normalises all of them to
  * `{ bucket, path }`. Private buckets are fine: the service client reads them
  * directly, which is the entire point of resolving server-side.
- *
+ * It does not ask whose file it is: the caller does (lib/sharedCover.ts).
  * Returns null for anything not in our storage (external avatar hosts left by
  * seed data, or a `cover_url` someone typed by hand). Null is not an error —
  * it means "render the branded card", which is a working preview rather than a
@@ -112,7 +112,7 @@ function buildGenericOgSvg(): string {
   <rect width="${OG_IMAGE_WIDTH}" height="${OG_IMAGE_HEIGHT}" fill="url(#bg)"/>
   <rect x="28" y="28" width="${OG_IMAGE_WIDTH - 56}" height="${OG_IMAGE_HEIGHT - 56}" fill="none" stroke="${gold}" stroke-width="3"/>
   <rect x="40" y="40" width="${OG_IMAGE_WIDTH - 80}" height="${OG_IMAGE_HEIGHT - 80}" fill="none" stroke="${gold}" stroke-width="1" opacity="0.55"/>
-  <text x="${OG_IMAGE_WIDTH / 2}" y="300" text-anchor="middle" font-family="Georgia, serif" font-size="72" letter-spacing="14" fill="${gold}">${escapeXml("PORTAVA")}</text>
+  <text x="${OG_IMAGE_WIDTH / 2}" y="300" text-anchor="middle" font-family="Georgia, serif" font-size="72" letter-spacing="14" fill="${gold}">${escapeXml("RUMAZI")}</text>
   <line x1="360" y1="350" x2="840" y2="350" stroke="${gold}" stroke-width="1.5" opacity="0.6"/>
   <text x="${OG_IMAGE_WIDTH / 2}" y="410" text-anchor="middle" font-family="Georgia, serif" font-size="30" fill="${cream}" opacity="0.8">${escapeXml("Scan the world, one stamp at a time")}</text>
 </svg>`;

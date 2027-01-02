@@ -31,8 +31,8 @@ const intFromEnv = (name: string, fallback: number): number => {
 export const VIEW_REQUEST_PER_VIEWER_LIMIT = intFromEnv("MEDIA_VIEW_REQUEST_PER_VIEWER_PER_HOUR", 5);
 /** Max view-requests any viewers may open against one place per rolling window. */
 export const VIEW_REQUEST_PER_PLACE_LIMIT = intFromEnv("MEDIA_VIEW_REQUEST_PER_PLACE_PER_HOUR", 8);
-/** The window both limits use. */
-export const VIEW_REQUEST_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+/** The window both limits use, and how long an unanswered request keeps its place (what is asked for is how it looks NOW). */
+export const VIEW_REQUEST_WINDOW_MS = 60 * 60 * 1000; export const VIEW_REQUEST_OPEN_MS = intFromEnv("MEDIA_VIEW_REQUEST_OPEN_HOURS", 24) * 60 * 60 * 1000;
 
 // ── Opt-in + eligibility recipient selection (the OPT-IN-ONLY control) ─────────
 
@@ -120,7 +120,7 @@ export function isDuplicateOpenRequest(
 export interface RequestSafetyInput {
   /**
    * The strictest Hidden-Gem ceiling that applies to the target place, from
-   * lib/mediaLocationVisibility.gemCeilingForItem. NON-null means a restrictive
+   * lib/mediaLocationVisibility.gemCeilingAtPlace. NON-null means a restrictive
    * (protected / approximate / reveal-gated) gem shares this place — a
    * "show what's happening HERE right now" request would pinpoint it.
    */
@@ -144,4 +144,21 @@ export function requestSafetyDecision(input: RequestSafetyInput): { safe: boolea
   if (input.gemDetermined !== true) return { safe: false, reason: "undetermined" };
   if (input.gemCeiling !== null) return { safe: false, reason: "protected_location" };
   return { safe: true, reason: "ok" };
+}
+
+// ── When an open request is over ───────────────────────────────────────────────
+
+export interface RequestAge { status: string; createdAt: string | null; expiresAt: string | null; taskStatus: string | null }
+
+/**
+ * What an open request has become: still "open", "fulfilled" (its task was completed) or "expired" (its time is over, or
+ * its task was declined or ran out). A row from before `expires_at` was filled is judged by when it was made, and one that
+ * does not say stays open. An ABORTED task ends nothing before the time does: near a protected gem every task is stored
+ * aborted, and a place that could be asked about again at once would tell that there is one.
+ */
+export function viewRequestState(r: RequestAge, nowMs: number): "open" | "fulfilled" | "expired" {
+  if (r.taskStatus === "completed") return "fulfilled";
+  if (r.taskStatus === "declined" || r.taskStatus === "expired") return "expired";
+  const until = r.expiresAt ? Date.parse(r.expiresAt) : r.createdAt ? Date.parse(r.createdAt) + VIEW_REQUEST_OPEN_MS : NaN;
+  return until <= nowMs ? "expired" : "open";
 }

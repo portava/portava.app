@@ -60,6 +60,16 @@ const payment = (o: Partial<BookingPaymentRecord> = {}) => ({
 const zero = { capturedMinor: 0, refundedMinor: 0, feeCollectedMinor: 0, feeRefundedMinor: 0 };
 
 describe("LB — the planner's postings as 3822 payloads", () => {
+  it("LB0 the first capture is booked at the provider's own time for it; whatever comes with it or after it, at the time of the report", () => {
+    const HEARD = "2026-08-10T12:00:00.000Z", TAKEN = "2026-08-10T11:50:00.000Z";
+    const taken = { ...zero, capturedMinor: 5400, feeCollectedMinor: 800 }, back = { ...taken, refundedMinor: 1000 };
+    const times = (...[prev, next, capturedAt]: [typeof zero, typeof zero, string?]) => planPaymentPostings(payment(), prev, next, HEARD, capturedAt).map((p) => [p.kind, p.occurredAt]);
+    assert.deepEqual(times(zero, taken, TAKEN), [["capture", TAKEN]]);
+    assert.deepEqual(times(zero, taken), [["capture", HEARD]], "a provider that does not say it");
+    assert.deepEqual(times(zero, back, TAKEN), [["capture", TAKEN], ["refund", HEARD]], "both heard of at once");
+    assert.deepEqual(times(taken, back, TAKEN), [["refund", HEARD]]);
+    assert.deepEqual(times({ ...zero, capturedMinor: 5000, feeCollectedMinor: 800 }, taken, TAKEN), [["capture", HEARD]], "more of it taken later is not timed as the first");
+  });
   it("LB1 a capture: credits positive, original = Σ credits, owners by 3821's rule, the buddy's payable is the beneficiary", async () => {
     const { sc, calls } = recorder();
     const port = paymentLedgerAdapterWith(sc, lookups("acct:payable")); // the buddy already has a payable account
@@ -83,6 +93,15 @@ describe("LB — the planner's postings as 3822 payloads", () => {
     assert.equal(post["cause_kind"], "booking");
     assert.equal(post["subject_kind"], "booking");
     assert.equal(post["external_ref"], "fake_pi_000001");
+  });
+
+  it("LB1 an account lookup that timed out or met a lock is not the ledger's refusal: nobody asked it to post", async () => {
+    const [p] = planPaymentPostings(payment(), zero, { ...zero, capturedMinor: 5400, feeCollectedMinor: 800 }, "2026-08-10T12:00:00.000Z");
+    for (const code of ["57014", "40P01"]) {
+      const { sc, calls } = recorder({ ensureError: { code, message: "scripted" } });
+      const r = await paymentLedgerAdapterWith(sc, lookups("acct:payable")).post(p!);
+      assert.deepEqual([r.ok, !r.ok && r.reason, calls.some((c) => c.fn === "payment_post_transaction")], [false, "ledger_unavailable", false], code);
+    }
   });
 
   it("LB2 no person in any text the ledger stores: no profile id, no party id in scope / key / cause / subject", async () => {
@@ -145,6 +164,48 @@ describe("LB — the planner's postings as 3822 payloads", () => {
     const { sc, calls } = recorder();
     await paymentLedgerAdapterWith(sc, lookups("acct:payable")).post(planPaymentPostings(payment({ intentRef: "PI-UPPER CASE" }), zero, { ...zero, capturedMinor: 5400, feeCollectedMinor: 800 }, "t")[0]!);
     assert.equal(calls.find((c) => c.fn === "payment_post_transaction")!.p["external_ref"], undefined);
+  });
+
+  it("LB8 a refund of a Trail fare after its payer's profile is gone is booked on the account of its capture, and on no other", async () => {
+    const FARE = "4a5b6c7d-3333-4abc-8def-000000000030";
+    const gone = { code: "PL422", message: "payment_invalid_request: profile_not_found — insert violates foreign key constraint" };
+    const world = (booked: { data: unknown; error: unknown }, ensureError?: { code: string; message: string }) => {
+      const calls: Array<{ fn: string; p: Record<string, any> }> = [], asked: string[] = [];
+      const { sc: known } = recorder();
+      const sc = {
+        async rpc(fn: string, args: { p: Record<string, any> }) {
+          calls.push({ fn, p: args.p });
+          return ensureError && args.p["owner_kind"] === "user" ? { data: null, error: ensureError } : known.rpc(fn, args);
+        },
+        from(table: string) {
+          const q: any = {};
+          for (const step of ["select", "eq", "order", "limit"]) q[step] = (...args: unknown[]) => { asked.push([table, step, ...args.map(String)].join(" ")); return step === "limit" ? Promise.resolve(booked) : q; };
+          return q;
+        },
+      };
+      return { asked, port: paymentLedgerAdapterWith(sc, lookups(null)), posted: () => calls.filter((c) => c.fn !== "payment_account_ensure").map((c) => c.p["entries"].map((e: any) => [e.account_id, e.amount_minor])) };
+    };
+    const posting = (kind: "capture" | "refund" | "chargeback") => ({ key: `k-${kind}`, kind, fare: { payer: PROFILE, trip: "t" }, subjectId: FARE, bookingId: FARE, processor: "fake", currency: "EUR", occurredAt: "t", externalRef: null,
+      entries: [{ account: "processor_clearing" as const, partyId: null, amountMinor: kind === "capture" ? 300 : -300, reason: "refund" as const }, { account: "user_receivable" as const, partyId: null, amountMinor: kind === "capture" ? -300 : 300, reason: "refund" as const }] });
+    const clearing = "acct:processor:fake:processor_clearing:EUR", own = { data: [{ beneficiary_account_id: "acct:of-the-capture" }], error: null };
+
+    for (const [kind, sign] of [["capture", ""], ["refund", "-"]] as const) {
+      const w = world(own, gone);
+      assert.deepEqual(await w.port.post(posting(kind)), { ok: true, replayed: false }, kind);
+      assert.deepEqual(w.posted(), [[[clearing, sign ? "300" : "-300"], ["acct:of-the-capture", `${sign}300`]]], kind);
+      assert.deepEqual(w.asked, ["select beneficiary_account_id", "eq scope trail_fare", "eq kind capture", "eq cause_kind booking", `eq cause_id ${FARE}`, "eq currency EUR", "order occurred_at [object Object]", "limit 1"].map((x) => `payment_transactions ${x}`), kind);
+    }
+    const lost = world(own, gone), loss = await lost.port.post(posting("chargeback"));
+    assert.deepEqual([loss, lost.asked, lost.posted()], [{ ok: false, reason: "rejected", detail: "payment_account_ensure: invalid_request" }, [], []], "Finance decides about a loss of such a payer");
+    const there = world(own);
+    assert.equal((await there.port.post(posting("refund"))).ok, true);
+    assert.deepEqual([there.asked, there.posted()[0]![1]], [[], [`acct:user:${PROFILE}:user_receivable:EUR`, "-300"]], "while the profile is there nothing else is asked");
+    const none = world({ data: [], error: null }, gone), refused = await none.port.post(posting("refund"));
+    assert.deepEqual([refused, none.posted()], [{ ok: false, reason: "rejected", detail: "payment_account_ensure: invalid_request" }, []], "no capture is booked, so there is no account to take");
+    const unread = world({ data: null, error: { code: "57014", message: "scripted" } }, gone), later = await unread.port.post(posting("refund"));
+    assert.deepEqual([!later.ok && later.reason, unread.posted()], ["ledger_unavailable", []], "not read is not none: the same posting is made again");
+    const busy = world(own, { code: "40P01", message: "scripted" }), again = await busy.port.post(posting("refund"));
+    assert.deepEqual([!again.ok && again.reason, busy.asked, busy.posted()], ["ledger_unavailable", [], []], "a lock says nothing about the profile");
   });
 });
 
@@ -223,4 +284,40 @@ describe("F1 supabaseBookingPaymentStore.updatePaymentIfUnchanged is a compare-a
     const w = await supabaseBookingPaymentStore(sc).updatePaymentIfUnchanged("x", held, { state: "succeeded" });
     assert.deepEqual([w.ok, !w.ok && w.conflict], [false, true]);
   });
+});
+
+it("reconciles a replacement correction to the original recipient across split updates and reversals", () => {
+  const original = payment({
+    amount:{currency:"USD",amountMinor:4225},
+    components:{serviceMinor:3700,payerFeeMinor:0,tipMinor:225,taxMinor:300},
+    platformFee:{commissionMinor:370,payerFeeMinor:0,taxMinor:300},
+    refundAllocation:{commissionCreditMinor:260,taxCreditMinor:212},
+  });
+  const balances = new Map<string,number>();
+  const capture = {...zero,capturedMinor:4225,feeCollectedMinor:670};
+  const partial = {...capture,refundedMinor:35,feeRefundedMinor:11};
+  const final = {...capture,refundedMinor:2805,feeRefundedMinor:472};
+  let previous = zero;
+  let revision=0;
+  const keys=new Set<string>();
+  for (const next of [{...zero,capturedMinor:19,feeCollectedMinor:3},capture,partial,capture,partial,final,final]) {
+    const source={...original,updatedAt:new Date(1800000000000+revision++).toISOString()};
+    const planned=planPaymentPostings(source,previous,next,"fixture");
+    assert.deepEqual(planned,planPaymentPostings(source,previous,next,"fixture"));
+    for (const posting of planned) {
+      assert.equal(keys.has(posting.key),false,"distinct economic transitions must post independently");
+      keys.add(posting.key);
+      assert.equal(posting.entries.reduce((n,e)=>n+e.amountMinor,0),0);
+      for(const e of posting.entries){
+        if(e.account==="user_payable") assert.equal(e.partyId,PARTY);
+        balances.set(e.account,(balances.get(e.account)??0)+e.amountMinor);
+      }
+    }
+    previous=next;
+  }
+  assert.equal(balances.get("user_payable"),-1222); // 1107 service less 110 commission, plus the original 225 tip
+  assert.equal(balances.get("platform_revenue"),-110);
+  assert.equal(balances.get("tax_withheld"),-88);
+  assert.equal(balances.get("processor_clearing"),1420);
+  assert.deepEqual(planPaymentPostings(original,final,final,"replay"),[]);
 });

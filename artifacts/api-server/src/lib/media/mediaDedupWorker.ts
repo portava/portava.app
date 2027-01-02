@@ -27,9 +27,9 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { getServiceClient } from "../supabase.js";
+import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
 import { areDuplicates, clusterByPhash } from "./pHashUtils.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const WORKER_INTERVAL_MS = 20 * 60 * 1_000; // 20 minutes
 const BATCH_SIZE = 1_000;
 const MAX_SAMPLE_IDS = 3;
@@ -41,9 +41,9 @@ let _workerTimer: ReturnType<typeof setInterval> | null = null;
 export function startMediaDedupWorker(): void {
   if (_workerTimer) return;
   _workerTimer = setInterval(() => {
-    void runDedupTick();
+    apiShutdown.job(runDedupTick);
   }, WORKER_INTERVAL_MS);
-  void runDedupTick(); // immediate first pass
+  apiShutdown.job(runDedupTick); // immediate first pass
 }
 
 /** Stop the worker (for tests / graceful shutdown). */
@@ -86,7 +86,7 @@ export async function runDedupTick(scOverride?: any): Promise<void> {
     .limit(BATCH_SIZE);
 
   if (fetchErr) {
-    console.error(JSON.stringify({ event: "media_dedup.fetch_error", error: fetchErr.message }));
+    console.error(JSON.stringify({ event: "media_dedup.fetch_error", error: errorText(fetchErr) }));
     return;
   }
 
@@ -114,7 +114,7 @@ export async function runDedupTick(scOverride?: any): Promise<void> {
 
       if (groupsErr) {
         console.error(JSON.stringify({
-          event: "media_dedup.load_groups_error", place_id: placeId, error: groupsErr.message,
+          event: "media_dedup.load_groups_error", place_id: placeId, error: errorText(groupsErr),
         }));
         continue;
       }
@@ -151,7 +151,7 @@ export async function runDedupTick(scOverride?: any): Promise<void> {
 
         if (memErr) {
           console.error(JSON.stringify({
-            event: "media_dedup.membership_join_error", group_id: groupId, error: memErr.message,
+            event: "media_dedup.membership_join_error", group_id: groupId, error: errorText(memErr),
           }));
           continue; // don't mark processed — will retry next tick
         }
@@ -176,7 +176,7 @@ export async function runDedupTick(scOverride?: any): Promise<void> {
 
         if (updateErr) {
           console.error(JSON.stringify({
-            event: "media_dedup.group_update_error", group_id: groupId, error: updateErr.message,
+            event: "media_dedup.group_update_error", group_id: groupId, error: errorText(updateErr),
           }));
           // Memberships written but count stale — not blocking; will self-correct next tick.
         }
@@ -218,7 +218,7 @@ export async function runDedupTick(scOverride?: any): Promise<void> {
           if (upsertErr) {
             console.error(JSON.stringify({
               event: "media_dedup.upsert_error", place_id: placeId,
-              rep_id: representativeId, error: upsertErr.message,
+              rep_id: representativeId, error: errorText(upsertErr),
             }));
             continue; // don't mark processed
           }
@@ -245,7 +245,7 @@ export async function runDedupTick(scOverride?: any): Promise<void> {
           if (groupReadErr) {
             console.error(JSON.stringify({
               event: "media_dedup.group_resolve_error", place_id: placeId,
-              rep_id: representativeId, error: groupReadErr.message,
+              rep_id: representativeId, error: errorText(groupReadErr),
             }));
             continue; // don't mark processed
           }
@@ -260,7 +260,7 @@ export async function runDedupTick(scOverride?: any): Promise<void> {
 
           if (memErr) {
             console.error(JSON.stringify({
-              event: "media_dedup.membership_new_error", group_id: resolvedGroupId, error: memErr.message,
+              event: "media_dedup.membership_new_error", group_id: resolvedGroupId, error: errorText(memErr),
             }));
             continue; // don't mark processed
           }
@@ -284,7 +284,7 @@ export async function runDedupTick(scOverride?: any): Promise<void> {
       }
     } catch (err: any) {
       console.error(JSON.stringify({
-        event: "media_dedup.place_error", place_id: placeId, error: String(err?.message ?? err),
+        event: "media_dedup.place_error", place_id: placeId, error: errorText(err),
       }));
     }
   }
@@ -303,7 +303,7 @@ export async function runDedupTick(scOverride?: any): Promise<void> {
       .in("id", chunk);
     if (markErr) {
       console.error(JSON.stringify({
-        event: "media_dedup.mark_processed_error", count: chunk.length, error: markErr.message,
+        event: "media_dedup.mark_processed_error", count: chunk.length, error: errorText(markErr),
       }));
     }
   }

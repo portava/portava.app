@@ -1943,7 +1943,7 @@ Last updated 2026-10-19 during the Codex continuation of Claude's usage-limited 
 ### L254 — Verified/trusted requirements for high-risk Buddy/marketplace interactions
 - **Original requirement:** Verified/trusted requirements for high-risk Buddy/marketplace interactions (the census body row quotes the spec; the full wording is at the row's census line).
 - **Acceptance criteria:** the requirement's spec words, met on a production-reachable path, with a falsifying test (the rule above).
-- **Why it fails today:** The buddies list sits behind rent_buddy_enabled, which is FALSE in production.
+- **Why it fails today:** The buddies list sits behind rent_buddy_enabled, which was FALSE in production then (Corrected 2026-12-30: read it again; the list also has its own switch for specialists).
 - **Root cause / class:** Code is ready; it waits on your production press (migrations and flags) (moved to W on 2026-10-18 under the reachability rule, or N→W)
 - **Files / gating artifact (triage):** see the census section of 2026-10-18
 - **Census lines read:** census-layover foot sections, 2026-10-18
@@ -2086,7 +2086,7 @@ Last updated 2026-10-19 during the Codex continuation of Claude's usage-limited 
 ### L273 — Rent a Buddy — layover-specialist services after the safety/time gate; strict boundaries
 - **Original requirement:** Rent a Buddy — layover-specialist services after the safety/time gate; strict boundaries (the census body row quotes the spec; the full wording is at the row's census line).
 - **Acceptance criteria:** the requirement's spec words, met on a production-reachable path, with a falsifying test (the rule above).
-- **Why it fails today:** Gate built; no `layover` category in Rent-a-Buddy's vocabulary (text[] column, no migration needed) - adding/granting one is the Rent-a-Buddy owner's call; rent_buddy_enabled FALSE.
+- **Why it fails today:** Gate built; no `layover` category in Rent-a-Buddy's vocabulary (text[] column, no migration needed) - adding/granting one is the Rent-a-Buddy owner's call; rent_buddy_enabled FALSE (Corrected 2026-12-30: then; the category exists since).
 - **Root cause / class:** Waits on a decision from you (triage class NEEDS-RULING)
 - **Files / gating artifact (triage):** Rent-a-Buddy ruling
 - **Census lines read:** 5727, 10093

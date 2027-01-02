@@ -4,24 +4,31 @@
  * Fetches the explanation from GET /api/compass/why/:recommendationId and
  * displays it with a dismiss button.
  */
-import React, { useEffect } from 'react';
-import {
-  View, Text, Pressable, Modal, StyleSheet, ActivityIndicator,
-} from 'react-native';
-import { Sparkles, X } from 'lucide-react-native';
-import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
+import React, { useEffect, type RefObject } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, sheetLook } from '../ui/SheetParts.tsx';
+import { ShimmerBox } from '../ui/ShimmerBox.tsx';
+import { brand, voice } from '../../theme/brand.ts';
+import { space } from '../../theme/tokens.ts';
+import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { useCompassWhyExplanation } from '../../hooks/compass/useCompassWhyExplanation.ts';
 
 interface Props {
+  session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
   visible:          boolean;
   recommendationId: string | null;
   onClose:          () => void;
+  /** The control that opened the sheet. Keep the sheet mounted while it closes. */
+  returnFocusRef?:  RefObject<View | null> | null;
 }
 
-export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
+export function CompassWhySheet({ visible, recommendationId, onClose, session, returnFocusRef }: Props) {
+  const focus = useMenuFocusReturn(visible);
+  const dismiss = () => { if (returnFocusRef) focus.request(returnFocusRef); onClose(); };
   const {
     explanation, factors, compassMatch, communityScore, loading, fetch, clear,
-  } = useCompassWhyExplanation();
+  } = useCompassWhyExplanation(session);
 
   useEffect(() => {
     if (visible && recommendationId) {
@@ -29,52 +36,47 @@ export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
     } else if (!visible) {
       clear();
     }
-  }, [visible, recommendationId]);
+    return clear;
+  }, [visible, recommendationId, fetch, clear]);
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={dismiss}
+      onDismiss={focus.onDismiss}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
+      {/* The tap-away layer keeps its touch, but is not one stop around the sheet:
+          Close, the explanation and "Got it" are reached separately. The iOS
+          escape gesture closes the sheet like system back does. */}
+      <Pressable style={sheetLook.scrimAround} onPress={dismiss} accessible={false} onAccessibilityEscape={dismiss}>
+        <View style={[sheetLook.page, styles.sheet]}>
+          <SheetHandle />
+          <SheetHeader title="Why am I seeing this?" onClose={dismiss} />
 
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <Sparkles size={18} color={color.signal} />
-              <Text style={styles.title}>Why am I seeing this?</Text>
-            </View>
-            <Pressable onPress={onClose} hitSlop={8}>
-              <X size={20} color={color.mute} />
-            </Pressable>
-          </View>
-
-          {/* Body */}
           {loading ? (
-            <View style={styles.loadingWrap}>
-              <ActivityIndicator size="small" color={color.signal} />
+            <View accessible accessibilityLabel="Loading" accessibilityState={{ busy: true }} style={styles.loading}>
+              <ShimmerBox width="94%" height={18} borderRadius={8} />
+              <ShimmerBox width="70%" height={18} borderRadius={8} />
             </View>
           ) : (
-            <View style={styles.body}>
+            <ScrollView style={styles.body} contentContainerStyle={styles.words} showsVerticalScrollIndicator={false}>
               <Text style={styles.explanation}>
                 {explanation ?? 'Based on your travel preferences and recent activity.'}
               </Text>
 
               {/* Phase 7 — two independent signals */}
               {(compassMatch != null || communityScore != null) && (
-                <View style={styles.scoresRow}>
+                <View style={styles.scores}>
                   {compassMatch != null && (
-                    <View style={styles.scorePill} testID="compass-match-pill">
+                    <View style={styles.score} testID="compass-match-pill">
                       <Text style={styles.scoreValue}>{compassMatch}</Text>
                       <Text style={styles.scoreLabel}>Compass Match</Text>
                     </View>
                   )}
                   {communityScore != null && (
-                    <View style={styles.scorePill} testID="community-score-pill">
+                    <View style={styles.score} testID="community-score-pill">
                       <Text style={styles.scoreValue}>{communityScore}</Text>
                       <Text style={styles.scoreLabel}>Community Score</Text>
                     </View>
@@ -84,14 +86,11 @@ export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
 
               {/* Phase 7 — grounded ranking factors */}
               {factors.length > 0 && (
-                <View style={styles.factorList}>
+                <View style={styles.factors}>
                   {factors.map((f) => (
-                    <View key={f.key} style={styles.factorRow} testID={`why-factor-${f.key}`}>
-                      <View style={styles.factorDot} />
-                      <Text style={styles.factorText}>
-                        {f.label}
-                        {f.detail ? ` — ${f.detail}` : ''}
-                      </Text>
+                    <View key={f.key} testID={`why-factor-${f.key}`}>
+                      <Text style={styles.factor}>{f.label}</Text>
+                      {f.detail ? <Text style={styles.detail}>{f.detail}</Text> : null}
                     </View>
                   ))}
                 </View>
@@ -101,12 +100,11 @@ export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
                 Tap "Show more like this" or "Show less like this" from the ⋯ menu to
                 teach Compass what you prefer.
               </Text>
-            </View>
+            </ScrollView>
           )}
 
-          <Pressable style={styles.dismissBtn} onPress={onClose}>
-            <Text style={styles.dismissText}>Got it</Text>
-          </Pressable>
+          <SheetFoot><SheetButton tone="ink" label="Got it" accessibilityState={{}} onPress={dismiss} /></SheetFoot>
+          <SheetEnd />
         </View>
       </Pressable>
     </Modal>
@@ -114,112 +112,17 @@ export function CompassWhySheet({ visible, recommendationId, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingBottom: 36,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginTop: space.md,
-    marginBottom: space.lg,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.lg,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  title: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 16,
-  },
-  loadingWrap: {
-    paddingVertical: space.xxl,
-    alignItems: 'center',
-  },
-  body: {
-    gap: space.md,
-    marginBottom: space.xl,
-  },
-  explanation: {
-    ...t.body,
-    color: color.ink,
-    lineHeight: 22,
-  },
-  sub: {
-    ...t.small,
-    color: color.mute,
-    lineHeight: 18,
-  },
-  scoresRow: {
-    flexDirection: 'row',
-    gap: space.sm,
-  },
-  scorePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-  },
-  scoreValue: {
-    ...t.bodyStrong,
-    color: color.signal,
-    fontSize: 15,
-  },
-  scoreLabel: {
-    ...t.small,
-    color: color.ink,
-  },
-  factorList: {
-    gap: 6,
-  },
-  factorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  factorDot: {
-    width: dot.s5,
-    height: dot.s5,
-    borderRadius: dot.s5 / 2,
-    backgroundColor: color.signal,
-  },
-  factorText: {
-    ...t.small,
-    color: color.ink,
-    lineHeight: 18,
-    flex: 1,
-  },
-  dismissBtn: {
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  dismissText: {
-    ...t.bodyStrong,
-    color: '#fff',
-    fontSize: 15,
-  },
+  sheet: { maxHeight: '88%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+  words: { paddingHorizontal: SHEET_PAD, gap: space.lg, paddingBottom: space.xs },
+  loading: { paddingHorizontal: SHEET_PAD, gap: 10, paddingBottom: space.xl },
+  explanation: { fontSize: 18, lineHeight: 26, letterSpacing: -0.35, color: brand.ink },
+  scores: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xxl },
+  score: { gap: 1 },
+  scoreValue: { ...voice.code, color: brand.ink },
+  scoreLabel: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.1, color: brand.secondary },
+  factors: { gap: space.md },
+  factor: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  detail: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  sub: { fontSize: 14, lineHeight: 20, letterSpacing: -0.1, color: brand.secondary },
 });

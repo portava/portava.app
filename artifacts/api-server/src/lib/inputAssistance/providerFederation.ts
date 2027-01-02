@@ -420,7 +420,7 @@ export function projectProviderCandidate(
   };
   const subtitle = [c.locality, c.countryCode].filter(Boolean).join(', ');
   if (subtitle) row.subtitle = subtitle;
-  if (c.uncertainOf) row.reason = `A separate listing from the Portava place "${c.uncertainOf}"`;
+  if (c.uncertainOf) row.reason = `A separate listing from the Rumazi place "${c.uncertainOf}"`;
   return row;
 }
 

@@ -27,6 +27,7 @@
  *
  * Pure module — no React, no network — unit-testable under node:test.
  */
+import { gemDetailRoute } from '../../../components/search/searchRoute.ts';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import type { EntityType, InputContext } from '../types/inputContext.ts';
 
@@ -112,7 +113,7 @@ function representsExistingEntity(s: InputSuggestion): boolean {
 }
 
 function clean(v: string | null | undefined): string | null {
-  const s = (v ?? '').trim();
+  const s = typeof v === 'string' ? v.trim() : '';
   return s.length > 0 ? s : null;
 }
 
@@ -131,7 +132,23 @@ export function suggestionToDuplicate(
   if (!allowedKinds.includes(entityType)) return null;
 
   const id = clean(entityId);
-  if (!id) return null;
+  if (!id || !/^[a-zA-Z0-9_-]+$/.test(id) || s.locationPrecision === 'hidden') return null;
+
+  // Keep the wire projection for selection telemetry. The candidate route
+  // must name that same record in the local router, including on a cache hit.
+  const action = s.action?.type === 'open_entity' ? s.action : undefined;
+  const value = s.structuredValue;
+  const resolved = value && typeof value === 'object' && 'kind' in value && value.kind === 'resolve_existing'
+    ? value : undefined;
+  for (const ref of [action, s.destination, resolved]) {
+    if (ref == null) continue;
+    if (typeof ref !== 'object') return null;
+    if ('entityId' in ref && ref.entityId !== undefined && ref.entityId !== id) return null;
+    if ('entityType' in ref && ref.entityType !== undefined && ref.entityType !== entityType) return null;
+  }
+  const route = entityType === 'hidden_gem' ? gemDetailRoute(id) : `/${entityType}/${id}`;
+  const supplied = clean(s.destination?.route);
+  if (supplied && supplied !== route && !(entityType === 'hidden_gem' && supplied === `/hidden-gem/${id}`)) return null;
 
   const label = clean(s.label);
   if (!label) return null;
@@ -143,7 +160,7 @@ export function suggestionToDuplicate(
     subtitle: clean(s.subtitle),
     reason: clean(s.reason),
     confidence: typeof s.confidence === 'number' && Number.isFinite(s.confidence) ? s.confidence : null,
-    route: clean(s.destination?.route ?? null),
+    route: supplied ? route : null,
     source: s.source,
     suggestion: s,
   };

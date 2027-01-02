@@ -22,6 +22,7 @@
  * Runtime: node:test + node:assert (no vitest, no real DB)
  * Run: node --import tsx/esm --test src/test/compass-live.test.ts
  */
+import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -194,7 +195,7 @@ async function api(method: string, path: string, body?: unknown, token = "valid-
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: resp.status, json: await resp.json() };
+  return { status: resp.status, json: jsonObject(await resp.json()) };
 }
 
 /* ── Seed helpers ─────────────────────────────────────────────────────────── */
@@ -213,7 +214,7 @@ function seedTrip(store: Record<string, Row[]>, city = "Cebu City"): void {
   // cancelled | archived), so the fake client matched the production
   // filter while PostgREST would have rejected BOTH with 22P02. The test
   // proved the code matched the fixture and nothing about the database.
-  store.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active" }];
+  store.trips = [{ id: "trip-1", owner_id: USER_ID, destination_city: city, status: "active", timezone: "UTC" }]; // UTC: a written hour is its instant
   store.trip_members = [];
   // Neutral cached forecast (not rainy, not clear) so the Phase 11 weather
   // evaluator neither fires nor reaches out to the live Open-Meteo API.
@@ -233,7 +234,7 @@ function seedPlanItem(
   store.trip_plan_items ??= [];
   store.trip_plan_items.push({
     id, trip_id: "trip-1", title, starts_at: startsAtIso,
-    status: "planned", day_date: TODAY, removed_at: null,
+    status: "planned", day_date: TODAY, removed_at: null, source_type: "manual", category: "activity",
     // OD-TRIP-3: whose item it is (default: the viewer's own) and whether it is
     // private (default TRUE, the column default).
     creator_id: owner.creatorId ?? USER_ID,
@@ -272,17 +273,17 @@ describe("Compass Live", () => {
     assert.equal(start.status, 201);
     assert.equal(start.json.active, true);
     assert.equal(start.json.alreadyActive, false);
-    const id = start.json.session.id;
-    assert.equal(start.json.session.context.recentEvents[0].kind, "session_started");
+    const id = jsonObject(start.json.session).id;
+    assert.equal(jsonRows(sessionContext(start.json).recentEvents)[0].kind, "session_started");
 
     const again = await api("POST", "/compass/live/start");
     assert.equal(again.status, 200);
     assert.equal(again.json.alreadyActive, true);
-    assert.equal(again.json.session.id, id);
+    assert.equal(jsonObject(again.json.session).id, id);
 
     const state = await api("GET", "/compass/live/session");
     assert.equal(state.json.active, true);
-    assert.equal(state.json.session.id, id);
+    assert.equal(jsonObject(state.json.session).id, id);
   });
 
   it("OD-TRIP-3: another member's PRIVATE plan item reaches the live context as a slot — 'Private plan', never its title", async () => {
@@ -310,28 +311,28 @@ describe("Compass Live", () => {
     // T0 = 08:00 — nothing reached yet, Basilica is next.
     const c1 = await api("POST", "/compass/live/check");
     assert.equal(c1.json.active, true);
-    assert.equal(c1.json.session.context.currentStop, null);
-    assert.equal(c1.json.session.context.nextItem.id, "item-a");
-    assert.equal(c1.json.session.context.city, "Cebu City");
+    assert.equal(sessionContext(c1.json).currentStop, null);
+    assert.equal(jsonObject(sessionContext(c1.json).nextItem).id, "item-a");
+    assert.equal(sessionContext(c1.json).city, "Cebu City");
 
     // T1 = 09:30 — Basilica reached, lunch is next; transition recorded.
     _setTestNowMs(BASE_MS + 90 * 60_000);
     const c2 = await api("POST", "/compass/live/check");
-    assert.equal(c2.json.session.context.currentStop.id, "item-a");
-    assert.equal(c2.json.session.context.nextItem.id, "item-b");
-    const kinds2 = c2.json.session.context.recentEvents.map((e: any) => e.kind);
+    assert.equal(jsonObject(sessionContext(c2.json).currentStop).id, "item-a");
+    assert.equal(jsonObject(sessionContext(c2.json).nextItem).id, "item-b");
+    const kinds2 = jsonRows(sessionContext(c2.json).recentEvents).map((e: any) => e.kind);
     assert.ok(kinds2.includes("session_started"));
     assert.ok(kinds2.includes("reached_stop"));
 
     // T2 = 11:30 — lunch reached too; context still carries earlier events.
     _setTestNowMs(BASE_MS + 210 * 60_000);
     const c3 = await api("POST", "/compass/live/check");
-    assert.equal(c3.json.session.context.currentStop.id, "item-b");
-    const events3 = c3.json.session.context.recentEvents;
+    assert.equal(jsonObject(sessionContext(c3.json).currentStop).id, "item-b");
+    const events3 = jsonRows(sessionContext(c3.json).recentEvents);
     const reached = events3.filter((e: any) => e.kind === "reached_stop").map((e: any) => e.detail);
     assert.deepEqual(reached, ["Basilica visit", "Lechon lunch"]);
     assert.ok(events3.some((e: any) => e.kind === "session_started"), "context carried from session start");
-    assert.equal(c3.json.session.checksRun, 3);
+    assert.equal(jsonObject(c3.json.session).checksRun, 3);
   });
 
   it("emits a realtime notification.created event when a live nudge is delivered — and none after stop", async () => {
@@ -346,7 +347,7 @@ describe("Compass Live", () => {
 
       await api("POST", "/compass/live/start");
       const r = await api("POST", "/compass/live/check");
-      assert.ok(r.json.delivered.some((d: any) => d.type === "live_next_up"));
+      assert.ok(jsonRows(r.json.delivered).some((d: any) => d.type === "live_next_up"));
       const live = seen.filter((e) => String(e.payload?.eventType ?? "").startsWith("compass.live."));
       assert.ok(live.length >= 1, "expected an SSE notification.created emit for the live nudge");
       assert.equal(live[0].userId, USER_ID);
@@ -371,7 +372,7 @@ describe("Compass Live", () => {
 
     await api("POST", "/compass/live/start");
     const r = await api("POST", "/compass/live/check");
-    const types = r.json.delivered.map((d: any) => d.type);
+    const types = jsonRows(r.json.delivered).map((d: any) => d.type);
     assert.ok(types.includes("live_next_up"), `expected live_next_up in ${types}`);
     assert.ok(!types.includes("live_arriving_early"));
   });
@@ -384,7 +385,7 @@ describe("Compass Live", () => {
 
     await api("POST", "/compass/live/start");
     const r1 = await api("POST", "/compass/live/check");
-    const t1 = r1.json.delivered.map((d: any) => d.type);
+    const t1 = jsonRows(r1.json.delivered).map((d: any) => d.type);
     assert.ok(!t1.includes("live_next_up") && !t1.includes("live_arriving_early"), `40min gap should be quiet, got ${t1}`);
 
     // Fresh store: 2h gap → arriving early.
@@ -394,7 +395,7 @@ describe("Compass Live", () => {
     seedPlanItem(second.store, "item-late", "Dinner", atHour(10)); // 2 h away
     await api("POST", "/compass/live/start");
     const r2 = await api("POST", "/compass/live/check");
-    const t2 = r2.json.delivered.map((d: any) => d.type);
+    const t2 = jsonRows(r2.json.delivered).map((d: any) => d.type);
     assert.ok(t2.includes("live_arriving_early"), `expected live_arriving_early in ${t2}`);
   });
 
@@ -407,8 +408,8 @@ describe("Compass Live", () => {
     await api("POST", "/compass/live/start");
     _setTestHourUtc(23); // also trigger live_ride_home
     const r = await api("POST", "/compass/live/check");
-    assert.ok(r.json.delivered.length >= 2, `expected multiple nudges, got ${r.json.delivered.length}`);
-    for (const d of r.json.delivered) {
+    assert.ok(jsonRows(r.json.delivered).length >= 2, `expected multiple nudges, got ${jsonRows(r.json.delivered).length}`);
+    for (const d of jsonRows(r.json.delivered)) {
       assert.equal(d.actionUrl, "/(tabs)/ai", `nudge ${d.type} should point at the live surface, got ${d.actionUrl}`);
     }
   });
@@ -419,11 +420,11 @@ describe("Compass Live", () => {
     await api("POST", "/compass/live/start");
 
     const day = await api("POST", "/compass/live/check");
-    assert.ok(!day.json.delivered.some((d: any) => d.type === "live_ride_home"));
+    assert.ok(!jsonRows(day.json.delivered).some((d: any) => d.type === "live_ride_home"));
 
     _setTestHourUtc(23);
     const night = await api("POST", "/compass/live/check");
-    assert.ok(night.json.delivered.some((d: any) => d.type === "live_ride_home"));
+    assert.ok(jsonRows(night.json.delivered).some((d: any) => d.type === "live_ride_home"));
   });
 
   it("honors per-category permissions during live sessions", async () => {
@@ -435,8 +436,8 @@ describe("Compass Live", () => {
 
     await api("POST", "/compass/live/start");
     const r = await api("POST", "/compass/live/check");
-    assert.equal(r.json.delivered.length, 0);
-    assert.ok(r.json.suppressed.some((s: any) => s.reason === "category_disabled"));
+    assert.equal(jsonRows(r.json.delivered).length, 0);
+    assert.ok(jsonRows(r.json.suppressed).some((s: any) => s.reason === "category_disabled"));
   });
 
   it("never delivers the same live nudge twice (durable dedupe)", async () => {
@@ -447,10 +448,10 @@ describe("Compass Live", () => {
 
     await api("POST", "/compass/live/start");
     const first = await api("POST", "/compass/live/check");
-    assert.equal(first.json.delivered.length, 1);
+    assert.equal(jsonRows(first.json.delivered).length, 1);
     const secondCheck = await api("POST", "/compass/live/check");
-    assert.equal(secondCheck.json.delivered.length, 0);
-    assert.ok(secondCheck.json.suppressed.some((s: any) => s.reason === "duplicate"));
+    assert.equal(jsonRows(secondCheck.json.delivered).length, 0);
+    assert.ok(jsonRows(secondCheck.json.suppressed).some((s: any) => s.reason === "duplicate"));
   });
 
   it("stops cleanly with an end-of-session summary and ZERO activity after stop", async () => {
@@ -466,10 +467,10 @@ describe("Compass Live", () => {
     _setTestNowMs(BASE_MS + 120 * 60_000);
     const stop = await api("POST", "/compass/live/stop");
     assert.equal(stop.json.stopped, true);
-    assert.equal(stop.json.summary.durationMinutes, 120);
-    assert.equal(stop.json.summary.checksRun, 1);
-    assert.equal(stop.json.summary.stopsReached, 1);
-    assert.equal(stop.json.summary.city, "Cebu City");
+    assert.equal(jsonObject(stop.json.summary).durationMinutes, 120);
+    assert.equal(jsonObject(stop.json.summary).checksRun, 1);
+    assert.equal(jsonObject(stop.json.summary).stopsReached, 1);
+    assert.equal(jsonObject(stop.json.summary).city, "Cebu City");
 
     // Post-stop: no active session, nothing evaluated, nothing written.
     const nudgeRowsBefore = (store.compass_sense_nudges ?? []).length;
@@ -479,7 +480,7 @@ describe("Compass Live", () => {
     const after1 = await api("POST", "/compass/live/check");
     assert.equal(after1.json.active, false);
     assert.equal(after1.json.evaluated, 0);
-    assert.equal(after1.json.delivered.length, 0);
+    assert.equal(jsonRows(after1.json.delivered).length, 0);
     assert.equal((store.compass_sense_nudges ?? []).length, nudgeRowsBefore);
     assert.equal(sessionRow.checks_run, checksBefore);
     assert.equal(sessionRow.status, "ended");
@@ -488,6 +489,39 @@ describe("Compass Live", () => {
     const stopAgain = await api("POST", "/compass/live/stop");
     assert.equal(stopAgain.json.stopped, false);
     assert.equal(stopAgain.json.summary, null);
+  });
+
+  it("counts minutes from the moment an hour means, and says nothing where that is not known", async () => {
+    const tick = async (nowMs: number, items: Row[], trip: Row = {}) => {
+      const { fakeClient, store } = makeFakeClient({ feature_flags: [enabledFlag()] });
+      _setTestClient(fakeClient, true); _setTestNowMs(nowMs); _setTestHourUtc(12); seedTrip(store); Object.assign(store.trips![0]!, { timezone: "Asia/Bangkok", ...trip });
+      for (const { hour, ...o } of items) { seedPlanItem(store, String(o.id), String(o.title), `${TODAY}T${hour}:00.000Z`); Object.assign(store.trip_plan_items!.at(-1)!, o, o.ends ? { ends_at: `${TODAY}T${o.ends}:00.000Z` } : {}); }
+      await api("POST", "/compass/live/start");
+      const r = await api("POST", "/compass/live/check"), context = sessionContext(r.json);
+      return { said: jsonRows(r.json.delivered).filter((d: any) => d.type.startsWith("live_")).map((d: any) => [d.type, d.body]), next: (context.nextItem as any)?.id ?? null, stop: (context.currentStop as any)?.id ?? null, minutes: context.minutesToNext,
+        lines: async (later = 0) => (await buildLiveChatContextLines(fakeClient, USER_ID, nowMs + later * 60_000)).filter((l) => /stop/i.test(l) && !/Recent/.test(l)) };
+    };
+    const dinner = { id: "dinner", title: "Dinner", hour: "19:00", ends: "21:00" }; // 19:00 in Bangkok is 12:00Z
+    const utc = (hhmm: string) => Date.parse(`${TODAY}T${hhmm}:00.000Z`);
+    const soon = await tick(utc("11:35"), [dinner]);
+    assert.deepEqual([soon.said, soon.next, soon.stop, soon.minutes], [[["live_next_up", "Dinner starts in about 25 min."]], "dinner", null, 25]);
+    assert.deepEqual(await soon.lines(), ["Next planned stop: <portava:ugc>Dinner</portava:ugc> at 19:00 (Asia/Bangkok time) (~25 min from now)"]);
+    assert.deepEqual(await soon.lines(10), ["Next planned stop: <portava:ugc>Dinner</portava:ugc> at 19:00 (Asia/Bangkok time) (~15 min from now)"], "from now, not from the last check");
+    assert.deepEqual(await soon.lines(30), [], "it has begun since then");
+    const on = await tick(utc("12:30"), [dinner]);
+    assert.deepEqual([on.said, on.next, on.stop, await on.lines(), await on.lines(120)], [[], null, "dinner", ["Current stop: <portava:ugc>Dinner</portava:ugc>"], []]);
+    const late = await tick(utc("18:35"), [dinner]); // its digits say 25 minutes: it was over hours ago
+    assert.deepEqual([late.said, late.next, late.stop, late.minutes, await late.lines()], [[], null, null, null, []]);
+    for (const [why, item, trip] of [["a train", { ...dinner, category: "transport" }, {}], ["an unknown zone", dinner, { timezone: null, destination_city: "Nowhere" }], ["an unknown source", { ...dinner, source_type: "something_new" }, {}]] as const) for (const at of ["11:35", "12:30", "18:35"]) {
+      const none = await tick(utc(at), [item], trip); assert.deepEqual([none.said, none.next, none.stop], [[], null, null], `${why} at ${at}`);
+    }
+    // "Room for a detour" is only said when nothing else can come first. A written train can leave at any hour there is.
+    const early = await tick(utc("10:00"), [dinner]); assert.deepEqual(early.said, [["live_arriving_early", "About 120 min until Dinner — room for a detour nearby."]]);
+    assert.deepEqual((await tick(utc("10:00"), [dinner, { id: "train", title: "Train", hour: "18:00", category: "transport" }])).said, []);
+    // West of UTC the evening is on the next day in UTC, and a copied meetup has no stored day at all.
+    const day = new Date(utc("00:00") - 86_400_000).toISOString().slice(0, 10);
+    const west = await tick(utc("02:40"), [{ ...dinner, starts_at: `${day}T19:00:00.000Z`, ends_at: null, ends: undefined, day_date: null, source_type: "meetup" }], { timezone: "America/Los_Angeles" });
+    assert.deepEqual(west.said, [["live_next_up", "Dinner starts in about 20 min."]]);
   });
 
   it("grounds chat context only while a session is active", async () => {
@@ -519,3 +553,8 @@ describe("Compass Live", () => {
     assert.deepEqual(afterStop, []);
   });
 });
+
+
+function sessionContext(response: Record<string, unknown>) {
+  return jsonObject(jsonObject(response.session).context);
+}

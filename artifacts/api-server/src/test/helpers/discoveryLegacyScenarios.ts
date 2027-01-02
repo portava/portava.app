@@ -47,7 +47,7 @@ export const LEGACY_SUBMITTER_S = "55550000-0000-4000-8000-000000000005";
 export const LEGACY_SUBMITTER_T = "77770000-0000-4000-8000-000000000007";
 export const LEGACY_TOKEN = "tok-legacy";
 
-export const CACHE_A_FOR_YOU = "miami:for_you:10";
+export const CACHE_A_FOR_YOU = "miami:for_you:10:at(25.77,-80.19)";
 
 export function osmCached(): DiscoveryPlace[] {
   const mk = (n: number, name: string, type: string, rating: number | null, saved: number): DiscoveryPlace => ({
@@ -57,6 +57,9 @@ export function osmCached(): DiscoveryPlace[] {
   } as DiscoveryPlace);
   return [mk(1, "Cafe Uno", "cafe", 4.5, 2), mk(2, "Harbour Walk", "attraction", null, 9), mk(3, "Night Owl", "bar", 3.9, 0), mk(4, "Museo", "museum", 4.8, 5)];
 }
+
+/** Born 36 and a half years ago: the golden names the viewer's age, and a fixed birth date changes it at New Year. */
+const THIRTY_SIX_NOW = () => new Date(Date.now() - 36.5 * 365.25 * 86_400_000).toISOString().slice(0, 10);
 
 export function legacyWorld(opts: { compass?: boolean; extraFlags?: ReturnType<typeof flag>[] } = {}): WorldState {
   return newWorld({
@@ -68,7 +71,7 @@ export function legacyWorld(opts: { compass?: boolean; extraFlags?: ReturnType<t
         communityRow("p2", { submitted_by: LEGACY_SUBMITTER_S, saved_count: 1 }),
         communityRow("p3", { submitted_by: LEGACY_SUBMITTER_T, saved_count: 12, rating: 4.9 }),
       ],
-      profiles: [profileRow(LEGACY_VIEWER), profileRow(LEGACY_SUBMITTER_S), profileRow(LEGACY_SUBMITTER_T)],
+      profiles: [profileRow(LEGACY_VIEWER, { date_of_birth: THIRTY_SIX_NOW() }), profileRow(LEGACY_SUBMITTER_S), profileRow(LEGACY_SUBMITTER_T)],
       blocks: [], user_mutes: [], rank_events: [], identity_verifications: [],
     },
   });
@@ -93,7 +96,7 @@ export function normalise(v: unknown): unknown {
 function resetCaches(): void {
   _clearTestCompassCache();
   _clearTestCacheEntry(CACHE_A_FOR_YOU);
-  _clearTestCacheEntry("miami:food:10");
+  _clearTestCacheEntry("miami:food:10:at(25.77,-80.19)");
   invalidateDiscoveryEngineModeCache();
   invalidateFlagsCache();
   invalidateServeLogFlagCache();

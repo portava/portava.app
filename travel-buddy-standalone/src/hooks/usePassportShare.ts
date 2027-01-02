@@ -10,17 +10,15 @@
  * the deep-link + web fallback URL always reaches the recipient.
  *
  * Deep link:    travelbuddy://passport/@<username>
- * Web fallback: <EXPO_PUBLIC_WEB_ORIGIN>/u/<username>
- *   EXPO_PUBLIC_WEB_ORIGIN is the Expo web-app root (same Replit dev domain),
- *   distinct from EXPO_PUBLIC_API_BASE_URL so intent is unambiguous.
- *   Falls back to EXPO_PUBLIC_API_BASE_URL origin if WEB_ORIGIN is not set.
- *
+ * Web fallback uses the live Passport landing page.
  * Pure helper functions (makeDeepLink, makeWebFallback, toFileUri) live in
  * src/services/passportShareUtils.ts so they can be tested in Node.js.
  *
  * Uses the built-in RN Share API + expo-sharing (no extra native linking needed).
  */
-import { useRef, useState, useCallback } from 'react';
+import { passportPrints } from '../services/stampShowcase.ts';
+import type { PassportStamp } from '../types/models.ts';
+import { useRef, useState, useCallback, useLayoutEffect } from 'react';
 import { View, Share, Platform } from 'react-native';
 import * as ExpoSharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
@@ -33,29 +31,50 @@ export interface PassportShareState {
 
 export function usePassportShare(username: string | null) {
   const cardRef = useRef<View>(null);
+  const [prints, setPrints] = useState<PassportStamp[]>([]);
+  const active = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    setPrints([]);
+    setState({ sharing: false, error: null });
+    return () => { active.current?.abort(); active.current = null; };
+  }, [username]);
   const [state, setState] = useState<PassportShareState>({ sharing: false, error: null });
 
   const share = useCallback(async () => {
-    if (!username) return;
+    if (!username || active.current) return;
+    const request = new AbortController();
+    active.current = request;
 
     setState({ sharing: true, error: null });
 
     const deepLink = makeDeepLink(username);
     const webFallback = makeWebFallback(username);
     const message = [
-      `Check out @${username}'s Portava Passport! ✈️`,
+      `Check out @${username}'s Rumazi Passport! ✈️`,
       '',
       `Open in app: ${deepLink}`,
       `View online: ${webFallback}`,
     ].join('\n');
 
-    const title = `@${username}'s Portava Passport`;
+    const title = `@${username}'s Rumazi Passport`;
 
     try {
       let imageUri: string | null = null;
 
       if (cardRef.current) {
         try {
+          let timeout: ReturnType<typeof setTimeout> | undefined;
+          const copies = await Promise.race([
+            passportPrints(username, request.signal),
+            new Promise<PassportStamp[]>(resolve => {
+              timeout = setTimeout(() => resolve([]), 2500);
+            }),
+          ]).finally(() => clearTimeout(timeout));
+          if (active.current !== request) return;
+          setPrints(copies);
+          // Let the offscreen SVG views lay out before native view-shot runs.
+          await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+          if (active.current !== request || !cardRef.current) return;
           const raw = await captureRef(cardRef, {
             format: 'jpg',
             quality: 0.9,
@@ -67,6 +86,7 @@ export function usePassportShare(username: string | null) {
         }
       }
 
+      if (active.current !== request) return;
       if (imageUri) {
         try {
           if (Platform.OS === 'ios') {
@@ -100,9 +120,14 @@ export function usePassportShare(username: string | null) {
         setState((s) => ({ ...s, error: 'Could not open share sheet' }));
       }
     } finally {
-      setState((s) => ({ ...s, sharing: false }));
+      request.abort();
+      if (active.current === request) {
+        active.current = null;
+        setPrints([]);
+        setState((s) => ({ ...s, sharing: false }));
+      }
     }
   }, [username]);
 
-  return { cardRef, share, sharing: state.sharing, error: state.error };
+  return { cardRef, prints, share, sharing: state.sharing, error: state.error };
 }

@@ -9,7 +9,23 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react-native';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
+// NOTE: intentionally exhaustive — the SDK transport is the observed session fixture.
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
+// NOTE: intentionally exhaustive — the UI and the observer agree on the viewer.
+jest.mock('../../../src/context/SessionContext.tsx', () => ({ useSession: () => ({ userId: 'me' }) }));
+beforeEach(() => {
+  setDiscoveryViewerFromSession('me');
+  seedObservedOwnerSession('me', 'one');
+});
+afterEach(async () => {
+  await cleanup();
+  disposeObservedOwnerSession();
+  setDiscoveryViewerFromSession(null);
+});
+
+import { cleanup, render, screen, fireEvent, act } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
 let mockParams: Record<string, string> = {};
@@ -18,6 +34,7 @@ let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: (...a: unknown[]) => mockPush(...a) },
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (cb: () => void) => require('react').useEffect(cb, [cb]),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -83,7 +100,7 @@ describe('/memory/place-history', () => {
     mockPlace.mockResolvedValue({ ok: true, truncated: false, rows: [{ memory_id: M1, occurred_at: '2026-09-01T00:00:00Z', title: 'First time', location_city: 'Hoi An', location_country: null, visit_index: 1 }] });
     await render(<PlaceHistoryRoute />);
     expect(await screen.findByText('First time')).toBeTruthy();
-    expect(mockPlace).toHaveBeenCalledWith(PLACE);
+    expect(mockPlace).toHaveBeenCalledWith(PLACE, expect.objectContaining({ viewerId: 'me', signal: expect.anything() }));
     expect(screen.getByText('Your history at Hoi An')).toBeTruthy();
   });
 });
@@ -94,7 +111,7 @@ describe('/memory/people-history', () => {
     mockPeople.mockResolvedValue({ ok: false, kind: 'not_found', message: 'No shared history' });
     await render(<PeopleHistoryRoute />);
     expect(await screen.findByText('There is no shared history with this person.')).toBeTruthy();
-    expect(mockPeople).toHaveBeenCalledWith(PERSON);
+    expect(mockPeople).toHaveBeenCalledWith(PERSON, expect.objectContaining({ viewerId: 'me', signal: expect.anything() }));
   });
 });
 
@@ -116,5 +133,47 @@ describe('/memory/saved', () => {
     await render(<SavedRoute />);
     expect(await screen.findByTestId('memory-rows-error')).toBeTruthy();
     expect(screen.queryByText('Nothing saved yet')).toBeNull();
+  });
+});
+
+// `media_count` counts EVERY memory_items row of the
+// Memory, photos and videos alike (projectionRegistry `mediaCount`), and the timeline projection carries no
+// per-kind count. So the row says "items": it never calls a video a photo, and never guesses a kind it was
+// not sent. Each case below that names a kind was "N photo(s)" on main.
+describe('/memory/timeline — the media count says only what the projection knows', () => {
+  const showRow = async (media_count: number | null | undefined) => {
+    mockTimeline.mockResolvedValue({ ok: true, truncated: false, rows: [{ memory_id: M1, occurred_at: '2026-09-01T00:00:00Z', title: 'Hoi An', location_city: null, location_country: null, media_count, people: [] }] });
+    await render(<TimelineRoute />);
+    await screen.findByText('Hoi An');
+  };
+  const metaText = (re: RegExp) => String([screen.getByText(re).props.children].flat().join(''));
+
+  it('a Memory of 3 photos and 1 video (media_count 4) says "4 items", not "4 photos"', async () => {
+    await showRow(4);
+    expect(metaText(/· 4 items$/)).not.toMatch(/photo|video/);
+    expect(screen.queryByText(/4 photos/)).toBeNull();
+  });
+
+  it('a Memory of 2 videos says "2 items", never "2 photos"', async () => {
+    await showRow(2);
+    expect(metaText(/· 2 items$/)).not.toMatch(/photo|video/);
+    expect(screen.queryByText(/2 photos/)).toBeNull();
+  });
+
+  it('a Memory of 3 photos also says "3 items": with no kinds on the wire the screen does not guess "photos"', async () => {
+    await showRow(3);
+    expect(metaText(/· 3 items$/)).not.toMatch(/photo/);
+  });
+
+  it('one item of a kind nobody sent is "1 item" (singular)', async () => {
+    await showRow(1);
+    expect(metaText(/· 1 item$/)).not.toMatch(/items|photo|video/);
+  });
+
+  it('no items, or no count at all, prints no count', async () => {
+    await showRow(0);
+    expect(screen.queryByText(/\bitems?\b/)).toBeNull();
+    await showRow(null);
+    expect(screen.queryByText(/\bitems?\b/)).toBeNull();
   });
 });

@@ -362,6 +362,7 @@ describe("F — v1 unless v2 is asked for; the loader asks only when the flag is
           then(res: (v: unknown) => unknown, rej: (e: unknown) => unknown) {
             if (table === "rank_events") return Promise.resolve({ data: data.events ?? [], error: null }).then(res, rej);
             if (table === "discovery_places") return Promise.resolve(data.failPlaces ? { data: null, error: { code: "57014", message: "timeout" } } : { data: data.places ?? [], error: null }).then(res, rej);
+            if (table === "trend_integrity_reviews") return Promise.resolve({ data: [], error: null, count: 0 }).then(res, rej);
             if (table === "content_trails") return Promise.resolve({ data: [], error: null }).then(res, rej);
             return Promise.resolve({ data: [], error: null }).then(res, rej);
           },

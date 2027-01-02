@@ -2,9 +2,9 @@
  * useSharedContext — data hook for the Shared Context (ME ↔ THEM) surface
  * (spec §17 / §18).
  *
- * Consumes `GET /api/passport/:userId/shared-context` via `getSharedContext()`.
+ * Reads §17 overlap and §30 action rights from a single §29 projection.
  * The endpoint computes overlap FOR THE VIEWER RELATIONSHIP each call, so this
- * hook does no caching and simply re-fetches when the target `userId` changes.
+ * hook rechecks on focus, target change, scope change and dynamic expiry.
  * It re-shapes nothing: Shared Context is an explainable, server-owned fact set
  * and a qualitative label — the client must never synthesise a numeric match
  * score (§18 / TABLE 18).
@@ -15,11 +15,10 @@
  * into a natural-language prompt Compass can answer — the identity→action
  * bridge the spec's North Star (§35) describes.
  */
-import { useCallback, useEffect, useState } from 'react';
-import {
-  getSharedContext,
-  type SharedContextProjection,
-} from '../../services/passportSharedContext.ts';
+import { useCallback, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import type { SharedContextProjection } from '../../services/passportSharedContext.ts';
 import { getPassportProjection } from '../../services/passportProjection.ts';
 
 export interface UseSharedContextResult {
@@ -36,41 +35,13 @@ export interface UseSharedContextResult {
   canMakePlan: boolean;
   loading: boolean;
   error: string | null;
+  name?: string | null;
+  operator?: MessagingOwnerRequest;
+  current?: () => boolean;
   reload: () => Promise<void>;
 }
 
-/**
- * Build the §18 Compass prompt from a shared-context projection. Pure — no I/O.
- * Uses only the permitted handoff seed (coarse city, tonight's overlap window,
- * shared intents); it never references exact location or private history.
- */
-export function buildCompassPrompt(
-  ctx: SharedContextProjection,
-  otherName?: string,
-): string {
-  const h = ctx.compassHandoff;
-  const who = otherName?.trim() ? otherName.trim() : 'this traveler';
-  const clauses: string[] = [];
-
-  if (h.city) clauses.push(`we're both in ${h.city}`);
-  if (h.overlapWindow) clauses.push(`we're both free tonight`);
-  if (h.sharedIntents.length > 0) {
-    clauses.push(`we both like ${h.sharedIntents.slice(0, 4).join(', ')}`);
-  }
-
-  const context =
-    clauses.length > 0
-      ? `${who} and I have some overlap — ${joinClauses(clauses)}.`
-      : `${who} and I share some travel context.`;
-
-  return `${context} What are a few things we could do together that would fit both of us?`;
-}
-
-/** Join clauses with commas and a trailing "and" for the last one. */
-function joinClauses(clauses: string[]): string {
-  if (clauses.length <= 1) return clauses.join('');
-  return `${clauses.slice(0, -1).join(', ')} and ${clauses[clauses.length - 1]}`;
-}
+export { buildCompassPrompt } from './passportPlanHandoff.ts';
 
 /**
  * Fetch shared context for the OTHER traveler `userId`. Fails soft: on error
@@ -78,46 +49,50 @@ function joinClauses(clauses: string[]): string {
  * retry affordance.
  */
 export function useSharedContext(userId: string | undefined): UseSharedContextResult {
-  const [data, setData] = useState<SharedContextProjection | null>(null);
-  const [reason, setReason] = useState<string | null>(null);
-  const [canMakePlan, setCanMakePlan] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
+  const [state, setState] = useState<Pick<UseSharedContextResult, 'data' | 'reason' | 'canMakePlan' | 'loading' | 'error' | 'name' | 'operator'>>({
+    data: null, reason: null, loading: true, error: null, canMakePlan: false,
+  });
+  const generation = useRef(0);
+  const focused = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const load = useCallback(async () => {
-    if (!userId) {
-      setData(null);
-      setReason(null);
-      setCanMakePlan(false);
-      setError('No traveler to compare with');
-      setLoading(false);
-      return;
+    if (!focused.current) return;
+    clearTimeout(timer.current);
+    const request = ++generation.current;
+    const empty = { data: null, reason: null, canMakePlan: false, loading: false, error: null };
+    const operator = captureMessagingOwnerRequest();
+    const fail = () => setState({ ...empty, error: 'This shared context could not be verified. Try again.' });
+    if (!operator || !userId) { fail(); return; }
+    setState({ ...empty, loading: true });
+    try {
+      const result = await getPassportProjection(userId);
+      if (request !== generation.current || !focused.current || !operator.isCurrent()) return;
+      if (!result.ok || result.data.restricted) { fail(); return; }
+      const { data, overlap } = result;
+      if (data.viewerContext === 'self') { setState({ ...empty, reason: 'self' }); return; }
+      if (!overlap || overlap.viewerId !== operator.ownerId || overlap.ownerId !== data.userId || data.identity.userId !== data.userId) {
+        fail(); return;
+      }
+      const end = overlap.compassHandoff.overlapWindow?.expiresAt;
+      const remaining = end ? Math.min(30_000, Date.parse(end) - Date.now()) : 30_000;
+      if (!(remaining > 0)) { fail(); return; }
+      setState({ ...empty, data: overlap, canMakePlan: data.actions.can_make_plan === true,
+        name: data.identity.name, operator });
+      timer.current = setTimeout(() => { if (request === generation.current) void load(); }, remaining);
+    } catch {
+      if (request === generation.current && focused.current) fail();
     }
-    setLoading(true);
-    setError(null);
-    // Fetch the overlap and the viewer's server-projected action capabilities
-    // together. The make-plan CTA (§18) is gated on the SERVER `can_make_plan`
-    // flag (§30) — never on the fact set — so the client can't recreate policy.
-    const [ctx, proj] = await Promise.all([
-      getSharedContext(userId),
-      getPassportProjection(userId),
-    ]);
-    if (ctx.ok) {
-      setData(ctx.data.sharedContext);
-      setReason(ctx.data.reason ?? null);
-    } else {
-      setError(ctx.message ?? 'Could not load shared context');
-      setData(null);
-      setReason(null);
-    }
-    // Fail-closed: any projection error leaves can_make_plan false.
-    setCanMakePlan(proj.ok ? proj.data.actions.can_make_plan === true : false);
-    setLoading(false);
   }, [userId]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  return { data, reason, canMakePlan, loading, error, reload: load };
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    void load();
+    return () => {
+      focused.current = false;
+      generation.current++;
+      clearTimeout(timer.current);
+    };
+  }, [load]));
+  const revision = generation.current;
+  return { ...state, reload: load, current: () => focused.current && revision === generation.current && !!state.operator?.isCurrent() };
 }

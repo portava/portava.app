@@ -168,6 +168,7 @@ function makeFakeClient(state: FakeState, rec: Recorder) {
     const filters: Array<(r: any) => boolean> = [];
     let columns: string | null = null;
     let op = "select";
+    let pending: any = null;
 
     const dbError = (why: string) => ({
       data: null,
@@ -182,8 +183,8 @@ function makeFakeClient(state: FakeState, rec: Recorder) {
 
     const b: any = {
       select(cols?: string) { if (op === "select") columns = cols ?? null; return b; },
-      insert(rowsIn: any)   { op = "insert"; rec.inserts.push({ table, rows: rowsIn }); return b; },
-      update(patch: any)    { op = "update"; rec.updates.push({ table, patch }); return b; },
+      insert(rowsIn: any)   { op = "insert"; pending = rowsIn; rec.inserts.push({ table, rows: rowsIn }); return b; },
+      update(patch: any)    { op = "update"; pending = patch; rec.updates.push({ table, patch }); return b; },
       upsert(rowsIn: any)   { op = "upsert"; rec.inserts.push({ table, rows: rowsIn }); return b; },
       delete()              { op = "delete"; return b; },
       eq(col: string, val: any)    { filters.push((r) => r[col] === val); return b; },
@@ -211,13 +212,15 @@ function makeFakeClient(state: FakeState, rec: Recorder) {
 
     function matched() { return rows.filter((r) => filters.every((f) => f(r))); }
     function one() {
+      if (op === "insert") rows.push({ id: "new-session-id", ...pending });
       if (op === "insert" || op === "upsert") return { data: { id: "new-session-id" }, error: null };
       return { data: matched()[0] ?? null, error: null };
     }
     function list() {
       if (op === "insert" || op === "upsert") return { data: [{ id: "new-session-id" }], error: null };
-      if (op === "update" || op === "delete") return { data: matched(), error: null };
-      return { data: matched(), error: null };
+      if (op === "update") return { data: matched().map((r) => Object.assign(r, pending)), error: null };
+      if (op === "delete") return { data: matched(), error: null };
+      return { data: matched(), error: null, count: matched().length };
     }
 
     return b;
@@ -409,6 +412,27 @@ describe("B. POST /trips/:tripId/crew/live-share/start — recipient allow-list"
     );
   });
 
+  it("the map distinguishes accepted recipients from both kinds of pending invitations", async () => {
+    setClients(baseState());
+    const r = await req("GET", `/api/trips/${TRIP_ID}/crew/map`, undefined, OWNER_TOKEN);
+    assert.equal(r.status, 200);
+    const eligible = (id: string) => r.body.members.find((m: any) => m.userId === id)?.canReceiveLiveShare;
+    assert.equal(eligible(ACCEPTED_ID), true);
+    assert.equal(eligible(INVITED_ID), false);
+    assert.equal(eligible(PENDING_ID), false);
+  });
+
+  it("plan_end with no future deadline refuses before a session can be written", async () => {
+    const rec = setClients(baseState());
+    for (const planEndAt of [undefined, null, "2000-01-01T00:00:00Z"]) {
+      const r = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/start`,
+        { ...liveShareBody([ACCEPTED_ID]), duration: "plan_end", planEndAt }, OWNER_TOKEN);
+      assert.equal(r.status, 400);
+      assert.equal(r.body.error, "invalid_payload");
+    }
+    assert.equal(rec.inserts.filter(i => i.table === "trip_crew_location_sessions").length, 0);
+  });
+
   it("B2. CONTROL — an accepted member IS a valid recipient", async () => {
     const rec = setClients(baseState());
     const r = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/start`, liveShareBody([ACCEPTED_ID]), OWNER_TOKEN);
@@ -458,7 +482,7 @@ function liveSharingState(over: Partial<FakeState> = {}): FakeState {
 }
 
 describe("C. GET /crew/map — an unreadable privacy table is not a permissive one", () => {
-  it("C1. CONTROL — with hotel blur OFF and everything readable, exact coords ARE served", async () => {
+  it("C1. CONTROL — with hotel blur OFF and everything readable, an approximate share still withholds the point", async () => {
     setClients(liveSharingState({
       locationPreferences: [{ user_id: ACCEPTED_ID, hotel_blur_enabled: false }],
     }));
@@ -467,7 +491,8 @@ describe("C. GET /crew/map — an unreadable privacy table is not a permissive o
     const card = r.body.members.find((m: any) => m.userId === ACCEPTED_ID);
     assert.ok(card, "member card missing");
     assert.equal(card.statusLabel, "live_sharing_active");
-    assert.deepEqual(card.exactCoords, { lat: 10.3273, lng: 123.9057 });
+    assert.equal(card.liveShareActive, true);
+    assert.equal(card.exactCoords, null);
   });
 
   it("C2. CONTROL — with hotel blur ON, exact coords are withheld", async () => {
@@ -486,13 +511,13 @@ describe("C. GET /crew/map — an unreadable privacy table is not a permissive o
       failOn: ({ table }) => table === "location_preferences",
     }));
     const r = await req("GET", `/api/trips/${TRIP_ID}/crew/map`, undefined, OWNER_TOKEN);
-    assert.equal(r.status, 200, `expected the map to still render, got ${r.status} ${JSON.stringify(r.body)}`);
-    const card = r.body.members.find((m: any) => m.userId === ACCEPTED_ID);
-    assert.ok(card, "member card missing — the map must still render, only the coords are withheld");
+    // The same table says who paused sharing, so without it nobody may be shown at all. It refuses, as for the
+    // table below (C5), and no longer renders the areas without the coordinates.
     assert.equal(
-      card.exactCoords ?? null, null,
-      "hotel_blur_enabled could not be read, so exact coordinates must be withheld",
-    );
+      r.status, 503, `expected 503 degraded_unavailable, got ${r.status} ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.error, "degraded_unavailable");
+    assert.equal(r.body.members, undefined);
+    assert.ok(!JSON.stringify(r.body).includes("IT Park"));
   });
 
   it("C4. CONTROL — ghost mode ON hides the member", async () => {
@@ -533,7 +558,7 @@ describe("C. GET /crew/map — an unreadable privacy table is not a permissive o
 
   it("C6. an UNREADABLE trip_members roster refuses rather than serving a short crew", async () => {
     // Fail ONLY the roster read inside getCrewMap. It projects user_id first;
-    // the access gate projects "role, status". Failing the table wholesale
+    // the access gate projects "role, status, permissions". Failing the table wholesale
     // would knock out the gate too and the resulting 403 would masquerade as
     // the refusal under test. `fired` proves the injector actually matched —
     // a rename of the projection must break this test loudly, not silently
@@ -558,43 +583,46 @@ describe("C. GET /crew/map — an unreadable privacy table is not a permissive o
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// D. startLiveShare — the stop-then-insert ordering
+// D. startLiveShare — the older session ends before the new one is switched on
 // ═══════════════════════════════════════════════════════════════════════════════
 
-describe("D. POST /crew/live-share/start — a failed stop must not be followed by an insert", () => {
+describe("D. POST /crew/live-share/start — a failed stop must not be followed by a second active session", () => {
   it("D1. CONTROL — a healthy start stops the old session and inserts the new one", async () => {
     const rec = setClients(baseState({
       crewSessions: [{
-        id: "old", trip_id: TRIP_ID, user_id: OWNER_ID, status: "active",
+        id: "old", trip_id: TRIP_ID, user_id: OWNER_ID, status: "active", started_at: FRESH,
         expires_at: new Date(Date.now() + 3_600_000).toISOString(),
         allowed_member_ids: [ACCEPTED_ID, REMOVED_ID],
       }],
     }));
     const r = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/start`, liveShareBody([ACCEPTED_ID]), OWNER_TOKEN);
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.equal(rec.updates.filter((u) => u.table === "trip_crew_location_sessions").length, 1);
+    // The old session is stopped once, and the new one, written switched off, is switched on once.
+    assert.deepEqual(rec.updates.filter((u) => u.table === "trip_crew_location_sessions").map((u) => u.patch.status), ["stopped", "active"]);
     assert.equal(rec.inserts.filter((i) => i.table === "trip_crew_location_sessions").length, 1);
   });
 
-  it("D2. when the stop UPDATE fails, no second active session is inserted and the route refuses", async () => {
-    const rec = setClients(baseState({
-      crewSessions: [{
-        id: "old", trip_id: TRIP_ID, user_id: OWNER_ID, status: "active",
-        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
-        allowed_member_ids: [ACCEPTED_ID, REMOVED_ID],
-      }],
+  it("D2. when the stop UPDATE fails, no second session is active and the route refuses", async () => {
+    const crewSessions: any[] = [{
+      id: "old", trip_id: TRIP_ID, user_id: OWNER_ID, status: "active", started_at: FRESH,
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      allowed_member_ids: [ACCEPTED_ID, REMOVED_ID],
+    }];
+    setClients(baseState({
+      crewSessions,
       failOn: ({ table, op }) => table === "trip_crew_location_sessions" && op === "update",
     }));
     const r = await req("POST", `/api/trips/${TRIP_ID}/crew/live-share/start`, liveShareBody([ACCEPTED_ID]), OWNER_TOKEN);
 
-    assert.equal(
-      rec.inserts.filter((i) => i.table === "trip_crew_location_sessions").length,
-      0,
+    // The new row is written switched off, and stays off.
+    assert.deepEqual(
+      crewSessions.map((row) => row.status),
+      ["active", "stopped"],
       "the previous session was NOT stopped, so a second active session must not be created",
     );
     assert.notEqual(r.status, 201);
-    assert.equal(r.status, 500, `expected db_error 500, got ${r.status} ${JSON.stringify(r.body)}`);
-    assert.equal(r.body.error, "db_error");
+    assert.equal(r.status, 503, `expected degraded_unavailable 503, got ${r.status} ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.error, "degraded_unavailable");
     assert.equal(r.body.ok, undefined);
   });
 });

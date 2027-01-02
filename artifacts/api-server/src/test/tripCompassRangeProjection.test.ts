@@ -27,7 +27,7 @@ describe("TripCompassRangeProjection typed request-scoped contract", () => {
     assert.ok(requests.findIndex(isVersionRead) < requests.findIndex(isPlanRead));
     assert.doesNotMatch(JSON.stringify(result), /creator_id|privacy_scope|location_is_private|notes|address|"lat"|"lng"/);
     const selected = requests.find(isPlanRead)!.searchParams.get("select")!.split(",");
-    assert.deepEqual(selected, ["id", "trip_id", "title", "day_date", "removed_at", "creator_id", "location_is_private", "privacy_scope"]);
+    assert.deepEqual(selected, ["id", "trip_id", "title", "day_date", "removed_at", "source_type", "creator_id", "location_is_private", "privacy_scope"]);
   });
 
   for (const [label, body, status] of [

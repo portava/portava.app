@@ -21,6 +21,7 @@
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
+import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 import { CommentsSection, CommentsSheet } from '../CommentsSheet.tsx';
 import {
   listComments,
@@ -475,6 +476,22 @@ it('keeps an empty reply thread available after collapse', async () => {
   expect(view.getByText('View replies')).toBeTruthy();
 });
 
+it.each(['section', 'sheet'])('names the comment and reply controls in the %s', async surface => {
+  mockListComments.mockResolvedValue([makeComment()]);
+  mockListReplies.mockResolvedValue([]);
+  const view = surface === 'section' ? await renderSection()
+    : await render(<CommentsSheet visible postId={POST_ID} onClose={jest.fn()} onCountChange={jest.fn()} />);
+  const send = () => view.getByRole('button', { name: 'Send comment' });
+  const reply = await view.findByText('Reply');
+  expectSeparateAction(send());
+  expect(send().props.accessibilityState.disabled).toBe(true);
+  await fireEvent.changeText(view.getByPlaceholderText('Add a comment…'), 'Great');
+  expect(send().props.accessibilityState.disabled).toBe(false);
+  await fireEvent.press(reply);
+  expectSeparateAction(view.getByRole('button', { name: 'Send reply' }));
+  await fireEvent.press(view.getByRole('button', { name: 'Cancel reply' }));
+  expectSeparateAction(send());
+});
 
 describe('comment draft recovery',()=>{
  beforeEach(async()=>{await AsyncStorage.clear();mockListComments.mockResolvedValue([]);mockListReplies.mockResolvedValue([]);});

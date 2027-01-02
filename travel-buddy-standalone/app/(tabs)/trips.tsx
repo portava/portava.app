@@ -1,4 +1,4 @@
-import { useTripWindowClock } from '../../src/hooks/useTripWindowClock.ts';
+import { useTripWindowClock } from '../../src/hooks/useTripWindowClock.ts'; import { showAlert } from '../../src/lib/showAlert.ts';
 import { tripWindowEnded } from '../../src/lib/tripCalendar.ts';
 import React, { useState, useCallback } from 'react';
 import Animated from 'react-native-reanimated';
@@ -16,83 +16,108 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import EventsTabScreen from './events';
 import { NotificationBell } from '../../src/components/NotificationBell';
-import {
-  Plus, Users, CalendarDays, MapPin, CalendarClock,
-  ChevronRight, Check, X, Plane, Briefcase,
-} from 'lucide-react-native';
+import { ArrowRight, Check, PlaneTakeoff, Plus, Ticket, Users, X } from 'lucide-react-native';
 import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet';
 import { AppHeader } from '../../src/components/ui/AppHeader';
-import { Stamp } from '../../src/components/ui';
 import { useSession } from '../../src/context/SessionContext';
 import { useMyTrips, usePendingTripInvites } from '../../src/hooks/useBackend';
 import { useUnreadCounts } from '../../src/hooks/useMessaging';
-import { color, space, radius, type as t, shadow, avatar, icon } from '../../src/theme/tokens';
+import { brand, corner, displayText, TILT_DEG, voice } from '../../src/theme/brand';
+import { wordGrowth } from '../../src/theme/textRoom';
+import { avatar } from '../../src/theme/tokens';
 import { acceptTripInvite, declineTripInvite, type TripInvite } from '../../src/services/trips';
-import { addEventToTrip } from '../../src/services/events';
+import { addEventToTrip, getEvent } from '../../src/services/events';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { classifyInviteAcceptError } from '../../src/lib/inviteCardGoneHandler';
 import { formatTripDateRange } from '../../src/lib/tripDateFormat';
-import { useScreenTiming } from '../../src/hooks/useScreenTiming';
-import { useSnapshotCache } from '../../src/hooks/useSnapshotCache';
-import type { TripRow } from '../../src/services/trips';
+import { todayIn, tripDayCount } from '../../src/lib/tripDayCount.ts'; import { tripStage } from '../../src/components/trip/tripChapters';
+import { cityPhotoUri } from '../../src/lib/visuals/cityPhotos.ts';
+import { useScreenTiming } from '../../src/hooks/useScreenTiming'; import { useIsOnScreen } from '../../src/hooks/useIsOnScreen.ts';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils';
 import { CachedImage } from '../../src/components/CachedImage';
 import { AvatarImage } from '../../src/components/ui/DisplayMediaImage';
 import { useBlockedIds } from '../../src/context/BlockedIdsContext';
-import { TripCard } from '../../src/components/cards/TripCard';
-import { TripCardSkeleton } from '../../src/components/loading/TripCardSkeleton';
-import { EmptyState } from '../../src/components/ui/EmptyState';
+import { TripPass, TripPassSkeleton, sceneFor } from '../../src/components/trips/TripPass';
+import { PageHero, useHeroClock } from '../../src/components/trips/PageHero';
+import { TripsTabs, type TripsTab } from '../../src/components/trips/TripsTabs';
+import { CityPhoto } from '../../src/components/ui/CityPhoto';
+import { TicketTear } from '../../src/components/ui/Ticket';
+import { PhotoShade } from '../../src/components/events/PhotoShade';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar';
+import { errorCopy } from '../../src/lib/errorCopy.ts'; import { knownIdentityText } from '../../src/lib/identityLine.ts';
 
+/** How far the words of the two tiles may grow: "get-togethers" and "Meetups" stay whole on a phone of 360. */
+const TILE_WORDS = wordGrowth('Meetups Layover', voice.card.fontSize, 124), TILE_LINES = wordGrowth('get\u2011togethers', 13.5, 124);
+
+/** The two other plans of this page, side by side over the lower edge of the photograph. */
 function MeetupsShortcut({ count }: { count: number }) {
   const label = count > 9 ? '9+' : count > 0 ? String(count) : null;
   return (
     <Pressable
-      style={styles.meetupsCard}
+      style={({ pressed }) => [styles.tile, styles.meetups, pressed && styles.pressed]}
       onPress={() => router.push('/meetups' as any)}
-      accessibilityLabel={count > 0 ? `Meetups — ${count} upcoming` : 'Meetups'}
+      accessibilityLabel={count > 0 ? `Meetups, ${count} upcoming` : 'Meetups'} accessibilityHint="View and plan get-togethers"
       accessibilityRole="button"
     >
-      <View>
-        <View style={styles.meetupsIcon}>
-          <CalendarClock size={18} color={color.onInk} />
-        </View>
+      <CityPhoto scene="coffee" shade="even" width={560} height={400} style={StyleSheet.absoluteFill} />
+      <View style={styles.tileTop}>
+        <Users size={25} strokeWidth={2.1} color={brand.paper} />
         {label ? (
           <View style={styles.meetupsBadge}>
             <Text style={styles.meetupsBadgeText}>{label}</Text>
           </View>
         ) : null}
       </View>
-      <View style={styles.meetupsText}>
-        <Text style={styles.meetupsTitle}>Meetups</Text>
-        <Text style={styles.meetupsSub}>View and plan get-togethers</Text>
+      <View>
+        <Text maxFontSizeMultiplier={TILE_WORDS} style={[styles.tileTitle, styles.light]}>Meetups</Text>
+        <Text maxFontSizeMultiplier={TILE_LINES} style={[styles.tileSub, styles.light]}>{'View and plan get\u2011togethers'}</Text>
       </View>
-      <ChevronRight size={18} color={color.mute} />
     </Pressable>
   );
 }
 
-function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void }) {
+function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone: () => void; isCurrent: () => boolean }) {
+  const submitting = React.useRef(false);
+  const mounted = React.useRef(true);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const current = () => mounted.current && isCurrent(); const isOnScreen = useIsOnScreen();
   const [busy, setBusy] = React.useState<'accept' | 'decline' | null>(null);
   const [tripGone, setTripGone] = React.useState(false);
   const [inviteCoverErr, setInviteCoverErr] = React.useState(false);
   const { blockedIds, blockerIds } = useBlockedIds();
 
   async function handle(action: 'accept' | 'decline') {
+    if (!current() || submitting.current) return;
+    if (!invite.invitationRevision) {
+      showAlert('Refresh invitations', 'Pull down to refresh before responding.');
+      return;
+    }
+    submitting.current = true;
     setBusy(action);
     try {
       if (action === 'accept') {
-        await acceptTripInvite(invite.tripId);
+        await acceptTripInvite(invite.tripId, invite.invitationRevision, current);
+        if (!current()) return;
         onDone();
-        router.push(`/trip/${invite.tripId}` as any);
+        if (isOnScreen()) router.push(`/trip/${invite.tripId}` as any); // the answer can come when the person is on another tab
       } else {
-        await declineTripInvite(invite.tripId);
+        await declineTripInvite(invite.tripId, invite.invitationRevision, current);
+        if (!current()) return;
         onDone();
       }
     } catch (e: unknown) {
+      if (!current()) return;
+      submitting.current = false;
       if (action === 'accept' && classifyInviteAcceptError(e) === 'gone') {
         setTripGone(true);
         setBusy(null);
       } else {
-        const msg = (e as { message?: string } | null)?.message;
-        Alert.alert('Error', msg ?? 'Something went wrong. Please try again.');
+        // The server's own sentence says why, where it has one.
+        showAlert(action === 'accept' ? 'Invitation not accepted' : 'Invitation not declined', errorCopy(e, 'Something went wrong. Please try again.')); // it can come up over another page
         setBusy(null);
       }
     }
@@ -103,18 +128,27 @@ function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void
   const destination = invite.destinationCountry
     ? `${invite.destinationCity}, ${invite.destinationCountry}`
     : invite.destinationCity;
+  const company = [
+    invite.memberCount != null && `${invite.memberCount} member${invite.memberCount !== 1 ? 's' : ''}`,
+    invite.visibility === 'public' ? 'Public'
+      : invite.visibility === 'buddies' ? 'Buddies only'
+      : invite.visibility === 'invite' ? 'Invite only'
+      : invite.visibility === 'private' ? 'Private'
+      : null,
+  ].filter(Boolean).join(' · ');
+  const cover = invite.coverUrl && !inviteCoverErr ? invite.coverUrl : null;
 
   return (
     <View style={styles.inviteCard}>
-      {invite.coverUrl && !inviteCoverErr ? (
-        <CachedImage source={{ uri: invite.coverUrl }} style={styles.inviteCover} resizeMode="cover" onError={() => setInviteCoverErr(true)} />
-      ) : (
-        <View style={[styles.inviteCover, styles.inviteCoverPlaceholder]}>
-          <MapPin size={22} color={color.onInk} />
-        </View>
-      )}
-      <View style={styles.inviteBody}>
-        <Pressable
+      <CityPhoto {...(cover ? {} : cityPhotoUri(invite.destinationCity) ? { city: invite.destinationCity } : { scene: sceneFor(invite.tripId) })}
+        shade={cover ? 'none' : 'foot'} width={900} height={560} style={styles.inviteCover}>
+        {cover ? (
+          <>
+            <CachedImage source={{ uri: cover }} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setInviteCoverErr(true)} />
+            <PhotoShade shade="foot" />
+          </>
+        ) : null}
+        <Pressable accessibilityRole="button"
           style={styles.inviteInviterRow}
           onPress={() => {
             if (!invite.inviter?.handle) return;
@@ -126,68 +160,52 @@ function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void
         >
           <AvatarImage
             uri={invite.inviter?.avatarUrl}
-            user={{ displayName: invite.inviter?.name }}
-            size={20}
+            user={{ displayName: invite.inviter?.name, handle: invite.inviter?.handle }}
+            size={avatar.s28}
+            bg={brand.ink}
             style={styles.inviterAvatar}
           />
-          <Text style={styles.inviterLabel} numberOfLines={1}>
-            <Text style={styles.inviterName}>{invite.inviter?.name ?? 'Someone'}</Text>
+          <Text style={styles.inviterLabel} numberOfLines={2}>
+            <Text style={styles.inviterName}>{knownIdentityText(invite.inviter) ?? 'Someone'}</Text>
             {' invited you'}
           </Text>
         </Pressable>
-        <Text style={styles.inviteTitle} numberOfLines={1}>{invite.tripTitle}</Text>
-        <View style={styles.inviteMeta}>
-          <MapPin size={12} color={color.mute} />
-          <Text style={styles.inviteMetaText} numberOfLines={1}>{destination}</Text>
+        <Text style={styles.inviteTitle} numberOfLines={3}>{invite.tripTitle}</Text>
+      </CityPhoto>
+      <TicketTear ground={brand.paper} line="#7E2414" />
+      <View style={styles.inviteStub}>
+        <View>
+          <Text style={styles.inviteDates}>{dateStr.replace(' – ', ' to ')}</Text>
+          <Text style={styles.inviteMetaText}>{destination}</Text>
+          {company ? <Text style={styles.inviteMetaText}>{company}</Text> : null}
         </View>
-        <View style={styles.inviteMeta}>
-          <CalendarDays size={12} color={color.mute} />
-          <Text style={styles.inviteMetaText}>{dateStr}</Text>
-        </View>
-        {(invite.visibility || invite.memberCount != null) && (
-          <View style={styles.inviteMeta}>
-            <Users size={12} color={color.mute} />
-            <Text style={styles.inviteMetaText} numberOfLines={1}>
-              {invite.memberCount != null ? `${invite.memberCount} member${invite.memberCount !== 1 ? 's' : ''}` : ''}
-              {invite.memberCount != null && invite.visibility ? ' · ' : ''}
-              {invite.visibility === 'public' ? 'Public'
-                : invite.visibility === 'buddies' ? 'Buddies only'
-                : invite.visibility === 'invite' ? 'Invite only'
-                : invite.visibility === 'private' ? 'Private'
-                : ''}
-            </Text>
-          </View>
-        )}
         {tripGone ? (
-          <View style={styles.inviteGoneBanner}>
-            <X size={14} color={color.mute} />
-            <Text style={styles.inviteGoneText}>This trip is no longer active.</Text>
-          </View>
+          <Text style={styles.inviteGoneText}>This trip is no longer active.</Text>
         ) : (
           <View style={styles.inviteActions}>
             <Pressable
-              style={[styles.inviteBtn, styles.inviteBtnDecline]}
-              onPress={() => handle('decline')}
+              style={({ pressed }) => [styles.inviteBtn, styles.inviteBtnAccept, busy !== null && styles.waiting, pressed && styles.pressed]}
+              onPress={() => { void handle('accept'); }}
               disabled={busy !== null}
-              accessibilityLabel="Decline trip invite"
-              accessibilityRole="button"
-            >
-              {busy === 'decline'
-                ? <ActivityIndicator size={14} color={color.mute} />
-                : <X size={14} color={color.mute} />}
-              <Text style={styles.inviteBtnDeclineText}>Decline</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.inviteBtn, styles.inviteBtnAccept]}
-              onPress={() => handle('accept')}
-              disabled={busy !== null}
-              accessibilityLabel="Accept trip invite"
+              accessibilityLabel="Accept trip invite" accessibilityState={{ busy: busy === 'accept' }}
               accessibilityRole="button"
             >
               {busy === 'accept'
-                ? <ActivityIndicator size={14} color={color.onInk} />
-                : <Check size={14} color={color.onInk} />}
-              <Text style={styles.inviteBtnAcceptText}>Accept</Text>
+                ? <ActivityIndicator size={18} color={brand.paper} />
+                : <Check size={18} strokeWidth={2.4} color={brand.paper} />}
+              <Text style={[styles.inviteBtnText, styles.light]}>Accept</Text>
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [styles.inviteBtn, styles.inviteBtnDecline, busy !== null && styles.waiting, pressed && styles.pressed]}
+              onPress={() => { void handle('decline'); }}
+              disabled={busy !== null}
+              accessibilityLabel="Decline trip invite" accessibilityState={{ busy: busy === 'decline' }}
+              accessibilityRole="button"
+            >
+              {busy === 'decline'
+                ? <ActivityIndicator size={18} color={brand.ink} />
+                : <X size={18} strokeWidth={2.4} color={brand.ink} />}
+              <Text style={styles.inviteBtnText}>Decline</Text>
             </Pressable>
           </View>
         )}
@@ -196,239 +214,287 @@ function InviteCard({ invite, onDone }: { invite: TripInvite; onDone: () => void
   );
 }
 
-function PendingInvitesSection({ onAccepted }: { onAccepted: () => void }) {
-  const { invites, reload } = usePendingTripInvites();
+function PendingInvitesSection({ onAccepted, inbox }: {
+  onAccepted: () => void;
+  inbox: ReturnType<typeof usePendingTripInvites>;
+}) {
+  'use no memo'; const { invites, reload, error, isCurrent } = inbox;
 
   const now = useTripWindowClock(invites);
   const currentInvites = invites.filter(invite => !tripWindowEnded(invite, now));
+  if (error) return <View style={styles.notice}>
+    <Text style={styles.noticeTitle}>{error}</Text>
+    <Pressable accessibilityRole="button" onPress={reload} style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}>
+      <Text style={[styles.button, styles.light]}>Try again</Text>
+    </Pressable>
+  </View>;
   if (!currentInvites.length) return null;
 
   async function handleDone() {
     await reload();
-    onAccepted();
+    if (isCurrent()) onAccepted();
   }
 
   return (
     <View style={styles.inviteSection}>
-      <Text style={styles.inviteSectionTitle}>Trip Invites</Text>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Trip Invites</Text>
       {currentInvites.map((inv) => (
-        <InviteCard key={inv.tripId} invite={inv} onDone={handleDone} />
+        <InviteCard key={inv.invitationRevision ?? inv.tripId} invite={inv} isCurrent={isCurrent} onDone={handleDone} />
       ))}
     </View>
   );
 }
 
-type TripsTab = 'trips' | 'events';
-
 function TripsScreen() {
-  const { configured, isAuthed } = useSession();
+  const { configured, isAuthed, userId } = useSession();
   const live = configured && isAuthed;
   const { data: realTrips, loading, error, reload } = useMyTrips({ enabled: live });
+  const inbox = usePendingTripInvites(live);
   const { meetups: meetupCount } = useUnreadCounts();
   const [layoverOpen, setLayoverOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TripsTab>('trips');
 
   // "Add event to trip" mode — entered when the event detail screen pushes
   // /trips?addEventId=…; the user picks a trip and we attach the event to it.
-  const { addEventId, addEventTitle } = useLocalSearchParams<{ addEventId?: string; addEventTitle?: string }>();
-  const [addTarget, setAddTarget] = useState<{ id: string; title: string } | null>(null);
+  const { addEventId, menuResponse } = useLocalSearchParams<{
+    addEventId?: string; menuResponse?: string;
+  }>();
+  type Selection = { id: string; response?: string };
+  const [addTarget, setAddTarget] = useState<Selection | null>(null);
+  const [preview, setPreview] = useState<{ target: Selection; title: string | null } | null>(null);
   const [addBusy, setAddBusy] = useState(false);
   React.useEffect(() => {
-    if (typeof addEventId === 'string' && addEventId.length > 0) {
-      setAddTarget({ id: addEventId, title: typeof addEventTitle === 'string' ? addEventTitle : '' });
+    if (addEventId == null) return;
+    // Consume once so returning to this tab cannot revive a cancelled selection.
+    router.setParams({ addEventId: undefined, addEventTitle: undefined, menuResponse: undefined });
+    if (live && typeof addEventId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(addEventId)) {
+      setActiveTab('trips');
+      setAddTarget({ id: addEventId, response: typeof menuResponse === 'string' ? menuResponse : undefined });
+    } else {
+      setAddTarget(null);
     }
-  }, [addEventId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [addEventId, menuResponse, live]);
 
+  // Do not copy event names into the URL or trust a title supplied by a link.
+  const revision = React.useRef(0);
+  usePrivateFocusEffect(useCallback(() => {
+    const current = ++revision.current;
+    const isCurrent = () => current === revision.current;
+    if (addTarget && live) {
+      void getEvent(addTarget.id, addTarget.response, { isCurrent }).catch(() => null).then(result => {
+        if (!isCurrent()) return;
+        const event = result?.ok ? result.data : null;
+        const allowed = event?.id === addTarget.id && !('locked' in event && event.locked) &&
+          !('isPrivate' in event && event.isPrivate) && typeof event.title === 'string';
+        setPreview({ target: addTarget, title: allowed ? event.title.trim() || 'Event' : null });
+      });
+    }
+    return () => {
+      revision.current++;
+      setPreview(null);
+    };
+  }, [addTarget, live]));
+  const eventTitle = preview?.target === addTarget ? preview.title : undefined;
+
+  const addingEvent = React.useRef(false);
+  const mounted = React.useRef(false);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const handlePickTripForEvent = useCallback(async (tripId: string) => {
-    if (!addTarget || addBusy) return;
+    if (!addTarget || !eventTitle || addingEvent.current) return;
+    const current = revision.current;
+    addingEvent.current = true;
     setAddBusy(true);
     try {
-      const res = await addEventToTrip(addTarget.id, tripId);
-      if (res.ok) {
-        const title = addTarget.title || 'Event';
+      const res = await addEventToTrip(addTarget.id, tripId, addTarget.response);
+      if (current !== revision.current) return;
+      if (res.ok && res.data?.tripId === tripId && res.data.planItemId) {
+        const title = eventTitle;
+        const message = res.data.alreadyAdded
+          ? `“${title}” is already on this trip’s plan.`
+          : `“${title}” was added to this trip’s plan.`;
+        const viewPlan = () => {
+          if (mounted.current) router.push(`/plan/${encodeURIComponent(tripId)}`);
+        };
         setAddTarget(null);
         // react-native-web's Alert.alert is a no-op — without this branch the
         // add silently succeeds with zero visible feedback (looks "broken")
         // on web. window.confirm gives the same View trip / Done choice.
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          if (window.confirm(`“${title}” is now on this trip's plan.\n\nView trip now?`)) {
-            router.push(`/trip/${tripId}` as any);
+          if (window.confirm(`${message}\n\nView plan?`)) {
+            viewPlan();
           }
         } else {
-          Alert.alert('Added to trip', `“${title}” is now on this trip's plan.`, [
-            { text: 'View trip', onPress: () => router.push(`/trip/${tripId}` as any) },
+          Alert.alert('Trip plan', message, [
+            { text: 'View plan', onPress: viewPlan },
             { text: 'Done', style: 'cancel' },
           ]);
         }
       } else {
-        const msg = res.message ?? 'Please try again.';
+        const msg = errorCopy(res.message, 'Please try again.');
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
           window.alert(`Could not add event\n\n${msg}`);
         } else {
-          Alert.alert('Could not add event', msg);
+          showAlert('Could not add event', msg);
         }
       }
     } finally {
+      addingEvent.current = false;
       setAddBusy(false);
     }
-  }, [addTarget, addBusy]);
+  }, [addTarget, eventTitle]);
   const insets = useSafeAreaInsets();
   const bottomInset = useLayoverAwareBottomInset();
   const navScrollHandler = useNavBarScrollHandler();
   const { largeHeaderStyle, compactBarStyle, compactBarInteractive } = useCollapsingHeader();
   const { markFirstContent, epoch } = useScreenTiming('Trips');
 
-  // Stale-while-revalidate: pre-paint the trip list from the previous session's
-  // snapshot while the network fetch is in-flight.
-  const { snapshot: tripsSnapshot, save: saveTripsSnapshot, clear: clearTripsSnapshot } = useSnapshotCache<TripRow[]>('trips');
-
-  // Track whether the initial network load has completed — once true, live data
-  // (even empty) always wins over the snapshot so stale trips are never sticky.
-  const [tripsLoadedOnce, setTripsLoadedOnce] = useState(false);
+  // Membership can change between sessions. Retire this viewer's legacy copy
+  // without reading it. Only the current /trips/me response can supply cards.
   React.useEffect(() => {
-    if (live && !loading && !tripsLoadedOnce) setTripsLoadedOnce(true);
-  }, [live, loading]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Use snapshot only while the initial load is in-flight. Once any response
-  // arrives (even empty) live data always wins — no stale trips left on screen.
-  const tripSource = tripsLoadedOnce ? realTrips : (tripsSnapshot ?? realTrips);
-  const now = useTripWindowClock(tripSource);
-  const displayTrips = tripSource.filter(trip => !tripWindowEnded(trip, now));
+    if (live && userId) _clearSnapshot(AsyncStorage, 'trips', userId);
+  }, [live, userId]);
+  const now = useTripWindowClock(realTrips);
+  const displayTrips = realTrips.filter(trip => !tripWindowEnded(trip, now));
 
   useFocusEffect(useCallback(() => {
     postCompassFrontloadEvent({ eventType: 'navigation', screen: 'trips' }).catch(() => {});
   }, []));
 
-  // Persist trip list to snapshot after each successful load.
-  // Save even on empty arrays so a genuinely-empty list clears the old snapshot.
   React.useEffect(() => {
-    if (live && !loading && !error) {
-      saveTripsSnapshot(realTrips);
-    }
-  }, [live, realTrips, loading, error, saveTripsSnapshot]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (realTrips.length) markFirstContent();
+  }, [epoch, realTrips.length, markFirstContent]);
 
-  // Perf timing: before first load, fire when snapshot has data;
-  // after first load, fire only when live data is present.
-  React.useEffect(() => {
-    const hasContent = tripsLoadedOnce
-      ? realTrips.length > 0
-      : realTrips.length > 0 || (tripsSnapshot?.length ?? 0) > 0;
-    if (hasContent) markFirstContent();
-  }, [epoch, tripsLoadedOnce, realTrips.length > 0, (tripsSnapshot?.length ?? 0) > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The trip the page opens with: the one on now, or the one that starts first.
+  const next = [...displayTrips].sort((a, b) => String(a.startDate ?? '~').localeCompare(String(b.startDate ?? '~')))[0];
+  const today = todayIn(next?.timezone, now);
+  const onNow = !!next && tripStage(next.status, next.startDate, today) === 'during';
+  const toGo = next && !onNow ? daysToGo(next.startDate, today) : null;
+  const nextCity: string | null = next?.destinationCity || null;
+
+  const { onScroll, onHeroLayout, past } = useHeroClock(navScrollHandler, insets.top);
+  const [tabsHeight, setTabsHeight] = useState(54);
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <View style={{ flex: 1, backgroundColor: brand.paper }}>
       {activeTab === 'trips' ? (
         <>
+          <FrontStatusBar style={past && !compactBarInteractive ? 'dark' : 'light'} />
           {/* Compact sticky bar — fades in as the large AppHeader scrolls away */}
           <Animated.View
-            style={[styles.compactBar, { paddingTop: insets.top }, compactBarStyle, { pointerEvents: compactBarInteractive ? 'auto' : 'none' }]}
+            style={[styles.compactBar, { paddingTop: insets.top }, compactBarStyle, { pointerEvents: compactBarInteractive ? 'auto' : 'none' }, !compactBarInteractive && styles.compactBarAway]}
           >
             <View style={styles.compactBarInner}>
               <Text style={styles.compactBarTitle}>Trips</Text>
               <View style={styles.compactBarActions}>
-                <NotificationBell />
-                <Pressable
+                <NotificationBell style={styles.compactBarBtn} tint={brand.paper} />
+                <Pressable accessibilityRole="button"
                   style={styles.compactBarBtn}
                   onPress={() => router.push('/trip/new')}
                   accessibilityLabel="New trip"
-                  hitSlop={8}
                 >
-                  <Plus size={20} color={color.ink} />
+                  <Plus size={22} strokeWidth={2.2} color={brand.paper} />
                 </Pressable>
               </View>
             </View>
           </Animated.View>
           <ScrollView
-            onScroll={navScrollHandler}
+            onScroll={onScroll}
             scrollEventThrottle={16}
             contentContainerStyle={{ paddingBottom: bottomInset }}
             refreshControl={
               <RefreshControl
                 refreshing={loading && displayTrips.length > 0}
-                onRefresh={() => { clearTripsSnapshot(); reload(); }}
-                tintColor={color.signal}
+                onRefresh={() => { void reload(); void inbox.reload(); }}
+                tintColor={brand.orange}
               />
             }
           >
-            <AppHeader
-              variant="primary"
-              title="Trips"
-              animatedStyle={largeHeaderStyle}
-              rightActions={[
-                { icon: <NotificationBell />, accessibilityLabel: 'Notifications' },
-                { icon: <Plus size={22} color={color.ink} />, onPress: () => router.push('/trip/new'), accessibilityLabel: 'New trip' },
-              ]}
-            />
-
-            {/* Segmented tab control — Trips | Events */}
-            <View style={styles.segControl}>
-              {(['trips', 'events'] as const).map((tab) => (
-                <Pressable
-                  key={tab}
-                  style={[styles.segBtn, activeTab === tab && styles.segBtnActive]}
-                  onPress={() => setActiveTab(tab)}
-                  accessibilityLabel={tab === 'trips' ? 'Trips' : 'Events'}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: activeTab === tab }}
-                >
-                  <Text style={[styles.segLabel, activeTab === tab && styles.segLabelActive]}>
-                    {tab === 'trips' ? 'Trips' : 'Events'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            <PageHero
+              city={cityPhotoUri(nextCity) ? nextCity : undefined}
+              scene={cityPhotoUri(nextCity) ? undefined : 'wing'}
+              lead={!nextCity ? 'Pack your' : onNow ? 'Enjoy' : 'Next stop'}
+              accent={nextCity ?? 'bags'}
+              overlap
+              onLayout={onHeroLayout}
+              top={
+                <>
+                  <AppHeader
+                    variant="primary"
+                    onPhoto
+                    title="Trips"
+                    animatedStyle={largeHeaderStyle}
+                    rightActions={[
+                      { icon: <NotificationBell style={styles.tool} tint={brand.paper} />, accessibilityLabel: 'Notifications' },
+                      { icon: <View style={styles.tool}><Plus size={23} strokeWidth={2.2} color={brand.paper} /></View>, onPress: () => router.push('/trip/new'), accessibilityLabel: 'New trip' },
+                    ]}
+                  />
+                  {/* Trips | Events */}
+                  <TripsTabs active={activeTab} onChange={setActiveTab} />
+                </>
+              }
+            >
+              {toGo ? <Text style={styles.toGo}>{toGo}</Text> : null}
+            </PageHero>
 
             {/* Trip content */}
-            <View style={{ padding: space.lg, gap: space.lg }}>
+            <View style={styles.tiles}>
               <MeetupsShortcut count={meetupCount} />
 
-              {/* Layover Mode quick-access banner */}
-              <Pressable style={styles.layoverBanner} onPress={() => setLayoverOpen(true)}>
-                <View style={styles.layoverBannerIcon}>
-                  <Plane size={18} color="#1565C0" />
-                </View>
-                <View style={styles.layoverBannerBody}>
-                  <Text style={styles.layoverBannerTitle}>Layover Mode</Text>
-                  <Text style={styles.layoverBannerSub}>Plan your time, stay safe, find things to do →</Text>
+              {/* Layover Mode quick-access */}
+              <Pressable accessibilityRole="button" accessibilityLabel="Layover Mode" accessibilityHint="Find things to do before your next flight."
+                style={({ pressed }) => [styles.tile, styles.layover, pressed && styles.pressed]} onPress={() => setLayoverOpen(true)}>
+                <PlaneTakeoff size={26} strokeWidth={2.1} color={brand.ink} />
+                <View>
+                  <Text maxFontSizeMultiplier={TILE_WORDS} style={styles.tileTitle}>Layover Mode</Text>
+                  <Text maxFontSizeMultiplier={TILE_LINES} style={styles.tileSub}>Find things to do before your next flight.</Text>
                 </View>
               </Pressable>
+            </View>
 
-              {live && <PendingInvitesSection onAccepted={reload} />}
+            <View style={styles.content}>
+              {live && <PendingInvitesSection inbox={inbox} onAccepted={reload} />}
               {live && addTarget && (
                 <View style={styles.addBanner}>
-                  <Briefcase size={16} color={color.signal} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.addBannerTitle} numberOfLines={1}>
-                      Add {addTarget.title ? `“${addTarget.title}”` : 'this event'} to a trip
+                  <View style={styles.addWords}>
+                    <Text style={styles.addBannerTitle} numberOfLines={3}>
+                      {eventTitle === undefined ? 'Checking event…' : eventTitle === null ? 'Event unavailable' : `Add “${eventTitle}” to a trip`}
                     </Text>
-                    <Text style={styles.addBannerSub}>Tap one of your trips below to add it.</Text>
+                    {eventTitle ? <Text style={styles.addBannerSub}>Tap one of your trips below to add it.</Text> : null}
+                    {eventTitle === null && <Pressable accessibilityRole="button" onPress={() => setAddTarget({ ...addTarget })} style={({ pressed }) => [styles.smallButton, styles.onInk, pressed && styles.pressed]}>
+                      <Text style={styles.button}>Try again</Text>
+                    </Pressable>}
                   </View>
                   {addBusy
-                    ? <ActivityIndicator size="small" color={color.signal} />
+                    ? <ActivityIndicator accessible accessibilityLabel="Adding the event" size="small" color={brand.accent} style={styles.addClose} />
                     : (
-                      <Pressable onPress={() => setAddTarget(null)} hitSlop={8} accessibilityLabel="Cancel adding event">
-                        <X size={16} color={color.mute} />
+                      <Pressable accessibilityRole="button" onPress={() => setAddTarget(null)} accessibilityLabel="Cancel adding event" style={styles.addClose}>
+                        <X size={21} strokeWidth={2.2} color={brand.paper} />
                       </Pressable>
                     )}
                 </View>
               )}
               {live ? (
-                <LiveTrips
+                addTarget && !eventTitle ? null : <LiveTrips
                   trips={displayTrips}
+                  shownTrip={next?.id}
                   loading={loading && displayTrips.length === 0}
                   error={error}
+                  onRetry={reload}
                   onPickTrip={addTarget ? handlePickTripForEvent : undefined}
                 />
               ) : (
-                <Pressable style={styles.signInCta} onPress={() => router.push('/(auth)/sign-in' as any)}>
-                  <Text style={styles.signInCtaTitle}>Sign in to see your trips</Text>
-                  <Text style={styles.signInCtaSub}>Log or plan a trip, track destinations, and share your travel story.</Text>
-                </Pressable>
+                <FirstPass
+                  title="Sign in to see your trips"
+                  action="Sign in"
+                  onPress={() => router.push('/(auth)/sign-in' as any)}
+                />
               )}
-              <Pressable style={styles.empty} onPress={() => router.push('/trip/new')}>
-                <Plus size={20} color={color.deep} />
-                <Text style={styles.emptyText}>Start a new trip</Text>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [styles.newTrip, live && displayTrips.length > 0 && styles.newTripMain, pressed && styles.pressed]} onPress={() => router.push('/trip/new')}>
+                <Plus size={21} strokeWidth={2.4} color={brand.ink} />
+                <Text style={styles.button}>Start a new trip</Text>
               </Pressable>
             </View>
           </ScrollView>
@@ -440,29 +506,10 @@ function TripsScreen() {
         </>
       ) : (
         <>
-          {/* segControl stays visible for navigation between tabs */}
-          <View style={{ paddingTop: insets.top }}>
-            <View style={styles.segControl}>
-              {(['trips', 'events'] as const).map((tab) => (
-                <Pressable
-                  key={tab}
-                  style={[styles.segBtn, activeTab === tab && styles.segBtnActive]}
-                  onPress={() => setActiveTab(tab)}
-                  accessibilityLabel={tab === 'trips' ? 'Trips' : 'Events'}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: activeTab === tab }}
-                >
-                  <Text style={[styles.segLabel, activeTab === tab && styles.segLabelActive]}>
-                    {tab === 'trips' ? 'Trips' : 'Events'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-          {/* Offset the EventsTabScreen's own paddingTop: insets.top so it sits
-              flush under our segmented control, not behind the status bar again. */}
-          <View style={{ flex: 1, marginTop: -insets.top }}>
-            <EventsTabScreen />
+          {/* The tabs float over the photograph of the events, so that both pages have them at hand all the way down. */}
+          <EventsTabScreen topInset={insets.top + 8 + tabsHeight} />
+          <View style={[styles.floatingTabs, { top: insets.top + 8 }]} pointerEvents="box-none" onLayout={event => setTabsHeight(event.nativeEvent.layout.height)}>
+            <TripsTabs active={activeTab} onChange={setActiveTab} floating />
           </View>
         </>
       )}
@@ -470,9 +517,15 @@ function TripsScreen() {
   );
 }
 
-function TripCardItem({ tr, onPickTrip }: { tr: any; onPickTrip?: (tripId: string) => void }) {
+/** "12 days to go", the same count as on the page of the trip. */
+function daysToGo(startDate: string | null | undefined, today: string): string | null {
+  const { words } = tripDayCount(startDate, null, today);
+  return words === 'Tomorrow' ? 'It starts tomorrow' : words === 'Today' ? 'It starts today' : words;
+}
+
+function TripCardItem({ tr, tall, cityShown, onPickTrip }: { tr: any; tall?: boolean; cityShown?: boolean; onPickTrip?: (tripId: string) => void }) {
   return (
-    <TripCard
+    <TripPass
       id={tr.id}
       title={tr.title}
       destinationCity={tr.destinationCity}
@@ -482,235 +535,155 @@ function TripCardItem({ tr, onPickTrip }: { tr: any; onPickTrip?: (tripId: strin
       timezone={tr.timezone ?? null}
       status={tr.status}
       coverUrl={tr.coverUrl ?? null}
+      tall={tall}
+      cityShown={cityShown}
       onPress={() => (onPickTrip ? onPickTrip(tr.id) : router.push(`/trip/${tr.id}`))}
     />
   );
 }
 
-function LiveTrips({ trips, loading, error, onPickTrip }: { trips: any[]; loading: boolean; error: string | null; onPickTrip?: (tripId: string) => void }) {
+/** The pass that is not written yet: what stands here until there is a trip to show. */
+function FirstPass({ title, sub, action, onPress }: { title: string; sub?: string; action: string; onPress: () => void }) {
+  return (
+    <View style={styles.firstPass}>
+      <CityPhoto scene="coast" shade="foot" width={900} height={900} style={styles.firstPhoto}>
+        <Text accessibilityRole="header" style={styles.firstTitle}>{title}</Text>
+        {sub ? <Text style={styles.firstSub}>{sub}</Text> : null}
+      </CityPhoto>
+      <TicketTear ground={brand.paper} line="#5A5A62" />
+      <View style={styles.firstStub}>
+        <View style={styles.firstTicket} pointerEvents="none"><Ticket size={104} strokeWidth={1.4} color={brand.inkLine} /></View>
+        <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.mainButton, pressed && styles.pressed]}>
+          <Text style={styles.button}>{action}</Text>
+          <ArrowRight size={19} strokeWidth={2.4} color={brand.ink} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function LiveTrips({ trips, shownTrip, loading, error, onRetry, onPickTrip }: { trips: any[]; /** The trip whose city stands over the page. */ shownTrip?: string; loading: boolean; error: string | null; onRetry: () => void; onPickTrip?: (tripId: string) => void }) {
   if (loading) {
     return (
       <>
-        <TripCardSkeleton />
-        <TripCardSkeleton />
-        <TripCardSkeleton />
+        <TripPassSkeleton tall />
+        <TripPassSkeleton />
+        <TripPassSkeleton />
       </>
     );
   }
-  if (error) return <View style={styles.state}><Text style={styles.stateText}>Couldn't load your trips. Pull to retry.</Text></View>;
+  // A browser cannot be pulled, so the way to read again is a button.
+  if (error) return (
+    <View style={styles.notice}>
+      <Text style={styles.noticeTitle}>Couldn't load your trips</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Try loading your trips again" onPress={onRetry} style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}>
+        <Text style={[styles.button, styles.light]}>Try again</Text>
+      </Pressable>
+    </View>
+  );
   if (!trips.length) {
     return (
-      <EmptyState
-        icon={MapPin}
+      <FirstPass
         title="No trips yet"
-        description="Create your first trip to start planning, saving places, and meeting travelers."
-        primaryAction={{ label: 'Plan your first trip', onPress: () => router.push('/trip/new') }}
+        sub="Create your first trip to start planning, saving places, and meeting travelers."
+        action="Plan your first trip"
+        onPress={() => router.push('/trip/new')}
       />
     );
   }
   return (
     <>
-      {trips.map((tr) => (
-        <TripCardItem key={tr.id} tr={tr} onPickTrip={onPickTrip} />
+      {trips.map((tr, at) => (
+        <TripCardItem key={tr.id} tr={tr} tall={at === 0} cityShown={tr.id === shownTrip} onPickTrip={onPickTrip} />
       ))}
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.9 },
+  light: { color: brand.paper },
+  button: { ...voice.button, color: brand.ink, flexShrink: 1 },
+  tool: {
+    width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, padding: 0,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.42)',
+  },
   // ── Compact sticky bar ────────────────────────────────────────────────────
-  compactBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 10,
-    backgroundColor: color.paper,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  compactBarInner: {
-    height: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-  },
-  compactBarTitle: { fontSize: 18, fontWeight: '700', color: color.ink, flex: 1, letterSpacing: -0.3 },
-  compactBarActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  compactBarBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  addBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.signal,
-    backgroundColor: color.paperRaised,
-  },
-  addBannerTitle: { ...t.small, fontWeight: '700', color: color.ink },
-  addBannerSub: { ...t.small, color: color.mute },
-  signInCta: {
-    alignItems: 'center',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.lg,
-    padding: space.xl,
-    gap: space.sm,
-  },
-  signInCtaTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15, textAlign: 'center' },
-  signInCtaSub: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 18 },
-  newBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.ink, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
-  newBtnText: { ...t.small, fontWeight: '700', color: color.onInk },
-  meetupsCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    padding: space.md,
-    ...shadow.card,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  meetupsIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: color.deep,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  meetupsText: {
-    flex: 1,
-    gap: 2,
-  },
-  meetupsTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontWeight: '700',
-  },
-  meetupsSub: {
-    ...t.small,
-    color: color.mute,
-  },
-  meetupsBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: color.signal,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  meetupsBadgeText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '700',
-    lineHeight: 11,
-  },
-  card: { backgroundColor: color.paperRaised, borderRadius: radius.lg, overflow: 'hidden', ...shadow.card },
-  cover: { width: '100%', height: 150, backgroundColor: color.haze },
-  coverFallback: { backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  coverFallbackText: { fontFamily: 'Courier', fontSize: 11, fontWeight: '700', color: color.onInk, letterSpacing: 0.5, maxWidth: '70%', textAlign: 'center' },
-  body: { padding: space.lg, gap: space.sm },
-  stampRow: { flexDirection: 'row', gap: space.sm },
-  title: { ...t.title, color: color.ink },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  meta: { ...t.small, color: color.mute },
-  empty: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.xl, borderRadius: radius.lg, borderWidth: 1.5, borderColor: color.haze, borderStyle: 'dashed' },
-  emptyText: { ...t.body, color: color.deep, fontWeight: '600' },
-  state: { padding: space.xxl, alignItems: 'center' },
-  stateText: { ...t.small, color: color.mute },
-  bigEmpty: { alignItems: 'center', gap: space.sm, padding: space.xxl, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze },
-  bigEmptyTitle: { ...t.title, color: color.ink, fontSize: 18 },
-  bigEmptySub: { ...t.small, color: color.mute, textAlign: 'center' },
+  compactBar: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, backgroundColor: brand.ink },
+  // In a browser a transparent button can still be reached with the Tab key and is still read aloud.
+  compactBarAway: Platform.select({ web: { visibility: 'hidden' } as object, default: {} }),
+  compactBarInner: { minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 12 },
+  compactBarTitle: { ...voice.card, color: brand.paper, flex: 1 },
+  compactBarActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  compactBarBtn: { width: 44, height: 44, padding: 0, alignItems: 'center', justifyContent: 'center' },
+  floatingTabs: { position: 'absolute', left: 0, right: 0, zIndex: 10 },
 
-  inviteSection: { gap: space.sm },
-  inviteSectionTitle: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
-  inviteCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: color.haze,
-    ...shadow.card,
-  },
-  inviteCover: { width: '100%', height: 90 },
-  inviteCoverPlaceholder: {
-    backgroundColor: color.deep,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  inviteBody: { padding: space.md, gap: space.sm },
-  inviteInviterRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  inviterAvatar: { width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2 },
-  inviterAvatarPlaceholder: { width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  inviterLabel: { ...t.small, color: color.mute, flex: 1 },
-  inviterName: { fontWeight: '600', color: color.ink },
-  inviteTitle: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
-  inviteMeta: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  inviteMetaText: { ...t.small, color: color.mute },
-  inviteActions: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
-  inviteGoneBanner: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs, paddingVertical: space.sm, paddingHorizontal: space.sm, backgroundColor: color.haze, borderRadius: radius.sm },
-  inviteGoneText: { ...(t.small as object), color: color.mute, flex: 1 },
-  inviteBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-  },
-  inviteBtnDecline: {
-    backgroundColor: color.haze,
-  },
-  inviteBtnDeclineText: { ...t.small, color: color.mute, fontWeight: '600' },
-  inviteBtnAccept: {
-    backgroundColor: color.ink,
-  },
-  inviteBtnAcceptText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  layoverBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#E3F2FD', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: '#BBDEFB' },
-  layoverBannerIcon: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#BBDEFB' },
-  layoverBannerBody: { flex: 1, gap: 1 },
-  layoverBannerTitle: { fontSize: 14, fontWeight: '700', color: '#0D47A1' },
-  layoverBannerSub: { fontSize: 12, fontWeight: '400', color: '#1565C0', opacity: 0.85 },
+  toGo: { ...voice.card, color: brand.paper },
 
-  segControl: {
-    flexDirection: 'row',
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    marginBottom: space.xs,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: 4,
-  },
-  segBtn: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: radius.pill,
-  },
-  segBtnActive: { backgroundColor: color.ink },
-  segLabel: { ...t.small, fontWeight: '700', color: color.mute, fontSize: 13 },
-  segLabelActive: { color: color.onInk },
+  // ── Meetups and Layover Mode ──────────────────────────────────────────────
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginHorizontal: 16, marginTop: -30 },
+  tile: { flexGrow: 1, flexShrink: 1, flexBasis: 140, minHeight: 138, justifyContent: 'space-between', gap: 14, padding: 16, borderRadius: corner.tile, overflow: 'hidden' },
+  tileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  tileTitle: { ...voice.card, color: brand.ink },
+  tileSub: { fontSize: 13.5, lineHeight: 18, fontWeight: '500', letterSpacing: -0.2, color: brand.ink, marginTop: 2 },
+  meetups: { backgroundColor: brand.ink },
+  layover: { backgroundColor: brand.tint },
+  meetupsBadge: { minWidth: 26, borderRadius: 13, paddingHorizontal: 8, paddingVertical: 4, alignItems: 'center', backgroundColor: brand.orange },
+  meetupsBadgeText: { ...voice.print, fontWeight: '800', color: brand.ink, fontVariant: ['tabular-nums'] },
+
+  content: { paddingHorizontal: 16, paddingTop: 20, gap: 14 },
+  sectionTitle: { ...voice.section, color: brand.ink, marginHorizontal: 4, marginTop: 8 },
+
+  // ── An event waiting for a trip ───────────────────────────────────────────
+  addBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingLeft: 20, paddingRight: 8, paddingVertical: 12, borderRadius: corner.ticket, backgroundColor: brand.ink },
+  addWords: { flex: 1, gap: 6, paddingVertical: 8 },
+  addBannerTitle: { ...voice.card, color: brand.paper },
+  addBannerSub: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.onInk },
+  addClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+
+  notice: { gap: 14, padding: 22, borderRadius: corner.ticket, backgroundColor: brand.soft, alignItems: 'flex-start' },
+  noticeTitle: { ...voice.card, color: brand.ink },
+  smallButton: { minHeight: 46, justifyContent: 'center', borderRadius: 23, paddingHorizontal: 20, paddingVertical: 11, marginTop: 6, alignSelf: 'flex-start', backgroundColor: brand.ink },
+  onInk: { backgroundColor: brand.paper },
+
+  // ── Before the first trip ─────────────────────────────────────────────────
+  firstPass: { borderRadius: corner.ticket, overflow: 'hidden', backgroundColor: brand.ink },
+  firstPhoto: { minHeight: 290, justifyContent: 'flex-end', gap: 8, paddingHorizontal: 22, paddingTop: 120, paddingBottom: 12 },
+  firstTitle: { ...displayText(38), lineHeight: 40, color: brand.paper },
+  firstSub: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.paper },
+  firstStub: { overflow: 'hidden', paddingHorizontal: 20, paddingTop: 2, paddingBottom: 22, alignItems: 'flex-start' },
+  firstTicket: { position: 'absolute', right: -14, bottom: -22, transform: [{ rotate: TILT_DEG }] },
+  mainButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 54, borderRadius: 27, paddingHorizontal: 26, paddingVertical: 14, backgroundColor: brand.orange },
+
+  newTrip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 56, borderRadius: 28, paddingHorizontal: 24, paddingVertical: 15, backgroundColor: brand.soft },
+  newTripMain: { backgroundColor: brand.orange },
+
+  // ── Invitations ───────────────────────────────────────────────────────────
+  inviteSection: { gap: 14 },
+  inviteCard: { borderRadius: corner.ticket, overflow: 'hidden', backgroundColor: brand.orange },
+  inviteCover: { minHeight: 208, justifyContent: 'flex-end', gap: 6, paddingHorizontal: 20, paddingTop: 62, paddingBottom: 10 },
+  inviteInviterRow: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44 },
+  inviterAvatar: { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2 },
+  inviterLabel: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.paper, flex: 1 },
+  inviterName: { fontWeight: '700' },
+  inviteTitle: { ...voice.section, color: brand.paper },
+  inviteStub: { gap: 16, paddingHorizontal: 20, paddingTop: 2, paddingBottom: 20 },
+  inviteDates: { ...voice.section, color: brand.ink },
+  inviteMetaText: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
+  inviteActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  inviteGoneText: { ...voice.button, color: brand.ink },
+  inviteBtn: { flexGrow: 1, flexBasis: 120, minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 18, paddingVertical: 13, borderRadius: 26 },
+  inviteBtnAccept: { backgroundColor: brand.ink },
+  inviteBtnDecline: { backgroundColor: 'rgba(255,255,255,0.34)' },
+  inviteBtnText: { ...voice.button, color: brand.ink, flexShrink: 1 },
+  waiting: { opacity: 0.7 },
 });
 
 export default function Trips() {
+  const scope = usePrivateSurfaceKey();
   return (
     <ScreenErrorBoundary>
-      <TripsScreen />
+      <TripsScreen key={scope} />
     </ScreenErrorBoundary>
   );
 }

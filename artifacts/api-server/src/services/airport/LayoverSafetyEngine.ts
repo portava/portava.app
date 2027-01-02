@@ -1290,7 +1290,7 @@ const ENTRY_UNRESOLVED_REASON: Record<EntryUnresolvedReason, string> = {
   entry_intelligence_disabled:
     "We can't check entry rules right now, so confirm your own visa or transit-permit position before leaving.",
   no_passport_on_file:
-    "Add your passport in Portava and we can check whether this country lets you in — until then, confirm it yourself.",
+    "Add your passport in Rumazi and we can check whether this country lets you in — until then, confirm it yourself.",
   airport_country_unknown:
     "We don't hold a country for this airport, so we can't check its entry rules — confirm your own visa position.",
   no_data_for_corridor:

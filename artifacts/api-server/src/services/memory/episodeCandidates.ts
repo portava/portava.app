@@ -241,14 +241,14 @@ async function readTripWindow(
   sc: SupabaseClient, tripId: string, ownerId: string,
 ): Promise<{ ok: true; from: string; to: string; city: string | null; country: string | null } | { ok: false; reason: "unavailable" | "trip_not_found" | "not_trip_member" | "trip_has_no_dates"; detail: string }> {
   const [tripRead, memberRead] = await Promise.all([
-    sc.from("trips").select("id, owner_id, start_date, end_date, destination_city, destination_country").eq("id", tripId).maybeSingle(),
-    sc.from("trip_members").select("role, status").eq("trip_id", tripId).eq("user_id", ownerId).maybeSingle(),
+    sc.from("trips").select("id, owner_id, start_date, end_date, status, timezone, destination_city, destination_country").eq("id", tripId).maybeSingle(),
+    sc.from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", ownerId).maybeSingle(),
   ]);
   if (tripRead.error) return { ok: false, reason: "unavailable", detail: `trips: ${tripRead.error.message}` };
   if (memberRead.error) return { ok: false, reason: "unavailable", detail: `trip_members: ${memberRead.error.message}` };
   const trip = tripRead.data as { owner_id: string; start_date: string | null; end_date: string | null; destination_city: string | null; destination_country: string | null } | null;
   if (!trip) return { ok: false, reason: "trip_not_found", detail: "no such trip" };
-  const m = memberRead.data as { role: string | null; status: string | null } | null;
+  const seat = memberRead.data as { role: string | null; status: string | null; permissions?: { access?: string } | null } | null, m = seat?.permissions?.access === "retained_record_only" && !tripHasEnded(trip) ? null : seat; // the record of a trip stands while it is over
   const accepted = trip.owner_id === ownerId
     || (m != null && ["owner", "co_host", "member", "viewer"].includes(String(m.role)) && (m.status == null || m.status === "accepted"));
   if (!accepted) return { ok: false, reason: "not_trip_member", detail: "not an accepted member of that trip" };
@@ -858,7 +858,7 @@ export async function confirmCandidate(
       const url = m.public_url!;
       const itemId = candidateItemId(memoryId!, m.id);
       if (haveIds.has(itemId) || haveUrls.has(url)) continue;
-      if (classifyMemoryMediaUrl(url, input.ownerId).verdict === "foreign_storage") continue;
+      if (namesAnotherPersonsFile(url, input.ownerId)) continue;
       const item = { id: itemId, memory_id: memoryId, expected_asset_id: m.id, media_url: url, media_type: m.mime_type ?? "image/jpeg", caption: null, position };
       const added = await dispatchMemoryCommand<{ id: string }>({
         sc,
@@ -882,3 +882,5 @@ export async function confirmCandidate(
 
 import { MEMORY_CANDIDATE_ORIGIN } from "../../lib/capability/registry.js";
 import { probeSchemaReadiness } from "../../lib/capability/schemaCapability.js";
+
+import { namesAnotherPersonsFile } from "../../lib/mediaPathOwnership.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";

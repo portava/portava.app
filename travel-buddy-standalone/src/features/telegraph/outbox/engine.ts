@@ -1,5 +1,5 @@
 import type { OutboxEntry, OutboxScope, OutboxStorage } from './types.ts';
-export interface OutboxResult<T> { ok: boolean; data: T | null; errorKind?: string; message?: string; retryable?: boolean; retryAfterSeconds?: number | null }
+export interface OutboxResult<T> { ok: boolean; data: T | null; errorKind?: string; message?: string; reason?: string; retryable?: boolean; retryAfterSeconds?: number | null; /** This device still holds the entry and replay sends it, whatever else the answer says. */ held?: boolean; /** The request never left this device. */ notSent?: true }
 export interface OutboxOwner extends OutboxScope { isCurrent(): boolean }
 const stale = <T>(): OutboxResult<T> => ({ ok: false, data: null, errorKind: 'unauthenticated', retryable: false });
 const unavailable = <T>(): OutboxResult<T> => ({ ok: false, data: null, errorKind: 'db_error', retryable: false, message: 'This device could not securely save the pending message. It was not sent. Try again.' });
@@ -9,14 +9,14 @@ export class MessageOutbox<T> {
   private readonly inFlight = new Map<string, Promise<OutboxResult<T>>>();
   private readonly cancellations = new Map<string, number>();
   private readonly controllers = new Map<string, { ownerId: string; controller: AbortController }>();
-  private readonly generations = new Map<string, number>();
+  private readonly generations = new Map<string, number>(); private readonly confirmed = new Set<string>();
   constructor(private readonly storage: OutboxStorage, private readonly now: () => number = Date.now) {}
   private key(owner: OutboxScope, clientId: string) { return JSON.stringify([owner.ownerId, owner.sessionId, clientId]); }
-  private active(owner: OutboxOwner, clientId?: string) {
-    const key = clientId ? this.key(owner, clientId) : '';
-    const cancellation = this.cancellations.get(key) ?? 0;
-    const generation = this.generations.get(owner.ownerId) ?? 0;
-    return () => owner.isCurrent() && generation === (this.generations.get(owner.ownerId) ?? 0) && cancellation === (this.cancellations.get(key) ?? 0);
+  private active(owner: OutboxOwner, clientId?: string) { const kept = this.kept(owner, clientId); return () => owner.isCurrent() && kept(); }
+  /** False once the entry was cancelled or the account's entries were erased. */
+  private kept(owner: OutboxScope, clientId?: string) {
+    const key = clientId ? this.key(owner, clientId) : ''; const cancellation = this.cancellations.get(key) ?? 0; const generation = this.generations.get(owner.ownerId) ?? 0;
+    return () => generation === (this.generations.get(owner.ownerId) ?? 0) && cancellation === (this.cancellations.get(key) ?? 0);
   }
   private single(owner: OutboxOwner, clientId: string, action: () => Promise<OutboxResult<T>>): Promise<OutboxResult<T>> {
     const key = this.key(owner, clientId);
@@ -51,12 +51,13 @@ export class MessageOutbox<T> {
     });
   }
   private async deliver(owner: OutboxOwner, entry: OutboxEntry, send: (entry: OutboxEntry, signal: AbortSignal) => Promise<OutboxResult<T>>, current = this.active(owner, entry.clientId)): Promise<OutboxResult<T>> {
-    if (!current()) return stale();
+    const kept = this.kept(owner, entry.clientId); const held = () => kept() && entry.state !== 'blocked'; const ended = () => ({ ...stale<T>(), held: held() });
+    if (!current()) return ended();
     // Recheck durable presence before dispatch: a replay snapshot may predate
     // cancellation in this process or another browser tab.
     let persisted: OutboxEntry | undefined;
-    try { persisted = (await this.storage.read(owner)).find((value) => value.clientId === entry.clientId); } catch { return unavailable(); }
-    if (!current()) return stale();
+    try { persisted = (await this.storage.read(owner)).find((value) => value.clientId === entry.clientId); } catch { return { ...unavailable<T>(), held: held() }; }
+    if (!current()) return persisted ? ended() : stale();
     if (!persisted) return { ok: false, data: null, errorKind: 'cancelled', retryable: false };
     entry = persisted;
     if (entry.state === 'accepted') return { ok: true, data: entry.serverMessage as T };
@@ -69,25 +70,26 @@ export class MessageOutbox<T> {
     catch { result = { ok: false, data: null, errorKind: 'network_unreachable', retryable: true, message: 'Connection interrupted. The message is saved on this device.' }; }
     finally { if (this.controllers.get(key)?.controller === controller) this.controllers.delete(key); }
     if (controller.signal.aborted && owner.isCurrent() && current()) return { ok: false, data: null, errorKind: 'cancelled', retryable: false };
-    if (!current()) return stale();
-    if (result.ok && result.data) {
+    if (!current()) return ended();
+    if (result.ok && result.data) { this.confirmed.add(key);
       // Save the acknowledgement before cleanup. A cleanup failure must never
       // turn a server-accepted message back into an automatic resend.
       try { await this.storage.put({ ...entry, state: 'accepted', serverMessage: result.data }, true); await this.storage.remove(owner, entry.clientId); } catch { /* server idempotency still covers a lost local acknowledgement */ }
       return result;
     }
-    const attempts = entry.attempts + 1;
     const retryable = result.retryable === true || result.errorKind === 'network_unreachable';
+    // A request that never left is no try, and there is nothing to spare the server: the next look or the person may try at once.
+    const unsent = result.notSent === true && retryable; const attempts = entry.attempts + (unsent ? 0 : 1);
     const delay = Math.max(result.retryAfterSeconds ?? 0, Math.min(300, 2 ** Math.min(attempts, 8)));
-    try { await this.storage.put({ ...entry, attempts, state: retryable ? 'retryable' : 'blocked', nextAttemptAt: retryable ? this.now() + delay * 1000 : 0, failure: result.message ?? 'Message was not sent.' }, true); } catch { /* the immutable queued payload remains recoverable */ }
+    try { await this.storage.put({ ...entry, attempts, state: retryable ? 'retryable' : 'blocked', nextAttemptAt: retryable && !unsent ? this.now() + delay * 1000 : 0, failure: result.message ?? 'Message was not sent.', failureReason: retryable ? undefined : result.reason }, true); } catch { /* the immutable queued payload remains recoverable */ }
     return result;
   }
-  async replay(owner: OutboxOwner, send: (entry: OutboxEntry, signal: AbortSignal) => Promise<OutboxResult<T>>, threadId?: string): Promise<number> {
+  async replay(owner: OutboxOwner, send: (entry: OutboxEntry, signal: AbortSignal) => Promise<OutboxResult<T>>, threadId?: string, /** False: start no further entry. One that is on its way still records its answer. */ goOn: () => boolean = () => true): Promise<number> {
     let accepted = 0;
     const current = this.active(owner);
     const entries = await this.pending(owner, threadId);
     for (const entry of entries) {
-      if (!current()) return accepted;
+      if (!current() || !goOn()) return accepted;
       if (entry.state === 'blocked' || entry.nextAttemptAt > this.now()) continue;
       const result = await this.single(owner, entry.clientId, () => this.deliver(owner, entry, send));
       if (result.ok) accepted += 1;
@@ -109,4 +111,8 @@ export class MessageOutbox<T> {
     for (const item of this.controllers.values()) if (item.ownerId === ownerId) item.controller.abort();
     await this.storage.clearOwner(ownerId);
   }
+  /** A request for this entry is on its way, whoever started it. */
+  isSending(owner: OutboxScope, clientId: string): boolean { return this.inFlight.has(this.key(owner, clientId)); }
+  /** The server took this message, so its entry is gone for a good reason. */
+  isConfirmed(owner: OutboxScope, clientId: string): boolean { return this.confirmed.has(this.key(owner, clientId)); }
 }

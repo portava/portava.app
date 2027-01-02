@@ -24,10 +24,10 @@ export function InboxHeaderActions({ composeStyle, composeIcon, onCompose, onSav
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
       <Pressable style={composeStyle} onPress={onSaved} accessibilityRole="button" accessibilityLabel="Saved messages" testID="telegraph-inbox-saved" hitSlop={8}>
-        <Bookmark size={19} color={palette.mute} />
+        <Bookmark size={20} strokeWidth={2.2} color={palette.recvText} />
       </Pressable>
       <Pressable style={composeStyle} onPress={onSettings} accessibilityRole="button" accessibilityLabel="Message settings" testID="telegraph-inbox-settings" hitSlop={8}>
-        <Settings2 size={19} color={palette.mute} />
+        <Settings2 size={20} strokeWidth={2.2} color={palette.recvText} />
       </Pressable>
       <Pressable style={composeStyle} onPress={onCompose} accessibilityRole="button" accessibilityLabel="New Telegraph" hitSlop={8}>
         {composeIcon}

@@ -2,7 +2,7 @@
  * Admin Stamp Catalog service — typed fetch wrappers for all admin stamp
  * catalog endpoints. Uses the same auth pattern as other mobile services.
  */
-import { adminGet, adminPost, adminPatch, type AdminApiResult } from './adminApi.ts';
+import { adminGet, adminPost, adminPatch, type AdminApiResult } from './adminApi.ts'; import { UPLOAD_ANSWER_MS } from '../lib/answerWithin.ts';
 
 type ApiResult<T> = AdminApiResult<T>;
 
@@ -261,7 +261,7 @@ export async function uploadStampArtwork(catalogId: string, opts: {
   mimeType: string;
   fileName?: string;
 }): Promise<ApiResult<UploadStampArtworkResponse>> {
-  return adminPost(`/api/admin/stamps/catalog/${catalogId}/upload`, opts);
+  return adminPost(`/api/admin/stamps/catalog/${catalogId}/upload`, opts, { limitMs: UPLOAD_ANSWER_MS });
 }
 
 // ── Merge ──────────────────────────────────────────────────────────────────────
@@ -421,7 +421,7 @@ export interface TriggerReconcileResponse {
 }
 
 export async function triggerReconcilerRun(): Promise<ApiResult<TriggerReconcileResponse>> {
-  return adminPost('/api/admin/stamps/reconcile', {});
+  return adminPost('/api/admin/stamps/reconcile', {}, { limitMs: UPLOAD_ANSWER_MS });
 }
 
 // ── Public catalog batch fetch ─────────────────────────────────────────────────

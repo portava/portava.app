@@ -102,14 +102,12 @@ describe("hidden_gems publication/verification boundary", { skip: !CREDS_AVAILAB
     assert.equal(g?.status, "pending");
     assert.equal(g?.description, "before", "content change must not apply either");
   });
-  it("owner CAN edit the 10 content fields", async () => {
+  it("owner cannot edit content directly either: the API does (4399)", async () => {
+    const before = await readGem(gemId);
     const { error } = await userClient(ownerToken).from(TABLE)
       .update({ description: "a real edit", safety_notes: "mind the steps", vibe_tags: ["chill"], layover_safe: true }).eq("id", gemId);
-    assert.ifError(error);
-    const g = await readGem(gemId);
-    assert.equal(g?.description, "a real edit");
-    assert.equal(g?.safety_notes, "mind the steps");
-    assert.equal(g?.layover_safe, true);
+    assertPermissionDenied(error, "content");
+    assert.deepEqual(await readGem(gemId), before);
   });
   it("Discovery promotion requires the service role — a client cannot reach it", async () => {
     // A client-only mutation can never set status='active', so a gem cannot be
@@ -121,10 +119,10 @@ describe("hidden_gems publication/verification boundary", { skip: !CREDS_AVAILAB
     assert.ifError(error);
     assert.equal((await readGem(gemId))?.status, "active");
   });
-  it("anon can read the public feed but cannot publish", async () => {
+  it("anon neither reads the feed here nor publishes (4399)", async () => {
     const { error: rErr } = await anonClient().from(TABLE).select("id, name").eq("status", "active").limit(1);
-    assert.ifError(rErr);
+    assertPermissionDenied(rErr, "anon read");
     const { error: wErr } = await anonClient().from(TABLE).update({ status: "active" }).eq("id", gemId);
-    assert.ok(wErr, "anon must not be able to write");
+    assertPermissionDenied(wErr, "anon write");
   });
 });

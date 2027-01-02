@@ -1,6 +1,13 @@
 /**
  * StampAnimationContext — screen-level traveling stamp animation.
  *
+ * NOT USED BY ANY SURFACE since 2027-01-02 (audit A0). StampButton and the
+ * Watch cell answer in place and draw their mark inside the item itself
+ * (StampImpression); see those files for why. The provider stays mounted in
+ * app/_layout.tsx and draws nothing while nobody calls triggerStamp. Anything
+ * that calls it again must pass a destination it measured: the fallback to a
+ * fixed point of the window is gone.
+ *
  * Architecture
  * ─────────────
  * StampAnimationProvider renders an absolutely-positioned overlay at the
@@ -31,7 +38,7 @@ import React, {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { StyleSheet, Dimensions, Platform } from 'react-native';
+import { StyleSheet, Platform } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -100,7 +107,11 @@ export interface StampTriggerParams {
   /** Center of the stamp icon in screen coordinates. */
   launchX: number;
   launchY: number;
-  /** Center of the content area to stamp (defaults to screen center). */
+  /**
+   * Where the stamp lands, in screen coordinates. The caller must measure the
+   * item it belongs to; without a destination the stamp lands in place, at its
+   * launch point. There is no window-relative default.
+   */
   contentX?: number;
   contentY?: number;
   /** Visual theme for the ink seal. */
@@ -311,9 +322,13 @@ export function StampAnimationProvider({ children }: PropsWithChildren) {
         onComplete,
       } = params;
 
-      const { width: W, height: H } = Dimensions.get('window');
-      const contentX = params.contentX ?? W / 2;
-      const contentY = params.contentY ?? H * 0.42;
+      // No destination was given: land where the stamp was launched, in place.
+      // (Until 2027-01-02 this fell back to half the window's width and 42% of
+      // its height, so the stamp landed on whatever was in the middle of the
+      // window, whichever item had been pressed.)
+      const usable = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n);
+      const contentX = usable(params.contentX) ? params.contentX : launchX;
+      const contentY = usable(params.contentY) ? params.contentY : launchY;
 
       setOverlayTheme(theme);
 

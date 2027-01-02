@@ -12,10 +12,10 @@
  *
  * Run with: pnpm test:component
  */
+import '../../../__mocks__/reminderSessionFixture.ts';
 import React from 'react';
-import { render, act, screen, cleanup } from '@testing-library/react-native';
+import { render, act, screen } from '@testing-library/react-native';
 
-afterEach(cleanup);
 
 // ── Session mock (swapped per test via mockSessionValue) ────────────────────
 let mockSessionValue: { isAuthed: boolean; configured: boolean; userId: string | null } = {
@@ -77,10 +77,10 @@ const mockReminders = [
 // Return a fresh copy each call — the component's load() does `all.sort(...)`
 // in place, and sorting a shared array reference here would silently reorder
 // mockReminders itself across tests (ascending remindAt swaps completed/upcoming).
-const mockLoadReminders = jest.fn(async () => [...mockReminders]);
+const mockLoadReminders = jest.fn(async (..._args: Parameters<typeof import('../../../src/services/reminders.ts').loadReminders>) => [...mockReminders]);
 jest.mock('../../../src/services/reminders.ts', () => ({
   ...jest.requireActual('../../../src/services/reminders.ts'),
-  loadReminders: (...args: unknown[]) => mockLoadReminders(...args),
+  loadReminders: (...args: Parameters<typeof mockLoadReminders>) => mockLoadReminders(...args),
 }));
 
 // NOTE: intentional stub — not under test here.
@@ -128,6 +128,18 @@ describe('RemindersScreen — Upcoming / Completed sections', () => {
     expect(screen.getByText('Completed')).toBeTruthy();
     expect(screen.getByText('Upcoming: pack bags')).toBeTruthy();
     expect(screen.getByText('Completed: buy tickets')).toBeTruthy();
+    for (const name of [/^Upcoming: pack bags/, /^Completed: buy tickets/, 'New reminder']) expect(screen.getByRole('button', { name })).toBeTruthy();
+  });
+
+  it('says in words that an upcoming reminder is overdue, and says it of no other', async () => {
+    const late = { ...mockReminders[0], id: 'r-late', title: 'Renew visa', remindAt: new Date(NOW - 60 * 60_000).toISOString() };
+    mockLoadReminders.mockResolvedValueOnce([...mockReminders, late]);
+    await act(async () => { render(<RemindersScreen />); });
+    await act(async () => {});
+
+    // Seen and spoken: the row is called by its title, and says the rest as its value.
+    expect(screen.getAllByRole('button', { value: { text: /^Overdue, / } })).toEqual([screen.getByRole('button', { name: 'Renew visa' })]);
+    expect(screen.getAllByText(/^Overdue, /)).toHaveLength(1);
   });
 
   it('renders a saved_place reminder in the Upcoming section with its target label, distinct from the trip reminder', async () => {
@@ -150,4 +162,21 @@ describe('RemindersScreen — Upcoming / Completed sections', () => {
     expect(screen.getByText('Upcoming')).toBeTruthy();
     expect(screen.queryByText('Completed')).toBeNull();
   });
+});
+
+it('retires the list without re-reading the shared store for a replacement account', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  mockLoadReminders.mockClear();
+  const view = await render(<RemindersScreen />);
+  expect(screen.getByText(/Tokyo trip/)).toBeTruthy();
+  mockSessionValue = { ...mockSessionValue, userId: 'user-2' };
+  await view.rerender(<RemindersScreen />);
+  expect(screen.queryByText(/Tokyo trip/)).toBeNull();
+  expect(mockLoadReminders).toHaveBeenCalledTimes(1);
+});
+
+it('has a back button that VoiceOver and TalkBack can name', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  await act(async () => { render(<RemindersScreen />); });
+  expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
 });

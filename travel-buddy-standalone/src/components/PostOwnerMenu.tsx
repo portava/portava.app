@@ -15,7 +15,6 @@ import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   StyleSheet,
   Alert,
@@ -23,6 +22,7 @@ import {
   ActionSheetIOS,
   Platform,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X, Pencil, Clock, Users, EyeOff, Eye,
@@ -119,7 +119,7 @@ export function PostOwnerMenu({
       if (ok) {
         onSettingsChange(next);
       } else {
-        Alert.alert('Error', 'Could not update setting. Please try again.');
+        Alert.alert('There was a problem', 'Could not update setting. Please try again.');
       }
       setBusy(false);
     },
@@ -136,7 +136,7 @@ export function PostOwnerMenu({
         if (ok) {
           onSettingsChange(next);
         } else {
-          Alert.alert('Error', 'Could not update comment audience. Please try again.');
+          Alert.alert('There was a problem', 'Could not update comment audience. Please try again.');
         }
         setBusy(false);
       });
@@ -162,7 +162,7 @@ export function PostOwnerMenu({
             if (ok) {
               onArchived();
             } else {
-              Alert.alert('Error', 'Could not archive post. Please try again.');
+              Alert.alert('There was a problem', 'Could not archive post. Please try again.');
             }
           },
         },
@@ -185,7 +185,7 @@ export function PostOwnerMenu({
             if (ok) {
               onDeleted();
             } else {
-              Alert.alert('Error', 'Could not delete post. Please try again.');
+              Alert.alert('There was a problem', 'Could not delete post. Please try again.');
             }
           },
         },
@@ -202,11 +202,11 @@ export function PostOwnerMenu({
         onRequestClose={onClose}
         statusBarTranslucent
       >
-        <Pressable style={s.backdrop} onPress={onClose} />
+        <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
           <View style={s.header}>
             <Text style={s.title}>Post Options</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
@@ -314,7 +314,7 @@ function MenuRow({
       {value != null && (
         <Text style={s.rowValue} numberOfLines={1}>{value}</Text>
       )}
-      {showChevron && <ChevronRight size={16} color={color.faint} />}
+      {showChevron && <ChevronRight size={16} color={color.mute} />}
     </Pressable>
   );
 }
@@ -385,7 +385,7 @@ const s = StyleSheet.create({
   },
   rowValue: {
     fontSize: 13,
-    color: color.faint,
+    color: color.mute,
     maxWidth: 120,
     textAlign: 'right',
   },

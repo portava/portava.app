@@ -307,14 +307,16 @@ import {
   JOB_KEY as DEBUG_JOB_KEY, debugSamplePurgeHealthDetail,
 } from "../lib/rankingDebugSamplePurgeScheduler.js";
 
-function purgeFake(opts: { flag?: { enabled: unknown } | null; flagError?: boolean; answer?: { data: unknown; error: unknown } }) {
+function purgeFake(opts: { incident?: boolean; flag?: { enabled: unknown } | null; flagError?: boolean; answer?: { data: unknown; error: unknown } }) {
   const rpcs: string[] = []; const upserts: any[] = []; const flagReads: string[] = [];
   const client: any = {
     from(table: string) {
       if (table === "feature_flags") {
         const q: any = {
           select: () => q, eq: (_k: string, v: string) => { flagReads.push(v); return q; },
-          maybeSingle: async () => opts.flagError ? { data: null, error: { message: "boom" } } : { data: opts.flag ?? null, error: null },
+          maybeSingle: async () => flagReads.at(-1) === "ranking_debug_incident_capture_enabled" && typeof opts.incident === "boolean"
+            ? { data: { enabled: opts.incident }, error: null }
+            : opts.flagError ? { data: null, error: { message: "boom" } } : { data: opts.flag ?? null, error: null },
         };
         return q;
       }
@@ -349,6 +351,17 @@ describe("§133 DV-52 — the debug-sample purge runs only behind its own TRUE f
       assert.ok(s.lastOutcome === "no_flag" || s.lastOutcome === "disabled", `${JSON.stringify(opts)} → ${s.lastOutcome}`);
       assert.equal(s.consecutiveFailures, 0);
     }
+  });
+
+  it("4054 enforces incident expiry independently of capture and never retries the legacy purge", async () => {
+    for (const incident of [true, false]) {
+      const f = purgeFake({ incident });
+      assert.equal((await runDebugSamplePurgeTick(f.client)).lastOutcome, "purged");
+      assert.deepEqual(f.rpcs, ["purge_ranking_incident_samples"]);
+    }
+    const failure = purgeFake({ incident: false, answer: { data: null, error: { code: "42501" } } });
+    assert.equal((await runDebugSamplePurgeTick(failure.client)).lastOutcome, "failed");
+    assert.deepEqual(failure.rpcs, ["purge_ranking_incident_samples"]);
   });
 
   it("R3 ON: one purge call, its count reported, success persisted", async () => {

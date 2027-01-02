@@ -1,0 +1,33 @@
+J14  A held party cannot take its offer while joins are paused
+scoring: scored   tags: pause, hold, policy-change   requirements: R-25, R-40
+
+   1. t=10  P request @O1 party=2 checkpoint=1 [intent p1]
+      -> ok | pending for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 0/2 free 2 | pending [P] waitlist [] | P:2:pending
+   2. t=11  host approve @O1 target="P" [intent h1]
+      -> ok | approved for 2
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:approved(2 seats)
+      calendar P@O1:confirmed
+   3. t=20  W join_waitlist @O1 party=2 checkpoint=1 [intent w1]
+      -> ok | waitlisted for 2 | next wait_host
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [W] | P:2:approved(2 seats) W:2:waitlisted
+      calendar P@O1:confirmed
+   4. t=29  P withdraw @O1 [intent p2]
+      -> ok | withdrawn for 2 | next none
+      O1 upcoming/open rev 1 seats 0/2 free 2 | pending [] waitlist [W] | P:2:withdrawn W:2:waitlisted
+   5. t=30  host offer @O1 target="W" [intent h2]
+      -> ok | held for 2 | deadline 36
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:withdrawn W:2:held(2 seats)<36
+   6. t=31  host pause @O1
+      -> ok
+      O1 upcoming/paused rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:withdrawn W:2:held(2 seats)<36
+   7. t=32  W take_offer @O1 [intent w2]
+      -> rejected:paused | held for 2 | deadline 36 | next take_offer
+      O1 upcoming/paused rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:withdrawn W:2:held(2 seats)<36
+   8. t=33  host resume @O1
+      -> ok
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:withdrawn W:2:held(2 seats)<36
+   9. t=34  W take_offer @O1 [intent w3]
+      -> ok | approved for 2 | next none
+      O1 upcoming/open rev 1 seats 2/2 free 0 | pending [] waitlist [] | P:2:withdrawn W:2:approved(2 seats)
+      calendar W@O1:confirmed

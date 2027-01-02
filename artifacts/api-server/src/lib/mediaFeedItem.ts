@@ -16,7 +16,7 @@
  *   4. Location → NEVER contains raw coordinates; only name/city/country.
  */
 import { publicUrlFor } from "./mediaAccess.js";
-import { presentedName } from "./publicIdentity.js";
+import { presentedName } from "./publicIdentity.js"; import type { CardFeedback } from "./recommendationChoices.js";
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -178,7 +178,7 @@ export interface MediaFeedItem {
    * The string value is the feature category (e.g. "best_hidden_gem").
    * Absent/null when the post has not been featured.
    */
-  featuredByPortava?: string | null;
+  featuredByPortava?: string | null; feedback?: CardFeedback;
 }
 
 // ── Hydration input ───────────────────────────────────────────────────────────
@@ -233,7 +233,7 @@ export interface HydrateInput {
    * ceiling. When the key is ABSENT (undefined), the legacy row-derived label
    * behaviour is used (back-compat for callers that do not gate location).
    */
-  resolvedLocation?: MediaFeedLocation | null;
+  resolvedLocation?: MediaFeedLocation | null; /** Only for a suggested item: what the viewer can hide from it. */ feedback?: CardFeedback;
 }
 
 // ── Private entity field strippers ────────────────────────────────────────────
@@ -830,6 +830,6 @@ export function hydrateMediaFeedItem(input: HydrateInput): MediaFeedItem {
     moderation,
     linkedEntity: input.linkedEntity ?? null,
     locationVerified: Boolean(row.location_verified),
-    featuredByPortava: (row.featured_by_portava as string | null | undefined) ?? null,
+    featuredByPortava: (row.featured_by_portava as string | null | undefined) ?? null, ...(input.feedback ? { feedback: input.feedback } : {}),
   };
 }

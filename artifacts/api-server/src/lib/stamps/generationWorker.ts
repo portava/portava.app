@@ -33,7 +33,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { getServiceClient } from "../supabase.js";
+import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
 import { buildStampPrompt, buildHeroArtPrompt, STYLE_VERSION, HERO_PROMPT_VERSION, CANDIDATE_COUNT } from "./artDirection.js";
 import { getStampImageProvider } from "./imageProvider.js";
 import type { CatalogEntryForPrompt } from "./artDirection.js";
@@ -41,7 +41,7 @@ import { invalidateCatalogCache } from "./StampCatalogService.js";
 import { resolveIdentity } from "./composition/identities.js";
 import { composeStamp, templateFamilyForType, normalizeRarity } from "./composition/compositor.js";
 import { rasterizeStamp, validateHeroBuffer, validateComposedPng } from "./composition/rasterize.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const WORKER_ID = `worker-${randomUUID()}`;
 const LOCK_DURATION_MS = 5 * 60 * 1_000; // 5 min pessimistic lock
 const STORAGE_BUCKET = "stamp-artwork";
@@ -157,7 +157,7 @@ export async function sweepStaleArtwork(scOverride?: any): Promise<number> {
       .range(offset, offset + SWEEP_PAGE_SIZE - 1);
 
     if (staleErr) {
-      console.error(JSON.stringify({ event: "stamp.sweep.stale_query_error", error: staleErr.message, page: pageIndex }));
+      console.error(JSON.stringify({ event: "stamp.sweep.stale_query_error", error: errorText(staleErr), page: pageIndex }));
       return totalEnqueued;
     }
 
@@ -234,7 +234,7 @@ async function processSweepPage(
     .in("catalog_id", staleCatalogIds);
 
   if (currentErr) {
-    console.error(JSON.stringify({ event: "stamp.sweep.current_query_error", error: currentErr.message, page: pageIndex }));
+    console.error(JSON.stringify({ event: "stamp.sweep.current_query_error", error: errorText(currentErr), page: pageIndex }));
     return null;
   }
 
@@ -255,7 +255,7 @@ async function processSweepPage(
     .in("status", ["queued", "generating", "review_required"]);
 
   if (jobsErr) {
-    console.error(JSON.stringify({ event: "stamp.sweep.existing_jobs_query_error", error: jobsErr.message, page: pageIndex }));
+    console.error(JSON.stringify({ event: "stamp.sweep.existing_jobs_query_error", error: errorText(jobsErr), page: pageIndex }));
     return null;
   }
 
@@ -285,7 +285,7 @@ async function processSweepPage(
     .insert(newJobs);
 
   if (insertErr) {
-    console.error(JSON.stringify({ event: "stamp.sweep.enqueue_error", error: insertErr.message, page: pageIndex }));
+    console.error(JSON.stringify({ event: "stamp.sweep.enqueue_error", error: errorText(insertErr), page: pageIndex }));
     return null;
   }
 
@@ -331,7 +331,7 @@ export async function requeueStaleFailedJobs(scOverride?: any): Promise<number> 
     .limit(200);
 
   if (error) {
-    console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: error.message }));
+    console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: errorText(error) }));
     return 0;
   }
 
@@ -355,7 +355,7 @@ export async function requeueStaleFailedJobs(scOverride?: any): Promise<number> 
       .eq("status", "retryable_failed");
 
     if (permErr) {
-      console.error(JSON.stringify({ event: "stamp.queue.permanent_fail_error", error: permErr.message }));
+      console.error(JSON.stringify({ event: "stamp.queue.permanent_fail_error", error: errorText(permErr) }));
     } else {
       console.error(JSON.stringify({
         event:      "stamp.queue.permanently_failed",
@@ -398,7 +398,7 @@ export async function requeueStaleFailedJobs(scOverride?: any): Promise<number> 
       .select("id");
 
     if (updErr) {
-      console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: updErr.message }));
+      console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: errorText(updErr) }));
       continue;
     }
     requeued += ((updated ?? []) as any[]).length;
@@ -460,7 +460,7 @@ export async function requeueStuckGeneratingJobs(scOverride?: any): Promise<numb
     .limit(200);
 
   if (error) {
-    console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: error.message }));
+    console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: errorText(error) }));
     return 0;
   }
 
@@ -495,7 +495,7 @@ export async function requeueStuckGeneratingJobs(scOverride?: any): Promise<numb
       .select("id");
 
     if (updErr) {
-      console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: updErr.message, job_id: r.id }));
+      console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: errorText(updErr), job_id: r.id }));
       continue;
     }
     reclaimed += ((updated ?? []) as any[]).length;
@@ -583,7 +583,7 @@ async function uploadBufferToPath(
       upsert: false,
     });
 
-  if (error) throw new Error(`Storage upload failed: ${error.message}`);
+  if (error) throw new Error(`Storage upload failed: ${error.message}`, { cause: error });
 
   // Return the storage path rather than a public URL — the stamp-artwork
   // bucket will be private; callers that need a displayable URL sign via
@@ -639,6 +639,7 @@ async function autoApproveFirstCandidate(
   canonicalLocationKey: string,
   stampType: string,
   versionInserts: any[],
+  read: StampAsRead,
 ): Promise<boolean> {
   const first = versionInserts[0];
   if (!first) return false;
@@ -646,46 +647,19 @@ async function autoApproveFirstCandidate(
   const versionId: string = first.id;
   const nowIso = new Date().toISOString();
 
-  // 1. Approve the version row.
-  const { error: vErr } = await sc
-    .from("stamp_artwork_versions")
-    .update({
-      status:      "approved",
-      reviewed_at: nowIso,
-      // reviewed_by_admin_id left null — auto-approved by worker, not an admin.
-    })
-    .eq("id", versionId)
-    .eq("catalog_id", catalogId)
-    .eq("status", "candidate");
-
-  if (vErr) {
-    console.error(JSON.stringify({
-      event:      "stamp.generation.auto_approve_version_error",
+  // 1. Approve the version row (reviewed_by_admin_id left null — auto-approved by worker, not an admin).
+  // 2. Point the catalog at the new active version and set status to approved, unless
+  //    an administrator has decided about the stamp since the cycle read it.
+  let published = await publishCandidate(sc, catalogId, versionId, read, nowIso);
+  // Rejected and asked for again since the cycle read it: the stamp waits for a picture, and no other job paints one.
+  if (published.outcome === "decided_meanwhile") published = await publishCandidate(sc, catalogId, versionId, { status: "pending_artwork" }, nowIso);
+  if (published.outcome !== "published") {
+    console[published.outcome === "failed" ? "error" : "log"](JSON.stringify({
+      event:      published.outcome === "failed" ? `stamp.generation.auto_approve_${published.step}_error` : "stamp.generation.auto_approve_decided_meanwhile",
       job_id:     jobId,
       catalog_id: catalogId,
       version_id: versionId,
-      error:      vErr.message,
-    }));
-    return false;
-  }
-
-  // 2. Point the catalog at the new active version and set status to approved.
-  const { error: catErr } = await sc
-    .from("universal_stamp_catalog")
-    .update({
-      active_version_id: versionId,
-      status:            "approved",
-      updated_at:        nowIso,
-    })
-    .eq("id", catalogId);
-
-  if (catErr) {
-    console.error(JSON.stringify({
-      event:      "stamp.generation.auto_approve_catalog_error",
-      job_id:     jobId,
-      catalog_id: catalogId,
-      version_id: versionId,
-      error:      catErr.message,
+      ...(published.outcome === "failed" ? { error: errorText(published.error) } : {}),
     }));
     return false;
   }
@@ -760,7 +734,7 @@ export async function rarityForCatalog(
   triggeredByAction: string | null | undefined,
 ): Promise<{ rarity: string; basis: CatalogRarityBasis; definitionId: string | null }> {
   const unresolved = (what: string, err: any) =>
-    new Error(`rarity_unresolved: ${what} read failed for catalog ${catalogId}: ${err?.message ?? String(err)}`);
+    new Error(`rarity_unresolved: ${what} read failed for catalog ${catalogId}: ${err?.message ?? String(err)}`, { cause: err });
 
   let definitionId: string | null = null;
 
@@ -866,15 +840,15 @@ export async function persistCleanupError(
         console.error(JSON.stringify({
           event:  "stamp.generation.cleanup_error_persist_read_failed",
           job_id: jobId,
-          error:  readErr.message,
-          rpc_error: rpcErr.message,
+          error:  errorText(readErr),
+          rpc_error: errorText(rpcErr),
           skipped_paths: newPaths,
         }));
       } else {
         console.error(JSON.stringify({
           event:  "stamp.generation.cleanup_error_persist_appended_after_read_failure",
           job_id: jobId,
-          error:  readErr.message,
+          error:  errorText(readErr),
           appended_paths: newPaths,
         }));
       }
@@ -899,14 +873,14 @@ export async function persistCleanupError(
       console.error(JSON.stringify({
         event:  "stamp.generation.cleanup_error_persist_failed",
         job_id: jobId,
-        error:  ceErr.message,
+        error:  errorText(ceErr),
       }));
     }
   } catch (e: any) {
     console.error(JSON.stringify({
       event:  "stamp.generation.cleanup_error_persist_failed",
       job_id: jobId,
-      error:  e?.message,
+      error:  errorText(e),
     }));
   }
 }
@@ -932,12 +906,12 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
     try {
       await requeueStaleFailedJobs(sc);
     } catch (e: any) {
-      console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: e?.message }));
+      console.error(JSON.stringify({ event: "stamp.queue.auto_requeue_error", error: errorText(e) }));
     }
     try {
       await requeueStuckGeneratingJobs(sc);
     } catch (e: any) {
-      console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: e?.message }));
+      console.error(JSON.stringify({ event: "stamp.queue.stuck_reclaim_error", error: errorText(e) }));
     }
   }
 
@@ -949,7 +923,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
     try {
       await sweepStaleArtwork(sc);
     } catch (e: any) {
-      console.error(JSON.stringify({ event: "stamp.sweep.stale_artwork_error", error: e?.message }));
+      console.error(JSON.stringify({ event: "stamp.sweep.stale_artwork_error", error: errorText(e) }));
     }
   }
 
@@ -972,11 +946,11 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
     .maybeSingle();
 
   if (jobErr) {
-    console.error(JSON.stringify({ event: "stamp.queue.poll_error", error: jobErr.message }));
+    console.error(JSON.stringify({ event: "stamp.queue.poll_error", error: errorText(jobErr) }));
     return { processed: false };
   }
 
-  if (!job) return { processed: false }; // Nothing to do
+  if (!job || apiShutdown.stopping()) return { processed: false };
 
   const { id: jobId, catalog_id: catalogId } = job as any;
 
@@ -1010,13 +984,28 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
     // Load catalog entry
     const { data: catalogRow, error: catErr } = await sc
       .from("universal_stamp_catalog")
-      .select("id, canonical_location_key, stamp_type, display_name, country, country_code, region, city, neighborhood")
+      .select("id, canonical_location_key, stamp_type, display_name, country, country_code, region, city, neighborhood, status, active_version_id")
       .eq("id", catalogId)
       .maybeSingle();
 
     if (catErr || !catalogRow) {
       throw new Error(`catalog_not_found: ${catalogId}`);
     }
+
+    // An administrator has rejected the stamp, or taken it out: it needs no picture. Whoever asks for new pictures of it
+    // makes the stamp wait again first, and then looks for the job (stampCatalog.ts). So if it waits again by now, its job
+    // may be the one that is put away here: the job goes back, unless there is a newer one (23505).
+    if (["rejected", "archived"].includes((catalogRow as any).status)) {
+      const put = (from: string, status: string) => sc.from("stamp_generation_queue")
+        .update({ status, locked_until: null, locked_by: null, updated_at: new Date(Date.now()).toISOString() })
+        .eq("id", jobId).eq("status", from);
+      await put("generating", "archived");
+      const { data: again, error: againErr } = await sc.from("universal_stamp_catalog").select("status").eq("id", catalogId).maybeSingle();
+      if (againErr || (again && !["rejected", "archived"].includes((again as any).status))) await put("archived", "queued");
+      console.log(JSON.stringify({ event: "stamp.generation.not_wanted", job_id: jobId, catalog_id: catalogId, status: (catalogRow as any).status }));
+      return { processed: true, catalogId };
+    }
+    const asRead: StampAsRead = { status: (catalogRow as any).status ?? "pending_artwork", active_version_id: (catalogRow as any).active_version_id ?? null };
 
     const entry: CatalogEntryForPrompt = catalogRow as any;
 
@@ -1205,7 +1194,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
       .from("stamp_artwork_versions")
       .insert(versionInserts);
 
-    if (insertErr) throw new Error(`version_insert_failed: ${insertErr.message}`);
+    if (insertErr) throw new Error(`version_insert_failed: ${insertErr.message}`, { cause: insertErr });
 
     // Auto-approve: when the feature flag is on, promote the first passing
     // candidate immediately so earned stamps show artwork without waiting for
@@ -1220,6 +1209,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
         entry.canonical_location_key,
         entry.stamp_type,
         versionInserts,
+        asRead,
       );
     }
 
@@ -1240,7 +1230,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
         // expressed as a single derivation (split-clock guard).
         updated_at:   new Date(Date.now()).toISOString(),
       })
-      .eq("id", jobId);
+      .eq("id", jobId).neq("status", "archived"); // archived meanwhile: its lock had run out, and there is a newer job
 
     // Invalidate cache so next catalog lookup re-reads fresh status
     invalidateCatalogCache(entry.canonical_location_key, entry.stamp_type);
@@ -1260,7 +1250,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
       event:      "stamp.generation.failed",
       job_id:     jobId,
       catalog_id: catalogId,
-      error:      errorMsg,
+      error:      errorText(err),
     }));
 
     // Clean up any files that were successfully uploaded before the failure so
@@ -1273,7 +1263,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
             event:      "stamp.generation.orphan_cleanup_error",
             job_id:     jobId,
             catalog_id: catalogId,
-            error:      removeErr?.message,
+            error:      errorText(removeErr),
             paths:      uploadedStoragePaths,
           }));
           // Accumulate orphaned paths on the queue row across retries and
@@ -1293,7 +1283,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
           event:      "stamp.generation.orphan_cleanup_error",
           job_id:     jobId,
           catalog_id: catalogId,
-          error:      cleanupErrMsg,
+          error:      errorText(cleanupErr),
           paths:      uploadedStoragePaths,
         }));
         // Accumulate orphaned paths on the queue row across retries and
@@ -1314,7 +1304,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
         event:      "stamp.generation.permanent_error",
         job_id:     jobId,
         catalog_id: catalogId,
-        error:      errorMsg,
+        error:      errorText(err),
       }));
     } else {
       newStatus = newAttempts >= maxAttempts ? "retryable_failed" : "queued";
@@ -1332,7 +1322,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
         // expressed as a single derivation (split-clock guard).
         updated_at:   new Date(Date.now()).toISOString(),
       })
-      .eq("id", jobId);
+      .eq("id", jobId).neq("status", "archived");
 
     return { processed: false };
   }
@@ -1692,9 +1682,9 @@ export function startHealthMonitorLoop(
     // Resolved per tick, not once at start: a service client that only becomes
     // available after boot is still picked up, which is why this is not hoisted.
     const db = getServiceClient() as unknown as JobHealthWriter | null;
-    runHealthMonitorTick(log, queryStampWorkerHealth, Date.now, db).catch((e) =>
+    apiShutdown.job(() => runHealthMonitorTick(log, queryStampWorkerHealth, Date.now, db).catch((e) =>
       log.warn({ err: e?.message ?? String(e) }, "stamp worker health: periodic check failed"),
-    );
+    ));
   }, intervalMs);
   // Don't keep the process alive just for the monitor
   (_monitorInterval as any).unref?.();
@@ -1722,14 +1712,14 @@ export function startWorkerLoop(intervalMs = 30_000): void {
   }));
 
   // Run immediately on start, then on interval
-  runGenerationCycle().catch((e) =>
-    console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: e?.message }))
-  );
+  apiShutdown.job(() => runGenerationCycle().catch((e) =>
+    console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: errorText(e) }))
+  ));
 
   _workerInterval = setInterval(() => {
-    runGenerationCycle().catch((e) =>
-      console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: e?.message }))
-    );
+    apiShutdown.job(() => runGenerationCycle().catch((e) =>
+      console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: errorText(e) }))
+    ));
   }, intervalMs);
 }
 
@@ -1740,3 +1730,4 @@ export function stopWorkerLoop(): void {
     console.log(JSON.stringify({ event: "stamp.worker.stopped", worker_id: WORKER_ID }));
   }
 }
+import { publishCandidate, type StampAsRead } from "./publishCandidate.js";

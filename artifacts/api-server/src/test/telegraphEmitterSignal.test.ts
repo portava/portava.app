@@ -63,6 +63,7 @@ function memberClient(outcome: { data?: any[] | null; error?: { message: string 
     select: () => builder,
     eq: () => builder,
     is: () => builder,
+    maybeSingle: async () => ({ data: { thread_type: "direct" }, error: null }), // the only single row asked for: whose circle's chat this is (lib/circleSeat.ts)
     // Two-argument then: `await` calls then(resolve, reject), and a one-argument
     // shim turns a rejection into an unhandled one that kills the runner.
     then(resolve: (v: any) => void, reject?: (e: unknown) => void) {

@@ -10,9 +10,11 @@
  * coordinates. The display reads the `approximateLabel` from the server
  * payload when available.
  */
+import { tripSeenBy } from '../../lib/tripSeenBy.ts';
 import React from 'react';
 import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
+import { buddyServiceName } from '../../lib/buddyServices.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
 import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx';
@@ -33,7 +35,10 @@ import {
   Star,
   Stamp,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';
+import { color, radius, avatar } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { eventWhen } from '../../lib/eventDateTime.ts';
 import { MAP_LAYER_CONFIG } from '../../types/mapTypes.ts';
 import { AvatarImage, DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
 import type { MapEntity, MapEntityType, PassportCountryPayload } from '../../types/mapTypes.ts';
@@ -49,9 +54,9 @@ import {
   type MapObjectRef,
 } from '../../features/map/telemetry/mapTelemetry.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
-import { MapEntityActionRow } from './MapEntityActionRow.tsx';
+import { MapEntityActionRow } from './MapEntityActionRow.tsx'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
-import { openDirectThread } from '../../services/messaging.ts';
+import { openDirectThread } from '../../services/messaging.ts'; import { chatNotOpened } from '../../features/telegraph/sharing/chatNotOpened.ts';
 import {
   buddyCardPayload,
   eventCardPayload,
@@ -62,6 +67,7 @@ import {
   passportCardPayload,
   tripCardPayload,
 } from '../../types/mapCardPayloads.ts';
+import { dollarsText } from '../../lib/currencyDigits.ts';
 
 // ── §35 telemetry ─────────────────────────────────────────────────────────────
 //
@@ -161,15 +167,15 @@ function BuddyCard({
   // used to be `(entity.payload as BuddyProfile).categories.slice(0, 2)`, which
   // threw the moment `payload` became a MapObject and `categories` came back
   // undefined.
-  const cats = (p?.categories ?? []).slice(0, 2).join(' · ');
+  const cats = (p?.categories ?? []).slice(0, 2).map(buddyServiceName).join(' · ');
   const detailRoute = obj.interaction?.detailRoute ?? entity.detailRoute;
   return (
     <>
       <View style={s.topRow}>
         <View style={[s.iconCircle, { backgroundColor: cfg.color }]}>
           {p?.coverPhotoUrl
-            ? <DisplayMediaImage uri={p.coverPhotoUrl} width={46} height={46} style={s.iconImg} fallbackIcon={<Users size={20} color="#fff" />} fallbackBg={cfg.color} />
-            : <Users size={20} color="#fff" />}
+            ? <DisplayMediaImage uri={p.coverPhotoUrl} width={56} height={56} style={s.iconImg} fallbackIcon={<Users size={24} color="#fff" />} fallbackBg={cfg.color} />
+            : <Users size={24} color="#fff" />}
         </View>
         <View style={s.topText}>
           <Text style={s.primaryText} numberOfLines={1}>{obj.title}</Text>
@@ -179,7 +185,7 @@ function BuddyCard({
       <View style={s.chipRow}>
         {p?.averageRating != null && (
           <View style={s.chip}>
-            <Star size={10} color="#F59E0B" fill="#F59E0B" />
+            <Star size={14} color="#F59E0B" fill="#F59E0B" />
             <Text style={s.chipText}>
               {p.averageRating.toFixed(1)}{p.reviewCount != null ? ` (${p.reviewCount})` : ''}
             </Text>
@@ -187,23 +193,23 @@ function BuddyCard({
         )}
         {p?.city ? (
           <View style={s.chip}>
-            <MapPin size={10} color={color.mute} />
+            <MapPin size={14} color={color.mute} />
             <Text style={s.chipText} numberOfLines={1}>{p.city}</Text>
           </View>
         ) : null}
         {p?.hourlyRateUsd != null && (
           <View style={s.chip}>
-            <Text style={s.chipText}>${p.hourlyRateUsd}/hr</Text>
+            <Text style={s.chipText}>{dollarsText(p.hourlyRateUsd)}/hr</Text>
           </View>
         )}
       </View>
       {detailRoute ? (
         <Pressable
-          style={[s.cta, { backgroundColor: cfg.color }]}
+          style={({ pressed }) => [s.cta, pressed && s.pressed]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
           <Text style={s.ctaText}>View Buddy Profile</Text>
-          <ArrowRight size={15} color="#fff" />
+          <ArrowRight size={18} color="#fff" strokeWidth={2.4} />
         </Pressable>
       ) : null}
     </>
@@ -217,9 +223,7 @@ function EventCard({
 }: { entity: MapEntity; obj: MapObject; onClose: () => void }) {
   const cfg = MAP_LAYER_CONFIG.events;
   const p = eventCardPayload(obj);
-  const dateLabel = p?.startsAt
-    ? new Date(p.startsAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : null;
+  const dateLabel = p?.startsAt ? eventWhen(p.startsAt, p.timezone) : null;
   const detailRoute = obj.interaction?.detailRoute ?? entity.detailRoute;
   return (
     <>
@@ -227,10 +231,10 @@ function EventCard({
         <View style={[s.iconCircle, { backgroundColor: cfg.color }]}>
           <DisplayMediaImage
             uri={p?.coverUrl ?? null}
-            width={46}
-            height={46}
+            width={56}
+            height={56}
             style={s.iconImg}
-            fallbackIcon={<CalendarDays size={20} color="#fff" />}
+            fallbackIcon={<CalendarDays size={24} color="#fff" />}
             fallbackBg={cfg.color}
           />
         </View>
@@ -244,8 +248,8 @@ function EventCard({
       <View style={s.chipRow}>
         {dateLabel && (
           <View style={s.chip}>
-            <CalendarDays size={10} color={color.mute} />
-            <Text style={s.chipText} numberOfLines={1}>{dateLabel}</Text>
+            <CalendarDays size={14} color={color.mute} />
+            <Text style={s.chipText} numberOfLines={2}>{dateLabel}</Text>
           </View>
         )}
         {p?.hasStarted === true && (
@@ -256,11 +260,11 @@ function EventCard({
       </View>
       {detailRoute ? (
         <Pressable
-          style={[s.cta, { backgroundColor: cfg.color }]}
+          style={({ pressed }) => [s.cta, pressed && s.pressed]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
           <Text style={s.ctaText}>View Event</Text>
-          <ArrowRight size={15} color="#fff" />
+          <ArrowRight size={18} color="#fff" strokeWidth={2.4} />
         </Pressable>
       ) : null}
     </>
@@ -280,8 +284,8 @@ function GemCard({
       <View style={s.topRow}>
         <View style={[s.iconCircle, { backgroundColor: cfg.color }]}>
           {p?.thumbnailUrl
-            ? <DisplayMediaImage uri={p.thumbnailUrl} width={46} height={46} style={s.iconImg} fallbackIcon={<Sparkles size={20} color="#fff" />} fallbackBg={cfg.color} />
-            : <Sparkles size={20} color="#fff" />}
+            ? <DisplayMediaImage uri={p.thumbnailUrl} width={56} height={56} style={s.iconImg} fallbackIcon={<Sparkles size={24} color="#fff" />} fallbackBg={cfg.color} />
+            : <Sparkles size={24} color="#fff" />}
         </View>
         <View style={s.topText}>
           <Text style={s.primaryText} numberOfLines={1}>{obj.title}</Text>
@@ -295,11 +299,11 @@ function GemCard({
       </View>
       {detailRoute ? (
         <Pressable
-          style={[s.cta, { backgroundColor: cfg.color }]}
+          style={({ pressed }) => [s.cta, pressed && s.pressed]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
           <Text style={s.ctaText}>View Hidden Gem</Text>
-          <ArrowRight size={15} color="#fff" />
+          <ArrowRight size={18} color="#fff" strokeWidth={2.4} />
         </Pressable>
       ) : null}
     </>
@@ -315,8 +319,8 @@ function TripCard({
   const p = tripCardPayload(obj);
   const dateRange = [p?.startDate, p?.endDate]
     .filter((d): d is string => !!d)
-    .map((d) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
-    .join(' – ');
+    .map((d) => formatISODay(d, undefined, { month: 'short', day: 'numeric' }))
+    .join(' to ');
   const where = p?.destinationCity
     ? `${p.destinationCity}${p.destinationCountry ? `, ${p.destinationCountry}` : ''}`
     : null;
@@ -326,7 +330,7 @@ function TripCard({
       <View style={s.topRow}>
         <View style={[s.iconCircle, { backgroundColor: cfg.color }]}>
           {/* No cover image — `projectTrip` does not emit one. */}
-          <Plane size={20} color="#fff" />
+          <Plane size={24} color="#fff" />
         </View>
         <View style={s.topText}>
           <Text style={s.primaryText} numberOfLines={1}>{obj.title}</Text>
@@ -338,7 +342,7 @@ function TripCard({
       <View style={s.chipRow}>
         {dateRange ? (
           <View style={s.chip}>
-            <CalendarDays size={10} color={color.mute} />
+            <CalendarDays size={14} color={color.mute} />
             <Text style={s.chipText}>{dateRange}</Text>
           </View>
         ) : null}
@@ -347,17 +351,17 @@ function TripCard({
             payload the producer emits. */}
         {p?.visibility ? (
           <View style={s.chip}>
-            <Text style={s.chipText}>{p.visibility}</Text>
+            <Text style={s.chipText}>{tripSeenBy(p.visibility)}</Text>
           </View>
         ) : null}
       </View>
       {detailRoute ? (
         <Pressable
-          style={[s.cta, { backgroundColor: cfg.color }]}
+          style={({ pressed }) => [s.cta, pressed && s.pressed]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
           <Text style={s.ctaText}>View Trip</Text>
-          <ArrowRight size={15} color="#fff" />
+          <ArrowRight size={18} color="#fff" strokeWidth={2.4} />
         </Pressable>
       ) : null}
     </>
@@ -373,7 +377,7 @@ function FriendCard({ obj, onClose }: { obj: MapObject; onClose: () => void }) {
       <View style={s.topRow}>
         <View style={[s.avatarWrap, { borderColor: cfg.color }]}>
           {p?.avatarUrl
-            ? <AvatarImage uri={p.avatarUrl} user={{ displayName: obj.title }} size={44} style={s.avatarImg} bg={cfg.color} />
+            ? <AvatarImage uri={p.avatarUrl} user={{ displayName: obj.title }} size={46} style={s.avatarImg} bg={cfg.color} />
             : (
               <View style={[s.avatarFallback, { backgroundColor: cfg.color }]}>
                 <Heart size={16} color="#fff" />
@@ -390,11 +394,11 @@ function FriendCard({ obj, onClose }: { obj: MapObject; onClose: () => void }) {
         </View>
       </View>
       <View style={s.privacyNotice}>
-        <Text style={s.privacyText}>📍 Approximate location — area level only</Text>
+        <Text style={s.privacyText}>📍 Approximate location, area level only</Text>
       </View>
       {p ? (
         <Pressable
-          style={[s.cta, { backgroundColor: cfg.color }]}
+          style={({ pressed }) => [s.cta, pressed && s.pressed]}
           onPress={async () => {
             onClose();
             // Resolve the direct thread first — /messages/[id] takes a THREAD id, not a user id.
@@ -403,12 +407,12 @@ function FriendCard({ obj, onClose }: { obj: MapObject; onClose: () => void }) {
               // Defer past the sheet's close animation — see closeThenNavigate for why.
               setTimeout(() => router.push(`/messages/${res.data!.threadId}?threadType=direct&otherUserId=${encodeURIComponent(p.userId)}` as any), 320);
             } else {
-              Alert.alert('Could not open conversation', 'Please try again.');
+              Alert.alert('Could not open conversation', chatNotOpened(res));
             }
           }}
         >
           <Text style={s.ctaText}>Message</Text>
-          <ArrowRight size={15} color="#fff" />
+          <ArrowRight size={18} color="#fff" strokeWidth={2.4} />
         </Pressable>
       ) : null}
     </>
@@ -440,11 +444,11 @@ function GenericObjectCard({
       </View>
       {detailRoute ? (
         <Pressable
-          style={[s.cta, { backgroundColor: MAP_LAYER_CONFIG.places.color }]}
+          style={({ pressed }) => [s.cta, pressed && s.pressed]}
           onPress={() => openEntityDetail(entity, onClose, detailRoute)}
         >
           <Text style={s.ctaText}>View details</Text>
-          <ArrowRight size={15} color="#fff" />
+          <ArrowRight size={18} color="#fff" strokeWidth={2.4} />
         </Pressable>
       ) : null}
     </>
@@ -465,7 +469,6 @@ function discoveryPlaceOf(entity: MapEntity): DiscoveryPlace | null {
 // ── Place card body ────────────────────────────────────────────────────────────
 
 function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: DiscoveryPlace; onClose: () => void }) {
-  const cfg = MAP_LAYER_CONFIG.places;
   // attribution may be an array (canonical) or a single string/null (discovery).
   const attributionList: string[] = Array.isArray((place as any).attribution)
     ? (place as any).attribution as string[]
@@ -473,7 +476,7 @@ function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: Disco
   const detailRoute = entity.detailRoute ?? '/(tabs)/discovery';
 
   // Category fallback descriptor — used when no real cover image is available.
-  const fallbackDesc = getPlaceCategoryFallback(place.category);
+  const fallbackDesc = getPlaceCategoryFallback(place.category, place.type);
   // Use specific sub-type label (e.g. "café") if available, otherwise category.
   const typeLabel = (place.type ?? place.category).replace(/_/g, ' ');
   // When AI-generated, fetch FSQ independently — a real photo can override the AI candidate.
@@ -521,8 +524,8 @@ function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: Disco
         <View style={[s.iconCircle, { backgroundColor: fallbackDesc.color + '22' }]}>
           <DisplayMediaImage
             uri={resolvedPreview?.url ?? null}
-            width={46}
-            height={46}
+            width={56}
+            height={56}
             style={s.iconImg}
             resizeMode="cover"
             alt={placeImage.accessibilityLabel ?? place.name}
@@ -548,7 +551,7 @@ function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: Disco
         {/* Address or neighborhood on a chip */}
         {(place.address || (place as any).neighborhood) ? (
           <View style={s.chip}>
-            <MapPin size={10} color={color.mute} />
+            <MapPin size={14} color={color.mute} />
             <Text style={s.chipText} numberOfLines={1}>
               {(place as any).neighborhood ?? place.address}
             </Text>
@@ -556,7 +559,7 @@ function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: Disco
         ) : null}
         {place.rating != null && (
           <View style={s.chip}>
-            <Star size={10} color="#F59E0B" fill="#F59E0B" />
+            <Star size={14} color="#F59E0B" fill="#F59E0B" />
             <Text style={s.chipText}>{place.rating.toFixed(1)}</Text>
           </View>
         )}
@@ -583,11 +586,11 @@ function PlaceCard({ entity, place, onClose }: { entity: MapEntity; place: Disco
         <AiRepresentationLabel testID={`map-preview-ai-label-${place.id}`} />
       ) : null}
       <Pressable
-        style={[s.cta, { backgroundColor: cfg.color }]}
+        style={({ pressed }) => [s.cta, pressed && s.pressed]}
         onPress={() => openEntityDetail(entity, onClose, detailRoute)}
       >
         <Text style={s.ctaText}>View details</Text>
-        <ArrowRight size={15} color="#fff" />
+        <ArrowRight size={18} color="#fff" strokeWidth={2.4} />
       </Pressable>
     </>
   );
@@ -611,7 +614,7 @@ function StampCountryCardBody({
     <>
       <View style={s.topRow}>
         <View style={[s.iconCircle, { backgroundColor: cfg.color }]}>
-          <Stamp size={20} color="#fff" />
+          <Stamp size={24} color="#fff" />
         </View>
         <View style={s.topText}>
           <Text style={s.primaryText} numberOfLines={1}>{country}</Text>
@@ -622,14 +625,14 @@ function StampCountryCardBody({
       </View>
       <View style={s.chipRow}>
         <View style={s.chip}>
-          <Stamp size={10} color={cfg.color} />
+          <Stamp size={14} color={cfg.color} />
           <Text style={[s.chipText, { color: cfg.color }]}>
             {stampCount} {stampCount === 1 ? 'stamp' : 'stamps'}
           </Text>
         </View>
         {cities.length > 0 && (
           <View style={s.chip}>
-            <MapPin size={10} color={color.mute} />
+            <MapPin size={14} color={color.mute} />
             <Text style={s.chipText}>
               {cities.length} {cities.length === 1 ? 'city' : 'cities'}
             </Text>
@@ -637,11 +640,11 @@ function StampCountryCardBody({
         )}
       </View>
       <Pressable
-        style={[s.cta, { backgroundColor: cfg.color }]}
+        style={({ pressed }) => [s.cta, pressed && s.pressed]}
         onPress={() => openEntityDetail(entity, onClose, `/passport/country/${encodeURIComponent(country)}`)}
       >
         <Text style={s.ctaText}>View Stamps</Text>
-        <ArrowRight size={15} color="#fff" />
+        <ArrowRight size={18} color="#fff" strokeWidth={2.4} />
       </Pressable>
     </>
   );
@@ -684,7 +687,7 @@ export function MapEntityPreviewCard({
 
   return (
     <View style={s.card}>
-      <Pressable style={s.closeBtn} onPress={onClose} hitSlop={8}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" style={s.closeBtn} onPress={onClose} hitSlop={{ top: 10, bottom: 8, left: 8, right: 10 }}>
         <X size={16} color={color.mute} />
       </Pressable>
       {renderBody()}
@@ -697,151 +700,50 @@ export function MapEntityPreviewCard({
 
 const s = StyleSheet.create({
   card: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    bottom: 58,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.sm,
-    ...shadow.card,
-    elevation: 8,
+    position: 'absolute', left: 12, right: 12, bottom: 58, padding: 14, gap: 12,
+    borderRadius: corner.card, backgroundColor: brand.paper, ...mapChrome.float,
   },
-  closeBtn: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    zIndex: 2,
-    width: icon.s26, height: icon.s26,
-    borderRadius: icon.s26 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingRight: 30,
-  },
-  iconCircle: {
-    width: avatar.s46, height: avatar.s46,
-    borderRadius: avatar.s46 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  iconImg: {
-    width: avatar.s46, height: avatar.s46,
-    borderRadius: avatar.s46 / 2,
-  },
+  closeBtn: { position: 'absolute', top: 10, right: 10, zIndex: 2, width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center' },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingRight: 40 },
+  iconCircle: { width: avatar.s56, height: avatar.s56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 },
+  iconImg: { width: avatar.s56, height: avatar.s56, borderRadius: 18 },
   topText: {
     flex: 1,
     minWidth: 0,
   },
-  primaryText: {
-    ...t.bodyStrong,
-    fontSize: 15,
-    color: color.ink,
-  },
-  secondaryText: {
-    ...t.small,
-    fontSize: 12,
-    color: color.mute,
-    marginTop: 2,
-    textTransform: 'capitalize',
-  },
-  bodyText: {
-    ...t.body,
-    fontSize: 13,
-    color: color.mute,
-    lineHeight: 18,
-  },
+  primaryText: { ...voice.card, color: brand.ink },
+  secondaryText: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, marginTop: 2, textTransform: 'capitalize' },
+  bodyText: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
   },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: color.paper,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.pill,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    maxWidth: 200,
-  },
-  greenChip: {
-    backgroundColor: '#F0FDF4',
-    borderColor: '#BBF7D0',
-  },
-  waitlistChip: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
-  },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: 240, paddingHorizontal: 11, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: brand.soft },
+  greenChip: { backgroundColor: '#F0FDF4' },
+  waitlistChip: { backgroundColor: '#FFFBEB' },
   waitlistChipText: {
     color: '#92400E',
     textTransform: 'none',
   },
-  chipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: color.mute,
-    textTransform: 'capitalize',
-  },
-  cta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderRadius: radius.md,
-    paddingVertical: 10,
-  },
-  ctaText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
-  },
+  chipText: { fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.15, color: brand.ink, textTransform: 'capitalize' },
+  cta: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: radius.pill, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: brand.ink },
+  ctaText: { ...voice.button, color: brand.paper },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
   // Friend-specific
-  avatarWrap: {
+  avatarWrap: { width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2, borderWidth: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper, flexShrink: 0 },
+  avatarImg: {
     width: avatar.s46, height: avatar.s46,
     borderRadius: avatar.s46 / 2,
-    borderWidth: 2.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#fff',
-    flexShrink: 0,
-  },
-  avatarImg: {
-    width: avatar.s40, height: avatar.s40,
-    borderRadius: avatar.s40 / 2,
   },
   avatarFallback: {
-    width: avatar.s40, height: avatar.s40,
-    borderRadius: avatar.s40 / 2,
+    width: avatar.s46, height: avatar.s46,
+    borderRadius: avatar.s46 / 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  privacyNotice: {
-    backgroundColor: '#FFF7ED',
-    borderRadius: radius.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: '#FED7AA',
-  },
-  privacyText: {
-    fontSize: 11,
-    color: '#92400E',
-    fontWeight: '500',
-  },
+  privacyNotice: { backgroundColor: '#FFF7ED', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  privacyText: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: '#92400E', fontWeight: '600' },
   // Place attribution footer (canonical sources)
   placeAttributionRow: {
     marginTop: 4,
@@ -852,10 +754,5 @@ const s = StyleSheet.create({
     lineHeight: 24,
     textAlign: 'center',
   },
-  placeAttributionText: {
-    fontSize: 10,
-    color: color.faint,
-    fontStyle: 'italic',
-    lineHeight: 14,
-  },
+  placeAttributionText: { fontSize: 13, lineHeight: 17, color: brand.secondary },
 });

@@ -75,6 +75,8 @@ export interface PassportTelemetryTransportOptions {
   baseUrl: string;
   /** e.g. `freshToken` from services/apiToken.ts */
   getToken: () => Promise<string | null>;
+  /** Installed by the app for the lifetime of a single observed session. */
+  isCurrent?: () => boolean;
   /** Injected so this module imports nothing. Defaults to global fetch. */
   fetchImpl?: typeof fetch;
   /** Defaults to '/api/passport/telemetry'. */
@@ -157,6 +159,10 @@ export function createPassportTelemetryTransport(
   let droppedTotal = 0;
   let sentTotal = 0;
   let disposed = false;
+  function active() {
+    if (!disposed && opts.isCurrent?.() === false) dispose();
+    return !disposed;
+  }
   const droppedByReason: Partial<Record<PassportTelemetryDropReason, number>> = {};
 
   function drop(reason: PassportTelemetryDropReason, count: number): void {
@@ -190,6 +196,7 @@ export function createPassportTelemetryTransport(
 
   /** Put a failed batch back at the FRONT so ordering survives a retry. */
   function requeue(batch: PassportTelemetryWireEvent[]): void {
+    if (!active()) return;
     queue = batch.concat(queue);
     const overflow = queue.length - maxQueue;
     if (overflow > 0) {
@@ -206,6 +213,7 @@ export function createPassportTelemetryTransport(
     }
     let token: string | null = null;
     try { token = await opts.getToken(); } catch { token = null; }
+    if (!active()) return;
     if (!token) {
       // Signed out (or auth momentarily unavailable): keep the events, back off.
       consecutiveFailures += 1;
@@ -220,7 +228,7 @@ export function createPassportTelemetryTransport(
     let res: Response;
     try {
       res = await doFetch(`${baseUrl}${path}`, {
-        method: 'POST',
+        method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(body),
       });
@@ -229,6 +237,7 @@ export function createPassportTelemetryTransport(
       requeue(batch);
       return;
     }
+    if (!active()) return;
     if (res.ok) {
       consecutiveFailures = 0;
       sentTotal += batch.length;
@@ -253,7 +262,7 @@ export function createPassportTelemetryTransport(
   }
 
   async function flush(): Promise<void> {
-    if (disposed) return;
+    if (!active()) return;
     if (inFlight) { flushAgain = true; return; }
     cancelTimer();
     if (queue.length === 0) return;
@@ -281,7 +290,7 @@ export function createPassportTelemetryTransport(
 
   const sink: PassportTelemetrySink = (event) => {
     try {
-      if (disposed) return;
+      if (!active()) return;
       queue.push({
         name: event.type,
         ts: now(),

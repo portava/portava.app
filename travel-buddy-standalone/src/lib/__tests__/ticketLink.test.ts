@@ -114,14 +114,18 @@ describe('the screens use it', () => {
 
   it('the composer shows a link refusal at the link field, with a control that removes the link, on every save path', () => {
     // Each of the three saves (edit, the AI draft, create) takes the host to the step that holds the field.
-    const jumps = [...composer.matchAll(/setError\(res\.message \?\? '[^']+'\); if \(isTicketLinkRefusal\(res\.message\)\) setStep\('settings'\);/g)];
+    const jumps = [...composer.matchAll(/setError\(errorCopy\(res\.message, '[^']+', UNCONFIRMED_CHANGE\)\); if \(isTicketLinkRefusal\(res\.message\)\) setStep\('settings'\);/g)];
     assert.equal(jumps.length, 3, `expected the three save paths to lead to the link field, found ${jumps.length}`);
     const settings = composer.slice(composer.indexOf("{step === 'settings' && ("), composer.indexOf("{step === 'review' && ("));
     assert.match(settings, /\{isTicketLinkRefusal\(error\) && \(/, 'the refusal is not rendered in the step that holds the link field');
     assert.match(settings, /onPress=\{\(\) => \{ setPriceUrl\(''\); setPriceType\('free'\); setError\(null\); \}\}/, 'the refusal offers no way to remove the link');
     assert.match(settings, /<Text style=\{s\.linkRefusalText\}>\{error\}<\/Text>/, 'the server\'s own sentence is not what is shown');
     // …and it is not shown a second time as a general failure.
-    assert.match(composer, /\{error && !isTicketLinkRefusal\(error\) \? <Text style=\{s\.errorText\}>\{error\}<\/Text> : null\}/);
+    const endOfForm = composer.indexOf('</FormScrollView>');
+    const nav = composer.indexOf('<View style={s.nav}>', endOfForm);
+    assert.ok(endOfForm >= 0 && nav > endOfForm, 'the general alert needs a fixed area above navigation');
+    const alert = composer.slice(endOfForm, nav);
+    assert.match(alert, /\{error && !isTicketLinkRefusal\(error\) \? \(\s*<Text [^>]*accessibilityRole="alert"[^>]*style=\{s\.errorText\}>\{error\}<\/Text>\s*\) : null\}/);
   });
 
   it('the event screen opens the link only through openableTicketLink', () => {

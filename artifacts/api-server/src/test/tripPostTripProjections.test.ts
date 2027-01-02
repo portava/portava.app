@@ -108,7 +108,7 @@ describe("TripMemoryProjection — trip → Memory candidates (TR362, TR382)", (
 });
 
 describe("TripPassportProjection — trip → Passport (TR363)", () => {
-  it("countries and cities from the destination and the trip's stamps, de-duplicated; completion is the trip's recorded status", () => {
+  it("countries and cities from the destination and the trip's stamps, de-duplicated; a trip that is over adds only what its stamps name", () => {
     const p = buildTripPassportProjection(inputs({ stamps: [
       { id: "s1", definitionId: "d1", slug: "first_trip_completed", name: "First Trip", city: "paris", country: "France", earnedAt: "2026-09-15T20:00:00.000Z", revoked: false },
       { id: "s2", definitionId: "d2", slug: "international_voyager", name: "Voyager", city: "Lyon", country: "France", earnedAt: "2026-09-15T20:00:00.000Z", revoked: false },
@@ -119,11 +119,12 @@ describe("TripPassportProjection — trip → Passport (TR363)", () => {
     assert.deepEqual(p.countries, ["France"]);
     assert.deepEqual(p.cities, ["Paris", "Lyon"]);
     assert.deepEqual(p.stamps!.map((s) => s.slug), ["first_trip_completed", "international_voyager"]);
+    for (const stamps of [[], null]) { const none = buildTripPassportProjection(inputs({ stamps })); assert.deepEqual([none.completed, none.countries, none.cities], [true, [], []], "without a stamp the Passport adds no place"); assert.match(none.reading, /0 country\/ies and 0 city\/ies from the stamps/); }
   });
   it("an active trip has contributed nothing yet, and says so; unread stamps are null, not zero", () => {
     const p = buildTripPassportProjection(inputs({ trip: { ...inputs().trip, status: "active" }, stamps: null, unread: ["user_stamps"] }));
     assert.equal(p.completed, false);
-    assert.match(p.reading, /completion is not yet recorded/);
+    assert.match(p.reading, /^the trip is active, so nothing here is counted by the Passport/);
     assert.equal(p.stamps, null);
     assert.deepEqual(p.countries, ["France"]);
   });
@@ -160,6 +161,25 @@ describe("readPostTripInputs — kernel-era tables only under the gate; a failed
     assert.deepEqual(memory.candidates.map((c) => [c.id, c.realized?.memoryId ?? null]), [["plan:p1", "m1"], ["checkpoint:cp1", null], ["people", null], ["stamp:s1", null]]);
     assert.deepEqual(memory.unrecordedDonePlanIds, []);
     assert.deepEqual(memory.media, { memories: 1, items: 2 });
+  });
+  it("a trip that is over by its dates is over here too, in its own zone and without a stored 'completed' — the app shows this card then", async () => {
+    const completed = async (over: object, now: string) => {
+      const t = fixture(); Object.assign(t.trips[0]!, { status: "active", start_date: "2026-09-12", end_date: "2026-09-15", timezone: "Europe/Paris", ...over });
+      const client = makeClient(t) as any, from = client.from.bind(client); // the trip answers with the columns that were asked for, as the database does
+      client.from = (table: string) => {
+        const query = from(table), select = query.select.bind(query), one = query.maybeSingle?.bind(query); let asked: string[] = [];
+        query.select = (columns: string, ...more: unknown[]) => { asked = columns.split(",").map((c) => c.trim()); return select(columns, ...more); };
+        if (table === "trips") query.maybeSingle = async () => { const { data, ...rest } = await one(); return { ...rest, data: data && Object.fromEntries(asked.map((c) => [c, data[c]])) }; };
+        return query;
+      };
+      const r = await readPostTripInputs(client, TRIP_ID, OWNER_ID, { now: new Date(now) });
+      assert.ok(r.ok, JSON.stringify(r));
+      return buildTripPassportProjection(r.inputs).completed;
+    };
+    assert.equal(await completed({}, "2026-09-15T21:59:00.000Z"), false, "23:59 in Paris on the last day");
+    assert.equal(await completed({}, "2026-09-15T22:00:00.000Z"), true);
+    assert.equal(await completed({ status: "cancelled" }, "2026-09-20T12:00:00.000Z"), false);
+    assert.equal(await completed({ status: "completed" }, "2026-09-13T12:00:00.000Z"), true, "ended by hand before the last day");
   });
   it("with the gate off the kernel-era tables are not read and are named; a failing memories read is named and marks nothing realized", async () => {
     const off = fixture(); off.feature_flags = [];

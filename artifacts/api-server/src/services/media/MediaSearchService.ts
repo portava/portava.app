@@ -36,12 +36,8 @@
  *     mediaDedupWorker) but it is a NEAR-DUPLICATE collapser over one place's
  *     own uploads, not a cross-place similarity index, and pretending otherwise
  *     would be the worst kind of half-build.
- *   • RECALL IS BOUNDED BY THE SHARED LOADER'S PAGE. Structural criteria (city,
- *     category, place, trip, author) are pushed into the DB query; free text is
- *     applied in memory over the page that comes back. A caption word on the
- *     201st most recent matching post is not found. Widening that needs either a
- *     text index on `posts` or a search-side query — and a search-side query is
- *     exactly the fork this file refuses to make. Stated, not hidden.
+ *   • With Roam v2 enabled, every matching catalog batch crosses the same
+ *     eligibility and projection gates before caption matching.
  *
  * ── EMPTY MEANS EMPTY ────────────────────────────────────────────────────────
  * A search with NO criteria returns nothing. It must never degrade into "show
@@ -53,14 +49,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { visibleMediaPlaceIds } from "../../lib/media/mediaPlaceGovernance.js";
 import {
   loadEligibleCandidatesOrRefuse,
-  projectCandidatesProtected,
+  projectCandidatesProtected, matchesDisclosedCity,
   type ViewerResolved,
 } from "./MediaProjectionService.js";
-import { resolveExperience, type MediaExperienceProjection } from "./MediaExperienceResolver.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js";
+import { readVisibleMediaTrip, resolveExperience, type MediaExperienceProjection } from "./MediaExperienceResolver.js";
+import { afterKey, readWhole } from "../../lib/feedReads.js";
+import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { askOwners } from "../../lib/contentOwnerAccounts.js";
 import type { MediaCandidateRow, MediaProjection } from "../../lib/media/mediaProjection.js";
 import {
-  aggregateFreshness,
+  aggregateFreshness, observationTime, observationAge,
   countFresh,
   isFreshEnoughForLabel,
   type FreshnessState,
@@ -79,10 +76,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MAX_EXPERIENCES = 5;
 const DEFAULT_LIMIT = 40;
 const MAX_LIMIT = 60;
+export const mediaSearchPageSize = (limit?: number) => Math.min(MAX_LIMIT,Math.max(1,limit ?? DEFAULT_LIMIT));
 
 export type MediaSearchScope = "all" | "me" | "trip";
 
 export interface MediaSearchQuery {
+  /** Internal frozen membership. Set only after validating a signed search cursor. */
+  frozenIds?: string[];
+  onMatches?: (items: MediaProjection[]) => void;
   /** Free text. Matched post-projection; see the header. */
   q?: string | null;
   city?: string | null;
@@ -126,6 +127,7 @@ export interface MediaSearchGemResult {
 }
 
 export interface MediaSearchResults {
+  nextCursor?: string | null;
   generatedAt: string;
   /** The criteria that were actually applied. Empty ⇒ every result list is empty. */
   criteriaUsed: string[];
@@ -228,7 +230,7 @@ function rollUpPlaces(media: MediaProjection[], nowMs: number): MediaSearchPlace
   }
   const out: MediaSearchPlaceResult[] = [];
   for (const [placeId, items] of byPlace.entries()) {
-    const capturedAts = items.map((m) => m.capturedAt);
+    const capturedAts = items.map(observationTime);
     out.push({
       placeId,
       label: items.find((m) => m.placeLabel)?.placeLabel ?? null,
@@ -288,19 +290,33 @@ async function resolveGemResults(
 ): Promise<{ gems: MediaSearchGemResult[]; determined: boolean }> {
   if (placeIds.length === 0) return { gems: [], determined: true };
   try {
-    const { data, error } = await (sc as any)
-      .from("hidden_gems")
-      .select("id, name, status, sensitivity_level, submitted_by, canonical_place_id")
-      .in("canonical_place_id", placeIds.slice(0, MAX_LIMIT));
-    if (error || !Array.isArray(data)) return { gems: [], determined: false };
     const out: MediaSearchGemResult[] = [];
-    for (const g of data as any[]) {
-      if (!g?.id || !mayDiscloseGemIdentity(g, viewerId)) continue;
-      out.push({
-        gemId: String(g.id),
-        name: typeof g.name === "string" ? g.name : null,
-        placeId: String(g.canonical_place_id),
+    for (let start = 0; start < placeIds.length; start += MAX_LIMIT) {
+      const places = placeIds.slice(start, start + MAX_LIMIT);
+      const base = () => sc.from("hidden_gems")
+        .select("id, name, status, sensitivity_level, visibility, moderation_status, submitted_by, canonical_place_id:roam_gem_place_key", { count: "exact" })
+        .in("roam_gem_place_key", places);
+      const rows = await readWhole<{
+        id: string; name: string | null; status: string; sensitivity_level: string; visibility: string; moderation_status: string | null;
+        submitted_by: string | null; canonical_place_id: string;
+      }>(
+        (after, size) => afterKey(base().order("id").limit(size), "id", after),
+        row => row.id, { first: base },
+      );
+      if (!rows.ok) return { gems: [], determined: false };
+      if (!rows.value.length) continue;
+      // The Gems owner's current disclosure decision applies to both feed
+      // versions. Rolling back pagination must not make a private Gem public.
+      const { data, error } = await sc.rpc("roam_gem_ids", {
+        actor: viewerId, city_key: null, category_key: null, lat: null, lng: null,
+        wanted: rows.value.map(gem => gem.id),
       });
+      if (error || !Array.isArray(data)) return { gems: [], determined: false };
+      const visible = new Set(data), accounts = await askOwners(sc, viewerId, rows.value.flatMap(gem => gem.submitted_by ?? []), undefined, "gems beside a media search"); if (accounts.unreadable) return { gems: [], determined: false }; // the function above asks the account status alone, where no suspension and no ban stands
+      for (const gem of rows.value) {
+        if (visible.has(gem.id) && mayDiscloseGemIdentity(gem, viewerId) && (!gem.submitted_by || accounts.isOpen(gem.submitted_by)))
+          out.push({ gemId: gem.id, name: gem.name, placeId: gem.canonical_place_id });
+      }
     }
     return { gems: out, determined: true };
   } catch {
@@ -350,7 +366,8 @@ export async function searchMedia(
   // EMPTY MEANS EMPTY — a criteria-free search is not a browse surface.
   if (criteriaUsed.length === 0) return answer(emptyResults(nowMs));
   // `scope=trip` without a trip is not a criterion, it is a mistake.
-  if (scope === "trip" && !tripId) return answer(emptyResults(nowMs, criteriaUsed));
+  if ((scope === "trip" && !tripId) || (tripId && !await readVisibleMediaTrip(sc,viewer,tripId)))
+    return answer(emptyResults(nowMs, criteriaUsed));
   // §38 "near X" (census-media §24, MD288): the center is resolved BEFORE any media read.
   if (query.near) nearCtx = await openNearContext(sc, query.near);
   if (nearCtx?.report.refusal) return answer(emptyResults(nowMs, criteriaUsed));
@@ -365,26 +382,27 @@ export async function searchMedia(
     category,
     placeId,
     tripId,
-    postIds: mediaId ? [mediaId] : null,
-    limit: 200,
+    postIds: mediaId ? [mediaId] : query.frozenIds,
+    catalog: true, limit: 200,
     nowMs,
   });
   if (candidates.length === 0) return answer(emptyResults(nowMs, criteriaUsed));
 
   const captions = captionsById(candidates);
-  const projected = await projectCandidatesProtected(sc, viewer, candidates, nowMs);
+  let placesUnknown = false; const projected = await projectCandidatesProtected(sc, viewer, candidates, nowMs, () => { placesUnknown = true; });
 
-  let matched = projected;
+  let matched = projected.filter(p => matchesDisclosedCity(p, city) && (!placeId || p.placeId === placeId));
   if (q) {
     const needle = q.toLowerCase();
     matched = matched.filter((p) => haystack(p, captions.get(p.id) ?? null).includes(needle));
   }
   if (freshOnly) {
-    matched = matched.filter((p) => isFreshEnoughForLabel(nowMs - new Date(p.capturedAt).getTime()));
+    matched = matched.filter((p) => isFreshEnoughForLabel(observationAge(p, nowMs)));
   }
-  if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched);
+  if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched, placesUnknown);
   if (matched.length === 0) return answer(emptyResults(nowMs, criteriaUsed));
 
+  query.onMatches?.(matched);
   const media = matched.slice(0, limit);
   const places = rollUpPlaces(matched, nowMs);
   const people = rollUpPeople(matched);
@@ -402,8 +420,8 @@ export async function searchMedia(
   // state the rest of this change is removing. So the two are separated: a null
   // is skipped, a rejection marks the list undetermined.
   const matchedIds = new Set(matched.map((m) => m.id));
-  const experiences: MediaExperienceProjection[] = [];
-  for (const t of tripIdsOf(candidates, matchedIds).slice(0, MAX_EXPERIENCES)) {
+  const experiences: MediaExperienceProjection[] = [], named = await tripsNamedInSearch(sc, viewer, tripIdsOf(candidates, matchedIds)); if (named === null) undetermined.push("experiences");
+  for (const t of (named ?? []).slice(0, MAX_EXPERIENCES)) {
     let exp: MediaExperienceProjection | null = null;
     try {
       exp = await resolveExperience(sc, viewer, t, nowMs);
@@ -496,19 +514,19 @@ export async function searchCanonicalEventsAndTrips(
 
   const candidates = async (table: "events" | "trips"): Promise<string[] | null> => {
     try {
+      // A trip is found by name by those who are on it, and by others only when
+      // its organizer lets it be found: the rule of the trip search in Discover
+      // (findableTripIds, end of file).
+      if (table === "trips") return await findableTripIds(sc, viewer, `%${term}%`, new Date(nowMs));
       const { data, error } =
-        table === "events"
-          ? await (sc as any)
-              .from("events")
-              .select("id")
-              .not("state", "in", '("draft","cancelled","archived")')
-              .ilike("title", `%${term}%`)
-              .limit(CANONICAL_CANDIDATE_LIMIT)
-          : await (sc as any)
-              .from("trips")
-              .select("id")
-              .ilike("title", `%${term}%`)
-              .limit(CANONICAL_CANDIDATE_LIMIT);
+        await (sc as any)
+          .from("events")
+          .select("id")
+          .not("state", "in", '("draft","cancelled","archived")')
+          .ilike("title", `%${term}%`)
+          .limit(CANONICAL_CANDIDATE_LIMIT);
+
+      // Not read is "undetermined" and never "none"; the caller says so.
       if (error || !Array.isArray(data)) return null;
       return (data as any[])
         .map((r) => (typeof r?.id === "string" ? r.id : null))
@@ -813,9 +831,9 @@ function isWithin(ctx: NearContext, at: { lat: number; lng: number }): boolean {
 async function keepWithinRadius(
   sc: SupabaseClient,
   ctx: NearContext,
-  items: MediaProjection[],
+  items: MediaProjection[], placesUnknown: boolean, // the gem check did not run, so every place was withheld: that is not "nothing near"
 ): Promise<MediaProjection[]> {
-  if (!ctx.center || items.length === 0) return [];
+  if (!ctx.center || items.length === 0) return []; if (placesUnknown) throw new MediaSearchNearUnavailableError("places", "whether these places may be named could not be checked");
   const positions = await mapPositions(sc, items.map((m) => m.placeId), ctx.zones);
   return items.filter((m) => {
     const at = m.placeId ? positions.get(m.placeId) : undefined;
@@ -966,6 +984,9 @@ export async function searchMediaVisual(
 
   const stageOn = await (deps.stageEnabled ?? isMediaVisionStageEnabled)(sc);
   if (!stageOn) return refuse("stage_off", null);
+  if (query.tripId && !await readVisibleMediaTrip(sc,viewer,query.tripId)) {
+    return {...emptyResults(nowMs,declaredCriteria(query)),near:null,visual:null};
+  }
   const provider = deps.provider ?? getMediaVisionProvider();
 
   if (seed) return searchLookingLike(sc, viewer, query, seed, criteria, provider, nowMs, refuse);
@@ -1040,18 +1061,18 @@ async function searchLookingLike(
     placeId: typeof query.placeId === "string" && UUID_RE.test(query.placeId) ? query.placeId : null,
     tripId,
     postIds: similar.value.ids,
-    limit: 200,
+    catalog: true, limit: 200,
     nowMs,
   });
   const captions = captionsById(candidates);
-  let matched = await projectCandidatesProtected(sc, viewer, candidates, nowMs);
+  let placesUnknown = false; let matched = (await projectCandidatesProtected(sc, viewer, candidates, nowMs, () => { placesUnknown = true; })).filter(p => matchesDisclosedCity(p, query.city) && (!query.placeId || p.placeId === query.placeId));
   const q = normalizeSearchTerm(query.q);
   if (q) {
     const needle = q.toLowerCase();
     matched = matched.filter((p) => haystack(p, captions.get(p.id) ?? null).includes(needle));
   }
-  if (query.freshOnly === true) matched = matched.filter((p) => isFreshEnoughForLabel(nowMs - new Date(p.capturedAt).getTime()));
-  if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched);
+  if (query.freshOnly === true) matched = matched.filter((p) => isFreshEnoughForLabel(observationAge(p, nowMs)));
+  if (nearCtx) matched = await keepWithinRadius(sc, nearCtx, matched, placesUnknown);
   // The index's order is the answer's order: closest first. The seed is not its own neighbour.
   const rank = new Map(similar.value.ids.map((id, i) => [id, i] as const));
   matched = matched
@@ -1099,3 +1120,67 @@ import {
   type MediaVisionProvider,
 } from "../../lib/media/vendors/mediaVisionProvider.js";
 import { isMediaVisionStageEnabled } from "../../lib/media/vendors/mediaVendorStages.js";
+
+// ── Which trips a search by name may find ────────────────────────────────────
+// Appended at the foot so every cited line keeps its number.
+import { fetchBlockedSet } from "../../lib/blocks.js";
+import { loadViewerTripIds } from "../../lib/mediaEligibility.js";
+import { fetchAgeRestrictedSet } from "../../lib/inputAssistance/searchCandidates.js";
+import { TRIP_DISCOVERY_EXCLUDED_STATUSES, currentTripPage } from "../../domain/trips/contracts/tripDiscoveryProjection.js";
+
+/**
+ * Trips whose title matches: first the reader's own, whatever their state, then
+ * those an organizer lets be found. For the second kind this is the predicate of
+ * the trip search in Discover (lib/inputAssistance/searchCandidates.ts
+ * searchTrips): public, shown in Discover, neither a draft nor over, and not of
+ * an organizer behind a block or with an age restriction. The account of the
+ * organizer is asked with the trip itself (readVisibleMediaTrip).
+ *
+ * Null when any of it could not be read: the caller answers "undetermined".
+ */
+async function findableTripIds(sc: SupabaseClient, viewer: ViewerResolved, pattern: string, now: Date): Promise<string[] | null> {
+  const own: string[] = [];
+  const mine = [...await loadViewerTripIds(sc, viewer.viewerId)]; // `viewer` carries them for the following feed only
+  for (let i = 0; i < mine.length && own.length < CANONICAL_CANDIDATE_LIMIT; i += 100) {
+    const { data, error } = await sc.from("trips").select("id").in("id", mine.slice(i, i + 100)).ilike("title", pattern).limit(CANONICAL_CANDIDATE_LIMIT);
+    if (error || !Array.isArray(data)) return null;
+    own.push(...data.map((t) => t.id));
+  }
+
+  const [found, blocked, ageRestricted] = await Promise.all([
+    currentTripPage(
+      sc.from("trips").select("id, owner_id, status, end_date, timezone")
+        .ilike("title", pattern)
+        .eq("visibility", "public")
+        .eq("show_in_discovery", true)
+        .not("status", "in", `(${TRIP_DISCOVERY_EXCLUDED_STATUSES.map((s) => `"${s}"`).join(",")})`)
+        .order("created_at", { ascending: false }),
+      0, CANONICAL_CANDIDATE_LIMIT, now,
+    ),
+    fetchBlockedSet(sc, viewer.viewerId),
+    fetchAgeRestrictedSet(sc),
+  ]);
+  if (found.error || !found.data || blocked === null || ageRestricted === null) return null;
+  const others = found.data.filter((t) => t.owner_id && !blocked.has(t.owner_id) && !ageRestricted.has(t.owner_id)).map((t) => String(t.id));
+  return [...new Set([...own, ...others])].filter((id) => UUID_RE.test(id));
+}
+
+/**
+ * Of the trips that found photos belong to, those the search names beside them: the reader's own, and those that are
+ * shown in Discover. "Discover and search do not show it" is what the switch says in the app, and the photo is found
+ * without its trip. Whether the reader may open the trip is asked after this (resolveExperience).
+ *
+ * Null when it could not be read: the caller answers "undetermined".
+ */
+async function tripsNamedInSearch(sc: SupabaseClient, viewer: ViewerResolved, tripIds: string[]): Promise<string[] | null> {
+  if (tripIds.length === 0) return [];
+  try {
+    const named = new Set(await loadViewerTripIds(sc, viewer.viewerId)), others = tripIds.filter((id) => !named.has(id));
+    for (let i = 0; i < others.length; i += 100) {
+      const { data, error } = await sc.from("trips").select("id").in("id", others.slice(i, i + 100)).eq("show_in_discovery", true);
+      if (error || !Array.isArray(data)) return null;
+      for (const t of data) named.add(t.id);
+    }
+    return tripIds.filter((id) => named.has(id));
+  } catch { return null; }
+}

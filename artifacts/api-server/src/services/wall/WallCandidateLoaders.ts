@@ -41,12 +41,14 @@ import { isPostPublished, decidePostReadable } from "../../lib/postVisibility.js
 import { loadViewerTripIds } from "../../lib/mediaEligibility.js";
 import {
   resolveViewer,
+  type ViewerResolved,
   loadEligibleCandidates,
+  loadEligibleCandidatesOrRefuse,
   projectCandidatesProtected,
 } from "../media/MediaProjectionService.js";
 import { type MediaCandidateRow } from "../../lib/media/mediaProjection.js";
 import { areSharedMomentsEnabled } from "../../lib/places/sharedMoments.js";
-import { fetchBlockedSet } from "../../lib/blocks.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js";
 import { isWallRabEnabled } from "./wallRabGate.js";
 import { checkBookingKycGate, MARKET_DECIDED_LATER } from "../../lib/rentBuddyKycGate.js";
 // The ONE booking-creation gate (audit RAB-1/RAB-2). The RAB opportunity
@@ -56,15 +58,15 @@ import { enforceBookingCreationGates, deriveServiceCountry } from "../../routes/
 import { logger as rootLogger } from "../../lib/logger.js";
 
 import { readWholeFollowGraph } from "./wallFollowGraph.js";
+import { readByIds, readFirstByIds, type Page } from "../../lib/idParts.js";
 
-function chunks<T>(items: T[], size = 500): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
-}
-function newest(rows: any[], limit: number): any[] {
-  return rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || String(b.id).localeCompare(String(a.id))).slice(0, limit);
-}
+/** The newest `limit` rows: of every part of the followed people, and of the
+ *  parts together. 500 of their ids in one read, as it was, are too long for its
+ *  address (lib/idParts.ts). */
+const newest = (limit: number): Page => ({
+  order: [{ column: "created_at", ascending: false }, { column: "id", ascending: false }],
+  limit,
+});
 
 const logger = rootLogger.child({ svc: "wallCandidateLoaders" });
 
@@ -124,6 +126,7 @@ export interface LoaderOptions {
    * exclusive with `snapshotAtIso`: For You sets the snapshot, Following sets this.
    */
   followingCursorPublishedAt?: string;
+  wanted?: string[]; /** The caller has read that the capability is on. Without it, a switch that cannot be read is an empty list. */ switchedOn?: true;
 }
 
 /** The effective created-at ceiling for a loader: the For You snapshot freeze, or
@@ -172,23 +175,23 @@ interface AuthorProfile {
   accountStatus: string | null;
 }
 
-/** Profile status is authorization evidence. Missing/unreadable evidence is
- * not an active author; callers omit affected candidates and report degradation. */
-async function batchProfiles(sc: any, ids: string[]): Promise<Map<string, AuthorProfile> & { failed: boolean }> {
+/** Profile status is authorization evidence, and so is a suspension or a ban, which account_status never holds ("restricted" here). Missing/unreadable
+ * evidence is not an active author; callers omit affected candidates and report degradation. */
+async function batchProfiles(sc: any, ids: string[], viewerId: string): Promise<Map<string, AuthorProfile> & { failed: boolean }> {
   const out = Object.assign(new Map<string, AuthorProfile>(), { failed: false });
   const unique = [...new Set(ids)].filter(Boolean);
   if (unique.length === 0) return out;
   try {
-    const pages = await Promise.all(chunks(unique).map(async (ids) => rowsOrThrow(
-      await sc.from("profiles").select("id, display_name, username, avatar_url, account_status").in("id", ids),
-    )));
-    const rows = pages.flat();
-    for (const p of rows) {
+    // Every author, in as many reads as their ids need.
+    const rows = rowsOrThrow(await readByIds(unique, (part) => sc
+      .from("profiles").select("id, display_name, username, avatar_url, account_status").in("id", part),
+    )); const [named, accounts] = rows.length ? await Promise.all([nameVisibilitySet(sc, unique), refusedOwners(sc, viewerId, unique, logger, "wall")]) : [new Set<string>(), new Map<string, OwnerRefusal>()]; // the name only of somebody who shows it; of the others the handle
+    for (const row of rows) { const p = sanitizeIdentity(row, named, viewerId), refusal = accounts.get(String(p.id));
       out.set(String(p.id), {
         displayName: String(p.display_name ?? p.username ?? "Traveler"),
         handle: p.username ?? null,
         avatarUrl: p.avatar_url ?? null,
-        accountStatus: typeof p.account_status === 'string' ? p.account_status : null,
+        accountStatus: refusal === "owner_unreadable" || typeof p.account_status !== 'string' ? null : refusal && p.account_status === 'active' ? 'restricted' : p.account_status,
       });
     }
   } catch (err) {
@@ -207,7 +210,7 @@ async function batchPlaces(sc: any, ids: string[]): Promise<Map<string, PublicPl
   if (unique.length === 0) return out;
   try {
     const rows = rowsOrThrow(
-      await sc.from("places").select("id, name, city, country_code").in("id", unique.slice(0, 500)),
+      await readByIds(unique, (part) => sc.from("places").select("id, name, city, country_code").in("id", part)),
     );
     for (const pl of rows) {
       out.set(String(pl.id), {
@@ -248,11 +251,11 @@ async function loadCapturedAtByEntity(
   if (!sc || unique.length === 0) return out;
   try {
     const rows = rowsOrThrow(
-      await sc
+      await readByIds(unique, (part) => sc
         .from("media_attachments")
         .select("entity_id, is_cover, position, media_assets(captured_at)")
         .eq("entity_type", entityType)
-        .in("entity_id", unique.slice(0, 500)),
+        .in("entity_id", part)),
     );
     // Best attachment per entity: cover wins, else lowest position. Only an
     // attachment whose asset actually carries a captured_at contributes.
@@ -381,7 +384,7 @@ export async function loadPostcardCandidates(
   opts: LoaderOptions = {},
 ): Promise<LoadedWallCandidates> {
   const followed = [...viewer.followedCreatorIds];
-  if (followed.length === 0) return emptyLoaded(); // no in-graph postcards to show
+  if (!opts.wanted && followed.length === 0) return emptyLoaded();
 
   const horizon = loaderHorizon(opts);
 
@@ -392,16 +395,16 @@ export async function loadPostcardCandidates(
   // keyed by the postcard entity id, not the post id (spec §16).
   const postcardIdByPostId = new Map<string, string>();
   try {
-    const pages = await Promise.all(chunks(followed).map(async (authors) => {
-      let dq = sc.from("passport_postcards")
+    // Every followed author is queried; the visible page remains bounded. Their
+    // ids do not all fit into one address: each part gives its own newest rows,
+    // and the newest of all are among them (lib/idParts.ts).
+    const rows = rowsOrThrow(await readFirstByIds(opts.wanted ?? followed, (keys) => {
+      const dq = sc.from("passport_postcards")
         .select("id, post_id, user_id, status, deleted_at, created_at")
-        .in("user_id", authors).eq("status", "active")
-        .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(LOADER_FETCH);
-      if (horizon) dq = dq.lte("created_at", horizon);
-      return rowsOrThrow(await dq);
-    }));
-    // Every followed author is queried; the visible page remains bounded.
-    const rows = newest(pages.flat(), LOADER_FETCH);
+        .in(opts.wanted ? "post_id" : "user_id", keys).eq("status", "active");
+      return horizon ? dq.lte("created_at", horizon) : dq;
+    }, newest(LOADER_FETCH)));
+
     // Re-checked in memory (status + tombstone) so a row fed past the query
     // filter cannot resurrect a hidden/reported/deleted postcard on the Wall.
     for (const r of rows) {
@@ -436,9 +439,9 @@ export async function loadPostcardCandidates(
     if (horizon) q = q.lte("created_at", horizon);
     // In-memory guards, independent of the query filters: the row must be one
     // a live postcard points at (the discriminator) and must be published.
-    rows = rowsOrThrow(await q).filter(
-      (r) => r && postcardPostIds.has(String(r.id)) && viewer.followedCreatorIds.has(String(r.author_id)) && isPostPublished(r),
-    );
+    rows = (await withPlaceWords<any>(sc, rowsOrThrow(await q).filter(
+      (r) => r && postcardPostIds.has(String(r.id)) && ((mode === "following" && opts.wanted?.includes(String(r.id))) || viewer.followedCreatorIds.has(String(r.author_id))) && isPostPublished(r),
+    ), viewer.viewerId)).map((r) => postRowForViewer(r, viewer.viewerId)); // a hidden place: no place from here on
   } catch (err) {
     logger.warn({ err }, "postcard candidate read failed — degrading to no postcards");
     return failedLoad();
@@ -480,9 +483,9 @@ export async function loadPostcardCandidates(
     [...postcardIdByPostId.values()],
   );
 
-  const [profiles, places] = await Promise.all([
-    batchProfiles(sc, authorIds),
-    batchPlaces(sc, placeIds),
+  const [profiles, places, nearGem] = await Promise.all([
+    batchProfiles(sc, authorIds, viewer.viewerId),
+    batchPlaces(sc, placeIds), gemPlaceTest(sc, placeIds),
   ]);
 
   const out = emptyLoaded();
@@ -508,7 +511,7 @@ export async function loadPostcardCandidates(
       // instant it was captured carries one clock, not two (spec §16).
       experienceAt: capturedAt && capturedAt !== publishedAt ? capturedAt : undefined,
       text: r.content ?? null,
-      place: withPostPlaceMark(placeRef, r), // census-media §43: the same ref, marked (never serialised) when the owner's mode withholds the place
+      place: withPostPlaceMark(placeRef, r, nearGem(placeRef?.placeId)), // census-media §43: the same ref, marked (never serialised) when the owner's mode withholds the place, or it is near a hidden gem
       actor: actorFrom(prof, authorId),
       media: media.length > 0 ? media : undefined,
       authorAccountStatus: prof.accountStatus,
@@ -521,7 +524,7 @@ export async function loadPostcardCandidates(
       saveCount: Number(r.save_count ?? 0),
       isFirstImpression: true,
     });
-    if (placeRef) out.placeByObject.set(id, withPostPlaceMark(placeRef, r)!); // census-media §43: marked as above
+    if (placeRef) out.placeByObject.set(id, withPostPlaceMark(placeRef, r, nearGem(placeRef.placeId))!); // census-media §43: marked as above
   }
   if (profiles.failed) out.failed = true;
   return out;
@@ -547,13 +550,19 @@ export async function loadVideoMediaCandidates(
   sc: any,
   viewerId: string,
   opts: LoaderOptions = {},
+  scanViewer?: ViewerResolved,
 ): Promise<LoadedWallCandidates> {
   try {
-    const resolved = await resolveViewer(sc, viewerId, { needFollows: true });
-    if (resolved.followedCreatorIds.size === 0) return emptyLoaded();
+    const resolved = scanViewer?.viewerId === viewerId
+      ? { ...scanViewer }
+      : await resolveViewer(sc, viewerId, { needFollows: true });
+    if (!opts.wanted && resolved.followedCreatorIds.size === 0) return emptyLoaded();
 
-    const fetched: MediaCandidateRow[] = await loadEligibleCandidates(sc, resolved, {
-      feedType: "following",
+    // A catalog read must distinguish an unavailable source from an empty one
+    // before it can freeze a ranking or advance a cursor.
+    const load = opts.wanted ? loadEligibleCandidatesOrRefuse : loadEligibleCandidates;
+    const fetched: MediaCandidateRow[] = await load(sc, resolved, {
+      feedType: "following", postIds: opts.wanted, catalog: Boolean(opts.wanted),
       limit: LOADER_FETCH,
     });
     // Apply the loader horizon (For You freeze or Following slide): drop media
@@ -674,22 +683,22 @@ export async function loadSharedMomentCandidates(
   opts: LoaderOptions = {},
 ): Promise<LoadedWallCandidates> {
   try {
-    if (!(await areSharedMomentsEnabled(sc))) return emptyLoaded();
+    if (!opts.switchedOn && !(await areSharedMomentsEnabled(sc))) return emptyLoaded();
   } catch {
     return emptyLoaded(); // fail-closed
   }
 
   let memberships: any[] = [];
   try {
-    memberships = rowsOrThrow(
-      await sc
+    let membershipQuery = sc
         .from("shared_moment_memberships")
         .select("role, status, shared_moments(*)")
         .eq("user_id", viewerId)
         .eq("status", "accepted")
         .order("updated_at", { ascending: false })
-        .limit(LOADER_FETCH),
-    );
+        .limit(LOADER_FETCH);
+    if (opts.wanted) membershipQuery = membershipQuery.in("moment_id", opts.wanted);
+    memberships = rowsOrThrow(await membershipQuery);
   } catch (err) {
     logger.warn({ err }, "shared moment membership read failed — degrading to no moments");
     return failedLoad();
@@ -737,13 +746,13 @@ export async function loadSharedMomentCandidates(
   }
 
   const participantIds = [...membersByMoment.values()].flat();
-  const [profiles, places, capturedByMomentId] = await Promise.all([
-    batchProfiles(sc, [...ownerIds, ...participantIds]),
+  const [profiles, places, capturedByMomentId, nearGem] = await Promise.all([
+    batchProfiles(sc, [...ownerIds, ...participantIds], viewerId),
     batchPlaces(sc, placeIds),
     // Experience time (spec §16): a Shared Moment is a "discovered social memory"
     // — its media's capture instant is exactly the "happened" clock, read through
     // the canonical attachment layer keyed by the moment entity id.
-    loadCapturedAtByEntity(sc, "shared_moment", momentIds),
+    loadCapturedAtByEntity(sc, "shared_moment", momentIds), gemPlaceTest(sc, placeIds),
   ]);
 
   const out = emptyLoaded();
@@ -752,7 +761,7 @@ export async function loadSharedMomentCandidates(
     const ownerId = String(m.owner_id);
     const ownerProfile = profiles.get(ownerId);
     if (!ownerProfile?.accountStatus) { out.failed = true; continue; }
-    const placeRef = m.place_id ? places.get(String(m.place_id)) ?? null : null;
+    const placeRef = withPostPlaceMark(m.place_id ? places.get(String(m.place_id)) ?? null : null, { author_id: ownerId }, nearGem(m.place_id)); // near a hidden gem the accepted members do not get the place, as with a post; its owner does
     const participants = (membersByMoment.get(id) ?? [])
       .filter(uid => profiles.get(uid)?.accountStatus === 'active')
       .map((uid) => actorFrom(profiles.get(uid), uid))
@@ -1009,7 +1018,7 @@ export async function loadContextualOpportunityCandidates(
       logger.warn({ err: error }, "opportunity: buddy read rejected — no opportunities");
       return failedLoad();
     }
-    rows = (data as any[]) ?? [];
+    rows = await onlySuggestable(sc, viewer.viewerId, (data as any[]) ?? [], (one) => ({ type: "buddy", personId: one?.user_id }));
   } catch (err) {
     logger.warn({ err }, "opportunity: buddy read failed — no opportunities");
     return failedLoad();
@@ -1034,7 +1043,7 @@ export async function loadContextualOpportunityCandidates(
     if (row.risk_hold === true) continue;
     if (String(row.user_id) === viewer.viewerId) continue; // never surface self
     // "I'm Around" has a horizon; an expired horizon is not live (spec §4/§19).
-    if (typeof row.available_now_until === "string" && row.available_now_until <= nowIso) continue;
+    if (!isAvailableNow(row, Date.parse(nowIso))) continue;
     // For You freeze horizon (§28), mirroring the other loaders.
     if (!withinSnapshot(row.updated_at, opts.snapshotAtIso)) continue;
 
@@ -1084,7 +1093,7 @@ export async function loadContextualOpportunityCandidates(
 
   // Person identity from profiles (primary); the buddy row's display_name is
   // only a fallback so the Wall never shows a blank byline.
-  const profiles = await batchProfiles(sc, admitted.map((m) => String(m.row.user_id)));
+  const profiles = await batchProfiles(sc, admitted.map((m) => String(m.row.user_id)), viewer.viewerId);
 
   const out = emptyLoaded();
   for (const m of admitted) {
@@ -1277,12 +1286,12 @@ export async function loadQuickMediaRow(
   const sinceIso = new Date(nowMs - QUICK_MEDIA_WINDOW_MS).toISOString();
   let assets: any[] = [];
   try {
-    const pages = await Promise.all(chunks(owners).map(async (ownerIds) => rowsOrThrow(await sc
+    const recent = rowsOrThrow(await readFirstByIds(owners, (ownerIds) => sc
       .from("media_assets")
       .select("id, owner_user_id, storage_bucket, storage_path, public_url, media_type, thumbnail_path, thumbnail_url, width, height, duration_ms, moderation_status, processing_status, visibility, created_at")
-      .in("owner_user_id", ownerIds).gte("created_at", sinceIso).eq("processing_status", "ready")
-      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(200))));
-    assets = newest(pages.flat(), 200).filter((r) => quickMediaAssetServable(r, nowMs) && owners.includes(String(r.owner_user_id)));
+      .in("owner_user_id", ownerIds).gte("created_at", sinceIso).eq("processing_status", "ready"),
+    newest(200)));
+    assets = recent.filter((r) => quickMediaAssetServable(r, nowMs) && owners.includes(String(r.owner_user_id)));
   } catch (err) {
     logger.warn({ err }, "quick media: media_assets read failed — degrading to empty row");
     return { items: [], failed: true };
@@ -1295,12 +1304,12 @@ export async function loadQuickMediaRow(
   const postIdByAsset = new Map<string, string>(); const postcardLinks: Array<{ aid: string; postcardId: string }> = []; // census-wall §17
   try {
     const attachments = rowsOrThrow(
-      await sc
+      await readByIds(assetIds, (part) => sc
         .from("media_attachments")
         .select("media_asset_id, entity_type, entity_id")
-        .in("media_asset_id", assetIds.slice(0, 500))
+        .in("media_asset_id", part)
         .in("entity_type", ["post", "postcard"]),
-    );
+    ));
     for (const att of attachments) {
       const aid = String(att.media_asset_id);
       if (att.entity_type === "postcard") { if (att.entity_id) postcardLinks.push({ aid, postcardId: String(att.entity_id) }); } else if (!postIdByAsset.has(aid) && att.entity_id) postIdByAsset.set(aid, String(att.entity_id)); // census-wall §17: a postcard link names a passport_postcards id, not a post (was: if (!postIdByAsset.has(aid) && att.entity_id) postIdByAsset.set(aid, String(att.entity_id));)
@@ -1313,10 +1322,10 @@ export async function loadQuickMediaRow(
     try {
       const paths = [...new Set(unresolved.map((a) => String(a.storage_path)))];
       const pmRows = rowsOrThrow(
-        await sc
+        await readByIds(paths, (part) => sc
           .from("post_media")
           .select("post_id, storage_path, moderation_status, processing_status")
-          .in("storage_path", paths.slice(0, 500)),
+          .in("storage_path", part)),
       );
       const postByPath = new Map<string, string>();
       for (const pm of pmRows) {
@@ -1340,10 +1349,10 @@ export async function loadQuickMediaRow(
   const postIds = [...new Set([...postIdByAsset.values()])];
   const posts = new Map<string, any>();
   try {
-    const { data, error } = await sc
+    const { data, error } = await readByIds(postIds, (part) => sc
       .from("posts")
       .select("id, author_id, visibility, status, post_status, trip_id")
-      .in("id", postIds.slice(0, 500));
+      .in("id", part));
     if (error) throw error;
     for (const p of (data as any[]) ?? []) posts.set(String(p.id), p);
   } catch (err) {
@@ -1362,7 +1371,7 @@ export async function loadQuickMediaRow(
   }
 
   // 6. Owner profiles (display + account status).
-  const profiles = await batchProfiles(sc, publishedAssets.map((a) => String(a.owner_user_id)));
+  const profiles = await batchProfiles(sc, publishedAssets.map((a) => String(a.owner_user_id)), viewerId);
 
   const out: QuickMediaItem[] = [];
   for (const a of publishedAssets) {
@@ -1446,7 +1455,7 @@ async function resolvePostcardLinksToPosts(
   try {
     const ids = [...new Set(pending.map((l) => l.postcardId))];
     const rows = rowsOrThrow(
-      await sc.from("passport_postcards").select("id, post_id").in("id", ids.slice(0, 500)),
+      await readByIds(ids, (part) => sc.from("passport_postcards").select("id, post_id").in("id", part)),
     );
     const postByPostcard = new Map<string, string>();
     for (const r of rows) if (r?.id && r?.post_id) postByPostcard.set(String(r.id), String(r.post_id));
@@ -1460,4 +1469,6 @@ async function resolvePostcardLinksToPosts(
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js";
+import { gemPlaceTest, postRowForViewer, withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js"; import { refusedOwners, type OwnerRefusal } from "../../lib/contentOwnerAccounts.js";
+
+import { isAvailableNow } from "../../lib/buddyAvailableNow.js";

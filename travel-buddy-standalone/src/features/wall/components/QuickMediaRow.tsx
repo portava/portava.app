@@ -12,7 +12,7 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { CachedImage } from '../../../components/CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts';
+import { color, space, radius, avatar } from '../../../theme/tokens.ts';
 
 export interface QuickMediaEntry {
   id: string;
@@ -27,7 +27,7 @@ export interface QuickMediaEntry {
 }
 
 function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).slice(0, 2);
+  const parts = name.trim().replace(/^@/, '').split(/\s+/).slice(0, 2);
   return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
 }
 
@@ -40,7 +40,7 @@ export function QuickMediaRow({
 }) {
   if (!entries || entries.length === 0) return null;
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={s.row}
@@ -50,7 +50,7 @@ export function QuickMediaRow({
       {entries.map((entry) => (
         <Pressable
           key={entry.id}
-          style={s.item}
+          style={({ pressed }) => [s.item, pressed && s.pressed]}
           onPress={() => onOpen?.(entry)}
           accessibilityRole="button"
           accessibilityLabel={
@@ -60,13 +60,13 @@ export function QuickMediaRow({
           }
           testID={`wall-quick-media-${entry.id}`}
         >
-          <View style={[s.ring, entry.isSelf && s.ringSelf]}>
+          <View style={[s.ring, entry.isSelf && s.ringSelf]}><View style={s.face}>
             {avatarImageUri(entry.avatarUrl) ? (
-              <CachedImage source={{ uri: avatarImageUri(entry.avatarUrl) ?? undefined }} style={s.avatarImg} />
+              <CachedImage source={{ uri: avatarImageUri(entry.avatarUrl) ?? undefined }} style={s.avatarImg} fallbackLabel="" />
             ) : (
               <Text style={s.initials}>{entry.isSelf ? '+' : initialsOf(entry.label)}</Text>
             )}
-          </View>
+          </View></View>
           <Text style={s.label} numberOfLines={1}>
             {entry.label}
           </Text>
@@ -78,20 +78,20 @@ export function QuickMediaRow({
 
 const s = StyleSheet.create({
   row: { paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.md },
-  item: { alignItems: 'center', width: 64 },
+  item: { alignItems: 'center', width: 76 },
+  pressed: { transform: [{ scale: 0.96 }], opacity: 0.85 },
+  // A ring with air between it and the face.
   ring: {
-    width: avatar.s56,
-    height: avatar.s56,
+    width: avatar.s72,
+    height: avatar.s72,
     borderRadius: radius.pill,
-    borderWidth: 2,
+    borderWidth: 3,
     borderColor: color.signal,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
+    padding: 3,
   },
-  ringSelf: { borderColor: color.haze, borderStyle: 'dashed' },
+  ringSelf: { borderColor: color.haze },
+  face: { flex: 1, borderRadius: radius.pill, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarImg: { width: '100%', height: '100%' },
-  initials: { ...t.bodyStrong, color: color.mute, fontWeight: '700' },
-  label: { ...t.small, color: color.mute, marginTop: space.xs },
+  initials: { fontSize: 21, lineHeight: 26, letterSpacing: -0.6, color: color.ink, fontWeight: '800' },
+  label: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: color.ink, fontWeight: '600', marginTop: space.xs },
 });

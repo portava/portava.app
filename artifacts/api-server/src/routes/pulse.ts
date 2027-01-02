@@ -1,10 +1,13 @@
+import { isAcceptedStatus } from "../domain/trips/invariants/tripMembership.js";
+import { AWAITING_BUDDY_STATUSES } from "../lib/rentBuddyBookingStatus.js";
 import { tripHasEnded, tripExpiryInstant } from "../domain/trips/invariants/tripStatus.js";
 import { randomUUID } from 'node:crypto';
-import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
-import { enrichSpans } from '../lib/enrichSpans';
+import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js'; import { placesOfOpenAuthors } from '../lib/discoveryCacheEligibility.js';
+import { enrichPostSpans } from './postEntityMentions.js';
 import { rankCandidates } from '../lib/portavaRank';
-import { logImpression, logLivePulseServe, selectServedImpressions } from '../lib/rankLog';
+import { logImpression, buildLivePulseServeRows, logLivePulseServe, selectServedImpressions } from '../lib/rankLog';
 import { isFlagEnabled } from '../lib/featureFlags';
+import { readLayoverSafeReturnLink } from '../services/airport/LayoverSafeReturnService.js';
 import {
   enforceCreatorCapsGeneric,
   emitCreatorCapAnalytics,
@@ -20,6 +23,7 @@ import { deriveIntentMode } from "../compass/CompassIntentModeEngine";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime";
 import { excludePrivateAuthorPosts } from '../lib/privacyFilter';
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
+import { readCountryScope } from "../lib/destinationScope.js"; import { toCountryCode } from "../lib/countryCodes.js";
 import { isPostPublished } from "../lib/postVisibility.js"; import { postPlaceWithheld } from "../lib/postSchemas.js"; // census-media §42: mapPublicPost's decision on the owner's location mode (pulsePostsForViewer, at the foot of this file)
 
 /**
@@ -39,17 +43,20 @@ import { isPostPublished } from "../lib/postVisibility.js"; import { postPlaceWi
  */
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http";
+import { requireUser, sendError } from "../lib/http"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
-import { getServiceClient } from "../lib/supabase"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
+import { getServiceClient } from "../lib/supabase"; import { whoIsSeenThere } from "../lib/circleAccessGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; // census-telegraph T220; on this line so no cited line moves
 import { stampOverlayCol } from "../lib/postMediaOverlay";
 import { getDisplayTrustScores } from "../services/trust/TrustScoreService.js";
 import {
-  mayDiscloseGemIdentity,
+  gemIdentityFilter, mayDiscloseGemIdentity,
   resolveGemCoords,
 } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 
+import { publishSession, readSessionEditor } from "../lib/masterRanking/publish.js";
 const router = Router();
+router.get("/pulse/event-menu/session", readSessionEditor("pulse"));
+router.post("/pulse/event-menu/session", publishSession("pulse"));
 
 const VALID_TABS = ["all", "city", "nearby", "neighborhood", "trip", "crew", "airport"] as const;
 type PulseTab = typeof VALID_TABS[number];
@@ -58,7 +65,7 @@ type PulseTab = typeof VALID_TABS[number];
 const TAB_VISIBILITY: Record<PulseTab, string[] | null> = {
   all:          null,                                                       // no filter
   city:         ["city_only", "neighborhood", "venue_tagged"],
-  nearby:       ["city_only", "neighborhood", "venue_tagged", "exact_hidden"],
+  nearby:       ["city_only", "neighborhood", "venue_tagged"],               // not exact_hidden: "no specific area", and this list says that it is near
   neighborhood: ["neighborhood", "venue_tagged"],
   trip:         null,                                                       // trip_id IS NOT NULL filter instead
   crew:         null,                                                       // followed-users filter instead
@@ -75,7 +82,16 @@ export const pulseQuerySchema = z.object({
   city: z.string().max(200).optional(),
   lat:  z.coerce.number().optional(),
   lng:  z.coerce.number().optional(),
+  // Destination-guide scope (opt-in). Absent, the feed is exactly what it was.
+  // `scope=destination` makes `city` and/or `countryCode` REQUIRED FILTERS on
+  // the posts themselves (they are otherwise only a hint for the place cards).
+  scope: z.enum(["destination"]).optional(),
+  countryCode: z.string().max(8).optional(),
 });
+
+/** Geo-tag visibilities that disclose a post's city to a non-owner (same set as tab=city). */
+const DESTINATION_VISIBILITY = ["city_only", "neighborhood", "venue_tagged"];
+const likeEscape = (v: string) => v.replace(/[\\%_]/g, (c) => "\\" + c);
 
 // Safe columns — exact GPS is never projected.
 // `post_status` is the delayed-publish state machine (lib/postVisibility
@@ -83,7 +99,7 @@ export const pulseQuerySchema = z.object({
 // tell a published post from one still waiting for its author to leave.
 const POST_SAFE_COLUMNS =
   "id, author_id, trip_id, content, post_reference_id, media_urls, visibility, status, post_status, created_at, updated_at, " +
-  "location_name, location_city, location_country, location_source, canonical_place_id, location_privacy_mode, published_at"; // published_at: census-media MD79 — a released "Publish after I leave" post shows its place 24 h, then the city (read, never served); location_privacy_mode: census-media §42 — without it every row reads as `none` to mapPublicPost
+  "location_name, location_city, location_country, location_source, canonical_place_id, location_privacy_mode, published_at, category, original_language"; // published_at: census-media MD79 — a released "Publish after I leave" post shows its place 24 h, then the city (read, never served); location_privacy_mode: census-media §42 — without it every row reads as `none` to mapPublicPost
 
 const GEO_TAG_COLUMNS =
   "location_visibility, city, district, country, country_code, venue_name, hotel_blur_applied";
@@ -128,14 +144,23 @@ router.get("/pulse", async (req, res) => {
     return;
   }
   const { tab, limit, before, airportCity, city: cityParam, lat: latParam, lng: lngParam } = parsed.data;
+  const destinationScope = parsed.data.scope === "destination";
+  const scopeCountry = readCountryScope(parsed.data.countryCode);
+  const scopeCity = destinationScope ? (cityParam?.split(",")[0]?.trim() || null) : null;
+  if (!scopeCountry.ok || (parsed.data.countryCode && !destinationScope) || (destinationScope && !scopeCity && !scopeCountry.code)) {
+    // A scope that cannot be honoured is refused: serving the general feed in its place is the widening this exists to prevent.
+    sendError(res, "invalid_payload", "scope=destination needs a city and/or an ISO 3166-1 alpha-2 countryCode");
+    return;
+  }
+  const scopeCode = scopeCountry.ok ? scopeCountry.code : null;
 
   // For crew tab we need the followed-user IDs first
   let crewIds: string[] | null = null;
   if (tab === "crew") {
-    const { data: followRows } = await client
+    const { data: followRows, error: followErr } = await client
       .from("user_follows")
       .select("following_id")
-      .eq("follower_id", user.id);
+      .eq("follower_id", user.id); if (followErr) { req.log.error({ err: followErr }, "pulse: the followed people could not be read"); sendError(res, "db_error", followErr.message); return; }
     crewIds = (followRows as any[] ?? []).map((r: any) => r.following_id);
     if (crewIds.length === 0) {
       res.json({ posts: [], total: 0, tab });
@@ -163,36 +188,43 @@ router.get("/pulse", async (req, res) => {
     for (const r of hiddenRows ?? []) hiddenPostIds.push((r as any).post_id);
   } catch { /* best-effort: feed continues even if the hide table is unreachable */ }
 
-  let query = sc
+  const suggests = tab !== "crew", choices = await choicesForRecommendations(sc, user.id), overlay = await stampOverlayCol(sc), hidden = leaveOut(hiddenPostIds, crewIds?.length); const matching = (authors?: string[]) => { let query: any = sc // what the people they follow post is the person's own list; every other tab is a suggestion
     .from("posts")
-    .select(`${POST_SAFE_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}${await stampOverlayCol(sc)}), pulse_geo_tags(${GEO_TAG_COLUMNS}), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_official)`)
+    .select(`${POST_SAFE_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}${overlay}), pulse_geo_tags${destinationScope ? "!inner" : ""}(${GEO_TAG_COLUMNS}), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_official)`)
     .eq("status", "active")
     .eq("visibility", "public")
     // Delayed-publish gate (§23/§37) — same canonical predicate as the Wall,
     // the global feed and the Following feed. `status='active'` is exactly what
     // POST /posts writes for a delayed-geotag post; without this, Pulse served
     // the post the moment it was created.
-    .eq("post_status", "published")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+    .eq("post_status", "published");
+    // The order and the length of a page are added by `browse` below: for the
+    // crew to every part of the people, and to the parts together (lib/idParts.ts).
 
   if (before) {
     query = query.lt("created_at", before);
   }
-  if (hiddenPostIds.length > 0) {
-    query = query.not("id", "in", `(${hiddenPostIds.join(",")})`);
+  // Destination scope: the AUTHORITATIVE geo tag, applied in the query so it
+  // precedes the page limit. Only tags disclosing at least city precision count.
+  if (destinationScope) {
+    query = query.in("pulse_geo_tags.location_visibility", DESTINATION_VISIBILITY);
+    if (scopeCode) query = query.eq("pulse_geo_tags.country_code", scopeCode);
+    if (scopeCity) query = query.ilike("pulse_geo_tags.city", likeEscape(scopeCity));
+  }
+  if (hidden.first) {
+    query = query.not("id", "in", hidden.first);
   }
 
   // Tab-specific filters
   if (tab === "trip") {
     query = query.not("trip_id", "is", null);
-  } else if (tab === "crew" && crewIds) {
-    query = query.in("author_id", crewIds);
+  } else if (tab === "crew" && authors) {
+    query = query.in("author_id", authors);
   } else if (tab === "airport" && airportCity) {
     query = query.ilike("location_city", `%${airportCity}%`);
   }
-
-  const { data, error } = await query;
+  return query; }; const browse = (from?: number, to?: number) => { const page = newestFirst(limit, from, to); return crewIds ? readFirstByIds(crewIds, matching, page) : pageOf(matching(), page); }; // An app takes a short page as the end: for somebody with choices, or with more hidden posts than one address holds, older windows are read until it is full, and some more for the checks below.
+  const { data, error } = await (hidden.rest.size === 0 && (!suggests || removesNothing(choices)) ? browse() : readUntilEnough<any>(browse, async (some) => { const shown = some.filter((post) => !hidden.rest.has(post.id)); return suggests ? keepRecommendations(sc, user.id, shown, recommendedPost, { choices }) : shown; }, { enough: limit * 2, window: limit * 3, most: crewIds ? ROWS_PER_READ - limit * 3 : ROWS_PER_READ + hidden.rest.size }));
   if (error) {
     req.log.error({ err: error }, "pulse feed query failed");
     sendError(res, "db_error", error.message);
@@ -203,7 +235,21 @@ router.get("/pulse", async (req, res) => {
   const visibilityFilter = TAB_VISIBILITY[tab];
   // In-memory re-check of the delayed-publish gate (same predicate as the query
   // filter above): a row fed past the DB filter must still never be served.
-  let rows = ((data as any[]) ?? []).filter((r) => isPostPublished(r));
+  let rows = (await withPulseWords(sc, ((data as any[]) ?? []).filter((r) => isPostPublished(r)), user.id)).flatMap((r) => pulseRowForViewer(r, user.id, destinationScope || (tab === "airport" && !!airportCity))); // a place that is hidden: no town from here on, and not listed by one
+  if (destinationScope) {
+    // Re-check the scope in memory (a row fed past the query must still never be
+    // served) and drop a post whose own label CONFLICTS with its tag: the
+    // corrected/authoritative tag wins, a contradicting label is not served.
+    rows = rows.filter((r) => {
+      const g = Array.isArray(r.pulse_geo_tags) ? r.pulse_geo_tags[0] : r.pulse_geo_tags;
+      if (!g || !DESTINATION_VISIBILITY.includes(g.location_visibility)) return false;
+      if (scopeCode && String(g.country_code ?? "").toUpperCase() !== scopeCode) return false;
+      if (scopeCity && String(g.city ?? "").trim().toLowerCase() !== scopeCity.toLowerCase()) return false;
+      const labelCode = r.location_country ? toCountryCode(r.location_country) : null;
+      const tagCode = String(g.country_code ?? "").toUpperCase();
+      return !(labelCode && tagCode && labelCode !== tagCode);
+    });
+  }
   if (visibilityFilter !== null && tab !== "trip" && tab !== "crew") {
     rows = rows.filter((row) => {
       const geoTag = Array.isArray(row.pulse_geo_tags)
@@ -286,10 +332,10 @@ router.get("/pulse", async (req, res) => {
     return ready.length > 0;
   });
 
-  // Enrich posts with positioned @mention + #hashtag spans
-  const spansMap = await enrichSpans(
-    sc, 'post',
-    rows.map((r: any) => ({ id: r.id as string, content: (r.content ?? '') as string })),
+  rows = rows.slice(0, limit); // Enrich posts with positioned @mention + #hashtag spans
+  const spansMap = await enrichPostSpans(
+    sc, req,
+    rows,
     user.id,
   );
 
@@ -358,7 +404,7 @@ router.get("/pulse", async (req, res) => {
       locationCountry: geoTag?.country ?? row.location_country ?? null,
       locationDistrict: geoTag?.district ?? null,
       venueName:       geoTag?.venue_name ?? null,
-      locationVisibility: geoTag?.location_visibility ?? "city_only",
+      locationVisibility: servedWord(row, geoTag, user.id),
       hotelBlurApplied:   geoTag?.hotel_blur_applied ?? false,
       // author (safe public profile)
       author: profile ? {
@@ -372,7 +418,7 @@ router.get("/pulse", async (req, res) => {
         isOfficial: (profile.is_official as boolean) ?? false,
       } : null,
       // Structured media items (photo + video); legacy mediaUrls preserved for backward compat
-      media: filterPublicMedia(row.post_media),
+      media: postMediaForViewer(filterPublicMedia(row.post_media), row, user.id),
       // Rich-text span whitelists
       spanTags:         spans.tags,
       spanHashtags:     spans.hashtagUsages,
@@ -466,7 +512,7 @@ router.get("/pulse", async (req, res) => {
         .eq("visibility", "public")
         .gte("starts_at", nowIso)
         .lte("starts_at", in24hIso)
-        .limit(20);
+        .limit(20 * 4); // more than are used, as for the Buddies: who is left out below must not leave a hole
       if (viewerCity) evQ = evQ.ilike("city", `%${viewerCity}%`);
 
       // Plans: trips with open join slots starting today or tomorrow.
@@ -481,7 +527,7 @@ router.get("/pulse", async (req, res) => {
         .gte("start_date", todayStart)
         .lte("start_date", tomorrowEnd)
         .eq("visibility", "public")
-        .eq("show_in_discovery", true)
+        .eq("show_in_discovery", true).eq("trip_members.status", "accepted")
         .limit(20);
       if (viewerCity) planQ = planQ.ilike("destination_city", `%${viewerCity}%`);
 
@@ -492,9 +538,9 @@ router.get("/pulse", async (req, res) => {
         // (profiles.trust_score is the base score; the override wins for buddies).
         // Approved buddies are gated by admin_status = 'active'.
         .select("id, user_id, city, trust_score_override")
-        .eq("admin_status", "active")
+        .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false)
         .neq("user_id", user.id)
-        .limit(10);
+        .limit(10 * 4);
       if (viewerCity) bQ = bQ.ilike("city", `%${viewerCity}%`);
 
       // Race all three — a rejected promise contributes an empty array.
@@ -502,9 +548,9 @@ router.get("/pulse", async (req, res) => {
 
       const rawEvents: any[] = [];
       if (evResult.status === "fulfilled") {
-        for (const ev of ((evResult.value as any).data as any[]) ?? []) {
-          if (blockedSet.size > 0 && blockedSet.has(ev.host_id as string)) continue;
-          rawEvents.push(ev);
+        for (const ev of await onlySuggestable(sc, user.id, ((evResult.value as any).data as any[]) ?? [], (e) => ({ type: "event", personId: e.host_id }))) {
+          if (!ev.host_id || blockedSet.has(ev.host_id as string)) continue; // without a host an event is offered to nobody new
+          if (rawEvents.length < 20) rawEvents.push(ev);
         }
       }
 
@@ -524,9 +570,9 @@ router.get("/pulse", async (req, res) => {
 
       const rawBuddies: any[] = [];
       if (buddyResult.status === "fulfilled") {
-        for (const b of ((buddyResult.value as any).data as any[]) ?? []) {
+        for (const b of await onlySuggestable(sc, user.id, ((buddyResult.value as any).data as any[]) ?? [], (one) => ({ type: "buddy", personId: one.user_id }))) {
           if (blockedSet.size > 0 && blockedSet.has(b.user_id as string)) continue;
-          rawBuddies.push(b);
+          if (rawBuddies.length < 10) rawBuddies.push(b);
         }
       }
 
@@ -846,7 +892,7 @@ router.get("/pulse", async (req, res) => {
     }
   } catch { /* Compass ranking is non-fatal — return unmodified posts on any error */ }
 
-  // Place recommendation cards — appended when live post count is below threshold.
+  if (suggests) { const languages = new Map(rows.map((r: any) => [r.id, r.original_language])); orderedPosts = liftLanguages(orderedPosts, (p: any) => languages.get(p.id), choices); } // Place recommendation cards — appended when live post count is below threshold.
   // Queries discovery_places for the requested city so the Pulse Wall shows nearby
   // places even when the social feed is thin. Non-fatal: always fails-open to [].
   const PLACE_CARD_THRESHOLD = 5;
@@ -856,7 +902,7 @@ router.get("/pulse", async (req, res) => {
       const cityBase = cityParam.split(",")[0]?.trim() ?? cityParam;
       const { data: nearbyPlaces } = await sc
         .from("discovery_places")
-        .select("id, name, city, category, place_type, blurb, image_url, rating, lat, lng, neighborhood")
+        .select("id, name, city, category, place_type, blurb, image_url, rating, lat, lng, neighborhood, submitted_by")
         .or(`city.ilike.%${cityBase}%`)
         .eq("status", "active")
         .order("saved_count", { ascending: false })
@@ -873,9 +919,9 @@ router.get("/pulse", async (req, res) => {
         return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
       };
 
-      const governedPlaces = await governDiscoveryPlaces(sc, nearbyPlaces ?? [], (place: any) => place.id);
+      const governedPlaces = await governDiscoveryPlaces(sc, await keepRecommendations(sc, user.id, (nearbyPlaces ?? []) as any[], (place) => ({ kind: "place", title: place.name, labels: [place.category, place.place_type] }), { choices, authorsOf: (some) => placeSubmitters(sc, some) }), (place: any) => place.id);
       if (!governedPlaces.readable) throw new Error('Place visibility could not be checked');
-      const mapped = governedPlaces.rows.map((p: any) => {
+      const open = await placesOfOpenAuthors(sc, user.id, governedPlaces.rows as any[], "pulse place cards", { suggested: true }); if (!open.readable) pulseFailed.note("place_cards"); const mapped = open.rows.map((p: any) => {
         const pLat = p.lat != null ? parseFloat(String(p.lat)) : null;
         const pLng = p.lng != null ? parseFloat(String(p.lng)) : null;
         const distanceKm =
@@ -1003,11 +1049,12 @@ export interface LivePulseItem {
   ends_at: string | null;
   people_count: number | null;
   user_relationship: 'host' | 'joined' | 'saved' | 'pending' | 'available' | null;
-  primary_action: { label: string; type: string } | null;
+  timer_status?: 'pending' | 'active';
+  primary_action: { label: string; type: string; layoverId?: string } | null;
   secondary_action: { label: string; type: string } | null;
   reason_labels: string[];
   expires_at: string | null;
-  is_joinable: boolean;
+  is_joinable: boolean; /** Of what is suggested: the category and topics its card offers to hide. */ feedback?: CardFeedback;
 }
 
 /** Compute the human-readable status label from timing data. */
@@ -1080,22 +1127,42 @@ const livePulseQuerySchema = z.object({
   tripId:   z.string().uuid().optional(),
 });
 
+// Use the Dashboard's two pre-acceptance statuses. An accepted version can
+// still have requested status while the traveler reviews it. An earlier
+// acceptance never answers a newer quote. Expiry can precede the sweeper.
+interface BuddyRequestTiming {
+  rab_quote_retired?: boolean; rab_quote_version?: number; rab_accepted_version?: number;
+  expires_at?: string | null; rab_starts_at?: string | null; booking_date?: string | null;
+}
+
+// This limits the life of the card only. Never infer a booking deadline from
+// the viewer's timezone. For a legacy service date without an exact instant,
+// the date has certainly elapsed once even UTC−12 has crossed midnight.
+function buddyCardExpiry(row: BuddyRequestTiming): string | null {
+  let stop = row.rab_starts_at;
+  if (stop == null && row.booking_date && /^\d{4}-\d{2}-\d{2}$/.test(row.booking_date)) {
+    const lastMidnight = Date.parse(row.booking_date + "T00:00:00-12:00") + 86_400_000;
+    if (Number.isFinite(lastMidnight)) stop = new Date(lastMidnight).toISOString();
+  }
+  if (stop == null) return row.expires_at ?? null;
+  if (row.expires_at == null || Date.parse(stop) < Date.parse(row.expires_at)) return stop;
+  return row.expires_at;
+}
+
+function awaitingBuddyResponse(row: BuddyRequestTiming) {
+  const end = buddyCardExpiry(row);
+  return !row.rab_quote_retired
+    && (row.rab_quote_version == null || row.rab_accepted_version !== row.rab_quote_version)
+    && (end == null || Date.parse(end) > Date.now());
+}
+
 router.get("/pulse/live", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-  // Minted here — same position and same name as GET /pulse — so that every
-  // serve row written below carries it and the client can echo it back on
-  // POST /rank-events/outcome, narrowing the attribution lookup in
-  // routes/rankEvents.ts (user_id + item_id + surface + outcome='impression',
-  // most recent served_at wins) to one specific response.
-  //
-  // This is precision, NOT the mechanism that keeps Live Pulse outcomes off
-  // ranked impressions: that lookup only applies .eq("session_id") when the
-  // client actually sends one, so a null would skip it entirely.  What makes
-  // the two streams non-colliding is that these rows are written on
-  // surface='live_pulse' — a separate key space from the ranked writer's
-  // 'pulse'.  See logLivePulseServe in lib/rankLog.
+  // Every poll gets its own receipt namespace. The client echoes the load
+  // session and the issued recommendation id for visibility and conversion.
   const sessionId = randomUUID();
 
   const sc = getServiceClient();
@@ -1186,7 +1253,7 @@ router.get("/pulse/live", async (req, res) => {
   //                  per-entity rollup and cross-surface comparison misses.
   //                  Only available_buddy needs this today (rail id =
   //                  rent_buddy_profiles.id, ranker id = the buddy's user_id).
-  const items: (LivePulseItem & { _urgency?: number; _rankItemId?: string })[] = [];
+  const items: (LivePulseItem & { _urgency?: number; _rankItemId?: string })[] = []; const unread = new Set<string>(), noteUnread = (table: string, err: unknown) => { if (!err) return; unread.add(table); req.log?.warn({ err, table }, "pulse/live: a source could not be read, so its cards are missing and the answer names it"); };
   const seen = new Set<string>();
 
   function addItem(item: LivePulseItem & { _urgency?: number; _rankItemId?: string }) {
@@ -1196,9 +1263,9 @@ router.get("/pulse/live", async (req, res) => {
     items.push(item);
   }
 
-  const nowMs = Date.now();
+  const nowMs = Date.now(); const chosenGems = (rows: any[] | null) => keepRecommendations(sc, user.id, rows ?? [], recommendedGem);
   const now = new Date(nowMs).toISOString();
-
+  const openEndedSince = new Date(nowMs - EVENT_CHECKIN_ASSUMED_DURATION_MS).toISOString();
   // ── 0. Safe Return — active sessions (urgency 0, highest priority) ─────────
   if (safeReturnEnabled) {
     try {
@@ -1215,21 +1282,30 @@ router.get("/pulse/live", async (req, res) => {
         const minutesLeft = session.timer_end_at
           ? Math.ceil((new Date(session.timer_end_at as string).getTime() - nowMs) / 60_000)
           : null;
-        const subtitle = minutesLeft !== null ? `Check-in in ${minutesLeft} min` : 'Check-in required';
+        const linked = await readLayoverSafeReturnLink(sc, user.id, session.id);
+        const layoverId = linked.ok ? linked.link?.layover_session_id : undefined;
+        const unavailable = !linked.ok || (!!linked.link && !z.string().uuid().safeParse(layoverId).success);
+        const active = session.status === 'active';
+        const subtitle = unavailable ? 'Return details unavailable' : !active ? 'Timer has not started'
+          : minutesLeft !== null ? `Check-in in ${minutesLeft} min` : 'Check-in required';
         addItem({
           id:                `safe_return:${session.id as string}`,
           item_type:         'safe_return',
           item_id:           session.id as string,
           status_label:      'Action Needed',
-          title:             'Safe Return Active',
+          title:             active ? 'Safe Return Active' : 'Safe Return Pending',
           subtitle,
           city:              null,
           starts_at:         null,
           ends_at:           (session.timer_end_at as string | null) ?? null,
           people_count:      null,
           user_relationship: 'joined',
-          primary_action:    { label: 'Check In Safe', type: 'confirm_safe_return' },
-          secondary_action:  { label: 'Extend Timer', type: 'extend_safe_return' },
+          // Only the Layover dashboard can record airport reentry. It owns the certified deadline.
+          timer_status:      active ? 'active' : 'pending',
+          primary_action:    unavailable ? { label: 'Retry', type: 'refresh_safe_return' }
+            : layoverId ? { label: 'Open Layover', type: 'open_safe_return_layover', layoverId }
+            : { label: 'Check In Safe', type: 'confirm_safe_return' },
+          secondary_action:  linked.ok && !linked.link && active ? { label: 'Extend Timer', type: 'extend_safe_return' } : null,
           reason_labels:     ['Safety'],
           expires_at:        (session.timer_end_at as string | null) ?? null,
           is_joinable:       false,
@@ -1246,12 +1322,12 @@ router.get("/pulse/live", async (req, res) => {
         .select("id, title, starts_at, ends_at, city, state, visibility, max_attendees, going_count")
         .eq("host_id", user.id)
         .in("state", ["open", "started"])
-        .gt("ends_at", now),
+        .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`),
       sc.from("event_rsvps")
         .select("event_id, status")
         .eq("user_id", user.id)
         .in("status", ["going", "maybe"]),
-    ]);
+    ]); noteUnread("events", hostedRes.error); noteUnread("event_rsvps", rsvpRowsRes.error);
 
     // Apply city filter for hosted events when context scopes to a city
     // Note: hosted events are shown regardless of visibility — the host always sees their own events.
@@ -1280,7 +1356,7 @@ router.get("/pulse/live", async (req, res) => {
         primary_action:    { label: 'Manage', type: 'navigate_event' },
         secondary_action:  null,
         reason_labels:     atCapacity ? ['Your event', 'Full'] : ['Your event'],
-        expires_at:        (ev.ends_at as string | null) ?? null,
+        expires_at:        eventCardExpiry(ev),
         is_joinable:       !atCapacity,
         // No _urgency override — let urgency() derive from status_label + user_relationship='host'
       });
@@ -1288,13 +1364,13 @@ router.get("/pulse/live", async (req, res) => {
 
     const rsvpEventIds = ((rsvpRowsRes.data as any[]) ?? []).map((r: any) => r.event_id as string);
     if (rsvpEventIds.length > 0) {
-      const { data: rsvpEvents } = await sc
+      const { data: rsvpEvents, error: rsvpEventsErr } = await readByIds(rsvpEventIds, (part) => sc
         .from("events")
         .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id")
-        .in("id", rsvpEventIds)
+        .in("id", part)
         .in("state", ["open", "started"])
-        .gt("ends_at", now)
-        .neq("host_id", user.id);
+        .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`)
+        .or(`host_id.is.null,host_id.neq.${user.id}`)); noteUnread("events", rsvpEventsErr); // without a host it stays for its guests (NULL <> x is not true)
 
       for (const ev of (rsvpEvents as any[]) ?? []) {
         if (blockedSet.has(ev.host_id as string)) continue;
@@ -1324,7 +1400,7 @@ router.get("/pulse/live", async (req, res) => {
           primary_action:    { label: 'View', type: 'navigate_event' },
           secondary_action:  atCapacity ? null : { label: 'Invite', type: 'share_event' },
           reason_labels:     ["You're going"],
-          expires_at:        (ev.ends_at as string | null) ?? null,
+          expires_at:        eventCardExpiry(ev),
           is_joinable:       !atCapacity,
         });
       }
@@ -1336,14 +1412,15 @@ router.get("/pulse/live", async (req, res) => {
   const tripCityMap = new Map<string, string | null>(); // tripId → destinationCity
 
   try {
-    const { data: memberRows } = await sc
+    const { data: memberRows, error: memberErr } = await sc
       .from("trip_members")
-      .select("trip_id, role")
+      .select("trip_id, role, status, permissions")
       .eq("user_id", user.id)
-      .in("role", ["owner", "co_host", "member"]);
+      .in("role", ["owner", "co_host", "member"]); noteUnread("trip_members", memberErr);
 
-    callerTripIds = ((memberRows as any[]) ?? []).map((r: any) => r.trip_id as string);
-    const roleMap = new Map<string, string>(((memberRows as any[]) ?? []).map((r: any) => [r.trip_id as string, r.role as string]));
+    const members = ((memberRows as any[]) ?? []).filter((r) => isAcceptedStatus(r) && retainedAccessOf(r) !== "retained_record_only"); // only trips that are not over are shown here, and a record is no place on one
+    callerTripIds = members.map((r: any) => r.trip_id as string);
+    const roleMap = new Map<string, string>(members.map((r: any) => [r.trip_id as string, r.role as string]));
 
     if (callerTripIds.length > 0) {
       // When context is specificTrip, narrow to that trip only
@@ -1352,11 +1429,11 @@ router.get("/pulse/live", async (req, res) => {
         : callerTripIds;
 
       if (queryTripIds.length > 0) {
-        const { data: trips } = await sc
+        const { data: trips, error: tripsErr } = await readByIds(queryTripIds, (part) => sc
           .from("trips")
           .select("id, title, destination_city, start_date, end_date, timezone, status, visibility, owner_id")
-          .in("id", queryTripIds)
-          .in("status", ["planning", "upcoming", "active"]);
+          .in("id", part)
+          .in("status", ["planning", "upcoming", "active"])); noteUnread("trips", tripsErr);
 
         for (const trip of (trips as any[]) ?? []) {
           if (tripHasEnded(trip)) continue;
@@ -1388,8 +1465,8 @@ router.get("/pulse/live", async (req, res) => {
             ends_at:           (trip.end_date as string | null) ?? null,
             people_count:      null,
             user_relationship: isHost ? 'host' : 'joined',
-            primary_action:    { label: 'View Trip', type: 'navigate_trip' },
-            secondary_action:  isHost ? { label: 'Invite', type: 'invite_to_trip' } : null,
+            primary_action:    { label: 'View plan', type: 'navigate_trip' },
+            secondary_action:  trip.owner_id === user.id ? { label: 'Invite', type: 'invite_to_trip' } : null,
             reason_labels:     [isHost ? 'Your trip' : 'Trip member'],
             expires_at:        tripExpiryInstant(trip.end_date, trip.timezone),
             is_joinable:       false,
@@ -1426,23 +1503,23 @@ router.get("/pulse/live", async (req, res) => {
   if (circlesEnabled && callerTripIds.length > 0) {
     try {
       const fourHoursAgo = new Date(nowMs - 4 * 60 * 60 * 1000).toISOString();
-      const { data: presences } = await sc
+      const { data: presences, error: presencesErr } = await readByIds(callerTripIds, (part) => sc
         .from("circle_presence")
         .select("context_id, user_id, updated_at")
         .eq("context_type", "trip")
-        .in("context_id", callerTripIds)
+        .in("context_id", part)
         .neq("user_id", user.id)
-        .gt("updated_at", fourHoursAgo);
+        .gt("updated_at", fourHoursAgo)); noteUnread("circle_presence", presencesErr);
 
-      // Group by context_id (trip) and count unique members
-      const tripPresenceCounts = new Map<string, number>();
+      // Whoever renewed their row lately, by trip. Pausing renews it too, so who counts is decided as in the circle's own list.
+      const lately = new Map<string, string[]>();
       for (const p of (presences as any[]) ?? []) {
         if (blockedSet.has(p.user_id as string)) continue;
-        const tid = p.context_id as string;
-        tripPresenceCounts.set(tid, (tripPresenceCounts.get(tid) ?? 0) + 1);
+        lately.set(p.context_id, [...(lately.get(p.context_id) ?? []), p.user_id]);
       }
 
-      for (const [circTripId, memberCount] of tripPresenceCounts) {
+      for (const [circTripId, userIds] of lately) {
+        const memberCount = (await whoIsSeenThere(sc, user.id, userIds, "trip", circTripId)).length; if (memberCount === 0) continue;
         const city = tripCityMap.get(circTripId) ?? null;
         addItem({
           id:                `circle:${circTripId}`,
@@ -1469,45 +1546,11 @@ router.get("/pulse/live", async (req, res) => {
 
   // ── 4. Buddy bookings — pending requests (both directions) ─────────────────
   try {
-    // Build a set of blocked profile IDs (buddy_bookings.buddy_id is a profile ID, not user ID)
-    // blockedSet contains user IDs; we need to map those to profile IDs for the traveler-side check.
-    const blockedProfileSet = new Set<string>();
-    if (blockedSet.size > 0) {
-      try {
-        const { data: blockedProfiles, error: blockedProfilesErr } = await sc
-          .from("rent_buddy_profiles")
-          .select("id")
-          .in("user_id", [...blockedSet]);
-        // A rejected query is indistinguishable from "none of the blocked users
-        // has a buddy profile", and this set is the ONLY block filter on the
-        // buddy side of the booking rail (the secondary guard below covers the
-        // traveler side only). Fail-open stays, but not silently.
-        if (blockedProfilesErr) {
-          req.log?.warn(
-            {
-              userId: user.id,
-              code: (blockedProfilesErr as any)?.code,
-              err: blockedProfilesErr,
-            },
-            "pulse/live: blocked-user → buddy-profile mapping failed — buddy-side block filter is OFF for this response",
-          );
-        }
-        for (const bp of (blockedProfiles as any[]) ?? []) {
-          blockedProfileSet.add(bp.id as string);
-        }
-      } catch (err) {
-        req.log?.warn(
-          { err, userId: user.id },
-          "pulse/live: blocked-user → buddy-profile mapping rejected — buddy-side block filter is OFF for this response",
-        );
-      }
-    }
-
     const [travelerRes, buddyProfileRes] = await Promise.all([
       sc.from("rent_buddy_bookings")
-        .select("id, buddy_id, booking_date, city, status")
+        .select("id, buddy_id, booking_date, city, status, rab_quote_version, rab_accepted_version, rab_quote_retired, expires_at, rab_starts_at")
         .eq("traveler_id", user.id)
-        .eq("status", "pending"),
+        .in("status", [...AWAITING_BUDDY_STATUSES]),
       // rent_buddy_profiles is the correct table; gate on admin_status = 'active'
       sc.from("rent_buddy_profiles")
         .select("id")
@@ -1516,9 +1559,30 @@ router.get("/pulse/live", async (req, res) => {
         .maybeSingle(),
     ]);
 
-    for (const bk of (travelerRes.data as any[]) ?? []) {
-      // buddy_id is a profile ID; compare against blockedProfileSet (not blockedSet of user IDs)
-      if (blockedProfileSet.has(bk.buddy_id as string)) continue;
+    // Booking rows name a profile, blocks name a user. Resolve only the
+    // profiles on these requests. A partial lookup cannot authorize a missing
+    // profile, and a large block list never becomes a URL or gets truncated.
+    const outgoing = ((travelerRes.data as any[]) ?? []).filter(awaitingBuddyResponse);
+    const allowed = new Set<string>();
+    if (blockedSet.size) {
+      const ids = [...new Set<string>(outgoing.map(bk => bk.buddy_id))];
+      for (let i = 0; i < ids.length; i += 50) {
+        try {
+          const { data, error } = await sc.from("rent_buddy_profiles")
+            .select("id, user_id").in("id", ids.slice(i, i + 50));
+          if (!error && Array.isArray(data)) {
+            for (const profile of data) {
+              if (profile.user_id && !blockedSet.has(profile.user_id)) allowed.add(profile.id);
+            }
+            continue;
+          }
+        } catch { /* skip this batch */ }
+        req.log?.warn("pulse/live: block mapping unavailable, withholding traveler requests");
+      }
+    }
+
+    for (const bk of outgoing) {
+      if (blockedSet.size && !allowed.has(bk.buddy_id)) continue;
       if (citySlug && context !== 'myPlans') {
         const bkCity = ((bk.city as string | null) ?? '').toLowerCase().replace(/\s+/g, '-');
         if (bkCity !== citySlug) continue;
@@ -1531,14 +1595,14 @@ router.get("/pulse/live", async (req, res) => {
         title:             'Buddy Request Pending',
         subtitle:          (bk.city as string | null) ?? null,
         city:              (bk.city as string | null) ?? null,
-        starts_at:         (bk.booking_date as string | null) ?? null,
+        starts_at:         bk.rab_starts_at ?? bk.booking_date ?? null,
         ends_at:           null,
         people_count:      null,
         user_relationship: 'pending',
         primary_action:    { label: 'View Request', type: 'navigate_buddy_booking' },
-        secondary_action:  { label: 'Cancel', type: 'cancel_buddy_booking' },
+        secondary_action:  { label: 'Cancel', type: 'cancel_buddy_booking' }, // both awaiting statuses are cancellable (CANCELLABLE_STATUSES)
         reason_labels:     ['Awaiting response'],
-        expires_at:        null,
+        expires_at:        buddyCardExpiry(bk),
         is_joinable:       false,
         _urgency:          3,
       });
@@ -1549,12 +1613,12 @@ router.get("/pulse/live", async (req, res) => {
     if (buddyProfileRow?.id) {
       const { data: incomingBookings } = await sc
         .from("rent_buddy_bookings")
-        .select("id, traveler_id, booking_date, city, status")
+        .select("id, traveler_id, booking_date, city, status, rab_quote_version, rab_accepted_version, rab_quote_retired, expires_at, rab_starts_at")
         .eq("buddy_id", buddyProfileRow.id as string)
-        .eq("status", "pending");
+        .in("status", [...AWAITING_BUDDY_STATUSES]);
 
       for (const bk of (incomingBookings as any[]) ?? []) {
-        if (blockedSet.has(bk.traveler_id as string)) continue;
+        if (!awaitingBuddyResponse(bk) || blockedSet.has(bk.traveler_id as string)) continue;
         addItem({
           id:                `buddy_request:${bk.id as string}`,
           item_type:         'buddy_request',
@@ -1563,14 +1627,16 @@ router.get("/pulse/live", async (req, res) => {
           title:             'New Booking Request',
           subtitle:          (bk.city as string | null) ?? null,
           city:              (bk.city as string | null) ?? null,
-          starts_at:         (bk.booking_date as string | null) ?? null,
+          starts_at:         bk.rab_starts_at ?? bk.booking_date ?? null,
           ends_at:           null,
           people_count:      null,
           user_relationship: 'pending',
+          // "pending" is live (rebook still writes it) and the accept and decline
+          // routes answer both statuses, so both get the dashboard's actions.
           primary_action:    { label: 'Respond', type: 'navigate_buddy_booking' },
           secondary_action:  { label: 'Decline', type: 'decline_buddy_booking' },
           reason_labels:     ['Action needed'],
-          expires_at:        null,
+          expires_at:        buddyCardExpiry(bk),
           is_joinable:       false,
           _urgency:          3,
         });
@@ -1604,8 +1670,8 @@ router.get("/pulse/live", async (req, res) => {
         // emitting one is not.
         const { data, error } = await sc
           .from("hidden_gems")
-          .select("id, name, city, category, save_count, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, status, submitted_by")
-          .eq("status", "active")
+          .select("id, name, city, category, save_count, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, moderation_status, status, submitted_by, vibe_tags, price_range")
+          .eq("status", "active").or(gemIdentityFilter(user.id))
           .order("save_count", { ascending: false })
           .limit(100);
         if (error) {
@@ -1649,8 +1715,8 @@ router.get("/pulse/live", async (req, res) => {
         // defence in depth with a specific job: if the identity predicate is
         // ever widened (say to include `approximate`), the distance still
         // cannot be computed from coordinates the guard would not hand out.
-        const disclosable = ((data as any[]) ?? []).filter((g: any) =>
-          mayDiscloseGemIdentity(g, user.id),
+        const disclosable = (await chosenGems(data)).filter((g: any) =>
+          mayDiscloseGemIdentity(g, user.id) && !blockedSet.has(g.submitted_by),
         );
         const ranged: any[] = [];
         for (const g of disclosable) {
@@ -1668,8 +1734,8 @@ router.get("/pulse/live", async (req, res) => {
         if (gemCity) {
           const { data, error } = await sc
             .from("hidden_gems")
-            .select("id, name, city, category, save_count, sensitivity_level, status, submitted_by")
-            .eq("status", "active")
+            .select("id, name, city, category, save_count, sensitivity_level, visibility, moderation_status, status, submitted_by, vibe_tags, price_range")
+            .eq("status", "active").or(gemIdentityFilter(user.id))
             .ilike("city", `%${gemCity}%`)
             .order("save_count", { ascending: false })
             .limit(12);
@@ -1684,8 +1750,8 @@ router.get("/pulse/live", async (req, res) => {
           // itself the disclosure mayDiscloseGemIdentity exists to refuse.
           // The fetch limit is raised above the display cap so the filter
           // trims disclosable gems rather than the query trimming them first.
-          gems = ((data as any[]) ?? [])
-            .filter((g: any) => mayDiscloseGemIdentity(g, user.id))
+          gems = (await chosenGems(data))
+            .filter((g: any) => mayDiscloseGemIdentity(g, user.id) && !blockedSet.has(g.submitted_by))
             .slice(0, 3);
         }
       }
@@ -1708,7 +1774,7 @@ router.get("/pulse/live", async (req, res) => {
           user_relationship: 'available',
           primary_action:    { label: 'Explore', type: 'navigate_gem' },
           secondary_action:  { label: 'Save', type: 'save_gem' },
-          reason_labels:     distKm !== null ? ['Near You'] : ['Hidden Gem'],
+          reason_labels:     distKm !== null ? ['Near You'] : ['Hidden Gem'], feedback: gemFeedback(gem),
           expires_at:        null,
           is_joinable:       false,
           _urgency:          9,
@@ -1742,8 +1808,8 @@ router.get("/pulse/live", async (req, res) => {
       for (const compassCity of uniqueCompassCities) {
         const { data: picks, error: picksError } = await sc
           .from("hidden_gems")
-          .select("id, name, city, category, save_count, sensitivity_level, status, submitted_by")
-          .eq("status", "active")
+          .select("id, name, city, category, save_count, sensitivity_level, visibility, moderation_status, status, submitted_by, vibe_tags, price_range")
+          .eq("status", "active").or(gemIdentityFilter(user.id))
           .ilike("city", `%${compassCity}%`)
           .order("save_count", { ascending: false })
           .limit(8);
@@ -1756,8 +1822,8 @@ router.get("/pulse/live", async (req, res) => {
 
         // Identity gate again: a Compass pick names the gem. Fetch limit raised
         // above the display cap so the filter, not the query, does the trimming.
-        const disclosablePicks = ((picks as any[]) ?? [])
-          .filter((g: any) => mayDiscloseGemIdentity(g, user.id))
+        const disclosablePicks = (await chosenGems(picks))
+          .filter((g: any) => mayDiscloseGemIdentity(g, user.id) && !blockedSet.has(g.submitted_by))
           .slice(0, 2);
         for (const gem of disclosablePicks) {
           addItem({
@@ -1774,7 +1840,7 @@ router.get("/pulse/live", async (req, res) => {
             user_relationship: 'available',
             primary_action:    { label: 'Explore', type: 'navigate_gem' },
             secondary_action:  { label: 'Save', type: 'save_gem' },
-            reason_labels:     ['Compass Pick'],
+            reason_labels:     ['Compass Pick'], feedback: gemFeedback(gem),
             expires_at:        null,
             is_joinable:       false,
             _urgency:          9,
@@ -1792,13 +1858,13 @@ router.get("/pulse/live", async (req, res) => {
       const buddyCity = buddyCitySlug.replace(/-/g, ' ');
       const { data: availableBuddies } = await sc
         .from("rent_buddy_profiles")
-        .select("id, user_id, city, bio")
-        .eq("admin_status", "active")
+        .select("id, user_id, city, bio, categories")
+        .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false)
         .ilike("city", `%${buddyCity}%`)
         .neq("user_id", user.id)
-        .limit(3);
+        .limit(12);
 
-      for (const bp of (availableBuddies as any[]) ?? []) {
+      for (const bp of (await onlySuggestable(sc, user.id, await keepRecommendations(sc, user.id, (availableBuddies as any[]) ?? [], (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] })), (one) => ({ type: "buddy", personId: one.user_id }))).slice(0, 3)) {
         if (blockedSet.has(bp.user_id as string)) continue;
         addItem({
           id:                `available_buddy:${bp.id as string}`,
@@ -1839,10 +1905,10 @@ router.get("/pulse/live", async (req, res) => {
   // Shows events the user saved (event_saves) that are not already in the rail
   // via RSVP. Provides discovery context for plans the user wants to attend.
   try {
-    const { data: saveRows } = await sc
+    const { data: saveRows, error: savesErr } = await sc
       .from("event_saves")
       .select("event_id")
-      .eq("user_id", user.id);
+      .eq("user_id", user.id); noteUnread("event_saves", savesErr);
 
     const savedEventIds = ((saveRows as any[]) ?? []).map((r: any) => r.event_id as string);
     // Skip IDs already in the deduplicated items set
@@ -1850,16 +1916,16 @@ router.get("/pulse/live", async (req, res) => {
     const newSavedIds = savedEventIds.filter((id: string) => !alreadyAdded.has(`event:${id}`));
 
     if (newSavedIds.length > 0) {
-      const { data: savedEvents } = await sc
+      const { data: savedEvents, error: savedEventsErr } = await readByIds(newSavedIds, (part) => sc
         .from("events")
-        .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id")
-        .in("id", newSavedIds)
+        .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
+        .in("id", part)
         .in("state", ["open", "started"])
-        .gt("ends_at", now)
-        .in("visibility", ["public", "friends_only"]);
-
-      for (const ev of (savedEvents as any[]) ?? []) {
-        if (blockedSet.has(ev.host_id as string)) continue;
+        .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`)
+        .in("visibility", ["public", "friends_only"])); noteUnread("events", savedEventsErr);
+      const stillOpen = await eventsStillOpenTo(sc, (savedEvents as any[]) ?? [], user.id); if (!stillOpen) noteUnread("events", new Error("who may open the saved events could not be read")); // a save outlives a friendship and a ban
+      for (const ev of stillOpen ?? []) {
+        if (ev.host_id === null || blockedSet.has(ev.host_id as string)) continue; // saved is no answer, and without a host an event is offered to nobody new
         if (citySlug && (context === 'currentCity' || context === 'savedCity' || context === 'tripCity')) {
           const evCity = ((ev.city as string | null) ?? '').toLowerCase().replace(/\s+/g, '-');
           if (evCity !== citySlug) continue;
@@ -1884,7 +1950,7 @@ router.get("/pulse/live", async (req, res) => {
           primary_action:    { label: 'View', type: 'navigate_event' },
           secondary_action:  { label: 'RSVP Going', type: 'rsvp_event_going' },
           reason_labels:     atCapacity ? ['Saved', 'Full'] : ['Saved'],
-          expires_at:        (ev.ends_at as string | null) ?? null,
+          expires_at:        eventCardExpiry(ev),
           is_joinable:       !atCapacity,
           // No _urgency override — let urgency() derive from status_label + user_relationship='saved'
         });
@@ -1895,18 +1961,18 @@ router.get("/pulse/live", async (req, res) => {
   // ── 9. Trip join requests — pending requests to join host's trips ─────────
   // Surfaces Action Needed items for trips the user owns with pending requests.
   try {
-    const { data: ownedTrips } = await sc
+    const { data: ownedTrips, error: ownedErr } = await sc
       .from("trips")
       .select("id, destination_city, status, end_date, timezone")
-      .eq("owner_id", user.id);
+      .eq("owner_id", user.id); noteUnread("trips", ownedErr);
 
     const ownedTripIds = ((ownedTrips as any[]) ?? []).filter(t => !tripHasEnded(t)).map((t: any) => t.id as string);
     if (ownedTripIds.length > 0) {
-      const { data: pendingRequests } = await sc
+      const { data: pendingRequests, error: pendingErr } = await readByIds(ownedTripIds, (part) => sc
         .from("trip_join_requests")
         .select("id, trip_id, user_id, created_at")
-        .in("trip_id", ownedTripIds)
-        .eq("status", "pending");
+        .in("trip_id", part)
+        .eq("status", "pending")); noteUnread("trip_join_requests", pendingErr);
 
       // Group by trip_id — one rail item per trip with pending count
       const byTrip = new Map<string, { count: number; dest: string | null; earliest: string }>();
@@ -1948,45 +2014,59 @@ router.get("/pulse/live", async (req, res) => {
     }
   } catch { /* non-fatal */ }
 
-  // ── Sort by urgency, then by starts_at ascending ───────────────────────────
+  // Undated cards follow dated peers at the same urgency. Canonical IDs break
+  // ties so different database row orders produce the same serve positions.
+  const startOrder = (value: string | null) => {
+    const ms = value == null ? NaN : Date.parse(value);
+    return Number.isFinite(ms) ? ms : Infinity;
+  };
   items.sort((a, b) => {
     const ua = urgency(a);
     const ub = urgency(b);
     if (ua !== ub) return ua - ub;
-    const aStart = a.starts_at ? new Date(a.starts_at).getTime() : Infinity;
-    const bStart = b.starts_at ? new Date(b.starts_at).getTime() : Infinity;
-    return aStart - bStart;
+    const aStart = startOrder(a.starts_at);
+    const bStart = startOrder(b.starts_at);
+    if (aStart !== bStart) return aStart - bStart;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
 
-  const responseItems: LivePulseItem[] = items.map(
-    ({ _urgency: _u, _rankItemId: _r, ...rest }) => rest,
-  );
+  // A save refreshes the rail. Read the current viewer's bookmarks once
+  // for the disclosed gems only, including Compass picks. An unknown state
+  // keeps the idempotent Save action and never reports a successful save.
+  const gemCards = items.filter(item => item.secondary_action?.type === 'save_gem');
+  if (gemCards.length) {
+    try {
+      const ids = [...new Set(gemCards.map(item => item.item_id))];
+      const { data, error } = await sc.from("hidden_gem_saves")
+        .select("gem_id").eq("user_id", user.id).in("gem_id", ids);
+      if (!error && Array.isArray(data)) {
+        const saved = new Set(data.map(row => row.gem_id));
+        for (const item of gemCards) {
+          if (saved.has(item.item_id)) item.user_relationship = 'saved';
+        }
+      }
+    } catch { /* a failed read leaves Save available */ }
+  }
 
-  // ── Serve telemetry — fire-and-forget, non-fatal ───────────────────────────
-  // Emitted here (and only here) because this is the one point where the served
-  // list is final: the urgency sort above has run, so the array index IS the
-  // position the viewer saw.  These items are urgency-assembled, not ranked, so
-  // no features are written; the rows land on surface='live_pulse' (their own
-  // key space, NOT the ranked writer's 'pulse'), event_type marks the
-  // provenance, and item_id is always the canonical entity id (never the
-  // composite `item.id`).
-  //
-  // Requires migration 0199_rank_events_live_pulse_surface.sql to be live: the
-  // insert below only warns on failure, so shipping ahead of the CHECK widening
-  // drops every row silently.
-  // Excluded item types (circle, safe_return, compass, buddy_request) emit
-  // nothing — see LIVE_PULSE_ITEM_KIND in lib/rankLog.
-  //
-  // `items` is passed rather than `responseItems` because it still carries
-  // _rankItemId; the two arrays are index-identical (responseItems is a 1:1
-  // map of items), so `position` is unaffected.
-  void logLivePulseServe(items, user.id, sessionId, (err) => {
+  // Prepare one ordered batch. A serve is a candidate for a later viewport
+  // observation. Never send a private account override or identify excluded cards.
+  const receipts = new Map<LivePulseItem, string>();
+  const rows = buildLivePulseServeRows(items, user.id, sessionId, now, receipts);
+  const responseItems = items.map(item => {
+    const { _urgency, _rankItemId, ...card } = item;
+    const recommendationId = receipts.get(item);
+    return recommendationId ? { ...card, recommendationId } : card;
+  });
+
+  // A failed asynchronous insert cannot earn credit. The existing client
+  // observer remeasures after a missed acknowledgement.
+  void logLivePulseServe(rows, (err) => {
     // Optional chaining: pinoHttp is mounted app-wide in production, but tests
     // mount this router on a bare express app where req.log is undefined.
     req.log?.warn({ err, userId: user.id }, "pulse/live: rank_events serve insert failed (non-fatal)");
   });
 
-  res.json({ items: responseItems, fallbackContext: fallbackContext ?? null, sessionId });
+  res.json({ items: responseItems, fallbackContext: fallbackContext ?? null, sessionId, ...(unread.size > 0 ? { failedSources: [...unread] } : {}) });
 });
 
 export default router;
@@ -2023,16 +2103,16 @@ export default router;
  * earlier would change which posts are served and in what order. Here the page
  * is the same posts in the same order, and a withheld post differs only by
  * those four fields set to null. The ranking still reads the place it withholds;
- * census-media §42 records that side channel.
+ * census-media §42 records that side channel. The word of the author's settings
+ * (lib/postPlaceWord) is applied here too: "neighborhood" alone keeps the district.
  */
 export function pulsePostsForViewer<T extends { id?: unknown }>(rows: readonly any[], served: readonly T[], viewerId: string): T[] {
-  const withheld = new Set<string>();
-  for (const r of rows) if (r?.author_id !== viewerId && postPlaceWithheld(r)) withheld.add(String(r.id));
-  return served.map((p) =>
-    withheld.has(String(p.id))
-      ? { ...p, locationName: null, locationDistrict: null, venueName: null, canonical_place_id: null }
-      : p,
-  );
+  const limits = new Map<string, VisibilityWord>();
+  for (const r of rows) if (r?.author_id !== viewerId && postPlaceWithheld(r)) {
+    const word = placeWordOf(r), byMode = postPlaceWithheld({ ...r, [PLACE_WORD]: undefined });
+    limits.set(String(r.id), word && !byMode ? word : narrowerWord(word ?? "city_only", "city_only"));
+  }
+  return served.map((p) => postPlaceForViewer(p, limits.get(String(p.id)), false));
 }
 
 // census-discovery §78 H3 (DV-09), integrated by lane W10-I (§91): Pulse ranks on its own `01` §9 objective when the flag is on.
@@ -2051,3 +2131,58 @@ function pulseEngagementOf(byPost: ReadonlyMap<string, PostEngagement>, postId: 
   const eng = byPost.get(postId) ?? UNKNOWN_POST_ENGAGEMENT;
   return { likeCount: eng.likeCount, commentCount: eng.commentCount, likedByMe: eng.likedByMe };
 }
+
+import { choicesForRecommendations, keepRecommendations, liftLanguages, placeSubmitters, readUntilEnough, recommendedGem, recommendedPost, removesNothing, type CardFeedback } from "../lib/recommendationChoices.js"; const gemFeedback = (gem: any): CardFeedback => ({ category: gem.category ?? null, hashtags: gem.vibe_tags ?? [] });
+
+// Events with no end time. Declared at the tail so no cited line moves.
+import { EVENT_CHECKIN_ASSUMED_DURATION_MS } from "./events.js"; import { eventsStillOpenTo } from "../compass/CompassEventAccess.js";
+
+/** When the card leaves the rail: the recorded end, else the assumed one. `ends_at` itself stays null. */
+export function eventCardExpiry(ev: { starts_at?: string | null; ends_at?: string | null }): string | null {
+  if (ev.ends_at) return ev.ends_at;
+  const startMs = ev.starts_at ? Date.parse(ev.starts_at) : NaN;
+  return Number.isNaN(startMs) ? null : new Date(startMs + EVENT_CHECKIN_ASSUMED_DURATION_MS).toISOString();
+}
+
+// ── Mode `hidden`: town and country too (owner decision 2026-12-26) ───────────
+import { postMediaForViewer, postRowForViewer, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js";
+
+/**
+ * One feed row as Pulse may use it for this viewer: itself; or, when its author
+ * hid the place, a row without one; or none, on a list that was chosen by town.
+ * The geo tag is a copy of the town, so it goes too. `no_location` is what the
+ * card reads as "show no place", where a missing tag would read as a city.
+ */
+function pulseRowForViewer(row: any, viewerId: string, listedByTown: boolean): any[] {
+  if (!postTownWithheldFrom(row, viewerId)) return [row];
+  return listedByTown ? [] : [{ ...postRowForViewer(row, viewerId), pulse_geo_tags: { location_visibility: placeWordOf(row) ?? "no_location", inForce: true } }];
+}
+
+import { narrowerWord, PLACE_WORD, placeWordOf, postPlaceForViewer } from "../lib/postPlaceWord.js";
+import { readPlaceWords, withPlaceWords } from "../lib/postPlaceWordRead.js"; import type { VisibilityWord } from "../lib/locationPreferenceWords.js";
+
+/**
+ * The rows with the word of their author's settings: as a limit on what others
+ * wrote, and in the geo tag of every post, also the viewer's own, for the tabs
+ * that ask for it and for the card. The viewer's own posts stay whole.
+ */
+async function withPulseWords(sc: any, rows: any[], viewerId: string): Promise<any[]> {
+  const [marked, mine] = await Promise.all([withPlaceWords<any>(sc, rows, viewerId), readPlaceWords(sc, rows.filter((row) => row.author_id === viewerId))]);
+  return marked.map((row) => {
+    const word = placeWordOf(row) ?? mine.get(String(row.id));
+    return word ? { ...row, pulse_geo_tags: { ...[row.pulse_geo_tags].flat()[0], location_visibility: word, inForce: true } } : row;
+  });
+}
+
+/**
+ * The word a card goes by. Without a limit from the settings the composer has
+ * decided, and a place that it shows is a tagged venue: an app that keeps to the
+ * word would otherwise take it away again for the default that was stored.
+ */
+function servedWord(row: any, geoTag: any, viewerId: string): string {
+  const stored = geoTag?.location_visibility ?? "city_only";
+  const shown = !geoTag?.inForce && Boolean(row.location_name ?? geoTag?.venue_name) && (row.author_id === viewerId || !postPlaceWithheld(row));
+  return shown && stored !== "no_location" ? "venue_tagged" : stored;
+}
+
+import { leaveOut, newestFirst, pageOf, readByIds, readFirstByIds, ROWS_PER_READ } from "../lib/idParts.js";

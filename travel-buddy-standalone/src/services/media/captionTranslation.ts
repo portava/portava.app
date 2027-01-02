@@ -1,4 +1,5 @@
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
+import { errorAbortController } from '../../lib/errorAbortController.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
 import type { CaptionSource } from './captions.ts';
 import type { CaptionTranslationStatus, CaptionTranslationEnqueueResponse, CaptionTranslationDraftDto, CaptionTranslationPublishResponse, CaptionTranslationRevokeResponse } from '../../../../artifacts/api-server/src/lib/media/captions/subtitleTranslationContract.ts';
 
@@ -37,18 +38,18 @@ async function call(source: CaptionSource, suffix = '', method = 'GET', body?: u
     endpoint = `${origin.origin}/api/media/caption-translations/${encodeURIComponent(source.assetId)}${suffix}`;
   } catch { throw new Error('A secure subtitle translation API origin is required.'); }
   const owner = captureMessagingOwnerRequest();
-  const controller = new AbortController();
+  const controller = errorAbortController();
   const abort = () => controller.abort(new Error('Subtitle translation request cancelled.'));
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(() => controller.abort(new Error('Subtitle translation request timed out.')), 10000);
   const requireActive = () => {
-    if (controller.signal.aborted) throw controller.signal.reason;
+    if (controller.signal.aborted) throw controller.error();
     if (!owner?.isCurrent()) throw new Error('Your signed-in session changed. Reopen subtitle translation.');
   };
   let refuse = () => {};
   const cancelled = new Promise<never>((_resolve, reject) => {
-    refuse = () => reject(controller.signal.reason);
+    refuse = () => reject(controller.error());
     if (controller.signal.aborted) refuse();
     else controller.signal.addEventListener('abort', refuse, { once: true });
   });
@@ -61,7 +62,7 @@ async function call(source: CaptionSource, suffix = '', method = 'GET', body?: u
       const response = await fetch(endpoint, { method, signal: controller.signal, redirect: 'error', credentials: 'omit', cache: 'no-store',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       requireActive();
-      if (response.redirected || response.url && new URL(response.url).href !== endpoint) throw new Error('Subtitle translation request redirected.');
+      if (answeredElsewhere(response, endpoint)) throw new Error('Subtitle translation request redirected.');
       if (!response.ok) throw new Error(response.status === 409 ? 'Consent, video or captions changed. Close and reopen before trying again.' : 'Subtitle translation unavailable. Check access and reopen to refresh.');
       const declared = response.headers.get('content-length');
       if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > 2_000_000)) throw new Error('Subtitle translation response is too large.');

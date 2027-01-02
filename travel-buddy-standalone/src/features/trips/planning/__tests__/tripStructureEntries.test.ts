@@ -115,9 +115,9 @@ describe('stages, legs, commitments and goals, added through the kernel', () => 
     answer = () => ({ ok: false, kind: 'refused', status: 404, reason: 'TRIP_STAGE_NOT_FOUND', detail: 'from_stage_id is not a stage of this trip', currentVersion: null, expectedVersion: null });
     assert.deepEqual(await mod.addLeg('t1', { legType: 'bus', fromStageId: S1, toStageId: S2 }, 'k'),
       { state: 'refused', reason: 'TRIP_STAGE_NOT_FOUND', detail: 'that stage is no longer on this trip' });
-    answer = () => ({ ok: false, kind: 'refused', status: 400, reason: 'TRIP_SOMETHING_NEW', detail: 'the kernel says no', currentVersion: null, expectedVersion: null });
+    answer = () => ({ ok: false, kind: 'refused', status: 400, reason: 'TRIP_SOMETHING_NEW', detail: 'This trip is full.', currentVersion: null, expectedVersion: null });
     assert.deepEqual(await mod.addGoal('t1', { type: 'rest', priority: 'low', scope: 'shared' }, 'k'),
-      { state: 'refused', reason: 'TRIP_SOMETHING_NEW', detail: 'the kernel says no' });
+      { state: 'refused', reason: 'TRIP_SOMETHING_NEW', detail: 'This trip is full.' });
     answer = () => ({ ok: false, kind: 'unavailable', detail: 'network error' });
     assert.deepEqual(await mod.addCommitment('t1', { type: 'event', flexibility: 'fixed', stageId: null }, 'k'),
       { state: 'unavailable', detail: 'network error' });
@@ -154,8 +154,8 @@ describe('stages, legs, commitments and goals, added through the kernel', () => 
 
   it('the trip screen mounts the composer and the plan-privacy card for a signed-in member', () => {
     const screen = readFileSync(join(HERE, '..', '..', '..', '..', '..', 'app', 'trip', '[id].tsx'), 'utf8');
-    assert.match(screen, /\{live && trip\.id \? <TripStructureComposer tripId=\{trip\.id\} tripTimezone=\{tripTimezoneOf\(realTrip\)\} onAdded=/);
-    assert.match(screen, /\{live && trip\.id && userId \? <TripPlanPrivacyCard tripId=\{trip\.id\} currentUserId=\{userId\} \/> : null\}/);
+    assert.match(screen, /\{live && trip\.id \? <TripStructureComposer tripId=\{trip\.id\} loadDecisions=\{cardReads\?\.decisions\} tripTimezone=\{tripTimezoneOf\(realTrip\)\} onAdded=/);
+    assert.match(screen, /\{live && trip\.id && userId \? <TripPlanPrivacyCard tripId=\{trip\.id\} currentUserId=\{userId\} loadPlans=\{cardReads\?\.plan\} foundInSearch=\{foundInSearch\(realTrip, displayStatus\)\} \/> : null\}/);
     // a stage, leg or commitment re-reads the spine; a goal re-reads the decisions board
     assert.match(screen, /kind === 'goal' \? setDecisionsKey\(\(k\) => k \+ 1\) : setStagesKey\(\(k\) => k \+ 1\)/);
     assert.match(screen, /<React\.Fragment key=\{`stages-\$\{stagesKey\}`\}><TripStageSpineCard tripId=\{trip\.id\} \/><\/React\.Fragment>/);

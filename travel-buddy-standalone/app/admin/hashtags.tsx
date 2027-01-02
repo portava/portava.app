@@ -5,17 +5,14 @@
  * Requires admin role (checked server-side by each endpoint).
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  View, Text, TextInput, Pressable, FlatList, Modal,
-  StyleSheet, ActivityIndicator, Alert,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
-import { ArrowLeft, Search, ShieldOff, Shield, TrendingDown, TrendingUp, Edit2, GitMerge } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { ActivityIndicator, Alert, FlatList, StyleSheet } from 'react-native';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { EyeOff, GitMerge, PencilLine, ShieldBan, ShieldCheck, TrendingDown, TrendingUp } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminConfirmBar, AdminEmpty, AdminError, AdminField, AdminLoading, AdminPage, AdminRow, AdminSearch, AdminSheet, StatusWord, adminLook } from '../../src/components/admin/AdminKit';
+import { brand } from '../../src/theme/brand';
 import { adminGet, adminPost, adminPatch } from '../../src/services/adminApi';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -31,7 +28,6 @@ interface AdminHashtag {
 // ── Component ──────────────────────────────────────────────────────────────────
 
 export default function AdminHashtagsScreen() {
-  const insets = useSafeAreaInsets();
   const { isAuthed, loading: sessionLoading } = useSession();
   useRequireAdmin();
 
@@ -62,7 +58,7 @@ export default function AdminHashtagsScreen() {
     const res = await adminGet<{ hashtags: any[] }>(`/api/admin/hashtags${qs}`);
     setLoading(false);
     if (!res.ok) {
-      setError(res.error ?? 'Failed to load hashtags');
+      setError(staffErrorCopy(res.error, 'Failed to load hashtags'));
       return;
     }
     setHashtags((res.data.hashtags ?? []).map((h: any) => ({
@@ -94,7 +90,8 @@ export default function AdminHashtagsScreen() {
     const res = await adminPost(`/api/admin/hashtags/${encodeURIComponent(ht.slug)}/${action}`);
     setBusy(ht.id, false);
     if (!res.ok) {
-      Alert.alert('Action failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', staffErrorCopy(res.error, 'Please try again.'));
+      if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
     setHashtags((prev) =>
@@ -110,7 +107,8 @@ export default function AdminHashtagsScreen() {
     );
     setBusy(ht.id, false);
     if (!res.ok) {
-      Alert.alert('Action failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', staffErrorCopy(res.error, 'Please try again.'));
+      if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
     setHashtags((prev) =>
@@ -126,7 +124,8 @@ export default function AdminHashtagsScreen() {
     });
     setRenameBusy(false);
     if (!res.ok) {
-      Alert.alert('Rename failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Rename failed', staffErrorCopy(res.error, 'Please try again.'));
+      if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
     setHashtags((prev) =>
@@ -151,7 +150,8 @@ export default function AdminHashtagsScreen() {
     });
     setMergeBusy(false);
     if (!res.ok) {
-      Alert.alert('Merge failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Merge failed', staffErrorCopy(res.error, 'Please try again.'));
+      if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
     setMergeSource(null);
@@ -166,307 +166,67 @@ export default function AdminHashtagsScreen() {
   function renderItem({ item: ht }: { item: AdminHashtag }) {
     const busy = busyIds.has(ht.id);
     return (
-      <View style={[s.row, ht.isBlocked && s.rowBlocked]}>
-        <View style={s.rowLeft}>
-          <Text style={[s.slug, ht.isBlocked && s.slugBlocked]}>#{ht.slug}</Text>
-          <Text style={s.rowMeta}>
-            {ht.usageCount.toLocaleString()} posts
-            {typeof ht.reportCount === 'number' && ht.reportCount > 0
-              ? `  ·  ${ht.reportCount} report${ht.reportCount !== 1 ? 's' : ''}`
-              : ''}
-            {ht.hideTrending ? '  ·  hidden from trending' : ''}
-          </Text>
-        </View>
-        <View style={s.rowActions}>
-          {busy ? (
-            <ActivityIndicator size="small" color={color.signal} />
-          ) : (
-            <>
-              <Pressable
-                style={s.actionBtn}
-                onPress={() => { setRenameTarget(ht); setRenameName(''); }}
-                hitSlop={8}
-              >
-                <Edit2 size={16} color={color.mute} />
-              </Pressable>
-              <Pressable
-                style={s.actionBtn}
-                onPress={() => { setMergeSource(ht); setMergeTarget(''); }}
-                hitSlop={8}
-              >
-                <GitMerge size={16} color={color.mute} />
-              </Pressable>
-              <Pressable
-                style={[s.actionBtn, ht.hideTrending ? s.actionBtnActive : null]}
-                onPress={() => toggleTrending(ht)}
-                hitSlop={8}
-              >
-                {ht.hideTrending
-                  ? <TrendingUp size={16} color={color.signal} />
-                  : <TrendingDown size={16} color={color.mute} />}
-              </Pressable>
-              <Pressable
-                style={[s.actionBtn, ht.isBlocked ? s.actionBtnDanger : null]}
-                onPress={() => toggleBlock(ht)}
-                hitSlop={8}
-              >
-                {ht.isBlocked
-                  ? <Shield size={16} color={color.signal} />
-                  : <ShieldOff size={16} color={color.mute} />}
-              </Pressable>
-            </>
-          )}
-        </View>
-      </View>
+      <AdminRow
+        title={`#${ht.slug}`}
+        status={ht.isBlocked ? <StatusWord state="blocked" /> : ht.hideTrending ? <StatusWord tone="wait" icon={EyeOff} label="Hidden from trending" /> : undefined}
+        sub={`${ht.usageCount.toLocaleString()} posts${typeof ht.reportCount === 'number' && ht.reportCount > 0 ? ` · ${ht.reportCount} report${ht.reportCount !== 1 ? 's' : ''}` : ''}${ht.isBlocked && ht.hideTrending ? ' · hidden from trending' : ''}`}
+      >
+        {busy ? (
+          <ActivityIndicator accessible accessibilityLabel={`Saving #${ht.slug}`} size="small" color={brand.ink} style={look.busy} />
+        ) : (
+          <AdminActions style={look.flat}>
+            <AdminButton icon={PencilLine} label="Rename" accessibilityLabel={`Rename. #${ht.slug}`} onPress={() => { setRenameTarget(ht); setRenameName(''); }} />
+            <AdminButton icon={GitMerge} label="Merge" accessibilityLabel={`Merge. #${ht.slug}`} onPress={() => { setMergeSource(ht); setMergeTarget(''); }} />
+            <AdminButton icon={ht.hideTrending ? TrendingUp : TrendingDown} label={ht.hideTrending ? 'Show in trending' : 'Hide from trending'} accessibilityLabel={`${ht.hideTrending ? 'Show in trending' : 'Hide from trending'}. #${ht.slug}`} onPress={() => toggleTrending(ht)} />
+            <AdminButton tone={ht.isBlocked ? 'neutral' : 'danger'} icon={ht.isBlocked ? ShieldCheck : ShieldBan} label={ht.isBlocked ? 'Unblock' : 'Block'} accessibilityLabel={`${ht.isBlocked ? 'Unblock' : 'Block'}. #${ht.slug}`} onPress={() => toggleBlock(ht)} />
+          </AdminActions>
+        )}
+      </AdminRow>
     );
   }
 
+  const shutRename = () => setRenameTarget(null), shutMerge = () => setMergeSource(null);
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.title}>Hashtag Moderation</Text>
-      </View>
-
-      {/* Search bar */}
-      <View style={s.searchRow}>
-        <Search size={16} color={color.mute} />
-        <TextInput
-          style={s.searchInput}
-          placeholder="Search hashtags…"
-          placeholderTextColor={color.mute}
-          value={search}
-          onChangeText={setSearch}
-          autoCorrect={false}
-          autoCapitalize="none"
-        />
-      </View>
-
-      {/* Legend */}
-      <View style={s.legend}>
-        <Text style={s.legendText}>
-          <Text style={{ color: color.mute }}>↓</Text> = hide from trending  {'  '}
-          <Text style={{ color: color.mute }}>⊘</Text> = block hashtag
-        </Text>
-      </View>
-
-      {/* List */}
-      {loading ? (
-        <ActivityIndicator style={{ marginTop: 40 }} color={color.signal} size="large" />
-      ) : error ? (
-        <View
-          style={s.emptyWrap}
-          testID="hashtags-error"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-        >
-          <Text style={s.emptyText}>{error}</Text>
-          <Pressable onPress={() => fetchHashtags()} style={s.retryBtn}>
-            <Text style={s.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <FlatList
+    <AdminPage title="Hashtag moderation" onBack={() => returnToPreviousScreen('/profile/edit/connected')}
+      top={<AdminSearch label="Search hashtags" placeholder="Search hashtags…" value={search} onChangeText={setSearch} />}
+    >
+      {loading ? <AdminLoading label="Loading the hashtags" />
+        : error ? <AdminError message={error} onRetry={() => fetchHashtags()} retryLabel="Retry" testID="hashtags-error" /> : (
+        <FlatList keyboardShouldPersistTaps="handled"
           data={filtered}
           keyExtractor={(h) => h.id}
           renderItem={renderItem}
-          contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
-          ItemSeparatorComponent={() => <View style={s.separator} />}
-          ListEmptyComponent={
-            <View style={s.emptyWrap}>
-              <Text style={s.emptyText}>{search ? 'No hashtags match.' : 'No hashtags yet.'}</Text>
-            </View>
-          }
+          contentContainerStyle={adminLook.table}
+          ListEmptyComponent={<AdminEmpty inList message={search ? 'No hashtags match.' : 'No hashtags yet.'} />}
         />
       )}
 
-      {/* ── Rename modal ── */}
-      <Modal visible={!!renameTarget} transparent animationType="fade" onRequestClose={() => setRenameTarget(null)}>
-        <View style={s.modalOverlay}>
-          <View style={s.modalCard}>
-            <Text style={s.modalTitle}>Rename #{renameTarget?.slug}</Text>
-            <TextInput
-              style={s.modalInput}
-              placeholder="New display name…"
-              placeholderTextColor={color.mute}
-              value={renameName}
-              onChangeText={setRenameName}
-              autoFocus
-              autoCorrect={false}
-            />
-            <View style={s.modalActions}>
-              <Pressable style={s.modalCancelBtn} onPress={() => setRenameTarget(null)}>
-                <Text style={s.modalCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={[s.modalConfirmBtn, (!renameName.trim() || renameBusy) && s.modalBtnDisabled]}
-                onPress={submitRename}
-                disabled={!renameName.trim() || renameBusy}
-              >
-                {renameBusy
-                  ? <ActivityIndicator size="small" color={color.paper} />
-                  : <Text style={s.modalConfirmText}>Rename</Text>}
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* ── Rename ── */}
+      <AdminSheet visible={!!renameTarget} title={`Rename #${renameTarget?.slug ?? ''}`} closeLabel="Close the form" onClose={shutRename}
+        foot={<AdminActions>
+          <AdminButton dismiss large label="Cancel" onPress={shutRename} style={look.wide} />
+          <AdminButton large tone="main" icon={PencilLine} label="Rename" busy={renameBusy} onPress={submitRename} disabled={!renameName.trim() || renameBusy} style={look.wide} />
+        </AdminActions>}
+      >
+        <AdminField draft label="New display name" placeholder="New display name…" value={renameName} onChangeText={setRenameName} autoFocus autoCorrect={false} />
+      </AdminSheet>
 
-      {/* ── Merge modal ── */}
-      <Modal visible={!!mergeSource} transparent animationType="fade" onRequestClose={() => setMergeSource(null)}>
-        <View style={s.modalOverlay}>
-          <View style={s.modalCard}>
-            <Text style={s.modalTitle}>Merge #{mergeSource?.slug}</Text>
-            <Text style={s.modalHint}>
-              All posts tagged #{mergeSource?.slug} will be re-tagged with the target. This cannot be undone.
-            </Text>
-            <TextInput
-              style={s.modalInput}
-              placeholder="Target hashtag slug (e.g. travel)"
-              placeholderTextColor={color.mute}
-              value={mergeTarget}
-              onChangeText={setMergeTarget}
-              autoFocus
-              autoCorrect={false}
-              autoCapitalize="none"
-            />
-            <View style={s.modalActions}>
-              <Pressable style={s.modalCancelBtn} onPress={() => setMergeSource(null)}>
-                <Text style={s.modalCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={[s.modalConfirmBtn, s.modalBtnDanger, (!mergeTarget.trim() || mergeBusy) && s.modalBtnDisabled]}
-                onPress={submitMerge}
-                disabled={!mergeTarget.trim() || mergeBusy}
-              >
-                {mergeBusy
-                  ? <ActivityIndicator size="small" color={color.paper} />
-                  : <Text style={s.modalConfirmText}>Merge</Text>}
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
-    </View>
+      {/* ── Merge ── */}
+      <AdminSheet visible={!!mergeSource} title={`Merge #${mergeSource?.slug ?? ''}`} closeLabel="Close the form" onClose={shutMerge}
+        foot={<AdminConfirmBar actions={<>
+          <AdminButton dismiss tone="clear" label="Cancel" onPress={shutMerge} style={look.wide} />
+          <AdminButton tone="paper" icon={GitMerge} label="Merge" busy={mergeBusy} onPress={submitMerge} disabled={!mergeTarget.trim() || mergeBusy} style={look.wide} />
+        </>}>All posts tagged #{mergeSource?.slug} will be re-tagged with the target. This cannot be undone.</AdminConfirmBar>}
+      >
+        <AdminField draft label="Target hashtag slug" placeholder="Target hashtag slug (e.g. travel)" value={mergeTarget} onChangeText={setMergeTarget} autoFocus autoCorrect={false} autoCapitalize="none" />
+      </AdminSheet>
+    </AdminPage>
   );
 }
 
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: { padding: 4 },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', flex: 1 },
-
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    gap: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  searchInput: {
-    flex: 1,
-    ...t.body,
-    color: color.ink,
-    paddingVertical: 4,
-  },
-
-  legend: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.xs,
-    backgroundColor: color.haze + '50',
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  legendText: { fontSize: 11, color: color.mute },
-
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    backgroundColor: color.paper,
-  },
-  rowBlocked: { backgroundColor: '#FFF0F0' },
-  rowLeft: { flex: 1, gap: 2 },
-  slug: { ...t.bodyStrong, color: color.ink },
-  slugBlocked: { color: color.mute, textDecorationLine: 'line-through' },
-  rowMeta: { fontSize: 11, color: color.mute },
-
-  rowActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  actionBtn: {
-    width: 32, height: 32,
-    borderRadius: radius.sm,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionBtnActive: { backgroundColor: '#FFF3E0' },
-  actionBtnDanger: { backgroundColor: '#FFEBEE' },
-
-  separator: { height: 1, backgroundColor: color.haze },
-
-  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 60 },
-  emptyText: { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn: { marginTop: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  retryText: { ...t.bodyStrong, color: color.signal },
-
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: space.xl,
-  },
-  modalCard: {
-    width: '100%',
-    backgroundColor: color.paper,
-    borderRadius: radius.lg,
-    padding: space.lg,
-    gap: space.md,
-  },
-  modalTitle: { ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 16 },
-  modalHint: { ...t.body, color: color.mute, fontSize: 13 },
-  modalInput: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    ...t.body,
-    color: color.ink,
-  },
-  modalActions: { flexDirection: 'row', gap: space.sm, justifyContent: 'flex-end' },
-  modalCancelBtn: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.sm,
-    backgroundColor: color.haze,
-  },
-  modalCancelText: { ...t.bodyStrong, color: color.ink },
-  modalConfirmBtn: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.sm,
-    backgroundColor: color.signal,
-    minWidth: 72,
-    alignItems: 'center',
-  },
-  modalBtnDanger: { backgroundColor: '#D32F2F' },
-  modalBtnDisabled: { opacity: 0.4 },
-  modalConfirmText: { ...t.bodyStrong, color: color.paper },
+const look = StyleSheet.create({
+  flat: { marginTop: 0 },
+  wide: { flexGrow: 1 },
+  /** As high as the buttons whose place it takes. */
+  busy: { height: 44, alignSelf: 'flex-start' },
 });

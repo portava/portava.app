@@ -19,8 +19,8 @@
  * the time they said it, and the two are never in the same row.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { CheckCheck, MapPin, Megaphone, Navigation } from 'lucide-react-native'; import { makeStripLook, pressedLook, say } from '../ui/look.ts'; import { StripChip } from '../ui/StripChip.tsx';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import {
   STATE_AFFORDANCES,
@@ -32,10 +32,15 @@ import {
   type CoordinationResponse,
   type QuickState,
 } from './coordinationApi.ts';
-import { sendTypedMessage } from '../kinds/kindsApi.ts';
+import { sendTypedMessage } from '../kinds/kindsApi.ts'; import { alreadyThere } from '../kinds/otherShares.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { openMapsNavigation } from '../../../lib/maps.ts';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
+import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
+import { endSafeReturnCheck, SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
+import { router } from 'expo-router';
+import { EMERGENCY_CONTACTS_ROUTE } from '../safety/SafetyModeBar.tsx';
+import { useHelpRequest } from './useHelpRequest.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 import {
   proposeSharedRide,
   newRideProposalKey,
@@ -98,19 +103,62 @@ export interface CoordinationPanelProps {
    * that set changes — empty while loading and when a read failed — so the
    * layers strip draws any it took out of the stream that the panel is not.
    */
-  onDrawnIdsChange?: (ids: ReadonlySet<string>) => void;
+  onDrawnIdsChange?: (ids: ReadonlySet<string>) => void; /** False in a chat that is encrypted, or not known not to be: an announcement would go to the server as it is written, only to be refused there. */ mayPostNotice?: boolean; /** A notice may be in the chat although no answer said so: read the chat again. */ onUnconfirmed?: () => void; /** A message is being written and the keyboard needs the room: only a call for help and what became of it are drawn. What was begun here is kept. */ writing?: boolean;
+  /**
+   * Draws the place this panel stands in, and gets it in pieces: `outcome`, what became of the person's own call for
+   * help, and `ask`, the way to make one, for the part that nothing scrolls away, and `plan`, everything else.
+   * Absent → all of it stands together.
+   */
+  children?: (outcome: React.ReactNode, ask: React.ReactNode, plan: React.ReactNode) => React.ReactNode;
+  /** The safety bar above is raised and offers "I need help" itself: the call for help stays with the plan. */
+  safetyRaised?: boolean;
 }
 
-export function CoordinationPanel({
+export function CoordinationPanel(props: CoordinationPanelProps) {
+  return <PanelWithSheets key={props.threadId} {...props} />;
+}
+
+/** Holds Safe Return and a call for help apart from the panel: an open form and the outcome of the call stay until the person closes them, whatever the next read of the plan says. */
+function PanelWithSheets(props: CoordinationPanelProps) {
+  const { open, checking, isTelling, sheet } = useSafeReturnSetup();
+  const [reason, setReason] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const sheetOpen = helpOpen || sheet.visible;
+  const help = useHelpRequest(props.threadId, useCallback(() => sheetOpen || isTelling(), [sheetOpen, isTelling]), props.onUnconfirmed);
+  const outcome = help.told ? (
+    <HelpNotice
+      text={help.told.body}
+      onDismiss={help.dismiss}
+      // The answer of a Safe Return check still on its way would open its form over this sheet.
+      onEmergencyHelp={() => { sheet.onClose(); endSafeReturnCheck(); setHelpOpen(true); }}
+    />
+  ) : null;
+  return (
+    <>
+      {props.children ? null : outcome}
+      <PlanCoordination {...props} outcome={outcome} askingForHelp={help.asking} onNeedHelp={help.ask} safeReturnChecking={checking} onSafeReturn={(why) => { setReason(why); open(); }} />
+      <EmergencyHelpSheet
+        visible={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        onMessageTrustedCircle={() => { setHelpOpen(false); router.push(EMERGENCY_CONTACTS_ROUTE); }}
+      />
+      <SafeReturnSetupSheet {...sheet} suggestionReason={reason} />
+    </>
+  );
+}
+
+function PlanCoordination({
   threadId,
   initialResponse = null,
-  onChanged,
+  onChanged, onUnconfirmed,
   viewerId = null,
   onOpenRecap,
   onShareLocation,
   refreshKey = null,
-  onDrawnIdsChange,
-}: CoordinationPanelProps) {
+  onDrawnIdsChange, mayPostNotice = true, writing = false,
+  children: place, safetyRaised = false, outcome,
+  safeReturnChecking, onSafeReturn, askingForHelp, onNeedHelp,
+}: CoordinationPanelProps & { outcome: React.ReactNode; safeReturnChecking: boolean; onSafeReturn: (reason: string) => void; askingForHelp: boolean; onNeedHelp: () => Promise<boolean> }) {
   const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const [data, setData] = useState<CoordinationResponse | null>(initialResponse);
@@ -120,9 +168,8 @@ export function CoordinationPanel({
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeNeedsAck, setNoticeNeedsAck] = useState(true);
-  const [noticeError, setNoticeError] = useState<string | null>(null);
+  const [noticeError, setNoticeError] = useState<string | null>(null); const [noticeBusy, setNoticeBusy] = useState(false), noticeRunning = useRef(false);
   // §9 Returning / Complete.
-  const [safeReturnOpen, setSafeReturnOpen] = useState(false);
   const [rideError, setRideError] = useState<string | null>(null);
   const [rideBusy, setRideBusy] = useState(false);
   // null = not yet known; a closeout is not drawn until we know it was not put away.
@@ -170,15 +217,33 @@ export function CoordinationPanel({
     onDrawnRef.current?.(new Set(drawnKey ? drawnKey.split(',') : []));
   }, [drawnKey]);
 
+  // One status at a time, so that the last one pressed is the last one said. A call for help never waits for another status.
+  const stating = useRef(false);
+  const [stateBusy, setStateBusy] = useState(false);
+  const [stateError, setStateError] = useState<string | null>(null);
   const declare = useCallback(
     async (state: QuickState) => {
-      const r = await postQuickState(threadId, state);
-      if (r.ok) {
-        onChanged?.();
-        if (initialResponse === null) void load();
+      if (state === 'NEED_HELP') {
+        if (!(await onNeedHelp())) return;
+      } else {
+        if (stating.current) return;
+        stating.current = true;
+        setStateBusy(true);
+        setStateError(null);
+        const r = await postQuickState(threadId, state);
+        stating.current = false;
+        setStateBusy(false);
+        if (!r.ok) {
+          const label = `“${quickStateLabel(state)}”`;
+          setStateError(r.unconfirmed ? `We could not confirm that ${label} was sent. Look in the chat before sending it again.` : errorCopy(r.message, `${label} was not sent.`));
+          if (r.unconfirmed) onUnconfirmed?.();
+          return;
+        }
       }
+      onChanged?.();
+      if (initialResponse === null) void load();
     },
-    [threadId, onChanged, load, initialResponse],
+    [threadId, onChanged, onUnconfirmed, onNeedHelp, load, initialResponse],
   );
 
   const vote = useCallback(
@@ -208,20 +273,20 @@ export function CoordinationPanel({
       setNoticeError('A notice needs something to say.');
       return;
     }
-    const r = await sendTypedMessage(threadId, 'ANNOUNCEMENT', {
-      title,
-      requiresAcknowledgement: noticeNeedsAck,
-    });
+    if (noticeRunning.current) return; // a second press while the first is on its way would be told about the first
+    noticeRunning.current = true;
+    setNoticeBusy(true); setNoticeError(null);
+    const r = await sendTypedMessage(threadId, 'ANNOUNCEMENT', { title, requiresAcknowledgement: noticeNeedsAck }).finally(() => { noticeRunning.current = false; setNoticeBusy(false); });
     if (!r.ok) {
-      setNoticeError(r.message ?? r.error);
+      setNoticeError(r.unconfirmed ? 'We could not confirm that the notice was sent. Look in the chat before sending it again.' : errorCopy(r.message, 'The notice was not sent. Please try again.')); if (r.unconfirmed) onUnconfirmed?.();
       return;
     }
-    setNoticeError(null);
+    if (r.data?.idempotentReplay) { setNoticeError(alreadyThere(r.data.createdAt, 'Post')); onUnconfirmed?.(); return; } setNoticeError(null);
     setNoticeTitle('');
     setNoticeOpen(false);
     onChanged?.();
     if (initialResponse === null) void load();
-  }, [threadId, noticeTitle, noticeNeedsAck, onChanged, load, initialResponse]);
+  }, [threadId, noticeTitle, noticeNeedsAck, onChanged, onUnconfirmed, load, initialResponse]);
 
   const closeoutPlanId = data?.coordination.closeout?.planObjectId ?? null;
   useEffect(() => {
@@ -266,7 +331,7 @@ export function CoordinationPanel({
       // ride: retrying it would loop. Any other failure keeps the key so the
       // retry is recognised as the same proposal.
       if (r.error === 'conflict') rideKeyRef.current = null;
-      setRideError(r.message ?? 'The ride could not be proposed.');
+      setRideError(errorCopy(r.message, 'The ride could not be proposed.', UNCONFIRMED_CHANGE));
       return;
     }
     rideKeyRef.current = null;
@@ -281,7 +346,7 @@ export function CoordinationPanel({
       const r = await respondToAction(threadId, ride.proposalId, response);
       setRideBusy(false);
       if (!r.ok) {
-        setRideError(r.message ?? 'Your answer was not saved.');
+        setRideError(errorCopy(r.message, 'Your answer was not saved.', UNCONFIRMED_CHANGE));
         return;
       }
       setRideError(null);
@@ -291,26 +356,73 @@ export function CoordinationPanel({
     [threadId, onChanged, load, initialResponse],
   );
 
-  if (loading && !data) {
+  // Also beside a failed read: the last answer still says which statuses fit, and a call for help must not wait for the next one.
+  const offered = data?.coordination.state ? STATE_AFFORDANCES[data.coordination.state] : [];
+  // Where the page has a part that nothing scrolls away, the call for help stands there and not in the row of the plan.
+  const apart = !!place && !safetyRaised;
+  const stateChip = (s: QuickState) => {
+    const busy = s === 'NEED_HELP' ? askingForHelp : stateBusy;
     return (
-      <View style={styles.loading} accessibilityLabel="Loading coordination">
-        <ActivityIndicator size="small" color={palette.operational} />
-      </View>
+      <Pressable
+        key={s}
+        testID={`telegraph-quick-state-${s}`}
+        accessibilityRole="button"
+        accessibilityLabel={quickStateLabel(s)}
+        accessibilityState={{ disabled: busy, busy }}
+        disabled={busy}
+        onPress={() => void declare(s)}
+        hitSlop={4}
+        style={({ pressed }) => [styles.chip, s === 'NEED_HELP' ? styles.chipAttention : null, busy && styles.chipOff, pressed && pressedLook]}
+      >
+        <Text style={[styles.chipText, s === 'NEED_HELP' ? styles.chipTextAttention : null]}>
+          {s === 'NEED_HELP' && busy ? 'Asking for help…' : quickStateLabel(s)}
+        </Text>
+      </Pressable>
     );
+  };
+  const placed = (plan: React.ReactNode) => (place
+    ? place(outcome, apart && offered.includes('NEED_HELP') ? <View style={styles.ask}>{stateChip('NEED_HELP')}</View> : null, plan)
+    : plan);
+  if (loading && !data) {
+    return placed(writing ? null : (
+      <View style={styles.loading} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading coordination">
+        <ActivityIndicator size="small" color={palette.mute} />
+      </View>
+    ));
   }
+  const stateFailure = stateError ? (
+    <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.meta} testID="telegraph-quick-state-error">
+      {stateError}
+    </Text>
+  ) : null;
+  const affordances = offered.filter((s) => (s === 'NEED_HELP' ? !apart : !writing));
+  // They wrap, so that a call for help is never hidden behind the edge of the phone.
+  const stateRow = (first: React.ReactNode = null) => affordances.length > 0 || first ? (
+    <View style={styles.chipRow}>
+      {first}
+      {affordances.map(stateChip)}
+    </View>
+  ) : null;
+  const stateChips = stateRow();
+  if (writing) return placed(stateChips && <View style={styles.wrap}>{stateChips}</View>);
   // A failed read draws no panel: an empty coordination panel would say "the
   // plan is not happening", which is a different and wrong statement. It SAYS
   // it could not load (R1) — a person who saw a vote here should not see it
   // vanish without a word — and the decisions it is not drawing are drawn by
   // the layers strip, which `onDrawnIdsChange` has just told so.
   if (failed) {
-    return (
+    return placed(
       <View style={styles.wrap} testID="telegraph-coordination-failed">
         <Text style={styles.meta}>Couldn't load plans and votes for this conversation.</Text>
-      </View>
+        {stateChips}
+        {stateFailure}
+        <View style={styles.chipRow}>
+          <StripChip raised testID="telegraph-coordination-retry" accessibilityLabel="Try to load plans and votes again" accessibilityState={{ disabled: loading, busy: loading }} disabled={loading} onPress={() => void load()} label={loading ? 'Loading…' : 'Try again'} />
+        </View>
+      </View>,
     );
   }
-  if (!data) return null;
+  if (!data) return placed(null);
 
   const c = data.coordination;
   const openDecisions = c.decisions.filter((d) => !d.resolved);
@@ -341,25 +453,17 @@ export function CoordinationPanel({
           ) : null}
           <View style={styles.chipRow}>
             {onOpenRecap && closeout.options.includes('CREATE_RECAP') ? (
-              <Pressable
+              <StripChip raised label="Create a recap"
                 testID="telegraph-closeout-recap"
-                accessibilityRole="button"
                 accessibilityLabel="Create a recap"
                 onPress={onOpenRecap}
-                style={styles.chip}
-              >
-                <Text style={styles.chipText}>Create a recap</Text>
-              </Pressable>
+              />
             ) : null}
-            <Pressable
+            <StripChip raised label="Done"
               testID="telegraph-closeout-done"
-              accessibilityRole="button"
               accessibilityLabel="Done"
               onPress={() => void dismissCloseout()}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>Done</Text>
-            </Pressable>
+            />
           </View>
           {closeout.options.includes('SAVE_TO_MEMORY') ? (
             <Text style={styles.meta} testID="telegraph-closeout-memory-hint">
@@ -369,13 +473,11 @@ export function CoordinationPanel({
         </View>
   ) : null;
 
-  if (!c.coordinating && !hasDecisionsOrCommitments) return closeoutCard;
+  const planUnread = c.planKnown === false ? <View style={styles.wrap} testID="telegraph-coordination-plan-unread"><Text style={styles.meta}>Couldn't load plans for this conversation.</Text></View> : null; if (!c.coordinating && !hasDecisionsOrCommitments) return placed(planUnread || stateFailure ? <>{closeoutCard}{planUnread}{stateFailure ? <View style={styles.wrap}>{stateFailure}</View> : null}</> : closeoutCard);
 
-  const affordances = c.state ? STATE_AFFORDANCES[c.state] : [];
-
-  return (
+  return placed(
     <>
-    {closeoutCard}
+    {closeoutCard}{planUnread}
     <View style={styles.wrap} testID="telegraph-coordination-panel">
       {c.coordinating ? (
         <View style={styles.headerRow}>
@@ -387,16 +489,13 @@ export function CoordinationPanel({
         </View>
       ) : null}
 
-      {c.plan && c.coordinating ? (
-        <Text style={styles.planTitle} numberOfLines={1}>
-          {c.plan.title}
-        </Text>
-      ) : null}
-
       {c.coordinating ? (
-        <Text style={styles.counts} testID="telegraph-coordination-counts">
-          {c.arrivedCount} arrived · {c.onMyWayCount} on the way
-        </Text>
+        <View style={styles.headerRow}>
+          {c.plan ? <Text style={styles.planTitle} numberOfLines={1}>{c.plan.title}</Text> : null}
+          <Text style={styles.counts} testID="telegraph-coordination-counts">
+            {c.arrivedCount} arrived · {c.onMyWayCount} on the way
+          </Text>
+        </View>
       ) : null}
 
       {c.coordinating && c.nextStep ? (
@@ -409,42 +508,24 @@ export function CoordinationPanel({
         </View>
       ) : null}
 
-      {c.coordinating && onShareLocation && c.state !== 'RETURNING' ? (
-        <Pressable
-          testID="telegraph-coordination-share-location"
-          accessibilityRole="button"
-          accessibilityLabel="Share where you are with this conversation, for a limited time"
-          onPress={onShareLocation}
-          style={styles.chip}
-        >
-          <Text style={styles.chipText}>Share where you are</Text>
-        </Pressable>
-      ) : null}
-
       {c.state === 'RETURNING' ? (
         <View testID="telegraph-coordination-returning">
           <Text style={styles.sectionLabel}>Getting back</Text>
           <View style={styles.chipRow}>
-            <Pressable
+            <StripChip raised label={safeReturnChecking ? SAFE_RETURN_CHECKING : 'Set up Safe Return'} accessibilityLiveRegion="polite"
               testID="telegraph-coordination-safe-return"
-              accessibilityRole="button"
               accessibilityLabel="Set up Safe Return"
-              onPress={() => setSafeReturnOpen(true)}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>Set up Safe Return</Text>
-            </Pressable>
+              accessibilityState={{ disabled: safeReturnChecking, busy: safeReturnChecking }}
+              disabled={safeReturnChecking}
+              onPress={() => onSafeReturn(c.plan ? `Heading back from ${c.plan.title}.` : 'Heading back.')}
+            />
             {viewerId && (c.sharedRides ?? []).some((r) => r.riders.includes(viewerId)) ? null : (
-            <Pressable
+            <StripChip raised label="Share a ride back"
               testID="telegraph-coordination-propose-ride"
-              accessibilityRole="button"
               accessibilityLabel="Propose sharing a ride back"
               disabled={rideBusy}
               onPress={() => void proposeRide()}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>Share a ride back</Text>
-            </Pressable>
+            />
             )}
           </View>
           {(c.sharedRides ?? []).map((ride) => {
@@ -458,16 +539,12 @@ export function CoordinationPanel({
                   <Text style={styles.meta}>Who is still in this conversation could not be checked.</Text>
                 ) : null}
                 {riding !== null ? (
-                  <Pressable
+                  <StripChip raised label={riding ? "You're in · Leave" : 'Join'}
                     testID={`telegraph-shared-ride-answer-${ride.proposalId}`}
-                    accessibilityRole="button"
                     accessibilityLabel={riding ? 'Leave this ride' : 'Join this ride'}
                     disabled={rideBusy}
                     onPress={() => void answerRide(ride, riding ? 'DECLINED' : 'CONFIRMED')}
-                    style={styles.chip}
-                  >
-                    <Text style={styles.chipText}>{riding ? "You're in · Leave" : 'Join'}</Text>
-                  </Pressable>
+                  />
                 ) : null}
               </View>
             );
@@ -477,33 +554,17 @@ export function CoordinationPanel({
               {rideError}
             </Text>
           ) : null}
-          <SafeReturnSetupSheet
-            visible={safeReturnOpen}
-            onClose={() => setSafeReturnOpen(false)}
-            onStarted={() => setSafeReturnOpen(false)}
-            suggestionReason={c.plan ? `Heading back from ${c.plan.title}.` : 'Heading back.'}
-          />
         </View>
       ) : null}
 
-      {affordances.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          {affordances.map((s) => (
-            <Pressable
-              key={s}
-              testID={`telegraph-quick-state-${s}`}
-              accessibilityRole="button"
-              accessibilityLabel={quickStateLabel(s)}
-              onPress={() => void declare(s)}
-              style={[styles.chip, s === 'NEED_HELP' ? styles.chipAttention : null]}
-            >
-              <Text style={[styles.chipText, s === 'NEED_HELP' ? styles.chipTextAttention : null]}>
-                {quickStateLabel(s)}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      ) : null}
+      {stateRow(c.coordinating && onShareLocation && c.state !== 'RETURNING' ? (
+        <StripChip raised Icon={MapPin} label="Share where you are"
+          testID="telegraph-coordination-share-location"
+          accessibilityLabel="Share where you are with this conversation, for a limited time"
+          onPress={onShareLocation}
+        />
+      ) : null)}
+      {stateFailure}
 
       {c.quickStates.length > 0 ? (
         <View testID="telegraph-coordination-declared">
@@ -522,9 +583,9 @@ export function CoordinationPanel({
         because a notice is an operational change, not a status, and §19 keeps
         acknowledgement distinct from Seen.
       */}
-      <View testID="telegraph-announcement-composer">
+      {mayPostNotice ? <View testID="telegraph-announcement-composer">
         {noticeOpen ? (
-          <View>
+          <View style={styles.notice}>
             <TextInput
               testID="telegraph-announcement-title"
               accessibilityLabel="Announcement"
@@ -535,27 +596,18 @@ export function CoordinationPanel({
               style={styles.noticeInput}
               maxLength={200}
             />
-            <Pressable
+            <StripChip raised Icon={noticeNeedsAck ? CheckCheck : undefined} label={noticeNeedsAck ? 'Asking for confirmation' : 'No confirmation asked'}
               testID="telegraph-announcement-ack-toggle"
               accessibilityRole="switch"
               accessibilityState={{ checked: noticeNeedsAck }}
               accessibilityLabel="Ask people to confirm they saw it"
               onPress={() => setNoticeNeedsAck((v) => !v)}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>
-                {noticeNeedsAck ? 'Asking for confirmation' : 'No confirmation asked'}
-              </Text>
-            </Pressable>
-            <Pressable
+            />
+            <StripChip on label={noticeBusy ? 'Posting…' : 'Post'}
               testID="telegraph-announcement-send"
-              accessibilityRole="button"
               accessibilityLabel="Post announcement"
-              onPress={() => void postNotice()}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>Post</Text>
-            </Pressable>
+              onPress={() => void postNotice()} disabled={noticeBusy} accessibilityState={{ disabled: noticeBusy, busy: noticeBusy }}
+            />
             {noticeError ? (
               <Text style={styles.meta} testID="telegraph-announcement-error">
                 {noticeError}
@@ -563,24 +615,20 @@ export function CoordinationPanel({
             ) : null}
           </View>
         ) : (
-          <Pressable
+          <StripChip raised Icon={Megaphone} label="Post an announcement"
             testID="telegraph-announcement-open"
-            accessibilityRole="button"
             accessibilityLabel="Post an announcement"
-            onPress={() => setNoticeOpen(true)}
-            style={styles.chip}
-          >
-            <Text style={styles.chipText}>Post an announcement</Text>
-          </Pressable>
+            onPress={() => { setNoticeError(null); setNoticeOpen(true); }}
+          />
         )}
-      </View>
+      </View> : null}
 
       {c.rendezvous.length > 0 ? (
         <View testID="telegraph-coordination-rendezvous">
           <Text style={styles.sectionLabel}>Meeting point</Text>
           <Text style={styles.declaredRow} numberOfLines={2}>
             {c.rendezvous[0]!.payload?.checkpoint}
-            {c.rendezvous[0]!.payload?.landmark ? ` — ${c.rendezvous[0]!.payload.landmark}` : ''}
+            {c.rendezvous[0]!.payload?.landmark ? `, ${c.rendezvous[0]!.payload.landmark}` : ''}
           </Text>
           {c.rendezvous[0]!.payload?.fallbackPoint ? (
             <Text style={styles.meta} numberOfLines={1}>
@@ -588,15 +636,11 @@ export function CoordinationPanel({
             </Text>
           ) : null}
           {rendezvousDestination(c.rendezvous[0]!.payload) ? (
-            <Pressable
+            <StripChip raised Icon={Navigation} label="Directions"
               testID="telegraph-rendezvous-directions"
-              accessibilityRole="button"
               accessibilityLabel={`Directions to ${c.rendezvous[0]!.payload.checkpoint}`}
               onPress={() => openMapsNavigation(rendezvousDestination(c.rendezvous[0]!.payload)!)}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>Directions</Text>
-            </Pressable>
+            />
           ) : null}
         </View>
       ) : null}
@@ -609,18 +653,12 @@ export function CoordinationPanel({
           </Text>
           <View style={styles.chipRow}>
             {d.options.map((o) => (
-              <Pressable
+              <StripChip raised label={`${o.label} · ${d.tally[o.id] ?? 0}`}
                 key={o.id}
                 testID={`telegraph-decision-option-${d.decisionId}-${o.id}`}
-                accessibilityRole="button"
                 accessibilityLabel={`${o.label}, ${d.tally[o.id] ?? 0} votes`}
                 onPress={() => void vote(d.decisionId, o.id)}
-                style={styles.chip}
-              >
-                <Text style={styles.chipText}>
-                  {o.label} · {d.tally[o.id] ?? 0}
-                </Text>
-              </Pressable>
+              />
             ))}
           </View>
         </View>
@@ -635,49 +673,60 @@ export function CoordinationPanel({
         </View>
       ))}
     </View>
-    </>
+    </>,
+  );
+}
+
+/** What became of the person's own call for help, with emergency help beside it. */
+function HelpNotice({ text, onEmergencyHelp, onDismiss }: { text: string; onEmergencyHelp: () => void; onDismiss: () => void }) {
+  const palette = useTelegraphPalette();
+  const styles = useMemo(() => makeStyles(palette), [palette]);
+  return (
+    <View style={styles.wrap} testID="telegraph-help-request">
+      <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.declaredRow} testID="telegraph-help-request-outcome">
+        {text}
+      </Text>
+      <View style={styles.chipRow}>
+        <Pressable testID="telegraph-help-request-emergency" accessibilityRole="button" accessibilityLabel="Emergency help" onPress={onEmergencyHelp} hitSlop={4} style={({ pressed }) => [styles.chip, styles.chipAttention, pressed && pressedLook]}>
+          <Text style={[styles.chipText, styles.chipTextAttention]}>Emergency help</Text>
+        </Pressable>
+        <Pressable testID="telegraph-help-request-dismiss" accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onDismiss} hitSlop={4} style={({ pressed }) => [styles.chip, pressed && pressedLook]}>
+          <Text style={styles.chipText}>Dismiss</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
 function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({
-    wrap: {
-      backgroundColor: p.surfaceRaised,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: p.hairline,
-      paddingHorizontal: space.lg,
-      paddingVertical: space.sm,
-      gap: 6,
-    },
-    loading: { paddingVertical: space.md, alignItems: 'center' },
-    headerRow: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
-    state: { ...t.body, color: p.operational, fontWeight: '800', letterSpacing: 0.3 },
-    derived: { ...t.small, color: p.mute },
-    planTitle: { ...t.body, color: p.recvText, fontWeight: '700' },
-    counts: { ...t.small, color: p.mute },
-    sectionLabel: { ...t.small, color: p.mute, letterSpacing: 0.4, marginTop: 4 },
-    declaredRow: { ...t.small, color: p.recvText },
-    meta: { ...t.small, color: p.mute },
-    chipRow: { flexDirection: 'row', gap: 6, paddingVertical: 2, flexWrap: 'wrap' },
-    chip: {
-      paddingHorizontal: space.md,
-      paddingVertical: 5,
-      borderRadius: radius.pill,
-      backgroundColor: p.chipFill,
-    },
+    wrap: { ...makeStripLook(p).panel, paddingVertical: 13, gap: 7 },
+    loading: { paddingVertical: 10, alignItems: 'center' },
+    headerRow: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 8 },
+    state: { ...say.name, fontSize: 18, lineHeight: 22, color: p.recvText },
+    derived: { ...say.small, color: p.mute },
+    planTitle: { ...say.label, color: p.recvText },
+    counts: { ...say.small, color: p.mute, fontVariant: ['tabular-nums'] },
+    sectionLabel: { ...say.small, fontWeight: '700', color: p.mute, marginTop: 6 },
+    declaredRow: { ...say.body, color: p.recvText },
+    meta: { ...say.small, color: p.mute },
+    chipRow: { flexDirection: 'row', gap: 8, paddingVertical: 3, flexWrap: 'wrap' },
+    ask: { flexDirection: 'row', marginHorizontal: 12, marginBottom: 8 },
+    notice: { gap: 8 },
+    chip: { minHeight: 40, borderRadius: 20, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 9, backgroundColor: p.surfaceRaised },
+    chipOff: { opacity: 0.5 },
     // §11.1: the attention colour is RESERVED for safety. Need help is safety.
     chipAttention: { backgroundColor: p.attention },
-    chipText: { ...t.small, color: p.recvText },
-    chipTextAttention: { color: p.attentionOn, fontWeight: '700' },
+    chipText: { ...say.button, fontSize: 14, lineHeight: 18, color: p.recvText },
+    chipTextAttention: { color: p.attentionOn },
     decision: { gap: 4 },
     noticeInput: {
-      ...t.small,
+      ...say.body, lineHeight: undefined, minHeight: 48,
       color: p.recvText,
-      backgroundColor: p.chipFill,
-      borderRadius: radius.md,
-      paddingHorizontal: space.md,
-      paddingVertical: 8,
-      marginBottom: 6,
+      backgroundColor: p.surfaceRaised,
+      borderRadius: 16,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
     },
   });
 }

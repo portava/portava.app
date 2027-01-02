@@ -37,8 +37,8 @@
  *     behaves as it did before the source existed.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { fetchBlockedSet, submitterIsVisible } from '../blocks.js'; import { applySearchProtection, searchProtectionEnabled } from '../discoverySearchProtection.js'; import { loadActiveProtectedZones } from '../protectedZoneStore.js'; // §24 on nearby rows (wave-2 verification F3)
-import { canSeePlanItemLocation, planItemAccessFor, PLAN_ITEM_PRIVACY_COLUMNS } from './planItemAccess';
+import { fetchBlockedSet, submitterIsVisible } from '../blocks.js'; import { withMutedAuthors } from '../discoveryCacheEligibility.js'; import { applySearchProtection, searchProtectionEnabled } from '../discoverySearchProtection.js'; import { loadActiveProtectedZones } from '../protectedZoneStore.js'; // §24 on nearby rows (wave-2 verification F3)
+import { canSeePlanItemLocation, gemsUndecided, planItemAccessFor, PLAN_ITEM_PRIVACY_COLUMNS } from './planItemAccess';
 import type { InputContext, InputFieldPolicy, InputSuggestion } from './types';
 
 /** Below `SAVED_PLACE_CONFIDENCE` (0.7): an explicit save outranks each of these. */
@@ -160,8 +160,8 @@ function projectPlace(
 /**
  * NEARBY canonical places (G86, G89 "around you now", G90). Not personal: it
  * uses the position the request carries and reads only public places, so it
- * needs no `allowPersonalization` — which is what lets the Hidden Gem location
- * field have it. Nearest first; no distance is projected.
+ * needs no `allowPersonalization` (the Hidden Gem location field has it). Nearest
+ * first; no distance. The app picks these rows, so the viewer's mutes apply too.
  */
 export async function buildNearbyPlaceSuggestions(
   db: SupabaseClient,
@@ -179,7 +179,7 @@ export async function buildNearbyPlaceSuggestions(
   try {
     const dLat = NEARBY_RADIUS_KM / 111;
     const dLng = NEARBY_RADIUS_KM / (111 * Math.max(0.01, Math.cos((lat * Math.PI) / 180)));
-    const blocked = await fetchBlockedSet(db, opts.userId);
+    const blocked = await withMutedAuthors(db, opts.userId, await fetchBlockedSet(db, opts.userId));
     if (blocked === null) return unreadable(opts, 'nearby_places');
     const { data, error } = await db
       .from('discovery_places')
@@ -304,12 +304,12 @@ interface ViewerTrip {
  */
 async function viewerLiveTrips(db: SupabaseClient, userId: string): Promise<ViewerTrip[] | null> {
   const [members, owned] = await Promise.all([
-    db.from('trip_members').select('trip_id, status').eq('user_id', userId).eq('status', 'accepted'),
+    db.from('trip_members').select('trip_id, status, permissions').eq('user_id', userId).eq('status', 'accepted').neq('role', 'invited'),
     db.from('trips').select('id').eq('owner_id', userId),
   ]);
   if (members.error || owned.error) return null;
   const ids = new Set<string>();
-  for (const m of ((members.data ?? []) as Array<{ trip_id: string | null }>)) if (typeof m.trip_id === 'string') ids.add(m.trip_id);
+  for (const m of ((members.data ?? []) as Array<{ trip_id: string | null; permissions?: { access?: string } | null }>)) if (typeof m.trip_id === 'string' && m.permissions?.access !== 'retained_record_only') ids.add(m.trip_id);
   for (const t of ((owned.data ?? []) as Array<{ id: string | null }>)) if (typeof t.id === 'string') ids.add(t.id);
   if (ids.size === 0) return [];
   const { data, error } = await db
@@ -355,7 +355,7 @@ export async function buildTripPlaceSuggestions(db: SupabaseClient, opts: Common
     if (error) return unreadable(opts, 'trip_places');
     const items = (data ?? []) as Array<Record<string, unknown> & { trip_id?: unknown; source_id?: unknown; sort_order?: unknown }>;
     const accessByTrip = new Map<string, Awaited<ReturnType<typeof planItemAccessFor>>>();
-    for (const t of tripIds) accessByTrip.set(t, await planItemAccessFor(db, t, opts.userId));
+    for (const t of tripIds) accessByTrip.set(t, await planItemAccessFor(db, t, opts.userId)); if (tripIds.some((t) => gemsUndecided(accessByTrip.get(t)!, items.filter((i) => i.trip_id === t)))) return unreadable(opts, 'trip_places');
     const tripRank = new Map(tripIds.map((t, i) => [t, i]));
     const ids: string[] = [];
     for (const it of items
@@ -468,6 +468,7 @@ export async function viewerTripPlaceIds(db: SupabaseClient, userId: string, can
       if (typeof tripId !== 'string' || typeof placeId !== 'string' || !ids.includes(placeId)) continue;
       if (!accessByTrip.has(tripId)) accessByTrip.set(tripId, await planItemAccessFor(db, tripId, userId));
       const access = accessByTrip.get(tripId);
+      if (access && gemsUndecided(access, [it])) return null;
       if (!access || !canSeePlanItemLocation(access, it)) continue;
       out.add(placeId);
     }

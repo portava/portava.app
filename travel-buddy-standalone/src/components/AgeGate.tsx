@@ -19,21 +19,16 @@
  * every production build — this bypass is never present in production.
  */
 import React, { useEffect, useState, useRef, type PropsWithChildren } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ActivityIndicator,
-  TouchableOpacity,
-  ScrollView,
-  Alert,
-} from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { color, space, type as typeTokens } from '../theme/tokens.ts';
+import { Lock } from 'lucide-react-native';
+import { brand, voice } from '../theme/brand.ts';
+import { RoundButton } from './auth/RoundButton.tsx';
+import { GatePage, GateSecond, GateSecondButton, GateText, GateWait } from './GatePage.tsx';
+import { field } from './ui/formKit.tsx';
 import { useSession } from '../context/SessionContext.tsx';
 import { getMyProfile, updateMyProfile } from '../services/profile.ts';
-import { DatePickerField } from './DatePickerField';
+import { DatePickerField } from './DatePickerField'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /** Calculate full years from a YYYY-MM-DD string. Returns null if unparseable. */
 function computeAge(dob: string | null | undefined): number | null {
@@ -160,11 +155,7 @@ export function AgeGate({ children }: PropsWithChildren) {
   }, [sessionLoading, isAuthed, userId]);
 
   if (sessionLoading || gateState === 'loading') {
-    return (
-      <View style={st.loadingContainer}>
-        <ActivityIndicator color={color.signal} />
-      </View>
-    );
+    return <GateWait />;
   }
 
   if (gateState === 'error') {
@@ -210,21 +201,17 @@ export function AgeGate({ children }: PropsWithChildren) {
 function AgeGateErrorScreen({ onRetry }: { onRetry: () => void }) {
   const { signOut } = useSession();
   return (
-    <SafeAreaView style={st.root}>
-      <View style={st.inner}>
-        <Text style={st.icon}>⚠️</Text>
-        <Text style={st.heading}>Verification check failed</Text>
-        <Text style={st.body}>
-          We could not verify your account eligibility. Please check your connection and try again.
-        </Text>
-        <TouchableOpacity style={st.primaryBtn} onPress={onRetry} activeOpacity={0.8}>
-          <Text style={st.primaryBtnLabel}>Try again</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={st.secondaryBtn} onPress={signOut} activeOpacity={0.7}>
-          <Text style={st.secondaryBtnLabel}>Sign out</Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+    <GatePage
+      title="Verification check failed"
+      foot={<>
+        <RoundButton title="Try again" onPress={onRetry} />
+        <GateSecond><GateSecondButton title="Sign out" onPress={() => signOut()} /></GateSecond>
+      </>}
+    >
+      <GateText>
+        We could not verify your account eligibility. Please check your connection and try again.
+      </GateText>
+    </GatePage>
   );
 }
 
@@ -259,7 +246,7 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
       const msg =
         res.errorKind === 'forbidden'
           ? 'You must be at least 18 years old to use this app.'
-          : (res as any).message ?? 'Could not save your date of birth. Please try again.';
+          : errorCopy((res as any).message, 'Could not save your date of birth. Please try again.');
       setDobError(msg);
       return;
     }
@@ -267,138 +254,52 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
   }
 
   return (
-    <SafeAreaView style={st.root}>
-      <ScrollView contentContainerStyle={st.inner} bounces={false}>
-        <Text style={st.icon}>🔒</Text>
-        <Text style={st.heading}>Age verification required</Text>
-        <Text style={st.body}>
-          This app is for users 18 and older. Please provide your date of birth to continue.
-          Your date of birth is kept private and is never shown publicly.
-        </Text>
-
-        <View style={st.fieldWrap}>
-          <Text style={st.fieldLabel}>Date of birth</Text>
-          <DatePickerField
-            value={dob}
-            onChange={(v) => { setDob(v); setDobError(null); }}
-            placeholder="Select your date of birth"
+    <GatePage
+      title="Age verification required"
+      hangs
+      foot={<>
+        <RoundButton title="Confirm and continue" busy={saving} disabled={saving} onPress={handleSave} />
+        <GateSecond>
+          <GateSecondButton
+            title="Sign out"
+            onPress={() => {
+              Alert.alert(
+                'Sign out?',
+                'You must be 18 or older to use this app. Signing out will return you to the login screen.',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Sign out', style: 'destructive', onPress: () => signOut() },
+                ],
+              );
+            }}
           />
-          {dobError ? <Text style={st.errorText}>{dobError}</Text> : null}
-        </View>
-
-        <TouchableOpacity
-          style={[st.primaryBtn, saving && st.btnDisabled]}
-          onPress={handleSave}
-          disabled={saving}
-          activeOpacity={0.8}
-        >
-          {saving ? (
-            <ActivityIndicator color={color.onInk} />
-          ) : (
-            <Text style={st.primaryBtnLabel}>Confirm and continue</Text>
-          )}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={st.secondaryBtn}
-          onPress={() => {
-            Alert.alert(
-              'Sign out?',
-              'You must be 18 or older to use this app. Signing out will return you to the login screen.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Sign out', style: 'destructive', onPress: signOut },
-              ],
-            );
-          }}
-          activeOpacity={0.7}
-        >
-          <Text style={st.secondaryBtnLabel}>Sign out</Text>
-        </TouchableOpacity>
-      </ScrollView>
-    </SafeAreaView>
+        </GateSecond>
+      </>}
+    >
+      <GateText>This app is for users 18 and older. Please provide your date of birth to continue.</GateText>
+      <View style={st.birth}>
+        <Text style={st.label}>Date of birth</Text>
+        <DatePickerField
+          value={dob} label="Date of birth"
+          onChange={(v) => { setDob(v); setDobError(null); }}
+          placeholder="Select your date of birth"
+          style={dobError ? field.wrong : undefined}
+        />
+        {dobError ? <Text style={st.error} accessibilityRole="alert">{dobError}</Text> : null}
+      </View>
+      <View style={st.kept}>
+        <View style={st.lock}><Lock size={18} color={brand.secondary} strokeWidth={2.3} /></View>
+        <Text style={st.keptText}>Your date of birth is kept private and is never shown publicly.</Text>
+      </View>
+    </GatePage>
   );
 }
 
 const st = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paper,
-  },
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  inner: {
-    flexGrow: 1,
-    padding: space.xl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-  },
-  icon: {
-    fontSize: 48,
-    textAlign: 'center',
-    marginBottom: space.md,
-  },
-  heading: {
-    ...typeTokens.hero,
-    fontSize: 26,
-    textAlign: 'center',
-    color: color.ink,
-    marginBottom: space.sm,
-  },
-  body: {
-    ...typeTokens.body,
-    fontSize: 15,
-    textAlign: 'center',
-    color: color.mute,
-    lineHeight: 22,
-    marginBottom: space.md,
-  },
-  fieldWrap: {
-    width: '100%',
-    gap: space.xs,
-    marginBottom: space.md,
-  },
-  fieldLabel: {
-    ...typeTokens.small,
-    fontWeight: '600' as const,
-    color: color.deep,
-    marginBottom: 4,
-  },
-  errorText: {
-    fontSize: 13,
-    color: color.signal,
-    marginTop: 4,
-  },
-  primaryBtn: {
-    backgroundColor: color.signal,
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: space.xl,
-    alignItems: 'center',
-    width: '100%',
-    marginTop: space.lg,
-  },
-  btnDisabled: {
-    opacity: 0.5,
-  },
-  primaryBtnLabel: {
-    color: color.onInk,
-    fontSize: 16,
-    fontWeight: '600' as const,
-  },
-  secondaryBtn: {
-    marginTop: space.md,
-    paddingVertical: 12,
-    alignItems: 'center',
-    width: '100%',
-  },
-  secondaryBtnLabel: {
-    color: color.mute,
-    fontSize: 15,
-  },
+  birth: { gap: 10, marginTop: 4 },
+  label: { ...voice.card, color: brand.ink },
+  error: { ...field.error, fontSize: 16, lineHeight: 22 },
+  kept: { flexDirection: 'row', gap: 10 },
+  lock: { paddingTop: 2 },
+  keptText: { flex: 1, fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
 });

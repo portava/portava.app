@@ -11,8 +11,8 @@
  */
 
 import React from 'react';
-import { Alert } from 'react-native';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { Alert, Share } from 'react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — spreading requireActual pulls in native
@@ -170,7 +170,8 @@ jest.mock('../interaction/UserIdentityLink.tsx', () => ({
 // NOTE: intentionally exhaustive — postEngagement makes real Supabase calls.
 jest.mock('../../services/postEngagement.ts', () => ({ deletePost: jest.fn() }));
 // NOTE: intentionally exhaustive — posts service makes real Supabase calls.
-jest.mock('../../services/posts.ts', () => ({ hidePost: jest.fn() }));
+const mockCanShare = jest.fn();
+jest.mock('../../services/posts.ts', () => ({ hidePost: jest.fn(), capturePostShare: () => ({ check: mockCanShare, isCurrent: () => true }) }));
 
 // ── Component under test ───────────────────────────────────────────────────────
 import { PulseFeedCard } from '../PulseFeedCard.tsx';
@@ -255,6 +256,48 @@ describe('PulseFeedCard AuthorRow — overflow menu owner gating', () => {
     expect(labels).toContain('Share post');
     expect(labels).toContain('Report');
     expect(labels).toContain('Hide from feed');
+  });
+
+  async function pressShare() {
+    await render(<PulseFeedCard item={makePostItem()} />);
+    fireEvent.press(screen.getByTestId('overflow-menu-btn'));
+    await alertSpy.mock.calls[0][2].find((b: { text: string }) => b.text === 'Share post').onPress();
+  }
+
+  it.each([['the author', AUTHOR_ID], ['somebody else', 'viewer-99']])('"Share post" of %s sends the link once: an iPhone takes it beside the message', async (_who, viewer) => {
+    mockUserId.current = viewer;
+    mockCanShare.mockResolvedValue(true);
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    await pressShare();
+    expect(share.mock.calls).toEqual([[{ message: 'Check out this post!', url: expect.stringMatching(/^https:.+\/posts\/post-abc$/) }]]);
+    share.mockRestore();
+  });
+
+  it('"Share post" gives no link when the post may no longer be shared, and says so', async () => {
+    mockUserId.current = 'viewer-99';
+    mockCanShare.mockResolvedValue(false);
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    await pressShare();
+    expect(share).not.toHaveBeenCalled();
+    expect(alertSpy.mock.calls.at(-1)![0]).toBe('Sharing unavailable');
+    share.mockRestore();
+  });
+
+  it('the card says that it is busy while the post is checked: the menu is closed by then', async () => {
+    mockUserId.current = 'viewer-99';
+    let answer!: (may: boolean) => void;
+    mockCanShare.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    const options = () => screen.getByRole('button', { name: 'Post options' });
+    await render(<PulseFeedCard item={makePostItem()} />);
+    await fireEvent.press(options());
+    await act(async () => { void alertSpy.mock.calls[0][2].find((b: { text: string }) => b.text === 'Share post').onPress(); });
+    expect(options()).toBeBusy();
+    expect(options()).toBeEnabled();
+    await act(async () => { answer(true); });
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(options()).not.toBeBusy();
+    share.mockRestore();
   });
 });
 
@@ -346,7 +389,7 @@ describe('PulseFeedCard — owner Delete post flow', () => {
     // Third alert is the error message
     await waitFor(() => {
       expect(alertSpy).toHaveBeenCalledTimes(3);
-      expect(alertSpy.mock.calls[2][0]).toBe('Error');
+      expect(alertSpy.mock.calls[2][0]).toBe('There was a problem');
     });
 
     // Card must still be visible (not dismissed)

@@ -75,7 +75,7 @@ describe("1. safety outranks opportunity", () => {
       const r = decide({ candidate: subject(A, [crowd("unsafe_density")]), intent, etaMinutes: 1, current: { ...subject(B, [crowd("dead")]), sinceMinutes: 5 } });
       assert.equal(r.decision, "SKIP");
       assert.deepEqual(r.reasons, ["safety_outranks_opportunity"]);
-      assert.match(r.summary, /safety reading outranks/);
+      assert.match(r.summary, /Safety comes first here/);
     }
   });
   it("an unsafe_density claim that is NOT Live-qualified does not count as a reading at all", () => {
@@ -120,7 +120,7 @@ describe("3. no live evidence ≠ quiet", () => {
     });
     assert.equal(r.decision, "GO_SOON");
     assert.deepEqual(r.reasons, ["building_not_yet_live"]);
-    assert.match(r.summary, /building, below the live floor/);
+    assert.match(r.summary, /not enough people have reported it yet/);
   });
   it("emerging without a building trajectory is WAIT", () => {
     const r = decide({ candidate: subject(A, [crowd("moderate", { state: "emerging", band: "likely_current" })]) });
@@ -170,7 +170,7 @@ describe("6. peak interception (§11)", () => {
     assert.deepEqual(late.reasons, ["window_may_decay_before_arrival"]);
     assert.equal(late.interception.reachable, false);
     assert.equal(late.interception.marginMinutes, -13);
-    assert.match(late.summary, /13 min past its horizon/);
+    assert.match(late.summary, /good for 13 min less than that/);
     const early = decide({ etaMinutes: 10 });
     assert.equal(early.decision, "GO_NOW");
     assert.equal(early.interception.reachable, true);
@@ -279,7 +279,7 @@ describe("9. GO NOW, and the grounding on every decision", () => {
     const r = decide({ candidate: subject(A, [crowd("busy", { sourceClass: "sponsored" })]), intent: "social" });
     assert.equal(r.decision, "WAIT");
     assert.deepEqual(r.reasons, ["evidence_not_observational"]);
-    assert.match(r.summary, /not an observation/);
+    assert.match(r.summary, /an estimate\. Nobody has reported it/);
   });
   it("a materially conflicting claim is not a reading either — reports differ ≠ live (§10)", () => {
     const r = decide({ candidate: subject(A, [crowd("busy", { conflictState: "material" })]) });

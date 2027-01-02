@@ -24,9 +24,8 @@
  *
  * A suite appends its own rows after the story (twoEventRow, n > the story's
  * length), or acts on A through the real routes. Rows the routes insert sort
- * above every seeded row (adminModerationDouble gives them increasing
- * `f0000000-…` ids). The double's `.order()` keeps only the last key (id), so
- * the seeded ids sort as their times do.
+ * above every seeded row by created_at. The fixture uses increasing
+ * `f0000000-…` ids to break ties.
  *
  * Used by eventModerationVisibilityRestore (section D), eventHostModerationHold
  * (section G) and eventModerationStateAuthority (section E).

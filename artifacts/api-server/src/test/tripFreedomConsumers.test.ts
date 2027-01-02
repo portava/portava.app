@@ -66,6 +66,9 @@ describe("fitSlotToWindows — the verdicts", () => {
   it("an instant is a zero-length slot", () => {
     assert.equal(fitInstantToWindows(synthetic, "2026-09-13T11:00:00Z").verdict, "FITS");
     assert.equal(fitInstantToWindows(synthetic, "2026-09-13T15:45:00Z").verdict, "CONFLICT");
+    assert.equal(fitInstantToWindows(synthetic, "2026-09-13T15:30:00Z").verdict, "CONFLICT");
+    assert.equal(fitInstantToWindows(synthetic, "2026-09-13T10:00:00Z").windowId, "w1");
+    assert.equal(fitSlotToWindows(synthetic, { beginsAt: at("2026-09-13T15:00:00Z"), endsAt: at("2026-09-13T15:30:00Z") }).verdict, "FITS");
     assert.equal(fitInstantToWindows(synthetic, null).verdict, "UNPLACED");
     assert.equal(fitInstantToWindows(synthetic, "not a date").verdict, "UNPLACED");
   });
@@ -78,6 +81,14 @@ describe("readSlotFit — a Buddy booking against the real freedom projection", 
     assert.equal(r.verdict, "FITS", r.info); assert.equal(r.consulted, true); assert.ok(r.windowId);
     assert.deepEqual(r.slot, { beginsAt: "2026-09-13T11:00:00.000Z", endsAt: "2026-09-13T12:00:00.000Z" });
     assert.ok(r.decisionId);
+  });
+  it("fits the absolute appointment across zones and preserves its seconds", async () => {
+    const r = await readSlotFit(makeClient(base()) as any, {
+      tripId: TRIP_ID, viewerId: OWNER_ID, date: "2026-09-13", startTime: "07:00:27",
+      appointmentStartsAt: "2026-09-13T07:00:27-04:00", durationHours: 1,
+    }, { now: NOW });
+    assert.equal(r.verdict, "FITS", r.info);
+    assert.deepEqual(r.slot, { beginsAt: "2026-09-13T11:00:27.000Z", endsAt: "2026-09-13T12:00:27.000Z" });
   });
   it("11:30 local for an hour crosses A's 10:00Z start: CONFLICT naming A; 17:30 local runs into B's reserved travel: CONFLICT naming B", async () => {
     let r = await readSlotFit(makeClient(base()) as any, { tripId: TRIP_ID, viewerId: OWNER_ID, date: "2026-09-13", startTime: "11:30", durationHours: 1 }, { now: NOW });

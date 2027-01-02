@@ -11,14 +11,15 @@
  */
 
 import React from 'react';
-import { render, screen, act } from '@testing-library/react-native';
+import { render, screen, act, fireEvent } from '@testing-library/react-native';
 
 const mockReloadPassport = jest.fn();
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router:               { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
-  useLocalSearchParams: () => ({ username: 'traveler42' }),
+  useLocalSearchParams: () => ({ username: 'traveler42', stamp: mockStampId }),
+  Redirect: ({href}: {href: unknown}) => { mockRedirect(href); return null; },
   useFocusEffect: (cb: () => (() => void) | void) => {
     require('react').useEffect(() => {
       const cleanup = cb();
@@ -91,6 +92,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
 // NOTE: intentionally exhaustive — the real module imports Supabase.
 jest.mock('../../../src/services/follows', () => ({
   followUser: jest.fn().mockResolvedValue({ ok: true }),
+  getMutualFollows: jest.fn().mockResolvedValue([]),
 }));
 
 // NOTE: intentionally exhaustive — the real module calls Supabase messaging.
@@ -147,7 +149,7 @@ const Null = () => null;
 // NOTE: intentional stub — pulls the passport document design (heavy SVG + fonts).
 jest.mock('../../passport/[username]', () => ({ __esModule: true, default: Null }));
 // NOTE: intentional stub — not under test; real component pulls native image/maps.
-jest.mock('../../../src/components/PassportHero', () => ({ PassportHero: Null }));
+jest.mock('../../../src/components/PassportHero', () => ({ PassportHero: ({ children }: { children?: React.ReactNode }) => children ?? null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/HighlightViewer', () => ({ HighlightViewer: Null }));
 // NOTE: intentional stub — not under test here.
@@ -240,4 +242,44 @@ describe('Public profile screen — Stamps Earned', () => {
     await act(async () => {});
     expect(screen.getByTestId('stats-n-Stamps Earned').props.children).toBe('—');
   });
+});
+
+describe('Public profile screen: what was not read is not zero', () => {
+  beforeEach(() => { mockGetPublicShowcase.mockResolvedValue([]); });
+  it.each([
+    ['still being read', { postcardsLoading: true }, '—'],
+    ['not loaded', { postcardSentinel: 'load_failed' }, '—'],
+    ['read, and there are none', {}, 0],
+  ])('postcards that are %s', async (_what, state, shown) => {
+    mockUsePublicPassport.mockReturnValue({ ...hookState(profile({ stampsEarned: 3 })), ...state });
+    await render(<PublicPassportScreen />);
+    await act(async () => {});
+    for (const label of ['Postcards', 'Countries', 'Cities']) expect(screen.getByTestId(`stats-n-${label}`).props.children).toBe(shown);
+  });
+});
+
+it('writes the travel answers in words a person would say', async () => {
+  mockGetPublicShowcase.mockResolvedValue([]);
+  mockGetProfileByHandle.mockResolvedValue({ ok: true, data: { id: 'user-pub-1', handle: 'traveler42', name: 'Traveler 42', openToMeet: false, isPrivate: false, isOwnProfile: false,
+    travelStyles: ['adventure', 'hidden_gems'], travelPace: 'slow', budgetStyle: 'mid-range', planningStyle: 'planner', spokenLanguages: ['Japanese'],
+    lookingFor: ['hidden_gems', 'food', 'local_help'], availabilityTags: ['Morning', 'late_night'] } });
+  mockUsePublicPassport.mockReturnValue(hookState(profile({ stampsEarned: 3 })));
+  await render(<PublicPassportScreen />);
+  await act(async () => {});
+  await act(async () => { fireEvent.press(screen.getByRole('tab', { name: 'About' })); });
+  for (const words of ['Adventure, Hidden gems, Slow and relaxed, Mid-range budget, Plans ahead', 'Hidden gems, Food and drink, Local help', 'Morning, Late night']) {
+    expect(screen.getByText(words)).toBeTruthy();
+  }
+});
+
+let mockStampId: string | undefined;
+const mockRedirect = jest.fn();
+it('opens the shared stamp through its permission-checked detail route', async () => {
+  const { makeStampShareLinks } = jest.requireActual('../../../src/services/stampShareUtils.ts');
+  const link = makeStampShareLinks({ id: 'stamp-72' }, 'traveler42').webUrl;
+  mockStampId = new URL(link).searchParams.get('stamp') ?? undefined;
+  try {
+    await render(<PublicPassportScreen />);
+    expect(mockRedirect).toHaveBeenCalledWith({pathname: '/stamp/[stampId]', params: { stampId: 'stamp-72' }});
+  } finally { mockStampId = undefined; }
 });

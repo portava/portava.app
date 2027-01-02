@@ -38,7 +38,7 @@ beforeEach(() => {
     auth: { getUser: async () => ({ data: { user: { id: adminId } }, error: null }) },
     from(table: string) {
       if (table === "discovery_places") cacheReads += 1;
-      assert.ok(["profiles", "discovery_places"].includes(table), `Unexpected table access: ${table}`);
+      assert.ok(["profiles", "discovery_places", "reviews"].includes(table), `Unexpected table access: ${table}`);
       const query = {
         select() { return query; }, eq() { return query; }, limit() { return query; },
         update() { forbiddenWrites.push(table); return query; }, insert() { forbiddenWrites.push(table); return query; },

@@ -669,7 +669,7 @@ function buildRationale(
     return [
       {
         factor: 'distance',
-        text: 'Today already reads as the best order — nothing to change.',
+        text: 'Today already reads as the best order. Nothing to change.',
         stopIds: [],
       },
     ];
@@ -739,7 +739,7 @@ function buildRationale(
         lines.push({
           factor,
           text: info.weather?.summary
-            ? `Shifts outdoor stops later — ${info.weather.summary}.`
+            ? `Shifts outdoor stops later: ${info.weather.summary}.`
             : 'Shifts outdoor stops away from the worst of the weather.',
           stopIds,
         });
@@ -843,7 +843,7 @@ export const TRIP_ROUTE_MAP_KIND: MapObjectKind = 'trip_stop';
 
 const STOP_ACTIONS: MapAction[] = ['navigate', 'meet_here', 'save', 'share', 'ask_compass', 'view'];
 const CREW_ACTIONS: MapAction[] = ['message', 'meet_here', 'view'];
-const MEETING_ACTIONS: MapAction[] = ['navigate', 'share', 'create_checkpoint', 'view'];
+const MEETING_ACTIONS: MapAction[] = ['navigate', 'create_checkpoint', 'view'];
 const IDEA_ACTIONS: MapAction[] = ['add_to_trip', 'navigate', 'save', 'ask_compass', 'view'];
 const ALT_ACTIONS: MapAction[] = ['add_to_trip', 'navigate', 'save', 'ask_compass', 'view'];
 
@@ -860,7 +860,7 @@ export interface TripMapPayload {
     | 'meeting_point'
     | 'route'
     | 'safe_return'
-    | 'compass_alternative';
+    | 'compass_alternative' | /** The viewer's own layover (tripLayoverPoints.ts). It is not a stop: `source.stops` never holds it. */ 'layover';
   /** Position in the itinerary, for stops. */
   orderIndex?: number;
   presenceLabel?: string;
@@ -928,7 +928,7 @@ export function tripToMapObjects(
       subtitle: l.subtitle ?? 'Home base',
       privacyClass: narrow(l.privacyClass, 'place_level'),
       renderingPriority: RENDERING_PRIORITY.selected_destination,
-      interaction: { actions: ['navigate', 'share', 'meet_here'], opensSheet: true },
+      interaction: { actions: ['navigate', 'meet_here'], opensSheet: true },
       payload: { tripId: source.tripId, sourceId: l.id, role: 'lodging' },
     });
   }
@@ -946,7 +946,7 @@ export function tripToMapObjects(
         ? RENDERING_PRIORITY.active_navigation
         : RENDERING_PRIORITY.selected_destination,
       interaction: {
-        actions: STOP_ACTIONS,
+        actions: s.detailRoute ? STOP_ACTIONS : STOP_ACTIONS.filter(action => action !== 'share'),
         detailRoute: s.detailRoute,
         opensSheet: true,
         contributable: true,
@@ -1049,7 +1049,7 @@ export function tripToMapObjects(
       renderingPriority: r.active
         ? RENDERING_PRIORITY.active_navigation
         : RENDERING_PRIORITY.relevant_place,
-      interaction: { actions: ['navigate', 'share'] },
+      interaction: { actions: ['navigate'] },
       payload: {
         tripId: source.tripId,
         sourceId: r.id,
@@ -1070,7 +1070,7 @@ export function tripToMapObjects(
       subtitle: sr.subtitle,
       privacyClass: narrow(undefined, 'place_level'),
       renderingPriority: RENDERING_PRIORITY.safety,
-      interaction: { actions: ['navigate', 'share', 'view'], opensSheet: true },
+      interaction: { actions: ['navigate', 'view'], opensSheet: true },
       payload: { tripId: source.tripId, sourceId: sr.id, role: 'safe_return' },
     });
   }

@@ -28,7 +28,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, exec, psql, scalar } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, psql, scalar } from "./localDb.js";
 import { psqlReadClient } from "./discoverySearchPsqlClient.js";
 import { applySearchProtection, DISCOVERY_SEARCH_PROTECTION_FLAG, type ProtectableSearchRow } from "../../lib/discoverySearchProtection.js";
 import { clearProtectedZoneCache, loadActiveProtectedZones } from "../../lib/protectedZoneStore.js";
@@ -58,6 +58,7 @@ const zoneIds: string[] = [];
 
 describe("B04 — the search pass over the real protected_zones, and 3366", { skip: !HAVE_DB }, () => {
   before(() => {
+    keepFlags(DISCOVERY_SEARCH_PROTECTION_FLAG);
     // The harness may have seeded nothing; this suite only ever deletes what it inserted.
     assert.equal(scalar(`SELECT to_regclass('public.protected_zones')::text`), "protected_zones", "2217 did not replay");
   });
@@ -68,8 +69,8 @@ describe("B04 — the search pass over the real protected_zones, and 3366", { sk
       exec(`ALTER TABLE public.protected_zones_p1_hidden RENAME TO protected_zones;`);
     }
     if (zoneIds.length) exec(`DELETE FROM public.protected_zones WHERE id IN (${zoneIds.map((i) => `'${i}'`).join(", ")});`);
-    // Leave the harness as the chain replay left it — the seed row present and FALSE —
-    // whatever Z4 (or a mutated rollback under P24) did to it. 3366 is idempotent.
+    // Leave the row present, whatever Z4 (or a mutated rollback under P24) did to it. 3366 is
+    // idempotent and refuses a switch that is on; keepFlags puts the value back.
     exec(`UPDATE public.feature_flags SET enabled = false WHERE flag = '${DISCOVERY_SEARCH_PROTECTION_FLAG}';`);
     exec(readFileSync(MIGRATION, "utf8"));
     exec(readFileSync(MIGRATION_3460, "utf8")); // and 3460's wording, as the chain replay left it

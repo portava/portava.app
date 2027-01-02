@@ -33,7 +33,7 @@
  * All decisions are logged to compass_notification_decisions (fire-and-forget).
  */
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText, logger } from "../lib/logger.js";
 import type { CompassItem, CompassProfile } from "./types.js";
 import { runSafetyFilter } from "./CompassSafetyFilter.js";
 import { localMinutesOfDay } from "../services/notifications/NotificationPreferenceService.js";
@@ -45,7 +45,7 @@ import {
   type AttentionRelevance,
   type AttentionRoute,
 } from "../lib/attentionEngine.js";
-import { readDeliveredInWindow } from "../lib/contextKernelRead.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { readDeliveredInWindow } from "../lib/contextKernelRead.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js"; import { CHOICE_COLUMNS, NOTICE_KINDS, choiceSlug, parseCompassChoices, type BudgetStyle, type Avoidable } from "../lib/compassChoices.js"; import { noticeEventType, noticeKindOf, noticeSwitch } from "../lib/compassNoticeSwitches.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -116,7 +116,7 @@ export interface NotificationDecision {
   priorityLevel:     number;
   strippedPayload:   NotificationPayload;
   /** The Attention Engine's decision, for a world change; null for every other class. */
-  attention:         AttentionDecision | null;
+  attention:         AttentionDecision | null; /** Set when the decision rests on a switch that could not be read, not on its position. */ stateUnknown?: "category_block" | "notice_switch";
 }
 
 // ── Attention Engine adapter (Sensing §15) ────────────────────────────────────
@@ -194,7 +194,7 @@ export const ATTENTION_BY_EVENT_TYPE: Readonly<Record<string, Readonly<{ relevan
     "compass.live.live_ride_home":        { relevance: "trip_stop", urgency: 0.7 },
     "compass.recommendation":             { relevance: "followed",  urgency: 0.5 },
     "compass.daily_brief":                { relevance: "followed",  urgency: 0.3 },
-    "digest.compass":                     { relevance: "followed",  urgency: 0.3 },
+    "digest.compass":                     { relevance: "followed",  urgency: 0.3 }, ...Object.fromEntries(NOTICE_KINDS.map((kind) => [noticeEventType(kind), { relevance: "saved" as const, urgency: 0.7 }])), // the person keeps a switch on for exactly this kind, and gets two of these a day at most (compass/CompassNoticeProducer.ts): worth a push
   });
 
 function isRelevance(v: unknown): v is AttentionRelevance {
@@ -254,8 +254,8 @@ const PRIVATE_LOCATION_KEYS = [
  * - Street addresses: e.g. "123 Main Street"
  */
 const COORDINATE_REGEX  = /\b-?\d{1,3}\.\d{4,}\b/g;
-const ADDRESS_REGEX     =
-  /\b\d+\s+[\w\s]{2,30}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way|Place|Pl|Court|Ct)\b/gi;
+const ADDRESS_REGEX     = // notification review of 2026-12-19: the street word must be a WORD of its own, after one to six name words. Before, any run of letters ending in "st", "ct", "dr"... counted, so "3 days on the coast" and "10 days in August" were replaced in a push.
+  /\b\d+\s+(?:[\p{L}\p{N}'’.-]+\s+){1,6}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way|Place|Pl|Court|Ct)\b/giu;
 
 /**
  * Redact GPS coordinates and street addresses from a text string.
@@ -327,11 +327,11 @@ export function isQuietHours(
       ? nowMinutes
       : localMinutesOfDay(new Date(), timezone ?? null);
 
-  if (start <= end) {
+  if (start < end) {
     // Same-day window (e.g. 08:00–20:00)
     return now >= start && now < end;
   } else {
-    // Overnight window (e.g. 22:00–07:00)
+    // Overnight window (e.g. 22:00–07:00). The same time twice is the whole day, as for a push.
     return now >= start || now < end;
   }
 }
@@ -345,7 +345,7 @@ interface UserNotifPrefs {
   quietEnd:        string | null;
   /** IANA timezone quiet hours are evaluated in; null → server time. */
   timezone:        string | null;
-  mutedCategories: string[];
+  mutedCategories: string[]; /** What was hidden or muted in Compass itself: for suggestions only, so hiding "food" never costs somebody a booking notice. */ hiddenInCompass: string[]; avoid: Avoidable[]; excludedBudgets: BudgetStyle[];
   compassEnabled:  boolean;
 }
 
@@ -357,7 +357,7 @@ async function loadUserNotifPrefs(
     const [{ data, error: prefsErr }, { data: notifPrefsRow, error: notifErr }] = await Promise.all([
       db
         .from("compass_user_preferences")
-        .select("compass_enabled, exclude_budget_styles, muted_topics, category_weights")
+        .select(`${CHOICE_COLUMNS}, compass_enabled, category_weights`)
         .eq("user_id", userId)
         .maybeSingle(),
       db
@@ -397,32 +397,32 @@ async function loadUserNotifPrefs(
       quietEnd   = quietEndEntry?.replace("quiet_end:", "") ?? null;
     }
 
-    // Build muted-category set from three sources:
-    //   1. exclude_budget_styles — explicit lifestyle preferences (no_clubs, no_alcohol, …)
-    //   2. category_weights with negative values — every category a user has hidden via
-    //      hide_category / show_less feedback. Any weight < 0 means the user actively
-    //      deprioritised that category, so we suppress push notifications for it too.
+    // "No alcohol" and "no clubs" are stored in the same column as the budget
+    // styles, and neither is a category. The shared reader keeps the two lists
+    // apart (lib/compassChoices.ts): `avoid` stops nightlife below, and a
+    // budget style stops a suggestion that carries that style.
+    const choices = parseCompassChoices(data as unknown as Record<string, unknown> | null);
+
+    // Muted categories: category_weights with negative values — every category a
+    // user has hidden via hide_category / show_less feedback. Any weight < 0
+    // means the user actively deprioritised that category, so we suppress push
+    // notifications for it too.
     const categoryWeights: Record<string, number> =
       (row.category_weights as Record<string, number>) ?? {};
-    const weightMutedCats = Object.entries(categoryWeights)
+    const mutedCats: string[] = Object.entries(categoryWeights)
       .filter(([, w]) => w < 0)
       .map(([cat]) => cat);
-
-    const mutedCats: string[] = [
-      ...((row.exclude_budget_styles as string[]) ?? []),
-      ...weightMutedCats,
-    ];
 
     return {
       readFailed:      Boolean(prefsErr) || Boolean(notifErr),
       quietStart,
       quietEnd,
       timezone:        ((notifPrefsRow as any)?.timezone as string | null) ?? null,
-      mutedCategories: mutedCats,
+      mutedCategories: mutedCats, hiddenInCompass: [...choices.hiddenCategories, ...choices.mutedTopics], avoid: choices.avoid, excludedBudgets: choices.excludedBudgets,
       compassEnabled:  row.compass_enabled !== false,
     };
   } catch {
-    return { readFailed: true, quietStart: null, quietEnd: null, timezone: null, mutedCategories: [], compassEnabled: true };
+    return { readFailed: true, quietStart: null, quietEnd: null, timezone: null, mutedCategories: [], hiddenInCompass: [], avoid: [], excludedBudgets: [], compassEnabled: true };
   }
 }
 
@@ -452,7 +452,7 @@ async function loadUserNotifPrefs(
 async function isCategoryBlocked(
   db:       SupabaseClient | null,
   category: string,
-): Promise<boolean> {
+): Promise<boolean | "unknown"> {
   if (!db || !category) return false;
   try {
     const flagKey = `COMPASS_${category.toUpperCase().replace(/[\s-]/g, "_")}_SAFETY_BLOCK`;
@@ -461,10 +461,10 @@ async function isCategoryBlocked(
       .select("enabled")
       .eq("flag", flagKey)
       .maybeSingle();
-    if (error) return true; // kill switch in an unknown position — treat as thrown
+    if (error) return "unknown"; // kill switch in an unknown position — treat as thrown (truthy), and say that it was not read
     return Boolean((data as any)?.enabled);
   } catch {
-    return true;
+    return "unknown";
   }
 }
 
@@ -505,7 +505,7 @@ export async function evaluateNotification(
   db:      SupabaseClient | null,
   userId:  string,
   payload: NotificationPayload,
-  opts:    { nowMinutes?: number } = {},
+  opts:    { nowMinutes?: number; readOnly?: boolean } = {}, // readOnly (a push retry): no decision record, no Attention Engine
 ): Promise<NotificationDecision> {
   // ONE clock read for the whole evaluation. src/test/splitClockGuard.test.ts
   // forbids a function taking two independent reads (Date.now() plus a no-arg
@@ -531,7 +531,7 @@ export async function evaluateNotification(
       strippedPayload:   stripped,
       attention,
     };
-    logDecision(db, userId, payload, d);
+    if (!opts.readOnly) logDecision(db, userId, payload, d);
     return d;
   };
 
@@ -539,7 +539,7 @@ export async function evaluateNotification(
   if (level <= SAFETY_OVERRIDE_THRESHOLD) {
     return decide("sent");
   }
-
+  const kind = noticeKindOf(payload.data?.eventType), allowed = db && kind ? await noticeSwitch(db, userId, payload.data?.eventType) : "allowed"; if (allowed === "off") return decide("suppressed_category_muted", `notice_off:${kind}`); if (allowed === "unreadable") return { ...decide("suppressed_category_muted", `notice_switch_unknown:${kind}`), stateUnknown: "notice_switch" }; // the switches of the Compass Preferences page, asked again at the moment of sending
   // ── Safety filter step 1: sender–recipient block relationship ─────────────────
   // Mirror CompassSafetyFilter's "author_blocked_by_viewer" and
   // "viewer_blocked_by_author" hard-block checks. A blocked sender must never
@@ -575,16 +575,16 @@ export async function evaluateNotification(
       // never fires for them: without binding these, a schema/query error
       // delivers the push and leaves no trace that the check did not run.
       if (senderBlockErr || recipientBlockErr) {
-        console.warn(
-          "CompassNotificationEngine: blocked-sender check failed — push SUPPRESSED (cannot establish the block relationship)",
+        logger.warn(
           {
             userId,
             senderId,
             senderCode: (senderBlockErr as any)?.code,
             recipientCode: (recipientBlockErr as any)?.code,
-            message:
+            detail:
               (senderBlockErr as any)?.message ?? (recipientBlockErr as any)?.message,
           },
+          "CompassNotificationEngine: blocked-sender check failed — push SUPPRESSED (cannot establish the block relationship)",
         );
         // A LOG LINE IS NOT A GUARD. This branch used to name the exact outcome
         // it was about to produce — that the push was going out with no block
@@ -617,7 +617,7 @@ export async function evaluateNotification(
       // depending on whether PostgREST reported the failure or threw it.
       console.warn(
         "CompassNotificationEngine: blocked-sender check rejected — push SUPPRESSED (cannot establish the block relationship)",
-        { userId, senderId, err },
+        { userId, senderId, err: errorText(err) },
       );
       return decide("suppressed_blocked_sender", `block_state_unknown:${senderId}`);
     }
@@ -670,7 +670,7 @@ export async function evaluateNotification(
           // is FOUND; it is not how it is fixed.
           console.warn(
             "CompassNotificationEngine: sender account-state check failed — push SUPPRESSED (cannot establish suspension)",
-            { userId, senderId, code: (acctErr as any)?.code, message: (acctErr as any)?.message },
+            { userId, senderId, error: errorText(acctErr) },
           );
           return decide("suppressed_safety_filter", `account_state_unknown:${senderId}`);
         } else {
@@ -682,7 +682,7 @@ export async function evaluateNotification(
         // thrown and the rejected path must not disagree.
         console.warn(
           "CompassNotificationEngine: sender account-state check rejected — push SUPPRESSED (cannot establish suspension)",
-          { userId, senderId, err },
+          { userId, senderId, err: errorText(err) },
         );
         return decide("suppressed_safety_filter", `account_state_unknown:${senderId}`);
       }
@@ -759,17 +759,17 @@ export async function evaluateNotification(
   if (payload.category) {
     const blocked = await isCategoryBlocked(db, payload.category);
     if (blocked) {
-      return decide(
+      const d = decide(
         "suppressed_safety_filter",
         `safety_block:${payload.category}`,
-      );
+      ); return blocked === "unknown" ? { ...d, stateUnknown: "category_block" } : d; // the reason text is pinned; the field tells "could not be read" from "switched on" (the router and the retry gate do not drop a safety notice for one failed read)
     }
   }
 
   // ── User preferences (best-effort; fail-open for higher-priority levels) ─────
   const prefs: UserNotifPrefs = db
     ? await loadUserNotifPrefs(db, userId)
-    : { readFailed: false, quietStart: null, quietEnd: null, timezone: null, mutedCategories: [], compassEnabled: true };
+    : { readFailed: false, quietStart: null, quietEnd: null, timezone: null, mutedCategories: [], hiddenInCompass: [], avoid: [], excludedBudgets: [], compassEnabled: true };
 
   // ── Quiet hours check (levels 3–10) ──────────────────────────────────────────
   if (prefs.quietStart && prefs.quietEnd) {
@@ -783,28 +783,28 @@ export async function evaluateNotification(
     const catLower = payload.category.toLowerCase();
     const muted = prefs.mutedCategories.some(
       (m) => m.toLowerCase() === catLower,
-    );
+    ) || (isWorldChangeType(payload.type) && prefs.hiddenInCompass.includes(choiceSlug(payload.category)));
     if (muted) {
       return decide("suppressed_category_muted", `category_muted:${payload.category}`);
     }
   }
 
-  // ── Nightlife suppression for users with no_clubs / no_alcohol preference ────
+  // ── Nightlife for somebody who avoids clubs or alcohol; a budget style they left out ──
   if (
-    payload.category &&
-    ["nightlife", "clubs", "alcohol"].includes(payload.category.toLowerCase()) &&
-    prefs.mutedCategories.some((m) =>
-      ["clubs", "no_clubs", "alcohol", "no_alcohol"].includes(m.toLowerCase()),
-    )
+    prefs.avoid.length > 0 && payload.category &&
+    ["nightlife", "clubs", "alcohol"].includes(payload.category.toLowerCase())
   ) {
     return decide("suppressed_ignored_category", "nightlife_preference");
+  }
+  if (isWorldChangeType(payload.type) && prefs.excludedBudgets.includes(payload.data?.["budgetStyle"] as BudgetStyle)) {
+    return decide("suppressed_ignored_category", "budget_preference");
   }
 
   // ── Attention Engine (Sensing §15 `:176`) — MANDATORY for a world change ─────
   // Everything above is a hard filter: blocked, unsafe, muted, asleep. A world
   // change that passed them all has not yet earned an interruption. It is
   // routed on the seven factors the spec names, and only NOTIFY is a push.
-  if (isWorldChangeType(payload.type)) {
+  if (isWorldChangeType(payload.type) && !opts.readOnly) {
     const declared = readAttentionDeclaration(payload.data);
     const { relevance, urgency } = worldChangeFactors(payload);
     const subjectId =

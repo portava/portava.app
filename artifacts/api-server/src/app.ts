@@ -8,9 +8,10 @@ import { fileURLToPath } from "url";
 import { createRequire } from "module";
 import * as Sentry from "@sentry/node";
 import router from "./routes";
-import { logger } from "./lib/logger";
+import { createDiscoveryMenuShadow } from "./lib/masterRanking/reader.js";
+import { logger, requestLogPath } from "./lib/logger";
 import { globalErrorHandler } from "./lib/errorEnvelope";
-import { specAliasRewrite } from "./lib/specAliasRewrite";
+import { specAliasRewrite } from "./lib/specAliasRewrite"; import { dropCacheStamp } from "./lib/dropCacheStamp"; import { privateByDefault } from "./lib/privateByDefault";
 import { BOOT_HRTIME } from "./lib/bootTime";
 import { callsWebhookHandler, callsWebhookRawParser } from "./routes/callsWebhook";
 import { generationWebhookHandler, generationWebhookRawParser } from "./routes/mediaGenerationWebhook.js";
@@ -18,16 +19,24 @@ import { webhookHandler as verificationWebhookHandler, webhookRawParser as verif
 import wellKnownShareRouter from "./routes/wellKnownShare.js";
 import { telegraphObservability } from "./middlewares/telegraphObservability.js";
 import telegraphDiagnosticsRouter from "./routes/telegraphDiagnostics.js";
-
+import { apiShutdown } from "./lib/apiShutdown.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app: Express = express();
+if (process.env.EVENT_MENU_RANKING_MODE === "shadow") {
+  app.locals.masterRankingShadow = createDiscoveryMenuShadow((comparison, diagnostic) => {
+    const summary = comparison.status === "ranked"
+      ? { status: "ranked", selected: comparison.menu.result.items.length, rejections: comparison.menu.rejections }
+      : { status: comparison.status, reason: comparison.reason };
+    logger.info({ ...summary, ...diagnostic }, "Event menu ranking shadow");
+  });
+}
 
 // ── Security headers ──────────────────────────────────────────────────────────
 // Helmet must be the very first middleware so headers are set on every response.
 app.use(helmet()); app.use(layoverServiceAuditContext);
-
+app.use(apiShutdown.admit);
 // ── CORS allowlist ────────────────────────────────────────────────────────────
 // Reads from ALLOWED_ORIGINS (comma-separated).  Requests with no Origin header
 // (mobile apps, curl, server-to-server) are always allowed through.
@@ -108,7 +117,7 @@ app.use(
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          url: requestLogPath(req.url),
         };
       },
       res(res) {
@@ -160,7 +169,7 @@ app.use(
   }),
 );
 
-app.use(specAliasRewrite);
+app.use(dropCacheStamp); app.use(specAliasRewrite); // the stamp first: no route below may see it
 
 // ── Static assets (generic cover placeholders, etc.) ─────────────────────────
 // Served at /api/static/* — registered before the API router so the router
@@ -181,7 +190,7 @@ app.use("/api/static", express.static(path.join(__dirname, "../static"), {
 // content: the recorder's signature has no parameter a message body could
 // travel in. See src/middlewares/telegraphObservability.ts for why a refusal is
 // deliberately not counted as an availability failure.
-app.use(telegraphObservability());
+app.use(telegraphObservability()); app.use("/api", privateByDefault); // below the static files, above every API route: a signed-in answer is not kept unless its route says so
 
 // §30A.17 internal support tooling: admin-gated, purpose-scoped, audit-logged
 // delivery and projection diagnostics. Mounted alongside the main router rather
@@ -212,7 +221,7 @@ if (fs.existsSync(_frontendStaticBuildDir)) {
       _workspaceRoot, "travel-buddy-standalone", "server", "templates", "landing-page.html",
     );
     const _landingPageTemplate = fs.readFileSync(_templatePath, "utf-8");
-    const _frontendHandler = createRequestHandler(_landingPageTemplate, "Portava");
+    const _frontendHandler = createRequestHandler(_landingPageTemplate, "Rumazi");
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     app.use((req: Request, res: Response, _next: NextFunction): void => {
       _frontendHandler(req, res);
@@ -222,7 +231,7 @@ if (fs.existsSync(_frontendStaticBuildDir)) {
     logger.warn({ err }, "Frontend catch-all setup failed — non-API paths will 404");
   }
 }
-
+app.use(launchPagesRouter); // a server without static-build/: the front page and the old landing pages are on the launch site (routes/launchPages.ts)
 // ── Sentry error handler ──────────────────────────────────────────────────────
 // Must be registered AFTER all routes but BEFORE the custom global error handler
 // so that Sentry captures the error context (request, user, transaction) before
@@ -256,3 +265,6 @@ import { layoverServiceAuditContext } from './lib/layoverServiceAudit.js';
 import { trustProxyFromEnv } from "./lib/clientIp.js";
 import { publicRateLimit } from "./lib/publicRateLimit.js";
 import { replitDevOriginAllowed } from "./lib/corsOrigins.js";
+
+// ── Launch site (2027-01-01) — appended at the foot so every cited line keeps its number ──
+import launchPagesRouter from "./routes/launchPages.js";

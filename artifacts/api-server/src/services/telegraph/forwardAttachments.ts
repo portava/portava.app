@@ -12,7 +12,7 @@ import { logger } from '../../lib/logger.js';
 /** Every source read is authorized before downloading; no external URL fetches.
  * Paths are journaled before upload and the SQL commit rechecks the source and
  * audience after processing. An uncertain commit leaves its journal intact. */
-export async function copyForwardAttachments(sc: any, input: { source: ForwardSource; targetThreadId: string; actorId: string; requestId?: string }) {
+export async function copyForwardAttachments(sc: any, input: { source: ForwardSource; targetThreadId: string; actorId: string; requestId?: string; /** For tidying up after a copy that failed. Its time limit starts then: the one of `sc` may be what ended the copy. */ cleanupClient?: () => any }) {
   const attachments = forwardAttachmentsOf(input.source);
   if (!attachments?.length) throw new Error('attachment_unavailable');
   const gate=await guardUploadRequest(sc,input.actorId);
@@ -25,8 +25,8 @@ export async function copyForwardAttachments(sc: any, input: { source: ForwardSo
   }
   const id=randomUUID();
   const prep=await sc.rpc('telegraph_prepare_media_forward',{p_id:id,p_request:input.requestId??randomUUID(),p_source:input.source.id,p_target:input.targetThreadId,p_actor:input.actorId,p_asset_count:attachments.length,p_source_snapshot:[input.source.body??null,input.source.media_url??null,input.source.media_type??null,input.source.msg_type??null,input.source.subtype??null]});
-  if(prep.error || !prep.data) throw new Error('attachment_prepare_failed');
-  if(prep.data.outcome==='replay') return {outcome:'forwarded',messageId:String(prep.data.id),createdAt:null,replay:true,capability:prep.data.capability};
+  if(prep.error) throw refusalOf(prep.error) ?? new Error('attachment_prepare_failed'); if(!prep.data) throw new Error('attachment_prepare_failed');
+  if(prep.data.outcome==='replay') return {outcome:'forwarded',messageId:String(prep.data.id),createdAt:null,replay:true,capability:prep.data.capability,...(prep.data.deleted===true?{deleted:true}:{})};
   if(prep.data.outcome!=='prepared' || prep.data.id!==id) throw new Error('attachment_forward_in_progress');
   const bucket=sc.storage.from('post-media');
   const assets:Array<{url:string;mediaType:'image'|'video';thumbnailUrl:string|null}>=[];
@@ -88,10 +88,11 @@ export async function copyForwardAttachments(sc: any, input: { source: ForwardSo
     // Retain its inaccessible paths until the delayed sweep; never orphan them.
     if(!commitStarted&&!uploadUncertain){
       try {
-        const removed=await bucket.remove(prep.data.paths);
+        const own=input.cleanupClient?.()??sc;
+        const removed=await own.storage.from('post-media').remove(prep.data.paths);
         if(removed.error)logger.warn({err:removed.error,jobId:id},'Forward media cleanup deferred; journal retained');
         else {
-          const deleted=await sc.from('telegraph_forward_media_jobs').delete().eq('id',id).eq('state','preparing');
+          const deleted=await own.from('telegraph_forward_media_jobs').delete().eq('id',id).eq('state','preparing');
           if(deleted.error)logger.warn({err:deleted.error,jobId:id},'Forward media cleanup journal deletion failed; retry remains scheduled');
         }
       } catch(cleanupError) { logger.warn({err:cleanupError,jobId:id},'Forward media cleanup failed; journal retained'); }
@@ -107,7 +108,7 @@ export async function sweepForwardMedia(sc:any){
   for(const job of claimed.data){
     // Treat stored paths as data: only this journal's own namespace is deletable.
     const prefix=`${job.forwarder_id}/telegraph-forwards/${job.id}/`;
-    if(!Array.isArray(job.storage_paths) || !job.storage_paths.every((path:unknown)=>typeof path==='string'&&path.startsWith(prefix)&&!path.includes('..')))throw new Error('invalid_forward_cleanup_path');
+    if(!Array.isArray(job.storage_paths) || !job.storage_paths.every((path:unknown)=>typeof path==='string'&&path.startsWith(prefix)&&isExactObjectPath('post-media',path)))throw new Error('invalid_forward_cleanup_path');
     const result=await sc.storage.from('post-media').remove(job.storage_paths);
     if(result.error)throw new Error('forward_media_cleanup_failed');
     const deleted=await sc.from('telegraph_forward_media_jobs').delete().eq('id',job.id).eq('state','abandoned');
@@ -116,4 +117,17 @@ export async function sweepForwardMedia(sc:any){
   }
   if(removed)logger.info({removed},'Removed abandoned or revoked Telegraph media copies');
   return removed;
+}
+
+import { isExactObjectPath } from '../../lib/mediaUrl.js';
+
+/** The database refused this copy for good: sending it again changes nothing. `conflict`: the request id belongs to another forward. */
+export class ForwardRefused extends Error {
+  constructor(readonly refusal: 'restricted' | 'conflict') { super(`forward_${refusal}`); }
+}
+function refusalOf(error: { code?: string; message?: string }): ForwardRefused | null {
+  if (error.code !== 'P0001') return null;
+  const why = error.message ?? '';
+  if (why.includes('forward_key_conflict')) return new ForwardRefused('conflict');
+  return why.includes('forward_unavailable') || why.includes('forward_restricted') ? new ForwardRefused('restricted') : null;
 }

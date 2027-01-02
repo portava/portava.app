@@ -16,10 +16,11 @@
  * as "no check-in set".
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { MapPinned, CloudOff, Users } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { CardWaiting, tripCard } from '../shared/tripLook.tsx';
 import { isConfigured } from '../shared/auth.ts';
 import type { GeofenceResponse } from '../../../services/geofence.ts';
 import { GeofenceSettingsSheet } from '../../../components/itinerary/GeofenceSettingsSheet.tsx';
@@ -61,17 +62,17 @@ export function TripGeofenceCard({ tripId, isOwner, isMember, load = readGeofenc
 
   if (!isConfigured()) return null;
   if (read === undefined) {
-    return <View style={s.wrap} testID="trip-geofence-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} /></View>;
+    return <CardWaiting testID="trip-geofence-loading" />;
   }
   if (read.state === 'unavailable') {
     return (
       <View style={s.wrap} testID="trip-geofence-unavailable">
         <View style={s.row}>
-          <CloudOff size={14} color={color.mute} />
+          <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Meetup check-in unavailable</Text>
-            <Text style={s.detail}>We couldn&apos;t read this trip&apos;s check-in point ({read.detail}).</Text>
-            <Pressable onPress={() => void run()} style={s.button} testID="trip-geofence-retry" accessibilityRole="button"><Text style={s.buttonText}>Try again</Text></Pressable>
+            <Text style={s.detail}>We couldn&apos;t read this trip&apos;s check-in point.</Text>
+            <View style={s.buttons}><Pressable onPress={() => void run()} style={({ pressed }) => [s.button, pressed && s.pressed]} testID="trip-geofence-retry" accessibilityRole="button"><Text style={s.buttonText}>Try again</Text></Pressable></View>
           </View>
         </View>
       </View>
@@ -84,22 +85,24 @@ export function TripGeofenceCard({ tripId, isOwner, isMember, load = readGeofenc
   return (
     <View style={s.wrap} testID="trip-geofence-card">
       <View style={s.row}>
-        <MapPinned size={14} color={color.deep} />
+        <MapPinned size={22} strokeWidth={2.2} color={brand.ink} />
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Meetup check-in</Text>
           <Text style={s.detail}>
-            {geofence
+            {geofence?.placeMissing
+              ? 'The meeting place was lost. Choose it again so the crew can check in.'
+              : geofence
               ? `${geofence.locationLabel ?? geofence.venueName ?? geofence.neighborhood ?? geofence.city ?? 'Meetup point set'}${geofence.hostEnabled ? '' : ' · check-in is paused'}`
               : 'No check-in point yet. Set one so the crew can check in when they arrive.'}
           </Text>
           {isOwner ? (
             <View style={s.buttons}>
-              <Pressable onPress={() => setSettingsOpen(true)} style={s.button} testID="trip-geofence-settings" accessibilityRole="button">
+              <Pressable onPress={() => setSettingsOpen(true)} style={({ pressed }) => [s.button, pressed && s.pressed]} testID="trip-geofence-settings" accessibilityRole="button">
                 <Text style={s.buttonText}>{geofence ? 'Edit check-in point' : 'Set up check-in'}</Text>
               </Pressable>
               {geofence ? (
-                <Pressable onPress={() => setAttendanceOpen(true)} style={[s.button, s.inline]} testID="trip-geofence-attendance" accessibilityRole="button">
-                  <Users size={12} color={color.ink} />
+                <Pressable onPress={() => setAttendanceOpen(true)} style={({ pressed }) => [s.button, pressed && s.pressed]} testID="trip-geofence-attendance" accessibilityRole="button">
+                  <Users size={19} strokeWidth={2.2} color={brand.ink} />
                   <Text style={s.buttonText}>Attendance</Text>
                 </Pressable>
               ) : null}
@@ -126,12 +129,12 @@ export function TripGeofenceCard({ tripId, isOwner, isMember, load = readGeofenc
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden' },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonText: { ...t.small, color: color.ink },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  wrap: { ...tripCard.wrap, paddingVertical: 12 },
+  row: tripCard.row,
+  title: tripCard.title,
+  detail: { ...tripCard.body, marginTop: 3 },
+  buttons: tripCard.buttons,
+  button: tripCard.button,
+  buttonText: tripCard.buttonText,
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
 });

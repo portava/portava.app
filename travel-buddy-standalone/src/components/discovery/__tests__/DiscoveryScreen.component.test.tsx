@@ -138,9 +138,9 @@ jest.mock('../../../hooks/useFollowingHighlights', () => ({
 jest.mock('../ForYouTab', () => {
   const RN = jest.requireActual('react-native');
   return {
-    ForYouTab: () => {
+    ForYouTab: ({ strips }: { strips?: React.ReactNode }) => {
       if (mockFlags.throwForYouTab) throw new Error('for-you tab boom');
-      return <RN.Text testID="stub-for-you">ForYouTab</RN.Text>;
+      return <><RN.Text testID="stub-for-you">ForYouTab</RN.Text>{strips || null}</>;
     },
   };
 });
@@ -255,7 +255,7 @@ describe('DiscoveryHub crash resilience', () => {
   it('(a) renders with complete data', async () => {
     await render(<DiscoveryHub />);
 
-    expect(screen.getByText('Discover')).toBeTruthy();
+    expect(screen.getByText('All of')).toBeTruthy();
     // Default active tab is For You (initialCategory defaults to 'for_you').
     expect(screen.getByTestId('stub-for-you')).toBeTruthy();
 
@@ -271,7 +271,7 @@ describe('DiscoveryHub crash resilience', () => {
 
     await render(<DiscoveryHub />);
 
-    expect(screen.getByText('Discover')).toBeTruthy();
+    expect(screen.getByText('All of')).toBeTruthy();
     expect(screen.getByTestId('stub-for-you')).toBeTruthy();
 
     await waitFor(() => {
@@ -284,7 +284,7 @@ describe('DiscoveryHub crash resilience', () => {
 
     await render(<DiscoveryHub />);
 
-    expect(screen.getByText('Discover')).toBeTruthy();
+    expect(screen.getByText('All of')).toBeTruthy();
     await waitFor(() => {
       expect(screen.queryByText('lisbon')).toBeNull();
     });
@@ -319,7 +319,7 @@ describe('DiscoveryHub crash resilience', () => {
     expect(screen.getByTestId('section-error-ForYouTab')).toBeTruthy();
     expect(screen.getByText("Couldn't load this section")).toBeTruthy();
     // …while the rest of the screen shell still renders.
-    expect(screen.getByText('Discover')).toBeTruthy();
+    expect(screen.getByText('All of')).toBeTruthy();
     // And the real error was logged for developers.
     expect(
       consoleErrorSpy.mock.calls.some((args) =>

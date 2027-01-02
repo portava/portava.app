@@ -467,9 +467,15 @@ export async function storedStatusProjector(
   return (row) => servedStatusOf(row, { nowMs: Date.now(), activeSnapshotId: known }) ?? {};
 }
 
-/** TRUE when a stored row may be offered / added / counted as reachable: no status (legacy) or an available one. */
-export function storedRowIsAvailable(served: Partial<ServedRecommendationStatus>): boolean {
-  return served.available !== false;
+/** A rollout switch controls projection. It cannot remove a stored refusal.
+ * Legacy rows keep their existing path unless their assessment already refused the activity.
+ * A classified card needs an affirmative, current projection to become a stop.
+ */
+export function storedRowIsAvailable(served: Partial<ServedRecommendationStatus>, row: Record<string, unknown>): boolean {
+  if (row.safety_rating === "not_recommended" || row.risk_band === "UNSAFE") return false;
+  if (row.recommendation_status == null) return served.available !== false;
+  return isStatus(row.recommendation_status) && AVAILABLE_RECOMMENDATION_STATUSES.has(row.recommendation_status)
+    && served.available === true;
 }
 
 import { compileRecommendationContract, servedRecommendationContract, type LayoverRecommendationContract } from "../airport/LayoverRecommendationContract.js";

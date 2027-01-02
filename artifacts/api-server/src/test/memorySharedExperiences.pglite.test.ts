@@ -533,7 +533,7 @@ describe("H53 / H33 — migration 3997 executed in PGlite, and the shared-experi
     assert.equal(await statusOf(BAO), "accepted", "only the member themself left");
     assert.equal(await count("memory_shared_experiences"), 1);
     const again = await call("POST", `/shared-experiences/${exp}/leave`, ANA);
-    assert.deepEqual([again.status, again.body.error], [404, "not_found"], "once");
+    assert.deepEqual([again.status, again.body, await statusOf(ANA)], [200, { left: true }, "left"], "the same tap again gets the same answer");
     assert.equal((await call("POST", `/shared-experiences/${exp}/leave`, BAO)).status, 200);
     assert.equal(await count("memory_shared_experiences"), 0, "and it still dissolves when nobody is left");
   });

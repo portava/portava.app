@@ -122,12 +122,12 @@ export const TELEGRAPH_SLOS: readonly TelegraphSlo[] = [
       "'is the gate running, and running with knowledge'. An expired or stopped " +
       "share refused is ok; a share the table could not be READ for is unknown, " +
       "which is the rate at which this privacy gate is failing closed; and a live " +
-      "share ADMITTED with no expires_at at all is a violation. That last arm is " +
-      "reachable and is a finding: safe_return_live_shares.expires_at is NULLABLE " +
-      "and the gate's test is `if (s.expires_at && …)`, so an active share with no " +
-      "expiry is served indefinitely. §30A.20 requires the expiry; the column does " +
-      "not enforce it, and until this emitter nothing anywhere said so. Making it " +
-      "NOT NULL is a migration and no lane has written one.",
+      "share ADMITTED with no expires_at at all would be a violation. That arm was " +
+      "reachable until 27 December 2026, because the column is NULLABLE and the " +
+      "gate asked `if (s.expires_at && …)`. The owner decided that every location " +
+      "share has an end time (§30A.20), so the gate now refuses such a share as " +
+      "ended, and migration 4450 stops the stored ones and keeps new ones out " +
+      "with a CHECK. Nothing records a violation any more.",
   },
   {
     id: "SLO-05",

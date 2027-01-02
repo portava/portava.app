@@ -1,0 +1,58 @@
+# Written after the defect was found. Not held out.
+
+## X01 A group asks during a short pause and asks again after it
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+hana pause O
+ada submit L
+hana open O
+ada propose M S O ada,ben
+ada submit M
+ada consent M
+ben consent M
+ada submit M
+hana approve O M 2
+
+## X02 The coordinator asks during a short pause
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben coord=max@7200
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+ada dispatch L
+hana pause O
+max worker
+hana open O
+ada propose M S O ada,ben
+ada consent M
+ben consent M
+ada dispatch M
+max worker
+hana approve O M 2
+
+## X03 A second open review for the same stop is still refused
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada propose M S O ada,ben
+ada consent L
+ben consent L
+ada submit L
+ada propose N S O ada,ben
+
+## X04 A group withdraws and asks for the same outing again
+outing O cap=4 host=hana place=pier
+trip T owner=ada members=ben
+stop S trip=T by=ada covers=O
+ada propose L S O ada,ben
+ada consent L
+ben consent L
+ada submit L
+ada withdraw O req=L
+ada propose M S O ada,ben

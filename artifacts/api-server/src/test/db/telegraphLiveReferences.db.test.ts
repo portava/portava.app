@@ -6,9 +6,9 @@
  *   public.messages carries msg_insert WITH CHECK (false): an authenticated
  *   ACTIVE member cannot INSERT a message through PostgREST at all — so the
  *   route's service-role write is a necessity the schema imposes, not a
- *   shortcut; the service role writes the card and the members' SELECT policy
- *   serves it to an active member and to nobody else — a stranger reads
- *   nothing, a member who left reads nothing; the predicate the module uses
+ *   shortcut. Ordinary messages remain available to active members. The stored
+ *   reference can be read only through the service, which checks current place
+ *   visibility and message access. The membership predicate the module uses
  *   (present row, left_at IS NULL) agrees with authz.is_active_thread_member
  *   for all three; the stored body parses back as the reference; and 2802's
  *   flag row reads FALSE here.
@@ -19,6 +19,7 @@
  *
  * Skips without LOCAL_DB_URL exactly as the other db tests do.
  */
+import { readFileSync } from "node:fs";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 
@@ -138,11 +139,34 @@ describe("2802 / messages — a live reference on a real database", { skip: SKIP
     assert.deepEqual(parseLiveReference(stored[0]!.body), reference, "the body the database holds parses back as the reference");
   });
 
-  it("msg_select: the active member reads the card; the stranger and the member who left read nothing", () => {
-    const q = `SELECT id FROM public.${MESSAGES_TABLE} WHERE id = '${messageId}';`;
-    assert.deepEqual(asUser(member, q), [messageId]);
+  it("msg_select still serves an ordinary message to an active member only", () => {
+    const ordinary = scalar(`SET LOCAL ROLE service_role;
+      INSERT INTO public.${MESSAGES_TABLE}(thread_id,sender_id,body,msg_type)
+      VALUES ('${threadId}','${member}','still visible','text') RETURNING id`);
+    const q = `SELECT id FROM public.${MESSAGES_TABLE} WHERE id = '${ordinary}';`;
+    assert.deepEqual(asUser(member, q), [ordinary]);
     assert.deepEqual(asUser(stranger, q), []);
     assert.deepEqual(asUser(leaver, q), []);
+  });
+
+  it("only the authorized service reader can load raw live claims, including while the flag is off", () => {
+    const q = `SELECT body FROM public.${MESSAGES_TABLE} WHERE id = '${messageId}';`;
+    for (const viewer of [member, leaver, stranger]) {
+      assert.equal(asUser(viewer, q).length, 0, "raw card must stay behind current authorization");
+    }
+    const stored = scalar(`SET LOCAL ROLE service_role; ${q}`);
+    assert.deepEqual(parseLiveReference(stored),reference);
+  });
+
+  it("keeps the protective policy on rollback with retained history", () => {
+    const rollback = readFileSync(new URL("../../../../../db/rollback/2026-12-15-4324-telegraph-live-reference-visibility-rollback.sql",import.meta.url),"utf8");
+    assert.match(rollback,/COMMIT;\s*$/);
+    const attempt = psql(rollback.replace(/COMMIT;\s*$/,"ROLLBACK;"));
+    assert.notEqual(attempt.status,0);
+    assert.match(attempt.stderr,/Keep live reference protection/);
+    const query = `SELECT body FROM public.${MESSAGES_TABLE} WHERE id = '${messageId}';`;
+    assert.deepEqual(asUser(member,query),[]);
+    assert.deepEqual(parseLiveReference(scalar(`SET LOCAL ROLE service_role; ${query}`)),reference);
   });
 
   it("the module's membership predicate agrees with authz.is_active_thread_member for all three", () => {
@@ -178,3 +202,7 @@ describe("2802 / messages — a live reference on a real database", { skip: SKIP
     assert.deepEqual(parseLiveReference(body), reference);
   });
 });
+
+// 4399 closed these to clients; the row policies and older files proved above are still there.
+import { clientRightsAsBefore4399 } from "./clientRights.js";
+clientRightsAsBefore4399("messages", "feature_flags");

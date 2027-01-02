@@ -1,28 +1,30 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   Pressable,
   StyleSheet,
   Linking,
-  Alert,
-  TextInput,
-  Modal,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
+import { Modal, DraftChoices, DraftDismiss } from '../ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
+import { showAlert } from '../../lib/showAlert.ts';
+import { currentWebAlert } from '../../lib/webAlert.ts';
+import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
-import { MapPin, ExternalLink, Edit2, X, Check, Search } from 'lucide-react-native';
+import { MapPin, Navigation, Pencil, X, Check, Search } from 'lucide-react-native';
 import type { MeetingPoint } from '../../services/circle.ts';
-import { postMeetingPoint, patchMeetingPoint } from '../../services/circle.ts';
+import { getMeetingPoint, postMeetingPoint, patchMeetingPoint } from '../../services/circle.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import type { Place } from '../../lib/location/placeTypes.ts';
-import { color, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts'; import { TicketTear } from '../ui/Ticket.tsx'; import { field, FieldInput, sheet } from '../ui/formKit.tsx'; import { circle, EDGE } from './circleLook.ts';
 
 interface Props {
   meetingPoint: MeetingPoint | null;
   contextType: 'trip' | 'event';
   contextId: string;
-  onUpdate: (mp: MeetingPoint) => void;
+  onUpdate: (mp: MeetingPoint | null) => void;
   showUpdateAction?: boolean;
 }
 
@@ -42,7 +44,7 @@ export function MeetingPointCard({
   onUpdate,
   showUpdateAction = false,
 }: Props) {
-  const [editOpen, setEditOpen] = useState(false);
+  const insets = useSafeAreaInsets(); const [editOpen, setEditOpen] = useState(false);
   const [placePickerOpen, setPlacePickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editState, setEditState] = useState<EditState>({
@@ -53,9 +55,18 @@ export function MeetingPointCard({
     lng: null,
   });
 
+  // A browser takes the focus from a button that is disabled. After a refused save it has to be back before
+  // the notice opens: otherwise it ends up on Close, and the next Enter loses what was typed. When the sheet
+  // closes, Save stays disabled and cannot take it.
+  const saveButton = useRef<View>(null);
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && !saving && document.activeElement === document.body) saveButton.current?.focus();
+  }, [saving]);
+
   if (!meetingPoint && !showUpdateAction) return null;
 
   function openEdit() {
+    endSafeReturnCheck(); // its form would be lost under this sheet on iOS
     setEditState({
       venueLabel: meetingPoint?.venueLabel ?? '',
       approximateLabel: meetingPoint?.approximateLabel ?? '',
@@ -89,11 +100,12 @@ export function MeetingPointCard({
       url = `https://maps.google.com/?q=${encodeURIComponent(query)}`;
     }
     Linking.openURL(url).catch(() =>
-      Alert.alert('Could not open maps', 'Please open your maps app manually.'),
+      showAlert('Could not open maps', 'Please open your maps app manually.'),
     );
   }
 
   async function handleSave() {
+    if (currentWebAlert()) return; // an Enter still held in a browser gets here before the notice has the focus
     setSaving(true);
     try {
       const payload = {
@@ -110,57 +122,81 @@ export function MeetingPointCard({
         onUpdate({ ...res.data, lat: editState.lat, lng: editState.lng });
         setEditOpen(false);
       } else if (res.status === 403) {
-        Alert.alert('Not allowed', 'Only the host can update the meeting point.');
+        showAlert('Not allowed', 'Only the host can update the meeting point.');
+        setEditOpen(false);
+      } else if (res.status === 409 || res.status === 404) {
+        // Changed or removed from somewhere else meanwhile: show what is there now.
+        const now = await getMeetingPoint(contextType, contextId);
+        if (now.ok) onUpdate(now.data.meetingPoint ?? null);
+        showAlert('Not saved', now.ok ? 'The meeting point was just changed. Take a look before you change it again.'
+          : 'The meeting point was just changed, and the new one could not be loaded. Refresh this page before you change it again.');
         setEditOpen(false);
       } else {
-        Alert.alert('Could not save', 'Please try again.');
+        showAlert('Could not save', 'Please try again.');
       }
     } catch {
-      Alert.alert('Could not save', 'Network error. Please try again.');
+      showAlert('Could not save', 'Network error. Please try again.');
     } finally {
       setSaving(false);
     }
   }
 
-  const hasDirections =
+  const destination =
     meetingPoint && (meetingPoint.venueLabel || meetingPoint.approximateLabel);
+  const sheetTitle = meetingPoint ? 'Update meeting point' : 'Set meeting point';
 
   return (
     <>
-      <View style={s.card}>
-        <View style={s.iconWrap}>
-          <MapPin size={18} color="#F57F17" />
-        </View>
+      {/* Where everybody meets, as a ticket: the place in large print, and what one can do about it on the stub. */}
+      <View style={[s.card, !meetingPoint && s.cardUnset]}>
         <View style={s.body}>
-          <Text style={s.heading}>Meeting point</Text>
+          <View style={s.headingRow}>
+            <MapPin size={16} strokeWidth={2.4} color={meetingPoint ? brand.accent : brand.ink} aria-hidden />
+            <Text style={[s.heading, !meetingPoint && s.onUnset]}>Meeting point</Text>
+          </View>
           {meetingPoint ? (
             <>
               {meetingPoint.venueLabel ? (
                 <Text style={s.venueName}>{meetingPoint.venueLabel}</Text>
               ) : null}
               {meetingPoint.approximateLabel ? (
-                <Text style={s.areaLabel}>{meetingPoint.approximateLabel}</Text>
+                <Text style={meetingPoint.venueLabel ? s.areaLabel : s.venueName}>{meetingPoint.approximateLabel}</Text>
               ) : null}
               {meetingPoint.description ? (
-                <Text style={s.description}>{meetingPoint.description}</Text>
+                <Text style={s.areaLabel}>{meetingPoint.description}</Text>
               ) : null}
             </>
           ) : (
             <Text style={s.noMeeting}>No meeting point set yet</Text>
           )}
         </View>
-        <View style={s.actions}>
-          {hasDirections ? (
-            <Pressable style={s.actionBtn} onPress={openDirections} hitSlop={8}>
-              <ExternalLink size={16} color={color.signal} />
-            </Pressable>
-          ) : null}
-          {showUpdateAction ? (
-            <Pressable style={s.actionBtn} onPress={openEdit} hitSlop={8}>
-              <Edit2 size={16} color={color.mute} />
-            </Pressable>
-          ) : null}
-        </View>
+        {destination || showUpdateAction ? <TicketTear ground={brand.paper} line={meetingPoint ? '#4A4A52' : '#C4C5CC'} /> : null}
+        {destination || showUpdateAction ? (
+          <View style={s.actions}>
+            {destination ? (
+              <Pressable
+                style={({ pressed }) => [s.actionBtn, pressed && circle.pressed]}
+                onPress={openDirections}
+                accessibilityRole="button"
+                accessibilityLabel={`Directions to ${destination}`}
+              >
+                <Navigation size={18} strokeWidth={2.3} color={brand.paper} aria-hidden />
+                <Text style={s.actionText}>Directions</Text>
+              </Pressable>
+            ) : null}
+            {showUpdateAction ? (
+              <Pressable
+                style={({ pressed }) => [s.actionBtn, pressed && circle.pressed]}
+                onPress={openEdit}
+                accessibilityRole="button"
+                accessibilityLabel={sheetTitle}
+              >
+                <Pencil size={18} strokeWidth={2.3} color={meetingPoint ? brand.paper : brand.ink} aria-hidden />
+                <Text style={[s.actionText, !meetingPoint && s.onUnset]}>{meetingPoint ? 'Update' : sheetTitle}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
       {/* Host edit sheet */}
@@ -169,20 +205,31 @@ export function MeetingPointCard({
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={() => setEditOpen(false)}
-      >
-        <KeyboardSafeView>
+      ><ClockRoom sheet /><DraftChoices now={[editState.venueLabel, editState.lat, editState.lng]} />
+        <KeyboardSafeView offset={insets.top}>
           <View style={m.header}>
-            <Pressable onPress={() => setEditOpen(false)} hitSlop={8}>
-              <X size={22} color={color.ink} />
-            </Pressable>
-            <Text style={m.title}>
-              {meetingPoint ? 'Update meeting point' : 'Set meeting point'}
-            </Text>
-            <Pressable onPress={handleSave} disabled={saving} hitSlop={8}>
+            <DraftDismiss
+              onPress={() => setEditOpen(false)}
+              style={sheet.close}
+              accessibilityRole="button"
+              accessibilityLabel="Close meeting point editor"
+            >
+              <X size={21} strokeWidth={2.3} color={brand.ink} aria-hidden />
+            </DraftDismiss>
+            <Text style={m.title} accessibilityRole="header">{sheetTitle}</Text>
+            <Pressable
+              ref={saveButton}
+              onPress={handleSave}
+              disabled={saving || !editOpen} // until the sheet is gone: a second press would save again
+              style={({ pressed }) => [sheet.close, m.save, pressed && circle.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Save meeting point"
+              aria-busy={saving} // accessibilityState does not reach a browser
+            >
               {saving ? (
-                <ActivityIndicator size="small" color={color.signal} />
+                <ActivityIndicator size="small" color={brand.paper} aria-hidden />
               ) : (
-                <Check size={22} color={color.signal} />
+                <Check size={22} strokeWidth={2.6} color={brand.paper} aria-hidden />
               )}
             </Pressable>
           </View>
@@ -190,132 +237,85 @@ export function MeetingPointCard({
           <View style={m.body}>
             {/* Venue search — tapping opens GlobalPlacePicker */}
             <View style={m.field}>
-              <Text style={m.fieldLabel}>Venue</Text>
-              <Pressable style={m.searchRow} onPress={() => setPlacePickerOpen(true)}>
-                <Search size={15} color={color.mute} />
+              <Text style={field.label}>Venue</Text>
+              <Pressable
+                style={({ pressed }) => [field.box, field.row, pressed && circle.pressed]}
+                disabled={saving}
+                onPress={() => setPlacePickerOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel={editState.venueLabel ? `Change venue, ${editState.venueLabel}` : 'Search for a venue'}
+              >
+                <Search size={20} strokeWidth={2.2} color={brand.ink} aria-hidden />
                 <Text
-                  style={[m.searchText, !editState.venueLabel && m.searchPlaceholder]}
+                  style={[field.text, { flex: 1 }, !editState.venueLabel && field.empty]}
                   numberOfLines={1}
                 >
                   {editState.venueLabel || 'Search for a venue…'}
                 </Text>
               </Pressable>
               {editState.lat !== null && editState.lng !== null && (
-                <Text style={m.coordHint}>📍 Coordinates saved — directions will open to exact pin.</Text>
+                <View style={m.coordHint}><MapPin size={16} strokeWidth={2.3} color={brand.ink} aria-hidden /><Text style={[field.hint, { flexShrink: 1 }]}>Coordinates saved: directions will open to exact pin.</Text></View>
               )}
             </View>
 
             <View style={m.field}>
-              <Text style={m.fieldLabel}>Area or landmark (optional)</Text>
-              <TextInput
-                style={m.input}
+              <Text style={field.label}>Area or landmark (optional)</Text>
+              <FieldInput draft
                 value={editState.approximateLabel}
                 onChangeText={(v) => setEditState((p) => ({ ...p, approximateLabel: v }))}
-                placeholder="e.g. Makati CBD, near the fountain"
-                placeholderTextColor={color.faint}
+                placeholder="e.g. Makati CBD, near the fountain" accessibilityLabel="Area or landmark (optional)"
               />
             </View>
             <View style={m.field}>
-              <Text style={m.fieldLabel}>Notes (optional)</Text>
-              <TextInput
-                style={[m.input, m.textarea]}
+              <Text style={field.label}>Notes (optional)</Text>
+              <FieldInput draft
                 value={editState.description}
                 onChangeText={(v) => setEditState((p) => ({ ...p, description: v }))}
-                placeholder="Extra directions or context…"
-                placeholderTextColor={color.faint}
+                placeholder="Extra directions or context…" accessibilityLabel="Notes (optional)"
                 multiline
                 numberOfLines={3}
               />
             </View>
           </View>
         </KeyboardSafeView>
-      </Modal>
 
-      {/* Venue search picker */}
-      <GlobalPlacePicker
-        visible={placePickerOpen}
-        onSelect={handlePlaceSelect}
-        onClose={() => setPlacePickerOpen(false)}
-        title="Search meeting point venue"
-        allowGPS={false}
-        placeholder="Search bar, café, landmark…"
-        usedFor="circle_meeting_point"
-      />
+        {/* Venue search picker. Inside this sheet, and drawn only while open: iOS shows no sheet beside an open one. */}
+        {editOpen && placePickerOpen && (
+          <GlobalPlacePicker
+            visible
+            onSelect={handlePlaceSelect}
+            onClose={() => setPlacePickerOpen(false)}
+            title="Search meeting point venue"
+            allowGPS={false}
+            placeholder="Search bar, café, landmark…"
+            usedFor="circle_meeting_point"
+          />
+        )}
+      </Modal>
     </>
   );
 }
 
 const s = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    backgroundColor: '#FFFDE7',
-    borderRadius: radius.md,
-    padding: 14,
-    marginHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#FFF176',
-  },
-  iconWrap: {
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: '#FFF8E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  body: { flex: 1, gap: 2 },
-  heading: {
-    ...t.small,
-    color: '#F57F17',
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  venueName: { ...t.body, fontWeight: '600', color: color.ink },
-  areaLabel: { ...t.small, color: color.mute },
-  description: { ...t.small, color: color.mute },
-  noMeeting: { ...t.small, color: color.faint, fontStyle: 'italic' },
-  actions: { flexDirection: 'row', gap: 4, paddingTop: 4 },
-  actionBtn: { padding: 4 },
+  card: { marginHorizontal: EDGE, borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
+  cardUnset: { backgroundColor: brand.soft },
+  body: { gap: 4, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10 },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
+  heading: { ...circle.handle, fontWeight: '600', color: brand.onInk },
+  venueName: { ...voice.section, fontSize: 25, lineHeight: 29, color: brand.paper },
+  areaLabel: { ...circle.words, color: brand.onInk },
+  noMeeting: { ...circle.title },
+  onUnset: { color: brand.ink },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 26, paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10 },
+  actionBtn: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  actionText: { ...voice.button, color: brand.paper },
 });
 
 const m = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderColor: color.haze,
-  },
-  title: { ...t.body, fontWeight: '700', color: color.ink },
-  body: { gap: 20, padding: 16 },
-  field: { gap: 6 },
-  fieldLabel: { ...t.small, color: color.mute, fontWeight: '600' },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: color.signal,
-    borderRadius: radius.md,
-    padding: 12,
-    backgroundColor: '#fff',
-  },
-  searchText: { ...t.body, color: color.ink, flex: 1 },
-  searchPlaceholder: { color: color.faint },
-  coordHint: { ...t.small, color: '#2E7D32', marginTop: 2 },
-  input: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: 12,
-    ...t.body,
-    color: color.ink,
-    backgroundColor: '#fff',
-  },
-  textarea: { height: 80, textAlignVertical: 'top' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: 8 },
+  title: { ...circle.title, flex: 1, textAlign: 'center' },
+  save: { backgroundColor: brand.ink },
+  body: { gap: 20, paddingHorizontal: EDGE, paddingTop: 14 },
+  field: { gap: 8 },
+  coordHint: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
 });

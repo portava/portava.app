@@ -44,7 +44,7 @@ import telegraphShareRouter from "../routes/telegraphShare.js";
 import telegraphCoordinationRouter from "../routes/telegraphCoordination.js";
 import telegraphKindsRouter from "../routes/telegraphKinds.js";
 import telegraphChatRouter from "../routes/telegraphChat.js";
-import { postPlainThreadMessage } from "../lib/threadMessage.js";
+import { postPlainThreadMessage } from "../lib/threadMessage.js"; import { subscribe } from "../lib/telegraphEvents.js";
 import { readFileSync } from "node:fs";
 import { decideGroupSend, carriesLink, NO_CONTROLS, controlsFromRow, textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js";
 import { call, makeFakeClient, startRouter, type FakeClient, type FakeDbOptions, type RouterHarness } from "./telegraphCertificationHarness.js";
@@ -305,7 +305,7 @@ describe("§30A.12 the LINK restriction reaches every door that carries text (V-
   });
   it("start-poll: a URL in the caller's question or in an option is refused; a plain poll goes (V-TG2 R1)", async () => {
     const SUGG = "5ac00000-0000-4000-8000-000000000001";
-    const over = { telegraph_chat_suggestions: [{ id: SUGG, user_id: B, thread_id: G, title: "Dinner", status: "active", dismissed_at: null }] };
+    const over = { telegraph_chat_suggestions: [{ id: SUGG, user_id: B, thread_id: G, title: "Dinner", status: "shown", expires_at: "2099-01-01T00:00:00Z", dismissed_at: null }] };
     const poll = (body: unknown) => call(harness.base, "POST", `/threads/${G}/telegraph/suggestions/${SUGG}/start-poll`, B, body);
     use({ controls: { [G]: { link_policy: "hosts_only" } }, over });
     const q = await poll({ question: "vote at https://scam.example", options: ["a", "b"] });
@@ -329,7 +329,7 @@ describe("§30A.12 the LINK restriction reaches every door that carries text (V-
     const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
     // The poll door scans what the CALLER sent (question, options) — V-TG2 R1; its behaviour is tested below.
     assert.match(read("routes/telegraphChat.ts"), /groupSend: \{ text: textOfPayload\(\{ question, options, title: /);
-    assert.match(read("routes/highlights.ts"), /guardTelegraphThreadWrite\(sc, threadId, user\.id, \{ groupSend: \{ text: message \} \}\)/);
+    assert.match(read("routes/highlights.ts"), /guardTelegraphThreadWrite\(sc, threadId, user\.id, \{ directRecipient: ownerId, groupSend: \{ text: message \} \}\)/);
     assert.match(read("routes/hiddenGems.ts"), /guardTelegraphThreadWrite\(client, threadId, user\.id, \{ groupSend: \{ text: textOfPayload\(req\.body\) \} \}\)/);
     assert.match(read("server/telegraph/commandRoute.ts"), /refuseGuardedWrite\(res, sc, type, conversationId, user\.id, textOfPayload\(body\)\)/);
     assert.match(read("routes/telegraphShare.ts"), /groupSend: \{ text: caption \?\? null \}/);
@@ -417,6 +417,21 @@ describe("§30A.12 control routes — only a host sets them", () => {
     assert.equal((await call(harness.base, "GET", `/threads/${G}/messages`, B)).status, 403);
     assert.equal((await call(harness.base, "POST", `/threads/${TRIP_T}/moderation/${B}/remove`, A)).status, 409);
     assert.equal((await call(harness.base, "POST", `/threads/${G}/moderation/${C}/remove`, C)).status, 403, "a member is not a host");
+  });
+  it("remove: the open phones of the group hear it once, the removed person's as well, and nobody outside does", async () => {
+    use();
+    const heard: string[] = [], stops = [A, B, C, X].map((id, i) => subscribe(id, (e) => { heard.push(`${"ABCX"[i]} ${e.type} ${e.threadId === G} ${JSON.stringify(e.payload)}`); }));
+    try {
+      assert.equal((await call(harness.base, "POST", `/threads/${G}/moderation/${B}/remove`, A)).status, 200);
+      await new Promise((done) => setTimeout(done, 20));
+      const left = `member.left true ${JSON.stringify({ userId: B })}`;
+      assert.deepEqual(heard.sort(), [`A ${left}`, `B ${left}`, `C ${left}`]);
+      heard.length = 0;
+      await call(harness.base, "POST", `/threads/${G}/moderation/${B}/remove`, A);
+      await call(harness.base, "POST", `/threads/${G}/moderation/${C}/remove`, C);
+      await new Promise((done) => setTimeout(done, 20));
+      assert.deepEqual(heard, [], "nobody left a second time, and a refused removal is no removal");
+    } finally { for (const stop of stops) stop(); }
   });
 });
 

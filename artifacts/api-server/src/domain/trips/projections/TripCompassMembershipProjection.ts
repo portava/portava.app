@@ -40,7 +40,7 @@
  *
  * NOT PURE — it reads `trip_members` (and, embedded, `trips`). It writes nothing.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { tripIdsThatStand } from "../../../lib/http.js"; import { tripHasEnded } from "../invariants/tripStatus.js"; import { retainedAccessOf } from "../../../lib/tripRetainedRecordGuard.js";
 import { liveEnvelope, readTripVersion, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
 import {
   toTripCompassTripSummary, tripRowVersion, type TripCompassTripSource, type TripCompassTripSummary,
@@ -115,17 +115,17 @@ export async function buildTripCompassMembershipProjection(
   if (!opts.roles.every((r) => (TRIP_MEMBER_ROLE_LABELS as readonly string[]).includes(r))) return UNAVAILABLE;
   try {
     const { data, error } = await sc.from("trip_members")
-      .select("trip_id, role, status")
+      .select("trip_id, role, status, permissions")
       .eq("user_id", userId)
       .in("role", [...opts.roles]);
-    if (error || !Array.isArray(data)) return UNAVAILABLE;
+    if (error || !Array.isArray(data)) return UNAVAILABLE; const reopened = await reopenedRecords(sc, data, opts.now);
     const memberships: TripCompassMembership[] = [];
     for (const value of data as unknown[]) {
       if (value === null || typeof value !== "object" || Array.isArray(value)) return UNAVAILABLE;
       const row = value as Record<string, unknown>;
       const status = nullableString(row.status);
       if (typeof row.trip_id !== "string" || row.trip_id.length === 0 || typeof row.role !== "string" || status === false) return UNAVAILABLE;
-      memberships.push({ tripId: row.trip_id, role: row.role, status });
+      if (!reopened.has(row.trip_id)) memberships.push({ tripId: row.trip_id, role: row.role, status });
     }
     return { ok: true, projection: {
       ...liveEnvelope(null, opts.now),
@@ -142,8 +142,8 @@ export async function buildTripCompassMembershipProjection(
 
 /**
  * The user's membership rows, each joined to its trip — the fallback feed's
- * read, kept exactly as it asked it: no role or status filter, capped at
- * `limit` membership rows, in read order. Which of these a surface shows (a
+ * read: memberships in any role that have not ended (those keep a row), capped
+ * at `limit` of them, in read order. Which of these a surface shows (a
  * status, a date) is the surface's filter over the typed rows.
  */
 export async function buildTripCompassMemberTripsProjection(
@@ -153,8 +153,8 @@ export async function buildTripCompassMemberTripsProjection(
 ): Promise<TripCompassMemberTripsResult> {
   try {
     const { data, error } = await sc.from("trip_members")
-      .select("trip_id, role, status, trips(id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, visibility, created_at, version)")
-      .eq("user_id", userId)
+      .select("trip_id, role, status, permissions, trips(id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, visibility, created_at, version)")
+      .eq("user_id", userId).in("status", ["accepted", "invited"])
       .limit(opts.limit);
     if (error || !Array.isArray(data) || data.length > opts.limit) return UNAVAILABLE;
     const now = opts.now ?? new Date();
@@ -175,7 +175,7 @@ export async function buildTripCompassMemberTripsProjection(
         && typeof (embedded as Record<string, unknown>).id === "string" && ((embedded as Record<string, unknown>).id as string).length > 0) {
         return UNAVAILABLE; // an embedded trip WITH an id whose columns are not a trip row's is malformed, not absent
       }
-      memberTrips.push({ tripId: row.trip_id, role, status, trip });
+      if (retainedAccessOf(row) === "retained_record_only" && !(trip && tripHasEnded(embedded as Parameters<typeof tripHasEnded>[0], now))) continue; memberTrips.push({ tripId: row.trip_id, role, status, trip });
       if (trip) sources.push({ tripId: trip.id, ...liveEnvelope(tripRowVersion((embedded as Record<string, unknown>).version), now) });
     }
     return { ok: true, projection: { ...liveEnvelope(null, now), userId, readLimit: opts.limit, memberTrips, sources } };
@@ -226,4 +226,11 @@ export async function buildTripCompassTripMemberIdsProjection(
   } catch {
     return UNAVAILABLE;
   }
+}
+
+/** The trips of these rows that somebody only holds the record of and that have got new dates: no place of theirs now. */
+async function reopenedRecords(sc: SupabaseClient, rows: unknown[], now?: Date): Promise<ReadonlySet<string>> {
+  const records = (rows as Array<{ trip_id: string; permissions?: unknown } | null>).flatMap((row) => (retainedAccessOf(row) === "retained_record_only" && row ? [row] : []));
+  const standing = new Set(await tripIdsThatStand(sc, records, now));
+  return new Set(records.map((row) => row.trip_id).filter((id) => !standing.has(id)));
 }

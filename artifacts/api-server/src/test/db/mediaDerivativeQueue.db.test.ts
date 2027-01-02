@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { HAVE_DB, currentDatabaseUrl, exec, psql, scalar, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, currentDatabaseUrl, exec, keepFlags, psql, scalar, seedUser, deleteUser } from "./localDb.js";
 
 function session(sql: string, onLine?: (line: string) => void, continuation?: Promise<string>): Promise<string[]> {
   return new Promise((resolve, reject) => {
@@ -34,9 +34,8 @@ function session(sql: string, onLine?: (line: string) => void, continuation?: Pr
 
 describe("persistent media derivative queue on real PostgreSQL", { skip: !HAVE_DB }, () => {
   let ownerId = "";
-  let flagBefore = "false";
   before(() => {
-    flagBefore = scalar("SELECT enabled FROM feature_flags WHERE flag='media_derivative_jobs_enabled'") ?? "false";
+    keepFlags("media_derivative_jobs_enabled");
     ownerId = seedUser("media_derivative");
     exec("UPDATE feature_flags SET enabled=true WHERE flag='media_derivative_jobs_enabled'");
   });
@@ -48,7 +47,6 @@ describe("persistent media derivative queue on real PostgreSQL", { skip: !HAVE_D
       exec(`BEGIN; DO $g$BEGIN IF EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='retained_media_purge_guard' AND tgrelid='public.media_assets'::regclass) THEN ALTER TABLE public.media_assets DISABLE TRIGGER retained_media_purge_guard; END IF; END$g$; DELETE FROM public.media_assets WHERE owner_user_id='${ownerId}'; DO $g$BEGIN IF EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='retained_media_purge_guard' AND tgrelid='public.media_assets'::regclass) THEN ALTER TABLE public.media_assets ENABLE TRIGGER retained_media_purge_guard; END IF; END$g$; COMMIT;`);
       deleteUser(ownerId);
     }
-    exec(`UPDATE feature_flags SET enabled=${flagBefore === "t" || flagBefore === "true" ? "true" : "false"} WHERE flag='media_derivative_jobs_enabled'`);
   });
   function fixture() {
     const assetId = randomUUID();

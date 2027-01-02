@@ -153,7 +153,7 @@ describe('L121 / L116 — the safe envelope is drawn, and it contracts', () => {
     expect(screen.getByTestId('layover-map-envelope-proved-label').props.children.join('')).toContain('40 km');
     // The CONTRACTED planning edge, and what it cost.
     expect(screen.getByTestId('layover-map-envelope-planned-label').props.children.join('')).toContain('30 km');
-    expect(screen.getByText(/60 min .*held back/i)).toBeTruthy();
+    expect(screen.getByText(/60 min .*kept in reserve/i)).toBeTruthy();
   });
 
   it('the drawn ring CONTRACTS when the certified window contracts', async () => {
@@ -215,7 +215,7 @@ describe('L121 / L116 — the safe envelope is drawn, and it contracts', () => {
     const proved = widthOf(screen.getByTestId('layover-map-envelope-proved-ring'));
     const planned = widthOf(screen.getByTestId('layover-map-envelope-planned-ring'));
     expect(planned).toBeLessThan(proved);
-    expect(screen.getByTestId('layover-map-envelope-scale').props.children.join('')).toContain('compressed to fit');
+    expect(screen.getByTestId('layover-map-envelope-scale').props.children.join('')).toContain('made smaller to fit');
   });
 
   it('never claims a pin is SAFE — no band on this tree certifies a fit', async () => {
@@ -305,7 +305,7 @@ describe('L117 / L122 / L125 — a pin carries the feasibility state it was give
     expect(capturedPlaces.some((p) => p.id === 'stop-stop-manual')).toBe(true);
     const band = screen.getByTestId('layover-map-pin-band-stop-manual');
     expect(band).toBeTruthy();
-    expect(screen.getByText(/not been measured against your safe envelope/i)).toBeTruthy();
+    expect(screen.getByText(/have not checked whether your time reaches this stop/i)).toBeTruthy();
   });
 });
 
@@ -411,12 +411,12 @@ describe('the envelope is called SAFE only under an OPEN gate, and is not drawn 
   const CAUTION = { status: 'caution', cautions: ['entry_unconfirmed'], withheld: null };
   const CLOSED = { status: 'closed', cautions: [], withheld: 'landside_closed' };
 
-  it('OPEN: the diagram is drawn under "SAFE ENVELOPE", with no not-a-clearance note', async () => {
+  it('OPEN: the diagram is drawn under "How far you can safely go", with no not-a-clearance note', async () => {
     await render(
       <LayoverMapCard airport={AIRPORT as any} stops={[]} airportReturn={ANCHOR} envelope={envelope()} envelopeGate={OPEN} />,
     );
     expect(screen.getByTestId('layover-map-safe-envelope')).toBeTruthy();
-    expect(screen.getByTestId('layover-map-envelope-label-clear').props.children).toBe('SAFE ENVELOPE');
+    expect(screen.getByTestId('layover-map-envelope-label-clear').props.children).toBe('How far you can safely go');
     expect(screen.queryByTestId('layover-map-envelope-not-a-clearance')).toBeNull();
   });
 
@@ -426,9 +426,9 @@ describe('the envelope is called SAFE only under an OPEN gate, and is not drawn 
     );
     // The clock's reach is still drawn — the verdict card above still says time is fine.
     expect(screen.getByTestId('layover-map-envelope-proved-ring')).toBeTruthy();
-    expect(screen.getByTestId('layover-map-envelope-label-caution').props.children).toBe('TIME ENVELOPE — NOT A CLEARANCE');
+    expect(screen.getByTestId('layover-map-envelope-label-caution').props.children).toBe('How far the clock reaches, not how far you may go');
     expect(screen.queryByTestId('layover-map-envelope-label-clear')).toBeNull();
-    expect(screen.queryByText('SAFE ENVELOPE')).toBeNull();
+    expect(screen.queryByText('How far you can safely go')).toBeNull();
     expect(screen.getByTestId('layover-map-envelope-not-a-clearance')).toBeTruthy();
     expect(screen.getByText(/not a yes to leaving the airport/)).toBeTruthy();
     expect(screen.getByText(/passport/)).toBeTruthy();
@@ -440,7 +440,7 @@ describe('the envelope is called SAFE only under an OPEN gate, and is not drawn 
     );
     expect(screen.getByTestId('layover-map-envelope-proved-ring')).toBeTruthy();
     expect(screen.getByTestId('layover-map-envelope-label-caution')).toBeTruthy();
-    expect(screen.queryByText('SAFE ENVELOPE')).toBeNull();
+    expect(screen.queryByText('How far you can safely go')).toBeNull();
   });
 
   it('CLOSED: nothing is drawn — the withheld state, with its own sentence', async () => {
@@ -452,7 +452,7 @@ describe('the envelope is called SAFE only under an OPEN gate, and is not drawn 
     expect(screen.getByTestId('layover-map-envelope-withheld')).toBeTruthy();
     expect(screen.queryByTestId('layover-map-envelope-unavailable')).toBeNull();
     expect(screen.getByText(/Leaving the airport is not on for this layover/)).toBeTruthy();
-    expect(screen.queryByText(/SAFE ENVELOPE/)).toBeNull();
+    expect(screen.queryByText(/How far you can safely go/)).toBeNull();
   });
 
   it('CLOSED, and a server sent the geometry anyway: the 493-minute refused border draws NO ring', async () => {
@@ -470,7 +470,7 @@ describe('the envelope is called SAFE only under an OPEN gate, and is not drawn 
     expect(screen.getByTestId('layover-map-envelope-withheld')).toBeTruthy();
     // The landside stop on the plan is said to be off, not "inside the edge we plan on".
     expect(screen.getByText(/this stop is not on offer/)).toBeTruthy();
-    expect(screen.queryByText(/inside the edge we plan on/)).toBeNull();
+    expect(screen.queryByText(/inside the edge we plan on/i)).toBeNull();
   });
 
   it('CONTROL: no envelope and no closure is still the plain "unavailable" state', async () => {
@@ -532,13 +532,13 @@ describe('L126 offline — the map card renders from the cached plan, never as l
     expect(screen.getByTestId('layover-map-offline-certified-at')).toBeTruthy();
     const stale = screen.getByTestId('layover-map-offline-stale');
     expect(stale).toBeTruthy();
-    expect(screen.getByText(/STALE — last certified 90 min ago/)).toBeTruthy();
+    expect(screen.getByText(/OUT OF DATE: last confirmed 90 min ago/)).toBeTruthy();
     // Never drawn as live, and never called safe: the gate is not cached.
     expect(screen.getByTestId('layover-map-offline-badge')).toBeTruthy();
-    expect(screen.queryByText(/SAFE ENVELOPE/)).toBeNull();
+    expect(screen.queryByText(/How far you can safely go/)).toBeNull();
     expect(screen.getByTestId('layover-map-offline-not-a-clearance')).toBeTruthy();
     // The route still ends with the return leg and the last certified deadline.
-    expect(screen.getByText(/Back at TPE by 17:30 — last certified, not live/)).toBeTruthy();
+    expect(screen.getByText(/Back at TPE by 5:30.PM, last confirmed, not current/)).toBeTruthy();
     expect(screen.getAllByTestId('layover-map-offline-route-leg').map((n) => String(n.props.children.join('')))).toEqual(['1. Raohe Night Market']);
     // Nothing that needs the network is offered: no return-now button, no budget chips.
     expect(screen.queryByTestId('layover-map-airport-return-btn')).toBeNull();
@@ -550,13 +550,13 @@ describe('L126 offline — the map card renders from the cached plan, never as l
     expect(screen.getByTestId('layover-map-offline-certified-at')).toBeTruthy();
     expect(screen.queryByTestId('layover-map-offline-stale')).toBeNull();
     expect(screen.getByTestId('layover-map-offline-badge')).toBeTruthy();
-    expect(screen.getByText(/OFFLINE — a copy saved on this phone, not a live map/)).toBeTruthy();
+    expect(screen.getByText(/OFFLINE: a copy saved on this phone, not a live map/)).toBeTruthy();
   });
 
   it('an UNPARSEABLE cached instant is stale, through the same fail-closed rule', async () => {
     await render(<LayoverMapCard cached={cachedPlan({ certifiedAt: 'not-an-instant', staleAfter: 'nor-this' }) as any} nowMs={Date.parse('2026-09-14T05:10:00.000Z')} />);
     expect(screen.getByTestId('layover-map-offline-stale')).toBeTruthy();
-    expect(screen.getByText(/at an instant we could not read/)).toBeTruthy();
+    expect(screen.getByText(/We do not know when this was last confirmed/)).toBeTruthy();
     // No deadline was cached: the return leg says so instead of printing one.
     expect(screen.getByTestId('layover-map-offline-return-unsaved')).toBeTruthy();
   });
